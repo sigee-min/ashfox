@@ -28,3 +28,26 @@ export interface VirtualModuleDescription extends VirtualLibraryDescriptor {
   readonly params: readonly VirtualModuleParam[];
   readonly source: string;
 }
+
+export interface VirtualLibrarySearchOptions {
+  readonly namespace?: string;
+  readonly domain?: string;
+  readonly kind?: string;
+  readonly limit?: number;
+}
+
+export interface VirtualLibrarySearchMatch {
+  readonly specifier: string;
+  readonly id: string;
+  readonly logicalPath: string;
+  readonly namespace: string;
+  readonly domain: string;
+  readonly category: string;
+  readonly module: string;
+  readonly unitId: string;
+  readonly score: number;
+  readonly exports: readonly VirtualModuleExport[];
+  readonly params: readonly VirtualModuleParam[];
+  readonly matchedExports: readonly string[];
+  readonly matchedKeywords: readonly string[];
+}

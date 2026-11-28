@@ -1,6 +1,8 @@
 export type {
   VirtualLibraryDescriptor,
   VirtualLibraryDomain,
+  VirtualLibrarySearchMatch,
+  VirtualLibrarySearchOptions,
   VirtualModuleDescription,
   VirtualModuleExport,
   VirtualModuleParam,
@@ -22,3 +24,4 @@ export {
   virtualLibrarySpecifierFromPath,
   type VirtualFileLookup,
 } from './resolve';
+export { searchVirtualLibraries } from './search';

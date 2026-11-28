@@ -6,36 +6,85 @@ import {
   filterVirtualLibraries,
   formatDidYouMean,
   listVirtualLibraries,
+  searchVirtualLibraries,
   type VirtualModuleDescription,
 } from '@ashfox/engine-core';
 import { formatCliResult } from '../onboarding/cli';
 import {
   formatModuleListText,
   formatNamespacesText,
+  formatSearchResultsText,
   toModuleSummary,
+  toSearchMatchSummary,
   type LibraryModuleSummary,
   type LibraryNamespaceSummary,
 } from './format';
 
 const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
+const DEFAULT_SEARCH_LIMIT = 20;
+
+interface LibraryFlags {
+  json: boolean;
+  force: boolean;
+  toDir: string;
+  domain?: string;
+  kind?: string;
+  limit?: number;
+}
+
 interface ParsedLibraryArgs {
-  readonly action: 'namespaces' | 'list' | 'show' | 'eject';
+  readonly action: 'namespaces' | 'list' | 'show' | 'eject' | 'search';
   readonly namespace?: string;
   readonly target?: string;
   readonly toDir: string;
   readonly force: boolean;
   readonly json: boolean;
+  readonly domain?: string;
+  readonly kind?: string;
+  readonly limit?: number;
 }
 
 const USAGE =
-  'Usage: ashfox library list [--json] | ashfox library <ns> list [prefix] [--json] | show <module> [--json] | eject <module> [--to <dir>] [--force] [--json]';
+  'Usage: ashfox library list [--json] | ashfox library [ns] search <query> [--domain <d>] [--kind <k>] [--limit <n>] [--json] | ashfox library <ns> list [prefix] [--json] | show <module> [--json] | eject <module> [--to <dir>] [--force] [--json]';
 
-const readLibraryFlag = (
+const readOptionValue = (args: readonly string[], index: number, flag: string): string => {
+  const val = args[index + 1];
+  if (!val || val.startsWith('--')) {
+    throw new BuildFailure('cli.arguments', `Missing value after ${flag}`, 2);
+  }
+  return val;
+};
+
+const readSearchFlag = (
   args: readonly string[],
   index: number,
-  state: { json: boolean; force: boolean; toDir: string },
-): number => {
+  state: LibraryFlags,
+): number | null => {
+  const arg = args[index]!;
+  if (arg === '--domain' || arg === '--kind') {
+    const field = arg === '--domain' ? 'domain' : 'kind';
+    if (state[field] !== undefined) throw new BuildFailure('cli.arguments', `Duplicate ${arg}`, 2);
+    state[field] = readOptionValue(args, index, arg);
+    return index + 1;
+  }
+  if (arg === '--limit') {
+    if (state.limit !== undefined) throw new BuildFailure('cli.arguments', 'Duplicate --limit', 2);
+    const parsed = Number(readOptionValue(args, index, arg));
+    if (!Number.isInteger(parsed) || parsed < 1) {
+      throw new BuildFailure(
+        'cli.arguments',
+        'Invalid --limit value; expected a positive integer',
+        2,
+      );
+    }
+    state.limit = parsed;
+    return index + 1;
+  }
+  return null;
+};
+
+const readLibraryFlag = (args: readonly string[], index: number, state: LibraryFlags): number => {
   const arg = args[index]!;
   if (arg === '--json') {
     if (state.json) throw new BuildFailure('cli.arguments', 'Duplicate --json', 2);
@@ -48,45 +97,52 @@ const readLibraryFlag = (
     return index;
   }
   if (arg === '--to') {
-    const dir = args[index + 1];
-    if (!dir || dir.startsWith('--')) {
-      throw new BuildFailure('cli.arguments', 'Missing directory after --to', 2);
-    }
-    state.toDir = dir;
+    state.toDir = readOptionValue(args, index, '--to');
     return index + 1;
   }
+  const searchIdx = readSearchFlag(args, index, state);
+  if (searchIdx !== null) return searchIdx;
   throw new BuildFailure('cli.arguments', `Unknown option "${arg}" for ashfox library`, 2);
 };
 
+const hasSearchFlags = (flags: LibraryFlags): boolean =>
+  flags.domain !== undefined || flags.kind !== undefined || flags.limit !== undefined;
+
+const hasEjectFlags = (flags: LibraryFlags): boolean =>
+  flags.force || flags.toDir !== 'assets/module';
+
 const parseNamespacedArgs = (
   positionals: readonly string[],
-  flags: { readonly json: boolean; readonly force: boolean; readonly toDir: string },
+  flags: LibraryFlags,
 ): ParsedLibraryArgs => {
   const [ns, sub, target] = positionals;
+  if (sub === 'search' && positionals.length === 3 && !hasEjectFlags(flags)) {
+    return { action: 'search', namespace: ns, target, ...flags };
+  }
   if (
     sub === 'list' &&
     positionals.length <= 3 &&
-    !flags.force &&
-    flags.toDir === 'assets/module'
+    !hasEjectFlags(flags) &&
+    !hasSearchFlags(flags)
   ) {
     return { action: 'list', namespace: ns, target, ...flags };
   }
   if (
     sub === 'show' &&
     positionals.length === 3 &&
-    !flags.force &&
-    flags.toDir === 'assets/module'
+    !hasEjectFlags(flags) &&
+    !hasSearchFlags(flags)
   ) {
     return { action: 'show', namespace: ns, target, ...flags };
   }
-  if (sub === 'eject' && positionals.length === 3) {
+  if (sub === 'eject' && positionals.length === 3 && !hasSearchFlags(flags)) {
     return { action: 'eject', namespace: ns, target, ...flags };
   }
   throw new BuildFailure('cli.arguments', USAGE, 2);
 };
 
 const parseLibraryArgs = (args: readonly string[]): ParsedLibraryArgs => {
-  const flags = { json: false, force: false, toDir: 'assets/module' };
+  const flags: LibraryFlags = { json: false, force: false, toDir: 'assets/module' };
   const positionals: string[] = [];
   for (let i = 1; i < args.length; i += 1) {
     const arg = args[i]!;
@@ -94,10 +150,16 @@ const parseLibraryArgs = (args: readonly string[]): ParsedLibraryArgs => {
     else positionals.push(arg);
   }
   if (positionals.length === 0 || (positionals.length === 1 && positionals[0] === 'list')) {
-    if (flags.force || flags.toDir !== 'assets/module') {
+    if (hasEjectFlags(flags) || hasSearchFlags(flags)) {
       throw new BuildFailure('cli.arguments', USAGE, 2);
     }
     return { action: 'namespaces', ...flags };
+  }
+  if (positionals[0] === 'search') {
+    if (positionals.length !== 2 || hasEjectFlags(flags)) {
+      throw new BuildFailure('cli.arguments', USAGE, 2);
+    }
+    return { action: 'search', target: positionals[1], ...flags };
   }
   return parseNamespacedArgs(positionals, flags);
 };
@@ -226,6 +288,34 @@ const executeEject = (
   process.stdout.write(`Ejected ${desc.specifier} to ${destination}\n`);
 };
 
+const executeSearch = (parsed: ParsedLibraryArgs, entries: ReadonlyMap<string, string>): void => {
+  const query = parsed.target ?? '';
+  const limit = parsed.limit ?? DEFAULT_SEARCH_LIMIT;
+  const allMatches = searchVirtualLibraries(entries, query, {
+    namespace: parsed.namespace,
+    domain: parsed.domain,
+    kind: parsed.kind,
+  });
+  const summaries = allMatches.slice(0, limit).map(toSearchMatchSummary);
+  if (parsed.json) {
+    process.stdout.write(
+      formatCliResult('library', true, {
+        namespace: parsed.namespace ?? null,
+        query,
+        domain: parsed.domain ?? null,
+        kind: parsed.kind ?? null,
+        limit,
+        totalMatches: allMatches.length,
+        matches: summaries,
+      }),
+    );
+    return;
+  }
+  process.stdout.write(
+    formatSearchResultsText(query, summaries, allMatches.length, parsed.namespace),
+  );
+};
+
 export const runLibraryCommand = (args: readonly string[]): void => {
   const parsed = parseLibraryArgs(args);
   const entries = loadBundledStdLibrary();
@@ -236,6 +326,11 @@ export const runLibraryCommand = (args: readonly string[]): void => {
     } else {
       process.stdout.write(formatNamespacesText(namespaces));
     }
+    return;
+  }
+  if (parsed.action === 'search') {
+    if (parsed.namespace !== undefined) assertKnownNamespace(parsed.namespace, entries);
+    executeSearch(parsed, entries);
     return;
   }
   const ns = parsed.namespace!;
