@@ -25,7 +25,7 @@ Commands:
   render <source>          Render declared PNG/GIF views (--view <name>)
   build <source|workspace> Build source/workspace outputs declared in source or config
   dev <source|workspace>   Start live incremental watch server + Three.js viewer
-  library <command>        Browse, inspect, or eject built-in std library modules
+  library <command>        Browse, search, inspect, or eject built-in std library modules
   docs [topic]             List documentation topics or print offline Markdown reference
 
 --output <file> saves media; existing files are refused.
@@ -167,7 +167,7 @@ const doctorPayload = (capture: boolean, chrome: string | null) => ({
   packs: PACK_CAPABILITIES,
   sdk: { targets: [...SDK_TARGETS], outputDirectory: 'sdk' },
   usage:
-    'ashfox init <dir>; ashfox doctor; ashfox check <input> [options]; ashfox render <source> [--view <name>] [--output <file>]; ashfox build <source|workspace> [--bindings ts|cs|gd] [--sdk three|unity|godot]; ashfox dev <source|workspace> [--port 4173] [--no-open]; ashfox library list | <ns> list|show|eject; ashfox docs [topic]',
+    'ashfox init <dir>; ashfox doctor; ashfox check <input> [options]; ashfox render <source> [--view <name>] [--output <file>]; ashfox build <source|workspace> [--bindings ts|cs|gd] [--sdk three|unity|godot]; ashfox dev <source|workspace> [--port 4173] [--no-open]; ashfox library list | [ns] search <query> | <ns> list|show|eject; ashfox docs [topic]',
 });
 
 const doctor = (json: boolean): void => {

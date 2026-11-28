@@ -1,4 +1,4 @@
-import type { VirtualModuleDescription } from '@ashfox/engine-core';
+import type { VirtualLibrarySearchMatch, VirtualModuleDescription } from '@ashfox/engine-core';
 
 export interface LibraryModuleSummary {
   readonly module: string;
@@ -8,6 +8,13 @@ export interface LibraryModuleSummary {
   readonly unitId: string;
   readonly exports: readonly string[];
   readonly params: readonly string[];
+}
+
+export interface LibrarySearchMatchSummary extends LibraryModuleSummary {
+  readonly namespace: string;
+  readonly score: number;
+  readonly matchedExports: readonly string[];
+  readonly matchedKeywords: readonly string[];
 }
 
 export interface LibraryNamespaceSummary {
@@ -24,6 +31,22 @@ export const toModuleSummary = (desc: VirtualModuleDescription): LibraryModuleSu
   unitId: desc.unitId,
   exports: desc.exports.map((e) => e.name),
   params: desc.params.map((p) => p.name),
+});
+
+export const toSearchMatchSummary = (
+  match: VirtualLibrarySearchMatch,
+): LibrarySearchMatchSummary => ({
+  module: match.id,
+  specifier: match.specifier,
+  namespace: match.namespace,
+  domain: match.domain,
+  category: match.category,
+  unitId: match.unitId,
+  score: match.score,
+  exports: match.exports.map((e) => e.name),
+  params: match.params.map((p) => p.name),
+  matchedExports: match.matchedExports,
+  matchedKeywords: match.matchedKeywords,
 });
 
 export const formatNamespacesText = (namespaces: readonly LibraryNamespaceSummary[]): string => {
@@ -58,6 +81,39 @@ export const formatModuleListText = (
     }),
     '',
     `Run: ashfox library ${namespace} show <module> | eject <module>`,
+    '',
+  ];
+  return lines.join('\n');
+};
+
+export const formatSearchResultsText = (
+  query: string,
+  matches: readonly LibrarySearchMatchSummary[],
+  totalMatches: number,
+  namespace?: string,
+): string => {
+  if (matches.length === 0) {
+    const scope = namespace ? ` in namespace "${namespace}"` : '';
+    return `No modules matched "${query}"${scope}.\n`;
+  }
+  const width = Math.max(...matches.map((m) => m.module.length), 16);
+  const nsLabel = namespace ?? 'std';
+  const countLabel =
+    totalMatches > matches.length ? `${matches.length} of ${totalMatches}` : `${matches.length}`;
+  const lines = [
+    `Ashfox Library Search "${query}" (${countLabel} matches):`,
+    '',
+    ...matches.map((m) => {
+      const expText =
+        m.matchedExports.length > 0
+          ? `matched exports: ${m.matchedExports.join(', ')}`
+          : m.exports.length > 0
+            ? `exports: ${m.exports.slice(0, 4).join(', ')}`
+            : 'module';
+      return `  ${m.module.padEnd(width + 2)}[${m.domain} · ${m.score}]  ${expText}`;
+    }),
+    '',
+    `Run: ashfox library ${nsLabel} show <module> | eject <module>`,
     '',
   ];
   return lines.join('\n');
