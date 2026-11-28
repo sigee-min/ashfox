@@ -204,7 +204,7 @@ const preGrainGate = (
 };
 
 const spatialGates = (scene: AuditSceneGeometry): readonly AuditGateResult[] => {
-  const floating = findFloatingComponents(scene.obbs, 0.75);
+  const floating = findFloatingComponents(scene.obbs, 0.15);
   const buried = findBuriedCubes(scene.obbs);
   const hasVisible = scene.obbs.length >= 1 && scene.enabledFaces.length > 0;
   const grounded = hasVisible && scene.worldMin[1] >= -0.5 && scene.worldMin[1] <= 1.0;
@@ -232,8 +232,8 @@ const spatialGates = (scene: AuditSceneGeometry): readonly AuditGateResult[] => 
       passed: floating.length === 0,
       message:
         floating.length === 0
-          ? 'All visible parts form one connected volume within 0.75u.'
-          : `${floating.length} floating part(s) detached by > 0.75u from main body.`,
+          ? 'All visible parts form one connected volume within 0.15u.'
+          : `${floating.length} floating part(s) detached by > 0.15u from main body.`,
       targets: floating.slice(0, 6),
       fix: 'Attach or socket-connect detached parts to the parent volume.',
     },

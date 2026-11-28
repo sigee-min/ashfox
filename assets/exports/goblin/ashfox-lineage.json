@@ -13,11 +13,11 @@
   "packageName": "models",
   "entryName": "goblin_raider",
   "entryPath": "assets/models/goblin_raider.ashfox",
-  "workspaceHash": "sha256:30f4f90b2817c84d7ef66785d17af38aa906b00ec516ad22d371dd5776d1ee07",
-  "closureHash": "sha256:430946a1a4dbb40bd8750e4e33ec31928867ac8e1226375e9ba4457449071ae7",
-  "buildKey": "sha256:768b645735b8cb1424bd55c66196ccc4513587424908de4a1f2891dfb18e4fb5",
+  "workspaceHash": "sha256:bcab65970f89faf549188cd0d83ae285df9fc2746ced9d9ebd54def87076fe6f",
+  "closureHash": "sha256:147b5350cfaea9e8a25dbaee305814fa192034746d998e0c5105b9044fa35d5c",
+  "buildKey": "sha256:e5785e79cdb0836251c8deb9d5fbd8439cd830fad9a39833f86f6f4664c47923",
   "compilerFingerprint": "ashfox-asset-compiler:workspace+design+anchored-pixels+parent-space-rig+typed-hir+instantiation+canonical:v1",
-  "productHash": "sha256:a95fd2abcafb22eceec4bc0ed51dcdd11c531df11390a5f64a56c038896de9dc",
+  "productHash": "sha256:e18e9add5d089f50a65f0fd20b7929da5cc983aef1f051f5bb37d4a7ccb4e1d3",
   "textures": [
     {
       "id": "raider_shield_9a3c843d9efe",
@@ -55,8 +55,8 @@
       "role": "model",
       "path": "goblin.glb",
       "contentType": "model/gltf-binary",
-      "sha256": "sha256:6ef4ecc86a36d0882e61869569824724bb58f3f821463bd994ac7bd1c4419472",
-      "byteLength": 55440
+      "sha256": "sha256:61403b7a99bc5556b9eb1aac3cded97b45870972435f899b060c64371e6b6029",
+      "byteLength": 55364
     }
   ]
 }

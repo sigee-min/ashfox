@@ -41,8 +41,8 @@ module genre_kit {
         cube wing_arm_rl { origin = (-7u, 16u, 4u); size = (4u, 1u, 3u); pivot = (-4u, 16.5u, 4u); rotation = (0deg, -35deg, 0deg); mirror_x = wing_arm_rr; surface = skin.strut; }
         cube thruster_pod { origin = (-2u, 14u, 5u); size = (4u, 3u, 2u); surface = glow.thruster; }
         cube vent_fin_l { origin = (-5u, 15u, -2u); size = (1u, 2u, 5u); pivot = (-5u, 16u, 0u); rotation = (0deg, 0deg, -12deg); mirror_x = vent_fin_r; surface = skin.fin; }
-        cube skid_leg_fl { origin = (-5u, 1u, -4u); size = (1u, 13u, 1u); pivot = (-4.5u, 14u, -3.5u); rotation = (0deg, 0deg, 6deg); mirror_x = skid_leg_fr; surface = skin.leg_strut; }
-        cube skid_leg_rl { origin = (-5u, 1u, 3u); size = (1u, 13u, 1u); pivot = (-4.5u, 14u, 3.5u); rotation = (0deg, 0deg, 6deg); mirror_x = skid_leg_rr; surface = skin.leg_strut; }
+        cube skid_leg_fl { origin = (-4u, 0.5u, -4u); size = (1u, 14u, 1u); pivot = (-3.5u, 14.5u, -3.5u); rotation = (0deg, 0deg, -6deg); mirror_x = skid_leg_fr; surface = skin.leg_strut; }
+        cube skid_leg_rl { origin = (-4u, 0.5u, 3u); size = (1u, 14u, 1u); pivot = (-3.5u, 14.5u, 3.5u); rotation = (0deg, 0deg, -6deg); mirror_x = skid_leg_rr; surface = skin.leg_strut; }
         cube skid_rail_l { origin = (-6u, 0u, -6u); size = (2u, 1u, 12u); mirror_x = skid_rail_r; surface = skin.skid; }
         bone rotor_1 {
           cylinder guard_1 { origin = (-7u, 17u, -7u); radius = 3u * rotor_scale; radius_top = 3u * rotor_scale; height = 1u; sides = 8; axis = y; surface = skin.guard; }
@@ -115,7 +115,7 @@ module genre_kit {
         bone pelvis {
           cube hips { origin = (-4u, 10u, -2.5u); size = (8u, 4u, 5u); surface = skin.hips; }
           cube belt { origin = (-4u, 12.5u, -3u); size = (8u, 2u, 6u); surface = skin.belt; }
-          plane shred_front { origin = (2.5u, 6.5u, -3.1u); size = (5u, 4u); u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u); surface = skin.rag; }
+          plane shred_front { origin = (2.5u, 8.6u, -2.58u); size = (5u, 4u); u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u); surface = skin.rag; }
           bone torso {
             cube chest { origin = (-4.5u, 14u, -3u); size = (9u, 10u, 6u); pivot = (0u, 14u, 0u); rotation = (-1deg * hunch, 0deg, 0deg); surface = skin.chest; }
             cube exposed_ribs { origin = (-2.5u, 16u, -3.5u); size = (5u, 4u, 1u); pivot = (0u, 14u, 0u); rotation = (-1deg * hunch, 0deg, 0deg); surface = skin.rib; }
