@@ -1,3 +1,4 @@
+import { GrowableFloat32, GrowableFloat64, GrowableUint32 } from '../../../math/typedBuffer';
 import type { ProjectDocument, SceneNode, Vec3 } from '../../../model';
 import { cubeGeometryRotation } from '../../../model';
 import { compileGltfCubePrimitiveData } from './cube';
@@ -23,12 +24,12 @@ interface PrimitiveBatch {
 }
 
 interface MergedGroup {
-  positions: number[];
-  normals: number[];
-  uvs?: number[];
-  joints?: number[];
+  positions: Float64Array;
+  normals: Float64Array;
+  uvs?: Float64Array;
+  joints?: Uint32Array;
   material: number | undefined;
-  indices: number[];
+  indices: Uint32Array;
 }
 
 export interface CompiledModelGltf {
@@ -187,13 +188,13 @@ export const transformPrimitiveByWorldMat4 = (
 ): GltfPrimitiveData & { jointId: string | null } => {
   const cof = upper3x3Cofactors(world);
   const sign = cof.det < 0 ? -1 : 1;
-  const positions: number[] = [];
-  const normals: number[] = [];
+  const positions = new GrowableFloat64(primitive.positions.length);
+  const normals = new GrowableFloat64(primitive.normals.length);
   for (let i = 0; i < primitive.positions.length; i += 3) {
     const px = primitive.positions[i]!;
     const py = primitive.positions[i + 1]!;
     const pz = primitive.positions[i + 2]!;
-    positions.push(
+    positions.push3(
       world[0]! * px + world[4]! * py + world[8]! * pz + world[12]!,
       world[1]! * px + world[5]! * py + world[9]! * pz + world[13]!,
       world[2]! * px + world[6]! * py + world[10]! * pz + world[14]!,
@@ -205,23 +206,24 @@ export const transformPrimitiveByWorldMat4 = (
     const rny = (cof.c01 * nx + cof.c11 * ny + cof.c21 * nz) * sign;
     const rnz = (cof.c02 * nx + cof.c12 * ny + cof.c22 * nz) * sign;
     const len = Math.hypot(rnx, rny, rnz);
-    if (len <= 1e-6) normals.push(0, 1, 0);
-    else normals.push(rnx / len, rny / len, rnz / len);
+    if (len <= 1e-6) normals.push3(0, 1, 0);
+    else normals.push3(rnx / len, rny / len, rnz / len);
   }
-  const indices = [...primitive.indices];
+  const indices = new GrowableUint32(primitive.indices.length);
+  indices.pushArray(primitive.indices);
   if (cof.det < 0) {
     for (let i = 0; i + 2 < indices.length; i += 3) {
-      const tmp = indices[i + 1]!;
-      indices[i + 1] = indices[i + 2]!;
-      indices[i + 2] = tmp;
+      const tmp = indices.at(i + 1);
+      indices.set(i + 1, indices.at(i + 2));
+      indices.set(i + 2, tmp);
     }
   }
   return {
-    positions,
-    normals,
+    positions: positions.subarray(),
+    normals: normals.subarray(),
     ...(primitive.uvs ? { uvs: primitive.uvs } : {}),
     ...(primitive.material === undefined ? {} : { material: primitive.material }),
-    indices,
+    indices: indices.subarray(),
     jointId,
   };
 };
@@ -245,7 +247,7 @@ const batchKey = (material: number | undefined, hasUvs: boolean): string =>
 const compareBatches = (left: PrimitiveBatch, right: PrimitiveBatch): number =>
   (left.material ?? -1) - (right.material ?? -1) || Number(left.hasUvs) - Number(right.hasUvs);
 
-export const appendNumbers = (dst: number[], src: readonly number[]): void => {
+export const appendNumbers = (dst: number[], src: ArrayLike<number>): void => {
   for (let i = 0; i < src.length; i += 1) dst.push(src[i]!);
 };
 
@@ -253,30 +255,31 @@ const mergeBatch = (
   batch: PrimitiveBatch,
   jointIndexById: ReadonlyMap<string, number> | undefined,
 ): MergedGroup => {
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const uvs: number[] = [];
-  const joints: number[] = [];
-  const indices: number[] = [];
+  const positions = new GrowableFloat64();
+  const normals = new GrowableFloat64();
+  const uvs = new GrowableFloat64();
+  const joints = new GrowableUint32();
+  const indices = new GrowableUint32();
   for (const prim of batch.primitives) {
     const base = positions.length / 3;
-    appendNumbers(positions, prim.positions);
-    appendNumbers(normals, prim.normals);
-    if (batch.hasUvs && prim.uvs) appendNumbers(uvs, prim.uvs);
+    positions.pushArray(prim.positions);
+    normals.pushArray(prim.normals);
+    if (batch.hasUvs && prim.uvs) uvs.pushArray(prim.uvs);
     if (jointIndexById && prim.jointId !== undefined && prim.jointId !== null) {
       const jointIdx = jointIndexById.get(prim.jointId)!;
       const vCount = prim.positions.length / 3;
+      joints.ensure(vCount);
       for (let v = 0; v < vCount; v += 1) joints.push(jointIdx);
     }
-    for (let i = 0; i < prim.indices.length; i += 1) indices.push(base + prim.indices[i]!);
+    indices.pushOffset(prim.indices, base);
   }
   return {
-    positions,
-    normals,
-    ...(batch.hasUvs ? { uvs } : {}),
-    ...(jointIndexById ? { joints } : {}),
+    positions: positions.subarray(),
+    normals: normals.subarray(),
+    ...(batch.hasUvs ? { uvs: uvs.subarray() } : {}),
+    ...(jointIndexById ? { joints: joints.subarray() } : {}),
     material: batch.material,
-    indices,
+    indices: indices.subarray(),
   };
 };
 
@@ -367,20 +370,20 @@ const buildSkinForMesh = (
   const dequantMat = options.writer.isQuantized
     ? trsMat4([...bounds.center], [0, 0, 0, 1], [...bounds.halfExtent])
     : undefined;
-  const ibmFloats: number[] = [];
+  const ibmFloats = new GrowableFloat32(usedJointIds.length * 16);
   const joints: number[] = [];
   for (const id of usedJointIds) {
     joints.push(nodeIndexById.get(id)!);
     const invWorld = invertAffineMat4(worldMatrixById.get(id)!);
     const ibm = dequantMat ? multiplyMat4(invWorld, dequantMat) : invWorld;
-    appendNumbers(ibmFloats, ibm);
+    ibmFloats.pushArray(ibm);
   }
   const skeleton = findCommonSkeletonNode(document, usedJointIds, nodeIndexById);
   return {
     name: `${document.name}_skin`,
     joints,
     ...(skeleton === undefined ? {} : { skeleton }),
-    inverseBindMatrices: options.writer.addFloatMatrixAccessor(ibmFloats),
+    inverseBindMatrices: options.writer.addFloatMatrixAccessor(ibmFloats.subarray()),
   };
 };
 

@@ -1,10 +1,10 @@
 /** One target-local primitive batch before scene assembly. */
 export interface GltfPrimitiveData {
-  positions: readonly number[];
-  normals: readonly number[];
-  uvs?: readonly number[];
-  joints?: readonly number[];
+  positions: ArrayLike<number>;
+  normals: ArrayLike<number>;
+  uvs?: ArrayLike<number>;
+  joints?: ArrayLike<number>;
   material?: number;
-  indices: readonly number[];
+  indices: ArrayLike<number>;
   sourceNodeId?: string;
 }

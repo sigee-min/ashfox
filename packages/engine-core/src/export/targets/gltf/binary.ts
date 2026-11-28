@@ -1,7 +1,11 @@
 import type { GltfAccessor, GltfBufferView } from './contract';
 import {
+  allFinite,
+  allNormalizedSigned,
   assertValidInterleavedInputs,
   computeVertexLayout,
+  hasUint32Index,
+  mapNormalizedShort,
   type VertexLayout,
 } from './vertexLayout';
 
@@ -59,7 +63,7 @@ const writeVertexUv = (
   view: DataView,
   base: number,
   vertex: number,
-  uvs: readonly number[],
+  uvs: ArrayLike<number>,
   layout: VertexLayout,
 ): void => {
   if (layout.uvOffset === undefined) return;
@@ -97,7 +101,7 @@ const writeVertexColor = (
   view: DataView,
   base: number,
   vertex: number,
-  colors: readonly number[],
+  colors: ArrayLike<number>,
   layout: VertexLayout,
 ): void => {
   if (layout.colorOffset === undefined) return;
@@ -112,7 +116,7 @@ const writeVertexTangent = (
   view: DataView,
   base: number,
   vertex: number,
-  tangents: readonly number[],
+  tangents: ArrayLike<number>,
   layout: VertexLayout,
 ): void => {
   if (layout.tangentOffset === undefined) return;
@@ -131,12 +135,12 @@ const writeVertexTangent = (
 const encodeInterleavedVertices = (
   count: number,
   layout: VertexLayout,
-  positions: readonly number[],
-  normals: readonly number[],
-  uvs: readonly number[] | undefined,
-  joints: readonly number[] | undefined,
-  colors: readonly number[] | undefined,
-  tangents: readonly number[] | undefined,
+  positions: ArrayLike<number>,
+  normals: ArrayLike<number>,
+  uvs: ArrayLike<number> | undefined,
+  joints: ArrayLike<number> | undefined,
+  colors: ArrayLike<number> | undefined,
+  tangents: ArrayLike<number> | undefined,
 ): Uint8Array => {
   const bytes = new Uint8Array(count * layout.stride);
   const view = new DataView(bytes.buffer);
@@ -190,7 +194,7 @@ export class GltfBinaryWriter {
   }
 
   addFloatAccessor(
-    values: readonly number[],
+    values: ArrayLike<number>,
     componentCount: 1 | 2 | 3 | 4,
     includeBounds: boolean,
     target?: 34962,
@@ -219,11 +223,8 @@ export class GltfBinaryWriter {
     return this.addAccessor(accessor);
   }
 
-  addNormalizedShortAccessor(values: readonly number[], componentCount: 4): number {
-    if (
-      values.length % componentCount !== 0 ||
-      values.some((value) => !Number.isFinite(value) || Math.abs(value) > 1.000001)
-    ) {
+  addNormalizedShortAccessor(values: ArrayLike<number>, componentCount: 4): number {
+    if (values.length % componentCount !== 0 || !allNormalizedSigned(values)) {
       throw new Error('Normalized glTF VEC4 values must be finite and in range.');
     }
     const bytes = new Uint8Array(values.length * 2);
@@ -241,8 +242,8 @@ export class GltfBinaryWriter {
     });
   }
 
-  addFloatMatrixAccessor(values: readonly number[]): number {
-    if (values.length % 16 !== 0 || values.some((value) => !Number.isFinite(value))) {
+  addFloatMatrixAccessor(values: ArrayLike<number>): number {
+    if (values.length % 16 !== 0 || !allFinite(values)) {
       throw new Error('glTF MAT4 values must be finite 4 × 4 matrices.');
     }
     const bytes = new Uint8Array(values.length * 4);
@@ -259,12 +260,12 @@ export class GltfBinaryWriter {
   }
 
   addInterleavedVertexAccessors(
-    positions: readonly number[],
-    normals: readonly number[],
-    uvs?: readonly number[],
-    joints?: readonly number[],
-    colors?: readonly number[],
-    tangents?: readonly number[],
+    positions: ArrayLike<number>,
+    normals: ArrayLike<number>,
+    uvs?: ArrayLike<number>,
+    joints?: ArrayLike<number>,
+    colors?: ArrayLike<number>,
+    tangents?: ArrayLike<number>,
   ): GltfVertexAccessors {
     const count = assertValidInterleavedInputs(positions, normals, uvs, joints, colors, tangents);
     const layout = computeVertexLayout(
@@ -292,7 +293,9 @@ export class GltfBinaryWriter {
       layout.quantizedTangent ||
       layout.quantizedUv;
     const bufferView = this.append(bytes, 34962, layout.stride);
-    const encodedPositions = layout.quantizedPosition ? positions.map(normalizedShort) : positions;
+    const encodedPositions = layout.quantizedPosition
+      ? mapNormalizedShort(positions, normalizedShort)
+      : positions;
     return this.createInterleavedAccessors(
       bufferView,
       count,
@@ -348,7 +351,7 @@ export class GltfBinaryWriter {
     bufferView: number,
     count: number,
     layout: VertexLayout,
-    encodedPositions: readonly number[],
+    encodedPositions: ArrayLike<number>,
     hasUvs: boolean,
     hasJoints: boolean,
     hasColors: boolean,
@@ -409,8 +412,8 @@ export class GltfBinaryWriter {
     });
   }
 
-  addIndexAccessor(values: readonly number[], target: 34963 = 34963): number {
-    const useUint32 = values.some((value) => value > 65535);
+  addIndexAccessor(values: ArrayLike<number>, target: 34963 = 34963): number {
+    const useUint32 = hasUint32Index(values);
     const bytes = new Uint8Array(values.length * (useUint32 ? 4 : 2));
     const view = new DataView(bytes.buffer);
     if (useUint32) {
@@ -450,7 +453,7 @@ export class GltfBinaryWriter {
   }
 
   private bounds(
-    values: readonly number[],
+    values: ArrayLike<number>,
     componentCount: 1 | 2 | 3 | 4,
   ): Pick<GltfAccessor, 'min' | 'max'> {
     if (values.length === 0) return {};

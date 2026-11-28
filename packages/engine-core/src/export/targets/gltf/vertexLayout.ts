@@ -4,11 +4,52 @@ const align4 = (value: number): number => (value + 3) & ~3;
 const alignTo = (value: number, alignment: number): number =>
   Math.ceil(value / alignment) * alignment;
 
-const fitsNormalizedSigned = (values: readonly number[]): boolean =>
-  values.every((value) => Number.isFinite(value) && Math.abs(value) <= 1.000001);
+export const allFinite = (values: ArrayLike<number>): boolean => {
+  for (let i = 0; i < values.length; i += 1) {
+    if (!Number.isFinite(values[i]!)) return false;
+  }
+  return true;
+};
 
-const fitsNormalizedUnsigned = (values: readonly number[]): boolean =>
-  values.every((value) => Number.isFinite(value) && value >= -0.000001 && value <= 1.000001);
+export const allNormalizedSigned = (values: ArrayLike<number>): boolean => {
+  for (let i = 0; i < values.length; i += 1) {
+    const value = values[i]!;
+    if (!Number.isFinite(value) || Math.abs(value) > 1.000001) return false;
+  }
+  return true;
+};
+
+export const mapNormalizedShort = (
+  values: ArrayLike<number>,
+  quantizeShort: (value: number) => number,
+): Int16Array => {
+  const out = new Int16Array(values.length);
+  for (let i = 0; i < values.length; i += 1) out[i] = quantizeShort(values[i]!);
+  return out;
+};
+
+export const hasUint32Index = (values: ArrayLike<number>): boolean => {
+  for (let i = 0; i < values.length; i += 1) {
+    if (values[i]! > 65535) return true;
+  }
+  return false;
+};
+
+const fitsNormalizedSigned = (values: ArrayLike<number>): boolean => {
+  for (let i = 0; i < values.length; i += 1) {
+    const value = values[i]!;
+    if (!Number.isFinite(value) || Math.abs(value) > 1.000001) return false;
+  }
+  return true;
+};
+
+const fitsNormalizedUnsigned = (values: ArrayLike<number>): boolean => {
+  for (let i = 0; i < values.length; i += 1) {
+    const value = values[i]!;
+    if (!Number.isFinite(value) || value < -0.000001 || value > 1.000001) return false;
+  }
+  return true;
+};
 
 export interface PositionBounds {
   readonly center: readonly [number, number, number];
@@ -21,7 +62,7 @@ export interface UvTransform {
 }
 
 export const computePositionsBounds = (
-  positionGroups: readonly (readonly number[])[],
+  positionGroups: readonly ArrayLike<number>[],
 ): PositionBounds => {
   const min: [number, number, number] = [
     Number.POSITIVE_INFINITY,
@@ -56,7 +97,7 @@ export const computePositionsBounds = (
 };
 
 export const normalizePositionsWithBounds = (
-  positions: readonly number[],
+  positions: ArrayLike<number>,
   bounds: PositionBounds,
 ): number[] => {
   const result = new Array<number>(positions.length);
@@ -71,8 +112,8 @@ export const normalizePositionsWithBounds = (
 };
 
 export const computeUvTransform = (
-  uvs: readonly number[],
-): { readonly normalizedUvs: readonly number[]; readonly transform?: UvTransform } => {
+  uvs: ArrayLike<number>,
+): { readonly normalizedUvs: ArrayLike<number>; readonly transform?: UvTransform } => {
   if (uvs.length === 0) return { normalizedUvs: uvs };
   let minU = Number.POSITIVE_INFINITY;
   let maxU = Number.NEGATIVE_INFINITY;
@@ -119,8 +160,16 @@ export interface VertexLayout {
   jointComponentType: 5121 | 5123;
 }
 
-const jointSkinLayout = (joints: readonly number[] | undefined, attributeEnd: number) => {
-  const jointComponentType: 5121 | 5123 = joints?.some((joint) => joint > 255) ? 5123 : 5121;
+const jointSkinLayout = (joints: ArrayLike<number> | undefined, attributeEnd: number) => {
+  let jointComponentType: 5121 | 5123 = 5121;
+  if (joints) {
+    for (let i = 0; i < joints.length; i += 1) {
+      if (joints[i]! > 255) {
+        jointComponentType = 5123;
+        break;
+      }
+    }
+  }
   if (!joints) return { end: attributeEnd, jointComponentType };
   const jointSize = jointComponentType === 5123 ? 2 : 1;
   const jointOffset = alignTo(attributeEnd, jointSize);
@@ -134,13 +183,13 @@ const optionalOffset = (present: boolean, prevEnd: number, size: number) =>
     : { offset: undefined, end: prevEnd };
 
 export const computeVertexLayout = (
-  positions: readonly number[],
-  normals: readonly number[],
-  uvs: readonly number[] | undefined,
-  joints: readonly number[] | undefined,
-  colors: readonly number[] | undefined,
+  positions: ArrayLike<number>,
+  normals: ArrayLike<number>,
+  uvs: ArrayLike<number> | undefined,
+  joints: ArrayLike<number> | undefined,
+  colors: ArrayLike<number> | undefined,
   quantize: boolean,
-  tangents?: readonly number[],
+  tangents?: ArrayLike<number>,
 ): VertexLayout => {
   const count = positions.length / 3;
   const colorComponentCount: 3 | 4 = colors?.length === count * 4 ? 4 : 3;
@@ -172,13 +221,22 @@ export const computeVertexLayout = (
   };
 };
 
+const hasInvalidJoint = (joints: ArrayLike<number>, count: number): boolean => {
+  if (joints.length !== count) return true;
+  for (let i = 0; i < joints.length; i += 1) {
+    const joint = joints[i]!;
+    if (!Number.isSafeInteger(joint) || joint < 0 || joint > 65535) return true;
+  }
+  return false;
+};
+
 export const assertValidInterleavedInputs = (
-  positions: readonly number[],
-  normals: readonly number[],
-  uvs: readonly number[] | undefined,
-  joints: readonly number[] | undefined,
-  colors: readonly number[] | undefined,
-  tangents?: readonly number[],
+  positions: ArrayLike<number>,
+  normals: ArrayLike<number>,
+  uvs: ArrayLike<number> | undefined,
+  joints: ArrayLike<number> | undefined,
+  colors: ArrayLike<number> | undefined,
+  tangents?: ArrayLike<number>,
 ): number => {
   if (positions.length % 3 !== 0 || normals.length !== positions.length) {
     throw new Error('glTF vertex positions and normals must be VEC3 pairs.');
@@ -193,11 +251,7 @@ export const assertValidInterleavedInputs = (
   if (colors && colors.length !== count * 3 && colors.length !== count * 4) {
     throw new Error('glTF vertex COLOR_0 must match VEC3 or VEC4 position count.');
   }
-  if (
-    joints &&
-    (joints.length !== count ||
-      joints.some((joint) => !Number.isSafeInteger(joint) || joint < 0 || joint > 65535))
-  ) {
+  if (joints && hasInvalidJoint(joints, count)) {
     throw new Error('glTF rigid joint indices must match the position count.');
   }
   return count;

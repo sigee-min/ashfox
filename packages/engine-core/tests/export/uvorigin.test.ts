@@ -41,7 +41,7 @@ for (const primitives of [
   assert.ok(primitives.length > 0);
   for (const primitive of primitives) {
     assert.ok(primitive.uvs);
-    const vertical = primitive.uvs.filter((_, index) => index % 2 === 1);
+    const vertical = Array.from(primitive.uvs).filter((_, index) => index % 2 === 1);
     // A top-left atlas patch must remain at the top of the exported PNG.
     // glTF defines (0,0) at the upper left, unlike WebGL texture UVs.
     assert.equal(Math.min(...vertical), 0);

@@ -24,6 +24,7 @@ import {
   type TileTuple,
 } from './shellTrim';
 import { resolvePlatformRect } from './volume';
+import { packCellKey } from '../voxelKey';
 
 export interface InteriorShellResult {
   readonly architecture: InteriorArchitectureSpec;
@@ -182,12 +183,13 @@ const emitFloorCell = (
   push('c', [x0, fy - 0.5, z0, x0 + 16, fy + 0.25, z0 + 16], tile, `floor_${pat}`);
 };
 
-const collectSunkenMask = (input: InteriorRoomInput): ReadonlySet<string> => {
-  const cut = new Set<string>();
+const collectSunkenMask = (input: InteriorRoomInput): ReadonlySet<number> => {
+  const cut = new Set<number>();
   for (const vol of input.volumes) {
     if (vol.kind !== 'sunken') continue;
     const { ox, oz, w, d } = resolvePlatformRect(input, vol);
-    for (let z = oz; z < oz + d; z += 1) for (let x = ox; x < ox + w; x += 1) cut.add(`${x},${z}`);
+    for (let z = oz; z < oz + d; z += 1)
+      for (let x = ox; x < ox + w; x += 1) cut.add(packCellKey(x, z));
   }
   return cut;
 };
@@ -197,13 +199,13 @@ const emitFloorPattern = (
   to: IntVec3,
   pat: FloorPatternStyle,
   p: TileTuple,
-  cutMask: ReadonlySet<string>,
+  cutMask: ReadonlySet<number>,
 ): readonly SubVoxelBoxIR[] => {
   const out: SubVoxelBoxIR[] = [];
   const fy = (from[1] + 1) * U;
   for (let z = from[2] + 1; z <= to[2] - 1; z += 1) {
     for (let x = from[0] + 1; x <= to[0] - 1; x += 1)
-      if (!cutMask.has(`${x},${z}`)) emitFloorCell(x, z, fy, pat, p, out);
+      if (!cutMask.has(packCellKey(x, z))) emitFloorCell(x, z, fy, pat, p, out);
   }
   return out;
 };

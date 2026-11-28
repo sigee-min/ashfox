@@ -12,23 +12,28 @@ import {
   canonicalRgbaBackingBuffer,
   rasterizeTextureSpec,
 } from '../../textures/textureRecipe/raster';
+import type { GrowableFloat64, GrowableUint32 } from '../../math/typedBuffer';
 import type { BlockRenderLayer } from './blocks';
 import type { StructureBakedBatch, StructureGrid } from './contract';
-import { appendDemotedFullBatch, countMultiQuadSavings } from './atlasDemote';
+import {
+  appendDemotedFullBatch,
+  countMultiQuadSavings,
+  createMeshBatchBuffers,
+  finalizeMeshBatchBuffers,
+} from './atlasDemote';
 import { synthesizeStructureAtlasPbr, type PackedTilePbrRegion } from './tilePbr';
 import { isSeedInvariantTile, paintTileRects, type TileRect } from './tiles';
 
 export type AtlasBatchLayer = StructureBakedBatch['layer'];
-
 export interface AtlasBatchDraft {
   readonly layer: AtlasBatchLayer;
   readonly tileId: string;
   readonly textureId: string;
-  readonly positions: number[];
-  readonly normals: number[];
-  readonly uvs: number[];
-  readonly colors: number[];
-  readonly indices: number[];
+  readonly positions: GrowableFloat64;
+  readonly normals: GrowableFloat64;
+  readonly uvs: GrowableFloat64;
+  readonly colors: GrowableFloat64;
+  readonly indices: GrowableUint32;
 }
 
 export interface AtlasSubRect {
@@ -299,29 +304,19 @@ export const buildStructureTileTextures = (
 const MAX_REPEATING_BATCHES = 9;
 const MIN_REPEATING_QUAD_SAVINGS = 12;
 
-const appendNumbers = (dst: number[], src: readonly number[]): void => {
-  const off = dst.length;
-  const len = src.length;
-  dst.length = off + len;
-  for (let i = 0; i < len; i += 1) dst[off + i] = src[i]!;
-};
-
 const appendBatch = (dst: AtlasBatchDraft, src: AtlasBatchDraft, rect?: AtlasSubRect): void => {
   const base = dst.positions.length / 3;
-  appendNumbers(dst.positions, src.positions);
-  appendNumbers(dst.normals, src.normals);
-  appendNumbers(dst.colors, src.colors);
+  dst.positions.pushArray(src.positions.subarray());
+  dst.normals.pushArray(src.normals.subarray());
+  dst.colors.pushArray(src.colors.subarray());
   if (rect) {
-    const off = dst.uvs.length;
-    dst.uvs.length = off + src.uvs.length;
-    for (let i = 0; i < src.uvs.length; i += 2) {
-      dst.uvs[off + i] = rect.u0 + src.uvs[i]! * rect.uSpan;
-      dst.uvs[off + i + 1] = rect.v0 + src.uvs[i + 1]! * rect.vSpan;
+    const srcUvs = src.uvs.subarray();
+    dst.uvs.ensure(srcUvs.length);
+    for (let i = 0; i < srcUvs.length; i += 2) {
+      dst.uvs.push2(rect.u0 + srcUvs[i]! * rect.uSpan, rect.v0 + srcUvs[i + 1]! * rect.vSpan);
     }
-  } else appendNumbers(dst.uvs, src.uvs);
-  const idxOff = dst.indices.length;
-  dst.indices.length = idxOff + src.indices.length;
-  for (let i = 0; i < src.indices.length; i += 1) dst.indices[idxOff + i] = base + src.indices[i]!;
+  } else dst.uvs.pushArray(src.uvs.subarray());
+  dst.indices.pushOffset(src.indices.subarray(), base);
 };
 
 const makeDraft = (
@@ -332,11 +327,7 @@ const makeDraft = (
   layer,
   tileId,
   textureId,
-  positions: [],
-  normals: [],
-  uvs: [],
-  colors: [],
-  indices: [],
+  ...createMeshBatchBuffers(),
 });
 
 const selectRepeatingBatchKeys = (
@@ -443,8 +434,12 @@ export const packStructureBatches = (
   );
   const { activeSpecial, activeNonRep } = partitionBatches(nonRepeatingBatches, repeatingReqs);
   const { atlasBatches, textures } = buildAtlasBatches(activeNonRep, grid, repeatingReqs);
-  const batches = [...atlasBatches, ...repeatingBatches, ...activeSpecial].sort(
-    (a, b) => compareText(a.layer, b.layer) || compareText(a.textureId, b.textureId),
-  );
+  const batches = [...atlasBatches, ...repeatingBatches, ...activeSpecial]
+    .map((batch): StructureBakedBatch => ({
+      layer: batch.layer,
+      textureId: batch.textureId,
+      ...finalizeMeshBatchBuffers(batch),
+    }))
+    .sort((a, b) => compareText(a.layer, b.layer) || compareText(a.textureId, b.textureId));
   return { batches, textures };
 };

@@ -6,6 +6,7 @@ import {
   encodeCanonicalPngSummary,
   encodeCanonicalPngWithDigest,
 } from '../../src/textures/textureRecipe/png';
+import { zlibDeflateFixed } from '../../src/textures/textureRecipe/pngDeflate';
 
 const crc = (bytes: Uint8Array): number => {
   let value = 0xffffffff;
@@ -184,6 +185,14 @@ assert.ok(
   (128 * 128 * 4) / richPng.length >= 8,
   'Expected >= 8x compression on >256-color pattern',
 );
+
+// Tied-frequency Huffman determinism check (equal symbol frequencies across 64 symbols)
+const tiedInput = new Uint8Array(64 * 8);
+for (let i = 0; i < tiedInput.length; i += 1) tiedInput[i] = (i * 17) & 63;
+const deflatedTiedA = zlibDeflateFixed(tiedInput);
+const deflatedTiedB = zlibDeflateFixed(tiedInput);
+assert.deepEqual(deflatedTiedA, deflatedTiedB);
+assert.deepEqual(new Uint8Array(inflateSync(deflatedTiedA)), tiedInput);
 
 console.log(
   'canonical compressed PNG: Filter-1 Sub, PLTE+tRNS/RGBA8, LZ77 + Fixed Huffman, determinism & >=10x reduction pass',

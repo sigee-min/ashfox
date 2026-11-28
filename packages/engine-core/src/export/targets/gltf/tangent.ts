@@ -1,6 +1,6 @@
 const accumulateTriTangents = (
-  positions: readonly number[],
-  uvs: readonly number[],
+  positions: ArrayLike<number>,
+  uvs: ArrayLike<number>,
   i0: number,
   i1: number,
   i2: number,
@@ -85,10 +85,10 @@ const orthonormalizeVertex = (
  * `(tx, ty, tz, w)` where `bitangent = cross(N, T) * w`.
  */
 export const computeOrthogonalTangents = (
-  positions: readonly number[],
-  normals: readonly number[],
-  uvs: readonly number[],
-  indices: readonly number[],
+  positions: ArrayLike<number>,
+  normals: ArrayLike<number>,
+  uvs: ArrayLike<number>,
+  indices: ArrayLike<number>,
 ): number[] => {
   const count = Math.floor(positions.length / 3);
   const tAcc = new Float32Array(count * 3);

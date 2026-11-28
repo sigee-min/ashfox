@@ -42,6 +42,7 @@ import {
   buildModelLod2Mesh,
   computeModelBoundsAndPartSizes,
 } from '../../src/export/targets/gltf/modelLod';
+import { selectCubes } from '../../src/export/targets/gltf/modelLodShell';
 import { buildStructureGltf } from '../../src/export/targets/gltf/structureGltf';
 import { workspaceFixture } from '../project/workspace/fixtures';
 
@@ -361,7 +362,28 @@ const testGltfExternalBufferUriAndMixedLod1 = async (): Promise<void> => {
   assert.ok(countMeshesInSubtree(lod1) >= 2, 'LOD1 should include both skinned and static meshes');
 };
 
+const testSelectCubesCursor = (): void => {
+  const parts = new Map([
+    ['b_tie', { id: 'b_tie', kind: 'cube' as const, volume: 10, triCount: 12 }],
+    ['a_tie', { id: 'a_tie', kind: 'cube' as const, volume: 10, triCount: 12 }],
+    ['big_1', { id: 'big_1', kind: 'cube' as const, volume: 40, triCount: 12 }],
+    ['big_2', { id: 'big_2', kind: 'cube' as const, volume: 30, triCount: 12 }],
+    ['tiny', { id: 'tiny', kind: 'cube' as const, volume: 0.1, triCount: 12 }],
+  ]);
+  const analysis = {
+    totalPartVolume: 90.1,
+    boundingBoxVolume: 100,
+    boundingSphere: [0, 0, 0, 1] as const,
+    bounds: { min: [0, 0, 0] as const, max: [1, 1, 1] as const },
+    parts,
+    lod0TriCount: 60,
+  };
+  assert.deepEqual([...selectCubes(analysis, 36)].sort(), ['b_tie', 'big_1', 'big_2']);
+  assert.deepEqual([...selectCubes(analysis, 1)].sort(), ['big_1', 'big_2']);
+};
+
 const main = async (): Promise<void> => {
+  testSelectCubesCursor();
   await testStructureThreeTierLod();
   testStairWedgeAndWindowGlowPreservation();
   await testCreatureModelsThreeTierLod();

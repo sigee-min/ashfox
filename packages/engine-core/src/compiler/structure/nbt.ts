@@ -3,6 +3,7 @@ import type { HooksDocument } from '../../hooks/contract';
 import { parseBlockState } from '../../project/structure/state';
 import type { DecodedStructureNbt, StructureGrid } from './contract';
 import { collectJigsawEntities, type JigsawBlockEntity } from './jigsaw';
+import { packVoxelKey } from './voxelKey';
 
 const TAG_END = 0;
 const TAG_INT = 3;
@@ -61,7 +62,7 @@ class NbtWriter {
   }
 
   bytes(): Uint8Array {
-    return this.buf.slice(0, this.pos);
+    return this.buf.subarray(0, this.pos);
   }
 }
 
@@ -160,8 +161,8 @@ const ensureNbtState = (
 const collectHookMcBlocks = (
   grid: StructureGrid,
   hooks?: HooksDocument,
-): ReadonlyMap<string, string> => {
-  const byPos = new Map<string, string>();
+): ReadonlyMap<number, string> => {
+  const byPos = new Map<number, string>();
   if (!hooks) return byPos;
   const [w, h, d] = grid.size;
   for (const anchor of hooks.anchors) {
@@ -170,7 +171,7 @@ const collectHookMcBlocks = (
     const y = Math.floor(anchor.position[1]);
     const z = Math.floor(anchor.position[2]);
     if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) continue;
-    byPos.set(`${x},${y},${z}`, anchor.mcBlock);
+    byPos.set(packVoxelKey(x, y, z), anchor.mcBlock);
   }
   return byPos;
 };
@@ -178,7 +179,7 @@ const collectHookMcBlocks = (
 const applyRoomNbtBlocks = (
   grid: StructureGrid,
   interior: NonNullable<StructureGrid['interiors']>[number],
-  byPos: Map<string, string>,
+  byPos: Map<number, string>,
 ): void => {
   const [w, h, d] = grid.size;
   const [ox, oy, oz] = interior.input.bounds_from;
@@ -190,13 +191,13 @@ const applyRoomNbtBlocks = (
     if (wx < 0 || wx >= w || wy < 0 || wy >= h || wz < 0 || wz >= d) continue;
     const v = grid.voxels[(wy * d + wz) * w + wx]!;
     if (v <= 0 || grid.states[v] === 'minecraft:air') {
-      byPos.set(`${wx},${wy},${wz}`, cell.state);
+      byPos.set(packVoxelKey(wx, wy, wz), cell.state);
     }
   }
 };
 
-const collectInteriorNbtBlocks = (grid: StructureGrid): ReadonlyMap<string, string> => {
-  const byPos = new Map<string, string>();
+const collectInteriorNbtBlocks = (grid: StructureGrid): ReadonlyMap<number, string> => {
+  const byPos = new Map<number, string>();
   for (const interior of grid.interiors ?? []) applyRoomNbtBlocks(grid, interior, byPos);
   return byPos;
 };
@@ -216,7 +217,7 @@ const collectNbtPaletteAndBlocks = (
     const x = i % wDim;
     const z = Math.floor(i / wDim) % dDim;
     const y = Math.floor(i / (wDim * dDim));
-    const key = `${x},${y},${z}`;
+    const key = packVoxelKey(x, y, z);
     const jigsaw = jigsaws.get(key);
     const mcBlock = mcBlocks.get(key);
     if (mcBlock) {

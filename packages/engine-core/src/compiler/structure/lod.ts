@@ -6,10 +6,9 @@ import { parseBlockState } from '../../project/structure/state';
 import { parseSurfaceColor } from '../../textures/color';
 import { hexToOklch, oklchToHex } from '../../textures/oklch';
 import { packStructureBatches } from './atlas';
-import { getBatch, pushQuad, type BatchDraft } from './batch';
+import { createBatchDraft, finalizeBatchDraft, getBatch, pushQuad, type BatchDraft } from './batch';
 import { describeBlockState, type BlockDescriptor, type BlockRenderLayer } from './blocks';
 import type {
-  StructureBakedBatch,
   StructureBakedMesh,
   StructureGrid,
   StructureLightingField,
@@ -153,16 +152,7 @@ const batchFor = (ctx: Ctx, layer: BlockRenderLayer, tile: string, isFull: boole
   if (!ctx.horizon) return getBatch(isFull ? ctx.full : ctx.nonRep, layer, tile);
   let b = ctx.nonRep.get('lod2');
   if (!b) {
-    b = {
-      layer: 'opaque',
-      tileId: '',
-      textureId: '',
-      positions: [],
-      normals: [],
-      uvs: [],
-      colors: [],
-      indices: [],
-    };
+    b = createBatchDraft('opaque', '', '');
     ctx.nonRep.set('lod2', b);
   }
   return b;
@@ -178,7 +168,7 @@ const pushLodQuad = (
 ) => {
   const prev = b.uvs.length;
   pushQuad(b, dir, ctx.from, ctx.to, ctx.uvs, cols, flip);
-  if (ctx.horizon) b.uvs.length = prev;
+  if (ctx.horizon) b.uvs.truncate(prev);
 };
 
 const makeCell = (ctx: Ctx, dir: CubeFaceDirection, p: P3): Cell | null => {
@@ -302,11 +292,11 @@ const pushWedge = (
   ord: number[],
 ) => {
   const base = b.positions.length / 3;
-  for (const p of pts) b.positions.push(p[0]!, p[1]!, p[2]!);
+  for (const p of pts) b.positions.push3(p[0]!, p[1]!, p[2]!);
   for (let i = 0; i < 4; i += 1) {
-    b.normals.push(sN[0]!, sN[1]!, sN[2]!);
-    b.colors.push(cols[0]!, cols[1]!, cols[2]!);
-    if (uv) b.uvs.push(i === 1 || i === 2 ? 0.5 : 0, i >= 2 ? 0.5 : 0);
+    b.normals.push3(sN[0]!, sN[1]!, sN[2]!);
+    b.colors.push3(cols[0]!, cols[1]!, cols[2]!);
+    if (uv) b.uvs.push2(i === 1 || i === 2 ? 0.5 : 0, i >= 2 ? 0.5 : 0);
   }
   for (const o of ord) b.indices.push(base + o);
 };
@@ -457,7 +447,7 @@ const buildTier = (
     ? {
         batches: [...ctx.nonRep.values()]
           .filter((b) => b.indices.length > 0)
-          .map(({ tileId: _t, ...r }) => r) as readonly StructureBakedBatch[],
+          .map(finalizeBatchDraft),
         textures: {},
       }
     : packStructureBatches(ctx.full, ctx.rep, ctx.nonRep, grid);
