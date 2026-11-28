@@ -1,18 +1,32 @@
 import type { CardinalFacing } from '../../project/structure/contract';
-import type { BlockDescriptor } from './blocks';
+import type { BlockDescriptor, BlockRenderLayer } from './blocks';
 import type { StructureGrid, StructureOpeningMeta, StructureRoomMeta } from './contract';
 import { bx, MASK_D, MASK_U, MASK_UD, type LocalBoxSpec } from './subvoxelBox';
 
-export const corbelStepSpecs = (dir: CardinalFacing): readonly LocalBoxSpec[] => {
+export const corbelStepSpecs = (
+  dir: CardinalFacing,
+  corbelTile: string,
+  bracketTile?: string,
+): readonly LocalBoxSpec[] => {
   const alongX = dir === 'east' || dir === 'west';
   const inwardLow = dir === 'east' || dir === 'south';
   const d0 = inwardLow ? 0 : 4;
   const d1 = inwardLow ? 12 : 16;
-  return [
+  const b0 = inwardLow ? 0 : 8;
+  const b1 = inwardLow ? 8 : 16;
+  const out: LocalBoxSpec[] = [
     alongX
-      ? bx(d0, 9, 5.5, d1, 16, 10.5, 'timber_trim', 'opaque', MASK_U)
-      : bx(5.5, 9, d0, 10.5, 16, d1, 'timber_trim', 'opaque', MASK_U),
+      ? bx(d0, 9, 5.5, d1, 16, 10.5, corbelTile, 'opaque', MASK_U)
+      : bx(5.5, 9, d0, 10.5, 16, d1, corbelTile, 'opaque', MASK_U),
   ];
+  if (bracketTile && bracketTile !== corbelTile) {
+    out.push(
+      alongX
+        ? bx(b0, 4, 6.5, b1, 9, 9.5, bracketTile, 'opaque', MASK_U)
+        : bx(6.5, 4, b0, 9.5, 9, b1, bracketTile, 'opaque', MASK_U),
+    );
+  }
+  return out;
 };
 
 export const chimneyCapSpecs = (collarTile: string, onSlab: boolean): readonly LocalBoxSpec[] =>
@@ -27,7 +41,10 @@ export const chimneyCapSpecs = (collarTile: string, onSlab: boolean): readonly L
         bx(3.5, 11, 3.5, 12.5, 12.5, 12.5, 'iron_flue', 'opaque', MASK_D),
       ];
 
-export const windowMullionSpecs = (alongX: boolean): readonly LocalBoxSpec[] => [
+export const windowMullionSpecs = (
+  alongX: boolean,
+  mullionTile: string,
+): readonly LocalBoxSpec[] => [
   bx(
     alongX ? 7.4 : 6.8,
     0,
@@ -35,24 +52,32 @@ export const windowMullionSpecs = (alongX: boolean): readonly LocalBoxSpec[] => 
     alongX ? 8.6 : 9.2,
     16,
     alongX ? 9.2 : 8.6,
-    'timber_trim',
+    mullionTile,
   ),
-  alongX
-    ? bx(0, 7.4, 6.8, 16, 8.6, 9.2, 'timber_trim')
-    : bx(6.8, 7.4, 0, 9.2, 8.6, 16, 'timber_trim'),
+  alongX ? bx(0, 7.4, 6.8, 16, 8.6, 9.2, mullionTile) : bx(6.8, 7.4, 0, 9.2, 8.6, 16, mullionTile),
 ];
 
-export const pilasterSpecs = (ox: -1 | 1, oz: -1 | 1): readonly LocalBoxSpec[] => {
-  const [ax0, az0] = [ox < 0 ? -2 : 16, oz < 0 ? -2 : 11];
-  const [bx0, bz0] = [ox < 0 ? 0 : 11, oz < 0 ? -2 : 16];
+export const pilasterSpecs = (
+  ox: -1 | 1,
+  oz: -1 | 1,
+  trimTile: string,
+  depth = 2,
+): readonly LocalBoxSpec[] => {
+  const [ax0, az0] = [ox < 0 ? -depth : 16, oz < 0 ? -depth : 11];
+  const [bx0, bz0] = [ox < 0 ? 0 : 11, oz < 0 ? -depth : 16];
   return [
-    bx(ax0, 0, az0, ax0 + 2, 16, az0 + 7, 'timber_trim'),
-    bx(bx0, 0, bz0, bx0 + 5, 16, bz0 + 2, 'timber_trim'),
+    bx(ax0, 0, az0, ax0 + depth, 16, az0 + 5 + depth, trimTile),
+    bx(bx0, 0, bz0, bx0 + 5, 16, bz0 + depth, trimTile),
   ];
 };
 
 export const writeStripSpec = (
-  out: { from: [number, number, number]; to: [number, number, number]; tileOverride?: string },
+  out: {
+    from: [number, number, number];
+    to: [number, number, number];
+    tileOverride?: string;
+    layer?: BlockRenderLayer;
+  },
   dir: CardinalFacing,
   depth: number,
   u0: number,
@@ -60,8 +85,10 @@ export const writeStripSpec = (
   y0: number,
   y1: number,
   tileId: string,
+  layer: BlockRenderLayer = 'opaque',
 ): void => {
   out.tileOverride = tileId;
+  out.layer = layer;
   out.from[1] = y0;
   out.to[1] = y1;
   const n = dir === 'north' || dir === 'west';

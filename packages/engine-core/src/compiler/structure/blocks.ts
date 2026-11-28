@@ -174,16 +174,26 @@ const STONE_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
   'minecraft:white_terracotta': full('plaster_white'),
   'minecraft:light_gray_wool': full('plaster_white'),
   'minecraft:white_wool': full('plaster_white'),
-  'minecraft:white_concrete': full('plaster_white'),
+  'minecraft:white_concrete': full('white_concrete'),
+  'minecraft:light_gray_concrete': full('light_gray_concrete'),
+  'minecraft:gray_concrete': full('gray_concrete'),
+  'minecraft:smooth_quartz': full('smooth_quartz'),
+  'minecraft:quartz_block': full('smooth_quartz'),
+  'minecraft:polished_andesite': full('polished_andesite'),
+  'minecraft:polished_deepslate': full('deepslate_tiles'),
   'minecraft:cobblestone_stairs': shapeBlock('stair', 'cobblestone'),
   'minecraft:stone_brick_stairs': shapeBlock('stair', 'stone_bricks'),
   'minecraft:deepslate_brick_stairs': shapeBlock('stair', 'deepslate_bricks'),
   'minecraft:deepslate_tile_stairs': shapeBlock('stair', 'deepslate_tiles'),
+  'minecraft:polished_deepslate_stairs': shapeBlock('stair', 'deepslate_tiles'),
+  'minecraft:smooth_quartz_stairs': shapeBlock('stair', 'smooth_quartz'),
   'minecraft:brick_stairs': shapeBlock('stair', 'bricks'),
   'minecraft:cobblestone_slab': shapeBlock('slab', 'cobblestone'),
   'minecraft:stone_brick_slab': shapeBlock('slab', 'stone_bricks'),
   'minecraft:deepslate_tile_slab': shapeBlock('slab', 'deepslate_tiles'),
   'minecraft:deepslate_brick_slab': shapeBlock('slab', 'deepslate_bricks'),
+  'minecraft:polished_deepslate_slab': shapeBlock('slab', 'deepslate_tiles'),
+  'minecraft:smooth_quartz_slab': shapeBlock('slab', 'smooth_quartz'),
   'minecraft:smooth_stone_slab': shapeBlock('slab', 'smooth_stone'),
   'minecraft:cobblestone_wall': shapeBlock('wall', 'cobblestone'),
   'minecraft:stone_brick_wall': shapeBlock('wall', 'stone_bricks'),
@@ -310,6 +320,11 @@ const INTERIOR_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
     layer: 'cutout',
     zone: 'exterior',
   }),
+  'minecraft:end_rod': shapeBlock('chain', 'scifi_led_amber', {
+    layer: 'emissive',
+    zone: 'exterior',
+    light: true,
+  }),
   'minecraft:flower_pot': shapeBlock('pot', 'flower_pot', {
     layer: 'cutout',
     zone: 'interior',
@@ -370,12 +385,15 @@ const ALL_BLOCKS: Readonly<Record<string, BlockDescriptor>> = {
 };
 
 const hashFallbackTile = (name: string): string => {
+  if (name.includes('deepslate') || name.includes('slate')) return 'deepslate_tiles';
+  if (name.includes('quartz')) return 'smooth_quartz';
+  if (name.includes('concrete')) return 'light_gray_concrete';
+  if (name.includes('polished_')) return 'polished_andesite';
   if (name.includes('stair')) return 'stone_bricks';
   if (name.includes('spruce')) return 'spruce_planks';
   if (name.includes('dark_oak')) return 'dark_oak_planks';
   if (name.includes('birch')) return 'birch_planks';
   if (name.includes('plank') || name.includes('wood') || name.includes('oak')) return 'oak_planks';
-  if (name.includes('deepslate') || name.includes('slate')) return 'deepslate_tiles';
   if (name.includes('brick')) return 'bricks';
   if (name.includes('plaster') || name.includes('white')) return 'plaster_white';
   return 'stone';

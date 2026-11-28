@@ -9,6 +9,7 @@ import type {
 } from '../../project/structure/contract';
 import type { StructureRoomMeta } from './contract';
 import { emitBattlementRing, emitHipPyramid, emitSpireRoof, withStairFacing } from './octagon';
+import { emitArmoredBulkheadRoof, emitCantileverRoof, emitFlatParapetRoof } from './roofDeck';
 
 export type VoxelSetter = (
   x: number,
@@ -82,7 +83,11 @@ const emitGableZCell = (
   y: number,
   z: number,
   level: number,
-  bounds: { readonly minZ: number; readonly maxZ: number; readonly maxY: number },
+  bounds: {
+    readonly minZ: number;
+    readonly maxZ: number;
+    readonly maxY: number;
+  },
   put: VoxelSetter,
   resolve: StateResolver,
   owner: string,
@@ -143,7 +148,11 @@ const emitGableXCell = (
   nz: number,
   sz: number,
   level: number,
-  bounds: { readonly minX: number; readonly maxX: number; readonly maxY: number },
+  bounds: {
+    readonly minX: number;
+    readonly maxX: number;
+    readonly maxY: number;
+  },
   put: VoxelSetter,
   resolve: StateResolver,
   owner: string,
@@ -205,7 +214,8 @@ const emitUnderEaves = (
   resolve: StateResolver,
   owner: string,
 ): void => {
-  if (!op.underEave || min[1] < 1) return;
+  if (!op.underEave || min[1] < 1 || op.style === 'flat_parapet') return;
+  if (op.style === 'cantilever' && op.overhang === 0) return;
   const ey = min[1] - 1;
   const key = op.trim ?? op.stair;
   if (op.style !== 'gable' || op.axis === 'z') {
@@ -365,6 +375,12 @@ const maxCellY = (cells: readonly IntVec3[], fallback: number): number => {
   return peak;
 };
 
+const DECK_EMITTERS = {
+  flat_parapet: emitFlatParapetRoof,
+  cantilever: emitCantileverRoof,
+  armored_bulkhead: emitArmoredBulkheadRoof,
+} as const;
+
 const emitSlopedBody = (
   op: RoofOpInput,
   min: IntVec3,
@@ -375,6 +391,18 @@ const emitSlopedBody = (
   ownerPath: string,
   roofCells: IntVec3[],
 ): void => {
+  if (op.style === 'flat_parapet' || op.style === 'cantilever' || op.style === 'armored_bulkhead') {
+    DECK_EMITTERS[op.style](
+      { ...op, style: op.style },
+      min,
+      max,
+      roofPut,
+      resolve,
+      ownerPath,
+      roofCells,
+    );
+    return;
+  }
   if (op.style === 'spire') {
     emitSpireRoof(op, min, max, roofPut, resolve, ownerPath, roofCells);
     return;

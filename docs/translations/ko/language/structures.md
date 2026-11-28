@@ -40,7 +40,7 @@
 | `room id { from = (x, z); size = (w, d); kind = …; floor = k; wall = k; … }` | 시맨틱 방 선언(`living`, `tavern`, `bedroom` 또는 사용자 정의 역할 식별자) |
 | `facade <targets> { door { … } window { … } arch { … } bay_window { … } arcade { … } }` | 문(`porch { … }` 포함), 덧창 창문, `bay_window`, `arcade`, 아치 배치 |
 | `staircase { in_room = r; style = straight\|l_turn\|u_turn\|spiral; at = (x, z); … }` | 최소 머리 공간(`>= 2b`)과 상층 바닥 개구부를 갖춘 계단 생성 |
-| `roof { on = r; style = gable\|hip\|pyramid\|spire; axis = x\|z; … }` | 처마·트림·도머·굴뚝이 포함된 경사 지붕 및 `spire` 첨탑 생성 |
+| `roof { on = r; style = gable\|hip\|pyramid\|spire\|flat_parapet\|cantilever\|armored_bulkhead; axis = x\|z; … }` | 처마·트림·도머·굴뚝이 포함된 경사 지붕, `spire` 첨탑, 또는 데크형 지붕(`flat_parapet`, `cantilever`, `armored_bulkhead`) 생성 |
 | `interior [room] { dna { … } architecture { … } … }` | 장르별 5겹 실내 외피, 볼륨 분할, 소품·드레이퍼리·스토리 비네트, 2바운스 라디오시티 GI 및 볼류메트릭 `sun_shaft` 선언 |
 | `furnish room { place_anchor { … } hang { … } }` | 모서리·벽·중앙 기준 가구 프리팹 앵커 배치 및 천장 조명 매달기 |
 | `weathering { ground_moss { … } corner_quoin { … } chimney_soot { … } rust_streak { … } wall_breach { … } shattered_glass { … } vine_overgrowth { … } }` | 시드 기반 바닥 이끼·모서리 굄돌·굴뚝 그을음·금속 녹 얼룩·동선 보존 벽 파손과 잔해·깨진 유리창·외벽 덩굴 풍화 적용 |

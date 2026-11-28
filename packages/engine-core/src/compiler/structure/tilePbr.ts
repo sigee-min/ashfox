@@ -12,7 +12,18 @@ import {
 import { encodeLinearRgbaPngBase64 } from '../program/asset/texture/pbr';
 
 export type StructureMaterialClass =
-  'metal' | 'glass' | 'water' | 'polished_stone' | 'wood' | 'plaster' | 'stone';
+  | 'metal'
+  | 'brushed_metal'
+  | 'anodized_metal'
+  | 'corrugated_steel'
+  | 'architectural_concrete'
+  | 'emissive_glass'
+  | 'glass'
+  | 'water'
+  | 'polished_stone'
+  | 'wood'
+  | 'plaster'
+  | 'stone';
 
 export interface TilePbrSpec {
   readonly materialClass: StructureMaterialClass;
@@ -26,6 +37,31 @@ const TILE_CLASS_DEFAULTS: Readonly<
   Record<StructureMaterialClass, Omit<TilePbrSpec, 'materialClass'>>
 > = Object.freeze({
   metal: { roughness: 0.28, metallic: 0.88, roughnessVariation: 0.12, normalStrength: 0.3 },
+  brushed_metal: { roughness: 0.24, metallic: 0.92, roughnessVariation: 0.1, normalStrength: 0.26 },
+  anodized_metal: {
+    roughness: 0.42,
+    metallic: 0.82,
+    roughnessVariation: 0.06,
+    normalStrength: 0.14,
+  },
+  corrugated_steel: {
+    roughness: 0.46,
+    metallic: 0.78,
+    roughnessVariation: 0.16,
+    normalStrength: 0.42,
+  },
+  architectural_concrete: {
+    roughness: 0.68,
+    metallic: 0.0,
+    roughnessVariation: 0.08,
+    normalStrength: 0.28,
+  },
+  emissive_glass: {
+    roughness: 0.06,
+    metallic: 0.0,
+    roughnessVariation: 0.02,
+    normalStrength: 0.05,
+  },
   glass: { roughness: 0.08, metallic: 0.0, roughnessVariation: 0.02, normalStrength: 0.0 },
   water: { roughness: 0.06, metallic: 0.0, roughnessVariation: 0.04, normalStrength: 0.0 },
   polished_stone: { roughness: 0.46, metallic: 0.0, roughnessVariation: 0.08, normalStrength: 0.2 },
@@ -34,58 +70,79 @@ const TILE_CLASS_DEFAULTS: Readonly<
   stone: { roughness: 0.86, metallic: 0.0, roughnessVariation: 0.08, normalStrength: 0.34 },
 });
 
-const METAL_TILES = new Set([
-  'iron_block',
-  'gold_block',
-  'iron_door',
-  'iron_bars',
-  'lantern',
-  'soul_lantern',
-  'iron_flue',
-]);
+const EXACT_TILE_CLASS: Readonly<Record<string, StructureMaterialClass>> = {
+  iron_block: 'brushed_metal',
+  gold_block: 'brushed_metal',
+  iron_door: 'brushed_metal',
+  scifi_rib: 'brushed_metal',
+  brushed_metal: 'brushed_metal',
+  brushed_titanium: 'brushed_metal',
+  anodized_mullion: 'anodized_metal',
+  anodized_metal: 'anodized_metal',
+  iron_bars: 'anodized_metal',
+  chain: 'anodized_metal',
+  iron_flue: 'corrugated_steel',
+  riveted_iron: 'corrugated_steel',
+  rusted_iron: 'corrugated_steel',
+  corrugated_steel: 'corrugated_steel',
+  exposed_copper: 'corrugated_steel',
+  weathered_copper: 'corrugated_steel',
+  light_gray_concrete: 'architectural_concrete',
+  gray_concrete: 'architectural_concrete',
+  black_concrete: 'architectural_concrete',
+  white_concrete: 'architectural_concrete',
+  cyan_concrete: 'architectural_concrete',
+  concrete_coping: 'architectural_concrete',
+  smooth_quartz: 'architectural_concrete',
+  window_glow: 'emissive_glass',
+  stained_glass: 'emissive_glass',
+  sea_lantern: 'emissive_glass',
+  glowstone: 'emissive_glass',
+  lantern: 'emissive_glass',
+  soul_lantern: 'emissive_glass',
+  scifi_led_cyan: 'emissive_glass',
+  scifi_led_amber: 'emissive_glass',
+  emissive_glass: 'emissive_glass',
+  glass: 'glass',
+  smooth_stone: 'polished_stone',
+  chiseled_stone_bricks: 'polished_stone',
+  deepslate_tiles: 'polished_stone',
+  slate_shingles: 'polished_stone',
+  polished_andesite: 'polished_stone',
+  plaster_white: 'plaster',
+  plaster_cream: 'plaster',
+  terracotta: 'plaster',
+  chest: 'wood',
+};
 
-const POLISHED_TILES = new Set([
-  'smooth_stone',
-  'chiseled_stone_bricks',
-  'deepslate_tiles',
-  'slate_shingles',
-]);
+const WOOD_TOKENS = [
+  'plank',
+  'log_',
+  'timber',
+  'wood',
+  'bookshelf',
+  'crafting',
+  'barrel',
+  'ladder',
+  'trapdoor',
+  '_door',
+] as const;
 
-const PLASTER_TILES = new Set(['plaster_white', 'plaster_cream', 'terracotta']);
+const SUBSTR_CLASS_RULES: readonly (readonly [StructureMaterialClass, readonly string[]])[] = [
+  ['metal', ['anvil', 'copper']],
+  ['water', ['water']],
+  ['architectural_concrete', ['concrete', 'quartz']],
+  ['polished_stone', ['polished_']],
+  ['wood', WOOD_TOKENS],
+];
 
 /** Classify a structure tile id into its calibrated PBR material class. */
 export const classifyStructureTilePbr = (rawTileId: string): TilePbrSpec => {
   const tileId = rawTileId.replace(/^minecraft:/, '');
-  let materialClass: StructureMaterialClass = 'stone';
-  if (
-    METAL_TILES.has(tileId) ||
-    tileId.includes('anvil') ||
-    tileId.includes('chain') ||
-    tileId.includes('copper')
-  ) {
-    materialClass = 'metal';
-  } else if (tileId === 'glass' || tileId === 'window_glow') {
-    materialClass = 'glass';
-  } else if (tileId.includes('water')) {
-    materialClass = 'water';
-  } else if (POLISHED_TILES.has(tileId) || tileId.includes('polished_')) {
-    materialClass = 'polished_stone';
-  } else if (PLASTER_TILES.has(tileId)) {
-    materialClass = 'plaster';
-  } else if (
-    tileId.includes('plank') ||
-    tileId.includes('log_') ||
-    tileId.includes('timber') ||
-    tileId.includes('wood') ||
-    tileId.includes('bookshelf') ||
-    tileId.includes('crafting') ||
-    tileId === 'chest' ||
-    tileId.includes('barrel') ||
-    tileId.includes('ladder') ||
-    tileId.includes('trapdoor') ||
-    tileId.includes('_door')
-  ) {
-    materialClass = 'wood';
+  let materialClass: StructureMaterialClass = EXACT_TILE_CLASS[tileId] ?? 'stone';
+  if (materialClass === 'stone') {
+    const hit = SUBSTR_CLASS_RULES.find(([, tokens]) => tokens.some((tok) => tileId.includes(tok)));
+    if (hit) materialClass = hit[0];
   }
   return Object.freeze({ materialClass, ...TILE_CLASS_DEFAULTS[materialClass] });
 };
@@ -99,7 +156,7 @@ export interface PackedTilePbrRegion {
 
 const tileNormalPattern = (rawTileId: string): NormalPatternKind => {
   const id = rawTileId.replace(/^minecraft:/, '');
-  if (id.includes('brick') || id.includes('cobble')) return 'brick';
+  if (id.includes('brick') || id.includes('cobble') || id === 'weathered_stone') return 'brick';
   if (
     id.includes('plank') ||
     id.includes('log_') ||
@@ -111,25 +168,59 @@ const tileNormalPattern = (rawTileId: string): NormalPatternKind => {
     id.includes('tile') ||
     id.includes('slate') ||
     id.includes('shingle') ||
-    id.includes('chiseled')
+    id.includes('chiseled') ||
+    id.includes('andesite')
   )
     return 'tile';
   if (
     id.includes('door') ||
     id.includes('chest') ||
     id.includes('block') ||
-    id.includes('trapdoor')
+    id.includes('trapdoor') ||
+    id.includes('rib') ||
+    id.includes('mullion') ||
+    id.includes('anodized')
   )
     return 'seam';
   return 'none';
 };
 
 const tileNormalGrain = (materialClass: StructureMaterialClass): NormalGrainKind => {
-  if (materialClass === 'metal') return 'brushed';
+  if (
+    materialClass === 'metal' ||
+    materialClass === 'brushed_metal' ||
+    materialClass === 'corrugated_steel'
+  )
+    return 'brushed';
   if (materialClass === 'wood') return 'wood';
-  if (materialClass === 'plaster') return 'soft';
+  if (
+    materialClass === 'plaster' ||
+    materialClass === 'anodized_metal' ||
+    materialClass === 'architectural_concrete'
+  )
+    return 'soft';
   if (materialClass === 'stone' || materialClass === 'polished_stone') return 'stone';
   return 'none';
+};
+
+const classHeightOffset = (
+  materialClass: StructureMaterialClass,
+  lx: number,
+  ly: number,
+  size: number,
+): number => {
+  if (materialClass === 'corrugated_steel') {
+    return Math.sin((lx / Math.max(1, size)) * Math.PI * 8) * 0.16;
+  }
+  if (materialClass === 'architectural_concrete') {
+    const scale = Math.max(1, Math.floor(size / 16));
+    const u = Math.floor(lx / scale);
+    const v = Math.floor(ly / scale);
+    const tie = (u === 3 || u === 12) && (v === 2 || v === 10);
+    if (tie) return -0.22;
+    return v % 4 === 3 ? -0.14 : 0.04;
+  }
+  return 0;
 };
 
 const regionMeanLuma = (
@@ -170,10 +261,11 @@ const fillTileHeightRegion = (
           : srgbLuma(albedoRgba[off]!, albedoRgba[off + 1]!, albedoRgba[off + 2]!);
       const lumaDelta = (luma - meanL) * 0.85;
       const patOffset = patternHeightOffset(lx, ly, region.size, region.size, pattern);
+      const classOffset = classHeightOffset(spec.materialClass, lx, ly, region.size);
       const grainOff = grainHeightOffset([lx, ly, seedIdx], 1337, grain, lx, ly) * 0.5;
       heights[(region.y + ly) * atlasWidth + (region.x + lx)] = Math.max(
         0,
-        Math.min(1, 0.5 + lumaDelta + patOffset + grainOff),
+        Math.min(1, 0.5 + lumaDelta + patOffset + classOffset + grainOff),
       );
     }
   }

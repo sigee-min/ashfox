@@ -30,7 +30,8 @@ import {
 
 const STAIR_STYLES = new Set(['straight', 'l_turn', 'u_turn', 'spiral']);
 const ANCHOR_POS = new Set(['north', 'south', 'east', 'west', 'nw', 'ne', 'sw', 'se', 'center']);
-const ROOF_STYLES = new Set(['gable', 'hip', 'pyramid', 'spire']);
+const DECK_ROOF_STYLES = new Set(['flat_parapet', 'cantilever', 'armored_bulkhead']);
+const ROOF_STYLES = new Set(['gable', 'hip', 'pyramid', 'spire', ...DECK_ROOF_STYLES]);
 const HANG_ATS = ['ceiling_center', 'north', 'south', 'east', 'west'] as const;
 
 const STAIR_KEYS = new Set([
@@ -211,14 +212,19 @@ export const parseRoofOp = (stmt: AshfoxNamedBlock, file: string): StructureOp =
   assertAllowedAttrs(file, stmt.span, attrs, ROOF_KEYS);
   const { style, axis, pitch, overhang } = parseRoofHeader(attrs, file, stmt.span);
   const { dormers, chimneys } = readRoofBlocks(blocks, file);
+  const isDeck = DECK_ROOF_STYLES.has(style);
+  const ridge = isDeck
+    ? asStr(file, stmt.span, attrs.ridge ?? attrs.gable ?? attrs.stair, 'ridge')
+    : asStr(file, stmt.span, attrs.ridge, 'ridge');
+  const stair = isDeck && !attrs.stair ? ridge : asStr(file, stmt.span, attrs.stair, 'stair');
   return {
     op: 'roof',
     style,
     axis,
     pitch,
     overhang,
-    stair: asStr(file, stmt.span, attrs.stair, 'stair'),
-    ridge: asStr(file, stmt.span, attrs.ridge, 'ridge'),
+    stair,
+    ridge,
     ...pickOptStrs(file, stmt.span, attrs, [
       ['on', 'on'],
       ['trim', 'trim'],

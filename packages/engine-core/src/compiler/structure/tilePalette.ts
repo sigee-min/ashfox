@@ -342,3 +342,94 @@ export const paintIronFlue = (variant: number): readonly TileRect[] => {
     r(12, 12, 1, 1, '#596170'),
   ];
 };
+
+export const paintArchitecturalConcrete = (
+  baseHex: string,
+  seed: number,
+  variant: number,
+  tieHoles = true,
+): readonly TileRect[] => {
+  const [t0, t1, t2, t3] = ramp(baseHex, 'stone');
+  const seam = deepTone(t0, 0.22);
+  const alt = calmTone(t2, t1, 0.25, 0.06);
+  const lift = calmTone(t2, t3, 0.18, 0.06);
+  const out: TileRect[] = [r(0, 0, 16, 16, t2)];
+  for (let row = 0; row < 4; row += 1) {
+    const y = row * 4;
+    const tone = (hash3(row, variant, seed) & 1) === 0 ? t2 : alt;
+    out.push(r(0, y, 16, 4, tone), r(0, y, 16, 1, lift), r(0, y + 3, 16, 1, seam));
+  }
+  if (tieHoles) {
+    const hole = deepTone(t0, 0.45);
+    out.push(
+      r(3, 2, 1, 1, hole),
+      r(12, 2, 1, 1, hole),
+      r(3, 10, 1, 1, hole),
+      r(12, 10, 1, 1, hole),
+    );
+  }
+  return out;
+};
+
+export const paintBrushedMetal = (baseHex: string, variant: number): readonly TileRect[] => {
+  const [m0, m1, m2, m3] = ramp(baseHex, 'metal');
+  const off = variant & 1;
+  return [
+    r(0, 0, 16, 16, m2),
+    r(0, 0, 16, 1, m3),
+    r(0, 15, 16, 1, m0),
+    r(1 + off, 3, 9, 1, m3),
+    r(5 - off, 6, 8, 1, m1),
+    r(2, 10, 10, 1, m3),
+    r(4 + off, 13, 7, 1, m1),
+  ];
+};
+
+export const paintAnodizedMetal = (baseHex: string, variant: number): readonly TileRect[] => {
+  const [m0, m1, m2, m3] = ramp(baseHex, 'metal');
+  const base = deepTone(m1, 0.35);
+  const edge = deepTone(m0, 0.55);
+  const glint = lerpOklchHex(m2, m3, 0.35);
+  return [
+    r(0, 0, 16, 16, base),
+    r(0, 0, 16, 1, glint),
+    r(0, 15, 16, 1, edge),
+    r(0, 0, 1, 16, glint),
+    r(15, 0, 1, 16, edge),
+    r(2 + (variant & 1), 7, 10, 1, m1),
+  ];
+};
+
+export const paintCorrugatedSteel = (
+  baseHex: string,
+  variant: number,
+  rusty = false,
+): readonly TileRect[] => {
+  const [m0, m1, m2, m3] = ramp(baseHex, 'metal');
+  const ribDark = deepTone(m0, 0.3);
+  const out: TileRect[] = [r(0, 0, 16, 16, m1)];
+  for (let x = 0; x < 16; x += 4) {
+    out.push(r(x, 0, 1, 16, m3), r(x + 1, 0, 2, 16, m2), r(x + 3, 0, 1, 16, ribDark));
+  }
+  out.push(r(0, 3, 16, 1, ribDark), r(0, 11, 16, 1, ribDark));
+  for (const rx of [2, 6, 10, 14]) out.push(r(rx, 3, 1, 1, m3), r(rx, 11, 1, 1, m3));
+  if (rusty) {
+    const off = (variant & 1) * 4;
+    out.push(r(1 + off, 4, 3, 4, '#8c4c2b'), r(9 - off, 12, 4, 3, '#7a3f22'));
+  }
+  return out;
+};
+
+export const paintWeatheredStone = (seed: number, variant: number): readonly TileRect[] =>
+  paintMasonry('#646970', 'stone', '#3e4248', 4, seed + 173, variant, true);
+
+export const paintLedStrip = (glowHex: string, frameHex = '#2c323b'): readonly TileRect[] => {
+  const [e0, , e2, e3, e4] = ramp(glowHex, 'emissive');
+  return [
+    r(0, 0, 16, 16, frameHex),
+    r(0, 2, 16, 12, e0),
+    r(0, 4, 16, 8, e2),
+    r(0, 5, 16, 6, e3),
+    r(0, 7, 16, 2, e4),
+  ];
+};
