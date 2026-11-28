@@ -3,6 +3,7 @@ import { siteMessages } from '../messages.mjs';
 import { absoluteUrl, escapeHtml, pageShell } from './shell.mjs';
 
 const DOMAIN_ORDER = ['all', 'model', 'structure', 'vfx', 'sprite', 'tile', 'sound'];
+const STDLIB_DOMAIN_ORDER = ['all', 'core', 'model', 'structure', 'vfx', 'sprite', 'sound'];
 
 const domainCounts = (catalog) => {
   const counts = {
@@ -58,6 +59,25 @@ const renderDomainTabs = (t, counts) =>
     (id, index) =>
       `<button type="button" data-domain-tab="${id}" aria-pressed="${String(index === 0)}">${domainLabel(t, id)} <span class="tab-count">${counts[id] || 0}</span></button>`,
   ).join('');
+
+const stdlibDomainLabel = (t, domain) => {
+  const map = {
+    all: t('studioAll'),
+    core: t('stdlibDomainCore'),
+    model: t('stdlibDomainModel'),
+    structure: t('stdlibDomainStructure'),
+    vfx: t('stdlibDomainVfx'),
+    sprite: t('stdlibDomainSprite'),
+    sound: t('stdlibDomainSound'),
+  };
+  return map[domain] || escapeHtml(domain);
+};
+
+const renderStdlibDomainTabs = (t, stdlib) =>
+  STDLIB_DOMAIN_ORDER.map((id, index) => {
+    const count = id === 'all' ? stdlib.total || 0 : stdlib.domains?.[id] || 0;
+    return `<button type="button" data-stdlib-domain-tab="${id}" aria-pressed="${String(index === 0)}">${stdlibDomainLabel(t, id)} <span class="tab-count">${count}</span></button>`;
+  }).join('');
 
 const renderGalleryCards = (catalog, t, lang) =>
   catalog
@@ -208,6 +228,50 @@ const renderAudioStage = (t) => `
         </div>
       </div>`;
 
+const renderStdlibStage = (t) => `
+      <div class="stage-stdlib" data-stage-stdlib hidden>
+        <div class="stdlib-stage-head">
+          <div class="stdlib-stage-badges">
+            <span class="stdlib-domain-badge" data-stdlib-domain-badge></span>
+            <span class="stdlib-cat-badge" data-stdlib-cat-badge></span>
+          </div>
+          <h2 class="stdlib-specifier" data-stdlib-specifier></h2>
+          <p class="stdlib-path" data-stdlib-path></p>
+        </div>
+        <div class="stdlib-snippets">
+          <div class="stdlib-snippet-card">
+            <div class="stdlib-snippet-head">
+              <span>${t('stdlibImportSnippet')}</span>
+              <button type="button" class="button button-ghost use-copy-btn" data-stdlib-copy-import>${t('copy')}</button>
+            </div>
+            <pre tabindex="0"><code data-stdlib-import-code></code></pre>
+          </div>
+          <div class="stdlib-snippet-card">
+            <div class="stdlib-snippet-head">
+              <span>${t('stdlibCliSnippet')}</span>
+              <button type="button" class="button button-ghost use-copy-btn" data-stdlib-copy-cli>${t('copy')}</button>
+            </div>
+            <pre tabindex="0"><code data-stdlib-cli-code></code></pre>
+          </div>
+        </div>
+        <div class="stdlib-section">
+          <h3>${t('stdlibExportsLabel')}</h3>
+          <div class="stdlib-exports-list" data-stdlib-exports></div>
+        </div>
+        <div class="stdlib-section">
+          <h3>${t('stdlibParamsLabel')}</h3>
+          <div class="stdlib-params-wrap" data-stdlib-params></div>
+        </div>
+        <div class="stdlib-section">
+          <h3>${t('stdlibImportsLabel')}</h3>
+          <div class="stdlib-pill-list" data-stdlib-imports></div>
+        </div>
+        <div class="stdlib-section">
+          <h3>${t('stdlibUsedByLabel')}</h3>
+          <div class="stdlib-pill-list" data-stdlib-usedby></div>
+        </div>
+      </div>`;
+
 const renderInspector = (t, initial, locale) => `
       <aside class="wb-inspector" aria-live="polite" data-studio-inspector>
         <div class="inspector-head">
@@ -254,7 +318,13 @@ const renderInspector = (t, initial, locale) => `
         </div>
       </aside>`;
 
-export const renderAssetsPage = ({ assets, catalog, config, locale = defaultLocale }) => {
+export const renderAssetsPage = ({
+  assets,
+  catalog,
+  stdlib = { total: 0, domains: {} },
+  config,
+  locale = defaultLocale,
+}) => {
   const messages = siteMessages(locale);
   const t = (key) => escapeHtml(messages[key]);
   const counts = domainCounts(catalog);
@@ -272,15 +342,22 @@ export const renderAssetsPage = ({ assets, catalog, config, locale = defaultLoca
     route: `${option.prefix}/assets/`,
   }));
   const body = `
-    <main id="main" class="studio-shell" data-asset-studio data-studio-app data-studio-mode="gallery" data-locale="${locale.code}">
+    <main id="main" class="studio-shell" data-asset-studio data-studio-app data-studio-mode="gallery" data-studio-source="showcase" data-stdlib-src="${escapeHtml(assets.stdlibCatalog || '')}" data-locale="${locale.code}">
       <div class="studio-topbar" data-studio-topbar>
         <div class="topbar-main">
           <div class="topbar-title">
             <h1>${t('studioTitle')}</h1>
             <span class="studio-count-badge" data-catalog-count>${counts.all} ${t('studioCountLabel')}</span>
           </div>
-          <div class="segmented-strip domain-strip" role="tablist" aria-label="${t('studioFilterLabel')}">
+          <div class="segmented-strip source-strip" role="tablist" aria-label="${t('studioSourceLabel')}" data-source-strip>
+            <button type="button" role="tab" data-source-tab="showcase" aria-selected="true" aria-pressed="true">${t('studioSourceShowcase')} <span class="tab-count">${counts.all}</span></button>
+            <button type="button" role="tab" data-source-tab="stdlib" aria-selected="false" aria-pressed="false">${t('studioSourceStdlib')} <span class="tab-count" data-stdlib-total-count>${stdlib.total || 0}</span></button>
+          </div>
+          <div class="segmented-strip domain-strip" role="tablist" aria-label="${t('studioFilterLabel')}" data-domain-strip="showcase">
             ${renderDomainTabs(t, counts)}
+          </div>
+          <div class="segmented-strip domain-strip" role="tablist" aria-label="${t('studioFilterLabel')}" data-domain-strip="stdlib" hidden>
+            ${renderStdlibDomainTabs(t, stdlib)}
           </div>
           <div class="topbar-controls">
             <input class="studio-search" type="search" data-studio-search placeholder="${t('studioSearchPlaceholder')}" aria-label="${t('studioSearchPlaceholder')}">
@@ -297,9 +374,11 @@ export const renderAssetsPage = ({ assets, catalog, config, locale = defaultLoca
         <div class="gallery-grid" data-studio-gallery-grid>
           ${renderGalleryCards(catalog, t, locale.code)}
         </div>
+        <div class="gallery-grid stdlib-gallery-grid" data-stdlib-gallery-grid hidden></div>
+        <div class="studio-status-note" data-stdlib-status hidden></div>
         <div class="studio-empty" data-gallery-empty hidden>
-          <h2>${t('studioEmptyTitle')}</h2>
-          <p>${t('studioEmptyBody')}</p>
+          <h2 data-empty-title>${t('studioEmptyTitle')}</h2>
+          <p data-empty-body>${t('studioEmptyBody')}</p>
           <button type="button" class="button button-primary" data-gallery-reset>${t('studioResetFilters')}</button>
         </div>
       </section>
@@ -307,14 +386,15 @@ export const renderAssetsPage = ({ assets, catalog, config, locale = defaultLoca
       <section class="studio-workbench" data-studio-workbench hidden>
         <aside class="wb-rail" data-wb-rail>
           <div class="wb-rail-head">
-            <span>${t('studioListLabel')}</span>
+            <span data-rail-title>${t('studioListLabel')}</span>
             <button type="button" class="wb-icon-btn" data-rail-toggle aria-expanded="true" title="${t('studioToggleRail')}">⇤</button>
           </div>
           <div class="wb-list" role="listbox" aria-label="${t('studioListLabel')}" data-studio-list>
             ${renderCatalogRows(catalog, locale, initial.id)}
           </div>
+          <div class="wb-list stdlib-rail-list" role="listbox" aria-label="${t('studioSourceStdlib')}" data-stdlib-list hidden></div>
           <div class="studio-empty wb-rail-empty" data-rail-empty hidden>
-            <p>${t('studioEmptyTitle')}</p>
+            <p data-rail-empty-title>${t('studioEmptyTitle')}</p>
             <button type="button" class="button button-ghost" data-reset-filters>${t('studioResetFilters')}</button>
           </div>
         </aside>
@@ -322,6 +402,7 @@ export const renderAssetsPage = ({ assets, catalog, config, locale = defaultLoca
           ${render3dStage(t)}
           ${render2dStage(t)}
           ${renderAudioStage(t)}
+          ${renderStdlibStage(t)}
         </div>
         ${renderInspector(t, initial, locale)}
       </section>

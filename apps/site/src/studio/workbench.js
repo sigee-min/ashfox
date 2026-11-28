@@ -2,6 +2,7 @@ import { initInspector } from './inspector.js';
 import { initStage2d } from './stage2d.js';
 import { initStageAudio } from './stageAudio.js';
 import { is2dDomain, is3dDomain } from './state.js';
+import { initStdlibStage } from './stdlibStage.js';
 
 const waitForViewer = async () => {
   for (let i = 0; i < 60; i += 1) {
@@ -11,11 +12,25 @@ const waitForViewer = async () => {
   return null;
 };
 
-export const initWorkbench = (root, { lang, copy, onSelectAsset, onResetFilters, onFilterTag }) => {
+export const initWorkbench = (
+  root,
+  {
+    lang,
+    copy,
+    catalogIndex,
+    onSelectAsset,
+    onSelectStd,
+    onJumpAsset,
+    onResetFilters,
+    onFilterTag,
+  },
+) => {
   const workbenchEl = root.querySelector('[data-studio-workbench]');
   const listEl = root.querySelector('[data-studio-list]');
+  const railTitleEl = root.querySelector('[data-rail-title]');
   const railRows = [...root.querySelectorAll('[data-catalog-row]')];
   const railEmptyEl = root.querySelector('[data-rail-empty]');
+  const railEmptyTitleEl = root.querySelector('[data-rail-empty-title]');
   const railResetBtn = root.querySelector('[data-reset-filters]');
   const railToggleBtn = root.querySelector('[data-rail-toggle]');
   const inspectorToggleBtn = root.querySelector('[data-inspector-toggle]');
@@ -42,6 +57,13 @@ export const initWorkbench = (root, { lang, copy, onSelectAsset, onResetFilters,
 
   const stage2d = initStage2d(root);
   const stageAudio = initStageAudio(root, copy);
+  const stdlibStage = initStdlibStage(root, {
+    lang,
+    copy,
+    catalogIndex,
+    onSelectStd,
+    onJumpAsset,
+  });
   const inspector = initInspector(root, { lang, copy, onFilterTag });
 
   let controller = null;
@@ -297,25 +319,45 @@ export const initWorkbench = (root, { lang, copy, onSelectAsset, onResetFilters,
     syncHudControls();
   });
 
-  const updateList = (visibleIds, isActiveMode) => {
+  const updateList = (visibleIds, isActiveMode, source = 'showcase') => {
     if (workbenchEl) workbenchEl.hidden = !isActiveMode;
+    const isStdlib = source === 'stdlib';
+    if (railTitleEl) {
+      railTitleEl.textContent = isStdlib
+        ? copy.studioSourceStdlib || 'std/ Library'
+        : copy.studioListLabel || 'Asset list';
+    }
+    if (railEmptyTitleEl) {
+      railEmptyTitleEl.textContent = isStdlib
+        ? copy.stdlibEmptyTitle || 'No matching std/ modules'
+        : copy.studioEmptyTitle || 'No matching assets';
+    }
+    if (listEl) listEl.hidden = isStdlib;
+
     let visibleCount = 0;
-    for (const row of railRows) {
-      const show = visibleIds.has(row.dataset.catalogRow);
-      row.hidden = !show;
-      if (show) visibleCount += 1;
+    if (isStdlib) {
+      visibleCount = stdlibStage.updateRail(visibleIds, isActiveMode);
+    } else {
+      stdlibStage.updateRail(visibleIds, false);
+      for (const row of railRows) {
+        const show = visibleIds.has(row.dataset.catalogRow);
+        row.hidden = !show;
+        if (show) visibleCount += 1;
+      }
     }
     if (railEmptyEl) railEmptyEl.hidden = visibleCount > 0;
     if (!isActiveMode) {
       loadSeq += 1;
       controller?.setPlaying?.(false);
       stageAudio.hide();
+      if (!isStdlib) stdlibStage.hide();
     }
   };
 
   const showAsset = (entry) => {
     activeEntry = entry;
     if (!entry) return;
+    stdlibStage.hide();
     for (const row of railRows) {
       const selected = row.dataset.catalogRow === entry.id;
       row.setAttribute('aria-selected', String(selected));
@@ -351,6 +393,18 @@ export const initWorkbench = (root, { lang, copy, onSelectAsset, onResetFilters,
     void inspector.render(entry);
   };
 
+  const showStdlib = (entry) => {
+    activeEntry = null;
+    if (!entry) return;
+    loadSeq += 1;
+    controller?.setPlaying?.(false);
+    if (stage3d) stage3d.hidden = true;
+    stage2d.hide();
+    stageAudio.hide();
+    stdlibStage.show(entry);
+    inspector.renderStdlibSource(entry);
+  };
+
   const handleShortcut = (e) => {
     if (!activeEntry) return;
     const key = e.key.toLowerCase();
@@ -370,8 +424,10 @@ export const initWorkbench = (root, { lang, copy, onSelectAsset, onResetFilters,
   };
 
   return {
+    populateStdlibRail: stdlibStage.populateRail,
     updateList,
     showAsset,
+    showStdlib,
     handleShortcut,
   };
 };

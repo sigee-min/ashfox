@@ -1,6 +1,7 @@
 import { highlightAshfox } from './highlight.js';
 import { buildAgentPrompt, buildUseSnippets } from './snippets.js';
 import { copyText, flashButtonLabel, is2dDomain, is3dDomain } from './state.js';
+import { stdlibDomainLabel } from './stdlibState.js';
 
 const formatBytes = (byteLength) => {
   if (!Number.isFinite(byteLength) || byteLength <= 0) return '—';
@@ -65,6 +66,8 @@ export const initInspector = (root, { lang, copy, onFilterTag }) => {
   const specsTable = root.querySelector('[data-specs-table]');
   const specsTags = root.querySelector('[data-specs-tags]');
   const useList = root.querySelector('[data-use-snippets]');
+  const tabBarEl = root.querySelector('.inspector-tabs');
+  const actionsEl = root.querySelector('.inspector-actions');
   const tabBtns = [...root.querySelectorAll('[data-inspector-tab]')];
   const panels = {
     source: root.querySelector('[data-panel-source]'),
@@ -188,9 +191,38 @@ export const initInspector = (root, { lang, copy, onFilterTag }) => {
     } catch {}
   });
 
+  const setStdlibChrome = (isStdlib) => {
+    if (actionsEl) actionsEl.hidden = isStdlib;
+    if (tabBarEl) tabBarEl.hidden = isStdlib;
+    if (srcLinkEl) srcLinkEl.hidden = isStdlib;
+  };
+
+  const renderStdlibSource = (entry) => {
+    activeEntry = null;
+    fetchToken += 1;
+    if (!dock || !entry) return;
+    setStdlibChrome(true);
+    setTab('source');
+    if (titleEl) titleEl.textContent = entry.specifier;
+    if (specsEl) {
+      specsEl.textContent = String(
+        copy.stdlibSpecSummary || '{domain} · {category} · {exports} exports · {params} params',
+      )
+        .replace('{domain}', stdlibDomainLabel(entry.domain, copy))
+        .replace('{category}', entry.category)
+        .replace('{exports}', String((entry.exports || []).length))
+        .replace('{params}', String((entry.params || []).length));
+    }
+    if (summaryEl) summaryEl.textContent = entry.logicalPath;
+    if (srcPathEl) srcPathEl.textContent = entry.logicalPath;
+    activeSourceText = String(entry.source || '').trim();
+    renderSourceCode();
+  };
+
   const render = async (entry) => {
     activeEntry = entry;
     if (!dock || !entry) return;
+    setStdlibChrome(false);
     if (titleEl) titleEl.textContent = entry.name?.[lang] || entry.name?.en || entry.id;
     if (specsEl) specsEl.textContent = entry.specs?.[lang] || entry.specs?.en || '';
     if (summaryEl) summaryEl.textContent = entry.summary?.[lang] || entry.summary?.en || '';
@@ -228,5 +260,5 @@ export const initInspector = (root, { lang, copy, onFilterTag }) => {
 
   setTab('source');
 
-  return { render, setTab };
+  return { render, renderStdlibSource, setTab };
 };

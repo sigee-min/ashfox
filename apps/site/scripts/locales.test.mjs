@@ -118,8 +118,16 @@ assert.match(koreanLanding, /SF 에어록/);
 assert.match(koreanLanding, /화염 베기/);
 assert.match(koreanStudio, /에셋 스튜디오/);
 for (const [label, html, tabs] of [
-  ['en', englishStudio, ['All', 'Models', 'Structures', 'VFX', 'Sprites', 'Tiles', 'SFX']],
-  ['ko', koreanStudio, ['전체', '모델', '건축물', 'VFX', '스프라이트', '타일', 'SFX']],
+  [
+    'en',
+    englishStudio,
+    ['All', 'Models', 'Structures', 'VFX', 'Sprites', 'Tiles', 'SFX', 'std/ Library'],
+  ],
+  [
+    'ko',
+    koreanStudio,
+    ['전체', '모델', '건축물', 'VFX', '스프라이트', '타일', 'SFX', 'std/ 라이브러리'],
+  ],
 ]) {
   assert.match(html, /data-studio-app/, `${label} studio missing data-studio-app`);
   assert.doesNotMatch(html, />undefined</, `${label} studio leaked >undefined<`);
