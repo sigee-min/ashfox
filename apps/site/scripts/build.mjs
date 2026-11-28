@@ -13,6 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { loadAllDocumentation } from '../src/docs.mjs';
+import { buildStdlibCatalog } from './stdlib.mjs';
 import {
   renderAssetsPage,
   renderDocumentationPage,
@@ -282,7 +283,7 @@ await mkdir(path.join(outputRoot, 'showcase'), { recursive: true });
 
 const cssBundle = (
   await Promise.all(
-    ['tokens.css', 'shell.css', 'landing.css', 'studio.css', 'docs.css'].map((f) =>
+    ['tokens.css', 'shell.css', 'landing.css', 'studio.css', 'stdlib.css', 'docs.css'].map((f) =>
       readFile(path.join(sourceRoot, f), 'utf8'),
     ),
   )
@@ -413,6 +414,16 @@ await cp(path.join(repoRoot, 'dist/landing'), path.join(outputRoot, 'media/catal
   recursive: true,
   filter: (source) => !['viewer.js', 'studio.js'].includes(path.basename(source)),
 });
+const stdlibCatalog = await buildStdlibCatalog({ repoRoot, catalog });
+const stdlibBytes = Buffer.from(JSON.stringify(stdlibCatalog));
+const stdlibHash = createHash('sha256').update(stdlibBytes).digest('hex').slice(0, 12);
+await writeFile(path.join(outputRoot, 'media/catalog/stdlib-catalog.json'), stdlibBytes);
+assets.stdlibCatalog = `/media/catalog/stdlib-catalog.json?v=${stdlibHash}`;
+const stdlibDomains = { core: 0, model: 0, structure: 0, vfx: 0, sprite: 0, sound: 0 };
+for (const mod of stdlibCatalog) {
+  stdlibDomains[mod.domain] = (stdlibDomains[mod.domain] || 0) + 1;
+}
+const stdlibMeta = { total: stdlibCatalog.length, domains: stdlibDomains };
 const landingThumbsDir = path.join(repoRoot, 'dist/landing/thumbs');
 if (existsSync(landingThumbsDir)) {
   await mkdir(path.join(outputRoot, 'media/catalog/thumbs'), { recursive: true });
@@ -458,7 +469,7 @@ for (const locale of localeRegistry.locales) {
   );
   await writeRoute(
     `${locale.prefix}/assets/`,
-    renderAssetsPage({ assets, catalog, config, locale }),
+    renderAssetsPage({ assets, catalog, stdlib: stdlibMeta, config, locale }),
   );
 }
 for (const document of documents) {

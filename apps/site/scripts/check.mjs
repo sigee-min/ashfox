@@ -343,8 +343,29 @@ for (const required of [
   'data-studio-workbench',
   'data-inspector-sprite',
   'data-studio-audio',
+  'data-source-tab="stdlib"',
+  'data-stage-stdlib',
+  'data-stdlib-src="/media/catalog/stdlib-catalog.json?v=',
 ]) {
   if (!studioHtml.includes(required)) failures.push(`Studio is missing ${required}`);
+}
+for (const [label, html] of [
+  ['EN studio', studioHtml],
+  ['KO studio', koreanStudioHtml],
+]) {
+  const stdAttr = html.match(/data-stdlib-src="([^"]+)"/)?.[1];
+  const stdPath = path.join(outputRoot, 'media/catalog/stdlib-catalog.json');
+  if (!stdAttr || !/^\/media\/catalog\/stdlib-catalog\.json\?v=[a-f0-9]{12}$/.test(stdAttr)) {
+    failures.push(`${label} is missing cache-busted data-stdlib-src`);
+  } else if (await exists(stdPath)) {
+    const digest = createHash('sha256')
+      .update(await readFile(stdPath))
+      .digest('hex')
+      .slice(0, 12);
+    if (!stdAttr.endsWith(`?v=${digest}`)) {
+      failures.push(`${label} has stale stdlib-catalog.json fingerprint`);
+    }
+  }
 }
 const studioScriptMatch = studioHtml.match(
   /<script defer src="(\/static\/studio-[a-f0-9]{12}\.js)"/,
@@ -448,6 +469,44 @@ if (!(await exists(catalogPath))) {
       failures.push(
         `Expected ${expectedCount} ${domain} catalog entries, got ${actualDomainCounts[domain] || 0}`,
       );
+    }
+  }
+  const stdlibPath = path.join(outputRoot, 'media/catalog/stdlib-catalog.json');
+  if (!(await exists(stdlibPath))) {
+    failures.push('Missing media/catalog/stdlib-catalog.json');
+  } else {
+    const stdlibEntries = JSON.parse(await readFile(stdlibPath, 'utf8'));
+    const stdSourceFiles = (await walk(path.join(repositoryRoot, 'library/std'))).filter((file) =>
+      file.endsWith('.ashfox'),
+    );
+    if (stdlibEntries.length !== stdSourceFiles.length) {
+      failures.push(
+        `Expected ${stdSourceFiles.length} stdlib entries, got ${stdlibEntries.length}`,
+      );
+    }
+    const stdSpecifiers = new Set(stdlibEntries.map((item) => item.specifier));
+    const catalogIds = new Set(catalogEntries.map((item) => item.id));
+    const validStdDomains = new Set(['core', 'model', 'structure', 'vfx', 'sprite', 'sound']);
+    for (const item of stdlibEntries) {
+      if (!validStdDomains.has(item.domain)) {
+        failures.push(`Invalid stdlib domain ${item.domain} for ${item.specifier}`);
+      }
+      if (!item.specifier?.startsWith('std/') || !item.category || !item.module || !item.source) {
+        failures.push(`Incomplete stdlib entry: ${item.specifier}`);
+      }
+      if (!Array.isArray(item.exports) || !Array.isArray(item.params)) {
+        failures.push(`Missing exports/params arrays for ${item.specifier}`);
+      }
+      for (const imp of item.imports || []) {
+        if (!stdSpecifiers.has(imp)) {
+          failures.push(`Broken stdlib import ${imp} in ${item.specifier}`);
+        }
+      }
+      for (const usedId of item.usedBy || []) {
+        if (!catalogIds.has(usedId)) {
+          failures.push(`Broken stdlib usedBy id ${usedId} in ${item.specifier}`);
+        }
+      }
     }
   }
 }
