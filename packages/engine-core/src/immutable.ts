@@ -9,20 +9,26 @@ const isUnfrozenObject = (value: unknown): value is object =>
   !ArrayBuffer.isView(value) &&
   !DEEPLY_FROZEN.has(value);
 
-const freezeChildren = (value: object, seen: WeakSet<object>): void => {
-  if (Array.isArray(value)) {
-    for (let index = 0; index < value.length; index += 1) {
-      const child = value[index];
-      if (isUnfrozenObject(child)) freezeRecursive(child, seen);
-    }
-    return;
+const freezeArrayChildren = (value: readonly unknown[], seen: WeakSet<object>): void => {
+  for (let index = 0; index < value.length; index += 1) {
+    const child = value[index];
+    if (typeof child !== 'object' || child === null) continue;
+    if (isUnfrozenObject(child)) freezeRecursive(child, seen);
   }
-  const record = value as Record<string, unknown>;
+};
+
+const freezeRecordChildren = (record: Record<string, unknown>, seen: WeakSet<object>): void => {
   const keys = Object.keys(record);
   for (let index = 0; index < keys.length; index += 1) {
     const child = record[keys[index]!];
+    if (typeof child !== 'object' || child === null) continue;
     if (isUnfrozenObject(child)) freezeRecursive(child, seen);
   }
+};
+
+const freezeChildren = (value: object, seen: WeakSet<object>): void => {
+  if (Array.isArray(value)) freezeArrayChildren(value, seen);
+  else freezeRecordChildren(value as Record<string, unknown>, seen);
 };
 
 const freezeRecursive = <T>(value: T, seen: WeakSet<object>): T => {

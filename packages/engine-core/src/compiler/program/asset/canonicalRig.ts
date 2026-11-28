@@ -368,9 +368,9 @@ const buildStaticMotionClip = (
     durationSeconds: timing.duration,
     fps: timing.fps,
     loop: timing.loop,
-    channels: deepFreeze(Object.fromEntries(channels.map((channel) => [channel.id, channel]))),
-    triggers: deepFreeze({}),
-    ...(motion.cues && motion.cues.length > 0 ? { cues: deepFreeze(motion.cues) } : {}),
+    channels: freeze(Object.fromEntries(channels.map((channel) => [channel.id, channel]))),
+    triggers: freeze({}),
+    ...(motion.cues && motion.cues.length > 0 ? { cues: freeze(motion.cues) } : {}),
   });
 };
 
@@ -461,7 +461,7 @@ export const lowerAssetRigAndMotions = (ir: InstantiatedAssetIr): CanonicalRigLo
     if (diagnostics.length > 0) {
       return deepFreeze({
         ok: false,
-        diagnostics: deepFreeze([...diagnostics].sort(compareDiagnostics)),
+        diagnostics: [...diagnostics].sort(compareDiagnostics),
       });
     }
     const entries = clips
@@ -471,8 +471,8 @@ export const lowerAssetRigAndMotions = (ir: InstantiatedAssetIr): CanonicalRigLo
       ok: true,
       bones: plan.bones,
       roots: plan.roots,
-      animations: deepFreeze(Object.fromEntries(entries)),
-      expressionSpecsByClipId: deepFreeze(expressionSpecsByClipId),
+      animations: Object.fromEntries(entries),
+      expressionSpecsByClipId,
     });
   } catch {
     const first = ir.bones[0];
@@ -486,7 +486,7 @@ export const lowerAssetRigAndMotions = (ir: InstantiatedAssetIr): CanonicalRigLo
     }
     return deepFreeze({
       ok: false,
-      diagnostics: deepFreeze([...diagnostics].sort(compareDiagnostics)),
+      diagnostics: [...diagnostics].sort(compareDiagnostics),
     });
   }
 };

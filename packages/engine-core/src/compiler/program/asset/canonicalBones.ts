@@ -1,5 +1,5 @@
 import { compareText } from '../../../stableOrder';
-import { deepFreeze, freeze } from '../../../immutable';
+import { freeze } from '../../../immutable';
 import type { EntityId, Vec3 } from '../../../model/identity';
 import {
   boneTransformMatchesCanonicalFrame,
@@ -76,8 +76,7 @@ const lowerBone = (
     canonicalFrame: makeCanonicalFrame(bone, rotation, origin),
   };
   sealCanonicalBoneFrame(node);
-  const frozen = deepFreeze(node);
-  if (!boneTransformMatchesCanonicalFrame(frozen)) {
+  if (!boneTransformMatchesCanonicalFrame(node)) {
     addIssue(
       diagnostics,
       location,
@@ -86,7 +85,7 @@ const lowerBone = (
     );
     return null;
   }
-  return frozen;
+  return node;
 };
 
 const hasBoneIdentity = (bone: InstantiatedBone): boolean =>
@@ -253,9 +252,9 @@ export const lowerBones = (
     .filter((bone) => bone.parentId === null)
     .map((bone) => bone.id)
     .sort(compareText);
-  return deepFreeze({
-    bones: deepFreeze(lowered),
-    roots: deepFreeze(roots),
+  return {
+    bones: lowered,
+    roots,
     semanticToId: new Map([...index.semantic.entries()].map(([name, bone]) => [name, bone.id])),
-  });
+  };
 };

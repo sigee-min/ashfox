@@ -1,7 +1,7 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../../model/compiled';
 import type { CubeFaceDirection } from '../../../model/scene';
-import { createBatchDraft, getBatch, type BatchDraft } from '../batch';
+import { BatchStore, type BatchDraft } from '../batch';
 import type { StructureBakedBatch, StructureGrid, StructurePropInstance } from '../contract';
 import { FACE_BASIS, FACE_CORNER_TABLE } from '../lighting';
 import { linearToSrgb } from '../vertexWeather';
@@ -72,7 +72,7 @@ const emitBoxQuads = (
 };
 
 const emitSunShaftBatch = (
-  batches: Map<string, BatchDraft>,
+  batches: BatchStore,
   room: CompiledInteriorRoom,
   hw: number,
   hd: number,
@@ -81,14 +81,7 @@ const emitSunShaftBatch = (
   const visible = room.sun_shafts.filter((s) => s.corners[0][1] < maxY);
   if (visible.length === 0) return;
   const prim = buildSunShaftMeshPrimitives(visible);
-  const key = 'sun_shaft:struct_sun_shaft_beam';
-  const batch =
-    batches.get(key) ??
-    (() => {
-      const b = createBatchDraft('sun_shaft', 'sun_shaft_beam', 'struct_sun_shaft_beam');
-      batches.set(key, b);
-      return b;
-    })();
+  const batch = batches.get('sun_shaft', 'sun_shaft_beam');
   const base = batch.positions.length / 3;
   for (let i = 0; i < prim.positions.length; i += 3) {
     batch.positions.push3(
@@ -152,7 +145,7 @@ const emitRoomMounts = (
 /** Emits 1/16 sub-voxel interior geometry, 2-bounce COLOR_0 radiosity, translucent windows, and sun shafts. */
 export const emitInteriorBakedMeshes = (
   grid: StructureGrid,
-  batches: Map<string, BatchDraft>,
+  batches: BatchStore,
   customModels: Readonly<Record<string, CompiledModel>>,
   maxY: number,
 ): readonly StructurePropInstance[] => {
@@ -173,7 +166,7 @@ export const emitInteriorBakedMeshes = (
       const layer = box.layer as StructureBakedBatch['layer'];
       const tileId =
         layer === 'translucent' && box.tile_id === 'glass' ? 'stained_glass' : box.tile_id;
-      emitBoxQuads(getBatch(batches, layer, tileId), box, cols, hw, hd, maxY);
+      emitBoxQuads(batches.get(layer, tileId), box, cols, hw, hd, maxY);
     }
     emitSunShaftBatch(batches, room, hw, hd, maxY);
     emitRoomMounts(room, customModels, hw, hd, maxY, extraInstances);

@@ -28,7 +28,7 @@ import {
   emitInteriorBakedMeshes,
   mountInstanceRotation,
 } from '../../src/compiler/structure/interior/mesh';
-import type { BatchDraft } from '../../src/compiler/structure/batch';
+import { BatchStore } from '../../src/compiler/structure/batch';
 import { compileStructureUnits, parseStructureSource } from '../../src/index';
 import { StructureInputError, type IntVec3 } from '../../src/project/structure/contract';
 
@@ -434,7 +434,7 @@ const testContactAoPropagationAndOversizedPropRejection = (): void => {
     );
   const compileAoColorAvg = (ao: number): number => {
     const p = compileOne(makeAoSrc(ao));
-    const batches = new Map<string, BatchDraft>();
+    const batches = new BatchStore();
     emitInteriorBakedMeshes(p.grid, batches, {}, 99);
     const cols = [...batches.values()].flatMap((b) => b.colors.toArray());
     return cols.reduce((acc, v) => acc + v, 0) / cols.length;

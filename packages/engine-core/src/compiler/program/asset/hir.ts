@@ -410,7 +410,7 @@ export const buildAssetHir = (closure: WorkspaceCompilationClosure): AssetHirRes
     requireRootAsset(closure, rootState, issue);
     const declarations = buildDeclarations(context, states);
     if (diagnostics.length > 0) throw new AssetBudgetAbort();
-    return deepFreeze({ ok: true as const, hir: assembleHir(closure, states, declarations) });
+    return freeze({ ok: true as const, hir: assembleHir(closure, states, declarations) });
   } catch (error) {
     if (!(error instanceof AssetBudgetAbort)) throw error;
     return freeze({ ok: false, diagnostics: freeze([...diagnostics].sort(compareDiagnostics)) });

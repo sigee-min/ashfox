@@ -1,5 +1,5 @@
 import { compareText } from '../../../stableOrder';
-import { deepFreeze, freeze } from '../../../immutable';
+import { freeze } from '../../../immutable';
 import { bakeClip } from '../../../animation/bake';
 import {
   conjugateQuat,
@@ -445,8 +445,8 @@ export const bakeInstantiatedMotion = (
     durationSeconds: duration,
     fps,
     loop,
-    channels: deepFreeze(Object.fromEntries(channels.map((c) => [c.id, c]))),
-    triggers: deepFreeze({}),
+    channels: freeze(Object.fromEntries(channels.map((c) => [c.id, c]))),
+    triggers: freeze({}),
     ...(cues.length > 0 ? { cues: freeze(cues) } : {}),
   });
 };

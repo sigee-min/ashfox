@@ -184,7 +184,7 @@ const mergeClipExpressionSpecs = (
     const merged = Object.fromEntries(
       Object.entries({ ...clip.channels, ...exprChannels }).sort(([l], [r]) => compareText(l, r)),
     );
-    return [clipId, deepFreeze({ ...clip, channels: merged })] as const;
+    return [clipId, { ...clip, channels: merged }] as const;
   });
   return Object.fromEntries(expanded.sort(([left], [right]) => compareText(left, right)));
 };

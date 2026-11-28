@@ -1,0 +1,179 @@
+import { isClosedContractRecord } from '@ashfox/internal-contracts';
+import { readPlayback } from '../bundle/audio';
+import type { AssetMetadata } from '../bundle/contract';
+import { safeRelative } from './paths';
+import { verifyPerformanceMetrics } from './perfRead';
+import { fail, record } from './verifyIo';
+
+const isArchiveField = (archive: unknown): archive is string | null =>
+  archive === null ||
+  (typeof archive === 'string' && safeRelative(archive) && archive.endsWith('.zip'));
+
+const verifyPackMetadata = (value: unknown): AssetMetadata => {
+  if (isClosedContractRecord(value) && value.resourceRoot === 'game-assets') {
+    const r = record(value, ['resourceRoot', 'manifest', 'archive']);
+    if (r.manifest !== 'assets.json' || !isArchiveField(r.archive))
+      fail('Invalid game pack metadata');
+    return {
+      resourceRoot: 'game-assets',
+      manifest: 'assets.json',
+      archive: r.archive as string | null,
+    };
+  }
+  const r = record(value, ['minecraftVersion', 'resourceRoot', 'archive']);
+  if (
+    typeof r.minecraftVersion !== 'string' ||
+    !r.minecraftVersion ||
+    r.resourceRoot !== 'resource-pack' ||
+    !isArchiveField(r.archive)
+  )
+    fail('Invalid pack metadata');
+  return {
+    minecraftVersion: r.minecraftVersion as string,
+    resourceRoot: 'resource-pack',
+    archive: r.archive as string | null,
+  };
+};
+
+const verifyModelMetadata = (value: unknown): AssetMetadata => {
+  const hasPerf = isClosedContractRecord(value) && 'performance' in value;
+  const r = record(value, hasPerf ? ['clips', 'performance'] : ['clips']);
+  if (!Array.isArray(r.clips)) return fail('Invalid clips');
+  return {
+    clips: r.clips.map((raw) => {
+      const clip = record(raw, ['name', 'durationSeconds']);
+      if (
+        typeof clip.name !== 'string' ||
+        typeof clip.durationSeconds !== 'number' ||
+        !Number.isFinite(clip.durationSeconds) ||
+        clip.durationSeconds < 0
+      )
+        fail('Invalid clip');
+      return { name: clip.name as string, durationSeconds: clip.durationSeconds as number };
+    }),
+    ...(hasPerf ? { performance: verifyPerformanceMetrics(r.performance) } : {}),
+  };
+};
+
+const verifyAudioVariantMetadata = (raw: unknown) => {
+  const variant = record(raw, [
+    'id',
+    'frames',
+    'sample_rate',
+    'channels',
+    'playback',
+    'peak',
+    'rms',
+    'dc',
+    'seamDelta',
+    'maxAdjacentDelta',
+  ]);
+  if (
+    typeof variant.id !== 'string' ||
+    !Number.isSafeInteger(variant.frames) ||
+    (variant.frames as number) <= 0 ||
+    variant.sample_rate !== 48000 ||
+    (variant.channels !== 1 && variant.channels !== 2)
+  )
+    fail('Invalid audio metadata');
+  for (const key of ['peak', 'rms', 'dc', 'seamDelta', 'maxAdjacentDelta']) {
+    if (typeof variant[key] !== 'number' || !Number.isFinite(variant[key]))
+      fail('Invalid audio statistics');
+  }
+  return {
+    id: variant.id as string,
+    frames: variant.frames as number,
+    sample_rate: 48000 as const,
+    channels: variant.channels as 1 | 2,
+    peak: variant.peak as number,
+    rms: variant.rms as number,
+    dc: variant.dc as number,
+    seamDelta: variant.seamDelta as number,
+    maxAdjacentDelta: variant.maxAdjacentDelta as number,
+    playback: readPlayback(variant.playback, variant.frames as number),
+  };
+};
+
+const STRUCTURE_META_BASE_KEYS = ['size', 'blockCount', 'interiorCells'] as const;
+const STRUCTURE_META_PLAYABLE_KEYS = [
+  'size',
+  'blockCount',
+  'interiorCells',
+  'zoneCount',
+  'lightCount',
+  'interactableCount',
+] as const;
+
+const requireNonNegativeInt = (value: unknown): number => {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    fail('Invalid structure metadata');
+  }
+  return value as number;
+};
+
+const verifyStructureMetadata = (value: unknown): AssetMetadata => {
+  const hasPlayable =
+    isClosedContractRecord(value) &&
+    ('zoneCount' in value || 'lightCount' in value || 'interactableCount' in value);
+  const hasPerf = isClosedContractRecord(value) && 'performance' in value;
+  const baseKeys = hasPlayable ? STRUCTURE_META_PLAYABLE_KEYS : STRUCTURE_META_BASE_KEYS;
+  const r = record(value, hasPerf ? [...baseKeys, 'performance'] : baseKeys);
+  if (
+    !Array.isArray(r.size) ||
+    r.size.length !== 3 ||
+    r.size.some((n) => !Number.isSafeInteger(n) || (n as number) < 1)
+  ) {
+    fail('Invalid structure metadata');
+  }
+  const s = r.size as [number, number, number];
+  const blockCount = requireNonNegativeInt(r.blockCount);
+  const interiorCells = requireNonNegativeInt(r.interiorCells);
+  const perf = hasPerf ? { performance: verifyPerformanceMetrics(r.performance) } : {};
+  if (!hasPlayable) return { size: [s[0], s[1], s[2]], blockCount, interiorCells, ...perf };
+  return {
+    size: [s[0], s[1], s[2]],
+    blockCount,
+    interiorCells,
+    zoneCount: requireNonNegativeInt(r.zoneCount),
+    lightCount: requireNonNegativeInt(r.lightCount),
+    interactableCount: requireNonNegativeInt(r.interactableCount),
+    ...perf,
+  };
+};
+
+const verifyVfxMetadata = (value: unknown): AssetMetadata => {
+  const r = record(value, ['durationSeconds', 'fps', 'drawCalls', 'triangles', 'particleCount']);
+  if (
+    typeof r.durationSeconds !== 'number' ||
+    !Number.isFinite(r.durationSeconds) ||
+    r.durationSeconds <= 0 ||
+    !Number.isSafeInteger(r.fps) ||
+    (r.fps as number) <= 0
+  ) {
+    fail('Invalid vfx metadata');
+  }
+  return {
+    durationSeconds: r.durationSeconds as number,
+    fps: r.fps as number,
+    drawCalls: requireNonNegativeInt(r.drawCalls),
+    triangles: requireNonNegativeInt(r.triangles),
+    particleCount: requireNonNegativeInt(r.particleCount),
+  };
+};
+
+/** Validate closed asset metadata records by asset kind. */
+export const verifyAssetMetadata = (kind: unknown, value: unknown): AssetMetadata => {
+  if (kind === 'pack') return verifyPackMetadata(value);
+  if (kind === 'sprite') {
+    const r = record(value, ['width', 'height']);
+    if (![16, 32, 64].includes(r.width as number) || r.width !== r.height)
+      fail('Invalid sprite dimensions');
+    return { width: r.width as number, height: r.height as number };
+  }
+  if (kind === 'model') return verifyModelMetadata(value);
+  if (kind === 'structure') return verifyStructureMetadata(value);
+  if (kind === 'vfx') return verifyVfxMetadata(value);
+  const r = record(value, ['variants']);
+  if (!Array.isArray(r.variants)) return fail('Invalid variants');
+  return { variants: r.variants.map(verifyAudioVariantMetadata) };
+};

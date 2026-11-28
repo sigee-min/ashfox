@@ -3,8 +3,8 @@ import type { CubeFaceDirection } from '../../model/scene';
 import { parseBlockState } from '../../project/structure/state';
 import { packStructureBatches } from './atlas';
 import {
+  BatchStore,
   collectPropInstances,
-  getBatch,
   pushQuad,
   sliceDimsFor,
   type BatchDraft,
@@ -75,7 +75,7 @@ const isFaceCulled = (
 interface GreedyState {
   readonly ctx: MeshCtx;
   readonly tiles: TileTable;
-  readonly fullBatches: Map<string, BatchDraft>;
+  readonly fullBatches: BatchStore;
   readonly repeatingKeys: Set<string>;
   readonly scratch: NonFullScratch;
   readonly shadeScratch: MutableFaceShadeInfo;
@@ -174,7 +174,7 @@ const fillSliceMask = (
 const batchForTile = (g: GreedyState, tileIdx: number): BatchDraft => {
   let batch = g.tiles.batches[tileIdx];
   if (batch === undefined) {
-    batch = getBatch(g.fullBatches, g.tiles.layers[tileIdx]!, g.tiles.tileIds[tileIdx]!);
+    batch = g.fullBatches.get(g.tiles.layers[tileIdx]!, g.tiles.tileIds[tileIdx]!);
     g.tiles.batches[tileIdx] = batch;
   }
   return batch;
@@ -297,7 +297,7 @@ const emitBoxSpecFaces = (
     );
     writeSpecBoxUv(dir, spec, scratch.uvs);
     pushQuad(
-      getBatch(ctx.batches, layer, tileId),
+      ctx.batches.get(layer, tileId),
       dir,
       scratch.from,
       scratch.to,
@@ -400,7 +400,7 @@ const emitNonFullBlocks = (g: GreedyState): number => {
   const conns: [boolean, boolean, boolean, boolean] = [false, false, false, false];
   const visited = new Uint8Array(g.ctx.maxY * d * w);
   const emitQuad: EmitCulledQuadFn = (layer, tile, dir, from, to, uvs, cols, flip, stretch) => {
-    const b = getBatch(stretch ? g.fullBatches : g.ctx.batches, layer, tile);
+    const b = (stretch ? g.fullBatches : g.ctx.batches).get(layer, tile);
     if (stretch) g.repeatingKeys.add(`${layer}:${b.textureId}`);
     pushQuad(b, dir, from, to, uvs, cols, flip);
   };
@@ -452,13 +452,13 @@ export const buildStructureBakedMesh = (
     parsedStates,
     lighting,
     maxY,
-    batches: new Map(),
+    batches: new BatchStore(),
   };
   const scratchColors = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   const g: GreedyState = {
     ctx,
     tiles: buildTileTable(ctx),
-    fullBatches: new Map(),
+    fullBatches: new BatchStore(),
     repeatingKeys: new Set(),
     scratch: {
       from: [0, 0, 0],
@@ -472,7 +472,12 @@ export const buildStructureBakedMesh = (
   const nonFullCount = emitNonFullBlocks(g);
   const trimCount = emitArchitecturalTrims(ctx, g.scratch);
   const interiorInstances = emitInteriorBakedMeshes(grid, ctx.batches, customModels, maxY);
-  const packed = packStructureBatches(g.fullBatches, g.repeatingKeys, ctx.batches, grid);
+  const packed = packStructureBatches(
+    g.fullBatches.batches,
+    g.repeatingKeys,
+    ctx.batches.batches,
+    grid,
+  );
   return {
     batches: packed.batches,
     textures: packed.textures,

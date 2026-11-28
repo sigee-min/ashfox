@@ -1,5 +1,4 @@
 import { parseSoundUnit } from '@ashfox/audio-core';
-import { deepFreeze } from '../../immutable';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { type NativeSourceMetadata } from '../../project/directory/source';
 import type { DeclaredAssetKind } from '../../project/directory/declarations';
@@ -75,7 +74,7 @@ const parseModuleMetadata = (
   ) ??
   tryParseModule(
     () => parseStructureSource(source, filePath),
-    (st) => cache?.structureUnits.set(filePath, deepFreeze(st)),
+    (st) => cache?.structureUnits.set(filePath, st),
   ) ??
   tryParseModule(() => parseSoundUnit(source, filePath)) ??
   tryParseModule(() => parseVfxSource(source, filePath));
@@ -108,7 +107,7 @@ const inspectUnitMetadata = (
   }
   if (kind === 'structure' || kind === 'compound') {
     const structure = parseStructureSource(source, filePath);
-    cache?.structureUnits.set(filePath, deepFreeze(structure));
+    cache?.structureUnits.set(filePath, structure);
     return Object.freeze({
       kind: 'structure',
       id: structure.id,
