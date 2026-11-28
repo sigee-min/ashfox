@@ -1,0 +1,104 @@
+ashfox 1
+module minimap {
+  export material map_parchment {
+    ramp { mode = auto; base = #c4ad82; preset = warm; }
+  }
+  export material map_slate {
+    ramp { mode = auto; base = #394657; preset = cool; }
+  }
+  export material bezel_brass {
+    ramp { mode = auto; base = #cfa142; preset = metal; }
+  }
+  export material bezel_steel {
+    ramp { mode = auto; base = #68788c; preset = metal; }
+  }
+  export material compass_gold {
+    ramp { mode = auto; base = #ebbf4d; preset = warm; }
+  }
+  export material player_arrow {
+    ramp { mode = auto; base = #59e3eb; preset = emissive; }
+  }
+  export material objective_amber {
+    ramp { mode = auto; base = #eb8e38; preset = vivid; }
+  }
+  export material fog_veil {
+    ramp { mode = auto; base = #485466; preset = cool; }
+  }
+
+  export mask frame_ring {
+    rows = [
+      "....11111111....",
+      "..111111111111..",
+      ".111........111.",
+      ".11..........11.",
+      "11............11",
+      "11............11",
+      "11............11",
+      "11............11",
+      "11............11",
+      "11............11",
+      "11............11",
+      "11............11",
+      ".11..........11.",
+      ".111........111.",
+      "..111111111111..",
+      "....11111111...."
+    ];
+  }
+
+  export mask corner_tick {
+    rows = [
+      "1111..",
+      "111...",
+      "11....",
+      "1.....",
+      "......",
+      "......"
+    ];
+  }
+
+  export mask player_cursor {
+    rows = [
+      "...1...",
+      "..111..",
+      ".11111.",
+      "1111111",
+      ".11.11.",
+      ".1...1.",
+      "......."
+    ];
+  }
+
+  export mask portal_glyph {
+    rows = [
+      "..11..",
+      ".1..1.",
+      "1....1",
+      "1....1",
+      ".1..1.",
+      "..11.."
+    ];
+  }
+
+  export stamp north_pip {
+    rows = [
+      "..h..",
+      ".hbh.",
+      "hb.bh",
+      ".s.s.",
+      "....."
+    ];
+    slots = [h, b, s];
+  }
+
+  export stamp ping_ring {
+    rows = [
+      "..m..",
+      ".m.m.",
+      "m.c.m",
+      ".m.m.",
+      "..m.."
+    ];
+    slots = [c, m];
+  }
+}

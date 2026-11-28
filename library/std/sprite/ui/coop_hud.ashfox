@@ -1,0 +1,108 @@
+ashfox 1
+module coop_hud {
+  export material squad_frame {
+    ramp { mode = auto; base = #556173; preset = metal; }
+  }
+  export material squad_well {
+    ramp { mode = auto; base = #3d4554; preset = cool; }
+  }
+  export material vital_emerald {
+    ramp { mode = auto; base = #4ec473; preset = organic; }
+  }
+  export material caution_amber {
+    ramp { mode = auto; base = #e8a838; preset = warm; }
+  }
+  export material critical_crimson {
+    ramp { mode = auto; base = #db4452; preset = vivid; }
+  }
+  export material incap_pulse {
+    ramp { mode = auto; base = #eb6547; preset = emissive; }
+  }
+  export material armor_cyan {
+    ramp { mode = auto; base = #4ad6e6; preset = emissive; }
+  }
+  export material ammo_brass {
+    ramp { mode = auto; base = #d9aa43; preset = metal; }
+  }
+  export material medkit_white {
+    ramp { mode = auto; base = #e4ecf5; preset = cool; }
+  }
+
+  export mask squad_card_frame {
+    rows = [
+      ".11111111111111.",
+      "1111111111111111",
+      "11............11",
+      "11............11",
+      "11............11",
+      "11............11",
+      "11............11",
+      "11............11",
+      "11............11",
+      "11............11",
+      "11............11",
+      "11............11",
+      "11............11",
+      "11............11",
+      "1111111111111111",
+      ".11111111111111."
+    ];
+  }
+
+  export mask medkit_cross {
+    rows = [
+      "..1111..",
+      "..1111..",
+      "11111111",
+      "11111111",
+      "11111111",
+      "11111111",
+      "..1111..",
+      "..1111.."
+    ];
+  }
+
+  export mask shell_pip {
+    rows = [
+      ".11.",
+      "1111",
+      "1111",
+      "1111",
+      "1111",
+      "1111",
+      "1111",
+      "1111"
+    ];
+  }
+
+  export mask revive_hand {
+    rows = [
+      ".1.11.1.",
+      "11.11.11",
+      "11111111",
+      "11111111",
+      ".111111.",
+      ".111111.",
+      "..1111..",
+      "..1111.."
+    ];
+  }
+
+  export stamp status_pip {
+    rows = [
+      ".o.",
+      "oco",
+      ".o."
+    ];
+    slots = [o, c];
+  }
+
+  export stamp corner_notch {
+    rows = [
+      "hh.",
+      "hb.",
+      "..s"
+    ];
+    slots = [h, b, s];
+  }
+}

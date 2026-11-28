@@ -1,0 +1,55 @@
+ashfox 1
+module boss_multi {
+  export socket contract CoreSocket {
+  }
+
+  export socket contract WeaponSocket {
+  }
+
+  export socket contract BackPylonSocket {
+  }
+
+  export rig contract BossMultiRig {
+    joint root { parent = none; role = root; channels = (position, rotation, scale); }
+    joint pelvis { parent = root; role = pelvis; channels = (position, rotation); }
+    joint torso { parent = pelvis; role = body; channels = (rotation, scale); }
+    joint chest_core { parent = torso; role = prop; channels = (rotation, scale); }
+    joint head { parent = torso; role = head; channels = rotation; }
+    joint arm_upper_l { parent = torso; role = arm; channels = rotation; mirror = arm_upper_r; }
+    joint arm_lower_l { parent = arm_upper_l; role = arm; channels = rotation; mirror = arm_lower_r; }
+    joint arm_upper_r { parent = torso; role = arm; channels = rotation; mirror = arm_upper_l; }
+    joint arm_lower_r { parent = arm_upper_r; role = arm; channels = rotation; mirror = arm_lower_l; }
+    joint sub_arm_l { parent = torso; role = arm; channels = rotation; mirror = sub_arm_r; }
+    joint sub_arm_r { parent = torso; role = arm; channels = rotation; mirror = sub_arm_l; }
+    joint leg_l { parent = pelvis; role = leg; channels = rotation; mirror = leg_r; }
+    joint leg_r { parent = pelvis; role = leg; channels = rotation; mirror = leg_l; }
+    joint tail { parent = pelvis; role = tail; channels = rotation; }
+
+    chain spine = [pelvis, torso, head];
+    anchor slam_origin { joint = root; offset = (0u, 0u, -20u); }
+    anchor core_aura { joint = chest_core; offset = (0u, 0u, -6u); }
+    anchor hand_l { joint = arm_lower_l; offset = (0u, -12u, 0u); }
+    anchor hand_r { joint = arm_lower_r; offset = (0u, -12u, 0u); }
+    socket core_slot: CoreSocket { joint = chest_core; capacity = one; }
+    socket main_hand: WeaponSocket { joint = arm_lower_r; capacity = one; }
+    socket off_hand: WeaponSocket { joint = arm_lower_l; capacity = one; }
+    socket back_pylon: BackPylonSocket { joint = torso; capacity = one; }
+  }
+
+  export skeleton BossMultiSkeleton implements BossMultiRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind pelvis { parent_origin = (0u, 18u, 0u); }
+    bind torso { parent_origin = (0u, 4u, 0u); }
+    bind chest_core { parent_origin = (0u, 8u, -5u); }
+    bind head { parent_origin = (0u, 16u, -2u); }
+    bind arm_upper_l { parent_origin = (-12u, 13u, 0u); }
+    bind arm_lower_l { parent_origin = (-1u, -11u, -1u); }
+    bind arm_upper_r { parent_origin = (12u, 13u, 0u); }
+    bind arm_lower_r { parent_origin = (1u, -11u, -1u); }
+    bind sub_arm_l { parent_origin = (-10u, 6u, 3u); }
+    bind sub_arm_r { parent_origin = (10u, 6u, 3u); }
+    bind leg_l { parent_origin = (-5u, 0u, 0u); }
+    bind leg_r { parent_origin = (5u, 0u, 0u); }
+    bind tail { parent_origin = (0u, 0u, 6u); }
+  }
+}

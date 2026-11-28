@@ -102,7 +102,7 @@ assert.match(
   englishLanding,
   /3D models, structures, VFX, 2D UI, and stereo SFX — compiled from code, tracked in Git\./,
 );
-assert.match(englishLanding, /121 std\/ Modules &amp; Parametric DSL/);
+assert.match(englishLanding, /189 std\/ Modules &amp; Parametric DSL/);
 assert.match(englishLanding, /Built-in Craft Floor Gate/);
 assert.match(englishLanding, /Engine-Ready SDK &amp; Hooks/);
 assert.match(englishLanding, /Sci-Fi Airlock/);
@@ -111,7 +111,7 @@ assert.match(
   koreanLanding,
   /3D 모델·건축물·VFX·2D UI·스테레오 SFX — 코드로 컴파일하고 Git으로 관리하세요\./,
 );
-assert.match(koreanLanding, /121종 std\/ 모듈 &amp; 파라메트릭 DSL/);
+assert.match(koreanLanding, /189종 std\/ 모듈 &amp; 파라메트릭 DSL/);
 assert.match(koreanLanding, /내장 Craft Floor 품질 게이트/);
 assert.match(koreanLanding, /엔진 연동 SDK &amp; 훅/);
 assert.match(koreanLanding, /SF 에어록/);

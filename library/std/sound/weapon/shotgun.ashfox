@@ -1,0 +1,97 @@
+ashfox 1
+module shotgun {
+  params {
+    blast_pitch = 98hz;
+    crack_cutoff = 2200hz;
+    pump_pitch = 720hz;
+  }
+
+  export voice shotgun_boom : modal_plate {
+    material = leather;
+    pitch = blast_pitch;
+    size = 1.38;
+    hardness = 0.9;
+    damping = 0.7;
+    brightness = 0.62;
+    modes = 12;
+    strike = mallet;
+    splash = 0.56;
+    stereo_spread = 0.38;
+    highpass = 34hz;
+    eq { low = (105hz, 3.5db); }
+    drive : tape { amount = 1.7; }
+    gain { env = ad; attack = 2ms; peak = 0.98; curve = exp; }
+  }
+
+  export voice pellet_crack : noise {
+    color = white;
+    filter : bandpass { cutoff = log(0: 5600hz -> 0.25: crack_cutoff -> 1: 540hz); q = 0.85; }
+    highpass = 160hz;
+    drive : grit { amount = 2.5; }
+    pan = -0.16 -> 0.16;
+    gain { env = ad; attack = 2ms; peak = 0.96; curve = exp; }
+  }
+
+  export voice room_tail : noise {
+    color = brown;
+    filter : bandpass { cutoff = log(0: 1200hz -> 0.45: 560hz -> 1: 210hz); q = 0.82; }
+    highpass = 42hz;
+    fx : delay { mix = 30%; time_ms = 38ms; feedback = 32%; damping = 3000hz; ping_pong = true; }
+    gain { env = adsr; attack = 8ms; decay = 160ms; sustain = 0.26; release = 160ms; peak = 0.78; }
+  }
+
+  export voice pump_back : waveguide {
+    model = blade;
+    pitch = log(0: pump_pitch -> 0.5: 980hz -> 1: 680hz);
+    damping = 0.32;
+    stiffness = 0.74;
+    brightness = 0.86;
+    highpass = 140hz;
+    drive : grit { amount = 1.4; }
+    pan = -0.22 -> 0.12;
+    gain { env = ad; attack = 3ms; peak = 0.86; curve = exp; }
+  }
+
+  export voice pump_forward : modal_plate {
+    material = steel;
+    pitch = 880hz;
+    size = 0.72;
+    hardness = 0.94;
+    damping = 0.36;
+    brightness = 0.88;
+    modes = 14;
+    strike = mallet;
+    twin_beat = 0.34;
+    stereo_spread = 0.32;
+    highpass = 180hz;
+    gain { env = ad; attack = 2ms; peak = 0.9; curve = exp; }
+  }
+
+  export voice shell_load : modal_plate {
+    material = bronze;
+    pitch = 620hz;
+    size = 0.54;
+    hardness = 0.88;
+    damping = 0.3;
+    brightness = 0.82;
+    modes = 12;
+    strike = mallet;
+    twin_beat = 0.38;
+    stereo_spread = 0.36;
+    highpass = 160hz;
+    gain { env = ad; attack = 2ms; peak = 0.84; curve = exp; }
+  }
+
+  export seq shotgun_fire {
+    start = 6ms;
+    step crack { voice = pellet_crack; at = 0ms; duration = 180ms; vary_gain = 94%..106%; }
+    step boom { voice = shotgun_boom; at = 0ms; duration = 340ms; vary_pitch = -28cents..28cents; }
+    step tail { voice = room_tail; at = 18ms; duration = 520ms; vary_gain = 90%..110%; }
+  }
+
+  export seq shotgun_pump_cycle {
+    start = 8ms;
+    step rack_back { voice = pump_back; at = 0ms; duration = 140ms; vary_pitch = -30cents..30cents; }
+    step rack_fwd { voice = pump_forward; at = 160ms; duration = 150ms; vary_pitch = -25cents..25cents; }
+  }
+}

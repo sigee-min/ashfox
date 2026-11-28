@@ -1,0 +1,35 @@
+ashfox 1
+module pastel {
+  export design StorybookSky {
+    sky_shadow: color = #6e94bd;
+    sky_base: color = #9ac4eb;
+    sky_light: color = #cfe8fa;
+    cloud_shadow: color = #b8c2d1;
+    cloud_base: color = #e6edf5;
+    cloud_light: color = #fafcff;
+    sunbeam_gold: color = #f7df86;
+    meadow_mint: color = #94dbad;
+  }
+
+  export design BlossomPastel {
+    petal_shadow: color = #bd7a96;
+    petal_base: color = #eba6c1;
+    petal_light: color = #fad4e3;
+    lavender_shadow: color = #877cb8;
+    lavender_base: color = #b5abeb;
+    lavender_light: color = #dcd6fa;
+    peach_cream: color = #f7c7a3;
+    dew_aqua: color = #9ce3e6;
+  }
+
+  export design CandyTown {
+    mint_shadow: color = #6bb092;
+    mint_base: color = #99dec0;
+    mint_light: color = #ccf5e3;
+    butter_shadow: color = #c7ac6b;
+    butter_base: color = #f2d994;
+    butter_light: color = #faf0cc;
+    coral_accent: color = #f09489;
+    berry_trim: color = #a65c8c;
+  }
+}

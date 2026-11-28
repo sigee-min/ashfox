@@ -1,0 +1,157 @@
+ashfox 1
+module holy {
+  params {
+    radius = 12u;
+    height = 34u;
+    duration = 0.85s;
+    seed = 503;
+  }
+
+  export palette SolarRadiant {
+    core = #fffef0;
+    mid = #f5cf58;
+    edge = #b0731c;
+    smoke = #3b3022;
+  }
+
+  export palette DawnPearl {
+    core = #ffffff;
+    mid = #f2c279;
+    edge = #a8642d;
+    smoke = #3d332c;
+  }
+
+  export palette SanctumAzure {
+    core = #f2fcff;
+    mid = #75d4fa;
+    edge = #2e67b8;
+    smoke = #243045;
+  }
+
+  export element sanctum_beam : beam {
+    at = 0s..(duration * 0.86);
+    blend = additive;
+    start = (0u, 0u, 0u);
+    end = (0u, height, 0u);
+    width = 4.5u;
+    style = column;
+    seed = seed;
+    color = core;
+    texture slash_streak { bristles = 38%; seed = seed; posterize = 4; }
+    dissolve directional_wipe { frames = 8; edge_glow = core; seed = seed; }
+    scale = 0.45 -> 1.18 ease_out -> 0;
+    alpha = 0.4 -> 1.0 snap -> 0;
+  }
+
+  export element halo_seal : ring {
+    at = 0.04s..(duration * 0.88);
+    blend = additive;
+    radius = (radius * 0.25)..radius;
+    segments = 24;
+    bevel = 0.35;
+    color = mid;
+    spin = 160deg;
+    texture magic_circle { runes = 8; rings = 2; seed = seed + 3; }
+    dissolve radial_noise { frames = 8; edge_glow = core; seed = seed + 3; }
+    scale = 0.35 -> 1.12 ease_out -> 0;
+    alpha = 0.8 -> 0.5 -> 0;
+  }
+
+  export emitter light_motes : voxel_burst {
+    at = 0.04s..(duration * 0.62);
+    seed = seed;
+    count = 22;
+    shape = ring(radius * 0.65);
+    particle = cross_card;
+    speed = 9u..18u;
+    life = 0.2s..0.32s;
+    gravity = 14u;
+    drag = 1.9;
+    vortex { axis = (0, 1, 0); center = (0u, height * 0.4, 0u); strength = 5; }
+    size_over_life = 0.95u -> 0u;
+    color_over_life = core -> mid -> edge;
+    blend = additive;
+  }
+
+  export recipe HolySanctum {
+    duration = duration;
+    fps = 30;
+    loop = once;
+    palette = SolarRadiant;
+    element sanctum_beam : beam {
+      at = 0s..(duration * 0.86);
+      blend = additive;
+      start = (0u, 0u, 0u);
+      end = (0u, height, 0u);
+      width = 4.5u;
+      style = column;
+      seed = seed;
+      color = core;
+      texture slash_streak { bristles = 38%; seed = seed; posterize = 4; }
+      dissolve directional_wipe { frames = 8; edge_glow = core; seed = seed; }
+      scale = 0.45 -> 1.18 ease_out -> 0;
+      alpha = 0.4 -> 1.0 snap -> 0;
+    }
+    element halo_seal : ring {
+      at = 0.04s..(duration * 0.88);
+      blend = additive;
+      radius = (radius * 0.25)..radius;
+      segments = 24;
+      bevel = 0.35;
+      color = mid;
+      spin = 160deg;
+      texture magic_circle { runes = 8; rings = 2; seed = seed + 3; }
+      dissolve radial_noise { frames = 8; edge_glow = core; seed = seed + 3; }
+      scale = 0.35 -> 1.12 ease_out -> 0;
+      alpha = 0.8 -> 0.5 -> 0;
+    }
+    emitter light_motes : voxel_burst {
+      at = 0.04s..(duration * 0.62);
+      seed = seed;
+      count = 22;
+      shape = ring(radius * 0.65);
+      particle = cross_card;
+      speed = 9u..18u;
+      life = 0.2s..0.32s;
+      gravity = 14u;
+      drag = 1.9;
+      vortex { axis = (0, 1, 0); center = (0u, height * 0.4, 0u); strength = 5; }
+      size_over_life = 0.95u -> 0u;
+      color_over_life = core -> mid -> edge;
+      blend = additive;
+    }
+  }
+
+  export recipe HolyPulse {
+    duration = 0.65s;
+    fps = 30;
+    loop = once;
+    palette = SolarRadiant;
+    element burst_halo : ring {
+      at = 0s..0.52s;
+      blend = additive;
+      radius = 2u..radius;
+      segments = 20;
+      bevel = 0.35;
+      color = core;
+      texture starburst { spikes = 8; seed = seed; posterize = 4; }
+      dissolve radial_noise { frames = 8; edge_glow = core; seed = seed; }
+      scale = 0.3 -> 1.2 ease_out -> 0;
+      alpha = 0.9 -> 1.0 snap -> 0;
+    }
+    emitter radiant_sparks : voxel_burst {
+      at = 0s..0.4s;
+      seed = seed + 5;
+      count = 20;
+      shape = sphere(radius * 0.3);
+      particle = cross_card;
+      speed = 10u..20u;
+      life = 0.16s..0.24s;
+      gravity = 10u;
+      drag = 2.0;
+      size_over_life = 0.95u -> 0u;
+      color_over_life = core -> mid -> edge;
+      blend = additive;
+    }
+  }
+}

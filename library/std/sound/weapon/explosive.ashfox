@@ -1,0 +1,97 @@
+ashfox 1
+module explosive {
+  params {
+    boom_pitch = 68hz;
+    crack_cutoff = 2400hz;
+    debris_pitch = 920hz;
+  }
+
+  export voice blast_crack : noise {
+    color = white;
+    filter : bandpass { cutoff = log(0: 6400hz -> 0.22: crack_cutoff -> 1: 420hz); q = 0.85; }
+    highpass = 140hz;
+    drive : grit { amount = 2.8; }
+    pan = -0.18 -> 0.18;
+    gain { env = ad; attack = 2ms; peak = 1.0; curve = exp; }
+  }
+
+  export voice detonation_sub : modal_plate {
+    material = leather;
+    pitch = boom_pitch;
+    size = 1.5;
+    hardness = 0.9;
+    damping = 0.72;
+    brightness = 0.54;
+    modes = 10;
+    strike = mallet;
+    splash = 0.58;
+    stereo_spread = 0.42;
+    highpass = 30hz;
+    eq { low = (85hz, 4db); }
+    drive : tape { amount = 1.8; }
+    gain { env = ad; attack = 2ms; peak = 0.98; curve = exp; }
+  }
+
+  export voice shrapnel_spray : granular {
+    texture = spark;
+    density = 120;
+    grain_ms = 11ms;
+    pitch = log(0: 5400hz -> 1: 1100hz);
+    spread = 0.85;
+    burstiness = 0.45;
+    turbulence = 0.52;
+    stereo_width = 0.88;
+    itd_ms = 0.28ms;
+    highpass = 480hz;
+    gain { env = ad; attack = 3ms; peak = 0.72; curve = exp; }
+  }
+
+  export voice debris_tail : noise {
+    color = brown;
+    filter : bandpass { cutoff = log(0: 1400hz -> 0.4: 620hz -> 1: 180hz); q = 0.8; }
+    highpass = 38hz;
+    fx : delay { mix = 32%; time_ms = 48ms; feedback = 34%; damping = 2800hz; ping_pong = true; }
+    gain { env = adsr; attack = 10ms; decay = 180ms; sustain = 0.34; release = 180ms; peak = 0.84; }
+  }
+
+  export voice bottle_shatter : modal_plate {
+    material = glass;
+    pitch = debris_pitch;
+    size = 0.95;
+    hardness = 0.96;
+    damping = 0.22;
+    brightness = 0.92;
+    modes = 18;
+    strike = bounce;
+    bounces = 3;
+    twin_beat = 0.52;
+    stereo_spread = 0.68;
+    highpass = 280hz;
+    gain { env = ad; attack = 2ms; peak = 0.9; curve = exp; }
+  }
+
+  export voice fuel_ignite : whoosh {
+    velocity = 1.4;
+    thickness = 0.72;
+    doppler = 0.32;
+    sweep_pan = 0.4;
+    noise_tone = 0.78;
+    highpass = 65hz;
+    drive : tube { amount = 1.6; }
+    gain { env = adsr; attack = 12ms; decay = 150ms; sustain = 0.42; release = 150ms; peak = 0.92; }
+  }
+
+  export seq frag_detonation {
+    start = 6ms;
+    step crack { voice = blast_crack; at = 0ms; duration = 220ms; vary_gain = 92%..108%; }
+    step boom { voice = detonation_sub; at = 0ms; duration = 480ms; vary_pitch = -30cents..30cents; }
+    step shrapnel { voice = shrapnel_spray; at = 12ms; duration = 340ms; vary_pitch = -60cents..60cents; }
+    step tail { voice = debris_tail; at = 24ms; duration = 680ms; vary_gain = 90%..110%; }
+  }
+
+  export seq incendiary_break {
+    start = 6ms;
+    step shatter { voice = bottle_shatter; at = 0ms; duration = 320ms; vary_pitch = -50cents..50cents; }
+    step ignite { voice = fuel_ignite; at = 18ms; duration = 560ms; vary_pitch = -35cents..35cents; }
+  }
+}
