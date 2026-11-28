@@ -14,48 +14,52 @@ const DSL_STOP_WORDS: ReadonlySet<string> = new Set(
   ),
 );
 
-const SYNONYM_MAP: Readonly<Record<string, readonly string[]>> = {
-  audio: ['sound', 'sfx', 'voice'],
-  sfx: ['sound', 'voice'],
-  sound: ['sfx', 'audio', 'voice'],
-  fx: ['vfx'],
-  vfx: ['fx', 'particle', 'emitter'],
-  particle: ['vfx', 'emitter'],
-  hud: ['ui'],
-  ui: ['hud', 'panel', 'marker', 'bar'],
-  gun: ['firearm', 'gunshot', 'weapon'],
-  rifle: ['firearm', 'gunshot', 'weapon'],
-  pistol: ['firearm', 'gunshot', 'weapon'],
-  fps: ['firearm', 'muzzle', 'crosshair', 'gunshot', 'reload'],
-  sword: ['blade', 'weapon', 'slash', 'melee'],
-  axe: ['blade', 'weapon', 'melee'],
-  magic: ['arcane', 'spell', 'caster'],
-  spell: ['magic', 'arcane', 'caster'],
-  heal: ['medical', 'medkit', 'potion', 'vital'],
-  health: ['medical', 'medkit', 'potion', 'vital'],
-  cozy: ['storybook', 'pastel', 'chibi', 'cute', 'hearth', 'tavern'],
-  rpg: ['quest', 'npc', 'potion', 'loot', 'medieval'],
-  scary: ['horror', 'stinger', 'zombie', 'infected'],
-  futuristic: ['scifi', 'plasma', 'energy', 'mech', 'drone'],
-  cyber: ['scifi', 'plasma', 'mech', 'drone'],
-  forest: ['foliage', 'woodland', 'nature', 'tree'],
-  woods: ['foliage', 'woodland', 'nature', 'tree'],
-  treasure: ['loot', 'chest', 'currency', 'gold'],
-  shop: ['vendor', 'merchant', 'town'],
-  hook: ['schema', 'anchor', 'volume'],
-};
+const SYNONYM_MAP: ReadonlyMap<string, readonly string[]> = new Map(
+  Object.entries({
+    audio: ['sound', 'sfx', 'voice'],
+    sfx: ['sound', 'voice'],
+    sound: ['sfx', 'audio', 'voice'],
+    fx: ['vfx'],
+    vfx: ['fx', 'particle', 'emitter'],
+    particle: ['vfx', 'emitter'],
+    hud: ['ui'],
+    ui: ['hud', 'panel', 'marker', 'bar'],
+    gun: ['firearm', 'gunshot', 'weapon'],
+    rifle: ['firearm', 'gunshot', 'weapon'],
+    pistol: ['firearm', 'gunshot', 'weapon'],
+    fps: ['firearm', 'muzzle', 'crosshair', 'gunshot', 'reload'],
+    sword: ['blade', 'weapon', 'slash', 'melee'],
+    axe: ['blade', 'weapon', 'melee'],
+    magic: ['arcane', 'spell', 'caster'],
+    spell: ['magic', 'arcane', 'caster'],
+    heal: ['medical', 'medkit', 'potion', 'vital'],
+    health: ['medical', 'medkit', 'potion', 'vital'],
+    cozy: ['storybook', 'pastel', 'chibi', 'cute', 'hearth', 'tavern'],
+    rpg: ['quest', 'npc', 'potion', 'loot', 'medieval'],
+    scary: ['horror', 'stinger', 'zombie', 'infected'],
+    futuristic: ['scifi', 'plasma', 'energy', 'mech', 'drone'],
+    cyber: ['scifi', 'plasma', 'mech', 'drone'],
+    forest: ['foliage', 'woodland', 'nature', 'tree'],
+    woods: ['foliage', 'woodland', 'nature', 'tree'],
+    treasure: ['loot', 'chest', 'currency', 'gold'],
+    shop: ['vendor', 'merchant', 'town'],
+    hook: ['schema', 'anchor', 'volume'],
+  }),
+);
 
-const KIND_FILTER_ALIASES: Readonly<Record<string, readonly string[]>> = {
-  rig: ['rig contract', 'skeleton'],
-  hook: ['schema'],
-  surface: ['surface', 'surface contract'],
-  socket: ['socket contract'],
-  sfx: ['voice', 'seq'],
-  audio: ['voice', 'seq'],
-  sound: ['voice', 'seq'],
-  fx: ['element', 'emitter', 'recipe'],
-  vfx: ['element', 'emitter', 'recipe'],
-};
+const KIND_FILTER_ALIASES: ReadonlyMap<string, readonly string[]> = new Map(
+  Object.entries({
+    rig: ['rig contract', 'skeleton'],
+    hook: ['schema'],
+    surface: ['surface', 'surface contract'],
+    socket: ['socket contract'],
+    sfx: ['voice', 'seq'],
+    audio: ['voice', 'seq'],
+    sound: ['voice', 'seq'],
+    fx: ['element', 'emitter', 'recipe'],
+    vfx: ['element', 'emitter', 'recipe'],
+  }),
+);
 
 interface ExtractedComments {
   readonly leading: string;
@@ -295,7 +299,7 @@ const matchesKindFilter = (desc: VirtualModuleDescription, rawKind: string): boo
   if (!normalized) return true;
   const kind = singularizeFilter(normalized);
   if (desc.domain.toLowerCase() === kind || desc.category.toLowerCase() === kind) return true;
-  const aliases = KIND_FILTER_ALIASES[kind] ?? [];
+  const aliases = KIND_FILTER_ALIASES.get(kind) ?? [];
   return desc.exports.some((exp) => {
     const expKind = exp.kind.toLowerCase();
     return expKind === kind || expKind.split(' ')[0] === kind || aliases.includes(expKind);
@@ -392,7 +396,7 @@ const scoreSynonymMatch = (
   matchedKeywords: Set<string>,
 ): number => {
   for (const variant of qVariants) {
-    const syns = SYNONYM_MAP[variant] ?? [];
+    const syns = SYNONYM_MAP.get(variant) ?? [];
     for (const syn of syns) {
       if (mod.allDirectTokens.has(syn) || mod.allVariants.has(syn)) {
         matchedKeywords.add(syn);

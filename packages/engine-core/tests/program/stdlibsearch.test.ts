@@ -36,6 +36,9 @@ assert.deepEqual(searchVirtualLibraries(virtualLibs, 'biped', { limit: 0 }), [])
 assert.deepEqual(searchVirtualLibraries(virtualLibs, 'biped', { limit: -3 }), []);
 assert.deepEqual(searchVirtualLibraries(virtualLibs, 'biped', { limit: Number.NaN }), []);
 assert.deepEqual(searchVirtualLibraries(virtualLibs, 'biped', { namespace: 'other' }), []);
+assert.deepEqual(searchVirtualLibraries(virtualLibs, 'constructor'), []);
+assert.deepEqual(searchVirtualLibraries(virtualLibs, 'toString'), []);
+assert.deepEqual(searchVirtualLibraries(virtualLibs, 'biped', { kind: 'constructor' }), []);
 
 // 2. Determinism across insertion order and repeated calls + deterministic tie-breaking.
 const reversedLibs = new Map([...virtualLibs.entries()].reverse());
