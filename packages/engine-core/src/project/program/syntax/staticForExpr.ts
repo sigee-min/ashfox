@@ -1,4 +1,5 @@
 import type { SourceDiagnostic, SourceSpan } from '../../source/contract';
+import { ARITHMETIC_PRECEDENCE, tryParseBinaryExpr } from './exprCore';
 import { ALLOWED_NUMBER_UNITS, type ProgramToken } from './lex';
 
 export const MAX_STATIC_FOR_ITERS = 128;
@@ -209,7 +210,7 @@ const parseIdentPrimary = (
 };
 
 const parseParenPrimary = (ctx: EvalContext, index: number): EvalOutcome | null => {
-  const inner = parseAdditive(ctx, index + 1);
+  const inner = parseArithmetic(ctx, index + 1);
   if (!inner) return null;
   const close = ctx.tokens[inner.nextIndex];
   if (!close || close.kind !== 'symbol' || close.value !== ')') return null;
@@ -232,49 +233,32 @@ const parsePrimary = (ctx: EvalContext, index: number): EvalOutcome | null => {
   return null;
 };
 
-const parseUnary = (ctx: EvalContext, index: number): EvalOutcome | null => {
-  const token = ctx.tokens[index];
-  if (token?.kind === 'symbol' && (token.value === '+' || token.value === '-')) {
-    const inner = parseUnary(ctx, index + 1);
-    if (!inner) return null;
-    const value = token.value === '-' ? -inner.scalar.value : inner.scalar.value;
-    return {
-      scalar: { ...inner.scalar, value },
+const parseArithmetic = (ctx: EvalContext, index: number): EvalOutcome | null => {
+  let pos = index;
+  return tryParseBinaryExpr<EvalOutcome>({
+    current: () => ctx.tokens[pos],
+    take: () => ctx.tokens[pos++]!,
+    precedence: ARITHMETIC_PRECEDENCE,
+    primary: () => {
+      const outcome = parsePrimary(ctx, pos);
+      if (outcome) pos = outcome.nextIndex;
+      return outcome;
+    },
+    unary: (op, inner) => ({
+      scalar: {
+        ...inner.scalar,
+        value: op.value === '-' ? -inner.scalar.value : inner.scalar.value,
+      },
       nextIndex: inner.nextIndex,
       touched: inner.touched,
-    };
-  }
-  return parsePrimary(ctx, index);
-};
-
-const parseMultiplicative = (ctx: EvalContext, index: number): EvalOutcome | null => {
-  let acc = parseUnary(ctx, index);
-  if (!acc) return null;
-  while (acc.nextIndex < ctx.tokens.length) {
-    const opTok = ctx.tokens[acc.nextIndex];
-    if (!opTok || opTok.kind !== 'symbol' || !['*', '/', '%'].includes(opTok.value)) break;
-    const rhs = parseUnary(ctx, acc.nextIndex + 1);
-    if (!rhs) return null;
-    const combined = applyBinary(opTok.value, acc.scalar, rhs.scalar, opTok.span, ctx);
-    if (!combined) return null;
-    acc = { scalar: combined, nextIndex: rhs.nextIndex, touched: acc.touched || rhs.touched };
-  }
-  return acc;
-};
-
-const parseAdditive = (ctx: EvalContext, index: number): EvalOutcome | null => {
-  let acc = parseMultiplicative(ctx, index);
-  if (!acc) return null;
-  while (acc.nextIndex < ctx.tokens.length) {
-    const opTok = ctx.tokens[acc.nextIndex];
-    if (!opTok || opTok.kind !== 'symbol' || (opTok.value !== '+' && opTok.value !== '-')) break;
-    const rhs = parseMultiplicative(ctx, acc.nextIndex + 1);
-    if (!rhs) return null;
-    const combined = applyBinary(opTok.value, acc.scalar, rhs.scalar, opTok.span, ctx);
-    if (!combined) return null;
-    acc = { scalar: combined, nextIndex: rhs.nextIndex, touched: acc.touched || rhs.touched };
-  }
-  return acc;
+    }),
+    binary: (op, left, right) => {
+      const combined = applyBinary(op.value, left.scalar, right.scalar, op.span, ctx);
+      return combined
+        ? { scalar: combined, nextIndex: right.nextIndex, touched: left.touched || right.touched }
+        : null;
+    },
+  });
 };
 
 export const evalStaticIntBound = (
@@ -284,7 +268,7 @@ export const evalStaticIntBound = (
   diagnostics: SourceDiagnostic[],
 ): { readonly value: number; readonly nextIndex: number } | null => {
   const ctx: EvalContext = { tokens, env, touched: new WeakSet(), diagnostics, strict: true };
-  const result = parseAdditive(ctx, start);
+  const result = parseArithmetic(ctx, start);
   if (!result) return null;
   const span = tokens[start]?.span ?? tokens[tokens.length - 1]!.span;
   if (
@@ -315,10 +299,10 @@ export const tryFoldLoopExpression = (
   const prev = tokens[start - 1];
   if (!first || (first.value === '(' && prev?.kind === 'identifier')) return null;
   const ctx: EvalContext = { tokens, env, touched, diagnostics, strict: false };
-  const outcome = parseAdditive(ctx, start);
+  const outcome = parseArithmetic(ctx, start);
   if (!outcome) {
     if (first.value === '(' && env.size > 0 && findUnitSuffixParenClose(tokens, start) !== null) {
-      parseAdditive({ tokens, env, touched, diagnostics, strict: true }, start);
+      parseArithmetic({ tokens, env, touched, diagnostics, strict: true }, start);
     }
     return null;
   }

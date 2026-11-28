@@ -1,3 +1,4 @@
+import { clamp01 } from '../../../math/scalar';
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { diningChairPoses, snapRotateFacing } from './zoneRect';
@@ -84,8 +85,6 @@ const JOIN_GROUPS: Partial<Record<InteriorPropKind, string>> = {
   terminals: 'terminal',
   console_terminal: 'terminal',
 };
-
-const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
 
 const facingAxes = (
   facing: CardinalFacing,

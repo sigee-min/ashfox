@@ -1,3 +1,4 @@
+import { clamp01 } from '@ashfox/internal-contracts';
 import type { VocalSource } from './contract';
 import { evaluate } from './curve';
 
@@ -98,8 +99,6 @@ interface VoiceParams {
   readonly rattleAmt: number;
   readonly widthDelay: number;
 }
-
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 const clampFormantHz = (hz: number, rate: number): number =>
   Math.max(60, Math.min(rate * 0.44, hz));

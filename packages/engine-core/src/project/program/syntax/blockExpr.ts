@@ -37,6 +37,7 @@ import {
   type BlockParserState,
 } from './blockCursor';
 import type { ProgramBinaryOperator } from './contract';
+import { parseBinaryExpr } from './exprCore';
 
 const UNITS: Readonly<Partial<Record<string, AshfoxUnit>>> = freeze({
   '': 'plain',
@@ -52,20 +53,6 @@ const UNITS: Readonly<Partial<Record<string, AshfoxUnit>>> = freeze({
   st: 'semitone',
   cents: 'cent',
   '%': 'ratio',
-});
-
-const PRECEDENCE: Readonly<Partial<Record<string, number>>> = freeze({
-  '==': 1,
-  '!=': 1,
-  '<': 2,
-  '<=': 2,
-  '>': 2,
-  '>=': 2,
-  '+': 3,
-  '-': 3,
-  '*': 4,
-  '/': 4,
-  '%': 4,
 });
 
 const exactDecimal = (
@@ -253,50 +240,40 @@ const parsePostfix = (s: BlockParserState): AshfoxExpr => {
   return result;
 };
 
-const parseUnary = (s: BlockParserState): AshfoxExpr => {
-  if (!checkSym(s, '+') && !checkSym(s, '-')) return parsePostfix(s);
-  const op = takeTok(s);
-  enterDepth(s, op);
-  try {
-    const operand = parseUnary(s);
-    return freeze({
-      kind: 'unary',
-      operator: op.value as '+' | '-',
-      operand,
-      span: joinSpan(op.span, operand.span),
-    } satisfies AshfoxUnaryExpr);
-  } finally {
-    leaveDepth(s);
-  }
-};
-
-const parseBinary = (s: BlockParserState, minimum: number): AshfoxExpr => {
-  let left = parseUnary(s);
-  while (currentTok(s).kind === 'symbol') {
-    const prec = PRECEDENCE[currentTok(s).value];
-    if (prec === undefined || prec < minimum) break;
-    const op = takeTok(s);
-    enterDepth(s, op);
-    try {
-      const right = parseBinary(s, prec + 1);
-      left = freeze({
+const parseBlockBinary = (s: BlockParserState): AshfoxExpr =>
+  parseBinaryExpr<AshfoxExpr>({
+    current: () => currentTok(s),
+    take: () => takeTok(s),
+    primary: () => parsePostfix(s),
+    withDepth: (op, parse) => {
+      enterDepth(s, op);
+      try {
+        return parse();
+      } finally {
+        leaveDepth(s);
+      }
+    },
+    unary: (op, operand) =>
+      freeze({
+        kind: 'unary',
+        operator: op.value as '+' | '-',
+        operand,
+        span: joinSpan(op.span, operand.span),
+      } satisfies AshfoxUnaryExpr),
+    binary: (op, left, right) =>
+      freeze({
         kind: 'binary',
         operator: op.value as ProgramBinaryOperator,
         left,
         right,
         span: joinSpan(left.span, right.span),
-      });
-    } finally {
-      leaveDepth(s);
-    }
-  }
-  return left;
-};
+      }),
+  });
 
 const parseRangeExpr = (s: BlockParserState): AshfoxExpr => {
-  const min = parseBinary(s, 0);
+  const min = parseBlockBinary(s);
   if (!matchSym(s, '..')) return min;
-  const max = parseBinary(s, 0);
+  const max = parseBlockBinary(s);
   return freeze({
     kind: 'range',
     min,

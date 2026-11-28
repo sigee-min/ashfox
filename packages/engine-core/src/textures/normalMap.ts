@@ -1,3 +1,4 @@
+import { clamp01, clampByte } from '../math/scalar';
 import { encodeBase64Bytes } from './textureRecipe/base64';
 import { encodeCanonicalPng } from './textureRecipe/png';
 import { createCanonicalTextureRaster } from './textureRecipe/raster';
@@ -16,10 +17,6 @@ export interface NormalRegionBounds {
 }
 
 const NORMAL_GRADIENT_GAIN = 3.2;
-
-const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
-
-const clampByte = (v: number): number => Math.max(0, Math.min(255, Math.round(v)));
 
 const hash3 = (x: number, y: number, z: number, seed: number, stream: number): number => {
   let h =

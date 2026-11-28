@@ -1,4 +1,4 @@
-import { clamp01 } from '../textures/oklch';
+import { clamp01 } from '../math/scalar';
 import {
   DEFAULT_VFX_BUDGET,
   type CompiledVfx,

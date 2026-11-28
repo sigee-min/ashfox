@@ -1,5 +1,6 @@
 import type { MaterialPreset, MaterialSource } from './contract';
 import { evaluate } from './curve';
+import { clamp } from './dsp';
 
 const RATE = 48000;
 const TAU = Math.PI * 2;
@@ -101,8 +102,6 @@ interface ScrapeState {
   modPhase: number;
   scale: number;
 }
-
-const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
 const computeModeRatio = (spec: MaterialSpec, index: number, size: number): number => {
   const base =

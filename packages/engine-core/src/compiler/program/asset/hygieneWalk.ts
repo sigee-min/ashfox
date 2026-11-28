@@ -1,8 +1,5 @@
-import type {
-  AssetDeclaration,
-  AssetGeometryStatement,
-  AssetQualifiedName,
-} from '../../../project/program/asset/contract';
+import type { AssetDeclaration, AssetQualifiedName } from '../../../project/program/asset/contract';
+import { visitGeometry } from './geometryVisit';
 import type {
   ProgramChartStatement,
   ProgramExpr,
@@ -150,30 +147,6 @@ const walkTexture = (texture: ProgramTextureDecl | null, refs: FileRefSet): void
   if (!texture) return;
   for (const stmt of texture.statements) TEXTURE_STMT_WALKERS[stmt.kind](stmt, refs);
 };
-
-type GeometryStmtWalker = (stmt: AssetGeometryStatement, refs: FileRefSet) => void;
-
-const geometryWalker =
-  <K extends AssetGeometryStatement['kind']>(
-    walk: (stmt: Extract<AssetGeometryStatement, { readonly kind: K }>, refs: FileRefSet) => void,
-  ): GeometryStmtWalker =>
-  (stmt, refs) =>
-    walk(stmt as Extract<AssetGeometryStatement, { readonly kind: K }>, refs);
-
-const walkGeometry = (stmts: readonly AssetGeometryStatement[], refs: FileRefSet): void => {
-  for (const stmt of stmts) GEOMETRY_STMT_WALKERS[stmt.kind](stmt, refs);
-};
-
-const GEOMETRY_STMT_WALKERS: Readonly<Record<AssetGeometryStatement['kind'], GeometryStmtWalker>> =
-  {
-    'geometry-property': geometryWalker<'geometry-property'>((stmt, refs) =>
-      walkExpr(stmt.value, refs),
-    ),
-    'geometry-block': geometryWalker<'geometry-block'>((stmt, refs) =>
-      walkGeometry(stmt.statements, refs),
-    ),
-    'geometry-surface-bind': noop,
-  };
 
 const walkRigContract = (
   decl: Extract<AssetDeclaration, { readonly kind: 'rig-contract' }>,
@@ -324,7 +297,12 @@ const walkComponent = (
   for (const param of decl.parameters) walkExpr(param.defaultValue, refs);
   for (const port of decl.ports) walkQName(port.type, refs);
   for (const sb of decl.socketBindings) walkProps(sb.frame?.properties ?? [], refs);
-  walkGeometry(decl.geometry.statements, refs);
+  visitGeometry(decl.geometry.statements, {
+    childrenOf: (stmt) => (stmt.kind === 'geometry-block' ? stmt.statements : undefined),
+    enter: (stmt) => {
+      if (stmt.kind === 'geometry-property') walkExpr(stmt.value, refs);
+    },
+  });
 };
 
 type DeclWalker = (decl: AssetDeclaration, refs: FileRefSet) => void;

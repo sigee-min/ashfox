@@ -1,12 +1,11 @@
 import type { WaveguideSource } from './contract';
 import { evaluate } from './curve';
+import { clamp } from './dsp';
 import { createSvf } from './filter';
 
 const BUF_SIZE = 8192;
 const BUF_MASK = BUF_SIZE - 1;
 const TAU = Math.PI * 2;
-
-const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
 interface DelayLoop {
   readonly buf: Float64Array;

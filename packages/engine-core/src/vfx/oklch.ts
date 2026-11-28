@@ -1,4 +1,5 @@
-import { clamp01, hexToOklch, lerpOklchHex } from '../textures/oklch';
+import { clamp01 } from '../math/scalar';
+import { hexToOklch, lerpOklchHex } from '../textures/oklch';
 import type { VfxBlendMode, VfxPalette, VfxPaletteRole } from './contract';
 
 const toByte = (v: number): number => Math.max(0, Math.min(255, Math.round(clamp01(v) * 255)));

@@ -1,3 +1,4 @@
+import { clamp01 } from '@ashfox/internal-contracts';
 import type { EnvelopeControl, GainControl } from './contract';
 import { bounds, evaluate } from './curve';
 
@@ -12,8 +13,6 @@ export const gainBounds = (control: GainControl): readonly [number, number] => {
   const peak = control.peak ?? 1;
   return [0, peak];
 };
-
-const clamp01 = (u: number): number => Math.max(0, Math.min(1, u));
 
 const shapeAttack = (u: number, curve: 'linear' | 'exp' | undefined): number => {
   const c = clamp01(u);

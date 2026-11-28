@@ -6,12 +6,12 @@ import {
   type PlaneNode,
   type Vec3,
 } from '../../../model';
-import type { ExportAdaptedDocument, ExportTextureAsset } from '../../adapter';
+import type { ExportAdaptedDocument } from '../../adapter';
 import type { AssetBuildIdentity } from '../../../project/asset';
-import { createTextureExportFile } from '../../texture';
 import { effectivelyVisibleSceneNodeIds } from '../../../sceneVisibility';
 import { exportCompatibilityFor, exportTargetDescriptorForPreset } from '../../compatibility';
 import { createCompactJsonExportFile } from '../../json';
+import { createTextureCopy, minecraftTextureBinding } from '../../minecraft';
 import { createExportBundle } from '../../pipeline/bundle';
 import { assertValidatedExportTargetDocument, validateExportTarget } from '../../pipeline/validate';
 import type { ExportBundle } from '../../contract';
@@ -101,21 +101,12 @@ const compileJavaRotation = (
   };
 };
 
-const textureBindingFor = (
-  texture: ExportTextureAsset,
-): NonNullable<ExportTextureAsset['minecraft']> => {
-  if (!texture.minecraft) {
-    throw new Error(`Texture "${texture.id}" has no Minecraft binding.`);
-  }
-  return texture.minecraft;
-};
-
 const compileJavaFace = (
   document: ExportAdaptedDocument,
   face: CubeNode['faces'][CubeFaceDirection],
 ): MinecraftJavaFace | undefined => {
   if (!face.enabled || face.textureId === null || !face.uv) return undefined;
-  const binding = textureBindingFor(document.textures[face.textureId]);
+  const binding = minecraftTextureBinding(document.textures[face.textureId]);
   const resolution = document.settings.textureResolution;
   const uv: [number, number, number, number] = [
     (face.uv[0] * 16) / resolution.width,
@@ -199,7 +190,7 @@ const compileJavaPlaneElement = (
   ] as const;
   for (const [direction, face] of entries) {
     if (!face.enabled || face.textureId === null || !face.uv) continue;
-    const binding = textureBindingFor(document.textures[face.textureId]);
+    const binding = minecraftTextureBinding(document.textures[face.textureId]);
     const resolution = document.settings.textureResolution;
     faces[direction] = {
       uv: [
@@ -229,22 +220,13 @@ const compileTextureMap = (document: ExportAdaptedDocument): Record<string, stri
     compareText(left.id, right.id),
   );
   for (const texture of orderedTextures) {
-    const binding = textureBindingFor(texture);
+    const binding = minecraftTextureBinding(texture);
     textures[binding.key] = `${binding.resource.namespace}:${binding.resource.path}`;
     if (binding.particle) {
       textures.particle = `#${binding.key}`;
     }
   }
   return textures;
-};
-
-const createTextureCopy = (document: ExportAdaptedDocument, texture: ExportTextureAsset) => {
-  const binding = textureBindingFor(texture);
-  return createTextureExportFile(
-    document,
-    texture,
-    `assets/${binding.resource.namespace}/textures/${binding.resource.path}.${binding.extension}`,
-  );
 };
 
 export const buildMinecraftJavaModel = (document: ExportAdaptedDocument): MinecraftJavaModel => {
@@ -299,7 +281,7 @@ export const exportMinecraftJavaBlock = (
   const model = buildMinecraftJavaModel(validatedDocument);
   const textureFiles = Object.values(validatedDocument.textures)
     .sort((left, right) => compareText(left.id, right.id))
-    .map((texture) => createTextureCopy(validatedDocument, texture));
+    .map((texture) => createTextureCopy(validatedDocument, texture, 'java'));
 
   return createExportBundle(validatedDocument, build, validation.findings, {
     target: exportTargetDescriptorForPreset('java_block').target,

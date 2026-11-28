@@ -1,4 +1,4 @@
-import { compareText, decodeUtf8, encodeUtf8 } from '@ashfox/internal-contracts';
+import { align4, compareText, decodeUtf8, encodeUtf8 } from '@ashfox/internal-contracts';
 import type { Artifact } from '../../bundle/contract';
 import { digest, stable } from '../../shared/digest';
 
@@ -41,8 +41,6 @@ export interface SharedTextureDedupeResult {
   readonly files: readonly Artifact[];
   readonly sharedTextures: readonly Artifact[];
 }
-
-const align4 = (value: number): number => (value + 3) & ~3;
 
 const parseGlb = (bytes: Uint8Array): { gltf: GlbJson; binChunk: Uint8Array } | null => {
   if (bytes.byteLength < 20) return null;

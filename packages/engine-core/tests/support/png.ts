@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { inflateSync } from 'node:zlib';
+import { crc32 } from '../../src/math/crc32';
 
 /**
  * Test-owned PNG decoder used by engine-core raster assertions.
@@ -9,17 +10,6 @@ import { inflateSync } from 'node:zlib';
  */
 const invariant = (condition: boolean, message: string): void => {
   if (!condition) throw new TypeError(message);
-};
-
-const crc32 = (bytes: Uint8Array): number => {
-  let crc = 0xffffffff;
-  for (const byte of bytes) {
-    crc ^= byte;
-    for (let bit = 0; bit < 8; bit += 1) {
-      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
-    }
-  }
-  return (crc ^ 0xffffffff) >>> 0;
 };
 
 export const parsePng = (bytes: Buffer, label: string) => {

@@ -1,6 +1,7 @@
+import { align4 } from '@ashfox/internal-contracts';
+
 const MIN_HALF_EXTENT = 1e-6;
 
-const align4 = (value: number): number => (value + 3) & ~3;
 const alignTo = (value: number, alignment: number): number =>
   Math.ceil(value / alignment) * alignment;
 

@@ -1,5 +1,6 @@
 import type { GranularSource, GranularTexture } from './contract';
 import { evaluate } from './curve';
+import { clamp } from './dsp';
 
 const TAU = Math.PI * 2;
 const MAX_GRAINS = 24;
@@ -147,8 +148,6 @@ interface HaasRings {
   readonly L: Float64Array;
   readonly R: Float64Array;
 }
-
-const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
 const stepTurbulence = (node: TurbulenceNode, rand: () => number): number => {
   if (node.frame >= node.stepFrames) {

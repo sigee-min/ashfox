@@ -1,12 +1,8 @@
-import { clamp01, hexToRgb01, lerpOklchHex } from '../textures/oklch';
+import { clamp01, smoothstep } from '../math/scalar';
+import { hexToRgb01, lerpOklchHex } from '../textures/oklch';
 import type { VfxPalette, VfxTextureBuffer, VfxTextureSpec } from './contract';
 import { fbm2D, noise2D } from './noise';
 import { writeVfxRgbaPixel } from './oklch';
-
-const smoothstep = (edge0: number, edge1: number, x: number): number => {
-  const t = clamp01((x - edge0) / (edge1 - edge0 || 1e-6));
-  return t * t * (3 - 2 * t);
-};
 
 const posterizeValue = (v: number, bands: number | undefined): number => {
   if (bands === undefined || bands < 2) return clamp01(v);

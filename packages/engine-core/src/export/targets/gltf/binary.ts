@@ -1,3 +1,4 @@
+import { align4 } from '@ashfox/internal-contracts';
 import type { GltfAccessor, GltfBufferView } from './contract';
 import {
   allFinite,
@@ -25,7 +26,6 @@ export interface GltfVertexAccessors {
   weights?: number;
 }
 
-const align4 = (value: number): number => (value + 3) & ~3;
 const normalizedByte = (value: number): number =>
   Math.round(Math.max(-1, Math.min(1, value)) * 127);
 const normalizedShort = (value: number): number =>

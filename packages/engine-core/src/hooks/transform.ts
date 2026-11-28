@@ -1,5 +1,5 @@
 import type { Vec3 } from '../model/identity';
-import { add3, cross3, length3, normalize3, scale3 } from '../math/vec3';
+import { add3, cleanVec3, cleanZero, cross3, length3, normalize3, scale3 } from '../math/vec3';
 import type { BlockRotation } from '../project/structure/contract';
 import type {
   CompiledAnchor,
@@ -46,10 +46,7 @@ const FACING_YAW: Readonly<Record<HookFacing, number>> = Object.freeze({
   down: 0,
 });
 
-const cleanZero = (n: number): number => (Math.abs(n) < 1e-10 ? 0 : Math.round(n * 1e9) / 1e9);
-
-const cleanVec3 = (v: Vec3): Vec3 =>
-  Object.freeze([cleanZero(v[0]), cleanZero(v[1]), cleanZero(v[2])]);
+const HOOK_CLEAN = { epsilon: 1e-10, scale: 1e9, freeze: true } as const;
 
 /** Convert a cardinal/vertical facing keyword to its unit normal vector. */
 export const facingToNormal = (facing: HookFacing): Vec3 => FACING_NORMALS[facing];
@@ -263,10 +260,10 @@ const extractEulerDegrees = (cols: readonly [Vec3, Vec3, Vec3]): Vec3 => {
   if (Math.abs(cy) > 1e-6) {
     const rx = Math.atan2(-c2[1], c2[2]);
     const rz = Math.atan2(-c1[0], c0[0]);
-    return cleanVec3([toDeg(rx), toDeg(ry), toDeg(rz)]);
+    return cleanVec3([toDeg(rx), toDeg(ry), toDeg(rz)], HOOK_CLEAN);
   }
   const rx = Math.atan2(c1[2], c1[1]);
-  return cleanVec3([toDeg(rx), toDeg(ry), 0]);
+  return cleanVec3([toDeg(rx), toDeg(ry), 0], HOOK_CLEAN);
 };
 
 const transformNormal = (cols: readonly [Vec3, Vec3, Vec3], normal: Vec3): Vec3 => {
@@ -281,11 +278,11 @@ const transformNormal = (cols: readonly [Vec3, Vec3, Vec3], normal: Vec3): Vec3 
     sign * (cof0[1] * normal[0] + cof1[1] * normal[1] + cof2[1] * normal[2]),
     sign * (cof0[2] * normal[0] + cof1[2] * normal[1] + cof2[2] * normal[2]),
   ];
-  return cleanVec3(normalize3(raw));
+  return cleanVec3(normalize3(raw), HOOK_CLEAN);
 };
 
 const transformObb = (obb: CompiledVolumeObb, xform: AffineTransform): CompiledVolumeObb => {
-  const center = cleanVec3(add3(xform.origin, mulMatVec(xform.cols, obb.center)));
+  const center = cleanVec3(add3(xform.origin, mulMatVec(xform.cols, obb.center)), HOOK_CLEAN);
   const axes: [Vec3, Vec3, Vec3] = [
     [1, 0, 0],
     [0, 1, 0],
@@ -295,8 +292,8 @@ const transformObb = (obb: CompiledVolumeObb, xform: AffineTransform): CompiledV
   for (let i = 0; i < 3; i += 1) {
     const vec = mulMatVec(xform.cols, scale3(obb.axes[i]!, obb.halfExtents[i]!));
     const len = length3(vec);
-    half[i] = cleanZero(len);
-    axes[i] = len > 1e-9 ? cleanVec3(scale3(vec, 1 / len)) : obb.axes[i]!;
+    half[i] = cleanZero(len, HOOK_CLEAN);
+    axes[i] = len > 1e-9 ? cleanVec3(scale3(vec, 1 / len), HOOK_CLEAN) : obb.axes[i]!;
   }
   return Object.freeze({
     center,
@@ -320,8 +317,8 @@ const obbToAabb = (obb: CompiledVolumeObb): { readonly min: Vec3; readonly max: 
     Math.abs(obb.axes[1][2]) * obb.halfExtents[1] +
     Math.abs(obb.axes[2][2]) * obb.halfExtents[2];
   return {
-    min: cleanVec3([obb.center[0] - rx, obb.center[1] - ry, obb.center[2] - rz]),
-    max: cleanVec3([obb.center[0] + rx, obb.center[1] + ry, obb.center[2] + rz]),
+    min: cleanVec3([obb.center[0] - rx, obb.center[1] - ry, obb.center[2] - rz], HOOK_CLEAN),
+    max: cleanVec3([obb.center[0] + rx, obb.center[1] + ry, obb.center[2] + rz], HOOK_CLEAN),
   };
 };
 
@@ -331,23 +328,25 @@ export const buildObbFromBox = (
   to: Vec3,
   rotate: Vec3 = [0, 0, 0],
 ): CompiledVolumeObb => {
-  const center = cleanVec3([(from[0] + to[0]) / 2, (from[1] + to[1]) / 2, (from[2] + to[2]) / 2]);
-  const halfExtents = cleanVec3([
-    Math.abs(to[0] - from[0]) / 2,
-    Math.abs(to[1] - from[1]) / 2,
-    Math.abs(to[2] - from[2]) / 2,
-  ]);
+  const center = cleanVec3(
+    [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2, (from[2] + to[2]) / 2],
+    HOOK_CLEAN,
+  );
+  const halfExtents = cleanVec3(
+    [Math.abs(to[0] - from[0]) / 2, Math.abs(to[1] - from[1]) / 2, Math.abs(to[2] - from[2]) / 2],
+    HOOK_CLEAN,
+  );
   const cols = rotationColsXYZ(rotate);
   const axes: readonly [Vec3, Vec3, Vec3] = Object.freeze([
-    cleanVec3(cols[0]),
-    cleanVec3(cols[1]),
-    cleanVec3(cols[2]),
+    cleanVec3(cols[0], HOOK_CLEAN),
+    cleanVec3(cols[1], HOOK_CLEAN),
+    cleanVec3(cols[2], HOOK_CLEAN),
   ]);
   return Object.freeze({
     center,
     halfExtents,
     axes,
-    rotation: cleanVec3(rotate),
+    rotation: cleanVec3(rotate, HOOK_CLEAN),
   });
 };
 
@@ -356,7 +355,7 @@ export { obbToAabb };
 /** Transform a 3D point through a sequence of hook transform steps. */
 export const transformPoint = (point: Vec3, steps: readonly HookTransformStep[]): Vec3 => {
   const xform = composeSteps(steps);
-  return cleanVec3(add3(xform.origin, mulMatVec(xform.cols, point)));
+  return cleanVec3(add3(xform.origin, mulMatVec(xform.cols, point)), HOOK_CLEAN);
 };
 
 /** Transform and normalize a 3D direction vector through a sequence of hook transform steps. */
@@ -377,7 +376,7 @@ export const transformAnchor = (
   ];
   return Object.freeze({
     ...anchor,
-    position: cleanVec3(add3(xform.origin, mulMatVec(xform.cols, anchor.position))),
+    position: cleanVec3(add3(xform.origin, mulMatVec(xform.cols, anchor.position)), HOOK_CLEAN),
     normal: transformNormal(xform.cols, anchor.normal),
     rotation: extractEulerDegrees(composedCols),
   });

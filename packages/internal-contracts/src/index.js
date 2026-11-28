@@ -135,7 +135,13 @@ const UTF8_DECODER = new TextDecoder();
 const encodeUtf8 = (value) => UTF8_ENCODER.encode(value);
 const decodeUtf8 = (bytes) => UTF8_DECODER.decode(bytes);
 
+const align4 = (value) => (value + 3) & ~3;
 const clamp01 = (value) => Math.max(0, Math.min(1, value));
+const nextPow2 = (value, minSize = 1, maxSize = Number.POSITIVE_INFINITY) => {
+  let size = minSize;
+  while (size < value && size < maxSize) size *= 2;
+  return size;
+};
 const ramp = (value, low, high) =>
   high <= low ? (value >= high ? 1 : 0) : clamp01((value - low) / (high - low));
 const round2 = (value) => Math.round(value * 100) / 100;
@@ -227,6 +233,7 @@ const suggestClosest = (input, candidates, maxDistance = 2) => {
 };
 
 module.exports = {
+  align4,
   auditSubmetric,
   clamp01,
   compareText,
@@ -242,6 +249,7 @@ module.exports = {
   isDenseContractArray,
   isNonEmptyContractText,
   isUniqueContractTextArray,
+  nextPow2,
   PROJECT_DOCUMENT_SCHEMA_VERSION,
   ramp,
   rankTopAuditDeductions,

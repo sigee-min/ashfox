@@ -1,4 +1,6 @@
+import { nextPow2 } from '@ashfox/internal-contracts';
 import type { SpacePreset, SpaceSpec } from './contract';
+import { clamp } from './dsp';
 
 interface SpaceParams {
   readonly mix: number;
@@ -107,15 +109,6 @@ const INPUT_SIGNS_R = [1, 1, -1, -1, -1, -1, 1, 1] as const;
 const INV_SQRT8 = 1 / Math.sqrt(8);
 const CROSS_COS = 0.9238795325112867;
 const CROSS_SIN = 0.3826834323650898;
-
-const clamp = (value: number, min: number, max: number): number =>
-  Math.max(min, Math.min(max, value));
-
-const nextPow2 = (n: number): number => {
-  let p = 1;
-  while (p < n) p <<= 1;
-  return p;
-};
 
 const resolveSpaceParams = (space: SpaceSpec, rate: number): SpaceParams => {
   const base = space.preset ? SPACE_DEFAULTS[space.preset] : FALLBACK_SPACE;

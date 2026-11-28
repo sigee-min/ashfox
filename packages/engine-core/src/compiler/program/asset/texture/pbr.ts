@@ -1,3 +1,4 @@
+import { clampByte } from '../../../../math/scalar';
 import type { TexturePbrMaterial } from '../../../../model/texture';
 import type { ProgramExpr, ProgramProperty } from '../../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../../project/source/contract';
@@ -195,8 +196,6 @@ const isUniformPbr = (
   );
 };
 
-const clampByte = (value: number): number => Math.max(0, Math.min(255, Math.round(value * 255)));
-
 const aoChannelByte = (aoStep: number): number => (aoStep <= 0 ? 255 : aoStep === 1 ? 196 : 140);
 
 const edgeProximity = (x: number, y: number, w: number, h: number): number =>
@@ -209,7 +208,7 @@ const paintChartPbrPixels = (
 ): void => {
   const [ox, oy] = entry.origin;
   const { roughness, metallic, roughnessVariation, edgeWear } = entry.pbr;
-  const metallicByte = clampByte(metallic);
+  const metallicByte = clampByte(metallic * 255);
   for (let y = 0; y < entry.height; y += 1) {
     for (let x = 0; x < entry.width; x += 1) {
       const src = y * entry.width + x;
@@ -224,7 +223,7 @@ const paintChartPbrPixels = (
       const concave = entry.curvature?.concave[src] ?? 0;
       const curved = applyCurvaturePbr(varied, aoChannelByte(aoStep), convex, concave, edgeWear);
       rgba[dst] = curved.aoByte;
-      rgba[dst + 1] = clampByte(curved.roughness);
+      rgba[dst + 1] = clampByte(curved.roughness * 255);
       rgba[dst + 2] = metallicByte;
       rgba[dst + 3] = 255;
     }
@@ -346,8 +345,8 @@ const synthesizeMetallicRoughness = (
 ): string | undefined => {
   if (isUniformPbr(entries, defaults)) return undefined;
   const rgba = new Uint8Array(width * height * 4);
-  const bgR = clampByte(defaults.roughness);
-  const bgM = clampByte(defaults.metallic);
+  const bgR = clampByte(defaults.roughness * 255);
+  const bgM = clampByte(defaults.metallic * 255);
   for (let i = 0; i < rgba.length; i += 4) {
     rgba[i] = 255;
     rgba[i + 1] = bgR;

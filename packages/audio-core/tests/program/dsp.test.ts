@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { compileSoundSource, parseSoundSource, readRecipe } from '../../src';
+import { clamp, shelfCoeffs, stepBiquad } from '../../src/dsp';
 
 // Verify audio DSP chain: SVF filter, PolyBLEP unison osc, granular, waveguide, whoosh, fx rack, duck, drift, space, and mastering limiter.
 const stereoMagic = `ashfox 1
@@ -102,6 +103,23 @@ sound bow_tap {
 const tapProducts = compileSoundSource(bow, 'bow_tap.ashfox');
 assert.equal(tapProducts[0]!.channels, 1);
 assert.ok(tapProducts[0]!.rms > 0.01);
+
+// Direct unit checks for shared DSP helpers.
+assert.equal(clamp(-2, -1, 1), -1);
+assert.equal(clamp(0.25, -1, 1), 0.25);
+assert.equal(clamp(5, -1, 1), 1);
+
+const flatShelf = shelfCoeffs('low', 200, 0, 48000);
+assert.ok(Math.abs(flatShelf.b0 - 1) < 1e-12);
+assert.ok(Math.abs(flatShelf.b1 - flatShelf.a1) < 1e-12);
+assert.ok(Math.abs(flatShelf.b2 - flatShelf.a2) < 1e-12);
+
+const highBoost = shelfCoeffs('high', 4000, 6, 48000);
+const biquadState = new Float64Array(4);
+const y0 = stepBiquad(biquadState, highBoost, 1);
+const y1 = stepBiquad(biquadState, highBoost, 0);
+assert.ok(y0 > 1);
+assert.ok(Number.isFinite(y1));
 
 process.stdout.write(
   'dsp: SVF, PolyBLEP unison, granular, waveguide, whoosh, fx rack, duck, drift, space & master ok\n',

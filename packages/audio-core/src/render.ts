@@ -1,5 +1,6 @@
 import type { MasterSpec, SoundRecipe, SoundVariant, SoundVoice } from './contract';
 import { evaluate, frame } from './curve';
+import { clamp } from './dsp';
 import { evaluateGain } from './envelope';
 import { createStereoFilterBank, updateFilterCoeffs, type StereoFilterBank } from './filter';
 import { createVoiceFxRack } from './fx';
@@ -15,9 +16,6 @@ import { schedule, type Event } from './schedule';
 import { createSourceSampler } from './sourceFactory';
 import { applySpace } from './space';
 import { fail } from './validate';
-
-const clamp = (value: number, min: number, max: number): number =>
-  Math.max(min, Math.min(max, value));
 
 export const measure = (pcm: Float64Array, channels: 1 | 2 = 1) => {
   const frames = pcm.length / channels;

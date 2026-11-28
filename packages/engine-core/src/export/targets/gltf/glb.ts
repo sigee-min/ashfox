@@ -1,3 +1,4 @@
+import { align4 } from '@ashfox/internal-contracts';
 import type { GltfDocument } from './contract';
 import { stringifyCompactDeterministicJson } from '../../json';
 
@@ -5,8 +6,6 @@ const GLB_MAGIC = 0x46546c67;
 const GLB_VERSION = 2;
 const JSON_CHUNK_TYPE = 0x4e4f534a;
 const BIN_CHUNK_TYPE = 0x004e4942;
-
-const align4 = (value: number): number => (value + 3) & ~3;
 
 const encodeUtf8 = (value: string): Uint8Array => {
   const bytes: number[] = [];

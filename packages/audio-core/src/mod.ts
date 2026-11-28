@@ -1,4 +1,5 @@
 import type { VoiceDriftSpec } from './contract';
+import { clamp } from './dsp';
 
 const TAU = Math.PI * 2;
 const RADIUS = 1.65;
@@ -13,9 +14,6 @@ const GRADS: readonly (readonly [number, number])[] = [
   [SQRT1_2, -SQRT1_2],
   [-SQRT1_2, -SQRT1_2],
 ];
-
-const clamp = (value: number, min: number, max: number): number =>
-  Math.max(min, Math.min(max, value));
 
 const fade = (t: number): number => t * t * t * (t * (t * 6 - 15) + 10);
 
