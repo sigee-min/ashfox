@@ -114,7 +114,7 @@ const collectComponent = (
 
 export const findFloatingComponents = (
   obbs: readonly AuditObb[],
-  margin = 0.75,
+  margin = 0.15,
 ): readonly string[] => {
   if (obbs.length <= 1) return [];
   const visited = new Uint8Array(obbs.length);

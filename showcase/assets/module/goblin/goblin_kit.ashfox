@@ -75,8 +75,8 @@ module goblin_kit {
           cube hips { origin = (-4u, 10.5u, -2.5u); size = (8u, 3u, 5u); surface = skin.pelvis; }
           cube belt { origin = (-4.5u, 12.5u, -3.2u); size = (9u, 2u, 6u); surface = skin.belt; }
           cube buckle { origin = (-1.5u, 12.5u, -4.1u); size = (3u, 2u, 1u); surface = skin.buckle; }
-          plane loincloth_front { origin = (3u, 8u, -3.25u); size = (6u, 5u); u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u); surface = skin.loincloth; }
-          plane loincloth_back { origin = (-3u, 8u, 3.15u); size = (6u, 5u); u_axis = (1u, 0u, 0u); v_axis = (0u, 1u, 0u); surface = skin.loincloth; }
+          plane loincloth_front { origin = (3u, 7.8u, -2.58u); size = (6u, 5u); u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u); surface = skin.loincloth; }
+          plane loincloth_back { origin = (-3u, 7.8u, 2.58u); size = (6u, 5u); u_axis = (1u, 0u, 0u); v_axis = (0u, 1u, 0u); surface = skin.loincloth; }
           bone torso {
             cube chest { origin = (-5u * shoulder_scale, 14.5u, -3u); size = (10u * shoulder_scale, 9u, 6u); pivot = (0u, 19u, 0u); rotation = (4deg, 0deg, 0deg); surface = skin.torso; }
             bone head {

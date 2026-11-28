@@ -154,12 +154,29 @@ model main {
 }`;
 assert.equal(gateFailed(buried, 'no_buried_hidden_cubes'), true);
 
-// 4. Floating detached part fails no_disconnected_floating_parts
+// 4. Floating detached part fails no_disconnected_floating_parts (tightened 0.15u threshold)
 const floatingPart = buried.replace(
   'cube secret { origin = (-2u, 2u, -2u); size = (4u, 4u, 4u); surface = skin.b; }',
   'cube detached { origin = (-2u, 16u, -2u); size = (4u, 4u, 4u); surface = skin.b; }',
 );
 assert.equal(gateFailed(floatingPart, 'no_disconnected_floating_parts'), true);
+const narrowGapPart = buried.replace(
+  'cube secret { origin = (-2u, 2u, -2u); size = (4u, 4u, 4u); surface = skin.b; }',
+  'cube gap03 { origin = (-2u, 10.30u, -2u); size = (4u, 4u, 4u); surface = skin.b; }',
+);
+assert.equal(gateFailed(narrowGapPart, 'no_disconnected_floating_parts'), true);
+const tightOffsetPart = buried.replace(
+  'cube secret { origin = (-2u, 2u, -2u); size = (4u, 4u, 4u); surface = skin.b; }',
+  'cube offset008 { origin = (-2u, 10.08u, -2u); size = (4u, 4u, 4u); surface = skin.b; }',
+);
+const tightReport = evaluateAssetQuality({
+  model: compile(tightOffsetPart).model,
+  telemetry: compile(tightOffsetPart).telemetry,
+});
+assert.equal(
+  tightReport.hardGates.find((g) => g.id === 'no_disconnected_floating_parts')?.passed,
+  true,
+);
 
 // 5. Elevated model fails ground_contact
 const ungrounded = buried
