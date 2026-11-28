@@ -1,30 +1,15 @@
 import type { SoundVoice, VoiceDriveSpec, VoiceEqSpec, VoiceFxItem } from './contract';
-
-interface BiquadCoeffs {
-  readonly b0: number;
-  readonly b1: number;
-  readonly b2: number;
-  readonly a1: number;
-  readonly a2: number;
-}
+import { clamp, shelfCoeffs, stepBiquad, type BiquadCoeffs } from './dsp';
 
 type StereoFilter = (lr: Float64Array) => void;
 type BufferFx = (buf: Float64Array, channels: 1 | 2) => void;
 type FxOf<K extends VoiceFxItem['kind']> = Extract<VoiceFxItem, { readonly kind: K }>;
 
 const TAU = Math.PI * 2;
-const clamp = (v: number, min: number, max: number): number => Math.max(min, Math.min(max, v));
 
 const createBiquad = (c: BiquadCoeffs): ((x: number) => number) => {
   const s = new Float64Array(4); // [x1, x2, y1, y2]
-  return (x: number): number => {
-    const y = c.b0 * x + c.b1 * s[0]! + c.b2 * s[1]! - c.a1 * s[2]! - c.a2 * s[3]!;
-    s[1] = s[0]!;
-    s[0] = x;
-    s[3] = s[2]!;
-    s[2] = y;
-    return y;
-  };
+  return (x: number): number => stepBiquad(s, c, x);
 };
 
 const createStereoBiquad = (c: BiquadCoeffs): StereoFilter => {
@@ -33,22 +18,6 @@ const createStereoBiquad = (c: BiquadCoeffs): StereoFilter => {
   return (lr) => {
     lr[0] = bL(lr[0]!);
     lr[1] = bR(lr[1]!);
-  };
-};
-
-const shelfCoeffs = (kind: 'low' | 'high', hz: number, db: number, rate: number): BiquadCoeffs => {
-  const amp = 10 ** (db / 40),
-    w0 = (TAU * clamp(hz, 20, rate * 0.45)) / rate,
-    cosW0 = Math.cos(w0);
-  const beta = 2 * Math.sqrt(amp) * Math.sin(w0) * Math.SQRT1_2,
-    s = kind === 'low' ? 1 : -1;
-  const a0 = amp + 1 + s * (amp - 1) * cosW0 + beta;
-  return {
-    b0: (amp * (amp + 1 - s * (amp - 1) * cosW0 + beta)) / a0,
-    b1: (s * 2 * amp * (amp - 1 - s * (amp + 1) * cosW0)) / a0,
-    b2: (amp * (amp + 1 - s * (amp - 1) * cosW0 - beta)) / a0,
-    a1: (-s * 2 * (amp - 1 + s * (amp + 1) * cosW0)) / a0,
-    a2: (amp + 1 + s * (amp - 1) * cosW0 - beta) / a0,
   };
 };
 

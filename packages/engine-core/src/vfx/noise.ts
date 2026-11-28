@@ -1,3 +1,4 @@
+import { smoothstep01 } from '../math/scalar';
 import type { Vec3 } from '../model/identity';
 
 /** Deterministic seeded PRNG returning values in [0, 1). */
@@ -17,15 +18,14 @@ const hashInt3 = (x: number, y: number, z: number, seed: number): number => {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
 };
 
-const smoothstep = (t: number): number => t * t * (3 - 2 * t);
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 
 /** Smooth 2D value noise in [0, 1]. */
 export const noise2D = (x: number, y: number, seed: number): number => {
   const ix = Math.floor(x);
   const iy = Math.floor(y);
-  const fx = smoothstep(x - ix);
-  const fy = smoothstep(y - iy);
+  const fx = smoothstep01(x - ix);
+  const fy = smoothstep01(y - iy);
   const n00 = hashInt3(ix, iy, 0, seed);
   const n10 = hashInt3(ix + 1, iy, 0, seed);
   const n01 = hashInt3(ix, iy + 1, 0, seed);
@@ -71,9 +71,9 @@ export const noise3D = (x: number, y: number, z: number, seed: number): number =
   const ix = Math.floor(x);
   const iy = Math.floor(y);
   const iz = Math.floor(z);
-  const fx = smoothstep(x - ix);
-  const fy = smoothstep(y - iy);
-  const fz = smoothstep(z - iz);
+  const fx = smoothstep01(x - ix);
+  const fy = smoothstep01(y - iy);
+  const fz = smoothstep01(z - iz);
   const c000 = hashInt3(ix, iy, iz, seed);
   const c100 = hashInt3(ix + 1, iy, iz, seed);
   const c010 = hashInt3(ix, iy + 1, iz, seed);

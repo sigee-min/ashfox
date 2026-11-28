@@ -1,4 +1,5 @@
-import { clamp01, hexToRgb01 } from '../textures/oklch';
+import { clamp01 } from '../math/scalar';
+import { hexToRgb01 } from '../textures/oklch';
 import type {
   VfxDissolveAtlas,
   VfxDissolveMode,

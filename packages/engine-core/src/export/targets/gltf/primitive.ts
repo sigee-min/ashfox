@@ -1,3 +1,4 @@
+import { align4 } from '@ashfox/internal-contracts';
 import type { GltfBinaryWriter } from './binary';
 import type { GltfAccessor, GltfBufferView, GltfDocument, GltfPrimitive } from './contract';
 import { computeOrthogonalTangents } from './tangent';
@@ -7,8 +8,6 @@ import {
   type PositionBounds,
   type UvTransform,
 } from './vertexLayout';
-
-const align4 = (value: number): number => (value + 3) & ~3;
 
 export const compileGltfPrimitive = (
   writer: GltfBinaryWriter,

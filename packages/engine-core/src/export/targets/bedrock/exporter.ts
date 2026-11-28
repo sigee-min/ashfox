@@ -1,26 +1,14 @@
 import { compareText } from '../../../stableOrder';
-import type { ExportAdaptedDocument, ExportTextureAsset } from '../../adapter';
+import type { ExportAdaptedDocument } from '../../adapter';
 import type { AssetBuildIdentity } from '../../../project/asset';
 import type { MinecraftBedrockExportProfile } from '../../adapter/contract';
-import { createTextureExportFile } from '../../texture';
 import { createCompactJsonExportFile } from '../../json';
 import { createExportBundle } from '../../pipeline/bundle';
 import { validateExportTarget } from '../../pipeline/validate';
-import { buildMinecraftActorAnimation } from '../../minecraft';
+import { buildMinecraftActorAnimation, createTextureCopy } from '../../minecraft';
 import { buildMinecraftGeometry } from '../../minecraft/geometry';
 import type { ExportBundle } from '../../contract';
 import { exportTargetDescriptorForPreset } from '../../compatibility';
-
-const createTextureCopy = (document: ExportAdaptedDocument, texture: ExportTextureAsset) => {
-  if (!texture.minecraft) {
-    throw new Error(`Texture "${texture.id}" has no Minecraft binding.`);
-  }
-  return createTextureExportFile(
-    document,
-    texture,
-    `textures/${texture.minecraft.resource.path}.${texture.minecraft.extension}`,
-  );
-};
 
 const buildMinecraftBedrockGeometry = (
   document: ExportAdaptedDocument,
@@ -60,7 +48,7 @@ export const exportMinecraftBedrock = (
   const hasAnimations = Object.keys(validatedDocument.animations).length > 0;
   const textureFiles = Object.values(validatedDocument.textures)
     .sort((left, right) => compareText(left.id, right.id))
-    .map((texture) => createTextureCopy(validatedDocument, texture));
+    .map((texture) => createTextureCopy(validatedDocument, texture, 'bedrock'));
 
   return createExportBundle(validatedDocument, build, validation.findings, {
     target: exportTargetDescriptorForPreset('bedrock').target,

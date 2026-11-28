@@ -34,3 +34,25 @@ export const normalize3 = (v: Vec3, eps = 1e-6): Vec3 => {
   const length = length3(v);
   return length > eps ? [v[0] / length, v[1] / length, v[2] / length] : [1, 0, 0];
 };
+
+export interface CleanZeroOptions {
+  readonly epsilon?: number;
+  readonly decimals?: number;
+  readonly scale?: number;
+  readonly freeze?: boolean;
+}
+
+/** Snap values smaller in magnitude than `epsilon` to `0`, optionally rounding. */
+export const cleanZero = (value: number, options?: CleanZeroOptions): number => {
+  const epsilon = options?.epsilon ?? 1e-12;
+  if (Math.abs(value) < epsilon) return 0;
+  if (options?.decimals !== undefined) return Number(value.toFixed(options.decimals));
+  if (options?.scale !== undefined) return Math.round(value * options.scale) / options.scale;
+  return value;
+};
+
+/** Apply `cleanZero` component-wise to a 3D vector, optionally freezing the result. */
+export const cleanVec3 = (v: Vec3, options?: CleanZeroOptions): Vec3 => {
+  const out: Vec3 = [cleanZero(v[0], options), cleanZero(v[1], options), cleanZero(v[2], options)];
+  return options?.freeze ? Object.freeze(out) : out;
+};

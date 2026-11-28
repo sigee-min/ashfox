@@ -1,4 +1,4 @@
-import { encodeUtf8 } from '@ashfox/internal-contracts';
+import { align4, encodeUtf8 } from '@ashfox/internal-contracts';
 import { MeshoptEncoder } from 'meshoptimizer';
 
 import { stringifyCompactDeterministicJson } from '../../json';
@@ -20,7 +20,6 @@ interface EncodedBufferView {
 }
 
 const EXTENSION_JSON_COST = 144;
-const align4 = (value: number): number => (value + 3) & ~3;
 
 const componentByteSize = (accessor: GltfAccessor): number => {
   switch (accessor.componentType) {

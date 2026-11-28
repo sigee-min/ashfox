@@ -1,6 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../immutable';
-import { add3, length3, mul3, sub3 } from '../math/vec3';
+import { add3, cleanVec3, cleanZero, length3, mul3, sub3 } from '../math/vec3';
 import type {
   BakedChannel,
   BakedClip,
@@ -28,13 +28,12 @@ export interface BakeClipOptions {
   readonly positionTolerance?: number;
 }
 
-const cleanZero = (n: number): number => (Math.abs(n) < 1e-6 ? 0 : Number(n.toFixed(6)));
-const cleanVec3 = (v: Vec3): Vec3 => [cleanZero(v[0]), cleanZero(v[1]), cleanZero(v[2])];
+const BAKE_CLEAN = { epsilon: 1e-6, decimals: 6 } as const;
 const cleanQuat = (q: Quat): Quat => [
-  cleanZero(q[0]),
-  cleanZero(q[1]),
-  cleanZero(q[2]),
-  cleanZero(q[3]),
+  cleanZero(q[0], BAKE_CLEAN),
+  cleanZero(q[1], BAKE_CLEAN),
+  cleanZero(q[2], BAKE_CLEAN),
+  cleanZero(q[3], BAKE_CLEAN),
 ];
 
 const lerpVec3 = (a: Vec3, b: Vec3, u: number): Vec3 => [
@@ -186,7 +185,7 @@ const decimateSamples = <T extends Vec3 | Quat>(
   if (samples.length === 1) {
     return [
       {
-        time: cleanZero(samples[0]!.time),
+        time: cleanZero(samples[0]!.time, BAKE_CLEAN),
         value: cleanFn(samples[0]!.val),
         interpolation: 'linear',
       },
@@ -207,7 +206,7 @@ const decimateSamples = <T extends Vec3 | Quat>(
     .map((idx) => {
       const sample = samples[idx]!;
       return {
-        time: Number(cleanZero(sample.time).toFixed(6)),
+        time: cleanZero(sample.time, BAKE_CLEAN),
         value: cleanFn(sample.val),
         interpolation: stepSet.has(Number(sample.time.toFixed(4))) ? 'step' : 'linear',
       };
@@ -240,7 +239,7 @@ export const decimateVec3Samples = (
     stepBoundaries,
     tolerance,
     (a, b, u, actual) => length3(sub3(actual, lerpVec3(a, b, u))),
-    cleanVec3,
+    (v) => cleanVec3(v, BAKE_CLEAN),
   );
 
 const dedupeAndSortCues = (cues: readonly CueEvent[]): readonly CueEvent[] => {
@@ -253,7 +252,7 @@ const dedupeAndSortCues = (cues: readonly CueEvent[]): readonly CueEvent[] => {
     const key = `${cue.time.toFixed(6)}:${cue.kind}:${cue.name}:${cue.anchor ?? ''}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    unique.push({ ...cue, time: Number(cleanZero(cue.time).toFixed(6)) });
+    unique.push({ ...cue, time: cleanZero(cue.time, BAKE_CLEAN) });
   }
   return unique;
 };

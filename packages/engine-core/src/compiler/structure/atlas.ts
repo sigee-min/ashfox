@@ -1,5 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../immutable';
+import { nextPow2 } from '../../math/scalar';
 import type {
   TextureAsset,
   TextureCanvasDetail,
@@ -48,12 +49,6 @@ export interface PackedStructureAtlasBundle {
   readonly textures: Readonly<Record<string, TextureAsset>>;
   readonly rects: ReadonlyMap<string, AtlasSubRect>;
 }
-
-const nextPow2 = (value: number, minSize = 16): number => {
-  let s = minSize;
-  while (s < value) s *= 2;
-  return s;
-};
 
 export const tileLayerKey = (layer: AtlasBatchLayer, tileId: string): string =>
   `${layer}:${tileId}`;

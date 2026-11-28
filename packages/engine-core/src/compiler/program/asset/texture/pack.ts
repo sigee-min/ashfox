@@ -1,3 +1,4 @@
+import { nextPow2 } from '../../../../math/scalar';
 import { compareText } from '../../../../stableOrder';
 
 export interface PackRectInput {
@@ -13,12 +14,6 @@ export interface PackedAtlasResult {
 
 const MAX_ATLAS_DIM = 4096;
 const MIN_ATLAS_DIM = 16;
-
-const nextPow2 = (value: number): number => {
-  let size = MIN_ATLAS_DIM;
-  while (size < value && size < MAX_ATLAS_DIM) size *= 2;
-  return size;
-};
 
 const sortedItems = (items: readonly PackRectInput[]): readonly PackRectInput[] =>
   [...items].sort(
@@ -60,7 +55,7 @@ const tryAutoCandidate = (
   if (width > MAX_ATLAS_DIM) return null;
   const packed = packShelf(sorted, width, MAX_ATLAS_DIM);
   if (packed === null) return null;
-  const height = nextPow2(Math.max(MIN_ATLAS_DIM, packed.usedHeight));
+  const height = nextPow2(Math.max(MIN_ATLAS_DIM, packed.usedHeight), MIN_ATLAS_DIM, MAX_ATLAS_DIM);
   if (height > MAX_ATLAS_DIM || packed.usedHeight > height) return null;
   return Object.freeze({
     atlas: Object.freeze([width, height] as const),
@@ -76,7 +71,7 @@ const initialWidthFor = (items: readonly PackRectInput[]): number => {
     if (item.width > maxWidth) maxWidth = item.width;
   }
   const target = Math.max(maxWidth, Math.ceil(Math.sqrt(area * 1.15)));
-  return nextPow2(target);
+  return nextPow2(target, MIN_ATLAS_DIM, MAX_ATLAS_DIM);
 };
 
 const pickBetterLayout = (

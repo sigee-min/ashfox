@@ -1,4 +1,5 @@
-import { lexProgramSource } from '../program/syntax/lex';
+import { parseBinaryExpr } from '../program/syntax/exprCore';
+import { lexProgramSource, type ProgramToken } from '../program/syntax/lex';
 import {
   StructureInputError,
   type Cursor,
@@ -8,13 +9,8 @@ import {
   type StructureScalarExpr,
 } from './contract';
 
-const peek = (
-  cursor: Cursor,
-): {
-  readonly kind: string;
-  readonly value: string;
-  readonly span: { readonly start: { readonly line: number; readonly column: number } };
-} => cursor.tokens[cursor.offset] ?? cursor.tokens[cursor.tokens.length - 1]!;
+const peek = (cursor: Cursor): ProgramToken =>
+  cursor.tokens[cursor.offset] ?? cursor.tokens[cursor.tokens.length - 1]!;
 
 const failExprSyntax = (cursor: Cursor, expected: string): never => {
   const token = peek(cursor);
@@ -56,27 +52,14 @@ type ExprNode =
   | { readonly kind: 'call'; readonly fn: string; readonly args: readonly ExprNode[] };
 
 const EXPR_FNS = new Set(['floor', 'ceil', 'round', 'min', 'max', 'abs', 'clamp']);
-const PRECEDENCE: Readonly<Record<string, number>> = {
-  '==': 1,
-  '!=': 1,
-  '<': 2,
-  '<=': 2,
-  '>': 2,
-  '>=': 2,
-  '+': 3,
-  '-': 3,
-  '*': 4,
-  '/': 4,
-  '%': 4,
-};
 
 const parseCallArgs = (cursor: Cursor, depth: number): ExprNode[] => {
   const args: ExprNode[] = [];
   if (peek(cursor).value !== ')') {
-    args.push(parseBinary(cursor, 0, depth + 1));
+    args.push(parseBinary(cursor, depth + 1));
     while (peek(cursor).value === ',') {
       take(cursor, ',');
-      args.push(parseBinary(cursor, 0, depth + 1));
+      args.push(parseBinary(cursor, depth + 1));
     }
   }
   take(cursor, ')');
@@ -88,7 +71,7 @@ const parsePrimary = (cursor: Cursor, depth: number): ExprNode => {
   const tok = peek(cursor);
   if (tok.value === '(') {
     take(cursor, '(');
-    const inner = parseBinary(cursor, 0, depth + 1);
+    const inner = parseBinary(cursor, depth + 1);
     take(cursor, ')');
     return inner;
   }
@@ -109,26 +92,18 @@ const parsePrimary = (cursor: Cursor, depth: number): ExprNode => {
   return failExprSyntax(cursor, 'scalar expression');
 };
 
-const parseUnary = (cursor: Cursor, depth: number): ExprNode => {
-  const tok = peek(cursor);
-  if (tok.value === '+' || tok.value === '-') {
-    take(cursor);
-    return { kind: 'unary', op: tok.value as '+' | '-', inner: parseUnary(cursor, depth + 1) };
-  }
-  return parsePrimary(cursor, depth);
-};
-
-const parseBinary = (cursor: Cursor, minPrec: number, depth: number): ExprNode => {
-  let left = parseUnary(cursor, depth);
-  while (true) {
-    const tok = peek(cursor);
-    const prec = tok.kind === 'symbol' ? PRECEDENCE[tok.value] : undefined;
-    if (prec === undefined || prec < minPrec) break;
-    const op = take(cursor).value;
-    left = { kind: 'binary', op, left, right: parseBinary(cursor, prec + 1, depth + 1) };
-  }
-  return left;
-};
+const parseBinary = (cursor: Cursor, depth: number): ExprNode =>
+  parseBinaryExpr<ExprNode>(
+    {
+      current: () => peek(cursor),
+      take: () => take(cursor),
+      primary: (nextDepth) => parsePrimary(cursor, nextDepth),
+      unary: (op, inner) => ({ kind: 'unary', op: op.value as '+' | '-', inner }),
+      binary: (op, left, right) => ({ kind: 'binary', op: op.value, left, right }),
+    },
+    0,
+    depth,
+  );
 
 const failExpr = (file: string, pointer: string, message: string): never => {
   throw new StructureInputError({
@@ -214,7 +189,7 @@ export const evaluateScalarExpr = (
   const lex = lexProgramSource(expr);
   if (lex.diagnostics.length > 0) failExpr(file, ptr, expr);
   const cursor: Cursor = { tokens: lex.tokens, file, offset: 0 };
-  const ast = parseBinary(cursor, 0, 0);
+  const ast = parseBinary(cursor, 0);
   if (peek(cursor).kind !== 'eof') failExpr(file, ptr, expr);
   const val = evalNode(ast, params, file, ptr);
   if (!Number.isFinite(val)) failExpr(file, ptr, `${expr} -> ${val}`);

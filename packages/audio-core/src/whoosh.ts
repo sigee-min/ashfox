@@ -1,10 +1,9 @@
 import type { WhooshSource } from './contract';
 import { evaluate } from './curve';
+import { clamp } from './dsp';
 import { createSvf } from './filter';
 
 const TAU = Math.PI * 2;
-
-const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
 interface SmoothNoise {
   readonly stepFrames: number;

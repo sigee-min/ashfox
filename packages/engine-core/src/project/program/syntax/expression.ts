@@ -13,6 +13,7 @@ import type {
   ProgramUnaryExpr,
   ProgramVectorExpr,
 } from './contract';
+import { parseBinaryExpr } from './exprCore';
 import type { ProgramToken } from './lex';
 
 export interface ProgramExpressionReader {
@@ -29,20 +30,6 @@ export interface ProgramExpressionReader {
 }
 
 type Reader = ProgramExpressionReader;
-
-const PRECEDENCE: Readonly<Partial<Record<string, number>>> = Object.freeze({
-  '==': 1,
-  '!=': 1,
-  '<': 2,
-  '<=': 2,
-  '>': 2,
-  '>=': 2,
-  '+': 3,
-  '-': 3,
-  '*': 4,
-  '/': 4,
-  '%': 4,
-});
 
 const UNITS: Readonly<Partial<Record<string, ProgramNumberExpr['unit']>>> = Object.freeze({
   '': 'plain',
@@ -282,36 +269,27 @@ const primary = (reader: Reader): ProgramExpr => {
   });
 };
 
-const unary = (reader: Reader): ProgramExpr => {
-  if (!reader.check('+') && !reader.check('-')) return primary(reader);
-  const operator = reader.take();
-  const value = guarded(reader, () => unary(reader));
-  return freeze({
-    kind: 'unary',
-    operator: operator.value as '+' | '-',
-    operand: value,
-    span: { start: operator.span.start, end: value.span.end },
-  } satisfies ProgramUnaryExpr);
-};
-
-const binary = (reader: Reader, minimum: number): ProgramExpr => {
-  let left = unary(reader);
-  while (true) {
-    const value =
-      reader.current().kind === 'symbol' ? PRECEDENCE[reader.current().value] : undefined;
-    if (value === undefined || value < minimum) break;
-    const operator = reader.take();
-    const right = guarded(reader, () => binary(reader, value + 1));
-    left = freeze({
-      kind: 'binary',
-      operator: operator.value as ProgramBinaryOperator,
-      left,
-      right,
-      span: { start: left.span.start, end: right.span.end },
-    });
-  }
-  return left;
-};
-
 export const parseProgramExpression = (reader: Reader): ProgramExpr =>
-  guarded(reader, () => binary(reader, 0));
+  guarded(reader, () =>
+    parseBinaryExpr<ProgramExpr>({
+      current: () => reader.current(),
+      take: () => reader.take(),
+      primary: () => primary(reader),
+      withDepth: (_op, parse) => guarded(reader, parse),
+      unary: (operator, operand) =>
+        freeze({
+          kind: 'unary',
+          operator: operator.value as '+' | '-',
+          operand,
+          span: { start: operator.span.start, end: operand.span.end },
+        } satisfies ProgramUnaryExpr),
+      binary: (operator, left, right) =>
+        freeze({
+          kind: 'binary',
+          operator: operator.value as ProgramBinaryOperator,
+          left,
+          right,
+          span: { start: left.span.start, end: right.span.end },
+        }),
+    }),
+  );

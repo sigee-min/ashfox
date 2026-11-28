@@ -1,24 +1,5 @@
 import type { MasterSpec } from './contract';
-
-interface BiquadCoeffs {
-  readonly b0: number;
-  readonly b1: number;
-  readonly b2: number;
-  readonly a1: number;
-  readonly a2: number;
-}
-
-const clamp = (value: number, min: number, max: number): number =>
-  Math.max(min, Math.min(max, value));
-
-const stepBiquad = (s: Float64Array, c: BiquadCoeffs, x: number): number => {
-  const y = c.b0 * x + c.b1 * s[0]! + c.b2 * s[1]! - c.a1 * s[2]! - c.a2 * s[3]!;
-  s[1] = s[0]!;
-  s[0] = x;
-  s[3] = s[2]!;
-  s[2] = y;
-  return y;
-};
+import { clamp, shelfCoeffs, stepBiquad, type BiquadCoeffs } from './dsp';
 
 const butterworthCoeffs = (kind: 'low' | 'high', hz: number, rate: number): BiquadCoeffs => {
   const w0 = (2 * Math.PI * clamp(hz, 20, rate * 0.45)) / rate;
@@ -56,21 +37,6 @@ const peakCoeffs = (hz: number, dbGain: number, q: number, rate: number): Biquad
     b2: (1 - alpha * amp) / a0,
     a1: (-2 * cosW0) / a0,
     a2: (1 - alpha / amp) / a0,
-  };
-};
-
-const lowShelfCoeffs = (hz: number, dbGain: number, rate: number): BiquadCoeffs => {
-  const amp = 10 ** (dbGain / 40);
-  const w0 = (2 * Math.PI * hz) / rate;
-  const cosW0 = Math.cos(w0);
-  const beta = 2 * Math.sqrt(amp) * Math.sin(w0) * Math.SQRT1_2;
-  const a0 = amp + 1 + (amp - 1) * cosW0 + beta;
-  return {
-    b0: (amp * (amp + 1 - (amp - 1) * cosW0 + beta)) / a0,
-    b1: (2 * amp * (amp - 1 - (amp + 1) * cosW0)) / a0,
-    b2: (amp * (amp + 1 - (amp - 1) * cosW0 - beta)) / a0,
-    a1: (-2 * (amp - 1 + (amp + 1) * cosW0)) / a0,
-    a2: (amp + 1 + (amp - 1) * cosW0 - beta) / a0,
   };
 };
 
@@ -173,7 +139,7 @@ const initConditioner = (policy: MasterSpec, rate: number): Conditioner => {
     glueRatio: 1 + glue * 3,
     glueMakeup: 10 ** ((glue * 1.5) / 20),
     glueEnv: 0,
-    warm: warmth !== 0 ? mkBiquad(lowShelfCoeffs(180, warmth * 4.5, rate)) : null,
+    warm: warmth !== 0 ? mkBiquad(shelfCoeffs('low', 180, warmth * 4.5, rate)) : null,
     air: air !== 0 ? mkBiquad(peakCoeffs(9800, air * 4.2, 0.85, rate)) : null,
     ultra: mkBiquad(butterworthCoeffs('low', Math.min(15800, rate * 0.44), rate)),
     harsh: mkBiquad(bandpassCoeffs(6000, 1.4, rate)),

@@ -1,5 +1,6 @@
 import { compareText, decodeUtf8, encodeUtf8 } from '@ashfox/internal-contracts';
 import type { HooksDocument } from '../../hooks/contract';
+import { crc32 } from '../../math/crc32';
 import { parseBlockState } from '../../project/structure/state';
 import type { DecodedStructureNbt, StructureGrid } from './contract';
 import { collectJigsawEntities, type JigsawBlockEntity } from './jigsaw';
@@ -65,18 +66,6 @@ class NbtWriter {
     return this.buf.subarray(0, this.pos);
   }
 }
-
-const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, value) => {
-  let c = value;
-  for (let bit = 0; bit < 8; bit += 1) c = (c & 1) === 0 ? c >>> 1 : (c >>> 1) ^ 0xedb88320;
-  return c >>> 0;
-});
-
-const crc32 = (bytes: Uint8Array): number => {
-  let c = 0xffffffff;
-  for (let i = 0; i < bytes.length; i += 1) c = (c >>> 8) ^ CRC_TABLE[(c ^ bytes[i]!) & 0xff]!;
-  return (c ^ 0xffffffff) >>> 0;
-};
 
 const wrapGzipStored = (raw: Uint8Array): Uint8Array => {
   const blockCount = Math.max(1, Math.ceil(raw.length / 65535));

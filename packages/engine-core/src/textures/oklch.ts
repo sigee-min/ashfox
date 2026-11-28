@@ -1,3 +1,5 @@
+import { clamp01 } from '../math/scalar';
+
 export type RampPreset =
   'warm' | 'cool' | 'metal' | 'gem' | 'wood' | 'stone' | 'organic' | 'cloth' | 'emissive' | 'vivid';
 
@@ -19,8 +21,6 @@ export interface OklchColor {
   readonly c: number;
   readonly h: number;
 }
-
-export const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
 
 const srgbToLinear = (c: number): number =>
   c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;

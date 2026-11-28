@@ -1,4 +1,5 @@
-import { clamp01, hexToOklch, oklchToHex } from './oklch';
+import { clamp01 } from '../math/scalar';
+import { hexToOklch, oklchToHex } from './oklch';
 
 export interface CurvatureRegionSpec {
   readonly x: number;

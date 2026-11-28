@@ -2,6 +2,7 @@ import { freeze } from '../../../../immutable';
 import type { AssetDiagnostic } from '../../../../project/program/asset/contract';
 import type { SourceSpan } from '../../../../project/source/contract';
 import { compareText } from '../../../../stableOrder';
+import { visitGeometry } from '../geometryVisit';
 import type { InstantiatedComponentInstance, InstantiatedGeometryNode } from '../ir';
 import { isAssetNumberValueShape, type AssetNumberValue, type AssetValue } from '../value/contract';
 import { toAssetCanonicalNumber } from '../value/evaluate';
@@ -367,28 +368,6 @@ const visitGeometryNode = (
   }
 };
 
-const walkGeometry = (
-  nodes: readonly InstantiatedGeometryNode[],
-  usages: CollectedUsage[],
-  diagnostics: AssetDiagnostic[],
-  seen: Set<string>,
-): void => {
-  for (const node of nodes) {
-    if (diagnostics.length >= MAX_DIAGNOSTICS) return;
-    visitGeometryNode(node, usages, diagnostics, seen);
-    if (Array.isArray(node.children)) walkGeometry(node.children, usages, diagnostics, seen);
-    else {
-      addIssue(
-        diagnostics,
-        seen,
-        { path: node.sourcePath, span: node.span },
-        'asset.texture.geometry-children',
-        'Geometry children must be an array.',
-      );
-    }
-  }
-};
-
 /** Walk instantiated component geometry in deterministic order to collect chart usages. */
 export const collectGeometryUsages = (
   instances: readonly InstantiatedComponentInstance[],
@@ -397,6 +376,24 @@ export const collectGeometryUsages = (
 ): CollectedUsage[] => {
   const usages: CollectedUsage[] = [];
   const sorted = [...instances].sort((left, right) => compareText(left.id, right.id));
-  for (const instance of sorted) walkGeometry(instance.geometry, usages, diagnostics, seen);
+  for (const instance of sorted) {
+    const completed = visitGeometry(instance.geometry, {
+      shouldContinue: () => diagnostics.length < MAX_DIAGNOSTICS,
+      childrenOf: (node) => (Array.isArray(node.children) ? node.children : undefined),
+      enter: (node) => {
+        visitGeometryNode(node, usages, diagnostics, seen);
+        if (Array.isArray(node.children)) return true;
+        addIssue(
+          diagnostics,
+          seen,
+          { path: node.sourcePath, span: node.span },
+          'asset.texture.geometry-children',
+          'Geometry children must be an array.',
+        );
+        return false;
+      },
+    });
+    if (!completed) break;
+  }
   return usages;
 };

@@ -1,26 +1,13 @@
 import { compareText } from '../../../stableOrder';
-import type { ExportAdaptedDocument, ExportTextureAsset } from '../../adapter';
+import type { ExportAdaptedDocument } from '../../adapter';
 import type { AssetBuildIdentity } from '../../../project/asset';
-import { createTextureExportFile } from '../../texture';
 import { createCompactJsonExportFile } from '../../json';
 import { createExportBundle } from '../../pipeline/bundle';
 import { validateExportTarget } from '../../pipeline/validate';
-import { buildMinecraftActorAnimation } from '../../minecraft';
+import { buildMinecraftActorAnimation, createTextureCopy } from '../../minecraft';
 import { buildMinecraftGeometry } from '../../minecraft/geometry';
 import type { ExportBundle } from '../../contract';
 import { exportTargetDescriptorForPreset } from '../../compatibility';
-
-const createTextureCopy = (document: ExportAdaptedDocument, texture: ExportTextureAsset) => {
-  if (!texture.minecraft) {
-    throw new Error(`Texture "${texture.id}" has no Minecraft binding.`);
-  }
-  const binding = texture.minecraft;
-  return createTextureExportFile(
-    document,
-    texture,
-    `assets/${binding.resource.namespace}/textures/${binding.resource.path}.${binding.extension}`,
-  );
-};
 
 const buildGeckoLib5Geometry = (
   document: ExportAdaptedDocument,
@@ -67,7 +54,7 @@ export const exportGeckoLib5 = (
   const animationPath = `assets/${profile.namespace}/geckolib/animations/${profile.assetKind}/${profile.animationPath}.animation.json`;
   const textureFiles = Object.values(validatedDocument.textures)
     .sort((left, right) => compareText(left.id, right.id))
-    .map((texture) => createTextureCopy(validatedDocument, texture));
+    .map((texture) => createTextureCopy(validatedDocument, texture, 'java'));
 
   return createExportBundle(validatedDocument, build, validation.findings, {
     target: exportTargetDescriptorForPreset('geckolib5').target,

@@ -20,10 +20,12 @@ export interface AuditDeductionRankable {
   readonly lostPoints: number;
 }
 
+export declare const align4: (value: number) => number;
 export declare const compareText: (left: string, right: string) => number;
 export declare const encodeUtf8: (value: string) => Uint8Array;
 export declare const decodeUtf8: (bytes: Uint8Array) => string;
 export declare const clamp01: (value: number) => number;
+export declare const nextPow2: (value: number, minSize?: number, maxSize?: number) => number;
 export declare const ramp: (value: number, low: number, high: number) => number;
 export declare const round2: (value: number) => number;
 export declare const round4: (value: number) => number;

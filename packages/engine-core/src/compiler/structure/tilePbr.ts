@@ -1,3 +1,4 @@
+import { clampByte } from '../../math/scalar';
 import type { TexturePbrMaterial } from '../../model/texture';
 import { srgbLuma } from '../../textures/color';
 import {
@@ -88,8 +89,6 @@ export const classifyStructureTilePbr = (rawTileId: string): TilePbrSpec => {
   }
   return Object.freeze({ materialClass, ...TILE_CLASS_DEFAULTS[materialClass] });
 };
-
-const clampByte = (value: number): number => Math.max(0, Math.min(255, Math.round(value * 255)));
 
 export interface PackedTilePbrRegion {
   readonly tileId: string;
@@ -234,8 +233,8 @@ export const synthesizeStructureAtlasPbr = (
   const rgba = new Uint8Array(width * height * 4);
   for (let i = 0; i < rgba.length; i += 4) {
     rgba[i] = 255;
-    rgba[i + 1] = clampByte(first.roughness);
-    rgba[i + 2] = clampByte(first.metallic);
+    rgba[i + 1] = clampByte(first.roughness * 255);
+    rgba[i + 2] = clampByte(first.metallic * 255);
     rgba[i + 3] = 255;
   }
   for (const { region, spec } of specs) {
@@ -256,7 +255,7 @@ const paintStructureTilePbr = (
   region: PackedTilePbrRegion,
   spec: TilePbrSpec,
 ): void => {
-  const metallicByte = clampByte(spec.metallic);
+  const metallicByte = clampByte(spec.metallic * 255);
   const xStart = Math.max(0, region.x - 1);
   const yStart = Math.max(0, region.y - 1);
   const xEnd = Math.min(atlasWidth, region.x + region.size + 1);
@@ -271,7 +270,7 @@ const paintStructureTilePbr = (
       const roughness = spec.roughness + checker * spec.roughnessVariation * 0.6;
       const dst = (y * atlasWidth + x) * 4;
       rgba[dst] = ao;
-      rgba[dst + 1] = clampByte(roughness);
+      rgba[dst + 1] = clampByte(roughness * 255);
       rgba[dst + 2] = metallicByte;
       rgba[dst + 3] = 255;
     }

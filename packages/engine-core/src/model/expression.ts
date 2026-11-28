@@ -1,4 +1,5 @@
 import { freeze } from '../immutable';
+import { cleanVec3, cleanZero } from '../math/vec3';
 import type { UvRect, Vec2, Vec3 } from './identity';
 import type { TransformChannel, TransformKeyframe } from './motion';
 import type { PlaneNode, SceneNode } from './scene';
@@ -102,10 +103,6 @@ const forwardBasis = (
   if (forward === 'west') return { fwd: [-1, 0, 0], right: [0, 0, -1] };
   return { fwd: [0, 0, -1], right: [1, 0, 0] };
 };
-
-const cleanZero = (value: number): number => (Math.abs(value) < 1e-12 ? 0 : value);
-
-const cleanVec3 = (v: Vec3): Vec3 => [cleanZero(v[0]), cleanZero(v[1]), cleanZero(v[2])];
 
 const horizontalUAxis = (normal: Vec3): Vec3 =>
   cleanVec3(normalizeVec3([normal[2], 0, -normal[0]]));

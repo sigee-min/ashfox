@@ -1,3 +1,4 @@
+import { smoothstep01 } from '../../math/scalar';
 import type { SpritePatternSpec } from '../../project/sprite/contract';
 
 export interface PatternSample {
@@ -19,8 +20,6 @@ const hash2d = (x: number, y: number, seed: number): number => {
   return ((v ^ (v >>> 16)) >>> 0) / 0xffffffff;
 };
 
-const smoothstep = (t: number): number => t * t * (3 - 2 * t);
-
 const toroidalNoise = (
   x: number,
   y: number,
@@ -35,8 +34,8 @@ const toroidalNoise = (
   const fy = ((y + 0.5) / Math.max(1, h)) * freqY;
   const x0 = Math.floor(fx),
     y0 = Math.floor(fy);
-  const tx = smoothstep(fx - x0),
-    ty = smoothstep(fy - y0);
+  const tx = smoothstep01(fx - x0),
+    ty = smoothstep01(fy - y0);
   const x1 = wrap ? (x0 + 1) % freqX : x0 + 1;
   const y1 = wrap ? (y0 + 1) % freqY : y0 + 1;
   const wx0 = wrap ? ((x0 % freqX) + freqX) % freqX : x0;
