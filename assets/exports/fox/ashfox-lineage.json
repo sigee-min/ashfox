@@ -13,9 +13,9 @@
   "packageName": "models",
   "entryName": "red_fox",
   "entryPath": "assets/models/red_fox.ashfox",
-  "workspaceHash": "sha256:64b770f7c916d33fd174bf4c3b98a8165e3b1e7de5327725068670ef2a41b7ea",
-  "closureHash": "sha256:9ce7f5933256766b9a53c8584b1fba67e975bbf685a825ec55616f3aae1d92e1",
-  "buildKey": "sha256:baa66c6d2e57a8886307c469854c49887feecc2313f93510835ddc6838773ddc",
+  "workspaceHash": "sha256:7b876461c4af3a5b75645e646b10a47e71d1cc8a39ee29c0895dbacf5171423d",
+  "closureHash": "sha256:e9fb51903efc512580ab3ed7e189a9c283154b3c1a5ef540f2fa7d1dcc54e172",
+  "buildKey": "sha256:14aa42f3fa125df9d57d530951d0a96c12c98cbde8d36872fc56352e6d051950",
   "compilerFingerprint": "ashfox-asset-compiler:workspace+design+anchored-pixels+parent-space-rig+typed-hir+instantiation+canonical:v1",
   "productHash": "sha256:5c6107c48a0ad3a9465ed3add1b1a1b2bb30245c7b26809f3967c15269a5ef2d",
   "textures": [
@@ -40,8 +40,8 @@
       "role": "model",
       "path": "fox.glb",
       "contentType": "model/gltf-binary",
-      "sha256": "sha256:6ab6e8e15db4f768746617e4c44859d270cce7d7ebfcfb449fbf2953c73d3e7f",
-      "byteLength": 34016
+      "sha256": "sha256:135acf45048dd9470443acd832168e762be38c40f24f06ee64bef6321e562c54",
+      "byteLength": 34196
     }
   ]
 }

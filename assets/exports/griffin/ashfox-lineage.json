@@ -13,7 +13,7 @@
   "packageName": "models",
   "entryName": "griffin_boss",
   "entryPath": "assets/models/griffin_boss.ashfox",
-  "workspaceHash": "sha256:67f64a623203691d48ee400975869aa8d7fd68ebda0c25db046889485333ab25",
+  "workspaceHash": "sha256:17a0355ba7806789d9ea02b3dbf4d9c5e321b70a394142642674d211d0609d7c",
   "closureHash": "sha256:3582c338b12663c6fa0b2badc14203f51ee5a9228cc5b42d6b89257ae8288dbc",
   "buildKey": "sha256:1091b5bd5d509e551c80b8e24064292c8dcea1d5a94e1dc0f0b38c8da6d39d84",
   "compilerFingerprint": "ashfox-asset-compiler:workspace+design+anchored-pixels+parent-space-rig+typed-hir+instantiation+canonical:v1",
@@ -39,8 +39,8 @@
       "role": "model",
       "path": "griffin.glb",
       "contentType": "model/gltf-binary",
-      "sha256": "sha256:eb4e9e394a2ec4c28f91d281a179cf359abb9323a95a5559ebb75c17887efe40",
-      "byteLength": 48272
+      "sha256": "sha256:797c6e62efb1a0178fe89b6c87027104e30ecf5496e2f0ba9771628dfd64e992",
+      "byteLength": 48340
     }
   ]
 }

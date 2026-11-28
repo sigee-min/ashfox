@@ -3,8 +3,8 @@
   "version": 1,
   "workspace": {
     "path": "assets/workspaces/shared-creatures.ashfoxworkspace",
-    "sha256": "sha256:8ff8e0528afdebd8b916a2a4ba07680cdcd16e418c10521f26d5b992171a7300",
-    "workspaceHash": "sha256:bd6113984cdf3ab9fbe7c84cbd6e4afbf19a604be4df2f71db93a59f2a1c0502"
+    "sha256": "sha256:9ecb46b79134568c3515285151196fcbedd3af1acca2e1a1eb638176d3663050",
+    "workspaceHash": "sha256:7ce7e81298e49a79d1eb67a46059b471c68551491634db4e3a1cf15712b45e7c"
   },
   "capture": {
     "fingerprint": "sha256:e57585e2e700ff3d10ac26db84e89e5c5b84080619544698a6d764b4442f2039",
@@ -90,8 +90,8 @@
       ],
       "packageName": "models",
       "entryName": "red_fox",
-      "closureHash": "sha256:9ce7f5933256766b9a53c8584b1fba67e975bbf685a825ec55616f3aae1d92e1",
-      "buildKey": "sha256:baa66c6d2e57a8886307c469854c49887feecc2313f93510835ddc6838773ddc",
+      "closureHash": "sha256:e9fb51903efc512580ab3ed7e189a9c283154b3c1a5ef540f2fa7d1dcc54e172",
+      "buildKey": "sha256:14aa42f3fa125df9d57d530951d0a96c12c98cbde8d36872fc56352e6d051950",
       "productHash": "sha256:5c6107c48a0ad3a9465ed3add1b1a1b2bb30245c7b26809f3967c15269a5ef2d",
       "artifact": "fox-build-replay.gif",
       "poster": "fox-poster.png",
@@ -141,9 +141,9 @@
       ],
       "packageName": "models",
       "entryName": "goblin_raider",
-      "closureHash": "sha256:430946a1a4dbb40bd8750e4e33ec31928867ac8e1226375e9ba4457449071ae7",
-      "buildKey": "sha256:768b645735b8cb1424bd55c66196ccc4513587424908de4a1f2891dfb18e4fb5",
-      "productHash": "sha256:c322734a99379a32b6da6ef34db0b6d0c0d469ec4f52ac98defd2e118b7c2552",
+      "closureHash": "sha256:147b5350cfaea9e8a25dbaee305814fa192034746d998e0c5105b9044fa35d5c",
+      "buildKey": "sha256:e5785e79cdb0836251c8deb9d5fbd8439cd830fad9a39833f86f6f4664c47923",
+      "productHash": "sha256:e18e9add5d089f50a65f0fd20b7929da5cc983aef1f051f5bb37d4a7ccb4e1d3",
       "artifact": "goblin-build-replay.gif",
       "poster": "goblin-poster.png",
       "artifactSha256": "sha256:7d1c3ce6f707605995e5e6afba8e8891a05f3e3ffd0971f0ffbdfba917681281",
