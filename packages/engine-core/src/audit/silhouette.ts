@@ -89,27 +89,41 @@ export const obbsTouchWithin = (a: AuditObb, b: AuditObb, margin: number): boole
   return !hasCrossSeparatingAxis(a, b, dx, dy, dz, pad);
 };
 
-const collectComponent = (
-  start: number,
-  obbs: readonly AuditObb[],
-  visited: Uint8Array,
-  margin: number,
-): number[] => {
-  const queue = [start];
-  const comp: number[] = [];
-  visited[start] = 1;
-  while (queue.length > 0) {
-    const cur = queue.pop()!;
-    comp.push(cur);
-    for (let next = 0; next < obbs.length; next += 1) {
-      if (visited[next] !== 0) continue;
-      if (obbsTouchWithin(obbs[cur]!, obbs[next]!, margin)) {
-        visited[next] = 1;
-        queue.push(next);
-      }
+const findRoot = (parent: Int32Array, x: number): number => {
+  let root = x;
+  while (parent[root] !== root) root = parent[root]!;
+  let cur = x;
+  while (cur !== root) {
+    const next = parent[cur]!;
+    parent[cur] = root;
+    cur = next;
+  }
+  return root;
+};
+
+const sweepAndConnectObbs = (obbs: readonly AuditObb[], margin: number): Int32Array => {
+  const n = obbs.length;
+  const parent = new Int32Array(n);
+  const order = new Int32Array(n);
+  for (let i = 0; i < n; i += 1) {
+    parent[i] = i;
+    order[i] = i;
+  }
+  order.sort((a, b) => obbs[a]!.aabbMin[0] - obbs[b]!.aabbMin[0] || a - b);
+  for (let i = 0; i < n; i += 1) {
+    const idxA = order[i]!;
+    const a = obbs[idxA]!;
+    const limitX = a.aabbMax[0] + margin;
+    for (let j = i + 1; j < n; j += 1) {
+      const idxB = order[j]!;
+      const b = obbs[idxB]!;
+      if (limitX < b.aabbMin[0]) break;
+      const rootA = findRoot(parent, idxA);
+      const rootB = findRoot(parent, idxB);
+      if (rootA !== rootB && obbsTouchWithin(a, b, margin)) parent[rootB] = rootA;
     }
   }
-  return comp;
+  return parent;
 };
 
 export const findFloatingComponents = (
@@ -117,25 +131,28 @@ export const findFloatingComponents = (
   margin = 0.15,
 ): readonly string[] => {
   if (obbs.length <= 1) return [];
-  const visited = new Uint8Array(obbs.length);
-  const components: number[][] = [];
+  const parent = sweepAndConnectObbs(obbs, margin);
+  const compByRoot = new Map<number, number[]>();
   for (let i = 0; i < obbs.length; i += 1) {
-    if (visited[i] === 0) components.push(collectComponent(i, obbs, visited, margin));
+    const root = findRoot(parent, i);
+    const list = compByRoot.get(root);
+    if (list) list.push(i);
+    else compByRoot.set(root, [i]);
   }
-  if (components.length <= 1) return [];
-  let mainIndex = 0;
+  if (compByRoot.size <= 1) return [];
+  let mainRoot = -1;
   let maxVolume = -1;
-  for (let i = 0; i < components.length; i += 1) {
-    const vol = components[i]!.reduce((sum, idx) => sum + obbs[idx]!.volume, 0);
+  for (const [root, members] of compByRoot) {
+    const vol = members.reduce((sum, idx) => sum + obbs[idx]!.volume, 0);
     if (vol > maxVolume) {
       maxVolume = vol;
-      mainIndex = i;
+      mainRoot = root;
     }
   }
   const floating: string[] = [];
-  for (let i = 0; i < components.length; i += 1) {
-    if (i === mainIndex) continue;
-    for (const idx of components[i]!) floating.push(obbs[idx]!.nodeId);
+  for (const [root, members] of compByRoot) {
+    if (root === mainRoot) continue;
+    for (const idx of members) floating.push(obbs[idx]!.nodeId);
   }
   return floating.sort(compareText);
 };

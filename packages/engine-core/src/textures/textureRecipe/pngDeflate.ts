@@ -281,23 +281,33 @@ const clampCodeLengths = (lengths: Uint8Array, maxBits: number): void => {
   }
 };
 
+const compareHuffNodes = (a: HuffNode, b: HuffNode): number => a.freq - b.freq || a.sym - b.sym;
+
 const buildCodeLengths = (freqs: Uint32Array, maxBits: number): Uint8Array => {
   const lengths = new Uint8Array(freqs.length);
-  const queue: HuffNode[] = [];
+  const leaves: HuffNode[] = [];
   for (let s = 0; s < freqs.length; s += 1) {
-    if (freqs[s]! > 0) queue.push({ freq: freqs[s]!, sym: s });
+    if (freqs[s]! > 0) leaves.push({ freq: freqs[s]!, sym: s });
   }
-  if (queue.length <= 1) {
-    if (queue.length === 1) lengths[queue[0]!.sym] = 1;
+  if (leaves.length <= 1) {
+    if (leaves.length === 1) lengths[leaves[0]!.sym] = 1;
     return lengths;
   }
-  while (queue.length > 1) {
-    queue.sort((a, b) => a.freq - b.freq || a.sym - b.sym);
-    const left = queue.shift()!;
-    const right = queue.shift()!;
-    queue.push({ freq: left.freq + right.freq, sym: Math.min(left.sym, right.sym), left, right });
+  leaves.sort(compareHuffNodes);
+  const internal: HuffNode[] = [];
+  let [lHead, iHead] = [0, 0];
+  const take = (): HuffNode => {
+    const l = leaves[lHead];
+    const m = internal[iHead];
+    return !m || (l && compareHuffNodes(l, m) <= 0) ? leaves[lHead++]! : internal[iHead++]!;
+  };
+  for (let step = 1; step < leaves.length; step += 1) {
+    const left = take();
+    const right = take();
+    const sym = Math.min(left.sym, right.sym);
+    internal.push({ freq: left.freq + right.freq, sym, left, right });
   }
-  assignDepths(queue[0]!, 0, lengths);
+  assignDepths(internal[internal.length - 1]!, 0, lengths);
   if (lengths.some((l) => l > maxBits)) clampCodeLengths(lengths, maxBits);
   return lengths;
 };

@@ -1,7 +1,9 @@
+import type { GrowableFloat64, GrowableUint32 } from '../../math/typedBuffer';
 import type { CompiledModel } from '../../model/compiled';
 import type { CubeFaceDirection } from '../../model/scene';
 import type { CardinalFacing } from '../../project/structure/contract';
 import { structureTileTextureId } from './atlas';
+import { createMeshBatchBuffers, finalizeMeshBatchBuffers } from './atlasDemote';
 import type { BlockDescriptor } from './blocks';
 import type {
   StructureBakedBatch,
@@ -18,12 +20,29 @@ export interface BatchDraft {
   readonly layer: BakedBatchLayer;
   readonly tileId: string;
   readonly textureId: string;
-  readonly positions: number[];
-  readonly normals: number[];
-  readonly uvs: number[];
-  readonly colors: number[];
-  readonly indices: number[];
+  readonly positions: GrowableFloat64;
+  readonly normals: GrowableFloat64;
+  readonly uvs: GrowableFloat64;
+  readonly colors: GrowableFloat64;
+  readonly indices: GrowableUint32;
 }
+
+export const createBatchDraft = (
+  layer: BakedBatchLayer,
+  tileId: string,
+  textureId: string,
+): BatchDraft => ({
+  layer,
+  tileId,
+  textureId,
+  ...createMeshBatchBuffers(),
+});
+
+export const finalizeBatchDraft = (batch: BatchDraft): StructureBakedBatch => ({
+  layer: batch.layer,
+  textureId: batch.textureId,
+  ...finalizeMeshBatchBuffers(batch),
+});
 
 export interface NonFullScratch {
   readonly from: [number, number, number];
@@ -95,16 +114,7 @@ export const getBatch = (
   const key = `${layer}:${textureId}`;
   batch = batches.get(key);
   if (!batch) {
-    batch = {
-      layer,
-      tileId,
-      textureId,
-      positions: [],
-      normals: [],
-      uvs: [],
-      colors: [],
-      indices: [],
-    };
+    batch = createBatchDraft(layer, tileId, textureId);
     batches.set(key, batch);
   }
   byTile.set(tileId, batch);
@@ -123,47 +133,17 @@ export const pushQuad = (
   const base = batch.positions.length / 3;
   const t = FACE_CORNER_TABLE[dir];
   const n = FACE_BASIS[dir].normal;
-  const fx = from[0];
-  const fy = from[1];
-  const fz = from[2];
-  const tx = to[0];
-  const ty = to[1];
-  const tz = to[2];
-  const nx = n[0];
-  const ny = n[1];
-  const nz = n[2];
-  batch.positions.push(
-    t[0]! ? tx : fx,
-    t[1]! ? ty : fy,
-    t[2]! ? tz : fz,
-    t[3]! ? tx : fx,
-    t[4]! ? ty : fy,
-    t[5]! ? tz : fz,
-    t[6]! ? tx : fx,
-    t[7]! ? ty : fy,
-    t[8]! ? tz : fz,
-    t[9]! ? tx : fx,
-    t[10]! ? ty : fy,
-    t[11]! ? tz : fz,
-  );
-  batch.normals.push(nx, ny, nz, nx, ny, nz, nx, ny, nz, nx, ny, nz);
-  batch.uvs.push(uvs[0]!, uvs[1]!, uvs[2]!, uvs[3]!, uvs[4]!, uvs[5]!, uvs[6]!, uvs[7]!);
-  batch.colors.push(
-    colors[0]!,
-    colors[1]!,
-    colors[2]!,
-    colors[3]!,
-    colors[4]!,
-    colors[5]!,
-    colors[6]!,
-    colors[7]!,
-    colors[8]!,
-    colors[9]!,
-    colors[10]!,
-    colors[11]!,
-  );
-  if (flip) batch.indices.push(base + 1, base + 2, base + 3, base + 1, base + 3, base);
-  else batch.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  const [fx, fy, fz] = from;
+  const [tx, ty, tz] = to;
+  const [nx, ny, nz] = n;
+  batch.positions.push3(t[0]! ? tx : fx, t[1]! ? ty : fy, t[2]! ? tz : fz);
+  batch.positions.push3(t[3]! ? tx : fx, t[4]! ? ty : fy, t[5]! ? tz : fz);
+  batch.positions.push3(t[6]! ? tx : fx, t[7]! ? ty : fy, t[8]! ? tz : fz);
+  batch.positions.push3(t[9]! ? tx : fx, t[10]! ? ty : fy, t[11]! ? tz : fz);
+  for (let i = 0; i < 4; i += 1) batch.normals.push3(nx, ny, nz);
+  for (let i = 0; i < 8; i += 2) batch.uvs.push2(uvs[i]!, uvs[i + 1]!);
+  for (let i = 0; i < 12; i += 3) batch.colors.push3(colors[i]!, colors[i + 1]!, colors[i + 2]!);
+  batch.indices.pushQuadIndices(base, flip);
 };
 
 export interface SliceDims {

@@ -132,10 +132,10 @@ export type VfxPrimitiveSpec =
 
 export interface VfxPrimitiveMesh {
   readonly kind: VfxPrimitiveKind;
-  readonly positions: readonly number[];
-  readonly normals: readonly number[];
-  readonly uvs: readonly number[];
-  readonly indices: readonly number[];
+  readonly positions: Float64Array;
+  readonly normals: Float32Array;
+  readonly uvs: Float64Array;
+  readonly indices: Uint32Array;
   readonly vertexCount: number;
   readonly triangleCount: number;
   readonly boundsMin: Vec3;

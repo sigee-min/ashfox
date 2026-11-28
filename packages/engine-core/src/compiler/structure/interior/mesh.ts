@@ -1,7 +1,7 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../../model/compiled';
 import type { CubeFaceDirection } from '../../../model/scene';
-import { getBatch, type BatchDraft } from '../batch';
+import { createBatchDraft, getBatch, type BatchDraft } from '../batch';
 import type { StructureBakedBatch, StructureGrid, StructurePropInstance } from '../contract';
 import { FACE_BASIS, FACE_CORNER_TABLE } from '../lighting';
 import { linearToSrgb } from '../vertexWeather';
@@ -38,17 +38,20 @@ const emitFaceQuad = (
     const cy16 = tbl[k + 1]! ? clampedToY : box.from_16[1];
     const cz16 = tbl[k + 2]! ? box.to_16[2] : box.from_16[2];
     const [rx, ry, rz] = rotateBoxCorner(cx16, cy16, cz16, box.pivot_16, cos, sin);
-    batch.positions.push(rx / U - hw, ry / U, rz / U - hd);
-    batch.normals.push(rnx, rny, rnz);
+    batch.positions.push3(rx / U - hw, ry / U, rz / U - hd);
+    batch.normals.push3(rnx, rny, rnz);
     const colOff = f * 12 + k;
-    batch.colors.push(
+    batch.colors.push3(
       clamp01(cols72[colOff]! * tr),
       clamp01(cols72[colOff + 1]! * tg),
       clamp01(cols72[colOff + 2]! * tb),
     );
   }
-  batch.uvs.push(0, 1, 1, 1, 1, 0, 0, 0);
-  batch.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  batch.uvs.push2(0, 1);
+  batch.uvs.push2(1, 1);
+  batch.uvs.push2(1, 0);
+  batch.uvs.push2(0, 0);
+  batch.indices.pushQuadIndices(base, false);
 };
 
 const emitBoxQuads = (
@@ -82,38 +85,29 @@ const emitSunShaftBatch = (
   const batch =
     batches.get(key) ??
     (() => {
-      const b: BatchDraft = {
-        layer: 'sun_shaft',
-        tileId: 'sun_shaft_beam',
-        textureId: 'struct_sun_shaft_beam',
-        positions: [],
-        normals: [],
-        uvs: [],
-        colors: [],
-        indices: [],
-      };
+      const b = createBatchDraft('sun_shaft', 'sun_shaft_beam', 'struct_sun_shaft_beam');
       batches.set(key, b);
       return b;
     })();
   const base = batch.positions.length / 3;
   for (let i = 0; i < prim.positions.length; i += 3) {
-    batch.positions.push(
+    batch.positions.push3(
       prim.positions[i]! - hw,
       Math.min(maxY, prim.positions[i + 1]!),
       prim.positions[i + 2]! - hd,
     );
-    batch.normals.push(prim.normals[i]!, prim.normals[i + 1]!, prim.normals[i + 2]!);
+    batch.normals.push3(prim.normals[i]!, prim.normals[i + 1]!, prim.normals[i + 2]!);
   }
-  for (const uv of prim.uvs) batch.uvs.push(uv);
+  batch.uvs.pushArray(prim.uvs);
   for (let i = 0; i < prim.colors.length; i += 4) {
     const a = prim.colors[i + 3]!;
-    batch.colors.push(
+    batch.colors.push3(
       clamp01(prim.colors[i]! * a),
       clamp01(prim.colors[i + 1]! * a),
       clamp01(prim.colors[i + 2]! * a),
     );
   }
-  for (const idx of prim.indices) batch.indices.push(base + idx);
+  batch.indices.pushOffset(prim.indices, base);
 };
 
 const BASE_MOUNT_ROT: Readonly<Record<string, number>> = {

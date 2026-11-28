@@ -14,6 +14,7 @@ import type {
 import { applyFacadeTarget } from './facade';
 import { emitRoof } from './roof';
 import { emitStaircase } from './staircase';
+import { packVoxelKey } from './voxelKey';
 import { failEval, pickWeightedState, type EvalState } from './weathering';
 
 export interface JigsawBlockEntity {
@@ -69,11 +70,11 @@ const toJigsawEntity = (
 
 export const collectJigsawEntities = (
   grid: StructureGrid,
-): ReadonlyMap<string, JigsawBlockEntity> => {
-  const byPos = new Map<string, JigsawBlockEntity>();
+): ReadonlyMap<number, JigsawBlockEntity> => {
+  const byPos = new Map<number, JigsawBlockEntity>();
   for (const socket of grid.sockets) {
     const entity = toJigsawEntity(grid, socket);
-    if (entity) byPos.set(`${entity.pos[0]},${entity.pos[1]},${entity.pos[2]}`, entity);
+    if (entity) byPos.set(packVoxelKey(entity.pos[0], entity.pos[1], entity.pos[2]), entity);
   }
   return byPos;
 };

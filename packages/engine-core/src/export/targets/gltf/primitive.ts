@@ -12,14 +12,14 @@ const align4 = (value: number): number => (value + 3) & ~3;
 
 export const compileGltfPrimitive = (
   writer: GltfBinaryWriter,
-  positions: readonly number[],
-  normals: readonly number[],
-  uvs: readonly number[] | undefined,
-  joints: readonly number[] | undefined,
+  positions: ArrayLike<number>,
+  normals: ArrayLike<number>,
+  uvs: ArrayLike<number> | undefined,
+  joints: ArrayLike<number> | undefined,
   material: number | undefined,
-  indices: readonly number[],
-  colors?: readonly number[],
-  tangents?: readonly number[],
+  indices: ArrayLike<number>,
+  colors?: ArrayLike<number>,
+  tangents?: ArrayLike<number>,
 ): GltfPrimitive => {
   const attributes = writer.addInterleavedVertexAccessors(
     positions,
@@ -51,13 +51,13 @@ export const compileGltfPrimitive = (
 
 export const compileQuantizedGltfPrimitive = (
   writer: GltfBinaryWriter,
-  positions: readonly number[],
-  normals: readonly number[],
-  uvs: readonly number[] | undefined,
-  indices: readonly number[],
+  positions: ArrayLike<number>,
+  normals: ArrayLike<number>,
+  uvs: ArrayLike<number> | undefined,
+  indices: ArrayLike<number>,
   bounds: PositionBounds,
   resolveMaterial: (uvTransform: UvTransform | undefined) => number | undefined,
-  colors?: readonly number[],
+  colors?: ArrayLike<number>,
   includeTangents?: (material: number | undefined) => boolean,
 ): GltfPrimitive => {
   const quantize = writer.isQuantized;

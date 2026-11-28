@@ -436,7 +436,7 @@ const testContactAoPropagationAndOversizedPropRejection = (): void => {
     const p = compileOne(makeAoSrc(ao));
     const batches = new Map<string, BatchDraft>();
     emitInteriorBakedMeshes(p.grid, batches, {}, 99);
-    const cols = [...batches.values()].flatMap((b) => b.colors);
+    const cols = [...batches.values()].flatMap((b) => b.colors.toArray());
     return cols.reduce((acc, v) => acc + v, 0) / cols.length;
   };
   assert.ok(compileAoColorAvg(0) > compileAoColorAvg(0.85));

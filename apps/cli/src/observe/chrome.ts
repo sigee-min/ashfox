@@ -1,3 +1,4 @@
+import { CdpFrameBuffer } from './cdpFrames';
 import { chromeShutdown } from './shutdown';
 import { findChrome } from '../onboarding/browser';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -19,7 +20,7 @@ export class ChromeRenderer {
   private profile?: string;
   private pipe?: Writable;
   private serial = 0;
-  private buffer = Buffer.alloc(0);
+  private readonly frameBuffer = new CdpFrameBuffer();
   private session?: string;
   private readonly pending = new Map<
     number,
@@ -83,18 +84,13 @@ export class ChromeRenderer {
     child.once('exit', () => this.fail(new Error('Renderer process exited')));
   }
   private consumeChunk(chunk: Buffer): void {
-    this.buffer = Buffer.concat([this.buffer, chunk]);
-    if (this.buffer.length > 96 * 1024 * 1024) {
+    const frames = this.frameBuffer.push(chunk);
+    if (frames === null) {
       this.fail(new Error('Renderer response exceeds 96 MiB'));
       void this.close();
       return;
     }
-    let end;
-    while ((end = this.buffer.indexOf(0)) >= 0) {
-      const data = this.buffer.subarray(0, end).toString();
-      this.buffer = this.buffer.subarray(end + 1);
-      this.handleFrame(data);
-    }
+    for (const data of frames) this.handleFrame(data);
   }
   private handleFrame(data: string): void {
     let reply: Reply;
@@ -194,6 +190,6 @@ export class ChromeRenderer {
       });
       this.profile = undefined;
     }
-    this.buffer = Buffer.alloc(0);
+    this.frameBuffer.reset();
   }
 }

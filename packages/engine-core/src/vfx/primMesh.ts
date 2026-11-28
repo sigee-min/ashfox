@@ -1,19 +1,20 @@
+import { GrowableFloat32, GrowableFloat64, GrowableUint32 } from '../math/typedBuffer';
 import { add3, cross3, normalize3, scale3, sub3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
 import type { VfxDomeSpec, VfxPrimitiveKind, VfxPrimitiveMesh } from './contract';
 
 export interface MeshDraft {
-  readonly positions: number[];
-  readonly normals: number[];
-  readonly uvs: number[];
-  readonly indices: number[];
+  readonly positions: GrowableFloat64;
+  readonly normals: GrowableFloat32;
+  readonly uvs: GrowableFloat64;
+  readonly indices: GrowableUint32;
 }
 
 export const createMeshDraft = (): MeshDraft => ({
-  positions: [],
-  normals: [],
-  uvs: [],
-  indices: [],
+  positions: new GrowableFloat64(),
+  normals: new GrowableFloat32(),
+  uvs: new GrowableFloat64(),
+  indices: new GrowableUint32(),
 });
 
 export const pushVertex = (
@@ -24,18 +25,18 @@ export const pushVertex = (
   v: number,
 ): number => {
   const idx = draft.positions.length / 3;
-  draft.positions.push(pos[0], pos[1], pos[2]);
-  draft.normals.push(normal[0], normal[1], normal[2]);
-  draft.uvs.push(u, v);
+  draft.positions.push3(pos[0], pos[1], pos[2]);
+  draft.normals.push3(normal[0], normal[1], normal[2]);
+  draft.uvs.push2(u, v);
   return idx;
 };
 
 export const pushTri = (draft: MeshDraft, a: number, b: number, c: number): void => {
-  draft.indices.push(a, b, c);
+  draft.indices.push3(a, b, c);
 };
 
 export const pushQuad = (draft: MeshDraft, a: number, b: number, c: number, d: number): void => {
-  draft.indices.push(a, b, c, a, c, d);
+  draft.indices.push6(a, b, c, a, c, d);
 };
 
 export const faceNormal = (a: Vec3, b: Vec3, c: Vec3): Vec3 =>
@@ -115,9 +116,9 @@ export const finalizeMesh = (kind: VfxPrimitiveKind, draft: MeshDraft): VfxPrimi
   let maxY = -Infinity;
   let maxZ = -Infinity;
   for (let i = 0; i < draft.positions.length; i += 3) {
-    const x = draft.positions[i]!;
-    const y = draft.positions[i + 1]!;
-    const z = draft.positions[i + 2]!;
+    const x = draft.positions.at(i);
+    const y = draft.positions.at(i + 1);
+    const z = draft.positions.at(i + 2);
     if (x < minX) minX = x;
     if (y < minY) minY = y;
     if (z < minZ) minZ = z;
@@ -129,10 +130,10 @@ export const finalizeMesh = (kind: VfxPrimitiveKind, draft: MeshDraft): VfxPrimi
   const safeMax: Vec3 = Number.isFinite(maxX) ? [maxX, maxY, maxZ] : [0, 0, 0];
   return Object.freeze({
     kind,
-    positions: Object.freeze(draft.positions),
-    normals: Object.freeze(draft.normals),
-    uvs: Object.freeze(draft.uvs),
-    indices: Object.freeze(draft.indices),
+    positions: draft.positions.subarray(),
+    normals: draft.normals.subarray(),
+    uvs: draft.uvs.subarray(),
+    indices: draft.indices.subarray(),
     vertexCount: draft.positions.length / 3,
     triangleCount: draft.indices.length / 3,
     boundsMin: safeMin,

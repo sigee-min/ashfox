@@ -12,6 +12,7 @@ import { computeFaceShade, SHARED_FACE_SHADE } from './lighting';
 import { isInteriorRoomAirCell } from './interior/shell';
 import { writeSpecBoxUv, type LocalBoxSpec } from './shapes';
 import * as sv from './subvoxel';
+import { packVoxelKey } from './voxelKey';
 
 const DIRS6: readonly CubeFaceDirection[] = ['north', 'south', 'east', 'west', 'up', 'down'];
 const DIR_BIT = { north: 1, south: 2, east: 4, west: 8, up: 16, down: 32 } as const;
@@ -87,7 +88,7 @@ const emitPilasterCol = (
   cz: number,
   ox: -1 | 1,
   oz: -1 | 1,
-  seen: Set<string>,
+  seen: Set<number>,
 ): number => {
   const yEnd = Math.min(room.to[1], t.ctx.maxY - 1);
   const specs = sv.pilasterSpecs(ox, oz);
@@ -96,12 +97,12 @@ const emitPilasterCol = (
     DIR_BIT[oz < 0 ? 'south' : 'north'] | DIR_BIT[ox < 0 ? 'west' : 'east'],
   ];
   const ok = (y: number) =>
-    !seen.has(`${cx},${y},${cz}`) &&
+    !seen.has(packVoxelKey(cx, y, cz)) &&
     solid(t, cx, y, cz) &&
     air(t, cx + ox, y, cz) &&
     air(t, cx, y, cz + oz);
   return emitRuns(room.from[1], yEnd + 1, ok, (y0, y1) => {
-    for (let k = y0; k <= y1; k += 1) seen.add(`${cx},${k},${cz}`);
+    for (let k = y0; k <= y1; k += 1) seen.add(packVoxelKey(cx, k, cz));
     const h16 = (y1 - y0 + 1) * 16;
     const cap =
       (y0 === 0 || solid(t, cx, y0 - 1, cz) ? DIR_BIT.down : 0) |
@@ -117,7 +118,7 @@ const emitPilasterCol = (
 
 const emitCornerPilasters = (t: TrimCtx): number => {
   let count = 0;
-  const seen = new Set<string>();
+  const seen = new Set<number>();
   for (const r of t.ctx.grid.rooms) {
     if (!r.enclosed || !sv.isTimberRoom(t.ctx.grid, t.ctx.descriptors, r)) continue;
     const xs: readonly [number, -1 | 1][] = [

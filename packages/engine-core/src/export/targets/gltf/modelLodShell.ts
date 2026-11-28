@@ -231,8 +231,11 @@ export const selectCubes = (
   let tris = work.reduce((s, p) => s + p.triCount, 0);
   if (tris <= maxTris || work.length <= 2) return new Set(work.map((p) => p.id));
   const sorted = [...work].sort((x, y) => x.volume - y.volume || compareText(x.id, y.id));
-  while (tris > maxTris && sorted.length > 2) tris -= sorted.shift()!.triCount;
-  return new Set(sorted.map((p) => p.id));
+  let head = 0;
+  while (tris > maxTris && sorted.length - head > 2) tris -= sorted[head++]!.triCount;
+  const retained = new Set<string>();
+  for (let i = head; i < sorted.length; i += 1) retained.add(sorted[i]!.id);
+  return retained;
 };
 
 /** Collects textures referenced by retained LOD1 scene nodes. */
