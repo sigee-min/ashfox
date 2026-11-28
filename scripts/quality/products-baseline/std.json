@@ -7,7 +7,7 @@
     {
       "input": "library/std",
       "ok": true,
-      "sourceHash": "92fe9c63e2fb236803800e47d9a82b3fb7de2fa537f52559150af45d3aeb735f",
+      "sourceHash": "cb6e83744d57800a051f96c6d5577c9192d9d1a7c593daa952da82d342c3fb3e",
       "modules": [
         {
           "path": "library/std/core/hook/combat.ashfox",
@@ -75,6 +75,20 @@
           "params": []
         },
         {
+          "path": "library/std/core/hook/npc.ashfox",
+          "specifier": "std/core/hook/npc",
+          "sha256": "9a746a45ac02668820f8e443e2a58735ff5cca6821b1c1181a88836cb0d3448e",
+          "exports": [
+            "DialoguePrompt",
+            "NpcScheduleMeta",
+            "NpcSpawn",
+            "QuestGiverZone",
+            "VendorCounter"
+          ],
+          "imports": [],
+          "params": []
+        },
+        {
           "path": "library/std/core/hook/traversal.ashfox",
           "specifier": "std/core/hook/traversal",
           "sha256": "25fda1a075a62e387dc8f3df888009ae892c41ee8160e276454f31e855dd0ab8",
@@ -100,6 +114,33 @@
           ],
           "imports": [],
           "params": []
+        },
+        {
+          "path": "library/std/core/material/concrete.ashfox",
+          "specifier": "std/core/material/concrete",
+          "sha256": "7dac8c311ea9dc7d1eb6fd35f4a9610dcaad6ca7a38652f84594438813efdd70",
+          "exports": [
+            "ConcreteParams",
+            "ConcreteSurface",
+            "cracked_concrete",
+            "poured_concrete"
+          ],
+          "imports": [],
+          "params": [
+            "edge_wear",
+            "normal_strength",
+            "poured_base",
+            "poured_light",
+            "poured_shadow",
+            "rebar_base",
+            "rebar_light",
+            "rebar_shadow",
+            "roughness",
+            "wear",
+            "weathered_base",
+            "weathered_light",
+            "weathered_shadow"
+          ]
         },
         {
           "path": "library/std/core/material/crystal.ashfox",
@@ -268,6 +309,43 @@
           ]
         },
         {
+          "path": "library/std/core/palette/grime.ashfox",
+          "specifier": "std/core/palette/grime",
+          "sha256": "094cba9e1861b10f667e2e34072689fa002bd904c8387551d2bed44390818d91",
+          "exports": [
+            "MossyDecay",
+            "RustedIndustrial",
+            "WeatheredAsphalt"
+          ],
+          "imports": [],
+          "params": [
+            "caution_amber",
+            "chalk_dust",
+            "copper_verdigris",
+            "curb_base",
+            "curb_light",
+            "curb_shadow",
+            "hazard_ochre",
+            "mold_base",
+            "mold_light",
+            "mold_shadow",
+            "oil_stain",
+            "rust_base",
+            "rust_light",
+            "rust_shadow",
+            "sludge_base",
+            "sludge_light",
+            "sludge_shadow",
+            "soot_base",
+            "soot_light",
+            "soot_shadow",
+            "stain_sepia",
+            "tarmac_base",
+            "tarmac_light",
+            "tarmac_shadow"
+          ]
+        },
+        {
           "path": "library/std/core/palette/medieval.ashfox",
           "specifier": "std/core/palette/medieval",
           "sha256": "03c9e3b4a0f201de0657a9c3e5b8350278823f4cc1dba888400fa0696385f495",
@@ -371,6 +449,43 @@
             "sand_light",
             "sand_shadow",
             "stream_base"
+          ]
+        },
+        {
+          "path": "library/std/core/palette/pastel.ashfox",
+          "specifier": "std/core/palette/pastel",
+          "sha256": "dad347e8c446ade979e3263f664d7ca64b0b84c1dd986f039e5131a3281d99c5",
+          "exports": [
+            "BlossomPastel",
+            "CandyTown",
+            "StorybookSky"
+          ],
+          "imports": [],
+          "params": [
+            "berry_trim",
+            "butter_base",
+            "butter_light",
+            "butter_shadow",
+            "cloud_base",
+            "cloud_light",
+            "cloud_shadow",
+            "coral_accent",
+            "dew_aqua",
+            "lavender_base",
+            "lavender_light",
+            "lavender_shadow",
+            "meadow_mint",
+            "mint_base",
+            "mint_light",
+            "mint_shadow",
+            "peach_cream",
+            "petal_base",
+            "petal_light",
+            "petal_shadow",
+            "sky_base",
+            "sky_light",
+            "sky_shadow",
+            "sunbeam_gold"
           ]
         },
         {
@@ -617,6 +732,23 @@
             "slot_height",
             "slot_width"
           ]
+        },
+        {
+          "path": "library/std/model/motion/caster.ashfox",
+          "specifier": "std/model/motion/caster",
+          "sha256": "f3b33b36f528d2c86b61f2d225d6000fa1db44681a1a82f3ee3f88414ec8a40e",
+          "exports": [
+            "area_burst",
+            "channel_loop",
+            "chibi_cast",
+            "chibi_channel",
+            "staff_cast"
+          ],
+          "imports": [
+            "std/model/rig/biped",
+            "std/model/rig/chibi"
+          ],
+          "params": []
         },
         {
           "path": "library/std/model/motion/combat.ashfox",
@@ -1038,6 +1170,20 @@
           "params": []
         },
         {
+          "path": "library/std/model/rig/boss_multi.ashfox",
+          "specifier": "std/model/rig/boss_multi",
+          "sha256": "d6e2f50873218300bcecf57fa77a1fd0978fed5952e015ebc1e272001e104ce5",
+          "exports": [
+            "BackPylonSocket",
+            "BossMultiRig",
+            "BossMultiSkeleton",
+            "CoreSocket",
+            "WeaponSocket"
+          ],
+          "imports": [],
+          "params": []
+        },
+        {
           "path": "library/std/model/rig/brute.ashfox",
           "specifier": "std/model/rig/brute",
           "sha256": "fde151f9798685f0cc72f87119f753af727d4848310b0c3f38975631a6aa58c7",
@@ -1317,6 +1463,25 @@
           ]
         },
         {
+          "path": "library/std/sound/ambient/urban_alarm.ashfox",
+          "specifier": "std/sound/ambient/urban_alarm",
+          "sha256": "b09b69501c6f60ff7a4b0103425127cb1754707f6325e38d2e27aa28fa2c6386",
+          "exports": [
+            "alarm_burst",
+            "distant_siren_wail",
+            "facility_klaxon",
+            "security_buzzer",
+            "urban_rumble_bed",
+            "vehicle_alarm_chirp"
+          ],
+          "imports": [],
+          "params": [
+            "klaxon_pitch",
+            "rumble_cutoff",
+            "siren_pitch"
+          ]
+        },
+        {
           "path": "library/std/sound/ambient/wind.ashfox",
           "specifier": "std/sound/ambient/wind",
           "sha256": "dabe91f78ded57daa279aa9a6469259efc455541b69db395c4d56b24c029cc39",
@@ -1374,6 +1539,49 @@
           "params": [
             "pitch",
             "spark_pitch"
+          ]
+        },
+        {
+          "path": "library/std/sound/creature/cute_mob.ashfox",
+          "specifier": "std/sound/creature/cute_mob",
+          "sha256": "00fc7474fe616c30440e25387c4eb6b2e2592ef78e1b7916358f4421d3b86237",
+          "exports": [
+            "bouncy_hop",
+            "cute_chirp",
+            "cute_squeak",
+            "hurt_yelp",
+            "mob_greet",
+            "mob_hop",
+            "mob_hurt",
+            "slime_squish"
+          ],
+          "imports": [],
+          "params": [
+            "chirp_pitch",
+            "hop_pitch",
+            "squish_pitch"
+          ]
+        },
+        {
+          "path": "library/std/sound/creature/infected_adv.ashfox",
+          "specifier": "std/sound/creature/infected_adv",
+          "sha256": "324f246aabfab81f7958a60172c195e8f7ed242d3428b0c0a00da1bb31cfbdea",
+          "exports": [
+            "brute_bellow",
+            "brute_impact",
+            "brute_slam_cue",
+            "pouncer_leap_cue",
+            "pouncer_lunge",
+            "pouncer_screech",
+            "spore_rupture",
+            "sprinter_rush_cue",
+            "sprinter_shriek"
+          ],
+          "imports": [],
+          "params": [
+            "brute_pitch",
+            "pouncer_pitch",
+            "sprinter_pitch"
           ]
         },
         {
@@ -1440,6 +1648,27 @@
           ]
         },
         {
+          "path": "library/std/sound/foley/medical.ashfox",
+          "specifier": "std/sound/foley/medical",
+          "sha256": "10837fe937120bc7de845f8854b1d0e23f6ab895fc43489dd2a862aa76199d29",
+          "exports": [
+            "ampoule_snap",
+            "bandage_wrap",
+            "defib_charge",
+            "defib_shock",
+            "injector_hiss",
+            "injector_use",
+            "medkit_apply",
+            "medkit_latch"
+          ],
+          "imports": [],
+          "params": [
+            "charge_pitch",
+            "cloth_cutoff",
+            "latch_pitch"
+          ]
+        },
+        {
           "path": "library/std/sound/horror/stinger.ashfox",
           "specifier": "std/sound/horror/stinger",
           "sha256": "c59c1e0466ab2abbe7c1fe7af61ee9b87dd713e709e1db6e72fbc3892464dc16",
@@ -1492,6 +1721,26 @@
           ]
         },
         {
+          "path": "library/std/sound/rpg/magic_cast.ashfox",
+          "specifier": "std/sound/rpg/magic_cast",
+          "sha256": "fcf9104f7d8075808c0ccae5808dc39a2016b111671497f64147a923ed5ed4e8",
+          "exports": [
+            "aether_chime",
+            "arcane_charge",
+            "frost_shatter",
+            "sparkle_burst",
+            "spell_charge",
+            "spell_release",
+            "spell_whoosh"
+          ],
+          "imports": [],
+          "params": [
+            "burst_pitch",
+            "cast_pitch",
+            "shimmer_mix"
+          ]
+        },
+        {
           "path": "library/std/sound/rpg/pickup.ashfox",
           "specifier": "std/sound/rpg/pickup",
           "sha256": "86b0d25bbfa0d3cb857cad16cf4a13af2107fef0ed3d035feffd046eaf873413",
@@ -1508,6 +1757,26 @@
             "coin_pitch",
             "gulp_pitch",
             "pop_pitch"
+          ]
+        },
+        {
+          "path": "library/std/sound/rpg/quest.ashfox",
+          "specifier": "std/sound/rpg/quest",
+          "sha256": "69c2150a066088b2ab0229295a4978cbe08eb464f03fbcbf056ac84530b9e9ba",
+          "exports": [
+            "objective_pulse",
+            "parchment_snap",
+            "quest_accept",
+            "quest_bell",
+            "quest_complete",
+            "quest_fail",
+            "quest_overtone"
+          ],
+          "imports": [],
+          "params": [
+            "chime_pitch",
+            "scroll_pitch",
+            "shimmer_mix"
           ]
         },
         {
@@ -1556,6 +1825,27 @@
           ]
         },
         {
+          "path": "library/std/sound/weapon/explosive.ashfox",
+          "specifier": "std/sound/weapon/explosive",
+          "sha256": "42f8373aa7e4b2a786aec31b53020ca9b05804654defd77a85fcff006899d96b",
+          "exports": [
+            "blast_crack",
+            "bottle_shatter",
+            "debris_tail",
+            "detonation_sub",
+            "frag_detonation",
+            "fuel_ignite",
+            "incendiary_break",
+            "shrapnel_spray"
+          ],
+          "imports": [],
+          "params": [
+            "boom_pitch",
+            "crack_cutoff",
+            "debris_pitch"
+          ]
+        },
+        {
           "path": "library/std/sound/weapon/gunshot.ashfox",
           "specifier": "std/sound/weapon/gunshot",
           "sha256": "4aedf2e529ef842290db824a4865c5a96b2900bf899bb9e26055368f868ade63",
@@ -1587,6 +1877,27 @@
             "latch_pitch",
             "shell_pitch",
             "slide_pitch"
+          ]
+        },
+        {
+          "path": "library/std/sound/weapon/shotgun.ashfox",
+          "specifier": "std/sound/weapon/shotgun",
+          "sha256": "b7b6524945d7c7d927d41f5419c6867e895212f63d0cc5982a4bd5b4a751bffe",
+          "exports": [
+            "pellet_crack",
+            "pump_back",
+            "pump_forward",
+            "room_tail",
+            "shell_load",
+            "shotgun_boom",
+            "shotgun_fire",
+            "shotgun_pump_cycle"
+          ],
+          "imports": [],
+          "params": [
+            "blast_pitch",
+            "crack_cutoff",
+            "pump_pitch"
           ]
         },
         {
@@ -1685,6 +1996,53 @@
           "params": []
         },
         {
+          "path": "library/std/sprite/item/currency.ashfox",
+          "specifier": "std/sprite/item/currency",
+          "sha256": "d62b7bb42cb79ad21e023a2f9b3523ca144f50dbc761f50a388298b4f563c5c2",
+          "exports": [
+            "coin_disc",
+            "coin_slot",
+            "coin_stack",
+            "copper_coin",
+            "crest_pip",
+            "gem_glint",
+            "gem_lozenge",
+            "gold_coin",
+            "prism_shard",
+            "silver_coin",
+            "star_token",
+            "sun_crest",
+            "token_rim",
+            "vault_ruby"
+          ],
+          "imports": [],
+          "params": []
+        },
+        {
+          "path": "library/std/sprite/item/equipment.ashfox",
+          "specifier": "std/sprite/item/equipment",
+          "sha256": "7256bb9a28ad591dbf7195318597b1d0f081d4af742a781dff3cdb3ac8ac9bb0",
+          "exports": [
+            "arcane_cloth",
+            "boiled_leather",
+            "buckle_clasp",
+            "buckle_iron",
+            "cobalt_alloy",
+            "cuirass_torso",
+            "emerald_inlay",
+            "gilded_trim",
+            "heater_shield",
+            "helm_dome",
+            "plate_steel",
+            "ring_band",
+            "ring_gem",
+            "shield_boss",
+            "travel_boot"
+          ],
+          "imports": [],
+          "params": []
+        },
+        {
           "path": "library/std/sprite/item/potion.ashfox",
           "specifier": "std/sprite/item/potion",
           "sha256": "dc45f82b5a009e0600335fe229325dff7b80aea0cb292c747afbcb1fdf9b99c1",
@@ -1751,6 +2109,30 @@
           "params": []
         },
         {
+          "path": "library/std/sprite/tile/platform.ashfox",
+          "specifier": "std/sprite/tile/platform",
+          "sha256": "8ee02798e442657544e520ced1a1a8aa7b1ed8212ae4de5ceb96ca1579604480",
+          "exports": [
+            "arrow_chevron",
+            "brick_mortar",
+            "bridge_plank",
+            "clay_brick",
+            "hazard_amber",
+            "hazard_charcoal",
+            "ladder_rung",
+            "ledge_lip",
+            "loam_earth",
+            "rivet_stud",
+            "spike_tooth",
+            "spring_brass",
+            "turf_cap",
+            "turf_emerald",
+            "turf_tuft"
+          ],
+          "imports": [],
+          "params": []
+        },
+        {
           "path": "library/std/sprite/tile/stone.ashfox",
           "specifier": "std/sprite/tile/stone",
           "sha256": "e07569691a594a7030d5da734ea45b7a9af0a8163ead761b0d4364eeb39ed322",
@@ -1761,6 +2143,27 @@
             "moss_patch",
             "sandstone",
             "slate_tile"
+          ],
+          "imports": [],
+          "params": []
+        },
+        {
+          "path": "library/std/sprite/tile/urban.ashfox",
+          "specifier": "std/sprite/tile/urban",
+          "sha256": "e82aae96f6180f71b9387ae70dd4db80448663df7962e6116c535ba1fd711579",
+          "exports": [
+            "asphalt",
+            "cinder_brick",
+            "concrete_weathered",
+            "corrugated_steel",
+            "expansion_joint",
+            "grate_dark",
+            "hazard_yellow",
+            "rebar_grate",
+            "road_dash",
+            "road_line",
+            "rust_streak",
+            "sidewalk_slab"
           ],
           "imports": [],
           "params": []
@@ -1794,6 +2197,30 @@
             "stamina_amber",
             "tick_notch",
             "trough_dark"
+          ],
+          "imports": [],
+          "params": []
+        },
+        {
+          "path": "library/std/sprite/ui/coop_hud.ashfox",
+          "specifier": "std/sprite/ui/coop_hud",
+          "sha256": "79e92fdda7eceb28c380a7ce2cfe32225df3008c7037f7699b952aad16b567ef",
+          "exports": [
+            "ammo_brass",
+            "armor_cyan",
+            "caution_amber",
+            "corner_notch",
+            "critical_crimson",
+            "incap_pulse",
+            "medkit_cross",
+            "medkit_white",
+            "revive_hand",
+            "shell_pip",
+            "squad_card_frame",
+            "squad_frame",
+            "squad_well",
+            "status_pip",
+            "vital_emerald"
           ],
           "imports": [],
           "params": []
@@ -1849,6 +2276,27 @@
           "params": []
         },
         {
+          "path": "library/std/sprite/ui/hit_indicator.ashfox",
+          "specifier": "std/sprite/ui/hit_indicator",
+          "sha256": "03695605226de79f159777c77f89fafebbde389b119a14f948157603e1af875c",
+          "exports": [
+            "armor_blue",
+            "armor_spark",
+            "crit_amber",
+            "crit_ring",
+            "damage_arc_side",
+            "damage_arc_top",
+            "damage_crimson",
+            "hazard_lime",
+            "hit_center_dot",
+            "hit_tick_diag",
+            "hit_white",
+            "indicator_slate"
+          ],
+          "imports": [],
+          "params": []
+        },
+        {
           "path": "library/std/sprite/ui/marker.ashfox",
           "specifier": "std/sprite/ui/marker",
           "sha256": "787e6ffc5f8e7b53db651c8a49b68800d6f1ba3d255028c0f3aab0b9d672b6fb",
@@ -1861,6 +2309,29 @@
             "iron_bezel",
             "quest_gold",
             "waypoint_cyan"
+          ],
+          "imports": [],
+          "params": []
+        },
+        {
+          "path": "library/std/sprite/ui/minimap.ashfox",
+          "specifier": "std/sprite/ui/minimap",
+          "sha256": "cbb773a32169d122ec4e71d5e10ba3cea55c19d07ffa572ce357395b80c28818",
+          "exports": [
+            "bezel_brass",
+            "bezel_steel",
+            "compass_gold",
+            "corner_tick",
+            "fog_veil",
+            "frame_ring",
+            "map_parchment",
+            "map_slate",
+            "north_pip",
+            "objective_amber",
+            "ping_ring",
+            "player_arrow",
+            "player_cursor",
+            "portal_glyph"
           ],
           "imports": [],
           "params": []
@@ -1901,6 +2372,31 @@
             "slot_corner_pip",
             "slot_frame",
             "slot_well"
+          ],
+          "imports": [],
+          "params": []
+        },
+        {
+          "path": "library/std/sprite/ui/speech_bubble.ashfox",
+          "specifier": "std/sprite/ui/speech_bubble",
+          "sha256": "66a1471eb5cc6a6d1d56d1a117df452178de538c91e2d6f266553c7ca19e3b98",
+          "exports": [
+            "alert_bang",
+            "bubble_body",
+            "bubble_border",
+            "bubble_cream",
+            "bubble_gold_trim",
+            "bubble_slate",
+            "emote_amber",
+            "emote_heart",
+            "emote_rose",
+            "emote_sky",
+            "pointer_tail",
+            "query_mark",
+            "tail_shadow",
+            "tail_tip",
+            "thought_orb",
+            "typing_dots"
           ],
           "imports": [],
           "params": []
@@ -2220,6 +2716,28 @@
           ]
         },
         {
+          "path": "library/std/vfx/coop/outline_pulse.ashfox",
+          "specifier": "std/vfx/coop/outline_pulse",
+          "sha256": "c081f275bc7ffe7a20359dafebdc569a8522bee594daeb375c0232480d39ebf1",
+          "exports": [
+            "AlertCrimson",
+            "AllyTeal",
+            "OutlinePulse",
+            "ReviveAlertPulse",
+            "ReviveAmber",
+            "SupplyEmerald",
+            "base_pulse_ring",
+            "beacon_motes",
+            "silhouette_shell"
+          ],
+          "imports": [],
+          "params": [
+            "duration",
+            "radius",
+            "seed"
+          ]
+        },
+        {
           "path": "library/std/vfx/element/arcane.ashfox",
           "specifier": "std/vfx/element/arcane",
           "sha256": "f9c408928a7a04659fb97862f24fd8c76e296b326e7a74aeb1f0a39db03e5bb3",
@@ -2253,6 +2771,28 @@
           "imports": [],
           "params": [
             "duration",
+            "radius",
+            "seed"
+          ]
+        },
+        {
+          "path": "library/std/vfx/element/holy.ashfox",
+          "specifier": "std/vfx/element/holy",
+          "sha256": "15b4502a24ec3dc4a7867eee96775fdf0704fdb43c1d4663fb7042b5f91d491f",
+          "exports": [
+            "DawnPearl",
+            "HolyPulse",
+            "HolySanctum",
+            "SanctumAzure",
+            "SolarRadiant",
+            "halo_seal",
+            "light_motes",
+            "sanctum_beam"
+          ],
+          "imports": [],
+          "params": [
+            "duration",
+            "height",
             "radius",
             "seed"
           ]
@@ -2618,6 +3158,26 @@
           ]
         },
         {
+          "path": "library/std/vfx/rpg/hit_crit.ashfox",
+          "specifier": "std/vfx/rpg/hit_crit",
+          "sha256": "57bf2d33edd44b581873375b1009230efcb1c996d2ff9fb141290cab0d316dc5",
+          "exports": [
+            "CritArcane",
+            "CritCrimson",
+            "CritGold",
+            "CriticalHit",
+            "crit_slash",
+            "crit_sparks",
+            "crit_star"
+          ],
+          "imports": [],
+          "params": [
+            "duration",
+            "radius",
+            "seed"
+          ]
+        },
+        {
           "path": "library/std/vfx/rpg/level_up.ashfox",
           "specifier": "std/vfx/rpg/level_up",
           "sha256": "4a40c8c9ca08b874323dc126fd1c5a584b0f4e73b87c393a115ded533c8ae864",
@@ -2756,6 +3316,28 @@
           "params": [
             "count",
             "duration",
+            "scale",
+            "seed"
+          ]
+        },
+        {
+          "path": "library/std/vfx/weapon/shotgun_blast.ashfox",
+          "specifier": "std/vfx/weapon/shotgun_blast",
+          "sha256": "2cfa7bc154140e27b0e86dd8a12238f13d7235459875d56ea3e4600e87ad7487",
+          "exports": [
+            "BuckshotAmber",
+            "FlechetteCyan",
+            "MagnumCrimson",
+            "ShotgunBlast",
+            "blast_cone",
+            "concussion_ring",
+            "pellet_spread",
+            "powder_smoke"
+          ],
+          "imports": [],
+          "params": [
+            "duration",
+            "pellet_count",
             "scale",
             "seed"
           ]

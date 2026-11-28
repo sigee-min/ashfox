@@ -1,0 +1,63 @@
+ashfox 1
+module urban {
+  export material asphalt {
+    ramp { mode = auto; base = #4c515c; preset = stone; }
+  }
+  export material road_line {
+    ramp { mode = auto; base = #e0b343; preset = warm; }
+  }
+  export material sidewalk_slab {
+    ramp { mode = auto; base = #898e96; preset = stone; }
+  }
+  export material concrete_weathered {
+    ramp { mode = auto; base = #6c727a; preset = cool; }
+  }
+  export material cinder_brick {
+    ramp { mode = auto; base = #8a6456; preset = warm; }
+  }
+  export material corrugated_steel {
+    ramp { mode = auto; base = #667382; preset = metal; }
+  }
+  export material rust_streak {
+    ramp { mode = auto; base = #99583d; preset = warm; }
+  }
+  export material hazard_yellow {
+    ramp { mode = auto; base = #d99f32; preset = vivid; }
+  }
+  export material grate_dark {
+    ramp { mode = auto; base = #434952; preset = metal; }
+  }
+
+  export mask expansion_joint {
+    rows = [
+      "11111111",
+      "1......1",
+      "1......1",
+      "1......1",
+      "1......1",
+      "1......1",
+      "1......1",
+      "11111111"
+    ];
+  }
+
+  export mask road_dash {
+    rows = [
+      "11111111",
+      "11111111",
+      "........",
+      "........"
+    ];
+  }
+
+  export mask rebar_grate {
+    rows = [
+      "11.11.11",
+      "11.11.11",
+      "11111111",
+      "11.11.11",
+      "11.11.11",
+      "11111111"
+    ];
+  }
+}

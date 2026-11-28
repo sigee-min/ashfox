@@ -1,0 +1,117 @@
+ashfox 1
+module hit_crit {
+  params {
+    radius = 16u;
+    duration = 0.55s;
+    seed = 521;
+  }
+
+  export palette CritGold {
+    core = #ffffff;
+    mid = #ffd24a;
+    edge = #c45418;
+    smoke = #3b241c;
+  }
+
+  export palette CritCrimson {
+    core = #fff5f0;
+    mid = #ff5c4d;
+    edge = #a61c2b;
+    smoke = #381c22;
+  }
+
+  export palette CritArcane {
+    core = #faf0ff;
+    mid = #c470ff;
+    edge = #632ab8;
+    smoke = #291e42;
+  }
+
+  export element crit_star : ring {
+    at = 0s..(duration * 0.62);
+    blend = additive;
+    radius = 2u..radius;
+    segments = 16;
+    color = core;
+    texture starburst { spikes = 8; seed = seed; posterize = 4; }
+    scale = 0.3 -> 1.32 ease_out -> 0;
+    alpha = 0.9 -> 1.0 snap -> 0;
+  }
+
+  export element crit_slash : slash_arc {
+    at = 0.02s..(duration * 0.68);
+    blend = additive;
+    radius = (radius * 0.3)..radius;
+    arc = -75deg..75deg;
+    pitch = 22deg;
+    crossed = true;
+    color = mid;
+    texture slash_streak { posterize = 4; bristles = 55%; seed = seed + 3; }
+    dissolve directional_wipe { frames = 8; edge_glow = core; seed = seed + 3; }
+    scale = 0.6 -> 1.2 ease_out -> 0;
+    alpha = 0.8 -> 1.0 snap -> 0;
+  }
+
+  export emitter crit_sparks : voxel_burst {
+    at = 0s..(duration * 0.45);
+    seed = seed;
+    count = 26;
+    shape = sphere(radius * 0.22);
+    particle = shard;
+    speed = 18u..34u;
+    life = 0.16s..0.28s;
+    gravity = -24u;
+    drag = 1.5;
+    ground { y = 0u; bounce = 40%; friction = 70%; }
+    size_over_life = 1.15u -> 0u;
+    color_over_life = core -> mid -> edge;
+    velocity_stretch = 1.8;
+    blend = additive;
+  }
+
+  export recipe CriticalHit {
+    duration = duration;
+    fps = 30;
+    loop = once;
+    palette = CritGold;
+    element crit_star : ring {
+      at = 0s..(duration * 0.62);
+      blend = additive;
+      radius = 2u..radius;
+      segments = 16;
+      color = core;
+      texture starburst { spikes = 8; seed = seed; posterize = 4; }
+      scale = 0.3 -> 1.32 ease_out -> 0;
+      alpha = 0.9 -> 1.0 snap -> 0;
+    }
+    element crit_slash : slash_arc {
+      at = 0.02s..(duration * 0.68);
+      blend = additive;
+      radius = (radius * 0.3)..radius;
+      arc = -75deg..75deg;
+      pitch = 22deg;
+      crossed = true;
+      color = mid;
+      texture slash_streak { posterize = 4; bristles = 55%; seed = seed + 3; }
+      dissolve directional_wipe { frames = 8; edge_glow = core; seed = seed + 3; }
+      scale = 0.6 -> 1.2 ease_out -> 0;
+      alpha = 0.8 -> 1.0 snap -> 0;
+    }
+    emitter crit_sparks : voxel_burst {
+      at = 0s..(duration * 0.45);
+      seed = seed;
+      count = 26;
+      shape = sphere(radius * 0.22);
+      particle = shard;
+      speed = 18u..34u;
+      life = 0.16s..0.28s;
+      gravity = -24u;
+      drag = 1.5;
+      ground { y = 0u; bounce = 40%; friction = 70%; }
+      size_over_life = 1.15u -> 0u;
+      color_over_life = core -> mid -> edge;
+      velocity_stretch = 1.8;
+      blend = additive;
+    }
+  }
+}

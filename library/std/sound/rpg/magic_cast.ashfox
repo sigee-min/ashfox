@@ -1,0 +1,95 @@
+ashfox 1
+module magic_cast {
+  params {
+    cast_pitch = 440hz;
+    shimmer_mix = 24%;
+    burst_pitch = 2600hz;
+  }
+
+  export voice arcane_charge : osc {
+    waveform = saw;
+    pitch = log(0: 220hz -> 0.7: cast_pitch -> 1: 880hz);
+    unison = 3;
+    detune_cents = 14cents;
+    filter : bandpass { cutoff = log(0: 480hz -> 1: 4200hz); q = 1.3; }
+    highpass = 75hz;
+    fx : phaser { mix = 28%; rate = 2.2hz; stages = 6; }
+    fx : shimmer { mix = shimmer_mix; feedback = 24%; shift_semitones = 12st; }
+    gain { env = adsr; attack = 55ms; decay = 90ms; sustain = 0.72; release = 80ms; peak = 0.84; }
+  }
+
+  export voice spell_whoosh : aero_whoosh {
+    velocity = lin(0: 0.45 -> 0.35: 2.6 -> 1: 0.3);
+    thickness = 0.03;
+    doppler = 0.8;
+    sweep_pan = -0.65 -> 0.65;
+    noise_tone = 0.55;
+    highpass = 95hz;
+    drive : tape { amount = 1.4; }
+    fx : chorus { mix = 22%; rate = 1.8hz; depth = 0.4; }
+    gain { env = ad; attack = 6ms; peak = 0.9; curve = exp; }
+  }
+
+  export voice aether_chime : modal_plate {
+    material = bell;
+    pitch = cast_pitch;
+    size = 0.92;
+    hardness = 0.86;
+    damping = 0.25;
+    brightness = 0.86;
+    modes = 14;
+    strike = mallet;
+    twin_beat = 0.48;
+    splash = 0.26;
+    stereo_spread = 0.52;
+    highpass = 110hz;
+    filter : lowpass { cutoff = log(0: 13500hz -> 0.45: 4800hz -> 1: 1800hz); q = 1.05; }
+    fx : shimmer { mix = shimmer_mix; feedback = 22%; shift_semitones = 12st; }
+    gain { env = ad; attack = 2ms; peak = 0.92; curve = exp; }
+  }
+
+  export voice sparkle_burst : granular {
+    texture = spark;
+    density = 82;
+    grain_ms = 11ms;
+    pitch = log(0: burst_pitch -> 0.5: 5600hz -> 1: 3200hz);
+    spread = 0.76;
+    burstiness = 0.48;
+    turbulence = 0.42;
+    stereo_width = 0.82;
+    itd_ms = 0.24ms;
+    highpass = 900hz;
+    fx : delay { mix = 20%; time_ms = 34ms; feedback = 22%; ping_pong = true; }
+    gain { env = ad; attack = 3ms; peak = 0.68; curve = exp; }
+  }
+
+  export voice frost_shatter : modal_plate {
+    material = glass;
+    pitch = 1650hz;
+    size = 0.68;
+    hardness = 0.94;
+    damping = 0.22;
+    brightness = 0.9;
+    modes = 16;
+    strike = bounce;
+    bounces = 3;
+    twin_beat = 0.4;
+    splash = 0.36;
+    stereo_spread = 0.56;
+    highpass = 240hz;
+    gain { env = ad; attack = 2ms; peak = 0.88; curve = exp; }
+  }
+
+  export seq spell_charge {
+    start = 8ms;
+    step swell { voice = arcane_charge; at = 0ms; duration = 360ms; vary_pitch = -35cents..35cents; }
+    step sparkles { voice = sparkle_burst; at = 120ms; duration = 260ms; vary_pitch = -45cents..45cents; }
+  }
+
+  export seq spell_release {
+    start = 8ms;
+    step whoosh { voice = spell_whoosh; at = 0ms; duration = 320ms; vary_gain = 90%..110%; }
+    step chime { voice = aether_chime; at = 15ms; duration = 420ms; vary_pitch = -35cents..35cents; }
+    step glint { voice = sparkle_burst; at = 25ms; duration = 300ms; gain = 0.75; vary_pitch = -45cents..45cents; }
+  }
+}

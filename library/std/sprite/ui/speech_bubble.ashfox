@@ -1,0 +1,113 @@
+ashfox 1
+module speech_bubble {
+  export material bubble_cream {
+    ramp { mode = auto; base = #f0e8d5; preset = warm; }
+  }
+  export material bubble_slate {
+    ramp { mode = auto; base = #39475c; preset = cool; }
+  }
+  export material bubble_border {
+    ramp { mode = auto; base = #4b4038; preset = stone; }
+  }
+  export material bubble_gold_trim {
+    ramp { mode = auto; base = #dfb044; preset = warm; }
+  }
+  export material emote_rose {
+    ramp { mode = auto; base = #e85a71; preset = vivid; }
+  }
+  export material emote_amber {
+    ramp { mode = auto; base = #f2b838; preset = emissive; }
+  }
+  export material emote_sky {
+    ramp { mode = auto; base = #4ec2e8; preset = cool; }
+  }
+  export material tail_shadow {
+    ramp { mode = auto; base = #8a7f72; preset = stone; }
+  }
+
+  export mask bubble_body {
+    rows = [
+      "..11111111..",
+      ".1111111111.",
+      "111111111111",
+      "111111111111",
+      "111111111111",
+      "111111111111",
+      ".1111111111.",
+      "..11111111.."
+    ];
+  }
+
+  export mask pointer_tail {
+    rows = [
+      "111111",
+      "11111.",
+      ".111..",
+      ".11...",
+      "1....."
+    ];
+  }
+
+  export mask thought_orb {
+    rows = [
+      ".1111.",
+      "111111",
+      "111111",
+      "111111",
+      "111111",
+      ".1111."
+    ];
+  }
+
+  export mask alert_bang {
+    rows = [
+      "111",
+      "111",
+      "111",
+      ".1.",
+      "...",
+      "111",
+      "111"
+    ];
+  }
+
+  export mask query_mark {
+    rows = [
+      ".111.",
+      "11.11",
+      "...11",
+      "..11.",
+      "..11.",
+      ".....",
+      "..11."
+    ];
+  }
+
+  export stamp typing_dots {
+    rows = [
+      "hh.hh.hh",
+      "bs.bs.bs"
+    ];
+    slots = [h, b, s];
+  }
+
+  export stamp emote_heart {
+    rows = [
+      ".h.b.",
+      "hhbbb",
+      "hbbbb",
+      ".bbb.",
+      "..b.."
+    ];
+    slots = [h, b];
+  }
+
+  export stamp tail_tip {
+    rows = [
+      "bbb.",
+      "bs..",
+      "s..."
+    ];
+    slots = [b, s];
+  }
+}

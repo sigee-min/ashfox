@@ -130,6 +130,10 @@ const vfxRecipes: readonly [string, string, string][] = [
   ['std/vfx/rpg/skill_nova', 'MeteorCrimson', 'MeteorDrop'],
   ['std/vfx/rpg/drop_sparkle', 'RarityGold', 'LootBeam'],
   ['std/vfx/hazard/caustic_pool', 'AcidCaustic', 'CausticPuddle'],
+  ['std/vfx/element/holy', 'SolarRadiant', 'HolySanctum'],
+  ['std/vfx/rpg/hit_crit', 'CritGold', 'CriticalHit'],
+  ['std/vfx/weapon/shotgun_blast', 'BuckshotAmber', 'ShotgunBlast'],
+  ['std/vfx/coop/outline_pulse', 'AllyTeal', 'OutlinePulse'],
 ];
 const vfxTemplate = (spec: string, palName: string, seed = 42): string =>
   `ashfox 1\nvfx fx_pal {\n  import "${spec}" as pal;\n  duration = 0.65s; fps = 30; loop = once; palette = pal.${palName};\n  element arc : slash_arc { at = 0.08s..0.38s; blend = additive; radius = 7u..18u; arc = -85deg..105deg; pitch = 16deg; crossed = true; texture slash_streak { posterize = 4; bristles = 60%; seed = 11; } dissolve directional_wipe { frames = 9; edge_glow = core; } scale = 0.72 -> 1.08 ease_out -> 1.18; alpha = 0.4 -> 1.0 snap -> 0.0 ease_in; }\n  emitter sparks : voxel_burst { at = 0.1s..0.6s; seed = ${seed}; count = 28; shape = cone(55deg, 3u); particle = shard; speed = 18u..34u; life = 0.25s..0.52s; gravity = -28u; drag = 1.4; turbulence = curl(1.8, 7u); ground { y = 0u; bounce = 45%; friction = 70%; } size_over_life = 1.2u -> 0.9u -> 0u; color_over_life = core -> mid -> edge; velocity_stretch = 1.4; blend = additive; }\n}`;
@@ -151,6 +155,14 @@ const soundCases: readonly [string, string, boolean][] = [
   ['std/sound/mech/servo', 'rotor_chop', true],
   ['std/sound/creature/zombie', 'horde_ambience', true],
   ['std/sound/weather/storm', 'heavy_rain', true],
+  ['std/sound/rpg/magic_cast', 'arcane_charge', false],
+  ['std/sound/rpg/quest', 'quest_bell', false],
+  ['std/sound/creature/cute_mob', 'cute_chirp', false],
+  ['std/sound/creature/infected_adv', 'sprinter_shriek', false],
+  ['std/sound/weapon/explosive', 'blast_crack', false],
+  ['std/sound/weapon/shotgun', 'shotgun_boom', false],
+  ['std/sound/foley/medical', 'medkit_latch', false],
+  ['std/sound/ambient/urban_alarm', 'urban_rumble_bed', true],
 ];
 for (const [spec, voice, amb] of soundCases) {
   assertOk(
@@ -334,4 +346,107 @@ for (const [
     `ashfox 1\nmodel sock_m {\n  import "std/model/rig/${rigMod}" as r;\n  import "${spec}" as gear;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = r.${skelName};\n  surface contract BodySurf { chart body box { coverage = opaque; } material = double; }\n  surface body_s: BodySurf { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart body box { fill = tone; } } }\n  surface gear_s: gear.${surf} { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = ${flats.length ? 0 : 255}; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${fills} } }\n  component Body { requires rig s: r.${rigName}; requires surface u: BodySurf; provides socket m: r.${sockContract} capacity = one; bind bone root to s.root; bind bone head to s.head; bind bone torso to s.torso; bind socket m to bone torso { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } } geometry { bone root { cube c_r { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone torso { cube c_t { origin = (-1u, 13u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone head { cube c_h { origin = (-1u, 21u, -1u); size = (2u, 2u, 2u); surface = u.body; } } } } } }\n  use Body as body { s = r.${rigName}; u = body_s; };\n  use gear.${comp} as part { skin = gear_s; };\n  connect body.m -> part.${sockParam};\n}`,
   );
 }
+
+for (const [spec, profile, extraProp, body] of [
+  [
+    'std/sprite/ui/minimap',
+    'icon',
+    '',
+    'part p { mask = lib.frame_ring; material = lib.bezel_brass; at = (0px, 0px); shade { form = flat; light = top_left; contrast = 1; } grain clustered { amount = 0; seed = 1; } patches = []; }',
+  ],
+  [
+    'std/sprite/ui/speech_bubble',
+    'ui_9slice',
+    'slice = (4, 4, 4, 4);',
+    'part p { mask = lib.bubble_body; material = lib.bubble_cream; at = (2px, 2px); shade { form = flat; light = top_left; contrast = 1; } grain clustered { amount = 0; seed = 1; } patches = []; }',
+  ],
+  [
+    'std/sprite/ui/coop_hud',
+    'icon',
+    '',
+    'fill base { material = lib.squad_frame; pattern solid {} }',
+  ],
+  [
+    'std/sprite/ui/hit_indicator',
+    'icon',
+    '',
+    'fill base { material = lib.hit_white; pattern solid {} }',
+  ],
+  [
+    'std/sprite/item/currency',
+    'icon',
+    '',
+    'part p { mask = lib.coin_disc; material = lib.gold_coin; at = (2px, 2px); shade { form = round; light = top_left; contrast = 2; } grain clustered { amount = 0; seed = 1; } patches = []; }',
+  ],
+  [
+    'std/sprite/item/equipment',
+    'icon',
+    '',
+    'part p { mask = lib.heater_shield; material = lib.plate_steel; at = (2px, 2px); shade { form = bevel; light = top_left; contrast = 2; axis = [(0px, 0px), (8px, 8px)]; } grain clustered { amount = 0; seed = 1; } patches = []; }',
+  ],
+  [
+    'std/sprite/tile/platform',
+    'tile',
+    '',
+    'fill base { material = lib.turf_emerald; pattern solid {} }',
+  ],
+  ['std/sprite/tile/urban', 'tile', '', 'fill base { material = lib.asphalt; pattern solid {} }'],
+] as const) {
+  assertOk(
+    spec,
+    'sp',
+    'sprites/sp.ashfox',
+    `ashfox 1\nsprite sp {\n  import "${spec}" as lib;\n  profile = ${profile}; canvas = (16px, 16px); ${extraProp} palette {}\n  ${body}\n}`,
+  );
+}
+
+for (const [spec, designName, cShadow, cBase, cLight] of [
+  ['std/core/palette/pastel', 'StorybookSky', 'sky_shadow', 'sky_base', 'sky_light'],
+  ['std/core/palette/grime', 'WeatheredAsphalt', 'tarmac_shadow', 'tarmac_base', 'tarmac_light'],
+] as const) {
+  assertOk(
+    spec,
+    'p',
+    'models/p.ashfox',
+    `ashfox 1\nmodel p {\n  import "${spec}" as pal;\n  settings { density = 16; forward = north; profile = prop; }\n  rig contract R { joint root { parent = none; role = root; channels = rotation; } }\n  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }\n  skeleton = S;\n  surface contract SC { chart box_part box { coverage = opaque; } material = opaque; }\n  surface surf: SC { material = opaque; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282828; tint = (pal.${designName}.${cShadow}, pal.${designName}.${cBase}, pal.${designName}.${cLight}); } chart box_part box { fill = tint; } } }\n  component C { requires rig s: R; requires surface u: SC; bind bone root to s.root; geometry { bone root { cube b { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = u.box_part; } } } }\n  use C as main { s = R; u = surf; }\n}`,
+  );
+}
+
+assertOk(
+  'std/core/material/concrete',
+  'mat_c',
+  'models/mat_c.ashfox',
+  `ashfox 1\nmodel mat_c {\n  import "std/core/material/concrete" as mat;\n  settings { density = 16; forward = north; profile = prop; }\n  rig contract R { joint root { parent = none; role = root; channels = rotation; } }\n  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }\n  skeleton = S;\n  component C { requires rig s: R; requires surface u: mat.ConcreteSurface; bind bone root to s.root; geometry { bone root { cube a { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = u.slab; } cube b { origin = (-1u, 4u, -1u); size = (2u, 1u, 2u); surface = u.seam; } } } }\n  use C as main { s = R; u = mat.poured_concrete; }\n}`,
+);
+
+assertOk(
+  'std/core/hook/npc',
+  'st_npc',
+  'structures/npc.ashfox',
+  `ashfox 1\nstructure st_npc {\n  import "std/core/hook/npc" as h;\n  density = 1; seed = 7; size = (5b, 4b, 5b);\n  palette { stone = "minecraft:stone"; }\n  box { from = (0b, 0b, 0b); to = (4b, 0b, 4b); block = stone; }\n  anchor p : h.NpcSpawn { at = (2b, 1b, 2b); npc_id = "merchant_01"; }\n}`,
+);
+
+const bossBones =
+  'root pelvis torso chest_core head arm_upper_l arm_lower_l arm_upper_r arm_lower_r sub_arm_l sub_arm_r leg_l leg_r tail'.split(
+    ' ',
+  );
+assertOk(
+  'std/model/rig/boss_multi',
+  'boss_m',
+  'models/boss_m.ashfox',
+  `ashfox 1\nmodel boss_m {\n  import "std/model/rig/boss_multi" as r;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = r.BossMultiSkeleton;\n  surface contract Skin { ${bossBones.map((b) => `chart b_${b} box { coverage = opaque; }`).join(' ')} material = opaque; }\n  surface skin: Skin { material = opaque; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${bossBones.map((b) => `chart b_${b} box { fill = tone; }`).join(' ')} } }\n  component Body { requires rig skeleton: r.BossMultiRig; requires surface skin: Skin; ${bossBones.map((b) => `bind bone ${b} to skeleton.${b};`).join(' ')} geometry { bone root { cube c_root { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.b_root; } ${bossBones
+    .slice(1)
+    .map(
+      (b) =>
+        `bone ${b} { cube c_${b} { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = skin.b_${b}; } }`,
+    )
+    .join(' ')} } } }\n  use Body as main { skeleton = r.BossMultiRig; skin = skin; }\n}`,
+);
+
+assertOk(
+  'std/model/motion/caster',
+  'mot_caster',
+  'models/mot_caster.ashfox',
+  `ashfox 1\nmodel mot_caster {\n  import "std/model/rig/biped" as rig;\n  import "std/model/motion/caster" as anim;\n  settings { density = 16; forward = north; profile = creature; }\n  skeleton = rig.BipedSkeleton;\n  motions = [anim.staff_cast, anim.channel_loop, anim.area_burst];\n  surface contract Skin { chart body box { coverage = opaque; } material = opaque; }\n  surface skin: Skin { material = opaque; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart body box { fill = tone; } } }\n  component Body {\n    requires rig s: rig.BipedRig; requires surface u: Skin;\n    bind bone root to s.root; bind bone pelvis to s.pelvis; bind bone torso to s.torso; bind bone head to s.head; bind bone left_arm to s.left_arm; bind bone right_arm to s.right_arm; bind bone weapon to s.weapon; bind bone left_leg to s.left_leg; bind bone right_leg to s.right_leg;\n    geometry { bone root { cube r { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone pelvis { cube p { origin = (-1u, 10u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone torso { cube t { origin = (-1u, 13u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone head { cube h { origin = (-1u, 21u, -1u); size = (2u, 2u, 2u); surface = u.body; } } bone left_arm { cube la { origin = (-5u, 14u, -1u); size = (2u, 2u, 2u); surface = u.body; } } bone right_arm { cube ra { origin = (4u, 14u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone weapon { cube w { origin = (4u, 13u, -4u); size = (2u, 2u, 2u); surface = u.body; } } } } bone left_leg { cube ll { origin = (-2u, 0u, -1u); size = (2u, 2u, 2u); surface = u.body; } } bone right_leg { cube rl { origin = (1u, 0u, -1u); size = (2u, 2u, 2u); surface = u.body; } } } } }\n  }\n  use Body as main { s = rig.BipedRig; u = skin; }\n}`,
+);
 console.log('genre stdlib UI/decal/VFX/audio compilation ok');

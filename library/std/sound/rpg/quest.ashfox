@@ -1,0 +1,90 @@
+ashfox 1
+module quest {
+  params {
+    chime_pitch = 587hz;
+    scroll_pitch = 220hz;
+    shimmer_mix = 18%;
+  }
+
+  export voice quest_bell : modal_plate {
+    material = bell;
+    pitch = chime_pitch;
+    size = 0.95;
+    hardness = 0.86;
+    damping = 0.24;
+    brightness = 0.85;
+    modes = 14;
+    strike = mallet;
+    twin_beat = 0.44;
+    splash = 0.22;
+    stereo_spread = 0.45;
+    highpass = 90hz;
+    filter : lowpass { cutoff = log(0: 14000hz -> 0.45: 5000hz -> 1: 1800hz); q = 1.05; }
+    pan = -0.1;
+    gain { env = ad; attack = 2ms; peak = 0.92; curve = exp; }
+  }
+
+  export voice quest_overtone : material {
+    material = bronze;
+    pitch = 1174hz;
+    size = 0.82;
+    hardness = 0.84;
+    damping = 0.22;
+    brightness = 0.82;
+    modes = 12;
+    strike = mallet;
+    twin_beat = 0.36;
+    stereo_spread = 0.5;
+    highpass = 150hz;
+    fx : shimmer { mix = shimmer_mix; feedback = 20%; shift_semitones = 12st; }
+    pan = 0.12;
+    gain { env = ad; attack = 2ms; peak = 0.78; curve = exp; }
+  }
+
+  export voice parchment_snap : granular {
+    texture = foliage;
+    density = 74;
+    grain_ms = 12ms;
+    pitch = log(0: 3400hz -> 1: 1100hz);
+    spread = 0.64;
+    burstiness = 0.45;
+    turbulence = 0.42;
+    stereo_width = 0.62;
+    itd_ms = 0.2ms;
+    highpass = 220hz;
+    eq { high = (5400hz, 2db); }
+    gain { env = ad; attack = 3ms; peak = 0.72; curve = exp; }
+  }
+
+  export voice objective_pulse : fm {
+    pitch = scroll_pitch;
+    ratio = 2.0;
+    index = lin(0: 2.8 -> 0.5: 1.2 -> 1: 0.3);
+    highpass = 65hz;
+    lowpass = 5200hz;
+    eq { low = (220hz, 2db); high = (4800hz, 1.5db); }
+    drive : tape { amount = 1.4; }
+    fx : chorus { mix = 18%; rate = 1.8hz; depth = 0.3; }
+    gain { env = ad; attack = 3ms; peak = 0.9; curve = exp; }
+  }
+
+  export seq quest_accept {
+    start = 8ms;
+    step paper { voice = parchment_snap; at = 0ms; duration = 180ms; vary_pitch = -40cents..40cents; }
+    step ping_a { voice = quest_bell; at = 20ms; duration = 180ms; pitch = 0cents; }
+    step ping_b { voice = quest_overtone; at = 120ms; duration = 260ms; pitch = 0cents; }
+  }
+
+  export seq quest_complete {
+    start = 8ms;
+    step root { voice = quest_bell; at = 0ms; duration = 180ms; pitch = 0cents; }
+    step fifth { voice = quest_bell; at = 95ms; duration = 200ms; pitch = 700cents; }
+    step crown { voice = quest_overtone; at = 190ms; duration = 320ms; pitch = 0cents; }
+  }
+
+  export seq quest_fail {
+    start = 8ms;
+    step tone_hi { voice = objective_pulse; at = 0ms; duration = 180ms; pitch = 300cents; }
+    step tone_lo { voice = objective_pulse; at = 140ms; duration = 280ms; pitch = -200cents; }
+  }
+}

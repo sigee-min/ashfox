@@ -1,0 +1,70 @@
+ashfox 1
+module urban_alarm {
+  params {
+    klaxon_pitch = 380hz;
+    siren_pitch = 560hz;
+    rumble_cutoff = 260hz;
+  }
+
+  export voice facility_klaxon : osc {
+    waveform = saw;
+    pitch = log(0: klaxon_pitch -> 0.55: 365hz -> 1: 315hz);
+    unison = 3;
+    detune_cents = 26cents;
+    filter : bandpass { cutoff = log(0: 1400hz -> 0.6: 980hz -> 1: 680hz); q = 1.45; }
+    highpass = 90hz;
+    drive : tube { amount = 1.9; }
+    fx : delay { mix = 24%; time_ms = 44ms; feedback = 26%; damping = 2600hz; ping_pong = true; }
+    gain { env = adsr; attack = 10ms; decay = 75ms; sustain = 0.68; release = 75ms; peak = 0.9; }
+  }
+
+  export voice vehicle_alarm_chirp : fm {
+    pitch = log(0: siren_pitch -> 0.45: 680hz -> 1: siren_pitch);
+    ratio = 1.5;
+    index = lin(0: 2.4 -> 0.5: 3.1 -> 1: 1.6);
+    vibrato_hz = 10hz;
+    vibrato_cents = 22cents;
+    highpass = 140hz;
+    drive : grit { amount = 1.4; }
+    fx : delay { mix = 26%; time_ms = 36ms; feedback = 24%; ping_pong = true; }
+    gain { env = adsr; attack = 8ms; decay = 60ms; sustain = 0.64; release = 60ms; peak = 0.88; }
+  }
+
+  export voice security_buzzer : osc {
+    waveform = square;
+    pitch = 145hz;
+    unison = 2;
+    detune_cents = 18cents;
+    filter : lowpass { cutoff = 1600hz; q = 1.1; }
+    highpass = 55hz;
+    drive : grit { amount = 1.7; }
+    pan = -0.14 -> 0.14;
+    gain { env = adsr; attack = 6ms; decay = 55ms; sustain = 0.72; release = 55ms; peak = 0.86; }
+  }
+
+  export voice urban_rumble_bed : noise {
+    color = brown;
+    filter : bandpass { cutoff = log(0: 110hz -> 0.5: rumble_cutoff -> 1: 110hz); q = 0.85; }
+    highpass = 34hz;
+    lowpass = 2200hz;
+    drift { target = cutoff; depth = 24%; rate = 0.3hz; }
+    gain = smooth(0: 0.52 -> 0.5: 0.72 -> 1: 0.52);
+  }
+
+  export voice distant_siren_wail : waveguide {
+    model = pipe;
+    pitch = log(0: 420hz -> 0.48: 610hz -> 1: 410hz);
+    damping = 0.4;
+    brightness = 0.68;
+    highpass = 120hz;
+    fx : delay { mix = 30%; time_ms = 55ms; feedback = 34%; damping = 2400hz; ping_pong = true; }
+    drift { target = pan; depth = 24%; rate = 0.35hz; }
+    gain = smooth(0: 0.38 -> 0.5: 0.58 -> 1: 0.38);
+  }
+
+  export seq alarm_burst {
+    start = 10ms;
+    repeat { count = 3; period = 320ms; }
+    step horn { voice = facility_klaxon; at = 0ms; duration = 210ms; vary_pitch = -20cents..20cents; vary_gain = 92%..108%; }
+  }
+}

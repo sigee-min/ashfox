@@ -262,7 +262,7 @@ const renderWorkflowSection = (t, locale) => `
       <a class="brand-pillar" href="${locale.prefix}/docs/language/reference/" data-reveal style="--reveal-delay:0ms">
         <div class="brand-pillar-art">
           <div class="pillar-spec pillar-spec-code" aria-hidden="true">
-            <div class="pillar-spec-head"><span>ashfox 1 · stdlib</span><span class="pillar-badge">121 std/</span></div>
+            <div class="pillar-spec-head"><span>ashfox 1 · stdlib</span><span class="pillar-badge">189 std/</span></div>
             <div class="pillar-code-lines">
               <span><i>import</i> "std/model/rig/biped";</span>
               <span><i>param</i> scale = 1.2x;</span>

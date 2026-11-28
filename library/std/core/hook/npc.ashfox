@@ -1,0 +1,41 @@
+ashfox 1
+module npc {
+  export schema NpcSpawn : anchor {
+    field role : enum(villager, merchant, quest_giver, guard, trainer, companion) = villager;
+    field npc_id : string;
+    field facing : enum(north, south, east, west) = south;
+    field interact_radius : float(0.5..16) = 3.0;
+    field patrol_id : string = "";
+    field idle_clip : string = "idle";
+  }
+
+  export schema DialoguePrompt : anchor {
+    field dialogue_id : string;
+    field speaker_name : string = "";
+    field priority : int(0..100) = 10;
+    field auto_face : bool = true;
+    field requires_quest : string = "";
+  }
+
+  export schema VendorCounter : anchor {
+    field shop_id : string;
+    field currency : enum(gold, tokens, points, barter) = gold;
+    field restock_delay : second = 300s;
+    field buyback : bool = true;
+    field facing : enum(north, south, east, west) = south;
+  }
+
+  export schema QuestGiverZone : volume {
+    field quest_id : string;
+    field trigger_mode : enum(interact, proximity, auto_accept) = interact;
+    field min_level : int(1..100) = 1;
+    field repeatable : bool = false;
+  }
+
+  export schema NpcScheduleMeta : meta {
+    field schedule_id : string;
+    field active_window : enum(always, day, night, dusk) = always;
+    field wander_radius : float(0..64) = 6.0;
+    field walk_speed : float(0.2..12) = 1.6;
+  }
+}

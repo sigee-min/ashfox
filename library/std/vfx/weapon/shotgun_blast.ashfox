@@ -1,0 +1,151 @@
+ashfox 1
+module shotgun_blast {
+  params {
+    scale = 1;
+    duration = 0.28s;
+    pellet_count = 24;
+    seed = 83;
+  }
+
+  export palette BuckshotAmber {
+    core = #fffbe6;
+    mid = #ff9d2e;
+    edge = #b8320f;
+    smoke = #3d2c26;
+  }
+
+  export palette MagnumCrimson {
+    core = #fff2f0;
+    mid = #ff5c42;
+    edge = #9e1f14;
+    smoke = #382424;
+  }
+
+  export palette FlechetteCyan {
+    core = #ebffff;
+    mid = #4fd8ff;
+    edge = #215eb5;
+    smoke = #212e42;
+  }
+
+  export element blast_cone : dome {
+    at = 0s..(duration * 0.72);
+    blend = additive;
+    shape = cone;
+    radius = 6.5u * scale;
+    height = 12u * scale;
+    subdiv = 1;
+    color = core;
+    rotation = (90deg, 0deg, 0deg);
+    texture starburst { spikes = 8; seed = seed; posterize = 4; }
+    dissolve radial_noise { frames = 6; edge_glow = core; seed = seed; }
+    scale = 0.4 -> 1.35 ease_out -> 0;
+    alpha = 0.8 -> 1.0 snap -> 0;
+  }
+
+  export element concussion_ring : ring {
+    at = 0s..(duration * 0.65);
+    blend = additive;
+    radius = (2.0u * scale)..(8.5u * scale);
+    segments = 16;
+    bevel = 0.35;
+    color = mid;
+    rotation = (90deg, 0deg, 0deg);
+    texture ring_wave { rings = 2; seed = seed + 3; }
+    scale = 0.5 -> 1.25 ease_out -> 0;
+    alpha = 0.95 -> 0.45 -> 0;
+  }
+
+  export emitter pellet_spread : voxel_burst {
+    at = 0s..(duration * 0.65);
+    seed = seed;
+    count = pellet_count;
+    shape = cone(38deg, 2.5u);
+    particle = shard;
+    speed = 26u..48u;
+    life = 0.07s..0.16s;
+    gravity = -6u;
+    drag = 2.0;
+    size_over_life = (1.0u * scale) -> 0u;
+    color_over_life = core -> mid -> edge;
+    velocity_stretch = 1.9;
+    blend = additive;
+  }
+
+  export emitter powder_smoke : voxel_burst {
+    at = 0.03s..(duration * 0.75);
+    seed = seed + 7;
+    count = 12;
+    shape = cone(34deg, 2u);
+    particle = puff;
+    speed = 8u..16u;
+    life = 0.12s..0.24s;
+    gravity = 6u;
+    drag = 2.6;
+    size_over_life = (0.9u * scale) -> (2.2u * scale) ease_out -> 0u;
+    color_over_life = mid -> edge -> smoke;
+    blend = blend;
+  }
+
+  export recipe ShotgunBlast {
+    duration = duration;
+    fps = 30;
+    loop = once;
+    palette = BuckshotAmber;
+    element blast_cone : dome {
+      at = 0s..(duration * 0.72);
+      blend = additive;
+      shape = cone;
+      radius = 6.5u * scale;
+      height = 12u * scale;
+      subdiv = 1;
+      color = core;
+      rotation = (90deg, 0deg, 0deg);
+      texture starburst { spikes = 8; seed = seed; posterize = 4; }
+      dissolve radial_noise { frames = 6; edge_glow = core; seed = seed; }
+      scale = 0.4 -> 1.35 ease_out -> 0;
+      alpha = 0.8 -> 1.0 snap -> 0;
+    }
+    element concussion_ring : ring {
+      at = 0s..(duration * 0.65);
+      blend = additive;
+      radius = (2.0u * scale)..(8.5u * scale);
+      segments = 16;
+      bevel = 0.35;
+      color = mid;
+      rotation = (90deg, 0deg, 0deg);
+      texture ring_wave { rings = 2; seed = seed + 3; }
+      scale = 0.5 -> 1.25 ease_out -> 0;
+      alpha = 0.95 -> 0.45 -> 0;
+    }
+    emitter pellet_spread : voxel_burst {
+      at = 0s..(duration * 0.65);
+      seed = seed;
+      count = pellet_count;
+      shape = cone(38deg, 2.5u);
+      particle = shard;
+      speed = 26u..48u;
+      life = 0.07s..0.16s;
+      gravity = -6u;
+      drag = 2.0;
+      size_over_life = (1.0u * scale) -> 0u;
+      color_over_life = core -> mid -> edge;
+      velocity_stretch = 1.9;
+      blend = additive;
+    }
+    emitter powder_smoke : voxel_burst {
+      at = 0.03s..(duration * 0.75);
+      seed = seed + 7;
+      count = 12;
+      shape = cone(34deg, 2u);
+      particle = puff;
+      speed = 8u..16u;
+      life = 0.12s..0.24s;
+      gravity = 6u;
+      drag = 2.6;
+      size_over_life = (0.9u * scale) -> (2.2u * scale) ease_out -> 0u;
+      color_over_life = mid -> edge -> smoke;
+      blend = blend;
+    }
+  }
+}
