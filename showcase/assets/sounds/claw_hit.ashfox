@@ -20,8 +20,8 @@ sound claw_hit {
     twin_beat = 0.28;
     splash = 0.45;
     stereo_spread = 0.65;
-    highpass = 220hz;
-    filter : lowpass { cutoff = log(0: 11000hz -> 1: 1400hz); q = 1.1; }
+    highpass = 200hz;
+    filter : lowpass { cutoff = log(0: 9400hz -> 1: 2200hz); q = 0.85; }
     pan = 0.14;
     gain { env = ad; attack = 2ms; peak = 0.82; curve = exp; }
   }
@@ -35,5 +35,5 @@ sound claw_hit {
   }
 
   variants { base = 42; alternate = 43; }
-  master { gain = 5db; target = -12lufs; peak = -1.5db; punch = 45%; warmth = 20%; glue = 15%; limit = true; }
+  master { gain = 4.5db; target = -12lufs; peak = -1.5db; punch = 45%; warmth = 15%; air = 12%; glue = 15%; limit = true; }
 }

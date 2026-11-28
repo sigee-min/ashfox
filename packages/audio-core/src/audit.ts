@@ -9,6 +9,8 @@ import {
   evaluateDynamics,
   evaluatePolish,
   evaluateSpectrum,
+  isSpectrallyClean,
+  PROFILE_SPECTRAL_BUDGET,
   type SoundAuditDeduction,
   type SoundAuditPillarId,
   type SoundAuditPillarReport,
@@ -28,6 +30,7 @@ export type SoundGateId =
   | 'no_dc_offset'
   | 'bounded_silence'
   | 'spectral_non_trivial'
+  | 'spectral_cleanliness'
   | 'loop_continuity'
   | 'stereo_phase'
   | 'variant_distinctness';
@@ -117,17 +120,13 @@ const evaluateSignalGates = (
   ),
 ];
 
-const evaluateGates = (
-  products: readonly SoundProduct[],
+const evaluateSpectralGates = (
+  samples: readonly VariantSample[],
+  profile: SoundProfile,
   m: SoundMetrics,
 ): readonly SoundAuditGateResult[] => {
-  const samples: readonly VariantSample[] = products.map((product, i) => ({
-    product,
-    metrics: i === 0 ? m : analyzeSingleProduct(product, m.variantDistinctness),
-  }));
-  const isLoop = products[0]!.playback.kind === 'loop';
+  const b = PROFILE_SPECTRAL_BUDGET[profile];
   return [
-    ...evaluateSignalGates(samples, m, isLoop),
     variantGate(
       'spectral_non_trivial',
       samples,
@@ -137,6 +136,33 @@ const evaluateGates = (
         `Variant "${s.product.variant}" trivial static tone (entropy=${s.metrics.spectralEntropy.toFixed(2)}, flux=${s.metrics.spectralFlux.toFixed(2)}).`,
       'Layer harmonics, SVF filter sweep, drive, or textured noise rather than a bare static sine.',
     ),
+    variantGate(
+      'spectral_cleanliness',
+      samples,
+      (s) => isSpectrallyClean(profile, s.metrics),
+      `HF clean (high=${(m.highRatio * 100).toFixed(1)}%, ultra=${(m.ultraHighRatio * 100).toFixed(1)}%, screech=${m.tonalScreech.toFixed(2)}).`,
+      (s) => {
+        const sm = s.metrics;
+        return `Variant "${s.product.variant}" exceeds ${profile} HF/screech budget (ultra=${(sm.ultraHighRatio * 100).toFixed(1)}%<=${(b.ultraHighCap * 100).toFixed(1)}%, high=${(sm.highRatio * 100).toFixed(1)}%<=${(b.highCap * 100).toFixed(0)}%, harsh=${(sm.harshnessRatio * 100).toFixed(1)}%<=${(b.harshCap * 100).toFixed(0)}%, screech=${sm.tonalScreech.toFixed(2)}<=${b.screechCap.toFixed(2)}).`;
+      },
+      'Tame >12kHz ultrasonic energy, balance 6-12kHz air, damp narrowband >3kHz ringing/aliasing, or reduce 2.5-5kHz congestion.',
+    ),
+  ];
+};
+
+const evaluateGates = (
+  products: readonly SoundProduct[],
+  profile: SoundProfile,
+  m: SoundMetrics,
+): readonly SoundAuditGateResult[] => {
+  const samples: readonly VariantSample[] = products.map((product, i) => ({
+    product,
+    metrics: i === 0 ? m : analyzeSingleProduct(product, m.variantDistinctness),
+  }));
+  const isLoop = products[0]!.playback.kind === 'loop';
+  return [
+    ...evaluateSignalGates(samples, m, isLoop),
+    ...evaluateSpectralGates(samples, profile, m),
     variantGate(
       'loop_continuity',
       samples,
@@ -174,7 +200,7 @@ export const evaluateSoundQuality = (
   const profileSource = options.profile !== undefined ? 'override' : 'authored';
   const threshold = options.threshold ?? DEFAULT_AUDIT_THRESHOLD;
   const metrics = analyzeSoundProducts(products);
-  const hardGates = evaluateGates(products, metrics);
+  const hardGates = evaluateGates(products, profile, metrics);
   const dyn = evaluateDynamics(profile, metrics);
   const spec = evaluateSpectrum(profile, metrics);
   const pol = evaluatePolish(products, profile, metrics);

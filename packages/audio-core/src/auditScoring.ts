@@ -129,68 +129,139 @@ export const evaluateDynamics = (profile: SoundProfile, m: SoundMetrics): Pillar
   ]);
 };
 
-const PROFILE_CENTROID: Readonly<Record<SoundProfile, readonly [number, number]>> = {
-  impact: [180, 4800],
-  foley: [220, 5800],
-  creature: [160, 4500],
-  magic: [320, 7200],
-  ui: [300, 6200],
-  ambient: [120, 4800],
+export interface ProfileSpectralBudget {
+  readonly centroid: readonly [number, number];
+  readonly harshCap: number;
+  readonly highCap: number;
+  readonly ultraHighCap: number;
+  readonly screechCap: number;
+}
+
+export const PROFILE_SPECTRAL_BUDGET: Readonly<Record<SoundProfile, ProfileSpectralBudget>> = {
+  impact: {
+    centroid: [180, 4800],
+    harshCap: 0.45,
+    highCap: 0.22,
+    ultraHighCap: 0.085,
+    screechCap: 0.35,
+  },
+  foley: {
+    centroid: [220, 5800],
+    harshCap: 0.42,
+    highCap: 0.2,
+    ultraHighCap: 0.065,
+    screechCap: 0.35,
+  },
+  creature: {
+    centroid: [160, 4500],
+    harshCap: 0.4,
+    highCap: 0.16,
+    ultraHighCap: 0.06,
+    screechCap: 0.3,
+  },
+  magic: {
+    centroid: [320, 7200],
+    harshCap: 0.42,
+    highCap: 0.24,
+    ultraHighCap: 0.085,
+    screechCap: 0.35,
+  },
+  ui: {
+    centroid: [300, 6200],
+    harshCap: 0.42,
+    highCap: 0.22,
+    ultraHighCap: 0.08,
+    screechCap: 0.35,
+  },
+  ambient: {
+    centroid: [120, 4800],
+    harshCap: 0.4,
+    highCap: 0.18,
+    ultraHighCap: 0.06,
+    screechCap: 0.3,
+  },
 };
 
-const PROFILE_SHAPE_FIT: Readonly<
-  Record<SoundProfile, (b: SoundMetrics['bands'], harsh: number) => number>
-> = {
+/** Return true when HF ratios and narrowband >3kHz tonal screech stay within profile limits. */
+export const isSpectrallyClean = (profile: SoundProfile, m: SoundMetrics): boolean => {
+  const b = PROFILE_SPECTRAL_BUDGET[profile];
+  return (
+    m.harshnessRatio <= b.harshCap &&
+    m.highRatio <= b.highCap &&
+    m.ultraHighRatio <= b.ultraHighCap &&
+    m.tonalScreech <= b.screechCap
+  );
+};
+
+const PROFILE_SHAPE_FIT: Readonly<Record<SoundProfile, (b: SoundMetrics['bands']) => number>> = {
   impact: (b) =>
     0.5 * ramp(b.sub + b.low + b.lowMid, 0.08, 0.25) +
     0.5 * ramp(b.highMid + b.presence + b.air, 0.04, 0.14),
   foley: (b) =>
     ramp(b.lowMid + b.highMid + b.presence, 0.15, 0.35) * (1 - 0.6 * ramp(b.sub, 0.55, 0.85)),
-  creature: (b) =>
-    ramp(b.low + b.lowMid + b.highMid, 0.2, 0.45) * (1 - 0.6 * ramp(b.air, 0.45, 0.78)),
+  creature: (b) => ramp(b.low + b.lowMid + b.highMid, 0.2, 0.45),
   magic: (b) => ramp(b.highMid + b.presence + b.air, 0.1, 0.25),
   ui: (b) =>
     ramp(b.lowMid + b.highMid + b.presence, 0.15, 0.35) * (1 - 0.6 * ramp(b.sub, 0.35, 0.65)),
-  ambient: (b, harsh) =>
-    ramp(b.sub + b.low + b.lowMid, 0.08, 0.24) * (1 - 0.5 * ramp(harsh, 0.34, 0.65)),
+  ambient: (b) => ramp(b.sub + b.low + b.lowMid, 0.08, 0.24),
 };
 
 const profileSpectralFit = (profile: SoundProfile, m: SoundMetrics): number => {
-  const [cMin, cMax] = PROFILE_CENTROID[profile];
+  const [cMin, cMax] = PROFILE_SPECTRAL_BUDGET[profile].centroid;
   let centroidFit = 1;
   if (m.spectralCentroidHz < cMin) centroidFit = ramp(m.spectralCentroidHz, cMin * 0.4, cMin);
   else if (m.spectralCentroidHz > cMax)
     centroidFit = 1 - 0.6 * ramp(m.spectralCentroidHz, cMax, cMax * 1.8);
-  return 0.5 * centroidFit + 0.5 * PROFILE_SHAPE_FIT[profile](m.bands, m.harshnessRatio);
+  return 0.5 * centroidFit + 0.5 * PROFILE_SHAPE_FIT[profile](m.bands);
+};
+
+const evaluateHfClarity = (profile: SoundProfile, m: SoundMetrics): number => {
+  const b = PROFILE_SPECTRAL_BUDGET[profile];
+  const harshOk = 1 - ramp(m.harshnessRatio, b.harshCap * 0.55, b.harshCap);
+  const highOk = 1 - ramp(m.highRatio, b.highCap * 0.6, b.highCap);
+  const ultraOk = 1 - ramp(m.ultraHighRatio, b.ultraHighCap * 0.45, b.ultraHighCap);
+  const screechOk = 1 - ramp(m.tonalScreech, 0.05, b.screechCap);
+  const worst = Math.min(harshOk, highOk, ultraOk, screechOk);
+  const mean = (harshOk + highOk + ultraOk + screechOk) * 0.25;
+  return worst * (0.5 + 0.5 * mean);
 };
 
 /** Score the spectral balance & harmonic richness pillar for a sound profile. */
 export const evaluateSpectrum = (profile: SoundProfile, m: SoundMetrics): PillarEvaluation => {
   const b = m.bands;
   const activeBands = Object.values(b).filter((v) => v >= 0.015).length;
-  const harshPenalty = 1 - 0.65 * ramp(m.harshnessRatio, 0.42, 0.75);
   const envFit = profileSpectralFit(profile, m);
   const balanceRatio =
     ramp(activeBands, 2, 4.5) *
     (1 - 0.7 * ramp(b.lowMid + b.highMid, 0.85, 0.99)) *
-    harshPenalty *
     (0.7 + 0.3 * envFit);
+  const clarityRatio = evaluateHfClarity(profile, m);
   return buildPillarResult('spectrum', 'Spectral Balance & Richness', 40, [
     [
       'sound.balance',
       'Profile Spectral Balance',
       balanceRatio,
-      14,
+      12,
       activeBands,
       5,
-      `${activeBands}/6 bands fit=${Math.round(envFit * 100)}% harsh=${(m.harshnessRatio * 100).toFixed(0)}%`,
-      'Shape EQ/filters to match profile band energy without 2.5-5 kHz harshness.',
+      `${activeBands}/6 bands fit=${Math.round(envFit * 100)}%`,
+      'Shape EQ/filters to spread energy across profile bands without mid congestion.',
+    ],
+    [
+      'sound.clarity',
+      'HF Balance & Tonal Clarity',
+      clarityRatio,
+      10,
+      clarityRatio,
+      1,
+      `harsh=${(m.harshnessRatio * 100).toFixed(0)}% high=${(m.highRatio * 100).toFixed(0)}% ultra=${(m.ultraHighRatio * 100).toFixed(1)}% screech=${m.tonalScreech.toFixed(2)}`,
+      'Tame >12kHz energy, keep 6-12kHz within profile budget, and damp >3kHz tonal spikes or 2.5-5kHz congestion.',
     ],
     [
       'sound.richness',
       'Harmonic & Texture Density',
       ramp(m.spectralEntropy, 0.16, 0.5),
-      14,
+      10,
       m.spectralEntropy,
       0.5,
       `entropy=${m.spectralEntropy.toFixed(2)}`,
@@ -200,7 +271,7 @@ export const evaluateSpectrum = (profile: SoundProfile, m: SoundMetrics): Pillar
       'sound.flux',
       'Temporal Spectral Motion',
       ramp(m.spectralFlux, 0.04, 0.24),
-      12,
+      8,
       m.spectralFlux,
       0.35,
       `flux=${m.spectralFlux.toFixed(2)}`,

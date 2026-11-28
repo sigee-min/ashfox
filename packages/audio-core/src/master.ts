@@ -20,38 +20,57 @@ const stepBiquad = (s: Float64Array, c: BiquadCoeffs, x: number): number => {
   return y;
 };
 
-const butterworthHpfCoeffs = (hz: number, rate: number): BiquadCoeffs => {
-  const w0 = (2 * Math.PI * hz) / rate;
+const butterworthCoeffs = (kind: 'low' | 'high', hz: number, rate: number): BiquadCoeffs => {
+  const w0 = (2 * Math.PI * clamp(hz, 20, rate * 0.45)) / rate;
   const cosW0 = Math.cos(w0);
   const alpha = Math.sin(w0) / (2 * Math.SQRT1_2);
   const a0 = 1 + alpha;
+  const b1 = kind === 'low' ? (1 - cosW0) / a0 : -(1 + cosW0) / a0;
+  const b0 = kind === 'low' ? b1 * 0.5 : -b1 * 0.5;
+  return { b0, b1, b2: b0, a1: (-2 * cosW0) / a0, a2: (1 - alpha) / a0 };
+};
+
+const bandpassCoeffs = (hz: number, q: number, rate: number): BiquadCoeffs => {
+  const w0 = (2 * Math.PI * clamp(hz, 20, rate * 0.45)) / rate;
+  const cosW0 = Math.cos(w0);
+  const alpha = Math.sin(w0) / (2 * q);
+  const a0 = 1 + alpha;
   return {
-    b0: ((1 + cosW0) * 0.5) / a0,
-    b1: -(1 + cosW0) / a0,
-    b2: ((1 + cosW0) * 0.5) / a0,
+    b0: alpha / a0,
+    b1: 0,
+    b2: -alpha / a0,
     a1: (-2 * cosW0) / a0,
     a2: (1 - alpha) / a0,
   };
 };
 
-const shelfCoeffs = (
-  kind: 'low' | 'high',
-  hz: number,
-  dbGain: number,
-  rate: number,
-): BiquadCoeffs => {
+const peakCoeffs = (hz: number, dbGain: number, q: number, rate: number): BiquadCoeffs => {
+  const amp = 10 ** (dbGain / 40);
+  const w0 = (2 * Math.PI * clamp(hz, 20, rate * 0.45)) / rate;
+  const cosW0 = Math.cos(w0);
+  const alpha = Math.sin(w0) / (2 * q);
+  const a0 = 1 + alpha / amp;
+  return {
+    b0: (1 + alpha * amp) / a0,
+    b1: (-2 * cosW0) / a0,
+    b2: (1 - alpha * amp) / a0,
+    a1: (-2 * cosW0) / a0,
+    a2: (1 - alpha / amp) / a0,
+  };
+};
+
+const lowShelfCoeffs = (hz: number, dbGain: number, rate: number): BiquadCoeffs => {
   const amp = 10 ** (dbGain / 40);
   const w0 = (2 * Math.PI * hz) / rate;
   const cosW0 = Math.cos(w0);
   const beta = 2 * Math.sqrt(amp) * Math.sin(w0) * Math.SQRT1_2;
-  const s = kind === 'low' ? 1 : -1;
-  const a0 = amp + 1 + s * (amp - 1) * cosW0 + beta;
+  const a0 = amp + 1 + (amp - 1) * cosW0 + beta;
   return {
-    b0: (amp * (amp + 1 - s * (amp - 1) * cosW0 + beta)) / a0,
-    b1: (s * 2 * amp * (amp - 1 - s * (amp + 1) * cosW0)) / a0,
-    b2: (amp * (amp + 1 - s * (amp - 1) * cosW0 - beta)) / a0,
-    a1: (-s * 2 * (amp - 1 + s * (amp + 1) * cosW0)) / a0,
-    a2: (amp + 1 + s * (amp - 1) * cosW0 - beta) / a0,
+    b0: (amp * (amp + 1 - (amp - 1) * cosW0 + beta)) / a0,
+    b1: (2 * amp * (amp - 1 - (amp + 1) * cosW0)) / a0,
+    b2: (amp * (amp + 1 - (amp - 1) * cosW0 - beta)) / a0,
+    a1: (-2 * (amp - 1 + (amp + 1) * cosW0)) / a0,
+    a2: (amp + 1 + (amp - 1) * cosW0 - beta) / a0,
   };
 };
 
@@ -90,10 +109,20 @@ const kWeightStages = (rate: number): readonly [BiquadCoeffs, BiquadCoeffs] => {
   return [shelf, rlb];
 };
 
+interface StereoBiquad {
+  readonly c: BiquadCoeffs;
+  readonly s0: Float64Array;
+  readonly s1: Float64Array;
+}
+
+const mkBiquad = (c: BiquadCoeffs): StereoBiquad => ({
+  c,
+  s0: new Float64Array(4),
+  s1: new Float64Array(4),
+});
+
 interface Conditioner {
-  readonly hpfC: BiquadCoeffs;
-  readonly hpf0: Float64Array;
-  readonly hpf1: Float64Array;
+  readonly hpf: StereoBiquad;
   readonly punch: number;
   readonly attFast: number;
   readonly relFast: number;
@@ -107,21 +136,21 @@ interface Conditioner {
   readonly glueRatio: number;
   readonly glueMakeup: number;
   glueEnv: number;
-  readonly warmC: BiquadCoeffs | null;
-  readonly warm0: Float64Array;
-  readonly warm1: Float64Array;
-  readonly airC: BiquadCoeffs | null;
-  readonly air0: Float64Array;
-  readonly air1: Float64Array;
+  readonly warm: StereoBiquad | null;
+  readonly air: StereoBiquad | null;
+  readonly ultra: StereoBiquad;
+  readonly harsh: StereoBiquad;
+  readonly harshAtt: number;
+  readonly harshRel: number;
+  readonly bodyAtt: number;
+  readonly bodyRel: number;
+  harshEnv: number;
+  bodyEnv: number;
   readonly width: number;
   readonly lpAlpha: number;
   bassSide: number;
-  readonly kShelfC: BiquadCoeffs;
-  readonly kRlbC: BiquadCoeffs;
-  readonly kS0: Float64Array;
-  readonly kR0: Float64Array;
-  readonly kS1: Float64Array;
-  readonly kR1: Float64Array;
+  readonly kShelf: StereoBiquad;
+  readonly kRlb: StereoBiquad;
 }
 
 const initConditioner = (policy: MasterSpec, rate: number): Conditioner => {
@@ -130,9 +159,7 @@ const initConditioner = (policy: MasterSpec, rate: number): Conditioner => {
   const glue = clamp(policy.glue ?? 0, 0, 1);
   const [kShelfC, kRlbC] = kWeightStages(rate);
   return {
-    hpfC: butterworthHpfCoeffs(20, rate),
-    hpf0: new Float64Array(4),
-    hpf1: new Float64Array(4),
+    hpf: mkBiquad(butterworthCoeffs('high', 20, rate)),
     punch: clamp(policy.punch ?? 0, -1, 1),
     attFast: Math.exp(-1 / (0.002 * rate)),
     relFast: Math.exp(-1 / (0.012 * rate)),
@@ -146,22 +173,33 @@ const initConditioner = (policy: MasterSpec, rate: number): Conditioner => {
     glueRatio: 1 + glue * 3,
     glueMakeup: 10 ** ((glue * 1.5) / 20),
     glueEnv: 0,
-    warmC: warmth !== 0 ? shelfCoeffs('low', 180, warmth * 4.5, rate) : null,
-    warm0: new Float64Array(4),
-    warm1: new Float64Array(4),
-    airC: air !== 0 ? shelfCoeffs('high', 6500, air * 4.5, rate) : null,
-    air0: new Float64Array(4),
-    air1: new Float64Array(4),
+    warm: warmth !== 0 ? mkBiquad(lowShelfCoeffs(180, warmth * 4.5, rate)) : null,
+    air: air !== 0 ? mkBiquad(peakCoeffs(9800, air * 4.2, 0.85, rate)) : null,
+    ultra: mkBiquad(butterworthCoeffs('low', Math.min(15800, rate * 0.44), rate)),
+    harsh: mkBiquad(bandpassCoeffs(6000, 1.4, rate)),
+    harshAtt: Math.exp(-1 / (0.0015 * rate)),
+    harshRel: Math.exp(-1 / (0.045 * rate)),
+    bodyAtt: Math.exp(-1 / (0.02 * rate)),
+    bodyRel: Math.exp(-1 / (0.08 * rate)),
+    harshEnv: 0,
+    bodyEnv: 0,
     width: clamp(policy.width ?? 1, 0, 1.5),
     lpAlpha: 1 - Math.exp((-2 * Math.PI * 150) / rate),
     bassSide: 0,
-    kShelfC,
-    kRlbC,
-    kS0: new Float64Array(4),
-    kR0: new Float64Array(4),
-    kS1: new Float64Array(4),
-    kR1: new Float64Array(4),
+    kShelf: mkBiquad(kShelfC),
+    kRlb: mkBiquad(kRlbC),
   };
+};
+
+const stepDeHarshGain = (st: Conditioner, harshMag: number, bodyMag: number): number => {
+  const hc = harshMag > st.harshEnv ? st.harshAtt : st.harshRel;
+  const bc = bodyMag > st.bodyEnv ? st.bodyAtt : st.bodyRel;
+  st.harshEnv = hc * st.harshEnv + (1 - hc) * harshMag;
+  st.bodyEnv = bc * st.bodyEnv + (1 - bc) * bodyMag;
+  const thresh = Math.max(0.025, 0.44 * st.bodyEnv);
+  const overDb = 20 * Math.log10(Math.max(st.harshEnv, 1e-12) / thresh);
+  const grDb = Math.max(-5.5, softKneeGainDb(overDb, 4, 3));
+  return grDb < 0 ? 10 ** (grDb / 20) : 1;
 };
 
 const stepPunchAndGlue = (st: Conditioner, peak: number, rms: number): number => {
@@ -190,14 +228,17 @@ const runMonoConditioning = (
   power: Float64Array | null,
 ): void => {
   for (let i = 0; i < work.length; i += 1) {
-    let x = stepBiquad(st.hpf0, st.hpfC, work[i]!);
+    let x = stepBiquad(st.hpf.s0, st.hpf.c, work[i]!);
     const mag = Math.abs(x);
     x *= stepPunchAndGlue(st, mag, mag);
-    if (st.warmC) x = stepBiquad(st.warm0, st.warmC, x);
-    if (st.airC) x = stepBiquad(st.air0, st.airC, x);
+    const harsh = stepBiquad(st.harsh.s0, st.harsh.c, x);
+    x += (stepDeHarshGain(st, Math.abs(harsh), Math.abs(x)) - 1) * harsh;
+    if (st.warm) x = stepBiquad(st.warm.s0, st.warm.c, x);
+    if (st.air) x = stepBiquad(st.air.s0, st.air.c, x);
+    x = stepBiquad(st.ultra.s0, st.ultra.c, x);
     work[i] = x;
     if (power) {
-      const k0 = stepBiquad(st.kR0, st.kRlbC, stepBiquad(st.kS0, st.kShelfC, x));
+      const k0 = stepBiquad(st.kRlb.s0, st.kRlb.c, stepBiquad(st.kShelf.s0, st.kShelf.c, x));
       power[i] = k0 * k0;
     }
   }
@@ -210,8 +251,8 @@ const runStereoConditioning = (
 ): void => {
   const frames = work.length / 2;
   for (let i = 0; i < frames; i += 1) {
-    let l = stepBiquad(st.hpf0, st.hpfC, work[i * 2]!);
-    let r = stepBiquad(st.hpf1, st.hpfC, work[i * 2 + 1]!);
+    let l = stepBiquad(st.hpf.s0, st.hpf.c, work[i * 2]!);
+    let r = stepBiquad(st.hpf.s1, st.hpf.c, work[i * 2 + 1]!);
     const dynGain = stepPunchAndGlue(
       st,
       Math.max(Math.abs(l), Math.abs(r)),
@@ -219,14 +260,25 @@ const runStereoConditioning = (
     );
     l *= dynGain;
     r *= dynGain;
-    if (st.warmC) {
-      l = stepBiquad(st.warm0, st.warmC, l);
-      r = stepBiquad(st.warm1, st.warmC, r);
+    const harshL = stepBiquad(st.harsh.s0, st.harsh.c, l);
+    const harshR = stepBiquad(st.harsh.s1, st.harsh.c, r);
+    const deHarshG = stepDeHarshGain(
+      st,
+      Math.max(Math.abs(harshL), Math.abs(harshR)),
+      Math.hypot(l, r) * Math.SQRT1_2,
+    );
+    l += (deHarshG - 1) * harshL;
+    r += (deHarshG - 1) * harshR;
+    if (st.warm) {
+      l = stepBiquad(st.warm.s0, st.warm.c, l);
+      r = stepBiquad(st.warm.s1, st.warm.c, r);
     }
-    if (st.airC) {
-      l = stepBiquad(st.air0, st.airC, l);
-      r = stepBiquad(st.air1, st.airC, r);
+    if (st.air) {
+      l = stepBiquad(st.air.s0, st.air.c, l);
+      r = stepBiquad(st.air.s1, st.air.c, r);
     }
+    l = stepBiquad(st.ultra.s0, st.ultra.c, l);
+    r = stepBiquad(st.ultra.s1, st.ultra.c, r);
     const mid = 0.5 * (l + r);
     const side = 0.5 * (l - r);
     st.bassSide += st.lpAlpha * (side - st.bassSide);
@@ -236,8 +288,8 @@ const runStereoConditioning = (
     work[i * 2] = outL;
     work[i * 2 + 1] = outR;
     if (power) {
-      const k0 = stepBiquad(st.kR0, st.kRlbC, stepBiquad(st.kS0, st.kShelfC, outL));
-      const k1 = stepBiquad(st.kR1, st.kRlbC, stepBiquad(st.kS1, st.kShelfC, outR));
+      const k0 = stepBiquad(st.kRlb.s0, st.kRlb.c, stepBiquad(st.kShelf.s0, st.kShelf.c, outL));
+      const k1 = stepBiquad(st.kRlb.s1, st.kRlb.c, stepBiquad(st.kShelf.s1, st.kShelf.c, outR));
       power[i] = k0 * k0 + k1 * k1;
     }
   }

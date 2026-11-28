@@ -16,19 +16,22 @@ module wind {
 
   export voice canopy_howl : waveguide {
     model = pipe;
-    pitch = log(0: howl_pitch -> 0.35: 560hz -> 0.72: 410hz -> 1: howl_pitch);
-    damping = 0.45;
-    brightness = 0.55;
-    filter : bandpass { cutoff = log(0: 650hz -> 0.32: 1800hz -> 0.72: 880hz -> 1: 650hz); q = 1.6; }
+    pitch = log(0: 260hz -> 0.35: howl_pitch -> 0.72: 290hz -> 1: 260hz);
+    damping = 0.48;
+    brightness = 0.5;
+    filter : bandpass { cutoff = log(0: 340hz -> 0.32: 760hz -> 0.72: 460hz -> 1: 340hz); q = 1.1; }
+    highpass = 45hz;
+    eq { low = (180hz, 3db); }
     drift { target = pan; depth = 18%; rate = 0.35hz; }
     gain = smooth(0: 0.42 -> 0.32: 0.8 -> 0.72: 0.38 -> 1: 0.42);
   }
 
   export voice breeze_air : noise {
     color = white;
-    highpass = 3200hz;
-    lowpass = 11500hz;
+    highpass = 1800hz;
+    lowpass = 9200hz;
+    eq { high = (7500hz, -2db); }
     drift { target = pan; depth = 22%; rate = 0.3hz; }
-    gain = smooth(0: 0.14 -> 0.38: 0.3 -> 1: 0.14);
+    gain = smooth(0: 0.14 -> 0.38: 0.28 -> 1: 0.14);
   }
 }

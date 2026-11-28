@@ -15,10 +15,12 @@ module level_up {
     modes = 14;
     strike = mallet;
     twin_beat = 0.46;
-    splash = 0.24;
+    splash = 0.36;
     stereo_spread = 0.44;
     highpass = 85hz;
-    filter : lowpass { cutoff = log(0: 14000hz -> 0.4: 5200hz -> 1: 1800hz); q = 1.05; }
+    filter : lowpass { cutoff = log(0: 10500hz -> 0.4: 4400hz -> 1: 1400hz); q = 0.95; }
+    eq { low = (220hz, 2.5db); }
+    drive : tape { amount = 1.1; }
     pan = -0.1;
     gain { env = ad; attack = 2ms; peak = 0.94; curve = exp; }
   }
@@ -33,8 +35,11 @@ module level_up {
     modes = 12;
     strike = mallet;
     twin_beat = 0.4;
+    splash = 0.3;
     stereo_spread = 0.48;
     highpass = 140hz;
+    lowpass = 8800hz;
+    eq { high = (6200hz, 2db); }
     fx : shimmer { mix = shimmer_mix; feedback = 22%; shift_semitones = 12st; }
     pan = 0.12;
     gain { env = ad; attack = 2ms; peak = 0.8; curve = exp; }
@@ -44,13 +49,15 @@ module level_up {
     texture = spark;
     density = 76;
     grain_ms = 10ms;
-    pitch = log(0: 4200hz -> 1: 8400hz);
+    pitch = log(0: 3200hz -> 1: 6400hz);
     spread = 0.72;
     turbulence = 0.4;
     stereo_width = 0.76;
     itd_ms = 0.24ms;
-    highpass = 1200hz;
-    gain { env = ad; attack = 2ms; peak = 0.48; curve = exp; }
+    highpass = 360hz;
+    lowpass = 9200hz;
+    eq { low = (280hz, 2.5db); }
+    gain { env = ad; attack = 2ms; peak = 0.58; curve = exp; }
   }
 
   export seq level_up_fanfare {

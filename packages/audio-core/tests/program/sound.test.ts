@@ -97,7 +97,14 @@ assert.equal(
 );
 assert.throws(() => encodeWav(new Float64Array([NaN])), /Non-finite/);
 assert.throws(() => master(new Float64Array([0, 0]), recipe.output), /silent/);
-assert.throws(() => master(new Float64Array([1, -1]), { gainDb: 0, peakDb: -3 }), /lower gainDb/);
+assert.throws(
+  () =>
+    master(
+      Float64Array.from({ length: 480 }, (_, i) => Math.sin((2 * Math.PI * 1000 * i) / 48000)),
+      { gainDb: 0, peakDb: -3 },
+    ),
+  /lower gainDb/,
+);
 
 const half = {
   ...recipe,

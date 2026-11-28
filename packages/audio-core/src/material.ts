@@ -35,14 +35,14 @@ const MATERIAL_RATIOS: Record<MaterialPreset, readonly number[]> = {
 };
 
 const MATERIAL_PARAMS: Record<MaterialPreset, ParamTuple> = {
-  steel: [820, 0.25, 0.018, 0.42, 0.32, 0, 0.01, 0.0022, 4.9],
-  iron: [210, 0.46, 0.048, 0.5, 0.55, 0, 0.01, 0.0005, 1.18],
-  bronze: [540, 0.36, 0.022, 0.36, 0.34, 0, 0.01, 0.0003, 0.7],
-  bell: [1250, 0.24, 0.014, 0.3, 0.25, 0, 0.01, 0.0002, 0.62],
+  steel: [760, 0.78, 0.018, 0.42, 0.32, 0, 0.01, 0.0022, 4.9],
+  iron: [210, 0.62, 0.048, 0.5, 0.55, 0, 0.01, 0.0005, 1.18],
+  bronze: [540, 0.68, 0.022, 0.36, 0.34, 0, 0.01, 0.0003, 0.7],
+  bell: [1250, 0.52, 0.014, 0.3, 0.25, 0, 0.01, 0.0002, 0.62],
   wood: [78, 0.88, 0.03, 0.56, 0.48, 45, 0.014, 0.0012, 3.5],
   stone: [68, 0.72, 0.056, 0.88, 0.82, 35, 0.012, 0.0008, 1.3],
-  glass: [1680, 0.18, 0.012, 0.44, 0.28, 0, 0.01, 0.0015, 3.6],
-  ceramic: [440, 0.34, 0.024, 0.72, 0.5, 0, 0.01, 0.0008, 2.0],
+  glass: [1680, 0.62, 0.012, 0.44, 0.28, 0, 0.01, 0.0015, 3.6],
+  ceramic: [440, 0.65, 0.024, 0.72, 0.5, 0, 0.01, 0.0008, 2.0],
   bone: [115, 0.68, 0.032, 0.66, 0.54, 25, 0.01, 0.0009, 2.3],
   leather: [52, 0.82, 0.02, 0.48, 0.42, 260, 0.035, 0, 0.35],
 };
@@ -116,23 +116,33 @@ const computeModeRatio = (spec: MaterialSpec, index: number, size: number): numb
   return Math.pow(stretched, spreadExp);
 };
 
+const HF_ROLLOFF_START_HZ = 8000;
+const HF_CUTOFF_HZ = 14000;
+
 const updateModalCoeffs = (bank: ModalBank, baseHz: number): void => {
   for (let k = 0; k < bank.count; k++) {
     const hz = baseHz * bank.ratios[k]!;
-    if (hz >= 20500) {
+    if (hz >= HF_CUTOFF_HZ) {
       bank.r[k] = 0;
       bank.a[k] = 0;
       bank.b[k] = 0;
       bank.exc[k] = 0;
       continue;
     }
-    const nyqFade = hz > 17500 ? (20500 - hz) / 3000 : 1;
-    const r = Math.exp((-Math.PI * hz) / (bank.qEff[k]! * RATE));
+    const hfFade =
+      hz > HF_ROLLOFF_START_HZ
+        ? 0.5 *
+          (1 +
+            Math.cos((Math.PI * (hz - HF_ROLLOFF_START_HZ)) / (HF_CUTOFF_HZ - HF_ROLLOFF_START_HZ)))
+        : 1;
+    const hfQFactor = 1 + Math.pow(hz / 3200, 1.8);
+    const effectiveQ = Math.max(2.5, bank.qEff[k]! / hfQFactor);
+    const r = Math.exp((-Math.PI * hz) / (effectiveQ * RATE));
     const theta = (TAU * hz) / RATE;
     bank.r[k] = r;
     bank.a[k] = 2 * r * Math.cos(theta);
     bank.b[k] = r * r;
-    bank.exc[k] = Math.sin(theta) * nyqFade;
+    bank.exc[k] = Math.sin(theta) * hfFade;
   }
 };
 
@@ -250,8 +260,14 @@ const buildModalBank = (
   for (let k = 0; k < totalCount; k++) bank.gains[k] /= gainSum;
   updateModalCoeffs(bank, baseHz);
   let rSum = 0;
-  for (let k = 0; k < totalCount; k++) rSum += bank.r[k]!;
-  return { ...bank, avgR: rSum / totalCount };
+  let active = 0;
+  for (let k = 0; k < totalCount; k++) {
+    if (bank.r[k]! > 0) {
+      rSum += bank.r[k]!;
+      active += 1;
+    }
+  }
+  return { ...bank, avgR: active > 0 ? rSum / active : 0 };
 };
 
 const buildBounceSchedule = (

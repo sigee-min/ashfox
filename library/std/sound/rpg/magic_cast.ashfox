@@ -20,11 +20,12 @@ module magic_cast {
 
   export voice spell_whoosh : aero_whoosh {
     velocity = lin(0: 0.45 -> 0.35: 2.6 -> 1: 0.3);
-    thickness = 0.03;
+    thickness = 0.14;
     doppler = 0.8;
     sweep_pan = -0.65 -> 0.65;
-    noise_tone = 0.55;
-    highpass = 95hz;
+    noise_tone = 0.52;
+    highpass = 80hz;
+    lowpass = 7200hz;
     drive : tape { amount = 1.4; }
     fx : chorus { mix = 22%; rate = 1.8hz; depth = 0.4; }
     gain { env = ad; attack = 6ms; peak = 0.9; curve = exp; }
@@ -35,15 +36,15 @@ module magic_cast {
     pitch = cast_pitch;
     size = 0.92;
     hardness = 0.86;
-    damping = 0.25;
-    brightness = 0.86;
+    damping = 0.28;
+    brightness = 0.78;
     modes = 14;
     strike = mallet;
     twin_beat = 0.48;
     splash = 0.26;
     stereo_spread = 0.52;
     highpass = 110hz;
-    filter : lowpass { cutoff = log(0: 13500hz -> 0.45: 4800hz -> 1: 1800hz); q = 1.05; }
+    filter : lowpass { cutoff = log(0: 11000hz -> 0.45: 4600hz -> 1: 1800hz); q = 1.05; }
     fx : shimmer { mix = shimmer_mix; feedback = 22%; shift_semitones = 12st; }
     gain { env = ad; attack = 2ms; peak = 0.92; curve = exp; }
   }
@@ -52,13 +53,15 @@ module magic_cast {
     texture = spark;
     density = 82;
     grain_ms = 11ms;
-    pitch = log(0: burst_pitch -> 0.5: 5600hz -> 1: 3200hz);
+    pitch = log(0: burst_pitch -> 0.5: 4600hz -> 1: 2800hz);
     spread = 0.76;
     burstiness = 0.48;
     turbulence = 0.42;
     stereo_width = 0.82;
     itd_ms = 0.24ms;
-    highpass = 900hz;
+    highpass = 520hz;
+    lowpass = 9200hz;
+    eq { low = (260hz, 2db); }
     fx : delay { mix = 20%; time_ms = 34ms; feedback = 22%; ping_pong = true; }
     gain { env = ad; attack = 3ms; peak = 0.68; curve = exp; }
   }

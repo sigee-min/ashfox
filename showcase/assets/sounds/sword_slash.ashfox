@@ -18,8 +18,8 @@ sound sword_slash {
     splash = 0.42;
     stereo_spread = 0.3;
     highpass = 45hz;
-    eq { low = (110hz, 2.5db); }
-    gain { env = ad; attack = 2ms; peak = 0.65; curve = exp; }
+    eq { low = (115hz, 1.5db); }
+    gain { env = ad; attack = 2ms; peak = 0.52; curve = exp; }
   }
 
   seq slash {
@@ -31,5 +31,5 @@ sound sword_slash {
   }
 
   variants { base = 42; alternate = 43; }
-  master { gain = 5db; target = -13lufs; peak = -1.5db; punch = 45%; air = 25%; limit = true; }
+  master { gain = 4db; target = -13lufs; peak = -1.5db; punch = 40%; warmth = 10%; air = 16%; glue = 15%; limit = true; }
 }

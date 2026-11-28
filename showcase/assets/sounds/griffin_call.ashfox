@@ -38,10 +38,10 @@ sound griffin_call {
 
   voice breath_wind : noise {
     color = white;
-    highpass = 3200hz;
-    lowpass = 11500hz;
+    highpass = 2400hz;
+    lowpass = 9200hz;
     drift { target = pan; depth = 22%; rate = 0.3hz; }
-    gain { env = ad; attack = 45ms; peak = 0.24; curve = exp; }
+    gain { env = ad; attack = 45ms; peak = 0.28; curve = exp; }
   }
 
   seq cry {
@@ -52,5 +52,5 @@ sound griffin_call {
   }
 
   variants { base = 42; alternate = 43; }
-  master { gain = 4db; target = -14lufs; peak = -1.5db; punch = 20%; warmth = 25%; glue = 25%; limit = true; }
+  master { gain = 4db; target = -14lufs; peak = -1.5db; punch = 20%; warmth = 25%; air = 12%; glue = 25%; limit = true; }
 }

@@ -45,7 +45,9 @@ module hit {
     turbulence = 0.45;
     stereo_width = 0.7;
     itd_ms = 0.2ms;
-    highpass = 900hz;
+    highpass = 450hz;
+    lowpass = 8800hz;
+    eq { low = (220hz, 2db); }
     gain { env = ad; attack = 2ms; peak = 0.56; curve = exp; }
   }
 }

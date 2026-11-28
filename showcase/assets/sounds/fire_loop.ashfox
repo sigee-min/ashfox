@@ -16,5 +16,5 @@ sound fire_loop {
 
   variants { base = 42; alternate = 43; }
   loop { at = 0.35s..2.75s; xfade = 80ms; }
-  master { gain = 3db; target = -14lufs; peak = -1.5db; punch = 15%; warmth = 35%; glue = 20%; limit = true; }
+  master { gain = 3db; target = -14lufs; peak = -1.5db; punch = 15%; warmth = 30%; air = 10%; glue = 20%; limit = true; }
 }

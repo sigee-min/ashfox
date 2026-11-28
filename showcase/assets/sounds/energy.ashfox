@@ -8,8 +8,25 @@ sound energy {
   seed = 7711;
   space { preset = stone_hall; mix = 18%; }
 
+  voice sub_thump : modal_plate {
+    material = leather;
+    pitch = 92hz;
+    size = 1.25;
+    hardness = 0.84;
+    damping = 0.72;
+    modes = 10;
+    strike = mallet;
+    splash = 0.45;
+    stereo_spread = 0.32;
+    highpass = 36hz;
+    lowpass = 1200hz;
+    eq { low = (100hz, 1.5db); }
+    gain { env = ad; attack = 2ms; peak = 0.52; curve = exp; }
+  }
+
   seq shot {
     start = 10ms;
+    step thump { voice = sub_thump; at = 0s; duration = 360ms; vary_pitch = -35cents..35cents; }
     step zap { voice = e.laser_zap; at = 0s; duration = 380ms; vary_pitch = -40cents..40cents; }
     step blast { voice = e.plasma_blast; at = 15ms; duration = 420ms; }
     step crack { voice = e.railgun_crack; at = 5ms; duration = 320ms; }
@@ -17,5 +34,5 @@ sound energy {
 
   variants { base = 42; alternate = 43; }
   playback = oneshot;
-  master { gain = 2db; target = -13lufs; peak = -1.5db; punch = 35%; limit = true; }
+  master { gain = 2db; target = -13lufs; peak = -1.5db; punch = 35%; warmth = 15%; air = 14%; limit = true; }
 }
