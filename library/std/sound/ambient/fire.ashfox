@@ -26,13 +26,15 @@ module fire {
     texture = ember;
     density = ember_density;
     grain_ms = 14ms;
-    pitch = log(0: 2400hz -> 0.5: 4400hz -> 1: 2400hz);
-    spread = 0.84;
+    pitch = log(0: 2100hz -> 0.5: 3600hz -> 1: 2100hz);
+    spread = 0.82;
     burstiness = 0.64;
-    turbulence = 0.68;
-    stereo_width = 0.86;
-    itd_ms = 0.28ms;
-    highpass = 900hz;
+    turbulence = 0.64;
+    stereo_width = 0.72;
+    itd_ms = 0.26ms;
+    highpass = 520hz;
+    lowpass = 8600hz;
+    eq { low = (240hz, 2db); mid = (3200hz, -2db, 0.9); }
     drift { target = pitch; depth = 20%; rate = 1.1hz; }
     pan = 0.2;
     gain = smooth(0: 0.72 -> 0.45: 0.92 -> 1: 0.72);

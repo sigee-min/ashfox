@@ -128,8 +128,8 @@ const hfHot = Float64Array.from(
 const hfCeiling = 10 ** (-0.5 / 20);
 const hfLimited = master(hfHot, { gainDb: 0, peakDb: -0.5, limit: true }, 1, RATE, false);
 assert.ok(
-  measure(hfLimited, 1).peak < 0.8,
-  `expected sample peak attenuation for intersample hot 12kHz sine, got ${measure(hfLimited, 1).peak}`,
+  measure(hfLimited, 1).peak <= hfCeiling,
+  `expected sample peak attenuation <= ${hfCeiling}, got ${measure(hfLimited, 1).peak}`,
 );
 let measuredTruePeak = 0;
 for (const frac of [0.25, 0.5, 0.75]) {

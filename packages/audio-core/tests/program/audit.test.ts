@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import {
   compileSoundSource,
+  encodeWav,
   evaluateSoundQuality,
   formatSoundGateFailure,
+  measure,
   renderSoundInspectSheet,
+  type SoundProduct,
 } from '../../src';
+import { analyzeSoundProducts } from '../../src/auditMetrics';
 
 // 1. Rich multi-layer audio impact passes >= 85.
 const craftedImpact = compileSoundSource(
@@ -128,5 +132,169 @@ const weakSecond = [craftedImpact[0]!, { ...craftedImpact[1]!, rms: 0.0014, peak
 const weakAudit = evaluateSoundQuality(weakSecond);
 assert.equal(weakAudit.passed, false);
 assert.ok(weakAudit.hardGates.some((g) => g.id === 'audible_headroom' && !g.passed));
+
+// 6. Clean 4-band balanced sound has low HF ratios and zero tonalScreech.
+const cleanMetrics = analyzeSoundProducts(craftedImpact);
+assert.ok(
+  cleanMetrics.ultraHighRatio < 0.04,
+  `expected clean ultra < 4%, got ${cleanMetrics.ultraHighRatio}`,
+);
+assert.ok(
+  cleanMetrics.highRatio < 0.14,
+  `expected clean high < 14%, got ${cleanMetrics.highRatio}`,
+);
+assert.equal(cleanMetrics.tonalScreech, 0);
+const clarityMetric = impactAudit.pillars[1]!.metrics.find((m) => m.id === 'sound.clarity');
+assert.ok(clarityMetric && clarityMetric.score === clarityMetric.maxScore);
+
+const overlayTone = (
+  products: readonly SoundProduct[],
+  hz: number,
+  amp: number,
+  decaySec = 0.25,
+): readonly SoundProduct[] =>
+  products.map((p) => {
+    const view = new DataView(p.wav.buffer, p.wav.byteOffset, p.wav.byteLength);
+    const pcm = new Float64Array(p.frames * p.channels);
+    for (let i = 0; i < p.frames; i += 1) {
+      const tone =
+        amp *
+        Math.sin((2 * Math.PI * hz * i) / p.sample_rate) *
+        Math.exp(-i / (p.sample_rate * decaySec));
+      for (let c = 0; c < p.channels; c += 1) {
+        const idx = i * p.channels + c;
+        const orig = view.getInt16(44 + idx * 2, true) / 32767;
+        pcm[idx] = Math.max(-0.98, Math.min(0.98, orig + tone));
+      }
+    }
+    const wav = encodeWav(pcm, p.sample_rate, p.channels);
+    return { ...p, wav, ...measure(pcm, p.channels) };
+  });
+
+// 7. Excessive >12kHz ultrasonic energy (~25% screech) fails spectral_cleanliness.
+const ultraScreech = overlayTone(craftedImpact, 15200, 0.28, 0.3);
+const ultraMetrics = analyzeSoundProducts(ultraScreech);
+assert.ok(
+  ultraMetrics.ultraHighRatio > 0.15,
+  `expected ultraHighRatio > 15%, got ${ultraMetrics.ultraHighRatio}`,
+);
+const ultraAudit = evaluateSoundQuality(ultraScreech);
+assert.equal(ultraAudit.passed, false);
+assert.equal(ultraAudit.grade, 'fail');
+assert.ok(ultraAudit.hardGates.some((g) => g.id === 'spectral_cleanliness' && !g.passed));
+
+// 8. Narrowband >3kHz tonalScreech spikes fail even when >12kHz energy is under the 8.5% cap.
+const narrow14k = overlayTone(craftedImpact, 14000, 0.06, 0.25);
+const narrow14kMetrics = analyzeSoundProducts(narrow14k);
+assert.ok(
+  narrow14kMetrics.ultraHighRatio < 0.06,
+  `expected ultra < 6%, got ${narrow14kMetrics.ultraHighRatio}`,
+);
+assert.ok(
+  narrow14kMetrics.tonalScreech > 0.35,
+  `expected tonalScreech > 0.35, got ${narrow14kMetrics.tonalScreech}`,
+);
+const narrow14kAudit = evaluateSoundQuality(narrow14k);
+assert.equal(narrow14kAudit.passed, false);
+assert.ok(narrow14kAudit.hardGates.some((g) => g.id === 'spectral_cleanliness' && !g.passed));
+
+const narrow4k2 = overlayTone(craftedImpact, 4200, 0.13, 0.25);
+const narrow4k2Metrics = analyzeSoundProducts(narrow4k2);
+assert.ok(
+  narrow4k2Metrics.harshnessRatio < 0.2,
+  `expected harsh < 20%, got ${narrow4k2Metrics.harshnessRatio}`,
+);
+assert.ok(
+  narrow4k2Metrics.tonalScreech > 0.35,
+  `expected 4.2kHz screech > 0.35, got ${narrow4k2Metrics.tonalScreech}`,
+);
+assert.equal(evaluateSoundQuality(narrow4k2).passed, false);
+
+// 9. Aliasing via high-pitch sawtooth wavefolder fails spectral_cleanliness.
+const aliasedFold = compileSoundSource(
+  `ashfox 1
+sound aliased_fold {
+  profile = magic;
+  duration = 0.5s;
+  seed = 7;
+  voice z : osc {
+    waveform = saw;
+    pitch = 1400hz;
+    drive : fold { amount = 4.5; }
+    gain { env = ad; attack = 5ms; peak = 0.9; curve = exp; }
+  }
+  seq s { step a { voice = z; at = 0s; duration = 420ms; } }
+  variants { a = 1; b = 2; }
+  master { gain = 0db; peak = -1.5db; limit = true; }
+}`,
+  'aliased_fold.ashfox',
+);
+const aliasAudit = evaluateSoundQuality(aliasedFold);
+assert.equal(aliasAudit.passed, false);
+assert.ok(aliasAudit.hardGates.some((g) => g.id === 'spectral_cleanliness' && !g.passed));
+
+// 10. Excessive 6-12kHz highRatio fails and enforces profile-tuned upper bounds.
+const brightHf = compileSoundSource(
+  `ashfox 1
+sound bright_hf {
+  profile = magic;
+  duration = 0.5s;
+  seed = 8;
+  voice body : noise { color = pink; lowpass = 2400hz; gain { env = ad; attack = 8ms; peak = 0.9; curve = exp; } }
+  voice shimmer : noise { color = white; filter : bandpass { cutoff = 8500hz; q = 1.2; } gain { env = ad; attack = 8ms; peak = 0.26; curve = exp; } }
+  seq s { step a { voice = body; at = 0s; duration = 440ms; } step b { voice = shimmer; at = 0s; duration = 420ms; } }
+  variants { a = 1; b = 2; }
+  master { gain = 0db; peak = -1.5db; limit = true; }
+}`,
+  'bright_hf.ashfox',
+);
+const brightMetrics = analyzeSoundProducts(brightHf);
+assert.equal(brightMetrics.tonalScreech, 0);
+assert.ok(
+  brightMetrics.highRatio > 0.17 && brightMetrics.highRatio < 0.24,
+  `got highRatio=${brightMetrics.highRatio}`,
+);
+assert.equal(evaluateSoundQuality(brightHf, { profile: 'creature' }).passed, false);
+assert.equal(evaluateSoundQuality(brightHf, { profile: 'magic' }).passed, true);
+
+const overloadedHigh = compileSoundSource(
+  `ashfox 1
+sound overloaded_high {
+  profile = impact;
+  duration = 0.5s;
+  seed = 9;
+  voice body : noise { color = pink; lowpass = 1200hz; gain { env = ad; attack = 5ms; peak = 0.7; curve = exp; } }
+  voice hiss : noise { color = white; filter : bandpass { cutoff = 9000hz; q = 2.2; } gain { env = ad; attack = 5ms; peak = 0.95; curve = exp; } }
+  seq s { step a { voice = body; at = 0s; duration = 440ms; } step b { voice = hiss; at = 0s; duration = 420ms; } }
+  variants { a = 1; b = 2; }
+  master { gain = 0db; peak = -1.5db; limit = true; }
+}`,
+  'overloaded_high.ashfox',
+);
+const highMetrics = analyzeSoundProducts(overloadedHigh);
+assert.ok(highMetrics.highRatio > 0.25, `expected highRatio > 25%, got ${highMetrics.highRatio}`);
+assert.equal(evaluateSoundQuality(overloadedHigh).passed, false);
+
+// 11. 2.5kHz tonal congestion fails spectral_cleanliness via harshnessRatio.
+const congested2k5 = compileSoundSource(
+  `ashfox 1
+sound congested_2k5 {
+  profile = ambient;
+  duration = 0.6s;
+  seed = 12;
+  voice bed : noise { color = pink; lowpass = 1000hz; gain { env = ad; attack = 15ms; peak = 0.65; curve = exp; } }
+  voice honk : noise { color = white; filter : bandpass { cutoff = 2600hz; q = 8; } gain { env = ad; attack = 15ms; peak = 0.95; curve = exp; } }
+  seq s { step a { voice = bed; at = 0s; duration = 550ms; } step b { voice = honk; at = 0s; duration = 520ms; } }
+  variants { a = 1; b = 2; }
+  master { gain = 0db; peak = -1.5db; limit = true; }
+}`,
+  'congested_2k5.ashfox',
+);
+const congestedMetrics = analyzeSoundProducts(congested2k5);
+assert.ok(
+  congestedMetrics.harshnessRatio > 0.45,
+  `expected harshnessRatio > 45%, got ${congestedMetrics.harshnessRatio}`,
+);
+assert.equal(evaluateSoundQuality(congested2k5).passed, false);
 
 console.log(`sound audit calibration ok: impact=${impactAudit.score} bad=${badAudit.score}`);

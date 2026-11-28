@@ -8,9 +8,10 @@ module explosive {
 
   export voice blast_crack : noise {
     color = white;
-    filter : bandpass { cutoff = log(0: 6400hz -> 0.22: crack_cutoff -> 1: 420hz); q = 0.85; }
-    highpass = 140hz;
-    drive : grit { amount = 2.8; }
+    filter : bandpass { cutoff = log(0: 5400hz -> 0.22: crack_cutoff -> 1: 420hz); q = 0.85; }
+    highpass = 110hz;
+    lowpass = 8200hz;
+    drive : grit { amount = 2.4; }
     pan = -0.18 -> 0.18;
     gain { env = ad; attack = 2ms; peak = 1.0; curve = exp; }
   }
@@ -36,13 +37,15 @@ module explosive {
     texture = spark;
     density = 120;
     grain_ms = 11ms;
-    pitch = log(0: 5400hz -> 1: 1100hz);
+    pitch = log(0: 4400hz -> 1: 1100hz);
     spread = 0.85;
     burstiness = 0.45;
     turbulence = 0.52;
     stereo_width = 0.88;
     itd_ms = 0.28ms;
-    highpass = 480hz;
+    highpass = 340hz;
+    lowpass = 8800hz;
+    eq { low = (240hz, 2db); }
     gain { env = ad; attack = 3ms; peak = 0.72; curve = exp; }
   }
 

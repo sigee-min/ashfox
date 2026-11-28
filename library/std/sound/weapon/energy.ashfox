@@ -11,33 +11,38 @@ module energy {
     pitch = log(0: charge_pitch -> 0.85: 980hz -> 1: 1240hz);
     unison = 3;
     detune_cents = 16cents;
-    filter : bandpass { cutoff = log(0: 420hz -> 1: 4200hz); q = 1.4; }
-    highpass = 65hz;
-    fx : phaser { mix = 32%; rate = 2.4hz; stages = 6; }
-    fx : shimmer { mix = 22%; feedback = 28%; shift_semitones = 12st; }
+    filter : lowpass { cutoff = log(0: 2400hz -> 1: 5800hz); q = 0.9; }
+    highpass = 55hz;
+    eq { low = (160hz, 2.5db); }
+    fx : phaser { mix = 28%; rate = 2.4hz; stages = 6; }
+    fx : shimmer { mix = 14%; feedback = 22%; shift_semitones = 12st; }
     gain { env = adsr; attack = 75ms; decay = 95ms; sustain = 0.75; release = 70ms; peak = 0.85; }
   }
 
   export voice laser_zap : fm {
-    pitch = log(0: zap_pitch -> 0.35: 540hz -> 1: 165hz);
-    ratio = 2.5;
-    index = lin(0: 4.2 -> 0.4: 2.1 -> 1: 0.4);
+    pitch = log(0: zap_pitch -> 0.35: 480hz -> 1: 110hz);
+    ratio = 2.0;
+    index = lin(0: 3.0 -> 0.4: 1.5 -> 1: 0.3);
     vibrato_hz = 14hz;
     vibrato_cents = 25cents;
-    highpass = 85hz;
-    drive : tube { amount = 1.8; }
-    fx : delay { mix = 24%; time_ms = 28ms; feedback = 25%; ping_pong = true; }
+    highpass = 65hz;
+    filter : lowpass { cutoff = log(0: 6600hz -> 0.35: 3000hz -> 1: 1100hz); q = 0.85; }
+    eq { low = (150hz, 1.5db); }
+    drive : tube { amount = 1.4; }
+    fx : delay { mix = 20%; time_ms = 28ms; feedback = 22%; damping = 3200hz; ping_pong = true; }
     gain { env = ad; attack = 2ms; peak = 0.94; curve = exp; }
   }
 
   export voice plasma_blast : waveguide {
     model = pipe;
-    pitch = log(0: 420hz -> 0.3: 680hz -> 1: 140hz);
-    damping = 0.36;
-    brightness = 0.82;
-    highpass = 55hz;
-    drive : grit { amount = 2.2; }
-    fx : chorus { mix = 30%; rate = 1.8hz; depth = 0.45; }
+    pitch = log(0: 280hz -> 0.25: 460hz -> 1: 90hz);
+    damping = 0.44;
+    brightness = 0.62;
+    highpass = 42hz;
+    filter : lowpass { cutoff = log(0: 5200hz -> 0.4: 2400hz -> 1: 850hz); q = 0.85; }
+    eq { low = (120hz, 2db); }
+    drive : grit { amount = 1.7; }
+    fx : chorus { mix = 26%; rate = 1.8hz; depth = 0.42; }
     pan = -0.2 -> 0.2;
     gain { env = ad; attack = 4ms; peak = 0.9; curve = exp; }
   }
@@ -46,16 +51,18 @@ module energy {
     material = steel;
     pitch = rail_pitch;
     size = 0.85;
-    hardness = 0.96;
-    damping = 0.28;
-    brightness = 0.92;
-    modes = 18;
+    hardness = 0.92;
+    damping = 0.38;
+    brightness = 0.7;
+    modes = 14;
     strike = mallet;
-    twin_beat = 0.54;
-    splash = 0.44;
-    stereo_spread = 0.62;
-    highpass = 120hz;
-    drive : fold { amount = 1.6; }
+    twin_beat = 0.48;
+    splash = 0.38;
+    stereo_spread = 0.6;
+    highpass = 85hz;
+    filter : lowpass { cutoff = log(0: 7600hz -> 0.4: 3800hz -> 1: 1400hz); q = 0.85; }
+    eq { low = (150hz, 3db); mid = (3600hz, -2db, 1.0); }
+    drive : tube { amount = 1.3; }
     gain { env = ad; attack = 2ms; peak = 0.92; curve = exp; }
   }
 }

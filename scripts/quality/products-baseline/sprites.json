@@ -7,7 +7,7 @@
     {
       "input": "showcase/.ashfoxworkspace",
       "ok": true,
-      "sourceHash": "sha256:db17e7a30e61680fd40e4e68d4889e4861aa57c3d2481208d72ba270ca575790",
+      "sourceHash": "sha256:a2761c804728343de069258809d7f1d319acd40d182a39534df3f6256fee9116",
       "products": [
         {
           "entry": "sprites/crosshair",

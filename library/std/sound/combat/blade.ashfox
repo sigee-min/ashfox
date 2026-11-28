@@ -7,22 +7,26 @@ module blade {
 
   export voice air_slice : aero_whoosh {
     velocity = lin(0: 0.35 -> 0.25: 2.8 -> 1: 0.2);
-    thickness = 0.025;
+    thickness = 0.32;
     doppler = 0.85;
     sweep_pan = -0.7 -> 0.7;
-    noise_tone = 0.6;
-    highpass = 85hz;
-    drive : grit { amount = 1.5; }
+    noise_tone = 0.56;
+    highpass = 65hz;
+    filter : lowpass { cutoff = log(0: 7600hz -> 0.45: 3200hz -> 1: 1100hz); q = 0.75; }
+    eq { low = (180hz, 3db); mid = (3200hz, -3db, 0.9); }
+    drive : grit { amount = 1.25; }
     gain { env = ad; attack = 5ms; peak = 0.94; curve = exp; }
   }
 
   export voice steel_sing : waveguide {
     model = blade;
-    pitch = log(0: 510hz -> 0.4: pitch -> 1: 580hz);
-    damping = 0.32;
-    stiffness = 0.68;
-    brightness = 0.85;
-    highpass = 120hz;
+    pitch = log(0: 360hz -> 0.4: pitch -> 1: 420hz);
+    damping = 0.38;
+    stiffness = 0.65;
+    brightness = 0.7;
+    highpass = 95hz;
+    lowpass = 8200hz;
+    eq { low = (220hz, 4db); mid = (3200hz, -3db, 1.0); }
     pan = -0.25 -> 0.3;
     gain { env = ad; attack = 4ms; peak = 0.84; curve = exp; }
   }
@@ -31,15 +35,17 @@ module blade {
     material = steel;
     pitch = ring_pitch;
     size = 0.75;
-    hardness = 0.92;
-    damping = 0.26;
-    brightness = 0.88;
-    modes = 18;
+    hardness = 0.88;
+    damping = 0.4;
+    brightness = 0.66;
+    modes = 14;
     strike = mallet;
-    twin_beat = 0.48;
-    splash = 0.38;
+    twin_beat = 0.46;
+    splash = 0.34;
     stereo_spread = 0.58;
-    highpass = 220hz;
+    highpass = 160hz;
+    filter : lowpass { cutoff = log(0: 8800hz -> 0.45: 4200hz -> 1: 1800hz); q = 0.85; }
+    eq { low = (280hz, 2.5db); mid = (3400hz, -4db, 1.0); }
     gain { env = ad; attack = 2ms; peak = 0.74; curve = exp; }
   }
 }

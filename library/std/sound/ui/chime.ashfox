@@ -15,10 +15,12 @@ module chime {
     modes = 16;
     strike = mallet;
     twin_beat = 0.52;
-    splash = 0.26;
+    splash = 0.42;
     stereo_spread = 0.48;
     highpass = 70hz;
-    filter : lowpass { cutoff = log(0: 14000hz -> 0.4: 4800hz -> 1: 1600hz); q = 1.05; }
+    filter : lowpass { cutoff = log(0: 9600hz -> 0.4: 3800hz -> 1: 1200hz); q = 0.95; }
+    eq { low = (210hz, 2.5db); }
+    drive : tape { amount = 1.1; }
     pan = -0.12;
     gain { env = ad; attack = 2ms; peak = 0.95; curve = exp; }
   }
@@ -28,13 +30,16 @@ module chime {
     pitch = 1320hz;
     size = 0.9;
     hardness = 0.8;
-    damping = 0.26;
-    brightness = 0.78;
+    damping = 0.28;
+    brightness = 0.72;
     modes = 10;
     strike = mallet;
     twin_beat = 0.38;
+    splash = 0.32;
     stereo_spread = 0.4;
     highpass = 140hz;
+    lowpass = 8500hz;
+    eq { low = (240hz, 2db); high = (6200hz, 2.5db); }
     fx : shimmer { mix = shimmer_mix; feedback = 20%; shift_semitones = 12st; }
     pan = 0.14;
     gain { env = ad; attack = 2ms; peak = 0.68; curve = exp; }

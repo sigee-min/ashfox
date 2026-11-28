@@ -7,8 +7,8 @@
     {
       "input": "showcase/.ashfoxworkspace",
       "ok": true,
-      "sourceHash": "sha256:db17e7a30e61680fd40e4e68d4889e4861aa57c3d2481208d72ba270ca575790",
-      "catalogHash": "b4093c6b0c07a6f507bde88e13f2195374e4de50e8e973bb74ff6e773a8aad8b",
+      "sourceHash": "sha256:a2761c804728343de069258809d7f1d319acd40d182a39534df3f6256fee9116",
+      "catalogHash": "0fd820d29e770de89ddf66e4195f2503fad728ba9bdf4d3495d9babe7e438248",
       "products": [
         {
           "entry": "structures/blacksmith",
@@ -56,7 +56,7 @@
       "files": [
         {
           "path": "assets/blacksmith/ashfox-lineage.json",
-          "sha256": "b798951f9fb015e026cd11b01fd029407f607d066141f19af6b0a7e60bf09a51"
+          "sha256": "bb359a64ffa6532f404b2d8de27ce5537b7eefbd0b6855483332f0fb580811f7"
         },
         {
           "path": "assets/blacksmith/blacksmith.glb",
@@ -80,7 +80,7 @@
         },
         {
           "path": "assets/dungeon_gate/ashfox-lineage.json",
-          "sha256": "ec362cb2a50011c9310ae4ba044a0b55194a1752c014f5ce40a95da83963dd20"
+          "sha256": "0e9f02562029c2f6df2df8f47e3b4faa65dd20fc491a32455d709012afbe5670"
         },
         {
           "path": "assets/dungeon_gate/dungeon_gate.glb",
@@ -104,7 +104,7 @@
         },
         {
           "path": "assets/modern_gallery/ashfox-lineage.json",
-          "sha256": "34e42e21db3a42210d7454ec8331901b056e1b2ba7cd291e9d1049ac24f54030"
+          "sha256": "b3045e7d5e15e0f27be76c78d26afa4db4133d44b196d3e0a751ca5f56f42195"
         },
         {
           "path": "assets/modern_gallery/modern_gallery.glb",
@@ -128,7 +128,7 @@
         },
         {
           "path": "assets/scifi_airlock/ashfox-lineage.json",
-          "sha256": "44c62323d704a282707e949943e2ae57922741ce2cc04c03f9f1d1c2b999bf81"
+          "sha256": "372baf9952af030d80d88baee3a8794d767ccb59d235e1f0cf5a298ad831c268"
         },
         {
           "path": "assets/scifi_airlock/scifi_airlock.glb",
@@ -152,7 +152,7 @@
         },
         {
           "path": "assets/showcase_pack/resource-pack/ashfox-lineage.json",
-          "sha256": "3e1f38683c23b312ad04438bc3de853a2ee1e73b6cee6741f6f9d5a3844c59e3"
+          "sha256": "af5889d7ecdb502e2a9137b6a6c23acebee072361993ea0d53aa577f22fa0028"
         },
         {
           "path": "assets/showcase_pack/resource-pack/assets/ashfox/blockstates/block/rune_bricks.json",
@@ -184,19 +184,19 @@
         },
         {
           "path": "assets/showcase_pack/resource-pack/assets/ashfox/sounds/combat.claw_hit/alternate.ogg",
-          "sha256": "2fff110e75edf743e67f2d9941c5538318d60a5ff77466e8d46e30aa36600f5d"
+          "sha256": "892e6573bd0ce34bc96fec12811f2759c917ae2f99a206d008f20120405b6469"
         },
         {
           "path": "assets/showcase_pack/resource-pack/assets/ashfox/sounds/combat.claw_hit/base.ogg",
-          "sha256": "6988d4e35bad6e63fa67005c43aefa4df49cff9b6eebfa4c6da7bad9ad7cf2d2"
+          "sha256": "2b8682fe1ff0368114c198397d9e8e951575533f2db7d397dc1fa61cc60235a4"
         },
         {
           "path": "assets/showcase_pack/resource-pack/assets/ashfox/sounds/combat.sword_slash/alternate.ogg",
-          "sha256": "fc75201785108b976988a0384ffc7a229f166591b48ccefc707073991ab73629"
+          "sha256": "6cb6ebe9e9899f2dee435fec63c1d28772867d05e38971409cf3b7b6e7b21221"
         },
         {
           "path": "assets/showcase_pack/resource-pack/assets/ashfox/sounds/combat.sword_slash/base.ogg",
-          "sha256": "bb69ec4abb67d1d939d11aa18775882cf02e316cbdda55ab725145e6242ac24f"
+          "sha256": "ce03679066984ed9bc02cb4c1133524eaeade10359ef2d6d759fceb7163d0e59"
         },
         {
           "path": "assets/showcase_pack/resource-pack/assets/ashfox/textures/block/block/rune_bricks.png",
@@ -224,27 +224,27 @@
         },
         {
           "path": "assets/showcase_pack/showcase_pack.zip",
-          "sha256": "65cf182fc8c60f6036b57556c4128e9aaf2d746179de8799d48dcfa1da43afb6"
+          "sha256": "46cac1da4e976358950d4e314b689d2610746958af0341d690e3f4033e750fad"
         },
         {
           "path": "assets/survival_ogg/game-assets/assets.json",
-          "sha256": "75c00f95fe43c7fc46903b730545efd69177f15afd572b8dded320d70f983baf"
+          "sha256": "8965475278b2e6ea54d8261b3ac05dda777145d668751ad8c91b9a2330f9410d"
         },
         {
           "path": "assets/survival_ogg/game-assets/audio/storm/alternate.ogg",
-          "sha256": "7f5207e7810cf0e49ac00db4af6bafb084c992ce24dd6bba4ae0a46a99a8ff2d"
+          "sha256": "28f2562f7b2d9992c216937eae8c8b5f94dbdda410f53fce05aeb48c85bcfd53"
         },
         {
           "path": "assets/survival_ogg/game-assets/audio/storm/base.ogg",
-          "sha256": "c7224dd7d7f0a9613f0e3182db1452cf283d18230ba643a773322618a50236b8"
+          "sha256": "a98a4d6c3f1f43d8471b58ac2fa2a7374488557a1979f187ee761a0a61733ac5"
         },
         {
           "path": "assets/survival_ogg/survival_ogg.zip",
-          "sha256": "c8ae941fcc4585f31cc7fa28694d2b42b0a11eafe70f193330d5864006304ea7"
+          "sha256": "d3237448f147da14ab4bffd68220f5e702be1a3625846e69518b0905eeb97ac4"
         },
         {
           "path": "assets/survival_outpost/ashfox-lineage.json",
-          "sha256": "2dd7afd2ac262a101ca48385b1d5e7529f63fe8bae31bd76941d6b8892175ef1"
+          "sha256": "d7dcd4e1c2d623cbd9cb91a477ec108199d0b9b9708daef03be72f83fd4702fe"
         },
         {
           "path": "assets/survival_outpost/survival_outpost.glb",
@@ -268,7 +268,7 @@
         },
         {
           "path": "assets/tavern/ashfox-lineage.json",
-          "sha256": "20c71903f919eb1b66f4e18890df008a7e84a716e099aca467e596036b201ef2"
+          "sha256": "6bf8275b5d55f17103da79604474f1c63929eb7b966e333f9d3ccf61357adcc1"
         },
         {
           "path": "assets/tavern/tavern.glb",
@@ -292,63 +292,63 @@
         },
         {
           "path": "assets/voxel_game/game-assets/assets.json",
-          "sha256": "6abba122c48256911f276d550860db502552698a2674f338e9968de115d8aa71"
+          "sha256": "0773e9734c0d6c09f7938c11939f55a66f81279c7683ba69f1691263d9c02d73"
         },
         {
           "path": "assets/voxel_game/game-assets/audio/claw_hit/alternate.wav",
-          "sha256": "2fff110e75edf743e67f2d9941c5538318d60a5ff77466e8d46e30aa36600f5d"
+          "sha256": "892e6573bd0ce34bc96fec12811f2759c917ae2f99a206d008f20120405b6469"
         },
         {
           "path": "assets/voxel_game/game-assets/audio/claw_hit/base.wav",
-          "sha256": "6988d4e35bad6e63fa67005c43aefa4df49cff9b6eebfa4c6da7bad9ad7cf2d2"
+          "sha256": "2b8682fe1ff0368114c198397d9e8e951575533f2db7d397dc1fa61cc60235a4"
         },
         {
           "path": "assets/voxel_game/game-assets/audio/energy/alternate.wav",
-          "sha256": "0da60c08ed0301d9e6100c5ab35b728683f73f47bff79908988873f3464531d2"
+          "sha256": "c121066501e60846fef6b5f838fba3f4f0accad833cfe56206f32d123d3d60c9"
         },
         {
           "path": "assets/voxel_game/game-assets/audio/energy/base.wav",
-          "sha256": "56b913ac84c126f0d8d5387a1faf94954d514395cae9bac06bb29cf013e81c35"
+          "sha256": "a5c4b847912c300c2b303005076727f9986a1b00416c99bd4494aa9d2b80ce5c"
         },
         {
           "path": "assets/voxel_game/game-assets/audio/fire_loop/alternate.wav",
-          "sha256": "1ebdd6bd70494c17c71c3203b55dc5049f059f83e63dbc4543deb48e08821714"
+          "sha256": "7f9b98c6300605173b0aab80e9c9e57c5ee5e31e122989278e7b66ab3c161962"
         },
         {
           "path": "assets/voxel_game/game-assets/audio/fire_loop/base.wav",
-          "sha256": "f6e0bbcae62a52c93ef6a0a57f3bc5cfa650721fb33d566b7df998086283dbcf"
+          "sha256": "bba44f5d33e57786eedefb7324bfadfa5e66d914c84581b802b875031cb9bb2f"
         },
         {
           "path": "assets/voxel_game/game-assets/audio/footsteps/alternate.wav",
-          "sha256": "880f88b52b4b2f4723ac0503be0e84d1bdd5ca2018e68b37eca3382e80c0afe8"
+          "sha256": "00e96bf7a2320820b05e0f8fc246a5b328de94b34711a92061ab5660724cd6b5"
         },
         {
           "path": "assets/voxel_game/game-assets/audio/footsteps/base.wav",
-          "sha256": "103f851690069da9d9cfdd7d2ee13965d3f61eaff207ed33d4ca4037e1ca3a10"
+          "sha256": "0928ca994f4cf645b90a90a36fd289325f371833ae53540fcbbe703e4859ae3d"
         },
         {
           "path": "assets/voxel_game/game-assets/audio/griffin_call/alternate.wav",
-          "sha256": "4fabdcf5785b2095b0af90ac76cf98fd036f1b835462ef3bb1bf2cc3df4fe86b"
+          "sha256": "919788765f78dc1138f6abbe17210bae211e7793ff9d00d38d177661b0163822"
         },
         {
           "path": "assets/voxel_game/game-assets/audio/griffin_call/base.wav",
-          "sha256": "1d9e0406d6c6fd3dd663cf9a7738e7a41e8ae3cf5d19e7908257e9ef7b37df44"
+          "sha256": "e753644bbe65e787d032a2a943936c30f8d2bda32ac0ec2ce2bc11091fcf4f53"
         },
         {
           "path": "assets/voxel_game/game-assets/audio/storm/alternate.wav",
-          "sha256": "7f5207e7810cf0e49ac00db4af6bafb084c992ce24dd6bba4ae0a46a99a8ff2d"
+          "sha256": "28f2562f7b2d9992c216937eae8c8b5f94dbdda410f53fce05aeb48c85bcfd53"
         },
         {
           "path": "assets/voxel_game/game-assets/audio/storm/base.wav",
-          "sha256": "c7224dd7d7f0a9613f0e3182db1452cf283d18230ba643a773322618a50236b8"
+          "sha256": "a98a4d6c3f1f43d8471b58ac2fa2a7374488557a1979f187ee761a0a61733ac5"
         },
         {
           "path": "assets/voxel_game/game-assets/audio/sword_slash/alternate.wav",
-          "sha256": "fc75201785108b976988a0384ffc7a229f166591b48ccefc707073991ab73629"
+          "sha256": "6cb6ebe9e9899f2dee435fec63c1d28772867d05e38971409cf3b7b6e7b21221"
         },
         {
           "path": "assets/voxel_game/game-assets/audio/sword_slash/base.wav",
-          "sha256": "bb69ec4abb67d1d939d11aa18775882cf02e316cbdda55ab725145e6242ac24f"
+          "sha256": "ce03679066984ed9bc02cb4c1133524eaeade10359ef2d6d759fceb7163d0e59"
         },
         {
           "path": "assets/voxel_game/game-assets/models/goblin_frost/goblin_frost.glb",
@@ -1236,11 +1236,11 @@
         },
         {
           "path": "assets/voxel_game/voxel_game.zip",
-          "sha256": "31cb1d47114f9503a8bb5298de501fa27bd1c487148cae9c300b292d2d685217"
+          "sha256": "8516b961490cb1d93302b57b1fad9314eb1c4edf1ee685cde27bcc2bad93311c"
         },
         {
           "path": "catalog.json",
-          "sha256": "b4093c6b0c07a6f507bde88e13f2195374e4de50e8e973bb74ff6e773a8aad8b"
+          "sha256": "0fd820d29e770de89ddf66e4195f2503fad728ba9bdf4d3495d9babe7e438248"
         }
       ]
     }

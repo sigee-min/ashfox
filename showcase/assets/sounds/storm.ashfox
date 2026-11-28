@@ -8,8 +8,18 @@ sound storm {
   seed = 7733;
   space { preset = courtyard; mix = 22%; }
 
+  voice rumble_bed : noise {
+    color = brown;
+    filter : lowpass { cutoff = log(0: 210hz -> 0.5: 320hz -> 1: 210hz); q = 0.85; }
+    highpass = 28hz;
+    eq { low = (80hz, 2db); }
+    drift { target = cutoff; depth = 25%; rate = 0.3hz; }
+    gain = smooth(0: 0.34 -> 0.5: 0.46 -> 1: 0.34);
+  }
+
   seq bed {
     start = 40ms;
+    step rumble { voice = rumble_bed; at = 0s; duration = 3.1s; vary_gain = 92%..108%; }
     step rain { voice = s.heavy_rain; at = 0s; duration = 3.1s; vary_gain = 92%..108%; }
     step gale { voice = s.storm_gale; at = 0s; duration = 3.1s; vary_gain = 90%..110%; }
     step thunder { voice = s.distant_thunder; at = 0.45s; duration = 1.6s; vary_gain = 90%..110%; }
@@ -17,5 +27,5 @@ sound storm {
 
   variants { base = 42; alternate = 43; }
   loop { at = 0.35s..2.75s; xfade = 80ms; }
-  master { gain = 2db; target = -14lufs; peak = -1.5db; warmth = 25%; glue = 20%; limit = true; }
+  master { gain = 2db; target = -14lufs; peak = -1.5db; warmth = 25%; air = 18%; glue = 20%; limit = true; }
 }

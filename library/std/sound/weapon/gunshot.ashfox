@@ -23,9 +23,10 @@ module gunshot {
 
   export voice muzzle_crack : noise {
     color = white;
-    filter : bandpass { cutoff = log(0: 5200hz -> 0.25: crack_cutoff -> 1: 720hz); q = 0.9; }
-    highpass = 180hz;
-    drive : grit { amount = 2.6; }
+    filter : bandpass { cutoff = log(0: 4800hz -> 0.25: crack_cutoff -> 1: 680hz); q = 0.9; }
+    highpass = 140hz;
+    lowpass = 8200hz;
+    drive : grit { amount = 2.3; }
     pan = -0.12 -> 0.14;
     gain { env = ad; attack = 2ms; peak = 0.98; curve = exp; }
   }

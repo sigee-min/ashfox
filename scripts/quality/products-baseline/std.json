@@ -7,7 +7,7 @@
     {
       "input": "library/std",
       "ok": true,
-      "sourceHash": "cb6e83744d57800a051f96c6d5577c9192d9d1a7c593daa952da82d342c3fb3e",
+      "sourceHash": "097b93a2f0dfada582aff0e2a094d9bc0573e4709dc6f3b8ca71e3636157bc6e",
       "modules": [
         {
           "path": "library/std/core/hook/combat.ashfox",
@@ -1436,7 +1436,7 @@
         {
           "path": "library/std/sound/ambient/fire.ashfox",
           "specifier": "std/sound/ambient/fire",
-          "sha256": "30a9227e2a19e36e62a2ad566c3ce77b48ba794c83d1031733b1dd39e9c341b7",
+          "sha256": "e636a3515933bbc6a7628af636b17eb158269a3ebaaae05f43ed73ea75466f51",
           "exports": [
             "ember_crackle",
             "flame_flutter",
@@ -1484,7 +1484,7 @@
         {
           "path": "library/std/sound/ambient/wind.ashfox",
           "specifier": "std/sound/ambient/wind",
-          "sha256": "dabe91f78ded57daa279aa9a6469259efc455541b69db395c4d56b24c029cc39",
+          "sha256": "8ced9d4959acbcd340587f8b9c8379868761f643a3eb0d35e67c0613ac47b278",
           "exports": [
             "breeze_air",
             "canopy_howl",
@@ -1499,7 +1499,7 @@
         {
           "path": "library/std/sound/combat/blade.ashfox",
           "specifier": "std/sound/combat/blade",
-          "sha256": "12c6db0b0c000ef6ee2534c826c749cdd8e4912c3fb1c5185a3cd3f4429b8a0c",
+          "sha256": "fa85c13c4ad41c537c50b79715304325d07cd2c965c4bda5f98400103544a7d3",
           "exports": [
             "air_slice",
             "edge_ring",
@@ -1514,7 +1514,7 @@
         {
           "path": "library/std/sound/combat/blunt.ashfox",
           "specifier": "std/sound/combat/blunt",
-          "sha256": "312e776a9ed98652b74a948af94809d86993cc0ad49193cf5f2b689a931c092d",
+          "sha256": "1cf9c63ed9fcacac6e771f89f2acf13c13e853a47c029ca17fd0318da8b66c67",
           "exports": [
             "body_thump",
             "heavy_whoosh",
@@ -1529,7 +1529,7 @@
         {
           "path": "library/std/sound/combat/hit.ashfox",
           "specifier": "std/sound/combat/hit",
-          "sha256": "1f6c5fa2095fdcca5bc1cfcb82c489dc308ddd1b1d9a23f8723242ccc8ed5bc9",
+          "sha256": "e724aa0d3e53eba142ea6b6a26e7007f7ea95cd2acd13e8f7c3aeeb288dcf3ba",
           "exports": [
             "armor_clink",
             "flesh_impact",
@@ -1634,7 +1634,7 @@
         {
           "path": "library/std/sound/foley/footstep.ashfox",
           "specifier": "std/sound/foley/footstep",
-          "sha256": "28ec4b0b410cf3291f1738a6d1524906054902ac88478239289498b15e08fb87",
+          "sha256": "ffa7eefd13999a872689c04f4817bed9c3e9fcc7f34f3e6830b8f1bdc174cb4f",
           "exports": [
             "boot_thud",
             "grit_scuff",
@@ -1707,7 +1707,7 @@
         {
           "path": "library/std/sound/rpg/level_up.ashfox",
           "specifier": "std/sound/rpg/level_up",
-          "sha256": "c0d63d7f75f7d25e8dde21a99b6091dc38ad532d3105c61ccaf9478e856d806c",
+          "sha256": "1383fedbbd138836480d847edf763287a3c58d770bd831ab56988aa31e898559",
           "exports": [
             "fanfare_chime",
             "fanfare_overtone",
@@ -1723,7 +1723,7 @@
         {
           "path": "library/std/sound/rpg/magic_cast.ashfox",
           "specifier": "std/sound/rpg/magic_cast",
-          "sha256": "fcf9104f7d8075808c0ccae5808dc39a2016b111671497f64147a923ed5ed4e8",
+          "sha256": "1db45859f384fe42ea926c14ab618aa66f932e736ed5a4bc718f5e708cafe5a3",
           "exports": [
             "aether_chime",
             "arcane_charge",
@@ -1782,7 +1782,7 @@
         {
           "path": "library/std/sound/ui/chime.ashfox",
           "specifier": "std/sound/ui/chime",
-          "sha256": "6601c2bcdfa0556f41fa7ffc2201983724b0272bcc4f5c9a9232871522c8d8a4",
+          "sha256": "9a39a59dadf2b723e22ac83bbabe9e46f55c454e27146cc38ec98fed5cfdec23",
           "exports": [
             "bell_chime",
             "crystal_overtone"
@@ -1796,7 +1796,7 @@
         {
           "path": "library/std/sound/ui/click.ashfox",
           "specifier": "std/sound/ui/click",
-          "sha256": "47d7d0fe99623974bacdf01841678583e8b3d8d85987835fc03f6a116f04d717",
+          "sha256": "27df5ce26a63311921d7b8c7d8dc05241b325d6698d27f208811f7ea3970ebef",
           "exports": [
             "crisp_tick",
             "glass_tap"
@@ -1810,7 +1810,7 @@
         {
           "path": "library/std/sound/weapon/energy.ashfox",
           "specifier": "std/sound/weapon/energy",
-          "sha256": "8bcd01272be511a4dbfd3a5e1d1d9f5fd956396833f5d33e004c3abd2fe7e776",
+          "sha256": "58c07f4fa95a7ef5269b7f981ae6c288ed4c5d3c75ba91c2fa391a785455fd22",
           "exports": [
             "capacitor_charge",
             "laser_zap",
@@ -1827,7 +1827,7 @@
         {
           "path": "library/std/sound/weapon/explosive.ashfox",
           "specifier": "std/sound/weapon/explosive",
-          "sha256": "42f8373aa7e4b2a786aec31b53020ca9b05804654defd77a85fcff006899d96b",
+          "sha256": "b1d35d2052f8fe829cbc3e975aec00a2dbe59190e8ad6cd8d37bd5e717cb575d",
           "exports": [
             "blast_crack",
             "bottle_shatter",
@@ -1848,7 +1848,7 @@
         {
           "path": "library/std/sound/weapon/gunshot.ashfox",
           "specifier": "std/sound/weapon/gunshot",
-          "sha256": "4aedf2e529ef842290db824a4865c5a96b2900bf899bb9e26055368f868ade63",
+          "sha256": "cf0dfcacee16be2b6d90900b601ae5b8735ce26297ae0198bf16b23c49ac9075",
           "exports": [
             "blast_punch",
             "bolt_snap",
@@ -1882,7 +1882,7 @@
         {
           "path": "library/std/sound/weapon/shotgun.ashfox",
           "specifier": "std/sound/weapon/shotgun",
-          "sha256": "b7b6524945d7c7d927d41f5419c6867e895212f63d0cc5982a4bd5b4a751bffe",
+          "sha256": "46652a3d94629bddf76c956c7a814b6256038fa3f12e5e2e486582e172fc0e33",
           "exports": [
             "pellet_crack",
             "pump_back",
@@ -1903,7 +1903,7 @@
         {
           "path": "library/std/sound/weather/storm.ashfox",
           "specifier": "std/sound/weather/storm",
-          "sha256": "e0a50cc2115937475766ea6301a5051fc0273166cd1cab6c6401e06f1ba73fad",
+          "sha256": "f2d0378c26ec7b9d8b85a9a4ba4bb25bc217a66736139df4602a14a50d7eda69",
           "exports": [
             "distant_thunder",
             "heavy_rain",

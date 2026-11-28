@@ -2,44 +2,47 @@ ashfox 1
 module storm {
   params {
     rain_density = 180;
-    wind_pitch = 340hz;
+    wind_pitch = 185hz;
     thunder_pitch = 68hz;
   }
 
   export voice heavy_rain : granular {
     texture = water;
     density = rain_density;
-    grain_ms = 18ms;
-    pitch = log(0: 2600hz -> 0.5: 3400hz -> 1: 2600hz);
+    grain_ms = 22ms;
+    pitch = log(0: 1450hz -> 0.5: 1950hz -> 1: 1450hz);
     spread = 0.88;
     burstiness = 0.35;
     turbulence = 0.48;
     stereo_width = 0.92;
     itd_ms = 0.25ms;
-    highpass = 180hz;
-    lowpass = 11000hz;
+    highpass = 95hz;
+    lowpass = 9600hz;
+    eq { low = (220hz, 3.5db); mid = (2200hz, -5.5db, 0.8); high = (7600hz, 3db); }
     drift { target = pan; depth = 22%; rate = 0.4hz; }
-    gain = smooth(0: 0.74 -> 0.5: 0.92 -> 1: 0.74);
+    gain = smooth(0: 0.68 -> 0.5: 0.84 -> 1: 0.68);
   }
 
   export voice distant_thunder : noise {
     color = brown;
-    filter : bandpass { cutoff = log(0: 150hz -> 0.22: 310hz -> 0.65: 140hz -> 1: 85hz); q = 0.95; }
-    highpass = 34hz;
+    filter : lowpass { cutoff = log(0: 360hz -> 0.3: 520hz -> 0.7: 240hz -> 1: 140hz); q = 0.85; }
+    highpass = 28hz;
+    eq { low = (85hz, 5db); }
     drive : tape { amount = 1.6; }
-    fx : delay { mix = 32%; time_ms = 65ms; feedback = 38%; damping = 1800hz; ping_pong = true; }
-    gain { env = adsr; attack = 35ms; decay = 320ms; sustain = 0.48; release = 380ms; peak = 0.95; }
+    fx : delay { mix = 32%; time_ms = 75ms; feedback = 42%; damping = 1200hz; ping_pong = true; }
+    gain { env = adsr; attack = 35ms; decay = 320ms; sustain = 0.48; release = 380ms; peak = 1.0; }
   }
 
   export voice storm_gale : waveguide {
     model = pipe;
-    pitch = log(0: wind_pitch -> 0.42: 520hz -> 1: wind_pitch);
-    damping = 0.42;
-    brightness = 0.58;
-    filter : bandpass { cutoff = log(0: 540hz -> 0.45: 1350hz -> 1: 540hz); q = 1.4; }
-    highpass = 45hz;
+    pitch = log(0: wind_pitch -> 0.45: 310hz -> 1: wind_pitch);
+    damping = 0.46;
+    brightness = 0.5;
+    filter : bandpass { cutoff = log(0: 250hz -> 0.45: 580hz -> 1: 250hz); q = 0.9; }
+    highpass = 38hz;
+    eq { low = (150hz, 3.5db); mid = (1800hz, -4db, 0.9); }
     drift { target = pan; depth = 28%; rate = 0.35hz; }
-    gain = smooth(0: 0.56 -> 0.5: 0.88 -> 1: 0.56);
+    gain = smooth(0: 0.56 -> 0.5: 0.86 -> 1: 0.56);
   }
 
   export voice tense_heartbeat : modal_plate {

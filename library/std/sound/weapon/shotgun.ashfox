@@ -25,9 +25,10 @@ module shotgun {
 
   export voice pellet_crack : noise {
     color = white;
-    filter : bandpass { cutoff = log(0: 5600hz -> 0.25: crack_cutoff -> 1: 540hz); q = 0.85; }
-    highpass = 160hz;
-    drive : grit { amount = 2.5; }
+    filter : bandpass { cutoff = log(0: 4800hz -> 0.25: crack_cutoff -> 1: 520hz); q = 0.85; }
+    highpass = 130hz;
+    lowpass = 8200hz;
+    drive : grit { amount = 2.2; }
     pan = -0.16 -> 0.16;
     gain { env = ad; attack = 2ms; peak = 0.96; curve = exp; }
   }
@@ -43,11 +44,13 @@ module shotgun {
   export voice pump_back : waveguide {
     model = blade;
     pitch = log(0: pump_pitch -> 0.5: 980hz -> 1: 680hz);
-    damping = 0.32;
-    stiffness = 0.74;
-    brightness = 0.86;
-    highpass = 140hz;
-    drive : grit { amount = 1.4; }
+    damping = 0.36;
+    stiffness = 0.7;
+    brightness = 0.72;
+    highpass = 120hz;
+    lowpass = 7600hz;
+    eq { mid = (3400hz, -2db, 1.0); }
+    drive : grit { amount = 1.3; }
     pan = -0.22 -> 0.12;
     gain { env = ad; attack = 3ms; peak = 0.86; curve = exp; }
   }
