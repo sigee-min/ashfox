@@ -7,7 +7,7 @@
     {
       "input": "showcase/.ashfoxworkspace",
       "ok": true,
-      "sourceHash": "sha256:a2761c804728343de069258809d7f1d319acd40d182a39534df3f6256fee9116",
+      "sourceHash": "sha256:2109d6ceccbe4790dbcc5171bb84e0e887a119f21fd787dc949c720164d4d9c4",
       "products": [
         {
           "entry": "vfx/arcane_shockwave",

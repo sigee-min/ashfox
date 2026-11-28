@@ -9,7 +9,7 @@ structure dungeon_gate {
 
   density = 2;
   seed = 707;
-  size = (18b, 16b, 18b);
+  size = (18b, 18b, 18b);
   data_version = 3955;
 
   outputs = [java_structure, glb];
@@ -24,7 +24,6 @@ structure dungeon_gate {
     deepslate = "minecraft:deepslate_bricks";
     chiseled = "minecraft:chiseled_stone_bricks";
     floor_tile = "minecraft:deepslate_tiles";
-    vines = "minecraft:oak_leaves[persistent=true]";
     roof_stair = "minecraft:deepslate_brick_stairs";
     trim_stair = "minecraft:stone_brick_stairs";
     ridge = "minecraft:deepslate_brick_slab[type=bottom]";
@@ -41,7 +40,7 @@ structure dungeon_gate {
     y = 0b;
     height = 5b;
     room gate_hall {
-      from = (2b, 2b); size = (10b, 9b); kind = dungeon; plinth = deepslate; floor = floor_tile; wall = stone_brick; frame = deepslate; ceiling = deepslate;
+      from = (1b, 1b); size = (11b, 9b); kind = dungeon; plinth = deepslate; floor = floor_tile; wall = stone_brick; frame = deepslate; ceiling = deepslate;
       interior {
         dna { arch = gothic; mood = arcane_dusk; }
         architecture { floor_pattern = stone_slab; baseboard = stone_plinth; wainscot = brick_dado; ceiling = vault; }
@@ -60,7 +59,7 @@ structure dungeon_gate {
       }
     }
     room trap_vestibule {
-      from = (4b, 10b); size = (7b, 4b); kind = hallway; plinth = deepslate; floor = floor_tile; wall = stone_brick; frame = deepslate; ceiling = deepslate;
+      from = (3b, 9b); size = (7b, 5b); kind = hallway; plinth = deepslate; floor = floor_tile; wall = stone_brick; frame = deepslate; ceiling = deepslate;
     }
     facade trap_vestibule.south {
       door {
@@ -81,7 +80,7 @@ structure dungeon_gate {
     y = 5b;
     height = 5b;
     room upper_watch {
-      from = (2b, 2b); size = (10b, 8b); kind = tower; floor = floor_tile; wall = stone_brick; frame = deepslate; ceiling = deepslate;
+      from = (2b, 2b); size = (9b, 7b); kind = tower; floor = floor_tile; wall = stone_brick; frame = deepslate; ceiling = deepslate;
       interior {
         dna { arch = gothic; mood = arcane_dusk; }
         architecture { floor_pattern = stone_slab; baseboard = stone_plinth; wainscot = brick_dado; ceiling = vault; }
@@ -109,10 +108,10 @@ structure dungeon_gate {
     }
   }
 
-  staircase { in_room = gate_hall; style = straight; at = (10b, 4b); y_from = 0b; y_to = 5b; facing = south; width = 1b; stair = trim_stair; landing = deepslate; rail = bars; headroom = 3b; }
+  staircase { in_room = gate_hall; style = straight; at = (9b, 4b); y_from = 0b; y_to = 5b; facing = south; width = 1b; stair = trim_stair; landing = deepslate; rail = bars; headroom = 3b; }
 
-  roof { on = upper_watch; style = spire; axis = x; overhang = 0b; pitch = steep; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = deepslate; under_eave = true; battlement = true; }
-  roof { on = gate_hall; style = gable; axis = x; overhang = 1b; pitch = standard; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = stone_brick; under_eave = true; }
+  roof { on = upper_watch; style = spire; axis = x; overhang = 1b; pitch = steep; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = deepslate; under_eave = true; battlement = true; }
+  roof { on = trap_vestibule; style = flat_parapet; axis = z; overhang = 0b; trim = chiseled; ridge = ridge; gable = deepslate; battlement = true; }
 
   furnish gate_hall {
     place_anchor { prefab = trap.PressureTrapPad; on = south; offset = (0b, 0b); rotate = 0; }
@@ -129,17 +128,17 @@ structure dungeon_gate {
   weathering {
     ground_moss { height = 2b; target = stone_brick; into = moss_stone; rate = 35%; }
     corner_quoin { target = stone_brick; corners = chiseled; }
-    vine_overgrowth { target = stone_brick; into = vines; rate = 25%; height = 4b; }
   }
 
   box { from = (12b, 0b, 2b); to = (16b, 0b, 6b); block = deepslate; }
   place corr.StraightHall { at = (12b, 1b, 2b); rotate = 0; }
-  box { from = (11b, 0b, 12b); to = (15b, 0b, 13b); block = deepslate; }
-  place trap.PortcullisGate { at = (11b, 1b, 12b); rotate = 0; }
-  set { at = (10b, 2b, 14b); block = torch; }
+  box { from = (4b, 0b, 14b); to = (8b, 0b, 16b); block = deepslate; }
+  place trap.PortcullisGate { at = (4b, 1b, 15b); rotate = 0; }
+  set { at = (3b, 2b, 15b); block = torch; }
+  set { at = (9b, 2b, 15b); block = torch; }
 
-  anchor gate_entry : std.entry { at = (7b, 1b, 15b); facing = south; pool = "ashfox:dungeon"; target = "corridor_join"; }
-  anchor trap_trigger : trap.TrapPlate { room = trap_vestibule; at = (7b, 1b, 12b); trigger_kind = portcullis; cooldown = 4s; armed = true; target_id = "boss_gate"; }
+  anchor gate_entry : std.entry { at = (6b, 1b, 16b); facing = south; pool = "ashfox:dungeon"; target = "corridor_join"; }
+  anchor trap_trigger : trap.TrapPlate { room = trap_vestibule; at = (6b, 1b, 12b); trigger_kind = portcullis; cooldown = 4s; armed = true; target_id = "boss_gate"; }
   anchor boss_loot : loot.LootChest { room = gate_hall; at = (3b, 1b, 3b); facing = south; tier = epic; table = "ashfox:dungeon/boss"; }
   anchor gate_portal : world.PortalGate { room = gate_hall; at = (7b, 1b, 3b); facing = south; target_world = "dungeon"; destination = "crypt_boss"; }
 }

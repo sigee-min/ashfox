@@ -73,7 +73,20 @@ structure blacksmith {
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.5; shaft_length = 6.0; }
       }
     }
-    room shop { from = (8b, 1b); size = (7b, 10b); kind = living; plinth = cobble; floor = oak_floor; wall = plaster; frame = timber; ceiling = spruce_plank; }
+    room shop {
+      from = (8b, 1b); size = (7b, 10b); kind = living; plinth = cobble; floor = oak_floor; wall = plaster; frame = timber; ceiling = spruce_plank;
+      interior {
+        dna { arch = rustic; mood = warm_hearth; }
+        architecture { floor_pattern = plank; baseboard = trim; wainscot = paneled; ceiling = beamed; }
+        centerpiece {
+          on = sw;
+          table counter_bench { size = (2, 1); }
+          chair { on = east; }
+          story hearth_prep { on = counter_bench; }
+        }
+        lighting { bounces = 2; ambient_floor = 0.14; }
+      }
+    }
     facade smithy.east { arch { at = center; width = 2b; height = 3b; frame = timber; lintel = beam; } }
     facade smithy.south { arcade { at = center; width = 3b; height = 3b; frame = deepslate; lintel = beam; } }
     facade smithy.west { arcade { at = 2b; width = 3b; height = 3b; frame = deepslate; lintel = beam; } }
@@ -94,7 +107,26 @@ structure blacksmith {
     y = 5b;
     height = 4b;
     jetty_s = 1b;
-    room loft { from = (8b, 1b); size = (7b, 10b); kind = bedroom; floor = oak_floor; wall = plaster; frame = timber; ceiling = spruce_plank; }
+    room loft {
+      from = (8b, 1b); size = (7b, 10b); kind = bedroom; floor = oak_floor; wall = plaster; frame = timber; ceiling = spruce_plank;
+      interior {
+        dna { arch = rustic; mood = warm_hearth; }
+        architecture { floor_pattern = plank; baseboard = trim; wainscot = paneled; ceiling = open_truss; }
+        alcove loft_niche { kind = display; wall = north; width = 2; height = 2; }
+        wall_line {
+          on = west;
+          shelving { size = (2, 1); }
+        }
+        centerpiece {
+          on = sw;
+          table loft_desk { size = (2, 1); }
+          chair { on = east; }
+          story scholar_study { on = loft_desk; }
+        }
+        lighting { bounces = 2; ambient_floor = 0.14; }
+        sun_shaft { enabled = true; sun_dir = (-0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.5; }
+      }
+    }
     facade facade_1 {
       on = [loft.south, loft.north];
       window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }
@@ -104,8 +136,8 @@ structure blacksmith {
   staircase { in_room = shop; style = straight; at = (12b, 3b); y_from = 0b; y_to = 5b; facing = south; width = 1b; stair = oak_stair; landing = oak_floor; rail = fence; headroom = 3b; }
 
   roof {
-    on = smithy; style = gable; axis = x; overhang = 1b; pitch = shallow; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = cobble; under_eave = true;
-    chimney { room = smithy; corner = nw; offset = (0b, 0b); width = 2b; rise = 4b; block = chimney_brick; cap = true; }
+    from = (0b, 5b, 0b); to = (8b, 13b, 12b); style = gable; axis = x; overhang = 0b; pitch = standard; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = cobble; under_eave = true;
+    chimney { room = smithy; corner = nw; offset = (0b, 0b); width = 2b; rise = 3b; block = chimney_brick; cap = true; }
   }
   roof { on = loft; style = gable; axis = z; overhang = 1b; pitch = standard; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = plaster; under_eave = true; }
 
