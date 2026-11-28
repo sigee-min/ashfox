@@ -201,7 +201,7 @@ const materializeSelectedSurfaces = (
       );
       continue;
     }
-    plans.push(deepFreeze(plan));
+    plans.push(plan);
   }
   return { plans, resolution };
 };
@@ -240,5 +240,5 @@ export const lowerAssetTextures = (
   if (diagnostics.length > 0) {
     return deepFreeze({ ok: false, diagnostics: [...diagnostics].sort(compareDiagnostics) });
   }
-  return deepFreeze({ ok: true, plans: deepFreeze(plans), resolution: resolution! });
+  return deepFreeze({ ok: true, plans, resolution: resolution! });
 };

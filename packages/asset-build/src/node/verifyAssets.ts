@@ -1,0 +1,196 @@
+import { compareText } from '@ashfox/internal-contracts';
+import * as fs from 'node:fs';
+import { pcmStatistics, verifyPcm } from '../bundle/audio';
+import type { AssetMetadata, CatalogAsset, FileRecord } from '../bundle/contract';
+import { readGameAssetManifest } from '../packs/game/read';
+import { digest } from '../shared/digest';
+import { contained, listFiles, noLinks, safeRelative } from './paths';
+import {
+  fail,
+  isHash,
+  isSortedText,
+  readCachedBytes,
+  readJson,
+  record,
+  sameFileRecords,
+  sameTextList,
+} from './verifyIo';
+import { verifyAssetMetadata } from './verifyMeta';
+
+/** Verify receipt file records, byte lengths, SHA-256 digests, and directory completeness. */
+export const verifyReceiptFiles = (
+  directory: string,
+  rawFiles: unknown[],
+  cache: Map<string, Buffer>,
+): { names: string[]; fileRecords: FileRecord[] } => {
+  const names: string[] = [],
+    fileRecords: FileRecord[] = [],
+    seenLower = new Set<string>();
+  for (const raw of rawFiles) {
+    const file = record(raw, ['path', 'sha256', 'byteLength']);
+    if (
+      typeof file.path !== 'string' ||
+      !safeRelative(file.path) ||
+      !isHash(file.sha256) ||
+      !Number.isSafeInteger(file.byteLength) ||
+      (file.byteLength as number) < 0 ||
+      (file.byteLength as number) > 128 * 1024 * 1024
+    )
+      fail('Invalid file record');
+    const relative = file.path as string;
+    if (relative === 'receipt.json') fail('Self-referential receipt');
+    const target = contained(directory, relative);
+    noLinks(target);
+    if (
+      fs.statSync(target).size !== file.byteLength ||
+      digest(readCachedBytes(target, cache)) !== file.sha256
+    )
+      fail('Artifact mismatch: ' + relative);
+    names.push(relative);
+    seenLower.add(relative.toLowerCase());
+    fileRecords.push({
+      path: relative,
+      sha256: file.sha256 as string,
+      byteLength: file.byteLength as number,
+    });
+  }
+  if (seenLower.size !== names.length || !isSortedText(names)) fail('Duplicate or unordered files');
+  if (!sameTextList(listFiles(directory), [...names, 'receipt.json'].sort(compareText)))
+    fail('Missing or additional files');
+  return { names, fileRecords };
+};
+
+const verifySoundCoverage = (
+  directory: string,
+  details: Extract<AssetMetadata, { readonly variants: readonly unknown[] }>,
+  assetFiles: readonly FileRecord[],
+  cache: Map<string, Buffer>,
+): void => {
+  const wavFiles = assetFiles.filter((f) => !f.path.endsWith('.hooks.json'));
+  const variants = new Set(details.variants.map((v) => v.id));
+  if (
+    variants.size !== details.variants.length ||
+    !variants.size ||
+    variants.size > 8 ||
+    wavFiles.length !== variants.size
+  )
+    fail('Invalid sound file coverage');
+  const wavByVariant = new Map<string, FileRecord>();
+  for (const file of wavFiles) {
+    const slash = file.path.lastIndexOf('/');
+    if (slash >= 0 && file.path.endsWith('.wav'))
+      wavByVariant.set(file.path.slice(slash + 1, -4), file);
+  }
+  for (const variant of details.variants) {
+    const file = wavByVariant.get(variant.id);
+    if (!file) return fail('Missing sound WAV');
+    const pcm = readCachedBytes(contained(directory, file.path), cache);
+    verifyPcm(pcm, variant.frames, variant.channels);
+    const stats = pcmStatistics(pcm, variant.frames, variant.channels);
+    for (const key of ['peak', 'rms', 'dc', 'seamDelta', 'maxAdjacentDelta'] as const) {
+      if (stats[key] !== variant[key]) fail('Audio statistics do not match PCM');
+    }
+  }
+};
+
+const verifyGameManifestAssets = (
+  directory: string,
+  root: string,
+  manifestFile: string,
+  assetFiles: readonly FileRecord[],
+  cache: Map<string, Buffer>,
+): void => {
+  const manifest = readGameAssetManifest(
+    readJson(contained(directory, root + manifestFile), cache),
+  );
+  const references = [
+    ...manifest.assets.flatMap((a) => a.files),
+    ...(manifest.sharedTextures ?? []),
+  ]
+    .map((f) => ({ ...f, path: root + f.path }))
+    .sort((a, b) => compareText(a.path, b.path));
+  const actual = assetFiles
+    .filter((f) => f.path.startsWith(root) && f.path !== root + manifestFile)
+    .sort((a, b) => compareText(a.path, b.path));
+  if (!sameFileRecords(references, actual)) fail('Game manifest lineage mismatch');
+  for (const sound of manifest.assets) {
+    if (sound.kind !== 'sound' || sound.codec !== 'wav') continue;
+    for (const variant of sound.variants) {
+      const ch = variant.channels === 2 ? 2 : 1;
+      verifyPcm(
+        readCachedBytes(contained(directory, root + variant.file), cache),
+        variant.frames,
+        ch,
+      );
+    }
+  }
+};
+
+const verifyPackCoverage = (
+  directory: string,
+  assetId: string,
+  details: Extract<AssetMetadata, { readonly resourceRoot: string }>,
+  assetFiles: readonly FileRecord[],
+  cache: Map<string, Buffer>,
+): void => {
+  const prefix = `assets/${assetId}/`;
+  const root = prefix + details.resourceRoot + '/';
+  const entry = details.resourceRoot === 'resource-pack' ? 'pack.mcmeta' : details.manifest;
+  if (
+    !assetFiles.some((f) => f.path === root + entry) ||
+    (details.archive !== null && !assetFiles.some((f) => f.path === prefix + details.archive)) ||
+    assetFiles.some((f) => !f.path.startsWith(root) && f.path !== prefix + details.archive)
+  )
+    fail('Invalid pack file coverage');
+  if (details.resourceRoot === 'game-assets')
+    verifyGameManifestAssets(directory, root, details.manifest, assetFiles, cache);
+};
+
+/** Validate one catalog asset entry, its file lineage, and domain-specific coverage. */
+export const verifyCatalogAsset = (
+  directory: string,
+  rawAsset: unknown,
+  fileByPath: ReadonlyMap<string, FileRecord>,
+  ids: Set<string>,
+  referenced: string[],
+  cache: Map<string, Buffer>,
+): CatalogAsset => {
+  const asset = record(rawAsset, ['id', 'kind', 'directory', 'files', 'metadata']);
+  if (
+    typeof asset.id !== 'string' ||
+    !/^[a-z][a-z0-9_]{0,47}$/u.test(asset.id) ||
+    ids.has(asset.id) ||
+    !['model', 'sprite', 'sound', 'structure', 'vfx', 'pack'].includes(String(asset.kind)) ||
+    typeof asset.directory !== 'string' ||
+    !safeRelative(asset.directory) ||
+    !Array.isArray(asset.files)
+  )
+    fail('Invalid asset');
+  ids.add(asset.id as string);
+  const assetFiles: FileRecord[] = [];
+  for (const rawFile of asset.files as unknown[]) {
+    const file = record(rawFile, ['path', 'sha256', 'byteLength']);
+    const match = typeof file.path === 'string' ? fileByPath.get(file.path) : undefined;
+    if (
+      !match ||
+      !match.path.startsWith(`assets/${asset.id}/`) ||
+      file.sha256 !== match.sha256 ||
+      file.byteLength !== match.byteLength
+    )
+      return fail('Catalog lineage mismatch');
+    referenced.push(match.path);
+    assetFiles.push(match);
+  }
+  const details = verifyAssetMetadata(asset.kind, asset.metadata);
+  if (asset.kind === 'sound' && 'variants' in details)
+    verifySoundCoverage(directory, details, assetFiles, cache);
+  if (asset.kind === 'pack' && 'resourceRoot' in details)
+    verifyPackCoverage(directory, asset.id as string, details, assetFiles, cache);
+  return {
+    id: asset.id as string,
+    kind: asset.kind as CatalogAsset['kind'],
+    directory: asset.directory as string,
+    files: assetFiles,
+    metadata: details,
+  };
+};

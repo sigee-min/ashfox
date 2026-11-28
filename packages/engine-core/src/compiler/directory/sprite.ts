@@ -1,4 +1,3 @@
-import { deepFreeze } from '../../immutable';
 import { parseSpriteSource, type SpriteSourceUnit } from '../../project/sprite/source';
 import { SpriteInputError } from '../../project/sprite/contract';
 import type { DirectoryFile } from '../../project/directory/contract';
@@ -74,11 +73,11 @@ const buildUnitLookup = (
     materials: new Set(unit.materials.map((d) => String(d.id))),
     stamps: new Set(unit.stamps.map((d) => String(d.id))),
   },
-  exported: deepFreeze({
+  exported: {
     masks: unit.masks.map((m) => ({ ...m, id: symbol(path, m.id, symCache) })),
     materials: unit.materials.map((m) => ({ ...m, id: symbol(path, m.id, symCache) })),
     stamps: unit.stamps.map((m) => ({ ...m, id: symbol(path, m.id, symCache) })),
-  }),
+  },
 });
 
 const indexUnitLookups = (graph: SpriteGraph, path: string, unit: SpriteSourceUnit): void => {

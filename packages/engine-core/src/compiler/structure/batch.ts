@@ -76,50 +76,48 @@ export interface MeshCtx {
   readonly parsedStates: readonly CachedBlockState[];
   readonly lighting: StructureLightingField;
   readonly maxY: number;
-  readonly batches: Map<string, BatchDraft>;
+  readonly batches: BatchStore;
 }
 
-const LAYER_BATCH_CACHE = new WeakMap<
-  Map<string, BatchDraft>,
-  Record<BakedBatchLayer, Map<string, BatchDraft>>
->();
+/** Owns the primary key-indexed batch map and per-layer tile lookup index. */
+export class BatchStore {
+  readonly batches = new Map<string, BatchDraft>();
+  private readonly byLayer: Record<BakedBatchLayer, Map<string, BatchDraft>> = {
+    opaque: new Map(),
+    cutout: new Map(),
+    emissive: new Map(),
+    translucent: new Map(),
+    sun_shaft: new Map(),
+  };
 
-const layerMapFor = (
-  batches: Map<string, BatchDraft>,
-  layer: BakedBatchLayer,
-): Map<string, BatchDraft> => {
-  let rec = LAYER_BATCH_CACHE.get(batches);
-  if (!rec) {
-    rec = {
-      opaque: new Map(),
-      cutout: new Map(),
-      emissive: new Map(),
-      translucent: new Map(),
-      sun_shaft: new Map(),
-    };
-    LAYER_BATCH_CACHE.set(batches, rec);
+  get(layer: BakedBatchLayer, tileId: string): BatchDraft {
+    const byTile = this.byLayer[layer];
+    let batch = byTile.get(tileId);
+    if (batch) return batch;
+    const textureId = structureTileTextureId(layer, tileId);
+    const key = `${layer}:${textureId}`;
+    batch = this.batches.get(key);
+    if (!batch) {
+      batch = createBatchDraft(layer, tileId, textureId);
+      this.batches.set(key, batch);
+    }
+    byTile.set(tileId, batch);
+    return batch;
   }
-  return rec[layer];
-};
 
-export const getBatch = (
-  batches: Map<string, BatchDraft>,
-  layer: BakedBatchLayer,
-  tileId: string,
-): BatchDraft => {
-  const byTile = layerMapFor(batches, layer);
-  let batch = byTile.get(tileId);
-  if (batch) return batch;
-  const textureId = structureTileTextureId(layer, tileId);
-  const key = `${layer}:${textureId}`;
-  batch = batches.get(key);
-  if (!batch) {
-    batch = createBatchDraft(layer, tileId, textureId);
-    batches.set(key, batch);
+  getOrCreateRaw(key: string, create: () => BatchDraft): BatchDraft {
+    let batch = this.batches.get(key);
+    if (!batch) {
+      batch = create();
+      this.batches.set(key, batch);
+    }
+    return batch;
   }
-  byTile.set(tileId, batch);
-  return batch;
-};
+
+  values(): IterableIterator<BatchDraft> {
+    return this.batches.values();
+  }
+}
 
 export const pushQuad = (
   batch: BatchDraft,

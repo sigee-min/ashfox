@@ -7,7 +7,6 @@ import type {
 } from '../../hooks/contract';
 import { compileHooksForWorkspaceFile } from '../../hooks/resolve';
 import { propagateHooksTransforms } from '../../hooks/transform';
-import { deepFreeze } from '../../immutable';
 import type { CompiledModel } from '../../model/compiled';
 import type { DirectoryFile } from '../../project/directory/contract';
 import type { AssetSourceParseResult } from '../../project/program/asset/contract';
@@ -67,7 +66,7 @@ const parseStructureCached = (
 ): StructureSourceUnit => {
   const cached = state.parsedUnitCache.get(filePath);
   if (cached) return cached;
-  const unit = deepFreeze(parseStructureSource(source, filePath));
+  const unit = parseStructureSource(source, filePath);
   state.parsedUnitCache.set(filePath, unit);
   return unit;
 };

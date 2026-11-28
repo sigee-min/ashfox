@@ -1,6 +1,6 @@
 import type { CubeFaceDirection } from '../../model/scene';
 import type { CardinalFacing } from '../../project/structure/contract';
-import { getBatch, pushQuad, writeSpecBoxBounds, type MeshCtx, type NonFullScratch } from './batch';
+import { pushQuad, writeSpecBoxBounds, type MeshCtx, type NonFullScratch } from './batch';
 import type { StructureOpeningMeta, StructureRoomMeta } from './contract';
 import {
   buildBottomStairMask,
@@ -44,7 +44,7 @@ const emitBox = (t: TrimCtx, pos: V3, smp: V3, spec: LocalBoxSpec, skipMask = 0)
   const [w, _h, d] = ctx.grid.size;
   writeSpecBoxBounds(scratch.from, scratch.to, pos, spec, w / 2, d / 2);
   const layer = spec.layer ?? 'opaque';
-  const batch = getBatch(ctx.batches, layer, spec.tileOverride ?? 'timber_trim');
+  const batch = ctx.batches.get(layer, spec.tileOverride ?? 'timber_trim');
   const { grid, descriptors, lighting, maxY } = ctx;
   let count = 0;
   for (let i = 0; i < 6; i += 1) {
