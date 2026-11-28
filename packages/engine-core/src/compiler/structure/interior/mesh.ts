@@ -13,6 +13,186 @@ import { boxYawCosSin, rotateBoxCorner } from './zoneRect';
 
 const DIRS6: readonly CubeFaceDirection[] = ['north', 'south', 'east', 'west', 'up', 'down'];
 const U = SUBVOXEL_UNITS_PER_BLOCK;
+const EPS = 1e-6;
+
+interface FaceProjection {
+  readonly uMin: number;
+  readonly uMax: number;
+  readonly vMin: number;
+  readonly vMax: number;
+  readonly uFlip: boolean;
+  readonly upFace: boolean;
+}
+
+const faceProjection = (
+  dir: CubeFaceDirection,
+  box: SubVoxelBoxIR,
+  clampedToY: number,
+): FaceProjection => {
+  if (dir === 'east' || dir === 'west') {
+    return {
+      uMin: box.from_16[2],
+      uMax: box.to_16[2],
+      vMin: box.from_16[1],
+      vMax: clampedToY,
+      uFlip: dir === 'east',
+      upFace: false,
+    };
+  }
+  if (dir === 'north' || dir === 'south') {
+    return {
+      uMin: box.from_16[0],
+      uMax: box.to_16[0],
+      vMin: box.from_16[1],
+      vMax: clampedToY,
+      uFlip: dir === 'north',
+      upFace: false,
+    };
+  }
+  return {
+    uMin: box.from_16[0],
+    uMax: box.to_16[0],
+    vMin: box.from_16[2],
+    vMax: box.to_16[2],
+    uFlip: false,
+    upFace: dir === 'up',
+  };
+};
+
+const splitTileIntervals = (
+  min16: number,
+  max16: number,
+): readonly (readonly [number, number, number])[] => {
+  if (max16 - min16 <= EPS) return [];
+  const out: [number, number, number][] = [];
+  let cur = min16;
+  while (cur < max16 - EPS) {
+    const tileIdx = Math.floor(cur / U);
+    const tileBase = tileIdx * U;
+    const next = Math.min(max16, (tileIdx + 1) * U);
+    if (next - cur > EPS) out.push([cur, next, tileBase]);
+    cur = next;
+  }
+  return out;
+};
+
+const lerpQuad = (v0: number, v1: number, v2: number, v3: number, s: number, t: number): number =>
+  (v0 * (1 - s) + v1 * s) * (1 - t) + (v3 * (1 - s) + v2 * s) * t;
+
+const emitSubQuad = (
+  batch: BatchDraft,
+  pos12: readonly number[],
+  col12: readonly number[],
+  rnx: number,
+  rny: number,
+  rnz: number,
+  stuv: readonly [number, number, number, number, number, number, number, number],
+): void => {
+  const [s0, s1, t0, t1, uL, uR, vBot, vTop] = stuv;
+  const base = batch.positions.length / 3;
+  const corners: readonly (readonly [number, number, number, number])[] = [
+    [s0, t0, uL, vBot],
+    [s1, t0, uR, vBot],
+    [s1, t1, uR, vTop],
+    [s0, t1, uL, vTop],
+  ];
+  for (const [s, t, u, v] of corners) {
+    batch.positions.push3(
+      lerpQuad(pos12[0]!, pos12[3]!, pos12[6]!, pos12[9]!, s, t),
+      lerpQuad(pos12[1]!, pos12[4]!, pos12[7]!, pos12[10]!, s, t),
+      lerpQuad(pos12[2]!, pos12[5]!, pos12[8]!, pos12[11]!, s, t),
+    );
+    batch.normals.push3(rnx, rny, rnz);
+    batch.colors.push3(
+      clamp01(lerpQuad(col12[0]!, col12[3]!, col12[6]!, col12[9]!, s, t)),
+      clamp01(lerpQuad(col12[1]!, col12[4]!, col12[7]!, col12[10]!, s, t)),
+      clamp01(lerpQuad(col12[2]!, col12[5]!, col12[8]!, col12[11]!, s, t)),
+    );
+    batch.uvs.push2(u, v);
+  }
+  batch.indices.pushQuadIndices(base, false);
+};
+
+const buildFaceBuffers = (
+  box: SubVoxelBoxIR,
+  dir: CubeFaceDirection,
+  f: number,
+  cols72: Float32Array,
+  tint: readonly [number, number, number] | null,
+  cos: number,
+  sin: number,
+  hw: number,
+  hd: number,
+  clampedToY: number,
+) => {
+  const tbl = FACE_CORNER_TABLE[dir];
+  const nrm = FACE_BASIS[dir].normal;
+  const [rnx, rny, rnz] = rotateBoxCorner(nrm[0], nrm[1], nrm[2], [0, 0, 0], cos, sin);
+  const [tr, tg, tb] = tint ?? [1, 1, 1];
+  const pos12 = new Array<number>(12);
+  const col12 = new Array<number>(12);
+  for (let c = 0; c < 4; c += 1) {
+    const k = c * 3;
+    const cx16 = tbl[k]! ? box.to_16[0] : box.from_16[0];
+    const cy16 = tbl[k + 1]! ? clampedToY : box.from_16[1];
+    const cz16 = tbl[k + 2]! ? box.to_16[2] : box.from_16[2];
+    const [rx, ry, rz] = rotateBoxCorner(cx16, cy16, cz16, box.pivot_16, cos, sin);
+    pos12[k] = rx / U - hw;
+    pos12[k + 1] = ry / U;
+    pos12[k + 2] = rz / U - hd;
+    const colOff = f * 12 + k;
+    col12[k] = cols72[colOff]! * tr;
+    col12[k + 1] = cols72[colOff + 1]! * tg;
+    col12[k + 2] = cols72[colOff + 2]! * tb;
+  }
+  return { pos12, col12, rnx, rny, rnz };
+};
+
+const tileSpanV = (
+  b0: number,
+  b1: number,
+  tileB: number,
+  proj: FaceProjection,
+): readonly [number, number, number, number] => {
+  const dv = proj.vMax - proj.vMin;
+  if (proj.upFace) {
+    return [
+      (proj.vMax - b1) / dv,
+      (proj.vMax - b0) / dv,
+      clamp01((b1 - tileB) / U),
+      clamp01((b0 - tileB) / U),
+    ];
+  }
+  return [
+    (b0 - proj.vMin) / dv,
+    (b1 - proj.vMin) / dv,
+    clamp01((U - (b0 - tileB)) / U),
+    clamp01((U - (b1 - tileB)) / U),
+  ];
+};
+
+const tileSpanU = (
+  a0: number,
+  a1: number,
+  tileA: number,
+  proj: FaceProjection,
+): readonly [number, number, number, number] => {
+  const du = proj.uMax - proj.uMin;
+  if (proj.uFlip) {
+    return [
+      (proj.uMax - a1) / du,
+      (proj.uMax - a0) / du,
+      clamp01((U - (a1 - tileA)) / U),
+      clamp01((U - (a0 - tileA)) / U),
+    ];
+  }
+  return [
+    (a0 - proj.uMin) / du,
+    (a1 - proj.uMin) / du,
+    clamp01((a0 - tileA) / U),
+    clamp01((a1 - tileA) / U),
+  ];
+};
 
 const emitFaceQuad = (
   batch: BatchDraft,
@@ -27,31 +207,29 @@ const emitFaceQuad = (
   clampedToY: number,
 ): void => {
   const dir = DIRS6[f]!;
-  const tbl = FACE_CORNER_TABLE[dir];
-  const nrm = FACE_BASIS[dir].normal;
-  const [rnx, rny, rnz] = rotateBoxCorner(nrm[0], nrm[1], nrm[2], [0, 0, 0], cos, sin);
-  const base = batch.positions.length / 3;
-  const [tr, tg, tb] = tint ?? [1, 1, 1];
-  for (let c = 0; c < 4; c += 1) {
-    const k = c * 3;
-    const cx16 = tbl[k]! ? box.to_16[0] : box.from_16[0];
-    const cy16 = tbl[k + 1]! ? clampedToY : box.from_16[1];
-    const cz16 = tbl[k + 2]! ? box.to_16[2] : box.from_16[2];
-    const [rx, ry, rz] = rotateBoxCorner(cx16, cy16, cz16, box.pivot_16, cos, sin);
-    batch.positions.push3(rx / U - hw, ry / U, rz / U - hd);
-    batch.normals.push3(rnx, rny, rnz);
-    const colOff = f * 12 + k;
-    batch.colors.push3(
-      clamp01(cols72[colOff]! * tr),
-      clamp01(cols72[colOff + 1]! * tg),
-      clamp01(cols72[colOff + 2]! * tb),
-    );
+  const proj = faceProjection(dir, box, clampedToY);
+  const uSegs = splitTileIntervals(proj.uMin, proj.uMax);
+  const vSegs = splitTileIntervals(proj.vMin, proj.vMax);
+  if (uSegs.length === 0 || vSegs.length === 0) return;
+  const { pos12, col12, rnx, rny, rnz } = buildFaceBuffers(
+    box,
+    dir,
+    f,
+    cols72,
+    tint,
+    cos,
+    sin,
+    hw,
+    hd,
+    clampedToY,
+  );
+  for (const [b0, b1, tileB] of vSegs) {
+    const [t0, t1, vBot, vTop] = tileSpanV(b0, b1, tileB, proj);
+    for (const [a0, a1, tileA] of uSegs) {
+      const [s0, s1, uL, uR] = tileSpanU(a0, a1, tileA, proj);
+      emitSubQuad(batch, pos12, col12, rnx, rny, rnz, [s0, s1, t0, t1, uL, uR, vBot, vTop]);
+    }
   }
-  batch.uvs.push2(0, 1);
-  batch.uvs.push2(1, 1);
-  batch.uvs.push2(1, 0);
-  batch.uvs.push2(0, 0);
-  batch.indices.pushQuadIndices(base, false);
 };
 
 const emitBoxQuads = (
@@ -63,9 +241,10 @@ const emitBoxQuads = (
   maxY: number,
 ): void => {
   if (box.from_16[1] / U >= maxY) return;
+  const clampedToY = Math.min(box.to_16[1], maxY * U);
+  if (clampedToY <= box.from_16[1] + EPS) return;
   const [cos, sin] = boxYawCosSin(box.rotation_y_deg);
   const tint = parseHexRgb(box.color_tint);
-  const clampedToY = Math.min(box.to_16[1], maxY * U);
   for (let f = 0; f < 6; f += 1) {
     emitFaceQuad(batch, box, f, cols72, tint, cos, sin, hw, hd, clampedToY);
   }

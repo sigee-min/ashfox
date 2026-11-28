@@ -48,7 +48,7 @@ Inside `prefab Name { … }` (or `export prefab Name { … }` in a `module`) and
 | `room id { from = (x, z); size = (w, d); kind = …; floor = k; wall = k; … }` | Declare semantic room (open identifier such as `living`, `tavern`, `bedroom`, or custom game role) |
 | `facade <targets> { door { … } window { … } arch { … } bay_window { … } arcade { … } }` | Place doors (with `porch { … }`), shuttered windows, `bay_window` alcoves, `arcade` colonnades, and arches |
 | `staircase { in_room = r; style = straight\|l_turn\|u_turn\|spiral; at = (x, z); … }` | Generate stairs with protected `>= 2b` headroom and automatic upper-slab cuts |
-| `roof { on = r; style = gable\|hip\|pyramid\|spire; axis = x\|z; … }` | Build pitched stair roofs or `spire` turrets with dormers and chimneys |
+| `roof { on = r; style = gable\|hip\|pyramid\|spire\|flat_parapet\|cantilever\|armored_bulkhead; axis = x\|z; … }` | Build pitched stair roofs, `spire` turrets, or deck roofs (`flat_parapet`, `cantilever`, `armored_bulkhead`) with dormers and chimneys |
 | `interior [room] { dna { … } architecture { … } … }` | Author cross-genre 5-layer interior shells, sculpted volumes, props, drapery, tabletop stories, 2-bounce radiosity GI, and volumetric `sun_shaft` beams |
 | `furnish room { place_anchor { … } hang { … } }` | Anchor furniture prefabs to corners/walls/center and hang ceiling lights |
 | `weathering { ground_moss { … } corner_quoin { … } chimney_soot { … } rust_streak { … } wall_breach { … } shattered_glass { … } vine_overgrowth { … } }` | Apply deterministic ground moss, corner quoins, chimney soot, metal rust streaks, circulation-safe wall breaches with rubble, shattered glass, and exterior vine overgrowth |

@@ -65,6 +65,7 @@ export const stairBoxes = (
 export const bedBoxes = (
   props: Readonly<Record<string, string>>,
   facing: CardinalFacing,
+  trimTile: string,
 ): readonly LocalBoxSpec[] => {
   const head = props.part === 'head';
   const b: LocalBoxSpec[] = [
@@ -72,12 +73,12 @@ export const bedBoxes = (
     bx(13.5, 0, 0, 16, 4, 2.5, 'spruce_planks'),
     bx(0, 0, 13.5, 2.5, 4, 16, 'spruce_planks'),
     bx(13.5, 0, 13.5, 16, 4, 16, 'spruce_planks'),
-    bx(0, 3, 2, 1.5, 6, 14, 'timber_trim'),
-    bx(14.5, 3, 2, 16, 6, 14, 'timber_trim'),
+    bx(0, 3, 2, 1.5, 6, 14, trimTile),
+    bx(14.5, 3, 2, 16, 6, 14, trimTile),
     bx(1, 4, 1, 15, 8.5, 15, 'plaster_white'),
     bx(0, 4, head ? 0 : 14, 16, head ? 14 : 10, head ? 2 : 16, 'spruce_planks'),
-    bx(0, 4, head ? 0 : 13.5, 2.5, head ? 16 : 12, head ? 2.5 : 16, 'timber_trim'),
-    bx(13.5, 4, head ? 0 : 13.5, 16, head ? 16 : 12, head ? 2.5 : 16, 'timber_trim'),
+    bx(0, 4, head ? 0 : 13.5, 2.5, head ? 16 : 12, head ? 2.5 : 16, trimTile),
+    bx(13.5, 4, head ? 0 : 13.5, 16, head ? 16 : 12, head ? 2.5 : 16, trimTile),
     {
       from: [1, 8.5, head ? 7 : 0],
       to: [15, 9.8, head ? 16 : 14],
@@ -92,7 +93,7 @@ export const bedBoxes = (
   return b.map((spec) => rotateBox(spec, facing));
 };
 
-export const tableBoxes = (): readonly LocalBoxSpec[] => [
+export const tableBoxes = (trimTile: string): readonly LocalBoxSpec[] => [
   { from: [0, 13.5, 0], to: [16, 16, 16], role: 'top', layer: 'opaque' },
   {
     from: [0.75, 12, 0.75],
@@ -105,9 +106,9 @@ export const tableBoxes = (): readonly LocalBoxSpec[] => [
   { from: [12, 0, 1.5], to: [14.5, 12, 4], role: 'side', layer: 'opaque', skipMask: MASK_U },
   { from: [1.5, 0, 12], to: [4, 12, 14.5], role: 'side', layer: 'opaque', skipMask: MASK_U },
   { from: [12, 0, 12], to: [14.5, 12, 14.5], role: 'side', layer: 'opaque', skipMask: MASK_U },
-  bx(2, 3, 4, 3.5, 4.5, 12, 'timber_trim'),
-  bx(12.5, 3, 4, 14, 4.5, 12, 'timber_trim'),
-  bx(3.5, 3, 7.25, 12.5, 4.5, 8.75, 'timber_trim'),
+  bx(2, 3, 4, 3.5, 4.5, 12, trimTile),
+  bx(12.5, 3, 4, 14, 4.5, 12, trimTile),
+  bx(3.5, 3, 7.25, 12.5, 4.5, 8.75, trimTile),
 ];
 
 export const campfireBoxes = (): readonly LocalBoxSpec[] => [
@@ -170,9 +171,10 @@ export const doorBoxes = (
   desc: BlockDescriptor,
   props: Readonly<Record<string, string>>,
   facing: CardinalFacing,
+  trimTile: string,
 ): readonly LocalBoxSpec[] => {
   const isIron = desc.front === 'iron_door';
-  const trim = isIron ? 'iron_flue' : 'timber_trim';
+  const trim = isIron ? 'iron_flue' : trimTile;
   const panel = isIron
     ? 'iron_block'
     : desc.front === 'spruce_door'
@@ -237,19 +239,20 @@ const appendPaneMullions = (
   s: boolean,
   e: boolean,
   w: boolean,
+  trimTile: string,
 ): void => {
   const ew = e || w;
   const ns = n || s;
   const rx = ew && !ns ? 0.75 : 1.25;
   const rz = ns && !ew ? 0.75 : 1.25;
-  boxes.push(bx(8 - rx, 0, 8 - rz, 8 + rx, 16, 8 + rz, 'timber_trim'));
+  boxes.push(bx(8 - rx, 0, 8 - rz, 8 + rx, 16, 8 + rz, trimTile));
   if (ew || !ns) {
     const [x0, x1] = mullionSpan(w, e);
-    boxes.push(bx(x0, 7.25, 6.75, x1, 8.75, 9.25, 'timber_trim'));
+    boxes.push(bx(x0, 7.25, 6.75, x1, 8.75, 9.25, trimTile));
   }
   if (ns) {
     const [z0, z1] = mullionSpan(n, s);
-    boxes.push(bx(6.75, 7.25, z0, 9.25, 8.75, z1, 'timber_trim'));
+    boxes.push(bx(6.75, 7.25, z0, 9.25, 8.75, z1, trimTile));
   }
 };
 
@@ -257,6 +260,7 @@ export const glassPaneBoxes = (
   parsed: ParsedBlockState,
   conns: readonly boolean[],
   glow: boolean,
+  trimTile: string,
 ): readonly LocalBoxSpec[] => {
   const [n, s, e, w] = paneConns(parsed.properties, conns);
   const gTile = glow ? 'window_glow' : 'glass';
@@ -272,6 +276,6 @@ export const glassPaneBoxes = (
     if (n) boxes.push(g(7, 0, 9, 7));
     if (s) boxes.push(g(7, 9, 9, 16));
   }
-  appendPaneMullions(boxes, n, s, e, w);
+  appendPaneMullions(boxes, n, s, e, w, trimTile);
   return boxes;
 };

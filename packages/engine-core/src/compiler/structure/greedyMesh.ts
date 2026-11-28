@@ -47,6 +47,11 @@ import {
   type LocalBoxSpec,
 } from './shapes';
 import { emitArchitecturalTrims } from './trim';
+import {
+  resolveStructureTrimProfile,
+  resolveTrimProfileAt,
+  type TrimArchKind,
+} from './trimProfile';
 import { emitInteriorBakedMeshes, isCoveredByTranslucentWindow } from './interior/mesh';
 import { isNearEnclosedRoom } from './vertexWeather';
 import { voxelAt } from './subvoxel';
@@ -353,27 +358,16 @@ const emitSingleNonFullVoxel = (
   idx: number,
   v: number,
   desc: BlockDescriptor,
+  baseProfile: ReturnType<typeof resolveStructureTrimProfile>,
 ): number => {
-  const w = ctx.grid.size[0];
-  const d = ctx.grid.size[2];
-  const x = idx % w;
-  const row = (idx / w) | 0;
-  const z = row % d;
-  const y = (row / d) | 0;
+  const [w, _h, d] = ctx.grid.size;
+  const [x, row] = [idx % w, (idx / w) | 0];
+  const [z, y] = [row % d, (row / d) | 0];
   const cached = ctx.parsedStates[v]!;
   if (desc.shape === 'stair' || desc.shape === 'slab') {
     visited[idx] = 1;
-    return emitCulledGridShape(
-      ctx,
-      emitQuad,
-      desc,
-      cached,
-      x,
-      y,
-      z,
-      scratch,
-      scanGridShapeRun(ctx, visited, v, desc, cached, x, y, z),
-    );
+    const run = scanGridShapeRun(ctx, visited, v, desc, cached, x, y, z);
+    return emitCulledGridShape(ctx, emitQuad, desc, cached, x, y, z, scratch, run);
   }
   conns[0] = connectsNeighbor(ctx, x, y, z - 1, desc.shape);
   conns[1] = connectsNeighbor(ctx, x, y, z + 1, desc.shape);
@@ -388,14 +382,18 @@ const emitSingleNonFullVoxel = (
   }
   const glow =
     desc.shape === 'pane' && desc.top !== 'iron_bars' && isNearEnclosedRoom(ctx.grid, x, y, z);
+  const trimTile = resolveTrimProfileAt(ctx.grid, x, y, z, baseProfile).mullionTile;
   let count = 0;
-  for (const spec of shapeBoxSpecs(desc, cached.parsed, cached.facing, conns, glow)) {
+  for (const spec of shapeBoxSpecs(desc, cached.parsed, cached.facing, conns, glow, trimTile)) {
     count += emitBoxSpecFaces(ctx, desc, cached, spec, x, y, z, scratch);
   }
   return count;
 };
 
-const emitNonFullBlocks = (g: GreedyState): number => {
+const emitNonFullBlocks = (
+  g: GreedyState,
+  baseProfile: ReturnType<typeof resolveStructureTrimProfile>,
+): number => {
   const [w, _h, d] = g.ctx.grid.size;
   const conns: [boolean, boolean, boolean, boolean] = [false, false, false, false];
   const visited = new Uint8Array(g.ctx.maxY * d * w);
@@ -404,15 +402,13 @@ const emitNonFullBlocks = (g: GreedyState): number => {
     if (stretch) g.repeatingKeys.add(`${layer}:${b.textureId}`);
     pushQuad(b, dir, from, to, uvs, cols, flip);
   };
-  const voxels = g.ctx.grid.voxels;
-  const customTags = g.ctx.grid.customTags;
-  const isFull = g.tiles.isFull;
+  const { voxels, customTags } = g.ctx.grid;
   const total = g.ctx.maxY * d * w;
   let count = 0;
   for (let idx = 0; idx < total; idx += 1) {
     if (visited[idx] !== 0) continue;
     const v = voxels[idx]!;
-    if (v <= 0 || isFull[v] === 1 || customTags[idx] !== null) continue;
+    if (v <= 0 || g.tiles.isFull[v] === 1 || customTags[idx] !== null) continue;
     count += emitSingleNonFullVoxel(
       g.ctx,
       visited,
@@ -422,29 +418,22 @@ const emitNonFullBlocks = (g: GreedyState): number => {
       idx,
       v,
       g.ctx.descriptors[v]!,
+      baseProfile,
     );
   }
   return count;
 };
 
-export const buildStructureBakedMesh = (
+const initGreedyState = (
   grid: StructureGrid,
   lighting: StructureLightingField,
-  customModels: Readonly<Record<string, CompiledModel>>,
-  options?: {
-    readonly cutawayY?: number;
-    readonly descriptors?: readonly BlockDescriptor[];
-  },
-): StructureBakedMesh => {
-  const maxY = Math.min(grid.size[1], options?.cutawayY ?? grid.size[1]);
-  const descriptors = options?.descriptors ?? grid.states.map(describeBlockState);
+  descriptors: readonly BlockDescriptor[],
+  maxY: number,
+): GreedyState => {
   const parsedStates: CachedBlockState[] = grid.states.map((s) => {
     const parsed = parseBlockState(s);
     const f = parsed.properties.facing;
-    return {
-      parsed,
-      facing: f === 'south' || f === 'east' || f === 'west' ? f : 'north',
-    };
+    return { parsed, facing: f === 'south' || f === 'east' || f === 'west' ? f : 'north' };
   });
   const ctx: MeshCtx = {
     grid,
@@ -454,28 +443,40 @@ export const buildStructureBakedMesh = (
     maxY,
     batches: new BatchStore(),
   };
-  const scratchColors = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-  const g: GreedyState = {
+  const colors = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  return {
     ctx,
     tiles: buildTileTable(ctx),
     fullBatches: new BatchStore(),
     repeatingKeys: new Set(),
-    scratch: {
-      from: [0, 0, 0],
-      to: [0, 0, 0],
-      uvs: new Array(8),
-      colors: scratchColors,
-    },
-    shadeScratch: { aoCode: 0, flip: false, quantizedTint: 32767, colors: scratchColors },
+    scratch: { from: [0, 0, 0], to: [0, 0, 0], uvs: new Array(8), colors },
+    shadeScratch: { aoCode: 0, flip: false, quantizedTint: 32767, colors },
   };
+};
+
+export const buildStructureBakedMesh = (
+  grid: StructureGrid,
+  lighting: StructureLightingField,
+  customModels: Readonly<Record<string, CompiledModel>>,
+  options?: {
+    readonly cutawayY?: number;
+    readonly descriptors?: readonly BlockDescriptor[];
+    readonly dnaArch?: TrimArchKind;
+    readonly trimTile?: string;
+  },
+): StructureBakedMesh => {
+  const maxY = Math.min(grid.size[1], options?.cutawayY ?? grid.size[1]);
+  const descriptors = options?.descriptors ?? grid.states.map(describeBlockState);
+  const g = initGreedyState(grid, lighting, descriptors, maxY);
+  const baseProfile = resolveStructureTrimProfile(grid, options);
   const fullCounts = greedyMeshFullBlocks(g);
-  const nonFullCount = emitNonFullBlocks(g);
-  const trimCount = emitArchitecturalTrims(ctx, g.scratch);
-  const interiorInstances = emitInteriorBakedMeshes(grid, ctx.batches, customModels, maxY);
+  const nonFullCount = emitNonFullBlocks(g, baseProfile);
+  const trimCount = emitArchitecturalTrims(g.ctx, g.scratch, baseProfile);
+  const interiorInstances = emitInteriorBakedMeshes(grid, g.ctx.batches, customModels, maxY);
   const packed = packStructureBatches(
     g.fullBatches.batches,
     g.repeatingKeys,
-    ctx.batches.batches,
+    g.ctx.batches.batches,
     grid,
   );
   return {

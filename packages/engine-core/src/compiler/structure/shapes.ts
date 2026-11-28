@@ -173,21 +173,24 @@ type ShapeBuilder = (
   f: CardinalFacing,
   c: readonly boolean[],
   g: boolean,
+  trimTile: string,
 ) => readonly LocalBoxSpec[];
 const DYNAMIC_SHAPES: Partial<Record<BlockDescriptor['shape'], ShapeBuilder>> = {
   stair: (_d, p, f) => stairBoxes(p.properties, f),
   slab: (_d, p) => slabBoxes(p.properties),
   fence: (_d, p, _f, c) => fenceBoxes(p.properties, c),
   wall: (_d, p, _f, c) => wallOrPaneBoxes('wall', p.properties, c),
-  pane: (d, p, _f, c, glow) =>
-    d.top === 'iron_bars' ? wallOrPaneBoxes('pane', p.properties, c) : glassPaneBoxes(p, c, glow),
-  door: (d, p, f) => doorBoxes(d, p.properties, f),
+  pane: (d, p, _f, c, glow, t) =>
+    d.top === 'iron_bars'
+      ? wallOrPaneBoxes('pane', p.properties, c)
+      : glassPaneBoxes(p, c, glow, t),
+  door: (d, p, f, _c, _g, t) => doorBoxes(d, p.properties, f, t),
   lantern: (_d, p) => lanternBoxes(p.properties),
   torch: (_d, p, f) => torchBoxes(p.name, f),
   campfire: () => campfireBoxes(),
-  bed: (_d, p, f) => bedBoxes(p.properties, f),
+  bed: (_d, p, f, _c, _g, t) => bedBoxes(p.properties, f, t),
   anvil: (_d, _p, f) => anvilBoxes(f),
-  table: () => tableBoxes(),
+  table: (_d, _p, _f, _c, _g, t) => tableBoxes(t),
   chest: (_d, _p, f) => [
     { from: [1, 0, 1], to: [15, 14, 15] },
     rotateBox({ from: [7, 7, 0], to: [9, 11, 1] }, f),
@@ -202,9 +205,10 @@ export const shapeBoxSpecs = (
   facing: CardinalFacing,
   conns: readonly boolean[],
   interiorGlow = false,
+  trimTile = '',
 ): readonly LocalBoxSpec[] =>
   STATIC_SHAPES[desc.shape] ??
-  DYNAMIC_SHAPES[desc.shape]?.(desc, parsed, facing, conns, interiorGlow) ??
+  DYNAMIC_SHAPES[desc.shape]?.(desc, parsed, facing, conns, interiorGlow, trimTile) ??
   trapdoorBoxes(parsed.properties, facing);
 
 const occAt = (occ: Uint8Array, axis: 0 | 1 | 2, s: number, u: number, v: number): number =>
