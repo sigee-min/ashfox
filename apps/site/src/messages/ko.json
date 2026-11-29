@@ -7,6 +7,7 @@
   "qsTabCli": "CLI",
   "qsTabAgent": "Coding Agent",
   "qsCliLabel": "ashfox-cli · shell",
+  "qsInstallGuide": "설치 가이드",
   "qsCopyCli": "명령어 복사",
   "qsCliHint": "Node.js 24+ · 클라우드 API 키 불필요 · 바이트 단위 결정론 출력",
   "qsCliSuccess": "CLI 빠른 시작 명령어가 복사되었습니다.",

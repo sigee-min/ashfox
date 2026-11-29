@@ -36,7 +36,9 @@ const runtime = createAshfoxRuntime({
 });
 const griffin = await runtime.spawn('creature.griffin', { position: [4, 0, -2] });
 griffin.onCue('melee_hitbox', (cue) => applyDamageCone(cue.worldPosition, cue.data));
-griffin.play('wing_display');`,
+griffin.play('wing_display');
+// Inside your frame loop:
+runtime.update(dt);`,
   },
   {
     id: 'unity',

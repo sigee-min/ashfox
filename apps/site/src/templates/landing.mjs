@@ -15,11 +15,11 @@ import {
 } from './landingSections.mjs';
 import { absoluteUrl, escapeHtml, githubUrl, pageShell } from './shell.mjs';
 
-const renderQuickStart = (t) => {
-  const cliBlock = CLI_QUICKSTART_COMMANDS.join('\n');
-  const cliLines = CLI_QUICKSTART_COMMANDS.map(
-    (cmd) => `<span><i>$</i> ${escapeHtml(cmd)}</span>`,
-  ).join('\n');
+const renderQuickStart = (t, config, locale) => {
+  const installCmd = `npm install --save-dev ${config?.stable?.cli || 'https://github.com/sigee-min/ashfox/releases/download/v2.0.1/ashfox-cli.tgz'}`;
+  const commands = [installCmd, ...CLI_QUICKSTART_COMMANDS];
+  const cliBlock = commands.join('\n');
+  const cliLines = commands.map((cmd) => `<span><i>$</i> ${escapeHtml(cmd)}</span>`).join('\n');
   return `
   <div class="hero-start" id="quick-start">
     <div class="quickstart-tabs-row">
@@ -31,7 +31,7 @@ const renderQuickStart = (t) => {
     <div class="qs-panel" id="qs-panel-cli" role="tabpanel" data-quickstart-panel="cli">
       <div class="cli-terminal">
         <div class="cli-terminal-head">
-          <span>${t('qsCliLabel')}</span>
+          <span>${t('qsCliLabel')} · <a class="section-link" href="${locale.prefix}/docs/guides/install/">${t('qsInstallGuide')} ↗</a></span>
           <button type="button" class="button button-primary cli-copy-btn" data-copy-cli data-cli-commands="${escapeHtml(cliBlock)}">
             <span data-cli-copy-state data-default-state="${t('qsCopyCli')}" data-copied-state="${t('copied')}">${t('qsCopyCli')}</span>
           </button>
@@ -57,7 +57,7 @@ const renderQuickStart = (t) => {
   </div>`;
 };
 
-const renderHero = (t) => `
+const renderHero = (t, config, locale) => `
   <section class="world-hero" id="examples" aria-label="${t('pageTitle')}">
     <div class="hero-copy">
       <div class="hero-glow" aria-hidden="true"></div>
@@ -66,7 +66,7 @@ const renderHero = (t) => `
         <h1>Assets<br><span>as Code.</span></h1>
         <p class="hero-subtitle">${t('heroSubtitle')}</p>
       </div>
-      ${renderQuickStart(t)}
+      ${renderQuickStart(t, config, locale)}
     </div>
     <a class="hero-scroll-cue" href="#stage" aria-label="${t('exploreGriffin')}">
       <span class="scroll-line" aria-hidden="true"></span>
@@ -102,7 +102,7 @@ export const renderLandingPage = ({
     showcase.entries.find((entry) => entry.entryName === 'griffin_boss') || showcase.entries[0];
   const body = `
   <main id="main" class="world-landing">
-    ${renderHero(t)}
+    ${renderHero(t, config, locale)}
     ${renderEnginesSection(t, locale)}
     ${renderDomainsSection(t, counts, locale)}
     ${renderComparisonSection(t)}

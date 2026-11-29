@@ -7,6 +7,7 @@
   "qsTabCli": "CLI",
   "qsTabAgent": "Coding Agent",
   "qsCliLabel": "ashfox-cli · shell",
+  "qsInstallGuide": "Install guide",
   "qsCopyCli": "Copy commands",
   "qsCliHint": "Node.js 24+ · Zero cloud API keys · Byte-stable outputs",
   "qsCliSuccess": "CLI quickstart commands copied.",

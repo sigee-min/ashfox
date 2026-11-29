@@ -32,7 +32,8 @@ const test = async () => {
   const cliCopyBtn = q('[data-copy-cli]');
   cliCopyBtn.click();
   await until(() => cliCopyBtn.dataset.copied === 'true', 'CLI quickstart copy did not succeed');
-  check(copiedText.includes('ashfox init assets') && copiedText.includes('--sdk three --bindings ts'), 'Wrong CLI commands copied');
+  check(copiedText.includes('npm install --save-dev') && copiedText.includes('ashfox init assets') && copiedText.includes('--sdk three --bindings ts'), 'Wrong CLI commands copied');
+  check(q('[data-engine-panel="three"] [data-engine-code]')?.textContent.includes('runtime.update(dt)'), 'Three.js snippet missing runtime.update(dt)');
   agentTab.click();
   check(agentTab.getAttribute('aria-selected') === 'true' && cliPanel.hidden && !agentPanel.hidden, 'Agent quickstart tab did not activate');
   const feedback = q('[data-copy-feedback]');
