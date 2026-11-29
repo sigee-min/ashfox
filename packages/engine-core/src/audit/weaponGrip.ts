@@ -134,6 +134,8 @@ const buildChannelLookup = (clip: AnimationClip | null): ReadonlyMap<string, Tra
 
 const IDENTITY_POSE: PosedTransform = { pos: [0, 0, 0], quat: IDENTITY_QUAT, scale: [1, 1, 1] };
 
+const nodeOrigin = (node: SceneNode): Vec3 => add3(node.transform.pivot, node.transform.position);
+
 const resolveBoneWorld = (
   id: string,
   nodes: Readonly<Record<string, SceneNode>>,
@@ -152,8 +154,8 @@ const resolveBoneWorld = (
     ? resolveBoneWorld(parentNode.id, nodes, chMap, t, world, visiting)
     : IDENTITY_POSE;
   const restLocalPos = parentNode
-    ? sub3(node.transform.pivot, parentNode.transform.pivot)
-    : node.transform.pivot;
+    ? sub3(nodeOrigin(node), nodeOrigin(parentNode))
+    : nodeOrigin(node);
   const lPos = sampleComposedVec(chMap.get(`${id}:position`), t, restLocalPos);
   const lQuat = sampleQuatChannel(chMap.get(`${id}:rotation`), t, node.transform.rotation);
   const lScale = sampleComposedVec(chMap.get(`${id}:scale`), t, node.transform.scale);
@@ -181,6 +183,26 @@ const poseBonesAt = (
   return world;
 };
 
+const safeRatio = (posed: number, rest: number): number =>
+  Math.abs(rest) <= 1e-6 ? 1 : posed / rest;
+
+const transformBasisAxis = (
+  axis: Vec3,
+  half: number,
+  invR: Quat,
+  relScale: Vec3,
+  posedQ: Quat,
+): { readonly dir: Vec3; readonly half: number } => {
+  const localVec = mul3(
+    rotateVec(invR, [axis[0] * half, axis[1] * half, axis[2] * half]),
+    relScale,
+  );
+  const worldVec = rotateVec(posedQ, localVec);
+  const len = Math.hypot(worldVec[0], worldVec[1], worldVec[2]);
+  if (len <= 1e-6) return { dir: axis, half: 0 };
+  return { dir: [worldVec[0] / len, worldVec[1] / len, worldVec[2] / len], half: len };
+};
+
 const transformObb = (
   obb: AuditObb,
   restWorld: ReadonlyMap<string, PosedTransform>,
@@ -191,13 +213,22 @@ const transformObb = (
   const pw = posedWorld.get(obb.parentId);
   if (!rw || !pw) return obb;
   const invR = conjugateQuat(rw.quat);
-  const localCenter = rotateVec(invR, sub3(obb.center, rw.pos));
+  const relScale: Vec3 = [
+    safeRatio(pw.scale[0], rw.scale[0]),
+    safeRatio(pw.scale[1], rw.scale[1]),
+    safeRatio(pw.scale[2], rw.scale[2]),
+  ];
+  const localCenter = mul3(rotateVec(invR, sub3(obb.center, rw.pos)), relScale);
+  const ax = transformBasisAxis(obb.ax, obb.half[0], invR, relScale, pw.quat);
+  const ay = transformBasisAxis(obb.ay, obb.half[1], invR, relScale, pw.quat);
+  const az = transformBasisAxis(obb.az, obb.half[2], invR, relScale, pw.quat);
   return {
     ...obb,
     center: add3(pw.pos, rotateVec(pw.quat, localCenter)),
-    ax: rotateVec(pw.quat, rotateVec(invR, obb.ax)),
-    ay: rotateVec(pw.quat, rotateVec(invR, obb.ay)),
-    az: rotateVec(pw.quat, rotateVec(invR, obb.az)),
+    half: [ax.half, ay.half, az.half],
+    ax: ax.dir,
+    ay: ay.dir,
+    az: az.dir,
   };
 };
 
@@ -259,20 +290,17 @@ const checkHandleAndHandAlignment = (
   const { bone } = socket;
   const weaponSolids = solids.filter((s) => boneIsOrDescendsFrom(s.parentId, bone.id, boneParents));
   if (weaponSolids.length === 0) return null;
+  const socketPos = restWorld.get(bone.id)?.pos ?? bone.transform.pivot;
   const handleSolids = weaponSolids.filter((s) => HANDLE_PART_RE.test(s.nodeId));
   const targetSolids = handleSolids.length > 0 ? handleSolids : weaponSolids;
-  const minHandleDist = Math.min(
-    ...targetSolids.map((s) => pointDistanceToObb(bone.transform.pivot, s)),
-  );
+  const minHandleDist = Math.min(...targetSolids.map((s) => pointDistanceToObb(socketPos, s)));
   if (minHandleDist > 0.35) {
     return `${bone.id}: grip origin is ${minHandleDist.toFixed(2)}u from handle solid (max 0.35u).`;
   }
   const handOwner = resolveHandOwnerId(bone, nodes, solids);
   if (handOwner !== null) {
     const handSolids = solids.filter((s) => s.parentId === handOwner);
-    const minHandDist = Math.min(
-      ...handSolids.map((s) => pointDistanceToObb(bone.transform.pivot, s)),
-    );
+    const minHandDist = Math.min(...handSolids.map((s) => pointDistanceToObb(socketPos, s)));
     if (minHandDist > 0.75) {
       return `${bone.id}: socket origin is ${minHandDist.toFixed(2)}u from hand solid "${handOwner}" (max 0.75u).`;
     }

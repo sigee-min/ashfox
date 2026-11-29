@@ -248,6 +248,85 @@ assert.equal(
   true,
 );
 
+// 5d. Animated weapon scale expanding OBB into core body fails handheld_grip_alignment
+const compiledValid = compileDirectoryWorkspace(
+  workspaceConfig(),
+  [{ path: 'assets/models/main.ashfox', source: makeBipedModel({ weaponBlock: validWeapon }) }],
+  virtualLibs,
+);
+assert.equal(compiledValid.ok, true);
+if (compiledValid.ok && compiledValid.products[0]?.kind === 'model') {
+  const prod = compiledValid.products[0];
+  const weaponBoneId = prod.telemetry?.sockets?.[0]?.boneId;
+  const rootBone = Object.values(prod.model.scene.nodes).find(
+    (n): n is Extract<typeof n, { kind: 'bone' }> => n.kind === 'bone' && n.parentId === null,
+  );
+  assert.ok(weaponBoneId && rootBone);
+  const scaledModel = {
+    ...prod.model,
+    animations: {
+      scale_clip: {
+        id: 'scale_clip',
+        name: 'scale_clip',
+        durationSeconds: 1,
+        loop: 'loop' as const,
+        fps: 24,
+        channels: {
+          scale_ch: {
+            id: 'scale_ch',
+            targetNodeId: weaponBoneId,
+            property: 'scale' as const,
+            keys: [
+              {
+                id: 'k0',
+                timeSeconds: 0,
+                value: [1, 1, 1] as const,
+                interpolation: 'linear' as const,
+              },
+              {
+                id: 'k1',
+                timeSeconds: 0.5,
+                value: [8, 8, 8] as const,
+                interpolation: 'linear' as const,
+              },
+              {
+                id: 'k2',
+                timeSeconds: 1,
+                value: [1, 1, 1] as const,
+                interpolation: 'linear' as const,
+              },
+            ],
+          },
+        },
+        triggers: {},
+        cues: [],
+      },
+    },
+  };
+  const scaledGate = evaluateAssetQuality({
+    model: scaledModel,
+    telemetry: prod.telemetry,
+  }).hardGates.find((g) => g.id === 'handheld_grip_alignment');
+  assert.equal(scaledGate?.passed, false, scaledGate?.message);
+
+  // 5e. Socket under rotated rest-pose ancestor uses rest-world position (not untransformed bind pivot)
+  const rotatedRootScene = {
+    ...prod.model.scene,
+    nodes: {
+      ...prod.model.scene.nodes,
+      [rootBone.id]: {
+        ...rootBone,
+        transform: { ...rootBone.transform, rotation: [0, 0, 90] as const },
+      },
+    },
+  };
+  const rotatedGate = evaluateAssetQuality({
+    model: { ...prod.model, scene: rotatedRootScene },
+    telemetry: prod.telemetry,
+  }).hardGates.find((g) => g.id === 'handheld_grip_alignment');
+  assert.equal(rotatedGate?.passed, true, rotatedGate?.message);
+}
+
 // 6. All armed showcase models pass handheld_grip_alignment
 const showcaseTargets = [
   'chibi_ranger',
