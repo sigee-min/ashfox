@@ -1,0 +1,21 @@
+ashfox 1
+sound undead_horde {
+  import "std/sound/creature/zombie" as zom_kit;
+
+  profile = creature;
+  duration = 1.65s;
+  seed = 8106;
+  space { preset = small_chamber; mix = 20%; }
+
+  seq pack_call {
+    start = 20ms;
+    step bed { voice = zom_kit.horde_ambience; at = 0ms; duration = 1.6s; gain = 0.68; vary_gain = 92%..108%; }
+    step groan { voice = zom_kit.zombie_groan; at = 180ms; duration = 620ms; vary_pitch = -45cents..45cents; }
+    step bite { voice = zom_kit.zombie_bite; at = 420ms; duration = 260ms; vary_pitch = -50cents..50cents; }
+    step roar { voice = zom_kit.zombie_roar; at = 620ms; duration = 760ms; vary_pitch = -40cents..40cents; }
+  }
+
+  variants { base = 42; alternate = 43; }
+  loop { at = 0.25s..1.4s; xfade = 70ms; }
+  master { gain = 2.5db; target = -13lufs; peak = -1.5db; punch = 22%; warmth = 24%; air = 8%; glue = 20%; limit = true; }
+}

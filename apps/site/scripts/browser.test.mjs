@@ -188,7 +188,7 @@ const test = async () => {
   const check = (v, m) => { if(!v) throw Error(m); };
   const catalogData = await (await fetch('/media/catalog/catalog.json')).json();
   const total = catalogData.length;
-  check(total >= 93, \`Expected at least 93 catalog entries, got \${total}\`);
+  check(total >= 109, \`Expected at least 109 catalog entries, got \${total}\`);
   const domainCounts = Object.entries(
     catalogData.reduce((acc, item) => ((acc[item.domain] = (acc[item.domain] || 0) + 1), acc), {}),
   );

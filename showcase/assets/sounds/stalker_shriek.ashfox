@@ -1,0 +1,23 @@
+ashfox 1
+sound stalker_shriek {
+  import "std/sound/creature/infected_adv" as adv_kit;
+
+  profile = creature;
+  duration = 1.18s;
+  seed = 8105;
+  space { preset = cavern; mix = 22%; }
+
+  seq ambush {
+    start = 12ms;
+    step lunge { voice = adv_kit.pouncer_lunge; at = 0ms; duration = 260ms; vary_gain = 92%..108%; }
+    step screech { voice = adv_kit.pouncer_screech; at = 30ms; duration = 480ms; vary_pitch = -45cents..45cents; }
+    step slam { voice = adv_kit.brute_impact; at = 220ms; duration = 380ms; gain = 0.78; vary_pitch = -35cents..35cents; }
+    step shriek { voice = adv_kit.sprinter_shriek; at = 360ms; duration = 500ms; gain = 0.76; vary_pitch = -40cents..40cents; }
+    step bellow { voice = adv_kit.brute_bellow; at = 460ms; duration = 620ms; gain = 0.72; vary_pitch = -30cents..30cents; }
+    step spore { voice = adv_kit.spore_rupture; at = 260ms; duration = 320ms; gain = 0.64; vary_pitch = -50cents..50cents; }
+  }
+
+  variants { base = 42; alternate = 43; }
+  playback = oneshot;
+  master { gain = 2.5db; target = -13lufs; peak = -1.5db; punch = 30%; warmth = 22%; air = 8%; glue = 20%; limit = true; }
+}

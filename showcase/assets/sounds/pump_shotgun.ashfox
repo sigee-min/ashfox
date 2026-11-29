@@ -1,0 +1,23 @@
+ashfox 1
+sound pump_shotgun {
+  import "std/sound/weapon/shotgun" as sg_kit;
+
+  profile = impact;
+  duration = 1.08s;
+  seed = 8116;
+  space { preset = stone_hall; mix = 18%; }
+
+  seq blast_and_pump {
+    start = 8ms;
+    step crack { voice = sg_kit.pellet_crack; at = 0ms; duration = 190ms; vary_gain = 94%..106%; }
+    step boom { voice = sg_kit.shotgun_boom; at = 0ms; duration = 360ms; vary_pitch = -30cents..30cents; }
+    step tail { voice = sg_kit.room_tail; at = 20ms; duration = 540ms; vary_gain = 90%..110%; }
+    step rack_back { voice = sg_kit.pump_back; at = 460ms; duration = 160ms; vary_pitch = -35cents..35cents; }
+    step load { voice = sg_kit.shell_load; at = 640ms; duration = 160ms; gain = 0.78; vary_pitch = -35cents..35cents; }
+    step rack_fwd { voice = sg_kit.pump_forward; at = 810ms; duration = 170ms; vary_pitch = -30cents..30cents; }
+  }
+
+  variants { base = 42; alternate = 43; }
+  playback = oneshot;
+  master { gain = 3db; target = -12lufs; peak = -1.5db; punch = 44%; warmth = 18%; air = 10%; glue = 16%; limit = true; }
+}
