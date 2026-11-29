@@ -1,0 +1,33 @@
+ashfox 1
+vfx glacial_squall {
+  import "std/vfx/element/ice" as ice;
+  import "std/vfx/weather/snow_gust" as snow;
+
+  duration = 0.90s;
+  fps = 30;
+  loop = once;
+  palette = ice.GlacialBlue;
+
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+  preview peak { time = 0.28s; background = dark; azimuth = 35; elevation = 22; width = 640; height = 480; }
+
+  element ice_crown : ice.ice_crown {
+    at = 0s..0.60s;
+  }
+
+  element drift_ribbon : snow.drift_ribbon {
+    at = 0.02s..0.82s;
+    scale = 0.4 -> 1.12 ease_out -> 0;
+    alpha = 0.5 -> 0.85 -> 0;
+  }
+
+  emitter ice_shards : ice.ice_shards {
+    at = 0.02s..0.52s;
+    count = 22;
+  }
+
+  emitter snow_flakes : snow.flakes {
+    at = 0.04s..0.65s;
+    count = 24;
+  }
+}

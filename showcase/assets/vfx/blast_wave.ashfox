@@ -1,0 +1,31 @@
+ashfox 1
+vfx blast_wave {
+  import "std/vfx/hazard/explosion" as exp;
+  import "std/vfx/impact/shockwave" as sw;
+
+  duration = 0.85s;
+  fps = 30;
+  loop = once;
+  palette = exp.FuelFireball;
+
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+  preview peak { time = 0.24s; background = dark; azimuth = 34; elevation = 26; width = 640; height = 480; }
+
+  element blast_dome : exp.blast_dome {
+    at = 0s..0.64s;
+  }
+
+  element wave_ring : sw.wave_ring {
+    at = 0.02s..0.68s;
+  }
+
+  emitter shrapnel_burst : exp.shrapnel_burst {
+    at = 0s..0.46s;
+    count = 26;
+  }
+
+  emitter debris : sw.debris {
+    at = 0.04s..0.48s;
+    count = 18;
+  }
+}

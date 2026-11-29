@@ -1,0 +1,65 @@
+ashfox 1
+sprite acid_splatter {
+  import "std/sprite/decal/biohazard" as bio;
+
+  profile = decal;
+  canvas = (32px, 32px);
+  palette {
+    foam_hi = #e8ffd1;
+    foam_mid = #a8f06a;
+    acid_rim = #68b842cc;
+    drop_fade = #4c8c3888;
+    mist_dot = #8de35266;
+  }
+
+  ellipse acid_pool {
+    cx = 15.5px; cy = 16.5px; rx = 9.5px; ry = 8px;
+    material = bio.acid_caustic;
+    shade { form = round; light = top_left; contrast = 2; }
+    pattern blotch { scale = 4px; density = 0.34; seed = 13; to_material = bio.scorch_char; }
+    feather = 3px;
+    alpha = 0.9;
+  }
+  part acid_lobe_nw {
+    mask = bio.blood_splatter;
+    material = bio.acid_caustic;
+    at = (5px, 7px);
+    shade { form = round; light = top_left; contrast = 2; }
+    feather = 2px;
+    alpha = 0.88;
+  }
+  part acid_lobe {
+    mask = bio.acid_stain;
+    material = bio.acid_caustic;
+    at = (14px, 13px);
+    shade { form = round; light = top_left; contrast = 2; specular = 1; }
+    feather = 2px;
+    alpha = 0.92;
+  }
+  ellipse bile_core {
+    cx = 15.5px; cy = 15.5px; rx = 5.5px; ry = 4.5px;
+    material = bio.bile_glow;
+    shade { form = round; light = top_left; contrast = 2; specular = 2; }
+    feather = 2px;
+  }
+  stamp bubbles_tl {
+    stamp = bio.acid_bubbles;
+    at = (12px, 13px);
+    flip = none;
+    colors { h = foam_hi; b = foam_mid; }
+  }
+  stamp drops_br {
+    stamp = bio.splatter_drops;
+    at = (21px, 21px);
+    flip = none;
+    colors { d = drop_fade; c = acid_rim; }
+  }
+  paint micro_mist {
+    at = (7px, 10px);
+    rows = [
+      "m.",
+      ".m"
+    ];
+    colors { m = mist_dot; }
+  }
+}

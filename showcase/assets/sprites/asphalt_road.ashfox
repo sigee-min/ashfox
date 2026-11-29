@@ -1,0 +1,36 @@
+ashfox 1
+sprite asphalt_road {
+  import "std/sprite/tile/urban" as urb;
+
+  profile = tile;
+  canvas = (32px, 32px);
+  palette {}
+
+  fill road_bed {
+    material = urb.asphalt;
+    pattern blotch { scale = 5px; density = 0.34; seed = 41; to_material = urb.concrete_weathered; }
+    grain clustered { amount = 1; seed = 19; }
+  }
+  pattern aggregate_speck {
+    material = urb.asphalt;
+    pattern dither { mode = cluster; density = 0.18; seed = 67; to_material = urb.grate_dark; }
+    clip = canvas;
+  }
+  pattern tar_cracks {
+    material = urb.grate_dark;
+    pattern crack { count = 5; seed = 89; crack_material = urb.grate_dark; }
+    clip = canvas;
+  }
+  rect center_dash_top {
+    x = 14px; y = 3px; width = 4px; height = 10px;
+    material = urb.road_line;
+    shade { form = bevel; light = top_left; contrast = 1; axis = [(14px, 3px), (17px, 12px)]; }
+    grain soft { amount = 1; seed = 11; }
+  }
+  rect center_dash_bot {
+    x = 14px; y = 19px; width = 4px; height = 10px;
+    material = urb.road_line;
+    shade { form = bevel; light = top_left; contrast = 1; axis = [(14px, 19px), (17px, 28px)]; }
+    grain soft { amount = 1; seed = 13; }
+  }
+}

@@ -1,0 +1,62 @@
+ashfox 1
+sprite heater_shield {
+  import "std/sprite/item/equipment" as eq;
+
+  profile = item;
+  canvas = (32px, 32px);
+  palette {
+    boss_hi = #fff2bd;
+    boss_mid = #e0ac3f;
+    boss_dark = #6e4f28;
+    gem_spark = #b8ffd6;
+  }
+
+  polygon shield_rim {
+    points = [(5px, 4px), (26px, 4px), (26px, 16px), (16px, 28px), (5px, 16px)];
+    material = eq.gilded_trim;
+    shade { form = bevel; light = top_left; contrast = 2; specular = 2; axis = [(5px, 4px), (26px, 27px)]; }
+  }
+  polygon shield_plate {
+    points = [(7px, 6px), (24px, 6px), (24px, 15px), (16px, 25px), (7px, 15px)];
+    material = eq.cobalt_alloy;
+    shade { form = bevel; light = top_left; contrast = 2; specular = 1; axis = [(8px, 6px), (23px, 24px)]; }
+    pattern gradient { axis = y; to_material = eq.plate_steel; dither = false; seed = 9; }
+    grain directional { axis = vertical; amount = 1; seed = 23; }
+  }
+  rect center_bar_v {
+    x = 14px; y = 7px; width = 3px; height = 16px;
+    material = eq.plate_steel;
+    shade { form = cylinder; light = top_left; contrast = 2; axis = [(14px, 7px), (16px, 7px)]; }
+  }
+  rect center_bar_h {
+    x = 8px; y = 12px; width = 15px; height = 3px;
+    material = eq.plate_steel;
+    shade { form = cylinder; light = top_left; contrast = 2; axis = [(8px, 12px), (8px, 14px)]; }
+  }
+  ellipse boss_jewel {
+    cx = 15.5px; cy = 13.5px; rx = 3.5px; ry = 3.5px;
+    material = eq.emerald_inlay;
+    shade { form = facet; light = top_left; contrast = 3; specular = 2; }
+  }
+  stamp corner_boss_tl {
+    stamp = eq.shield_boss;
+    at = (8px, 7px);
+    flip = none;
+    colors { h = boss_hi; b = boss_mid; s = boss_dark; }
+  }
+  stamp corner_boss_tr {
+    stamp = eq.shield_boss;
+    at = (20px, 7px);
+    flip = x;
+    colors { h = boss_hi; b = boss_mid; s = boss_dark; }
+  }
+  paint gem_shine {
+    at = (14px, 11px);
+    rows = [
+      "gg",
+      "g."
+    ];
+    colors { g = gem_spark; }
+  }
+  outline edge { mode = sel_out; strength = 2; inner_rim = true; }
+}

@@ -1,0 +1,33 @@
+ashfox 1
+vfx supply_beacon {
+  import "std/vfx/coop/outline_pulse" as coop;
+  import "std/vfx/rpg/drop_sparkle" as drop;
+
+  duration = 1.10s;
+  fps = 24;
+  loop = loop;
+  palette = coop.SupplyEmerald;
+
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+  preview peak { time = 0.55s; background = dark; azimuth = 34; elevation = 24; width = 640; height = 480; }
+
+  element pulse_ring : coop.base_pulse_ring {
+    at = 0s..1.10s;
+  }
+
+  element loot_beam : drop.loot_column {
+    at = 0s..1.10s;
+  }
+
+  element glint_star : drop.glint_star {
+    at = 0s..1.10s;
+    position = (0u, 12u, 0u);
+    scale = 0.72 -> 1.18 -> 0.72;
+    alpha = 0.45 -> 0.95 -> 0.45;
+  }
+
+  emitter beacon_motes : drop.loot_motes {
+    at = 0s..0.88s;
+    count = 18;
+  }
+}

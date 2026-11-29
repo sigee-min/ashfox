@@ -16,8 +16,8 @@ module dust {
 
   export palette AshPlume {
     core = #f2f5fa;
-    mid = #8e9bb0;
-    edge = #4b5463;
+    mid = #6c8ec4;
+    edge = #3b4861;
     smoke = #2d323b;
   }
 

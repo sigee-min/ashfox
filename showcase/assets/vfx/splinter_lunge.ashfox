@@ -1,0 +1,34 @@
+ashfox 1
+vfx splinter_lunge {
+  import "std/vfx/melee/thrust" as thrust;
+  import "std/vfx/impact/splinter" as spl;
+
+  duration = 0.65s;
+  fps = 30;
+  loop = once;
+  palette = spl.TimberChips;
+
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+  preview peak { time = 0.22s; background = dark; azimuth = 42; elevation = 20; width = 640; height = 480; }
+
+  element lance_beam : thrust.lance_beam {
+    at = 0.02s..0.46s;
+    points = [(0u, 4u, -22u), (0u, 4u, -11u), (0u, 4u, 0u)];
+  }
+
+  element impact_flash : spl.impact_flash {
+    at = 0.10s..0.38s;
+    position = (0u, 4u, 0u);
+    rotation = (90deg, 0deg, 0deg);
+  }
+
+  emitter lance_sparks : thrust.lance_sparks {
+    at = 0.04s..0.40s;
+    count = 20;
+  }
+
+  emitter wood_shards : spl.wood_shards {
+    at = 0.10s..0.38s;
+    count = 22;
+  }
+}

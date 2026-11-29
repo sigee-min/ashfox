@@ -7,7 +7,7 @@
     {
       "input": "library/std",
       "ok": true,
-      "sourceHash": "e8ad707752fbe6c8a5cfb4ec312eb89aa600cf9d3903a5ca7c2c767858d30381",
+      "sourceHash": "42be174e95660e2ebabd78adf60780c8abede46dc4285ade061b42d983fc15ed",
       "modules": [
         {
           "path": "library/std/core/hook/combat.ashfox",
@@ -2738,7 +2738,7 @@
         {
           "path": "library/std/vfx/element/arcane.ashfox",
           "specifier": "std/vfx/element/arcane",
-          "sha256": "f9c408928a7a04659fb97862f24fd8c76e296b326e7a74aeb1f0a39db03e5bb3",
+          "sha256": "fa92ef7cf7d98754ff19c77f431d0cc79ef71323df188acafc216229b6970346",
           "exports": [
             "ArcanePulse",
             "ArcaneViolet",
@@ -2820,7 +2820,7 @@
         {
           "path": "library/std/vfx/element/lightning.ashfox",
           "specifier": "std/vfx/element/lightning",
-          "sha256": "df9f38effcd85091d675215caf7cfab092680ad39fe1dd7dc9cab9227cd1dcf1",
+          "sha256": "9c0495f07a77a83c9eddc80eb9214ca8b14d4e11e1a4c59cb845773b9aaf3119",
           "exports": [
             "GoldenBolt",
             "LightningBolt",
@@ -2904,7 +2904,7 @@
         {
           "path": "library/std/vfx/impact/burst.ashfox",
           "specifier": "std/vfx/impact/burst",
-          "sha256": "1f64094f6024231e9745404cb82dcc07e041e557dd901d2ae4cec1b08dbc3676",
+          "sha256": "ba6a17c7a44998b7c7e210146a1c18df65a6fd8987233757b9ae85a07ba1e19c",
           "exports": [
             "ImpactBurst",
             "ShatterBurst",
@@ -2924,7 +2924,7 @@
         {
           "path": "library/std/vfx/impact/dust.ashfox",
           "specifier": "std/vfx/impact/dust",
-          "sha256": "15f32347f1b273d27c4d6481833938c2b65a921936a3ad9a5546e33831efab20",
+          "sha256": "21c66e6165f48fc776a06cd94d36ad816664b02b70d878ff899337abcfd9f662",
           "exports": [
             "AshPlume",
             "DesertDust",
@@ -2981,7 +2981,7 @@
         {
           "path": "library/std/vfx/impact/splinter.ashfox",
           "specifier": "std/vfx/impact/splinter",
-          "sha256": "62f038f920395efcdc08c47a47f43e889c4af80df6e43732e14d8585660d26af",
+          "sha256": "ac83096a9a06d34d8908222b7a1d146679e49e707f2dd89d26ccde5a25bf36b4",
           "exports": [
             "StoneChips",
             "TimberChips",
@@ -3302,7 +3302,7 @@
         {
           "path": "library/std/vfx/weapon/shell_eject.ashfox",
           "specifier": "std/vfx/weapon/shell_eject",
-          "sha256": "a2ef24c4e5fe2216133f0d7b7e531ed4ee08ed40f4b7953d1264e02e04b7f306",
+          "sha256": "c381e45329af78ceda0d5cdff6151cd317cb516bdb841659b30ada7bf29e67da",
           "exports": [
             "BrassCasing",
             "ShellEject",
@@ -3420,7 +3420,7 @@
         {
           "path": "library/std/vfx/weather/snow_gust.ashfox",
           "specifier": "std/vfx/weather/snow_gust",
-          "sha256": "7d1bbcf9a767e73a2a6f3e744966f828b7d5445b701c617f78d430cbbe35d100",
+          "sha256": "3455d1e93bae8aca961c85536bfdb15d504edbcf8bb7925e83ddab47efd6a182",
           "exports": [
             "AshFlurry",
             "FrostSnow",

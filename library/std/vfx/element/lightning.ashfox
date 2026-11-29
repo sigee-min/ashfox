@@ -23,7 +23,7 @@ module lightning {
 
   export palette GoldenBolt {
     core = #fffef0;
-    mid = #ffd038;
+    mid = #f5c22c;
     edge = #bd7813;
     smoke = #3d3326;
   }

@@ -1,0 +1,50 @@
+ashfox 1
+sprite blast_scorch {
+  import "std/sprite/decal/impact" as imp;
+
+  profile = decal;
+  canvas = (32px, 32px);
+  palette {
+    plasma_core = #9af0ff;
+    ember_fade = #d4652fb3;
+    ash_edge = #766c6866;
+  }
+
+  ellipse soot_plume {
+    cx = 15.5px; cy = 15.5px; rx = 11.5px; ry = 10.5px;
+    material = imp.scorch_soot;
+    shade { form = round; light = top_left; contrast = 2; }
+    pattern blotch { scale = 4px; density = 0.42; seed = 29; to_material = imp.crater_ash; }
+    grain clustered { amount = 1; seed = 41; }
+    feather = 4px;
+    alpha = 0.94;
+  }
+  part crater_ring {
+    mask = imp.blast_ring;
+    material = imp.crater_ash;
+    at = (11px, 12px);
+    shade { form = bevel; light = top_left; contrast = 2; axis = [(0px, 0px), (9px, 6px)]; }
+    feather = 1.5px;
+    alpha = 0.88;
+  }
+  ellipse ember_pit {
+    cx = 15.5px; cy = 15.5px; rx = 5px; ry = 4.5px;
+    material = imp.ember_crust;
+    shade { form = round; light = top_left; contrast = 2; specular = 2; }
+    feather = 2px;
+  }
+  stamp core_burn {
+    stamp = imp.radial_scorch;
+    at = (13px, 13px);
+    flip = none;
+    colors { c = plasma_core; s = ember_fade; }
+  }
+  paint ash_wisp {
+    at = (7px, 12px);
+    rows = [
+      "a.",
+      ".a"
+    ];
+    colors { a = ash_edge; }
+  }
+}

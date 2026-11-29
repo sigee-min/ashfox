@@ -16,8 +16,8 @@ module burst {
 
   export palette ShatterBurst {
     core = #f0f9ff;
-    mid = #8cd3eb;
-    edge = #3d7599;
+    mid = #6bcdf0;
+    edge = #32698f;
     smoke = #283645;
   }
 

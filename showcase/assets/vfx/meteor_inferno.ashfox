@@ -1,0 +1,31 @@
+ashfox 1
+vfx meteor_inferno {
+  import "std/vfx/rpg/skill_nova" as nova;
+  import "std/vfx/hazard/incendiary" as inc;
+
+  duration = 1.05s;
+  fps = 30;
+  loop = once;
+  palette = nova.MeteorCrimson;
+
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+  preview peak { time = 0.42s; background = dark; azimuth = 36; elevation = 24; width = 640; height = 480; }
+
+  element meteor_streak : nova.meteor_streak {
+    at = 0s..0.40s;
+  }
+
+  element flame_pool : inc.flame_pool {
+    at = 0.24s..0.96s;
+  }
+
+  emitter meteor_debris : nova.meteor_debris {
+    at = 0.24s..0.72s;
+    count = 26;
+  }
+
+  emitter fire_tongues : inc.fire_tongues {
+    at = 0.28s..0.78s;
+    count = 22;
+  }
+}

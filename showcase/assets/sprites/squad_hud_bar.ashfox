@@ -1,0 +1,65 @@
+ashfox 1
+sprite squad_hud_bar {
+  import "std/sprite/ui/bar" as bar;
+  import "std/sprite/ui/coop_hud" as coop;
+
+  profile = hud_bar;
+  canvas = (32px, 32px);
+  palette {
+    pip_hi = #fff4d6;
+    pip_lo = #705828;
+    badge_cross = #e4ecf5;
+    status_ring = #4ec473;
+    status_core = #d6ffdf;
+  }
+
+  rect outer_frame {
+    x = 2px; y = 8px; width = 28px; height = 16px;
+    material = bar.frame_steel;
+    shade { form = bevel; light = top_left; contrast = 2; specular = 1; axis = [(2px, 8px), (29px, 23px)]; }
+  }
+  rect inner_well {
+    x = 4px; y = 10px; width = 24px; height = 12px;
+    material = coop.squad_well;
+    shade { form = flat; light = top_left; contrast = 0; }
+  }
+  rect health_fill {
+    x = 11px; y = 11px; width = 16px; height = 5px;
+    material = bar.health_ruby;
+    shade { form = round; light = top; contrast = 2; specular = 1; }
+    pattern gradient { axis = x; to_material = coop.caution_amber; dither = false; seed = 3; }
+  }
+  rect shield_fill {
+    x = 11px; y = 17px; width = 16px; height = 4px;
+    material = bar.shield_cyan;
+    shade { form = round; light = top; contrast = 2; specular = 1; }
+  }
+  stamp tick_a {
+    stamp = bar.tick_notch;
+    at = (16px, 11px);
+    flip = none;
+    colors { h = pip_hi; s = pip_lo; }
+  }
+  stamp tick_b {
+    stamp = bar.tick_notch;
+    at = (21px, 11px);
+    flip = none;
+    colors { h = pip_hi; s = pip_lo; }
+  }
+  stamp squad_pip {
+    stamp = coop.status_pip;
+    at = (6px, 18px);
+    flip = none;
+    colors { o = status_ring; c = status_core; }
+  }
+  paint med_pip {
+    at = (6px, 12px);
+    rows = [
+      ".c.",
+      "ccc",
+      ".c."
+    ];
+    colors { c = badge_cross; }
+  }
+  outline edge { mode = sel_out; strength = 2; inner_rim = true; }
+}

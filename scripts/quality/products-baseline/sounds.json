@@ -7,7 +7,7 @@
     {
       "input": "showcase/.ashfoxworkspace",
       "ok": true,
-      "sourceHash": "sha256:6f4bc7d0a3abc0a886b361768aadee598721cc56e95b377dc0e71e60defe25ef",
+      "sourceHash": "sha256:ac0bd2110fbe6341d65455195a2758bf88d3396bdd3e0ae9992e8d9ba965130c",
       "products": [
         {
           "entry": "sounds/claw_hit",

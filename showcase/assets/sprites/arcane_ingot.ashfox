@@ -1,0 +1,48 @@
+ashfox 1
+sprite arcane_ingot {
+  import "std/sprite/item/resource" as res;
+
+  profile = item;
+  canvas = (32px, 32px);
+  palette {
+    spark_cyan = #c9fbff;
+    spark_white = #ffffff;
+  }
+
+  polygon crystal_spire_l {
+    points = [(7px, 13px), (11px, 5px), (15px, 12px), (12px, 18px)];
+    material = res.amethyst_gem;
+    shade { form = facet; light = top_left; contrast = 3; specular = 2; }
+  }
+  polygon crystal_spire_r {
+    points = [(16px, 12px), (20px, 4px), (24px, 12px), (20px, 18px)];
+    material = res.crystal_core;
+    shade { form = facet; light = top_left; contrast = 3; specular = 2; }
+  }
+  polygon ingot_body {
+    points = [(5px, 18px), (11px, 13px), (26px, 13px), (27px, 22px), (22px, 26px), (6px, 26px)];
+    material = res.iron_ingot;
+    shade { form = bevel; light = top_left; contrast = 2; specular = 2; axis = [(6px, 14px), (26px, 25px)]; }
+    grain clustered { amount = 1; seed = 31; }
+  }
+  rect ingot_band {
+    x = 12px; y = 16px; width = 8px; height = 7px;
+    material = res.gold_ingot;
+    shade { form = bevel; light = top_left; contrast = 2; specular = 1; axis = [(12px, 16px), (19px, 22px)]; }
+  }
+  stamp glint_top {
+    stamp = res.facet_spark;
+    at = (18px, 6px);
+    flip = none;
+    colors { s = spark_cyan; }
+  }
+  paint bar_spec {
+    at = (9px, 15px);
+    rows = [
+      "ww",
+      "w."
+    ];
+    colors { w = spark_white; }
+  }
+  outline edge { mode = sel_out; strength = 2; inner_rim = true; }
+}

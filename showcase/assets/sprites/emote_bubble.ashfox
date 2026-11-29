@@ -1,0 +1,57 @@
+ashfox 1
+sprite emote_bubble {
+  import "std/sprite/ui/speech_bubble" as sb;
+
+  profile = icon;
+  canvas = (32px, 32px);
+  palette {
+    heart_hi = #ffd4df;
+    heart_base = #e85a71;
+    dot_hi = #f2b838;
+    dot_mid = #4ec2e8;
+    dot_lo = #5e6b7d;
+    tail_mid = #f0e8d5;
+    tail_lo = #8a7f72;
+  }
+
+  rect frame_outer {
+    x = 4px; y = 5px; width = 24px; height = 18px;
+    material = sb.bubble_border;
+    shade { form = bevel; light = top_left; contrast = 2; axis = [(4px, 5px), (27px, 22px)]; }
+  }
+  rect frame_gold {
+    x = 5px; y = 6px; width = 22px; height = 16px;
+    material = sb.bubble_gold_trim;
+    shade { form = bevel; light = top_left; contrast = 2; axis = [(5px, 6px), (26px, 21px)]; }
+  }
+  rect fill_cream {
+    x = 7px; y = 8px; width = 18px; height = 12px;
+    material = sb.bubble_cream;
+    shade { form = round; light = top_left; contrast = 1; }
+  }
+  part tail_wedge {
+    mask = sb.pointer_tail;
+    material = sb.bubble_cream;
+    at = (9px, 22px);
+    shade { form = bevel; light = top_left; contrast = 2; axis = [(0px, 0px), (5px, 4px)]; }
+  }
+  stamp heart_icon {
+    stamp = sb.emote_heart;
+    at = (9px, 11px);
+    flip = none;
+    colors { h = heart_hi; b = heart_base; }
+  }
+  stamp dots_row {
+    stamp = sb.typing_dots;
+    at = (15px, 13px);
+    flip = none;
+    colors { h = dot_hi; b = dot_mid; s = dot_lo; }
+  }
+  stamp tail_accent {
+    stamp = sb.tail_tip;
+    at = (10px, 23px);
+    flip = none;
+    colors { b = tail_mid; s = tail_lo; }
+  }
+  outline edge { mode = sel_out; strength = 2; inner_rim = true; }
+}

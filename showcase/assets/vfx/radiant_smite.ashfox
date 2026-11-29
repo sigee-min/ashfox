@@ -1,0 +1,31 @@
+ashfox 1
+vfx radiant_smite {
+  import "std/vfx/element/holy" as holy;
+  import "std/vfx/rpg/hit_crit" as crit;
+
+  duration = 0.75s;
+  fps = 30;
+  loop = once;
+  palette = holy.SolarRadiant;
+
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+  preview peak { time = 0.24s; background = dark; azimuth = 35; elevation = 24; width = 640; height = 480; }
+
+  element sanctum_beam : holy.sanctum_beam {
+    at = 0s..0.64s;
+  }
+
+  element crit_star : crit.crit_star {
+    at = 0.06s..0.52s;
+  }
+
+  element crit_slash : crit.crit_slash {
+    at = 0.08s..0.56s;
+    position = (0u, 4u, 0u);
+  }
+
+  emitter crit_sparks : crit.crit_sparks {
+    at = 0.06s..0.42s;
+    count = 24;
+  }
+}

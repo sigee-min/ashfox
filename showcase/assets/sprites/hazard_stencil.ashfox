@@ -1,0 +1,54 @@
+ashfox 1
+sprite hazard_stencil {
+  import "std/sprite/decal/signage" as sign;
+
+  profile = decal;
+  canvas = (32px, 32px);
+  palette {
+    chalk_wear = #d8dce3b3;
+    chalk_tint = #eef2f7cc;
+    red_scuff = #d9484e99;
+  }
+
+  rect stencil_plate {
+    x = 3px; y = 5px; width = 26px; height = 22px;
+    material = sign.stencil_slate;
+    shade { form = bevel; light = top_left; contrast = 2; axis = [(3px, 5px), (28px, 26px)]; }
+    pattern crack { count = 5; seed = 17; crack_material = sign.chalk_white; }
+    feather = 2px;
+    alpha = 0.92;
+  }
+  rect caution_band {
+    x = 5px; y = 7px; width = 22px; height = 4px;
+    material = sign.hazard_yellow;
+    shade { form = flat; light = top_left; contrast = 1; }
+    pattern stripe { axis = diag_pos; period = 4px; width = 2px; to_material = sign.stencil_slate; }
+    feather = 1px;
+  }
+  part dir_arrow {
+    mask = sign.saferoom_arrow;
+    material = sign.saferoom_amber;
+    at = (11px, 14px);
+    shade { form = bevel; light = top_left; contrast = 2; specular = 1; axis = [(0px, 0px), (9px, 6px)]; }
+  }
+  stamp corner_tl {
+    stamp = sign.stencil_corner;
+    at = (5px, 13px);
+    flip = none;
+    colors { s = chalk_wear; }
+  }
+  stamp tally {
+    stamp = sign.tally_marks;
+    at = (21px, 21px);
+    flip = none;
+    colors { w = chalk_tint; }
+  }
+  paint red_mark {
+    at = (6px, 22px);
+    rows = [
+      "rr",
+      "r."
+    ];
+    colors { r = red_scuff; }
+  }
+}

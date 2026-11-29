@@ -1,0 +1,36 @@
+ashfox 1
+vfx healing_conduit {
+  import "std/vfx/ambient/aura" as aura;
+  import "std/vfx/magic/heal_beam" as heal;
+
+  duration = 0.85s;
+  fps = 30;
+  loop = once;
+  palette = heal.VitalGreen;
+
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+  preview peak { time = 0.28s; background = dark; azimuth = 36; elevation = 24; width = 640; height = 480; }
+
+  element aura_halo : aura.aura_halo {
+    at = 0s..0.78s;
+    scale = 0.4 -> 1.08 ease_out -> 0;
+    alpha = 0.5 -> 0.92 -> 0;
+  }
+
+  element heal_ray : heal.beam_core {
+    at = 0.04s..0.78s;
+    start = (0u, 6u, 0u);
+    end = (0u, 6u, 26u);
+  }
+
+  emitter rising_wisps : aura.rising_wisps {
+    at = 0.04s..0.58s;
+    count = 16;
+  }
+
+  emitter heal_motes : heal.motes {
+    at = 0.06s..0.60s;
+    count = 18;
+    vortex { axis = (0, 0, 1); center = (0u, 6u, 13u); strength = 6; }
+  }
+}

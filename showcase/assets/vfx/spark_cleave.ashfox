@@ -1,0 +1,31 @@
+ashfox 1
+vfx spark_cleave {
+  import "std/vfx/melee/slash" as slash;
+  import "std/vfx/impact/burst" as burst;
+
+  duration = 0.65s;
+  fps = 30;
+  loop = once;
+  palette = slash.SteelArc;
+
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+  preview peak { time = 0.20s; background = dark; azimuth = 35; elevation = 24; width = 640; height = 480; }
+
+  element slash_arc : slash.slash_arc {
+    at = 0.04s..0.46s;
+  }
+
+  element burst_star : burst.burst_star {
+    at = 0.08s..0.42s;
+  }
+
+  emitter slash_sparks : slash.sparks {
+    at = 0.06s..0.42s;
+    count = 22;
+  }
+
+  emitter burst_sparks : burst.sparks {
+    at = 0.10s..0.46s;
+    count = 20;
+  }
+}
