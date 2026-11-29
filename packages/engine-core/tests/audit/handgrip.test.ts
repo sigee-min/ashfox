@@ -327,6 +327,18 @@ if (compiledValid.ok && compiledValid.products[0]?.kind === 'model') {
   assert.equal(rotatedGate?.passed, true, rotatedGate?.message);
 }
 
+// 5f. Linear-only rotation tracks without baked quaternions still catch torso collisions
+const linearPierceMotion = `
+  motion pierce_test for biped.BipedRig {
+    duration = 1.0s; fps = 24; loop = loop; rest_relative = true;
+    track right_arm.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.5s = (0deg, 0deg, -70deg) linear; key 1.0s = (0deg, 0deg, 0deg) linear; }
+  }
+`;
+assert.equal(
+  gateResult(makeBipedModel({ weaponBlock: longSword, motionBlock: linearPierceMotion })).passed,
+  false,
+);
+
 // 6. All armed showcase models pass handheld_grip_alignment
 const showcaseTargets = [
   'chibi_ranger',

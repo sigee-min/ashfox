@@ -120,7 +120,11 @@ const interpolateQuatKeys = (keys: TransformChannel['keys'], t: number): Quat =>
 const sampleQuatChannel = (ch: TransformChannel | undefined, t: number, restEuler: Vec3): Quat => {
   const restQ = quatFromEulerXyzDeg(restEuler);
   if (!ch || ch.keys.length === 0) return restQ;
-  return mulQuat(restQ, interpolateQuatKeys(ch.keys, t));
+  if (ch.keys.some((k) => k.quaternion !== undefined)) {
+    return mulQuat(restQ, interpolateQuatKeys(ch.keys, t));
+  }
+  const sampled = sampleComposedNumericTransformChannel(ch, t, { restValue: restEuler });
+  return sampled ? quatFromEulerXyzDeg([sampled[0], sampled[1], sampled[2]]) : restQ;
 };
 
 const buildChannelLookup = (clip: AnimationClip | null): ReadonlyMap<string, TransformChannel> => {
