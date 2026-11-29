@@ -1,4 +1,5 @@
 import { compareText } from '@ashfox/internal-contracts';
+import { sampleComposedNumericTransformChannel } from '../animation/numericChannel';
 import {
   IDENTITY_QUAT,
   conjugateQuat,
@@ -95,29 +96,10 @@ const rotateVec = (q: Quat, v: Vec3): Vec3 => {
   return [v[0] + 2 * (qw * cx + sx), v[1] + 2 * (qw * cy + sy), v[2] + 2 * (qw * cz + sz)];
 };
 
-const numericTuple = (val: readonly (number | { readonly kind: 'molang' })[]): Vec3 => [
-  typeof val[0] === 'number' ? val[0] : 0,
-  typeof val[1] === 'number' ? val[1] : 0,
-  typeof val[2] === 'number' ? val[2] : 0,
-];
-
-const sampleVecChannel = (ch: TransformChannel | undefined, t: number, fallback: Vec3): Vec3 => {
-  if (!ch || ch.keys.length === 0) return fallback;
-  const keys = ch.keys;
-  if (t <= keys[0]!.timeSeconds) return numericTuple(keys[0]!.value);
-  const last = keys[keys.length - 1]!;
-  if (t >= last.timeSeconds) return numericTuple(last.value);
-  for (let i = 0; i < keys.length - 1; i += 1) {
-    const a = keys[i]!;
-    const b = keys[i + 1]!;
-    if (t > b.timeSeconds) continue;
-    const va = numericTuple(a.value);
-    if (a.interpolation === 'step' || b.timeSeconds <= a.timeSeconds) return va;
-    const vb = numericTuple(b.value);
-    const u = (t - a.timeSeconds) / (b.timeSeconds - a.timeSeconds);
-    return [va[0] + (vb[0] - va[0]) * u, va[1] + (vb[1] - va[1]) * u, va[2] + (vb[2] - va[2]) * u];
-  }
-  return numericTuple(last.value);
+const sampleComposedVec = (ch: TransformChannel | undefined, t: number, restValue: Vec3): Vec3 => {
+  if (!ch || ch.keys.length === 0) return restValue;
+  const sampled = sampleComposedNumericTransformChannel(ch, t, { restValue });
+  return sampled ? [sampled[0], sampled[1], sampled[2]] : restValue;
 };
 
 const interpolateQuatKeys = (keys: TransformChannel['keys'], t: number): Quat => {
@@ -172,9 +154,9 @@ const resolveBoneWorld = (
   const restLocalPos = parentNode
     ? sub3(node.transform.pivot, parentNode.transform.pivot)
     : node.transform.pivot;
-  const lPos = sampleVecChannel(chMap.get(`${id}:position`), t, restLocalPos);
+  const lPos = sampleComposedVec(chMap.get(`${id}:position`), t, restLocalPos);
   const lQuat = sampleQuatChannel(chMap.get(`${id}:rotation`), t, node.transform.rotation);
-  const lScale = sampleVecChannel(chMap.get(`${id}:scale`), t, node.transform.scale);
+  const lScale = sampleComposedVec(chMap.get(`${id}:scale`), t, node.transform.scale);
   const out: PosedTransform = {
     pos: add3(p.pos, rotateVec(p.quat, mul3(lPos, p.scale))),
     quat: mulQuat(p.quat, lQuat),
@@ -227,17 +209,17 @@ const obbSamplePenetration = (weapon: AuditObb, body: AuditObb): number => {
         const px =
           weapon.center[0] +
           sx * weapon.half[0] * weapon.ax[0] +
-          sy * weapon.half[1] * weapon.ax[1] +
-          sz * weapon.half[2] * weapon.ax[2];
+          sy * weapon.half[1] * weapon.ay[0] +
+          sz * weapon.half[2] * weapon.az[0];
         const py =
           weapon.center[1] +
-          sx * weapon.half[0] * weapon.ay[0] +
+          sx * weapon.half[0] * weapon.ax[1] +
           sy * weapon.half[1] * weapon.ay[1] +
-          sz * weapon.half[2] * weapon.ay[2];
+          sz * weapon.half[2] * weapon.az[1];
         const pz =
           weapon.center[2] +
-          sx * weapon.half[0] * weapon.az[0] +
-          sy * weapon.half[1] * weapon.az[1] +
+          sx * weapon.half[0] * weapon.ax[2] +
+          sy * weapon.half[1] * weapon.ay[2] +
           sz * weapon.half[2] * weapon.az[2];
         const dx = px - body.center[0];
         const dy = py - body.center[1];

@@ -223,6 +223,31 @@ assert.equal(
   false,
 );
 
+// 5b. Diagonal 45deg inward blade swing fails handheld_grip_alignment via OBB basis columns
+const diagonalPierceMotion = `
+  motion pierce_test for biped.BipedRig {
+    duration = 1.0s; fps = 24; loop = loop; rest_relative = true;
+    track right_arm.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.5s = (25deg, 0deg, -45deg) smooth; key 1.0s = (0deg, 0deg, 0deg) smooth; }
+  }
+`;
+assert.equal(
+  gateResult(makeBipedModel({ weaponBlock: longSword, motionBlock: diagonalPierceMotion })).passed,
+  false,
+);
+
+// 5c. Constant zero delta position track preserves bone rest-local translation
+const zeroDeltaPosMotion = `
+  motion pierce_test for biped.BipedRig {
+    duration = 1.0s; fps = 24; loop = loop; rest_relative = true;
+    track pelvis.position { key 0s = (0u, 0u, 0u) linear; key 1.0s = (0u, 0u, 0u) linear; }
+    track right_arm.rotation { key 0s = (18deg, 0deg, 0deg) linear; key 1.0s = (18deg, 0deg, 0deg) linear; }
+  }
+`;
+assert.equal(
+  gateResult(makeBipedModel({ weaponBlock: validWeapon, motionBlock: zeroDeltaPosMotion })).passed,
+  true,
+);
+
 // 6. All armed showcase models pass handheld_grip_alignment
 const showcaseTargets = [
   'chibi_ranger',
