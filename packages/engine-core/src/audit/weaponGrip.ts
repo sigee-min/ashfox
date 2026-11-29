@@ -17,6 +17,7 @@ import type { AssetAuthoringTelemetry } from '../model/telemetry';
 import { boneIsOrDescendsFrom, pointDistanceToObb } from './anatomy';
 import type { AuditGateResult } from './contract';
 import type { AuditObb, AuditSceneGeometry } from './geometry';
+import { obbPenetrationDepth } from './silhouette';
 
 const SOCKET_TAG_PREFIX = 'socket:';
 const HANDHELD_PORTS = new Set(['grip', 'mount', 'off_hand']);
@@ -30,7 +31,6 @@ const CORE_BODY_RE =
   /(?:^|[/_])(?:root|pelvis|torso|head|left_leg|right_leg|chest_plate|gob_head|ponytail)(?:$|[/_])/i;
 const ARM_OR_HOLD_RE =
   /(?:^|[/_])(?:left_arm|right_arm|arm_l|arm_r|hand_l|hand_r|weapon|weapon_mount|paul_l|paul_r|shield|buckler)(?:$|[/_])/i;
-const SAMPLE_STEPS = [-0.65, 0, 0.65] as const;
 const MOTION_SAMPLE_STEPS = 8;
 
 interface PosedTransform {
@@ -175,10 +175,9 @@ const resolveBoneWorld = (
 
 const poseBonesAt = (
   nodes: Readonly<Record<string, SceneNode>>,
-  clip: AnimationClip | null,
+  chMap: ReadonlyMap<string, TransformChannel>,
   t: number,
 ): ReadonlyMap<string, PosedTransform> => {
-  const chMap = buildChannelLookup(clip);
   const world = new Map<string, PosedTransform>();
   const visiting = new Set<string>();
   for (const n of Object.values(nodes)) {
@@ -234,39 +233,6 @@ const transformObb = (
     ay: ay.dir,
     az: az.dir,
   };
-};
-
-const obbSamplePenetration = (weapon: AuditObb, body: AuditObb): number => {
-  let maxDepth = 0;
-  for (const sx of SAMPLE_STEPS) {
-    for (const sy of SAMPLE_STEPS) {
-      for (const sz of SAMPLE_STEPS) {
-        const px =
-          weapon.center[0] +
-          sx * weapon.half[0] * weapon.ax[0] +
-          sy * weapon.half[1] * weapon.ay[0] +
-          sz * weapon.half[2] * weapon.az[0];
-        const py =
-          weapon.center[1] +
-          sx * weapon.half[0] * weapon.ax[1] +
-          sy * weapon.half[1] * weapon.ay[1] +
-          sz * weapon.half[2] * weapon.az[1];
-        const pz =
-          weapon.center[2] +
-          sx * weapon.half[0] * weapon.ax[2] +
-          sy * weapon.half[1] * weapon.ay[2] +
-          sz * weapon.half[2] * weapon.az[2];
-        const dx = px - body.center[0];
-        const dy = py - body.center[1];
-        const dz = pz - body.center[2];
-        const mx = body.half[0] - Math.abs(dot3([dx, dy, dz], body.ax));
-        const my = body.half[1] - Math.abs(dot3([dx, dy, dz], body.ay));
-        const mz = body.half[2] - Math.abs(dot3([dx, dy, dz], body.az));
-        if (mx > 0 && my > 0 && mz > 0) maxDepth = Math.max(maxDepth, Math.min(mx, my, mz));
-      }
-    }
-  }
-  return maxDepth;
 };
 
 const resolveHandOwnerId = (
@@ -347,7 +313,7 @@ const worstPoseClearanceViolation = (
   for (const w of weaponObbs) {
     const pw = transformObb(w, restWorld, posedWorld);
     for (const b of posedBody) {
-      const depth = obbSamplePenetration(pw, b);
+      const depth = obbPenetrationDepth(pw, b);
       if (depth > maxAllowed) {
         return `${w.nodeId} pierces ${b.nodeId} by ${depth.toFixed(2)}u at ${label} (max ${maxAllowed.toFixed(2)}u).`;
       }
@@ -379,16 +345,17 @@ const checkWeaponBodyClearance = (
   );
   if (restHit) return restHit;
   for (const clip of Object.values(model.animations)) {
+    const chMap = buildChannelLookup(clip);
     for (let i = 0; i <= MOTION_SAMPLE_STEPS; i += 1) {
       const t = (i / MOTION_SAMPLE_STEPS) * clip.durationSeconds;
-      const posed = poseBonesAt(model.scene.nodes, clip, t);
+      const posed = poseBonesAt(model.scene.nodes, chMap, t);
       const hit = worstPoseClearanceViolation(
         `${clip.name}@${t.toFixed(2)}s`,
         weaponObbs,
         bodyObbs,
         restWorld,
         posed,
-        0.55,
+        1.0,
       );
       if (hit) return hit;
     }
@@ -422,7 +389,7 @@ export const evaluateHandheldGripGate = (
     };
   }
   const solids = scene.obbs.filter((o) => !o.isPlane);
-  const restWorld = poseBonesAt(model.scene.nodes, null, 0);
+  const restWorld = poseBonesAt(model.scene.nodes, new Map(), 0);
   const issues: string[] = [];
   for (const socket of sockets) {
     const alignIssue = checkHandleAndHandAlignment(

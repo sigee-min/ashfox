@@ -154,7 +154,7 @@ model knight_paladin {
     bind socket boot_l to bone left_leg { frame { origin = (0u, -2u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
     bind socket boot_r to bone right_leg { frame { origin = (0u, -2u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
     bind socket off_hand to bone left_arm { frame { origin = (-2.5u, -9u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
-    bind socket main_hand to bone weapon { frame { origin = (1.5u, 0.5u, -1.5u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    bind socket main_hand to bone weapon { frame { origin = (2.5u, 0.5u, -1.5u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
     geometry {
       bone root {
         bone pelvis {

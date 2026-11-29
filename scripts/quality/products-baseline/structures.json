@@ -7,8 +7,8 @@
     {
       "input": "showcase/.ashfoxworkspace",
       "ok": true,
-      "sourceHash": "sha256:950d7ea5fc4f4d1c2782f3fce08e554fa02a718795ad6323eceef6bc76233836",
-      "catalogHash": "c2f741a7e7939c3a5cdd17388ecff7d2c36081a1444ab15da547ce000a196294",
+      "sourceHash": "sha256:5226489a44c94389292f19d27acff77ce8eb8d1f7b0c9b7762cc6ac97fc8277c",
+      "catalogHash": "dc4780e15c27bc4f7b74e8cc79483762aab9fb888c17804ffe75a543623009e5",
       "products": [
         {
           "entry": "structures/blacksmith",
@@ -77,7 +77,7 @@
       "files": [
         {
           "path": "assets/blacksmith/ashfox-lineage.json",
-          "sha256": "b8ea4fd184b9c0efed9cd7d093f4562154c8fdbec2a77987f45adfcb27546b4c"
+          "sha256": "7cced365d79f5aca5de0253a8d9db5e2da7d95abbca6266fc5ea8d6ff39899a8"
         },
         {
           "path": "assets/blacksmith/blacksmith.glb",
@@ -101,7 +101,7 @@
         },
         {
           "path": "assets/bunker_saferoom/ashfox-lineage.json",
-          "sha256": "3d8e5ab7b3f28e1d87184825c55983b35c20574b2722e08a75a1c09d3e2b9a1f"
+          "sha256": "aff2818203da508f339eb4c5fd13e02033c8d5d784f4c36d239aacc302b8fbe3"
         },
         {
           "path": "assets/bunker_saferoom/bunker_saferoom.glb",
@@ -125,7 +125,7 @@
         },
         {
           "path": "assets/dungeon_gate/ashfox-lineage.json",
-          "sha256": "be7e6e402e5d8d517be2fdda82ca25ca6fd4a4e4adaadf56e67da323040161db"
+          "sha256": "362d6407ee8f1af7c16d442043133ff2577f226e45ed63277e6517bebd3e4496"
         },
         {
           "path": "assets/dungeon_gate/dungeon_gate.glb",
@@ -149,7 +149,7 @@
         },
         {
           "path": "assets/modern_gallery/ashfox-lineage.json",
-          "sha256": "4daf0469fac321cdee034937d153a104189df1c3223a83971aa266ab9e1dc337"
+          "sha256": "e50d0b4e6fa64ac2b19b2b2f12622d17796ec3ee3d5d0ac17c0063930221c604"
         },
         {
           "path": "assets/modern_gallery/modern_gallery.glb",
@@ -173,7 +173,7 @@
         },
         {
           "path": "assets/ruined_clinic/ashfox-lineage.json",
-          "sha256": "e415718901bac5c1cdd6b1861c311a4e6732372efe6fd5c7a5a5415f5436d78d"
+          "sha256": "63697a48dcb21aa2e2f31184df7f01b9cc2a11673d33628e6f44080287323454"
         },
         {
           "path": "assets/ruined_clinic/ruined_clinic.glb",
@@ -197,7 +197,7 @@
         },
         {
           "path": "assets/scifi_airlock/ashfox-lineage.json",
-          "sha256": "fbf2d76dc68172888b46f1e95f48d7c423538bd1de44b90f4df7386bf9ed209e"
+          "sha256": "0532419973ac675650761721b3f46540715e99a61e661f393f36e8e1f3a26494"
         },
         {
           "path": "assets/scifi_airlock/scifi_airlock.glb",
@@ -221,7 +221,7 @@
         },
         {
           "path": "assets/showcase_pack/resource-pack/ashfox-lineage.json",
-          "sha256": "6ced0590c839c91be97f6e50d126d983faa64e5ebbd6aa83050e01fa1a23ce78"
+          "sha256": "75dea74cf4ea024b5db19ee55f88501ef2ded41353be2227c233f120e0d6504a"
         },
         {
           "path": "assets/showcase_pack/resource-pack/assets/ashfox/blockstates/block/rune_bricks.json",
@@ -293,11 +293,11 @@
         },
         {
           "path": "assets/showcase_pack/showcase_pack.zip",
-          "sha256": "64614d3bf184c19af0d97e153a2708445723af5f3189411e668cb52117f400f1"
+          "sha256": "8341ac876f7e4731473b9096f4f70d90a8407343d61e6352e06149af7c383642"
         },
         {
           "path": "assets/storybook_cottage/ashfox-lineage.json",
-          "sha256": "c0dace21494b2b3d7b21bf48bec2ae46b1202a7967567e46138718add5e4343d"
+          "sha256": "0ff83d5c6f6f95127a4605de0198d12af6197e274f9764f8d97ef0ebf6ea307d"
         },
         {
           "path": "assets/storybook_cottage/storybook_cottage.glb",
@@ -337,7 +337,7 @@
         },
         {
           "path": "assets/survival_outpost/ashfox-lineage.json",
-          "sha256": "33738f6325cf391c5f763f5b701608a841b71528175f779c3a81a14d3af9a345"
+          "sha256": "9c2f234274a466db85e4532b922f1f62cfb4c62b322368bdc4d82206106daa77"
         },
         {
           "path": "assets/survival_outpost/survival_outpost.glb",
@@ -361,7 +361,7 @@
         },
         {
           "path": "assets/tavern/ashfox-lineage.json",
-          "sha256": "0320d24ef74d85b20e829e105fb805b47b215f7f1a1e217947d52fa55d7c2157"
+          "sha256": "c6d22246915e8f9e33a30b13596e700f178c36da2ebfed698a3e49c3b81850b8"
         },
         {
           "path": "assets/tavern/tavern.glb",
@@ -1357,7 +1357,7 @@
         },
         {
           "path": "catalog.json",
-          "sha256": "c2f741a7e7939c3a5cdd17388ecff7d2c36081a1444ab15da547ce000a196294"
+          "sha256": "dc4780e15c27bc4f7b74e8cc79483762aab9fb888c17804ffe75a543623009e5"
         }
       ]
     }

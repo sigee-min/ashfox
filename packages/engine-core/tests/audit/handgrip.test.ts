@@ -129,7 +129,7 @@ model main {
   surface gun_surf: GunSkin {
     material = opaque;
     texture atlas {
-      density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255;
+      density = 1; atlas = (128px, 128px); background = bg; background_alpha = 255;
       palette { bg = #101218; metal = (#505868, #808ca0, #b8c6dc); wood = (#4a3020, #7a5238, #a87656); }
       chart receiver box { fill = metal; pattern border { paint = wood; width = 1px; edges = all; } }
       chart grip box { fill = wood; pattern border { paint = metal; width = 1px; edges = all; } }
@@ -338,6 +338,13 @@ assert.equal(
   gateResult(makeBipedModel({ weaponBlock: longSword, motionBlock: linearPierceMotion })).passed,
   false,
 );
+
+// 5g. Long weapon bar spanning completely through torso with center outside still fails via SAT
+const longBridgeWeapon = `
+  cube grip { origin = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; }
+  cube spear_shaft { origin = (-8u, 0u, -1u); size = (40u, 2u, 2u); surface = skin.receiver; }
+`;
+assert.equal(gateResult(makeBipedModel({ weaponBlock: longBridgeWeapon })).passed, false);
 
 // 6. All armed showcase models pass handheld_grip_alignment
 const showcaseTargets = [
