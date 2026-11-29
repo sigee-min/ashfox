@@ -14,7 +14,7 @@ import {
   type TaperNode,
   type WedgeNode,
 } from '../model/scene';
-import { isExpressionVariantNode } from '../model/expression';
+import { expressionSlotPlacement, isExpressionVariantNode } from '../model/expression';
 import { canonicalRotatePoint } from '../model/transform';
 import type { TextureAsset } from '../model/texture';
 import {
@@ -159,6 +159,7 @@ const planeObb = (
 ): AuditObb => {
   const mapPt = (u: number, v: number, n: number): Vec3 =>
     toModelSpace(planeLocalPoint(node, u, v, n), chain);
+  const expr = isExpressionVariantNode(node);
   return buildObbFromBasisPoints(
     node.id,
     node.parentId,
@@ -168,9 +169,11 @@ const planeObb = (
     mapPt(0, 0, 0.05),
     true,
     true,
-    !isCutoutPlane(node, textures) && !isExpressionVariantNode(node),
+    !isCutoutPlane(node, textures) && !expr,
     false,
     'plane',
+    expr,
+    expr ? expressionSlotPlacement(node) : undefined,
   );
 };
 
@@ -203,6 +206,7 @@ export interface AuditSceneGeometry {
   readonly boneCount: number;
   readonly maxBoneDepth: number;
   readonly hasOrphanEmptyBones: boolean;
+  readonly boneParents?: ReadonlyMap<string, string | null>;
 }
 
 const collectVisibleGeomNodes = (
@@ -280,6 +284,10 @@ export const analyzeSceneGeometry = (
   const enabledFaces: AuditFaceBinding[] = [];
   for (const pair of pairs) collectNodeFaces(pair.node, pair.obb, worldCenterY, enabledFaces);
   const stats = boneStats(nodes, visible, scene.nodes, chainCache);
+  const boneParents = new Map<string, string | null>();
+  for (const node of nodes) {
+    if (node.kind === 'bone' && visible.has(node.id)) boneParents.set(node.id, node.parentId);
+  }
   return {
     visibleNodeIds: visible,
     obbs,
@@ -287,5 +295,6 @@ export const analyzeSceneGeometry = (
     worldMin: min,
     worldMax: max,
     ...stats,
+    boneParents,
   };
 };

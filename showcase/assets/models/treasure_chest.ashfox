@@ -8,7 +8,11 @@ model treasure_chest {
   surface contract RichChestSurface {
     chart base box { coverage = opaque; }
     chart wall box { coverage = opaque; }
+    chart wall_side box { coverage = opaque; }
     chart lid box { coverage = opaque; }
+    chart lid_rim box { coverage = opaque; }
+    chart lid_rim_side box { coverage = opaque; }
+    chart interior box { coverage = opaque; }
     chart lid_crown box { coverage = opaque; }
     chart lid_ridge box { coverage = opaque; }
     chart band box { coverage = opaque; }
@@ -28,6 +32,8 @@ model treasure_chest {
         void = #2b1a10;
         oak = (wood.WoodParams.oak_shadow, wood.WoodParams.oak_base, wood.WoodParams.oak_light);
         spruce = (wood.WoodParams.spruce_shadow, wood.WoodParams.spruce_base, wood.WoodParams.spruce_light);
+        velvet = (#2e1820, #42222d, #5c3241);
+        velvet_trim = (#2e1d14, #4a3121, #6b4832);
         iron = (metal.MetalParams.iron_shadow, metal.MetalParams.iron_base, metal.MetalParams.iron_light);
         brass = (metal.MetalParams.gold_shadow, metal.MetalParams.gold_base, metal.MetalParams.gold_light);
         ruby = (#8f1d2c, #d9384d, #ff8593);
@@ -36,15 +42,19 @@ model treasure_chest {
       stamp keyhole { pixels = ".dd./dddd/.dd."; d = void; }
 
       chart base box { fill = iron; roughness = 0.34; metallic = 0.86; grain = brushed; pattern border { paint = brass; width = 1px; edges = top; } pattern ao { strength = 0.35; radius = 0.6u; } }
-      chart wall box { fill = oak; roughness = 0.72; grain = wood; pattern stripe { paint = spruce; axis = y; period = 5px; width = 1px; } pattern ao { strength = 0.4; radius = 0.7u; } }
+      chart wall box { fill = oak; roughness = 0.72; grain = wood; pattern gradient { to = spruce; axis = y; space = model; soft = 0.25; } pattern stripe { paint = spruce; axis = y; period = 5px; width = 1px; } pattern ao { strength = 0.4; radius = 0.7u; } face south { fill = velvet; pattern border { paint = velvet_trim; width = 1px; edges = all; } pattern ao { strength = 0.6; radius = 0.8u; } } }
+      chart wall_side box { fill = oak; roughness = 0.72; grain = wood; pattern gradient { to = spruce; axis = y; space = model; soft = 0.25; } pattern stripe { paint = spruce; axis = y; period = 5px; width = 1px; } pattern ao { strength = 0.4; radius = 0.7u; } face east { fill = velvet; pattern border { paint = velvet_trim; width = 1px; edges = all; } pattern ao { strength = 0.6; radius = 0.8u; } } }
       chart lid box { fill = oak; roughness = 0.70; grain = wood; pattern stripe { paint = spruce; axis = z; period = 5px; width = 1px; } pattern ao { strength = 0.35; radius = 0.6u; } }
-      chart lid_crown box { fill = spruce; roughness = 0.68; grain = wood; pattern border { paint = oak; width = 1px; edges = all; } }
-      chart lid_ridge box { fill = spruce; roughness = 0.68; grain = wood; pattern border { paint = oak; width = 1px; edges = all; } }
+      chart lid_rim box { fill = oak; roughness = 0.70; grain = wood; pattern stripe { paint = spruce; axis = z; period = 5px; width = 1px; } pattern ao { strength = 0.4; radius = 0.6u; } face south { fill = velvet; pattern border { paint = velvet_trim; width = 1px; edges = all; } pattern ao { strength = 0.6; radius = 0.8u; } } }
+      chart lid_rim_side box { fill = oak; roughness = 0.70; grain = wood; pattern stripe { paint = spruce; axis = z; period = 5px; width = 1px; } pattern ao { strength = 0.4; radius = 0.6u; } face east { fill = velvet; pattern border { paint = velvet_trim; width = 1px; edges = all; } pattern ao { strength = 0.6; radius = 0.8u; } } }
+      chart interior box { fill = velvet; roughness = 0.85; grain = soft; pattern border { paint = velvet_trim; width = 1px; edges = all; } pattern ao { strength = 0.65; radius = 0.9u; } }
+      chart lid_crown box { fill = oak; roughness = 0.68; grain = wood; pattern border { paint = spruce; width = 1px; edges = all; } }
+      chart lid_ridge box { fill = oak; roughness = 0.68; grain = wood; pattern border { paint = brass; width = 1px; edges = all; } }
       chart band box { fill = iron; roughness = 0.32; metallic = 0.88; roughness_variation = 0.08; grain = brushed; pattern border { paint = brass; width = 1px; edges = all; } face west { stamp nail_stud { at = (2px, 2px); protect = true; } } }
       chart strap box { fill = iron; roughness = 0.32; metallic = 0.88; roughness_variation = 0.08; grain = brushed; pattern border { paint = brass; width = 1px; edges = all; } }
-      chart handle box { fill = brass; roughness = 0.28; metallic = 0.90; grain = none; }
+      chart handle box { fill = brass; roughness = 0.28; metallic = 0.90; grain = none; pattern border { paint = iron; width = 1px; edges = all; } }
       chart latch box { fill = brass; roughness = 0.26; metallic = 0.92; grain = none; face north { stamp keyhole { at = (1px, 1px); protect = true; } } }
-      chart gem box { fill = ruby; roughness = 0.14; metallic = 0.05; grain = soft; }
+      chart gem box { fill = ruby; roughness = 0.14; metallic = 0.05; grain = soft; pattern border { paint = brass; width = 1px; edges = all; } }
       grain soft { seed = 6401; }
       tone painterly;
     }
@@ -58,11 +68,18 @@ model treasure_chest {
     geometry {
       bone root {
         cube plinth { origin = (-5.5u, 0u, -4.5u); size = (11u, 2u, 9u); surface = skin.base; }
-        cube hull { origin = (-5u, 2u, -4u); size = (10u, 5u, 8u); surface = skin.wall; }
+        cube floor { origin = (-4u, 2u, -3u); size = (8u, 1u, 6u); surface = skin.interior; }
+        cube wall_front { origin = (-5u, 2u, -4u); size = (10u, 5u, 1u); surface = skin.wall; }
+        cube wall_back { origin = (-5u, 2u, 3u); size = (10u, 5u, 1u); pivot = (0u, 4.5u, 3.5u); rotation = (0deg, 180deg, 0deg); surface = skin.wall; }
+        cube wall_left { origin = (-5u, 2u, -3u); size = (1u, 5u, 6u); mirror_x = wall_right; surface = skin.wall_side; }
         cube band_l { origin = (-6u, 2u, -4u); size = (1u, 5u, 8u); mirror_x = band_r; surface = skin.band; }
         cylinder handle_l { origin = (-6.8u, 4.5u, 0u); radius = 1.1u; radius_top = 1.1u; height = 0.8u; sides = 8; axis = x; mirror_x = handle_r; surface = skin.handle; }
         bone lid {
-          cube lid_main { origin = (-5u, 7u, -4u); size = (10u, 3u, 8u); surface = skin.lid; }
+          cube lid_top { origin = (-5u, 9u, -4u); size = (10u, 1u, 8u); surface = skin.lid; }
+          cube lid_lining { origin = (-4u, 8u, -3u); size = (8u, 1u, 6u); surface = skin.interior; }
+          cube lid_rim_front { origin = (-5u, 7u, -4u); size = (10u, 2u, 1u); surface = skin.lid_rim; }
+          cube lid_rim_back { origin = (-5u, 7u, 3u); size = (10u, 2u, 1u); pivot = (0u, 8u, 3.5u); rotation = (0deg, 180deg, 0deg); surface = skin.lid_rim; }
+          cube lid_rim_left { origin = (-5u, 7u, -3u); size = (1u, 2u, 6u); mirror_x = lid_rim_right; surface = skin.lid_rim_side; }
           wedge lid_front { origin = (-5u, 10u, -4u); size = (10u, 2u, 2u); slope = north; surface = skin.lid_crown; }
           wedge lid_back { origin = (-5u, 10u, 2u); size = (10u, 2u, 2u); slope = south; surface = skin.lid_crown; }
           cube lid_ridge { origin = (-5u, 10u, -2u); size = (10u, 2u, 4u); surface = skin.lid_ridge; }

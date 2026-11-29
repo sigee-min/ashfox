@@ -35,12 +35,24 @@ module container {
     bind bone lid to skeleton.lid;
     geometry {
       bone root {
-        cube plinth { origin = (-5u, 0u, -4u); size = (10u, 2u, 8u); surface = skin.base; }
-        cube hull { origin = (-4u, 2u, -3u); size = (8u, 5u, 6u); surface = skin.wall; }
-        cube band_l { origin = (-5u, 2u, -4u); size = (1u, 5u, 8u); mirror_x = band_r; surface = skin.band; }
+        cube plinth { origin = (-5u, 0u, -4u); size = (10u, 1u, 8u); surface = skin.base; }
+        cube floor { origin = (-3u, 1u, -3u); size = (6u, 1u, 6u); surface = skin.lid; }
+        cube wall_front_lo { origin = (-4u, 1u, -4u); size = (7u, 3u, 1u); surface = skin.wall; }
+        cube wall_right_lo { origin = (0u, 1u, -1u); size = (7u, 3u, 1u); pivot = (3.5u, 2.5u, -0.5u); rotation = (0deg, 90deg, 0deg); surface = skin.wall; }
+        cube wall_back_lo { origin = (-3u, 1u, 3u); size = (7u, 3u, 1u); pivot = (0.5u, 2.5u, 3.5u); rotation = (0deg, 180deg, 0deg); surface = skin.wall; }
+        cube wall_left_lo { origin = (-7u, 1u, 0u); size = (7u, 3u, 1u); pivot = (-3.5u, 2.5u, 0.5u); rotation = (0deg, -90deg, 0deg); surface = skin.wall; }
+        cube wall_front_hi { origin = (-4u, 4u, -4u); size = (7u, 3u, 1u); surface = skin.wall; }
+        cube wall_right_hi { origin = (0u, 4u, -1u); size = (7u, 3u, 1u); pivot = (3.5u, 5.5u, -0.5u); rotation = (0deg, 90deg, 0deg); surface = skin.wall; }
+        cube wall_back_hi { origin = (-3u, 4u, 3u); size = (7u, 3u, 1u); pivot = (0.5u, 5.5u, 3.5u); rotation = (0deg, 180deg, 0deg); surface = skin.wall; }
+        cube wall_left_hi { origin = (-7u, 4u, 0u); size = (7u, 3u, 1u); pivot = (-3.5u, 5.5u, 0.5u); rotation = (0deg, -90deg, 0deg); surface = skin.wall; }
+        cube band_l { origin = (-5u, 1u, -4u); size = (1u, 6u, 8u); mirror_x = band_r; surface = skin.band; }
         bone lid {
-          cube lid_cap { origin = (-5u, 0u, -8u); size = (10u, 3u, 8u); surface = skin.lid; }
-          cube latch { origin = (-1u, -1u, -9u); size = (2u, 2u, 1u); surface = skin.latch; }
+          cube lid_top { origin = (-3u, 9u, -3u); size = (6u, 1u, 6u); surface = skin.lid; }
+          cube lid_rim_front { origin = (-4u, 7u, -4u); size = (7u, 3u, 1u); surface = skin.wall; }
+          cube lid_rim_right { origin = (0u, 7u, -1u); size = (7u, 3u, 1u); pivot = (3.5u, 8.5u, -0.5u); rotation = (0deg, 90deg, 0deg); surface = skin.wall; }
+          cube lid_rim_back { origin = (-3u, 7u, 3u); size = (7u, 3u, 1u); pivot = (0.5u, 8.5u, 3.5u); rotation = (0deg, 180deg, 0deg); surface = skin.wall; }
+          cube lid_rim_left { origin = (-7u, 7u, 0u); size = (7u, 3u, 1u); pivot = (-3.5u, 8.5u, 0.5u); rotation = (0deg, -90deg, 0deg); surface = skin.wall; }
+          cube latch { origin = (-1u, 6u, -5u); size = (2u, 2u, 1u); surface = skin.latch; }
         }
       }
     }
