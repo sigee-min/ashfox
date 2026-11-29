@@ -61,18 +61,18 @@ module medical {
     geometry {
       bone root {
         bone body {
-          cube floor_a { origin = (-3u * scale_factor, -0.5u, -1.5u); size = (4u * scale_factor, 2u, 1u); pivot = (-1u * scale_factor, 0.5u, -1u); rotation = (90deg, 0deg, 0deg); surface = skin.handle; }
-          cube floor_b { origin = (-3u * scale_factor, -0.5u, 0.5u); size = (4u * scale_factor, 2u, 1u); pivot = (-1u * scale_factor, 0.5u, 1u); rotation = (90deg, 0deg, 0deg); surface = skin.handle; }
-          cube floor_c { origin = (0u, -0.5u, -0.5u); size = (4u * scale_factor, 2u, 1u); pivot = (2u * scale_factor, 0.5u, 0u); rotation = (90deg, 0deg, 90deg); surface = skin.handle; }
-          cube wall_front_l { origin = (-4u * scale_factor, 0u, -3u * scale_factor); size = (4u * scale_factor, 3u * scale_factor, 1u); surface = skin.case_body; }
-          cube wall_front_r { origin = (0u, 0u, -3u * scale_factor); size = (4u * scale_factor, 3u * scale_factor, 1u); surface = skin.case_body; }
-          cube wall_back_l { origin = (-4u * scale_factor, 0u, 2u * scale_factor); size = (4u * scale_factor, 3u * scale_factor, 1u); pivot = (-2u * scale_factor, 1.5u * scale_factor, 2.5u * scale_factor); rotation = (0deg, 180deg, 0deg); surface = skin.case_body; }
-          cube wall_back_r { origin = (0u, 0u, 2u * scale_factor); size = (4u * scale_factor, 3u * scale_factor, 1u); pivot = (2u * scale_factor, 1.5u * scale_factor, 2.5u * scale_factor); rotation = (0deg, 180deg, 0deg); surface = skin.case_body; }
-          cube wall_left { origin = (-5.5u * scale_factor, 0u, -0.5u); size = (4u * scale_factor, 3u * scale_factor, 1u); pivot = (-3.5u * scale_factor, 1.5u * scale_factor, 0u); rotation = (0deg, 90deg, 0deg); surface = skin.case_body; }
-          cube wall_right { origin = (1.5u * scale_factor, 0u, -0.5u); size = (4u * scale_factor, 3u * scale_factor, 1u); pivot = (3.5u * scale_factor, 1.5u * scale_factor, 0u); rotation = (0deg, -90deg, 0deg); surface = skin.case_body; }
+          cube floor_a { origin = (-3u * scale_factor, -0.5u * scale_factor, -1.5u * scale_factor); size = (4u * scale_factor, 2u * scale_factor, 1u * scale_factor); pivot = (-1u * scale_factor, 0.5u * scale_factor, -1u * scale_factor); rotation = (90deg, 0deg, 0deg); surface = skin.handle; }
+          cube floor_b { origin = (-3u * scale_factor, -0.5u * scale_factor, 0.5u * scale_factor); size = (4u * scale_factor, 2u * scale_factor, 1u * scale_factor); pivot = (-1u * scale_factor, 0.5u * scale_factor, 1u * scale_factor); rotation = (90deg, 0deg, 0deg); surface = skin.handle; }
+          cube floor_c { origin = (0u, -0.5u * scale_factor, -0.5u * scale_factor); size = (4u * scale_factor, 2u * scale_factor, 1u * scale_factor); pivot = (2u * scale_factor, 0.5u * scale_factor, 0u); rotation = (90deg, 0deg, 90deg); surface = skin.handle; }
+          cube wall_front_l { origin = (-4u * scale_factor, 0u, -3u * scale_factor); size = (4u * scale_factor, 3u * scale_factor, 1u * scale_factor); surface = skin.case_body; }
+          cube wall_front_r { origin = (0u, 0u, -3u * scale_factor); size = (4u * scale_factor, 3u * scale_factor, 1u * scale_factor); surface = skin.case_body; }
+          cube wall_back_l { origin = (-4u * scale_factor, 0u, 2u * scale_factor); size = (4u * scale_factor, 3u * scale_factor, 1u * scale_factor); pivot = (-2u * scale_factor, 1.5u * scale_factor, 2.5u * scale_factor); rotation = (0deg, 180deg, 0deg); surface = skin.case_body; }
+          cube wall_back_r { origin = (0u, 0u, 2u * scale_factor); size = (4u * scale_factor, 3u * scale_factor, 1u * scale_factor); pivot = (2u * scale_factor, 1.5u * scale_factor, 2.5u * scale_factor); rotation = (0deg, 180deg, 0deg); surface = skin.case_body; }
+          cube wall_left { origin = (-5.5u * scale_factor, 0u, -0.5u * scale_factor); size = (4u * scale_factor, 3u * scale_factor, 1u * scale_factor); pivot = (-3.5u * scale_factor, 1.5u * scale_factor, 0u); rotation = (0deg, 90deg, 0deg); surface = skin.case_body; }
+          cube wall_right { origin = (1.5u * scale_factor, 0u, -0.5u * scale_factor); size = (4u * scale_factor, 3u * scale_factor, 1u * scale_factor); pivot = (3.5u * scale_factor, 1.5u * scale_factor, 0u); rotation = (0deg, -90deg, 0deg); surface = skin.case_body; }
           cube clasp_l { origin = (-3u * scale_factor, 2u * scale_factor, -3.5u * scale_factor); size = (1u, 2u, 1u); surface = skin.clasp; }
           cube clasp_r { origin = (2u * scale_factor, 2u * scale_factor, -3.5u * scale_factor); size = (1u, 2u, 1u); surface = skin.clasp; }
-          cube carry_handle { origin = (-2u * scale_factor, 1u, 3u * scale_factor); size = (4u * scale_factor, 2u, 1u); surface = skin.handle; }
+          cube carry_handle { origin = (-2u * scale_factor, 1u * scale_factor, 3u * scale_factor); size = (4u * scale_factor, 2u * scale_factor, 1u * scale_factor); surface = skin.handle; }
           bone detail {
             cube upper_lid { origin = (-4u * scale_factor, 3u * scale_factor, -3u * scale_factor); size = (8u * scale_factor, 2u * scale_factor, 6u * scale_factor); surface = skin.lid; }
             cube cross_h { origin = (-2u * scale_factor, 4.5u * scale_factor, -0.5u); size = (4u * scale_factor, 1u, 1u); surface = skin.emblem; }

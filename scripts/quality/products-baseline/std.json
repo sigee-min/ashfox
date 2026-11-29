@@ -7,7 +7,7 @@
     {
       "input": "library/std",
       "ok": true,
-      "sourceHash": "1d9459b3fa206160186aaadbc516a8b8bbc551296de8d442d7d8a1cb2f965ea4",
+      "sourceHash": "54829908329382da7a3737c8ab20b2f37c05d8ca6445a73e8e05210e8b18308a",
       "modules": [
         {
           "path": "library/std/core/hook/combat.ashfox",
@@ -1063,7 +1063,7 @@
         {
           "path": "library/std/model/prop/medical.ashfox",
           "specifier": "std/model/prop/medical",
-          "sha256": "1674247c96f168fc3a291b9ad711a994f641203c1a2d41a775b1c98d77c82386",
+          "sha256": "d115b139c0e58c2f51d61cd7d7746713eb1742043649c9e02424630b4296e20c",
           "exports": [
             "AdrenalineShot",
             "AdrenalineShotSurface",
