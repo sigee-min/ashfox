@@ -34,7 +34,7 @@ module wing {
         cube tip_l3 { origin = (-16u, 0u, 18u); size = (3u, 2u, 4u); pivot = (0u, 0u, 0u); rotation = (-18deg, 0deg, -28deg); surface = skin.tip; }
         cube primary_l2 { origin = (-19u, 0u, 5u); size = (3u, 2u, 12u); pivot = (0u, 0u, 0u); rotation = (-18deg, 0deg, -28deg); surface = skin.feather_c; }
         cube tip_l4 { origin = (-19u, 0u, 17u); size = (3u, 2u, 4u); pivot = (0u, 0u, 0u); rotation = (-18deg, 0deg, -28deg); surface = skin.tip; }
-        plane feather_fringe_l { origin = (-22u, 0u, 5u); size = (4u, 10u); u_axis = (1u, 0u, 0u); v_axis = (0u, 0u, 1u); pivot = (0u, 0u, 0u); rotation = (-18deg, 0deg, -28deg); surface = skin.plume; }
+        plane feather_fringe_l { origin = (-18.25u, 12.5u, 4.45u); size = (4u, 10u); u_axis = (1u, 0u, 0u); v_axis = (0u, 0u, 1u); rotation = (-18deg, 0deg, -28deg); surface = skin.plume; }
       }
     }
   }
@@ -59,7 +59,7 @@ module wing {
         cube tip_r3 { origin = (13u, 0u, 18u); size = (3u, 2u, 4u); pivot = (0u, 0u, 0u); rotation = (-18deg, 0deg, 28deg); surface = skin.tip; }
         cube primary_r2 { origin = (16u, 0u, 5u); size = (3u, 2u, 12u); pivot = (0u, 0u, 0u); rotation = (-18deg, 0deg, 28deg); surface = skin.feather_c; }
         cube tip_r4 { origin = (16u, 0u, 17u); size = (3u, 2u, 4u); pivot = (0u, 0u, 0u); rotation = (-18deg, 0deg, 28deg); surface = skin.tip; }
-        plane feather_fringe_r { origin = (18u, 0u, 5u); size = (4u, 10u); u_axis = (1u, 0u, 0u); v_axis = (0u, 0u, 1u); pivot = (0u, 0u, 0u); rotation = (-18deg, 0deg, 28deg); surface = skin.plume; }
+        plane feather_fringe_r { origin = (14.72u, 10.65u, 4.45u); size = (4u, 10u); u_axis = (1u, 0u, 0u); v_axis = (0u, 0u, 1u); rotation = (-18deg, 0deg, 28deg); surface = skin.plume; }
       }
     }
   }

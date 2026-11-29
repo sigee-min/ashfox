@@ -1,0 +1,87 @@
+ashfox 1
+model gelatin_slime {
+  import "std/model/rig/slime" as slime;
+  import "std/model/face/slime" as slime_face;
+  import "std/core/hook/world" as world_hook;
+
+  surface contract SlimeBodySkin {
+    chart puddle box { coverage = opaque; }
+    chart drip box { coverage = opaque; }
+    chart fin flat { coverage = binary; }
+    chart belly box { coverage = opaque; }
+    chart skull box { coverage = opaque; }
+    chart core box { coverage = opaque; }
+    chart horn box { coverage = opaque; }
+    chart crest box { coverage = opaque; }
+    material = double;
+  }
+
+  surface slime_skin: SlimeBodySkin {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000; jelly = (#2f8a57, #52c47d, #98f0b3); deep = (#1f5c3a, #378f5d, #68c78d);
+        nucleus = (#1c475c, #3288ad, #8ae8ff); rim = (#4fb376, #82e0a5, #c9ffe0);
+      }
+      stamp bubble_cluster { pixels = ".rr./rrrr/.rr."; r = rim; }
+      chart puddle box { fill = deep; roughness = 0.22; metallic = 0.05; grain = soft; pattern gradient { to = jelly; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.35; radius = 0.7u; } }
+      chart drip box { fill = deep; roughness = 0.22; metallic = 0.05; grain = soft; pattern border { paint = rim; width = 1px; edges = top; } }
+      chart fin flat { coverage = 1111111111111111111111111111111111111111111111110111111100111110; fill = rim; roughness = 0.20; grain = soft; }
+      chart belly box { fill = jelly; roughness = 0.18; metallic = 0.05; grain = soft; pattern gradient { to = deep; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.35; radius = 0.7u; } face east { stamp bubble_cluster { at = (2px, 2px); protect = true; } } }
+      chart skull box { fill = jelly; roughness = 0.18; metallic = 0.05; grain = soft; pattern border { paint = rim; width = 1px; edges = top; } }
+      chart core box { fill = nucleus; roughness = 0.12; metallic = 0.12; grain = none; pattern border { paint = rim; width = 1px; edges = all; } }
+      chart horn box { fill = rim; roughness = 0.18; grain = soft; pattern gradient { to = jelly; axis = y; space = local; soft = 0.25; } }
+      chart crest box { fill = rim; roughness = 0.18; grain = soft; pattern border { paint = jelly; width = 1px; edges = bottom; } }
+      tone painterly;
+    }
+  }
+
+  component SlimeBody {
+    requires rig skeleton: slime.SlimeRig; requires surface skin: SlimeBodySkin; requires surface face_surf: slime_face.SlimeFaceSurface;
+    bind bone root to skeleton.root; bind bone body to skeleton.body; bind bone core to skeleton.core; bind bone crest to skeleton.crest;
+    geometry {
+      bone root {
+        cube puddle_base { origin = (-6u, 0u, -6u); size = (12u, 2u, 12u); surface = skin.puddle; }
+        cube drip_l { origin = (-7u, 0u, -2u); size = (2u, 3u, 4u); mirror_x = drip_r; surface = skin.drip; }
+        plane fin_l { origin = (-6.5u, 0u, -2u); size = (4u, 4u); u_axis = (0u,0u,1u); v_axis = (0u,1u,0u); rotation = (0deg, 0deg, -18deg); mirror_x = fin_r; surface = skin.fin; }
+        bone body {
+          cube lower_jelly { origin = (-5u, 2u, -5u); size = (10u, 5u, 10u); surface = skin.belly; }
+          cube skull { origin = (-4u, 7u, -4u); size = (8u, 4u, 8u); surface = skin.skull; }
+          expression_slot face { origin = (3u, 7u, -4.08u); size = (6u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); neutral = face_surf.neutral; blink = face_surf.blink; fierce = face_surf.fierce; hurt = face_surf.hurt; }
+          bone core { cube nucleus_lens { origin = (-2u, 3.5u, -6u); size = (4u, 4u, 2u); pivot = (0u, 5.5u, -5u); rotation = (8deg, 0deg, 0deg); surface = skin.core; } }
+          bone crest {
+            cube horn_l { origin = (-3u, 10.5u, -1u); size = (2u, 3u, 2u); pivot = (-2u, 10.5u, 0u); rotation = (0deg, 0deg, -18deg); mirror_x = horn_r; surface = skin.horn; }
+            cube top_blob { origin = (-2u, 10.5u, -2u); size = (4u, 2u, 4u); surface = skin.crest; }
+          }
+        }
+      }
+    }
+  }
+
+  motion idle for slime.SlimeRig {
+    duration = 2.0s; fps = 24; loop = loop; rest_relative = true;
+    track body.position { key 0s = (0u, 0u, 0u) smooth; key 1.0s = (0u, -0.6u, 0u) ease_in_out; key 2.0s = (0u, 0u, 0u) smooth; }
+    track body.scale { key 0s = (1, 1, 1) smooth; key 1.0s = (1.08, 0.88, 1.08) ease_in_out; key 2.0s = (1, 1, 1) smooth; }
+    track core.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.0s = (6deg, 10deg, 0deg) ease_in_out; key 2.0s = (0deg, 0deg, 0deg) smooth; }
+    track crest.rotation { key 0s = (0deg, 0deg, -4deg) smooth; key 1.0s = (0deg, 0deg, 4deg) ease_in_out; key 2.0s = (0deg, 0deg, -4deg) smooth; }
+    expression face { at 0s = neutral; at 1.3s..1.45s = blink; }
+    cue 0.5s sound "slime_jiggle" at body;
+  }
+
+  motion bounce_hop for slime.SlimeRig {
+    duration = 0.8s; fps = 24; loop = loop; rest_relative = true;
+    track root.position { key 0s = (0u, 0u, 0u) ease_in; key 0.16s = (0u, 0u, 0u) ease_out; key 0.42s = (0u, 6u, 0u) ease_in; key 0.68s = (0u, 0u, 0u) smooth; key 0.8s = (0u, 0u, 0u) smooth; }
+    track root.scale { key 0s = (1.14, 0.82, 1.14) ease_in; key 0.16s = (1.24, 0.72, 1.24) ease_out; key 0.36s = (0.88, 1.18, 0.88) smooth; key 0.68s = (1.22, 0.74, 1.22) ease_out; key 0.8s = (1.14, 0.82, 1.14) smooth; }
+    track core.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.4s = (-14deg, 0deg, 0deg) ease_out; key 0.8s = (0deg, 0deg, 0deg) smooth; }
+    track crest.rotation { key 0s = (6deg, 0deg, 0deg) smooth; key 0.45s = (-14deg, 0deg, 0deg) ease_out; key 0.8s = (6deg, 0deg, 0deg) smooth; }
+    expression face { at 0s = neutral; at 0.2s..0.6s = fierce; }
+    cue 0.16s sound "slime_boing" at root;
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = slime.SlimeSkeleton;
+  motions = [idle, bounce_hop];
+  use SlimeBody as gelatin { skeleton = slime.SlimeRig; skin = slime_skin; face_surf = slime_face.slime_cute; }
+  anchor slime_spawn : world_hook.SpawnPoint { bone = root; kind = creature; radius = 6.0; tag = "gelatin_slime"; }
+}

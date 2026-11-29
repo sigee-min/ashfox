@@ -1,0 +1,225 @@
+ashfox 1
+model knight_paladin {
+  import "std/model/rig/biped" as biped;
+  import "std/model/armor/cuirass" as cuirass;
+  import "std/model/armor/shield" as shield;
+  import "std/model/cosmetic/cape" as cape;
+  import "std/model/face/knight" as knight;
+  import "std/model/anatomy/limb" as limb;
+  import "std/model/weapon/staff" as staff;
+  import "std/model/motion/caster" as caster;
+  import "std/core/material/crystal" as crystal;
+  import "std/core/material/metal" as metal;
+  import "std/core/hook/combat" as combat_hook;
+
+  surface contract PaladinBodySkin {
+    chart tasset box { coverage = opaque; } chart belt box { coverage = opaque; } chart tabard flat { coverage = binary; }
+    chart chest box { coverage = opaque; } chart helm box { coverage = opaque; } chart rim box { coverage = opaque; }
+    chart crest box { coverage = opaque; } chart arm box { coverage = opaque; } chart gauntlet box { coverage = opaque; } chart thigh box { coverage = opaque; } chart knee box { coverage = opaque; }
+    material = double;
+  }
+
+  surface paladin_skin: PaladinBodySkin {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000; steel = (#6c7685, #9aa6b8, #d4dfeb); steel_dark = (#4c5563, #717d8f, #9eabb8);
+        gold = (metal.MetalParams.gold_shadow, metal.MetalParams.gold_base, metal.MetalParams.gold_light);
+        royal = (#264275, #3b68b2, #7aa4e6); ivory = (#9c988c, #d4cfc0, #f0ece0);
+        sapphire = (crystal.CrystalParams.sapphire_shadow, crystal.CrystalParams.sapphire_base, crystal.CrystalParams.sapphire_light);
+      }
+      stamp cross_emblem { pixels = "..gg../gggggg/..gg../..gg.."; g = gold; }
+      chart tasset box { fill = royal; roughness = 0.78; grain = cloth; pattern border { paint = gold; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.7u; } face north { stamp cross_emblem { at = (2px, 1px); protect = true; } } }
+      chart belt box { fill = steel_dark; roughness = 0.32; metallic = 0.86; grain = brushed; pattern border { paint = gold; width = 1px; edges = all; } }
+      chart tabard flat { coverage = 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111011111111110011111111100001100110011; fill = royal; roughness = 0.84; grain = cloth; pattern border { paint = gold; width = 1px; edges = all; } }
+      chart chest box { fill = steel; roughness = 0.28; metallic = 0.88; grain = brushed; pattern gradient { to = steel_dark; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.38; radius = 0.8u; } }
+      chart helm box { fill = steel; roughness = 0.26; metallic = 0.88; grain = brushed; pattern border { paint = gold; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.7u; } }
+      chart rim box { fill = steel_dark; roughness = 0.26; metallic = 0.88; grain = brushed; pattern border { paint = gold; width = 1px; edges = all; } }
+      chart crest box { fill = gold; roughness = 0.24; metallic = 0.90; grain = none; pattern border { paint = sapphire; width = 1px; edges = top; } }
+      chart arm box { fill = steel_dark; roughness = 0.30; metallic = 0.86; grain = brushed; pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart gauntlet box { fill = steel; roughness = 0.26; metallic = 0.88; grain = brushed; pattern border { paint = gold; width = 1px; edges = all; } }
+      chart thigh box { fill = ivory; roughness = 0.82; grain = cloth; pattern gradient { to = royal; axis = y; space = local; soft = 0.2; } pattern ao { strength = 0.35; radius = 0.7u; } }
+      chart knee box { fill = steel; roughness = 0.26; metallic = 0.88; grain = brushed; pattern border { paint = gold; width = 1px; edges = all; } }
+      tone painterly;
+    }
+  }
+
+  surface cuirass_skin: cuirass.CuirassSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #252b36; steel = (#6c7685, #9aa6b8, #d4dfeb); gold = (metal.MetalParams.gold_shadow, metal.MetalParams.gold_base, metal.MetalParams.gold_light); leather = (#4f3424, #7d533a, #ab7859); }
+      stamp sun_crest { pixels = ".gg./gggg/.gg."; g = gold; }
+      chart breastplate box { fill = steel; roughness = 0.26; metallic = 0.88; grain = brushed; pattern border { paint = gold; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.7u; } face north { stamp sun_crest { at = (5px, 4px); protect = true; } } }
+      chart trim box { fill = gold; roughness = 0.24; metallic = 0.90; grain = none; pattern border { paint = steel; width = 1px; edges = all; } }
+      chart strap box { fill = leather; roughness = 0.78; grain = clustered; pattern border { paint = gold; width = 1px; edges = top; } }
+      chart pauldron box { fill = steel; roughness = 0.26; metallic = 0.88; grain = brushed; }
+      chart rim box { fill = gold; roughness = 0.24; metallic = 0.90; grain = none; }
+      tone painterly;
+    }
+  }
+
+  surface shield_skin: shield.ShieldSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #252b36; steel = (#6c7685, #9aa6b8, #d4dfeb); gold = (metal.MetalParams.gold_shadow, metal.MetalParams.gold_base, metal.MetalParams.gold_light); royal = (#264275, #3b68b2, #7aa4e6); }
+      stamp shield_cross { pixels = "..gg../gggggg/..gg../..gg.."; g = gold; }
+      chart face box { fill = royal; roughness = 0.42; metallic = 0.35; grain = soft; pattern border { paint = gold; width = 1px; edges = all; } face west { stamp shield_cross { at = (2px, 4px); protect = true; } } }
+      chart tip box { fill = royal; roughness = 0.42; metallic = 0.35; grain = soft; }
+      chart rim box { fill = steel; roughness = 0.26; metallic = 0.88; grain = brushed; }
+      chart boss box { fill = gold; roughness = 0.22; metallic = 0.92; grain = none; }
+      chart grip box { fill = steel; roughness = 0.32; metallic = 0.84; grain = brushed; }
+      tone painterly;
+    }
+  }
+
+  surface cape_skin: cape.CapeSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #222938; royal = (#264275, #3b68b2, #7aa4e6); deep = (#1b2e52, #294980, #4d73b8); gold = (metal.MetalParams.gold_shadow, metal.MetalParams.gold_base, metal.MetalParams.gold_light); }
+      chart collar box { fill = gold; roughness = 0.26; metallic = 0.88; grain = brushed; pattern border { paint = deep; width = 1px; edges = all; } }
+      chart clasp box { fill = gold; roughness = 0.24; metallic = 0.90; grain = none; }
+      chart mantle box { fill = royal; roughness = 0.86; grain = cloth; pattern gradient { to = deep; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.35; radius = 0.7u; } }
+      chart drape box { fill = royal; roughness = 0.88; grain = cloth; pattern gradient { to = deep; axis = y; space = local; soft = 0.25; } }
+      chart hem box { fill = gold; roughness = 0.45; metallic = 0.55; grain = soft; pattern border { paint = deep; width = 1px; edges = top; } }
+      tone painterly;
+    }
+  }
+
+  surface pauldron_skin: limb.PauldronSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #252b36; steel = (#6c7685, #9aa6b8, #d4dfeb); gold = (metal.MetalParams.gold_shadow, metal.MetalParams.gold_base, metal.MetalParams.gold_light); }
+      chart plate box { fill = steel; roughness = 0.26; metallic = 0.88; grain = brushed; pattern border { paint = gold; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart trim box { fill = gold; roughness = 0.24; metallic = 0.90; grain = none; pattern border { paint = steel; width = 1px; edges = all; } }
+      tone painterly;
+    }
+  }
+
+  surface boot_skin: limb.WarriorBootSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #252b36; steel = (#6c7685, #9aa6b8, #d4dfeb); steel_dark = (#4c5563, #717d8f, #9eabb8); gold = (metal.MetalParams.gold_shadow, metal.MetalParams.gold_base, metal.MetalParams.gold_light); }
+      chart leg box { fill = steel; roughness = 0.28; metallic = 0.88; grain = brushed; pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart cuff box { fill = gold; roughness = 0.24; metallic = 0.90; grain = none; pattern border { paint = steel; width = 1px; edges = all; } }
+      chart boot box { fill = steel_dark; roughness = 0.30; metallic = 0.86; grain = brushed; pattern border { paint = gold; width = 1px; edges = top; } }
+      tone painterly;
+    }
+  }
+
+  surface staff_skin: staff.MageStaffSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #252b36; oak = (#543723, #825636, #ad7850); gold = (metal.MetalParams.gold_shadow, metal.MetalParams.gold_base, metal.MetalParams.gold_light); sapphire = (crystal.CrystalParams.sapphire_shadow, crystal.CrystalParams.sapphire_base, crystal.CrystalParams.sapphire_light); }
+      chart shaft box { fill = oak; roughness = 0.72; grain = wood; pattern stripe { paint = gold; axis = y; period = 6px; width = 1px; } }
+      chart wrap box { fill = gold; roughness = 0.30; metallic = 0.85; grain = brushed; }
+      chart ferrule box { fill = gold; roughness = 0.24; metallic = 0.90; grain = none; }
+      chart cradle box { fill = gold; roughness = 0.24; metallic = 0.90; grain = brushed; pattern border { paint = oak; width = 1px; edges = all; } }
+      chart orb box { fill = sapphire; roughness = 0.14; metallic = 0.10; grain = soft; pattern gradient { to = gold; axis = y; space = local; soft = 0.25; } }
+      chart ring box { fill = gold; roughness = 0.24; metallic = 0.90; grain = none; }
+      tone painterly;
+    }
+  }
+
+  surface gem_skin: crystal.CrystalSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #1a243b; facet = (crystal.CrystalParams.sapphire_shadow, crystal.CrystalParams.sapphire_base, crystal.CrystalParams.sapphire_light); core = (crystal.CrystalParams.frost_shadow, crystal.CrystalParams.frost_base, crystal.CrystalParams.frost_light); }
+      chart facet box { fill = facet; roughness = 0.14; metallic = 0.08; grain = clustered; pattern gradient { to = core; axis = y; space = local; soft = 0.25; } }
+      chart core box { fill = core; roughness = 0.12; metallic = 0.12; grain = none; pattern border { paint = facet; width = 1px; edges = all; } }
+      tone painterly;
+    }
+  }
+
+  component PaladinBody {
+    requires rig skeleton: biped.BipedRig; requires surface skin: PaladinBodySkin; requires surface visor: knight.KnightFaceSurface;
+    provides socket back_cape: biped.CapeMount capacity = one; provides socket chest_armor: cuirass.ChestArmorSocket capacity = one;
+    provides socket paul_l: limb.LimbSocket capacity = one; provides socket paul_r: limb.LimbSocket capacity = one;
+    provides socket boot_l: limb.LimbSocket capacity = one; provides socket boot_r: limb.LimbSocket capacity = one;
+    provides socket off_hand: shield.OffHandSocket capacity = one; provides socket main_hand: biped.HandGrip capacity = one;
+    bind bone root to skeleton.root; bind bone pelvis to skeleton.pelvis; bind bone torso to skeleton.torso; bind bone head to skeleton.head;
+    bind bone left_arm to skeleton.left_arm; bind bone right_arm to skeleton.right_arm; bind bone weapon to skeleton.weapon;
+    bind bone left_leg to skeleton.left_leg; bind bone right_leg to skeleton.right_leg;
+    bind socket back_cape to bone torso { frame { origin = (0u, 9u, 3u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    bind socket chest_armor to bone torso { frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    bind socket paul_l to bone torso { frame { origin = (-4.5u, 8u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    bind socket paul_r to bone torso { frame { origin = (4.5u, 8u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    bind socket boot_l to bone left_leg { frame { origin = (0u, -2u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    bind socket boot_r to bone right_leg { frame { origin = (0u, -2u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    bind socket off_hand to bone left_arm { frame { origin = (-3u, -9u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    bind socket main_hand to bone weapon { frame { origin = (1u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    geometry {
+      bone root {
+        bone pelvis {
+          taper tasset { origin = (-4u, 9.5u, -2.5u); size = (8u, 4u, 5u); top_scale = (1.05, 1.05); axis = y; surface = skin.tasset; }
+          cube belt { origin = (-4.5u, 12.5u, -3u); size = (9u, 2u, 6u); surface = skin.belt; }
+          plane tabard_front { origin = (3u, 6u, -2.6u); size = (6u, 6u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); surface = skin.tabard; }
+          bone torso {
+            cube chest { origin = (-4.5u, 14u, -3u); size = (9u, 10u, 6u); surface = skin.chest; }
+            bone head {
+              cube helm_skull { origin = (-4u, 24u, -4u); size = (8u, 8u, 8u); surface = skin.helm; }
+              expression_slot face { origin = (3u, 26u, -4.08u); size = (6u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); neutral = visor.neutral; blink = visor.blink; fierce = visor.fierce; hurt = visor.hurt; }
+              taper brow_rim { origin = (-4.5u, 29u, -4.5u); size = (9u, 2u, 9u); top_scale = (0.95, 0.95); axis = y; surface = skin.rim; }
+              wedge helm_crest { origin = (-1u, 32u, -3.5u); size = (2u, 3u, 7u); slope = north; surface = skin.crest; }
+            }
+            bone left_arm { cube arm_l { origin = (-8.5u, 15u, -1.5u); size = (3u, 7u, 3u); surface = skin.arm; } cube gaunt_l { origin = (-9u, 11.5u, -2u); size = (4u, 4u, 4u); surface = skin.gauntlet; } }
+            bone right_arm { cube arm_r { origin = (5.5u, 15u, -1.5u); size = (3u, 7u, 3u); surface = skin.arm; } cube gaunt_r { origin = (5u, 11.5u, -2u); size = (4u, 4u, 4u); surface = skin.gauntlet; } bone weapon {} }
+          }
+          bone left_leg { cube thigh_l { origin = (-4u, 6u, -2u); size = (4u, 7u, 4u); surface = skin.thigh; } taper knee_l { origin = (-4u, 5u, -2.5u); size = (4u, 2u, 4u); top_scale = (0.9, 0.9); axis = y; surface = skin.knee; } }
+          bone right_leg { cube thigh_r { origin = (0u, 6u, -2u); size = (4u, 7u, 4u); surface = skin.thigh; } taper knee_r { origin = (0u, 5u, -2.5u); size = (4u, 2u, 4u); top_scale = (0.9, 0.9); axis = y; surface = skin.knee; } }
+        }
+      }
+    }
+  }
+
+  component PaladinChestArmor {
+    requires socket mount: cuirass.ChestArmorSocket; requires surface skin: cuirass.CuirassSurface; requires surface gem: crystal.CrystalSurface;
+    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    geometry { bone root {
+      taper plate { origin = (-4.5u, 1u, -3.5u); size = (9u, 8u, 7u); top_scale = (1.06, 1.04); axis = y; surface = skin.breastplate; }
+      cube gorget { origin = (-3u, 9u, -3u); size = (6u, 2u, 6u); surface = skin.trim; }
+      cube strap { origin = (-5u, 0u, -3.5u); size = (10u, 2u, 7u); surface = skin.strap; }
+      wedge rim_l { origin = (-5u, 7u, -3u); size = (1u, 2u, 6u); slope = east; mirror_x = rim_r; surface = skin.rim; }
+      cube crest_trim { origin = (-2u, 6u, -4u); size = (4u, 2u, 1u); surface = skin.pauldron; }
+      taper chest_gem { origin = (-1.5u, 4.5u, -4.5u); size = (3u, 3u, 2u); top_scale = (0.55, 0.55); axis = z; surface = gem.core; }
+    } }
+  }
+
+  component PaladinShield {
+    requires socket mount: shield.OffHandSocket; requires surface skin: shield.ShieldSurface; requires surface gem: crystal.CrystalSurface;
+    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    geometry { bone root { cube board { origin = (-1.5u, -3u, -4u); size = (2u, 8u, 8u); surface = skin.face; } taper lower_tip { origin = (-1.5u, -7u, -4u); size = (2u, 4u, 8u); top_scale = (1.0, 0.35); axis = y; surface = skin.tip; } cube rim_front { origin = (-1.5u, -3u, -5u); size = (2u, 8u, 1u); surface = skin.rim; } cube boss_plate { origin = (-2u, 0u, -1.5u); size = (1u, 3u, 3u); surface = skin.boss; } cube grip_bar { origin = (0.5u, -1u, -1u); size = (1u, 4u, 2u); surface = skin.grip; } taper boss_gem { origin = (-2.8u, 0u, -1u); size = (2u, 2u, 2u); top_scale = (0.5, 0.5); axis = x; surface = gem.facet; } } }
+  }
+
+  motion idle for biped.BipedRig {
+    duration = 2.4s; fps = 24; loop = loop; rest_relative = true;
+    track pelvis.position { key 0s = (0u, 0u, 0u) smooth; key 1.2s = (0u, -0.5u, 0u) ease_in_out; key 2.4s = (0u, 0u, 0u) smooth; }
+    track torso.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.2s = (3deg, -3deg, 0deg) ease_in_out; key 2.4s = (0deg, 0deg, 0deg) smooth; }
+    track head.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.2s = (-2deg, 5deg, 0deg) ease_in_out; key 2.4s = (0deg, 0deg, 0deg) smooth; }
+    track right_arm.rotation { key 0s = (12deg, 0deg, 4deg) smooth; key 1.2s = (16deg, 0deg, 6deg) ease_in_out; key 2.4s = (12deg, 0deg, 4deg) smooth; }
+    track left_arm.rotation { key 0s = (18deg, 10deg, -6deg) smooth; key 1.2s = (22deg, 12deg, -8deg) ease_in_out; key 2.4s = (18deg, 10deg, -6deg) smooth; }
+    expression face { at 0s = neutral; at 1.5s..1.65s = blink; at 1.9s..2.3s = fierce; }
+    cue 0.4s vfx "holy_aura" at weapon_tip;
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = biped.BipedSkeleton; motions = [idle, caster.staff_cast, caster.channel_loop, caster.area_burst];
+  use PaladinBody as body { skeleton = biped.BipedRig; skin = paladin_skin; visor = knight.knight_visor; }
+  use PaladinChestArmor as chest_plate { skin = cuirass_skin; gem = gem_skin; }
+  use PaladinShield as buckler { skin = shield_skin; gem = gem_skin; }
+  use cape.ClothCape as cloak { skin = cape_skin; }
+  use limb.SculptedPauldronLeft as paul_l { skin = pauldron_skin; } use limb.SculptedPauldronRight as paul_r { skin = pauldron_skin; }
+  use limb.WarriorBoot as boot_l { skin = boot_skin; } use limb.WarriorBoot as boot_r { skin = boot_skin; }
+  use staff.MageStaff as holy_staff { skin = staff_skin; }
+  connect body.chest_armor -> chest_plate.mount; connect body.off_hand -> buckler.mount; connect body.back_cape -> cloak.mount;
+  connect body.paul_l -> paul_l.mount; connect body.paul_r -> paul_r.mount; connect body.boot_l -> boot_l.mount; connect body.boot_r -> boot_r.mount; connect body.main_hand -> holy_staff.grip;
+  anchor holy_muzzle : combat_hook.ProjectileMuzzle { bone = weapon; at = (0u, 14u, 0u); projectile_id = "ashfox:sun_bolt"; speed = 26.0; sfx = "ashfox:magic_cast"; }
+  meta paladin_ai : combat_hook.CombatStateMeta { aggro_range = 20.0; leash_range = 44.0; attack_cooldown = 1.6s; }
+}

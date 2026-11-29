@@ -1,0 +1,140 @@
+ashfox 1
+model combat_mech {
+  import "std/model/rig/mech" as mech;
+  import "std/model/motion/mech" as mech_mot;
+  import "std/core/palette/modern" as modpal;
+
+  surface contract MechSurface {
+    chart hip box { coverage = opaque; }
+    chart groin box { coverage = opaque; }
+    chart chest box { coverage = opaque; }
+    chart visor box { coverage = opaque; }
+    chart shoulder box { coverage = opaque; }
+    chart reactor box { coverage = opaque; }
+    chart turret_dome box { coverage = opaque; }
+    chart optic box { coverage = opaque; }
+    chart fin box { coverage = opaque; }
+    chart upper_arm box { coverage = opaque; }
+    chart forearm box { coverage = opaque; }
+    chart cannon box { coverage = opaque; }
+    chart muzzle box { coverage = opaque; }
+    chart thigh box { coverage = opaque; }
+    chart shin box { coverage = opaque; }
+    chart foot box { coverage = opaque; }
+    material = double;
+  }
+
+  surface mech_plate: MechSurface {
+    material = double;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = #191d24;
+        armor = (#768291, #9ba8b8, #cdd9e6);
+        frame = (modpal.StudioPolymer.graphite_shadow, modpal.StudioPolymer.graphite_base, modpal.StudioPolymer.graphite_light);
+        trim = (modpal.StudioPolymer.signal_orange, #eb7f3d, #ffb273);
+        visor = (modpal.StudioPolymer.indicator_cyan, modpal.BrushedAlloy.glass_highlight, #e6fcff);
+        barrel = (#6e7885, #919dad, #c2cedb);
+      }
+      stamp unit_stripe { pixels = "tttt/..../tttt"; t = trim; }
+      stamp vent_slats { pixels = "ffff/aaaa/ffff/aaaa"; f = frame; a = armor; }
+      chart hip box { fill = frame; roughness = 0.46; metallic = 0.22; grain = soft; pattern border { paint = armor; width = 1px; edges = top; } pattern ao { strength = 0.42; radius = 0.8u; } }
+      chart groin box { fill = armor; roughness = 0.28; metallic = 0.82; grain = brushed; pattern border { paint = frame; width = 1px; edges = all; } }
+      chart chest box { fill = armor; roughness = 0.28; metallic = 0.84; roughness_variation = 0.08; grain = brushed; edge_wear = 0.32; pattern border { paint = frame; width = 1px; edges = all; } pattern ao { strength = 0.4; radius = 0.8u; } face north { stamp unit_stripe { at = (1px, 1px); protect = true; } } }
+      chart visor box { fill = visor; roughness = 0.14; metallic = 0.10; grain = none; pattern border { paint = frame; width = 1px; edges = all; } }
+      chart shoulder box { fill = trim; roughness = 0.34; metallic = 0.15; grain = soft; pattern border { paint = armor; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.7u; } }
+      chart reactor box { fill = frame; roughness = 0.44; metallic = 0.22; grain = soft; pattern ao { strength = 0.45; radius = 0.9u; } face south { stamp vent_slats { at = (1px, 1px); protect = true; } } }
+      chart turret_dome box { fill = armor; roughness = 0.28; metallic = 0.84; grain = brushed; pattern border { paint = frame; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.7u; } }
+      chart optic box { fill = visor; roughness = 0.14; metallic = 0.10; grain = none; pattern border { paint = frame; width = 1px; edges = all; } }
+      chart fin box { fill = trim; roughness = 0.34; metallic = 0.15; grain = soft; pattern border { paint = armor; width = 1px; edges = all; } }
+      chart upper_arm box { fill = frame; roughness = 0.44; metallic = 0.22; grain = soft; pattern border { paint = armor; width = 1px; edges = all; } }
+      chart forearm box { fill = armor; roughness = 0.28; metallic = 0.84; grain = brushed; pattern border { paint = trim; width = 1px; edges = all; } pattern ao { strength = 0.38; radius = 0.7u; } }
+      chart cannon box { fill = barrel; roughness = 0.24; metallic = 0.88; grain = brushed; pattern stripe { paint = frame; axis = z; period = 3px; width = 1px; } }
+      chart muzzle box { fill = trim; roughness = 0.34; metallic = 0.15; grain = soft; pattern border { paint = frame; width = 1px; edges = all; } }
+      chart thigh box { fill = armor; roughness = 0.28; metallic = 0.84; grain = brushed; pattern border { paint = frame; width = 1px; edges = all; } pattern ao { strength = 0.4; radius = 0.8u; } }
+      chart shin box { fill = frame; roughness = 0.44; metallic = 0.22; grain = soft; pattern border { paint = armor; width = 1px; edges = all; } pattern ao { strength = 0.4; radius = 0.8u; } }
+      chart foot box { fill = armor; roughness = 0.30; metallic = 0.82; grain = brushed; pattern border { paint = frame; width = 1px; edges = bottom; } pattern ao { strength = 0.42; radius = 0.8u; } }
+      grain soft { seed = 9101; }
+      tone painterly;
+    }
+  }
+
+  component CombatMechBody {
+    requires rig skeleton: mech.MechRig;
+    requires surface skin: MechSurface;
+    bind bone root to skeleton.root;
+    bind bone pelvis to skeleton.pelvis;
+    bind bone torso to skeleton.torso;
+    bind bone turret_yaw to skeleton.turret_yaw;
+    bind bone arm_l to skeleton.arm_l;
+    bind bone arm_r to skeleton.arm_r;
+    bind bone barrel_l to skeleton.barrel_l;
+    bind bone barrel_r to skeleton.barrel_r;
+    bind bone leg_l to skeleton.leg_l;
+    bind bone leg_r to skeleton.leg_r;
+    geometry {
+      bone root {
+        bone pelvis {
+          cube hip_block { origin = (-6u, 14u, -4u); size = (12u, 4u, 8u); surface = skin.hip; }
+          taper groin_armor { origin = (-3u, 12u, -5u); size = (6u, 5u, 6u); top_scale = (0.7, 0.8); axis = y; surface = skin.groin; }
+          bone torso {
+            taper chest_hull { origin = (-8u, 17.5u, -6u); size = (16u, 12u, 12u); top_scale = (0.85, 0.85); axis = y; surface = skin.chest; }
+            cube cockpit_visor { origin = (-4.5u, 22u, -6.5u); size = (9u, 4u, 2u); surface = skin.visor; }
+            cube shoulder_pad_l { origin = (-11u, 25u, -5u); size = (4u, 5u, 10u); mirror_x = shoulder_pad_r; surface = skin.shoulder; }
+            cube reactor_pack { origin = (-5u, 19u, 5.5u); size = (10u, 9u, 4u); surface = skin.reactor; }
+            bone turret_yaw {
+              taper sensor_dome { origin = (-4.5u, 29u, -4.5u); size = (9u, 4u, 9u); top_scale = (0.75, 0.75); axis = y; surface = skin.turret_dome; }
+              cube optic_bar { origin = (-3u, 30.5u, -5u); size = (6u, 2u, 2u); surface = skin.optic; }
+              cube comms_fin { origin = (2.5u, 32.5u, 0u); size = (1u, 4u, 3u); surface = skin.fin; }
+            }
+            bone arm_l {
+              cube l_upper_arm { origin = (-13u, 23u, -3u); size = (4u, 6u, 6u); surface = skin.upper_arm; }
+              cube l_forearm { origin = (-14u, 22u, -9u); size = (5u, 5u, 8u); surface = skin.forearm; }
+              bone barrel_l {
+                cylinder l_cannon { origin = (-12u, 24.5u, -19u); radius = 1u; radius_top = 1u; height = 11u; sides = 8; axis = z; surface = skin.cannon; }
+                cylinder l_muzzle { origin = (-12u, 24.5u, -20.5u); radius = 2u; radius_top = 2u; height = 2u; sides = 8; axis = z; surface = skin.muzzle; }
+              }
+            }
+            bone arm_r {
+              cube r_upper_arm { origin = (9u, 23u, -3u); size = (4u, 6u, 6u); surface = skin.upper_arm; }
+              cube r_forearm { origin = (9u, 22u, -9u); size = (5u, 5u, 8u); surface = skin.forearm; }
+              bone barrel_r {
+                cylinder r_cannon { origin = (12u, 24.5u, -19u); radius = 1u; radius_top = 1u; height = 11u; sides = 8; axis = z; surface = skin.cannon; }
+                cylinder r_muzzle { origin = (12u, 24.5u, -20.5u); radius = 2u; radius_top = 2u; height = 2u; sides = 8; axis = z; surface = skin.muzzle; }
+              }
+            }
+          }
+          bone leg_l {
+            cube l_thigh { origin = (-7.5u, 8u, -3u); size = (5u, 9u, 6u); pivot = (-5u, 16u, 0u); rotation = (-10deg, 0deg, 0deg); surface = skin.thigh; }
+            cube l_shin { origin = (-7u, 2u, -1u); size = (4u, 8u, 5u); pivot = (-5u, 9u, 1u); rotation = (12deg, 0deg, 0deg); surface = skin.shin; }
+            taper l_foot { origin = (-8u, 0u, -6u); size = (6u, 3u, 10u); top_scale = (0.8, 0.8); axis = y; surface = skin.foot; }
+          }
+          bone leg_r {
+            cube r_thigh { origin = (2.5u, 8u, -3u); size = (5u, 9u, 6u); pivot = (5u, 16u, 0u); rotation = (-10deg, 0deg, 0deg); surface = skin.thigh; }
+            cube r_shin { origin = (3u, 2u, -1u); size = (4u, 8u, 5u); pivot = (5u, 9u, 1u); rotation = (12deg, 0deg, 0deg); surface = skin.shin; }
+            taper r_foot { origin = (2u, 0u, -6u); size = (6u, 3u, 10u); top_scale = (0.8, 0.8); axis = y; surface = skin.foot; }
+          }
+        }
+      }
+    }
+  }
+
+  export motion mech_scan for mech.MechRig {
+    duration = 2.4s; fps = 24; loop = loop;
+    wave pelvis.position.y = breath(period = 2.4s, inhale = 0.5) * 0.6u;
+    track turret_yaw.rotation {
+      key 0s = (0deg, -24deg, 0deg) ease_in_out;
+      key 1.2s = (0deg, 24deg, 0deg) ease_in_out;
+      key 2.4s = (0deg, -24deg, 0deg) ease_in_out;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = mech.MechSkeleton;
+  motions = [mech_mot.mech_stomp, mech_scan];
+  use CombatMechBody as main { skeleton = mech.MechRig; skin = mech_plate; }
+
+  hitzone hull { bone = torso; shape = box; multiplier = 1.0; tag = armor; }
+  hitzone turret { bone = turret_yaw; shape = sphere; multiplier = 1.8; tag = weakpoint; }
+}

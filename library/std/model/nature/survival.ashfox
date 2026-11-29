@@ -77,8 +77,8 @@ module survival {
         cylinder ash_bed { origin = (0u, 0u, 0u); radius = 6u; radius_top = 5u; height = 2u; sides = 8; axis = y; surface = skin.ash; }
         cube stone_n { origin = (-2u, 0u, -7u); size = (4u, 2u, 2u); surface = skin.stone; }
         cube stone_s { origin = (-2u, 0u, 5u); size = (4u, 2u, 2u); surface = skin.stone; }
-        cylinder log_a { origin = (0u, 2u, 0u); radius = 1u; radius_top = 1u; height = 9u; sides = 6; axis = x; pivot = (0u, 2u, 0u); rotation = (0deg, 30deg, 18deg); surface = skin.log; }
-        cylinder log_b { origin = (0u, 2u, 0u); radius = 1u; radius_top = 1u; height = 9u; sides = 6; axis = z; pivot = (0u, 2u, 0u); rotation = (-18deg, -25deg, 0deg); surface = skin.log; }
+        cylinder log_a { origin = (-4.5u, 2u, 0u); radius = 1u; radius_top = 1u; height = 9u; sides = 6; axis = x; pivot = (0u, 2u, 0u); rotation = (0deg, 30deg, 18deg); surface = skin.log; }
+        cylinder log_b { origin = (0u, 2u, -4.5u); radius = 1u; radius_top = 1u; height = 9u; sides = 6; axis = z; pivot = (0u, 2u, 0u); rotation = (-18deg, -25deg, 0deg); surface = skin.log; }
         wedge ember_core { origin = (-2u, 2u, -2u); size = (4u, 4u, 4u); slope = north; surface = skin.ember; }
       }
     }
@@ -107,8 +107,8 @@ module survival {
       bone root {
         cube post_l { origin = (-11u, 0u, -2u); size = (3u, 18u * intact_ratio, 3u); mirror_x = post_r; surface = skin.post; }
         cube plank_low { origin = (-13u, 3u, -3u); size = (26u, 3u, 1u); surface = skin.plank; }
-        cube plank_mid { origin = (-13u, 8u * intact_ratio, -3u); size = (26u, 3u, 1u); pivot = (0u, 8u, -3u); rotation = (0deg, 0deg, 4deg); surface = skin.plank; }
-        cube plank_top { origin = (-13u, 13u * intact_ratio, -3u); size = (26u, 3u, 1u); pivot = (0u, 13u, -3u); rotation = (0deg, 0deg, -3deg); surface = skin.plank; }
+        cube plank_mid { origin = (-13u, 8u * intact_ratio, -3u); size = (26u, 3u, 1u); pivot = (0u, 8u * intact_ratio, -3u); rotation = (0deg, 0deg, 4deg); surface = skin.plank; }
+        cube plank_top { origin = (-13u, 13u * intact_ratio, -3u); size = (26u, 3u, 1u); pivot = (0u, 13u * intact_ratio, -3u); rotation = (0deg, 0deg, -3deg); surface = skin.plank; }
         wedge brace_l { origin = (-11u, 0u, 1u); size = (2u, 10u * intact_ratio, 6u); slope = north; mirror_x = brace_r; surface = skin.brace; }
       }
     }
@@ -150,22 +150,22 @@ module survival {
           cube bed_wall_l { origin = (-10u, 10u, 3u); size = (2u, 5u, 20u); mirror_x = bed_wall_r; surface = skin.bed_wall; }
           cube tailgate { origin = (-10u, 10u, 21u); size = (20u, 5u, 2u); surface = skin.tailgate; }
           bone wheel_fl {
-            cylinder tire_fl { origin = (-12u, 4u, -16u); radius = 4u; radius_top = 4u; height = 3u; sides = 8; axis = x; surface = skin.tire; }
+            cylinder tire_fl { origin = (-12u, 4u, -14u); radius = 4u; radius_top = 4u; height = 3u; sides = 8; axis = x; surface = skin.tire; }
           }
           bone wheel_fr {
-            cylinder tire_fr { origin = (9u, 4u, -16u); radius = 4u; radius_top = 4u; height = 3u; sides = 8; axis = x; surface = skin.tire; }
+            cylinder tire_fr { origin = (9u, 4u, -14u); radius = 4u; radius_top = 4u; height = 3u; sides = 8; axis = x; surface = skin.tire; }
           }
           bone wheel_rl {
-            cylinder tire_rl { origin = (-12u, 4u, 15u); radius = 4u; radius_top = 4u; height = 3u; sides = 8; axis = x; surface = skin.tire; }
+            cylinder tire_rl { origin = (-12u, 4u, 14u); radius = 4u; radius_top = 4u; height = 3u; sides = 8; axis = x; surface = skin.tire; }
           }
           bone wheel_rr {
-            cylinder tire_rr { origin = (9u, 4u, 15u); radius = 4u; radius_top = 4u; height = 3u; sides = 8; axis = x; surface = skin.tire; }
+            cylinder tire_rr { origin = (9u, 4u, 14u); radius = 4u; radius_top = 4u; height = 3u; sides = 8; axis = x; surface = skin.tire; }
           }
           bone door_l {
-            cube panel_l { origin = (-12u, 5u, -10u); size = (1u, 8u, 10u); surface = skin.door; }
+            cube panel_l { origin = (-11.5u, 6u, -6u); size = (1u, 8u, 9u); surface = skin.door; }
           }
           bone door_r {
-            cube panel_r { origin = (11u, 5u, -10u); size = (1u, 8u, 10u); surface = skin.door; }
+            cube panel_r { origin = (10.5u, 6u, -6u); size = (1u, 8u, 9u); surface = skin.door; }
           }
         }
       }

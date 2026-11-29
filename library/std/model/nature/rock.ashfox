@@ -56,8 +56,8 @@ module rock {
       bone root {
         taper matrix_rock { origin = (-7u * vein_scale, 0u, -7u * vein_scale); size = (14u * vein_scale, 11u * vein_scale, 14u * vein_scale); top_scale = (0.68, 0.68); axis = y; surface = skin.base; }
         wedge crystal_a { origin = (-3u * vein_scale, 9u * vein_scale, -3u * vein_scale); size = (3u * vein_scale, 5u * vein_scale, 3u * vein_scale); slope = north; pivot = (0u, 9u * vein_scale, 0u); rotation = (12deg, 0deg, -10deg); surface = skin.ore; }
-        wedge crystal_b { origin = (1u * vein_scale, 7u * vein_scale, -5u * vein_scale); size = (3u * vein_scale, 5u * vein_scale, 3u * vein_scale); slope = east; pivot = (2u, 7u * vein_scale, -4u); rotation = (-14deg, 15deg, 16deg); surface = skin.ore; }
-        cube crystal_seam { origin = (-6u * vein_scale, 3u * vein_scale, -7u * vein_scale); size = (5u * vein_scale, 3u * vein_scale, 2u * vein_scale); surface = skin.seam; }
+        wedge crystal_b { origin = (1u * vein_scale, 7u * vein_scale, -5u * vein_scale); size = (3u * vein_scale, 5u * vein_scale, 3u * vein_scale); slope = east; pivot = (2u * vein_scale, 7u * vein_scale, -4u * vein_scale); rotation = (-14deg, 15deg, 16deg); surface = skin.ore; }
+        cube crystal_seam { origin = (-6u * vein_scale, 3u * vein_scale, -7.5u * vein_scale); size = (5u * vein_scale, 3u * vein_scale, 2u * vein_scale); surface = skin.seam; }
       }
     }
   }

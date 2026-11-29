@@ -31,14 +31,14 @@ module goblin {
         hurt_red = #d94646;
       }
       stamp face_neutral {
-        pixels = ".ddd..ddd./kgyk..kygk/kkdk..kdkk";
+        pixels = ".ddd..ddd./kgyk..kygk/.kdk..kdk.";
         d = skin_dark;
         y = eye;
         g = glint;
         k = pupil;
       }
       stamp face_blink {
-        pixels = "........../.ddd..ddd./kkkk..kkkk";
+        pixels = "........../.ddd..ddd./.kkk..kkk.";
         d = skin_dark;
         k = pupil;
       }

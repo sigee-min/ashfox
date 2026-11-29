@@ -1,0 +1,76 @@
+ashfox 1
+model berry_thicket {
+  import "std/model/nature/foliage" as fol;
+  import "std/model/motion/nature" as nat;
+  import "std/core/palette/nature" as natpal;
+
+  surface woodland_bush: fol.BushSurface {
+    material = cutout;
+    texture atlas {
+      density = 2;
+      atlas = (128px, 128px);
+      background = void; background_alpha = 255;
+      palette {
+        void = #1f331d;
+        shrub_low = (#213d1e, #3f6e33, #639e4e);
+        shrub_top = (#4b823c, #79b85c, #b5e897);
+        berry = (#691426, #c93250, #ff859d);
+      }
+      stamp berry_gleam { pixels = ".b/bb"; b = berry; }
+      chart shrub_base box { fill = shrub_low; roughness = 0.90; grain = clustered; pattern border { paint = shrub_top; width = 1px; edges = top; } pattern ao { strength = 0.45; radius = 0.9u; } }
+      chart shrub_top box { fill = shrub_top; roughness = 0.88; grain = clustered; pattern gradient { to = shrub_low; axis = y; space = local; soft = 0.28; } pattern ao { strength = 0.35; radius = 0.7u; } }
+      chart berry box { fill = berry; roughness = 0.34; metallic = 0.0; grain = soft; face north { stamp berry_gleam { at = (1px, 1px); protect = true; } } }
+      grain soft { seed = 9106; }
+      tone painterly;
+    }
+  }
+
+  surface woodland_fern: fol.FernSurface {
+    material = cutout;
+    texture atlas {
+      density = 2;
+      atlas = (128px, 128px);
+      background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        fern = (natpal.WoodlandFoliage.fern_shadow, natpal.WoodlandFoliage.fern_base, natpal.WoodlandFoliage.fern_light);
+        tip = (natpal.WoodlandFoliage.fern_base, natpal.WoodlandFoliage.canopy_light, #a3d986);
+      }
+      chart frond flat {
+        coverage = 000000000011110000000000000000000111111000000000000000001111111100000000000000111111111111000000000011111111111111110000000111111111111111111000000111111111111111111000001111111111111111111100001111111111111111111100011111111111111111111110011111111111111111111110001111111111111111111100001111111111111111111100000111111111111111111000000111111111111111100000000111111111111111100000000001111111111110000000000000111111111100000000000000001111111100000000000000000001111000000000;
+        fill = fern; roughness = 0.88; grain = clustered;
+        pattern gradient { to = tip; axis = y; space = local; soft = 0.25; }
+      }
+      grain clustered { seed = 9107; }
+      tone painterly;
+    }
+  }
+
+  surface meadow_grass: fol.GrassSurface {
+    material = cutout;
+    texture atlas {
+      density = 2;
+      atlas = (128px, 128px);
+      background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        blade = (natpal.WoodlandFoliage.canopy_shadow, natpal.WoodlandFoliage.fern_base, natpal.WoodlandFoliage.canopy_light);
+        tip = (natpal.WoodlandFoliage.fern_base, natpal.WoodlandFoliage.canopy_light, #a3d986);
+      }
+      chart blade flat {
+        coverage = 000010000110000100000000110001100011000000011100011100111000001111001111001111000011110111110111100001111111111111110000011111111111111110001111111111111111110011111111111111111110111111111111111111110111111111111111111001111111111111111110001111111111111111000011111111111111110000011111111111111000000011111111111110000000011111111111000000000011111111110000;
+        fill = blade; roughness = 0.88; grain = soft;
+        pattern gradient { to = tip; axis = y; space = local; soft = 0.3; }
+      }
+      grain soft { seed = 9108; }
+      tone painterly;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = nat.FoliageSkeleton;
+  motions = [nat.wind_sway];
+  use fol.BerryBush(bush_scale = 1.0) as bush { skeleton = nat.FoliageRig; skin = woodland_bush; }
+  use fol.FernCluster(fern_scale = 1.0) as fern { skeleton = nat.FoliageRig; skin = woodland_fern; }
+  use fol.GrassTuft(tuft_scale = 1.0) as tuft { skeleton = nat.FoliageRig; skin = meadow_grass; }
+}

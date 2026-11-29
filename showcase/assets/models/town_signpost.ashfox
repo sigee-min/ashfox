@@ -1,0 +1,35 @@
+ashfox 1
+model town_signpost {
+  import "std/model/prop/town_rpg" as town;
+  import "std/core/material/wood" as wood;
+  import "std/core/material/stone" as stone;
+  import "std/core/palette/medieval" as medpal;
+
+  surface road_sign: town.SignpostSurface {
+    material = double;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = #261c15;
+        plinth = (stone.StoneParams.cobble_shadow, stone.StoneParams.cobble_base, stone.StoneParams.cobble_light);
+        oak = (wood.WoodParams.oak_shadow, wood.WoodParams.oak_base, wood.WoodParams.oak_light);
+        spruce = (wood.WoodParams.spruce_shadow, wood.WoodParams.spruce_base, wood.WoodParams.spruce_light);
+        brass = (#8c6c2b, #bd923a, #ebbf63);
+        crest = (medpal.HeraldryBanner.crimson_shadow, medpal.HeraldryBanner.crimson_base, medpal.HeraldryBanner.crimson_light);
+      }
+      stamp direction_glyph { pixels = "..gg./ggggg/..gg."; g = brass; }
+      chart plinth box { fill = plinth; roughness = 0.84; grain = clustered; pattern ao { strength = 0.45; radius = 0.8u; } pattern border { paint = oak; width = 1px; edges = top; } }
+      chart post box { fill = oak; roughness = 0.76; grain = wood; pattern stripe { paint = spruce; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.38; radius = 0.7u; } }
+      chart board box { fill = spruce; roughness = 0.72; grain = wood; pattern border { paint = oak; width = 1px; edges = all; } face north { stamp direction_glyph { at = (2px, 2px); protect = true; } } }
+      chart arm box { fill = crest; roughness = 0.62; grain = soft; pattern border { paint = brass; width = 1px; edges = all; } }
+      chart cap box { fill = brass; roughness = 0.26; metallic = 0.88; grain = brushed; pattern border { paint = oak; width = 1px; edges = bottom; } }
+      grain soft { seed = 9109; }
+      tone painterly;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = town.TownPropSkeleton;
+  use town.Signpost(height_scale = 1.0) as main { skeleton = town.TownPropRig; skin = road_sign; }
+}

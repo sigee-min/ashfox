@@ -1,0 +1,48 @@
+ashfox 1
+model field_medkit {
+  import "std/model/prop/medical" as med;
+  import "std/core/palette/modern" as modpal;
+
+  surface trauma_kit: med.FirstAidKitSurface {
+    material = double;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = #1e2229;
+        shell = (#9c262b, #cf383e, #f2686e);
+        lid = (modpal.StudioPolymer.ceramic_shadow, modpal.StudioPolymer.ceramic_base, modpal.StudioPolymer.ceramic_light);
+        clasp = (#75808c, #99a6b5, #c9d5e3);
+        handle = (modpal.StudioPolymer.graphite_shadow, modpal.StudioPolymer.graphite_base, modpal.StudioPolymer.graphite_light);
+        emblem = (#8f1d24, #d93038, #ff6b72);
+      }
+      stamp med_tag { pixels = "wwww/wrrw/wwww"; w = lid; r = emblem; }
+      chart case_body box { fill = shell; roughness = 0.36; metallic = 0.10; grain = soft; edge_wear = 0.20; pattern border { paint = handle; width = 1px; edges = bottom; } pattern ao { strength = 0.4; radius = 0.7u; } face north { stamp med_tag { at = (2px, 1px); protect = true; } } }
+      chart lid box { fill = lid; roughness = 0.30; metallic = 0.05; grain = soft; pattern border { paint = shell; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart handle box { fill = handle; roughness = 0.52; grain = clustered; pattern border { paint = clasp; width = 1px; edges = all; } }
+      chart clasp box { fill = clasp; roughness = 0.24; metallic = 0.88; grain = brushed; pattern border { paint = handle; width = 1px; edges = all; } }
+      chart emblem box { fill = emblem; roughness = 0.32; grain = none; pattern border { paint = lid; width = 1px; edges = all; } }
+      grain soft { seed = 9112; }
+      tone painterly;
+    }
+  }
+
+  export motion med_open for med.MedicalRig {
+    duration = 1.6s; fps = 24; loop = loop;
+    track detail.position {
+      key 0s = (0u, 0u, 0u) ease_in_out;
+      key 0.8s = (0u, 1.2u, 0u) ease_in_out;
+      key 1.6s = (0u, 0u, 0u) ease_in_out;
+    }
+    track detail.rotation {
+      key 0s = (0deg, 0deg, 0deg) ease_in_out;
+      key 0.8s = (14deg, 0deg, 0deg) ease_in_out;
+      key 1.6s = (0deg, 0deg, 0deg) ease_in_out;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = med.MedicalSkeleton;
+  motions = [med_open];
+  use med.FirstAidKit(scale_factor = 1.0) as kit { skeleton = med.MedicalRig; skin = trauma_kit; }
+}

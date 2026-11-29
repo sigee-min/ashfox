@@ -41,7 +41,7 @@ module saferoom {
     box { from = (1b, 1b, 0b); to = (3b, 2b, 0b); block = board; }
     set { at = (1b, 2b, 0b); block = mark_red; }
     set { at = (3b, 1b, 0b); block = mark_cyan; }
-    set { at = (2b, 3b, 1b); block = lantern; }
+    set { at = (2b, 3b, 0b); block = lamp; }
   }
 
   export prefab WeaponSupplyTable {

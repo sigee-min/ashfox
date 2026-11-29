@@ -37,7 +37,7 @@ module eagle {
         g = gleam;
       }
       stamp eye_blink {
-        pixels = "....../bbbbbb/mmmmmm/......";
+        pixels = ".bbbb./bbbbbb/.mmmm./......";
         b = brow;
         m = ivory_mid;
       }

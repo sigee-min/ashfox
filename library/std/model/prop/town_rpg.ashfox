@@ -77,7 +77,7 @@ module town_rpg {
       bone root {
         taper base_plinth { origin = (-3u, 0u, -3u); size = (6u, 3u, 6u); top_scale = (0.7, 0.7); axis = y; surface = skin.plinth; }
         cube post_mast { origin = (-1.5u, 3u, -1.5u); size = (3u, 18u * height_scale, 3u); surface = skin.post; }
-        cube finial_cap { origin = (-2u, 21u * height_scale, -2u); size = (4u, 2u, 4u); surface = skin.cap; }
+        cube finial_cap { origin = (-2u, 3u + 18u * height_scale, -2u); size = (4u, 2u, 4u); surface = skin.cap; }
         cube upper_board { origin = (-2u, 15u * height_scale, -1u); size = (10u, 4u, 2u); pivot = (0u, 17u * height_scale, 0u); rotation = (0deg, -8deg, 2deg); surface = skin.board; }
         wedge upper_arrow { origin = (8u, 15u * height_scale, -1u); size = (3u, 4u, 2u); slope = east; pivot = (0u, 17u * height_scale, 0u); rotation = (0deg, -8deg, 2deg); surface = skin.arm; }
         cube lower_board { origin = (-9u, 10u * height_scale, -1u); size = (10u, 4u, 2u); pivot = (0u, 12u * height_scale, 0u); rotation = (0deg, 10deg, -2deg); surface = skin.board; }
@@ -154,8 +154,8 @@ module town_rpg {
         cube rune_n { origin = (-2u, 11u, -7.2u * scale_factor); size = (4u, 2u, 1u); surface = skin.rune; }
         cube rune_s { origin = (-2u, 11u, 6.2u * scale_factor); size = (4u, 2u, 1u); surface = skin.rune; }
         bone orb {
-          taper crystal_top { origin = (-2.5u, 2u, -2.5u); size = (5u, 5u, 5u); top_scale = (0.15, 0.15); axis = y; surface = skin.crystal; }
-          taper crystal_bot { origin = (-2.5u, -3u, -2.5u); size = (5u, 5u, 5u); top_scale = (0.15, 0.15); axis = y; pivot = (0u, -0.5u, 0u); rotation = (180deg, 0deg, 0deg); surface = skin.crystal; }
+          taper crystal_top { origin = (-2.5u, 15u, -2.5u); size = (5u, 5u, 5u); top_scale = (0.15, 0.15); axis = y; surface = skin.crystal; }
+          taper crystal_bot { origin = (-2.5u, 12.9u, -2.5u); size = (5u, 2.2u, 5u); top_scale = (0.15, 0.15); axis = y; pivot = (0u, 14.0u, 0u); rotation = (180deg, 0deg, 0deg); surface = skin.crystal; }
         }
       }
     }
