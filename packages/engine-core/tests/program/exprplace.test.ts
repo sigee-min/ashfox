@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   compileDirectoryWorkspace,
   encodeCanonicalPng,
+  evaluateAssetQuality,
   exportProductionProjectResolved,
   expressionSlotPlacement,
   openAssetProject,
@@ -201,6 +202,14 @@ async function main() {
   assert.equal(expressionSlotPlacement(cR), 'corner_wrap');
   assert.ok(Math.abs(cL.transform.rotation[1] + 135) < 1e-4);
   assert.ok(Math.abs(cR.transform.rotation[1] - 135) < 1e-4);
+  const cornerAudit = evaluateAssetQuality({
+    model: cornerProd.model,
+    telemetry: cornerProd.telemetry,
+  });
+  assert.equal(
+    cornerAudit.hardGates.find((g) => g.id === 'no_overhanging_expression_slots')?.passed,
+    true,
+  );
 
   // Validate glTF export for both lateral_pair and corner_wrap.
   for (const prod of [

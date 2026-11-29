@@ -14,7 +14,7 @@ import {
   type TaperNode,
   type WedgeNode,
 } from '../model/scene';
-import { isExpressionVariantNode } from '../model/expression';
+import { expressionSlotPlacement, isExpressionVariantNode } from '../model/expression';
 import { canonicalRotatePoint } from '../model/transform';
 import type { TextureAsset } from '../model/texture';
 import {
@@ -173,6 +173,7 @@ const planeObb = (
     false,
     'plane',
     expr,
+    expr ? expressionSlotPlacement(node) : undefined,
   );
 };
 

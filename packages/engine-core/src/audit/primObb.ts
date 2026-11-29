@@ -12,6 +12,7 @@ import {
   type TaperNode,
   type WedgeNode,
 } from '../model/scene';
+import type { ExpressionPlacement } from '../model/expression';
 import { canonicalRotatePoint } from '../model/transform';
 import type { TextureAsset } from '../model/texture';
 
@@ -43,6 +44,7 @@ export interface AuditObb {
   readonly solidPlane: boolean;
   readonly opaque: boolean;
   readonly isExpression?: boolean;
+  readonly expressionPlacement?: ExpressionPlacement;
 }
 
 interface TransparentMaskSpan {
@@ -157,6 +159,7 @@ export const buildObbFromBasisPoints = (
   opaque: boolean,
   primKind?: AuditObb['primKind'],
   isExpression?: boolean,
+  expressionPlacement?: ExpressionPlacement,
 ): AuditObb => {
   const vx = sub3(p100, p000);
   const vy = sub3(p010, p000);
@@ -186,6 +189,7 @@ export const buildObbFromBasisPoints = (
     solidPlane,
     opaque,
     ...(isExpression ? { isExpression } : {}),
+    ...(expressionPlacement ? { expressionPlacement } : {}),
   };
 };
 

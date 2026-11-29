@@ -310,6 +310,33 @@ assert.equal(
   }).hardGates.find((g) => g.id === 'no_overhanging_expression_slots')?.passed,
   true,
 );
+const cornerWrapExpr = compile(
+  exprModel(
+    `expression_slot face { placement = corner_wrap; size = (3u, 3u); neutral = skin.eye; }`,
+  ).replace(
+    'bone head { expression_slot face',
+    'bone head { cube local_skull { origin = (-4u, 8u, -5u); size = (8u, 8u, 8u); surface = skin.body; } expression_slot face',
+  ),
+);
+assert.equal(
+  evaluateAssetQuality({
+    model: cornerWrapExpr.model,
+    telemetry: cornerWrapExpr.telemetry,
+  }).hardGates.find((g) => g.id === 'no_overhanging_expression_slots')?.passed,
+  true,
+);
+assert.equal(
+  gateFailed(
+    exprModel(
+      `expression_slot face { placement = corner_wrap; size = (3u, 3u); position = (0u, 4u, 0u); neutral = skin.eye; }`,
+    ).replace(
+      'bone head { expression_slot face',
+      'bone head { cube local_skull { origin = (-4u, 8u, -5u); size = (8u, 8u, 8u); surface = skin.body; } expression_slot face',
+    ),
+    'no_overhanging_expression_slots',
+  ),
+  true,
+);
 
 // 8. Live showcase sky_harpy passes no_overhanging_expression_slots and full audit
 const repoRoot = path.resolve(__dirname, '../../../..');

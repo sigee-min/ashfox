@@ -193,14 +193,28 @@ const planeMidCorners = (plane: AuditObb): readonly [Vec3, Vec3, Vec3, Vec3] => 
   ];
 };
 
-const isDescendantBone = (
+const planeMidAnchors = (plane: AuditObb): readonly [Vec3, Vec3, Vec3] => {
+  const c = plane.center;
+  const vx = plane.ay[0] * plane.half[1];
+  const vy = plane.ay[1] * plane.half[1];
+  const vz = plane.ay[2] * plane.half[1];
+  return [c, [c[0] - vx, c[1] - vy, c[2] - vz], [c[0] + vx, c[1] + vy, c[2] + vz]];
+};
+
+const pointsOverhang = (
+  points: readonly Vec3[],
+  solids: readonly AuditObb[],
+  margin: number,
+): boolean => points.some((pt) => !solids.some((solid) => pointDistanceToObb(pt, solid) <= margin));
+
+const boneIsOrDescendsFrom = (
   boneId: string | null,
-  ancestorId: string,
+  ownerId: string,
   boneParents?: ReadonlyMap<string, string | null>,
 ): boolean => {
   const visited = new Set<string>();
   for (let cur = boneId; cur !== null; cur = boneParents?.get(cur) ?? null) {
-    if (cur === ancestorId) return true;
+    if (cur === ownerId) return true;
     if (visited.has(cur)) break;
     visited.add(cur);
   }
@@ -213,7 +227,7 @@ const boneOwnedSolids = (
   boneParents?: ReadonlyMap<string, string | null>,
 ): readonly AuditObb[] => {
   if (ownerId === null) return solids;
-  return solids.filter((s) => isDescendantBone(s.parentId, ownerId, boneParents));
+  return solids.filter((s) => boneIsOrDescendsFrom(s.parentId, ownerId, boneParents));
 };
 
 const planeOverhangsSolids = (
@@ -222,9 +236,13 @@ const planeOverhangsSolids = (
   margin: number,
 ): boolean => {
   if (solids.length === 0) return true;
-  return planeMidCorners(plane).some(
-    (corner) => !solids.some((solid) => pointDistanceToObb(corner, solid) <= margin),
-  );
+  if (plane.expressionPlacement === 'corner_wrap') {
+    return (
+      pointsOverhang(planeMidAnchors(plane), solids, margin) ||
+      pointsOverhang(planeMidCorners(plane), solids, margin + plane.half[0] * Math.SQRT1_2)
+    );
+  }
+  return pointsOverhang(planeMidCorners(plane), solids, margin);
 };
 
 /** Return sorted active expression_slot node IDs whose corners exceed `margin` of owning-bone solids. */
