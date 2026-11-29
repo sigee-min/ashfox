@@ -1,0 +1,73 @@
+ashfox 1
+model knight_sword {
+  import "std/model/prop/weapon" as wpn;
+  import "std/core/material/wood" as wood;
+  import "std/core/material/fabric" as fabric;
+  import "std/core/material/stone" as stone;
+  import "std/core/palette/medieval" as medpal;
+
+  surface knight_steel: wpn.WeaponSurface {
+    material = double;
+    texture atlas {
+      density = 2;
+      atlas = (128px, 128px);
+      background = void; background_alpha = 255;
+      palette {
+        void = #20242c;
+        steel = (#808d9c, #a4b2c2, #d4e0ed);
+        brass = (#b59243, #deb75d, #ffe08a);
+        leather = (fabric.FabricParams.leather_shadow, fabric.FabricParams.leather_base, fabric.FabricParams.leather_light);
+        crimson = (medpal.HeraldryBanner.crimson_shadow, medpal.HeraldryBanner.crimson_base, medpal.HeraldryBanner.crimson_light);
+      }
+      stamp blade_rune { pixels = ".b./bbb/.b."; b = brass; }
+      chart pommel box { fill = brass; roughness = 0.24; metallic = 0.88; grain = brushed; pattern border { paint = steel; width = 1px; edges = bottom; } pattern ao { strength = 0.30; radius = 0.6u; } }
+      chart grip box { fill = leather; roughness = 0.80; grain = cloth; pattern stripe { paint = crimson; axis = y; period = 3px; width = 1px; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart guard box { fill = brass; roughness = 0.24; metallic = 0.88; grain = brushed; pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart blade box { fill = steel; roughness = 0.22; metallic = 0.90; grain = brushed; edge_wear = 0.30; pattern border { paint = brass; width = 1px; edges = bottom; } pattern ao { strength = 0.30; radius = 0.6u; } face north { stamp blade_rune { at = (1px, 3px); protect = true; } } }
+      chart point box { fill = steel; roughness = 0.20; metallic = 0.90; grain = none; pattern border { paint = brass; width = 1px; edges = bottom; } }
+      grain soft { seed = 9110; }
+      tone painterly;
+    }
+  }
+
+  surface contract StandSurface {
+    chart stone box { coverage = opaque; }
+    chart wood box { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface altar_stand: StandSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      atlas = (128px, 128px);
+      background = void; background_alpha = 255;
+      palette {
+        void = #25272e;
+        stone = (stone.StoneParams.cobble_shadow, stone.StoneParams.cobble_base, stone.StoneParams.cobble_light);
+        oak = (wood.WoodParams.oak_shadow, wood.WoodParams.oak_base, wood.WoodParams.oak_light);
+      }
+      chart stone box { fill = stone; roughness = 0.84; grain = clustered; pattern ao { strength = 0.45; radius = 0.8u; } }
+      chart wood box { fill = oak; roughness = 0.74; grain = wood; pattern border { paint = stone; width = 1px; edges = all; } }
+      grain soft { seed = 9111; }
+      tone painterly;
+    }
+  }
+
+  component AltarStand {
+    requires rig skeleton: wpn.WeaponRig;
+    requires surface skin: StandSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        taper stone_plinth { origin = (-5u, 0u, -5u); size = (10u, 1u, 10u); top_scale = (0.85, 0.85); axis = y; surface = skin.stone; }
+        cube cradle_l { origin = (-4u, 1u, -2u); size = (2u, 6u, 4u); mirror_x = cradle_r; surface = skin.wood; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = wpn.WeaponSkeleton;
+  use AltarStand as stand { skeleton = wpn.WeaponRig; skin = altar_stand; }
+  use wpn.Broadsword as sword { skeleton = wpn.WeaponRig; skin = knight_steel; }
+}

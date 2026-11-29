@@ -1,0 +1,102 @@
+ashfox 1
+model iron_brute {
+  import "std/model/rig/brute" as brute;
+  import "std/model/motion/infected_adv" as inf;
+  import "std/core/hook/combat" as combat_hook;
+
+  surface contract BruteSkin {
+    chart hips box { coverage = opaque; } chart chest box { coverage = opaque; }
+    chart armor box { coverage = opaque; } chart pauldron box { coverage = opaque; }
+    chart belt box { coverage = opaque; } chart banner flat { coverage = binary; }
+    chart head box { coverage = opaque; } chart jaw box { coverage = opaque; }
+    chart arm box { coverage = opaque; } chart thigh box { coverage = opaque; }
+    chart fist box { coverage = opaque; } chart boot box { coverage = opaque; }
+    chart maul box { coverage = opaque; }
+    material = double;
+  }
+
+  surface brute_skin: BruteSkin {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (256px, 256px); background = void; background_alpha = 0;
+      palette {
+        void = #000000; hide = (#3b3e47, #5c6270, #858e9e); hide_dark = (#282a30, #3f434d, #5d6473);
+        iron = (#6c7685, #9aa6b8, #d4dfeb); rust = (#613524, #965238, #c47654);
+        bone_tone = (#9c8c72, #d4c1a1, #ede0c5); eye = #ff5938;
+      }
+      stamp brute_eyes { pixels = ".ee....ee./.ee....ee."; e = eye; }
+      stamp plate_rivets { pixels = "rr....rr/......../rr....rr"; r = rust; }
+      chart hips box { fill = hide; roughness = 0.82; grain = clustered; pattern ao { strength = 0.4; radius = 0.8u; } }
+      chart chest box { fill = hide; roughness = 0.82; grain = clustered; pattern gradient { to = hide_dark; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.42; radius = 0.8u; } }
+      chart armor box { fill = iron; roughness = 0.30; metallic = 0.86; grain = brushed; pattern border { paint = rust; width = 1px; edges = all; } face north { stamp plate_rivets { at = (2px, 2px); protect = true; } } }
+      chart pauldron box { fill = iron; roughness = 0.30; metallic = 0.86; grain = brushed; pattern border { paint = rust; width = 1px; edges = bottom; } }
+      chart belt box { fill = rust; roughness = 0.72; grain = clustered; pattern border { paint = iron; width = 1px; edges = all; } }
+      chart banner flat { coverage = 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111100111111111000011; fill = rust; roughness = 0.84; grain = cloth; pattern border { paint = iron; width = 1px; edges = top; } }
+      chart head box { fill = hide; roughness = 0.80; grain = soft; face north { stamp brute_eyes { at = (2px, 4px); protect = true; } } }
+      chart jaw box { fill = bone_tone; roughness = 0.65; grain = none; pattern border { paint = hide_dark; width = 1px; edges = top; } }
+      chart arm box { fill = hide_dark; roughness = 0.82; grain = clustered; pattern gradient { to = hide; axis = y; space = local; soft = 0.25; } }
+      chart thigh box { fill = hide_dark; roughness = 0.82; grain = clustered; pattern gradient { to = hide; axis = y; space = local; soft = 0.25; } }
+      chart fist box { fill = iron; roughness = 0.28; metallic = 0.88; grain = brushed; pattern border { paint = rust; width = 1px; edges = top; } }
+      chart boot box { fill = iron; roughness = 0.28; metallic = 0.88; grain = brushed; pattern border { paint = rust; width = 1px; edges = top; } }
+      chart maul box { fill = iron; roughness = 0.26; metallic = 0.90; grain = brushed; pattern border { paint = bone_tone; width = 1px; edges = all; } }
+      tone painterly;
+    }
+  }
+
+  component BruteBody {
+    requires rig skeleton: brute.BruteRig; requires surface skin: BruteSkin;
+    bind bone root to skeleton.root; bind bone pelvis to skeleton.pelvis; bind bone torso to skeleton.torso;
+    bind bone head to skeleton.head; bind bone left_arm to skeleton.left_arm; bind bone right_arm to skeleton.right_arm;
+    bind bone left_hand to skeleton.left_hand; bind bone right_hand to skeleton.right_hand;
+    bind bone left_leg to skeleton.left_leg; bind bone right_leg to skeleton.right_leg;
+    geometry {
+      bone root {
+        bone pelvis {
+          cube hips { origin = (-7u, 11u, -4u); size = (14u, 6u, 8u); surface = skin.hips; }
+          cube belt { origin = (-7.5u, 15u, -4.5u); size = (15u, 3u, 9u); surface = skin.belt; }
+          plane loin_banner { origin = (3.5u, 6u, -4.6u); size = (7u, 6u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); surface = skin.banner; }
+          bone torso {
+            cube chest { origin = (-9u, 17u, -5u); size = (18u, 13u, 10u); pivot = (0u, 22u, 0u); rotation = (-6deg, 0deg, 0deg); surface = skin.chest; }
+            cube breastplate { origin = (-6u, 20u, -6u); size = (12u, 8u, 2u); surface = skin.armor; }
+            bone head {
+              cube skull { origin = (-4u, 29u, -6u); size = (8u, 7u, 7u); surface = skin.head; }
+              cube jaw { origin = (-4.5u, 28u, -7u); size = (9u, 3u, 4u); surface = skin.jaw; }
+            }
+            bone left_arm {
+              cube pauldron_l { origin = (-14u, 25u, -4u); size = (6u, 6u, 7u); pivot = (-10u, 28u, -1u); rotation = (0deg, 0deg, 12deg); surface = skin.pauldron; }
+              cube upper_l { origin = (-13u, 18u, -3u); size = (5u, 8u, 5u); surface = skin.arm; }
+              bone left_hand { cube fist_l { origin = (-13.5u, 12u, -4u); size = (6u, 7u, 6u); surface = skin.fist; } }
+            }
+            bone right_arm {
+              cube pauldron_r { origin = (8u, 25u, -4u); size = (6u, 6u, 7u); pivot = (10u, 28u, -1u); rotation = (0deg, 0deg, -12deg); surface = skin.pauldron; }
+              cube upper_r { origin = (8u, 18u, -3u); size = (5u, 8u, 5u); surface = skin.arm; }
+              bone right_hand {
+                cube fist_r { origin = (7.5u, 12u, -4u); size = (6u, 7u, 6u); surface = skin.fist; }
+                cube maul_head { origin = (8u, 10u, -9u); size = (5u, 5u, 6u); surface = skin.maul; }
+              }
+            }
+          }
+          bone left_leg { cube thigh_l { origin = (-7u, 7u, -3u); size = (6u, 8u, 6u); surface = skin.thigh; } cube boot_l { origin = (-7.5u, 0u, -4.5u); size = (7u, 7u, 8u); surface = skin.boot; } }
+          bone right_leg { cube thigh_r { origin = (1u, 7u, -3u); size = (6u, 8u, 6u); surface = skin.thigh; } cube boot_r { origin = (0.5u, 0u, -4.5u); size = (7u, 7u, 8u); surface = skin.boot; } }
+        }
+      }
+    }
+  }
+
+  motion idle for brute.BruteRig {
+    duration = 2.6s; fps = 24; loop = loop; rest_relative = true;
+    track pelvis.position { key 0s = (0u, 0u, 0u) smooth; key 1.3s = (0u, -0.7u, 0u) ease_in_out; key 2.6s = (0u, 0u, 0u) smooth; }
+    track torso.rotation { key 0s = (-6deg, 0deg, 0deg) smooth; key 1.3s = (-2deg, -4deg, 0deg) ease_in_out; key 2.6s = (-6deg, 0deg, 0deg) smooth; }
+    track head.rotation { key 0s = (4deg, 0deg, 0deg) smooth; key 1.3s = (0deg, 6deg, 0deg) ease_in_out; key 2.6s = (4deg, 0deg, 0deg) smooth; }
+    track left_arm.rotation { key 0s = (8deg, 0deg, -8deg) smooth; key 1.3s = (12deg, 0deg, -10deg) ease_in_out; key 2.6s = (8deg, 0deg, -8deg) smooth; }
+    track right_arm.rotation { key 0s = (8deg, 0deg, 8deg) smooth; key 1.3s = (12deg, 0deg, 10deg) ease_in_out; key 2.6s = (8deg, 0deg, 8deg) smooth; }
+    cue 0.8s sound "brute_breath" at head;
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = brute.BruteSkeleton;
+  motions = [idle, inf.brute_slam, inf.rock_throw];
+  use BruteBody as brute_inst { skeleton = brute.BruteRig; skin = brute_skin; }
+  cue slam_arc : combat_hook.HitboxArc { clip = brute_slam; at = 0.45s..0.7s; arc_deg = 140deg; reach = 24u; damage = 32; damage_type = blunt; }
+  meta brute_ai : combat_hook.CombatStateMeta { aggro_range = 24.0; leash_range = 52.0; attack_cooldown = 2.2s; }
+}

@@ -37,12 +37,12 @@ module cuirass {
         cube gorget { origin = (-3u, 10u, -2u); size = (6u, 2u, 4u); surface = skin.trim; }
         cube belt_band { origin = (-5u * chest_scale, 0u, -3u); size = (10u * chest_scale, 2u, 6u); surface = skin.strap; }
         bone pauldron_l {
-          wedge paul_l_top { origin = (-10u, 7u, -3u); size = (5u, 3u, 6u); slope = east; surface = skin.pauldron; }
-          cube paul_l_rim { origin = (-10u, 6u, -3u); size = (4u, 1u, 6u); surface = skin.rim; }
+          wedge paul_l_top { origin = (-10u, 7u, -3u); size = (6u, 3u, 6u); slope = east; surface = skin.pauldron; }
+          cube paul_l_rim { origin = (-10u, 6u, -3u); size = (5u, 1u, 6u); surface = skin.rim; }
         }
         bone pauldron_r {
-          wedge paul_r_top { origin = (5u, 7u, -3u); size = (5u, 3u, 6u); slope = west; surface = skin.pauldron; }
-          cube paul_r_rim { origin = (6u, 6u, -3u); size = (4u, 1u, 6u); surface = skin.rim; }
+          wedge paul_r_top { origin = (4u, 7u, -3u); size = (6u, 3u, 6u); slope = west; surface = skin.pauldron; }
+          cube paul_r_rim { origin = (5u, 6u, -3u); size = (5u, 1u, 6u); surface = skin.rim; }
         }
       }
     }

@@ -1,0 +1,79 @@
+ashfox 1
+model spore_shroom {
+  import "std/model/rig/mushroom" as mushroom;
+  import "std/model/motion/monster_cute" as cute;
+  import "std/core/hook/world" as world_hook;
+
+  surface contract ShroomSkin {
+    chart base box { coverage = opaque; }
+    chart toe box { coverage = opaque; }
+    chart collar box { coverage = opaque; }
+    chart stem box { coverage = opaque; }
+    chart frill flat { coverage = binary; }
+    chart cap box { coverage = opaque; }
+    chart dome box { coverage = opaque; }
+    chart spot_f box { coverage = opaque; }
+    chart spot_s box { coverage = opaque; }
+    material = double;
+  }
+
+  surface shroom_skin: ShroomSkin {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000; cream = (#a69276, #dfd0b4, #f5ecd8); cream_dark = (#7d6b54, #b09d80, #cfc0a5);
+        cap_red = (#7d2128, #bd353e, #eb656e); cap_deep = (#54151b, #85232b, #b3424a);
+        spot_pale = (#b8ae99, #ede4d1, #fffcf5); eye = #241918;
+      }
+      stamp shroom_face { pixels = ".ee..ee./.ee..ee."; e = eye; }
+      chart base box { fill = cream_dark; roughness = 0.86; grain = soft; pattern border { paint = cream; width = 1px; edges = top; } }
+      chart toe box { fill = cream_dark; roughness = 0.86; grain = soft; }
+      chart collar box { fill = cream; roughness = 0.84; grain = soft; pattern border { paint = cream_dark; width = 1px; edges = bottom; } }
+      chart stem box { fill = cream; roughness = 0.84; grain = soft; pattern gradient { to = cream_dark; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.4; radius = 0.7u; } face north { stamp shroom_face { at = (4px, 4px); protect = true; } } }
+      chart frill flat { coverage = 111111111111111111111111111111111111; fill = cream_dark; roughness = 0.86; grain = soft; pattern border { paint = cream; width = 1px; edges = all; } }
+      chart cap box { fill = cap_red; roughness = 0.72; grain = clustered; pattern gradient { to = cap_deep; axis = y; space = local; soft = 0.25; } pattern border { paint = spot_pale; width = 1px; edges = bottom; } }
+      chart dome box { fill = cap_red; roughness = 0.72; grain = clustered; pattern gradient { to = cap_deep; axis = y; space = local; soft = 0.25; } }
+      chart spot_f box { fill = spot_pale; roughness = 0.78; grain = none; pattern border { paint = cream_dark; width = 1px; edges = all; } }
+      chart spot_s box { fill = spot_pale; roughness = 0.78; grain = none; pattern border { paint = cream_dark; width = 1px; edges = all; } }
+      tone painterly;
+    }
+  }
+
+  component ShroomBody {
+    requires rig skeleton: mushroom.MushroomRig; requires surface skin: ShroomSkin;
+    bind bone root to skeleton.root; bind bone stem to skeleton.stem; bind bone cap to skeleton.cap;
+    geometry {
+      bone root {
+        cube root_pad { origin = (-4u, 0u, -4u); size = (8u, 2u, 8u); surface = skin.base; }
+        cube toe_l { origin = (-5u, 0u, -2u); size = (2u, 2u, 4u); mirror_x = toe_r; surface = skin.toe; }
+        bone stem {
+          cube stalk { origin = (-3u, 2u, -3u); size = (6u, 6u, 6u); surface = skin.stem; }
+          cube collar { origin = (-4u, 6u, -4u); size = (8u, 2u, 8u); surface = skin.collar; }
+          plane gill_frill_l { origin = (-4.1u, 4.5u, -1.5u); size = (3u, 3u); u_axis = (0u,0u,1u); v_axis = (0u,1u,0u); rotation = (0deg, 0deg, -18deg); mirror_x = gill_frill_r; surface = skin.frill; }
+          bone cap {
+            cube cap_rim { origin = (-6u, 7.5u, -6u); size = (12u, 3u, 12u); surface = skin.cap; }
+            taper cap_dome { origin = (-5u, 10.5u, -5u); size = (10u, 3u, 10u); top_scale = (0.65, 0.65); axis = y; surface = skin.dome; }
+            cube spot_f { origin = (-2u, 9.5u, -6.5u); size = (4u, 2u, 1u); surface = skin.spot_f; }
+            cube spot_l { origin = (-6.5u, 9.5u, -2u); size = (1u, 2u, 4u); mirror_x = spot_r; surface = skin.spot_s; }
+          }
+        }
+      }
+    }
+  }
+
+  motion idle for mushroom.MushroomRig {
+    duration = 2.0s; fps = 24; loop = loop; rest_relative = true;
+    track root.position { key 0s = (0u, 0u, 0u) smooth; key 1.0s = (0u, 0.4u, 0u) ease_in_out; key 2.0s = (0u, 0u, 0u) smooth; }
+    track root.scale { key 0s = (1, 1, 1) smooth; key 1.0s = (1.06, 0.92, 1.06) ease_in_out; key 2.0s = (1, 1, 1) smooth; }
+    track stem.rotation { key 0s = (0deg, 0deg, -3deg) smooth; key 1.0s = (0deg, 0deg, 3deg) ease_in_out; key 2.0s = (0deg, 0deg, -3deg) smooth; }
+    track cap.rotation { key 0s = (2deg, 0deg, 3deg) smooth; key 1.0s = (-4deg, 0deg, -3deg) ease_in_out; key 2.0s = (2deg, 0deg, 3deg) smooth; }
+    cue 0.5s sound "spore_puff" at cap_apex;
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = mushroom.MushroomSkeleton;
+  motions = [idle, cute.hop_bounce, cute.squish_hit, cute.poof_die];
+  use ShroomBody as shroom { skeleton = mushroom.MushroomRig; skin = shroom_skin; }
+  anchor shroom_spawn : world_hook.SpawnPoint { bone = root; kind = creature; radius = 6.0; tag = "spore_shroom"; }
+}

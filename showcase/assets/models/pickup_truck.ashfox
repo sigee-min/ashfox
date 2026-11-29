@@ -1,0 +1,46 @@
+ashfox 1
+model pickup_truck {
+  import "std/model/rig/vehicle" as veh;
+  import "std/model/motion/vehicle" as veh_mot;
+  import "std/model/nature/survival" as surv;
+  import "std/core/material/metal" as metal;
+  import "std/core/material/wood" as wood;
+  import "std/core/palette/modern" as modpal;
+  import "std/core/palette/grime" as grime;
+
+  surface utility_truck: surv.TruckSurface {
+    material = double;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = #1c2026;
+        chassis = (grime.RustedIndustrial.soot_shadow, grime.RustedIndustrial.soot_base, grime.RustedIndustrial.soot_light);
+        paint = (#2f5241, #46785f, #6ca387);
+        trim = (metal.MetalParams.iron_shadow, metal.MetalParams.iron_base, metal.MetalParams.iron_light);
+        amber = (grime.RustedIndustrial.caution_amber, #e6a84c, #ffd180);
+        glass = (modpal.BrushedAlloy.steel_shadow, modpal.BrushedAlloy.glass_tint, modpal.BrushedAlloy.glass_highlight);
+        bed_wood = (wood.WoodParams.spruce_shadow, wood.WoodParams.spruce_base, wood.WoodParams.spruce_light);
+        rubber = (#1d2024, #32363d, #4c525c);
+      }
+      stamp ranger_crest { pixels = "aaaa/a..a/aaaa"; a = amber; }
+      stamp grille_bars { pixels = "t.t.t.t/ddddddd/t.t.t.t"; t = trim; d = chassis; }
+      chart underbody box { fill = chassis; roughness = 0.56; metallic = 0.35; grain = brushed; pattern border { paint = trim; width = 1px; edges = all; } pattern ao { strength = 0.42; radius = 0.8u; } }
+      chart hood box { fill = paint; roughness = 0.36; metallic = 0.18; grain = soft; edge_wear = 0.25; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.7u; } face north { stamp grille_bars { at = (16px, 2px); protect = true; } } }
+      chart cab box { fill = paint; roughness = 0.36; metallic = 0.18; grain = soft; edge_wear = 0.25; pattern border { paint = trim; width = 1px; edges = top; } pattern ao { strength = 0.4; radius = 0.8u; } }
+      chart windshield box { fill = glass; roughness = 0.14; metallic = 0.10; grain = none; pattern border { paint = chassis; width = 1px; edges = all; } }
+      chart bed_floor box { fill = bed_wood; roughness = 0.78; grain = wood; pattern stripe { paint = chassis; axis = x; period = 3px; width = 1px; } pattern ao { strength = 0.4; radius = 0.7u; } }
+      chart bed_wall box { fill = paint; roughness = 0.38; metallic = 0.18; grain = soft; pattern border { paint = trim; width = 1px; edges = top; } pattern ao { strength = 0.35; radius = 0.7u; } }
+      chart tailgate box { fill = paint; roughness = 0.38; metallic = 0.18; grain = soft; pattern border { paint = amber; width = 1px; edges = all; } }
+      chart tire box { fill = rubber; roughness = 0.86; grain = clustered; pattern stripe { paint = chassis; axis = x; period = 2px; width = 1px; } pattern ao { strength = 0.4; radius = 0.8u; } }
+      chart door box { fill = paint; roughness = 0.36; metallic = 0.18; grain = soft; pattern border { paint = trim; width = 1px; edges = all; } face west { stamp ranger_crest { at = (2px, 2px); protect = true; } } }
+      grain soft { seed = 9103; }
+      tone painterly;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = veh.VehicleSkeleton;
+  motions = [veh_mot.drive_spin, veh_mot.suspension_bump, veh_mot.door_open];
+  use surv.PickupTruck as truck { skeleton = veh.VehicleRig; skin = utility_truck; }
+}

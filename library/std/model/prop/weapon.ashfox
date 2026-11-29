@@ -11,7 +11,7 @@ module weapon {
 
   export skeleton WeaponSkeleton implements WeaponRig {
     bind root { parent_origin = (0u, 0u, 0u); }
-    bind blade { parent_origin = (0u, 4u, 0u); }
+    bind blade { parent_origin = (0u, 6u, 0u); }
   }
 
   export surface contract WeaponSurface {
@@ -30,12 +30,12 @@ module weapon {
     bind bone blade to skeleton.blade;
     geometry {
       bone root {
-        cube pommel { origin = (-1u, -2u, -1u); size = (2u, 2u, 2u); surface = skin.pommel; }
-        cube grip { origin = (-1u, 0u, -1u); size = (2u, 4u, 2u); surface = skin.grip; }
-        cube crossguard { origin = (-3u, 4u, -1u); size = (6u, 2u, 2u); surface = skin.guard; }
+        cube pommel { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = skin.pommel; }
+        cube grip { origin = (-1u, 2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; }
+        cube crossguard { origin = (-3u, 6u, -1u); size = (6u, 2u, 2u); surface = skin.guard; }
         bone blade {
-          cube fuller { origin = (-1u, 2u, -1u); size = (2u, 11u, 1u); surface = skin.blade; }
-          cube point { origin = (-1u, 13u, -1u); size = (1u, 2u, 1u); surface = skin.point; }
+          cube fuller { origin = (-1u, 7.5u, -0.5u); size = (2u, 11u, 1u); surface = skin.blade; }
+          taper point { origin = (-1u, 18u, -0.5u); size = (2u, 3u, 1u); top_scale = (0.2, 0.4); axis = y; surface = skin.point; }
         }
       }
     }

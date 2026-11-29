@@ -53,12 +53,12 @@ module vehicle {
     duration = 0.8s; fps = 30; loop = once;
     track door_l.rotation {
       key 0s = (0deg, 0deg, 0deg) ease_out;
-      key 0.4s = (0deg, 65deg, 0deg) ease_in_out;
+      key 0.4s = (0deg, -65deg, 0deg) ease_in_out;
       key 0.8s = (0deg, 0deg, 0deg) ease_in_out;
     }
     track door_r.rotation {
       key 0s = (0deg, 0deg, 0deg) ease_out;
-      key 0.4s = (0deg, -65deg, 0deg) ease_in_out;
+      key 0.4s = (0deg, 65deg, 0deg) ease_in_out;
       key 0.8s = (0deg, 0deg, 0deg) ease_in_out;
     }
   }

@@ -1,0 +1,170 @@
+ashfox 1
+model goblin_sapper {
+  import "std/model/rig/biped" as biped;
+  import "std/model/anatomy/head" as head_kit;
+  import "std/model/face/goblin" as goblin_face;
+  import "std/model/weapon/throwable" as throwable;
+  import "std/model/motion/idle" as idle_kit;
+  import "std/model/motion/locomotion" as loco;
+  import "std/core/hook/combat" as combat_hook;
+
+  surface contract SapperBodySkin {
+    chart hips box { coverage = opaque; }
+    chart belt box { coverage = opaque; }
+    chart apron flat { coverage = binary; }
+    chart chest box { coverage = opaque; }
+    chart pack box { coverage = opaque; }
+    chart goggles box { coverage = opaque; }
+    chart arm box { coverage = opaque; }
+    chart glove box { coverage = opaque; }
+    chart leg box { coverage = opaque; }
+    chart boot box { coverage = opaque; }
+    material = double;
+  }
+
+  surface sapper_skin: SapperBodySkin {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        skin = (#3c5c22, #6f9c3b, #a7cf5e);
+        skin_dark = (#2c441a, #50752b, #7ea644);
+        leather = (#4d311f, #7a4e32, #a8714d);
+        iron = (#6c7682, #a2aebc, #d8e2ec);
+        brass = (#8c6422, #d4a13f, #fad575);
+        cloth = (#5c241b, #963b2b, #cf5b44);
+      }
+      stamp caution_stripe { pixels = "bbdd/ddbb/bbdd/ddbb"; b = brass; d = leather; }
+      chart hips box { fill = cloth; roughness = 0.86; grain = cloth; pattern border { paint = leather; width = 1px; edges = top; } }
+      chart belt box { fill = leather; roughness = 0.78; grain = clustered; pattern border { paint = brass; width = 1px; edges = all; } }
+      chart apron flat { coverage = 11111111111111111111111111111111111111111111111111111111111101111111101111111100; fill = leather; roughness = 0.80; grain = soft; pattern border { paint = brass; width = 1px; edges = top; } }
+      chart chest box { fill = leather; roughness = 0.78; grain = soft; pattern gradient { to = cloth; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.4; radius = 0.8u; } }
+      chart pack box { fill = iron; roughness = 0.34; metallic = 0.82; grain = brushed; face south { stamp caution_stripe { at = (2px, 2px); protect = true; } } }
+      chart goggles box { fill = brass; roughness = 0.26; metallic = 0.88; grain = none; pattern border { paint = iron; width = 1px; edges = all; } }
+      chart arm box { fill = skin; roughness = 0.76; grain = soft; pattern gradient { to = skin_dark; axis = y; space = local; soft = 0.2; } }
+      chart glove box { fill = leather; roughness = 0.80; grain = clustered; pattern border { paint = brass; width = 1px; edges = top; } }
+      chart leg box { fill = cloth; roughness = 0.86; grain = cloth; pattern ao { strength = 0.35; radius = 0.7u; } }
+      chart boot box { fill = leather; roughness = 0.82; grain = clustered; pattern border { paint = iron; width = 1px; edges = top; } }
+      tone painterly;
+    }
+  }
+
+  surface head_skin: head_kit.GoblinHeadSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #212b17; skin = (#3c5c22, #6f9c3b, #a7cf5e); skin_dark = (#2c441a, #50752b, #7ea644); tooth = (#9c8b68, #d9c79b, #f0e4c8); cloth = (#5c241b, #963b2b, #cf5b44); brass = (#8c6422, #d4a13f, #fad575); }
+      chart skull box { fill = skin; roughness = 0.76; grain = soft; pattern gradient { to = skin_dark; axis = y; space = local; soft = 0.2; } pattern ao { strength = 0.38; radius = 0.7u; } }
+      chart jaw box { fill = skin; roughness = 0.76; grain = soft; }
+      chart tusk box { fill = tooth; roughness = 0.45; grain = none; }
+      chart ear box { fill = skin; roughness = 0.78; grain = soft; }
+      chart ear_tip box { fill = skin_dark; roughness = 0.78; grain = soft; }
+      chart mohawk box { fill = cloth; roughness = 0.84; grain = cloth; pattern stripe { paint = brass; axis = z; period = 3px; width = 1px; } }
+      tone painterly;
+    }
+  }
+
+  surface bomb_skin: throwable.PipeBombSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #22252b; iron = (#6c7682, #a2aebc, #d8e2ec); brass = (#8c6422, #d4a13f, #fad575); spark = (#c94828, #ff7b3b, #ffd866); }
+      chart casing box { fill = iron; roughness = 0.28; metallic = 0.88; grain = brushed; pattern border { paint = brass; width = 1px; edges = all; } }
+      chart endcap box { fill = brass; roughness = 0.24; metallic = 0.90; grain = none; }
+      chart timer box { fill = brass; roughness = 0.28; metallic = 0.84; grain = none; }
+      chart beacon box { fill = spark; roughness = 0.22; metallic = 0.1; grain = none; }
+      chart fuse box { fill = spark; roughness = 0.78; grain = soft; }
+      tone painterly;
+    }
+  }
+
+  component SapperBody {
+    requires rig skeleton: biped.BipedRig;
+    requires surface skin: SapperBodySkin;
+    requires surface face_surf: goblin_face.GoblinFaceSurface;
+    provides socket head_mount: head_kit.HeadSocket capacity = one;
+    provides socket bomb_hand: throwable.GadgetGrip capacity = one;
+    bind bone root to skeleton.root;
+    bind bone pelvis to skeleton.pelvis;
+    bind bone torso to skeleton.torso;
+    bind bone head to skeleton.head;
+    bind bone left_arm to skeleton.left_arm;
+    bind bone right_arm to skeleton.right_arm;
+    bind bone weapon to skeleton.weapon;
+    bind bone left_leg to skeleton.left_leg;
+    bind bone right_leg to skeleton.right_leg;
+    bind socket head_mount to bone head { frame { origin = (0u, -1u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    bind socket bomb_hand to bone weapon { frame { origin = (1u, -2u, -1u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    geometry {
+      bone root {
+        bone pelvis {
+          cube hips { origin = (-4u, 10u, -2.5u); size = (8u, 4u, 5u); surface = skin.hips; }
+          cube belt { origin = (-4.5u, 12.5u, -3u); size = (9u, 2u, 6u); surface = skin.belt; }
+          plane apron { origin = (2.5u, 7u, -2.6u); size = (5u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); surface = skin.apron; }
+          bone torso {
+            cube chest { origin = (-4.5u, 14u, -3u); size = (9u, 9u, 6u); pivot = (0u, 18u, 0u); rotation = (-6deg, 0deg, 0deg); surface = skin.chest; }
+            cube powder_pack { origin = (-3.5u, 15u, 3u); size = (7u, 7u, 4u); surface = skin.pack; }
+            bone head {
+              expression_slot face { origin = (3u, 24.5u, -4.08u); size = (6u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); neutral = face_surf.neutral; blink = face_surf.blink; fierce = face_surf.fierce; hurt = face_surf.hurt; }
+              cube miner_goggles { origin = (-4.5u, 28.5u, -4.5u); size = (9u, 2u, 2u); surface = skin.goggles; }
+            }
+            bone left_arm {
+              cube arm_l { origin = (-8u, 14u, -1.5u); size = (3u, 8u, 3u); surface = skin.arm; }
+              cube glove_l { origin = (-8.5u, 10.5u, -2u); size = (4u, 4u, 4u); surface = skin.glove; }
+            }
+            bone right_arm {
+              cube arm_r { origin = (5u, 14u, -1.5u); size = (3u, 8u, 3u); surface = skin.arm; }
+              cube glove_r { origin = (4.5u, 10.5u, -2u); size = (4u, 4u, 4u); surface = skin.glove; }
+              bone weapon {}
+            }
+          }
+          bone left_leg {
+            cube leg_l { origin = (-4u, 6u, -2u); size = (4u, 6u, 4u); surface = skin.leg; }
+            cube boot_l { origin = (-4u, 0u, -3.5u); size = (4u, 6u, 5u); surface = skin.boot; }
+          }
+          bone right_leg {
+            cube leg_r { origin = (0u, 6u, -2u); size = (4u, 6u, 4u); surface = skin.leg; }
+            cube boot_r { origin = (0u, 0u, -3.5u); size = (4u, 6u, 5u); surface = skin.boot; }
+          }
+        }
+      }
+    }
+  }
+
+  component SatchelBomb {
+    requires socket mount: throwable.GadgetGrip;
+    requires surface skin: throwable.PipeBombSurface;
+    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    geometry {
+      bone root {
+        cylinder shell { origin = (0u, 0u, 0u); radius = 2u; radius_top = 2u; height = 4u; sides = 8; axis = y; surface = skin.casing; }
+        cube timer_box { origin = (-1u, 1u, -2.5u); size = (2u, 2u, 1u); surface = skin.timer; }
+        cylinder cap { origin = (0u, 4u, 0u); radius = 2u; radius_top = 2u; height = 1u; sides = 8; axis = y; surface = skin.endcap; }
+        cube beacon { origin = (-0.5u, 5u, -0.5u); size = (1u, 1u, 1u); surface = skin.beacon; }
+        cube fuse_cord { origin = (0.5u, 5u, -0.5u); size = (1u, 2u, 1u); surface = skin.fuse; }
+      }
+    }
+  }
+
+  motion fuse_toss for biped.BipedRig {
+    duration = 1.0s; fps = 30; loop = once; rest_relative = true;
+    track pelvis.position { key 0s = (0u, 0u, 0u) ease_in; key 0.3s = (0u, -1.2u, 0.8u) ease_out; key 0.55s = (0u, 0.8u, -1.2u) snap; key 1.0s = (0u, 0u, 0u) smooth; }
+    track torso.rotation { key 0s = (0deg, 0deg, 0deg) ease_in; key 0.3s = (12deg, -20deg, 0deg) ease_out; key 0.55s = (-18deg, 18deg, 0deg) snap; key 1.0s = (0deg, 0deg, 0deg) smooth; }
+    track right_arm.rotation { key 0s = (0deg, 0deg, 4deg) ease_in; key 0.3s = (-48deg, -12deg, 14deg) ease_out; key 0.55s = (118deg, 10deg, 6deg) snap; key 1.0s = (0deg, 0deg, 4deg) smooth; }
+    track left_arm.rotation { key 0s = (0deg, 0deg, -4deg) ease_in; key 0.3s = (32deg, 8deg, -12deg) ease_out; key 0.55s = (-18deg, -6deg, -10deg) snap; key 1.0s = (0deg, 0deg, -4deg) smooth; }
+    expression face { at 0s = neutral; at 0.25s..0.75s = fierce; }
+    cue 0.55s sound "fuse_throw" at weapon_tip;
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = biped.BipedSkeleton;
+  motions = [idle_kit.biped_idle, loco.biped_run, fuse_toss];
+  use SapperBody as sapper { skeleton = biped.BipedRig; skin = sapper_skin; face_surf = goblin_face.goblin_fierce; }
+  use head_kit.GoblinHead as gob_head { skin = head_skin; }
+  use SatchelBomb as bomb { skin = bomb_skin; }
+  connect sapper.head_mount -> gob_head.mount;
+  connect sapper.bomb_hand -> bomb.mount;
+
+  anchor throw_muzzle : combat_hook.ProjectileMuzzle { bone = weapon; at = (1u, 0u, -2u); projectile_id = "ashfox:pipe_bomb"; speed = 22.0; sfx = "ashfox:fuse_throw"; }
+}

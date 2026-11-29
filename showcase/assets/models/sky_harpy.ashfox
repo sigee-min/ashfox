@@ -1,0 +1,199 @@
+ashfox 1
+model sky_harpy {
+  import "std/model/rig/winged" as winged;
+  import "std/model/anatomy/wing" as wing;
+  import "std/model/anatomy/head" as head_kit;
+  import "std/model/anatomy/tail" as tail_kit;
+  import "std/model/anatomy/limb" as limb;
+  import "std/model/face/eagle" as eagle;
+  import "std/model/motion/locomotion" as loco;
+  import "std/core/hook/world" as world_hook;
+  import "std/core/hook/combat" as combat_hook;
+
+  surface contract HarpyBodySkin {
+    chart chest box { coverage = opaque; }
+    chart breast box { coverage = opaque; }
+    chart ruff box { coverage = opaque; }
+    chart covert box { coverage = opaque; }
+    chart pinion box { coverage = opaque; }
+    chart thigh box { coverage = opaque; }
+    chart shin box { coverage = opaque; }
+    chart tail_base box { coverage = opaque; }
+    chart plume flat { coverage = binary; }
+    material = double;
+  }
+
+  surface harpy_skin: HarpyBodySkin {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        slate = (#374354, #576a85, #89a0bf);
+        ivory = (#9b9789, #d9d4c2, #f8f2e2);
+        gold = (#8f6520, #cfa13a, #f5d376);
+        amber = (#784c22, #b87735, #e8aa5e);
+      }
+      stamp chest_mark { pixels = ".ii./iiii/.ii."; i = ivory; }
+      chart chest box { fill = slate; roughness = 0.76; grain = soft; pattern gradient { to = ivory; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.35; radius = 0.8u; } }
+      chart breast box { fill = ivory; roughness = 0.78; grain = soft; pattern ao { strength = 0.35; radius = 0.7u; } face north { stamp chest_mark { at = (2px, 2px); protect = true; } } }
+      chart ruff box { fill = ivory; roughness = 0.78; grain = soft; pattern border { paint = gold; width = 1px; edges = bottom; } }
+      chart covert box { fill = slate; roughness = 0.76; grain = soft; pattern border { paint = ivory; width = 1px; edges = bottom; } }
+      chart pinion box { fill = ivory; roughness = 0.76; grain = soft; pattern border { paint = slate; width = 1px; edges = top; } }
+      chart thigh box { fill = slate; roughness = 0.76; grain = soft; pattern gradient { to = amber; axis = y; space = local; soft = 0.25; } }
+      chart shin box { fill = amber; roughness = 0.45; grain = none; }
+      chart tail_base box { fill = slate; roughness = 0.76; grain = soft; }
+      chart plume flat { coverage = 1111111111111111111111111111111111111111111111111111111111110111; fill = ivory; roughness = 0.78; grain = soft; }
+      tone painterly;
+    }
+  }
+
+  surface head_skin: head_kit.EagleHeadSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette { void = #000000; ivory = (#9b9789, #d9d4c2, #f8f2e2); slate = (#374354, #576a85, #89a0bf); gold = (#8f6520, #cfa13a, #f5d376); dark = (#2d333d, #485261, #6b788c); }
+      chart skull box { fill = ivory; roughness = 0.76; grain = soft; pattern border { paint = slate; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.7u; } }
+      chart beak box { fill = gold; roughness = 0.30; metallic = 0.25; grain = none; pattern border { paint = dark; width = 1px; edges = bottom; } }
+      chart beak_tip box { fill = dark; roughness = 0.28; metallic = 0.35; grain = none; }
+      chart crest box { fill = slate; roughness = 0.75; grain = soft; pattern border { paint = gold; width = 1px; edges = top; } }
+      chart crest_plume flat { coverage = 0000110000011110001111100111111111111110111111001111100011100000; fill = ivory; roughness = 0.78; grain = soft; }
+      tone painterly;
+    }
+  }
+
+  surface wing_skin: wing.WingSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette { void = #000000; slate = (#374354, #576a85, #89a0bf); ivory = (#9b9789, #d9d4c2, #f8f2e2); dark = (#2d333d, #485261, #6b788c); }
+      chart shoulder box { fill = slate; roughness = 0.76; grain = soft; pattern border { paint = ivory; width = 1px; edges = bottom; } }
+      chart wing_arm box { fill = ivory; roughness = 0.78; grain = soft; }
+      chart feather_a box { fill = slate; roughness = 0.78; grain = soft; pattern border { paint = ivory; width = 1px; edges = top; } }
+      chart feather_b box { fill = ivory; roughness = 0.80; grain = soft; pattern border { paint = slate; width = 1px; edges = top; } }
+      chart feather_c box { fill = slate; roughness = 0.78; grain = soft; }
+      chart tip box { fill = dark; roughness = 0.68; grain = none; pattern border { paint = ivory; width = 1px; edges = top; } }
+      chart plume flat { coverage = 1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111; fill = ivory; roughness = 0.80; grain = soft; }
+      tone painterly;
+    }
+  }
+
+  surface tail_skin: tail_kit.LionTailSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #28303d; slate = (#374354, #576a85, #89a0bf); ivory = (#9b9789, #d9d4c2, #f8f2e2); }
+      chart base box { fill = slate; roughness = 0.76; grain = soft; pattern gradient { to = ivory; axis = z; space = local; soft = 0.25; } }
+      chart rise box { fill = slate; roughness = 0.76; grain = soft; }
+      chart tuft box { fill = ivory; roughness = 0.78; grain = soft; pattern border { paint = slate; width = 1px; edges = bottom; } }
+      tone painterly;
+    }
+  }
+
+  surface talon_skin: limb.RaptorForelegSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #28303d; amber = (#784c22, #b87735, #e8aa5e); steel = (#6c7685, #9aa6b8, #d4dfeb); dark = (#2d333d, #485261, #6b788c); }
+      chart leg box { fill = amber; roughness = 0.45; grain = none; pattern ao { strength = 0.38; radius = 0.7u; } }
+      chart foot box { fill = amber; roughness = 0.45; grain = none; pattern border { paint = dark; width = 1px; edges = bottom; } }
+      chart talon box { fill = steel; roughness = 0.26; metallic = 0.82; grain = brushed; pattern border { paint = dark; width = 1px; edges = top; } }
+      tone painterly;
+    }
+  }
+
+  component HarpyBody {
+    requires rig skeleton: winged.WingedRig;
+    requires surface skin: HarpyBodySkin;
+    requires surface face_surf: eagle.EagleFaceSurface;
+    provides socket head_mount: head_kit.HeadSocket capacity = one;
+    provides socket wing_l_mount: wing.WingSocket capacity = one;
+    provides socket wing_r_mount: wing.WingSocket capacity = one;
+    provides socket tail_mount: tail_kit.TailSocket capacity = one;
+    provides socket leg_l_mount: limb.LimbSocket capacity = one;
+    provides socket leg_r_mount: limb.LimbSocket capacity = one;
+    bind bone root to skeleton.root;
+    bind bone torso to skeleton.torso;
+    bind bone head to skeleton.head;
+    bind bone left_wing to skeleton.left_wing;
+    bind bone left_wing_tip to skeleton.left_wing_tip;
+    bind bone right_wing to skeleton.right_wing;
+    bind bone right_wing_tip to skeleton.right_wing_tip;
+    bind bone tail to skeleton.tail;
+    bind bone left_leg to skeleton.left_leg;
+    bind bone right_leg to skeleton.right_leg;
+    bind socket head_mount to bone head { frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    bind socket wing_l_mount to bone left_wing_tip { frame { origin = (8u, 0u, -1u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    bind socket wing_r_mount to bone right_wing_tip { frame { origin = (-8u, 0u, -1u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    bind socket tail_mount to bone tail { frame { origin = (0u, 1u, 1u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    bind socket leg_l_mount to bone left_leg { frame { origin = (0u, 2u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    bind socket leg_r_mount to bone right_leg { frame { origin = (0u, 2u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    geometry {
+      bone root {
+        bone torso {
+          cube chest { origin = (-4.5u, 10u, -5u); size = (9u, 8u, 13u); pivot = (0u, 14u, 0u); rotation = (-10deg, 0deg, 0deg); surface = skin.chest; }
+          cube breast { origin = (-3.5u, 10.5u, -7u); size = (7u, 6u, 3u); pivot = (0u, 13.5u, -5.5u); rotation = (12deg, 0deg, 0deg); surface = skin.breast; }
+          cube neck_ruff { origin = (-3.5u, 15.5u, -7u); size = (7u, 3u, 5u); surface = skin.ruff; }
+          plane chest_plume { origin = (-2u, 10.5u, -7.2u); size = (4u, 4u); u_axis = (1u,0u,0u); v_axis = (0u,1u,0u); surface = skin.plume; }
+          bone head {
+            expression_slot face { origin = (-4.05u, 19u, -4u); size = (5u, 4u); u_axis = (0u,0u,1u); v_axis = (0u,1u,0u); placement = lateral_pair; neutral = face_surf.neutral; blink = face_surf.blink; fierce = face_surf.fierce; hurt = face_surf.hurt; }
+          }
+          bone left_wing {
+            cube covert_l { origin = (-8u, 15u, -3u); size = (5u, 3u, 5u); surface = skin.covert; }
+            bone left_wing_tip {
+              cube pinion_l { origin = (-13u, 15u, -2u); size = (6u, 2u, 6u); pivot = (-8u, 16u, 0u); rotation = (-16deg, 0deg, -28deg); surface = skin.pinion; }
+            }
+          }
+          bone right_wing {
+            cube covert_r { origin = (3u, 15u, -3u); size = (5u, 3u, 5u); surface = skin.covert; }
+            bone right_wing_tip {
+              cube pinion_r { origin = (7u, 15u, -2u); size = (6u, 2u, 6u); pivot = (8u, 16u, 0u); rotation = (-16deg, 0deg, 28deg); surface = skin.pinion; }
+            }
+          }
+          bone tail { cube tail_root { origin = (-2u, 10u, 7u); size = (4u, 3u, 3u); surface = skin.tail_base; } }
+          bone left_leg { cube thigh_l { origin = (-4u, 8u, -2u); size = (3u, 4u, 4u); surface = skin.thigh; } cube shin_l { origin = (-3.5u, 6u, -1.5u); size = (2u, 3u, 3u); surface = skin.shin; } }
+          bone right_leg { cube thigh_r { origin = (1u, 8u, -2u); size = (3u, 4u, 4u); surface = skin.thigh; } cube shin_r { origin = (1.5u, 6u, -1.5u); size = (2u, 3u, 3u); surface = skin.shin; } }
+        }
+      }
+    }
+  }
+
+  motion idle for winged.WingedRig {
+    duration = 2.4s; fps = 24; loop = loop; rest_relative = true;
+    track torso.position { key 0s = (0u, 0u, 0u) smooth; key 1.2s = (0u, -0.5u, 0u) ease_in_out; key 2.4s = (0u, 0u, 0u) smooth; }
+    track head.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.2s = (-4deg, 8deg, 0deg) ease_in_out; key 2.4s = (0deg, 0deg, 0deg) smooth; }
+    track left_wing.rotation { key 0s = (0deg, 0deg, -8deg) smooth; key 1.2s = (0deg, 0deg, -18deg) ease_in_out; key 2.4s = (0deg, 0deg, -8deg) smooth; }
+    track right_wing.rotation { key 0s = (0deg, 0deg, 8deg) smooth; key 1.2s = (0deg, 0deg, 18deg) ease_in_out; key 2.4s = (0deg, 0deg, 8deg) smooth; }
+    track tail.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.2s = (4deg, 8deg, 0deg) ease_in_out; key 2.4s = (0deg, 0deg, 0deg) smooth; }
+    expression face { at 0s = neutral; at 1.4s..1.55s = blink; at 1.8s..2.3s = fierce; }
+    cue 0.8s sound "wing_rustle" at torso;
+  }
+
+  motion wing_flap for winged.WingedRig {
+    duration = 0.8s; fps = 24; loop = loop; rest_relative = true;
+    wave left_wing.rotation.z = flap(0.8s, down_ratio = 0.38, com_lift = 1.2u) * -24deg;
+    wave right_wing.rotation.z = flap(0.8s, down_ratio = 0.38) * 24deg;
+    wave head.rotation.x = breath(0.8s, inhale = 0.38) * -4deg;
+    cue 0.3s sound "wing_whoosh" at torso;
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = winged.WingedSkeleton;
+  motions = [idle, loco.wing_glide, wing_flap];
+  use HarpyBody as harpy { skeleton = winged.WingedRig; skin = harpy_skin; face_surf = eagle.eagle_fierce; }
+  use head_kit.EagleHead as eagle_head { skin = head_skin; }
+  use wing.FeatheredWingLeft as wl { skin = wing_skin; }
+  use wing.FeatheredWingRight as wr { skin = wing_skin; }
+  use tail_kit.LionTuftTail as tail_part { skin = tail_skin; }
+  use limb.RaptorForeleg as leg_l { skin = talon_skin; }
+  use limb.RaptorForeleg as leg_r { skin = talon_skin; }
+  connect harpy.head_mount -> eagle_head.mount;
+  connect harpy.wing_l_mount -> wl.mount;
+  connect harpy.wing_r_mount -> wr.mount;
+  connect harpy.tail_mount -> tail_part.mount;
+  connect harpy.leg_l_mount -> leg_l.mount;
+  connect harpy.leg_r_mount -> leg_r.mount;
+
+  anchor harpy_spawn : world_hook.SpawnPoint { bone = root; kind = creature; radius = 8.0; tag = "sky_harpy"; }
+  cue wing_gust : combat_hook.HitboxArc { clip = wing_flap; at = 0.2s..0.5s; arc_deg = 140deg; reach = 22u; damage = 14; damage_type = blunt; }
+}

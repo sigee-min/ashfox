@@ -1,0 +1,153 @@
+ashfox 1
+model pastel_lantern {
+  import "std/core/palette/pastel" as pal;
+
+  rig contract PostRig {
+    joint root { parent = none; role = root; channels = rotation; }
+    joint lantern { parent = root; role = prop; channels = rotation; }
+  }
+
+  skeleton PostSkeleton implements PostRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind lantern { parent_origin = (0u, 14u, 0u); }
+  }
+
+  surface contract PostSurface {
+    chart plinth box { coverage = opaque; }
+    chart step box { coverage = opaque; }
+    chart post box { coverage = opaque; }
+    chart brace box { coverage = opaque; }
+    chart collar box { coverage = opaque; }
+    chart strut box { coverage = opaque; }
+    chart hood box { coverage = opaque; }
+    chart brim box { coverage = opaque; }
+    chart finial box { coverage = opaque; }
+    material = double;
+  }
+
+  surface contract GlowSurface {
+    chart core box { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface storybook_paint: PostSurface {
+    material = double;
+    texture atlas {
+      density = 2;
+      atlas = (128px, 128px);
+      background = void;
+      background_alpha = 255;
+      palette {
+        void = #4b435c;
+        stone = (pal.StorybookSky.cloud_shadow, pal.StorybookSky.cloud_base, pal.StorybookSky.cloud_light);
+        mint = (pal.CandyTown.mint_shadow, pal.CandyTown.mint_base, pal.CandyTown.mint_light);
+        lavender = (pal.BlossomPastel.lavender_shadow, pal.BlossomPastel.lavender_base, pal.BlossomPastel.lavender_light);
+        petal = (pal.BlossomPastel.petal_shadow, pal.BlossomPastel.petal_base, pal.BlossomPastel.petal_light);
+        berry = (pal.CandyTown.berry_trim, pal.BlossomPastel.petal_shadow, pal.BlossomPastel.petal_base);
+        gold_trim = (pal.CandyTown.butter_shadow, pal.StorybookSky.sunbeam_gold, pal.CandyTown.butter_light);
+      }
+      stamp blossom { pixels = ".p./ppp/.p."; p = petal; }
+      stamp petal_pip { pixels = "bb/bb"; b = berry; }
+      chart plinth box {
+        fill = stone; roughness = 0.78; metallic = 0.0; grain = soft;
+        pattern border { paint = lavender; width = 1px; edges = top; }
+        pattern ao { strength = 0.25; radius = 1u; }
+      }
+      chart step box {
+        fill = lavender; roughness = 0.68; metallic = 0.05; grain = soft;
+        pattern border { paint = stone; width = 1px; edges = top; }
+        pattern ao { strength = 0.24; radius = 1u; }
+      }
+      chart post box {
+        fill = mint; roughness = 0.64; metallic = 0.0; grain = wood;
+        pattern stripe { paint = stone; axis = y; period = 5px; width = 1px; }
+        pattern ao { strength = 0.24; radius = 1u; }
+      }
+      chart brace box {
+        fill = lavender; roughness = 0.58; metallic = 0.10; grain = soft;
+        pattern border { paint = berry; width = 1px; edges = all; }
+      }
+      chart collar box {
+        fill = lavender; roughness = 0.56; metallic = 0.12; grain = soft;
+        pattern border { paint = gold_trim; width = 1px; edges = all; }
+        pattern ao { strength = 0.22; radius = 1u; }
+      }
+      chart strut box {
+        fill = berry; roughness = 0.48; metallic = 0.25; grain = brushed;
+      }
+      chart brim box {
+        fill = berry; roughness = 0.52; metallic = 0.15; grain = soft;
+        pattern border { paint = gold_trim; width = 1px; edges = all; }
+        face north { stamp petal_pip { at = (2px, 0px); protect = true; } }
+        pattern ao { strength = 0.20; radius = 1u; }
+      }
+      chart hood box {
+        fill = petal; roughness = 0.58; metallic = 0.05; grain = soft;
+        pattern gradient { from = berry; to = petal; axis = y; space = local; soft = 0.25; }
+        pattern border { paint = gold_trim; width = 1px; edges = bottom; }
+        face north { stamp blossom { at = (2px, 1px); protect = true; } }
+        face south { stamp blossom { at = (2px, 1px); protect = true; } }
+        pattern ao { strength = 0.20; radius = 1u; }
+      }
+      chart finial box {
+        fill = gold_trim; roughness = 0.34; metallic = 0.72; grain = brushed;
+        pattern ao { strength = 0.18; radius = 1u; }
+      }
+      grain soft { seed = 2107; }
+      tone painterly;
+    }
+  }
+
+  surface sunbeam_glow: GlowSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      atlas = (128px, 128px);
+      render_mode = emissive;
+      background = warm;
+      background_alpha = 255;
+      palette {
+        warm = pal.BlossomPastel.peach_cream;
+        amber = (pal.BlossomPastel.peach_cream, pal.StorybookSky.sunbeam_gold, pal.CandyTown.butter_light);
+        cream = (pal.StorybookSky.sunbeam_gold, pal.CandyTown.butter_light, #fffdf0);
+      }
+      chart core box {
+        fill = amber; roughness = 0.18; metallic = 0.0; grain = soft;
+        pattern gradient { from = amber; to = cream; axis = y; space = local; soft = 0.25; }
+      }
+      grain soft { seed = 2111; }
+      tone painterly;
+    }
+  }
+
+  component PastelLantern {
+    requires rig skeleton: PostRig;
+    requires surface frame: PostSurface;
+    requires surface glow: GlowSurface;
+    bind bone root to skeleton.root;
+    bind bone lantern to skeleton.lantern;
+    geometry {
+      bone root {
+        cube plinth_base { origin = (-4u, 0u, -4u); size = (8u, 2u, 8u); surface = frame.plinth; }
+        cube plinth_step { origin = (-3u, 1u, -3u); size = (6u, 3u, 6u); surface = frame.step; }
+        cube shaft { origin = (-2u, 3u, -2u); size = (4u, 11u, 4u); surface = frame.post; }
+        wedge brace_n { origin = (-1u, 11u, -4u); size = (2u, 3u, 2u); slope = north; surface = frame.brace; }
+        wedge brace_s { origin = (-1u, 11u, 2u); size = (2u, 3u, 2u); slope = south; surface = frame.brace; }
+        wedge brace_w { origin = (-4u, 11u, -1u); size = (2u, 3u, 2u); slope = west; mirror_x = brace_e; surface = frame.brace; }
+        bone lantern {
+          cube sill_tray { origin = (-4u, 13u, -4u); size = (8u, 2u, 8u); surface = frame.collar; }
+          cylinder glow_core { origin = (0u, 15u, 0u); radius = 2u; radius_top = 2u; height = 6u; sides = 8; axis = y; surface = glow.core; }
+          cube strut_fl { origin = (-3u, 14u, -3u); size = (1u, 6u, 1u); mirror_x = strut_fr; surface = frame.strut; }
+          cube strut_bl { origin = (-3u, 14u, 2u); size = (1u, 6u, 1u); mirror_x = strut_br; surface = frame.strut; }
+          cube roof_eave { origin = (-5u, 20u, -5u); size = (10u, 1u, 10u); surface = frame.brim; }
+          taper cap_hood { origin = (-4u, 20u, -4u); size = (8u, 3u, 8u); top_scale = (0.35, 0.35); axis = y; surface = frame.hood; }
+          cylinder finial_tip { origin = (0u, 22u, 0u); radius = 1u; radius_top = 0.5u; height = 3u; sides = 8; axis = y; surface = frame.finial; }
+        }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = PostSkeleton;
+  use PastelLantern as main { skeleton = PostRig; frame = storybook_paint; glow = sunbeam_glow; }
+}

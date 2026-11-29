@@ -186,11 +186,17 @@ const test = async () => {
   const q = s => d.querySelector(s), qa = s => [...d.querySelectorAll(s)];
   const until = async (fn, m) => { for(let i=0;i<200;i++){if(fn())return;await new Promise(r=>setTimeout(r,50));}throw Error(m); };
   const check = (v, m) => { if(!v) throw Error(m); };
-  await until(() => qa('[data-gallery-card]').length === 35 && qa('[data-catalog-row]').length === 35, 'Expected 35 catalog items');
+  const catalogData = await (await fetch('/media/catalog/catalog.json')).json();
+  const total = catalogData.length;
+  check(total >= 61, \`Expected at least 61 catalog entries, got \${total}\`);
+  const domainCounts = Object.entries(
+    catalogData.reduce((acc, item) => ((acc[item.domain] = (acc[item.domain] || 0) + 1), acc), {}),
+  );
+  await until(() => qa('[data-gallery-card]').length === total && qa('[data-catalog-row]').length === total, \`Expected \${total} catalog items\`);
   check(q('[data-studio-app]').dataset.studioMode === 'gallery' && !q('[data-studio-gallery]').hidden, 'Gallery must be default without ?asset=');
   const visibleCards = () => qa('[data-gallery-card]').filter(c => !c.hidden && w.getComputedStyle(c).display !== 'none').length;
-  check(visibleCards() === 35, 'Expected 35 visible cards initially');
-  for (const [domain, expected] of [['model', 12], ['structure', 6], ['vfx', 5], ['sprite', 4], ['tile', 1], ['sound', 7], ['all', 35]]) {
+  check(visibleCards() === total, \`Expected \${total} visible cards initially\`);
+  for (const [domain, expected] of [...domainCounts, ['all', total]]) {
     q(\`[data-domain-tab="\${domain}"]\`).click();
     check(visibleCards() === expected, \`Expected \${expected} cards for domain \${domain}, got \${visibleCards()}\`);
   }
@@ -198,7 +204,7 @@ const test = async () => {
   search.value = 'zzzz_missing_asset'; search.dispatchEvent(new w.Event('input', {bubbles:true}));
   await until(() => visibleCards() === 0 && !q('[data-gallery-empty]').hidden, 'Empty state did not appear');
   q('[data-gallery-reset]').click();
-  await until(() => visibleCards() === 35 && q('[data-gallery-empty]').hidden, 'Reset filters failed');
+  await until(() => visibleCards() === total && q('[data-gallery-empty]').hidden, 'Reset filters failed');
 
   q('[data-gallery-card="griffin"]').click();
   await until(() => q('[data-studio-app]').dataset.studioMode === 'workbench' && !q('[data-studio-workbench]').hidden, 'Workbench did not open from card');
@@ -282,7 +288,7 @@ const test = async () => {
   await until(() => q('[data-studio-app]').dataset.studioSource === 'showcase' && w.location.search.includes('asset=goblin') && q('[data-inspector-3d] canvas'), 'Jump from stdlib usedBy to showcase 3D workbench failed');
 
   check(d.documentElement.scrollWidth <= w.innerWidth + 1, 'Studio horizontal overflow');
-  document.documentElement.dataset.result = 'passed'; document.querySelector('#status').textContent = 'passed: studio 35 catalog + 189 stdlib + gallery/workbench + 3d/2d/audio + tabs';
+  document.documentElement.dataset.result = 'passed'; document.querySelector('#status').textContent = \`passed: studio \${total} catalog + 189 stdlib + gallery/workbench + 3d/2d/audio + tabs\`;
 };
 document.querySelector('iframe').addEventListener('load', () => test().catch(e => { document.documentElement.dataset.result = 'failed'; document.querySelector('#status').textContent = e.stack; }).finally(() => fetch('/done')));
 </script>`;

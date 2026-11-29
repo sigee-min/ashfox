@@ -1,0 +1,145 @@
+ashfox 1
+model abyssal_colossus {
+  import "std/model/rig/boss_multi" as boss;
+  import "std/core/material/crystal" as crystal;
+  import "std/core/hook/combat" as combat_hook;
+  import "std/core/hook/world" as world_hook;
+
+  surface contract ColossusSkin {
+    chart armor box { coverage = opaque; } chart crown box { coverage = opaque; }
+    chart bicep box { coverage = opaque; } chart greave box { coverage = opaque; }
+    chart waist box { coverage = opaque; } chart thigh box { coverage = opaque; }
+    chart tail box { coverage = opaque; } chart banner flat { coverage = binary; }
+    chart head box { coverage = opaque; } chart forearm box { coverage = opaque; }
+    chart subarm box { coverage = opaque; }
+    material = double;
+  }
+
+  surface colossus_skin: ColossusSkin {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (256px, 256px); background = void; background_alpha = 0;
+      palette {
+        void = #000000; basalt = (#2a2f3b, #444d61, #687594); obsidian = (#1e212b, #313747, #4d5670);
+        amethyst = (crystal.CrystalParams.amethyst_shadow, crystal.CrystalParams.amethyst_base, crystal.CrystalParams.amethyst_light);
+        silver = (#758299, #abbcd9, #dce8ff);
+      }
+      stamp rune_eye { pixels = ".aa./aaaa/.aa."; a = amethyst; }
+      chart armor box { fill = basalt; roughness = 0.48; metallic = 0.28; grain = brushed; pattern border { paint = silver; width = 1px; edges = all; } pattern ao { strength = 0.4; radius = 0.8u; } }
+      chart crown box { fill = amethyst; roughness = 0.24; metallic = 0.2; grain = none; pattern border { paint = silver; width = 1px; edges = top; } }
+      chart bicep box { fill = basalt; roughness = 0.48; metallic = 0.28; grain = brushed; pattern border { paint = silver; width = 1px; edges = top; } }
+      chart greave box { fill = basalt; roughness = 0.48; metallic = 0.28; grain = brushed; pattern border { paint = silver; width = 1px; edges = bottom; } }
+      chart waist box { fill = obsidian; roughness = 0.72; grain = clustered; pattern ao { strength = 0.4; radius = 0.8u; } }
+      chart thigh box { fill = obsidian; roughness = 0.72; grain = clustered; pattern gradient { to = basalt; axis = y; space = local; soft = 0.25; } }
+      chart tail box { fill = obsidian; roughness = 0.72; grain = clustered; pattern border { paint = amethyst; width = 1px; edges = all; } }
+      chart banner flat { coverage = 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111001111100; fill = obsidian; roughness = 0.82; grain = cloth; pattern border { paint = amethyst; width = 1px; edges = all; } }
+      chart head box { fill = basalt; roughness = 0.44; metallic = 0.28; grain = brushed; face north { stamp rune_eye { at = (4px, 4px); protect = true; } } }
+      chart forearm box { fill = obsidian; roughness = 0.68; grain = clustered; pattern border { paint = basalt; width = 1px; edges = top; } }
+      chart subarm box { fill = obsidian; roughness = 0.68; grain = clustered; pattern border { paint = amethyst; width = 1px; edges = bottom; } }
+      tone painterly;
+    }
+  }
+
+  surface crystal_skin: crystal.CrystalSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (256px, 256px); background = void; background_alpha = 255;
+      palette { void = #281b3d; facet = (crystal.CrystalParams.amethyst_shadow, crystal.CrystalParams.amethyst_base, crystal.CrystalParams.amethyst_light); core = (#6736a3, #a66ee6, #e6ccff); }
+      chart facet box { fill = facet; roughness = 0.14; metallic = 0.08; grain = clustered; pattern gradient { to = core; axis = y; space = local; soft = 0.25; } }
+      chart core box { fill = core; roughness = 0.12; metallic = 0.10; grain = none; pattern border { paint = facet; width = 1px; edges = all; } }
+      tone painterly;
+    }
+  }
+
+  surface pylon_skin: crystal.CrystalSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (256px, 256px); background = void; background_alpha = 255;
+      palette { void = #281b3d; facet = (crystal.CrystalParams.sapphire_shadow, crystal.CrystalParams.sapphire_base, crystal.CrystalParams.sapphire_light); core = (crystal.CrystalParams.amethyst_shadow, crystal.CrystalParams.amethyst_base, crystal.CrystalParams.amethyst_light); }
+      chart facet box { fill = facet; roughness = 0.14; metallic = 0.08; grain = clustered; pattern gradient { to = core; axis = y; space = local; soft = 0.25; } }
+      chart core box { fill = core; roughness = 0.12; metallic = 0.10; grain = none; pattern border { paint = facet; width = 1px; edges = all; } }
+      tone painterly;
+    }
+  }
+
+  component ColossusBody {
+    requires rig skeleton: boss.BossMultiRig; requires surface skin: ColossusSkin;
+    provides socket core_slot: boss.CoreSocket capacity = one; provides socket back_pylon: boss.BackPylonSocket capacity = one;
+    bind bone root to skeleton.root; bind bone pelvis to skeleton.pelvis; bind bone torso to skeleton.torso;
+    bind bone chest_core to skeleton.chest_core; bind bone head to skeleton.head;
+    bind bone arm_upper_l to skeleton.arm_upper_l; bind bone arm_lower_l to skeleton.arm_lower_l;
+    bind bone arm_upper_r to skeleton.arm_upper_r; bind bone arm_lower_r to skeleton.arm_lower_r;
+    bind bone sub_arm_l to skeleton.sub_arm_l; bind bone sub_arm_r to skeleton.sub_arm_r;
+    bind bone leg_l to skeleton.leg_l; bind bone leg_r to skeleton.leg_r; bind bone tail to skeleton.tail;
+    bind socket core_slot to bone chest_core { frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    bind socket back_pylon to bone torso { frame { origin = (0u, 14u, 5u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    geometry {
+      bone root {
+        bone pelvis {
+          cube waist { origin = (-7u, 15u, -4u); size = (14u, 7u, 8u); surface = skin.waist; }
+          plane loin_drape { origin = (3u, 8u, -4.1u); size = (6u, 8u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); surface = skin.banner; }
+          bone torso {
+            cube chest { origin = (-9u, 22u, -5u); size = (18u, 16u, 10u); surface = skin.armor; }
+            bone chest_core {}
+            bone head {
+              cube helm_head { origin = (-4u, 38u, -6u); size = (8u, 8u, 8u); surface = skin.head; }
+              cube crown_l { origin = (-5u, 44u, -4u); size = (2u, 5u, 3u); pivot = (-4u, 44u, -2.5u); rotation = (0deg, 0deg, -18deg); mirror_x = crown_r; surface = skin.crown; }
+            }
+            bone arm_upper_l { cube bicep_l { origin = (-15u, 25u, -3u); size = (6u, 11u, 6u); surface = skin.bicep; } bone arm_lower_l { cube fore_l { origin = (-16u, 14u, -4u); size = (6u, 12u, 7u); surface = skin.forearm; } } }
+            bone arm_upper_r { cube bicep_r { origin = (9u, 25u, -3u); size = (6u, 11u, 6u); surface = skin.bicep; } bone arm_lower_r { cube fore_r { origin = (10u, 14u, -4u); size = (6u, 12u, 7u); surface = skin.forearm; } } }
+            bone sub_arm_l { cube sub_l { origin = (-13u, 22u, 1u); size = (4u, 8u, 4u); pivot = (-10u, 28u, 3u); rotation = (16deg, 0deg, -14deg); surface = skin.subarm; } }
+            bone sub_arm_r { cube sub_r { origin = (9u, 22u, 1u); size = (4u, 8u, 4u); pivot = (10u, 28u, 3u); rotation = (16deg, 0deg, 14deg); surface = skin.subarm; } }
+          }
+          bone leg_l { cube thigh_l { origin = (-8u, 9u, -3.5u); size = (6u, 10u, 7u); surface = skin.thigh; } cube greave_l { origin = (-8.5u, 0u, -5u); size = (7u, 9u, 9u); surface = skin.greave; } }
+          bone leg_r { cube thigh_r { origin = (2u, 9u, -3.5u); size = (6u, 10u, 7u); surface = skin.thigh; } cube greave_r { origin = (1.5u, 0u, -5u); size = (7u, 9u, 9u); surface = skin.greave; } }
+          bone tail { cube tail_plate { origin = (-3u, 15u, 4u); size = (6u, 5u, 8u); surface = skin.tail; } }
+        }
+      }
+    }
+  }
+
+  component CoreCrystal {
+    requires socket mount: boss.CoreSocket; requires surface skin: crystal.CrystalSurface;
+    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    geometry { bone root { taper crystal_heart { origin = (-3u, -3u, -2u); size = (6u, 6u, 4u); top_scale = (0.5, 0.5); axis = z; surface = skin.core; } taper shard_l { origin = (-6u, -2u, -1u); size = (3u, 4u, 3u); top_scale = (0.4, 0.4); axis = y; pivot = (-3u, 0u, 0u); rotation = (0deg, 0deg, 24deg); mirror_x = shard_r; surface = skin.facet; } } }
+  }
+
+  component BackCrystalCluster {
+    requires socket mount: boss.BackPylonSocket; requires surface skin: crystal.CrystalSurface;
+    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    geometry { bone root { taper spire_l { origin = (-6u, 0u, -1u); size = (3u, 10u, 3u); top_scale = (0.25, 0.25); axis = y; pivot = (-4u, 0u, 0u); rotation = (18deg, 0deg, 18deg); mirror_x = spire_r; surface = skin.facet; } taper spire_mid { origin = (-2u, 0u, -1u); size = (4u, 12u, 4u); top_scale = (0.2, 0.2); axis = y; pivot = (0u, 0u, 0u); rotation = (14deg, 0deg, 0deg); surface = skin.core; } } }
+  }
+
+  motion idle for boss.BossMultiRig {
+    duration = 2.8s; fps = 24; loop = loop; rest_relative = true;
+    track pelvis.position { key 0s = (0u, 0u, 0u) smooth; key 1.4s = (0u, -0.8u, 0u) ease_in_out; key 2.8s = (0u, 0u, 0u) smooth; }
+    track torso.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.4s = (3deg, -4deg, 0deg) ease_in_out; key 2.8s = (0deg, 0deg, 0deg) smooth; }
+    track head.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.4s = (-3deg, 6deg, 0deg) ease_in_out; key 2.8s = (0deg, 0deg, 0deg) smooth; }
+    track chest_core.scale { key 0s = (1, 1, 1) smooth; key 1.4s = (1.14, 1.14, 1.14) ease_in_out; key 2.8s = (1, 1, 1) smooth; }
+    track arm_upper_l.rotation { key 0s = (8deg, 0deg, -8deg) smooth; key 1.4s = (14deg, 0deg, -12deg) ease_in_out; key 2.8s = (8deg, 0deg, -8deg) smooth; }
+    track arm_upper_r.rotation { key 0s = (8deg, 0deg, 8deg) smooth; key 1.4s = (14deg, 0deg, 12deg) ease_in_out; key 2.8s = (8deg, 0deg, 8deg) smooth; }
+    cue 0.7s vfx "crystal_pulse" at core_aura;
+  }
+
+  motion colossus_slam for boss.BossMultiRig {
+    duration = 1.2s; fps = 30; loop = once; rest_relative = true;
+    track pelvis.position { key 0s = (0u, 0u, 0u) ease_in; key 0.35s = (0u, 1.8u, 1u) ease_out; key 0.65s = (0u, -4u, -2u) snap; key 1.2s = (0u, 0u, 0u) smooth; }
+    track torso.rotation { key 0s = (0deg, 0deg, 0deg) ease_in; key 0.35s = (16deg, 0deg, 0deg) ease_out; key 0.65s = (-32deg, 0deg, 0deg) snap; key 1.2s = (0deg, 0deg, 0deg) smooth; }
+    track arm_upper_l.rotation { key 0s = (0deg, 0deg, -8deg) ease_in; key 0.35s = (148deg, 0deg, -14deg) ease_out; key 0.65s = (36deg, 0deg, -8deg) snap; key 1.2s = (0deg, 0deg, -8deg) smooth; }
+    track arm_upper_r.rotation { key 0s = (0deg, 0deg, 8deg) ease_in; key 0.35s = (148deg, 0deg, 14deg) ease_out; key 0.65s = (36deg, 0deg, 8deg) snap; key 1.2s = (0deg, 0deg, 8deg) smooth; }
+    track arm_lower_l.rotation { key 0s = (0deg, 0deg, 0deg) ease_in; key 0.35s = (-20deg, 0deg, 0deg) ease_out; key 0.65s = (22deg, 0deg, 0deg) snap; key 1.2s = (0deg, 0deg, 0deg) smooth; }
+    track arm_lower_r.rotation { key 0s = (0deg, 0deg, 0deg) ease_in; key 0.35s = (-20deg, 0deg, 0deg) ease_out; key 0.65s = (22deg, 0deg, 0deg) snap; key 1.2s = (0deg, 0deg, 0deg) smooth; }
+    cue 0.65s sound "colossus_slam" at slam_origin;
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = boss.BossMultiSkeleton;
+  motions = [idle, colossus_slam];
+  use ColossusBody as colossus { skeleton = boss.BossMultiRig; skin = colossus_skin; }
+  use CoreCrystal as heart { skin = crystal_skin; }
+  use BackCrystalCluster as pylons { skin = pylon_skin; }
+  connect colossus.core_slot -> heart.mount;
+  connect colossus.back_pylon -> pylons.mount;
+  anchor boss_spawn : world_hook.SpawnPoint { bone = root; kind = creature; radius = 8.0; tag = "abyssal_colossus"; }
+  cue slam_arc : combat_hook.HitboxArc { clip = colossus_slam; at = 0.55s..0.8s; arc_deg = 160deg; reach = 30u; damage = 42; damage_type = arcane; }
+}

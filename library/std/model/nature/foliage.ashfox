@@ -67,8 +67,8 @@ module foliage {
         taper bush_base { origin = (-5u * bush_scale, 0u, -5u * bush_scale); size = (10u * bush_scale, 6u * bush_scale, 10u * bush_scale); top_scale = (1.15, 1.15); axis = y; surface = skin.shrub_base; }
         bone trunk {
           bone canopy {
-            taper bush_crown { origin = (-6u * bush_scale, 6u, -6u * bush_scale); size = (12u * bush_scale, 6u * bush_scale, 12u * bush_scale); top_scale = (0.7, 0.7); axis = y; surface = skin.shrub_top; }
-            cube berry_a { origin = (-4u, 8u, -7u); size = (2u, 2u, 2u); mirror_x = berry_b; surface = skin.berry; }
+            taper bush_crown { origin = (-6u * bush_scale, 5.5u * bush_scale, -6u * bush_scale); size = (12u * bush_scale, 6u * bush_scale, 12u * bush_scale); top_scale = (0.7, 0.7); axis = y; surface = skin.shrub_top; }
+            cube berry_a { origin = (-4u * bush_scale, 7.5u * bush_scale, -6.5u * bush_scale); size = (2u * bush_scale, 2u * bush_scale, 2u * bush_scale); mirror_x = berry_b; surface = skin.berry; }
           }
         }
       }

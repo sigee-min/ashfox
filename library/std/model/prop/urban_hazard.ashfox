@@ -81,8 +81,8 @@ module urban_hazard {
           cube warn_stripe { origin = (-3u * scale_factor, 2u * scale_factor, -3u * scale_factor); size = (6u * scale_factor, 2u, 6u * scale_factor); surface = skin.stripe; }
           cube grip_bar { origin = (-1u, 7u * scale_factor, -2u * scale_factor); size = (2u, 2u, 5u * scale_factor); surface = skin.handle; }
           bone accent {
-            cylinder pour_spout { origin = (0u, 1u, -2.5u * scale_factor); radius = 1u; radius_top = 0.75u; height = 3u * scale_factor; sides = 8; axis = y; pivot = (0u, 1u, -2.5u * scale_factor); rotation = (-28deg, 0deg, 0deg); surface = skin.spout; }
-            cylinder vent_cap { origin = (0u, 1u, 2.5u * scale_factor); radius = 1u; radius_top = 1u; height = 1u; sides = 8; axis = y; surface = skin.cap; }
+            cylinder pour_spout { origin = (0u, 6.5u * scale_factor, -2.5u * scale_factor); radius = 1u; radius_top = 0.75u; height = 3u * scale_factor; sides = 8; axis = y; pivot = (0u, 6.5u * scale_factor, -2.5u * scale_factor); rotation = (-28deg, 0deg, 0deg); surface = skin.spout; }
+            cylinder vent_cap { origin = (0u, 6.8u * scale_factor, 2.5u * scale_factor); radius = 1u; radius_top = 1u; height = 1u; sides = 8; axis = y; surface = skin.cap; }
           }
         }
       }
@@ -103,8 +103,8 @@ module urban_hazard {
           taper dome_cap { origin = (-4u * scale_factor, 7u * scale_factor, -4u * scale_factor); size = (8u * scale_factor, 2u * scale_factor, 8u * scale_factor); top_scale = (0.45, 0.45); axis = y; surface = skin.shoulder; }
           cylinder warn_band { origin = (0u, 3u * scale_factor, 0u); radius = 4.1u * scale_factor; radius_top = 4.1u * scale_factor; height = 2u; sides = 12; axis = y; surface = skin.label; }
           bone accent {
-            cylinder guard_collar { origin = (0u, 3u * scale_factor, 0u); radius = 2u * scale_factor; radius_top = 2u * scale_factor; height = 2u; sides = 8; axis = y; surface = skin.collar; }
-            cylinder valve_wheel { origin = (0u, 4.5u * scale_factor, 0u); radius = 1.5u * scale_factor; radius_top = 1.5u * scale_factor; height = 1u; sides = 8; axis = y; surface = skin.valve; }
+            cylinder guard_collar { origin = (0u, 8u * scale_factor, 0u); radius = 2u * scale_factor; radius_top = 2u * scale_factor; height = 2u; sides = 8; axis = y; surface = skin.collar; }
+            cylinder valve_wheel { origin = (0u, 9.2u * scale_factor, 0u); radius = 1.5u * scale_factor; radius_top = 1.5u * scale_factor; height = 1u; sides = 8; axis = y; surface = skin.valve; }
           }
         }
       }
@@ -130,9 +130,9 @@ module urban_hazard {
           cylinder wheel_rl { origin = (-11u * scale_factor, 3.5u * scale_factor, 13u * scale_factor); radius = 3.5u * scale_factor; radius_top = 3.5u * scale_factor; height = 3u * scale_factor; sides = 8; axis = x; surface = skin.wheel; }
           cylinder wheel_rr { origin = (8u * scale_factor, 3.5u * scale_factor, 13u * scale_factor); radius = 3.5u * scale_factor; radius_top = 3.5u * scale_factor; height = 3u * scale_factor; sides = 8; axis = x; surface = skin.wheel; }
           bone accent {
-            cube headlight_l { origin = (-9u * scale_factor, 0u, -20.5u * scale_factor); size = (3u * scale_factor, 2u, 1u); surface = skin.lamp; }
-            cube headlight_r { origin = (6u * scale_factor, 0u, -20.5u * scale_factor); size = (3u * scale_factor, 2u, 1u); surface = skin.lamp; }
-            cube roof_beacon { origin = (-2u * scale_factor, 10u * scale_factor, -1u); size = (4u * scale_factor, 2u, 2u); surface = skin.beacon; }
+            cube headlight_l { origin = (-9u * scale_factor, 5.5u * scale_factor, -20.5u * scale_factor); size = (3u * scale_factor, 2u, 1u); surface = skin.lamp; }
+            cube headlight_r { origin = (6u * scale_factor, 5.5u * scale_factor, -20.5u * scale_factor); size = (3u * scale_factor, 2u, 1u); surface = skin.lamp; }
+            cube roof_beacon { origin = (-2u * scale_factor, 15.8u * scale_factor, -1u); size = (4u * scale_factor, 2u, 2u); surface = skin.beacon; }
           }
         }
       }
@@ -160,7 +160,7 @@ module urban_hazard {
           cylinder wheel_l { origin = (-7u * scale_factor, 2u * scale_factor, 5u * scale_factor); radius = 2u * scale_factor; radius_top = 2u * scale_factor; height = 1.5u * scale_factor; sides = 8; axis = x; surface = skin.wheel; }
           cylinder wheel_r { origin = (5.5u * scale_factor, 2u * scale_factor, 5u * scale_factor); radius = 2u * scale_factor; radius_top = 2u * scale_factor; height = 1.5u * scale_factor; sides = 8; axis = x; surface = skin.wheel; }
           bone accent {
-            cylinder exhaust_stack { origin = (3u * scale_factor, 6u * scale_factor, 2u * scale_factor); radius = 1u; radius_top = 1u; height = 4u * scale_factor; sides = 8; axis = y; surface = skin.exhaust; }
+            cylinder exhaust_stack { origin = (3u * scale_factor, 11.5u * scale_factor, 2u * scale_factor); radius = 1u; radius_top = 1u; height = 4u * scale_factor; sides = 8; axis = y; surface = skin.exhaust; }
           }
         }
       }
@@ -181,10 +181,10 @@ module urban_hazard {
           cube ammo_box_b { origin = (1u * scale_factor, 4u * scale_factor, -2.5u * scale_factor); size = (4u * scale_factor, 3u * scale_factor, 5u * scale_factor); surface = skin.box_label; }
           cube open_lid { origin = (-6u * scale_factor, 4u * scale_factor, 3u * scale_factor); size = (12u * scale_factor, 1u, 5u * scale_factor); pivot = (0u, 4u * scale_factor, 3.5u * scale_factor); rotation = (-65deg, 0deg, 0deg); surface = skin.lid; }
           bone accent {
-            cube belt_strip { origin = (-4u * scale_factor, 1u, -3.5u * scale_factor); size = (7u * scale_factor, 1u, 2u); surface = skin.belt; }
-            cylinder shell_1 { origin = (-3u * scale_factor, 1u, -1u); radius = 1u; radius_top = 1u; height = 2u; sides = 6; axis = y; surface = skin.casing; }
-            cylinder shell_2 { origin = (0u, 1u, -1u); radius = 1u; radius_top = 1u; height = 2u; sides = 6; axis = y; surface = skin.casing; }
-            cylinder shell_3 { origin = (3u * scale_factor, 1u, -1u); radius = 1u; radius_top = 1u; height = 2u; sides = 6; axis = y; surface = skin.casing; }
+            cube belt_strip { origin = (-4u * scale_factor, 6.8u * scale_factor, -2u * scale_factor); size = (7u * scale_factor, 1u, 2u); surface = skin.belt; }
+            cylinder shell_1 { origin = (-3u * scale_factor, 7.5u * scale_factor, -1u); radius = 1u; radius_top = 1u; height = 2u; sides = 6; axis = y; surface = skin.casing; }
+            cylinder shell_2 { origin = (0u, 7.5u * scale_factor, -1u); radius = 1u; radius_top = 1u; height = 2u; sides = 6; axis = y; surface = skin.casing; }
+            cylinder shell_3 { origin = (3u * scale_factor, 7.5u * scale_factor, -1u); radius = 1u; radius_top = 1u; height = 2u; sides = 6; axis = y; surface = skin.casing; }
           }
         }
       }

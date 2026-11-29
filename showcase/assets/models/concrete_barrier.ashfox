@@ -1,0 +1,121 @@
+ashfox 1
+model concrete_barrier {
+  import "std/core/material/concrete" as conc;
+  import "std/core/palette/grime" as grime;
+
+  rig contract BarrierRig {
+    joint root { parent = none; role = root; channels = rotation; }
+  }
+
+  skeleton BarrierSkeleton implements BarrierRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+
+  surface contract BarrierAccentSurface {
+    chart plinth box { coverage = opaque; }
+    chart slope box { coverage = opaque; }
+    chart hazard box { coverage = opaque; }
+    chart bracket box { coverage = opaque; }
+    chart gusset box { coverage = opaque; }
+    chart rebar_post box { coverage = opaque; }
+    chart rebar_bar box { coverage = opaque; }
+    chart beacon box { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface weathered_accents: BarrierAccentSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void;
+      background_alpha = 255;
+      palette {
+        void = grime.WeatheredAsphalt.oil_stain;
+        slab = (conc.ConcreteParams.weathered_shadow, conc.ConcreteParams.weathered_base, conc.ConcreteParams.weathered_light);
+        tarmac = (grime.WeatheredAsphalt.tarmac_shadow, grime.WeatheredAsphalt.tarmac_base, grime.WeatheredAsphalt.tarmac_light);
+        ochre = (#6b4c1c, grime.WeatheredAsphalt.hazard_ochre, #e8be68);
+        rust = (grime.RustedIndustrial.rust_shadow, grime.RustedIndustrial.rust_base, grime.RustedIndustrial.rust_light);
+        steel = (#9ba2ab, #b8c0cc, #d5dce6);
+        moss = (grime.MossyDecay.sludge_shadow, grime.MossyDecay.mold_base, grime.MossyDecay.mold_light);
+        rebar_tone = (conc.ConcreteParams.rebar_shadow, conc.ConcreteParams.rebar_base, conc.ConcreteParams.rebar_light);
+        amber = (#8c4b14, grime.RustedIndustrial.caution_amber, #ffd175);
+      }
+      stamp grime_spot { pixels = ".mm/mmm/.m."; m = moss; }
+      stamp oil_streak { pixels = "oo./.oo/..o"; o = tarmac; }
+      stamp bolt_row { pixels = "s.s"; s = slab; }
+      stamp rust_speck { pixels = "rr/.r"; r = rust; }
+      chart plinth box {
+        fill = slab; roughness = conc.ConcreteParams.roughness; metallic = 0.0; grain = clustered;
+        pattern blotch { paint = moss; scale = (3px, 3px, 3px); density = 0.28; phase = 2; }
+        pattern border { paint = tarmac; width = 1px; edges = bottom; }
+        pattern ao { strength = 0.42; radius = 1u; }
+      }
+      chart slope box {
+        fill = slab; roughness = conc.ConcreteParams.roughness; metallic = 0.0; grain = clustered;
+        pattern blotch { paint = tarmac; scale = (2px, 2px, 2px); density = 0.25; phase = 4; }
+        pattern ao { strength = 0.36; radius = 1u; }
+      }
+      chart hazard box {
+        fill = ochre; roughness = conc.ConcreteParams.roughness; metallic = 0.04; grain = clustered;
+        pattern stripe { paint = tarmac; axis = x; period = 6px; width = 3px; }
+        pattern border { paint = tarmac; width = 1px; edges = bottom; }
+        face north { stamp oil_streak { at = (2px, 1px); protect = true; } }
+        face south { stamp grime_spot { at = (4px, 1px); protect = true; } }
+        pattern ao { strength = 0.35; radius = 1u; }
+      }
+      chart bracket box {
+        fill = steel; roughness = 0.42; metallic = 0.72; grain = brushed;
+        pattern border { paint = slab; width = 1px; edges = all; }
+        face west { stamp bolt_row { at = (1px, 1px); protect = true; } }
+        pattern ao { strength = 0.25; radius = 1u; }
+      }
+      chart gusset box {
+        fill = steel; roughness = 0.46; metallic = 0.68; grain = brushed;
+        pattern border { paint = slab; width = 1px; edges = bottom; }
+        pattern ao { strength = 0.28; radius = 1u; }
+      }
+      chart rebar_post box {
+        fill = rebar_tone; roughness = 0.68; metallic = 0.45; grain = brushed;
+        pattern border { paint = rust; width = 1px; edges = bottom; }
+        face north { stamp rust_speck { at = (0px, 0px); protect = true; } }
+      }
+      chart rebar_bar box {
+        fill = rebar_tone; roughness = 0.68; metallic = 0.45; grain = brushed;
+        pattern border { paint = rust; width = 1px; edges = all; }
+      }
+      chart beacon box {
+        fill = amber; roughness = 0.22; metallic = 0.08; grain = soft;
+        pattern border { paint = steel; width = 1px; edges = bottom; }
+      }
+      grain clustered { seed = 4409; }
+      tone painterly;
+    }
+  }
+
+  component ConcreteBarrier {
+    requires rig skeleton: BarrierRig;
+    requires surface body: conc.ConcreteSurface;
+    requires surface trim: BarrierAccentSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube foot_slab { origin = (-8u, 0u, -4u); size = (16u, 3u, 8u); surface = trim.plinth; }
+        wedge slope_n { origin = (-8u, 2u, -4u); size = (16u, 3u, 2u); slope = north; surface = trim.slope; }
+        wedge slope_s { origin = (-8u, 2u, 2u); size = (16u, 3u, 2u); slope = south; surface = trim.slope; }
+        cube web_wall { origin = (-8u, 2u, -2u); size = (16u, 10u, 4u); surface = body.slab; }
+        cube cap_beam { origin = (-8u, 11u, -2u); size = (16u, 2u, 4u); surface = body.seam; }
+        cube hazard_band { origin = (-7u, 7u, -3u); size = (14u, 3u, 6u); surface = trim.hazard; }
+        cube plate_l { origin = (-9u, 1u, -2u); size = (2u, 4u, 4u); mirror_x = plate_r; surface = trim.bracket; }
+        wedge gusset_l { origin = (-10u, 0u, -1u); size = (2u, 3u, 2u); slope = west; mirror_x = gusset_r; surface = trim.gusset; }
+        cube rebar_l1 { origin = (-6u, 12u, -1u); size = (1u, 3u, 1u); mirror_x = rebar_r1; surface = trim.rebar_post; }
+        cube rebar_l2 { origin = (-4u, 12u, -1u); size = (1u, 3u, 1u); mirror_x = rebar_r2; surface = trim.rebar_post; }
+        cube rebar_bar_l { origin = (-6u, 14u, -1u); size = (3u, 1u, 1u); mirror_x = rebar_bar_r; surface = trim.rebar_bar; }
+        taper beacon_cap { origin = (-1u, 12u, -1u); size = (2u, 3u, 2u); top_scale = (0.55, 0.55); axis = y; surface = trim.beacon; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = BarrierSkeleton;
+  use ConcreteBarrier as main { skeleton = BarrierRig; body = conc.cracked_concrete; trim = weathered_accents; }
+}

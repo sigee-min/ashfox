@@ -1,7 +1,5 @@
 ashfox 1
 module bedroom {
-  import "std/structure/furnish/lighting" as light;
-
   palette {
     bed_h = "minecraft:red_bed[facing=north,part=head]";
     bed_f = "minecraft:red_bed[facing=north,part=foot]";
@@ -10,6 +8,7 @@ module bedroom {
     bookshelf = "minecraft:bookshelf";
     carpet = "minecraft:red_carpet";
     pot = "minecraft:flower_pot";
+    lantern = "minecraft:lantern[hanging=false]";
   }
 
   export prefab GuestBedroom {
@@ -21,6 +20,6 @@ module bedroom {
     }
     set { at = (0b, 1b, 1b); block = pot; }
     set { at = (2b, 0b, 0b); block = bookshelf; }
-    place light.LanternPost { at = (2b, 1b, 0b); rotate = 0; }
+    set { at = (2b, 1b, 0b); block = lantern; }
   }
 }

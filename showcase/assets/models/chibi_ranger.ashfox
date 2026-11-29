@@ -1,0 +1,170 @@
+ashfox 1
+model chibi_ranger {
+  import "std/model/rig/chibi" as chibi;
+  import "std/model/rig/biped" as biped;
+  import "std/model/face/chibi" as chibi_face;
+  import "std/model/cosmetic/hair" as hair;
+  import "std/model/weapon/bow" as bow;
+  import "std/model/motion/platformer" as plat;
+  import "std/core/hook/combat" as combat_hook;
+
+  surface contract ChibiRangerSkin {
+    chart skirt box { coverage = opaque; }
+    chart tunic box { coverage = opaque; }
+    chart belt box { coverage = opaque; }
+    chart strap flat { coverage = binary; }
+    chart scarf box { coverage = opaque; }
+    chart head box { coverage = opaque; }
+    chart ear box { coverage = opaque; }
+    chart arm box { coverage = opaque; }
+    chart leg box { coverage = opaque; }
+    chart boot box { coverage = opaque; }
+    material = double;
+  }
+
+  surface ranger_skin: ChibiRangerSkin {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        forest = (#2b522c, #4a854b, #7cc279);
+        forest_dark = (#1e3820, #336136, #539154);
+        skin = (#cc8c6e, #f2be9d, #ffe0c8);
+        leather = (#4a2f1d, #7a5033, #a87552);
+        gold = (#8f6520, #cfa13a, #f5d376);
+        scarf_red = (#7d242a, #bd3c44, #eb6a72);
+      }
+      stamp belt_buckle { pixels = ".gg./g..g/.gg."; g = gold; }
+      chart skirt box { fill = forest_dark; roughness = 0.84; grain = cloth; pattern border { paint = gold; width = 1px; edges = bottom; } }
+      chart tunic box { fill = forest; roughness = 0.84; grain = cloth; pattern gradient { to = forest_dark; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.35; radius = 0.7u; } }
+      chart belt box { fill = leather; roughness = 0.76; grain = clustered; pattern border { paint = forest_dark; width = 1px; edges = bottom; } face north { stamp belt_buckle { at = (5px, 0px); protect = true; } } }
+      chart strap flat { coverage = 111111111111111111111111111111111111111111111111; fill = leather; roughness = 0.78; grain = soft; pattern border { paint = gold; width = 1px; edges = all; } }
+      chart scarf box { fill = scarf_red; roughness = 0.86; grain = cloth; pattern border { paint = gold; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart head box { fill = skin; roughness = 0.76; grain = soft; pattern ao { strength = 0.3; radius = 0.7u; } }
+      chart ear box { fill = skin; roughness = 0.76; grain = none; }
+      chart arm box { fill = forest; roughness = 0.84; grain = cloth; pattern gradient { to = skin; axis = y; space = local; soft = 0.25; } }
+      chart leg box { fill = leather; roughness = 0.80; grain = soft; pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart boot box { fill = leather; roughness = 0.78; grain = clustered; pattern border { paint = gold; width = 1px; edges = top; } }
+      tone painterly;
+    }
+  }
+
+  surface hair_skin: hair.HairSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        amber = (#6b361a, #a6592b, #de874e);
+        amber_dark = (#472210, #7a3c1d, #ad6034);
+        ribbon = (#2b522c, #4a854b, #7cc279);
+      }
+      chart crown box { fill = amber; roughness = 0.72; grain = soft; pattern gradient { to = amber_dark; axis = y; space = local; soft = 0.2; } }
+      chart back box { fill = amber; roughness = 0.74; grain = soft; pattern gradient { to = amber_dark; axis = y; space = local; soft = 0.25; } }
+      chart bangs box { fill = amber; roughness = 0.72; grain = soft; pattern border { paint = amber_dark; width = 1px; edges = bottom; } }
+      chart side_bang box { fill = amber; roughness = 0.72; grain = soft; }
+      chart side_lock box { fill = amber_dark; roughness = 0.74; grain = soft; }
+      chart band box { fill = ribbon; roughness = 0.82; grain = cloth; }
+      chart strand flat { coverage = 11111111111111111111111111111111111111111111111111111111111101111111101111111100; fill = amber; roughness = 0.74; grain = soft; }
+      tone painterly;
+    }
+  }
+
+  surface bow_skin: bow.ShortBowSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette {
+        void = #241914;
+        yew = (#52331f, #825334, #b07951);
+        grip = (#362419, #593b29, #82593f);
+        horn = (#7a6e58, #b0a284, #ded2b6);
+        cord = (#8c8475, #c4baa8, #ebe4d5);
+      }
+      chart grip box { fill = grip; roughness = 0.78; grain = cloth; pattern border { paint = horn; width = 1px; edges = all; } }
+      chart riser box { fill = yew; roughness = 0.68; grain = wood; }
+      chart limb box { fill = yew; roughness = 0.66; grain = wood; pattern gradient { to = grip; axis = y; space = local; soft = 0.25; } }
+      chart tip box { fill = horn; roughness = 0.36; grain = none; }
+      chart string box { fill = cord; roughness = 0.84; grain = soft; }
+      tone painterly;
+    }
+  }
+
+  component RangerBody {
+    requires rig skeleton: chibi.ChibiRig;
+    requires surface skin: ChibiRangerSkin;
+    requires surface eyes: chibi_face.ChibiEyes;
+    requires surface mouth: chibi_face.ChibiMouth;
+    provides socket hair_mount: chibi.HairSocket capacity = one;
+    provides socket bow_hand: biped.HandGrip capacity = one;
+    bind bone root to skeleton.root;
+    bind bone pelvis to skeleton.pelvis;
+    bind bone torso to skeleton.torso;
+    bind bone head to skeleton.head;
+    bind bone left_arm to skeleton.left_arm;
+    bind bone right_arm to skeleton.right_arm;
+    bind bone weapon to skeleton.weapon;
+    bind bone left_leg to skeleton.left_leg;
+    bind bone right_leg to skeleton.right_leg;
+    bind socket hair_mount to bone head { frame { origin = (0u, 10u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    bind socket bow_hand to bone left_arm { frame { origin = (-1u, -4u, -1u); x = (0,1,0); y = (-1,0,0); z = (0,0,1); } }
+    geometry {
+      bone root {
+        bone pelvis {
+          cube tunic_skirt { origin = (-4u, 5u, -2.5u); size = (8u, 3u, 5u); surface = skin.skirt; }
+          cube belt { origin = (-4u, 6.5u, -3u); size = (8u, 2u, 6u); surface = skin.belt; }
+          plane satchel_strap { origin = (-3u, 4u, -2.6u); size = (3u, 4u); u_axis = (1u,0u,0u); v_axis = (0u,1u,0u); surface = skin.strap; }
+          bone torso {
+            cube chest { origin = (-4u, 7u, -2.5u); size = (8u, 8u, 5u); surface = skin.tunic; }
+            cube scarf_collar { origin = (-4.5u, 13.5u, -3u); size = (9u, 2u, 6u); surface = skin.scarf; }
+            bone head {
+              cube skull { origin = (-5u, 15u, -5u); size = (10u, 11u, 10u); surface = skin.head; }
+              expression_slot face_eyes { origin = (3u, 19.4u, -5.08u); size = (6u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); neutral = eyes.neutral; blink = eyes.blink; happy = eyes.happy; fierce = eyes.fierce; hurt = eyes.hurt; }
+              expression_slot face_mouth { origin = (2u, 18.2u, -5.08u); size = (4u, 2u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); neutral = mouth.neutral; happy = mouth.happy; shout = mouth.shout; hurt = mouth.hurt; }
+              cube ear_l { origin = (-6u, 18.5u, -1u); size = (1u, 3u, 2u); mirror_x = ear_r; surface = skin.ear; }
+            }
+            bone left_arm {
+              cube arm_l { origin = (-7u, 8.5u, -1.5u); size = (3u, 6u, 3u); surface = skin.arm; }
+            }
+            bone right_arm {
+              cube arm_r { origin = (4u, 8.5u, -1.5u); size = (3u, 6u, 3u); surface = skin.arm; }
+              bone weapon {}
+            }
+          }
+          bone left_leg {
+            cube leg_l { origin = (-3.5u, 3u, -1.5u); size = (3u, 4u, 3u); surface = skin.leg; }
+            cube boot_l { origin = (-3.5u, 0u, -2.5u); size = (3u, 3u, 4u); surface = skin.boot; }
+          }
+          bone right_leg {
+            cube leg_r { origin = (0.5u, 3u, -1.5u); size = (3u, 4u, 3u); surface = skin.leg; }
+            cube boot_r { origin = (0.5u, 0u, -2.5u); size = (3u, 3u, 4u); surface = skin.boot; }
+          }
+        }
+      }
+    }
+  }
+
+  motion idle for chibi.ChibiRig {
+    duration = 2.0s; fps = 24; loop = loop; rest_relative = true;
+    track pelvis.position { key 0s = (0u, 0u, 0u) smooth; key 1.0s = (0u, -0.5u, 0u) ease_in_out; key 2.0s = (0u, 0u, 0u) smooth; }
+    track torso.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.0s = (3deg, -4deg, 0deg) ease_in_out; key 2.0s = (0deg, 0deg, 0deg) smooth; }
+    track head.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.0s = (-3deg, 6deg, 0deg) ease_in_out; key 2.0s = (0deg, 0deg, 0deg) smooth; }
+    track left_arm.rotation { key 0s = (16deg, 8deg, -6deg) smooth; key 1.0s = (20deg, 10deg, -8deg) ease_in_out; key 2.0s = (16deg, 8deg, -6deg) smooth; }
+    track right_arm.rotation { key 0s = (-6deg, 0deg, 6deg) smooth; key 1.0s = (4deg, 0deg, 8deg) ease_in_out; key 2.0s = (-6deg, 0deg, 6deg) smooth; }
+    expression face_eyes { at 0s = neutral; at 1.2s..1.35s = blink; at 1.5s..1.9s = happy; }
+    expression face_mouth { at 0s = neutral; at 1.5s..1.9s = happy; }
+    cue 0.5s sound "footstep_light" at foot_l;
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = chibi.ChibiSkeleton;
+  motions = [idle, plat.jump_rise, plat.double_jump, plat.fall_loop, plat.land_squash, plat.ladder_climb];
+  use RangerBody as ranger { skeleton = chibi.ChibiRig; skin = ranger_skin; eyes = chibi_face.chibi_eyes_bright; mouth = chibi_face.chibi_mouth_warm; }
+  use hair.PonytailHair as ponytail { skin = hair_skin; }
+  use bow.ShortBow as short_bow { skin = bow_skin; }
+  connect ranger.hair_mount -> ponytail.mount;
+  connect ranger.bow_hand -> short_bow.grip;
+
+  anchor arrow_muzzle : combat_hook.ProjectileMuzzle { bone = left_arm; at = (-1u, -5u, -3u); projectile_id = "ashfox:oak_arrow"; speed = 34.0; sfx = "ashfox:bow_twang"; }
+}

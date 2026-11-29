@@ -1,0 +1,188 @@
+ashfox 1
+structure ruined_clinic {
+  import "std/structure/arch/urban_ruin" as ruin;
+  import "std/structure/interior/clinic" as clinic;
+  import "std/core/hook/director" as dir;
+  import "std/core/hook/interaction" as inter;
+  import "../models/concrete_barrier.ashfox" as barrier_prop;
+  import "../models/wall_lantern.ashfox" as wall_lamp;
+
+  density = 2;
+  seed = 919;
+  size = (21b, 16b, 21b);
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+  preview cutaway { sheet = cutaway; }
+  preview interior { sheet = interior; }
+
+  palette {
+    stone_plinth = mix("minecraft:stone_bricks" * 65%, "minecraft:cracked_stone_bricks" * 25%, "minecraft:mossy_stone_bricks" * 10%);
+    moss_stone = "minecraft:mossy_stone_bricks";
+    concrete_wall = "minecraft:light_gray_concrete";
+    dark_concrete = "minecraft:gray_concrete";
+    clinic_tile = "minecraft:white_concrete";
+    clinic_plaster = "minecraft:white_terracotta";
+    rust = "minecraft:exposed_copper";
+    rubble = "minecraft:gravel";
+    roof_slab = "minecraft:polished_deepslate_slab[type=bottom]";
+    stair = "minecraft:polished_deepslate_stairs";
+    porch_stair = "minecraft:stone_brick_stairs[facing=north,half=bottom]";
+    rail = "minecraft:iron_bars";
+    glass = "minecraft:glass_pane";
+    shard = "minecraft:light_gray_stained_glass_pane";
+    sill = "minecraft:polished_deepslate_slab[type=top]";
+    door = "minecraft:iron_door[facing=north,half=lower,hinge=left,open=false]";
+    sea_lamp = "minecraft:sea_lantern";
+    barrier = asset(barrier_prop, "minecraft:polished_andesite_wall");
+    sconce = asset(wall_lamp, "minecraft:lantern[hanging=false]");
+  }
+
+  floor ground {
+    y = 0b;
+    height = 5b;
+    room triage_ward {
+      from = (1b, 1b); size = (11b, 9b); kind = clinic; plinth = stone_plinth; floor = clinic_tile; wall = clinic_plaster; frame = dark_concrete; ceiling = dark_concrete;
+      interior {
+        dna { arch = industrial; mood = cyber_neon; }
+        architecture { floor_pattern = stone_slab; baseboard = stone_plinth; wainscot = ribbed_panel; molding = led_strip; ceiling = coffered; strip_light_color = "#7df0ff"; }
+        platform triage_dais {
+          on = north; size = (4, 2); height = 0.25; step_facing = south;
+          console_terminal intake_pc { size = (2, 1); }
+          story scifi_diagnostics { on = intake_pc; }
+        }
+        wall_line {
+          on = east;
+          cabinet { size = (2, 1); }
+          shelving { size = (2, 1); }
+        }
+        centerpiece {
+          on = sw;
+          table chart_desk { size = (2, 1); }
+          chair { on = east; }
+          story modern_workspace { on = chart_desk; }
+        }
+        lighting { kind = led_strip; color = "#7df0ff"; bounces = 2; ambient_floor = 0.16; stained_glass_boost = 1.4; }
+        sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 5.0; }
+      }
+    }
+    room intake_lobby {
+      from = (3b, 9b); size = (8b, 5b); kind = hallway; plinth = stone_plinth; floor = clinic_tile; wall = concrete_wall; frame = dark_concrete; ceiling = dark_concrete;
+      interior {
+        dna { arch = industrial; mood = cyber_neon; }
+        architecture { floor_pattern = stone_slab; baseboard = stone_plinth; wainscot = ribbed_panel; molding = led_strip; ceiling = coffered; strip_light_color = "#7df0ff"; }
+        platform intake_dais {
+          on = ne; size = (3, 2); height = 0.25; step_facing = south;
+          console_terminal check_in { size = (2, 1); }
+          story scifi_diagnostics { on = check_in; }
+        }
+        wall_line {
+          on = west;
+          cabinet { size = (2, 1); }
+        }
+        drapery pipes { kind = pipes; on = ceiling_span; }
+        lighting { kind = led_strip; color = "#7df0ff"; bounces = 2; ambient_floor = 0.16; stained_glass_boost = 1.35; }
+        sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.5; }
+      }
+    }
+    facade intake_lobby.south {
+      door {
+        at = center; width = 2b; height = 2b; block = door; hinge = left; frame = dark_concrete; lintel = dark_concrete;
+        porch { depth = 1; floor = stone_plinth; pillars = dark_concrete; lamps = sconce; steps = porch_stair; }
+      }
+    }
+    facade triage_ward.south {
+      arch { at = 4b; width = 2b; height = 3b; frame = dark_concrete; lintel = dark_concrete; }
+    }
+    facade ward_windows {
+      on = [triage_ward.north, triage_ward.west, triage_ward.east];
+      window { symmetric = 1b; width = 2b; height = 2b; y_offset = 1b; recess = 1b; glass = glass; sill = sill; lintel = dark_concrete; stained_glass_color = "#89d6eb"; }
+    }
+    facade lobby_windows {
+      on = [intake_lobby.east, intake_lobby.west];
+      window { at = center; width = 2b; height = 2b; y_offset = 1b; recess = 1b; glass = glass; sill = sill; lintel = dark_concrete; stained_glass_color = "#89d6eb"; }
+    }
+  }
+
+  floor upper_ward {
+    y = 5b;
+    height = 4b;
+    room recovery_ward {
+      from = (2b, 2b); size = (10b, 8b); kind = ward; floor = clinic_tile; wall = concrete_wall; frame = dark_concrete; ceiling = dark_concrete;
+      interior {
+        dna { arch = industrial; mood = cyber_neon; }
+        architecture { floor_pattern = stone_slab; baseboard = stone_plinth; wainscot = ribbed_panel; molding = led_strip; ceiling = coffered; strip_light_color = "#7df0ff"; }
+        alcove med_niche { kind = display; wall = north; at = 3; width = 2; height = 2; }
+        alcove chart_niche { kind = display; wall = south; at = 3; width = 2; height = 2; }
+        wall_line {
+          on = west;
+          shelving { size = (2, 1); }
+        }
+        centerpiece {
+          on = se;
+          table nurse_desk { size = (2, 1); }
+          chair { on = west; }
+          story scifi_diagnostics { on = nurse_desk; }
+        }
+        drapery pipes { kind = pipes; on = ceiling_span; }
+        lighting { kind = led_strip; color = "#7df0ff"; bounces = 2; ambient_floor = 0.16; stained_glass_boost = 1.35; }
+        sun_shaft { enabled = true; sun_dir = (-0.38, -0.72, 0.56); intensity = 0.44; shaft_length = 4.5; }
+      }
+    }
+    facade upper_ns {
+      on = [recovery_ward.north, recovery_ward.south];
+      window { symmetric = 1b; width = 2b; height = 2b; y_offset = 1b; recess = 1b; glass = glass; sill = sill; lintel = dark_concrete; stained_glass_color = "#89d6eb"; }
+    }
+    facade upper_ew {
+      on = [recovery_ward.east, recovery_ward.west];
+      window { at = center; width = 2b; height = 2b; y_offset = 1b; recess = 1b; glass = glass; sill = sill; lintel = dark_concrete; stained_glass_color = "#89d6eb"; }
+    }
+  }
+
+  staircase { in_room = triage_ward; style = straight; at = (9b, 4b); y_from = 0b; y_to = 5b; facing = south; width = 1b; stair = stair; landing = clinic_tile; rail = rail; headroom = 3b; }
+
+  roof { on = recovery_ward; style = flat_parapet; axis = x; overhang = 1b; trim = dark_concrete; ridge = roof_slab; gable = dark_concrete; battlement = true; }
+  roof { on = intake_lobby; style = flat_parapet; axis = z; overhang = 0b; trim = dark_concrete; ridge = roof_slab; gable = dark_concrete; }
+
+  furnish triage_ward {
+    place_anchor { prefab = clinic.ClinicWardBay; on = nw; offset = (0b, 0b); rotate = 0; }
+    hang { block = sea_lamp; at = ceiling_center; drop = 1b; }
+  }
+  furnish intake_lobby {
+    place_anchor { prefab = clinic.QuarantineCurtain; on = west; offset = (0b, 0b); rotate = 90; }
+    place_anchor { prefab = clinic.ExitSignFixture; on = east; offset = (0b, 0b); rotate = 90; }
+    hang { block = sea_lamp; at = ceiling_center; drop = 1b; }
+  }
+  furnish recovery_ward {
+    place_anchor { prefab = clinic.ClinicWardBay; on = ne; offset = (0b, 0b); rotate = 0; }
+    hang { block = sea_lamp; at = ceiling_center; drop = 1b; }
+  }
+
+  weathering {
+    ground_moss { height = 2b; target = stone_plinth; into = moss_stone; rate = 30%; }
+    rust_streak { target = concrete_wall; into = rust; rate = 12%; length = 2b; }
+    wall_breach { target = concrete_wall; rubble = rubble; rate = 12%; max_width = 2b; height = 2b; }
+    shattered_glass { target = glass; shard = shard; rate = 35%; }
+  }
+
+  box { from = (12b, 0b, 2b); to = (19b, 0b, 14b); block = stone_plinth; }
+  place ruin.FireEscapeStair { at = (12b, 1b, 3b); rotate = 0; }
+  place ruin.RooftopParapet { at = (4b, 9b, 2b); rotate = 0; }
+  place ruin.SubwayTunnelBay { at = (13b, 0b, 10b); rotate = 0; }
+  place ruin.AsphaltRoadBay { at = (2b, 0b, 14b); rotate = 0; }
+  box { from = (8b, 0b, 14b); to = (14b, 0b, 19b); block = stone_plinth; }
+  set { at = (9b, 1b, 16b); block = barrier; }
+  set { at = (11b, 1b, 16b); block = barrier; }
+
+  anchor clinic_entry : std.entry { at = (6b, 1b, 15b); facing = south; pool = "ashfox:urban"; target = "road_join"; }
+  volume horde_alley : dir.HordeSpawnZone { from = (13b, 1b, 10b); to = (18b, 3b, 13b); wave_budget = 14; pool = sprinter; require_unseen = true; }
+  anchor triage_panic : dir.PanicEventTrigger { room = intake_lobby; at = (3b, 1b, 2b); event_id = "clinic_intake_siren"; duration = 25s; wave_count = 3; }
+  volume clinic_safe : dir.SaferoomZone { room = recovery_ward; from = (1b, 1b, 1b); to = (8b, 3b, 6b); checkpoint_id = "clinic_ward_2f"; role = transition; heal_on_enter = true; }
+  anchor helipad_beacon : dir.RescueBeacon { at = (6b, 10b, 5b); beacon_id = "clinic_roof_signal"; holdout_duration = 60s; facing = south; }
+  anchor escape_climb : dir.NavClimbEdge { at = (13b, 1b, 5b); climb_height = 24u; facing = west; traversal = climb_up; }
+  anchor supply_locker : inter.Interactable { room = triage_ward; at = (2b, 1b, 2b); action = heal; hold_time = 2s; label = "Emergency Medkit"; }
+  meta locker_prompt : inter.PromptKey { target = supply_locker; key_hint = use; prompt_text = "Grab Medkit"; }
+  meta locker_radius : inter.TriggerRadius { target = supply_locker; trigger_on = use; filter = survivor; }
+}

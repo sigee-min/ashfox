@@ -7,7 +7,7 @@
     {
       "input": "library/std",
       "ok": true,
-      "sourceHash": "097b93a2f0dfada582aff0e2a094d9bc0573e4709dc6f3b8ca71e3636157bc6e",
+      "sourceHash": "e8ad707752fbe6c8a5cfb4ec312eb89aa600cf9d3903a5ca7c2c767858d30381",
       "modules": [
         {
           "path": "library/std/core/hook/combat.ashfox",
@@ -540,7 +540,7 @@
         {
           "path": "library/std/model/anatomy/wing.ashfox",
           "specifier": "std/model/anatomy/wing",
-          "sha256": "19959b5bf65d46977cf8c4a929d3c15f12faf375376fc7ad518d2f8aa3cf74c0",
+          "sha256": "2d7e13425f61ee9477f67349c9861931b046c3575cc2dac0443a33aecb29271f",
           "exports": [
             "FeatheredWingLeft",
             "FeatheredWingRight",
@@ -553,7 +553,7 @@
         {
           "path": "library/std/model/armor/cuirass.ashfox",
           "specifier": "std/model/armor/cuirass",
-          "sha256": "c714feea823913f8deb5d0dcee9feaf5cf3b842e8dbe85e4b1f1a051e38a735f",
+          "sha256": "0656224dcbdcda0ee00f99eeb0565c944ac1ed5ebd8ae013f827bb1760d5a40b",
           "exports": [
             "ChestArmorSocket",
             "CuirassRig",
@@ -619,7 +619,7 @@
         {
           "path": "library/std/model/cosmetic/hair.ashfox",
           "specifier": "std/model/cosmetic/hair",
-          "sha256": "501f7f573dd1fdc575a49a11d7fd67315af0098bc2ac6ed48d328bdd70ac4510",
+          "sha256": "2259e31f9dfc3202cf5f84655d295d5473136cd1ad9ad89b842f9d84e1985cec",
           "exports": [
             "BangsHair",
             "HairSurface",
@@ -656,7 +656,7 @@
         {
           "path": "library/std/model/face/eagle.ashfox",
           "specifier": "std/model/face/eagle",
-          "sha256": "88a084986929f5a9628ea2ff422bd55ce4e5e529b438afe8e9f7e8be29e7e204",
+          "sha256": "109518956adb0e8e4c1b745c96fdf3798d7d908187f17fc2b4f16776cbe7201c",
           "exports": [
             "EagleFaceDesign",
             "EagleFaceSurface",
@@ -688,7 +688,7 @@
         {
           "path": "library/std/model/face/goblin.ashfox",
           "specifier": "std/model/face/goblin",
-          "sha256": "07f600ff765f4b96d15a7e5dc664e7f00c69836e699fb9acd9262b4a088694b7",
+          "sha256": "0d2b069ec24d07915864f712ba42163343d2964f931cae921ed6f1e0d05f6f5d",
           "exports": [
             "GoblinFaceDesign",
             "GoblinFaceSurface",
@@ -917,7 +917,7 @@
         {
           "path": "library/std/model/motion/vehicle.ashfox",
           "specifier": "std/model/motion/vehicle",
-          "sha256": "e6480f3d0237c4dcd1a79454e00af1e1f203962140d9eea6618ed2ca8d6ec615",
+          "sha256": "6f721f2cb5d2bb4418fd43c328efa8c7a517ecb5099c1d607237c60480b4b550",
           "exports": [
             "door_open",
             "drive_spin",
@@ -947,7 +947,7 @@
         {
           "path": "library/std/model/nature/foliage.ashfox",
           "specifier": "std/model/nature/foliage",
-          "sha256": "bbc6193b84202e32dcdd8e4d80855046d42228c7b1794890b2528179899f42a2",
+          "sha256": "c60da6d7b6c760999358d966c7da46399dcca76c4ff9d9fb2e94ac1bce2eafa5",
           "exports": [
             "BerryBush",
             "BushSurface",
@@ -968,7 +968,7 @@
         {
           "path": "library/std/model/nature/rock.ashfox",
           "specifier": "std/model/nature/rock",
-          "sha256": "2d9cd92ad33f37529c15394610e8d7b0fbfdc8b3e2841e2726e9d9450be8a398",
+          "sha256": "1924cb4a2415692417eb32ed8bf9ecc0eedfd50472b710b550c44f6738f68182",
           "exports": [
             "Boulder",
             "CliffSlab",
@@ -988,7 +988,7 @@
         {
           "path": "library/std/model/nature/survival.ashfox",
           "specifier": "std/model/nature/survival",
-          "sha256": "d26e7e331c4648e2f76143cf8804525ce69a4deb3eba84ed7e3fe9a51cf681b8",
+          "sha256": "d536eb76064d4d501ce047e61966ddcde5004aaf8153ee33c3342ab00670806a",
           "exports": [
             "AssaultRifle",
             "Barricade",
@@ -1063,7 +1063,7 @@
         {
           "path": "library/std/model/prop/medical.ashfox",
           "specifier": "std/model/prop/medical",
-          "sha256": "0dc7b04b3e4efd0a4c28a6a15f4b6850d00c1a35a2a0047ce15b30a085d57fb8",
+          "sha256": "a61ee481ed56706085da6b9d3c19e55e2961eccd7d2bdab9472e5286dcd25335",
           "exports": [
             "AdrenalineShot",
             "AdrenalineShotSurface",
@@ -1088,7 +1088,7 @@
         {
           "path": "library/std/model/prop/town_rpg.ashfox",
           "specifier": "std/model/prop/town_rpg",
-          "sha256": "2cb9bac7b46681c7e545dcc79ad97d9620603bcea0732e81ee814e7246784857",
+          "sha256": "6c1f49ef97bfeff9c0db2e9d2dd812e1a1c7b1d764461685d4e8435ac7d642bb",
           "exports": [
             "MarketStall",
             "MarketStallSurface",
@@ -1117,7 +1117,7 @@
         {
           "path": "library/std/model/prop/urban_hazard.ashfox",
           "specifier": "std/model/prop/urban_hazard",
-          "sha256": "2aa0b3118882b9cb2f80d038c8262f11b6e03d68b8b7f2ab7143892675a047ff",
+          "sha256": "779b46e96627d92f2bf64bcc12e18859e7e4ea43c52a752af95c76327415849d",
           "exports": [
             "AlarmCarProp",
             "AlarmCarSurface",
@@ -1145,7 +1145,7 @@
         {
           "path": "library/std/model/prop/weapon.ashfox",
           "specifier": "std/model/prop/weapon",
-          "sha256": "2e3b78550070f23b3095ff59c5cf3d0b83b9ff24ccb2174e6b8fe7ae24c38337",
+          "sha256": "0203616e1fc1f67e9c8b51f5e6054779baa90c0af6252f87cb39d6c26bac41e8",
           "exports": [
             "BladeTipSocket",
             "Broadsword",
@@ -1413,7 +1413,7 @@
         {
           "path": "library/std/model/weapon/throwable.ashfox",
           "specifier": "std/model/weapon/throwable",
-          "sha256": "0dcc2e668df9d9cea029a6d27424c20c25ea870f13d3c71f0c6aa3bc7c75b47b",
+          "sha256": "840bac92d40bac08d0c1a7371543d0fd21921d2d31df8a3a7eb1024d23fd1874",
           "exports": [
             "BileFlask",
             "BileFlaskSurface",
@@ -2466,7 +2466,7 @@
         {
           "path": "library/std/structure/arch/urban_ruin.ashfox",
           "specifier": "std/structure/arch/urban_ruin",
-          "sha256": "ef11ece17e6c25bc00e68d7bb318d1562d8527d0ae88dedc0481588089e349b1",
+          "sha256": "1bdb2e1546211b96bdd7fb72682b662457f94559ee39e13a70ca0560ffda61b9",
           "exports": [
             "AsphaltRoadBay",
             "FireEscapeStair",
@@ -2564,19 +2564,17 @@
         {
           "path": "library/std/structure/interior/bedroom.ashfox",
           "specifier": "std/structure/interior/bedroom",
-          "sha256": "5c57bd447a81735cf3660ae76ace01fa5afbcfd3ab2dc867e124f2621f499a46",
+          "sha256": "ba23902a8509f5aa4f76f5d70161cef27fad757aa38dae21979b23affbffb45d",
           "exports": [
             "GuestBedroom"
           ],
-          "imports": [
-            "std/structure/furnish/lighting"
-          ],
+          "imports": [],
           "params": []
         },
         {
           "path": "library/std/structure/interior/clinic.ashfox",
           "specifier": "std/structure/interior/clinic",
-          "sha256": "9dba08c3cabffd9dd18eefb66fd6e500d51c4d785cd9531eaa91deccda9364a2",
+          "sha256": "7b9bb7901ebbbbfc4d4c21529966c1673edd6e1774ee70d21973d4e962511d0b",
           "exports": [
             "ClinicWardBay",
             "ExitSignFixture",
@@ -2614,7 +2612,7 @@
         {
           "path": "library/std/structure/interior/saferoom.ashfox",
           "specifier": "std/structure/interior/saferoom",
-          "sha256": "53dc1992f1070cd59d14b385a6a777d4617d7d040025d26ac04c25136b1fd599",
+          "sha256": "2cf89afe6e2ee509b07a589026a6cda572b3c7e2848ca57511fbb9e8e150a55c",
           "exports": [
             "GraffitiWallBoard",
             "SaferoomSteelDoor",

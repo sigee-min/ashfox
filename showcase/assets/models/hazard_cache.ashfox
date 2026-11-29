@@ -1,0 +1,47 @@
+ashfox 1
+model hazard_cache {
+  import "std/model/prop/urban_hazard" as haz;
+  import "std/core/palette/grime" as grime;
+  import "std/core/palette/modern" as modpal;
+
+  surface field_gen: haz.GeneratorUnitSurface {
+    material = double;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = #1c1f24;
+        skid = (grime.RustedIndustrial.soot_shadow, grime.RustedIndustrial.soot_base, grime.RustedIndustrial.soot_light);
+        frame = (#788391, #9aa6b5, #c9d4e0);
+        engine = (grime.RustedIndustrial.rust_shadow, grime.RustedIndustrial.rust_base, grime.RustedIndustrial.rust_light);
+        copper = (#b57254, #db9474, #f7bda2);
+        tank = (grime.RustedIndustrial.caution_amber, #e0a043, #ffcb73);
+        panel = (modpal.StudioPolymer.graphite_shadow, modpal.StudioPolymer.graphite_base, modpal.StudioPolymer.graphite_light);
+        cyan = modpal.StudioPolymer.indicator_cyan;
+        rubber = (#1d2024, #32363d, #4c525c);
+      }
+      stamp gauge_dial { pixels = "dddd/dccd/dddd"; d = skid; c = cyan; }
+      chart skid box { fill = skid; roughness = 0.62; metallic = 0.30; grain = brushed; pattern border { paint = frame; width = 1px; edges = all; } pattern ao { strength = 0.45; radius = 0.8u; } }
+      chart frame box { fill = frame; roughness = 0.34; metallic = 0.82; grain = brushed; pattern border { paint = skid; width = 1px; edges = all; } }
+      chart engine box { fill = engine; roughness = 0.58; metallic = 0.35; grain = clustered; pattern stripe { paint = skid; axis = y; period = 3px; width = 1px; } pattern ao { strength = 0.45; radius = 0.8u; } }
+      chart alternator box { fill = copper; roughness = 0.28; metallic = 0.86; grain = brushed; pattern stripe { paint = skid; axis = z; period = 2px; width = 1px; } }
+      chart tank box { fill = tank; roughness = 0.38; metallic = 0.25; grain = soft; edge_wear = 0.30; pattern border { paint = skid; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.7u; } }
+      chart panel box { fill = panel; roughness = 0.42; metallic = 0.15; grain = soft; pattern border { paint = tank; width = 1px; edges = all; } face north { stamp gauge_dial { at = (2px, 2px); protect = true; } } }
+      chart exhaust box { fill = skid; roughness = 0.55; metallic = 0.30; grain = brushed; pattern gradient { to = engine; axis = y; space = local; soft = 0.25; } }
+      chart wheel box { fill = rubber; roughness = 0.86; grain = clustered; pattern border { paint = frame; width = 1px; edges = all; } }
+      grain soft { seed = 9113; }
+      tone painterly;
+    }
+  }
+
+  export motion gen_rumble for haz.HazardPropRig {
+    duration = 0.6s; fps = 24; loop = loop;
+    wave body.rotation.z = simplex(freq = 3.0, amp = 0.8deg, seed = 19, period = 0.6s);
+    wave accent.position.y = breath(period = 0.6s, inhale = 0.5) * 0.25u;
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = haz.HazardPropSkeleton;
+  motions = [gen_rumble];
+  use haz.GeneratorUnit(scale_factor = 1.0) as gen { skeleton = haz.HazardPropRig; skin = field_gen; }
+}

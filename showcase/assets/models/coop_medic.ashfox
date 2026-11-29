@@ -1,0 +1,141 @@
+ashfox 1
+model coop_medic {
+  import "std/model/rig/biped" as biped;
+  import "std/model/rig/fps_arms" as fps;
+  import "std/model/weapon/firearm_kit" as fk;
+  import "std/model/motion/survivor_coop" as coop;
+  import "std/model/motion/idle" as idle_kit;
+  import "std/model/motion/locomotion" as loco;
+  import "std/core/hook/coop" as coop_hook;
+
+  surface contract MedicBodySkin {
+    chart hips box { coverage = opaque; }
+    chart belt box { coverage = opaque; }
+    chart pouch flat { coverage = binary; }
+    chart vest box { coverage = opaque; }
+    chart med_pack box { coverage = opaque; }
+    chart head box { coverage = opaque; }
+    chart helmet box { coverage = opaque; }
+    chart arm box { coverage = opaque; }
+    chart glove box { coverage = opaque; }
+    chart leg box { coverage = opaque; }
+    chart boot box { coverage = opaque; }
+    material = double;
+  }
+
+  surface medic_skin: MedicBodySkin {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        navy = (#233245, #39506e, #5f7da6);
+        jacket = (#9e3333, #d14d4d, #f27e7e);
+        white = (#9e9d9b, #d4d3cf, #f0efeb);
+        skin = (#b87d60, #de9f80, #f5c0a4);
+        gear = (#2b3038, #444b57, #687282);
+        visor = (#3a7885, #63bfd1, #a8f0ff);
+        eye = #1f242b;
+      }
+      stamp med_cross { pixels = "..ww../wwwwww/..ww../..ww.."; w = white; }
+      stamp face_eyes { pixels = ".ew..we./.ee..ee."; e = eye; w = white; }
+      chart hips box { fill = navy; roughness = 0.84; grain = cloth; pattern border { paint = gear; width = 1px; edges = top; } }
+      chart belt box { fill = gear; roughness = 0.72; grain = clustered; pattern border { paint = white; width = 1px; edges = all; } }
+      chart pouch flat { coverage = 11111111111111111111111111111111111111111111111111111111111101111111101111111100; fill = white; roughness = 0.80; grain = soft; pattern border { paint = jacket; width = 1px; edges = all; } }
+      chart vest box { fill = jacket; roughness = 0.82; grain = cloth; pattern gradient { to = navy; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.4; radius = 0.8u; } face north { stamp med_cross { at = (5px, 4px); protect = true; } } }
+      chart med_pack box { fill = white; roughness = 0.72; grain = soft; pattern border { paint = jacket; width = 1px; edges = all; } face south { stamp med_cross { at = (3px, 4px); protect = true; } } }
+      chart head box { fill = skin; roughness = 0.76; grain = soft; pattern ao { strength = 0.35; radius = 0.7u; } face north { stamp face_eyes { at = (4px, 6px); protect = true; } } }
+      chart helmet box { fill = white; roughness = 0.38; metallic = 0.2; grain = brushed; pattern border { paint = visor; width = 1px; edges = bottom; } }
+      chart arm box { fill = jacket; roughness = 0.82; grain = cloth; pattern gradient { to = navy; axis = y; space = local; soft = 0.25; } }
+      chart glove box { fill = gear; roughness = 0.76; grain = clustered; pattern border { paint = white; width = 1px; edges = top; } }
+      chart leg box { fill = navy; roughness = 0.84; grain = cloth; pattern ao { strength = 0.35; radius = 0.7u; } }
+      chart boot box { fill = gear; roughness = 0.78; grain = clustered; pattern border { paint = navy; width = 1px; edges = top; } }
+      tone painterly;
+    }
+  }
+
+  surface smg_skin: fk.SmgSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #22262e; metal = (#687382, #99a7bd, #cedcf0); dark = (#5c6573, #8290a3, #b2c0d4); accent = (#9e3333, #d14d4d, #f27e7e); }
+      chart receiver box { fill = metal; roughness = 0.30; metallic = 0.86; grain = brushed; pattern border { paint = dark; width = 1px; edges = all; } }
+      chart shroud box { fill = dark; roughness = 0.38; metallic = 0.78; grain = brushed; }
+      chart barrel box { fill = metal; roughness = 0.26; metallic = 0.88; grain = brushed; }
+      chart stock box { fill = dark; roughness = 0.48; metallic = 0.55; grain = soft; }
+      chart grip box { fill = dark; roughness = 0.78; grain = clustered; }
+      chart foregrip box { fill = accent; roughness = 0.72; grain = soft; }
+      chart rail box { fill = metal; roughness = 0.30; metallic = 0.85; grain = brushed; }
+      chart mag box { fill = dark; roughness = 0.38; metallic = 0.78; grain = brushed; }
+      tone painterly;
+    }
+  }
+
+  component MedicBody {
+    requires rig skeleton: biped.BipedRig;
+    requires surface skin: MedicBodySkin;
+    provides socket smg_mount: fps.WeaponMount capacity = one;
+    bind bone root to skeleton.root;
+    bind bone pelvis to skeleton.pelvis;
+    bind bone torso to skeleton.torso;
+    bind bone head to skeleton.head;
+    bind bone left_arm to skeleton.left_arm;
+    bind bone right_arm to skeleton.right_arm;
+    bind bone weapon to skeleton.weapon;
+    bind bone left_leg to skeleton.left_leg;
+    bind bone right_leg to skeleton.right_leg;
+    bind socket smg_mount to bone weapon { frame { origin = (1u, 1u, -2u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    geometry {
+      bone root {
+        bone pelvis {
+          cube hips { origin = (-4u, 10u, -2.5u); size = (8u, 4u, 5u); surface = skin.hips; }
+          cube belt { origin = (-4.5u, 12.5u, -3u); size = (9u, 2u, 6u); surface = skin.belt; }
+          plane med_pouch { origin = (2.5u, 8u, -2.6u); size = (5u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); surface = skin.pouch; }
+          bone torso {
+            cube vest { origin = (-4.5u, 14u, -3u); size = (9u, 10u, 6u); surface = skin.vest; }
+            cube med_pack { origin = (-3.5u, 15u, 3u); size = (7u, 8u, 4u); surface = skin.med_pack; }
+            bone head {
+              cube skull { origin = (-4u, 24u, -4u); size = (8u, 8u, 8u); surface = skin.head; }
+              cube helmet { origin = (-4.5u, 29u, -4.5u); size = (9u, 3u, 9u); surface = skin.helmet; }
+            }
+            bone left_arm {
+              cube arm_l { origin = (-8u, 15u, -1.5u); size = (3u, 7u, 3u); surface = skin.arm; }
+              cube glove_l { origin = (-8.5u, 11u, -2u); size = (4u, 4u, 4u); surface = skin.glove; }
+            }
+            bone right_arm {
+              cube arm_r { origin = (5u, 15u, -1.5u); size = (3u, 7u, 3u); surface = skin.arm; }
+              cube glove_r { origin = (4.5u, 11u, -2u); size = (4u, 4u, 4u); surface = skin.glove; }
+              bone weapon {}
+            }
+          }
+          bone left_leg {
+            cube leg_l { origin = (-4u, 6u, -2u); size = (4u, 6u, 4u); surface = skin.leg; }
+            cube boot_l { origin = (-4u, 0u, -3.5u); size = (4u, 6u, 5u); surface = skin.boot; }
+          }
+          bone right_leg {
+            cube leg_r { origin = (0u, 6u, -2u); size = (4u, 6u, 4u); surface = skin.leg; }
+            cube boot_r { origin = (0u, 0u, -3.5u); size = (4u, 6u, 5u); surface = skin.boot; }
+          }
+        }
+      }
+    }
+  }
+
+  motion field_triage for biped.BipedRig {
+    duration = 1.6s; fps = 24; loop = loop; rest_relative = true;
+    track pelvis.position { key 0s = (0u, -4u, 0u) smooth; key 0.8s = (0u, -3.2u, 0.6u) ease_in_out; key 1.6s = (0u, -4u, 0u) smooth; }
+    track torso.rotation { key 0s = (-16deg, 0deg, 0deg) smooth; key 0.8s = (-22deg, 4deg, 0deg) ease_in_out; key 1.6s = (-16deg, 0deg, 0deg) smooth; }
+    track left_arm.rotation { key 0s = (52deg, 12deg, -8deg) smooth; key 0.8s = (64deg, 14deg, -6deg) ease_in_out; key 1.6s = (52deg, 12deg, -8deg) smooth; }
+    track right_arm.rotation { key 0s = (42deg, -10deg, 8deg) smooth; key 0.8s = (54deg, -12deg, 6deg) ease_in_out; key 1.6s = (42deg, -10deg, 8deg) smooth; }
+    cue 0.4s sound "medkit_zip" at torso;
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = biped.BipedSkeleton;
+  motions = [idle_kit.biped_idle, loco.biped_walk, coop.incap_crawl, coop.revive_help, field_triage];
+  use MedicBody as medic { skeleton = biped.BipedRig; skin = medic_skin; }
+  use fk.SubmachineGun as smg { skin = smg_skin; }
+  connect medic.smg_mount -> smg.mount;
+
+  anchor medkit_slot : coop_hook.MedkitTarget { bone = torso; heal_amount = 50.0; heal_ratio = 0.8; apply_time = 3.5s; can_share = true; clears_bleed = true; }
+}
