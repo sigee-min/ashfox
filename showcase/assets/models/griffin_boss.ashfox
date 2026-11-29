@@ -123,7 +123,7 @@ model griffin_boss {
     track wing_l.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.4s = (0deg, 0deg, -6deg) ease_in_out; key 3s = (0deg, 0deg, 0deg) ease_out; }
     track wing_r.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.4s = (0deg, 0deg, 6deg) ease_in_out; key 3s = (0deg, 0deg, 0deg) ease_out; }
     track tail.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.4s = (2deg, 9deg, 0deg) ease_in_out; key 3s = (0deg, 0deg, 0deg) ease_out; }
-    expression face { at 0s = neutral; at 1.9s..2.05s = blink; }
+    expression face { at 0s = neutral; at 1.90s..2.02s = blink; }
     wave torso.rotation.x = breath(3s, inhale = 0.42) * 2.5deg;
     secondary chain tail_chain { stiffness = 14; damping = 0.34; gravity = 0.25; }
   }

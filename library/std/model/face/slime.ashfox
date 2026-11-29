@@ -7,10 +7,10 @@ module slime {
   }
 
   export surface contract SlimeFaceSurface {
-    chart neutral flat { coverage = opaque; }
-    chart blink flat { coverage = opaque; }
-    chart fierce flat { coverage = opaque; }
-    chart hurt flat { coverage = opaque; }
+    chart neutral flat { coverage = binary; }
+    chart blink flat { coverage = binary; }
+    chart fierce flat { coverage = binary; }
+    chart hurt flat { coverage = binary; }
     material = cutout;
   }
 
@@ -37,8 +37,8 @@ module slime {
         b = blush;
       }
       stamp face_blink {
-        pixels = "........../.dd....dd./b........b";
-        d = deep;
+        pixels = "........../.ee....ee./b........b";
+        e = eye;
         b = blush;
       }
       stamp face_fierce {
@@ -52,18 +52,22 @@ module slime {
         e = eye;
       }
       chart neutral flat {
+        coverage = 000000000000000000000000001100001100001100001100010000000010000000000000000000000000000000000000;
         fill = jelly;
         stamp face_neutral { at = (1px, 2px); protect = true; }
       }
       chart blink flat {
+        coverage = 000000000000000000000000000000000000001100001100010000000010000000000000000000000000000000000000;
         fill = jelly;
         stamp face_blink { at = (1px, 2px); protect = true; }
       }
       chart fierce flat {
+        coverage = 000000000000000000000000011000000110001100001100001100001100000000000000000000000000000000000000;
         fill = jelly;
         stamp face_fierce { at = (1px, 2px); protect = true; }
       }
       chart hurt flat {
+        coverage = 000000000000000000000000001010010100000100001000001010010100000000000000000000000000000000000000;
         fill = jelly;
         stamp face_hurt { at = (1px, 2px); protect = true; }
       }

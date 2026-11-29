@@ -263,6 +263,7 @@ const createStudioController = (host, initialOptions = {}) => {
     get clips() {
       return motion.getState().clips;
     },
+    getExpressionVariantScales: () => motion.getExpressionVariantScales(),
     getState,
     dispose: () => {
       if (disposed) return;
@@ -286,6 +287,7 @@ let activeInstance = null;
 let mountSeq = 0;
 
 window.ashfoxViewer = {
+  getExpressionVariantScales: () => activeInstance?.getExpressionVariantScales() ?? [],
   mount: async (host, modelSrc, options = {}) => {
     if (!host) return null;
     const seq = ++mountSeq;

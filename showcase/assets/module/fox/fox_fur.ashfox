@@ -24,9 +24,9 @@ module fox_fur {
     chart tail_tip box { coverage = opaque; }
     chart tail_tip_fine box { coverage = opaque; }
     chart tail_plume flat { coverage = binary; }
-    chart face_neutral flat { coverage = opaque; }
-    chart face_blink flat { coverage = opaque; }
-    chart face_alert flat { coverage = opaque; }
+    chart face_neutral flat { coverage = binary; }
+    chart face_blink flat { coverage = binary; }
+    chart face_alert flat { coverage = binary; }
     material = double;
   }
 
@@ -71,12 +71,11 @@ module fox_fur {
         a = eye_amber;
       }
       stamp fox_eyes_b {
-        pixels = "............/bbb......bbb/ddd......ddd/............";
-        b = brow_soft;
-        d = coat_deep;
+        pixels = "............/............/............/lll......lll";
+        l = eye_dark;
       }
       stamp fox_eyes_a {
-        pixels = "bb........bb/.kwa....awk./.kaa....aak./.kkk....kkk.";
+        pixels = ".bbb....bbb./kwa......awk/kaa......aak/kkk......kkk";
         b = brow_soft;
         k = eye_dark;
         w = eye_glint;
@@ -106,9 +105,9 @@ module fox_fur {
       chart tail_tip box { fill = cream; roughness = 0.86; grain = soft; }
       chart tail_tip_fine box { fill = cream; roughness = 0.86; grain = none; }
       chart tail_plume flat { coverage = 111110001111110011111110111111110111111000111100; fill = cream; roughness = 0.86; grain = soft; }
-      chart face_neutral flat { fill = coat; stamp fox_eyes_n { at = (1px, 2px); protect = true; } }
-      chart face_blink flat { fill = coat; stamp fox_eyes_b { at = (1px, 2px); protect = true; } }
-      chart face_alert flat { fill = coat; stamp fox_eyes_a { at = (1px, 2px); protect = true; } }
+      chart face_neutral flat { coverage = 0000000000000000000000000000011100000011100111000000111001110000001110011100000011100000000000000000000000000000; fill = coat; stamp fox_eyes_n { at = (1px, 2px); protect = true; } }
+      chart face_blink flat { coverage = 0000000000000000000000000000000000000000000000000000000000000000000000011100000011100000000000000000000000000000; fill = coat; stamp fox_eyes_b { at = (1px, 2px); protect = true; } }
+      chart face_alert flat { coverage = 0000000000000000000000000000001110000111000111000000111001110000001110011100000011100000000000000000000000000000; fill = coat; stamp fox_eyes_a { at = (1px, 2px); protect = true; } }
 
       grain soft { seed = 8923; }
       tone painterly;

@@ -7,7 +7,7 @@
     {
       "input": "library/std",
       "ok": true,
-      "sourceHash": "70ae5203cca75b5794c7538c9d80b77453063ec8436a711c0f729aaca68621d2",
+      "sourceHash": "0211bf0973ae544026134a42697016b6737fd0cf286f6380ff0ac4fef5110abd",
       "modules": [
         {
           "path": "library/std/core/hook/combat.ashfox",
@@ -636,7 +636,7 @@
         {
           "path": "library/std/model/face/chibi.ashfox",
           "specifier": "std/model/face/chibi",
-          "sha256": "868ef4a82fb3d16262bcc826ce4ba22c4d677500698182b0edbd6214c9ab5218",
+          "sha256": "736e06aeab3432a89e6029a6b43ba92ca1f5a51c2c8ce9fa95be8ee7129d0024",
           "exports": [
             "ChibiEyes",
             "ChibiFaceDesign",
@@ -656,7 +656,7 @@
         {
           "path": "library/std/model/face/eagle.ashfox",
           "specifier": "std/model/face/eagle",
-          "sha256": "109518956adb0e8e4c1b745c96fdf3798d7d908187f17fc2b4f16776cbe7201c",
+          "sha256": "d3383512e5de50220a14fac4b568dfa809c6ed11e7ba11f0b607e026a053c880",
           "exports": [
             "EagleFaceDesign",
             "EagleFaceSurface",
@@ -672,7 +672,7 @@
         {
           "path": "library/std/model/face/fox.ashfox",
           "specifier": "std/model/face/fox",
-          "sha256": "66e031e01fcfc58618962f19efd81ca003b5bba5e30fe974419bba1d99ad4f8e",
+          "sha256": "59f1a17b6dd40d3d5395893f90ac912cedd89c8205692c1e0336bd0ab362b072",
           "exports": [
             "FoxFaceDesign",
             "FoxFaceSurface",
@@ -688,7 +688,7 @@
         {
           "path": "library/std/model/face/goblin.ashfox",
           "specifier": "std/model/face/goblin",
-          "sha256": "0d2b069ec24d07915864f712ba42163343d2964f931cae921ed6f1e0d05f6f5d",
+          "sha256": "632be02b9883ef67f7ffaf89bb69fbce4cd53f473265df9ca2438a89ebaa58fb",
           "exports": [
             "GoblinFaceDesign",
             "GoblinFaceSurface",
@@ -720,7 +720,7 @@
         {
           "path": "library/std/model/face/slime.ashfox",
           "specifier": "std/model/face/slime",
-          "sha256": "18b04c7fe24f6abed826e57f0de1480cae747e42600283f8d8f506f9a1858c7e",
+          "sha256": "11647adf492fce949347d77a163cc5a58d5fb5d59e46fd6401fe03f89bbce221",
           "exports": [
             "SlimeFaceDesign",
             "SlimeFaceSurface",

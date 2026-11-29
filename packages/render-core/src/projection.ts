@@ -71,6 +71,7 @@ export const projectToThreeScene = (
     group.visible = node.visible;
     group.userData.nodeId = node.id;
     group.userData.kind = node.kind;
+    if (node.tags?.length) group.userData.ashfoxTags = [...node.tags];
     // PlaneNode basis is the signed chart authority; its retired Euler rotation would double-rotate.
     const webTransform =
       node.kind === 'plane' && node.basis

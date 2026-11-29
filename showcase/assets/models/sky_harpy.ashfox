@@ -165,7 +165,7 @@ model sky_harpy {
     track left_wing.rotation { key 0s = (0deg, 0deg, -8deg) smooth; key 1.2s = (0deg, 0deg, -18deg) ease_in_out; key 2.4s = (0deg, 0deg, -8deg) smooth; }
     track right_wing.rotation { key 0s = (0deg, 0deg, 8deg) smooth; key 1.2s = (0deg, 0deg, 18deg) ease_in_out; key 2.4s = (0deg, 0deg, 8deg) smooth; }
     track tail.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.2s = (4deg, 8deg, 0deg) ease_in_out; key 2.4s = (0deg, 0deg, 0deg) smooth; }
-    expression face { at 0s = neutral; at 1.4s..1.55s = blink; at 1.8s..2.3s = fierce; }
+    expression face { at 0s = neutral; at 1.40s..1.52s = blink; }
     cue 0.8s sound "wing_rustle" at torso;
   }
 

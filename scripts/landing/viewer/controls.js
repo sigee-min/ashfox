@@ -1,5 +1,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import {
+  clipAnimatedScaleNodeNames,
+  collectGltfExpressionVariants,
+  resetGltfExpressionVariants,
+  resetUnanimatedExpressionVariants,
+} from '../../../packages/render-core/src/expressionPose.ts';
 
 export const CAMERA_PRESETS = Object.freeze(['iso', 'front', 'side', 'top', 'reset']);
 
@@ -207,6 +213,12 @@ export const createMotionController = (reducedQuery) => {
   let activeClip = null;
   let playing = false;
   let speed = 1;
+  let expressionVariants = [];
+  let activeClipScaleNames = new Set();
+  const trackedActions = new Set();
+
+  const hasAnimatedExpressions = (scaleNames) =>
+    expressionVariants.some((entry) => entry.matchNames.some((name) => scaleNames.has(name)));
 
   const dispose = () => {
     if (mixer) {
@@ -214,6 +226,9 @@ export const createMotionController = (reducedQuery) => {
       if (mixer.getRoot()) mixer.uncacheRoot(mixer.getRoot());
       mixer = null;
     }
+    trackedActions.clear();
+    expressionVariants = [];
+    activeClipScaleNames = new Set();
     clips = [];
     action = null;
     activeClip = null;
@@ -222,25 +237,44 @@ export const createMotionController = (reducedQuery) => {
   const select = (name, start = true, instant = false) => {
     const clip = mixer && (clips.find((c) => c.name === name) || clips[0]);
     if (!clip) return null;
-    const next = mixer.clipAction(clip);
-    if (action !== next) {
-      if (instant || reducedQuery.matches) action?.stop();
-      else action?.fadeOut(0.2);
-      action = next;
-      if (!instant && !reducedQuery.matches) action.fadeIn(0.2);
-    }
-    action.reset();
     if (start) playing = true;
+    const next = mixer.clipAction(clip);
+    const nextScaleNames = clipAnimatedScaleNodeNames(clip);
+    const bothAnimateExpr =
+      hasAnimatedExpressions(activeClipScaleNames) && hasAnimatedExpressions(nextScaleNames);
+    const shouldCrossfade = Boolean(
+      action && action !== next && !instant && !reducedQuery.matches && playing && !bothAnimateExpr,
+    );
+    if (action !== next) {
+      if (!shouldCrossfade) {
+        mixer.stopAllAction();
+      } else {
+        for (const tracked of trackedActions) {
+          if (tracked !== action && tracked !== next) tracked.stop();
+        }
+        action.fadeOut(0.2);
+        next.fadeIn(0.2);
+      }
+    }
+    trackedActions.add(next);
+    activeClipScaleNames = nextScaleNames;
+    resetGltfExpressionVariants(expressionVariants);
+    action = next;
+    action.reset();
     action.paused = !playing;
     action.play();
     activeClip = clip.name;
     mixer.timeScale = speed;
-    if (!playing) mixer.update(0);
+    if (!playing || !shouldCrossfade) {
+      mixer.update(0);
+      resetUnanimatedExpressionVariants(expressionVariants, activeClipScaleNames);
+    }
     return activeClip;
   };
 
   const attach = (root, animations) => {
     dispose();
+    expressionVariants = collectGltfExpressionVariants(root);
     mixer = new THREE.AnimationMixer(root);
     clips = Array.isArray(animations) ? animations : [];
     playing = clips.length > 0 && !reducedQuery.matches;
@@ -263,12 +297,18 @@ export const createMotionController = (reducedQuery) => {
     },
     seek: (norm01) => {
       if (!mixer || !action) return;
+      for (const tracked of trackedActions) {
+        if (tracked !== action) tracked.stop();
+      }
+      action.enabled = true;
+      action.setEffectiveWeight(1);
       action.time =
         Math.min(1, Math.max(0, Number(norm01) || 0)) * (action.getClip().duration || 0);
       const prev = mixer.timeScale;
       mixer.timeScale = 1;
       mixer.update(0);
       mixer.timeScale = prev;
+      resetUnanimatedExpressionVariants(expressionVariants, activeClipScaleNames);
     },
     replay: () => {
       if (!mixer || !clips.length) return;
@@ -276,14 +316,27 @@ export const createMotionController = (reducedQuery) => {
         select(clips[0].name, true, true);
         return;
       }
+      mixer.stopAllAction();
+      resetGltfExpressionVariants(expressionVariants);
       playing = true;
       action.reset();
       action.paused = false;
       action.play();
       mixer.timeScale = speed;
       mixer.update(0);
+      resetUnanimatedExpressionVariants(expressionVariants, activeClipScaleNames);
     },
-    update: (delta) => mixer && playing && mixer.update(delta),
+    update: (delta) => {
+      if (!mixer || !playing) return;
+      mixer.update(delta);
+      resetUnanimatedExpressionVariants(expressionVariants, activeClipScaleNames);
+    },
+    getExpressionVariantScales: () =>
+      expressionVariants.map(({ object, isNeutral }) => ({
+        id: object.userData?.ashfoxId || object.userData?.name || object.name,
+        isNeutral,
+        scale: object.scale.toArray(),
+      })),
     getState: () => {
       const duration = action ? action.getClip().duration || 0 : 0;
       const time = action && duration > 0 ? action.time % duration : 0;

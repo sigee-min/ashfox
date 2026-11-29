@@ -7,10 +7,10 @@ module fox {
   }
 
   export surface contract FoxFaceSurface {
-    chart neutral flat { coverage = opaque; }
-    chart blink flat { coverage = opaque; }
-    chart fierce flat { coverage = opaque; }
-    chart hurt flat { coverage = opaque; }
+    chart neutral flat { coverage = binary; }
+    chart blink flat { coverage = binary; }
+    chart fierce flat { coverage = binary; }
+    chart hurt flat { coverage = binary; }
     material = cutout;
   }
 
@@ -39,12 +39,11 @@ module fox {
         a = eye_amber;
       }
       stamp eyes_blink {
-        pixels = "............/bbb......bbb/ddd......ddd/............";
-        b = brow;
-        d = coat_deep;
+        pixels = "............/............/............/kkk......kkk";
+        k = eye_dark;
       }
       stamp eyes_fierce {
-        pixels = "bb........bb/.kwa....awk./.kaa....aak./.kkk....kkk.";
+        pixels = ".bbb....bbb./kwa......awk/kaa......aak/kkk......kkk";
         b = brow;
         k = eye_dark;
         w = eye_glint;
@@ -57,18 +56,22 @@ module fox {
         r = hurt_red;
       }
       chart neutral flat {
+        coverage = 0000000000000000000000000000011100000011100111000000111001110000001110011100000011100000000000000000000000000000;
         fill = coat;
         stamp eyes_neutral { at = (1px, 2px); protect = true; }
       }
       chart blink flat {
+        coverage = 0000000000000000000000000000000000000000000000000000000000000000000000011100000011100000000000000000000000000000;
         fill = coat;
         stamp eyes_blink { at = (1px, 2px); protect = true; }
       }
       chart fierce flat {
+        coverage = 0000000000000000000000000000001110000111000111000000111001110000001110011100000011100000000000000000000000000000;
         fill = coat;
         stamp eyes_fierce { at = (1px, 2px); protect = true; }
       }
       chart hurt flat {
+        coverage = 0000000000000000000000000000001100000011000110000000011001110000001110000000000000000000000000000000000000000000;
         fill = coat;
         stamp eyes_hurt { at = (1px, 2px); protect = true; }
       }

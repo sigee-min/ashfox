@@ -21,9 +21,9 @@ module goblin_kit {
     chart buckle box { coverage = opaque; }
     chart loincloth flat { coverage = binary; }
     chart pauldron box { coverage = opaque; }
-    chart face_neutral flat { coverage = opaque; }
-    chart face_blink flat { coverage = opaque; }
-    chart face_snarl flat { coverage = opaque; }
+    chart face_neutral flat { coverage = binary; }
+    chart face_blink flat { coverage = binary; }
+    chart face_snarl flat { coverage = binary; }
     material = double;
   }
 
@@ -173,7 +173,7 @@ module goblin_kit {
     track head.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.2s = (-4deg, 8deg, 2deg) ease_in_out; key 2.4s = (0deg, 0deg, 0deg) ease_out; }
     track right_arm.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.2s = (-8deg, 5deg, 4deg) ease_in_out; key 2.4s = (0deg, 0deg, 0deg) ease_out; }
     track left_arm.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.2s = (6deg, -4deg, -4deg) ease_in_out; key 2.4s = (0deg, 0deg, 0deg) ease_out; }
-    expression face { at 0s = neutral; at 1.4s..1.55s = blink; }
+    expression face { at 0s = neutral; at 1.40s..1.52s = blink; }
     wave torso.rotation.x = breath(2.4s, inhale = 0.42) * 3deg;
     cue 0.5s sound "goblin_grunt" at head;
   }

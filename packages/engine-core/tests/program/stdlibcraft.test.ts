@@ -56,19 +56,19 @@ const assertOk = (spec: string, entryName: string, entryPath: string, source: st
   assert.equal(res.ok, true, `Failed ${spec}: ${JSON.stringify(res.ok ? [] : res.diagnostics)}`);
 };
 
-const faceCases: readonly [string, string, string][] = [
-  ['std/model/face/eagle', 'EagleFaceSurface', 'eagle_fierce'],
-  ['std/model/face/fox', 'FoxFaceSurface', 'fox_clever'],
-  ['std/model/face/goblin', 'GoblinFaceSurface', 'goblin_fierce'],
-  ['std/model/face/knight', 'KnightFaceSurface', 'knight_visor'],
-  ['std/model/face/slime', 'SlimeFaceSurface', 'slime_cute'],
+const faceCases: readonly [string, string, string, number][] = [
+  ['std/model/face/eagle', 'EagleFaceSurface', 'eagle_fierce', 5],
+  ['std/model/face/fox', 'FoxFaceSurface', 'fox_clever', 7],
+  ['std/model/face/goblin', 'GoblinFaceSurface', 'goblin_fierce', 6],
+  ['std/model/face/knight', 'KnightFaceSurface', 'knight_visor', 6],
+  ['std/model/face/slime', 'SlimeFaceSurface', 'slime_cute', 6],
 ];
-for (const [spec, surfContract, surfName] of faceCases) {
+for (const [spec, surfContract, surfName, slotWidth] of faceCases) {
   assertOk(
     spec,
     'f',
     'models/f.ashfox',
-    `ashfox 1\nmodel f {\n  import "std/model/rig/slime" as r;\n  import "${spec}" as fc;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = r.SlimeSkeleton;\n  surface contract BS { chart b box { coverage = opaque; } material = cutout; }\n  surface bs: BS { material = cutout; texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 0; palette { void = #000000; tone = (#3c4252, #6f7991, #abb6cf); } chart b box { fill = tone; } } }\n  component C {\n    requires rig s: r.SlimeRig; requires surface u: BS; requires surface fs: fc.${surfContract};\n    bind bone root to s.root; bind bone body to s.body;\n    geometry { bone root { bone body { cube b { origin = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = u.b; } expression_slot face { origin = (3.5u, 2u, -4.08u); size = (7u, 4u); u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u); neutral = fs.neutral; blink = fs.blink; fierce = fs.fierce; hurt = fs.hurt; } } } }\n  }\n  use C as c { s = r.SlimeRig; u = bs; fs = fc.${surfName}; };\n}`,
+    `ashfox 1\nmodel f {\n  import "std/model/rig/slime" as r;\n  import "${spec}" as fc;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = r.SlimeSkeleton;\n  surface contract BS { chart b box { coverage = opaque; } material = cutout; }\n  surface bs: BS { material = cutout; texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 0; palette { void = #000000; tone = (#3c4252, #6f7991, #abb6cf); } chart b box { fill = tone; } } }\n  component C {\n    requires rig s: r.SlimeRig; requires surface u: BS; requires surface fs: fc.${surfContract};\n    bind bone root to s.root; bind bone body to s.body;\n    geometry { bone root { bone body { cube b { origin = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = u.b; } expression_slot face { origin = (${slotWidth / 2}u, 2u, -4.08u); size = (${slotWidth}u, 4u); u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u); neutral = fs.neutral; blink = fs.blink; fierce = fs.fierce; hurt = fs.hurt; } } } }\n  }\n  use C as c { s = r.SlimeRig; u = bs; fs = fc.${surfName}; };\n}`,
   );
 }
 
