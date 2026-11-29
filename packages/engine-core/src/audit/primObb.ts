@@ -42,6 +42,7 @@ export interface AuditObb {
   readonly isPlane: boolean;
   readonly solidPlane: boolean;
   readonly opaque: boolean;
+  readonly isExpression?: boolean;
 }
 
 interface TransparentMaskSpan {
@@ -120,28 +121,7 @@ export const isOpaqueFace = (
   return info !== undefined && info.detailsOpaque && !faceMaskCoversUv(face, info.transparentMasks);
 };
 
-export const buildObbFromBasisPoints = (
-  nodeId: string,
-  parentId: string | null,
-  p000: Vec3,
-  p100: Vec3,
-  p010: Vec3,
-  p001: Vec3,
-  angled: boolean,
-  isPlane: boolean,
-  solidPlane: boolean,
-  opaque: boolean,
-  primKind?: AuditObb['primKind'],
-): AuditObb => {
-  const vx = sub3(p100, p000);
-  const vy = sub3(p010, p000);
-  const vz = sub3(p001, p000);
-  const half: Vec3 = [length3(vx) * 0.5, length3(vy) * 0.5, length3(vz) * 0.5];
-  const center: Vec3 = [
-    p000[0] + (vx[0] + vy[0] + vz[0]) * 0.5,
-    p000[1] + (vx[1] + vy[1] + vz[1]) * 0.5,
-    p000[2] + (vx[2] + vy[2] + vz[2]) * 0.5,
-  ];
+const obbCornersAndBounds = (p000: Vec3, vx: Vec3, vy: Vec3, vz: Vec3) => {
   const corners: Vec3[] = [];
   const aabbMin: [number, number, number] = [Infinity, Infinity, Infinity];
   const aabbMax: [number, number, number] = [-Infinity, -Infinity, -Infinity];
@@ -161,6 +141,33 @@ export const buildObbFromBasisPoints = (
       }
     }
   }
+  return { corners, aabbMin, aabbMax };
+};
+
+export const buildObbFromBasisPoints = (
+  nodeId: string,
+  parentId: string | null,
+  p000: Vec3,
+  p100: Vec3,
+  p010: Vec3,
+  p001: Vec3,
+  angled: boolean,
+  isPlane: boolean,
+  solidPlane: boolean,
+  opaque: boolean,
+  primKind?: AuditObb['primKind'],
+  isExpression?: boolean,
+): AuditObb => {
+  const vx = sub3(p100, p000);
+  const vy = sub3(p010, p000);
+  const vz = sub3(p001, p000);
+  const half: Vec3 = [length3(vx) * 0.5, length3(vy) * 0.5, length3(vz) * 0.5];
+  const center: Vec3 = [
+    p000[0] + (vx[0] + vy[0] + vz[0]) * 0.5,
+    p000[1] + (vx[1] + vy[1] + vz[1]) * 0.5,
+    p000[2] + (vx[2] + vy[2] + vz[2]) * 0.5,
+  ];
+  const { corners, aabbMin, aabbMax } = obbCornersAndBounds(p000, vx, vy, vz);
   return {
     nodeId,
     parentId,
@@ -178,6 +185,7 @@ export const buildObbFromBasisPoints = (
     isPlane,
     solidPlane,
     opaque,
+    ...(isExpression ? { isExpression } : {}),
   };
 };
 

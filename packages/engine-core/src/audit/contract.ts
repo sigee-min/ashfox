@@ -16,6 +16,7 @@ export type AuditGateId =
   | 'ground_contact'
   | 'no_disconnected_floating_parts'
   | 'no_buried_hidden_cubes'
+  | 'no_overhanging_expression_slots'
   | 'texture_coverage_complete'
   | 'pre_grain_authored_floor'
   | 'anti_noise_coherence'

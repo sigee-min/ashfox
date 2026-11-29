@@ -136,7 +136,7 @@ model sky_harpy {
           cube neck_ruff { origin = (-3.5u, 15.5u, -7u); size = (7u, 3u, 5u); surface = skin.ruff; }
           plane chest_plume { origin = (-2u, 10.5u, -7.2u); size = (4u, 4u); u_axis = (1u,0u,0u); v_axis = (0u,1u,0u); surface = skin.plume; }
           bone head {
-            expression_slot face { origin = (-4.05u, 19u, -4u); size = (5u, 4u); u_axis = (0u,0u,1u); v_axis = (0u,1u,0u); placement = lateral_pair; neutral = face_surf.neutral; blink = face_surf.blink; fierce = face_surf.fierce; hurt = face_surf.hurt; }
+            expression_slot face { origin = (-4.06u, 19.8u, -9.5u); size = (5u, 4u); u_axis = (0u,0u,1u); v_axis = (0u,1u,0u); placement = lateral_pair; neutral = face_surf.neutral; blink = face_surf.blink; fierce = face_surf.fierce; hurt = face_surf.hurt; }
           }
           bone left_wing {
             cube covert_l { origin = (-8u, 15u, -3u); size = (5u, 3u, 5u); surface = skin.covert; }

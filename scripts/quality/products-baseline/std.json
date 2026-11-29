@@ -7,7 +7,7 @@
     {
       "input": "library/std",
       "ok": true,
-      "sourceHash": "42be174e95660e2ebabd78adf60780c8abede46dc4285ade061b42d983fc15ed",
+      "sourceHash": "1d9459b3fa206160186aaadbc516a8b8bbc551296de8d442d7d8a1cb2f965ea4",
       "modules": [
         {
           "path": "library/std/core/hook/combat.ashfox",
@@ -1036,7 +1036,7 @@
         {
           "path": "library/std/model/prop/container.ashfox",
           "specifier": "std/model/prop/container",
-          "sha256": "eeb00ce9deaf0271f994c26e86212705a62c66cf6696aca0762d7116f502b611",
+          "sha256": "8670e5ce22606df6e2e2604ebf12b5271db84688b4461be5e34e9ddd05fe6a4a",
           "exports": [
             "ChestRig",
             "ChestSkeleton",
@@ -1063,7 +1063,7 @@
         {
           "path": "library/std/model/prop/medical.ashfox",
           "specifier": "std/model/prop/medical",
-          "sha256": "a61ee481ed56706085da6b9d3c19e55e2961eccd7d2bdab9472e5286dcd25335",
+          "sha256": "1674247c96f168fc3a291b9ad711a994f641203c1a2d41a775b1c98d77c82386",
           "exports": [
             "AdrenalineShot",
             "AdrenalineShotSurface",
@@ -1117,7 +1117,7 @@
         {
           "path": "library/std/model/prop/urban_hazard.ashfox",
           "specifier": "std/model/prop/urban_hazard",
-          "sha256": "779b46e96627d92f2bf64bcc12e18859e7e4ea43c52a752af95c76327415849d",
+          "sha256": "e19807708c3fecb20de2e243d2357b41d766d37bcd1b655f683caec4ebdbd48d",
           "exports": [
             "AlarmCarProp",
             "AlarmCarSurface",

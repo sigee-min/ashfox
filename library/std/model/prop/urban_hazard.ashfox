@@ -61,6 +61,8 @@ module urban_hazard {
 
   export surface contract AmmoPileSurface {
     chart crate box { coverage = opaque; }
+    chart crate_side box { coverage = opaque; }
+    chart interior box { coverage = opaque; }
     chart lid box { coverage = opaque; }
     chart box_label box { coverage = opaque; }
     chart casing box { coverage = opaque; }
@@ -176,15 +178,19 @@ module urban_hazard {
     geometry {
       bone root {
         bone body {
-          cube crate_base { origin = (-6u * scale_factor, 0u, -4u * scale_factor); size = (12u * scale_factor, 4u * scale_factor, 8u * scale_factor); surface = skin.crate; }
-          cube ammo_box_a { origin = (-5u * scale_factor, 4u * scale_factor, -2.5u * scale_factor); size = (4u * scale_factor, 3u * scale_factor, 5u * scale_factor); surface = skin.box_label; }
-          cube ammo_box_b { origin = (1u * scale_factor, 4u * scale_factor, -2.5u * scale_factor); size = (4u * scale_factor, 3u * scale_factor, 5u * scale_factor); surface = skin.box_label; }
+          cube crate_floor { origin = (-5u * scale_factor, 0u, -3u * scale_factor); size = (10u * scale_factor, 1u, 6u * scale_factor); surface = skin.interior; }
+          cube crate_wall_front { origin = (-6u * scale_factor, 0u, -4u * scale_factor); size = (12u * scale_factor, 4u * scale_factor, 1u); surface = skin.crate; }
+          cube crate_wall_back { origin = (-6u * scale_factor, 0u, 3u * scale_factor); size = (12u * scale_factor, 4u * scale_factor, 1u); surface = skin.crate; }
+          cube crate_wall_left { origin = (-6u * scale_factor, 0u, -3u * scale_factor); size = (1u, 4u * scale_factor, 6u * scale_factor); surface = skin.crate_side; }
+          cube crate_wall_right { origin = (5u * scale_factor, 0u, -3u * scale_factor); size = (1u, 4u * scale_factor, 6u * scale_factor); surface = skin.crate_side; }
+          cube ammo_box_a { origin = (-5u * scale_factor, 1u, -2.5u * scale_factor); size = (4u * scale_factor, 3u * scale_factor, 5u * scale_factor); surface = skin.box_label; }
+          cube ammo_box_b { origin = (1u * scale_factor, 1u, -2.5u * scale_factor); size = (4u * scale_factor, 3u * scale_factor, 5u * scale_factor); surface = skin.box_label; }
           cube open_lid { origin = (-6u * scale_factor, 4u * scale_factor, 3u * scale_factor); size = (12u * scale_factor, 1u, 5u * scale_factor); pivot = (0u, 4u * scale_factor, 3.5u * scale_factor); rotation = (-65deg, 0deg, 0deg); surface = skin.lid; }
           bone accent {
-            cube belt_strip { origin = (-4u * scale_factor, 6.8u * scale_factor, -2u * scale_factor); size = (7u * scale_factor, 1u, 2u); surface = skin.belt; }
-            cylinder shell_1 { origin = (-3u * scale_factor, 7.5u * scale_factor, -1u); radius = 1u; radius_top = 1u; height = 2u; sides = 6; axis = y; surface = skin.casing; }
-            cylinder shell_2 { origin = (0u, 7.5u * scale_factor, -1u); radius = 1u; radius_top = 1u; height = 2u; sides = 6; axis = y; surface = skin.casing; }
-            cylinder shell_3 { origin = (3u * scale_factor, 7.5u * scale_factor, -1u); radius = 1u; radius_top = 1u; height = 2u; sides = 6; axis = y; surface = skin.casing; }
+            cube belt_strip { origin = (-4u * scale_factor, 3.8u * scale_factor, -2u * scale_factor); size = (7u * scale_factor, 1u, 2u); surface = skin.belt; }
+            cylinder shell_1 { origin = (-3u * scale_factor, 4.5u * scale_factor, -1u); radius = 1u; radius_top = 1u; height = 2u; sides = 6; axis = y; surface = skin.casing; }
+            cylinder shell_2 { origin = (0u, 4.5u * scale_factor, -1u); radius = 1u; radius_top = 1u; height = 2u; sides = 6; axis = y; surface = skin.casing; }
+            cylinder shell_3 { origin = (3u * scale_factor, 4.5u * scale_factor, -1u); radius = 1u; radius_top = 1u; height = 2u; sides = 6; axis = y; surface = skin.casing; }
           }
         }
       }

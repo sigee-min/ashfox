@@ -1,3 +1,5 @@
+import { compareText } from '@ashfox/internal-contracts';
+import type { Vec3 } from '../model/identity';
 import { ramp } from './contract';
 import { isRewardedAngledPart } from './craftFloor';
 import type { AuditObb, AuditSceneGeometry } from './geometry';
@@ -163,4 +165,69 @@ export const analyzeAnatomy = (scene: AuditSceneGeometry): AuditAnatomyReport =>
     taperAndArticulationScore: evaluateTaperAndArticulation(scene, used),
     overlapPenalty: computeOverlapPenalty(used),
   };
+};
+
+const pointDistanceToObb = (p: Vec3, obb: AuditObb): number => {
+  const dx = p[0] - obb.center[0];
+  const dy = p[1] - obb.center[1];
+  const dz = p[2] - obb.center[2];
+  const ox = Math.max(0, Math.abs(dx * obb.ax[0] + dy * obb.ax[1] + dz * obb.ax[2]) - obb.half[0]);
+  const oy = Math.max(0, Math.abs(dx * obb.ay[0] + dy * obb.ay[1] + dz * obb.ay[2]) - obb.half[1]);
+  const oz = Math.max(0, Math.abs(dx * obb.az[0] + dy * obb.az[1] + dz * obb.az[2]) - obb.half[2]);
+  return Math.hypot(ox, oy, oz);
+};
+
+const planeMidCorners = (plane: AuditObb): readonly [Vec3, Vec3, Vec3, Vec3] => {
+  const c = plane.center;
+  const ux = plane.ax[0] * plane.half[0];
+  const uy = plane.ax[1] * plane.half[0];
+  const uz = plane.ax[2] * plane.half[0];
+  const vx = plane.ay[0] * plane.half[1];
+  const vy = plane.ay[1] * plane.half[1];
+  const vz = plane.ay[2] * plane.half[1];
+  return [
+    [c[0] - ux - vx, c[1] - uy - vy, c[2] - uz - vz],
+    [c[0] + ux - vx, c[1] + uy - vy, c[2] + uz - vz],
+    [c[0] - ux + vx, c[1] - uy + vy, c[2] - uz + vz],
+    [c[0] + ux + vx, c[1] + uy + vy, c[2] + uz + vz],
+  ];
+};
+
+const boneOwnedSolids = (
+  ownerId: string | null,
+  solids: readonly AuditObb[],
+  boneParents?: ReadonlyMap<string, string | null>,
+): readonly AuditObb[] => {
+  if (ownerId === null) return solids;
+  return solids.filter(
+    (s) =>
+      s.parentId === ownerId || (s.parentId !== null && boneParents?.get(s.parentId) === ownerId),
+  );
+};
+
+const planeOverhangsSolids = (
+  plane: AuditObb,
+  solids: readonly AuditObb[],
+  margin: number,
+): boolean => {
+  if (solids.length === 0) return true;
+  return planeMidCorners(plane).some(
+    (corner) => !solids.some((solid) => pointDistanceToObb(corner, solid) <= margin),
+  );
+};
+
+/** Return sorted active expression_slot node IDs whose corners exceed `margin` of owning-bone solids. */
+export const findOverhangingExpressionPlanes = (
+  scene: AuditSceneGeometry,
+  margin = 0.5,
+): readonly string[] => {
+  const exprObbs = scene.obbs.filter((o) => o.isExpression === true);
+  if (exprObbs.length === 0) return [];
+  const solids = scene.obbs.filter((o) => !o.isPlane);
+  const bad = new Set<string>();
+  for (const expr of exprObbs) {
+    const owned = boneOwnedSolids(expr.parentId, solids, scene.boneParents);
+    if (planeOverhangsSolids(expr, owned, margin)) bad.add(expr.nodeId);
+  }
+  return [...bad].sort(compareText);
 };

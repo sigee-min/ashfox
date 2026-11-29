@@ -5,6 +5,7 @@ import type { AuditGateResult } from './contract';
 import type { CraftFloorReport } from './craftFloor';
 import type { AuditSceneGeometry } from './geometry';
 import type { AuditRasterStats } from './rasterStats';
+import { findOverhangingExpressionPlanes } from './anatomy';
 import { findBuriedCubes, findFloatingComponents } from './silhouette';
 
 export interface TelemetrySummary {
@@ -203,6 +204,20 @@ const preGrainGate = (
   };
 };
 
+const expressionOverhangGate = (scene: AuditSceneGeometry): AuditGateResult => {
+  const overhanging = findOverhangingExpressionPlanes(scene, 0.5);
+  return {
+    id: 'no_overhanging_expression_slots',
+    passed: overhanging.length === 0,
+    message:
+      overhanging.length === 0
+        ? 'All active expression_slot planes project cleanly onto owning solid geometry.'
+        : `${overhanging.length} active expression_slot plane(s) overhang owning solid bounds by > 0.5u.`,
+    targets: overhanging.slice(0, 6),
+    fix: 'Align expression_slot origin/size/u_axis with bone_world_origin + skull_origin so all 4 corners lie within 0.5u of the skull.',
+  };
+};
+
 const spatialGates = (scene: AuditSceneGeometry): readonly AuditGateResult[] => {
   const floating = findFloatingComponents(scene.obbs, 0.15);
   const buried = findBuriedCubes(scene.obbs);
@@ -247,6 +262,7 @@ const spatialGates = (scene: AuditSceneGeometry): readonly AuditGateResult[] => 
       targets: buried.slice(0, 6),
       fix: 'Remove or expose inner cubes completely hidden inside larger opaque cubes.',
     },
+    expressionOverhangGate(scene),
   ];
 };
 

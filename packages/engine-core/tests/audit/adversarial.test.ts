@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 
-import { canonicalJsonString, compileDirectoryWorkspace, evaluateAssetQuality } from '../../src';
+import {
+  canonicalJsonString,
+  compileDirectoryWorkspace,
+  evaluateAssetQuality,
+  virtualLibrarySpecifierFromPath,
+} from '../../src';
 
-const workspaceConfig = (): string =>
+const workspaceConfig = (entryName = 'main', fileName = 'main.ashfox'): string =>
   JSON.stringify({
     format: 'ashfox-workspace',
     version: 2,
@@ -15,7 +22,7 @@ const workspaceConfig = (): string =>
           format: 'ashfox-package',
           version: 1,
           dependencies: [],
-          entries: [{ name: 'main', path: 'main.ashfox' }],
+          entries: [{ name: entryName, path: fileName }],
           modules: [],
         },
       },
@@ -190,5 +197,151 @@ const pB = compile(buried);
 const rA = evaluateAssetQuality({ model: pA.model, telemetry: pA.telemetry });
 const rB = evaluateAssetQuality({ model: pB.model, telemetry: pB.telemetry });
 assert.equal(canonicalJsonString(rA), canonicalJsonString(rB));
+
+// 7. Overhanging expression_slot (front & socketed lateral_pair) fails no_overhanging_expression_slots
+const exprModel = (slotDecl: string, headExtras = ''): string => `ashfox 1
+model main {
+  rig contract R {
+    joint root { parent = none; role = root; channels = rotation; }
+    joint head { parent = root; role = head; channels = rotation; }
+  }
+  skeleton S implements R {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind head { parent_origin = (0u, 8u, -5u); }
+  }
+  socket contract HeadSocket {}
+  surface contract Skin {
+    chart body box { coverage = opaque; }
+    ${headExtras ? 'chart jaw box { coverage = opaque; }' : ''}
+    chart eye flat { coverage = opaque; }
+    material = cutout;
+  }
+  surface s: Skin {
+    material = cutout;
+    texture t {
+      background = bg; background_alpha = 0;
+      palette { bg = #000000; dark = (#202020, #383838, #505050); light = (#a0a0a0, #d0d0d0, #f0f0f0); iris = (#1d6c78, #30a0b0, #6bd2e0); }
+      chart body box { fill = dark; grain = none; pattern border { paint = light; width = 1px; edges = all; } }
+      ${headExtras ? 'chart jaw box { fill = dark; grain = none; pattern border { paint = light; width = 1px; edges = all; } }' : ''}
+      chart eye flat { fill = light; grain = none; pattern border { paint = iris; width = 1px; edges = all; } }
+    }
+  }
+  component HeadComp {
+    requires socket mount: HeadSocket;
+    requires surface skin: Skin;
+    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    geometry { bone root { cube skull { origin = (-4u, 0u, -5u); size = (8u, 8u, 8u); surface = skin.body; } ${headExtras} } }
+  }
+  component Body {
+    requires rig skeleton: R;
+    requires surface skin: Skin;
+    provides socket head_mount: HeadSocket capacity = one;
+    bind bone root to skeleton.root;
+    bind bone head to skeleton.head;
+    bind socket head_mount to bone head { frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    geometry {
+      bone root {
+        cube base { origin = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.body; }
+        bone head { ${slotDecl} }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = S;
+  use Body as b { skeleton = R; skin = s; }
+  use HeadComp as hc { skin = s; }
+  connect b.head_mount -> hc.mount;
+}`;
+
+assert.equal(
+  gateFailed(
+    exprModel(
+      `expression_slot face { origin = (3u, 10u, -12.5u); size = (6u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); neutral = skin.eye; }`,
+    ),
+    'no_overhanging_expression_slots',
+  ),
+  true,
+);
+assert.equal(
+  gateFailed(
+    exprModel(
+      `expression_slot face { origin = (-4.05u, 10u, -4u); size = (5u, 4u); u_axis = (0u,0u,1u); v_axis = (0u,1u,0u); placement = lateral_pair; neutral = skin.eye; }`,
+    ),
+    'no_overhanging_expression_slots',
+  ),
+  true,
+);
+const flushExpr = compile(
+  exprModel(
+    `expression_slot face { origin = (-4.06u, 10.5u, -9.5u); size = (5u, 4u); u_axis = (0u,0u,1u); v_axis = (0u,1u,0u); placement = lateral_pair; neutral = skin.eye; }`,
+  ),
+);
+assert.equal(
+  evaluateAssetQuality({ model: flushExpr.model, telemetry: flushExpr.telemetry }).hardGates.find(
+    (g) => g.id === 'no_overhanging_expression_slots',
+  )?.passed,
+  true,
+);
+const siblingSpanExpr = compile(
+  exprModel(
+    `expression_slot face { origin = (2u, 6.5u, -10.08u); size = (4u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); neutral = skin.eye; }`,
+    `cube jaw { origin = (-3u, -2u, -5u); size = (6u, 2u, 4u); surface = skin.jaw; }`,
+  ),
+);
+assert.equal(
+  evaluateAssetQuality({
+    model: siblingSpanExpr.model,
+    telemetry: siblingSpanExpr.telemetry,
+  }).hardGates.find((g) => g.id === 'no_overhanging_expression_slots')?.passed,
+  true,
+);
+
+// 8. Live showcase sky_harpy passes no_overhanging_expression_slots and full audit
+const repoRoot = path.resolve(__dirname, '../../../..');
+const loadStdLibs = (
+  dir = path.join(repoRoot, 'library/std'),
+  rel = '',
+  out = new Map<string, string>(),
+): Map<string, string> => {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const next = rel ? `${rel}/${e.name}` : e.name;
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) loadStdLibs(full, next, out);
+    else if (e.isFile() && e.name.endsWith('.ashfox')) {
+      const spec = virtualLibrarySpecifierFromPath(`library/std/${next}`);
+      if (spec) out.set(spec, fs.readFileSync(full, 'utf8'));
+    }
+  }
+  return out;
+};
+const harpySrc = fs.readFileSync(
+  path.join(repoRoot, 'showcase/assets/models/sky_harpy.ashfox'),
+  'utf8',
+);
+const harpyCompiled = compileDirectoryWorkspace(
+  workspaceConfig('sky_harpy', 'sky_harpy.ashfox'),
+  [{ path: 'assets/models/sky_harpy.ashfox', source: harpySrc }],
+  loadStdLibs(),
+);
+assert.equal(
+  harpyCompiled.ok,
+  true,
+  harpyCompiled.ok ? '' : JSON.stringify(harpyCompiled.diagnostics),
+);
+const harpyProd = harpyCompiled.products[0];
+assert.equal(harpyProd?.kind, 'model');
+const harpyReport = evaluateAssetQuality({
+  model: harpyProd.model,
+  telemetry: harpyProd.telemetry,
+});
+assert.equal(
+  harpyReport.hardGates.find((g) => g.id === 'no_overhanging_expression_slots')?.passed,
+  true,
+);
+assert.equal(
+  harpyReport.passed,
+  true,
+  JSON.stringify(harpyReport.hardGates.filter((g) => !g.passed)),
+);
 
 console.log('adversarial audit gates and deterministic scoring passed');
