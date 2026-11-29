@@ -7,8 +7,36 @@
     {
       "input": "showcase/.ashfoxworkspace",
       "ok": true,
-      "sourceHash": "sha256:ac0bd2110fbe6341d65455195a2758bf88d3396bdd3e0ae9992e8d9ba965130c",
+      "sourceHash": "sha256:d1b5d14fc8358f8ecb2e9f390c99b192dedd9bd0c1c14f8a9f020570bb2bddd8",
       "products": [
+        {
+          "entry": "sounds/arcane_cast",
+          "kind": "sound",
+          "variants": [
+            {
+              "id": "alternate",
+              "sha256": "26e64d99fd310f4f147ea928a8cb31a0bbfe0fc0e8d994c7a63d87dfce628e58"
+            },
+            {
+              "id": "base",
+              "sha256": "0b8a3e7827af773f2a3a088f408e3665babe5d4be5e722b8aec275c0fe335089"
+            }
+          ]
+        },
+        {
+          "entry": "sounds/carbine_drill",
+          "kind": "sound",
+          "variants": [
+            {
+              "id": "alternate",
+              "sha256": "f5a1cec5f70ad0ae07e2916775ce20b33f414b715eb29c817858e296d56153cc"
+            },
+            {
+              "id": "base",
+              "sha256": "685c510349fd8ac81bb5eae4c518283bc31ec0b76e1d975fa79971065033bc89"
+            }
+          ]
+        },
         {
           "entry": "sounds/claw_hit",
           "kind": "sound",
@@ -34,6 +62,20 @@
             {
               "id": "base",
               "sha256": "a5c4b847912c300c2b303005076727f9986a1b00416c99bd4494aa9d2b80ce5c"
+            }
+          ]
+        },
+        {
+          "entry": "sounds/facility_alarm",
+          "kind": "sound",
+          "variants": [
+            {
+              "id": "alternate",
+              "sha256": "181e03972ca844c9d3a7f5da6df59c2f6152cb79130b675333734e8f701ec0f7"
+            },
+            {
+              "id": "base",
+              "sha256": "ddd8ee5101c12cc5915f7dd269755912e473612029d67dd6ef699efe4e769de6"
             }
           ]
         },
@@ -66,6 +108,20 @@
           ]
         },
         {
+          "entry": "sounds/frag_blast",
+          "kind": "sound",
+          "variants": [
+            {
+              "id": "alternate",
+              "sha256": "8e9c9c00ebaa27a248f802aabe8475db767fbde04e55d1bee99aeee5a69a3a10"
+            },
+            {
+              "id": "base",
+              "sha256": "300697320b984a4483792a24a75da5bff1ac0cfd4edc3546c3898c119fa60e4a"
+            }
+          ]
+        },
+        {
           "entry": "sounds/griffin_call",
           "kind": "sound",
           "variants": [
@@ -76,6 +132,146 @@
             {
               "id": "base",
               "sha256": "e753644bbe65e787d032a2a943936c30f8d2bda32ac0ec2ce2bc11091fcf4f53"
+            }
+          ]
+        },
+        {
+          "entry": "sounds/heavy_mace",
+          "kind": "sound",
+          "variants": [
+            {
+              "id": "alternate",
+              "sha256": "23245845f4161934cbe8c55fee00fcdfba853840876e4acaf2e69b1eff658aee"
+            },
+            {
+              "id": "base",
+              "sha256": "c01bd8c1e72d2a597579874395129ed2f9494ab5a8ecfcd1304eed6503cedb66"
+            }
+          ]
+        },
+        {
+          "entry": "sounds/loot_pickup",
+          "kind": "sound",
+          "variants": [
+            {
+              "id": "alternate",
+              "sha256": "a967ccb972c600df24a904676bbd381303e224aa846d4eb3175bb74242b6b95e"
+            },
+            {
+              "id": "base",
+              "sha256": "67e04b294afb63b89cd480b5c317319db23d567af24df5cf5007108ed69cb17c"
+            }
+          ]
+        },
+        {
+          "entry": "sounds/mech_servo",
+          "kind": "sound",
+          "variants": [
+            {
+              "id": "alternate",
+              "sha256": "364fbe2bde42c797e18f968e06c3d4152518980762816677a4756622207bc78b"
+            },
+            {
+              "id": "base",
+              "sha256": "b519247e3e5a86b48d9586a584543a10d869e7ab475a418751980503604a88fa"
+            }
+          ]
+        },
+        {
+          "entry": "sounds/medkit_use",
+          "kind": "sound",
+          "variants": [
+            {
+              "id": "alternate",
+              "sha256": "8d142055e2acecbfd67c2a18c4f4d84d3016d48e7f133d50a80b2cac83c76114"
+            },
+            {
+              "id": "base",
+              "sha256": "d68b8fc4c6c9ed866ce1ba36ad8d3765462a09dda5e95db99ca7557a2e58b6dc"
+            }
+          ]
+        },
+        {
+          "entry": "sounds/pump_shotgun",
+          "kind": "sound",
+          "variants": [
+            {
+              "id": "alternate",
+              "sha256": "f0d132df7232b2a985caca6b175c5fe9508cb41cbb6a7095242f77ff5118b02f"
+            },
+            {
+              "id": "base",
+              "sha256": "8cba4a0e4ca80d6e15e7c79c6aaf21e179bf1604028c996f1930d55283ba5128"
+            }
+          ]
+        },
+        {
+          "entry": "sounds/quest_reward",
+          "kind": "sound",
+          "variants": [
+            {
+              "id": "alternate",
+              "sha256": "e840b2fdc4cf36f181d2ad8da3808c36560cbaea358eebb4aceaaa76cfe8c1d7"
+            },
+            {
+              "id": "base",
+              "sha256": "7fe98354543482979c8d3fe55fe48cd2795a3e8ee6685f6485fd4a13688ccabf"
+            }
+          ]
+        },
+        {
+          "entry": "sounds/saferoom_latch",
+          "kind": "sound",
+          "variants": [
+            {
+              "id": "alternate",
+              "sha256": "9e96dc755cd55bf46ce943e2d75b643855a43e5256cb6f60c6849f5219f023b1"
+            },
+            {
+              "id": "base",
+              "sha256": "d8ff3fd67ea3a18e67ca648429e4a3ef81de8661ec8d05abba9fced94db0fbb5"
+            }
+          ]
+        },
+        {
+          "entry": "sounds/shelter_wind",
+          "kind": "sound",
+          "variants": [
+            {
+              "id": "alternate",
+              "sha256": "9d00f237daaf66797fd2240fe1b782df412e3f174087e118d1559b534760b6f2"
+            },
+            {
+              "id": "base",
+              "sha256": "93b716912cdeb630ad0e65cb6faeefaca538c90334abbba071b92e974e308dda"
+            }
+          ]
+        },
+        {
+          "entry": "sounds/slime_bounce",
+          "kind": "sound",
+          "variants": [
+            {
+              "id": "alternate",
+              "sha256": "276a6048df5bff97750deed6f2faaa8866cb77f6fd53ced9ae2e38fbca1cf4bc"
+            },
+            {
+              "id": "base",
+              "sha256": "42c0eecd0c107d4b78ae9a70b2281f2d507d18028fef484284dbc32c57c07813"
+            }
+          ]
+        },
+        {
+          "entry": "sounds/stalker_shriek",
+          "kind": "sound",
+          "variants": [
+            {
+              "id": "alternate",
+              "sha256": "8b90099089160a7084a73c24fb97a3ae3150faa6185608aeacc6f811faed5069"
+            },
+            {
+              "id": "base",
+              "sha256": "a3683307765f9d3b5e7671bed356c44376eb5db0bc673328687c33eae93816f2"
             }
           ]
         },
@@ -106,9 +302,53 @@
               "sha256": "ce03679066984ed9bc02cb4c1133524eaeade10359ef2d6d759fceb7163d0e59"
             }
           ]
+        },
+        {
+          "entry": "sounds/ui_feedback",
+          "kind": "sound",
+          "variants": [
+            {
+              "id": "alternate",
+              "sha256": "37a2cb7aaca75ff3459572a18cbac71284860d6fa5035d354bb85fb399d53009"
+            },
+            {
+              "id": "base",
+              "sha256": "6772a9b485331ca4aa0e8d1da6338f8be2dd7cb2a4cce02ed319b5b6e11b22c1"
+            }
+          ]
+        },
+        {
+          "entry": "sounds/undead_horde",
+          "kind": "sound",
+          "variants": [
+            {
+              "id": "alternate",
+              "sha256": "04f026e685edf5f74e1dd5a4e5931128a4a426f121b12bed464ca0b35e342465"
+            },
+            {
+              "id": "base",
+              "sha256": "d8edd92e9129882cb8fbb0543c5e81b671d4356d02eb2c2344d2318719069180"
+            }
+          ]
         }
       ],
       "files": [
+        {
+          "path": "assets/arcane_cast/arcane_cast/alternate.wav",
+          "sha256": "26e64d99fd310f4f147ea928a8cb31a0bbfe0fc0e8d994c7a63d87dfce628e58"
+        },
+        {
+          "path": "assets/arcane_cast/arcane_cast/base.wav",
+          "sha256": "0b8a3e7827af773f2a3a088f408e3665babe5d4be5e722b8aec275c0fe335089"
+        },
+        {
+          "path": "assets/carbine_drill/carbine_drill/alternate.wav",
+          "sha256": "f5a1cec5f70ad0ae07e2916775ce20b33f414b715eb29c817858e296d56153cc"
+        },
+        {
+          "path": "assets/carbine_drill/carbine_drill/base.wav",
+          "sha256": "685c510349fd8ac81bb5eae4c518283bc31ec0b76e1d975fa79971065033bc89"
+        },
         {
           "path": "assets/claw_hit/claw_hit/alternate.wav",
           "sha256": "892e6573bd0ce34bc96fec12811f2759c917ae2f99a206d008f20120405b6469"
@@ -124,6 +364,14 @@
         {
           "path": "assets/energy/energy/base.wav",
           "sha256": "a5c4b847912c300c2b303005076727f9986a1b00416c99bd4494aa9d2b80ce5c"
+        },
+        {
+          "path": "assets/facility_alarm/facility_alarm/alternate.wav",
+          "sha256": "181e03972ca844c9d3a7f5da6df59c2f6152cb79130b675333734e8f701ec0f7"
+        },
+        {
+          "path": "assets/facility_alarm/facility_alarm/base.wav",
+          "sha256": "ddd8ee5101c12cc5915f7dd269755912e473612029d67dd6ef699efe4e769de6"
         },
         {
           "path": "assets/fire_loop/fire_loop/alternate.wav",
@@ -142,12 +390,100 @@
           "sha256": "0928ca994f4cf645b90a90a36fd289325f371833ae53540fcbbe703e4859ae3d"
         },
         {
+          "path": "assets/frag_blast/frag_blast/alternate.wav",
+          "sha256": "8e9c9c00ebaa27a248f802aabe8475db767fbde04e55d1bee99aeee5a69a3a10"
+        },
+        {
+          "path": "assets/frag_blast/frag_blast/base.wav",
+          "sha256": "300697320b984a4483792a24a75da5bff1ac0cfd4edc3546c3898c119fa60e4a"
+        },
+        {
           "path": "assets/griffin_call/griffin_call/alternate.wav",
           "sha256": "919788765f78dc1138f6abbe17210bae211e7793ff9d00d38d177661b0163822"
         },
         {
           "path": "assets/griffin_call/griffin_call/base.wav",
           "sha256": "e753644bbe65e787d032a2a943936c30f8d2bda32ac0ec2ce2bc11091fcf4f53"
+        },
+        {
+          "path": "assets/heavy_mace/heavy_mace/alternate.wav",
+          "sha256": "23245845f4161934cbe8c55fee00fcdfba853840876e4acaf2e69b1eff658aee"
+        },
+        {
+          "path": "assets/heavy_mace/heavy_mace/base.wav",
+          "sha256": "c01bd8c1e72d2a597579874395129ed2f9494ab5a8ecfcd1304eed6503cedb66"
+        },
+        {
+          "path": "assets/loot_pickup/loot_pickup/alternate.wav",
+          "sha256": "a967ccb972c600df24a904676bbd381303e224aa846d4eb3175bb74242b6b95e"
+        },
+        {
+          "path": "assets/loot_pickup/loot_pickup/base.wav",
+          "sha256": "67e04b294afb63b89cd480b5c317319db23d567af24df5cf5007108ed69cb17c"
+        },
+        {
+          "path": "assets/mech_servo/mech_servo/alternate.wav",
+          "sha256": "364fbe2bde42c797e18f968e06c3d4152518980762816677a4756622207bc78b"
+        },
+        {
+          "path": "assets/mech_servo/mech_servo/base.wav",
+          "sha256": "b519247e3e5a86b48d9586a584543a10d869e7ab475a418751980503604a88fa"
+        },
+        {
+          "path": "assets/medkit_use/medkit_use/alternate.wav",
+          "sha256": "8d142055e2acecbfd67c2a18c4f4d84d3016d48e7f133d50a80b2cac83c76114"
+        },
+        {
+          "path": "assets/medkit_use/medkit_use/base.wav",
+          "sha256": "d68b8fc4c6c9ed866ce1ba36ad8d3765462a09dda5e95db99ca7557a2e58b6dc"
+        },
+        {
+          "path": "assets/pump_shotgun/pump_shotgun/alternate.wav",
+          "sha256": "f0d132df7232b2a985caca6b175c5fe9508cb41cbb6a7095242f77ff5118b02f"
+        },
+        {
+          "path": "assets/pump_shotgun/pump_shotgun/base.wav",
+          "sha256": "8cba4a0e4ca80d6e15e7c79c6aaf21e179bf1604028c996f1930d55283ba5128"
+        },
+        {
+          "path": "assets/quest_reward/quest_reward/alternate.wav",
+          "sha256": "e840b2fdc4cf36f181d2ad8da3808c36560cbaea358eebb4aceaaa76cfe8c1d7"
+        },
+        {
+          "path": "assets/quest_reward/quest_reward/base.wav",
+          "sha256": "7fe98354543482979c8d3fe55fe48cd2795a3e8ee6685f6485fd4a13688ccabf"
+        },
+        {
+          "path": "assets/saferoom_latch/saferoom_latch/alternate.wav",
+          "sha256": "9e96dc755cd55bf46ce943e2d75b643855a43e5256cb6f60c6849f5219f023b1"
+        },
+        {
+          "path": "assets/saferoom_latch/saferoom_latch/base.wav",
+          "sha256": "d8ff3fd67ea3a18e67ca648429e4a3ef81de8661ec8d05abba9fced94db0fbb5"
+        },
+        {
+          "path": "assets/shelter_wind/shelter_wind/alternate.wav",
+          "sha256": "9d00f237daaf66797fd2240fe1b782df412e3f174087e118d1559b534760b6f2"
+        },
+        {
+          "path": "assets/shelter_wind/shelter_wind/base.wav",
+          "sha256": "93b716912cdeb630ad0e65cb6faeefaca538c90334abbba071b92e974e308dda"
+        },
+        {
+          "path": "assets/slime_bounce/slime_bounce/alternate.wav",
+          "sha256": "276a6048df5bff97750deed6f2faaa8866cb77f6fd53ced9ae2e38fbca1cf4bc"
+        },
+        {
+          "path": "assets/slime_bounce/slime_bounce/base.wav",
+          "sha256": "42c0eecd0c107d4b78ae9a70b2281f2d507d18028fef484284dbc32c57c07813"
+        },
+        {
+          "path": "assets/stalker_shriek/stalker_shriek/alternate.wav",
+          "sha256": "8b90099089160a7084a73c24fb97a3ae3150faa6185608aeacc6f811faed5069"
+        },
+        {
+          "path": "assets/stalker_shriek/stalker_shriek/base.wav",
+          "sha256": "a3683307765f9d3b5e7671bed356c44376eb5db0bc673328687c33eae93816f2"
         },
         {
           "path": "assets/storm/storm/alternate.wav",
@@ -164,6 +500,22 @@
         {
           "path": "assets/sword_slash/sword_slash/base.wav",
           "sha256": "ce03679066984ed9bc02cb4c1133524eaeade10359ef2d6d759fceb7163d0e59"
+        },
+        {
+          "path": "assets/ui_feedback/ui_feedback/alternate.wav",
+          "sha256": "37a2cb7aaca75ff3459572a18cbac71284860d6fa5035d354bb85fb399d53009"
+        },
+        {
+          "path": "assets/ui_feedback/ui_feedback/base.wav",
+          "sha256": "6772a9b485331ca4aa0e8d1da6338f8be2dd7cb2a4cce02ed319b5b6e11b22c1"
+        },
+        {
+          "path": "assets/undead_horde/undead_horde/alternate.wav",
+          "sha256": "04f026e685edf5f74e1dd5a4e5931128a4a426f121b12bed464ca0b35e342465"
+        },
+        {
+          "path": "assets/undead_horde/undead_horde/base.wav",
+          "sha256": "d8edd92e9129882cb8fbb0543c5e81b671d4356d02eb2c2344d2318719069180"
         }
       ]
     }

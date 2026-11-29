@@ -420,8 +420,8 @@ if (!(await exists(catalogPath))) {
   failures.push('Missing media/catalog/catalog.json');
 } else {
   const catalogEntries = JSON.parse(await readFile(catalogPath, 'utf8'));
-  if (catalogEntries.length !== 93) {
-    failures.push(`Expected 93 catalog entries, got ${catalogEntries.length}`);
+  if (catalogEntries.length !== 109) {
+    failures.push(`Expected 109 catalog entries, got ${catalogEntries.length}`);
   }
   const expectedDomainCounts = {
     model: 35,
@@ -429,7 +429,7 @@ if (!(await exists(catalogPath))) {
     vfx: 21,
     sprite: 16,
     tile: 5,
-    sound: 7,
+    sound: 23,
   };
   const versionQueryPattern = /\?v=[a-f0-9]{12}$/;
   const stripQuery = (href) => href.split('?')[0];
@@ -506,6 +506,9 @@ if (!(await exists(catalogPath))) {
         if (!catalogIds.has(usedId)) {
           failures.push(`Broken stdlib usedBy id ${usedId} in ${item.specifier}`);
         }
+      }
+      if (!Array.isArray(item.usedBy) || item.usedBy.length < 1) {
+        failures.push(`Uncovered stdlib module (usedBy.length === 0): ${item.specifier}`);
       }
     }
   }

@@ -1,0 +1,23 @@
+ashfox 1
+sound heavy_mace {
+  import "std/sound/combat/blunt" as blunt_kit;
+  import "std/sound/foley/cloth" as cloth_kit;
+
+  profile = impact;
+  duration = 0.78s;
+  seed = 8103;
+  space { preset = courtyard; mix = 16%; }
+
+  seq swing_smash {
+    start = 10ms;
+    step sleeve { voice = cloth_kit.fabric_rustle; at = 0ms; duration = 240ms; gain = 0.72; vary_gain = 90%..110%; }
+    step strap { voice = cloth_kit.leather_snap; at = 25ms; duration = 180ms; gain = 0.75; vary_pitch = -45cents..45cents; }
+    step swing { voice = blunt_kit.heavy_whoosh; at = 15ms; duration = 340ms; vary_gain = 90%..110%; }
+    step crush { voice = blunt_kit.oak_crush; at = 140ms; duration = 420ms; vary_pitch = -55cents..55cents; }
+    step thump { voice = blunt_kit.body_thump; at = 145ms; duration = 440ms; vary_pitch = -45cents..45cents; }
+  }
+
+  variants { base = 42; alternate = 43; }
+  playback = oneshot;
+  master { gain = 3.5db; target = -12lufs; peak = -1.5db; punch = 45%; warmth = 18%; air = 10%; glue = 15%; limit = true; }
+}

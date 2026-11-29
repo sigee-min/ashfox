@@ -1,0 +1,26 @@
+ashfox 1
+sound quest_reward {
+  import "std/sound/rpg/quest" as quest_kit;
+  import "std/sound/rpg/level_up" as lvl_kit;
+
+  profile = ui;
+  duration = 1.1s;
+  seed = 8110;
+  space { preset = stone_hall; mix = 20%; }
+
+  seq reward_cue {
+    start = 10ms;
+    step scroll { voice = quest_kit.parchment_snap; at = 0ms; duration = 180ms; vary_pitch = -45cents..45cents; }
+    step chime_a { voice = quest_kit.quest_bell; at = 60ms; duration = 200ms; pitch = 0cents; vary_pitch = -18cents..18cents; }
+    step chime_b { voice = lvl_kit.fanfare_chime; at = 160ms; duration = 200ms; pitch = 400cents; vary_pitch = -18cents..18cents; }
+    step chime_c { voice = lvl_kit.fanfare_chime; at = 260ms; duration = 220ms; pitch = 700cents; vary_pitch = -18cents..18cents; }
+    step crown { voice = lvl_kit.fanfare_overtone; at = 360ms; duration = 420ms; vary_pitch = -15cents..15cents; }
+    step quest_top { voice = quest_kit.quest_overtone; at = 370ms; duration = 380ms; gain = 0.65; vary_pitch = -15cents..15cents; }
+    step glint { voice = lvl_kit.fanfare_sparkle; at = 360ms; duration = 280ms; gain = 0.6; vary_pitch = -35cents..35cents; }
+    step pulse { voice = quest_kit.objective_pulse; at = 70ms; duration = 200ms; gain = 0.45; vary_pitch = -20cents..20cents; }
+  }
+
+  variants { base = 42; alternate = 43; }
+  playback = oneshot;
+  master { gain = 3db; target = -13lufs; peak = -1.5db; punch = 28%; warmth = 18%; air = 10%; glue = 18%; limit = true; }
+}

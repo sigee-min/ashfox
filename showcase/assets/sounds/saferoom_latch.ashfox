@@ -1,0 +1,24 @@
+ashfox 1
+sound saferoom_latch {
+  import "std/sound/foley/door" as door_kit;
+  import "std/sound/horror/stinger" as stinger_kit;
+
+  profile = foley;
+  duration = 1.35s;
+  seed = 8107;
+  space { preset = stone_hall; mix = 20%; }
+
+  seq barricade {
+    start = 10ms;
+    step knock { voice = door_kit.timber_knock; at = 0ms; duration = 220ms; vary_pitch = -40cents..40cents; }
+    step creak { voice = door_kit.hinge_creak; at = 140ms; duration = 500ms; vary_pitch = -45cents..45cents; }
+    step latch { voice = door_kit.latch_clack; at = 520ms; duration = 180ms; vary_pitch = -35cents..35cents; }
+    step bolt { voice = stinger_kit.saferoom_bolt_slam; at = 620ms; duration = 420ms; vary_pitch = -30cents..30cents; }
+    step horn { voice = stinger_kit.horde_alert_horn; at = 650ms; duration = 640ms; gain = 0.56; vary_pitch = -25cents..25cents; }
+    step spawn { voice = stinger_kit.special_spawn_cue; at = 700ms; duration = 560ms; gain = 0.42; vary_pitch = -35cents..35cents; }
+  }
+
+  variants { base = 42; alternate = 43; }
+  playback = oneshot;
+  master { gain = 3db; target = -13lufs; peak = -1.5db; punch = 35%; warmth = 18%; air = 10%; glue = 18%; limit = true; }
+}
