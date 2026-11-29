@@ -346,6 +346,18 @@ const longBridgeWeapon = `
 `;
 assert.equal(gateResult(makeBipedModel({ weaponBlock: longBridgeWeapon })).passed, false);
 
+// 5h. Brief off-grid keyframe strike (0.06s in 1.0s clip) still caught via keyframe sampling
+const briefStrikeMotion = `
+  motion pierce_test for biped.BipedRig {
+    duration = 1.0s; fps = 30; loop = once; rest_relative = true;
+    track right_arm.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.06s = (0deg, 0deg, -70deg) linear; key 0.12s = (0deg, 0deg, 0deg) linear; key 1.0s = (0deg, 0deg, 0deg) linear; }
+  }
+`;
+assert.equal(
+  gateResult(makeBipedModel({ weaponBlock: longSword, motionBlock: briefStrikeMotion })).passed,
+  false,
+);
+
 // 6. All armed showcase models pass handheld_grip_alignment
 const showcaseTargets = [
   'chibi_ranger',

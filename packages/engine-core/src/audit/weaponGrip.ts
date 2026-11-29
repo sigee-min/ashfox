@@ -322,6 +322,18 @@ const worstPoseClearanceViolation = (
   return null;
 };
 
+const collectClipSampleTimes = (clip: AnimationClip): readonly number[] => {
+  const times = new Set<number>();
+  const steps = Math.min(24, Math.max(MOTION_SAMPLE_STEPS, Math.ceil(clip.durationSeconds * 12)));
+  for (let i = 0; i <= steps; i += 1) times.add((i / steps) * clip.durationSeconds);
+  for (const ch of Object.values(clip.channels)) {
+    for (const k of ch.keys) {
+      if (k.timeSeconds >= 0 && k.timeSeconds <= clip.durationSeconds) times.add(k.timeSeconds);
+    }
+  }
+  return [...times].sort((a, b) => a - b);
+};
+
 const checkWeaponBodyClearance = (
   model: CompiledModel,
   sockets: readonly HandheldSocket[],
@@ -346,8 +358,7 @@ const checkWeaponBodyClearance = (
   if (restHit) return restHit;
   for (const clip of Object.values(model.animations)) {
     const chMap = buildChannelLookup(clip);
-    for (let i = 0; i <= MOTION_SAMPLE_STEPS; i += 1) {
-      const t = (i / MOTION_SAMPLE_STEPS) * clip.durationSeconds;
+    for (const t of collectClipSampleTimes(clip)) {
       const posed = poseBonesAt(model.scene.nodes, chMap, t);
       const hit = worstPoseClearanceViolation(
         `${clip.name}@${t.toFixed(2)}s`,
