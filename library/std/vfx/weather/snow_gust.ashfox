@@ -16,8 +16,8 @@ module snow_gust {
 
   export palette AshFlurry {
     core = #fff5eb;
-    mid = #bfa38a;
-    edge = #695446;
+    mid = #cf9363;
+    edge = #694c38;
     smoke = #302926;
   }
 

@@ -22,7 +22,7 @@ module arcane {
 
   export palette StarlightGold {
     core = #fff8db;
-    mid = #f2cf66;
+    mid = #edc247;
     edge = #9c6b27;
     smoke = #362e29;
   }

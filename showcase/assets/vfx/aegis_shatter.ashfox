@@ -1,0 +1,30 @@
+ashfox 1
+vfx aegis_shatter {
+  import "std/vfx/shield/hex_ripple" as hex;
+  import "std/vfx/shield/shield_break" as brk;
+
+  duration = 0.75s;
+  fps = 30;
+  loop = once;
+  palette = hex.AegisCyan;
+
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+  preview peak { time = 0.26s; background = dark; azimuth = 35; elevation = 24; width = 640; height = 480; }
+
+  element hex_dome : hex.hex_dome {
+    at = 0s..0.46s;
+  }
+
+  element impact_ripple : hex.impact_ripple {
+    at = 0.04s..0.48s;
+  }
+
+  element collapse_ring : brk.collapse_ring {
+    at = 0.18s..0.64s;
+  }
+
+  emitter hex_shards : brk.hex_shards {
+    at = 0.16s..0.52s;
+    count = 32;
+  }
+}

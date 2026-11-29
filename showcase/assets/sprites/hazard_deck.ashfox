@@ -1,0 +1,51 @@
+ashfox 1
+sprite hazard_deck {
+  import "std/sprite/tile/platform" as plat;
+
+  profile = tile;
+  canvas = (32px, 32px);
+  palette {
+    brass_hi = #ffe494;
+    brass_lo = #8c6322;
+  }
+
+  fill brick_wall {
+    material = plat.clay_brick;
+    pattern brick { width = 16px; height = 8px; mortar = 1px; stagger = 8px; seed = 29; mortar_material = plat.brick_mortar; }
+    grain clustered { amount = 1; seed = 17; }
+  }
+  pattern deck_band {
+    material = plat.hazard_charcoal;
+    pattern stripe { axis = y; period = 16px; width = 4px; offset = -4px; to_material = plat.hazard_charcoal; }
+    clip = canvas;
+  }
+  pattern rust_wear {
+    material = plat.clay_brick;
+    pattern blotch { scale = 5px; density = 0.22; seed = 61; to_material = plat.loam_earth; }
+    clip = canvas;
+  }
+  rect caution_strip_top {
+    x = 0px; y = 5px; width = 32px; height = 2px;
+    material = plat.hazard_amber;
+    shade { form = flat; light = top_left; contrast = 1; }
+    pattern stripe { axis = diag_pos; period = 4px; width = 2px; to_material = plat.hazard_charcoal; }
+  }
+  rect caution_strip_bot {
+    x = 0px; y = 21px; width = 32px; height = 2px;
+    material = plat.hazard_amber;
+    shade { form = flat; light = top_left; contrast = 1; }
+    pattern stripe { axis = diag_pos; period = 4px; width = 2px; to_material = plat.hazard_charcoal; }
+  }
+  stamp rivet_l {
+    stamp = plat.rivet_stud;
+    at = (6px, 10px);
+    flip = none;
+    colors { h = brass_hi; s = brass_lo; }
+  }
+  stamp rivet_r {
+    stamp = plat.rivet_stud;
+    at = (22px, 26px);
+    flip = none;
+    colors { h = brass_hi; s = brass_lo; }
+  }
+}

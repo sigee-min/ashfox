@@ -1,0 +1,65 @@
+ashfox 1
+sprite crit_callout {
+  import "std/sprite/ui/hit_indicator" as hit;
+  import "std/sprite/ui/damage_font" as dmg;
+
+  profile = icon;
+  canvas = (32px, 32px);
+  palette {
+    spark_hi = #fff9cc;
+    spark_core = #ffcf4d;
+    dot_rim = #e34252;
+    dot_core = #ffffff;
+  }
+
+  ellipse crest_backing {
+    cx = 15.5px; cy = 16px; rx = 11.5px; ry = 10.5px;
+    material = hit.indicator_slate;
+    shade { form = bevel; light = top_left; contrast = 2; axis = [(5px, 6px), (26px, 26px)]; }
+    grain clustered { amount = 1; seed = 9; }
+  }
+  part arc_crown {
+    mask = hit.damage_arc_top;
+    material = hit.crit_amber;
+    at = (9px, 6px);
+    shade { form = bevel; light = top_left; contrast = 2; specular = 1; axis = [(0px, 0px), (13px, 4px)]; }
+  }
+  part slash_tl {
+    mask = hit.hit_tick_diag;
+    material = hit.damage_crimson;
+    at = (5px, 6px);
+    shade { form = bevel; light = top_left; contrast = 2; axis = [(0px, 0px), (5px, 5px)]; }
+  }
+  part slash_tr {
+    mask = hit.hit_tick_diag;
+    material = hit.damage_crimson;
+    at = (21px, 6px);
+    mirror = x;
+    shade { form = bevel; light = top_left; contrast = 2; axis = [(0px, 0px), (5px, 5px)]; }
+  }
+  part digit_tens {
+    mask = dmg.digit_9;
+    material = dmg.digit_crit;
+    at = (10px, 13px);
+    shade { form = bevel; light = top_left; contrast = 2; specular = 1; axis = [(0px, 0px), (4px, 6px)]; }
+  }
+  part digit_ones {
+    mask = dmg.digit_5;
+    material = dmg.digit_crit;
+    at = (17px, 13px);
+    shade { form = bevel; light = top_left; contrast = 2; specular = 1; axis = [(0px, 0px), (4px, 6px)]; }
+  }
+  stamp spark_top {
+    stamp = hit.armor_spark;
+    at = (14px, 7px);
+    flip = none;
+    colors { h = spark_hi; c = spark_core; }
+  }
+  stamp center_flare {
+    stamp = hit.hit_center_dot;
+    at = (14px, 22px);
+    flip = none;
+    colors { o = dot_rim; c = dot_core; }
+  }
+  outline edge { mode = sel_out; strength = 2; inner_rim = true; }
+}

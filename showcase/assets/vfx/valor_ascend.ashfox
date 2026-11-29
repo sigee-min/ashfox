@@ -1,0 +1,33 @@
+ashfox 1
+vfx valor_ascend {
+  import "std/vfx/magic/buff_aura" as buff;
+  import "std/vfx/rpg/level_up" as lvl;
+
+  duration = 1.00s;
+  fps = 30;
+  loop = once;
+  palette = buff.ValorGold;
+
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+  preview peak { time = 0.34s; background = dark; azimuth = 32; elevation = 22; width = 640; height = 480; }
+
+  element valor_ring : buff.aura_ring {
+    at = 0s..0.90s;
+    scale = 0.35 -> 1.12 ease_out -> 0;
+    alpha = 0.4 -> 0.95 -> 0;
+  }
+
+  element ascend_pillar : lvl.pillar_beam {
+    at = 0.04s..0.88s;
+  }
+
+  emitter orbit_sparks : buff.orbit_sparks {
+    at = 0.04s..0.68s;
+    count = 16;
+  }
+
+  emitter rising_sparks : lvl.rising_sparks {
+    at = 0.06s..0.70s;
+    count = 20;
+  }
+}

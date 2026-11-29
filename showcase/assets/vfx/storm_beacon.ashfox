@@ -1,0 +1,32 @@
+ashfox 1
+vfx storm_beacon {
+  import "std/vfx/weather/flashlight_cone" as fl;
+  import "std/vfx/weather/rain_sheet" as rain;
+
+  duration = 1.00s;
+  fps = 24;
+  loop = loop;
+  palette = rain.StormRain;
+
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+  preview peak { time = 0.45s; background = dark; azimuth = 38; elevation = 20; width = 640; height = 480; }
+
+  element rain_veil : rain.rain_veil {
+    at = 0s..1.00s;
+  }
+
+  element light_cone : fl.light_cone {
+    at = 0s..1.00s;
+    position = (0u, 10u, -8u);
+  }
+
+  emitter raindrops : rain.raindrops {
+    at = 0s..0.75s;
+    count = 32;
+  }
+
+  emitter dust_motes : fl.dust_motes {
+    at = 0.04s..0.75s;
+    count = 14;
+  }
+}

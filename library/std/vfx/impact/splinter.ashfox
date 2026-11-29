@@ -16,8 +16,8 @@ module splinter {
 
   export palette StoneChips {
     core = #f2f4f7;
-    mid = #8c96a3;
-    edge = #4b525c;
+    mid = #698ec2;
+    edge = #39485e;
     smoke = #2d3138;
   }
 

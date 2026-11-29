@@ -1,0 +1,31 @@
+ashfox 1
+vfx caustic_rupture {
+  import "std/vfx/hazard/caustic_pool" as caustic;
+  import "std/vfx/impact/ichor" as ichor;
+
+  duration = 0.95s;
+  fps = 30;
+  loop = once;
+  palette = caustic.AcidCaustic;
+
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+  preview peak { time = 0.26s; background = dark; azimuth = 35; elevation = 28; width = 640; height = 480; }
+
+  element acid_pool : caustic.acid_pool {
+    at = 0s..0.86s;
+  }
+
+  element bile_plume : caustic.bile_plume {
+    at = 0.02s..0.52s;
+  }
+
+  emitter caustic_bubbles : caustic.caustic_bubbles {
+    at = 0.04s..0.68s;
+    count = 20;
+  }
+
+  emitter acid_droplets : ichor.droplets {
+    at = 0.02s..0.42s;
+    count = 26;
+  }
+}

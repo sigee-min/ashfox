@@ -16,8 +16,8 @@ module shell_eject {
 
   export palette SteelShell {
     core = #f2f8ff;
-    mid = #8ca3ba;
-    edge = #425263;
+    mid = #649ad1;
+    edge = #364b63;
     smoke = #2d333b;
   }
 
