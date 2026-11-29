@@ -62,7 +62,16 @@ export const evaluateAssetQuality = (
   const telemetryAvailable = input.telemetry !== undefined;
   const telemetry = summarizeTelemetry(input.telemetry, input.model.forward);
   const craft = evaluateCraftFloor(profile, input.model, scene);
-  const hardGates = evaluateHardGates(profile, scene, raster, telemetry, telemetryAvailable, craft);
+  const hardGates = evaluateHardGates(
+    profile,
+    scene,
+    raster,
+    telemetry,
+    telemetryAvailable,
+    craft,
+    input.model,
+    input.telemetry,
+  );
   const singleCubeBlock = profile === 'block' && scene.obbs.length === 1;
   const form = evaluateFormPillar(profile, scene, anatomy, craft);
   const texture = evaluateTexturePillar(

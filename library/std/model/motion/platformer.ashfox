@@ -63,9 +63,9 @@ module platformer {
       key 0.5s = (0deg, 0deg, 0deg) smooth;
     }
     track left_arm.rotation {
-      key 0s = (45deg, 0deg, -14deg) ease_out;
-      key 0.25s = (65deg, 0deg, -8deg) smooth;
-      key 0.5s = (60deg, 0deg, -28deg) ease_out;
+      key 0s = (52deg, 0deg, -8deg) ease_out;
+      key 0.25s = (65deg, 0deg, -6deg) smooth;
+      key 0.5s = (58deg, 0deg, -10deg) ease_out;
     }
     track right_arm.rotation {
       key 0s = (45deg, 0deg, 14deg) ease_out;
@@ -348,9 +348,9 @@ module platformer {
       key 0.5s = (0deg, 0deg, 0deg) smooth;
     }
     track left_arm.rotation {
-      key 0s = (45deg, 0deg, -14deg) ease_out;
-      key 0.25s = (65deg, 0deg, -8deg) smooth;
-      key 0.5s = (60deg, 0deg, -28deg) ease_out;
+      key 0s = (52deg, 0deg, -8deg) ease_out;
+      key 0.25s = (65deg, 0deg, -6deg) smooth;
+      key 0.5s = (58deg, 0deg, -10deg) ease_out;
     }
     track right_arm.rotation {
       key 0s = (45deg, 0deg, 14deg) ease_out;

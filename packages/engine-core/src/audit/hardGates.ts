@@ -7,6 +7,7 @@ import type { AuditSceneGeometry } from './geometry';
 import type { AuditRasterStats } from './rasterStats';
 import { findOverhangingExpressionPlanes } from './anatomy';
 import { findBuriedCubes, findFloatingComponents } from './silhouette';
+import { evaluateHandheldGripGate } from './weaponGrip';
 
 export interface TelemetrySummary {
   readonly chartCount: number;
@@ -273,10 +274,13 @@ export const evaluateHardGates = (
   telemetry: TelemetrySummary,
   telemetryAvailable: boolean,
   craft?: CraftFloorReport,
+  model?: CompiledModel,
+  rawTelemetry?: AssetAuthoringTelemetry,
 ): readonly AuditGateResult[] => {
   const cleanNoise = raster.isolatedNoiseRate <= 0.2 && raster.checkerRate <= 0.18;
   return [
     ...spatialGates(scene),
+    evaluateHandheldGripGate(model, scene, rawTelemetry),
     {
       id: 'texture_coverage_complete',
       passed: raster.allFacesCovered,

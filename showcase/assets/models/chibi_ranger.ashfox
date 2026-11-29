@@ -108,7 +108,7 @@ model chibi_ranger {
     bind bone left_leg to skeleton.left_leg;
     bind bone right_leg to skeleton.right_leg;
     bind socket hair_mount to bone head { frame { origin = (0u, 10u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
-    bind socket bow_hand to bone left_arm { frame { origin = (-1u, -4u, -1u); x = (0,1,0); y = (-1,0,0); z = (0,0,1); } }
+    bind socket bow_hand to bone left_arm { frame { origin = (-1u, -4.5u, -1.5u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
     geometry {
       bone root {
         bone pelvis {
@@ -150,21 +150,66 @@ model chibi_ranger {
     track pelvis.position { key 0s = (0u, 0u, 0u) smooth; key 1.0s = (0u, -0.5u, 0u) ease_in_out; key 2.0s = (0u, 0u, 0u) smooth; }
     track torso.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.0s = (3deg, -4deg, 0deg) ease_in_out; key 2.0s = (0deg, 0deg, 0deg) smooth; }
     track head.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.0s = (-3deg, 6deg, 0deg) ease_in_out; key 2.0s = (0deg, 0deg, 0deg) smooth; }
-    track left_arm.rotation { key 0s = (16deg, 8deg, -6deg) smooth; key 1.0s = (20deg, 10deg, -8deg) ease_in_out; key 2.0s = (16deg, 8deg, -6deg) smooth; }
-    track right_arm.rotation { key 0s = (-6deg, 0deg, 6deg) smooth; key 1.0s = (4deg, 0deg, 8deg) ease_in_out; key 2.0s = (-6deg, 0deg, 6deg) smooth; }
+    track left_arm.rotation { key 0s = (72deg, 0deg, 6deg) smooth; key 1.0s = (76deg, 0deg, 8deg) ease_in_out; key 2.0s = (72deg, 0deg, 6deg) smooth; }
+    track right_arm.rotation { key 0s = (34deg, -12deg, -10deg) smooth; key 1.0s = (40deg, -14deg, -12deg) ease_in_out; key 2.0s = (34deg, -12deg, -10deg) smooth; }
     expression face_eyes { at 0s = neutral; at 1.2s..1.35s = blink; at 1.5s..1.9s = happy; }
     expression face_mouth { at 0s = neutral; at 1.5s..1.9s = happy; }
     cue 0.5s sound "footstep_light" at foot_l;
   }
 
+  motion jump_rise for chibi.ChibiRig {
+    duration = 0.45s; fps = 30; loop = hold_on_last_frame; rest_relative = true;
+    track pelvis.position { key 0s = (0u, -1.5u, 0u) ease_out; key 0.12s = (0u, 1.5u, 0u) ease_out; key 0.45s = (0u, 2.2u, 0u) smooth; }
+    track torso.rotation { key 0s = (-12deg, 0deg, 0deg) ease_out; key 0.15s = (6deg, 0deg, 0deg) ease_out; key 0.45s = (-4deg, 0deg, 0deg) smooth; }
+    track head.rotation { key 0s = (8deg, 0deg, 0deg) ease_out; key 0.2s = (-8deg, 0deg, 0deg) smooth; key 0.45s = (0deg, 0deg, 0deg) smooth; }
+    track left_arm.rotation { key 0s = (52deg, 0deg, 6deg) ease_out; key 0.18s = (78deg, 0deg, 10deg) ease_out; key 0.45s = (72deg, 0deg, 8deg) smooth; }
+    track right_arm.rotation { key 0s = (-25deg, 0deg, 10deg) ease_out; key 0.18s = (135deg, 0deg, 18deg) ease_out; key 0.45s = (120deg, 0deg, 16deg) smooth; }
+    track left_leg.rotation { key 0s = (32deg, 0deg, 0deg) ease_out; key 0.15s = (-18deg, 0deg, 0deg) ease_out; key 0.45s = (35deg, 0deg, 0deg) smooth; }
+    track right_leg.rotation { key 0s = (32deg, 0deg, 0deg) ease_out; key 0.15s = (-24deg, 0deg, 0deg) ease_out; key 0.45s = (-15deg, 0deg, 0deg) smooth; }
+  }
+
+  motion fall_loop for chibi.ChibiRig {
+    duration = 0.8s; fps = 24; loop = loop; rest_relative = true;
+    track pelvis.position { key 0s = (0u, 0u, 0u) catmullrom; key 0.4s = (0u, 0.5u, 0u) catmullrom; key 0.8s = (0u, 0u, 0u) catmullrom; }
+    track torso.rotation { key 0s = (8deg, 0deg, -3deg) catmullrom; key 0.4s = (12deg, 0deg, 3deg) catmullrom; key 0.8s = (8deg, 0deg, -3deg) catmullrom; }
+    track head.rotation { key 0s = (-12deg, 0deg, 0deg) catmullrom; key 0.4s = (-16deg, 0deg, 0deg) catmullrom; key 0.8s = (-12deg, 0deg, 0deg) catmullrom; }
+    track left_arm.rotation { key 0s = (52deg, 18deg, 0deg) catmullrom; key 0.4s = (60deg, 22deg, 0deg) catmullrom; key 0.8s = (52deg, 18deg, 0deg) catmullrom; }
+    track right_arm.rotation { key 0s = (45deg, 0deg, 130deg) catmullrom; key 0.4s = (30deg, 0deg, 110deg) catmullrom; key 0.8s = (45deg, 0deg, 130deg) catmullrom; }
+    track left_leg.rotation { key 0s = (28deg, 0deg, -6deg) catmullrom; key 0.4s = (-14deg, 0deg, -6deg) catmullrom; key 0.8s = (28deg, 0deg, -6deg) catmullrom; }
+    track right_leg.rotation { key 0s = (-14deg, 0deg, 6deg) catmullrom; key 0.4s = (28deg, 0deg, 6deg) catmullrom; key 0.8s = (-14deg, 0deg, 6deg) catmullrom; }
+  }
+
+  motion land_squash for chibi.ChibiRig {
+    duration = 0.4s; fps = 30; loop = once; rest_relative = true;
+    track pelvis.position { key 0s = (0u, 0u, 0u) snap; key 0.1s = (0u, -2.2u, 0u) ease_out; key 0.28s = (0u, 0.4u, 0u) smooth; key 0.4s = (0u, 0u, 0u) smooth; }
+    track pelvis.scale { key 0s = (1, 1, 1) snap; key 0.1s = (1.18, 0.78, 1.18) ease_out; key 0.28s = (0.96, 1.06, 0.96) smooth; key 0.4s = (1, 1, 1) smooth; }
+    track torso.rotation { key 0s = (0deg, 0deg, 0deg) snap; key 0.1s = (-22deg, 0deg, 0deg) ease_out; key 0.4s = (0deg, 0deg, 0deg) smooth; }
+    track head.rotation { key 0s = (0deg, 0deg, 0deg) snap; key 0.12s = (14deg, 0deg, 0deg) ease_out; key 0.4s = (0deg, 0deg, 0deg) smooth; }
+    track left_arm.rotation { key 0s = (52deg, 0deg, 6deg) snap; key 0.1s = (36deg, 0deg, 10deg) ease_out; key 0.4s = (52deg, 0deg, 6deg) smooth; }
+    track right_arm.rotation { key 0s = (0deg, 0deg, 0deg) snap; key 0.1s = (25deg, 0deg, 34deg) ease_out; key 0.4s = (0deg, 0deg, 0deg) smooth; }
+    track left_leg.rotation { key 0s = (0deg, 0deg, 0deg) snap; key 0.1s = (24deg, 0deg, -8deg) ease_out; key 0.4s = (0deg, 0deg, 0deg) smooth; }
+    track right_leg.rotation { key 0s = (0deg, 0deg, 0deg) snap; key 0.1s = (24deg, 0deg, 8deg) ease_out; key 0.4s = (0deg, 0deg, 0deg) smooth; }
+  }
+
+  motion ladder_climb for chibi.ChibiRig {
+    duration = 0.8s; fps = 24; loop = loop; rest_relative = true;
+    track pelvis.position { key 0s = (0u, 0u, 0.5u) catmullrom; key 0.2s = (0u, 0.8u, 0.5u) catmullrom; key 0.4s = (0u, 0u, 0.5u) catmullrom; key 0.6s = (0u, 0.8u, 0.5u) catmullrom; key 0.8s = (0u, 0u, 0.5u) catmullrom; }
+    track torso.rotation { key 0s = (-8deg, -6deg, 2deg) catmullrom; key 0.4s = (-8deg, 6deg, -2deg) catmullrom; key 0.8s = (-8deg, -6deg, 2deg) catmullrom; }
+    track head.rotation { key 0s = (14deg, 0deg, 0deg) linear; key 0.8s = (14deg, 0deg, 0deg) linear; }
+    track left_arm.rotation { key 0s = (78deg, 0deg, 8deg) catmullrom; key 0.4s = (52deg, 0deg, 8deg) catmullrom; key 0.8s = (78deg, 0deg, 8deg) catmullrom; }
+    track right_arm.rotation { key 0s = (55deg, 0deg, 8deg) catmullrom; key 0.4s = (145deg, 0deg, 8deg) catmullrom; key 0.8s = (55deg, 0deg, 8deg) catmullrom; }
+    track left_leg.rotation { key 0s = (50deg, 0deg, -4deg) catmullrom; key 0.4s = (8deg, 0deg, -4deg) catmullrom; key 0.8s = (50deg, 0deg, -4deg) catmullrom; }
+    track right_leg.rotation { key 0s = (8deg, 0deg, 4deg) catmullrom; key 0.4s = (50deg, 0deg, 4deg) catmullrom; key 0.8s = (8deg, 0deg, 4deg) catmullrom; }
+  }
+
   settings { density = 16; forward = north; profile = creature; }
   skeleton = chibi.ChibiSkeleton;
-  motions = [idle, plat.jump_rise, plat.double_jump, plat.fall_loop, plat.land_squash, plat.ladder_climb];
+  motions = [idle, jump_rise, plat.double_jump, fall_loop, land_squash, ladder_climb];
   use RangerBody as ranger { skeleton = chibi.ChibiRig; skin = ranger_skin; eyes = chibi_face.chibi_eyes_bright; mouth = chibi_face.chibi_mouth_warm; }
   use hair.PonytailHair as ponytail { skin = hair_skin; }
   use bow.ShortBow as short_bow { skin = bow_skin; }
   connect ranger.hair_mount -> ponytail.mount;
   connect ranger.bow_hand -> short_bow.grip;
 
-  anchor arrow_muzzle : combat_hook.ProjectileMuzzle { bone = left_arm; at = (-1u, -5u, -3u); projectile_id = "ashfox:oak_arrow"; speed = 34.0; sfx = "ashfox:bow_twang"; }
+  anchor arrow_muzzle : combat_hook.ProjectileMuzzle { bone = left_arm; at = (-1u, -4.5u, -3u); projectile_id = "ashfox:oak_arrow"; speed = 34.0; sfx = "ashfox:bow_twang"; }
 }

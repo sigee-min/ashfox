@@ -95,7 +95,7 @@ model goblin_sapper {
     bind bone left_leg to skeleton.left_leg;
     bind bone right_leg to skeleton.right_leg;
     bind socket head_mount to bone head { frame { origin = (0u, -1u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
-    bind socket bomb_hand to bone weapon { frame { origin = (1u, -2u, -1u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    bind socket bomb_hand to bone weapon { frame { origin = (0.5u, -0.5u, 0.5u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
     geometry {
       bone root {
         bone pelvis {
@@ -138,11 +138,11 @@ model goblin_sapper {
     bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
     geometry {
       bone root {
-        cylinder shell { origin = (0u, 0u, 0u); radius = 2u; radius_top = 2u; height = 4u; sides = 8; axis = y; surface = skin.casing; }
-        cube timer_box { origin = (-1u, 1u, -2.5u); size = (2u, 2u, 1u); surface = skin.timer; }
-        cylinder cap { origin = (0u, 4u, 0u); radius = 2u; radius_top = 2u; height = 1u; sides = 8; axis = y; surface = skin.endcap; }
-        cube beacon { origin = (-0.5u, 5u, -0.5u); size = (1u, 1u, 1u); surface = skin.beacon; }
-        cube fuse_cord { origin = (0.5u, 5u, -0.5u); size = (1u, 2u, 1u); surface = skin.fuse; }
+        cylinder shell { origin = (0u, -2u, 0u); radius = 2u; radius_top = 2u; height = 4u; sides = 8; axis = y; surface = skin.casing; }
+        cube timer_box { origin = (-1u, -1u, -2.5u); size = (2u, 2u, 1u); surface = skin.timer; }
+        cylinder cap { origin = (0u, 2u, 0u); radius = 2u; radius_top = 2u; height = 1u; sides = 8; axis = y; surface = skin.endcap; }
+        cube beacon { origin = (-0.5u, 3u, -0.5u); size = (1u, 1u, 1u); surface = skin.beacon; }
+        cube fuse_cord { origin = (0.5u, 3u, -0.5u); size = (1u, 2u, 1u); surface = skin.fuse; }
       }
     }
   }

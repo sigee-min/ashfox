@@ -153,8 +153,8 @@ model knight_paladin {
     bind socket paul_r to bone torso { frame { origin = (4.5u, 8u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
     bind socket boot_l to bone left_leg { frame { origin = (0u, -2u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
     bind socket boot_r to bone right_leg { frame { origin = (0u, -2u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
-    bind socket off_hand to bone left_arm { frame { origin = (-3u, -9u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
-    bind socket main_hand to bone weapon { frame { origin = (1u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    bind socket off_hand to bone left_arm { frame { origin = (-2.5u, -9u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    bind socket main_hand to bone weapon { frame { origin = (2.5u, 0.5u, -1.5u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
     geometry {
       bone root {
         bone pelvis {
@@ -195,7 +195,7 @@ model knight_paladin {
   component PaladinShield {
     requires socket mount: shield.OffHandSocket; requires surface skin: shield.ShieldSurface; requires surface gem: crystal.CrystalSurface;
     bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
-    geometry { bone root { cube board { origin = (-1.5u, -3u, -4u); size = (2u, 8u, 8u); surface = skin.face; } taper lower_tip { origin = (-1.5u, -7u, -4u); size = (2u, 4u, 8u); top_scale = (1.0, 0.35); axis = y; surface = skin.tip; } cube rim_front { origin = (-1.5u, -3u, -5u); size = (2u, 8u, 1u); surface = skin.rim; } cube boss_plate { origin = (-2u, 0u, -1.5u); size = (1u, 3u, 3u); surface = skin.boss; } cube grip_bar { origin = (0.5u, -1u, -1u); size = (1u, 4u, 2u); surface = skin.grip; } taper boss_gem { origin = (-2.8u, 0u, -1u); size = (2u, 2u, 2u); top_scale = (0.5, 0.5); axis = x; surface = gem.facet; } } }
+    geometry { bone root { cube board { origin = (-2.5u, -3u, -4u); size = (2u, 8u, 8u); surface = skin.face; } taper lower_tip { origin = (-2.5u, -7u, -4u); size = (2u, 4u, 8u); top_scale = (1.0, 0.35); axis = y; surface = skin.tip; } cube rim_front { origin = (-2.5u, -3u, -5u); size = (2u, 8u, 1u); surface = skin.rim; } cube boss_plate { origin = (-3u, 0u, -1.5u); size = (1u, 3u, 3u); surface = skin.boss; } cube grip_bar { origin = (-0.5u, -1u, -1u); size = (1u, 4u, 2u); surface = skin.grip; } taper boss_gem { origin = (-3.8u, 0u, -1u); size = (2u, 2u, 2u); top_scale = (0.5, 0.5); axis = x; surface = gem.facet; } } }
   }
 
   motion idle for biped.BipedRig {
@@ -203,8 +203,9 @@ model knight_paladin {
     track pelvis.position { key 0s = (0u, 0u, 0u) smooth; key 1.2s = (0u, -0.5u, 0u) ease_in_out; key 2.4s = (0u, 0u, 0u) smooth; }
     track torso.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.2s = (3deg, -3deg, 0deg) ease_in_out; key 2.4s = (0deg, 0deg, 0deg) smooth; }
     track head.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.2s = (-2deg, 5deg, 0deg) ease_in_out; key 2.4s = (0deg, 0deg, 0deg) smooth; }
-    track right_arm.rotation { key 0s = (12deg, 0deg, 4deg) smooth; key 1.2s = (16deg, 0deg, 6deg) ease_in_out; key 2.4s = (12deg, 0deg, 4deg) smooth; }
-    track left_arm.rotation { key 0s = (18deg, 10deg, -6deg) smooth; key 1.2s = (22deg, 12deg, -8deg) ease_in_out; key 2.4s = (18deg, 10deg, -6deg) smooth; }
+    track right_arm.rotation { key 0s = (16deg, 0deg, 8deg) smooth; key 1.2s = (20deg, 0deg, 10deg) ease_in_out; key 2.4s = (16deg, 0deg, 8deg) smooth; }
+    track weapon.rotation { key 0s = (-32deg, 0deg, 0deg) smooth; key 1.2s = (-34deg, 0deg, 0deg) ease_in_out; key 2.4s = (-32deg, 0deg, 0deg) smooth; }
+    track left_arm.rotation { key 0s = (20deg, 10deg, -8deg) smooth; key 1.2s = (24deg, 12deg, -10deg) ease_in_out; key 2.4s = (20deg, 10deg, -8deg) smooth; }
     expression face { at 0s = neutral; at 1.5s..1.65s = blink; at 1.9s..2.3s = fierce; }
     cue 0.4s vfx "holy_aura" at weapon_tip;
   }

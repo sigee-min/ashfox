@@ -61,6 +61,93 @@ const hasCrossSeparatingAxis = (
   return false;
 };
 
+const axisOverlapDepth = (
+  a: AuditObb,
+  b: AuditObb,
+  dx: number,
+  dy: number,
+  dz: number,
+  ax: number,
+  ay: number,
+  az: number,
+): number | null => {
+  const lenSq = ax * ax + ay * ay + az * az;
+  if (lenSq < 1e-12) return null;
+  const invLen = 1 / Math.sqrt(lenSq);
+  const nx = ax * invLen;
+  const ny = ay * invLen;
+  const nz = az * invLen;
+  const ra = obbRadiusScalar(a, nx, ny, nz, 0);
+  const rb = obbRadiusScalar(b, nx, ny, nz, 0);
+  return ra + rb - Math.abs(dx * nx + dy * ny + dz * nz);
+};
+
+const minAxisOverlap = (
+  a: AuditObb,
+  b: AuditObb,
+  dx: number,
+  dy: number,
+  dz: number,
+  ax: number,
+  ay: number,
+  az: number,
+  best: number,
+): number => {
+  const depth = axisOverlapDepth(a, b, dx, dy, dz, ax, ay, az);
+  if (depth === null) return best;
+  return depth < best ? depth : best;
+};
+
+const minPrimaryOverlap = (
+  a: AuditObb,
+  b: AuditObb,
+  dx: number,
+  dy: number,
+  dz: number,
+): number => {
+  let best = Infinity;
+  for (let i = 0; i < 3; i += 1) {
+    const ua = obbAxisVec(a, i);
+    best = minAxisOverlap(a, b, dx, dy, dz, ua[0], ua[1], ua[2], best);
+    if (best <= 0) return 0;
+    const ub = obbAxisVec(b, i);
+    best = minAxisOverlap(a, b, dx, dy, dz, ub[0], ub[1], ub[2], best);
+    if (best <= 0) return 0;
+  }
+  return best;
+};
+
+/** Exact 15-axis SAT penetration depth between two OBBs in world units (0 when separated). */
+export const obbPenetrationDepth = (a: AuditObb, b: AuditObb): number => {
+  const dx = b.center[0] - a.center[0];
+  const dy = b.center[1] - a.center[1];
+  const dz = b.center[2] - a.center[2];
+  const maxR =
+    Math.hypot(a.half[0], a.half[1], a.half[2]) + Math.hypot(b.half[0], b.half[1], b.half[2]);
+  if (dx * dx + dy * dy + dz * dz >= maxR * maxR) return 0;
+  let minOverlap = minPrimaryOverlap(a, b, dx, dy, dz);
+  if (minOverlap <= 0) return 0;
+  for (let i = 0; i < 3; i += 1) {
+    const u = obbAxisVec(a, i);
+    for (let j = 0; j < 3; j += 1) {
+      const v = obbAxisVec(b, j);
+      minOverlap = minAxisOverlap(
+        a,
+        b,
+        dx,
+        dy,
+        dz,
+        u[1] * v[2] - u[2] * v[1],
+        u[2] * v[0] - u[0] * v[2],
+        u[0] * v[1] - u[1] * v[0],
+        minOverlap,
+      );
+      if (minOverlap <= 0) return 0;
+    }
+  }
+  return Number.isFinite(minOverlap) ? minOverlap : 0;
+};
+
 export const obbsTouchWithin = (a: AuditObb, b: AuditObb, margin: number): boolean => {
   if (
     a.aabbMax[0] + margin < b.aabbMin[0] ||

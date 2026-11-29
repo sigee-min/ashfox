@@ -19,6 +19,13 @@ export interface TextureAuthoringTelemetry {
   readonly charts: readonly ChartAuthoringTelemetry[];
 }
 
+export interface SocketAuthoringTelemetry {
+  readonly boneId: string;
+  readonly fromPort: string;
+  readonly toPort: string;
+}
+
 export interface AssetAuthoringTelemetry {
   readonly textures: Readonly<Record<string, TextureAuthoringTelemetry>>;
+  readonly sockets?: readonly SocketAuthoringTelemetry[];
 }

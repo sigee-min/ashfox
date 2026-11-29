@@ -63,7 +63,7 @@ async function main() {
   assert.equal(typeof report.score, 'number');
   assert.equal(report.telemetryAvailable, true);
   assert.equal(report.pillars.length, 3);
-  assert.equal(report.hardGates.length, 9);
+  assert.equal(report.hardGates.length, 10);
 
   const retiredCheckProfile = run(['check', foxEntry, '--profile', 'prop']);
   assert.equal(retiredCheckProfile.status, 2);
