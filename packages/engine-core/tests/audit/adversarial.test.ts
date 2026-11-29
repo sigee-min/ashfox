@@ -295,6 +295,21 @@ assert.equal(
   }).hardGates.find((g) => g.id === 'no_overhanging_expression_slots')?.passed,
   true,
 );
+const nestedHeadExpr = compile(
+  exprModel(
+    `expression_slot face { origin = (-4.06u, 10.5u, -9.5u); size = (5u, 4u); u_axis = (0u,0u,1u); v_axis = (0u,1u,0u); placement = lateral_pair; neutral = skin.eye; }`,
+  ).replace(
+    'bone root { cube skull { origin = (-4u, 0u, -5u); size = (8u, 8u, 8u); surface = skin.body; }  }',
+    'bone root { bone shell { cube skull { origin = (-4u, 0u, -5u); size = (8u, 8u, 8u); surface = skin.body; } } }',
+  ),
+);
+assert.equal(
+  evaluateAssetQuality({
+    model: nestedHeadExpr.model,
+    telemetry: nestedHeadExpr.telemetry,
+  }).hardGates.find((g) => g.id === 'no_overhanging_expression_slots')?.passed,
+  true,
+);
 
 // 8. Live showcase sky_harpy passes no_overhanging_expression_slots and full audit
 const repoRoot = path.resolve(__dirname, '../../../..');

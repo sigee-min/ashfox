@@ -193,16 +193,27 @@ const planeMidCorners = (plane: AuditObb): readonly [Vec3, Vec3, Vec3, Vec3] => 
   ];
 };
 
+const isDescendantBone = (
+  boneId: string | null,
+  ancestorId: string,
+  boneParents?: ReadonlyMap<string, string | null>,
+): boolean => {
+  const visited = new Set<string>();
+  for (let cur = boneId; cur !== null; cur = boneParents?.get(cur) ?? null) {
+    if (cur === ancestorId) return true;
+    if (visited.has(cur)) break;
+    visited.add(cur);
+  }
+  return false;
+};
+
 const boneOwnedSolids = (
   ownerId: string | null,
   solids: readonly AuditObb[],
   boneParents?: ReadonlyMap<string, string | null>,
 ): readonly AuditObb[] => {
   if (ownerId === null) return solids;
-  return solids.filter(
-    (s) =>
-      s.parentId === ownerId || (s.parentId !== null && boneParents?.get(s.parentId) === ownerId),
-  );
+  return solids.filter((s) => isDescendantBone(s.parentId, ownerId, boneParents));
 };
 
 const planeOverhangsSolids = (
