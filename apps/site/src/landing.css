@@ -1214,13 +1214,15 @@ a.brand-pillar:hover {
 
 .replay-dialog {
   max-width: min(880px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
   padding: 0;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-card);
   background: var(--bg-l1);
   box-shadow: var(--specular-top), 0 32px 84px rgba(0, 0, 0, 0.78);
   color: var(--text-1);
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .replay-dialog::backdrop {
@@ -1261,6 +1263,8 @@ a.brand-pillar:hover {
   display: block;
   width: 100%;
   height: auto;
+  max-height: calc(100dvh - 180px);
+  object-fit: contain;
   background: #000000;
 }
 
