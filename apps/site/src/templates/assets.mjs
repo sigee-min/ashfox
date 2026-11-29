@@ -300,7 +300,7 @@ const renderInspector = (t, initial, locale) => `
               <div class="source-bar-actions">
                 <button type="button" class="button button-ghost" data-source-raw aria-pressed="false">${t('sourceRaw')}</button>
                 <button type="button" class="button button-ghost" data-copy-asset-source>${t('copy')}</button>
-                <a class="linear-link" data-inspector-source-link href="${escapeHtml(initial.sourceHref)}">${t('fullSource')}</a>
+                <a class="section-link" data-inspector-source-link href="${escapeHtml(initial.sourceHref)}">${t('fullSource')}</a>
               </div>
             </div>
             <pre class="studio-code-pre" tabindex="0"><code data-inspector-code>${t('loadingSource')}</code></pre>

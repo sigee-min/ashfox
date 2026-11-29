@@ -82,7 +82,7 @@ const renderHead = ({
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="${escapeHtml(description)}">
-    <meta name="theme-color" content="#08090a">
+    <meta name="theme-color" content="#000000">
     <meta name="robots" content="${escapeHtml(robots)}">
     <meta property="og:type" content="website">
     <meta property="og:locale" content="${locale.ogLocale}">

@@ -64,6 +64,7 @@ const renderPromptInstall = (t) => `
       </button>
     </div>
     <p data-copy-feedback data-default-feedback="${t('pasteInstruction')}" role="status">${t('pasteInstruction')}</p>
+    <p class="hero-spec-strip">${t('heroSpecStrip')}</p>
     <noscript><p>${t('javascriptRequired')}</p></noscript>
   </div>`;
 
@@ -148,7 +149,7 @@ const renderDiffStatusBar = (t, locale, catalogHref) => `      <div class="workb
 
 const renderLiveDiffStage = (t, locale, assets, griffin, catalogVersionMap, catalogHref) => `
   <section class="landing-section stage-section" id="stage" aria-labelledby="diff-stage-title">
-    <div class="linear-head linear-head-compact" data-reveal>
+    <div class="section-head section-head-compact" data-reveal>
       <h2 id="diff-stage-title">${t('diffStageTitle')}</h2>
     </div>
     <div class="diff-workbench" data-live-diff data-locale="${locale.code}" data-catalog-versions="${escapeHtml(JSON.stringify(catalogVersionMap))}" data-reveal>
@@ -217,7 +218,7 @@ const renderFrontierShowcase = (t, messages, counts, locale, showcase, catalogHr
 
   return `
   <section class="landing-section" id="frontier" aria-labelledby="frontier-title">
-    <div class="linear-head linear-head-compact" data-reveal>
+    <div class="section-head section-head-compact" data-reveal>
       <h2 id="frontier-title">${t('builtShowcaseTitle')}</h2>
     </div>
     <div class="frontier-grid">
@@ -254,9 +255,9 @@ const renderFrontierShowcase = (t, messages, counts, locale, showcase, catalogHr
 
 const renderWorkflowSection = (t, locale) => `
   <section class="landing-section" id="workflow" aria-labelledby="workflow-title">
-    <div class="linear-head linear-head-compact" data-reveal>
+    <div class="section-head section-head-compact" data-reveal>
       <h2 id="workflow-title">${t('workflowShortTitle')}</h2>
-      <a class="linear-link" href="${locale.prefix}/docs/">${escapeHtml(locale.ui.docs)} →</a>
+      <a class="section-link" href="${locale.prefix}/docs/">${escapeHtml(locale.ui.docs)} →</a>
     </div>
     <div class="brand-pillars">
       <a class="brand-pillar" href="${locale.prefix}/docs/language/reference/" data-reveal style="--reveal-delay:0ms">
@@ -305,7 +306,7 @@ const renderWorkflowSection = (t, locale) => `
     <h2 id="finale-title">${t('finaleShortTitle')}</h2>
     <div class="finale-actions">
       <a class="button button-primary" href="#quick-start">${t('getStarted')}</a>
-      <a class="linear-link" href="${locale.prefix}/docs/">${escapeHtml(locale.ui.documentation)} →</a>
+      <a class="section-link" href="${locale.prefix}/docs/">${escapeHtml(locale.ui.documentation)} →</a>
     </div>
   </section>`;
 

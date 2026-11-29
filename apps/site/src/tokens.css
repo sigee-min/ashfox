@@ -1,32 +1,39 @@
-/* Ashfox Design Tokens: Linear Achromatic Obsidian + Whisper Copper + Gemini 3-Size Typography */
+/* Ashfox Obsidian Design System — Hardware-Minimalist Tokens (Obsidian · Silver · Copper) */
 :root {
   color-scheme: dark;
-  --bg-canvas: #08090a;
-  --bg-l1: #0f1011;
-  --bg-l2: #141516;
-  --bg-l3: #191a1b;
-  --text-1: #f7f8f8;
-  --text-2: #d0d6e0;
-  --text-3: #8a8f98;
-  --text-4: #62666d;
+  --bg-canvas: #000000;
+  --bg-l1: #0a0a0c;
+  --bg-l2: #111114;
+  --bg-l3: #18181c;
+  --bg-glass: rgba(22, 22, 24, 0.72);
+  --text-1: #f5f5f7;
+  --text-2: #d1d1d6;
+  --text-3: #86868b;
+  --text-4: #636366;
   --line-soft: rgba(255, 255, 255, 0.06);
-  --line-strong: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.1);
+  --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  --heading-silver: linear-gradient(180deg, #ffffff 0%, #a1a1a6 100%);
   --copper: #e69a43;
-  --sage: #27a644;
-  --coral: #eb5757;
-  --max-width: 1480px;
-  --header-height: 64px;
-  --text-heading: clamp(1.75rem, 3.1vw, 2.5rem);
+  --copper-soft: rgba(230, 154, 67, 0.14);
+  --copper-line: rgba(230, 154, 67, 0.38);
+  --sage: #30d158;
+  --coral: #ff453a;
+  --radius-card: 24px;
+  --radius-stage: 28px;
+  --radius-inner: 14px;
+  --max-width: 1440px;
+  --header-height: 60px;
+  --text-heading: clamp(1.85rem, 3.2vw, 2.75rem);
   --text-body: 0.9375rem;
   --text-sm: 0.8125rem;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   font-family:
     Inter,
-    -apple-system,
+    system-ui,
     BlinkMacSystemFont,
     "Segoe UI",
     "Noto Sans KR",
-    system-ui,
     sans-serif;
   font-synthesis: none;
   font-feature-settings: "cv01", "ss02";
@@ -55,6 +62,8 @@ body {
   color: var(--text-1);
   font-size: var(--text-body);
   line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 ::selection {
@@ -98,10 +107,10 @@ img {
   left: 12px;
   padding: 8px 14px;
   border-radius: 9999px;
-  background: #e5e5e6;
-  color: #08090a;
+  background: var(--text-1);
+  color: #000000;
   font-size: var(--text-sm);
-  font-weight: 510;
+  font-weight: 550;
   transform: translateY(-160%);
 }
 
@@ -116,9 +125,10 @@ img {
   gap: 6px;
   border-radius: 9999px;
   font-size: var(--text-sm);
-  font-weight: 510;
+  font-weight: 540;
+  letter-spacing: -0.01em;
   cursor: pointer;
-  transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out), color 160ms var(--ease-out), transform 160ms var(--ease-out);
+  transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out), color 160ms var(--ease-out), transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
 }
 
 .button:active {
@@ -127,26 +137,28 @@ img {
 
 .button-primary {
   height: 36px;
-  padding: 0 16px;
+  padding: 0 18px;
   border: 0;
-  background: #e5e5e6;
-  color: #08090a;
+  background: var(--text-1);
+  color: #000000;
 }
 
 .button-primary:hover {
   background: #ffffff;
+  box-shadow: 0 0 24px rgba(255, 255, 255, 0.14);
 }
 
 .button-ghost {
   height: 34px;
   padding: 0 14px;
   border: 1px solid var(--line-strong);
-  background: transparent;
+  background: rgba(255, 255, 255, 0.03);
   color: var(--text-2);
 }
 
 .button-ghost:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.2);
   color: var(--text-1);
 }
 
@@ -154,8 +166,9 @@ img {
   display: inline-flex;
   border: 1px solid var(--line-strong);
   border-radius: 9999px;
-  padding: 2px;
+  padding: 3px;
   background: var(--bg-l2);
+  box-shadow: var(--specular-top);
 }
 
 .segmented-strip button {
@@ -165,7 +178,7 @@ img {
   border-radius: 9999px;
   background: transparent;
   color: var(--text-3);
-  padding: 4px 12px;
+  padding: 5px 13px;
   font-size: var(--text-sm);
   font-weight: 500;
   cursor: pointer;
@@ -177,7 +190,7 @@ img {
 }
 
 .segmented-strip button[aria-pressed="true"] {
-  background: rgba(255, 255, 255, 0.11);
+  background: rgba(255, 255, 255, 0.12);
   color: var(--text-1);
 }
 
