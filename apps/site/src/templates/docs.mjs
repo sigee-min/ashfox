@@ -101,7 +101,7 @@ const renderDocsBody = ({ assets, document, documents, home, locale, messages, t
   const navigation = docsNavigation(documents, document.route, t);
   const studioDomain = studioDomainForRoute(document.route);
   const studioCallout = studioDomain
-    ? `<a class="linear-link" href="${locale.prefix}/assets/?domain=${studioDomain}">${escapeHtml(messages.studioBrowseDomain)} →</a>`
+    ? `<a class="section-link" href="${locale.prefix}/assets/?domain=${studioDomain}">${escapeHtml(messages.studioBrowseDomain)} →</a>`
     : '';
   const tocLinks = renderTocLinks(document.toc);
   const toc =

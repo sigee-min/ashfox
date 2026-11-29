@@ -93,6 +93,11 @@ for (const button of agentInstructionButtons) {
 for (const block of document.querySelectorAll('.doc-article pre')) {
   const code = block.querySelector('code');
   if (!code) continue;
+  const langMatch = code.className.match(/language-([a-z0-9_-]+)/i);
+  const langPill = document.createElement('span');
+  langPill.className = 'code-lang';
+  langPill.setAttribute('aria-hidden', 'true');
+  langPill.textContent = langMatch ? langMatch[1] : 'code';
   const button = document.createElement('button');
   button.className = 'copy-code';
   button.type = 'button';
@@ -110,7 +115,7 @@ for (const block of document.querySelectorAll('.doc-article pre')) {
       button.textContent = labels?.copyLabel ?? 'Copy';
     }, 1_200);
   });
-  block.append(button);
+  block.append(langPill, button);
 }
 
 const tocLinks = [...document.querySelectorAll('.page-toc a')];

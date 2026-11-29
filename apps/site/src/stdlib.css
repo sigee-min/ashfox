@@ -21,10 +21,11 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 14px 16px;
+  padding: 16px 18px;
   border: 1px solid var(--line-strong);
-  border-radius: 12px;
+  border-radius: 20px;
   background: var(--bg-l1);
+  box-shadow: var(--specular-top);
   color: var(--text-1);
   text-align: left;
   cursor: pointer;
@@ -33,9 +34,9 @@
 }
 
 .stdlib-card:hover {
-  border-color: rgba(230, 154, 67, 0.45);
+  border-color: var(--copper-line);
   transform: translateY(-2px);
-  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--specular-top), 0 18px 44px rgba(0, 0, 0, 0.52);
 }
 
 .stdlib-card-top {
@@ -178,8 +179,9 @@
 
 .stdlib-snippet-card {
   border: 1px solid var(--line-strong);
-  border-radius: 10px;
+  border-radius: var(--radius-inner);
   background: var(--bg-l1);
+  box-shadow: var(--specular-top);
   min-width: 0;
   overflow: hidden;
 }

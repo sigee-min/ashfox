@@ -6,10 +6,10 @@
 
 .studio-topbar {
   border-bottom: 1px solid var(--line-soft);
-  background: rgba(15, 16, 17, 0.92);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  padding: 10px max(16px, calc((100vw - var(--max-width)) / 2 + 24px));
+  background: var(--bg-glass);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  padding: 12px max(16px, calc((100vw - var(--max-width)) / 2 + 24px));
 }
 
 .topbar-main {
@@ -144,8 +144,9 @@
   flex-direction: column;
   padding: 0;
   border: 1px solid var(--line-strong);
-  border-radius: 12px;
+  border-radius: 20px;
   background: var(--bg-l1);
+  box-shadow: var(--specular-top);
   color: var(--text-1);
   text-align: left;
   cursor: pointer;
@@ -154,9 +155,9 @@
 }
 
 .studio-card:hover {
-  border-color: rgba(230, 154, 67, 0.45);
+  border-color: var(--copper-line);
   transform: translateY(-2px);
-  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--specular-top), 0 18px 44px rgba(0, 0, 0, 0.52);
 }
 
 .card-thumb {
@@ -164,7 +165,10 @@
   aspect-ratio: 4 / 3;
   display: grid;
   place-items: center;
-  background: radial-gradient(ellipse 70% 70% at 50% 50%, rgba(255, 255, 255, 0.03), transparent 72%), #08090a;
+  background:
+    radial-gradient(ellipse 64% 64% at 50% 50%, rgba(230, 154, 67, 0.045), transparent 72%),
+    radial-gradient(ellipse 72% 72% at 50% 50%, rgba(255, 255, 255, 0.025), transparent 74%),
+    #000000;
   border-bottom: 1px solid var(--line-soft);
   overflow: hidden;
 }
@@ -190,14 +194,15 @@
   position: absolute;
   top: 10px;
   left: 10px;
-  padding: 2px 8px;
+  padding: 2px 9px;
   border-radius: 9999px;
-  background: rgba(8, 9, 10, 0.78);
+  background: var(--bg-glass);
   border: 1px solid var(--line-strong);
   color: var(--text-2);
   font-size: 0.7rem;
   font-weight: 500;
-  backdrop-filter: blur(8px);
+  backdrop-filter: saturate(180%) blur(12px);
+  -webkit-backdrop-filter: saturate(180%) blur(12px);
 }
 
 .card-body {
@@ -460,7 +465,7 @@
   align-items: center;
   justify-content: center;
   gap: 10px;
-  background: rgba(8, 9, 10, 0.68);
+  background: rgba(0, 0, 0, 0.72);
   color: var(--text-2);
   font-size: var(--text-sm);
   z-index: 6;
@@ -502,10 +507,11 @@
   align-items: center;
   gap: 4px;
   pointer-events: auto;
-  background: rgba(15, 16, 17, 0.76);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: var(--bg-glass);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
   border: 1px solid var(--line-strong);
+  box-shadow: var(--specular-top);
   border-radius: 9999px;
   padding: 2px 4px;
 }
@@ -556,11 +562,12 @@
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
-  border-radius: 12px;
+  border-radius: 16px;
   border: 1px solid var(--line-strong);
-  background: rgba(15, 16, 17, 0.8);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: var(--bg-glass);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  box-shadow: var(--specular-top);
 }
 
 .motion-clips {
@@ -613,7 +620,7 @@
 }
 
 .stage-2d[data-backdrop="obsidian"] .stage-2d-viewport {
-  background: #08090a;
+  background: #000000;
 }
 
 .stage-2d[data-backdrop="light"] .stage-2d-viewport {
@@ -722,7 +729,7 @@
 }
 
 .crosshair-preview[data-crosshair-theme="dark"] {
-  background: #08090a;
+  background: #000000;
 }
 
 .crosshair-preview[data-crosshair-theme="light"] {
@@ -748,10 +755,11 @@
 
 .audio-stage-card {
   width: min(640px, 100%);
-  padding: 20px;
-  border-radius: 14px;
+  padding: 22px;
+  border-radius: var(--radius-card);
   border: 1px solid var(--line-strong);
   background: var(--bg-l1);
+  box-shadow: var(--specular-top);
   display: flex;
   flex-direction: column;
   gap: 16px;
