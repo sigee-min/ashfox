@@ -7,7 +7,7 @@
     {
       "input": "library/std",
       "ok": true,
-      "sourceHash": "54829908329382da7a3737c8ab20b2f37c05d8ca6445a73e8e05210e8b18308a",
+      "sourceHash": "01897163cb240250e69d7fb730d9c6e37d5ebe207dad92f38edfbe03816ad5e8",
       "modules": [
         {
           "path": "library/std/core/hook/combat.ashfox",
@@ -1117,7 +1117,7 @@
         {
           "path": "library/std/model/prop/urban_hazard.ashfox",
           "specifier": "std/model/prop/urban_hazard",
-          "sha256": "e19807708c3fecb20de2e243d2357b41d766d37bcd1b655f683caec4ebdbd48d",
+          "sha256": "100ad88aaf76001453e69f121eaa7b28ee1dd88be32b47ca514c962928b472e9",
           "exports": [
             "AlarmCarProp",
             "AlarmCarSurface",
