@@ -1,54 +1,64 @@
 # Ashfox
 
-**Assets as Code. Built for voxel games.**
+**Assets as Code.**
 
-### Write the source. Build the world.
+*One deterministic compiler. Five game-asset domains. Built for developers and coding agents.*
 
 <p align="center">
   <a href="https://ashfox.io/#examples"><img src="assets/showcase/shared-creatures/griffin-build-replay.gif" alt="Griffin guardian assembled from Ashfox source, with articulated wings and golden armor" width="720"></a>
   <br>
-  <sub>Griffin guardian · 6 motions · Build replay reconstructed from the finished model.</sub>
+  <sub>Griffin guardian · 6 motions · Build replays reconstructed from the finished models.</sub>
 </p>
 
-**Models. Textures. Sound. All from code.** Ashfox compiles native `.ashfox`
-files into game assets you can version, review and rebuild alongside your game.
+[**Asset Studio (189 stdlib + Live 3D/Audio) →**](https://ashfox.io/assets/) ·
+[Docs](docs/README.md) ·
+[Quick Start](#60-second-quick-start)
 
-[**Explore the live examples →**](https://ashfox.io/) ·
-[Read the DSL](docs/language/README.md) ·
-[Griffin source](showcase/assets/models/griffin_boss.ashfox)
+## Five Domains. Multi-Engine Output.
 
-## Game assets, with a source of truth
+Author models, buildings, sprites, VFX, and stereo sound effects in unified `ashfox 1` `.ashfox` source files, version them in Git, and compile deterministic deliverables with runtime hooks and bindings:
 
-A creature's proportions, its pixels, its rig and its motions can live in source
-files. So can the sound it makes. Ashfox turns those definitions into assets for
-voxel games and Minecraft.
+| Domain | Authored in `.ashfox` | Compiled Outputs |
+| --- | --- | --- |
+| **Model** | Articulated skeletons, PBR surfaces, `taper`/`wedge`/`cylinder` geometry, procedural motions, `.hooks.json` anchors & colliders | `GLB` (`MSFT_lod` LOD0–2), `Three.js / Unity / Godot SDK`, `Minecraft` (`java_block`, `geckolib5`, `bedrock`) |
+| **Structure** | Parametric block-grid buildings, modular interiors, roofs, cutaway views, zone & light metadata | `GLB` (`MSFT_lod` + `.structure.json`), `Three.js / Unity / Godot SDK`, `Minecraft` (`.nbt`) |
+| **Sprite & Tile** | Pixel items, 9-slice UI panels, seamless terrain tiles, OKLCH hue-shifted ramps & normal maps | `PNG` (1× & tiled inspect sheets), `Three.js / Unity / Godot SDK`, `Minecraft` (`minecraft_java` resource pack) |
+| **VFX** | Geometric primitives, voxel burst emitters, additive blend strips, dissolve flipbooks | `GLB` (`KHR_materials_unlit` + frame cues), `Three.js / Unity / Godot SDK`, `Minecraft` |
+| **Sound** | Multi-voice true-stereo DSP synthesis, foley/impact/creature/UI/ambient presets, gapless loops | `WAV/OGG` (built-in Vorbis encoder), `Three.js / Unity / Godot SDK`, `Minecraft` (sound events) |
 
-That is **Assets as Code**: the editable asset lives in your repository.
-Your coding agent can work on it, your team can review the change, and your build
-can produce the deliverables.
+## 60-Second Quick Start
 
-## What this makes possible
+Install the standalone CLI (Node.js 24+, no account or API key required), explore the embedded standard library, validate sources, and emit a Three.js SDK bundle:
 
-| The problem | What Ashfox gives you |
-| --- | --- |
-| Understanding what changed in an asset | Source diffs paired with rendered views, native pixels and sound playback. |
-| Keeping related assets consistent | Shared designs, components, surfaces and motions with explicit contracts. |
-| Rebuilding the assets for a game revision | Versioned sources and a pinned compiler, with deterministic builds and verifiable outputs. |
-| Taking assets from creation into a game | Portable GLB, PNG and audio, game bundles and Minecraft resource packs from the same source project. |
+```sh
+# 1. Install the CLI and scaffold a multi-domain starter workspace
+npm install --save-dev https://github.com/sigee-min/ashfox/releases/download/v2.0.1/ashfox-cli.tgz
+npx --no-install ashfox init assets
 
-Resize a creature through shared dimensions. Keep its eyes one pixel wide.
-Reuse its rig across motions. Review the result and commit the source alongside
-the game that uses it.
+# 2. Search and inspect the 189 embedded std/ modules
+npx --no-install ashfox library std search biped
+npx --no-install ashfox library std list model/
 
-## Start with a sword. Build a creature.
+# 3. Validate sources and compile outputs + Three.js runtime SDK
+npx --no-install ashfox check assets/.ashfoxworkspace.mjs
+npx --no-install ashfox build assets/.ashfoxworkspace.mjs --sdk three --json
+```
 
-Explore complete sources and take the compiled assets into your game.
-The creatures share a [reusable showcase workspace](showcase/).
+See the [CLI Reference](https://ashfox.io/docs/guides/cli/), [Runtime SDKs guide](docs/guides/sdk.md), [Install guide](docs/guides/install.md), and [Agent workflow](docs/guides/agent-workflow.md) for live watch mode (`ashfox dev`), headless previews (`ashfox render`), and Unity/Godot/Minecraft delivery.
 
-<p align="center">
-  <a href="https://ashfox.io/#collection"><img src="assets/docs/sword.png" alt="Pixel sword compiled from native source" width="128"></a>
-  <a href="https://ashfox.io/#sound"><img src="assets/docs/claw-wave.png" alt="Listen to the procedural claw strike" width="240"></a>
-</p>
+## Why Ashfox
+
+| Capability | Ashfox (`.ashfox` compiler) | Non-deterministic 3D mesh generation |
+| --- | --- | --- |
+| **Determinism & Git Diffs** | Byte-stable builds from typed, reviewable source files | Stochastic output per run; no meaningful text diff |
+| **Geometry & Rig Integrity** | Enforced `0.15u` OBB connectivity gate and canonical hand-grip alignment | Unchecked floating parts, fused joints, and misaligned weapon grips |
+| **Expressions & Cutouts** | Binary cutout face masks and enforced expression overhang gate (`<= 0.5u`) | Clipping face planes, smeared UVs, and unverified blend shapes |
+| **Audio Synthesis** | True-stereo DSP validated by psychoacoustic FFT spectral & stereo gates | Disconnected external audio tools with no frame-synced cues |
+| **Standard Library** | 100%-verified 189-module `std/` library (`param`, `for`, `variant`) + LOD0–2 | One-off meshes without reusable contracts or runtime budgets |
+
+## Showcase & Reproducible Sources
+
+Inspect the compiled multi-domain [showcase workspace](showcase/) and compare native sources against their exported artifacts:
 
 <details>
 <summary>Watch the fox and goblin build replays</summary>
@@ -61,28 +71,19 @@ The creatures share a [reusable showcase workspace](showcase/).
 </p>
 </details>
 
-| Character | Keep creating | Use in your game |
-| --- | --- | --- |
-| Griffin boss · 4 motions | [.ashfox source](showcase/assets/models/griffin_boss.ashfox) | [GLB](assets/exports/griffin/griffin.glb) |
-| Red fox · 3 motions | [.ashfox source](showcase/assets/models/red_fox.ashfox) | [GLB](assets/exports/fox/fox.glb) |
-| Goblin raider · 4 motions | [.ashfox source](showcase/assets/models/goblin_raider.ashfox) | [GLB](assets/exports/goblin/goblin.glb) |
+| Asset | Domain | Source | Output |
+| --- | --- | --- | --- |
+| Griffin guardian · 6 motions | Model | [griffin_boss.ashfox](showcase/assets/models/griffin_boss.ashfox) | [griffin.glb](assets/exports/griffin/griffin.glb) |
+| Red fox · 3 motions | Model | [red_fox.ashfox](showcase/assets/models/red_fox.ashfox) | [fox.glb](assets/exports/fox/fox.glb) |
+| Goblin raider · 4 motions | Model | [goblin_raider.ashfox](showcase/assets/models/goblin_raider.ashfox) | [goblin.glb](assets/exports/goblin/goblin.glb) |
+| Sci-Fi Airlock | Structure | [scifi_airlock.ashfox](showcase/assets/structures/scifi_airlock.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=scifi_airlock) |
+| Flame Cleave | VFX | [flame_cleave.ashfox](showcase/assets/vfx/flame_cleave.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=flame_cleave) |
+| Iron sword | Sprite | [iron_sword.ashfox](showcase/assets/sprites/iron_sword.ashfox) | [sword.png](assets/readme/sword.png) |
+| Claw strike | Sound | [claw_hit.ashfox](showcase/assets/sounds/claw_hit.ashfox) | [claw.wav](assets/docs/claw.wav) |
 
-| Asset | Source | Output |
-| --- | --- | --- |
-| Pixel sword | [Native source](showcase/assets/sprites/iron_sword.ashfox) | [PNG](assets/readme/sword.png) |
-| Ruby potion | [Native source](showcase/assets/sprites/ruby_potion.ashfox) | [PNG](assets/readme/ruby-potion.png) |
-| Claw strike | [Native source](showcase/assets/sounds/claw_hit.ashfox) | [WAV](assets/docs/claw.wav) |
-
-## Build on it
-
-Ashfox is an open-source toolkit for developers and coding agents building voxel
-games, reusable asset libraries and Minecraft content. The compiler checks
-structure, types and bindings; captures and playback let you judge the result.
-
-[**Explore the examples →**](https://ashfox.io/) ·
 [Documentation](docs/README.md) ·
-[Assets as Code workflow](docs/guides/assets-as-code.md) ·
-[DSL reference](docs/language/README.md) ·
-[CLI guide](https://ashfox.io/docs/guides/cli/)
-
-[Contribute](.github/CONTRIBUTING.md) · [MIT license](LICENSE)
+[DSL Reference](docs/language/README.md) ·
+[Assets as Code Workflow](docs/guides/assets-as-code.md) ·
+[Runtime SDKs](docs/guides/sdk.md) ·
+[Contribute](.github/CONTRIBUTING.md) ·
+[MIT License](LICENSE)
