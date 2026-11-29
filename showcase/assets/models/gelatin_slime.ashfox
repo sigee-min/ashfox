@@ -65,7 +65,7 @@ model gelatin_slime {
     track body.scale { key 0s = (1, 1, 1) smooth; key 1.0s = (1.08, 0.88, 1.08) ease_in_out; key 2.0s = (1, 1, 1) smooth; }
     track core.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.0s = (6deg, 10deg, 0deg) ease_in_out; key 2.0s = (0deg, 0deg, 0deg) smooth; }
     track crest.rotation { key 0s = (0deg, 0deg, -4deg) smooth; key 1.0s = (0deg, 0deg, 4deg) ease_in_out; key 2.0s = (0deg, 0deg, -4deg) smooth; }
-    expression face { at 0s = neutral; at 1.3s..1.45s = blink; }
+    expression face { at 0s = neutral; at 1.30s..1.42s = blink; }
     cue 0.5s sound "slime_jiggle" at body;
   }
 

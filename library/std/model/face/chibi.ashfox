@@ -9,11 +9,11 @@ module chibi {
   }
 
   export surface contract ChibiEyes {
-    chart neutral flat { coverage = opaque; }
-    chart blink flat { coverage = opaque; }
-    chart happy flat { coverage = opaque; }
-    chart fierce flat { coverage = opaque; }
-    chart hurt flat { coverage = opaque; }
+    chart neutral flat { coverage = binary; }
+    chart blink flat { coverage = binary; }
+    chart happy flat { coverage = binary; }
+    chart fierce flat { coverage = binary; }
+    chart hurt flat { coverage = binary; }
     material = cutout;
   }
 
@@ -42,7 +42,7 @@ module chibi {
         b = blush;
       }
       stamp eyes_blink {
-        pixels = "........../.ll....ll./l..l..l..l/b........b";
+        pixels = "........../........../lll....lll/b........b";
         l = lash;
         b = blush;
       }
@@ -65,22 +65,27 @@ module chibi {
         r = hurt_red;
       }
       chart neutral flat {
+        coverage = 000000000000000000000000001100001100011100001110011100001110010000000010000000000000000000000000;
         fill = skin;
         stamp eyes_neutral { at = (1px, 2px); protect = true; }
       }
       chart blink flat {
+        coverage = 000000000000000000000000000000000000000000000000011100001110010000000010000000000000000000000000;
         fill = skin;
         stamp eyes_blink { at = (1px, 2px); protect = true; }
       }
       chart happy flat {
+        coverage = 000000000000000000000000001100001100010010010010000000000000010000000010000000000000000000000000;
         fill = skin;
         stamp eyes_happy { at = (1px, 2px); protect = true; }
       }
       chart fierce flat {
+        coverage = 000000000000000000000000011000000110001110011100001110011100000000000000000000000000000000000000;
         fill = skin;
         stamp eyes_fierce { at = (1px, 2px); protect = true; }
       }
       chart hurt flat {
+        coverage = 000000000000000000000000001010010100000100001000001010010100000000000000000000000000000000000000;
         fill = skin;
         stamp eyes_hurt { at = (1px, 2px); protect = true; }
       }
@@ -90,10 +95,10 @@ module chibi {
   }
 
   export surface contract ChibiMouth {
-    chart neutral flat { coverage = opaque; }
-    chart happy flat { coverage = opaque; }
-    chart shout flat { coverage = opaque; }
-    chart hurt flat { coverage = opaque; }
+    chart neutral flat { coverage = binary; }
+    chart happy flat { coverage = binary; }
+    chart shout flat { coverage = binary; }
+    chart hurt flat { coverage = binary; }
     material = cutout;
   }
 
@@ -134,18 +139,22 @@ module chibi {
         l = line;
       }
       chart neutral flat {
+        coverage = 00000000000000000011110000000000;
         fill = skin;
         stamp mouth_neutral { at = (0px, 1px); protect = true; }
       }
       chart happy flat {
+        coverage = 00000000100000010111111000111100;
         fill = skin;
         stamp mouth_happy { at = (0px, 1px); protect = true; }
       }
       chart shout flat {
+        coverage = 00000000011111100111111001111110;
         fill = skin;
         stamp mouth_shout { at = (0px, 1px); protect = true; }
       }
       chart hurt flat {
+        coverage = 00000000001111000100001000000000;
         fill = skin;
         stamp mouth_hurt { at = (0px, 1px); protect = true; }
       }

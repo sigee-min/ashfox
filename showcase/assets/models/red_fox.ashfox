@@ -30,10 +30,11 @@ model red_fox {
             bone head {
               cube skull { origin = (-4u, 12.6u, -13u); size = (8u, 6u, 7u); pivot = (0u, 15.6u, -9.5u); rotation = (3deg, 0deg, 0deg); surface = skin.head; }
               expression_slot face {
-                origin = (3.5u, 13.5u, -13.08u);
+                origin = (3.5u, 13.69u, -13.18u);
                 size = (7u, 4u);
                 u_axis = (-1u, 0u, 0u);
                 v_axis = (0u, 1u, 0u);
+                rotation = (3deg, 0deg, 0deg);
                 neutral = skin.face_neutral;
                 blink = skin.face_blink;
                 alert = skin.face_alert;
@@ -87,7 +88,7 @@ model red_fox {
     track body.position { key 0s = (0u, 0u, 0u) smooth; key 0.6s = (0u, -0.4u, 0u) ease_in_out; key 1.2s = (0u, 0.2u, 0u) ease_out; key 1.8s = (0u, -0.4u, 0u) ease_in_out; key 2.4s = (0u, 0u, 0u) ease_out; }
     track tail.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.4s = (3deg, 22deg, 0deg) ease_in_out; key 1.2s = (3deg, -22deg, 0deg) ease_in_out; key 2s = (3deg, 22deg, 0deg) ease_in_out; key 2.4s = (0deg, 0deg, 0deg) ease_out; }
     secondary chain tail_chain { stiffness = 18; damping = 0.30; gravity = 0.18; }
-    expression face { at 0s = neutral; at 0.8s..1.4s = alert; at 1.9s..2.05s = blink; }
+    expression face { at 0s = neutral; at 1.88s..2.00s = blink; }
   }
 
   settings { density = 16; forward = north; profile = creature; }

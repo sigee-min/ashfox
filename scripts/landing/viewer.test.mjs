@@ -1,0 +1,392 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const { buildSync } = require('esbuild');
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+
+const bundleModule = async (tempDir, name, source) => {
+  const outfile = path.join(tempDir, `${name}.bundle.mjs`);
+  buildSync({
+    stdin: {
+      contents: source,
+      resolveDir: repoRoot,
+      loader: 'js',
+    },
+    outfile,
+    bundle: true,
+    format: 'esm',
+    platform: 'node',
+    target: 'node24',
+    absWorkingDir: repoRoot,
+  });
+  return import(pathToFileURL(outfile).href);
+};
+
+const tempDir = await mkdtemp(path.join(tmpdir(), 'ashfox-viewer-test-'));
+try {
+  const {
+    THREE,
+    collectGltfExpressionVariants,
+    resetGltfExpressionVariants,
+    resolveGltfExpressionVariant,
+    applyAnimationPose,
+    projectToThreeScene,
+    createMotionController,
+  } = await bundleModule(
+    tempDir,
+    'harness',
+    `
+      import * as THREE from 'three';
+      export { THREE };
+      export {
+        collectGltfExpressionVariants,
+        resetGltfExpressionVariants,
+        resolveGltfExpressionVariant,
+      } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/expressionPose.ts'))};
+      export { applyAnimationPose } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/animationPose.ts'))};
+      export { projectToThreeScene } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/projection.ts'))};
+      export { createMotionController } from ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer/controls.js'))};
+    `,
+  );
+
+  // 1. Naming pattern & tag detection unit tests
+  {
+    const root = new THREE.Group();
+    const tagNeutral = new THREE.Group();
+    tagNeutral.name = 'foxrootface_neutral';
+    tagNeutral.userData = {
+      ashfoxId: 'fox/root/face/neutral',
+      ashfoxTags: ['expression-variant', 'expression-slot:fox/root/face', 'expression:neutral'],
+    };
+    const tagBlink = new THREE.Group();
+    tagBlink.name = 'foxrootface_blink';
+    tagBlink.userData = {
+      ashfoxId: 'fox/root/face/blink',
+      ashfoxTags: ['expression-variant', 'expression-slot:fox/root/face', 'expression:blink'],
+    };
+    const vgNeutral = new THREE.Group();
+    vgNeutral.name = 'headvariant_groupneutralleft';
+    vgNeutral.userData = { name: 'head/variant_group/neutral/left' };
+    const vgBlink = new THREE.Group();
+    vgBlink.name = 'headvariant_groupblinkleft';
+    vgBlink.userData = { name: 'head/variant_group/blink/left' };
+    const exprAlert = new THREE.Group();
+    exprAlert.name = 'head_expression_alert';
+    const exprNeutral = new THREE.Group();
+    exprNeutral.name = 'head_expression_neutral_right';
+    const exprContainer = new THREE.Group();
+    exprContainer.name = 'head/expression';
+    const bone = new THREE.Group();
+    bone.name = 'head';
+
+    root.add(tagNeutral, tagBlink, vgNeutral, vgBlink, exprAlert, exprNeutral, exprContainer, bone);
+
+    assert.deepEqual(resolveGltfExpressionVariant(tagNeutral), { isNeutral: true });
+    assert.deepEqual(resolveGltfExpressionVariant(tagBlink), { isNeutral: false });
+    assert.deepEqual(resolveGltfExpressionVariant(vgNeutral), { isNeutral: true });
+    assert.deepEqual(resolveGltfExpressionVariant(vgBlink), { isNeutral: false });
+    assert.deepEqual(resolveGltfExpressionVariant(exprAlert), { isNeutral: false });
+    assert.deepEqual(resolveGltfExpressionVariant(exprNeutral), { isNeutral: true });
+    assert.equal(resolveGltfExpressionVariant(exprContainer), null);
+    assert.equal(resolveGltfExpressionVariant(bone), null);
+
+    // Scramble scales and verify canonical reset
+    for (const node of [tagNeutral, tagBlink, vgNeutral, vgBlink, exprAlert, exprNeutral]) {
+      node.scale.set(0.4, 0.4, 0.4);
+    }
+    bone.scale.set(2, 2, 2);
+    const resetCount = resetGltfExpressionVariants(root);
+    assert.equal(resetCount, 6);
+    assert.deepEqual(tagNeutral.scale.toArray(), [1, 1, 1]);
+    assert.deepEqual(vgNeutral.scale.toArray(), [1, 1, 1]);
+    assert.deepEqual(exprNeutral.scale.toArray(), [1, 1, 1]);
+    assert.deepEqual(tagBlink.scale.toArray(), [0, 0, 0]);
+    assert.deepEqual(vgBlink.scale.toArray(), [0, 0, 0]);
+    assert.deepEqual(exprAlert.scale.toArray(), [0, 0, 0]);
+    assert.deepEqual(bone.scale.toArray(), [2, 2, 2]);
+  }
+
+  // 2. Motion controller clip switching (red_fox tail_wag -> quad_idle / quad_trot)
+  {
+    const makeFoxScene = () => {
+      const root = new THREE.Group();
+      const neutral = new THREE.Group();
+      neutral.name = 'foxrootbodyneckheadfaceneutral';
+      neutral.userData = {
+        name: 'fox/root/body/neck/head/face/neutral',
+        ashfoxId: 'fox/root/body/neck/head/face/neutral',
+        ashfoxTags: [
+          'expression-variant',
+          'expression-slot:fox/root/body/neck/head/face',
+          'expression:neutral',
+        ],
+      };
+      const blink = new THREE.Group();
+      blink.name = 'foxrootbodyneckheadfaceblink';
+      blink.userData = {
+        name: 'fox/root/body/neck/head/face/blink',
+        ashfoxId: 'fox/root/body/neck/head/face/blink',
+        ashfoxTags: [
+          'expression-variant',
+          'expression-slot:fox/root/body/neck/head/face',
+          'expression:blink',
+        ],
+      };
+      blink.scale.set(0, 0, 0);
+      const alert = new THREE.Group();
+      alert.name = 'foxrootbodyneckheadfacealert';
+      alert.userData = {
+        name: 'fox/root/body/neck/head/face/alert',
+        ashfoxId: 'fox/root/body/neck/head/face/alert',
+        ashfoxTags: [
+          'expression-variant',
+          'expression-slot:fox/root/body/neck/head/face',
+          'expression:alert',
+        ],
+      };
+      alert.scale.set(0, 0, 0);
+      const leg = new THREE.Group();
+      leg.name = 'leg';
+      root.add(neutral, blink, alert, leg);
+
+      const tailWag = new THREE.AnimationClip('tail_wag', 2.4, [
+        new THREE.VectorKeyframeTrack(
+          'foxrootbodyneckheadfaceneutral.scale',
+          [0, 0.8, 1.4, 1.9, 2.05],
+          [1, 1, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 1],
+          THREE.InterpolateDiscrete,
+        ),
+        new THREE.VectorKeyframeTrack(
+          'foxrootbodyneckheadfacealert.scale',
+          [0, 0.8, 1.4, 2.4],
+          [0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0],
+          THREE.InterpolateDiscrete,
+        ),
+        new THREE.VectorKeyframeTrack(
+          'foxrootbodyneckheadfaceblink.scale',
+          [0, 1.9, 2.05, 2.4],
+          [0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0],
+          THREE.InterpolateDiscrete,
+        ),
+        new THREE.VectorKeyframeTrack('leg.position', [0, 1.2, 2.4], [0, 0, 0, 0, 1, 0, 0, 0, 0]),
+      ]);
+      const quadIdle = new THREE.AnimationClip('quad_idle', 2.0, [
+        new THREE.VectorKeyframeTrack(
+          'leg.position',
+          [0, 1.0, 2.0],
+          [0, 0, 0, 0, 0.25, 0, 0, 0, 0],
+        ),
+      ]);
+      const quadTrot = new THREE.AnimationClip('quad_trot', 1.0, [
+        new THREE.VectorKeyframeTrack('leg.position', [0, 0.5, 1.0], [0, 0, 0, 0, 0.5, 0, 0, 0, 0]),
+      ]);
+      return { root, neutral, blink, alert, clips: [quadIdle, quadTrot, tailWag] };
+    };
+
+    // Case A: crossfade switch while playing mid-blink -> quad_idle
+    {
+      const { root, neutral, blink, alert, clips } = makeFoxScene();
+      const ctrl = createMotionController({ matches: false });
+      ctrl.attach(root, clips);
+      ctrl.select('tail_wag', true, true);
+      ctrl.update(1.95);
+      assert.deepEqual(neutral.scale.toArray(), [0, 0, 0]);
+      assert.deepEqual(blink.scale.toArray(), [1, 1, 1]);
+
+      ctrl.select('quad_idle', true, false);
+      assert.deepEqual(neutral.scale.toArray(), [1, 1, 1]);
+      assert.deepEqual(blink.scale.toArray(), [0, 0, 0]);
+      assert.deepEqual(alert.scale.toArray(), [0, 0, 0]);
+
+      ctrl.update(0.05);
+      assert.deepEqual(neutral.scale.toArray(), [1, 1, 1]);
+      assert.deepEqual(blink.scale.toArray(), [0, 0, 0]);
+      assert.deepEqual(alert.scale.toArray(), [0, 0, 0]);
+      ctrl.update(0.3);
+      assert.deepEqual(neutral.scale.toArray(), [1, 1, 1]);
+      assert.deepEqual(blink.scale.toArray(), [0, 0, 0]);
+      assert.deepEqual(alert.scale.toArray(), [0, 0, 0]);
+      ctrl.dispose();
+    }
+
+    // Case B: paused + seek mid-alert -> switch to quad_trot (both reduced & normal)
+    for (const reduced of [false, true]) {
+      const { root, neutral, blink, alert, clips } = makeFoxScene();
+      const ctrl = createMotionController({ matches: reduced });
+      ctrl.attach(root, clips);
+      ctrl.select('tail_wag', true, false);
+      ctrl.setPlaying(false);
+      ctrl.seek(1.0 / 2.4);
+      assert.deepEqual(neutral.scale.toArray(), [0, 0, 0]);
+      assert.deepEqual(alert.scale.toArray(), [1, 1, 1]);
+
+      ctrl.select('quad_trot', false, false);
+      assert.deepEqual(neutral.scale.toArray(), [1, 1, 1]);
+      assert.deepEqual(blink.scale.toArray(), [0, 0, 0]);
+      assert.deepEqual(alert.scale.toArray(), [0, 0, 0]);
+
+      ctrl.seek(0.5);
+      assert.deepEqual(neutral.scale.toArray(), [1, 1, 1]);
+      assert.deepEqual(blink.scale.toArray(), [0, 0, 0]);
+      assert.deepEqual(alert.scale.toArray(), [0, 0, 0]);
+      ctrl.dispose();
+    }
+
+    // Case C: replay mid-blink restores neutral at t=0
+    {
+      const { root, neutral, blink, alert, clips } = makeFoxScene();
+      const ctrl = createMotionController({ matches: false });
+      ctrl.attach(root, clips);
+      ctrl.select('tail_wag', true, true);
+      ctrl.update(1.95);
+      assert.deepEqual(blink.scale.toArray(), [1, 1, 1]);
+      ctrl.replay();
+      assert.deepEqual(neutral.scale.toArray(), [1, 1, 1]);
+      assert.deepEqual(blink.scale.toArray(), [0, 0, 0]);
+      assert.deepEqual(alert.scale.toArray(), [0, 0, 0]);
+      ctrl.dispose();
+    }
+
+    // Case D: immediate pause + seek during fadeIn crossfade evaluates scrubbed expression at 100% weight
+    {
+      const { root, neutral, blink, alert, clips } = makeFoxScene();
+      const ctrl = createMotionController({ matches: false });
+      ctrl.attach(root, clips);
+      ctrl.select('tail_wag', true, false);
+      ctrl.setPlaying(false);
+      ctrl.seek(1.95 / 2.4);
+      assert.deepEqual(neutral.scale.toArray(), [0, 0, 0]);
+      assert.deepEqual(blink.scale.toArray(), [1, 1, 1]);
+      ctrl.select('quad_idle', true, false);
+      assert.deepEqual(neutral.scale.toArray(), [1, 1, 1]);
+      assert.deepEqual(blink.scale.toArray(), [0, 0, 0]);
+      assert.deepEqual(alert.scale.toArray(), [0, 0, 0]);
+      ctrl.dispose();
+    }
+  }
+
+  // 3. ProjectDocument applyAnimationPose consistency check
+  {
+    const doc = {
+      schemaVersion: 2,
+      settings: { density: 16, forward: 'north', profile: 'creature' },
+      textures: {},
+      materials: {},
+      scene: {
+        roots: ['head'],
+        nodes: {
+          head: {
+            id: 'head',
+            kind: 'bone',
+            name: 'head',
+            parentId: null,
+            transform: {
+              position: [0, 0, 0],
+              rotation: [0, 0, 0],
+              scale: [1, 1, 1],
+              pivot: [0, 0, 0],
+            },
+            visible: true,
+          },
+          'face/neutral': {
+            id: 'face/neutral',
+            kind: 'plane',
+            name: 'face/neutral',
+            parentId: 'head',
+            transform: {
+              position: [0, 0, 0],
+              rotation: [0, 0, 0],
+              scale: [1, 1, 1],
+              pivot: [0, 0, 0],
+            },
+            visible: true,
+            tags: ['expression-variant', 'expression-slot:face', 'expression:neutral'],
+            size: [1, 1],
+            sidedness: 'front',
+            faces: {
+              front: { enabled: false, textureId: null },
+              back: { enabled: false, textureId: null },
+            },
+          },
+          'face/blink': {
+            id: 'face/blink',
+            kind: 'plane',
+            name: 'face/blink',
+            parentId: 'head',
+            transform: {
+              position: [0, 0, 0],
+              rotation: [0, 0, 0],
+              scale: [0, 0, 0],
+              pivot: [0, 0, 0],
+            },
+            visible: true,
+            tags: ['expression-variant', 'expression-slot:face', 'expression:blink'],
+            size: [1, 1],
+            sidedness: 'front',
+            faces: {
+              front: { enabled: false, textureId: null },
+              back: { enabled: false, textureId: null },
+            },
+          },
+        },
+      },
+      animations: {
+        tail_wag: {
+          id: 'tail_wag',
+          durationSeconds: 2.4,
+          fps: 24,
+          loop: 'loop',
+          channels: {
+            neutralScale: {
+              id: 'neutralScale',
+              targetNodeId: 'face/neutral',
+              property: 'scale',
+              keys: [
+                { id: 'k0', timeSeconds: 0, value: [1, 1, 1], interpolation: 'step' },
+                { id: 'k1', timeSeconds: 1.9, value: [0, 0, 0], interpolation: 'step' },
+              ],
+            },
+            blinkScale: {
+              id: 'blinkScale',
+              targetNodeId: 'face/blink',
+              property: 'scale',
+              keys: [
+                { id: 'k0', timeSeconds: 0, value: [0, 0, 0], interpolation: 'step' },
+                { id: 'k1', timeSeconds: 1.9, value: [1, 1, 1], interpolation: 'step' },
+              ],
+            },
+          },
+        },
+        quad_idle: {
+          id: 'quad_idle',
+          durationSeconds: 2.0,
+          fps: 24,
+          loop: 'loop',
+          channels: {},
+        },
+      },
+    };
+    const projection = projectToThreeScene(doc, { assets: {}, showTextures: false });
+    applyAnimationPose(doc, projection, 'tail_wag', 1.95);
+    assert.deepEqual(projection.objectsByNodeId.get('face/neutral').scale.toArray(), [0, 0, 0]);
+    assert.deepEqual(projection.objectsByNodeId.get('face/blink').scale.toArray(), [1, 1, 1]);
+    applyAnimationPose(doc, projection, 'quad_idle', 0.2);
+    assert.deepEqual(projection.objectsByNodeId.get('face/neutral').scale.toArray(), [1, 1, 1]);
+    assert.deepEqual(projection.objectsByNodeId.get('face/blink').scale.toArray(), [0, 0, 0]);
+    assert.deepEqual(
+      collectGltfExpressionVariants(projection.root).map((t) => t.isNeutral),
+      [false, true],
+    );
+    projection.dispose();
+  }
+
+  console.log('viewer expression-variant clip-reset unit tests passed');
+} finally {
+  await rm(tempDir, { recursive: true, force: true });
+}

@@ -206,7 +206,7 @@ model knight_paladin {
     track right_arm.rotation { key 0s = (16deg, 0deg, 8deg) smooth; key 1.2s = (20deg, 0deg, 10deg) ease_in_out; key 2.4s = (16deg, 0deg, 8deg) smooth; }
     track weapon.rotation { key 0s = (-32deg, 0deg, 0deg) smooth; key 1.2s = (-34deg, 0deg, 0deg) ease_in_out; key 2.4s = (-32deg, 0deg, 0deg) smooth; }
     track left_arm.rotation { key 0s = (20deg, 10deg, -8deg) smooth; key 1.2s = (24deg, 12deg, -10deg) ease_in_out; key 2.4s = (20deg, 10deg, -8deg) smooth; }
-    expression face { at 0s = neutral; at 1.5s..1.65s = blink; at 1.9s..2.3s = fierce; }
+    expression face { at 0s = neutral; at 1.50s..1.62s = blink; }
     cue 0.4s vfx "holy_aura" at weapon_tip;
   }
 

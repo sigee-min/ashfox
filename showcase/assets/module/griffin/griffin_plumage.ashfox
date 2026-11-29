@@ -24,9 +24,9 @@ module griffin_plumage {
     chart tail_base box { coverage = opaque; }
     chart tail_rise box { coverage = opaque; }
     chart tail_tuft box { coverage = opaque; }
-    chart face_neutral flat { coverage = opaque; }
-    chart face_blink flat { coverage = opaque; }
-    chart face_screech flat { coverage = opaque; }
+    chart face_neutral flat { coverage = binary; }
+    chart face_blink flat { coverage = binary; }
+    chart face_screech flat { coverage = binary; }
     material = double;
   }
 
@@ -51,7 +51,7 @@ module griffin_plumage {
         gleam = #58dec8;
       }
       stamp eye_neutral { pixels = "bbbbbb/bbbbbb/eeeeee/eeggee"; b = brow; e = eye; g = gleam; }
-      stamp eye_blink { pixels = "....../bbbbbb/mmmmmm/......"; b = brow; m = ivory_mid; }
+      stamp eye_blink { pixels = "....../....../....../kkkkkk"; k = eye; }
       stamp eye_screech { pixels = "bbbbbb/.bbbb./gggggg/eeggee"; b = brow; e = eye; g = gleam; }
       stamp breast_crest { pixels = "gggggg/.gggg./.mggm./..mm.."; g = gold; m = ivory_mid; }
 
@@ -78,9 +78,9 @@ module griffin_plumage {
       chart tail_base box { fill = gold; roughness = 0.72; grain = none; pattern gradient { from = gold_deep; to = gold; axis = y; space = local; soft = 0.12; } pattern ao { strength = 0.45; radius = 1u; } }
       chart tail_rise box { fill = gold; roughness = 0.72; grain = none; pattern gradient { from = gold_deep; to = gold; axis = y; space = local; soft = 0.12; } }
       chart tail_tuft box { fill = dark; roughness = 0.78; grain = soft; pattern gradient { to = feather; axis = y; space = local; soft = 0.25; } pattern border { paint = gold; width = 1px; edges = bottom; } }
-      chart face_neutral flat { fill = ivory; stamp eye_neutral { at = (2px, 2px); protect = true; } }
-      chart face_blink flat { fill = ivory; stamp eye_blink { at = (2px, 2px); protect = true; } }
-      chart face_screech flat { fill = ivory; stamp eye_screech { at = (2px, 2px); protect = true; } }
+      chart face_neutral flat { coverage = 00000000000000000000001111110000111111000011111100001111110000000000000000000000; fill = ivory; stamp eye_neutral { at = (2px, 2px); protect = true; } }
+      chart face_blink flat { coverage = 00000000000000000000000000000000000000000000000000001111110000000000000000000000; fill = ivory; stamp eye_blink { at = (2px, 2px); protect = true; } }
+      chart face_screech flat { coverage = 00000000000000000000001111110000011110000011111100001111110000000000000000000000; fill = ivory; stamp eye_screech { at = (2px, 2px); protect = true; } }
 
       grain soft { seed = 7319; }
       tone painterly;

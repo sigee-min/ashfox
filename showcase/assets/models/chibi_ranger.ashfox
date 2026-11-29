@@ -152,8 +152,8 @@ model chibi_ranger {
     track head.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.0s = (-3deg, 6deg, 0deg) ease_in_out; key 2.0s = (0deg, 0deg, 0deg) smooth; }
     track left_arm.rotation { key 0s = (72deg, 0deg, 6deg) smooth; key 1.0s = (76deg, 0deg, 8deg) ease_in_out; key 2.0s = (72deg, 0deg, 6deg) smooth; }
     track right_arm.rotation { key 0s = (34deg, -12deg, -10deg) smooth; key 1.0s = (40deg, -14deg, -12deg) ease_in_out; key 2.0s = (34deg, -12deg, -10deg) smooth; }
-    expression face_eyes { at 0s = neutral; at 1.2s..1.35s = blink; at 1.5s..1.9s = happy; }
-    expression face_mouth { at 0s = neutral; at 1.5s..1.9s = happy; }
+    expression face_eyes { at 0s = neutral; at 1.20s..1.32s = blink; }
+    expression face_mouth { at 0s = neutral; }
     cue 0.5s sound "footstep_light" at foot_l;
   }
 

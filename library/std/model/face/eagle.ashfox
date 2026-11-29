@@ -7,10 +7,10 @@ module eagle {
   }
 
   export surface contract EagleFaceSurface {
-    chart neutral flat { coverage = opaque; }
-    chart blink flat { coverage = opaque; }
-    chart fierce flat { coverage = opaque; }
-    chart hurt flat { coverage = opaque; }
+    chart neutral flat { coverage = binary; }
+    chart blink flat { coverage = binary; }
+    chart fierce flat { coverage = binary; }
+    chart hurt flat { coverage = binary; }
     material = cutout;
   }
 
@@ -37,9 +37,8 @@ module eagle {
         g = gleam;
       }
       stamp eye_blink {
-        pixels = ".bbbb./bbbbbb/.mmmm./......";
-        b = brow;
-        m = ivory_mid;
+        pixels = "....../....../....../eeeeee";
+        e = eye;
       }
       stamp eye_fierce {
         pixels = "bbbb../.bbbbb/ggggge/eeegge";
@@ -55,18 +54,22 @@ module eagle {
         m = ivory_mid;
       }
       chart neutral flat {
+        coverage = 00000000000000000000011111100001111110000111111000011111100000000000000000000000;
         fill = ivory;
         stamp eye_neutral { at = (1px, 2px); protect = true; }
       }
       chart blink flat {
+        coverage = 00000000000000000000000000000000000000000000000000011111100000000000000000000000;
         fill = ivory;
         stamp eye_blink { at = (1px, 2px); protect = true; }
       }
       chart fierce flat {
+        coverage = 00000000000000000000011110000000111110000111111000011111100000000000000000000000;
         fill = ivory;
         stamp eye_fierce { at = (1px, 2px); protect = true; }
       }
       chart hurt flat {
+        coverage = 00000000000000000000001111000001111110000111111000011111100000000000000000000000;
         fill = ivory;
         stamp eye_hurt { at = (1px, 2px); protect = true; }
       }

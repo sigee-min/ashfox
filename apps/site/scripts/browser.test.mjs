@@ -217,6 +217,30 @@ const test = async () => {
   q('[data-hud-cam="front"]').click();
   q('[data-motion-speed="2"]').click(); check(q('[data-motion-speed="2"]').getAttribute('aria-pressed') === 'true', 'Speed 2x failed');
 
+  const approxVec = (a, b) => Array.isArray(a) && a.length === 3 && b.every((v, i) => Math.abs(a[i] - v) <= 1e-4);
+  const verifyClipReset = async (fromClip, toClip, label) => {
+    q(\`[data-clip-btn="\${fromClip}"]\`).click();
+    if (q('[data-motion-play]').getAttribute('aria-pressed') === 'true') q('[data-motion-play]').click();
+    const scrub = q('[data-motion-scrub]');
+    let found = false;
+    for (let v = 50; v <= 950; v += 25) {
+      scrub.value = String(v); scrub.dispatchEvent(new w.Event('input', {bubbles:true}));
+      const s = w.ashfoxViewer.getExpressionVariantScales();
+      if (s.some((n) => n.isNeutral && approxVec(n.scale, [0, 0, 0])) && s.some((n) => !n.isNeutral && approxVec(n.scale, [1, 1, 1]))) { found = true; break; }
+    }
+    check(found, \`No active expression frame for \${label} \${fromClip}\`);
+    q(\`[data-clip-btn="\${toClip}"]\`).click();
+    for (const phase of ['immediate', 'after frames']) {
+      for (const n of w.ashfoxViewer.getExpressionVariantScales()) check(approxVec(n.scale, n.isNeutral ? [1, 1, 1] : [0, 0, 0]), \`\${label} \${fromClip}->\${toClip} (\${phase}): \${n.id} got \${JSON.stringify(n.scale)}\`);
+      for (let i = 0; i < 4; i += 1) await new Promise((r) => w.requestAnimationFrame(r));
+    }
+  };
+  await until(() => q('[data-inspector-3d]')?.dataset.ready === 'true' && w.ashfoxViewer?.getExpressionVariantScales().length > 0, 'Griffin 3D model did not finish loading');
+  await verifyClipReset('wing_display', 'wing_flap', 'griffin');
+  q('[data-catalog-row="fox"]').click();
+  await until(() => w.location.search.includes('asset=fox') && q('[data-inspector-3d]')?.dataset.ready === 'true' && q('[data-clip-btn="tail_wag"]') && w.ashfoxViewer.getExpressionVariantScales().some((n) => n.id.startsWith('fox/')), 'Red fox workbench did not load');
+  for (const targetClip of ['quad_idle', 'quad_trot']) await verifyClipReset('tail_wag', targetClip, 'fox');
+
   q('[data-catalog-row="tavern"]').click();
   await until(() => w.location.search.includes('asset=tavern') && q('[data-inspector-title]').textContent.length > 0, 'Tavern structure failed');
   q('[data-catalog-row="flame_cleave"]').click();

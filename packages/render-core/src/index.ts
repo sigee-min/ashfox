@@ -7,6 +7,14 @@ export {
   type DevViewerState,
 } from './devViewer';
 export { applyAnimationPose } from './animationPose';
+export {
+  clipAnimatedScaleNodeNames,
+  collectGltfExpressionVariants,
+  resetGltfExpressionVariants,
+  resetUnanimatedExpressionVariants,
+  resolveGltfExpressionVariant,
+  type GltfExpressionVariantTarget,
+} from './expressionPose';
 export { applyCameraPreset, applySignedProjectViewPreset } from './cameraPresets';
 export * from './captureSurface';
 export { createVfxThreeGroup, evaluateVfxThreeGroup, type VfxSceneState } from './vfxRender';
