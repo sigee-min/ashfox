@@ -77,14 +77,26 @@ const lowerGeometryStage = (
   return { ok: true, nodes: geometry.nodes };
 };
 
-const collectTextureTelemetry = (
+const collectAuthoringTelemetry = (
   plans: Parameters<typeof lowerAssetGeometry>[1],
+  connections: readonly {
+    readonly targetBoneId: string;
+    readonly fromPort: string;
+    readonly toPort: string;
+  }[],
 ): AssetAuthoringTelemetry => {
   const textureTelemetry: Record<string, TextureAuthoringTelemetry> = Object.create(null);
   for (const plan of plans) {
     if (plan.telemetry !== undefined) textureTelemetry[plan.texture.id] = plan.telemetry;
   }
-  return { textures: textureTelemetry };
+  return {
+    textures: textureTelemetry,
+    sockets: connections.map((c) => ({
+      boneId: c.targetBoneId,
+      fromPort: c.fromPort,
+      toPort: c.toPort,
+    })),
+  };
 };
 
 /** Runs every lowering stage, stopping at the first stage that reports diagnostics. */
@@ -125,7 +137,7 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
   return {
     ok: true,
     model: finalized.model,
-    telemetry: collectTextureTelemetry(textures.plans),
+    telemetry: collectAuthoringTelemetry(textures.plans, instantiated.ir.connections),
   };
 };
 

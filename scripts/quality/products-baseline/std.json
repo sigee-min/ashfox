@@ -7,7 +7,7 @@
     {
       "input": "library/std",
       "ok": true,
-      "sourceHash": "01897163cb240250e69d7fb730d9c6e37d5ebe207dad92f38edfbe03816ad5e8",
+      "sourceHash": "70ae5203cca75b5794c7538c9d80b77453063ec8436a711c0f729aaca68621d2",
       "modules": [
         {
           "path": "library/std/core/hook/combat.ashfox",
@@ -736,7 +736,7 @@
         {
           "path": "library/std/model/motion/caster.ashfox",
           "specifier": "std/model/motion/caster",
-          "sha256": "f3b33b36f528d2c86b61f2d225d6000fa1db44681a1a82f3ee3f88414ec8a40e",
+          "sha256": "fc2d419bb0685caae482897fa802a2f3308d46b7ded6f87f72a9a6675b396421",
           "exports": [
             "area_burst",
             "channel_loop",
@@ -873,7 +873,7 @@
         {
           "path": "library/std/model/motion/platformer.ashfox",
           "specifier": "std/model/motion/platformer",
-          "sha256": "30dc162e7b5fbffac2c0d231f26ce2a2a3d239d8b58cf163b46b729cde930f1c",
+          "sha256": "e8eccaa8779cb5f1533191d9be665ac87d553249635c1ed3393aab3f4fb62e05",
           "exports": [
             "biped_double_jump",
             "biped_fall_loop",
@@ -1346,7 +1346,7 @@
         {
           "path": "library/std/model/weapon/bow.ashfox",
           "specifier": "std/model/weapon/bow",
-          "sha256": "35efeead6e3740ca3e90d3f9cf876223f566d8e3cc1848e769bd3ebb91959420",
+          "sha256": "225c572d683df1670159495540a25d9ed13906a87ca9ca0ac08d2e9d9f368d1c",
           "exports": [
             "BowRig",
             "BowSkeleton",
@@ -1366,7 +1366,7 @@
         {
           "path": "library/std/model/weapon/firearm_kit.ashfox",
           "specifier": "std/model/weapon/firearm_kit",
-          "sha256": "a77ebeca47e90b8794b1523dfde3dfcf801d8b80e9176f1abec96ee998e70621",
+          "sha256": "4ebb0c4a66a6802e291a40a6e045c684e042d3850c05a6a355aaae3fbd3c6136",
           "exports": [
             "AssaultRifle",
             "PumpShotgun",

@@ -18,7 +18,7 @@
     {
       "video": {
         "artifact": "griffin-build-replay.mp4",
-        "sha256": "sha256:9f25adcbf1db10adc38f56b1196772d36e5df4d2077407442a34d7637aa063ba",
+        "sha256": "sha256:41ccced0c8e839e22ea425537535485bddc5c3e53f2cf000fc2c442b941deefc",
         "byteLength": 490935
       },
       "motions": [
@@ -26,21 +26,21 @@
           "name": "wing_flap",
           "duration": 0.8,
           "artifact": "griffin-wing_flap.mp4",
-          "sha256": "sha256:2b73f9bf684909ec7e74368ff45199f16d3639f75942d9ed28332e943f7a0947",
+          "sha256": "sha256:c9c0f057674b18ac0d25ae370a361e155a81693122dd954846ec67b5f19f907e",
           "byteLength": 76981
         },
         {
           "name": "idle",
           "duration": 3,
           "artifact": "griffin-idle.mp4",
-          "sha256": "sha256:291b42a0bdaae657053bdaf418569cf39c90112464b18bcdd4b7db3912e1774a",
+          "sha256": "sha256:689c6aa831cc56c3b39d370164f5bc76a1a443ff9c087a49aa7de02bb5e9a5cd",
           "byteLength": 257959
         },
         {
           "name": "wing_display",
           "duration": 2.4,
           "artifact": "griffin-wing_display.mp4",
-          "sha256": "sha256:b08b93f72e939e1af34d514afaa88664b54ce104f0f8c31ab550bd9792b4e17b",
+          "sha256": "sha256:26a953d7fb1edf3ded1bb51c5a82800a81eab30f5bae1c867f2e5504c9a2f070",
           "byteLength": 170291
         }
       ],
@@ -62,7 +62,7 @@
     {
       "video": {
         "artifact": "fox-build-replay.mp4",
-        "sha256": "sha256:1b7b0c97534e1f15b0dea59090885646344ca1332637c4b37b80861a85401d4f",
+        "sha256": "sha256:160881ee9b78fa5dcac8f35e7a3abf16553bfb231e079ffb273564f226609d04",
         "byteLength": 221550
       },
       "motions": [
@@ -70,21 +70,21 @@
           "name": "tail_wag",
           "duration": 2.4,
           "artifact": "fox-tail_wag.mp4",
-          "sha256": "sha256:57997b29756f9a64c482d8888fefe102b49787202598c048e3c14f2989f0f5f4",
+          "sha256": "sha256:3069ececdde802b122362121966d901dfd02fe72f9e55eb7be227401ae566218",
           "byteLength": 171530
         },
         {
           "name": "quad_idle",
           "duration": 2.4,
           "artifact": "fox-quad_idle.mp4",
-          "sha256": "sha256:42ac59365438f170e51934a6491d4a8d8986b414a18bdd77fe4a2ee9c09f622f",
+          "sha256": "sha256:2bb480ea555c9276d43beedb5ef7bc9f694fd86f2a4c553dc501b477ba8b8f05",
           "byteLength": 152247
         },
         {
           "name": "quad_trot",
           "duration": 1,
           "artifact": "fox-quad_trot.mp4",
-          "sha256": "sha256:ecbad54034332418c6928a228195ff6680dc94df03ebc53d93f8c0062c594979",
+          "sha256": "sha256:f366977a0fc89b6706ea1f65303bf638614cecdfea8feab17de5fe06d519a589",
           "byteLength": 46717
         }
       ],
@@ -106,7 +106,7 @@
     {
       "video": {
         "artifact": "goblin-build-replay.mp4",
-        "sha256": "sha256:1671429be12648e3e84234ab86c7a88c07961853cd6ac564a87d4d695fcf53ca",
+        "sha256": "sha256:38db18799107175ffbe204b6dc37fdf2bcda192a22ba270d9f396f0c3f0b6e68",
         "byteLength": 242458
       },
       "motions": [
@@ -114,28 +114,28 @@
           "name": "goblin_idle",
           "duration": 2.4,
           "artifact": "goblin-goblin_idle.mp4",
-          "sha256": "sha256:11c8bbb3efc3bd6378ef99ef7829a72a799e91159185b63dbce08a1ff1be9877",
+          "sha256": "sha256:79f127a0f0b388bcb8961d1c6ddf7c2277895aeccb7f1c71090c567c1d9ceb09",
           "byteLength": 206088
         },
         {
           "name": "goblin_challenge",
           "duration": 2,
           "artifact": "goblin-goblin_challenge.mp4",
-          "sha256": "sha256:e6c9af1332d6e20e54365a3d8112d20e266801a6803caa40cbf844aed35c0b48",
+          "sha256": "sha256:f2b1a3af3e651a031c23c3b355fc17bf3d2ef3608caeebdeb4a85ff7f461951d",
           "byteLength": 177644
         },
         {
           "name": "slash",
           "duration": 0.7,
           "artifact": "goblin-slash.mp4",
-          "sha256": "sha256:a9e31fa5783686ccab225cddd60f6dab1f4cc8faf67bd27e05bbb4dacda6d381",
+          "sha256": "sha256:f23535e605c00baf4e3d220feda439a7f5ca11657fba812201d59da5e4307696",
           "byteLength": 52571
         },
         {
           "name": "biped_walk",
           "duration": 1.2,
           "artifact": "goblin-biped_walk.mp4",
-          "sha256": "sha256:f79df5e2a253a932432a71bef8ea2884e9b458ce1187c74cb55303901928fd59",
+          "sha256": "sha256:0399c1040bed64d6e41877a5a974d142f489b3ba269dd691ff45a189b3c2a7dd",
           "byteLength": 124251
         }
       ],

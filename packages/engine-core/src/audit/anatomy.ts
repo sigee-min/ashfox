@@ -167,7 +167,7 @@ export const analyzeAnatomy = (scene: AuditSceneGeometry): AuditAnatomyReport =>
   };
 };
 
-const pointDistanceToObb = (p: Vec3, obb: AuditObb): number => {
+export const pointDistanceToObb = (p: Vec3, obb: AuditObb): number => {
   const dx = p[0] - obb.center[0];
   const dy = p[1] - obb.center[1];
   const dz = p[2] - obb.center[2];
@@ -207,7 +207,7 @@ const pointsOverhang = (
   margin: number,
 ): boolean => points.some((pt) => !solids.some((solid) => pointDistanceToObb(pt, solid) <= margin));
 
-const boneIsOrDescendsFrom = (
+export const boneIsOrDescendsFrom = (
   boneId: string | null,
   ownerId: string,
   boneParents?: ReadonlyMap<string, string | null>,

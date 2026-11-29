@@ -1,20 +1,46 @@
 ashfox 1
 model goblin_pyromancer {
   import "std/model/rig/biped" as biped;
-  import "std/model/motion/idle" as idle;
-  import "std/model/motion/combat" as combat;
   import "std/core/hook/combat" as combat_hook;
   import "shared_modules/goblin_kit" as kit;
   import "shared_modules/goblin_skins" as skins;
 
+  motion biped_idle for biped.BipedRig {
+    duration = 2.0s; fps = 20; loop = loop; rest_relative = true;
+    track pelvis.rotation { key 0s = (0deg, 0deg, 0deg) catmullrom; key 1s = (1.5deg, 0deg, 0deg) catmullrom; key 2s = (0deg, 0deg, 0deg) catmullrom; }
+    track torso.rotation { key 0s = (0deg, 0deg, 0deg) catmullrom; key 1s = (2deg, -2deg, 0deg) catmullrom; key 2s = (0deg, 0deg, 0deg) catmullrom; }
+    track head.rotation { key 0s = (0deg, 0deg, 0deg) catmullrom; key 1s = (-2deg, 4deg, 0deg) catmullrom; key 2s = (0deg, 0deg, 0deg) catmullrom; }
+    track left_arm.rotation { key 0s = (0deg, 0deg, -4deg) catmullrom; key 1s = (4deg, 0deg, -6deg) catmullrom; key 2s = (0deg, 0deg, -4deg) catmullrom; }
+    track right_arm.rotation { key 0s = (14deg, 0deg, 6deg) catmullrom; key 1s = (18deg, 0deg, 8deg) catmullrom; key 2s = (14deg, 0deg, 6deg) catmullrom; }
+    track weapon.rotation { key 0s = (-18deg, 0deg, 0deg) catmullrom; key 1s = (-22deg, 0deg, 0deg) catmullrom; key 2s = (-18deg, 0deg, 0deg) catmullrom; }
+  }
+
+  motion thrust for biped.BipedRig {
+    duration = 0.6s; fps = 30; loop = once; rest_relative = true;
+    track torso.rotation { key 0s = (0deg, 0deg, 0deg) catmullrom; key 0.15s = (4deg, -18deg, 0deg) catmullrom; key 0.35s = (-10deg, 14deg, 0deg) catmullrom; key 0.6s = (0deg, 0deg, 0deg) catmullrom; }
+    track right_arm.rotation { key 0s = (14deg, 0deg, 6deg) catmullrom; key 0.15s = (-12deg, 0deg, 12deg) catmullrom; key 0.35s = (75deg, 0deg, 8deg) catmullrom; key 0.6s = (14deg, 0deg, 6deg) catmullrom; }
+    track weapon.rotation { key 0s = (-18deg, 0deg, 0deg) catmullrom; key 0.15s = (0deg, 0deg, 0deg) catmullrom; key 0.35s = (-78deg, 0deg, 0deg) catmullrom; key 0.6s = (-18deg, 0deg, 0deg) catmullrom; }
+    track left_arm.rotation { key 0s = (0deg, 0deg, -4deg) catmullrom; key 0.15s = (12deg, 0deg, -8deg) catmullrom; key 0.35s = (-14deg, 0deg, -10deg) catmullrom; key 0.6s = (0deg, 0deg, -4deg) catmullrom; }
+  }
+
+  motion goblin_challenge for biped.BipedRig {
+    duration = 2.0s; fps = 30; loop = once; rest_relative = true;
+    track torso.rotation { key 0s = (14deg, 22deg, 0deg) ease_in_out; key 0.55s = (18deg, 26deg, 0deg) ease_out; key 1.0s = (-18deg, -24deg, 0deg) snap; key 1.6s = (14deg, 22deg, 0deg) ease_out; key 2.0s = (14deg, 22deg, 0deg) smooth; }
+    track head.rotation { key 0s = (5deg, -18deg, 0deg) ease_in_out; key 0.55s = (6deg, -20deg, 0deg) ease_out; key 1.0s = (-6deg, 16deg, 0deg) snap; key 1.6s = (5deg, -18deg, 0deg) ease_out; key 2.0s = (5deg, -18deg, 0deg) smooth; }
+    track right_arm.rotation { key 0s = (24deg, -10deg, 12deg) ease_in_out; key 0.55s = (110deg, -10deg, 18deg) ease_out; key 1.0s = (64deg, -4deg, 10deg) snap; key 1.6s = (24deg, -10deg, 12deg) ease_out; key 2.0s = (24deg, -10deg, 12deg) smooth; }
+    track weapon.rotation { key 0s = (-28deg, 0deg, 0deg) ease_in_out; key 0.55s = (-96deg, 0deg, 0deg) ease_out; key 1.0s = (-72deg, 0deg, 0deg) snap; key 1.6s = (-28deg, 0deg, 0deg) ease_out; key 2.0s = (-28deg, 0deg, 0deg) smooth; }
+    track left_arm.rotation { key 0s = (16deg, 0deg, -12deg) ease_in_out; key 0.55s = (20deg, 0deg, -14deg) ease_out; key 1.0s = (-14deg, 0deg, -16deg) snap; key 1.6s = (16deg, 0deg, -12deg) ease_out; key 2.0s = (16deg, 0deg, -12deg) smooth; }
+    cue 0.98s sound "fire_loop" at weapon;
+  }
+
   settings { density = 16; forward = north; profile = creature; }
   skeleton = biped.BipedSkeleton;
-  motions = [idle.biped_idle, combat.thrust, kit.goblin_challenge];
+  motions = [biped_idle, thrust, goblin_challenge];
 
   use kit.GoblinBody as body { skeleton = biped.BipedRig; skin = skins.pyro_skin; }
   use kit.PyroGear as staff { skin = skins.pyro_staff; }
   connect body.gear_hand -> staff.grip;
 
-  anchor fireball_muzzle : combat_hook.ProjectileMuzzle { bone = weapon; at = (1u, 17u, -5u); projectile_id = "ashfox:ember_bolt"; speed = 28.0; sfx = "ashfox:fire_loop"; }
+  anchor fireball_muzzle : combat_hook.ProjectileMuzzle { bone = weapon; at = (0.5u, 17u, -4u); projectile_id = "ashfox:ember_bolt"; speed = 28.0; sfx = "ashfox:fire_loop"; }
   meta caster_ai : combat_hook.CombatStateMeta { aggro_range = 22.0; leash_range = 42.0; attack_cooldown = 1.8s; }
 }

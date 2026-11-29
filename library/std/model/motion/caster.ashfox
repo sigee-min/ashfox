@@ -27,10 +27,10 @@ module caster {
       key 0.85s = (0deg, 0deg, 0deg) smooth;
     }
     track right_arm.rotation {
-      key 0s = (0deg, 0deg, 4deg) ease_in;
-      key 0.25s = (132deg, -12deg, 18deg) ease_out;
-      key 0.45s = (78deg, 8deg, 10deg) snap;
-      key 0.85s = (0deg, 0deg, 4deg) smooth;
+      key 0s = (12deg, 0deg, 10deg) ease_in;
+      key 0.25s = (132deg, -12deg, 22deg) ease_out;
+      key 0.45s = (78deg, 8deg, 14deg) snap;
+      key 0.85s = (12deg, 0deg, 10deg) smooth;
     }
     track left_arm.rotation {
       key 0s = (0deg, 0deg, -4deg) ease_in;
@@ -39,10 +39,10 @@ module caster {
       key 0.85s = (0deg, 0deg, -4deg) smooth;
     }
     track weapon.rotation {
-      key 0s = (0deg, 0deg, 0deg) linear;
-      key 0.25s = (-18deg, 0deg, 0deg) ease_out;
-      key 0.45s = (22deg, 0deg, 0deg) snap;
-      key 0.85s = (0deg, 0deg, 0deg) smooth;
+      key 0s = (-28deg, 0deg, 0deg) linear;
+      key 0.25s = (-105deg, 0deg, 0deg) ease_out;
+      key 0.45s = (-94deg, 0deg, 0deg) snap;
+      key 0.85s = (-28deg, 0deg, 0deg) smooth;
     }
     cue 0.42s vfx "spell_cast" at weapon_tip;
   }
@@ -74,6 +74,11 @@ module caster {
       key 0.8s = (76deg, -12deg, 14deg) catmullrom;
       key 1.6s = (88deg, -16deg, 18deg) catmullrom;
     }
+    track weapon.rotation {
+      key 0s = (-102deg, 0deg, 0deg) catmullrom;
+      key 0.8s = (-92deg, 0deg, 0deg) catmullrom;
+      key 1.6s = (-102deg, 0deg, 0deg) catmullrom;
+    }
   }
 
   export motion area_burst for biped.BipedRig {
@@ -97,10 +102,16 @@ module caster {
       key 1.0s = (0deg, 0deg, -4deg) smooth;
     }
     track right_arm.rotation {
-      key 0s = (0deg, 0deg, 4deg) ease_in;
-      key 0.32s = (142deg, -8deg, 20deg) ease_out;
-      key 0.5s = (46deg, 8deg, 34deg) snap;
-      key 1.0s = (0deg, 0deg, 4deg) smooth;
+      key 0s = (12deg, 0deg, 10deg) ease_in;
+      key 0.32s = (142deg, -8deg, 22deg) ease_out;
+      key 0.5s = (46deg, 8deg, 18deg) snap;
+      key 1.0s = (12deg, 0deg, 10deg) smooth;
+    }
+    track weapon.rotation {
+      key 0s = (-28deg, 0deg, 0deg) ease_in;
+      key 0.32s = (-115deg, 0deg, 0deg) ease_out;
+      key 0.5s = (-62deg, 0deg, 0deg) snap;
+      key 1.0s = (-28deg, 0deg, 0deg) smooth;
     }
     cue 0.48s vfx "area_nova" at torso;
   }

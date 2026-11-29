@@ -81,7 +81,7 @@ model tactical_arms {
     bind bone weapon_mount to skeleton.weapon_mount;
     bind bone mag to skeleton.mag;
     bind bone bolt to skeleton.bolt;
-    bind socket gun_mount to bone weapon_mount { frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    bind socket gun_mount to bone weapon_mount { frame { origin = (0u, -2.5u, 2u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
     geometry {
       bone camera_root {
         bone arm_l {
