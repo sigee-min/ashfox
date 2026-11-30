@@ -7,7 +7,7 @@
     {
       "input": "library/std",
       "ok": true,
-      "sourceHash": "31e8191f2a2955c751e757babde36ab2bcb3569de416df34bbc47f94cb951bd5",
+      "sourceHash": "4d360aef0d2e6a4f498260c9ef730a11bf8be8ca6522f6e77157df8f8102bb1c",
       "modules": [
         {
           "path": "library/std/core/hook/combat.ashfox",
@@ -767,14 +767,23 @@
         {
           "path": "library/std/model/motion/firearm.ashfox",
           "specifier": "std/model/motion/firearm",
-          "sha256": "e54b950e968e48942c0a36b02eb8d600a27fd60cfef6d9d643f9144230c51d78",
+          "sha256": "ef6c9494a9c30706a04f39a340c483bb7d3305e030135bfd95723d73b7fd0555",
           "exports": [
             "ads_aim",
+            "biped_rifle_aim",
+            "biped_rifle_idle",
+            "biped_rifle_walk",
             "fire_recoil",
+            "idle_ready",
             "melee_bash",
-            "reload_mag"
+            "reload_mag",
+            "reload_shotgun_shell",
+            "weapon_draw",
+            "weapon_holster",
+            "weapon_swap"
           ],
           "imports": [
+            "std/model/rig/biped",
             "std/model/rig/fps_arms"
           ],
           "params": []
@@ -1227,10 +1236,13 @@
         {
           "path": "library/std/model/rig/fps_arms.ashfox",
           "specifier": "std/model/rig/fps_arms",
-          "sha256": "4b6f0762b55dc499e90d8dfc1dfd736372b460a3c3737a88b3df6a9a55bbf5e5",
+          "sha256": "b019fdb6e3f3fe75f7be80f9c01a5e8468b763a2b9022f2325fcc62b14793a29",
           "exports": [
+            "BoltMount",
+            "FpsArmsBody",
             "FpsArmsRig",
             "FpsArmsSkeleton",
+            "FpsArmsSurface",
             "MagMount",
             "OpticMount",
             "WeaponMount"
@@ -1366,16 +1378,24 @@
         {
           "path": "library/std/model/weapon/firearm_kit.ashfox",
           "specifier": "std/model/weapon/firearm_kit",
-          "sha256": "4ebb0c4a66a6802e291a40a6e045c684e042d3850c05a6a355aaae3fbd3c6136",
+          "sha256": "0e7d59f37910b74905e95baef2b877560497de6d059f1fd74ebf7a28efac4e15",
           "exports": [
             "AssaultRifle",
+            "FirearmDesign",
             "PumpShotgun",
             "ReceiverBase",
             "ReceiverSurface",
+            "RifleBolt",
+            "RifleMag",
             "RifleSurface",
+            "ShotgunPump",
             "ShotgunSurface",
             "Sidearm",
+            "SidearmMag",
+            "SidearmSlide",
             "SidearmSurface",
+            "SmgBolt",
+            "SmgMag",
             "SmgSurface",
             "SubmachineGun"
           ],
@@ -1387,7 +1407,13 @@
             "barrel_scale",
             "barrel_scale",
             "barrel_scale",
-            "body_scale"
+            "body_scale",
+            "rifle_foregrip",
+            "rifle_stock_butt",
+            "shotgun_foregrip",
+            "shotgun_stock_butt",
+            "smg_foregrip",
+            "smg_stock_butt"
           ]
         },
         {

@@ -2,6 +2,15 @@ ashfox 1
 module firearm_kit {
   import "std/model/rig/fps_arms" as fps;
 
+  export design FirearmDesign {
+    rifle_foregrip: vec3<unit> = (0u, 1.5u, -11.5u);
+    rifle_stock_butt: vec3<unit> = (0u, 2.0u, 9.0u);
+    smg_foregrip: vec3<unit> = (0u, 0.5u, -9.5u);
+    smg_stock_butt: vec3<unit> = (0u, 2.5u, 7.0u);
+    shotgun_foregrip: vec3<unit> = (0u, 1.5u, -11.5u);
+    shotgun_stock_butt: vec3<unit> = (0u, 1.5u, 8.5u);
+  }
+
   export surface contract ReceiverSurface {
     chart receiver_upper box { coverage = opaque; }
     chart receiver_lower box { coverage = opaque; }
@@ -24,6 +33,8 @@ module firearm_kit {
 
   export surface contract RifleSurface {
     chart receiver box { coverage = opaque; }
+    chart lower box { coverage = opaque; }
+    chart magwell box { coverage = opaque; }
     chart handguard box { coverage = opaque; }
     chart barrel box { coverage = opaque; }
     chart muzzle box { coverage = opaque; }
@@ -37,6 +48,8 @@ module firearm_kit {
 
   export surface contract SmgSurface {
     chart receiver box { coverage = opaque; }
+    chart lower box { coverage = opaque; }
+    chart magwell box { coverage = opaque; }
     chart shroud box { coverage = opaque; }
     chart barrel box { coverage = opaque; }
     chart stock box { coverage = opaque; }
@@ -44,6 +57,7 @@ module firearm_kit {
     chart foregrip box { coverage = opaque; }
     chart rail box { coverage = opaque; }
     chart mag box { coverage = opaque; }
+    chart bolt box { coverage = opaque; }
     material = double;
   }
 
@@ -62,22 +76,26 @@ module firearm_kit {
     requires surface skin: ReceiverSurface;
     provides socket optic: fps.OpticMount capacity = one;
     provides socket mag_well: fps.MagMount capacity = one;
+    provides socket bolt_slot: fps.BoltMount capacity = one;
     bind socket mount to bone root {
       frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     }
     bind socket optic to bone root {
-      frame { origin = (0u, 6u, -3u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+      frame { origin = (0u, 5u, -3u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     }
     bind socket mag_well to bone root {
-      frame { origin = (0u, 2u, -4u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    bind socket bolt_slot to bone root {
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     }
     geometry {
       bone root {
-        cube upper { origin = (-1u, 3u, -1u - 7u * body_scale); size = (2u, 2u, 11u * body_scale); surface = skin.receiver_upper; }
-        cube lower { origin = (-1u, 1u, -1u - 5u * body_scale); size = (2u, 2u, 8u * body_scale); surface = skin.receiver_lower; }
-        cube top_rail { origin = (-1u, 5u, -1u - 6u * body_scale); size = (2u, 1u, 8u * body_scale); surface = skin.rail; }
-        cube grip { origin = (-1u, -2u, -1u); size = (2u, 4u, 2u); pivot = (0u, 2u, 0u); rotation = (-16deg, 0deg, 0deg); surface = skin.grip; }
-        cube bolt_handle { origin = (1u, 4u, -4u); size = (1u, 1u, 3u); surface = skin.bolt; }
+        cube upper { origin = (-1u, 2u, -1u - 7u * body_scale); size = (2u, 2u, 11u * body_scale); surface = skin.receiver_upper; }
+        cube lower { origin = (-1u, 0.5u, -1u - 5u * body_scale); size = (2u, 2u, 8u * body_scale); surface = skin.receiver_lower; }
+        cube top_rail { origin = (-1u, 4u, -1u - 6u * body_scale); size = (2u, 1u, 8u * body_scale); surface = skin.rail; }
+        cube grip { origin = (-1u, -2.5u, -1u); size = (2u, 4u, 2u); pivot = (0u, 0u, 0u); rotation = (-16deg, 0deg, 0deg); surface = skin.grip; }
+        cube bolt_handle { origin = (1u, 2.5u, -4u); size = (1u, 1u, 3u); surface = skin.bolt; }
       }
     }
   }
@@ -86,21 +104,39 @@ module firearm_kit {
     requires socket mount: fps.WeaponMount;
     requires surface skin: ShotgunSurface;
     provides socket optic: fps.OpticMount capacity = one;
+    provides socket bolt_slot: fps.BoltMount capacity = one;
     bind socket mount to bone root {
       frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     }
     bind socket optic to bone root {
-      frame { origin = (0u, 5.5u, -4u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+      frame { origin = (0u, 5u, -4u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    bind socket bolt_slot to bone root {
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     }
     geometry {
       bone root {
-        cube receiver { origin = (-1.5u, 1.5u, -8u); size = (3u, 3u, 9u); surface = skin.receiver; }
-        cube top_rail { origin = (-1u, 4.5u, -8u); size = (2u, 1u, 7u); surface = skin.rail; }
-        cylinder barrel { origin = (0u, 3.5u, -8u - 13u * barrel_scale); radius = 1u; radius_top = 1u; height = 13u * barrel_scale; sides = 8; axis = z; surface = skin.barrel; }
-        cylinder under_tube { origin = (0u, 2u, -8u - 11u * barrel_scale); radius = 1u; radius_top = 1u; height = 11u * barrel_scale; sides = 8; axis = z; surface = skin.tube; }
-        cube forend_pump { origin = (-1.5u, 1u, -16u); size = (3u, 2u, 6u); surface = skin.pump; }
-        wedge stock { origin = (-1u, 0.5u, 1u); size = (2u, 4u, 7u); slope = south; surface = skin.stock; }
-        cube grip { origin = (-1u, -1.5u, -1u); size = (2u, 3u, 2u); pivot = (0u, 1.5u, 0u); rotation = (-20deg, 0deg, 0deg); surface = skin.grip; }
+        cube receiver { origin = (-1.5u, 1u, -8u); size = (3u, 3u, 9u); surface = skin.receiver; }
+        cube top_rail { origin = (-1u, 4u, -8u); size = (2u, 1u, 8u); surface = skin.rail; }
+        cylinder barrel { origin = (0u, 3u, -8u - 13u * barrel_scale); radius = 1u; radius_top = 1u; height = 13u * barrel_scale; sides = 8; axis = z; surface = skin.barrel; }
+        cylinder under_tube { origin = (0u, 1.5u, -8u - 11u * barrel_scale); radius = 1u; radius_top = 1u; height = 11u * barrel_scale; sides = 8; axis = z; surface = skin.tube; }
+        wedge stock { origin = (-1u, 0u, 1u); size = (2u, 4u, 7u); slope = south; surface = skin.stock; }
+        cube grip { origin = (-1u, -2.5u, -1u); size = (2u, 4u, 2u); pivot = (0u, 0u, 0u); rotation = (-20deg, 0deg, 0deg); surface = skin.grip; }
+        locator foregrip { position = (0u, 1.5u, -11.5u); }
+        locator stock_butt { position = (0u, 1.5u, 8u); }
+      }
+    }
+  }
+
+  export component ShotgunPump {
+    requires socket mount: fps.BoltMount;
+    requires surface skin: ShotgunSurface;
+    bind socket mount to bone root {
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    geometry {
+      bone root {
+        cube forend_pump { origin = (-1.5u, 0.5u, -14.5u); size = (3u, 2u, 6u); surface = skin.pump; }
       }
     }
   }
@@ -110,6 +146,7 @@ module firearm_kit {
     requires surface skin: RifleSurface;
     provides socket optic: fps.OpticMount capacity = one;
     provides socket mag_well: fps.MagMount capacity = one;
+    provides socket bolt_slot: fps.BoltMount capacity = one;
     bind socket mount to bone root {
       frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     }
@@ -117,19 +154,50 @@ module firearm_kit {
       frame { origin = (0u, 5u, -4u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     }
     bind socket mag_well to bone root {
-      frame { origin = (0u, 1u, -5u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    bind socket bolt_slot to bone root {
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     }
     geometry {
       bone root {
-        cube receiver { origin = (-1u, 1u, -9u); size = (2u, 3u, 11u); surface = skin.receiver; }
-        cube handguard { origin = (-1u, 2u, -16u); size = (2u, 2u, 7u); surface = skin.handguard; }
-        cylinder barrel { origin = (0u, 3u, -16u - 6u * barrel_scale); radius = 1u; radius_top = 1u; height = 6u * barrel_scale; sides = 8; axis = z; surface = skin.barrel; }
-        taper flash_hider { origin = (-1u, 2u, -18u - 6u * barrel_scale); size = (2u, 2u, 2u); top_scale = (0.75, 0.75); axis = z; surface = skin.muzzle; }
-        wedge buttstock { origin = (-1u, 0u, 2u); size = (2u, 4u, 6u); slope = south; surface = skin.stock; }
-        cube grip { origin = (-1u, -2u, -1u); size = (2u, 4u, 2u); pivot = (0u, 1u, 0u); rotation = (-16deg, 0deg, 0deg); surface = skin.grip; }
-        cube optic_rail { origin = (-1u, 4u, -8u); size = (2u, 1u, 5u); surface = skin.rail; }
-        cube mag_body { origin = (-1u, -3u, -6u); size = (2u, 5u, 3u); pivot = (0u, 1u, -5u); rotation = (12deg, 0deg, 0deg); surface = skin.mag; }
-        cube bolt_handle { origin = (1u, 3u, -5u); size = (1u, 1u, 3u); surface = skin.bolt; }
+        cube receiver_upper { origin = (-1u, 2u, -8u); size = (2u, 2u, 11u); surface = skin.receiver; }
+        cube receiver_rear { origin = (-1u, 0.5u, -3u); size = (2u, 2u, 6u); surface = skin.lower; }
+        cube magwell_l { origin = (-1.9u, 0u, -6u); size = (1u, 2u, 3u); mirror_x = magwell_r; surface = skin.magwell; }
+        cube handguard { origin = (-1u, 1.5u, -15u); size = (2u, 2u, 7u); surface = skin.handguard; }
+        cylinder barrel { origin = (0u, 2.5u, -15u - 6u * barrel_scale); radius = 1u; radius_top = 1u; height = 6u * barrel_scale; sides = 8; axis = z; surface = skin.barrel; }
+        taper flash_hider { origin = (-1u, 1.5u, -17u - 6u * barrel_scale); size = (2u, 2u, 2u); top_scale = (0.75, 0.75); axis = z; surface = skin.muzzle; }
+        wedge buttstock { origin = (-1u, 0u, 3u); size = (2u, 4u, 6u); slope = south; surface = skin.stock; }
+        cube grip { origin = (-1u, -2.5u, -1u); size = (2u, 4u, 2u); pivot = (0u, 0u, 0u); rotation = (-16deg, 0deg, 0deg); surface = skin.grip; }
+        cube optic_rail { origin = (-1u, 4u, -8u); size = (2u, 1u, 9u); surface = skin.rail; }
+        locator foregrip { position = (0u, 1.5u, -11.5u); }
+        locator stock_butt { position = (0u, 2u, 9u); }
+      }
+    }
+  }
+
+  export component RifleMag {
+    requires socket mount: fps.MagMount;
+    requires surface skin: RifleSurface;
+    bind socket mount to bone root {
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    geometry {
+      bone root {
+        cube mag_body { origin = (-1u, -4u, -6u); size = (2u, 5u, 3u); pivot = (0u, 1u, -5u); rotation = (10deg, 0deg, 0deg); surface = skin.mag; }
+      }
+    }
+  }
+
+  export component RifleBolt {
+    requires socket mount: fps.BoltMount;
+    requires surface skin: RifleSurface;
+    bind socket mount to bone root {
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    geometry {
+      bone root {
+        cube bolt_handle { origin = (1u, 2.5u, -6u); size = (1u, 1u, 3u); surface = skin.bolt; }
       }
     }
   }
@@ -139,6 +207,7 @@ module firearm_kit {
     requires surface skin: SmgSurface;
     provides socket optic: fps.OpticMount capacity = one;
     provides socket mag_well: fps.MagMount capacity = one;
+    provides socket bolt_slot: fps.BoltMount capacity = one;
     bind socket mount to bone root {
       frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     }
@@ -146,18 +215,50 @@ module firearm_kit {
       frame { origin = (0u, 5u, -3u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     }
     bind socket mag_well to bone root {
-      frame { origin = (0u, 1u, -4u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    bind socket bolt_slot to bone root {
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     }
     geometry {
       bone root {
-        cube receiver { origin = (-1u, 1u, -7u); size = (2u, 3u, 9u); surface = skin.receiver; }
-        cube shroud { origin = (-1u, 2u, -11u); size = (2u, 2u, 4u); surface = skin.shroud; }
-        cylinder barrel { origin = (0u, 3u, -11u - 4u * barrel_scale); radius = 1u; radius_top = 1u; height = 4u * barrel_scale; sides = 8; axis = z; surface = skin.barrel; }
-        cube wire_stock { origin = (-1u, 2u, 2u); size = (2u, 2u, 5u); surface = skin.stock; }
-        cube grip { origin = (-1u, -2u, -1u); size = (2u, 4u, 2u); pivot = (0u, 1u, 0u); rotation = (-14deg, 0deg, 0deg); surface = skin.grip; }
-        cube foregrip { origin = (-1u, -1u, -10u); size = (2u, 3u, 2u); surface = skin.foregrip; }
-        cube top_rail { origin = (-1u, 4u, -6u); size = (2u, 1u, 5u); surface = skin.rail; }
-        cube stick_mag { origin = (-1u, -4u, -5u); size = (2u, 5u, 2u); surface = skin.mag; }
+        cube receiver_upper { origin = (-1u, 2u, -7u); size = (2u, 2u, 9u); surface = skin.receiver; }
+        cube receiver_rear { origin = (-1u, 0.5u, -3u); size = (2u, 2u, 5u); surface = skin.lower; }
+        cube magwell_l { origin = (-1.9u, 0u, -5.5u); size = (1u, 2u, 2u); mirror_x = magwell_r; surface = skin.magwell; }
+        cube shroud { origin = (-1u, 1.5u, -11u); size = (2u, 2u, 4u); surface = skin.shroud; }
+        cylinder barrel { origin = (0u, 2.5u, -11u - 4u * barrel_scale); radius = 1u; radius_top = 1u; height = 4u * barrel_scale; sides = 8; axis = z; surface = skin.barrel; }
+        cube wire_stock { origin = (-1u, 1.5u, 2u); size = (2u, 2u, 5u); surface = skin.stock; }
+        cube grip { origin = (-1u, -2.5u, -1u); size = (2u, 4u, 2u); pivot = (0u, 0u, 0u); rotation = (-14deg, 0deg, 0deg); surface = skin.grip; }
+        cube vertical_grip { origin = (-1u, -1u, -10.5u); size = (2u, 3u, 2u); surface = skin.foregrip; }
+        cube top_rail { origin = (-1u, 4u, -6.5u); size = (2u, 1u, 7u); surface = skin.rail; }
+        locator foregrip { position = (0u, 0.5u, -9.5u); }
+        locator stock_butt { position = (0u, 2.5u, 7u); }
+      }
+    }
+  }
+
+  export component SmgMag {
+    requires socket mount: fps.MagMount;
+    requires surface skin: SmgSurface;
+    bind socket mount to bone root {
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    geometry {
+      bone root {
+        cube stick_mag { origin = (-1u, -4.5u, -5.5u); size = (2u, 6u, 2u); surface = skin.mag; }
+      }
+    }
+  }
+
+  export component SmgBolt {
+    requires socket mount: fps.BoltMount;
+    requires surface skin: SmgSurface;
+    bind socket mount to bone root {
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    geometry {
+      bone root {
+        cube bolt_handle { origin = (1u, 2.5u, -5.5u); size = (1u, 1u, 2u); surface = skin.bolt; }
       }
     }
   }
@@ -167,6 +268,7 @@ module firearm_kit {
     requires surface skin: SidearmSurface;
     provides socket optic: fps.OpticMount capacity = one;
     provides socket mag_well: fps.MagMount capacity = one;
+    provides socket bolt_slot: fps.BoltMount capacity = one;
     bind socket mount to bone root {
       frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     }
@@ -174,16 +276,43 @@ module firearm_kit {
       frame { origin = (0u, 5u, -1u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     }
     bind socket mag_well to bone root {
-      frame { origin = (0u, -1u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    bind socket bolt_slot to bone root {
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     }
     geometry {
       bone root {
-        cube frame_body { origin = (-1u, 2u, -6u); size = (2u, 1u, 8u); surface = skin.frame; }
-        cube slide { origin = (-1u, 3u, -6u * barrel_scale); size = (2u, 2u, 8u * barrel_scale); surface = skin.slide; }
-        cylinder barrel_tip { origin = (0u, 4u, -6u * barrel_scale - 2u); radius = 1u; radius_top = 1u; height = 2u; sides = 8; axis = z; surface = skin.barrel; }
-        cube grip { origin = (-1u, -2u, -1u); size = (2u, 4u, 2u); pivot = (0u, 2u, 0u); rotation = (-16deg, 0deg, 0deg); surface = skin.grip; }
-        cube front_sight { origin = (-0.5u, 5u, -6u * barrel_scale); size = (1u, 1u, 1u); surface = skin.sight; }
-        cube mag_base { origin = (-1u, -3u, -1u); size = (2u, 1u, 3u); pivot = (0u, 2u, 0u); rotation = (-16deg, 0deg, 0deg); surface = skin.mag; }
+        cube frame_body { origin = (-1u, 1u, -7.5u); size = (2u, 1u, 9u); surface = skin.frame; }
+        cylinder barrel_tip { origin = (0u, 2.5u, -7.5u - 2u * barrel_scale); radius = 1u; radius_top = 1u; height = 2u * barrel_scale; sides = 8; axis = z; surface = skin.barrel; }
+        cube grip { origin = (-1u, -2.5u, -1u); size = (2u, 4u, 2u); pivot = (0u, 0u, 0u); rotation = (-16deg, 0deg, 0deg); surface = skin.grip; }
+      }
+    }
+  }
+
+  export component SidearmMag {
+    requires socket mount: fps.MagMount;
+    requires surface skin: SidearmSurface;
+    bind socket mount to bone root {
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    geometry {
+      bone root {
+        cube mag_body { origin = (-1u, -3.5u, -1u); size = (2u, 4u, 2u); pivot = (0u, 0u, 0u); rotation = (-16deg, 0deg, 0deg); surface = skin.mag; }
+      }
+    }
+  }
+
+  export component SidearmSlide {
+    requires socket mount: fps.BoltMount;
+    requires surface skin: SidearmSurface;
+    bind socket mount to bone root {
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    geometry {
+      bone root {
+        cube slide { origin = (-1u, 2u, -7.5u); size = (2u, 2u, 9u); surface = skin.slide; }
+        cube front_sight { origin = (-0.5u, 4u, -7.2u); size = (1u, 1u, 1u); surface = skin.sight; }
       }
     }
   }

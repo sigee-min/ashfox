@@ -27,7 +27,7 @@ const HANDLE_PART_RE =
 const CORE_BODY_RE =
   /(?:^|[/_])(?:root|pelvis|torso|head|left_leg|right_leg|chest_plate|gob_head|ponytail)(?:$|[/_])/i;
 const ARM_OR_HOLD_RE =
-  /(?:^|[/_])(?:left_arm|right_arm|arm_l|arm_r|hand_l|hand_r|weapon|weapon_mount|paul_l|paul_r|shield|buckler)(?:$|[/_])/i;
+  /(?:^|[/_])(?:left_arm|right_arm|arm_l|arm_r|hand_l|hand_r|weapon|weapon_mount|mag|bolt|paul_l|paul_r|shield|buckler)(?:$|[/_])/i;
 
 interface HandheldSocket {
   readonly bone: BoneNode;
@@ -137,6 +137,12 @@ const isCoreBodySolid = (
   if (obb.parentId === null) return false;
   for (const id of weaponRootIds) {
     if (boneIsOrDescendsFrom(obb.parentId, id, boneParents)) return false;
+  }
+  if (
+    boneIsOrDescendsFrom(obb.parentId, 'mag', boneParents) ||
+    boneIsOrDescendsFrom(obb.parentId, 'bolt', boneParents)
+  ) {
+    return false;
   }
   return CORE_BODY_RE.test(obb.parentId) && !ARM_OR_HOLD_RE.test(obb.parentId);
 };

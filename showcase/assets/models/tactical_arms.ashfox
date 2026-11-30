@@ -5,27 +5,7 @@ model tactical_arms {
   import "std/model/motion/firearm" as fm;
   import "std/model/motion/survivor_coop" as coop;
 
-  skeleton TacticalSkeleton implements fps.FpsArmsRig {
-    bind camera_root { parent_origin = (0u, 8u, 0u); }
-    bind arm_l { parent_origin = (-5u, -4u, -3u); }
-    bind arm_r { parent_origin = (5u, -4u, -3u); }
-    bind hand_l { parent_origin = (3u, 1u, -6u); }
-    bind hand_r { parent_origin = (-1u, 1u, -6u); }
-    bind weapon_mount { parent_origin = (0u, 1u, -2u); }
-    bind mag { parent_origin = (0u, -2u, -3u); }
-    bind bolt { parent_origin = (0u, 1.5u, -2u); }
-  }
-
-  surface contract FpsArmsSkin {
-    chart sleeve box { coverage = opaque; }
-    chart cuff_l box { coverage = opaque; }
-    chart cuff_r box { coverage = opaque; }
-    chart palm_l box { coverage = opaque; }
-    chart palm_r box { coverage = opaque; }
-    material = double;
-  }
-
-  surface arms_skin: FpsArmsSkin {
+  surface arms_skin: fps.FpsArmsSurface {
     material = double;
     texture atlas {
       density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
@@ -37,10 +17,11 @@ model tactical_arms {
       }
       stamp patch_badge { pixels = "tt/tt"; t = trim; }
       chart sleeve box { fill = olive; roughness = 0.84; grain = cloth; pattern gradient { to = glove; axis = z; space = local; soft = 0.25; } pattern ao { strength = 0.35; radius = 0.6u; } face west { stamp patch_badge { at = (2px, 2px); protect = true; } } }
-      chart cuff_l box { fill = trim; roughness = 0.78; grain = soft; pattern border { paint = glove; width = 1px; edges = all; } }
-      chart cuff_r box { fill = trim; roughness = 0.78; grain = soft; pattern border { paint = glove; width = 1px; edges = all; } }
-      chart palm_l box { fill = glove; roughness = 0.74; grain = clustered; pattern border { paint = trim; width = 1px; edges = top; } }
-      chart palm_r box { fill = glove; roughness = 0.74; grain = clustered; pattern border { paint = trim; width = 1px; edges = top; } }
+      chart cuff box { fill = trim; roughness = 0.78; grain = soft; pattern border { paint = glove; width = 1px; edges = all; } }
+      chart glove box { fill = glove; roughness = 0.74; grain = clustered; pattern border { paint = trim; width = 1px; edges = top; } }
+      chart palm box { fill = glove; roughness = 0.72; grain = clustered; pattern border { paint = olive; width = 1px; edges = all; } }
+      chart thumb box { fill = glove; roughness = 0.76; grain = soft; pattern border { paint = trim; width = 1px; edges = top; } }
+      chart fingers box { fill = glove; roughness = 0.74; grain = clustered; pattern border { paint = trim; width = 1px; edges = bottom; } }
       tone painterly;
     }
   }
@@ -57,6 +38,8 @@ model tactical_arms {
         brass = (#8c6422, #d4a13f, #fad575);
       }
       chart receiver box { fill = gunmetal; roughness = 0.28; metallic = 0.88; grain = brushed; pattern border { paint = dark; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart lower box { fill = dark; roughness = 0.32; metallic = 0.84; grain = brushed; pattern border { paint = gunmetal; width = 1px; edges = all; } }
+      chart magwell box { fill = gunmetal; roughness = 0.30; metallic = 0.86; grain = brushed; pattern border { paint = dark; width = 1px; edges = all; } }
       chart handguard box { fill = tan; roughness = 0.68; grain = clustered; pattern border { paint = dark; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.6u; } }
       chart barrel box { fill = dark; roughness = 0.26; metallic = 0.88; grain = brushed; pattern gradient { to = gunmetal; axis = z; space = local; soft = 0.25; } }
       chart muzzle box { fill = gunmetal; roughness = 0.24; metallic = 0.90; grain = none; pattern border { paint = dark; width = 1px; edges = all; } }
@@ -69,47 +52,14 @@ model tactical_arms {
     }
   }
 
-  component ArmsRigBody {
-    requires rig skeleton: fps.FpsArmsRig;
-    requires surface skin: FpsArmsSkin;
-    provides socket gun_mount: fps.WeaponMount capacity = one;
-    bind bone camera_root to skeleton.camera_root;
-    bind bone arm_l to skeleton.arm_l;
-    bind bone arm_r to skeleton.arm_r;
-    bind bone hand_l to skeleton.hand_l;
-    bind bone hand_r to skeleton.hand_r;
-    bind bone weapon_mount to skeleton.weapon_mount;
-    bind bone mag to skeleton.mag;
-    bind bone bolt to skeleton.bolt;
-    bind socket gun_mount to bone weapon_mount { frame { origin = (0u, -2.5u, 2u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
-    geometry {
-      bone camera_root {
-        bone arm_l {
-          cube sleeve_l { origin = (-6.5u, 3u, -8u); size = (3u, 3u, 6u); surface = skin.sleeve; }
-          cube cuff_l { origin = (-4.5u, 3.2u, -13u); size = (3u, 3u, 6u); pivot = (-3u, 4.7u, -10u); rotation = (0deg, -24deg, 0deg); surface = skin.cuff_l; }
-          bone hand_l {
-            cube palm_l { origin = (-1u, 4.5u, -19u); size = (5u, 3u, 7u); surface = skin.palm_l; }
-          }
-        }
-        bone arm_r {
-          cube sleeve_r { origin = (3.5u, 3u, -8u); size = (3u, 3u, 6u); surface = skin.sleeve; }
-          cube cuff_r { origin = (3.2u, 3.2u, -10u); size = (3u, 3u, 3u); surface = skin.cuff_r; }
-          bone hand_r {
-            cube palm_r { origin = (2.5u, 1.5u, -11u); size = (3u, 4u, 4u); surface = skin.palm_r; }
-            bone weapon_mount {
-              bone mag {}
-              bone bolt {}
-            }
-          }
-        }
-      }
-    }
-  }
-
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = TacticalSkeleton;
-  motions = [fm.ads_aim, fm.fire_recoil, fm.reload_mag, fm.melee_bash, coop.heal_self, coop.throw_arc, coop.shove_push, coop.shotgun_pump];
-  use ArmsRigBody as arms { skeleton = fps.FpsArmsRig; skin = arms_skin; }
+  skeleton = fps.FpsArmsSkeleton;
+  motions = [fm.idle_ready, fm.ads_aim, fm.fire_recoil, fm.reload_mag, fm.melee_bash, fm.weapon_draw, fm.weapon_holster, fm.weapon_swap, fm.reload_shotgun_shell, coop.heal_self, coop.throw_arc, coop.shove_push, coop.shotgun_pump];
+  use fps.FpsArmsBody as arms { skeleton = fps.FpsArmsRig; skin = arms_skin; }
   use fk.AssaultRifle as rifle { skin = rifle_skin; }
-  connect arms.gun_mount -> rifle.mount;
+  use fk.RifleMag as rifle_mag { skin = rifle_skin; }
+  use fk.RifleBolt as rifle_bolt { skin = rifle_skin; }
+  connect arms.weapon_socket -> rifle.mount;
+  connect arms.mag_socket -> rifle_mag.mount;
+  connect arms.bolt_socket -> rifle_bolt.mount;
 }
