@@ -492,3 +492,13 @@ export type {
 export { renderWorldPerspectivePng, renderWorldTopMapPng } from './export/targets/gltf/worldQa';
 export { evaluateWorldAudit } from './audit/world';
 export type { WorldAuditGateId, WorldAuditGateResult, WorldAuditReport } from './audit/world';
+export {
+  bakeModelCrowdBat,
+  float16ToFloat32,
+  float32ToFloat16,
+  type BakeCrowdBatOptions,
+  type BakedCrowdBat,
+  type CompiledGltfSkinSource,
+  type CrowdBatClipMeta,
+  type CrowdBatMetadata,
+} from './export/targets/gltf/crowdBat';

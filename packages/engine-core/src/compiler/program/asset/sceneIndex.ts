@@ -270,6 +270,7 @@ export const finalizeCompiledModel = (
     ...(ir.settings.profile !== null && ir.settings.profile !== undefined
       ? { profile: ir.settings.profile }
       : {}),
+    ...(ir.settings.crowd === true ? { crowd: true, crowdFps: ir.settings.crowdFps ?? 30 } : {}),
     textureDensity: 16,
     textureResolution: Object.freeze([resolution[0], resolution[1]]),
     scene: { roots: Object.freeze([...roots].sort(compareText)), nodes: nodeRecord },

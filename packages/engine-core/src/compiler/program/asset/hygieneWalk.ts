@@ -280,6 +280,8 @@ const walkAsset = (
   refs: FileRefSet,
 ): void => {
   walkExpr(decl.settings?.density, refs);
+  walkExpr(decl.settings?.crowd, refs);
+  walkExpr(decl.settings?.crowdFps, refs);
   walkQName(decl.skeleton, refs);
   for (const m of decl.motions) walkQName(m, refs);
   for (const u of decl.uses) {

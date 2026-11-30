@@ -16,6 +16,8 @@ export interface CompiledModel {
   readonly name: string;
   readonly forward: CompiledForwardDirection;
   readonly profile?: AssetQualityProfile;
+  readonly crowd?: boolean;
+  readonly crowdFps?: number;
   /** v1 keeps one model unit aligned with one texture texel. */
   readonly textureDensity: 16;
   readonly textureResolution: readonly [number, number];

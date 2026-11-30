@@ -282,6 +282,8 @@ export interface AssetSettingsDecl {
   readonly density: ProgramExpr | null;
   readonly forward: 'north' | 'south' | 'east' | 'west' | null;
   readonly profile: AssetQualityProfile | null;
+  readonly crowd?: ProgramExpr | null;
+  readonly crowdFps?: ProgramExpr | null;
   readonly span: SourceSpan;
 }
 

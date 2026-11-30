@@ -43,4 +43,6 @@ export interface ProjectSettings {
     rotationUnit: 'degree';
     rotationOrder: 'xyz';
   };
+  crowd?: boolean;
+  crowdFps?: number;
 }

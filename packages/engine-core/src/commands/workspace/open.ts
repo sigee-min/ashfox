@@ -139,6 +139,10 @@ const buildCompiledDocument = (
   };
   document.settings.forward = model.forward;
   document.settings.surfacePixelDensity = (model.textureDensity / 16) as 1 | 2 | 4 | 8;
+  if (model.crowd === true) {
+    document.settings.crowd = true;
+    document.settings.crowdFps = model.crowdFps ?? 30;
+  }
   document.scene = model.scene;
   document.textures = model.textures;
   document.animations = model.animations;

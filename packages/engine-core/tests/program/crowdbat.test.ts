@@ -1,0 +1,326 @@
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import {
+  adaptProjectForExport,
+  bakeModelCrowdBat,
+  compileDirectoryWorkspace,
+  float16ToFloat32,
+  float32ToFloat16,
+  openAssetProject,
+  sha256ByteDigest,
+  virtualLibrarySpecifierFromPath,
+  type ProjectDocument,
+} from '../../src';
+import { validateExportTarget } from '../../src/export/pipeline/validate';
+import { buildGltf } from '../../src/export/targets/gltf/exporter';
+import {
+  identityMat4,
+  invertAffineMat4,
+  multiplyMat4,
+  trsMat4,
+  type Mat4,
+} from '../../src/export/targets/gltf/rigid';
+import { buildRestMaps, computeWorldMatrices } from '../../src/export/targets/gltf/scene';
+import { sampleComposedNumericTransformChannel } from '../../src/animation/numericChannel';
+import { alignQuatHemisphere, mulQuat, slerpQuat } from '../../src/animation/quat';
+import { canonicalQuaternionFromEuler } from '../../src/model/transform';
+import { effectivelyVisibleSceneNodeIds } from '../../src/sceneVisibility';
+import { compareText } from '../../src/stableOrder';
+
+const REPO_ROOT = path.resolve(__dirname, '../../../..');
+const STD_DIR = path.join(REPO_ROOT, 'library', 'std');
+
+const walkStdDisk = (
+  dir: string,
+  rel = '',
+  out = new Map<string, string>(),
+): Map<string, string> => {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const nextRel = rel ? `${rel}/${entry.name}` : entry.name;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) walkStdDisk(full, nextRel, out);
+    else if (entry.isFile() && entry.name.endsWith('.ashfox')) {
+      const spec = virtualLibrarySpecifierFromPath(`library/std/${nextRel}`);
+      if (spec) out.set(spec, fs.readFileSync(full, 'utf8'));
+    }
+  }
+  return out;
+};
+
+const virtualLibs = walkStdDisk(STD_DIR);
+
+// 1. IEEE 754 binary16 float16 encoder/decoder verification.
+{
+  assert.equal(float32ToFloat16(0), 0x0000);
+  assert.equal(float32ToFloat16(-0), 0x0000);
+  assert.equal(float32ToFloat16(1), 0x3c00);
+  assert.equal(float32ToFloat16(-1), 0xbc00);
+  assert.equal(float32ToFloat16(0.5), 0x3800);
+  assert.equal(float32ToFloat16(-2.5), 0xc100);
+  assert.equal(float32ToFloat16(65504), 0x7bff);
+  assert.equal(float32ToFloat16(100000), 0x7c00);
+  assert.equal(float16ToFloat32(0x3c00), 1);
+  assert.equal(float16ToFloat32(0xc100), -2.5);
+  assert.equal(float16ToFloat32(0x0000), 0);
+  const subnormal = 2 ** -15;
+  assert.ok(Math.abs(float16ToFloat32(float32ToFloat16(subnormal)) - subnormal) < 1e-7);
+}
+
+// 2. Independent reference sampler to verify BAT matrix accuracy across every joint & frame.
+const referenceSkinMatrices = (
+  document: ProjectDocument,
+  clipName: string,
+  timeSeconds: number,
+  jointIds: readonly string[],
+  customIbms?: readonly Mat4[],
+): readonly Mat4[] => {
+  const unitScale = 1 / 16;
+  const visible = effectivelyVisibleSceneNodeIds(document);
+  const orderedNodes = Object.values(document.scene.nodes)
+    .filter((n) => visible.has(n.id))
+    .sort((a, b) => compareText(a.id, b.id));
+  const byId = new Map(orderedNodes.map((n) => [n.id, n]));
+  const { restTranslationById, restRotationById, restScaleById } = buildRestMaps(
+    orderedNodes,
+    document,
+    unitScale,
+  );
+  const restWorld = computeWorldMatrices(
+    orderedNodes,
+    restTranslationById,
+    restRotationById,
+    restScaleById,
+  );
+  const clip = Object.values(document.animations).find((c) => c.name === clipName)!;
+  const channels = Object.values(clip.channels);
+  const worldAtTime = new Map<string, Mat4>();
+  const resolveWorld = (id: string): Mat4 => {
+    const hit = worldAtTime.get(id);
+    if (hit) return hit;
+    const node = byId.get(id);
+    if (!node) return identityMat4();
+    const restPos = restTranslationById.get(id) ?? [0, 0, 0];
+    const restRot = restRotationById.get(id) ?? [0, 0, 0];
+    const restScale = restScaleById.get(id) ?? [1, 1, 1];
+    const posCh = channels.find((c) => c.targetNodeId === id && c.property === 'position');
+    const rotCh = channels.find((c) => c.targetNodeId === id && c.property === 'rotation');
+    const scaleCh = channels.find((c) => c.targetNodeId === id && c.property === 'scale');
+    const pos = posCh
+      ? (sampleComposedNumericTransformChannel(posCh, timeSeconds, {
+          restValue: restPos,
+          translationScale: unitScale,
+        }) ?? restPos)
+      : restPos;
+    const scale = scaleCh
+      ? (sampleComposedNumericTransformChannel(scaleCh, timeSeconds, { restValue: restScale }) ??
+        restScale)
+      : restScale;
+    let quat: readonly [number, number, number, number] = canonicalQuaternionFromEuler(restRot);
+    if (rotCh && rotCh.keys.length > 0 && rotCh.keys.every((k) => k.quaternion !== undefined)) {
+      const restQ = canonicalQuaternionFromEuler(restRot);
+      const sorted = [...rotCh.keys].sort((a, b) => a.timeSeconds - b.timeSeconds);
+      const qs = sorted.map((k) => mulQuat(restQ, k.quaternion!));
+      for (let i = 1; i < qs.length; i += 1) qs[i] = alignQuatHemisphere(qs[i - 1]!, qs[i]!);
+      if (timeSeconds <= sorted[0]!.timeSeconds + 1e-6) quat = qs[0]!;
+      else if (timeSeconds >= sorted.at(-1)!.timeSeconds - 1e-6) quat = qs.at(-1)!;
+      else {
+        const idx = sorted.findIndex(
+          (_, i) => i < sorted.length - 1 && timeSeconds <= sorted[i + 1]!.timeSeconds + 1e-6,
+        );
+        const [a, b] = [sorted[idx]!, sorted[idx + 1]!];
+        const dt = b.timeSeconds - a.timeSeconds;
+        quat =
+          a.interpolation === 'step' || dt <= 1e-6
+            ? qs[idx]!
+            : slerpQuat(qs[idx]!, qs[idx + 1]!, (timeSeconds - a.timeSeconds) / dt);
+      }
+    } else if (rotCh && rotCh.keys.length > 0) {
+      quat = canonicalQuaternionFromEuler(
+        sampleComposedNumericTransformChannel(rotCh, timeSeconds, { restValue: restRot }) ??
+          restRot,
+      );
+    }
+    const local = trsMat4(pos, quat, scale);
+    const w =
+      node.parentId && byId.has(node.parentId)
+        ? multiplyMat4(resolveWorld(node.parentId), local)
+        : local;
+    worldAtTime.set(id, w);
+    return w;
+  };
+  for (const n of orderedNodes) resolveWorld(n.id);
+  return jointIds.map((jid, idx) =>
+    multiplyMat4(worldAtTime.get(jid)!, customIbms?.[idx] ?? invertAffineMat4(restWorld.get(jid)!)),
+  );
+};
+
+const verifyBatAccuracy = (
+  document: ProjectDocument,
+  bat: NonNullable<ReturnType<typeof bakeModelCrowdBat>>,
+  customIbms?: readonly Mat4[],
+): void => {
+  const { metadata, binary, jointIds } = bat;
+  assert.equal(metadata.schemaVersion, 1);
+  assert.equal(metadata.texelsPerBone, 3);
+  assert.equal(metadata.format, 'rgba16f');
+  assert.equal(metadata.width, metadata.boneCount * 3);
+  assert.equal(binary.byteLength, metadata.boneCount * 3 * metadata.height * 8);
+  const view = new DataView(binary.buffer, binary.byteOffset, binary.byteLength);
+  for (const [clipName, clipMeta] of Object.entries(metadata.clips)) {
+    for (let f = 0; f < clipMeta.frameCount; f += 1) {
+      const t =
+        f === clipMeta.frameCount - 1
+          ? clipMeta.durationSeconds
+          : Math.min(f / metadata.fps, clipMeta.durationSeconds);
+      const expected = referenceSkinMatrices(document, clipName, t, jointIds, customIbms);
+      const rowIdx = clipMeta.startRow + f;
+      for (let bone = 0; bone < metadata.boneCount; bone += 1) {
+        const mat = expected[bone]!;
+        for (let row = 0; row < 3; row += 1) {
+          const byteOffset = (rowIdx * metadata.width + bone * 3 + row) * 8;
+          const actual = [0, 2, 4, 6].map((o) =>
+            float16ToFloat32(view.getUint16(byteOffset + o, true)),
+          );
+          const exp = [mat[row]!, mat[4 + row]!, mat[8 + row]!, mat[12 + row]!];
+          for (let col = 0; col < 4; col += 1) {
+            const err = Math.abs(actual[col]! - exp[col]!);
+            assert.ok(
+              err <= 1e-2,
+              `clip=${clipName} f=${f} bone=${bone} r=${row} c=${col} err=${err}`,
+            );
+          }
+        }
+      }
+    }
+  }
+};
+
+// 3. Compiled zombie_walker AST with crowd = true: size, accuracy, GLTF IBMs, and SHA-256 determinism.
+{
+  const zombieSrc = fs
+    .readFileSync(path.join(REPO_ROOT, 'showcase/assets/models/zombie_walker.ashfox'), 'utf8')
+    .replace(
+      'settings { density = 16; forward = north; profile = creature; }',
+      'settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 30; }',
+    );
+  const genreKit = fs.readFileSync(
+    path.join(REPO_ROOT, 'showcase/assets/module/genre/genre_kit.ashfox'),
+    'utf8',
+  );
+  const genreSkins = fs.readFileSync(
+    path.join(REPO_ROOT, 'showcase/assets/module/genre/genre_skins.ashfox'),
+    'utf8',
+  );
+  const zombieWs = JSON.stringify({
+    format: 'ashfox-workspace',
+    version: 2,
+    name: 'zombie_crowd_test',
+    packages: [
+      {
+        name: 'models',
+        root: 'assets/models',
+        manifest: {
+          format: 'ashfox-package',
+          version: 1,
+          entries: [{ name: 'zombie_walker', path: 'zombie_walker.ashfox' }],
+          modules: [],
+          dependencies: [{ name: 'genre_modules' }],
+        },
+      },
+      {
+        name: 'genre_modules',
+        root: 'assets/module/genre',
+        manifest: {
+          format: 'ashfox-package',
+          version: 1,
+          entries: [],
+          modules: [
+            { subpath: './genre_kit', path: 'genre_kit.ashfox' },
+            { subpath: './genre_skins', path: 'genre_skins.ashfox' },
+          ],
+          dependencies: [],
+        },
+      },
+    ],
+    include: ['assets/**/*.ashfox'],
+    ignore: [],
+    build: { directory: 'dist/build' },
+    exports: [],
+  });
+  const compileZombie = () =>
+    compileDirectoryWorkspace(
+      zombieWs,
+      [
+        { path: 'assets/models/zombie_walker.ashfox', source: zombieSrc },
+        { path: 'assets/module/genre/genre_kit.ashfox', source: genreKit },
+        { path: 'assets/module/genre/genre_skins.ashfox', source: genreSkins },
+      ],
+      virtualLibs,
+    );
+
+  const [z1, z2] = [compileZombie(), compileZombie()];
+  assert.equal(z1.ok && z2.ok, true);
+  if (z1.ok && z2.ok && z1.products[0]?.kind === 'model' && z2.products[0]?.kind === 'model') {
+    const o1 = openAssetProject({
+      workspace: z1.products[0].workspace,
+      entry: z1.products[0].entry,
+      identity: { id: 'z', revision: '1', createdAt: '2026-01-01T00:00:00.000Z' },
+    });
+    const o2 = openAssetProject({
+      workspace: z2.products[0].workspace,
+      entry: z2.products[0].entry,
+      identity: { id: 'z', revision: '1', createdAt: '2026-01-01T00:00:00.000Z' },
+    });
+    assert.equal(o1.ok && o2.ok, true);
+    if (o1.ok && o2.ok) {
+      const [doc1, doc2] = [o1.project.document, o2.project.document];
+      const [bat1, bat2] = [bakeModelCrowdBat(doc1), bakeModelCrowdBat(doc2)];
+      assert.ok(bat1 && bat2);
+      assert.deepEqual(Object.keys(bat1.metadata.clips), ['bite_lunge', 'shamble']);
+      assert.equal(bat1.metadata.clips.bite_lunge!.id, 0);
+      assert.equal(bat1.metadata.clips.shamble!.id, 1);
+      assert.equal(bat1.metadata.clips.bite_lunge!.startRow, 0);
+      assert.equal(
+        bat1.metadata.clips.shamble!.startRow,
+        bat1.metadata.clips.bite_lunge!.frameCount,
+      );
+      assert.equal(sha256ByteDigest(bat1.binary), sha256ByteDigest(bat2.binary));
+      assert.equal(bat1.jsonText, bat2.jsonText);
+      verifyBatAccuracy(doc1, bat1);
+
+      const sealed = validateExportTarget(
+        adaptProjectForExport(doc1, { target: 'glb', modelPath: 'zombie_walker' }),
+        { profileId: 'gltf.2', errorMessage: 'gltf validation failed' },
+      ).document;
+      const portableGltf = buildGltf(sealed, { quantize: false });
+      const batPortable = bakeModelCrowdBat(doc1, portableGltf);
+      assert.ok(batPortable);
+      assert.equal(sha256ByteDigest(batPortable.binary), sha256ByteDigest(bat1.binary));
+
+      const quantizedGltf = buildGltf(sealed, { quantize: true });
+      const batQuantized = bakeModelCrowdBat(doc1, quantizedGltf);
+      assert.ok(batQuantized);
+      const skin = quantizedGltf.document.skins![0]!;
+      const ibmAcc = quantizedGltf.document.accessors![skin.inverseBindMatrices!]!;
+      const ibmBv = quantizedGltf.document.bufferViews![ibmAcc.bufferView]!;
+      const ibmView = new DataView(
+        quantizedGltf.binary.buffer,
+        quantizedGltf.binary.byteOffset + (ibmBv.byteOffset ?? 0) + (ibmAcc.byteOffset ?? 0),
+        ibmAcc.count * 64,
+      );
+      const qIbms = Array.from({ length: ibmAcc.count }, (_, j) =>
+        Array.from({ length: 16 }, (__, k) => ibmView.getFloat32(j * 64 + k * 4, true)),
+      );
+      verifyBatAccuracy(doc1, batQuantized, qIbms);
+
+      const bat15 = bakeModelCrowdBat(doc1, undefined, { fps: 15 });
+      assert.ok(bat15 && bat15.metadata.fps === 15 && bat15.metadata.height < bat1.metadata.height);
+      verifyBatAccuracy(doc1, bat15);
+
+      console.log(
+        `zombie_walker BAT ok: bones=${bat1.metadata.boneCount} tex=${bat1.metadata.width}x${bat1.metadata.height} bytes=${bat1.binary.byteLength} sha256=${sha256ByteDigest(bat1.binary).slice(0, 19)}`,
+      );
+    }
+  }
+}

@@ -214,6 +214,9 @@ const buildAssetIr = (
       density: asset.settings.density,
       forward: asset.settings.forward!,
       profile: asset.settings.profile,
+      ...(asset.settings.crowd === true
+        ? { crowd: true, crowdFps: asset.settings.crowdFps ?? 30 }
+        : {}),
     }),
     rig: rig.symbol,
     skeleton: skeleton.symbol,
