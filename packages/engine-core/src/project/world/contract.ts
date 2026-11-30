@@ -1,0 +1,179 @@
+import type { RawDeclaredOutput, RawDeclaredPreview } from '../directory/declarations';
+import type { AshfoxBlock } from '../program/syntax/blockAst';
+
+export const WORLD_LANDFORMS = [
+  'continent',
+  'island',
+  'archipelago',
+  'basin',
+  'alpine_valley',
+  'canyon',
+  'caldera',
+  'ridged_spire',
+] as const;
+export type WorldLandform = (typeof WORLD_LANDFORMS)[number];
+
+export const WORLD_CLIMATES = ['tundra', 'temperate', 'arid', 'tropical', 'volcanic'] as const;
+export type WorldClimate = (typeof WORLD_CLIMATES)[number];
+
+export const WORLD_ROAD_SURFACES = ['cobble', 'dirt', 'stone', 'gravel', 'sand'] as const;
+export type WorldRoadSurface = (typeof WORLD_ROAD_SURFACES)[number];
+
+export const WORLD_ROUTE_KINDS = ['trade', 'patrol', 'ferry', 'trail', 'caravan'] as const;
+export type WorldRouteKind = (typeof WORLD_ROUTE_KINDS)[number];
+
+export const WORLD_SCATTER_AVOIDS = ['settlements', 'roads', 'routes', 'water', 'cliffs'] as const;
+export type WorldScatterAvoid = (typeof WORLD_SCATTER_AVOIDS)[number];
+
+export const WORLD_ATMOSPHERE_PRESETS = [
+  'golden_hour',
+  'clear_day',
+  'overcast',
+  'twilight',
+] as const;
+export type WorldAtmospherePreset = (typeof WORLD_ATMOSPHERE_PRESETS)[number];
+
+export interface WorldInputDiagnostic {
+  readonly code: string;
+  readonly file: string;
+  readonly pointer: string;
+  readonly expected: string;
+  readonly actual: string;
+  readonly hint?: string;
+}
+
+export class WorldInputError extends Error {
+  constructor(readonly diagnostic: WorldInputDiagnostic) {
+    super(
+      `${diagnostic.file}:${diagnostic.pointer}: expected ${diagnostic.expected}, got ${diagnostic.actual}`,
+    );
+    this.name = 'WorldInputError';
+  }
+}
+
+export interface WorldImport {
+  readonly path: string;
+  readonly alias: string;
+}
+
+export interface WorldErosionSpec {
+  readonly hydraulic: number;
+  readonly thermal: number;
+}
+
+export interface WorldHydrologySpec {
+  readonly rivers: number;
+  readonly lakes: number;
+}
+
+export interface WorldTerrainSpec {
+  readonly size: number;
+  readonly chunkSize: number;
+  readonly streaming: boolean;
+  readonly seaLevel: number;
+  readonly oceanFloor: number;
+  readonly seed: number;
+  readonly chunkQuads: number;
+  readonly erosion: WorldErosionSpec;
+  readonly hydrology: WorldHydrologySpec;
+}
+
+export interface WorldAtmosphereSpec {
+  readonly preset: WorldAtmospherePreset;
+  readonly sunElevationDeg: number;
+  readonly sunAzimuthDeg: number;
+  readonly fogColor: string;
+  readonly fogDensity: number;
+}
+
+export interface WorldRegionSpec {
+  readonly name: string;
+  readonly landform: WorldLandform;
+  readonly at: readonly [number, number];
+  readonly radius: number;
+  readonly elevation: number;
+  readonly climate: WorldClimate;
+  readonly blend: number;
+}
+
+export interface WorldPlacementSpec {
+  readonly structure: string;
+  readonly alias: string;
+  readonly offset: readonly [number, number, number];
+  readonly facingDeg: number;
+  readonly footprint: readonly [number, number];
+}
+
+export interface WorldFlattenSpec {
+  readonly blend: number;
+  readonly elevation?: number;
+}
+
+export interface WorldSettlementSpec {
+  readonly name: string;
+  readonly at: readonly [number, number];
+  readonly radius: number;
+  readonly safeZone: number;
+  readonly flatten: WorldFlattenSpec;
+  readonly places: readonly WorldPlacementSpec[];
+}
+
+export type WorldWaypointRef =
+  | { readonly kind: 'anchor'; readonly name: string }
+  | { readonly kind: 'point'; readonly at: readonly [number, number] };
+
+export interface WorldRoadSpec {
+  readonly name: string;
+  readonly from: WorldWaypointRef;
+  readonly through: readonly WorldWaypointRef[];
+  readonly to: WorldWaypointRef;
+  readonly width: number;
+  readonly maxSlope: number;
+  readonly surface: WorldRoadSurface;
+}
+
+export interface WorldRouteSpec {
+  readonly name: string;
+  readonly kind: WorldRouteKind;
+  readonly from: WorldWaypointRef;
+  readonly through: readonly WorldWaypointRef[];
+  readonly to: WorldWaypointRef;
+  readonly width: number;
+  readonly maxSlope: number;
+  readonly surface: WorldRoadSurface;
+}
+
+export interface WorldScatterSpec {
+  readonly name: string;
+  readonly asset: string;
+  readonly biomes: readonly string[];
+  readonly climates: readonly WorldClimate[];
+  readonly density: number;
+  readonly minSpacing: number;
+  readonly avoid: readonly WorldScatterAvoid[];
+  readonly scaleRange: readonly [number, number];
+  readonly seedOffset: number;
+}
+
+/** Optional Phase 2 AST extension slot for world `zone` declarations. */
+export interface WorldZoneSlot {
+  readonly name: string;
+  readonly typeRef: string | null;
+  readonly block: AshfoxBlock;
+}
+
+export interface WorldSourceUnit {
+  readonly kind: 'world';
+  readonly id: string;
+  readonly imports: readonly WorldImport[];
+  readonly outputs: readonly RawDeclaredOutput[];
+  readonly previews: readonly RawDeclaredPreview[];
+  readonly terrain: WorldTerrainSpec;
+  readonly atmosphere: WorldAtmosphereSpec;
+  readonly regions: readonly WorldRegionSpec[];
+  readonly settlements: readonly WorldSettlementSpec[];
+  readonly roads: readonly WorldRoadSpec[];
+  readonly routes: readonly WorldRouteSpec[];
+  readonly scatters: readonly WorldScatterSpec[];
+  readonly zones: readonly WorldZoneSlot[];
+}

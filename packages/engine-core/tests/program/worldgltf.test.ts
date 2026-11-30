@@ -1,0 +1,268 @@
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseWorldSource } from '../../src/project/world';
+import { compileWorld } from '../../src/compiler/world';
+import { buildWorldGltfBundle } from '../../src/export/targets/gltf/worldGltf';
+import {
+  renderWorldPerspectivePng,
+  renderWorldTopMapPng,
+} from '../../src/export/targets/gltf/worldQa';
+import { evaluateWorldAudit } from '../../src/audit/world';
+
+const validator = require('gltf-validator') as {
+  validateBytes: (bytes: Uint8Array) => Promise<{
+    issues: { numErrors: number; numWarnings: number; messages: unknown[] };
+  }>;
+};
+
+const sha256 = (data: Uint8Array | string): string =>
+  crypto.createHash('sha256').update(data).digest('hex');
+
+const QA_DIR =
+  '/Users/sigee/.gemini/antigravity/brain/2b259ce0-5d1f-45dd-b0a9-f202fe41f4e1/scratch/pr105-qa';
+
+const FROSTSPIRE_WORLD = `ashfox 1
+world frostspire_basin {
+  terrain {
+    size = 256u;
+    chunk_size = 64u;
+    streaming = true;
+    sea_level = 0;
+    ocean_floor = -20;
+    seed = 77;
+    erosion { hydraulic = 0.7; thermal = 0.45; }
+    hydrology { rivers = 4; lakes = true; }
+  }
+  atmosphere {
+    preset = golden_hour;
+    sun_elevation = 22deg;
+    sun_azimuth = 235deg;
+  }
+  region valley_basin {
+    landform = basin;
+    at = (0, 0);
+    radius = 124;
+    elevation = 64;
+    climate = temperate;
+    blend = 24;
+  }
+  region frost_spire {
+    landform = ridged_spire;
+    at = (8, -14);
+    radius = 60;
+    elevation = 114;
+    climate = tundra;
+    blend = 18;
+  }
+  settlement greenvale {
+    at = (-56, 46);
+    radius = 22;
+    safe_zone = 26;
+    flatten { blend = 14; }
+    place tavern as north_tavern { offset = (-4, 0, -4); facing = south; footprint = (8, 8); }
+    place guild_hall as hall { offset = (8, 0, 6); facing = west; footprint = (10, 8); }
+  }
+  settlement spire_outpost {
+    at = (64, -44);
+    radius = 16;
+    safe_zone = 20;
+    flatten { blend = 10; }
+    place watchtower as gate_tower { offset = (0, 0, 0); facing = south; footprint = (6, 6); }
+  }
+  road king_road {
+    from = greenvale;
+    through = [(-16, 30), (26, 8)];
+    to = spire_outpost;
+    width = 5;
+    max_slope = 0.24;
+    surface = cobble;
+  }
+  scatter oak_grove {
+    asset = oak_tree;
+    biome = [temperate_forest, temperate_grass];
+    density = 0.16;
+    min_spacing = 7;
+    avoid = [settlements, roads, water, cliffs];
+  }
+  scatter granite_rocks {
+    asset = granite_boulder;
+    biome = [tundra, alpine_rock];
+    density = 0.08;
+    min_spacing = 10;
+    avoid = [settlements, roads, water];
+  }
+}`;
+
+const ARCHIPELAGO_WORLD = `ashfox 1
+world shattered_realms {
+  terrain {
+    size = 512u;
+    chunk_size = 128u;
+    streaming = true;
+    sea_level = 0;
+    ocean_floor = -28;
+    seed = 314;
+    erosion { hydraulic = 0.55; thermal = 0.35; }
+    hydrology { rivers = 5; lakes = true; }
+  }
+  atmosphere {
+    preset = clear_day;
+  }
+  region sun_continent {
+    landform = continent;
+    at = (-125, -105);
+    radius = 125;
+    elevation = 88;
+    climate = temperate;
+    blend = 36;
+  }
+  region palm_atoll {
+    landform = archipelago;
+    at = (115, -90);
+    radius = 110;
+    elevation = 52;
+    climate = tropical;
+    blend = 30;
+  }
+  region ember_caldera {
+    landform = caldera;
+    at = (110, 118);
+    radius = 95;
+    elevation = 108;
+    climate = volcanic;
+    blend = 28;
+  }
+  region red_canyon {
+    landform = canyon;
+    at = (-115, 115);
+    radius = 110;
+    elevation = 78;
+    climate = arid;
+    blend = 32;
+  }
+  settlement port_haven {
+    at = (-75, -62);
+    radius = 22;
+    safe_zone = 26;
+    flatten { blend = 14; }
+    place harbor_inn as harbor { offset = (0, 0, 0); facing = east; footprint = (8, 8); }
+  }
+  settlement mesa_camp {
+    at = (-112, 84);
+    radius = 18;
+    safe_zone = 22;
+    flatten { blend = 12; }
+    place outpost as mesa_gate { offset = (0, 0, 0); facing = north; footprint = (6, 6); }
+  }
+  road west_tradeway {
+    from = port_haven;
+    through = [(-125, 10)];
+    to = mesa_camp;
+    width = 6;
+    max_slope = 0.25;
+    surface = cobble;
+  }
+  route sea_ferry {
+    kind = ferry;
+    from = port_haven;
+    to = palm_atoll;
+    width = 8;
+  }
+  scatter tropical_palms {
+    asset = palm_tree;
+    biome = [tropical_rainforest, beach_sand, savanna];
+    density = 0.12;
+    min_spacing = 10;
+    avoid = [settlements, roads, water, cliffs];
+  }
+  scatter temperate_oaks {
+    asset = oak_tree;
+    biome = [temperate_forest, temperate_grass];
+    density = 0.14;
+    min_spacing = 9;
+    avoid = [settlements, roads, water, cliffs];
+  }
+}`;
+
+const runTests = async (): Promise<void> => {
+  const frostUnit = parseWorldSource(FROSTSPIRE_WORLD, 'frostspire.ashfox');
+  const frostProd = compileWorld(frostUnit);
+  const frostBundleA = buildWorldGltfBundle(frostProd);
+  const frostBundleB = buildWorldGltfBundle(frostProd);
+
+  assert.equal(frostBundleA.chunks.length, 16);
+  assert.equal(frostBundleA.horizonDrawCalls, 1);
+  assert.equal(
+    sha256(frostBundleA.horizonGlbBytes),
+    sha256(frostBundleB.horizonGlbBytes),
+    'horizon GLB must be deterministic',
+  );
+
+  const horizonRep = await validator.validateBytes(frostBundleA.horizonGlbBytes);
+  assert.equal(horizonRep.issues.numErrors, 0, JSON.stringify(horizonRep.issues.messages));
+  assert.equal(horizonRep.issues.numWarnings, 0, JSON.stringify(horizonRep.issues.messages));
+
+  let instancedChunks = 0;
+  for (let i = 0; i < frostBundleA.chunks.length; i += 1) {
+    const c = frostBundleA.chunks[i]!;
+    const cb = frostBundleB.chunks[i]!;
+    assert.equal(sha256(c.glbBytes), sha256(cb.glbBytes));
+    assert.equal(sha256(c.heightBinBytes), sha256(cb.heightBinBytes));
+    assert.equal(c.metaJson, cb.metaJson);
+    assert.equal(c.heightBinBytes.byteLength, (frostProd.heightfield.chunkQuads + 1) ** 2 * 2);
+    const rep = await validator.validateBytes(c.glbBytes);
+    assert.equal(rep.issues.numErrors, 0, `${c.glbPath}: ${JSON.stringify(rep.issues.messages)}`);
+    assert.equal(rep.issues.numWarnings, 0, `${c.glbPath}: ${JSON.stringify(rep.issues.messages)}`);
+    if (c.meta.scatterCount > 0) instancedChunks += 1;
+  }
+  assert.ok(instancedChunks >= 1, 'at least one chunk must emit EXT_mesh_gpu_instancing scatter');
+
+  const frostAudit = evaluateWorldAudit(frostProd, frostBundleA);
+  assert.equal(frostAudit.passed, true, JSON.stringify(frostAudit.hardGates));
+
+  const archUnit = parseWorldSource(ARCHIPELAGO_WORLD, 'archipelago.ashfox');
+  const archProd = compileWorld(archUnit);
+  const archBundle = buildWorldGltfBundle(archProd);
+  assert.equal(archBundle.chunks.length, 16);
+  const archHorizonRep = await validator.validateBytes(archBundle.horizonGlbBytes);
+  assert.equal(archHorizonRep.issues.numErrors, 0, JSON.stringify(archHorizonRep.issues.messages));
+  assert.equal(
+    archHorizonRep.issues.numWarnings,
+    0,
+    JSON.stringify(archHorizonRep.issues.messages),
+  );
+  const archChunkRep = await validator.validateBytes(archBundle.chunks[0]!.glbBytes);
+  assert.equal(archChunkRep.issues.numErrors, 0, JSON.stringify(archChunkRep.issues.messages));
+  assert.equal(archChunkRep.issues.numWarnings, 0, JSON.stringify(archChunkRep.issues.messages));
+
+  const archAudit = evaluateWorldAudit(archProd, archBundle);
+  assert.equal(archAudit.passed, true, JSON.stringify(archAudit.hardGates));
+
+  fs.mkdirSync(QA_DIR, { recursive: true });
+  fs.writeFileSync(
+    path.join(QA_DIR, 'world-frostspire-map.png'),
+    renderWorldTopMapPng(frostProd, 512),
+  );
+  fs.writeFileSync(
+    path.join(QA_DIR, 'world-frostspire-3d.png'),
+    renderWorldPerspectivePng(frostProd, 640, 400),
+  );
+  fs.writeFileSync(
+    path.join(QA_DIR, 'world-archipelago-map.png'),
+    renderWorldTopMapPng(archProd, 512),
+  );
+};
+
+const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
+  .__ashfoxEngineTestPromises;
+const pending = runTests();
+if (Array.isArray(bucket)) {
+  bucket.push(pending);
+} else {
+  pending.catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  });
+}

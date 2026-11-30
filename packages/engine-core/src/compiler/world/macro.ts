@@ -1,0 +1,261 @@
+import {
+  WORLD_CLIMATES,
+  type WorldClimate,
+  type WorldLandform,
+  type WorldRegionSpec,
+  type WorldSourceUnit,
+} from '../../project/world/contract';
+import { clamp01, createRng, fbm2d, gridWorldCoord, ridgedFbm2d, smax, smoothstep } from './noise';
+
+export interface MacroTerrainField {
+  readonly gridSize: number;
+  readonly cellSize: number;
+  readonly heights: Float32Array;
+  readonly temperature: Float32Array;
+  readonly moisture: Float32Array;
+  readonly climates: Uint8Array;
+}
+
+const CLIMATE_BASE: Readonly<Record<WorldClimate, readonly [number, number]>> = {
+  tundra: [0.18, 0.42],
+  temperate: [0.52, 0.58],
+  arid: [0.85, 0.16],
+  tropical: [0.88, 0.88],
+  volcanic: [0.72, 0.28],
+};
+
+const shapeContinent = (
+  dx: number,
+  dz: number,
+  radius: number,
+  elev: number,
+  seed: number,
+): number => {
+  const dist = Math.hypot(dx, dz) / radius;
+  const coast = smoothstep(1.12, 0.38, dist);
+  const shelf = smoothstep(1.35, 0.82, dist) * 0.18;
+  const ridge = ridgedFbm2d(dx * 0.0032, dz * 0.0032, seed + 17, 4);
+  const detail = fbm2d(dx * 0.008, dz * 0.008, seed + 53, 4) * 0.18;
+  return elev * (coast * (0.35 + 0.65 * ridge + detail) + shelf);
+};
+
+const shapeIsland = (
+  dx: number,
+  dz: number,
+  radius: number,
+  elev: number,
+  seed: number,
+): number => {
+  const dist = Math.hypot(dx, dz) / radius;
+  const dome = smoothstep(1.06, 0.12, dist);
+  const ridge = ridgedFbm2d(dx * 0.0055, dz * 0.0055, seed + 31, 4);
+  return elev * dome * (0.38 + 0.62 * ridge);
+};
+
+const shapeArchipelago = (
+  dx: number,
+  dz: number,
+  radius: number,
+  elev: number,
+  seed: number,
+): number => {
+  const rng = createRng(seed + 109);
+  let best = 0;
+  for (let i = 0; i < 7; i += 1) {
+    const angle = (i / 7) * Math.PI * 2 + rng() * 0.7;
+    const offR = (0.12 + rng() * 0.58) * radius;
+    const subR = (0.18 + rng() * 0.22) * radius;
+    const sx = dx - Math.cos(angle) * offR;
+    const sz = dz - Math.sin(angle) * offR;
+    const d = Math.hypot(sx, sz) / subR;
+    const h =
+      smoothstep(1.05, 0.15, d) *
+      (0.45 + 0.55 * ridgedFbm2d(sx * 0.007, sz * 0.007, seed + i * 29, 3));
+    best = smax(best, h, 0.14);
+  }
+  const reef = smoothstep(1.18, 0.72, Math.hypot(dx, dz) / radius) * 0.1;
+  return elev * (best + reef);
+};
+
+const shapeBasin = (dx: number, dz: number, radius: number, elev: number, seed: number): number => {
+  const dist = Math.hypot(dx, dz) / radius;
+  const outer = smoothstep(1.16, 0.72, dist);
+  const notch = dz > 0 ? smoothstep(0.14, 0.42, Math.abs(dx / radius)) : 1;
+  const rim = Math.exp(-Math.pow((dist - 0.8) / 0.19, 2)) * notch;
+  const floor = smoothstep(0.95, 0.05, dist);
+  const ridge = ridgedFbm2d(dx * 0.0065, dz * 0.0065, seed + 71, 4);
+  const hills = (fbm2d(dx * 0.014, dz * 0.014, seed + 97, 3) * 0.5 + 0.5) * 0.14;
+  return elev * outer * (0.44 * floor + (0.42 + 0.58 * ridge) * rim + hills);
+};
+
+const shapeAlpineValley = (
+  dx: number,
+  dz: number,
+  radius: number,
+  elev: number,
+  seed: number,
+): number => {
+  const dist = Math.hypot(dx, dz) / radius;
+  const outer = smoothstep(1.12, 0.75, dist);
+  const bend = fbm2d(0, dz * 0.003, seed + 131, 2) * radius * 0.22;
+  const valleyDist = Math.abs(dx - bend) / (radius * 0.34);
+  const trough = smoothstep(0.18, 1.0, valleyDist);
+  const gentleSlope = clamp01(0.5 + dz / (radius * 2)) * 0.2;
+  const ridge = ridgedFbm2d(dx * 0.0055, dz * 0.0055, seed + 157, 4);
+  return elev * outer * (0.14 + gentleSlope + trough * (0.35 + 0.65 * ridge));
+};
+
+const shapeCanyon = (
+  dx: number,
+  dz: number,
+  radius: number,
+  elev: number,
+  seed: number,
+): number => {
+  const dist = Math.hypot(dx, dz) / radius;
+  const mesa = smoothstep(1.1, 0.55, dist);
+  const meander = fbm2d(dz * 0.0035, 0, seed + 181, 3) * radius * 0.28;
+  const gorgeDist = Math.abs(dx - meander) / (radius * 0.16);
+  const gorgeCut = smoothstep(0.35, 1.15, gorgeDist);
+  const raw = 0.15 + 0.85 * mesa * gorgeCut;
+  const terraced = Math.floor(raw * 6) / 6 + ((raw * 6 - Math.floor(raw * 6)) * 0.35) / 6;
+  const grit = fbm2d(dx * 0.012, dz * 0.012, seed + 211, 3) * 0.06;
+  return elev * (terraced + grit);
+};
+
+const shapeCaldera = (
+  dx: number,
+  dz: number,
+  radius: number,
+  elev: number,
+  seed: number,
+): number => {
+  const dist = Math.hypot(dx, dz) / radius;
+  const outer = smoothstep(1.08, 0.48, dist);
+  const rim = Math.exp(-Math.pow((dist - 0.45) / 0.16, 2));
+  const crater = smoothstep(0.42, 0.16, dist) * 0.65;
+  const ridge = ridgedFbm2d(dx * 0.006, dz * 0.006, seed + 239, 4);
+  return elev * (outer * (0.28 + 0.45 * ridge) + rim * 0.65 - crater);
+};
+
+const shapeRidgedSpire = (
+  dx: number,
+  dz: number,
+  radius: number,
+  elev: number,
+  seed: number,
+): number => {
+  const dist = Math.hypot(dx, dz) / radius;
+  const basePlate = smoothstep(1.1, 0.4, dist) * 0.16;
+  const spireCore = Math.exp(-Math.pow(dist / 0.34, 1.8));
+  const sharpRidge = Math.pow(ridgedFbm2d(dx * 0.009, dz * 0.009, seed + 271, 4), 1.65);
+  const flankSpire = Math.exp(-Math.pow((dist - 0.48) / 0.18, 2)) * sharpRidge * 0.55;
+  const strata = fbm2d(dx * 0.02, dz * 0.02, seed + 307, 3) * 0.08;
+  return elev * (basePlate + spireCore * (0.42 + 0.68 * sharpRidge) + flankSpire + strata);
+};
+
+const LANDFORM_SHAPERS: Readonly<
+  Record<
+    WorldLandform,
+    (dx: number, dz: number, radius: number, elev: number, seed: number) => number
+  >
+> = {
+  continent: shapeContinent,
+  island: shapeIsland,
+  archipelago: shapeArchipelago,
+  basin: shapeBasin,
+  alpine_valley: shapeAlpineValley,
+  canyon: shapeCanyon,
+  caldera: shapeCaldera,
+  ridged_spire: shapeRidgedSpire,
+};
+
+const evalRegionContribution = (
+  region: WorldRegionSpec,
+  wx: number,
+  wz: number,
+  oceanFloor: number,
+  seed: number,
+): { readonly height: number; readonly weight: number } => {
+  const warpScale = Math.max(12, region.radius * 0.28);
+  const freq = Math.max(0.0025, 0.45 / region.radius);
+  const warpX = fbm2d(wx * freq, wz * freq, seed + 11, 3) * warpScale;
+  const warpZ = fbm2d(wx * freq, wz * freq, seed + 37, 3) * warpScale;
+  const dx = wx + warpX - region.at[0];
+  const dz = wz + warpZ - region.at[1];
+  const dist = Math.hypot(dx, dz);
+  const shaper = LANDFORM_SHAPERS[region.landform];
+  const relief = shaper(dx, dz, region.radius, region.elevation - oceanFloor, seed);
+  const weight = smoothstep(region.radius * 1.35 + region.blend, region.radius * 0.4, dist);
+  return { height: oceanFloor + relief, weight };
+};
+
+const assignClimateAndMoisture = (
+  wx: number,
+  wz: number,
+  height: number,
+  seaLevel: number,
+  regions: readonly WorldRegionSpec[],
+  seed: number,
+): { readonly climateIdx: number; readonly temp: number; readonly moist: number } => {
+  let bestWeight = -1;
+  let bestClimate: WorldClimate = regions[0]?.climate ?? 'temperate';
+  let weightSum = 0;
+  let tempSum = 0;
+  let moistSum = 0;
+  for (const r of regions) {
+    const dist = Math.hypot(wx - r.at[0], wz - r.at[1]);
+    const w = Math.exp(-Math.pow(dist / Math.max(1, r.radius + r.blend), 2));
+    const [bt, bm] = CLIMATE_BASE[r.climate];
+    tempSum += bt * w;
+    moistSum += bm * w;
+    weightSum += w;
+    if (w > bestWeight) {
+      bestWeight = w;
+      bestClimate = r.climate;
+    }
+  }
+  const baseT = weightSum > 1e-6 ? tempSum / weightSum : 0.52;
+  const baseM = weightSum > 1e-6 ? moistSum / weightSum : 0.55;
+  const alt = Math.max(0, height - seaLevel);
+  const noiseM = fbm2d(wx * 0.004, wz * 0.004, seed + 401, 3) * 0.14;
+  const temp = clamp01(baseT - alt * 0.0048);
+  const moist = clamp01(baseM + noiseM + (alt < 12 ? 0.1 : -alt * 0.001));
+  return { climateIdx: WORLD_CLIMATES.indexOf(bestClimate), temp, moist };
+};
+
+/** Generates the initial macro landmass SDF field, ocean floor gradient, and climate fields. */
+export const generateMacroTerrain = (source: WorldSourceUnit): MacroTerrainField => {
+  const { size, chunkSize, chunkQuads, oceanFloor, seaLevel, seed } = source.terrain;
+  const chunksPerAxis = Math.round(size / chunkSize);
+  const gridSize = chunksPerAxis * chunkQuads + 1;
+  const cellSize = size / (gridSize - 1);
+  const count = gridSize * gridSize;
+  const heights = new Float32Array(count);
+  const temperature = new Float32Array(count);
+  const moisture = new Float32Array(count);
+  const climates = new Uint8Array(count);
+
+  for (let gz = 0; gz < gridSize; gz += 1) {
+    const wz = gridWorldCoord(gz, gridSize, size);
+    for (let gx = 0; gx < gridSize; gx += 1) {
+      const wx = gridWorldCoord(gx, gridSize, size);
+      const idx = gz * gridSize + gx;
+      const abyss = oceanFloor + fbm2d(wx * 0.0025, wz * 0.0025, seed + 5, 3) * 4.5;
+      let h = abyss;
+      for (let ri = 0; ri < source.regions.length; ri += 1) {
+        const reg = source.regions[ri]!;
+        const contrib = evalRegionContribution(reg, wx, wz, oceanFloor, seed + ri * 7919);
+        const blendK = Math.max(2, reg.blend * 0.18);
+        h = smax(h, contrib.height, blendK);
+      }
+      heights[idx] = h;
+      const cm = assignClimateAndMoisture(wx, wz, h, seaLevel, source.regions, seed);
+      climates[idx] = cm.climateIdx;
+      temperature[idx] = cm.temp;
+      moisture[idx] = cm.moist;
+    }
+  }
+
+  return { gridSize, cellSize, heights, temperature, moisture, climates };
+};
