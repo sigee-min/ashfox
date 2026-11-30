@@ -5,15 +5,6 @@ export const CLI_QUICKSTART_COMMANDS = [
   'npx --no-install ashfox check assets/.ashfoxworkspace.mjs',
 ];
 
-export const HANDOFF_MOSAIC = [
-  { src: '/media/catalog/thumbs/griffin.png', kind: 'thumb' },
-  { src: '/media/catalog/thumbs/tavern.png', kind: 'thumb' },
-  { src: '/media/catalog/thumbs/scifi-drone.png', kind: 'thumb' },
-  { src: '/media/catalog/thumbs/flame-cleave.png', kind: 'thumb' },
-  { src: '/media/catalog/iron-sword.png', kind: 'pixel' },
-  { src: '/media/catalog/ui-inventory-panel.png', kind: 'pixel' },
-];
-
 export const ENGINE_TARGETS = [
   {
     id: 'three',
@@ -26,7 +17,7 @@ export const ENGINE_TARGETS = [
     artifacts: [
       'sdk/ashfox-three.ts',
       'bindings/ashfox-hooks.d.ts',
-      '*.glb (MSFT_lod · EXT_meshopt_compression)',
+      '*.glb (MSFT_lod, EXT_meshopt_compression)',
       '*.hooks.json + assets.json',
     ],
     code: `import { createAshfoxRuntime } from './dist/build/sdk/ashfox-three';
@@ -51,7 +42,7 @@ runtime.update(dt);`,
     artifacts: [
       'sdk/AshfoxRuntime.cs + AshfoxAssetActor.cs',
       'bindings/AshfoxHooks.cs',
-      '*.glb (MSFT_lod · KHR_mesh_quantization)',
+      '*.glb (MSFT_lod, KHR_mesh_quantization)',
       '*.hooks.json + assets.json',
     ],
     code: `using Ashfox.Runtime;
@@ -74,7 +65,7 @@ actor.Play("wing_display");`,
     artifacts: [
       'sdk/ashfox_runtime.gd + ashfox_actor.gd',
       'bindings/ashfox_hooks.gd',
-      '*.glb (Marker3D · CollisionShape3D · LOOPSTART)',
+      '*.glb (Marker3D, CollisionShape3D, LOOPSTART)',
       '*.hooks.json + assets.json',
     ],
     code: `@onready var runtime := AshfoxRuntime.new()
@@ -94,7 +85,7 @@ func _ready() -> void:
     docKey: 'engineDocUnreal',
     docPath: '/docs/guides/game-assets/',
     artifacts: [
-      '*.glb (KHR_mesh_quantization · EXT_meshopt_compression)',
+      '*.glb (KHR_mesh_quantization, EXT_meshopt_compression)',
       'MSFT_lod (*_LOD0, *_LOD1, *_LOD2)',
       'anchor_* Empty Nodes + extras.ashfox.hooks',
       '*.structure.json + *.sprite.json + .wav/.ogg',
@@ -125,95 +116,36 @@ func _ready() -> void:
   },
 ];
 
-export const DOMAIN_MATRIX = [
-  {
-    id: 'model',
-    query: '?domain=model',
-    titleKey: 'domainModelTitle',
-    summaryKey: 'domainModelSummary',
-    specsKey: 'domainModelSpecs',
-    tag: 'model',
-  },
-  {
-    id: 'structure',
-    query: '?domain=structure',
-    titleKey: 'domainStructureTitle',
-    summaryKey: 'domainStructureSummary',
-    specsKey: 'domainStructureSpecs',
-    tag: 'structure',
-  },
-  {
-    id: 'sprite',
-    query: '?domain=sprite',
-    titleKey: 'domainSpriteTitle',
-    summaryKey: 'domainSpriteSummary',
-    specsKey: 'domainSpriteSpecs',
-    tag: 'sprite / tile / ui_9slice',
-  },
-  {
-    id: 'vfx',
-    query: '?domain=vfx',
-    titleKey: 'domainVfxTitle',
-    summaryKey: 'domainVfxSummary',
-    specsKey: 'domainVfxSpecs',
-    tag: 'vfx',
-  },
-  {
-    id: 'sound',
-    query: '?domain=sound',
-    titleKey: 'domainSoundTitle',
-    summaryKey: 'domainSoundSummary',
-    specsKey: 'domainSoundSpecs',
-    tag: 'sound (48kHz)',
-  },
+export const AUDIT_TERMINAL_LINES = [
+  '$ npx --no-install ashfox check showcase/.ashfoxworkspace',
+  'sourceHash  sha256:bb618c0446318af79fd07ae68e295814',
+  'products    109 verified (35 models, 9 structures, 21 vfx, 21 2d, 23 audio)',
+  'model       no_disconnected_floating_parts, no_overhanging_expression_slots, handheld_grip_alignment',
+  'structure   tavern score=96, playable_circulation 99% (193/194), weatherproof_enclosure 0 leaks',
+  'audio       >12kHz ultrasonic clean, stereo IACC verified, Hermite loop seam <= 0.005',
+  'sprite      pure-CPU silhouette, outline, and 9-slice inset checks passed',
+  'baseline    189/189 std/ modules covered, SHA-256 product digest verified',
 ];
 
-export const COMPARISON_ROWS = [
+export const AUDIT_PROOF_POINTS = [
   {
-    capKey: 'compRow1Cap',
-    ashfoxKey: 'compRow1Ashfox',
-    diffKey: 'compRow1Diff',
-    manualKey: 'compRow1Manual',
+    titleKey: 'proof1Title',
+    descKey: 'proof1Desc',
+    linkKey: 'workflowLinkObserve',
+    href: '/docs/guides/observe/',
   },
   {
-    capKey: 'compRow2Cap',
-    ashfoxKey: 'compRow2Ashfox',
-    diffKey: 'compRow2Diff',
-    manualKey: 'compRow2Manual',
+    titleKey: 'proof2Title',
+    descKey: 'proof2Desc',
+    linkKey: 'workflowLinkRef',
+    href: '/docs/language/reference/',
   },
   {
-    capKey: 'compRow3Cap',
-    ashfoxKey: 'compRow3Ashfox',
-    diffKey: 'compRow3Diff',
-    manualKey: 'compRow3Manual',
+    titleKey: 'proof3Title',
+    descKey: 'proof3Desc',
+    linkKey: 'workflowLinkSdk',
+    href: '/docs/guides/sdk/',
   },
-  {
-    capKey: 'compRow4Cap',
-    ashfoxKey: 'compRow4Ashfox',
-    diffKey: 'compRow4Diff',
-    manualKey: 'compRow4Manual',
-  },
-  {
-    capKey: 'compRow5Cap',
-    ashfoxKey: 'compRow5Ashfox',
-    diffKey: 'compRow5Diff',
-    manualKey: 'compRow5Manual',
-  },
-  {
-    capKey: 'compRow6Cap',
-    ashfoxKey: 'compRow6Ashfox',
-    diffKey: 'compRow6Diff',
-    manualKey: 'compRow6Manual',
-  },
-];
-
-export const AUDIT_GATES = [
-  { titleKey: 'gate1Title', specKey: 'gate1Spec', descKey: 'gate1Desc' },
-  { titleKey: 'gate2Title', specKey: 'gate2Spec', descKey: 'gate2Desc' },
-  { titleKey: 'gate3Title', specKey: 'gate3Spec', descKey: 'gate3Desc' },
-  { titleKey: 'gate4Title', specKey: 'gate4Spec', descKey: 'gate4Desc' },
-  { titleKey: 'gate5Title', specKey: 'gate5Spec', descKey: 'gate5Desc' },
-  { titleKey: 'gate6Title', specKey: 'gate6Spec', descKey: 'gate6Desc' },
 ];
 
 export const computeCatalogCounts = (catalog = []) => {

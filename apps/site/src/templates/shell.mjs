@@ -37,7 +37,7 @@ const siteHeader = ({ active, locale, alternatives, messages }) => `
       <a ${active === 'docs' ? 'aria-current="page"' : ''} href="${locale.prefix}/docs/">${escapeHtml(locale.ui.docs)}</a>
     </nav>
     <div class="header-actions">
-      <a class="header-setup" href="${locale.prefix}/#quick-start">${escapeHtml(locale.ui.getStarted)} ↗</a>
+      <a class="header-setup" href="${locale.prefix}/#quick-start">${escapeHtml(locale.ui.getStarted)}</a>
       <details class="language-menu" data-language-menu>
         <summary aria-label="${escapeHtml(locale.ui.language)}: ${escapeHtml(locale.label)}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg> ${escapeHtml(locale.label)} ⌄</summary>
         <nav aria-label="${escapeHtml(locale.ui.language)}">
@@ -113,6 +113,7 @@ export const pageShell = ({
   active,
   assets,
   body,
+  bodyClass = active === 'product' ? 'landing-page' : '',
   config,
   description,
   headLinks = '',
@@ -135,6 +136,7 @@ export const pageShell = ({
     assets.social[active === 'docs' ? 'docs' : 'landing'],
   );
   const socialAlt = active === 'docs' ? messages.socialDocs : messages.socialLanding;
+  const classAttr = bodyClass ? ` class="${escapeHtml(bodyClass)}"` : '';
   return `<!doctype html>
 <html lang="${locale.code}">
 ${renderHead({
@@ -150,7 +152,7 @@ ${renderHead({
   socialImage,
   structuredData,
 })}
-  <body data-site-copy="${escapeHtml(JSON.stringify(messages))}">
+  <body${classAttr} data-site-copy="${escapeHtml(JSON.stringify(messages))}">
     <a class="skip-link" href="#main">${escapeHtml(locale.ui.skip)}</a>
     ${siteHeader({ active, locale, alternatives, messages })}
     ${body}

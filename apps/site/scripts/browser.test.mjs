@@ -72,11 +72,25 @@ const test = async () => {
   unityCopy.click();
   await until(() => unityCopy.dataset.copied === 'true', 'Engine code copy failed');
   check(copiedText.includes('Ashfox.Runtime'), 'Wrong engine code copied');
-  check(d.querySelectorAll('#domains [data-domain-card]').length === 5, 'Expected 5 domain matrix cards');
-  check(d.querySelectorAll('#comparison tbody tr').length === 6, 'Expected 6 comparison matrix rows');
-  check([...d.querySelectorAll('#comparison tbody td')].every(td => Boolean(td.dataset.colLabel)), 'Comparison cells missing data-col-label');
+  check(d.querySelectorAll('#domains [data-domain-card]').length === 5, 'Expected 5 domain showcase items');
+  check(w.getComputedStyle(q('#domains .pixel-art')).imageRendering === 'pixelated', '2D pixel art must render crisp with image-rendering: pixelated');
+  check(q('.studio-editorial-bar a[href$="/assets/"]'), 'Asset Studio link missing in domain showcase');
+  check(!q('.comparison-table') && !q('.engine-flag-pill') && !q('.pillar-badge') && !q('.hero-eyebrow') && !q('.section-eyebrow'), 'Retired chrome must not be present');
+  if (w.innerWidth >= 1024) {
+    check(!q('.site-header').classList.contains('is-scrolled'), 'Landing header must be borderless at scroll top');
+    check(q('#stage').getBoundingClientRect().top < w.innerHeight && q('[data-live-model]').getBoundingClientRect().top < w.innerHeight, 'Live 3D stage must appear above the fold on desktop');
+    for (const el of d.querySelectorAll('.site-header a, .site-header summary, .hero-copy p, .hero-copy button, .hero-copy code, .diff-workbench button, .diff-workbench span, .diff-workbench code, .diff-workbench a')) {
+      const style = w.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden' || el.closest('[hidden]')) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      check(parseFloat(style.fontSize) >= 13, 'Above-the-fold text must be >= 13px, got ' + style.fontSize + ' on ' + el.tagName + '.' + el.className);
+    }
+  }
   if (w.innerWidth <= 640) {
     check([...d.querySelectorAll('[data-engine-tab]')].every(tab => tab.getBoundingClientRect().right <= w.innerWidth + 1), 'Engine tab clipped horizontally on mobile');
+    check([...d.querySelectorAll('[data-diff-domain]')].every(tab => tab.getBoundingClientRect().right <= w.innerWidth + 1), 'Diff domain tab clipped horizontally on mobile');
+    check([...d.querySelectorAll('[data-diff-token]')].every(btn => btn.getBoundingClientRect().right <= w.innerWidth + 1), 'Diff variant pill clipped horizontally on mobile');
   }
   const menu = q('[data-language-menu]');
   check(menu.closest('.header-actions') && !q('.docs-languages'), 'Language picker must only appear in header');
@@ -87,11 +101,11 @@ const test = async () => {
   check(!menu.open && d.activeElement === menu.querySelector('summary'), 'Escape must close and restore focus');
   menu.querySelector('summary').click(); q('h1').click();
   check(!menu.open, 'Outside click must close language list');
-  w.location.hash = 'frontier';
-  await until(() => [...menu.querySelectorAll('a')].every(link => link.hash === '#frontier'), 'Language switch lost current section');
+  w.location.hash = 'domains';
+  await until(() => [...menu.querySelectorAll('a')].every(link => link.hash === '#domains'), 'Language switch lost current section');
   if (d.documentElement.lang === 'ko') {
     check(q('.header-setup').getAttribute('href') === '/ko/#quick-start', 'Korean install link lost locale');
-    check(q('.hero-subtitle').textContent === '결정론적 게임 에셋. 코드로 컴파일합니다.', 'Korean landing copy missing');
+    check(q('.hero-subtitle').textContent === '결정론적 소스 문법으로 3D 모델, 건축물, VFX, 2D 스프라이트, 스테레오 오디오를 컴파일합니다.', 'Korean landing copy missing');
   }
   check(!q('[data-model-pause]') && !q('[data-native-size]'), 'Retired preview controls must not appear');
   const ready = q('[data-live-model]').dataset.ready === 'true';
@@ -156,18 +170,15 @@ const test = async () => {
 
   check(Math.abs(sourcePanel.getBoundingClientRect().height - sourceHeight) < 2, 'Source tabs must preserve panel height');
   q('[data-diff-domain="model"]').click();
-  check(q('h1').textContent.includes('as Code.') && q('#workflow'), 'Assets as Code positioning is missing');
-  check(d.querySelectorAll('.frontier-grid article').length === 3, 'Showcase proof cards are missing');
-  check(q('.studio-handoff-card[href$="/assets/"]'), 'Asset Studio handoff card missing');
-  const mosaicSrcs = [...d.querySelectorAll('.mosaic-grid img')].map(img => img.getAttribute('src'));
-  check(mosaicSrcs.length === 6 && new Set(mosaicSrcs).size === 6, 'Studio mosaic must contain 6 distinct images');
-  const gateCards = d.querySelectorAll('#workflow .gate-card');
-  const workflowLinks = [...d.querySelectorAll('#workflow .audit-pipeline-foot a')].map(a => a.getAttribute('href'));
-  check(gateCards.length === 6, 'Expected 6 audit gate cards in workflow pipeline');
-  check(workflowLinks.length === 3 && workflowLinks[0].endsWith('/docs/language/reference/') && workflowLinks[1].endsWith('/docs/guides/observe/') && workflowLinks[2].endsWith('/docs/guides/sdk/'), 'Workflow doc links mismatch');
-  q('#frontier').scrollIntoView({behavior:'instant',block:'start'});
-  await until(() => q('#frontier [data-reveal]')?.dataset.revealed === 'true', 'Scroll reveal did not trigger');
-  if (w.matchMedia('(prefers-reduced-motion: reduce)').matches) check(q('#frontier [data-reveal]').getAnimations().length === 0, 'Reduced motion must skip reveal animation');
+  check(q('h1').textContent === 'Assets as code.' || q('h1').textContent === '에셋을 코드로.', 'Landing H1 mismatch');
+  check(q('#workflow .audit-terminal'), 'Audit terminal is missing');
+  const proofPoints = d.querySelectorAll('#workflow .audit-proof-point');
+  const workflowLinks = [...d.querySelectorAll('#workflow .audit-proof-point a')].map(a => a.getAttribute('href'));
+  check(proofPoints.length === 3, 'Expected 3 audit proof points in workflow section');
+  check(workflowLinks.length === 3 && workflowLinks[0].endsWith('/docs/guides/observe/') && workflowLinks[1].endsWith('/docs/language/reference/') && workflowLinks[2].endsWith('/docs/guides/sdk/'), 'Workflow doc links mismatch');
+  q('#domains').scrollIntoView({behavior:'instant',block:'start'});
+  await until(() => q('#domains [data-reveal]')?.dataset.revealed === 'true', 'Scroll reveal did not trigger');
+  if (w.matchMedia('(prefers-reduced-motion: reduce)').matches) check(q('#domains [data-reveal]').getAnimations().length === 0, 'Reduced motion must skip reveal animation');
   const replay = q('[data-replay-dialog]'), replayVideo = q('[data-replay-video]');
   check(!replay.open && !replayVideo.hasAttribute('src'), 'Replay must start closed without loading video');
   const replayArticle = q('[data-replay]').closest('article');
