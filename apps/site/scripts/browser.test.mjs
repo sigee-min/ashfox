@@ -22,20 +22,10 @@ const test = async () => {
   await until(() => q('[data-live-model]')?.dataset.ready === 'true' || q('[data-model-status]')?.textContent === copy.modelFailed, 'No model or fallback');
   const setup = q('[data-copy-agent-instruction]');
   check(!q('.asset-rail') && !q('.hero-examples'), 'Retired example navigation must not appear');
-  const cliTab = q('[data-quickstart-tab="cli"]');
-  const agentTab = q('[data-quickstart-tab="agent"]');
-  const cliPanel = q('[data-quickstart-panel="cli"]');
-  const agentPanel = q('[data-quickstart-panel="agent"]');
-  check(cliTab.getAttribute('aria-selected') === 'true' && !cliPanel.hidden && agentPanel.hidden, 'CLI quickstart tab must be active by default');
+  check(!q('[data-quickstart-tabs]') && !q('[data-quickstart-tab]') && !q('#qs-panel-cli') && !q('[data-copy-cli]'), 'Retired CLI quickstart tabs must not appear');
   let copiedText = '';
   Object.defineProperty(w.navigator, 'clipboard', {configurable:true, value:{writeText:async text => {copiedText=text;}}});
-  const cliCopyBtn = q('[data-copy-cli]');
-  cliCopyBtn.click();
-  await until(() => cliCopyBtn.dataset.copied === 'true', 'CLI quickstart copy did not succeed');
-  check(copiedText.includes('npm install --save-dev') && copiedText.includes('ashfox init assets') && copiedText.includes('--sdk three --bindings ts'), 'Wrong CLI commands copied');
   check(q('[data-engine-panel="three"] [data-engine-code]')?.textContent.includes('runtime.update(dt)'), 'Three.js snippet missing runtime.update(dt)');
-  agentTab.click();
-  check(agentTab.getAttribute('aria-selected') === 'true' && cliPanel.hidden && !agentPanel.hidden, 'Agent quickstart tab did not activate');
   const feedback = q('[data-copy-feedback]');
   check(feedback.scrollWidth <= feedback.clientWidth, 'Agent instruction must fit its available width');
   check(feedback.getBoundingClientRect().height < 20, 'Agent instruction must remain one small line');
@@ -76,9 +66,17 @@ const test = async () => {
   check(w.getComputedStyle(q('#domains .pixel-art')).imageRendering === 'pixelated', '2D pixel art must render crisp with image-rendering: pixelated');
   check(q('.studio-editorial-bar a[href$="/assets/"]'), 'Asset Studio link missing in domain showcase');
   check(!q('.comparison-table') && !q('.engine-flag-pill') && !q('.pillar-badge') && !q('.hero-eyebrow') && !q('.section-eyebrow'), 'Retired chrome must not be present');
+  await until(() => [...d.querySelectorAll('.hero-title-group h1, .hero-word, .hero-subtitle, .hero-start')].every(el => parseFloat(w.getComputedStyle(el).opacity) === 1), 'Hero typography and prompt bar must settle to opacity 1');
+  const heroRect = q('.world-hero').getBoundingClientRect();
+  const stageSection = q('.diff-stage-section');
+  check(heroRect.top <= 1 && heroRect.height >= w.innerHeight - 1, 'Hero must command full 100svh viewport bleeding to y = 0');
+  check(q('.hero-copy').getBoundingClientRect().bottom <= w.innerHeight, 'Hero headline, subtitle, and prompt bar must fit inside 100svh');
+  check(stageSection && !stageSection.closest('.world-hero') && stageSection.getBoundingClientRect().top >= heroRect.bottom - 1, 'LiveDiffStage must live in its own section immediately after hero');
+  if (w.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    check(q('h1').getAnimations().length === 0 && !q('.hero-word'), 'Reduced motion must disable kinetic title splitting and animation');
+  }
   if (w.innerWidth >= 1024) {
     check(!q('.site-header').classList.contains('is-scrolled'), 'Landing header must be borderless at scroll top');
-    check(q('#stage').getBoundingClientRect().top < w.innerHeight && q('[data-live-model]').getBoundingClientRect().top < w.innerHeight, 'Live 3D stage must appear above the fold on desktop');
     for (const el of d.querySelectorAll('.site-header a, .site-header summary, .hero-copy p, .hero-copy button, .hero-copy code, .diff-workbench button, .diff-workbench span, .diff-workbench code, .diff-workbench a')) {
       const style = w.getComputedStyle(el);
       if (style.display === 'none' || style.visibility === 'hidden' || el.closest('[hidden]')) continue;

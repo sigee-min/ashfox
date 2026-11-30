@@ -1,10 +1,3 @@
-export const CLI_QUICKSTART_COMMANDS = [
-  'npx --no-install ashfox init assets',
-  'npx --no-install ashfox library std search biped',
-  'npx --no-install ashfox build assets/.ashfoxworkspace.mjs --sdk three --bindings ts',
-  'npx --no-install ashfox check assets/.ashfoxworkspace.mjs',
-];
-
 export const ENGINE_TARGETS = [
   {
     id: 'three',

@@ -121,6 +121,30 @@ assert.match(koreanLanding, /배포 전 모든 에셋을 자동 검증합니다\
 assert.match(koreanLanding, /날개 전개/);
 assert.match(koreanLanding, /날개짓/);
 assert.doesNotMatch(koreanLanding, /인사하기|그리핀 살펴보기|한 줄 복붙으로 시작하세요|—/);
+assert.doesNotMatch(englishLanding, /data-quickstart-tab|data-copy-cli|qs-panel-cli/);
+assert.doesNotMatch(koreanLanding, /data-quickstart-tab|data-copy-cli|qs-panel-cli/);
+for (const [label, html] of [
+  ['en', englishLanding],
+  ['ko', koreanLanding],
+]) {
+  const heroIdx = html.indexOf('<section class="world-hero"');
+  const stageSectionIdx = html.indexOf('<section class="landing-section diff-stage-section"');
+  const stageIdx = html.indexOf('id="stage"');
+  const domainsIdx = html.indexOf('id="domains"');
+  const enginesIdx = html.indexOf('id="engines"');
+  const workflowIdx = html.indexOf('id="workflow"');
+  const finaleIdx = html.indexOf('class="landing-finale"');
+  assert.ok(
+    heroIdx !== -1 &&
+      stageSectionIdx > heroIdx &&
+      stageIdx > stageSectionIdx &&
+      domainsIdx > stageIdx &&
+      enginesIdx > domainsIdx &&
+      workflowIdx > enginesIdx &&
+      finaleIdx > workflowIdx,
+    `${label} landing <main> section order mismatch`,
+  );
+}
 assert.match(koreanStudio, /에셋 스튜디오/);
 for (const [label, html, tabs] of [
   [
