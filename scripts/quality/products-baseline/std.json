@@ -7,7 +7,7 @@
     {
       "input": "library/std",
       "ok": true,
-      "sourceHash": "0211bf0973ae544026134a42697016b6737fd0cf286f6380ff0ac4fef5110abd",
+      "sourceHash": "31e8191f2a2955c751e757babde36ab2bcb3569de416df34bbc47f94cb951bd5",
       "modules": [
         {
           "path": "library/std/core/hook/combat.ashfox",
@@ -988,7 +988,7 @@
         {
           "path": "library/std/model/nature/survival.ashfox",
           "specifier": "std/model/nature/survival",
-          "sha256": "d536eb76064d4d501ce047e61966ddcde5004aaf8153ee33c3342ab00670806a",
+          "sha256": "79c3c22b264357ec146429f1811ab3593f7c3b546925307c2973da95c571e99e",
           "exports": [
             "AssaultRifle",
             "Barricade",
@@ -1310,7 +1310,7 @@
         {
           "path": "library/std/model/rig/vehicle.ashfox",
           "specifier": "std/model/rig/vehicle",
-          "sha256": "6643f6079a04aca7c0265f7914e9c965cc2199707e23b702ffc9b8fdca434316",
+          "sha256": "e1ad39fefe724b3cb7c3006be22426729f3b2f2eb103cfb0d38798f8ca7410a5",
           "exports": [
             "SeatMount",
             "VehicleRig",

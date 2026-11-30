@@ -18,6 +18,8 @@ export type AuditGateId =
   | 'no_buried_hidden_cubes'
   | 'no_overhanging_expression_slots'
   | 'handheld_grip_alignment'
+  | 'seat_cavity_clearance'
+  | 'door_hinge_flush'
   | 'texture_coverage_complete'
   | 'pre_grain_authored_floor'
   | 'anti_noise_coherence'

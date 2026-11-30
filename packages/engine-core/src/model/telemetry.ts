@@ -25,7 +25,29 @@ export interface SocketAuthoringTelemetry {
   readonly toPort: string;
 }
 
+export interface AnchorAuthoringTelemetry {
+  readonly id: string;
+  readonly jointId: string;
+  readonly offset: readonly [number, number, number];
+}
+
+export interface RigSocketAuthoringTelemetry {
+  readonly id: string;
+  readonly contract: string;
+  readonly jointId: string;
+  readonly origin: readonly [number, number, number];
+}
+
+export interface BoneRoleAuthoringTelemetry {
+  readonly boneId: string;
+  readonly semanticJoint: string;
+  readonly role: string;
+}
+
 export interface AssetAuthoringTelemetry {
   readonly textures: Readonly<Record<string, TextureAuthoringTelemetry>>;
   readonly sockets?: readonly SocketAuthoringTelemetry[];
+  readonly anchors?: readonly AnchorAuthoringTelemetry[];
+  readonly rigSockets?: readonly RigSocketAuthoringTelemetry[];
+  readonly boneRoles?: readonly BoneRoleAuthoringTelemetry[];
 }

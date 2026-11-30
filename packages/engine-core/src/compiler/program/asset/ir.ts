@@ -233,6 +233,13 @@ export interface AssetBudgetLedger {
   readonly used: Readonly<Record<AssetBudgetDimension, number>>;
 }
 
+export interface InstantiatedRigSocket {
+  readonly id: string;
+  readonly contract: string;
+  readonly joint: string;
+  readonly origin: readonly [number, number, number];
+}
+
 export interface InstantiatedAssetIr {
   readonly asset: AssetSymbolId;
   readonly settings: Readonly<{
@@ -246,6 +253,7 @@ export interface InstantiatedAssetIr {
   readonly chains?: Readonly<Record<string, TypedRigChain>>;
   readonly ikLimbs?: Readonly<Record<string, TypedRigIkLimb>>;
   readonly anchors?: Readonly<Record<string, TypedRigAnchor>>;
+  readonly rigSockets?: readonly InstantiatedRigSocket[];
   readonly instances: readonly InstantiatedComponentInstance[];
   readonly surfaces: readonly InstantiatedSurfaceBinding[];
   readonly connections: readonly InstantiatedSocketConnection[];

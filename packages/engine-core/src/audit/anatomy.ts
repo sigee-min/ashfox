@@ -46,7 +46,7 @@ const evaluateTaperAndArticulation = (
   return 0.4 * meanGroupTaper + 0.3 * depthRichness + 0.3 * sizeDiversity;
 };
 
-const pointInsideObb = (px: number, py: number, pz: number, target: AuditObb): boolean => {
+export const pointInsideObb = (px: number, py: number, pz: number, target: AuditObb): boolean => {
   const dx = px - target.center[0];
   const dy = py - target.center[1];
   const dz = pz - target.center[2];
