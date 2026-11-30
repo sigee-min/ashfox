@@ -1,12 +1,15 @@
 import type { GltfBinaryWriter } from './binary';
 import type { CubeFaceOcclusion } from '../../occlusion/cube';
 import type { GltfMesh, GltfNode, GltfSkin } from './contract';
+import type { MegaAtlasRect } from './atlasPack';
 
 export interface GltfSceneCompileOptions {
   writer: GltfBinaryWriter;
   materialByTextureId: ReadonlyMap<string, number>;
   singleSidedMaterialByTextureId: ReadonlyMap<string, number>;
   normalMaterialIndices?: ReadonlySet<number>;
+  uvRectByTextureId?: ReadonlyMap<string, MegaAtlasRect>;
+  optimized?: boolean;
   unitScale: number;
   cubeFaceOcclusion?: CubeFaceOcclusion;
 }

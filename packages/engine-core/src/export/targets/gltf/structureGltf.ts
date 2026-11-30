@@ -1,4 +1,5 @@
-import type { StructureProduct } from '../../../compiler/structure/contract';
+import type { StructureBakedBatch, StructureProduct } from '../../../compiler/structure/contract';
+import type { CompiledModel } from '../../../model/compiled';
 import type { TextureAsset } from '../../../model/texture';
 import { compareText } from '../../../stableOrder';
 import { GltfBinaryWriter } from './binary';
@@ -16,13 +17,14 @@ import { appendHooksToGltfDocument } from './hooksEmit';
 import { attachStructureLods } from './lodEmit';
 import { encodeOrderedGltfTextures as encodeGltfTextures } from './lodMat';
 import { compileQuantizedGltfPrimitive } from './primitive';
+import { collapseStructureBatches, type BakedStaticPropPrimitive } from './structureAtlas';
 import {
   collectUsedTextures,
   createMaterialRegistry,
   getMaterialIndex,
   type MaterialRegistry,
 } from './structureMat';
-import { appendCustomInstances } from './structureProps';
+import { appendCustomInstances, partitionStructureProps } from './structureProps';
 import { computePositionsBounds, type PositionBounds } from './vertexLayout';
 
 interface GltfBuildCtx {
@@ -33,12 +35,11 @@ interface GltfBuildCtx {
 }
 
 const compileBakedVoxelMesh = (
-  product: StructureProduct,
+  id: string,
+  batches: readonly StructureBakedBatch[],
   ctx: GltfBuildCtx,
 ): { readonly mesh: GltfMesh; readonly bounds: PositionBounds } | null => {
-  const active = product.bakedMesh.batches.filter(
-    (b) => b.indices.length > 0 && b.positions.length > 0,
-  );
+  const active = batches.filter((b) => b.indices.length > 0 && b.positions.length > 0);
   if (active.length === 0) return null;
   const bounds = computePositionsBounds(active.map((b) => b.positions));
   const primitives = active.map((batch) => {
@@ -50,12 +51,21 @@ const compileBakedVoxelMesh = (
       batch.uvs,
       batch.indices,
       bounds,
-      (uvTx) => (tex ? getMaterialIndex(ctx.matReg, tex, batch.layer, false, uvTx) : undefined),
+      (uvTx) =>
+        tex
+          ? getMaterialIndex(
+              ctx.matReg,
+              tex,
+              batch.layer,
+              batch.layer === 'emissive' && tex.renderSides === 'double',
+              uvTx,
+            )
+          : undefined,
       batch.colors.length > 0 ? batch.colors : undefined,
       (matIdx) => matIdx !== undefined && ctx.matReg.materials[matIdx]?.normalTexture !== undefined,
     );
   });
-  return { mesh: { name: `${product.id}_voxels`, primitives }, bounds };
+  return { mesh: { name: `${id}_voxels`, primitives }, bounds };
 };
 
 export interface BuiltStructureGltf {
@@ -137,6 +147,8 @@ const finalizeBuiltStructureGltf = (
   gltfTextures: GltfTexture[],
   customBounds: ReadonlyMap<string, PositionBounds>,
   includeLods: boolean,
+  bakedLod1Prims: readonly BakedStaticPropPrimitive[],
+  propTextures: Readonly<Record<string, TextureAsset>>,
 ): CompiledGltf => {
   const document = assembleStructureGltfDocument(
     product.id,
@@ -152,7 +164,12 @@ const finalizeBuiltStructureGltf = (
   const base: CompiledGltf = { document, binary: ctx.writer.toUint8Array(), textureFiles: [] };
   const withLod =
     includeLods && product.lodLevels
-      ? attachStructureLods(base, product, { quantize: ctx.writer.isQuantized, customBounds })
+      ? attachStructureLods(base, product, {
+          quantize: ctx.writer.isQuantized,
+          customBounds,
+          bakedLod1Prims,
+          propTextures,
+        })
       : base;
   const [w, _h, d] = product.grid.size;
   return {
@@ -164,39 +181,97 @@ const finalizeBuiltStructureGltf = (
   };
 };
 
+const collectOrderedStructureTextures = (
+  batches: readonly StructureProduct['bakedMesh']['batches'][number][],
+  textures: Readonly<Record<string, TextureAsset>>,
+  propGroups: readonly { readonly model: CompiledModel }[],
+  modelTexRemap: ReadonlyMap<CompiledModel, ReadonlyMap<string, string>>,
+): TextureAsset[] => {
+  const usedIds = new Set<string>(batches.map((b) => b.textureId));
+  for (const g of propGroups) {
+    const remap = modelTexRemap.get(g.model);
+    if (remap) for (const id of remap.values()) usedIds.add(id);
+  }
+  return Object.values(textures)
+    .filter((t) => usedIds.has(t.id))
+    .sort((a, b) => compareText(a.id, b.id));
+};
+
+const emitVoxelStaticMeshNode = (
+  productId: string,
+  batches: readonly StructureBakedBatch[],
+  ctx: GltfBuildCtx,
+  meshes: GltfMesh[],
+  nodes: GltfNode[],
+  children: number[],
+): void => {
+  const voxel = compileBakedVoxelMesh(productId, batches, ctx);
+  if (!voxel) return;
+  meshes.push(voxel.mesh);
+  children.push(nodes.length);
+  nodes.push({
+    name: `${productId}_mesh`,
+    mesh: 0,
+    ...(ctx.writer.isQuantized
+      ? {
+          translation: [voxel.bounds.center[0], voxel.bounds.center[1], voxel.bounds.center[2]],
+          scale: [
+            voxel.bounds.halfExtent[0],
+            voxel.bounds.halfExtent[1],
+            voxel.bounds.halfExtent[2],
+          ],
+        }
+      : {}),
+  });
+};
+
+const collectLod1PropTex = (
+  prims: readonly BakedStaticPropPrimitive[],
+): Record<string, TextureAsset> =>
+  Object.fromEntries(prims.flatMap((p) => (p.texture ? [[p.texture.id, p.texture]] : [])));
+
 /** Builds a glTF document, binary buffer, and texture map for a compiled structure product. */
 export const buildStructureGltf = (
   product: StructureProduct,
   options: { readonly quantize?: boolean; readonly includeLods?: boolean } = {},
 ): BuiltStructureGltf => {
   const writer = new GltfBinaryWriter(options.quantize ?? true);
-  const { textures, modelTexRemap } = collectUsedTextures(product);
-  const ordered = Object.values(textures).sort((a, b) => compareText(a.id, b.id));
-  const { images, samplers, gltfTextures, texIndexById, mrTexIndexById, normalTexIndexById } =
-    encodeGltfTextures(ordered, writer);
+  const { textures: rawTextures, modelTexRemap } = collectUsedTextures(product);
+  const { bakedStaticPrims, bakedLod1Prims, propGroups } = partitionStructureProps(
+    product,
+    modelTexRemap,
+    rawTextures,
+    writer.isQuantized,
+  );
+  const collapsed = writer.isQuantized
+    ? collapseStructureBatches(
+        product.bakedMesh.batches,
+        rawTextures,
+        bakedStaticPrims,
+        `${product.id}_atlas`,
+      )
+    : { batches: product.bakedMesh.batches, textures: rawTextures, preEncoded: undefined };
+  const ordered = collectOrderedStructureTextures(
+    collapsed.batches,
+    collapsed.textures,
+    propGroups,
+    modelTexRemap,
+  );
+  const enc = encodeGltfTextures(ordered, writer, collapsed.preEncoded);
   const ctx = createGltfBuildCtx(
-    textures,
-    texIndexById,
-    mrTexIndexById,
-    normalTexIndexById,
+    collapsed.textures,
+    enc.texIndexById,
+    enc.mrTexIndexById,
+    enc.normalTexIndexById,
     writer,
   );
-  const meshes: GltfMesh[] = [];
-  const nodes: GltfNode[] = [{ name: product.id }];
-  const children: number[] = [];
-  const voxel = compileBakedVoxelMesh(product, ctx);
-  if (voxel) {
-    meshes.push(voxel.mesh);
-    children.push(nodes.length);
-    nodes.push({
-      name: `${product.id}_mesh`,
-      mesh: 0,
-      ...(writer.isQuantized
-        ? { translation: [...voxel.bounds.center], scale: [...voxel.bounds.halfExtent] }
-        : {}),
-    });
-  }
-  const props = appendCustomInstances(product, modelTexRemap, ctx, meshes, nodes, children);
+  const [meshes, nodes, children] = [
+    [] as GltfMesh[],
+    [{ name: product.id }] as GltfNode[],
+    [] as number[],
+  ];
+  emitVoxelStaticMeshNode(product.id, collapsed.batches, ctx, meshes, nodes, children);
+  const props = appendCustomInstances(propGroups, modelTexRemap, ctx, meshes, nodes, children);
   ctx.usesGpuInstancing = props.usesGpuInstancing;
   if (children.length > 0) nodes[0]!.children = children;
   const compiled = finalizeBuiltStructureGltf(
@@ -205,11 +280,13 @@ export const buildStructureGltf = (
     nodes,
     meshes,
     ordered,
-    images,
-    samplers,
-    gltfTextures,
+    enc.images,
+    enc.samplers,
+    enc.gltfTextures,
     props.customBounds,
     options.includeLods !== false,
+    bakedLod1Prims,
+    collectLod1PropTex(bakedLod1Prims),
   );
-  return { compiled, textures };
+  return { compiled, textures: collapsed.textures };
 };

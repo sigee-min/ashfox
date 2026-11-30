@@ -6,10 +6,12 @@ import {
   createTextureExportFile,
   type MaterializedTextureFile,
 } from '../../texture';
+import { ensureGltfSampler, type MegaAtlasRect } from './atlasPack';
 import type { GltfBinaryWriter } from './binary';
 import type { GltfBuildOptions } from './build';
 import type { GltfImage, GltfMaterial, GltfSampler, GltfTexture } from './contract';
 import { createGltfMaterial } from './material';
+import { collectNodeTextureUsage, packModelMegaAtlases, type NodeTextureUsage } from './megaAtlas';
 import { requireResolvedTexture } from './textures';
 
 const textureExtension = (texture: TextureAsset): 'png' | 'jpg' =>
@@ -50,28 +52,8 @@ export interface CompiledGltfTextures {
   readonly textureFiles: MaterializedTextureFile[];
   readonly materialByTextureId: ReadonlyMap<string, number>;
   readonly singleSidedMaterialByTextureId: ReadonlyMap<string, number>;
+  readonly uvRectByTextureId: ReadonlyMap<string, MegaAtlasRect>;
 }
-
-const collectPlaneTextureIds = (document: ExportAdaptedDocument): ReadonlySet<string> =>
-  new Set(
-    Object.values(document.scene.nodes).flatMap((node) =>
-      node.kind === 'plane'
-        ? Object.values(node.faces).flatMap((face) =>
-            face.enabled && face.textureId !== null ? [face.textureId] : [],
-          )
-        : [],
-    ),
-  );
-
-const textureSampler = (texture: TextureAsset): GltfSampler => {
-  const filter = texture.sampling === 'nearest' ? 9728 : 9729;
-  return {
-    magFilter: filter,
-    minFilter: filter,
-    wrapS: 10497,
-    wrapT: 10497,
-  };
-};
 
 const embeddedTextureImage = (
   document: ExportAdaptedDocument,
@@ -111,8 +93,7 @@ const appendAuxPbrTexture = (
 ): number | undefined => {
   if (!base64) return undefined;
   const bytes = decodeBase64Bytes(base64);
-  const samplerIdx = samplers.length;
-  samplers.push(textureSampler(texture));
+  const samplerIdx = ensureGltfSampler(samplers, texture.sampling);
   const imgIdx = images.length;
   const label = `${texture.name}_${suffix}`;
   if (imageStorage === 'embedded') {
@@ -154,8 +135,7 @@ const appendColorTexture = (
   textureFiles: MaterializedTextureFile[],
 ): number => {
   const mimeType = textureMimeType(texture);
-  const samplerIdx = samplers.length;
-  samplers.push(textureSampler(texture));
+  const samplerIdx = ensureGltfSampler(samplers, texture.sampling);
   const imageIdx = images.length;
   if (imageStorage === 'embedded') {
     images.push(embeddedTextureImage(document, texture, mimeType, writer, options));
@@ -181,7 +161,10 @@ const appendPbrTexturesForEntry = (
   textureDirectory: string,
   imageStorage: 'embedded' | 'external',
   writer: GltfBinaryWriter,
-  acc: Omit<CompiledGltfTextures, 'materialByTextureId' | 'singleSidedMaterialByTextureId'>,
+  acc: Omit<
+    CompiledGltfTextures,
+    'materialByTextureId' | 'singleSidedMaterialByTextureId' | 'uvRectByTextureId'
+  >,
 ): Readonly<{ readonly mrTexIdx?: number; readonly normalTexIdx?: number }> => ({
   mrTexIdx: appendAuxPbrTexture(
     texture,
@@ -219,12 +202,14 @@ const compileSingleGltfTexture = (
   imageStorage: 'embedded' | 'external',
   writer: GltfBinaryWriter,
   options: GltfBuildOptions,
-  planeTextureIds: ReadonlySet<string>,
-  acc: Omit<CompiledGltfTextures, 'materialByTextureId' | 'singleSidedMaterialByTextureId'>,
+  usage: NodeTextureUsage,
+  acc: Omit<
+    CompiledGltfTextures,
+    'materialByTextureId' | 'singleSidedMaterialByTextureId' | 'uvRectByTextureId'
+  >,
   materialByTextureId: Map<string, number>,
   singleSidedMaterialByTextureId: Map<string, number>,
 ): void => {
-  materialByTextureId.set(texture.id, acc.materials.length);
   const baseTexIdx = appendColorTexture(
     document,
     texture,
@@ -246,11 +231,20 @@ const compileSingleGltfTexture = (
     writer,
     acc,
   );
-  const masked = planeTextureIds.has(texture.id);
+  const onPlane = usage.planeTextureIds.has(texture.id);
+  const onNonPlane = usage.nonPlaneTextureIds.has(texture.id) || !onPlane;
+  if (onPlane && !onNonPlane && texture.renderSides === 'double') {
+    const ssIdx = acc.materials.length;
+    acc.materials.push(materialForTexture(texture, baseTexIdx, true, true, mrTexIdx, normalTexIdx));
+    materialByTextureId.set(texture.id, ssIdx);
+    singleSidedMaterialByTextureId.set(texture.id, ssIdx);
+    return;
+  }
+  materialByTextureId.set(texture.id, acc.materials.length);
   acc.materials.push(
-    materialForTexture(texture, baseTexIdx, masked, false, mrTexIdx, normalTexIdx),
+    materialForTexture(texture, baseTexIdx, onPlane, false, mrTexIdx, normalTexIdx),
   );
-  if (masked && texture.renderSides === 'double') {
+  if (onPlane && texture.renderSides === 'double') {
     singleSidedMaterialByTextureId.set(texture.id, acc.materials.length);
     acc.materials.push(materialForTexture(texture, baseTexIdx, true, true, mrTexIdx, normalTexIdx));
   }
@@ -274,8 +268,25 @@ export const compileGltfTextures = (
     gltfTextures: [] as GltfTexture[],
     textureFiles: [] as MaterializedTextureFile[],
   };
-  const planeTextureIds = collectPlaneTextureIds(document);
-  textures.forEach((texture, index) =>
+  const usage = collectNodeTextureUsage(document);
+  const packed =
+    options.packMegaAtlas && imageStorage === 'embedded'
+      ? packModelMegaAtlases(
+          document,
+          textures,
+          usage,
+          writer,
+          options.resolvedTextures,
+          acc,
+          materialByTextureId,
+          singleSidedMaterialByTextureId,
+        )
+      : {
+          packedTextureIds: new Set<string>(),
+          uvRectByTextureId: new Map<string, MegaAtlasRect>(),
+        };
+  textures.forEach((texture, index) => {
+    if (packed.packedTextureIds.has(texture.id)) return;
     compileSingleGltfTexture(
       document,
       texture,
@@ -284,11 +295,16 @@ export const compileGltfTextures = (
       imageStorage,
       writer,
       options,
-      planeTextureIds,
+      usage,
       acc,
       materialByTextureId,
       singleSidedMaterialByTextureId,
-    ),
-  );
-  return { ...acc, materialByTextureId, singleSidedMaterialByTextureId };
+    );
+  });
+  return {
+    ...acc,
+    materialByTextureId,
+    singleSidedMaterialByTextureId,
+    uvRectByTextureId: packed.uvRectByTextureId,
+  };
 };

@@ -1,5 +1,6 @@
 import type { StructureProduct } from '../../../compiler/structure/contract';
 import type { ProjectDocument } from '../../../model';
+import type { TextureAsset } from '../../../model/texture';
 import { compareText } from '../../../stableOrder';
 import { GltfBinaryWriter } from './binary';
 import type { CompiledGltf } from './build';
@@ -13,6 +14,7 @@ import {
 import { compileQuantizedGltfPrimitive } from './primitive';
 import { emitLod1PropNodes } from './propNode';
 import { compileGltfScene } from './scene';
+import { collapseStructureBatches, type BakedStaticPropPrimitive } from './structureAtlas';
 import { computePositionsBounds, type PositionBounds } from './vertexLayout';
 
 export const DEFAULT_STRUCTURE_LOD_DISTANCES: readonly [number, number, number] = [0, 28, 75];
@@ -45,6 +47,8 @@ export interface AttachLodOptions {
   readonly hysteresis?: number;
   readonly quantize?: boolean;
   readonly customBounds?: ReadonlyMap<string, PositionBounds>;
+  readonly bakedLod1Prims?: readonly BakedStaticPropPrimitive[];
+  readonly propTextures?: Readonly<Record<string, TextureAsset>>;
 }
 interface QMesh {
   meshIdx: number;
@@ -65,6 +69,8 @@ type State = {
   skins: GltfSkin[];
   usesTextureTransform: boolean;
   usesGpuInstancing: boolean;
+  bakedLod1Prims: readonly BakedStaticPropPrimitive[];
+  propTextures: Readonly<Record<string, TextureAsset>>;
 };
 
 const initState = (c: CompiledGltf, opts: AttachLodOptions): State => {
@@ -85,6 +91,8 @@ const initState = (c: CompiledGltf, opts: AttachLodOptions): State => {
     skins: [...(d.skins ?? [])],
     usesTextureTransform: false,
     usesGpuInstancing: false,
+    bakedLod1Prims: opts.bakedLod1Prims ?? [],
+    propTextures: opts.propTextures ?? {},
   };
 };
 
@@ -204,23 +212,52 @@ const finalize = (c: CompiledGltf, st: State, rootNodes: number[]): CompiledGltf
   return { document: doc, binary, textureFiles: c.textureFiles };
 };
 
+const buildLod1BaseMatMap = (materials: readonly GltfMaterial[]): Map<string, number> => {
+  const mats = new Map<string, number>();
+  materials.forEach((m, i) => {
+    const hasTx = m.pbrMetallicRoughness.baseColorTexture?.extensions?.KHR_texture_transform;
+    if (!m.name || hasTx) return;
+    const tag = m.emissiveTexture
+      ? m.alphaMode === 'MASK'
+        ? 'emissive:D'
+        : 'emissive'
+      : m.alphaMode === 'MASK'
+        ? 'cutout'
+        : 'opaque';
+    mats.set(`${m.name}:${tag}`, i);
+  });
+  return mats;
+};
+
+const resolveLod1Texture = (
+  product: StructureProduct,
+  st: State,
+  collapsedTex: Readonly<Record<string, TextureAsset>>,
+  texId: string,
+): TextureAsset | undefined => {
+  const t = collapsedTex[texId];
+  if (!t) return undefined;
+  if (!st.textures.some((existing) => existing.name === t.name)) return t;
+  const sameHash = product.bakedMesh.textures[texId]?.source.contentHash === t.source.contentHash;
+  return sameHash ? t : { ...t, name: `${product.id}_lod1_${t.name}` };
+};
+
 const buildStructLod1 = (product: StructureProduct, st: State): QMesh | undefined => {
   const lod1 = product.lodLevels?.lod1;
-  const active =
+  const rawActive =
     lod1?.batches.filter(
       (b) => b.layer !== 'sun_shaft' && b.indices.length > 0 && b.positions.length > 0,
     ) ?? [];
-  if (!lod1 || active.length === 0) return undefined;
-  const mats = new Map<string, number>();
-  st.materials.forEach(
-    (m, i) =>
-      m.name &&
-      !m.pbrMetallicRoughness.baseColorTexture?.extensions?.KHR_texture_transform &&
-      mats.set(
-        `${m.name}:${m.alphaMode === 'MASK' ? 'cutout' : m.emissiveTexture ? 'emissive' : 'opaque'}`,
-        i,
-      ),
+  if (!lod1 || (rawActive.length === 0 && st.bakedLod1Prims.length === 0)) return undefined;
+  const collapsed = collapseStructureBatches(
+    rawActive,
+    { ...st.propTextures, ...lod1.textures },
+    st.bakedLod1Prims,
+    `${product.id}_lod1_atlas`,
+    new Set(['opaque']),
   );
+  const active = collapsed.batches;
+  const mats = buildLod1BaseMatMap(st.materials);
   const bounds = computePositionsBounds(active.map((b) => b.positions));
   const prims = active.map((b) =>
     compileQuantizedGltfPrimitive(
@@ -230,7 +267,15 @@ const buildStructLod1 = (product: StructureProduct, st: State): QMesh | undefine
       b.uvs.length ? b.uvs : undefined,
       b.indices,
       bounds,
-      (uvTx) => resolveMat(st, lod1.textures[b.textureId], b.layer, mats, uvTx),
+      (uvTx) =>
+        resolveMat(
+          st,
+          resolveLod1Texture(product, st, collapsed.textures, b.textureId),
+          b.layer,
+          mats,
+          uvTx,
+          collapsed.preEncoded,
+        ),
       b.colors.length ? b.colors : undefined,
       (matIdx) => matIdx !== undefined && st.materials[matIdx]?.normalTexture !== undefined,
     ),
@@ -315,32 +360,56 @@ export const attachStructureLods = (
   return finalize(compiled, st, [wrapIdx]);
 };
 
-const collectLod1MaterialMaps = (doc: ProjectDocument, materials: readonly GltfMaterial[]) => {
-  const [matMap, ssMap] = [new Map<string, number>(), new Map<string, number>()];
+const populateLod1MapsByName = (
+  doc: ProjectDocument,
+  materials: readonly GltfMaterial[],
+  matMap: Map<string, number>,
+  ssMap: Map<string, number>,
+): void => {
   for (const t of Object.values(doc.textures).sort((a, b) => compareText(a.id, b.id))) {
     const i = materials.findIndex((m) => m.name === t.name);
     const s = materials.findIndex((m) => m.name === `${t.name} (front-sided)`);
     if (i >= 0) matMap.set(t.id, i);
     if (s >= 0) ssMap.set(t.id, s);
   }
+};
+
+const collectLod1MaterialMaps = (
+  doc: ProjectDocument,
+  materials: readonly GltfMaterial[],
+  atlasMeta?: CompiledGltf['atlasMeta'],
+) => {
+  const [matMap, ssMap] = [new Map<string, number>(), new Map<string, number>()];
+  if (atlasMeta) {
+    atlasMeta.materialByTextureId.forEach((v, k) => matMap.set(k, v));
+    atlasMeta.singleSidedMaterialByTextureId.forEach((v, k) => ssMap.set(k, v));
+  } else {
+    populateLod1MapsByName(doc, materials, matMap, ssMap);
+  }
   const normalMaterialIndices = new Set<number>();
   materials.forEach((m, idx) => {
     if (m.normalTexture !== undefined) normalMaterialIndices.add(idx);
   });
-  return { matMap, ssMap, normalMaterialIndices };
+  return { matMap, ssMap, normalMaterialIndices, uvRectByTextureId: atlasMeta?.uvRectByTextureId };
 };
 
 const appendLod1Model = (
   doc: ProjectDocument,
   st: State,
   baseById: ReadonlyMap<string, number>,
+  atlasMeta?: CompiledGltf['atlasMeta'],
 ) => {
-  const { matMap, ssMap, normalMaterialIndices } = collectLod1MaterialMaps(doc, st.materials);
+  const { matMap, ssMap, normalMaterialIndices, uvRectByTextureId } = collectLod1MaterialMaps(
+    doc,
+    st.materials,
+    atlasMeta,
+  );
   const l1 = compileGltfScene(buildModelLod1Document(doc), {
     writer: st.writer,
     materialByTextureId: matMap,
     singleSidedMaterialByTextureId: ssMap,
     normalMaterialIndices,
+    uvRectByTextureId,
     unitScale: 1 / 16,
   });
   const [mOff, sOff] = [st.meshes.length, st.skins.length];
@@ -381,7 +450,7 @@ export const attachModelLods = (
   const baseById = new Map<string, number>();
   st.nodes.forEach((n, i) => n.extras?.ashfoxId && baseById.set(n.extras.ashfoxId, i));
   const [l1Meshes, l2] = [
-    appendLod1Model(sourceDocument, st, baseById),
+    appendLod1Model(sourceDocument, st, baseById, compiled.atlasMeta),
     buildModelLod2Mesh(sourceDocument),
   ];
   const l1Idx = pushLod1ModelNode(st, sourceDocument.id, l1Meshes);

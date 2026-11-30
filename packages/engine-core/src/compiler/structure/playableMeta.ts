@@ -2,6 +2,12 @@ import type { Vec3 } from '../../model/identity';
 import type { CardinalFacing, IntVec3 } from '../../project/structure/contract';
 import { parseBlockState } from '../../project/structure/state';
 import { describeBlockState, type BlockDescriptor } from './blocks';
+import {
+  clearCellsToWorld,
+  mergeCoplanarColliders,
+  mergeInteriorColliders,
+  type InteriorColliderInput,
+} from './colliderMerge';
 import type {
   PlayableCollider,
   PlayableInteractable,
@@ -57,6 +63,29 @@ const classifyMaterial = (stateName: string): ColliderMaterial => {
   return 'stone';
 };
 
+const isOccludedSolidVoxel = (
+  grid: StructureGrid,
+  mats: readonly (ColliderMaterial | null)[],
+  x: number,
+  y: number,
+  z: number,
+): boolean => {
+  const [w, h, d] = grid.size;
+  if (x <= 0 || x + 1 >= w || y <= 0 || y + 1 >= h || z <= 0 || z + 1 >= d) return false;
+  const solidAt = (nx: number, ny: number, nz: number): boolean => {
+    const v = grid.voxels[(ny * d + nz) * w + nx]!;
+    return v > 0 && mats[v] !== null;
+  };
+  return (
+    solidAt(x - 1, y, z) &&
+    solidAt(x + 1, y, z) &&
+    solidAt(x, y - 1, z) &&
+    solidAt(x, y + 1, z) &&
+    solidAt(x, y, z - 1) &&
+    solidAt(x, y, z + 1)
+  );
+};
+
 const mergeColliders = (
   grid: StructureGrid,
   descriptors: readonly BlockDescriptor[],
@@ -79,6 +108,7 @@ const mergeColliders = (
     const x = idx % w;
     const z = Math.floor(idx / w) % d;
     const y = Math.floor(idx / (w * d));
+    if (isOccludedSolidVoxel(grid, mats, x, y, z)) continue;
     const box = expandColliderBox(grid, mats, visited, x, y, z, mat);
     colliders.push({
       from: [box.x0 - hw, box.y0, box.z0 - hd],
@@ -86,7 +116,7 @@ const mergeColliders = (
       material: mat,
     });
   }
-  return colliders;
+  return mergeCoplanarColliders(colliders);
 };
 
 const cellMatches = (
@@ -103,37 +133,61 @@ const cellMatches = (
   return !visited[i] && grid.voxels[i]! > 0 && mats[grid.voxels[i]!] === mat;
 };
 
-const rowMatches = (
+const spanMatches = (
   grid: StructureGrid,
   mats: readonly (ColliderMaterial | null)[],
   visited: Uint8Array,
-  x0: number,
-  x1: number,
-  y: number,
-  z: number,
+  bounds: readonly [number, number, number, number, number, number],
   mat: ColliderMaterial,
 ): boolean => {
-  for (let x = x0; x < x1; x += 1) {
-    if (!cellMatches(grid, mats, visited, x, y, z, mat)) return false;
+  for (let y = bounds[1]; y < bounds[4]; y += 1) {
+    for (let z = bounds[2]; z < bounds[5]; z += 1) {
+      for (let x = bounds[0]; x < bounds[3]; x += 1) {
+        if (!cellMatches(grid, mats, visited, x, y, z, mat)) return false;
+      }
+    }
   }
   return true;
 };
 
-const sliceMatches = (
+const AXIS_PERMS: readonly (readonly [0 | 1 | 2, 0 | 1 | 2, 0 | 1 | 2])[] = [
+  [0, 2, 1],
+  [0, 1, 2],
+  [2, 0, 1],
+  [2, 1, 0],
+  [1, 0, 2],
+  [1, 2, 0],
+];
+
+const tryAxisOrder = (
   grid: StructureGrid,
   mats: readonly (ColliderMaterial | null)[],
   visited: Uint8Array,
   x0: number,
-  x1: number,
-  y: number,
+  y0: number,
   z0: number,
-  z1: number,
   mat: ColliderMaterial,
-): boolean => {
-  for (let z = z0; z < z1; z += 1) {
-    if (!rowMatches(grid, mats, visited, x0, x1, y, z, mat)) return false;
+  perm: readonly [0 | 1 | 2, 0 | 1 | 2, 0 | 1 | 2],
+) => {
+  const b: [number, number, number, number, number, number] = [x0, y0, z0, x0 + 1, y0 + 1, z0 + 1];
+  for (const ax of perm) {
+    const limit = grid.size[ax]!;
+    while (b[ax + 3]! < limit) {
+      const slice: [number, number, number, number, number, number] = [
+        b[0],
+        b[1],
+        b[2],
+        b[3],
+        b[4],
+        b[5],
+      ];
+      slice[ax] = b[ax + 3]!;
+      slice[ax + 3] = b[ax + 3]! + 1;
+      if (!spanMatches(grid, mats, visited, slice, mat)) break;
+      b[ax + 3]! += 1;
+    }
   }
-  return true;
+  return { x0: b[0], y0: b[1], z0: b[2], x1: b[3], y1: b[4], z1: b[5] };
 };
 
 const expandColliderBox = (
@@ -145,19 +199,23 @@ const expandColliderBox = (
   z0: number,
   mat: ColliderMaterial,
 ) => {
-  const [w, h, d] = grid.size;
-  let x1 = x0 + 1;
-  while (x1 < w && cellMatches(grid, mats, visited, x1, y0, z0, mat)) x1 += 1;
-  let z1 = z0 + 1;
-  while (z1 < d && rowMatches(grid, mats, visited, x0, x1, y0, z1, mat)) z1 += 1;
-  let y1 = y0 + 1;
-  while (y1 < h && sliceMatches(grid, mats, visited, x0, x1, y1, z0, z1, mat)) y1 += 1;
-  for (let y = y0; y < y1; y += 1) {
-    for (let z = z0; z < z1; z += 1) {
-      for (let x = x0; x < x1; x += 1) visited[(y * d + z) * w + x] = 1;
+  const [w, , d] = grid.size;
+  let best = tryAxisOrder(grid, mats, visited, x0, y0, z0, mat, AXIS_PERMS[0]!);
+  let bestVol = (best.x1 - best.x0) * (best.y1 - best.y0) * (best.z1 - best.z0);
+  for (let i = 1; i < AXIS_PERMS.length; i += 1) {
+    const cand = tryAxisOrder(grid, mats, visited, x0, y0, z0, mat, AXIS_PERMS[i]!);
+    const vol = (cand.x1 - cand.x0) * (cand.y1 - cand.y0) * (cand.z1 - cand.z0);
+    if (vol > bestVol) {
+      best = cand;
+      bestVol = vol;
     }
   }
-  return { x0, y0, z0, x1, y1, z1 };
+  for (let y = best.y0; y < best.y1; y += 1) {
+    for (let z = best.z0; z < best.z1; z += 1) {
+      for (let x = best.x0; x < best.x1; x += 1) visited[(y * d + z) * w + x] = 1;
+    }
+  }
+  return best;
 };
 
 const buildZones = (grid: StructureGrid): readonly PlayableZone[] => {
@@ -364,21 +422,26 @@ const isCollidingInteriorBox = (tag: string): boolean =>
 const collectInteriorColliders = (grid: StructureGrid): readonly PlayableCollider[] => {
   const [w, , d] = grid.size;
   const [hw, hd] = [w / 2, d / 2];
-  const out: PlayableCollider[] = [];
-  for (const room of grid.interiors ?? []) {
+  const raw: InteriorColliderInput[] = [];
+  const clearCells: Vec3[] = [];
+  (grid.interiors ?? []).forEach((room, roomIndex) => {
+    clearCells.push(...clearCellsToWorld(room.ir.clear_path_cells, hw, hd));
     for (const box of room.ir.boxes) {
       if (!isCollidingInteriorBox(box.semantic_tag ?? '')) continue;
       const material: ColliderMaterial =
         box.layer === 'translucent' ? 'glass' : classifyMaterial(box.tile_id);
       const [x0, z0, x1, z1] = rotatedBoxBounds16(box);
-      out.push({
+      raw.push({
+        roomIndex,
+        id: box.id,
+        tag: box.semantic_tag ?? '',
         from: [x0 / 16 - hw, box.from_16[1] / 16, z0 / 16 - hd],
         to: [x1 / 16 - hw, box.to_16[1] / 16, z1 / 16 - hd],
         material,
       });
     }
-  }
-  return out;
+  });
+  return mergeInteriorColliders(raw, clearCells);
 };
 
 export const collectInteriorLights = (

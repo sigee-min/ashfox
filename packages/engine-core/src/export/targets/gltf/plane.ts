@@ -7,6 +7,7 @@ import type {
 } from '../../../model';
 import { canonicalPlaneTextureUvCorners } from '../../minecraft/plane';
 import type { GltfPrimitiveData } from './data';
+import { remapUvsByRect } from './atlasPack';
 import { multiplyVec3 } from './spatial';
 import type { GltfSceneCompileOptions } from './graph';
 
@@ -72,7 +73,11 @@ const compilePlaneFace = (
       : [frontCorners[1]!, frontCorners[0]!, frontCorners[3]!, frontCorners[2]!];
   const normal = planeNormal(plane, direction);
   const texture = face.textureId === null ? undefined : document.textures[face.textureId];
-  const uvs = faceUvs(plane, texture, face.uv, direction);
+  const rawUvs = faceUvs(plane, texture, face.uv, direction);
+  const uvs =
+    face.textureId === null
+      ? rawUvs
+      : remapUvsByRect(rawUvs, options.uvRectByTextureId?.get(face.textureId));
   const material = planeMaterial(face.textureId, options);
   return {
     positions: corners.flatMap((corner) => multiplyVec3(corner, options.unitScale)),

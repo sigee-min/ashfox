@@ -9,6 +9,7 @@ import {
 } from '../../../model';
 import { cubeGeometryPivot, cubeUnrotatedBounds } from '../../../model';
 import type { GltfPrimitiveData } from './data';
+import { remapUvsByRect } from './atlasPack';
 import { multiplyVec3 } from './spatial';
 import type { GltfSceneCompileOptions } from './graph';
 
@@ -117,7 +118,11 @@ export const compileGltfCubePrimitiveData = (
     );
     const normal = FACE_NORMALS[direction];
     const normals = [normal, normal, normal, normal].flatMap((value) => value);
-    const uvs = compileFaceUvs(texture, face.uv, face.rotation ?? 0);
+    const rawUvs = compileFaceUvs(texture, face.uv, face.rotation ?? 0);
+    const uvs =
+      face.textureId === null
+        ? rawUvs
+        : remapUvsByRect(rawUvs, options.uvRectByTextureId?.get(face.textureId));
     const material =
       face.textureId === null ? undefined : options.materialByTextureId.get(face.textureId);
     primitives.push({

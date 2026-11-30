@@ -92,8 +92,9 @@ const modelManifest = (
 const mergeModelHooks = (
   model: CompiledModel,
   resolved: HooksDocument | undefined,
+  telemetry?: AssetAuthoringTelemetry,
 ): HooksDocument | undefined => {
-  const colliders = computeModelColliders(model);
+  const colliders = computeModelColliders(model, undefined, telemetry);
   const damageState = model.damageState;
   const hasExtra = colliders.colliders.length > 0 || damageState !== undefined;
   if (!hasExtra) return resolved;
@@ -125,7 +126,7 @@ const pushModelProducts = (
       moduleAliases,
     );
     if (resolvedHooks.failure) return resolvedHooks.failure;
-    const hooks = mergeModelHooks(result.model, resolvedHooks.hooks);
+    const hooks = mergeModelHooks(result.model, resolvedHooks.hooks, result.telemetry);
     output.products.push({
       kind: 'model',
       entry: result.entry,

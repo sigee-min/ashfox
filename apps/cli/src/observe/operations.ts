@@ -5,6 +5,7 @@ import {
   buildStructureGlbBytes,
   collectStructureCutBands,
   compileProjectBundle,
+  computeModelColliders,
   encodeCanonicalPng,
   encodeRgbaBufferPng,
   evaluateAssetQuality,
@@ -64,54 +65,79 @@ const inspectStructurePerformance = (
   return evaluateGlbPerformance(bytes, kind);
 };
 
+const buildModelInspectFields = (asset: Prepared, docId: string): Record<string, unknown> => {
+  if (asset.product?.kind !== 'model') return {};
+  const modelPerf = inspectModelPerformance(asset, docId);
+  const colliderCount =
+    asset.product.hooks?.colliders?.colliders.length ??
+    computeModelColliders(asset.product.model, undefined, asset.product.telemetry).colliders.length;
+  return {
+    audit: auditAsset(asset),
+    telemetry: {
+      drawCallCount: modelPerf?.metrics.drawCalls ?? 0,
+      materialCount: modelPerf?.metrics.materialCount ?? 0,
+      samplerCount: modelPerf?.metrics.samplerCount ?? 0,
+      colliderCount,
+    },
+    ...(modelPerf ? { performance: modelPerf } : {}),
+  };
+};
+
+const buildStructureInspectFields = (asset: Prepared): Record<string, unknown> => {
+  if (asset.product?.kind !== 'structure') return {};
+  const s = asset.product.structure;
+  const structPerf = inspectStructurePerformance(s);
+  const colliderCount = s.playableMeta.colliders.length;
+  return {
+    structure: {
+      size: s.grid.size,
+      density: s.grid.density,
+      palette: s.grid.states,
+      customAssets: Object.keys(s.customModels),
+      floors: s.grid.floors,
+      rooms: s.grid.rooms,
+      openings: s.grid.openings,
+      sockets: s.grid.sockets,
+      semanticStats: s.grid.semanticStats,
+      playableMeta: {
+        zoneCount: s.playableMeta.zones.length,
+        lightCount: s.playableMeta.lights.length,
+        interactableCount: s.playableMeta.interactables.length,
+        colliderCount,
+      },
+    },
+    audit: s.audit,
+    telemetry: {
+      drawCallCount: structPerf?.metrics.drawCalls ?? 0,
+      materialCount: structPerf?.metrics.materialCount ?? 0,
+      samplerCount: structPerf?.metrics.samplerCount ?? 0,
+      colliderCount,
+    },
+    ...(structPerf ? { performance: structPerf } : {}),
+  };
+};
+
 const inspectDocument = (
   asset: Prepared,
   d: NonNullable<Prepared['document']>,
   summary: Record<string, unknown>,
-): unknown => {
-  const modelPerf =
-    asset.product?.kind === 'model' ? inspectModelPerformance(asset, d.id) : undefined;
-  return {
-    ...summary,
-    kind: asset.kind,
-    revision: asset.revision,
-    declarations: asset.declarations,
-    nodes: Object.values(d.scene.nodes),
-    textures: Object.values(d.textures).map((t) => ({
-      id: t.id,
-      name: t.name,
-      width: t.width,
-      height: t.height,
-    })),
-    animations: Object.values(d.animations),
-    settings: d.settings,
-    ...(asset.product?.kind === 'model'
-      ? { audit: auditAsset(asset), ...(modelPerf ? { performance: modelPerf } : {}) }
-      : {}),
-    ...(asset.product?.kind === 'structure'
-      ? {
-          structure: {
-            size: asset.product.structure.grid.size,
-            density: asset.product.structure.grid.density,
-            palette: asset.product.structure.grid.states,
-            customAssets: Object.keys(asset.product.structure.customModels),
-            floors: asset.product.structure.grid.floors,
-            rooms: asset.product.structure.grid.rooms,
-            openings: asset.product.structure.grid.openings,
-            sockets: asset.product.structure.grid.sockets,
-            semanticStats: asset.product.structure.grid.semanticStats,
-            playableMeta: {
-              zoneCount: asset.product.structure.playableMeta.zones.length,
-              lightCount: asset.product.structure.playableMeta.lights.length,
-              interactableCount: asset.product.structure.playableMeta.interactables.length,
-            },
-          },
-          audit: asset.product.structure.audit,
-          performance: inspectStructurePerformance(asset.product.structure),
-        }
-      : {}),
-  };
-};
+): unknown => ({
+  ...summary,
+  kind: asset.kind,
+  revision: asset.revision,
+  declarations: asset.declarations,
+  nodes: Object.values(d.scene.nodes),
+  textures: Object.values(d.textures).map((t) => ({
+    id: t.id,
+    name: t.name,
+    width: t.width,
+    height: t.height,
+  })),
+  animations: Object.values(d.animations),
+  settings: d.settings,
+  ...buildModelInspectFields(asset, d.id),
+  ...buildStructureInspectFields(asset),
+});
 
 const toSpriteRaster = (s: NonNullable<Prepared['sprite']>): CanonicalTextureRaster => ({
   width: s.receipt.width,

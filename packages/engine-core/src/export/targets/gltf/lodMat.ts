@@ -12,6 +12,8 @@ import type { Vec3 } from '../../../model/identity';
 import type { TextureAsset } from '../../../model/texture';
 import type { GltfImage, GltfMaterial, GltfSampler, GltfTexture } from './contract';
 import type { GltfBinaryWriter } from './binary';
+import { ensureGltfSampler } from './atlasPack';
+import type { PackedStructureLayerAsset } from './structureAtlas';
 import type { UvTransform } from './vertexLayout';
 
 export interface LodMaterialState {
@@ -48,6 +50,7 @@ const ensureLodAuxTexture = (
 const ensureLodTexture = (
   st: LodMaterialState,
   tex: TextureAsset,
+  preEncoded?: ReadonlyMap<string, PackedStructureLayerAsset>,
 ): { readonly tid: number; readonly mrTid?: number; readonly normalTid?: number } | undefined => {
   const existing = st.textures.findIndex((t) => t.name === tex.name);
   if (existing >= 0) {
@@ -58,26 +61,48 @@ const ensureLodTexture = (
       normalTid: ensureLodAuxTexture(st, `${tex.name}_normal`, tex.pbr?.normalPngBase64, samp),
     };
   }
-  if (!tex.raster) return undefined;
-  const png = encodeCanonicalPng(rasterizeTextureSpec(tex.width, tex.height, tex.raster));
+  const pre = preEncoded?.get(tex.id);
+  if (!pre && !tex.raster) return undefined;
+  const png = pre
+    ? pre.basePng
+    : encodeCanonicalPng(rasterizeTextureSpec(tex.width, tex.height, tex.raster!));
   const img =
     st.images.push({
       bufferView: st.bvOff + st.writer.addBufferView(png),
       mimeType: 'image/png',
       name: tex.name,
     }) - 1;
-  const f = tex.sampling === 'nearest' ? 9728 : 9729;
-  const samp = st.samplers.push({ magFilter: f, minFilter: f, wrapS: 10497, wrapT: 10497 }) - 1;
+  const samp = ensureGltfSampler(st.samplers, tex.sampling);
   const tid = st.textures.push({ sampler: samp, source: img, name: tex.name }) - 1;
+  const pushPreAux = (bytes: Uint8Array | undefined, suffix: string): number | undefined => {
+    if (!bytes) return undefined;
+    const label = `${tex.name}_${suffix}`;
+    const auxImg =
+      st.images.push({
+        bufferView: st.bvOff + st.writer.addBufferView(bytes),
+        mimeType: 'image/png',
+        name: label,
+      }) - 1;
+    return st.textures.push({ sampler: samp, source: auxImg, name: label }) - 1;
+  };
   return {
     tid,
-    mrTid: ensureLodAuxTexture(st, `${tex.name}_mr`, tex.pbr?.metallicRoughnessPngBase64, samp),
-    normalTid: ensureLodAuxTexture(st, `${tex.name}_normal`, tex.pbr?.normalPngBase64, samp),
+    mrTid: pre
+      ? pushPreAux(pre.mrPng, 'mr')
+      : ensureLodAuxTexture(st, `${tex.name}_mr`, tex.pbr?.metallicRoughnessPngBase64, samp),
+    normalTid: pre
+      ? pushPreAux(pre.normalPng, 'normal')
+      : ensureLodAuxTexture(st, `${tex.name}_normal`, tex.pbr?.normalPngBase64, samp),
   };
 };
 
-const lodLayerAlpha = (layer: StructureBakedBatch['layer']): Partial<GltfMaterial> => {
-  if (layer === 'cutout') return { alphaMode: 'MASK', alphaCutoff: 0.5, doubleSided: true };
+const lodLayerAlpha = (
+  layer: StructureBakedBatch['layer'],
+  doubleSided: boolean,
+): Partial<GltfMaterial> => {
+  if (layer === 'cutout' || (layer === 'emissive' && doubleSided)) {
+    return { alphaMode: 'MASK', alphaCutoff: 0.5, doubleSided: true };
+  }
   if (layer === 'translucent' || layer === 'sun_shaft')
     return { alphaMode: 'BLEND', doubleSided: true };
   return {};
@@ -133,7 +158,7 @@ const buildLodMaterialPayload = (
     ...(emissive
       ? { emissiveTexture: texInfo, emissiveFactor: [1, 1, 1] as [number, number, number] }
       : {}),
-    ...lodLayerAlpha(layer),
+    ...lodLayerAlpha(layer, tex.renderSides === 'double'),
   };
 };
 
@@ -144,13 +169,15 @@ export const resolveLodMaterial = (
   layer: StructureBakedBatch['layer'],
   mats: Map<string, number>,
   uvTx?: UvTransform,
+  preEncoded?: ReadonlyMap<string, PackedStructureLayerAsset>,
 ): number | undefined => {
   if (!tex) return undefined;
   const uvKey = uvTx ? `:uv(${uvTransformKey(uvTx)})` : '';
-  const key = `${tex.name}:${layer}${uvKey}`;
+  const emMask = layer === 'emissive' && tex.renderSides === 'double' ? ':D' : '';
+  const key = `${tex.name}:${layer}${emMask}${uvKey}`;
   const hit = mats.get(key);
   if (hit !== undefined) return hit;
-  const resolved = ensureLodTexture(st, tex);
+  const resolved = ensureLodTexture(st, tex, preEncoded);
   if (resolved === undefined) return undefined;
   if (uvTx) st.usesTextureTransform = true;
   const mid = st.materials.push(buildLodMaterialPayload(tex, resolved, layer, uvTx)) - 1;
@@ -224,6 +251,7 @@ export const resolveLod2FaceColor = (
 export const encodeOrderedGltfTextures = (
   ordered: readonly TextureAsset[],
   writer: GltfBinaryWriter,
+  preEncoded?: ReadonlyMap<string, PackedStructureLayerAsset>,
 ) => {
   const images: GltfImage[] = [];
   const samplers: GltfSampler[] = [];
@@ -231,47 +259,28 @@ export const encodeOrderedGltfTextures = (
   const texIndexById = new Map<string, number>();
   const mrTexIndexById = new Map<string, number>();
   const normalTexIndexById = new Map<string, number>();
-  for (const tex of ordered) {
-    const filter = tex.sampling === 'nearest' ? 9728 : 9729;
-    const png = encodeCanonicalPng(rasterizeTextureSpec(tex.width, tex.height, tex.raster!));
+  const pushPng = (bytes: Uint8Array, name: string, sampIdx: number): number => {
     const imgIdx =
-      images.push({
-        bufferView: writer.addBufferView(png),
-        mimeType: 'image/png',
-        name: tex.name,
-      }) - 1;
-    const sampIdx =
-      samplers.push({ magFilter: filter, minFilter: filter, wrapS: 10497, wrapT: 10497 }) - 1;
-    texIndexById.set(
-      tex.id,
-      gltfTextures.push({ sampler: sampIdx, source: imgIdx, name: tex.name }) - 1,
-    );
-    const b64 = tex.pbr?.metallicRoughnessPngBase64;
-    if (b64) {
-      const mrImgIdx =
-        images.push({
-          bufferView: writer.addBufferView(decodeBase64Bytes(b64)),
-          mimeType: 'image/png',
-          name: `${tex.name}_mr`,
-        }) - 1;
-      mrTexIndexById.set(
-        tex.id,
-        gltfTextures.push({ sampler: sampIdx, source: mrImgIdx, name: `${tex.name}_mr` }) - 1,
-      );
-    }
-    const normalB64 = tex.pbr?.normalPngBase64;
-    if (normalB64) {
-      const nImgIdx =
-        images.push({
-          bufferView: writer.addBufferView(decodeBase64Bytes(normalB64)),
-          mimeType: 'image/png',
-          name: `${tex.name}_normal`,
-        }) - 1;
-      normalTexIndexById.set(
-        tex.id,
-        gltfTextures.push({ sampler: sampIdx, source: nImgIdx, name: `${tex.name}_normal` }) - 1,
-      );
-    }
+      images.push({ bufferView: writer.addBufferView(bytes), mimeType: 'image/png', name }) - 1;
+    return gltfTextures.push({ sampler: sampIdx, source: imgIdx, name }) - 1;
+  };
+  for (const tex of ordered) {
+    const pre = preEncoded?.get(tex.id);
+    const png = pre
+      ? pre.basePng
+      : encodeCanonicalPng(rasterizeTextureSpec(tex.width, tex.height, tex.raster!));
+    const sampIdx = ensureGltfSampler(samplers, tex.sampling);
+    texIndexById.set(tex.id, pushPng(png, tex.name, sampIdx));
+    const mrBytes =
+      pre?.mrPng ??
+      (tex.pbr?.metallicRoughnessPngBase64
+        ? decodeBase64Bytes(tex.pbr.metallicRoughnessPngBase64)
+        : undefined);
+    if (mrBytes) mrTexIndexById.set(tex.id, pushPng(mrBytes, `${tex.name}_mr`, sampIdx));
+    const nBytes =
+      pre?.normalPng ??
+      (tex.pbr?.normalPngBase64 ? decodeBase64Bytes(tex.pbr.normalPngBase64) : undefined);
+    if (nBytes) normalTexIndexById.set(tex.id, pushPng(nBytes, `${tex.name}_normal`, sampIdx));
   }
   return { images, samplers, gltfTextures, texIndexById, mrTexIndexById, normalTexIndexById };
 };

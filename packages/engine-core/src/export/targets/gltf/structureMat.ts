@@ -44,6 +44,42 @@ export const createMaterialRegistry = (
   usesUnlit: false,
 });
 
+const buildStructMaterialKey = (
+  reg: MaterialRegistry,
+  tex: TextureAsset,
+  mode: StructureMaterialMode,
+  isCutout: boolean,
+  isEmissive: boolean,
+  doubleSided: boolean,
+  uvTransform?: UvTransform,
+): {
+  readonly key: string;
+  readonly baseTex: number;
+  readonly mrTex?: number;
+  readonly normTex?: number;
+} => {
+  const baseTex = reg.texIndexById.get(tex.id)!;
+  const mrTex = reg.mrTexIndexById.get(tex.id);
+  const normTex = reg.normalTexIndexById.get(tex.id);
+  const uvKey = uvTransform
+    ? `:uv(${uvTransform.offset[0]},${uvTransform.offset[1]},${uvTransform.scale[0]},${uvTransform.scale[1]})`
+    : '';
+  const modeTag = isCutout ? 'M' : isEmissive ? 'E' : tex.renderMode;
+  const key = [
+    baseTex,
+    mrTex ?? '',
+    normTex ?? '',
+    mode,
+    modeTag,
+    doubleSided ? 'D' : 'S',
+    tex.pbr?.metallic ?? '',
+    tex.pbr?.roughness ?? '',
+    tex.pbr?.normalScale ?? '',
+    uvKey,
+  ].join(':');
+  return { key, baseTex, mrTex, normTex };
+};
+
 /** Resolves or allocates a cached glTF material index for a texture and structure layer mode. */
 export const getMaterialIndex = (
   reg: MaterialRegistry,
@@ -56,10 +92,15 @@ export const getMaterialIndex = (
   const isEmissive = mode === 'emissive' || tex.renderMode === 'emissive';
   const doubleSided =
     isCutout || mode === 'translucent' || mode === 'sun_shaft' || tex.renderSides === 'double';
-  const uvKey = uvTransform
-    ? `:uv(${uvTransform.offset[0]},${uvTransform.offset[1]},${uvTransform.scale[0]},${uvTransform.scale[1]})`
-    : '';
-  const key = `${tex.id}:${mode}:${isCutout ? 'M' : isEmissive ? 'E' : tex.renderMode}:${doubleSided ? 'D' : 'S'}${uvKey}`;
+  const { key, baseTex, mrTex, normTex } = buildStructMaterialKey(
+    reg,
+    tex,
+    mode,
+    isCutout,
+    isEmissive,
+    doubleSided,
+    uvTransform,
+  );
   const hit = reg.cache.get(key);
   if (hit !== undefined) return hit;
   if (uvTransform) reg.usesTextureTransform = true;
@@ -67,14 +108,14 @@ export const getMaterialIndex = (
   const idx = reg.materials.length;
   const mat = createGltfMaterial(
     tex,
-    reg.texIndexById.get(tex.id)!,
+    baseTex,
     isCutout,
     doubleSided,
     isEmissive,
     uvTransform,
     tex.name,
-    reg.mrTexIndexById.get(tex.id),
-    reg.normalTexIndexById.get(tex.id),
+    mrTex,
+    normTex,
   );
   applyModeOverrides(mat, mode);
   reg.materials.push(mat);
