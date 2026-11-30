@@ -1,0 +1,194 @@
+ashfox 1
+module archery {
+  import "std/model/weapon/bow" as bow;
+  import "std/model/rig/fps_arms" as fps;
+  import "std/model/rig/biped" as biped;
+  import "std/model/rig/chibi" as chibi;
+  export motion bow_flex_draw for bow.BowRig {
+duration=0.65s;fps=30;loop=hold_on_last_frame;rest_relative=true;
+track upper_limb.rotation{key 0s=(0,0,0) smooth;key 0.3s=(11deg,0,0) smooth;key 0.65s=(22deg,0,0) ease_out;}
+track lower_limb.rotation{key 0s=(0,0,0) smooth;key 0.3s=(-11deg,0,0) smooth;key 0.65s=(-22deg,0,0) ease_out;}
+track string_upper.rotation{key 0s=(0,0,0) smooth;key 0.3s=(-31.2deg,0,0) smooth;key 0.65s=(-61.6deg,0,0) ease_out;}
+track string_upper.scale{key 0s=(1,1,1) smooth;key 0.3s=(1,0.995,1) smooth;key 0.65s=(1,1.102,1) ease_out;}
+track string_lower.rotation{key 0s=(0,0,0) smooth;key 0.3s=(31.2deg,0,0) smooth;key 0.65s=(61.6deg,0,0) ease_out;}
+track string_lower.scale{key 0s=(1,1,1) smooth;key 0.3s=(1,0.995,1) smooth;key 0.65s=(1,1.102,1) ease_out;}
+track arrow.position{key 0s=(0u,0u,0u) smooth;key 0.3s=(0u,0u,4u) smooth;key 0.65s=(0u,0u,8u) ease_out;}
+cue 0.05s sound "bow_draw" at nock_point;
+  }
+  export motion bow_flex_release for bow.BowRig {
+duration=0.45s;fps=60;loop=once;rest_relative=true;
+track upper_limb.rotation{key 0s=(22deg,0,0) snap;key 0.06s=(-5deg,0,0) ease_out;key 0.14s=(4deg,0,0) smooth;key 0.26s=(-1.5deg,0,0) smooth;key 0.45s=(0,0,0) smooth;}
+track lower_limb.rotation{key 0s=(-22deg,0,0) snap;key 0.06s=(5deg,0,0) ease_out;key 0.14s=(-4deg,0,0) smooth;key 0.26s=(1.5deg,0,0) smooth;key 0.45s=(0,0,0) smooth;}
+track string_upper.rotation{key 0s=(-61.6deg,0,0) snap;key 0.06s=(10deg,0,0) ease_out;key 0.14s=(-6deg,0,0) smooth;key 0.26s=(2deg,0,0) smooth;key 0.45s=(0,0,0) smooth;}
+track string_upper.scale{key 0s=(1,1.102,1) snap;key 0.06s=(1,1,1) ease_out;key 0.45s=(1,1,1) linear;}
+track string_lower.rotation{key 0s=(61.6deg,0,0) snap;key 0.06s=(-10deg,0,0) ease_out;key 0.14s=(6deg,0,0) smooth;key 0.26s=(-2deg,0,0) smooth;key 0.45s=(0,0,0) smooth;}
+track string_lower.scale{key 0s=(1,1.102,1) snap;key 0.06s=(1,1,1) ease_out;key 0.45s=(1,1,1) linear;}
+track arrow.position{key 0s=(0u,0u,8u) snap;key 0.06s=(0u,0u,-20u) linear;key 0.16s=(0u,0u,-42u) step;key 0.45s=(0u,0u,0u) linear;}
+cue 0.02s sound "bow_release" at bow_grip;
+cue 0.04s vfx "arrow_trail" at arrow_tip;
+  }
+  export motion crossbow_flex_fire for bow.CrossbowRig {
+duration=0.75s;fps=60;loop=once;rest_relative=true;
+track prod_arm_l.rotation{key 0s=(0,18deg,0) snap;key 0.08s=(0,-4deg,0) ease_out;key 0.18s=(0,3deg,0) smooth;key 0.42s=(0,0,0) smooth;key 0.75s=(0,0,0) linear;}
+track prod_arm_r.rotation{key 0s=(0,-18deg,0) snap;key 0.08s=(0,4deg,0) ease_out;key 0.18s=(0,-3deg,0) smooth;key 0.42s=(0,0,0) smooth;key 0.75s=(0,0,0) linear;}
+track string_l.rotation{key 0s=(0,-52.6deg,0) snap;key 0.08s=(0,8deg,0) ease_out;key 0.18s=(0,-5deg,0) smooth;key 0.42s=(0,0,0) smooth;key 0.75s=(0,0,0) linear;}
+track string_l.scale{key 0s=(1.054,1,1) snap;key 0.08s=(1,1,1) ease_out;key 0.75s=(1,1,1) linear;}
+track string_r.rotation{key 0s=(0,52.6deg,0) snap;key 0.08s=(0,-8deg,0) ease_out;key 0.18s=(0,5deg,0) smooth;key 0.42s=(0,0,0) smooth;key 0.75s=(0,0,0) linear;}
+track string_r.scale{key 0s=(1.054,1,1) snap;key 0.08s=(1,1,1) ease_out;key 0.75s=(1,1,1) linear;}
+track loaded_bolt.position{key 0s=(0u,0u,2.5u) snap;key 0.08s=(0u,0u,-16u) linear;key 0.18s=(0u,0u,-26u) step;key 0.28s=(0u,0u,0u) linear;key 0.75s=(0u,0u,0u) linear;}
+cue 0.02s sound "bow_release" at root;
+cue 0.04s vfx "arrow_trail" at bolt_muzzle;
+  }
+  export motion fps_bow_draw for fps.FpsArmsRig {
+duration=0.65s;fps=30;loop=hold_on_last_frame;rest_relative=true;
+track arm_l.position{key 0s=(-1.2u,0.2u,0.5u) smooth;key 0.3s=(-1.6u,0.4u,0.2u) smooth;key 0.65s=(-1.8u,0.5u,0u) ease_out;}
+track arm_l.rotation{key 0s=(0,-2deg,-10deg) smooth;key 0.65s=(2deg,-4deg,-14deg) ease_out;}
+track hand_l.rotation{key 0s=(0,0,-4deg) smooth;key 0.65s=(0,0,-6deg) ease_out;}
+track arm_r.position{key 0s=(-2u,0u,-7.2u) smooth;key 0.3s=(-1u,0.6u,-2.5u) smooth;key 0.65s=(0.4u,1u,2.2u) ease_out;}
+track arm_r.rotation{key 0s=(4deg,10deg,4deg) smooth;key 0.65s=(-4deg,4deg,8deg) ease_out;}
+track hand_r.rotation{key 0s=(0,4deg,-4deg) smooth;key 0.65s=(-4deg,0,-6deg) ease_out;}
+track weapon_mount.position{key 0s=(0.6u,-0.3u,-0.8u) smooth;key 0.3s=(-0.7u,-0.7u,-5.8u) smooth;key 0.65s=(-2.2u,-1u,-10.7u) ease_out;}
+track weapon_mount.rotation{key 0s=(0,-2deg,-14deg) smooth;key 0.65s=(2deg,-4deg,-20deg) ease_out;}
+cue 0.05s sound "bow_draw" at hand_r;
+  }
+  export motion fps_bow_aim_hold for fps.FpsArmsRig {
+duration=1.4s;fps=24;loop=loop;rest_relative=true;
+track arm_l.position{key 0s=(-1.8u,0.5u,0u) smooth;key 0.7s=(-1.7u,0.7u,-0.1u) smooth;key 1.4s=(-1.8u,0.5u,0u) smooth;}
+track arm_l.rotation{key 0s=(2deg,-4deg,-14deg) smooth;key 0.7s=(3deg,-4deg,-15deg) smooth;key 1.4s=(2deg,-4deg,-14deg) smooth;}
+track hand_l.rotation{key 0s=(0,0,-6deg) linear;key 1.4s=(0,0,-6deg) linear;}
+track arm_r.position{key 0s=(0.4u,1u,2.2u) smooth;key 0.7s=(0.3u,1.1u,2.4u) smooth;key 1.4s=(0.4u,1u,2.2u) smooth;}
+track arm_r.rotation{key 0s=(-4deg,4deg,8deg) smooth;key 0.7s=(-3deg,5deg,9deg) smooth;key 1.4s=(-4deg,4deg,8deg) smooth;}
+track hand_r.rotation{key 0s=(-4deg,0,-6deg) linear;key 1.4s=(-4deg,0,-6deg) linear;}
+track weapon_mount.position{key 0s=(-2.2u,-1u,-10.7u) smooth;key 0.7s=(-2u,-0.9u,-11u) smooth;key 1.4s=(-2.2u,-1u,-10.7u) smooth;}
+track weapon_mount.rotation{key 0s=(2deg,-4deg,-20deg) linear;key 1.4s=(2deg,-4deg,-20deg) linear;}
+  }
+  export motion fps_bow_release for fps.FpsArmsRig {
+duration=0.45s;fps=60;loop=once;rest_relative=true;
+track arm_l.position{key 0s=(-1.8u,0.5u,0u) snap;key 0.06s=(-1.6u,1.1u,0.6u) ease_out;key 0.2s=(-1.4u,0.6u,0.3u) smooth;key 0.45s=(-1.2u,0.2u,0.5u) smooth;}
+track arm_l.rotation{key 0s=(2deg,-4deg,-14deg) snap;key 0.06s=(8deg,-2deg,-10deg) ease_out;key 0.45s=(0,-2deg,-10deg) smooth;}
+track hand_l.rotation{key 0s=(0,0,-6deg) snap;key 0.06s=(4deg,0,-4deg) ease_out;key 0.45s=(0,0,-4deg) smooth;}
+track arm_r.position{key 0s=(0.4u,1u,2.2u) snap;key 0.06s=(1.4u,0.8u,4.2u) ease_out;key 0.22s=(0.4u,0.5u,0.5u) smooth;key 0.45s=(-2u,0u,-7.2u) smooth;}
+track arm_r.rotation{key 0s=(-4deg,4deg,8deg) snap;key 0.06s=(-10deg,-2deg,12deg) ease_out;key 0.45s=(4deg,10deg,4deg) smooth;}
+track hand_r.rotation{key 0s=(-4deg,0,-6deg) snap;key 0.06s=(-8deg,-4deg,-2deg) ease_out;key 0.45s=(0,4deg,-4deg) smooth;}
+track weapon_mount.position{key 0s=(-2.2u,-1u,-10.7u) snap;key 0.06s=(-3u,-0.2u,-12.1u) ease_out;key 0.22s=(-1.9u,-0.4u,-8.7u) smooth;key 0.45s=(0.6u,-0.3u,-0.8u) smooth;}
+track weapon_mount.rotation{key 0s=(2deg,-4deg,-20deg) snap;key 0.06s=(8deg,-2deg,-14deg) ease_out;key 0.45s=(0,-2deg,-14deg) smooth;}
+cue 0.02s sound "bow_release" at hand_l;
+cue 0.04s vfx "arrow_trail" at hand_l;
+  }
+  export motion biped_bow_draw for biped.BipedRig {
+duration=0.65s;fps=30;loop=hold_on_last_frame;rest_relative=true;
+track pelvis.position{key 0s=(0u,-0.2u,0u) smooth;key 0.65s=(0u,-0.45u,0.2u) ease_out;}
+track spine.rotation{key 0s=(-1deg,-8deg,0) smooth;key 0.65s=(-2deg,-18deg,0) ease_out;}
+track chest.rotation{key 0s=(-2deg,-10deg,0) smooth;key 0.65s=(-4deg,-24deg,0) ease_out;}
+track neck.rotation{key 0s=(2deg,8deg,0) smooth;key 0.65s=(3deg,16deg,0) ease_out;}
+track head.rotation{key 0s=(2deg,10deg,0) smooth;key 0.65s=(4deg,26deg,0) ease_out;}
+track left_arm.rotation{key 0s=(52deg,22deg,6deg) smooth;key 0.65s=(72deg,42deg,8deg) ease_out;}
+track left_forearm.rotation{key 0s=(16deg,0,0) smooth;key 0.65s=(18deg,0,0) ease_out;}
+track left_hand.rotation{key 0s=(-64deg,0,-4deg) smooth;key 0.65s=(-84deg,4deg,-8deg) ease_out;}
+track right_arm.rotation{key 0s=(28deg,-8deg,24deg) smooth;key 0.32s=(24deg,-12deg,52deg) smooth;key 0.65s=(20deg,-16deg,74deg) ease_out;}
+track right_forearm.rotation{key 0s=(22deg,0,24deg) smooth;key 0.32s=(24deg,0,86deg) smooth;key 0.65s=(22deg,0,140deg) ease_out;}
+track right_hand.rotation{key 0s=(0,0,0) smooth;key 0.65s=(10deg,-10deg,-14deg) ease_out;}
+track left_leg.rotation{key 0s=(8deg,0,-2deg) smooth;key 0.65s=(16deg,0,-4deg) ease_out;}
+track left_shin.rotation{key 0s=(-12deg,0,0) smooth;key 0.65s=(-24deg,0,0) ease_out;}
+track left_foot.rotation{key 0s=(4deg,0,2deg) smooth;key 0.65s=(8deg,0,4deg) ease_out;}
+track right_leg.rotation{key 0s=(-6deg,0,2deg) smooth;key 0.65s=(-10deg,0,4deg) ease_out;}
+track right_shin.rotation{key 0s=(-6deg,0,0) smooth;key 0.65s=(-12deg,0,0) ease_out;}
+track right_foot.rotation{key 0s=(12deg,0,-2deg) smooth;key 0.65s=(22deg,0,-4deg) ease_out;}
+cue 0.05s sound "bow_draw" at left_hand;
+  }
+  export motion biped_bow_aim_hold for biped.BipedRig {
+duration=1.4s;fps=24;loop=loop;rest_relative=true;
+track pelvis.position{key 0s=(0u,-0.45u,0.2u) smooth;key 0.7s=(0u,-0.55u,0.2u) smooth;key 1.4s=(0u,-0.45u,0.2u) smooth;}
+track spine.rotation{key 0s=(-2deg,-18deg,0) smooth;key 0.7s=(-2.5deg,-18.5deg,0) smooth;key 1.4s=(-2deg,-18deg,0) smooth;}
+track chest.rotation{key 0s=(-4deg,-24deg,0) smooth;key 0.7s=(-4.5deg,-24.5deg,0) smooth;key 1.4s=(-4deg,-24deg,0) smooth;}
+track neck.rotation{key 0s=(3deg,16deg,0) linear;key 1.4s=(3deg,16deg,0) linear;} track head.rotation{key 0s=(4deg,26deg,0) smooth;key 0.7s=(4.5deg,27deg,0) smooth;key 1.4s=(4deg,26deg,0) smooth;}
+track left_arm.rotation{key 0s=(72deg,42deg,8deg) smooth;key 0.7s=(73deg,43deg,8deg) smooth;key 1.4s=(72deg,42deg,8deg) smooth;}
+track left_forearm.rotation{key 0s=(18deg,0,0) linear;key 1.4s=(18deg,0,0) linear;} track left_hand.rotation{key 0s=(-84deg,4deg,-8deg) linear;key 1.4s=(-84deg,4deg,-8deg) linear;}
+track right_arm.rotation{key 0s=(20deg,-16deg,74deg) smooth;key 0.7s=(21deg,-16deg,75deg) smooth;key 1.4s=(20deg,-16deg,74deg) smooth;}
+track right_forearm.rotation{key 0s=(22deg,0,140deg) linear;key 1.4s=(22deg,0,140deg) linear;} track right_hand.rotation{key 0s=(10deg,-10deg,-14deg) linear;key 1.4s=(10deg,-10deg,-14deg) linear;}
+track left_leg.rotation{key 0s=(16deg,0,-4deg) linear;key 1.4s=(16deg,0,-4deg) linear;} track left_shin.rotation{key 0s=(-24deg,0,0) linear;key 1.4s=(-24deg,0,0) linear;} track left_foot.rotation{key 0s=(8deg,0,4deg) linear;key 1.4s=(8deg,0,4deg) linear;}
+track right_leg.rotation{key 0s=(-10deg,0,4deg) linear;key 1.4s=(-10deg,0,4deg) linear;} track right_shin.rotation{key 0s=(-12deg,0,0) linear;key 1.4s=(-12deg,0,0) linear;} track right_foot.rotation{key 0s=(22deg,0,-4deg) linear;key 1.4s=(22deg,0,-4deg) linear;}
+  }
+  export motion biped_bow_release for biped.BipedRig {
+duration=0.45s;fps=60;loop=once;rest_relative=true;
+track pelvis.position{key 0s=(0u,-0.45u,0.2u) snap;key 0.08s=(0u,-0.25u,0.5u) ease_out;key 0.45s=(0u,-0.2u,0u) smooth;}
+track spine.rotation{key 0s=(-2deg,-18deg,0) snap;key 0.08s=(-1deg,-16deg,0) ease_out;key 0.45s=(-1deg,-8deg,0) smooth;}
+track chest.rotation{key 0s=(-4deg,-24deg,0) snap;key 0.08s=(-2deg,-20deg,0) ease_out;key 0.45s=(-2deg,-10deg,0) smooth;}
+track neck.rotation{key 0s=(3deg,16deg,0) snap;key 0.45s=(2deg,8deg,0) smooth;}
+track head.rotation{key 0s=(4deg,26deg,0) snap;key 0.08s=(2deg,22deg,0) ease_out;key 0.45s=(2deg,10deg,0) smooth;}
+track left_arm.rotation{key 0s=(72deg,42deg,8deg) snap;key 0.08s=(76deg,38deg,10deg) ease_out;key 0.45s=(52deg,22deg,6deg) smooth;}
+track left_forearm.rotation{key 0s=(18deg,0,0) snap;key 0.08s=(20deg,0,0) ease_out;key 0.45s=(16deg,0,0) smooth;}
+track left_hand.rotation{key 0s=(-84deg,4deg,-8deg) snap;key 0.08s=(-90deg,4deg,-10deg) ease_out;key 0.45s=(-64deg,0,-4deg) smooth;}
+track right_arm.rotation{key 0s=(20deg,-16deg,74deg) snap;key 0.08s=(14deg,-24deg,56deg) ease_out;key 0.45s=(22deg,-8deg,22deg) smooth;}
+track right_forearm.rotation{key 0s=(22deg,0,140deg) snap;key 0.08s=(16deg,0,96deg) ease_out;key 0.45s=(18deg,0,24deg) smooth;}
+track right_hand.rotation{key 0s=(10deg,-10deg,-14deg) snap;key 0.08s=(4deg,-14deg,-6deg) ease_out;key 0.45s=(0,0,0) smooth;}
+track left_leg.rotation{key 0s=(16deg,0,-4deg) snap;key 0.45s=(8deg,0,-2deg) smooth;} track left_shin.rotation{key 0s=(-24deg,0,0) snap;key 0.45s=(-12deg,0,0) smooth;} track left_foot.rotation{key 0s=(8deg,0,4deg) snap;key 0.45s=(4deg,0,2deg) smooth;}
+track right_leg.rotation{key 0s=(-10deg,0,4deg) snap;key 0.45s=(-6deg,0,2deg) smooth;} track right_shin.rotation{key 0s=(-12deg,0,0) snap;key 0.45s=(-6deg,0,0) smooth;} track right_foot.rotation{key 0s=(22deg,0,-4deg) snap;key 0.45s=(12deg,0,-2deg) smooth;}
+cue 0.02s sound "bow_release" at left_hand;
+cue 0.04s vfx "arrow_trail" at left_hand;
+  }
+  export motion biped_crossbow_aim for biped.BipedRig {
+duration=1.4s;fps=24;loop=loop;rest_relative=true;
+track pelvis.position{key 0s=(0u,-0.3u,0u) smooth;key 0.7s=(0u,-0.45u,0u) smooth;key 1.4s=(0u,-0.3u,0u) smooth;}
+track spine.rotation{key 0s=(-2deg,-8deg,0) smooth;key 0.7s=(-2deg,-8.5deg,0) smooth;key 1.4s=(-2deg,-8deg,0) smooth;}
+track chest.rotation{key 0s=(-2deg,-12deg,0) smooth;key 0.7s=(-2deg,-12.5deg,0) smooth;key 1.4s=(-2deg,-12deg,0) smooth;}
+track neck.rotation{key 0s=(2deg,8deg,0) linear;key 1.4s=(2deg,8deg,0) linear;} track head.rotation{key 0s=(4deg,12deg,0) smooth;key 0.7s=(4.5deg,12.5deg,0) smooth;key 1.4s=(4deg,12deg,0) smooth;}
+track right_arm.rotation{key 0s=(38deg,-2deg,-16deg) smooth;key 0.7s=(39deg,-2deg,-16deg) smooth;key 1.4s=(38deg,-2deg,-16deg) smooth;}
+track right_forearm.rotation{key 0s=(40deg,0,0) linear;key 1.4s=(40deg,0,0) linear;}
+track right_hand.rotation{key 0s=(-76deg,18deg,8deg) smooth;key 0.7s=(-77deg,18deg,8deg) smooth;key 1.4s=(-76deg,18deg,8deg) smooth;}
+track left_arm.rotation{key 0s=(48deg,8deg,26deg) smooth;key 0.7s=(49deg,8deg,26deg) smooth;key 1.4s=(48deg,8deg,26deg) smooth;}
+track left_forearm.rotation{key 0s=(46deg,4deg,8deg) linear;key 1.4s=(46deg,4deg,8deg) linear;} track left_hand.rotation{key 0s=(-14deg,0,6deg) linear;key 1.4s=(-14deg,0,6deg) linear;}
+track left_leg.rotation{key 0s=(6deg,0,0) linear;key 1.4s=(6deg,0,0) linear;} track left_shin.rotation{key 0s=(-12deg,0,0) linear;key 1.4s=(-12deg,0,0) linear;} track left_foot.rotation{key 0s=(6deg,0,0) linear;key 1.4s=(6deg,0,0) linear;}
+track right_leg.rotation{key 0s=(-4deg,0,0) linear;key 1.4s=(-4deg,0,0) linear;} track right_shin.rotation{key 0s=(-8deg,0,0) linear;key 1.4s=(-8deg,0,0) linear;} track right_foot.rotation{key 0s=(12deg,0,0) linear;key 1.4s=(12deg,0,0) linear;}
+  }
+  export motion biped_crossbow_fire for biped.BipedRig {
+duration=0.45s;fps=60;loop=once;rest_relative=true;
+track spine.rotation{key 0s=(-2deg,-8deg,0) snap;key 0.06s=(1deg,-8deg,0) ease_out;key 0.45s=(-2deg,-8deg,0) smooth;}
+track chest.rotation{key 0s=(-2deg,-12deg,0) snap;key 0.06s=(3deg,-12deg,0) ease_out;key 0.45s=(-2deg,-12deg,0) smooth;}
+track right_arm.rotation{key 0s=(38deg,-2deg,-16deg) snap;key 0.06s=(44deg,-2deg,-16deg) ease_out;key 0.45s=(38deg,-2deg,-16deg) smooth;}
+track right_forearm.rotation{key 0s=(40deg,0,0) snap;key 0.06s=(46deg,0,0) ease_out;key 0.45s=(40deg,0,0) smooth;}
+track right_hand.rotation{key 0s=(-76deg,18deg,8deg) snap;key 0.06s=(-86deg,18deg,8deg) ease_out;key 0.45s=(-76deg,18deg,8deg) smooth;}
+track left_arm.rotation{key 0s=(48deg,8deg,26deg) snap;key 0.06s=(54deg,8deg,26deg) ease_out;key 0.45s=(48deg,8deg,26deg) smooth;}
+track left_forearm.rotation{key 0s=(46deg,4deg,8deg) snap;key 0.06s=(52deg,4deg,8deg) ease_out;key 0.45s=(46deg,4deg,8deg) smooth;}
+track pelvis.position{key 0s=(0u,-0.3u,0u) snap;key 0.06s=(0u,-0.2u,0.3u) ease_out;key 0.45s=(0u,-0.3u,0u) smooth;}
+track neck.rotation{key 0s=(2deg,8deg,0) linear;key 0.45s=(2deg,8deg,0) linear;} track head.rotation{key 0s=(4deg,12deg,0) snap;key 0.06s=(1deg,12deg,0) ease_out;key 0.45s=(4deg,12deg,0) smooth;} track left_hand.rotation{key 0s=(-14deg,0,6deg) linear;key 0.45s=(-14deg,0,6deg) linear;}
+track left_leg.rotation{key 0s=(6deg,0,0) linear;key 0.45s=(6deg,0,0) linear;} track left_shin.rotation{key 0s=(-12deg,0,0) linear;key 0.45s=(-12deg,0,0) linear;} track left_foot.rotation{key 0s=(6deg,0,0) linear;key 0.45s=(6deg,0,0) linear;}
+track right_leg.rotation{key 0s=(-4deg,0,0) linear;key 0.45s=(-4deg,0,0) linear;} track right_shin.rotation{key 0s=(-8deg,0,0) linear;key 0.45s=(-8deg,0,0) linear;} track right_foot.rotation{key 0s=(12deg,0,0) linear;key 0.45s=(12deg,0,0) linear;}
+cue 0.02s sound "bow_release" at weapon_tip;
+cue 0.04s vfx "arrow_trail" at weapon_tip;
+  }
+  export motion biped_crossbow_reload for biped.BipedRig {
+duration=1.5s;fps=30;loop=once;rest_relative=true;
+track pelvis.position{key 0s=(0u,-0.3u,0u) smooth;key 0.4s=(0u,-0.9u,0.4u) smooth;key 1.1s=(0u,-0.7u,0.3u) smooth;key 1.5s=(0u,-0.3u,0u) smooth;}
+track spine.rotation{key 0s=(-2deg,-8deg,0) smooth;key 0.4s=(-10deg,-4deg,0) smooth;key 1.1s=(-7deg,-6deg,0) smooth;key 1.5s=(-2deg,-8deg,0) smooth;}
+track chest.rotation{key 0s=(-2deg,-12deg,0) smooth;key 0.4s=(-12deg,-4deg,0) smooth;key 1.1s=(-8deg,-6deg,0) smooth;key 1.5s=(-2deg,-12deg,0) smooth;}
+track right_arm.rotation{key 0s=(38deg,-2deg,-16deg) smooth;key 0.4s=(28deg,0,8deg) smooth;key 1.5s=(38deg,-2deg,-16deg) smooth;}
+track right_forearm.rotation{key 0s=(40deg,0,0) smooth;key 0.4s=(22deg,0,0) smooth;key 1.5s=(40deg,0,0) smooth;}
+track right_hand.rotation{key 0s=(-76deg,18deg,8deg) smooth;key 0.4s=(-98deg,6deg,0) smooth;key 1.5s=(-76deg,18deg,8deg) smooth;}
+track left_arm.rotation{key 0s=(48deg,8deg,26deg) smooth;key 0.4s=(32deg,4deg,18deg) smooth;key 0.8s=(22deg,4deg,14deg) ease_out;key 1.1s=(36deg,6deg,24deg) smooth;key 1.5s=(48deg,8deg,26deg) smooth;}
+track left_forearm.rotation{key 0s=(46deg,4deg,8deg) smooth;key 0.4s=(32deg,4deg,6deg) smooth;key 0.8s=(22deg,2deg,4deg) ease_out;key 1.5s=(46deg,4deg,8deg) smooth;}
+track neck.rotation{key 0s=(2deg,8deg,0) smooth;key 0.4s=(6deg,4deg,0) smooth;key 1.5s=(2deg,8deg,0) smooth;} track head.rotation{key 0s=(4deg,12deg,0) smooth;key 0.4s=(14deg,6deg,0) smooth;key 1.5s=(4deg,12deg,0) smooth;} track left_hand.rotation{key 0s=(-14deg,0,6deg) linear;key 1.5s=(-14deg,0,6deg) linear;}
+track left_leg.rotation{key 0s=(6deg,0,0) smooth;key 0.4s=(24deg,0,0) smooth;key 1.5s=(6deg,0,0) smooth;} track left_shin.rotation{key 0s=(-12deg,0,0) smooth;key 0.4s=(-44deg,0,0) smooth;key 1.5s=(-12deg,0,0) smooth;} track left_foot.rotation{key 0s=(6deg,0,0) smooth;key 0.4s=(20deg,0,0) smooth;key 1.5s=(6deg,0,0) smooth;}
+track right_leg.rotation{key 0s=(-4deg,0,0) smooth;key 0.4s=(-10deg,0,0) smooth;key 1.5s=(-4deg,0,0) smooth;} track right_shin.rotation{key 0s=(-8deg,0,0) smooth;key 0.4s=(-30deg,0,0) smooth;key 1.5s=(-8deg,0,0) smooth;} track right_foot.rotation{key 0s=(12deg,0,0) smooth;key 0.4s=(40deg,0,0) smooth;key 1.5s=(12deg,0,0) smooth;}
+cue 0.55s sound "bow_draw" at weapon;
+  }
+  export motion chibi_bow_draw for chibi.ChibiRig {
+duration=0.65s;fps=30;loop=hold_on_last_frame;rest_relative=true;
+track pelvis.position{key 0s=(0u,0u,0u) smooth;key 0.65s=(0u,-0.6u,0.3u) ease_out;}
+track torso.rotation{key 0s=(-4deg,-16deg,0) smooth;key 0.65s=(-10deg,-36deg,0) ease_out;}
+track head.rotation{key 0s=(4deg,16deg,0) smooth;key 0.65s=(10deg,36deg,0) ease_out;}
+track left_arm.rotation{key 0s=(16deg,16deg,8deg) smooth;key 0.65s=(24deg,36deg,12deg) ease_out;}
+track right_arm.rotation{key 0s=(32deg,0,-16deg) smooth;key 0.65s=(52deg,0,8deg) ease_out;}
+cue 0.05s sound "bow_draw" at left_arm;
+  }
+  export motion chibi_bow_release for chibi.ChibiRig {
+duration=0.45s;fps=60;loop=once;rest_relative=true;
+track torso.rotation{key 0s=(-10deg,-36deg,0) snap;key 0.08s=(-2deg,-32deg,0) ease_out;key 0.45s=(-4deg,-16deg,0) smooth;}
+track head.rotation{key 0s=(10deg,36deg,0) snap;key 0.08s=(2deg,32deg,0) ease_out;key 0.45s=(4deg,16deg,0) smooth;}
+track left_arm.rotation{key 0s=(24deg,36deg,12deg) snap;key 0.08s=(32deg,34deg,14deg) ease_out;key 0.45s=(16deg,16deg,8deg) smooth;}
+track right_arm.rotation{key 0s=(52deg,0,8deg) snap;key 0.08s=(28deg,0,22deg) ease_out;key 0.45s=(22deg,0,8deg) smooth;}
+track pelvis.position{key 0s=(0u,-0.6u,0.3u) snap;key 0.08s=(0u,-0.3u,0.5u) ease_out;key 0.45s=(0u,0u,0u) smooth;}
+cue 0.02s sound "bow_release" at left_arm;
+cue 0.04s vfx "arrow_trail" at left_arm;
+  }
+}
