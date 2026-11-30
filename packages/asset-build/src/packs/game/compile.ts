@@ -1,4 +1,4 @@
-import { readGameAssetManifest } from './read';
+import { isStreamedVariant, readGameAssetManifest } from './read';
 import type { GameAssetPack, ModelColliderSet, ModelDamageStateMeta } from '@ashfox/engine-core';
 import { compareText, decodeUtf8, encodeUtf8 } from '@ashfox/internal-contracts';
 import {
@@ -42,15 +42,27 @@ const readArtifactBytes = (
   return bytes;
 };
 
+type SoundVariantMeta = Extract<
+  CatalogAsset['metadata'],
+  { readonly variants: readonly unknown[] }
+>['variants'][number];
+
+interface SoundEncodeContext {
+  readonly artifactMap: ReadonlyMap<string, Uint8Array>;
+  readonly encoded: Map<string, Uint8Array>;
+  readonly add: (name: string, bytes: Uint8Array) => string;
+  readonly encoder?: PackEncoder;
+}
+
 const encodeVariantBytes = async (
   data: Uint8Array,
-  packAudio: GameAssetPack['audio'],
+  codec: GameAssetPack['audio'],
   filePath: string,
   loopMeta: { readonly startSample: number; readonly lengthSamples: number } | undefined,
   encoded: Map<string, Uint8Array>,
   encoder?: PackEncoder,
 ): Promise<Uint8Array> => {
-  if (packAudio !== 'ogg') return data;
+  if (codec !== 'ogg') return data;
   if (!encoder) throw new BuildFailure('pack.encoder', 'OGG game assets require a Vorbis encoder');
   const cacheKey = loopMeta
     ? `${filePath}:${loopMeta.startSample}:${loopMeta.lengthSamples}`
@@ -62,55 +74,67 @@ const encodeVariantBytes = async (
   return ogg;
 };
 
+/**
+ * Short one-shots preload in the pack codec; loops and long tracks stream and,
+ * inside a wav pack with an available encoder, are transcoded to OGG Vorbis.
+ */
+const compileSoundVariant = async (
+  variant: SoundVariantMeta,
+  filePath: string,
+  packAudio: GameAssetPack['audio'],
+  context: SoundEncodeContext,
+) => {
+  const stream = isStreamedVariant(variant.playback.kind, variant.frames, variant.sample_rate);
+  const transcode = stream && packAudio === 'wav' && context.encoder !== undefined;
+  const codec = transcode ? 'ogg' : packAudio;
+  const loopMeta =
+    variant.playback.kind === 'loop'
+      ? {
+          startSample: variant.playback.startFrame,
+          lengthSamples: variant.playback.endFrame - variant.playback.startFrame,
+        }
+      : undefined;
+  const data = await encodeVariantBytes(
+    readArtifactBytes(context.artifactMap, filePath),
+    codec,
+    filePath,
+    loopMeta,
+    context.encoded,
+    context.encoder,
+  );
+  return {
+    id: variant.id,
+    file: context.add(`${variant.id}.${codec}`, data),
+    durationSeconds: variant.frames / variant.sample_rate,
+    sample_rate: variant.sample_rate,
+    sampleRate: variant.sample_rate,
+    channels: variant.channels,
+    frames: variant.frames,
+    playback: variant.playback,
+    ...(variant.playback.kind === 'loop'
+      ? {
+          loopStartSample: variant.playback.startFrame,
+          loopEndSample: variant.playback.endFrame,
+        }
+      : {}),
+    stream,
+    ...(transcode ? { codec: 'ogg' as const } : {}),
+  };
+};
+
 const compileSoundGameAsset = async (
   bindingId: string,
   source: CatalogAsset,
   sourceFiles: IndexedCatalogAssetFiles,
-  variantsMeta: Extract<
-    CatalogAsset['metadata'],
-    { readonly variants: readonly unknown[] }
-  >['variants'],
+  variantsMeta: readonly SoundVariantMeta[],
   packAudio: GameAssetPack['audio'],
-  artifactMap: ReadonlyMap<string, Uint8Array>,
-  encoded: Map<string, Uint8Array>,
-  add: (name: string, bytes: Uint8Array) => string,
-  encoder?: PackEncoder,
+  context: SoundEncodeContext,
 ): Promise<RuntimeAssetDetail> => {
   const variants = [];
   for (const variant of variantsMeta) {
     const filePath = sourceFiles.wavPaths.get(variant.id);
     if (!filePath) throw new BuildFailure('pack.source', `${source.id}/${variant.id}`);
-    const loopMeta =
-      variant.playback.kind === 'loop'
-        ? {
-            startSample: variant.playback.startFrame,
-            lengthSamples: variant.playback.endFrame - variant.playback.startFrame,
-          }
-        : undefined;
-    const data = await encodeVariantBytes(
-      readArtifactBytes(artifactMap, filePath),
-      packAudio,
-      filePath,
-      loopMeta,
-      encoded,
-      encoder,
-    );
-    variants.push({
-      id: variant.id,
-      file: add(`${variant.id}.${packAudio}`, data),
-      durationSeconds: variant.frames / variant.sample_rate,
-      sample_rate: variant.sample_rate,
-      sampleRate: variant.sample_rate,
-      channels: variant.channels,
-      frames: variant.frames,
-      playback: variant.playback,
-      ...(variant.playback.kind === 'loop'
-        ? {
-            loopStartSample: variant.playback.startFrame,
-            loopEndSample: variant.playback.endFrame,
-          }
-        : {}),
-    });
+    variants.push(await compileSoundVariant(variant, filePath, packAudio, context));
   }
   return { id: bindingId, kind: 'sound', codec: packAudio, variants };
 };
@@ -234,10 +258,7 @@ const compileBindingDetail = (
       sourceFiles,
       source.metadata.variants,
       pack.audio,
-      artifactMap,
-      encoded,
-      add,
-      encoder,
+      { artifactMap, encoded, add, encoder },
     );
   }
   if (source.kind === 'sprite' && 'width' in source.metadata) {
