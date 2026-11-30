@@ -1,10 +1,6 @@
 import { defaultLocale, localeRegistry } from '../locales.mjs';
 import { siteMessages } from '../messages.mjs';
-import {
-  buildCatalogVersionMap,
-  CLI_QUICKSTART_COMMANDS,
-  computeCatalogCounts,
-} from './landingData.mjs';
+import { buildCatalogVersionMap, computeCatalogCounts } from './landingData.mjs';
 import {
   renderAuditProofSection,
   renderDomainsSection,
@@ -13,53 +9,38 @@ import {
 } from './landingSections.mjs';
 import { absoluteUrl, escapeHtml, githubUrl, pageShell } from './shell.mjs';
 
-const renderQuickStart = (t, config, locale) => {
-  const installCmd = `npm install --save-dev ${config?.stable?.cli || 'https://github.com/sigee-min/ashfox/releases/download/v2.0.1/ashfox-cli.tgz'}`;
-  const commands = [installCmd, ...CLI_QUICKSTART_COMMANDS];
-  const cliBlock = commands.join('\n');
-  const cliInline = CLI_QUICKSTART_COMMANDS.join(' && ');
-  return `
+const renderQuickStart = (t) => `
   <div class="hero-start" id="quick-start">
-    <div class="quickstart-controls">
-      <div class="segmented-strip" role="tablist" aria-label="Quick start mode" data-quickstart-tabs>
-        <button type="button" role="tab" data-quickstart-tab="cli" aria-controls="qs-panel-cli" aria-selected="true" aria-pressed="true">${t('qsTabCli')}</button>
-        <button type="button" role="tab" data-quickstart-tab="agent" aria-controls="qs-panel-agent" aria-selected="false" aria-pressed="false">${t('qsTabAgent')}</button>
-      </div>
-      <a class="section-link" href="${locale.prefix}/docs/guides/install/">${t('qsInstallGuide')} →</a>
+    <div class="prompt-bar">
+      <span class="prompt-chevron" aria-hidden="true">›</span>
+      <pre class="prompt-code" tabindex="0"><code>${t('instruction')}</code></pre>
+      <button type="button" class="button button-primary prompt-copy-btn" data-copy-agent-instruction data-instruction="${t('instruction')}">
+        <span data-copy-state data-default-state="${t('copyInstruction')}" data-copied-state="${t('copied')}">${t('copyInstruction')}</span>
+      </button>
     </div>
-    <div class="qs-panel" id="qs-panel-cli" role="tabpanel" data-quickstart-panel="cli">
-      <div class="prompt-bar cli-bar">
-        <span class="prompt-chevron" aria-hidden="true">$</span>
-        <pre class="cli-inline-code" tabindex="0"><code>${escapeHtml(cliInline)}</code></pre>
-        <button type="button" class="button button-primary prompt-copy-btn" data-copy-cli data-cli-commands="${escapeHtml(cliBlock)}">
-          <span data-cli-copy-state data-default-state="${t('qsCopyCli')}" data-copied-state="${t('copied')}">${t('qsCopyCli')}</span>
-        </button>
-      </div>
-      <p class="qs-feedback" data-cli-copy-feedback data-default-feedback="${t('qsCliHint')}" data-success-feedback="${t('qsCliSuccess')}" data-error-feedback="${t('copyFailed')}" role="status">${t('qsCliHint')}</p>
-    </div>
-    <div class="qs-panel" id="qs-panel-agent" role="tabpanel" data-quickstart-panel="agent" hidden>
-      <div class="prompt-bar">
-        <span class="prompt-chevron" aria-hidden="true">›</span>
-        <pre class="prompt-code" tabindex="0"><code>${t('instruction')}</code></pre>
-        <button type="button" class="button button-primary prompt-copy-btn" data-copy-agent-instruction data-instruction="${t('instruction')}">
-          <span data-copy-state data-default-state="${t('copyInstruction')}" data-copied-state="${t('copied')}">${t('copyInstruction')}</span>
-        </button>
-      </div>
-      <p class="qs-feedback" data-copy-feedback data-default-feedback="${t('pasteInstruction')}" role="status">${t('pasteInstruction')}</p>
-    </div>
+    <p class="qs-feedback" data-copy-feedback data-default-feedback="${t('pasteInstruction')}" role="status">${t('pasteInstruction')}</p>
     <noscript><p class="qs-feedback">${t('javascriptRequired')}</p></noscript>
   </div>`;
-};
 
-const renderHero = (t, config, locale, assets, griffin, catalogVersionMap, catalogHref) => `
+const renderHero = (t) => `
   <section class="world-hero" id="examples" aria-label="${t('pageTitle')}">
+    <div class="hero-atmosphere" aria-hidden="true">
+      <div class="hero-grid-plane"></div>
+      <div class="hero-ambient-silver"></div>
+      <div class="hero-ambient-copper"></div>
+      <div class="hero-pointer-light" data-hero-light></div>
+    </div>
     <div class="hero-copy">
       <div class="hero-title-group">
         <h1>${t('heroTitle')}</h1>
         <p class="hero-subtitle">${t('heroSubtitle')}</p>
       </div>
-      ${renderQuickStart(t, config, locale)}
+      ${renderQuickStart(t)}
     </div>
+  </section>`;
+
+const renderLiveDiffSection = (t, locale, assets, griffin, catalogVersionMap, catalogHref) => `
+  <section class="landing-section diff-stage-section" aria-label="${t('diffStageTitle')}">
     ${renderLiveDiffStage(t, locale, assets, griffin, catalogVersionMap, catalogHref)}
   </section>`;
 
@@ -89,7 +70,8 @@ export const renderLandingPage = ({
     showcase.entries.find((entry) => entry.entryName === 'griffin_boss') || showcase.entries[0];
   const body = `
   <main id="main" class="world-landing">
-    ${renderHero(t, config, locale, assets, griffin, catalogVersionMap, catalogHref)}
+    ${renderHero(t)}
+    ${renderLiveDiffSection(t, locale, assets, griffin, catalogVersionMap, catalogHref)}
     ${renderDomainsSection(t, messages, counts, locale, showcase, catalogHref)}
     ${renderEnginesSection(t, locale)}
     ${renderAuditProofSection(t, locale)}

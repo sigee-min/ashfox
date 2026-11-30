@@ -629,9 +629,9 @@ if (!landingHtml.includes('id="quick-start"') || !landingHtml.includes('class="h
 for (const required of [
   '<h1>Assets as code.</h1>',
   landingMessages.heroSubtitle,
-  'data-quickstart-tab="cli"',
-  'data-quickstart-tab="agent"',
-  'data-copy-cli',
+  'class="hero-atmosphere"',
+  'class="hero-grid-plane"',
+  'class="landing-section diff-stage-section"',
   'id="engines"',
   'data-engine-tab="three"',
   'data-engine-tab="unity"',
@@ -669,6 +669,10 @@ for (const retiredMarkup of [
   'comparison-table',
   'pillar-badge',
   'proof-spec-badge',
+  'data-quickstart-tabs',
+  'data-quickstart-tab',
+  'data-copy-cli',
+  'qs-panel-cli',
   '—',
   ' – ',
 ]) {

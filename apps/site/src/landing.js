@@ -220,51 +220,65 @@
     if (!ok) throw new Error('Clipboard unavailable.');
   };
 
-  const initQuickStartTabs = () => {
-    const root = document.querySelector('#quick-start');
-    if (!root) return;
-    const tabs = [...root.querySelectorAll('[data-quickstart-tab]')];
-    const panels = [...root.querySelectorAll('[data-quickstart-panel]')];
-    for (const tab of tabs) {
-      tab.addEventListener('click', () => {
-        const target = tab.dataset.quickstartTab;
-        for (const t of tabs) {
-          const active = t.dataset.quickstartTab === target;
-          t.setAttribute('aria-selected', String(active));
-          t.setAttribute('aria-pressed', String(active));
-        }
-        for (const panel of panels) {
-          panel.hidden = panel.dataset.quickstartPanel !== target;
-        }
-      });
-    }
-    const cliBtn = root.querySelector('[data-copy-cli]');
-    const cliState = root.querySelector('[data-cli-copy-state]');
-    const cliFeedback = root.querySelector('[data-cli-copy-feedback]');
-    if (!cliBtn || !cliState || !cliFeedback) return;
-    let resetTimer = 0;
-    cliBtn.addEventListener('click', async () => {
-      const commands = cliBtn.dataset.cliCommands || '';
-      if (!commands) return;
-      window.clearTimeout(resetTimer);
-      try {
-        await writeClipboardText(commands);
-        cliBtn.dataset.copied = 'true';
-        cliState.textContent = cliState.dataset.copiedState || HERO_COPY.copied || 'Copied';
-        cliFeedback.dataset.state = 'success';
-        cliFeedback.textContent = cliFeedback.dataset.successFeedback || '';
-      } catch {
-        cliBtn.dataset.copied = 'false';
-        cliState.textContent = HERO_COPY.retry || 'Retry';
-        cliFeedback.dataset.state = 'error';
-        cliFeedback.textContent = cliFeedback.dataset.errorFeedback || '';
+  const initHeroKineticTitle = () => {
+    const heading = document.querySelector('.hero-title-group h1');
+    if (!heading) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const words = heading.textContent?.trim().split(/\s+/).filter(Boolean) || [];
+    if (words.length <= 1) return;
+    heading.textContent = '';
+    words.forEach((word, index) => {
+      if (index > 0) heading.append(document.createTextNode(' '));
+      const span = document.createElement('span');
+      span.className = 'hero-word';
+      span.style.setProperty('--word-index', String(index));
+      span.textContent = word;
+      heading.append(span);
+    });
+    heading.classList.add('is-kinetic');
+  };
+
+  const initHeroAtmosphere = () => {
+    const hero = document.querySelector('.world-hero');
+    const light = hero?.querySelector('[data-hero-light]');
+    if (!hero || !light) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!window.matchMedia('(pointer: fine)').matches) return;
+
+    let targetX = 0;
+    let targetY = 0;
+    let currentX = 0;
+    let currentY = 0;
+    let rafId = 0;
+
+    const step = () => {
+      rafId = 0;
+      currentX += (targetX - currentX) * 0.14;
+      currentY += (targetY - currentY) * 0.14;
+      light.style.transform = `translate3d(${currentX.toFixed(1)}px, ${currentY.toFixed(1)}px, 0)`;
+      if (Math.abs(targetX - currentX) > 0.2 || Math.abs(targetY - currentY) > 0.2) {
+        rafId = window.requestAnimationFrame(step);
       }
-      resetTimer = window.setTimeout(() => {
-        cliBtn.dataset.copied = 'false';
-        cliState.textContent = cliState.dataset.defaultState || 'Copy';
-        delete cliFeedback.dataset.state;
-        cliFeedback.textContent = cliFeedback.dataset.defaultFeedback || '';
-      }, 7000);
+    };
+
+    hero.addEventListener(
+      'pointermove',
+      (event) => {
+        const rect = hero.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        targetX = ((event.clientX - rect.left) / rect.width - 0.5) * 180;
+        targetY = ((event.clientY - rect.top) / rect.height - 0.5) * 110;
+        light.dataset.active = 'true';
+        if (!rafId) rafId = window.requestAnimationFrame(step);
+      },
+      { passive: true },
+    );
+
+    hero.addEventListener('pointerleave', () => {
+      light.dataset.active = 'false';
+      targetX = 0;
+      targetY = 0;
+      if (!rafId) rafId = window.requestAnimationFrame(step);
     });
   };
 
@@ -567,7 +581,8 @@
     });
   };
 
-  initQuickStartTabs();
+  initHeroKineticTitle();
+  initHeroAtmosphere();
   initEngineShowcase();
   initLiveDiffPlayground();
   initDragCue();
