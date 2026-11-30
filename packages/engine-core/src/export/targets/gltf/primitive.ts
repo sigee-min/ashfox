@@ -9,6 +9,7 @@ import {
   type PositionBounds,
   type UvTransform,
 } from './vertexLayout';
+import { weldPrimitiveGeometry } from './weld';
 
 interface PrimitiveStreams {
   readonly positions: ArrayLike<number>;
@@ -51,6 +52,34 @@ const cacheOrderedStreams = (streams: PrimitiveStreams): PrimitiveStreams => {
   };
 };
 
+const preparePrimitiveStreams = (streams: PrimitiveStreams): PrimitiveStreams => {
+  const welded =
+    streams.positions.length >= 9 && streams.indices.length >= 3 && streams.indices.length % 3 === 0
+      ? weldPrimitiveGeometry({
+          positions: streams.positions,
+          normals: streams.normals,
+          uvs: streams.uvs,
+          joints: streams.joints,
+          colors: streams.colors,
+          tangents: streams.tangents,
+          indices: streams.indices,
+        })
+      : null;
+  return cacheOrderedStreams(
+    welded && welded.indices.length > 0
+      ? {
+          positions: welded.positions,
+          normals: welded.normals,
+          uvs: welded.uvs,
+          joints: welded.joints,
+          colors: welded.colors,
+          tangents: welded.tangents,
+          indices: welded.indices,
+        }
+      : streams,
+  );
+};
+
 export const compileGltfPrimitive = (
   writer: GltfBinaryWriter,
   positions: ArrayLike<number>,
@@ -62,7 +91,7 @@ export const compileGltfPrimitive = (
   colors?: ArrayLike<number>,
   tangents?: ArrayLike<number>,
 ): GltfPrimitive => {
-  const streams = cacheOrderedStreams({
+  const streams = preparePrimitiveStreams({
     positions,
     normals,
     uvs,
