@@ -1,0 +1,380 @@
+'use strict';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { compileBundle, packSharedWorldPropAtlas, readSnapshot } from '@ashfox/asset-build';
+
+const validator = require('gltf-validator');
+
+const makePng = (
+  width: number,
+  height: number,
+  fill: (x: number, y: number) => [number, number, number, number],
+) => {
+  const raw = Buffer.alloc((width * 4 + 1) * height);
+  for (let y = 0; y < height; y += 1) {
+    const row = y * (width * 4 + 1);
+    raw[row] = 0;
+    for (let x = 0; x < width; x += 1) {
+      const [r, g, b, a] = fill(x, y);
+      const p = row + 1 + x * 4;
+      raw[p] = r;
+      raw[p + 1] = g;
+      raw[p + 2] = b;
+      raw[p + 3] = a;
+    }
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const out = Buffer.alloc(12 + data.length);
+    out.writeUInt32BE(data.length, 0);
+    out.write(type, 4, 4, 'ascii');
+    data.copy(out, 8);
+    out.writeUInt32BE(zlib.crc32(out.subarray(4, 8 + data.length)) >>> 0, 8 + data.length);
+    return out;
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  return new Uint8Array(
+    Buffer.concat([
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      chunk('IHDR', ihdr),
+      chunk('IDAT', zlib.deflateSync(raw)),
+      chunk('IEND', Buffer.alloc(0)),
+    ]),
+  );
+};
+
+const makeGlb = (
+  materials: Array<{
+    basePng: Uint8Array;
+    mrPng?: Uint8Array;
+    normalPng?: Uint8Array;
+    uvs: number[];
+    filter?: 9728 | 9729;
+    alphaMode?: 'OPAQUE' | 'MASK' | 'BLEND';
+    uvTransform?: { offset: [number, number]; scale: [number, number] };
+  }>,
+  skinned = false,
+): Uint8Array => {
+  const chunks: Buffer[] = [];
+  let binLen = 0;
+  const bufferViews: unknown[] = [];
+  const accessors: unknown[] = [];
+  const images: unknown[] = [];
+  const samplers: unknown[] = [];
+  const textures: unknown[] = [];
+  const gltfMats: unknown[] = [];
+  const primitives: unknown[] = [];
+  const pushSlice = (data: Buffer, target?: number) => {
+    while (binLen % 4 !== 0) {
+      chunks.push(Buffer.from([0]));
+      binLen += 1;
+    }
+    const idx = bufferViews.length;
+    bufferViews.push({
+      buffer: 0,
+      byteOffset: binLen,
+      byteLength: data.length,
+      ...(target ? { target } : {}),
+    });
+    chunks.push(data);
+    binLen += data.length;
+    return idx;
+  };
+  const posBuf = Buffer.alloc(4 * 3 * 4);
+  [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0].forEach((v, i) => posBuf.writeFloatLE(v, i * 4));
+  const posBv = pushSlice(posBuf, 34962);
+  const posAcc = accessors.length;
+  accessors.push({
+    bufferView: posBv,
+    componentType: 5126,
+    count: 4,
+    type: 'VEC3',
+    min: [0, 0, 0],
+    max: [1, 1, 0],
+  });
+  const nrmBuf = Buffer.alloc(4 * 3 * 4);
+  [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1].forEach((v, i) => nrmBuf.writeFloatLE(v, i * 4));
+  const nrmAcc = accessors.length;
+  accessors.push({
+    bufferView: pushSlice(nrmBuf, 34962),
+    componentType: 5126,
+    count: 4,
+    type: 'VEC3',
+  });
+  const tanBuf = Buffer.alloc(4 * 4 * 4);
+  [1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1].forEach((v, i) => tanBuf.writeFloatLE(v, i * 4));
+  const tanAcc = accessors.length;
+  accessors.push({
+    bufferView: pushSlice(tanBuf, 34962),
+    componentType: 5126,
+    count: 4,
+    type: 'VEC4',
+  });
+  const idxBuf = Buffer.alloc(6 * 2);
+  [0, 1, 2, 0, 2, 3].forEach((v, i) => idxBuf.writeUInt16LE(v, i * 2));
+  const idxAcc = accessors.length;
+  accessors.push({
+    bufferView: pushSlice(idxBuf, 34963),
+    componentType: 5123,
+    count: 6,
+    type: 'SCALAR',
+  });
+
+  materials.forEach((m, i) => {
+    const f = m.filter ?? 9728;
+    const sIdx = samplers.length;
+    samplers.push({ magFilter: f, minFilter: f, wrapS: 10497, wrapT: 10497 });
+    const addImgTex = (png: Uint8Array, name: string) => {
+      const bv = pushSlice(Buffer.from(png));
+      const imgIdx = images.length;
+      images.push({ bufferView: bv, mimeType: 'image/png', name });
+      const texIdx = textures.length;
+      textures.push({ sampler: sIdx, source: imgIdx, name });
+      return texIdx;
+    };
+    const ext = m.uvTransform ? { extensions: { KHR_texture_transform: m.uvTransform } } : {};
+    const baseTex = addImgTex(m.basePng, `base_${i}`);
+    const mrTex = m.mrPng ? addImgTex(m.mrPng, `mr_${i}`) : undefined;
+    const nrmTex = m.normalPng ? addImgTex(m.normalPng, `nrm_${i}`) : undefined;
+    const matIdx = gltfMats.length;
+    gltfMats.push({
+      name: `mat_${i}`,
+      pbrMetallicRoughness: {
+        baseColorTexture: { index: baseTex, ...ext },
+        ...(mrTex !== undefined
+          ? {
+              metallicRoughnessTexture: { index: mrTex, ...ext },
+              metallicFactor: 1,
+              roughnessFactor: 1,
+            }
+          : { metallicFactor: 0, roughnessFactor: 0.85 }),
+      },
+      ...(nrmTex !== undefined ? { normalTexture: { index: nrmTex, ...ext } } : {}),
+      ...(mrTex !== undefined ? { occlusionTexture: { index: mrTex, ...ext } } : {}),
+      ...(m.alphaMode ? { alphaMode: m.alphaMode } : {}),
+    });
+    const uvBuf = Buffer.alloc(m.uvs.length * 4);
+    m.uvs.forEach((v, idx) => uvBuf.writeFloatLE(v, idx * 4));
+    const uvAcc = accessors.length;
+    accessors.push({
+      bufferView: pushSlice(uvBuf, 34962),
+      componentType: 5126,
+      count: m.uvs.length / 2,
+      type: 'VEC2',
+    });
+    primitives.push({
+      attributes: {
+        POSITION: posAcc,
+        NORMAL: nrmAcc,
+        ...(nrmTex !== undefined ? { TANGENT: tanAcc } : {}),
+        TEXCOORD_0: uvAcc,
+      },
+      indices: idxAcc,
+      material: matIdx,
+      mode: 4,
+    });
+  });
+
+  const bin = Buffer.concat(chunks);
+  const padBin = (4 - (bin.length % 4)) % 4;
+  const binFull = padBin ? Buffer.concat([bin, Buffer.alloc(padBin)]) : bin;
+  const gltf: Record<string, unknown> = {
+    asset: { version: '2.0', generator: 'test' },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0, name: 'root' }],
+    meshes: [{ name: 'mesh', primitives }],
+    buffers: [{ byteLength: binFull.length }],
+    bufferViews,
+    accessors,
+    images,
+    samplers,
+    textures,
+    materials: gltfMats,
+    ...(skinned ? { skins: [{ joints: [0] }] } : {}),
+  };
+  const jsonBuf = Buffer.from(JSON.stringify(gltf));
+  const jsonPad = (4 - (jsonBuf.length % 4)) % 4;
+  const jsonFull = jsonPad ? Buffer.concat([jsonBuf, Buffer.alloc(jsonPad, 0x20)]) : jsonBuf;
+  const total = 12 + 8 + jsonFull.length + 8 + binFull.length;
+  const out = Buffer.alloc(total);
+  out.writeUInt32LE(0x46546c67, 0);
+  out.writeUInt32LE(2, 4);
+  out.writeUInt32LE(total, 8);
+  out.writeUInt32LE(jsonFull.length, 12);
+  out.writeUInt32LE(0x4e4f534a, 16);
+  jsonFull.copy(out, 20);
+  out.writeUInt32LE(binFull.length, 20 + jsonFull.length);
+  out.writeUInt32LE(0x004e4942, 24 + jsonFull.length);
+  binFull.copy(out, 28 + jsonFull.length);
+  return new Uint8Array(out);
+};
+
+const parseGlbJson = (bytes: Uint8Array) => {
+  const b = Buffer.from(bytes);
+  return JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8'));
+};
+
+const validateAll = async (files: readonly { path: string; bytes: Uint8Array }[]) => {
+  const byPath = new Map(files.map((f) => [f.path, f.bytes]));
+  for (const f of files) {
+    if (!f.path.endsWith('.glb')) continue;
+    const baseDir = path.posix.dirname(f.path);
+    const res = await validator.validateBytes(f.bytes, {
+      externalResourceFunction: async (uri: string) => {
+        const resolved = path.posix.normalize(path.posix.join(baseDir, uri));
+        const bytes = byPath.get(resolved);
+        if (!bytes) throw new Error(`Missing external resource ${resolved}`);
+        return bytes;
+      },
+    });
+    assert.equal(res.issues.numErrors, 0, `${f.path}: ${JSON.stringify(res.issues)}`);
+    assert.equal(res.issues.numWarnings, 0, `${f.path} warnings: ${JSON.stringify(res.issues)}`);
+  }
+};
+
+const main = async () => {
+  const texA = makePng(16, 16, (x) => [200, x * 10, 40, 255]);
+  const texB = makePng(16, 16, (_, y) => [40, 180, y * 10, 255]);
+  const texC = makePng(16, 16, () => [120, 90, 210, 255]);
+  const mrA = makePng(16, 16, () => [255, 160, 20, 255]);
+  const nrmA = makePng(16, 16, () => [130, 128, 255, 255]);
+  const transparentPng = makePng(16, 16, () => [255, 0, 0, 128]);
+  const unitUvs = [0, 0, 1, 0, 1, 1, 0, 1];
+  const tilingUvs = [0, 0, 2, 0, 2, 2, 0, 2];
+
+  const propA = makeGlb([
+    { basePng: texA, mrPng: mrA, normalPng: nrmA, uvs: unitUvs },
+    { basePng: texB, mrPng: mrA, normalPng: nrmA, uvs: unitUvs },
+  ]);
+  const propB = makeGlb([{ basePng: texC, uvs: unitUvs }]);
+  const tilingProp = makeGlb([{ basePng: texA, uvs: tilingUvs }]);
+  const alphaProp = makeGlb([{ basePng: transparentPng, uvs: unitUvs }]);
+  const skinnedCreature = makeGlb([{ basePng: texA, uvs: unitUvs }], true);
+
+  const inputFiles = [
+    { path: 'models/prop_a/prop_a.glb', bytes: propA },
+    { path: 'models/prop_b/prop_b.glb', bytes: propB },
+    { path: 'models/tiling/tiling.glb', bytes: tilingProp },
+    { path: 'models/alpha/alpha.glb', bytes: alphaProp },
+    { path: 'models/creature/creature.glb', bytes: skinnedCreature },
+  ];
+  const packed = packSharedWorldPropAtlas(inputFiles);
+  assert.equal(packed.stats.propsPacked, 2);
+  assert.equal(packed.stats.texturesMerged, 3);
+  assert.equal(packed.stats.hasMrAtlas, true);
+  assert.equal(packed.stats.hasNormalAtlas, true);
+  assert.deepEqual(
+    packed.sharedTextures.map((f) => f.path),
+    [
+      'shared/world_props_atlas.png',
+      'shared/world_props_mr_atlas.png',
+      'shared/world_props_normal_atlas.png',
+    ],
+  );
+
+  // Verify material collapse in prop_a (2 materials -> 1 shared atlas material)
+  const outPropA = parseGlbJson(packed.files[0]!.bytes);
+  const outPropB = parseGlbJson(packed.files[1]!.bytes);
+  assert.equal(outPropA.materials.length, 1, 'prop_a collapses 2 opaque materials into 1');
+  assert.equal(outPropB.materials.length, 1);
+  assert.equal(outPropA.images[0].uri, '../../shared/world_props_atlas.png');
+  assert.equal(outPropB.images[0].uri, '../../shared/world_props_atlas.png');
+  assert.equal(outPropA.samplers[0].wrapS, 33071);
+  assert.equal(outPropA.samplers[0].magFilter, 9728);
+
+  // Safety guards: tiling, alpha < 255, and skinned GLBs remain untouched
+  assert.deepEqual(Buffer.from(packed.files[2]!.bytes), Buffer.from(tilingProp));
+  assert.deepEqual(Buffer.from(packed.files[3]!.bytes), Buffer.from(alphaProp));
+  assert.deepEqual(Buffer.from(packed.files[4]!.bytes), Buffer.from(skinnedCreature));
+
+  await validateAll([...packed.files, ...packed.sharedTextures]);
+
+  // Real compiled Ashfox static props round-trip
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-worldatlas-'));
+  try {
+    const root = path.resolve(__dirname, '../../../..');
+    const project = path.join(temp, 'project');
+    const cfg = path.join(project, '.ashfoxworkspace');
+    fs.mkdirSync(path.join(project, 'assets/models'), { recursive: true });
+    for (const m of ['rune_bricks.ashfox', 'concrete_barrier.ashfox', 'town_signpost.ashfox']) {
+      fs.copyFileSync(
+        path.join(root, 'showcase/assets/models', m),
+        path.join(project, 'assets/models', m),
+      );
+    }
+    fs.writeFileSync(
+      cfg,
+      JSON.stringify({
+        format: 'ashfox-workspace',
+        version: 2,
+        name: 'world-atlas-real',
+        packages: [
+          {
+            name: 'props',
+            root: 'assets/models',
+            manifest: {
+              format: 'ashfox-package',
+              version: 1,
+              entries: [
+                { name: 'rune_bricks', path: 'rune_bricks.ashfox' },
+                { name: 'concrete_barrier', path: 'concrete_barrier.ashfox' },
+                { name: 'town_signpost', path: 'town_signpost.ashfox' },
+              ],
+              modules: [],
+              dependencies: [],
+            },
+          },
+        ],
+        include: ['assets/**/*.ashfox'],
+        ignore: [],
+        build: { directory: 'dist/build' },
+        exports: [
+          {
+            name: 'rune_bricks',
+            entry: { packageName: 'props', entryName: 'rune_bricks' },
+            format: 'glb',
+            encoding: 'portable',
+            directory: 'dist/rune_bricks',
+          },
+          {
+            name: 'concrete_barrier',
+            entry: { packageName: 'props', entryName: 'concrete_barrier' },
+            format: 'glb',
+            encoding: 'portable',
+            directory: 'dist/concrete_barrier',
+          },
+          {
+            name: 'town_signpost',
+            entry: { packageName: 'props', entryName: 'town_signpost' },
+            format: 'glb',
+            encoding: 'portable',
+            directory: 'dist/town_signpost',
+          },
+        ],
+      }),
+    );
+    const bundle = await compileBundle(readSnapshot(cfg), 'test-toolchain');
+    const realGlbs = bundle.artifacts.filter((a) => a.path.endsWith('.glb'));
+    const realPacked = packSharedWorldPropAtlas(realGlbs);
+    assert.ok(realPacked.stats.propsPacked >= 2, 'real showcase props packed');
+    assert.ok(realPacked.stats.texturesMerged >= 2, 'real showcase textures merged');
+    await validateAll([...realPacked.files, ...realPacked.sharedTextures]);
+    console.log(
+      `world prop atlas ok: ${realPacked.stats.propsPacked} real props merged ${realPacked.stats.texturesMerged} textures into ${realPacked.stats.atlasWidth}x${realPacked.stats.atlasHeight} shared/world_props_atlas.png (materials ${realPacked.stats.materialsBefore} -> ${realPacked.stats.materialsAfter}, gltf-validator 0 errors/warnings)`,
+    );
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+};
+
+main().catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});
