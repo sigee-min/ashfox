@@ -12,6 +12,7 @@ import {
   applyFrame,
   applyWeatheringRules,
   failEval,
+  transformBlockState,
   type EvalState,
   type FrameTransform,
 } from './weathering';
@@ -21,9 +22,12 @@ import {
   collectFloorEnvelope,
   emitJettyApronAndCorbels,
   expandRoomForJetty,
+  isInsideAnyRoom,
   recordRoofMaxY,
   type FloorRoomEnvelope,
 } from './massing';
+import type { RoofVoxelAccess } from './roofValley';
+import { mirrorBlockState, rotateBlockState } from '../../project/structure/state';
 
 const CW_FACING: readonly CardinalFacing[] = ['north', 'east', 'south', 'west'];
 
@@ -239,22 +243,68 @@ export const emitRoomJetty = (
   });
 };
 
-export const getRoofGuard = (state: EvalState, worldPlaced: boolean, frame: FrameTransform) => {
+const toLocalState = (raw: string, frame: FrameTransform): string => {
+  const invRot = ((360 - frame.rotate) % 360) as BlockRotation;
+  const unrot = rotateBlockState(raw, invRot);
+  return frame.mirrorX ? mirrorBlockState(unrot, 'x') : unrot;
+};
+
+const readRoofVoxel = (
+  state: EvalState,
+  worldPlaced: boolean,
+  frame: FrameTransform,
+  toW: (c: IntVec3) => IntVec3,
+  x: number,
+  y: number,
+  z: number,
+): string | null => {
+  const [wx, wy, wz] = toW([x, y, z]);
+  const [w, h, d] = state.size;
+  if (wx < 0 || wx >= w || wy < 0 || wy >= h || wz < 0 || wz >= d) return null;
+  const v = state.voxels[(wy * d + wz) * w + wx]!;
+  if (v <= 0) return null;
+  const raw = state.states[v]!;
+  return worldPlaced ? raw : toLocalState(raw, frame);
+};
+
+export const getRoofGuard = (
+  state: EvalState,
+  ownerPath: string,
+  worldPlaced: boolean,
+  frame: FrameTransform,
+) => {
   let roofMaxY = roofHeightMap.get(state);
   if (!roofMaxY) {
     roofMaxY = new Int16Array(state.size[0] * state.size[2]).fill(-1);
     roofHeightMap.set(state, roofMaxY);
   }
-  return {
-    canPlace: (x: number, y: number, z: number, kind: 'roof' | 'gable'): boolean =>
-      canPlaceRoofCell(
-        roofMaxY!,
-        state.voxels,
-        state.size,
-        state.rooms,
-        worldPlaced ? [x, y, z] : applyFrame([x, y, z], frame),
-        kind,
+  const toW = (c: IntVec3): IntVec3 => (worldPlaced ? c : applyFrame(c, frame));
+  const [w, _h, d] = state.size;
+  const canPlace = (x: number, y: number, z: number, kind: 'roof' | 'gable' | 'soffit'): boolean =>
+    canPlaceRoofCell(roofMaxY!, state.voxels, state.size, state.rooms, toW([x, y, z]), kind);
+  const access: RoofVoxelAccess = {
+    canPlace,
+    readVoxel: (x, y, z) => readRoofVoxel(state, worldPlaced, frame, toW, x, y, z),
+    prevRoofMaxY: (x, z) => {
+      const [wx, _wy, wz] = toW([x, 0, z]);
+      return wx < 0 || wx >= w || wz < 0 || wz >= d ? -1 : roofMaxY![wz * w + wx]!;
+    },
+    isInsideRoom: (x, y, z) => {
+      const [wx, wy, wz] = toW([x, y, z]);
+      return isInsideAnyRoom(state.rooms, wx, wy, wz);
+    },
+    forcePut: (x, y, z, b, a) =>
+      putVoxel(
+        state,
+        ownerPath,
+        toW([x, y, z]),
+        worldPlaced ? b : transformBlockState(b, frame),
+        a,
       ),
+  };
+  return {
+    canPlace,
+    access,
     record: (cells: readonly IntVec3[]): void => recordRoofMaxY(roofMaxY!, state.size, cells),
   };
 };

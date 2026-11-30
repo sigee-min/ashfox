@@ -29,22 +29,24 @@ const stairStepBoxes = (
   y1: number,
   d: number,
 ): readonly LocalBoxSpec[] => {
-  if (d === 16 || shape === 'straight') return [{ from: [0, y0, 0], to: [16, y1, d] }];
-  if (shape === 'outer_left') return [{ from: [0, y0, 0], to: [d, y1, d] }];
-  if (shape === 'outer_right') return [{ from: [16 - d, y0, 0], to: [16, y1, d] }];
+  const depth = Math.min(16, Math.max(0, d));
+  if (depth === 0 || y1 <= y0) return [];
+  if (depth >= 16 || shape === 'straight') return [{ from: [0, y0, 0], to: [16, y1, depth] }];
+  if (shape === 'outer_left') return [{ from: [0, y0, 0], to: [depth, y1, depth] }];
+  if (shape === 'outer_right') return [{ from: [16 - depth, y0, 0], to: [16, y1, depth] }];
   if (shape === 'inner_left') {
     return [
-      { from: [0, y0, 0], to: [16, y1, d] },
-      { from: [0, y0, d], to: [d, y1, 16] },
+      { from: [0, y0, 0], to: [16, y1, depth] },
+      { from: [0, y0, depth], to: [depth, y1, 16] },
     ];
   }
   if (shape === 'inner_right') {
     return [
-      { from: [0, y0, 0], to: [16, y1, d] },
-      { from: [16 - d, y0, d], to: [16, y1, 16] },
+      { from: [0, y0, 0], to: [16, y1, depth] },
+      { from: [16 - depth, y0, depth], to: [16, y1, 16] },
     ];
   }
-  return [{ from: [0, y0, 0], to: [16, y1, d] }];
+  return [{ from: [0, y0, 0], to: [16, y1, depth] }];
 };
 
 export const stairBoxes = (

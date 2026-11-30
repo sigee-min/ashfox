@@ -29,6 +29,7 @@ import {
 import { analyzeFacade, evaluateArchitecture, evaluateFacade } from './facadeScore';
 import { computeLitInteriorRatio, evaluateInteriorPillar } from './interiorScore';
 import { buildPaletteMeta, type PaletteStateMeta } from './paletteMeta';
+import { analyzeRoofWatertightness, type WatertightResult } from './watertight';
 
 interface MaterialCounts {
   readonly lightSources: number;
@@ -123,11 +124,23 @@ const enclosureGateMessage = (enc: EnclosureResult): string => {
     : 'No enclosed weatherproof interior room detected.';
 };
 
+const watertightGate = (water: WatertightResult): StructureAuditGate =>
+  makeGate(
+    'roof_watertight',
+    water.leakCount === 0,
+    water.leakCount === 0
+      ? 'Roof valleys and gable miters are watertight with 0 open diagonal gaps.'
+      : `Detected ${water.leakCount} open diagonal valley gap(s) at roof stair intersections.`,
+    water.leakTargets,
+    'Miter orthogonal roof stair valleys (inner_left/inner_right) with solid rafter backing.',
+  );
+
 const buildGates = (
   grid: StructureGrid,
   conn: ConnectivityResult,
   enc: EnclosureResult,
   circ: CirculationResult,
+  water: WatertightResult,
 ): readonly StructureAuditGate[] => {
   const validIds = grid.states.every((s) => s === 'minecraft:air' || isValidMinecraftState(s));
   const circOk =
@@ -173,6 +186,7 @@ const buildGates = (
       enc.leakTargets,
       'Cover every enclosed interior room completely with roof blocks.',
     ),
+    watertightGate(water),
     makeGate('valid_minecraft_ids', validIds, idMsg, [], 'Use valid minecraft:block_id states.'),
   ];
 };
@@ -288,6 +302,7 @@ export const evaluateStructureQuality = (
   const conn = analyzeConnectivity(grid);
   const enc = analyzeEnclosure(grid, paletteMeta);
   const circ = analyzeCirculation(grid, paletteMeta, enc.interiorMask);
+  const water = analyzeRoofWatertightness(grid, paletteMeta, enc.interiorMask, enc.topCoverY);
   const facade = analyzeFacade(grid, paletteMeta, enc.topCoverY, enc.interiorMask);
   const counts = collectMaterialCounts(grid, paletteMeta);
   const litInteriorRatio = computeLitInteriorRatio(grid, paletteMeta, enc.interiorMask, lighting);
@@ -301,7 +316,7 @@ export const evaluateStructureQuality = (
     prefabUses,
     computeMeshAndSemanticRatios(grid, mesh),
   );
-  const gates = buildGates(grid, conn, enc, circ);
+  const gates = buildGates(grid, conn, enc, circ, water);
   const pillarRes = evaluatePillars(
     grid,
     conn,

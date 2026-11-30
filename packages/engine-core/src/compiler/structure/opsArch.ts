@@ -121,7 +121,7 @@ const handleStairOp = (
 const handleRoofOp = (ctx: StructureOpContext, op: Extract<StructureOp, { op: 'roof' }>): void => {
   const { state, ownerPath, frame } = ctx;
   const worldPlaced = Boolean(op.on);
-  const guard = getRoofGuard(state, worldPlaced, frame);
+  const guard = getRoofGuard(state, ownerPath, worldPlaced, frame);
   const toW = (c: IntVec3): IntVec3 => (worldPlaced ? c : applyFrame(c, frame));
   const res = runRoofOp(
     ownerPath,
@@ -136,6 +136,7 @@ const handleRoofOp = (ctx: StructureOpContext, op: Extract<StructureOp, { op: 'r
     (k, o, p) => ctx.resolvePalette(k, p ?? [0, 0, 0], o),
     (c, m) => ctx.fail(c, m),
     guard.canPlace,
+    guard.access,
   );
   const worldCells = res.roofCells.map(toW);
   guard.record(worldCells);

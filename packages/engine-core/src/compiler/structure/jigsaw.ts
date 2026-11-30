@@ -13,6 +13,7 @@ import type {
 } from './contract';
 import { applyFacadeTarget } from './facade';
 import { emitRoof } from './roof';
+import type { RoofVoxelAccess } from './roofValley';
 import { emitStaircase } from './staircase';
 import { packVoxelKey } from './voxelKey';
 import { failEval, pickWeightedState, type EvalState } from './weathering';
@@ -240,7 +241,8 @@ export const runRoofOp = (
     pos?: IntVec3,
   ) => { readonly state: string; readonly assetAlias: string | null },
   fail: (code: string, msg: string) => never,
-  canPlace?: (x: number, y: number, z: number, kind: 'roof' | 'gable') => boolean,
+  canPlace?: (x: number, y: number, z: number, kind: 'roof' | 'gable' | 'soffit') => boolean,
+  access?: RoofVoxelAccess,
 ) => {
   const { from, to } = resolveRoofBounds(op.on, size, explicitFrom, explicitTo, rooms, fail);
   return emitRoof(
@@ -258,6 +260,7 @@ export const runRoofOp = (
       underEave: op.underEave,
       battlement: op.battlement,
       canPlace,
+      access,
       dormers: op.dormers,
       chimneys: op.chimneys,
     },
