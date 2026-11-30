@@ -238,12 +238,47 @@ structure quartz_valleys {
   );
 };
 
+const testShallowBottomRakeAndParallelOuterCorner = (): void => {
+  const shallowSrc = `ashfox 1
+structure shallow_y0 {
+  size = (7b, 8b, 7b);
+  palette {
+    wall = "minecraft:stone_bricks";
+    stair = "minecraft:spruce_stairs";
+    ridge = "minecraft:spruce_slab[type=bottom]";
+  }
+  roof { from = (1b, 0b, 1b); to = (5b, 6b, 5b); style = gable; axis = x; overhang = 1b; pitch = shallow; stair = stair; ridge = ridge; gable = wall; under_eave = true; }
+}`;
+  const shallow = compileOne(shallowSrc, 'shallow_y0.ashfox');
+  assert.ok(shallow.grid.voxels.some((v) => v > 0));
+
+  const outerSrc = `ashfox 1
+structure parallel_outer {
+  size = (5b, 4b, 5b);
+  palette {
+    stair_n = "minecraft:spruce_stairs[facing=north,half=bottom]";
+    stair_e = "minecraft:spruce_stairs[facing=east,half=bottom]";
+  }
+  set { at = (2b, 1b, 2b); block = stair_n; }
+  set { at = (2b, 1b, 1b); block = stair_e; }
+  set { at = (2b, 1b, 3b); block = stair_n; }
+}`;
+  const outer = compileOne(outerSrc, 'parallel_outer.ashfox');
+  const [w, _h, d] = outer.grid.size;
+  const centerState = outer.grid.states[outer.grid.voxels[(1 * d + 2) * w + 2]!]!;
+  assert.ok(
+    centerState.includes('shape=outer_right'),
+    `expected outer_right with parallel rear stair, got ${centerState}`,
+  );
+};
+
 const main = async (): Promise<void> => {
   testStairBoxesNoDegenerateAndWatertight();
   await testIntersectingValleysAndRakeSoffits();
   testHipOuterCornersRemainIntact();
   testTrimDoesNotPolluteValley();
   testNarrowDormerAndQuartzBacking();
+  testShallowBottomRakeAndParallelOuterCorner();
   console.log('ashfox roof watertightness, valley miter, and rake soffit tests ok');
 };
 

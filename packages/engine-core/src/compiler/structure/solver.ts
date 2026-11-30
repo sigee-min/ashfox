@@ -191,9 +191,8 @@ const resolveOuterStairShape = (
 ): string | null => {
   const left = TURN_LEFT[facing];
   const right = TURN_RIGHT[facing];
-  const [fx, fz] = DIRS[OPPOSITE[facing]];
-  const frontNeighbor = paletteAt(voxels, palette, size, x + fx, y, z + fz);
-  if (frontNeighbor && frontNeighbor.isStair && frontNeighbor.half === half) return null;
+  const frontFacing = checkStairNeighbor(voxels, palette, size, x, y, z, OPPOSITE[facing], half);
+  if (frontFacing === left || frontFacing === right) return null;
   const backFacing = checkStairNeighbor(voxels, palette, size, x, y, z, facing, half);
   if (backFacing === left) {
     const [rx, rz] = DIRS[right];
