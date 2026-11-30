@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import ts from 'typescript';
+import * as THREE from 'three';
+import { generateRuntimeSdk, type SdkManifestInput } from '../../src';
+
+// Regression checks for distance-based animation LOD throttling in the web runtime SDK.
+
+const REPO_ROOT = path.resolve(__dirname, '../../../..');
+const MANIFEST: SdkManifestInput = {
+  assets: [{ id: 'mob.knight', kind: 'model', model: 'models/knight.glb' }],
+};
+
+const runAnimLodChecks = async (): Promise<void> => {
+  const source = generateRuntimeSdk('three', MANIFEST)[0]!.content;
+  assert.match(source, /ANIM_CULL_DISTANCE = 80/);
+  assert.match(
+    source,
+    /DEFAULT_LOD_DISTANCES: readonly \[number, number, number\] = \[0, 18, 45\]/,
+  );
+
+  const js = ts.transpileModule(source, {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.CommonJS,
+      esModuleInterop: true,
+    },
+  }).outputText;
+  const mod = { exports: {} as Record<string, unknown> };
+  new Function('exports', 'require', 'module', js)(
+    mod.exports,
+    createRequire(path.join(REPO_ROOT, 'package.json')),
+    mod,
+  );
+  const { createAshfoxRuntime } = mod.exports as {
+    createAshfoxRuntime: (opts: Record<string, unknown>) => {
+      spawn(
+        id: string,
+        opts?: Record<string, unknown>,
+      ): Promise<{
+        root: THREE.Object3D;
+        play(clip: string, opts?: Record<string, unknown>): THREE.AnimationAction | null;
+        onCue(name: string, cb: (ev: { time: number }) => void): () => void;
+      }>;
+      update(dt: number, cameraOrPos?: unknown): void;
+      dispose(): void;
+    };
+  };
+
+  const makeTemplate = () => {
+    const scene = new THREE.Group();
+    const clip = new THREE.AnimationClip('walk', 2.0, []);
+    clip.userData = { ashfoxCues: [{ kind: 'event', time: 0.5, name: 'step' }] };
+    return { scene, animations: [clip] };
+  };
+
+  const loader = { setMeshoptDecoder: () => loader, loadAsync: async () => makeTemplate() };
+  const scene = new THREE.Scene();
+  const runtime = createAshfoxRuntime({ scene, manifest: MANIFEST, loader });
+
+  const tiers = [
+    { name: 'lod0', pos: [5, 0, 0], expectedUpdates: 60 },
+    { name: 'lod1', pos: [25, 0, 0], expectedUpdates: 30 },
+    { name: 'lod2', pos: [55, 0, 0], expectedUpdates: 15 },
+    { name: 'culled', pos: [120, 0, 0], expectedUpdates: 0 },
+  ] as const;
+
+  const updatesByRoot = new Map<THREE.Object3D, { count: number; totalDt: number }>();
+  const origUpdate = THREE.AnimationMixer.prototype.update;
+  THREE.AnimationMixer.prototype.update = function (this: THREE.AnimationMixer, dt: number) {
+    const root = this.getRoot() as THREE.Object3D;
+    const rec = updatesByRoot.get(root);
+    if (rec) {
+      rec.count += 1;
+      rec.totalDt += dt;
+    }
+    return origUpdate.call(this, dt);
+  };
+
+  try {
+    const cueCounts: number[] = [];
+    const actors = await Promise.all(
+      tiers.map(async (t) => {
+        const actor = await runtime.spawn('mob.knight', { position: t.pos });
+        updatesByRoot.set(actor.root, { count: 0, totalDt: 0 });
+        actor.play('walk', { loop: false });
+        const idx = cueCounts.length;
+        cueCounts.push(0);
+        actor.onCue('step', () => {
+          cueCounts[idx]! += 1;
+        });
+        return actor;
+      }),
+    );
+
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(0, 0, 0);
+    const dt = 1 / 60;
+    for (let f = 0; f < 60; f += 1) {
+      runtime.update(dt, camera);
+    }
+
+    for (let i = 0; i < tiers.length; i += 1) {
+      const tier = tiers[i]!;
+      const rec = updatesByRoot.get(actors[i]!.root)!;
+      assert.equal(
+        rec.count,
+        tier.expectedUpdates,
+        `${tier.name}: expected ${tier.expectedUpdates} mixer updates in 60 frames`,
+      );
+      if (tier.expectedUpdates > 0) {
+        const expectedDt =
+          tier.expectedUpdates === 60 ? 60 * dt : (60 - tier.expectedUpdates === 30 ? 59 : 57) * dt;
+        assert.ok(
+          Math.abs(rec.totalDt - expectedDt) < 1e-6,
+          `${tier.name}: accumulated dt mismatch (${rec.totalDt} vs ${expectedDt})`,
+        );
+      }
+      assert.equal(cueCounts[i], 1, `${tier.name}: cue must still fire on true dt`);
+    }
+
+    // Without camera argument, all actors tick at full rate.
+    const baselineBefore = updatesByRoot.get(actors[3]!.root)!.count;
+    runtime.update(dt);
+    assert.equal(updatesByRoot.get(actors[3]!.root)!.count, baselineBefore + 1);
+  } finally {
+    THREE.AnimationMixer.prototype.update = origUpdate;
+    runtime.dispose();
+  }
+};
+
+const pending = runAnimLodChecks();
+(
+  globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }
+).__ashfoxEngineTestPromises?.push(pending);
