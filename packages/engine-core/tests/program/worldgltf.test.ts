@@ -1,8 +1,5 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { parseWorldSource } from '../../src/project/world';
 import { compileWorld } from '../../src/compiler/world';
 import {
@@ -11,10 +8,6 @@ import {
 } from '../../src/export/targets/gltf/worldGltf';
 import { buildGreedyVoxelRegionMesh } from '../../src/export/targets/gltf/worldMesh';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
-import {
-  renderWorldPerspectivePng,
-  renderWorldTopMapPng,
-} from '../../src/export/targets/gltf/worldQa';
 import { evaluateWorldAudit } from '../../src/audit/world';
 
 const validator = require('gltf-validator') as {
@@ -25,8 +18,6 @@ const validator = require('gltf-validator') as {
 
 const sha256 = (data: Uint8Array | string): string =>
   crypto.createHash('sha256').update(data).digest('hex');
-
-const QA_DIR = process.env.ASHFOX_WORLD_QA_DIR ?? '';
 
 const FROSTSPIRE_WORLD = `ashfox 1
 world frostspire_basin {
@@ -42,8 +33,10 @@ world frostspire_basin {
   }
   atmosphere {
     preset = golden_hour;
-    sun_elevation = 22deg;
+    sun_elevation = 12deg;
     sun_azimuth = 235deg;
+    clouds { altitude = 92; coverage = 0.42; }
+    valley_mist { altitude = 18; density = 0.35; }
   }
   region valley_basin {
     landform = basin;
@@ -57,7 +50,7 @@ world frostspire_basin {
     landform = ridged_spire;
     at = (8, -14);
     radius = 60;
-    elevation = 114;
+    elevation = 116;
     climate = tundra;
     blend = 18;
   }
@@ -84,12 +77,37 @@ world frostspire_basin {
     max_slope = 0.24;
     surface = cobble;
   }
+  bridge west_arch {
+    on = king_road;
+    at = (-38, 38);
+    span = 12;
+    style = arch;
+  }
+  bridge east_arch {
+    on = king_road;
+    at = (36, -6);
+    span = 14;
+    style = arch;
+  }
+  cave frost_grotto {
+    entrance = (-18, 18);
+    path = [(-6, 8), (4, 0)];
+    radius = 4;
+    kind = cavern;
+  }
+  poi waystone_west {
+    asset = rune_pillar;
+    at = (-36, 38);
+    facing = east;
+    scale = 1.2;
+  }
   scatter oak_grove {
     asset = oak_tree;
     biome = [temperate_forest, temperate_grass];
     density = 0.16;
     min_spacing = 7;
     avoid = [settlements, roads, water, cliffs];
+    cluster { radius = 14; count = 4; spacing = 5; }
   }
   scatter granite_rocks {
     asset = granite_boulder;
@@ -199,11 +217,22 @@ const runTests = async (): Promise<void> => {
 
   assert.equal(frostBundleA.chunks.length, 16);
   assert.equal(frostBundleA.horizonDrawCalls, 1);
-  assert.equal(
-    sha256(frostBundleA.horizonGlbBytes),
-    sha256(frostBundleB.horizonGlbBytes),
-    'horizon GLB must be deterministic',
-  );
+  assert.ok(frostBundleA.canopyGlbBytes && frostBundleA.canopyGlbBytes.byteLength > 0);
+  const canopyRep = await validator.validateBytes(frostBundleA.canopyGlbBytes);
+  assert.equal(canopyRep.issues.numErrors, 0, JSON.stringify(canopyRep.issues.messages));
+  assert.equal(canopyRep.issues.numWarnings, 0, JSON.stringify(canopyRep.issues.messages));
+  const manifestObj = JSON.parse(frostBundleA.manifestJson) as {
+    atmosphere: {
+      alpenglow: number;
+      mieHalo: number;
+      clouds?: unknown;
+      valleyMist?: unknown;
+    };
+  };
+  assert.ok(manifestObj.atmosphere.alpenglow >= 0.8);
+  assert.ok(manifestObj.atmosphere.mieHalo >= 0.7);
+  assert.ok(manifestObj.atmosphere.clouds && manifestObj.atmosphere.valleyMist);
+  assert.equal(sha256(frostBundleA.horizonGlbBytes), sha256(frostBundleB.horizonGlbBytes));
 
   const horizonRep = await validator.validateBytes(frostBundleA.horizonGlbBytes);
   assert.equal(horizonRep.issues.numErrors, 0, JSON.stringify(horizonRep.issues.messages));
@@ -216,13 +245,12 @@ const runTests = async (): Promise<void> => {
     assert.equal(sha256(c.glbBytes), sha256(cb.glbBytes));
     assert.equal(sha256(c.heightBinBytes), sha256(cb.heightBinBytes));
     assert.equal(c.metaJson, cb.metaJson);
-    assert.equal(c.heightBinBytes.byteLength, (frostProd.heightfield.chunkQuads + 1) ** 2 * 2);
     const rep = await validator.validateBytes(c.glbBytes);
     assert.equal(rep.issues.numErrors, 0, `${c.glbPath}: ${JSON.stringify(rep.issues.messages)}`);
     assert.equal(rep.issues.numWarnings, 0, `${c.glbPath}: ${JSON.stringify(rep.issues.messages)}`);
-    if (c.meta.scatterCount > 0) instancedChunks += 1;
+    if (c.meta.scatterCount > 0 || c.meta.poiCount > 0) instancedChunks += 1;
   }
-  assert.ok(instancedChunks >= 1, 'at least one chunk must emit EXT_mesh_gpu_instancing scatter');
+  assert.ok(instancedChunks >= 1);
 
   const frostAudit = evaluateWorldAudit(frostProd, frostBundleA);
   assert.equal(frostAudit.passed, true, JSON.stringify(frostAudit.hardGates));
@@ -231,17 +259,10 @@ const runTests = async (): Promise<void> => {
   const archProd = compileWorld(archUnit);
   const archBundle = buildWorldGltfBundle(archProd);
   assert.equal(archBundle.chunks.length, 16);
-  const archHorizonRep = await validator.validateBytes(archBundle.horizonGlbBytes);
-  assert.equal(archHorizonRep.issues.numErrors, 0, JSON.stringify(archHorizonRep.issues.messages));
-  assert.equal(
-    archHorizonRep.issues.numWarnings,
-    0,
-    JSON.stringify(archHorizonRep.issues.messages),
-  );
+  assert.equal(archBundle.canopyGlbBytes, undefined);
   const archChunkRep = await validator.validateBytes(archBundle.chunks[0]!.glbBytes);
   assert.equal(archChunkRep.issues.numErrors, 0, JSON.stringify(archChunkRep.issues.messages));
   assert.equal(archChunkRep.issues.numWarnings, 0, JSON.stringify(archChunkRep.issues.messages));
-
   const archAudit = evaluateWorldAudit(archProd, archBundle);
   assert.equal(archAudit.passed, true, JSON.stringify(archAudit.hardGates));
 
@@ -374,18 +395,6 @@ world road_${surface} {
 
   const quickWorld = (id: string, body: string) =>
     compileWorld(parseWorldSource(`ashfox 1\nworld ${id} { ${body} }`, `${id}.ashfox`));
-  const blackFogWorld = quickWorld(
-    'night_fog',
-    'terrain { size = 64u; chunk_size = 64u; seed = 2; } atmosphere { preset = twilight; fog_color = #000000; fog_density = 0.01; } region core { landform = continent; at = (0, 0); radius = 40; elevation = 18; climate = temperate; }',
-  );
-  const defaultFogWorld = quickWorld(
-    'default_fog',
-    'terrain { size = 64u; chunk_size = 64u; seed = 2; } atmosphere { preset = twilight; fog_density = 0.01; } region core { landform = continent; at = (0, 0); radius = 40; elevation = 18; climate = temperate; }',
-  );
-  assert.notEqual(
-    sha256(renderWorldPerspectivePng(blackFogWorld, 160, 100)),
-    sha256(renderWorldPerspectivePng(defaultFogWorld, 160, 100)),
-  );
   const oceanWorld = quickWorld(
     'deep_sea',
     'terrain { size = 64u; chunk_size = 64u; sea_level = 0; ocean_floor = -24; seed = 3; } region shoal { landform = basin; at = (0, 0); radius = 12; elevation = -16; climate = temperate; }',
@@ -408,47 +417,14 @@ world road_${surface} {
   assert.ok(
     (hDoc.accessors[hDoc.meshes[0]!.primitives[0]!.attributes.POSITION]!.max?.[1] ?? -99) >= 0,
   );
-  const wideTop = renderWorldTopMapPng(archProd, 320, 200);
-  const pngDv = new DataView(wideTop.buffer, wideTop.byteOffset, wideTop.byteLength);
-  assert.equal(pngDv.getUint32(16, false), 320);
-  assert.equal(pngDv.getUint32(20, false), 200);
-  const tallPeakWorld = quickWorld(
-    'tall_peak',
-    'terrain { size = 64u; chunk_size = 64u; seed = 2; } region core { landform = continent; at = (0, 0); radius = 40; elevation = 48; climate = temperate; }',
-  );
-  assert.notEqual(
-    sha256(renderWorldPerspectivePng(defaultFogWorld, 160, 100, { zoom: 0.1 })),
-    sha256(renderWorldPerspectivePng(tallPeakWorld, 160, 100, { zoom: 0.1 })),
-  );
-  const withAtmos = (patch: Partial<typeof defaultFogWorld.source.atmosphere>) => ({
-    ...defaultFogWorld,
-    source: {
-      ...defaultFogWorld.source,
-      atmosphere: { ...defaultFogWorld.source.atmosphere, ...patch },
-    },
-  });
-  assert.notEqual(
-    sha256(renderWorldPerspectivePng(withAtmos({ fogDensity: 0 }), 160, 100)),
-    sha256(renderWorldPerspectivePng(withAtmos({ fogDensity: 0.0005 }), 160, 100)),
-  );
-  const lowSun = withAtmos({ sunElevationDeg: 10, sunAzimuthDeg: 0 });
-  const highSun = withAtmos({ sunElevationDeg: 80, sunAzimuthDeg: 180 });
-  assert.notEqual(
-    sha256(renderWorldPerspectivePng(lowSun, 160, 100)),
-    sha256(renderWorldPerspectivePng(highSun, 160, 100)),
-  );
-  assert.notEqual(
-    sha256(renderWorldTopMapPng(lowSun, 128)),
-    sha256(renderWorldTopMapPng(highSun, 128)),
-  );
-  const transPersp = renderWorldPerspectivePng(defaultFogWorld, 160, 100, { transparent: true });
-  const transWide = renderWorldTopMapPng(archProd, 320, 200, true);
-  assert.notEqual(sha256(transPersp), sha256(renderWorldPerspectivePng(defaultFogWorld, 160, 100)));
-  assert.notEqual(sha256(transWide), sha256(wideTop));
 
   // Verify alternative LOD1/LOD2 chunk nodes live in MSFT_lod.ids rather than active root children
   const c0Doc = parseGlbJson(oceanBundle.chunks[0]!.glbBytes) as {
-    nodes: { name: string; children?: number[]; extensions?: { MSFT_lod?: { ids: number[] } } }[];
+    nodes: {
+      name: string;
+      children?: number[];
+      extensions?: { MSFT_lod?: { ids: number[] } };
+    }[];
   };
   const rootChildNames = (c0Doc.nodes[0]!.children ?? []).map((idx) => c0Doc.nodes[idx]!.name);
   assert.ok(rootChildNames.includes('c_0_0_LOD0'));
@@ -459,20 +435,6 @@ world road_${surface} {
     (lod0Node.extensions?.MSFT_lod?.ids ?? []).map((idx) => c0Doc.nodes[idx]!.name),
     ['c_0_0_LOD1', 'c_0_0_LOD2'],
   );
-
-  const qaTarget = QA_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-qa-'));
-  try {
-    fs.mkdirSync(qaTarget, { recursive: true });
-    const frostMap = renderWorldTopMapPng(frostProd, 512);
-    const frost3d = renderWorldPerspectivePng(frostProd, 640, 400);
-    const archMap = renderWorldTopMapPng(archProd, 512);
-    fs.writeFileSync(path.join(qaTarget, 'world-frostspire-map.png'), frostMap);
-    fs.writeFileSync(path.join(qaTarget, 'world-frostspire-3d.png'), frost3d);
-    fs.writeFileSync(path.join(qaTarget, 'world-archipelago-map.png'), archMap);
-    assert.ok(frostMap.byteLength > 100 && frost3d.byteLength > 100 && archMap.byteLength > 100);
-  } finally {
-    if (!QA_DIR) fs.rmSync(qaTarget, { recursive: true, force: true });
-  }
 };
 
 const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })

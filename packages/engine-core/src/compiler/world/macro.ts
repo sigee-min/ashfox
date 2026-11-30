@@ -47,9 +47,10 @@ const shapeIsland = (
   seed: number,
 ): number => {
   const dist = Math.hypot(dx, dz) / radius;
-  const dome = smoothstep(1.06, 0.12, dist);
+  const shore = smoothstep(1.12, 0.62, dist) * 0.28;
+  const dome = smoothstep(0.78, 0.12, dist);
   const ridge = ridgedFbm2d(dx * 0.0055, dz * 0.0055, seed + 31, 4);
-  return elev * dome * (0.38 + 0.62 * ridge);
+  return elev * (shore + dome * (0.3 + 0.7 * ridge));
 };
 
 const shapeArchipelago = (
@@ -79,13 +80,13 @@ const shapeArchipelago = (
 
 const shapeBasin = (dx: number, dz: number, radius: number, elev: number, seed: number): number => {
   const dist = Math.hypot(dx, dz) / radius;
-  const outer = smoothstep(1.16, 0.72, dist);
+  const outer = smoothstep(1.24, 0.58, dist);
   const notch = dz > 0 ? smoothstep(0.14, 0.42, Math.abs(dx / radius)) : 1;
-  const rim = Math.exp(-Math.pow((dist - 0.8) / 0.19, 2)) * notch;
-  const floor = smoothstep(0.95, 0.05, dist);
+  const rim = Math.exp(-Math.pow((dist - 0.78) / 0.21, 2)) * notch;
+  const floor = smoothstep(0.98, 0.05, dist);
   const ridge = ridgedFbm2d(dx * 0.0065, dz * 0.0065, seed + 71, 4);
   const hills = (fbm2d(dx * 0.014, dz * 0.014, seed + 97, 3) * 0.5 + 0.5) * 0.14;
-  return elev * outer * (0.44 * floor + (0.42 + 0.58 * ridge) * rim + hills);
+  return elev * outer * (0.44 * floor + (0.44 + 0.56 * ridge) * rim + hills);
 };
 
 const shapeAlpineValley = (
@@ -113,10 +114,11 @@ const shapeCanyon = (
   seed: number,
 ): number => {
   const dist = Math.hypot(dx, dz) / radius;
-  const mesa = smoothstep(1.1, 0.55, dist);
-  const meander = fbm2d(dz * 0.0035, 0, seed + 181, 3) * radius * 0.28;
-  const gorgeDist = Math.abs(dx - meander) / (radius * 0.16);
-  const gorgeCut = smoothstep(0.35, 1.15, gorgeDist);
+  const mesa = smoothstep(1.15, 0.52, dist);
+  const wave = Math.sin((dz / radius) * 3.4) * radius * 0.16;
+  const meander = fbm2d(dz * 0.006, dx * 0.003, seed + 181, 3) * radius * 0.36 + wave;
+  const gorgeDist = Math.abs(dx - meander) / (radius * 0.17);
+  const gorgeCut = smoothstep(0.32, 1.15, gorgeDist);
   const raw = 0.15 + 0.85 * mesa * gorgeCut;
   const terraced = Math.floor(raw * 6) / 6 + ((raw * 6 - Math.floor(raw * 6)) * 0.35) / 6;
   const grit = fbm2d(dx * 0.012, dz * 0.012, seed + 211, 3) * 0.06;
@@ -197,7 +199,11 @@ const assignClimateAndMoisture = (
   seaLevel: number,
   regions: readonly WorldRegionSpec[],
   seed: number,
-): { readonly climateIdx: number; readonly temp: number; readonly moist: number } => {
+): {
+  readonly climateIdx: number;
+  readonly temp: number;
+  readonly moist: number;
+} => {
   let bestWeight = -1;
   let bestClimate: WorldClimate = regions[0]?.climate ?? 'temperate';
   let weightSum = 0;

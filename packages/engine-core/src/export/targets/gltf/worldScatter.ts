@@ -1,4 +1,4 @@
-import type { WorldScatterInstance } from '../../../compiler/world/contract';
+import type { WorldCompiledPoi, WorldScatterInstance } from '../../../compiler/world/contract';
 import type { GltfBinaryWriter } from './binary';
 import type { GltfMaterial, GltfMesh, GltfNode } from './contract';
 import { compileGltfPrimitive } from './primitive';
@@ -84,7 +84,12 @@ const pushBox = (
 };
 
 const buildProceduralPropGeometry = (asset: string): PropGeometry => {
-  const geom: PropGeometry = { positions: [], normals: [], colors: [], indices: [] };
+  const geom: PropGeometry = {
+    positions: [],
+    normals: [],
+    colors: [],
+    indices: [],
+  };
   const lower = asset.toLowerCase();
   if (lower.includes('rock') || lower.includes('boulder') || lower.includes('stone')) {
     pushBox(geom, 0, 0, 0, 0.8, 0.55, 0.75, [0.46, 0.45, 0.44]);
@@ -102,9 +107,22 @@ const buildProceduralPropGeometry = (asset: string): PropGeometry => {
   return geom;
 };
 
-/** Appends GPU-instanced scatter nodes (`EXT_mesh_gpu_instancing`) for a chunk. */
+export type InstancedWorldProp = Pick<
+  WorldScatterInstance,
+  'asset' | 'position' | 'rotationY' | 'scale'
+>;
+
+export const poiToInstancedProps = (pois: readonly WorldCompiledPoi[]): InstancedWorldProp[] =>
+  pois.map((p) => ({
+    asset: p.asset,
+    position: p.position,
+    rotationY: (p.facingDeg * Math.PI) / 180,
+    scale: p.scale,
+  }));
+
+/** Appends GPU-instanced scatter & explicit POI nodes (`EXT_mesh_gpu_instancing`) for a chunk. */
 export const appendChunkScatterNodes = (
-  instances: readonly WorldScatterInstance[],
+  instances: readonly InstancedWorldProp[],
   writer: GltfBinaryWriter,
   meshes: GltfMesh[],
   nodes: GltfNode[],
@@ -112,7 +130,7 @@ export const appendChunkScatterNodes = (
   materialIdx: number,
 ): boolean => {
   if (instances.length === 0) return false;
-  const byAsset = new Map<string, WorldScatterInstance[]>();
+  const byAsset = new Map<string, InstancedWorldProp[]>();
   for (const inst of instances) {
     const list = byAsset.get(inst.asset) ?? [];
     list.push(inst);
@@ -172,7 +190,7 @@ const computeLocalPropBox = (asset: string): LocalBox => {
 };
 
 const expandSingleInstanceBounds = (
-  inst: WorldScatterInstance,
+  inst: InstancedWorldProp,
   box: LocalBox,
   min: [number, number, number],
   max: [number, number, number],
@@ -196,7 +214,7 @@ const expandSingleInstanceBounds = (
 
 /** Expands axis-aligned bounds to include all transformed scatter prop meshes. */
 export const expandScatterBounds = (
-  instances: readonly WorldScatterInstance[],
+  instances: readonly InstancedWorldProp[],
   min: [number, number, number],
   max: [number, number, number],
 ): void => {

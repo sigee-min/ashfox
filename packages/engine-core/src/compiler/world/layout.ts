@@ -10,10 +10,10 @@ import { routeAndGradePath } from './astar';
 import {
   WORLD_BIOME_IDS,
   type WorldBiomeId,
-  type WorldBridgeMarker,
   type WorldCompiledRoad,
   type WorldCompiledSettlement,
   type WorldRiver,
+  type WorldRoadCrossing,
   type WorldScatterInstance,
 } from './contract';
 import {
@@ -28,7 +28,7 @@ import {
 export interface SettlementLayoutResult {
   readonly settlements: readonly WorldCompiledSettlement[];
   readonly roads: readonly WorldCompiledRoad[];
-  readonly bridges: readonly WorldBridgeMarker[];
+  readonly crossings: readonly WorldRoadCrossing[];
   readonly lockedPads: Uint8Array;
 }
 
@@ -168,10 +168,10 @@ const compilePathEntry = (
     actualMaxSlope: routed.actualMaxSlope,
     points: routed.points,
   };
-  return { road, bridges: routed.bridges };
+  return { road, crossings: routed.crossings };
 };
 
-/** Flattens settlement pads and routes/grades all roads and routes with bridge markers. */
+/** Flattens settlement pads and routes/grades all roads and routes with river-crossing metadata. */
 export const compileSettlementsAndRoads = (
   source: WorldSourceUnit,
   heights: Float32Array,
@@ -198,7 +198,7 @@ export const compileSettlementsAndRoads = (
   for (const s of source.settlements) anchors.set(s.name, s.at);
 
   const roads: WorldCompiledRoad[] = [];
-  const bridges: WorldBridgeMarker[] = [];
+  const crossings: WorldRoadCrossing[] = [];
   const entries = [
     ...source.roads.map((item) => ({ item, kind: 'road' as const })),
     ...source.routes.map((item) => ({ item, kind: 'route' as const })),
@@ -219,9 +219,9 @@ export const compileSettlementsAndRoads = (
       cellSize,
     );
     roads.push(res.road);
-    bridges.push(...res.bridges);
+    crossings.push(...res.crossings);
   }
-  return { settlements, roads, bridges, lockedPads };
+  return { settlements, roads, crossings, lockedPads };
 };
 
 const distToPolyline = (
@@ -258,29 +258,24 @@ const hitsAvoidedPath = (
   );
 };
 
-const isAvoided = (
-  wx: number,
-  wz: number,
-  hIdx: number,
-  avoid: readonly WorldScatterAvoid[],
-  settlements: readonly WorldCompiledSettlement[],
-  roads: readonly WorldCompiledRoad[],
-  heights: Float32Array,
-  normals: Float32Array,
-  riverMask: Float32Array,
-  waterLevel: Float32Array,
-  seaLevel: number,
-): boolean => {
+const isAvoided = (ctx: ScatterCtx, wx: number, wz: number, hIdx: number): boolean => {
+  const { avoid } = ctx.rule;
   if (avoid.includes('settlements')) {
-    if (settlements.some((s) => Math.hypot(wx - s.at[0], wz - s.at[1]) <= s.safeZone + 1.5))
+    if (ctx.settlements.some((s) => Math.hypot(wx - s.at[0], wz - s.at[1]) <= s.safeZone + 1.5))
       return true;
   }
-  if (hitsAvoidedPath(wx, wz, avoid, roads)) return true;
+  if (hitsAvoidedPath(wx, wz, avoid, ctx.roads)) return true;
   if (avoid.includes('water')) {
-    const h = heights[hIdx]!;
-    if (h <= seaLevel + 0.4 || riverMask[hIdx]! > 0.1 || waterLevel[hIdx]! >= h - 0.1) return true;
+    const h = ctx.heights[hIdx]!;
+    if (
+      h <= ctx.source.terrain.seaLevel + 0.4 ||
+      ctx.riverMask[hIdx]! > 0.1 ||
+      ctx.waterLevel[hIdx]! >= h - 0.1
+    ) {
+      return true;
+    }
   }
-  return avoid.includes('cliffs') && normals[hIdx * 3 + 1]! < 0.78;
+  return avoid.includes('cliffs') && ctx.normals[hIdx * 3 + 1]! < 0.78;
 };
 
 const matchesBiomeOrClimate = (
@@ -318,9 +313,11 @@ const hasTooCloseNeighbor = (
   wx: number,
   wz: number,
   spacing: number,
+  cell: number,
 ): boolean => {
-  for (let dr = -2; dr <= 2; dr += 1) {
-    for (let dc = -2; dc <= 2; dc += 1) {
+  const rad = Math.max(1, Math.min(2, Math.ceil(spacing / cell)));
+  for (let dr = -rad; dr <= rad; dr += 1) {
+    for (let dc = -rad; dc <= rad; dc += 1) {
       if (bucketHitsTooClose(buckets.get(`${gr + dr}:${gc + dc}`), placed, wx, wz, spacing))
         return true;
     }
@@ -342,6 +339,36 @@ interface ScatterCtx {
   readonly gridSize: number;
 }
 
+const expandClusterGrove = (
+  ctx: ScatterCtx,
+  seedInst: WorldScatterInstance,
+  buckets: Map<string, number[]>,
+  placed: [number, number][],
+  cell: number,
+  rng: () => number,
+  remainingItems: number,
+  remainingAttempts: number,
+): { readonly members: WorldScatterInstance[]; readonly attemptsUsed: number } => {
+  const cluster = ctx.rule.cluster;
+  if (!cluster || remainingItems <= 0 || remainingAttempts <= 0) {
+    return { members: [], attemptsUsed: 0 };
+  }
+  const half = ctx.source.terrain.size * 0.5 - 4;
+  const members: WorldScatterInstance[] = [];
+  const limit = Math.min(cluster.count - 1, remainingAttempts);
+  let attemptsUsed = 0;
+  for (let i = 0; i < limit && members.length < remainingItems; i += 1) {
+    attemptsUsed += 1;
+    const angle = rng() * Math.PI * 2;
+    const dist = cluster.spacing * (0.6 + rng() * 0.6) + rng() * (cluster.radius - cluster.spacing);
+    const wx = Math.max(-half, Math.min(half, seedInst.position[0] + Math.cos(angle) * dist));
+    const wz = Math.max(-half, Math.min(half, seedInst.position[2] + Math.sin(angle) * dist));
+    const m = tryPlaceCandidate(ctx, wx, wz, buckets, placed, cell, rng, cluster.spacing);
+    if (m) members.push(m);
+  }
+  return { members, attemptsUsed };
+};
+
 const tryPlaceCandidate = (
   ctx: ScatterCtx,
   wx: number,
@@ -350,32 +377,21 @@ const tryPlaceCandidate = (
   placed: [number, number][],
   cell: number,
   rng: () => number,
+  spacingOverride?: number,
 ): WorldScatterInstance | null => {
-  const { size, seaLevel } = ctx.source.terrain;
+  const { size } = ctx.source.terrain;
   const half = size * 0.5;
   const gc = Math.floor((wx + half) / cell);
   const gr = Math.floor((wz + half) / cell);
-  if (hasTooCloseNeighbor(buckets, placed, gr, gc, wx, wz, ctx.rule.minSpacing)) return null;
+  const spacing = spacingOverride ?? ctx.rule.minSpacing;
+  if (hasTooCloseNeighbor(buckets, placed, gr, gc, wx, wz, spacing, cell)) return null;
   const cellM = size / (ctx.gridSize - 1);
   const gx = Math.max(0, Math.min(ctx.gridSize - 1, Math.round((wx + half) / cellM)));
   const gz = Math.max(0, Math.min(ctx.gridSize - 1, Math.round((wz + half) / cellM)));
   const hIdx = gz * ctx.gridSize + gx;
   const biome = WORLD_BIOME_IDS[ctx.biomes[hIdx]!]!;
   if (!matchesBiomeOrClimate(ctx.rule, biome, ctx.climates[hIdx]!)) return null;
-  const avoided = isAvoided(
-    wx,
-    wz,
-    hIdx,
-    ctx.rule.avoid,
-    ctx.settlements,
-    ctx.roads,
-    ctx.heights,
-    ctx.normals,
-    ctx.riverMask,
-    ctx.waterLevel,
-    seaLevel,
-  );
-  if (avoided) return null;
+  if (isAvoided(ctx, wx, wz, hIdx)) return null;
   const key = `${gr}:${gc}`;
   const bucket = buckets.get(key) ?? [];
   bucket.push(placed.length);
@@ -404,7 +420,10 @@ const scatterSingleRule = (ctx: ScatterCtx): WorldScatterInstance[] => {
   if (ctx.rule.density <= 0) return [];
   const { size, seed } = ctx.source.terrain;
   const rng = createRng(seed + ctx.rule.seedOffset * 4099);
-  const cell = Math.max(1e-6, ctx.rule.minSpacing / Math.SQRT2);
+  const cell = Math.max(
+    1e-6,
+    Math.max(ctx.rule.minSpacing, ctx.rule.cluster?.spacing ?? 0) / Math.SQRT2,
+  );
   const buckets = new Map<string, number[]>();
   const placed: [number, number][] = [];
   const results: WorldScatterInstance[] = [];
@@ -420,7 +439,22 @@ const scatterSingleRule = (ctx: ScatterCtx): WorldScatterInstance[] => {
       cell,
       rng,
     );
-    if (inst) results.push(inst);
+    if (!inst) continue;
+    results.push(inst);
+    if (ctx.rule.cluster) {
+      const expanded = expandClusterGrove(
+        ctx,
+        inst,
+        buckets,
+        placed,
+        cell,
+        rng,
+        targetCount - results.length,
+        maxAttempts - attempt - 1,
+      );
+      results.push(...expanded.members);
+      attempt += expanded.attemptsUsed;
+    }
   }
   return results;
 };

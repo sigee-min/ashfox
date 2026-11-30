@@ -13,9 +13,12 @@ import { lexProgramSource } from '../program/syntax/lex';
 import { assertWellFormedSourceText } from '../workspace/path';
 import type { SourceSpan } from '../source/contract';
 import type {
+  WorldBridgeSpec,
+  WorldCaveSpec,
   WorldClimate,
   WorldImport,
   WorldLandform,
+  WorldPoiSpec,
   WorldRegionSpec,
   WorldRoadSpec,
   WorldRouteSpec,
@@ -36,6 +39,7 @@ import {
   parseSettlementBlock,
   parseTerrainBlock,
 } from './parseBlocks';
+import { parseBridgeBlock, parseCaveBlock, parsePoiBlock, parseTopPlaceStmt } from './parseExtra';
 import { failWorld, readClimate, readLandform, readNum } from './parseSpec';
 
 interface WorldDraft {
@@ -48,12 +52,15 @@ interface WorldDraft {
   atmosphere: WorldSourceUnit['atmosphere'] | null;
   landform: WorldLandform | null;
   climate: WorldClimate;
-  elevation: number;
+  elevation: number | null;
   readonly regions: WorldRegionSpec[];
   readonly settlements: WorldSettlementSpec[];
   readonly roads: WorldRoadSpec[];
   readonly routes: WorldRouteSpec[];
   readonly scatters: WorldScatterSpec[];
+  readonly caves: WorldCaveSpec[];
+  readonly bridges: WorldBridgeSpec[];
+  readonly pois: WorldPoiSpec[];
   readonly zones: WorldZoneSlot[];
   readonly names: {
     readonly regions: Set<string>;
@@ -61,6 +68,9 @@ interface WorldDraft {
     readonly roads: Set<string>;
     readonly routes: Set<string>;
     readonly scatters: Set<string>;
+    readonly caves: Set<string>;
+    readonly bridges: Set<string>;
+    readonly pois: Set<string>;
     readonly zones: Set<string>;
   };
 }
@@ -158,6 +168,33 @@ const NAMED_BLOCK_HANDLERS: Readonly<
       draft.file,
       stmt.span,
     ),
+  cave: (stmt, draft) =>
+    addUniqueItem(
+      draft.caves,
+      draft.names.caves,
+      parseCaveBlock(stmt, draft.file),
+      'cave',
+      draft.file,
+      stmt.span,
+    ),
+  bridge: (stmt, draft) =>
+    addUniqueItem(
+      draft.bridges,
+      draft.names.bridges,
+      parseBridgeBlock(stmt, draft.file),
+      'bridge',
+      draft.file,
+      stmt.span,
+    ),
+  poi: (stmt, draft) =>
+    addUniqueItem(
+      draft.pois,
+      draft.names.pois,
+      parsePoiBlock(stmt, draft.file),
+      'poi',
+      draft.file,
+      stmt.span,
+    ),
   zone: (stmt, draft) => {
     const name = stmt.name ?? failWorld(draft.file, stmt.span, 'zone <name>', 'anonymous');
     addUniqueItem(
@@ -192,7 +229,10 @@ const validateWaypoints = (
     if (ref.kind === 'anchor' && !anchors.has(ref.name)) {
       failWorld(
         file,
-        { start: { offset: 0, line: 1, column: 1 }, end: { offset: 0, line: 1, column: 1 } },
+        {
+          start: { offset: 0, line: 1, column: 1 },
+          end: { offset: 0, line: 1, column: 1 },
+        },
         'declared settlement or region anchor',
         ref.name,
         candidates,
@@ -242,12 +282,15 @@ const createEmptyDraft = (file: string): WorldDraft => ({
   atmosphere: null,
   landform: null,
   climate: 'temperate',
-  elevation: 90,
+  elevation: null as number | null,
   regions: [],
   settlements: [],
   roads: [],
   routes: [],
   scatters: [],
+  caves: [],
+  bridges: [],
+  pois: [],
   zones: [],
   names: {
     regions: new Set(),
@@ -255,6 +298,9 @@ const createEmptyDraft = (file: string): WorldDraft => ({
     roads: new Set(),
     routes: new Set(),
     scatters: new Set(),
+    caves: new Set(),
+    bridges: new Set(),
+    pois: new Set(),
     zones: new Set(),
   },
 });
@@ -268,20 +314,28 @@ const validateAllRoutes = (draft: WorldDraft, regions: readonly WorldRegionSpec[
     validateWaypoints([road.from, ...road.through, road.to], anchors, draft.file);
   for (const route of draft.routes)
     validateWaypoints([route.from, ...route.through, route.to], anchors, draft.file);
+  const pathNames = new Set<string>([
+    ...draft.roads.map((r) => r.name),
+    ...draft.routes.map((r) => r.name),
+  ]);
+  for (const bridge of draft.bridges) {
+    if (!pathNames.has(bridge.onRoad)) {
+      failWorld(
+        draft.file,
+        {
+          start: { offset: 0, line: 1, column: 1 },
+          end: { offset: 0, line: 1, column: 1 },
+        },
+        'declared road or route name',
+        bridge.onRoad,
+        [...pathNames],
+      );
+    }
+  }
 };
 
-/** Parses and validates a native `ashfox 1` `world <id> { ... }` source into an immutable `WorldSourceUnit`. */
-export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSourceUnit => {
-  const top = parseTopWorldDecl(source, file);
-  const draft = createEmptyDraft(file);
-  for (const stmt of top.block.statements) {
-    if (stmt.kind === 'import')
-      addUniqueImport(draft.imports, draft.aliases, stmt, file, failWorld);
-    else if (stmt.kind === 'assign') handleTopAssign(stmt, draft);
-    else if (stmt.kind === 'named-block') handleNamedBlock(stmt, draft);
-    else failWorld(file, stmt.span, 'world block statement', stmt.kind);
-  }
-  const terrain: WorldTerrainSpec = draft.terrain ?? {
+const resolveWorldTerrain = (draft: WorldDraft): WorldTerrainSpec =>
+  draft.terrain ?? {
     size: 512,
     chunkSize: 128,
     streaming: false,
@@ -292,20 +346,44 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
     erosion: { hydraulic: 0.5, thermal: 0.35 },
     hydrology: { rivers: 4, lakes: 1 },
   };
-  const regions: WorldRegionSpec[] =
-    draft.regions.length > 0
-      ? draft.regions
-      : [
-          {
-            name: 'primary',
-            landform: draft.landform ?? 'alpine_valley',
-            at: [0, 0],
-            radius: terrain.size * 0.42,
-            elevation: draft.elevation,
-            climate: draft.climate,
-            blend: terrain.size * 0.1,
-          },
-        ];
+
+const resolveWorldRegions = (draft: WorldDraft, terrain: WorldTerrainSpec): WorldRegionSpec[] =>
+  draft.regions.length > 0
+    ? draft.regions
+    : [
+        {
+          name: 'primary',
+          landform: draft.landform ?? 'alpine_valley',
+          at: [0, 0],
+          radius: terrain.size * 0.42,
+          elevation: draft.elevation ?? Math.round(Math.max(64, Math.min(90, terrain.size * 0.5))),
+          climate: draft.climate,
+          blend: terrain.size * 0.1,
+        },
+      ];
+
+/** Parses and validates a native `ashfox 1` `world <id> { ... }` source into an immutable `WorldSourceUnit`. */
+export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSourceUnit => {
+  const top = parseTopWorldDecl(source, file);
+  const draft = createEmptyDraft(file);
+  for (const stmt of top.block.statements) {
+    if (stmt.kind === 'import')
+      addUniqueImport(draft.imports, draft.aliases, stmt, file, failWorld);
+    else if (stmt.kind === 'assign') handleTopAssign(stmt, draft);
+    else if (stmt.kind === 'named-block') handleNamedBlock(stmt, draft);
+    else if (stmt.kind === 'bare' && stmt.stmtKind === 'place')
+      addUniqueItem(
+        draft.pois,
+        draft.names.pois,
+        parseTopPlaceStmt(stmt, file),
+        'place',
+        file,
+        stmt.span,
+      );
+    else failWorld(file, stmt.span, 'world block statement', stmt.kind);
+  }
+  const terrain = resolveWorldTerrain(draft);
+  const regions = resolveWorldRegions(draft, terrain);
   validateAllRoutes(draft, regions);
   return deepFreeze({
     kind: 'world',
@@ -320,6 +398,9 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
     roads: draft.roads,
     routes: draft.routes,
     scatters: draft.scatters,
+    caves: draft.caves,
+    bridges: draft.bridges,
+    pois: draft.pois,
     zones: draft.zones,
   });
 };

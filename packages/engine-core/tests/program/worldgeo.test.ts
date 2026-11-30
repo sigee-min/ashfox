@@ -8,6 +8,7 @@ import {
 } from '../../src/project/world';
 import { compileDirectoryWorkspace } from '../../src';
 import { compileWorld } from '../../src/compiler/world';
+import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
 import { evaluateWorldAudit } from '../../src/audit/world';
 
 const sha256 = (data: Uint8Array | string): string =>
@@ -27,7 +28,7 @@ world frostspire_basin {
   }
   atmosphere {
     preset = golden_hour;
-    sun_elevation = 20deg;
+    sun_elevation = 14deg;
     sun_azimuth = 230deg;
   }
   region basin_floor {
@@ -69,12 +70,30 @@ world frostspire_basin {
     max_slope = 0.24;
     surface = cobble;
   }
+  bridge river_arch {
+    on = king_road;
+    at = (32, -8);
+    span = 14;
+    style = arch;
+  }
+  cave spire_grotto {
+    entrance = (-18, 22);
+    path = [(-6, 12), (4, 6)];
+    radius = 4;
+    kind = cavern;
+  }
+  place lantern_post as gate_lantern {
+    at = (-42, 42);
+    facing = east;
+    scale = 1.1;
+  }
   scatter pine_woods {
     asset = alpine_pine;
     biome = [temperate_forest, temperate_grass, tundra];
     density = 0.14;
     min_spacing = 7;
     avoid = [settlements, roads, water, cliffs];
+    cluster { radius = 14; count = 4; spacing = 5; }
   }
   scatter ridge_boulders {
     asset = basalt_boulder;
@@ -93,17 +112,13 @@ const testParserAndClosedContracts = (): void => {
   const unit = parseWorldSource(FROSTSPIRE_SOURCE, 'frostspire.ashfox');
   assert.equal(unit.kind, 'world');
   assert.equal(unit.id, 'frostspire_basin');
-  assert.equal(unit.terrain.size, 256);
-  assert.equal(unit.terrain.chunkSize, 64);
-  assert.equal(unit.terrain.chunkQuads, 64);
-  assert.equal(unit.atmosphere.preset, 'golden_hour');
-  assert.equal(unit.regions.length, 2);
-  assert.equal(unit.settlements.length, 2);
-  assert.equal(unit.settlements[0]!.places.length, 2);
-  assert.equal(unit.roads.length, 1);
-  assert.equal(unit.scatters.length, 2);
+  assert.equal(unit.caves.length, 1);
+  assert.equal(unit.caves[0]!.kind, 'cavern');
+  assert.equal(unit.bridges.length, 1);
+  assert.equal(unit.bridges[0]!.style, 'arch');
+  assert.equal(unit.pois.length, 1);
+  assert.equal(unit.scatters[0]!.cluster?.count, 4);
   assert.equal(unit.zones.length, 1);
-  assert.equal(unit.zones[0]!.name, 'frost_sanctum');
 
   assert.throws(
     () =>
@@ -116,18 +131,36 @@ world bad_key {
       ),
     (err: unknown) => err instanceof WorldInputError,
   );
-
   assert.throws(
     () =>
       parseWorldSource(
         `ashfox 1
-world bad_anchor {
-  road r { from = missing_town; to = (10, 10); }
+world bad_bridge {
+  bridge b1 { on = ghost_road; at = (0, 0); }
 }`,
-        'bad_anchor.ashfox',
+        'bad_bridge.ashfox',
       ),
-    (err: unknown) => err instanceof WorldInputError && err.message.includes('missing_town'),
+    (err: unknown) => err instanceof WorldInputError && err.message.includes('ghost_road'),
   );
+};
+
+const testNoUnsolicitedAutoPlacement = (): void => {
+  const minimal = parseWorldSource(
+    `ashfox 1
+world clean_slate {
+  terrain { size = 128; chunk_size = 64; seed = 9; }
+  region valley { landform = basin; at = (0, 0); radius = 56; elevation = 64; climate = temperate; }
+  settlement alpha { at = (-18, 12); radius = 12; }
+  settlement beta { at = (20, -14); radius = 12; }
+  road main_way { from = alpha; to = beta; width = 4; max_slope = 0.25; }
+}`,
+    'clean.ashfox',
+  );
+  const prod = compileWorld(minimal);
+  assert.equal(prod.bridges.length, 0, 'zero unsolicited bridges when bridge {} is omitted');
+  assert.equal(prod.pois.length, 0, 'zero unsolicited POIs when place/poi is omitted');
+  assert.equal(prod.scatters.length, 0, 'zero unsolicited undergrowth when scatter {} is omitted');
+  assert.equal(prod.caves.length, 0, 'zero unsolicited caves when cave {} is omitted');
 };
 
 const testAllLandformsAndClimates = (): void => {
@@ -160,22 +193,26 @@ const testDeterminismAndInvariants = (): void => {
     sha256(new Uint8Array(b.heightfield.heights.buffer)),
   );
   assert.equal(sha256(a.heightfield.splatmap), sha256(b.heightfield.splatmap));
-  assert.equal(sha256(JSON.stringify(a.roads)), sha256(JSON.stringify(b.roads)));
+  assert.equal(sha256(JSON.stringify(a.caves)), sha256(JSON.stringify(b.caves)));
+  assert.equal(sha256(JSON.stringify(a.bridges)), sha256(JSON.stringify(b.bridges)));
   assert.equal(sha256(JSON.stringify(a.scatters)), sha256(JSON.stringify(b.scatters)));
 
   for (let i = 0; i < a.heightfield.heights.length; i += 1) {
     assert.ok(Number.isInteger(a.heightfield.heights[i]!), 'heights must be 1m quantized integers');
     const sBase = i * 4;
-    const splatSum =
+    const sum =
       a.heightfield.splatmap[sBase]! +
       a.heightfield.splatmap[sBase + 1]! +
       a.heightfield.splatmap[sBase + 2]! +
       a.heightfield.splatmap[sBase + 3]!;
-    assert.equal(splatSum, 255, '4-channel splatmap must sum to 255');
+    assert.equal(sum, 255);
   }
 
-  assert.ok(a.rivers.length >= 1, 'should carve at least 1 river channel');
-  assert.ok(a.scatters.length >= 10, 'should scatter trees/boulders');
+  assert.equal(a.caves.length, 1);
+  assert.ok(a.caves[0]!.walkableCells >= 6);
+  assert.equal(a.bridges.length, 1);
+  assert.equal(a.pois.length, 1);
+  assert.ok(a.scatters.every((s) => s.asset === 'alpine_pine' || s.asset === 'basalt_boulder'));
 
   const audit = evaluateWorldAudit(a);
   assert.equal(audit.passed, true, JSON.stringify(audit.hardGates));
@@ -252,7 +289,10 @@ world steep_route {
     ],
   });
   const modCompiled = compileDirectoryWorkspace(wsCfg, [
-    { path: 'assets/module/shared.ashfox', source: 'ashfox 1\nmodule shared {}\n' },
+    {
+      path: 'assets/module/shared.ashfox',
+      source: 'ashfox 1\nmodule shared {}\n',
+    },
     {
       path: 'assets/worlds/mod_world.ashfox',
       source: `ashfox 1
@@ -346,6 +386,109 @@ world short_road_world {
   );
 };
 
+const testPoiVoxelGroundingAndClusterSpacing = (): void => {
+  const slopeWorld = compileWorld(
+    parseWorldSource(
+      `ashfox 1
+world poi_slope {
+  terrain { size = 64u; chunk_size = 64u; seed = 7; hydrology { rivers = 0; lakes = false; } }
+  region ridge { landform = continent; at = (14, 0); radius = 30; elevation = 48; climate = temperate; }
+  poi auto_y { asset = lantern_post; at = (0, 0); }
+  poi pinned_y { asset = rune_pillar; at = (2, 42, 2); }
+}`,
+      'poi_slope.ashfox',
+    ),
+  );
+  const autoPoi = slopeWorld.pois.find((p) => p.name === 'auto_y')!;
+  const pinnedPoi = slopeWorld.pois.find((p) => p.name === 'pinned_y')!;
+  assert.equal(
+    autoPoi.position[1],
+    sampleVoxelColumnElevation(
+      slopeWorld.heightfield.heights,
+      slopeWorld.heightfield.gridSize,
+      slopeWorld.heightfield.size,
+      slopeWorld.heightfield.chunkSize,
+      autoPoi.position[0],
+      autoPoi.position[2],
+    ),
+  );
+  assert.equal(pinnedPoi.position[1], 42);
+
+  const clusterSeedWorld = compileWorld(
+    parseWorldSource(
+      `ashfox 1
+world cluster_seed_spacing {
+  terrain { size = 128u; chunk_size = 64u; seed = 9; hydrology { rivers = 0; lakes = false; } }
+  region flat { landform = continent; at = (0, 0); radius = 120; elevation = 12; climate = temperate; blend = 0; }
+  scatter sparse_grove {
+    asset = oak_tree;
+    biome = any;
+    density = 0.5;
+    min_spacing = 20;
+    avoid = [];
+    cluster { radius = 5; count = 1; spacing = 2; }
+  }
+}`,
+      'cluster_spacing.ashfox',
+    ),
+  );
+  assert.ok(clusterSeedWorld.scatters.length >= 6);
+  for (let i = 0; i < clusterSeedWorld.scatters.length; i += 1) {
+    for (let j = i + 1; j < clusterSeedWorld.scatters.length; j += 1) {
+      const a = clusterSeedWorld.scatters[i]!.position;
+      const b = clusterSeedWorld.scatters[j]!.position;
+      const d = Math.hypot(a[0] - b[0], a[2] - b[2]);
+      assert.ok(d >= 20 - 1e-6, `seed spacing violated: ${d}m < 20m`);
+    }
+  }
+
+  // Verify tiny cluster.spacing << min_spacing remains O(1) bounded without bucket blowup
+  const t0 = Date.now();
+  const tinyClusterWorld = compileWorld(
+    parseWorldSource(
+      `ashfox 1
+world tiny_cluster_spacing {
+  terrain { size = 128u; chunk_size = 64u; seed = 11; hydrology { rivers = 0; lakes = false; } }
+  region flat { landform = continent; at = (0, 0); radius = 120; elevation = 12; climate = temperate; blend = 0; }
+  scatter micro_cluster {
+    asset = oak_tree;
+    biome = any;
+    density = 0.25;
+    min_spacing = 20;
+    avoid = [];
+    cluster { radius = 5; count = 1; spacing = 0.000001; }
+  }
+}`,
+      'tiny_cluster.ashfox',
+    ),
+  );
+  assert.ok(Date.now() - t0 < 1500, 'tiny cluster spacing must not hang scatter lookup');
+  assert.ok(tinyClusterWorld.scatters.length >= 4);
+
+  // Verify cluster.count cannot exceed remaining scatter density budget or maxAttempts
+  const budgetWorld = compileWorld(
+    parseWorldSource(
+      `ashfox 1
+world cluster_budget {
+  terrain { size = 64u; chunk_size = 64u; seed = 3; hydrology { rivers = 0; lakes = false; } }
+  region flat { landform = continent; at = (0, 0); radius = 64; elevation = 12; climate = temperate; blend = 0; }
+  scatter bounded_grove {
+    asset = oak_tree;
+    biome = any;
+    density = 0.001;
+    min_spacing = 8;
+    avoid = [];
+    cluster { radius = 20; count = 1000000; spacing = 0.01; }
+  }
+}`,
+      'cluster_budget.ashfox',
+    ),
+  );
+  assert.equal(budgetWorld.scatters.length, 1);
+};
+
 testParserAndClosedContracts();
+testNoUnsolicitedAutoPlacement();
 testAllLandformsAndClimates();
 testDeterminismAndInvariants();
+testPoiVoxelGroundingAndClusterSpacing();

@@ -1,4 +1,6 @@
 import type {
+  WorldBridgeStyle,
+  WorldCaveKind,
   WorldClimate,
   WorldRoadSurface,
   WorldRouteKind,
@@ -46,6 +48,8 @@ export interface WorldHeightfield {
   readonly roadSurface: Uint8Array;
   readonly riverMask: Float32Array;
   readonly waterLevel: Float32Array;
+  readonly cavePortalMask: Uint8Array;
+  readonly skylight: Float32Array;
 }
 
 export interface WorldLake {
@@ -63,13 +67,60 @@ export interface WorldRiver {
   readonly width: number;
 }
 
-export interface WorldBridgeMarker {
+export interface WorldWaterfall {
+  readonly id: string;
+  readonly riverId: string;
+  readonly top: readonly [number, number, number];
+  readonly bottom: readonly [number, number, number];
+  readonly width: number;
+  readonly drop: number;
+  readonly direction: readonly [number, number];
+}
+
+export interface WorldRoadCrossing {
   readonly id: string;
   readonly roadName: string;
   readonly riverId: string;
   readonly position: readonly [number, number, number];
   readonly direction: readonly [number, number];
   readonly spanWidth: number;
+  readonly bridged: boolean;
+}
+
+export interface WorldCompiledBridge {
+  readonly name: string;
+  readonly roadName: string;
+  readonly position: readonly [number, number, number];
+  readonly direction: readonly [number, number];
+  readonly span: number;
+  readonly width: number;
+  readonly style: WorldBridgeStyle;
+}
+
+export interface WorldCaveSegment {
+  readonly center: readonly [number, number, number];
+  readonly radius: number;
+  readonly floorY: number;
+  readonly ceilingY: number;
+  readonly breakBefore?: boolean;
+}
+
+export interface WorldCompiledCave {
+  readonly name: string;
+  readonly kind: WorldCaveKind;
+  readonly entrance: readonly [number, number, number];
+  readonly direction: readonly [number, number];
+  readonly radius: number;
+  readonly segments: readonly WorldCaveSegment[];
+  readonly walkableCells: number;
+}
+
+export interface WorldCompiledPoi {
+  readonly name: string;
+  readonly asset: string;
+  readonly position: readonly [number, number, number];
+  readonly facingDeg: number;
+  readonly scale: number;
 }
 
 export interface WorldCompiledPlacement {
@@ -119,7 +170,11 @@ export interface WorldProduct {
   readonly heightfield: WorldHeightfield;
   readonly lakes: readonly WorldLake[];
   readonly rivers: readonly WorldRiver[];
-  readonly bridges: readonly WorldBridgeMarker[];
+  readonly waterfalls: readonly WorldWaterfall[];
+  readonly crossings: readonly WorldRoadCrossing[];
+  readonly bridges: readonly WorldCompiledBridge[];
+  readonly caves: readonly WorldCompiledCave[];
+  readonly pois: readonly WorldCompiledPoi[];
   readonly settlements: readonly WorldCompiledSettlement[];
   readonly roads: readonly WorldCompiledRoad[];
   readonly scatters: readonly WorldScatterInstance[];

@@ -79,10 +79,12 @@ const classifyWhittakerBiome = (
   if (river > 0.35) return 'riverbed';
   if (h <= seaLevel - 1) return 'ocean_floor';
   if (h <= seaLevel + 2 && slope < 0.55 && climate !== 'volcanic') return 'beach_sand';
-  if (slope > 0.92 || stepM >= 4) {
+  if (slope > 0.85 || stepM >= 3) {
     return climate === 'volcanic' ? 'volcanic_basalt' : 'alpine_rock';
   }
-  const isSnow = climate !== 'arid' && (temp < 0.22 || (h > seaLevel + 52 && temp < 0.45));
+  const snowCrown = h >= seaLevel + 72 && slope <= 0.9 && stepM <= 3;
+  const snowRidge = h >= seaLevel + 50 && temp < 0.45 && slope <= 0.68 && stepM <= 2;
+  const isSnow = climate !== 'arid' && climate !== 'volcanic' && (snowCrown || snowRidge);
   if (isSnow) return 'snow_peak';
   return classifyByClimate(climate, temp, moist);
 };
@@ -91,20 +93,20 @@ const packSplatWeights = (
   biome: WorldBiomeId,
   slope: number,
   stepM: number,
-  temp: number,
+  _temp: number,
   h: number,
   seaLevel: number,
 ): readonly [number, number, number, number] => {
   let rock = clamp01((slope - 0.35) * 1.4 + (stepM >= 2 ? 0.45 : 0));
-  let snow = biome === 'snow_peak' ? 1 : clamp01((0.3 - temp) * 4);
-  let sand =
+  let snow = biome === 'snow_peak' ? 1 : 0;
+  const sand =
     biome === 'beach_sand' ||
     biome === 'desert_sand' ||
     biome === 'riverbed' ||
     biome === 'ocean_floor'
       ? 1
       : 0;
-  let grass =
+  const grass =
     biome === 'temperate_grass' ||
     biome === 'temperate_forest' ||
     biome === 'tropical_rainforest' ||
@@ -112,7 +114,8 @@ const packSplatWeights = (
     biome === 'tundra'
       ? 1
       : 0;
-  if (h > seaLevel + 55 && slope < 0.72) snow = Math.max(snow, 0.85);
+  if (h >= seaLevel + 52 && slope <= 0.68 && biome !== 'volcanic_basalt')
+    snow = Math.max(snow, 0.9);
   if (biome === 'alpine_rock' || biome === 'volcanic_basalt') rock = Math.max(rock, 0.9);
   const total = rock + snow + grass + sand || 1;
   const r = Math.floor((rock / total) * 255);

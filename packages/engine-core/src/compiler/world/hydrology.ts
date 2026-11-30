@@ -304,7 +304,12 @@ const traceSingleRiver = (
     cur = next;
   }
   return points.length >= 6
-    ? { id, points, maxFlow, width: Math.min(3.4, 1.2 + Math.sqrt(maxFlow) * 0.09) }
+    ? {
+        id,
+        points,
+        maxFlow,
+        width: Math.min(3.4, 1.2 + Math.sqrt(maxFlow) * 0.09),
+      }
     : null;
 };
 

@@ -6,34 +6,23 @@ import {
 import { clamp01 } from '../../../compiler/world/noise';
 import { encodeCanonicalPng } from '../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../textures/textureRecipe/raster';
+import { renderWorldCameraPng, type WorldCameraOptions } from './worldQaView';
+
+export { renderWorldCameraPng, type WorldCameraOptions };
 
 const MAP_BIOME_RGB: Readonly<Record<WorldBiomeId, readonly [number, number, number]>> = {
   ocean_floor: [32, 74, 118],
   beach_sand: [218, 198, 145],
-  temperate_grass: [96, 154, 72],
-  temperate_forest: [56, 114, 52],
+  temperate_grass: [88, 148, 66],
+  temperate_forest: [52, 108, 48],
   alpine_rock: [108, 112, 120],
-  snow_peak: [236, 242, 248],
-  tundra: [140, 148, 122],
+  snow_peak: [242, 246, 252],
+  tundra: [136, 144, 118],
   desert_sand: [216, 178, 112],
   savanna: [172, 156, 82],
   tropical_rainforest: [42, 112, 46],
   volcanic_basalt: [56, 54, 60],
-  riverbed: [72, 92, 98],
-};
-
-const parseHexChannel = (part: string, fallback: number): number => {
-  const val = parseInt(part, 16);
-  return Number.isNaN(val) ? fallback : val;
-};
-
-const parseHexRgb = (hex: string): readonly [number, number, number] => {
-  const clean = hex.startsWith('#') ? hex.slice(1) : hex;
-  return [
-    parseHexChannel(clean.slice(0, 2), 180),
-    parseHexChannel(clean.slice(2, 4), 195),
-    parseHexChannel(clean.slice(4, 6), 210),
-  ];
+  riverbed: [76, 94, 98],
 };
 
 const setPixel = (
@@ -161,11 +150,10 @@ const shadeTopDownPixel = (
   const nx = hf.normals[idx * 3]!;
   const ny = hf.normals[idx * 3 + 1]!;
   const nz = hf.normals[idx * 3 + 2]!;
-  const light = 0.42 + clamp01(nx * sunDir[0] + ny * sunDir[1] + nz * sunDir[2]) * 0.68;
+  const light = 0.48 + clamp01(nx * sunDir[0] + ny * sunDir[1] + nz * sunDir[2]) * 0.64;
   if (hf.waterLevel[idx]! > h + 0.05) {
-    const depth = clamp01((hf.waterLevel[idx]! - h) / 24);
-    const wave = (Math.round(h) & 1) === 0 ? 1 : 0.94;
-    return [(44 - depth * 22) * wave, (118 - depth * 45) * wave, (186 - depth * 45) * wave];
+    const depth = clamp01((hf.waterLevel[idx]! - h) / 18);
+    return [52 - depth * 32, 162 - depth * 96, 178 - depth * 64];
   }
   const biome = WORLD_BIOME_IDS[hf.biomes[idx]!] ?? 'temperate_grass';
   const rgb = hf.roadMask[idx]! > 0.45 ? ([164, 152, 134] as const) : MAP_BIOME_RGB[biome];
@@ -188,7 +176,7 @@ const drawMapOverlays = (
     Math.round(oy + ((wz + hf.size * 0.5) / hf.size) * (span - 1)),
   ];
   for (const r of product.rivers)
-    drawPolyline(rgba, width, height, r.points, toPx, [54, 146, 224], 1.2);
+    drawPolyline(rgba, width, height, r.points, toPx, [54, 152, 224], 1.2);
   for (const road of product.roads) {
     const col: readonly [number, number, number] =
       road.kind === 'road' ? [228, 206, 160] : [196, 168, 120];
@@ -208,11 +196,19 @@ const drawMapOverlays = (
   }
   for (const b of product.bridges) {
     const [bx, by] = toPx(b.position[0], b.position[2]);
-    drawDisc(rgba, width, height, bx, by, 3, [255, 72, 72]);
+    drawDisc(rgba, width, height, bx, by, 3, [255, 190, 56]);
+  }
+  for (const c of product.caves) {
+    const [cx, cy] = toPx(c.entrance[0], c.entrance[2]);
+    drawDisc(rgba, width, height, cx, cy, 3, [186, 86, 228]);
+  }
+  for (const p of product.pois) {
+    const [px, py] = toPx(p.position[0], p.position[2]);
+    drawDisc(rgba, width, height, px, py, 2.6, [255, 228, 84]);
   }
 };
 
-/** Renders a top-down hypsometric biome + river + road + settlement + scatter QA map PNG. */
+/** Renders a top-down hypsometric biome + river + road + settlement + cave + bridge QA map PNG. */
 export const renderWorldTopMapPng = (
   product: WorldProduct,
   widthPx = 512,
@@ -242,241 +238,32 @@ export const renderWorldTopMapPng = (
   return encodeCanonicalPng(createCanonicalTextureRaster(w, h, rgba));
 };
 
-interface PerspectiveCam {
-  readonly camX: number;
-  readonly camY: number;
-  readonly camZ: number;
-  readonly fwd: readonly [number, number, number];
-  readonly right: readonly [number, number, number];
-  readonly sunDir: readonly [number, number, number];
-  readonly fogRgb: readonly [number, number, number];
-  readonly fogDen: number;
-}
-
-interface WorldCameraOptions {
-  readonly azimuth?: number;
-  readonly elevation?: number;
-  readonly zoom?: number;
-  readonly transparent?: boolean;
-}
-
-const buildCamera = (product: WorldProduct, opts?: WorldCameraOptions): PerspectiveCam => {
-  const hf = product.heightfield;
-  const lookY = hf.seaLevel + (hf.heightMax - hf.seaLevel) * 0.28;
-  const zoom = Math.max(0.1, opts?.zoom ?? 1);
-  const baseHoriz = Math.hypot(-hf.size * 0.44, hf.size * 0.46);
-  const defaultAz = Math.atan2(-hf.size * 0.44, hf.size * 0.46);
-  const az = opts?.azimuth !== undefined ? (opts.azimuth * Math.PI) / 180 : defaultAz;
-  const horizDist = baseHoriz / zoom;
-  const camX = Math.sin(az) * horizDist;
-  const camZ = Math.cos(az) * horizDist;
-  const defaultCamY = Math.max(hf.heightMax * 0.72, hf.seaLevel + 82);
-  const camY =
-    opts?.elevation !== undefined
-      ? lookY + horizDist * Math.tan((Math.max(-85, Math.min(85, opts.elevation)) * Math.PI) / 180)
-      : lookY + (defaultCamY - lookY) / zoom;
-  const [fx, fy, fz] = [-camX, lookY - camY, -camZ];
-  const fLen = Math.hypot(fx, fy, fz) || 1;
-  const fwd = [fx / fLen, fy / fLen, fz / fLen] as const;
-  const rLen = Math.hypot(-fwd[2], fwd[0]) || 1;
-  return {
-    camX,
-    camY,
-    camZ,
-    fwd,
-    right: [-fwd[2] / rLen, 0, fwd[0] / rLen],
-    sunDir: computeSunDir(product),
-    fogRgb: parseHexRgb(product.source.atmosphere.fogColor),
-    fogDen: Math.max(0, product.source.atmosphere.fogDensity * 1.4) * Math.min(1, zoom),
-  };
-};
-
-const fillSkyGradient = (
-  rgba: Uint8Array,
-  width: number,
-  height: number,
-  fogRgb: readonly [number, number, number],
-): void => {
-  for (let py = 0; py < height; py += 1) {
-    const t = clamp01(py / (height * 0.68));
-    const [r, g, b] = [
-      112 * (1 - t) + fogRgb[0] * t,
-      148 * (1 - t) + fogRgb[1] * t,
-      196 * (1 - t) + fogRgb[2] * t,
-    ];
-    for (let px = 0; px < width; px += 1) setPixel(rgba, width, height, px, py, r, g, b);
-  }
-};
-
-const drawColumnBand = (
-  rgba: Uint8Array,
-  width: number,
-  height: number,
-  px: number,
-  sy: number,
-  yBot: number,
-  rawH: number,
-  stepDrop: number,
-  isWater: boolean,
-  baseRgb: readonly [number, number, number],
-  riserRgb: readonly [number, number, number],
-  topShade: number,
-  fogT: number,
-  fogRgb: readonly [number, number, number],
-): void => {
-  const split = isWater ? yBot : Math.min(yBot, sy + Math.max(1, Math.round(stepDrop * 1.4)));
-  for (let y = sy; y < split; y += 1) {
-    setPixel(
-      rgba,
-      width,
-      height,
-      px,
-      y,
-      baseRgb[0] * topShade * (1 - fogT) + fogRgb[0] * fogT,
-      baseRgb[1] * topShade * (1 - fogT) + fogRgb[1] * fogT,
-      baseRgb[2] * topShade * (1 - fogT) + fogRgb[2] * fogT,
-    );
-  }
-  for (let y = split; y < yBot; y += 1) {
-    const strata = ((y + rawH) & 3) === 0 ? 0.64 : 0.76;
-    setPixel(
-      rgba,
-      width,
-      height,
-      px,
-      y,
-      riserRgb[0] * strata * (1 - fogT) + fogRgb[0] * fogT,
-      riserRgb[1] * strata * (1 - fogT) + fogRgb[1] * fogT,
-      riserRgb[2] * strata * (1 - fogT) + fogRgb[2] * fogT,
-    );
-  }
-};
-
-const samplePerspectiveColumnHit = (
-  product: WorldProduct,
-  cam: PerspectiveCam,
-  wx: number,
-  wz: number,
-  dist: number,
-  fwdHoriz: number,
-  height: number,
-  prevColH: number,
-) => {
-  const hf = product.heightfield;
-  const half = hf.size * 0.5;
-  const gx = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wx + half) / hf.cellSize)));
-  const gz = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wz + half) / hf.cellSize)));
-  const idx = gz * hf.gridSize + gx;
-  const rawH = hf.heights[idx]!;
-  const waterH = hf.waterLevel[idx]!;
-  const isWater = waterH > -1e5 && waterH >= rawH + 0.05;
-  const relY = (isWater ? waterH : rawH) - cam.camY;
-  const along = dist * fwdHoriz;
-  const projFwd = along + relY * cam.fwd[1];
-  if (projFwd <= 1) return null;
-  const projUp = (-along * cam.fwd[1] + relY * fwdHoriz) / (projFwd * 0.85);
-  const sy = Math.max(0, Math.min(height - 1, Math.round((0.5 - projUp * 0.5) * height)));
-  const stepDrop = rawH - prevColH;
-  const biome = WORLD_BIOME_IDS[hf.biomes[idx]!] ?? 'temperate_grass';
-  const baseRgb = isWater
-    ? ([44, 122, 194] as const)
-    : hf.roadMask[idx]! > 0.45
-      ? ([168, 152, 130] as const)
-      : MAP_BIOME_RGB[biome];
-  const nx = hf.normals[idx * 3]!;
-  const ny = hf.normals[idx * 3 + 1]!;
-  const nz = hf.normals[idx * 3 + 2]!;
-  const riserRgb: readonly [number, number, number] =
-    stepDrop >= 2 || ny < 0.78 ? [56, 54, 62] : baseRgb;
-  const sunDot = clamp01(nx * cam.sunDir[0] + ny * cam.sunDir[1] + nz * cam.sunDir[2]);
-  const topShade = isWater ? 0.84 + cam.sunDir[1] * 0.16 : 0.52 + sunDot * 0.58;
-  return { rawH, sy, stepDrop, isWater, baseRgb, riserRgb, topShade };
-};
-
-const slabInterval = (
-  origin: number,
-  dir: number,
-  half: number,
-): readonly [number, number] | null => {
-  if (Math.abs(dir) < 1e-8) return Math.abs(origin) <= half ? [0, Infinity] : null;
-  const a = (-half - origin) / dir;
-  const b = (half - origin) / dir;
-  return [Math.min(a, b), Math.max(a, b)];
-};
-
-const rayWorldRange = (
-  camX: number,
-  camZ: number,
-  dx: number,
-  dz: number,
-  half: number,
-): readonly [number, number] | null => {
-  const sx = slabInterval(camX, dx, half);
-  const sz = slabInterval(camZ, dz, half);
-  if (!sx || !sz) return null;
-  const tStart = Math.max(4, sx[0], sz[0]);
-  const tEnd = Math.min(sx[1], sz[1]);
-  return tStart < tEnd ? [tStart, tEnd] : null;
-};
-
-const castPerspectiveColumn = (
-  product: WorldProduct,
-  cam: PerspectiveCam,
-  rgba: Uint8Array,
-  px: number,
-  width: number,
-  height: number,
-): void => {
-  const hf = product.heightfield;
-  const half = hf.size * 0.5;
-  const u = ((px / (width - 1)) * 2 - 1) * 0.85 * (width / height);
-  const [rayDx, rayDz] = [cam.fwd[0] + cam.right[0] * u, cam.fwd[2] + cam.right[2] * u];
-  const horizLen = Math.hypot(rayDx, rayDz) || 1;
-  const [dirX, dirZ] = [rayDx / horizLen, rayDz / horizLen];
-  const range = rayWorldRange(cam.camX, cam.camZ, dirX, dirZ, half);
-  if (!range) return;
-  const [distStart, distEnd] = range;
-  const step = Math.max(0.45, (distEnd - distStart) / 900);
-  const fwdHoriz = Math.hypot(cam.fwd[0], cam.fwd[2]);
-  let [yBot, prevColH] = [height, hf.oceanFloor];
-  for (let dist = distStart; dist < distEnd && yBot > 0; dist += step) {
-    const wx = cam.camX + dirX * dist;
-    const wz = cam.camZ + dirZ * dist;
-    const hit = samplePerspectiveColumnHit(product, cam, wx, wz, dist, fwdHoriz, height, prevColH);
-    if (!hit) continue;
-    prevColH = hit.rawH;
-    if (hit.sy >= yBot) continue;
-    drawColumnBand(
-      rgba,
-      width,
-      height,
-      px,
-      hit.sy,
-      yBot,
-      hit.rawH,
-      hit.stepDrop,
-      hit.isWater,
-      hit.baseRgb,
-      hit.riserRgb,
-      hit.topShade,
-      1 - Math.exp(-dist * cam.fogDen),
-      cam.fogRgb,
-    );
-    yBot = hit.sy;
-  }
-};
-
-/** Renders a 3D perspective voxel-column view with golden-hour sky, fog, basalt cliffs, and rivers. */
+/** Renders a 3D perspective voxel-column view with true 128x128 PBR atlas sampling. */
 export const renderWorldPerspectivePng = (
   product: WorldProduct,
   width = 640,
   height = 400,
   camera?: WorldCameraOptions,
 ): Uint8Array => {
-  const rgba = new Uint8Array(width * height * 4);
-  const cam = buildCamera(product, camera);
-  if (!camera?.transparent) fillSkyGradient(rgba, width, height, cam.fogRgb);
-  for (let px = 0; px < width; px += 1)
-    castPerspectiveColumn(product, cam, rgba, px, width, height);
-  return encodeCanonicalPng(createCanonicalTextureRaster(width, height, rgba));
+  const hf = product.heightfield;
+  const lookY = hf.seaLevel + (hf.heightMax - hf.seaLevel) * 0.28;
+  const zoom = Math.max(0.1, camera?.zoom ?? 1);
+  const baseHoriz = Math.hypot(-hf.size * 0.44, hf.size * 0.46);
+  const defaultAz = Math.atan2(-hf.size * 0.44, hf.size * 0.46);
+  const az = camera?.azimuth !== undefined ? (camera.azimuth * Math.PI) / 180 : defaultAz;
+  const horizDist = baseHoriz / zoom;
+  const defaultCamY = Math.max(hf.heightMax * 0.72, hf.seaLevel + 82);
+  const camY =
+    camera?.elevation !== undefined
+      ? lookY +
+        horizDist * Math.tan((Math.max(-85, Math.min(85, camera.elevation)) * Math.PI) / 180)
+      : lookY + (defaultCamY - lookY) / zoom;
+  return renderWorldCameraPng(
+    product,
+    [Math.sin(az) * horizDist, camY, Math.cos(az) * horizDist],
+    [0, lookY, 0],
+    width,
+    height,
+    camera,
+  );
 };

@@ -179,6 +179,26 @@ const runTests = (): void => {
     assert.equal(warm2.ok, true);
     assert.equal(warm2.result.bundleHash, buildRes.result.bundleHash);
 
+    const canopyWorldPath = path.join(temp, 'assets/worlds/cloud_sky.ashfox');
+    fs.writeFileSync(
+      canopyWorldPath,
+      `ashfox 1
+world cloud_sky {
+  terrain { size = 64u; chunk_size = 64u; seed = 5; }
+  atmosphere { preset = golden_hour; clouds { altitude = 48; coverage = 0.45; } }
+  region peak { landform = continent; at = (0, 0); radius = 32; elevation = 18; climate = temperate; }
+}`,
+      'utf8',
+    );
+    const canopyRes = runJson('build', canopyWorldPath, '--json', '--no-cache');
+    assert.equal(canopyRes.ok, true);
+    const canopyDir = canopyRes.result.exports[0].directory;
+    const canopyManifest = JSON.parse(
+      fs.readFileSync(path.join(canopyDir, 'cloud_sky.world.json'), 'utf8'),
+    ) as { canopyFile?: string };
+    assert.equal(canopyManifest.canopyFile, 'world_canopy.glb');
+    assert.ok(fs.existsSync(path.join(canopyDir, 'world_canopy.glb')));
+
     const badGifPath = path.join(temp, 'assets/worlds/bad-gif.ashfox');
     fs.writeFileSync(
       badGifPath,
