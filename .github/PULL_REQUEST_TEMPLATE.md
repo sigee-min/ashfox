@@ -6,6 +6,7 @@
 
 - **Changed areas**: <!-- e.g. `packages/engine-core`, `apps/cli`, `docs/` -->
 - **External contracts / compiled outputs**: <!-- Unchanged (`quality:products` ok) / Changed (explain why resealed) -->
+- **Performance & output efficiency**: <!-- Within scope: compile speed, draw calls, material/sampler count, vertex/triangle & collider counts, texture/audio/VRAM footprint (Unchanged / Improved — note metrics & fixes applied) -->
 - **Breaking change**: <!-- None / Yes (`!` in title + `BREAKING CHANGE:` in body) -->
 - **Rollback**: <!-- Safe to revert squash commit / Notes if migration or reseal needed -->
 
@@ -23,3 +24,6 @@
 - [ ] Stateful paths (success, cancellation, stale revision, invalid input, exception) terminate cleanly.
 - [ ] User-visible behavior, CLI contracts, and docs/translations stay aligned.
 - [ ] No generated output (`dist/`, local `.ashfox/`), unrelated work, or secrets included.
+- [ ] Compile speed & hot-path efficiency checked and fixed within touched scope (no avoidable O(N^2) passes, redundant rasterization/re-encoding, or unnecessary allocations).
+- [ ] Compiled output efficiency audited and fixed within touched scope (draw calls, material/sampler deduplication, vertex/triangle & collider budgets, texture/audio/VRAM footprint, and zero runtime leaks).
+- [ ] Clean code, Clean Architecture, and SRP verified within touched scope (single responsibility per module/function, strict layer/dependency boundaries with pure core isolated from I/O, clear naming, and no duplicated logic or god-files).
