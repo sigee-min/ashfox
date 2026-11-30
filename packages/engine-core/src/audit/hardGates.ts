@@ -7,6 +7,7 @@ import type { AuditSceneGeometry } from './geometry';
 import type { AuditRasterStats } from './rasterStats';
 import { findOverhangingExpressionPlanes } from './anatomy';
 import { findBuriedCubes, findFloatingComponents } from './silhouette';
+import { evaluateFpsRigGates } from './fpsRig';
 import { evaluateVehicleCabinGates } from './vehicleCabin';
 import { evaluateHandheldGripGate } from './weaponGrip';
 
@@ -282,6 +283,7 @@ export const evaluateHardGates = (
   return [
     ...spatialGates(scene),
     evaluateHandheldGripGate(model, scene, rawTelemetry),
+    ...evaluateFpsRigGates(model, scene),
     ...evaluateVehicleCabinGates(model, scene, rawTelemetry),
     {
       id: 'texture_coverage_complete',
