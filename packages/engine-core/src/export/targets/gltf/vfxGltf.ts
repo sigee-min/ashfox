@@ -21,10 +21,12 @@ import {
   type VfxGlbState,
   addAnimatedChannel,
   addStaticElementMesh,
+  addUnsignedByteVec4Accessor,
   addUnlitMaterial,
   createVfxGlbState,
   uploadTextureImage,
 } from './vfxState';
+import { type VfxSkinCopy, emitVfxSkinnedChunks, weldVfxPositions } from './vfxSkin';
 
 const createAlphaMaterialResolver = (
   state: VfxGlbState,
@@ -47,6 +49,46 @@ const createAlphaMaterialResolver = (
   };
 };
 
+/** Per-frame flat vertex alpha (COLOR_0) so every frame of an element shares one material. */
+const createVertexAlphaResolver = (
+  state: VfxGlbState,
+  vertexCount: number,
+): ((alpha: number) => number) => {
+  const cache = new Map<number, number>();
+  return (alpha: number): number => {
+    const byte = Math.round(clampUnit(alpha) * 255);
+    const existing = cache.get(byte);
+    if (existing !== undefined) return existing;
+    const values = new Array<number>(vertexCount * 4).fill(255);
+    for (let i = 3; i < values.length; i += 4) values[i] = byte;
+    const accessor = addUnsignedByteVec4Accessor(state.writer, values, true);
+    cache.set(byte, accessor);
+    return accessor;
+  };
+};
+
+/**
+ * Bakes each dissolve frame's life-curve alpha into its atlas cell so every frame shares one
+ * material and selects its cell (and opacity) purely through its UV-cell transform.
+ */
+const bakeDissolveFrameAlpha = (el: CompiledVfxElement): Uint8Array => {
+  const atlas = el.dissolveAtlas!;
+  const rgba = new Uint8Array(atlas.rgba);
+  for (let f = 0; f < atlas.frameCount; f += 1) {
+    const alpha = clampUnit(evalScalarLifeCurve(el.alphaCurve, (f + 0.5) / atlas.frameCount));
+    if (alpha >= 0.9999) continue;
+    const x0 = (f % atlas.columns) * atlas.cellWidth;
+    const y0 = Math.floor(f / atlas.columns) * atlas.cellHeight;
+    for (let y = y0; y < y0 + atlas.cellHeight; y += 1) {
+      for (let x = x0; x < x0 + atlas.cellWidth; x += 1) {
+        const a = (y * atlas.atlasWidth + x) * 4 + 3;
+        rgba[a] = Math.round(rgba[a]! * alpha);
+      }
+    }
+  }
+  return rgba;
+};
+
 const emitStepChildren = (
   state: VfxGlbState,
   anim: GltfAnimation,
@@ -56,12 +98,16 @@ const emitStepChildren = (
   posAcc: number,
   normAcc: number,
   indices: number,
-  buildStep: (stepIndex: number) => { readonly uvAcc: number; readonly matIndex: number },
+  buildStep: (stepIndex: number) => {
+    readonly uvAcc: number;
+    readonly matIndex: number;
+    readonly colorAcc?: number;
+  },
 ): readonly number[] => {
   const span = Math.max(0.01, el.endTime - el.startTime);
   const children: number[] = [];
   for (let f = 0; f < count; f += 1) {
-    const { uvAcc, matIndex } = buildStep(f);
+    const { uvAcc, matIndex, colorAcc } = buildStep(f);
     const meshIndex = addStaticElementMesh(
       state,
       `${el.id}_f${f}`,
@@ -70,6 +116,7 @@ const emitStepChildren = (
       uvAcc,
       indices,
       matIndex,
+      colorAcc,
     );
     const childIndex = state.nodes.length;
     state.nodes.push({
@@ -159,12 +206,17 @@ const emitElementBody = (
   const count = el.dissolveAtlas
     ? el.dissolveAtlas.frameCount
     : Math.max(4, Math.min(8, el.alphaCurve.length * 2 + 2));
+  const sharedMat = getAlphaMat(1);
+  const getAlphaColors = createVertexAlphaResolver(state, el.mesh.positions.length / 3);
   node.children = [
     ...emitStepChildren(state, anim, el, duration, count, posAcc, normAcc, indices, (f) => ({
       uvAcc: el.dissolveAtlas
         ? state.writer.addFloatAccessor(computeDissolveCellUvs(el, f), 2, false, 34962)
         : uvAcc!,
-      matIndex: getAlphaMat(evalScalarLifeCurve(el.alphaCurve, (f + 0.5) / count)),
+      matIndex: sharedMat,
+      ...(el.dissolveAtlas
+        ? {}
+        : { colorAcc: getAlphaColors(evalScalarLifeCurve(el.alphaCurve, (f + 0.5) / count)) }),
     })),
   ];
 };
@@ -177,7 +229,7 @@ const emitElement = (
 ): void => {
   const texW = el.dissolveAtlas ? el.dissolveAtlas.atlasWidth : el.texture.width;
   const texH = el.dissolveAtlas ? el.dissolveAtlas.atlasHeight : el.texture.height;
-  const rgba = el.dissolveAtlas ? el.dissolveAtlas.rgba : el.texture.rgba;
+  const rgba = el.dissolveAtlas ? bakeDissolveFrameAlpha(el) : el.texture.rgba;
   const imageIndex = uploadTextureImage(state, `vfx_${el.id}`, texW, texH, rgba);
   const getAlphaMat = createAlphaMaterialResolver(state, el, imageIndex);
   const accessors = state.writer.addInterleavedVertexAccessors(
@@ -219,130 +271,135 @@ const emitElement = (
   }
 };
 
-const emitBurstStageChildren = (
+const emitBurstStageJoints = (
   state: VfxGlbState,
   anim: GltfAnimation,
   burstId: string,
   track: VfxParticleTrack,
-  stageMeshes: readonly number[],
+  stageCount: number,
 ): readonly number[] => {
-  const count = stageMeshes.length;
   const life = Math.max(1e-4, track.deathTime - track.birthTime);
-  const children: number[] = [];
-  for (let k = 0; k < count; k += 1) {
+  const joints: number[] = [];
+  for (let k = 0; k < stageCount; k += 1) {
     const cNode = state.nodes.length;
     state.nodes.push({
       name: `burst_${burstId}_${track.particleIndex}_c${k}`,
-      mesh: stageMeshes[k]!,
       scale: k === 0 ? [1, 1, 1] : [0, 0, 0],
     });
-    children.push(cNode);
-    const tStart = Number((track.birthTime + (k / count) * life).toFixed(2));
-    const tEnd = Number((track.birthTime + ((k + 1) / count) * life).toFixed(2));
-    const times = k === 0 ? [0, tEnd] : k === count - 1 ? [0, tStart] : [0, tStart, tEnd];
+    joints.push(cNode);
+    const tStart = Number((track.birthTime + (k / stageCount) * life).toFixed(2));
+    const tEnd = Number((track.birthTime + ((k + 1) / stageCount) * life).toFixed(2));
+    const last = stageCount - 1;
+    const times = k === 0 ? [0, tEnd] : k === last ? [0, tStart] : [0, tStart, tEnd];
     const vals =
-      k === 0
-        ? [1, 1, 1, 0, 0, 0]
-        : k === count - 1
-          ? [0, 0, 0, 1, 1, 1]
-          : [0, 0, 0, 1, 1, 1, 0, 0, 0];
+      k === 0 ? [1, 1, 1, 0, 0, 0] : k === last ? [0, 0, 0, 1, 1, 1] : [0, 0, 0, 1, 1, 1, 0, 0, 0];
     addAnimatedChannel(state, anim, cNode, 'scale', times, vals, 3, 'STEP');
   }
-  return children;
+  return joints;
 };
 
-const emitParticleNode = (
+const emitParticleTrackChannels = (
   state: VfxGlbState,
   anim: GltfAnimation,
-  burstId: string,
+  pNode: number,
   track: VfxParticleTrack,
-  stageMeshes: readonly number[],
-): number => {
-  const pNode = state.nodes.length;
-  const children =
-    stageMeshes.length > 1 ? emitBurstStageChildren(state, anim, burstId, track, stageMeshes) : [];
-  state.nodes.push({
-    name: `burst_${burstId}_${track.particleIndex}`,
-    ...(stageMeshes.length === 1 ? { mesh: stageMeshes[0]! } : { children: [...children] }),
-    scale: [0, 0, 0],
-  });
+): void => {
   const posVals = track.position.values.flatMap((v) => [
     v[0] * UNIT_SCALE,
     v[1] * UNIT_SCALE,
     v[2] * UNIT_SCALE,
   ]);
-  const rotVals = track.rotation.values.flatMap((q) => [...q]);
-  const sclVals = track.scale.values.flatMap((s) => [...s]);
+  const { position, rotation, scale } = track;
   addAnimatedChannel(
     state,
     anim,
     pNode,
     'translation',
-    track.position.times,
+    position.times,
     posVals,
     3,
-    track.position.interpolation,
+    position.interpolation,
   );
+  const rotVals = rotation.values.flatMap((q) => [...q]);
   addAnimatedChannel(
     state,
     anim,
     pNode,
     'rotation',
-    track.rotation.times,
+    rotation.times,
     rotVals,
     4,
-    track.rotation.interpolation,
+    rotation.interpolation,
   );
-  addAnimatedChannel(
-    state,
-    anim,
-    pNode,
-    'scale',
-    track.scale.times,
-    sclVals,
-    3,
-    track.scale.interpolation,
-  );
-  return pNode;
+  const sclVals = scale.values.flatMap((s) => [...s]);
+  addAnimatedChannel(state, anim, pNode, 'scale', scale.times, sclVals, 3, scale.interpolation);
 };
 
+/**
+ * Emits one particle joint (animated T/R/S) plus one STEP-switched child joint per color stage.
+ * Returns the joints that skinned copies bind to, in stage order.
+ */
+const emitParticleJoints = (
+  state: VfxGlbState,
+  anim: GltfAnimation,
+  burstId: string,
+  track: VfxParticleTrack,
+  stageCount: number,
+): { readonly node: number; readonly bound: readonly number[] } => {
+  const pNode = state.nodes.length;
+  const particle: GltfNode = { name: `burst_${burstId}_${track.particleIndex}`, scale: [0, 0, 0] };
+  state.nodes.push(particle);
+  const stages =
+    stageCount > 1 ? emitBurstStageJoints(state, anim, burstId, track, stageCount) : [];
+  if (stages.length > 0) particle.children = [...stages];
+  emitParticleTrackChannels(state, anim, pNode, track);
+  return { node: pNode, bound: stages.length > 0 ? stages : [pNode] };
+};
+
+const stageRgba = (burst: VfxBakedBurst): readonly (readonly [number, number, number, number])[] =>
+  selectStageColorIndices(burst.paletteColors.length).map((colorIdx) => {
+    const rgb = parseSurfaceColor(burst.paletteColors[colorIdx] ?? '#ffffff');
+    return [Math.round(rgb.r), Math.round(rgb.g), Math.round(rgb.b), 255] as const;
+  });
+
+/**
+ * Collapses a particle burst into chunked rigid skinned meshes: one joint per particle (plus one
+ * child joint per color stage) and one draw call per chunk of at most 64 joints, sharing a single
+ * unlit material whose stage tint lives in COLOR_0.
+ */
 const emitParticleBurst = (state: VfxGlbState, anim: GltfAnimation, burst: VfxBakedBurst): void => {
   if (burst.tracks.length === 0) return;
-  const accessors = state.writer.addInterleavedVertexAccessors(
-    burst.sharedMesh.positions.map((v) => v * UNIT_SCALE),
-    burst.sharedMesh.normals,
-  );
-  const idxAccessor = state.writer.addIndexAccessor(burst.sharedMesh.indices);
-  const stageMeshes = selectStageColorIndices(burst.paletteColors.length).map((colorIdx, k) => {
-    const rgb = parseSurfaceColor(burst.paletteColors[colorIdx] ?? '#ffffff');
-    const matIndex = addUnlitMaterial(
-      state,
-      `vfx_burst_${burst.id}_c${k}`,
-      undefined,
-      burst.blendMode,
-      true,
-      [rgb.r / 255, rgb.g / 255, rgb.b / 255, 1],
-    );
-    return addStaticElementMesh(
-      state,
-      `burst_${burst.id}_c${k}`,
-      accessors.position,
-      accessors.normal,
-      undefined,
-      idxAccessor,
-      matIndex,
-    );
-  });
-  const particleNodes = burst.tracks.map((track) =>
-    emitParticleNode(state, anim, burst.id, track, stageMeshes),
-  );
+  const colors = stageRgba(burst);
   const burstRoot = state.nodes.length;
-  state.nodes.push({
+  const rootNode: GltfNode = {
     name: `vfx_burst_${burst.id}`,
-    children: particleNodes,
     extras: { ashfoxId: burst.id, ashfoxKind: 'vfx_burst' },
-  });
+  };
+  state.nodes.push(rootNode);
   state.rootNodes.push(burstRoot);
+  const particleNodes: number[] = [];
+  const copies: VfxSkinCopy[] = [];
+  for (const track of burst.tracks) {
+    const joints = emitParticleJoints(state, anim, burst.id, track, colors.length);
+    particleNodes.push(joints.node);
+    joints.bound.forEach((joint, k) => copies.push({ joint, rgba: colors[k]! }));
+  }
+  rootNode.children = particleNodes;
+  const material = addUnlitMaterial(
+    state,
+    `vfx_burst_${burst.id}`,
+    undefined,
+    burst.blendMode,
+    true,
+  );
+  const welded = weldVfxPositions(burst.sharedMesh.positions, burst.sharedMesh.indices, UNIT_SCALE);
+  emitVfxSkinnedChunks(state, welded, copies, {
+    name: `burst_${burst.id}`,
+    ownerId: burst.id,
+    material,
+    skeleton: burstRoot,
+    groupSize: colors.length,
+  });
 };
 
 export const emitVfxGlb = (compiled: CompiledVfx): Uint8Array => {
@@ -384,6 +441,7 @@ export const emitVfxGlb = (compiled: CompiledVfx): Uint8Array => {
         }
       : {}),
     ...(state.materials.length > 0 ? { materials: state.materials } : {}),
+    ...(state.skins.length > 0 ? { skins: state.skins } : {}),
     ...(state.animations.length > 0 ? { animations: state.animations } : {}),
   };
   return buildGlb(gltf, binary);

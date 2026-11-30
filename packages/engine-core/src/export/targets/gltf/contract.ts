@@ -115,7 +115,8 @@ export interface GltfNodeExtras {
     | 'cylinder'
     | 'locator'
     | 'vfx_element'
-    | 'vfx_burst';
+    | 'vfx_burst'
+    | 'vfx_burst_skin';
   visible?: boolean;
   ashfoxTags?: string[];
   ashfoxCanonicalFrame?: BoneNode['canonicalFrame'];
