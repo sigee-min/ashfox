@@ -354,4 +354,57 @@ module firearm {
     cue 0.22s sound "shell_insert" at mag_well;
     cue 0.48s sound "pump_back" at bolt_handle;
   }
+
+  export motion reload_sidearm for fps.FpsArmsRig {
+    duration = 1.45s; fps = 30; loop = once; rest_relative = true;
+    track arm_r.position {
+      key 0s = (0u, 0u, 0u) ease_in_out;
+      key 0.20s = (-0.4u, 0.5u, 0.6u) ease_in_out;
+      key 0.82s = (-0.4u, 0.5u, 0.6u) ease_in_out;
+      key 0.88s = (-0.4u, 1.0u, 0.6u) ease_out;
+      key 1.22s = (-0.2u, 0.3u, 0.3u) ease_in_out;
+      key 1.45s = (0u, 0u, 0u) smooth;
+    }
+    track weapon_mount.rotation {
+      key 0s = (0deg, 0deg, 0deg) ease_in_out;
+      key 0.20s = (-8deg, 12deg, -16deg) ease_in_out;
+      key 0.82s = (-8deg, 12deg, -16deg) ease_in_out;
+      key 0.88s = (-5deg, 10deg, -14deg) ease_out;
+      key 1.22s = (-4deg, 8deg, -10deg) ease_in_out;
+      key 1.45s = (0deg, 0deg, 0deg) smooth;
+    }
+    track arm_l.position {
+      key 0s = (0u, 0u, 0u) ease_in_out;
+      key 0.20s = (0.4u, -2.5u, 8.2u) ease_in_out;
+      key 0.50s = (0.4u, -8.5u, 8.2u) ease_in;
+      key 0.82s = (0.4u, -2.2u, 8.2u) ease_out;
+      key 1.00s = (1.2u, 2.4u, 5.2u) ease_in_out;
+      key 1.12s = (1.2u, 2.4u, 7.8u) ease_out;
+      key 1.22s = (1.0u, 1.8u, 5.2u) ease_out;
+      key 1.45s = (0u, 0u, 0u) smooth;
+    }
+    track hand_l.rotation {
+      key 0s = (0deg, 0deg, 0deg) ease_in_out;
+      key 0.20s = (0deg, 0deg, 14deg) ease_in_out;
+      key 0.82s = (0deg, 0deg, 14deg) ease_in_out;
+      key 1.00s = (-6deg, 0deg, -10deg) ease_in_out;
+      key 1.22s = (0deg, 0deg, 0deg) ease_out;
+      key 1.45s = (0deg, 0deg, 0deg) smooth;
+    }
+    track mag.position {
+      key 0s = (0u, 0u, 0u) linear;
+      key 0.20s = (0u, 0u, 0u) ease_in;
+      key 0.50s = (0u, -6.5u, 0u) ease_in_out;
+      key 0.82s = (0u, 0u, 0u) ease_out;
+    }
+    track bolt.position {
+      key 0s = (0u, 0u, 0u) linear;
+      key 1.00s = (0u, 0u, 0u) ease_in;
+      key 1.12s = (0u, 0u, 2.6u) ease_out;
+      key 1.22s = (0u, 0u, 0u) snap;
+    }
+    cue 0.20s sound "mag_out" at mag_well;
+    cue 0.80s sound "mag_in" at mag_well;
+    cue 1.04s sound "bolt_rack" at bolt_handle;
+  }
 }

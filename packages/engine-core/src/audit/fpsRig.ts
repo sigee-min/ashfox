@@ -1,3 +1,5 @@
+import { conjugateQuat } from '../animation/quat';
+import { sub3 } from '../math/vec3';
 import type { CompiledModel } from '../model/compiled';
 import type { Vec3 } from '../model/identity';
 import type { AnimationClip } from '../model/motion';
@@ -8,15 +10,23 @@ import {
   buildChannelLookup,
   collectClipSampleTimes,
   poseBonesAt,
+  rotateVec,
   transformObb,
   type PosedTransform,
 } from './poseObb';
+
+const IDENTITY_POSE: PosedTransform = {
+  pos: [0, 0, 0],
+  quat: [0, 0, 0, 1],
+  scale: [1, 1, 1],
+};
 
 const FOREPART_RE = /(?:^|[/_])(?:foregrip|vertical_grip|handguard|shroud|forend_pump)(?:$|[/_])/i;
 const UTILITY_CLIP_RE =
   /(?:crawl|incap|revive|triage|heal|climb|swim|fall|collapse|death|die|sleep)/i;
 const COUPLED_FPS_CLIP_RE = /^(?:idle_ready|ads_aim|fire_recoil|melee_bash)$/i;
-const BOLT_CLIP_RE = /(?:fire_recoil|reload_mag|shotgun_pump|reload_shotgun_shell)/i;
+const RELOAD_MAG_CLIP_RE = /reload_(?:mag|sidearm)/i;
+const BOLT_CLIP_RE = /(?:fire_recoil|reload_mag|reload_sidearm|shotgun_pump|reload_shotgun_shell)/i;
 
 const skipGate = (id: AuditGateId, message: string, fix: string): AuditGateResult => ({
   id,
@@ -105,6 +115,16 @@ const checkTwoHandedClip = (
   return null;
 };
 
+const checkTwoHandedRest = (
+  leftArmObbs: readonly AuditObb[],
+  foreObbs: readonly AuditObb[],
+): readonly string[] => {
+  const dist = minSetDistance(leftArmObbs, foreObbs);
+  return dist > 2.4
+    ? [`rest: left_arm is ${dist.toFixed(2)}u from firearm foregrip/handguard (max 2.40u).`]
+    : [];
+};
+
 const evaluateTwoHandedFirearmGate = (
   model: CompiledModel,
   scene: AuditSceneGeometry,
@@ -138,15 +158,19 @@ const evaluateTwoHandedFirearmGate = (
     };
   }
   const clips = Object.values(model.animations).filter((c) => !UTILITY_CLIP_RE.test(c.name));
-  const issues = clips
-    .map((clip) => checkTwoHandedClip(model, clip, leftArmObbs, foreObbs, restWorld))
-    .filter((msg): msg is string => msg !== null);
+  const issues =
+    clips.length === 0
+      ? checkTwoHandedRest(leftArmObbs, foreObbs)
+      : clips
+          .map((clip) => checkTwoHandedClip(model, clip, leftArmObbs, foreObbs, restWorld))
+          .filter((msg): msg is string => msg !== null);
+  const scopeLabel = clips.length === 0 ? 'in rest pose' : `across ${clips.length} clip(s)`;
   return {
     id: 'two_handed_firearm_grip',
     passed: issues.length === 0,
     message:
       issues.length === 0
-        ? `Support hand stays within reach of firearm foregrip across ${clips.length} clip(s).`
+        ? `Support hand stays within reach of firearm foregrip ${scopeLabel}.`
         : issues[0]!,
     targets: issues.slice(0, 6),
     fix,
@@ -159,8 +183,8 @@ const checkFpsSubparts = (
   boltObbs: readonly AuditObb[],
 ): readonly string[] => {
   const issues: string[] = [];
-  if (clips.some((c) => /reload_mag/i.test(c.name)) && magObbs.length === 0) {
-    issues.push('reload_mag clip present but mag joint has no visible solid geometry.');
+  if (clips.some((c) => RELOAD_MAG_CLIP_RE.test(c.name)) && magObbs.length === 0) {
+    issues.push('reload clip present but mag joint has no visible solid geometry.');
   }
   if (clips.some((c) => BOLT_CLIP_RE.test(c.name)) && boltObbs.length === 0) {
     issues.push('Firearm cycling clip present but bolt joint has no visible solid geometry.');
@@ -184,6 +208,20 @@ interface ReloadMetrics {
   minBoltHandDist: number;
 }
 
+const posInWeaponFrame = (
+  pose: PosedTransform | undefined,
+  weaponPose: PosedTransform | undefined,
+): Vec3 => {
+  const child = pose ?? IDENTITY_POSE;
+  const parent = weaponPose ?? IDENTITY_POSE;
+  const local = rotateVec(conjugateQuat(parent.quat), sub3(child.pos, parent.pos));
+  return [
+    Math.abs(parent.scale[0]) > 1e-6 ? local[0] / parent.scale[0] : local[0],
+    Math.abs(parent.scale[1]) > 1e-6 ? local[1] / parent.scale[1] : local[1],
+    Math.abs(parent.scale[2]) > 1e-6 ? local[2] / parent.scale[2] : local[2],
+  ];
+};
+
 const sampleReloadMetrics = (
   model: CompiledModel,
   clip: AnimationClip,
@@ -193,8 +231,9 @@ const sampleReloadMetrics = (
   restWorld: ReadonlyMap<string, PosedTransform>,
 ): ReloadMetrics => {
   const chMap = buildChannelLookup(clip);
-  const magRest = restWorld.get('mag')?.pos ?? [0, 0, 0];
-  const boltRest = restWorld.get('bolt')?.pos ?? [0, 0, 0];
+  const wpnRest = restWorld.get('weapon_mount');
+  const magRestInWpn = posInWeaponFrame(restWorld.get('mag'), wpnRest);
+  const boltRestInWpn = posInWeaponFrame(restWorld.get('bolt'), wpnRest);
   const m: ReloadMetrics = {
     maxMagShift: 0,
     maxBoltShift: 0,
@@ -203,8 +242,9 @@ const sampleReloadMetrics = (
   };
   for (const t of collectClipSampleTimes(clip, 16)) {
     const posed = poseBonesAt(model.scene.nodes, chMap, t);
-    const magShift = vecDist(posed.get('mag')?.pos ?? magRest, magRest);
-    const boltShift = vecDist(posed.get('bolt')?.pos ?? boltRest, boltRest);
+    const wpnPosed = posed.get('weapon_mount') ?? wpnRest;
+    const magShift = vecDist(posInWeaponFrame(posed.get('mag'), wpnPosed), magRestInWpn);
+    const boltShift = vecDist(posInWeaponFrame(posed.get('bolt'), wpnPosed), boltRestInWpn);
     m.maxMagShift = Math.max(m.maxMagShift, magShift);
     m.maxBoltShift = Math.max(m.maxBoltShift, boltShift);
     const hl = poseObbs(handLObbs, restWorld, posed);
@@ -232,7 +272,7 @@ const checkReloadChoreography = (
   boltObbs: readonly AuditObb[],
   restWorld: ReadonlyMap<string, PosedTransform>,
 ): readonly string[] => {
-  const clip = clips.find((c) => /reload_mag/i.test(c.name));
+  const clip = clips.find((c) => RELOAD_MAG_CLIP_RE.test(c.name));
   if (!clip || handLObbs.length === 0 || magObbs.length === 0 || boltObbs.length === 0) return [];
   const issues: string[] = [];
   const stepIssue = checkReloadMagStepFree(clip);

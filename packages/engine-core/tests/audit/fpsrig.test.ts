@@ -62,7 +62,10 @@ const compileAndAudit = (source: string, entryName = 'main', fileName = 'main.as
   assert.equal(res.ok, true, res.ok ? '' : JSON.stringify(res.diagnostics));
   const product = res.products[0];
   assert.equal(product?.kind, 'model');
-  return evaluateAssetQuality({ model: product.model, telemetry: product.telemetry });
+  return evaluateAssetQuality({
+    model: product.model,
+    telemetry: product.telemetry,
+  });
 };
 
 const armsSurface = `
@@ -305,7 +308,7 @@ const swapCases: readonly [string, string][] = [
         chart mag box { fill = dark; pattern border { paint = brass; width = 1px; edges = top; } }
       }
     }
-    motions = [fm.idle_ready, fm.ads_aim, fm.fire_recoil, fm.reload_mag, fm.weapon_draw];
+    motions = [fm.idle_ready, fm.ads_aim, fm.fire_recoil, fm.reload_sidearm, fm.weapon_draw];
     use fk.Sidearm as wpn { skin = wpn_skin; }
     use fk.SidearmMag as mag { skin = wpn_skin; }
     use fk.SidearmSlide as slide { skin = wpn_skin; }
@@ -359,5 +362,48 @@ ${coopImport}  ${armsSurface}
   assert.equal(failed.length, 0, `${label} swap failed gates: ${JSON.stringify(failed)}`);
   assert.equal(rep.passed, true, `${label} swap audit failed score=${rep.score}`);
 }
+
+// 7. Static third-person biped without stance clips still checks rest-pose left_arm reach
+const staticBiped = fs
+  .readFileSync(path.join(repoRoot, 'showcase/assets/models/coop_medic.ashfox'), 'utf8')
+  .replace('  import "std/model/motion/firearm" as fm;\n', '')
+  .replace('  import "std/model/motion/survivor_coop" as coop;\n', '')
+  .replace(/  motion field_triage[\s\S]*?sound "medkit_zip" at torso;\n  \}\n/, '')
+  .replace(
+    '  motions = [fm.biped_rifle_idle, fm.biped_rifle_walk, fm.biped_rifle_aim, coop.incap_crawl, coop.revive_help, field_triage];\n',
+    '',
+  );
+const staticBipedRep = compileAndAudit(staticBiped, 'coop_medic', 'coop_medic.ashfox');
+assert.equal(
+  staticBipedRep.hardGates.find((g) => g.id === 'two_handed_firearm_grip')?.passed,
+  false,
+);
+
+// 8. Moving camera_root without receiver-relative mag/bolt travel must fail fps_rig_choreography
+const spoofedReloadFps = `ashfox 1
+model main {
+  import "std/model/rig/fps_arms" as fps;
+  import "std/model/weapon/firearm_kit" as fk;
+  ${armsSurface}
+  ${rifleSurface}
+  motion reload_mag for fps.FpsArmsRig {
+    duration = 1.0s; fps = 30; loop = once; rest_relative = true;
+    track camera_root.position { key 0s = (0u, 10u, 0u) linear; key 1.0s = (0u, 10u, 0u) linear; }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = fps.FpsArmsSkeleton;
+  motions = [reload_mag];
+  use fps.FpsArmsBody as arms { skeleton = fps.FpsArmsRig; skin = arms_skin; }
+  use fk.AssaultRifle as rifle { skin = wpn_skin; }
+  use fk.RifleMag as mag { skin = wpn_skin; }
+  use fk.RifleBolt as bolt { skin = wpn_skin; }
+  connect arms.weapon_socket -> rifle.mount;
+  connect arms.mag_socket -> mag.mount;
+  connect arms.bolt_socket -> bolt.mount;
+}`;
+assert.equal(
+  compileAndAudit(spoofedReloadFps).hardGates.find((g) => g.id === 'fps_rig_choreography')?.passed,
+  false,
+);
 
 console.log('fpsRig two-handed grip, choreography, and 4-weapon hot-swap audit tests passed');

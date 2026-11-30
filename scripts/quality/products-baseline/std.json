@@ -7,7 +7,7 @@
     {
       "input": "library/std",
       "ok": true,
-      "sourceHash": "4d360aef0d2e6a4f498260c9ef730a11bf8be8ca6522f6e77157df8f8102bb1c",
+      "sourceHash": "5639c4ca1634e5d3b445014d2cc419b95d6e2b5cbfafcee6ce1a146da971dc4c",
       "modules": [
         {
           "path": "library/std/core/hook/combat.ashfox",
@@ -767,7 +767,7 @@
         {
           "path": "library/std/model/motion/firearm.ashfox",
           "specifier": "std/model/motion/firearm",
-          "sha256": "ef6c9494a9c30706a04f39a340c483bb7d3305e030135bfd95723d73b7fd0555",
+          "sha256": "3d8f1951ebd836252bd500222b2e1b5a1ea177862dcf3b60fa02c0150d37e611",
           "exports": [
             "ads_aim",
             "biped_rifle_aim",
@@ -778,6 +778,7 @@
             "melee_bash",
             "reload_mag",
             "reload_shotgun_shell",
+            "reload_sidearm",
             "weapon_draw",
             "weapon_holster",
             "weapon_swap"
