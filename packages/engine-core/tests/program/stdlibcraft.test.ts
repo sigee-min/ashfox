@@ -125,3 +125,12 @@ for (const [spec, sock, surf, comp, boxes, flats] of anatomyCases) {
     `ashfox 1\nmodel a {\n  import "std/model/rig/slime" as r;\n  import "${spec}" as an;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = r.SlimeSkeleton;\n  surface contract BS { chart b box { coverage = opaque; } material = double; }\n  surface bs: BS { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart b box { fill = tone; } } }\n  surface ws: an.${surf} { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = ${flats.length ? 0 : 255}; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${chartBlocks} } }\n  component C {\n    requires rig s: r.SlimeRig; requires surface u: BS; provides socket m: an.${sock} capacity = one;\n    bind bone root to s.root; bind bone body to s.body;\n    bind socket m to bone body { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }\n    geometry { bone root { bone body { cube b { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = u.b; } } } }\n  }\n  use C as c { s = r.SlimeRig; u = bs; };\n  use an.${comp} as part { skin = ws; };\n  connect c.m -> part.mount;\n}`,
   );
 }
+
+for (const comp of ['CanineBody', 'FelineBody', 'EquineBody', 'HeavyQuadBody'] as const) {
+  assertOk(
+    `std/model/anatomy/quadruped_body#${comp}`,
+    'qb',
+    'models/qb.ashfox',
+    `ashfox 1\nmodel qb {\n  import "std/model/rig/quadruped" as quad;\n  import "std/model/anatomy/quadruped_body" as body;\n  settings { density = 16; forward = north; profile = creature; }\n  skeleton = quad.QuadrupedSkeleton;\n  use body.${comp} as part { skeleton = quad.QuadrupedRig; skin = body.wolf_coat; }\n}`,
+  );
+}

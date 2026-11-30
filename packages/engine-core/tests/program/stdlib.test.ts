@@ -39,7 +39,7 @@ const walkStdDisk = (
 };
 
 const virtualLibs = walkStdDisk(STD_DIR);
-assert.equal(virtualLibs.size, 191, `Expected 191 stdlib modules, got ${virtualLibs.size}`);
+assert.equal(virtualLibs.size, 193, `Expected 193 stdlib modules, got ${virtualLibs.size}`);
 
 // 1. Validate canonical specifiers, pure ashfox 1 headers, zero version suffixes, and "std/*" internal imports.
 for (const [spec, source] of virtualLibs) {
@@ -63,7 +63,7 @@ assert.equal(
 );
 
 // 2. Catalog & resolver APIs.
-assert.equal(listVirtualLibraries(virtualLibs).length, 191);
+assert.equal(listVirtualLibraries(virtualLibs).length, 193);
 assert.equal(filterVirtualLibraries(virtualLibs, 'vfx').length, 38);
 assert.equal(filterVirtualLibraries(virtualLibs, 'sound/combat').length, 3);
 assert.ok(
@@ -206,7 +206,7 @@ const rigCases: readonly [string, string, string, readonly string[]][] = [
     'std/model/rig/quadruped',
     'QuadrupedRig',
     'QuadrupedSkeleton',
-    'root body neck head tail front_left_leg front_right_leg back_left_leg back_right_leg'.split(
+    'root pelvis spine chest neck head jaw ear_l ear_r tail_base tail_mid tail_tip front_left_upper front_left_lower front_left_paw front_right_upper front_right_lower front_right_paw back_left_thigh back_left_hock back_left_paw back_right_thigh back_right_hock back_right_paw'.split(
       ' ',
     ),
   ],

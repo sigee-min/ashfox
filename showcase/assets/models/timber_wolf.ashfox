@@ -1,0 +1,34 @@
+ashfox 1
+model timber_wolf {
+  import "std/model/rig/quadruped" as quad;
+  import "std/model/anatomy/quadruped_body" as body;
+  import "std/model/motion/idle" as idle_kit;
+  import "std/model/motion/locomotion" as loco;
+  import "std/model/motion/quadruped" as quad_anim;
+  import "std/core/hook/world" as world_hook;
+  import "std/core/hook/combat" as combat_hook;
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = quad.QuadrupedSkeleton;
+  motions = [
+    idle_kit.quad_idle,
+    quad_anim.quad_walk,
+    loco.quad_trot,
+    loco.quad_run,
+    quad_anim.quad_gallop,
+    quad_anim.quad_sniff,
+    quad_anim.quad_sit,
+    quad_anim.quad_rest,
+    quad_anim.quad_pounce,
+    quad_anim.quad_bite,
+    quad_anim.quad_hit_flinch,
+    quad_anim.quad_death
+  ];
+  use body.CanineBody(body_scale = 1.05, muzzle_len = 1.12, ear_height = 1.0, tail_fluff = 1.0) as wolf {
+    skeleton = quad.QuadrupedRig;
+    skin = body.wolf_coat;
+  }
+
+  anchor wolf_spawn : world_hook.SpawnPoint { bone = root; kind = creature; radius = 8.0; tag = "timber_wolf"; }
+  cue wolf_bite : combat_hook.HitboxArc { clip = quad_bite; at = 0.25s..0.45s; arc_deg = 90deg; reach = 12u; damage = 18; damage_type = pierce; }
+}

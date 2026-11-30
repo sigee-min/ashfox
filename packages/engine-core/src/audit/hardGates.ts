@@ -6,6 +6,7 @@ import type { CraftFloorReport } from './craftFloor';
 import type { AuditSceneGeometry } from './geometry';
 import type { AuditRasterStats } from './rasterStats';
 import { findOverhangingExpressionPlanes } from './anatomy';
+import { evaluateJointIntegrityGate } from './jointIntegrity';
 import { findBuriedCubes, findFloatingComponents } from './silhouette';
 import { evaluateFpsRigGates } from './fpsRig';
 import { evaluateVehicleCabinGates } from './vehicleCabin';
@@ -285,6 +286,7 @@ export const evaluateHardGates = (
     evaluateHandheldGripGate(model, scene, rawTelemetry),
     ...evaluateFpsRigGates(model, scene),
     ...evaluateVehicleCabinGates(model, scene, rawTelemetry),
+    evaluateJointIntegrityGate(model, scene, rawTelemetry),
     {
       id: 'texture_coverage_complete',
       passed: raster.allFacesCovered,

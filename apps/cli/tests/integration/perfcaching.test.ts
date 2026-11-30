@@ -157,7 +157,7 @@ const verifySingleFileEditIncremental = async (tempRoot: string): Promise<void> 
   });
   const freshItemsMs = performance.now() - tFreshItems;
   assertBundlesIdentical('showcase sprite 1-file incremental edit', freshItems, incItems);
-  // Showcase iron_sword edit skips 108 other cached assets across the 109-asset showcase and rebuilds voxel_game & showcase_pack ZIPs.
+  // Showcase iron_sword edit skips 112 other cached assets across the 113-asset showcase and rebuilds voxel_game & showcase_pack ZIPs.
   assert.ok(itemsEditMs < 1800, `items 1-file edit ${itemsEditMs.toFixed(1)}ms exceeded 1800ms`);
   assert.ok(
     itemsEditMs < freshItemsMs * 0.5,

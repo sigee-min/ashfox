@@ -1,0 +1,63 @@
+ashfox 1
+model tabby_cat {
+  import "std/model/rig/quadruped" as quad;
+  import "std/model/anatomy/quadruped_body" as body;
+  import "std/model/motion/idle" as idle_kit;
+  import "std/model/motion/locomotion" as loco;
+  import "std/model/motion/quadruped" as quad_anim;
+  import "std/core/hook/world" as world_hook;
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = quad.QuadrupedSkeleton;
+  motions = [
+    idle_kit.quad_idle,
+    quad_anim.quad_walk,
+    loco.quad_trot,
+    loco.quad_run,
+    quad_anim.quad_gallop,
+    quad_anim.quad_sniff,
+    quad_anim.quad_sit,
+    quad_anim.quad_rest,
+    quad_anim.quad_pounce,
+    quad_anim.quad_bite,
+    quad_anim.quad_death
+  ];
+  surface tabby_coat: body.QuadrupedCoatSurface {
+    material = double;
+    texture atlas {
+      density = 2; background = v; background_alpha = 0;
+      palette { v=#000000; c=(#b3622b,#de8743,#f2af6d); s=(#5e2f16,#85431f,#a65b2e); b=(#bda388,#e6d1ba,#f2e8dc); n=(#8c4a4e,#c47278,#e0999e); k=#18211b; g=#6ec255; w=#f2f5eb; }
+      stamp en { pixels="kkk....kkk/kwg....gwk/kgg....ggk/kkk....kkk"; k=k; w=w; g=g; }
+      stamp eb { pixels="........../........../.k......k./kkk....kkk"; k=k; }
+      stamp ea { pixels="kkk....kkk/kwk....kwk/kgg....ggk/kkk....kkk"; k=k; w=w; g=g; }
+      chart pelvis box { fill=c; roughness=0.84; grain=soft; pattern stripe{paint=s;axis=z;period=4px;width=1px;} }
+      chart spine box { fill=c; roughness=0.84; grain=soft; pattern stripe{paint=s;axis=z;period=4px;width=1px;} }
+      chart chest box { fill=c; roughness=0.82; grain=soft; pattern gradient{to=b;axis=y;space=local;soft=0.3;} }
+      chart accent box { fill=b; roughness=0.84; grain=soft; pattern ao{strength=0.35;radius=0.8u;} }
+      chart neck box { fill=c; roughness=0.82; grain=soft; pattern stripe{paint=s;axis=y;period=4px;width=1px;} }
+      chart head box { fill=c; roughness=0.84; grain=soft; pattern stripe{paint=s;axis=z;period=4px;width=1px;} }
+      chart muzzle box { fill=b; roughness=0.84; grain=soft; }
+      chart nose box { fill=n; roughness=0.28; metallic=0.02; grain=none; }
+      chart ear box { fill=s; roughness=0.84; grain=soft; }
+      chart limb_upper box { fill=c; roughness=0.84; grain=soft; pattern stripe{paint=s;axis=y;period=4px;width=1px;} }
+      chart thigh box { fill=c; roughness=0.84; grain=soft; pattern stripe{paint=s;axis=y;period=4px;width=1px;} }
+      chart limb_lower box { fill=c; roughness=0.82; grain=soft; pattern gradient{to=b;axis=y;space=local;soft=0.25;} }
+      chart paw box { fill=b; roughness=0.86; grain=none; pattern border{paint=c;width=1px;edges=top;} }
+      chart tail_base box { fill=c; roughness=0.84; grain=soft; pattern stripe{paint=s;axis=z;period=4px;width=1px;} }
+      chart tail_mid box { fill=c; roughness=0.84; grain=soft; pattern stripe{paint=s;axis=z;period=4px;width=1px;} }
+      chart tail_tip box { fill=s; roughness=0.84; grain=soft; pattern border{paint=b;width=1px;edges=bottom;} }
+      chart tuft flat { coverage=111000111110111111111111011110001100; fill=b; roughness=0.86; grain=soft; }
+      chart face_neutral flat { coverage=000000000000001110011100001110011100001110011100001110011100000000000000; fill=c; stamp en{at=(1px,1px);protect=true;} }
+      chart face_blink flat { coverage=000000000000000000000000000000000000000000000000001110011100000000000000; fill=c; stamp eb{at=(1px,1px);protect=true;} }
+      chart face_alert flat { coverage=000000000000001110011100001110011100001110011100001110011100000000000000; fill=c; stamp ea{at=(1px,1px);protect=true;} }
+      grain soft { seed=4109; } tone painterly;
+    }
+  }
+
+  use body.FelineBody(body_scale = 0.96, ear_height = 1.08, tail_curl = 1.0) as cat {
+    skeleton = quad.QuadrupedRig;
+    skin = tabby_coat;
+  }
+
+  anchor cat_spawn : world_hook.SpawnPoint { bone = root; kind = creature; radius = 6.0; tag = "tabby_cat"; }
+}

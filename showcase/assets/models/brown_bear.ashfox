@@ -1,0 +1,63 @@
+ashfox 1
+model brown_bear {
+  import "std/model/rig/quadruped" as quad;
+  import "std/model/anatomy/quadruped_body" as body;
+  import "std/model/motion/idle" as idle_kit;
+  import "std/model/motion/locomotion" as loco;
+  import "std/model/motion/quadruped" as quad_anim;
+  import "std/core/hook/world" as world_hook;
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = quad.QuadrupedSkeleton;
+  motions = [
+    idle_kit.quad_idle,
+    quad_anim.quad_walk,
+    loco.quad_trot,
+    loco.quad_run,
+    quad_anim.quad_gallop,
+    quad_anim.quad_sit,
+    quad_anim.quad_rest,
+    quad_anim.quad_bite,
+    quad_anim.quad_hit_flinch,
+    quad_anim.quad_death
+  ];
+  surface grizzly_coat: body.QuadrupedCoatSurface {
+    material = double;
+    texture atlas {
+      density = 2; background = v; background_alpha = 0;
+      palette { v=#000000; c=(#66412a,#946141,#c28961); d=(#3b2417,#523422,#6e4730); t=(#a6815b,#d4ad84,#f5d8b5); w=(#2d2a28,#45403d,#635c57); n=(#26201f,#3b3230,#544845); k=#211c19; a=#d18432; g=#f5f0e6; }
+      stamp en { pixels="bbb....bbb/kwa....awk/kka....akk/kkk....kkk"; b=t; k=k; w=g; a=a; }
+      stamp eb { pixels="........../........../........../.kkk..kkk."; k=k; }
+      stamp ea { pixels=".bb....bb./kwa....awk/kaa....aak/kkk....kkk"; b=t; k=k; w=g; a=a; }
+      stamp br_m { pixels="..tttt../.tttttt./..tttt.."; t=t; }
+      chart pelvis box { fill=c; roughness=0.88; grain=clustered; pattern ao{strength=0.38;radius=1u;} }
+      chart spine box { fill=c; roughness=0.88; grain=clustered; pattern ao{strength=0.38;radius=1u;} pattern border{paint=t;width=1px;edges=top;} }
+      chart chest box { fill=d; roughness=0.88; grain=clustered; pattern gradient{to=t;axis=y;space=local;soft=0.35;} pattern ao{strength=0.38;radius=1u;} face north{stamp br_m{at=(5px,3px);protect=true;}} }
+      chart accent box { fill=t; roughness=0.86; grain=clustered; pattern ao{strength=0.38;radius=1u;} }
+      chart neck box { fill=d; roughness=0.88; grain=clustered; pattern ao{strength=0.36;radius=1u;} }
+      chart head box { fill=c; roughness=0.88; grain=clustered; pattern ao{strength=0.36;radius=1u;} }
+      chart muzzle box { fill=t; roughness=0.84; grain=soft; pattern ao{strength=0.32;radius=0.8u;} }
+      chart nose box { fill=n; roughness=0.24; metallic=0.04; grain=none; }
+      chart ear box { fill=d; roughness=0.88; grain=soft; pattern border{paint=t;width=1px;edges=top;} }
+      chart limb_upper box { fill=d; roughness=0.88; grain=clustered; pattern gradient{to=c;axis=y;space=local;soft=0.35;} pattern ao{strength=0.36;radius=1u;} }
+      chart thigh box { fill=d; roughness=0.88; grain=clustered; pattern gradient{to=c;axis=y;space=local;soft=0.35;} pattern ao{strength=0.36;radius=1u;} }
+      chart limb_lower box { fill=d; roughness=0.88; grain=clustered; pattern ao{strength=0.35;radius=0.8u;} }
+      chart paw box { fill=w; roughness=0.72; grain=none; pattern border{paint=t;width=1px;edges=top;} }
+      chart tail_base box { fill=d; roughness=0.88; grain=soft; pattern ao{strength=0.35;radius=0.8u;} }
+      chart tail_mid box { fill=c; roughness=0.88; grain=soft; }
+      chart tail_tip box { fill=c; roughness=0.88; grain=soft; pattern border{paint=t;width=1px;edges=top;} }
+      chart tuft flat { coverage=111000111110111111111111011110001100; fill=t; roughness=0.88; grain=soft; }
+      chart face_neutral flat { coverage=000000000000001110011100001110011100001110011100001110011100000000000000; fill=c; stamp en{at=(1px,1px);protect=true;} }
+      chart face_blink flat { coverage=000000000000000000000000000000000000000000000000001110011100000000000000; fill=c; stamp eb{at=(1px,1px);protect=true;} }
+      chart face_alert flat { coverage=000000000000001100001100001110011100001110011100001110011100000000000000; fill=c; stamp ea{at=(1px,1px);protect=true;} }
+      grain soft { seed=4129; } tone painterly;
+    }
+  }
+
+  use body.HeavyQuadBody(body_scale = 1.05, shoulder_hump = 1.15, limb_bulk = 1.05) as bear {
+    skeleton = quad.QuadrupedRig;
+    skin = grizzly_coat;
+  }
+
+  anchor bear_spawn : world_hook.SpawnPoint { bone = root; kind = creature; radius = 10.0; tag = "brown_bear"; }
+}
