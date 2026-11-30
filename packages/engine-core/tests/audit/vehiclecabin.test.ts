@@ -276,7 +276,97 @@ assert.equal(
   false,
 );
 
-// 6. Showcase pickup_truck passes all hard gates including seat_cavity_clearance and door_hinge_flush
+// 6. Mounted occupant component connected to driver_seat does not fail seat_cavity_clearance
+const occupiedCabSource = `ashfox 1
+model main {
+  socket contract SeatMount {}
+  rig contract TestRig {
+    joint root { parent = none; role = root; channels = (position, rotation, scale); }
+    joint chassis { parent = root; role = body; channels = (position, rotation); }
+    joint door_l { parent = chassis; role = door; channels = rotation; mirror = door_r; }
+    joint door_r { parent = chassis; role = door; channels = rotation; mirror = door_l; }
+    anchor seat_driver { joint = chassis; offset = (-4.5u, 5u, -2.5u); }
+    socket driver_seat: SeatMount {
+      joint = chassis;
+      capacity = one;
+      frame { origin = (-4.5u, 5u, -2.5u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+  }
+  skeleton TestSkel implements TestRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind chassis { parent_origin = (0u, 6u, 0u); }
+    bind door_l { parent_origin = (-10u, 2u, -9.5u); }
+    bind door_r { parent_origin = (10u, 2u, -9.5u); }
+  }
+  surface contract Skin {
+    chart floor box { coverage = opaque; }
+    chart firewall box { coverage = opaque; }
+    chart a_pillar box { coverage = opaque; }
+    chart b_pillar box { coverage = opaque; }
+    chart rear_wall box { coverage = opaque; }
+    chart roof box { coverage = opaque; }
+    chart door box { coverage = opaque; }
+    chart occupant box { coverage = opaque; }
+    material = double;
+  }
+  surface surf: Skin {
+    material = double;
+    texture atlas {
+      density = 2; background = bg; background_alpha = 255;
+      palette { bg = #101218; metal = (#384452, #586c82, #8aa0ba); trim = (#242a34, #404a5c, #68768f); }
+      chart floor box { fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart firewall box { fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart a_pillar box { fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart b_pillar box { fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart rear_wall box { fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart roof box { fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart door box { fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart occupant box { fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
+    }
+  }
+  component Body {
+    requires rig skeleton: TestRig;
+    requires surface skin: Skin;
+    bind bone root to skeleton.root;
+    bind bone chassis to skeleton.chassis;
+    bind bone door_l to skeleton.door_l;
+    bind bone door_r to skeleton.door_r;
+    geometry {
+      bone root {
+        bone chassis {
+          ${hollowCab}
+          bone door_l { ${flushDoorL} }
+          bone door_r { ${flushDoorR} }
+        }
+      }
+    }
+  }
+  component Driver {
+    requires socket seat: SeatMount;
+    requires surface skin: Skin;
+    bind socket seat to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    geometry {
+      bone root {
+        bone torso {
+          cube chest { origin = (-2u, 1u, -1u); size = (4u, 6u, 2u); surface = skin.occupant; }
+        }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = TestSkel;
+  use Body as main { skeleton = TestRig; skin = surf; }
+  use Driver as driver { skin = surf; }
+  connect skeleton.driver_seat -> driver.seat;
+}`;
+const occupiedCabReport = compileAndAudit(occupiedCabSource);
+assert.equal(
+  occupiedCabReport.hardGates.find((g) => g.id === 'seat_cavity_clearance')?.passed,
+  true,
+  JSON.stringify(occupiedCabReport.hardGates),
+);
+
+// 7. Showcase pickup_truck passes all hard gates including seat_cavity_clearance and door_hinge_flush
 const pickupSource = fs.readFileSync(
   path.join(repoRoot, 'showcase/assets/models/pickup_truck.ashfox'),
   'utf8',

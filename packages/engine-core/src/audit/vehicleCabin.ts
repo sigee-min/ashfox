@@ -79,6 +79,23 @@ const checkSeatClearance = (
   return null;
 };
 
+const collectSeatOccupantRoots = (rawTelemetry?: AssetAuthoringTelemetry): ReadonlySet<string> => {
+  const seatSocketIds = new Set(
+    (rawTelemetry?.rigSockets ?? []).filter((s) => s.contract === 'SeatMount').map((s) => s.id),
+  );
+  const roots = new Set<string>();
+  for (const conn of rawTelemetry?.sockets ?? []) {
+    if (
+      seatSocketIds.has(conn.fromPort) ||
+      conn.fromPort.startsWith('seat_') ||
+      conn.fromPort.endsWith('_seat')
+    ) {
+      roots.add(conn.boneId);
+    }
+  }
+  return roots;
+};
+
 const evaluateSeatCavityGate = (
   scene: AuditSceneGeometry,
   rawTelemetry: AssetAuthoringTelemetry | undefined,
@@ -94,7 +111,10 @@ const evaluateSeatCavityGate = (
       fix,
     );
   }
-  const opaqueSolids = scene.obbs.filter((o) => !o.isPlane && o.opaque);
+  const occupantRoots = collectSeatOccupantRoots(rawTelemetry);
+  const opaqueSolids = scene.obbs.filter(
+    (o) => !o.isPlane && o.opaque && !isOwnedByAny(o.parentId, occupantRoots, scene.boneParents),
+  );
   const issues = seats
     .map((seat) => checkSeatClearance(seat, opaqueSolids, restWorld))
     .filter((msg): msg is string => msg !== null);
