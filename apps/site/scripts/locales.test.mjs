@@ -98,24 +98,26 @@ const englishLanding = await readFile(new URL('index.html', output), 'utf8');
 const englishStudio = await readFile(new URL('assets/index.html', output), 'utf8');
 const koreanLanding = await readFile(new URL('ko/index.html', output), 'utf8');
 const koreanStudio = await readFile(new URL('ko/assets/index.html', output), 'utf8');
-assert.match(
-  englishLanding,
-  /3D models, structures, VFX, 2D UI, and stereo SFX — compiled from code, tracked in Git\./,
-);
-assert.match(englishLanding, /189 std\/ Modules &amp; Parametric DSL/);
-assert.match(englishLanding, /Built-in Craft Floor Gate/);
-assert.match(englishLanding, /Engine-Ready SDK &amp; Hooks/);
+assert.match(englishLanding, /Deterministic Game Assets\. Compiled from Code\./);
+assert.match(englishLanding, /Drop Into Your Engine/);
+assert.match(englishLanding, /Five Domains\. One Typed Compiler\./);
+assert.match(englishLanding, /Compiler, Not Mesh Gacha\./);
+assert.match(englishLanding, /ashfox check Verification Pipeline/);
+assert.match(englishLanding, /Wing Display/);
+assert.match(englishLanding, /Wing Flap/);
 assert.match(englishLanding, /Sci-Fi Airlock/);
 assert.match(englishLanding, /Flame Cleave/);
-assert.match(
-  koreanLanding,
-  /3D 모델·건축물·VFX·2D UI·스테레오 SFX — 코드로 컴파일하고 Git으로 관리하세요\./,
-);
-assert.match(koreanLanding, /189종 std\/ 모듈 &amp; 파라메트릭 DSL/);
-assert.match(koreanLanding, /내장 Craft Floor 품질 게이트/);
-assert.match(koreanLanding, /엔진 연동 SDK &amp; 훅/);
+assert.doesNotMatch(englishLanding, />Greet</);
+assert.match(koreanLanding, /결정론적 게임 에셋\. 코드로 컴파일합니다\./);
+assert.match(koreanLanding, /엔진에 바로 연결/);
+assert.match(koreanLanding, /5대 게임 에셋 도메인\. 단일 타입 컴파일러\./);
+assert.match(koreanLanding, /메시 가차가 아닌, 결정론적 컴파일러\./);
+assert.match(koreanLanding, /ashfox check 자동 검증 파이프라인/);
+assert.match(koreanLanding, /날개 전개/);
+assert.match(koreanLanding, /날개짓/);
 assert.match(koreanLanding, /SF 에어록/);
 assert.match(koreanLanding, /화염 베기/);
+assert.doesNotMatch(koreanLanding, /인사하기|그리핀 살펴보기|한 줄 복붙으로 시작하세요/);
 assert.match(koreanStudio, /에셋 스튜디오/);
 for (const [label, html, tabs] of [
   [

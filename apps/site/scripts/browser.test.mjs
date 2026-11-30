@@ -22,6 +22,20 @@ const test = async () => {
   await until(() => q('[data-live-model]')?.dataset.ready === 'true' || q('[data-model-status]')?.textContent === copy.modelFailed, 'No model or fallback');
   const setup = q('[data-copy-agent-instruction]');
   check(!q('.asset-rail') && !q('.hero-examples'), 'Retired example navigation must not appear');
+  const cliTab = q('[data-quickstart-tab="cli"]');
+  const agentTab = q('[data-quickstart-tab="agent"]');
+  const cliPanel = q('[data-quickstart-panel="cli"]');
+  const agentPanel = q('[data-quickstart-panel="agent"]');
+  check(cliTab.getAttribute('aria-selected') === 'true' && !cliPanel.hidden && agentPanel.hidden, 'CLI quickstart tab must be active by default');
+  let copiedText = '';
+  Object.defineProperty(w.navigator, 'clipboard', {configurable:true, value:{writeText:async text => {copiedText=text;}}});
+  const cliCopyBtn = q('[data-copy-cli]');
+  cliCopyBtn.click();
+  await until(() => cliCopyBtn.dataset.copied === 'true', 'CLI quickstart copy did not succeed');
+  check(copiedText.includes('npm install --save-dev') && copiedText.includes('ashfox init assets') && copiedText.includes('--sdk three --bindings ts'), 'Wrong CLI commands copied');
+  check(q('[data-engine-panel="three"] [data-engine-code]')?.textContent.includes('runtime.update(dt)'), 'Three.js snippet missing runtime.update(dt)');
+  agentTab.click();
+  check(agentTab.getAttribute('aria-selected') === 'true' && cliPanel.hidden && !agentPanel.hidden, 'Agent quickstart tab did not activate');
   const feedback = q('[data-copy-feedback]');
   check(feedback.scrollWidth <= feedback.clientWidth, 'Agent instruction must fit its available width');
   check(feedback.getBoundingClientRect().height < 20, 'Agent instruction must remain one small line');
@@ -35,8 +49,6 @@ const test = async () => {
     return Math.abs((button.left + button.right - label.left - label.right) / 2) < 2;
   };
   check(centered(), 'Setup label must be horizontally centered');
-  let copiedText = '';
-  Object.defineProperty(w.navigator, 'clipboard', {configurable:true, value:{writeText:async text => {copiedText=text;}}});
   setup.click();
   await until(() => setup.dataset.copied === 'true', 'Setup copy did not succeed');
   check(centered(), 'Copied label must stay centered');
@@ -48,6 +60,24 @@ const test = async () => {
   w.navigator.clipboard.writeText = async text => {copiedText=text;};
   setup.click();
   await until(() => setup.dataset.copied === 'true', 'Clipboard retry failed');
+  for (const engineId of ['three', 'unity', 'godot', 'unreal', 'minecraft']) {
+    const engineTab = q(\`[data-engine-tab="\${engineId}"]\`);
+    const enginePanel = q(\`[data-engine-panel="\${engineId}"]\`);
+    check(engineTab && enginePanel, \`Missing engine tab/panel: \${engineId}\`);
+    engineTab.click();
+    check(engineTab.getAttribute('aria-selected') === 'true' && !enginePanel.hidden, \`Engine tab \${engineId} did not activate\`);
+  }
+  const unityCopy = q('[data-engine-panel="unity"] [data-copy-engine-code]');
+  q('[data-engine-tab="unity"]').click();
+  unityCopy.click();
+  await until(() => unityCopy.dataset.copied === 'true', 'Engine code copy failed');
+  check(copiedText.includes('Ashfox.Runtime'), 'Wrong engine code copied');
+  check(d.querySelectorAll('#domains [data-domain-card]').length === 5, 'Expected 5 domain matrix cards');
+  check(d.querySelectorAll('#comparison tbody tr').length === 6, 'Expected 6 comparison matrix rows');
+  check([...d.querySelectorAll('#comparison tbody td')].every(td => Boolean(td.dataset.colLabel)), 'Comparison cells missing data-col-label');
+  if (w.innerWidth <= 640) {
+    check([...d.querySelectorAll('[data-engine-tab]')].every(tab => tab.getBoundingClientRect().right <= w.innerWidth + 1), 'Engine tab clipped horizontally on mobile');
+  }
   const menu = q('[data-language-menu]');
   check(menu.closest('.header-actions') && !q('.docs-languages'), 'Language picker must only appear in header');
   check(!menu.open, 'Language list must start closed');
@@ -61,7 +91,7 @@ const test = async () => {
   await until(() => [...menu.querySelectorAll('a')].every(link => link.hash === '#frontier'), 'Language switch lost current section');
   if (d.documentElement.lang === 'ko') {
     check(q('.header-setup').getAttribute('href') === '/ko/#quick-start', 'Korean install link lost locale');
-    check(q('.hero-subtitle').textContent === '3D 모델·건축물·VFX·2D UI·스테레오 SFX — 코드로 컴파일하고 Git으로 관리하세요.', 'Korean landing copy missing');
+    check(q('.hero-subtitle').textContent === '결정론적 게임 에셋. 코드로 컴파일합니다.', 'Korean landing copy missing');
   }
   check(!q('[data-model-pause]') && !q('[data-native-size]'), 'Retired preview controls must not appear');
   const ready = q('[data-live-model]').dataset.ready === 'true';
@@ -131,8 +161,10 @@ const test = async () => {
   check(q('.studio-handoff-card[href$="/assets/"]'), 'Asset Studio handoff card missing');
   const mosaicSrcs = [...d.querySelectorAll('.mosaic-grid img')].map(img => img.getAttribute('src'));
   check(mosaicSrcs.length === 6 && new Set(mosaicSrcs).size === 6, 'Studio mosaic must contain 6 distinct images');
-  const pillarLinks = [...d.querySelectorAll('#workflow a.brand-pillar')].map(a => a.getAttribute('href'));
-  check(pillarLinks.length === 3 && pillarLinks[0].endsWith('/docs/language/reference/') && pillarLinks[1].endsWith('/docs/guides/observe/') && pillarLinks[2].endsWith('/docs/guides/sdk/'), 'Engineering moat links mismatch');
+  const gateCards = d.querySelectorAll('#workflow .gate-card');
+  const workflowLinks = [...d.querySelectorAll('#workflow .audit-pipeline-foot a')].map(a => a.getAttribute('href'));
+  check(gateCards.length === 6, 'Expected 6 audit gate cards in workflow pipeline');
+  check(workflowLinks.length === 3 && workflowLinks[0].endsWith('/docs/language/reference/') && workflowLinks[1].endsWith('/docs/guides/observe/') && workflowLinks[2].endsWith('/docs/guides/sdk/'), 'Workflow doc links mismatch');
   q('#frontier').scrollIntoView({behavior:'instant',block:'start'});
   await until(() => q('#frontier [data-reveal]')?.dataset.revealed === 'true', 'Scroll reveal did not trigger');
   if (w.matchMedia('(prefers-reduced-motion: reduce)').matches) check(q('#frontier [data-reveal]').getAnimations().length === 0, 'Reduced motion must skip reveal animation');

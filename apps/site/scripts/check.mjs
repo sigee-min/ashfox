@@ -626,8 +626,31 @@ if (!landingHtml.includes('id="quick-start"') || !landingHtml.includes('class="h
 for (const required of [
   'Assets<br><span>as Code.</span>',
   landingMessages.heroSubtitle,
+  'data-quickstart-tab="cli"',
+  'data-quickstart-tab="agent"',
+  'data-copy-cli',
+  'class="hero-engine-strip"',
+  'id="engines"',
+  'data-engine-tab="three"',
+  'data-engine-tab="unity"',
+  'data-engine-tab="godot"',
+  'data-engine-tab="unreal"',
+  'data-engine-tab="minecraft"',
+  'data-copy-engine-code',
+  'id="domains"',
+  '/assets/?domain=model',
+  '/assets/?domain=structure',
+  '/assets/?domain=sprite',
+  '/assets/?domain=vfx',
+  '/assets/?domain=sound',
+  'id="comparison"',
+  'class="comparison-table"',
   'id="workflow"',
+  'no_disconnected_floating_parts',
+  'no_overhanging_expression_slots',
+  'handheld_grip_alignment',
   'id="frontier"',
+  'class="proof-spec-badge"',
   '/docs/language/reference/',
   '/docs/guides/observe/',
   '/docs/guides/sdk/',
@@ -635,6 +658,18 @@ for (const required of [
 ]) {
   if (!landingHtml.includes(required))
     failures.push(`Assets as Code landing is missing ${required}`);
+}
+for (const requiredKo of [
+  'id="engines"',
+  'id="domains"',
+  'id="comparison"',
+  'id="workflow"',
+  '/ko/assets/?domain=model',
+  '/ko/assets/?domain=sound',
+  'no_disconnected_floating_parts',
+]) {
+  if (!koreanLandingHtml.includes(requiredKo))
+    failures.push(`Korean landing is missing ${requiredKo}`);
 }
 if (!landingHtml.includes('/showcase/griffin.glb')) {
   failures.push('Frontier showcase output missing: /showcase/griffin.glb');
