@@ -285,15 +285,33 @@ const clusterGroundedFeet = (obbs: readonly AuditObb[]): AuditObb[] => {
   return clusters;
 };
 
+const collectSubtreeBoneIds = (rootId: string, bones: readonly BoneNode[]): Set<string> => {
+  const ids = new Set<string>([rootId]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const b of bones) {
+      if (b.parentId !== null && ids.has(b.parentId) && !ids.has(b.id)) {
+        ids.add(b.id);
+        grew = true;
+      }
+    }
+  }
+  return ids;
+};
+
 const legColumnCount = (
   boneId: string,
   obbs: readonly AuditObb[],
   groundedFeet: readonly AuditObb[],
+  bones: readonly BoneNode[],
 ): number => {
-  const direct = obbs.filter((o) => !o.isPlane && o.parentId === boneId);
+  const subtree = collectSubtreeBoneIds(boneId, bones);
+  const direct = obbs.filter((o) => !o.isPlane && o.parentId !== null && subtree.has(o.parentId));
   if (direct.length >= 2) return direct.length;
   const baseFoot =
-    direct.find((o) => o.aabbMin[1] <= 0.6) ?? groundedFeet.find((f) => f.parentId === boneId);
+    direct.find((o) => o.aabbMin[1] <= 0.6) ??
+    groundedFeet.find((f) => f.parentId !== null && subtree.has(f.parentId));
   if (!baseFoot) return direct.length;
   return obbs.filter(
     (o) =>
@@ -336,7 +354,7 @@ const checkLimbCoherence = (
       torsoD > torsoW * 1.15);
   const groundedFeet = clusterGroundedFeet(scene.obbs);
   const shortLegs = legBones
-    .filter((b) => legColumnCount(b.id, scene.obbs, groundedFeet) < 2)
+    .filter((b) => legColumnCount(b.id, scene.obbs, groundedFeet, bones) < 2)
     .map((b) => b.id);
   const missingFeet = expectsQuad && groundedFeet.length < 4;
   if (!missingFeet && shortLegs.length === 0) return ok;

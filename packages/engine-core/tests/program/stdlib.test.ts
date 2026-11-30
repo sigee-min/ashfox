@@ -39,7 +39,7 @@ const walkStdDisk = (
 };
 
 const virtualLibs = walkStdDisk(STD_DIR);
-assert.equal(virtualLibs.size, 189, `Expected 189 stdlib modules, got ${virtualLibs.size}`);
+assert.equal(virtualLibs.size, 191, `Expected 191 stdlib modules, got ${virtualLibs.size}`);
 
 // 1. Validate canonical specifiers, pure ashfox 1 headers, zero version suffixes, and "std/*" internal imports.
 for (const [spec, source] of virtualLibs) {
@@ -63,7 +63,7 @@ assert.equal(
 );
 
 // 2. Catalog & resolver APIs.
-assert.equal(listVirtualLibraries(virtualLibs).length, 189);
+assert.equal(listVirtualLibraries(virtualLibs).length, 191);
 assert.equal(filterVirtualLibraries(virtualLibs, 'vfx').length, 38);
 assert.equal(filterVirtualLibraries(virtualLibs, 'sound/combat').length, 3);
 assert.ok(
@@ -192,11 +192,15 @@ for (const [spec, hookLine] of hookCases) {
   );
 }
 
-const bipedBones = 'root pelvis torso head left_arm right_arm weapon left_leg right_leg'.split(' ');
-const bruteBones = [...bipedBones.slice(0, 6), 'left_hand', 'right_hand', 'left_leg', 'right_leg'];
+const chibiBones = 'root pelvis torso head left_arm right_arm weapon left_leg right_leg'.split(' ');
+const bipedBones =
+  'root pelvis spine chest neck head left_arm left_forearm left_hand right_arm right_forearm right_hand weapon left_leg left_shin left_foot right_leg right_shin right_foot'.split(
+    ' ',
+  );
+const bruteBones = [...chibiBones.slice(0, 6), 'left_hand', 'right_hand', 'left_leg', 'right_leg'];
 const rigCases: readonly [string, string, string, readonly string[]][] = [
   ['std/model/rig/biped', 'BipedRig', 'BipedSkeleton', bipedBones],
-  ['std/model/rig/chibi', 'ChibiRig', 'ChibiSkeleton', bipedBones],
+  ['std/model/rig/chibi', 'ChibiRig', 'ChibiSkeleton', chibiBones],
   ['std/model/rig/brute', 'BruteRig', 'BruteSkeleton', bruteBones],
   [
     'std/model/rig/quadruped',
@@ -245,15 +249,28 @@ for (const [spec, rigName, skelName, bones] of rigCases) {
 
 const motionCases: readonly [string, readonly string[]][] = [
   ['std/model/motion/idle', ['biped_idle']],
-  ['std/model/motion/locomotion', ['biped_walk', 'biped_run']],
-  ['std/model/motion/combat', ['slash', 'thrust', 'guard']],
+  [
+    'std/model/motion/locomotion',
+    [
+      'biped_walk',
+      'biped_run',
+      'biped_sprint',
+      'biped_crouch_idle',
+      'biped_crouch_walk',
+      'biped_dodge_roll',
+    ],
+  ],
+  [
+    'std/model/motion/combat',
+    ['slash', 'heavy_slash', 'combo_slash_2', 'thrust', 'guard', 'parry_deflect'],
+  ],
 ];
 for (const [spec, clips] of motionCases) {
   assertOk(
     spec,
     'mot',
     'models/mot.ashfox',
-    `ashfox 1\nmodel mot {\n  import "std/model/rig/biped" as rig;\n  import "${spec}" as anim;\n  settings { density = 16; forward = north; profile = creature; }\n  skeleton = rig.BipedSkeleton;\n  motions = [${clips.map((c) => `anim.${c}`).join(', ')}];\n  surface contract Skin { chart body box { coverage = opaque; } material = opaque; }\n  surface skin: Skin { material = opaque; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart body box { fill = tone; } } }\n  component Body {\n    requires rig s: rig.BipedRig; requires surface u: Skin;\n    bind bone root to s.root; bind bone pelvis to s.pelvis; bind bone torso to s.torso; bind bone head to s.head; bind bone left_arm to s.left_arm; bind bone right_arm to s.right_arm; bind bone weapon to s.weapon; bind bone left_leg to s.left_leg; bind bone right_leg to s.right_leg;\n    geometry { bone root { cube r { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone pelvis { cube p { origin = (-1u, 10u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone torso { cube t { origin = (-1u, 13u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone head { cube h { origin = (-1u, 21u, -1u); size = (2u, 2u, 2u); surface = u.body; } } bone left_arm { cube la { origin = (-5u, 14u, -1u); size = (2u, 2u, 2u); surface = u.body; } } bone right_arm { cube ra { origin = (4u, 14u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone weapon { cube w { origin = (4u, 13u, -4u); size = (2u, 2u, 2u); surface = u.body; } } } } bone left_leg { cube ll { origin = (-2u, 0u, -1u); size = (2u, 2u, 2u); surface = u.body; } } bone right_leg { cube rl { origin = (1u, 0u, -1u); size = (2u, 2u, 2u); surface = u.body; } } } } }\n  }\n  use Body as main { s = rig.BipedRig; u = skin; }\n}`,
+    `ashfox 1\nmodel mot {\n  import "std/model/rig/biped" as rig;\n  import "${spec}" as anim;\n  settings { density = 16; forward = north; profile = creature; }\n  skeleton = rig.BipedSkeleton;\n  motions = [${clips.map((c) => `anim.${c}`).join(', ')}];\n  surface contract Skin { chart body box { coverage = opaque; } material = opaque; }\n  surface skin: Skin { material = opaque; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart body box { fill = tone; } } }\n  component Body {\n    requires rig s: rig.BipedRig; requires surface u: Skin;\n    bind bone root to s.root; bind bone pelvis to s.pelvis; bind bone spine to s.spine; bind bone chest to s.chest; bind bone neck to s.neck; bind bone head to s.head; bind bone left_arm to s.left_arm; bind bone left_forearm to s.left_forearm; bind bone left_hand to s.left_hand; bind bone right_arm to s.right_arm; bind bone right_forearm to s.right_forearm; bind bone right_hand to s.right_hand; bind bone weapon to s.weapon; bind bone left_leg to s.left_leg; bind bone left_shin to s.left_shin; bind bone left_foot to s.left_foot; bind bone right_leg to s.right_leg; bind bone right_shin to s.right_shin; bind bone right_foot to s.right_foot;\n    geometry { bone root { cube r { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone pelvis { cube p { origin = (-1u, 11u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone spine { cube sp { origin = (-1u, 14u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone chest { cube t { origin = (-1u, 17u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone neck { cube nk { origin = (-1u, 23u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone head { cube h { origin = (-1u, 25u, -1u); size = (2u, 2u, 2u); surface = u.body; } } } bone left_arm { cube la { origin = (-6u, 17u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone left_forearm { cube lfa { origin = (-6u, 13u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone left_hand { cube lh { origin = (-6u, 10u, -1u); size = (2u, 2u, 2u); surface = u.body; } } } } bone right_arm { cube ra { origin = (4u, 17u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone right_forearm { cube rfa { origin = (4u, 13u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone right_hand { cube rh { origin = (4u, 10u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone weapon { cube w { origin = (4u, 10u, -3u); size = (2u, 2u, 2u); surface = u.body; } } } } } } } bone left_leg { cube ll { origin = (-3u, 6u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone left_shin { cube ls { origin = (-3u, 2u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone left_foot { cube lf { origin = (-3u, 0u, -2u); size = (2u, 2u, 2u); surface = u.body; } } } } bone right_leg { cube rl { origin = (1u, 6u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone right_shin { cube rs { origin = (1u, 2u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone right_foot { cube rf { origin = (1u, 0u, -2u); size = (2u, 2u, 2u); surface = u.body; } } } } } } }\n  }\n  use Body as main { s = rig.BipedRig; u = skin; }\n}`,
   );
 }
 

@@ -44,7 +44,8 @@
           { "name": "town_signpost", "path": "town_signpost.ashfox" },
           { "name": "knight_sword", "path": "knight_sword.ashfox" },
           { "name": "field_medkit", "path": "field_medkit.ashfox" },
-          { "name": "hazard_cache", "path": "hazard_cache.ashfox" }
+          { "name": "hazard_cache", "path": "hazard_cache.ashfox" },
+          { "name": "adventurer_ranger", "path": "adventurer_ranger.ashfox" }
         ],
         "modules": [],
         "dependencies": [
@@ -298,6 +299,7 @@
     { "name": "abyssal_colossus", "entry": { "packageName": "models", "entryName": "abyssal_colossus" }, "format": "glb", "directory": "dist/models/abyssal_colossus" },
     { "name": "tactical_arms", "entry": { "packageName": "models", "entryName": "tactical_arms" }, "format": "glb", "directory": "dist/models/tactical_arms" },
     { "name": "coop_medic", "entry": { "packageName": "models", "entryName": "coop_medic" }, "format": "glb", "directory": "dist/models/coop_medic" },
+    { "name": "adventurer_ranger", "entry": { "packageName": "models", "entryName": "adventurer_ranger" }, "format": "glb", "directory": "dist/models/adventurer_ranger" },
     { "name": "combat_mech", "entry": { "packageName": "models", "entryName": "combat_mech" }, "format": "glb", "directory": "dist/models/combat_mech" },
     { "name": "sentry_turret", "entry": { "packageName": "models", "entryName": "sentry_turret" }, "format": "glb", "directory": "dist/models/sentry_turret" },
     { "name": "pickup_truck", "entry": { "packageName": "models", "entryName": "pickup_truck" }, "format": "glb", "directory": "dist/models/pickup_truck" },

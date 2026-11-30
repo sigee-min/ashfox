@@ -119,12 +119,12 @@ func _ready() -> void:
 export const AUDIT_TERMINAL_LINES = [
   '$ npx --no-install ashfox check showcase/.ashfoxworkspace',
   'sourceHash  sha256:bb618c0446318af79fd07ae68e295814',
-  'products    109 verified (35 models, 9 structures, 21 vfx, 21 2d, 23 audio)',
+  'products    110 verified (36 models, 9 structures, 21 vfx, 21 2d, 23 audio)',
   'model       no_disconnected_floating_parts, no_overhanging_expression_slots, handheld_grip_alignment',
   'structure   tavern score=96, playable_circulation 99% (193/194), weatherproof_enclosure 0 leaks',
   'audio       >12kHz ultrasonic clean, stereo IACC verified, Hermite loop seam <= 0.005',
   'sprite      pure-CPU silhouette, outline, and 9-slice inset checks passed',
-  'baseline    189/189 std/ modules covered, SHA-256 product digest verified',
+  'baseline    191/191 std/ modules covered, SHA-256 product digest verified',
 ];
 
 export const AUDIT_PROOF_POINTS = [

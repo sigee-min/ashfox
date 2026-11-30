@@ -7,7 +7,7 @@
     {
       "input": "library/std",
       "ok": true,
-      "sourceHash": "5639c4ca1634e5d3b445014d2cc419b95d6e2b5cbfafcee6ce1a146da971dc4c",
+      "sourceHash": "a5ca4619851aa67752719ad65859d3eb6fc1af7d17d235930c6cde04bcf376a5",
       "modules": [
         {
           "path": "library/std/core/hook/combat.ashfox",
@@ -505,6 +505,24 @@
           "params": []
         },
         {
+          "path": "library/std/model/anatomy/human_body.ashfox",
+          "specifier": "std/model/anatomy/human_body",
+          "sha256": "f20f0ce146641049667b40667c9d1d7713da390c0c2fae5d67b75371f192fa59",
+          "exports": [
+            "HumanBody",
+            "HumanBodySurface",
+            "HumanFaceSurface"
+          ],
+          "imports": [
+            "std/model/rig/biped"
+          ],
+          "params": [
+            "build_width",
+            "head_scale",
+            "leg_ratio"
+          ]
+        },
+        {
           "path": "library/std/model/anatomy/limb.ashfox",
           "specifier": "std/model/anatomy/limb",
           "sha256": "0cfc2a14a15f3f40d19d19cabc35a82c455da8fd09a88b433a00a36d490519d9",
@@ -736,7 +754,7 @@
         {
           "path": "library/std/model/motion/caster.ashfox",
           "specifier": "std/model/motion/caster",
-          "sha256": "fc2d419bb0685caae482897fa802a2f3308d46b7ded6f87f72a9a6675b396421",
+          "sha256": "3c33a71f16b5b9bec3e46de2ad8d34b8dd368f674b5d88c8ee50bb6fe6e9f2f7",
           "exports": [
             "area_burst",
             "channel_loop",
@@ -753,9 +771,12 @@
         {
           "path": "library/std/model/motion/combat.ashfox",
           "specifier": "std/model/motion/combat",
-          "sha256": "f049b9c822c252cc9df60f02d5460d1e9095efcfce26652841d8174a1b4aa7d5",
+          "sha256": "f97b8eac366e3c0f1d1eee9e8ff1a67d2dca7cd26051c591f09acb909ad6b022",
           "exports": [
+            "combo_slash_2",
             "guard",
+            "heavy_slash",
+            "parry_deflect",
             "slash",
             "thrust"
           ],
@@ -767,7 +788,7 @@
         {
           "path": "library/std/model/motion/firearm.ashfox",
           "specifier": "std/model/motion/firearm",
-          "sha256": "3d8f1951ebd836252bd500222b2e1b5a1ea177862dcf3b60fa02c0150d37e611",
+          "sha256": "009990eaf4d5a338627e9229c1e742ad27bd8f11a19ca73b6613135020e55336",
           "exports": [
             "ads_aim",
             "biped_rifle_aim",
@@ -792,7 +813,7 @@
         {
           "path": "library/std/model/motion/idle.ashfox",
           "specifier": "std/model/motion/idle",
-          "sha256": "77a8821c4a204516d21108e2d061b8b2569acc74ed19f41eb8c458268df6f90a",
+          "sha256": "f800dde07472c1dfaa25271edd14b5643b3066d57a835265f6f3f9f7b267ed59",
           "exports": [
             "biped_idle",
             "quad_idle"
@@ -806,7 +827,7 @@
         {
           "path": "library/std/model/motion/infected_adv.ashfox",
           "specifier": "std/model/motion/infected_adv",
-          "sha256": "325e2810a19d740752c48e335ed375a7b58a883f965bbc6baa9640c033e28cff",
+          "sha256": "9d41595d0e7dd3f1c440910aebdd521993ebd1848e4489a1fc19536231c54918",
           "exports": [
             "brute_slam",
             "climb_vault",
@@ -822,11 +843,43 @@
           "params": []
         },
         {
+          "path": "library/std/model/motion/lifecycle.ashfox",
+          "specifier": "std/model/motion/lifecycle",
+          "sha256": "a32d9d751dabcadf1595294f107d4fe6ae671b6c6886ce460b76c6df48932d73",
+          "exports": [
+            "biped_consume_item",
+            "biped_death_back",
+            "biped_death_front",
+            "biped_getup",
+            "biped_guard_break",
+            "biped_hit_heavy",
+            "biped_hit_light",
+            "biped_interact_use",
+            "biped_pickup",
+            "biped_spawn",
+            "biped_stun_loop",
+            "biped_victory",
+            "chibi_death",
+            "chibi_hit_flinch",
+            "fps_hit_flinch"
+          ],
+          "imports": [
+            "std/model/rig/biped",
+            "std/model/rig/chibi",
+            "std/model/rig/fps_arms"
+          ],
+          "params": []
+        },
+        {
           "path": "library/std/model/motion/locomotion.ashfox",
           "specifier": "std/model/motion/locomotion",
-          "sha256": "942362b20c63569f70f3560e8e7018f8c04aff5d1f896f495c32d6c2acb8ce2f",
+          "sha256": "d9b589f026990abf03294fb1e1e90db59084cfb4848673d1f9d2ea2d7f60d098",
           "exports": [
+            "biped_crouch_idle",
+            "biped_crouch_walk",
+            "biped_dodge_roll",
             "biped_run",
+            "biped_sprint",
             "biped_walk",
             "quad_trot",
             "wing_glide"
@@ -883,7 +936,7 @@
         {
           "path": "library/std/model/motion/platformer.ashfox",
           "specifier": "std/model/motion/platformer",
-          "sha256": "e8eccaa8779cb5f1533191d9be665ac87d553249635c1ed3393aab3f4fb62e05",
+          "sha256": "be40f33cf00226a16523581c81d6892e89d541245445c6a095560820aa39ff63",
           "exports": [
             "biped_double_jump",
             "biped_fall_loop",
@@ -909,7 +962,7 @@
         {
           "path": "library/std/model/motion/survivor_coop.ashfox",
           "specifier": "std/model/motion/survivor_coop",
-          "sha256": "4ad4113e831269a4ccbd738c5133c7b54a643a74bfd2fb4faa188e5849f76dfe",
+          "sha256": "c7601b85dbc98999473106bc4430de573605ef1dca731f382c0939e6eaec6837",
           "exports": [
             "heal_self",
             "incap_crawl",
@@ -941,7 +994,7 @@
         {
           "path": "library/std/model/motion/zombie.ashfox",
           "specifier": "std/model/motion/zombie",
-          "sha256": "af67d34b593d15b1eb3d64b7c92269641f502639d11bda395bf5620c5cedc25b",
+          "sha256": "4c35487a790ac554c9845a8213cc6fddc7d87bf263f78937c9c1a363481ff473",
           "exports": [
             "bite_lunge",
             "collapse",
@@ -1169,12 +1222,13 @@
         {
           "path": "library/std/model/rig/biped.ashfox",
           "specifier": "std/model/rig/biped",
-          "sha256": "ca87c060f0783d69cfb51bdcc7d242fdad2f41a08ce3130617e1a0d3340d0ef1",
+          "sha256": "72bfd06864d48c2a59a47f21d5d8b40efe07d91f69a36b3ae2c424c5327dafde",
           "exports": [
             "BipedRig",
             "BipedSkeleton",
             "CapeMount",
-            "HandGrip"
+            "HandGrip",
+            "HeadMount"
           ],
           "imports": [],
           "params": []

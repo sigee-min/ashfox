@@ -6,35 +6,65 @@ module biped {
   export socket contract CapeMount {
   }
 
+  export socket contract HeadMount {
+  }
+
   export rig contract BipedRig {
     joint root { parent = none; role = root; channels = (rotation, scale); }
     joint pelvis { parent = root; role = pelvis; channels = (position, rotation); }
-    joint torso { parent = pelvis; role = body; channels = rotation; }
-    joint head { parent = torso; role = head; channels = rotation; }
-    joint left_arm { parent = torso; role = arm; channels = rotation; mirror = right_arm; }
-    joint right_arm { parent = torso; role = arm; channels = rotation; mirror = left_arm; }
-    joint weapon { parent = right_arm; role = weapon; channels = rotation; }
+    joint spine { parent = pelvis; role = body; channels = rotation; }
+    joint chest { parent = spine; role = body; channels = rotation; }
+    joint neck { parent = chest; role = body; channels = rotation; }
+    joint head { parent = neck; role = head; channels = rotation; }
+    joint left_arm { parent = chest; role = arm; channels = rotation; mirror = right_arm; }
+    joint left_forearm { parent = left_arm; role = arm; channels = rotation; mirror = right_forearm; }
+    joint left_hand { parent = left_forearm; role = arm; channels = rotation; mirror = right_hand; }
+    joint right_arm { parent = chest; role = arm; channels = rotation; mirror = left_arm; }
+    joint right_forearm { parent = right_arm; role = arm; channels = rotation; mirror = left_forearm; }
+    joint right_hand { parent = right_forearm; role = arm; channels = rotation; mirror = left_hand; }
+    joint weapon { parent = right_hand; role = weapon; channels = rotation; }
     joint left_leg { parent = pelvis; role = leg; channels = rotation; mirror = right_leg; }
+    joint left_shin { parent = left_leg; role = leg; channels = rotation; mirror = right_shin; }
+    joint left_foot { parent = left_shin; role = leg; channels = rotation; mirror = right_foot; }
     joint right_leg { parent = pelvis; role = leg; channels = rotation; mirror = left_leg; }
+    joint right_shin { parent = right_leg; role = leg; channels = rotation; mirror = left_shin; }
+    joint right_foot { parent = right_shin; role = leg; channels = rotation; mirror = left_foot; }
 
-    chain spine = [pelvis, torso, head];
+    chain spine = [pelvis, spine, chest, neck, head];
+    chain arm_l = [left_arm, left_forearm, left_hand];
+    chain arm_r = [right_arm, right_forearm, right_hand];
+    chain leg_l = [left_leg, left_shin, left_foot];
+    chain leg_r = [right_leg, right_shin, right_foot];
+
     anchor weapon_tip { joint = weapon; offset = (0u, -8u, 0u); }
-    anchor foot_l { joint = left_leg; offset = (0u, -10u, 0u); }
-    anchor foot_r { joint = right_leg; offset = (0u, -10u, 0u); }
-    socket main_hand: HandGrip { joint = right_arm; capacity = one; }
-    socket off_hand: HandGrip { joint = left_arm; capacity = one; }
-    socket back_cape: CapeMount { joint = torso; capacity = one; }
+    anchor foot_l { joint = left_foot; offset = (0u, -1.5u, 0u); }
+    anchor foot_r { joint = right_foot; offset = (0u, -1.5u, 0u); }
+
+    socket main_hand: HandGrip { joint = right_hand; capacity = one; }
+    socket off_hand: HandGrip { joint = left_hand; capacity = one; }
+    socket back_cape: CapeMount { joint = chest; capacity = one; }
+    socket head_wear: HeadMount { joint = head; capacity = one; }
   }
 
   export skeleton BipedSkeleton implements BipedRig {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind pelvis { parent_origin = (0u, 12u, 0u); }
-    bind torso { parent_origin = (0u, 2u, 0u); }
-    bind head { parent_origin = (0u, 10u, 0u); }
-    bind left_arm { parent_origin = (-6u, 8u, 0u); }
-    bind right_arm { parent_origin = (6u, 8u, 0u); }
-    bind weapon { parent_origin = (0u, -9u, -1u); }
+    bind spine { parent_origin = (0u, 2u, 0u); }
+    bind chest { parent_origin = (0u, 3.5u, 0u); }
+    bind neck { parent_origin = (0u, 6u, 0u); }
+    bind head { parent_origin = (0u, 1.5u, 0u); }
+    bind left_arm { parent_origin = (-5.5u, 4.5u, 0u); }
+    bind left_forearm { parent_origin = (0u, -5.5u, 0u); }
+    bind left_hand { parent_origin = (0u, -4.5u, 0u); }
+    bind right_arm { parent_origin = (5.5u, 4.5u, 0u); }
+    bind right_forearm { parent_origin = (0u, -5.5u, 0u); }
+    bind right_hand { parent_origin = (0u, -4.5u, 0u); }
+    bind weapon { parent_origin = (0u, -1.5u, -1u); }
     bind left_leg { parent_origin = (-2u, 0u, 0u); }
+    bind left_shin { parent_origin = (0u, -6u, 0u); }
+    bind left_foot { parent_origin = (0u, -4.5u, 0u); }
     bind right_leg { parent_origin = (2u, 0u, 0u); }
+    bind right_shin { parent_origin = (0u, -6u, 0u); }
+    bind right_foot { parent_origin = (0u, -4.5u, 0u); }
   }
 }
