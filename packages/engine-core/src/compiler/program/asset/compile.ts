@@ -79,23 +79,35 @@ const lowerGeometryStage = (
 
 const collectAuthoringTelemetry = (
   plans: Parameters<typeof lowerAssetGeometry>[1],
-  connections: readonly {
-    readonly targetBoneId: string;
-    readonly fromPort: string;
-    readonly toPort: string;
-  }[],
+  ir: InstantiatedAssetIr,
 ): AssetAuthoringTelemetry => {
   const textureTelemetry: Record<string, TextureAuthoringTelemetry> = Object.create(null);
   for (const plan of plans) {
     if (plan.telemetry !== undefined) textureTelemetry[plan.texture.id] = plan.telemetry;
   }
+  const anchors = Object.values(ir.anchors ?? {})
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map((a) => ({ id: a.id, jointId: a.joint, offset: a.offset }));
+  const rigSockets = (ir.rigSockets ?? []).map((s) => ({
+    id: s.id,
+    contract: s.contract,
+    jointId: s.joint,
+    origin: s.origin,
+    upAxis: s.upAxis,
+  }));
+  const boneRoles = ir.bones
+    .filter((b): b is typeof b & { readonly role: string } => typeof b.role === 'string')
+    .map((b) => ({ boneId: b.id, semanticJoint: b.semanticJoint, role: b.role }));
   return {
     textures: textureTelemetry,
-    sockets: connections.map((c) => ({
+    sockets: ir.connections.map((c) => ({
       boneId: c.targetBoneId,
       fromPort: c.fromPort,
       toPort: c.toPort,
     })),
+    anchors,
+    rigSockets,
+    boneRoles,
   };
 };
 
@@ -137,7 +149,7 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
   return {
     ok: true,
     model: finalized.model,
-    telemetry: collectAuthoringTelemetry(textures.plans, instantiated.ir.connections),
+    telemetry: collectAuthoringTelemetry(textures.plans, instantiated.ir),
   };
 };
 

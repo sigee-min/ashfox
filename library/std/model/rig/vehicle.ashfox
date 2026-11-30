@@ -13,11 +13,21 @@ module vehicle {
     joint door_l { parent = chassis; role = door; channels = rotation; mirror = door_r; }
     joint door_r { parent = chassis; role = door; channels = rotation; mirror = door_l; }
 
-    anchor seat_driver { joint = chassis; offset = (-6u, 8u, 0u); }
-    anchor headlight_l { joint = chassis; offset = (-9u, 7u, -24u); }
-    anchor headlight_r { joint = chassis; offset = (9u, 7u, -24u); }
-    anchor exhaust { joint = chassis; offset = (-7u, 3u, 24u); }
-    socket driver_seat: SeatMount { joint = chassis; capacity = one; }
+    anchor seat_driver { joint = chassis; offset = (-4.5u, 5u, -2.5u); }
+    anchor seat_passenger { joint = chassis; offset = (4.5u, 5u, -2.5u); }
+    anchor headlight_l { joint = chassis; offset = (-7.5u, 4u, -24u); }
+    anchor headlight_r { joint = chassis; offset = (7.5u, 4u, -24u); }
+    anchor exhaust { joint = chassis; offset = (-7u, -2u, 25u); }
+    socket driver_seat: SeatMount {
+      joint = chassis;
+      capacity = one;
+      frame { origin = (-4.5u, 5u, -2.5u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    socket passenger_seat: SeatMount {
+      joint = chassis;
+      capacity = one;
+      frame { origin = (4.5u, 5u, -2.5u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
   }
 
   export skeleton VehicleSkeleton implements VehicleRig {
@@ -27,7 +37,7 @@ module vehicle {
     bind wheel_fr { parent_origin = (11u, -2u, -14u); }
     bind wheel_rl { parent_origin = (-11u, -2u, 14u); }
     bind wheel_rr { parent_origin = (11u, -2u, 14u); }
-    bind door_l { parent_origin = (-12u, 2u, -6u); }
-    bind door_r { parent_origin = (12u, 2u, -6u); }
+    bind door_l { parent_origin = (-10u, 2u, -9.5u); }
+    bind door_r { parent_origin = (10u, 2u, -9.5u); }
   }
 }

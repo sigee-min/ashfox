@@ -17,23 +17,69 @@ model pickup_truck {
         void = #1c2026;
         chassis = (grime.RustedIndustrial.soot_shadow, grime.RustedIndustrial.soot_base, grime.RustedIndustrial.soot_light);
         paint = (#2f5241, #46785f, #6ca387);
-        trim = (metal.MetalParams.iron_shadow, metal.MetalParams.iron_base, metal.MetalParams.iron_light);
+        trim = (#525b66, #7a8594, #a7b3c2);
+        alloy = (metal.MetalParams.iron_base, metal.MetalParams.iron_light, #d8e1eb);
         amber = (grime.RustedIndustrial.caution_amber, #e6a84c, #ffd180);
+        lamp_warm = (#d8a448, #fae094, #fff9d6);
+        taillight = (#8a1f24, #d4383e, #ff7a78);
         glass = (modpal.BrushedAlloy.steel_shadow, modpal.BrushedAlloy.glass_tint, modpal.BrushedAlloy.glass_highlight);
         bed_wood = (wood.WoodParams.spruce_shadow, wood.WoodParams.spruce_base, wood.WoodParams.spruce_light);
         rubber = (#1d2024, #32363d, #4c525c);
+        cab_vinyl = (#262b33, #3a414d, #566070);
+        seat_tan = (#5c3c24, #8a5c38, #ba8456);
       }
       stamp ranger_crest { pixels = "aaaa/a..a/aaaa"; a = amber; }
-      stamp grille_bars { pixels = "t.t.t.t/ddddddd/t.t.t.t"; t = trim; d = chassis; }
+      stamp grille_bars { pixels = "a.a.a.a/ddddddd/a.a.a.a"; a = alloy; d = chassis; }
+      stamp gauge_dials { pixels = "t.l.t/d.d.d/t.l.t"; t = trim; l = lamp_warm; d = chassis; }
       chart underbody box { fill = chassis; roughness = 0.56; metallic = 0.35; grain = brushed; pattern border { paint = trim; width = 1px; edges = all; } pattern ao { strength = 0.42; radius = 0.8u; } }
-      chart hood box { fill = paint; roughness = 0.36; metallic = 0.18; grain = soft; edge_wear = 0.25; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.7u; } face north { stamp grille_bars { at = (16px, 2px); protect = true; } } }
-      chart cab box { fill = paint; roughness = 0.36; metallic = 0.18; grain = soft; edge_wear = 0.25; pattern border { paint = trim; width = 1px; edges = top; } pattern ao { strength = 0.4; radius = 0.8u; } }
-      chart windshield box { fill = glass; roughness = 0.14; metallic = 0.10; grain = none; pattern border { paint = chassis; width = 1px; edges = all; } }
+      chart axle box { fill = chassis; roughness = 0.56; metallic = 0.35; grain = brushed; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart rocker box { fill = trim; roughness = 0.40; metallic = 0.42; grain = brushed; pattern border { paint = chassis; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart bumper box { fill = trim; roughness = 0.34; metallic = 0.45; grain = brushed; pattern border { paint = chassis; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart flare box { fill = chassis; roughness = 0.68; metallic = 0.12; grain = soft; pattern border { paint = trim; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart exhaust box { fill = alloy; roughness = 0.32; metallic = 0.78; grain = brushed; pattern border { paint = chassis; width = 1px; edges = all; } }
+      chart hood box { fill = paint; roughness = 0.36; metallic = 0.18; grain = soft; edge_wear = 0.25; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.7u; } }
+      chart hood_bulge box { fill = paint; roughness = 0.34; metallic = 0.20; grain = soft; edge_wear = 0.22; pattern border { paint = trim; width = 1px; edges = all; } pattern ao { strength = 0.32; radius = 0.6u; } }
+      chart fender box { fill = paint; roughness = 0.36; metallic = 0.18; grain = soft; edge_wear = 0.25; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart grille box { fill = trim; roughness = 0.32; metallic = 0.48; grain = brushed; pattern border { paint = chassis; width = 1px; edges = all; } face north { stamp grille_bars { at = (6px, 2px); protect = true; } } }
+      chart front_cheek box { fill = paint; roughness = 0.36; metallic = 0.18; grain = soft; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart bezel box { fill = trim; roughness = 0.30; metallic = 0.48; grain = brushed; pattern border { paint = chassis; width = 1px; edges = all; } }
+      chart light box { fill = lamp_warm; roughness = 0.12; metallic = 0.05; grain = none; pattern border { paint = chassis; width = 1px; edges = all; } face south { fill = taillight; } }
+      chart interior box { fill = cab_vinyl; roughness = 0.76; metallic = 0.05; grain = soft; pattern border { paint = chassis; width = 1px; edges = all; } pattern ao { strength = 0.42; radius = 0.8u; } }
+      chart firewall box { fill = cab_vinyl; roughness = 0.72; metallic = 0.08; grain = soft; pattern border { paint = chassis; width = 1px; edges = all; } pattern ao { strength = 0.38; radius = 0.7u; } }
+      chart cowl box { fill = paint; roughness = 0.36; metallic = 0.18; grain = soft; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart windshield box { fill = glass; roughness = 0.12; metallic = 0.10; grain = none; pattern border { paint = chassis; width = 1px; edges = all; } }
+      chart rear_window box { fill = glass; roughness = 0.12; metallic = 0.10; grain = none; pattern border { paint = chassis; width = 1px; edges = all; } }
+      chart a_pillar box { fill = paint; roughness = 0.36; metallic = 0.18; grain = soft; pattern border { paint = trim; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart b_pillar box { fill = paint; roughness = 0.36; metallic = 0.18; grain = soft; pattern border { paint = trim; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart bulkhead box { fill = paint; roughness = 0.38; metallic = 0.18; grain = soft; pattern border { paint = chassis; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.7u; } }
+      chart rear_post box { fill = paint; roughness = 0.36; metallic = 0.18; grain = soft; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart cab box { fill = paint; roughness = 0.36; metallic = 0.18; grain = soft; edge_wear = 0.25; pattern border { paint = trim; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart cab_crown box { fill = paint; roughness = 0.34; metallic = 0.20; grain = soft; edge_wear = 0.22; pattern border { paint = trim; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.7u; } }
+      chart dashboard box { fill = cab_vinyl; roughness = 0.70; metallic = 0.06; grain = soft; pattern border { paint = chassis; width = 1px; edges = all; } pattern ao { strength = 0.38; radius = 0.7u; } face south { stamp gauge_dials { at = (4px, 1px); protect = true; } } }
+      chart gauge box { fill = chassis; roughness = 0.62; metallic = 0.12; grain = soft; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart console box { fill = cab_vinyl; roughness = 0.72; metallic = 0.06; grain = soft; pattern border { paint = trim; width = 1px; edges = top; } pattern ao { strength = 0.36; radius = 0.6u; } }
+      chart shifter box { fill = alloy; roughness = 0.30; metallic = 0.75; grain = brushed; pattern border { paint = chassis; width = 1px; edges = all; } }
+      chart steering_col box { fill = chassis; roughness = 0.56; metallic = 0.25; grain = brushed; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart steering_spoke box { fill = alloy; roughness = 0.30; metallic = 0.75; grain = brushed; pattern border { paint = chassis; width = 1px; edges = all; } }
+      chart steering_h box { fill = cab_vinyl; roughness = 0.65; metallic = 0.08; grain = soft; pattern border { paint = chassis; width = 1px; edges = all; } }
+      chart steering_v box { fill = cab_vinyl; roughness = 0.65; metallic = 0.08; grain = soft; pattern border { paint = chassis; width = 1px; edges = all; } }
+      chart trim box { fill = trim; roughness = 0.36; metallic = 0.42; grain = brushed; pattern border { paint = chassis; width = 1px; edges = all; } }
+      chart door_handle box { fill = alloy; roughness = 0.26; metallic = 0.80; grain = brushed; pattern border { paint = chassis; width = 1px; edges = all; } }
+      chart mirror box { fill = chassis; roughness = 0.42; metallic = 0.28; grain = soft; pattern border { paint = alloy; width = 1px; edges = all; } }
+      chart seat box { fill = seat_tan; roughness = 0.82; metallic = 0.0; grain = cloth; pattern gradient { to = cab_vinyl; axis = y; space = local; soft = 0.3; } pattern border { paint = chassis; width = 1px; edges = bottom; } pattern ao { strength = 0.38; radius = 0.7u; } }
+      chart seat_back box { fill = seat_tan; roughness = 0.82; metallic = 0.0; grain = cloth; pattern gradient { to = cab_vinyl; axis = y; space = local; soft = 0.3; } pattern border { paint = chassis; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart headrest box { fill = seat_tan; roughness = 0.82; metallic = 0.0; grain = cloth; pattern border { paint = chassis; width = 1px; edges = all; } }
       chart bed_floor box { fill = bed_wood; roughness = 0.78; grain = wood; pattern stripe { paint = chassis; axis = x; period = 3px; width = 1px; } pattern ao { strength = 0.4; radius = 0.7u; } }
       chart bed_wall box { fill = paint; roughness = 0.38; metallic = 0.18; grain = soft; pattern border { paint = trim; width = 1px; edges = top; } pattern ao { strength = 0.35; radius = 0.7u; } }
-      chart tailgate box { fill = paint; roughness = 0.38; metallic = 0.18; grain = soft; pattern border { paint = amber; width = 1px; edges = all; } }
+      chart tailgate box { fill = paint; roughness = 0.38; metallic = 0.18; grain = soft; pattern border { paint = amber; width = 1px; edges = all; } face south { stamp ranger_crest { at = (12px, 2px); protect = true; } } }
+      chart rollbar_post box { fill = trim; roughness = 0.36; metallic = 0.45; grain = brushed; pattern border { paint = chassis; width = 1px; edges = all; } }
+      chart rollbar_top box { fill = trim; roughness = 0.36; metallic = 0.45; grain = brushed; pattern border { paint = amber; width = 1px; edges = all; } }
       chart tire box { fill = rubber; roughness = 0.86; grain = clustered; pattern stripe { paint = chassis; axis = x; period = 2px; width = 1px; } pattern ao { strength = 0.4; radius = 0.8u; } }
-      chart door box { fill = paint; roughness = 0.36; metallic = 0.18; grain = soft; pattern border { paint = trim; width = 1px; edges = all; } face west { stamp ranger_crest { at = (2px, 2px); protect = true; } } }
+      chart rim box { fill = alloy; roughness = 0.24; metallic = 0.82; grain = brushed; pattern border { paint = chassis; width = 1px; edges = all; } pattern ao { strength = 0.32; radius = 0.6u; } }
+      chart hub box { fill = trim; roughness = 0.32; metallic = 0.48; grain = brushed; pattern border { paint = chassis; width = 1px; edges = all; } }
+      chart door box { fill = paint; roughness = 0.36; metallic = 0.18; grain = soft; pattern border { paint = trim; width = 1px; edges = all; } face west { stamp ranger_crest { at = (4px, 2px); protect = true; } } face east { stamp ranger_crest { at = (4px, 2px); protect = true; } } }
+      chart door_pillar box { fill = paint; roughness = 0.36; metallic = 0.18; grain = soft; pattern border { paint = chassis; width = 1px; edges = all; } }
+      chart door_top box { fill = paint; roughness = 0.36; metallic = 0.18; grain = soft; pattern border { paint = trim; width = 1px; edges = all; } }
       grain soft { seed = 9103; }
       tone painterly;
     }

@@ -7,6 +7,7 @@ import type { AuditSceneGeometry } from './geometry';
 import type { AuditRasterStats } from './rasterStats';
 import { findOverhangingExpressionPlanes } from './anatomy';
 import { findBuriedCubes, findFloatingComponents } from './silhouette';
+import { evaluateVehicleCabinGates } from './vehicleCabin';
 import { evaluateHandheldGripGate } from './weaponGrip';
 
 export interface TelemetrySummary {
@@ -281,6 +282,7 @@ export const evaluateHardGates = (
   return [
     ...spatialGates(scene),
     evaluateHandheldGripGate(model, scene, rawTelemetry),
+    ...evaluateVehicleCabinGates(model, scene, rawTelemetry),
     {
       id: 'texture_coverage_complete',
       passed: raster.allFacesCovered,

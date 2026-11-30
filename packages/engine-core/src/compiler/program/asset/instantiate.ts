@@ -177,6 +177,28 @@ const createSession = (
   return freeze({ hir, diagnostics, ledger, nodeIds: new Set<string>(), pathFor, issue });
 };
 
+const exactUnit = (n: { readonly numerator: bigint; readonly denominator: bigint }): number =>
+  Number(n.numerator) / Number(n.denominator);
+
+const collectRigSockets = (rig: NonNullable<TypedAssetHir['rigs'][string]>) =>
+  freeze(
+    Object.entries(rig.sockets)
+      .sort(([a], [b]) => compareText(a, b))
+      .map(([id, s]) =>
+        freeze({
+          id,
+          contract: s.contract.name,
+          joint: s.joint,
+          origin: freeze([
+            exactUnit(s.frame.origin[0]),
+            exactUnit(s.frame.origin[1]),
+            exactUnit(s.frame.origin[2]),
+          ] as const),
+          upAxis: freeze([s.frame.yAxis[0], s.frame.yAxis[1], s.frame.yAxis[2]] as const),
+        }),
+      ),
+  );
+
 const buildAssetIr = (
   session: ReturnType<typeof createSession>,
   asset: NonNullable<ReturnType<typeof rootAsset>>,
@@ -199,6 +221,7 @@ const buildAssetIr = (
     chains: rig.chains,
     ikLimbs: rig.ikLimbs,
     anchors: rig.anchors,
+    rigSockets: collectRigSockets(rig),
     instances: placed.instances,
     surfaces,
     connections: placed.connections,
