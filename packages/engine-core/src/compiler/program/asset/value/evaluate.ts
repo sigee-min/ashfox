@@ -4,6 +4,7 @@ import {
   assetBooleanValue,
   assetColorValue,
   assetExactNumber,
+  assetStringValue,
   assetVectorValue,
   type AssetCanonicalNumberBoundary,
   type AssetCanonicalNumberResult,
@@ -159,6 +160,8 @@ const evaluateLeaf = (current: AssetTypedExpression, state: EvaluateState): bool
       );
       value = null;
     } else value = assetColorValue(current.value);
+  } else if (current.kind === 'string') {
+    value = assetStringValue(current.value);
   } else if (current.kind === 'name') {
     value = evaluateNameLeaf(current, state.environment, state.diagnostics);
   } else return false;

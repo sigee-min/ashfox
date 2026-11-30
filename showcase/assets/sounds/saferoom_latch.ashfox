@@ -2,11 +2,12 @@ ashfox 1
 sound saferoom_latch {
   import "std/sound/foley/door" as door_kit;
   import "std/sound/horror/stinger" as stinger_kit;
+  import "std/core/theme/frost_citadel" as theme;
 
   profile = foley;
   duration = 1.35s;
   seed = 8107;
-  space { preset = stone_hall; mix = 20%; }
+  space { preset = theme.ThemeArch.acoustic_space; mix = 20%; }
 
   seq barricade {
     start = 10ms;

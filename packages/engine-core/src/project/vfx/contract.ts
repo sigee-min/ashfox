@@ -27,7 +27,9 @@ export interface VfxSourceUnit {
   readonly outputs: readonly RawDeclaredOutput[];
   readonly previews: readonly RawDeclaredPreview[];
   readonly params: Readonly<Record<string, AshfoxExpr>>;
+  readonly designs?: Readonly<Record<string, Readonly<Record<string, AshfoxExpr>>>>;
   readonly palettes: Readonly<Record<string, VfxPalette>>;
+  readonly paletteBlocks?: Readonly<Record<string, AshfoxNamedBlock>>;
   readonly elementBlocks: Readonly<Record<string, AshfoxNamedBlock>>;
   readonly emitterBlocks: Readonly<Record<string, AshfoxNamedBlock>>;
   readonly recipeBlocks: Readonly<Record<string, AshfoxNamedBlock>>;

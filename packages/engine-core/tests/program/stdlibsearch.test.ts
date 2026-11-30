@@ -25,7 +25,7 @@ const walkStdDisk = (
 };
 
 const virtualLibs = walkStdDisk(STD_DIR);
-assert.equal(virtualLibs.size, 194);
+assert.equal(virtualLibs.size, 197);
 
 // 1. Edge cases: empty, whitespace, punctuation, unmatched, non-positive limits.
 assert.deepEqual(searchVirtualLibraries(virtualLibs, ''), []);
@@ -151,3 +151,9 @@ assert.ok(footstepHit.matchedExports.includes('stone_tap'));
 assert.ok(footstepHit.matchedKeywords.includes('stone'));
 assert.ok(footstepHit.matchedKeywords.includes('tap'));
 assert.ok(footstepHit.score > 0);
+
+const themeHits = searchVirtualLibraries(virtualLibs, 'theme', { limit: 10 });
+const themeIds = new Set(themeHits.map((r) => r.id));
+assert.ok(themeIds.has('core/theme/medieval_kingdom'));
+assert.ok(themeIds.has('core/theme/frost_citadel'));
+assert.ok(themeIds.has('core/theme/neon_outpost'));

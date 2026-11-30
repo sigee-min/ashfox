@@ -1,10 +1,12 @@
 import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { compileSoundRecipe, type SoundProduct } from '@ashfox/audio-core';
 import {
+  collectModelCueTarget,
   readDirectoryWorkspace,
   type DirectoryFile,
   type GlbPerformanceMetrics,
   type StructureAuditReport,
+  type WorkspaceCueModelTarget,
   type WorkspaceEntrySelector,
 } from '@ashfox/engine-core';
 import { checkSnapshot } from '../bundle/compile';
@@ -89,6 +91,7 @@ export type WorkerTaskResult =
       readonly entry: WorkspaceEntrySelector;
       readonly audit?: StructureAuditReport;
       readonly pkgInterfaces?: readonly PackageInterfaceDigest[];
+      readonly cueSummary?: WorkspaceCueModelTarget;
     }
   | {
       readonly kind: 'build-entry';
@@ -96,6 +99,7 @@ export type WorkerTaskResult =
       readonly metadata: AssetMetadata;
       readonly audit?: StructureAuditReport;
       readonly pkgInterfaces?: readonly PackageInterfaceDigest[];
+      readonly cueSummary?: WorkspaceCueModelTarget;
       readonly targets: readonly TargetOutput[];
     };
 
@@ -147,6 +151,13 @@ const runCheckEntryTask = (
             name: p.name,
             interfaceHash: p.interfaceHash,
           })),
+          cueSummary: collectModelCueTarget(
+            product.entry.entryName,
+            product.sourcePath,
+            product.model,
+            product.hooks,
+            product.telemetry?.anchors?.map((a) => a.id),
+          ),
         }
       : {}),
   };
@@ -231,6 +242,13 @@ const runBuildModelTask = async (
       name: p.name,
       interfaceHash: p.interfaceHash,
     })),
+    cueSummary: collectModelCueTarget(
+      product.entry.entryName,
+      product.sourcePath,
+      product.model,
+      product.hooks,
+      product.telemetry?.anchors?.map((a) => a.id),
+    ),
     targets,
   };
 };

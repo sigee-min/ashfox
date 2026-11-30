@@ -44,6 +44,7 @@ export interface SoundSourceUnit {
   readonly imports: readonly SoundImportDecl[];
   readonly hookAliases?: readonly string[];
   readonly params: Readonly<Record<string, ParamEntry>>;
+  readonly designs?: Readonly<Record<string, Readonly<Record<string, ParamEntry>>>>;
   readonly outputs: readonly SoundOutputRaw[];
   readonly previews: readonly SoundPreviewRaw[];
   readonly voices: readonly SoundNamedDecl[];
@@ -99,6 +100,7 @@ interface SoundUnitDraft {
   readonly imports: SoundImportDecl[];
   readonly aliases: Set<string>;
   readonly params: Record<string, ParamEntry>;
+  readonly designs: Record<string, Record<string, ParamEntry>>;
   readonly outputs: SoundOutputRaw[];
   readonly previews: SoundPreviewRaw[];
   readonly voices: SoundNamedDecl[];
@@ -241,6 +243,57 @@ const parseSoundImport = (cursor: SoundCursor, draft: SoundUnitDraft): void => {
   draft.imports.push({ path: p, alias, ...(params ? { params } : {}) });
 };
 
+const parseDesignWordValue = (cursor: SoundCursor): ParamEntry | null => {
+  const w = cursor.name();
+  if (cursor.peek() !== ';') return null;
+  if (w === 'true') return { value: true };
+  if (w === 'false') return { value: false };
+  return { value: w };
+};
+
+const parseDesignFieldValue = (cursor: SoundCursor): ParamEntry | null => {
+  const next = cursor.peek();
+  if (next === '#') return { value: cursor.match(/^#[0-9a-fA-F]{6}/, 'expected color') };
+  if (next === '"') return { value: cursor.stringLiteral() };
+  if (/^[a-zA-Z_]/.test(next)) return parseDesignWordValue(cursor);
+  if (!/^[-+0-9.]/.test(next)) return null;
+  const parsed = parseUnitScalar(cursor, 'raw');
+  return cursor.peek() === ';' && typeof parsed === 'number' ? { value: parsed } : null;
+};
+
+const skipToSemicolon = (cursor: SoundCursor): void => {
+  while (cursor.peek() !== ';' && cursor.peek() !== '}' && cursor.peek() !== '') {
+    cursor.offset += 1;
+  }
+  cursor.take(';');
+};
+
+const parseSoundDesignDecl = (cursor: SoundCursor, draft: SoundUnitDraft): void => {
+  if (draft.kind !== 'module') cursor.fail('export design applies only inside module');
+  const designId = cursor.name();
+  cursor.take('{');
+  const fields: Record<string, ParamEntry> = {};
+  while (cursor.peek() !== '}') {
+    const field = cursor.name();
+    if (field === 'check') {
+      skipToSemicolon(cursor);
+      continue;
+    }
+    cursor.take(':');
+    cursor.name();
+    if (cursor.tryTake('<')) {
+      cursor.name();
+      cursor.take('>');
+    }
+    cursor.take('=');
+    const val = parseDesignFieldValue(cursor);
+    if (val !== null && cursor.tryTake(';')) fields[field] = val;
+    else skipToSemicolon(cursor);
+  }
+  cursor.take('}');
+  draft.designs[designId] = fields;
+};
+
 const parseUnitStatement = (
   cursor: SoundCursor,
   draft: SoundUnitDraft & { readonly hookAliases: Set<string> },
@@ -261,10 +314,11 @@ const parseUnitStatement = (
     const k = cursor.name();
     if (k === 'voice') parseVoiceDecl(cursor, true, draft);
     else if (k === 'seq') parseSeqNamed(cursor, true, draft);
+    else if (k === 'design') parseSoundDesignDecl(cursor, draft);
     else if (k === 'schema') skipHookDeclaration(cursor, draft.hookAliases);
-    else cursor.fail('expected voice, seq, or schema after export');
+    else cursor.fail('expected voice, seq, design, or schema after export');
   } else if (draft.kind === 'module')
-    cursor.fail('module allows only import, params, and export voice/seq/schema');
+    cursor.fail('module allows only import, params, and export voice/seq/design/schema');
   else parseSoundBodyStmt(cursor, first, keyOffset, draft);
 };
 
@@ -292,6 +346,7 @@ export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSour
     aliases: new Set(),
     hookAliases: new Set(),
     params: Object.create(null),
+    designs: Object.create(null),
     outputs: [],
     previews: [],
     voices: [],
@@ -306,6 +361,7 @@ export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSour
   if (cursor.peek() !== '') cursor.fail('unexpected trailing source');
   return {
     ...draft,
+    ...(Object.keys(draft.designs).length > 0 ? { designs: draft.designs } : {}),
     hookAliases: [...draft.hookAliases],
     id,
     report: (e: unknown) => cursor.report(e),

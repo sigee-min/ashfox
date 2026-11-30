@@ -223,15 +223,49 @@ const resolveSequenceSteps = (
   return { ...resolvedSeq, steps };
 };
 
+const resolveDesignRefsInSound = (
+  state: SoundGraphState,
+  ownerPath: string,
+  val: unknown,
+): unknown => {
+  if (typeof val === 'string') {
+    const parts = val.split('.');
+    if (parts.length !== 3) return val;
+    const [alias, designName, field] = parts as [string, string, string];
+    const unit = state.units.get(ownerPath);
+    const imp = unit?.imports.find((i) => i.alias === alias);
+    if (!imp) return val;
+    const target = state.units.get(relativePath(ownerPath, imp.path));
+    const entry = target?.designs?.[designName]?.[field];
+    if (!entry) return val;
+    markImportUsed(state, ownerPath, alias);
+    return entry.value;
+  }
+  if (Array.isArray(val))
+    return val.map((item) => resolveDesignRefsInSound(state, ownerPath, item));
+  if (val && typeof val === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val)) {
+      out[k] = resolveDesignRefsInSound(state, ownerPath, v);
+    }
+    return out;
+  }
+  return val;
+};
+
 const resolveRecipeGraph = (state: SoundGraphState): Record<string, unknown> => {
   const root = state.units.get(state.entryPath)!;
   const sequences = root.sequences.map((seq) => {
     state.usedDecls.add(`${state.entryPath}\u0000sequence\u0000${seq.id}`);
     return resolveSequenceSteps(state, state.entryPath, { ...seq.value, id: seq.id }, root.params);
   });
+  const resolvedBody = resolveDesignRefsInSound(state, state.entryPath, root.body) as Record<
+    string,
+    unknown
+  >;
   return applySoundDefaults(
     {
-      ...root.body,
+      ...resolvedBody,
       id: root.id,
       voices: [...state.collectedVoices.values()],
       sequences,

@@ -338,6 +338,13 @@ export type {
   DirectoryWorkspace,
   DirectoryFile,
 } from './project/directory/contract';
+export {
+  collectModelCueTarget,
+  validateWorkspaceCueLinks,
+  type WorkspaceCueLinkInput,
+  type WorkspaceCueModelTarget,
+  type WorkspaceCueRecord,
+} from './project/workspace';
 export type { DirectoryCompilation, DirectoryProduct } from './compiler/directory/compile';
 export { prepareDirectorySound } from './compiler/directory/sound';
 

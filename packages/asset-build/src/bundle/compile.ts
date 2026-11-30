@@ -209,5 +209,6 @@ export const compileBundle = async (
     artifacts,
     bundleHash: digest('ashfox-bundle:1\n' + json(receipt)),
     ...buildBundleExtras(snapshot, catalog, artifacts, bindingsTargets, sdkTargets),
+    ...(compiled.warnings && compiled.warnings.length > 0 ? { warnings: compiled.warnings } : {}),
   };
 };

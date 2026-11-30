@@ -281,6 +281,7 @@ export interface StructureSourceUnit {
   readonly outputs: readonly RawDeclaredOutput[];
   readonly previews: readonly RawDeclaredPreview[];
   readonly params: Readonly<Record<string, StructureParamValue>>;
+  readonly designs?: Readonly<Record<string, Readonly<Record<string, StructureParamValue>>>>;
   readonly density: StructureDensity;
   readonly seed: number;
   readonly size: IntVec3 | null;

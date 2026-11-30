@@ -13,6 +13,7 @@ import { ARCH_OP_HANDLERS } from './opsArch';
 import { TRANSFORM_OP_HANDLERS } from './opsTransform';
 import { VOXEL_OP_HANDLERS } from './opsVoxel';
 import { resolveOpeningConnections, resolveRoomEnclosure, solveBlockConnections } from './solver';
+import { resolveStructureUnitDesigns } from './designResolve';
 import { IDENTITY_FRAME, createEvalState, failEval, type EvalState } from './weathering';
 
 export const STRUCTURE_OP_HANDLERS: Readonly<Record<StructureOp['op'], StructureOpHandler>> =
@@ -91,8 +92,14 @@ export const evaluateStructure = (
 ): EvaluatedStructureResult => {
   const cached = evaluatedGridCache?.get(rootPath);
   if (cached) return cached;
-  const root = units.get(rootPath)!;
-  const state = createEvalState(rootPath, units, relative, evaluatedGridCache);
+  const designUsedImports = new Map<string, Set<string>>();
+  const resolvedUnits = resolveStructureUnitDesigns(units, relative, designUsedImports);
+  const root = resolvedUnits.get(rootPath)!;
+  const state = createEvalState(rootPath, resolvedUnits, relative, evaluatedGridCache);
+  for (const [owner, aliases] of designUsedImports) {
+    const target = state.usedImports.get(owner);
+    if (target) for (const a of aliases) target.add(a);
+  }
   const rootCtx = createOpContext(state, rootPath, IDENTITY_FRAME, 0, dispatchOp, (childPath) =>
     evaluateStructure(childPath, state.units, state.relative, state.evaluatedGridCache),
   );

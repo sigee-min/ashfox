@@ -8,12 +8,13 @@ import { collectBlockAssigns } from '../../project/program/syntax/blockLowering'
 import type { VfxSourceUnit } from '../../project/vfx/contract';
 import { readVfxEmitter } from '../../project/vfx/emitters';
 import { failVfx, type VfxParamEnv } from '../../project/vfx/expr';
-import { buildVfxRecipe, readVfxElement } from '../../project/vfx/source';
+import { buildVfxRecipe, readPaletteBlockWithEnv, readVfxElement } from '../../project/vfx/source';
 import type { VfxElementSpec, VfxEmitterSpec, VfxPalette, VfxRecipe } from '../../vfx/contract';
 
 export interface VfxModuleIndex {
   readonly palettes: Map<string, VfxPalette>;
   readonly paramsByAlias: Map<string, Readonly<Record<string, AshfoxExpr>>>;
+  readonly designEnv: Map<string, AshfoxExpr>;
   readonly elements: Map<string, { readonly alias: string; readonly block: AshfoxNamedBlock }>;
   readonly emitters: Map<string, { readonly alias: string; readonly block: AshfoxNamedBlock }>;
   readonly recipes: Map<string, { readonly alias: string; readonly block: AshfoxNamedBlock }>;
@@ -51,7 +52,8 @@ const envForAlias = (
   alias: string,
   extra?: ReadonlyMap<string, AshfoxExpr>,
 ): VfxParamEnv => {
-  const merged = new Map<string, AshfoxExpr>(Object.entries(idx.paramsByAlias.get(alias) ?? {}));
+  const merged = new Map<string, AshfoxExpr>(idx.designEnv);
+  for (const [k, v] of Object.entries(idx.paramsByAlias.get(alias) ?? {})) merged.set(k, v);
   if (extra) for (const [k, v] of extra) merged.set(k, v);
   return merged;
 };
@@ -141,12 +143,57 @@ const resolveEntryEmitter = (
   return readVfxEmitter(mergeBlocks(tpl.block, stmt), file, envForAlias(idx, tpl.alias, entryEnv));
 };
 
+const registerDesignPalette = (
+  designName: string,
+  fields: Readonly<Record<string, AshfoxExpr>>,
+  prefix: string,
+  idx: VfxModuleIndex,
+): void => {
+  const core = fields.core;
+  const mid = fields.mid;
+  const edge = fields.edge ?? fields.outer;
+  if (core?.kind !== 'color' || mid?.kind !== 'color' || edge?.kind !== 'color') return;
+  const smoke = fields.smoke;
+  const key = `${prefix}${designName}`;
+  const pal: VfxPalette = {
+    name: key,
+    core: core.value,
+    mid: mid.value,
+    edge: edge.value,
+    smoke: smoke?.kind === 'color' ? smoke.value : '#22242c',
+  };
+  idx.palettes.set(key, pal);
+  if (!idx.palettes.has(designName)) idx.palettes.set(designName, pal);
+};
+
+const indexUnitDesigns = (unit: VfxSourceUnit, idx: VfxModuleIndex, aliasPrefix?: string): void => {
+  const prefix = aliasPrefix ? `${aliasPrefix}.` : '';
+  for (const [designName, fields] of Object.entries(unit.designs ?? {})) {
+    for (const [field, expr] of Object.entries(fields)) {
+      idx.designEnv.set(`${prefix}${designName}.${field}`, expr);
+    }
+    registerDesignPalette(designName, fields, prefix, idx);
+  }
+};
+
+export const resolveVfxDeferredPalettes = (
+  unit: VfxSourceUnit,
+  entryPath: string,
+  idx: VfxModuleIndex,
+): void => {
+  for (const [name, block] of Object.entries(unit.paletteBlocks ?? {})) {
+    const pal = readPaletteBlockWithEnv(block, entryPath, idx.designEnv);
+    idx.palettes.set(name, pal);
+  }
+};
+
 export const indexUnitExports = (
   unit: VfxSourceUnit,
   idx: VfxModuleIndex,
   aliasPrefix?: string,
 ): void => {
   if (aliasPrefix) idx.paramsByAlias.set(aliasPrefix, unit.params);
+  indexUnitDesigns(unit, idx, aliasPrefix);
   for (const [name, pal] of Object.entries(unit.palettes)) {
     const key = aliasPrefix ? `${aliasPrefix}.${name}` : name;
     idx.palettes.set(key, pal);
@@ -174,8 +221,11 @@ export const assembleVfxRecipeFromGraph = (
   idx: VfxModuleIndex,
   resolvePalette: (props: ReadonlyMap<string, AshfoxExpr>, env: VfxParamEnv) => VfxPalette,
 ): VfxRecipe => {
-  const entryEnv = new Map<string, AshfoxExpr>(Object.entries(unit.params));
-  const rootEnv = new Map<string, AshfoxExpr>();
+  const entryEnv = new Map<string, AshfoxExpr>([
+    ...idx.designEnv.entries(),
+    ...Object.entries(unit.params),
+  ]);
+  const rootEnv = new Map<string, AshfoxExpr>(idx.designEnv.entries());
   const inheritedProps = new Map<string, AshfoxExpr>();
   const elements: VfxElementSpec[] = [];
   const emitters: VfxEmitterSpec[] = [];

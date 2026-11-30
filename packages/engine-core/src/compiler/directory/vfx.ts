@@ -15,7 +15,12 @@ import {
   type BedrockParticleSpec,
   type VfxRuntimeSpec,
 } from '../../vfx/specEmit';
-import { assembleVfxRecipeFromGraph, indexUnitExports, type VfxModuleIndex } from './vfxResolve';
+import {
+  assembleVfxRecipeFromGraph,
+  indexUnitExports,
+  resolveVfxDeferredPalettes,
+  type VfxModuleIndex,
+} from './vfxResolve';
 
 export interface CompiledVfxBundle {
   readonly recipe: VfxRecipe;
@@ -79,6 +84,7 @@ const createModuleIndex = (
         .concat(Object.entries(VFX_PALETTES)),
     ),
     paramsByAlias: new Map(),
+    designEnv: new Map(),
     elements: new Map(),
     emitters: new Map(),
     recipes: new Map(),
@@ -88,6 +94,7 @@ const createModuleIndex = (
   for (const imp of unit.imports) {
     collectModules(resolveImportPath(entryPath, imp.path), files, paths, idx, seen, imp.alias);
   }
+  resolveVfxDeferredPalettes(unit, entryPath, idx);
   return idx;
 };
 

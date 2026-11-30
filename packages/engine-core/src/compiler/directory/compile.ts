@@ -6,7 +6,12 @@ import { readDirectoryWorkspace } from '../../project/directory/read';
 import { lexProgramSource } from '../../project/program/syntax/lex';
 import { SPRITE_POLICY } from '../../project/sprite/contract';
 import { mergeVirtualLibraryFiles } from '../../project/stdlib/resolve';
-import { ASHFOX_WORKSPACE_COMPILER_FINGERPRINT } from '../../project/workspace';
+import {
+  ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
+  collectModelCueTarget,
+  validateWorkspaceCueLinks,
+  type WorkspaceCueModelTarget,
+} from '../../project/workspace';
 import { sha256Digest } from '../../provenance/digest';
 import { withStructureTileTextureCache } from '../structure/atlas';
 import type { StructureAuditEvaluator } from '../structure/contract';
@@ -35,6 +40,14 @@ import {
 
 export type { DirectoryProduct };
 
+export interface DirectoryWarning {
+  readonly severity: 'warning';
+  readonly code: string;
+  readonly file: string;
+  readonly message: string;
+  readonly hint?: string;
+}
+
 export type DirectoryCompilation =
   | {
       readonly ok: true;
@@ -42,6 +55,7 @@ export type DirectoryCompilation =
       readonly sourceHash: string;
       readonly buildKey: string;
       readonly products: readonly DirectoryProduct[];
+      readonly warnings?: readonly DirectoryWarning[];
     }
   | { readonly ok: false; readonly diagnostics: readonly DirectoryDiagnostic[] };
 
@@ -108,6 +122,81 @@ const compileEntries = (
     : runEntryLoop(entries, kinds, filesByPath, evaluateStructureAudit, undefined);
 };
 
+const evaluateCueLinks = (
+  config: DirectoryWorkspace,
+  entriesCount: number,
+  products: readonly DirectoryProduct[],
+): { readonly ok: true; readonly warnings: readonly DirectoryWarning[] } | DirectoryFailure => {
+  const sounds: string[] = [];
+  const vfx: string[] = [];
+  const models: WorkspaceCueModelTarget[] = [];
+  for (const p of products) {
+    if (p.kind === 'sound') sounds.push(p.entry.entryName);
+    else if (p.kind === 'vfx') vfx.push(p.vfx.name, p.entry.entryName);
+    else if (p.kind === 'model') {
+      models.push(
+        collectModelCueTarget(
+          p.entry.entryName,
+          p.sourcePath,
+          p.model,
+          p.hooks,
+          p.telemetry?.anchors?.map((a) => a.id),
+        ),
+      );
+    }
+  }
+  const diagnostics = validateWorkspaceCueLinks({
+    isMultiAssetWorkspace:
+      config.name !== 'standalone' && (entriesCount > 1 || Boolean(config.strictCues)),
+    strict: config.strictCues,
+    sounds,
+    vfx,
+    models,
+  });
+  const errors = diagnostics.filter((d) => d.severity === 'error');
+  if (errors.length > 0) {
+    return {
+      ok: false,
+      diagnostics: errors.map((d) => ({
+        code: d.code,
+        file: d.source?.path ?? '.ashfoxworkspace',
+        message: d.message,
+        ...(d.hint !== undefined ? { hint: d.hint } : {}),
+      })),
+    };
+  }
+  return {
+    ok: true,
+    warnings: diagnostics.map((d) => ({
+      severity: 'warning' as const,
+      code: d.code,
+      file: d.source?.path ?? '.ashfoxworkspace',
+      message: d.message,
+      ...(d.hint !== undefined ? { hint: d.hint } : {}),
+    })),
+  };
+};
+
+const computeDirectoryHashes = (
+  config: DirectoryWorkspace,
+  effectiveFiles: readonly DirectoryFile[],
+): { readonly sourceHash: string; readonly buildKey: string } => {
+  const sourceHash = sha256Digest(
+    canonicalJsonString({
+      config,
+      files: [...effectiveFiles].sort((a, b) => compareText(a.path, b.path)),
+    }),
+  );
+  const buildKey = sha256Digest(
+    sourceHash +
+      SPRITE_POLICY +
+      AUDIO_POLICY +
+      ASHFOX_WORKSPACE_COMPILER_FINGERPRINT +
+      ':directory-v2',
+  );
+  return { sourceHash, buildKey };
+};
+
 const compileDirectory = (
   configuration: string,
   files: readonly DirectoryFile[],
@@ -149,20 +238,17 @@ const compileDirectory = (
     entryKey,
   );
   const products = sortDirectoryProducts(output.products);
-  const sourceHash = sha256Digest(
-    canonicalJsonString({
-      config,
-      files: [...effectiveFiles].sort((a, b) => compareText(a.path, b.path)),
-    }),
-  );
-  const buildKey = sha256Digest(
-    sourceHash +
-      SPRITE_POLICY +
-      AUDIO_POLICY +
-      ASHFOX_WORKSPACE_COMPILER_FINGERPRINT +
-      ':directory-v2',
-  );
-  return { ok: true, config, sourceHash, buildKey, products: Object.freeze(products) };
+  const cueCheck = evaluateCueLinks(config, entries.length, products);
+  if (!cueCheck.ok) return cueCheck;
+  const { sourceHash, buildKey } = computeDirectoryHashes(config, effectiveFiles);
+  return {
+    ok: true,
+    config,
+    sourceHash,
+    buildKey,
+    products: Object.freeze(products),
+    ...(cueCheck.warnings.length > 0 ? { warnings: Object.freeze(cueCheck.warnings) } : {}),
+  };
 };
 
 export const compileDirectoryWorkspace = (

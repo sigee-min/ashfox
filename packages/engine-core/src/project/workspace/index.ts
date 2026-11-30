@@ -35,6 +35,7 @@ export {
   sourceRefAt,
   sourceRefAtIndexed,
   syntheticSourceRef,
+  warningDiagnostic,
   type SourceLineIndex,
   type SourcePosition,
   type SourceRef,
@@ -42,6 +43,14 @@ export {
   type WorkspaceDiagnosticSeverity,
   type WorkspaceReadResult,
 } from './diagnostic';
+
+export {
+  collectModelCueTarget,
+  validateWorkspaceCueLinks,
+  type WorkspaceCueLinkInput,
+  type WorkspaceCueModelTarget,
+  type WorkspaceCueRecord,
+} from './cueLinker';
 
 export {
   DEFAULT_WORKSPACE_LIMITS,

@@ -1,4 +1,8 @@
-import type { StructureAuditReport, WorkspaceEntrySelector } from '@ashfox/engine-core';
+import type {
+  StructureAuditReport,
+  WorkspaceCueModelTarget,
+  WorkspaceEntrySelector,
+} from '@ashfox/engine-core';
 import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure, type Snapshot } from '../bundle/contract';
 import { writeCachedBuildEntry, type ResolvedBuildEntry } from './bundleCache';
@@ -22,6 +26,7 @@ export interface NodeCheckProduct {
   readonly kind: 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
   readonly entry: WorkspaceEntrySelector;
   readonly audit?: StructureAuditReport;
+  readonly cueSummary?: WorkspaceCueModelTarget;
 }
 
 const runLightweightOrPooledTasks = async (
@@ -70,6 +75,9 @@ export const resolveUncachedCheckOthers = async (
       kind: reply.productKind,
       entry: reply.entry,
       ...(reply.audit ? { audit: reply.audit } : {}),
+      ...(reply.cueSummary
+        ? { cueSummary: { ...reply.cueSummary, filePath: entry.sourcePath } }
+        : {}),
     };
     results.set(entrySelectorKey(entry.entry), product);
     writeCacheJson(cache, `check-${entry.closureHash}-${cache.fingerprint}`, product);
@@ -157,6 +165,9 @@ export const resolveUncachedOtherBuilds = async (
         metadata: { width: 0, height: 0 },
         targets: [],
         pkgInterfaces: reply.pkgInterfaces,
+        ...(reply.cueSummary
+          ? { cueSummary: { ...reply.cueSummary, filePath: entry.sourcePath } }
+          : {}),
       });
       return;
     }
@@ -169,6 +180,9 @@ export const resolveUncachedOtherBuilds = async (
       metadata: reply.metadata,
       targets: reply.targets,
       pkgInterfaces: reply.pkgInterfaces,
+      ...(reply.cueSummary
+        ? { cueSummary: { ...reply.cueSummary, filePath: entry.sourcePath } }
+        : {}),
     };
     resolved.set(key, item);
     writeCachedBuildEntry(item, targets, cache);

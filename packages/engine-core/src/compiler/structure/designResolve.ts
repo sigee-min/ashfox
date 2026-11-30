@@ -1,0 +1,101 @@
+import type {
+  StructureOp,
+  StructureParamValue,
+  StructureSourceUnit,
+} from '../../project/structure/contract';
+import { ROOF_STYLES } from '../../project/structure/featureInterior';
+import { failEval } from './weathering';
+
+type DesignMap = ReadonlyMap<
+  string,
+  Readonly<Record<string, Readonly<Record<string, StructureParamValue>>>>
+>;
+
+const buildUnitDesigns = (
+  ownerPath: string,
+  units: ReadonlyMap<string, StructureSourceUnit>,
+  relative: (owner: string, spec: string) => string,
+): DesignMap => {
+  const map = new Map<
+    string,
+    Readonly<Record<string, Readonly<Record<string, StructureParamValue>>>>
+  >();
+  const owner = units.get(ownerPath);
+  if (!owner) return map;
+  for (const imp of owner.imports) {
+    const designs = units.get(relative(ownerPath, imp.path))?.designs;
+    if (designs) map.set(imp.alias, designs);
+  }
+  return map;
+};
+
+const lookupDesignStr = (
+  raw: string,
+  ownerPath: string,
+  designs: DesignMap,
+  usedImports: Map<string, Set<string>>,
+): StructureParamValue | undefined => {
+  const parts = raw.split('.');
+  if (parts.length !== 3) return undefined;
+  const [alias, designName, field] = parts as [string, string, string];
+  const val = designs.get(alias)?.[designName]?.[field];
+  if (val === undefined) return undefined;
+  const set = usedImports.get(ownerPath) ?? new Set<string>();
+  set.add(alias);
+  usedImports.set(ownerPath, set);
+  return val;
+};
+
+const resolveValue = (
+  val: unknown,
+  ownerPath: string,
+  designs: DesignMap,
+  usedImports: Map<string, Set<string>>,
+): unknown => {
+  if (typeof val === 'string') {
+    return lookupDesignStr(val, ownerPath, designs, usedImports) ?? val;
+  }
+  if (Array.isArray(val))
+    return val.map((item) => resolveValue(item, ownerPath, designs, usedImports));
+  if (!val || typeof val !== 'object') return val;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(val)) {
+    out[k] = resolveValue(v, ownerPath, designs, usedImports);
+  }
+  return out;
+};
+
+const validateResolvedOps = (ops: readonly StructureOp[], ownerPath: string): void => {
+  for (const op of ops) {
+    if (op.op === 'roof' && !ROOF_STYLES.has(op.style)) {
+      failEval(ownerPath, 'structure.syntax', `Invalid resolved roof style "${op.style}"`);
+    }
+    if ((op.op === 'floor' || op.op === 'repeat' || op.op === 'mirror') && op.ops.length > 0) {
+      validateResolvedOps(op.ops, ownerPath);
+    }
+  }
+};
+
+/** Resolves `alias.Design.field` references inside structure units and records used imports. */
+export const resolveStructureUnitDesigns = (
+  units: ReadonlyMap<string, StructureSourceUnit>,
+  relative: (owner: string, spec: string) => string,
+  usedImports: Map<string, Set<string>>,
+): ReadonlyMap<string, StructureSourceUnit> => {
+  const next = new Map<string, StructureSourceUnit>();
+  for (const [filePath, unit] of units) {
+    const designs = buildUnitDesigns(filePath, units, relative);
+    if (designs.size === 0) {
+      next.set(filePath, unit);
+      continue;
+    }
+    const params = resolveValue(unit.params, filePath, designs, usedImports) as Record<
+      string,
+      StructureParamValue
+    >;
+    const ops = resolveValue(unit.ops, filePath, designs, usedImports) as StructureOp[];
+    validateResolvedOps(ops, filePath);
+    next.set(filePath, { ...unit, params, ops });
+  }
+  return next;
+};

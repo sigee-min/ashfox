@@ -263,11 +263,10 @@ const readSdkTargets = (raw: unknown): readonly SdkTarget[] => {
   return out;
 };
 
-/** Validates and freezes a `.ashfoxworkspace` configuration document. */
-export const readDirectoryWorkspace = (source: string): DirectoryWorkspace => {
+const readWorkspaceRecord = (source: string) => {
   const parsed = parseDirectoryJson(source, '.ashfoxworkspace');
-  const hasPacks = parsed !== null && typeof parsed === 'object' && 'packs' in parsed;
-  const hasSdk = parsed !== null && typeof parsed === 'object' && 'sdk' in parsed;
+  const isObj = parsed !== null && typeof parsed === 'object';
+  const optKeys = ['packs', 'sdk', 'strictCues'].filter((k) => isObj && k in parsed);
   const rootKeys = [
     'format',
     'version',
@@ -277,10 +276,36 @@ export const readDirectoryWorkspace = (source: string): DirectoryWorkspace => {
     'ignore',
     'build',
     'exports',
-    ...(hasPacks ? ['packs'] : []),
-    ...(hasSdk ? ['sdk'] : []),
+    ...optKeys,
   ];
-  const record = readClosedRecord(parsed, rootKeys, '');
+  return { record: readClosedRecord(parsed, rootKeys, ''), optKeys: new Set(optKeys) };
+};
+
+const readValidatedBuildAndExports = (
+  record: Record<string, unknown>,
+  packages: readonly WorkspacePackage[],
+) => {
+  const build = readClosedRecord(record.build, ['directory'], '/build');
+  if (!directoryPath(build.directory)) {
+    failWorkspaceConfig('/build/directory', 'non-root relative directory', build.directory);
+  }
+  if (!Array.isArray(record.exports)) {
+    failWorkspaceConfig('/exports', 'array of exports', record.exports);
+  }
+  const names = new Set<string>();
+  const directories = [(build.directory as string).toLowerCase()];
+  (record.exports as unknown[]).forEach((value, index) =>
+    directories.push(readDirectoryExport(value, index, packages, names)),
+  );
+  const packs = readResourcePacks(record.packs, record.exports as DirectoryWorkspace['exports']);
+  packs.forEach((pack, index) => directories.push(validatePackEntry(pack, index, names)));
+  validateOutputDirectories(directories);
+  return { buildDir: build.directory as string, packs };
+};
+
+/** Validates and freezes a `.ashfoxworkspace` configuration document. */
+export const readDirectoryWorkspace = (source: string): DirectoryWorkspace => {
+  const { record, optKeys } = readWorkspaceRecord(source);
   if (record.format !== 'ashfox-workspace' || record.version !== 2) {
     failWorkspaceConfig(
       '/version',
@@ -295,20 +320,11 @@ export const readDirectoryWorkspace = (source: string): DirectoryWorkspace => {
   const include = readGlobs(record, 'include');
   const ignore = readGlobs(record, 'ignore');
   if (include.length === 0) failWorkspaceConfig('/include', 'at least one pattern', 'empty');
-  const build = readClosedRecord(record.build, ['directory'], '/build');
-  if (!directoryPath(build.directory))
-    failWorkspaceConfig('/build/directory', 'non-root relative directory', build.directory);
-  if (!Array.isArray(record.exports))
-    failWorkspaceConfig('/exports', 'array of exports', record.exports);
-  const names = new Set<string>();
-  const directories = [(build.directory as string).toLowerCase()];
-  (record.exports as unknown[]).forEach((value, index) =>
-    directories.push(readDirectoryExport(value, index, packages, names)),
-  );
-  const packs = readResourcePacks(record.packs, record.exports as DirectoryWorkspace['exports']);
-  packs.forEach((pack, index) => directories.push(validatePackEntry(pack, index, names)));
-  const sdk = hasSdk ? readSdkTargets(record.sdk) : [];
-  validateOutputDirectories(directories);
+  const { buildDir, packs } = readValidatedBuildAndExports(record, packages);
+  const sdk = optKeys.has('sdk') ? readSdkTargets(record.sdk) : [];
+  if (optKeys.has('strictCues') && typeof record.strictCues !== 'boolean') {
+    failWorkspaceConfig('/strictCues', 'boolean', record.strictCues);
+  }
   const result: DirectoryWorkspace = deepFreeze({
     format: 'ashfox-workspace',
     version: 2,
@@ -316,10 +332,11 @@ export const readDirectoryWorkspace = (source: string): DirectoryWorkspace => {
     packages,
     include,
     ignore,
-    build: { directory: build.directory as string },
+    build: { directory: buildDir },
     exports: record.exports as DirectoryWorkspace['exports'],
-    ...(hasPacks ? { packs } : {}),
-    ...(hasSdk ? { sdk } : {}),
+    ...(optKeys.has('packs') ? { packs } : {}),
+    ...(optKeys.has('sdk') ? { sdk } : {}),
+    ...(optKeys.has('strictCues') ? { strictCues: record.strictCues as boolean } : {}),
   });
   validateDeclaredSources(result, packages);
   return result;

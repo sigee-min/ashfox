@@ -111,7 +111,7 @@ export const runBuildCommand = async (
   const { input, noCache, bindings, sdk } = parseBuildArgs(args);
   const snapshot = readSnapshot(input);
   const toolchain = buildToolchainFingerprint(executable);
-  const published = await withOutputLocks(snapshot, async () => {
+  const { warnings, ...bundleRest } = await withOutputLocks(snapshot, async () => {
     const bundle = await runWorker(
       executable,
       snapshot,
@@ -124,7 +124,8 @@ export const runBuildCommand = async (
     );
     if (!('bundleHash' in bundle)) throw new BuildFailure('build.worker', 'Missing bundle', 3);
     if (signal.aborted) throw new BuildFailure('build.cancelled', 'Build cancelled', 130);
-    return publishBundle(snapshot, bundle);
+    const { warnings: bundleWarnings, ...cleanBundle } = bundle;
+    return { warnings: bundleWarnings, ...(await publishBundle(snapshot, cleanBundle)) };
   });
-  writeCliResult('build', true, published);
+  writeCliResult('build', true, bundleRest, warnings ?? []);
 };

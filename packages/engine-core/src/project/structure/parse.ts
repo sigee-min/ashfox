@@ -21,6 +21,7 @@ import {
   isHookPassBare,
   parseAshfoxTop,
 } from '../program/syntax/blockLowering';
+import { extractExportedDesigns } from '../program/syntax/designExtract';
 import {
   DEFAULT_DATA_VERSION,
   DEFAULT_STRUCTURE_DENSITY,
@@ -37,7 +38,7 @@ import {
   type StructureSourceUnit,
 } from './contract';
 import { evaluateScalarExpr } from './expr';
-import { exprToNumber, exprToScalar, failAst } from './grammar';
+import { exprToAttrValue, exprToNumber, exprToScalar, failAst } from './grammar';
 import { STRUCTURE_OP_KINDS, parseOpStatements, parseSingleOp } from './ops';
 import { formatBlockState, isValidMinecraftState, parseBlockState } from './state';
 
@@ -49,6 +50,7 @@ interface StructureDraft {
   readonly outputs: RawDeclaredOutput[];
   readonly previews: RawDeclaredPreview[];
   readonly params: Record<string, StructureParamValue>;
+  readonly designs: Record<string, Record<string, StructureParamValue>>;
   readonly palette: Record<string, StructurePaletteEntry>;
   readonly prefabs: StructurePrefab[];
   readonly prefabNames: Set<string>;
@@ -144,7 +146,13 @@ const readParams = (block: AshfoxBlock, draft: StructureDraft): void => {
     if (stmt.path in draft.params) {
       return failAst(draft.file, stmt.span, `unique param ${stmt.path}`, stmt.path);
     }
-    if (stmt.value.kind === 'string' || stmt.value.kind === 'boolean') {
+    if (
+      stmt.value.kind === 'string' ||
+      stmt.value.kind === 'boolean' ||
+      (stmt.value.kind === 'path' &&
+        stmt.value.value.split('.').length === 3 &&
+        draft.aliases.has(stmt.value.value.split('.')[0]!))
+    ) {
       draft.params[stmt.path] = stmt.value.value;
     } else {
       const scalar = exprToScalar(stmt.value, draft.file);
@@ -237,8 +245,25 @@ const addPrefabDecl = (stmt: AshfoxNamedBlock, exported: boolean, draft: Structu
   });
 };
 
+const addDesignDecl = (stmt: AshfoxNamedBlock, draft: StructureDraft): void => {
+  const extracted = extractExportedDesigns([
+    { kind: 'export', declaration: stmt, span: stmt.span },
+  ]);
+  for (const [designName, fields] of extracted) {
+    const rec: Record<string, StructureParamValue> = {};
+    for (const [k, expr] of fields) {
+      const val = exprToAttrValue(expr, draft.file);
+      if (typeof val === 'number' || typeof val === 'boolean' || typeof val === 'string') {
+        rec[k] = val;
+      }
+    }
+    draft.designs[designName] = rec;
+  }
+};
+
 const readNamedDecl = (stmt: AshfoxNamedBlock, exported: boolean, draft: StructureDraft): void => {
   if (stmt.blockKind === 'schema') return;
+  if (exported && stmt.blockKind === 'design') return addDesignDecl(stmt, draft);
   if (stmt.blockKind === 'prefab') return addPrefabDecl(stmt, exported, draft);
   if (!exported && stmt.blockKind === 'params' && stmt.name === null) {
     return readParams(stmt.block, draft);
@@ -318,6 +343,7 @@ export const parseStructureSource = (source: string, file: string): StructureSou
     outputs: [],
     previews: [],
     params: {},
+    designs: {},
     palette: {},
     prefabs: [],
     prefabNames: new Set(),
@@ -342,6 +368,7 @@ export const parseStructureSource = (source: string, file: string): StructureSou
     outputs: draft.outputs,
     previews: draft.previews,
     params: draft.params,
+    ...(Object.keys(draft.designs).length > 0 ? { designs: draft.designs } : {}),
     density: draft.density ?? DEFAULT_STRUCTURE_DENSITY,
     seed: draft.seed ?? 1,
     size: draft.size,

@@ -157,12 +157,71 @@ const resolveLayer = (graph: SpriteGraph, entry: string, l: Record<string, unkno
   return resolved;
 };
 
-const declarations = (graph: SpriteGraph, kind: DeclarationKind) =>
-  [...graph.units].flatMap(
-    ([p, u]) =>
+type SpriteDesignLookup = ReadonlyMap<
+  string,
+  Readonly<Record<string, Readonly<Record<string, unknown>>>>
+>;
+
+const unitDesignLookup = (graph: SpriteGraph, unitPath: string): SpriteDesignLookup => {
+  const map = new Map<string, Readonly<Record<string, Readonly<Record<string, unknown>>>>>();
+  const targets = graph.importTargets.get(unitPath);
+  if (!targets) return map;
+  for (const [alias, targetPath] of targets) {
+    const designs = graph.units.get(targetPath)?.designs;
+    if (designs) map.set(alias, designs);
+  }
+  return map;
+};
+
+const resolveSpriteDesignScalar = (
+  value: unknown,
+  graph: SpriteGraph,
+  unitPath: string,
+  designs: SpriteDesignLookup,
+): unknown => {
+  if (typeof value !== 'string') return value;
+  const parts = value.split('.');
+  if (parts.length !== 3) return value;
+  const [alias, designName, field] = parts as [string, string, string];
+  const resolved = designs.get(alias)?.[designName]?.[field];
+  if (resolved === undefined) return value;
+  markSpriteImportUsed(graph, unitPath, alias);
+  return resolved;
+};
+
+const resolveSpriteDesignValue = (
+  value: unknown,
+  graph: SpriteGraph,
+  unitPath: string,
+  designs: SpriteDesignLookup,
+): unknown => {
+  if (typeof value === 'string') return resolveSpriteDesignScalar(value, graph, unitPath, designs);
+  if (Array.isArray(value)) {
+    return value.map((item) => resolveSpriteDesignValue(item, graph, unitPath, designs));
+  }
+  if (!value || typeof value !== 'object') return value;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value)) {
+    out[k] = resolveSpriteDesignValue(v, graph, unitPath, designs);
+  }
+  return out;
+};
+
+const resolveDeclListDesigns = (
+  graph: SpriteGraph,
+  kind: DeclarationKind,
+): Record<string, unknown>[] =>
+  [...graph.units].flatMap(([p, u]) => {
+    const base =
       graph.cache?.spriteLookups.get(p)?.exported[kind] ??
-      u[kind].map((m) => ({ ...m, id: symbol(p, m.id, graph.cache?.spriteSymbols) })),
-  );
+      u[kind].map((m) => ({ ...m, id: symbol(p, m.id, graph.cache?.spriteSymbols) }));
+    const designs = unitDesignLookup(graph, p);
+    return designs.size === 0
+      ? base
+      : base.map(
+          (item) => resolveSpriteDesignValue(item, graph, p, designs) as Record<string, unknown>,
+        );
+  });
 
 const checkSpriteHygiene = (graph: SpriteGraph): void => {
   for (const [unitPath, unit] of graph.units) {
@@ -202,15 +261,23 @@ const checkSpriteHygiene = (graph: SpriteGraph): void => {
 const documentOf = (graph: SpriteGraph, entry: string) => {
   const root = graph.units.get(entry)!;
   if (!root.item) throw new Error('Entry must declare sprite');
-  const layers = (root.item.layers as Record<string, unknown>[]).map((l) =>
+  const rootDesigns = unitDesignLookup(graph, entry);
+  const resolvedRootItem =
+    rootDesigns.size === 0
+      ? root.item
+      : (resolveSpriteDesignValue(root.item, graph, entry, rootDesigns) as Record<string, unknown>);
+  const layers = (resolvedRootItem.layers as Record<string, unknown>[]).map((l) =>
     resolveLayer(graph, entry, l),
   );
+  const masks = resolveDeclListDesigns(graph, 'masks');
+  const materials = resolveDeclListDesigns(graph, 'materials');
+  const stamps = resolveDeclListDesigns(graph, 'stamps');
   checkSpriteHygiene(graph);
   return {
-    masks: declarations(graph, 'masks'),
-    materials: declarations(graph, 'materials'),
-    stamps: declarations(graph, 'stamps'),
-    item: { ...root.item, layers },
+    masks,
+    materials,
+    stamps,
+    item: { ...resolvedRootItem, layers },
   };
 };
 

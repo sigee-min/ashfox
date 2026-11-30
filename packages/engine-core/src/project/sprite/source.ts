@@ -23,6 +23,7 @@ import {
   isHookPassBare,
   parseAshfoxTop,
 } from '../program/syntax/blockLowering';
+import { extractExportedDesigns } from '../program/syntax/designExtract';
 import type { SourceSpan } from '../source/contract';
 import { parseHooksSource } from '../../hooks/parse';
 import { collectUsedHookAliases } from '../../hooks/resolve';
@@ -39,6 +40,7 @@ export interface SpriteSourceUnit {
   readonly masks: readonly Record<string, unknown>[];
   readonly materials: readonly Record<string, unknown>[];
   readonly stamps: readonly Record<string, unknown>[];
+  readonly designs?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   readonly item: Readonly<Record<string, unknown>> | null;
 }
 
@@ -52,6 +54,7 @@ interface ParsedMembers {
   readonly masks: Record<string, unknown>[];
   readonly materials: Record<string, unknown>[];
   readonly stamps: Record<string, unknown>[];
+  readonly designs: Record<string, Record<string, unknown>>;
   readonly item: Record<string, unknown>;
 }
 
@@ -373,6 +376,19 @@ const handleTopNamedBlock = (members: ParsedMembers, stmt: AshfoxNamedBlock): vo
   members.item[stmt.blockKind] = lowerBlock(stmt.block, members.file);
 };
 
+const addExportedDesign = (members: ParsedMembers, decl: AshfoxNamedBlock): void => {
+  const extracted = extractExportedDesigns([
+    { kind: 'export', declaration: decl, span: decl.span },
+  ]);
+  for (const [designName, fields] of extracted) {
+    const record: Record<string, unknown> = {};
+    for (const [field, expr] of fields) {
+      record[field] = exprToValue(expr, members.file, false);
+    }
+    members.designs[designName] = record;
+  }
+};
+
 const handleTopStatement = (members: ParsedMembers, stmt: AshfoxStatement): void => {
   if (stmt.kind === 'import') {
     addUniqueImport(members.imports, members.aliases, stmt, members.file, failSyntax);
@@ -380,6 +396,10 @@ const handleTopStatement = (members: ParsedMembers, stmt: AshfoxStatement): void
   }
   if (stmt.kind === 'export') {
     if (stmt.declaration.blockKind === 'schema') return;
+    if (stmt.declaration.blockKind === 'design') {
+      addExportedDesign(members, stmt.declaration);
+      return;
+    }
     addExportedDecl(members, stmt.declaration);
     return;
   }
@@ -430,6 +450,7 @@ export const parseSpriteSource = (source: string, file: string): SpriteSourceUni
     masks: [],
     materials: [],
     stamps: [],
+    designs: {},
     item: { id: top.name, layers: [] },
   };
   for (const stmt of top.block.statements) handleTopStatement(members, stmt);
@@ -446,6 +467,7 @@ export const parseSpriteSource = (source: string, file: string): SpriteSourceUni
     masks: members.masks,
     materials: members.materials,
     stamps: members.stamps,
+    ...(Object.keys(members.designs).length > 0 ? { designs: members.designs } : {}),
     item: kind === 'sprite' ? members.item : null,
   });
 };

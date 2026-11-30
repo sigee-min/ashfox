@@ -99,6 +99,12 @@ export interface AssetColorValue {
   readonly value: string;
 }
 
+export interface AssetStringValue {
+  readonly kind: 'string';
+  readonly type: 'string';
+  readonly value: string;
+}
+
 export interface AssetVectorValue {
   readonly kind: 'vector';
   readonly type: AssetVectorValueType;
@@ -144,7 +150,8 @@ export const isAssetNumberValueShape = (value: AssetNumberValue): boolean => {
   return value.type === expected && (exact.unit !== 'plain' || exact.denominator === 1n);
 };
 
-export type AssetValue = AssetNumberValue | AssetBooleanValue | AssetColorValue | AssetVectorValue;
+export type AssetValue =
+  AssetNumberValue | AssetBooleanValue | AssetColorValue | AssetStringValue | AssetVectorValue;
 
 export interface AssetTypedExpressionBase {
   readonly span: SourceSpan;
@@ -166,6 +173,12 @@ export interface AssetTypedBooleanExpression extends AssetTypedExpressionBase {
 export interface AssetTypedColorExpression extends AssetTypedExpressionBase {
   readonly kind: 'color';
   readonly type: 'color';
+  readonly value: string;
+}
+
+export interface AssetTypedStringExpression extends AssetTypedExpressionBase {
+  readonly kind: 'string';
+  readonly type: 'string';
   readonly value: string;
 }
 
@@ -219,6 +232,7 @@ export type AssetTypedExpression =
   | AssetTypedNumberExpression
   | AssetTypedBooleanExpression
   | AssetTypedColorExpression
+  | AssetTypedStringExpression
   | AssetTypedNameExpression
   | AssetTypedUnaryExpression
   | AssetTypedBinaryExpression
@@ -350,6 +364,13 @@ export const assetColorValue = (value: string): AssetColorValue =>
     ? Object.freeze({ kind: 'color', type: 'color', value })
     : (() => {
         throw new Error('Color value has an invalid shape.');
+      })();
+
+export const assetStringValue = (value: string): AssetStringValue =>
+  typeof value === 'string'
+    ? Object.freeze({ kind: 'string', type: 'string', value })
+    : (() => {
+        throw new Error('String value has an invalid shape.');
       })();
 
 export const assetVectorValue = (

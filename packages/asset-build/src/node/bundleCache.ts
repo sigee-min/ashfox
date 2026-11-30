@@ -1,5 +1,9 @@
 import type { SoundProduct } from '@ashfox/audio-core';
-import { sha256Digest, type GlbPerformanceMetrics } from '@ashfox/engine-core';
+import {
+  sha256Digest,
+  type GlbPerformanceMetrics,
+  type WorkspaceCueModelTarget,
+} from '@ashfox/engine-core';
 import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
 import {
   BuildFailure,
@@ -31,6 +35,7 @@ export interface ResolvedBuildEntry {
     readonly files: readonly TargetFileWithHash[];
   })[];
   readonly pkgInterfaces?: readonly PackageInterfaceDigest[];
+  readonly cueSummary?: WorkspaceCueModelTarget;
 }
 
 interface CachedFileMeta {
@@ -43,6 +48,7 @@ interface CachedBuildEntry {
   readonly productKind: 'model' | 'sprite' | 'structure' | 'vfx' | 'world';
   readonly metadata: AssetMetadata;
   readonly pkgInterfaces?: readonly PackageInterfaceDigest[];
+  readonly cueSummary?: WorkspaceCueModelTarget;
   readonly targets: readonly {
     readonly targetName: string;
     readonly files: readonly CachedFileMeta[];
@@ -105,6 +111,42 @@ const BUILD_CACHE_PREFIX: Partial<Record<ResolvedBuildEntry['productKind'], stri
   world: 'b-wld',
 };
 
+const readCachedSoundEntry = (
+  entry: PlannedEntry,
+  targets: readonly TargetExportSpec[],
+  cache: DiskCacheContext,
+): ResolvedBuildEntry | null => {
+  const hit = readCacheBinary<CachedSoundEntry>(
+    cache,
+    `b-snd-${entry.closureHash}-${cache.fingerprint}`,
+  );
+  if (!hit || hit.meta.sounds.length !== hit.blobs.length) return null;
+  const sounds: SoundProduct[] = hit.meta.sounds.map((s, idx) => ({
+    ...s,
+    wav: hit.blobs[idx]!,
+  }));
+  return {
+    entry,
+    productKind: 'sound',
+    metadata: hit.meta.metadata,
+    sounds,
+    ...(hit.meta.hooksJson ? { hooksJson: hit.meta.hooksJson } : {}),
+    targets: targets.map((t) => ({
+      targetName: t.name,
+      files: [
+        ...sounds.map((s, idx) => ({
+          path: `${t.name}/${s.variant}.wav`,
+          bytes: s.wav,
+          sha256: hit.meta.wavHashes?.[idx],
+        })),
+        ...(hit.meta.hooksJson
+          ? [{ path: `${t.name}.hooks.json`, bytes: encodeUtf8(hit.meta.hooksJson) }]
+          : []),
+      ],
+    })),
+  };
+};
+
 export const readCachedBuildEntry = (
   entry: PlannedEntry,
   targets: readonly TargetExportSpec[],
@@ -112,37 +154,7 @@ export const readCachedBuildEntry = (
 ): ResolvedBuildEntry | null => {
   if (targets.length === 0) return null;
   if (entry.kind === 'sprite') return readCachedSpriteEntry(entry, targets, cache);
-  if (entry.kind === 'sound') {
-    const hit = readCacheBinary<CachedSoundEntry>(
-      cache,
-      `b-snd-${entry.closureHash}-${cache.fingerprint}`,
-    );
-    if (!hit || hit.meta.sounds.length !== hit.blobs.length) return null;
-    const sounds: SoundProduct[] = hit.meta.sounds.map((s, idx) => ({
-      ...s,
-      wav: hit.blobs[idx]!,
-    }));
-    return {
-      entry,
-      productKind: 'sound',
-      metadata: hit.meta.metadata,
-      sounds,
-      ...(hit.meta.hooksJson ? { hooksJson: hit.meta.hooksJson } : {}),
-      targets: targets.map((t) => ({
-        targetName: t.name,
-        files: [
-          ...sounds.map((s, idx) => ({
-            path: `${t.name}/${s.variant}.wav`,
-            bytes: s.wav,
-            sha256: hit.meta.wavHashes?.[idx],
-          })),
-          ...(hit.meta.hooksJson
-            ? [{ path: `${t.name}.hooks.json`, bytes: encodeUtf8(hit.meta.hooksJson) }]
-            : []),
-        ],
-      })),
-    };
-  }
+  if (entry.kind === 'sound') return readCachedSoundEntry(entry, targets, cache);
   const prefix = BUILD_CACHE_PREFIX[entry.kind] ?? 'b-mod';
   const hit = readCacheBinary<CachedBuildEntry>(
     cache,
@@ -162,6 +174,7 @@ export const readCachedBuildEntry = (
     metadata: hit.meta.metadata,
     targets: targetOutputs,
     pkgInterfaces: hit.meta.pkgInterfaces,
+    ...(hit.meta.cueSummary ? { cueSummary: hit.meta.cueSummary } : {}),
   };
 };
 
@@ -207,6 +220,7 @@ export const writeCachedBuildEntry = (
     productKind: resolved.productKind,
     metadata: resolved.metadata,
     pkgInterfaces: resolved.pkgInterfaces,
+    ...(resolved.cueSummary ? { cueSummary: resolved.cueSummary } : {}),
     targets: cachedTargets,
   };
   writeCacheBinary(

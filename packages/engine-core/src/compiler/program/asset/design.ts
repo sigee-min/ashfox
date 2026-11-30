@@ -53,6 +53,7 @@ const literal = (value: AssetValue, span: SourceSpan): ProgramExpr => {
     });
   }
   if (value.kind === 'boolean') return freeze({ kind: 'boolean', value: value.value, span });
+  if (value.kind === 'string') return freeze({ kind: 'string', value: value.value, span });
   return freeze({ kind: 'color', value: value.value, span });
 };
 

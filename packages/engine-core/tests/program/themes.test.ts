@@ -1,0 +1,193 @@
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import {
+  compileDirectoryWorkspace,
+  describeVirtualModule,
+  virtualLibrarySpecifierFromPath,
+  type DirectoryFile,
+} from '../../src';
+
+const STD_DIR = path.join(path.resolve(__dirname, '../../../..'), 'library', 'std');
+
+const loadStdLibs = (): Map<string, string> => {
+  const out = new Map<string, string>();
+  const walk = (dir: string, rel = '') => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const next = rel ? `${rel}/${entry.name}` : entry.name;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full, next);
+      else if (entry.isFile() && entry.name.endsWith('.ashfox')) {
+        const spec = virtualLibrarySpecifierFromPath(`library/std/${next}`);
+        if (spec) out.set(spec, fs.readFileSync(full, 'utf8'));
+      }
+    }
+  };
+  walk(STD_DIR);
+  return out;
+};
+
+const virtualLibs = loadStdLibs();
+const THEME_SPECS = [
+  ['std/core/theme/medieval_kingdom', 'gable', 'timber_room'],
+  ['std/core/theme/frost_citadel', 'spire', 'stone_hall'],
+  ['std/core/theme/neon_outpost', 'armored_bulkhead', 'small_chamber'],
+] as const;
+
+for (const [spec] of THEME_SPECS) {
+  const src = virtualLibs.get(spec);
+  assert.ok(src, `Missing theme preset: ${spec}`);
+  const desc = describeVirtualModule(spec, src);
+  const exports = new Set(desc.exports.map((e) => e.name));
+  for (const required of ['ThemePalette', 'ThemePbr', 'ThemeVfx', 'ThemeArch']) {
+    assert.ok(exports.has(required), `${spec} missing export ${required}`);
+  }
+}
+
+const buildFiveDomainWorkspace = (themeSpec: string) => {
+  const cfg = JSON.stringify({
+    format: 'ashfox-workspace',
+    version: 2,
+    name: 'theme_five_domain',
+    packages: [
+      {
+        name: 'world',
+        root: 'assets',
+        manifest: {
+          format: 'ashfox-package',
+          version: 1,
+          entries: [
+            { name: 'pillar', path: 'models/pillar.ashfox' },
+            { name: 'keep', path: 'structures/keep.ashfox' },
+            { name: 'crest', path: 'sprites/crest.ashfox' },
+            { name: 'aura', path: 'vfx/aura.ashfox' },
+            { name: 'chime', path: 'sounds/chime.ashfox' },
+          ],
+          modules: [],
+          dependencies: [],
+        },
+      },
+    ],
+    include: ['assets/**/*.ashfox'],
+    ignore: [],
+    build: { directory: 'dist/build' },
+    exports: [],
+  });
+  const files: DirectoryFile[] = [
+    {
+      path: 'assets/models/pillar.ashfox',
+      source: `ashfox 1
+model pillar {
+  import "${themeSpec}" as theme;
+  settings { density = 16; forward = north; profile = prop; }
+  rig contract R { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
+  skeleton = S;
+  surface contract SC { chart body box { coverage = opaque; } material = opaque; }
+  surface surf: SC {
+    material opaque {
+      roughness = theme.ThemePbr.stone_roughness;
+      metallic = theme.ThemePbr.stone_metallic;
+    }
+    texture atlas {
+      density = 2; background = void; background_alpha = 255;
+      palette {
+        void = theme.ThemePalette.stone_shadow;
+        stone = (theme.ThemePalette.stone_shadow, theme.ThemePalette.stone_base, theme.ThemePalette.stone_light);
+      }
+      chart body box { fill = stone; }
+    }
+  }
+  component Body {
+    requires rig s: R; requires surface u: SC;
+    bind bone root to s.root;
+    geometry { bone root { cube b { origin = (-2u, 0u, -2u); size = (4u, 8u, 4u); surface = u.body; } } }
+  }
+  use Body as main { s = R; u = surf; }
+}`,
+    },
+    {
+      path: 'assets/structures/keep.ashfox',
+      source: `ashfox 1
+structure keep {
+  import "${themeSpec}" as theme;
+  density = 1; seed = 7; size = (9b, 9b, 9b);
+  params { arch_trim = theme.ThemeArch.trim_profile; }
+  palette {
+    wall = "minecraft:stone_bricks";
+    stair = "minecraft:stone_brick_stairs[facing=north,half=bottom]";
+    ridge = "minecraft:stone_brick_slab[type=bottom]";
+  }
+  box { from = (1b, 0b, 1b); to = (7b, 4b, 7b); block = wall; }
+  roof { style = theme.ThemeArch.roof_style; axis = z; from = (1b, 5b, 1b); to = (7b, 7b, 7b); stair = stair; ridge = ridge; }
+}`,
+    },
+    {
+      path: 'assets/sprites/crest.ashfox',
+      source: `ashfox 1
+sprite crest {
+  import "${themeSpec}" as theme;
+  profile = item; canvas = (16px, 16px); palette {}
+  material metal_coat {
+    ramp { mode = auto; base = theme.ThemePalette.metal_base; preset = metal; }
+  }
+  material accent_coat {
+    ramp { mode = auto; base = theme.ThemePalette.accent; preset = gem; }
+  }
+  rect badge { x = 2px; y = 2px; width = 12px; height = 12px; material = metal_coat; shade { form = bevel; light = top_left; contrast = 2; axis = [(2px, 2px), (14px, 14px)]; } }
+  ellipse jewel { cx = 8px; cy = 8px; rx = 3px; ry = 3px; material = accent_coat; shade { form = round; light = top_left; contrast = 2; } }
+}`,
+    },
+    {
+      path: 'assets/vfx/aura.ashfox',
+      source: `ashfox 1
+vfx aura {
+  import "${themeSpec}" as theme;
+  duration = 0.6s; fps = 30; loop = once; palette = theme.ThemeVfx;
+  element ring : slash_arc {
+    at = 0.05s..0.45s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg;
+    texture slash_streak { posterize = 4; bristles = 50%; seed = 9; }
+    dissolve directional_wipe { frames = 8; edge_glow = core; }
+    scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0;
+  }
+  element wave : ring {
+    at = 0.08s..0.52s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4;
+    texture magic_circle { runes = 12; rings = 3; seed = 9; }
+    scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0;
+  }
+}`,
+    },
+    {
+      path: 'assets/sounds/chime.ashfox',
+      source: `ashfox 1
+sound chime {
+  import "${themeSpec}" as theme;
+  import "std/sound/ui/chime" as ui;
+  profile = ui; duration = 0.6s; seed = 42;
+  space { preset = theme.ThemeArch.acoustic_space; mix = 0.25; }
+  seq play { start = 10ms; step a { voice = ui.bell_chime; at = 0s; duration = 450ms; } }
+  variants { main = 1; }
+  master { gain = 0db; peak = -1.5db; limit = true; }
+}`,
+    },
+  ];
+  return compileDirectoryWorkspace(cfg, files, virtualLibs);
+};
+
+for (const [spec, expectedRoof] of THEME_SPECS) {
+  const res = buildFiveDomainWorkspace(spec);
+  assert.equal(
+    res.ok,
+    true,
+    `5-domain theme compile failed (${spec}): ${JSON.stringify(res.ok ? [] : res.diagnostics)}`,
+  );
+  if (!res.ok) continue;
+  assert.equal(res.products.length, 5);
+  const kinds = new Set(res.products.map((p) => p.kind));
+  assert.deepEqual([...kinds].sort(), ['model', 'sound', 'sprite', 'structure', 'vfx']);
+  const structure = res.products.find((p) => p.kind === 'structure');
+  assert.ok(structure && structure.kind === 'structure');
+  assert.ok(structure.structure.grid.roofCount >= 1, `Expected roof from ${expectedRoof}`);
+}
+
+console.log('themes 5-domain coherence ok');
