@@ -1,4 +1,5 @@
 import type { WorldProduct } from '../../../compiler/world/contract';
+import { encodeChunkNavBin } from '../../../compiler/world/navGraph';
 import { computeWorldBaseStep } from '../../../compiler/world/noise';
 import { stringifyCompactDeterministicJson } from '../../json';
 import { GltfBinaryWriter } from './binary';
@@ -11,6 +12,7 @@ import { buildTerrainPbrAtlas } from './worldAtlas';
 import { buildDeclaredCanopyGlb } from './worldFeatures';
 import {
   WORLD_LOD_DISTANCES,
+  buildWorldManifestJson,
   collectChunkMeta,
   encodeChunkHeightBin,
   type WorldChunkMeta,
@@ -37,6 +39,8 @@ export interface WorldChunkArtifact {
   readonly glbBytes: Uint8Array;
   readonly heightBinPath: string;
   readonly heightBinBytes: Uint8Array;
+  readonly navBinPath: string;
+  readonly navBinBytes: Uint8Array;
   readonly metaPath: string;
   readonly metaJson: string;
   readonly meta: WorldChunkMeta;
@@ -316,6 +320,7 @@ const buildChunkArtifact = (product: WorldProduct, cx: number, cz: number): Worl
     -hf.size * 0.5 + cz * hf.chunkSize,
   ];
   const hBin = encodeChunkHeightBin(product, originX, originZ);
+  const nav = encodeChunkNavBin(product, originX, originZ);
   const props = chunkPropsInBounds(product, originX, originZ, hf.chunkSize);
   const { glbBytes, drawCallsLod0, boundsMin, boundsMax } = buildSingleChunkGlb(
     product,
@@ -339,6 +344,7 @@ const buildChunkArtifact = (product: WorldProduct, cx: number, cz: number): Worl
     drawCallsLod0,
     props.scatters.length,
     props.pois.length,
+    nav.navRes,
   );
   return {
     cx,
@@ -347,69 +353,15 @@ const buildChunkArtifact = (product: WorldProduct, cx: number, cz: number): Worl
     glbBytes,
     heightBinPath: `chunks/c_${cx}_${cz}.height.bin`,
     heightBinBytes: hBin.bytes,
+    navBinPath: `chunks/c_${cx}_${cz}.nav.bin`,
+    navBinBytes: nav.bytes,
     metaPath: `chunks/c_${cx}_${cz}.meta.json`,
     metaJson: stringifyCompactDeterministicJson(meta),
     meta,
   };
 };
 
-const buildWorldManifestJson = (
-  product: WorldProduct,
-  chunks: readonly WorldChunkArtifact[],
-  hasCanopy: boolean,
-): string => {
-  const hf = product.heightfield;
-  const atmo = product.source.atmosphere;
-  return stringifyCompactDeterministicJson({
-    schemaVersion: 2,
-    id: product.id,
-    streaming: product.source.terrain.streaming,
-    size: hf.size,
-    chunkSize: hf.chunkSize,
-    chunksPerAxis: hf.chunksPerAxis,
-    seaLevel: hf.seaLevel,
-    oceanFloor: hf.oceanFloor,
-    heightMin: hf.heightMin,
-    heightMax: hf.heightMax,
-    atmosphere: {
-      ...atmo,
-      alpenglow: atmo.preset === 'golden_hour' || atmo.preset === 'twilight' ? 0.85 : 0.25,
-      mieHalo: atmo.preset === 'golden_hour' ? 0.72 : atmo.preset === 'twilight' ? 0.6 : 0.3,
-    },
-    regions: product.source.regions,
-    settlements: product.settlements,
-    roads: product.roads.map((r) => ({
-      name: r.name,
-      kind: r.kind,
-      surface: r.surface,
-      width: r.width,
-      actualMaxSlope: r.actualMaxSlope,
-      pointCount: r.points.length,
-    })),
-    rivers: product.rivers.map((r) => ({
-      id: r.id,
-      width: r.width,
-      pointCount: r.points.length,
-    })),
-    waterfalls: product.waterfalls,
-    lakes: product.lakes,
-    crossings: product.crossings,
-    bridges: product.bridges,
-    caves: product.caves.map((c) => ({
-      name: c.name,
-      kind: c.kind,
-      entrance: c.entrance,
-      radius: c.radius,
-      walkableCells: c.walkableCells,
-    })),
-    pois: product.pois,
-    horizonFile: 'world_horizon.glb',
-    ...(hasCanopy ? { canopyFile: 'world_canopy.glb' } : {}),
-    chunks: chunks.map((c) => c.meta),
-  });
-};
-
-/** Compiles chunked greedy-meshed PBR voxel GLBs, 16-bit height bins, metadata, and 1-draw-call horizon GLB. */
+/** Compiles chunked greedy-meshed PBR voxel GLBs, height/nav bins, metadata, and 1-draw-call horizon GLB. */
 export const buildWorldGltfBundle = (product: WorldProduct): WorldGltfBundle => {
   const hf = product.heightfield;
   const chunks: WorldChunkArtifact[] = [];
@@ -426,6 +378,10 @@ export const buildWorldGltfBundle = (product: WorldProduct): WorldGltfBundle => 
     horizonDrawCalls: 1,
     ...(canopyGlbBytes ? { canopyGlbPath: 'world_canopy.glb', canopyGlbBytes } : {}),
     manifestPath: `${product.id}.world.json`,
-    manifestJson: buildWorldManifestJson(product, chunks, canopyGlbBytes !== undefined),
+    manifestJson: buildWorldManifestJson(
+      product,
+      chunks.map((c) => c.meta),
+      canopyGlbBytes !== undefined,
+    ),
   };
 };

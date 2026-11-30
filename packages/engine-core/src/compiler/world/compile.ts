@@ -2,12 +2,16 @@ import { WORLD_CLIMATES, type WorldSourceUnit } from '../../project/world/contra
 import { compileBiomesAndSplatmap, quantizeVoxelHeights } from './biome';
 import { compileCaves, detectWaterfalls } from './carve';
 import type { WorldProduct } from './contract';
+import { compileWorldZones } from './encounters';
 import { applyTerrainErosion, computeHorizonSkylight } from './erosion';
 import { compileHydrology } from './hydrology';
+import { compileLandmarks } from './landmark';
 import { compileSettlementsAndRoads, generateWorldScatter } from './layout';
 import { generateMacroTerrain } from './macro';
+import { compileNavGraph } from './navGraph';
 import { measureRoadTerrainSlope } from './noise';
 import { compileExplicitBridges, compileExplicitPois } from './poi';
+import { compileLivingWorldState } from './worldState';
 
 const buildHeightfield = (
   source: WorldSourceUnit,
@@ -88,6 +92,8 @@ const compileWorldFeatures = (
     gridSize,
   );
   const pois = compileExplicitPois(source, heights, gridSize);
+  const landmarks = compileLandmarks(source, heights, gridSize, size);
+  const worldState = compileLivingWorldState(source, layout.settlements, pois, landmarks);
   return {
     roads,
     caves,
@@ -97,6 +103,8 @@ const compileWorldFeatures = (
     bridges,
     crossings,
     pois,
+    landmarks,
+    worldState,
   };
 };
 
@@ -132,6 +140,46 @@ const compileBiomesAndScatter = (
   return { bio, scatters };
 };
 
+const compileWorldPlayLayer = (
+  source: WorldSourceUnit,
+  macro: ReturnType<typeof generateMacroTerrain>,
+  roadMask: Float32Array,
+  roadSurface: Uint8Array,
+  hydro: ReturnType<typeof compileHydrology>,
+  bio: ReturnType<typeof compileBiomesAndSplatmap>,
+  feat: ReturnType<typeof compileWorldFeatures>,
+  layout: ReturnType<typeof compileSettlementsAndRoads>,
+) => {
+  const heightfield = buildHeightfield(
+    source,
+    macro,
+    roadMask,
+    roadSurface,
+    hydro,
+    bio,
+    feat.cavePortalMask,
+    feat.skylight,
+  );
+  const zones = compileWorldZones(
+    source,
+    macro.heights,
+    bio.normals,
+    hydro.waterLevel,
+    layout.settlements,
+    macro.gridSize,
+  );
+  const navGraph = compileNavGraph(
+    heightfield,
+    layout.settlements,
+    feat.roads,
+    feat.bridges,
+    feat.caves,
+    feat.landmarks,
+    zones,
+  );
+  return { heightfield, zones, navGraph };
+};
+
 /** Compiles a parsed `WorldSourceUnit` into a deterministic 1m-quantized voxel `WorldProduct`. */
 export const compileWorld = (source: WorldSourceUnit): WorldProduct => {
   const macro = generateMacroTerrain(source);
@@ -159,20 +207,21 @@ export const compileWorld = (source: WorldSourceUnit): WorldProduct => {
     layout.settlements,
     feat.roads,
   );
+  const play = compileWorldPlayLayer(
+    source,
+    macro,
+    roadMask,
+    roadSurface,
+    hydro,
+    bio,
+    feat,
+    layout,
+  );
   return {
     kind: 'world',
     id: source.id,
     source,
-    heightfield: buildHeightfield(
-      source,
-      macro,
-      roadMask,
-      roadSurface,
-      hydro,
-      bio,
-      feat.cavePortalMask,
-      feat.skylight,
-    ),
+    heightfield: play.heightfield,
     lakes: hydro.lakes,
     rivers: hydro.rivers,
     waterfalls: feat.waterfalls,
@@ -180,10 +229,13 @@ export const compileWorld = (source: WorldSourceUnit): WorldProduct => {
     bridges: feat.bridges,
     caves: feat.caves,
     pois: feat.pois,
+    landmarks: feat.landmarks,
     settlements: layout.settlements,
     roads: feat.roads,
     scatters,
-    zones: source.zones,
+    zones: play.zones,
+    worldState: feat.worldState,
+    navGraph: play.navGraph,
     climateOrder: WORLD_CLIMATES,
   };
 };

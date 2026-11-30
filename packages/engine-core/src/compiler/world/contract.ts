@@ -2,10 +2,12 @@ import type {
   WorldBridgeStyle,
   WorldCaveKind,
   WorldClimate,
+  WorldEncounterSpec,
+  WorldLandmarkKind,
   WorldRoadSurface,
   WorldRouteKind,
   WorldSourceUnit,
-  WorldZoneSlot,
+  WorldZoneBounds,
 } from '../../project/world/contract';
 
 export const WORLD_BIOME_IDS = [
@@ -163,6 +165,85 @@ export interface WorldScatterInstance {
   readonly biome: WorldBiomeId;
 }
 
+export interface WorldSightlineCheck {
+  readonly from: readonly [number, number, number];
+  readonly visible: boolean;
+  readonly blocker?: readonly [number, number, number];
+  readonly requiredElevationDelta?: number;
+}
+
+export interface WorldCompiledLandmark {
+  readonly name: string;
+  readonly kind: WorldLandmarkKind;
+  readonly position: readonly [number, number, number];
+  readonly peakY: number;
+  readonly sightlines: readonly WorldSightlineCheck[];
+}
+
+export interface WorldTimeStageSpec {
+  readonly stage: 'dawn' | 'noon' | 'golden_hour' | 'night';
+  readonly sunElevationDeg: number;
+  readonly sunAzimuthDeg: number;
+  readonly skyColor: string;
+  readonly horizonColor: string;
+  readonly fogColor: string;
+  readonly fogDensity: number;
+  readonly ambientRgb: readonly [number, number, number];
+}
+
+export interface WorldWeatherPresetSpec {
+  readonly preset: 'clear' | 'rain' | 'snowstorm' | 'ashfall';
+  readonly climates: readonly WorldClimate[];
+  readonly fogMultiplier: number;
+  readonly windSpeed: number;
+  readonly precipIntensity: number;
+}
+
+export interface WorldNightLight {
+  readonly id: string;
+  readonly sourceKind: 'building' | 'poi' | 'landmark';
+  readonly position: readonly [number, number, number];
+  readonly color: string;
+  readonly radius: number;
+  readonly intensity: number;
+}
+
+export interface WorldLivingState {
+  readonly timeStages: readonly WorldTimeStageSpec[];
+  readonly weatherPresets: readonly WorldWeatherPresetSpec[];
+  readonly nightLights: readonly WorldNightLight[];
+}
+
+export interface WorldNavNode {
+  readonly id: string;
+  readonly kind: 'settlement' | 'bridge' | 'cave' | 'junction' | 'landmark' | 'zone';
+  readonly position: readonly [number, number, number];
+}
+
+export interface WorldNavEdge {
+  readonly from: string;
+  readonly to: string;
+  readonly cost: number;
+  readonly kind: 'road' | 'bridge' | 'cave' | 'trail';
+}
+
+export interface WorldNavGraph {
+  readonly nodes: readonly WorldNavNode[];
+  readonly edges: readonly WorldNavEdge[];
+}
+
+export interface WorldCompiledZone {
+  readonly name: string;
+  readonly kind: string;
+  readonly bounds: WorldZoneBounds;
+  readonly danger: number;
+  readonly safeZoneConflict?: string;
+  readonly patrolRoutes: readonly (readonly (readonly [number, number, number])[])[];
+  readonly unwalkablePatrolPoints: number;
+  readonly spawnPoints: readonly (readonly [number, number, number])[];
+  readonly encounter?: WorldEncounterSpec;
+}
+
 export interface WorldProduct {
   readonly kind: 'world';
   readonly id: string;
@@ -175,9 +256,12 @@ export interface WorldProduct {
   readonly bridges: readonly WorldCompiledBridge[];
   readonly caves: readonly WorldCompiledCave[];
   readonly pois: readonly WorldCompiledPoi[];
+  readonly landmarks: readonly WorldCompiledLandmark[];
   readonly settlements: readonly WorldCompiledSettlement[];
   readonly roads: readonly WorldCompiledRoad[];
   readonly scatters: readonly WorldScatterInstance[];
-  readonly zones: readonly WorldZoneSlot[];
+  readonly zones: readonly WorldCompiledZone[];
+  readonly worldState: WorldLivingState;
+  readonly navGraph: WorldNavGraph;
   readonly climateOrder: readonly WorldClimate[];
 }

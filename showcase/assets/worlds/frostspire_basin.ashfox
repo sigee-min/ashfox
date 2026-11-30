@@ -1,0 +1,156 @@
+ashfox 1
+world frostspire_basin {
+  import "std/core/theme/frost_citadel" as theme;
+
+  outputs = [glb];
+
+  preview vista { camera = perspective; azimuth = 32; elevation = 24; zoom = 1.05; width = 640; height = 400; }
+  preview overview { camera = top; width = 512; height = 512; }
+
+  terrain {
+    size = 256u;
+    chunk_size = 64u;
+    streaming = true;
+    sea_level = 0;
+    ocean_floor = -20;
+    seed = 77;
+    erosion { hydraulic = 0.7; thermal = 0.45; }
+    hydrology { rivers = 4; lakes = true; }
+  }
+
+  atmosphere {
+    preset = golden_hour;
+    sun_elevation = 12deg;
+    sun_azimuth = 235deg;
+    fog_color = #c7d6e6;
+    fog_density = 0.0022;
+    clouds { altitude = 92; coverage = 0.42; }
+    valley_mist { altitude = 18; density = 0.35; }
+  }
+
+  region valley_basin {
+    landform = basin;
+    at = (0, 0);
+    radius = 124;
+    elevation = 64;
+    climate = temperate;
+    blend = 24;
+  }
+
+  region frost_spire {
+    landform = ridged_spire;
+    at = (8, -14);
+    radius = 60;
+    elevation = 116;
+    climate = tundra;
+    blend = 18;
+  }
+
+  settlement greenvale {
+    at = (-56, 46);
+    radius = 22;
+    safe_zone = 26;
+    flatten { blend = 14; }
+    place tavern as north_tavern { offset = (-4, 0, -4); facing = south; footprint = (8, 8); }
+    place blacksmith as vale_forge { offset = (8, 0, 4); facing = west; footprint = (7, 7); }
+  }
+
+  settlement spire_outpost {
+    at = (64, -44);
+    radius = 16;
+    safe_zone = 20;
+    flatten { blend = 12; }
+    place storybook_cottage as watch_post { offset = (0, 0, 0); facing = south; footprint = (6, 6); }
+  }
+
+  road king_road {
+    from = greenvale;
+    through = [(-16, 30), (26, 8)];
+    to = spire_outpost;
+    width = 6;
+    max_slope = 0.28;
+    surface = cobble;
+  }
+
+  route valley_trail {
+    kind = trail;
+    from = greenvale;
+    to = (12, 62);
+    width = 3.5;
+    max_slope = 0.34;
+    surface = dirt;
+  }
+
+  bridge north_arch {
+    on = king_road;
+    at = (-16, 30);
+    span = 14;
+    width = 6;
+    style = arch;
+  }
+
+  cave spire_grotto {
+    entrance = (28, 34);
+    path = [(36, 20), (42, 6)];
+    radius = 3.5;
+    kind = cavern;
+  }
+
+  poi vale_lantern {
+    asset = wall_lantern;
+    at = (-42, 34);
+    facing = east;
+    scale = 1.2;
+  }
+
+  poi ford_signpost {
+    asset = town_signpost;
+    at = (-26, 20);
+    facing = north;
+  }
+
+  landmark watch_beacon {
+    kind = lighthouse;
+    at = (-10, -52);
+    elevation = 56;
+    visibility_from = [(-56, 46), (64, -44)];
+  }
+
+  zone frostfang_ridge {
+    kind = wild;
+    bounds = ((18, 22), (62, 64));
+    danger = 3;
+    patrol_routes = [(31, 35), (40, 35), (31, 51)];
+    encounter {
+      cooldown = 45;
+      max_active = 4;
+      entry timber_wolf { weight = 3; count = (2, 4); time = night; crowd = 3; }
+      entry iron_brute { weight = 1; count = 1; time = day; }
+    }
+  }
+
+  scatter alpine_pines {
+    asset = pine_tree;
+    biome = [temperate_forest, temperate_grass, tundra];
+    density = 0.08;
+    min_spacing = 8;
+    avoid = [settlements, roads, water, cliffs];
+    cluster { radius = 14; count = 4; spacing = 4.5; }
+  }
+
+  scatter valley_oaks {
+    asset = oak_tree;
+    biome = [temperate_forest, temperate_grass];
+    density = 0.05;
+    min_spacing = 10;
+    avoid = [settlements, roads, water, cliffs];
+  }
+
+  scatter highland_boulders {
+    asset = glacial_boulder;
+    biome = [tundra, alpine_rock];
+    density = 0.06;
+    min_spacing = 9;
+    avoid = [settlements, roads, water];
+  }
+}

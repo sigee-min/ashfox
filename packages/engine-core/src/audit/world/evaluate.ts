@@ -15,13 +15,22 @@ export type WorldAuditGateId =
   | 'height_integrity'
   | 'chunk_draw_budget'
   | 'relief_contrast'
-  | 'slope_material_contrast';
+  | 'slope_material_contrast'
+  | 'landmark_sightline'
+  | 'zone_safety';
+
+export interface WorldAuditSuggestedFix {
+  readonly target: string;
+  readonly field: 'elevation' | 'at';
+  readonly delta: number;
+}
 
 export interface WorldAuditGateResult {
   readonly id: WorldAuditGateId;
   readonly passed: boolean;
   readonly message: string;
   readonly targets: readonly string[];
+  readonly suggestedFix?: WorldAuditSuggestedFix;
 }
 
 export interface WorldAuditReport {
@@ -41,6 +50,10 @@ export interface WorldAuditReport {
     readonly horizonDrawCalls: number;
     readonly reliefRangeM: number;
     readonly unbridgedCrossings: number;
+    readonly landmarkOcclusions: number;
+    readonly nightLightCount: number;
+    readonly navNodeCount: number;
+    readonly zoneSafetyIssues: number;
   };
 }
 
@@ -291,7 +304,73 @@ const checkSlopeMaterialContrast = (product: WorldProduct) => {
   };
 };
 
-/** Evaluates compiled world geometry, visual craft contrast, settlements, roads, scatter avoidance, and chunk draw budgets. */
+const worstLandmarkFix = (
+  sightlines: WorldProduct['landmarks'][number]['sightlines'],
+  name: string,
+  prev: WorldAuditSuggestedFix | undefined,
+): { readonly count: number; readonly fix: WorldAuditSuggestedFix | undefined } => {
+  let count = 0;
+  let fix = prev;
+  for (const s of sightlines) {
+    if (s.visible) continue;
+    count += 1;
+    const delta = s.requiredElevationDelta ?? 8;
+    if (!fix || delta > fix.delta) fix = { target: name, field: 'elevation', delta };
+  }
+  return { count, fix };
+};
+
+const checkLandmarkSightlines = (product: WorldProduct) => {
+  let occlusions = 0;
+  const bad: string[] = [];
+  let suggestedFix: WorldAuditSuggestedFix | undefined;
+  for (const lm of product.landmarks) {
+    const res = worstLandmarkFix(lm.sightlines, lm.name, suggestedFix);
+    if (res.count === 0) continue;
+    occlusions += res.count;
+    bad.push(lm.name);
+    suggestedFix = res.fix;
+  }
+  return {
+    occlusions,
+    gate: {
+      id: 'landmark_sightline' as const,
+      passed: occlusions === 0,
+      message:
+        occlusions === 0
+          ? `All declared landmark sightlines clear (${product.landmarks.length} landmark(s)).`
+          : `${occlusions} landmark sightline(s) occluded: ${bad.join(', ')}.`,
+      targets: bad,
+      ...(suggestedFix ? { suggestedFix } : {}),
+    },
+  };
+};
+
+const checkZoneSafety = (product: WorldProduct) => {
+  const bad: string[] = [];
+  let issues = 0;
+  for (const z of product.zones) {
+    const emptyEnc = z.encounter && z.encounter.entries.length > 0 && z.spawnPoints.length === 0;
+    if (z.safeZoneConflict || z.unwalkablePatrolPoints > 0 || emptyEnc) {
+      issues += 1;
+      bad.push(z.name);
+    }
+  }
+  return {
+    issues,
+    gate: {
+      id: 'zone_safety' as const,
+      passed: issues === 0,
+      message:
+        issues === 0
+          ? `All ${product.zones.length} gameplay zone(s) pass safe_zone, patrol, and spawn grounding checks.`
+          : `Detected ${issues} zone safety/grounding violation(s): ${bad.join(', ')}.`,
+      targets: bad,
+    },
+  };
+};
+
+/** Evaluates compiled world geometry, visual craft contrast, landmarks, zones, settlements, roads, and budgets. */
 export const evaluateWorldAudit = (
   product: WorldProduct,
   bundle?: WorldGltfBundle,
@@ -303,6 +382,8 @@ export const evaluateWorldAudit = (
   const budget = checkChunkDrawBudget(bundle);
   const relief = checkReliefContrast(product);
   const matContrast = checkSlopeMaterialContrast(product);
+  const los = checkLandmarkSightlines(product);
+  const zoneSafe = checkZoneSafety(product);
   const hardGates = [
     pad.gate,
     road.gate,
@@ -311,6 +392,8 @@ export const evaluateWorldAudit = (
     budget.gate,
     relief.gate,
     matContrast,
+    los.gate,
+    zoneSafe.gate,
   ];
   const passedCount = hardGates.filter((g) => g.passed).length;
   const score = Math.round((passedCount / hardGates.length) * 100);
@@ -332,6 +415,10 @@ export const evaluateWorldAudit = (
       horizonDrawCalls: budget.horizonDrawCalls,
       reliefRangeM: relief.range,
       unbridgedCrossings: product.crossings.filter((c) => !c.bridged).length,
+      landmarkOcclusions: los.occlusions,
+      nightLightCount: product.worldState.nightLights.length,
+      navNodeCount: product.navGraph.nodes.length,
+      zoneSafetyIssues: zoneSafe.issues,
     },
   };
 };

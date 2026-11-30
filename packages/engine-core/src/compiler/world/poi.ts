@@ -29,6 +29,15 @@ const roadDirectionNear = (
   return [(b[0] - a[0]) / len, (b[2] - a[2]) / len];
 };
 
+/** Returns true when `(wx, wz)` falls inside the oriented bridge deck footprint. */
+export const isPointOnBridgeDeck = (b: WorldCompiledBridge, wx: number, wz: number): boolean => {
+  const dx = wx - b.position[0];
+  const dz = wz - b.position[2];
+  const along = Math.abs(dx * b.direction[0] + dz * b.direction[1]);
+  const across = Math.abs(-dx * b.direction[1] + dz * b.direction[0]);
+  return along <= b.span * 0.5 && across <= b.width * 0.5;
+};
+
 /** Compiles ONLY explicitly authored `bridge` declarations (zero auto-bridges). */
 export const compileExplicitBridges = (
   source: WorldSourceUnit,
@@ -70,14 +79,6 @@ export const compileExplicitBridges = (
       style: b.style,
     };
   });
-
-  const isPointOnBridgeDeck = (b: WorldCompiledBridge, wx: number, wz: number): boolean => {
-    const dx = wx - b.position[0];
-    const dz = wz - b.position[2];
-    const along = Math.abs(dx * b.direction[0] + dz * b.direction[1]);
-    const across = Math.abs(-dx * b.direction[1] + dz * b.direction[0]);
-    return along <= b.span * 0.5 && across <= b.width * 0.5;
-  };
 
   const updatedCrossings = crossings.map((c) => ({
     ...c,

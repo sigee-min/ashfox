@@ -17,6 +17,7 @@ import type {
   WorldCaveSpec,
   WorldClimate,
   WorldImport,
+  WorldLandmarkSpec,
   WorldLandform,
   WorldPoiSpec,
   WorldRegionSpec,
@@ -27,7 +28,7 @@ import type {
   WorldSourceUnit,
   WorldTerrainSpec,
   WorldWaypointRef,
-  WorldZoneSlot,
+  WorldZoneSpec,
 } from './contract';
 import {
   ATMOSPHERE_DEFAULTS,
@@ -40,6 +41,7 @@ import {
   parseTerrainBlock,
 } from './parseBlocks';
 import { parseBridgeBlock, parseCaveBlock, parsePoiBlock, parseTopPlaceStmt } from './parseExtra';
+import { parseLandmarkBlock, parseZoneBlock } from './parsePlay';
 import { failWorld, readClimate, readLandform, readNum } from './parseSpec';
 
 interface WorldDraft {
@@ -61,7 +63,8 @@ interface WorldDraft {
   readonly caves: WorldCaveSpec[];
   readonly bridges: WorldBridgeSpec[];
   readonly pois: WorldPoiSpec[];
-  readonly zones: WorldZoneSlot[];
+  readonly landmarks: WorldLandmarkSpec[];
+  readonly zones: WorldZoneSpec[];
   readonly names: {
     readonly regions: Set<string>;
     readonly settlements: Set<string>;
@@ -71,6 +74,7 @@ interface WorldDraft {
     readonly caves: Set<string>;
     readonly bridges: Set<string>;
     readonly pois: Set<string>;
+    readonly landmarks: Set<string>;
     readonly zones: Set<string>;
   };
 }
@@ -195,17 +199,24 @@ const NAMED_BLOCK_HANDLERS: Readonly<
       draft.file,
       stmt.span,
     ),
-  zone: (stmt, draft) => {
-    const name = stmt.name ?? failWorld(draft.file, stmt.span, 'zone <name>', 'anonymous');
+  landmark: (stmt, draft) =>
+    addUniqueItem(
+      draft.landmarks,
+      draft.names.landmarks,
+      parseLandmarkBlock(stmt, draft.file),
+      'landmark',
+      draft.file,
+      stmt.span,
+    ),
+  zone: (stmt, draft) =>
     addUniqueItem(
       draft.zones,
       draft.names.zones,
-      { name, typeRef: stmt.typeRef, block: stmt.block },
+      parseZoneBlock(stmt, draft.file),
       'zone',
       draft.file,
       stmt.span,
-    );
-  },
+    ),
 };
 
 const handleNamedBlock = (stmt: AshfoxNamedBlock, draft: WorldDraft): void => {
@@ -291,6 +302,7 @@ const createEmptyDraft = (file: string): WorldDraft => ({
   caves: [],
   bridges: [],
   pois: [],
+  landmarks: [],
   zones: [],
   names: {
     regions: new Set(),
@@ -301,6 +313,7 @@ const createEmptyDraft = (file: string): WorldDraft => ({
     caves: new Set(),
     bridges: new Set(),
     pois: new Set(),
+    landmarks: new Set(),
     zones: new Set(),
   },
 });
@@ -401,6 +414,7 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
     caves: draft.caves,
     bridges: draft.bridges,
     pois: draft.pois,
+    landmarks: draft.landmarks,
     zones: draft.zones,
   });
 };

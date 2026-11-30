@@ -2,6 +2,7 @@ import type { GeneratedSdkFile, SdkGenerationOptions, SdkTargetStrategy } from '
 import { THREE_HOT_RELOAD_HELPER, THREE_HOT_RELOAD_METHOD } from './hotReload';
 import { THREE_INSTANCING, THREE_SOUND_POOL, THREE_TEMPLATE_CACHE } from './threeAssets';
 import { THREE_CROWD } from './threeCrowd';
+import { THREE_WORLD_HELPERS, THREE_WORLD_METHOD, THREE_WORLD_TYPES } from './threeWorld';
 
 const THREE_MOD = 'three';
 
@@ -26,7 +27,7 @@ const THREE_HEADER = [
   `export interface AshfoxSoundVariant { readonly id: string; readonly file: string; readonly durationSeconds?: number; readonly sampleRate?: number; readonly channels?: number; readonly playback?: { readonly kind: string; readonly startFrame?: number; readonly endFrame?: number }; readonly loopStartSample?: number; readonly loopEndSample?: number; readonly stream?: boolean; readonly codec?: 'wav' | 'ogg'; }`,
   `export interface AshfoxCrowdClipMeta { readonly id: number; readonly startRow: number; readonly frameCount: number; readonly durationSeconds: number; readonly loop: 'once' | 'loop' | 'hold_on_last_frame'; }`,
   `export interface AshfoxCrowdMeta { readonly texture: string; readonly meta?: string; readonly boneCount: number; readonly texelsPerBone: 3; readonly width: number; readonly height: number; readonly fps: number; readonly format: 'rgba16f'; readonly normalScale?: readonly [number, number, number]; readonly clips: Readonly<Record<string, AshfoxCrowdClipMeta>>; }`,
-  `export interface AshfoxManifestAsset { readonly id: string; readonly kind: 'model' | 'structure' | 'sprite' | 'sound' | 'vfx'; readonly model?: string; readonly image?: string; readonly hooks?: string; readonly vfxSpec?: string; readonly codec?: 'wav' | 'ogg'; readonly variants?: readonly AshfoxSoundVariant[]; readonly colliders?: AshfoxColliderSet; readonly damageState?: AshfoxDamageStateMeta; readonly crowd?: AshfoxCrowdMeta; }`,
+  `export interface AshfoxManifestAsset { readonly id: string; readonly kind: 'model' | 'structure' | 'sprite' | 'sound' | 'vfx' | 'world'; readonly path?: string; readonly meta?: string; readonly model?: string; readonly image?: string; readonly hooks?: string; readonly vfxSpec?: string; readonly codec?: 'wav' | 'ogg'; readonly variants?: readonly AshfoxSoundVariant[]; readonly colliders?: AshfoxColliderSet; readonly damageState?: AshfoxDamageStateMeta; readonly crowd?: AshfoxCrowdMeta; }`,
   'export interface AshfoxManifest { readonly format?: string; readonly version?: number; readonly baseUrl?: string; readonly assets: readonly AshfoxManifestAsset[]; }',
   'export interface AshfoxGltfLoaderLike { loadAsync(url: string): Promise<GLTF>; setMeshoptDecoder?(decoder: unknown): unknown; }',
   'export interface AshfoxVfxSpawnEvent { readonly id: string; readonly anchor?: string; readonly object: THREE.Object3D; }',
@@ -72,6 +73,7 @@ const THREE_HEADER = [
   '  spawn(id: string, opts?: AshfoxSpawnOptions): Promise<AshfoxActor>;',
   '  spawnInstanced(id: string, count: number, opts?: { readonly parent?: THREE.Object3D }): Promise<AshfoxInstancedGroup>;',
   '  createCrowd(id: string, maxCount: number, opts?: AshfoxCrowdOptions): Promise<AshfoxCrowdHandle>;',
+  '  loadWorld(idOrUrl: string, opts?: AshfoxWorldLoadOptions): Promise<AshfoxWorldHandle>;',
   '  update(dt: number, cameraOrPos?: AshfoxCameraTarget): void; getManifest(): Promise<AshfoxManifest>; getStats(): AshfoxRuntimeStats;',
   '  enableHotReload(opts?: AshfoxHotReloadOptions): AshfoxHotReloadHandle; dispose(): void;',
   '}',
@@ -400,7 +402,7 @@ const THREE_ACTOR_AND_RUNTIME = [
   '    return manifestPromise;',
   '  };',
   '  const templates = createTemplateCache(gltfLoader); const services = createServices(opts, getManifest, templates, fetchFn);',
-  '  const actors = new Set<AshfoxActor>(); const instancedGroups = new Set<AshfoxInstancedGroup>(); const crowds = new Set<AshfoxCrowdHandle>();',
+  '  const actors = new Set<AshfoxActor>(); const instancedGroups = new Set<AshfoxInstancedGroup>(); const crowds = new Set<AshfoxCrowdHandle>(); const worlds = new Set<AshfoxWorldHandle>();',
   '  const hooksCache = new Map<string, Promise<AshfoxHooksDoc | undefined>>(); let disposed = false;',
   '  const loadHooks = (url: string): Promise<AshfoxHooksDoc | undefined> => {',
   '    const hit = hooksCache.get(url); if (hit) return hit;',
@@ -433,6 +435,7 @@ const THREE_ACTOR_AND_RUNTIME = [
   '    instancedGroups.add(group); return group;',
   '  };',
   THREE_HOT_RELOAD_METHOD,
+  THREE_WORLD_METHOD,
   '  const createCrowd = async (id: string, maxCount: number, crowdOpts?: AshfoxCrowdOptions): Promise<AshfoxCrowdHandle> => {',
   '    const { asset, base, url } = await findModel(id);',
   '    if (!asset.crowd) throw new Error(`Ashfox asset "${id}" has no baked crowd BAT (add settings { crowd = true; })`);',
@@ -450,7 +453,7 @@ const THREE_ACTOR_AND_RUNTIME = [
   '    } catch (err) { templates.release(template); throw err; }',
   '  };',
   '  return {',
-  '    spawn, spawnInstanced, createCrowd,',
+  '    spawn, spawnInstanced, createCrowd, loadWorld,',
   '    update(dt, cameraOrPos) {',
   '      const camPos = cameraOrPos ? resolveWorldPos(cameraOrPos, CAM_SCRATCH) : undefined;',
   '      for (const actor of actors) actor.update(dt, camPos);',
@@ -460,7 +463,7 @@ const THREE_ACTOR_AND_RUNTIME = [
   '    getManifest,',
   '    getStats: () => services.stats(),',
   '    enableHotReload,',
-  '    dispose() { disposed = true; for (const handle of [...hotReloadHandles]) handle.close(); hotReloadHandles.clear(); for (const actor of [...actors]) actor.dispose(); actors.clear(); for (const group of [...instancedGroups]) group.dispose(); instancedGroups.clear(); for (const crowd of [...crowds]) crowd.dispose(); crowds.clear(); services.dispose(); hooksCache.clear(); },',
+  '    dispose() { disposed = true; for (const handle of [...hotReloadHandles]) handle.close(); hotReloadHandles.clear(); for (const world of [...worlds]) world.dispose(); worlds.clear(); for (const actor of [...actors]) actor.dispose(); actors.clear(); for (const group of [...instancedGroups]) group.dispose(); instancedGroups.clear(); for (const crowd of [...crowds]) crowd.dispose(); crowds.clear(); services.dispose(); hooksCache.clear(); },',
   '  };',
   '}',
 ].join('\n');
@@ -473,12 +476,14 @@ const emitThreeSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     : '';
   const content = [
     THREE_HEADER,
+    THREE_WORLD_TYPES,
     manifestBanner + THREE_HELPERS,
     THREE_TEMPLATE_CACHE,
     THREE_SOUND_POOL,
     THREE_INSTANCING,
     THREE_CROWD,
     THREE_SERVICES,
+    THREE_WORLD_HELPERS,
     THREE_ACTOR_AND_RUNTIME,
   ].join('\n\n');
   return Object.freeze([Object.freeze({ target: 'three', fileName: 'ashfox-three.ts', content })]);

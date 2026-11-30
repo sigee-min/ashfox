@@ -92,15 +92,25 @@ const readCrowdMeta = (
   }
 };
 
+const toWorldSdkAsset = (asset: CatalogAsset, paths: readonly string[]): SdkManifestAsset => {
+  const worldJsonPath = paths.find((p) => p.endsWith('.world.json'));
+  const horizonPath =
+    paths.find((p) => p.endsWith('world_horizon.glb')) ?? paths.find((p) => p.endsWith('.glb'));
+  return {
+    id: asset.id,
+    kind: 'world',
+    ...(worldJsonPath ? { path: worldJsonPath, meta: worldJsonPath } : {}),
+    ...(horizonPath ? { model: horizonPath } : {}),
+  };
+};
+
 const toCatalogSdkAsset = (
   asset: CatalogAsset,
   artifactMap: ReadonlyMap<string, Uint8Array>,
 ): SdkManifestAsset | null => {
   if (asset.kind === 'pack') return null;
-  if (asset.kind === 'world') {
-    throw new Error(`Runtime SDK generation does not support world asset "${asset.id}" yet.`);
-  }
   const paths = asset.files.map((f) => f.path);
+  if (asset.kind === 'world') return toWorldSdkAsset(asset, paths);
   const glbPath = paths.find((p) => p.endsWith('.glb'));
   const pngPath = paths.find((p) => p.endsWith('.png'));
   const hooksPath = paths.find((p) => p.endsWith('.hooks.json'));

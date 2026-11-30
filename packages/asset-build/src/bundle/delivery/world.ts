@@ -24,6 +24,7 @@ const compileWorldArtifacts = (
     files.push(
       { path: chunk.glbPath, bytes: chunk.glbBytes },
       { path: chunk.heightBinPath, bytes: chunk.heightBinBytes },
+      { path: chunk.navBinPath, bytes: chunk.navBinBytes },
       { path: chunk.metaPath, bytes: encodeUtf8(chunk.metaJson) },
     );
   }

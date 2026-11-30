@@ -1,5 +1,4 @@
 import type { RawDeclaredOutput, RawDeclaredPreview } from '../directory/declarations';
-import type { AshfoxBlock } from '../program/syntax/blockAst';
 
 export const WORLD_LANDFORMS = [
   'continent',
@@ -38,6 +37,18 @@ export type WorldCaveKind = (typeof WORLD_CAVE_KINDS)[number];
 
 export const WORLD_BRIDGE_STYLES = ['arch', 'timber'] as const;
 export type WorldBridgeStyle = (typeof WORLD_BRIDGE_STYLES)[number];
+
+export const WORLD_LANDMARK_KINDS = [
+  'spire_ruin',
+  'citadel',
+  'ancient_tree',
+  'monolith',
+  'lighthouse',
+] as const;
+export type WorldLandmarkKind = (typeof WORLD_LANDMARK_KINDS)[number];
+
+export const WORLD_ENCOUNTER_TIMES = ['day', 'night', 'any'] as const;
+export type WorldEncounterTime = (typeof WORLD_ENCOUNTER_TIMES)[number];
 
 export interface WorldInputDiagnostic {
   readonly code: string;
@@ -210,11 +221,47 @@ export interface WorldPoiSpec {
   readonly scale: number;
 }
 
-/** Optional Phase 2 AST extension slot for world `zone` declarations. */
-export interface WorldZoneSlot {
+export interface WorldLandmarkSpec {
   readonly name: string;
-  readonly typeRef: string | null;
-  readonly block: AshfoxBlock;
+  readonly kind: WorldLandmarkKind;
+  readonly at: readonly [number, number, number];
+  readonly hasExplicitY: boolean;
+  readonly elevation: number;
+  readonly visibilityFrom: readonly (readonly [number, number, number])[];
+}
+
+export interface WorldEncounterEntrySpec {
+  readonly model: string;
+  readonly weight: number;
+  readonly countMin: number;
+  readonly countMax: number;
+  readonly time: WorldEncounterTime;
+  readonly crowd?: number;
+}
+
+export interface WorldEncounterSpec {
+  readonly cooldown: number;
+  readonly maxActive: number;
+  readonly entries: readonly WorldEncounterEntrySpec[];
+}
+
+export interface WorldZoneBounds {
+  readonly minX: number;
+  readonly minZ: number;
+  readonly maxX: number;
+  readonly maxZ: number;
+  readonly centerX: number;
+  readonly centerZ: number;
+  readonly radius: number;
+}
+
+export interface WorldZoneSpec {
+  readonly name: string;
+  readonly kind: string;
+  readonly bounds: WorldZoneBounds;
+  readonly danger: number;
+  readonly patrolRoutes: readonly (readonly (readonly [number, number])[])[];
+  readonly encounter?: WorldEncounterSpec;
 }
 
 export interface WorldSourceUnit {
@@ -233,5 +280,6 @@ export interface WorldSourceUnit {
   readonly caves: readonly WorldCaveSpec[];
   readonly bridges: readonly WorldBridgeSpec[];
   readonly pois: readonly WorldPoiSpec[];
-  readonly zones: readonly WorldZoneSlot[];
+  readonly landmarks: readonly WorldLandmarkSpec[];
+  readonly zones: readonly WorldZoneSpec[];
 }
