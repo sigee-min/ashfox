@@ -406,4 +406,32 @@ assert.equal(
   false,
 );
 
+// 9. When multiple reload clips exist, invalid second reload clip must still fail fps_rig_choreography
+const multiReloadFps = `ashfox 1
+model main {
+  import "std/model/rig/fps_arms" as fps;
+  import "std/model/weapon/firearm_kit" as fk;
+  import "std/model/motion/firearm" as fm;
+  ${armsSurface}
+  ${rifleSurface}
+  motion reload_sidearm for fps.FpsArmsRig {
+    duration = 1.0s; fps = 30; loop = once; rest_relative = true;
+    track camera_root.position { key 0s = (0u, 0u, 0u) linear; key 1.0s = (0u, 0u, 0u) linear; }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = fps.FpsArmsSkeleton;
+  motions = [fm.reload_mag, reload_sidearm];
+  use fps.FpsArmsBody as arms { skeleton = fps.FpsArmsRig; skin = arms_skin; }
+  use fk.AssaultRifle as rifle { skin = wpn_skin; }
+  use fk.RifleMag as mag { skin = wpn_skin; }
+  use fk.RifleBolt as bolt { skin = wpn_skin; }
+  connect arms.weapon_socket -> rifle.mount;
+  connect arms.mag_socket -> mag.mount;
+  connect arms.bolt_socket -> bolt.mount;
+}`;
+assert.equal(
+  compileAndAudit(multiReloadFps).hardGates.find((g) => g.id === 'fps_rig_choreography')?.passed,
+  false,
+);
+
 console.log('fpsRig two-handed grip, choreography, and 4-weapon hot-swap audit tests passed');

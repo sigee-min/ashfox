@@ -264,16 +264,14 @@ const sampleReloadMetrics = (
   return m;
 };
 
-const checkReloadChoreography = (
+const checkSingleReloadClip = (
   model: CompiledModel,
-  clips: readonly AnimationClip[],
+  clip: AnimationClip,
   handLObbs: readonly AuditObb[],
   magObbs: readonly AuditObb[],
   boltObbs: readonly AuditObb[],
   restWorld: ReadonlyMap<string, PosedTransform>,
 ): readonly string[] => {
-  const clip = clips.find((c) => RELOAD_MAG_CLIP_RE.test(c.name));
-  if (!clip || handLObbs.length === 0 || magObbs.length === 0 || boltObbs.length === 0) return [];
   const issues: string[] = [];
   const stepIssue = checkReloadMagStepFree(clip);
   if (stepIssue) issues.push(stepIssue);
@@ -299,6 +297,20 @@ const checkReloadChoreography = (
     );
   }
   return issues;
+};
+
+const checkReloadChoreography = (
+  model: CompiledModel,
+  clips: readonly AnimationClip[],
+  handLObbs: readonly AuditObb[],
+  magObbs: readonly AuditObb[],
+  boltObbs: readonly AuditObb[],
+  restWorld: ReadonlyMap<string, PosedTransform>,
+): readonly string[] => {
+  if (handLObbs.length === 0 || magObbs.length === 0 || boltObbs.length === 0) return [];
+  return clips
+    .filter((c) => RELOAD_MAG_CLIP_RE.test(c.name))
+    .flatMap((clip) => checkSingleReloadClip(model, clip, handLObbs, magObbs, boltObbs, restWorld));
 };
 
 const checkCoupledForegripClips = (
