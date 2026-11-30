@@ -39,7 +39,7 @@ const walkStdDisk = (
 };
 
 const virtualLibs = walkStdDisk(STD_DIR);
-assert.equal(virtualLibs.size, 193, `Expected 193 stdlib modules, got ${virtualLibs.size}`);
+assert.equal(virtualLibs.size, 194, `Expected 194 stdlib modules, got ${virtualLibs.size}`);
 
 // 1. Validate canonical specifiers, pure ashfox 1 headers, zero version suffixes, and "std/*" internal imports.
 for (const [spec, source] of virtualLibs) {
@@ -63,7 +63,7 @@ assert.equal(
 );
 
 // 2. Catalog & resolver APIs.
-assert.equal(listVirtualLibraries(virtualLibs).length, 193);
+assert.equal(listVirtualLibraries(virtualLibs).length, 194);
 assert.equal(filterVirtualLibraries(virtualLibs, 'vfx').length, 38);
 assert.equal(filterVirtualLibraries(virtualLibs, 'sound/combat').length, 3);
 assert.ok(
@@ -264,6 +264,17 @@ const motionCases: readonly [string, readonly string[]][] = [
     'std/model/motion/combat',
     ['slash', 'heavy_slash', 'combo_slash_2', 'thrust', 'guard', 'parry_deflect'],
   ],
+  [
+    'std/model/motion/archery',
+    [
+      'biped_bow_draw',
+      'biped_bow_aim_hold',
+      'biped_bow_release',
+      'biped_crossbow_aim',
+      'biped_crossbow_fire',
+      'biped_crossbow_reload',
+    ],
+  ],
 ];
 for (const [spec, clips] of motionCases) {
   assertOk(
@@ -436,12 +447,13 @@ assert.equal(ovA.ok && ovB.ok, true);
 assert.equal(JSON.stringify(ovA), JSON.stringify(ovB));
 
 // 5. modularityGuard: unused exports inside library/std/** permitted, unused import in consumer rejected, duplicate hint present.
+const worldLibFile = {
+  path: 'library/std/core/hook/world.ashfox',
+  source: virtualLibs.get('std/core/hook/world')!,
+};
 const guardOk = checkWorkspaceModularity(
   [
-    {
-      path: 'library/std/core/hook/world.ashfox',
-      source: virtualLibs.get('std/core/hook/world')!,
-    },
+    worldLibFile,
     {
       path: 'assets/structures/a.ashfox',
       source:
@@ -455,10 +467,7 @@ assert.equal(guardOk.diagnostics.length, 0);
 
 const unusedImport = checkWorkspaceModularity(
   [
-    {
-      path: 'library/std/core/hook/world.ashfox',
-      source: virtualLibs.get('std/core/hook/world')!,
-    },
+    worldLibFile,
     {
       path: 'assets/structures/a.ashfox',
       source:

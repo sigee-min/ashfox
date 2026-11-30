@@ -455,4 +455,41 @@ for (const name of showcaseTargets) {
   assert.equal(gate?.passed, true, `${name} failed handheld_grip_alignment: ${gate?.message}`);
 }
 
+// 7. Biped & FPS archery clips with ShortBow and Crossbow pass handheld_grip_alignment
+const boxes = (names: string, fill: string) =>
+  names
+    .split(' ')
+    .map((c) => `chart ${c} box { fill = ${fill}; }`)
+    .join(' ');
+const bowSurf = `surface bow_s: bow.ShortBowSurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255; palette { bg = #101218; wood = (#4a3020, #7a5238, #a87656); } ${boxes('grip riser limb tip string shaft fletch head', 'wood')} } }`;
+const xbowSurf = `surface xbow_s: bow.CrossbowSurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255; palette { bg = #101218; wood = (#4a3020, #7a5238, #a87656); } ${boxes('stock buttstock grip rail stirrup prod string bolt', 'wood')} } }`;
+const humanSurfs = `surface body_surf: body_kit.HumanBodySurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255; palette { bg = #101218; tone = (#3c4252, #6f7991, #abb6cf); } ${boxes('pelvis belt waist chest chest_detail shoulder neck head jaw brow ear upper_arm forearm hand thumb thigh shin boot_cuff boot sole', 'tone')} } }
+  surface face_s: body_kit.HumanFaceSurface { material = cutout; texture atlas { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 0; palette { bg = #000000; ink = (#101218, #20242c, #303642); } ${'neutral blink happy angry hurt'
+    .split(' ')
+    .map((c) => `chart ${c} flat { coverage = ${'1'.repeat(96)}; fill = ink; }`)
+    .join(' ')} } }`;
+for (const [label, extraSurf, motions, wpn] of [
+  [
+    'biped bow',
+    bowSurf,
+    'archery.biped_bow_draw, archery.biped_bow_aim_hold, archery.biped_bow_release',
+    'use bow.ShortBow as w { skin = bow_s; } connect body.off_hand -> w.grip;',
+  ],
+  [
+    'biped crossbow',
+    xbowSurf,
+    'archery.biped_crossbow_aim, archery.biped_crossbow_fire, archery.biped_crossbow_reload',
+    'use bow.Crossbow as w { skin = xbow_s; } connect body.main_hand -> w.grip;',
+  ],
+] as const) {
+  const g = gateResult(
+    `ashfox 1\nmodel main { import "std/model/rig/biped" as biped; import "std/model/anatomy/human_body" as body_kit; import "std/model/weapon/bow" as bow; import "std/model/motion/archery" as archery; ${humanSurfs} ${extraSurf} settings { density = 16; forward = north; profile = creature; } skeleton = biped.BipedSkeleton; motions = [${motions}]; use body_kit.HumanBody as body { skeleton = biped.BipedRig; skin = body_surf; face_surf = face_s; } ${wpn} }`,
+  );
+  assert.equal(g.passed, true, `${label} failed: ${g.message}`);
+}
+const fpsBowGate = gateResult(
+  `ashfox 1\nmodel main { import "std/model/rig/fps_arms" as fps; import "std/model/weapon/bow" as bow; import "std/model/motion/archery" as archery; surface arms_s: fps.FpsArmsSurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255; palette { bg = #101218; tone = (#3c4252, #6f7991, #abb6cf); } ${boxes('sleeve cuff glove palm thumb fingers', 'tone')} } } ${bowSurf} settings { density = 16; forward = north; profile = prop; } skeleton = fps.FpsArmsSkeleton; motions = [archery.fps_bow_draw, archery.fps_bow_aim_hold, archery.fps_bow_release]; use fps.FpsArmsBody as arms { skeleton = fps.FpsArmsRig; skin = arms_s; } use bow.FpsShortBow as fps_bow { skin = bow_s; } connect arms.weapon_socket -> fps_bow.mount; }`,
+);
+assert.equal(fpsBowGate.passed, true, `fps archery failed: ${fpsBowGate.message}`);
+
 console.log('handheld grip and weapon clearance audit checks passed');

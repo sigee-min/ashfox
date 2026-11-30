@@ -102,10 +102,10 @@ for (const badArgs of [
   assert.equal(bad.status, 2, `Expected exit 2 for ${badArgs.join(' ')}, got ${bad.status}`);
 }
 
-// 2. Assert 100% of all 193 library/std/ modules are retrievable via targeted search queries.
+// 2. Assert 100% of all 194 library/std/ modules are retrievable via targeted search queries.
 const bundled = loadBundledStdLibrary();
 const descriptors = listVirtualLibraries(bundled);
-assert.equal(descriptors.length, 193, `Expected 193 std modules, found ${descriptors.length}`);
+assert.equal(descriptors.length, 194, `Expected 194 std modules, found ${descriptors.length}`);
 
 for (const desc of descriptors) {
   const byId = searchVirtualLibraries(bundled, desc.id, { limit: 3 });
@@ -159,6 +159,7 @@ const AGENT_PROMPTS: readonly (readonly [string, readonly string[]])[] = [
   ['forged iron metal material', ['core/material/metal']],
   ['medieval castle stone palette', ['core/palette/medieval']],
   ['traversal jump pad portal hook', ['core/hook/traversal']],
+  ['archery bow draw release', ['model/motion/archery', 'model/weapon/bow']],
 ];
 assert.ok(AGENT_PROMPTS.length >= 24);
 
@@ -172,5 +173,5 @@ for (const [prompt, expectedIds] of AGENT_PROMPTS) {
 }
 
 process.stdout.write(
-  `librarysearch: 193/193 stdlib modules + ${AGENT_PROMPTS.length}/${AGENT_PROMPTS.length} multi-genre prompts passed\n`,
+  `librarysearch: 194/194 stdlib modules + ${AGENT_PROMPTS.length}/${AGENT_PROMPTS.length} multi-genre prompts passed\n`,
 );

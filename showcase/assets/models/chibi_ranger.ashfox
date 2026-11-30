@@ -5,6 +5,7 @@ model chibi_ranger {
   import "std/model/face/chibi" as chibi_face;
   import "std/model/cosmetic/hair" as hair;
   import "std/model/weapon/bow" as bow;
+  import "std/model/motion/archery" as archery;
   import "std/model/motion/platformer" as plat;
   import "std/core/hook/combat" as combat_hook;
 
@@ -81,12 +82,17 @@ model chibi_ranger {
         grip = (#362419, #593b29, #82593f);
         horn = (#7a6e58, #b0a284, #ded2b6);
         cord = (#8c8475, #c4baa8, #ebe4d5);
+        fletch_red = (#7d242a, #bd3c44, #eb6a72);
+        iron = (#48505c, #798496, #aebacc);
       }
       chart grip box { fill = grip; roughness = 0.78; grain = cloth; pattern border { paint = horn; width = 1px; edges = all; } }
       chart riser box { fill = yew; roughness = 0.68; grain = wood; }
       chart limb box { fill = yew; roughness = 0.66; grain = wood; pattern gradient { to = grip; axis = y; space = local; soft = 0.25; } }
       chart tip box { fill = horn; roughness = 0.36; grain = none; }
       chart string box { fill = cord; roughness = 0.84; grain = soft; }
+      chart shaft box { fill = yew; roughness = 0.68; grain = wood; }
+      chart fletch box { fill = fletch_red; roughness = 0.84; grain = cloth; }
+      chart head box { fill = iron; roughness = 0.28; metallic = 0.85; grain = brushed; }
       tone painterly;
     }
   }
@@ -108,7 +114,7 @@ model chibi_ranger {
     bind bone left_leg to skeleton.left_leg;
     bind bone right_leg to skeleton.right_leg;
     bind socket hair_mount to bone head { frame { origin = (0u, 10u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
-    bind socket bow_hand to bone left_arm { frame { origin = (-1u, -4.5u, -1.5u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    bind socket bow_hand to bone left_arm { frame { origin = (-1.6u, -3.5u, -2.0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
     geometry {
       bone root {
         bone pelvis {
@@ -204,7 +210,7 @@ model chibi_ranger {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = chibi.ChibiSkeleton;
-  motions = [idle, jump_rise, plat.double_jump, fall_loop, land_squash, ladder_climb];
+  motions = [idle, jump_rise, plat.double_jump, fall_loop, land_squash, ladder_climb, archery.chibi_bow_draw, archery.chibi_bow_release];
   use RangerBody as ranger { skeleton = chibi.ChibiRig; skin = ranger_skin; eyes = chibi_face.chibi_eyes_bright; mouth = chibi_face.chibi_mouth_warm; }
   use hair.PonytailHair as ponytail { skin = hair_skin; }
   use bow.ShortBow as short_bow { skin = bow_skin; }

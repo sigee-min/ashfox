@@ -7,7 +7,7 @@
     {
       "input": "library/std",
       "ok": true,
-      "sourceHash": "56fb62247499d027aec36153ce8384caf043deb0781a19e163b0a2af38f497bd",
+      "sourceHash": "bafceddf35612eb042ed20d6bcdec7a0b0d95ff469f2d946409a4ef9c94fd446",
       "modules": [
         {
           "path": "library/std/core/hook/combat.ashfox",
@@ -783,6 +783,34 @@
           ]
         },
         {
+          "path": "library/std/model/motion/archery.ashfox",
+          "specifier": "std/model/motion/archery",
+          "sha256": "2313338d61ebef179f8fcfc20e249ae5d93bae38541ba71ee3a018e1b29adbe5",
+          "exports": [
+            "biped_bow_aim_hold",
+            "biped_bow_draw",
+            "biped_bow_release",
+            "biped_crossbow_aim",
+            "biped_crossbow_fire",
+            "biped_crossbow_reload",
+            "bow_flex_draw",
+            "bow_flex_release",
+            "chibi_bow_draw",
+            "chibi_bow_release",
+            "crossbow_flex_fire",
+            "fps_bow_aim_hold",
+            "fps_bow_draw",
+            "fps_bow_release"
+          ],
+          "imports": [
+            "std/model/rig/biped",
+            "std/model/rig/chibi",
+            "std/model/rig/fps_arms",
+            "std/model/weapon/bow"
+          ],
+          "params": []
+        },
+        {
           "path": "library/std/model/motion/caster.ashfox",
           "specifier": "std/model/motion/caster",
           "sha256": "3c33a71f16b5b9bec3e46de2ad8d34b8dd368f674b5d88c8ee50bb6fe6e9f2f7",
@@ -1466,20 +1494,31 @@
         {
           "path": "library/std/model/weapon/bow.ashfox",
           "specifier": "std/model/weapon/bow",
-          "sha256": "225c572d683df1670159495540a25d9ed13906a87ca9ca0ac08d2e9d9f368d1c",
+          "sha256": "48fd839ce76d7b73eeb62c1d8dcdc36d306ca3946e9e54753e5702a6b0442594",
           "exports": [
+            "BowBody",
             "BowRig",
             "BowSkeleton",
             "Crossbow",
+            "CrossbowBody",
+            "CrossbowRig",
+            "CrossbowSkeleton",
             "CrossbowSurface",
+            "FpsCrossbow",
+            "FpsShortBow",
             "ShortBow",
             "ShortBowSurface"
           ],
           "imports": [
-            "std/model/rig/biped"
+            "std/model/rig/biped",
+            "std/model/rig/fps_arms"
           ],
           "params": [
             "draw_scale",
+            "draw_scale",
+            "draw_scale",
+            "prod_scale",
+            "prod_scale",
             "prod_scale"
           ]
         },

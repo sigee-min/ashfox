@@ -1,10 +1,26 @@
 ashfox 1
 module bow {
   import "std/model/rig/biped" as biped;
+  import "std/model/rig/fps_arms" as fps;
 
   export rig contract BowRig {
-    joint root { parent = none; role = root; channels = rotation; }
+    joint root { parent = none; role = root; channels = (position, rotation); }
+    joint upper_limb { parent = root; role = prop; channels = rotation; }
+    joint lower_limb { parent = root; role = prop; channels = rotation; }
+    joint string_upper { parent = upper_limb; role = prop; channels = (position, rotation, scale); }
+    joint string_lower { parent = lower_limb; role = prop; channels = (position, rotation, scale); }
+    joint arrow { parent = root; role = prop; channels = (position, rotation); }
+
+    anchor bow_grip { joint = root; offset = (0u, 0u, 0u); }
+    anchor nock_point { joint = arrow; offset = (0u, 0u, 2.25u); }
+    anchor arrow_tip { joint = arrow; offset = (0u, 0u, -15.75u); }
+
     socket grip: biped.HandGrip {
+      joint = root;
+      capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    socket fps_mount: fps.WeaponMount {
       joint = root;
       capacity = one;
       frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
@@ -13,6 +29,42 @@ module bow {
 
   export skeleton BowSkeleton implements BowRig {
     bind root { parent_origin = (0u, 0u, 0u); }
+    bind upper_limb { parent_origin = (0u, 4u, -0.5u); }
+    bind lower_limb { parent_origin = (0u, -4u, -0.5u); }
+    bind string_upper { parent_origin = (0u, 5u, 2.65u); }
+    bind string_lower { parent_origin = (0u, -5u, 2.65u); }
+    bind arrow { parent_origin = (0u, 0u, 0u); }
+  }
+
+  export rig contract CrossbowRig {
+    joint root { parent = none; role = root; channels = (position, rotation); }
+    joint prod_arm_l { parent = root; role = prop; channels = rotation; mirror = prod_arm_r; }
+    joint prod_arm_r { parent = root; role = prop; channels = rotation; mirror = prod_arm_l; }
+    joint string_l { parent = prod_arm_l; role = prop; channels = (position, rotation, scale); mirror = string_r; }
+    joint string_r { parent = prod_arm_r; role = prop; channels = (position, rotation, scale); mirror = string_l; }
+    joint loaded_bolt { parent = root; role = prop; channels = (position, rotation); }
+
+    anchor bolt_muzzle { joint = loaded_bolt; offset = (0u, 4.5u, -13.5u); }
+
+    socket grip: biped.HandGrip {
+      joint = root;
+      capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    socket fps_mount: fps.WeaponMount {
+      joint = root;
+      capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+  }
+
+  export skeleton CrossbowSkeleton implements CrossbowRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind prod_arm_l { parent_origin = (-1u, 3.5u, -10.5u); }
+    bind prod_arm_r { parent_origin = (1u, 3.5u, -10.5u); }
+    bind string_l { parent_origin = (-6.79u, 0.7u, 1.69u); }
+    bind string_r { parent_origin = (6.79u, 0.7u, 1.69u); }
+    bind loaded_bolt { parent_origin = (0u, 0u, 0u); }
   }
 
   export surface contract ShortBowSurface {
@@ -21,6 +73,9 @@ module bow {
     chart limb box { coverage = opaque; }
     chart tip box { coverage = opaque; }
     chart string box { coverage = opaque; }
+    chart shaft box { coverage = opaque; }
+    chart fletch box { coverage = opaque; }
+    chart head box { coverage = opaque; }
     material = double;
   }
 
@@ -36,6 +91,44 @@ module bow {
     material = double;
   }
 
+  export component BowBody(param draw_scale : ratio = 1.0) {
+    requires rig skeleton: BowRig;
+    requires surface skin: ShortBowSurface;
+    bind bone root to skeleton.root;
+    bind bone upper_limb to skeleton.upper_limb;
+    bind bone lower_limb to skeleton.lower_limb;
+    bind bone string_upper to skeleton.string_upper;
+    bind bone string_lower to skeleton.string_lower;
+    bind bone arrow to skeleton.arrow;
+    geometry {
+      bone root {
+        cube grip_wrap { origin = (-1u, -2u, -1.5u); size = (2u, 4u, 2u); surface = skin.grip; }
+        cube riser_upper { origin = (-1u, 2u, -2u); size = (2u, 2u, 2u); pivot = (0u, 2u, -1u); rotation = (-10deg, 0deg, 0deg); surface = skin.riser; }
+        cube riser_lower { origin = (-1u, -4u, -2u); size = (2u, 2u, 2u); pivot = (0u, -2u, -1u); rotation = (10deg, 0deg, 0deg); surface = skin.riser; }
+        bone upper_limb {
+          taper limb_top { origin = (-1u, 4u, -1.5u); size = (2u, 5u, 2u); top_scale = (0.65, 0.65); axis = y; pivot = (0u, 4u, -0.5u); rotation = (18deg * draw_scale, 0deg, 0deg); surface = skin.limb; }
+          cube upper_nock { origin = (-1u, 8.5u, -0.5u); size = (2u, 2u, 2u); pivot = (0u, 4u, -0.5u); rotation = (18deg * draw_scale, 0deg, 0deg); surface = skin.tip; }
+          bone string_upper {
+            cube string_top { origin = (-0.5u, 0u, 1.65u); size = (1u, 9u, 1u); surface = skin.string; }
+          }
+        }
+        bone lower_limb {
+          taper limb_bot { origin = (-1u, -4u, -1.5u); size = (2u, 5u, 2u); top_scale = (0.65, 0.65); axis = y; pivot = (0u, -4u, -0.5u); rotation = (180deg - 18deg * draw_scale, 0deg, 0deg); surface = skin.limb; }
+          cube lower_nock { origin = (-1u, -10.5u, -0.5u); size = (2u, 2u, 2u); pivot = (0u, -4u, -0.5u); rotation = (-18deg * draw_scale, 0deg, 0deg); surface = skin.tip; }
+          bone string_lower {
+            cube string_bot { origin = (-0.5u, -9u, 1.65u); size = (1u, 9u, 1u); surface = skin.string; }
+          }
+        }
+        bone arrow {
+          cube arrow_shaft { origin = (-0.5u, -0.5u, -12.75u); size = (1u, 1u, 15u); surface = skin.shaft; }
+          cube fletch_v { origin = (-0.5u, -1.5u, -0.75u); size = (1u, 3u, 3u); surface = skin.fletch; }
+          cube fletch_h { origin = (-0.5u, -1.5u, -0.75u); size = (1u, 3u, 3u); pivot = (0u, 0u, 0.75u); rotation = (0deg, 0deg, 90deg); surface = skin.fletch; }
+          taper broadhead { origin = (-1u, -1u, -15.75u); size = (2u, 2u, 3u); top_scale = (0.12, 0.12); axis = z; pivot = (0u, 0u, -14.25u); rotation = (0deg, 180deg, 0deg); surface = skin.head; }
+        }
+      }
+    }
+  }
+
   export component ShortBow(param draw_scale : ratio = 1.0) {
     requires socket grip: biped.HandGrip;
     requires surface skin: ShortBowSurface;
@@ -47,11 +140,106 @@ module bow {
         cube grip_wrap { origin = (-1u, -2u, -1.5u); size = (2u, 4u, 2u); surface = skin.grip; }
         cube riser_upper { origin = (-1u, 2u, -2u); size = (2u, 2u, 2u); pivot = (0u, 2u, -1u); rotation = (-10deg, 0deg, 0deg); surface = skin.riser; }
         cube riser_lower { origin = (-1u, -4u, -2u); size = (2u, 2u, 2u); pivot = (0u, -2u, -1u); rotation = (10deg, 0deg, 0deg); surface = skin.riser; }
-        taper upper_limb { origin = (-1u, 4u, -1u); size = (2u, 5u, 2u); top_scale = (0.7, 0.7); axis = y; pivot = (0u, 4u, -0.5u); rotation = (24deg * draw_scale, 0deg, 0deg); surface = skin.limb; }
-        taper lower_limb { origin = (-1u, -9u, -1u); size = (2u, 5u, 2u); top_scale = (0.7, 0.7); axis = y; pivot = (0u, -4u, -0.5u); rotation = (-24deg * draw_scale, 0deg, 0deg); surface = skin.limb; }
-        cube upper_nock { origin = (-1u, 8u, 0.5u); size = (2u, 2u, 2u); pivot = (0u, 4u, -0.5u); rotation = (28deg * draw_scale, 0deg, 0deg); surface = skin.tip; }
-        cube lower_nock { origin = (-1u, -10u, 0.5u); size = (2u, 2u, 2u); pivot = (0u, -4u, -0.5u); rotation = (-28deg * draw_scale, 0deg, 0deg); surface = skin.tip; }
-        cube bow_string { origin = (-0.5u, -7.5u, 3.0u); size = (1u, 15u, 1u); surface = skin.string; }
+        bone upper_limb {
+          pivot = (0u, 4u, -0.5u);
+          taper limb_top { origin = (-1u, 4u, -1.5u); size = (2u, 5u, 2u); top_scale = (0.65, 0.65); axis = y; pivot = (0u, 4u, -0.5u); rotation = (18deg * draw_scale, 0deg, 0deg); surface = skin.limb; }
+          cube upper_nock { origin = (-1u, 8.5u, -0.5u); size = (2u, 2u, 2u); pivot = (0u, 4u, -0.5u); rotation = (18deg * draw_scale, 0deg, 0deg); surface = skin.tip; }
+          bone string_upper {
+            pivot = (0u, 9u, 2.15u);
+            cube string_top { origin = (-0.5u, 0u, 1.65u); size = (1u, 9u, 1u); surface = skin.string; }
+          }
+        }
+        bone lower_limb {
+          pivot = (0u, -4u, -0.5u);
+          taper limb_bot { origin = (-1u, -4u, -1.5u); size = (2u, 5u, 2u); top_scale = (0.65, 0.65); axis = y; pivot = (0u, -4u, -0.5u); rotation = (180deg - 18deg * draw_scale, 0deg, 0deg); surface = skin.limb; }
+          cube lower_nock { origin = (-1u, -10.5u, -0.5u); size = (2u, 2u, 2u); pivot = (0u, -4u, -0.5u); rotation = (-18deg * draw_scale, 0deg, 0deg); surface = skin.tip; }
+          bone string_lower {
+            pivot = (0u, -9u, 2.15u);
+            cube string_bot { origin = (-0.5u, -9u, 1.65u); size = (1u, 9u, 1u); surface = skin.string; }
+          }
+        }
+        bone arrow {
+          pivot = (0u, 0u, 0u);
+          cube arrow_shaft { origin = (-0.5u, -0.5u, -12.75u); size = (1u, 1u, 15u); surface = skin.shaft; }
+          cube fletch_v { origin = (-0.5u, -1.5u, -0.75u); size = (1u, 3u, 3u); surface = skin.fletch; }
+          cube fletch_h { origin = (-0.5u, -1.5u, -0.75u); size = (1u, 3u, 3u); pivot = (0u, 0u, 0.75u); rotation = (0deg, 0deg, 90deg); surface = skin.fletch; }
+          taper broadhead { origin = (-1u, -1u, -15.75u); size = (2u, 2u, 3u); top_scale = (0.12, 0.12); axis = z; pivot = (0u, 0u, -14.25u); rotation = (0deg, 180deg, 0deg); surface = skin.head; }
+        }
+      }
+    }
+  }
+
+  export component FpsShortBow(param draw_scale : ratio = 1.0) {
+    requires socket mount: fps.WeaponMount;
+    requires surface skin: ShortBowSurface;
+    bind socket mount to bone root {
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    geometry {
+      bone root {
+        cube grip_wrap { origin = (-1u, -2u, -1.5u); size = (2u, 4u, 2u); surface = skin.grip; }
+        cube riser_upper { origin = (-1u, 2u, -2u); size = (2u, 2u, 2u); pivot = (0u, 2u, -1u); rotation = (-10deg, 0deg, 0deg); surface = skin.riser; }
+        cube riser_lower { origin = (-1u, -4u, -2u); size = (2u, 2u, 2u); pivot = (0u, -2u, -1u); rotation = (10deg, 0deg, 0deg); surface = skin.riser; }
+        bone upper_limb {
+          pivot = (0u, 4u, -0.5u);
+          taper limb_top { origin = (-1u, 4u, -1.5u); size = (2u, 5u, 2u); top_scale = (0.65, 0.65); axis = y; pivot = (0u, 4u, -0.5u); rotation = (18deg * draw_scale, 0deg, 0deg); surface = skin.limb; }
+          cube upper_nock { origin = (-1u, 8.5u, -0.5u); size = (2u, 2u, 2u); pivot = (0u, 4u, -0.5u); rotation = (18deg * draw_scale, 0deg, 0deg); surface = skin.tip; }
+          bone string_upper {
+            pivot = (0u, 9u, 2.15u);
+            cube string_top { origin = (-0.5u, 0u, 1.65u); size = (1u, 9u, 1u); surface = skin.string; }
+          }
+        }
+        bone lower_limb {
+          pivot = (0u, -4u, -0.5u);
+          taper limb_bot { origin = (-1u, -4u, -1.5u); size = (2u, 5u, 2u); top_scale = (0.65, 0.65); axis = y; pivot = (0u, -4u, -0.5u); rotation = (180deg - 18deg * draw_scale, 0deg, 0deg); surface = skin.limb; }
+          cube lower_nock { origin = (-1u, -10.5u, -0.5u); size = (2u, 2u, 2u); pivot = (0u, -4u, -0.5u); rotation = (-18deg * draw_scale, 0deg, 0deg); surface = skin.tip; }
+          bone string_lower {
+            pivot = (0u, -9u, 2.15u);
+            cube string_bot { origin = (-0.5u, -9u, 1.65u); size = (1u, 9u, 1u); surface = skin.string; }
+          }
+        }
+        bone arrow {
+          pivot = (0u, 0u, 0u);
+          cube arrow_shaft { origin = (-0.5u, -0.5u, -12.75u); size = (1u, 1u, 15u); surface = skin.shaft; }
+          cube fletch_v { origin = (-0.5u, -1.5u, -0.75u); size = (1u, 3u, 3u); surface = skin.fletch; }
+          cube fletch_h { origin = (-0.5u, -1.5u, -0.75u); size = (1u, 3u, 3u); pivot = (0u, 0u, 0.75u); rotation = (0deg, 0deg, 90deg); surface = skin.fletch; }
+          taper broadhead { origin = (-1u, -1u, -15.75u); size = (2u, 2u, 3u); top_scale = (0.12, 0.12); axis = z; pivot = (0u, 0u, -14.25u); rotation = (0deg, 180deg, 0deg); surface = skin.head; }
+        }
+      }
+    }
+  }
+
+  export component CrossbowBody(param prod_scale : ratio = 1.0) {
+    requires rig skeleton: CrossbowRig;
+    requires surface skin: CrossbowSurface;
+    bind bone root to skeleton.root;
+    bind bone prod_arm_l to skeleton.prod_arm_l;
+    bind bone prod_arm_r to skeleton.prod_arm_r;
+    bind bone string_l to skeleton.string_l;
+    bind bone string_r to skeleton.string_r;
+    bind bone loaded_bolt to skeleton.loaded_bolt;
+    geometry {
+      bone root {
+        cube tiller_body { origin = (-1u, 2u, -11u); size = (2u, 2u, 14u); surface = skin.stock; }
+        wedge butt_stock { origin = (-1u, 0.5u, 3u); size = (2u, 4u, 5u); slope = south; surface = skin.buttstock; }
+        cube pistol_grip { origin = (-1u, -2u, -1u); size = (2u, 4u, 2u); pivot = (0u, 2u, 0u); rotation = (-16deg, 0deg, 0deg); surface = skin.grip; }
+        cube flight_rail { origin = (-0.5u, 4u, -11u); size = (1u, 1u, 11u); surface = skin.rail; }
+        cube stirrup_front { origin = (-1.5u, 1.5u, -13u); size = (3u, 3u, 2u); surface = skin.stirrup; }
+        bone prod_arm_l {
+          cube limb_l { origin = (-8u * prod_scale, 2.5u, -11.5u); size = (7u * prod_scale, 2u, 2u); pivot = (-1u, 3.5u, -10.5u); rotation = (0deg, 14deg, 0deg); surface = skin.prod; }
+          bone string_l {
+            cube cord_l { origin = (-7.79u * prod_scale, 3.7u, -9.31u); size = (8u * prod_scale, 1u, 1u); surface = skin.string; }
+          }
+        }
+        bone prod_arm_r {
+          cube limb_r { origin = (1u, 2.5u, -11.5u); size = (7u * prod_scale, 2u, 2u); pivot = (1u, 3.5u, -10.5u); rotation = (0deg, -14deg, 0deg); surface = skin.prod; }
+          bone string_r {
+            cube cord_r { origin = (-0.21u, 3.7u, -9.31u); size = (8u * prod_scale, 1u, 1u); surface = skin.string; }
+          }
+        }
+        bone loaded_bolt {
+          cylinder bolt_shaft { origin = (0u, 4.5u, -13.5u); radius = 1u; radius_top = 1u; height = 9u; sides = 6; axis = z; surface = skin.bolt; }
+        }
       }
     }
   }
@@ -69,9 +257,63 @@ module bow {
         cube pistol_grip { origin = (-1u, -2u, -1u); size = (2u, 4u, 2u); pivot = (0u, 2u, 0u); rotation = (-16deg, 0deg, 0deg); surface = skin.grip; }
         cube flight_rail { origin = (-0.5u, 4u, -11u); size = (1u, 1u, 11u); surface = skin.rail; }
         cube stirrup_front { origin = (-1.5u, 1.5u, -13u); size = (3u, 3u, 2u); surface = skin.stirrup; }
-        cube prod_arm_l { origin = (-8u * prod_scale, 2.5u, -11u); size = (7u * prod_scale, 2u, 2u); pivot = (-1u, 3u, -10.5u); rotation = (0deg, -18deg, 0deg); mirror_x = prod_arm_r; surface = skin.prod; }
-        cube string_l { origin = (-8u * prod_scale, 3.8u, -7.8u); size = (8u * prod_scale, 1u, 1u); pivot = (0u, 4u, -4.5u); rotation = (0deg, 24deg, 0deg); mirror_x = string_r; surface = skin.string; }
-        cylinder loaded_bolt { origin = (0u, 4.5u, -13.5u); radius = 1u; radius_top = 1u; height = 9u; sides = 6; axis = z; surface = skin.bolt; }
+        bone prod_arm_l {
+          pivot = (-1u, 3.5u, -10.5u);
+          cube limb_l { origin = (-8u * prod_scale, 2.5u, -11.5u); size = (7u * prod_scale, 2u, 2u); pivot = (-1u, 3.5u, -10.5u); rotation = (0deg, 14deg, 0deg); surface = skin.prod; }
+          bone string_l {
+            pivot = (-7.79u * prod_scale, 4.2u, -8.81u);
+            cube cord_l { origin = (-7.79u * prod_scale, 3.7u, -9.31u); size = (8u * prod_scale, 1u, 1u); surface = skin.string; }
+          }
+        }
+        bone prod_arm_r {
+          pivot = (1u, 3.5u, -10.5u);
+          cube limb_r { origin = (1u, 2.5u, -11.5u); size = (7u * prod_scale, 2u, 2u); pivot = (1u, 3.5u, -10.5u); rotation = (0deg, -14deg, 0deg); surface = skin.prod; }
+          bone string_r {
+            pivot = (7.79u * prod_scale, 4.2u, -8.81u);
+            cube cord_r { origin = (-0.21u, 3.7u, -9.31u); size = (8u * prod_scale, 1u, 1u); surface = skin.string; }
+          }
+        }
+        bone loaded_bolt {
+          pivot = (0u, 0u, 0u);
+          cylinder bolt_shaft { origin = (0u, 4.5u, -13.5u); radius = 1u; radius_top = 1u; height = 9u; sides = 6; axis = z; surface = skin.bolt; }
+        }
+      }
+    }
+  }
+
+  export component FpsCrossbow(param prod_scale : ratio = 1.0) {
+    requires socket mount: fps.WeaponMount;
+    requires surface skin: CrossbowSurface;
+    bind socket mount to bone root {
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    geometry {
+      bone root {
+        cube tiller_body { origin = (-1u, 2u, -11u); size = (2u, 2u, 14u); surface = skin.stock; }
+        wedge butt_stock { origin = (-1u, 0.5u, 3u); size = (2u, 4u, 5u); slope = south; surface = skin.buttstock; }
+        cube pistol_grip { origin = (-1u, -2u, -1u); size = (2u, 4u, 2u); pivot = (0u, 2u, 0u); rotation = (-16deg, 0deg, 0deg); surface = skin.grip; }
+        cube flight_rail { origin = (-0.5u, 4u, -11u); size = (1u, 1u, 11u); surface = skin.rail; }
+        cube stirrup_front { origin = (-1.5u, 1.5u, -13u); size = (3u, 3u, 2u); surface = skin.stirrup; }
+        bone prod_arm_l {
+          pivot = (-1u, 3.5u, -10.5u);
+          cube limb_l { origin = (-8u * prod_scale, 2.5u, -11.5u); size = (7u * prod_scale, 2u, 2u); pivot = (-1u, 3.5u, -10.5u); rotation = (0deg, 14deg, 0deg); surface = skin.prod; }
+          bone string_l {
+            pivot = (-7.79u * prod_scale, 4.2u, -8.81u);
+            cube cord_l { origin = (-7.79u * prod_scale, 3.7u, -9.31u); size = (8u * prod_scale, 1u, 1u); surface = skin.string; }
+          }
+        }
+        bone prod_arm_r {
+          pivot = (1u, 3.5u, -10.5u);
+          cube limb_r { origin = (1u, 2.5u, -11.5u); size = (7u * prod_scale, 2u, 2u); pivot = (1u, 3.5u, -10.5u); rotation = (0deg, -14deg, 0deg); surface = skin.prod; }
+          bone string_r {
+            pivot = (7.79u * prod_scale, 4.2u, -8.81u);
+            cube cord_r { origin = (-0.21u, 3.7u, -9.31u); size = (8u * prod_scale, 1u, 1u); surface = skin.string; }
+          }
+        }
+        bone loaded_bolt {
+          pivot = (0u, 0u, 0u);
+          cylinder bolt_shaft { origin = (0u, 4.5u, -13.5u); radius = 1u; radius_top = 1u; height = 9u; sides = 6; axis = z; surface = skin.bolt; }
+        }
       }
     }
   }

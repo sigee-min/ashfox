@@ -315,7 +315,7 @@ for (const [
     'ShortBowSurface',
     'ShortBow',
     'grip',
-    'grip riser limb tip string',
+    'grip riser limb tip string shaft fletch head',
     '',
   ],
   [
@@ -449,5 +449,43 @@ assertOk(
   'mot_caster',
   'models/mot_caster.ashfox',
   `ashfox 1\nmodel mot_caster {\n  import "std/model/rig/biped" as rig;\n  import "std/model/motion/caster" as anim;\n  settings { density = 16; forward = north; profile = creature; }\n  skeleton = rig.BipedSkeleton;\n  motions = [anim.staff_cast, anim.channel_loop, anim.area_burst];\n  surface contract Skin { chart body box { coverage = opaque; } material = opaque; }\n  surface skin: Skin { material = opaque; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart body box { fill = tone; } } }\n  component Body {\n    requires rig s: rig.BipedRig; requires surface u: Skin;\n    bind bone root to s.root; bind bone pelvis to s.pelvis; bind bone spine to s.spine; bind bone chest to s.chest; bind bone neck to s.neck; bind bone head to s.head; bind bone left_arm to s.left_arm; bind bone left_forearm to s.left_forearm; bind bone left_hand to s.left_hand; bind bone right_arm to s.right_arm; bind bone right_forearm to s.right_forearm; bind bone right_hand to s.right_hand; bind bone weapon to s.weapon; bind bone left_leg to s.left_leg; bind bone left_shin to s.left_shin; bind bone left_foot to s.left_foot; bind bone right_leg to s.right_leg; bind bone right_shin to s.right_shin; bind bone right_foot to s.right_foot;\n    geometry { bone root { cube r { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone pelvis { cube p { origin = (-1u, 11u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone spine { cube sp { origin = (-1u, 14u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone chest { cube t { origin = (-1u, 17u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone neck { cube nk { origin = (-1u, 23u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone head { cube h { origin = (-1u, 25u, -1u); size = (2u, 2u, 2u); surface = u.body; } } } bone left_arm { cube la { origin = (-6u, 17u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone left_forearm { cube lfa { origin = (-6u, 13u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone left_hand { cube lh { origin = (-6u, 10u, -1u); size = (2u, 2u, 2u); surface = u.body; } } } } bone right_arm { cube ra { origin = (4u, 17u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone right_forearm { cube rfa { origin = (4u, 13u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone right_hand { cube rh { origin = (4u, 10u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone weapon { cube w { origin = (4u, 10u, -3u); size = (2u, 2u, 2u); surface = u.body; } } } } } } } bone left_leg { cube ll { origin = (-3u, 6u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone left_shin { cube ls { origin = (-3u, 2u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone left_foot { cube lf { origin = (-3u, 0u, -2u); size = (2u, 2u, 2u); surface = u.body; } } } } bone right_leg { cube rl { origin = (1u, 6u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone right_shin { cube rs { origin = (1u, 2u, -1u); size = (2u, 2u, 2u); surface = u.body; } bone right_foot { cube rf { origin = (1u, 0u, -2u); size = (2u, 2u, 2u); surface = u.body; } } } } } } }\n  }\n  use Body as main { s = rig.BipedRig; u = skin; }\n}`,
+);
+
+const bowCharts = 'grip riser limb tip string shaft fletch head'
+  .split(' ')
+  .map((c) => `chart ${c} box { fill = tone; }`)
+  .join(' ');
+assertOk(
+  'std/model/motion/archery#bow',
+  'bow_rig_test',
+  'models/bow_rig_test.ashfox',
+  `ashfox 1\nmodel bow_rig_test {\n  import "std/model/weapon/bow" as bow;\n  import "std/model/motion/archery" as archery;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = bow.BowSkeleton;\n  motions = [archery.bow_flex_draw, archery.bow_flex_release];\n  surface skin: bow.ShortBowSurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${bowCharts} } }\n  use bow.BowBody as main { skeleton = bow.BowRig; skin = skin; }\n}`,
+);
+
+const xbowCharts = 'stock buttstock grip prod stirrup string rail bolt'
+  .split(' ')
+  .map((c) => `chart ${c} box { fill = tone; }`)
+  .join(' ');
+assertOk(
+  'std/model/motion/archery#crossbow',
+  'xbow_rig_test',
+  'models/xbow_rig_test.ashfox',
+  `ashfox 1\nmodel xbow_rig_test {\n  import "std/model/weapon/bow" as bow;\n  import "std/model/motion/archery" as archery;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = bow.CrossbowSkeleton;\n  motions = [archery.crossbow_flex_fire];\n  surface skin: bow.CrossbowSurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${xbowCharts} } }\n  use bow.CrossbowBody as main { skeleton = bow.CrossbowRig; skin = skin; }\n}`,
+);
+
+const fpsBones = 'camera_root arm_l arm_r hand_l hand_r weapon_mount mag bolt'.split(' ');
+assertOk(
+  'std/model/motion/archery#fps',
+  'fps_bow_test',
+  'models/fps_bow_test.ashfox',
+  `ashfox 1\nmodel fps_bow_test {\n  import "std/model/rig/fps_arms" as fps;\n  import "std/model/weapon/bow" as bow;\n  import "std/model/motion/archery" as archery;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = fps.FpsArmsSkeleton;\n  motions = [archery.fps_bow_draw, archery.fps_bow_aim_hold, archery.fps_bow_release];\n  surface contract Skin { ${fpsBones.map((b) => `chart b_${b} box { coverage = opaque; }`).join(' ')} material = opaque; }\n  surface skin: Skin { material = opaque; texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${fpsBones.map((b) => `chart b_${b} box { fill = tone; }`).join(' ')} } }\n  surface bow_s: bow.ShortBowSurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${bowCharts} } }\n  component Arms { requires rig skeleton: fps.FpsArmsRig; requires surface skin: Skin; provides socket bow_mount: fps.WeaponMount capacity = one; ${fpsBones.map((b) => `bind bone ${b} to skeleton.${b};`).join(' ')} bind socket bow_mount to bone hand_l { frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } } geometry { bone camera_root { cube c_camera_root { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.b_camera_root; } ${fpsBones
+    .slice(1)
+    .map(
+      (b) =>
+        `bone ${b} { cube c_${b} { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = skin.b_${b}; } }`,
+    )
+    .join(
+      ' ',
+    )} } } }\n  use Arms as arms { skeleton = fps.FpsArmsRig; skin = skin; }\n  use bow.FpsShortBow as part { skin = bow_s; }\n  connect arms.bow_mount -> part.mount;\n}`,
 );
 console.log('genre stdlib UI/decal/VFX/audio compilation ok');
