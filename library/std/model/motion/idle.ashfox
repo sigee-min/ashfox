@@ -88,21 +88,51 @@ module idle {
   }
 
   export motion quad_idle for quad.QuadrupedRig {
-    duration = 2.4s; fps = 20; loop = loop;
-    track body.rotation {
-      key 0s = (0deg, 0deg, 0deg) linear;
-      key 1.2s = (1.5deg, 0deg, 0deg) linear;
-      key 2.4s = (0deg, 0deg, 0deg) linear;
+    duration = 2.4s; fps = 24; loop = loop; rest_relative = true;
+    track pelvis.position {
+      key 0s = (0u, 0u, 0u) catmullrom;
+      key 0.6s = (0.12u, 0.28u, 0u) catmullrom;
+      key 1.2s = (0u, -0.22u, 0u) catmullrom;
+      key 1.8s = (-0.12u, 0.25u, 0u) catmullrom;
+      key 2.4s = (0u, 0u, 0u) catmullrom;
     }
-    track head.rotation {
+    track spine.rotation {
       key 0s = (0deg, 0deg, 0deg) catmullrom;
-      key 1.2s = (-3deg, 6deg, 0deg) catmullrom;
+      key 1.2s = (2deg, 1.5deg, 0deg) catmullrom;
       key 2.4s = (0deg, 0deg, 0deg) catmullrom;
     }
-    track tail.rotation {
-      key 0s = (0deg, -6deg, 0deg) catmullrom;
-      key 1.2s = (0deg, 6deg, 0deg) catmullrom;
-      key 2.4s = (0deg, -6deg, 0deg) catmullrom;
+    track chest.rotation {
+      key 0s = (0deg, 0deg, 0deg) catmullrom;
+      key 1.2s = (-2.5deg, -2deg, 0deg) catmullrom;
+      key 2.4s = (0deg, 0deg, 0deg) catmullrom;
     }
+    track neck.rotation {
+      key 0s = (0deg, 0deg, 0deg) catmullrom;
+      key 1.2s = (3deg, 4deg, 0deg) catmullrom;
+      key 2.4s = (0deg, 0deg, 0deg) catmullrom;
+    }
+    track head.rotation {
+      key 0s = (0deg, -3deg, 0deg) catmullrom;
+      key 1.2s = (-4deg, 8deg, 2deg) catmullrom;
+      key 2.4s = (0deg, -3deg, 0deg) catmullrom;
+    }
+    track ear_l.rotation {
+      key 0s = (0deg, 0deg, 0deg) catmullrom;
+      key 0.9s = (4deg, -6deg, 0deg) catmullrom;
+      key 1.5s = (-3deg, 4deg, 0deg) catmullrom;
+      key 2.4s = (0deg, 0deg, 0deg) catmullrom;
+    }
+    track ear_r.rotation {
+      key 0s = (0deg, 0deg, 0deg) catmullrom;
+      key 1.1s = (-3deg, -4deg, 0deg) catmullrom;
+      key 1.8s = (5deg, 6deg, 0deg) catmullrom;
+      key 2.4s = (0deg, 0deg, 0deg) catmullrom;
+    }
+    track tail_base.rotation {
+      key 0s = (0deg, -8deg, 0deg) catmullrom;
+      key 1.2s = (2deg, 8deg, 0deg) catmullrom;
+      key 2.4s = (0deg, -8deg, 0deg) catmullrom;
+    }
+    secondary chain tail_chain { stiffness = 16; damping = 0.34; gravity = 0.16; }
   }
 }

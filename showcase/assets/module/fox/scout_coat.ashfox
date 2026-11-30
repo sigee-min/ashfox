@@ -1,0 +1,74 @@
+ashfox 1
+module scout_coat {
+  export surface contract FoxScoutSkin {
+    chart pelvis box { coverage = opaque; }
+    chart torso box { coverage = opaque; }
+    chart chest box { coverage = opaque; }
+    chart pack box { coverage = opaque; }
+    chart ruff box { coverage = opaque; }
+    chart goggles box { coverage = opaque; }
+    chart skull box { coverage = opaque; }
+    chart muzzle box { coverage = opaque; }
+    chart nose box { coverage = opaque; }
+    chart ear_base box { coverage = opaque; }
+    chart ear_tip box { coverage = opaque; }
+    chart ear_inner box { coverage = opaque; }
+    chart cheek_tuft flat { coverage = binary; }
+    chart leg_upper box { coverage = opaque; }
+    chart leg_lower box { coverage = opaque; }
+    chart leg_paw box { coverage = opaque; }
+    chart thigh box { coverage = opaque; }
+    chart shin box { coverage = opaque; }
+    chart hock box { coverage = opaque; }
+    chart tail_root box { coverage = opaque; }
+    chart tail_main box { coverage = opaque; }
+    chart tail_tip box { coverage = opaque; }
+    chart tail_plume flat { coverage = binary; }
+    material = double;
+  }
+
+  export surface scout_skin: FoxScoutSkin {
+    material = double;
+    texture atlas {
+      density = 2; background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        coat = (#9b3b1e, #d9642c, #f49b56);
+        coat_deep = (#6d2718, #a94322, #d46b37);
+        cream = (#b68d65, #dfbe94, #f0dfc0);
+        sock = (#3d2420, #5c3831, #845549);
+        paw = (#2e1c1a, #492d28, #6b453e);
+        ear_pink = (#8c4842, #c9786e, #eba89d);
+        leather = (#423022, #694c35, #946d4f);
+        brass = (#8c6422, #d4a13f, #fad575);
+        lens = (#2e6b78, #59b6c9, #a6f2ff);
+        nose_tone = (#261918, #3d2725, #5e3e3a);
+      }
+      stamp chest_blaze { pixels = "..cc../cccccc/.cccc./..cc.."; c = cream; }
+      chart pelvis box { fill = coat; roughness = 0.84; grain = soft; pattern gradient { to = coat_deep; axis = y; space = local; soft = 0.25; } }
+      chart torso box { fill = coat; roughness = 0.84; grain = soft; pattern gradient { to = coat_deep; axis = y; space = local; soft = 0.25; } }
+      chart chest box { fill = coat; roughness = 0.84; grain = soft; pattern ao { strength = 0.4; radius = 0.8u; } face north { stamp chest_blaze { at = (5px, 3px); protect = true; } } }
+      chart pack box { fill = leather; roughness = 0.78; grain = clustered; pattern border { paint = brass; width = 1px; edges = all; } }
+      chart ruff box { fill = cream; roughness = 0.86; grain = soft; pattern ao { strength = 0.35; radius = 0.7u; } }
+      chart goggles box { fill = brass; roughness = 0.26; metallic = 0.88; grain = brushed; pattern border { paint = lens; width = 1px; edges = all; } }
+      chart skull box { fill = coat; roughness = 0.82; grain = soft; pattern gradient { to = coat_deep; axis = y; space = local; soft = 0.2; } }
+      chart muzzle box { fill = cream; roughness = 0.84; grain = soft; }
+      chart nose box { fill = nose_tone; roughness = 0.24; metallic = 0.05; grain = none; }
+      chart ear_base box { fill = coat; roughness = 0.82; grain = soft; }
+      chart ear_tip box { fill = sock; roughness = 0.84; grain = none; }
+      chart ear_inner box { fill = ear_pink; roughness = 0.84; grain = soft; }
+      chart cheek_tuft flat { coverage = 111000111110111111111111011110001100; fill = cream; roughness = 0.86; grain = soft; }
+      chart leg_upper box { fill = coat; roughness = 0.84; grain = soft; pattern gradient { to = sock; axis = y; space = local; soft = 0.25; } }
+      chart leg_lower box { fill = sock; roughness = 0.84; grain = soft; pattern gradient { to = paw; axis = y; space = local; soft = 0.2; } }
+      chart leg_paw box { fill = paw; roughness = 0.86; grain = none; pattern border { paint = cream; width = 1px; edges = top; } }
+      chart thigh box { fill = coat; roughness = 0.84; grain = soft; pattern gradient { to = coat_deep; axis = y; space = local; soft = 0.25; } }
+      chart shin box { fill = coat_deep; roughness = 0.84; grain = soft; pattern gradient { to = sock; axis = y; space = local; soft = 0.2; } }
+      chart hock box { fill = sock; roughness = 0.84; grain = soft; }
+      chart tail_root box { fill = coat_deep; roughness = 0.84; grain = soft; }
+      chart tail_main box { fill = coat; roughness = 0.84; grain = soft; pattern gradient { to = coat_deep; axis = y; space = local; soft = 0.25; } }
+      chart tail_tip box { fill = cream; roughness = 0.86; grain = soft; }
+      chart tail_plume flat { coverage = 111110001111110011111110111111110111111000111100; fill = cream; roughness = 0.86; grain = soft; }
+      tone painterly;
+    }
+  }
+}

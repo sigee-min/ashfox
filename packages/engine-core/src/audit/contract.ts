@@ -22,6 +22,7 @@ export type AuditGateId =
   | 'fps_rig_choreography'
   | 'seat_cavity_clearance'
   | 'door_hinge_flush'
+  | 'articulated_joint_integrity'
   | 'texture_coverage_complete'
   | 'pre_grain_authored_floor'
   | 'anti_noise_coherence'

@@ -7,7 +7,7 @@
     {
       "input": "library/std",
       "ok": true,
-      "sourceHash": "a5ca4619851aa67752719ad65859d3eb6fc1af7d17d235930c6cde04bcf376a5",
+      "sourceHash": "56fb62247499d027aec36153ce8384caf043deb0781a19e163b0a2af38f497bd",
       "modules": [
         {
           "path": "library/std/core/hook/combat.ashfox",
@@ -542,6 +542,37 @@
           "params": []
         },
         {
+          "path": "library/std/model/anatomy/quadruped_body.ashfox",
+          "specifier": "std/model/anatomy/quadruped_body",
+          "sha256": "41be468061af6d0011890eade0ea49f087c375690584e18c80a2ada1c0ab28b5",
+          "exports": [
+            "CanineBody",
+            "EquineBody",
+            "FelineBody",
+            "HeavyQuadBody",
+            "QuadrupedCoatSurface",
+            "wolf_coat"
+          ],
+          "imports": [
+            "std/model/rig/quadruped"
+          ],
+          "params": [
+            "body_scale",
+            "body_scale",
+            "body_scale",
+            "ear_height",
+            "ear_height",
+            "leg_ext",
+            "limb_bulk",
+            "mane_fullness",
+            "muzzle_len",
+            "neck_lift",
+            "shoulder_hump",
+            "tail_curl",
+            "tail_fluff"
+          ]
+        },
+        {
           "path": "library/std/model/anatomy/tail.ashfox",
           "specifier": "std/model/anatomy/tail",
           "sha256": "0b4fa52be04ed91b1782de8507714fe10099b03ce212cd6eff442943321a9e98",
@@ -813,7 +844,7 @@
         {
           "path": "library/std/model/motion/idle.ashfox",
           "specifier": "std/model/motion/idle",
-          "sha256": "f800dde07472c1dfaa25271edd14b5643b3066d57a835265f6f3f9f7b267ed59",
+          "sha256": "ba31f017f7628779d24c252c7f67be0782e9cf6cf5edbb5d032320156d3275ec",
           "exports": [
             "biped_idle",
             "quad_idle"
@@ -873,7 +904,7 @@
         {
           "path": "library/std/model/motion/locomotion.ashfox",
           "specifier": "std/model/motion/locomotion",
-          "sha256": "d9b589f026990abf03294fb1e1e90db59084cfb4848673d1f9d2ea2d7f60d098",
+          "sha256": "46e1107129cf465676a4b0448af36eead84d7628b2fc76ffc35c2d30c9ae93f1",
           "exports": [
             "biped_crouch_idle",
             "biped_crouch_walk",
@@ -881,6 +912,7 @@
             "biped_run",
             "biped_sprint",
             "biped_walk",
+            "quad_run",
             "quad_trot",
             "wing_glide"
           ],
@@ -956,6 +988,26 @@
           "imports": [
             "std/model/rig/biped",
             "std/model/rig/chibi"
+          ],
+          "params": []
+        },
+        {
+          "path": "library/std/model/motion/quadruped.ashfox",
+          "specifier": "std/model/motion/quadruped",
+          "sha256": "8c8391a62f2c274beeda3a71648d7d4fda39b363021f46b632d181cca9f67128",
+          "exports": [
+            "quad_bite",
+            "quad_death",
+            "quad_gallop",
+            "quad_hit_flinch",
+            "quad_pounce",
+            "quad_rest",
+            "quad_sit",
+            "quad_sniff",
+            "quad_walk"
+          ],
+          "imports": [
+            "std/model/rig/quadruped"
           ],
           "params": []
         },
@@ -1331,10 +1383,11 @@
         {
           "path": "library/std/model/rig/quadruped.ashfox",
           "specifier": "std/model/rig/quadruped",
-          "sha256": "3149058022611a4a0f90a23496b29d1454e8da7bf0c6cc1bf8b3042d1441bdd8",
+          "sha256": "e200e724e90ed61320d5e4810f709e2ab5d85d1c4c1c1b9c15624e594984870f",
           "exports": [
             "QuadrupedRig",
-            "QuadrupedSkeleton"
+            "QuadrupedSkeleton",
+            "SaddleMount"
           ],
           "imports": [],
           "params": []

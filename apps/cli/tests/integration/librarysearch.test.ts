@@ -102,10 +102,10 @@ for (const badArgs of [
   assert.equal(bad.status, 2, `Expected exit 2 for ${badArgs.join(' ')}, got ${bad.status}`);
 }
 
-// 2. Assert 100% of all 191 library/std/ modules are retrievable via targeted search queries.
+// 2. Assert 100% of all 193 library/std/ modules are retrievable via targeted search queries.
 const bundled = loadBundledStdLibrary();
 const descriptors = listVirtualLibraries(bundled);
-assert.equal(descriptors.length, 191, `Expected 191 std modules, found ${descriptors.length}`);
+assert.equal(descriptors.length, 193, `Expected 193 std modules, found ${descriptors.length}`);
 
 for (const desc of descriptors) {
   const byId = searchVirtualLibraries(bundled, desc.id, { limit: 3 });
@@ -172,5 +172,5 @@ for (const [prompt, expectedIds] of AGENT_PROMPTS) {
 }
 
 process.stdout.write(
-  `librarysearch: 191/191 stdlib modules + ${AGENT_PROMPTS.length}/${AGENT_PROMPTS.length} multi-genre prompts passed\n`,
+  `librarysearch: 193/193 stdlib modules + ${AGENT_PROMPTS.length}/${AGENT_PROMPTS.length} multi-genre prompts passed\n`,
 );

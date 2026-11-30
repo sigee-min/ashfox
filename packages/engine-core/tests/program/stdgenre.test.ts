@@ -126,6 +126,23 @@ assertOk(
   'models/life_m.ashfox',
   `ashfox 1\nmodel life_m {\n  import "std/model/rig/biped" as rig;\n  import "std/model/anatomy/human_body" as hb;\n  import "std/model/motion/lifecycle" as life;\n  settings { density = 16; forward = north; profile = creature; }\n  skeleton = rig.BipedSkeleton;\n  motions = [life.biped_hit_light, life.biped_hit_heavy, life.biped_guard_break, life.biped_stun_loop, life.biped_death_front, life.biped_death_back, life.biped_getup, life.biped_spawn, life.biped_interact_use, life.biped_pickup, life.biped_consume_item, life.biped_victory];\n  surface skin: hb.HumanBodySurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${['pelvis', 'belt', 'waist', 'chest', 'chest_detail', 'shoulder', 'neck', 'head', 'jaw', 'brow', 'ear', 'upper_arm', 'forearm', 'hand', 'thumb', 'thigh', 'shin', 'boot_cuff', 'boot', 'sole'].map((c) => `chart ${c} box { fill = tone; }`).join(' ')} } }\n  surface face_s: hb.HumanFaceSurface { material = cutout; texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 0; palette { void = #000000; tone = (#3c4252, #6f7991, #abb6cf); } ${['neutral', 'blink', 'happy', 'angry', 'hurt'].map((c) => `chart ${c} flat { fill = tone; coverage = ${'1'.repeat(12 * 8)}; }`).join(' ')} } }\n  use hb.HumanBody as body { skeleton = rig.BipedRig; skin = skin; face_surf = face_s; }\n}`,
 );
+assertOk(
+  'std/model/motion/quadruped',
+  'quad_mot',
+  'models/quad_mot.ashfox',
+  `ashfox 1
+model quad_mot {
+  import "std/model/rig/quadruped" as quad;
+  import "std/model/anatomy/quadruped_body" as body;
+  import "std/model/motion/idle" as idle_kit;
+  import "std/model/motion/locomotion" as loco;
+  import "std/model/motion/quadruped" as qm;
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = quad.QuadrupedSkeleton;
+  motions = [idle_kit.quad_idle, loco.quad_trot, loco.quad_run, qm.quad_walk, qm.quad_gallop, qm.quad_sniff, qm.quad_sit, qm.quad_rest, qm.quad_pounce, qm.quad_bite, qm.quad_hit_flinch, qm.quad_death];
+  use body.CanineBody as main { skeleton = quad.QuadrupedRig; skin = body.wolf_coat; }
+}`,
+);
 
 const boxKitCases: readonly [string, string, string, string, string, string, readonly string[]][] =
   [

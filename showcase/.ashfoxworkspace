@@ -45,7 +45,11 @@
           { "name": "knight_sword", "path": "knight_sword.ashfox" },
           { "name": "field_medkit", "path": "field_medkit.ashfox" },
           { "name": "hazard_cache", "path": "hazard_cache.ashfox" },
-          { "name": "adventurer_ranger", "path": "adventurer_ranger.ashfox" }
+          { "name": "adventurer_ranger", "path": "adventurer_ranger.ashfox" },
+          { "name": "timber_wolf", "path": "timber_wolf.ashfox" },
+          { "name": "war_horse", "path": "war_horse.ashfox" },
+          { "name": "brown_bear", "path": "brown_bear.ashfox" },
+          { "name": "tabby_cat", "path": "tabby_cat.ashfox" }
         ],
         "modules": [],
         "dependencies": [
@@ -213,7 +217,8 @@
         "version": 1,
         "entries": [],
         "modules": [
-          { "subpath": "./fur", "path": "fox_fur.ashfox" }
+          { "subpath": "./fur", "path": "fox_fur.ashfox" },
+          { "subpath": "./scout_coat", "path": "scout_coat.ashfox" }
         ],
         "dependencies": []
       }
@@ -309,6 +314,10 @@
     { "name": "knight_sword", "entry": { "packageName": "models", "entryName": "knight_sword" }, "format": "glb", "directory": "dist/models/knight_sword" },
     { "name": "field_medkit", "entry": { "packageName": "models", "entryName": "field_medkit" }, "format": "glb", "directory": "dist/models/field_medkit" },
     { "name": "hazard_cache", "entry": { "packageName": "models", "entryName": "hazard_cache" }, "format": "glb", "directory": "dist/models/hazard_cache" },
+    { "name": "timber_wolf", "entry": { "packageName": "models", "entryName": "timber_wolf" }, "format": "glb", "directory": "dist/models/timber_wolf" },
+    { "name": "war_horse", "entry": { "packageName": "models", "entryName": "war_horse" }, "format": "glb", "directory": "dist/models/war_horse" },
+    { "name": "brown_bear", "entry": { "packageName": "models", "entryName": "brown_bear" }, "format": "glb", "directory": "dist/models/brown_bear" },
+    { "name": "tabby_cat", "entry": { "packageName": "models", "entryName": "tabby_cat" }, "format": "glb", "directory": "dist/models/tabby_cat" },
     { "name": "acid_splatter", "entry": { "packageName": "sprites", "entryName": "acid_splatter" }, "format": "png", "directory": "dist/sprites/acid_splatter" },
     { "name": "arcane_ingot", "entry": { "packageName": "sprites", "entryName": "arcane_ingot" }, "format": "png", "directory": "dist/sprites/arcane_ingot" },
     { "name": "asphalt_road", "entry": { "packageName": "sprites", "entryName": "asphalt_road" }, "format": "png", "directory": "dist/sprites/asphalt_road" },

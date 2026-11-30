@@ -1,157 +1,132 @@
 ashfox 1
 model fox_scout {
   import "std/model/rig/quadruped" as quad;
-  import "std/model/anatomy/head" as head_kit;
-  import "std/model/anatomy/tail" as tail_kit;
-  import "std/model/anatomy/limb" as limb;
-  import "std/model/face/fox" as fox_face;
   import "std/model/motion/idle" as idle_kit;
   import "std/model/motion/locomotion" as loco;
+  import "std/model/motion/quadruped" as quad_anim;
   import "std/core/hook/world" as world_hook;
-
-  surface contract FoxScoutSkin {
-    chart pelvis box { coverage = opaque; }
-    chart torso box { coverage = opaque; }
-    chart chest box { coverage = opaque; }
-    chart pack box { coverage = opaque; }
-    chart ruff box { coverage = opaque; }
-    chart goggles box { coverage = opaque; }
-    chart leg_upper box { coverage = opaque; }
-    chart knee box { coverage = opaque; }
-    chart leg_paw box { coverage = opaque; }
-    chart thigh box { coverage = opaque; }
-    chart tail_root box { coverage = opaque; }
-    material = double;
-  }
-
-  surface scout_skin: FoxScoutSkin {
-    material = double;
-    texture atlas {
-      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
-      palette {
-        void = #241714;
-        coat = (#9b3b1e, #d9642c, #f49b56);
-        coat_deep = (#6d2718, #a94322, #d46b37);
-        cream = (#b68d65, #dfbe94, #f0dfc0);
-        sock = (#3d2420, #5c3831, #845549);
-        leather = (#423022, #694c35, #946d4f);
-        brass = (#8c6422, #d4a13f, #fad575);
-        lens = (#2e6b78, #59b6c9, #a6f2ff);
-      }
-      stamp chest_blaze { pixels = "..cc../cccccc/.cccc./..cc.."; c = cream; }
-      chart pelvis box { fill = coat; roughness = 0.84; grain = soft; pattern gradient { to = coat_deep; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.4; radius = 0.8u; } }
-      chart torso box { fill = coat; roughness = 0.84; grain = soft; pattern gradient { to = coat_deep; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.4; radius = 0.8u; } }
-      chart chest box { fill = coat; roughness = 0.84; grain = soft; pattern ao { strength = 0.4; radius = 0.8u; } face north { stamp chest_blaze { at = (5px, 3px); protect = true; } } }
-      chart pack box { fill = leather; roughness = 0.78; grain = clustered; pattern border { paint = brass; width = 1px; edges = all; } }
-      chart ruff box { fill = cream; roughness = 0.86; grain = soft; pattern ao { strength = 0.35; radius = 0.7u; } }
-      chart goggles box { fill = brass; roughness = 0.26; metallic = 0.88; grain = brushed; pattern border { paint = lens; width = 1px; edges = all; } }
-      chart leg_upper box { fill = coat; roughness = 0.84; grain = soft; pattern gradient { to = sock; axis = y; space = local; soft = 0.25; } }
-      chart knee box { fill = coat_deep; roughness = 0.84; grain = soft; pattern gradient { to = sock; axis = y; space = local; soft = 0.25; } }
-      chart leg_paw box { fill = sock; roughness = 0.84; grain = none; pattern border { paint = cream; width = 1px; edges = top; } }
-      chart thigh box { fill = coat; roughness = 0.84; grain = soft; pattern gradient { to = coat_deep; axis = y; space = local; soft = 0.25; } }
-      chart tail_root box { fill = coat_deep; roughness = 0.84; grain = soft; }
-      tone painterly;
-    }
-  }
-
-  surface head_skin: head_kit.CanineHeadSurface {
-    material = double;
-    texture atlas {
-      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
-      palette { void = #000000; coat = (#9b3b1e, #d9642c, #f49b56); coat_deep = (#6d2718, #a94322, #d46b37); cream = (#b68d65, #dfbe94, #f0dfc0); sock = (#3d2420, #5c3831, #845549); ear_pink = (#8c4842, #c9786e, #eba89d); nose_tone = (#261918, #3d2725, #5e3e3a); }
-      chart skull box { fill = coat; roughness = 0.82; grain = soft; pattern gradient { to = coat_deep; axis = y; space = local; soft = 0.2; } pattern ao { strength = 0.4; radius = 0.8u; } }
-      chart muzzle box { fill = cream; roughness = 0.84; grain = soft; }
-      chart nose box { fill = nose_tone; roughness = 0.24; metallic = 0.05; grain = none; }
-      chart ear_base box { fill = coat; roughness = 0.82; grain = soft; }
-      chart ear_tip box { fill = sock; roughness = 0.84; grain = none; }
-      chart ear_inner box { fill = ear_pink; roughness = 0.84; grain = soft; }
-      chart cheek_tuft flat { coverage = 111000111110111111111111011110001100; fill = cream; roughness = 0.86; grain = soft; }
-      tone painterly;
-    }
-  }
-
-  surface tail_skin: tail_kit.FoxPlumeTailSurface {
-    material = double;
-    texture atlas {
-      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
-      palette { void = #000000; coat = (#9b3b1e, #d9642c, #f49b56); coat_deep = (#6d2718, #a94322, #d46b37); cream = (#b68d65, #dfbe94, #f0dfc0); }
-      chart base box { fill = coat_deep; roughness = 0.84; grain = soft; }
-      chart mid box { fill = coat; roughness = 0.84; grain = soft; pattern gradient { to = coat_deep; axis = y; space = local; soft = 0.25; } }
-      chart tip box { fill = cream; roughness = 0.86; grain = soft; }
-      chart tip_fine box { fill = cream; roughness = 0.86; grain = none; }
-      chart plume flat { coverage = 111110001111110011111110111111110111111000111100; fill = cream; roughness = 0.86; grain = soft; }
-      tone painterly;
-    }
-  }
-
-  surface hindleg_skin: limb.BeastHindlegSurface {
-    material = double;
-    texture atlas {
-      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
-      palette { void = #241714; coat = (#9b3b1e, #d9642c, #f49b56); coat_deep = (#6d2718, #a94322, #d46b37); sock = (#3d2420, #5c3831, #845549); paw = (#2e1c1a, #492d28, #6b453e); }
-      chart thigh box { fill = coat; roughness = 0.84; grain = soft; pattern gradient { to = coat_deep; axis = y; space = local; soft = 0.25; } }
-      chart shin box { fill = coat_deep; roughness = 0.84; grain = soft; pattern gradient { to = sock; axis = y; space = local; soft = 0.2; } }
-      chart hock box { fill = sock; roughness = 0.84; grain = soft; }
-      chart paw box { fill = paw; roughness = 0.86; grain = none; pattern border { paint = sock; width = 1px; edges = top; } }
-      tone painterly;
-    }
-  }
+  import "std/model/face/fox" as fox_face;
+  import "fox_fur/scout_coat" as coat;
 
   component FoxScoutBody {
     requires rig skeleton: quad.QuadrupedRig;
-    requires surface skin: FoxScoutSkin;
+    requires surface skin: coat.FoxScoutSkin;
     requires surface face_surf: fox_face.FoxFaceSurface;
-    provides socket head_mount: head_kit.HeadSocket capacity = one;
-    provides socket tail_mount: tail_kit.TailSocket capacity = one;
-    provides socket back_l_mount: limb.LimbSocket capacity = one;
-    provides socket back_r_mount: limb.LimbSocket capacity = one;
     bind bone root to skeleton.root;
-    bind bone body to skeleton.body;
+    bind bone pelvis to skeleton.pelvis;
+    bind bone spine to skeleton.spine;
+    bind bone chest to skeleton.chest;
     bind bone neck to skeleton.neck;
     bind bone head to skeleton.head;
-    bind bone tail to skeleton.tail;
+    bind bone jaw to skeleton.jaw;
+    bind bone ear_l to skeleton.ear_l;
+    bind bone ear_r to skeleton.ear_r;
+    bind bone tail_base to skeleton.tail_base;
+    bind bone tail_mid to skeleton.tail_mid;
     bind bone tail_tip to skeleton.tail_tip;
-    bind bone front_left_leg to skeleton.front_left_leg;
-    bind bone front_right_leg to skeleton.front_right_leg;
-    bind bone back_left_leg to skeleton.back_left_leg;
-    bind bone back_right_leg to skeleton.back_right_leg;
-    bind socket head_mount to bone head { frame { origin = (0u, -2u, -1u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
-    bind socket tail_mount to bone tail_tip { frame { origin = (0u, -1u, -4u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
-    bind socket back_l_mount to bone back_left_leg { frame { origin = (0u, 2u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
-    bind socket back_r_mount to bone back_right_leg { frame { origin = (0u, 2u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    bind bone front_left_upper to skeleton.front_left_upper;
+    bind bone front_left_lower to skeleton.front_left_lower;
+    bind bone front_left_paw to skeleton.front_left_paw;
+    bind bone front_right_upper to skeleton.front_right_upper;
+    bind bone front_right_lower to skeleton.front_right_lower;
+    bind bone front_right_paw to skeleton.front_right_paw;
+    bind bone back_left_thigh to skeleton.back_left_thigh;
+    bind bone back_left_hock to skeleton.back_left_hock;
+    bind bone back_left_paw to skeleton.back_left_paw;
+    bind bone back_right_thigh to skeleton.back_right_thigh;
+    bind bone back_right_hock to skeleton.back_right_hock;
+    bind bone back_right_paw to skeleton.back_right_paw;
     geometry {
       bone root {
-        bone body {
-          cube pelvis { origin = (-3u, 8u, 3.5u); size = (6u, 5u, 4u); surface = skin.pelvis; }
-          cube torso { origin = (-3.5u, 8u, -3u); size = (7u, 6u, 7u); surface = skin.torso; }
-          cube chest { origin = (-4u, 7.5u, -7.5u); size = (8u, 7u, 5u); surface = skin.chest; }
-          cube scout_pack { origin = (-3u, 14u, -1u); size = (6u, 3u, 5u); surface = skin.pack; }
-          bone neck {
-            cube ruff { origin = (-3.5u, 10.5u, -9u); size = (7u, 3u, 4u); surface = skin.ruff; }
-            bone head {
-              expression_slot face { origin = (3.5u, 14u, -15.08u); size = (7u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); neutral = face_surf.neutral; blink = face_surf.blink; fierce = face_surf.fierce; hurt = face_surf.hurt; }
-              cube goggles { origin = (-4u, 17.5u, -15.5u); size = (8u, 1u, 2u); surface = skin.goggles; }
+        bone pelvis {
+          cube pelvis_c { origin = (-3u, 8u, 3.5u); size = (6u, 5u, 4u); surface = skin.pelvis; }
+          bone spine {
+            cube torso { origin = (-3.5u, 8u, -3u); size = (7u, 6u, 7u); surface = skin.torso; }
+            cube scout_pack { origin = (-3u, 14u, -1u); size = (6u, 3u, 5u); surface = skin.pack; }
+            bone chest {
+              cube chest_c { origin = (-4u, 7.5u, -7.5u); size = (8u, 7u, 5u); surface = skin.chest; }
+              bone neck {
+                cube ruff { origin = (-3.5u, 10.5u, -9u); size = (7u, 3u, 4u); surface = skin.ruff; }
+                bone head {
+                  cube skull { origin = (-4u, 13u, -14u); size = (8u, 6u, 7u); surface = skin.skull; }
+                  expression_slot face {
+                    origin = (3.5u, 14u, -14.08u);
+                    size = (7u, 4u);
+                    u_axis = (-1u, 0u, 0u);
+                    v_axis = (0u, 1u, 0u);
+                    neutral = face_surf.neutral;
+                    blink = face_surf.blink;
+                    fierce = face_surf.fierce;
+                    hurt = face_surf.hurt;
+                  }
+                  cube goggles { origin = (-4u, 17.5u, -14.5u); size = (8u, 1u, 2u); surface = skin.goggles; }
+                  cube muzzle { origin = (-2u, 14u, -18u); size = (4u, 2u, 4u); surface = skin.muzzle; }
+                  cube nose { origin = (-1u, 14.8u, -18.8u); size = (2u, 1u, 2u); surface = skin.nose; }
+                  plane cheek_tuft_l { origin = (-4.05u, 12.8u, -13.4u); size = (3u, 3u); u_axis = (0u, 0u, 1u); v_axis = (0u, 1u, 0u); rotation = (0deg, -22deg, 0deg); mirror_x = cheek_tuft_r; surface = skin.cheek_tuft; }
+                  bone jaw {
+                    cube lower_jaw { origin = (-2u, 12.6u, -17.8u); size = (4u, 2u, 4u); surface = skin.muzzle; }
+                  }
+                  bone ear_l {
+                    cube ear_base_l { origin = (-3.8u, 18.4u, -11u); size = (3u, 3u, 2u); pivot = (-2.3u, 18.4u, -10u); rotation = (-6deg, 0deg, -14deg); surface = skin.ear_base; }
+                    cube ear_tip_l { origin = (-3.3u, 21.3u, -10.8u); size = (2u, 2u, 1u); pivot = (-2.3u, 18.4u, -10u); rotation = (-6deg, 0deg, -14deg); surface = skin.ear_tip; }
+                    cube ear_inner_l { origin = (-3.3u, 18.8u, -11.8u); size = (2u, 2u, 1u); pivot = (-2.3u, 18.4u, -10u); rotation = (-6deg, 0deg, -14deg); surface = skin.ear_inner; }
+                  }
+                  bone ear_r {
+                    cube ear_base_r { origin = (0.8u, 18.4u, -11u); size = (3u, 3u, 2u); pivot = (2.3u, 18.4u, -10u); rotation = (-6deg, 0deg, 14deg); surface = skin.ear_base; }
+                    cube ear_tip_r { origin = (1.3u, 21.3u, -10.8u); size = (2u, 2u, 1u); pivot = (2.3u, 18.4u, -10u); rotation = (-6deg, 0deg, 14deg); surface = skin.ear_tip; }
+                    cube ear_inner_r { origin = (1.3u, 18.8u, -11.8u); size = (2u, 2u, 1u); pivot = (2.3u, 18.4u, -10u); rotation = (-6deg, 0deg, 14deg); surface = skin.ear_inner; }
+                  }
+                }
+              }
+              bone front_left_upper {
+                cube fl_upper { origin = (-5.6u, 5u, -6.5u); size = (3u, 4u, 3u); surface = skin.leg_upper; }
+                bone front_left_lower {
+                  cube fl_lower { origin = (-5.1u, 1.5u, -6u); size = (2u, 4u, 2u); surface = skin.leg_lower; }
+                  bone front_left_paw {
+                    cube fl_paw { origin = (-5.1u, 0u, -7u); size = (2u, 2u, 3u); surface = skin.leg_paw; }
+                  }
+                }
+              }
+              bone front_right_upper {
+                cube fr_upper { origin = (2.6u, 5u, -6.5u); size = (3u, 4u, 3u); surface = skin.leg_upper; }
+                bone front_right_lower {
+                  cube fr_lower { origin = (3.1u, 1.5u, -6u); size = (2u, 4u, 2u); surface = skin.leg_lower; }
+                  bone front_right_paw {
+                    cube fr_paw { origin = (3.1u, 0u, -7u); size = (2u, 2u, 3u); surface = skin.leg_paw; }
+                  }
+                }
+              }
             }
           }
-          bone tail {
-            cube tail_base { origin = (-1.5u, 10u, 6.5u); size = (3u, 3u, 3u); surface = skin.tail_root; }
-            bone tail_tip {}
+          bone tail_base {
+            cube tail_root { origin = (-1.5u, 10u, 6.5u); size = (3u, 3u, 5u); pivot = (0u, 11.5u, 7u); rotation = (-10deg, 0deg, 0deg); surface = skin.tail_root; }
+            bone tail_mid {
+              cube tail_main { origin = (-2.5u, 9.6u, 11u); size = (5u, 5u, 6u); pivot = (0u, 12u, 12u); rotation = (12deg, 0deg, 0deg); surface = skin.tail_main; }
+              plane tail_plume_l { origin = (-2.55u, 10.2u, 12u); size = (4u, 3u); u_axis = (0u, 0u, 1u); v_axis = (0u, 1u, 0u); rotation = (0deg, -14deg, 0deg); mirror_x = tail_plume_r; surface = skin.tail_plume; }
+              bone tail_tip {
+                cube tail_end { origin = (-1.5u, 11.4u, 16.4u); size = (3u, 3u, 5u); pivot = (0u, 12.9u, 17u); rotation = (18deg, 0deg, 0deg); surface = skin.tail_tip; }
+              }
+            }
           }
-          bone front_left_leg {
-            cube fl_upper { origin = (-4.5u, 4.5u, -6.5u); size = (3u, 5u, 3u); surface = skin.leg_upper; }
-            cube fl_paw { origin = (-4.5u, 0u, -7.5u); size = (3u, 5u, 4u); surface = skin.leg_paw; }
+          bone back_left_thigh {
+            cube bl_hip { origin = (-6.7u, 4.6u, 3.2u); size = (4u, 4u, 4u); pivot = (-4.7u, 8.6u, 5.2u); rotation = (10deg, 0deg, 0deg); surface = skin.thigh; }
+            cube bl_shin { origin = (-6u, 3.2u, 4.7u); size = (3u, 3u, 3u); pivot = (-4.5u, 4.7u, 6.2u); rotation = (-16deg, 0deg, 0deg); surface = skin.shin; }
+            bone back_left_hock {
+              cube bl_hock { origin = (-5.5u, 1.5u, 4.2u); size = (2u, 3u, 2u); pivot = (-4.5u, 1.6u, 5.2u); rotation = (18deg, 0deg, 0deg); surface = skin.hock; }
+              bone back_left_paw {
+                cube bl_paw { origin = (-5.5u, 0u, 3u); size = (2u, 2u, 3u); surface = skin.leg_paw; }
+              }
+            }
           }
-          bone front_right_leg {
-            cube fr_upper { origin = (1.5u, 4.5u, -6.5u); size = (3u, 5u, 3u); surface = skin.leg_upper; }
-            cube fr_paw { origin = (1.5u, 0u, -7.5u); size = (3u, 5u, 4u); surface = skin.leg_paw; }
-          }
-          bone back_left_leg {
-            cube bl_hip { origin = (-4.5u, 7u, 3u); size = (4u, 4u, 4u); surface = skin.thigh; }
-            cube bl_knee { origin = (-4.2u, 5u, 4u); size = (3u, 3u, 3u); surface = skin.knee; }
-          }
-          bone back_right_leg {
-            cube br_hip { origin = (0.5u, 7u, 3u); size = (4u, 4u, 4u); surface = skin.thigh; }
-            cube br_knee { origin = (1.2u, 5u, 4u); size = (3u, 3u, 3u); surface = skin.knee; }
+          bone back_right_thigh {
+            cube br_hip { origin = (2.7u, 4.6u, 3.2u); size = (4u, 4u, 4u); pivot = (4.7u, 8.6u, 5.2u); rotation = (10deg, 0deg, 0deg); surface = skin.thigh; }
+            cube br_shin { origin = (3u, 3.2u, 4.7u); size = (3u, 3u, 3u); pivot = (4.5u, 4.7u, 6.2u); rotation = (-16deg, 0deg, 0deg); surface = skin.shin; }
+            bone back_right_hock {
+              cube br_hock { origin = (3.5u, 1.5u, 4.2u); size = (2u, 3u, 2u); pivot = (4.5u, 1.6u, 5.2u); rotation = (18deg, 0deg, 0deg); surface = skin.hock; }
+              bone back_right_paw {
+                cube br_paw { origin = (3.5u, 0u, 3u); size = (2u, 2u, 3u); surface = skin.leg_paw; }
+              }
+            }
           }
         }
       }
@@ -160,8 +135,8 @@ model fox_scout {
 
   motion tail_wag for quad.QuadrupedRig {
     duration = 2.0s; fps = 24; loop = loop; rest_relative = true;
-    track body.position { key 0s = (0u, 0u, 0u) smooth; key 0.5s = (0u, -0.45u, 0u) ease_in_out; key 1.0s = (0u, 0.2u, 0u) ease_out; key 1.5s = (0u, -0.45u, 0u) ease_in_out; key 2.0s = (0u, 0u, 0u) smooth; }
-    track tail.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.5s = (4deg, 22deg, 0deg) ease_in_out; key 1.5s = (4deg, -22deg, 0deg) ease_in_out; key 2.0s = (0deg, 0deg, 0deg) smooth; }
+    track pelvis.position { key 0s = (0u, 0u, 0u) smooth; key 0.5s = (0u, -0.45u, 0u) ease_in_out; key 1.0s = (0u, 0.2u, 0u) ease_out; key 1.5s = (0u, -0.45u, 0u) ease_in_out; key 2.0s = (0u, 0u, 0u) smooth; }
+    track tail_base.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.5s = (4deg, 22deg, 0deg) ease_in_out; key 1.5s = (4deg, -22deg, 0deg) ease_in_out; key 2.0s = (0deg, 0deg, 0deg) smooth; }
     secondary chain tail_chain { stiffness = 18; damping = 0.30; gravity = 0.18; }
     expression face { at 0s = neutral; at 1.48s..1.60s = blink; }
     cue 0.4s sound "fox_chirp" at nose;
@@ -169,16 +144,8 @@ model fox_scout {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = quad.QuadrupedSkeleton;
-  motions = [idle_kit.quad_idle, loco.quad_trot, tail_wag];
-  use FoxScoutBody as fox { skeleton = quad.QuadrupedRig; skin = scout_skin; face_surf = fox_face.fox_clever; }
-  use head_kit.CanineHead as canine_head { skin = head_skin; }
-  use tail_kit.FoxPlumeTail as plume_tail { skin = tail_skin; }
-  use limb.DigitigradeHindleg as hind_l { skin = hindleg_skin; }
-  use limb.DigitigradeHindleg as hind_r { skin = hindleg_skin; }
-  connect fox.head_mount -> canine_head.mount;
-  connect fox.tail_mount -> plume_tail.mount;
-  connect fox.back_l_mount -> hind_l.mount;
-  connect fox.back_r_mount -> hind_r.mount;
+  motions = [idle_kit.quad_idle, quad_anim.quad_walk, loco.quad_trot, loco.quad_run, quad_anim.quad_gallop, quad_anim.quad_bite, tail_wag];
+  use FoxScoutBody as fox { skeleton = quad.QuadrupedRig; skin = coat.scout_skin; face_surf = fox_face.fox_clever; }
 
   anchor scout_spawn : world_hook.SpawnPoint { bone = root; kind = creature; radius = 8.0; tag = "fox_scout"; }
 }

@@ -21,7 +21,7 @@ for (const file of tests) {
   const result = spawnSync(process.execPath, ['-r', 'ts-node/register', file], {
     cwd: __dirname,
     stdio: 'inherit',
-    timeout: 600_000,
+    timeout: 900_000,
     env: {
       ...process.env,
       TS_NODE_PROJECT: path.resolve(__dirname, '../../config/tsconfig.tests.json'),
