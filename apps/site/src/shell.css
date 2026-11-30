@@ -13,6 +13,21 @@
   background: var(--bg-glass);
   backdrop-filter: saturate(180%) blur(20px);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
+  transition: background-color 180ms var(--ease-out), border-color 180ms var(--ease-out);
+}
+
+body.landing-page .site-header {
+  border-bottom-color: transparent;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+body.landing-page .site-header.is-scrolled {
+  border-bottom-color: var(--line-soft);
+  background: var(--bg-glass);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
 }
 
 .brand {
@@ -20,9 +35,10 @@
   gap: 10px;
   align-items: center;
   color: var(--text-1);
-  font-size: 16.5px;
-  font-weight: 650;
-  letter-spacing: -0.025em;
+  font-size: 1.1875rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
 }
 
 .brand-mark {

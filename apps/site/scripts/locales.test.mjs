@@ -98,26 +98,29 @@ const englishLanding = await readFile(new URL('index.html', output), 'utf8');
 const englishStudio = await readFile(new URL('assets/index.html', output), 'utf8');
 const koreanLanding = await readFile(new URL('ko/index.html', output), 'utf8');
 const koreanStudio = await readFile(new URL('ko/assets/index.html', output), 'utf8');
-assert.match(englishLanding, /Deterministic Game Assets\. Compiled from Code\./);
-assert.match(englishLanding, /Drop Into Your Engine/);
-assert.match(englishLanding, /Five Domains\. One Typed Compiler\./);
-assert.match(englishLanding, /Compiler, Not Mesh Gacha\./);
-assert.match(englishLanding, /ashfox check Verification Pipeline/);
+assert.match(englishLanding, /<h1>Assets as code\.<\/h1>/);
+assert.match(
+  englishLanding,
+  /Compile 3D models, structures, VFX, sprites, and stereo audio from code\./,
+);
+assert.match(englishLanding, /Five domains in one typed compiler\./);
+assert.match(englishLanding, /Drop directly into your engine\./);
+assert.match(englishLanding, /Verify every build before it ships\./);
 assert.match(englishLanding, /Wing Display/);
 assert.match(englishLanding, /Wing Flap/);
-assert.match(englishLanding, /Sci-Fi Airlock/);
-assert.match(englishLanding, /Flame Cleave/);
 assert.doesNotMatch(englishLanding, />Greet</);
-assert.match(koreanLanding, /결정론적 게임 에셋\. 코드로 컴파일합니다\./);
-assert.match(koreanLanding, /엔진에 바로 연결/);
-assert.match(koreanLanding, /5대 게임 에셋 도메인\. 단일 타입 컴파일러\./);
-assert.match(koreanLanding, /메시 가차가 아닌, 결정론적 컴파일러\./);
-assert.match(koreanLanding, /ashfox check 자동 검증 파이프라인/);
+assert.doesNotMatch(englishLanding, /—/);
+assert.match(koreanLanding, /<h1>에셋을 코드로\.<\/h1>/);
+assert.match(
+  koreanLanding,
+  /결정론적 소스 문법으로 3D 모델, 건축물, VFX, 2D 스프라이트, 스테레오 오디오를 컴파일합니다\./,
+);
+assert.match(koreanLanding, /하나의 컴파일러로 다섯 가지 도메인을\./);
+assert.match(koreanLanding, /사용 중인 엔진에 바로 연결하세요\./);
+assert.match(koreanLanding, /배포 전 모든 에셋을 자동 검증합니다\./);
 assert.match(koreanLanding, /날개 전개/);
 assert.match(koreanLanding, /날개짓/);
-assert.match(koreanLanding, /SF 에어록/);
-assert.match(koreanLanding, /화염 베기/);
-assert.doesNotMatch(koreanLanding, /인사하기|그리핀 살펴보기|한 줄 복붙으로 시작하세요/);
+assert.doesNotMatch(koreanLanding, /인사하기|그리핀 살펴보기|한 줄 복붙으로 시작하세요|—/);
 assert.match(koreanStudio, /에셋 스튜디오/);
 for (const [label, html, tabs] of [
   [

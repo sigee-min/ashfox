@@ -326,11 +326,14 @@ if (
 }
 
 for (const required of [
+  'class="landing-page"',
   'data-live-model',
   'data-model-motion="wing_display"',
   'data-source-code',
   'id="quick-start"',
-  'studio-handoff-card',
+  'id="stage"',
+  'class="domain-showcase-grid"',
+  'class="studio-editorial-bar"',
 ]) {
   if (!landingHtml.includes(required)) failures.push(`Landing is missing ${required}`);
 }
@@ -624,12 +627,11 @@ if (!landingHtml.includes('id="quick-start"') || !landingHtml.includes('class="h
   failures.push('landing must provide a reachable source authoring setup');
 }
 for (const required of [
-  'Assets<br><span>as Code.</span>',
+  '<h1>Assets as code.</h1>',
   landingMessages.heroSubtitle,
   'data-quickstart-tab="cli"',
   'data-quickstart-tab="agent"',
   'data-copy-cli',
-  'class="hero-engine-strip"',
   'id="engines"',
   'data-engine-tab="three"',
   'data-engine-tab="unity"',
@@ -643,14 +645,12 @@ for (const required of [
   '/assets/?domain=sprite',
   '/assets/?domain=vfx',
   '/assets/?domain=sound',
-  'id="comparison"',
-  'class="comparison-table"',
   'id="workflow"',
+  'class="audit-terminal"',
   'no_disconnected_floating_parts',
   'no_overhanging_expression_slots',
   'handheld_grip_alignment',
-  'id="frontier"',
-  'class="proof-spec-badge"',
+  'playable_circulation',
   '/docs/language/reference/',
   '/docs/guides/observe/',
   '/docs/guides/sdk/',
@@ -659,10 +659,31 @@ for (const required of [
   if (!landingHtml.includes(required))
     failures.push(`Assets as Code landing is missing ${required}`);
 }
+for (const retiredMarkup of [
+  'hero-glow',
+  'hero-eyebrow',
+  'section-eyebrow',
+  'hero-scroll-cue',
+  'hero-engine-strip',
+  'engine-flag-pill',
+  'comparison-table',
+  'pillar-badge',
+  'proof-spec-badge',
+  '—',
+  ' – ',
+]) {
+  if (landingHtml.includes(retiredMarkup)) {
+    failures.push(`EN landing still contains retired markup or dash: ${retiredMarkup}`);
+  }
+  if (koreanLandingHtml.includes(retiredMarkup)) {
+    failures.push(`KO landing still contains retired markup or dash: ${retiredMarkup}`);
+  }
+}
 for (const requiredKo of [
+  '<h1>에셋을 코드로.</h1>',
+  'id="stage"',
   'id="engines"',
   'id="domains"',
-  'id="comparison"',
   'id="workflow"',
   '/ko/assets/?domain=model',
   '/ko/assets/?domain=sound',
@@ -671,15 +692,15 @@ for (const requiredKo of [
   if (!koreanLandingHtml.includes(requiredKo))
     failures.push(`Korean landing is missing ${requiredKo}`);
 }
-if (!landingHtml.includes('/showcase/griffin.glb')) {
-  failures.push('Frontier showcase output missing: /showcase/griffin.glb');
-}
-for (const outputPattern of [
-  /href="\/media\/catalog\/scifi-airlock\.glb\?v=[a-f0-9]{12}"/,
-  /href="\/media\/catalog\/flame-cleave\.glb\?v=[a-f0-9]{12}"/,
+for (const visualPattern of [
+  /src="\/media\/catalog\/thumbs\/tavern\.png\?v=[a-f0-9]{12}"/,
+  /src="\/media\/catalog\/thumbs\/flame-cleave\.png\?v=[a-f0-9]{12}"/,
+  /src="\/media\/catalog\/iron-sword\.png\?v=[a-f0-9]{12}"/,
+  /src="\/media\/catalog\/oak-planks\.png\?v=[a-f0-9]{12}"/,
+  /src="\/media\/catalog\/claw-hit\.svg\?v=[a-f0-9]{12}"/,
 ]) {
-  if (!outputPattern.test(landingHtml)) {
-    failures.push(`Frontier showcase output missing versioned href: ${outputPattern}`);
+  if (!visualPattern.test(landingHtml)) {
+    failures.push(`Five-domain visual showcase missing versioned media: ${visualPattern}`);
   }
 }
 const headersContent = await readFile(path.join(outputRoot, '_headers'), 'utf8');
@@ -699,13 +720,6 @@ if (
 ) {
   failures.push(
     '_headers must configure Content-Type: model/gltf-binary and revalidation for /media/catalog/*.glb',
-  );
-}
-const mosaicSection = landingHtml.match(/<div class="mosaic-grid">([\s\S]*?)<\/div>/)?.[1] ?? '';
-const mosaicSrcs = [...mosaicSection.matchAll(/\ssrc="([^"]+)"/g)].map((match) => match[1]);
-if (mosaicSrcs.length !== 6 || new Set(mosaicSrcs).size !== 6) {
-  failures.push(
-    `Studio handoff mosaic must have 6 unique images, got ${mosaicSrcs.length} (${new Set(mosaicSrcs).size} unique)`,
   );
 }
 if (
