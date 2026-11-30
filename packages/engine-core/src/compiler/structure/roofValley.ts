@@ -54,30 +54,27 @@ const isTopStair = (state: string): boolean => {
 const isOrthogonalFacing = (a: CardinalFacing, b: CardinalFacing): boolean =>
   b === TURN_LEFT[a] || b === TURN_RIGHT[a];
 
-const STAIR_TO_SOLID_SUFFIXES: readonly [string, string][] = [
-  ['_brick_stairs', '_bricks'],
-  ['_tile_stairs', '_tiles'],
-  ['brick_stairs', 'bricks'],
-  ['oak_stairs', 'oak_planks'],
-  ['spruce_stairs', 'spruce_planks'],
-  ['birch_stairs', 'birch_planks'],
-  ['cherry_stairs', 'cherry_planks'],
-  ['jungle_stairs', 'jungle_planks'],
-  ['acacia_stairs', 'acacia_planks'],
-  ['mangrove_stairs', 'mangrove_planks'],
-  ['bamboo_stairs', 'bamboo_planks'],
-  ['crimson_stairs', 'crimson_planks'],
-  ['warped_stairs', 'warped_planks'],
-  ['_stairs', ''],
-];
+const PLANK_WOODS = new Set(
+  'oak,spruce,birch,dark_oak,pale_oak,cherry,jungle,acacia,mangrove,bamboo,crimson,warped'.split(
+    ',',
+  ),
+);
+
+const IRREGULAR_SOLID_STAIRS: Readonly<Record<string, string>> = {
+  'minecraft:quartz_stairs': 'minecraft:quartz_block',
+  'minecraft:purpur_stairs': 'minecraft:purpur_block',
+  'minecraft:brick_stairs': 'minecraft:bricks',
+};
 
 const deriveSolidFromStair = (stairState: string): string | null => {
   const name = parseBlockState(stairState).name;
   if (!name.endsWith('_stairs')) return null;
-  for (const [suffix, rep] of STAIR_TO_SOLID_SUFFIXES) {
-    if (name.endsWith(suffix)) return `${name.slice(0, -suffix.length)}${rep}`;
-  }
-  return null;
+  if (name in IRREGULAR_SOLID_STAIRS) return IRREGULAR_SOLID_STAIRS[name]!;
+  if (name.endsWith('_brick_stairs')) return `${name.slice(0, -13)}_bricks`;
+  if (name.endsWith('_tile_stairs')) return `${name.slice(0, -12)}_tiles`;
+  const stem = name.slice(0, -7);
+  const shortStem = stem.startsWith('minecraft:') ? stem.slice(10) : stem;
+  return PLANK_WOODS.has(shortStem) ? `${stem}_planks` : stem;
 };
 
 /** Resolves a full opaque backing block matching the roof material. */
@@ -320,37 +317,6 @@ export const createValleyRoofSetter = (
       if (below && isStairOrSlab(below)) access.forcePut(x, y - 1, z, backing, null);
     },
   };
-};
-
-/** Extends dormer cheeks and cap inward until meeting the main roof slope. */
-export const extendDormerInward = (
-  op: RoofOpInput,
-  x: number,
-  y: number,
-  z: number,
-  dy: number,
-  dHeight: number,
-  isEdge: boolean,
-  alongX: boolean,
-  sign: number,
-  minY: number,
-  put: VoxelSetter,
-  resolve: StateResolver,
-  owner: string,
-  sealDormerCell: (x: number, y: number, z: number, minY: number) => void,
-): void => {
-  sealDormerCell(x, y, z, minY);
-  const access = op.access;
-  if (!access || (dy !== dHeight && !isEdge)) return;
-  const key = dy === dHeight ? op.ridge : (op.gable ?? op.ridge);
-  for (let step = 1; step <= 3; step += 1) {
-    const ix = alongX ? x : x + sign * step;
-    const iz = alongX ? z + sign * step : z;
-    if (access.isInsideRoom(ix, y, iz) || access.readVoxel(ix, y, iz) !== null) break;
-    const res = resolve(key, owner, [ix, y, iz]);
-    put(ix, y, iz, res.state, res.assetAlias);
-    sealDormerCell(ix, y, iz, minY);
-  }
 };
 
 const toTopSlab = (state: string): string | null => {

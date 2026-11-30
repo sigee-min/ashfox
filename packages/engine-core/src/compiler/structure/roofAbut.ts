@@ -45,7 +45,7 @@ const backAbuttingColumn = (
   backing: string,
 ): void => {
   for (let curY = y - 1; curY >= minY; curY -= 1) {
-    if (access.isInsideRoom(x, curY, z)) break;
+    if (!access.inBounds(x, curY, z) || access.isInsideRoom(x, curY, z)) break;
     const existing = access.readVoxel(x, curY, z);
     if (existing !== null && !isStairOrSlab(existing)) break;
     access.forcePut(x, curY, z, backing, null);
@@ -73,7 +73,7 @@ const extendRidgeInward = (ctx: AbutExtendCtx, vPos: number, y: number): void =>
     const w = ctx.uStart + ctx.dir * step;
     const [wx, wz] = ctx.alongX ? [w, vPos] : [vPos, w];
     const prevMax = ctx.access.prevRoofMaxY(wx, wz);
-    if (prevMax < ctx.minY) break;
+    if (prevMax < ctx.minY || !ctx.access.inBounds(wx, y, wz)) break;
     const cur = ctx.access.readVoxel(wx, y, wz);
     if (cur !== null && prevMax >= y) break;
     ctx.valleyPut(wx, y, wz, ctx.ridge.state, ctx.ridge.assetAlias);
@@ -92,7 +92,7 @@ const extendSlopeSideInward = (
     const w = ctx.uStart + ctx.dir * step;
     const [wx, wz] = ctx.alongX ? [w, vPos] : [vPos, w];
     const prevMax = ctx.access.prevRoofMaxY(wx, wz);
-    if (prevMax < ctx.minY || prevMax > y) break;
+    if (prevMax < ctx.minY || prevMax > y || !ctx.access.inBounds(wx, y, wz)) break;
     ctx.valleyPut(wx, y, wz, state, null);
     ctx.cells.push([wx, y, wz]);
     backAbuttingColumn(ctx.access, wx, y, wz, ctx.minY, ctx.backing);
@@ -166,6 +166,54 @@ const extendOneAbuttingEnd = (
   for (let level = 0; level < half; level += 1) {
     const y = min[1] + abutStepY(op.pitch, level);
     if (y > max[1] || extendAbuttingLevel(ctx, level, minV, maxV, y)) break;
+  }
+};
+
+const canExtendDormerAt = (
+  access: RoofVoxelAccess,
+  x: number,
+  y: number,
+  z: number,
+  min: IntVec3,
+  max: IntVec3,
+): boolean =>
+  x >= min[0] &&
+  x <= max[0] &&
+  z >= min[2] &&
+  z <= max[2] &&
+  access.inBounds(x, y, z) &&
+  !access.isInsideRoom(x, y, z) &&
+  access.readVoxel(x, y, z) === null;
+
+/** Extends dormer cheeks and cap inward until meeting the main roof slope. */
+export const extendDormerInward = (
+  op: RoofOpInput,
+  x: number,
+  y: number,
+  z: number,
+  dy: number,
+  dHeight: number,
+  isEdge: boolean,
+  alongX: boolean,
+  sign: number,
+  min: IntVec3,
+  max: IntVec3,
+  put: VoxelSetter,
+  resolve: StateResolver,
+  owner: string,
+  sealDormerCell: (x: number, y: number, z: number, minY: number) => void,
+): void => {
+  sealDormerCell(x, y, z, min[1]);
+  const access = op.access;
+  if (!access || (dy !== dHeight && !isEdge)) return;
+  const key = dy === dHeight ? op.ridge : (op.gable ?? op.ridge);
+  for (let step = 1; step <= 3; step += 1) {
+    const ix = alongX ? x : x + sign * step;
+    const iz = alongX ? z + sign * step : z;
+    if (!canExtendDormerAt(access, ix, y, iz, min, max)) break;
+    const res = resolve(key, owner, [ix, y, iz]);
+    put(ix, y, iz, res.state, res.assetAlias);
+    sealDormerCell(ix, y, iz, min[1]);
   }
 };
 

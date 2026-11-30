@@ -184,11 +184,66 @@ structure contrasting_trim {
   );
 };
 
+const testNarrowDormerAndQuartzBacking = (): void => {
+  const narrowSrc = `ashfox 1
+structure narrow_dormer {
+  size = (5b, 10b, 3b);
+  palette {
+    wall = "minecraft:stone_bricks";
+    stair = "minecraft:spruce_stairs";
+    ridge = "minecraft:spruce_slab[type=bottom]";
+    glass = "minecraft:glass_pane";
+  }
+  roof {
+    from = (0b, 2b, 0b); to = (4b, 8b, 2b); style = gable; axis = x; overhang = 0b; pitch = standard; stair = stair; ridge = ridge; gable = wall;
+    dormer { wall = north; offset = 0b; width = 3b; height = 3b; window = glass; }
+  }
+}`;
+  const narrow = compileOne(narrowSrc, 'narrow_dormer.ashfox');
+  assert.ok(narrow.grid.voxels.some((v) => v > 0));
+
+  const quartzSrc = `ashfox 1
+structure quartz_valleys {
+  size = (17b, 17b, 17b);
+  palette {
+    wall = "minecraft:quartz_block";
+    floor = "minecraft:oak_planks";
+    stair = "minecraft:quartz_stairs";
+    ridge = "minecraft:quartz_slab[type=bottom]";
+    purpur_stair = "minecraft:purpur_stairs";
+    purpur_ridge = "minecraft:purpur_slab[type=bottom]";
+    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    lamp = "minecraft:lantern[hanging=false]";
+  }
+  floor f0 {
+    y = 0b; height = 5b;
+    room hall { from = (2b, 2b); size = (13b, 7b); kind = living; plinth = wall; floor = floor; wall = wall; ceiling = floor; }
+    room wing { from = (6b, 8b); size = (7b, 6b); kind = bedroom; plinth = wall; floor = floor; wall = wall; ceiling = floor; }
+    facade wing.south { door { at = center; width = 1b; height = 2b; block = door; } }
+    facade hall.south { arch { at = 6b; width = 2b; height = 3b; } }
+  }
+  furnish hall { hang { block = lamp; at = ceiling_center; drop = 1b; } }
+  furnish wing { hang { block = lamp; at = ceiling_center; drop = 1b; } }
+  roof { on = hall; style = gable; axis = x; overhang = 1b; pitch = standard; stair = stair; ridge = ridge; gable = wall; }
+  roof { on = wing; style = gable; axis = z; overhang = 1b; pitch = standard; stair = purpur_stair; ridge = purpur_ridge; gable = wall; }
+}`;
+  const quartz = compileOne(quartzSrc, 'quartz_valleys.ashfox');
+  assert.ok(
+    !quartz.grid.states.includes('minecraft:quartz'),
+    'quartz_stairs must map to quartz_block',
+  );
+  assert.ok(
+    !quartz.grid.states.includes('minecraft:purpur'),
+    'purpur_stairs must map to purpur_block',
+  );
+};
+
 const main = async (): Promise<void> => {
   testStairBoxesNoDegenerateAndWatertight();
   await testIntersectingValleysAndRakeSoffits();
   testHipOuterCornersRemainIntact();
   testTrimDoesNotPolluteValley();
+  testNarrowDormerAndQuartzBacking();
   console.log('ashfox roof watertightness, valley miter, and rake soffit tests ok');
 };
 

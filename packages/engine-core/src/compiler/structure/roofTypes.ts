@@ -31,6 +31,7 @@ export interface RoofVoxelAccess {
     kind: 'roof' | 'gable' | 'soffit',
   ) => boolean;
   readonly readVoxel: (x: number, y: number, z: number) => string | null;
+  readonly inBounds: (x: number, y: number, z: number) => boolean;
   readonly prevRoofMaxY: (x: number, z: number) => number;
   readonly isInsideRoom: (x: number, y: number, z: number) => boolean;
   readonly forcePut: (

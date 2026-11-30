@@ -15,13 +15,13 @@ import type {
   VoxelCarver,
   VoxelSetter,
 } from './roofTypes';
+import { createValleyRoofSetter, emitGableRakeSoffits, emitUnderEaves } from './roofValley';
 import {
-  createValleyRoofSetter,
-  emitGableRakeSoffits,
-  emitUnderEaves,
+  detectAbuttingGableEnds,
+  extendAbuttingGables,
   extendDormerInward,
-} from './roofValley';
-import { detectAbuttingGableEnds, extendAbuttingGables, type AbuttingGableEnds } from './roofAbut';
+  type AbuttingGableEnds,
+} from './roofAbut';
 
 export type {
   RoofEmitResult,
@@ -213,7 +213,8 @@ const emitDormerCell = (
   isEdge: boolean,
   alongX: boolean,
   sign: number,
-  minY: number,
+  min: IntVec3,
+  max: IntVec3,
   put: VoxelSetter,
   carve: VoxelCarver,
   resolve: StateResolver,
@@ -234,7 +235,8 @@ const emitDormerCell = (
       isEdge,
       alongX,
       sign,
-      minY,
+      min,
+      max,
       put,
       resolve,
       owner,
@@ -292,7 +294,8 @@ const emitDormer = (
         isEdge,
         alongX,
         sign,
-        min[1],
+        min,
+        max,
         put,
         carve,
         resolve,

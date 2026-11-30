@@ -279,12 +279,16 @@ export const getRoofGuard = (
     roofHeightMap.set(state, roofMaxY);
   }
   const toW = (c: IntVec3): IntVec3 => (worldPlaced ? c : applyFrame(c, frame));
-  const [w, _h, d] = state.size;
+  const [w, h, d] = state.size;
   const canPlace = (x: number, y: number, z: number, kind: 'roof' | 'gable' | 'soffit'): boolean =>
     canPlaceRoofCell(roofMaxY!, state.voxels, state.size, state.rooms, toW([x, y, z]), kind);
   const access: RoofVoxelAccess = {
     canPlace,
     readVoxel: (x, y, z) => readRoofVoxel(state, worldPlaced, frame, toW, x, y, z),
+    inBounds: (x, y, z) => {
+      const [wx, wy, wz] = toW([x, y, z]);
+      return wx >= 0 && wx < w && wy >= 0 && wy < h && wz >= 0 && wz < d;
+    },
     prevRoofMaxY: (x, z) => {
       const [wx, _wy, wz] = toW([x, 0, z]);
       return wx < 0 || wx >= w || wz < 0 || wz >= d ? -1 : roofMaxY![wz * w + wx]!;
