@@ -7,7 +7,7 @@
     {
       "input": "library/std",
       "ok": true,
-      "sourceHash": "bafceddf35612eb042ed20d6bcdec7a0b0d95ff469f2d946409a4ef9c94fd446",
+      "sourceHash": "4046ef978fcafd1a907b21d4bcca771cce3be6790088315e721c66a232a4f62b",
       "modules": [
         {
           "path": "library/std/core/hook/combat.ashfox",
@@ -785,7 +785,7 @@
         {
           "path": "library/std/model/motion/archery.ashfox",
           "specifier": "std/model/motion/archery",
-          "sha256": "2313338d61ebef179f8fcfc20e249ae5d93bae38541ba71ee3a018e1b29adbe5",
+          "sha256": "8376d8a7bca4c627a4298176634d0735043da76d3ad87cb11b515990a7d5c673",
           "exports": [
             "biped_bow_aim_hold",
             "biped_bow_draw",
