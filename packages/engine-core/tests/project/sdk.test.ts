@@ -351,15 +351,22 @@ const runThreeRuntimeExecutionTest = async (): Promise<void> => {
   assert.ok(actor.lod instanceof THREE.LOD);
   assert.equal(actor.lod.levels.length, 2);
   assert.equal((lod0.material as THREE.MeshBasicMaterial).blending, THREE.AdditiveBlending);
-  assert.equal(actor.getAnchor('weapon_tip'), anchorTip);
+  const tipClone = actor.getAnchor('weapon_tip');
+  assert.equal(tipClone?.name, 'anchor_weapon_tip');
+  assert.notEqual(tipClone, anchorTip, 'actors own a cloned graph, never the cached template');
+  const lod0Clone = actor.root.getObjectByName('goblin_LOD0') as THREE.Mesh;
+  assert.equal(lod0Clone.geometry, lod0.geometry, 'clones share template geometry');
+  assert.equal(lod0Clone.material, lod0.material, 'clones share template materials');
   assert.ok(actor.getAnchor('back_slot'));
   assert.equal(actor.colliders?.profile, 'creature');
-  assert.equal(actor.getHitZone({ object: headHitNode })?.multiplier, 2.0);
+  const headHitClone = actor.root.getObjectByName('hitzone_head')!;
+  assert.equal(actor.getHitZone({ object: headHitClone })?.multiplier, 2.0);
   assert.equal(actor.getHitZone('headshot')?.id, 'head');
 
   const equippedHelm = await actor.equip('head_helm', 'armor.iron_helm');
   assert.equal(equippedHelm?.id, 'armor.iron_helm');
-  assert.equal(equippedHelm?.root.parent?.parent, headBone);
+  assert.equal(equippedHelm?.root.parent?.parent, actor.root.getObjectByName('head'));
+  assert.notEqual(equippedHelm?.root.parent?.parent, headBone);
   assert.equal(await actor.equip('head_helm', null), null);
 
   actor.onCue('melee_hitbox', (cue) => cues.push(cue));
