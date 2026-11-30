@@ -20,6 +20,7 @@ interface SeatTarget {
   readonly label: string;
   readonly jointId: string;
   readonly localOffset: Vec3;
+  readonly upAxis: Vec3;
 }
 
 const SEAT_PROBE_HEIGHTS = [2.5, 4.5, 6.5] as const;
@@ -38,12 +39,22 @@ const collectSeatTargets = (rawTelemetry?: AssetAuthoringTelemetry): readonly Se
   const out: SeatTarget[] = [];
   for (const a of rawTelemetry?.anchors ?? []) {
     if (a.id.startsWith('seat_')) {
-      out.push({ label: `anchor:${a.id}`, jointId: a.jointId, localOffset: a.offset });
+      out.push({
+        label: `anchor:${a.id}`,
+        jointId: a.jointId,
+        localOffset: a.offset,
+        upAxis: [0, 1, 0],
+      });
     }
   }
   for (const s of rawTelemetry?.rigSockets ?? []) {
     if (s.contract === 'SeatMount') {
-      out.push({ label: `socket:${s.id}`, jointId: s.jointId, localOffset: s.origin });
+      out.push({
+        label: `socket:${s.id}`,
+        jointId: s.jointId,
+        localOffset: s.origin,
+        upAxis: s.upAxis ?? [0, 1, 0],
+      });
     }
   }
   return out.sort((a, b) => compareText(a.label, b.label));
@@ -58,7 +69,8 @@ const checkSeatClearance = (
   if (!pose) return `${seat.label}: owning joint "${seat.jointId}" missing from compiled scene.`;
   const seatWorld = add3(pose.pos, rotateVec(pose.quat, mul3(seat.localOffset, pose.scale)));
   for (const dy of SEAT_PROBE_HEIGHTS) {
-    const probe = add3(seatWorld, rotateVec(pose.quat, [0, dy, 0]));
+    const localUp: Vec3 = [seat.upAxis[0] * dy, seat.upAxis[1] * dy, seat.upAxis[2] * dy];
+    const probe = add3(seatWorld, rotateVec(pose.quat, localUp));
     const blocker = opaqueSolids.find((s) => pointInsideObb(probe[0], probe[1], probe[2], s));
     if (blocker) {
       return `${seat.label}: cabin clearance (+${dy.toFixed(1)}u) is buried inside opaque solid "${blocker.nodeId}".`;

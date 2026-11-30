@@ -221,7 +221,62 @@ const clippingDoorReport = compileAndAudit(
 );
 assert.equal(clippingDoorReport.hardGates.find((g) => g.id === 'door_hinge_flush')?.passed, false);
 
-// 5. Showcase pickup_truck passes all hard gates including seat_cavity_clearance and door_hinge_flush
+// 5. Rotated SeatMount socket probes along its socket up-axis (+Y of socket frame)
+const rotatedSeatSource = `ashfox 1
+model main {
+  socket contract SeatMount {}
+  rig contract RotRig {
+    joint root { parent = none; role = root; channels = (position, rotation, scale); }
+    joint chassis { parent = root; role = body; channels = (position, rotation); }
+    socket driver_seat: SeatMount {
+      joint = chassis;
+      capacity = one;
+      frame { origin = (0u, 8u, -3u); x = (1, 0, 0); y = (0, 0, -1); z = (0, 1, 0); }
+    }
+  }
+  skeleton RotSkel implements RotRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind chassis { parent_origin = (0u, 6u, 0u); }
+  }
+  surface contract Skin {
+    chart base box { coverage = opaque; }
+    chart blocker box { coverage = opaque; }
+    material = double;
+  }
+  surface surf: Skin {
+    material = double;
+    texture atlas {
+      density = 2; background = bg; background_alpha = 255;
+      palette { bg = #101218; metal = (#384452, #586c82, #8aa0ba); trim = (#242a34, #404a5c, #68768f); }
+      chart base box { fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart blocker box { fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
+    }
+  }
+  component Body {
+    requires rig skeleton: RotRig;
+    requires surface skin: Skin;
+    bind bone root to skeleton.root;
+    bind bone chassis to skeleton.chassis;
+    geometry {
+      bone root {
+        bone chassis {
+          cube floor_base { origin = (-6u, 0u, -6u); size = (12u, 2u, 12u); surface = skin.base; }
+          cube front_wall { origin = (-6u, 2u, -9u); size = (12u, 14u, 3u); surface = skin.blocker; }
+        }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = RotSkel;
+  use Body as main { skeleton = RotRig; skin = surf; }
+}`;
+const rotatedSeatReport = compileAndAudit(rotatedSeatSource);
+assert.equal(
+  rotatedSeatReport.hardGates.find((g) => g.id === 'seat_cavity_clearance')?.passed,
+  false,
+);
+
+// 6. Showcase pickup_truck passes all hard gates including seat_cavity_clearance and door_hinge_flush
 const pickupSource = fs.readFileSync(
   path.join(repoRoot, 'showcase/assets/models/pickup_truck.ashfox'),
   'utf8',

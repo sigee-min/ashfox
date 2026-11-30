@@ -238,6 +238,7 @@ export interface InstantiatedRigSocket {
   readonly contract: string;
   readonly joint: string;
   readonly origin: readonly [number, number, number];
+  readonly upAxis: readonly [number, number, number];
 }
 
 export interface InstantiatedAssetIr {
