@@ -33,6 +33,16 @@ Structured review runbook for Ashfox repository changes.
    - **Pure core vs I/O adapters**: `packages/engine-core` performs no
      filesystem, network, or host imports; Node I/O stays in
      `packages/asset-build/src/node/` and `apps/cli`.
+   - **Clean code, Clean Architecture & SRP (within touched scope)**:
+     verify single responsibility per module/function, strict layer boundaries,
+     clear naming, and zero duplicated logic or god-files; flag and fix
+     architectural leaks before approval.
+   - **Compile speed & compiled-output efficiency (within touched scope)**:
+     inspect and fix avoidable `O(N^2)` passes, redundant rasterization or
+     re-encoding, and unnecessary allocations in hot paths, plus compiled
+     output footprints (draw calls, material/sampler deduplication,
+     vertex/triangle & collider budgets, texture/audio/VRAM footprint, and zero
+     runtime leaks).
    - **Fail-closed stateful paths**: `success`, `cancellation`,
      `stale-revision`, `invalid-input`, and `exception` leave no partial state.
    - **Output invariance**: if `scripts/quality/products-baseline.json`
@@ -44,10 +54,12 @@ Structured review runbook for Ashfox repository changes.
      and translations together.
 
 4. **Verify locally (when checked out)**:
+
    ```sh
    npm run quality:check
    npm run quality:products
    ```
+
    Run affected workspace test suites (or `npm run quality` for release-ready PRs)
    and confirm `prCheck.js` passes for the PR metadata.
 

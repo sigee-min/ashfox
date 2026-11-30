@@ -28,6 +28,12 @@ assets, use [the published asset skill](../../../skills/ashfox/SKILL.md) instead
    - Keep one smallest complete slice per PR and preserve unrelated work.
 
 3. **Verify changes with Node 24**:
+   - Audit and fix compile speed & compiled-output efficiency within your
+     touched scope (hot-path complexity/allocations, draw calls,
+     material/sampler deduplication, vertex/triangle & collider counts,
+     texture/audio/VRAM footprint, and zero runtime leaks), and verify
+     Clean Code, Clean Architecture, and SRP across touched modules/functions
+     before opening the PR; record metrics/impact under `## Scope & Impact`.
    - Run focused workspace tests during iteration (prefix with
      `mise exec node@24.22.1 --` if the default PATH is not Node 24).
    - Before handoff or opening a PR, run:
@@ -51,12 +57,14 @@ assets, use [the published asset skill](../../../skills/ashfox/SKILL.md) instead
      `## Review Checklist` to be checked (`- [x]`).
 
 5. **Dry-run the PR gate locally**:
+
    ```sh
    npm run quality:pr -- \
      --branch "$(git branch --show-current)" \
      --title "<pr-title>" \
      --body-file <pr-body-file>
    ```
+
    Pass `--draft` when validating a draft PR.
 
 6. **Push and open/update the PR**:
