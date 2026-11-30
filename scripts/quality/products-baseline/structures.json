@@ -8,13 +8,13 @@
       "input": "showcase/.ashfoxworkspace",
       "ok": true,
       "sourceHash": "sha256:475aa94ac93e13b681d619ffd98c658753072e56cd486d60fc8b743d7308c382",
-      "catalogHash": "f7e496697e9660118b4461527569a9b6d009552fa086c8ca0cd4eae821be07e1",
+      "catalogHash": "4a49168b585cdd38cc3dad4e15929a052063c3a900ad16cdaf9c1c503534f90c",
       "products": [
         {
           "entry": "structures/blacksmith",
           "kind": "structure",
-          "nbt": "008aa9311c70ea6abda0316a38437700feda1c626cede6735ed427a029e755c7",
-          "playableMeta": "dd2f7ed8692790e5e32ff4e174a61e705791ee29c2064edaa94d7f7b455a9546",
+          "nbt": "844130b07eee50abcf8258de44dd0749e3d8d9c1a66e61cba2c8d5b3fedbc2ed",
+          "playableMeta": "78a2c057825dfd67a243dc9483eaf7db58ae9d601ecee5382c5871ad04a5640c",
           "document": "45cb7bbf4b54a5c7be4485ca10954f7668029901b9adae455471460d537ced8f"
         },
         {
@@ -55,8 +55,8 @@
         {
           "entry": "structures/storybook_cottage",
           "kind": "structure",
-          "nbt": "365c8a57c37edb98353a83c6acf2eb374d29dcfd423b669e8d8e26d006486950",
-          "playableMeta": "6c007156c67590f12cb6da2992ee2c8da0488078f9e82f2ac1740122c986720d",
+          "nbt": "260b97c7fe7c5f4c99398d0925587b676e9cd6c7b7ebdf3fc5eb3ff804fb3bdc",
+          "playableMeta": "22a9a73aff840d24d143ad643990829313952ea188f0728ccddf004482257e7f",
           "document": "151a070de32d4ce657635da2984aca5506e04fb7066307d1f534b13e3745b379"
         },
         {
@@ -69,19 +69,19 @@
         {
           "entry": "structures/tavern",
           "kind": "structure",
-          "nbt": "2dc702c5aed0dd384e4af9f3bcb2ae0088c55ab36e86cf829982c21c923f24ce",
-          "playableMeta": "b719ebaeb6f8da035b090acf63d9045f3e161239fb617844006e2f323f827683",
+          "nbt": "2956afcb2ce0c052b6dc2c3f3bcfc42b5e197f6e3f69abc3391b8f23cfe11744",
+          "playableMeta": "adc618e2c2c67775af6c609f3903dee661a076b87d2568d91d4452ca1a8f7547",
           "document": "d54d87602d7cf61c32b4e7ed809d198ac1df0e84e40d8fe9f324342329d72c05"
         }
       ],
       "files": [
         {
           "path": "assets/blacksmith/ashfox-lineage.json",
-          "sha256": "3c00c8114410509061522b3acebbfd7668ed186dd68ae3096e53195287e65d47"
+          "sha256": "b8cc8fc63279a3f18446214dfe271802e8f1fe6cc77cab0d7d1872b589b4d040"
         },
         {
           "path": "assets/blacksmith/blacksmith.glb",
-          "sha256": "b163b476617846537b068c651f0a616d58818ecdd6955eddae37b8d0282f37fa"
+          "sha256": "62aa5f02773dca01f5ae304964e78f8a10b2a3b9b3926d4932e327b25c895524"
         },
         {
           "path": "assets/blacksmith/blacksmith.hooks.json",
@@ -89,7 +89,7 @@
         },
         {
           "path": "assets/blacksmith/blacksmith.structure.json",
-          "sha256": "f47970cce84cf33e0cc4aa8be3175506e2c93ca6fab03a36f38410add5e698e2"
+          "sha256": "3272877e54b87148299aa1467cc63b746e001397451ac635202b72f2dbd98548"
         },
         {
           "path": "assets/blacksmith_nbt/blacksmith_nbt.hooks.json",
@@ -97,7 +97,7 @@
         },
         {
           "path": "assets/blacksmith_nbt/blacksmith_nbt.nbt",
-          "sha256": "008aa9311c70ea6abda0316a38437700feda1c626cede6735ed427a029e755c7"
+          "sha256": "844130b07eee50abcf8258de44dd0749e3d8d9c1a66e61cba2c8d5b3fedbc2ed"
         },
         {
           "path": "assets/bunker_saferoom/ashfox-lineage.json",
@@ -297,11 +297,11 @@
         },
         {
           "path": "assets/storybook_cottage/ashfox-lineage.json",
-          "sha256": "a954b3fa2981097cf70f97bae7fa75d276496e04b7eeb8d5266a723714dbeb3f"
+          "sha256": "bf1ccc98b233cc7c6c05b410e49fd2770beae36e279f9019ba541b7077d8921d"
         },
         {
           "path": "assets/storybook_cottage/storybook_cottage.glb",
-          "sha256": "0403ac7481a65ff3d65c79507850b95f37e8ee42b399adc4f04d67d785f6fa2f"
+          "sha256": "4b2302468a4d3bc47128111a82dc57243647566747a0073c32d05f970e654ba6"
         },
         {
           "path": "assets/storybook_cottage/storybook_cottage.hooks.json",
@@ -309,7 +309,7 @@
         },
         {
           "path": "assets/storybook_cottage/storybook_cottage.structure.json",
-          "sha256": "9678f18d5607b12a397fcda24eaae70ba8464c6c39410ed78c12fa6aa2c4a153"
+          "sha256": "d6307fb36f1b6e01c197df5d968bee902642043a4aee62069139c32b9840b00d"
         },
         {
           "path": "assets/storybook_cottage_nbt/storybook_cottage_nbt.hooks.json",
@@ -317,7 +317,7 @@
         },
         {
           "path": "assets/storybook_cottage_nbt/storybook_cottage_nbt.nbt",
-          "sha256": "365c8a57c37edb98353a83c6acf2eb374d29dcfd423b669e8d8e26d006486950"
+          "sha256": "260b97c7fe7c5f4c99398d0925587b676e9cd6c7b7ebdf3fc5eb3ff804fb3bdc"
         },
         {
           "path": "assets/survival_ogg/game-assets/assets.json",
@@ -361,11 +361,11 @@
         },
         {
           "path": "assets/tavern/ashfox-lineage.json",
-          "sha256": "59629aafff06e1539bd0a37a42b94dadce199025a63915feffde5676a7cc1652"
+          "sha256": "d445b27e7feca7f4366dfdfc3a6cdcd947ca7b124ea416b0b863c58f1dc866f8"
         },
         {
           "path": "assets/tavern/tavern.glb",
-          "sha256": "7ca595e8ba0e8014e69aa7f6fb7e475d67275559a5f6c129b006878d9e07e9cf"
+          "sha256": "f70a035fd3948ba231dfade8e7dc704aea6763418195e3850ee55be6fc9a467c"
         },
         {
           "path": "assets/tavern/tavern.hooks.json",
@@ -373,7 +373,7 @@
         },
         {
           "path": "assets/tavern/tavern.structure.json",
-          "sha256": "2fa41fd16d454d1d5607fc37d89a885d81aa2ae7c7e6b3e58c326dbc0cefe482"
+          "sha256": "654c3d1beea7af55e51ec3316c6276699a91a1ab77b047a465f5c6fda4189ad9"
         },
         {
           "path": "assets/tavern_nbt/tavern_nbt.hooks.json",
@@ -381,11 +381,11 @@
         },
         {
           "path": "assets/tavern_nbt/tavern_nbt.nbt",
-          "sha256": "2dc702c5aed0dd384e4af9f3bcb2ae0088c55ab36e86cf829982c21c923f24ce"
+          "sha256": "2956afcb2ce0c052b6dc2c3f3bcfc42b5e197f6e3f69abc3391b8f23cfe11744"
         },
         {
           "path": "assets/voxel_game/game-assets/assets.json",
-          "sha256": "c2453c28729382c8606214e99f95c0727b1e637800d4fe2b5df116985f3ffea8"
+          "sha256": "deaa953fd68c2637b7d277a0676edbb8ca88f542d3b4d605a6c27910e3d01191"
         },
         {
           "path": "assets/voxel_game/game-assets/audio/claw_hit/alternate.wav",
@@ -513,11 +513,11 @@
         },
         {
           "path": "assets/voxel_game/game-assets/structures/blacksmith/blacksmith.glb",
-          "sha256": "19ee178a769f6c91c0871c8f2ad5a0bad604cfd3b16c33c4ec41e377c1ce6ec9"
+          "sha256": "bc6af9cc7bd0f9cc205b48620a88128dc596d86e14d41a1b6122d0a9cba90dbf"
         },
         {
           "path": "assets/voxel_game/game-assets/structures/blacksmith/blacksmith.structure.json",
-          "sha256": "f47970cce84cf33e0cc4aa8be3175506e2c93ca6fab03a36f38410add5e698e2"
+          "sha256": "3272877e54b87148299aa1467cc63b746e001397451ac635202b72f2dbd98548"
         },
         {
           "path": "assets/voxel_game/game-assets/structures/dungeon_gate/dungeon_gate.glb",
@@ -553,11 +553,11 @@
         },
         {
           "path": "assets/voxel_game/game-assets/structures/tavern/tavern.glb",
-          "sha256": "4ea1f83f19456ba889555b1db82a3021f959790e5170f41ec7d48d07468bc93a"
+          "sha256": "8234ad784c63396eb0550d2e2a61b5f5f9db37b40bcba0184b14280b0513047b"
         },
         {
           "path": "assets/voxel_game/game-assets/structures/tavern/tavern.structure.json",
-          "sha256": "2fa41fd16d454d1d5607fc37d89a885d81aa2ae7c7e6b3e58c326dbc0cefe482"
+          "sha256": "654c3d1beea7af55e51ec3316c6276699a91a1ab77b047a465f5c6fda4189ad9"
         },
         {
           "path": "assets/voxel_game/game-assets/textures/00b50d36c2e2.png",
@@ -1353,11 +1353,11 @@
         },
         {
           "path": "assets/voxel_game/voxel_game.zip",
-          "sha256": "eeae998cb927762dad44f0aaf333fdfd9ae3df40b6c043ab5608eb9f4c89c84f"
+          "sha256": "66ed9d45e95b294e8c46f3f3b1e144b76499d244dd3f93a50887a5da3b664db8"
         },
         {
           "path": "catalog.json",
-          "sha256": "f7e496697e9660118b4461527569a9b6d009552fa086c8ca0cd4eae821be07e1"
+          "sha256": "4a49168b585cdd38cc3dad4e15929a052063c3a900ad16cdaf9c1c503534f90c"
         }
       ]
     }

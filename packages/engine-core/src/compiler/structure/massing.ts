@@ -419,7 +419,7 @@ export const emitArcadeOpening = (
   emitArcadeGalleryLintel(ctx, u0, u1, y1 + 1, spec.lintel);
 };
 
-const isInsideAnyRoom = (
+export const isInsideAnyRoom = (
   rooms: ReadonlyMap<string, StructureRoomMeta>,
   x: number,
   y: number,
@@ -447,11 +447,15 @@ export const canPlaceRoofCell = (
   size: IntVec3,
   rooms: ReadonlyMap<string, StructureRoomMeta>,
   [x, y, z]: IntVec3,
-  kind: 'roof' | 'gable',
+  kind: 'roof' | 'gable' | 'soffit',
 ): boolean => {
   const [w, h, d] = size;
   if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return true;
   const prev = roofMaxY[z * w + x]!;
+  if (kind === 'soffit') {
+    if (prev >= y || voxels[(y * d + z) * w + x]! > 0) return false;
+    return !isInsideAnyRoom(rooms, x, y, z);
+  }
   if (kind === 'gable') {
     if (prev >= y) return false;
     return !isInsideAnyRoom(rooms, x, y, z);

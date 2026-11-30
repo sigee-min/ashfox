@@ -136,7 +136,7 @@ const checkStairNeighbor = (
   return neighbor.facing;
 };
 
-const resolveStairShape = (
+const isDifferentOrCoveredStair = (
   voxels: Int32Array,
   palette: readonly (SolverPaletteEntry | null)[],
   size: IntVec3,
@@ -145,9 +145,54 @@ const resolveStairShape = (
   z: number,
   facing: CardinalFacing,
   half: string,
-): string => {
+): boolean => {
+  const neighbor = paletteAt(voxels, palette, size, x, y, z);
+  if (isDifferentStair(neighbor, facing, half)) return true;
+  if (half !== 'bottom') return false;
+  const above = paletteAt(voxels, palette, size, x, y + 1, z);
+  return Boolean(above && (above.isStair || above.name.endsWith('_slab')));
+};
+
+const resolveInnerStairShape = (
+  voxels: Int32Array,
+  palette: readonly (SolverPaletteEntry | null)[],
+  size: IntVec3,
+  x: number,
+  y: number,
+  z: number,
+  facing: CardinalFacing,
+  half: string,
+): string | null => {
   const left = TURN_LEFT[facing];
   const right = TURN_RIGHT[facing];
+  const frontFacing = checkStairNeighbor(voxels, palette, size, x, y, z, OPPOSITE[facing], half);
+  if (frontFacing === left) {
+    const [lx, lz] = DIRS[left];
+    if (isDifferentOrCoveredStair(voxels, palette, size, x + lx, y, z + lz, facing, half))
+      return 'inner_left';
+  }
+  if (frontFacing === right) {
+    const [rx, rz] = DIRS[right];
+    if (isDifferentOrCoveredStair(voxels, palette, size, x + rx, y, z + rz, facing, half))
+      return 'inner_right';
+  }
+  return null;
+};
+
+const resolveOuterStairShape = (
+  voxels: Int32Array,
+  palette: readonly (SolverPaletteEntry | null)[],
+  size: IntVec3,
+  x: number,
+  y: number,
+  z: number,
+  facing: CardinalFacing,
+  half: string,
+): string | null => {
+  const left = TURN_LEFT[facing];
+  const right = TURN_RIGHT[facing];
+  const frontFacing = checkStairNeighbor(voxels, palette, size, x, y, z, OPPOSITE[facing], half);
+  if (frontFacing === left || frontFacing === right) return null;
   const backFacing = checkStairNeighbor(voxels, palette, size, x, y, z, facing, half);
   if (backFacing === left) {
     const [rx, rz] = DIRS[right];
@@ -159,19 +204,22 @@ const resolveStairShape = (
     if (isDifferentStair(paletteAt(voxels, palette, size, x + lx, y, z + lz), facing, half))
       return 'outer_right';
   }
-  const frontFacing = checkStairNeighbor(voxels, palette, size, x, y, z, OPPOSITE[facing], half);
-  if (frontFacing === left) {
-    const [lx, lz] = DIRS[left];
-    if (isDifferentStair(paletteAt(voxels, palette, size, x + lx, y, z + lz), facing, half))
-      return 'inner_left';
-  }
-  if (frontFacing === right) {
-    const [rx, rz] = DIRS[right];
-    if (isDifferentStair(paletteAt(voxels, palette, size, x + rx, y, z + rz), facing, half))
-      return 'inner_right';
-  }
-  return 'straight';
+  return null;
 };
+
+const resolveStairShape = (
+  voxels: Int32Array,
+  palette: readonly (SolverPaletteEntry | null)[],
+  size: IntVec3,
+  x: number,
+  y: number,
+  z: number,
+  facing: CardinalFacing,
+  half: string,
+): string =>
+  resolveInnerStairShape(voxels, palette, size, x, y, z, facing, half) ??
+  resolveOuterStairShape(voxels, palette, size, x, y, z, facing, half) ??
+  'straight';
 
 const connectsFence = (neighbor: SolverPaletteEntry | null, selfNetherBrick: boolean): boolean => {
   if (!neighbor) return false;
