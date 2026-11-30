@@ -1,4 +1,5 @@
 import type { AuditQualityGrade, AuditSubmetricShape } from '@ashfox/internal-contracts';
+import type { AuditSuggestedFix } from '../../audit/contract';
 import type { Vec3 } from '../../model/identity';
 import type { CompiledModel } from '../../model/compiled';
 import type { ProjectDocument } from '../../model/document';
@@ -22,6 +23,7 @@ export interface StructureAuditGate {
   readonly message: string;
   readonly targets: readonly string[];
   readonly fix: string;
+  readonly suggestedFix?: AuditSuggestedFix;
 }
 
 export interface StructureAuditPillar {
@@ -39,6 +41,7 @@ export interface StructureAuditDeduction {
   readonly summary: string;
   readonly targets: readonly string[];
   readonly fix: string;
+  readonly suggestedFix?: AuditSuggestedFix;
 }
 
 export interface StructureCustomPlacement {

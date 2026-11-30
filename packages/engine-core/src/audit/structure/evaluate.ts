@@ -12,6 +12,7 @@ import type {
   StructureBakedMesh,
   StructureLightingField,
 } from '../../compiler/structure/contract';
+import type { AuditSuggestedFix } from '../contract';
 import type {
   StructureAuditGate,
   StructureAuditMetrics,
@@ -113,7 +114,15 @@ const makeGate = (
   message: string,
   targets: readonly string[],
   fix: string,
-): StructureAuditGate => ({ id, passed, message, targets, fix });
+  suggestedFix?: AuditSuggestedFix,
+): StructureAuditGate => ({
+  id,
+  passed,
+  message,
+  targets,
+  fix,
+  ...(suggestedFix ? { suggestedFix } : {}),
+});
 
 const enclosureGateMessage = (enc: EnclosureResult): string => {
   if (enc.roofedInteriorChecked && enc.skyLeakCells === 0) {
@@ -133,6 +142,7 @@ const watertightGate = (water: WatertightResult): StructureAuditGate =>
       : `Detected ${water.leakCount} open diagonal valley gap(s) at roof stair intersections.`,
     water.leakTargets,
     'Miter orthogonal roof stair valleys (inner_left/inner_right) with solid rafter backing.',
+    water.leakCount > 0 ? water.suggestedFix : undefined,
   );
 
 const buildGates = (
@@ -201,6 +211,7 @@ const gateDeductions = (gates: readonly StructureAuditGate[]): readonly Structur
       summary: g.message,
       targets: g.targets,
       fix: g.fix,
+      ...(g.suggestedFix ? { suggestedFix: g.suggestedFix } : {}),
     }));
 
 const buildMetrics = (

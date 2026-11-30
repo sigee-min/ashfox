@@ -8,6 +8,7 @@ import {
   type AuditDeduction,
   type AuditPillarReport,
   type AuditSubmetric,
+  type AuditSuggestedFix,
 } from './contract';
 import { isRewardedAngledPart, type CraftFloorReport } from './craftFloor';
 import type { AuditObb, AuditSceneGeometry } from './geometry';
@@ -68,10 +69,19 @@ const makeDeduction = (
   metric: AuditSubmetric,
   summary: string,
   fix: string,
+  suggestedFix?: AuditSuggestedFix,
 ): AuditDeduction | null => {
   const lost = round2(metric.maxScore - metric.score);
   if (lost < 0.5) return null;
-  return { metricId: metric.id, pillar: 'form', lostPoints: lost, summary, targets: [], fix };
+  return {
+    metricId: metric.id,
+    pillar: 'form',
+    lostPoints: lost,
+    summary,
+    targets: [],
+    fix,
+    ...(suggestedFix ? { suggestedFix } : {}),
+  };
 };
 
 const balanceRatio = (
@@ -224,6 +234,7 @@ export const evaluateFormPillar = (
       overlapDominates
         ? 'Separate overlapping opaque cubes or recess socket joins cleanly.'
         : 'Taper limbs, break outer silhouettes with stepped overhangs and angled planes.',
+      overlapDominates ? anatomy.overlapSuggestedFix : undefined,
     ),
     makeDeduction(
       metrics[3]!,
