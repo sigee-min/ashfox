@@ -303,6 +303,24 @@ const MODEL_ENTRIES = [
     ['gen_rumble'],
     ['prop', 'generator', 'postapoc', 'glb'],
   ),
+  m(
+    ['adventurer_ranger', 'fantasy', 'character', 'Adventurer Ranger', '모험가 레인저'],
+    'Articulated human hero built on std/model/anatomy/human_body with sprint, dodge roll, combat, and lifecycle clips.',
+    'std/model/anatomy/human_body 기반의 다관절 휴먼 영웅 모델과 질주·구르기·전투·생존 라이프사이클 모션입니다.',
+    [
+      'biped_idle',
+      'biped_walk',
+      'biped_sprint',
+      'biped_crouch_walk',
+      'heavy_slash',
+      'biped_dodge_roll',
+      'biped_hit_light',
+      'biped_hit_heavy',
+      'biped_death_front',
+      'biped_death_back',
+    ],
+    ['character', 'human', 'rig', 'combat', 'glb', 'fantasy'],
+  ),
 ];
 
 module.exports = { MODEL_ENTRIES };

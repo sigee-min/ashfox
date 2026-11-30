@@ -12,12 +12,16 @@ model goblin_sapper {
     chart hips box { coverage = opaque; }
     chart belt box { coverage = opaque; }
     chart apron flat { coverage = binary; }
+    chart waist box { coverage = opaque; }
     chart chest box { coverage = opaque; }
+    chart neck box { coverage = opaque; }
     chart pack box { coverage = opaque; }
     chart goggles box { coverage = opaque; }
     chart arm box { coverage = opaque; }
+    chart forearm box { coverage = opaque; }
     chart glove box { coverage = opaque; }
     chart leg box { coverage = opaque; }
+    chart shin box { coverage = opaque; }
     chart boot box { coverage = opaque; }
     material = double;
   }
@@ -39,12 +43,16 @@ model goblin_sapper {
       chart hips box { fill = cloth; roughness = 0.86; grain = cloth; pattern border { paint = leather; width = 1px; edges = top; } }
       chart belt box { fill = leather; roughness = 0.78; grain = clustered; pattern border { paint = brass; width = 1px; edges = all; } }
       chart apron flat { coverage = 11111111111111111111111111111111111111111111111111111111111101111111101111111100; fill = leather; roughness = 0.80; grain = soft; pattern border { paint = brass; width = 1px; edges = top; } }
+      chart waist box { fill = cloth; roughness = 0.86; grain = cloth; pattern ao { strength = 0.35; radius = 0.7u; } }
       chart chest box { fill = leather; roughness = 0.78; grain = soft; pattern gradient { to = cloth; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.4; radius = 0.8u; } }
+      chart neck box { fill = skin; roughness = 0.76; grain = soft; }
       chart pack box { fill = iron; roughness = 0.34; metallic = 0.82; grain = brushed; face south { stamp caution_stripe { at = (2px, 2px); protect = true; } } }
       chart goggles box { fill = brass; roughness = 0.26; metallic = 0.88; grain = none; pattern border { paint = iron; width = 1px; edges = all; } }
       chart arm box { fill = skin; roughness = 0.76; grain = soft; pattern gradient { to = skin_dark; axis = y; space = local; soft = 0.2; } }
+      chart forearm box { fill = skin_dark; roughness = 0.76; grain = soft; }
       chart glove box { fill = leather; roughness = 0.80; grain = clustered; pattern border { paint = brass; width = 1px; edges = top; } }
       chart leg box { fill = cloth; roughness = 0.86; grain = cloth; pattern ao { strength = 0.35; radius = 0.7u; } }
+      chart shin box { fill = leather; roughness = 0.82; grain = clustered; pattern border { paint = brass; width = 1px; edges = top; } }
       chart boot box { fill = leather; roughness = 0.82; grain = clustered; pattern border { paint = iron; width = 1px; edges = top; } }
       tone painterly;
     }
@@ -87,45 +95,81 @@ model goblin_sapper {
     provides socket bomb_hand: throwable.GadgetGrip capacity = one;
     bind bone root to skeleton.root;
     bind bone pelvis to skeleton.pelvis;
-    bind bone torso to skeleton.torso;
+    bind bone spine to skeleton.spine;
+    bind bone chest to skeleton.chest;
+    bind bone neck to skeleton.neck;
     bind bone head to skeleton.head;
     bind bone left_arm to skeleton.left_arm;
+    bind bone left_forearm to skeleton.left_forearm;
+    bind bone left_hand to skeleton.left_hand;
     bind bone right_arm to skeleton.right_arm;
+    bind bone right_forearm to skeleton.right_forearm;
+    bind bone right_hand to skeleton.right_hand;
     bind bone weapon to skeleton.weapon;
     bind bone left_leg to skeleton.left_leg;
+    bind bone left_shin to skeleton.left_shin;
+    bind bone left_foot to skeleton.left_foot;
     bind bone right_leg to skeleton.right_leg;
+    bind bone right_shin to skeleton.right_shin;
+    bind bone right_foot to skeleton.right_foot;
     bind socket head_mount to bone head { frame { origin = (0u, -1u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
-    bind socket bomb_hand to bone weapon { frame { origin = (0.5u, -0.5u, 0.5u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    bind socket bomb_hand to bone weapon { frame { origin = (1.5u, 0u, -1u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
     geometry {
       bone root {
         bone pelvis {
-          cube hips { origin = (-4u, 10u, -2.5u); size = (8u, 4u, 5u); surface = skin.hips; }
-          cube belt { origin = (-4.5u, 12.5u, -3u); size = (9u, 2u, 6u); surface = skin.belt; }
+          cube hips { origin = (-4u, 11u, -2.5u); size = (8u, 3u, 5u); surface = skin.hips; }
+          cube belt { origin = (-4.5u, 12.6u, -3u); size = (9u, 2u, 6u); surface = skin.belt; }
           plane apron { origin = (2.5u, 7u, -2.6u); size = (5u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); surface = skin.apron; }
-          bone torso {
-            cube chest { origin = (-4.5u, 14u, -3u); size = (9u, 9u, 6u); pivot = (0u, 18u, 0u); rotation = (-6deg, 0deg, 0deg); surface = skin.chest; }
-            cube powder_pack { origin = (-3.5u, 15u, 3u); size = (7u, 7u, 4u); surface = skin.pack; }
-            bone head {
-              expression_slot face { origin = (3u, 24.5u, -4.08u); size = (6u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); neutral = face_surf.neutral; blink = face_surf.blink; fierce = face_surf.fierce; hurt = face_surf.hurt; }
-              cube miner_goggles { origin = (-4.5u, 28.5u, -4.5u); size = (9u, 2u, 2u); surface = skin.goggles; }
-            }
-            bone left_arm {
-              cube arm_l { origin = (-8u, 14u, -1.5u); size = (3u, 8u, 3u); surface = skin.arm; }
-              cube glove_l { origin = (-8.5u, 10.5u, -2u); size = (4u, 4u, 4u); surface = skin.glove; }
-            }
-            bone right_arm {
-              cube arm_r { origin = (5u, 14u, -1.5u); size = (3u, 8u, 3u); surface = skin.arm; }
-              cube glove_r { origin = (4.5u, 10.5u, -2u); size = (4u, 4u, 4u); surface = skin.glove; }
-              bone weapon {}
+          bone spine {
+            taper waist { origin = (-4u, 13.7u, -2.5u); size = (8u, 4u, 5u); top_scale = (1.06, 1.04); axis = y; surface = skin.waist; }
+            bone chest {
+              cube chest { origin = (-4.5u, 17.2u, -3u); size = (9u, 6u, 6u); pivot = (0u, 18u, 0u); rotation = (-6deg, 0deg, 0deg); surface = skin.chest; }
+              cube powder_pack { origin = (-3.5u, 15.8u, 3u); size = (7u, 7u, 4u); surface = skin.pack; }
+              bone neck {
+                cube neck_col { origin = (-2u, 22.8u, -2u); size = (4u, 2u, 4u); surface = skin.neck; }
+                bone head {
+                  expression_slot face { origin = (3u, 24.5u, -4.08u); size = (6u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); neutral = face_surf.neutral; blink = face_surf.blink; fierce = face_surf.fierce; hurt = face_surf.hurt; }
+                  cube miner_goggles { origin = (-4.5u, 28.5u, -4.5u); size = (9u, 2u, 2u); surface = skin.goggles; }
+                }
+              }
+              bone left_arm {
+                cube arm_l { origin = (-7.5u, 16.2u, -1.5u); size = (3u, 6u, 3u); surface = skin.arm; }
+                bone left_forearm {
+                  cube forearm_l { origin = (-7.5u, 12.1u, -1.5u); size = (3u, 5u, 3u); surface = skin.forearm; }
+                  bone left_hand {
+                    cube glove_l { origin = (-8.5u, 9.5u, -2u); size = (4u, 3u, 4u); surface = skin.glove; }
+                  }
+                }
+              }
+              bone right_arm {
+                cube arm_r { origin = (4.5u, 16.2u, -1.5u); size = (3u, 6u, 3u); surface = skin.arm; }
+                bone right_forearm {
+                  cube forearm_r { origin = (4.5u, 12.1u, -1.5u); size = (3u, 5u, 3u); surface = skin.forearm; }
+                  bone right_hand {
+                    cube glove_r { origin = (4.5u, 9.5u, -2u); size = (4u, 3u, 4u); surface = skin.glove; }
+                    bone weapon {}
+                  }
+                }
+              }
             }
           }
           bone left_leg {
-            cube leg_l { origin = (-4u, 6u, -2u); size = (4u, 6u, 4u); surface = skin.leg; }
-            cube boot_l { origin = (-4u, 0u, -3.5u); size = (4u, 6u, 5u); surface = skin.boot; }
+            taper leg_l { origin = (-4u, 5.9u, -2u); size = (4u, 6u, 4u); top_scale = (1.06, 1.06); axis = y; surface = skin.leg; }
+            bone left_shin {
+              taper shin_l { origin = (-4u, 2.5u, -2u); size = (4u, 4u, 4u); top_scale = (1.06, 1.06); axis = y; surface = skin.shin; }
+              bone left_foot {
+                taper boot_l { origin = (-4u, 0u, -3.5u); size = (4u, 3u, 5u); top_scale = (0.94, 0.9); axis = y; surface = skin.boot; }
+              }
+            }
           }
           bone right_leg {
-            cube leg_r { origin = (0u, 6u, -2u); size = (4u, 6u, 4u); surface = skin.leg; }
-            cube boot_r { origin = (0u, 0u, -3.5u); size = (4u, 6u, 5u); surface = skin.boot; }
+            taper leg_r { origin = (0u, 5.9u, -2u); size = (4u, 6u, 4u); top_scale = (1.06, 1.06); axis = y; surface = skin.leg; }
+            bone right_shin {
+              taper shin_r { origin = (0u, 2.5u, -2u); size = (4u, 4u, 4u); top_scale = (1.06, 1.06); axis = y; surface = skin.shin; }
+              bone right_foot {
+                taper boot_r { origin = (0u, 0u, -3.5u); size = (4u, 3u, 5u); top_scale = (0.94, 0.9); axis = y; surface = skin.boot; }
+              }
+            }
           }
         }
       }
@@ -149,10 +193,16 @@ model goblin_sapper {
 
   motion fuse_toss for biped.BipedRig {
     duration = 1.0s; fps = 30; loop = once; rest_relative = true;
-    track pelvis.position { key 0s = (0u, 0u, 0u) ease_in; key 0.3s = (0u, -1.2u, 0.8u) ease_out; key 0.55s = (0u, 0.8u, -1.2u) snap; key 1.0s = (0u, 0u, 0u) smooth; }
-    track torso.rotation { key 0s = (0deg, 0deg, 0deg) ease_in; key 0.3s = (12deg, -20deg, 0deg) ease_out; key 0.55s = (-18deg, 18deg, 0deg) snap; key 1.0s = (0deg, 0deg, 0deg) smooth; }
+    track pelvis.position { key 0s = (0u, 0u, 0u) ease_in; key 0.3s = (0u, -1.2u, 0.8u) ease_out; key 0.55s = (0u, 0.4u, -1.2u) snap; key 1.0s = (0u, 0u, 0u) smooth; }
+    track spine.rotation { key 0s = (0deg, 0deg, 0deg) ease_in; key 0.3s = (6deg, -10deg, 0deg) ease_out; key 0.55s = (-9deg, 9deg, 0deg) snap; key 1.0s = (0deg, 0deg, 0deg) smooth; }
+    track chest.rotation { key 0s = (0deg, 0deg, 0deg) ease_in; key 0.3s = (8deg, -12deg, 0deg) ease_out; key 0.55s = (-10deg, 10deg, 0deg) snap; key 1.0s = (0deg, 0deg, 0deg) smooth; }
     track right_arm.rotation { key 0s = (0deg, 0deg, 4deg) ease_in; key 0.3s = (-48deg, -12deg, 14deg) ease_out; key 0.55s = (118deg, 10deg, 6deg) snap; key 1.0s = (0deg, 0deg, 4deg) smooth; }
+    track right_forearm.rotation { key 0s = (14deg, 0deg, 0deg) ease_in; key 0.3s = (52deg, 0deg, 0deg) ease_out; key 0.55s = (16deg, 0deg, 0deg) snap; key 1.0s = (14deg, 0deg, 0deg) smooth; }
     track left_arm.rotation { key 0s = (0deg, 0deg, -4deg) ease_in; key 0.3s = (32deg, 8deg, -12deg) ease_out; key 0.55s = (-18deg, -6deg, -10deg) snap; key 1.0s = (0deg, 0deg, -4deg) smooth; }
+    track left_forearm.rotation { key 0s = (14deg, 0deg, 0deg) ease_in; key 0.3s = (42deg, 0deg, 0deg) ease_out; key 0.55s = (24deg, 0deg, 0deg) snap; key 1.0s = (14deg, 0deg, 0deg) smooth; }
+    track left_leg.rotation { key 0s = (0deg, 0deg, 0deg) ease_in; key 0.55s = (26deg, 0deg, -4deg) snap; key 1.0s = (0deg, 0deg, 0deg) smooth; }
+    track left_shin.rotation { key 0s = (0deg, 0deg, 0deg) ease_in; key 0.55s = (-42deg, 0deg, 0deg) snap; key 1.0s = (0deg, 0deg, 0deg) smooth; }
+    track left_foot.rotation { key 0s = (0deg, 0deg, 0deg) ease_in; key 0.55s = (16deg, 0deg, 0deg) snap; key 1.0s = (0deg, 0deg, 0deg) smooth; }
     expression face { at 0s = neutral; at 0.25s..0.75s = fierce; }
     cue 0.55s sound "fuse_throw" at weapon_tip;
   }

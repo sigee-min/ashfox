@@ -1,0 +1,322 @@
+ashfox 1
+module human_body {
+  import "std/model/rig/biped" as biped;
+
+  export surface contract HumanFaceSurface {
+    chart neutral flat { coverage = binary; }
+    chart blink flat { coverage = binary; }
+    chart happy flat { coverage = binary; }
+    chart angry flat { coverage = binary; }
+    chart hurt flat { coverage = binary; }
+    material = cutout;
+  }
+
+  export surface contract HumanBodySurface {
+    chart pelvis box { coverage = opaque; }
+    chart belt box { coverage = opaque; }
+    chart waist box { coverage = opaque; }
+    chart chest box { coverage = opaque; }
+    chart chest_detail box { coverage = opaque; }
+    chart shoulder box { coverage = opaque; }
+    chart neck box { coverage = opaque; }
+    chart head box { coverage = opaque; }
+    chart jaw box { coverage = opaque; }
+    chart brow box { coverage = opaque; }
+    chart ear box { coverage = opaque; }
+    chart upper_arm box { coverage = opaque; }
+    chart forearm box { coverage = opaque; }
+    chart hand box { coverage = opaque; }
+    chart thumb box { coverage = opaque; }
+    chart thigh box { coverage = opaque; }
+    chart shin box { coverage = opaque; }
+    chart boot_cuff box { coverage = opaque; }
+    chart boot box { coverage = opaque; }
+    chart sole box { coverage = opaque; }
+    material = double;
+  }
+
+  export component HumanBody(
+    param build_width : ratio = 1.0,
+    param leg_ratio : ratio = 1.0,
+    param head_scale : ratio = 1.0
+  ) {
+    requires rig skeleton: biped.BipedRig;
+    requires surface skin: HumanBodySurface;
+    requires surface face_surf: HumanFaceSurface;
+    provides socket head_wear: biped.HeadMount capacity = one;
+    provides socket back_cape: biped.CapeMount capacity = one;
+    provides socket main_hand: biped.HandGrip capacity = one;
+    provides socket off_hand: biped.HandGrip capacity = one;
+
+    bind bone root to skeleton.root;
+    bind bone pelvis to skeleton.pelvis;
+    bind bone spine to skeleton.spine;
+    bind bone chest to skeleton.chest;
+    bind bone neck to skeleton.neck;
+    bind bone head to skeleton.head;
+    bind bone left_arm to skeleton.left_arm;
+    bind bone left_forearm to skeleton.left_forearm;
+    bind bone left_hand to skeleton.left_hand;
+    bind bone right_arm to skeleton.right_arm;
+    bind bone right_forearm to skeleton.right_forearm;
+    bind bone right_hand to skeleton.right_hand;
+    bind bone weapon to skeleton.weapon;
+    bind bone left_leg to skeleton.left_leg;
+    bind bone left_shin to skeleton.left_shin;
+    bind bone left_foot to skeleton.left_foot;
+    bind bone right_leg to skeleton.right_leg;
+    bind bone right_shin to skeleton.right_shin;
+    bind bone right_foot to skeleton.right_foot;
+
+    bind socket head_wear to bone head {
+      frame { origin = (0u, 7u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    bind socket back_cape to bone chest {
+      frame { origin = (0u, 6u, 3.2u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    bind socket main_hand to bone right_hand {
+      frame { origin = (0u, -1.5u, -1.1u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    bind socket off_hand to bone left_hand {
+      frame { origin = (0u, -1.5u, -1.1u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+
+    geometry {
+      bone root {
+        bone pelvis {
+          taper hips {
+            origin = (-4u * build_width, 11.2u, -2.5u);
+            size = (8u * build_width, 3u, 5u);
+            top_scale = (0.94, 0.94);
+            axis = y;
+            surface = skin.pelvis;
+          }
+          cube belt {
+            origin = (-4u * build_width, 12.6u, -3u);
+            size = (8u * build_width, 2u, 6u);
+            surface = skin.belt;
+          }
+          bone spine {
+            taper waist {
+              origin = (-3.5u * build_width, 13.7u, -2.5u);
+              size = (7u * build_width, 4u, 5u);
+              top_scale = (1.06, 1.05);
+              axis = y;
+              surface = skin.waist;
+            }
+            bone chest {
+              taper ribcage {
+                origin = (-4.5u * build_width, 17u, -3u);
+                size = (9u * build_width, 7u, 6u);
+                top_scale = (1.12, 1.04);
+                axis = y;
+                surface = skin.chest;
+              }
+              cube chest_plate_contour {
+                origin = (-3.5u * build_width, 18.6u, -3.4u);
+                size = (7u * build_width, 4u, 1u);
+                pivot = (0u, 20.6u, -2.6u);
+                rotation = (8deg, 0deg, 0deg);
+                surface = skin.chest_detail;
+              }
+              cube shoulder_cap_l {
+                origin = (-6u * build_width - 0.5u, 20.8u, -2u);
+                size = (3u, 3u, 4u);
+                pivot = (-4.6u * build_width, 22.2u, 0u);
+                rotation = (0deg, 0deg, 10deg);
+                mirror_x = shoulder_cap_r;
+                surface = skin.shoulder;
+              }
+              bone neck {
+                taper neck_col {
+                  origin = (-1.5u * head_scale, 23u, -1.5u * head_scale);
+                  size = (3u * head_scale, 3u, 3u * head_scale);
+                  top_scale = (0.92, 0.92);
+                  axis = y;
+                  surface = skin.neck;
+                }
+                bone head {
+                  taper skull {
+                    origin = (-3.5u * head_scale, 25.3u, -4u * head_scale);
+                    size = (7u * head_scale, 7u * head_scale, 8u * head_scale);
+                    top_scale = (1.04, 1.02);
+                    axis = y;
+                    surface = skin.head;
+                  }
+                  cube jaw {
+                    origin = (-3u * head_scale, 24.1u, -3.5u * head_scale);
+                    size = (6u * head_scale, 2u * head_scale, 6u * head_scale);
+                    surface = skin.jaw;
+                  }
+                  cube brow_ridge {
+                    origin = (-3.5u * head_scale, 25.3u + 3.9u * head_scale, -4.4u * head_scale);
+                    size = (7u * head_scale, 1u * head_scale, 1u * head_scale);
+                    pivot = (0u, 25.3u + 4.4u * head_scale, -3.8u * head_scale);
+                    rotation = (6deg, 0deg, 0deg);
+                    surface = skin.brow;
+                  }
+                  cube ear_l {
+                    origin = (-4.3u * head_scale, 25.3u + 1.7u * head_scale, -1u * head_scale);
+                    size = (1u * head_scale, 3u * head_scale, 2u * head_scale);
+                    mirror_x = ear_r;
+                    surface = skin.ear;
+                  }
+                  expression_slot face {
+                    origin = (3u * head_scale, 25.3u + 1.3u * head_scale, -4.12u * head_scale);
+                    size = (6u * head_scale, 4u * head_scale);
+                    u_axis = (-1u, 0u, 0u);
+                    v_axis = (0u, 1u, 0u);
+                    neutral = face_surf.neutral;
+                    blink = face_surf.blink;
+                    happy = face_surf.happy;
+                    angry = face_surf.angry;
+                    hurt = face_surf.hurt;
+                  }
+                }
+              }
+              bone left_arm {
+                taper upper_arm_l {
+                  origin = (-5.5u - 1.5u * build_width, 16.2u, -1.5u);
+                  size = (3u * build_width, 6u, 3u);
+                  top_scale = (1.08, 1.08);
+                  axis = y;
+                  surface = skin.upper_arm;
+                }
+                bone left_forearm {
+                  taper forearm_l {
+                    origin = (-5.5u - 1u * build_width, 12.1u, -1u);
+                    size = (2u * build_width, 5u, 2u);
+                    top_scale = (1.1, 1.1);
+                    axis = y;
+                    surface = skin.forearm;
+                  }
+                  bone left_hand {
+                    cube palm_l {
+                      origin = (-5.5u - 1u * build_width, 9.5u, -1.5u);
+                      size = (2u * build_width, 3u, 3u);
+                      surface = skin.hand;
+                    }
+                    cube thumb_l {
+                      origin = (-5.5u + 1u * build_width, 10.2u, -2.1u);
+                      size = (1u, 2u, 1u);
+                      pivot = (-5.5u + 1u * build_width, 11.2u, -1.4u);
+                      rotation = (14deg, 0deg, -16deg);
+                      surface = skin.thumb;
+                    }
+                  }
+                }
+              }
+              bone right_arm {
+                taper upper_arm_r {
+                  origin = (5.5u - 1.5u * build_width, 16.2u, -1.5u);
+                  size = (3u * build_width, 6u, 3u);
+                  top_scale = (1.08, 1.08);
+                  axis = y;
+                  surface = skin.upper_arm;
+                }
+                bone right_forearm {
+                  taper forearm_r {
+                    origin = (5.5u - 1u * build_width, 12.1u, -1u);
+                    size = (2u * build_width, 5u, 2u);
+                    top_scale = (1.1, 1.1);
+                    axis = y;
+                    surface = skin.forearm;
+                  }
+                  bone right_hand {
+                    cube palm_r {
+                      origin = (5.5u - 1u * build_width, 9.5u, -1.5u);
+                      size = (2u * build_width, 3u, 3u);
+                      surface = skin.hand;
+                    }
+                    cube thumb_r {
+                      origin = (4.5u - 1u * build_width, 10.2u, -2.1u);
+                      size = (1u, 2u, 1u);
+                      pivot = (5.5u - 1u * build_width, 11.2u, -1.4u);
+                      rotation = (14deg, 0deg, 16deg);
+                      surface = skin.thumb;
+                    }
+                    bone weapon {}
+                  }
+                }
+              }
+            }
+          }
+          bone left_leg {
+            taper thigh_l {
+              origin = (-2u - 2u * build_width, 11.9u - 6u * leg_ratio, -2u);
+              size = (4u * build_width, 6u * leg_ratio, 4u);
+              top_scale = (1.08, 1.08);
+              axis = y;
+              surface = skin.thigh;
+            }
+            bone left_shin {
+              taper shin_l {
+                origin = (-2u - 1.5u * build_width, 3.2u, -1.5u);
+                size = (3u * build_width, 10u - 6u * leg_ratio, 3u);
+                top_scale = (1.1, 1.1);
+                axis = y;
+                surface = skin.shin;
+              }
+              cube boot_cuff_l {
+                origin = (-2u - 1.5u * build_width, 1.8u, -2u);
+                size = (3u * build_width, 2u, 4u);
+                surface = skin.boot_cuff;
+              }
+              bone left_foot {
+                taper boot_foot_l {
+                  origin = (-2u - 1.5u * build_width, 0.8u, -3.5u);
+                  size = (3u * build_width, 2u, 5u);
+                  top_scale = (0.94, 0.88);
+                  axis = y;
+                  surface = skin.boot;
+                }
+                cube sole_l {
+                  origin = (-2u - 2u * build_width, 0u, -4u);
+                  size = (4u * build_width, 1u, 6u);
+                  surface = skin.sole;
+                }
+              }
+            }
+          }
+          bone right_leg {
+            taper thigh_r {
+              origin = (2u - 2u * build_width, 11.9u - 6u * leg_ratio, -2u);
+              size = (4u * build_width, 6u * leg_ratio, 4u);
+              top_scale = (1.08, 1.08);
+              axis = y;
+              surface = skin.thigh;
+            }
+            bone right_shin {
+              taper shin_r {
+                origin = (2u - 1.5u * build_width, 3.2u, -1.5u);
+                size = (3u * build_width, 10u - 6u * leg_ratio, 3u);
+                top_scale = (1.1, 1.1);
+                axis = y;
+                surface = skin.shin;
+              }
+              cube boot_cuff_r {
+                origin = (2u - 1.5u * build_width, 1.8u, -2u);
+                size = (3u * build_width, 2u, 4u);
+                surface = skin.boot_cuff;
+              }
+              bone right_foot {
+                taper boot_foot_r {
+                  origin = (2u - 1.5u * build_width, 0.8u, -3.5u);
+                  size = (3u * build_width, 2u, 5u);
+                  top_scale = (0.94, 0.88);
+                  axis = y;
+                  surface = skin.boot;
+                }
+                cube sole_r {
+                  origin = (2u - 2u * build_width, 0u, -4u);
+                  size = (4u * build_width, 1u, 6u);
+                  surface = skin.sole;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

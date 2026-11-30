@@ -77,8 +77,10 @@ module genre_skins {
       stamp zombie_snarl { pixels = "keekkeek/.kkkkkk./brrrrrrb"; k = pupil; e = eye; b = blood; r = rib; }
       chart hips box { fill = pants; roughness = 0.88; grain = cloth; pattern ao { strength = 0.35; radius = 0.7u; } }
       chart belt box { fill = boot; roughness = 0.82; grain = clustered; pattern border { paint = rib; width = 1px; edges = all; } }
+      chart waist box { fill = coat; roughness = 0.88; grain = cloth; pattern ao { strength = 0.38; radius = 0.8u; } }
       chart chest box { fill = coat; roughness = 0.88; grain = cloth; pattern ao { strength = 0.42; radius = 0.9u; } pattern border { paint = pants; width = 1px; edges = bottom; } }
       chart collar box { fill = coat; roughness = 0.88; grain = cloth; pattern border { paint = rot; width = 1px; edges = top; } }
+      chart neck box { fill = rot; roughness = 0.86; grain = soft; }
       chart rib box { fill = rib; roughness = 0.62; grain = soft; pattern stripe { paint = blood; axis = y; period = 2px; width = 1px; } }
       chart head box { fill = skin; roughness = 0.84; grain = soft; pattern gradient { to = rot; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.4; radius = 0.8u; } }
       chart jaw box { fill = rot; roughness = 0.86; grain = clustered; pattern border { paint = blood; width = 1px; edges = top; } }

@@ -103,22 +103,34 @@ model main {
   import "std/model/rig/biped" as biped;
   surface contract BodySkin {
     chart hips box { coverage = opaque; }
+    chart waist box { coverage = opaque; }
     chart chest box { coverage = opaque; }
+    chart neck box { coverage = opaque; }
     chart head box { coverage = opaque; }
     chart arm box { coverage = opaque; }
+    chart forearm box { coverage = opaque; }
+    chart hand box { coverage = opaque; }
     chart leg box { coverage = opaque; }
+    chart shin box { coverage = opaque; }
+    chart foot box { coverage = opaque; }
     material = opaque;
   }
   surface body_surf: BodySkin {
     material = opaque;
     texture atlas {
-      density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255;
+      density = 1; atlas = (128px, 128px); background = bg; background_alpha = 255;
       palette { bg = #101218; steel = (#485260, #788496, #adbacc); cloth = (#283850, #40587a, #6888b0); }
       chart hips box { fill = cloth; pattern border { paint = steel; width = 1px; edges = all; } }
+      chart waist box { fill = cloth; pattern border { paint = steel; width = 1px; edges = all; } }
       chart chest box { fill = cloth; pattern border { paint = steel; width = 1px; edges = all; } }
+      chart neck box { fill = cloth; pattern border { paint = steel; width = 1px; edges = all; } }
       chart head box { fill = cloth; pattern border { paint = steel; width = 1px; edges = all; } }
       chart arm box { fill = steel; pattern border { paint = cloth; width = 1px; edges = all; } }
+      chart forearm box { fill = steel; pattern border { paint = cloth; width = 1px; edges = all; } }
+      chart hand box { fill = steel; pattern border { paint = cloth; width = 1px; edges = all; } }
       chart leg box { fill = steel; pattern border { paint = cloth; width = 1px; edges = all; } }
+      chart shin box { fill = steel; pattern border { paint = cloth; width = 1px; edges = all; } }
+      chart foot box { fill = steel; pattern border { paint = cloth; width = 1px; edges = all; } }
     }
   }
   surface contract GunSkin {
@@ -139,22 +151,59 @@ model main {
     requires rig skeleton: biped.BipedRig;
     requires surface skin: BodySkin;
     provides socket main_hand: biped.HandGrip capacity = one;
-    bind bone root to skeleton.root; bind bone pelvis to skeleton.pelvis; bind bone torso to skeleton.torso;
-    bind bone head to skeleton.head; bind bone left_arm to skeleton.left_arm; bind bone right_arm to skeleton.right_arm;
-    bind bone weapon to skeleton.weapon; bind bone left_leg to skeleton.left_leg; bind bone right_leg to skeleton.right_leg;
-    bind socket main_hand to bone weapon { frame { ${opts.handFrame ?? 'origin = (0.5u, 0u, 1u); x = (1,0,0); y = (0,1,0); z = (0,0,1);'} } }
+    bind bone root to skeleton.root; bind bone pelvis to skeleton.pelvis; bind bone spine to skeleton.spine;
+    bind bone chest to skeleton.chest; bind bone neck to skeleton.neck; bind bone head to skeleton.head;
+    bind bone left_arm to skeleton.left_arm; bind bone left_forearm to skeleton.left_forearm; bind bone left_hand to skeleton.left_hand;
+    bind bone right_arm to skeleton.right_arm; bind bone right_forearm to skeleton.right_forearm; bind bone right_hand to skeleton.right_hand;
+    bind bone weapon to skeleton.weapon;
+    bind bone left_leg to skeleton.left_leg; bind bone left_shin to skeleton.left_shin; bind bone left_foot to skeleton.left_foot;
+    bind bone right_leg to skeleton.right_leg; bind bone right_shin to skeleton.right_shin; bind bone right_foot to skeleton.right_foot;
+    bind socket main_hand to bone weapon { frame { ${opts.handFrame ?? 'origin = (0u, 0u, 1u); x = (1,0,0); y = (0,1,0); z = (0,0,1);'} } }
     geometry {
       bone root {
         bone pelvis {
-          cube hips { origin = (-4u, 10u, -2.5u); size = (8u, 4u, 5u); surface = skin.hips; }
-          bone torso {
-            cube chest { origin = (-4.5u, 14u, -3u); size = (9u, 10u, 6u); surface = skin.chest; }
-            bone head { cube skull { origin = (-4u, 24u, -4u); size = (8u, 8u, 8u); surface = skin.head; } }
-            bone left_arm { cube arm_l { origin = (-8u, 11u, -1.5u); size = (3u, 11u, 3u); surface = skin.arm; } }
-            bone right_arm { cube arm_r { origin = (5u, 11u, -1.5u); size = (3u, 11u, 3u); surface = skin.arm; } bone weapon {} }
+          cube hips { origin = (-4u, 11u, -2.5u); size = (8u, 3u, 5u); surface = skin.hips; }
+          bone spine {
+            cube waist { origin = (-4u, 13.7u, -2.5u); size = (8u, 4u, 5u); surface = skin.waist; }
+            bone chest {
+              cube chest { origin = (-4.5u, 17.2u, -3u); size = (9u, 6u, 6u); surface = skin.chest; }
+              bone neck {
+                cube neck_col { origin = (-2u, 23u, -2u); size = (4u, 2u, 4u); surface = skin.neck; }
+                bone head { cube skull { origin = (-4u, 24.6u, -4u); size = (8u, 8u, 8u); surface = skin.head; } }
+              }
+              bone left_arm {
+                cube arm_l { origin = (-7u, 16.2u, -1.5u); size = (3u, 6u, 3u); surface = skin.arm; }
+                bone left_forearm {
+                  cube forearm_l { origin = (-7u, 12.1u, -1.5u); size = (3u, 5u, 3u); surface = skin.forearm; }
+                  bone left_hand { cube hand_l { origin = (-7u, 9.5u, -1.5u); size = (3u, 3u, 3u); surface = skin.hand; } }
+                }
+              }
+              bone right_arm {
+                cube arm_r { origin = (4u, 16.2u, -1.5u); size = (3u, 6u, 3u); surface = skin.arm; }
+                bone right_forearm {
+                  cube forearm_r { origin = (4u, 12.1u, -1.5u); size = (3u, 5u, 3u); surface = skin.forearm; }
+                  bone right_hand {
+                    cube hand_r { origin = (4u, 9.5u, -1.5u); size = (3u, 3u, 3u); surface = skin.hand; }
+                    bone weapon {}
+                  }
+                }
+              }
+            }
           }
-          bone left_leg { cube leg_l { origin = (-4u, 0u, -2u); size = (4u, 10u, 4u); surface = skin.leg; } }
-          bone right_leg { cube leg_r { origin = (0u, 0u, -2u); size = (4u, 10u, 4u); surface = skin.leg; } }
+          bone left_leg {
+            cube leg_l { origin = (-4u, 5.9u, -2u); size = (4u, 6u, 4u); surface = skin.leg; }
+            bone left_shin {
+              cube shin_l { origin = (-4u, 2u, -2u); size = (4u, 4u, 4u); surface = skin.shin; }
+              bone left_foot { cube foot_l { origin = (-4u, 0u, -3u); size = (4u, 2u, 5u); surface = skin.foot; } }
+            }
+          }
+          bone right_leg {
+            cube leg_r { origin = (0u, 5.9u, -2u); size = (4u, 6u, 4u); surface = skin.leg; }
+            bone right_shin {
+              cube shin_r { origin = (0u, 2u, -2u); size = (4u, 4u, 4u); surface = skin.shin; }
+              bone right_foot { cube foot_r { origin = (0u, 0u, -3u); size = (4u, 2u, 5u); surface = skin.foot; } }
+            }
+          }
         }
       }
     }
@@ -192,7 +241,7 @@ assert.equal(gateResult(makeBipedModel({ weaponBlock: offsetGripWeapon })).passe
 assert.equal(
   gateResult(
     makeBipedModel({
-      handFrame: 'origin = (0.5u, 0u, 1u); x = (0,1,0); y = (-1,0,0); z = (0,0,1);',
+      handFrame: 'origin = (0u, 0u, 1u); x = (0,1,0); y = (-1,0,0); z = (0,0,1);',
       weaponBlock: validWeapon,
     }),
   ).passed,
@@ -360,6 +409,7 @@ assert.equal(
 
 // 6. All armed showcase models pass handheld_grip_alignment
 const showcaseTargets = [
+  'adventurer_ranger',
   'chibi_ranger',
   'coop_medic',
   'knight_paladin',

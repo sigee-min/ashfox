@@ -423,11 +423,11 @@ if (!(await exists(catalogPath))) {
   failures.push('Missing media/catalog/catalog.json');
 } else {
   const catalogEntries = JSON.parse(await readFile(catalogPath, 'utf8'));
-  if (catalogEntries.length !== 109) {
-    failures.push(`Expected 109 catalog entries, got ${catalogEntries.length}`);
+  if (catalogEntries.length !== 110) {
+    failures.push(`Expected 110 catalog entries, got ${catalogEntries.length}`);
   }
   const expectedDomainCounts = {
-    model: 35,
+    model: 36,
     structure: 9,
     vfx: 21,
     sprite: 16,
