@@ -336,23 +336,26 @@ export const assertNoLoopPackBindings = (
   }
 };
 
-export const finalizeNodeBundle = async (
+const compileNodePacks = async (
   snapshot: Snapshot,
   plan: WorkspaceExecutionPlan,
-  resolved: ReadonlyMap<string, ResolvedBuildEntry>,
-  modelWorkspaceHash: string,
-  toolchain: string,
+  assets: CatalogAsset[],
+  artifacts: Artifact[],
+  hashesByPath: Map<string, string>,
   cache: DiskCacheContext,
   signal?: AbortSignal,
-): Promise<CompiledBundle> => {
-  const { assets, artifacts, hashesByPath } = assembleCatalogAndArtifacts(
-    plan,
-    resolved,
-    modelWorkspaceHash,
-  );
+): Promise<boolean> => {
+  const hasVorbis = requiresVorbisEncoder(snapshot);
   const getEncoder = createLazyVorbisGetter(signal);
   for (const pack of [...(plan.config.packs ?? [])].sort((a, b) => compareText(a.name, b.name))) {
-    const packFiles = await compileNodePackWithCache(pack, assets, artifacts, cache, getEncoder);
+    const packFiles = await compileNodePackWithCache(
+      pack,
+      assets,
+      artifacts,
+      cache,
+      getEncoder,
+      hasVorbis,
+    );
     const records = packFiles
       .map((file) => {
         const relative = `assets/${pack.name}/${file.path}`;
@@ -370,7 +373,33 @@ export const finalizeNodeBundle = async (
       metadata: buildPackAssetMetadata(pack),
     });
   }
-  const effectiveToolchain = requiresVorbisEncoder(snapshot)
+  return hasVorbis;
+};
+
+export const finalizeNodeBundle = async (
+  snapshot: Snapshot,
+  plan: WorkspaceExecutionPlan,
+  resolved: ReadonlyMap<string, ResolvedBuildEntry>,
+  modelWorkspaceHash: string,
+  toolchain: string,
+  cache: DiskCacheContext,
+  signal?: AbortSignal,
+): Promise<CompiledBundle> => {
+  const { assets, artifacts, hashesByPath } = assembleCatalogAndArtifacts(
+    plan,
+    resolved,
+    modelWorkspaceHash,
+  );
+  const hasVorbis = await compileNodePacks(
+    snapshot,
+    plan,
+    assets,
+    artifacts,
+    hashesByPath,
+    cache,
+    signal,
+  );
+  const effectiveToolchain = hasVorbis
     ? json({ compiler: toolchain, vorbis: VORBIS_FINGERPRINT })
     : toolchain;
   const catalog = { format: 'ashfox-catalog' as const, version: 1 as const, assets };
