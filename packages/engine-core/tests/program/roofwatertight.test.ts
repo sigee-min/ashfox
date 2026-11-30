@@ -272,6 +272,45 @@ structure parallel_outer {
   );
 };
 
+const testTranslatedPrefabIntersectingRoofs = (): void => {
+  const modSrc = `ashfox 1
+module roof_mod {
+  palette {
+    wall = "minecraft:stone_bricks";
+    stair = "minecraft:spruce_stairs";
+    ridge = "minecraft:spruce_slab[type=bottom]";
+  }
+  export prefab RaisedRoofs {
+    roof { from = (1b, 1b, 1b); to = (9b, 5b, 7b); style = gable; axis = x; overhang = 0b; pitch = standard; stair = stair; ridge = ridge; gable = wall; }
+    roof { from = (3b, 1b, 3b); to = (7b, 5b, 11b); style = gable; axis = z; overhang = 0b; pitch = standard; stair = stair; ridge = ridge; gable = wall; }
+  }
+}`;
+  const rootSrc = `ashfox 1
+structure translated_prefab {
+  import "./roof_mod.ashfox" as rm;
+  size = (12b, 18b, 13b);
+  place rm.RaisedRoofs { at = (0b, 10b, 0b); rotate = 0; }
+}`;
+  const units = new Map<string, StructureSourceUnit>([
+    ['./roof_mod.ashfox', parseStructureSource(modSrc, './roof_mod.ashfox')],
+    ['translated_prefab.ashfox', parseStructureSource(rootSrc, 'translated_prefab.ashfox')],
+  ]);
+  const built = compileStructureUnits('translated_prefab.ashfox', units, {}, relPosix);
+  const stairs = built.grid.states.filter((s) => s.includes('_stairs'));
+  assert.ok(
+    stairs.some((s) => s.includes('shape=inner_left')) &&
+      stairs.some((s) => s.includes('shape=inner_right')),
+    `translated prefab roofs must preserve valley miters: ${JSON.stringify(stairs)}`,
+  );
+  const [w, _h, d] = built.grid.size;
+  const ridgeState = built.grid.states[built.grid.voxels[(13 * d + 10) * w + 5]!]!;
+  assert.equal(
+    ridgeState,
+    'minecraft:spruce_slab[type=bottom]',
+    `expected ridge at y=13, got ${ridgeState}`,
+  );
+};
+
 const main = async (): Promise<void> => {
   testStairBoxesNoDegenerateAndWatertight();
   await testIntersectingValleysAndRakeSoffits();
@@ -279,6 +318,7 @@ const main = async (): Promise<void> => {
   testTrimDoesNotPolluteValley();
   testNarrowDormerAndQuartzBacking();
   testShallowBottomRakeAndParallelOuterCorner();
+  testTranslatedPrefabIntersectingRoofs();
   console.log('ashfox roof watertightness, valley miter, and rake soffit tests ok');
 };
 

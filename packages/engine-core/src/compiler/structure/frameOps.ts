@@ -291,7 +291,9 @@ export const getRoofGuard = (
     },
     prevRoofMaxY: (x, z) => {
       const [wx, _wy, wz] = toW([x, 0, z]);
-      return wx < 0 || wx >= w || wz < 0 || wz >= d ? -1 : roofMaxY![wz * w + wx]!;
+      if (wx < 0 || wx >= w || wz < 0 || wz >= d) return -1;
+      const maxY = roofMaxY![wz * w + wx]!;
+      return maxY < 0 || worldPlaced ? maxY : maxY - frame.offset[1];
     },
     isInsideRoom: (x, y, z) => {
       const [wx, wy, wz] = toW([x, y, z]);
