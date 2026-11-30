@@ -6,9 +6,10 @@ import { compileAssetWorkspaceEntry } from '../../../src/compiler/program/asset/
 
 // Approved Lv4 Hytale showroom rebuild: articulated anatomy, painterly surfaces, and three clips per creature.
 // Hashes cover canonical geometry, all texture recipe/raster data, and all authored animation channels.
+// Embedded PNG payloads use the smallest lossless layout (indexed/RGB-24/RGBA-32); pixels are unchanged.
 const baseline = {
-  red_fox: 'sha256:5c6107c48a0ad3a9465ed3add1b1a1b2bb30245c7b26809f3967c15269a5ef2d',
-  goblin_raider: 'sha256:e18e9add5d089f50a65f0fd20b7929da5cc983aef1f051f5bb37d4a7ccb4e1d3',
+  red_fox: 'sha256:411ef94987c3a3380aed425546a3da6f200be56f1b388a5f6ce1e43731ff09a6',
+  goblin_raider: 'sha256:9caafb817572b67ec6fdd3330c1d4f261c512fac1cd789b5650c3ea61f4048a8',
 };
 const source = readFileSync(
   resolve(__dirname, '../../../../../assets/workspaces/shared-creatures.ashfoxworkspace'),
