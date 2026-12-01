@@ -408,48 +408,36 @@ const chassisKey =
   baseProduct.telemetry?.anchors?.find((a) => a.id === 'seat_driver')?.jointId ?? 'chassis';
 const chassisNode = baseProduct.model.scene.nodes[chassisKey]!;
 assert.ok(chassisNode, `Missing seat owning joint node: ${chassisKey}`);
-const posedModel = {
-  ...baseProduct.model,
+const withNode = (
+  m: typeof baseProduct.model,
+  key: string,
+  patch: Partial<(typeof baseProduct.model.scene.nodes)[string]>,
+) => ({
+  ...m,
   scene: {
-    ...baseProduct.model.scene,
-    nodes: {
-      ...baseProduct.model.scene.nodes,
-      [chassisKey]: {
-        ...chassisNode,
-        transform: {
-          ...chassisNode.transform,
-          rotation: [0, 90, 0] as const,
-          scale: [2, 1, 0.5] as const,
-        },
-      },
-    },
+    ...m.scene,
+    nodes: { ...m.scene.nodes, [key]: { ...m.scene.nodes[key]!, ...patch } as typeof chassisNode },
   },
-};
+});
+const posedModel = withNode(baseProduct.model, chassisKey, {
+  transform: { ...chassisNode.transform, rotation: [0, 90, 0], scale: [2, 1, 0.5] },
+});
 const rotatedSeatBefore = evaluateAssetQuality({
   model: posedModel,
   telemetry: baseProduct.telemetry,
 }).hardGates.find((g) => g.id === 'seat_cavity_clearance')!;
 assert.equal(rotatedSeatBefore.passed, false);
 const delta = rotatedSeatBefore.suggestedFix?.delta;
-assert.ok(delta);
 assert.ok(delta && Math.hypot(delta[0], delta[1], delta[2]) > 0.5);
+const shiftVec = (v: readonly [number, number, number]) =>
+  [v[0] + delta[0], v[1] + delta[1], v[2] + delta[2]] as const;
 const patchedTelemetry = {
   ...baseProduct.telemetry!,
   anchors: (baseProduct.telemetry?.anchors ?? []).map((a) =>
-    a.id === 'seat_driver'
-      ? {
-          ...a,
-          offset: [a.offset[0] + delta[0], a.offset[1] + delta[1], a.offset[2] + delta[2]] as const,
-        }
-      : a,
+    a.id === 'seat_driver' ? { ...a, offset: shiftVec(a.offset) } : a,
   ),
   rigSockets: (baseProduct.telemetry?.rigSockets ?? []).map((s) =>
-    s.id === 'driver_seat'
-      ? {
-          ...s,
-          origin: [s.origin[0] + delta[0], s.origin[1] + delta[1], s.origin[2] + delta[2]] as const,
-        }
-      : s,
+    s.id === 'driver_seat' ? { ...s, origin: shiftVec(s.origin) } : s,
   ),
 };
 const rotatedSeatAfter = evaluateAssetQuality({
@@ -458,38 +446,44 @@ const rotatedSeatAfter = evaluateAssetQuality({
 }).hardGates.find((g) => g.id === 'seat_cavity_clearance')!;
 assert.equal(rotatedSeatAfter.passed, true, JSON.stringify(rotatedSeatAfter));
 
-// 9. Rotated animation pose door_hinge_flush converts world clip delta back into authored origin space
-const compileDoorCase = (ox: number, oy: number, oz: number) => {
-  const fx = Number(ox.toFixed(2));
-  const fy = Number(oy.toFixed(2));
-  const fz = Number(oz.toFixed(2));
-  const res = compileDirectoryWorkspace(
-    workspaceConfig(),
-    [
-      {
-        path: 'assets/models/main.ashfox',
-        source: makeVehicleCase({
-          cabGeometry: hollowCab,
-          doorGeometryL: `cube panel_l { origin = (${fx}u, ${fy}u, ${fz}u); size = (1u, 11u, 10u); surface = skin.door; }`,
-          doorGeometryR: flushDoorR,
-        }).replace(
-          /track door_l\.rotation \{[^}]+\}/,
-          'track door_l.rotation { key 0s = (0deg, 0deg, -90deg) linear; key 0.8s = (0deg, 0deg, -90deg) linear; }',
-        ),
-      },
+// 9. Rest-rotated door converts hinge flush parent_origin fix through door transform
+const doorKey = Object.keys(baseProduct.model.scene.nodes).find(
+  (k) => k === 'door_l' || k.endsWith('/door_l'),
+)!;
+const doorNode = baseProduct.model.scene.nodes[doorKey]!;
+const panelKey = Object.keys(baseProduct.model.scene.nodes).find((k) => k.endsWith('/panel_l'))!;
+const panelNode = baseProduct.model.scene.nodes[panelKey]!;
+assert.ok(panelNode.kind === 'cube' && panelNode.geometryMode === 'axis-box');
+const rotDoorModel = withNode(
+  withNode(baseProduct.model, doorKey, {
+    transform: { ...doorNode.transform, rotation: [0, 0, 90] },
+  }),
+  panelKey,
+  { bounds: { from: [-10, 12, -9.5], to: [-9, 23, 0.5] } },
+);
+const doorRotBefore = evaluateAssetQuality({
+  model: rotDoorModel,
+  telemetry: baseProduct.telemetry,
+}).hardGates.find((g) => g.id === 'door_hinge_flush')!;
+assert.equal(doorRotBefore.passed, false);
+const dDelta = doorRotBefore.suggestedFix?.delta;
+assert.ok(
+  dDelta && Math.abs(dDelta[0]) < 0.05 && Math.abs(dDelta[1] - 4) < 0.05,
+  JSON.stringify(dDelta),
+);
+const fixedDoorModel = withNode(rotDoorModel, doorKey, {
+  transform: {
+    ...doorNode.transform,
+    rotation: [0, 0, 90],
+    pivot: [
+      doorNode.transform.pivot[0] + dDelta[0],
+      doorNode.transform.pivot[1] + dDelta[1],
+      doorNode.transform.pivot[2] + dDelta[2],
     ],
-    virtualLibs,
-  );
-  assert.equal(res.ok, true, res.ok ? '' : JSON.stringify(res.diagnostics));
-  const prod = res.products[0];
-  assert.equal(prod?.kind, 'model');
-  return evaluateAssetQuality({ model: prod.model, telemetry: prod.telemetry }).hardGates.find(
-    (g) => g.id === 'door_hinge_flush',
-  )!;
-};
-const doorBefore = compileDoorCase(-10.6, 8, -9.5);
-assert.equal(doorBefore.passed, false);
-const doorDelta = doorBefore.suggestedFix?.delta;
-assert.ok(doorDelta && Math.abs(doorDelta[0]) > 0.3 && Math.abs(doorDelta[1]) < 0.01);
-const doorAfter = compileDoorCase(-10.6 + doorDelta[0], 8 + doorDelta[1], -9.5 + doorDelta[2]);
-assert.equal(doorAfter.passed, true, JSON.stringify(doorAfter));
+  },
+});
+const doorRotAfter = evaluateAssetQuality({
+  model: fixedDoorModel,
+  telemetry: baseProduct.telemetry,
+}).hardGates.find((g) => g.id === 'door_hinge_flush')!;
+assert.equal(doorRotAfter.passed, true, JSON.stringify(doorRotAfter));

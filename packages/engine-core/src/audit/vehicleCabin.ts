@@ -268,10 +268,9 @@ const checkDoorHingeTouch = (
   }
   if (minDist > MAX_DOOR_HINGE_DIST) {
     const near = closestPointOnObb(hinge, closest);
-    const parentId = boneParents?.get(doorId);
     const delta = inversePoseDelta(
       [near[0] - hinge[0], near[1] - hinge[1], near[2] - hinge[2]],
-      parentId ? restWorld.get(parentId) : undefined,
+      restWorld.get(doorId),
     );
     return {
       message: `${doorId}: door geometry is ${minDist.toFixed(2)}u from hinge pivot (max ${MAX_DOOR_HINGE_DIST.toFixed(2)}u).`,
