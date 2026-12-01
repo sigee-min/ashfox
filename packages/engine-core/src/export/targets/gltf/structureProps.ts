@@ -1,5 +1,5 @@
 import type { StructureProduct } from '../../../compiler/structure/contract';
-import type { ProjectDocument } from '../../../model';
+import type { ProjectDocument, SceneNode } from '../../../model';
 import type { CompiledModel } from '../../../model/compiled';
 import type { TextureAsset } from '../../../model/texture';
 import { compiledModelToProjectDocument } from '../../../project/create';
@@ -14,10 +14,14 @@ import { buildPropNode } from './propNode';
 import {
   appendNumbers,
   gltfNodeGeometryRotation,
+  multiplyMat4,
   primitiveDataForGltfNode,
   transformPrimitiveByWorldMat4,
+  trsMat4,
 } from './rigid';
 import { computeWorldMatrices, restTranslation } from './scene';
+import { quaternionFromEuler } from './spatial';
+import type { BakedStaticPropPrimitive } from './structureAtlas';
 import { getMaterialIndex, type MaterialRegistry } from './structureMat';
 import { computePositionsBounds, type PositionBounds } from './vertexLayout';
 
@@ -165,9 +169,194 @@ const bakeCustomModelMesh = (
   return { mesh: { name: assetKey, primitives }, bounds };
 };
 
-/** Bakes and instances custom structure prop models into glTF meshes and nodes. */
-export const appendCustomInstances = (
+export interface PropInstanceGroup {
+  readonly model: CompiledModel;
+  readonly assetKey: string;
+  readonly aliases: Set<string>;
+  readonly group: StructureProduct['bakedMesh']['instances'][number][];
+}
+
+const buildStaticPropContext = (
+  doc: ProjectDocument,
+  orderedNodes: readonly SceneNode[],
+  texRemap: ReadonlyMap<string, string>,
+  textures: Readonly<Record<string, TextureAsset>>,
+) => {
+  const tMap = new Map<string, [number, number, number]>();
+  const rMap = new Map<string, [number, number, number]>();
+  const sMap = new Map<string, [number, number, number]>();
+  for (const n of orderedNodes) {
+    tMap.set(n.id, restTranslation(doc, n, GLTF_UNIT_SCALE));
+    rMap.set(n.id, [...gltfNodeGeometryRotation(n)]);
+    sMap.set(n.id, [n.transform.scale[0], n.transform.scale[1], n.transform.scale[2]]);
+  }
+  const worldMap = computeWorldMatrices(orderedNodes, tMap, rMap, sMap);
+  const texList: TextureAsset[] = [];
+  const matMap = new Map<string, number>();
+  for (const [origId, remappedId] of texRemap) {
+    const tex = textures[remappedId];
+    if (!tex) continue;
+    matMap.set(origId, texList.length);
+    texList.push(tex);
+  }
+  return {
+    worldMap,
+    texList,
+    opts: {
+      writer: undefined as never,
+      materialByTextureId: matMap,
+      singleSidedMaterialByTextureId: matMap,
+      unitScale: GLTF_UNIT_SCALE,
+      cubeFaceOcclusion: compileOpaqueCubeFaceOcclusion(doc),
+    },
+  };
+};
+
+const propLayerForNode = (
+  node: SceneNode,
+  tex: TextureAsset | undefined,
+): BakedStaticPropPrimitive['layer'] => {
+  if (tex?.renderMode === 'emissive') return 'emissive';
+  if (node.kind === 'plane' || tex?.renderSides === 'double') return 'cutout';
+  return 'opaque';
+};
+
+const appendTransformedNodePrims = (
+  doc: ProjectDocument,
+  node: SceneNode,
+  instMat: readonly number[],
+  worldMap: ReadonlyMap<string, readonly number[]>,
+  texList: readonly TextureAsset[],
+  opts: ReturnType<typeof buildStaticPropContext>['opts'],
+  out: BakedStaticPropPrimitive[],
+): void => {
+  const world = multiplyMat4(instMat, worldMap.get(node.id)!);
+  for (const p of primitiveDataForGltfNode(doc, node, opts)) {
+    const xf = transformPrimitiveByWorldMat4(p, world, null);
+    const tex = p.material !== undefined ? texList[p.material] : undefined;
+    out.push({
+      layer: propLayerForNode(node, tex),
+      ...(node.kind === 'plane' || tex?.renderSides === 'double' ? { masked: true } : {}),
+      ...(tex ? { texture: tex } : {}),
+      positions: xf.positions,
+      normals: xf.normals,
+      ...(xf.uvs ? { uvs: xf.uvs } : {}),
+      indices: xf.indices,
+    });
+  }
+};
+
+const collectRawStaticPropPrimitives = (
+  assetKey: string,
+  model: CompiledModel,
+  inst: StructureProduct['bakedMesh']['instances'][number],
+  texRemap: ReadonlyMap<string, string>,
+  textures: Readonly<Record<string, TextureAsset>>,
+): BakedStaticPropPrimitive[] => {
+  const doc = compiledModelToProjectDocument(model, {
+    id: assetKey,
+    name: assetKey,
+    revision: 'prop-1',
+    copyTextures: true,
+  });
+  const visible = effectivelyVisibleSceneNodeIds(doc);
+  const orderedNodes = Object.values(doc.scene.nodes)
+    .filter((n) => visible.has(n.id))
+    .sort((a, b) => compareText(a.id, b.id));
+  const { worldMap, texList, opts } = buildStaticPropContext(doc, orderedNodes, texRemap, textures);
+  const rq = inst.rotation ? quaternionFromEuler([0, inst.rotation, 0]) : ([0, 0, 0, 1] as const);
+  const instMat = trsMat4([...inst.translation], rq, [1, 1, 1]);
+  const out: BakedStaticPropPrimitive[] = [];
+  for (const node of orderedNodes) {
+    if (node.kind === 'bone' || node.kind === 'locator') continue;
+    appendTransformedNodePrims(doc, node, instMat, worldMap, texList, opts, out);
+  }
+  return out;
+};
+
+const collectLod1BakedStaticProps = (
   product: StructureProduct,
+  bakedUniqueModels: ReadonlySet<CompiledModel>,
+  modelTexRemap: ReadonlyMap<CompiledModel, ReadonlyMap<string, string>>,
+  textures: Readonly<Record<string, TextureAsset>>,
+): BakedStaticPropPrimitive[] => {
+  const lod1 = product.lodLevels?.lod1;
+  if (!lod1 || bakedUniqueModels.size === 0) return [];
+  const out: BakedStaticPropPrimitive[] = [];
+  for (const inst of lod1.instances) {
+    const model = product.customModels[inst.assetKey];
+    if (!model || !bakedUniqueModels.has(model)) continue;
+    out.push(
+      ...collectRawStaticPropPrimitives(
+        inst.assetKey,
+        model,
+        inst,
+        modelTexRemap.get(model)!,
+        textures,
+      ),
+    );
+  }
+  return out;
+};
+
+/** Partitions custom prop instances into baked unique static primitives and remaining instanced/dynamic groups. */
+export const partitionStructureProps = (
+  product: StructureProduct,
+  modelTexRemap: ReadonlyMap<CompiledModel, ReadonlyMap<string, string>>,
+  textures: Readonly<Record<string, TextureAsset>>,
+  bakeUniqueStatic: boolean,
+): {
+  readonly bakedStaticPrims: readonly BakedStaticPropPrimitive[];
+  readonly bakedLod1Prims: readonly BakedStaticPropPrimitive[];
+  readonly propGroups: readonly PropInstanceGroup[];
+} => {
+  const byModel = new Map<CompiledModel, PropInstanceGroup>();
+  for (const inst of product.bakedMesh.instances) {
+    const model = product.customModels[inst.assetKey];
+    if (!model) continue;
+    let entry = byModel.get(model);
+    if (!entry) {
+      entry = { model, assetKey: inst.assetKey, aliases: new Set(), group: [] };
+      byModel.set(model, entry);
+    }
+    entry.aliases.add(inst.assetKey);
+    entry.group.push(inst);
+  }
+  const bakedStaticPrims: BakedStaticPropPrimitive[] = [];
+  const bakedUniqueModels = new Set<CompiledModel>();
+  const propGroups: PropInstanceGroup[] = [];
+  for (const entry of byModel.values()) {
+    const isStaticUnique =
+      bakeUniqueStatic &&
+      entry.group.length === 1 &&
+      Object.keys(entry.model.animations).length === 0;
+    if (isStaticUnique) {
+      bakedUniqueModels.add(entry.model);
+      bakedStaticPrims.push(
+        ...collectRawStaticPropPrimitives(
+          entry.assetKey,
+          entry.model,
+          entry.group[0]!,
+          modelTexRemap.get(entry.model)!,
+          textures,
+        ),
+      );
+    } else {
+      propGroups.push(entry);
+    }
+  }
+  const bakedLod1Prims = collectLod1BakedStaticProps(
+    product,
+    bakedUniqueModels,
+    modelTexRemap,
+    textures,
+  );
+  return { bakedStaticPrims, bakedLod1Prims, propGroups };
+};
+
+/** Bakes and instances remaining custom structure prop models into glTF meshes and nodes. */
+export const appendCustomInstances = (
+  propGroups: readonly PropInstanceGroup[],
   modelTexRemap: ReadonlyMap<CompiledModel, ReadonlyMap<string, string>>,
   ctx: StructurePropContext,
   meshes: GltfMesh[],
@@ -179,27 +368,7 @@ export const appendCustomInstances = (
 } => {
   const customBounds = new Map<string, PositionBounds>();
   let usesGpuInstancing = false;
-  const byModel = new Map<
-    CompiledModel,
-    {
-      readonly assetKey: string;
-      readonly aliases: Set<string>;
-      readonly group: StructureProduct['bakedMesh']['instances'][number][];
-    }
-  >();
-  for (const inst of product.bakedMesh.instances) {
-    const model = product.customModels[inst.assetKey];
-    if (!model) continue;
-    let entry = byModel.get(model);
-    if (!entry) {
-      entry = { assetKey: inst.assetKey, aliases: new Set(), group: [] };
-      byModel.set(model, entry);
-    }
-    entry.aliases.add(inst.assetKey);
-    entry.group.push(inst);
-  }
-  for (const [, { assetKey, aliases, group }] of byModel) {
-    const model = product.customModels[assetKey]!;
+  for (const { model, assetKey, aliases, group } of propGroups) {
     const baked = bakeCustomModelMesh(assetKey, model, modelTexRemap.get(model)!, ctx);
     if (baked.mesh.primitives.length === 0) continue;
     for (const alias of aliases) customBounds.set(alias, baked.bounds);

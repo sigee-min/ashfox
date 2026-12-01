@@ -13,6 +13,8 @@ export interface GlbPerformanceMetrics {
   readonly hasLod2: boolean;
   readonly skinned: boolean;
   readonly textureCount: number;
+  readonly materialCount: number;
+  readonly samplerCount: number;
   readonly estimatedVramBytes: number;
   readonly extensionsUsed: readonly string[];
 }
@@ -76,6 +78,8 @@ interface ParsedGltf {
   }[];
   readonly images?: readonly { readonly bufferView?: number; readonly uri?: string }[];
   readonly textures?: readonly unknown[];
+  readonly materials?: readonly unknown[];
+  readonly samplers?: readonly unknown[];
 }
 
 type ParsedNode = NonNullable<ParsedGltf['nodes']>[number];
@@ -291,6 +295,8 @@ export const inspectGlbPerformance = (
     hasLod2: stats.hasLod[2]!,
     skinned: stats.skinned,
     textureCount: gltf.textures ? gltf.textures.length : (gltf.images?.length ?? 0),
+    materialCount: gltf.materials?.length ?? 0,
+    samplerCount: gltf.samplers?.length ?? 0,
     estimatedVramBytes: computeEstimatedVramBytes(gltf, binChunk, options),
     extensionsUsed: [...(gltf.extensionsUsed ?? [])],
   };

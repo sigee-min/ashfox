@@ -271,10 +271,10 @@ const expandPixelsToRgba = (
   return null;
 };
 
-/** Decode a base64 PNG payload into RGBA8 pixels, or null if malformed/unsupported. */
-export const decodePngBase64Rgba = (base64: string): DecodedPngRgba | null => {
+/** Decode raw PNG bytes into RGBA8 pixels, or null if malformed/unsupported. */
+export const decodePngBytesRgba = (bytes: Uint8Array): DecodedPngRgba | null => {
   try {
-    const parsed = parsePngChunks(decodeBase64Bytes(base64));
+    const parsed = parsePngChunks(bytes);
     if (!parsed || parsed.width <= 0 || parsed.height <= 0 || parsed.idatParts.length === 0) {
       return null;
     }
@@ -312,6 +312,15 @@ export const decodePngBase64Rgba = (base64: string): DecodedPngRgba | null => {
       parsed.trns,
     );
     return rgba ? { width: parsed.width, height: parsed.height, rgba } : null;
+  } catch {
+    return null;
+  }
+};
+
+/** Decode a base64 PNG payload into RGBA8 pixels, or null if malformed/unsupported. */
+export const decodePngBase64Rgba = (base64: string): DecodedPngRgba | null => {
+  try {
+    return decodePngBytesRgba(decodeBase64Bytes(base64));
   } catch {
     return null;
   }

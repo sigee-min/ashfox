@@ -17,6 +17,8 @@ const PERF_KEYS = [
   'hasLod2',
   'skinned',
   'textureCount',
+  'materialCount',
+  'samplerCount',
   'estimatedVramBytes',
   'extensionsUsed',
 ] as const;
@@ -49,6 +51,8 @@ export const verifyPerformanceMetrics = (value: unknown): GlbPerformanceMetrics 
     hasLod2: reqBool(r.hasLod2),
     skinned: reqBool(r.skinned),
     textureCount: reqNonNegInt(r.textureCount),
+    materialCount: reqNonNegInt(r.materialCount),
+    samplerCount: reqNonNegInt(r.samplerCount),
     estimatedVramBytes: reqNonNegInt(r.estimatedVramBytes),
     extensionsUsed: r.extensionsUsed as string[],
   };

@@ -35,25 +35,27 @@ export const buildGltf = (
 ): CompiledGltf => {
   assertValidatedExportTargetDocument(document, ['glb', 'gltf']);
   const profile = document.formatProfile;
-  if (profile.id !== 'gltf.2') {
-    throw new Error('Project does not use the gltf.2 profile.');
-  }
+  if (profile.id !== 'gltf.2') throw new Error('Project does not use the gltf.2 profile.');
   const writer = new GltfBinaryWriter(options.quantize ?? true);
+  const autoOpt = profile.imageStorage === 'embedded' && writer.isQuantized;
   const { modelFileName, textureDirectory } = modelPathInfo(profile.modelPath);
   const textures = orderedTextures(document);
-  const compiledTextures = compileGltfTextures(
+  const texOpts = { ...options, packMegaAtlas: options.packMegaAtlas ?? autoOpt };
+  const compiledTex = compileGltfTextures(
     document,
     textures,
     textureDirectory,
     profile.imageStorage,
     writer,
-    options,
+    texOpts,
   );
   const scene = compileGltfScene(document, {
     writer,
-    materialByTextureId: compiledTextures.materialByTextureId,
-    singleSidedMaterialByTextureId: compiledTextures.singleSidedMaterialByTextureId,
-    normalMaterialIndices: collectNormalMaterialIndices(compiledTextures.materials),
+    materialByTextureId: compiledTex.materialByTextureId,
+    singleSidedMaterialByTextureId: compiledTex.singleSidedMaterialByTextureId,
+    normalMaterialIndices: collectNormalMaterialIndices(compiledTex.materials),
+    uvRectByTextureId: compiledTex.uvRectByTextureId,
+    optimized: options.optimized ?? autoOpt,
     unitScale: GLTF_UNIT_SCALE,
   });
   const animations = compileGltfAnimations(document, {
@@ -65,18 +67,27 @@ export const buildGltf = (
     unitScale: GLTF_UNIT_SCALE,
   });
   const binary = writer.toUint8Array();
-  const gltfDocument = assembleGltfDocument(
+  const gltfDoc = assembleGltfDocument(
     document,
     profile,
     modelFileName,
     writer,
     binary,
     textures,
-    compiledTextures,
+    compiledTex,
     scene,
     animations,
   );
-  return { document: gltfDocument, binary, textureFiles: compiledTextures.textureFiles };
+  return {
+    document: gltfDoc,
+    binary,
+    textureFiles: compiledTex.textureFiles,
+    atlasMeta: {
+      materialByTextureId: compiledTex.materialByTextureId,
+      singleSidedMaterialByTextureId: compiledTex.singleSidedMaterialByTextureId,
+      uvRectByTextureId: compiledTex.uvRectByTextureId,
+    },
+  };
 };
 
 export const exportGltf = (
@@ -111,9 +122,12 @@ export const exportGltfResolved = async (
       ? undefined
       : await resolveGltfTextures(validatedDocument, options.resolveBlob);
   const quantize = encoding !== 'portable';
+  const optimized = encoding === 'optimized';
   const plain = buildGltf(validatedDocument, {
     resolvedTextures,
     quantize,
+    packMegaAtlas: optimized && profile.imageStorage === 'embedded',
+    optimized,
   });
   const withLod =
     options.includeLods === false ? plain : attachModelLods(plain, validatedDocument, { quantize });

@@ -10,6 +10,7 @@ import {
 } from '../../../model';
 import type { GltfPrimitiveData } from './data';
 import type { GltfSceneCompileOptions } from './graph';
+import { remapUvsByRect } from './atlasPack';
 import { multiplyVec3 } from './spatial';
 
 const subPivot = (v: Vec3, pivot: Vec3, scale: number): Vec3 =>
@@ -66,7 +67,7 @@ const compileSinglePrimPoly = (
     subPivot(v, node.transform.pivot, options.unitScale),
   );
   const normals = poly.vertices.flatMap(() => poly.normal);
-  const uvs =
+  const rawUvs =
     texture && face.uv
       ? evalPolygonFaceUvs(
           poly.uvWeights,
@@ -76,6 +77,10 @@ const compileSinglePrimPoly = (
           texture.height,
         ).flatMap((uv) => uv)
       : undefined;
+  const uvs =
+    face.textureId === null
+      ? rawUvs
+      : remapUvsByRect(rawUvs, options.uvRectByTextureId?.get(face.textureId));
   const indices: number[] = [];
   for (let i = 1; i + 1 < poly.vertices.length; i += 1) indices.push(0, i, i + 1);
   const material =
