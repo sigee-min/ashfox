@@ -49,6 +49,7 @@ const makeGlb = (
     emissiveFactor?: [number, number, number];
     occlusion?: false | { strength?: number };
     clearcoatPng?: Uint8Array;
+    minFilter?: 9728 | 9729;
     auxFilter?: 9728 | 9729;
     ushortUv?: boolean;
     variantNext?: boolean;
@@ -114,11 +115,11 @@ const makeGlb = (
 
   materials.forEach((m, i) => {
     const f = m.filter ?? 9728;
-    const mkSamp = (flt: 9728 | 9729) => (
-      samplers.push({ magFilter: flt, minFilter: flt, wrapS: 10497, wrapT: 10497 }),
+    const mkSamp = (flt: 9728 | 9729, min = flt) => (
+      samplers.push({ magFilter: flt, minFilter: min, wrapS: 10497, wrapT: 10497 }),
       samplers.length - 1
     );
-    const sIdx = mkSamp(f);
+    const sIdx = mkSamp(f, m.minFilter ?? f);
     const auxS = m.auxFilter ? mkSamp(m.auxFilter) : sIdx;
     const addImgTex = (png: Uint8Array, name: string, samp = sIdx) => {
       const imgIdx =
@@ -378,6 +379,7 @@ const main = async () => {
     ]),
     makeGlb([{ basePng: texA, uvs: [0, 0, 0, 0, 0, 0, 0, 0], sparse: true }]),
     makeGlb([{ basePng: texA, normalPng: nrmA, uvs: unitUvs, filter: 9728, auxFilter: 9729 }]),
+    makeGlb([{ basePng: texA, uvs: unitUvs, filter: 9728, minFilter: 9729 }]),
     makeGlb([
       { basePng: texA, uvs: unitUvs },
       { basePng: texB, uvs: unitUvs, variantMat: 0 },

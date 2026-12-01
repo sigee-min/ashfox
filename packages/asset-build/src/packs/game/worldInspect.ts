@@ -164,23 +164,24 @@ const isEligibleOpaqueMaterial = (mat: GlbMaterial): GlbTextureInfo | null => {
   return baseInfo;
 };
 
-const samplerFilter = (sampler?: GlbSampler): 'nearest' | 'linear' =>
-  sampler?.magFilter === 9728 || sampler?.minFilter === 9728 ? 'nearest' : 'linear';
+const samplerFilter = (sampler?: GlbSampler): 'nearest' | 'linear' | null => {
+  const mag = sampler?.magFilter;
+  const min = sampler?.minFilter;
+  if (mag === 9728 && min === 9728) return 'nearest';
+  if ((mag === undefined || mag === 9729) && (min === undefined || min === 9729)) return 'linear';
+  return null;
+};
 
 const buildEligibleMaterial = (
   propIndex: number,
   matIndex: number,
   pbr: NonNullable<GlbMaterial['pbrMetallicRoughness']>,
-  baseLoaded: {
-    readonly png: DecodedPng;
-    readonly bytes: Uint8Array;
-    readonly sampler?: GlbSampler;
-  },
+  baseLoaded: { readonly png: DecodedPng; readonly bytes: Uint8Array },
+  filter: 'nearest' | 'linear',
   mr?: { readonly png: DecodedPng; readonly hash: string },
   normal?: { readonly png: DecodedPng; readonly hash: string },
   transform?: GlbTextureTransform,
 ): EligibleMaterial => {
-  const filter = samplerFilter(baseLoaded.sampler);
   const hasMr = mr !== undefined;
   const metallicFactor = pbr.metallicFactor ?? 1;
   const roughnessFactor = pbr.roughnessFactor ?? 1;
@@ -217,6 +218,7 @@ export const inspectPropMaterial = (
   if (!baseLoaded || !isOpaqueRgba(baseLoaded.png.rgba)) return null;
   const { width, height } = baseLoaded.png;
   const baseFilter = samplerFilter(baseLoaded.sampler);
+  if (!baseFilter) return null;
   const mr = readAuxMap(
     prop.gltf,
     prop.binChunk,
@@ -237,5 +239,14 @@ export const inspectPropMaterial = (
   );
   if (mr === null || normal === null) return null;
   if (!allPrimitivesHaveUnitUvs(prop.gltf, prop.binChunk, primitives, transform)) return null;
-  return buildEligibleMaterial(propIndex, matIndex, pbr, baseLoaded, mr, normal, transform);
+  return buildEligibleMaterial(
+    propIndex,
+    matIndex,
+    pbr,
+    baseLoaded,
+    baseFilter,
+    mr,
+    normal,
+    transform,
+  );
 };
