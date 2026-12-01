@@ -351,6 +351,28 @@ const assertNonModelViewDefaults = (v: ViewOptions, allowVfx: boolean): void => 
 };
 
 const STRUCTURE_ONLY_SHEETS = new Set(['exterior', 'cutaway', 'interior']);
+const WORLD_DIRECTIONAL_AZIMUTH: Partial<Record<ViewOptions['camera'], number>> = {
+  front: 0,
+  right: 90,
+  back: 180,
+  left: 270,
+};
+
+const assertWorldRenderOptions = (v: ViewOptions, gif: boolean): void => {
+  if (gif)
+    throw new BuildFailure('observe.option', 'world preview does not support kind = "gif"', 2);
+  if (
+    v.camera !== 'top' &&
+    v.camera !== 'perspective' &&
+    WORLD_DIRECTIONAL_AZIMUTH[v.camera] === undefined
+  ) {
+    throw new BuildFailure(
+      'observe.option',
+      `world preview does not support camera = "${v.camera}"`,
+      2,
+    );
+  }
+};
 
 const assertSheetOptions = (asset: Prepared, v: ViewOptions, gif: boolean): void => {
   if (v.sheet === 'turnaround' && asset.kind !== 'model' && asset.kind !== 'structure')
@@ -368,8 +390,7 @@ const assertRenderOptions = (asset: Prepared, v: ViewOptions, gif: boolean): voi
   if (v.cutaway !== undefined && asset.kind !== 'structure')
     throw new BuildFailure('observe.option', 'cutaway requires a structure source', 2);
   assertSheetOptions(asset, v, gif);
-  if (asset.kind === 'world' && gif)
-    throw new BuildFailure('observe.option', 'world preview does not support kind = "gif"', 2);
+  if (asset.kind === 'world') assertWorldRenderOptions(v, gif);
   if (asset.kind !== 'sprite' && v.stage !== 'final')
     throw new BuildFailure('observe.option', 'stage requires a sprite source', 2);
   if (asset.kind !== 'sound' && v.variant !== undefined)
@@ -385,14 +406,15 @@ const buildPreviewView = (spec?: DeclaredPreviewSpec): ViewOptions => {
 const renderWorldMedia = (
   world: Parameters<typeof renderWorldTopMapPng>[0],
   v: ViewOptions,
-): Uint8Array =>
-  v.camera === 'perspective'
-    ? renderWorldPerspectivePng(world, v.width, v.height, {
-        azimuth: v.azimuth,
-        elevation: v.elevation,
-        zoom: v.zoom,
-      })
-    : renderWorldTopMapPng(world, v.width, v.height);
+): Uint8Array => {
+  if (v.camera === 'top') return renderWorldTopMapPng(world, v.width, v.height);
+  const presetAzimuth = WORLD_DIRECTIONAL_AZIMUTH[v.camera];
+  return renderWorldPerspectivePng(world, v.width, v.height, {
+    azimuth: v.azimuth ?? presetAzimuth,
+    elevation: v.elevation ?? (presetAzimuth !== undefined ? 14 : undefined),
+    zoom: v.zoom,
+  });
+};
 
 export const renderMedia = async (
   asset: Prepared,

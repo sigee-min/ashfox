@@ -53,6 +53,16 @@ world greenvale {
     width = 320;
     height = 200;
   }
+  preview front_view {
+    camera = front;
+    width = 160;
+    height = 100;
+  }
+  preview back_view {
+    camera = back;
+    width = 160;
+    height = 100;
+  }
   region valley {
     landform = alpine_valley;
     at = (0, 0);
@@ -110,19 +120,29 @@ const runTests = (): void => {
 
     const topPng = path.join(temp, 'top.png');
     const wideTopPng = path.join(temp, 'top-wide.png');
+    const frontPng = path.join(temp, 'front.png');
+    const backPng = path.join(temp, 'back.png');
     const perspPng = path.join(temp, 'persp.png');
     const rearPng = path.join(temp, 'rear.png');
     const r1 = runCli('render', worldPath, '--output', topPng);
     const r1w = runCli('render', worldPath, '--view', 'top_wide', '--output', wideTopPng);
+    const r1f = runCli('render', worldPath, '--view', 'front_view', '--output', frontPng);
+    const r1b = runCli('render', worldPath, '--view', 'back_view', '--output', backPng);
     const r2 = runCli('render', worldPath, '--view', 'perspective', '--output', perspPng);
     const r3 = runCli('render', worldPath, '--view', 'rear', '--output', rearPng);
     assert.equal(r1.status, 0, r1.stdout + r1.stderr);
     assert.equal(r1w.status, 0, r1w.stdout + r1w.stderr);
+    assert.equal(r1f.status, 0, r1f.stdout + r1f.stderr);
+    assert.equal(r1b.status, 0, r1b.stdout + r1b.stderr);
     assert.equal(r2.status, 0, r2.stdout + r2.stderr);
     assert.equal(r3.status, 0, r3.stdout + r3.stderr);
     assert.ok(isPngBytes(fs.readFileSync(topPng)));
     const wideTopBytes = fs.readFileSync(wideTopPng);
+    const frontBytes = fs.readFileSync(frontPng);
+    const backBytes = fs.readFileSync(backPng);
     assert.ok(isPngBytes(wideTopBytes));
+    assert.ok(isPngBytes(frontBytes) && isPngBytes(backBytes));
+    assert.notEqual(frontBytes.equals(backBytes), true);
     assert.equal(wideTopBytes.readUInt32BE(16), 320);
     assert.equal(wideTopBytes.readUInt32BE(20), 200);
     const perspBytes = fs.readFileSync(perspPng);
@@ -163,6 +183,21 @@ world bad_gif {
     const badGifRes = runCli('check', badGifPath, '--json', '--no-cache');
     assert.notEqual(badGifRes.status, 0);
     assert.match(badGifRes.stdout + badGifRes.stderr, /gif/i);
+
+    const badCamPath = path.join(temp, 'assets/worlds/bad-cam.ashfox');
+    fs.writeFileSync(
+      badCamPath,
+      `ashfox 1
+world bad_cam {
+  terrain { size = 64u; chunk_size = 64u; seed = 1; }
+  preview under { camera = bottom; }
+  region core { landform = continent; at = (0, 0); radius = 32; elevation = 12; climate = temperate; }
+}`,
+      'utf8',
+    );
+    const badCamRes = runCli('check', badCamPath, '--json', '--no-cache');
+    assert.notEqual(badCamRes.status, 0);
+    assert.match(badCamRes.stdout + badCamRes.stderr, /bottom/i);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }

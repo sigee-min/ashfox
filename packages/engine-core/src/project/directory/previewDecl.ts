@@ -230,6 +230,15 @@ const validatePreviewField = (
 
 type MutablePreview = { -readonly [K in keyof DeclaredPreviewSpec]: DeclaredPreviewSpec[K] };
 
+const WORLD_SUPPORTED_CAMERAS = new Set(['perspective', 'top', 'front', 'back', 'left', 'right']);
+
+const assertWorldPreviewSpec = (out: DeclaredPreviewSpec, file: string): void => {
+  if (out.kind === 'gif') failDecl(file, 'world preview does not support kind = "gif"');
+  if (out.camera !== undefined && !WORLD_SUPPORTED_CAMERAS.has(out.camera)) {
+    failDecl(file, `world preview does not support camera = "${out.camera}"`);
+  }
+};
+
 /** Validates and freezes a single `preview` declaration for an asset kind. */
 export const validateSinglePreview = (
   kind: DeclaredAssetKind,
@@ -249,9 +258,7 @@ export const validateSinglePreview = (
   if (out.kind === 'gif' && out.sheet !== undefined) {
     failDecl(file, 'preview with kind = "gif" cannot specify sheet');
   }
-  if (kind === 'world' && out.kind === 'gif') {
-    failDecl(file, 'world preview does not support kind = "gif"');
-  }
+  if (kind === 'world') assertWorldPreviewSpec(out, file);
   if (out.sheet === 'turnaround' && kind !== 'model' && kind !== 'structure') {
     failDecl(file, 'sheet turnaround requires model or structure asset');
   }
