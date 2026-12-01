@@ -95,7 +95,12 @@ export const resolveStructureUnitDesigns = (
     >;
     const ops = resolveValue(unit.ops, filePath, designs, usedImports) as StructureOp[];
     validateResolvedOps(ops, filePath);
-    next.set(filePath, { ...unit, params, ops });
+    const prefabs = unit.prefabs.map((prefab) => {
+      const prefabOps = resolveValue(prefab.ops, filePath, designs, usedImports) as StructureOp[];
+      validateResolvedOps(prefabOps, filePath);
+      return { ...prefab, ops: prefabOps };
+    });
+    next.set(filePath, { ...unit, params, ops, prefabs });
   }
   return next;
 };

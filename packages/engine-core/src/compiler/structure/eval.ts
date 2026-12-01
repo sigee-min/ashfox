@@ -101,7 +101,7 @@ export const evaluateStructure = (
     if (target) for (const a of aliases) target.add(a);
   }
   const rootCtx = createOpContext(state, rootPath, IDENTITY_FRAME, 0, dispatchOp, (childPath) =>
-    evaluateStructure(childPath, state.units, state.relative, state.evaluatedGridCache),
+    evaluateStructure(childPath, units, state.relative, state.evaluatedGridCache),
   );
   for (const op of root.ops) dispatchOp(rootCtx, op);
   const result = finalizeEvalResult(rootPath, root, state);

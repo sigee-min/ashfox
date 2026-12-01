@@ -114,9 +114,9 @@ structure keep {
   density = 1; seed = 7; size = (9b, 9b, 9b);
   params { arch_trim = theme.ThemeArch.trim_profile; }
   palette {
-    wall = "minecraft:stone_bricks";
-    stair = "minecraft:stone_brick_stairs[facing=north,half=bottom]";
-    ridge = "minecraft:stone_brick_slab[type=bottom]";
+    wall = "minecraft:deepslate_bricks";
+    stair = "minecraft:deepslate_brick_stairs[facing=north,half=bottom]";
+    ridge = "minecraft:deepslate_brick_slab[type=bottom]";
   }
   box { from = (1b, 0b, 1b); to = (7b, 4b, 7b); block = wall; }
   roof { style = theme.ThemeArch.roof_style; axis = z; from = (1b, 5b, 1b); to = (7b, 7b, 7b); stair = stair; ridge = ridge; }
@@ -188,6 +188,122 @@ for (const [spec, expectedRoof] of THEME_SPECS) {
   const structure = res.products.find((p) => p.kind === 'structure');
   assert.ok(structure && structure.kind === 'structure');
   assert.ok(structure.structure.grid.roofCount >= 1, `Expected roof from ${expectedRoof}`);
+}
+
+// Regression checks for compound child theme imports, prefab design resolution, and deferred VFX local palettes.
+const edgeCfg = JSON.stringify({
+  format: 'ashfox-workspace',
+  version: 2,
+  name: 'theme_edge_cases',
+  packages: [
+    {
+      name: 'world',
+      root: 'assets',
+      manifest: {
+        format: 'ashfox-package',
+        version: 1,
+        entries: [
+          { name: 'child_tower', path: 'structures/child_tower.ashfox' },
+          { name: 'prefab_keep', path: 'structures/prefab_keep.ashfox' },
+          { name: 'compound_fort', path: 'structures/compound_fort.ashfox' },
+          { name: 'deferred_vfx', path: 'vfx/deferred_vfx.ashfox' },
+        ],
+        modules: [],
+        dependencies: [],
+      },
+    },
+  ],
+  include: ['assets/**/*.ashfox'],
+  ignore: [],
+  build: { directory: 'dist/build' },
+  exports: [],
+});
+const edgeFiles: DirectoryFile[] = [
+  {
+    path: 'assets/structures/child_tower.ashfox',
+    source: `ashfox 1
+structure child_tower {
+  import "std/core/theme/frost_citadel" as theme;
+  density = 1; seed = 3; size = (5b, 7b, 5b);
+  palette {
+    wall = "minecraft:cobblestone";
+    stair = "minecraft:cobblestone_stairs[facing=north,half=bottom]";
+    ridge = "minecraft:cobblestone_slab[type=bottom]";
+  }
+  box { from = (0b, 0b, 0b); to = (4b, 3b, 4b); block = wall; }
+  roof { style = theme.ThemeArch.roof_style; axis = z; from = (0b, 4b, 0b); to = (4b, 6b, 4b); stair = stair; ridge = ridge; }
+}`,
+  },
+  {
+    path: 'assets/structures/prefab_keep.ashfox',
+    source: `ashfox 1
+structure prefab_keep {
+  import "std/core/theme/medieval_kingdom" as theme;
+  density = 1; seed = 4; size = (9b, 9b, 9b);
+  palette {
+    wall = "minecraft:deepslate_bricks";
+    stair = "minecraft:deepslate_brick_stairs[facing=north,half=bottom]";
+    ridge = "minecraft:deepslate_brick_slab[type=bottom]";
+  }
+  prefab hall_roof {
+    box { from = (1b, 0b, 1b); to = (7b, 4b, 7b); block = wall; }
+    roof { style = theme.ThemeArch.roof_style; axis = z; from = (1b, 5b, 1b); to = (7b, 7b, 7b); stair = stair; ridge = ridge; }
+  }
+  place hall_roof { at = (0b, 0b, 0b); rotate = 0; }
+}`,
+  },
+  {
+    path: 'assets/structures/compound_fort.ashfox',
+    source: `ashfox 1
+structure compound_fort {
+  import "./child_tower.ashfox" as wing;
+  density = 1; seed = 5; size = (12b, 9b, 8b);
+  palette { ground = "minecraft:stone_bricks"; }
+  box { from = (0b, 0b, 0b); to = (11b, 0b, 7b); block = ground; }
+  compound_place wing { at = (1b, 1b, 1b); rotate = 0; }
+}`,
+  },
+  {
+    path: 'assets/vfx/deferred_vfx.ashfox',
+    source: `ashfox 1
+vfx deferred_vfx {
+  import "std/core/theme/frost_citadel" as theme;
+  duration = 0.6s; fps = 30; loop = once;
+  palette FrostLocal {
+    core = theme.ThemeVfx.core;
+    mid = theme.ThemeVfx.mid;
+    edge = theme.ThemeVfx.outer;
+    smoke = theme.ThemeVfx.smoke;
+  }
+  element ring : slash_arc {
+    at = 0.05s..0.45s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg;
+    texture slash_streak { posterize = 4; bristles = 50%; seed = 9; }
+    dissolve directional_wipe { frames = 8; edge_glow = core; }
+    scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0;
+  }
+  element wave : ring {
+    at = 0.08s..0.52s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4;
+    texture magic_circle { runes = 12; rings = 3; seed = 9; }
+    scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0;
+  }
+}`,
+  },
+];
+const edgeRes = compileDirectoryWorkspace(edgeCfg, edgeFiles, virtualLibs);
+assert.equal(
+  edgeRes.ok,
+  true,
+  `Theme edge-case compile failed: ${JSON.stringify(edgeRes.ok ? [] : edgeRes.diagnostics)}`,
+);
+if (edgeRes.ok) {
+  const prefabProduct = edgeRes.products.find(
+    (p) => p.kind === 'structure' && p.entry.entryName === 'prefab_keep',
+  );
+  assert.ok(prefabProduct && prefabProduct.kind === 'structure');
+  assert.ok(prefabProduct.structure.grid.roofCount >= 1);
+  const vfxProduct = edgeRes.products.find((p) => p.kind === 'vfx');
+  assert.ok(vfxProduct && vfxProduct.kind === 'vfx');
+  assert.equal(vfxProduct.vfx.palette.core, '#dcf7fc');
 }
 
 console.log('themes 5-domain coherence ok');

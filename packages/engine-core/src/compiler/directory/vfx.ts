@@ -121,6 +121,17 @@ const lookupPalette = (
   return resolved;
 };
 
+const defaultVfxFallbackPalette = (unit: VfxSourceUnit, idx: VfxModuleIndex): VfxPalette => {
+  const firstDeferredName = Object.keys(unit.paletteBlocks ?? {})[0];
+  const firstDeferredPalette = firstDeferredName ? idx.palettes.get(firstDeferredName) : undefined;
+  return (
+    unit.recipe?.palette ??
+    Object.values(unit.palettes)[0] ??
+    firstDeferredPalette ??
+    VFX_PALETTES.EmberSolar
+  );
+};
+
 export const compileDirectoryVfx = (
   files: ReadonlyMap<string, DirectoryFile>,
   entryPath: string,
@@ -147,8 +158,7 @@ export const compileDirectoryVfx = (
   }
   const paths = new Set<string>([entryPath]);
   const idx = createModuleIndex(unit, entryPath, files, paths);
-  const fallbackPalette =
-    unit.recipe?.palette ?? Object.values(unit.palettes)[0] ?? VFX_PALETTES.EmberSolar;
+  const fallbackPalette = defaultVfxFallbackPalette(unit, idx);
   const recipe: VfxRecipe = unit.recipe
     ? {
         ...unit.recipe,
