@@ -4,18 +4,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import {
-  compileDirectoryWorkspace,
   compileSpriteDocument,
   evaluateAssetQuality,
   evaluateSpriteQuality,
   evaluateStructureQuality,
   parseSpriteSource,
-  virtualLibrarySpecifierFromPath,
   type CompiledModel,
-  type DirectoryFile,
   type ProjectDocument,
   type SpriteProduct,
 } from '../../src/index';
+import { compileShowcaseCached } from '../support/workspacecache';
 import { analyzeAnatomy } from '../../src/audit/anatomy';
 import { analyzeSceneGeometry, type AuditObb } from '../../src/audit/geometry';
 import { analyzeRasterStats } from '../../src/audit/rasterStats';
@@ -40,47 +38,9 @@ import { rasterizeTextureSpec } from '../../src/textures/textureRecipe/raster';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
-const loadWorkspaceFiles = (dir: string, base = ''): DirectoryFile[] => {
-  const out: DirectoryFile[] = [];
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === 'dist' || entry.name === 'build' || entry.name === 'node_modules') continue;
-    const rel = base ? `${base}/${entry.name}` : entry.name;
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...loadWorkspaceFiles(full, rel));
-    else if (entry.name.endsWith('.ashfox')) {
-      out.push({ path: rel, source: fs.readFileSync(full, 'utf8') });
-    }
-  }
-  return out;
-};
+const FULL_BENCH = process.env.ASHFOX_FULL_BENCH === '1';
 
-const loadStdLibs = (
-  dir = path.join(REPO_ROOT, 'library/std'),
-  rel = '',
-  out = new Map<string, string>(),
-): Map<string, string> => {
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    const next = rel ? `${rel}/${e.name}` : e.name;
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) loadStdLibs(full, next, out);
-    else if (e.isFile() && e.name.endsWith('.ashfox')) {
-      const spec = virtualLibrarySpecifierFromPath(`library/std/${next}`);
-      if (spec) out.set(spec, fs.readFileSync(full, 'utf8'));
-    }
-  }
-  return out;
-};
-const STD_LIBS = loadStdLibs();
-
-const compileWorkspaceDir = (relDir: string) => {
-  const dir = path.join(REPO_ROOT, relDir);
-  const configText = fs.readFileSync(path.join(dir, '.ashfoxworkspace'), 'utf8');
-  const files = loadWorkspaceFiles(dir).filter((f) => !f.path.startsWith('.ashfox'));
-  const compiled = compileDirectoryWorkspace(configText, files, STD_LIBS);
-  assert.equal(compiled.ok, true, `expected ${relDir} to compile`);
-  if (!compiled.ok) throw new Error(`compile failed: ${relDir}`);
-  return compiled.products;
-};
+const getShowcaseProducts = () => compileShowcaseCached().products;
 
 const toProjectDoc = (model: CompiledModel): ProjectDocument => ({
   schemaVersion: 1,
@@ -267,7 +227,7 @@ const verifySnapshotLexerAndSprites = (griffin: CompiledModel): void => {
   const badLex = lexProgramSource('ashfox 1\n/* unclosed');
   assert.ok(badLex.diagnostics.some((d) => d.code === 'program.unclosed-comment'));
 
-  const itemProducts = compileWorkspaceDir('showcase').filter(
+  const itemProducts = getShowcaseProducts().filter(
     (p): p is Extract<typeof p, { kind: 'sprite' }> => p.kind === 'sprite',
   );
   assert.ok(itemProducts.length >= 3);
@@ -333,7 +293,7 @@ sprite blade {
 };
 
 const verifyStructureAudit = () => {
-  const structs = compileWorkspaceDir('showcase').filter(
+  const structs = getShowcaseProducts().filter(
     (p): p is Extract<typeof p, { kind: 'structure' }> => p.kind === 'structure',
   );
   for (const p of structs) {
@@ -360,8 +320,10 @@ const verifyStructureAudit = () => {
   return tavern;
 };
 
-const bench = (fn: () => void, iterations: number): number => {
-  for (let i = 0; i < 3; i += 1) fn();
+const bench = (fn: () => void, fullIterations: number): number => {
+  const warmup = FULL_BENCH ? 3 : 1;
+  const iterations = FULL_BENCH ? fullIterations : 3;
+  for (let i = 0; i < warmup; i += 1) fn();
   const t0 = performance.now();
   for (let i = 0; i < iterations; i += 1) fn();
   return Number(((performance.now() - t0) / iterations).toFixed(3));
@@ -393,7 +355,7 @@ const runBenchmarks = (
 };
 
 const main = (): void => {
-  const creatureProducts = compileWorkspaceDir('showcase').filter(
+  const creatureProducts = getShowcaseProducts().filter(
     (p): p is Extract<typeof p, { kind: 'model' }> => p.kind === 'model',
   );
   const models = creatureProducts.map((p) => p.model);

@@ -1,48 +1,18 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import {
   compileDirectoryWorkspace,
   readDirectoryWorkspace,
   isDirectorySource,
   compileSpriteDocument,
   parseSpriteSource,
-  virtualLibrarySpecifierFromPath,
 } from '../../src';
+import {
+  compileShowcaseCached,
+  loadShowcaseWorkspaceCached,
+  loadStdLibsCached,
+} from '../support/workspacecache';
 
-const loadStdLibs = (
-  dir = path.resolve(__dirname, '../../../../library/std'),
-  rel = '',
-  out = new Map<string, string>(),
-): Map<string, string> => {
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    const next = rel ? `${rel}/${e.name}` : e.name;
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) loadStdLibs(full, next, out);
-    else if (e.isFile() && e.name.endsWith('.ashfox')) {
-      const spec = virtualLibrarySpecifierFromPath(`library/std/${next}`);
-      if (spec) out.set(spec, fs.readFileSync(full, 'utf8'));
-    }
-  }
-  return out;
-};
-
-const directory = path.resolve(__dirname, '../../../../showcase');
-const configSource = fs.readFileSync(path.join(directory, '.ashfoxworkspace'), 'utf8');
-const loadAshfox = (dir: string, prefix: string): { path: string; source: string }[] =>
-  fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-    e.isDirectory()
-      ? loadAshfox(path.join(dir, e.name), `${prefix}/${e.name}`)
-      : e.name.endsWith('.ashfox')
-        ? [
-            {
-              path: `${prefix}/${e.name}`,
-              source: fs.readFileSync(path.join(dir, e.name), 'utf8'),
-            },
-          ]
-        : [],
-  );
-const files = loadAshfox(path.join(directory, 'assets'), 'assets');
+const { cfg: configSource, files } = loadShowcaseWorkspaceCached();
 const config = readDirectoryWorkspace(configSource);
 assert.equal(config.version, 2);
 assert.ok(isDirectorySource(config, 'assets/sprites/iron_sword.ashfox'));
@@ -50,10 +20,9 @@ assert.ok(!isDirectorySource(config, 'assets/drafts/iron_sword.ashfox'));
 assert.ok(!isDirectorySource(config, 'build/iron_sword.ashfox'));
 assert.ok(!isDirectorySource(config, 'exports/iron_sword/iron_sword.ashfox'));
 
-const stdLibs = loadStdLibs();
-const compiled = compileDirectoryWorkspace(configSource, files, stdLibs);
-assert.ok(compiled.ok, JSON.stringify(compiled));
-if (!compiled.ok) throw new Error('Expected directory compilation');
+const stdLibs = loadStdLibsCached();
+assert.ok(stdLibs.size > 0 && files.length > 0);
+const compiled = compileShowcaseCached();
 assert.equal(compiled.products.length, 114);
 const swordProduct = compiled.products.find((x) => x.entry.entryName === 'iron_sword')!;
 assert.equal(swordProduct.kind, 'sprite');
