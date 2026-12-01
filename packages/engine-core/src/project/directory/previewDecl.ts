@@ -231,9 +231,18 @@ const validatePreviewField = (
 type MutablePreview = { -readonly [K in keyof DeclaredPreviewSpec]: DeclaredPreviewSpec[K] };
 
 const WORLD_SUPPORTED_CAMERAS = new Set(['perspective', 'top', 'front', 'back', 'left', 'right']);
+const WORLD_SUPPORTED_BACKGROUNDS = new Set(['environment', 'transparent']);
 
 const assertWorldPreviewSpec = (out: DeclaredPreviewSpec, file: string): void => {
   if (out.kind === 'gif') failDecl(file, 'world preview does not support kind = "gif"');
+  if (out.sheet !== undefined)
+    failDecl(file, `world preview does not support sheet = "${out.sheet}"`);
+  if (out.environment !== undefined)
+    failDecl(file, `world preview does not support environment = "${out.environment}"`);
+  if (out.fps !== undefined || out.duration !== undefined)
+    failDecl(file, 'world preview does not support fps or duration');
+  if (out.background !== undefined && !WORLD_SUPPORTED_BACKGROUNDS.has(out.background))
+    failDecl(file, `world preview does not support background = "${out.background}"`);
   if (out.camera !== undefined && !WORLD_SUPPORTED_CAMERAS.has(out.camera)) {
     failDecl(file, `world preview does not support camera = "${out.camera}"`);
   }

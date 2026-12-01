@@ -441,6 +441,10 @@ world road_${surface} {
     sha256(renderWorldTopMapPng(lowSun, 128)),
     sha256(renderWorldTopMapPng(highSun, 128)),
   );
+  const transPersp = renderWorldPerspectivePng(defaultFogWorld, 160, 100, { transparent: true });
+  const transWide = renderWorldTopMapPng(archProd, 320, 200, true);
+  assert.notEqual(sha256(transPersp), sha256(renderWorldPerspectivePng(defaultFogWorld, 160, 100)));
+  assert.notEqual(sha256(transWide), sha256(wideTop));
 
   // Verify alternative LOD1/LOD2 chunk nodes live in MSFT_lod.ids rather than active root children
   const c0Doc = parseGlbJson(oceanBundle.chunks[0]!.glbBytes) as {

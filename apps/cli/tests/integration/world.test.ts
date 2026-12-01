@@ -63,6 +63,12 @@ world greenvale {
     width = 160;
     height = 100;
   }
+  preview trans_view {
+    camera = perspective;
+    background = transparent;
+    width = 160;
+    height = 100;
+  }
   region valley {
     landform = alpine_valley;
     at = (0, 0);
@@ -128,12 +134,16 @@ const runTests = (): void => {
     const r1w = runCli('render', worldPath, '--view', 'top_wide', '--output', wideTopPng);
     const r1f = runCli('render', worldPath, '--view', 'front_view', '--output', frontPng);
     const r1b = runCli('render', worldPath, '--view', 'back_view', '--output', backPng);
+    const transPng = path.join(temp, 'trans.png');
+    const r1t = runCli('render', worldPath, '--view', 'trans_view', '--output', transPng);
     const r2 = runCli('render', worldPath, '--view', 'perspective', '--output', perspPng);
     const r3 = runCli('render', worldPath, '--view', 'rear', '--output', rearPng);
     assert.equal(r1.status, 0, r1.stdout + r1.stderr);
     assert.equal(r1w.status, 0, r1w.stdout + r1w.stderr);
     assert.equal(r1f.status, 0, r1f.stdout + r1f.stderr);
     assert.equal(r1b.status, 0, r1b.stdout + r1b.stderr);
+    assert.equal(r1t.status, 0, r1t.stdout + r1t.stderr);
+    assert.ok(isPngBytes(fs.readFileSync(transPng)));
     assert.equal(r2.status, 0, r2.stdout + r2.stderr);
     assert.equal(r3.status, 0, r3.stdout + r3.stderr);
     assert.ok(isPngBytes(fs.readFileSync(topPng)));
@@ -198,6 +208,16 @@ world bad_cam {
     const badCamRes = runCli('check', badCamPath, '--json', '--no-cache');
     assert.notEqual(badCamRes.status, 0);
     assert.match(badCamRes.stdout + badCamRes.stderr, /bottom/i);
+
+    const badBgPath = path.join(temp, 'assets/worlds/bad-bg.ashfox');
+    fs.writeFileSync(
+      badBgPath,
+      `ashfox 1\nworld bad_bg { terrain { size = 64u; chunk_size = 64u; seed = 1; } preview chk { background = checker; } region core { landform = continent; at = (0, 0); radius = 32; elevation = 12; climate = temperate; } }`,
+      'utf8',
+    );
+    const badBgRes = runCli('check', badBgPath, '--json', '--no-cache');
+    assert.notEqual(badBgRes.status, 0);
+    assert.match(badBgRes.stdout + badBgRes.stderr, /checker/i);
 
     const worldSdkRes = runCli('build', worldPath, '--sdk', 'three', '--json');
     assert.notEqual(worldSdkRes.status, 0);

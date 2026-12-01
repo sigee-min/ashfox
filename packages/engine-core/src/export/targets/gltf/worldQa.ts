@@ -217,6 +217,7 @@ export const renderWorldTopMapPng = (
   product: WorldProduct,
   widthPx = 512,
   heightPx = widthPx,
+  transparent = false,
 ): Uint8Array => {
   const w = Math.max(16, Math.round(widthPx));
   const h = Math.max(16, Math.round(heightPx));
@@ -232,6 +233,7 @@ export const renderWorldTopMapPng = (
     for (let px = 0; px < w; px += 1) {
       const wx = ((px - ox) / (span - 1) - 0.5) * hf.size;
       const inBounds = Math.abs(wx) <= half && Math.abs(wz) <= half;
+      if (!inBounds && transparent) continue;
       const [r, g, b] = inBounds ? shadeTopDownPixel(product, wx, wz, sunDir) : [14, 18, 24];
       setPixel(rgba, w, h, px, py, r, g, b);
     }
@@ -255,6 +257,7 @@ interface WorldCameraOptions {
   readonly azimuth?: number;
   readonly elevation?: number;
   readonly zoom?: number;
+  readonly transparent?: boolean;
 }
 
 const buildCamera = (product: WorldProduct, opts?: WorldCameraOptions): PerspectiveCam => {
@@ -472,7 +475,7 @@ export const renderWorldPerspectivePng = (
 ): Uint8Array => {
   const rgba = new Uint8Array(width * height * 4);
   const cam = buildCamera(product, camera);
-  fillSkyGradient(rgba, width, height, cam.fogRgb);
+  if (!camera?.transparent) fillSkyGradient(rgba, width, height, cam.fogRgb);
   for (let px = 0; px < width; px += 1)
     castPerspectiveColumn(product, cam, rgba, px, width, height);
   return encodeCanonicalPng(createCanonicalTextureRaster(width, height, rgba));

@@ -357,10 +357,31 @@ const WORLD_DIRECTIONAL_AZIMUTH: Partial<Record<ViewOptions['camera'], number>> 
   back: 180,
   left: 270,
 };
+const WORLD_SUPPORTED_BACKGROUNDS = new Set(['environment', 'transparent']);
 
 const assertWorldRenderOptions = (v: ViewOptions, gif: boolean): void => {
   if (gif)
     throw new BuildFailure('observe.option', 'world preview does not support kind = "gif"', 2);
+  if (v.sheet !== undefined)
+    throw new BuildFailure(
+      'observe.option',
+      `world preview does not support sheet = "${v.sheet}"`,
+      2,
+    );
+  if (!WORLD_SUPPORTED_BACKGROUNDS.has(v.background))
+    throw new BuildFailure(
+      'observe.option',
+      `world preview does not support background = "${v.background}"`,
+      2,
+    );
+  if (v.environment !== DEFAULT_VIEW.environment)
+    throw new BuildFailure(
+      'observe.option',
+      `world preview does not support environment = "${v.environment}"`,
+      2,
+    );
+  if (v.fps !== DEFAULT_VIEW.fps || v.duration !== undefined)
+    throw new BuildFailure('observe.option', 'world preview does not support fps or duration', 2);
   if (
     v.camera !== 'top' &&
     v.camera !== 'perspective' &&
@@ -407,12 +428,14 @@ const renderWorldMedia = (
   world: Parameters<typeof renderWorldTopMapPng>[0],
   v: ViewOptions,
 ): Uint8Array => {
-  if (v.camera === 'top') return renderWorldTopMapPng(world, v.width, v.height);
+  const transparent = v.background === 'transparent';
+  if (v.camera === 'top') return renderWorldTopMapPng(world, v.width, v.height, transparent);
   const presetAzimuth = WORLD_DIRECTIONAL_AZIMUTH[v.camera];
   return renderWorldPerspectivePng(world, v.width, v.height, {
     azimuth: v.azimuth ?? presetAzimuth,
     elevation: v.elevation ?? (presetAzimuth !== undefined ? 14 : undefined),
     zoom: v.zoom,
+    transparent,
   });
 };
 
