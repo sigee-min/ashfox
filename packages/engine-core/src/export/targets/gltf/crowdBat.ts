@@ -222,6 +222,7 @@ const sampleBakedQuatChannel = (
     const a = keys[i]!;
     const b = keys[i + 1]!;
     if (timeSeconds > b.timeSeconds + TIME_EPSILON) continue;
+    if (Math.abs(timeSeconds - b.timeSeconds) <= TIME_EPSILON) return quats[i + 1]!;
     const dt = b.timeSeconds - a.timeSeconds;
     if (a.interpolation === 'step' || dt <= TIME_EPSILON) return quats[i]!;
     const alpha = Math.min(1, Math.max(0, (timeSeconds - a.timeSeconds) / dt));

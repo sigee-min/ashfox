@@ -135,9 +135,11 @@ const referenceSkinMatrices = (
         const [a, b] = [sorted[idx]!, sorted[idx + 1]!];
         const dt = b.timeSeconds - a.timeSeconds;
         quat =
-          a.interpolation === 'step' || dt <= 1e-6
-            ? qs[idx]!
-            : slerpQuat(qs[idx]!, qs[idx + 1]!, (timeSeconds - a.timeSeconds) / dt);
+          Math.abs(timeSeconds - b.timeSeconds) <= 1e-6
+            ? qs[idx + 1]!
+            : a.interpolation === 'step' || dt <= 1e-6
+              ? qs[idx]!
+              : slerpQuat(qs[idx]!, qs[idx + 1]!, (timeSeconds - a.timeSeconds) / dt);
       }
     } else if (rotCh && rotCh.keys.length > 0) {
       quat = canonicalQuaternionFromEuler(
@@ -350,6 +352,66 @@ const verifyBatAccuracy = (
       const batOdd = bakeModelCrowdBat(doc1, undefined, { fps: 13 });
       assert.ok(batOdd);
       verifyBatAccuracy(doc1, batOdd);
+
+      // Exact STEP key timestamps bake the new key's quaternion rather than the preceding key.
+      const stepDoc: ProjectDocument = {
+        ...doc1,
+        animations: {
+          step_clip: {
+            id: 'step_clip',
+            name: 'step_clip',
+            fps: 30,
+            durationSeconds: 1,
+            loop: 'once',
+            channels: {
+              ch_step: {
+                id: 'ch_step',
+                targetNodeId: Object.values(Object.values(doc1.animations)[0]!.channels).find(
+                  (c) => c.property === 'rotation',
+                )!.targetNodeId,
+                property: 'rotation',
+                keys: [
+                  {
+                    id: 'k0',
+                    timeSeconds: 0,
+                    value: [0, 0, 0],
+                    interpolation: 'step',
+                    quaternion: [0, 0, 0, 1],
+                  },
+                  {
+                    id: 'k1',
+                    timeSeconds: 0.5,
+                    value: [0, 90, 0],
+                    interpolation: 'step',
+                    quaternion: [0, Math.SQRT1_2, 0, Math.SQRT1_2],
+                  },
+                  {
+                    id: 'k2',
+                    timeSeconds: 1,
+                    value: [0, 0, 0],
+                    interpolation: 'step',
+                    quaternion: [0, 0, 0, 1],
+                  },
+                ],
+              },
+            },
+            triggers: {},
+          },
+        },
+      };
+      const stepBat = bakeModelCrowdBat(stepDoc, undefined, { fps: 30 });
+      assert.ok(stepBat);
+      verifyBatAccuracy(stepDoc, stepBat);
+      const stepTargetIdx = stepBat.jointIds.indexOf(
+        Object.values(stepDoc.animations.step_clip!.channels)[0]!.targetNodeId,
+      );
+      assert.ok(stepTargetIdx >= 0);
+      const row14Off = (14 * stepBat.metadata.width + stepTargetIdx * 3) * 8;
+      const row15Off = (15 * stepBat.metadata.width + stepTargetIdx * 3) * 8;
+      assert.notDeepEqual(
+        stepBat.binary.subarray(row15Off, row15Off + 24),
+        stepBat.binary.subarray(row14Off, row14Off + 24),
+      );
 
       // Optimized GLB delivery bakes BAT from uncompressed pre-meshopt quantized skin.
       const textures = new Map(Object.values(doc1.textures).map((t) => [t.source.key, t]));
