@@ -322,7 +322,7 @@ world bounded_canyon {
     `world corner (${tinyCanyon.heightfield.heights[0]}) must stay near ocean_floor`,
   );
 
-  // Verify sub-cell roads (both endpoints in one routing cell) preserve start + end and paint roadMask
+  // Verify sub-cell roads and explicit through-waypoints are both preserved exactly
   const shortRoadWorld = compileWorld(
     parseWorldSource(
       `ashfox 1
@@ -330,15 +330,20 @@ world short_road_world {
   terrain { size = 4096u; chunk_size = 128u; sea_level = 0; ocean_floor = -24; seed = 9; }
   region plateau { landform = continent; at = (0, 0); radius = 800; elevation = 24; climate = temperate; }
   road lane { from = (0, 0); to = (6, 0); width = 4; max_slope = 0.35; surface = cobble; }
+  road bend { from = (-320, 0); through = [(0, 320)]; to = (320, 0); width = 1; max_slope = 0.35; surface = cobble; }
 }`,
       'short_road.ashfox',
     ),
   );
-  assert.equal(shortRoadWorld.roads.length, 1);
+  assert.equal(shortRoadWorld.roads.length, 2);
   assert.ok(shortRoadWorld.roads[0]!.points.length >= 2);
   assert.equal(shortRoadWorld.roads[0]!.points[0]![0], 0);
   assert.equal(shortRoadWorld.roads[0]!.points[shortRoadWorld.roads[0]!.points.length - 1]![0], 6);
   assert.ok(shortRoadWorld.heightfield.roadMask.some((m) => m > 0.5));
+  assert.ok(
+    shortRoadWorld.roads[1]!.points.some((p) => Math.hypot(p[0] - 0, p[2] - 320) < 1e-4),
+    'through-waypoint (0, 320) must be preserved during road smoothing',
+  );
 };
 
 testParserAndClosedContracts();

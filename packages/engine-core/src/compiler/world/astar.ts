@@ -216,10 +216,7 @@ const clampPolylineSlopes = (
   }
 };
 
-const smoothAndSamplePolyline = (
-  raw: readonly (readonly [number, number])[],
-  opts: RoadRouteOptions,
-): [number, number, number][] => {
+const smoothLeg2d = (raw: readonly (readonly [number, number])[]): [number, number][] => {
   let pts: [number, number][] = [];
   for (const [x, z] of raw) {
     const prev = pts[pts.length - 1];
@@ -236,6 +233,13 @@ const smoothAndSamplePolyline = (
     next.push(pts[pts.length - 1]!);
     pts = next;
   }
+  return pts;
+};
+
+const sampleAndClampPolyline = (
+  pts: readonly (readonly [number, number])[],
+  opts: RoadRouteOptions,
+): [number, number, number][] => {
   const out: [number, number, number][] = pts.map(([x, z]) => [
     x,
     sampleGridBilinear(opts.heights, opts.gridSize, opts.size, x, z),
@@ -393,13 +397,15 @@ export const routeAndGradePath = (
   readonly actualMaxSlope: number;
   readonly bridges: readonly WorldBridgeMarker[];
 } => {
-  const rawCells: [number, number][] = [];
+  const smoothedPts: [number, number][] = [];
   for (let i = 0; i < opts.waypoints.length - 1; i += 1) {
-    const leg = runAStarLeg(opts.waypoints[i]!, opts.waypoints[i + 1]!, opts);
-    if (i > 0) leg.shift();
-    rawCells.push(...leg);
+    const leg = smoothLeg2d(runAStarLeg(opts.waypoints[i]!, opts.waypoints[i + 1]!, opts));
+    const prev = smoothedPts[smoothedPts.length - 1];
+    if (prev && leg.length > 0 && Math.hypot(leg[0]![0] - prev[0], leg[0]![1] - prev[1]) <= 1e-4)
+      leg.shift();
+    smoothedPts.push(...leg);
   }
-  const points = smoothAndSamplePolyline(rawCells, opts);
+  const points = sampleAndClampPolyline(smoothedPts, opts);
   const roadDist = new Float32Array(opts.gridSize * opts.gridSize).fill(Infinity);
   const baseHeights = opts.gradeTerrain ? Float32Array.from(opts.heights) : opts.heights;
   let actualMaxSlope = 0;
