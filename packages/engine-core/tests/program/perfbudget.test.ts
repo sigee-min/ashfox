@@ -8,7 +8,7 @@ import {
   type CanonicalTextureRaster,
 } from '../../src/index';
 import type { GameAssetPack } from '../../src/project/directory/pack';
-import type { Artifact, CatalogAsset } from '../../../asset-build/src/bundle/contract';
+import type { CatalogAsset } from '../../../asset-build/src/bundle/contract';
 import { compileGamePack } from '../../../asset-build/src/packs/game/compile';
 import { deduplicateSharedGlbTextures } from '../../../asset-build/src/packs/game/sharedTextures';
 

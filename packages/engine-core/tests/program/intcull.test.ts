@@ -194,7 +194,7 @@ const testFloorWallAndOpeningCulling = (): void => {
     tile_id: 'oak_planks',
     layer: 'opaque',
   };
-  const gridSolid = makeRoomGrid(room, makeIr([solidLeg]), states, (x, y, z) =>
+  const gridSolid = makeRoomGrid(room, makeIr([solidLeg]), states, (_x, y, z) =>
     y === 0 || z === 0 ? 1 : 0,
   );
   const batchesSolid = new BatchStore();

@@ -1,4 +1,4 @@
-import type { Control, GainControl, SoundRecipe, SoundSource, SoundVoice } from '../../src';
+import type { Control, GainControl, SoundRecipe, SoundVoice } from '../../src';
 
 export const envelope = (peak = 1): Control => ({
   domain: 'linear',

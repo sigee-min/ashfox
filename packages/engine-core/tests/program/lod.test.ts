@@ -43,7 +43,6 @@ import {
 } from '../../src/export/targets/gltf/lod/modelLod';
 import { selectCubes } from '../../src/export/targets/gltf/lod/modelLodShell';
 import { buildStructureGltf } from '../../src/export/targets/gltf/structure/structureGltf';
-import { workspaceFixture } from '../project/workspace/fixtures';
 
 interface ValidatorReport {
   issues: {
