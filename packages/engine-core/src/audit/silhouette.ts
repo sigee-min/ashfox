@@ -263,22 +263,35 @@ const cornerInsideObb = (corner: Vec3, outer: AuditObb): boolean => {
   );
 };
 
+const isObbBuriedIn = (inner: AuditObb, outer: AuditObb): boolean => {
+  if (
+    outer.nodeId === inner.nodeId ||
+    !outer.opaque ||
+    outer.volume < inner.volume - 1e-4 ||
+    !aabbContainsWithMargin(inner, outer, 0.1)
+  ) {
+    return false;
+  }
+  return inner.corners.every((corner) => cornerInsideObb(corner, outer));
+};
+
+export const findEnclosingOpaqueSolid = (
+  inner: AuditObb,
+  obbs: readonly AuditObb[],
+): AuditObb | undefined => {
+  let best: AuditObb | undefined;
+  for (const outer of obbs) {
+    if (!isObbBuriedIn(inner, outer)) continue;
+    if (!best || outer.aabbMax[1] > best.aabbMax[1]) best = outer;
+  }
+  return best;
+};
+
 export const findBuriedCubes = (obbs: readonly AuditObb[]): readonly string[] => {
   const buried: string[] = [];
   for (const inner of obbs) {
     if (inner.isPlane) continue;
-    const isHidden = obbs.some((outer) => {
-      if (
-        outer.nodeId === inner.nodeId ||
-        !outer.opaque ||
-        outer.volume < inner.volume - 1e-4 ||
-        !aabbContainsWithMargin(inner, outer, 0.1)
-      ) {
-        return false;
-      }
-      return inner.corners.every((corner) => cornerInsideObb(corner, outer));
-    });
-    if (isHidden) buried.push(inner.nodeId);
+    if (findEnclosingOpaqueSolid(inner, obbs)) buried.push(inner.nodeId);
   }
   return buried.sort(compareText);
 };

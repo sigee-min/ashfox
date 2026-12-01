@@ -257,10 +257,24 @@ const run = async (): Promise<void> => {
   assert.equal(geoDisposes, 1);
   assert.equal(matDisposes, 1);
 
+  // SSE reconnection ('open' or server 'ready') pulls missed edits from /events/latest.json.
+  latestPayload = { ...latestPayload, hash: 'hash-3', timestamp: 3000 };
+  sources[0]!.emit('open', {});
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(received.length, 3);
+  assert.equal(received[2]!.hash, 'hash-3');
+
+  latestPayload = { ...latestPayload, hash: 'hash-4', timestamp: 4000 };
+  sources[0]!.emit('message', { data: JSON.stringify({ kind: 'ready', revision: 4 }) });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(received.length, 4);
+  assert.equal(received[3]!.hash, 'hash-4');
+
   // dispose() closes EventSource and removes all listeners without leaks.
   runtime.dispose();
   assert.equal(geoDisposes, 2);
   assert.equal(sources[0]!.closed, true);
+  assert.equal(sources[0]!.listeners.get('open')?.size ?? 0, 0);
   assert.equal(sources[0]!.listeners.get('message')?.size ?? 0, 0);
   assert.equal(sources[0]!.listeners.get('error')?.size ?? 0, 0);
   assert.equal(await handle.refresh(), null);

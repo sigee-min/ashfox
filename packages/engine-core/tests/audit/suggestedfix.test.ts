@@ -413,6 +413,7 @@ model main {
     bind bone root to skeleton.root;
     geometry {
       bone root {
+        cube decoy_slab { origin = (-6u, 4u, -1u); size = (2u, 2u, 2u); surface = skin.b2; }
         cube main_box { origin = (-4u, 3u, -4u); size = (8u, 8u, 8u); surface = skin.b1; }
         cube inner_buried { origin = (-1u, 5u, -1u); size = (2u, 2u, 2u); surface = skin.b2; }
         cube floating_bit { origin = (8u, 5u, -1u); size = (2u, 2u, 2u); surface = skin.b3; }
@@ -423,20 +424,18 @@ model main {
   skeleton = S;
   use Body as b { skeleton = R; skin = s; }
 }`);
-  const groundGate = ungroundedFloatBuried.hardGates.find((g) => g.id === 'ground_contact')!;
+  const gate = (id: string) => ungroundedFloatBuried.hardGates.find((g) => g.id === id)!;
+  const groundGate = gate('ground_contact');
   assert.equal(groundGate.passed, false);
   assert.deepEqual(assertSuggestedFixShape(groundGate.suggestedFix).delta, [0, -3, 0]);
-  const floatGate = ungroundedFloatBuried.hardGates.find(
-    (g) => g.id === 'no_disconnected_floating_parts',
-  )!;
+  const floatGate = gate('no_disconnected_floating_parts');
   assert.equal(floatGate.passed, false);
   assert.deepEqual(assertSuggestedFixShape(floatGate.suggestedFix).delta, [-4, 0, 0]);
-  const buriedGate = ungroundedFloatBuried.hardGates.find(
-    (g) => g.id === 'no_buried_hidden_cubes',
-  )!;
+  const buriedGate = gate('no_buried_hidden_cubes');
   assert.equal(buriedGate.passed, false);
-  assert.ok((assertSuggestedFixShape(buriedGate.suggestedFix).delta?.[1] ?? 0) > 0);
-
+  const buriedFix = assertSuggestedFixShape(buriedGate.suggestedFix);
+  assert.equal(buriedFix.delta?.[1], 6.1);
+  assert.match(buriedFix.hint, /main_box/);
   const gripBad = compileModel(`ashfox 1
 model main {
   socket contract GripSocket {}

@@ -7,7 +7,7 @@ import type { AuditObb, AuditSceneGeometry } from './geometry';
 import type { AuditRasterStats } from './rasterStats';
 import { closestPointOnObb, findOverhangingExpressionDetails, pointDistanceToObb } from './anatomy';
 import { evaluateJointIntegrityGate } from './jointIntegrity';
-import { findBuriedCubes, findFloatingComponents } from './silhouette';
+import { findBuriedCubes, findEnclosingOpaqueSolid, findFloatingComponents } from './silhouette';
 import { evaluateFpsRigGates } from './fpsRig';
 import { evaluateVehicleCabinGates } from './vehicleCabin';
 import { evaluateHandheldGripGate } from './weaponGrip';
@@ -296,9 +296,7 @@ const buildBuriedSuggestedFix = (
   const buriedId = buried[0];
   if (!buriedId) return undefined;
   const inner = obbs.find((o) => o.nodeId === buriedId);
-  const outer = inner
-    ? obbs.find((o) => o.nodeId !== buriedId && o.opaque && o.volume >= inner.volume)
-    : undefined;
+  const outer = inner ? findEnclosingOpaqueSolid(inner, obbs) : undefined;
   if (!inner || !outer) {
     return {
       target: buriedId,
