@@ -57,14 +57,25 @@ const isStaticPropGlb = (
   return !(gltf.skins?.length ?? 0) && !(gltf.animations?.length ?? 0);
 };
 
+const addPrimMat = (
+  map: Map<number, GlbPrimitive[]>,
+  matIdx: number | undefined,
+  prim: GlbPrimitive,
+): void => {
+  if (matIdx === undefined) return;
+  const list = map.get(matIdx) ?? [];
+  if (!list.includes(prim)) list.push(prim);
+  map.set(matIdx, list);
+};
+
 const groupPrimitivesByMaterial = (gltf: GlbJson): Map<number, GlbPrimitive[]> => {
   const map = new Map<number, GlbPrimitive[]>();
   for (const mesh of gltf.meshes ?? []) {
     for (const prim of mesh.primitives) {
-      if (prim.material === undefined) continue;
-      const list = map.get(prim.material) ?? [];
-      list.push(prim);
-      map.set(prim.material, list);
+      addPrimMat(map, prim.material, prim);
+      for (const mapping of prim.extensions?.KHR_materials_variants?.mappings ?? []) {
+        addPrimMat(map, mapping.material, prim);
+      }
     }
   }
   return map;

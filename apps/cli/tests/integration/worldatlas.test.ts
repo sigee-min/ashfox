@@ -52,6 +52,7 @@ const makeGlb = (
     auxFilter?: 9728 | 9729;
     ushortUv?: boolean;
     variantNext?: boolean;
+    variantMat?: number;
     variantOnly?: boolean;
     sparse?: boolean;
     sharePrevUv?: boolean;
@@ -190,13 +191,15 @@ const makeGlb = (
       }),
       accessors.length - 1);
     if (!m.variantOnly) {
-      const primExts = m.variantNext
-        ? {
-            extensions: {
-              KHR_materials_variants: { mappings: [{ material: matIdx + 1, variants: [0] }] },
-            },
-          }
-        : {};
+      const varTarget = m.variantMat ?? (m.variantNext ? matIdx + 1 : undefined);
+      const primExts =
+        varTarget !== undefined
+          ? {
+              extensions: {
+                KHR_materials_variants: { mappings: [{ material: varTarget, variants: [0] }] },
+              },
+            }
+          : {};
       primitives.push({
         attributes: {
           POSITION: posAcc,
@@ -219,7 +222,7 @@ const makeGlb = (
   let hasVariants = false;
   materials.forEach((m) => {
     if (m.clearcoatPng) extUsed.add('KHR_materials_clearcoat');
-    if (m.variantNext) {
+    if (m.variantNext || m.variantMat !== undefined) {
       extUsed.add('KHR_materials_variants');
       hasVariants = true;
     }
@@ -375,6 +378,10 @@ const main = async () => {
     ]),
     makeGlb([{ basePng: texA, uvs: [0, 0, 0, 0, 0, 0, 0, 0], sparse: true }]),
     makeGlb([{ basePng: texA, normalPng: nrmA, uvs: unitUvs, filter: 9728, auxFilter: 9729 }]),
+    makeGlb([
+      { basePng: texA, uvs: unitUvs },
+      { basePng: texB, uvs: unitUvs, variantMat: 0 },
+    ]),
     propB,
   ]);
   assert.ok(
