@@ -1,6 +1,6 @@
 import { readPlayback } from '../../bundle/audio';
 import { BuildFailure } from '../../bundle/contract';
-import type { GameAssetManifest } from './contract';
+import { STREAM_MIN_SECONDS, type GameAssetManifest } from './contract';
 import { safeRelative } from '../../shared/path';
 import { hasExactContractKeys, isClosedContractRecord } from '@ashfox/internal-contracts';
 
@@ -199,7 +199,29 @@ const BASE_VARIANT_KEYS = [
   'channels',
   'frames',
   'playback',
+  'stream',
 ] as const;
+
+/** Single authority for the memory/streaming split of game-pack sound variants. */
+export const isStreamedVariant = (
+  playbackKind: string,
+  frames: number,
+  sampleRate: number,
+): boolean => playbackKind === 'loop' || frames >= STREAM_MIN_SECONDS * sampleRate;
+
+/** Validate stream/codec delivery fields and return the variant's effective codec. */
+const readVariantDelivery = (
+  v: Readonly<Record<string, unknown>>,
+  playbackKind: string,
+  codec: string,
+): string => {
+  if (v.stream !== isStreamedVariant(playbackKind, v.frames as number, 48000))
+    fail('Invalid sound variant stream flag');
+  if (!('codec' in v)) return codec;
+  if (v.codec !== 'ogg' || codec !== 'wav' || v.stream !== true)
+    fail('Invalid sound variant codec override');
+  return 'ogg';
+};
 
 const validateLoopFields = (
   v: Readonly<Record<string, unknown>>,
@@ -226,14 +248,13 @@ const validateSoundVariant = (
   reference: (path: unknown, extension: string) => void,
   fileBytes: ReadonlyMap<string, number>,
 ): void => {
-  const hasLoopFields =
-    typeof rawVariant === 'object' &&
-    rawVariant !== null &&
-    ('loopStartSample' in rawVariant || 'loopEndSample' in rawVariant);
-  const v = record(
-    rawVariant,
-    hasLoopFields ? [...BASE_VARIANT_KEYS, 'loopStartSample', 'loopEndSample'] : BASE_VARIANT_KEYS,
-  );
+  const raw = isClosedContractRecord(rawVariant) ? rawVariant : {};
+  const hasLoopFields = 'loopStartSample' in raw || 'loopEndSample' in raw;
+  const v = record(rawVariant, [
+    ...BASE_VARIANT_KEYS,
+    ...(hasLoopFields ? ['loopStartSample', 'loopEndSample'] : []),
+    ...('codec' in raw ? ['codec'] : []),
+  ]);
   if (
     typeof v.id !== 'string' ||
     !v.id ||
@@ -249,15 +270,17 @@ const validateSoundVariant = (
   ) {
     fail('Invalid sound variant');
   }
-  validateLoopFields(v, readPlayback(v.playback, v.frames as number), hasLoopFields);
-  if (codec === 'wav') {
+  const playback = readPlayback(v.playback, v.frames as number);
+  validateLoopFields(v, playback, hasLoopFields);
+  const effectiveCodec = readVariantDelivery(v, playback.kind, codec);
+  if (effectiveCodec === 'wav') {
     const byteLength = typeof v.file === 'string' ? fileBytes.get(v.file) : undefined;
     if (byteLength !== 44 + (v.frames as number) * 2 * (v.channels as number)) {
       fail('WAV frame count mismatch');
     }
   }
   variants.add(v.id as string);
-  reference(v.file, '.' + codec);
+  reference(v.file, '.' + effectiveCodec);
 };
 
 const validateSoundAsset = (

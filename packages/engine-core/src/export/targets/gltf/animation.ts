@@ -11,7 +11,8 @@ import {
 import { assertProjectAnimationsExportable } from '../../../animation/capability';
 import { assertValidatedExportTargetDocument } from '../../pipeline/validate';
 import { GltfBinaryWriter } from './binary';
-import { optimizeGltfAnimationSamples } from './samples';
+import { isRestStatic } from './animDecimate';
+import { optimizeGltfAnimationSamples, type GltfAnimationSamples } from './samples';
 import type { GltfAnimation } from './contract';
 
 interface SampledChannel {
@@ -206,51 +207,90 @@ const compileBakedRotationSamples = (
   };
 };
 
-const appendGltfAnimationChannel = (
-  animation: GltfAnimation,
-  clip: AnimationClip,
+interface ClipContext {
+  readonly options: GltfAnimationCompileOptions;
+  readonly caches: AccessorCaches;
+  /** Scale the emitted glTF node carries at rest (the scene emits `transform.scale`). */
+  readonly nodeScaleById: ReadonlyMap<string, readonly number[]>;
+}
+
+interface PreparedChannel {
+  readonly channel: TransformChannel;
+  readonly node: number;
+  readonly samples: GltfAnimationSamples;
+}
+
+const channelSamples = (
   channel: TransformChannel,
+  clip: AnimationClip,
   options: GltfAnimationCompileOptions,
-  caches: AccessorCaches,
-): void => {
-  if (channel.keys.length === 0) return;
+): GltfAnimationSamples => {
+  const hasNativeQuats =
+    channel.property === 'rotation' && channel.keys.every((k) => k.quaternion !== undefined);
+  if (hasNativeQuats) {
+    return compileBakedRotationSamples(channel, clip, restValueForChannel(channel, options));
+  }
+  const sampled = sampleChannel(channel, clip, options);
+  const compiled = compileValues(channel, sampled.values);
+  return {
+    times: sampled.times,
+    values: compiled.values,
+    componentCount: compiled.componentCount,
+    interpolation: sampled.interpolation,
+  };
+};
+
+const prepareChannel = (
+  channel: TransformChannel,
+  clip: AnimationClip,
+  options: GltfAnimationCompileOptions,
+): PreparedChannel | null => {
+  if (channel.keys.length === 0) return null;
   const node = options.nodeIndexById.get(channel.targetNodeId);
   if (node === undefined) {
     throw new Error(
       `Validated glTF animation target "${channel.targetNodeId}" is missing from the emitted scene.`,
     );
   }
-  const hasNativeQuats =
-    channel.property === 'rotation' && channel.keys.every((k) => k.quaternion !== undefined);
-  let interpolation: 'LINEAR' | 'STEP';
-  let optimized: ReturnType<typeof optimizeGltfAnimationSamples>;
-  if (hasNativeQuats) {
-    const restEuler = restValueForChannel(channel, options);
-    const nativeSamples = compileBakedRotationSamples(channel, clip, restEuler);
-    interpolation = nativeSamples.interpolation;
-    optimized = optimizeGltfAnimationSamples(channel, nativeSamples);
-  } else {
-    const sampled = sampleChannel(channel, clip, options);
-    const compiled = compileValues(channel, sampled.values);
-    interpolation = sampled.interpolation;
-    optimized = optimizeGltfAnimationSamples(channel, {
-      times: sampled.times,
-      values: compiled.values,
-      componentCount: compiled.componentCount,
-      interpolation: sampled.interpolation,
-    });
+  return { channel, node, samples: channelSamples(channel, clip, options) };
+};
+
+/** Rest value the emitted glTF node already holds, in the channel's output space. */
+const emittedRestValue = (
+  channel: TransformChannel,
+  context: ClipContext,
+): readonly number[] | undefined => {
+  if (channel.property === 'rotation') {
+    return quaternionFromEuler(restValueForChannel(channel, context.options));
   }
-  const input = resolveCachedAccessor(caches.times, options.writer, optimized.times, 1, true);
+  if (channel.property === 'position') return restValueForChannel(channel, context.options);
+  return context.nodeScaleById.get(channel.targetNodeId);
+};
+
+const isPrunableChannel = (prepared: PreparedChannel, context: ClipContext): boolean => {
+  const rest = emittedRestValue(prepared.channel, context);
+  return rest !== undefined && isRestStatic(prepared.channel.property, prepared.samples, rest);
+};
+
+const appendGltfAnimationChannel = (
+  animation: GltfAnimation,
+  prepared: PreparedChannel,
+  context: ClipContext,
+): void => {
+  const { channel, node } = prepared;
+  const { writer } = context.options;
+  const optimized = optimizeGltfAnimationSamples(channel, prepared.samples);
+  const input = resolveCachedAccessor(context.caches.times, writer, optimized.times, 1, true);
   const output = resolveCachedAccessor(
-    caches.outputs,
-    options.writer,
+    context.caches.outputs,
+    writer,
     optimized.values,
     optimized.componentCount,
     false,
     channel.property === 'rotation' ? 'normalized-short' : 'float',
   );
   const sampler = animation.samplers.length;
-  animation.samplers.push({ input, output, interpolation });
+  animation.samplers.push({ input, output, interpolation: optimized.interpolation });
   animation.channels.push({
     sampler,
     target: {
@@ -260,11 +300,20 @@ const appendGltfAnimationChannel = (
   });
 };
 
-const compileGltfClip = (
-  clip: AnimationClip,
-  options: GltfAnimationCompileOptions,
-  caches: AccessorCaches,
-): GltfAnimation | null => {
+/**
+ * Channels that hold the node's rest value for the whole clip are dropped. When every
+ * channel of a clip is static, the first one is still emitted so the clip, its cues and
+ * its playback span stay present for consumers.
+ */
+const emittedChannels = (
+  prepared: readonly PreparedChannel[],
+  context: ClipContext,
+): readonly PreparedChannel[] => {
+  const animated = prepared.filter((entry) => !isPrunableChannel(entry, context));
+  return animated.length > 0 ? animated : prepared.slice(0, 1);
+};
+
+const compileGltfClip = (clip: AnimationClip, context: ClipContext): GltfAnimation | null => {
   const animation: GltfAnimation = {
     name: clip.name,
     samplers: [],
@@ -279,11 +328,18 @@ const compileGltfClip = (
   const orderedChannels = Object.values(clip.channels).sort((left, right) =>
     compareText(left.id, right.id),
   );
-  for (const channel of orderedChannels) {
-    appendGltfAnimationChannel(animation, clip, channel, options, caches);
+  const prepared = orderedChannels.flatMap((channel) => {
+    const entry = prepareChannel(channel, clip, context.options);
+    return entry === null ? [] : [entry];
+  });
+  for (const entry of emittedChannels(prepared, context)) {
+    appendGltfAnimationChannel(animation, entry, context);
   }
   return animation.channels.length > 0 ? animation : null;
 };
+
+const emittedNodeScales = (document: ProjectDocument): ReadonlyMap<string, readonly number[]> =>
+  new Map(Object.values(document.scene.nodes).map((node) => [node.id, [...node.transform.scale]]));
 
 export const compileGltfAnimations = (
   document: ProjectDocument,
@@ -291,16 +347,17 @@ export const compileGltfAnimations = (
 ): GltfAnimation[] => {
   assertValidatedExportTargetDocument(document as ExportAdaptedDocument, ['glb', 'gltf']);
   assertProjectAnimationsExportable(document, 'gltf.2');
-  const caches: AccessorCaches = {
-    times: new Map(),
-    outputs: new Map(),
+  const context: ClipContext = {
+    options,
+    caches: { times: new Map(), outputs: new Map() },
+    nodeScaleById: emittedNodeScales(document),
   };
   const animations: GltfAnimation[] = [];
   const orderedClips = Object.values(document.animations).sort((left, right) =>
     compareText(left.id, right.id),
   );
   for (const clip of orderedClips) {
-    const compiled = compileGltfClip(clip, options, caches);
+    const compiled = compileGltfClip(clip, context);
     if (compiled !== null) animations.push(compiled);
   }
   return animations;

@@ -7,6 +7,7 @@ import {
   computeVertexLayout,
   hasUint32Index,
   mapNormalizedShort,
+  quantizeWeightBytes,
   type VertexLayout,
 } from './vertexLayout';
 
@@ -79,6 +80,9 @@ const writeVertexUv = (
   }
 };
 
+/** Rigid skinning binds each vertex fully to one joint: (255, 0, 0, 0) sums to 255. */
+const RIGID_WEIGHT_BYTES = quantizeWeightBytes([1, 0, 0, 0]);
+
 const writeVertexSkin = (
   view: DataView,
   base: number,
@@ -93,7 +97,7 @@ const writeVertexSkin = (
     } else {
       view.setUint8(base + layout.jointOffset + component, joint);
     }
-    view.setUint8(base + layout.weightOffset + component, component === 0 ? 255 : 0);
+    view.setUint8(base + layout.weightOffset + component, RIGID_WEIGHT_BYTES[component]!);
   }
 };
 

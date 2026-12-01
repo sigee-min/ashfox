@@ -136,13 +136,23 @@ if (compiled.ok) {
     assert.ok(
       animChannels.some((c) => c.target.path === 'scale' && c.target.node === elNode.children[1]),
     );
-    const hasEdgeColor = (
-      gltf.materials as Array<{ pbrMetallicRoughness?: { baseColorFactor?: number[] } }>
-    ).some((m) => {
-      const f = m.pbrMetallicRoughness?.baseColorFactor;
-      return f !== undefined && f[0]! > 0.65 && f[1]! < 0.25 && f[2]! < 0.1;
-    });
-    assert.ok(hasEdgeColor, 'expected burst GLB to emit late-life edge palette color material');
+    const skinNode = (
+      gltf.nodes as Array<{ mesh?: number; skin?: number; extras?: { ashfoxKind?: string } }>
+    ).find((n) => n.extras?.ashfoxKind === 'vfx_burst_skin');
+    assert.ok(skinNode?.skin !== undefined, 'expected burst to emit a skinned chunk node');
+    const colorAcc = gltf.accessors[gltf.meshes[skinNode!.mesh!].primitives[0].attributes.COLOR_0];
+    const colorView = gltf.bufferViews[colorAcc.bufferView];
+    const binStart = 20 + jsonLen + 8;
+    const colorBytes = product.glb.subarray(
+      binStart + (colorView.byteOffset ?? 0) + (colorAcc.byteOffset ?? 0),
+      binStart + (colorView.byteOffset ?? 0) + (colorAcc.byteOffset ?? 0) + colorAcc.count * 4,
+    );
+    let hasEdgeColor = false;
+    for (let i = 0; i < colorBytes.length; i += 4) {
+      const [r, g, b] = [colorBytes[i]! / 255, colorBytes[i + 1]! / 255, colorBytes[i + 2]! / 255];
+      if (r > 0.65 && g < 0.25 && b < 0.1) hasEdgeColor = true;
+    }
+    assert.ok(hasEdgeColor, 'expected burst GLB to emit late-life edge palette vertex color');
   }
 }
 

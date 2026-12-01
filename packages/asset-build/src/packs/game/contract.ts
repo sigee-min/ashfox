@@ -1,6 +1,8 @@
 import type { SoundProduct } from '@ashfox/audio-core';
 import type { ModelColliderSet, ModelDamageStateMeta } from '@ashfox/engine-core';
 import type { FileRecord } from '../../bundle/contract';
+/** Sound variants at or above this duration stream from storage instead of preloading. */
+export const STREAM_MIN_SECONDS = 6;
 interface RuntimeAssetBase {
   readonly id: string;
   readonly files: readonly FileRecord[];
@@ -51,6 +53,10 @@ export type RuntimeAsset = RuntimeAssetBase &
           readonly playback: SoundProduct['playback'];
           readonly loopStartSample?: number;
           readonly loopEndSample?: number;
+          /** Loops and long tracks stream; short one-shots preload into memory. */
+          readonly stream: boolean;
+          /** Present only when a streamed variant was transcoded away from the pack codec. */
+          readonly codec?: 'ogg';
         }>[];
       }>
   );

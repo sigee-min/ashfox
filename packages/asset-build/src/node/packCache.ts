@@ -27,8 +27,10 @@ const packInputRefs = (pack: DirectoryPack): readonly string[] => {
   return [...new Set(pack.assets.map((asset) => asset.source))].sort(compareText);
 };
 
-const packUsesVorbis = (pack: DirectoryPack): boolean =>
-  pack.format === 'minecraft_java' ? pack.sounds.length > 0 : pack.audio === 'ogg';
+const packUsesVorbis = (pack: DirectoryPack, allowWavTranscode: boolean): boolean =>
+  pack.format === 'minecraft_java'
+    ? pack.sounds.length > 0
+    : pack.audio === 'ogg' || allowWavTranscode;
 
 const packCacheKey = (
   pack: DirectoryPack,
@@ -59,9 +61,10 @@ export const compileNodePackWithCache = async (
   artifacts: readonly Artifact[],
   cache: DiskCacheContext,
   getEncoder: () => Promise<PackEncoder>,
+  allowWavTranscode = false,
 ): Promise<readonly PackArtifactWithHash[]> => {
   const assetsById = new Map(assets.map((a) => [a.id, a]));
-  const usesVorbis = packUsesVorbis(pack);
+  const usesVorbis = packUsesVorbis(pack, allowWavTranscode);
   const key = packCacheKey(pack, assetsById, usesVorbis, cache);
   const cached = readCacheBinary<CachedPackMeta>(cache, key);
   if (cached && cached.meta.files.length === cached.blobs.length) {

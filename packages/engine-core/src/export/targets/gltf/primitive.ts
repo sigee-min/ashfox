@@ -2,12 +2,54 @@ import { align4 } from '@ashfox/internal-contracts';
 import type { GltfBinaryWriter } from './binary';
 import type { GltfAccessor, GltfBufferView, GltfDocument, GltfPrimitive } from './contract';
 import { computeOrthogonalTangents } from './tangent';
+import { optimizeVertexCache, remapVertexAttribute } from './vertexCache';
 import {
   computeUvTransform,
   normalizePositionsWithBounds,
   type PositionBounds,
   type UvTransform,
 } from './vertexLayout';
+
+interface PrimitiveStreams {
+  readonly positions: ArrayLike<number>;
+  readonly normals: ArrayLike<number>;
+  readonly uvs: ArrayLike<number> | undefined;
+  readonly joints: ArrayLike<number> | undefined;
+  readonly colors: ArrayLike<number> | undefined;
+  readonly tangents: ArrayLike<number> | undefined;
+  readonly indices: ArrayLike<number>;
+}
+
+const remapOptional = (
+  values: ArrayLike<number> | undefined,
+  vertexCount: number,
+  remap: Uint32Array,
+): number[] | undefined =>
+  values === undefined
+    ? undefined
+    : remapVertexAttribute(values, values.length / vertexCount, remap);
+
+/**
+ * Orders every emitted triangle list for the post-transform vertex cache and vertex
+ * fetch. Portable output (and any stream the library reorder in `meshopt.ts` skips) relies
+ * on this; every vertex stream is permuted with the same remap and the triangle set is
+ * unchanged.
+ */
+const cacheOrderedStreams = (streams: PrimitiveStreams): PrimitiveStreams => {
+  const vertexCount = streams.positions.length / 3;
+  const order = optimizeVertexCache(streams.indices, vertexCount);
+  const remap = order.remap;
+  if (remap === null) return { ...streams, indices: order.indices };
+  return {
+    positions: remapVertexAttribute(streams.positions, 3, remap),
+    normals: remapVertexAttribute(streams.normals, 3, remap),
+    uvs: remapOptional(streams.uvs, vertexCount, remap),
+    joints: remapOptional(streams.joints, vertexCount, remap),
+    colors: remapOptional(streams.colors, vertexCount, remap),
+    tangents: remapOptional(streams.tangents, vertexCount, remap),
+    indices: order.indices,
+  };
+};
 
 export const compileGltfPrimitive = (
   writer: GltfBinaryWriter,
@@ -20,13 +62,22 @@ export const compileGltfPrimitive = (
   colors?: ArrayLike<number>,
   tangents?: ArrayLike<number>,
 ): GltfPrimitive => {
-  const attributes = writer.addInterleavedVertexAccessors(
+  const streams = cacheOrderedStreams({
     positions,
     normals,
     uvs,
     joints,
     colors,
     tangents,
+    indices,
+  });
+  const attributes = writer.addInterleavedVertexAccessors(
+    streams.positions,
+    streams.normals,
+    streams.uvs,
+    streams.joints,
+    streams.colors,
+    streams.tangents,
   );
   return {
     attributes: {
@@ -42,7 +93,7 @@ export const compileGltfPrimitive = (
             WEIGHTS_0: attributes.weights,
           }),
     },
-    indices: writer.addIndexAccessor(indices),
+    indices: writer.addIndexAccessor(streams.indices),
     ...(material === undefined ? {} : { material }),
     mode: 4,
   };

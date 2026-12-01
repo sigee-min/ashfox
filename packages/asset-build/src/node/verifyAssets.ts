@@ -93,6 +93,22 @@ const verifySoundCoverage = (
   }
 };
 
+const verifyGameSoundAssets = (
+  directory: string,
+  root: string,
+  assets: ReturnType<typeof readGameAssetManifest>['assets'],
+  cache: Map<string, Buffer>,
+): void => {
+  for (const sound of assets) {
+    if (sound.kind !== 'sound') continue;
+    for (const variant of sound.variants) {
+      const bytes = readCachedBytes(contained(directory, root + variant.file), cache);
+      if ((variant.codec ?? sound.codec) === 'ogg') verifyOggStream(bytes);
+      else verifyPcm(bytes, variant.frames, variant.channels === 2 ? 2 : 1);
+    }
+  }
+};
+
 const verifyGameManifestAssets = (
   directory: string,
   root: string,
@@ -113,17 +129,19 @@ const verifyGameManifestAssets = (
     .filter((f) => f.path.startsWith(root) && f.path !== root + manifestFile)
     .sort((a, b) => compareText(a.path, b.path));
   if (!sameFileRecords(references, actual)) fail('Game manifest lineage mismatch');
-  for (const sound of manifest.assets) {
-    if (sound.kind !== 'sound' || sound.codec !== 'wav') continue;
-    for (const variant of sound.variants) {
-      const ch = variant.channels === 2 ? 2 : 1;
-      verifyPcm(
-        readCachedBytes(contained(directory, root + variant.file), cache),
-        variant.frames,
-        ch,
-      );
-    }
-  }
+  verifyGameSoundAssets(directory, root, manifest.assets, cache);
+};
+
+/** Encoded variants must start with an Ogg page capture pattern. */
+export const verifyOggStream = (bytes: Uint8Array): void => {
+  if (
+    bytes.length < 4 ||
+    bytes[0] !== 0x4f ||
+    bytes[1] !== 0x67 ||
+    bytes[2] !== 0x67 ||
+    bytes[3] !== 0x53
+  )
+    fail('OGG variant missing OggS capture pattern');
 };
 
 const verifyPackCoverage = (

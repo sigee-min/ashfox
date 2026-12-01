@@ -24,6 +24,10 @@ export interface SdkManifestSoundVariant {
   };
   readonly loopStartSample?: number;
   readonly loopEndSample?: number;
+  /** True for long ambient/loop tracks that should stream instead of preloading. */
+  readonly stream?: boolean;
+  /** Variant-level codec override (e.g. streamed variants transcoded inside a wav pack). */
+  readonly codec?: 'wav' | 'ogg';
 }
 
 export interface SdkManifestAsset {

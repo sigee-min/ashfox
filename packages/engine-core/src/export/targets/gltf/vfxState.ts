@@ -10,6 +10,7 @@ import type {
   GltfMesh,
   GltfNode,
   GltfSampler,
+  GltfSkin,
 } from './contract';
 import { createUnlitMaterial } from './material';
 
@@ -23,6 +24,7 @@ export interface VfxGlbState {
   readonly images: GltfImage[];
   readonly samplers: GltfSampler[];
   readonly materials: GltfMaterial[];
+  readonly skins: GltfSkin[];
   readonly animations: GltfAnimation[];
   readonly floatCache: Map<string, number>;
 }
@@ -35,6 +37,7 @@ export const createVfxGlbState = (): VfxGlbState => ({
   images: [],
   samplers: [],
   materials: [],
+  skins: [],
   animations: [],
   floatCache: new Map(),
 });
@@ -128,6 +131,34 @@ export const addAnimatedChannel = (
   anim.channels.push({ sampler, target: { node, path } });
 };
 
+export const addUnsignedByteVec4Accessor = (
+  writer: GltfBinaryWriter,
+  values: ArrayLike<number>,
+  normalized: boolean,
+): number => {
+  if (values.length % 4 !== 0) {
+    throw new Error('glTF UNSIGNED_BYTE vertex values must be VEC4 tuples.');
+  }
+  const bytes = new Uint8Array(values.length);
+  for (let index = 0; index < values.length; index += 1) {
+    const value = values[index]!;
+    if (!Number.isInteger(value) || value < 0 || value > 255) {
+      throw new Error('glTF UNSIGNED_BYTE vertex values must be integers in 0..255.');
+    }
+    bytes[index] = value;
+  }
+  const bufferView = writer.addBufferView(bytes);
+  writer.state.bufferViews[bufferView]!.target = 34962;
+  writer.state.accessors.push({
+    bufferView,
+    componentType: 5121,
+    ...(normalized ? { normalized: true } : {}),
+    count: values.length / 4,
+    type: 'VEC4',
+  });
+  return writer.state.accessors.length - 1;
+};
+
 export const addStaticElementMesh = (
   state: VfxGlbState,
   name: string,
@@ -136,6 +167,7 @@ export const addStaticElementMesh = (
   uvAcc: number | undefined,
   indices: number,
   matIndex: number,
+  colorAcc?: number,
 ): number => {
   const meshIndex = state.meshes.length;
   state.meshes.push({
@@ -146,6 +178,7 @@ export const addStaticElementMesh = (
           POSITION: posAcc,
           NORMAL: normAcc,
           ...(uvAcc !== undefined ? { TEXCOORD_0: uvAcc } : {}),
+          ...(colorAcc !== undefined ? { COLOR_0: colorAcc } : {}),
         },
         indices,
         material: matIndex,
