@@ -346,10 +346,10 @@ const groundContactGate = (scene: AuditSceneGeometry, grounded: boolean): AuditG
       ? {}
       : {
           suggestedFix: {
-            target: 'root',
-            field: 'parent_origin',
+            target: 'geometry',
+            field: 'origin',
             delta: [0, groundDy, 0],
-            hint: `Shift root/base geometry by (0u, ${groundDy}u, 0u) so minY rests at 0u.`,
+            hint: `Shift authored geometry origins by (0u, ${groundDy}u, 0u) so minY rests at 0u.`,
           },
         }),
   };

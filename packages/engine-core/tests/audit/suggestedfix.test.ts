@@ -37,28 +37,8 @@ const loadStdLibs = (
 const virtualLibs = loadStdLibs();
 
 const compileModel = (source: string) => {
-  const cfg = JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 2,
-    name: 'suggested-fix-test',
-    packages: [
-      {
-        name: 'suggested-fix-test',
-        root: 'assets/models',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          dependencies: [],
-          entries: [{ name: 'main', path: 'main.ashfox' }],
-          modules: [],
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/build' },
-    exports: [],
-  });
+  const cfg =
+    '{"format":"ashfox-workspace","version":2,"name":"suggested-fix-test","packages":[{"name":"suggested-fix-test","root":"assets/models","manifest":{"format":"ashfox-package","version":1,"dependencies":[],"entries":[{"name":"main","path":"main.ashfox"}],"modules":[]}}],"include":["assets/**/*.ashfox"],"ignore":[],"build":{"directory":"dist/build"},"exports":[]}';
   const res = compileDirectoryWorkspace(
     cfg,
     [{ path: 'assets/models/main.ashfox', source }],
@@ -71,13 +51,7 @@ const compileModel = (source: string) => {
 };
 
 const assertSuggestedFixShape = (fix: AuditSuggestedFix | undefined): AuditSuggestedFix => {
-  assert.ok(fix, 'Expected suggestedFix to be populated');
-  assert.equal(typeof fix.target, 'string');
-  assert.ok(fix.target.length > 0);
-  assert.equal(typeof fix.field, 'string');
-  assert.ok(fix.field.length > 0);
-  assert.equal(typeof fix.hint, 'string');
-  assert.ok(fix.hint.length > 0);
+  assert.ok(fix && fix.target.length > 0 && fix.field.length > 0 && fix.hint.length > 0);
   if (fix.delta !== undefined) {
     assert.equal(fix.delta.length, 3);
     for (const v of fix.delta) assert.equal(typeof v, 'number');
@@ -387,7 +361,7 @@ const testWatertightSuggestedFixes = (): void => {
 };
 
 const testHardGatesAndWeaponGripFixes = (): void => {
-  const ungroundedFloatBuried = compileModel(`ashfox 1
+  const ungroundedSrc = `ashfox 1
 model main {
   rig contract R { joint root { parent = none; role = root; channels = rotation; } }
   skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
@@ -423,11 +397,23 @@ model main {
   settings { density = 16; forward = north; profile = prop; }
   skeleton = S;
   use Body as b { skeleton = R; skin = s; }
-}`);
+}`;
+  const ungroundedFloatBuried = compileModel(ungroundedSrc);
   const gate = (id: string) => ungroundedFloatBuried.hardGates.find((g) => g.id === id)!;
   const groundGate = gate('ground_contact');
   assert.equal(groundGate.passed, false);
-  assert.deepEqual(assertSuggestedFixShape(groundGate.suggestedFix).delta, [0, -3, 0]);
+  const groundFix = assertSuggestedFixShape(groundGate.suggestedFix);
+  assert.equal(groundFix.target, 'geometry');
+  assert.equal(groundFix.field, 'origin');
+  assert.deepEqual(groundFix.delta, [0, -3, 0]);
+  const groundedSrc = ungroundedSrc.replace(
+    /origin = \(([^,]+), ([^u]+)u,/g,
+    (_, x: string, y: string) => `origin = (${x}, ${Number(y) + groundFix.delta![1]}u,`,
+  );
+  assert.equal(
+    compileModel(groundedSrc).hardGates.find((g) => g.id === 'ground_contact')?.passed,
+    true,
+  );
   const floatGate = gate('no_disconnected_floating_parts');
   assert.equal(floatGate.passed, false);
   assert.deepEqual(assertSuggestedFixShape(floatGate.suggestedFix).delta, [-4, 0, 0]);

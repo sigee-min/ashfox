@@ -279,6 +279,43 @@ const run = async (): Promise<void> => {
   assert.equal(sources[0]!.listeners.get('error')?.size ?? 0, 0);
   assert.equal(await handle.refresh(), null);
   assert.throws(() => runtime.enableHotReload({ EventSourceCtor: FakeEventSource }), /disposed/);
+
+  // Deferred load invalidated while in-flight must not reclaim template before pending spawn retains it.
+  let deferredDisposes = 0;
+  let releaseLoad!: (gltf: { scene: THREE.Group; animations: THREE.AnimationClip[] }) => void;
+  const deferredRuntime = sdk.createAshfoxRuntime({
+    scene: new THREE.Scene(),
+    manifestUrl: 'http://127.0.0.1:4173/dist/game/assets.json',
+    manifest: MANIFEST,
+    loader: {
+      loadAsync: () =>
+        new Promise((resolve) => {
+          releaseLoad = resolve;
+        }),
+    },
+    fetchFn,
+  });
+  const deferredHandle = deferredRuntime.enableHotReload({ EventSourceCtor: FakeEventSource });
+  const pendingActor = deferredRuntime.spawn('prop.lantern');
+  await new Promise((r) => setTimeout(r, 5));
+  sources[1]!.emit('message', { data: JSON.stringify({ ...ev1, hash: 'hash-inflight' }) });
+  const defGeo = new THREE.BoxGeometry();
+  const origDefDispose = defGeo.dispose.bind(defGeo);
+  defGeo.dispose = () => {
+    deferredDisposes += 1;
+    origDefDispose();
+  };
+  const defScene = new THREE.Group();
+  defScene.add(new THREE.Mesh(defGeo, new THREE.MeshStandardMaterial()));
+  releaseLoad({ scene: defScene, animations: [] });
+  const liveDeferred = await pendingActor;
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(deferredDisposes, 0);
+  liveDeferred.dispose();
+  assert.equal(deferredDisposes, 1);
+  deferredHandle.close();
+  deferredRuntime.dispose();
+
   console.log('ashfox SDK hot-reload Three.js runtime tests ok');
 };
 
