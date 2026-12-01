@@ -230,6 +230,11 @@ export const toDesignCheckVal = (value: number | string | boolean, unit = ''): D
   return /^#[0-9a-fA-F]{6}$/.test(value) ? { kind: 'color', value } : { kind: 'string', value };
 };
 
+export const designCheckValToParam = (
+  val: DesignCheckVal,
+): { readonly value: number | string | boolean; readonly unit?: string } =>
+  val.kind === 'number' && val.unit ? { value: val.value, unit: val.unit } : { value: val.value };
+
 export const evaluateDesignCheckValue = (
   designId: string,
   rawExpr: string,

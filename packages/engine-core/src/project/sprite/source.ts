@@ -23,7 +23,7 @@ import {
   isHookPassBare,
   parseAshfoxTop,
 } from '../program/syntax/blockLowering';
-import { extractExportedDesigns } from '../program/syntax/designExtract';
+import { extractExportedDesigns, lowerDesignValue } from '../program/syntax/designExtract';
 import type { SourceSpan } from '../source/contract';
 import { parseHooksSource } from '../../hooks/parse';
 import { collectUsedHookAliases } from '../../hooks/resolve';
@@ -385,7 +385,8 @@ const addExportedDesign = (members: ParsedMembers, decl: AshfoxNamedBlock): void
   for (const [designName, fields] of extracted) {
     const record: Record<string, unknown> = {};
     for (const [field, expr] of fields) {
-      record[field] = exprToValue(expr, members.file, false);
+      const val = lowerDesignValue(expr);
+      if (val !== undefined) record[field] = val;
     }
     members.designs[designName] = record;
   }

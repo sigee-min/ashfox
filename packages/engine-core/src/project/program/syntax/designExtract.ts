@@ -1,6 +1,7 @@
 import { freeze } from '../../../immutable';
 import type { SourceSpan } from '../../source/contract';
 import type { AshfoxExpr, AshfoxNamedBlock, AshfoxStatement, AshfoxUnit } from './blockAst';
+import { decodeUnitNumber } from './blockLowering';
 
 export type ExportedDesignMap = ReadonlyMap<string, ReadonlyMap<string, AshfoxExpr>>;
 
@@ -263,16 +264,53 @@ const collectDesignBlock = (
   return { fields: freeze(fields), checks };
 };
 
+const evalValueToExpr = (val: EvalValue, span: SourceSpan): AshfoxExpr => {
+  if (val.kind === 'bool') return { kind: 'boolean', value: val.value, span };
+  if (val.kind === 'string') return { kind: 'string', value: val.value, span };
+  if (val.kind === 'color') return { kind: 'color', value: val.value, span };
+  if (val.kind === 'tuple') {
+    return { kind: 'tuple', elements: val.items.map((item) => evalValueToExpr(item, span)), span };
+  }
+  return {
+    kind: 'number',
+    numerator: val.numerator,
+    denominator: val.denominator,
+    text: '',
+    unit: val.unit,
+    rawUnit: val.unit === 'plain' ? '' : val.unit,
+    span,
+  };
+};
+
+const resolveFieldsInDesigns = (
+  designs: Map<string, ReadonlyMap<string, AshfoxExpr>>,
+  cache: Map<string, EvalValue | null>,
+  active: Set<string>,
+): void => {
+  for (const [designName, fields] of designs) {
+    const resolved = new Map<string, AshfoxExpr>();
+    for (const [field, expr] of fields) {
+      if (expr.kind === 'path' || expr.kind === 'unary' || expr.kind === 'binary') {
+        const val = evalDesignExpr(expr, designName, designs, cache, active);
+        resolved.set(field, val ? evalValueToExpr(val, expr.span) : expr);
+      } else {
+        resolved.set(field, expr);
+      }
+    }
+    designs.set(designName, freeze(resolved));
+  }
+};
+
 const verifyChecks = (
   out: ReadonlyMap<string, ReadonlyMap<string, AshfoxExpr>>,
   checksByDesign: readonly {
     readonly designName: string;
     readonly checks: readonly DesignCheck[];
   }[],
+  cache: Map<string, EvalValue | null>,
+  active: Set<string>,
   onFailure?: DesignCheckFailure,
 ): void => {
-  const cache = new Map<string, EvalValue | null>();
-  const active = new Set<string>();
   for (const { designName, checks } of checksByDesign) {
     for (const check of checks) {
       const res = evalDesignExpr(check.expr, designName, out, cache, active);
@@ -280,6 +318,53 @@ const verifyChecks = (
       if (onFailure) onFailure(designName, check.name, check.span);
       throw new Error(`asset.design-check: Design check "${designName}.${check.name}" failed.`);
     }
+  }
+};
+
+const lowerDesignNumber = (
+  expr: Extract<AshfoxExpr, { readonly kind: 'number' }>,
+  sign = 1,
+): number | undefined => {
+  const decoded = decodeUnitNumber(expr, 'any');
+  return decoded.ok ? decoded.value * sign : undefined;
+};
+
+const lowerDesignMap = (
+  entries: readonly { readonly key: string; readonly value: AshfoxExpr }[],
+  depth: number,
+): Record<string, unknown> => {
+  const out: Record<string, unknown> = {};
+  for (const entry of entries) {
+    const val = lowerDesignValue(entry.value, depth + 1);
+    if (val !== undefined) out[entry.key] = val;
+  }
+  return out;
+};
+
+/** Lowers an exported `design` AST value without imposing domain-specific unit errors. */
+export const lowerDesignValue = (expr: AshfoxExpr, depth = 0): unknown => {
+  if (depth > 16) return undefined;
+  switch (expr.kind) {
+    case 'number':
+      return lowerDesignNumber(expr);
+    case 'unary':
+      return expr.operand.kind === 'number'
+        ? lowerDesignNumber(expr.operand, expr.operator === '-' ? -1 : 1)
+        : undefined;
+    case 'string':
+    case 'color':
+    case 'boolean':
+    case 'path':
+      return expr.value;
+    case 'tuple':
+    case 'list': {
+      const items = expr.elements.map((elem) => lowerDesignValue(elem, depth + 1));
+      return items.some((item) => item === undefined) ? undefined : items;
+    }
+    case 'map':
+      return lowerDesignMap(expr.entries, depth);
+    default:
+      return undefined;
   }
 };
 
@@ -305,6 +390,9 @@ export const extractExportedDesigns = (
     out.set(stmt.declaration.name, fields);
     if (checks.length > 0) checksByDesign.push({ designName: stmt.declaration.name, checks });
   }
-  verifyChecks(out, checksByDesign, onFailure);
+  const cache = new Map<string, EvalValue | null>();
+  const active = new Set<string>();
+  verifyChecks(out, checksByDesign, cache, active, onFailure);
+  resolveFieldsInDesigns(out, cache, active);
   return freeze(out);
 };

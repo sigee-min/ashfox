@@ -78,6 +78,8 @@ module shared_theme {
     pitch: frequency = 420hz;
     edge: unit = 4u;
     voice_mat: string = "iron";
+    alias_mat: string = T.voice_mat;
+    double_dur: second = T.duration * 2;
     check valid_dur = T.duration > 200ms;
     check valid_edge = T.edge > 0u;
   }
@@ -88,6 +90,8 @@ assert.deepEqual(designMod.designs?.T?.duration, { value: 0.6, unit: 's' });
 assert.deepEqual(designMod.designs?.T?.mix, { value: 20, unit: '%' });
 assert.deepEqual(designMod.designs?.T?.pitch, { value: 420, unit: 'hz' });
 assert.deepEqual(designMod.designs?.T?.voice_mat, { value: 'iron' });
+assert.deepEqual(designMod.designs?.T?.alias_mat, { value: 'iron' });
+assert.deepEqual(designMod.designs?.T?.double_dur, { value: 1.2, unit: 's' });
 
 assert.throws(
   () =>

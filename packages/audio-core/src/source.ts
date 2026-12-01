@@ -13,6 +13,7 @@ import {
   type UnitDim,
 } from './sourceBlock';
 import {
+  designCheckValToParam,
   evaluateDesignCheckValue,
   evaluateSoundDesignCheck,
   toDesignCheckVal,
@@ -316,7 +317,10 @@ const parseSoundDesignDecl = (cursor: SoundCursor, draft: SoundUnitDraft): void 
     cursor.offset = valStart;
     const raw = readToSemicolon(cursor);
     const checkVal = evaluateDesignCheckValue(designId, raw, checkFields);
-    if (checkVal) checkFields[field] = checkVal;
+    if (checkVal) {
+      checkFields[field] = checkVal;
+      fields[field] = designCheckValToParam(checkVal);
+    }
   }
   cursor.take('}');
   for (const check of checks) {

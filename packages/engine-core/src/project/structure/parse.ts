@@ -21,7 +21,7 @@ import {
   isHookPassBare,
   parseAshfoxTop,
 } from '../program/syntax/blockLowering';
-import { extractExportedDesigns } from '../program/syntax/designExtract';
+import { extractExportedDesigns, lowerDesignValue } from '../program/syntax/designExtract';
 import {
   DEFAULT_DATA_VERSION,
   DEFAULT_STRUCTURE_DENSITY,
@@ -38,7 +38,7 @@ import {
   type StructureSourceUnit,
 } from './contract';
 import { evaluateScalarExpr } from './expr';
-import { exprToAttrValue, exprToNumber, exprToScalar, failAst } from './grammar';
+import { exprToNumber, exprToScalar, failAst } from './grammar';
 import { STRUCTURE_OP_KINDS, parseOpStatements, parseSingleOp } from './ops';
 import { formatBlockState, isValidMinecraftState, parseBlockState } from './state';
 
@@ -254,7 +254,7 @@ const addDesignDecl = (stmt: AshfoxNamedBlock, draft: StructureDraft): void => {
   for (const [designName, fields] of extracted) {
     const rec: Record<string, StructureParamValue> = {};
     for (const [k, expr] of fields) {
-      const val = exprToAttrValue(expr, draft.file);
+      const val = lowerDesignValue(expr);
       if (typeof val === 'number' || typeof val === 'boolean' || typeof val === 'string') {
         rec[k] = val;
       }
