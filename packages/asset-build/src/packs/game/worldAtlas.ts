@@ -128,28 +128,49 @@ const blitSlotAuxLayers = (
   }
 };
 
+const pickUnoccupiedPath = (preferred: string, occupiedLower: Set<string>): string => {
+  if (!occupiedLower.has(preferred.toLowerCase())) {
+    occupiedLower.add(preferred.toLowerCase());
+    return preferred;
+  }
+  const dot = preferred.lastIndexOf('.');
+  const stem = dot >= 0 ? preferred.slice(0, dot) : preferred;
+  const ext = dot >= 0 ? preferred.slice(dot) : '';
+  for (let i = 2; ; i += 1) {
+    const candidate = `${stem}_${i}${ext}`;
+    if (!occupiedLower.has(candidate.toLowerCase())) {
+      occupiedLower.add(candidate.toLowerCase());
+      return candidate;
+    }
+  }
+};
+
 const resolveAtlasPaths = (
   filter: 'nearest' | 'linear',
   idx: number,
   hasMr: boolean,
   hasNormal: boolean,
   options: WorldPropAtlasOptions,
-) => ({
-  basePath:
+  occupiedLower: Set<string>,
+) => {
+  const basePref =
     idx === 0
       ? (options.atlasBasePath ?? 'shared/world_props_atlas.png')
-      : `shared/world_props_${filter}_atlas.png`,
-  mrPath: hasMr
-    ? idx === 0
+      : `shared/world_props_${filter}_atlas.png`;
+  const mrPref =
+    idx === 0
       ? (options.mrAtlasPath ?? 'shared/world_props_mr_atlas.png')
-      : `shared/world_props_${filter}_mr_atlas.png`
-    : undefined,
-  normalPath: hasNormal
-    ? idx === 0
+      : `shared/world_props_${filter}_mr_atlas.png`;
+  const normalPref =
+    idx === 0
       ? (options.normalAtlasPath ?? 'shared/world_props_normal_atlas.png')
-      : `shared/world_props_${filter}_normal_atlas.png`
-    : undefined,
-});
+      : `shared/world_props_${filter}_normal_atlas.png`;
+  return {
+    basePath: pickUnoccupiedPath(basePref, occupiedLower),
+    mrPath: hasMr ? pickUnoccupiedPath(mrPref, occupiedLower) : undefined,
+    normalPath: hasNormal ? pickUnoccupiedPath(normalPref, occupiedLower) : undefined,
+  };
+};
 
 const tryPackSlotList = (list: readonly AtlasSlotData[], padding: number, maxAtlasSize: number) => {
   try {
@@ -190,6 +211,7 @@ const buildSingleFilterAtlas = (
   slotMap: ReadonlyMap<string, AtlasSlotData>,
   idx: number,
   options: WorldPropAtlasOptions,
+  occupiedLower: Set<string>,
 ): { readonly atlas: BuiltWorldAtlas; readonly artifacts: Artifact[] } | null => {
   const padding = options.padding ?? 2;
   const maxAtlasSize = options.maxAtlasSize ?? 2048;
@@ -208,7 +230,7 @@ const buildSingleFilterAtlas = (
     blitWithEdgeBleed(data.base, baseRgba, packed.width, rect.x, rect.y, padding);
     blitSlotAuxLayers(data, rect, packed.width, padding, mrRgba, normalRgba);
   }
-  const paths = resolveAtlasPaths(filter, idx, hasMr, hasNormal, options);
+  const paths = resolveAtlasPaths(filter, idx, hasMr, hasNormal, options, occupiedLower);
   const artifacts: Artifact[] = [
     { path: paths.basePath, bytes: encodePngRgba(packed.width, packed.height, baseRgba) },
   ];
@@ -233,6 +255,7 @@ const buildSingleFilterAtlas = (
 const buildGroupAtlases = (
   eligible: readonly EligibleMaterial[],
   options: WorldPropAtlasOptions,
+  occupiedLower: Set<string>,
 ): {
   readonly atlases: Map<'nearest' | 'linear', BuiltWorldAtlas>;
   readonly textures: Artifact[];
@@ -241,7 +264,7 @@ const buildGroupAtlases = (
   const textures: Artifact[] = [];
   let pageIdx = 0;
   for (const [filter, slotMap] of collectFilterGroups(eligible)) {
-    const built = buildSingleFilterAtlas(filter, slotMap, pageIdx, options);
+    const built = buildSingleFilterAtlas(filter, slotMap, pageIdx, options, occupiedLower);
     if (!built) continue;
     atlases.set(filter, built.atlas);
     textures.push(...built.artifacts);
@@ -304,7 +327,8 @@ export const packSharedWorldPropAtlas = (
   if (options.enabled === false) return emptyResult(files);
   const { props, eligible } = collectCandidateProps(files, options.propPaths);
   if (eligible.length < 2) return emptyResult(files);
-  const { atlases, textures } = buildGroupAtlases(eligible, options);
+  const occupiedLower = new Set(files.map((f) => f.path.toLowerCase()));
+  const { atlases, textures } = buildGroupAtlases(eligible, options, occupiedLower);
   if (atlases.size === 0) return emptyResult(files);
   const planByProp = new Map<number, Map<number, MaterialRewritePlan>>();
   for (const item of eligible) {

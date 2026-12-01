@@ -119,6 +119,7 @@ const readAuxMap = (
   info: GlbTextureInfo | undefined,
   baseWidth: number,
   baseHeight: number,
+  baseFilter: 'nearest' | 'linear',
   baseTransform?: GlbTextureTransform,
 ): { readonly png: DecodedPng; readonly hash: string } | null | undefined => {
   if (!info) return undefined;
@@ -126,6 +127,7 @@ const readAuxMap = (
   if (!sameUvTransform(baseTransform, info.extensions?.KHR_texture_transform)) return null;
   const loaded = readEmbeddedPng(gltf, binChunk, info.index);
   if (!loaded || loaded.png.width !== baseWidth || loaded.png.height !== baseHeight) return null;
+  if (samplerFilter(loaded.sampler) !== baseFilter) return null;
   return { png: loaded.png, hash: digest(loaded.bytes) };
 };
 
@@ -213,15 +215,25 @@ export const inspectPropMaterial = (
   const baseLoaded = readEmbeddedPng(prop.gltf, prop.binChunk, baseInfo.index);
   if (!baseLoaded || !isOpaqueRgba(baseLoaded.png.rgba)) return null;
   const { width, height } = baseLoaded.png;
+  const baseFilter = samplerFilter(baseLoaded.sampler);
   const mr = readAuxMap(
     prop.gltf,
     prop.binChunk,
     pbr.metallicRoughnessTexture,
     width,
     height,
+    baseFilter,
     transform,
   );
-  const normal = readAuxMap(prop.gltf, prop.binChunk, mat.normalTexture, width, height, transform);
+  const normal = readAuxMap(
+    prop.gltf,
+    prop.binChunk,
+    mat.normalTexture,
+    width,
+    height,
+    baseFilter,
+    transform,
+  );
   if (mr === null || normal === null) return null;
   if (!allPrimitivesHaveUnitUvs(prop.gltf, prop.binChunk, primitives, transform)) return null;
   return buildEligibleMaterial(propIndex, matIndex, pbr, baseLoaded, mr, normal, transform);

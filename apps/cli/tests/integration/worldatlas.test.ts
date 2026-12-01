@@ -31,25 +31,12 @@ const encodeRawPng = (w: number, h: number, ct: number, raw: Buffer, trns?: Buff
   return new Uint8Array(Buffer.concat(parts));
 };
 
-const makePng = (
-  width: number,
-  height: number,
-  fill: (x: number, y: number) => [number, number, number, number],
-) => {
-  const raw = Buffer.alloc((width * 4 + 1) * height);
-  for (let y = 0; y < height; y += 1) {
-    const row = y * (width * 4 + 1);
-    raw[row] = 0;
-    for (let x = 0; x < width; x += 1) {
-      const [r, g, b, a] = fill(x, y);
-      const p = row + 1 + x * 4;
-      raw[p] = r;
-      raw[p + 1] = g;
-      raw[p + 2] = b;
-      raw[p + 3] = a;
-    }
+const makePng = (w: number, h: number, fill: (x: number, y: number) => number[]) => {
+  const raw = Buffer.alloc((w * 4 + 1) * h);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) raw.set(fill(x, y), y * (w * 4 + 1) + 1 + x * 4);
   }
-  return encodeRawPng(width, height, 6, raw);
+  return encodeRawPng(w, h, 6, raw);
 };
 
 const makeGlb = (
@@ -59,15 +46,14 @@ const makeGlb = (
     normalPng?: Uint8Array;
     uvs: number[];
     filter?: 9728 | 9729;
-    alphaMode?: 'OPAQUE' | 'MASK' | 'BLEND';
     baseColorFactor?: [number, number, number, number];
     metallicFactor?: number;
     roughnessFactor?: number;
     omitFactors?: boolean;
     emissiveFactor?: [number, number, number];
     occlusion?: false | { strength?: number };
-    extensions?: Record<string, unknown>;
     clearcoatPng?: Uint8Array;
+    auxFilter?: 9728 | 9729;
     sparse?: boolean;
     sharePrevUv?: boolean;
     uvTransform?: { offset: [number, number]; scale: [number, number] };
@@ -135,28 +121,23 @@ const makeGlb = (
 
   materials.forEach((m, i) => {
     const f = m.filter ?? 9728;
-    const sIdx = samplers.length;
-    samplers.push({ magFilter: f, minFilter: f, wrapS: 10497, wrapT: 10497 });
-    const addImgTex = (png: Uint8Array, name: string) => {
-      const bv = pushSlice(Buffer.from(png));
-      const imgIdx = images.length;
-      images.push({ bufferView: bv, mimeType: 'image/png', name });
-      const texIdx = textures.length;
-      textures.push({ sampler: sIdx, source: imgIdx, name });
-      return texIdx;
+    const mkSamp = (flt: 9728 | 9729) => (
+      samplers.push({ magFilter: flt, minFilter: flt, wrapS: 10497, wrapT: 10497 }),
+      samplers.length - 1
+    );
+    const sIdx = mkSamp(f);
+    const auxS = m.auxFilter ? mkSamp(m.auxFilter) : sIdx;
+    const addImgTex = (png: Uint8Array, name: string, samp = sIdx) => {
+      const imgIdx =
+        (images.push({ bufferView: pushSlice(Buffer.from(png)), mimeType: 'image/png', name }),
+        images.length - 1);
+      return (textures.push({ sampler: samp, source: imgIdx, name }), textures.length - 1);
     };
     const ext = m.uvTransform ? { extensions: { KHR_texture_transform: m.uvTransform } } : {};
     const baseTex = addImgTex(m.basePng, `base_${i}`);
-    const mrTex = m.mrPng ? addImgTex(m.mrPng, `mr_${i}`) : undefined;
-    const nrmTex = m.normalPng ? addImgTex(m.normalPng, `nrm_${i}`) : undefined;
+    const mrTex = m.mrPng ? addImgTex(m.mrPng, `mr_${i}`, auxS) : undefined;
+    const nrmTex = m.normalPng ? addImgTex(m.normalPng, `nrm_${i}`, auxS) : undefined;
     const ccTex = m.clearcoatPng ? addImgTex(m.clearcoatPng, `cc_${i}`) : undefined;
-    const matExts =
-      ccTex !== undefined
-        ? {
-            KHR_materials_clearcoat: { clearcoatFactor: 1, clearcoatTexture: { index: ccTex } },
-            ...m.extensions,
-          }
-        : m.extensions;
     const matIdx = gltfMats.length;
     gltfMats.push({
       name: `mat_${i}`,
@@ -183,9 +164,14 @@ const makeGlb = (
             },
           }
         : {}),
-      ...(m.alphaMode ? { alphaMode: m.alphaMode } : {}),
       ...(m.emissiveFactor ? { emissiveFactor: m.emissiveFactor } : {}),
-      ...(matExts ? { extensions: matExts } : {}),
+      ...(ccTex !== undefined
+        ? {
+            extensions: {
+              KHR_materials_clearcoat: { clearcoatFactor: 1, clearcoatTexture: { index: ccTex } },
+            },
+          }
+        : {}),
     });
     const sparse = m.sparse
       ? {
@@ -328,9 +314,9 @@ const main = async () => {
   assert.equal(outPropB.images[0].uri, '../../shared/world_props_atlas.png');
   assert.equal(outPropA.samplers[0].wrapS, 33071);
   assert.equal(outPropA.samplers[0].magFilter, 9728);
-  assert.deepEqual(Buffer.from(packed.files[2]!.bytes), Buffer.from(tilingProp));
-  assert.deepEqual(Buffer.from(packed.files[3]!.bytes), Buffer.from(alphaProp));
-  assert.deepEqual(Buffer.from(packed.files[4]!.bytes), Buffer.from(skinnedCreature));
+  [tilingProp, alphaProp, skinnedCreature].forEach((b, i) =>
+    assert.deepEqual(Buffer.from(packed.files[i + 2]!.bytes), Buffer.from(b)),
+  );
   await validateAll([...packed.files, ...packed.sharedTextures]);
 
   const factoredPropA = makeGlb([
@@ -347,11 +333,10 @@ const main = async () => {
     factoredPropA,
     makeGlb([{ basePng: texB, mrPng: mrA, uvs: unitUvs }]),
   ]);
-  const outFactoredPbr = parseGlbJson(factoredPacked.files[0]!.bytes).materials[0]
-    .pbrMetallicRoughness;
-  assert.deepEqual(outFactoredPbr.baseColorFactor, [0.8, 0.5, 0.2, 1]);
-  assert.equal(outFactoredPbr.metallicFactor, 0.3);
-  assert.equal(outFactoredPbr.roughnessFactor, 0.6);
+  const fPbr = parseGlbJson(factoredPacked.files[0]!.bytes).materials[0].pbrMetallicRoughness;
+  assert.deepEqual(fPbr.baseColorFactor, [0.8, 0.5, 0.2, 1]);
+  assert.equal(fPbr.metallicFactor, 0.3);
+  assert.equal(fPbr.roughnessFactor, 0.6);
   await validateAll([...factoredPacked.files, ...factoredPacked.sharedTextures]);
 
   const overflowPacked = packList([propA, propB], 32);
@@ -374,9 +359,24 @@ const main = async () => {
     { basePng: encodeRawPng(8, 8, 2, rgbRaw, Buffer.from([0, 10, 0, 10, 0, 10])), uvs: unitUvs },
   ]);
   const sparseProp = makeGlb([{ basePng: texA, uvs: [0, 0, 0, 0, 0, 0, 0, 0], sparse: true }]);
-  const guardRes = packList([emissiveGlb, clearcoatGlb, trnsProp, sparseProp, propB]);
-  assert.equal(guardRes.stats.propsPacked, 0, 'emissive, extensions, tRNS, sparse excluded');
+  const mixAuxProp = makeGlb([
+    { basePng: texA, normalPng: nrmA, uvs: unitUvs, filter: 9728, auxFilter: 9729 },
+  ]);
+  const guardRes = packList([emissiveGlb, clearcoatGlb, trnsProp, sparseProp, mixAuxProp, propB]);
+  assert.equal(
+    guardRes.stats.propsPacked,
+    0,
+    'emissive, extensions, tRNS, sparse, auxFilter excluded',
+  );
   assert.deepEqual(Buffer.from(guardRes.files[0]!.bytes), Buffer.from(emissiveGlb));
+
+  const collided = packSharedWorldPropAtlas([
+    { path: 'shared/world_props_atlas.png', bytes: texA },
+    { path: 'models/a/a.glb', bytes: propA },
+    { path: 'models/b/b.glb', bytes: propB },
+  ]);
+  assert.ok(collided.sharedTextures.some((t) => t.path === 'shared/world_props_atlas_2.png'));
+  await validateAll([...collided.files, ...collided.sharedTextures]);
 
   // Preserve extension texture refs and shared UV buffer bytes on skipped materials in mixed GLBs
   const mixedGlb = makeGlb([
