@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { discoverTests, requireTests, selectTests } = require('./discovery');
+const { discoverTests, parseShardSpec, requireTests, selectTests } = require('./discovery');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-tests-'));
 try {
@@ -33,6 +33,35 @@ try {
     }),
     ['C:\\repo\\tests\\schema\\policy.test.ts'],
     'platform-native practical filters match Windows test paths',
+  );
+  assert.deepEqual(parseShardSpec('1/4'), { index: 1, total: 4 }, 'parses valid shard specs');
+  for (const invalid of ['0/4', '5/4', '1/0', 'abc', '1/']) {
+    assert.throws(
+      () => parseShardSpec(invalid),
+      /Invalid shard/,
+      `rejects invalid shard ${invalid}`,
+    );
+  }
+  const shardFixtures = [
+    'a.test.ts',
+    'b.test.ts',
+    'c.test.ts',
+    'd.test.ts',
+    'e.test.ts',
+    'f.test.ts',
+  ];
+  const combinedShards = [1, 2, 3, 4].flatMap((index) =>
+    selectTests(shardFixtures, { shard: { index, total: 4 }, label: 'sharded tests' }),
+  );
+  assert.deepEqual(
+    combinedShards.slice().sort(),
+    shardFixtures,
+    'union across shards matches full sorted test set with no gaps or duplicates',
+  );
+  assert.throws(
+    () => selectTests(['only.test.ts'], { shard: '2/4', label: 'sharded tests' }),
+    /No sharded tests selected for shard 2\/4/,
+    'rejects empty shard selection',
   );
   globalThis.__ashfoxDiscoverySentinel = [];
   requireTests(selectTests(discovered, { label: 'contract tests' }));

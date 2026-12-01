@@ -25,12 +25,43 @@ const discoverTests = (directory, suffix = '.test.ts') => {
   return files.sort(compareCodeUnits);
 };
 
+const parseShardSpec = (raw) => {
+  if (typeof raw !== 'string') {
+    throw new Error(`Invalid shard spec: ${String(raw)}`);
+  }
+  const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(raw.trim());
+  if (!match) {
+    throw new Error(
+      `Invalid shard spec "${raw}"; expected "<index>/<total>" with positive integers.`,
+    );
+  }
+  const index = Number(match[1]);
+  const total = Number(match[2]);
+  if (index > total) {
+    throw new Error(`Invalid shard index ${index} for total ${total}.`);
+  }
+  return { index, total };
+};
+
+const resolveShard = (shard) => {
+  if (!shard) return null;
+  return typeof shard === 'string'
+    ? parseShardSpec(shard)
+    : parseShardSpec(`${shard.index}/${shard.total}`);
+};
+
 const selectTests = (tests, options = {}) => {
   const filter = options.filter;
-  const selected = filter ? tests.filter((test) => test.includes(filter)) : tests;
+  const filtered = filter ? tests.filter((test) => test.includes(filter)) : tests;
+  const shard = resolveShard(options.shard);
+  const selected = shard
+    ? filtered.filter((_, idx) => idx % shard.total === shard.index - 1)
+    : filtered;
   if (selected.length === 0) {
     const label = options.label || 'test files';
-    throw new Error(filter ? `No ${label} matched filter: ${filter}` : `No ${label} discovered.`);
+    if (filter) throw new Error(`No ${label} matched filter: ${filter}`);
+    if (shard) throw new Error(`No ${label} selected for shard ${shard.index}/${shard.total}.`);
+    throw new Error(`No ${label} discovered.`);
   }
   return selected;
 };
@@ -40,6 +71,7 @@ const requireTests = (tests) => tests.map((test) => require(test));
 module.exports = {
   compareCodeUnits,
   discoverTests,
+  parseShardSpec,
   requireTests,
   selectTests,
 };

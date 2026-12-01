@@ -13,6 +13,72 @@ env:
   NODE_VERSION: 24
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      engine: ${{ steps.detect.outputs.engine }}
+      cli: ${{ steps.detect.outputs.cli }}
+      site: ${{ steps.detect.outputs.site }}
+      sound: ${{ steps.detect.outputs.sound }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+      - id: detect
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            {
+              echo "engine=true"
+              echo "cli=true"
+              echo "site=true"
+              echo "sound=true"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base_sha="${{ github.event.pull_request.base.sha }}"
+          if ! files=$(git diff --name-only --no-renames "${base_sha}...HEAD" 2>/dev/null) || [ -z "$files" ]; then
+            echo "Diff unavailable or empty; enabling all tracks as fail-safe"
+            {
+              echo "engine=true"
+              echo "cli=true"
+              echo "site=true"
+              echo "sound=true"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          engine=false cli=false site=false sound=false
+          while IFS= read -r file; do
+            [ -z "$file" ] && continue
+            case "$file" in
+              package.json|package-lock.json|tsconfig.json|tsconfig.*.json|config/*|scripts/*|.github/workflows/ci.yml|packages/internal-contracts/*|packages/audio-core/*)
+                engine=true; cli=true; site=true; sound=true ;;
+              packages/engine-core/*|packages/asset-build/*|library/std/sound/*|showcase/assets/sounds/*)
+                engine=true; cli=true; site=true; sound=true ;;
+              library/*|showcase/*|examples/*)
+                engine=true; cli=true; site=true ;;
+              apps/cli/*)
+                cli=true; site=true; sound=true ;;
+              packages/render-core/*|skills/*)
+                cli=true; site=true ;;
+              apps/site/*|assets/*|docs/*)
+                site=true ;;
+              README.md|LICENSE|CHANGELOG.md|AGENTS.md|.gitignore|.agents/*|.github/CONTRIBUTING.md|.github/PULL_REQUEST_TEMPLATE.md|.github/workflows/pr-check.yml)
+                ;;
+              *)
+                engine=true; cli=true; site=true; sound=true ;;
+            esac
+          done <<< "$files"
+          echo "Detected flags: engine=$engine cli=$cli site=$site sound=$sound"
+          {
+            echo "engine=$engine"
+            echo "cli=$cli"
+            echo "site=$site"
+            echo "sound=$sound"
+          } >> "$GITHUB_OUTPUT"
+
   static-quality:
     runs-on: ubuntu-latest
     steps:
@@ -33,30 +99,74 @@ jobs:
       - run: npm run release:validate
 
   engine-tests:
+    needs: [changes]
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     runs-on: ubuntu-latest
     steps:
+      - name: Skip unaffected track
+        if: needs.changes.outputs.engine != 'true'
+        run: echo "Unaffected by PR diff - skipped"
       - uses: actions/checkout@v7.0.1
+        if: needs.changes.outputs.engine == 'true'
       - uses: actions/setup-node@v7.0.0
+        if: needs.changes.outputs.engine == 'true'
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm ci
-      - run: npm run test:engine-core
+        if: needs.changes.outputs.engine == 'true'
+      - run: npm --workspace @ashfox/engine-core run test -- --shard ${{ matrix.shard }}/4
+        if: needs.changes.outputs.engine == 'true'
+        env:
+          ASHFOX_FULL_BENCH: ${{ github.event_name == 'push' && '1' || '' }}
 
   cli-tests:
+    needs: [changes]
     runs-on: ubuntu-latest
     steps:
+      - name: Skip unaffected track
+        if: needs.changes.outputs.cli != 'true'
+        run: echo "Unaffected by PR diff - skipped"
       - uses: actions/checkout@v7.0.1
+        if: needs.changes.outputs.cli == 'true'
       - uses: actions/setup-node@v7.0.0
+        if: needs.changes.outputs.cli == 'true'
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm ci
+        if: needs.changes.outputs.cli == 'true'
       - run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
+        if: needs.changes.outputs.cli == 'true'
       - run: npm --workspace @ashfox/cli run test -- core
+        if: needs.changes.outputs.cli == 'true'
+
+  cli-capture:
+    needs: [changes]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Skip unaffected track
+        if: needs.changes.outputs.cli != 'true'
+        run: echo "Unaffected by PR diff - skipped"
+      - uses: actions/checkout@v7.0.1
+        if: needs.changes.outputs.cli == 'true'
+      - uses: actions/setup-node@v7.0.0
+        if: needs.changes.outputs.cli == 'true'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+        if: needs.changes.outputs.cli == 'true'
+      - run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
+        if: needs.changes.outputs.cli == 'true'
       - run: npm run test:cli:capture
+        if: needs.changes.outputs.cli == 'true'
 
   cli-perf:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -68,32 +178,53 @@ jobs:
       - run: npm --workspace @ashfox/cli run test -- perf
 
   site-e2e:
+    needs: [changes]
     runs-on: ubuntu-latest
     steps:
+      - name: Skip unaffected track
+        if: needs.changes.outputs.site != 'true'
+        run: echo "Unaffected by PR diff - skipped"
       - uses: actions/checkout@v7.0.1
+        if: needs.changes.outputs.site == 'true'
       - uses: actions/setup-node@v7.0.0
+        if: needs.changes.outputs.site == 'true'
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm ci
+        if: needs.changes.outputs.site == 'true'
       - run: npm run test:site
+        if: needs.changes.outputs.site == 'true'
       - run: npm run build:public
+        if: needs.changes.outputs.site == 'true'
       - run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
+        if: needs.changes.outputs.site == 'true'
       - run: npm --workspace @ashfox/site run test:browser
+        if: needs.changes.outputs.site == 'true'
 
   sound-platforms:
+    needs: [changes]
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
+      - name: Skip unaffected track
+        if: needs.changes.outputs.sound != 'true'
+        run: echo "Unaffected by PR diff - skipped"
       - uses: actions/checkout@v7.0.1
+        if: needs.changes.outputs.sound == 'true'
       - uses: actions/setup-node@v7.0.0
+        if: needs.changes.outputs.sound == 'true'
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm ci
+        if: needs.changes.outputs.sound == 'true'
       - run: npm run test:audio-core
+        if: needs.changes.outputs.sound == 'true'
       - run: npm run build:cli
+        if: needs.changes.outputs.sound == 'true'
       - run: node scripts/release/sound.js
+        if: needs.changes.outputs.sound == 'true'

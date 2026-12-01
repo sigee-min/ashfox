@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import path from 'node:path';
 import {
   canonicalJsonString,
@@ -9,7 +8,6 @@ import {
   isVirtualLibrarySpecifier,
   parseStructureSource,
   virtualLibraryLogicalPath,
-  virtualLibrarySpecifierFromPath,
   type DirectoryFile,
   type DirectoryProduct,
   type StructureSourceUnit,
@@ -18,48 +16,56 @@ import { compileDirectoryWorkspace as compileDirectoryWithMode } from '../../src
 import { buildStructureTileTextures } from '../../src/compiler/structure/atlas';
 import type { EvaluatedStructureResult } from '../../src/compiler/structure/contract';
 import { evaluateStructure } from '../../src/compiler/structure/eval';
+import {
+  compileShowcaseCached,
+  loadShowcaseWorkspaceCached,
+  loadStdLibsCached,
+} from '../support/workspacecache';
 
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
+const STD_LIBS = loadStdLibsCached();
 
-const loadStdLibs = (
-  dir = path.join(REPO_ROOT, 'library/std'),
-  rel = '',
-  out = new Map<string, string>(),
-): Map<string, string> => {
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    const next = rel ? `${rel}/${e.name}` : e.name;
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) loadStdLibs(full, next, out);
-    else if (e.isFile() && e.name.endsWith('.ashfox')) {
-      const spec = virtualLibrarySpecifierFromPath(`library/std/${next}`);
-      if (spec) out.set(spec, fs.readFileSync(full, 'utf8'));
-    }
-  }
-  return out;
-};
-const STD_LIBS = loadStdLibs();
-
-const walkWorkspaceFiles = (rootDir: string, base = ''): DirectoryFile[] => {
-  const out: DirectoryFile[] = [];
-  for (const entry of fs.readdirSync(rootDir, { withFileTypes: true })) {
-    if (entry.name === 'dist' || entry.name === 'build' || entry.name === '.ashfox-cache') continue;
-    const rel = base ? `${base}/${entry.name}` : entry.name;
-    const full = path.join(rootDir, entry.name);
-    if (entry.isDirectory()) out.push(...walkWorkspaceFiles(full, rel));
-    else if (entry.name.endsWith('.ashfox')) {
-      out.push({ path: rel, source: fs.readFileSync(full, 'utf8') });
-    }
-  }
-  return out;
-};
-
-const loadWorkspace = (
-  relDir: string,
-): { readonly cfg: string; readonly files: readonly DirectoryFile[] } => {
-  const dir = path.join(REPO_ROOT, relDir);
+const buildStructuresBenchSubset = (): {
+  readonly cfg: string;
+  readonly files: readonly DirectoryFile[];
+} => {
+  const { cfg, files } = loadShowcaseWorkspaceCached();
+  const parsed = JSON.parse(cfg) as {
+    readonly format: string;
+    readonly version: number;
+    readonly name: string;
+    readonly packages: readonly { readonly name: string }[];
+    readonly include?: readonly string[];
+    readonly ignore?: readonly string[];
+    readonly build?: unknown;
+    readonly exports?: readonly { readonly entry?: { readonly packageName?: string } }[];
+  };
+  const structuresPkg = parsed.packages.find((pkg) => pkg.name === 'structures');
+  if (!structuresPkg) throw new Error('Expected structures package in showcase workspace');
+  const propEntries = ['wall_lantern', 'pastel_lantern', 'concrete_barrier'] as const;
+  const modelsPkg = {
+    name: 'models',
+    root: 'assets/models',
+    manifest: {
+      format: 'ashfox-package',
+      version: 1,
+      entries: propEntries.map((name) => ({ name, path: `${name}.ashfox` })),
+      modules: [],
+      dependencies: [],
+    },
+  };
+  const includeFiles = new Set([
+    ...files.filter((file) => file.path.startsWith('assets/structures/')).map((file) => file.path),
+    ...propEntries.map((name) => `assets/models/${name}.ashfox`),
+  ]);
   return {
-    cfg: fs.readFileSync(path.join(dir, '.ashfoxworkspace'), 'utf8'),
-    files: walkWorkspaceFiles(dir),
+    cfg: JSON.stringify({
+      ...parsed,
+      packages: [modelsPkg, structuresPkg],
+      include: [...includeFiles],
+      exports: (parsed.exports ?? []).filter((exp) => exp.entry?.packageName === 'structures'),
+      packs: [],
+    }),
+    files: files.filter((file) => includeFiles.has(file.path)),
   };
 };
 
@@ -165,22 +171,22 @@ const assertSpriteBitExact = (
   );
 };
 
-const verifyWorkspaceBitExact = async (relDir: string): Promise<void> => {
-  const { cfg, files } = loadWorkspace(relDir);
+const verifyShowcaseBitExact = async (): Promise<void> => {
+  const { cfg, files } = loadShowcaseWorkspaceCached();
   const uncached = compileDirectoryWithMode(cfg, files, evaluateStructureQuality, false, STD_LIBS);
-  const cached = compileDirectoryWorkspace(cfg, files, STD_LIBS);
-  assert.equal(uncached.ok, true, `${relDir} uncached ok`);
-  assert.equal(cached.ok, true, `${relDir} cached ok`);
+  const cached = compileShowcaseCached();
+  assert.equal(uncached.ok, true, 'showcase uncached ok');
+  assert.equal(cached.ok, true, 'showcase cached ok');
   if (!uncached.ok || !cached.ok) return;
 
-  assert.equal(cached.sourceHash, uncached.sourceHash, `${relDir}.sourceHash`);
-  assert.equal(cached.buildKey, uncached.buildKey, `${relDir}.buildKey`);
+  assert.equal(cached.sourceHash, uncached.sourceHash, 'showcase.sourceHash');
+  assert.equal(cached.buildKey, uncached.buildKey, 'showcase.buildKey');
   assert.equal(
     canonicalJsonString(cached.config),
     canonicalJsonString(uncached.config),
-    `${relDir}.config`,
+    'showcase.config',
   );
-  assert.equal(cached.products.length, uncached.products.length, `${relDir}.products.length`);
+  assert.equal(cached.products.length, uncached.products.length, 'showcase.products.length');
 
   for (let i = 0; i < uncached.products.length; i += 1) {
     const a: DirectoryProduct = uncached.products[i]!;
@@ -200,7 +206,7 @@ const verifyWorkspaceBitExact = async (relDir: string): Promise<void> => {
 };
 
 const verifyEvalAndTileCacheIsolation = (): void => {
-  const { files } = loadWorkspace('showcase');
+  const { files } = loadShowcaseWorkspaceCached();
   const units = new Map<string, StructureSourceUnit>();
   for (const f of files) {
     if (f.path.startsWith('assets/structures/')) {
@@ -283,30 +289,31 @@ const medianMs = (fn: () => void, iterations = 5): number => {
 };
 
 const runBenchmarks = (): void => {
-  const rows: { workspace: string; beforeMs: number; afterMs: number; speedup: string }[] = [];
-  for (const ws of ['showcase']) {
-    const { cfg, files } = loadWorkspace(ws);
-    const beforeMs = medianMs(() => {
-      const res = compileDirectoryWithMode(cfg, files, evaluateStructureQuality, false, STD_LIBS);
-      assert.equal(res.ok, true);
-    });
-    const afterMs = medianMs(() => {
-      const res = compileDirectoryWorkspace(cfg, files, STD_LIBS);
-      assert.equal(res.ok, true);
-    });
-    rows.push({
-      workspace: ws,
-      beforeMs: Number(beforeMs.toFixed(2)),
-      afterMs: Number(afterMs.toFixed(2)),
-      speedup: `${(beforeMs / afterMs).toFixed(2)}x`,
-    });
-  }
-  console.log('perfcache benchmark (median ms):', JSON.stringify(rows));
-  assert.ok(rows[0]!.afterMs < rows[0]!.beforeMs, 'showcase cached must be faster');
+  const fullBench = process.env.ASHFOX_FULL_BENCH === '1';
+  const target = fullBench
+    ? { label: 'showcase', input: loadShowcaseWorkspaceCached(), iterations: 5 }
+    : { label: 'showcase-structures', input: buildStructuresBenchSubset(), iterations: 3 };
+  const { cfg, files } = target.input;
+  const beforeMs = medianMs(() => {
+    const res = compileDirectoryWithMode(cfg, files, evaluateStructureQuality, false, STD_LIBS);
+    assert.equal(res.ok, true);
+  }, target.iterations);
+  const afterMs = medianMs(() => {
+    const res = compileDirectoryWorkspace(cfg, files, STD_LIBS);
+    assert.equal(res.ok, true);
+  }, target.iterations);
+  const row = {
+    workspace: target.label,
+    beforeMs: Number(beforeMs.toFixed(2)),
+    afterMs: Number(afterMs.toFixed(2)),
+    speedup: `${(beforeMs / afterMs).toFixed(2)}x`,
+  };
+  console.log('perfcache benchmark (median ms):', JSON.stringify([row]));
+  assert.ok(row.afterMs < row.beforeMs, `${target.label} cached must be faster`);
 };
 
 const main = async (): Promise<void> => {
-  await verifyWorkspaceBitExact('showcase');
+  await verifyShowcaseBitExact();
   verifyEvalAndTileCacheIsolation();
   runBenchmarks();
   console.log('ashfox perfcache tests ok');
