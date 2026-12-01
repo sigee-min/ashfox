@@ -256,9 +256,22 @@ const runCrowdChecks = async () => {
   assert.equal(batTex.image.width, baked.metadata.width);
   assert.equal(batTex.image.height, baked.metadata.height);
   assert.match(fakeShader.vertexShader, /texelFetch\(uBatTex/);
-  assert.match(fakeShader.vertexShader, /ashfoxBatPos/);
+  assert.match(fakeShader.vertexShader, /ashfoxSkinPos\(position\)/);
+  assert.match(fakeShader.vertexShader, /ashfoxSkinNormal\(objectNormal\)/);
   assert.match(fakeShader.vertexShader, /uBatNormalScale/);
-  assert.match(fakeShader.vertexShader, /cross\(r1n, r2n\)/);
+  assert.match(fakeShader.vertexShader, /cross\(rn1, rn2\)/);
+
+  // Unlit MeshBasicMaterial without beginnormal_vertex still evaluates BAT positions cleanly.
+  const unlitShader = {
+    uniforms: {} as Record<string, { value: unknown }>,
+    vertexShader: '#include <common>\nvoid main() {\n#include <begin_vertex>\n}',
+  };
+  clonedMat.onBeforeCompile(
+    unlitShader as unknown as THREE.WebGLProgramParametersWithUniforms,
+    {} as THREE.WebGLRenderer,
+  );
+  assert.match(unlitShader.vertexShader, /vec3 transformed = ashfoxSkinPos\(position\);/);
+  assert.doesNotMatch(unlitShader.vertexShader, /ashfoxBatPos/);
 
   crowd.setTransform(7, [3, 0, 4]);
   assert.equal(crowd.play(7, 'walk', { loop: false, phase: 0.2, speed: 1.5 }), true);
@@ -303,6 +316,7 @@ const runCrowdChecks = async () => {
   assert.match(csRuntime, /_AshfoxBatNormScale/);
   assert.match(csRuntime, /ResolveCrowdClips\(/);
   assert.match(csRuntime, /IndexManifestCrowdClips\(/);
+  assert.match(csRuntime, /ExtractCrowdClipsInRange\(/);
   assert.match(csRuntime, /ParseBatClipsJson\(/);
 
   const gdRuntime = generateRuntimeSdk('godot', manifest).find(
