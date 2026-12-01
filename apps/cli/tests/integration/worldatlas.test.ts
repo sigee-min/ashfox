@@ -13,6 +13,37 @@ import {
 
 const validator = require('gltf-validator');
 
+const encodeRawPng = (
+  width: number,
+  height: number,
+  colorType: number,
+  raw: Buffer,
+  trns?: Buffer,
+) => {
+  const chunk = (type: string, data: Buffer) => {
+    const out = Buffer.alloc(12 + data.length);
+    out.writeUInt32BE(data.length, 0);
+    out.write(type, 4, 4, 'ascii');
+    data.copy(out, 8);
+    out.writeUInt32BE(zlib.crc32(out.subarray(4, 8 + data.length)) >>> 0, 8 + data.length);
+    return out;
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = colorType;
+  return new Uint8Array(
+    Buffer.concat([
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      chunk('IHDR', ihdr),
+      ...(trns ? [chunk('tRNS', trns)] : []),
+      chunk('IDAT', zlib.deflateSync(raw)),
+      chunk('IEND', Buffer.alloc(0)),
+    ]),
+  );
+};
+
 const makePng = (
   width: number,
   height: number,
@@ -31,27 +62,7 @@ const makePng = (
       raw[p + 3] = a;
     }
   }
-  const chunk = (type: string, data: Buffer) => {
-    const out = Buffer.alloc(12 + data.length);
-    out.writeUInt32BE(data.length, 0);
-    out.write(type, 4, 4, 'ascii');
-    data.copy(out, 8);
-    out.writeUInt32BE(zlib.crc32(out.subarray(4, 8 + data.length)) >>> 0, 8 + data.length);
-    return out;
-  };
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(width, 0);
-  ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8;
-  ihdr[9] = 6;
-  return new Uint8Array(
-    Buffer.concat([
-      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-      chunk('IHDR', ihdr),
-      chunk('IDAT', zlib.deflateSync(raw)),
-      chunk('IEND', Buffer.alloc(0)),
-    ]),
-  );
+  return encodeRawPng(width, height, 6, raw);
 };
 
 const makeGlb = (
@@ -65,6 +76,8 @@ const makeGlb = (
     baseColorFactor?: [number, number, number, number];
     metallicFactor?: number;
     roughnessFactor?: number;
+    omitFactors?: boolean;
+    emissiveFactor?: [number, number, number];
     uvTransform?: { offset: [number, number]; scale: [number, number] };
   }>,
   skinned = false,
@@ -94,36 +107,29 @@ const makeGlb = (
     binLen += data.length;
     return idx;
   };
-  const posBuf = Buffer.alloc(4 * 3 * 4);
-  [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0].forEach((v, i) => posBuf.writeFloatLE(v, i * 4));
-  const posBv = pushSlice(posBuf, 34962);
-  const posAcc = accessors.length;
-  accessors.push({
-    bufferView: posBv,
-    componentType: 5126,
-    count: 4,
-    type: 'VEC3',
+  const pushFloats = (
+    vals: number[],
+    type: 'VEC2' | 'VEC3' | 'VEC4',
+    extra: Record<string, unknown> = {},
+  ) => {
+    const buf = Buffer.alloc(vals.length * 4);
+    vals.forEach((v, i) => buf.writeFloatLE(v, i * 4));
+    const idx = accessors.length;
+    accessors.push({
+      bufferView: pushSlice(buf, 34962),
+      componentType: 5126,
+      count: vals.length / (type === 'VEC2' ? 2 : type === 'VEC3' ? 3 : 4),
+      type,
+      ...extra,
+    });
+    return idx;
+  };
+  const posAcc = pushFloats([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], 'VEC3', {
     min: [0, 0, 0],
     max: [1, 1, 0],
   });
-  const nrmBuf = Buffer.alloc(4 * 3 * 4);
-  [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1].forEach((v, i) => nrmBuf.writeFloatLE(v, i * 4));
-  const nrmAcc = accessors.length;
-  accessors.push({
-    bufferView: pushSlice(nrmBuf, 34962),
-    componentType: 5126,
-    count: 4,
-    type: 'VEC3',
-  });
-  const tanBuf = Buffer.alloc(4 * 4 * 4);
-  [1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1].forEach((v, i) => tanBuf.writeFloatLE(v, i * 4));
-  const tanAcc = accessors.length;
-  accessors.push({
-    bufferView: pushSlice(tanBuf, 34962),
-    componentType: 5126,
-    count: 4,
-    type: 'VEC4',
-  });
+  const nrmAcc = pushFloats([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 'VEC3');
+  const tanAcc = pushFloats([1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1], 'VEC4');
   const idxBuf = Buffer.alloc(6 * 2);
   [0, 1, 2, 0, 2, 3].forEach((v, i) => idxBuf.writeUInt16LE(v, i * 2));
   const idxAcc = accessors.length;
@@ -156,27 +162,20 @@ const makeGlb = (
       pbrMetallicRoughness: {
         baseColorTexture: { index: baseTex, ...ext },
         ...(m.baseColorFactor ? { baseColorFactor: m.baseColorFactor } : {}),
-        ...(mrTex !== undefined
-          ? {
-              metallicRoughnessTexture: { index: mrTex, ...ext },
-              metallicFactor: m.metallicFactor ?? 1,
-              roughnessFactor: m.roughnessFactor ?? 1,
-            }
-          : { metallicFactor: m.metallicFactor ?? 0, roughnessFactor: m.roughnessFactor ?? 0.85 }),
+        ...(mrTex !== undefined ? { metallicRoughnessTexture: { index: mrTex, ...ext } } : {}),
+        ...(m.omitFactors
+          ? {}
+          : {
+              metallicFactor: m.metallicFactor ?? (mrTex !== undefined ? 1 : 0),
+              roughnessFactor: m.roughnessFactor ?? (mrTex !== undefined ? 1 : 0.85),
+            }),
       },
       ...(nrmTex !== undefined ? { normalTexture: { index: nrmTex, ...ext } } : {}),
       ...(mrTex !== undefined ? { occlusionTexture: { index: mrTex, ...ext } } : {}),
       ...(m.alphaMode ? { alphaMode: m.alphaMode } : {}),
+      ...(m.emissiveFactor ? { emissiveFactor: m.emissiveFactor } : {}),
     });
-    const uvBuf = Buffer.alloc(m.uvs.length * 4);
-    m.uvs.forEach((v, idx) => uvBuf.writeFloatLE(v, idx * 4));
-    const uvAcc = accessors.length;
-    accessors.push({
-      bufferView: pushSlice(uvBuf, 34962),
-      componentType: 5126,
-      count: m.uvs.length / 2,
-      type: 'VEC2',
-    });
+    const uvAcc = pushFloats(m.uvs, 'VEC2');
     primitives.push({
       attributes: {
         POSITION: posAcc,
@@ -340,6 +339,35 @@ const main = async () => {
   );
   assert.equal(overflowPacked.stats.propsPacked, 0, 'oversized group falls back cleanly');
   assert.deepEqual(Buffer.from(overflowPacked.files[0]!.bytes), Buffer.from(propA));
+
+  // glTF omitted factors default to 1, factor-only emissive excluded, RGB tRNS treated as non-opaque
+  const defaultGlb = makeGlb([{ basePng: texA, uvs: unitUvs, omitFactors: true }]);
+  const defRes = packSharedWorldPropAtlas([
+    { path: 'models/def/def.glb', bytes: defaultGlb },
+    { path: 'models/b/b.glb', bytes: propB },
+  ]);
+  const defPbr = parseGlbJson(defRes.files[0]!.bytes).materials[0].pbrMetallicRoughness;
+  assert.equal(defPbr.metallicFactor, 1, 'omitted glTF metallicFactor preserves default 1');
+  assert.equal(defPbr.roughnessFactor, 1, 'omitted glTF roughnessFactor preserves default 1');
+
+  const emissiveGlb = makeGlb([{ basePng: texA, uvs: unitUvs, emissiveFactor: [1, 0.2, 0] }]);
+  const rgbRaw = Buffer.alloc((8 * 3 + 1) * 8, 20);
+  for (let y = 0; y < 8; y += 1) rgbRaw[y * 25] = 0;
+  rgbRaw[1] = rgbRaw[2] = rgbRaw[3] = 10;
+  const trnsProp = makeGlb([
+    { basePng: encodeRawPng(8, 8, 2, rgbRaw, Buffer.from([0, 10, 0, 10, 0, 10])), uvs: unitUvs },
+  ]);
+  const guardRes = packSharedWorldPropAtlas([
+    { path: 'models/em/em.glb', bytes: emissiveGlb },
+    { path: 'models/tr/tr.glb', bytes: trnsProp },
+    { path: 'models/p1/p1.glb', bytes: propB },
+  ]);
+  assert.equal(
+    guardRes.stats.propsPacked,
+    0,
+    'emissiveFactor and RGB tRNS excluded from opaque atlas',
+  );
+  assert.deepEqual(Buffer.from(guardRes.files[0]!.bytes), Buffer.from(emissiveGlb));
 
   // Real compiled Ashfox static props round-trip
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-worldatlas-'));

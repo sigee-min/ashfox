@@ -131,7 +131,13 @@ const readAuxMap = (
 
 const isEligibleOpaqueMaterial = (mat: GlbMaterial): GlbTextureInfo | null => {
   if (mat.alphaMode && mat.alphaMode !== 'OPAQUE') return null;
-  if (mat.extensions?.KHR_materials_unlit || mat.emissiveTexture || mat.extras?.ashfoxBlendMode) {
+  const hasEmissiveFactor = mat.emissiveFactor?.some((v) => v !== 0) ?? false;
+  if (
+    mat.extensions?.KHR_materials_unlit ||
+    mat.emissiveTexture ||
+    hasEmissiveFactor ||
+    mat.extras?.ashfoxBlendMode
+  ) {
     return null;
   }
   const pbr = mat.pbrMetallicRoughness;
@@ -162,8 +168,8 @@ const buildEligibleMaterial = (
 ): EligibleMaterial => {
   const filter = samplerFilter(baseLoaded.sampler);
   const hasMr = mr !== undefined;
-  const metallicFactor = pbr.metallicFactor ?? (hasMr ? 1 : 0);
-  const roughnessFactor = pbr.roughnessFactor ?? (hasMr ? 1 : 0.88);
+  const metallicFactor = pbr.metallicFactor ?? 1;
+  const roughnessFactor = pbr.roughnessFactor ?? 1;
   const mrKey = mr ? mr.hash : `s:${metallicFactor}:${roughnessFactor}`;
   return {
     propIndex,

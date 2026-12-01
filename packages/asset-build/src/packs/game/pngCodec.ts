@@ -169,13 +169,19 @@ const unpackSubByteSamples = (
   return out;
 };
 
-const rgbToRgba = (unfiltered: Uint8Array, total: number): Uint8Array => {
+const rgbColorKeyAlpha = (r: number, g: number, b: number, trns?: Uint8Array): number =>
+  trns && trns.byteLength >= 6 && r === trns[1] && g === trns[3] && b === trns[5] ? 0 : 255;
+
+const rgbToRgba = (unfiltered: Uint8Array, total: number, trns?: Uint8Array): Uint8Array => {
   const rgba = new Uint8Array(total * 4);
   for (let i = 0; i < total; i += 1) {
-    rgba[i * 4] = unfiltered[i * 3]!;
-    rgba[i * 4 + 1] = unfiltered[i * 3 + 1]!;
-    rgba[i * 4 + 2] = unfiltered[i * 3 + 2]!;
-    rgba[i * 4 + 3] = 255;
+    const r = unfiltered[i * 3]!;
+    const g = unfiltered[i * 3 + 1]!;
+    const b = unfiltered[i * 3 + 2]!;
+    rgba[i * 4] = r;
+    rgba[i * 4 + 1] = g;
+    rgba[i * 4 + 2] = b;
+    rgba[i * 4 + 3] = rgbColorKeyAlpha(r, g, b, trns);
   }
   return rgba;
 };
@@ -197,11 +203,15 @@ const paletteToRgba = (
   return rgba;
 };
 
+const grayKeyAlpha = (raw: number, trns?: Uint8Array): number =>
+  trns && trns.byteLength >= 2 && raw === trns[1] ? 0 : 255;
+
 const grayToRgba = (
   samples: Uint8Array,
   total: number,
   bitDepth: number,
   hasAlpha: boolean,
+  trns?: Uint8Array,
 ): Uint8Array => {
   const rgba = new Uint8Array(total * 4);
   const stride = hasAlpha ? 2 : 1;
@@ -212,7 +222,7 @@ const grayToRgba = (
     rgba[i * 4] = g;
     rgba[i * 4 + 1] = g;
     rgba[i * 4 + 2] = g;
-    rgba[i * 4 + 3] = hasAlpha ? samples[i * 2 + 1]! : 255;
+    rgba[i * 4 + 3] = hasAlpha ? samples[i * 2 + 1]! : grayKeyAlpha(raw, trns);
   }
   return rgba;
 };
@@ -220,7 +230,7 @@ const grayToRgba = (
 const convertToRgba8 = (unfiltered: Uint8Array, chunks: PngChunks): Uint8Array => {
   const total = chunks.width * chunks.height;
   if (chunks.colorType === 6) return unfiltered;
-  if (chunks.colorType === 2) return rgbToRgba(unfiltered, total);
+  if (chunks.colorType === 2) return rgbToRgba(unfiltered, total, chunks.trns);
   if (chunks.colorType === 3 && chunks.plte) {
     const indices = unpackSubByteSamples(unfiltered, chunks.width, chunks.height, chunks.bitDepth);
     return paletteToRgba(indices, total, chunks.plte, chunks.trns);
@@ -230,7 +240,7 @@ const convertToRgba8 = (unfiltered: Uint8Array, chunks: PngChunks): Uint8Array =
       chunks.colorType === 0
         ? unpackSubByteSamples(unfiltered, chunks.width, chunks.height, chunks.bitDepth)
         : unfiltered;
-    return grayToRgba(samples, total, chunks.bitDepth, chunks.colorType === 4);
+    return grayToRgba(samples, total, chunks.bitDepth, chunks.colorType === 4, chunks.trns);
   }
   throw new Error('Missing PLTE chunk for indexed PNG');
 };
