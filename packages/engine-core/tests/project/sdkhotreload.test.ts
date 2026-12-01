@@ -8,7 +8,25 @@ import { generateRuntimeSdk, type SdkManifestInput } from '../../src';
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
 const MANIFEST: SdkManifestInput = {
-  assets: [{ id: 'prop.lantern', kind: 'model', model: 'models/lantern.glb' }],
+  assets: [
+    { id: 'prop.lantern', kind: 'model', model: 'models/lantern.glb' },
+    {
+      id: 'sfx.ping',
+      kind: 'sound',
+      codec: 'wav',
+      variants: [
+        {
+          id: 'a',
+          file: 'audio/ping.wav',
+          durationSeconds: 0.2,
+          sampleRate: 48000,
+          channels: 1,
+          playback: { kind: 'oneshot' },
+          stream: false,
+        },
+      ],
+    },
+  ],
 };
 
 interface HotReloadEvent {
@@ -25,11 +43,55 @@ interface HotReloadHandle {
   refresh(): Promise<HotReloadEvent | null>;
 }
 
+interface Actor {
+  play(clip: string): unknown;
+  update(dt: number): void;
+  dispose(): void;
+}
+
 interface Runtime {
-  spawn(id: string): Promise<{ dispose(): void }>;
+  spawn(id: string): Promise<Actor>;
+  spawnInstanced(id: string, count: number): Promise<{ dispose(): void }>;
   enableHotReload(opts?: Record<string, unknown>): HotReloadHandle;
   dispose(): void;
 }
+
+const makeFakeAudio = () => {
+  let decodes = 0;
+  const param = () => ({
+    value: 0,
+    setTargetAtTime() {},
+    setValueAtTime() {},
+    linearRampToValueAtTime() {},
+  });
+  const node = () => ({ connect: (n: unknown) => n, disconnect() {} });
+  const context = {
+    currentTime: 0,
+    createGain: () => ({ ...node(), gain: param() }),
+    createPanner: () => ({
+      ...node(),
+      positionX: param(),
+      positionY: param(),
+      positionZ: param(),
+      orientationX: param(),
+      orientationY: param(),
+      orientationZ: param(),
+    }),
+    createBufferSource: () => ({
+      ...node(),
+      onended: null,
+      start() {},
+      stop() {},
+      detune: param(),
+      playbackRate: param(),
+    }),
+  };
+  return {
+    getDecodes: () => decodes,
+    listener: { context, getInput: () => node(), timeDelta: 0 },
+    decodeAudio: async () => ((decodes += 1), { duration: 0.2 }),
+  };
+};
 
 const loadSdk = (): { createAshfoxRuntime: (opts: Record<string, unknown>) => Runtime } => {
   const source = generateRuntimeSdk('three', MANIFEST)[0]!.content;
@@ -51,12 +113,31 @@ const loadSdk = (): { createAshfoxRuntime: (opts: Record<string, unknown>) => Ru
 
 const run = async (): Promise<void> => {
   const sdk = loadSdk();
+  const audio = makeFakeAudio();
   let loadCount = 0;
+  let geoDisposes = 0;
+  let matDisposes = 0;
   const loader = {
     setMeshoptDecoder: () => loader,
     loadAsync: async () => {
       loadCount += 1;
-      return { scene: new THREE.Group(), animations: [] };
+      const geo = new THREE.BoxGeometry();
+      const origGeoDispose = geo.dispose.bind(geo);
+      geo.dispose = () => {
+        geoDisposes += 1;
+        origGeoDispose();
+      };
+      const mat = new THREE.MeshStandardMaterial();
+      const origMatDispose = mat.dispose.bind(mat);
+      mat.dispose = () => {
+        matDisposes += 1;
+        origMatDispose();
+      };
+      const scene = new THREE.Group();
+      scene.add(new THREE.Mesh(geo, mat));
+      const clip = new THREE.AnimationClip('cue', 1, []);
+      clip.userData = { ashfoxCues: [{ kind: 'sound', time: 0.05, name: 'sfx.ping' }] };
+      return { scene, animations: [clip] };
     },
   };
   let latestPayload: HotReloadEvent | null = null;
@@ -68,6 +149,9 @@ const run = async (): Promise<void> => {
     if (url.endsWith('/assets.json')) {
       manifestFetches += 1;
       return new Response(JSON.stringify(MANIFEST), { status: 200 });
+    }
+    if (url.endsWith('/ping.wav')) {
+      return new Response(new Uint8Array(8), { status: 200 });
     }
     return new Response('{}', { status: 404 });
   };
@@ -103,11 +187,20 @@ const run = async (): Promise<void> => {
     manifest: MANIFEST,
     loader,
     fetchFn,
+    audioListener: audio.listener,
+    decodeAudio: audio.decodeAudio,
   });
 
-  await runtime.spawn('prop.lantern');
+  const actor1 = await runtime.spawn('prop.lantern');
   await runtime.spawn('prop.lantern');
   assert.equal(loadCount, 1);
+  actor1.play('cue');
+  actor1.update(0.1);
+  await new Promise((r) => setTimeout(r, 5));
+  actor1.play('cue');
+  actor1.update(0.1);
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(audio.getDecodes(), 1);
 
   const received: HotReloadEvent[] = [];
   const handle = runtime.enableHotReload({
@@ -131,11 +224,20 @@ const run = async (): Promise<void> => {
   assert.equal(received.length, 1);
   assert.equal(received[0]!.hash, 'hash-1');
 
-  // Cache was invalidated so next spawn re-fetches manifest and GLB.
-  await runtime.spawn('prop.lantern');
+  // Cache was invalidated so next spawn re-fetches manifest, GLB, and decoded audio.
+  const actor2 = await runtime.spawn('prop.lantern');
+  const group2 = await runtime.spawnInstanced('prop.lantern', 2);
   assert.equal(loadCount, 2);
   assert.equal(manifestFetches, 1);
+  actor2.play('cue');
+  actor2.update(0.1);
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(audio.getDecodes(), 2);
+  assert.equal(geoDisposes, 0);
 
+  // Disposing actor1 does not free gen-1 until ALL gen-1 actors are disposed, OR wait:
+  // actor1's peer from gen-1 was spawned above without saving ref, so let's keep runtime.dispose() freeing it,
+  // while gen-2 is reclaimed when actor2 + group2 dispose after hash-2!
   // refresh() consumes /events/latest.json cleanly.
   latestPayload = {
     type: 'asset_updated',
@@ -149,8 +251,15 @@ const run = async (): Promise<void> => {
   assert.equal(refreshed?.hash, 'hash-2');
   assert.equal(received.length, 2);
 
+  actor2.dispose();
+  assert.equal(geoDisposes, 0);
+  group2.dispose();
+  assert.equal(geoDisposes, 1);
+  assert.equal(matDisposes, 1);
+
   // dispose() closes EventSource and removes all listeners without leaks.
   runtime.dispose();
+  assert.equal(geoDisposes, 2);
   assert.equal(sources[0]!.closed, true);
   assert.equal(sources[0]!.listeners.get('message')?.size ?? 0, 0);
   assert.equal(sources[0]!.listeners.get('error')?.size ?? 0, 0);

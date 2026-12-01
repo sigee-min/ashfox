@@ -186,18 +186,22 @@ const collectDistFiles = (
   return { files, ...(preferredUrl ? { preferredUrl } : {}) };
 };
 
-const tryCompileDist = async (
+const buildDistOrError = async (
   snapshot: Snapshot,
   signal: AbortSignal,
-): Promise<{
-  readonly files: ReadonlyMap<string, Uint8Array>;
-  readonly preferredUrl?: string;
-} | null> => {
+): Promise<
+  | {
+      readonly ok: true;
+      readonly files: ReadonlyMap<string, Uint8Array>;
+      readonly preferredUrl?: string;
+    }
+  | { readonly ok: false; readonly diagnostics: readonly DevDiagnostic[] }
+> => {
   try {
     const bundle = await compileNodeBundle(snapshot, 'ashfox-dev', signal);
-    return collectDistFiles(bundle);
-  } catch {
-    return null;
+    return { ok: true, ...collectDistFiles(bundle) };
+  } catch (error) {
+    return { ok: false, diagnostics: toViewerDiagnostics(error) };
   }
 };
 
@@ -266,18 +270,24 @@ const buildViewerPayload = async (
   const snapshot: Snapshot = readSnapshot(target);
   const checked = await checkNodeSnapshot(snapshot, signal);
   const prepared = prepare(snapshot, selectedFile);
-  const state = toViewerState(input, snapshot, checked, prepared, revision, prevScore);
-  const dist = await tryCompileDist(snapshot, signal);
-  const distFiles = dist?.files ?? prevDistFiles;
+  const baseState = toViewerState(input, snapshot, checked, prepared, revision, prevScore);
+  const dist = await buildDistOrError(snapshot, signal);
+  if (!dist.ok) {
+    printTerminalDiagnostics(dist.diagnostics);
+    return {
+      state: { ...baseState, ok: false, diagnostics: dist.diagnostics },
+      distFiles: prevDistFiles,
+    };
+  }
   const assetUpdate: DevAssetUpdateEvent = {
     type: 'asset_updated',
-    assetId: state.entry,
-    kind: state.kind,
-    url: dist?.preferredUrl ?? '/api/state',
+    assetId: baseState.entry,
+    kind: baseState.kind,
+    url: dist.preferredUrl ?? '/api/state',
     hash: checked.sourceHash,
     timestamp: Date.now(),
   };
-  return { state, distFiles, assetUpdate };
+  return { state: baseState, distFiles: dist.files, assetUpdate };
 };
 
 const collectWatchDirs = (rootDir: string): string[] => {
@@ -323,16 +333,22 @@ const createStateEvaluator = (resolvedInput: string, signal: AbortSignal) => {
         lastDistFiles,
         signal,
       );
-      lastGood = payload.state;
-      lastScore = payload.state.auditScore;
       lastDistFiles = payload.distFiles;
-      const scoreText =
-        payload.state.auditScore !== null
-          ? `audit ${payload.state.auditScore}${formatDeltaLabel(payload.state.auditDelta)}`
-          : 'ok';
-      process.stdout.write(
-        `[ashfox dev] ${payload.state.entry} (${payload.state.kind}) · ${scoreText} · ${Date.now() - started}ms\n`,
-      );
+      if (payload.state.ok) {
+        lastGood = payload.state;
+        lastScore = payload.state.auditScore;
+        const scoreText =
+          payload.state.auditScore !== null
+            ? `audit ${payload.state.auditScore}${formatDeltaLabel(payload.state.auditDelta)}`
+            : 'ok';
+        process.stdout.write(
+          `[ashfox dev] ${payload.state.entry} (${payload.state.kind}) · ${scoreText} · ${Date.now() - started}ms\n`,
+        );
+      } else {
+        process.stdout.write(
+          `[ashfox dev] ${payload.state.entry} (${payload.state.kind}) · bundle failed · ${Date.now() - started}ms\n`,
+        );
+      }
       return payload;
     } catch (error) {
       const diagnostics = toViewerDiagnostics(error);

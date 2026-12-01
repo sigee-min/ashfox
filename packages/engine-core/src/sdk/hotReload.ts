@@ -29,7 +29,7 @@ export const THREE_HOT_RELOAD_METHOD = [
   '    let timer: ReturnType<typeof setInterval> | null = null;',
   '    const applyUpdate = (ev: AshfoxAssetUpdateEvent | null): AshfoxAssetUpdateEvent | null => {',
   '      if (!ev || closed || disposed || ev.hash === lastHash) return null;',
-  '      lastHash = ev.hash; if (opts.manifestUrl && fetchFn) manifestPromise = null; hooksCache.clear(); templates.invalidate();',
+  '      lastHash = ev.hash; if (opts.manifestUrl && fetchFn) manifestPromise = null; hooksCache.clear(); templates.invalidate(); services.invalidateSounds(); services.invalidateVfx();',
   '      hrOpts?.onAssetUpdated?.(ev); return ev;',
   '    };',
   '    const refresh = async (): Promise<AshfoxAssetUpdateEvent | null> => {',

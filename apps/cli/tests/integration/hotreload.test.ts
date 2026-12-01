@@ -309,6 +309,67 @@ const testDevHotReloadDistAndLatest = async (temp: string): Promise<void> => {
     runtime.dispose();
     assert.equal(await hrHandle.refresh(), null);
 
+    // Failed bundle delivery (e.g. model compiles for check/viewer, but fails delivery gate)
+    // must surface diagnostics, emit no asset_updated, and preserve /events/latest.json + /dist/.
+    const failAbort = new AbortController();
+    const failSse = await fetch(`${baseUrl}/events`, { signal: failAbort.signal });
+    assert.equal(failSse.status, 200);
+    const failReader = failSse.body!.getReader();
+    const failDecoder = new TextDecoder();
+    await failReader.read(); // ready
+
+    fs.writeFileSync(
+      modelPath,
+      `ashfox 1
+model wall_lantern {
+  surface contract Skin { chart body box { coverage = opaque; } material = opaque; }
+  surface s: Skin {
+    material = opaque;
+    texture t {
+      background = bg; background_alpha = 255;
+      palette { bg = #101014; tone = (#404048, #686874, #90909e); trim = (#24242a, #484854, #707080); }
+      chart body box { fill = tone; pattern border { paint = trim; width = 1px; edges = all; } }
+    }
+  }
+  component Box {
+    requires surface skin: Skin;
+    geometry { cube body { origin = (-2u, 12u, -2u); size = (4u, 4u, 4u); surface = skin.body; } }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  use Box as b { skin = s; }
+}`,
+    );
+
+    let sawUpdate = false;
+    let sawAssetUpdated = false;
+    for (let i = 0; i < 6; i += 1) {
+      const next = await failReader.read();
+      const chunk = failDecoder.decode(next.value ?? new Uint8Array());
+      for (const line of chunk.split('\n')) {
+        if (!line.startsWith('data: ')) continue;
+        const payload = JSON.parse(line.slice(6)) as { kind?: string; type?: string };
+        if (payload.kind === 'update') sawUpdate = true;
+        if (payload.type === 'asset_updated') sawAssetUpdated = true;
+      }
+      if (sawUpdate) break;
+    }
+    failAbort.abort();
+    assert.equal(sawUpdate, true);
+    assert.equal(sawAssetUpdated, false);
+
+    const errStateRes = await fetch(`${baseUrl}/api/state`);
+    const errState = (await errStateRes.json()) as {
+      ok: boolean;
+      diagnostics: readonly { message: string }[];
+    };
+    assert.equal(errState.ok, false);
+    assert.ok(errState.diagnostics.length > 0);
+
+    const preservedLatestRes = await fetch(`${baseUrl}/events/latest.json`);
+    const preservedLatest = (await preservedLatestRes.json()) as typeof latestBefore;
+    assert.equal(preservedLatest.hash, latestAfter.hash);
+    assert.equal((await fetch(`${baseUrl}/dist/game/assets.json`)).status, 200);
+
     aborted = true;
     const exitCode = await new Promise<number | null>((resolve) => {
       child.once('exit', resolve);

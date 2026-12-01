@@ -148,13 +148,24 @@ const handleDistRequest = (
   res.end(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
 };
 
+const handleLatestEventRequest = (
+  res: http.ServerResponse,
+  latestEvent: DevAssetUpdateEvent | null,
+): void => {
+  if (!latestEvent) {
+    sendJson(res, 404, { ok: false, message: 'No successful asset build yet' });
+    return;
+  }
+  sendJson(res, 200, latestEvent);
+};
+
 const createRequestHandler =
   (
     html: string,
     getSnapshot: () => {
       readonly state: DevViewerState;
       readonly distFiles: ReadonlyMap<string, Uint8Array>;
-      readonly latestEvent: DevAssetUpdateEvent;
+      readonly latestEvent: DevAssetUpdateEvent | null;
     },
     sseClients: Set<http.ServerResponse>,
     distRoot?: string,
@@ -177,7 +188,10 @@ const createRequestHandler =
     }
     if (reqUrl.pathname === '/api/state') return sendJson(res, 200, state);
     if (reqUrl.pathname === '/api/inspect') return handleInspectRequest(reqUrl, state, res);
-    if (reqUrl.pathname === '/events/latest.json') return sendJson(res, 200, latestEvent);
+    if (reqUrl.pathname === '/events/latest.json') {
+      handleLatestEventRequest(res, latestEvent);
+      return;
+    }
     if (reqUrl.pathname === '/events') {
       res.writeHead(200, {
         ...CORS_HEADERS,
@@ -214,7 +228,8 @@ export const startDevServer = async (
 ): Promise<DevServerHandle> => {
   let state = initial.state;
   let distFiles = initial.distFiles;
-  let latestEvent = initial.assetUpdate ?? fallbackAssetEvent(initial.state);
+  let latestEvent: DevAssetUpdateEvent | null =
+    initial.assetUpdate ?? (initial.state.ok ? fallbackAssetEvent(initial.state) : null);
   const sseClients = new Set<http.ServerResponse>();
   const server = http.createServer(
     createRequestHandler(

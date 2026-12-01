@@ -383,3 +383,77 @@ assert.equal(
   true,
   `pickup_truck audit failed: score=${pickupReport.score}, top=${JSON.stringify(pickupReport.topDeductions)}`,
 );
+
+// 8. Rotated and scaled owning joint transforms seat_cavity_clearance suggestedFix delta into joint-local space
+const rotatedCabRes = compileDirectoryWorkspace(
+  workspaceConfig(),
+  [
+    {
+      path: 'assets/models/main.ashfox',
+      source: makeVehicleCase({
+        solidOnly: true,
+        cabGeometry:
+          'cube solid_cab { origin = (-9u, 8u, -11.5u); size = (18u, 11u, 15u); surface = skin.body; }',
+        doorGeometryL: flushDoorL,
+        doorGeometryR: flushDoorR,
+      }),
+    },
+  ],
+  virtualLibs,
+);
+assert.equal(rotatedCabRes.ok, true);
+const baseProduct = rotatedCabRes.products[0];
+assert.equal(baseProduct?.kind, 'model');
+const chassisKey =
+  baseProduct.telemetry?.anchors?.find((a) => a.id === 'seat_driver')?.jointId ?? 'chassis';
+const chassisNode = baseProduct.model.scene.nodes[chassisKey]!;
+assert.ok(chassisNode, `Missing seat owning joint node: ${chassisKey}`);
+const posedModel = {
+  ...baseProduct.model,
+  scene: {
+    ...baseProduct.model.scene,
+    nodes: {
+      ...baseProduct.model.scene.nodes,
+      [chassisKey]: {
+        ...chassisNode,
+        transform: {
+          ...chassisNode.transform,
+          rotation: [0, 90, 0] as const,
+          scale: [2, 1, 0.5] as const,
+        },
+      },
+    },
+  },
+};
+const rotatedSeatBefore = evaluateAssetQuality({
+  model: posedModel,
+  telemetry: baseProduct.telemetry,
+}).hardGates.find((g) => g.id === 'seat_cavity_clearance')!;
+assert.equal(rotatedSeatBefore.passed, false);
+const delta = rotatedSeatBefore.suggestedFix?.delta;
+assert.ok(delta);
+assert.ok(delta && Math.hypot(delta[0], delta[1], delta[2]) > 0.5);
+const patchedTelemetry = {
+  ...baseProduct.telemetry!,
+  anchors: (baseProduct.telemetry?.anchors ?? []).map((a) =>
+    a.id === 'seat_driver'
+      ? {
+          ...a,
+          offset: [a.offset[0] + delta[0], a.offset[1] + delta[1], a.offset[2] + delta[2]] as const,
+        }
+      : a,
+  ),
+  rigSockets: (baseProduct.telemetry?.rigSockets ?? []).map((s) =>
+    s.id === 'driver_seat'
+      ? {
+          ...s,
+          origin: [s.origin[0] + delta[0], s.origin[1] + delta[1], s.origin[2] + delta[2]] as const,
+        }
+      : s,
+  ),
+};
+const rotatedSeatAfter = evaluateAssetQuality({
+  model: posedModel,
+  telemetry: patchedTelemetry,
+}).hardGates.find((g) => g.id === 'seat_cavity_clearance')!;
+assert.equal(rotatedSeatAfter.passed, true, JSON.stringify(rotatedSeatAfter));
