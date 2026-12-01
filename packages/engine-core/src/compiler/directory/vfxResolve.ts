@@ -180,10 +180,14 @@ export const resolveVfxDeferredPalettes = (
   unit: VfxSourceUnit,
   entryPath: string,
   idx: VfxModuleIndex,
+  aliasPrefix?: string,
+  designEnv: VfxParamEnv = idx.designEnv,
 ): void => {
   for (const [name, block] of Object.entries(unit.paletteBlocks ?? {})) {
-    const pal = readPaletteBlockWithEnv(block, entryPath, idx.designEnv);
-    idx.palettes.set(name, pal);
+    const pal = readPaletteBlockWithEnv(block, entryPath, designEnv);
+    const key = aliasPrefix ? `${aliasPrefix}.${name}` : name;
+    idx.palettes.set(key, pal);
+    if (!aliasPrefix || !idx.palettes.has(name)) idx.palettes.set(name, pal);
   }
 };
 

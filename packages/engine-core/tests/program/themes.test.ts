@@ -207,8 +207,13 @@ const edgeCfg = JSON.stringify({
           { name: 'prefab_keep', path: 'structures/prefab_keep.ashfox' },
           { name: 'compound_fort', path: 'structures/compound_fort.ashfox' },
           { name: 'deferred_vfx', path: 'vfx/deferred_vfx.ashfox' },
+          { name: 'exported_palette_vfx', path: 'vfx/exported_palette_vfx.ashfox' },
+          { name: 'voice_design_sfx', path: 'sounds/voice_design_sfx.ashfox' },
         ],
-        modules: [],
+        modules: [
+          { subpath: './palette_lib', path: 'vfx/palette_lib.ashfox' },
+          { subpath: './voice_mat_design', path: 'sounds/voice_mat_design.ashfox' },
+        ],
         dependencies: [],
       },
     },
@@ -288,6 +293,63 @@ vfx deferred_vfx {
   }
 }`,
   },
+  {
+    path: 'assets/vfx/palette_lib.ashfox',
+    source: `ashfox 1
+module palette_lib {
+  import "std/core/theme/neon_outpost" as theme;
+  export palette NeonExported {
+    core = theme.ThemeVfx.core;
+    mid = theme.ThemeVfx.mid;
+    edge = theme.ThemeVfx.outer;
+    smoke = theme.ThemeVfx.smoke;
+  }
+}`,
+  },
+  {
+    path: 'assets/vfx/exported_palette_vfx.ashfox',
+    source: `ashfox 1
+vfx exported_palette_vfx {
+  import "./palette_lib.ashfox" as lib;
+  duration = 0.6s; fps = 30; loop = once; palette = lib.NeonExported;
+  element ring : slash_arc {
+    at = 0.05s..0.45s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg;
+    texture slash_streak { posterize = 4; bristles = 50%; seed = 9; }
+    dissolve directional_wipe { frames = 8; edge_glow = core; }
+    scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0;
+  }
+  element wave : ring {
+    at = 0.08s..0.52s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4;
+    texture magic_circle { runes = 12; rings = 3; seed = 9; }
+    scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0;
+  }
+}`,
+  },
+  {
+    path: 'assets/sounds/voice_mat_design.ashfox',
+    source: `ashfox 1
+module voice_mat_design {
+  export design MaterialSpec {
+    kind: string = "iron";
+  }
+}`,
+  },
+  {
+    path: 'assets/sounds/voice_design_sfx.ashfox',
+    source: `ashfox 1
+sound voice_design_sfx {
+  import "./voice_mat_design.ashfox" as mat;
+  profile = impact; duration = 0.5s; seed = 11;
+  voice strike : modal_plate {
+    material = mat.MaterialSpec.kind;
+    pitch = 420hz; size = 1.0; hardness = 0.9; damping = 0.5; brightness = 0.7; modes = 12;
+    gain { env = ad; attack = 4ms; peak = 0.9; curve = exp; }
+  }
+  seq play { start = 5ms; step hit { voice = strike; at = 0s; duration = 350ms; } }
+  variants { main = 1; }
+  master { gain = 0db; peak = -1.5db; limit = true; }
+}`,
+  },
 ];
 const edgeRes = compileDirectoryWorkspace(edgeCfg, edgeFiles, virtualLibs);
 assert.equal(
@@ -301,9 +363,16 @@ if (edgeRes.ok) {
   );
   assert.ok(prefabProduct && prefabProduct.kind === 'structure');
   assert.ok(prefabProduct.structure.grid.roofCount >= 1);
-  const vfxProduct = edgeRes.products.find((p) => p.kind === 'vfx');
-  assert.ok(vfxProduct && vfxProduct.kind === 'vfx');
-  assert.equal(vfxProduct.vfx.palette.core, '#dcf7fc');
+  const deferredVfx = edgeRes.products.find(
+    (p) => p.kind === 'vfx' && p.entry.entryName === 'deferred_vfx',
+  );
+  assert.ok(deferredVfx && deferredVfx.kind === 'vfx');
+  assert.equal(deferredVfx.vfx.palette.core, '#dcf7fc');
+  const exportedVfx = edgeRes.products.find(
+    (p) => p.kind === 'vfx' && p.entry.entryName === 'exported_palette_vfx',
+  );
+  assert.ok(exportedVfx && exportedVfx.kind === 'vfx');
+  assert.equal(exportedVfx.vfx.palette.core, '#e8ffff');
 }
 
 console.log('themes 5-domain coherence ok');

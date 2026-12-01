@@ -43,12 +43,31 @@ const resolveImportPath = (ownerPath: string, specifier: string): string => {
   return parts.join('/');
 };
 
+const unitDesignEnv = (
+  unit: VfxSourceUnit,
+  unitPath: string,
+  unitsByPath: ReadonlyMap<string, VfxSourceUnit>,
+  fallback: Map<string, AshfoxExpr>,
+): Map<string, AshfoxExpr> => {
+  const env = new Map<string, AshfoxExpr>(fallback);
+  for (const imp of unit.imports) {
+    const target = unitsByPath.get(resolveImportPath(unitPath, imp.path));
+    for (const [designName, fields] of Object.entries(target?.designs ?? {})) {
+      for (const [field, expr] of Object.entries(fields)) {
+        env.set(`${imp.alias}.${designName}.${field}`, expr);
+      }
+    }
+  }
+  return env;
+};
+
 const collectModules = (
   entryPath: string,
   files: ReadonlyMap<string, DirectoryFile>,
   paths: Set<string>,
   idx: VfxModuleIndex,
   seen: Set<string>,
+  unitsByPath: Map<string, VfxSourceUnit>,
   aliasPrefix?: string,
 ): void => {
   if (seen.has(entryPath)) return;
@@ -65,10 +84,26 @@ const collectModules = (
     });
   }
   const unit = parseVfxSource(file.source, entryPath);
+  unitsByPath.set(entryPath, unit);
   indexUnitExports(unit, idx, aliasPrefix);
   for (const imp of unit.imports) {
-    collectModules(resolveImportPath(entryPath, imp.path), files, paths, idx, seen, imp.alias);
+    collectModules(
+      resolveImportPath(entryPath, imp.path),
+      files,
+      paths,
+      idx,
+      seen,
+      unitsByPath,
+      imp.alias,
+    );
   }
+  resolveVfxDeferredPalettes(
+    unit,
+    entryPath,
+    idx,
+    aliasPrefix,
+    unitDesignEnv(unit, entryPath, unitsByPath, idx.designEnv),
+  );
 };
 
 const createModuleIndex = (
@@ -89,12 +124,27 @@ const createModuleIndex = (
     emitters: new Map(),
     recipes: new Map(),
   };
+  const unitsByPath = new Map<string, VfxSourceUnit>([[entryPath, unit]]);
   indexUnitExports(unit, idx);
   const seen = new Set<string>([entryPath]);
   for (const imp of unit.imports) {
-    collectModules(resolveImportPath(entryPath, imp.path), files, paths, idx, seen, imp.alias);
+    collectModules(
+      resolveImportPath(entryPath, imp.path),
+      files,
+      paths,
+      idx,
+      seen,
+      unitsByPath,
+      imp.alias,
+    );
   }
-  resolveVfxDeferredPalettes(unit, entryPath, idx);
+  resolveVfxDeferredPalettes(
+    unit,
+    entryPath,
+    idx,
+    undefined,
+    unitDesignEnv(unit, entryPath, unitsByPath, idx.designEnv),
+  );
   return idx;
 };
 

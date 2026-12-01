@@ -183,7 +183,8 @@ const resolveVoiceRef = (
   const placeholder: Record<string, unknown> = { id: assignedId };
   state.collectedVoices.set(cacheKey, placeholder);
 
-  const resolved = resolveSoundParams(decl.value, decl.params, (msg) => {
+  const designResolvedVoice = resolveDesignRefsInSound(state, decl.owner, decl.value);
+  const resolved = resolveSoundParams(designResolvedVoice, decl.params, (msg) => {
     throw new Error(`${decl.owner}: ${msg}`);
   }) as Record<string, unknown>;
   if (resolved.duck && typeof resolved.duck === 'object' && !Array.isArray(resolved.duck)) {
@@ -203,7 +204,8 @@ const resolveSequenceSteps = (
   ownerScopeKey = 'local',
   ownerAlias?: string,
 ): Record<string, unknown> => {
-  const resolvedSeq = resolveSoundParams(seqVal, ownerParams, (msg) => {
+  const designResolvedSeq = resolveDesignRefsInSound(state, ownerPath, seqVal);
+  const resolvedSeq = resolveSoundParams(designResolvedSeq, ownerParams, (msg) => {
     throw new Error(`${ownerPath}: ${msg}`);
   }) as Record<string, unknown>;
   if (!Array.isArray(resolvedSeq.steps)) return resolvedSeq;
