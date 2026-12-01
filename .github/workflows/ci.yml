@@ -2,8 +2,12 @@ name: ci
 
 on:
   push:
-    branches: ["**"]
+    branches: ['main']
   pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   NODE_VERSION: 24
@@ -28,7 +32,7 @@ jobs:
       - run: node scripts/quality/audit.js
       - run: npm run release:validate
 
-  public-site-track:
+  engine-tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -38,12 +42,63 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run test:engine-core
-      - run: npm run test:cli
+
+  cli-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
+      - run: npm --workspace @ashfox/cli run test -- core
+      - run: npm run test:cli:capture
+
+  cli-perf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm --workspace @ashfox/cli run test -- perf
+
+  site-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
       - run: npm run test:site
       - run: npm run build:public
       - run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
-      - run: npm run test:cli:capture
       - run: npm --workspace @ashfox/site run test:browser
+
+  public-site-track:
+    needs: [engine-tests, cli-tests, cli-perf, site-e2e]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify all required test tracks succeeded
+        run: |
+          for result in \
+            "${{ needs.engine-tests.result }}" \
+            "${{ needs.cli-tests.result }}" \
+            "${{ needs.cli-perf.result }}" \
+            "${{ needs.site-e2e.result }}"; do
+            if [ "$result" != "success" ]; then
+              echo "Required track failed or skipped (result=$result)" >&2
+              exit 1
+            fi
+          done
+          echo "All parallel engine, CLI, perf, and site checks passed"
 
   sound-platforms:
     strategy:

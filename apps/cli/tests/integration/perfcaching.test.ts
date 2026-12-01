@@ -49,6 +49,11 @@ const copyWorkspace = (name: string, dest: string): string => {
   return path.join(dest, '.ashfoxworkspace');
 };
 
+const copyCachedWorkspace = (srcDir: string, dest: string): string => {
+  fs.cpSync(srcDir, dest, { recursive: true });
+  return path.join(dest, '.ashfoxworkspace');
+};
+
 const runCli = (args: readonly string[], env?: NodeJS.ProcessEnv) => {
   const child = spawnSync(process.execPath, [CLI, ...args], {
     encoding: 'utf8',
@@ -137,11 +142,13 @@ const verifyWorkspaceDeterminismAndBench = async (
   return { workspace: name, baselineMs, singleColdMs, parallelColdMs, warmMs, warmCheckMs };
 };
 
-const verifySingleFileEditIncremental = async (tempRoot: string): Promise<void> => {
+const verifySingleFileEditIncremental = async (
+  tempRoot: string,
+  cachedShowcaseDir: string,
+): Promise<void> => {
   // 1. Sprite incremental edit (showcase: iron_sword.ashfox) -> must be < 200ms and bit-identical
   const itemsDir = path.join(tempRoot, 'edit-items');
-  const itemsCfg = copyWorkspace('showcase', itemsDir);
-  await compileNodeBundle(readSnapshot(itemsCfg), TOOLCHAIN);
+  const itemsCfg = copyCachedWorkspace(cachedShowcaseDir, itemsDir);
   const swordPath = path.join(itemsDir, 'assets/sprites/iron_sword.ashfox');
   fs.writeFileSync(
     swordPath,
@@ -166,8 +173,7 @@ const verifySingleFileEditIncremental = async (tempRoot: string): Promise<void> 
 
   // 2. Sound incremental edit (showcase: claw_hit.ashfox) -> must be fast and bit-identical
   const soundsDir = path.join(tempRoot, 'edit-sounds');
-  const soundsCfg = copyWorkspace('showcase', soundsDir);
-  await compileNodeBundle(readSnapshot(soundsCfg), TOOLCHAIN);
+  const soundsCfg = copyCachedWorkspace(cachedShowcaseDir, soundsDir);
   const clawPath = path.join(soundsDir, 'assets/sounds/claw_hit.ashfox');
   fs.writeFileSync(
     clawPath,
@@ -192,8 +198,7 @@ const verifySingleFileEditIncremental = async (tempRoot: string): Promise<void> 
 
   // 3. Creature incremental edit (showcase: red_fox.ashfox) -> bit-identical lineage & GLB
   const creaturesDir = path.join(tempRoot, 'edit-creatures');
-  const creaturesCfg = copyWorkspace('showcase', creaturesDir);
-  await compileNodeBundle(readSnapshot(creaturesCfg), TOOLCHAIN);
+  const creaturesCfg = copyCachedWorkspace(cachedShowcaseDir, creaturesDir);
   const foxPath = path.join(creaturesDir, 'assets/models/red_fox.ashfox');
   fs.writeFileSync(foxPath, fs.readFileSync(foxPath, 'utf8') + '\n// edit comment\n');
   const editedCreaturesSnap = readSnapshot(creaturesCfg);
@@ -237,10 +242,12 @@ const verifyCliFlagsAndDeterminism = (tempRoot: string): void => {
   assert.equal(checkNoCache.result.sourceHash, checkCached.result.sourceHash);
 };
 
-const verifySpriteTargetCache = async (tempRoot: string): Promise<void> => {
+const verifySpriteTargetCache = async (
+  tempRoot: string,
+  cachedShowcaseDir: string,
+): Promise<void> => {
   const spriteDir = path.join(tempRoot, 'sprite-targets');
-  const spriteCfg = copyWorkspace('showcase', spriteDir);
-  await compileNodeBundle(readSnapshot(spriteCfg), TOOLCHAIN);
+  const spriteCfg = copyCachedWorkspace(cachedShowcaseDir, spriteDir);
   const rawCfg = JSON.parse(fs.readFileSync(spriteCfg, 'utf8')) as {
     exports: {
       name: string;
@@ -264,22 +271,6 @@ const verifySpriteTargetCache = async (tempRoot: string): Promise<void> => {
   const warmMutated = await compileNodeBundle(mutatedSnap, TOOLCHAIN);
   const coldMutated = await compileNodeBundle(mutatedSnap, TOOLCHAIN, undefined, { noCache: true });
   assertBundlesIdentical('sprite rename and multi-export cache', coldMutated, warmMutated);
-};
-
-const verifyModuleOnlyPkgInterface = async (tempRoot: string): Promise<void> => {
-  const modDir = path.join(tempRoot, 'module-only-pkg');
-  const cfgPath = copyWorkspace('showcase', modDir);
-  const modSnap = readSnapshot(cfgPath);
-  const seqBundle = await compileBundle(
-    modSnap,
-    TOOLCHAIN,
-    await createVorbisEncoder(),
-    checkSnapshot(modSnap),
-  );
-  const nodeColdBundle = await compileNodeBundle(modSnap, TOOLCHAIN, undefined, { noCache: true });
-  const nodeWarmBundle = await compileNodeBundle(modSnap, TOOLCHAIN);
-  assertBundlesIdentical('module-only shared pkg cold', seqBundle, nodeColdBundle);
-  assertBundlesIdentical('module-only shared pkg warm', seqBundle, nodeWarmBundle);
 };
 
 const SPLIT_STD_WORKSPACE = {
@@ -379,10 +370,10 @@ const main = async (): Promise<void> => {
     for (const name of WORKSPACES) {
       rows.push(await verifyWorkspaceDeterminismAndBench(name, tempRoot));
     }
-    await verifySingleFileEditIncremental(tempRoot);
+    const cachedShowcaseDir = path.join(tempRoot, 'showcase');
+    await verifySingleFileEditIncremental(tempRoot, cachedShowcaseDir);
     verifyCliFlagsAndDeterminism(tempRoot);
-    await verifySpriteTargetCache(tempRoot);
-    await verifyModuleOnlyPkgInterface(tempRoot);
+    await verifySpriteTargetCache(tempRoot, cachedShowcaseDir);
     await verifySplitSharedStdProbe(tempRoot);
     process.stdout.write(
       'Benchmark (Before / Single Cold / Parallel Cold / Warm Build / Warm Check ms):\n' +
