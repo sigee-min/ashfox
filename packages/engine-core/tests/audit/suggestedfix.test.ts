@@ -422,7 +422,7 @@ model main {
   const buriedFix = assertSuggestedFixShape(buriedGate.suggestedFix);
   assert.equal(buriedFix.delta?.[1], 6.1);
   assert.match(buriedFix.hint, /main_box/);
-  const gripBad = compileModel(`ashfox 1
+  const gripSrc = `ashfox 1
 model main {
   socket contract GripSocket {}
   rig contract HRig {
@@ -469,12 +469,18 @@ model main {
   use Holder as h { skeleton = HRig; skin = s; }
   use Sword as w { skin = s; }
   connect skeleton.weapon_mount -> w.grip;
-}`);
+}`;
+  const gripBad = compileModel(gripSrc);
   const gripGate = gripBad.hardGates.find((g) => g.id === 'handheld_grip_alignment')!;
   assert.equal(gripGate.passed, false);
   const gripFix = assertSuggestedFixShape(gripGate.suggestedFix);
-  assert.equal(gripFix.field, 'frame.origin');
-  assert.deepEqual(gripFix.delta, [0, 4, 0]);
+  assert.equal(gripFix.field, 'origin');
+  assert.match(gripFix.target, /hilt$/);
+  assert.deepEqual(gripFix.delta, [0, -4, 0]);
+  const gripFixed = compileModel(
+    gripSrc.replace('(-0.5u, 4u, -0.5u)', `(-0.5u, ${4 + gripFix.delta![1]}u, -0.5u)`),
+  );
+  assert.equal(gripFixed.hardGates.find((g) => g.id === 'handheld_grip_alignment')?.passed, true);
 };
 
 testVehicleCabinSuggestedFixes();

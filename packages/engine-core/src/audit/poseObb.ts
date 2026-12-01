@@ -33,6 +33,23 @@ export const rotateVec = (q: Quat, v: Vec3): Vec3 => {
   return [v[0] + 2 * (qw * cx + sx), v[1] + 2 * (qw * cy + sy), v[2] + 2 * (qw * cz + sz)];
 };
 
+const round2Clean = (v: number): number => Math.round(v * 100) / 100 || 0;
+
+/** Convert a world-space delta vector into a posed joint's local space (inverse rotation and scale). */
+export const inversePoseDelta = (
+  worldDelta: Vec3,
+  pose: PosedTransform | undefined,
+): readonly [number, number, number] => {
+  if (!pose) {
+    return [round2Clean(worldDelta[0]), round2Clean(worldDelta[1]), round2Clean(worldDelta[2])];
+  }
+  const unrot = rotateVec(conjugateQuat(pose.quat), worldDelta);
+  const sx = Math.abs(pose.scale[0]) > 1e-6 ? unrot[0] / pose.scale[0] : unrot[0];
+  const sy = Math.abs(pose.scale[1]) > 1e-6 ? unrot[1] / pose.scale[1] : unrot[1];
+  const sz = Math.abs(pose.scale[2]) > 1e-6 ? unrot[2] / pose.scale[2] : unrot[2];
+  return [round2Clean(sx), round2Clean(sy), round2Clean(sz)];
+};
+
 const sampleComposedVec = (ch: TransformChannel | undefined, t: number, restValue: Vec3): Vec3 => {
   if (!ch || ch.keys.length === 0) return restValue;
   const sampled = sampleComposedNumericTransformChannel(ch, t, { restValue });

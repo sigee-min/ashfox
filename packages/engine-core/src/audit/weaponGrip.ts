@@ -10,6 +10,7 @@ import type { AuditObb, AuditSceneGeometry } from './geometry';
 import {
   buildChannelLookup,
   collectClipSampleTimes,
+  inversePoseDelta,
   poseBonesAt,
   rotateVec,
   transformObb,
@@ -210,14 +211,16 @@ const checkHandleAndHandAlignment = (
   const handleSolids = weaponSolids.filter((s) => HANDLE_PART_RE.test(s.nodeId));
   const handleHit = closestSolid(socketPos, handleSolids.length > 0 ? handleSolids : weaponSolids);
   if (handleHit.dist > 0.35) {
-    const delta = deltaTowardObb(socketPos, handleHit.obb);
+    const worldToward = deltaTowardObb(socketPos, handleHit.obb);
+    const ownerPose = restWorld.get(handleHit.obb.parentId ?? bone.id);
+    const delta = inversePoseDelta([-worldToward[0], -worldToward[1], -worldToward[2]], ownerPose);
     return {
       message: `${bone.id}: grip origin is ${handleHit.dist.toFixed(2)}u from handle solid (max 0.35u).`,
       suggestedFix: {
-        target: bone.id,
-        field: 'frame.origin',
+        target: handleHit.obb.nodeId,
+        field: 'origin',
         delta,
-        hint: `Shift socket "${bone.id}" frame.origin by (${delta[0]}u, ${delta[1]}u, ${delta[2]}u) onto handle "${handleHit.obb.nodeId}".`,
+        hint: `Shift handle "${handleHit.obb.nodeId}" origin by (${delta[0]}u, ${delta[1]}u, ${delta[2]}u) onto socket "${bone.id}".`,
       },
     };
   }

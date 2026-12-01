@@ -1,5 +1,4 @@
 import { compareText } from '@ashfox/internal-contracts';
-import { conjugateQuat } from '../animation/quat';
 import { add3, mul3 } from '../math/vec3';
 import type { CompiledModel } from '../model/compiled';
 import type { Vec3 } from '../model/identity';
@@ -15,6 +14,7 @@ import type { AuditObb, AuditSceneGeometry } from './geometry';
 import {
   buildChannelLookup,
   collectClipSampleTimes,
+  inversePoseDelta,
   poseBonesAt,
   rotateVec,
   transformObb,
@@ -96,17 +96,6 @@ const obbExitDelta = (probe: Vec3, blocker: AuditObb): readonly [number, number,
   return [round2(bestVec[0]), round2(bestVec[1]), round2(bestVec[2])];
 };
 
-const invPoseDelta = (
-  worldDelta: readonly [number, number, number],
-  pose: PosedTransform,
-): readonly [number, number, number] => {
-  const unrot = rotateVec(conjugateQuat(pose.quat), worldDelta);
-  const sx = Math.abs(pose.scale[0]) > 1e-6 ? unrot[0] / pose.scale[0] : unrot[0];
-  const sy = Math.abs(pose.scale[1]) > 1e-6 ? unrot[1] / pose.scale[1] : unrot[1];
-  const sz = Math.abs(pose.scale[2]) > 1e-6 ? unrot[2] / pose.scale[2] : unrot[2];
-  return [round2(sx), round2(sy), round2(sz)];
-};
-
 const checkSeatClearance = (
   seat: SeatTarget,
   opaqueSolids: readonly AuditObb[],
@@ -129,7 +118,7 @@ const checkSeatClearance = (
     const probe = add3(seatWorld, rotateVec(pose.quat, localUp));
     const blocker = opaqueSolids.find((s) => pointInsideObb(probe[0], probe[1], probe[2], s));
     if (blocker) {
-      const delta = invPoseDelta(obbExitDelta(probe, blocker), pose);
+      const delta = inversePoseDelta(obbExitDelta(probe, blocker), pose);
       const field = seat.label.startsWith('socket:') ? 'frame.origin' : 'offset';
       return {
         message: `${seat.label}: cabin clearance (+${dy.toFixed(1)}u) is buried inside opaque solid "${blocker.nodeId}".`,
