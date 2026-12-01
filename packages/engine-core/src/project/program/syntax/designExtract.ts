@@ -42,6 +42,7 @@ const makeNumber = (
   numerator: bigint,
   denominator: bigint,
   unit: AshfoxUnit,
+  rawUnit = '',
 ): NumberEval | null => {
   if (denominator === 0n) return null;
   let num = numerator;
@@ -53,6 +54,8 @@ const makeNumber = (
   } else if (unit === 'cent') {
     den *= 100n;
     normUnit = 'semitone';
+  } else if (unit === 'ratio' && rawUnit === '%') {
+    den *= 100n;
   }
   if (den < 0n) {
     num = -num;
@@ -210,7 +213,7 @@ const evalDesignExpr = (
     case 'color':
       return { kind: 'color', value: expr.value };
     case 'number':
-      return makeNumber(expr.numerator, expr.denominator, expr.unit);
+      return makeNumber(expr.numerator, expr.denominator, expr.unit, expr.rawUnit);
     case 'path':
       return resolvePathExpr(expr.value, designName, allDesigns, cache, active);
     case 'unary':
