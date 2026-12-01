@@ -134,7 +134,7 @@ export const appendChunkScatterNodes = (
     const meshIdx = meshes.push({ name: `scatter_${asset}`, primitives: [prim] }) - 1;
     const [tr, ro, sc]: [number[], number[], number[]] = [[], [], []];
     for (const inst of group) {
-      const rq = quaternionFromEuler([0, inst.rotationY, 0]);
+      const rq = quaternionFromEuler([0, (inst.rotationY * 180) / Math.PI, 0]);
       tr.push(inst.position[0], inst.position[1], inst.position[2]);
       ro.push(rq[0], rq[1], rq[2], rq[3]);
       sc.push(inst.scale, inst.scale, inst.scale);

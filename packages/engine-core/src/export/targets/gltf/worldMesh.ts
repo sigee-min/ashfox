@@ -371,12 +371,13 @@ export const buildGreedyVoxelRegionMesh = (
   skirtDepth: number,
 ): { readonly terrain: GreedyMeshBuffers; readonly water: GreedyMeshBuffers | null } => {
   const n = Math.max(1, Math.round(spanM / stepM));
+  const actualStep = spanM / n;
   const cols: ColumnSample[] = new Array(n * n);
   const heights: number[] = new Array(n * n);
   for (let lz = 0; lz < n; lz += 1) {
-    const wz = originZ + (lz + 0.5) * stepM;
+    const wz = originZ + (lz + 0.5) * actualStep;
     for (let lx = 0; lx < n; lx += 1) {
-      const sample = sampleColumn(product, originX + (lx + 0.5) * stepM, wz);
+      const sample = sampleColumn(product, originX + (lx + 0.5) * actualStep, wz);
       cols[lz * n + lx] = sample;
       heights[lz * n + lx] = sample.h;
     }
@@ -388,7 +389,7 @@ export const buildGreedyVoxelRegionMesh = (
     colors: [],
     indices: [],
   };
-  greedyTopFaces(cols, heights, n, originX, originZ, stepM, terrain);
-  emitVerticalRisers(product, cols, n, originX, originZ, stepM, skirtDepth, terrain);
-  return { terrain, water: emitWaterSurface(cols, n, originX, originZ, stepM) };
+  greedyTopFaces(cols, heights, n, originX, originZ, actualStep, terrain);
+  emitVerticalRisers(product, cols, n, originX, originZ, actualStep, skirtDepth, terrain);
+  return { terrain, water: emitWaterSurface(cols, n, originX, originZ, actualStep) };
 };

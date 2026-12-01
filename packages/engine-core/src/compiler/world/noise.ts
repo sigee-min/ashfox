@@ -107,3 +107,32 @@ export const sampleGridBilinear = (
 
 export const gridWorldCoord = (index: number, gridSize: number, size: number): number =>
   -size * 0.5 + (index / (gridSize - 1)) * size;
+
+export const computeWorldBaseStep = (size: number, chunkSize: number, gridSize: number): number => {
+  const cellSize = size / Math.max(1, gridSize - 1);
+  return chunkSize <= 64 || cellSize === 1 ? 1 : Math.max(1, Math.round(cellSize));
+};
+
+export const sampleVoxelColumnElevation = (
+  heights: Float32Array,
+  gridSize: number,
+  size: number,
+  chunkSize: number,
+  wx: number,
+  wz: number,
+): number => {
+  const half = size * 0.5;
+  const baseStep = computeWorldBaseStep(size, chunkSize, gridSize);
+  const n = Math.max(1, Math.round(chunkSize / baseStep));
+  const actualStep = chunkSize / n;
+  const maxChunk = Math.max(0, Math.round(size / chunkSize) - 1);
+  const cx = Math.max(0, Math.min(maxChunk, Math.floor((wx + half) / chunkSize)));
+  const cz = Math.max(0, Math.min(maxChunk, Math.floor((wz + half) / chunkSize)));
+  const originX = -half + cx * chunkSize;
+  const originZ = -half + cz * chunkSize;
+  const lx = Math.max(0, Math.min(n - 1, Math.floor((wx - originX) / actualStep)));
+  const lz = Math.max(0, Math.min(n - 1, Math.floor((wz - originZ) / actualStep)));
+  const colX = originX + (lx + 0.5) * actualStep;
+  const colZ = originZ + (lz + 0.5) * actualStep;
+  return Math.round(sampleGridBilinear(heights, gridSize, size, colX, colZ));
+};

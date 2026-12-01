@@ -15,7 +15,14 @@ import {
   type WorldRiver,
   type WorldScatterInstance,
 } from './contract';
-import { clamp01, createRng, gridWorldCoord, sampleGridBilinear, smoothstep } from './noise';
+import {
+  clamp01,
+  createRng,
+  gridWorldCoord,
+  sampleGridBilinear,
+  sampleVoxelColumnElevation,
+  smoothstep,
+} from './noise';
 
 export interface SettlementLayoutResult {
   readonly settlements: readonly WorldCompiledSettlement[];
@@ -357,10 +364,18 @@ const tryPlaceCandidate = (
   grid[gr * cols + gc] = placed.length;
   placed.push([wx, wz]);
   const [sMin, sMax] = ctx.rule.scaleRange;
+  const elevation = sampleVoxelColumnElevation(
+    ctx.heights,
+    ctx.gridSize,
+    size,
+    ctx.source.terrain.chunkSize,
+    wx,
+    wz,
+  );
   return {
     scatterName: ctx.rule.name,
     asset: ctx.rule.asset,
-    position: [wx, ctx.heights[hIdx]!, wz],
+    position: [wx, elevation, wz],
     rotationY: rng() * Math.PI * 2,
     scale: sMin + rng() * (sMax - sMin),
     biome,

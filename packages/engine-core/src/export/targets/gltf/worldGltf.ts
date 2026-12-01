@@ -1,5 +1,5 @@
 import type { WorldProduct, WorldScatterInstance } from '../../../compiler/world/contract';
-import { sampleGridBilinear } from '../../../compiler/world/noise';
+import { computeWorldBaseStep, sampleGridBilinear } from '../../../compiler/world/noise';
 import { stringifyCompactDeterministicJson } from '../../json';
 import { GltfBinaryWriter } from './binary';
 import type { GltfDocument, GltfExtensionName, GltfMaterial, GltfMesh, GltfNode } from './contract';
@@ -212,8 +212,7 @@ const buildSingleChunkGlb = (
   scatter: readonly WorldScatterInstance[],
 ): { readonly glbBytes: Uint8Array; readonly drawCallsLod0: number } => {
   const hf = product.heightfield;
-  const baseStep =
-    hf.chunkSize <= 64 || hf.cellSize === 1 ? 1 : Math.max(1, Math.round(hf.cellSize));
+  const baseStep = computeWorldBaseStep(hf.size, hf.chunkSize, hf.gridSize);
   const lod0 = buildGreedyVoxelRegionMesh(product, originX, originZ, hf.chunkSize, baseStep, 2);
   const lod1 = buildGreedyVoxelRegionMesh(product, originX, originZ, hf.chunkSize, baseStep * 2, 3);
   const lod2 = buildGreedyVoxelRegionMesh(product, originX, originZ, hf.chunkSize, baseStep * 4, 4);

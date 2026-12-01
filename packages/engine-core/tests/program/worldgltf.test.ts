@@ -6,6 +6,8 @@ import path from 'node:path';
 import { parseWorldSource } from '../../src/project/world';
 import { compileWorld } from '../../src/compiler/world';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/worldGltf';
+import { buildGreedyVoxelRegionMesh } from '../../src/export/targets/gltf/worldMesh';
+import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
 import {
   renderWorldPerspectivePng,
   renderWorldTopMapPng,
@@ -239,6 +241,75 @@ const runTests = async (): Promise<void> => {
 
   const archAudit = evaluateWorldAudit(archProd, archBundle);
   assert.equal(archAudit.passed, true, JSON.stringify(archAudit.hardGates));
+
+  // Verify non-divisible chunk_size stays strictly within chunk bounds at LOD2 (stepM = 4)
+  const oddUnit = parseWorldSource(
+    `ashfox 1
+world odd_extent {
+  terrain { size = 260u; chunk_size = 130u; streaming = true; seed = 11; }
+  region ridge { landform = continent; at = (0, 0); radius = 110; elevation = 48; climate = temperate; }
+}`,
+    'odd.ashfox',
+  );
+  const oddProd = compileWorld(oddUnit);
+  const oddLod2 = buildGreedyVoxelRegionMesh(oddProd, -130, -130, 130, 4, 4);
+  for (let i = 0; i < oddLod2.terrain.positions.length; i += 3) {
+    const px = oddLod2.terrain.positions[i]!;
+    const pz = oddLod2.terrain.positions[i + 2]!;
+    assert.ok(px >= -130 - 1e-4 && px <= 1e-4, `LOD2 x=${px} exceeded chunk [-130, 0]`);
+    assert.ok(pz >= -130 - 1e-4 && pz <= 1e-4, `LOD2 z=${pz} exceeded chunk [-130, 0]`);
+  }
+
+  // Verify 512m world scatter grounds to LOD0 voxel column surface and emits full-turn yaw rotations
+  const wideUnit = parseWorldSource(
+    `ashfox 1
+world wide_hills {
+  terrain { size = 512u; chunk_size = 128u; streaming = true; seed = 19; }
+  region hills { landform = alpine_valley; at = (0, 0); radius = 220; elevation = 84; climate = temperate; }
+  scatter pines { asset = pine_tree; biome = [temperate_forest, temperate_grass, alpine_rock]; density = 0.25; min_spacing = 12; avoid = [water, cliffs]; }
+}`,
+    'wide.ashfox',
+  );
+  const wideProd = compileWorld(wideUnit);
+  assert.ok(wideProd.scatters.length >= 20, 'wide world should place scatter props');
+  for (const inst of wideProd.scatters) {
+    const colY = sampleVoxelColumnElevation(
+      wideProd.heightfield.heights,
+      wideProd.heightfield.gridSize,
+      wideProd.heightfield.size,
+      wideProd.heightfield.chunkSize,
+      inst.position[0],
+      inst.position[2],
+    );
+    assert.equal(inst.position[1], colY, 'scatter must sit exactly on LOD0 voxel column elevation');
+  }
+  const wideBundle = buildWorldGltfBundle(wideProd);
+  const scatterChunk = wideBundle.chunks.find((c) => c.meta.scatterCount >= 4);
+  assert.ok(scatterChunk, 'expected chunk with multiple scatter instances');
+  const glbText = new TextDecoder().decode(scatterChunk.glbBytes);
+  const chunkJson = JSON.parse(
+    glbText.slice(20, 20 + new DataView(scatterChunk.glbBytes.buffer, 12, 4).getUint32(0, true)),
+  ) as {
+    nodes: { extensions?: { EXT_mesh_gpu_instancing?: { attributes: { ROTATION: number } } } }[];
+    accessors: { bufferView: number; count: number }[];
+    bufferViews: { byteOffset: number; byteLength: number }[];
+    buffers: { byteLength: number }[];
+  };
+  const rotAccIdx = chunkJson.nodes.find((n) => n.extensions?.EXT_mesh_gpu_instancing)?.extensions
+    ?.EXT_mesh_gpu_instancing?.attributes.ROTATION;
+  assert.ok(rotAccIdx !== undefined);
+  const rotBv = chunkJson.bufferViews[chunkJson.accessors[rotAccIdx]!.bufferView]!;
+  const jsonLen = new DataView(scatterChunk.glbBytes.buffer, 12, 4).getUint32(0, true);
+  const binStart = 20 + jsonLen + 8;
+  const quats = new Float32Array(
+    scatterChunk.glbBytes.buffer,
+    scatterChunk.glbBytes.byteOffset + binStart + rotBv.byteOffset,
+    rotBv.byteLength / 4,
+  );
+  const minW = Math.min(
+    ...Array.from({ length: quats.length / 4 }, (_, k) => Math.abs(quats[k * 4 + 3]!)),
+  );
+  assert.ok(minW < 0.9, `expected full 360deg yaw distribution (min |w|=${minW})`);
 
   const qaTarget = QA_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-qa-'));
   try {
