@@ -93,6 +93,7 @@ export const THREE_CROWD = [
   '    const mat = Array.isArray(mesh.material) ? mesh.material.map((m) => patchCrowdMaterial(m, batTex, timeRef, hasSkin)) : patchCrowdMaterial(mesh.material, batTex, timeRef, hasSkin);',
   '    if (Array.isArray(mat)) ownedMats.push(...mat); else ownedMats.push(mat);',
   '    const inst = new THREE.InstancedMesh(geom, mat, capacity); inst.name = `${mesh.name || id}_crowd_instances`;',
+  '    inst.frustumCulled = false;',
   '    inst.count = capacity; meshes.push(inst); offsets.push(toRoot.clone().multiply(mesh.matrixWorld)); root.add(inst);',
   '  });',
   '  let activeCount = capacity; let dirtyMatrix = false; let dirtyAnim = false;',

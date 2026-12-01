@@ -128,20 +128,28 @@ const readCompiledInverseBindMatrices = (
   compiledGltf: CompiledGltfSkinSource,
   accessorIndex: number,
   expectedCount: number,
-): Mat4[] | null => {
+): Mat4[] => {
   const accessor = compiledGltf.document.accessors?.[accessorIndex];
   const view = accessor ? compiledGltf.document.bufferViews?.[accessor.bufferView] : undefined;
+  if (view?.extensions?.EXT_meshopt_compression !== undefined) {
+    throw new Error(
+      'Cannot bake crowd BAT from meshopt-compressed inverseBindMatrices without uncompressed skin source.',
+    );
+  }
   const invalid =
     !accessor ||
     !view ||
     view.buffer !== 0 ||
-    view.extensions?.EXT_meshopt_compression !== undefined ||
     accessor.componentType !== 5126 ||
     accessor.type !== 'MAT4' ||
     accessor.count !== expectedCount;
-  if (invalid) return null;
+  if (invalid) {
+    throw new Error('Compiled glTF skin inverseBindMatrices accessor is invalid or unreadable.');
+  }
   const baseOffset = (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
-  if (baseOffset + expectedCount * 64 > compiledGltf.binary.byteLength) return null;
+  if (baseOffset + expectedCount * 64 > compiledGltf.binary.byteLength) {
+    throw new Error('Compiled glTF skin inverseBindMatrices exceed binary buffer length.');
+  }
   const data = new DataView(
     compiledGltf.binary.buffer,
     compiledGltf.binary.byteOffset + baseOffset,
@@ -166,7 +174,7 @@ const resolveSkinFromGltf = (compiledGltf: CompiledGltfSkinSource): ResolvedCrow
     skin.inverseBindMatrices,
     jointIds.length,
   );
-  return ibms ? { jointIds, inverseBindMatrices: ibms } : null;
+  return { jointIds, inverseBindMatrices: ibms };
 };
 
 const resolveCrowdSkin = (
@@ -361,16 +369,12 @@ const renderBatBinary = (
   plans: readonly ClipBakePlan[],
   width: number,
   totalRows: number,
-  fps: number,
 ): Uint8Array => {
   const binary = new Uint8Array(width * totalRows * BYTES_PER_RGBA16F);
   const view = new DataView(binary.buffer);
   for (const plan of plans) {
     for (let f = 0; f < plan.frameCount; f += 1) {
-      const t =
-        f === plan.frameCount - 1
-          ? plan.clip.durationSeconds
-          : Math.min(f / fps, plan.clip.durationSeconds);
+      const t = plan.frameCount <= 1 ? 0 : (f / (plan.frameCount - 1)) * plan.clip.durationSeconds;
       const worldById = sampleClipWorldMatricesAtTime(rest, plan.channelsByNode, t);
       writeSkinRowToBat(view, plan.startRow + f, width, skin, worldById);
     }
@@ -427,7 +431,7 @@ export const bakeModelCrowdBat = (
   const boneCount = skin.jointIds.length;
   const width = boneCount * TEXELS_PER_BONE;
   const { plans, totalRows } = buildClipPlans(clips, fps);
-  const binary = renderBatBinary(rest, skin, plans, width, totalRows, fps);
+  const binary = renderBatBinary(rest, skin, plans, width, totalRows);
   const metadata = buildBatMetadata(boneCount, width, totalRows, fps, plans);
   return {
     binary,

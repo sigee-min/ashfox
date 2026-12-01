@@ -76,6 +76,7 @@ export const GD_CROWD_LINES: readonly string[] = [
   '\tmm.visible_instance_count = 0',
   '\tvar node := MultiMeshInstance3D.new()',
   '\tnode.name = asset_id + "_crowd"',
+  '\tnode.extra_cull_margin = 4.0',
   '\tnode.multimesh = mm',
   '\tnode.material_override = mat',
   '\t(parent if parent != null else self).add_child(node)',

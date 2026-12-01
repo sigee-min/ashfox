@@ -3,17 +3,36 @@ import type { AssetBuildIdentity } from '../../../project/asset';
 import type { InvariantFinding } from '../../../validation/contract';
 import { createCompactJsonExportFile } from '../../json';
 import { createExportBundle } from '../../pipeline/bundle';
-import type { BinaryExportFile, ExportBundle } from '../../contract';
+import type { BinaryExportFile, ExportBundle, ExportFile } from '../../contract';
+import type { BakedCrowdBat } from './crowdBat';
 import type { CompiledGltf } from './build';
 import { buildGlb } from './glb';
 import { exportTargetDescriptorForPreset } from '../../compatibility';
 import { assertValidatedExportTargetDocument } from '../../pipeline/validate';
+
+const buildCrowdBatFiles = (
+  modelPath: string,
+  crowdBat?: BakedCrowdBat | null,
+): readonly ExportFile[] =>
+  crowdBat
+    ? [
+        {
+          kind: 'binary',
+          role: 'buffer',
+          path: `${modelPath}.bat.bin`,
+          contentType: 'application/octet-stream',
+          data: crowdBat.binary,
+        } satisfies BinaryExportFile,
+        createCompactJsonExportFile('animation', `${modelPath}.bat.json`, crowdBat.metadata),
+      ]
+    : [];
 
 export const createGltfBundle = (
   document: ExportAdaptedDocument,
   build: AssetBuildIdentity,
   compiled: CompiledGltf,
   findings: readonly InvariantFinding[],
+  crowdBat?: BakedCrowdBat | null,
 ): ExportBundle => {
   assertValidatedExportTargetDocument(document, ['glb', 'gltf']);
   const profile = document.formatProfile;
@@ -45,10 +64,12 @@ export const createGltfBundle = (
         ]
       : [];
 
+  const crowdFiles = buildCrowdBatFiles(profile.modelPath, crowdBat);
+
   return createExportBundle(document, build, findings, {
     target: exportTargetDescriptorForPreset(profile.container).target,
     rootPath: 'gltf',
     entrypoints: [modelPath],
-    files: [modelFile, ...binaryFiles, ...compiled.textureFiles],
+    files: [modelFile, ...binaryFiles, ...compiled.textureFiles, ...crowdFiles],
   });
 };

@@ -64,6 +64,13 @@ const makeWorkspaceConfig = (): string =>
           directory: 'dist/zombie',
         },
         {
+          name: 'zombie_opt',
+          entry: { packageName: 'models', entryName: 'zombie_walker' },
+          format: 'glb',
+          encoding: 'optimized',
+          directory: 'dist/zombie_opt',
+        },
+        {
           name: 'wall_lantern',
           entry: { packageName: 'models', entryName: 'wall_lantern' },
           format: 'glb',
@@ -128,14 +135,23 @@ const main = (): void => {
     assert.equal(parsedA.ok, true);
 
     const zombieDir = parsedA.result.exports.find((e) => e.id === 'zombie_walker')!.directory;
+    const zombieOptDir = parsedA.result.exports.find((e) => e.id === 'zombie_opt')!.directory;
     const lanternDir = parsedA.result.exports.find((e) => e.id === 'wall_lantern')!.directory;
     const gameDir = parsedA.result.exports.find((e) => e.id === 'voxel_game')!.directory;
 
-    // 1. Crowd-enabled model emits deterministic .bat.bin + .bat.json; non-crowd model has zero overhead.
+    // 1. Crowd-enabled model emits deterministic .bat.bin + .bat.json (portable & optimized); non-crowd has zero overhead.
     const zombieBatJsonPath = path.join(zombieDir, 'zombie_walker.bat.json');
     const zombieBatBinPath = path.join(zombieDir, 'zombie_walker.bat.bin');
     assert.ok(fs.existsSync(zombieBatJsonPath), 'missing zombie_walker.bat.json');
     assert.ok(fs.existsSync(zombieBatBinPath), 'missing zombie_walker.bat.bin');
+    assert.ok(
+      fs.existsSync(path.join(zombieOptDir, 'zombie_opt.bat.bin')),
+      'missing optimized zombie_opt.bat.bin',
+    );
+    assert.ok(
+      fs.existsSync(path.join(zombieOptDir, 'zombie_opt.bat.json')),
+      'missing optimized zombie_opt.bat.json',
+    );
     assert.equal(fs.existsSync(path.join(lanternDir, 'wall_lantern.bat.bin')), false);
     assert.equal(fs.existsSync(path.join(lanternDir, 'wall_lantern.bat.json')), false);
 

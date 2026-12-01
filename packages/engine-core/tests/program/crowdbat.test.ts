@@ -5,11 +5,15 @@ import {
   adaptProjectForExport,
   bakeModelCrowdBat,
   compileDirectoryWorkspace,
+  encodeCanonicalPng,
+  exportProductionProjectResolved,
   float16ToFloat32,
   float32ToFloat16,
   openAssetProject,
+  rasterizeTexture,
   sha256ByteDigest,
   virtualLibrarySpecifierFromPath,
+  type CompiledGltfSkinSource,
   type ProjectDocument,
 } from '../../src';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
@@ -170,9 +174,7 @@ const verifyBatAccuracy = (
   for (const [clipName, clipMeta] of Object.entries(metadata.clips)) {
     for (let f = 0; f < clipMeta.frameCount; f += 1) {
       const t =
-        f === clipMeta.frameCount - 1
-          ? clipMeta.durationSeconds
-          : Math.min(f / metadata.fps, clipMeta.durationSeconds);
+        clipMeta.frameCount <= 1 ? 0 : (f / (clipMeta.frameCount - 1)) * clipMeta.durationSeconds;
       const expected = referenceSkinMatrices(document, clipName, t, jointIds, customIbms);
       const rowIdx = clipMeta.startRow + f;
       for (let bone = 0; bone < metadata.boneCount; bone += 1) {
@@ -317,6 +319,59 @@ const verifyBatAccuracy = (
       const bat15 = bakeModelCrowdBat(doc1, undefined, { fps: 15 });
       assert.ok(bat15 && bat15.metadata.fps === 15 && bat15.metadata.height < bat1.metadata.height);
       verifyBatAccuracy(doc1, bat15);
+
+      // Fail closed if passed a meshopt-compressed IBM view instead of silent fallback.
+      const compressedSkin = {
+        document: {
+          ...quantizedGltf.document,
+          bufferViews: quantizedGltf.document.bufferViews!.map((bv, idx) =>
+            idx === ibmAcc.bufferView
+              ? {
+                  ...bv,
+                  extensions: {
+                    EXT_meshopt_compression: {
+                      buffer: 0,
+                      byteOffset: 0,
+                      byteLength: 16,
+                      byteStride: 64,
+                      count: ibmAcc.count,
+                      mode: 'ATTRIBUTES' as const,
+                    },
+                  },
+                }
+              : bv,
+          ),
+        },
+        binary: quantizedGltf.binary,
+      } satisfies CompiledGltfSkinSource;
+      assert.throws(() => bakeModelCrowdBat(doc1, compressedSkin), /meshopt-compressed/);
+
+      // Non-integer duration * fps (0.25s at 10 fps -> 4 frames) uses uniform timestamps matching shaders.
+      const batOdd = bakeModelCrowdBat(doc1, undefined, { fps: 13 });
+      assert.ok(batOdd);
+      verifyBatAccuracy(doc1, batOdd);
+
+      // Optimized GLB delivery bakes BAT from uncompressed pre-meshopt quantized skin.
+      const textures = new Map(Object.values(doc1.textures).map((t) => [t.source.key, t]));
+      const optPromise = exportProductionProjectResolved(
+        o1.project,
+        { target: 'glb', modelPath: 'zombie_walker' },
+        {
+          encoding: 'optimized',
+          resolveBlob: async (ref) => {
+            const t = textures.get(ref.key);
+            return t
+              ? { bytes: encodeCanonicalPng(rasterizeTexture(doc1, t)), contentType: 'image/png' }
+              : null;
+          },
+        },
+      ).then((bundle) => {
+        assert.ok(bundle.files.some((f) => f.path === 'zombie_walker.bat.bin'));
+        assert.ok(bundle.files.some((f) => f.path === 'zombie_walker.bat.json'));
+      });
+      (
+        globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }
+      ).__ashfoxEngineTestPromises?.push(optPromise);
 
       console.log(
         `zombie_walker BAT ok: bones=${bat1.metadata.boneCount} tex=${bat1.metadata.width}x${bat1.metadata.height} bytes=${bat1.binary.byteLength} sha256=${sha256ByteDigest(bat1.binary).slice(0, 19)}`,
