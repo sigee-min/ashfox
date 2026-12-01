@@ -19,6 +19,10 @@ import type { BedrockParticleSpec, VfxRuntimeSpec } from '../../vfx/specEmit';
 import type { AssetAuthoringTelemetry } from '../program/asset/texture/telemetry';
 import type { SpriteProduct } from '../sprite/contract';
 import type { StructureAuditEvaluator, StructureProduct } from '../structure/contract';
+import { WorldInputError } from '../../project/world';
+import type { WorldAuditReport } from '../../audit/world';
+import type { WorldGltfBundle } from '../../export/targets/gltf/worldGltf';
+import type { WorldProduct } from '../world';
 import type { DirectoryWorkspaceCache } from './cache';
 import type { DirectoryEntry } from './checks';
 import { assertSoundWorkspaceBudget, resolveDirectoryHooks, type DirectoryFailure } from './hooks';
@@ -26,6 +30,7 @@ import { compilePreparedSound, prepareDirectorySound } from './sound';
 import { compileDirectorySprite } from './sprite';
 import { compileDirectoryStructure } from './structure';
 import { compileDirectoryVfx } from './vfx';
+import { compileDirectoryWorld } from './world';
 
 interface EntryProductBase {
   readonly entry: WorkspaceEntrySelector;
@@ -53,6 +58,12 @@ export type DirectoryProduct = EntryProductBase &
         readonly spec: VfxRuntimeSpec;
         readonly particles: readonly BedrockParticleSpec[];
       }
+    | {
+        readonly kind: 'world';
+        readonly world: WorldProduct;
+        readonly bundle: WorldGltfBundle;
+        readonly audit: WorldAuditReport;
+      }
   );
 
 export interface DirectoryDiagnostic {
@@ -69,7 +80,7 @@ export interface EntryOutput {
   readonly modelEntries: DirectoryEntry[];
 }
 
-export type DomainEntryKind = 'sprite' | 'sound' | 'structure' | 'vfx';
+export type DomainEntryKind = 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
 
 type Files = ReadonlyMap<string, DirectoryFile>;
 type PreparedSound = ReturnType<typeof prepareDirectorySound>;
@@ -106,7 +117,8 @@ export interface DomainEntryCompiler {
 }
 
 export const resolveDomainKind = (topKind: string | undefined): DomainEntryKind | undefined => {
-  if (topKind === 'sprite' || topKind === 'sound' || topKind === 'vfx') return topKind;
+  if (topKind === 'sprite' || topKind === 'sound' || topKind === 'vfx' || topKind === 'world')
+    return topKind;
   if (topKind === 'structure' || topKind === 'compound') return 'structure';
   return undefined;
 };
@@ -258,12 +270,36 @@ const compileVfxDomain = (
   };
 };
 
+const compileWorldDomain = (
+  entry: DirectoryEntry,
+  ctx: DomainCompileContext,
+): DomainCompiledOutcome => {
+  const compiled = compileDirectoryWorld(ctx.filesByPath, entry.path);
+  return {
+    ok: true,
+    id: compiled.world.id,
+    outputs: compiled.unit.outputs,
+    previews: compiled.unit.previews,
+    nonModelPaths: compiled.paths,
+    toProduct: (selector, sourcePath, declarations) => ({
+      kind: 'world',
+      entry: selector,
+      sourcePath,
+      world: compiled.world,
+      bundle: compiled.bundle,
+      audit: compiled.audit,
+      declarations,
+    }),
+  };
+};
+
 export const DOMAIN_ENTRY_COMPILERS: Readonly<Record<DomainEntryKind, DomainEntryCompiler>> =
   Object.freeze({
     sprite: { kind: 'sprite', compile: compileSpriteDomain },
     sound: { kind: 'sound', compile: compileSoundDomain },
     structure: { kind: 'structure', compile: compileStructureDomain },
     vfx: { kind: 'vfx', compile: compileVfxDomain },
+    world: { kind: 'world', compile: compileWorldDomain },
   });
 
 /** Template pipeline normalizing compilation, id/declaration checks, hooks, and outputs. */
@@ -302,6 +338,7 @@ const formatFailureDetail = (error: unknown): { code: string; file: string; hint
   if (error instanceof SpriteInputError) return error.diagnostic;
   if (error instanceof StructureInputError) return error.detail;
   if (error instanceof VfxInputError) return error.diagnostic;
+  if (error instanceof WorldInputError) return error.diagnostic;
   const hint =
     error instanceof Error && 'hint' in error && typeof error.hint === 'string'
       ? error.hint

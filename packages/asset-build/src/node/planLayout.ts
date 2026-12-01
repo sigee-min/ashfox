@@ -14,7 +14,7 @@ import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
 import { digest } from '../shared/digest';
 import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCache';
 
-export type AssetEntryKind = 'model' | 'sprite' | 'sound' | 'structure' | 'vfx';
+export type AssetEntryKind = 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
 export type NativeSourceMetadata = ReturnType<typeof inspectNativeSource>;
 
 const CANONICAL_PREFIXES = [
@@ -23,6 +23,7 @@ const CANONICAL_PREFIXES = [
   'assets/sounds/',
   'assets/structures/',
   'assets/vfx/',
+  'assets/worlds/',
   'assets/module/',
 ] as const;
 
@@ -32,6 +33,7 @@ const BUCKET_BY_KIND: Readonly<Record<AssetEntryKind, string>> = {
   sound: 'assets/sounds/',
   structure: 'assets/structures/',
   vfx: 'assets/vfx/',
+  world: 'assets/worlds/',
 };
 
 export const joinPackagePath = (root: string, rel: string): string =>

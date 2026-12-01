@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+const REPO_ROOT = path.resolve(__dirname, '../../../..');
+const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
+
+const runCli = (...args: string[]) =>
+  spawnSync(process.execPath, [CLI, ...args], {
+    encoding: 'utf8',
+    timeout: 120000,
+    maxBuffer: 32 * 1024 * 1024,
+  });
+
+const runJson = (...args: string[]) => {
+  const res = runCli(...args);
+  assert.equal(res.status, 0, res.stdout + res.stderr);
+  return JSON.parse(res.stdout);
+};
+
+const WORLD_FIXTURE = `ashfox 1
+world greenvale {
+  terrain {
+    size = 128u;
+    chunk_size = 64u;
+    streaming = true;
+    sea_level = 0;
+    ocean_floor = -16;
+    seed = 7;
+    erosion { hydraulic = 0.45; thermal = 0.3; }
+    hydrology { rivers = 2; lakes = true; }
+  }
+  preview perspective {
+    camera = perspective;
+    width = 320;
+    height = 200;
+  }
+  region valley {
+    landform = alpine_valley;
+    at = (0, 0);
+    radius = 58;
+    elevation = 64;
+    climate = temperate;
+    blend = 14;
+  }
+  settlement town {
+    at = (-20, 16);
+    radius = 14;
+    safe_zone = 18;
+    flatten { blend = 8; }
+    place tavern as north_inn { offset = (0, 0, 0); facing = south; footprint = (6, 6); }
+  }
+  road king_road {
+    from = town;
+    to = (26, -18);
+    width = 4;
+    max_slope = 0.28;
+    surface = cobble;
+  }
+  scatter pines {
+    asset = pine_tree;
+    biome = [temperate_forest, temperate_grass];
+    density = 0.08;
+    min_spacing = 8;
+    avoid = [settlements, roads, water, cliffs];
+  }
+}`;
+
+const isPngBytes = (bytes: Buffer): boolean =>
+  bytes.length > 8 &&
+  bytes[0] === 0x89 &&
+  bytes[1] === 0x50 &&
+  bytes[2] === 0x4e &&
+  bytes[3] === 0x47;
+
+const runTests = (): void => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-cli-'));
+  try {
+    const docsRes = runJson('docs', 'world', '--json');
+    assert.equal(docsRes.ok, true);
+    assert.equal(docsRes.result.topic, 'world');
+
+    const worldPath = path.join(temp, 'assets/worlds/greenvale.ashfox');
+    fs.mkdirSync(path.dirname(worldPath), { recursive: true });
+    fs.writeFileSync(worldPath, WORLD_FIXTURE, 'utf8');
+
+    const checkRes = runJson('check', worldPath, '--json', '--no-cache');
+    assert.equal(checkRes.ok, true);
+    assert.equal(checkRes.result.kind, 'world');
+    assert.equal(checkRes.result.stats.chunks, 4);
+    assert.equal(checkRes.result.audit.passed, true);
+
+    const topPng = path.join(temp, 'top.png');
+    const perspPng = path.join(temp, 'persp.png');
+    const r1 = runCli('render', worldPath, '--output', topPng);
+    const r2 = runCli('render', worldPath, '--view', 'perspective', '--output', perspPng);
+    assert.equal(r1.status, 0, r1.stdout + r1.stderr);
+    assert.equal(r2.status, 0, r2.stdout + r2.stderr);
+    assert.ok(isPngBytes(fs.readFileSync(topPng)));
+    assert.ok(isPngBytes(fs.readFileSync(perspPng)));
+
+    const buildRes = runJson('build', worldPath, '--json', '--no-cache');
+    assert.equal(buildRes.ok, true);
+    const buildDir = path.join(temp, 'assets/dist/greenvale/build');
+    const verifyRes = runJson('check', buildDir, '--json');
+    assert.equal(verifyRes.ok, true);
+    const exportDir = buildRes.result.exports[0].directory;
+    assert.ok(fs.existsSync(path.join(exportDir, 'greenvale.world.json')));
+    assert.ok(fs.existsSync(path.join(exportDir, 'world_horizon.glb')));
+    assert.ok(fs.existsSync(path.join(exportDir, 'chunks/c_0_0.glb')));
+    assert.ok(fs.existsSync(path.join(exportDir, 'chunks/c_0_0.height.bin')));
+    assert.ok(fs.existsSync(path.join(exportDir, 'chunks/c_0_0.meta.json')));
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+};
+
+runTests();
+console.log('world cli tests ok');

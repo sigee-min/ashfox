@@ -76,6 +76,13 @@ export const DOCS_TOPICS: readonly DocsTopicEntry[] = Object.freeze([
     source: 'language/structures.md',
   },
   {
+    topic: 'world',
+    title: 'World Syntax',
+    description:
+      'Multi-region geomorphology, hydraulic erosion, rivers, settlements, roads, scatter, and chunked GLB export',
+    source: 'language/worlds.md',
+  },
+  {
     topic: 'hooks',
     title: 'Hooks and Schemas',
     description: 'Typed schema, anchor, volume, cue, meta, zone, .hooks.json, and engine bindings',

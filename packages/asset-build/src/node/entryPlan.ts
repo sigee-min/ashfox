@@ -57,6 +57,7 @@ const EXPORT_FORMATS_BY_KIND: Readonly<Record<AssetEntryKind, readonly string[]>
   sound: ['wav'],
   structure: ['java_structure', 'glb'],
   vfx: ['glb'],
+  world: ['glb'],
 };
 
 const prepareEntrySound = (

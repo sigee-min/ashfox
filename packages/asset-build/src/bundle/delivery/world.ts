@@ -1,0 +1,52 @@
+import { encodeUtf8 } from '@ashfox/internal-contracts';
+import { BuildFailure, type Artifact } from '../contract';
+import type {
+  DeliveryArtifacts,
+  DeliveryTarget,
+  ProductByKind,
+  ProductDeliveryStrategy,
+} from './contract';
+
+const compileWorldArtifacts = (
+  target: DeliveryTarget,
+  product: ProductByKind['world'],
+): DeliveryArtifacts => {
+  if (target.format !== 'glb') throw new BuildFailure('export.format', target.name);
+  const { bundle } = product;
+  const files: Artifact[] = [
+    { path: `${target.name}.world.json`, bytes: encodeUtf8(bundle.manifestJson) },
+    { path: bundle.horizonGlbPath, bytes: bundle.horizonGlbBytes },
+  ];
+  for (const chunk of bundle.chunks) {
+    files.push(
+      { path: chunk.glbPath, bytes: chunk.glbBytes },
+      { path: chunk.heightBinPath, bytes: chunk.heightBinBytes },
+      { path: chunk.metaPath, bytes: encodeUtf8(chunk.metaJson) },
+    );
+  }
+  return { files };
+};
+
+export const worldDeliveryStrategy: ProductDeliveryStrategy<ProductByKind['world']> = {
+  kind: 'world',
+  assertGate: (targetName, product) => {
+    if (!product.audit.passed) {
+      const failed = product.audit.hardGates
+        .filter((g) => !g.passed)
+        .map((g) => g.message)
+        .join(' ');
+      throw new BuildFailure('quality.gate', `World "${targetName}" failed audit: ${failed}`, 3);
+    }
+  },
+  compileArtifacts: compileWorldArtifacts,
+  buildMetadata: (product) => ({
+    size: product.world.heightfield.size,
+    chunkSize: product.world.heightfield.chunkSize,
+    chunkCount: product.bundle.chunks.length,
+    seaLevel: product.world.heightfield.seaLevel,
+    settlementCount: product.world.settlements.length,
+    roadCount: product.world.roads.length,
+    riverCount: product.world.rivers.length,
+    scatterCount: product.world.scatters.length,
+  }),
+};

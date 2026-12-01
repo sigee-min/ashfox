@@ -25,7 +25,7 @@ export interface DevDiagnostic {
 export interface DevViewerState {
   readonly revision: number;
   readonly ok: boolean;
-  readonly kind: 'model' | 'structure' | 'sprite' | 'sound' | 'vfx' | 'error';
+  readonly kind: 'model' | 'structure' | 'sprite' | 'sound' | 'vfx' | 'world' | 'error';
   readonly entry: string;
   readonly auditScore: number | null;
   readonly auditDelta: number | null;

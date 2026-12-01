@@ -16,7 +16,7 @@ import { digest, json } from '../shared/digest';
 import { contained, safeRelative } from './paths';
 import { resolveEffectiveStdLibraries } from './stdlib';
 
-const CANONICAL_BUCKETS = new Set(['models', 'sprites', 'sounds', 'structures', 'vfx']);
+const CANONICAL_BUCKETS = new Set(['models', 'sprites', 'sounds', 'structures', 'vfx', 'worlds']);
 
 const resolveStandaloneAnchor = (
   input: string,

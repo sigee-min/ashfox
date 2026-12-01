@@ -18,6 +18,7 @@ const DOC_SOURCES = Object.freeze({
   sprite: 'language/sprites.md',
   sound: 'language/sounds.md',
   structure: 'language/structures.md',
+  world: 'language/worlds.md',
   hooks: 'language/hooks.md',
   sdk: 'guides/sdk.md',
 });

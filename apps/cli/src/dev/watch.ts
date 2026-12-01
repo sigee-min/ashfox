@@ -14,6 +14,7 @@ import {
   collectInspectRefs,
   evaluateAssetQuality,
   evaluateSpriteQuality,
+  renderWorldPerspectivePng,
 } from '@ashfox/engine-core';
 import type { DevDiagnostic, DevViewerState } from '@ashfox/render-core';
 import { prepare } from '../observe/prepare';
@@ -54,6 +55,7 @@ const computeAuditScore = (
     return Number(report.score.toFixed(2));
   }
   if (product?.kind === 'structure') return Number(product.structure.audit.score.toFixed(2));
+  if (product?.kind === 'world') return Number(product.audit.score.toFixed(2));
   if (prepared.sprite) {
     const s = prepared.sprite;
     const report = evaluateSpriteQuality({
@@ -205,6 +207,54 @@ const buildDistOrError = async (
   }
 };
 
+type ViewerBaseState = {
+  revision: number;
+  ok: true;
+  kind: DevViewerState['kind'];
+  entry: string;
+  auditScore: number | null;
+  auditDelta: number | null;
+  diagnostics: [];
+  inspectRefs: DevViewerState['inspectRefs'];
+};
+
+const attachViewerPayload = (
+  base: ViewerBaseState,
+  prepared: ReturnType<typeof prepare>,
+): DevViewerState => {
+  const product = prepared.product;
+  if (prepared.kind === 'model' && prepared.document)
+    return { ...base, document: prepared.document };
+  if (product?.kind === 'structure') {
+    const s = product.structure;
+    return {
+      ...base,
+      structure: {
+        id: s.id,
+        size: s.grid.size,
+        bakedMesh: s.bakedMesh,
+        customModels: s.customModels,
+        playableMeta: s.playableMeta,
+        floors: s.grid.floors,
+        rooms: s.grid.rooms,
+      },
+    };
+  }
+  if (prepared.sprite) return { ...base, png: Buffer.from(prepared.sprite.png).toString('base64') };
+  if (product?.kind === 'sound' && product.sounds[0]) {
+    const s = product.sounds[0];
+    return { ...base, wave: soundWaveBins(s.wav, s.frames, s.channels) };
+  }
+  if (product?.kind === 'vfx') return { ...base, vfx: product.vfx };
+  if (product?.kind === 'world') {
+    return {
+      ...base,
+      png: Buffer.from(renderWorldPerspectivePng(product.world)).toString('base64'),
+    };
+  }
+  return base;
+};
+
 const toViewerState = (
   input: string,
   snapshot: Snapshot,
@@ -217,46 +267,25 @@ const toViewerState = (
   const auditDelta =
     auditScore !== null && prevScore !== null ? Number((auditScore - prevScore).toFixed(2)) : null;
   const product = prepared.product;
-  const structureProduct = product?.kind === 'structure' ? product.structure : undefined;
   const inspectRefs = collectInspectRefs(snapshot.files, {
     document: prepared.document,
-    structure: structureProduct,
+    structure: product?.kind === 'structure' ? product.structure : undefined,
   });
   const entryName =
     product?.entry.entryName ?? prepared.products?.[0]?.entry.entryName ?? path.basename(input);
-  const base = {
-    revision,
-    ok: true as const,
-    kind: prepared.kind,
-    entry: entryName,
-    auditScore,
-    auditDelta,
-    diagnostics: [],
-    inspectRefs,
-  };
-  if (prepared.kind === 'model' && prepared.document)
-    return { ...base, document: prepared.document };
-  if (structureProduct) {
-    return {
-      ...base,
-      structure: {
-        id: structureProduct.id,
-        size: structureProduct.grid.size,
-        bakedMesh: structureProduct.bakedMesh,
-        customModels: structureProduct.customModels,
-        playableMeta: structureProduct.playableMeta,
-        floors: structureProduct.grid.floors,
-        rooms: structureProduct.grid.rooms,
-      },
-    };
-  }
-  if (prepared.sprite) return { ...base, png: Buffer.from(prepared.sprite.png).toString('base64') };
-  if (product?.kind === 'sound' && product.sounds[0]) {
-    const s = product.sounds[0];
-    return { ...base, wave: soundWaveBins(s.wav, s.frames, s.channels) };
-  }
-  if (product?.kind === 'vfx') return { ...base, vfx: product.vfx };
-  return base;
+  return attachViewerPayload(
+    {
+      revision,
+      ok: true as const,
+      kind: prepared.kind,
+      entry: entryName,
+      auditScore,
+      auditDelta,
+      diagnostics: [],
+      inspectRefs,
+    },
+    prepared,
+  );
 };
 
 const buildViewerPayload = async (

@@ -5,14 +5,14 @@ description: Create, refine, animate, and review voxel game assets as native .as
 
 # Ashfox
 
-Author game assets as native `ashfox 1` `.ashfox` files under `assets/{models,sprites,vfx,sounds,structures,module}/` (outputs in `build/`). The installed CLI is the single offline authority—do not guess syntax or copy boilerplate; query `ashfox docs` and `ashfox library`.
+Author game assets as native `ashfox 1` `.ashfox` files under `assets/{models,sprites,vfx,sounds,structures,worlds,module}/` (outputs in `build/`). The installed CLI is the single offline authority—do not guess syntax or copy boilerplate; query `ashfox docs` and `ashfox library`.
 
 ## CLI Router
 
 ```sh
 npx --no-install ashfox doctor --json                        # Check runtime, Chrome, OGG, and capabilities
 npx --no-install ashfox docs                                  # List canonical topics
-npx --no-install ashfox docs <topic>                          # agent|grammar|model|rig|surface|animation|vfx|sprite|sound|structure|hooks
+npx --no-install ashfox docs <topic>                          # agent|grammar|model|rig|surface|animation|vfx|sprite|sound|structure|world|hooks
 npx --no-install ashfox library std search <query> [--domain <d>] [--kind <k>] [--limit <n>] # Search std/* modules by keyword/export/kind
 npx --no-install ashfox library std list [prefix]             # Browse built-in "std/*" modules (core|model|sprite|vfx|sound|structure)
 npx --no-install ashfox library std show <module>             # Inspect module exports & params; import via `import "std/..." as alias;`

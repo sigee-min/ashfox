@@ -19,7 +19,7 @@ import {
 } from './workerTask';
 
 export interface NodeCheckProduct {
-  readonly kind: 'model' | 'sprite' | 'sound' | 'structure' | 'vfx';
+  readonly kind: 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
   readonly entry: WorkspaceEntrySelector;
   readonly audit?: StructureAuditReport;
 }
@@ -121,6 +121,9 @@ const buildEntryTask = (
   }
   if (entry.kind === 'vfx') {
     return { kind: 'build-vfx', configuration: entry.subConfigJson, files: entry.files, targets };
+  }
+  if (entry.kind === 'world') {
+    return { kind: 'build-world', configuration: entry.subConfigJson, files: entry.files, targets };
   }
   return { kind: 'build-model', configuration: entry.subConfigJson, files: entry.files, targets };
 };

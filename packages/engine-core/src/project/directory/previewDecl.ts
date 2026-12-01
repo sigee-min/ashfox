@@ -2,7 +2,7 @@ import type { ProgramToken } from '../program/syntax/lex';
 import type { AshfoxNamedBlock } from '../program/syntax/blockAst';
 import { ashfoxScalarExprValue } from '../program/syntax/blockLowering';
 
-export type DeclaredAssetKind = 'model' | 'sprite' | 'sound' | 'structure' | 'vfx';
+export type DeclaredAssetKind = 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
 
 export interface DeclaredPreviewSpec {
   readonly name: string;
@@ -200,6 +200,14 @@ const validatePreviewValue = (key: string, val: unknown, file: string): unknown 
   return val;
 };
 
+const VIEW_CAMERA_KEYS = new Set(['camera', 'azimuth', 'elevation', 'zoom']);
+
+const isAuxiliaryPreviewAllowed = (kind: DeclaredAssetKind, key: string): boolean => {
+  if (kind === 'vfx') return VIEW_CAMERA_KEYS.has(key) || key === 'time';
+  if (kind === 'world') return VIEW_CAMERA_KEYS.has(key);
+  return false;
+};
+
 const validatePreviewField = (
   kind: DeclaredAssetKind,
   key: string,
@@ -213,14 +221,9 @@ const validatePreviewField = (
   }
   if (key === 'variant' && kind !== 'sound') failDecl(file, 'variant requires sound asset');
   if (MODEL_STRUCTURE_PREVIEW_KEYS.has(key) && kind !== 'model' && kind !== 'structure') {
-    const vfxAllowed =
-      kind === 'vfx' &&
-      (key === 'camera' ||
-        key === 'azimuth' ||
-        key === 'elevation' ||
-        key === 'zoom' ||
-        key === 'time');
-    if (!vfxAllowed) failDecl(file, `${key} requires model or structure asset`);
+    if (!isAuxiliaryPreviewAllowed(kind, key)) {
+      failDecl(file, `${key} requires model or structure asset`);
+    }
   }
   return validatePreviewValue(key, val, file);
 };

@@ -78,6 +78,7 @@ const BUCKET_BY_KIND = Object.freeze({
   structure: 'structures',
   compound: 'structures',
   vfx: 'vfx',
+  world: 'worlds',
 });
 
 const singleEntryConfig = (entryName, entryPath) =>

@@ -32,7 +32,7 @@ export interface SdkManifestSoundVariant {
 
 export interface SdkManifestAsset {
   readonly id: string;
-  readonly kind: 'model' | 'structure' | 'sprite' | 'sound' | 'vfx';
+  readonly kind: 'model' | 'structure' | 'sprite' | 'sound' | 'vfx' | 'world';
   readonly path?: string;
   readonly model?: string;
   readonly image?: string;

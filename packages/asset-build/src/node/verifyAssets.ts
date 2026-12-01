@@ -178,7 +178,9 @@ export const verifyCatalogAsset = (
     typeof asset.id !== 'string' ||
     !/^[a-z][a-z0-9_]{0,47}$/u.test(asset.id) ||
     ids.has(asset.id) ||
-    !['model', 'sprite', 'sound', 'structure', 'vfx', 'pack'].includes(String(asset.kind)) ||
+    !['model', 'sprite', 'sound', 'structure', 'vfx', 'world', 'pack'].includes(
+      String(asset.kind),
+    ) ||
     typeof asset.directory !== 'string' ||
     !safeRelative(asset.directory) ||
     !Array.isArray(asset.files)
