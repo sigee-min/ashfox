@@ -17,8 +17,12 @@ const crc = (bytes: Uint8Array): number => {
   return (value ^ 0xffffffff) >>> 0;
 };
 
-const unfilterSub = (raw: Uint8Array, width: number, height: number, bpp: number): Uint8Array => {
-  const rowBytes = width * bpp;
+const unfilterSub = (
+  raw: Uint8Array,
+  rowBytes: number,
+  height: number,
+  bpp: number,
+): Uint8Array => {
   const stride = rowBytes + 1;
   assert.equal(raw.length, stride * height);
   const pixels = new Uint8Array(rowBytes * height);
@@ -35,13 +39,19 @@ const unfilterSub = (raw: Uint8Array, width: number, height: number, bpp: number
 };
 
 const decodeIndexedRgba = (
-  indices: Uint8Array,
+  packed: Uint8Array,
+  width: number,
+  height: number,
+  bitDepth: number,
   plte: Uint8Array,
   trns: Uint8Array | undefined,
 ): Uint8Array => {
-  const rgba = new Uint8Array(indices.length * 4);
-  for (let p = 0; p < indices.length; p += 1) {
-    const idx = indices[p]!;
+  const rowBytes = Math.ceil((width * bitDepth) / 8);
+  const rgba = new Uint8Array(width * height * 4);
+  for (let p = 0; p < width * height; p += 1) {
+    const bit = (p % width) * bitDepth;
+    const byte = packed[Math.floor(p / width) * rowBytes + (bit >> 3)]!;
+    const idx = (byte >> (8 - bitDepth - (bit % 8))) & ((1 << bitDepth) - 1);
     rgba[p * 4] = plte[idx * 3]!;
     rgba[p * 4 + 1] = plte[idx * 3 + 1]!;
     rgba[p * 4 + 2] = plte[idx * 3 + 2]!;
@@ -54,13 +64,14 @@ const verifyPngRoundTrip = (
   width: number,
   height: number,
   raster: ReturnType<typeof rasterizeCanonicalTexture>,
-  expectedColorType: 3 | 6,
+  expectedColorType: 3 | 6 | null,
 ): Uint8Array => {
   const png = encodeCanonicalPng(raster);
   assert.deepEqual(Array.from(png.subarray(0, 8)), [137, 80, 78, 71, 13, 10, 26, 10]);
   const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
   const types: string[] = [];
   let colorType = -1;
+  let bitDepth = -1;
   let plte: Uint8Array | undefined;
   let trns: Uint8Array | undefined;
   let idat: Uint8Array | undefined;
@@ -77,8 +88,9 @@ const verifyPngRoundTrip = (
     if (type === 'IHDR') {
       assert.equal(view.getUint32(offset + 8), width);
       assert.equal(view.getUint32(offset + 12), height);
+      bitDepth = data[8]!;
       colorType = data[9]!;
-      assert.equal(colorType, expectedColorType);
+      if (expectedColorType !== null) assert.equal(colorType, expectedColorType);
     } else if (type === 'PLTE') plte = data;
     else if (type === 'tRNS') trns = data;
     else if (type === 'IDAT') idat = data;
@@ -89,8 +101,17 @@ const verifyPngRoundTrip = (
   assert.equal(types[types.length - 1], 'IEND');
   assert.ok(idat);
   const raw = inflateSync(idat);
-  const pixels = unfilterSub(raw, width, height, colorType === 3 ? 1 : 4);
-  const recovered = colorType === 3 ? decodeIndexedRgba(pixels, plte!, trns) : pixels;
+  const channels = colorType === 3 ? 1 : colorType === 2 ? 3 : 4;
+  const rowBytes = Math.ceil((width * channels * bitDepth) / 8);
+  const pixels = unfilterSub(raw, rowBytes, height, Math.max(1, (channels * bitDepth) / 8));
+  const recovered =
+    colorType === 3
+      ? decodeIndexedRgba(pixels, width, height, bitDepth, plte!, trns)
+      : colorType === 2
+        ? Uint8Array.from({ length: width * height * 4 }, (_, i) =>
+            i % 4 === 3 ? 255 : pixels[Math.floor(i / 4) * 3 + (i % 4)]!,
+          )
+        : pixels;
   assert.deepEqual(recovered, raster.rgba.copy());
   return png;
 };
@@ -143,7 +164,8 @@ for (const [width, height] of [
 ] as const) {
   const rasterA = rasterizeCanonicalTexture(width, height, makeSpec(width, height, width));
   const rasterB = rasterizeCanonicalTexture(width, height, makeSpec(width, height, width));
-  const expectedType = width * height >= 2048 ? 3 : 6;
+  // Smallest lossless layout wins: tiny rasters stay RGBA-32 when PLTE/tRNS overhead dominates.
+  const expectedType = width * height >= 1024 ? 3 : null;
   const pngA = verifyPngRoundTrip(width, height, rasterA, expectedType);
   const pngB = verifyPngRoundTrip(width, height, rasterB, expectedType);
   const hashA = createHash('sha256').update(pngA).digest('hex');
@@ -195,5 +217,5 @@ assert.deepEqual(deflatedTiedA, deflatedTiedB);
 assert.deepEqual(new Uint8Array(inflateSync(deflatedTiedA)), tiedInput);
 
 console.log(
-  'canonical compressed PNG: Filter-1 Sub, PLTE+tRNS/RGBA8, LZ77 + Fixed Huffman, determinism & >=10x reduction pass',
+  'canonical compressed PNG: Filter-1 Sub, PLTE+tRNS/RGB/RGBA8, LZ77 + Huffman, determinism & >=10x reduction pass',
 );

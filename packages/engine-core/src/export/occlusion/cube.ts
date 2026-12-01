@@ -1,11 +1,14 @@
 import {
   CUBE_FACE_DIRECTIONS,
+  type AxisCubeNode,
   type CubeFace,
   type CubeFaceDirection,
   type CubeNode,
   type ProjectDocument,
   type TextureAsset,
+  type Vec3,
 } from '../../model';
+import { canonicalQuaternionFromEuler } from '../../model/transform';
 import { effectivelyVisibleSceneNodeIds } from '../../sceneVisibility';
 import { rasterizeTexture, type CanonicalTextureRaster } from '../../textures/textureRecipe/raster';
 
@@ -118,25 +121,74 @@ const cubeIsClosedAndOpaque = (
     );
   });
 
-const axisAlignedBounds = (cube: CubeNode): CubeBounds | null => {
+const hasFrameRotation = (cube: CubeNode): boolean =>
+  cube.transform.rotation.some((value) => Math.abs(value) > EPSILON);
+
+/** Rotates by the inverse of the canonical X-then-Y-then-Z Euler rotation shared
+ * by every target exporter (quaternion conjugate), so a point expressed in the
+ * parent frame lands in the shared rotated cube frame. */
+const inverseRotatePoint = (point: Vec3, rotation: Vec3): [number, number, number] => {
+  const [qx, qy, qz, w] = canonicalQuaternionFromEuler(rotation);
+  const [x, y, z] = [-qx, -qy, -qz];
+  const crossX = y * point[2] - z * point[1];
+  const crossY = z * point[0] - x * point[2];
+  const crossZ = x * point[1] - y * point[0];
+  return [
+    point[0] + 2 * (w * crossX + (y * crossZ - z * crossY)),
+    point[1] + 2 * (w * crossY + (z * crossX - x * crossZ)),
+    point[2] + 2 * (w * crossZ + (x * crossY - y * crossX)),
+  ];
+};
+
+/** Unrotated cubes keep the parent-frame `bounds + position` box.  A rotated cube
+ * renders as `pivot + position + R(point - pivot)`, so every cube sharing the
+ * exact same Euler frame R maps into one common axis-aligned frame through
+ * `R^-1(pivot + position) + (point - pivot)`.  Identical pivots produce
+ * bit-identical offsets, keeping flush seams exactly coplanar. */
+const frameOrigin = (cube: AxisCubeNode): readonly number[] => {
+  if (!hasFrameRotation(cube)) return cube.transform.position;
+  const pivot = cube.transform.pivot;
+  const anchor = inverseRotatePoint(
+    [
+      pivot[0] + cube.transform.position[0],
+      pivot[1] + cube.transform.position[1],
+      pivot[2] + cube.transform.position[2],
+    ],
+    cube.transform.rotation,
+  );
+  return anchor.map((value, axis) => value - pivot[axis]!);
+};
+
+const cubeOccluderShape = (cube: CubeNode): AxisCubeNode | null => {
   if (
     cube.geometryMode !== 'axis-box' ||
-    cube.inflate !== 0 ||
-    cube.transform.rotation.some((value) => Math.abs(value) > EPSILON) ||
+    !Number.isFinite(cube.inflate) ||
     cube.transform.scale.some((value) => Math.abs(value - 1) > EPSILON)
   ) {
     return null;
   }
+  // Rotated and inflated boxes are emitted as `from - inflate .. to + inflate`
+  // without endpoint sorting, so reversed endpoints never qualify there.
+  const extended = cube.inflate !== 0 || hasFrameRotation(cube);
+  if (extended && cube.bounds.from.some((value, axis) => value > cube.bounds.to[axis]!)) {
+    return null;
+  }
+  return cube;
+};
+
+const axisAlignedBounds = (node: CubeNode): CubeBounds | null => {
+  const cube = cubeOccluderShape(node);
+  if (cube === null) return null;
+  const origin = frameOrigin(cube);
   const points = [cube.bounds.from, cube.bounds.to].map(
-    (point) =>
-      point.map((value, axis) => value + cube.transform.position[axis]) as [number, number, number],
+    (point) => point.map((value, axis) => value + origin[axis]!) as [number, number, number],
   );
-  const min = points[0].map((value, axis) => Math.min(value, points[1][axis])) as [
+  const min = points[0].map((value, axis) => Math.min(value, points[1][axis]) - cube.inflate) as [
     number,
     number,
     number,
   ];
-  const max = points[0].map((value, axis) => Math.max(value, points[1][axis])) as [
+  const max = points[0].map((value, axis) => Math.max(value, points[1][axis]) + cube.inflate) as [
     number,
     number,
     number,
@@ -234,9 +286,12 @@ const animatedNodeIds = (document: ProjectDocument): ReadonlySet<string> =>
     ),
   );
 
+/** Cubes only occlude each other inside one parent and one exact Euler frame;
+ * different rotations never share a group, so no cross-frame culling occurs. */
 const occlusionGroupKey = (node: CubeNode, groupLooseCubes: boolean | undefined): string => {
-  if (node.parentId !== null) return `parent:${node.parentId}`;
-  return groupLooseCubes ? 'loose:shared' : `loose:${node.id}`;
+  const frame = hasFrameRotation(node) ? `|frame:${node.transform.rotation.join(',')}` : '';
+  if (node.parentId !== null) return `parent:${node.parentId}${frame}`;
+  return groupLooseCubes ? `loose:shared${frame}` : `loose:${node.id}`;
 };
 
 const collectOcclusionGroups = (

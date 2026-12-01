@@ -76,7 +76,8 @@ while (offset < png.length) {
   offset += len + 12;
 }
 const scan = inflateSync(Buffer.concat(chunks));
-assert.equal(scan.length, 32 * (32 * 4 + 1));
+const spriteChannels = png[25] === 3 ? 1 : png[25] === 2 ? 3 : 4;
+assert.equal(scan.length, 32 * (Math.ceil((32 * spriteChannels * png[24]!) / 8) + 1));
 
 // Verify 64x64 seamless tile wraps toroidally across borders.
 const tileSource = `ashfox 1

@@ -212,6 +212,7 @@ const parsePngChunks = (bytes: Uint8Array) => {
   let width = 0;
   let height = 0;
   let colorType = 0;
+  let bitDepth = 0;
   let plte: Uint8Array | null = null;
   let trns: Uint8Array | null = null;
   const idatParts: Uint8Array[] = [];
@@ -228,6 +229,7 @@ const parsePngChunks = (bytes: Uint8Array) => {
     if (kind === 'IHDR' && len === 13) {
       width = view.getUint32(offset + 8);
       height = view.getUint32(offset + 12);
+      bitDepth = payload[8]!;
       colorType = payload[9]!;
     } else if (kind === 'PLTE') plte = payload;
     else if (kind === 'tRNS') trns = payload;
@@ -235,7 +237,7 @@ const parsePngChunks = (bytes: Uint8Array) => {
     else if (kind === 'IEND') break;
     offset += 12 + len;
   }
-  return { width, height, colorType, plte, trns, idatParts };
+  return { width, height, colorType, bitDepth, plte, trns, idatParts };
 };
 
 const expandPixelsToRgba = (
@@ -271,6 +273,41 @@ const expandPixelsToRgba = (
   return null;
 };
 
+/** Byte layout of one scanline: RGB/RGBA are 8-bit only, indexed is 1/2/4/8-bit. */
+const scanlineLayout = (
+  colorType: number,
+  bitDepth: number,
+  width: number,
+): { readonly rowBytes: number; readonly bpp: number } | null => {
+  if (colorType === 6 && bitDepth === 8) return { rowBytes: width * 4, bpp: 4 };
+  if (colorType === 2 && bitDepth === 8) return { rowBytes: width * 3, bpp: 3 };
+  if (colorType === 3 && [1, 2, 4, 8].includes(bitDepth)) {
+    return { rowBytes: Math.ceil((width * bitDepth) / 8), bpp: 1 };
+  }
+  return null;
+};
+
+/** Expands MSB-first packed palette indices into one byte per pixel. */
+const unpackSubByteIndices = (
+  unfiltered: Uint8Array,
+  width: number,
+  height: number,
+  bitDepth: number,
+  rowBytes: number,
+): Uint8Array => {
+  if (bitDepth >= 8) return unfiltered;
+  const indices = new Uint8Array(width * height);
+  const perByte = 8 / bitDepth;
+  const mask = (1 << bitDepth) - 1;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const byte = unfiltered[y * rowBytes + Math.floor(x / perByte)]!;
+      indices[y * width + x] = (byte >>> (8 - bitDepth * ((x % perByte) + 1))) & mask;
+    }
+  }
+  return indices;
+};
+
 /** Decode raw PNG bytes into RGBA8 pixels, or null if malformed/unsupported. */
 export const decodePngBytesRgba = (bytes: Uint8Array): DecodedPngRgba | null => {
   try {
@@ -278,9 +315,9 @@ export const decodePngBytesRgba = (bytes: Uint8Array): DecodedPngRgba | null => 
     if (!parsed || parsed.width <= 0 || parsed.height <= 0 || parsed.idatParts.length === 0) {
       return null;
     }
-    const bpp =
-      parsed.colorType === 6 ? 4 : parsed.colorType === 2 ? 3 : parsed.colorType === 3 ? 1 : 0;
-    if (bpp === 0) return null;
+    const layout = scanlineLayout(parsed.colorType, parsed.bitDepth, parsed.width);
+    if (layout === null) return null;
+    const { rowBytes, bpp } = layout;
     const totalLen = parsed.idatParts.reduce((s, p) => s + p.length, 0);
     const idat = new Uint8Array(totalLen);
     let pos = 0;
@@ -289,7 +326,6 @@ export const decodePngBytesRgba = (bytes: Uint8Array): DecodedPngRgba | null => 
       pos += part.length;
     }
     const raw = inflateZlib(idat);
-    const rowBytes = parsed.width * bpp;
     if (raw.length < (rowBytes + 1) * parsed.height) return null;
     const unfiltered = new Uint8Array(rowBytes * parsed.height);
     for (let y = 0; y < parsed.height; y += 1) {
@@ -304,7 +340,7 @@ export const decodePngBytesRgba = (bytes: Uint8Array): DecodedPngRgba | null => 
       );
     }
     const rgba = expandPixelsToRgba(
-      unfiltered,
+      unpackSubByteIndices(unfiltered, parsed.width, parsed.height, parsed.bitDepth, rowBytes),
       parsed.width,
       parsed.height,
       parsed.colorType,

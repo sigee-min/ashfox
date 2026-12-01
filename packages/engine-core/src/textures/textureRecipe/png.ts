@@ -8,8 +8,6 @@ import {
   type CanonicalTextureRaster,
 } from './raster';
 
-const INDEXED_MIN_PIXELS = 2048;
-
 const writePngChunk = (
   bytes: Uint8Array,
   view: DataView,
@@ -28,12 +26,11 @@ const writePngChunk = (
 };
 
 const filterSubScanlines = (
-  pixels: Uint8Array,
-  width: number,
+  packed: Uint8Array,
+  rowBytes: number,
   height: number,
   bpp: number,
 ): Uint8Array => {
-  const rowBytes = width * bpp;
   const stride = rowBytes + 1;
   const out = new Uint8Array(stride * height);
   for (let row = 0; row < height; row += 1) {
@@ -41,12 +38,15 @@ const filterSubScanlines = (
     const inBase = row * rowBytes;
     out[outBase] = 1;
     for (let x = 0; x < rowBytes; x += 1) {
-      const left = x >= bpp ? pixels[inBase + x - bpp]! : 0;
-      out[outBase + 1 + x] = (pixels[inBase + x]! - left) & 0xff;
+      const left = x >= bpp ? packed[inBase + x - bpp]! : 0;
+      out[outBase + 1 + x] = (packed[inBase + x]! - left) & 0xff;
     }
   }
   return out;
 };
+
+type PngColorType = 2 | 3 | 6;
+type PngBitDepth = 1 | 2 | 4 | 8;
 
 interface IndexedPalette {
   readonly indices: Uint8Array;
@@ -54,14 +54,25 @@ interface IndexedPalette {
   readonly trns?: Uint8Array;
 }
 
+/** One lossless scanline layout; `packed` holds unfiltered rows of `rowBytes`. */
+interface PngLayout {
+  readonly colorType: PngColorType;
+  readonly bitDepth: PngBitDepth;
+  readonly packed: Uint8Array;
+  readonly rowBytes: number;
+  readonly filterBpp: number;
+  readonly plte?: Uint8Array;
+  readonly trns?: Uint8Array;
+}
+
+const rgbaKey = (rgba: Uint8Array, base: number): number =>
+  ((rgba[base]! << 24) | (rgba[base + 1]! << 16) | (rgba[base + 2]! << 8) | rgba[base + 3]!) >>> 0;
+
 const collectUniqueColors = (rgba: Uint8Array, pixelCount: number): number[] | null => {
   const seen = new Set<number>();
   const colors: number[] = [];
   for (let p = 0; p < pixelCount; p += 1) {
-    const base = p * 4;
-    const key =
-      ((rgba[base]! << 24) | (rgba[base + 1]! << 16) | (rgba[base + 2]! << 8) | rgba[base + 3]!) >>>
-      0;
+    const key = rgbaKey(rgba, p * 4);
     if (seen.has(key)) continue;
     if (colors.length >= 256) return null;
     seen.add(key);
@@ -71,7 +82,6 @@ const collectUniqueColors = (rgba: Uint8Array, pixelCount: number): number[] | n
 };
 
 const buildIndexedPalette = (rgba: Uint8Array, pixelCount: number): IndexedPalette | null => {
-  if (pixelCount < INDEXED_MIN_PIXELS) return null;
   const unique = collectUniqueColors(rgba, pixelCount);
   if (unique === null) return null;
   const sorted = [...unique].sort(
@@ -90,15 +100,80 @@ const buildIndexedPalette = (rgba: Uint8Array, pixelCount: number): IndexedPalet
   const trns =
     lastAlpha >= 0 ? Uint8Array.from(sorted.slice(0, lastAlpha + 1), (k) => k & 0xff) : undefined;
   const indices = new Uint8Array(pixelCount);
-  for (let p = 0; p < pixelCount; p += 1) {
-    const base = p * 4;
-    const key =
-      ((rgba[base]! << 24) | (rgba[base + 1]! << 16) | (rgba[base + 2]! << 8) | rgba[base + 3]!) >>>
-      0;
-    indices[p] = indexByKey.get(key)!;
-  }
+  for (let p = 0; p < pixelCount; p += 1) indices[p] = indexByKey.get(rgbaKey(rgba, p * 4))!;
   return { indices, plte, ...(trns ? { trns } : {}) };
 };
+
+const paletteBitDepth = (paletteSize: number): PngBitDepth =>
+  paletteSize <= 2 ? 1 : paletteSize <= 4 ? 2 : paletteSize <= 16 ? 4 : 8;
+
+/** Packs palette indices MSB-first; each row starts on a byte boundary with zero padding. */
+const packIndices = (
+  indices: Uint8Array,
+  width: number,
+  height: number,
+  bitDepth: PngBitDepth,
+): { readonly packed: Uint8Array; readonly rowBytes: number } => {
+  if (bitDepth === 8) return { packed: indices, rowBytes: width };
+  const rowBytes = Math.ceil((width * bitDepth) / 8);
+  const packed = new Uint8Array(rowBytes * height);
+  const perByte = 8 / bitDepth;
+  for (let row = 0; row < height; row += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const shift = 8 - bitDepth * ((x % perByte) + 1);
+      packed[row * rowBytes + Math.floor(x / perByte)]! |= indices[row * width + x]! << shift;
+    }
+  }
+  return { packed, rowBytes };
+};
+
+const makeIndexedLayout = (
+  palette: IndexedPalette,
+  width: number,
+  height: number,
+  bitDepth: PngBitDepth,
+): PngLayout => {
+  const { packed, rowBytes } = packIndices(palette.indices, width, height, bitDepth);
+  return {
+    colorType: 3,
+    bitDepth,
+    packed,
+    rowBytes,
+    filterBpp: 1,
+    plte: palette.plte,
+    ...(palette.trns ? { trns: palette.trns } : {}),
+  };
+};
+
+const indexedLayouts = (rgba: Uint8Array, width: number, height: number): PngLayout[] => {
+  const palette = buildIndexedPalette(rgba, width * height);
+  if (palette === null) return [];
+  const packedDepth = paletteBitDepth(palette.plte.length / 3);
+  const layouts = [makeIndexedLayout(palette, width, height, packedDepth)];
+  // Filter-1 Sub operates byte-wise; 8-bit indices can deflate smaller than packed nibbles.
+  if (packedDepth < 8) layouts.push(makeIndexedLayout(palette, width, height, 8));
+  return layouts;
+};
+
+const rgbLayout = (rgba: Uint8Array, width: number, height: number): PngLayout | null => {
+  const pixelCount = width * height;
+  for (let p = 0; p < pixelCount; p += 1) if (rgba[p * 4 + 3] !== 255) return null;
+  const packed = new Uint8Array(pixelCount * 3);
+  for (let p = 0; p < pixelCount; p += 1) {
+    packed[p * 3] = rgba[p * 4]!;
+    packed[p * 3 + 1] = rgba[p * 4 + 1]!;
+    packed[p * 3 + 2] = rgba[p * 4 + 2]!;
+  }
+  return { colorType: 2, bitDepth: 8, packed, rowBytes: width * 3, filterBpp: 3 };
+};
+
+const rgbaLayout = (rgba: Uint8Array, width: number): PngLayout => ({
+  colorType: 6,
+  bitDepth: 8,
+  packed: rgba,
+  rowBytes: width * 4,
+  filterBpp: 4,
+});
 
 interface CachedPngEntry {
   readonly bytes: Uint8Array;
@@ -120,30 +195,28 @@ const isCacheableCanonicalRaster = (raster: CanonicalTextureRaster): boolean =>
   isCanonicalByteView(raster.rgba) &&
   raster.rgba.length === raster.width * raster.height * 4;
 
-const buildIhdrPayload = (width: number, height: number, colorType: 3 | 6): Uint8Array => {
+const buildIhdrPayload = (
+  width: number,
+  height: number,
+  colorType: PngColorType,
+  bitDepth: PngBitDepth,
+): Uint8Array => {
   const ihdr = new Uint8Array(13);
   const view = new DataView(ihdr.buffer);
   view.setUint32(0, width);
   view.setUint32(4, height);
-  ihdr[8] = 8;
+  ihdr[8] = bitDepth;
   ihdr[9] = colorType;
   return ihdr;
 };
 
-const encodePngRaw = (raster: CanonicalTextureRaster): Uint8Array => {
-  const rgba = canonicalRgbaBackingBuffer(raster.rgba) ?? raster.rgba.copy();
-  const palette = buildIndexedPalette(rgba, raster.width * raster.height);
-  const idat = zlibDeflateFixed(
-    palette
-      ? filterSubScanlines(palette.indices, raster.width, raster.height, 1)
-      : filterSubScanlines(rgba, raster.width, raster.height, 4),
-  );
-  const ihdr = buildIhdrPayload(raster.width, raster.height, palette ? 3 : 6);
+const assemblePng = (width: number, height: number, layout: PngLayout, idat: Uint8Array) => {
+  const ihdr = buildIhdrPayload(width, height, layout.colorType, layout.bitDepth);
   const chunksLen =
     12 +
     ihdr.length +
-    (palette ? 12 + palette.plte.length : 0) +
-    (palette?.trns ? 12 + palette.trns.length : 0) +
+    (layout.plte ? 12 + layout.plte.length : 0) +
+    (layout.trns ? 12 + layout.trns.length : 0) +
     12 +
     idat.length +
     12;
@@ -151,13 +224,32 @@ const encodePngRaw = (raster: CanonicalTextureRaster): Uint8Array => {
   const view = new DataView(bytes.buffer);
   bytes.set([137, 80, 78, 71, 13, 10, 26, 10]);
   let offset = writePngChunk(bytes, view, 8, 'IHDR', ihdr);
-  if (palette) {
-    offset = writePngChunk(bytes, view, offset, 'PLTE', palette.plte);
-    if (palette.trns) offset = writePngChunk(bytes, view, offset, 'tRNS', palette.trns);
-  }
+  if (layout.plte) offset = writePngChunk(bytes, view, offset, 'PLTE', layout.plte);
+  if (layout.trns) offset = writePngChunk(bytes, view, offset, 'tRNS', layout.trns);
   offset = writePngChunk(bytes, view, offset, 'IDAT', idat);
   writePngChunk(bytes, view, offset, 'IEND', new Uint8Array(0));
   return bytes;
+};
+
+/** Every eligible lossless layout is encoded; the strictly smallest file wins and
+ * ties keep the earlier layout in Indexed, RGB-24, RGBA-32 order. */
+const encodePngRaw = (raster: CanonicalTextureRaster): Uint8Array => {
+  const rgba = canonicalRgbaBackingBuffer(raster.rgba) ?? raster.rgba.copy();
+  const { width, height } = raster;
+  const layouts = [
+    ...indexedLayouts(rgba, width, height),
+    rgbLayout(rgba, width, height),
+    rgbaLayout(rgba, width),
+  ].filter((layout): layout is PngLayout => layout !== null);
+  let best: Uint8Array | undefined;
+  for (const layout of layouts) {
+    const idat = zlibDeflateFixed(
+      filterSubScanlines(layout.packed, layout.rowBytes, height, layout.filterBpp),
+    );
+    const bytes = assemblePng(width, height, layout, idat);
+    if (best === undefined || bytes.length < best.length) best = bytes;
+  }
+  return best!;
 };
 
 const getOrEncodeCachedPng = (raster: CanonicalTextureRaster): CachedPngEntry => {
@@ -170,7 +262,8 @@ const getOrEncodeCachedPng = (raster: CanonicalTextureRaster): CachedPngEntry =>
   return entry;
 };
 
-/** Emits a deterministic Filter-1 (Sub) + Fixed-Huffman DEFLATE PNG (indexed <=256 colors or RGBA8). */
+/** Emits a deterministic Filter-1 (Sub) DEFLATE PNG in the smallest lossless layout:
+ * 1/2/4/8-bit indexed PLTE (+tRNS) for <=256 colors, RGB-24 when opaque, else RGBA-32. */
 export const encodeCanonicalPng = (raster: CanonicalTextureRaster): Uint8Array => {
   if (isCacheableCanonicalRaster(raster)) {
     return getOrEncodeCachedPng(raster).bytes.slice();
