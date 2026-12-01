@@ -429,26 +429,30 @@ world deep_sea {
   assert.ok(
     (hDoc.accessors[hDoc.meshes[0]!.primitives[0]!.attributes.POSITION]!.max?.[1] ?? -99) >= 0,
   );
-
   const wideTop = renderWorldTopMapPng(archProd, 320, 200);
   const pngDv = new DataView(wideTop.buffer, wideTop.byteOffset, wideTop.byteLength);
   assert.equal(pngDv.getUint32(16, false), 320);
   assert.equal(pngDv.getUint32(20, false), 200);
-
-  // Verify extreme zoom-out (zoom = 0.1) still hits and renders distinct terrain heights
   const tallPeakWorld = compileWorld(
     parseWorldSource(
-      `ashfox 1
-world tall_peak {
-  terrain { size = 64u; chunk_size = 64u; seed = 2; }
-  region core { landform = continent; at = (0, 0); radius = 40; elevation = 48; climate = temperate; }
-}`,
+      `ashfox 1\nworld tall_peak { terrain { size = 64u; chunk_size = 64u; seed = 2; } region core { landform = continent; at = (0, 0); radius = 40; elevation = 48; climate = temperate; } }`,
       'tall.ashfox',
     ),
   );
   assert.notEqual(
     sha256(renderWorldPerspectivePng(defaultFogWorld, 160, 100, { zoom: 0.1 })),
     sha256(renderWorldPerspectivePng(tallPeakWorld, 160, 100, { zoom: 0.1 })),
+  );
+  const withDensity = (d: number) => ({
+    ...defaultFogWorld,
+    source: {
+      ...defaultFogWorld.source,
+      atmosphere: { ...defaultFogWorld.source.atmosphere, fogDensity: d },
+    },
+  });
+  assert.notEqual(
+    sha256(renderWorldPerspectivePng(withDensity(0), 160, 100)),
+    sha256(renderWorldPerspectivePng(withDensity(0.0005), 160, 100)),
   );
 
   // Verify alternative LOD1/LOD2 chunk nodes live in MSFT_lod.ids rather than active root children

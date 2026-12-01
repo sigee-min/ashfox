@@ -273,7 +273,7 @@ const buildCamera = (product: WorldProduct, opts?: WorldCameraOptions): Perspect
     fwd,
     right: [-fwd[2] / rLen, 0, fwd[0] / rLen],
     fogRgb: parseHexRgb(product.source.atmosphere.fogColor),
-    fogDen: Math.max(0.001, product.source.atmosphere.fogDensity * 1.4) * Math.min(1, zoom),
+    fogDen: Math.max(0, product.source.atmosphere.fogDensity * 1.4) * Math.min(1, zoom),
   };
 };
 
