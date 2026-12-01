@@ -372,44 +372,23 @@ world road_${surface} {
     'dirt vs sand road surfaces must emit distinct chunk GLB colors',
   );
 
-  // Verify fog_color = #000000 preserves zero RGB channels rather than falling back to defaults
-  const blackFogWorld = compileWorld(
-    parseWorldSource(
-      `ashfox 1
-world night_fog {
-  terrain { size = 64u; chunk_size = 64u; seed = 2; }
-  atmosphere { preset = twilight; fog_color = #000000; fog_density = 0.01; }
-  region core { landform = continent; at = (0, 0); radius = 40; elevation = 18; climate = temperate; }
-}`,
-      'fog.ashfox',
-    ),
+  const quickWorld = (id: string, body: string) =>
+    compileWorld(parseWorldSource(`ashfox 1\nworld ${id} { ${body} }`, `${id}.ashfox`));
+  const blackFogWorld = quickWorld(
+    'night_fog',
+    'terrain { size = 64u; chunk_size = 64u; seed = 2; } atmosphere { preset = twilight; fog_color = #000000; fog_density = 0.01; } region core { landform = continent; at = (0, 0); radius = 40; elevation = 18; climate = temperate; }',
   );
-  const defaultFogWorld = compileWorld(
-    parseWorldSource(
-      `ashfox 1
-world default_fog {
-  terrain { size = 64u; chunk_size = 64u; seed = 2; }
-  atmosphere { preset = twilight; fog_density = 0.01; }
-  region core { landform = continent; at = (0, 0); radius = 40; elevation = 18; climate = temperate; }
-}`,
-      'dfog.ashfox',
-    ),
+  const defaultFogWorld = quickWorld(
+    'default_fog',
+    'terrain { size = 64u; chunk_size = 64u; seed = 2; } atmosphere { preset = twilight; fog_density = 0.01; } region core { landform = continent; at = (0, 0); radius = 40; elevation = 18; climate = temperate; }',
   );
   assert.notEqual(
     sha256(renderWorldPerspectivePng(blackFogWorld, 160, 100)),
     sha256(renderWorldPerspectivePng(defaultFogWorld, 160, 100)),
   );
-
-  // Verify horizon GLB preserves water surfaces while remaining 1 draw call, and top maps honor width x height
-  const oceanWorld = compileWorld(
-    parseWorldSource(
-      `ashfox 1
-world deep_sea {
-  terrain { size = 64u; chunk_size = 64u; sea_level = 0; ocean_floor = -24; seed = 3; }
-  region shoal { landform = basin; at = (0, 0); radius = 12; elevation = -16; climate = temperate; }
-}`,
-      'ocean.ashfox',
-    ),
+  const oceanWorld = quickWorld(
+    'deep_sea',
+    'terrain { size = 64u; chunk_size = 64u; sea_level = 0; ocean_floor = -24; seed = 3; } region shoal { landform = basin; at = (0, 0); radius = 12; elevation = -16; climate = temperate; }',
   );
   const oceanBundle = buildWorldGltfBundle(oceanWorld);
   const horizonReport = await validator.validateBytes(oceanBundle.horizonGlbBytes);
@@ -433,26 +412,34 @@ world deep_sea {
   const pngDv = new DataView(wideTop.buffer, wideTop.byteOffset, wideTop.byteLength);
   assert.equal(pngDv.getUint32(16, false), 320);
   assert.equal(pngDv.getUint32(20, false), 200);
-  const tallPeakWorld = compileWorld(
-    parseWorldSource(
-      `ashfox 1\nworld tall_peak { terrain { size = 64u; chunk_size = 64u; seed = 2; } region core { landform = continent; at = (0, 0); radius = 40; elevation = 48; climate = temperate; } }`,
-      'tall.ashfox',
-    ),
+  const tallPeakWorld = quickWorld(
+    'tall_peak',
+    'terrain { size = 64u; chunk_size = 64u; seed = 2; } region core { landform = continent; at = (0, 0); radius = 40; elevation = 48; climate = temperate; }',
   );
   assert.notEqual(
     sha256(renderWorldPerspectivePng(defaultFogWorld, 160, 100, { zoom: 0.1 })),
     sha256(renderWorldPerspectivePng(tallPeakWorld, 160, 100, { zoom: 0.1 })),
   );
-  const withDensity = (d: number) => ({
+  const withAtmos = (patch: Partial<typeof defaultFogWorld.source.atmosphere>) => ({
     ...defaultFogWorld,
     source: {
       ...defaultFogWorld.source,
-      atmosphere: { ...defaultFogWorld.source.atmosphere, fogDensity: d },
+      atmosphere: { ...defaultFogWorld.source.atmosphere, ...patch },
     },
   });
   assert.notEqual(
-    sha256(renderWorldPerspectivePng(withDensity(0), 160, 100)),
-    sha256(renderWorldPerspectivePng(withDensity(0.0005), 160, 100)),
+    sha256(renderWorldPerspectivePng(withAtmos({ fogDensity: 0 }), 160, 100)),
+    sha256(renderWorldPerspectivePng(withAtmos({ fogDensity: 0.0005 }), 160, 100)),
+  );
+  const lowSun = withAtmos({ sunElevationDeg: 10, sunAzimuthDeg: 0 });
+  const highSun = withAtmos({ sunElevationDeg: 80, sunAzimuthDeg: 180 });
+  assert.notEqual(
+    sha256(renderWorldPerspectivePng(lowSun, 160, 100)),
+    sha256(renderWorldPerspectivePng(highSun, 160, 100)),
+  );
+  assert.notEqual(
+    sha256(renderWorldTopMapPng(lowSun, 128)),
+    sha256(renderWorldTopMapPng(highSun, 128)),
   );
 
   // Verify alternative LOD1/LOD2 chunk nodes live in MSFT_lod.ids rather than active root children

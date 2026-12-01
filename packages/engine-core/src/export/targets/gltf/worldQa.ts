@@ -139,10 +139,18 @@ const drawPolyline = (
   }
 };
 
+const computeSunDir = (product: WorldProduct): readonly [number, number, number] => {
+  const el = (product.source.atmosphere.sunElevationDeg * Math.PI) / 180;
+  const az = (product.source.atmosphere.sunAzimuthDeg * Math.PI) / 180;
+  const cosEl = Math.cos(el);
+  return [Math.sin(az) * cosEl, Math.sin(el), Math.cos(az) * cosEl];
+};
+
 const shadeTopDownPixel = (
   product: WorldProduct,
   wx: number,
   wz: number,
+  sunDir: readonly [number, number, number],
 ): readonly [number, number, number] => {
   const hf = product.heightfield;
   const half = hf.size * 0.5;
@@ -153,7 +161,7 @@ const shadeTopDownPixel = (
   const nx = hf.normals[idx * 3]!;
   const ny = hf.normals[idx * 3 + 1]!;
   const nz = hf.normals[idx * 3 + 2]!;
-  const light = 0.52 + clamp01(nx * -0.55 + ny * 0.72 + nz * -0.42) * 0.58;
+  const light = 0.42 + clamp01(nx * sunDir[0] + ny * sunDir[1] + nz * sunDir[2]) * 0.68;
   if (hf.waterLevel[idx]! > h + 0.05) {
     const depth = clamp01((hf.waterLevel[idx]! - h) / 24);
     const wave = (Math.round(h) & 1) === 0 ? 1 : 0.94;
@@ -213,6 +221,7 @@ export const renderWorldTopMapPng = (
   const w = Math.max(16, Math.round(widthPx));
   const h = Math.max(16, Math.round(heightPx));
   const hf = product.heightfield;
+  const sunDir = computeSunDir(product);
   const span = Math.min(w, h);
   const ox = (w - span) * 0.5;
   const oy = (h - span) * 0.5;
@@ -223,7 +232,7 @@ export const renderWorldTopMapPng = (
     for (let px = 0; px < w; px += 1) {
       const wx = ((px - ox) / (span - 1) - 0.5) * hf.size;
       const inBounds = Math.abs(wx) <= half && Math.abs(wz) <= half;
-      const [r, g, b] = inBounds ? shadeTopDownPixel(product, wx, wz) : [14, 18, 24];
+      const [r, g, b] = inBounds ? shadeTopDownPixel(product, wx, wz, sunDir) : [14, 18, 24];
       setPixel(rgba, w, h, px, py, r, g, b);
     }
   }
@@ -237,6 +246,7 @@ interface PerspectiveCam {
   readonly camZ: number;
   readonly fwd: readonly [number, number, number];
   readonly right: readonly [number, number, number];
+  readonly sunDir: readonly [number, number, number];
   readonly fogRgb: readonly [number, number, number];
   readonly fogDen: number;
 }
@@ -272,6 +282,7 @@ const buildCamera = (product: WorldProduct, opts?: WorldCameraOptions): Perspect
     camZ,
     fwd,
     right: [-fwd[2] / rLen, 0, fwd[0] / rLen],
+    sunDir: computeSunDir(product),
     fogRgb: parseHexRgb(product.source.atmosphere.fogColor),
     fogDen: Math.max(0, product.source.atmosphere.fogDensity * 1.4) * Math.min(1, zoom),
   };
@@ -369,9 +380,13 @@ const samplePerspectiveColumnHit = (
     : hf.roadMask[idx]! > 0.45
       ? ([168, 152, 130] as const)
       : MAP_BIOME_RGB[biome];
+  const nx = hf.normals[idx * 3]!;
+  const ny = hf.normals[idx * 3 + 1]!;
+  const nz = hf.normals[idx * 3 + 2]!;
   const riserRgb: readonly [number, number, number] =
-    stepDrop >= 2 || hf.normals[idx * 3 + 1]! < 0.78 ? [56, 54, 62] : baseRgb;
-  const topShade = isWater ? 0.96 : 0.72 + clamp01(hf.normals[idx * 3 + 1]!) * 0.35;
+    stepDrop >= 2 || ny < 0.78 ? [56, 54, 62] : baseRgb;
+  const sunDot = clamp01(nx * cam.sunDir[0] + ny * cam.sunDir[1] + nz * cam.sunDir[2]);
+  const topShade = isWater ? 0.84 + cam.sunDir[1] * 0.16 : 0.52 + sunDot * 0.58;
   return { rawH, sy, stepDrop, isWater, baseRgb, riserRgb, topShade };
 };
 
