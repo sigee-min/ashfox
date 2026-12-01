@@ -7,11 +7,14 @@ const { discoverTests, selectTests } = require('../../scripts/tests/discovery');
 const profile = process.argv[2] ?? 'default';
 const profiles = {
   default: (file) => path.basename(file) !== 'capture.test.ts',
+  core: (file) =>
+    path.basename(file) !== 'capture.test.ts' && path.basename(file) !== 'perfcaching.test.ts',
+  perf: (file) => path.basename(file) === 'perfcaching.test.ts',
   packs: (file) => ['packs.test.ts', 'packaudio.test.ts'].includes(path.basename(file)),
   capture: (file) => path.basename(file) === 'capture.test.ts',
 };
 if (!Object.hasOwn(profiles, profile) || process.argv.length > 3) {
-  throw new Error('Usage: node run.js [default|packs|capture]');
+  throw new Error('Usage: node run.js [default|core|perf|packs|capture]');
 }
 const tests = selectTests(discoverTests(path.join(__dirname, 'tests')).filter(profiles[profile]), {
   label: `CLI ${profile} tests`,
