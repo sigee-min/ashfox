@@ -29,7 +29,13 @@ const BIOME_COLORS: Readonly<Record<WorldBiomeId, readonly [number, number, numb
   riverbed: [0.34, 0.39, 0.38],
 };
 
-const COBBLE_RGB: readonly [number, number, number] = [0.52, 0.5, 0.47];
+const ROAD_SURFACE_RGB: readonly (readonly [number, number, number])[] = [
+  [0.52, 0.5, 0.47], // cobble
+  [0.46, 0.34, 0.23], // dirt
+  [0.56, 0.57, 0.59], // stone
+  [0.6, 0.58, 0.53], // gravel
+  [0.82, 0.72, 0.48], // sand
+];
 const CLIFF_BASALT_RGB: readonly [number, number, number] = [0.26, 0.25, 0.28];
 
 const sampleNearestIdx = (product: WorldProduct, wx: number, wz: number): number => {
@@ -46,7 +52,8 @@ const sampleColumn = (product: WorldProduct, wx: number, wz: number): ColumnSamp
   const h = Math.round(sampleGridBilinear(hf.heights, hf.gridSize, hf.size, wx, wz));
   const road = hf.roadMask[idx]!;
   const biome = WORLD_BIOME_IDS[hf.biomes[idx]!] ?? 'temperate_grass';
-  const rgb: readonly [number, number, number] = road > 0.45 ? COBBLE_RGB : BIOME_COLORS[biome];
+  const roadRgb = ROAD_SURFACE_RGB[hf.roadSurface[idx]!] ?? ROAD_SURFACE_RGB[0]!;
+  const rgb: readonly [number, number, number] = road > 0.45 ? roadRgb : BIOME_COLORS[biome];
   const waterRaw = hf.waterLevel[idx]!;
   const waterTop = waterRaw > h + 0.05 ? waterRaw : -1e6;
   const key = `${h}:${Math.round(rgb[0] * 16)}_${Math.round(rgb[1] * 16)}_${Math.round(rgb[2] * 16)}`;

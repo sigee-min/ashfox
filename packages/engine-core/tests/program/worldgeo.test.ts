@@ -264,6 +264,33 @@ world mod_world {
     },
   ]);
   assert.equal(modCompiled.ok, true, modCompiled.ok ? '' : JSON.stringify(modCompiled.diagnostics));
+
+  const sparseTrees = compileWorld(
+    parseWorldSource(
+      `ashfox 1
+world sparse_128 {
+  terrain { size = 128u; chunk_size = 64u; seed = 9; }
+  region core { landform = continent; at = (0, 0); radius = 64; elevation = 24; climate = temperate; }
+  scatter pines { asset = pine_tree; biome = any; density = 0.001; min_spacing = 6; avoid = [water]; }
+}`,
+      'sparse.ashfox',
+    ),
+  );
+  const denseTrees = compileWorld(
+    parseWorldSource(
+      `ashfox 1
+world dense_128 {
+  terrain { size = 128u; chunk_size = 64u; seed = 9; }
+  region core { landform = continent; at = (0, 0); radius = 64; elevation = 24; climate = temperate; }
+  scatter pines { asset = pine_tree; biome = any; density = 1; min_spacing = 6; avoid = [water]; }
+}`,
+      'dense.ashfox',
+    ),
+  );
+  assert.ok(
+    denseTrees.scatters.length > sparseTrees.scatters.length * 10,
+    `dense (${denseTrees.scatters.length}) must far exceed sparse (${sparseTrees.scatters.length})`,
+  );
 };
 
 testParserAndClosedContracts();

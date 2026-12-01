@@ -43,6 +43,7 @@ export interface WorldHeightfield {
   /** 4-channel normalized splatmap (R=rock cliff, G=snow, B=grass, A=sand). */
   readonly splatmap: Uint8Array;
   readonly roadMask: Float32Array;
+  readonly roadSurface: Uint8Array;
   readonly riverMask: Float32Array;
   readonly waterLevel: Float32Array;
 }

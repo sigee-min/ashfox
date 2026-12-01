@@ -11,6 +11,7 @@ const buildHeightfield = (
   source: WorldSourceUnit,
   macro: ReturnType<typeof generateMacroTerrain>,
   roadMask: Float32Array,
+  roadSurface: Uint8Array,
   hydro: ReturnType<typeof compileHydrology>,
   bio: ReturnType<typeof compileBiomesAndSplatmap>,
 ) => ({
@@ -32,6 +33,7 @@ const buildHeightfield = (
   biomes: bio.biomes,
   splatmap: bio.splatmap,
   roadMask,
+  roadSurface,
   riverMask: hydro.riverMask,
   waterLevel: hydro.waterLevel,
 });
@@ -66,10 +68,12 @@ export const compileWorld = (source: WorldSourceUnit): WorldProduct => {
   applyTerrainErosion(heights, gridSize, cellSize, erosion, seed);
   const hydro = compileHydrology(heights, moisture, gridSize, size, cellSize, seaLevel, hydrology);
   const roadMask = new Float32Array(gridSize * gridSize);
+  const roadSurface = new Uint8Array(gridSize * gridSize);
   const layout = compileSettlementsAndRoads(
     source,
     heights,
     roadMask,
+    roadSurface,
     hydro.riverMask,
     hydro.rivers,
     gridSize,
@@ -103,7 +107,7 @@ export const compileWorld = (source: WorldSourceUnit): WorldProduct => {
     kind: 'world',
     id: source.id,
     source,
-    heightfield: buildHeightfield(source, macro, roadMask, hydro, bio),
+    heightfield: buildHeightfield(source, macro, roadMask, roadSurface, hydro, bio),
     lakes: hydro.lakes,
     rivers: hydro.rivers,
     bridges: layout.bridges,

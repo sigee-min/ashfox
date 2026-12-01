@@ -346,6 +346,28 @@ world flat_bounds {
     'boundsMax.y must cover scatter height',
   );
 
+  const makeSurfaceWorld = (surface: string) =>
+    buildWorldGltfBundle(
+      compileWorld(
+        parseWorldSource(
+          `ashfox 1
+world road_${surface} {
+  terrain { size = 64u; chunk_size = 64u; streaming = true; seed = 4; }
+  region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 12; climate = temperate; blend = 0; }
+  road main_rd { from = (-20, 0); to = (20, 0); width = 6; max_slope = 0.3; surface = ${surface}; }
+}`,
+          `${surface}.ashfox`,
+        ),
+      ),
+    );
+  const dirtBundle = makeSurfaceWorld('dirt');
+  const sandBundle = makeSurfaceWorld('sand');
+  assert.notEqual(
+    sha256(dirtBundle.chunks[0]!.glbBytes),
+    sha256(sandBundle.chunks[0]!.glbBytes),
+    'dirt vs sand road surfaces must emit distinct chunk GLB colors',
+  );
+
   const qaTarget = QA_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-qa-'));
   try {
     fs.mkdirSync(qaTarget, { recursive: true });

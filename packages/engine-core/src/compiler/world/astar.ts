@@ -10,6 +10,8 @@ export interface RoadRouteOptions {
   readonly seaLevel: number;
   readonly heights: Float32Array;
   readonly roadMask: Float32Array;
+  readonly roadSurface: Uint8Array;
+  readonly surfaceIndex: number;
   readonly riverMask: Float32Array;
   readonly rivers: readonly WorldRiver[];
   readonly lockedPads: Uint8Array;
@@ -256,7 +258,10 @@ const stampRoadCell = (
 ): void => {
   if (dist > shoulder) return;
   const blend = dist <= halfW ? 1 : 1 - clamp01((dist - halfW) / (shoulder - halfW));
-  opts.roadMask[nIdx] = Math.max(opts.roadMask[nIdx]!, blend);
+  if (opts.gradeTerrain && blend >= opts.roadMask[nIdx]!) {
+    opts.roadMask[nIdx] = blend;
+    opts.roadSurface[nIdx] = opts.surfaceIndex;
+  }
   if (
     opts.gradeTerrain &&
     !opts.lockedPads[nIdx] &&

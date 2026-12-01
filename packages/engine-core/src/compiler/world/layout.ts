@@ -1,9 +1,10 @@
-import type {
-  WorldScatterAvoid,
-  WorldScatterSpec,
-  WorldSettlementSpec,
-  WorldSourceUnit,
-  WorldWaypointRef,
+import {
+  WORLD_ROAD_SURFACES,
+  type WorldScatterAvoid,
+  type WorldScatterSpec,
+  type WorldSettlementSpec,
+  type WorldSourceUnit,
+  type WorldWaypointRef,
 } from '../../project/world/contract';
 import { routeAndGradePath } from './astar';
 import {
@@ -127,6 +128,7 @@ const compilePathEntry = (
   source: WorldSourceUnit,
   heights: Float32Array,
   roadMask: Float32Array,
+  roadSurface: Uint8Array,
   riverMask: Float32Array,
   rivers: readonly WorldRiver[],
   lockedPads: Uint8Array,
@@ -137,6 +139,7 @@ const compilePathEntry = (
   const waypoints = [item.from, ...item.through, item.to].map((w) =>
     resolveWaypointPos(w, anchors),
   );
+  const surfaceIndex = Math.max(0, WORLD_ROAD_SURFACES.indexOf(item.surface));
   const routed = routeAndGradePath({
     name: item.name,
     waypoints,
@@ -146,6 +149,8 @@ const compilePathEntry = (
     seaLevel: source.terrain.seaLevel,
     heights,
     roadMask,
+    roadSurface,
+    surfaceIndex,
     riverMask,
     rivers,
     lockedPads,
@@ -171,6 +176,7 @@ export const compileSettlementsAndRoads = (
   source: WorldSourceUnit,
   heights: Float32Array,
   roadMask: Float32Array,
+  roadSurface: Uint8Array,
   riverMask: Float32Array,
   rivers: readonly WorldRiver[],
   gridSize: number,
@@ -205,6 +211,7 @@ export const compileSettlementsAndRoads = (
       source,
       heights,
       roadMask,
+      roadSurface,
       riverMask,
       rivers,
       lockedPads,
@@ -391,11 +398,9 @@ const scatterSingleRule = (ctx: ScatterCtx): WorldScatterInstance[] => {
   const grid = new Int32Array(cols * cols).fill(-1);
   const placed: [number, number][] = [];
   const results: WorldScatterInstance[] = [];
-  const maxAttempts = Math.min(
-    8000,
-    Math.max(400, Math.round((size * size * ctx.rule.density) / 60)),
-  );
-  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+  const targetCount = Math.max(1, Math.round((size * size * ctx.rule.density) / 140));
+  const maxAttempts = Math.min(8000, Math.max(12, targetCount * 6));
+  for (let attempt = 0; attempt < maxAttempts && results.length < targetCount; attempt += 1) {
     const inst = tryPlaceCandidate(
       ctx,
       (rng() - 0.5) * (size - 8),
