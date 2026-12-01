@@ -53,8 +53,12 @@ const HASH_F64 = new Float64Array(1);
 const HASH_U32 = new Uint32Array(HASH_F64.buffer);
 
 const mixWord = (h: number, word: number): number => {
-  const x = (h ^ word) >>> 0;
-  return Math.imul(x, 0x85ebca6b) >>> 0;
+  let x = (h ^ word) >>> 0;
+  x ^= x >>> 16;
+  x = Math.imul(x, 0x85ebca6b) >>> 0;
+  x ^= x >>> 13;
+  x = Math.imul(x, 0xc2b2ae35) >>> 0;
+  return (x ^ (x >>> 16)) >>> 0;
 };
 
 const hashFloat = (h: number, value: number, invEps: number): number => {

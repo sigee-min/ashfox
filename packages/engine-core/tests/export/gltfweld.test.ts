@@ -333,6 +333,34 @@ const testPrimitiveMetadataDeterminismAndPerformance = (): void => {
   const elapsedMs = performance.now() - t0;
   assert.equal(bench.vertexCountAfter, 24000);
   assert.ok(elapsedMs < 500, `Expected fast hash weld < 500ms, got ${elapsedMs.toFixed(1)}ms`);
+
+  // Collision-resistance regression: 32,768 distinct half-unit lattice positions in [0, 15.5]^3
+  // whose IEEE-754 mantissa differences sit in the high 32-bit word must avalanche across buckets.
+  const latticeN = 32;
+  const latticeVerts = latticeN * latticeN * latticeN;
+  const latPos = new Float64Array(latticeVerts * 3);
+  const latNrm = new Float64Array(latticeVerts * 3);
+  const latIdx = new Uint32Array(latticeVerts * 3);
+  let lv = 0;
+  for (let z = 0; z < latticeN; z += 1) {
+    for (let y = 0; y < latticeN; y += 1) {
+      for (let x = 0; x < latticeN; x += 1) {
+        latPos[lv * 3] = x * 0.5;
+        latPos[lv * 3 + 1] = y * 0.5;
+        latPos[lv * 3 + 2] = z * 0.5;
+        latNrm[lv * 3 + 1] = 1;
+        latIdx[lv * 3] = lv;
+        latIdx[lv * 3 + 1] = (lv + 1) % latticeVerts;
+        latIdx[lv * 3 + 2] = (lv + 2) % latticeVerts;
+        lv += 1;
+      }
+    }
+  }
+  const latT0 = performance.now();
+  const latRes = weldIndexedMesh({ positions: latPos, normals: latNrm, indices: latIdx });
+  const latMs = performance.now() - latT0;
+  assert.equal(latRes.vertexCountAfter, latticeVerts);
+  assert.ok(latMs < 250, `Expected half-unit lattice avalanche < 250ms, got ${latMs.toFixed(1)}ms`);
 };
 
 testBoxAndVoxelReductionAndBitParity();
