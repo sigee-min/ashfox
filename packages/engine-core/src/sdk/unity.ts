@@ -41,8 +41,8 @@ const UNITY_RUNTIME_HEADER: readonly string[] = [
   '        public AshfoxManifest LoadManifestFromJson(string json)',
   '        {',
   '            Manifest = JsonUtility.FromJson<AshfoxManifest>(json);',
-  '            _assets.Clear();',
-  '            if (Manifest?.assets != null) foreach (var entry in Manifest.assets) _assets[entry.id] = entry;',
+  '            _assets.Clear(); _crowdClips.Clear();',
+  '            if (Manifest?.assets != null) foreach (var entry in Manifest.assets) { _assets[entry.id] = entry; IndexManifestCrowdClips(json, entry); }',
   '            return Manifest;',
   '        }',
   '',
@@ -454,6 +454,7 @@ const emitUnitySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
           [
             'using System;',
             'using System.Collections.Generic;',
+            'using System.Globalization;',
             'using System.IO;',
             'using UnityEngine;',
             'using UnityEngine.Networking;',

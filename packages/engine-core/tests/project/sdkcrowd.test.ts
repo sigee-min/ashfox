@@ -301,6 +301,9 @@ const runCrowdChecks = async () => {
   assert.match(csRuntime, /_AshfoxBatClip/);
   assert.match(csRuntime, /_AshfoxBatState/);
   assert.match(csRuntime, /_AshfoxBatNormScale/);
+  assert.match(csRuntime, /ResolveCrowdClips\(/);
+  assert.match(csRuntime, /IndexManifestCrowdClips\(/);
+  assert.match(csRuntime, /ParseBatClipsJson\(/);
 
   const gdRuntime = generateRuntimeSdk('godot', manifest).find(
     (f) => f.fileName === 'ashfox_runtime.gd',
