@@ -471,10 +471,13 @@ const runRuntimeChecks = async (): Promise<void> => {
   crowd.dispose();
   assert.equal(crowd.root.parent, null);
 
-  // 9. Runtime dispose releases every audio node and GPU resource.
+  // 9. Runtime dispose releases every audio node, instanced crowd, and GPU resource.
+  const crowd2 = await runtime.spawnInstanced('crowd.knight', 8);
   let disposedGeometries = 0;
   knight.skinned.geometry.addEventListener('dispose', () => (disposedGeometries += 1));
   runtime.dispose();
+  assert.equal(crowd2.root.parent, null);
+  assert.equal(crowd2.meshes.length, 0);
   assert.equal(runtime.getStats().sounds.active, 0);
   assert.equal(runtime.getStats().templates, 0);
   assert.equal(countAudio(scene), 0);

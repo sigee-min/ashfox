@@ -195,6 +195,7 @@ assert.match(
 );
 const csTick = bodyOf(csActor, 'public bool TickAnimation(');
 assert.ok(csTick.indexOf('TickCues(dt);') < csTick.indexOf('AnimCullDistance'));
+assert.ok(csTick.indexOf('_animator.enabled = false') < csTick.indexOf('AnimCullDistance'));
 assert.match(csTick, /_animator\.Update\(step\)/);
 assert.match(csTick, /frameIndex % stride/);
 
@@ -204,6 +205,9 @@ assert.match(gdRuntime, /const ANIM_CULL_DISTANCE := 80\.0/);
 assert.match(bodyOf(gdRuntime, 'func update('), /actor\.tick_animation\(dt, dist, _frame_index\)/);
 const gdTick = bodyOf(gdActor, 'func tick_animation(');
 assert.ok(gdTick.indexOf('_tick_cues(dt)') < gdTick.indexOf('ANIM_CULL_DISTANCE'));
+assert.ok(
+  gdTick.indexOf('ANIMATION_CALLBACK_MODE_PROCESS_MANUAL') < gdTick.indexOf('ANIM_CULL_DISTANCE'),
+);
 assert.match(gdTick, /_anim_player\.advance\(step\)/);
 assert.match(gdTick, /frame_index % stride/);
 
