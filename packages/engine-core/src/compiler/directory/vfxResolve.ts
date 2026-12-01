@@ -173,12 +173,13 @@ const readUseOverrides = (
 const inheritRecipeAssign = (
   stmt: Extract<AshfoxStatement, { readonly kind: 'assign' }>,
   alias: string,
+  env: VfxParamEnv,
   inheritedProps: Map<string, AshfoxExpr>,
 ): void => {
   if (stmt.path === 'palette' && stmt.value.kind === 'path' && !stmt.value.value.includes('.')) {
     inheritedProps.set('palette', { ...stmt.value, value: `${alias}.${stmt.value.value}` });
   } else if (!inheritedProps.has(stmt.path)) {
-    inheritedProps.set(stmt.path, stmt.value);
+    inheritedProps.set(stmt.path, substituteExprDesigns(stmt.value, env));
   }
 };
 
@@ -192,7 +193,7 @@ const addRecipeStatement = (
   inheritedProps: Map<string, AshfoxExpr>,
 ): void => {
   if (stmt.kind === 'assign') {
-    inheritRecipeAssign(stmt, alias, inheritedProps);
+    inheritRecipeAssign(stmt, alias, env, inheritedProps);
     return;
   }
   if (stmt.kind !== 'named-block') return;

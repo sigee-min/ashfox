@@ -209,14 +209,15 @@ const edgeCfg = JSON.stringify({
           { name: 'deferred_vfx', path: 'vfx/deferred_vfx.ashfox' },
           { name: 'exported_palette_vfx', path: 'vfx/exported_palette_vfx.ashfox' },
           { name: 'scoped_alias_vfx', path: 'vfx/scoped_alias_vfx.ashfox' },
+          { name: 'rec_vfx', path: 'vfx/rec_vfx.ashfox' },
           { name: 'voice_design_sfx', path: 'sounds/voice_design_sfx.ashfox' },
         ],
         modules: [
           { subpath: './palette_lib', path: 'vfx/palette_lib.ashfox' },
-          { subpath: './design_a', path: 'vfx/design_a.ashfox' },
-          { subpath: './design_b', path: 'vfx/design_b.ashfox' },
-          { subpath: './mod_a', path: 'vfx/mod_a.ashfox' },
-          { subpath: './mod_b', path: 'vfx/mod_b.ashfox' },
+          { subpath: './design_a', path: 'module/design_a.ashfox' },
+          { subpath: './design_b', path: 'module/design_b.ashfox' },
+          { subpath: './mod_a', path: 'module/mod_a.ashfox' },
+          { subpath: './mod_b', path: 'module/mod_b.ashfox' },
           { subpath: './voice_mat_design', path: 'sounds/voice_mat_design.ashfox' },
         ],
         dependencies: [],
@@ -331,21 +332,21 @@ vfx exported_palette_vfx {
 }`,
   },
   {
-    path: 'assets/vfx/design_a.ashfox',
+    path: 'assets/module/design_a.ashfox',
     source: `ashfox 1
 module design_a {
-  export design Shape { bevel: ratio = 0.2; }
+  export design Shape { bevel: ratio = 0.2; duration: second = 0.45s; }
 }`,
   },
   {
-    path: 'assets/vfx/design_b.ashfox',
+    path: 'assets/module/design_b.ashfox',
     source: `ashfox 1
 module design_b {
-  export design Shape { bevel: ratio = 0.8; }
+  export design Shape { bevel: ratio = 0.8; duration: second = 0.8s; }
 }`,
   },
   {
-    path: 'assets/vfx/mod_a.ashfox',
+    path: 'assets/module/mod_a.ashfox',
     source: `ashfox 1
 module mod_a {
   import "./design_a.ashfox" as theme;
@@ -354,10 +355,15 @@ module mod_a {
     texture magic_circle { runes = 12; rings = 3; seed = 9; }
     scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0;
   }
+  export recipe rec_a {
+    duration = theme.Shape.duration; fps = 30; loop = once;
+    element arc_rec : slash_arc { at = 0.05s..0.38s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg; texture slash_streak { posterize = 4; bristles = 50%; seed = 9; } dissolve directional_wipe { frames = 8; edge_glow = core; } scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0; }
+    element el_rec : ring { at = 0.05s..0.42s; blend = additive; radius = 2u..12u; segments = 24; bevel = theme.Shape.bevel; texture magic_circle { runes = 12; rings = 3; seed = 9; } scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0; }
+  }
 }`,
   },
   {
-    path: 'assets/vfx/mod_b.ashfox',
+    path: 'assets/module/mod_b.ashfox',
     source: `ashfox 1
 module mod_b {
   import "./design_b.ashfox" as theme;
@@ -378,15 +384,27 @@ module mod_b {
     path: 'assets/vfx/scoped_alias_vfx.ashfox',
     source: `ashfox 1
 vfx scoped_alias_vfx {
-  import "./mod_a.ashfox" as ma;
-  import "./mod_b.ashfox" as mb;
-  import "./design_b.ashfox" as theme;
+  import "../module/mod_a.ashfox" as ma;
+  import "../module/mod_b.ashfox" as mb;
+  import "../module/design_b.ashfox" as theme;
   import "std/core/theme/frost_citadel" as frost;
   duration = 0.6s; fps = 30; loop = once; palette = frost.ThemeVfx;
   element el_a : ma.ring_a { }
   element el_arc : mb.arc_b { }
   element el_b : mb.ring_b { }
   element el_ovr : ma.ring_a { bevel = theme.Shape.bevel; }
+}`,
+  },
+  {
+    path: 'assets/vfx/rec_vfx.ashfox',
+    source: `ashfox 1
+vfx rec_vfx {
+  import "../module/mod_a.ashfox" as ma;
+  import "../module/design_b.ashfox" as theme;
+  import "std/core/theme/frost_citadel" as frost;
+  palette = frost.ThemeVfx;
+  use ma.rec_a;
+  element caller_el : ma.ring_a { bevel = theme.Shape.bevel; }
 }`,
   },
   {
@@ -447,48 +465,25 @@ if (edgeRes.ok) {
   assert.equal(p0?.kind === 'ring' ? p0.bevelHeight : undefined, 0.2);
   assert.equal(p2?.kind === 'ring' ? p2.bevelHeight : undefined, 0.8);
   assert.equal(p3?.kind === 'ring' ? p3.bevelHeight : undefined, 0.8);
+  const recVfx = edgeRes.products.find((p) => p.kind === 'vfx' && p.entry.entryName === 'rec_vfx');
+  assert.ok(recVfx && recVfx.kind === 'vfx');
+  assert.equal(recVfx.recipe.durationSeconds, 0.45);
 }
 
-const badRoofCfg = JSON.stringify({
-  format: 'ashfox-workspace',
-  version: 2,
-  name: 'bad_roof_test',
-  packages: [
-    {
-      name: 'world',
-      root: 'assets',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        entries: [{ name: 'bad_roof', path: 'structures/bad_roof.ashfox' }],
-        modules: [],
-        dependencies: [],
-      },
-    },
-  ],
-  include: ['assets/**/*.ashfox'],
-  ignore: [],
-  build: { directory: 'dist/build' },
-  exports: [],
-});
-const badRoof = compileDirectoryWorkspace(
-  badRoofCfg,
-  [
-    {
-      path: 'assets/structures/bad_roof.ashfox',
-      source: `ashfox 1
+const badRoofCfg = edgeCfg.replace(
+  /"entries":\[.*?\],"modules":\[.*?\]/,
+  '"entries":[{"name":"bad_roof","path":"structures/bad_roof.ashfox"}],"modules":[]',
+);
+const badRoofSrc = `ashfox 1
 structure bad_roof {
   density = 1; seed = 1; size = (5b, 7b, 5b);
-  palette {
-    wall = "minecraft:cobblestone";
-    stair = "minecraft:cobblestone_stairs[facing=north,half=bottom]";
-    ridge = "minecraft:cobblestone_slab[type=bottom]";
-  }
+  palette { wall = "minecraft:cobblestone"; stair = "minecraft:cobblestone_stairs[facing=north,half=bottom]"; ridge = "minecraft:cobblestone_slab[type=bottom]"; }
   box { from = (0b, 0b, 0b); to = (4b, 3b, 4b); block = wall; }
   roof { style = typo.ThemeArch.roof_style; axis = z; from = (0b, 4b, 0b); to = (4b, 6b, 4b); stair = stair; ridge = ridge; }
-}`,
-    },
-  ],
+}`;
+const badRoof = compileDirectoryWorkspace(
+  badRoofCfg,
+  [{ path: 'assets/structures/bad_roof.ashfox', source: badRoofSrc }],
   virtualLibs,
 );
 assert.equal(badRoof.ok, false);

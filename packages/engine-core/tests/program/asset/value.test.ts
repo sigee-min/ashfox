@@ -317,4 +317,40 @@ const vector = (first: bigint, second: bigint, third: bigint): ProgramExpr =>
   assert.ok(Object.isFrozen(clonedVector.values[0]));
   assert.ok(Object.isFrozen(clonedVector.values[0]!.value));
   assert.equal(clonedVector.values[0]!.value.numerator, 3n);
+
+  const strEnv = new Map<string, 'string'>([
+    ['a', 'string'],
+    ['b', 'string'],
+  ]);
+  const eqTyped = expectValue(
+    compileAssetExpression(
+      binary(
+        '==',
+        Object.freeze({ kind: 'name' as const, value: 'a', span: span() }),
+        Object.freeze({ kind: 'name' as const, value: 'b', span: span() }),
+      ),
+      strEnv,
+      'bool',
+    ),
+  );
+  const sameVal = expectValue(
+    evaluateAssetExpression(
+      eqTyped,
+      new Map([
+        ['a', { kind: 'string', type: 'string', value: 'iron' }],
+        ['b', { kind: 'string', type: 'string', value: 'iron' }],
+      ]),
+    ),
+  );
+  assert.deepEqual(sameVal, { kind: 'boolean', type: 'bool', value: true });
+  const diffVal = expectValue(
+    evaluateAssetExpression(
+      eqTyped,
+      new Map([
+        ['a', { kind: 'string', type: 'string', value: 'iron' }],
+        ['b', { kind: 'string', type: 'string', value: 'oak' }],
+      ]),
+    ),
+  );
+  assert.deepEqual(diffVal, { kind: 'boolean', type: 'bool', value: false });
 }
