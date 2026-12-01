@@ -1,17 +1,62 @@
+import * as fs from 'node:fs';
 import * as http from 'node:http';
+import * as path from 'node:path';
 import type { DevViewerState } from '@ashfox/render-core';
 import { renderDevViewerHtml } from './viewer';
+
+export interface DevAssetUpdateEvent {
+  readonly type: 'asset_updated';
+  readonly assetId: string;
+  readonly kind: DevViewerState['kind'];
+  readonly url: string;
+  readonly hash: string;
+  readonly timestamp: number;
+}
+
+export interface DevServerPayload {
+  readonly state: DevViewerState;
+  readonly distFiles: ReadonlyMap<string, Uint8Array>;
+  readonly assetUpdate?: DevAssetUpdateEvent;
+}
 
 export interface DevServerHandle {
   readonly port: number;
   readonly url: string;
-  readonly setState: (next: DevViewerState) => void;
+  readonly setState: (next: DevServerPayload) => void;
   readonly close: () => Promise<void>;
 }
+
+const CORS_HEADERS: Readonly<Record<string, string>> = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-methods': 'GET, HEAD, OPTIONS',
+  'access-control-allow-headers': 'Content-Type',
+};
+
+const MIME_BY_EXT: Readonly<Record<string, string>> = {
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
+  '.zip': 'application/zip',
+  '.ts': 'text/typescript; charset=utf-8',
+  '.cs': 'text/plain; charset=utf-8',
+  '.gd': 'text/plain; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+const mimeTypeForPath = (filePath: string): string =>
+  MIME_BY_EXT[path.extname(filePath).toLowerCase()] ?? 'application/octet-stream';
 
 const sendJson = (res: http.ServerResponse, status: number, body: unknown): void => {
   const payload = JSON.stringify(body);
   res.writeHead(status, {
+    ...CORS_HEADERS,
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
   });
@@ -35,15 +80,104 @@ const handleInspectRequest = (url: URL, state: DevViewerState, res: http.ServerR
   sendJson(res, 200, { revision: state.revision, entry: state.entry, ref: match });
 };
 
+const decodeDistRelPath = (pathname: string): string | null => {
+  const raw = pathname.slice('/dist/'.length);
+  if (!raw) return null;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+  const normalized = path.posix.normalize(decoded.replaceAll('\\', '/'));
+  if (
+    !normalized ||
+    normalized === '.' ||
+    normalized.startsWith('/') ||
+    normalized.includes('..')
+  ) {
+    return null;
+  }
+  if (normalized.includes('\0')) return null;
+  return normalized;
+};
+
+const readDiskDistFile = (distRoot: string, relPath: string): Uint8Array | null => {
+  if (!fs.existsSync(distRoot)) return null;
+  try {
+    const realRoot = fs.realpathSync(distRoot);
+    const candidate = path.resolve(realRoot, relPath);
+    if (!fs.existsSync(candidate)) return null;
+    const realTarget = fs.realpathSync(candidate);
+    if (realTarget !== realRoot && !realTarget.startsWith(`${realRoot}${path.sep}`)) return null;
+    const stat = fs.statSync(realTarget);
+    if (!stat.isFile()) return null;
+    return fs.readFileSync(realTarget);
+  } catch {
+    return null;
+  }
+};
+
+const handleDistRequest = (
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  pathname: string,
+  distFiles: ReadonlyMap<string, Uint8Array>,
+  distRoot?: string,
+): void => {
+  const relPath = decodeDistRelPath(pathname);
+  if (!relPath) {
+    sendJson(res, 404, { ok: false, message: 'Invalid dist path' });
+    return;
+  }
+  const bytes = distFiles.get(relPath) ?? (distRoot ? readDiskDistFile(distRoot, relPath) : null);
+  if (!bytes) {
+    sendJson(res, 404, { ok: false, message: `Not found: /dist/${relPath}` });
+    return;
+  }
+  res.writeHead(200, {
+    ...CORS_HEADERS,
+    'content-type': mimeTypeForPath(relPath),
+    'content-length': String(bytes.byteLength),
+    'cache-control': 'no-store',
+  });
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
+  res.end(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+};
+
+const handleLatestEventRequest = (
+  res: http.ServerResponse,
+  latestEvent: DevAssetUpdateEvent | null,
+): void => {
+  if (!latestEvent) {
+    sendJson(res, 404, { ok: false, message: 'No successful asset build yet' });
+    return;
+  }
+  sendJson(res, 200, latestEvent);
+};
+
 const createRequestHandler =
   (
     html: string,
-    getState: () => DevViewerState,
+    getSnapshot: () => {
+      readonly state: DevViewerState;
+      readonly distFiles: ReadonlyMap<string, Uint8Array>;
+      readonly latestEvent: DevAssetUpdateEvent | null;
+    },
     sseClients: Set<http.ServerResponse>,
+    distRoot?: string,
   ): http.RequestListener =>
   (req, res) => {
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, CORS_HEADERS);
+      res.end();
+      return;
+    }
     const reqUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
-    const state = getState();
+    const { state, distFiles, latestEvent } = getSnapshot();
     if (reqUrl.pathname === '/') {
       res.writeHead(200, {
         'content-type': 'text/html; charset=utf-8',
@@ -52,16 +186,15 @@ const createRequestHandler =
       res.end(html);
       return;
     }
-    if (reqUrl.pathname === '/api/state') {
-      sendJson(res, 200, state);
-      return;
-    }
-    if (reqUrl.pathname === '/api/inspect') {
-      handleInspectRequest(reqUrl, state, res);
+    if (reqUrl.pathname === '/api/state') return sendJson(res, 200, state);
+    if (reqUrl.pathname === '/api/inspect') return handleInspectRequest(reqUrl, state, res);
+    if (reqUrl.pathname === '/events/latest.json') {
+      handleLatestEventRequest(res, latestEvent);
       return;
     }
     if (reqUrl.pathname === '/events') {
       res.writeHead(200, {
+        ...CORS_HEADERS,
         'content-type': 'text/event-stream; charset=utf-8',
         'cache-control': 'no-cache',
         connection: 'keep-alive',
@@ -71,18 +204,40 @@ const createRequestHandler =
       req.on('close', () => sseClients.delete(res));
       return;
     }
-    res.writeHead(404);
+    if (reqUrl.pathname.startsWith('/dist/')) {
+      handleDistRequest(req, res, reqUrl.pathname, distFiles, distRoot);
+      return;
+    }
+    res.writeHead(404, CORS_HEADERS);
     res.end('Not found');
   };
 
+const fallbackAssetEvent = (state: DevViewerState): DevAssetUpdateEvent => ({
+  type: 'asset_updated',
+  assetId: state.entry,
+  kind: state.kind,
+  url: '/api/state',
+  hash: `rev-${state.revision}`,
+  timestamp: Date.now(),
+});
+
 export const startDevServer = async (
   requestedPort: number,
-  initialState: DevViewerState,
+  initial: DevServerPayload,
+  distRoot?: string,
 ): Promise<DevServerHandle> => {
-  let state = initialState;
+  let state = initial.state;
+  let distFiles = initial.distFiles;
+  let latestEvent: DevAssetUpdateEvent | null =
+    initial.assetUpdate ?? (initial.state.ok ? fallbackAssetEvent(initial.state) : null);
   const sseClients = new Set<http.ServerResponse>();
   const server = http.createServer(
-    createRequestHandler(renderDevViewerHtml(), () => state, sseClients),
+    createRequestHandler(
+      renderDevViewerHtml(),
+      () => ({ state, distFiles, latestEvent }),
+      sseClients,
+      distRoot,
+    ),
   );
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
@@ -97,8 +252,12 @@ export const startDevServer = async (
     port,
     url: `http://127.0.0.1:${port}`,
     setState: (next) => {
-      state = next;
-      const msg = `data: ${JSON.stringify({ kind: 'update', revision: next.revision })}\n\n`;
+      state = next.state;
+      distFiles = next.distFiles;
+      if (next.assetUpdate) latestEvent = next.assetUpdate;
+      const updateMsg = `data: ${JSON.stringify({ kind: 'update', revision: next.state.revision })}\n\n`;
+      const assetMsg = next.assetUpdate ? `data: ${JSON.stringify(next.assetUpdate)}\n\n` : '';
+      const msg = updateMsg + assetMsg;
       for (const client of sseClients) client.write(msg);
     },
     close: async () => {

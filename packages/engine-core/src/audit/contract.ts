@@ -28,12 +28,28 @@ export type AuditGateId =
   | 'anti_noise_coherence'
   | 'profile_structural_minimum';
 
+export interface AuditSuggestedFix {
+  readonly target: string;
+  readonly field: string;
+  readonly delta?: readonly [number, number, number];
+  readonly hint: string;
+}
+
+export interface AuditFinding {
+  readonly id: string;
+  readonly message: string;
+  readonly targets: readonly string[];
+  readonly fix: string;
+  readonly suggestedFix?: AuditSuggestedFix;
+}
+
 export interface AuditGateResult {
   readonly id: AuditGateId;
   readonly passed: boolean;
   readonly message: string;
   readonly targets: readonly string[];
   readonly fix: string;
+  readonly suggestedFix?: AuditSuggestedFix;
 }
 
 export interface AuditSubmetric {
@@ -61,6 +77,7 @@ export interface AuditDeduction {
   readonly summary: string;
   readonly targets: readonly string[];
   readonly fix: string;
+  readonly suggestedFix?: AuditSuggestedFix;
 }
 
 export interface AuditModelInput {

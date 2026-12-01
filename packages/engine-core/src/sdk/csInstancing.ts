@@ -85,6 +85,7 @@ export const CS_INSTANCING_METHODS: readonly string[] = [
   '',
   '        private void Update()',
   '        {',
+  '            TickHotReload(Time.unscaledDeltaTime);',
   '            foreach (var batch in _instanced.Values) batch.Render();',
   '        }',
 ];

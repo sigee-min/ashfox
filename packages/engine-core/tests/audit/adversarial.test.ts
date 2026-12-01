@@ -386,4 +386,110 @@ assert.equal(
   JSON.stringify(harpyReport.hardGates.filter((g) => !g.passed)),
 );
 
+// Rotated joint floating-part suggestedFix transforms world delta into authored coordinates
+const buildRotatedFloat = (fx: number, fy: number, fz: number): string => `ashfox 1
+model main {
+  rig contract R { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
+  surface contract Skin {
+    chart b1 box { coverage = opaque; }
+    chart b2 box { coverage = opaque; }
+    material = opaque;
+  }
+  surface s: Skin {
+    material = opaque;
+    texture t {
+      background = bg; background_alpha = 255;
+      palette { bg = #101014; tone = (#404048, #686874, #90909e); trim = (#24242a, #484854, #707080); }
+      chart b1 box { fill = tone; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart b2 box { fill = tone; pattern border { paint = trim; width = 1px; edges = all; } }
+    }
+  }
+  component Body {
+    requires rig skeleton: R;
+    requires surface skin: Skin;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        bone swung {
+          pivot = (0u, 4u, 0u);
+          rotation = (0deg, 0deg, 90deg);
+          cube main_box { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.b1; }
+          cube floating_bit { origin = (${Number(fx.toFixed(2))}u, ${Number(fy.toFixed(2))}u, ${Number(fz.toFixed(2))}u); size = (2u, 2u, 2u); surface = skin.b2; }
+        }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = S;
+  use Body as b { skeleton = R; skin = s; }
+}`;
+const rotFloatLibs = loadStdLibs();
+const evalRot = (source: string) => {
+  const cfg = workspaceConfig('main', 'main.ashfox');
+  const res = compileDirectoryWorkspace(
+    cfg,
+    [{ path: 'assets/models/main.ashfox', source }],
+    rotFloatLibs,
+  );
+  assert.equal(res.ok, true, res.ok ? '' : JSON.stringify(res.diagnostics));
+  const prod = res.products[0];
+  assert.equal(prod?.kind, 'model');
+  return evaluateAssetQuality({ model: prod.model, telemetry: prod.telemetry });
+};
+const gateById = (src: string, id: string) => evalRot(src).hardGates.find((g) => g.id === id)!;
+const rfDelta = gateById(buildRotatedFloat(6, 1, -1), 'no_disconnected_floating_parts').suggestedFix
+  ?.delta;
+assert.ok(rfDelta && Math.abs(rfDelta[0] + 4) < 0.05 && Math.abs(rfDelta[1]) < 0.05);
+const rfFixed = buildRotatedFloat(6 + rfDelta[0], 1 + rfDelta[1], -1 + rfDelta[2]);
+assert.equal(gateById(rfFixed, 'no_disconnected_floating_parts').passed, true);
+const rgDelta = gateById(buildRotatedFloat(6, 1, -1), 'ground_contact').suggestedFix?.delta;
+assert.ok(rgDelta && Math.abs(rgDelta[0] + 2) < 0.05 && Math.abs(rgDelta[1]) < 0.05);
+const shiftedMain = `(${Number((-2 + rgDelta[0]).toFixed(2))}u, ${Number(rgDelta[1].toFixed(2))}u, ${Number((-2 + rgDelta[2]).toFixed(2))}u)`;
+const shiftedRotGround = buildRotatedFloat(6 + rgDelta[0], 1 + rgDelta[1], -1 + rgDelta[2]);
+assert.equal(
+  gateById(shiftedRotGround.replace('(-2u, 0u, -2u)', shiftedMain), 'ground_contact').passed,
+  true,
+);
+const buildSelfRotGround = (ox: number, oy: number, oz: number): string =>
+  buildRotatedFloat(ox, oy, oz)
+    .replace('90deg', '0deg')
+    .replace('pivot = (0u, 4u, 0u);', 'pivot = (0u, 0u, 0u);')
+    .replace('(-2u, 0u, -2u)', '(0u, 5u, 0u)')
+    .replace('surface = skin.b2;', 'rotation = (0deg, 0deg, 45deg); surface = skin.b2;');
+const srD = gateById(buildSelfRotGround(0, 4, 0), 'ground_contact').suggestedFix?.delta;
+assert.ok(srD && Math.abs(srD[0] + 2) < 0.05 && Math.abs(srD[1] + 2) < 0.05, JSON.stringify(srD));
+assert.equal(
+  gateById(buildSelfRotGround(srD[0], 4 + srD[1], srD[2]), 'ground_contact').passed,
+  true,
+);
+
+// Rotated joint overlap suggestedFix transforms world separation delta into authored coordinates
+const buildRotatedOverlap = (sx: number, sy: number, sz: number): string =>
+  buildRotatedFloat(sx, sy, sz)
+    .replace('rotation = (0deg, 0deg, 90deg);', 'rotation = (0deg, 180deg, 0deg);')
+    .replace('pivot = (0u, 4u, 0u);', 'pivot = (0u, 0u, 0u);')
+    .replace('profile = prop;', 'profile = block;')
+    .replace('texture t {', 'texture t { density = 2; tone painterly; grain soft { seed = 707; }')
+    .replaceAll(
+      'fill = tone; pattern border { paint = trim; width = 1px; edges = all; }',
+      'fill = tone; grain = brushed; pattern gradient { from = trim; to = tone; axis = y; space = model; soft = 0.25; } pattern ao { strength = 0.25; radius = 0.5u; }',
+    )
+    .replace('size = (4u, 4u, 4u);', 'size = (8u, 8u, 8u);')
+    .replace('origin = (-2u, 0u, -2u);', 'origin = (-4u, 0u, -4u);')
+    .replace('size = (2u, 2u, 2u);', 'size = (4u, 4u, 4u);')
+    .replace('cube floating_bit', 'cube small_box');
+const ovBefore = evalRot(buildRotatedOverlap(2.5, 1, -2));
+const ovDed = ovBefore.topDeductions.find((d) => d.metricId === 'form.silhouette');
+const ovDelta = ovDed?.suggestedFix?.delta;
+assert.ok(
+  ovDelta && ovDelta[0] > 1.0 && Math.abs(ovDelta[1]) < 0.05,
+  JSON.stringify(ovBefore.topDeductions),
+);
+const ovAfter = evalRot(buildRotatedOverlap(2.5 + ovDelta[0], 1 + ovDelta[1], -2 + ovDelta[2]));
+assert.equal(
+  ovAfter.topDeductions.find((d) => d.metricId === 'form.silhouette')?.suggestedFix,
+  undefined,
+);
+
 console.log('adversarial audit gates and deterministic scoring passed');

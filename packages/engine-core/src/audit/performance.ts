@@ -1,4 +1,5 @@
 import { decodeUtf8 } from '@ashfox/internal-contracts';
+import type { AuditSuggestedFix } from './contract';
 
 export type GlbPerformanceKind = 'creature' | 'prop' | 'structure' | 'compound';
 
@@ -33,6 +34,7 @@ export interface GlbPerformanceViolation {
   readonly actual: number;
   readonly limit: number;
   readonly message: string;
+  readonly suggestedFix?: AuditSuggestedFix;
 }
 
 export interface GlbPerformanceReport {
@@ -339,6 +341,47 @@ const budgetForKind = (kind: GlbPerformanceKind, skinned: boolean): GlbPerforman
   return { kind, ...spec, maxDrawCalls };
 };
 
+const buildPerfSuggestedFix = (
+  metric: GlbPerformanceViolation['metric'],
+  actual: number,
+  limit: number,
+  kind: GlbPerformanceKind,
+): AuditSuggestedFix => {
+  if (metric === 'drawCalls') {
+    return {
+      target: kind,
+      field: 'materials',
+      hint: `Merge materials or enable shared atlas batching to reduce drawCalls from ${actual} to <= ${limit}.`,
+    };
+  }
+  if (metric === 'triangles') {
+    return {
+      target: kind,
+      field: 'geometry',
+      hint: `Reduce primitive subdivision or hidden faces to cut triangles from ${actual} to <= ${limit}.`,
+    };
+  }
+  if (metric === 'glbBytes') {
+    return {
+      target: kind,
+      field: 'textures',
+      hint: `Reduce texture resolution/palette size or enable optimized encoding to cut glbBytes from ${actual} to <= ${limit}.`,
+    };
+  }
+  if (metric === 'lod1Ratio') {
+    return {
+      target: `${kind}_LOD1`,
+      field: 'lod1',
+      hint: `Decimate LOD1 geometry so triangle ratio drops from ${actual} to <= ${limit}.`,
+    };
+  }
+  return {
+    target: `${kind}_LOD2`,
+    field: 'lod2',
+    hint: `Merge LOD2 primitives into 1 draw call (currently ${actual}, expected ${limit}).`,
+  };
+};
+
 const checkLodViolations = (
   m: GlbPerformanceMetrics,
   b: GlbPerformanceBudget,
@@ -348,11 +391,13 @@ const checkLodViolations = (
   if (m.hasLod1) {
     const ratio = m.triangles > 0 ? m.lod1Triangles / m.triangles : m.lod1Triangles > 0 ? 1 : 0;
     if (ratio > b.maxLod1Ratio) {
+      const actual = Math.round(ratio * 1000) / 1000;
       out.push({
         metric: 'lod1Ratio',
-        actual: Math.round(ratio * 1000) / 1000,
+        actual,
         limit: b.maxLod1Ratio,
         message: `LOD1 ratio ${ratio.toFixed(3)} exceeds ${b.maxLod1Ratio} for ${kind}.`,
+        suggestedFix: buildPerfSuggestedFix('lod1Ratio', actual, b.maxLod1Ratio, kind),
       });
     }
   }
@@ -362,6 +407,12 @@ const checkLodViolations = (
       actual: m.lod2DrawCalls,
       limit: b.requiredLod2DrawCalls,
       message: `LOD2 drawCalls ${m.lod2DrawCalls} must equal ${b.requiredLod2DrawCalls}.`,
+      suggestedFix: buildPerfSuggestedFix(
+        'lod2DrawCalls',
+        m.lod2DrawCalls,
+        b.requiredLod2DrawCalls,
+        kind,
+      ),
     });
   }
   return out;
@@ -387,6 +438,7 @@ export const evaluateGlbPerformance = (
       actual,
       limit,
       message: `${metric} ${actual} exceeds ${limit} for ${kind}.`,
+      suggestedFix: buildPerfSuggestedFix(metric, actual, limit, kind),
     }));
   violations.push(...checkLodViolations(m, b, kind));
   return { kind, passed: violations.length === 0, metrics: m, budget: b, violations };

@@ -383,3 +383,107 @@ assert.equal(
   true,
   `pickup_truck audit failed: score=${pickupReport.score}, top=${JSON.stringify(pickupReport.topDeductions)}`,
 );
+
+// 8. Rotated and scaled owning joint transforms seat_cavity_clearance suggestedFix delta into joint-local space
+const rotatedCabRes = compileDirectoryWorkspace(
+  workspaceConfig(),
+  [
+    {
+      path: 'assets/models/main.ashfox',
+      source: makeVehicleCase({
+        solidOnly: true,
+        cabGeometry:
+          'cube solid_cab { origin = (-9u, 8u, -11.5u); size = (18u, 11u, 15u); surface = skin.body; }',
+        doorGeometryL: flushDoorL,
+        doorGeometryR: flushDoorR,
+      }),
+    },
+  ],
+  virtualLibs,
+);
+assert.equal(rotatedCabRes.ok, true);
+const baseProduct = rotatedCabRes.products[0];
+assert.equal(baseProduct?.kind, 'model');
+const chassisKey =
+  baseProduct.telemetry?.anchors?.find((a) => a.id === 'seat_driver')?.jointId ?? 'chassis';
+const chassisNode = baseProduct.model.scene.nodes[chassisKey]!;
+assert.ok(chassisNode, `Missing seat owning joint node: ${chassisKey}`);
+const withNode = (
+  m: typeof baseProduct.model,
+  key: string,
+  patch: Partial<(typeof baseProduct.model.scene.nodes)[string]>,
+) => ({
+  ...m,
+  scene: {
+    ...m.scene,
+    nodes: { ...m.scene.nodes, [key]: { ...m.scene.nodes[key]!, ...patch } as typeof chassisNode },
+  },
+});
+const posedModel = withNode(baseProduct.model, chassisKey, {
+  transform: { ...chassisNode.transform, rotation: [0, 90, 0], scale: [2, 1, 0.5] },
+});
+const rotatedSeatBefore = evaluateAssetQuality({
+  model: posedModel,
+  telemetry: baseProduct.telemetry,
+}).hardGates.find((g) => g.id === 'seat_cavity_clearance')!;
+assert.equal(rotatedSeatBefore.passed, false);
+const delta = rotatedSeatBefore.suggestedFix?.delta;
+assert.ok(delta && Math.hypot(delta[0], delta[1], delta[2]) > 0.5);
+const shiftVec = (v: readonly [number, number, number]) =>
+  [v[0] + delta[0], v[1] + delta[1], v[2] + delta[2]] as const;
+const patchedTelemetry = {
+  ...baseProduct.telemetry!,
+  anchors: (baseProduct.telemetry?.anchors ?? []).map((a) =>
+    a.id === 'seat_driver' ? { ...a, offset: shiftVec(a.offset) } : a,
+  ),
+  rigSockets: (baseProduct.telemetry?.rigSockets ?? []).map((s) =>
+    s.id === 'driver_seat' ? { ...s, origin: shiftVec(s.origin) } : s,
+  ),
+};
+const rotatedSeatAfter = evaluateAssetQuality({
+  model: posedModel,
+  telemetry: patchedTelemetry,
+}).hardGates.find((g) => g.id === 'seat_cavity_clearance')!;
+assert.equal(rotatedSeatAfter.passed, true, JSON.stringify(rotatedSeatAfter));
+
+// 9. Rest-rotated door converts hinge flush parent_origin fix through door transform
+const doorKey = Object.keys(baseProduct.model.scene.nodes).find(
+  (k) => k === 'door_l' || k.endsWith('/door_l'),
+)!;
+const doorNode = baseProduct.model.scene.nodes[doorKey]!;
+const panelKey = Object.keys(baseProduct.model.scene.nodes).find((k) => k.endsWith('/panel_l'))!;
+const panelNode = baseProduct.model.scene.nodes[panelKey]!;
+assert.ok(panelNode.kind === 'cube' && panelNode.geometryMode === 'axis-box');
+const rotDoorModel = withNode(
+  withNode(baseProduct.model, doorKey, {
+    transform: { ...doorNode.transform, rotation: [0, 0, 90] },
+  }),
+  panelKey,
+  { bounds: { from: [-10, 12, -9.5], to: [-9, 23, 0.5] } },
+);
+const doorRotBefore = evaluateAssetQuality({
+  model: rotDoorModel,
+  telemetry: baseProduct.telemetry,
+}).hardGates.find((g) => g.id === 'door_hinge_flush')!;
+assert.equal(doorRotBefore.passed, false);
+const dDelta = doorRotBefore.suggestedFix?.delta;
+assert.ok(
+  dDelta && Math.abs(dDelta[0]) < 0.05 && Math.abs(dDelta[1] - 4) < 0.05,
+  JSON.stringify(dDelta),
+);
+const fixedDoorModel = withNode(rotDoorModel, doorKey, {
+  transform: {
+    ...doorNode.transform,
+    rotation: [0, 0, 90],
+    pivot: [
+      doorNode.transform.pivot[0] + dDelta[0],
+      doorNode.transform.pivot[1] + dDelta[1],
+      doorNode.transform.pivot[2] + dDelta[2],
+    ],
+  },
+});
+const doorRotAfter = evaluateAssetQuality({
+  model: fixedDoorModel,
+  telemetry: baseProduct.telemetry,
+}).hardGates.find((g) => g.id === 'door_hinge_flush')!;
+assert.equal(doorRotAfter.passed, true, JSON.stringify(doorRotAfter));

@@ -204,7 +204,8 @@ const testPerformanceInspectionAndBudgets = (): void => {
     'creature',
   );
   assert.equal(drawFail.passed, false);
-  assert.ok(drawFail.violations.some((v) => v.metric === 'drawCalls'));
+  const drawViolation = drawFail.violations.find((v) => v.metric === 'drawCalls');
+  assert.ok(drawViolation?.suggestedFix?.hint.includes('drawCalls'));
   const multiFail = evaluateGlbPerformance(
     buildSyntheticGlb({
       lod0Tris: 1600,
@@ -217,7 +218,10 @@ const testPerformanceInspectionAndBudgets = (): void => {
   );
   assert.equal(multiFail.passed, false);
   for (const k of ['triangles', 'glbBytes', 'lod1Ratio', 'lod2DrawCalls'] as const) {
-    assert.ok(multiFail.violations.some((v) => v.metric === k));
+    const v = multiFail.violations.find((item) => item.metric === k);
+    assert.ok(v?.suggestedFix?.target);
+    assert.ok(v?.suggestedFix?.field);
+    assert.ok(v?.suggestedFix?.hint);
   }
   const inst = buildSyntheticGlb({
     lod0Tris: 500,

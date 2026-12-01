@@ -1,6 +1,7 @@
 export {
   DEFAULT_AUDIT_THRESHOLD,
   type AuditDeduction,
+  type AuditFinding,
   type AuditGateId,
   type AuditGateResult,
   type AuditModelInput,
@@ -10,6 +11,7 @@ export {
   type AuditProfileSource,
   type AuditReport,
   type AuditSubmetric,
+  type AuditSuggestedFix,
   type QualityGrade,
 } from './contract';
 export { evaluateAssetQuality, formatDeliveryGateFailure } from './evaluate';

@@ -33,6 +33,45 @@ export const rotateVec = (q: Quat, v: Vec3): Vec3 => {
   return [v[0] + 2 * (qw * cx + sx), v[1] + 2 * (qw * cy + sy), v[2] + 2 * (qw * cz + sz)];
 };
 
+const round2Clean = (v: number): number => Math.round(v * 100) / 100 || 0;
+
+const unscaleAxis = (v: number, s: number): number => (Math.abs(s) > 1e-6 ? v / s : v);
+
+const inversePoseRaw = (worldDelta: Vec3, pose: PosedTransform | undefined): Vec3 => {
+  if (!pose) return worldDelta;
+  const unrot = rotateVec(conjugateQuat(pose.quat), worldDelta);
+  return [
+    unscaleAxis(unrot[0], pose.scale[0]),
+    unscaleAxis(unrot[1], pose.scale[1]),
+    unscaleAxis(unrot[2], pose.scale[2]),
+  ];
+};
+
+const roundVec2 = (v: Vec3): readonly [number, number, number] => [
+  round2Clean(v[0]),
+  round2Clean(v[1]),
+  round2Clean(v[2]),
+];
+
+/** Convert a world-space delta vector into a posed joint's local space (inverse rotation and scale). */
+export const inversePoseDelta = (
+  worldDelta: Vec3,
+  pose: PosedTransform | undefined,
+): readonly [number, number, number] => roundVec2(inversePoseRaw(worldDelta, pose));
+
+/** Convert a world-space delta vector into a primitive's authored local `origin` space (joint + primitive rotation). */
+export const inverseObbOriginDelta = (
+  worldDelta: Vec3,
+  obb: AuditObb,
+  parentPose: PosedTransform | undefined,
+): readonly [number, number, number] => {
+  const inParent = inversePoseRaw(worldDelta, parentPose);
+  if (!obb.primRotation || obb.primRotation.every((d) => Math.abs(d) <= 1e-6)) {
+    return roundVec2(inParent);
+  }
+  return roundVec2(rotateVec(conjugateQuat(quatFromEulerXyzDeg(obb.primRotation)), inParent));
+};
+
 const sampleComposedVec = (ch: TransformChannel | undefined, t: number, restValue: Vec3): Vec3 => {
   if (!ch || ch.keys.length === 0) return restValue;
   const sampled = sampleComposedNumericTransformChannel(ch, t, { restValue });

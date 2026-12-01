@@ -124,19 +124,22 @@ const cubeObb = (
     hasAngledRotation(cubeGeometryRotation(node)) ||
     chain.some((entry) => hasAngledRotation(entry.transform.rotation));
   const opaque = CUBE_FACE_DIRECTIONS.every((dir) => isOpaqueFace(node.faces[dir], opacityCache));
-  return buildObbFromBasisPoints(
-    node.id,
-    node.parentId,
-    mapPt([f[0], f[1], f[2]]),
-    mapPt([t[0], f[1], f[2]]),
-    mapPt([f[0], t[1], f[2]]),
-    mapPt([f[0], f[1], t[2]]),
-    angled,
-    false,
-    false,
-    opaque,
-    'cube',
-  );
+  return {
+    ...buildObbFromBasisPoints(
+      node.id,
+      node.parentId,
+      mapPt([f[0], f[1], f[2]]),
+      mapPt([t[0], f[1], f[2]]),
+      mapPt([f[0], t[1], f[2]]),
+      mapPt([f[0], f[1], t[2]]),
+      angled,
+      false,
+      false,
+      opaque,
+      'cube',
+    ),
+    primRotation: cubeGeometryRotation(node),
+  };
 };
 
 const isCutoutPlane = (

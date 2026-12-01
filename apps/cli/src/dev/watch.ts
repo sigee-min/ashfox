@@ -3,7 +3,9 @@ import * as path from 'node:path';
 import {
   BuildFailure,
   checkNodeSnapshot,
+  compileNodeBundle,
   readSnapshot,
+  type CompiledBundle,
   type NodeCheckResult,
   type Snapshot,
 } from '@ashfox/asset-build';
@@ -15,7 +17,12 @@ import {
 } from '@ashfox/engine-core';
 import type { DevDiagnostic, DevViewerState } from '@ashfox/render-core';
 import { prepare } from '../observe/prepare';
-import { startDevServer, type DevServerHandle } from './server';
+import {
+  startDevServer,
+  type DevAssetUpdateEvent,
+  type DevServerHandle,
+  type DevServerPayload,
+} from './server';
 
 const IGNORED_DIRS = new Set(['.git', 'node_modules', '.ashfox-cache', 'dist', 'build']);
 const DEBOUNCE_MS = 80;
@@ -120,16 +127,92 @@ const resolveSnapshotTarget = (
   return { target: config };
 };
 
-const buildViewerState = async (
+const mountNameForCatalogAsset = (directory: string, id: string): string => {
+  const normalized = directory.replaceAll('\\', '/').replace(/^\/+|\/+$/g, '');
+  if (normalized === 'dist') return id;
+  if (normalized.startsWith('dist/')) return normalized.slice('dist/'.length);
+  return id;
+};
+
+const addAssetDistFiles = (
+  asset: CompiledBundle['catalog']['assets'][number],
+  artifactMap: ReadonlyMap<string, Uint8Array>,
+  files: Map<string, Uint8Array>,
+): { readonly packUrl?: string; readonly exportUrl?: string } => {
+  const mount = mountNameForCatalogAsset(asset.directory, asset.id);
+  const prefix = `assets/${asset.id}/`;
+  let packUrl: string | undefined;
+  let exportUrl: string | undefined;
+  for (const file of asset.files) {
+    const bytes = artifactMap.get(file.path);
+    if (!bytes) continue;
+    const rel = file.path.startsWith(prefix) ? file.path.slice(prefix.length) : file.path;
+    files.set(`${mount}/${rel}`, bytes);
+    if (rel.startsWith('game-assets/')) {
+      const shortRel = rel.slice('game-assets/'.length);
+      files.set(`${mount}/${shortRel}`, bytes);
+      if (shortRel === 'assets.json' && !packUrl) packUrl = `/dist/${mount}/${shortRel}`;
+    } else if (!exportUrl && asset.kind !== 'pack') {
+      exportUrl = `/dist/${mount}/${rel}`;
+    }
+  }
+  return { ...(packUrl ? { packUrl } : {}), ...(exportUrl ? { exportUrl } : {}) };
+};
+
+const collectDistFiles = (
+  bundle: CompiledBundle,
+): {
+  readonly files: ReadonlyMap<string, Uint8Array>;
+  readonly preferredUrl?: string;
+} => {
+  const files = new Map<string, Uint8Array>();
+  const artifactMap = new Map(bundle.artifacts.map((a) => [a.path, a.bytes]));
+  let packUrl: string | undefined;
+  let firstExportUrl: string | undefined;
+  for (const asset of bundle.catalog.assets) {
+    const urls = addAssetDistFiles(asset, artifactMap, files);
+    if (!packUrl && urls.packUrl) packUrl = urls.packUrl;
+    if (!firstExportUrl && urls.exportUrl) firstExportUrl = urls.exportUrl;
+  }
+  const catalogBytes = artifactMap.get('catalog.json');
+  if (catalogBytes) files.set('catalog.json', catalogBytes);
+  for (const binding of bundle.bindings ?? []) {
+    files.set(`bindings/${binding.fileName}`, Buffer.from(binding.content, 'utf8'));
+  }
+  for (const sdkFile of bundle.sdk ?? []) {
+    files.set(`sdk/${sdkFile.fileName}`, Buffer.from(sdkFile.content, 'utf8'));
+  }
+  const preferredUrl = packUrl ?? firstExportUrl;
+  return { files, ...(preferredUrl ? { preferredUrl } : {}) };
+};
+
+const buildDistOrError = async (
+  snapshot: Snapshot,
+  signal: AbortSignal,
+): Promise<
+  | {
+      readonly ok: true;
+      readonly files: ReadonlyMap<string, Uint8Array>;
+      readonly preferredUrl?: string;
+    }
+  | { readonly ok: false; readonly diagnostics: readonly DevDiagnostic[] }
+> => {
+  try {
+    const bundle = await compileNodeBundle(snapshot, 'ashfox-dev', signal);
+    return { ok: true, ...collectDistFiles(bundle) };
+  } catch (error) {
+    return { ok: false, diagnostics: toViewerDiagnostics(error) };
+  }
+};
+
+const toViewerState = (
   input: string,
+  snapshot: Snapshot,
+  checked: NodeCheckResult,
+  prepared: ReturnType<typeof prepare>,
   revision: number,
   prevScore: number | null,
-  signal: AbortSignal,
-): Promise<DevViewerState> => {
-  const { target, selectedFile } = resolveSnapshotTarget(input);
-  const snapshot: Snapshot = readSnapshot(target);
-  const checked = await checkNodeSnapshot(snapshot, signal);
-  const prepared = prepare(snapshot, selectedFile);
+): DevViewerState => {
   const auditScore = computeAuditScore(prepared, checked);
   const auditDelta =
     auditScore !== null && prevScore !== null ? Number((auditScore - prevScore).toFixed(2)) : null;
@@ -176,6 +259,37 @@ const buildViewerState = async (
   return base;
 };
 
+const buildViewerPayload = async (
+  input: string,
+  revision: number,
+  prevScore: number | null,
+  prevDistFiles: ReadonlyMap<string, Uint8Array>,
+  signal: AbortSignal,
+): Promise<DevServerPayload> => {
+  const { target, selectedFile } = resolveSnapshotTarget(input);
+  const snapshot: Snapshot = readSnapshot(target);
+  const checked = await checkNodeSnapshot(snapshot, signal);
+  const prepared = prepare(snapshot, selectedFile);
+  const baseState = toViewerState(input, snapshot, checked, prepared, revision, prevScore);
+  const dist = await buildDistOrError(snapshot, signal);
+  if (!dist.ok) {
+    printTerminalDiagnostics(dist.diagnostics);
+    return {
+      state: { ...baseState, ok: false, diagnostics: dist.diagnostics },
+      distFiles: prevDistFiles,
+    };
+  }
+  const assetUpdate: DevAssetUpdateEvent = {
+    type: 'asset_updated',
+    assetId: baseState.entry,
+    kind: baseState.kind,
+    url: dist.preferredUrl ?? '/api/state',
+    hash: checked.sourceHash,
+    timestamp: Date.now(),
+  };
+  return { state: baseState, distFiles: dist.files, assetUpdate };
+};
+
 const collectWatchDirs = (rootDir: string): string[] => {
   const dirs = [rootDir];
   const stack = [rootDir];
@@ -207,35 +321,51 @@ const createStateEvaluator = (resolvedInput: string, signal: AbortSignal) => {
   let revision = 0;
   let lastScore: number | null = null;
   let lastGood: DevViewerState | null = null;
-  return async (): Promise<DevViewerState> => {
+  let lastDistFiles: ReadonlyMap<string, Uint8Array> = new Map();
+  return async (): Promise<DevServerPayload> => {
     revision += 1;
     const started = Date.now();
     try {
-      const state = await buildViewerState(resolvedInput, revision, lastScore, signal);
-      lastGood = state;
-      lastScore = state.auditScore;
-      const scoreText =
-        state.auditScore !== null
-          ? `audit ${state.auditScore}${formatDeltaLabel(state.auditDelta)}`
-          : 'ok';
-      process.stdout.write(
-        `[ashfox dev] ${state.entry} (${state.kind}) · ${scoreText} · ${Date.now() - started}ms\n`,
+      const payload = await buildViewerPayload(
+        resolvedInput,
+        revision,
+        lastScore,
+        lastDistFiles,
+        signal,
       );
-      return state;
+      lastDistFiles = payload.distFiles;
+      if (payload.state.ok) {
+        lastGood = payload.state;
+        lastScore = payload.state.auditScore;
+        const scoreText =
+          payload.state.auditScore !== null
+            ? `audit ${payload.state.auditScore}${formatDeltaLabel(payload.state.auditDelta)}`
+            : 'ok';
+        process.stdout.write(
+          `[ashfox dev] ${payload.state.entry} (${payload.state.kind}) · ${scoreText} · ${Date.now() - started}ms\n`,
+        );
+      } else {
+        process.stdout.write(
+          `[ashfox dev] ${payload.state.entry} (${payload.state.kind}) · bundle failed · ${Date.now() - started}ms\n`,
+        );
+      }
+      return payload;
     } catch (error) {
       const diagnostics = toViewerDiagnostics(error);
       printTerminalDiagnostics(diagnostics);
-      if (lastGood) return { ...lastGood, revision, ok: false, diagnostics };
-      return {
-        revision,
-        ok: false,
-        kind: 'error',
-        entry: path.basename(resolvedInput),
-        auditScore: null,
-        auditDelta: null,
-        diagnostics,
-        inspectRefs: [],
-      };
+      const state: DevViewerState = lastGood
+        ? { ...lastGood, revision, ok: false, diagnostics }
+        : {
+            revision,
+            ok: false,
+            kind: 'error',
+            entry: path.basename(resolvedInput),
+            auditScore: null,
+            auditDelta: null,
+            diagnostics,
+            inspectRefs: [],
+          };
+      return { state, distFiles: lastDistFiles };
     }
   };
 };
@@ -338,8 +468,12 @@ export const startDevSession = async (
     throw new BuildFailure('dev.input', `Input path not found: ${input}`, 2);
   }
   const evaluate = createStateEvaluator(resolvedInput, signal);
-  const server: DevServerHandle = await startDevServer(port, await evaluate());
   const watchRoot = resolveWatchRoot(resolvedInput);
+  const server: DevServerHandle = await startDevServer(
+    port,
+    await evaluate(),
+    path.join(watchRoot, 'dist'),
+  );
   const stopWatching = attachDirectoryWatchers(watchRoot, signal, async () =>
     server.setState(await evaluate()),
   );

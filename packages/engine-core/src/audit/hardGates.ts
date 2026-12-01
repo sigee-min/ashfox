@@ -5,10 +5,16 @@ import type { AuditGateResult } from './contract';
 import type { CraftFloorReport } from './craftFloor';
 import type { AuditSceneGeometry } from './geometry';
 import type { AuditRasterStats } from './rasterStats';
-import { findOverhangingExpressionPlanes } from './anatomy';
+import { findOverhangingExpressionDetails } from './anatomy';
 import { evaluateJointIntegrityGate } from './jointIntegrity';
 import { findBuriedCubes, findFloatingComponents } from './silhouette';
 import { evaluateFpsRigGates } from './fpsRig';
+import { poseBonesAt, type PosedTransform } from './poseObb';
+import {
+  buildBuriedSuggestedFix,
+  buildFloatingSuggestedFix,
+  buildGroundSuggestedFix,
+} from './spatialFixes';
 import { evaluateVehicleCabinGates } from './vehicleCabin';
 import { evaluateHandheldGripGate } from './weaponGrip';
 
@@ -152,17 +158,24 @@ const structuralGate = (
       message: `${craftFail.id}: ${craftFail.summary}`,
       targets: craftFail.targets,
       fix: craftFail.fix,
+      suggestedFix: {
+        target: craftFail.targets[0] ?? profile,
+        field: 'geometry',
+        hint: craftFail.fix,
+      },
     };
   }
+  const fix =
+    profile === 'creature'
+      ? 'Add hierarchical body/head/limb bones and >= 6 articulated visible parts.'
+      : 'Add secondary structural parts to meet the profile minimum.';
   return {
     id: 'profile_structural_minimum',
     passed: minOk,
     message: minOk ? `Meets structural minimum for ${profile} (${parts} parts).` : minMsg,
     targets: [],
-    fix:
-      profile === 'creature'
-        ? 'Add hierarchical body/head/limb bones and >= 6 articulated visible parts.'
-        : 'Add secondary structural parts to meet the profile minimum.',
+    fix,
+    ...(minOk ? {} : { suggestedFix: { target: profile, field: 'geometry', hint: fix } }),
   };
 };
 
@@ -174,6 +187,7 @@ const preGrainGate = (
 ): AuditGateResult => {
   if (!telemetryAvailable) {
     const ok = raster.lumRange >= 0.06;
+    const fix = 'Author palette roles, gradients, borders, or AO patterns before grain/tone.';
     return {
       id: 'pre_grain_authored_floor',
       passed: ok,
@@ -181,7 +195,8 @@ const preGrainGate = (
         ? 'Authored surface tonal floor satisfied (telemetry unavailable; checked raster spread).'
         : `Pre-grain telemetry unavailable and surface luminance range (${raster.lumRange.toFixed(3)}) is near flat.`,
       targets: [],
-      fix: 'Author palette roles, gradients, borders, or AO patterns before grain/tone.',
+      fix,
+      ...(ok ? {} : { suggestedFix: { target: 'texture', field: 'palette', hint: fix } }),
     };
   }
   const ok = telemetry.globalDeltaRatio >= 0.05 && telemetry.maxDistinctRoles >= 2;
@@ -195,8 +210,15 @@ const preGrainGate = (
       message: `${pbrFail.id}: ${pbrFail.summary}`,
       targets: pbrFail.targets,
       fix: pbrFail.fix,
+      suggestedFix: {
+        target: pbrFail.targets[0] ?? 'surface',
+        field: 'pbr',
+        hint: pbrFail.fix,
+      },
     };
   }
+  const fix =
+    'Add multi-role patterns (gradient, border, stripe, ao) or stamps on charts before grain.';
   return {
     id: 'pre_grain_authored_floor',
     passed: ok,
@@ -204,48 +226,91 @@ const preGrainGate = (
       ? `Pre-grain authored delta ${(telemetry.globalDeltaRatio * 100).toFixed(1)}% across ${telemetry.maxDistinctRoles}+ palette roles.`
       : `Bare fill detected: only ${(telemetry.globalDeltaRatio * 100).toFixed(1)}% pre-grain authored delta (min 5%) and max ${telemetry.maxDistinctRoles} roles/chart.`,
     targets: ok ? [] : telemetry.bareChartIds,
-    fix: 'Add multi-role patterns (gradient, border, stripe, ao) or stamps on charts before grain.',
+    fix,
+    ...(ok
+      ? {}
+      : {
+          suggestedFix: {
+            target: telemetry.bareChartIds[0] ?? 'texture',
+            field: 'pattern',
+            hint: fix,
+          },
+        }),
   };
 };
 
-const expressionOverhangGate = (scene: AuditSceneGeometry): AuditGateResult => {
-  const overhanging = findOverhangingExpressionPlanes(scene, 0.5);
+const expressionOverhangGate = (
+  scene: AuditSceneGeometry,
+  restWorld: ReadonlyMap<string, PosedTransform>,
+): AuditGateResult => {
+  const details = findOverhangingExpressionDetails(scene, 0.5, restWorld);
+  const firstFix = details[0]?.suggestedFix;
   return {
     id: 'no_overhanging_expression_slots',
-    passed: overhanging.length === 0,
+    passed: details.length === 0,
     message:
-      overhanging.length === 0
+      details.length === 0
         ? 'All active expression_slot planes project cleanly onto owning solid geometry.'
-        : `${overhanging.length} active expression_slot plane(s) overhang owning solid bounds by > 0.5u.`,
-    targets: overhanging.slice(0, 6),
+        : `${details.length} active expression_slot plane(s) overhang owning solid bounds by > 0.5u.`,
+    targets: details.slice(0, 6).map((d) => d.nodeId),
     fix: 'Align expression_slot origin/size/u_axis with bone_world_origin + skull_origin so all 4 corners lie within 0.5u of the skull.',
+    ...(firstFix ? { suggestedFix: firstFix } : {}),
   };
 };
 
-const spatialGates = (scene: AuditSceneGeometry): readonly AuditGateResult[] => {
+const visibleGeometryGate = (scene: AuditSceneGeometry, hasVisible: boolean): AuditGateResult => ({
+  id: 'visible_geometry',
+  passed: hasVisible,
+  message: hasVisible
+    ? `${scene.obbs.length} visible primitives with ${scene.enabledFaces.length} enabled faces.`
+    : 'Model has no visible cubes or planes with enabled faces.',
+  targets: [],
+  fix: 'Add at least one visible cube or plane component.',
+  ...(hasVisible
+    ? {}
+    : {
+        suggestedFix: {
+          target: 'geometry',
+          field: 'cubes',
+          hint: 'Add at least one visible cube or plane component with enabled faces.',
+        },
+      }),
+});
+
+const groundContactGate = (
+  scene: AuditSceneGeometry,
+  grounded: boolean,
+  restWorld: ReadonlyMap<string, PosedTransform>,
+): AuditGateResult => {
+  const fix = 'Align lowest feet/base geometry to Y = 0.';
+  const failure = grounded ? null : buildGroundSuggestedFix(scene, restWorld);
+  return {
+    id: 'ground_contact',
+    passed: grounded,
+    message: grounded
+      ? `Grounded at minY = ${scene.worldMin[1].toFixed(2)}.`
+      : `Model rests at minY = ${scene.worldMin[1].toFixed(2)} (expected -0.5..1.0).`,
+    targets: failure ? failure.targets : [],
+    fix,
+    ...(failure ? { suggestedFix: failure.suggestedFix } : {}),
+  };
+};
+
+const spatialGates = (
+  scene: AuditSceneGeometry,
+  restWorld: ReadonlyMap<string, PosedTransform>,
+): readonly AuditGateResult[] => {
   const floating = findFloatingComponents(scene.obbs, 0.15);
   const buried = findBuriedCubes(scene.obbs);
   const hasVisible = scene.obbs.length >= 1 && scene.enabledFaces.length > 0;
   const grounded = hasVisible && scene.worldMin[1] >= -0.5 && scene.worldMin[1] <= 1.0;
+  const floatFix =
+    floating.length > 0 ? buildFloatingSuggestedFix(scene.obbs, floating, restWorld) : undefined;
+  const buriedFix =
+    buried.length > 0 ? buildBuriedSuggestedFix(scene.obbs, buried, restWorld) : undefined;
   return [
-    {
-      id: 'visible_geometry',
-      passed: hasVisible,
-      message: hasVisible
-        ? `${scene.obbs.length} visible primitives with ${scene.enabledFaces.length} enabled faces.`
-        : 'Model has no visible cubes or planes with enabled faces.',
-      targets: [],
-      fix: 'Add at least one visible cube or plane component.',
-    },
-    {
-      id: 'ground_contact',
-      passed: grounded,
-      message: grounded
-        ? `Grounded at minY = ${scene.worldMin[1].toFixed(2)}.`
-        : `Model rests at minY = ${scene.worldMin[1].toFixed(2)} (expected -0.5..1.0).`,
-      targets: [],
-      fix: 'Align lowest feet/base geometry to Y = 0.',
-    },
+    visibleGeometryGate(scene, hasVisible),
+    groundContactGate(scene, grounded, restWorld),
     {
       id: 'no_disconnected_floating_parts',
       passed: floating.length === 0,
@@ -255,6 +320,7 @@ const spatialGates = (scene: AuditSceneGeometry): readonly AuditGateResult[] => 
           : `${floating.length} floating part(s) detached by > 0.15u from main body.`,
       targets: floating.slice(0, 6),
       fix: 'Attach or socket-connect detached parts to the parent volume.',
+      ...(floatFix ? { suggestedFix: floatFix } : {}),
     },
     {
       id: 'no_buried_hidden_cubes',
@@ -265,8 +331,9 @@ const spatialGates = (scene: AuditSceneGeometry): readonly AuditGateResult[] => 
           : `${buried.length} cube(s) completely buried inside opaque geometry.`,
       targets: buried.slice(0, 6),
       fix: 'Remove or expose inner cubes completely hidden inside larger opaque cubes.',
+      ...(buriedFix ? { suggestedFix: buriedFix } : {}),
     },
-    expressionOverhangGate(scene),
+    expressionOverhangGate(scene, restWorld),
   ];
 };
 
@@ -281,8 +348,9 @@ export const evaluateHardGates = (
   rawTelemetry?: AssetAuthoringTelemetry,
 ): readonly AuditGateResult[] => {
   const cleanNoise = raster.isolatedNoiseRate <= 0.2 && raster.checkerRate <= 0.18;
+  const restWorld = model ? poseBonesAt(model.scene.nodes, new Map(), 0) : new Map();
   return [
-    ...spatialGates(scene),
+    ...spatialGates(scene, restWorld),
     evaluateHandheldGripGate(model, scene, rawTelemetry),
     ...evaluateFpsRigGates(model, scene),
     ...evaluateVehicleCabinGates(model, scene, rawTelemetry),
@@ -295,6 +363,15 @@ export const evaluateHardGates = (
         : `${raster.missingFaceTargets.length} enabled face(s) lack valid texture coverage.`,
       targets: raster.missingFaceTargets,
       fix: 'Bind every enabled face to a surface texture with non-empty UV coordinates.',
+      ...(raster.allFacesCovered
+        ? {}
+        : {
+            suggestedFix: {
+              target: raster.missingFaceTargets[0] ?? 'surface',
+              field: 'surface',
+              hint: `Bind "${raster.missingFaceTargets[0] ?? 'missing face'}" to a surface chart with valid UV coverage.`,
+            },
+          }),
     },
     preGrainGate(telemetry, telemetryAvailable, raster, craft),
     {
@@ -305,6 +382,15 @@ export const evaluateHardGates = (
         : `Excessive 1px noise or checkerboard (${(raster.isolatedNoiseRate * 100).toFixed(1)}% / ${(raster.checkerRate * 100).toFixed(1)}%).`,
       targets: cleanNoise ? [] : raster.noisyTextureIds,
       fix: 'Replace confetti noise and 1px checker dithering with cohesive organic gradients and clustered textures.',
+      ...(cleanNoise
+        ? {}
+        : {
+            suggestedFix: {
+              target: raster.noisyTextureIds[0] ?? 'texture',
+              field: 'grain',
+              hint: `Replace high-frequency noise on "${raster.noisyTextureIds[0] ?? 'texture'}" with cohesive gradients or clustered patterns.`,
+            },
+          }),
     },
     structuralGate(profile, scene, craft),
   ];

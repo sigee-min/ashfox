@@ -1,14 +1,17 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { dot3 } from '../math/vec3';
 import type { CompiledModel } from '../model/compiled';
+import type { Vec3 } from '../model/identity';
 import type { BoneNode, SceneNode } from '../model/scene';
 import type { AssetAuthoringTelemetry } from '../model/telemetry';
-import { boneIsOrDescendsFrom, pointDistanceToObb } from './anatomy';
-import type { AuditGateResult } from './contract';
+import { boneIsOrDescendsFrom, closestPointOnObb, pointDistanceToObb } from './anatomy';
+import { round2, type AuditGateResult, type AuditSuggestedFix } from './contract';
 import type { AuditObb, AuditSceneGeometry } from './geometry';
 import {
   buildChannelLookup,
   collectClipSampleTimes,
+  inverseObbOriginDelta,
+  inversePoseDelta,
   poseBonesAt,
   rotateVec,
   transformObb,
@@ -91,43 +94,149 @@ const resolveHandOwnerId = (
   return null;
 };
 
+interface GripIssue {
+  readonly message: string;
+  readonly suggestedFix: AuditSuggestedFix;
+}
+
+const closestSolid = (
+  point: Vec3,
+  solids: readonly AuditObb[],
+): { readonly obb: AuditObb; readonly dist: number } => {
+  let best = solids[0]!;
+  let minDist = pointDistanceToObb(point, best);
+  for (let i = 1; i < solids.length; i += 1) {
+    const d = pointDistanceToObb(point, solids[i]!);
+    if (d < minDist) {
+      minDist = d;
+      best = solids[i]!;
+    }
+  }
+  return { obb: best, dist: minDist };
+};
+
+const deltaTowardObb = (point: Vec3, obb: AuditObb): readonly [number, number, number] => {
+  const near = closestPointOnObb(point, obb);
+  return [round2(near[0] - point[0]), round2(near[1] - point[1]), round2(near[2] - point[2])];
+};
+
+const obbExtentAlong = (obb: AuditObb, ax: Vec3): number =>
+  obb.half[0] * Math.abs(obb.ax[0] * ax[0] + obb.ax[1] * ax[1] + obb.ax[2] * ax[2]) +
+  obb.half[1] * Math.abs(obb.ay[0] * ax[0] + obb.ay[1] * ax[1] + obb.ay[2] * ax[2]) +
+  obb.half[2] * Math.abs(obb.az[0] * ax[0] + obb.az[1] * ax[1] + obb.az[2] * ax[2]);
+
+const weaponSeparationDelta = (
+  w: AuditObb,
+  b: AuditObb,
+  depth: number,
+): readonly [number, number, number] => {
+  const dx = w.center[0] - b.center[0];
+  const dy = w.center[1] - b.center[1];
+  const dz = w.center[2] - b.center[2];
+  const axes: readonly Vec3[] = [w.ax, w.ay, w.az, b.ax, b.ay, b.az];
+  let bestAxis: Vec3 = [1, 0, 0];
+  let bestOverlap = Infinity;
+  for (const ax of axes) {
+    const overlap =
+      obbExtentAlong(w, ax) +
+      obbExtentAlong(b, ax) -
+      Math.abs(dx * ax[0] + dy * ax[1] + dz * ax[2]);
+    if (overlap > 0 && overlap < bestOverlap) {
+      bestOverlap = overlap;
+      bestAxis = ax;
+    }
+  }
+  const sign = dx * bestAxis[0] + dy * bestAxis[1] + dz * bestAxis[2] >= 0 ? 1 : -1;
+  const step = Number.isFinite(bestOverlap) ? bestOverlap : depth;
+  return [
+    round2(bestAxis[0] * sign * step),
+    round2(bestAxis[1] * sign * step),
+    round2(bestAxis[2] * sign * step),
+  ];
+};
+
+const checkSocketHandTouch = (
+  bone: BoneNode,
+  socketPos: Vec3,
+  nodes: Readonly<Record<string, SceneNode>>,
+  solids: readonly AuditObb[],
+  restWorld: ReadonlyMap<string, PosedTransform>,
+): GripIssue | null => {
+  const handOwner = resolveHandOwnerId(bone, nodes, solids);
+  if (handOwner === null) return null;
+  const handSolids = solids.filter((s) => s.parentId === handOwner);
+  const handHit = handSolids.length > 0 ? closestSolid(socketPos, handSolids) : null;
+  if (!handHit || handHit.dist <= 0.75) return null;
+  const delta = inversePoseDelta(
+    deltaTowardObb(socketPos, handHit.obb),
+    bone.parentId ? restWorld.get(bone.parentId) : undefined,
+  );
+  return {
+    message: `${bone.id}: socket origin is ${handHit.dist.toFixed(2)}u from hand solid "${handOwner}" (max 0.75u).`,
+    suggestedFix: {
+      target: bone.id,
+      field: 'frame.origin',
+      delta,
+      hint: `Move socket "${bone.id}" frame.origin by (${delta[0]}u, ${delta[1]}u, ${delta[2]}u) toward hand "${handOwner}".`,
+    },
+  };
+};
+
+const checkSocketDorsalAlign = (
+  bone: BoneNode,
+  restWorld: ReadonlyMap<string, PosedTransform>,
+): GripIssue | null => {
+  const childPose = restWorld.get(bone.id);
+  const parentPose = bone.parentId ? restWorld.get(bone.parentId) : undefined;
+  if (!childPose || !parentPose) return null;
+  const upAlign = dot3(rotateVec(childPose.quat, [0, 1, 0]), rotateVec(parentPose.quat, [0, 1, 0]));
+  if (upAlign >= 0.5) return null;
+  return {
+    message: `${bone.id}: handheld socket dorsal +Y is rolled sideways relative to hand (${upAlign.toFixed(2)} < 0.50).`,
+    suggestedFix: {
+      target: bone.id,
+      field: 'frame.y',
+      delta: [0, 1, 0],
+      hint: `Align socket "${bone.id}" frame.y with parent hand +Y (currently dot=${upAlign.toFixed(2)} < 0.50).`,
+    },
+  };
+};
+
 const checkHandleAndHandAlignment = (
   socket: HandheldSocket,
   nodes: Readonly<Record<string, SceneNode>>,
   solids: readonly AuditObb[],
   boneParents: ReadonlyMap<string, string | null> | undefined,
   restWorld: ReadonlyMap<string, PosedTransform>,
-): string | null => {
+): GripIssue | null => {
   const { bone } = socket;
   const weaponSolids = solids.filter((s) => boneIsOrDescendsFrom(s.parentId, bone.id, boneParents));
   if (weaponSolids.length === 0) return null;
   const socketPos = restWorld.get(bone.id)?.pos ?? bone.transform.pivot;
   const handleSolids = weaponSolids.filter((s) => HANDLE_PART_RE.test(s.nodeId));
-  const targetSolids = handleSolids.length > 0 ? handleSolids : weaponSolids;
-  const minHandleDist = Math.min(...targetSolids.map((s) => pointDistanceToObb(socketPos, s)));
-  if (minHandleDist > 0.35) {
-    return `${bone.id}: grip origin is ${minHandleDist.toFixed(2)}u from handle solid (max 0.35u).`;
-  }
-  const handOwner = resolveHandOwnerId(bone, nodes, solids);
-  if (handOwner !== null) {
-    const handSolids = solids.filter((s) => s.parentId === handOwner);
-    const minHandDist = Math.min(...handSolids.map((s) => pointDistanceToObb(socketPos, s)));
-    if (minHandDist > 0.75) {
-      return `${bone.id}: socket origin is ${minHandDist.toFixed(2)}u from hand solid "${handOwner}" (max 0.75u).`;
-    }
-  }
-  const childPose = restWorld.get(bone.id);
-  const parentPose = bone.parentId ? restWorld.get(bone.parentId) : undefined;
-  if (childPose && parentPose) {
-    const upAlign = dot3(
-      rotateVec(childPose.quat, [0, 1, 0]),
-      rotateVec(parentPose.quat, [0, 1, 0]),
+  const handleHit = closestSolid(socketPos, handleSolids.length > 0 ? handleSolids : weaponSolids);
+  if (handleHit.dist > 0.35) {
+    const worldToward = deltaTowardObb(socketPos, handleHit.obb);
+    const ownerPose = restWorld.get(handleHit.obb.parentId ?? bone.id);
+    const delta = inverseObbOriginDelta(
+      [-worldToward[0], -worldToward[1], -worldToward[2]],
+      handleHit.obb,
+      ownerPose,
     );
-    if (upAlign < 0.5) {
-      return `${bone.id}: handheld socket dorsal +Y is rolled sideways relative to hand (${upAlign.toFixed(2)} < 0.50).`;
-    }
+    return {
+      message: `${bone.id}: grip origin is ${handleHit.dist.toFixed(2)}u from handle solid (max 0.35u).`,
+      suggestedFix: {
+        target: handleHit.obb.nodeId,
+        field: 'origin',
+        delta,
+        hint: `Shift handle "${handleHit.obb.nodeId}" origin by (${delta[0]}u, ${delta[1]}u, ${delta[2]}u) onto socket "${bone.id}".`,
+      },
+    };
   }
-  return null;
+  return (
+    checkSocketHandTouch(bone, socketPos, nodes, solids, restWorld) ??
+    checkSocketDorsalAlign(bone, restWorld)
+  );
 };
 
 const isCoreBodySolid = (
@@ -155,14 +264,28 @@ const worstPoseClearanceViolation = (
   restWorld: ReadonlyMap<string, PosedTransform>,
   posedWorld: ReadonlyMap<string, PosedTransform>,
   maxAllowed: number,
-): string | null => {
+): GripIssue | null => {
   const posedBody = bodyObbs.map((b) => transformObb(b, restWorld, posedWorld));
   for (const w of weaponObbs) {
     const pw = transformObb(w, restWorld, posedWorld);
     for (const b of posedBody) {
       const depth = obbPenetrationDepth(pw, b);
       if (depth > maxAllowed) {
-        return `${w.nodeId} pierces ${b.nodeId} by ${depth.toFixed(2)}u at ${label} (max ${maxAllowed.toFixed(2)}u).`;
+        const worldDelta = weaponSeparationDelta(pw, b, depth);
+        const delta = inverseObbOriginDelta(
+          worldDelta,
+          w,
+          w.parentId ? posedWorld.get(w.parentId) : undefined,
+        );
+        return {
+          message: `${w.nodeId} pierces ${b.nodeId} by ${depth.toFixed(2)}u at ${label} (max ${maxAllowed.toFixed(2)}u).`,
+          suggestedFix: {
+            target: w.nodeId,
+            field: 'origin',
+            delta,
+            hint: `Shift "${w.nodeId}" by (${delta[0]}u, ${delta[1]}u, ${delta[2]}u) to clear "${b.nodeId}" at ${label}.`,
+          },
+        };
       }
     }
   }
@@ -175,7 +298,7 @@ const checkWeaponBodyClearance = (
   solids: readonly AuditObb[],
   boneParents: ReadonlyMap<string, string | null> | undefined,
   restWorld: ReadonlyMap<string, PosedTransform>,
-): string | null => {
+): GripIssue | null => {
   const weaponRootIds = new Set(sockets.map((s) => s.bone.id));
   const weaponObbs = solids.filter((s) =>
     [...weaponRootIds].some((id) => boneIsOrDescendsFrom(s.parentId, id, boneParents)),
@@ -236,7 +359,7 @@ export const evaluateHandheldGripGate = (
   }
   const solids = scene.obbs.filter((o) => !o.isPlane);
   const restWorld = poseBonesAt(model.scene.nodes, new Map(), 0);
-  const issues: string[] = [];
+  const issues: GripIssue[] = [];
   for (const socket of sockets) {
     const alignIssue = checkHandleAndHandAlignment(
       socket,
@@ -261,8 +384,9 @@ export const evaluateHandheldGripGate = (
     passed,
     message: passed
       ? `${sockets.length} handheld socket(s) align with handle geometry and clear core body.`
-      : issues[0]!,
-    targets: issues.slice(0, 6),
+      : issues[0]!.message,
+    targets: issues.slice(0, 6).map((i) => i.message),
     fix: 'Center handheld weapon grip at (0u,0u,0u) with -Z forward and +Y up, align hand socket to palm center, and keep weapon clear of torso/head in rest and motion.',
+    ...(passed ? {} : { suggestedFix: issues[0]!.suggestedFix }),
   };
 };

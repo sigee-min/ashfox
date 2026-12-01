@@ -249,5 +249,48 @@ assert.equal(simLod(5).updates, 60);
 assert.equal(simLod(25).updates, 30);
 assert.equal(simLod(60).updates, 15);
 assert.equal(simLod(90).updates, 0);
-assert.ok(Math.abs(simLod(60).totalStep - 57 / 60) < 1e-9);
+assert.equal(simLod(60).totalStep - 57 / 60 < 1e-9, true);
 assert.ok(Math.abs(simLod(90).cueDt - 1) < 1e-9);
+
+// 10. 3-engine hot-reload (C# EnableHotReload/DisableHotReload/Dispose & GDScript enable_hot_reload/disable_hot_reload/dispose).
+assert.match(csRuntime, /public sealed class AshfoxAssetUpdateEvent/);
+assert.match(csRuntime, /public event Action<AshfoxAssetUpdateEvent> OnAssetUpdated;/);
+const csEnableHr = bodyOf(csRuntime, 'public void EnableHotReload(');
+assert.match(csEnableHr, /DisableHotReload\(\);/);
+assert.match(csEnableHr, /StartSseStream\(\);/);
+assert.match(csEnableHr, /RequestLatestEvent\(\);/);
+const csDisableHr = bodyOf(csRuntime, 'public void DisableHotReload(');
+assert.match(csDisableHr, /_sseRequest\.Abort\(\); _sseRequest\.Dispose\(\);/);
+assert.match(csDisableHr, /_latestRequest\.Abort\(\); _latestRequest\.Dispose\(\);/);
+const csDispose = bodyOf(csRuntime, 'public void Dispose(');
+assert.match(csDispose, /DisableHotReload\(\);/);
+assert.match(csDispose, /Destroy\(actor\.gameObject\)/);
+assert.match(csDispose, /OnAssetUpdated = null;/);
+assert.match(
+  bodyOf(csRuntime, 'private void Update('),
+  /TickHotReload\(Time\.unscaledDeltaTime\);/,
+);
+assert.match(
+  bodyOf(csRuntime, 'public bool ProcessHotReloadPayload('),
+  /ev\.kind == "ready".*RequestLatestEvent\(\)/,
+);
+
+assert.match(gdRuntime, /signal asset_updated\(event: Dictionary\)/);
+const gdEnableHr = bodyOf(gdRuntime, 'func enable_hot_reload(');
+assert.match(gdEnableHr, /disable_hot_reload\(\)/);
+assert.match(gdEnableHr, /_connect_sse\(\)/);
+assert.match(gdEnableHr, /_request_latest_event\(\)/);
+const gdDisableHr = bodyOf(gdRuntime, 'func disable_hot_reload(');
+assert.match(gdDisableHr, /request_completed\.disconnect\(_on_hot_reload_completed\)/);
+assert.match(gdDisableHr, /_hot_reload_http\.queue_free\(\)/);
+assert.match(gdDisableHr, /_sse_client\.close\(\)/);
+const gdDispose = bodyOf(gdRuntime, 'func dispose(');
+assert.match(gdDispose, /disable_hot_reload\(\)/);
+assert.match(gdDispose, /actor\.queue_free\(\)/);
+assert.match(gdDispose, /node\.queue_free\(\)/);
+assert.match(bodyOf(gdRuntime, 'func update('), /_tick_hot_reload\(dt\)/);
+assert.match(
+  bodyOf(gdRuntime, 'func _process_hot_reload_payload('),
+  /asset_updated\.emit\(parsed\)/,
+);
+assert.match(bodyOf(gdRuntime, 'func _process_hot_reload_payload('), /_request_latest_event\(\)/);
