@@ -6,6 +6,12 @@ import type { StructureBakedBatch, StructureGrid, StructurePropInstance } from '
 import { FACE_BASIS, FACE_CORNER_TABLE } from '../lighting';
 import { linearToSrgb } from '../vertexWeather';
 import { SUBVOXEL_UNITS_PER_BLOCK, type SubVoxelBoxIR } from './contract';
+import {
+  buildInteriorOcclusionCtx,
+  isRotatedDownOccluded,
+  isSubQuadOccluded,
+  type RoomMeshCtx,
+} from './meshOcclusion';
 import type { CompiledInteriorRoom } from './types';
 import { bakeSubVoxelColors0, parseHexRgb, sampleRadiosityAt16 } from './radiosity';
 import { buildSunShaftMeshPrimitives } from './sunShaft';
@@ -202,32 +208,34 @@ const emitFaceQuad = (
   tint: readonly [number, number, number] | null,
   cos: number,
   sin: number,
-  hw: number,
-  hd: number,
   clampedToY: number,
+  isRotated: boolean,
+  ctx: RoomMeshCtx,
 ): void => {
   const dir = DIRS6[f]!;
   const proj = faceProjection(dir, box, clampedToY);
   const uSegs = splitTileIntervals(proj.uMin, proj.uMax);
   const vSegs = splitTileIntervals(proj.vMin, proj.vMax);
   if (uSegs.length === 0 || vSegs.length === 0) return;
-  const { pos12, col12, rnx, rny, rnz } = buildFaceBuffers(
-    box,
-    dir,
-    f,
-    cols72,
-    tint,
-    cos,
-    sin,
-    hw,
-    hd,
-    clampedToY,
-  );
+  let faceBuf: ReturnType<typeof buildFaceBuffers> | null = null;
   for (const [b0, b1, tileB] of vSegs) {
     const [t0, t1, vBot, vTop] = tileSpanV(b0, b1, tileB, proj);
     for (const [a0, a1, tileA] of uSegs) {
+      if (!isRotated && isSubQuadOccluded(ctx, box, dir, clampedToY, a0, a1, b0, b1)) continue;
+      if (!faceBuf) {
+        faceBuf = buildFaceBuffers(box, dir, f, cols72, tint, cos, sin, ctx.hw, ctx.hd, clampedToY);
+      }
       const [s0, s1, uL, uR] = tileSpanU(a0, a1, tileA, proj);
-      emitSubQuad(batch, pos12, col12, rnx, rny, rnz, [s0, s1, t0, t1, uL, uR, vBot, vTop]);
+      emitSubQuad(batch, faceBuf.pos12, faceBuf.col12, faceBuf.rnx, faceBuf.rny, faceBuf.rnz, [
+        s0,
+        s1,
+        t0,
+        t1,
+        uL,
+        uR,
+        vBot,
+        vTop,
+      ]);
     }
   }
 };
@@ -236,17 +244,19 @@ const emitBoxQuads = (
   batch: BatchDraft,
   box: SubVoxelBoxIR,
   cols72: Float32Array,
-  hw: number,
-  hd: number,
-  maxY: number,
+  ctx: RoomMeshCtx,
 ): void => {
-  if (box.from_16[1] / U >= maxY) return;
-  const clampedToY = Math.min(box.to_16[1], maxY * U);
+  if (box.from_16[1] / U >= ctx.maxY) return;
+  const clampedToY = Math.min(box.to_16[1], ctx.maxY * U);
   if (clampedToY <= box.from_16[1] + EPS) return;
   const [cos, sin] = boxYawCosSin(box.rotation_y_deg);
   const tint = parseHexRgb(box.color_tint);
+  const isRotated = Math.abs(box.rotation_y_deg ?? 0) > 0.01;
+  const skipMask = box.skip_mask ?? 0;
   for (let f = 0; f < 6; f += 1) {
-    emitFaceQuad(batch, box, f, cols72, tint, cos, sin, hw, hd, clampedToY);
+    if ((skipMask & (1 << f)) !== 0) continue;
+    if (f === 5 && isRotated && isRotatedDownOccluded(ctx.occ, box, ctx.floorY)) continue;
+    emitFaceQuad(batch, box, f, cols72, tint, cos, sin, clampedToY, isRotated, ctx);
   }
 };
 
@@ -331,6 +341,7 @@ export const emitInteriorBakedMeshes = (
   const interiors = grid.interiors;
   if (!interiors || interiors.length === 0) return [];
   const [hw, hd] = [grid.size[0] / 2, grid.size[2] / 2];
+  const occ = buildInteriorOcclusionCtx(grid, maxY);
   const extraInstances: StructurePropInstance[] = [];
   for (const room of interiors) {
     const colorsMap = bakeSubVoxelColors0(
@@ -339,13 +350,27 @@ export const emitInteriorBakedMeshes = (
       room.radiosity,
       room.radiosity_config,
     );
+    const partitions = room.ir.boxes.filter(
+      (b) =>
+        b.layer === 'opaque' &&
+        (b.semantic_tag ?? '').startsWith('partition_') &&
+        Math.abs(b.rotation_y_deg ?? 0) <= 0.01,
+    );
+    const roomCtx: RoomMeshCtx = {
+      occ,
+      hw,
+      hd,
+      maxY,
+      floorY: (room.input.bounds_from[1] + 1) * U,
+      partitions,
+    };
     for (const box of room.ir.boxes) {
       const cols = colorsMap.get(box.id);
       if (!cols) continue;
       const layer = box.layer as StructureBakedBatch['layer'];
       const tileId =
         layer === 'translucent' && box.tile_id === 'glass' ? 'stained_glass' : box.tile_id;
-      emitBoxQuads(batches.get(layer, tileId), box, cols, hw, hd, maxY);
+      emitBoxQuads(batches.get(layer, tileId), box, cols, roomCtx);
     }
     emitSunShaftBatch(batches, room, hw, hd, maxY);
     emitRoomMounts(room, customModels, hw, hd, maxY, extraInstances);
