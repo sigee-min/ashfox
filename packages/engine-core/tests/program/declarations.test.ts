@@ -301,4 +301,69 @@ assert.deepEqual(modelRes.products[0]!.declarations.previews, [
   { name: 'spin', kind: 'gif', mode: 'turntable', fps: 8, duration: 1 },
 ]);
 
+// Cross-domain shared design: dimensional timing preserved for sound, failing checks rejected in all 4 domains.
+const dimSoundMod = `ashfox 1
+module dim_mod {
+  export design T {
+    duration: second = 0.6s;
+    kind: string = "iron";
+    check ok = T.duration > 200ms;
+  }
+}`;
+const dimSoundSrc = `ashfox 1
+sound dim_sfx {
+  import "../module/dim_mod.ashfox" as m;
+  profile = impact; duration = 0.4s; seed = 7;
+  voice strike : modal_plate { material = m.T.kind; pitch = 420hz; size = 1.0; hardness = 0.9; damping = 0.5; brightness = 0.7; modes = 12; gain { env = ad; attack = 4ms; peak = 0.9; curve = exp; } }
+  seq play { start = 5ms; step hit { voice = strike; at = 0s; duration = 300ms; } }
+  variants { main = 1; } master { gain = 0db; peak = -1.5db; limit = true; }
+}`;
+const dimRes = compileDirectoryWorkspace(
+  ws(
+    [{ name: 'dim_sfx', path: 'sounds/dim_sfx.ashfox' }],
+    [{ subpath: './dim_mod', path: 'module/dim_mod.ashfox' }],
+  ),
+  [
+    { path: 'assets/module/dim_mod.ashfox', source: dimSoundMod },
+    { path: 'assets/sounds/dim_sfx.ashfox', source: dimSoundSrc },
+  ],
+);
+assert.equal(dimRes.ok, true, dimRes.ok ? '' : JSON.stringify(dimRes.diagnostics));
+
+const badDesignMod = `ashfox 1
+module bad_design {
+  export design T { color: color = #ff0000; roof: string = "gabled"; kind: string = "iron"; check invalid = false; }
+}`;
+for (const [entry, filePath, src] of [
+  [
+    { name: 'bad_sp', path: 'sprites/bad_sp.ashfox' },
+    'assets/sprites/bad_sp.ashfox',
+    `ashfox 1\nsprite bad_sp {\n  import "../module/bad_design.ashfox" as t;\n  profile = item; canvas = (16px, 16px);\n  palette { p = (#221111, t.T.color, #ffffff); }\n  layer main { fill { color = p[1]; } }\n}`,
+  ],
+  [
+    { name: 'bad_st', path: 'structures/bad_st.ashfox' },
+    'assets/structures/bad_st.ashfox',
+    `ashfox 1\nstructure bad_st {\n  import "../module/bad_design.ashfox" as t;\n  density = 1; seed = 1; size = (5b, 7b, 5b);\n  palette { wall = "minecraft:cobblestone"; stair = "minecraft:cobblestone_stairs[facing=north,half=bottom]"; ridge = "minecraft:cobblestone_slab[type=bottom]"; }\n  box { from = (0b, 0b, 0b); to = (4b, 3b, 4b); block = wall; }\n  roof { style = t.T.roof; axis = z; from = (0b, 4b, 0b); to = (4b, 6b, 4b); stair = stair; ridge = ridge; }\n}`,
+  ],
+  [
+    { name: 'bad_fx', path: 'vfx/bad_fx.ashfox' },
+    'assets/vfx/bad_fx.ashfox',
+    `ashfox 1\nvfx bad_fx {\n  import "../module/bad_design.ashfox" as t;\n  duration = 0.5s; fps = 30; loop = once;\n  palette P { core = t.T.color; mid = #ff8800; edge = #882200; smoke = #222222; }\n  element e : ring { at = 0.05s..0.4s; blend = additive; radius = 2u..10u; segments = 16; }\n}`,
+  ],
+  [
+    { name: 'bad_sd', path: 'sounds/bad_sd.ashfox' },
+    'assets/sounds/bad_sd.ashfox',
+    dimSoundSrc.replace('dim_sfx', 'bad_sd').replace('dim_mod.ashfox', 'bad_design.ashfox'),
+  ],
+] as const) {
+  const res = compileDirectoryWorkspace(
+    ws([entry], [{ subpath: './bad_design', path: 'module/bad_design.ashfox' }]),
+    [
+      { path: 'assets/module/bad_design.ashfox', source: badDesignMod },
+      { path: filePath, source: src },
+    ],
+  );
+  assert.equal(res.ok, false, `Expected ${entry.name} to fail design check`);
+}
+
 console.log('declarations & 4-kind sound/sprite/structure/model hygiene tests ok');

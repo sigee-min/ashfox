@@ -1,22 +1,298 @@
 import { freeze } from '../../../immutable';
-import type { AshfoxExpr, AshfoxStatement } from './blockAst';
+import type { SourceSpan } from '../../source/contract';
+import type { AshfoxExpr, AshfoxNamedBlock, AshfoxStatement, AshfoxUnit } from './blockAst';
 
 export type ExportedDesignMap = ReadonlyMap<string, ReadonlyMap<string, AshfoxExpr>>;
 
+export type DesignCheckFailure = (designName: string, checkName: string, span: SourceSpan) => never;
+
+interface DesignCheck {
+  readonly name: string;
+  readonly expr: AshfoxExpr;
+  readonly span: SourceSpan;
+}
+
+type EvalValue =
+  | { readonly kind: 'bool'; readonly value: boolean }
+  | { readonly kind: 'string'; readonly value: string }
+  | { readonly kind: 'color'; readonly value: string }
+  | {
+      readonly kind: 'number';
+      readonly numerator: bigint;
+      readonly denominator: bigint;
+      readonly unit: AshfoxUnit;
+    }
+  | { readonly kind: 'tuple'; readonly items: readonly EvalValue[] };
+
+type NumberEval = Extract<EvalValue, { readonly kind: 'number' }>;
+
+const gcd = (a: bigint, b: bigint): bigint => {
+  let x = a < 0n ? -a : a;
+  let y = b < 0n ? -b : b;
+  while (y !== 0n) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return x === 0n ? 1n : x;
+};
+
+const makeNumber = (
+  numerator: bigint,
+  denominator: bigint,
+  unit: AshfoxUnit,
+): NumberEval | null => {
+  if (denominator === 0n) return null;
+  let num = numerator;
+  let den = denominator;
+  let normUnit = unit;
+  if (unit === 'millisecond') {
+    den *= 1000n;
+    normUnit = 'second';
+  } else if (unit === 'cent') {
+    den *= 100n;
+    normUnit = 'semitone';
+  }
+  if (den < 0n) {
+    num = -num;
+    den = -den;
+  }
+  const d = gcd(num, den);
+  return { kind: 'number', numerator: num / d, denominator: den / d, unit: normUnit };
+};
+
+const evalEqual = (left: EvalValue, right: EvalValue): boolean => {
+  if (left.kind !== right.kind) return false;
+  if (left.kind === 'bool' && right.kind === 'bool') return left.value === right.value;
+  if (left.kind === 'string' && right.kind === 'string') return left.value === right.value;
+  if (left.kind === 'color' && right.kind === 'color') return left.value === right.value;
+  if (left.kind === 'number' && right.kind === 'number') {
+    return (
+      left.unit === right.unit &&
+      left.numerator * right.denominator === right.numerator * left.denominator
+    );
+  }
+  if (left.kind !== 'tuple' || right.kind !== 'tuple') return false;
+  return (
+    left.items.length === right.items.length &&
+    left.items.every((item, idx) => evalEqual(item, right.items[idx]!))
+  );
+};
+
+const evalRelation = (op: string, left: NumberEval, right: NumberEval): EvalValue | null => {
+  if (left.unit !== right.unit) return null;
+  const diff = left.numerator * right.denominator - right.numerator * left.denominator;
+  if (op === '<') return { kind: 'bool', value: diff < 0n };
+  if (op === '<=') return { kind: 'bool', value: diff <= 0n };
+  if (op === '>') return { kind: 'bool', value: diff > 0n };
+  if (op === '>=') return { kind: 'bool', value: diff >= 0n };
+  return null;
+};
+
+const evalAddSub = (op: '+' | '-', left: NumberEval, right: NumberEval): NumberEval | null => {
+  if (left.unit !== right.unit) return null;
+  const num =
+    op === '+'
+      ? left.numerator * right.denominator + right.numerator * left.denominator
+      : left.numerator * right.denominator - right.numerator * left.denominator;
+  return makeNumber(num, left.denominator * right.denominator, left.unit);
+};
+
+const mulUnit = (l: AshfoxUnit, r: AshfoxUnit): AshfoxUnit | null =>
+  l === 'plain' ? r : r === 'plain' ? l : null;
+
+const divUnit = (l: AshfoxUnit, r: AshfoxUnit): AshfoxUnit | null =>
+  r === 'plain' ? l : l === r ? 'plain' : null;
+
+const evalMulDivRem = (op: string, left: NumberEval, right: NumberEval): NumberEval | null => {
+  if (op === '*') {
+    const unit = mulUnit(left.unit, right.unit);
+    return unit
+      ? makeNumber(left.numerator * right.numerator, left.denominator * right.denominator, unit)
+      : null;
+  }
+  if (op === '/') {
+    const unit = divUnit(left.unit, right.unit);
+    return unit
+      ? makeNumber(left.numerator * right.denominator, left.denominator * right.numerator, unit)
+      : null;
+  }
+  if (op !== '%' || left.unit !== 'plain' || right.unit !== 'plain') return null;
+  if (left.denominator !== 1n || right.denominator !== 1n || right.numerator === 0n) return null;
+  return makeNumber(left.numerator % right.numerator, 1n, 'plain');
+};
+
+const evalArith = (op: string, left: NumberEval, right: NumberEval): NumberEval | null =>
+  op === '+' || op === '-' ? evalAddSub(op, left, right) : evalMulDivRem(op, left, right);
+
+const resolvePathExpr = (
+  path: string,
+  designName: string,
+  allDesigns: ReadonlyMap<string, ReadonlyMap<string, AshfoxExpr>>,
+  cache: Map<string, EvalValue | null>,
+  active: Set<string>,
+): EvalValue | null => {
+  const dot = path.indexOf('.');
+  const targetDesign = dot > 0 ? path.slice(0, dot) : designName;
+  const fieldName = dot > 0 ? path.slice(dot + 1) : path;
+  if (fieldName.includes('.')) return null;
+  const targetExpr = allDesigns.get(targetDesign)?.get(fieldName);
+  if (!targetExpr) return null;
+  const key = `${targetDesign}.${fieldName}`;
+  if (cache.has(key)) return cache.get(key) ?? null;
+  if (active.has(key)) return null;
+  active.add(key);
+  const val = evalDesignExpr(targetExpr, targetDesign, allDesigns, cache, active);
+  active.delete(key);
+  cache.set(key, val);
+  return val;
+};
+
+const evalTupleExpr = (
+  elements: readonly AshfoxExpr[],
+  designName: string,
+  allDesigns: ReadonlyMap<string, ReadonlyMap<string, AshfoxExpr>>,
+  cache: Map<string, EvalValue | null>,
+  active: Set<string>,
+): EvalValue | null => {
+  const items: EvalValue[] = [];
+  for (const el of elements) {
+    const v = evalDesignExpr(el, designName, allDesigns, cache, active);
+    if (!v) return null;
+    items.push(v);
+  }
+  return { kind: 'tuple', items };
+};
+
+const evalBinaryExpr = (
+  expr: Extract<AshfoxExpr, { readonly kind: 'binary' }>,
+  designName: string,
+  allDesigns: ReadonlyMap<string, ReadonlyMap<string, AshfoxExpr>>,
+  cache: Map<string, EvalValue | null>,
+  active: Set<string>,
+): EvalValue | null => {
+  const left = evalDesignExpr(expr.left, designName, allDesigns, cache, active);
+  const right = evalDesignExpr(expr.right, designName, allDesigns, cache, active);
+  if (!left || !right) return null;
+  if (expr.operator === '==') return { kind: 'bool', value: evalEqual(left, right) };
+  if (expr.operator === '!=') return { kind: 'bool', value: !evalEqual(left, right) };
+  if (left.kind !== 'number' || right.kind !== 'number') return null;
+  return evalRelation(expr.operator, left, right) ?? evalArith(expr.operator, left, right);
+};
+
+const evalUnaryExpr = (
+  expr: Extract<AshfoxExpr, { readonly kind: 'unary' }>,
+  designName: string,
+  allDesigns: ReadonlyMap<string, ReadonlyMap<string, AshfoxExpr>>,
+  cache: Map<string, EvalValue | null>,
+  active: Set<string>,
+): EvalValue | null => {
+  const inner = evalDesignExpr(expr.operand, designName, allDesigns, cache, active);
+  if (inner?.kind !== 'number') return null;
+  return expr.operator === '-'
+    ? makeNumber(-inner.numerator, inner.denominator, inner.unit)
+    : inner;
+};
+
+const evalDesignExpr = (
+  expr: AshfoxExpr,
+  designName: string,
+  allDesigns: ReadonlyMap<string, ReadonlyMap<string, AshfoxExpr>>,
+  cache: Map<string, EvalValue | null>,
+  active: Set<string>,
+): EvalValue | null => {
+  switch (expr.kind) {
+    case 'boolean':
+      return { kind: 'bool', value: expr.value };
+    case 'string':
+      return { kind: 'string', value: expr.value };
+    case 'color':
+      return { kind: 'color', value: expr.value };
+    case 'number':
+      return makeNumber(expr.numerator, expr.denominator, expr.unit);
+    case 'path':
+      return resolvePathExpr(expr.value, designName, allDesigns, cache, active);
+    case 'unary':
+      return evalUnaryExpr(expr, designName, allDesigns, cache, active);
+    case 'tuple':
+      return evalTupleExpr(expr.elements, designName, allDesigns, cache, active);
+    case 'binary':
+      return evalBinaryExpr(expr, designName, allDesigns, cache, active);
+    default:
+      return null;
+  }
+};
+
 const extractDesignField = (stmt: AshfoxStatement): readonly [string, AshfoxExpr] | null => {
   if (stmt.kind === 'assign') return [stmt.path, stmt.value];
-  if (stmt.kind !== 'bare') return null;
+  if (stmt.kind !== 'bare' || stmt.stmtKind === 'check') return null;
   const eqIndex = stmt.items.findIndex((item) => item.kind === 'symbol' && item.value === '=');
   if (eqIndex < 0) return null;
   const valItem = stmt.items[eqIndex + 1];
   return valItem?.kind === 'expr' ? [stmt.stmtKind, valItem.value] : null;
 };
 
-/** Extracts exported `design` blocks from an `ashfox 1` module AST. */
+const extractDesignCheck = (stmt: AshfoxStatement): DesignCheck | null => {
+  if (stmt.kind !== 'bare' || stmt.stmtKind !== 'check') return null;
+  const eqIndex = stmt.items.findIndex((item) => item.kind === 'symbol' && item.value === '=');
+  if (eqIndex < 0) return null;
+  const valItem = stmt.items[eqIndex + 1];
+  if (valItem?.kind !== 'expr') return null;
+  const nameItem = stmt.items[0];
+  const name =
+    nameItem?.kind === 'expr' && nameItem.value.kind === 'path' ? nameItem.value.value : 'check';
+  return { name, expr: valItem.value, span: stmt.span };
+};
+
+const collectDesignBlock = (
+  block: AshfoxNamedBlock,
+): {
+  readonly fields: ReadonlyMap<string, AshfoxExpr>;
+  readonly checks: readonly DesignCheck[];
+} => {
+  const fields = new Map<string, AshfoxExpr>();
+  const checks: DesignCheck[] = [];
+  for (const inner of block.block.statements) {
+    const check = extractDesignCheck(inner);
+    if (check) checks.push(check);
+    else {
+      const entry = extractDesignField(inner);
+      if (entry) fields.set(entry[0], entry[1]);
+    }
+  }
+  return { fields: freeze(fields), checks };
+};
+
+const verifyChecks = (
+  out: ReadonlyMap<string, ReadonlyMap<string, AshfoxExpr>>,
+  checksByDesign: readonly {
+    readonly designName: string;
+    readonly checks: readonly DesignCheck[];
+  }[],
+  onFailure?: DesignCheckFailure,
+): void => {
+  const cache = new Map<string, EvalValue | null>();
+  const active = new Set<string>();
+  for (const { designName, checks } of checksByDesign) {
+    for (const check of checks) {
+      const res = evalDesignExpr(check.expr, designName, out, cache, active);
+      if (res?.kind !== 'bool' || res.value) continue;
+      if (onFailure) onFailure(designName, check.name, check.span);
+      throw new Error(`asset.design-check: Design check "${designName}.${check.name}" failed.`);
+    }
+  }
+};
+
+/** Extracts exported `design` blocks from an `ashfox 1` module AST and validates `check` constraints. */
 export const extractExportedDesigns = (
   statements: readonly AshfoxStatement[],
+  onFailure?: DesignCheckFailure,
 ): ExportedDesignMap => {
   const out = new Map<string, ReadonlyMap<string, AshfoxExpr>>();
+  const checksByDesign: Array<{
+    readonly designName: string;
+    readonly checks: readonly DesignCheck[];
+  }> = [];
   for (const stmt of statements) {
     if (
       stmt.kind !== 'export' ||
@@ -25,12 +301,10 @@ export const extractExportedDesigns = (
     ) {
       continue;
     }
-    const fields = new Map<string, AshfoxExpr>();
-    for (const inner of stmt.declaration.block.statements) {
-      const entry = extractDesignField(inner);
-      if (entry) fields.set(entry[0], entry[1]);
-    }
-    out.set(stmt.declaration.name, freeze(fields));
+    const { fields, checks } = collectDesignBlock(stmt.declaration);
+    out.set(stmt.declaration.name, fields);
+    if (checks.length > 0) checksByDesign.push({ designName: stmt.declaration.name, checks });
   }
+  verifyChecks(out, checksByDesign, onFailure);
   return freeze(out);
 };

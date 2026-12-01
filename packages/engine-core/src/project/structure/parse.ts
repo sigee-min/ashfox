@@ -246,9 +246,11 @@ const addPrefabDecl = (stmt: AshfoxNamedBlock, exported: boolean, draft: Structu
 };
 
 const addDesignDecl = (stmt: AshfoxNamedBlock, draft: StructureDraft): void => {
-  const extracted = extractExportedDesigns([
-    { kind: 'export', declaration: stmt, span: stmt.span },
-  ]);
+  const extracted = extractExportedDesigns(
+    [{ kind: 'export', declaration: stmt, span: stmt.span }],
+    (design, check, span) =>
+      failAst(draft.file, span, `passing design check "${design}.${check}"`, 'failed'),
+  );
   for (const [designName, fields] of extracted) {
     const rec: Record<string, StructureParamValue> = {};
     for (const [k, expr] of fields) {

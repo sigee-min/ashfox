@@ -377,9 +377,11 @@ const handleTopNamedBlock = (members: ParsedMembers, stmt: AshfoxNamedBlock): vo
 };
 
 const addExportedDesign = (members: ParsedMembers, decl: AshfoxNamedBlock): void => {
-  const extracted = extractExportedDesigns([
-    { kind: 'export', declaration: decl, span: decl.span },
-  ]);
+  const extracted = extractExportedDesigns(
+    [{ kind: 'export', declaration: decl, span: decl.span }],
+    (design, check, span) =>
+      failSyntax(members.file, span, `passing design check "${design}.${check}"`, 'failed'),
+  );
   for (const [designName, fields] of extracted) {
     const record: Record<string, unknown> = {};
     for (const [field, expr] of fields) {

@@ -198,9 +198,11 @@ interface CollectedVfx {
 
 const collectExportedVfxDecl = (decl: AshfoxNamedBlock, file: string, acc: CollectedVfx): void => {
   if (decl.blockKind === 'design' && decl.name) {
-    const extracted = extractExportedDesigns([
-      { kind: 'export', declaration: decl, span: decl.span },
-    ]);
+    const extracted = extractExportedDesigns(
+      [{ kind: 'export', declaration: decl, span: decl.span }],
+      (design, check, span) =>
+        failVfx(file, span, `passing design check "${design}.${check}"`, 'failed'),
+    );
     for (const [designName, fields] of extracted) {
       acc.designs[designName] = Object.fromEntries(fields.entries());
     }
