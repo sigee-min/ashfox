@@ -380,7 +380,7 @@ if (spinCompiled.ok && spinCompiled.products[0]?.kind === 'model') {
         const i = Math.max(
           0,
           ch.keys.findIndex(
-            (k, idx) => idx < ch.keys.length - 1 && t <= ch.keys[idx + 1]!.timeSeconds + 1e-6,
+            (_k, idx) => idx < ch.keys.length - 1 && t <= ch.keys[idx + 1]!.timeSeconds + 1e-6,
           ),
         );
         const [a, b] = [ch.keys[i]!, ch.keys[Math.min(ch.keys.length - 1, i + 1)]!];

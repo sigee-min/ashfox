@@ -1,1 +1,0 @@
-{"animations":{"animation.ashfox_crate.idle":{"animation_length":1,"bones":{"root":{"rotation":{"0":[0,0,0],"1":[0,-30,0]}}},"loop":true,"particle_effects":{"0.5":{"bind_to_actor":true,"effect":"ashfox:crate_spark","locator":"effect"}},"timeline":{"0.75":"variable.phase = 1.0;"}}},"format_version":"1.8.0"}

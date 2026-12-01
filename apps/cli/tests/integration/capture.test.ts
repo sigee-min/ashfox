@@ -35,18 +35,6 @@ const png = (bytes: Buffer, width: number, height: number) => {
   assert.equal(bytes.readUInt32BE(20), height);
 };
 
-const withPreview = (
-  entryPath: string,
-  previewBody: string,
-  extraFiles: Record<string, string>,
-  name = path.basename(entryPath),
-) => {
-  const source = fs
-    .readFileSync(entryPath, 'utf8')
-    .replace(/(\}\s*)$/, `  preview v {\n${previewBody}\n  }\n$1`);
-  return JSON.stringify({ source, name, files: extraFiles });
-};
-
 const stageIdCounter = { n: 0 };
 const renderStagedPreview = (
   entryPath: string,

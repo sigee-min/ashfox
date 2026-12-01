@@ -96,7 +96,7 @@ const computeInputDigest = (
   return hash.digest('hex');
 };
 
-export const compileDirectoryCached = (
+const compileDirectoryCached = (
   configText: string,
   files: readonly DirectoryFile[],
   stdLibs: ReadonlyMap<string, string> = loadStdLibsCached(),

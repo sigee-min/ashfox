@@ -2,10 +2,7 @@ import assert from 'node:assert/strict';
 
 import {
   ASHFOX_LOCK_FORMAT,
-  ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
-  ASHFOX_PACKAGE_FORMAT,
   ASHFOX_WORKSPACE_FORMAT,
-  ASHFOX_WORKSPACE_VERSION,
   computeWorkspaceHash,
   decodeUtf8Source,
   normalizeLogicalPath,

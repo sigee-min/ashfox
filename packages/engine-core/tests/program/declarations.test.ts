@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { compileDirectoryWorkspace, inspectNativeSource, type DirectoryFile } from '../../src';
+import { compileDirectoryWorkspace, inspectNativeSource } from '../../src';
 
 const ws = (
   entries: readonly { readonly name: string; readonly path: string }[],
