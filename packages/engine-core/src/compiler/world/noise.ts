@@ -136,3 +136,55 @@ export const sampleVoxelColumnElevation = (
   const colZ = originZ + (lz + 0.5) * actualStep;
   return Math.round(sampleGridBilinear(heights, gridSize, size, colX, colZ));
 };
+
+const sampleOverlandArc = (
+  points: readonly (readonly [number, number, number])[],
+  heights: Float32Array,
+  riverMask: Float32Array,
+  gridSize: number,
+  size: number,
+): { readonly arc: number[]; readonly elev: number[] } => {
+  const arc: number[] = [];
+  const elev: number[] = [];
+  let totalArc = 0;
+  for (let i = 0; i < points.length; i += 1) {
+    const p = points[i]!;
+    if (i > 0) {
+      const prev = points[i - 1]!;
+      totalArc += Math.hypot(p[0] - prev[0], p[2] - prev[2]);
+    }
+    if (sampleGridBilinear(riverMask, gridSize, size, p[0], p[2]) >= 0.25) continue;
+    arc.push(totalArc);
+    elev.push(sampleGridBilinear(heights, gridSize, size, p[0], p[2]));
+  }
+  return { arc, elev };
+};
+
+export const measureRoadTerrainSlope = (
+  points: readonly (readonly [number, number, number])[],
+  maxSlopeLimit: number,
+  heights: Float32Array,
+  riverMask: Float32Array,
+  gridSize: number,
+  size: number,
+): number => {
+  if (points.length < 2) return 0;
+  const { arc, elev } = sampleOverlandArc(points, heights, riverMask, gridSize, size);
+  if (arc.length < 2) return 0;
+  const totalLen = arc[arc.length - 1]! - arc[0]!;
+  if (totalLen <= 1e-4) return 0;
+  const minSpan = Math.max(
+    8,
+    Math.min(totalLen, Math.ceil(1.0 / Math.max(0.04, maxSlopeLimit * 0.22))),
+  );
+  let maxSlope = 0;
+  let j = 1;
+  for (let i = 0; i < arc.length - 1; i += 1) {
+    while (j < arc.length - 1 && arc[j]! - arc[i]! < minSpan - 1e-4) j += 1;
+    const ds = arc[j]! - arc[i]!;
+    if (ds >= minSpan - 1e-4 || (i === 0 && j === arc.length - 1)) {
+      maxSlope = Math.max(maxSlope, Math.abs(elev[j]! - elev[i]!) / ds);
+    }
+  }
+  return maxSlope;
+};

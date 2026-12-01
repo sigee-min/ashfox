@@ -192,6 +192,34 @@ world single_chunk {
     'single.ashfox',
   );
   assert.equal(singleChunkUnit.terrain.chunkQuads, 128);
+
+  const domeWorld = compileWorld(
+    parseWorldSource(
+      `ashfox 1
+world dome_road {
+  terrain { size = 128u; chunk_size = 64u; seed = 5; }
+  region core { landform = continent; at = (0, 0); radius = 70; elevation = 40; climate = temperate; }
+  road cross { from = (-30, 0); to = (30, 0); width = 4; max_slope = 0.28; surface = cobble; }
+}`,
+      'dome.ashfox',
+    ),
+  );
+  const domeAudit = evaluateWorldAudit(domeWorld);
+  assert.equal(domeAudit.passed, true, JSON.stringify(domeAudit.hardGates));
+
+  const cliffRoute = compileWorld(
+    parseWorldSource(
+      `ashfox 1
+world steep_route {
+  terrain { size = 128u; chunk_size = 64u; seed = 5; }
+  region spire { landform = caldera; at = (0, 0); radius = 40; elevation = 80; climate = volcanic; }
+  route climb { kind = trail; from = (-36, 0); to = (0, 0); width = 3; max_slope = 0.12; surface = dirt; }
+}`,
+      'steep.ashfox',
+    ),
+  );
+  const cliffAudit = evaluateWorldAudit(cliffRoute);
+  assert.equal(cliffAudit.hardGates.find((g) => g.id === 'road_slope')?.passed, false);
 };
 
 testParserAndClosedContracts();

@@ -1,6 +1,6 @@
 import { gradeForAudit, round2, type AuditQualityGrade } from '@ashfox/internal-contracts';
 import type { WorldCompiledPlacement, WorldProduct } from '../../compiler/world/contract';
-import { sampleGridBilinear } from '../../compiler/world/noise';
+import { measureRoadTerrainSlope, sampleGridBilinear } from '../../compiler/world/noise';
 import type { WorldGltfBundle } from '../../export/targets/gltf/worldGltf';
 import type { WorldScatterSpec } from '../../project/world/contract';
 
@@ -79,11 +79,21 @@ const checkPadClearance = (product: WorldProduct) => {
 };
 
 const checkRoadSlopes = (product: WorldProduct) => {
+  const hf = product.heightfield;
   const bad: string[] = [];
   let maxRatio = 0;
   for (const r of product.roads) {
-    maxRatio = Math.max(maxRatio, r.actualMaxSlope);
-    if (r.actualMaxSlope > r.maxSlopeLimit + 1e-4) bad.push(r.name);
+    if (r.routeKind === 'ferry') continue;
+    const slope = measureRoadTerrainSlope(
+      r.points,
+      r.maxSlopeLimit,
+      hf.heights,
+      hf.riverMask,
+      hf.gridSize,
+      hf.size,
+    );
+    maxRatio = Math.max(maxRatio, slope);
+    if (slope > r.maxSlopeLimit + 1e-4) bad.push(r.name);
   }
   return {
     maxRatio: round2(maxRatio),

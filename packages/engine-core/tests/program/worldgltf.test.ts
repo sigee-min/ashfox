@@ -5,7 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseWorldSource } from '../../src/project/world';
 import { compileWorld } from '../../src/compiler/world';
-import { buildWorldGltfBundle } from '../../src/export/targets/gltf/worldGltf';
+import {
+  buildWorldGltfBundle,
+  buildWorldHorizonGlb,
+} from '../../src/export/targets/gltf/worldGltf';
 import { buildGreedyVoxelRegionMesh } from '../../src/export/targets/gltf/worldMesh';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
 import {
@@ -259,6 +262,17 @@ world odd_extent {
     assert.ok(px >= -130 - 1e-4 && px <= 1e-4, `LOD2 x=${px} exceeded chunk [-130, 0]`);
     assert.ok(pz >= -130 - 1e-4 && pz <= 1e-4, `LOD2 z=${pz} exceeded chunk [-130, 0]`);
   }
+  const oddHorizon = buildWorldHorizonGlb(oddProd);
+  const oddJsonLen = new DataView(oddHorizon.buffer, oddHorizon.byteOffset + 12, 4).getUint32(
+    0,
+    true,
+  );
+  const oddDoc = JSON.parse(new TextDecoder().decode(oddHorizon.subarray(20, 20 + oddJsonLen))) as {
+    accessors: { min?: number[]; max?: number[] }[];
+  };
+  const posAcc = oddDoc.accessors[0]!;
+  assert.ok(Math.abs(posAcc.min![0]! + 130) < 1e-3 && Math.abs(posAcc.max![0]! - 130) < 1e-3);
+  assert.ok(Math.abs(posAcc.min![2]! + 130) < 1e-3 && Math.abs(posAcc.max![2]! - 130) < 1e-3);
 
   // Verify 512m world scatter grounds to LOD0 voxel column surface and emits full-turn yaw rotations
   const wideUnit = parseWorldSource(

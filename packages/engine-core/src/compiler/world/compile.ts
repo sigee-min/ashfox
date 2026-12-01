@@ -5,6 +5,7 @@ import { applyTerrainErosion } from './erosion';
 import { compileHydrology } from './hydrology';
 import { compileSettlementsAndRoads, generateWorldScatter } from './layout';
 import { generateMacroTerrain } from './macro';
+import { measureRoadTerrainSlope } from './noise';
 
 const buildHeightfield = (
   source: WorldSourceUnit,
@@ -35,6 +36,28 @@ const buildHeightfield = (
   waterLevel: hydro.waterLevel,
 });
 
+const refreshRoadSlopes = (
+  roads: ReturnType<typeof compileSettlementsAndRoads>['roads'],
+  heights: Float32Array,
+  riverMask: Float32Array,
+  gridSize: number,
+  size: number,
+) =>
+  roads.map((road) => ({
+    ...road,
+    actualMaxSlope:
+      road.routeKind === 'ferry'
+        ? 0
+        : measureRoadTerrainSlope(
+            road.points,
+            road.maxSlopeLimit,
+            heights,
+            riverMask,
+            gridSize,
+            size,
+          ),
+  }));
+
 /** Compiles a parsed `WorldSourceUnit` into a deterministic 1m-quantized voxel `WorldProduct`. */
 export const compileWorld = (source: WorldSourceUnit): WorldProduct => {
   const macro = generateMacroTerrain(source);
@@ -53,6 +76,7 @@ export const compileWorld = (source: WorldSourceUnit): WorldProduct => {
     cellSize,
   );
   quantizeVoxelHeights(heights);
+  const roads = refreshRoadSlopes(layout.roads, heights, hydro.riverMask, gridSize, size);
   const bio = compileBiomesAndSplatmap(
     heights,
     macro.temperature,
@@ -66,7 +90,7 @@ export const compileWorld = (source: WorldSourceUnit): WorldProduct => {
   const scatters = generateWorldScatter(
     source,
     layout.settlements,
-    layout.roads,
+    roads,
     heights,
     bio.normals,
     bio.biomes,
@@ -84,7 +108,7 @@ export const compileWorld = (source: WorldSourceUnit): WorldProduct => {
     rivers: hydro.rivers,
     bridges: layout.bridges,
     settlements: layout.settlements,
-    roads: layout.roads,
+    roads,
     scatters,
     zones: source.zones,
     climateOrder: WORLD_CLIMATES,

@@ -259,12 +259,11 @@ const buildSingleChunkGlb = (
 export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
   const hf = product.heightfield;
   const stepM = Math.max(8, Math.min(16, Math.round(hf.size / 32)));
-  const alignedSpan = Math.max(stepM, Math.floor(hf.size / stepM) * stepM);
   const reg = buildGreedyVoxelRegionMesh(
     product,
     -hf.size * 0.5,
     -hf.size * 0.5,
-    alignedSpan,
+    hf.size,
     stepM,
     4,
   );

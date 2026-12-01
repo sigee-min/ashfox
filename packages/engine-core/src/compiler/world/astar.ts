@@ -185,21 +185,31 @@ const runAStarLeg = (
   return traceParentCells(parent, startIdx, goalIdx, opts, start, goal);
 };
 
-const clampPolylineSlopes = (out: [number, number, number][], limit: number): void => {
-  for (let pass = 0; pass < 4; pass += 1) {
+const isLockedPoint = (pt: readonly [number, number, number], opts: RoadRouteOptions): boolean => {
+  const [cx, cz] = worldToCell(pt[0], pt[2], opts.gridSize, opts.size);
+  return opts.lockedPads[cz * opts.gridSize + cx] === 1;
+};
+
+const clampPolylineSlopes = (
+  out: [number, number, number][],
+  limit: number,
+  locked: readonly boolean[],
+): void => {
+  const passes = Math.max(16, out.length * 2);
+  for (let pass = 0; pass < passes; pass += 1) {
     for (let i = 1; i < out.length - 1; i += 1) {
+      if (locked[i]) continue;
       const prev = out[i - 1]!;
       const cur = out[i]!;
       const ds = Math.hypot(cur[0] - prev[0], cur[2] - prev[2]);
-      if (ds > 1e-4)
-        cur[1] = Math.max(prev[1] - ds * limit, Math.min(prev[1] + ds * limit, cur[1]));
+      cur[1] = Math.max(prev[1] - ds * limit, Math.min(prev[1] + ds * limit, cur[1]));
     }
     for (let i = out.length - 2; i >= 1; i -= 1) {
+      if (locked[i]) continue;
       const next = out[i + 1]!;
       const cur = out[i]!;
       const ds = Math.hypot(cur[0] - next[0], cur[2] - next[2]);
-      if (ds > 1e-4)
-        cur[1] = Math.max(next[1] - ds * limit, Math.min(next[1] + ds * limit, cur[1]));
+      cur[1] = Math.max(next[1] - ds * limit, Math.min(next[1] + ds * limit, cur[1]));
     }
   }
 };
@@ -208,7 +218,11 @@ const smoothAndSamplePolyline = (
   raw: readonly (readonly [number, number])[],
   opts: RoadRouteOptions,
 ): [number, number, number][] => {
-  let pts: [number, number][] = raw.map(([x, z]) => [x, z]);
+  let pts: [number, number][] = [];
+  for (const [x, z] of raw) {
+    const prev = pts[pts.length - 1];
+    if (!prev || Math.hypot(x - prev[0], z - prev[1]) > 1e-4) pts.push([x, z]);
+  }
   for (let pass = 0; pass < 2 && pts.length >= 3; pass += 1) {
     const next: [number, number][] = [pts[0]!];
     for (let i = 0; i < pts.length - 1; i += 1) {
@@ -225,7 +239,8 @@ const smoothAndSamplePolyline = (
     sampleGridBilinear(opts.heights, opts.gridSize, opts.size, x, z),
     z,
   ]);
-  clampPolylineSlopes(out, opts.maxSlope * 0.92);
+  const locked = out.map((pt) => isLockedPoint(pt, opts));
+  clampPolylineSlopes(out, opts.maxSlope * 0.72, locked);
   return out;
 };
 
@@ -239,7 +254,8 @@ const stampRoadCell = (
 ): void => {
   if (dist > shoulder) return;
   const blend = dist <= halfW ? 1 : 1 - clamp01((dist - halfW) / (shoulder - halfW));
-  opts.roadMask[nIdx] = Math.max(opts.roadMask[nIdx]!, blend);
+  if (blend < opts.roadMask[nIdx]!) return;
+  opts.roadMask[nIdx] = blend;
   if (opts.gradeTerrain && !opts.lockedPads[nIdx] && opts.riverMask[nIdx]! < 0.25) {
     opts.heights[nIdx] = opts.heights[nIdx]! * (1 - blend) + py * blend;
   }
