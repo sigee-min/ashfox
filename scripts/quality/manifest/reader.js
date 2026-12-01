@@ -140,5 +140,4 @@ module.exports = {
   isDenseContractArray,
   isNonEmptyContractText,
   readRootPackageWorkspaces,
-  resolveInsideRepo,
 };

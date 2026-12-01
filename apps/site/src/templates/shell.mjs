@@ -13,7 +13,6 @@ export const absoluteUrl = (origin, pathname) =>
   origin ? new URL(pathname, origin).toString() : pathname;
 
 export const githubUrl = 'https://github.com/sigee-min/ashfox';
-export const contributeUrl = `${githubUrl}/blob/main/.github/CONTRIBUTING.md`;
 
 const structuredDataScript = (value) =>
   value

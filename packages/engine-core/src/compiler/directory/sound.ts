@@ -213,8 +213,6 @@ const resolveSequenceSteps = (
   ownerPath: string,
   seqVal: Record<string, unknown>,
   ownerParams: SoundSourceUnit['params'],
-  ownerScopeKey = 'local',
-  ownerAlias?: string,
 ): Record<string, unknown> => {
   const designResolvedSeq = resolveDesignRefsInSound(state, ownerPath, seqVal);
   const resolvedSeq = resolveSoundParams(designResolvedSeq, ownerParams, (msg) => {
@@ -224,14 +222,7 @@ const resolveSequenceSteps = (
   const steps = resolvedSeq.steps.map((rawStep) => {
     if (!rawStep || typeof rawStep !== 'object' || Array.isArray(rawStep)) return rawStep;
     const step = { ...(rawStep as Record<string, unknown>) };
-    step.voice = resolveVoiceRef(
-      state,
-      ownerPath,
-      step.voice,
-      ownerParams,
-      ownerScopeKey,
-      ownerAlias,
-    );
+    step.voice = resolveVoiceRef(state, ownerPath, step.voice, ownerParams);
     return step;
   });
   return { ...resolvedSeq, steps };

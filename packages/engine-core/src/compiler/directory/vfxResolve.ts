@@ -64,9 +64,8 @@ const envForOwner = (
   alias: string,
   ownerPath: string,
   extra?: ReadonlyMap<string, AshfoxExpr>,
-  baseEnv?: ReadonlyMap<string, AshfoxExpr>,
 ): VfxParamEnv => {
-  const merged = new Map<string, AshfoxExpr>(baseEnv);
+  const merged = new Map<string, AshfoxExpr>();
   const ownerDesign = idx.designEnvsByOwner.get(ownerPath);
   if (ownerDesign) for (const [k, v] of ownerDesign) merged.set(k, v);
   for (const [k, v] of Object.entries(idx.paramsByAlias.get(alias) ?? {})) merged.set(k, v);

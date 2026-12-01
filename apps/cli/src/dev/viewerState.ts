@@ -10,11 +10,13 @@ import {
 import type { DevViewerState } from '@ashfox/render-core';
 import { prepare } from '../observe/prepare';
 
-const soundWaveBins = (wav: Uint8Array, frames: number, channels: number, bins = 128): number[] => {
+const WAVE_BINS = 128;
+
+const soundWaveBins = (wav: Uint8Array, frames: number, channels: number): number[] => {
   const buf = Buffer.from(wav.buffer, wav.byteOffset, wav.byteLength);
-  return Array.from({ length: bins }, (_, x) => {
-    const start = Math.floor((x * frames) / bins);
-    const end = Math.floor(((x + 1) * frames) / bins);
+  return Array.from({ length: WAVE_BINS }, (_, x) => {
+    const start = Math.floor((x * frames) / WAVE_BINS);
+    const end = Math.floor(((x + 1) * frames) / WAVE_BINS);
     let peak = 0;
     for (let i = start; i < end; i++) {
       for (let ch = 0; ch < channels; ch++) {

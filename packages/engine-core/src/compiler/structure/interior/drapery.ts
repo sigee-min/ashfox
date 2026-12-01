@@ -1,15 +1,16 @@
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
-import type { InteriorDraperySpec, InteriorRenderLayer, SubVoxelBoxIR } from './contract';
+import type { InteriorDraperySpec, SubVoxelBoxIR } from './contract';
+
+const DRAPERY_STIFFNESS = 1.6;
+const DRAPERY_SAG_DENOM = Math.cosh(DRAPERY_STIFFNESS) - 1;
 
 /** Computes a true hyperbolic catenary sag displacement at t in [0, 1]. */
-export const catenarySagFactor = (t: number, stiffness = 1.6): number => {
+export const catenarySagFactor = (t: number): number => {
   const u = Math.max(0, Math.min(1, t));
-  if (stiffness <= 0.05) return 4 * u * (1 - u);
-  const denom = Math.cosh(stiffness) - 1;
-  return denom <= 1e-6
-    ? 4 * u * (1 - u)
-    : (Math.cosh(stiffness) - Math.cosh(stiffness * (2 * u - 1))) / denom;
+  return (
+    (Math.cosh(DRAPERY_STIFFNESS) - Math.cosh(DRAPERY_STIFFNESS * (2 * u - 1))) / DRAPERY_SAG_DENOM
+  );
 };
 
 /** Samples a 3D point in 1/16 coordinates along a catenary curve sagging downward in -Y. */
@@ -30,13 +31,12 @@ const makeBox = (
   tile: string,
   tag: string,
   color?: string,
-  layer: InteriorRenderLayer = 'opaque',
 ): SubVoxelBoxIR => ({
   id,
   from_16: [Math.min(from[0], to[0]), Math.min(from[1], to[1]), Math.min(from[2], to[2])],
   to_16: [Math.max(from[0], to[0]), Math.max(from[1], to[1]), Math.max(from[2], to[2])],
   tile_id: tile,
-  layer,
+  layer: 'opaque',
   ...(color ? { color_tint: color } : {}),
   semantic_tag: tag,
 });

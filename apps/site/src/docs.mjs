@@ -7,7 +7,7 @@ import { marked } from 'marked';
 
 const toPosix = (value) => value.split(path.sep).join('/');
 
-export const slugify = (value) =>
+const slugify = (value) =>
   value
     .normalize('NFC')
     .toLowerCase()

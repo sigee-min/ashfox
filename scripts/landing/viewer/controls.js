@@ -7,8 +7,6 @@ import {
   resetUnanimatedExpressionVariants,
 } from '../../../packages/render-core/src/expressionPose.ts';
 
-export const CAMERA_PRESETS = Object.freeze(['iso', 'front', 'side', 'top', 'reset']);
-
 const DEFAULT_AZIMUTH = Math.PI + 0.65;
 const PRESET_ANGLES = Object.freeze({
   iso: { azimuth: DEFAULT_AZIMUTH, elevation: 0.28 },

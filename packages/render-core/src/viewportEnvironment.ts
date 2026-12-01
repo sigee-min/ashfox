@@ -2,35 +2,6 @@ import * as THREE from 'three';
 
 export type ViewportEnvironmentId = 'studio' | 'day' | 'evening' | 'night';
 
-export interface ViewportEnvironmentOption {
-  id: ViewportEnvironmentId;
-  label: string;
-  detail: string;
-}
-
-export const VIEWPORT_ENVIRONMENTS: readonly ViewportEnvironmentOption[] = [
-  {
-    id: 'studio',
-    label: 'Studio',
-    detail: 'Neutral inspection light',
-  },
-  {
-    id: 'day',
-    label: 'Day',
-    detail: 'Clear daylight sky',
-  },
-  {
-    id: 'evening',
-    label: 'Evening',
-    detail: 'Warm sunset sky',
-  },
-  {
-    id: 'night',
-    label: 'Night',
-    detail: 'Deep night sky',
-  },
-];
-
 export interface ViewportEnvironment {
   id: ViewportEnvironmentId;
   background: THREE.Color | THREE.Texture;

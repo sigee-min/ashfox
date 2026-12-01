@@ -9,7 +9,7 @@ import { findChrome } from './browser';
 
 declare const ASHFOX_VERSION: string;
 declare const ASHFOX_STARTER: Readonly<Record<string, string>>;
-export const cliVersion = ASHFOX_VERSION;
+const cliVersion = ASHFOX_VERSION;
 export const isOnboardingCommand = (command: string): boolean =>
   ['help', '--help', '--version', 'doctor', 'init'].includes(command);
 const help = `Ashfox ${ASHFOX_VERSION} — game assets from code
