@@ -81,25 +81,6 @@ jobs:
       - run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
       - run: npm --workspace @ashfox/site run test:browser
 
-  public-site-track:
-    needs: [engine-tests, cli-tests, cli-perf, site-e2e]
-    if: ${{ always() }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Verify all required test tracks succeeded
-        run: |
-          for result in \
-            "${{ needs.engine-tests.result }}" \
-            "${{ needs.cli-tests.result }}" \
-            "${{ needs.cli-perf.result }}" \
-            "${{ needs.site-e2e.result }}"; do
-            if [ "$result" != "success" ]; then
-              echo "Required track failed or skipped (result=$result)" >&2
-              exit 1
-            fi
-          done
-          echo "All parallel engine, CLI, perf, and site checks passed"
-
   sound-platforms:
     strategy:
       fail-fast: false
