@@ -148,10 +148,14 @@ const SAMPLE_MANIFEST: SdkManifestInput = {
     readDirectoryWorkspace(JSON.stringify({ ...baseCfg, sdk: ['three', 'three'] })),
   );
   assert.throws(() => readDirectoryWorkspace(JSON.stringify({ ...baseCfg, sdk: 'three' })));
-  assert.throws(
-    () => generateRuntimeSdk('three', { assets: [{ id: 'w', kind: 'world', model: 'c_0_0.glb' }] }),
-    /world/i,
-  );
+  const worldSdks = generateAllRuntimeSdks({
+    assets: [
+      { id: 'world.demo', kind: 'world', path: 'demo.world.json', model: 'world_horizon.glb' },
+    ],
+  });
+  assert.match(worldSdks.three[0]!.content, /loadWorld\(/);
+  assert.match(worldSdks.unity[0]!.content, /LoadWorldFromJson\(/);
+  assert.match(worldSdks.godot[0]!.content, /func load_world\(/);
 }
 
 // 3. Compile generated ashfox-three.ts with strict TypeScript (`tsc --noEmit`).

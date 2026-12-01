@@ -57,6 +57,7 @@ runtime.update(dt);
 - `actor.equip(socket, assetId)` (`null` to unequip) attaches or replaces gear on a declared model socket anchor across Three.js, Unity (`Equip`), and Godot (`equip`).
 - `actor.lod` exposes the `THREE.LOD` group when `MSFT_lod` tiers (`*_LOD0`, `*_LOD1`, `*_LOD2`) are present.
 - `runtime.createCrowd(id, maxCount)` (Three.js), `runtime.CreateCrowd(...)` (Unity), and `runtime.create_crowd(...)` (Godot) render animated crowds in a single GPU-instanced batch per mesh using baked `<name>.bat.bin` + `<name>.bat.json` Bone Animation Textures (`settings { crowd = true; }`) with per-instance clip, phase, loop, and speed (`play(index, clip, ...)`).
+- `runtime.loadWorld(idOrUrl)` (Three.js), `runtime.LoadWorldFromJson(...)` / `LoadWorldFromStreamingAssets(...)` (Unity), and `runtime.load_world(...)` (Godot) mount compiled `world_horizon.glb` + optional `world_canopy.glb`, stream `chunks/c_x_z.glb` + `.nav.bin` / `.height.bin` around cameras via `streamAround` / `ChunksInRadius` / `chunks_in_radius`, drive time-of-day/weather state (`setTimeStage`, `setWeather`, `getActiveNightLights`), query `findPath` / `isWalkableAt` navigation and `zonesAt` / `rollEncounter`, and dispose chunks cleanly on `dispose()`.
 
 ## Unity C# integration
 

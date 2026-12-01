@@ -171,6 +171,7 @@ const runTests = (): void => {
     assert.ok(fs.existsSync(path.join(exportDir, 'world_horizon.glb')));
     assert.ok(fs.existsSync(path.join(exportDir, 'chunks/c_0_0.glb')));
     assert.ok(fs.existsSync(path.join(exportDir, 'chunks/c_0_0.height.bin')));
+    assert.ok(fs.existsSync(path.join(exportDir, 'chunks/c_0_0.nav.bin')));
     assert.ok(fs.existsSync(path.join(exportDir, 'chunks/c_0_0.meta.json')));
 
     const warm1 = runJson('build', worldPath, '--json');
@@ -239,9 +240,14 @@ world bad_cam {
     assert.notEqual(badBgRes.status, 0);
     assert.match(badBgRes.stdout + badBgRes.stderr, /checker/i);
 
-    const worldSdkRes = runCli('build', worldPath, '--sdk', 'three', '--json');
-    assert.notEqual(worldSdkRes.status, 0);
-    assert.match(worldSdkRes.stdout + worldSdkRes.stderr, /world/i);
+    const worldSdkRes = runJson('build', worldPath, '--sdk', 'three,unity,godot', '--json');
+    assert.equal(worldSdkRes.ok, true);
+    const sdkFiles = worldSdkRes.result.sdk as string[];
+    assert.ok(sdkFiles.some((f) => f.endsWith('ashfox-three.ts')));
+    assert.ok(sdkFiles.some((f) => f.endsWith('AshfoxRuntime.cs')));
+    assert.ok(sdkFiles.some((f) => f.endsWith('ashfox_runtime.gd')));
+    const threeSdkFile = sdkFiles.find((f) => f.endsWith('ashfox-three.ts'))!;
+    assert.match(fs.readFileSync(threeSdkFile, 'utf8'), /loadWorld\(/);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }

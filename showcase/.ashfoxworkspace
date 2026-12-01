@@ -236,6 +236,20 @@
         ],
         "dependencies": []
       }
+    },
+    {
+      "name": "worlds",
+      "root": "assets/worlds",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [
+          { "name": "frostspire_basin", "path": "frostspire_basin.ashfox" },
+          { "name": "aethelgard_openworld", "path": "aethelgard_openworld.ashfox" }
+        ],
+        "modules": [],
+        "dependencies": []
+      }
     }
   ],
   "include": ["assets/**/*.ashfox"],
@@ -365,7 +379,9 @@
     { "name": "ui_feedback", "entry": { "packageName": "sounds", "entryName": "ui_feedback" }, "format": "wav", "directory": "dist/sounds/ui_feedback" },
     { "name": "frag_blast", "entry": { "packageName": "sounds", "entryName": "frag_blast" }, "format": "wav", "directory": "dist/sounds/frag_blast" },
     { "name": "carbine_drill", "entry": { "packageName": "sounds", "entryName": "carbine_drill" }, "format": "wav", "directory": "dist/sounds/carbine_drill" },
-    { "name": "pump_shotgun", "entry": { "packageName": "sounds", "entryName": "pump_shotgun" }, "format": "wav", "directory": "dist/sounds/pump_shotgun" }
+    { "name": "pump_shotgun", "entry": { "packageName": "sounds", "entryName": "pump_shotgun" }, "format": "wav", "directory": "dist/sounds/pump_shotgun" },
+    { "name": "frostspire_basin", "entry": { "packageName": "worlds", "entryName": "frostspire_basin" }, "format": "glb", "directory": "dist/worlds/frostspire_basin" },
+    { "name": "aethelgard_openworld", "entry": { "packageName": "worlds", "entryName": "aethelgard_openworld" }, "format": "glb", "directory": "dist/worlds/aethelgard_openworld" }
   ],
   "packs": [
     {

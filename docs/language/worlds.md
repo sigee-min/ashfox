@@ -1,18 +1,23 @@
 # World syntax reference
 
-Native world files use `ashfox 1` followed by `world <name> { ... }` under `assets/worlds/` and compile into deterministic chunked greedy-meshed voxel GLB terrain, 16-bit normalized heightfields, a 1-draw-call `world_horizon.glb`, and a `<name>.world.json` manifest.
+Native world files use `ashfox 1` followed by `world <name> { ... }` under `assets/worlds/` and compile into deterministic chunked greedy-meshed voxel GLB terrain, 16-bit normalized `.height.bin` heightfields, `.nav.bin` walkability masks, a 1-draw-call `world_horizon.glb`, an optional `world_canopy.glb`, and a `<name>.world.json` manifest.
 
 ## Root contract
 
 | Block / field | Contract |
 | --- | --- |
 | `terrain { ... }` | `size`, `chunk_size`, `streaming`, `sea_level`, `ocean_floor`, `seed`, `erosion { hydraulic; thermal; }`, `hydrology { rivers; lakes; }` |
-| `atmosphere { ... }` | `preset = golden_hour \| clear_day \| overcast \| twilight`, `sun_elevation`, `sun_azimuth`, `fog_color`, `fog_density` |
-| `region <name> { ... }` | `landform = continent \| island \| archipelago \| basin \| alpine_valley \| canyon \| caldera`, `at = (x, z)`, `radius`, `elevation`, `climate = tundra \| temperate \| arid \| tropical \| volcanic`, `blend` |
-| `settlement <name> { ... }` | `at`, `radius`, `safe_zone`, `flatten { blend; }`, `place <structure> as <alias> { offset; facing; footprint; }` |
+| `atmosphere { ... }` | `preset = golden_hour \| clear_day \| overcast \| twilight`, `sun_elevation`, `sun_azimuth`, `fog_color`, `fog_density`, optional `clouds { altitude; coverage; }`, optional `valley_mist { altitude; density; }` |
+| `region <name> { ... }` | `landform = continent \| island \| archipelago \| basin \| alpine_valley \| canyon \| caldera \| ridged_spire`, `at = (x, z)`, `radius`, `elevation`, `climate = tundra \| temperate \| arid \| tropical \| volcanic`, `blend` |
+| `settlement <name> { ... }` | `at`, `radius`, `safe_zone`, `flatten { blend; elevation?; }`, `place <structure> as <alias> { offset; facing; footprint; }` |
 | `road <name> { ... }` | `from`, `through = [...]`, `to`, `width`, `max_slope`, `surface = cobble \| dirt \| stone \| gravel \| sand` |
 | `route <name> { ... }` | `kind = trade \| patrol \| ferry \| trail \| caravan`, `from`, `through`, `to`, `width`, `max_slope`, `surface` |
-| `scatter <name> { ... }` | `asset`, `biome`, `climate?`, `density`, `min_spacing`, `avoid = [settlements, roads, water, cliffs]`, `scale`, `seed` |
+| `bridge <name> { ... }` | `on = <road>`, `at = (x, z)`, `span`, `width?`, `style = arch \| timber` |
+| `cave <name> { ... }` | `entrance = (x, [y,] z)`, `path = [...]`, `radius`, `kind = cavern \| mine \| dungeon_gate` |
+| `poi <name> { ... }` | `asset`, `at = (x, [y,] z)`, `facing`, `scale` |
+| `landmark <name> { ... }` | `kind = spire_ruin \| citadel \| ancient_tree \| monolith \| lighthouse`, `at`, `elevation`, `visibility_from = [...]` |
+| `zone <name> { ... }` | `kind`, `bounds = ((minX, minZ), (maxX, maxZ))` or `at` + `radius`, `danger`, `patrol_routes`, `encounter { cooldown; max_active; entry <model> { weight; count; time; crowd?; } }` |
+| `scatter <name> { ... }` | `asset`, `biome`, `climate?`, `density`, `min_spacing`, `avoid = [settlements, roads, routes, water, cliffs]`, `scale`, `seed`, optional `cluster { radius; count; spacing; }` |
 
 ## Example
 

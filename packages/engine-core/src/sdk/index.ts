@@ -32,9 +32,6 @@ export const generateRuntimeSdk = (
   manifest?: SdkManifestInput,
   options?: Omit<SdkGenerationOptions, 'manifest'>,
 ): readonly GeneratedSdkFile[] => {
-  if (manifest?.assets.some((asset) => asset.kind === 'world')) {
-    throw new Error('Runtime SDK generation does not support world assets yet.');
-  }
   const strategy = SDK_GENERATORS[target];
   return strategy.files({ ...options, ...(manifest ? { manifest } : {}) });
 };
