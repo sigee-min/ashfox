@@ -15,9 +15,19 @@ export interface VfxModuleIndex {
   readonly palettes: Map<string, VfxPalette>;
   readonly paramsByAlias: Map<string, Readonly<Record<string, AshfoxExpr>>>;
   readonly designEnv: Map<string, AshfoxExpr>;
-  readonly elements: Map<string, { readonly alias: string; readonly block: AshfoxNamedBlock }>;
-  readonly emitters: Map<string, { readonly alias: string; readonly block: AshfoxNamedBlock }>;
-  readonly recipes: Map<string, { readonly alias: string; readonly block: AshfoxNamedBlock }>;
+  readonly designEnvsByOwner: Map<string, ReadonlyMap<string, AshfoxExpr>>;
+  readonly elements: Map<
+    string,
+    { readonly alias: string; readonly ownerPath: string; readonly block: AshfoxNamedBlock }
+  >;
+  readonly emitters: Map<
+    string,
+    { readonly alias: string; readonly ownerPath: string; readonly block: AshfoxNamedBlock }
+  >;
+  readonly recipes: Map<
+    string,
+    { readonly alias: string; readonly ownerPath: string; readonly block: AshfoxNamedBlock }
+  >;
 }
 
 const mergeBlocks = (base: AshfoxNamedBlock, override?: AshfoxNamedBlock): AshfoxNamedBlock => {
@@ -47,12 +57,16 @@ const splitTargetRef = (ref: string): { readonly alias: string; readonly name: s
     : { alias: '', name: ref };
 };
 
-const envForAlias = (
+const envForOwner = (
   idx: VfxModuleIndex,
   alias: string,
+  ownerPath: string,
   extra?: ReadonlyMap<string, AshfoxExpr>,
+  baseEnv?: ReadonlyMap<string, AshfoxExpr>,
 ): VfxParamEnv => {
-  const merged = new Map<string, AshfoxExpr>(idx.designEnv);
+  const merged = new Map<string, AshfoxExpr>(baseEnv);
+  const ownerDesign = idx.designEnvsByOwner.get(ownerPath);
+  if (ownerDesign) for (const [k, v] of ownerDesign) merged.set(k, v);
   for (const [k, v] of Object.entries(idx.paramsByAlias.get(alias) ?? {})) merged.set(k, v);
   if (extra) for (const [k, v] of extra) merged.set(k, v);
   return merged;
@@ -102,6 +116,7 @@ const addRecipeStatement = (
 const expandRecipeUse = (
   recipeBlock: AshfoxNamedBlock,
   alias: string,
+  ownerPath: string,
   overrides: ReadonlyMap<string, AshfoxExpr>,
   idx: VfxModuleIndex,
   file: string,
@@ -109,7 +124,7 @@ const expandRecipeUse = (
   emittersOut: VfxEmitterSpec[],
   inheritedProps: Map<string, AshfoxExpr>,
 ): void => {
-  const env = envForAlias(idx, alias, overrides);
+  const env = envForOwner(idx, alias, ownerPath, overrides);
   for (const stmt of recipeBlock.block.statements) {
     addRecipeStatement(stmt, alias, env, file, elementsOut, emittersOut, inheritedProps);
   }
@@ -123,24 +138,36 @@ const resolveEntryElement = (
   stmt: AshfoxNamedBlock,
   idx: VfxModuleIndex,
   entryEnv: VfxParamEnv,
+  entryDesignEnv: ReadonlyMap<string, AshfoxExpr>,
+  entryParams: ReadonlyMap<string, AshfoxExpr>,
   file: string,
 ): VfxElementSpec => {
   if (!stmt.typeRef?.includes('.')) return readVfxElement(stmt, file, entryEnv);
   const tpl = idx.elements.get(stmt.typeRef);
   if (!tpl) return failVfx(file, stmt.span, 'exported VFX element', stmt.typeRef);
-  return readVfxElement(mergeBlocks(tpl.block, stmt), file, envForAlias(idx, tpl.alias, entryEnv));
+  return readVfxElement(
+    mergeBlocks(tpl.block, stmt),
+    file,
+    envForOwner(idx, tpl.alias, tpl.ownerPath, entryParams, entryDesignEnv),
+  );
 };
 
 const resolveEntryEmitter = (
   stmt: AshfoxNamedBlock,
   idx: VfxModuleIndex,
   entryEnv: VfxParamEnv,
+  entryDesignEnv: ReadonlyMap<string, AshfoxExpr>,
+  entryParams: ReadonlyMap<string, AshfoxExpr>,
   file: string,
 ): VfxEmitterSpec => {
   if (!stmt.typeRef?.includes('.')) return readVfxEmitter(stmt, file, entryEnv);
   const tpl = idx.emitters.get(stmt.typeRef);
   if (!tpl) return failVfx(file, stmt.span, 'exported VFX emitter', stmt.typeRef);
-  return readVfxEmitter(mergeBlocks(tpl.block, stmt), file, envForAlias(idx, tpl.alias, entryEnv));
+  return readVfxEmitter(
+    mergeBlocks(tpl.block, stmt),
+    file,
+    envForOwner(idx, tpl.alias, tpl.ownerPath, entryParams, entryDesignEnv),
+  );
 };
 
 const registerDesignPalette = (
@@ -195,6 +222,7 @@ export const indexUnitExports = (
   unit: VfxSourceUnit,
   idx: VfxModuleIndex,
   aliasPrefix?: string,
+  ownerPath = '',
 ): void => {
   if (aliasPrefix) idx.paramsByAlias.set(aliasPrefix, unit.params);
   indexUnitDesigns(unit, idx, aliasPrefix);
@@ -204,19 +232,64 @@ export const indexUnitExports = (
     if (!idx.palettes.has(name)) idx.palettes.set(name, pal);
   }
   const register = <T>(
-    map: Map<string, { readonly alias: string; readonly block: T }>,
+    map: Map<string, { readonly alias: string; readonly ownerPath: string; readonly block: T }>,
     items: Readonly<Record<string, T>>,
   ) => {
     for (const [name, block] of Object.entries(items)) {
       const alias = aliasPrefix ?? '';
       const key = aliasPrefix ? `${aliasPrefix}.${name}` : name;
-      map.set(key, { alias, block });
-      if (!map.has(name)) map.set(name, { alias, block });
+      map.set(key, { alias, ownerPath, block });
+      if (!map.has(name)) map.set(name, { alias, ownerPath, block });
     }
   };
   register(idx.elements, unit.elementBlocks);
   register(idx.emitters, unit.emitterBlocks);
   register(idx.recipes, unit.recipeBlocks);
+};
+
+const applyUseStatement = (
+  useStmt: AshfoxBareStmt,
+  entryPath: string,
+  idx: VfxModuleIndex,
+  elements: VfxElementSpec[],
+  emitters: VfxEmitterSpec[],
+  inheritedProps: Map<string, AshfoxExpr>,
+  rootEnv: Map<string, AshfoxExpr>,
+): void => {
+  const target = useTargetName(useStmt, entryPath);
+  const overrides = readUseOverrides(useStmt, entryPath);
+  const rec = idx.recipes.get(target);
+  if (rec) {
+    for (const [k, v] of envForOwner(idx, rec.alias, rec.ownerPath, overrides)) rootEnv.set(k, v);
+    expandRecipeUse(
+      rec.block,
+      rec.alias,
+      rec.ownerPath,
+      overrides,
+      idx,
+      entryPath,
+      elements,
+      emitters,
+      inheritedProps,
+    );
+    return;
+  }
+  const el = idx.elements.get(target);
+  if (el) {
+    elements.push(
+      readVfxElement(el.block, entryPath, envForOwner(idx, el.alias, el.ownerPath, overrides)),
+    );
+    return;
+  }
+  const em = idx.emitters.get(target);
+  if (em) {
+    emitters.push(
+      readVfxEmitter(em.block, entryPath, envForOwner(idx, em.alias, em.ownerPath, overrides)),
+    );
+    return;
+  }
+  const { name } = splitTargetRef(target);
+  failVfx(entryPath, useStmt.span, 'exported recipe, element, or emitter', name);
 };
 
 export const assembleVfxRecipeFromGraph = (
@@ -225,50 +298,21 @@ export const assembleVfxRecipeFromGraph = (
   idx: VfxModuleIndex,
   resolvePalette: (props: ReadonlyMap<string, AshfoxExpr>, env: VfxParamEnv) => VfxPalette,
 ): VfxRecipe => {
-  const entryEnv = new Map<string, AshfoxExpr>([
-    ...idx.designEnv.entries(),
-    ...Object.entries(unit.params),
-  ]);
-  const rootEnv = new Map<string, AshfoxExpr>(idx.designEnv.entries());
+  const entryDesignEnv = idx.designEnvsByOwner.get(entryPath) ?? idx.designEnv;
+  const entryParams = new Map<string, AshfoxExpr>(Object.entries(unit.params));
+  const entryEnv = new Map<string, AshfoxExpr>([...entryDesignEnv.entries(), ...entryParams]);
+  const rootEnv = new Map<string, AshfoxExpr>(entryDesignEnv.entries());
   const inheritedProps = new Map<string, AshfoxExpr>();
   const elements: VfxElementSpec[] = [];
   const emitters: VfxEmitterSpec[] = [];
   for (const useStmt of unit.uses) {
-    const target = useTargetName(useStmt, entryPath);
-    const overrides = readUseOverrides(useStmt, entryPath);
-    const rec = idx.recipes.get(target);
-    if (rec) {
-      for (const [k, v] of envForAlias(idx, rec.alias, overrides)) rootEnv.set(k, v);
-      expandRecipeUse(
-        rec.block,
-        rec.alias,
-        overrides,
-        idx,
-        entryPath,
-        elements,
-        emitters,
-        inheritedProps,
-      );
-      continue;
-    }
-    const el = idx.elements.get(target);
-    if (el) {
-      elements.push(readVfxElement(el.block, entryPath, envForAlias(idx, el.alias, overrides)));
-      continue;
-    }
-    const em = idx.emitters.get(target);
-    if (em) {
-      emitters.push(readVfxEmitter(em.block, entryPath, envForAlias(idx, em.alias, overrides)));
-      continue;
-    }
-    const { name } = splitTargetRef(target);
-    failVfx(entryPath, useStmt.span, 'exported recipe, element, or emitter', name);
+    applyUseStatement(useStmt, entryPath, idx, elements, emitters, inheritedProps, rootEnv);
   }
   for (const [k, v] of entryEnv) rootEnv.set(k, v);
   for (const el of unit.entryElements)
-    elements.push(resolveEntryElement(el, idx, entryEnv, entryPath));
+    elements.push(resolveEntryElement(el, idx, entryEnv, entryDesignEnv, entryParams, entryPath));
   for (const em of unit.entryEmitters)
-    emitters.push(resolveEntryEmitter(em, idx, entryEnv, entryPath));
+    emitters.push(resolveEntryEmitter(em, idx, entryEnv, entryDesignEnv, entryParams, entryPath));
   const mergedProps = new Map<string, AshfoxExpr>(inheritedProps);
   for (const [k, v] of Object.entries(unit.props)) mergedProps.set(k, v);
   const palette = resolvePalette(mergedProps, rootEnv);

@@ -208,10 +208,15 @@ const edgeCfg = JSON.stringify({
           { name: 'compound_fort', path: 'structures/compound_fort.ashfox' },
           { name: 'deferred_vfx', path: 'vfx/deferred_vfx.ashfox' },
           { name: 'exported_palette_vfx', path: 'vfx/exported_palette_vfx.ashfox' },
+          { name: 'scoped_alias_vfx', path: 'vfx/scoped_alias_vfx.ashfox' },
           { name: 'voice_design_sfx', path: 'sounds/voice_design_sfx.ashfox' },
         ],
         modules: [
           { subpath: './palette_lib', path: 'vfx/palette_lib.ashfox' },
+          { subpath: './design_a', path: 'vfx/design_a.ashfox' },
+          { subpath: './design_b', path: 'vfx/design_b.ashfox' },
+          { subpath: './mod_a', path: 'vfx/mod_a.ashfox' },
+          { subpath: './mod_b', path: 'vfx/mod_b.ashfox' },
           { subpath: './voice_mat_design', path: 'sounds/voice_mat_design.ashfox' },
         ],
         dependencies: [],
@@ -326,6 +331,63 @@ vfx exported_palette_vfx {
 }`,
   },
   {
+    path: 'assets/vfx/design_a.ashfox',
+    source: `ashfox 1
+module design_a {
+  export design Shape { bevel: ratio = 0.2; }
+}`,
+  },
+  {
+    path: 'assets/vfx/design_b.ashfox',
+    source: `ashfox 1
+module design_b {
+  export design Shape { bevel: ratio = 0.8; }
+}`,
+  },
+  {
+    path: 'assets/vfx/mod_a.ashfox',
+    source: `ashfox 1
+module mod_a {
+  import "./design_a.ashfox" as theme;
+  export element ring_a : ring {
+    at = 0.05s..0.45s; blend = additive; radius = 2u..12u; segments = 24; bevel = theme.Shape.bevel;
+    texture magic_circle { runes = 12; rings = 3; seed = 9; }
+    scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0;
+  }
+}`,
+  },
+  {
+    path: 'assets/vfx/mod_b.ashfox',
+    source: `ashfox 1
+module mod_b {
+  import "./design_b.ashfox" as theme;
+  export element arc_b : slash_arc {
+    at = 0.05s..0.45s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg;
+    texture slash_streak { posterize = 4; bristles = 50%; seed = 9; }
+    dissolve directional_wipe { frames = 8; edge_glow = core; }
+    scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0;
+  }
+  export element ring_b : ring {
+    at = 0.08s..0.52s; blend = additive; radius = 2u..10u; segments = 24; bevel = theme.Shape.bevel;
+    texture magic_circle { runes = 12; rings = 3; seed = 7; }
+    scale = 0.5 -> 1.1; alpha = 0.3 -> 0.9 -> 0.0;
+  }
+}`,
+  },
+  {
+    path: 'assets/vfx/scoped_alias_vfx.ashfox',
+    source: `ashfox 1
+vfx scoped_alias_vfx {
+  import "./mod_a.ashfox" as ma;
+  import "./mod_b.ashfox" as mb;
+  import "std/core/theme/frost_citadel" as theme;
+  duration = 0.6s; fps = 30; loop = once; palette = theme.ThemeVfx;
+  element el_a : ma.ring_a { }
+  element el_arc : mb.arc_b { }
+  element el_b : mb.ring_b { }
+}`,
+  },
+  {
     path: 'assets/sounds/voice_mat_design.ashfox',
     source: `ashfox 1
 module voice_mat_design {
@@ -373,6 +435,14 @@ if (edgeRes.ok) {
   );
   assert.ok(exportedVfx && exportedVfx.kind === 'vfx');
   assert.equal(exportedVfx.vfx.palette.core, '#e8ffff');
+  const scopedVfx = edgeRes.products.find(
+    (p) => p.kind === 'vfx' && p.entry.entryName === 'scoped_alias_vfx',
+  );
+  assert.ok(scopedVfx && scopedVfx.kind === 'vfx');
+  const p0 = scopedVfx.recipe.elements[0]?.primitive;
+  const p2 = scopedVfx.recipe.elements[2]?.primitive;
+  assert.equal(p0?.kind === 'ring' ? p0.bevelHeight : undefined, 0.2);
+  assert.equal(p2?.kind === 'ring' ? p2.bevelHeight : undefined, 0.8);
 }
 
 console.log('themes 5-domain coherence ok');

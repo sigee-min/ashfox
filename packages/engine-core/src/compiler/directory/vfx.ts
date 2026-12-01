@@ -47,9 +47,13 @@ const unitDesignEnv = (
   unit: VfxSourceUnit,
   unitPath: string,
   unitsByPath: ReadonlyMap<string, VfxSourceUnit>,
-  fallback: Map<string, AshfoxExpr>,
 ): Map<string, AshfoxExpr> => {
-  const env = new Map<string, AshfoxExpr>(fallback);
+  const env = new Map<string, AshfoxExpr>();
+  for (const [designName, fields] of Object.entries(unit.designs ?? {})) {
+    for (const [field, expr] of Object.entries(fields)) {
+      env.set(`${designName}.${field}`, expr);
+    }
+  }
   for (const imp of unit.imports) {
     const target = unitsByPath.get(resolveImportPath(unitPath, imp.path));
     for (const [designName, fields] of Object.entries(target?.designs ?? {})) {
@@ -85,7 +89,7 @@ const collectModules = (
   }
   const unit = parseVfxSource(file.source, entryPath);
   unitsByPath.set(entryPath, unit);
-  indexUnitExports(unit, idx, aliasPrefix);
+  indexUnitExports(unit, idx, aliasPrefix, entryPath);
   for (const imp of unit.imports) {
     collectModules(
       resolveImportPath(entryPath, imp.path),
@@ -97,13 +101,9 @@ const collectModules = (
       imp.alias,
     );
   }
-  resolveVfxDeferredPalettes(
-    unit,
-    entryPath,
-    idx,
-    aliasPrefix,
-    unitDesignEnv(unit, entryPath, unitsByPath, idx.designEnv),
-  );
+  const ownerDesignEnv = unitDesignEnv(unit, entryPath, unitsByPath);
+  idx.designEnvsByOwner.set(entryPath, ownerDesignEnv);
+  resolveVfxDeferredPalettes(unit, entryPath, idx, aliasPrefix, ownerDesignEnv);
 };
 
 const createModuleIndex = (
@@ -120,12 +120,13 @@ const createModuleIndex = (
     ),
     paramsByAlias: new Map(),
     designEnv: new Map(),
+    designEnvsByOwner: new Map(),
     elements: new Map(),
     emitters: new Map(),
     recipes: new Map(),
   };
   const unitsByPath = new Map<string, VfxSourceUnit>([[entryPath, unit]]);
-  indexUnitExports(unit, idx);
+  indexUnitExports(unit, idx, undefined, entryPath);
   const seen = new Set<string>([entryPath]);
   for (const imp of unit.imports) {
     collectModules(
@@ -138,13 +139,9 @@ const createModuleIndex = (
       imp.alias,
     );
   }
-  resolveVfxDeferredPalettes(
-    unit,
-    entryPath,
-    idx,
-    undefined,
-    unitDesignEnv(unit, entryPath, unitsByPath, idx.designEnv),
-  );
+  const entryDesignEnv = unitDesignEnv(unit, entryPath, unitsByPath);
+  idx.designEnvsByOwner.set(entryPath, entryDesignEnv);
+  resolveVfxDeferredPalettes(unit, entryPath, idx, undefined, entryDesignEnv);
   return idx;
 };
 
