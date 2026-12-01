@@ -148,6 +148,21 @@ const runTests = (): void => {
     assert.equal(warm1.ok, true);
     assert.equal(warm2.ok, true);
     assert.equal(warm2.result.bundleHash, buildRes.result.bundleHash);
+
+    const badGifPath = path.join(temp, 'assets/worlds/bad-gif.ashfox');
+    fs.writeFileSync(
+      badGifPath,
+      `ashfox 1
+world bad_gif {
+  terrain { size = 64u; chunk_size = 64u; seed = 1; }
+  preview anim { kind = gif; camera = perspective; }
+  region core { landform = continent; at = (0, 0); radius = 32; elevation = 12; climate = temperate; }
+}`,
+      'utf8',
+    );
+    const badGifRes = runCli('check', badGifPath, '--json', '--no-cache');
+    assert.notEqual(badGifRes.status, 0);
+    assert.match(badGifRes.stdout + badGifRes.stderr, /gif/i);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }

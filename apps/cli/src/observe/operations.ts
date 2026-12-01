@@ -352,18 +352,24 @@ const assertNonModelViewDefaults = (v: ViewOptions, allowVfx: boolean): void => 
 
 const STRUCTURE_ONLY_SHEETS = new Set(['exterior', 'cutaway', 'interior']);
 
-const assertRenderOptions = (asset: Prepared, v: ViewOptions, gif: boolean): void => {
-  if (asset.kind !== 'model' && asset.kind !== 'structure') {
-    assertNonModelViewDefaults(v, asset.kind === 'vfx' || asset.kind === 'world');
-  }
-  if (v.cutaway !== undefined && asset.kind !== 'structure')
-    throw new BuildFailure('observe.option', 'cutaway requires a structure source', 2);
+const assertSheetOptions = (asset: Prepared, v: ViewOptions, gif: boolean): void => {
   if (v.sheet === 'turnaround' && asset.kind !== 'model' && asset.kind !== 'structure')
     throw new BuildFailure('observe.option', 'sheet turnaround requires a model or structure', 2);
   if (v.sheet && STRUCTURE_ONLY_SHEETS.has(v.sheet) && asset.kind !== 'structure')
     throw new BuildFailure('observe.option', `sheet ${v.sheet} requires a structure source`, 2);
   if (gif && v.sheet !== undefined)
     throw new BuildFailure('observe.option', 'sheet requires still render, not gif', 2);
+};
+
+const assertRenderOptions = (asset: Prepared, v: ViewOptions, gif: boolean): void => {
+  if (asset.kind !== 'model' && asset.kind !== 'structure') {
+    assertNonModelViewDefaults(v, asset.kind === 'vfx' || asset.kind === 'world');
+  }
+  if (v.cutaway !== undefined && asset.kind !== 'structure')
+    throw new BuildFailure('observe.option', 'cutaway requires a structure source', 2);
+  assertSheetOptions(asset, v, gif);
+  if (asset.kind === 'world' && gif)
+    throw new BuildFailure('observe.option', 'world preview does not support kind = "gif"', 2);
   if (asset.kind !== 'sprite' && v.stage !== 'final')
     throw new BuildFailure('observe.option', 'stage requires a sprite source', 2);
   if (asset.kind !== 'sound' && v.variant !== undefined)

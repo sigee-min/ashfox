@@ -249,6 +249,9 @@ export const validateSinglePreview = (
   if (out.kind === 'gif' && out.sheet !== undefined) {
     failDecl(file, 'preview with kind = "gif" cannot specify sheet');
   }
+  if (kind === 'world' && out.kind === 'gif') {
+    failDecl(file, 'world preview does not support kind = "gif"');
+  }
   if (out.sheet === 'turnaround' && kind !== 'model' && kind !== 'structure') {
     failDecl(file, 'sheet turnaround requires model or structure asset');
   }

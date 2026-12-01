@@ -273,7 +273,7 @@ const buildCamera = (product: WorldProduct, opts?: WorldCameraOptions): Perspect
     fwd,
     right: [-fwd[2] / rLen, 0, fwd[0] / rLen],
     fogRgb: parseHexRgb(product.source.atmosphere.fogColor),
-    fogDen: Math.max(0.001, product.source.atmosphere.fogDensity * 1.4),
+    fogDen: Math.max(0.001, product.source.atmosphere.fogDensity * 1.4) * Math.min(1, zoom),
   };
 };
 
@@ -375,6 +375,32 @@ const samplePerspectiveColumnHit = (
   return { rawH, sy, stepDrop, isWater, baseRgb, riserRgb, topShade };
 };
 
+const slabInterval = (
+  origin: number,
+  dir: number,
+  half: number,
+): readonly [number, number] | null => {
+  if (Math.abs(dir) < 1e-8) return Math.abs(origin) <= half ? [0, Infinity] : null;
+  const a = (-half - origin) / dir;
+  const b = (half - origin) / dir;
+  return [Math.min(a, b), Math.max(a, b)];
+};
+
+const rayWorldRange = (
+  camX: number,
+  camZ: number,
+  dx: number,
+  dz: number,
+  half: number,
+): readonly [number, number] | null => {
+  const sx = slabInterval(camX, dx, half);
+  const sz = slabInterval(camZ, dz, half);
+  if (!sx || !sz) return null;
+  const tStart = Math.max(4, sx[0], sz[0]);
+  const tEnd = Math.min(sx[1], sz[1]);
+  return tStart < tEnd ? [tStart, tEnd] : null;
+};
+
 const castPerspectiveColumn = (
   product: WorldProduct,
   cam: PerspectiveCam,
@@ -388,12 +414,16 @@ const castPerspectiveColumn = (
   const u = ((px / (width - 1)) * 2 - 1) * 0.85 * (width / height);
   const [rayDx, rayDz] = [cam.fwd[0] + cam.right[0] * u, cam.fwd[2] + cam.right[2] * u];
   const horizLen = Math.hypot(rayDx, rayDz) || 1;
+  const [dirX, dirZ] = [rayDx / horizLen, rayDz / horizLen];
+  const range = rayWorldRange(cam.camX, cam.camZ, dirX, dirZ, half);
+  if (!range) return;
+  const [distStart, distEnd] = range;
+  const step = Math.max(0.45, (distEnd - distStart) / 900);
   const fwdHoriz = Math.hypot(cam.fwd[0], cam.fwd[2]);
   let [yBot, prevColH] = [height, hf.oceanFloor];
-  for (let dist = 10; dist < hf.size * 1.32 && yBot > 0; dist += 0.45) {
-    const wx = cam.camX + (rayDx / horizLen) * dist;
-    const wz = cam.camZ + (rayDz / horizLen) * dist;
-    if (wx < -half || wx > half || wz < -half || wz > half) continue;
+  for (let dist = distStart; dist < distEnd && yBot > 0; dist += step) {
+    const wx = cam.camX + dirX * dist;
+    const wz = cam.camZ + dirZ * dist;
     const hit = samplePerspectiveColumnHit(product, cam, wx, wz, dist, fwdHoriz, height, prevColH);
     if (!hit) continue;
     prevColH = hit.rawH;

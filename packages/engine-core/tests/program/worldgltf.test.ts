@@ -440,6 +440,22 @@ world deep_sea {
   assert.equal(pngDv.getUint32(16, false), 320);
   assert.equal(pngDv.getUint32(20, false), 200);
 
+  // Verify extreme zoom-out (zoom = 0.1) still hits and renders distinct terrain heights
+  const tallPeakWorld = compileWorld(
+    parseWorldSource(
+      `ashfox 1
+world tall_peak {
+  terrain { size = 64u; chunk_size = 64u; seed = 2; }
+  region core { landform = continent; at = (0, 0); radius = 40; elevation = 48; climate = temperate; }
+}`,
+      'tall.ashfox',
+    ),
+  );
+  assert.notEqual(
+    sha256(renderWorldPerspectivePng(defaultFogWorld, 160, 100, { zoom: 0.1 })),
+    sha256(renderWorldPerspectivePng(tallPeakWorld, 160, 100, { zoom: 0.1 })),
+  );
+
   const qaTarget = QA_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-qa-'));
   try {
     fs.mkdirSync(qaTarget, { recursive: true });
