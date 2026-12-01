@@ -74,10 +74,16 @@ export type RuntimeAsset = RuntimeAssetBase &
   );
 export interface GamePackOptions {
   readonly deduplicateTextures?: boolean;
+  readonly packAtlases?: boolean;
+}
+export interface GameSpriteAtlasRecord {
+  readonly image: FileRecord;
+  readonly manifest: FileRecord;
 }
 export interface GameAssetManifest {
   readonly format: 'ashfox-game-assets';
   readonly version: 1;
   readonly sharedTextures?: readonly FileRecord[];
+  readonly spriteAtlas?: GameSpriteAtlasRecord;
   readonly assets: readonly RuntimeAsset[];
 }

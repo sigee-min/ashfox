@@ -4,7 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { compileBundle, packSharedWorldPropAtlas, readSnapshot } from '@ashfox/asset-build';
+import {
+  compileBundle,
+  packSharedWorldPropAtlas,
+  readGameAssetManifest,
+  readSnapshot,
+} from '@ashfox/asset-build';
 
 const validator = require('gltf-validator');
 
@@ -358,10 +363,47 @@ const main = async () => {
             directory: 'dist/town_signpost',
           },
         ],
+        packs: [
+          {
+            name: 'world_props_pack',
+            format: 'game_assets',
+            directory: 'dist/game',
+            archive: false,
+            audio: 'wav',
+            unitsPerMeter: 1,
+            pixelsPerUnit: 16,
+            spriteFilter: 'nearest',
+            assets: [
+              { id: 'prop.rune_bricks', source: 'rune_bricks', path: 'models/rune_bricks' },
+              {
+                id: 'prop.concrete_barrier',
+                source: 'concrete_barrier',
+                path: 'models/concrete_barrier',
+              },
+              { id: 'prop.town_signpost', source: 'town_signpost', path: 'models/town_signpost' },
+            ],
+          },
+        ],
       }),
     );
     const bundle = await compileBundle(readSnapshot(cfg), 'test-toolchain');
-    const realGlbs = bundle.artifacts.filter((a) => a.path.endsWith('.glb'));
+    const packPrefix = 'assets/world_props_pack/game-assets/';
+    const packFiles = bundle.artifacts
+      .filter((a) => a.path.startsWith(packPrefix))
+      .map((a) => ({ path: a.path.slice(packPrefix.length), bytes: a.bytes }));
+    const packManifest = readGameAssetManifest(
+      JSON.parse(
+        Buffer.from(packFiles.find((f) => f.path === 'assets.json')!.bytes).toString('utf8'),
+      ),
+    );
+    assert.ok(
+      (packManifest.sharedTextures ?? []).some((t) => t.path === 'shared/world_props_atlas.png'),
+      'compiled game pack emits shared/world_props_atlas.png',
+    );
+    await validateAll(packFiles);
+    const realGlbs = bundle.artifacts.filter(
+      (a) => a.path.endsWith('.glb') && !a.path.startsWith('assets/world_props_pack/'),
+    );
     const realPacked = packSharedWorldPropAtlas(realGlbs);
     assert.ok(realPacked.stats.propsPacked >= 2, 'real showcase props packed');
     assert.ok(realPacked.stats.texturesMerged >= 2, 'real showcase textures merged');

@@ -122,6 +122,7 @@ const verifyGameManifestAssets = (
   const references = [
     ...manifest.assets.flatMap((a) => a.files),
     ...(manifest.sharedTextures ?? []),
+    ...(manifest.spriteAtlas ? [manifest.spriteAtlas.image, manifest.spriteAtlas.manifest] : []),
   ]
     .map((f) => ({ ...f, path: root + f.path }))
     .sort((a, b) => compareText(a.path, b.path));

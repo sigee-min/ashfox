@@ -131,7 +131,8 @@ export const parseGlb = (bytes: Uint8Array): { gltf: GlbJson; binChunk: Uint8Arr
     if (type === 0x4e4f534a && !gltf) {
       gltf = JSON.parse(decodeUtf8(bytes.subarray(offset + 8, end))) as GlbJson;
     } else if (type === 0x004e4942 && !binChunk) {
-      binChunk = bytes.subarray(offset + 8, end);
+      // Copy via new Uint8Array(...) because Node Buffer.prototype.slice aliases memory.
+      binChunk = new Uint8Array(bytes.subarray(offset + 8, end));
     }
     offset = end;
   }

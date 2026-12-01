@@ -10,6 +10,7 @@ export interface DecodedPng {
 interface PngChunks {
   readonly width: number;
   readonly height: number;
+  readonly bitDepth: number;
   readonly colorType: number;
   readonly idat: Uint8Array;
   readonly plte?: Uint8Array;
@@ -35,9 +36,20 @@ const concatChunks = (parts: readonly Uint8Array[]): Uint8Array => {
   return out;
 };
 
+const isSupportedFormat = (colorType: number, bitDepth: number): boolean => {
+  if (colorType === 3) return [1, 2, 4, 8].includes(bitDepth);
+  if (colorType === 0) return [1, 2, 4, 8].includes(bitDepth);
+  return bitDepth === 8 && [2, 4, 6].includes(colorType);
+};
+
 const parseIhdr = (
   data: Uint8Array,
-): { readonly width: number; readonly height: number; readonly colorType: number } => {
+): {
+  readonly width: number;
+  readonly height: number;
+  readonly bitDepth: number;
+  readonly colorType: number;
+} => {
   if (data.byteLength !== 13) throw new Error('Invalid PNG IHDR length');
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
   const width = view.getUint32(0);
@@ -45,18 +57,22 @@ const parseIhdr = (
   const bitDepth = data[8]!;
   const colorType = data[9]!;
   const interlace = data[12]!;
-  if (width <= 0 || height <= 0 || bitDepth !== 8 || interlace !== 0) {
-    throw new Error('Unsupported PNG format (requires 8-bit non-interlaced)');
+  if (width <= 0 || height <= 0 || interlace !== 0 || !isSupportedFormat(colorType, bitDepth)) {
+    throw new Error(`Unsupported PNG format (colorType=${colorType}, bitDepth=${bitDepth})`);
   }
-  return { width, height, colorType };
+  return { width, height, bitDepth, colorType };
 };
 
 const parsePngChunks = (bytes: Uint8Array): PngChunks => {
   if (!hasPngSignature(bytes)) throw new Error('Invalid PNG signature');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let offset = 8;
-  let ihdr: { readonly width: number; readonly height: number; readonly colorType: number } | null =
-    null;
+  let ihdr: {
+    readonly width: number;
+    readonly height: number;
+    readonly bitDepth: number;
+    readonly colorType: number;
+  } | null = null;
   let plte: Uint8Array | undefined;
   let trns: Uint8Array | undefined;
   const idatParts: Uint8Array[] = [];
@@ -103,11 +119,10 @@ const unfilterByte = (
 
 const unfilterScanlines = (
   raw: Uint8Array,
-  width: number,
+  rowBytes: number,
   height: number,
   bpp: number,
 ): Uint8Array => {
-  const rowBytes = width * bpp;
   if (raw.byteLength < (rowBytes + 1) * height) throw new Error('Truncated PNG scanlines');
   const out = new Uint8Array(rowBytes * height);
   for (let y = 0; y < height; y += 1) {
@@ -125,12 +140,33 @@ const unfilterScanlines = (
   return out;
 };
 
-const bytesPerPixel = (colorType: number): number => {
+const channelsForColorType = (colorType: number): number => {
   if (colorType === 6) return 4;
   if (colorType === 2) return 3;
   if (colorType === 4) return 2;
-  if (colorType === 3 || colorType === 0) return 1;
-  throw new Error(`Unsupported PNG colorType ${colorType}`);
+  return 1;
+};
+
+const unpackSubByteSamples = (
+  unfiltered: Uint8Array,
+  width: number,
+  height: number,
+  bitDepth: number,
+): Uint8Array => {
+  if (bitDepth === 8) return unfiltered;
+  const rowBytes = Math.ceil((width * bitDepth) / 8);
+  const perByte = 8 / bitDepth;
+  const mask = (1 << bitDepth) - 1;
+  const out = new Uint8Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    const rowOff = y * rowBytes;
+    const dstOff = y * width;
+    for (let x = 0; x < width; x += 1) {
+      const shift = 8 - bitDepth * ((x % perByte) + 1);
+      out[dstOff + x] = (unfiltered[rowOff + Math.floor(x / perByte)]! >> shift) & mask;
+    }
+  }
+  return out;
 };
 
 const rgbToRgba = (unfiltered: Uint8Array, total: number): Uint8Array => {
@@ -145,14 +181,14 @@ const rgbToRgba = (unfiltered: Uint8Array, total: number): Uint8Array => {
 };
 
 const paletteToRgba = (
-  unfiltered: Uint8Array,
+  indices: Uint8Array,
   total: number,
   plte: Uint8Array,
   trns?: Uint8Array,
 ): Uint8Array => {
   const rgba = new Uint8Array(total * 4);
   for (let i = 0; i < total; i += 1) {
-    const idx = unfiltered[i]!;
+    const idx = indices[i]!;
     rgba[i * 4] = plte[idx * 3] ?? 0;
     rgba[i * 4 + 1] = plte[idx * 3 + 1] ?? 0;
     rgba[i * 4 + 2] = plte[idx * 3 + 2] ?? 0;
@@ -161,49 +197,53 @@ const paletteToRgba = (
   return rgba;
 };
 
-const grayToRgba = (unfiltered: Uint8Array, total: number, hasAlpha: boolean): Uint8Array => {
+const grayToRgba = (
+  samples: Uint8Array,
+  total: number,
+  bitDepth: number,
+  hasAlpha: boolean,
+): Uint8Array => {
   const rgba = new Uint8Array(total * 4);
   const stride = hasAlpha ? 2 : 1;
+  const maxVal = (1 << bitDepth) - 1;
   for (let i = 0; i < total; i += 1) {
-    const g = unfiltered[i * stride]!;
+    const raw = samples[i * stride]!;
+    const g = bitDepth === 8 ? raw : Math.round((raw * 255) / maxVal);
     rgba[i * 4] = g;
     rgba[i * 4 + 1] = g;
     rgba[i * 4 + 2] = g;
-    rgba[i * 4 + 3] = hasAlpha ? unfiltered[i * 2 + 1]! : 255;
+    rgba[i * 4 + 3] = hasAlpha ? samples[i * 2 + 1]! : 255;
   }
   return rgba;
 };
 
-const convertToRgba8 = (
-  unfiltered: Uint8Array,
-  width: number,
-  height: number,
-  colorType: number,
-  plte?: Uint8Array,
-  trns?: Uint8Array,
-): Uint8Array => {
-  const total = width * height;
-  if (colorType === 6) return unfiltered;
-  if (colorType === 2) return rgbToRgba(unfiltered, total);
-  if (colorType === 3 && plte) return paletteToRgba(unfiltered, total, plte, trns);
-  if (colorType === 0 || colorType === 4) return grayToRgba(unfiltered, total, colorType === 4);
+const convertToRgba8 = (unfiltered: Uint8Array, chunks: PngChunks): Uint8Array => {
+  const total = chunks.width * chunks.height;
+  if (chunks.colorType === 6) return unfiltered;
+  if (chunks.colorType === 2) return rgbToRgba(unfiltered, total);
+  if (chunks.colorType === 3 && chunks.plte) {
+    const indices = unpackSubByteSamples(unfiltered, chunks.width, chunks.height, chunks.bitDepth);
+    return paletteToRgba(indices, total, chunks.plte, chunks.trns);
+  }
+  if (chunks.colorType === 0 || chunks.colorType === 4) {
+    const samples =
+      chunks.colorType === 0
+        ? unpackSubByteSamples(unfiltered, chunks.width, chunks.height, chunks.bitDepth)
+        : unfiltered;
+    return grayToRgba(samples, total, chunks.bitDepth, chunks.colorType === 4);
+  }
   throw new Error('Missing PLTE chunk for indexed PNG');
 };
 
-/** Decode an 8-bit non-interlaced PNG buffer into dense RGBA8 pixels. */
+/** Decode a 1/2/4/8-bit non-interlaced PNG buffer into dense RGBA8 pixels. */
 export const decodePngRgba = (bytes: Uint8Array): DecodedPng => {
   const chunks = parsePngChunks(bytes);
-  const bpp = bytesPerPixel(chunks.colorType);
+  const channels = channelsForColorType(chunks.colorType);
+  const rowBytes = Math.ceil((chunks.width * chunks.bitDepth * channels) / 8);
+  const bpp = Math.max(1, Math.ceil((chunks.bitDepth * channels) / 8));
   const raw = unzlibSync(chunks.idat);
-  const unfiltered = unfilterScanlines(raw, chunks.width, chunks.height, bpp);
-  const rgba = convertToRgba8(
-    unfiltered,
-    chunks.width,
-    chunks.height,
-    chunks.colorType,
-    chunks.plte,
-    chunks.trns,
-  );
+  const unfiltered = unfilterScanlines(raw, rowBytes, chunks.height, bpp);
+  const rgba = convertToRgba8(unfiltered, chunks);
   return { width: chunks.width, height: chunks.height, rgba };
 };
 

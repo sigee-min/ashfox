@@ -425,35 +425,68 @@ const validateManifestAsset = (raw: unknown, ids: Set<string>, allPaths: Set<str
     fail('Incomplete file references');
 };
 
+const validateFileEntry = (
+  rawFile: unknown,
+  allPaths: Set<string>,
+  isValidPath: (filePath: string) => boolean,
+  label: string,
+): void => {
+  const f = record(rawFile, ['path', 'sha256', 'byteLength']);
+  const filePath = f.path;
+  if (
+    typeof filePath !== 'string' ||
+    !safeRelative(filePath) ||
+    !isValidPath(filePath) ||
+    allPaths.has(filePath.toLowerCase()) ||
+    typeof f.sha256 !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(f.sha256) ||
+    !Number.isSafeInteger(f.byteLength) ||
+    (f.byteLength as number) < 0
+  )
+    return fail(label);
+  allPaths.add(filePath.toLowerCase());
+};
+
 const validateSharedTextures = (raw: unknown, allPaths: Set<string>): void => {
   if (!Array.isArray(raw) || !raw.length || raw.length > 8192)
     return fail('Invalid sharedTextures');
   for (const rawFile of raw as unknown[]) {
-    const f = record(rawFile, ['path', 'sha256', 'byteLength']);
-    const filePath = f.path;
-    if (
-      typeof filePath !== 'string' ||
-      !safeRelative(filePath) ||
-      !filePath.startsWith('textures/') ||
-      !filePath.endsWith('.png') ||
-      allPaths.has(filePath.toLowerCase()) ||
-      typeof f.sha256 !== 'string' ||
-      !/^[a-f0-9]{64}$/.test(f.sha256) ||
-      !Number.isSafeInteger(f.byteLength) ||
-      (f.byteLength as number) < 0
-    )
-      return fail('Invalid shared texture record');
-    allPaths.add(filePath.toLowerCase());
+    validateFileEntry(
+      rawFile,
+      allPaths,
+      (filePath) =>
+        (filePath.startsWith('textures/') || filePath.startsWith('shared/')) &&
+        filePath.endsWith('.png'),
+      'Invalid shared texture record',
+    );
   }
+};
+
+const validateSpriteAtlas = (raw: unknown, allPaths: Set<string>): void => {
+  const atlas = record(raw, ['image', 'manifest']);
+  validateFileEntry(
+    atlas.image,
+    allPaths,
+    (filePath) => filePath === 'sprites/atlas.png',
+    'Invalid spriteAtlas image record',
+  );
+  validateFileEntry(
+    atlas.manifest,
+    allPaths,
+    (filePath) => filePath === 'sprites/atlas.json',
+    'Invalid spriteAtlas manifest record',
+  );
 };
 
 /** Validate the generated runtime contract before consuming file references. */
 export const readGameAssetManifest = (value: unknown): GameAssetManifest => {
-  const hasShared = isClosedContractRecord(value) && 'sharedTextures' in value;
-  const r = record(
-    value,
-    hasShared ? ['format', 'version', 'sharedTextures', 'assets'] : ['format', 'version', 'assets'],
-  );
+  const isRec = isClosedContractRecord(value);
+  const hasShared = isRec && 'sharedTextures' in value;
+  const hasSpriteAtlas = isRec && 'spriteAtlas' in value;
+  const keys = ['format', 'version', 'assets'];
+  if (hasShared) keys.push('sharedTextures');
+  if (hasSpriteAtlas) keys.push('spriteAtlas');
+  const r = record(value, keys);
   if (
     r.format !== 'ashfox-game-assets' ||
     r.version !== 1 ||
@@ -465,5 +498,6 @@ export const readGameAssetManifest = (value: unknown): GameAssetManifest => {
     allPaths = new Set<string>();
   for (const raw of r.assets) validateManifestAsset(raw, ids, allPaths);
   if (hasShared) validateSharedTextures(r.sharedTextures, allPaths);
+  if (hasSpriteAtlas) validateSpriteAtlas(r.spriteAtlas, allPaths);
   return value as GameAssetManifest;
 };

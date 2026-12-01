@@ -8,6 +8,7 @@ import {
   compileBundle,
   packGameSpriteAtlas,
   parseSpriteNineSlice,
+  readGameAssetManifest,
   readSnapshot,
 } from '@ashfox/asset-build';
 
@@ -17,6 +18,7 @@ const readPngRgba = (png: Uint8Array): { width: number; height: number; rgba: Ui
   let off = 8;
   let width = 0;
   let height = 0;
+  let bitDepth = 8;
   let colorType = 0;
   let plte = Buffer.alloc(0);
   let trns: Buffer | null = null;
@@ -28,6 +30,7 @@ const readPngRgba = (png: Uint8Array): { width: number; height: number; rgba: Ui
     if (type === 'IHDR') {
       width = data.readUInt32BE(0);
       height = data.readUInt32BE(4);
+      bitDepth = data[8]!;
       colorType = data[9]!;
     } else if (type === 'PLTE') plte = data;
     else if (type === 'tRNS') trns = data;
@@ -35,9 +38,10 @@ const readPngRgba = (png: Uint8Array): { width: number; height: number; rgba: Ui
     else if (type === 'IEND') break;
     off += 12 + len;
   }
-  const bpp = colorType === 6 ? 4 : colorType === 2 ? 3 : 1;
+  const channels = colorType === 6 ? 4 : colorType === 2 ? 3 : 1;
+  const rowBytes = Math.ceil((width * bitDepth * channels) / 8);
+  const bpp = Math.max(1, Math.ceil((bitDepth * channels) / 8));
   const raw = zlib.inflateSync(Buffer.concat(idats));
-  const rowBytes = width * bpp;
   const unf = Buffer.alloc(rowBytes * height);
   for (let y = 0; y < height; y += 1) {
     const filter = raw[y * (rowBytes + 1)]!;
@@ -62,18 +66,28 @@ const readPngRgba = (png: Uint8Array): { width: number; height: number; rgba: Ui
   }
   if (colorType === 6) return { width, height, rgba: new Uint8Array(unf) };
   const rgba = new Uint8Array(width * height * 4);
-  for (let i = 0; i < width * height; i += 1) {
-    if (colorType === 2) {
-      rgba[i * 4] = unf[i * 3]!;
-      rgba[i * 4 + 1] = unf[i * 3 + 1]!;
-      rgba[i * 4 + 2] = unf[i * 3 + 2]!;
-      rgba[i * 4 + 3] = 255;
-    } else {
-      const idx = unf[i]!;
-      rgba[i * 4] = plte[idx * 3] ?? 0;
-      rgba[i * 4 + 1] = plte[idx * 3 + 1] ?? 0;
-      rgba[i * 4 + 2] = plte[idx * 3 + 2] ?? 0;
-      rgba[i * 4 + 3] = trns && idx < trns.length ? trns[idx]! : 255;
+  const perByte = 8 / bitDepth;
+  const mask = (1 << bitDepth) - 1;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const i = y * width + x;
+      if (colorType === 2) {
+        rgba[i * 4] = unf[i * 3]!;
+        rgba[i * 4 + 1] = unf[i * 3 + 1]!;
+        rgba[i * 4 + 2] = unf[i * 3 + 2]!;
+        rgba[i * 4 + 3] = 255;
+      } else {
+        const idx =
+          bitDepth === 8
+            ? unf[i]!
+            : (unf[y * rowBytes + Math.floor(x / perByte)]! >>
+                (8 - bitDepth * ((x % perByte) + 1))) &
+              mask;
+        rgba[i * 4] = plte[idx * 3] ?? 0;
+        rgba[i * 4 + 1] = plte[idx * 3 + 1] ?? 0;
+        rgba[i * 4 + 2] = plte[idx * 3 + 2] ?? 0;
+        rgba[i * 4 + 3] = trns && idx < trns.length ? trns[idx]! : 255;
+      }
     }
   }
   return { width, height, rgba };
@@ -176,11 +190,43 @@ sprite coin {
           directory: 'dist/coin',
         },
       ],
+      packs: [
+        {
+          name: 'ui_game',
+          format: 'game_assets',
+          directory: 'dist/game',
+          archive: false,
+          audio: 'wav',
+          unitsPerMeter: 1,
+          pixelsPerUnit: 16,
+          spriteFilter: 'nearest',
+          assets: [
+            { id: 'ui.panel', source: 'ui_panel', path: 'sprites/ui' },
+            { id: 'item.potion', source: 'potion', path: 'sprites/items' },
+            { id: 'item.coin', source: 'coin', path: 'sprites/items' },
+          ],
+        },
+      ],
     }),
   );
 
   const bundle = await compileBundle(readSnapshot(configPath), 'test-toolchain');
   const getArt = (p: string) => bundle.artifacts.find((a) => a.path === p)!.bytes;
+  const gameManifest = readGameAssetManifest(
+    JSON.parse(Buffer.from(getArt('assets/ui_game/game-assets/assets.json')).toString('utf8')),
+  );
+  assert.ok(gameManifest.spriteAtlas, 'game pack emits spriteAtlas manifest record');
+  assert.equal(gameManifest.spriteAtlas.image.path, 'sprites/atlas.png');
+  assert.equal(gameManifest.spriteAtlas.manifest.path, 'sprites/atlas.json');
+  const gameAtlasJson = JSON.parse(
+    Buffer.from(getArt('assets/ui_game/game-assets/sprites/atlas.json')).toString('utf8'),
+  );
+  assert.deepEqual(gameAtlasJson.sprites['ui.panel'].nineSlice, {
+    left: 6,
+    right: 6,
+    top: 6,
+    bottom: 6,
+  });
   const panelPng = getArt('assets/ui_panel/ui_panel.png');
   const panelMeta = getArt('assets/ui_panel/ui_panel.sprite.json');
   const potionPng = getArt('assets/potion/potion.png');
