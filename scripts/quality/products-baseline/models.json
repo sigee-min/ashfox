@@ -237,11 +237,11 @@
         },
         {
           "path": "assets/berry_thicket/ashfox-lineage.json",
-          "sha256": "91c611f54fa3d9110c83c0485d473fc158ea6050c58200bc55f5f4b7d7463db5"
+          "sha256": "8846851ba991fcee43a9accea0b8051d4dfc50d013331dd85dbfd8021c4b934d"
         },
         {
           "path": "assets/berry_thicket/berry_thicket.glb",
-          "sha256": "2b806ecb344613ff38f5eaa5afee1d33904cec18bd6418b676486e74ddeb775b"
+          "sha256": "de1d519707378747ea5c5eaea5498aab70a23afa9d3fd3d0ca1d4f05181e1831"
         },
         {
           "path": "assets/berry_thicket/berry_thicket.hooks.json",
@@ -309,11 +309,11 @@
         },
         {
           "path": "assets/field_medkit/ashfox-lineage.json",
-          "sha256": "d80d8bf55f757ac5e2830dbf18229e87782d646f4deb448d06fadb7e0c09b2bb"
+          "sha256": "e6b7c1b45c874f94ec32d615f56b2fc57a50f2980dd4c507abd8e60d101e8007"
         },
         {
           "path": "assets/field_medkit/field_medkit.glb",
-          "sha256": "4b53e1aba60c7d559f4863e7be5e9168e6cedb42ded5337430ca25e62f9b5c18"
+          "sha256": "ead0f80297f38cab108e08adf465c80572c9175d5a8b53a62ce73bdfd12379e0"
         },
         {
           "path": "assets/field_medkit/field_medkit.hooks.json",
