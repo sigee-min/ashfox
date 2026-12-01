@@ -492,13 +492,7 @@ export type {
 export { renderWorldPerspectivePng, renderWorldTopMapPng } from './export/targets/gltf/worldQa';
 export { evaluateWorldAudit } from './audit/world';
 export type { WorldAuditGateId, WorldAuditGateResult, WorldAuditReport } from './audit/world';
-export {
-  bakeModelCrowdBat,
-  float16ToFloat32,
-  float32ToFloat16,
-  type BakeCrowdBatOptions,
-  type BakedCrowdBat,
-  type CompiledGltfSkinSource,
-  type CrowdBatClipMeta,
-  type CrowdBatMetadata,
-} from './export/targets/gltf/crowdBat';
+export { bakeModelCrowdBat, type BakeCrowdBatOptions } from './export/targets/gltf/crowdBat';
+export { float16ToFloat32, float32ToFloat16 } from './export/targets/gltf/crowdBat';
+export type { BakedCrowdBat, CrowdBatClipMeta } from './export/targets/gltf/crowdBat';
+export type { CompiledGltfSkinSource, CrowdBatMetadata } from './export/targets/gltf/crowdBat';
