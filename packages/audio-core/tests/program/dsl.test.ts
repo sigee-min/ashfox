@@ -86,6 +86,10 @@ module shared_theme {
     check valid_dur = T.duration > 200ms;
     check valid_edge = T.edge > 0u;
     check valid_rem = 5 % 2 == 1;
+    check valid_min = min(1, 2) == 1;
+    check valid_max = max(2u, 4u) == 4u;
+    check valid_clamp = clamp(9u, 1u, 5u) == 5u;
+    check valid_abs = abs(-3) == 3;
   }
 }`,
   'shared_theme.ashfox',

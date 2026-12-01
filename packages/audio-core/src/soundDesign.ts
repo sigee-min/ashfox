@@ -2,7 +2,8 @@ export type DesignCheckVal =
   | { readonly kind: 'bool'; readonly value: boolean }
   | { readonly kind: 'string'; readonly value: string }
   | { readonly kind: 'color'; readonly value: string }
-  | { readonly kind: 'number'; readonly value: number; readonly unit: string };
+  | { readonly kind: 'number'; readonly value: number; readonly unit: string }
+  | { readonly kind: 'tuple'; readonly items: readonly DesignCheckVal[] };
 
 interface Token {
   readonly kind: 'num' | 'str' | 'color' | 'ident' | 'op' | 'eof';
@@ -87,7 +88,7 @@ const nextCheckToken = (
   return { token: { kind: 'op', text: ch }, next: i + 1 };
 };
 
-const tokenizeCheck = (src: string): Token[] => {
+export const tokenizeCheck = (src: string): Token[] => {
   const tokens: Token[] = [];
   let i = 0;
   while (i < src.length) {
@@ -109,7 +110,12 @@ const sameCheckVal = (a: DesignCheckVal, b: DesignCheckVal): boolean => {
   if (a.kind === 'number' && b.kind === 'number') {
     return a.unit === b.unit && Math.abs(a.value - b.value) <= 1e-12;
   }
-  return a.value === b.value;
+  if (a.kind === 'tuple' && b.kind === 'tuple') {
+    return (
+      a.items.length === b.items.length && a.items.every((v, i) => sameCheckVal(v, b.items[i]!))
+    );
+  }
+  return a.kind !== 'tuple' && b.kind !== 'tuple' && a.value === b.value;
 };
 
 type NumCheckVal = Extract<DesignCheckVal, { readonly kind: 'number' }>;
@@ -144,7 +150,122 @@ const compareNumbers = (
   return { kind: 'bool', value: diff >= 0 };
 };
 
-class CheckParser {
+const evalCheckNumericCall = (
+  name: string,
+  args: readonly DesignCheckVal[],
+): DesignCheckVal | null => {
+  const valid =
+    name === 'abs'
+      ? args.length === 1
+      : name === 'clamp'
+        ? args.length === 3
+        : (name === 'min' || name === 'max') && args.length >= 1;
+  if (!valid || args.some((a) => a.kind !== 'number')) return null;
+  const nums = args as readonly NumCheckVal[];
+  const unit = nums[0]!.unit;
+  if (nums.some((n) => n.unit !== unit)) return null;
+  if (name === 'abs') return { kind: 'number', value: Math.abs(nums[0]!.value), unit };
+  if (name === 'min') return { kind: 'number', value: Math.min(...nums.map((n) => n.value)), unit };
+  if (name === 'max') return { kind: 'number', value: Math.max(...nums.map((n) => n.value)), unit };
+  return {
+    kind: 'number',
+    value: Math.min(Math.max(nums[0]!.value, nums[1]!.value), nums[2]!.value),
+    unit,
+  };
+};
+
+const isTuple3Of = (
+  val: DesignCheckVal | undefined,
+  unit: string,
+): val is Extract<DesignCheckVal, { readonly kind: 'tuple' }> & {
+  readonly items: readonly NumCheckVal[];
+} =>
+  val?.kind === 'tuple' &&
+  val.items.length === 3 &&
+  val.items.every((x) => x.kind === 'number' && x.unit === unit);
+
+const evalCheckTexels = (args: readonly DesignCheckVal[]): DesignCheckVal | null => {
+  const [point, ppu] = args;
+  if (args.length !== 2 || point?.kind !== 'number' || ppu?.kind !== 'number') return null;
+  if (
+    point.unit !== 'u' ||
+    point.value < 0 ||
+    ppu.unit !== '' ||
+    !Number.isInteger(ppu.value) ||
+    ppu.value <= 0
+  ) {
+    return null;
+  }
+  const scaled = point.value * ppu.value;
+  const rounded = Math.round(scaled);
+  return Math.abs(scaled - rounded) <= 1e-12
+    ? { kind: 'number', value: rounded, unit: 'px' }
+    : null;
+};
+
+const evalCheckVec = (arity: 2 | 3, args: readonly DesignCheckVal[]): DesignCheckVal | null => {
+  if (args.length !== arity || args.some((a) => a.kind !== 'number')) return null;
+  const nums = args as readonly NumCheckVal[];
+  const unit = nums[0]!.unit;
+  return unit === '' || nums.some((n) => n.unit !== unit) ? null : { kind: 'tuple', items: nums };
+};
+
+const evalCheckMirror = (
+  axis: 0 | 1 | 2,
+  args: readonly DesignCheckVal[],
+): DesignCheckVal | null => {
+  const [point, plane] = args;
+  if (
+    args.length !== 2 ||
+    !isTuple3Of(point, 'u') ||
+    plane?.kind !== 'number' ||
+    plane.unit !== 'u'
+  ) {
+    return null;
+  }
+  const items = (point.items as readonly NumCheckVal[]).map((p, i) =>
+    i === axis ? { kind: 'number' as const, value: 2 * plane.value - p.value, unit: 'u' } : p,
+  );
+  return { kind: 'tuple', items };
+};
+
+const evalCheckBoxOrigin = (args: readonly DesignCheckVal[]): DesignCheckVal | null => {
+  const [point, size, align] = args;
+  if (
+    args.length !== 3 ||
+    !isTuple3Of(point, 'u') ||
+    !isTuple3Of(size, 'u') ||
+    !isTuple3Of(align, 'ratio')
+  ) {
+    return null;
+  }
+  const items: NumCheckVal[] = [];
+  for (let i = 0; i < 3; i += 1) {
+    const [p, s, a] = [point.items[i]!, size.items[i]!, align.items[i]!];
+    if (s.value <= 0 || a.value < 0 || a.value > 1) return null;
+    items.push({ kind: 'number', value: p.value - s.value * a.value, unit: 'u' });
+  }
+  return { kind: 'tuple', items };
+};
+
+const evalCheckCall = (name: string, args: readonly DesignCheckVal[]): DesignCheckVal | null => {
+  if (name === 'abs' || name === 'min' || name === 'max' || name === 'clamp')
+    return evalCheckNumericCall(name, args);
+  if (name === 'vec2' || name === 'vec3') return evalCheckVec(name === 'vec2' ? 2 : 3, args);
+  if (name === 'texels') return evalCheckTexels(args);
+  if (name === 'mirror_x' || name === 'mirror_y' || name === 'mirror_z') {
+    return evalCheckMirror(name === 'mirror_x' ? 0 : name === 'mirror_y' ? 1 : 2, args);
+  }
+  return name === 'box_origin' ? evalCheckBoxOrigin(args) : null;
+};
+
+const resolveCheckAxis = (val: DesignCheckVal, member: string): DesignCheckVal | null => {
+  if (val.kind !== 'tuple') return null;
+  const idx = member === 'x' ? 0 : member === 'y' ? 1 : member === 'z' ? 2 : -1;
+  return idx >= 0 && idx < val.items.length ? val.items[idx]! : null;
+};
+
+export class CheckParser {
   idx = 0;
   constructor(
     private readonly tokens: readonly Token[],
@@ -224,11 +345,18 @@ class CheckParser {
     return this.parsePrimary();
   }
   private parsePrimary(): DesignCheckVal | null {
-    const tok = this.peek();
-    if (this.take('(')) {
-      const inner = this.parseEq();
-      return this.take(')') ? inner : null;
+    let val = this.parseAtom();
+    while (val && this.take('.')) {
+      const mem = this.peek();
+      if (mem.kind !== 'ident') return null;
+      this.idx += 1;
+      val = resolveCheckAxis(val, mem.text);
     }
+    return val;
+  }
+  private parseAtom(): DesignCheckVal | null {
+    const tok = this.peek();
+    if (this.take('(')) return this.parseParenOrTuple();
     if (tok.kind === 'num') {
       this.idx += 1;
       return normalizeNum(tok.num!, tok.unit ?? '');
@@ -240,15 +368,42 @@ class CheckParser {
     if (tok.kind !== 'ident') return null;
     return this.parseIdent(tok.text);
   }
+  private parseParenOrTuple(): DesignCheckVal | null {
+    const first = this.parseEq();
+    if (!first) return null;
+    if (!this.take(',')) return this.take(')') ? first : null;
+    const items: DesignCheckVal[] = [first];
+    while (true) {
+      const next = this.parseEq();
+      if (!next) return null;
+      items.push(next);
+      if (this.take(',')) continue;
+      return this.take(')') ? { kind: 'tuple', items } : null;
+    }
+  }
   private parseIdent(text: string): DesignCheckVal | null {
     this.idx += 1;
-    if (this.peek().text === '(') return null;
+    if (this.take('(')) return this.parseCall(text);
     if (text === 'true' || text === 'false') return { kind: 'bool', value: text === 'true' };
     const parts = text.split('.');
     if (parts.some((p) => !p) || parts.length > 3) return null;
     if (parts.length === 1) return this.allDesigns[this.designId]?.[text] ?? null;
     if (parts.length === 2) return this.allDesigns[parts[0]!]?.[parts[1]!] ?? null;
     return this.resolveExternal ? this.resolveExternal(text) : null;
+  }
+  private parseCall(name: string): DesignCheckVal | null {
+    const args: DesignCheckVal[] = [];
+    if (!this.take(')')) {
+      while (true) {
+        const arg = this.parseEq();
+        if (!arg) return null;
+        args.push(arg);
+        if (this.take(',')) continue;
+        if (!this.take(')')) return null;
+        break;
+      }
+    }
+    return evalCheckCall(name, args);
   }
 }
 
@@ -275,10 +430,12 @@ export const toDesignCheckVal = (value: number | string | boolean, unit = ''): D
 
 export const designCheckValToParam = (
   val: DesignCheckVal,
-): { readonly value: number | string | boolean; readonly unit?: string } =>
-  val.kind === 'number' && val.unit && val.unit !== 'ratio'
+): { readonly value: number | string | boolean; readonly unit?: string } => {
+  if (val.kind === 'tuple') return { value: '' };
+  return val.kind === 'number' && val.unit && val.unit !== 'ratio'
     ? { value: val.value, unit: val.unit }
     : { value: val.value };
+};
 
 const resolvePendingPass = (
   pending: readonly PendingSoundDesign[],
@@ -292,7 +449,9 @@ const resolvePendingPass = (
       const val = new CheckParser(tokenizeCheck(item.raw), design.designId, allDesigns).evalAll();
       if (!val) continue;
       map[item.field] = val;
-      design.fields[item.field] = designCheckValToParam(val);
+      if (val.kind !== 'tuple') {
+        design.fields[item.field] = designCheckValToParam(val);
+      }
       progress = true;
     }
   }
@@ -332,159 +491,4 @@ export const resolvePendingSoundDesigns = (
     Object.assign(design.checkFields, allDesigns[design.designId]!);
     designsOut[design.designId] = design.fields;
   }
-};
-
-export interface CrossSoundDesignUnit {
-  readonly imports: readonly { readonly path: string; readonly alias: string }[];
-  readonly designs?: Readonly<
-    Record<
-      string,
-      Readonly<
-        Record<string, { readonly value: number | string | boolean; readonly unit?: string }>
-      >
-    >
-  >;
-  readonly pendingDesigns?: readonly PendingSoundDesign[];
-}
-
-type SoundParamRecord = Record<
-  string,
-  { readonly value: number | string | boolean; readonly unit?: string }
->;
-
-const cloneDesignsForUnit = (
-  unit: CrossSoundDesignUnit,
-): {
-  readonly checkMap: Record<string, Record<string, DesignCheckVal>>;
-  readonly outMap: Record<string, SoundParamRecord>;
-} => {
-  const checkMap: Record<string, Record<string, DesignCheckVal>> = {};
-  const outMap: Record<string, SoundParamRecord> = {};
-  for (const [designId, fields] of Object.entries(unit.designs ?? {})) {
-    checkMap[designId] = {};
-    outMap[designId] = { ...fields };
-    for (const [f, entry] of Object.entries(fields)) {
-      checkMap[designId]![f] = toDesignCheckVal(entry.value, entry.unit);
-    }
-  }
-  for (const pending of unit.pendingDesigns ?? []) {
-    checkMap[pending.designId] = { ...(checkMap[pending.designId] ?? {}), ...pending.checkFields };
-    outMap[pending.designId] = { ...(outMap[pending.designId] ?? {}), ...pending.fields };
-  }
-  return { checkMap, outMap };
-};
-
-interface SoundCrossState {
-  readonly units: ReadonlyMap<string, CrossSoundDesignUnit>;
-  readonly relativePath: (owner: string, specifier: string) => string;
-  readonly onImportUsed: (owner: string, alias: string) => void;
-  readonly checkByUnit: ReadonlyMap<string, Record<string, Record<string, DesignCheckVal>>>;
-  readonly outByUnit: ReadonlyMap<string, Record<string, SoundParamRecord>>;
-  readonly active: Set<string>;
-}
-
-const makeExternalLookup =
-  (ownerPath: string, state: SoundCrossState) =>
-  (rawPath: string): DesignCheckVal | null => {
-    const [alias, designId, field] = rawPath.split('.');
-    if (!alias || !designId || !field) return null;
-    const imp = state.units.get(ownerPath)?.imports.find((i) => i.alias === alias);
-    if (!imp) return null;
-    state.onImportUsed(ownerPath, alias);
-    return evalSoundCrossField(state.relativePath(ownerPath, imp.path), designId, field, state);
-  };
-
-const evalSoundCrossField = (
-  ownerPath: string,
-  designId: string,
-  field: string,
-  state: SoundCrossState,
-): DesignCheckVal | null => {
-  const existing = state.checkByUnit.get(ownerPath)?.[designId]?.[field];
-  if (existing) return existing;
-  const pending = state.units.get(ownerPath)?.pendingDesigns?.find((d) => d.designId === designId);
-  const item = pending?.pendingFields.find((p) => p.field === field);
-  if (!item) return null;
-  const key = `${ownerPath}\u0000${designId}.${field}`;
-  if (state.active.has(key)) return null;
-  state.active.add(key);
-  const val = new CheckParser(
-    tokenizeCheck(item.raw),
-    designId,
-    state.checkByUnit.get(ownerPath)!,
-    makeExternalLookup(ownerPath, state),
-  ).evalAll();
-  state.active.delete(key);
-  if (val) {
-    state.checkByUnit.get(ownerPath)![designId]![field] = val;
-    state.outByUnit.get(ownerPath)![designId]![field] = designCheckValToParam(val);
-  }
-  return val;
-};
-
-const verifySoundCrossChecks = (
-  unitPath: string,
-  pending: PendingSoundDesign,
-  state: SoundCrossState,
-  failAt: (file: string, offset: number, msg: string) => never,
-): void => {
-  const external = makeExternalLookup(unitPath, state);
-  const designs = state.checkByUnit.get(unitPath)!;
-  for (const check of pending.checks) {
-    const res = new CheckParser(
-      tokenizeCheck(check.rawExpr),
-      pending.designId,
-      designs,
-      external,
-    ).evalAll();
-    if (res?.kind !== 'bool' || !res.value) {
-      failAt(
-        unitPath,
-        check.offset,
-        `asset.design-check: Design check "${pending.designId}.${check.name}" failed.`,
-      );
-    }
-  }
-};
-
-/** Resolves cross-module `alias.Design.field` references across imported sound units. */
-export const resolveCrossModuleSoundDesigns = (
-  units: ReadonlyMap<string, CrossSoundDesignUnit>,
-  relativePath: (owner: string, specifier: string) => string,
-  onImportUsed: (owner: string, alias: string) => void,
-  failAt: (file: string, offset: number, msg: string) => never,
-): ReadonlyMap<
-  string,
-  Readonly<
-    Record<
-      string,
-      Readonly<
-        Record<string, { readonly value: number | string | boolean; readonly unit?: string }>
-      >
-    >
-  >
-> => {
-  const checkByUnit = new Map<string, Record<string, Record<string, DesignCheckVal>>>();
-  const outByUnit = new Map<string, Record<string, SoundParamRecord>>();
-  for (const [unitPath, unit] of units) {
-    const cloned = cloneDesignsForUnit(unit);
-    checkByUnit.set(unitPath, cloned.checkMap);
-    outByUnit.set(unitPath, cloned.outMap);
-  }
-  const state: SoundCrossState = {
-    units,
-    relativePath,
-    onImportUsed,
-    checkByUnit,
-    outByUnit,
-    active: new Set(),
-  };
-  for (const [unitPath, unit] of units) {
-    for (const pending of unit.pendingDesigns ?? []) {
-      for (const item of pending.pendingFields)
-        evalSoundCrossField(unitPath, pending.designId, item.field, state);
-      verifySoundCrossChecks(unitPath, pending, state, failAt);
-    }
-  }
-  return outByUnit;
 };

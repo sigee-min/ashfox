@@ -1,7 +1,8 @@
 import { freeze } from '../../../immutable';
 import type { SourceSpan } from '../../source/contract';
 import type { AshfoxExpr, AshfoxNamedBlock, AshfoxStatement, AshfoxUnit } from './blockAst';
-import { decodeUnitNumber } from './blockLowering';
+import { NUMERIC_DESIGN_BUILTINS, evalDesignBuiltinCall, evalDesignMember } from './designBuiltins';
+export { lowerDesignValue } from './designBuiltins';
 
 export type ExportedDesignMap = ReadonlyMap<string, ReadonlyMap<string, AshfoxExpr>>;
 
@@ -210,6 +211,23 @@ const evalUnaryExpr = (
     : inner;
 };
 
+const evalCallExpr = (
+  expr: Extract<AshfoxExpr, { readonly kind: 'call' }>,
+  designName: string,
+  allDesigns: ReadonlyMap<string, ReadonlyMap<string, AshfoxExpr>>,
+  cache: Map<string, EvalValue | null>,
+  active: Set<string>,
+  ctx?: DesignEvalContext,
+): EvalValue | null => {
+  const args: EvalValue[] = [];
+  for (const arg of expr.args) {
+    const evaluated = evalDesignExpr(arg, designName, allDesigns, cache, active, ctx);
+    if (!evaluated) return null;
+    args.push(evaluated);
+  }
+  return evalDesignBuiltinCall(expr.callee, args, makeNumber);
+};
+
 export const evalDesignExpr = (
   expr: AshfoxExpr,
   designName: string,
@@ -235,6 +253,12 @@ export const evalDesignExpr = (
       return evalTupleExpr(expr.elements, designName, allDesigns, cache, active, ctx);
     case 'binary':
       return evalBinaryExpr(expr, designName, allDesigns, cache, active, ctx);
+    case 'call':
+      return evalCallExpr(expr, designName, allDesigns, cache, active, ctx);
+    case 'member': {
+      const obj = evalDesignExpr(expr.object, designName, allDesigns, cache, active, ctx);
+      return obj ? evalDesignMember(obj, expr.member) : null;
+    }
     default:
       return null;
   }
@@ -278,6 +302,9 @@ const coerceDeclaredUnit = (expr: AshfoxExpr, unit: AshfoxUnit | null): AshfoxEx
   }
   if (expr.kind === 'tuple') {
     return { ...expr, elements: expr.elements.map((el) => coerceDeclaredUnit(el, unit)) };
+  }
+  if (expr.kind === 'call' && NUMERIC_DESIGN_BUILTINS.has(expr.callee)) {
+    return { ...expr, args: expr.args.map((arg) => coerceDeclaredUnit(arg, unit)) };
   }
   return expr;
 };
@@ -355,7 +382,9 @@ export const resolveFieldsInDesigns = (
         expr.kind === 'path' ||
         expr.kind === 'unary' ||
         expr.kind === 'binary' ||
-        expr.kind === 'tuple'
+        expr.kind === 'tuple' ||
+        expr.kind === 'call' ||
+        expr.kind === 'member'
       ) {
         const val = evalDesignExpr(expr, designName, designs, cache, active, ctx);
         resolved.set(field, val ? evalValueToExpr(val, expr.span) : expr);
@@ -386,53 +415,6 @@ export const verifyChecks = (
       if (onFailure) onFailure(designName, check.name, check.span);
       throw new Error(`asset.design-check: Design check "${designName}.${check.name}" failed.`);
     }
-  }
-};
-
-const lowerDesignNumber = (
-  expr: Extract<AshfoxExpr, { readonly kind: 'number' }>,
-  sign = 1,
-): number | undefined => {
-  const decoded = decodeUnitNumber(expr, 'any');
-  return decoded.ok ? decoded.value * sign : undefined;
-};
-
-const lowerDesignMap = (
-  entries: readonly { readonly key: string; readonly value: AshfoxExpr }[],
-  depth: number,
-): Record<string, unknown> => {
-  const out: Record<string, unknown> = {};
-  for (const entry of entries) {
-    const val = lowerDesignValue(entry.value, depth + 1);
-    if (val !== undefined) out[entry.key] = val;
-  }
-  return out;
-};
-
-/** Lowers an exported `design` AST value without imposing domain-specific unit errors. */
-export const lowerDesignValue = (expr: AshfoxExpr, depth = 0): unknown => {
-  if (depth > 16) return undefined;
-  switch (expr.kind) {
-    case 'number':
-      return lowerDesignNumber(expr);
-    case 'unary':
-      return expr.operand.kind === 'number'
-        ? lowerDesignNumber(expr.operand, expr.operator === '-' ? -1 : 1)
-        : undefined;
-    case 'string':
-    case 'color':
-    case 'boolean':
-    case 'path':
-      return expr.value;
-    case 'tuple':
-    case 'list': {
-      const items = expr.elements.map((elem) => lowerDesignValue(elem, depth + 1));
-      return items.some((item) => item === undefined) ? undefined : items;
-    }
-    case 'map':
-      return lowerDesignMap(expr.entries, depth);
-    default:
-      return undefined;
   }
 };
 

@@ -18,7 +18,7 @@ export {
   type SoundPreviewRaw,
   type SoundSourceUnit,
 } from './source';
-export { resolveCrossModuleSoundDesigns } from './soundDesign';
+export { resolveCrossModuleSoundDesigns } from './soundDesignCross';
 export { readRecipe } from './read';
 export { render, master, measure } from './render';
 export { encodeWav } from './wav';

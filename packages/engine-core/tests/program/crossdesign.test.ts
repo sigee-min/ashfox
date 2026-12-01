@@ -42,8 +42,13 @@ module mid_mod {
     tone: color = base.Base.tone;
     scaled: unit = base.Base.width * 2;
     x_px: texel = 4px;
+    builtin_min: unit = min(base.Base.width, 8u);
+    builtin_clamp: unit = clamp(12u, 2u, 6u);
+    builtin_texel: texel = texels(2u, 2);
+    builtin_abs: unit = abs(-4u);
+    builtin_vec_x: unit = vec2(4u, 8u).x;
     rect_local: texel_rect = (Derived.x_px, Derived.x_px, Derived.x_px, Derived.x_px);
-    rect_cross: texel_rect = (base.Base.px_inset, 4px, base.Base.px_inset, 4px);
+    rect_cross: texel_rect = (base.Base.px_inset, Derived.builtin_texel, base.Base.px_inset, 4px);
     roof: string = base.Base.roof;
     mat: string = base.Base.mat;
     dur: second = base.Base.dur * 2;
@@ -54,6 +59,11 @@ module mid_mod {
     check cross_width = Derived.scaled == 8u;
     check cross_tone = base.Base.tone == #dcf7fc;
     check cross_dur = Derived.dur > 400ms;
+    check builtin_min_plain = min(1, 2) == 1;
+    check builtin_min = Derived.builtin_min == 4u;
+    check builtin_clamp = Derived.builtin_clamp == 6u;
+    check builtin_abs = Derived.builtin_abs == 4u;
+    check builtin_vec_x = Derived.builtin_vec_x == 4u;
   }
 }`;
 
