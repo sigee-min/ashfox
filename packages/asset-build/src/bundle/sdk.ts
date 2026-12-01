@@ -84,6 +84,7 @@ const readCrowdMeta = (
       height: parsed.height,
       fps: parsed.fps,
       format: parsed.format,
+      ...(parsed.normalScale ? { normalScale: parsed.normalScale } : {}),
       clips: parsed.clips,
     };
   } catch {

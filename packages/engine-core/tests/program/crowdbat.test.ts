@@ -305,6 +305,8 @@ const verifyBatAccuracy = (
       const quantizedGltf = buildGltf(sealed, { quantize: true });
       const batQuantized = bakeModelCrowdBat(doc1, quantizedGltf);
       assert.ok(batQuantized);
+      assert.equal(batQuantized.metadata.normalScale?.length, 3);
+      assert.equal(bat1.metadata.normalScale, undefined);
       const skin = quantizedGltf.document.skins![0]!;
       const ibmAcc = quantizedGltf.document.accessors![skin.inverseBindMatrices!]!;
       const ibmBv = quantizedGltf.document.bufferViews![ibmAcc.bufferView]!;

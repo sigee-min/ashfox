@@ -188,6 +188,7 @@ const readModelCrowdMeta = (
     height: meta.height,
     fps: meta.fps,
     format: meta.format,
+    ...(meta.normalScale ? { normalScale: meta.normalScale } : {}),
     clips: meta.clips,
   };
 };

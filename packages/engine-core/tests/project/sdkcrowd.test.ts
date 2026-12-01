@@ -257,6 +257,8 @@ const runCrowdChecks = async () => {
   assert.equal(batTex.image.height, baked.metadata.height);
   assert.match(fakeShader.vertexShader, /texelFetch\(uBatTex/);
   assert.match(fakeShader.vertexShader, /ashfoxBatPos/);
+  assert.match(fakeShader.vertexShader, /uBatNormalScale/);
+  assert.match(fakeShader.vertexShader, /cross\(r1n, r2n\)/);
 
   crowd.setTransform(7, [3, 0, 4]);
   assert.equal(crowd.play(7, 'walk', { loop: false, phase: 0.2, speed: 1.5 }), true);
@@ -298,6 +300,7 @@ const runCrowdChecks = async () => {
   assert.match(csRuntime, /public AshfoxCrowdBatch CreateCrowd\(/);
   assert.match(csRuntime, /_AshfoxBatClip/);
   assert.match(csRuntime, /_AshfoxBatState/);
+  assert.match(csRuntime, /_AshfoxBatNormScale/);
 
   const gdRuntime = generateRuntimeSdk('godot', manifest).find(
     (f) => f.fileName === 'ashfox_runtime.gd',
@@ -309,6 +312,9 @@ const runCrowdChecks = async () => {
   assert.match(gdRuntime, /INSTANCE_CUSTOM/);
   assert.match(gdRuntime, /BONE_INDICES/);
   assert.match(gdRuntime, /BONE_WEIGHTS/);
+  assert.match(gdRuntime, /u_bat_norm_scale/);
+  assert.match(gdRuntime, /_extract_surface_appearance/);
+  assert.match(gdRuntime, /set_surface_override_material/);
   for (const line of gdRuntime.split('\n')) {
     assert.doesNotMatch(line, /^\t* +\S/, line);
   }

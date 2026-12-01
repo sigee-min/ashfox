@@ -27,6 +27,7 @@ export type RuntimeAsset = RuntimeAssetBase &
           height: number;
           fps: number;
           format: 'rgba16f';
+          normalScale?: readonly [number, number, number];
           clips: Readonly<Record<string, CrowdBatClipMeta>>;
         }>;
       }>

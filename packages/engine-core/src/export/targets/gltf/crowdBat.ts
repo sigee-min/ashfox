@@ -50,6 +50,7 @@ export interface CrowdBatMetadata {
   readonly height: number;
   readonly fps: number;
   readonly format: 'rgba16f';
+  readonly normalScale?: readonly [number, number, number];
   readonly clips: Readonly<Record<string, CrowdBatClipMeta>>;
 }
 
@@ -82,6 +83,7 @@ interface NodeRestMaps {
 interface ResolvedCrowdSkin {
   readonly jointIds: readonly string[];
   readonly inverseBindMatrices: readonly Mat4[];
+  readonly normalScale?: readonly [number, number, number];
 }
 
 interface NodeChannelSet {
@@ -160,7 +162,26 @@ const readCompiledInverseBindMatrices = (
   );
 };
 
-const resolveSkinFromGltf = (compiledGltf: CompiledGltfSkinSource): ResolvedCrowdSkin | null => {
+const resolveSkinNormalScale = (
+  rest: NodeRestMaps,
+  jointIds: readonly string[],
+  ibms: readonly Mat4[],
+): readonly [number, number, number] | undefined => {
+  const world0 = rest.worldMatrixById.get(jointIds[0]!);
+  if (!world0) return undefined;
+  const dequant = multiplyMat4(world0, ibms[0]!);
+  const [sx, sy, sz] = [dequant[0]!, dequant[5]!, dequant[10]!];
+  if (Math.abs(sx - 1) <= 1e-4 && Math.abs(sy - 1) <= 1e-4 && Math.abs(sz - 1) <= 1e-4) {
+    return undefined;
+  }
+  const inv = (v: number): number => (Math.abs(v) > 1e-6 ? 1 / v : 1);
+  return [inv(sx), inv(sy), inv(sz)];
+};
+
+const resolveSkinFromGltf = (
+  rest: NodeRestMaps,
+  compiledGltf: CompiledGltfSkinSource,
+): ResolvedCrowdSkin | null => {
   const skin = compiledGltf.document.skins?.[0];
   if (!skin || skin.joints.length === 0 || skin.inverseBindMatrices === undefined) return null;
   const jointIds: string[] = [];
@@ -174,7 +195,8 @@ const resolveSkinFromGltf = (compiledGltf: CompiledGltfSkinSource): ResolvedCrow
     skin.inverseBindMatrices,
     jointIds.length,
   );
-  return { jointIds, inverseBindMatrices: ibms };
+  const normalScale = resolveSkinNormalScale(rest, jointIds, ibms);
+  return { jointIds, inverseBindMatrices: ibms, ...(normalScale ? { normalScale } : {}) };
 };
 
 const resolveCrowdSkin = (
@@ -183,7 +205,7 @@ const resolveCrowdSkin = (
   compiledGltf?: CompiledGltfSkinSource,
 ): ResolvedCrowdSkin | null => {
   if (compiledGltf) {
-    const fromGltf = resolveSkinFromGltf(compiledGltf);
+    const fromGltf = resolveSkinFromGltf(rest, compiledGltf);
     if (fromGltf) return fromGltf;
   }
   const animated = animatedNodeIds(document);
@@ -389,6 +411,7 @@ const buildBatMetadata = (
   height: number,
   fps: number,
   plans: readonly ClipBakePlan[],
+  normalScale?: readonly [number, number, number],
 ): CrowdBatMetadata => ({
   schemaVersion: 1,
   boneCount,
@@ -397,6 +420,7 @@ const buildBatMetadata = (
   height,
   fps,
   format: 'rgba16f',
+  ...(normalScale ? { normalScale } : {}),
   clips: Object.fromEntries(
     plans.map((p) => [
       p.clip.name,
@@ -433,7 +457,7 @@ export const bakeModelCrowdBat = (
   const width = boneCount * TEXELS_PER_BONE;
   const { plans, totalRows } = buildClipPlans(clips, fps);
   const binary = renderBatBinary(rest, skin, plans, width, totalRows);
-  const metadata = buildBatMetadata(boneCount, width, totalRows, fps, plans);
+  const metadata = buildBatMetadata(boneCount, width, totalRows, fps, plans, skin.normalScale);
   return {
     binary,
     metadata,

@@ -47,6 +47,7 @@ export interface SdkManifestCrowd {
   readonly height: number;
   readonly fps: number;
   readonly format: 'rgba16f';
+  readonly normalScale?: readonly [number, number, number];
   readonly clips: Readonly<Record<string, SdkManifestCrowdClip>>;
 }
 

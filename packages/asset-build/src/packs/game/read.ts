@@ -164,11 +164,17 @@ const validateCrowdClip = (raw: unknown): void => {
     fail('Invalid crowd clip loop');
 };
 
+const validateNormalScale = (raw: unknown): void => {
+  if (!Array.isArray(raw) || raw.length !== 3 || raw.some((v) => !finite(v, false))) {
+    fail('Invalid crowd normalScale');
+  }
+};
+
 const validateModelCrowd = (
   raw: unknown,
   reference: (path: unknown, extension: string) => void,
 ): void => {
-  const c = record(raw, [
+  const keys = [
     'texture',
     'meta',
     'boneCount',
@@ -178,7 +184,9 @@ const validateModelCrowd = (
     'fps',
     'format',
     'clips',
-  ]);
+  ];
+  if (isClosedContractRecord(raw) && 'normalScale' in raw) keys.push('normalScale');
+  const c = record(raw, keys);
   reference(c.texture, '.bat.bin');
   reference(c.meta, '.bat.json');
   const validDims =
@@ -194,6 +202,7 @@ const validateModelCrowd = (
   if (!validDims || c.format !== 'rgba16f' || !isClosedContractRecord(c.clips)) {
     fail('Invalid crowd metadata');
   }
+  if ('normalScale' in c) validateNormalScale(c.normalScale);
   for (const clip of Object.values(c.clips as Record<string, unknown>)) validateCrowdClip(clip);
 };
 
