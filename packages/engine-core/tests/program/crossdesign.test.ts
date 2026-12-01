@@ -41,6 +41,9 @@ module mid_mod {
   export design Derived {
     tone: color = base.Base.tone;
     scaled: unit = base.Base.width * 2;
+    scaled_ratio_mul: texel = 4px * 50%;
+    scaled_ratio_div: texel = 4px / 50%;
+    ratio_div_plain: ratio = 50% / 2;
     x_px: texel = 4px;
     builtin_min: unit = min(base.Base.width, 8u);
     builtin_clamp: unit = clamp(12u, 2u, 6u);
@@ -64,6 +67,9 @@ module mid_mod {
     check builtin_clamp = Derived.builtin_clamp == 6u;
     check builtin_abs = Derived.builtin_abs == 4u;
     check builtin_vec_x = Derived.builtin_vec_x == 4u;
+    check ratio_mul = Derived.scaled_ratio_mul == 2px;
+    check ratio_div = Derived.scaled_ratio_div == 8px;
+    check ratio_plain_div = Derived.ratio_div_plain == 25%;
   }
 }`;
 

@@ -108,11 +108,21 @@ const evalAddSub = (op: '+' | '-', left: NumberEval, right: NumberEval): NumberE
   return makeNumber(num, left.denominator * right.denominator, left.unit);
 };
 
-const mulUnit = (l: AshfoxUnit, r: AshfoxUnit): AshfoxUnit | null =>
-  l === 'plain' ? r : r === 'plain' ? l : null;
+const isDimless = (u: AshfoxUnit): boolean => u === 'plain' || u === 'ratio';
 
-const divUnit = (l: AshfoxUnit, r: AshfoxUnit): AshfoxUnit | null =>
-  r === 'plain' ? l : l === r ? 'plain' : null;
+const mulUnit = (l: AshfoxUnit, r: AshfoxUnit): AshfoxUnit | null => {
+  if (!isDimless(l) && !isDimless(r)) return null;
+  if (l === 'plain') return r;
+  if (r === 'plain') return l;
+  return l === 'ratio' ? r : l;
+};
+
+const divUnit = (l: AshfoxUnit, r: AshfoxUnit): AshfoxUnit | null => {
+  if (!isDimless(r) && l !== r) return null;
+  if (l === 'ratio' && isDimless(r)) return 'ratio';
+  if (l === 'plain' && r === 'ratio') return 'ratio';
+  return l === r ? 'plain' : l;
+};
 
 const evalMulDivRem = (op: string, left: NumberEval, right: NumberEval): NumberEval | null => {
   if (op === '*') {
