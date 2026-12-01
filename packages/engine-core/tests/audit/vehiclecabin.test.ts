@@ -457,3 +457,39 @@ const rotatedSeatAfter = evaluateAssetQuality({
   telemetry: patchedTelemetry,
 }).hardGates.find((g) => g.id === 'seat_cavity_clearance')!;
 assert.equal(rotatedSeatAfter.passed, true, JSON.stringify(rotatedSeatAfter));
+
+// 9. Rotated animation pose door_hinge_flush converts world clip delta back into authored origin space
+const compileDoorCase = (ox: number, oy: number, oz: number) => {
+  const fx = Number(ox.toFixed(2));
+  const fy = Number(oy.toFixed(2));
+  const fz = Number(oz.toFixed(2));
+  const res = compileDirectoryWorkspace(
+    workspaceConfig(),
+    [
+      {
+        path: 'assets/models/main.ashfox',
+        source: makeVehicleCase({
+          cabGeometry: hollowCab,
+          doorGeometryL: `cube panel_l { origin = (${fx}u, ${fy}u, ${fz}u); size = (1u, 11u, 10u); surface = skin.door; }`,
+          doorGeometryR: flushDoorR,
+        }).replace(
+          /track door_l\.rotation \{[^}]+\}/,
+          'track door_l.rotation { key 0s = (0deg, 0deg, -90deg) linear; key 0.8s = (0deg, 0deg, -90deg) linear; }',
+        ),
+      },
+    ],
+    virtualLibs,
+  );
+  assert.equal(res.ok, true, res.ok ? '' : JSON.stringify(res.diagnostics));
+  const prod = res.products[0];
+  assert.equal(prod?.kind, 'model');
+  return evaluateAssetQuality({ model: prod.model, telemetry: prod.telemetry }).hardGates.find(
+    (g) => g.id === 'door_hinge_flush',
+  )!;
+};
+const doorBefore = compileDoorCase(-10.6, 8, -9.5);
+assert.equal(doorBefore.passed, false);
+const doorDelta = doorBefore.suggestedFix?.delta;
+assert.ok(doorDelta && Math.abs(doorDelta[0]) > 0.3 && Math.abs(doorDelta[1]) < 0.01);
+const doorAfter = compileDoorCase(-10.6 + doorDelta[0], 8 + doorDelta[1], -9.5 + doorDelta[2]);
+assert.equal(doorAfter.passed, true, JSON.stringify(doorAfter));

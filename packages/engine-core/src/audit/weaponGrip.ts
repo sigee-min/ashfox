@@ -261,7 +261,11 @@ const worstPoseClearanceViolation = (
     for (const b of posedBody) {
       const depth = obbPenetrationDepth(pw, b);
       if (depth > maxAllowed) {
-        const delta = weaponSeparationDelta(pw, b, depth);
+        const worldDelta = weaponSeparationDelta(pw, b, depth);
+        const delta = inversePoseDelta(
+          worldDelta,
+          w.parentId ? posedWorld.get(w.parentId) : undefined,
+        );
         return {
           message: `${w.nodeId} pierces ${b.nodeId} by ${depth.toFixed(2)}u at ${label} (max ${maxAllowed.toFixed(2)}u).`,
           suggestedFix: {

@@ -298,7 +298,11 @@ const checkDoorPoseClearance = (
     for (const c of posedCab) {
       const depth = obbPenetrationDepth(pd, c);
       if (depth > MAX_DOOR_CLIP_DEPTH) {
-        const delta = doorClipDelta(pd, c, depth);
+        const worldDelta = doorClipDelta(pd, c, depth);
+        const delta = inversePoseDelta(
+          worldDelta,
+          d.parentId ? posedWorld.get(d.parentId) : undefined,
+        );
         return {
           message: `${pd.nodeId} clips ${c.nodeId} by ${depth.toFixed(2)}u at ${label} (max ${MAX_DOOR_CLIP_DEPTH.toFixed(2)}u).`,
           suggestedFix: {
