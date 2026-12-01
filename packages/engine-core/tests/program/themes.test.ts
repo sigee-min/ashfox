@@ -210,6 +210,7 @@ const edgeCfg = JSON.stringify({
           { name: 'exported_palette_vfx', path: 'vfx/exported_palette_vfx.ashfox' },
           { name: 'scoped_alias_vfx', path: 'vfx/scoped_alias_vfx.ashfox' },
           { name: 'rec_vfx', path: 'vfx/rec_vfx.ashfox' },
+          { name: 'rec_pal_vfx', path: 'vfx/rec_pal_vfx.ashfox' },
           { name: 'voice_design_sfx', path: 'sounds/voice_design_sfx.ashfox' },
         ],
         modules: [
@@ -218,6 +219,7 @@ const edgeCfg = JSON.stringify({
           { subpath: './design_b', path: 'module/design_b.ashfox' },
           { subpath: './mod_a', path: 'module/mod_a.ashfox' },
           { subpath: './mod_b', path: 'module/mod_b.ashfox' },
+          { subpath: './mod_c', path: 'module/mod_c.ashfox' },
           { subpath: './voice_mat_design', path: 'sounds/voice_mat_design.ashfox' },
         ],
         dependencies: [],
@@ -408,6 +410,14 @@ vfx rec_vfx {
 }`,
   },
   {
+    path: 'assets/module/mod_c.ashfox',
+    source: `ashfox 1\nmodule mod_c {\n  import "std/core/theme/frost_citadel" as theme;\n  export recipe rec_pal {\n    duration = 0.5s; fps = 30; loop = once; palette = theme.ThemeVfx;\n    element arc : slash_arc { at = 0.05s..0.38s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg; texture slash_streak { posterize = 4; bristles = 50%; seed = 9; } dissolve directional_wipe { frames = 8; edge_glow = core; } scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0; }\n    element el_pal : ring { at = 0.05s..0.42s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4; texture magic_circle { runes = 12; rings = 3; seed = 9; } scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0; }\n  }\n}`,
+  },
+  {
+    path: 'assets/vfx/rec_pal_vfx.ashfox',
+    source: `ashfox 1\nvfx rec_pal_vfx {\n  import "../module/mod_c.ashfox" as mc;\n  import "std/core/theme/neon_outpost" as theme;\n  use mc.rec_pal;\n}`,
+  },
+  {
     path: 'assets/sounds/voice_mat_design.ashfox',
     source: `ashfox 1
 module voice_mat_design {
@@ -434,40 +444,32 @@ sound voice_design_sfx {
   },
 ];
 const edgeRes = compileDirectoryWorkspace(edgeCfg, edgeFiles, virtualLibs);
-assert.equal(
-  edgeRes.ok,
-  true,
-  `Theme edge-case compile failed: ${JSON.stringify(edgeRes.ok ? [] : edgeRes.diagnostics)}`,
-);
+assert.equal(edgeRes.ok, true, edgeRes.ok ? '' : JSON.stringify(edgeRes.diagnostics));
 if (edgeRes.ok) {
+  const getVfx = (n: string) =>
+    edgeRes.products.find((p) => p.kind === 'vfx' && p.entry.entryName === n);
   const prefabProduct = edgeRes.products.find(
     (p) => p.kind === 'structure' && p.entry.entryName === 'prefab_keep',
   );
-  assert.ok(prefabProduct && prefabProduct.kind === 'structure');
-  assert.ok(prefabProduct.structure.grid.roofCount >= 1);
-  const deferredVfx = edgeRes.products.find(
-    (p) => p.kind === 'vfx' && p.entry.entryName === 'deferred_vfx',
+  assert.ok(
+    prefabProduct &&
+      prefabProduct.kind === 'structure' &&
+      prefabProduct.structure.grid.roofCount >= 1,
   );
-  assert.ok(deferredVfx && deferredVfx.kind === 'vfx');
-  assert.equal(deferredVfx.vfx.palette.core, '#dcf7fc');
-  const exportedVfx = edgeRes.products.find(
-    (p) => p.kind === 'vfx' && p.entry.entryName === 'exported_palette_vfx',
-  );
-  assert.ok(exportedVfx && exportedVfx.kind === 'vfx');
-  assert.equal(exportedVfx.vfx.palette.core, '#e8ffff');
-  const scopedVfx = edgeRes.products.find(
-    (p) => p.kind === 'vfx' && p.entry.entryName === 'scoped_alias_vfx',
-  );
-  assert.ok(scopedVfx && scopedVfx.kind === 'vfx');
-  const p0 = scopedVfx.recipe.elements[0]?.primitive;
-  const p2 = scopedVfx.recipe.elements[2]?.primitive;
-  const p3 = scopedVfx.recipe.elements[3]?.primitive;
+  const deferredVfx = getVfx('deferred_vfx');
+  const exportedVfx = getVfx('exported_palette_vfx');
+  const scopedVfx = getVfx('scoped_alias_vfx');
+  const recVfx = getVfx('rec_vfx');
+  const recPalVfx = getVfx('rec_pal_vfx');
+  assert.ok(deferredVfx?.kind === 'vfx' && deferredVfx.vfx.palette.core === '#dcf7fc');
+  assert.ok(exportedVfx?.kind === 'vfx' && exportedVfx.vfx.palette.core === '#e8ffff');
+  assert.ok(scopedVfx?.kind === 'vfx');
+  const [p0, , p2, p3] = scopedVfx.recipe.elements.map((e) => e.primitive);
   assert.equal(p0?.kind === 'ring' ? p0.bevelHeight : undefined, 0.2);
   assert.equal(p2?.kind === 'ring' ? p2.bevelHeight : undefined, 0.8);
   assert.equal(p3?.kind === 'ring' ? p3.bevelHeight : undefined, 0.8);
-  const recVfx = edgeRes.products.find((p) => p.kind === 'vfx' && p.entry.entryName === 'rec_vfx');
-  assert.ok(recVfx && recVfx.kind === 'vfx');
-  assert.equal(recVfx.recipe.durationSeconds, 0.45);
+  assert.ok(recVfx?.kind === 'vfx' && recVfx.recipe.durationSeconds === 0.45);
+  assert.ok(recPalVfx?.kind === 'vfx' && recPalVfx.vfx.palette.core === '#dcf7fc');
 }
 
 const badRoofCfg = edgeCfg.replace(

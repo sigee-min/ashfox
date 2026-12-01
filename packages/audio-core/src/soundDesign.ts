@@ -18,7 +18,22 @@ const UNIT_SCALE: Readonly<Record<string, readonly [string, number]>> = {
   hz: ['hz', 1],
   cents: ['st', 0.01],
   st: ['st', 1],
-  '%': ['%', 1],
+  '%': ['ratio', 0.01],
+};
+
+export const SOUND_DESIGN_TYPE_UNITS: Readonly<Record<string, string>> = {
+  ratio: 'ratio',
+  second: 's',
+  millisecond: 'ms',
+  hertz: 'hz',
+  frequency: 'hz',
+  semitone: 'st',
+  cent: 'cents',
+  decibel: 'db',
+  lufs: 'lufs',
+  unit: 'u',
+  texel: 'px',
+  degree: 'deg',
 };
 
 const normalizeNum = (value: number, rawUnit: string): DesignCheckVal => {
@@ -250,7 +265,9 @@ export const toDesignCheckVal = (value: number | string | boolean, unit = ''): D
 export const designCheckValToParam = (
   val: DesignCheckVal,
 ): { readonly value: number | string | boolean; readonly unit?: string } =>
-  val.kind === 'number' && val.unit ? { value: val.value, unit: val.unit } : { value: val.value };
+  val.kind === 'number' && val.unit && val.unit !== 'ratio'
+    ? { value: val.value, unit: val.unit }
+    : { value: val.value };
 
 const resolvePendingPass = (
   pending: readonly PendingSoundDesign[],

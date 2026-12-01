@@ -13,6 +13,8 @@ import type { VfxElementSpec, VfxEmitterSpec, VfxPalette, VfxRecipe } from '../.
 
 export interface VfxModuleIndex {
   readonly palettes: Map<string, VfxPalette>;
+  readonly palettesByOwner: Map<string, Map<string, VfxPalette>>;
+  readonly deferredPalettesByOwner: Map<string, Map<string, VfxPalette>>;
   readonly paramsByAlias: Map<string, Readonly<Record<string, AshfoxExpr>>>;
   readonly designEnv: Map<string, AshfoxExpr>;
   readonly designEnvsByOwner: Map<string, ReadonlyMap<string, AshfoxExpr>>;
@@ -172,28 +174,35 @@ const readUseOverrides = (
 
 const inheritRecipeAssign = (
   stmt: Extract<AshfoxStatement, { readonly kind: 'assign' }>,
-  alias: string,
+  ownerPath: string,
   env: VfxParamEnv,
   inheritedProps: Map<string, AshfoxExpr>,
+  paletteOwnerRef: { owner: string },
 ): void => {
-  if (stmt.path === 'palette' && stmt.value.kind === 'path' && !stmt.value.value.includes('.')) {
-    inheritedProps.set('palette', { ...stmt.value, value: `${alias}.${stmt.value.value}` });
-  } else if (!inheritedProps.has(stmt.path)) {
+  if (stmt.path === 'palette') {
+    if (!inheritedProps.has('palette')) {
+      inheritedProps.set('palette', substituteExprDesigns(stmt.value, env));
+      paletteOwnerRef.owner = ownerPath;
+    }
+    return;
+  }
+  if (!inheritedProps.has(stmt.path)) {
     inheritedProps.set(stmt.path, substituteExprDesigns(stmt.value, env));
   }
 };
 
 const addRecipeStatement = (
   stmt: AshfoxStatement,
-  alias: string,
+  ownerPath: string,
   env: VfxParamEnv,
   file: string,
   elementsOut: VfxElementSpec[],
   emittersOut: VfxEmitterSpec[],
   inheritedProps: Map<string, AshfoxExpr>,
+  paletteOwnerRef: { owner: string },
 ): void => {
   if (stmt.kind === 'assign') {
-    inheritRecipeAssign(stmt, alias, env, inheritedProps);
+    inheritRecipeAssign(stmt, ownerPath, env, inheritedProps, paletteOwnerRef);
     return;
   }
   if (stmt.kind !== 'named-block') return;
@@ -211,14 +220,26 @@ const expandRecipeUse = (
   elementsOut: VfxElementSpec[],
   emittersOut: VfxEmitterSpec[],
   inheritedProps: Map<string, AshfoxExpr>,
+  paletteOwnerRef: { owner: string },
 ): void => {
   const env = envForOwner(idx, alias, ownerPath, overrides);
   for (const stmt of recipeBlock.block.statements) {
-    addRecipeStatement(stmt, alias, env, file, elementsOut, emittersOut, inheritedProps);
+    addRecipeStatement(
+      stmt,
+      ownerPath,
+      env,
+      file,
+      elementsOut,
+      emittersOut,
+      inheritedProps,
+      paletteOwnerRef,
+    );
   }
   for (const [k, v] of overrides) {
-    if (k === 'duration' || k === 'fps' || k === 'loop' || k === 'palette')
+    if (k === 'duration' || k === 'fps' || k === 'loop' || k === 'palette') {
       inheritedProps.set(k, v);
+      if (k === 'palette') paletteOwnerRef.owner = file;
+    }
   }
 };
 
@@ -260,25 +281,33 @@ const resolveEntryEmitter = (
   );
 };
 
+export const buildDesignPalette = (
+  fields: Readonly<Record<string, AshfoxExpr>>,
+  name: string,
+): VfxPalette | null => {
+  const core = fields.core;
+  const mid = fields.mid;
+  const edge = fields.edge ?? fields.outer;
+  if (core?.kind !== 'color' || mid?.kind !== 'color' || edge?.kind !== 'color') return null;
+  const smoke = fields.smoke;
+  return {
+    name,
+    core: core.value,
+    mid: mid.value,
+    edge: edge.value,
+    smoke: smoke?.kind === 'color' ? smoke.value : '#22242c',
+  };
+};
+
 const registerDesignPalette = (
   designName: string,
   fields: Readonly<Record<string, AshfoxExpr>>,
   prefix: string,
   idx: VfxModuleIndex,
 ): void => {
-  const core = fields.core;
-  const mid = fields.mid;
-  const edge = fields.edge ?? fields.outer;
-  if (core?.kind !== 'color' || mid?.kind !== 'color' || edge?.kind !== 'color') return;
-  const smoke = fields.smoke;
   const key = `${prefix}${designName}`;
-  const pal: VfxPalette = {
-    name: key,
-    core: core.value,
-    mid: mid.value,
-    edge: edge.value,
-    smoke: smoke?.kind === 'color' ? smoke.value : '#22242c',
-  };
+  const pal = buildDesignPalette(fields, key);
+  if (!pal) return;
   idx.palettes.set(key, pal);
   if (!idx.palettes.has(designName)) idx.palettes.set(designName, pal);
 };
@@ -300,8 +329,11 @@ export const resolveVfxDeferredPalettes = (
   aliasPrefix?: string,
   designEnv: VfxParamEnv = idx.designEnv,
 ): void => {
+  const ownerDeferred = idx.deferredPalettesByOwner.get(entryPath) ?? new Map<string, VfxPalette>();
+  idx.deferredPalettesByOwner.set(entryPath, ownerDeferred);
   for (const [name, block] of Object.entries(unit.paletteBlocks ?? {})) {
     const pal = readPaletteBlockWithEnv(block, entryPath, designEnv);
+    ownerDeferred.set(name, pal);
     const key = aliasPrefix ? `${aliasPrefix}.${name}` : name;
     idx.palettes.set(key, pal);
     if (!aliasPrefix || !idx.palettes.has(name)) idx.palettes.set(name, pal);
@@ -346,6 +378,7 @@ const applyUseStatement = (
   emitters: VfxEmitterSpec[],
   inheritedProps: Map<string, AshfoxExpr>,
   rootEnv: Map<string, AshfoxExpr>,
+  paletteOwnerRef: { owner: string },
 ): void => {
   const target = useTargetName(useStmt, entryPath);
   const overrides = readUseOverrides(useStmt, entryPath, entryDesignEnv);
@@ -362,6 +395,7 @@ const applyUseStatement = (
       elements,
       emitters,
       inheritedProps,
+      paletteOwnerRef,
     );
     return;
   }
@@ -387,13 +421,18 @@ export const assembleVfxRecipeFromGraph = (
   unit: VfxSourceUnit,
   entryPath: string,
   idx: VfxModuleIndex,
-  resolvePalette: (props: ReadonlyMap<string, AshfoxExpr>, env: VfxParamEnv) => VfxPalette,
+  resolvePalette: (
+    props: ReadonlyMap<string, AshfoxExpr>,
+    env: VfxParamEnv,
+    paletteOwner: string,
+  ) => VfxPalette,
 ): VfxRecipe => {
   const entryDesignEnv = idx.designEnvsByOwner.get(entryPath) ?? idx.designEnv;
   const entryParams = new Map<string, AshfoxExpr>(Object.entries(unit.params));
   const entryEnv = new Map<string, AshfoxExpr>([...entryDesignEnv.entries(), ...entryParams]);
   const rootEnv = new Map<string, AshfoxExpr>(entryDesignEnv.entries());
   const inheritedProps = new Map<string, AshfoxExpr>();
+  const paletteOwnerRef = { owner: entryPath };
   const elements: VfxElementSpec[] = [];
   const emitters: VfxEmitterSpec[] = [];
   for (const useStmt of unit.uses) {
@@ -406,6 +445,7 @@ export const assembleVfxRecipeFromGraph = (
       emitters,
       inheritedProps,
       rootEnv,
+      paletteOwnerRef,
     );
   }
   for (const [k, v] of entryEnv) rootEnv.set(k, v);
@@ -415,6 +455,7 @@ export const assembleVfxRecipeFromGraph = (
     emitters.push(resolveEntryEmitter(em, idx, entryEnv, entryDesignEnv, entryParams, entryPath));
   const mergedProps = new Map<string, AshfoxExpr>(inheritedProps);
   for (const [k, v] of Object.entries(unit.props)) mergedProps.set(k, v);
-  const palette = resolvePalette(mergedProps, rootEnv);
+  if (Object.hasOwn(unit.props, 'palette')) paletteOwnerRef.owner = entryPath;
+  const palette = resolvePalette(mergedProps, rootEnv, paletteOwnerRef.owner);
   return buildVfxRecipe(unit.id, mergedProps, palette, elements, emitters, entryPath, rootEnv);
 };

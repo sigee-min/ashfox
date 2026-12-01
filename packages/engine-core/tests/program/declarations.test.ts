@@ -319,8 +319,12 @@ module dim_mod {
     pct: ratio = 50%;
     pct_copy: ratio = T.pct;
     pct_double: ratio = 50% * 2;
+    x_mix: ratio = 0.5;
+    y_mix: ratio = 50%;
+    z_mix: ratio = T.x_mix + T.y_mix;
     check ok = T.duration > 200ms;
     check pct_ok = T.pct_double == 100%;
+    check ratio_eq = T.x_mix == T.y_mix;
   }
 }`;
 const dimSoundSrc = `ashfox 1
@@ -352,7 +356,7 @@ vfx dim_fx {
   duration = 0.6s; fps = 30; loop = once;
   palette P { core = m.Derived.tone; mid = #ff8800; edge = #882200; smoke = #222222; }
   element arc : slash_arc { at = 0.05s..0.45s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg; texture slash_streak { posterize = 4; bristles = 50%; seed = 9; } dissolve directional_wipe { frames = 8; edge_glow = core; } scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0; }
-  element w : ring { at = 0.08s..0.52s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4; texture magic_circle { runes = 12; rings = 3; seed = 9; } scale = m.T.pct_copy -> m.T.pct_double; alpha = 0.3 -> 0.9 -> 0.0; }
+  element w : ring { at = 0.08s..0.52s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4; texture magic_circle { runes = 12; rings = 3; seed = 9; } scale = m.T.pct_copy -> m.T.pct_double; alpha = 0.3 -> m.T.z_mix -> 0.0; }
 }`;
 const dimRes = compileDirectoryWorkspace(
   ws(
@@ -379,6 +383,7 @@ if (dimRes.ok) {
   const ringScale = fx.recipe.elements[1]?.scaleCurve;
   assert.equal(ringScale?.[0]?.value, 0.5);
   assert.equal(ringScale?.[1]?.value, 1);
+  assert.equal(fx.recipe.elements[1]?.alphaCurve?.[1]?.value, 1);
 }
 
 const badDesignMod = `ashfox 1

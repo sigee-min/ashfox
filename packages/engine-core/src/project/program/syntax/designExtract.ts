@@ -227,13 +227,57 @@ const evalDesignExpr = (
   }
 };
 
+const DECLARED_SCALAR_UNITS: ReadonlySet<AshfoxUnit> = new Set([
+  'second',
+  'millisecond',
+  'degree',
+  'unit',
+  'texel',
+  'block',
+  'hertz',
+  'decibel',
+  'lufs',
+  'semitone',
+  'cent',
+  'ratio',
+]);
+
+const parseDeclaredFieldUnit = (
+  items: readonly Extract<AshfoxStatement, { readonly kind: 'bare' }>['items'][number][],
+  eqIndex: number,
+): AshfoxUnit | null => {
+  const colonIndex = items.findIndex((item) => item.kind === 'symbol' && item.value === ':');
+  if (colonIndex < 0 || eqIndex !== colonIndex + 2) return null;
+  const typeItem = items[colonIndex + 1];
+  if (typeItem?.kind !== 'expr' || typeItem.value.kind !== 'path') return null;
+  const name = typeItem.value.value;
+  if (name === 'texel_rect') return 'texel';
+  return DECLARED_SCALAR_UNITS.has(name as AshfoxUnit) ? (name as AshfoxUnit) : null;
+};
+
+const coerceDeclaredUnit = (expr: AshfoxExpr, unit: AshfoxUnit | null): AshfoxExpr => {
+  if (!unit) return expr;
+  if (expr.kind === 'number') {
+    return expr.unit === 'plain' && expr.rawUnit === '' ? { ...expr, unit } : expr;
+  }
+  if (expr.kind === 'unary') {
+    return { ...expr, operand: coerceDeclaredUnit(expr.operand, unit) };
+  }
+  if (expr.kind === 'tuple') {
+    return { ...expr, elements: expr.elements.map((el) => coerceDeclaredUnit(el, unit)) };
+  }
+  return expr;
+};
+
 const extractDesignField = (stmt: AshfoxStatement): readonly [string, AshfoxExpr] | null => {
   if (stmt.kind === 'assign') return [stmt.path, stmt.value];
   if (stmt.kind !== 'bare' || stmt.stmtKind === 'check') return null;
   const eqIndex = stmt.items.findIndex((item) => item.kind === 'symbol' && item.value === '=');
   if (eqIndex < 0) return null;
   const valItem = stmt.items[eqIndex + 1];
-  return valItem?.kind === 'expr' ? [stmt.stmtKind, valItem.value] : null;
+  if (valItem?.kind !== 'expr') return null;
+  const unit = parseDeclaredFieldUnit(stmt.items, eqIndex);
+  return [stmt.stmtKind, coerceDeclaredUnit(valItem.value, unit)];
 };
 
 const extractDesignCheck = (stmt: AshfoxStatement): DesignCheck | null => {

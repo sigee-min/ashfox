@@ -13,6 +13,7 @@ import {
   type UnitDim,
 } from './sourceBlock';
 import {
+  SOUND_DESIGN_TYPE_UNITS,
   resolvePendingSoundDesigns,
   toDesignCheckVal,
   type DesignCheckVal,
@@ -302,7 +303,7 @@ const parseSoundDesignDecl = (cursor: SoundCursor, draft: SoundUnitDraft): void 
       continue;
     }
     cursor.take(':');
-    cursor.name();
+    const fieldType = cursor.name();
     if (cursor.tryTake('<')) {
       cursor.name();
       cursor.take('>');
@@ -312,7 +313,10 @@ const parseSoundDesignDecl = (cursor: SoundCursor, draft: SoundUnitDraft): void 
     const val = parseDesignFieldValue(cursor);
     if (val !== null && cursor.tryTake(';')) {
       fields[field] = val;
-      checkFields[field] = toDesignCheckVal(val.value, val.unit);
+      checkFields[field] = toDesignCheckVal(
+        val.value,
+        val.unit ?? SOUND_DESIGN_TYPE_UNITS[fieldType] ?? '',
+      );
       continue;
     }
     cursor.offset = valStart;
