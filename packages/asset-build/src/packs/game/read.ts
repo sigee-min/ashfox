@@ -432,50 +432,39 @@ const validateFileEntry = (
   label: string,
 ): void => {
   const f = record(rawFile, ['path', 'sha256', 'byteLength']);
-  const filePath = f.path;
+  const p = f.path;
   if (
-    typeof filePath !== 'string' ||
-    !safeRelative(filePath) ||
-    !isValidPath(filePath) ||
-    allPaths.has(filePath.toLowerCase()) ||
+    typeof p !== 'string' ||
+    !safeRelative(p) ||
+    !isValidPath(p) ||
+    allPaths.has(p.toLowerCase()) ||
     typeof f.sha256 !== 'string' ||
     !/^[a-f0-9]{64}$/.test(f.sha256) ||
     !Number.isSafeInteger(f.byteLength) ||
     (f.byteLength as number) < 0
-  )
+  ) {
     return fail(label);
-  allPaths.add(filePath.toLowerCase());
+  }
+  allPaths.add(p.toLowerCase());
 };
+
+const isSharedTexPath = (p: string) =>
+  (p.startsWith('textures/') || p.startsWith('shared/')) && p.endsWith('.png');
 
 const validateSharedTextures = (raw: unknown, allPaths: Set<string>): void => {
   if (!Array.isArray(raw) || !raw.length || raw.length > 8192)
     return fail('Invalid sharedTextures');
-  for (const rawFile of raw as unknown[]) {
-    validateFileEntry(
-      rawFile,
-      allPaths,
-      (filePath) =>
-        (filePath.startsWith('textures/') || filePath.startsWith('shared/')) &&
-        filePath.endsWith('.png'),
-      'Invalid shared texture record',
-    );
+  for (const item of raw as unknown[]) {
+    validateFileEntry(item, allPaths, isSharedTexPath, 'Invalid shared texture record');
   }
 };
 
 const validateSpriteAtlas = (raw: unknown, allPaths: Set<string>): void => {
   const atlas = record(raw, ['image', 'manifest']);
-  validateFileEntry(
-    atlas.image,
-    allPaths,
-    (filePath) => /^sprites\/atlas(?:_\d+)?\.png$/.test(filePath),
-    'Invalid spriteAtlas image record',
-  );
-  validateFileEntry(
-    atlas.manifest,
-    allPaths,
-    (filePath) => /^sprites\/atlas(?:_\d+)?\.json$/.test(filePath),
-    'Invalid spriteAtlas manifest record',
-  );
+  const isImg = (p: string) => /^sprites\/atlas(?:_\d+)?\.png$/.test(p);
+  const isManifest = (p: string) => /^sprites\/atlas(?:_\d+)?\.json$/.test(p);
+  validateFileEntry(atlas.image, allPaths, isImg, 'Invalid spriteAtlas image record');
+  validateFileEntry(atlas.manifest, allPaths, isManifest, 'Invalid spriteAtlas manifest record');
 };
 
 /** Validate the generated runtime contract before consuming file references. */
