@@ -201,6 +201,8 @@ assert.match(csTick, /AdvanceClipCues\(step, false\)/);
 assert.match(csActor, /OnAshfoxVfxCue\(ev\.stringParameter\)/);
 assert.match(csActor, /OnAshfoxSoundCue\(ev\.stringParameter\)/);
 assert.match(csActor, /OnAshfoxEventCue\(ev\.stringParameter\)/);
+assert.match(csActor, /_animator\.Play\(_activeStateHash, 0, norm\)/);
+assert.match(csActor, /_animator\.speed \* _stateSpeed/);
 assert.match(csTick, /_animator\.Update\(step\)/);
 assert.match(csTick, /frameIndex % stride/);
 
@@ -213,6 +215,9 @@ assert.ok(gdTick.indexOf('_tick_cues(dt)') < gdTick.indexOf('ANIM_CULL_DISTANCE'
 assert.ok(
   gdTick.indexOf('ANIMATION_CALLBACK_MODE_PROCESS_MANUAL') < gdTick.indexOf('ANIM_CULL_DISTANCE'),
 );
+assert.match(gdTick, /_advance_culled_clip_cues\(total_dt\)/);
+assert.match(gdTick, /_anim_player\.seek\(_culled_pos, false, false\)/);
+assert.match(gdActor, /Animation\.TYPE_METHOD/);
 assert.match(gdTick, /_anim_player\.advance\(step\)/);
 assert.match(gdTick, /frame_index % stride/);
 
