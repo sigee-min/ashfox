@@ -1,6 +1,7 @@
 import type { GeneratedSdkFile, SdkGenerationOptions, SdkTargetStrategy } from './contract';
 import { CS_ACTOR_CLIP_CUES, CS_INSTANCING_METHODS, CS_INSTANCING_TYPES } from './csInstancing';
 import { CS_HOT_RELOAD_FIELDS, CS_HOT_RELOAD_METHODS, CS_HOT_RELOAD_TYPES } from './hotReload';
+import { CS_CROWD_METHODS, CS_CROWD_TYPES } from './csCrowd';
 
 const UNITY_RUNTIME_TYPES: readonly string[] = [
   '    [Serializable] public sealed class AshfoxSoundPlayback { public string kind = "oneshot"; public int startFrame; public int endFrame; }',
@@ -9,7 +10,9 @@ const UNITY_RUNTIME_TYPES: readonly string[] = [
   '    [Serializable] public sealed class AshfoxHitZoneEntry { public string id = ""; public string bone = ""; public string shape = "box"; public float multiplier = 1.0f; public string tag = ""; public float[] center = Array.Empty<float>(); public float[] localCenter = Array.Empty<float>(); public float[] size = Array.Empty<float>(); public float radius = 0.25f; public float height = 1.0f; }',
   '    [Serializable] public sealed class AshfoxDamageStateMeta { public string state = "intact"; public string baseId = ""; public string breakVfx = ""; public string breakSound = ""; }',
   '    [Serializable] public sealed class AshfoxColliderSet { public string profile = "prop"; public AshfoxColliderEntry[] colliders = Array.Empty<AshfoxColliderEntry>(); public AshfoxHitZoneEntry[] hitzones = Array.Empty<AshfoxHitZoneEntry>(); }',
-  '    [Serializable] public sealed class AshfoxAssetEntry { public string id = ""; public string kind = "model"; public string model = ""; public string vfxSpec = ""; public string hooks = ""; public string codec = ""; public AshfoxSoundVariant[] variants = Array.Empty<AshfoxSoundVariant>(); public AshfoxColliderSet colliders; public AshfoxDamageStateMeta damageState; }',
+  '    [Serializable] public sealed class AshfoxCrowdClipMeta { public int id; public int startRow; public int frameCount; public float durationSeconds; public string loop = "loop"; }',
+  '    [Serializable] public sealed class AshfoxCrowdMeta { public string texture = ""; public string meta = ""; public int boneCount; public int texelsPerBone = 3; public int width; public int height; public int fps = 30; public string format = "rgba16f"; public float[] normalScale = Array.Empty<float>(); }',
+  '    [Serializable] public sealed class AshfoxAssetEntry { public string id = ""; public string kind = "model"; public string model = ""; public string vfxSpec = ""; public string hooks = ""; public string codec = ""; public AshfoxSoundVariant[] variants = Array.Empty<AshfoxSoundVariant>(); public AshfoxColliderSet colliders; public AshfoxDamageStateMeta damageState; public AshfoxCrowdMeta crowd; }',
   '    [Serializable] public sealed class AshfoxManifest { public string format = "ashfox-game-assets"; public int version = 1; public AshfoxAssetEntry[] assets = Array.Empty<AshfoxAssetEntry>(); }',
   '    [Serializable] public sealed class AshfoxHookAnchor { public string id = ""; public string schema = ""; public string bone = ""; public float[] position = Array.Empty<float>(); public float[] rotation = Array.Empty<float>(); }',
   '    [Serializable] public sealed class AshfoxHooksDocument { public int schemaVersion = 1; public string assetId = ""; public AshfoxHookAnchor[] anchors = Array.Empty<AshfoxHookAnchor>(); public AshfoxColliderSet colliders; public AshfoxDamageStateMeta damageState; }',
@@ -38,8 +41,8 @@ const UNITY_RUNTIME_HEADER: readonly string[] = [
   '        public AshfoxManifest LoadManifestFromJson(string json)',
   '        {',
   '            Manifest = JsonUtility.FromJson<AshfoxManifest>(json);',
-  '            _assets.Clear();',
-  '            if (Manifest?.assets != null) foreach (var entry in Manifest.assets) _assets[entry.id] = entry;',
+  '            _assets.Clear(); _crowdClips.Clear();',
+  '            if (Manifest?.assets != null) foreach (var entry in Manifest.assets) { _assets[entry.id] = entry; IndexManifestCrowdClips(json, entry); }',
   '            return Manifest;',
   '        }',
   '',
@@ -180,11 +183,13 @@ const UNITY_RUNTIME_METHODS: readonly string[] = [
   '                actor.TickAnimation(dt, distSq, _frameIndex);',
   '            }',
   '            _frameIndex++;',
+  '            foreach (var c in _crowds) { c.Update(dt); c.Render(); }',
   '        }',
   '',
   ...CS_HOT_RELOAD_METHODS,
   '',
   ...CS_INSTANCING_METHODS,
+  ...CS_CROWD_METHODS,
   '    }',
 ];
 
@@ -449,6 +454,7 @@ const emitUnitySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
           [
             'using System;',
             'using System.Collections.Generic;',
+            'using System.Globalization;',
             'using System.IO;',
             'using UnityEngine;',
             'using UnityEngine.Networking;',
@@ -456,6 +462,7 @@ const emitUnitySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
           [
             ...UNITY_RUNTIME_TYPES,
             ...CS_INSTANCING_TYPES,
+            ...CS_CROWD_TYPES,
             ...UNITY_RUNTIME_HEADER,
             ...UNITY_RUNTIME_AUDIO,
             ...UNITY_RUNTIME_METHODS,

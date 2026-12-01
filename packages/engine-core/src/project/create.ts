@@ -89,6 +89,10 @@ export const compiledModelToProjectDocument = (
     height: model.textureResolution[1],
   };
   document.settings.surfacePixelDensity = (model.textureDensity / 16) as SurfacePixelDensity;
+  if (model.crowd === true) {
+    document.settings.crowd = true;
+    document.settings.crowdFps = model.crowdFps ?? 30;
+  }
   if (options.sealBones !== false) {
     for (const node of Object.values(model.scene.nodes)) {
       if (node.kind === 'bone') sealCanonicalBoneFrame(node);

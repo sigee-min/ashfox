@@ -159,7 +159,7 @@ const linkGltfHierarchy = (
   }
 };
 
-const buildRestMaps = (
+export const buildRestMaps = (
   orderedNodes: readonly SceneNode[],
   document: ProjectDocument,
   unitScale: number,

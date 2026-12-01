@@ -7,6 +7,7 @@ import { assembleGltfDocument, modelPathInfo } from './assemble';
 import { GltfBinaryWriter } from './binary';
 import type { CompiledGltf, GltfBuildOptions } from './build';
 import { createGltfBundle } from './bundle';
+import { bakeModelCrowdBat } from './crowdBat';
 import { appendHooksToGltfDocument } from './hooksEmit';
 import { attachModelLods } from './lodEmit';
 import { compressGltfWithMeshopt } from './meshopt';
@@ -100,7 +101,8 @@ export const exportGltf = (
   });
   const validatedDocument = validation.document;
   const compiled = attachModelLods(buildGltf(validatedDocument), validatedDocument);
-  return createGltfBundle(validatedDocument, build, compiled, validation.findings);
+  const crowdBat = bakeModelCrowdBat(validatedDocument, compiled);
+  return createGltfBundle(validatedDocument, build, compiled, validation.findings, crowdBat);
 };
 
 export const exportGltfResolved = async (
@@ -137,6 +139,7 @@ export const exportGltfResolved = async (
       unitScale: GLTF_UNIT_SCALE,
     }),
   };
+  const crowdBat = bakeModelCrowdBat(validatedDocument, withHooks);
   const compiled = encoding === 'portable' ? withHooks : await compressGltfWithMeshopt(withHooks);
-  return createGltfBundle(validatedDocument, build, compiled, validation.findings);
+  return createGltfBundle(validatedDocument, build, compiled, validation.findings, crowdBat);
 };

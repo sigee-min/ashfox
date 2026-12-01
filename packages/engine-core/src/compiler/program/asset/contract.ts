@@ -398,6 +398,8 @@ export interface TypedAssetAssembly {
     readonly density: AssetIntegerValue;
     readonly forward: 'north' | 'south' | 'east' | 'west' | null;
     readonly profile?: AssetQualityProfile | null;
+    readonly crowd?: boolean;
+    readonly crowdFps?: number;
   }>;
   readonly skeleton: AssetSymbolId;
   readonly motions: readonly AssetSymbolId[];

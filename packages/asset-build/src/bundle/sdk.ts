@@ -1,6 +1,7 @@
 import {
   SDK_TARGETS,
   generateRuntimeSdk,
+  type CrowdBatMetadata,
   type GeneratedSdkFile,
   type ModelDamageStateMeta,
   type SdkManifestAsset,
@@ -64,6 +65,33 @@ const toSoundSdkAsset = (asset: CatalogAsset, hooksPath: string | undefined): Sd
   };
 };
 
+const readCrowdMeta = (
+  batBinPath: string | undefined,
+  batJsonPath: string | undefined,
+  artifactMap: ReadonlyMap<string, Uint8Array>,
+): SdkManifestAsset['crowd'] => {
+  if (!batBinPath || !batJsonPath) return undefined;
+  const bytes = artifactMap.get(batJsonPath);
+  if (!bytes) return undefined;
+  try {
+    const parsed = JSON.parse(decodeUtf8(bytes)) as CrowdBatMetadata;
+    return {
+      texture: batBinPath,
+      meta: batJsonPath,
+      boneCount: parsed.boneCount,
+      texelsPerBone: parsed.texelsPerBone,
+      width: parsed.width,
+      height: parsed.height,
+      fps: parsed.fps,
+      format: parsed.format,
+      ...(parsed.normalScale ? { normalScale: parsed.normalScale } : {}),
+      clips: parsed.clips,
+    };
+  } catch {
+    return undefined;
+  }
+};
+
 const toCatalogSdkAsset = (
   asset: CatalogAsset,
   artifactMap: ReadonlyMap<string, Uint8Array>,
@@ -78,11 +106,14 @@ const toCatalogSdkAsset = (
   const hooksPath = paths.find((p) => p.endsWith('.hooks.json'));
   const vfxPath = paths.find((p) => p.endsWith('.vfx.json'));
   const structPath = paths.find((p) => p.endsWith('.structure.json'));
+  const batBinPath = paths.find((p) => p.endsWith('.bat.bin'));
+  const batJsonPath = paths.find((p) => p.endsWith('.bat.json'));
   if (asset.kind === 'sound') return toSoundSdkAsset(asset, hooksPath);
   if (asset.kind === 'sprite') {
     return { id: asset.id, kind: 'sprite', ...(pngPath ? { image: pngPath } : {}) };
   }
   const meta = readHooksMeta(hooksPath, artifactMap);
+  const crowd = readCrowdMeta(batBinPath, batJsonPath, artifactMap);
   const clips = 'clips' in asset.metadata ? asset.metadata.clips : undefined;
   return {
     id: asset.id,
@@ -94,6 +125,7 @@ const toCatalogSdkAsset = (
     ...(clips ? { clips } : {}),
     ...(meta.colliders !== undefined ? { colliders: meta.colliders } : {}),
     ...(meta.damageState !== undefined ? { damageState: meta.damageState } : {}),
+    ...(crowd ? { crowd } : {}),
   };
 };
 

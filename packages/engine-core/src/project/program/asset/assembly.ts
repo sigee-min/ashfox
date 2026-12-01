@@ -122,7 +122,12 @@ const readProfileSetting = (
 const readSettings = (reader: AssetReader): AssetSettingsDecl => {
   const start = reader.expectWord('settings', 'Expected settings.');
   const values = readProperties(reader, 'asset settings');
-  checkClosedProperties(reader, values, ['density', 'forward', 'profile'], 'asset settings');
+  checkClosedProperties(
+    reader,
+    values,
+    ['density', 'forward', 'profile', 'crowd', 'crowd_fps'],
+    'asset settings',
+  );
   const density = propertyValue(values, 'density') ?? null;
   const forwardRaw = nameOr(propertyValue(values, 'forward'), '');
   const forward = isOneOf(['north', 'south', 'east', 'west'] as const, forwardRaw)
@@ -137,11 +142,15 @@ const readSettings = (reader: AssetReader): AssetSettingsDecl => {
     );
   }
   const profile = readProfileSetting(reader, values);
+  const crowd = propertyValue(values, 'crowd') ?? null;
+  const crowdFps = propertyValue(values, 'crowd_fps') ?? null;
   return Object.freeze({
     kind: 'settings',
     density,
     forward,
     profile,
+    ...(crowd !== null ? { crowd } : {}),
+    ...(crowdFps !== null ? { crowdFps } : {}),
     span: join(start.span, reader.blockEnd()),
   });
 };

@@ -23,9 +23,9 @@ Generated files are written deterministically to `<build.directory>/sdk/`:
 
 | Target | Emitted files | Runtime focus |
 | --- | --- | --- |
-| `three` | `ashfox-three.ts` | `GLTFLoader` + `MeshoptDecoder`, `MSFT_lod` -> `THREE.LOD`, `KHR_materials_unlit` & `ashfoxBlendMode === "additive"` -> `THREE.AdditiveBlending`, `.hooks.json` anchors & colliders, frame-accurate `ashfoxCues` (`vfx` pooling, pooled WebAudio 3D `PositionalAudio` w/ `loopStartSample`/`loopEndSample` and media-element streaming for `stream` variants, `onCue` world position), per-URL glTF template cache with skeleton-safe clones sharing geometry/materials/textures, `spawnInstanced()` crowds (one instanced draw per mesh), `getStats()` |
-| `unity` | `AshfoxRuntime.cs`, `AshfoxAssetActor.cs` | `MonoBehaviour` manifest/hooks/VFX loader, `CapsuleCollider`/`BoxCollider` attachment, VFX object pool, `AudioSource` 3D playback, `AnimationEvent` cue bridge |
-| `godot` | `ashfox_runtime.gd`, `ashfox_actor.gd` | Godot 4 `Node3D` wrapper with `AnimationPlayer`, `Marker3D` anchors, `CollisionShape3D`, `AudioStreamPlayer3D` (`LOOPSTART`/`LOOPLENGTH`), and `cue_triggered` signal |
+| `three` | `ashfox-three.ts` | `GLTFLoader` + `MeshoptDecoder`, `MSFT_lod` -> `THREE.LOD`, `KHR_materials_unlit` & `ashfoxBlendMode === "additive"` -> `THREE.AdditiveBlending`, `.hooks.json` anchors & colliders, frame-accurate `ashfoxCues` (`vfx` pooling, pooled WebAudio 3D `PositionalAudio` w/ `loopStartSample`/`loopEndSample` and media-element streaming for `stream` variants, `onCue` world position), per-URL glTF template cache with skeleton-safe clones sharing geometry/materials/textures, `spawnInstanced()` & GPU-BAT `createCrowd()` instanced crowds, `getStats()` |
+| `unity` | `AshfoxRuntime.cs`, `AshfoxAssetActor.cs` | `MonoBehaviour` manifest/hooks/VFX loader, `CapsuleCollider`/`BoxCollider` attachment, VFX object pool, `AudioSource` 3D playback, `AnimationEvent` cue bridge, `CreateCrowd()` (`AshfoxCrowdBatch` RGBAHalf BAT instancing + `CrowdSkinShaderSource`) |
+| `godot` | `ashfox_runtime.gd`, `ashfox_actor.gd` | Godot 4 `Node3D` wrapper with `AnimationPlayer`, `Marker3D` anchors, `CollisionShape3D`, `AudioStreamPlayer3D` (`LOOPSTART`/`LOOPLENGTH`), `cue_triggered` signal, and `create_crowd()` (`MultiMeshInstance3D` + RGBA16F BAT shader) |
 
 ## Three.js quickstart
 
@@ -56,6 +56,7 @@ runtime.update(dt);
 - `runtime.update(dt, cameraOrPos?)` advances actor animation mixers with distance-based LOD throttling (LOD0 every frame, LOD1 every 2nd frame, LOD2 every 4th frame, culled skips skinning) while always advancing cue timers on true `dt`.
 - `actor.equip(socket, assetId)` (`null` to unequip) attaches or replaces gear on a declared model socket anchor across Three.js, Unity (`Equip`), and Godot (`equip`).
 - `actor.lod` exposes the `THREE.LOD` group when `MSFT_lod` tiers (`*_LOD0`, `*_LOD1`, `*_LOD2`) are present.
+- `runtime.createCrowd(id, maxCount)` (Three.js), `runtime.CreateCrowd(...)` (Unity), and `runtime.create_crowd(...)` (Godot) render animated crowds in a single GPU-instanced batch per mesh using baked `<name>.bat.bin` + `<name>.bat.json` Bone Animation Textures (`settings { crowd = true; }`) with per-instance clip, phase, loop, and speed (`play(index, clip, ...)`).
 
 ## Unity C# integration
 

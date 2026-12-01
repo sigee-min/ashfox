@@ -30,6 +30,27 @@ export interface SdkManifestSoundVariant {
   readonly codec?: 'wav' | 'ogg';
 }
 
+export interface SdkManifestCrowdClip {
+  readonly id: number;
+  readonly startRow: number;
+  readonly frameCount: number;
+  readonly durationSeconds: number;
+  readonly loop: 'once' | 'loop' | 'hold_on_last_frame';
+}
+
+export interface SdkManifestCrowd {
+  readonly texture: string;
+  readonly meta: string;
+  readonly boneCount: number;
+  readonly texelsPerBone: 3;
+  readonly width: number;
+  readonly height: number;
+  readonly fps: number;
+  readonly format: 'rgba16f';
+  readonly normalScale?: readonly [number, number, number];
+  readonly clips: Readonly<Record<string, SdkManifestCrowdClip>>;
+}
+
 export interface SdkManifestAsset {
   readonly id: string;
   readonly kind: 'model' | 'structure' | 'sprite' | 'sound' | 'vfx' | 'world';
@@ -44,6 +65,7 @@ export interface SdkManifestAsset {
   readonly variants?: readonly SdkManifestSoundVariant[];
   readonly colliders?: unknown;
   readonly damageState?: ModelDamageStateMeta;
+  readonly crowd?: SdkManifestCrowd;
 }
 
 export interface SdkManifestInput {

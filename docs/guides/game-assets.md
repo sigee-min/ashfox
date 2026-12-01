@@ -109,7 +109,7 @@ inside the game folder. Build receipts remain in the canonical build bundle.
 
 | Asset kind | Runtime fields |
 | --- | --- |
-| `model` | `model` file path, glTF coordinate convention, `unitsPerMeter`, required extensions, clip names and durations, and fitted physics `colliders` (`capsule` / `box` + root `aabb`) |
+| `model` | `model` file path, glTF coordinate convention, `unitsPerMeter`, required extensions, clip names and durations, fitted physics `colliders` (`capsule` / `box` + root `aabb`), and optional `crowd` (`settings { crowd = true; }` `.bat.bin`/`.bat.json` paths + clip row metadata) |
 | `structure` | `model` file path, `meta` (`.structure.json`), `unitsPerBlock`, required extensions, `size`, zone/light/interactable counts |
 | `sprite` | `image` file path, width, height, pixels per unit and filter |
 | `sound` | codec and named variants with file paths, intended durations, `sampleRate`, `channels`, `playback`, gapless OGG loop bounds (`loopStartSample`, `loopEndSample`), and `stream` (loops and variants of 6 s or longer stream; short one-shots preload into memory). In a `wav` pack built with a Vorbis encoder available, streamed variants are transcoded to `.ogg` and carry a variant-level `codec: "ogg"` |

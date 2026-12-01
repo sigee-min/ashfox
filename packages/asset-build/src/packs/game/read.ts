@@ -152,6 +152,60 @@ const validateDamageState = (raw: unknown): void => {
     fail('Invalid damageState.state');
 };
 
+const validateCrowdClip = (raw: unknown): void => {
+  const c = record(raw, ['id', 'startRow', 'frameCount', 'durationSeconds', 'loop']);
+  const validIds =
+    isNonNegativeInt(c.id) &&
+    isNonNegativeInt(c.startRow) &&
+    Number.isSafeInteger(c.frameCount) &&
+    (c.frameCount as number) >= 1;
+  if (!validIds || !finite(c.durationSeconds, false)) fail('Invalid crowd clip');
+  if (!['once', 'loop', 'hold_on_last_frame'].includes(String(c.loop)))
+    fail('Invalid crowd clip loop');
+};
+
+const validateNormalScale = (raw: unknown): void => {
+  if (!Array.isArray(raw) || raw.length !== 3 || raw.some((v) => !finite(v, false))) {
+    fail('Invalid crowd normalScale');
+  }
+};
+
+const validateModelCrowd = (
+  raw: unknown,
+  reference: (path: unknown, extension: string) => void,
+): void => {
+  const keys = [
+    'texture',
+    'meta',
+    'boneCount',
+    'texelsPerBone',
+    'width',
+    'height',
+    'fps',
+    'format',
+    'clips',
+  ];
+  if (isClosedContractRecord(raw) && 'normalScale' in raw) keys.push('normalScale');
+  const c = record(raw, keys);
+  reference(c.texture, '.bat.bin');
+  reference(c.meta, '.bat.json');
+  const validDims =
+    Number.isSafeInteger(c.boneCount) &&
+    finite(c.boneCount, true) &&
+    c.texelsPerBone === 3 &&
+    c.width === (c.boneCount as number) * 3 &&
+    Number.isSafeInteger(c.height) &&
+    finite(c.height, true) &&
+    Number.isSafeInteger(c.fps) &&
+    (c.fps as number) >= 1 &&
+    (c.fps as number) <= 120;
+  if (!validDims || c.format !== 'rgba16f' || !isClosedContractRecord(c.clips)) {
+    fail('Invalid crowd metadata');
+  }
+  if ('normalScale' in c) validateNormalScale(c.normalScale);
+  for (const clip of Object.values(c.clips as Record<string, unknown>)) validateCrowdClip(clip);
+};
+
 const validateModelAsset = (
   a: Record<string, unknown>,
   reference: (path: unknown, extension: string) => void,
@@ -167,6 +221,7 @@ const validateModelAsset = (
   }
   if ('colliders' in a) validateModelColliders(a.colliders);
   if ('damageState' in a) validateDamageState(a.damageState);
+  if ('crowd' in a) validateModelCrowd(a.crowd, reference);
 };
 
 const validateStructureAsset = (
@@ -302,11 +357,13 @@ const fieldsForAssetKind = (
   kind: unknown,
   hasColliders = false,
   hasDamageState = false,
+  hasCrowd = false,
 ): readonly string[] => {
   if (kind === 'model') {
     const base = ['model', 'coordinateSystem', 'unitsPerMeter', 'clips', 'requiredExtensions'];
     if (hasColliders) base.push('colliders');
     if (hasDamageState) base.push('damageState');
+    if (hasCrowd) base.push('crowd');
     return base;
   }
   if (kind === 'structure')
@@ -348,7 +405,7 @@ const validateManifestAsset = (raw: unknown, ids: Set<string>, allPaths: Set<str
     'id',
     'kind',
     'files',
-    ...fieldsForAssetKind(raw.kind, 'colliders' in raw, 'damageState' in raw),
+    ...fieldsForAssetKind(raw.kind, 'colliders' in raw, 'damageState' in raw, 'crowd' in raw),
   ]);
   if (typeof a.id !== 'string' || !/^[a-z][a-z0-9_.:/-]{0,127}$/.test(a.id) || ids.has(a.id))
     return fail('Invalid or duplicate ID');

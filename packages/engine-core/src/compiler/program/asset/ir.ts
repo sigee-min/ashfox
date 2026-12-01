@@ -247,6 +247,8 @@ export interface InstantiatedAssetIr {
     readonly density: AssetNumberValue;
     readonly forward: 'north' | 'south' | 'east' | 'west';
     readonly profile?: AssetQualityProfile | null;
+    readonly crowd?: boolean;
+    readonly crowdFps?: number;
   }>;
   readonly rig: AssetSymbolId;
   readonly skeleton: AssetSymbolId;

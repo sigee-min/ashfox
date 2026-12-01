@@ -228,7 +228,7 @@ export const transformPrimitiveByWorldMat4 = (
   };
 };
 
-const findDrivingJointId = (
+export const findDrivingJointId = (
   document: ProjectDocument,
   node: SceneNode,
   animated: ReadonlySet<string>,

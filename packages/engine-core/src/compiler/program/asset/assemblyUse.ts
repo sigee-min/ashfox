@@ -9,10 +9,13 @@ import type {
 } from '../../../project/program/asset/contract';
 import type { ProgramExpr } from '../../../project/program/syntax/contract';
 import { nullRecord } from './diagnostics';
-import type { AssetValue } from './value/contract';
+import { assetExactNumber, assetNumberValue, type AssetValue } from './value/contract';
+import { toAssetCanonicalNumber } from './value/evaluate';
 import {
+  type AssetIntegerValue,
   type AssetSymbolId,
   type AssetSymbolKind,
+  type TypedAssetAssembly,
   type TypedAssetUse,
   type TypedComponent,
   type TypedDamageState,
@@ -346,5 +349,100 @@ export const buildTypedDamageState = (
     ...(ds.breakVfx ? { breakVfx: ds.breakVfx } : {}),
     ...(ds.breakSound ? { breakSound: ds.breakSound } : {}),
     span: ds.span,
+  });
+};
+
+const DEFAULT_CROWD_FPS = 30;
+const CROWD_FPS_BOUNDARY = { minimum: 1, maximum: 120, integral: true } as const;
+
+const zeroInteger = (): AssetIntegerValue =>
+  assetNumberValue(assetExactNumber(0n, 1n, 'plain')) as AssetIntegerValue;
+
+const readCrowdSetting = (
+  settings: AssetAssemblyDecl['settings'],
+  path: string,
+  issue: HirIssue,
+): boolean => {
+  if (settings?.crowd === null || settings?.crowd === undefined) return false;
+  const evaluated = compileAndEvaluateHirExpression(
+    settings.crowd,
+    'bool',
+    new Map(),
+    new Map(),
+    path,
+    issue,
+  );
+  return evaluated?.kind === 'boolean' ? evaluated.value : false;
+};
+
+const readCrowdFpsSetting = (
+  settings: AssetAssemblyDecl['settings'],
+  path: string,
+  issue: HirIssue,
+): number => {
+  if (settings?.crowdFps === null || settings?.crowdFps === undefined) return DEFAULT_CROWD_FPS;
+  const evaluated = compileAndEvaluateHirExpression(
+    settings.crowdFps,
+    'integer',
+    new Map(),
+    new Map(),
+    path,
+    issue,
+  );
+  if (evaluated?.kind !== 'number') return DEFAULT_CROWD_FPS;
+  const converted = toAssetCanonicalNumber(
+    evaluated.value,
+    CROWD_FPS_BOUNDARY,
+    settings.crowdFps.span,
+  );
+  if (!converted.ok) {
+    issue(
+      path,
+      settings.crowdFps.span,
+      'asset.invalid-settings',
+      'Asset settings crowd_fps must be an integer between 1 and 120.',
+    );
+    return DEFAULT_CROWD_FPS;
+  }
+  return converted.value;
+};
+
+export const buildSettings = (
+  declaration: AssetAssemblyDecl,
+  path: string,
+  issue: HirIssue,
+): TypedAssetAssembly['settings'] => {
+  const settings = declaration.settings;
+  const density =
+    settings?.density === null || settings?.density === undefined
+      ? null
+      : compileAndEvaluateHirExpression(
+          settings.density,
+          'integer',
+          new Map(),
+          new Map(),
+          path,
+          issue,
+        );
+  const validDensity =
+    density?.kind === 'number' &&
+    density.type === 'integer' &&
+    density.value.numerator === 16n &&
+    density.value.denominator === 1n;
+  if (settings === null || !validDensity || settings.forward === null) {
+    issue(
+      path,
+      declaration.span,
+      'asset.invalid-settings',
+      'Asset assemblies require density = 16 and a horizontal forward direction.',
+    );
+  }
+  const crowd = readCrowdSetting(settings, path, issue);
+  const crowdFps = readCrowdFpsSetting(settings, path, issue);
+  return freeze({
+    density: validDensity ? (density as AssetIntegerValue) : zeroInteger(),
+    forward: settings?.forward ?? null,
+    profile: settings?.profile ?? null,
+    ...(crowd ? { crowd: true, crowdFps } : {}),
   });
 };

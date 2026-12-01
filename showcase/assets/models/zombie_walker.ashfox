@@ -6,7 +6,7 @@ model zombie_walker {
   import "genre_modules/genre_kit" as kit;
   import "genre_modules/genre_skins" as skins;
 
-  settings { density = 16; forward = north; profile = creature; }
+  settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 30; }
   skeleton = biped.BipedSkeleton;
   motions = [zmotion.shamble, zmotion.bite_lunge];
   use kit.ZombieBody(hunch = 7.0) as body { skeleton = biped.BipedRig; skin = skins.zombie_skin; }

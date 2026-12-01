@@ -5,7 +5,6 @@ import type {
   AssetDeclaration,
   AssetQualifiedName,
 } from '../../../project/program/asset/contract';
-import { assetExactNumber, assetNumberValue } from './value/contract';
 import {
   type AssetSymbolId,
   type AssetSymbolKind,
@@ -14,7 +13,6 @@ import {
   type TypedAssemblyConnection,
   type TypedComponent,
   type TypedGeometryStatement,
-  type AssetIntegerValue,
   type TypedMotion,
   type TypedRigContract,
   type TypedSkeleton,
@@ -22,11 +20,12 @@ import {
 } from './contract';
 import {
   buildHitzones,
+  buildSettings,
   buildTypedDamageState,
   buildUse,
   type AssemblyInstance,
 } from './assemblyUse';
-import { compileAndEvaluateHirExpression, type HirIssue } from './hirValues';
+import { type HirIssue } from './hirValues';
 
 export interface AssemblyState {
   readonly path: string;
@@ -57,9 +56,6 @@ type TypedGeometryBlockNode = Extract<
   TypedGeometryStatement,
   { readonly kind: 'typed-geometry-block' }
 >;
-
-const zeroInteger = (): AssetIntegerValue =>
-  assetNumberValue(assetExactNumber(0n, 1n, 'plain')) as AssetIntegerValue;
 
 const COMPETING_BONE_PROPERTIES = new Set([
   'parent',
@@ -142,43 +138,6 @@ export const validateGeometryHierarchy = (
   const bones = new Set<string>();
   walkHierarchy(statements, [], false, bones, context);
   return bones;
-};
-
-const buildSettings = (
-  declaration: AssetAssemblyDecl,
-  path: string,
-  issue: HirIssue,
-): TypedAssetAssembly['settings'] => {
-  const settings = declaration.settings;
-  const density =
-    settings?.density === null || settings?.density === undefined
-      ? null
-      : compileAndEvaluateHirExpression(
-          settings.density,
-          'integer',
-          new Map(),
-          new Map(),
-          path,
-          issue,
-        );
-  const validDensity =
-    density?.kind === 'number' &&
-    density.type === 'integer' &&
-    density.value.numerator === 16n &&
-    density.value.denominator === 1n;
-  if (settings === null || !validDensity || settings.forward === null) {
-    issue(
-      path,
-      declaration.span,
-      'asset.invalid-settings',
-      'Asset assemblies require density = 16 and a horizontal forward direction.',
-    );
-  }
-  return freeze({
-    density: validDensity ? (density as AssetIntegerValue) : zeroInteger(),
-    forward: settings?.forward ?? null,
-    profile: settings?.profile ?? null,
-  });
 };
 
 const connection = (
