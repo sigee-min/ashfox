@@ -304,6 +304,10 @@ model fox {
 asset quality audit rubric weighting used by `ashfox check` and automatically fits
 physics `colliders` (`capsule` + root AABB for `creature`, tight `box` colliders
 for `prop`/`block`) emitted into `.hooks.json`, `assets.json`, and `--bindings`.
+Optional `crowd = true;` (with optional `crowd_fps = 30;`, range `1..120`) bakes
+every skinned animation clip into a deterministic little-endian RGBA16F 3x4 affine
+Bone Animation Texture (`<name>.bat.bin` + `<name>.bat.json`) for GPU-instanced
+crowd playback via `createCrowd()` (zero overhead on models without `crowd = true`).
 A `use` creates a named component instance and binds every required
 port. The `skeleton` property names the concrete implementation.
 The `use` block's rig-port binding names the matching rig contract. A model may select

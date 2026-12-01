@@ -1,5 +1,10 @@
 import { isStreamedVariant, readGameAssetManifest } from './read';
-import type { GameAssetPack, ModelColliderSet, ModelDamageStateMeta } from '@ashfox/engine-core';
+import type {
+  CrowdBatMetadata,
+  GameAssetPack,
+  ModelColliderSet,
+  ModelDamageStateMeta,
+} from '@ashfox/engine-core';
 import { compareText, decodeUtf8, encodeUtf8 } from '@ashfox/internal-contracts';
 import {
   BuildFailure,
@@ -164,6 +169,29 @@ const readModelHooksMeta = (
   };
 };
 
+const readModelCrowdMeta = (
+  sourceId: string,
+  sourceFiles: IndexedCatalogAssetFiles,
+  artifactMap: ReadonlyMap<string, Uint8Array>,
+  add: (name: string, bytes: Uint8Array) => string,
+): Extract<RuntimeAsset, { kind: 'model' }>['crowd'] | undefined => {
+  if (!sourceFiles.batBinPath || !sourceFiles.batJsonPath) return undefined;
+  const binBytes = readArtifactBytes(artifactMap, sourceFiles.batBinPath);
+  const jsonBytes = readArtifactBytes(artifactMap, sourceFiles.batJsonPath);
+  const meta = JSON.parse(decodeUtf8(jsonBytes)) as CrowdBatMetadata;
+  return {
+    texture: add(`${sourceId}.bat.bin`, binBytes),
+    meta: add(`${sourceId}.bat.json`, jsonBytes),
+    boneCount: meta.boneCount,
+    texelsPerBone: meta.texelsPerBone,
+    width: meta.width,
+    height: meta.height,
+    fps: meta.fps,
+    format: meta.format,
+    clips: meta.clips,
+  };
+};
+
 const compileModelGameAsset = (
   bindingId: string,
   source: CatalogAsset,
@@ -177,6 +205,7 @@ const compileModelGameAsset = (
   if (!filePath) throw new BuildFailure('pack.source', source.id + ': expected embedded GLB');
   const data = readArtifactBytes(artifactMap, filePath);
   const { colliders, damageState } = readModelHooksMeta(sourceFiles, artifactMap);
+  const crowd = readModelCrowdMeta(source.id, sourceFiles, artifactMap, add);
   return {
     id: bindingId,
     kind: 'model',
@@ -187,6 +216,7 @@ const compileModelGameAsset = (
     clips,
     ...(colliders ? { colliders } : {}),
     ...(damageState ? { damageState } : {}),
+    ...(crowd ? { crowd } : {}),
   };
 };
 

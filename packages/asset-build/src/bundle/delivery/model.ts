@@ -1,4 +1,5 @@
 import {
+  bakeModelCrowdBat,
   encodeCanonicalPng,
   evaluateAssetQuality,
   exportProductionProjectResolved,
@@ -6,8 +7,10 @@ import {
   hasHooksContent,
   openAssetProject,
   rasterizeTexture,
+  type CompiledGltfSkinSource,
   type ExportAdapterInput,
 } from '@ashfox/engine-core';
+import { decodeUtf8, encodeUtf8 } from '@ashfox/internal-contracts';
 import { BuildFailure } from '../contract';
 import {
   collectBundleArtifacts,
@@ -50,6 +53,43 @@ const modelAdapterForTarget = (target: DeliveryTarget): ExportAdapterInput => {
   };
 };
 
+const parseGlbSkinSource = (glbBytes: Uint8Array): CompiledGltfSkinSource | undefined => {
+  if (glbBytes.byteLength < 28) return undefined;
+  const view = new DataView(glbBytes.buffer, glbBytes.byteOffset, glbBytes.byteLength);
+  if (view.getUint32(0, true) !== 0x46546c67) return undefined;
+  const jsonLen = view.getUint32(12, true);
+  if (view.getUint32(16, true) !== 0x4e4f534a || 20 + jsonLen > glbBytes.byteLength) {
+    return undefined;
+  }
+  const doc = JSON.parse(
+    decodeUtf8(glbBytes.subarray(20, 20 + jsonLen)),
+  ) as CompiledGltfSkinSource['document'];
+  const binOffset = 20 + ((jsonLen + 3) & ~3);
+  if (binOffset + 8 > glbBytes.byteLength || view.getUint32(binOffset + 4, true) !== 0x004e4942) {
+    return { document: doc, binary: new Uint8Array(0) };
+  }
+  const binLen = view.getUint32(binOffset, true);
+  const end = Math.min(glbBytes.byteLength, binOffset + 8 + binLen);
+  return { document: doc, binary: glbBytes.subarray(binOffset + 8, end) };
+};
+
+const resolveCompiledGltfSkin = (
+  targetFormat: DeliveryTarget['format'],
+  files: readonly { readonly path: string; readonly bytes: Uint8Array }[],
+): CompiledGltfSkinSource | undefined => {
+  if (targetFormat === 'glb') {
+    const glbFile = files.find((f) => f.path.endsWith('.glb'));
+    return glbFile ? parseGlbSkinSource(glbFile.bytes) : undefined;
+  }
+  const gltfFile = files.find((f) => f.path.endsWith('.gltf'));
+  if (!gltfFile) return undefined;
+  const binFile = files.find((f) => f.path.endsWith('.bin'));
+  return {
+    document: JSON.parse(decodeUtf8(gltfFile.bytes)) as CompiledGltfSkinSource['document'],
+    binary: binFile ? binFile.bytes : new Uint8Array(0),
+  };
+};
+
 const compileModelArtifacts = async (
   target: DeliveryTarget,
   product: ProductByKind['model'],
@@ -86,12 +126,22 @@ const compileModelArtifacts = async (
       ...gltfOptions,
     },
   );
-  return collectBundleArtifacts(
+  const result = collectBundleArtifacts(
     bundle.files,
     Boolean(context.extractLineage),
     target.name,
     product.hooks,
   );
+  if ((target.format === 'glb' || target.format === 'gltf') && document.settings.crowd === true) {
+    const baked = bakeModelCrowdBat(document, resolveCompiledGltfSkin(target.format, result.files));
+    if (baked) {
+      result.files.push(
+        { path: `${target.name}.bat.bin`, bytes: baked.binary },
+        { path: `${target.name}.bat.json`, bytes: encodeUtf8(baked.jsonText) },
+      );
+    }
+  }
+  return result;
 };
 
 export const modelDeliveryStrategy: ProductDeliveryStrategy<ProductByKind['model']> = {
