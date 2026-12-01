@@ -25,6 +25,7 @@ const equalEntry = (
   }
   if (a.kind === 'boolean') return b.kind === 'boolean' && a.value === b.value;
   if (a.kind === 'color') return b.kind === 'color' && a.value === b.value;
+  if (a.kind === 'string') return b.kind === 'string' && a.value === b.value;
   const right = b as AssetVectorValue;
   if (a.type !== right.type || a.values.length !== right.values.length) return false;
   for (let index = 0; index < a.values.length; index += 1) {

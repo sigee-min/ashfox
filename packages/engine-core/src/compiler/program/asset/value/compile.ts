@@ -300,14 +300,14 @@ const compileLeafNode = (
   } else if (current.kind === 'color') {
     value = compileColorNode(current, expected, state.diagnostics);
   } else if (current.kind === 'string') {
-    state.diagnostics.push(
-      diagnostic(
-        'asset.value.invalid-type',
-        'String values are not part of the closed asset value ABI.',
-        current.span,
-      ),
-    );
-    value = null;
+    value = fitsExpected('string', expected, current.span, state.diagnostics)
+      ? freeze({
+          kind: 'string',
+          type: 'string',
+          value: current.value,
+          span: immutableSpan(current.span),
+        })
+      : null;
   } else if (current.kind === 'name') {
     value = compileNameNode(current, expected, state);
   } else return false;

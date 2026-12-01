@@ -1,6 +1,11 @@
+import {
+  validateWorkspaceCueLinks,
+  type DirectoryWorkspace,
+  type WorkspaceCueModelTarget,
+} from '@ashfox/engine-core';
 import { isClosedContractRecord } from '@ashfox/internal-contracts';
 import { readPlayback } from '../bundle/audio';
-import type { AssetMetadata } from '../bundle/contract';
+import { BuildFailure, type AssetMetadata, type FailureDiagnostic } from '../bundle/contract';
 import { safeRelative } from './paths';
 import { verifyPerformanceMetrics } from './perfRead';
 import { fail, record } from './verifyIo';
@@ -207,4 +212,34 @@ export const verifyAssetMetadata = (kind: unknown, value: unknown): AssetMetadat
   const r = record(value, ['variants']);
   if (!Array.isArray(r.variants)) return fail('Invalid variants');
   return { variants: r.variants.map(verifyAudioVariantMetadata) };
+};
+
+/** Validates cross-domain cue references across workspace sound, vfx, and model entries. */
+export const verifyWorkspaceCueLinks = (
+  config: DirectoryWorkspace,
+  entriesCount: number,
+  sounds: readonly string[],
+  vfx: readonly string[],
+  models: readonly WorkspaceCueModelTarget[],
+): readonly FailureDiagnostic[] => {
+  const diagnostics = validateWorkspaceCueLinks({
+    isMultiAssetWorkspace: entriesCount > 1 || Boolean(config.strictCues),
+    strict: config.strictCues,
+    sounds,
+    vfx,
+    models,
+  });
+  const mapped: FailureDiagnostic[] = diagnostics.map((d) => ({
+    severity: d.severity,
+    code: d.code,
+    file: d.source?.path ?? '.ashfoxworkspace',
+    message: d.message,
+    ...(d.hint !== undefined ? { hint: d.hint } : {}),
+  }));
+  const errors = mapped.filter((d) => d.severity === 'error');
+  if (errors.length > 0) {
+    const first = errors[0]!;
+    throw new BuildFailure(first.code, first.message, 1, errors, first.hint);
+  }
+  return mapped;
 };

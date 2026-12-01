@@ -8,9 +8,17 @@ import {
   parseEnumIdent,
   parseKeyedBlock,
   parseUnitScalar,
+  readNumberAndUnit,
   type ParamEntry,
   type UnitDim,
 } from './sourceBlock';
+import {
+  SOUND_DESIGN_TYPE_UNITS,
+  resolvePendingSoundDesigns,
+  toDesignCheckVal,
+  type DesignCheckVal,
+  type PendingSoundDesign,
+} from './soundDesign';
 import {
   parseLoopBlock,
   parseMasterBlock,
@@ -44,6 +52,8 @@ export interface SoundSourceUnit {
   readonly imports: readonly SoundImportDecl[];
   readonly hookAliases?: readonly string[];
   readonly params: Readonly<Record<string, ParamEntry>>;
+  readonly designs?: Readonly<Record<string, Readonly<Record<string, ParamEntry>>>>;
+  readonly pendingDesigns?: readonly PendingSoundDesign[];
   readonly outputs: readonly SoundOutputRaw[];
   readonly previews: readonly SoundPreviewRaw[];
   readonly voices: readonly SoundNamedDecl[];
@@ -99,6 +109,8 @@ interface SoundUnitDraft {
   readonly imports: SoundImportDecl[];
   readonly aliases: Set<string>;
   readonly params: Record<string, ParamEntry>;
+  readonly designs: Record<string, Record<string, ParamEntry>>;
+  readonly pendingDesigns: PendingSoundDesign[];
   readonly outputs: SoundOutputRaw[];
   readonly previews: SoundPreviewRaw[];
   readonly voices: SoundNamedDecl[];
@@ -241,6 +253,80 @@ const parseSoundImport = (cursor: SoundCursor, draft: SoundUnitDraft): void => {
   draft.imports.push({ path: p, alias, ...(params ? { params } : {}) });
 };
 
+const parseDesignWordValue = (cursor: SoundCursor): ParamEntry | null => {
+  const w = cursor.name();
+  if (cursor.peek() !== ';') return null;
+  if (w === 'true') return { value: true };
+  if (w === 'false') return { value: false };
+  return { value: w };
+};
+
+const parseDesignFieldValue = (cursor: SoundCursor): ParamEntry | null => {
+  const next = cursor.peek();
+  if (next === '#') return { value: cursor.match(/^#[0-9a-fA-F]{6}/, 'expected color') };
+  if (next === '"') return { value: cursor.stringLiteral() };
+  if (/^[a-zA-Z_]/.test(next)) return parseDesignWordValue(cursor);
+  if (!/^[-+0-9.]/.test(next)) return null;
+  const { num, unit } = readNumberAndUnit(cursor);
+  return cursor.peek() === ';' ? { value: num, ...(unit ? { unit } : {}) } : null;
+};
+
+const readToSemicolon = (cursor: SoundCursor): string => {
+  const start = cursor.offset;
+  while (cursor.peek() !== ';' && cursor.peek() !== '}' && cursor.peek() !== '') {
+    if (cursor.peek() === '"') cursor.stringLiteral();
+    else cursor.offset += 1;
+  }
+  const raw = cursor.source.slice(start, cursor.offset).trim();
+  cursor.take(';');
+  return raw;
+};
+
+const parseSoundDesignDecl = (cursor: SoundCursor, draft: SoundUnitDraft): void => {
+  if (draft.kind !== 'module') cursor.fail('export design applies only inside module');
+  const designId = cursor.name();
+  cursor.take('{');
+  const fields: Record<string, ParamEntry> = {};
+  const checkFields: Record<string, DesignCheckVal> = {};
+  const pendingFields: { readonly field: string; readonly raw: string }[] = [];
+  const checks: Array<{
+    readonly name: string;
+    readonly rawExpr: string;
+    readonly offset: number;
+  }> = [];
+  while (cursor.peek() !== '}') {
+    const field = cursor.name();
+    if (field === 'check') {
+      const name = cursor.name();
+      cursor.take('=');
+      const offset = cursor.offset;
+      checks.push({ name, rawExpr: readToSemicolon(cursor), offset });
+      continue;
+    }
+    cursor.take(':');
+    const fieldType = cursor.name();
+    if (cursor.tryTake('<')) {
+      cursor.name();
+      cursor.take('>');
+    }
+    cursor.take('=');
+    const valStart = cursor.offset;
+    const val = parseDesignFieldValue(cursor);
+    if (val !== null && cursor.tryTake(';')) {
+      fields[field] = val;
+      checkFields[field] = toDesignCheckVal(
+        val.value,
+        val.unit ?? SOUND_DESIGN_TYPE_UNITS[fieldType] ?? '',
+      );
+      continue;
+    }
+    cursor.offset = valStart;
+    pendingFields.push({ field, raw: readToSemicolon(cursor) });
+  }
+  cursor.take('}');
+  draft.pendingDesigns.push({ designId, fields, checkFields, pendingFields, checks });
+};
+
 const parseUnitStatement = (
   cursor: SoundCursor,
   draft: SoundUnitDraft & { readonly hookAliases: Set<string> },
@@ -261,10 +347,11 @@ const parseUnitStatement = (
     const k = cursor.name();
     if (k === 'voice') parseVoiceDecl(cursor, true, draft);
     else if (k === 'seq') parseSeqNamed(cursor, true, draft);
+    else if (k === 'design') parseSoundDesignDecl(cursor, draft);
     else if (k === 'schema') skipHookDeclaration(cursor, draft.hookAliases);
-    else cursor.fail('expected voice, seq, or schema after export');
+    else cursor.fail('expected voice, seq, design, or schema after export');
   } else if (draft.kind === 'module')
-    cursor.fail('module allows only import, params, and export voice/seq/schema');
+    cursor.fail('module allows only import, params, and export voice/seq/design/schema');
   else parseSoundBodyStmt(cursor, first, keyOffset, draft);
 };
 
@@ -292,6 +379,8 @@ export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSour
     aliases: new Set(),
     hookAliases: new Set(),
     params: Object.create(null),
+    designs: Object.create(null),
+    pendingDesigns: [],
     outputs: [],
     previews: [],
     voices: [],
@@ -304,8 +393,20 @@ export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSour
   while (cursor.peek() !== '}') parseUnitStatement(cursor, draft);
   cursor.take('}');
   if (cursor.peek() !== '') cursor.fail('unexpected trailing source');
+  resolvePendingSoundDesigns(
+    draft.pendingDesigns,
+    draft.designs,
+    (offset, msg): never => {
+      cursor.offset = offset;
+      return cursor.fail(msg);
+    },
+    draft.imports.length > 0,
+  );
+  const { pendingDesigns, ...unitDraft } = draft;
   return {
-    ...draft,
+    ...unitDraft,
+    ...(Object.keys(draft.designs).length > 0 ? { designs: draft.designs } : {}),
+    ...(pendingDesigns.length > 0 ? { pendingDesigns } : {}),
     hookAliases: [...draft.hookAliases],
     id,
     report: (e: unknown) => cursor.report(e),

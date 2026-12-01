@@ -301,4 +301,128 @@ assert.deepEqual(modelRes.products[0]!.declarations.previews, [
   { name: 'spin', kind: 'gif', mode: 'turntable', fps: 8, duration: 1 },
 ]);
 
+// Cross-domain shared design: dimensional timing preserved for sound, failing checks rejected in all 4 domains.
+const dimSoundMod = `ashfox 1
+module dim_mod {
+  export design Derived {
+    tone: color = T.color;
+    roof: string = T.roof;
+    mat: string = T.kind;
+  }
+  export design T {
+    kind: string = T.base_mat;
+    duration: second = 0.6s;
+    edge: unit = 4u;
+    color: color = #ffe8cc;
+    roof: string = "gable";
+    base_mat: string = "iron";
+    pct: ratio = 50%;
+    pct_copy: ratio = T.pct;
+    pct_double: ratio = 50% * 2;
+    x_mix: ratio = 0.5;
+    y_mix: ratio = 50%;
+    z_mix: ratio = T.x_mix + T.y_mix;
+    check ok = T.duration > 200ms;
+    check pct_ok = T.pct_double == 100%;
+    check ratio_eq = T.x_mix == T.y_mix;
+  }
+}`;
+const dimSoundSrc = `ashfox 1
+sound dim_sfx {
+  import "../module/dim_mod.ashfox" as m;
+  profile = impact; duration = 0.4s; seed = 7;
+  voice strike : modal_plate { material = m.Derived.mat; pitch = 420hz; size = 1.0; hardness = 0.9; damping = 0.5; brightness = 0.7; modes = 12; gain { env = ad; attack = 4ms; peak = 0.9; curve = exp; } }
+  seq play { start = 5ms; step hit { voice = strike; at = 0s; duration = 300ms; } }
+  variants { main = 1; } master { gain = 0db; peak = -1.5db; limit = true; }
+}`;
+const dimSpriteSrc = `ashfox 1
+sprite dim_sp {
+  import "../module/dim_mod.ashfox" as m;
+  profile = item; canvas = (16px, 16px);
+  palette { c = m.Derived.tone; }
+  paint dot { at = (4px, 4px); rows = ["cc", "cc"]; colors { c = c; } }
+}`;
+const dimStructSrc = `ashfox 1
+structure dim_st {
+  import "../module/dim_mod.ashfox" as m;
+  density = 1; seed = 1; size = (5b, 7b, 5b);
+  palette { wall = "minecraft:cobblestone"; stair = "minecraft:cobblestone_stairs[facing=north,half=bottom]"; ridge = "minecraft:cobblestone_slab[type=bottom]"; }
+  box { from = (0b, 0b, 0b); to = (4b, 3b, 4b); block = wall; }
+  roof { style = m.Derived.roof; axis = z; from = (0b, 4b, 0b); to = (4b, 6b, 4b); stair = stair; ridge = ridge; }
+}`;
+const dimVfxSrc = `ashfox 1
+vfx dim_fx {
+  import "../module/dim_mod.ashfox" as m;
+  duration = 0.6s; fps = 30; loop = once;
+  palette P { core = m.Derived.tone; mid = #ff8800; edge = #882200; smoke = #222222; }
+  element arc : slash_arc { at = 0.05s..0.45s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg; texture slash_streak { posterize = 4; bristles = 50%; seed = 9; } dissolve directional_wipe { frames = 8; edge_glow = core; } scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0; }
+  element w : ring { at = 0.08s..0.52s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4; texture magic_circle { runes = 12; rings = 3; seed = 9; } scale = m.T.pct_copy -> m.T.pct_double; alpha = 0.3 -> m.T.z_mix -> 0.0; }
+}`;
+const dimRes = compileDirectoryWorkspace(
+  ws(
+    [
+      { name: 'dim_sfx', path: 'sounds/dim_sfx.ashfox' },
+      { name: 'dim_sp', path: 'sprites/dim_sp.ashfox' },
+      { name: 'dim_st', path: 'structures/dim_st.ashfox' },
+      { name: 'dim_fx', path: 'vfx/dim_fx.ashfox' },
+    ],
+    [{ subpath: './dim_mod', path: 'module/dim_mod.ashfox' }],
+  ),
+  [
+    { path: 'assets/module/dim_mod.ashfox', source: dimSoundMod },
+    { path: 'assets/sounds/dim_sfx.ashfox', source: dimSoundSrc },
+    { path: 'assets/sprites/dim_sp.ashfox', source: dimSpriteSrc },
+    { path: 'assets/structures/dim_st.ashfox', source: dimStructSrc },
+    { path: 'assets/vfx/dim_fx.ashfox', source: dimVfxSrc },
+  ],
+);
+assert.equal(dimRes.ok, true, dimRes.ok ? '' : JSON.stringify(dimRes.diagnostics));
+if (dimRes.ok) {
+  const fx = dimRes.products.find((p) => p.kind === 'vfx');
+  assert.ok(fx && fx.kind === 'vfx');
+  const ringScale = fx.recipe.elements[1]?.scaleCurve;
+  assert.equal(ringScale?.[0]?.value, 0.5);
+  assert.equal(ringScale?.[1]?.value, 1);
+  assert.equal(fx.recipe.elements[1]?.alphaCurve?.[1]?.value, 1);
+}
+
+const badDesignMod = `ashfox 1
+module bad_design {
+  export design T { color: color = #ff0000; roof: string = "gable"; kind: string = "iron"; check invalid = false; }
+}`;
+for (const [entry, filePath, src] of [
+  [
+    { name: 'bad_sp', path: 'sprites/bad_sp.ashfox' },
+    'assets/sprites/bad_sp.ashfox',
+    `ashfox 1\nsprite bad_sp {\n  import "../module/bad_design.ashfox" as t;\n  profile = item; canvas = (16px, 16px);\n  palette { c = t.T.color; }\n  paint dot { at = (4px, 4px); rows = ["cc", "cc"]; colors { c = c; } }\n}`,
+  ],
+  [
+    { name: 'bad_st', path: 'structures/bad_st.ashfox' },
+    'assets/structures/bad_st.ashfox',
+    `ashfox 1\nstructure bad_st {\n  import "../module/bad_design.ashfox" as t;\n  density = 1; seed = 1; size = (5b, 7b, 5b);\n  palette { wall = "minecraft:cobblestone"; stair = "minecraft:cobblestone_stairs[facing=north,half=bottom]"; ridge = "minecraft:cobblestone_slab[type=bottom]"; }\n  box { from = (0b, 0b, 0b); to = (4b, 3b, 4b); block = wall; }\n  roof { style = t.T.roof; axis = z; from = (0b, 4b, 0b); to = (4b, 6b, 4b); stair = stair; ridge = ridge; }\n}`,
+  ],
+  [
+    { name: 'bad_fx', path: 'vfx/bad_fx.ashfox' },
+    'assets/vfx/bad_fx.ashfox',
+    `ashfox 1\nvfx bad_fx {\n  import "../module/bad_design.ashfox" as t;\n  duration = 0.5s; fps = 30; loop = once;\n  palette P { core = t.T.color; mid = #ff8800; edge = #882200; smoke = #222222; }\n  element e : ring { at = 0.05s..0.4s; blend = additive; radius = 2u..10u; segments = 16; }\n}`,
+  ],
+  [
+    { name: 'bad_sd', path: 'sounds/bad_sd.ashfox' },
+    'assets/sounds/bad_sd.ashfox',
+    dimSoundSrc.replace('dim_sfx', 'bad_sd').replace('dim_mod.ashfox', 'bad_design.ashfox'),
+  ],
+] as const) {
+  const res = compileDirectoryWorkspace(
+    ws([entry], [{ subpath: './bad_design', path: 'module/bad_design.ashfox' }]),
+    [
+      { path: 'assets/module/bad_design.ashfox', source: badDesignMod },
+      { path: filePath, source: src },
+    ],
+  );
+  assert.equal(res.ok, false, `Expected ${entry.name} to fail design check`);
+  if (!res.ok) {
+    assert.match(JSON.stringify(res.diagnostics), /design check|design-check/i);
+  }
+}
+
 console.log('declarations & 4-kind sound/sprite/structure/model hygiene tests ok');

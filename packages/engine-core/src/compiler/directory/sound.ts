@@ -2,6 +2,7 @@ import {
   applySoundDefaults,
   compileSoundRecipe,
   parseSoundUnit,
+  resolveCrossModuleSoundDesigns,
   resolveSoundParams,
   soundRecipeBudget,
   type SoundBudget,
@@ -37,6 +38,17 @@ interface SoundGraphState {
   readonly files: ReadonlyMap<string, DirectoryFile>;
   readonly entryPath: string;
   readonly units: Map<string, SoundSourceUnit>;
+  readonly resolvedDesigns: Map<
+    string,
+    Readonly<
+      Record<
+        string,
+        Readonly<
+          Record<string, { readonly value: number | string | boolean; readonly unit?: string }>
+        >
+      >
+    >
+  >;
   readonly visiting: Set<string>;
   readonly usedImports: Map<string, Set<string>>;
   readonly usedDecls: Set<string>;
@@ -183,7 +195,8 @@ const resolveVoiceRef = (
   const placeholder: Record<string, unknown> = { id: assignedId };
   state.collectedVoices.set(cacheKey, placeholder);
 
-  const resolved = resolveSoundParams(decl.value, decl.params, (msg) => {
+  const designResolvedVoice = resolveDesignRefsInSound(state, decl.owner, decl.value);
+  const resolved = resolveSoundParams(designResolvedVoice, decl.params, (msg) => {
     throw new Error(`${decl.owner}: ${msg}`);
   }) as Record<string, unknown>;
   if (resolved.duck && typeof resolved.duck === 'object' && !Array.isArray(resolved.duck)) {
@@ -203,7 +216,8 @@ const resolveSequenceSteps = (
   ownerScopeKey = 'local',
   ownerAlias?: string,
 ): Record<string, unknown> => {
-  const resolvedSeq = resolveSoundParams(seqVal, ownerParams, (msg) => {
+  const designResolvedSeq = resolveDesignRefsInSound(state, ownerPath, seqVal);
+  const resolvedSeq = resolveSoundParams(designResolvedSeq, ownerParams, (msg) => {
     throw new Error(`${ownerPath}: ${msg}`);
   }) as Record<string, unknown>;
   if (!Array.isArray(resolvedSeq.steps)) return resolvedSeq;
@@ -223,15 +237,52 @@ const resolveSequenceSteps = (
   return { ...resolvedSeq, steps };
 };
 
+const resolveDesignRefsInSound = (
+  state: SoundGraphState,
+  ownerPath: string,
+  val: unknown,
+): unknown => {
+  if (typeof val === 'string') {
+    const parts = val.split('.');
+    if (parts.length !== 3) return val;
+    const [alias, designName, field] = parts as [string, string, string];
+    const unit = state.units.get(ownerPath);
+    const imp = unit?.imports.find((i) => i.alias === alias);
+    if (!imp) return val;
+    const targetPath = relativePath(ownerPath, imp.path);
+    const target = state.units.get(targetPath);
+    const entry =
+      state.resolvedDesigns.get(targetPath)?.[designName]?.[field] ??
+      target?.designs?.[designName]?.[field];
+    if (!entry) return val;
+    markImportUsed(state, ownerPath, alias);
+    return entry.value;
+  }
+  if (Array.isArray(val))
+    return val.map((item) => resolveDesignRefsInSound(state, ownerPath, item));
+  if (val && typeof val === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val)) {
+      out[k] = resolveDesignRefsInSound(state, ownerPath, v);
+    }
+    return out;
+  }
+  return val;
+};
+
 const resolveRecipeGraph = (state: SoundGraphState): Record<string, unknown> => {
   const root = state.units.get(state.entryPath)!;
   const sequences = root.sequences.map((seq) => {
     state.usedDecls.add(`${state.entryPath}\u0000sequence\u0000${seq.id}`);
     return resolveSequenceSteps(state, state.entryPath, { ...seq.value, id: seq.id }, root.params);
   });
+  const resolvedBody = resolveDesignRefsInSound(state, state.entryPath, root.body) as Record<
+    string,
+    unknown
+  >;
   return applySoundDefaults(
     {
-      ...root.body,
+      ...resolvedBody,
       id: root.id,
       voices: [...state.collectedVoices.values()],
       sequences,
@@ -307,6 +358,7 @@ export const prepareDirectorySound = (
     files,
     entryPath,
     units: new Map(),
+    resolvedDesigns: new Map(),
     visiting: new Set(),
     usedImports: new Map(),
     usedDecls: new Set(),
@@ -314,6 +366,15 @@ export const prepareDirectorySound = (
     usedVoiceIds: new Set(),
   };
   visitSoundUnit(state, entryPath);
+  const resolvedDesigns = resolveCrossModuleSoundDesigns(
+    state.units,
+    relativePath,
+    (owner, alias) => markImportUsed(state, owner, alias),
+    (file, _offset, msg): never => {
+      throw new Error(`${file}: ${msg}`);
+    },
+  );
+  for (const [k, v] of resolvedDesigns) state.resolvedDesigns.set(k, v);
   const root = state.units.get(entryPath)!;
   if (root.kind !== 'sound') throw new Error(`${entryPath}: Expected sound entry`);
   const resolvedRecipe = resolveRecipeGraph(state);

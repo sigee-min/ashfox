@@ -2,11 +2,12 @@ ashfox 1
 sound shelter_wind {
   import "std/sound/ambient/room" as room_kit;
   import "std/sound/ambient/wind" as wind_kit;
+  import "std/core/theme/medieval_kingdom" as theme;
 
   profile = ambient;
   duration = 3.2s;
   seed = 8101;
-  space { preset = timber_room; mix = 20%; }
+  space { preset = theme.ThemeArch.acoustic_space; mix = 20%; }
 
   seq ambience {
     start = 40ms;

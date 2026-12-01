@@ -1,4 +1,6 @@
 import { freeze } from '../../../immutable';
+import { formatDidYouMean } from '../../../project/source/suggest';
+import { compareText } from '../../../stableOrder';
 import {
   GAIT_KINDS,
   type CombatOps,
@@ -247,11 +249,12 @@ const buildSingleCue = (
     rig.anchors[cue.anchor] === undefined &&
     rig.joints[cue.anchor] === undefined;
   if (unknownAnchor) {
+    const candidates = [...Object.keys(rig.anchors), ...Object.keys(rig.joints)].sort(compareText);
     context.issue(
       state.path,
       cue.span,
       'asset.invalid-property',
-      `Unknown cue anchor or joint "${cue.anchor}".`,
+      `Unknown cue anchor or joint "${cue.anchor}".${formatDidYouMean(cue.anchor, candidates, 3)}`,
     );
   }
   const payload = buildCuePayload(state, cue.payload);

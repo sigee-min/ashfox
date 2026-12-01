@@ -21,7 +21,10 @@ export type AssetTypeInfo =
       readonly component: AssetVectorComponentType | 'plain';
       readonly type: AssetVectorValueType;
     }>
-  | Readonly<{ readonly kind: 'bool' | 'color'; readonly type: 'bool' | 'color' }>;
+  | Readonly<{
+      readonly kind: 'bool' | 'color' | 'string';
+      readonly type: 'bool' | 'color' | 'string';
+    }>;
 
 const vectorEntry = (
   type: AssetVectorValueType,
@@ -43,7 +46,7 @@ const VECTOR_INFO: ReadonlyMap<AssetVectorValueType, AssetTypeInfo> = new Map([
 ]);
 
 export const describeAssetType = (type: AssetExpressionType): AssetTypeInfo | null => {
-  if (type === 'bool' || type === 'color') return freeze({ kind: type, type });
+  if (type === 'bool' || type === 'color' || type === 'string') return freeze({ kind: type, type });
   const vector = VECTOR_INFO.get(type as AssetVectorValueType);
   if (vector !== undefined) return vector;
   if (type === 'integer') return freeze({ kind: 'scalar', unit: 'plain', integral: true, type });

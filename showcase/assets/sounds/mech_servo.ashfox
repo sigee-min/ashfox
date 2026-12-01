@@ -1,11 +1,12 @@
 ashfox 1
 sound mech_servo {
   import "std/sound/mech/servo" as servo_kit;
+  import "std/core/theme/neon_outpost" as theme;
 
   profile = ambient;
   duration = 1.6s;
   seed = 8109;
-  space { preset = small_chamber; mix = 18%; }
+  space { preset = theme.ThemeArch.acoustic_space; mix = 18%; }
 
   seq actuator {
     start = 30ms;

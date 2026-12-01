@@ -27,6 +27,7 @@ export interface DirectoryWorkspace {
   readonly exports: readonly DirectoryExport[];
   readonly packs?: readonly DirectoryPack[];
   readonly sdk?: readonly SdkTarget[];
+  readonly strictCues?: boolean;
 }
 export interface DirectoryFile {
   readonly path: string;

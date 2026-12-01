@@ -31,7 +31,8 @@ import {
 const STAIR_STYLES = new Set(['straight', 'l_turn', 'u_turn', 'spiral']);
 const ANCHOR_POS = new Set(['north', 'south', 'east', 'west', 'nw', 'ne', 'sw', 'se', 'center']);
 const DECK_ROOF_STYLES = new Set(['flat_parapet', 'cantilever', 'armored_bulkhead']);
-const ROOF_STYLES = new Set(['gable', 'hip', 'pyramid', 'spire', ...DECK_ROOF_STYLES]);
+export const ROOF_STYLES = new Set(['gable', 'hip', 'pyramid', 'spire', ...DECK_ROOF_STYLES]);
+const DESIGN_REF_RE = /^[a-zA-Z_][a-zA-Z0-9_]*\.[a-zA-Z_][a-zA-Z0-9_]*\.[a-zA-Z_][a-zA-Z0-9_]*$/u;
 const HANG_ATS = ['ceiling_center', 'north', 'south', 'east', 'west'] as const;
 
 const STAIR_KEYS = new Set([
@@ -175,13 +176,11 @@ const parseRoofHeader = (
   readonly pitch: RoofPitch;
   readonly overhang: number;
 } => {
-  const style = assertClosedChoice(
-    asStr(file, span, attrs.style, 'style'),
-    ROOF_STYLES,
-    file,
-    span,
-    'roof style',
-    failAst,
+  const rawStyle = asStr(file, span, attrs.style, 'style');
+  const style = (
+    DESIGN_REF_RE.test(rawStyle)
+      ? rawStyle
+      : assertClosedChoice(rawStyle, ROOF_STYLES, file, span, 'roof style', failAst)
   ) as RoofStyle;
   const axis = assertClosedChoice(
     String(attrs.axis?.value ?? 'z'),

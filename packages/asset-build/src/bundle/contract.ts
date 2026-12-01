@@ -107,6 +107,7 @@ export interface CompiledBundle {
   readonly bundleHash: string;
   readonly bindings?: readonly GeneratedBindingFile[];
   readonly sdk?: readonly GeneratedSdkFile[];
+  readonly warnings?: readonly FailureDiagnostic[];
 }
 export interface FailureDiagnostic {
   readonly severity?: 'error' | 'warning';

@@ -139,7 +139,8 @@ export const sortWorkspaceDiagnostics = (
 export const errorMessage = (error: unknown, fallback: string): string =>
   error instanceof Error ? error.message : fallback;
 
-export const errorDiagnostic = (
+const makeDiagnostic = (
+  severity: WorkspaceDiagnosticSeverity,
   code: string,
   message: string,
   source?: SourceRef,
@@ -147,10 +148,26 @@ export const errorDiagnostic = (
   hint?: string,
 ): WorkspaceDiagnostic =>
   Object.freeze({
-    severity: 'error',
+    severity,
     code,
     message,
     ...(hint === undefined ? {} : { hint }),
     ...(source === undefined ? {} : { source }),
     ...(importChain === undefined ? {} : { importChain: Object.freeze([...importChain]) }),
   });
+
+export const errorDiagnostic = (
+  code: string,
+  message: string,
+  source?: SourceRef,
+  importChain?: readonly string[],
+  hint?: string,
+): WorkspaceDiagnostic => makeDiagnostic('error', code, message, source, importChain, hint);
+
+export const warningDiagnostic = (
+  code: string,
+  message: string,
+  source?: SourceRef,
+  importChain?: readonly string[],
+  hint?: string,
+): WorkspaceDiagnostic => makeDiagnostic('warning', code, message, source, importChain, hint);

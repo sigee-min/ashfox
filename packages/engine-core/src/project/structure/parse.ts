@@ -22,6 +22,11 @@ import {
   parseAshfoxTop,
 } from '../program/syntax/blockLowering';
 import {
+  extractExportedDesignData,
+  lowerDesignValue,
+  type DesignCheck,
+} from '../program/syntax/designExtract';
+import {
   DEFAULT_DATA_VERSION,
   DEFAULT_STRUCTURE_DENSITY,
   MAX_STRUCTURE_DIM,
@@ -49,6 +54,9 @@ interface StructureDraft {
   readonly outputs: RawDeclaredOutput[];
   readonly previews: RawDeclaredPreview[];
   readonly params: Record<string, StructureParamValue>;
+  readonly designs: Record<string, Record<string, StructureParamValue>>;
+  readonly rawDesigns: Record<string, Record<string, AshfoxExpr>>;
+  readonly designChecks: Record<string, readonly DesignCheck[]>;
   readonly palette: Record<string, StructurePaletteEntry>;
   readonly prefabs: StructurePrefab[];
   readonly prefabNames: Set<string>;
@@ -144,7 +152,13 @@ const readParams = (block: AshfoxBlock, draft: StructureDraft): void => {
     if (stmt.path in draft.params) {
       return failAst(draft.file, stmt.span, `unique param ${stmt.path}`, stmt.path);
     }
-    if (stmt.value.kind === 'string' || stmt.value.kind === 'boolean') {
+    if (
+      stmt.value.kind === 'string' ||
+      stmt.value.kind === 'boolean' ||
+      (stmt.value.kind === 'path' &&
+        stmt.value.value.split('.').length === 3 &&
+        draft.aliases.has(stmt.value.value.split('.')[0]!))
+    ) {
       draft.params[stmt.path] = stmt.value.value;
     } else {
       const scalar = exprToScalar(stmt.value, draft.file);
@@ -239,6 +253,7 @@ const addPrefabDecl = (stmt: AshfoxNamedBlock, exported: boolean, draft: Structu
 
 const readNamedDecl = (stmt: AshfoxNamedBlock, exported: boolean, draft: StructureDraft): void => {
   if (stmt.blockKind === 'schema') return;
+  if (exported && stmt.blockKind === 'design') return;
   if (stmt.blockKind === 'prefab') return addPrefabDecl(stmt, exported, draft);
   if (!exported && stmt.blockKind === 'params' && stmt.name === null) {
     return readParams(stmt.block, draft);
@@ -293,6 +308,50 @@ const readTopMember = (stmt: AshfoxStatement, draft: StructureDraft): void => {
   failAst(draft.file, stmt.span, 'structure statement', stmt.stmtKind);
 };
 
+const collectStructureDesigns = (
+  statements: readonly AshfoxStatement[],
+  draft: StructureDraft,
+): void => {
+  const { designs: extracted, checks } = extractExportedDesignData(
+    statements,
+    (design, check, span) =>
+      failAst(draft.file, span, `passing design check "${design}.${check}"`, 'failed'),
+  );
+  Object.assign(draft.designChecks, checks);
+  for (const [designName, fields] of extracted) {
+    const rec: Record<string, StructureParamValue> = {};
+    for (const [k, expr] of fields) {
+      const val = lowerDesignValue(expr);
+      if (typeof val === 'number' || typeof val === 'boolean' || typeof val === 'string') {
+        rec[k] = val;
+      }
+    }
+    draft.designs[designName] = rec;
+    draft.rawDesigns[designName] = Object.fromEntries(fields.entries());
+  }
+};
+
+const createStructureDraft = (file: string, kind: 'structure' | 'module'): StructureDraft => ({
+  file,
+  kind,
+  imports: [],
+  aliases: new Set(),
+  outputs: [],
+  previews: [],
+  params: {},
+  designs: {},
+  rawDesigns: {},
+  designChecks: {},
+  palette: {},
+  prefabs: [],
+  prefabNames: new Set(),
+  ops: [],
+  density: null,
+  seed: null,
+  size: null,
+  dataVersion: DEFAULT_DATA_VERSION,
+});
+
 export const parseStructureSource = (source: string, file: string): StructureSourceUnit => {
   const top = parseAshfoxTop(
     source,
@@ -309,25 +368,9 @@ export const parseStructureSource = (source: string, file: string): StructureSou
     },
     failAst,
   );
-  const kind: 'structure' | 'module' = top.kind;
-  const draft: StructureDraft = {
-    file,
-    kind,
-    imports: [],
-    aliases: new Set(),
-    outputs: [],
-    previews: [],
-    params: {},
-    palette: {},
-    prefabs: [],
-    prefabNames: new Set(),
-    ops: [],
-    density: null,
-    seed: null,
-    size: null,
-    dataVersion: DEFAULT_DATA_VERSION,
-  };
+  const draft = createStructureDraft(file, top.kind);
   for (const stmt of top.block.statements) readTopMember(stmt, draft);
+  collectStructureDesigns(top.block.statements, draft);
   if (draft.kind === 'structure' && (draft.size === null || draft.ops.length === 0)) {
     failAst(file, top.span, 'size and structure operations', 'missing');
   }
@@ -342,6 +385,9 @@ export const parseStructureSource = (source: string, file: string): StructureSou
     outputs: draft.outputs,
     previews: draft.previews,
     params: draft.params,
+    ...(Object.keys(draft.designs).length > 0 ? { designs: draft.designs } : {}),
+    ...(Object.keys(draft.rawDesigns).length > 0 ? { rawDesigns: draft.rawDesigns } : {}),
+    ...(Object.keys(draft.designChecks).length > 0 ? { designChecks: draft.designChecks } : {}),
     density: draft.density ?? DEFAULT_STRUCTURE_DENSITY,
     seed: draft.seed ?? 1,
     size: draft.size,

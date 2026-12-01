@@ -100,7 +100,7 @@ export const parseBool = (cursor: SoundCursor): boolean => {
 
 export const parseEnumIdent = (cursor: SoundCursor): string | ParamValue => {
   if (cursor.peek() === '"') cursor.fail('sound.legacy-syntax: enums must be unquoted in ashfox 1');
-  const w = cursor.name();
+  const w = cursor.dotted();
   return cursor.params.has(w) ? { $param: w, $dim: 'raw' } : w;
 };
 

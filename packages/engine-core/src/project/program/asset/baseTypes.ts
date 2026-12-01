@@ -36,7 +36,8 @@ export type AssetValueType =
   | 'vec3<ratio>'
   | 'vec2<texel>'
   | 'texel_rect'
-  | 'integer';
+  | 'integer'
+  | 'string';
 export type AssetMotionChannel = 'position' | 'rotation' | 'scale';
 
 export type AssetCurveName =

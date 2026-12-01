@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { compileSoundSource, parseSoundSource } from '../../src';
+import { compileSoundSource, parseSoundSource, parseSoundUnit } from '../../src';
 
 // 1. Native Sound DSL (ashfox 1) block syntax, units, curves, envelopes, and smart defaults.
 const dsl = `ashfox 1
@@ -68,6 +68,72 @@ for (const legacy of [
 ]) {
   assert.throws(() => parseSoundSource(legacy, 'legacy.ashfox'), /legacy-syntax|legacy-source/);
 }
+
+const designMod = parseSoundUnit(
+  `ashfox 1
+module shared_theme {
+  export design Derived {
+    fwd_mat: string = T.voice_mat;
+  }
+  export design T {
+    alias_mat: string = T.voice_mat;
+    double_dur: second = T.duration * 2;
+    duration: second = 0.6s;
+    mix: ratio = 20%;
+    pitch: frequency = 420hz;
+    edge: unit = 4u;
+    voice_mat: string = "iron";
+    check valid_dur = T.duration > 200ms;
+    check valid_edge = T.edge > 0u;
+    check valid_rem = 5 % 2 == 1;
+    check valid_min = min(1, 2) == 1;
+    check valid_max = max(2u, 4u) == 4u;
+    check valid_clamp = clamp(9u, 1u, 5u) == 5u;
+    check valid_abs = abs(-3) == 3;
+  }
+}`,
+  'shared_theme.ashfox',
+);
+assert.deepEqual(designMod.designs?.Derived?.fwd_mat, { value: 'iron' });
+assert.deepEqual(designMod.designs?.T?.duration, { value: 0.6, unit: 's' });
+assert.deepEqual(designMod.designs?.T?.mix, { value: 20, unit: '%' });
+assert.deepEqual(designMod.designs?.T?.pitch, { value: 420, unit: 'hz' });
+assert.deepEqual(designMod.designs?.T?.voice_mat, { value: 'iron' });
+assert.deepEqual(designMod.designs?.T?.alias_mat, { value: 'iron' });
+assert.deepEqual(designMod.designs?.T?.double_dur, { value: 1.2, unit: 's' });
+
+assert.throws(
+  () =>
+    parseSoundUnit(
+      `ashfox 1 module bad { export design T { color: color = #ff0000; check invalid = false; } }`,
+      'bad.ashfox',
+    ),
+  /asset\.design-check/,
+);
+assert.throws(
+  () =>
+    parseSoundUnit(
+      `ashfox 1 module bad2 { export design T { d: second = 0.6s; check too_long = T.d > 1s; } }`,
+      'bad2.ashfox',
+    ),
+  /asset\.design-check/,
+);
+assert.throws(
+  () =>
+    parseSoundUnit(
+      `ashfox 1 module bad3 { export design T { check rem_bad = 5 % 2 == 0; } }`,
+      'bad3.ashfox',
+    ),
+  /asset\.design-check/,
+);
+assert.throws(
+  () =>
+    parseSoundUnit(
+      `ashfox 1 module bad4 { export design T { check uneval = missing_sym == 1; } }`,
+      'bad4.ashfox',
+    ),
+  /asset\.design-check/,
+);
 
 process.stdout.write(
   'sound dsl: ashfox 1 blocks, units, shorthand curves, smart defaults, and legacy rejection passed\n',

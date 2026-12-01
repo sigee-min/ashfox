@@ -73,12 +73,23 @@ expectFailure('design D { a: unit = 1px; }', 'asset.value.unit-mismatch');
 expectFailure('design D { a: unit = Missing.width; }', 'asset.design-reference');
 expectFailure('design D { a: unit = D.missing; }', 'asset.design-reference');
 expectFailure('design D { a: unit = 1u; check positive = D.a < 0u; }', 'asset.design-check');
+expectFailure(
+  'design Str { a: string = "stone"; b: string = "wood"; check eq = Str.a == Str.b; }',
+  'asset.design-check',
+);
 expectFailure('design D { check invalid = 1u; }', 'asset.value.type-mismatch');
 expectFailure('design D { a: integer = 4; }', 'asset.value.unit-mismatch', '(D.a, 4u, 4u)');
 expectFailure('design D { a: texel = texels(1u / 3, 1); }', 'asset.value.invalid-call');
 expectFailure('design D { a: unit = 1u; }', 'asset.design-axis', '(D.a.x, 4u, 4u)');
 expectFailure('design D { a: vec2<unit> = (1u, 2u); }', 'asset.design-axis', '(D.a.z, 4u, 4u)');
 expectFailure('design Body { a: unit = 1u; }', 'asset.duplicate-symbol');
+
+const strCheck = compile(
+  withDesign(
+    'design Str { a: string = "stone"; b: string = "wood"; c: string = "stone"; check same = Str.a == Str.c; check diff = Str.a != Str.b; }',
+  ),
+);
+assert.ok(strCheck.ok, strCheck.ok ? '' : JSON.stringify(strCheck.diagnostics));
 
 const axis = compile(
   withDesign('design D { size: vec3<unit> = (4u, 4u, 4u); x: unit = 4u; }').replace(

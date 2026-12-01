@@ -35,6 +35,7 @@ export const parseAssetValueType = (reader: AssetValueTypeReader): AssetValueTyp
     'bool',
     'color',
     'integer',
+    'string',
     'vec2<unit>',
     'vec2<ratio>',
     'vec3<unit>',

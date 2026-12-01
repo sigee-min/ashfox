@@ -24,6 +24,13 @@ import {
 } from './lockCheck';
 
 export { pathsForManifestPackage, type WorkspacePackageView } from './lockCheck';
+export {
+  collectModelCueTarget,
+  validateWorkspaceCueLinks,
+  type WorkspaceCueLinkInput,
+  type WorkspaceCueModelTarget,
+  type WorkspaceCueRecord,
+} from './cueLinker';
 
 const manifestRef = syntheticSourceRef('ashfox.workspace.json');
 

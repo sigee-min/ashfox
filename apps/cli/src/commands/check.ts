@@ -57,9 +57,7 @@ export const runCheckCommand = async (
     return;
   }
   const snapshot = readSnapshot(target);
-  writeCliResult(
-    'check',
-    true,
-    await checkNodeSnapshot(snapshot, signal, { noCache: checkArgs.noCache }),
-  );
+  const checked = await checkNodeSnapshot(snapshot, signal, { noCache: checkArgs.noCache });
+  const { warnings, ...result } = checked;
+  writeCliResult('check', true, result, warnings ?? []);
 };

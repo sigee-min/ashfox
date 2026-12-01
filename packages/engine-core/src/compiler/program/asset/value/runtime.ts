@@ -3,6 +3,7 @@ import {
   assetColorValue,
   assetExactNumber,
   assetNumberValue,
+  assetStringValue,
   assetVectorValue,
   isAssetColorLiteral,
   isAssetExactNumberInput,
@@ -13,6 +14,7 @@ import {
   type AssetExactNumber,
   type AssetExpressionValueEnvironment,
   type AssetNumberValue,
+  type AssetStringValue,
   type AssetValue,
   type AssetValueDiagnosticCode,
   type AssetVectorValue,
@@ -31,6 +33,9 @@ const cloneBoolean = (value: AssetBooleanValue): AssetValue | null =>
 
 const cloneColor = (value: AssetColorValue): AssetValue | null =>
   value.type === 'color' && isAssetColorLiteral(value.value) ? assetColorValue(value.value) : null;
+
+const cloneString = (value: AssetStringValue): AssetValue | null =>
+  value.type === 'string' && typeof value.value === 'string' ? assetStringValue(value.value) : null;
 
 const cloneVector = (value: AssetVectorValue, seen: Set<AssetValue>): AssetValue | null => {
   const info = assetVectorInfo(value.type);
@@ -70,6 +75,8 @@ export const cloneAssetValue = (
         return cloneBoolean(value);
       case 'color':
         return cloneColor(value);
+      case 'string':
+        return cloneString(value);
       default:
         return cloneVector(value, seen);
     }
