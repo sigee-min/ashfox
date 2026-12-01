@@ -316,6 +316,42 @@ const run = async (): Promise<void> => {
   deferredHandle.close();
   deferredRuntime.dispose();
 
+  // Cached resolved template released -> re-acquired -> invalidated before await must stay live until released.
+  let cachedDisposes = 0;
+  const cachedRuntime = sdk.createAshfoxRuntime({
+    scene: new THREE.Scene(),
+    manifestUrl: 'http://127.0.0.1:4173/dist/game/assets.json',
+    manifest: MANIFEST,
+    loader: {
+      loadAsync: async () => {
+        const g = new THREE.BoxGeometry();
+        const orig = g.dispose.bind(g);
+        g.dispose = () => {
+          cachedDisposes += 1;
+          orig();
+        };
+        const sc = new THREE.Group();
+        sc.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial()));
+        return { scene: sc, animations: [] };
+      },
+    },
+    fetchFn,
+  });
+  const cachedHandle = cachedRuntime.enableHotReload({ EventSourceCtor: FakeEventSource });
+  const c1 = await cachedRuntime.spawn('prop.lantern');
+  c1.dispose();
+  const c2Promise = cachedRuntime.spawn('prop.lantern');
+  await Promise.resolve();
+  await Promise.resolve();
+  sources[2]!.emit('message', { data: JSON.stringify({ ...ev1, hash: 'hash-cached-race' }) });
+  const c2 = await c2Promise;
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(cachedDisposes, 0);
+  c2.dispose();
+  assert.equal(cachedDisposes, 1);
+  cachedHandle.close();
+  cachedRuntime.dispose();
+
   console.log('ashfox SDK hot-reload Three.js runtime tests ok');
 };
 
