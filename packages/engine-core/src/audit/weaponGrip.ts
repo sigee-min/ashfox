@@ -159,13 +159,17 @@ const checkSocketHandTouch = (
   socketPos: Vec3,
   nodes: Readonly<Record<string, SceneNode>>,
   solids: readonly AuditObb[],
+  restWorld: ReadonlyMap<string, PosedTransform>,
 ): GripIssue | null => {
   const handOwner = resolveHandOwnerId(bone, nodes, solids);
   if (handOwner === null) return null;
   const handSolids = solids.filter((s) => s.parentId === handOwner);
   const handHit = handSolids.length > 0 ? closestSolid(socketPos, handSolids) : null;
   if (!handHit || handHit.dist <= 0.75) return null;
-  const delta = deltaTowardObb(socketPos, handHit.obb);
+  const delta = inversePoseDelta(
+    deltaTowardObb(socketPos, handHit.obb),
+    bone.parentId ? restWorld.get(bone.parentId) : undefined,
+  );
   return {
     message: `${bone.id}: socket origin is ${handHit.dist.toFixed(2)}u from hand solid "${handOwner}" (max 0.75u).`,
     suggestedFix: {
@@ -225,7 +229,8 @@ const checkHandleAndHandAlignment = (
     };
   }
   return (
-    checkSocketHandTouch(bone, socketPos, nodes, solids) ?? checkSocketDorsalAlign(bone, restWorld)
+    checkSocketHandTouch(bone, socketPos, nodes, solids, restWorld) ??
+    checkSocketDorsalAlign(bone, restWorld)
   );
 };
 

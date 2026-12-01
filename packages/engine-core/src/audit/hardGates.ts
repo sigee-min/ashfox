@@ -9,6 +9,7 @@ import { closestPointOnObb, findOverhangingExpressionDetails, pointDistanceToObb
 import { evaluateJointIntegrityGate } from './jointIntegrity';
 import { findBuriedCubes, findEnclosingOpaqueSolid, findFloatingComponents } from './silhouette';
 import { evaluateFpsRigGates } from './fpsRig';
+import { inversePoseDelta, poseBonesAt, type PosedTransform } from './poseObb';
 import { evaluateVehicleCabinGates } from './vehicleCabin';
 import { evaluateHandheldGripGate } from './weaponGrip';
 
@@ -252,6 +253,7 @@ const expressionOverhangGate = (scene: AuditSceneGeometry): AuditGateResult => {
 const buildFloatingSuggestedFix = (
   obbs: readonly AuditObb[],
   floating: readonly string[],
+  restWorld: ReadonlyMap<string, PosedTransform>,
 ): AuditSuggestedFix | undefined => {
   const floatId = floating[0];
   if (!floatId) return undefined;
@@ -276,11 +278,10 @@ const buildFloatingSuggestedFix = (
   }
   const onMain = closestPointOnObb(fObb.center, nearest);
   const onFloat = closestPointOnObb(onMain, fObb);
-  const delta: readonly [number, number, number] = [
-    round2(onMain[0] - onFloat[0]),
-    round2(onMain[1] - onFloat[1]),
-    round2(onMain[2] - onFloat[2]),
-  ];
+  const delta = inversePoseDelta(
+    [onMain[0] - onFloat[0], onMain[1] - onFloat[1], onMain[2] - onFloat[2]],
+    fObb.parentId ? restWorld.get(fObb.parentId) : undefined,
+  );
   return {
     target: floatId,
     field: 'origin',
@@ -292,6 +293,7 @@ const buildFloatingSuggestedFix = (
 const buildBuriedSuggestedFix = (
   obbs: readonly AuditObb[],
   buried: readonly string[],
+  restWorld: ReadonlyMap<string, PosedTransform>,
 ): AuditSuggestedFix | undefined => {
   const buriedId = buried[0];
   if (!buriedId) return undefined;
@@ -304,12 +306,16 @@ const buildBuriedSuggestedFix = (
       hint: `Expose or remove buried cube "${buriedId}".`,
     };
   }
-  const dy = round2(outer.aabbMax[1] - inner.aabbMin[1] + 0.1);
+  const dy = outer.aabbMax[1] - inner.aabbMin[1] + 0.1;
+  const delta = inversePoseDelta(
+    [0, dy, 0],
+    inner.parentId ? restWorld.get(inner.parentId) : undefined,
+  );
   return {
     target: buriedId,
     field: 'origin',
-    delta: [0, dy, 0],
-    hint: `Shift buried cube "${buriedId}" by (0u, ${dy}u, 0u) out of "${outer.nodeId}" or remove it.`,
+    delta,
+    hint: `Shift buried cube "${buriedId}" by (${delta[0]}u, ${delta[1]}u, ${delta[2]}u) out of "${outer.nodeId}" or remove it.`,
   };
 };
 
@@ -355,14 +361,18 @@ const groundContactGate = (scene: AuditSceneGeometry, grounded: boolean): AuditG
   };
 };
 
-const spatialGates = (scene: AuditSceneGeometry): readonly AuditGateResult[] => {
+const spatialGates = (
+  scene: AuditSceneGeometry,
+  restWorld: ReadonlyMap<string, PosedTransform>,
+): readonly AuditGateResult[] => {
   const floating = findFloatingComponents(scene.obbs, 0.15);
   const buried = findBuriedCubes(scene.obbs);
   const hasVisible = scene.obbs.length >= 1 && scene.enabledFaces.length > 0;
   const grounded = hasVisible && scene.worldMin[1] >= -0.5 && scene.worldMin[1] <= 1.0;
   const floatFix =
-    floating.length > 0 ? buildFloatingSuggestedFix(scene.obbs, floating) : undefined;
-  const buriedFix = buried.length > 0 ? buildBuriedSuggestedFix(scene.obbs, buried) : undefined;
+    floating.length > 0 ? buildFloatingSuggestedFix(scene.obbs, floating, restWorld) : undefined;
+  const buriedFix =
+    buried.length > 0 ? buildBuriedSuggestedFix(scene.obbs, buried, restWorld) : undefined;
   return [
     visibleGeometryGate(scene, hasVisible),
     groundContactGate(scene, grounded),
@@ -403,8 +413,9 @@ export const evaluateHardGates = (
   rawTelemetry?: AssetAuthoringTelemetry,
 ): readonly AuditGateResult[] => {
   const cleanNoise = raster.isolatedNoiseRate <= 0.2 && raster.checkerRate <= 0.18;
+  const restWorld = model ? poseBonesAt(model.scene.nodes, new Map(), 0) : new Map();
   return [
-    ...spatialGates(scene),
+    ...spatialGates(scene, restWorld),
     evaluateHandheldGripGate(model, scene, rawTelemetry),
     ...evaluateFpsRigGates(model, scene),
     ...evaluateVehicleCabinGates(model, scene, rawTelemetry),

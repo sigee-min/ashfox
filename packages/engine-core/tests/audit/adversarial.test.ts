@@ -386,4 +386,65 @@ assert.equal(
   JSON.stringify(harpyReport.hardGates.filter((g) => !g.passed)),
 );
 
+// Rotated joint floating-part suggestedFix transforms world delta into authored coordinates
+const buildRotatedFloat = (fx: number, fy: number, fz: number): string => `ashfox 1
+model main {
+  rig contract R { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
+  surface contract Skin {
+    chart b1 box { coverage = opaque; }
+    chart b2 box { coverage = opaque; }
+    material = opaque;
+  }
+  surface s: Skin {
+    material = opaque;
+    texture t {
+      background = bg; background_alpha = 255;
+      palette { bg = #101014; tone = (#404048, #686874, #90909e); trim = (#24242a, #484854, #707080); }
+      chart b1 box { fill = tone; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart b2 box { fill = tone; pattern border { paint = trim; width = 1px; edges = all; } }
+    }
+  }
+  component Body {
+    requires rig skeleton: R;
+    requires surface skin: Skin;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        bone swung {
+          pivot = (0u, 4u, 0u);
+          rotation = (0deg, 0deg, 90deg);
+          cube main_box { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.b1; }
+          cube floating_bit { origin = (${Number(fx.toFixed(2))}u, ${Number(fy.toFixed(2))}u, ${Number(fz.toFixed(2))}u); size = (2u, 2u, 2u); surface = skin.b2; }
+        }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = S;
+  use Body as b { skeleton = R; skin = s; }
+}`;
+const rotFloatLibs = loadStdLibs();
+const auditFloatCase = (src: string) => {
+  const res = compileDirectoryWorkspace(
+    workspaceConfig('main', 'main.ashfox'),
+    [{ path: 'assets/models/main.ashfox', source: src }],
+    rotFloatLibs,
+  );
+  assert.equal(res.ok, true, res.ok ? '' : JSON.stringify(res.diagnostics));
+  const prod = res.products[0];
+  assert.equal(prod?.kind, 'model');
+  return evaluateAssetQuality({ model: prod.model, telemetry: prod.telemetry }).hardGates.find(
+    (g) => g.id === 'no_disconnected_floating_parts',
+  )!;
+};
+const rotFloatBefore = auditFloatCase(buildRotatedFloat(6, 1, -1));
+assert.equal(rotFloatBefore.passed, false);
+const rfDelta = rotFloatBefore.suggestedFix?.delta;
+assert.ok(rfDelta && Math.abs(rfDelta[0] + 4) < 0.05 && Math.abs(rfDelta[1]) < 0.05);
+const rotFloatAfter = auditFloatCase(
+  buildRotatedFloat(6 + rfDelta[0], 1 + rfDelta[1], -1 + rfDelta[2]),
+);
+assert.equal(rotFloatAfter.passed, true, JSON.stringify(rotFloatAfter));
+
 console.log('adversarial audit gates and deterministic scoring passed');
