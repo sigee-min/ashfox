@@ -34,6 +34,17 @@ world greenvale {
   }
   preview perspective {
     camera = perspective;
+    azimuth = 25;
+    elevation = 30;
+    zoom = 1.1;
+    width = 320;
+    height = 200;
+  }
+  preview rear {
+    camera = perspective;
+    azimuth = 205;
+    elevation = 30;
+    zoom = 1.1;
     width = 320;
     height = 200;
   }
@@ -94,12 +105,19 @@ const runTests = (): void => {
 
     const topPng = path.join(temp, 'top.png');
     const perspPng = path.join(temp, 'persp.png');
+    const rearPng = path.join(temp, 'rear.png');
     const r1 = runCli('render', worldPath, '--output', topPng);
     const r2 = runCli('render', worldPath, '--view', 'perspective', '--output', perspPng);
+    const r3 = runCli('render', worldPath, '--view', 'rear', '--output', rearPng);
     assert.equal(r1.status, 0, r1.stdout + r1.stderr);
     assert.equal(r2.status, 0, r2.stdout + r2.stderr);
+    assert.equal(r3.status, 0, r3.stdout + r3.stderr);
     assert.ok(isPngBytes(fs.readFileSync(topPng)));
-    assert.ok(isPngBytes(fs.readFileSync(perspPng)));
+    const perspBytes = fs.readFileSync(perspPng);
+    const rearBytes = fs.readFileSync(rearPng);
+    assert.ok(isPngBytes(perspBytes));
+    assert.ok(isPngBytes(rearBytes));
+    assert.notEqual(perspBytes.equals(rearBytes), true);
 
     const buildRes = runJson('build', worldPath, '--json', '--no-cache');
     assert.equal(buildRes.ok, true);

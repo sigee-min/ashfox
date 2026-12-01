@@ -405,7 +405,11 @@ export const renderMedia = async (
   if (asset.product?.kind === 'world') {
     const bytes =
       v.camera === 'perspective'
-        ? renderWorldPerspectivePng(asset.product.world, v.width, v.height)
+        ? renderWorldPerspectivePng(asset.product.world, v.width, v.height, {
+            azimuth: v.azimuth,
+            elevation: v.elevation,
+            zoom: v.zoom,
+          })
         : renderWorldTopMapPng(asset.product.world, Math.min(v.width, v.height));
     return { mime: 'image/png', bytes };
   }

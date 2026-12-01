@@ -296,10 +296,23 @@ const matchesBiomeOrClimate = (
   return biomeOk && (rule.climates.length === 0 || rule.climates.includes(climateName as never));
 };
 
-const hasTooCloseNeighbor = (
-  grid: Int32Array,
+const bucketHitsTooClose = (
+  bucket: readonly number[] | undefined,
   placed: readonly [number, number][],
-  cols: number,
+  wx: number,
+  wz: number,
+  spacing: number,
+): boolean => {
+  if (!bucket) return false;
+  for (const pIdx of bucket) {
+    if (Math.hypot(wx - placed[pIdx]![0], wz - placed[pIdx]![1]) < spacing) return true;
+  }
+  return false;
+};
+
+const hasTooCloseNeighbor = (
+  buckets: ReadonlyMap<string, number[]>,
+  placed: readonly [number, number][],
   gr: number,
   gc: number,
   wx: number,
@@ -308,11 +321,7 @@ const hasTooCloseNeighbor = (
 ): boolean => {
   for (let dr = -2; dr <= 2; dr += 1) {
     for (let dc = -2; dc <= 2; dc += 1) {
-      const nr = gr + dr;
-      const nc = gc + dc;
-      if (nr < 0 || nc < 0 || nr >= cols || nc >= cols) continue;
-      const pIdx = grid[nr * cols + nc]!;
-      if (pIdx >= 0 && Math.hypot(wx - placed[pIdx]![0], wz - placed[pIdx]![1]) < spacing)
+      if (bucketHitsTooClose(buckets.get(`${gr + dr}:${gc + dc}`), placed, wx, wz, spacing))
         return true;
     }
   }
@@ -337,17 +346,16 @@ const tryPlaceCandidate = (
   ctx: ScatterCtx,
   wx: number,
   wz: number,
-  grid: Int32Array,
+  buckets: Map<string, number[]>,
   placed: [number, number][],
-  cols: number,
   cell: number,
   rng: () => number,
 ): WorldScatterInstance | null => {
   const { size, seaLevel } = ctx.source.terrain;
   const half = size * 0.5;
-  const gc = Math.max(0, Math.min(cols - 1, Math.floor((wx + half) / cell)));
-  const gr = Math.max(0, Math.min(cols - 1, Math.floor((wz + half) / cell)));
-  if (hasTooCloseNeighbor(grid, placed, cols, gr, gc, wx, wz, ctx.rule.minSpacing)) return null;
+  const gc = Math.floor((wx + half) / cell);
+  const gr = Math.floor((wz + half) / cell);
+  if (hasTooCloseNeighbor(buckets, placed, gr, gc, wx, wz, ctx.rule.minSpacing)) return null;
   const cellM = size / (ctx.gridSize - 1);
   const gx = Math.max(0, Math.min(ctx.gridSize - 1, Math.round((wx + half) / cellM)));
   const gz = Math.max(0, Math.min(ctx.gridSize - 1, Math.round((wz + half) / cellM)));
@@ -368,7 +376,10 @@ const tryPlaceCandidate = (
     seaLevel,
   );
   if (avoided) return null;
-  grid[gr * cols + gc] = placed.length;
+  const key = `${gr}:${gc}`;
+  const bucket = buckets.get(key) ?? [];
+  bucket.push(placed.length);
+  buckets.set(key, bucket);
   placed.push([wx, wz]);
   const [sMin, sMax] = ctx.rule.scaleRange;
   const elevation = sampleVoxelColumnElevation(
@@ -393,9 +404,8 @@ const scatterSingleRule = (ctx: ScatterCtx): WorldScatterInstance[] => {
   if (ctx.rule.density <= 0) return [];
   const { size, seed } = ctx.source.terrain;
   const rng = createRng(seed + ctx.rule.seedOffset * 4099);
-  const cell = ctx.rule.minSpacing / Math.SQRT2;
-  const cols = Math.max(1, Math.floor(size / cell));
-  const grid = new Int32Array(cols * cols).fill(-1);
+  const cell = Math.max(1e-6, ctx.rule.minSpacing / Math.SQRT2);
+  const buckets = new Map<string, number[]>();
   const placed: [number, number][] = [];
   const results: WorldScatterInstance[] = [];
   const targetCount = Math.max(1, Math.round((size * size * ctx.rule.density) / 140));
@@ -405,9 +415,8 @@ const scatterSingleRule = (ctx: ScatterCtx): WorldScatterInstance[] => {
       ctx,
       (rng() - 0.5) * (size - 8),
       (rng() - 0.5) * (size - 8),
-      grid,
+      buckets,
       placed,
-      cols,
       cell,
       rng,
     );

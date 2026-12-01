@@ -222,12 +222,28 @@ interface PerspectiveCam {
   readonly fogDen: number;
 }
 
-const buildCamera = (product: WorldProduct): PerspectiveCam => {
+interface WorldCameraOptions {
+  readonly azimuth?: number;
+  readonly elevation?: number;
+  readonly zoom?: number;
+}
+
+const buildCamera = (product: WorldProduct, opts?: WorldCameraOptions): PerspectiveCam => {
   const hf = product.heightfield;
-  const camX = -hf.size * 0.44;
-  const camZ = hf.size * 0.46;
-  const camY = Math.max(hf.heightMax * 0.72, hf.seaLevel + 82);
-  const [fx, fy, fz] = [-camX, hf.seaLevel + (hf.heightMax - hf.seaLevel) * 0.28 - camY, -camZ];
+  const lookY = hf.seaLevel + (hf.heightMax - hf.seaLevel) * 0.28;
+  const zoom = Math.max(0.1, opts?.zoom ?? 1);
+  const baseHoriz = Math.hypot(-hf.size * 0.44, hf.size * 0.46);
+  const defaultAz = Math.atan2(-hf.size * 0.44, hf.size * 0.46);
+  const az = opts?.azimuth !== undefined ? (opts.azimuth * Math.PI) / 180 : defaultAz;
+  const horizDist = baseHoriz / zoom;
+  const camX = Math.sin(az) * horizDist;
+  const camZ = Math.cos(az) * horizDist;
+  const defaultCamY = Math.max(hf.heightMax * 0.72, hf.seaLevel + 82);
+  const camY =
+    opts?.elevation !== undefined
+      ? lookY + horizDist * Math.tan((Math.max(-85, Math.min(85, opts.elevation)) * Math.PI) / 180)
+      : lookY + (defaultCamY - lookY) / zoom;
+  const [fx, fy, fz] = [-camX, lookY - camY, -camZ];
   const fLen = Math.hypot(fx, fy, fz) || 1;
   const fwd = [fx / fLen, fy / fLen, fz / fLen] as const;
   const rLen = Math.hypot(-fwd[2], fwd[0]) || 1;
@@ -388,9 +404,10 @@ export const renderWorldPerspectivePng = (
   product: WorldProduct,
   width = 640,
   height = 400,
+  camera?: WorldCameraOptions,
 ): Uint8Array => {
   const rgba = new Uint8Array(width * height * 4);
-  const cam = buildCamera(product);
+  const cam = buildCamera(product, camera);
   fillSkyGradient(rgba, width, height, cam.fogRgb);
   for (let px = 0; px < width; px += 1)
     castPerspectiveColumn(product, cam, rgba, px, width, height);

@@ -291,6 +291,20 @@ world dense_128 {
     denseTrees.scatters.length > sparseTrees.scatters.length * 10,
     `dense (${denseTrees.scatters.length}) must far exceed sparse (${sparseTrees.scatters.length})`,
   );
+
+  // Verify sparse spatial index handles tiny min_spacing without quadratic typed-array RangeError
+  const microSpacing = compileWorld(
+    parseWorldSource(
+      `ashfox 1
+world micro_spacing {
+  terrain { size = 64u; chunk_size = 64u; seed = 3; }
+  region core { landform = continent; at = (0, 0); radius = 40; elevation = 16; climate = temperate; }
+  scatter pebbles { asset = basalt_boulder; biome = any; density = 0.2; min_spacing = 0.000001; avoid = [water]; }
+}`,
+      'micro.ashfox',
+    ),
+  );
+  assert.ok(microSpacing.scatters.length >= 1);
 };
 
 testParserAndClosedContracts();
