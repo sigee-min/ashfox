@@ -98,7 +98,7 @@ const englishLanding = await readFile(new URL('index.html', output), 'utf8');
 const englishStudio = await readFile(new URL('assets/index.html', output), 'utf8');
 const koreanLanding = await readFile(new URL('ko/index.html', output), 'utf8');
 const koreanStudio = await readFile(new URL('ko/assets/index.html', output), 'utf8');
-assert.match(englishLanding, /<h1>Assets as code\.<\/h1>/);
+assert.match(englishLanding, /<h1>Assets as Code\.<\/h1>/);
 assert.match(
   englishLanding,
   /Compile 3D models, structures, VFX, sprites, and stereo audio from code\./,
@@ -110,7 +110,7 @@ assert.match(englishLanding, /Wing Display/);
 assert.match(englishLanding, /Wing Flap/);
 assert.doesNotMatch(englishLanding, />Greet</);
 assert.doesNotMatch(englishLanding, /—/);
-assert.match(koreanLanding, /<h1>에셋을 코드로\.<\/h1>/);
+assert.match(koreanLanding, /<h1>Assets as Code\.<\/h1>/);
 assert.match(
   koreanLanding,
   /결정론적 소스 문법으로 3D 모델, 건축물, VFX, 2D 스프라이트, 스테레오 오디오를 컴파일합니다\./,

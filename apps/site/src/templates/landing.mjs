@@ -28,6 +28,7 @@ const renderHero = (t) => `
       <div class="hero-grid-plane"></div>
       <div class="hero-ambient-silver"></div>
       <div class="hero-ambient-copper"></div>
+      <canvas class="hero-voxel-canvas" aria-hidden="true"></canvas>
       <div class="hero-pointer-light" data-hero-light></div>
     </div>
     <div class="hero-copy">

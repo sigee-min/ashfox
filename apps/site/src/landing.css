@@ -65,34 +65,64 @@
   }
 }
 
-@keyframes heroSheenSweep {
+@keyframes heroSpecularSweep {
   0% {
-    background-position: 100% 50%;
+    background-position:
+      100% 50%,
+      0 0;
+  }
+  56% {
+    background-position:
+      0% 50%,
+      0 0;
   }
   100% {
-    background-position: 0% 50%;
+    background-position:
+      0% 50%,
+      0 0;
+  }
+}
+
+@keyframes heroGridScan {
+  0% {
+    opacity: 0;
+    transform: translate3d(-44%, 0, 0);
+  }
+  18% {
+    opacity: 0.9;
+  }
+  56% {
+    opacity: 0.85;
+    transform: translate3d(44%, 0, 0);
+  }
+  74%,
+  100% {
+    opacity: 0;
+    transform: translate3d(44%, 0, 0);
   }
 }
 
 @keyframes heroBreatheSilver {
-  0% {
-    opacity: 0.78;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
+  0%,
   100% {
-    opacity: 1;
-    transform: translate3d(0, -10px, 0) scale(1.04);
+    opacity: 0.68;
+    transform: translate3d(-1.5%, 0, 0) scale(1);
+  }
+  50% {
+    opacity: 0.96;
+    transform: translate3d(1.5%, -8px, 0) scale(1.04);
   }
 }
 
 @keyframes heroBreatheCopper {
-  0% {
-    opacity: 0.72;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
+  0%,
   100% {
-    opacity: 1;
-    transform: translate3d(0, 8px, 0) scale(1.05);
+    opacity: 0.62;
+    transform: translate3d(1.5%, 4px, 0) scale(0.98);
+  }
+  50% {
+    opacity: 0.94;
+    transform: translate3d(-1.5%, -6px, 0) scale(1.04);
   }
 }
 
@@ -176,9 +206,10 @@
 .hero-grid-plane {
   position: absolute;
   inset: -14% -12% -18%;
+  overflow: hidden;
   background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+    linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
   background-size: 56px 56px;
   background-position: center center;
   transform: perspective(1000px) rotateX(24deg) scale(1.12);
@@ -197,30 +228,67 @@
   );
 }
 
+.hero-grid-plane::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 30%,
+    rgba(245, 245, 247, 0.045) 45%,
+    rgba(230, 154, 67, 0.055) 50%,
+    rgba(245, 245, 247, 0.035) 55%,
+    transparent 70%
+  );
+  animation: heroGridScan 12s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
 .hero-ambient-silver {
   position: absolute;
-  inset: -10% -10% 10%;
+  inset: -14% -12% 16%;
   background: radial-gradient(
-    ellipse 56% 42% at 50% 24%,
-    rgba(245, 245, 247, 0.075),
-    rgba(209, 209, 214, 0.024) 46%,
+    ellipse 54% 40% at 50% 20%,
+    rgba(245, 245, 247, 0.058),
+    rgba(208, 211, 218, 0.02) 48%,
     transparent 74%
   );
-  animation: heroBreatheSilver 11s ease-in-out infinite alternate;
+  animation: heroBreatheSilver 18s ease-in-out infinite;
   will-change: transform, opacity;
 }
 
 .hero-ambient-copper {
   position: absolute;
-  inset: 8% -10% -8%;
+  inset: -4% -12% 4%;
   background: radial-gradient(
-    ellipse 46% 36% at 50% 56%,
-    rgba(230, 154, 67, 0.085),
-    rgba(230, 154, 67, 0.022) 48%,
+    ellipse 44% 34% at 52% 34%,
+    rgba(230, 154, 67, 0.058),
+    rgba(230, 154, 67, 0.016) 48%,
     transparent 74%
   );
-  animation: heroBreatheCopper 14s ease-in-out infinite alternate;
+  animation: heroBreatheCopper 18s ease-in-out -9s infinite;
   will-change: transform, opacity;
+}
+
+.hero-voxel-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.085;
+  pointer-events: none;
+  -webkit-mask-image: radial-gradient(
+    ellipse 74% 48% at 50% 58%,
+    #000 14%,
+    rgba(0, 0, 0, 0.46) 46%,
+    transparent 74%
+  );
+  mask-image: radial-gradient(
+    ellipse 74% 48% at 50% 58%,
+    #000 14%,
+    rgba(0, 0, 0, 0.46) 46%,
+    transparent 74%
+  );
 }
 
 .hero-pointer-light {
@@ -266,52 +334,45 @@
   font-weight: 650;
   letter-spacing: -0.04em;
   color: var(--text-1);
+  background-image:
+    linear-gradient(
+      105deg,
+      transparent 0%,
+      transparent 43%,
+      rgba(255, 255, 255, 0.9) 47.5%,
+      rgba(230, 154, 67, 0.8) 50%,
+      rgba(255, 255, 255, 0.9) 52.5%,
+      transparent 57%,
+      transparent 100%
+    ),
+    linear-gradient(180deg, #ffffff 0%, #f5f5f7 46%, #d0d3da 100%);
+  background-size:
+    340% 100%,
+    100% 100%;
+  background-position:
+    100% 50%,
+    0 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
 }
 
 .hero-title-group h1:not(.is-kinetic) {
-  background-image: linear-gradient(
-    105deg,
-    #f5f5f7 0%,
-    #f5f5f7 38%,
-    #ffffff 46%,
-    #e69a43 52%,
-    #f5f5f7 60%,
-    #d1d1d6 100%
-  );
-  background-size: 240% 100%;
-  background-position: 0% 50%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
   animation:
     heroEnter 560ms var(--ease-out) both,
     heroTitleSettle 720ms var(--ease-out) both,
-    heroSheenSweep 1350ms var(--ease-out) 180ms both;
+    heroSpecularSweep 8s ease-in-out 240ms infinite;
 }
 
 .hero-title-group h1.is-kinetic {
-  animation: heroTitleSettle 760ms var(--ease-out) both;
+  animation:
+    heroTitleSettle 760ms var(--ease-out) both,
+    heroSpecularSweep 8s ease-in-out 240ms infinite;
 }
 
 .hero-word {
-  display: inline-block;
-  background-image: linear-gradient(
-    105deg,
-    #f5f5f7 0%,
-    #f5f5f7 38%,
-    #ffffff 46%,
-    #e69a43 52%,
-    #f5f5f7 60%,
-    #d1d1d6 100%
-  );
-  background-size: 240% 100%;
-  background-position: 0% 50%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation:
-    heroWordRise 620ms var(--ease-out) calc(var(--word-index, 0) * 80ms) both,
-    heroSheenSweep 1300ms var(--ease-out) calc(180ms + var(--word-index, 0) * 90ms) both;
+  display: inline;
+  animation: heroWordRise 620ms var(--ease-out) calc(var(--word-index, 0) * 80ms) both;
 }
 
 .hero-subtitle {
@@ -1299,8 +1360,10 @@ body.replay-open {
     color: var(--text-1) !important;
     letter-spacing: -0.04em !important;
   }
-  .hero-pointer-light {
+  .hero-pointer-light,
+  .hero-grid-plane::after {
     display: none !important;
+    animation: none !important;
   }
 }
 

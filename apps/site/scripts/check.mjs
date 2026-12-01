@@ -630,10 +630,11 @@ if (!landingHtml.includes('id="quick-start"') || !landingHtml.includes('class="h
   failures.push('landing must provide a reachable source authoring setup');
 }
 for (const required of [
-  '<h1>Assets as code.</h1>',
+  '<h1>Assets as Code.</h1>',
   landingMessages.heroSubtitle,
   'class="hero-atmosphere"',
   'class="hero-grid-plane"',
+  'class="hero-voxel-canvas"',
   'class="landing-section diff-stage-section"',
   'id="engines"',
   'data-engine-tab="three"',
@@ -687,7 +688,8 @@ for (const retiredMarkup of [
   }
 }
 for (const requiredKo of [
-  '<h1>에셋을 코드로.</h1>',
+  '<h1>Assets as Code.</h1>',
+  'class="hero-voxel-canvas"',
   'id="stage"',
   'id="engines"',
   'id="domains"',
