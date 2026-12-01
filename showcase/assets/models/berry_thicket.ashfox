@@ -2,6 +2,7 @@ ashfox 1
 model berry_thicket {
   import "std/model/nature/foliage" as fol;
   import "std/model/motion/nature" as nat;
+  import "std/core/material/wood" as wood;
   import "std/core/palette/nature" as natpal;
 
   surface woodland_bush: fol.BushSurface {
@@ -11,15 +12,48 @@ model berry_thicket {
       atlas = (128px, 128px);
       background = void; background_alpha = 255;
       palette {
-        void = #1f331d;
+        void = #1a2e18;
+        stem_bark = (wood.WoodParams.spruce_shadow, wood.WoodParams.spruce_base, wood.WoodParams.spruce_light);
+        shrub_deep = (#1b3319, natpal.WoodlandFoliage.canopy_shadow, #39662d);
         shrub_low = (#213d1e, #3f6e33, #639e4e);
-        shrub_top = (#4b823c, #79b85c, #b5e897);
-        berry = (#691426, #c93250, #ff859d);
+        shrub_top = (#4b823c, #79b85c, #a7de87);
+        berry_dark = (#294a21, #3f6e33, #5a8f49);
+        berry_lit = (#5c0f1d, #9e1c33, #d93f59);
       }
-      stamp berry_gleam { pixels = ".b/bb"; b = berry; }
-      chart shrub_base box { fill = shrub_low; roughness = 0.90; grain = clustered; pattern border { paint = shrub_top; width = 1px; edges = top; } pattern ao { strength = 0.45; radius = 0.9u; } }
-      chart shrub_top box { fill = shrub_top; roughness = 0.88; grain = clustered; pattern gradient { to = shrub_low; axis = y; space = local; soft = 0.28; } pattern ao { strength = 0.35; radius = 0.7u; } }
-      chart berry box { fill = berry; roughness = 0.34; metallic = 0.0; grain = soft; face north { stamp berry_gleam { at = (1px, 1px); protect = true; } } }
+      stamp berry_cluster { pixels = ".bb./bbbb/.bb./...."; b = berry_lit; }
+      chart stem box {
+        fill = stem_bark; roughness = 0.88; grain = wood;
+        pattern ao { strength = 0.45; radius = 0.7u; }
+      }
+      chart mound_main box {
+        fill = shrub_low; roughness = 0.88; grain = soft;
+        pattern blotch { paint = shrub_top; scale = (3px, 3px, 3px); density = 0.28; phase = 2; }
+        pattern ao { strength = 0.42; radius = 0.9u; }
+      }
+      chart mound_mid box {
+        fill = shrub_low; roughness = 0.89; grain = soft;
+        pattern blotch { paint = shrub_deep; scale = (3px, 3px, 3px); density = 0.26; phase = 4; }
+        pattern ao { strength = 0.44; radius = 0.9u; }
+      }
+      chart mound_low box {
+        fill = shrub_deep; roughness = 0.90; grain = soft;
+        pattern blotch { paint = shrub_low; scale = (2px, 2px, 2px); density = 0.26; phase = 1; }
+        pattern ao { strength = 0.46; radius = 0.9u; }
+      }
+      chart berry box {
+        fill = berry_dark; roughness = 0.42; metallic = 0.0; grain = soft;
+        pattern border { paint = shrub_deep; width = 1px; edges = bottom; }
+        face north { stamp berry_cluster { at = (0px, 0px); protect = true; } }
+        face east { stamp berry_cluster { at = (0px, 0px); protect = true; } }
+        face south { stamp berry_cluster { at = (0px, 0px); protect = true; } }
+        face west { stamp berry_cluster { at = (0px, 0px); protect = true; } }
+        face up { stamp berry_cluster { at = (0px, 0px); protect = true; } }
+      }
+      chart leaf_card flat {
+        coverage = 000111111000011111111110111111111111111111111111011111111110011111111110001111111100000111111000000011110000000001100000;
+        fill = shrub_low; roughness = 0.88; grain = soft;
+        pattern gradient { from = shrub_deep; to = shrub_top; axis = y; space = local; soft = 0.25; }
+      }
       grain soft { seed = 9106; }
       tone painterly;
     }
@@ -37,11 +71,11 @@ model berry_thicket {
         tip = (natpal.WoodlandFoliage.fern_base, natpal.WoodlandFoliage.canopy_light, #a3d986);
       }
       chart frond flat {
-        coverage = 000000000011110000000000000000000111111000000000000000001111111100000000000000111111111111000000000011111111111111110000000111111111111111111000000111111111111111111000001111111111111111111100001111111111111111111100011111111111111111111110011111111111111111111110001111111111111111111100001111111111111111111100000111111111111111111000000111111111111111100000000111111111111111100000000001111111111110000000000000111111111100000000000000001111111100000000000000000001111000000000;
-        fill = fern; roughness = 0.88; grain = clustered;
-        pattern gradient { to = tip; axis = y; space = local; soft = 0.25; }
+        coverage = 00000000000011110000000000000000000000111111110000000000000000001111111111110000000000000000111111111111000000000000001111111111111111000000000011111111111111111111000000111111111111111111111111000011111111111111111111111100000111111111111111111111100000000111111111111111111000000000001111111111111111000000000000111111111111111100000000000111111111111111111000000000001111111111111111000000000000011111111111111000000000000000011111111110000000000000000000011111100000000000000000000000011110000000000000000000000001111000000000000000000000000000000000000000;
+        fill = fern; roughness = 0.88; grain = soft;
+        pattern gradient { from = fern; to = tip; axis = y; space = local; soft = 0.25; }
       }
-      grain clustered { seed = 9107; }
+      grain soft { seed = 9107; }
       tone painterly;
     }
   }
@@ -58,9 +92,9 @@ model berry_thicket {
         tip = (natpal.WoodlandFoliage.fern_base, natpal.WoodlandFoliage.canopy_light, #a3d986);
       }
       chart blade flat {
-        coverage = 000010000110000100000000110001100011000000011100011100111000001111001111001111000011110111110111100001111111111111110000011111111111111110001111111111111111110011111111111111111110111111111111111111110111111111111111111001111111111111111110001111111111111111000011111111111111110000011111111111111000000011111111111110000000011111111111000000000011111111110000;
+        coverage = 000111000011100011110000011100001110001110000001110000111000111000000111000011100011100000001100001110001110000000110000111000111000000011000011100011000000001100001110001100000000110000110000110000000011000011000011000000001100001100001100000000010000110000110000000001000011000010000000000100001100001000000000010000110000100000000001000011000010000000000100001100001000000000000000000000000000;
         fill = blade; roughness = 0.88; grain = soft;
-        pattern gradient { to = tip; axis = y; space = local; soft = 0.3; }
+        pattern gradient { from = blade; to = tip; axis = y; space = local; soft = 0.3; }
       }
       grain soft { seed = 9108; }
       tone painterly;

@@ -9,58 +9,79 @@ model ore_outcrop {
     material = opaque;
     texture atlas {
       density = 2;
-      atlas = (256px, 256px);
       background = void; background_alpha = 255;
       palette {
         void = #22252b;
         granite = (stone.StoneParams.basalt_shadow, stone.StoneParams.basalt_base, stone.StoneParams.basalt_light);
+        slate = (stone.StoneParams.cobble_shadow, stone.StoneParams.cobble_base, stone.StoneParams.cobble_light);
+        granite_deep = (#1b1d24, #2b2f38, #444a57);
         moss = (natpal.WoodlandFoliage.fern_shadow, natpal.WoodlandFoliage.fern_base, natpal.WoodlandFoliage.fern_light);
         amethyst = (crystal.CrystalParams.amethyst_shadow, crystal.CrystalParams.amethyst_base, crystal.CrystalParams.amethyst_light);
-        seam = (#826b2c, #c4a345, #f5da78);
+        crystal_gleam = (#854ec4, #cca3fa, #f3e6ff);
+        seam = (#7a6835, #bfa14a, #ebd47a);
       }
       stamp vein_fleck { pixels = ".s./sss/.s."; s = seam; }
-      chart base box { fill = granite; roughness = 0.84; grain = clustered; edge_wear = 0.25; pattern blotch { paint = moss; scale = (3px, 3px, 3px); density = 0.25; phase = 2; } pattern ao { strength = 0.48; radius = 0.9u; } }
-      chart ore box { fill = amethyst; roughness = 0.16; metallic = 0.08; grain = soft; pattern border { paint = granite; width = 1px; edges = bottom; } pattern ao { strength = 0.30; radius = 0.6u; } }
-      chart seam box { fill = seam; roughness = 0.30; metallic = 0.82; grain = brushed; pattern ao { strength = 0.35; radius = 0.6u; } face north { stamp vein_fleck { at = (1px, 1px); protect = true; } } }
+      chart base box {
+        fill = granite; roughness = 0.86; grain = clustered; edge_wear = 0.28;
+        pattern blotch { paint = slate; scale = (3px, 3px, 3px); density = 0.26; phase = 2; }
+        pattern ao { strength = 0.48; radius = 0.9u; }
+      }
+      chart facet box {
+        fill = granite; roughness = 0.84; grain = soft; edge_wear = 0.30;
+        pattern blotch { paint = moss; scale = (3px, 3px, 3px); density = 0.18; phase = 4; }
+        pattern ao { strength = 0.45; radius = 0.9u; }
+      }
+      chart slab box {
+        fill = granite; roughness = 0.84; grain = soft; edge_wear = 0.28;
+        pattern blotch { paint = slate; scale = (3px, 3px, 3px); density = 0.24; phase = 3; }
+        pattern gradient { from = granite_deep; to = slate; axis = y; space = model; soft = 0.22; }
+        pattern ao { strength = 0.42; radius = 0.8u; }
+      }
+      chart apron box {
+        fill = granite; roughness = 0.85; grain = soft; edge_wear = 0.26;
+        pattern blotch { paint = slate; scale = (3px, 3px, 3px); density = 0.22; phase = 5; }
+        pattern ao { strength = 0.44; radius = 0.8u; }
+      }
+      chart moss box {
+        fill = moss; roughness = 0.90; grain = soft;
+        pattern blotch { paint = granite; scale = (2px, 2px, 2px); density = 0.22; phase = 1; }
+        pattern border { paint = granite_deep; width = 1px; edges = bottom; }
+        pattern ao { strength = 0.38; radius = 0.7u; }
+      }
+      chart scree box {
+        fill = slate; roughness = 0.86; grain = soft;
+        pattern border { paint = granite_deep; width = 1px; edges = bottom; }
+      }
+      chart seam box {
+        fill = seam; roughness = 0.28; metallic = 0.78; grain = brushed;
+        pattern blotch { paint = granite_deep; scale = (2px, 2px, 2px); density = 0.25; phase = 3; }
+        pattern ao { strength = 0.40; radius = 0.6u; }
+        face north { stamp vein_fleck { at = (1px, 1px); protect = true; } }
+      }
+      chart ore box {
+        fill = amethyst; roughness = 0.14; metallic = 0.10; grain = soft;
+        pattern gradient { from = amethyst; to = crystal_gleam; axis = y; space = local; soft = 0.25; }
+        pattern border { paint = granite_deep; width = 1px; edges = bottom; }
+        pattern ao { strength = 0.30; radius = 0.6u; }
+      }
+      chart ore_tip box {
+        fill = crystal_gleam; roughness = 0.12; metallic = 0.12; grain = none;
+        pattern gradient { from = amethyst; to = crystal_gleam; axis = y; space = local; soft = 0.2; }
+      }
+      chart ore_sub box {
+        fill = amethyst; roughness = 0.15; metallic = 0.10; grain = soft;
+        pattern border { paint = granite_deep; width = 1px; edges = bottom; }
+      }
+      chart ore_sub_tip box {
+        fill = crystal_gleam; roughness = 0.12; metallic = 0.12; grain = none;
+        pattern gradient { from = amethyst; to = crystal_gleam; axis = y; space = local; soft = 0.2; }
+      }
       grain soft { seed = 9104; }
       tone painterly;
     }
   }
 
-  surface outcrop_slate: rock.RockSurface {
-    material = opaque;
-    texture atlas {
-      density = 2;
-      atlas = (256px, 256px);
-      background = void; background_alpha = 255;
-      palette {
-        void = #24272e;
-        slate = (stone.StoneParams.cobble_shadow, stone.StoneParams.cobble_base, stone.StoneParams.cobble_light);
-        moss = (natpal.WoodlandFoliage.canopy_shadow, natpal.WoodlandFoliage.canopy_base, natpal.WoodlandFoliage.canopy_light);
-      }
-      chart base box { fill = slate; roughness = 0.86; grain = clustered; pattern ao { strength = 0.45; radius = 0.8u; } }
-      chart facet box { fill = slate; roughness = 0.82; grain = clustered; pattern blotch { paint = moss; scale = (2px, 2px, 2px); density = 0.3; phase = 1; } }
-      chart cap box { fill = moss; roughness = 0.88; grain = soft; pattern border { paint = slate; width = 1px; edges = bottom; } }
-      grain soft { seed = 9105; }
-      tone painterly;
-    }
-  }
-
-  component OutcropApron {
-    requires rig skeleton: rock.RockRig;
-    requires surface skin: rock.RockSurface;
-    bind bone root to skeleton.root;
-    geometry {
-      bone root {
-        taper apron_base { origin = (-10u, 0u, -9u); size = (20u, 3u, 18u); top_scale = (0.85, 0.85); axis = y; surface = skin.base; }
-        wedge flank_l { origin = (-11u, 0u, -4u); size = (5u, 6u, 8u); slope = east; mirror_x = flank_r; surface = skin.facet; }
-        wedge cap_shelf { origin = (-8u, 2.5u, 3u); size = (16u, 3u, 6u); slope = south; surface = skin.cap; }
-      }
-    }
-  }
-
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rock.RockSkeleton;
-  use OutcropApron as apron { skeleton = rock.RockRig; skin = outcrop_slate; }
-  use rock.OreVein(vein_scale = 1.0) as vein { skeleton = rock.RockRig; skin = mineral_vein; }
+  use rock.OreOutcrop(vein_scale = 1.0) as outcrop { skeleton = rock.RockRig; skin = mineral_vein; }
 }

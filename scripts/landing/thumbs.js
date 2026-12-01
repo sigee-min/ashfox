@@ -16,7 +16,19 @@ const chrome =
 const WIDTH = 480;
 const HEIGHT = 360;
 const GLB_DOMAINS = new Set(['model', 'structure', 'vfx']);
-const TARGETS = ASSET_CATALOG.filter((entry) => GLB_DOMAINS.has(entry.domain));
+const onlyArg = process.argv.find((arg) => arg.startsWith('--only='));
+const ONLY_SLUGS = onlyArg
+  ? new Set(
+      onlyArg
+        .slice(7)
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+    )
+  : null;
+const TARGETS = ASSET_CATALOG.filter(
+  (entry) => GLB_DOMAINS.has(entry.domain) && (!ONLY_SLUGS || ONLY_SLUGS.has(entry.slug)),
+);
 
 const compileGlbs = (temp) => {
   fs.cpSync(path.join(root, 'showcase'), path.join(temp, 'showcase'), { recursive: true });
