@@ -10,7 +10,6 @@ import {
 import type { CompiledModel } from './model/compiled';
 import type { DirectoryFile } from './project/directory/contract';
 import type { StructureSourceUnit } from './project/structure';
-
 export {
   hasExactContractKeys,
   isCanonicalIsoDate,
@@ -18,7 +17,6 @@ export {
   isNonEmptyContractText,
   isUniqueContractTextArray,
 } from '@ashfox/internal-contracts';
-
 export {
   CUBE_FACE_DIRECTIONS,
   IDENTITY_TRANSFORM,
@@ -347,9 +345,7 @@ export {
 } from './project/workspace';
 export type { DirectoryCompilation, DirectoryProduct } from './compiler/directory/compile';
 export { prepareDirectorySound } from './compiler/directory/sound';
-
 export type { JavaResourcePack, GameAssetPack, DirectoryPack } from './project/directory/pack';
-
 export {
   DEFAULT_AUDIT_THRESHOLD,
   evaluateAssetQuality,
@@ -401,7 +397,6 @@ export {
   type StructureProduct,
   type StructurePropInstance,
 } from './compiler/structure';
-
 export const compileStructureUnits = (
   rootPath: string,
   units: ReadonlyMap<string, StructureSourceUnit>,
@@ -409,7 +404,6 @@ export const compileStructureUnits = (
   relative: (owner: string, specifier: string) => string,
 ): StructureProduct =>
   compileStructureUnitsWithAudit(rootPath, units, customModels, relative, evaluateStructureQuality);
-
 export {
   evaluateGlbPerformance,
   inspectGlbPerformance,
