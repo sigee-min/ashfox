@@ -198,6 +198,10 @@ world bad_cam {
     const badCamRes = runCli('check', badCamPath, '--json', '--no-cache');
     assert.notEqual(badCamRes.status, 0);
     assert.match(badCamRes.stdout + badCamRes.stderr, /bottom/i);
+
+    const worldSdkRes = runCli('build', worldPath, '--sdk', 'three', '--json');
+    assert.notEqual(worldSdkRes.status, 0);
+    assert.match(worldSdkRes.stdout + worldSdkRes.stderr, /world/i);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }

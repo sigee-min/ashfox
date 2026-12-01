@@ -69,13 +69,15 @@ const toCatalogSdkAsset = (
   artifactMap: ReadonlyMap<string, Uint8Array>,
 ): SdkManifestAsset | null => {
   if (asset.kind === 'pack') return null;
+  if (asset.kind === 'world') {
+    throw new Error(`Runtime SDK generation does not support world asset "${asset.id}" yet.`);
+  }
   const paths = asset.files.map((f) => f.path);
   const glbPath = paths.find((p) => p.endsWith('.glb'));
   const pngPath = paths.find((p) => p.endsWith('.png'));
   const hooksPath = paths.find((p) => p.endsWith('.hooks.json'));
   const vfxPath = paths.find((p) => p.endsWith('.vfx.json'));
   const structPath = paths.find((p) => p.endsWith('.structure.json'));
-  const worldPath = paths.find((p) => p.endsWith('.world.json'));
   if (asset.kind === 'sound') return toSoundSdkAsset(asset, hooksPath);
   if (asset.kind === 'sprite') {
     return { id: asset.id, kind: 'sprite', ...(pngPath ? { image: pngPath } : {}) };
@@ -87,7 +89,6 @@ const toCatalogSdkAsset = (
     kind: asset.kind,
     ...(glbPath ? { model: glbPath } : {}),
     ...(structPath ? { meta: structPath } : {}),
-    ...(worldPath ? { meta: worldPath } : {}),
     ...(vfxPath ? { vfxSpec: vfxPath } : {}),
     ...(hooksPath ? { hooks: hooksPath } : {}),
     ...(clips ? { clips } : {}),
