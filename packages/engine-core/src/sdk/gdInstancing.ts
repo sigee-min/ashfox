@@ -96,7 +96,7 @@ export const GD_ACTOR_CLIP_CUES: readonly string[] = [
   'func _fire_method_window(anim: Animation, from_t: float, to_t: float, inclusive: bool) -> void:',
   '\tvar root := _anim_player.get_node_or_null(_anim_player.root_node)',
   '\tfor t in range(anim.get_track_count()):',
-  '\t\tif anim.track_get_type(t) != Animation.TYPE_METHOD:',
+  '\t\tif anim.track_get_type(t) != Animation.TYPE_METHOD or not anim.track_is_enabled(t):',
   '\t\t\tcontinue',
   '\t\tvar target := root',
   '\t\tvar node_part := str(anim.track_get_path(t)).get_slice(":", 0)',

@@ -196,8 +196,9 @@ assert.match(
 const csTick = bodyOf(csActor, 'public bool TickAnimation(');
 assert.ok(csTick.indexOf('TickCues(dt);') < csTick.indexOf('AnimCullDistance'));
 assert.ok(csTick.indexOf('_animator.enabled = false') < csTick.indexOf('AnimCullDistance'));
-assert.match(csTick, /AdvanceClipCues\(totalDt, true\)/);
-assert.match(csTick, /AdvanceClipCues\(step, false\)/);
+assert.match(csTick, /AdvanceClipCues\(totalDt\)/);
+assert.match(csTick, /SyncAnimatorState\(\)/);
+assert.match(csActor, /GetCurrentAnimatorClipInfo\(0\)/);
 assert.match(csActor, /OnAshfoxVfxCue\(ev\.stringParameter\)/);
 assert.match(csActor, /OnAshfoxSoundCue\(ev\.stringParameter\)/);
 assert.match(csActor, /OnAshfoxEventCue\(ev\.stringParameter\)/);
@@ -218,6 +219,7 @@ assert.ok(
 assert.match(gdTick, /_advance_culled_clip_cues\(total_dt\)/);
 assert.match(gdTick, /_anim_player\.seek\(_culled_pos, false, false\)/);
 assert.match(gdActor, /Animation\.TYPE_METHOD/);
+assert.match(gdActor, /anim\.track_is_enabled\(t\)/);
 assert.match(gdTick, /_anim_player\.advance\(step\)/);
 assert.match(gdTick, /frame_index % stride/);
 
