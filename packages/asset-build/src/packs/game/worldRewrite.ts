@@ -4,6 +4,7 @@ import { stable } from '../../shared/digest';
 import {
   compactBufferViews,
   encodeGlb,
+  hasExclusiveAccessorSpan,
   readVec2Accessor,
   relativePackUri,
   writeVec2AccessorInPlace,
@@ -136,32 +137,53 @@ const collectAccessorSignatures = (
   return accSignatures;
 };
 
+const resolveStandaloneUvAccessor = (
+  prop: PropRewriteTarget,
+  clonedByKey: Map<string, number>,
+  key: string,
+  remapped: Float32Array,
+): number => {
+  const cached = clonedByKey.get(key);
+  if (cached !== undefined) return cached;
+  const created = appendStandaloneUvAccessor(prop, remapped);
+  clonedByKey.set(key, created);
+  return created;
+};
+
+const remapPrimUv = (
+  prop: PropRewriteTarget,
+  prim: NonNullable<GlbJson['meshes']>[number]['primitives'][number],
+  plan: MaterialRewritePlan,
+  accSignatures: ReadonlyMap<number, ReadonlySet<string>>,
+  updatedInPlace: Set<number>,
+  clonedByKey: Map<string, number>,
+): void => {
+  const accIdx = prim.attributes.TEXCOORD_0!;
+  const slot = plan.atlas.slotByKey.get(plan.slotKey)!;
+  const rawUvs = readVec2Accessor(prop.gltf, prop.binChunk, accIdx)!;
+  const remapped = remapUvBuffer(rawUvs, slot, plan.atlas.width, plan.atlas.height, plan.transform);
+  const canMutate =
+    (accSignatures.get(accIdx)?.size ?? 0) === 1 && hasExclusiveAccessorSpan(prop.gltf, accIdx);
+  if (!canMutate) {
+    const key = `${accIdx}:${plan.atlas.basePath}:${plan.slotKey}:${JSON.stringify(plan.transform ?? null)}`;
+    prim.attributes.TEXCOORD_0 = resolveStandaloneUvAccessor(prop, clonedByKey, key, remapped);
+  } else if (!updatedInPlace.has(accIdx)) {
+    writeVec2AccessorInPlace(prop.gltf, prop.binChunk, accIdx, remapped);
+    updatedInPlace.add(accIdx);
+  }
+};
+
 const remapPropUvs = (
   prop: PropRewriteTarget,
   matPlan: ReadonlyMap<number, MaterialRewritePlan>,
 ): void => {
   const accSignatures = collectAccessorSignatures(prop.gltf, matPlan);
   const updatedInPlace = new Set<number>();
+  const clonedByKey = new Map<string, number>();
   for (const mesh of prop.gltf.meshes ?? []) {
     for (const prim of mesh.primitives) {
       const plan = prim.material !== undefined ? matPlan.get(prim.material) : undefined;
-      if (!plan) continue;
-      const accIdx = prim.attributes.TEXCOORD_0!;
-      const slot = plan.atlas.slotByKey.get(plan.slotKey)!;
-      const rawUvs = readVec2Accessor(prop.gltf, prop.binChunk, accIdx)!;
-      const remapped = remapUvBuffer(
-        rawUvs,
-        slot,
-        plan.atlas.width,
-        plan.atlas.height,
-        plan.transform,
-      );
-      if ((accSignatures.get(accIdx)?.size ?? 0) > 1) {
-        prim.attributes.TEXCOORD_0 = appendStandaloneUvAccessor(prop, remapped);
-      } else if (!updatedInPlace.has(accIdx)) {
-        writeVec2AccessorInPlace(prop.gltf, prop.binChunk, accIdx, remapped);
-        updatedInPlace.add(accIdx);
-      }
+      if (plan) remapPrimUv(prop, prim, plan, accSignatures, updatedInPlace, clonedByKey);
     }
   }
 };

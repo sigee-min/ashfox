@@ -250,6 +250,78 @@ export const compactBufferViews = (gltf: GlbJson, binChunk: Uint8Array): Uint8Ar
   return merged;
 };
 
+const COMPONENT_BYTES: Record<number, number> = {
+  5120: 1,
+  5121: 1,
+  5122: 2,
+  5123: 2,
+  5125: 4,
+  5126: 4,
+};
+const TYPE_COMPONENTS: Record<string, number> = {
+  SCALAR: 1,
+  VEC2: 2,
+  VEC3: 3,
+  VEC4: 4,
+  MAT2: 4,
+  MAT3: 9,
+  MAT4: 16,
+};
+
+const accessorByteSpan = (gltf: GlbJson, accIdx: number) => {
+  const acc = gltf.accessors?.[accIdx];
+  if (!acc || acc.bufferView === undefined) return null;
+  const bv = gltf.bufferViews?.[acc.bufferView];
+  if (!bv) return null;
+  const bvStart = bv.byteOffset ?? 0;
+  const comp = COMPONENT_BYTES[acc.componentType ?? 0];
+  const elems = TYPE_COMPONENTS[acc.type ?? ''];
+  if (!comp || !elems || !acc.count) {
+    return {
+      bv: acc.bufferView,
+      start: bvStart,
+      end: bvStart + bv.byteLength,
+      relOffset: 0,
+      elemBytes: bv.byteLength,
+      stride: bv.byteStride,
+    };
+  }
+  const elemBytes = comp * elems;
+  const relOffset = acc.byteOffset ?? 0;
+  const start = bvStart + relOffset;
+  return {
+    bv: acc.bufferView,
+    start,
+    end: start + (acc.count - 1) * (bv.byteStride ?? elemBytes) + elemBytes,
+    relOffset,
+    elemBytes,
+    stride: bv.byteStride,
+  };
+};
+
+const spansDisjoint = (
+  a: NonNullable<ReturnType<typeof accessorByteSpan>>,
+  b: NonNullable<ReturnType<typeof accessorByteSpan>>,
+): boolean => {
+  if (a.bv !== b.bv || a.end <= b.start || b.end <= a.start) return true;
+  if (!a.stride || a.stride !== b.stride) return false;
+  const laneA = a.relOffset % a.stride;
+  const laneB = b.relOffset % b.stride;
+  if (laneA + a.elemBytes > a.stride || laneB + b.elemBytes > a.stride) return false;
+  return laneA + a.elemBytes <= laneB || laneB + b.elemBytes <= laneA;
+};
+
+/** Return true when `accIdx` owns a byte range disjoint from all other accessors and images. */
+export const hasExclusiveAccessorSpan = (gltf: GlbJson, accIdx: number): boolean => {
+  const target = accessorByteSpan(gltf, accIdx);
+  if (!target || (gltf.images ?? []).some((img) => img.bufferView === target.bv)) return false;
+  return (gltf.accessors ?? []).every((_, idx) => {
+    if (idx === accIdx) return true;
+    const other = accessorByteSpan(gltf, idx);
+    return !other || spansDisjoint(target, other);
+  });
+};
+
 const resolveVec2AccessorLayout = (gltf: GlbJson, accessorIdx: number) => {
   const acc = gltf.accessors?.[accessorIdx];
   if (!acc || acc.bufferView === undefined || acc.sparse || acc.type !== 'VEC2' || !acc.count) {

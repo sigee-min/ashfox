@@ -69,6 +69,7 @@ const makeGlb = (
     extensions?: Record<string, unknown>;
     clearcoatPng?: Uint8Array;
     sparse?: boolean;
+    sharePrevUv?: boolean;
     uvTransform?: { offset: [number, number]; scale: [number, number] };
   }>,
   skinned = false,
@@ -130,6 +131,7 @@ const makeGlb = (
     count: 6,
     type: 'SCALAR',
   });
+  let prevUvBv: number | undefined;
 
   materials.forEach((m, i) => {
     const f = m.filter ?? 9728;
@@ -192,7 +194,19 @@ const makeGlb = (
           values: { bufferView: pushSlice(Buffer.from([0, 0, 128, 63, 0, 0, 128, 63])) },
         }
       : undefined;
-    const uvAcc = pushFloats(m.uvs, 'VEC2', sparse ? { sparse } : {});
+    let uvAcc: number;
+    if (m.sharePrevUv && prevUvBv !== undefined) {
+      uvAcc = accessors.length;
+      accessors.push({
+        bufferView: prevUvBv,
+        componentType: 5126,
+        count: m.uvs.length / 2,
+        type: 'VEC2',
+      });
+    } else {
+      uvAcc = pushFloats(m.uvs, 'VEC2', sparse ? { sparse } : {});
+      prevUvBv = (accessors[uvAcc] as { bufferView: number }).bufferView;
+    }
     primitives.push({
       attributes: {
         POSITION: posAcc,
@@ -246,10 +260,12 @@ const makeGlb = (
   );
 };
 
-const parseGlbJson = (bytes: Uint8Array) => {
-  const b = Buffer.from(bytes);
-  return JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8'));
-};
+const parseGlbJson = (bytes: Uint8Array) =>
+  JSON.parse(
+    Buffer.from(bytes)
+      .subarray(20, 20 + Buffer.from(bytes).readUInt32LE(12))
+      .toString('utf8'),
+  );
 
 const validateAll = async (files: readonly { path: string; bytes: Uint8Array }[]) => {
   const byPath = new Map(files.map((f) => [f.path, f.bytes]));
@@ -258,9 +274,8 @@ const validateAll = async (files: readonly { path: string; bytes: Uint8Array }[]
     const baseDir = path.posix.dirname(f.path);
     const res = await validator.validateBytes(f.bytes, {
       externalResourceFunction: async (uri: string) => {
-        const resolved = path.posix.normalize(path.posix.join(baseDir, uri));
-        const bytes = byPath.get(resolved);
-        if (!bytes) throw new Error(`Missing external resource ${resolved}`);
+        const bytes = byPath.get(path.posix.normalize(path.posix.join(baseDir, uri)));
+        if (!bytes) throw new Error(`Missing external resource ${uri}`);
         return bytes;
       },
     });
@@ -268,6 +283,12 @@ const validateAll = async (files: readonly { path: string; bytes: Uint8Array }[]
     assert.equal(res.issues.numWarnings, 0, `${f.path} warnings: ${JSON.stringify(res.issues)}`);
   }
 };
+
+const packList = (list: Uint8Array[], maxAtlasSize?: number) =>
+  packSharedWorldPropAtlas(
+    list.map((bytes, i) => ({ path: `models/p${i}/p${i}.glb`, bytes })),
+    maxAtlasSize ? { maxAtlasSize } : undefined,
+  );
 
 const main = async () => {
   const texA = makePng(16, 16, (x) => [200, x * 10, 40, 255]);
@@ -288,14 +309,7 @@ const main = async () => {
   const alphaProp = makeGlb([{ basePng: transparentPng, uvs: unitUvs }]);
   const skinnedCreature = makeGlb([{ basePng: texA, uvs: unitUvs }], true);
 
-  const inputFiles = [
-    { path: 'models/prop_a/prop_a.glb', bytes: propA },
-    { path: 'models/prop_b/prop_b.glb', bytes: propB },
-    { path: 'models/tiling/tiling.glb', bytes: tilingProp },
-    { path: 'models/alpha/alpha.glb', bytes: alphaProp },
-    { path: 'models/creature/creature.glb', bytes: skinnedCreature },
-  ];
-  const packed = packSharedWorldPropAtlas(inputFiles);
+  const packed = packList([propA, propB, tilingProp, alphaProp, skinnedCreature]);
   assert.equal(packed.stats.propsPacked, 2);
   assert.equal(packed.stats.texturesMerged, 3);
   assert.equal(packed.stats.hasMrAtlas, true);
@@ -306,8 +320,6 @@ const main = async () => {
       (n) => `shared/${n}`,
     ),
   );
-
-  // Verify material collapse in prop_a (2 materials -> 1 shared atlas material)
   const outPropA = parseGlbJson(packed.files[0]!.bytes);
   const outPropB = parseGlbJson(packed.files[1]!.bytes);
   assert.equal(outPropA.materials.length, 1, 'prop_a collapses 2 opaque materials into 1');
@@ -316,22 +328,11 @@ const main = async () => {
   assert.equal(outPropB.images[0].uri, '../../shared/world_props_atlas.png');
   assert.equal(outPropA.samplers[0].wrapS, 33071);
   assert.equal(outPropA.samplers[0].magFilter, 9728);
-
-  // Safety guards: tiling, alpha < 255, and skinned GLBs remain untouched
   assert.deepEqual(Buffer.from(packed.files[2]!.bytes), Buffer.from(tilingProp));
   assert.deepEqual(Buffer.from(packed.files[3]!.bytes), Buffer.from(alphaProp));
   assert.deepEqual(Buffer.from(packed.files[4]!.bytes), Buffer.from(skinnedCreature));
-
   await validateAll([...packed.files, ...packed.sharedTextures]);
 
-  const packPair = (a: Uint8Array, b: Uint8Array, maxAtlasSize?: number) =>
-    packSharedWorldPropAtlas(
-      [
-        { path: 'models/a/a.glb', bytes: a },
-        { path: 'models/b/b.glb', bytes: b },
-      ],
-      maxAtlasSize ? { maxAtlasSize } : undefined,
-    );
   const factoredPropA = makeGlb([
     {
       basePng: texA,
@@ -342,10 +343,10 @@ const main = async () => {
       roughnessFactor: 0.6,
     },
   ]);
-  const factoredPacked = packPair(
+  const factoredPacked = packList([
     factoredPropA,
     makeGlb([{ basePng: texB, mrPng: mrA, uvs: unitUvs }]),
-  );
+  ]);
   const outFactoredPbr = parseGlbJson(factoredPacked.files[0]!.bytes).materials[0]
     .pbrMetallicRoughness;
   assert.deepEqual(outFactoredPbr.baseColorFactor, [0.8, 0.5, 0.2, 1]);
@@ -353,13 +354,13 @@ const main = async () => {
   assert.equal(outFactoredPbr.roughnessFactor, 0.6);
   await validateAll([...factoredPacked.files, ...factoredPacked.sharedTextures]);
 
-  const overflowPacked = packPair(propA, propB, 32);
+  const overflowPacked = packList([propA, propB], 32);
   assert.equal(overflowPacked.stats.propsPacked, 0, 'oversized group falls back cleanly');
   assert.deepEqual(Buffer.from(overflowPacked.files[0]!.bytes), Buffer.from(propA));
 
   // glTF omitted factors default to 1, factor-only emissive, extensions, tRNS, sparse excluded
   const defaultGlb = makeGlb([{ basePng: texA, uvs: unitUvs, omitFactors: true }]);
-  const defPbr = parseGlbJson(packPair(defaultGlb, propB).files[0]!.bytes).materials[0]
+  const defPbr = parseGlbJson(packList([defaultGlb, propB]).files[0]!.bytes).materials[0]
     .pbrMetallicRoughness;
   assert.equal(defPbr.metallicFactor, 1, 'omitted glTF metallicFactor preserves default 1');
   assert.equal(defPbr.roughnessFactor, 1, 'omitted glTF roughnessFactor preserves default 1');
@@ -373,30 +374,34 @@ const main = async () => {
     { basePng: encodeRawPng(8, 8, 2, rgbRaw, Buffer.from([0, 10, 0, 10, 0, 10])), uvs: unitUvs },
   ]);
   const sparseProp = makeGlb([{ basePng: texA, uvs: [0, 0, 0, 0, 0, 0, 0, 0], sparse: true }]);
-  const guardRes = packSharedWorldPropAtlas(
-    [emissiveGlb, clearcoatGlb, trnsProp, sparseProp, propB].map((bytes, i) => ({
-      path: `models/g${i}/g${i}.glb`,
-      bytes,
-    })),
-  );
+  const guardRes = packList([emissiveGlb, clearcoatGlb, trnsProp, sparseProp, propB]);
   assert.equal(guardRes.stats.propsPacked, 0, 'emissive, extensions, tRNS, sparse excluded');
   assert.deepEqual(Buffer.from(guardRes.files[0]!.bytes), Buffer.from(emissiveGlb));
 
-  // Preserve extension texture refs on skipped materials and occlusion configuration
+  // Preserve extension texture refs and shared UV buffer bytes on skipped materials in mixed GLBs
   const mixedGlb = makeGlb([
     { basePng: texA, uvs: unitUvs },
-    { basePng: texC, uvs: unitUvs, clearcoatPng: texB },
+    { basePng: texC, uvs: unitUvs, clearcoatPng: texB, sharePrevUv: true },
   ]);
-  const mixedRes = packPair(mixedGlb, propB);
+  const mixedRes = packList([mixedGlb, propB]);
   const outMx = parseGlbJson(mixedRes.files[0]!.bytes);
   const ccIdx = outMx.materials[1].extensions.KHR_materials_clearcoat.clearcoatTexture.index;
   assert.ok(ccIdx < outMx.textures.length);
+  const mxBinStart = 28 + Buffer.from(mixedRes.files[0]!.bytes).readUInt32LE(12);
+  const skipBv =
+    outMx.bufferViews[
+      outMx.accessors[outMx.meshes[0].primitives[1].attributes.TEXCOORD_0].bufferView
+    ];
+  assert.equal(
+    Buffer.from(mixedRes.files[0]!.bytes).readFloatLE(mxBinStart + (skipBv.byteOffset ?? 0)),
+    0,
+  );
   await validateAll([...mixedRes.files, ...mixedRes.sharedTextures]);
 
-  const occRes = packPair(
+  const occRes = packList([
     makeGlb([{ basePng: texA, mrPng: mrA, uvs: unitUvs, occlusion: false }]),
     makeGlb([{ basePng: texB, mrPng: mrA, uvs: unitUvs, occlusion: { strength: 0 } }]),
-  );
+  ]);
   assert.equal(parseGlbJson(occRes.files[0]!.bytes).materials[0].occlusionTexture, undefined);
   assert.equal(parseGlbJson(occRes.files[1]!.bytes).materials[0].occlusionTexture.strength, 0);
   await validateAll([...occRes.files, ...occRes.sharedTextures]);
@@ -437,12 +442,12 @@ const main = async () => {
         include: ['assets/**/*.ashfox'],
         ignore: [],
         build: { directory: 'dist/build' },
-        exports: propNames.map((name) => ({
-          name,
-          entry: { packageName: 'props', entryName: name },
+        exports: propNames.map((n) => ({
+          name: n,
+          entry: { packageName: 'props', entryName: n },
           format: 'glb',
           encoding: 'portable',
-          directory: `dist/${name}`,
+          directory: `dist/${n}`,
         })),
         packs: [
           {
@@ -454,11 +459,7 @@ const main = async () => {
             unitsPerMeter: 1,
             pixelsPerUnit: 16,
             spriteFilter: 'nearest',
-            assets: propNames.map((name) => ({
-              id: `prop.${name}`,
-              source: name,
-              path: `models/${name}`,
-            })),
+            assets: propNames.map((n) => ({ id: `prop.${n}`, source: n, path: `models/${n}` })),
           },
         ],
       }),
@@ -468,22 +469,18 @@ const main = async () => {
     const packFiles = bundle.artifacts
       .filter((a) => a.path.startsWith(packPrefix))
       .map((a) => ({ path: a.path.slice(packPrefix.length), bytes: a.bytes }));
-    const packManifest = readGameAssetManifest(
-      JSON.parse(
-        Buffer.from(packFiles.find((f) => f.path === 'assets.json')!.bytes).toString('utf8'),
-      ),
-    );
+    const assetsJson = Buffer.from(packFiles.find((f) => f.path === 'assets.json')!.bytes);
+    const packManifest = readGameAssetManifest(JSON.parse(assetsJson.toString('utf8')));
     assert.ok(
       (packManifest.sharedTextures ?? []).some((t) => t.path === 'shared/world_props_atlas.png'),
-      'compiled game pack emits shared/world_props_atlas.png',
     );
     await validateAll(packFiles);
-    const realGlbs = bundle.artifacts.filter(
-      (a) => a.path.endsWith('.glb') && !a.path.startsWith('assets/world_props_pack/'),
+    const realPacked = packSharedWorldPropAtlas(
+      bundle.artifacts.filter(
+        (a) => a.path.endsWith('.glb') && !a.path.startsWith('assets/world_props_pack/'),
+      ),
     );
-    const realPacked = packSharedWorldPropAtlas(realGlbs);
-    assert.ok(realPacked.stats.propsPacked >= 2, 'real showcase props packed');
-    assert.ok(realPacked.stats.texturesMerged >= 2, 'real showcase textures merged');
+    assert.ok(realPacked.stats.propsPacked >= 2 && realPacked.stats.texturesMerged >= 2);
     await validateAll([...realPacked.files, ...realPacked.sharedTextures]);
     console.log(
       `world prop atlas ok: ${realPacked.stats.propsPacked} real props merged ${realPacked.stats.texturesMerged} textures into ${realPacked.stats.atlasWidth}x${realPacked.stats.atlasHeight} shared/world_props_atlas.png (materials ${realPacked.stats.materialsBefore} -> ${realPacked.stats.materialsAfter}, gltf-validator 0 errors/warnings)`,
@@ -493,7 +490,4 @@ const main = async () => {
   }
 };
 
-main().catch((err) => {
-  console.error(err);
-  process.exitCode = 1;
-});
+main().catch((err) => (console.error(err), (process.exitCode = 1)));
