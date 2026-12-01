@@ -26,6 +26,7 @@ const CANONICAL_TOPICS = [
   'sprite',
   'sound',
   'structure',
+  'world',
   'hooks',
   'sdk',
 ] as const;

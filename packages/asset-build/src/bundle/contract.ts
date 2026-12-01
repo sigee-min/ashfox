@@ -56,6 +56,16 @@ export type AssetMetadata =
       readonly particleCount: number;
     }
   | {
+      readonly size: number;
+      readonly chunkSize: number;
+      readonly chunkCount: number;
+      readonly seaLevel: number;
+      readonly settlementCount: number;
+      readonly roadCount: number;
+      readonly riverCount: number;
+      readonly scatterCount: number;
+    }
+  | {
       readonly variants: readonly {
         readonly id: string;
         readonly frames: number;
@@ -71,7 +81,7 @@ export type AssetMetadata =
     };
 export interface CatalogAsset {
   readonly id: string;
-  readonly kind: 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'pack';
+  readonly kind: 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world' | 'pack';
   readonly directory: string;
   readonly metadata: AssetMetadata;
   readonly files: readonly FileRecord[];

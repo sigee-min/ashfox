@@ -89,6 +89,7 @@ const EXPORT_FORMATS = {
   sound: ['wav'],
   structure: ['java_structure', 'glb'],
   vfx: ['glb'],
+  world: ['glb'],
 } as const;
 
 const checkPackSounds = (
@@ -112,7 +113,7 @@ export const directoryCompilationExportsCheck = (
   config: DirectoryWorkspace,
   productsByEntry: ReadonlyMap<
     string,
-    { readonly kind: 'sprite' | 'model' | 'sound' | 'structure' | 'vfx' }
+    { readonly kind: 'sprite' | 'model' | 'sound' | 'structure' | 'vfx' | 'world' }
   >,
   soundsOf: (entry: WorkspaceEntrySelector) => readonly { readonly variant: string }[] | undefined,
   entryKey: (e: WorkspaceEntrySelector) => string,

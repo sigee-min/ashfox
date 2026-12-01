@@ -1,0 +1,250 @@
+import type { AshfoxBlock, AshfoxExpr, AshfoxUnit } from '../program/syntax/blockAst';
+import {
+  assertClosedChoice,
+  assertClosedProps,
+  assertSimpleAssign,
+  createDomainFail,
+  decodeSignedNumber,
+} from '../program/syntax/blockLowering';
+import type { SourceSpan } from '../source/contract';
+import {
+  WORLD_ATMOSPHERE_PRESETS,
+  WORLD_CLIMATES,
+  WORLD_LANDFORMS,
+  WORLD_ROAD_SURFACES,
+  WORLD_ROUTE_KINDS,
+  WORLD_SCATTER_AVOIDS,
+  WorldInputError,
+  type WorldAtmospherePreset,
+  type WorldClimate,
+  type WorldLandform,
+  type WorldRoadSurface,
+  type WorldRouteKind,
+  type WorldScatterAvoid,
+  type WorldWaypointRef,
+} from './contract';
+
+export const failWorld = createDomainFail('world.syntax', 'world', (detail) => {
+  throw new WorldInputError(detail);
+});
+
+const LENGTH_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'unit', 'block']);
+const ANGLE_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'degree', 'ratio']);
+const FACING_DEG: Readonly<Record<string, number>> = {
+  north: 180,
+  south: 0,
+  east: 90,
+  west: 270,
+};
+
+export interface BlockPropMap {
+  readonly exprs: Map<string, AshfoxExpr>;
+  readonly spans: Map<string, SourceSpan>;
+}
+
+export const collectWorldProps = (
+  block: AshfoxBlock,
+  file: string,
+  allowed: ReadonlySet<string>,
+): BlockPropMap => {
+  const exprs = new Map<string, AshfoxExpr>();
+  const spans = new Map<string, SourceSpan>();
+  for (const stmt of block.statements) {
+    if (stmt.kind !== 'assign') {
+      return failWorld(file, stmt.span, 'property assignment', stmt.kind);
+    }
+    assertSimpleAssign(stmt, file, failWorld, 'key = value;');
+    if (exprs.has(stmt.path)) {
+      return failWorld(file, stmt.span, `unique property "${stmt.path}"`, stmt.path);
+    }
+    exprs.set(stmt.path, stmt.value);
+    spans.set(stmt.path, stmt.span);
+  }
+  assertClosedProps(exprs.keys(), allowed, block.span, (k) => spans.get(k)!, file, failWorld);
+  return { exprs, spans };
+};
+
+export const readNum = (
+  expr: AshfoxExpr,
+  file: string,
+  units: ReadonlySet<AshfoxUnit> = LENGTH_UNITS,
+): number => {
+  const res = decodeSignedNumber(expr, units);
+  if (!res.ok) {
+    return failWorld(file, res.span, 'finite numeric literal', res.actual);
+  }
+  return res.value;
+};
+
+export const readAngleDeg = (expr: AshfoxExpr, file: string): number =>
+  readNum(expr, file, ANGLE_UNITS);
+
+export const readColorHex = (expr: AshfoxExpr, file: string): string => {
+  if (expr.kind === 'color') return expr.value;
+  if (expr.kind === 'string' && /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(expr.value)) {
+    return expr.value;
+  }
+  return failWorld(file, expr.span, '#RRGGBB color literal', expr.kind);
+};
+
+export const readPositiveNum = (expr: AshfoxExpr, file: string, label: string): number => {
+  const value = readNum(expr, file);
+  if (!Number.isFinite(value) || value <= 0) {
+    return failWorld(file, expr.span, `positive ${label}`, String(value));
+  }
+  return value;
+};
+
+export const readBool = (expr: AshfoxExpr, file: string): boolean => {
+  if (expr.kind !== 'boolean') {
+    return failWorld(file, expr.span, 'boolean (true or false)', expr.kind);
+  }
+  return expr.value;
+};
+
+export const readIdent = (expr: AshfoxExpr, file: string, expected = 'identifier'): string => {
+  if (expr.kind === 'path' || expr.kind === 'string') return expr.value;
+  return failWorld(file, expr.span, expected, expr.kind);
+};
+
+export const readVec2 = (expr: AshfoxExpr, file: string): readonly [number, number] => {
+  if (expr.kind !== 'tuple' || expr.elements.length !== 2) {
+    return failWorld(file, expr.span, '(x, z) tuple', expr.kind);
+  }
+  return [readNum(expr.elements[0]!, file), readNum(expr.elements[1]!, file)];
+};
+
+export const readOffsetVec3 = (
+  expr: AshfoxExpr,
+  file: string,
+): readonly [number, number, number] => {
+  if (expr.kind !== 'tuple') {
+    return failWorld(file, expr.span, '(x, z) or (x, y, z) tuple', expr.kind);
+  }
+  if (expr.elements.length === 2) {
+    return [readNum(expr.elements[0]!, file), 0, readNum(expr.elements[1]!, file)];
+  }
+  if (expr.elements.length === 3) {
+    return [
+      readNum(expr.elements[0]!, file),
+      readNum(expr.elements[1]!, file),
+      readNum(expr.elements[2]!, file),
+    ];
+  }
+  return failWorld(file, expr.span, '(x, z) or (x, y, z) tuple', `${expr.elements.length}-tuple`);
+};
+
+export const readFacingDeg = (expr: AshfoxExpr, file: string): number => {
+  if (expr.kind === 'path' || expr.kind === 'string') {
+    const key = assertClosedChoice(
+      expr.value,
+      ['north', 'south', 'east', 'west'] as const,
+      file,
+      expr.span,
+      'cardinal facing or degree angle',
+      failWorld,
+    );
+    return FACING_DEG[key]!;
+  }
+  return readNum(expr, file, ANGLE_UNITS);
+};
+
+export const readSlopeLimit = (expr: AshfoxExpr, file: string): number => {
+  const res = decodeSignedNumber(expr, ANGLE_UNITS);
+  if (!res.ok) return failWorld(file, res.span, 'slope ratio or angle (deg/%)', res.actual);
+  const raw =
+    expr.kind === 'number' && expr.unit === 'degree'
+      ? Math.tan((res.value * Math.PI) / 180)
+      : res.value;
+  if (!Number.isFinite(raw) || raw <= 0 || raw > 2) {
+    return failWorld(file, expr.span, 'slope in (0, 2]', String(raw));
+  }
+  return raw;
+};
+
+export const readLandform = (expr: AshfoxExpr, file: string): WorldLandform =>
+  assertClosedChoice(
+    readIdent(expr, file, 'landform kind'),
+    WORLD_LANDFORMS,
+    file,
+    expr.span,
+    'world landform',
+    failWorld,
+  );
+
+export const readClimate = (expr: AshfoxExpr, file: string): WorldClimate =>
+  assertClosedChoice(
+    readIdent(expr, file, 'climate kind'),
+    WORLD_CLIMATES,
+    file,
+    expr.span,
+    'world climate',
+    failWorld,
+  );
+
+export const readAtmospherePreset = (expr: AshfoxExpr, file: string): WorldAtmospherePreset =>
+  assertClosedChoice(
+    readIdent(expr, file, 'atmosphere preset'),
+    WORLD_ATMOSPHERE_PRESETS,
+    file,
+    expr.span,
+    'atmosphere preset',
+    failWorld,
+  );
+
+export const readSurface = (expr: AshfoxExpr, file: string): WorldRoadSurface =>
+  assertClosedChoice(
+    readIdent(expr, file, 'road surface'),
+    WORLD_ROAD_SURFACES,
+    file,
+    expr.span,
+    'road surface',
+    failWorld,
+  );
+
+export const readRouteKind = (expr: AshfoxExpr, file: string): WorldRouteKind =>
+  assertClosedChoice(
+    readIdent(expr, file, 'route kind'),
+    WORLD_ROUTE_KINDS,
+    file,
+    expr.span,
+    'route kind',
+    failWorld,
+  );
+
+export const readWaypoint = (expr: AshfoxExpr, file: string): WorldWaypointRef => {
+  if (expr.kind === 'tuple') return { kind: 'point', at: readVec2(expr, file) };
+  if (expr.kind === 'path' || expr.kind === 'string') {
+    return { kind: 'anchor', name: expr.value };
+  }
+  return failWorld(file, expr.span, 'settlement/region name or (x, z)', expr.kind);
+};
+
+export const readWaypointList = (expr: AshfoxExpr, file: string): readonly WorldWaypointRef[] => {
+  if (expr.kind === 'list') return expr.elements.map((el) => readWaypoint(el, file));
+  return [readWaypoint(expr, file)];
+};
+
+export const readStringList = (expr: AshfoxExpr, file: string): readonly string[] => {
+  if (expr.kind === 'list') return expr.elements.map((el) => readIdent(el, file));
+  return [readIdent(expr, file)];
+};
+
+export const readClimateList = (expr: AshfoxExpr, file: string): readonly WorldClimate[] => {
+  if (expr.kind === 'list') return expr.elements.map((el) => readClimate(el, file));
+  return [readClimate(expr, file)];
+};
+
+export const readAvoidList = (expr: AshfoxExpr, file: string): readonly WorldScatterAvoid[] => {
+  const items = expr.kind === 'list' ? expr.elements : [expr];
+  return items.map((el) =>
+    assertClosedChoice(
+      readIdent(el, file, 'avoid target'),
+      WORLD_SCATTER_AVOIDS,
+      file,
+      el.span,
+      'scatter avoid target',
+      failWorld,
+    ),
+  );
+};

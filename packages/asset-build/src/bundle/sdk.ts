@@ -69,6 +69,9 @@ const toCatalogSdkAsset = (
   artifactMap: ReadonlyMap<string, Uint8Array>,
 ): SdkManifestAsset | null => {
   if (asset.kind === 'pack') return null;
+  if (asset.kind === 'world') {
+    throw new Error(`Runtime SDK generation does not support world asset "${asset.id}" yet.`);
+  }
   const paths = asset.files.map((f) => f.path);
   const glbPath = paths.find((p) => p.endsWith('.glb'));
   const pngPath = paths.find((p) => p.endsWith('.png'));

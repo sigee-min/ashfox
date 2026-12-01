@@ -62,6 +62,7 @@ const FORMATS_BY_KIND: Readonly<Record<DeclaredAssetKind, readonly DeclaredOutpu
   sound: ['wav'],
   structure: ['java_structure', 'glb'],
   vfx: ['glb'],
+  world: ['glb'],
 };
 
 const DEFAULT_OUTPUTS_BY_KIND: Readonly<Record<DeclaredAssetKind, readonly DeclaredOutputSpec[]>> =
@@ -71,6 +72,7 @@ const DEFAULT_OUTPUTS_BY_KIND: Readonly<Record<DeclaredAssetKind, readonly Decla
     sound: [{ format: 'wav' }],
     structure: [{ format: 'java_structure' }, { format: 'glb' }],
     vfx: [{ format: 'glb' }],
+    world: [{ format: 'glb' }],
   };
 
 const DEFAULT_OUTPUT_ALLOWED = new Set(DECLARED_OUTPUT_FORMATS as readonly string[]);

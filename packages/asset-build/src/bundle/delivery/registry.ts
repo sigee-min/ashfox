@@ -14,6 +14,7 @@ import { soundDeliveryStrategy } from './sound';
 import { spriteDeliveryStrategy } from './sprite';
 import { structureDeliveryStrategy } from './structure';
 import { vfxDeliveryStrategy } from './vfx';
+import { worldDeliveryStrategy } from './world';
 
 export type ProductDeliveryRegistry = {
   readonly [K in ProductKind]: ProductDeliveryStrategy<ProductByKind[K]>;
@@ -25,6 +26,7 @@ export const PRODUCT_DELIVERY_REGISTRY: ProductDeliveryRegistry = Object.freeze(
   sound: soundDeliveryStrategy,
   structure: structureDeliveryStrategy,
   vfx: vfxDeliveryStrategy,
+  world: worldDeliveryStrategy,
 });
 
 export interface DeliveredTargetResult {
@@ -65,6 +67,8 @@ export const deliverProductTarget = (
       return deliverWithStrategy(PRODUCT_DELIVERY_REGISTRY.structure, target, product, context);
     case 'vfx':
       return deliverWithStrategy(PRODUCT_DELIVERY_REGISTRY.vfx, target, product, context);
+    case 'world':
+      return deliverWithStrategy(PRODUCT_DELIVERY_REGISTRY.world, target, product, context);
   }
 };
 
@@ -83,5 +87,7 @@ export const buildProductMetadata = (
       return PRODUCT_DELIVERY_REGISTRY.structure.buildMetadata(product, performance);
     case 'vfx':
       return PRODUCT_DELIVERY_REGISTRY.vfx.buildMetadata(product, performance);
+    case 'world':
+      return PRODUCT_DELIVERY_REGISTRY.world.buildMetadata(product, performance);
   }
 };

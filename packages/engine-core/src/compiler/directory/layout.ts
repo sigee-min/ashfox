@@ -8,6 +8,7 @@ import { parseSpriteSource } from '../../project/sprite/source';
 import { isStdLibraryLogicalPath, resolveImportPath } from '../../project/stdlib/resolve';
 import { parseStructureSource } from '../../project/structure';
 import { parseVfxSource } from '../../project/vfx/source';
+import { parseWorldSource } from '../../project/world';
 import { assertWellFormedSourceText } from '../../project/workspace/path';
 import type { DirectoryWorkspaceCache } from './cache';
 
@@ -17,6 +18,7 @@ const CANONICAL_PREFIXES = [
   'assets/sounds/',
   'assets/structures/',
   'assets/vfx/',
+  'assets/worlds/',
   'assets/module/',
 ] as const;
 
@@ -26,6 +28,7 @@ const BUCKET_BY_KIND: Readonly<Record<DeclaredAssetKind, string>> = {
   sound: 'assets/sounds/',
   structure: 'assets/structures/',
   vfx: 'assets/vfx/',
+  world: 'assets/worlds/',
 };
 
 const isUnder = (filePath: string, prefix: string): boolean => filePath.startsWith(prefix);
@@ -79,59 +82,62 @@ const parseModuleMetadata = (
   tryParseModule(() => parseSoundUnit(source, filePath)) ??
   tryParseModule(() => parseVfxSource(source, filePath));
 
+const freezeUnitMeta = (
+  kind: NativeSourceMetadata['kind'],
+  unit: {
+    id: string;
+    imports: readonly { path: string }[];
+    outputs: NativeSourceMetadata['outputs'];
+  },
+): NativeSourceMetadata =>
+  Object.freeze({
+    kind,
+    id: unit.id,
+    imports: Object.freeze(unit.imports.map((i) => i.path)),
+    outputs: Object.freeze([...unit.outputs]) as NativeSourceMetadata['outputs'],
+  });
+
+const inspectKnownUnit = (
+  source: string,
+  filePath: string,
+  kind: string | undefined,
+  cache?: DirectoryWorkspaceCache,
+): NativeSourceMetadata | null => {
+  if (kind === 'sound') {
+    const sound = parseSoundUnit(source, filePath);
+    if (sound.kind !== 'sound') throw new Error(`${filePath}: expected sound declaration`);
+    return freezeUnitMeta('sound', sound);
+  }
+  if (kind === 'sprite') {
+    const sprite = parseSpriteSource(source, filePath);
+    cache?.spriteUnits.set(filePath, sprite);
+    return freezeUnitMeta('sprite', sprite);
+  }
+  if (kind === 'structure' || kind === 'compound') {
+    const structure = parseStructureSource(source, filePath);
+    cache?.structureUnits.set(filePath, structure);
+    return freezeUnitMeta('structure', structure);
+  }
+  if (kind === 'vfx') return freezeUnitMeta('vfx', parseVfxSource(source, filePath));
+  if (kind === 'world') return freezeUnitMeta('world', parseWorldSource(source, filePath));
+  return null;
+};
+
 const inspectUnitMetadata = (
   source: string,
   filePath: string,
   kind: string | undefined,
   cache?: DirectoryWorkspaceCache,
 ): NativeSourceMetadata => {
-  if (kind === 'sound') {
-    const sound = parseSoundUnit(source, filePath);
-    if (sound.kind !== 'sound') throw new Error(`${filePath}: expected sound declaration`);
-    return Object.freeze({
-      kind: 'sound',
-      id: sound.id,
-      imports: Object.freeze(sound.imports.map((i) => i.path)),
-      outputs: Object.freeze([...sound.outputs]),
-    });
-  }
-  if (kind === 'sprite') {
-    const sprite = parseSpriteSource(source, filePath);
-    cache?.spriteUnits.set(filePath, sprite);
-    return Object.freeze({
-      kind: 'sprite',
-      id: sprite.id,
-      imports: Object.freeze(sprite.imports.map((i) => i.path)),
-      outputs: Object.freeze([...sprite.outputs]),
-    });
-  }
-  if (kind === 'structure' || kind === 'compound') {
-    const structure = parseStructureSource(source, filePath);
-    cache?.structureUnits.set(filePath, structure);
-    return Object.freeze({
-      kind: 'structure',
-      id: structure.id,
-      imports: Object.freeze(structure.imports.map((i) => i.path)),
-      outputs: Object.freeze([...structure.outputs]),
-    });
-  }
-  if (kind === 'vfx') {
-    const vfx = parseVfxSource(source, filePath);
-    return Object.freeze({
-      kind: 'vfx',
-      id: vfx.id,
-      imports: Object.freeze(vfx.imports.map((i) => i.path)),
-      outputs: Object.freeze([...vfx.outputs]),
-    });
-  }
+  const known = inspectKnownUnit(source, filePath, kind, cache);
+  if (known) return known;
   const model = parseAssetSource(source, filePath);
   cache?.assetUnits.set(filePath, model);
   if (model.unit && !model.diagnostics.length) {
-    return Object.freeze({
-      kind: model.unit.kind === 'asset' ? 'model' : 'module',
+    return freezeUnitMeta(model.unit.kind === 'asset' ? 'model' : 'module', {
       id: model.unit.id,
-      imports: Object.freeze(model.unit.imports.map((i) => i.path)),
-      outputs: Object.freeze(model.unit.kind === 'asset' ? [...model.unit.outputs] : []),
+      imports: model.unit.imports,
+      outputs: model.unit.kind === 'asset' ? model.unit.outputs : [],
     });
   }
   const mod = kind === 'module' ? parseModuleMetadata(source, filePath, cache) : null;

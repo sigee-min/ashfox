@@ -23,7 +23,7 @@ export interface TargetFileWithHash extends Artifact {
 
 export interface ResolvedBuildEntry {
   readonly entry: PlannedEntry;
-  readonly productKind: 'model' | 'sprite' | 'sound' | 'structure' | 'vfx';
+  readonly productKind: 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
   readonly metadata: AssetMetadata;
   readonly sounds?: readonly SoundProduct[];
   readonly hooksJson?: string;
@@ -40,7 +40,7 @@ interface CachedFileMeta {
 }
 
 interface CachedBuildEntry {
-  readonly productKind: 'model' | 'sprite' | 'structure' | 'vfx';
+  readonly productKind: 'model' | 'sprite' | 'structure' | 'vfx' | 'world';
   readonly metadata: AssetMetadata;
   readonly pkgInterfaces?: readonly PackageInterfaceDigest[];
   readonly targets: readonly {
@@ -99,6 +99,12 @@ const readCachedSpriteEntry = (
   };
 };
 
+const BUILD_CACHE_PREFIX: Partial<Record<ResolvedBuildEntry['productKind'], string>> = {
+  sprite: 'b-spr',
+  structure: 'b-str',
+  world: 'b-wld',
+};
+
 export const readCachedBuildEntry = (
   entry: PlannedEntry,
   targets: readonly TargetExportSpec[],
@@ -137,7 +143,7 @@ export const readCachedBuildEntry = (
       })),
     };
   }
-  const prefix = entry.kind === 'structure' ? 'b-str' : 'b-mod';
+  const prefix = BUILD_CACHE_PREFIX[entry.kind] ?? 'b-mod';
   const hit = readCacheBinary<CachedBuildEntry>(
     cache,
     `${prefix}-${entry.closureHash}-${digest(json(targets))}-${cache.fingerprint}`,
@@ -159,34 +165,33 @@ export const readCachedBuildEntry = (
   };
 };
 
+const writeCachedSoundEntry = (resolved: ResolvedBuildEntry, cache: DiskCacheContext): void => {
+  if (!resolved.sounds) return;
+  const meta: CachedSoundEntry = {
+    metadata: resolved.metadata,
+    sounds: resolved.sounds.map(({ wav: _wav, ...rest }) => rest),
+    wavHashes: resolved.sounds.map((s) => digest(s.wav)),
+    ...(resolved.hooksJson ? { hooksJson: resolved.hooksJson } : {}),
+  };
+  writeCacheBinary(
+    cache,
+    `b-snd-${resolved.entry.closureHash}-${cache.fingerprint}`,
+    meta,
+    resolved.sounds.map((s) => s.wav),
+  );
+};
+
 export const writeCachedBuildEntry = (
   resolved: ResolvedBuildEntry,
   targets: readonly TargetExportSpec[],
   cache: DiskCacheContext,
 ): void => {
   if (!cache.enabled || targets.length === 0) return;
-  if (resolved.productKind === 'sound' && resolved.sounds) {
-    const meta: CachedSoundEntry = {
-      metadata: resolved.metadata,
-      sounds: resolved.sounds.map(({ wav: _wav, ...rest }) => rest),
-      wavHashes: resolved.sounds.map((s) => digest(s.wav)),
-      ...(resolved.hooksJson ? { hooksJson: resolved.hooksJson } : {}),
-    };
-    writeCacheBinary(
-      cache,
-      `b-snd-${resolved.entry.closureHash}-${cache.fingerprint}`,
-      meta,
-      resolved.sounds.map((s) => s.wav),
-    );
+  if (resolved.productKind === 'sound') {
+    writeCachedSoundEntry(resolved, cache);
     return;
   }
-  if (resolved.productKind === 'sound') return;
-  const prefix =
-    resolved.productKind === 'sprite'
-      ? 'b-spr'
-      : resolved.productKind === 'structure'
-        ? 'b-str'
-        : 'b-mod';
+  const prefix = BUILD_CACHE_PREFIX[resolved.productKind] ?? 'b-mod';
   const suffix = resolved.productKind === 'sprite' ? '' : `-${digest(json(targets))}`;
   const blobs: Uint8Array[] = [];
   const cachedTargets = resolved.targets.map((t) => ({

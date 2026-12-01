@@ -161,6 +161,36 @@ const verifyVfxMetadata = (value: unknown): AssetMetadata => {
   };
 };
 
+const verifyWorldMetadata = (value: unknown): AssetMetadata => {
+  const r = record(value, [
+    'size',
+    'chunkSize',
+    'chunkCount',
+    'seaLevel',
+    'settlementCount',
+    'roadCount',
+    'riverCount',
+    'scatterCount',
+  ]);
+  if (
+    typeof r.size !== 'number' ||
+    typeof r.chunkSize !== 'number' ||
+    typeof r.seaLevel !== 'number'
+  ) {
+    return fail('Invalid world metadata');
+  }
+  return {
+    size: r.size as number,
+    chunkSize: r.chunkSize as number,
+    chunkCount: requireNonNegativeInt(r.chunkCount),
+    seaLevel: r.seaLevel as number,
+    settlementCount: requireNonNegativeInt(r.settlementCount),
+    roadCount: requireNonNegativeInt(r.roadCount),
+    riverCount: requireNonNegativeInt(r.riverCount),
+    scatterCount: requireNonNegativeInt(r.scatterCount),
+  };
+};
+
 /** Validate closed asset metadata records by asset kind. */
 export const verifyAssetMetadata = (kind: unknown, value: unknown): AssetMetadata => {
   if (kind === 'pack') return verifyPackMetadata(value);
@@ -173,6 +203,7 @@ export const verifyAssetMetadata = (kind: unknown, value: unknown): AssetMetadat
   if (kind === 'model') return verifyModelMetadata(value);
   if (kind === 'structure') return verifyStructureMetadata(value);
   if (kind === 'vfx') return verifyVfxMetadata(value);
+  if (kind === 'world') return verifyWorldMetadata(value);
   const r = record(value, ['variants']);
   if (!Array.isArray(r.variants)) return fail('Invalid variants');
   return { variants: r.variants.map(verifyAudioVariantMetadata) };

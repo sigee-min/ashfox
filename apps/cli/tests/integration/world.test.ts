@@ -1,0 +1,231 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+const REPO_ROOT = path.resolve(__dirname, '../../../..');
+const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
+
+const runCli = (...args: string[]) =>
+  spawnSync(process.execPath, [CLI, ...args], {
+    encoding: 'utf8',
+    timeout: 120000,
+    maxBuffer: 32 * 1024 * 1024,
+  });
+
+const runJson = (...args: string[]) => {
+  const res = runCli(...args);
+  assert.equal(res.status, 0, res.stdout + res.stderr);
+  return JSON.parse(res.stdout);
+};
+
+const WORLD_FIXTURE = `ashfox 1
+world greenvale {
+  terrain {
+    size = 128u;
+    chunk_size = 64u;
+    streaming = true;
+    sea_level = 0;
+    ocean_floor = -16;
+    seed = 7;
+    erosion { hydraulic = 0.45; thermal = 0.3; }
+    hydrology { rivers = 2; lakes = true; }
+  }
+  preview perspective {
+    camera = perspective;
+    azimuth = 25;
+    elevation = 30;
+    zoom = 1.1;
+    width = 320;
+    height = 200;
+  }
+  preview rear {
+    camera = perspective;
+    azimuth = 205;
+    elevation = 30;
+    zoom = 1.1;
+    width = 320;
+    height = 200;
+  }
+  preview top_wide {
+    camera = top;
+    width = 320;
+    height = 200;
+  }
+  preview front_view {
+    camera = front;
+    width = 160;
+    height = 100;
+  }
+  preview back_view {
+    camera = back;
+    width = 160;
+    height = 100;
+  }
+  preview trans_view {
+    camera = perspective;
+    background = transparent;
+    width = 160;
+    height = 100;
+  }
+  region valley {
+    landform = alpine_valley;
+    at = (0, 0);
+    radius = 58;
+    elevation = 64;
+    climate = temperate;
+    blend = 14;
+  }
+  settlement town {
+    at = (-20, 16);
+    radius = 14;
+    safe_zone = 18;
+    flatten { blend = 8; }
+    place tavern as north_inn { offset = (0, 0, 0); facing = south; footprint = (6, 6); }
+  }
+  road king_road {
+    from = town;
+    to = (26, -18);
+    width = 4;
+    max_slope = 0.28;
+    surface = cobble;
+  }
+  scatter pines {
+    asset = pine_tree;
+    biome = [temperate_forest, temperate_grass];
+    density = 0.08;
+    min_spacing = 8;
+    avoid = [settlements, roads, water, cliffs];
+  }
+}`;
+
+const isPngBytes = (bytes: Buffer): boolean =>
+  bytes.length > 8 &&
+  bytes[0] === 0x89 &&
+  bytes[1] === 0x50 &&
+  bytes[2] === 0x4e &&
+  bytes[3] === 0x47;
+
+const runTests = (): void => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-cli-'));
+  try {
+    const docsRes = runJson('docs', 'world', '--json');
+    assert.equal(docsRes.ok, true);
+    assert.equal(docsRes.result.topic, 'world');
+
+    const worldPath = path.join(temp, 'assets/worlds/greenvale.ashfox');
+    fs.mkdirSync(path.dirname(worldPath), { recursive: true });
+    fs.writeFileSync(worldPath, WORLD_FIXTURE, 'utf8');
+
+    const checkRes = runJson('check', worldPath, '--json', '--no-cache');
+    assert.equal(checkRes.ok, true);
+    assert.equal(checkRes.result.kind, 'world');
+    assert.equal(checkRes.result.stats.chunks, 4);
+    assert.equal(checkRes.result.audit.passed, true);
+
+    const topPng = path.join(temp, 'top.png');
+    const wideTopPng = path.join(temp, 'top-wide.png');
+    const frontPng = path.join(temp, 'front.png');
+    const backPng = path.join(temp, 'back.png');
+    const perspPng = path.join(temp, 'persp.png');
+    const rearPng = path.join(temp, 'rear.png');
+    const r1 = runCli('render', worldPath, '--output', topPng);
+    const r1w = runCli('render', worldPath, '--view', 'top_wide', '--output', wideTopPng);
+    const r1f = runCli('render', worldPath, '--view', 'front_view', '--output', frontPng);
+    const r1b = runCli('render', worldPath, '--view', 'back_view', '--output', backPng);
+    const transPng = path.join(temp, 'trans.png');
+    const r1t = runCli('render', worldPath, '--view', 'trans_view', '--output', transPng);
+    const r2 = runCli('render', worldPath, '--view', 'perspective', '--output', perspPng);
+    const r3 = runCli('render', worldPath, '--view', 'rear', '--output', rearPng);
+    assert.equal(r1.status, 0, r1.stdout + r1.stderr);
+    assert.equal(r1w.status, 0, r1w.stdout + r1w.stderr);
+    assert.equal(r1f.status, 0, r1f.stdout + r1f.stderr);
+    assert.equal(r1b.status, 0, r1b.stdout + r1b.stderr);
+    assert.equal(r1t.status, 0, r1t.stdout + r1t.stderr);
+    assert.ok(isPngBytes(fs.readFileSync(transPng)));
+    assert.equal(r2.status, 0, r2.stdout + r2.stderr);
+    assert.equal(r3.status, 0, r3.stdout + r3.stderr);
+    assert.ok(isPngBytes(fs.readFileSync(topPng)));
+    const wideTopBytes = fs.readFileSync(wideTopPng);
+    const frontBytes = fs.readFileSync(frontPng);
+    const backBytes = fs.readFileSync(backPng);
+    assert.ok(isPngBytes(wideTopBytes));
+    assert.ok(isPngBytes(frontBytes) && isPngBytes(backBytes));
+    assert.notEqual(frontBytes.equals(backBytes), true);
+    assert.equal(wideTopBytes.readUInt32BE(16), 320);
+    assert.equal(wideTopBytes.readUInt32BE(20), 200);
+    const perspBytes = fs.readFileSync(perspPng);
+    const rearBytes = fs.readFileSync(rearPng);
+    assert.ok(isPngBytes(perspBytes));
+    assert.ok(isPngBytes(rearBytes));
+    assert.notEqual(perspBytes.equals(rearBytes), true);
+
+    const buildRes = runJson('build', worldPath, '--json', '--no-cache');
+    assert.equal(buildRes.ok, true);
+    const buildDir = path.join(temp, 'assets/dist/greenvale/build');
+    const verifyRes = runJson('check', buildDir, '--json');
+    assert.equal(verifyRes.ok, true);
+    const exportDir = buildRes.result.exports[0].directory;
+    assert.ok(fs.existsSync(path.join(exportDir, 'greenvale.world.json')));
+    assert.ok(fs.existsSync(path.join(exportDir, 'world_horizon.glb')));
+    assert.ok(fs.existsSync(path.join(exportDir, 'chunks/c_0_0.glb')));
+    assert.ok(fs.existsSync(path.join(exportDir, 'chunks/c_0_0.height.bin')));
+    assert.ok(fs.existsSync(path.join(exportDir, 'chunks/c_0_0.meta.json')));
+
+    const warm1 = runJson('build', worldPath, '--json');
+    const warm2 = runJson('build', worldPath, '--json');
+    assert.equal(warm1.ok, true);
+    assert.equal(warm2.ok, true);
+    assert.equal(warm2.result.bundleHash, buildRes.result.bundleHash);
+
+    const badGifPath = path.join(temp, 'assets/worlds/bad-gif.ashfox');
+    fs.writeFileSync(
+      badGifPath,
+      `ashfox 1
+world bad_gif {
+  terrain { size = 64u; chunk_size = 64u; seed = 1; }
+  preview anim { kind = gif; camera = perspective; }
+  region core { landform = continent; at = (0, 0); radius = 32; elevation = 12; climate = temperate; }
+}`,
+      'utf8',
+    );
+    const badGifRes = runCli('check', badGifPath, '--json', '--no-cache');
+    assert.notEqual(badGifRes.status, 0);
+    assert.match(badGifRes.stdout + badGifRes.stderr, /gif/i);
+
+    const badCamPath = path.join(temp, 'assets/worlds/bad-cam.ashfox');
+    fs.writeFileSync(
+      badCamPath,
+      `ashfox 1
+world bad_cam {
+  terrain { size = 64u; chunk_size = 64u; seed = 1; }
+  preview under { camera = bottom; }
+  region core { landform = continent; at = (0, 0); radius = 32; elevation = 12; climate = temperate; }
+}`,
+      'utf8',
+    );
+    const badCamRes = runCli('check', badCamPath, '--json', '--no-cache');
+    assert.notEqual(badCamRes.status, 0);
+    assert.match(badCamRes.stdout + badCamRes.stderr, /bottom/i);
+
+    const badBgPath = path.join(temp, 'assets/worlds/bad-bg.ashfox');
+    fs.writeFileSync(
+      badBgPath,
+      `ashfox 1\nworld bad_bg { terrain { size = 64u; chunk_size = 64u; seed = 1; } preview chk { background = checker; } region core { landform = continent; at = (0, 0); radius = 32; elevation = 12; climate = temperate; } }`,
+      'utf8',
+    );
+    const badBgRes = runCli('check', badBgPath, '--json', '--no-cache');
+    assert.notEqual(badBgRes.status, 0);
+    assert.match(badBgRes.stdout + badBgRes.stderr, /checker/i);
+
+    const worldSdkRes = runCli('build', worldPath, '--sdk', 'three', '--json');
+    assert.notEqual(worldSdkRes.status, 0);
+    assert.match(worldSdkRes.stdout + worldSdkRes.stderr, /world/i);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+};
+
+runTests();
+console.log('world cli tests ok');

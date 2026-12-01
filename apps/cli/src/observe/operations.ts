@@ -13,6 +13,8 @@ import {
   evaluateSpriteQuality,
   auditVfx,
   rasterizeTexture,
+  renderWorldPerspectivePng,
+  renderWorldTopMapPng,
   spriteInspectSheetPng,
   type AuditReport,
   type CanonicalTextureRaster,
@@ -47,7 +49,10 @@ const auditAsset = (asset: Prepared): AuditReport => {
 const inspectModelPerformance = (asset: Prepared, modelId: string) => {
   if (asset.product?.kind !== 'model' || !asset.project) return undefined;
   try {
-    const bundle = compileProjectBundle(asset.project, { target: 'glb', modelPath: modelId });
+    const bundle = compileProjectBundle(asset.project, {
+      target: 'glb',
+      modelPath: modelId,
+    });
     const glb = bundle.files.find((f) => f.kind === 'binary' && f.role === 'model');
     if (!glb || glb.kind !== 'binary') return undefined;
     const perfKind = asset.product.model.profile === 'creature' ? 'creature' : 'prop';
@@ -150,6 +155,55 @@ const toSpriteRaster = (s: NonNullable<Prepared['sprite']>): CanonicalTextureRas
   },
 });
 
+const inspectCompiledProduct = (
+  asset: Prepared,
+  summary: Record<string, unknown>,
+  product: NonNullable<Prepared['product']>,
+): unknown => {
+  if (product.kind === 'sound') {
+    return {
+      ...summary,
+      kind: 'sound',
+      revision: asset.revision,
+      declarations: asset.declarations,
+      variants: product.sounds.map(({ wav: _wav, ...metadata }) => metadata),
+      audit: evaluateSoundQuality(product.sounds),
+    };
+  }
+  if (product.kind === 'vfx') {
+    return {
+      ...summary,
+      kind: 'vfx',
+      revision: asset.revision,
+      declarations: asset.declarations,
+      stats: product.vfx.stats,
+      flipbook: product.vfx.flipbookManifest,
+      audit: auditVfx(product.vfx),
+    };
+  }
+  if (product.kind === 'world') {
+    const w = product.world;
+    return {
+      ...summary,
+      kind: 'world',
+      revision: asset.revision,
+      declarations: asset.declarations,
+      stats: {
+        size: w.heightfield.size,
+        chunkSize: w.heightfield.chunkSize,
+        chunks: product.bundle.chunks.length,
+        settlements: w.settlements.length,
+        roads: w.roads.length,
+        rivers: w.rivers.length,
+        lakes: w.lakes.length,
+        scatters: w.scatters.length,
+      },
+      audit: product.audit,
+    };
+  }
+  throw new BuildFailure('observe.kind', 'Unsupported asset', 2);
+};
+
 export const inspect = (asset: Prepared): unknown => {
   const summary = asset.products ? { sourceHash: asset.revision, products: asset.products } : {};
   if (asset.document) return inspectDocument(asset, asset.document, summary);
@@ -169,29 +223,7 @@ export const inspect = (asset: Prepared): unknown => {
       audit,
     };
   }
-  if (asset.product?.kind === 'sound') {
-    const audit = evaluateSoundQuality(asset.product.sounds);
-    return {
-      ...summary,
-      kind: 'sound',
-      revision: asset.revision,
-      declarations: asset.declarations,
-      variants: asset.product.sounds.map(({ wav, ...metadata }) => metadata),
-      audit,
-    };
-  }
-  if (asset.product?.kind === 'vfx') {
-    const audit = auditVfx(asset.product.vfx);
-    return {
-      ...summary,
-      kind: 'vfx',
-      revision: asset.revision,
-      declarations: asset.declarations,
-      stats: asset.product.vfx.stats,
-      flipbook: asset.product.vfx.flipbookManifest,
-      audit,
-    };
-  }
+  if (asset.product) return inspectCompiledProduct(asset, summary, asset.product);
   throw new BuildFailure('observe.kind', 'Unsupported asset', 2);
 };
 
@@ -318,21 +350,68 @@ const assertNonModelViewDefaults = (v: ViewOptions, allowVfx: boolean): void => 
   }
 };
 
-const assertRenderOptions = (asset: Prepared, v: ViewOptions, gif: boolean): void => {
-  if (asset.kind !== 'model' && asset.kind !== 'structure') {
-    assertNonModelViewDefaults(v, asset.kind === 'vfx');
+const STRUCTURE_ONLY_SHEETS = new Set(['exterior', 'cutaway', 'interior']);
+const WORLD_DIRECTIONAL_AZIMUTH: Partial<Record<ViewOptions['camera'], number>> = {
+  front: 0,
+  right: 90,
+  back: 180,
+  left: 270,
+};
+const WORLD_SUPPORTED_BACKGROUNDS = new Set(['environment', 'transparent']);
+
+const assertWorldRenderOptions = (v: ViewOptions, gif: boolean): void => {
+  if (gif)
+    throw new BuildFailure('observe.option', 'world preview does not support kind = "gif"', 2);
+  if (v.sheet !== undefined)
+    throw new BuildFailure(
+      'observe.option',
+      `world preview does not support sheet = "${v.sheet}"`,
+      2,
+    );
+  if (!WORLD_SUPPORTED_BACKGROUNDS.has(v.background))
+    throw new BuildFailure(
+      'observe.option',
+      `world preview does not support background = "${v.background}"`,
+      2,
+    );
+  if (v.environment !== DEFAULT_VIEW.environment)
+    throw new BuildFailure(
+      'observe.option',
+      `world preview does not support environment = "${v.environment}"`,
+      2,
+    );
+  if (v.fps !== DEFAULT_VIEW.fps || v.duration !== undefined)
+    throw new BuildFailure('observe.option', 'world preview does not support fps or duration', 2);
+  if (
+    v.camera !== 'top' &&
+    v.camera !== 'perspective' &&
+    WORLD_DIRECTIONAL_AZIMUTH[v.camera] === undefined
+  ) {
+    throw new BuildFailure(
+      'observe.option',
+      `world preview does not support camera = "${v.camera}"`,
+      2,
+    );
   }
-  if (v.cutaway !== undefined && asset.kind !== 'structure')
-    throw new BuildFailure('observe.option', 'cutaway requires a structure source', 2);
+};
+
+const assertSheetOptions = (asset: Prepared, v: ViewOptions, gif: boolean): void => {
   if (v.sheet === 'turnaround' && asset.kind !== 'model' && asset.kind !== 'structure')
     throw new BuildFailure('observe.option', 'sheet turnaround requires a model or structure', 2);
-  if (
-    (v.sheet === 'exterior' || v.sheet === 'cutaway' || v.sheet === 'interior') &&
-    asset.kind !== 'structure'
-  )
+  if (v.sheet && STRUCTURE_ONLY_SHEETS.has(v.sheet) && asset.kind !== 'structure')
     throw new BuildFailure('observe.option', `sheet ${v.sheet} requires a structure source`, 2);
   if (gif && v.sheet !== undefined)
     throw new BuildFailure('observe.option', 'sheet requires still render, not gif', 2);
+};
+
+const assertRenderOptions = (asset: Prepared, v: ViewOptions, gif: boolean): void => {
+  if (asset.kind !== 'model' && asset.kind !== 'structure') {
+    assertNonModelViewDefaults(v, asset.kind === 'vfx' || asset.kind === 'world');
+  }
+  if (v.cutaway !== undefined && asset.kind !== 'structure')
+    throw new BuildFailure('observe.option', 'cutaway requires a structure source', 2);
+  assertSheetOptions(asset, v, gif);
+  if (asset.kind === 'world') assertWorldRenderOptions(v, gif);
   if (asset.kind !== 'sprite' && v.stage !== 'final')
     throw new BuildFailure('observe.option', 'stage requires a sprite source', 2);
   if (asset.kind !== 'sound' && v.variant !== undefined)
@@ -343,6 +422,21 @@ const buildPreviewView = (spec?: DeclaredPreviewSpec): ViewOptions => {
   if (!spec) return DEFAULT_VIEW;
   const { name: _name, kind: _kind, ...fields } = spec;
   return { ...DEFAULT_VIEW, ...fields };
+};
+
+const renderWorldMedia = (
+  world: Parameters<typeof renderWorldTopMapPng>[0],
+  v: ViewOptions,
+): Uint8Array => {
+  const transparent = v.background === 'transparent';
+  if (v.camera === 'top') return renderWorldTopMapPng(world, v.width, v.height, transparent);
+  const presetAzimuth = WORLD_DIRECTIONAL_AZIMUTH[v.camera];
+  return renderWorldPerspectivePng(world, v.width, v.height, {
+    azimuth: v.azimuth ?? presetAzimuth,
+    elevation: v.elevation ?? (presetAzimuth !== undefined ? 14 : undefined),
+    zoom: v.zoom,
+    transparent,
+  });
 };
 
 export const renderMedia = async (
@@ -372,7 +466,13 @@ export const renderMedia = async (
   }
   if (v.sheet === 'inspect' && asset.product?.kind === 'sound') {
     const sheet = renderSoundInspectSheet(asset.product.sounds);
-    return { mime: 'image/png', bytes: encodeRgbaBufferPng(sheet.rgba, sheet.width, sheet.height) };
+    return {
+      mime: 'image/png',
+      bytes: encodeRgbaBufferPng(sheet.rgba, sheet.width, sheet.height),
+    };
+  }
+  if (asset.product?.kind === 'world') {
+    return { mime: 'image/png', bytes: renderWorldMedia(asset.product.world, v) };
   }
   const abort = () => {
     void renderer.close();

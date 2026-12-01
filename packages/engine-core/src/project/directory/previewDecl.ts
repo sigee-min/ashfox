@@ -2,7 +2,7 @@ import type { ProgramToken } from '../program/syntax/lex';
 import type { AshfoxNamedBlock } from '../program/syntax/blockAst';
 import { ashfoxScalarExprValue } from '../program/syntax/blockLowering';
 
-export type DeclaredAssetKind = 'model' | 'sprite' | 'sound' | 'structure' | 'vfx';
+export type DeclaredAssetKind = 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
 
 export interface DeclaredPreviewSpec {
   readonly name: string;
@@ -200,6 +200,14 @@ const validatePreviewValue = (key: string, val: unknown, file: string): unknown 
   return val;
 };
 
+const VIEW_CAMERA_KEYS = new Set(['camera', 'azimuth', 'elevation', 'zoom']);
+
+const isAuxiliaryPreviewAllowed = (kind: DeclaredAssetKind, key: string): boolean => {
+  if (kind === 'vfx') return VIEW_CAMERA_KEYS.has(key) || key === 'time';
+  if (kind === 'world') return VIEW_CAMERA_KEYS.has(key);
+  return false;
+};
+
 const validatePreviewField = (
   kind: DeclaredAssetKind,
   key: string,
@@ -213,19 +221,32 @@ const validatePreviewField = (
   }
   if (key === 'variant' && kind !== 'sound') failDecl(file, 'variant requires sound asset');
   if (MODEL_STRUCTURE_PREVIEW_KEYS.has(key) && kind !== 'model' && kind !== 'structure') {
-    const vfxAllowed =
-      kind === 'vfx' &&
-      (key === 'camera' ||
-        key === 'azimuth' ||
-        key === 'elevation' ||
-        key === 'zoom' ||
-        key === 'time');
-    if (!vfxAllowed) failDecl(file, `${key} requires model or structure asset`);
+    if (!isAuxiliaryPreviewAllowed(kind, key)) {
+      failDecl(file, `${key} requires model or structure asset`);
+    }
   }
   return validatePreviewValue(key, val, file);
 };
 
 type MutablePreview = { -readonly [K in keyof DeclaredPreviewSpec]: DeclaredPreviewSpec[K] };
+
+const WORLD_SUPPORTED_CAMERAS = new Set(['perspective', 'top', 'front', 'back', 'left', 'right']);
+const WORLD_SUPPORTED_BACKGROUNDS = new Set(['environment', 'transparent']);
+
+const assertWorldPreviewSpec = (out: DeclaredPreviewSpec, file: string): void => {
+  if (out.kind === 'gif') failDecl(file, 'world preview does not support kind = "gif"');
+  if (out.sheet !== undefined)
+    failDecl(file, `world preview does not support sheet = "${out.sheet}"`);
+  if (out.environment !== undefined)
+    failDecl(file, `world preview does not support environment = "${out.environment}"`);
+  if (out.fps !== undefined || out.duration !== undefined)
+    failDecl(file, 'world preview does not support fps or duration');
+  if (out.background !== undefined && !WORLD_SUPPORTED_BACKGROUNDS.has(out.background))
+    failDecl(file, `world preview does not support background = "${out.background}"`);
+  if (out.camera !== undefined && !WORLD_SUPPORTED_CAMERAS.has(out.camera)) {
+    failDecl(file, `world preview does not support camera = "${out.camera}"`);
+  }
+};
 
 /** Validates and freezes a single `preview` declaration for an asset kind. */
 export const validateSinglePreview = (
@@ -246,6 +267,7 @@ export const validateSinglePreview = (
   if (out.kind === 'gif' && out.sheet !== undefined) {
     failDecl(file, 'preview with kind = "gif" cannot specify sheet');
   }
+  if (kind === 'world') assertWorldPreviewSpec(out, file);
   if (out.sheet === 'turnaround' && kind !== 'model' && kind !== 'structure') {
     failDecl(file, 'sheet turnaround requires model or structure asset');
   }

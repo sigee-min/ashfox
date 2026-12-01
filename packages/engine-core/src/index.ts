@@ -480,3 +480,15 @@ export {
   elaborateModelVariants,
   type ElaboratedVariantSource,
 } from './project/program/asset/variants';
+export { parseWorldSource, WorldInputError } from './project/world';
+export type { WorldInputDiagnostic, WorldSourceUnit } from './project/world';
+export { compileWorld, type WorldProduct } from './compiler/world';
+export { buildWorldGltfBundle, buildWorldHorizonGlb } from './export/targets/gltf/worldGltf';
+export type {
+  WorldChunkArtifact,
+  WorldChunkMeta,
+  WorldGltfBundle,
+} from './export/targets/gltf/worldGltf';
+export { renderWorldPerspectivePng, renderWorldTopMapPng } from './export/targets/gltf/worldQa';
+export { evaluateWorldAudit } from './audit/world';
+export type { WorldAuditGateId, WorldAuditGateResult, WorldAuditReport } from './audit/world';

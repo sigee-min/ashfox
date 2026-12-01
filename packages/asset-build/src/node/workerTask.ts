@@ -14,6 +14,7 @@ import { openModelProject } from '../bundle/delivery/model';
 import { PRODUCT_DELIVERY_REGISTRY, deliverProductTarget } from '../bundle/delivery/registry';
 import { assertSoundGate } from '../bundle/delivery/sound';
 import { runBuildVfxTask } from './workerVfx';
+import { runBuildWorldTask } from './workerWorld';
 
 export interface TargetExportSpec extends DeliveryTarget {
   readonly directory: string;
@@ -71,6 +72,12 @@ export type WorkerTaskInput =
       readonly configuration: string;
       readonly files: readonly DirectoryFile[];
       readonly targets: readonly TargetExportSpec[];
+    }
+  | {
+      readonly kind: 'build-world';
+      readonly configuration: string;
+      readonly files: readonly DirectoryFile[];
+      readonly targets: readonly TargetExportSpec[];
     };
 
 export type WorkerTaskResult =
@@ -78,14 +85,14 @@ export type WorkerTaskResult =
   | { readonly kind: 'sound-audit' }
   | {
       readonly kind: 'check-entry';
-      readonly productKind: 'model' | 'sprite' | 'sound' | 'structure' | 'vfx';
+      readonly productKind: 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
       readonly entry: WorkspaceEntrySelector;
       readonly audit?: StructureAuditReport;
       readonly pkgInterfaces?: readonly PackageInterfaceDigest[];
     }
   | {
       readonly kind: 'build-entry';
-      readonly productKind: 'model' | 'sprite' | 'structure' | 'vfx';
+      readonly productKind: 'model' | 'sprite' | 'structure' | 'vfx' | 'world';
       readonly metadata: AssetMetadata;
       readonly audit?: StructureAuditReport;
       readonly pkgInterfaces?: readonly PackageInterfaceDigest[];
@@ -238,6 +245,7 @@ const TASK_HANDLERS: Record<
   'build-sprite': runBuildSpriteTask,
   'build-structure': runBuildStructureTask,
   'build-vfx': runBuildVfxTask,
+  'build-world': runBuildWorldTask,
   'build-model': runBuildModelTask,
 };
 
