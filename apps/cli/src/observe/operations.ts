@@ -49,7 +49,10 @@ const auditAsset = (asset: Prepared): AuditReport => {
 const inspectModelPerformance = (asset: Prepared, modelId: string) => {
   if (asset.product?.kind !== 'model' || !asset.project) return undefined;
   try {
-    const bundle = compileProjectBundle(asset.project, { target: 'glb', modelPath: modelId });
+    const bundle = compileProjectBundle(asset.project, {
+      target: 'glb',
+      modelPath: modelId,
+    });
     const glb = bundle.files.find((f) => f.kind === 'binary' && f.role === 'model');
     if (!glb || glb.kind !== 'binary') return undefined;
     const perfKind = asset.product.model.profile === 'creature' ? 'creature' : 'prop';
@@ -373,6 +376,18 @@ const buildPreviewView = (spec?: DeclaredPreviewSpec): ViewOptions => {
   return { ...DEFAULT_VIEW, ...fields };
 };
 
+const renderWorldMedia = (
+  world: Parameters<typeof renderWorldTopMapPng>[0],
+  v: ViewOptions,
+): Uint8Array =>
+  v.camera === 'perspective'
+    ? renderWorldPerspectivePng(world, v.width, v.height, {
+        azimuth: v.azimuth,
+        elevation: v.elevation,
+        zoom: v.zoom,
+      })
+    : renderWorldTopMapPng(world, v.width, v.height);
+
 export const renderMedia = async (
   asset: Prepared,
   viewName: string,
@@ -400,18 +415,13 @@ export const renderMedia = async (
   }
   if (v.sheet === 'inspect' && asset.product?.kind === 'sound') {
     const sheet = renderSoundInspectSheet(asset.product.sounds);
-    return { mime: 'image/png', bytes: encodeRgbaBufferPng(sheet.rgba, sheet.width, sheet.height) };
+    return {
+      mime: 'image/png',
+      bytes: encodeRgbaBufferPng(sheet.rgba, sheet.width, sheet.height),
+    };
   }
   if (asset.product?.kind === 'world') {
-    const bytes =
-      v.camera === 'perspective'
-        ? renderWorldPerspectivePng(asset.product.world, v.width, v.height, {
-            azimuth: v.azimuth,
-            elevation: v.elevation,
-            zoom: v.zoom,
-          })
-        : renderWorldTopMapPng(asset.product.world, Math.min(v.width, v.height));
-    return { mime: 'image/png', bytes };
+    return { mime: 'image/png', bytes: renderWorldMedia(asset.product.world, v) };
   }
   const abort = () => {
     void renderer.close();

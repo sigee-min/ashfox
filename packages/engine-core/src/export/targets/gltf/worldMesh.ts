@@ -7,12 +7,13 @@ import { sampleGridBilinear } from '../../../compiler/world/noise';
 import {
   emitWaterSurface,
   encodeTerrainGrainPng,
+  mergeGreedyMeshBuffers,
   pushGreedyQuad as pushQuad,
   type GreedyMeshBuffers,
   type VoxelColumnSample as ColumnSample,
 } from './worldWater';
 
-export { encodeTerrainGrainPng, type GreedyMeshBuffers };
+export { encodeTerrainGrainPng, mergeGreedyMeshBuffers, type GreedyMeshBuffers };
 
 const BIOME_COLORS: Readonly<Record<WorldBiomeId, readonly [number, number, number]>> = {
   ocean_floor: [0.22, 0.34, 0.42],
@@ -376,7 +377,10 @@ export const buildGreedyVoxelRegionMesh = (
   spanM: number,
   stepM: number,
   skirtDepth: number,
-): { readonly terrain: GreedyMeshBuffers; readonly water: GreedyMeshBuffers | null } => {
+): {
+  readonly terrain: GreedyMeshBuffers;
+  readonly water: GreedyMeshBuffers | null;
+} => {
   const n = Math.max(1, Math.round(spanM / stepM));
   const actualStep = spanM / n;
   const cols: ColumnSample[] = new Array(n * n);
@@ -398,5 +402,8 @@ export const buildGreedyVoxelRegionMesh = (
   };
   greedyTopFaces(cols, heights, n, originX, originZ, actualStep, terrain);
   emitVerticalRisers(product, cols, n, originX, originZ, actualStep, skirtDepth, terrain);
-  return { terrain, water: emitWaterSurface(cols, n, originX, originZ, actualStep) };
+  return {
+    terrain,
+    water: emitWaterSurface(cols, n, originX, originZ, actualStep),
+  };
 };

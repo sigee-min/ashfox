@@ -76,7 +76,13 @@ export const emitWaterSurface = (
   originZ: number,
   stepM: number,
 ): GreedyMeshBuffers | null => {
-  const buf: GreedyMeshBuffers = { positions: [], normals: [], uvs: [], colors: [], indices: [] };
+  const buf: GreedyMeshBuffers = {
+    positions: [],
+    normals: [],
+    uvs: [],
+    colors: [],
+    indices: [],
+  };
   const visited = new Uint8Array(n * n);
   for (let z = 0; z < n; z += 1) {
     for (let x = 0; x < n; x += 1) {
@@ -111,6 +117,30 @@ export const emitWaterSurface = (
     }
   }
   return buf.indices.length > 0 ? buf : null;
+};
+
+const appendNumbers = (dst: number[], src: readonly number[]): void => {
+  for (let i = 0; i < src.length; i += 1) dst.push(src[i]!);
+};
+
+/** Merges secondary greedy mesh buffers (such as water) into primary terrain buffers. */
+export const mergeGreedyMeshBuffers = (
+  primary: GreedyMeshBuffers,
+  extra: GreedyMeshBuffers | null,
+): GreedyMeshBuffers => {
+  if (!extra || extra.indices.length === 0) return primary;
+  const positions = primary.positions.slice();
+  const normals = primary.normals.slice();
+  const uvs = primary.uvs.slice();
+  const colors = primary.colors.slice();
+  const indices = primary.indices.slice();
+  const base = positions.length / 3;
+  appendNumbers(positions, extra.positions);
+  appendNumbers(normals, extra.normals);
+  appendNumbers(uvs, extra.uvs);
+  appendNumbers(colors, extra.colors);
+  for (let i = 0; i < extra.indices.length; i += 1) indices.push(extra.indices[i]! + base);
+  return { positions, normals, uvs, colors, indices };
 };
 
 /** Generates a deterministic 32x32 surface micro-grain PNG for the 1-draw-call terrain material. */

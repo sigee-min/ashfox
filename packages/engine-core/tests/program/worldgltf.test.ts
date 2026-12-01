@@ -304,7 +304,11 @@ world wide_hills {
   const chunkJson = JSON.parse(
     glbText.slice(20, 20 + new DataView(scatterChunk.glbBytes.buffer, 12, 4).getUint32(0, true)),
   ) as {
-    nodes: { extensions?: { EXT_mesh_gpu_instancing?: { attributes: { ROTATION: number } } } }[];
+    nodes: {
+      extensions?: {
+        EXT_mesh_gpu_instancing?: { attributes: { ROTATION: number } };
+      };
+    }[];
     accessors: { bufferView: number; count: number }[];
     bufferViews: { byteOffset: number; byteLength: number }[];
     buffers: { byteLength: number }[];
@@ -395,6 +399,46 @@ world default_fog {
     sha256(renderWorldPerspectivePng(blackFogWorld, 160, 100)),
     sha256(renderWorldPerspectivePng(defaultFogWorld, 160, 100)),
   );
+
+  // Verify horizon GLB preserves water surfaces while remaining 1 draw call, and top maps honor width x height
+  const oceanWorld = compileWorld(
+    parseWorldSource(
+      `ashfox 1
+world deep_sea {
+  terrain { size = 64u; chunk_size = 64u; sea_level = 0; ocean_floor = -24; seed = 3; }
+  region shoal { landform = basin; at = (0, 0); radius = 12; elevation = -16; climate = temperate; }
+}`,
+      'ocean.ashfox',
+    ),
+  );
+  const oceanBundle = buildWorldGltfBundle(oceanWorld);
+  const horizonReport = await validator.validateBytes(oceanBundle.horizonGlbBytes);
+  assert.equal(horizonReport.issues.numErrors, 0);
+  assert.equal(horizonReport.issues.numWarnings, 0);
+  const hView = new DataView(
+    oceanBundle.horizonGlbBytes.buffer,
+    oceanBundle.horizonGlbBytes.byteOffset,
+    oceanBundle.horizonGlbBytes.byteLength,
+  );
+  const hDoc = JSON.parse(
+    Buffer.from(
+      oceanBundle.horizonGlbBytes.buffer,
+      oceanBundle.horizonGlbBytes.byteOffset + 20,
+      hView.getUint32(12, true),
+    ).toString('utf8'),
+  ) as {
+    meshes: { primitives: { attributes: { POSITION: number } }[] }[];
+    accessors: { max?: number[] }[];
+  };
+  assert.equal(hDoc.meshes[0]!.primitives.length, 1);
+  assert.ok(
+    (hDoc.accessors[hDoc.meshes[0]!.primitives[0]!.attributes.POSITION]!.max?.[1] ?? -99) >= 0,
+  );
+
+  const wideTop = renderWorldTopMapPng(archProd, 320, 200);
+  const pngDv = new DataView(wideTop.buffer, wideTop.byteOffset, wideTop.byteLength);
+  assert.equal(pngDv.getUint32(16, false), 320);
+  assert.equal(pngDv.getUint32(20, false), 200);
 
   const qaTarget = QA_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-qa-'));
   try {

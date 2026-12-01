@@ -1,5 +1,5 @@
 import type { WorldProduct, WorldScatterInstance } from '../../../compiler/world/contract';
-import { computeWorldBaseStep, sampleGridBilinear } from '../../../compiler/world/noise';
+import { computeWorldBaseStep } from '../../../compiler/world/noise';
 import { stringifyCompactDeterministicJson } from '../../json';
 import { GltfBinaryWriter } from './binary';
 import type { GltfDocument, GltfExtensionName, GltfMaterial, GltfMesh, GltfNode } from './contract';
@@ -7,29 +7,20 @@ import { buildGlb } from './glb';
 import { compileGltfPrimitive } from './primitive';
 import { buildLodDocumentMetadata, DEFAULT_LOD_HYSTERESIS } from './lodEmit';
 import {
+  WORLD_LOD_DISTANCES,
+  collectChunkMeta,
+  encodeChunkHeightBin,
+  type WorldChunkMeta,
+} from './worldChunk';
+import {
   buildGreedyVoxelRegionMesh,
   encodeTerrainGrainPng,
+  mergeGreedyMeshBuffers,
   type GreedyMeshBuffers,
 } from './worldMesh';
 import { appendChunkScatterNodes, buildScatterMaterial, expandScatterBounds } from './worldScatter';
 
-export const WORLD_LOD_DISTANCES: readonly [number, number, number] = [0, 96, 240];
-
-export interface WorldChunkMeta {
-  readonly cx: number;
-  readonly cz: number;
-  readonly boundsMin: readonly [number, number, number];
-  readonly boundsMax: readonly [number, number, number];
-  readonly heightMin: number;
-  readonly heightMax: number;
-  readonly worldHeightMin: number;
-  readonly worldHeightMax: number;
-  readonly lodDistances: readonly [number, number, number];
-  readonly drawCallsLod0: number;
-  readonly scatterCount: number;
-  readonly settlements: readonly string[];
-  readonly bridgeCount: number;
-}
+export { WORLD_LOD_DISTANCES, type WorldChunkMeta };
 
 export interface WorldChunkArtifact {
   readonly cx: number;
@@ -80,35 +71,6 @@ const buildTerrainMaterials = (writer: GltfBinaryWriter, hasWater: boolean) => {
   return { imgIdx, materials };
 };
 
-const encodeChunkHeightBin = (
-  product: WorldProduct,
-  originX: number,
-  originZ: number,
-): { readonly bytes: Uint8Array; readonly min: number; readonly max: number } => {
-  const hf = product.heightfield;
-  const samples = hf.chunkQuads + 1;
-  const arr = new Uint16Array(samples * samples);
-  const span = Math.max(1e-3, hf.heightMax - hf.heightMin);
-  let min = Infinity;
-  let max = -Infinity;
-  for (let z = 0; z < samples; z += 1) {
-    const wz = originZ + (z / hf.chunkQuads) * hf.chunkSize;
-    for (let x = 0; x < samples; x += 1) {
-      const wx = originX + (x / hf.chunkQuads) * hf.chunkSize;
-      const h = sampleGridBilinear(hf.heights, hf.gridSize, hf.size, wx, wz);
-      min = Math.min(min, h);
-      max = Math.max(max, h);
-      arr[z * samples + x] = Math.round(
-        Math.max(0, Math.min(1, (h - hf.heightMin) / span)) * 65535,
-      );
-    }
-  }
-  const bytes = new Uint8Array(arr.byteLength);
-  const view = new DataView(bytes.buffer);
-  for (let i = 0; i < arr.length; i += 1) view.setUint16(i * 2, arr[i]!, true);
-  return { bytes, min, max };
-};
-
 const chunkScatterInstances = (
   product: WorldProduct,
   x0: number,
@@ -127,7 +89,10 @@ const pushChunkLodMesh = (
   writer: GltfBinaryWriter,
   meshes: GltfMesh[],
   name: string,
-  reg: { readonly terrain: GreedyMeshBuffers; readonly water: GreedyMeshBuffers | null },
+  reg: {
+    readonly terrain: GreedyMeshBuffers;
+    readonly water: GreedyMeshBuffers | null;
+  },
   waterMatIdx: number,
 ): number => {
   const prims = [
@@ -313,7 +278,12 @@ const buildSingleChunkGlb = (
   nodes[0]!.children = children;
   const doc = buildChunkGltfDoc(cx, cz, writer, nodes, meshes, imgIdx, materials, usesInstancing);
   const drawCallsLod0 = (lod0.water ? 2 : 1) + new Set(scatter.map((s) => s.asset)).size;
-  return { glbBytes: buildGlb(doc, writer.toUint8Array()), drawCallsLod0, boundsMin, boundsMax };
+  return {
+    glbBytes: buildGlb(doc, writer.toUint8Array()),
+    drawCallsLod0,
+    boundsMin,
+    boundsMax,
+  };
 };
 
 /** Builds a single 1-draw-call macro voxel horizon mesh (`world_horizon.glb`). */
@@ -328,16 +298,17 @@ export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
     stepM,
     4,
   );
+  const merged = mergeGreedyMeshBuffers(reg.terrain, reg.water);
   const writer = new GltfBinaryWriter(false);
   const prim = compileGltfPrimitive(
     writer,
-    reg.terrain.positions,
-    reg.terrain.normals,
-    reg.terrain.uvs,
+    merged.positions,
+    merged.normals,
+    merged.uvs,
     undefined,
     0,
-    reg.terrain.indices,
-    reg.terrain.colors,
+    merged.indices,
+    merged.colors,
   );
   const bin = writer.toUint8Array();
   const doc: GltfDocument = {
@@ -350,56 +321,13 @@ export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
     accessors: writer.state.accessors,
     meshes: [{ name: `${product.id}_horizon`, primitives: [prim] }],
     materials: [
-      { name: 'world_horizon', pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 0.94 } },
+      {
+        name: 'world_horizon',
+        pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 0.94 },
+      },
     ],
   };
   return buildGlb(doc, bin);
-};
-
-const collectChunkMeta = (
-  product: WorldProduct,
-  cx: number,
-  cz: number,
-  originX: number,
-  originZ: number,
-  boundsMin: readonly [number, number, number],
-  boundsMax: readonly [number, number, number],
-  hBin: { readonly min: number; readonly max: number },
-  drawCallsLod0: number,
-  scatterCount: number,
-): WorldChunkMeta => {
-  const hf = product.heightfield;
-  const settlements = product.settlements
-    .filter(
-      (s) =>
-        s.at[0] >= originX - s.radius &&
-        s.at[0] <= originX + hf.chunkSize + s.radius &&
-        s.at[1] >= originZ - s.radius &&
-        s.at[1] <= originZ + hf.chunkSize + s.radius,
-    )
-    .map((s) => s.name);
-  const bridgeCount = product.bridges.filter(
-    (b) =>
-      b.position[0] >= originX &&
-      b.position[0] < originX + hf.chunkSize &&
-      b.position[2] >= originZ &&
-      b.position[2] < originZ + hf.chunkSize,
-  ).length;
-  return {
-    cx,
-    cz,
-    boundsMin,
-    boundsMax,
-    heightMin: hBin.min,
-    heightMax: hBin.max,
-    worldHeightMin: hf.heightMin,
-    worldHeightMax: hf.heightMax,
-    lodDistances: WORLD_LOD_DISTANCES,
-    drawCallsLod0,
-    scatterCount,
-    settlements,
-    bridgeCount,
-  };
 };
 
 const buildChunkArtifact = (product: WorldProduct, cx: number, cz: number): WorldChunkArtifact => {
@@ -474,7 +402,11 @@ export const buildWorldGltfBundle = (product: WorldProduct): WorldGltfBundle => 
       actualMaxSlope: r.actualMaxSlope,
       pointCount: r.points.length,
     })),
-    rivers: product.rivers.map((r) => ({ id: r.id, width: r.width, pointCount: r.points.length })),
+    rivers: product.rivers.map((r) => ({
+      id: r.id,
+      width: r.width,
+      pointCount: r.points.length,
+    })),
     lakes: product.lakes,
     bridges: product.bridges,
     horizonFile: 'world_horizon.glb',

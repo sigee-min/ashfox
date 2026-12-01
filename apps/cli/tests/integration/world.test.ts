@@ -48,6 +48,11 @@ world greenvale {
     width = 320;
     height = 200;
   }
+  preview top_wide {
+    camera = top;
+    width = 320;
+    height = 200;
+  }
   region valley {
     landform = alpine_valley;
     at = (0, 0);
@@ -104,15 +109,22 @@ const runTests = (): void => {
     assert.equal(checkRes.result.audit.passed, true);
 
     const topPng = path.join(temp, 'top.png');
+    const wideTopPng = path.join(temp, 'top-wide.png');
     const perspPng = path.join(temp, 'persp.png');
     const rearPng = path.join(temp, 'rear.png');
     const r1 = runCli('render', worldPath, '--output', topPng);
+    const r1w = runCli('render', worldPath, '--view', 'top_wide', '--output', wideTopPng);
     const r2 = runCli('render', worldPath, '--view', 'perspective', '--output', perspPng);
     const r3 = runCli('render', worldPath, '--view', 'rear', '--output', rearPng);
     assert.equal(r1.status, 0, r1.stdout + r1.stderr);
+    assert.equal(r1w.status, 0, r1w.stdout + r1w.stderr);
     assert.equal(r2.status, 0, r2.stdout + r2.stderr);
     assert.equal(r3.status, 0, r3.stdout + r3.stderr);
     assert.ok(isPngBytes(fs.readFileSync(topPng)));
+    const wideTopBytes = fs.readFileSync(wideTopPng);
+    assert.ok(isPngBytes(wideTopBytes));
+    assert.equal(wideTopBytes.readUInt32BE(16), 320);
+    assert.equal(wideTopBytes.readUInt32BE(20), 200);
     const perspBytes = fs.readFileSync(perspPng);
     const rearBytes = fs.readFileSync(rearPng);
     assert.ok(isPngBytes(perspBytes));

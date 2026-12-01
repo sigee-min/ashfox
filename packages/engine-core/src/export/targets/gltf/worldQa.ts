@@ -125,7 +125,8 @@ const drawLine = (
 
 const drawPolyline = (
   rgba: Uint8Array,
-  sizePx: number,
+  width: number,
+  height: number,
   points: readonly (readonly [number, number, number])[],
   toPx: (wx: number, wz: number) => [number, number],
   rgb: readonly [number, number, number],
@@ -134,7 +135,7 @@ const drawPolyline = (
   for (let i = 1; i < points.length; i += 1) {
     const [x0, y0] = toPx(points[i - 1]![0], points[i - 1]![2]);
     const [x1, y1] = toPx(points[i]![0], points[i]![2]);
-    drawLine(rgba, sizePx, sizePx, x0, y0, x1, y1, rgb, radius);
+    drawLine(rgba, width, height, x0, y0, x1, y1, rgb, radius);
   }
 };
 
@@ -164,57 +165,70 @@ const shadeTopDownPixel = (
   return [rgb[0] * light * contour, rgb[1] * light * contour, rgb[2] * light * contour];
 };
 
-const drawMapOverlays = (product: WorldProduct, rgba: Uint8Array, sizePx: number): void => {
+const drawMapOverlays = (
+  product: WorldProduct,
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+): void => {
   const hf = product.heightfield;
+  const span = Math.min(width, height);
+  const ox = (width - span) * 0.5;
+  const oy = (height - span) * 0.5;
   const toPx = (wx: number, wz: number): [number, number] => [
-    Math.round(((wx + hf.size * 0.5) / hf.size) * (sizePx - 1)),
-    Math.round(((wz + hf.size * 0.5) / hf.size) * (sizePx - 1)),
+    Math.round(ox + ((wx + hf.size * 0.5) / hf.size) * (span - 1)),
+    Math.round(oy + ((wz + hf.size * 0.5) / hf.size) * (span - 1)),
   ];
-  for (const r of product.rivers) drawPolyline(rgba, sizePx, r.points, toPx, [54, 146, 224], 1.2);
+  for (const r of product.rivers)
+    drawPolyline(rgba, width, height, r.points, toPx, [54, 146, 224], 1.2);
   for (const road of product.roads) {
     const col: readonly [number, number, number] =
       road.kind === 'road' ? [228, 206, 160] : [196, 168, 120];
-    drawPolyline(rgba, sizePx, road.points, toPx, col, road.kind === 'road' ? 1.5 : 1);
+    drawPolyline(rgba, width, height, road.points, toPx, col, road.kind === 'road' ? 1.5 : 1);
   }
   for (const inst of product.scatters) {
     const [sx, sy] = toPx(inst.position[0], inst.position[2]);
-    drawDisc(rgba, sizePx, sizePx, sx, sy, 1.1, [24, 72, 28]);
+    drawDisc(rgba, width, height, sx, sy, 1.1, [24, 72, 28]);
   }
   for (const s of product.settlements) {
     const [sx, sy] = toPx(s.at[0], s.at[1]);
-    drawRing(
-      rgba,
-      sizePx,
-      sizePx,
-      sx,
-      sy,
-      Math.max(4, (s.radius / hf.size) * sizePx),
-      [250, 210, 92],
-    );
+    drawRing(rgba, width, height, sx, sy, Math.max(4, (s.radius / hf.size) * span), [250, 210, 92]);
     for (const p of s.placements) {
       const [px, py] = toPx(p.position[0], p.position[2]);
-      drawDisc(rgba, sizePx, sizePx, px, py, 2.2, [232, 92, 68]);
+      drawDisc(rgba, width, height, px, py, 2.2, [232, 92, 68]);
     }
   }
   for (const b of product.bridges) {
     const [bx, by] = toPx(b.position[0], b.position[2]);
-    drawDisc(rgba, sizePx, sizePx, bx, by, 3, [255, 72, 72]);
+    drawDisc(rgba, width, height, bx, by, 3, [255, 72, 72]);
   }
 };
 
 /** Renders a top-down hypsometric biome + river + road + settlement + scatter QA map PNG. */
-export const renderWorldTopMapPng = (product: WorldProduct, sizePx = 512): Uint8Array => {
+export const renderWorldTopMapPng = (
+  product: WorldProduct,
+  widthPx = 512,
+  heightPx = widthPx,
+): Uint8Array => {
+  const w = Math.max(16, Math.round(widthPx));
+  const h = Math.max(16, Math.round(heightPx));
   const hf = product.heightfield;
-  const rgba = new Uint8Array(sizePx * sizePx * 4);
-  for (let py = 0; py < sizePx; py += 1) {
-    const wz = (py / (sizePx - 1) - 0.5) * hf.size;
-    for (let px = 0; px < sizePx; px += 1) {
-      const [r, g, b] = shadeTopDownPixel(product, (px / (sizePx - 1) - 0.5) * hf.size, wz);
-      setPixel(rgba, sizePx, sizePx, px, py, r, g, b);
+  const span = Math.min(w, h);
+  const ox = (w - span) * 0.5;
+  const oy = (h - span) * 0.5;
+  const half = hf.size * 0.5;
+  const rgba = new Uint8Array(w * h * 4);
+  for (let py = 0; py < h; py += 1) {
+    const wz = ((py - oy) / (span - 1) - 0.5) * hf.size;
+    for (let px = 0; px < w; px += 1) {
+      const wx = ((px - ox) / (span - 1) - 0.5) * hf.size;
+      const inBounds = Math.abs(wx) <= half && Math.abs(wz) <= half;
+      const [r, g, b] = inBounds ? shadeTopDownPixel(product, wx, wz) : [14, 18, 24];
+      setPixel(rgba, w, h, px, py, r, g, b);
     }
   }
-  drawMapOverlays(product, rgba, sizePx);
-  return encodeCanonicalPng(createCanonicalTextureRaster(sizePx, sizePx, rgba));
+  drawMapOverlays(product, rgba, w, h);
+  return encodeCanonicalPng(createCanonicalTextureRaster(w, h, rgba));
 };
 
 interface PerspectiveCam {
