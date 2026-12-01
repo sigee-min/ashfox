@@ -415,18 +415,13 @@ world deep_sea {
   const horizonReport = await validator.validateBytes(oceanBundle.horizonGlbBytes);
   assert.equal(horizonReport.issues.numErrors, 0);
   assert.equal(horizonReport.issues.numWarnings, 0);
-  const hView = new DataView(
-    oceanBundle.horizonGlbBytes.buffer,
-    oceanBundle.horizonGlbBytes.byteOffset,
-    oceanBundle.horizonGlbBytes.byteLength,
-  );
-  const hDoc = JSON.parse(
-    Buffer.from(
-      oceanBundle.horizonGlbBytes.buffer,
-      oceanBundle.horizonGlbBytes.byteOffset + 20,
-      hView.getUint32(12, true),
-    ).toString('utf8'),
-  ) as {
+  const parseGlbJson = (glb: Uint8Array) => {
+    const dv = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
+    return JSON.parse(
+      Buffer.from(glb.buffer, glb.byteOffset + 20, dv.getUint32(12, true)).toString('utf8'),
+    );
+  };
+  const hDoc = parseGlbJson(oceanBundle.horizonGlbBytes) as {
     meshes: { primitives: { attributes: { POSITION: number } }[] }[];
     accessors: { max?: number[] }[];
   };
@@ -454,6 +449,20 @@ world tall_peak {
   assert.notEqual(
     sha256(renderWorldPerspectivePng(defaultFogWorld, 160, 100, { zoom: 0.1 })),
     sha256(renderWorldPerspectivePng(tallPeakWorld, 160, 100, { zoom: 0.1 })),
+  );
+
+  // Verify alternative LOD1/LOD2 chunk nodes live in MSFT_lod.ids rather than active root children
+  const c0Doc = parseGlbJson(oceanBundle.chunks[0]!.glbBytes) as {
+    nodes: { name: string; children?: number[]; extensions?: { MSFT_lod?: { ids: number[] } } }[];
+  };
+  const rootChildNames = (c0Doc.nodes[0]!.children ?? []).map((idx) => c0Doc.nodes[idx]!.name);
+  assert.ok(rootChildNames.includes('c_0_0_LOD0'));
+  assert.equal(rootChildNames.includes('c_0_0_LOD1'), false);
+  assert.equal(rootChildNames.includes('c_0_0_LOD2'), false);
+  const lod0Node = c0Doc.nodes.find((n) => n.name === 'c_0_0_LOD0')!;
+  assert.deepEqual(
+    (lod0Node.extensions?.MSFT_lod?.ids ?? []).map((idx) => c0Doc.nodes[idx]!.name),
+    ['c_0_0_LOD1', 'c_0_0_LOD2'],
   );
 
   const qaTarget = QA_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-qa-'));

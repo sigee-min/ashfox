@@ -231,7 +231,7 @@ const attachChunkLodHierarchy = (
       ),
     },
   };
-  return [lod0Node, lod1Node, lod2Node];
+  return [lod0Node];
 };
 
 const buildSingleChunkGlb = (
