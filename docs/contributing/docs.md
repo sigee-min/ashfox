@@ -28,9 +28,8 @@ The site consumes generated assets and does not import engine or renderer packag
 Run the site browser test for desktop, mobile, reduced motion and load-failure
 fallback behavior. Public controls use user-facing actions rather than variant IDs.
 
-Landing entrance and selection transitions live in `apps/site/src/motion.js`.
-Content remains visible without animation. Reduced motion cancels active transitions;
-scroll reveals run once and the sound pulse follows actual playback state.
+Landing ambient canvas rendering and interactive preview wiring live in `apps/site/src/hero-canvas.js` and `apps/site/src/landing.js`.
+Content remains visible without animation, and reduced motion skips decorative motion.
 
 ## README item and sound media
 
