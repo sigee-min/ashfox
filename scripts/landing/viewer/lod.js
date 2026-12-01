@@ -12,7 +12,7 @@ const isObjectVisible = (obj) => {
   return true;
 };
 
-export const measureVisibleGeometry = (root) => {
+const measureVisibleGeometry = (root) => {
   if (!root) return { triangles: 0, vertices: 0 };
   let triangles = 0;
   let vertices = 0;

@@ -200,7 +200,7 @@ const shouldIgnoreFilename = (filename: string | null): boolean => {
   return normalized.split('/').some((seg) => IGNORED_DIRS.has(seg));
 };
 
-export interface DevSession {
+interface DevSession {
   readonly url: string;
   readonly port: number;
   readonly close: () => Promise<void>;

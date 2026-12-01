@@ -76,11 +76,10 @@ const failCheck = (
   summary: string,
   targets: readonly string[],
   fix: string,
-  blocking = true,
 ): CraftFloorCheck => ({
   id,
   passed: false,
-  blocking,
+  blocking: true,
   lostPoints,
   summary,
   targets: targets.slice(0, 6),

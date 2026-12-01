@@ -90,7 +90,3 @@ export const loadGlbFromCache = async (src, { onProgress, signal } = {}) => {
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   return sharedLoader.parseAsync(buffer.slice(0), resolveResourcePath(src));
 };
-
-export const clearGlbCache = () => {
-  bufferCache.clear();
-};

@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { BuildFailure } from '@ashfox/asset-build';
 import { startDevSession } from './watch';
 
-export interface DevCliOptions {
+interface DevCliOptions {
   readonly input: string;
   readonly port: number;
   readonly open: boolean;
@@ -10,7 +10,7 @@ export interface DevCliOptions {
 
 const DEFAULT_PORT = 4173;
 
-export const parseDevArgs = (args: readonly string[]): DevCliOptions => {
+const parseDevArgs = (args: readonly string[]): DevCliOptions => {
   let port = DEFAULT_PORT;
   let open = true;
   const positionals: string[] = [];

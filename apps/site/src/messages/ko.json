@@ -1,5 +1,4 @@
 {
-  "exploreGriffin": "라이브 3D 에셋 보기",
   "heroTitle": "Assets as Code.",
   "heroSubtitle": "결정론적 소스 문법으로 3D 모델, 건축물, VFX, 2D 스프라이트, 스테레오 오디오를 컴파일합니다.",
   "heroAlt": "ashfox 소스로 컴파일된 수호자 그리핀 3D 모델",
@@ -65,7 +64,6 @@
   "loadingSource": "소스를 불러오는 중...",
   "fullSource": "전체 소스 보기",
   "exploreSource": "소스 살펴보기",
-  "downloadGlb": "GLB 다운로드",
   "watchReplay": "조립 과정 보기",
   "copyInstruction": "프롬프트 복사",
   "copied": "복사됨",
@@ -115,7 +113,6 @@
   "docsSearchPlaceholder": "가이드, 명령어, DSL 문법 검색...",
   "copy": "복사",
   "finaleShortTitle": "결정론적 에셋 빌드를 시작하세요.",
-  "dragCue": "드래그해서 360° 둘러보기",
   "diffStageTitle": "소스와 컴파일 결과 실시간 확인",
   "diffTabModel": "모델",
   "diffTabStructure": "건축물",

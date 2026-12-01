@@ -293,9 +293,7 @@ if (require.main === module) main();
 
 module.exports = {
   inspectUnusedExports,
-  moduleExportNames,
   packageExportEntries,
-  parseTsPrune,
   publicExportGraph,
   unreachableModules,
 };

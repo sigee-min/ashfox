@@ -10,7 +10,7 @@ export interface LibraryModuleSummary {
   readonly params: readonly string[];
 }
 
-export interface LibrarySearchMatchSummary extends LibraryModuleSummary {
+interface LibrarySearchMatchSummary extends LibraryModuleSummary {
   readonly namespace: string;
   readonly score: number;
   readonly matchedExports: readonly string[];

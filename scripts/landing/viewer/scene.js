@@ -1,7 +1,5 @@
 import * as THREE from 'three';
 
-export const BACKDROP_PRESETS = Object.freeze(['obsidian', 'slate', 'light']);
-
 const BACKDROP_CONFIG = Object.freeze({
   obsidian: { background: null, fogColor: null, gridMain: 0x3b4352, gridSub: 0x252b36 },
   slate: { background: '#1e2531', fogColor: '#1e2531', gridMain: 0x4c586b, gridSub: 0x2f3847 },

@@ -1,3 +1,5 @@
+import { nextPow2 } from '@ashfox/internal-contracts';
+
 export interface WeldMeshInput {
   readonly positions: ArrayLike<number>;
   readonly normals: ArrayLike<number>;
@@ -211,19 +213,13 @@ const verticesEqual = (
   return tangentAndSkinEqual(input, layout, a, b, invEps);
 };
 
-const nextPow2 = (minSize: number): number => {
-  let cap = 16;
-  while (cap < minSize) cap *= 2;
-  return cap;
-};
-
 const deduplicateVertices = (
   input: WeldMeshInput,
   layout: AttributeLayout,
   invEps: number,
 ): Uint32Array => {
   const n = layout.vertexCount;
-  const bucketCount = nextPow2(n * 2);
+  const bucketCount = nextPow2(n * 2, 16);
   const mask = bucketCount - 1;
   const buckets = new Int32Array(bucketCount).fill(-1);
   const next = new Int32Array(n).fill(-1);

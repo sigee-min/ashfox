@@ -1,5 +1,4 @@
 {
-  "exploreGriffin": "Inspect live 3D asset",
   "heroTitle": "Assets as Code.",
   "heroSubtitle": "Compile 3D models, structures, VFX, sprites, and stereo audio from code.",
   "heroAlt": "Griffin guardian 3D model compiled from ashfox source",
@@ -65,7 +64,6 @@
   "loadingSource": "Loading source...",
   "fullSource": "Read full source",
   "exploreSource": "Explore source",
-  "downloadGlb": "Download GLB",
   "watchReplay": "Watch build replay",
   "copyInstruction": "Copy prompt",
   "copied": "Copied",
@@ -115,7 +113,6 @@
   "docsSearchPlaceholder": "Search guides, commands, or DSL syntax...",
   "copy": "Copy",
   "finaleShortTitle": "Build deterministic assets.",
-  "dragCue": "Drag to orbit 360°",
   "diffStageTitle": "Live source and compiled output",
   "diffTabModel": "Models",
   "diffTabStructure": "Structures",

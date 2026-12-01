@@ -19,7 +19,7 @@ import {
 } from '@ashfox/engine-core';
 import type { Prepared, SourceInput } from './contract';
 
-export const resolveInputFile = (file: string): string => {
+const resolveInputFile = (file: string): string => {
   const requested = path.resolve(file);
   return path.join(fs.realpathSync(path.dirname(requested)), path.basename(requested));
 };

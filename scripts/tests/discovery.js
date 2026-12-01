@@ -69,7 +69,6 @@ const selectTests = (tests, options = {}) => {
 const requireTests = (tests) => tests.map((test) => require(test));
 
 module.exports = {
-  compareCodeUnits,
   discoverTests,
   parseShardSpec,
   requireTests,
