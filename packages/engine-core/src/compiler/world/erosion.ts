@@ -96,6 +96,11 @@ const stepSingleDroplet = (
   }
 };
 
+const strataTalusAt = (baseTalus: number, h: number): number => {
+  const wave = 0.5 + 0.5 * (Math.sin(h * 0.34) * 0.65 + Math.cos(h * 0.14) * 0.35);
+  return baseTalus * (0.72 + 0.62 * wave);
+};
+
 const runThermalPass = (
   heights: Float32Array,
   gridSize: number,
@@ -113,6 +118,7 @@ const runThermalPass = (
     for (let x = 1; x < gridSize - 1; x += 1) {
       const idx = z * gridSize + x;
       const h = heights[idx]!;
+      const localTalus = strataTalusAt(talus, h);
       let maxDiff = 0;
       let targetIdx = -1;
       for (const [dx, dz] of dirs) {
@@ -123,14 +129,78 @@ const runThermalPass = (
           targetIdx = nIdx;
         }
       }
-      if (targetIdx >= 0 && maxDiff > talus) {
-        const move = (maxDiff - talus) * 0.35 * rate;
+      if (targetIdx >= 0 && maxDiff > localTalus) {
+        const move = (maxDiff - localTalus) * 0.35 * rate;
         delta[idx]! -= move;
         delta[targetIdx]! += move;
       }
     }
   }
   for (let i = 0; i < heights.length; i += 1) heights[i]! += delta[i]!;
+};
+
+const HBAO_DIRS = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+  [1, 1],
+  [-1, 1],
+  [1, -1],
+  [-1, -1],
+] as const;
+
+const rayHorizonOcc = (
+  heights: Float32Array,
+  gridSize: number,
+  cellSize: number,
+  x: number,
+  z: number,
+  dx: number,
+  dz: number,
+  steps: number,
+): number => {
+  const h0 = heights[z * gridSize + x]!;
+  const dirScale = dx !== 0 && dz !== 0 ? cellSize * Math.SQRT2 : cellSize;
+  let maxTan = 0;
+  for (let s = 1; s <= steps; s += 1) {
+    const nx = Math.max(0, Math.min(gridSize - 1, x + dx * s));
+    const nz = Math.max(0, Math.min(gridSize - 1, z + dz * s));
+    const slope = (heights[nz * gridSize + nx]! - h0) / (s * dirScale);
+    if (slope > maxTan) maxTan = slope;
+  }
+  return Math.atan(maxTan) / (Math.PI * 0.5);
+};
+
+const cellHorizonSky = (
+  heights: Float32Array,
+  gridSize: number,
+  cellSize: number,
+  x: number,
+  z: number,
+  steps: number,
+): number => {
+  let occSum = 0;
+  for (const [dx, dz] of HBAO_DIRS) {
+    occSum += rayHorizonOcc(heights, gridSize, cellSize, x, z, dx, dz, steps);
+  }
+  return Math.max(0.25, Math.min(1, 1 - (occSum / HBAO_DIRS.length) * 0.85));
+};
+
+/** Computes 8-direction baked heightfield horizon sky-visibility (`[0.25..1.0]`). */
+export const computeHorizonSkylight = (
+  heights: Float32Array,
+  gridSize: number,
+  cellSize: number,
+): Float32Array => {
+  const sky = new Float32Array(heights.length);
+  const steps = Math.max(4, Math.min(10, Math.round(16 / Math.max(1, cellSize))));
+  for (let z = 0; z < gridSize; z += 1) {
+    for (let x = 0; x < gridSize; x += 1) {
+      sky[z * gridSize + x] = cellHorizonSky(heights, gridSize, cellSize, x, z, steps);
+    }
+  }
+  return sky;
 };
 
 const clampErosionSpikes = (heights: Float32Array, gridSize: number, cellSize: number): void => {

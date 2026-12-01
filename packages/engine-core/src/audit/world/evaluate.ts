@@ -1,11 +1,21 @@
 import { gradeForAudit, round2, type AuditQualityGrade } from '@ashfox/internal-contracts';
-import type { WorldCompiledPlacement, WorldProduct } from '../../compiler/world/contract';
+import {
+  WORLD_BIOME_IDS,
+  type WorldCompiledPlacement,
+  type WorldProduct,
+} from '../../compiler/world/contract';
 import { measureRoadTerrainSlope, sampleGridBilinear } from '../../compiler/world/noise';
 import type { WorldGltfBundle } from '../../export/targets/gltf/worldGltf';
 import type { WorldScatterSpec } from '../../project/world/contract';
 
 export type WorldAuditGateId =
-  'pad_clearance' | 'road_slope' | 'scatter_avoidance' | 'height_integrity' | 'chunk_draw_budget';
+  | 'pad_clearance'
+  | 'road_slope'
+  | 'scatter_avoidance'
+  | 'height_integrity'
+  | 'chunk_draw_budget'
+  | 'relief_contrast'
+  | 'slope_material_contrast';
 
 export interface WorldAuditGateResult {
   readonly id: WorldAuditGateId;
@@ -15,7 +25,7 @@ export interface WorldAuditGateResult {
 }
 
 export interface WorldAuditReport {
-  readonly schemaVersion: 1;
+  readonly schemaVersion: 2;
   readonly worldId: string;
   readonly passed: boolean;
   readonly score: number;
@@ -29,6 +39,8 @@ export interface WorldAuditReport {
     readonly spikeCount: number;
     readonly maxChunkDrawCalls: number;
     readonly horizonDrawCalls: number;
+    readonly reliefRangeM: number;
+    readonly unbridgedCrossings: number;
   };
 }
 
@@ -116,8 +128,8 @@ const isScatterViolation = (
   product: WorldProduct,
 ): boolean => {
   if (rule.avoid.includes('settlements')) {
-    const hit = product.settlements.some((s) => Math.hypot(x - s.at[0], z - s.at[1]) <= s.safeZone);
-    if (hit) return true;
+    if (product.settlements.some((s) => Math.hypot(x - s.at[0], z - s.at[1]) <= s.safeZone))
+      return true;
   }
   if (!rule.avoid.includes('water')) return false;
   const hf = product.heightfield;
@@ -159,8 +171,7 @@ const checkScatterAvoidance = (product: WorldProduct) => {
 
 const checkHeightIntegrity = (product: WorldProduct) => {
   const hf = product.heightfield;
-  let nonFinite = 0;
-  let spikes = 0;
+  let [nonFinite, spikes] = [0, 0];
   const spikeThreshold = Math.max(45, hf.cellSize * 12);
   for (let z = 1; z < hf.gridSize - 1; z += 1) {
     for (let x = 1; x < hf.gridSize - 1; x += 1) {
@@ -229,7 +240,58 @@ const checkChunkDrawBudget = (bundle: WorldGltfBundle | undefined) => {
   };
 };
 
-/** Evaluates compiled world geometry, settlements, roads, scatter avoidance, and chunk draw budgets. */
+const checkReliefContrast = (product: WorldProduct) => {
+  const hf = product.heightfield;
+  const range = round2(hf.heightMax - hf.seaLevel);
+  let [landCells, gentleCells, steepCells] = [0, 0, 0];
+  for (let i = 0; i < hf.heights.length; i += 1) {
+    if (hf.heights[i]! <= hf.seaLevel) continue;
+    landCells += 1;
+    const ny = hf.normals[i * 3 + 1]!;
+    if (ny >= 0.7) gentleCells += 1;
+    else steepCells += 1;
+  }
+  const gentleRatio = landCells > 0 ? gentleCells / landCells : 0;
+  const steepRatio = landCells > 0 ? steepCells / landCells : 0;
+  const minRange = Math.min(20, hf.size * 0.12);
+  const gentleMin = hf.size <= 128 ? 0.01 : 0.04;
+  const passed =
+    range >= minRange && gentleRatio >= gentleMin && (steepRatio >= 0.02 || range >= 25);
+  return {
+    range,
+    gate: {
+      id: 'relief_contrast' as const,
+      passed,
+      message: passed
+        ? `Relief contrast balanced (${range}m peak, ${Math.round(gentleRatio * 100)}% gentle / ${Math.round(steepRatio * 100)}% steep).`
+        : `Insufficient relief or silhouette contrast (${range}m peak).`,
+      targets: passed ? [] : ['terrain'],
+    },
+  };
+};
+
+const checkSlopeMaterialContrast = (product: WorldProduct) => {
+  const hf = product.heightfield;
+  let [rockCount, capCount] = [0, 0];
+  for (let i = 0; i < hf.biomes.length; i += 1) {
+    if (hf.heights[i]! <= hf.seaLevel) continue;
+    const b = WORLD_BIOME_IDS[hf.biomes[i]!];
+    const ny = hf.normals[i * 3 + 1]!;
+    if ((b === 'alpine_rock' || b === 'volcanic_basalt') && ny < 0.85) rockCount += 1;
+    else if (ny >= 0.72) capCount += 1;
+  }
+  const passed = capCount > 0 && (rockCount > 0 || hf.heightMax - hf.seaLevel < 30);
+  return {
+    id: 'slope_material_contrast' as const,
+    passed,
+    message: passed
+      ? `Slope-driven material contrast verified (${capCount} cap cells vs ${rockCount} cliff strata cells).`
+      : 'Terrain lacks cap vs rock cliff material separation.',
+    targets: passed ? [] : ['splatmap'],
+  };
+};
+
+/** Evaluates compiled world geometry, visual craft contrast, settlements, roads, scatter avoidance, and chunk draw budgets. */
 export const evaluateWorldAudit = (
   product: WorldProduct,
   bundle?: WorldGltfBundle,
@@ -239,12 +301,22 @@ export const evaluateWorldAudit = (
   const scatter = checkScatterAvoidance(product);
   const integrity = checkHeightIntegrity(product);
   const budget = checkChunkDrawBudget(bundle);
-  const hardGates = [pad.gate, road.gate, scatter.gate, integrity.gate, budget.gate];
+  const relief = checkReliefContrast(product);
+  const matContrast = checkSlopeMaterialContrast(product);
+  const hardGates = [
+    pad.gate,
+    road.gate,
+    scatter.gate,
+    integrity.gate,
+    budget.gate,
+    relief.gate,
+    matContrast,
+  ];
   const passedCount = hardGates.filter((g) => g.passed).length;
   const score = Math.round((passedCount / hardGates.length) * 100);
   const passed = hardGates.every((g) => g.passed);
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     worldId: product.id,
     passed,
     score,
@@ -258,6 +330,8 @@ export const evaluateWorldAudit = (
       spikeCount: integrity.spikes,
       maxChunkDrawCalls: budget.maxChunkDrawCalls,
       horizonDrawCalls: budget.horizonDrawCalls,
+      reliefRangeM: relief.range,
+      unbridgedCrossings: product.crossings.filter((c) => !c.bridged).length,
     },
   };
 };

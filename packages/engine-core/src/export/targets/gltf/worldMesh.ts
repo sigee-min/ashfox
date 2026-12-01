@@ -1,65 +1,24 @@
+import type { WorldCompiledCave, WorldProduct } from '../../../compiler/world/contract';
+import { GltfBinaryWriter } from './binary';
+import type { GltfDocument } from './contract';
+import { buildGlb } from './glb';
+import { compileGltfPrimitive } from './primitive';
+import { atlasTileColorAtUv, atlasTileUvRect, type TerrainAtlasTile } from './worldAtlas';
 import {
-  WORLD_BIOME_IDS,
-  type WorldBiomeId,
-  type WorldProduct,
-} from '../../../compiler/world/contract';
-import { sampleGridBilinear } from '../../../compiler/world/noise';
+  emitCaveInteriorQuads,
+  emitExplicitBridgeGeometry,
+  emitRiserSpan,
+  sampleVoxelColumn,
+} from './worldFeatures';
 import {
   emitWaterSurface,
-  encodeTerrainGrainPng,
   mergeGreedyMeshBuffers,
   pushGreedyQuad as pushQuad,
   type GreedyMeshBuffers,
   type VoxelColumnSample as ColumnSample,
 } from './worldWater';
 
-export { encodeTerrainGrainPng, mergeGreedyMeshBuffers, type GreedyMeshBuffers };
-
-const BIOME_COLORS: Readonly<Record<WorldBiomeId, readonly [number, number, number]>> = {
-  ocean_floor: [0.22, 0.34, 0.42],
-  beach_sand: [0.85, 0.78, 0.58],
-  temperate_grass: [0.36, 0.58, 0.28],
-  temperate_forest: [0.25, 0.46, 0.22],
-  alpine_rock: [0.46, 0.48, 0.51],
-  snow_peak: [0.92, 0.95, 0.98],
-  tundra: [0.54, 0.58, 0.46],
-  desert_sand: [0.86, 0.71, 0.45],
-  savanna: [0.68, 0.62, 0.32],
-  tropical_rainforest: [0.18, 0.44, 0.19],
-  volcanic_basalt: [0.23, 0.22, 0.24],
-  riverbed: [0.34, 0.39, 0.38],
-};
-
-const ROAD_SURFACE_RGB: readonly (readonly [number, number, number])[] = [
-  [0.52, 0.5, 0.47], // cobble
-  [0.46, 0.34, 0.23], // dirt
-  [0.56, 0.57, 0.59], // stone
-  [0.6, 0.58, 0.53], // gravel
-  [0.82, 0.72, 0.48], // sand
-];
-const CLIFF_BASALT_RGB: readonly [number, number, number] = [0.26, 0.25, 0.28];
-
-const sampleNearestIdx = (product: WorldProduct, wx: number, wz: number): number => {
-  const hf = product.heightfield;
-  const half = hf.size * 0.5;
-  const gx = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wx + half) / hf.cellSize)));
-  const gz = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wz + half) / hf.cellSize)));
-  return gz * hf.gridSize + gx;
-};
-
-const sampleColumn = (product: WorldProduct, wx: number, wz: number): ColumnSample => {
-  const hf = product.heightfield;
-  const idx = sampleNearestIdx(product, wx, wz);
-  const h = Math.round(sampleGridBilinear(hf.heights, hf.gridSize, hf.size, wx, wz));
-  const road = hf.roadMask[idx]!;
-  const biome = WORLD_BIOME_IDS[hf.biomes[idx]!] ?? 'temperate_grass';
-  const roadRgb = ROAD_SURFACE_RGB[hf.roadSurface[idx]!] ?? ROAD_SURFACE_RGB[0]!;
-  const rgb: readonly [number, number, number] = road > 0.45 ? roadRgb : BIOME_COLORS[biome];
-  const waterRaw = hf.waterLevel[idx]!;
-  const waterTop = waterRaw > h + 0.05 ? waterRaw : -1e6;
-  const key = `${h}:${Math.round(rgb[0] * 16)}_${Math.round(rgb[1] * 16)}_${Math.round(rgb[2] * 16)}`;
-  return { h, rgb, key, waterTop };
-};
+export { mergeGreedyMeshBuffers, type GreedyMeshBuffers };
 
 const columnAoAtCorner = (
   cols: readonly number[],
@@ -76,7 +35,7 @@ const columnAoAtCorner = (
       if (nx >= 0 && nz >= 0 && nx < stride && nz < stride && cols[nz * stride + nx]! > h) occ += 1;
     }
   }
-  return 1 - occ * 0.11;
+  return 1 - occ * 0.12;
 };
 
 const cornerAoTuple = (
@@ -121,19 +80,6 @@ const canExtendGreedyRect = (
   return true;
 };
 
-const markVisitedRect = (
-  visited: Uint8Array,
-  n: number,
-  x: number,
-  z: number,
-  w: number,
-  d: number,
-): void => {
-  for (let dz = 0; dz < d; dz += 1) {
-    for (let dx = 0; dx < w; dx += 1) visited[(z + dz) * n + (x + dx)] = 1;
-  }
-};
-
 const emitGreedyTopQuad = (
   cols: readonly ColumnSample[],
   heights: readonly number[],
@@ -150,10 +96,12 @@ const emitGreedyTopQuad = (
   const w = measureGreedyRow(cols, visited, n, x, z, c.key);
   let d = 1;
   while (z + d < n && canExtendGreedyRect(cols, visited, n, x, z + d, w, c.key)) d += 1;
-  markVisitedRect(visited, n, x, z, w, d);
+  for (let dz = 0; dz < d; dz += 1) {
+    for (let dx = 0; dx < w; dx += 1) visited[(z + dz) * n + (x + dx)] = 1;
+  }
   const [x0, x1] = [originX + x * stepM, originX + (x + w) * stepM];
   const [z0, z1] = [originZ + z * stepM, originZ + (z + d) * stepM];
-  const [uMax, vMax] = [Math.min(1, w * 0.25), Math.min(1, d * 0.25)];
+  const [u0, v0, u1, v1] = atlasTileUvRect(c.tile);
   pushQuad(
     buf,
     [
@@ -164,10 +112,10 @@ const emitGreedyTopQuad = (
     ],
     [0, 1, 0],
     [
-      [0, 0],
-      [0, vMax],
-      [uMax, vMax],
-      [uMax, 0],
+      [u0, v0],
+      [u0, v1],
+      [u1, v1],
+      [u1, v0],
     ],
     cornerAoTuple(heights, n, x, z, c.h),
     c.rgb,
@@ -190,60 +138,6 @@ const greedyTopFaces = (
         emitGreedyTopQuad(cols, heights, visited, n, x, z, originX, originZ, stepM, buf);
     }
   }
-};
-
-const emitRiserSpan = (
-  buf: GreedyMeshBuffers,
-  axis: 'x' | 'z',
-  sign: 1 | -1,
-  fixedCoord: number,
-  startCoord: number,
-  spanLen: number,
-  yBot: number,
-  yTop: number,
-  rgb: readonly [number, number, number],
-): void => {
-  const drop = yTop - yBot;
-  const strata = drop >= 2 ? CLIFF_BASALT_RGB : rgb;
-  const ao: readonly [number, number, number, number] = [0.76, 0.76, 0.96, 0.96];
-  const uMax = Math.min(1, spanLen * 0.25);
-  const vMax = Math.min(1, drop * 0.25);
-  const uvs: readonly (readonly [number, number])[] = [
-    [0, 0],
-    [uMax, 0],
-    [uMax, vMax],
-    [0, vMax],
-  ];
-  const s1 = startCoord + spanLen;
-  const verts: readonly (readonly [number, number, number])[] =
-    axis === 'x'
-      ? sign > 0
-        ? [
-            [fixedCoord, yBot, s1],
-            [fixedCoord, yBot, startCoord],
-            [fixedCoord, yTop, startCoord],
-            [fixedCoord, yTop, s1],
-          ]
-        : [
-            [fixedCoord, yBot, startCoord],
-            [fixedCoord, yBot, s1],
-            [fixedCoord, yTop, s1],
-            [fixedCoord, yTop, startCoord],
-          ]
-      : sign > 0
-        ? [
-            [startCoord, yBot, fixedCoord],
-            [s1, yBot, fixedCoord],
-            [s1, yTop, fixedCoord],
-            [startCoord, yTop, fixedCoord],
-          ]
-        : [
-            [s1, yBot, fixedCoord],
-            [startCoord, yBot, fixedCoord],
-            [startCoord, yTop, fixedCoord],
-            [s1, yTop, fixedCoord],
-          ];
-  pushQuad(buf, verts, axis === 'x' ? [sign, 0, 0] : [0, 0, sign], uvs, ao, strata);
 };
 
 interface RiserDir {
@@ -270,9 +164,102 @@ const riserYBot = (
   const nbH =
     nlx >= 0 && nlz >= 0 && nlx < n && nlz < n
       ? cols[nlz * n + nlx]!.h
-      : sampleColumn(product, originX + (nlx + 0.5) * stepM, originZ + (nlz + 0.5) * stepM).h;
+      : sampleVoxelColumn(product, originX + (nlx + 0.5) * stepM, originZ + (nlz + 0.5) * stepM).h;
   const onEdge = nlx < 0 || nlz < 0 || nlx >= n || nlz >= n;
   return onEdge ? Math.min(nbH, cols[lz * n + lx]!.h - skirtDepth) : nbH;
+};
+
+const segDistSq2d = (
+  wx: number,
+  wz: number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+): number => {
+  const [abx, abz] = [bx - ax, bz - az];
+  const lenSq = abx * abx + abz * abz;
+  const t =
+    lenSq > 1e-6 ? Math.max(0, Math.min(1, ((wx - ax) * abx + (wz - az) * abz) / lenSq)) : 0;
+  const dx = wx - (ax + abx * t);
+  const dz = wz - (az + abz * t);
+  return dx * dx + dz * dz;
+};
+
+const mergeCutIntervals = (
+  raw: readonly (readonly [number, number])[],
+): readonly (readonly [number, number])[] => {
+  if (raw.length <= 1) return raw;
+  const sorted = [...raw].sort((a, b) => a[0] - b[0]);
+  const merged: [number, number][] = [[sorted[0]![0], sorted[0]![1]]];
+  for (let i = 1; i < sorted.length; i += 1) {
+    const cur = sorted[i]!;
+    const last = merged[merged.length - 1]!;
+    if (cur[0] <= last[1]) last[1] = Math.max(last[1], cur[1]);
+    else merged.push([cur[0], cur[1]]);
+  }
+  return merged;
+};
+
+const findCaveRiserCuts = (
+  caves: readonly WorldCompiledCave[],
+  wx: number,
+  wz: number,
+): readonly (readonly [number, number])[] => {
+  const hits: [number, number][] = [];
+  for (const cave of caves) {
+    for (let i = 1; i < cave.segments.length; i += 1) {
+      const a = cave.segments[i - 1]!;
+      const b = cave.segments[i]!;
+      if (b.breakBefore) continue;
+      const r = Math.max(0.5, Math.max(a.radius, b.radius) - 0.05);
+      if (segDistSq2d(wx, wz, a.center[0], a.center[2], b.center[0], b.center[2]) <= r * r) {
+        hits.push([Math.min(a.floorY, b.floorY), Math.max(a.ceilingY, b.ceilingY)]);
+      }
+    }
+  }
+  return mergeCutIntervals(hits);
+};
+
+const riserCutKey = (cuts: readonly (readonly [number, number])[]): string =>
+  cuts.map(([a, b]) => `${a}:${b}`).join(',');
+
+const emitCarvedRiser = (
+  buf: GreedyMeshBuffers,
+  axis: 'x' | 'z',
+  sign: 1 | -1,
+  fixedCoord: number,
+  startCoord: number,
+  spanLen: number,
+  yBot: number,
+  yTop: number,
+  topTile: TerrainAtlasTile,
+  cuts: readonly (readonly [number, number])[],
+): void => {
+  let cursor = yBot;
+  for (const [cutBot, cutTop] of cuts) {
+    if (cutTop <= cursor || cutBot >= yTop) continue;
+    if (cutBot > cursor) {
+      emitRiserSpan(buf, axis, sign, fixedCoord, startCoord, spanLen, cursor, cutBot, topTile);
+    }
+    cursor = Math.max(cursor, cutTop);
+  }
+  if (cursor < yTop) {
+    emitRiserSpan(buf, axis, sign, fixedCoord, startCoord, spanLen, cursor, yTop, topTile);
+  }
+};
+
+const riserCellCoords = (
+  originX: number,
+  originZ: number,
+  stepM: number,
+  d: RiserDir,
+  u: number,
+  v: number,
+): readonly [number, number] => {
+  const fixed = (d.axis === 'x' ? originX : originZ) + (u + (d.sign > 0 ? 1 : 0)) * stepM;
+  const along = (d.axis === 'x' ? originZ : originX) + (v + 0.5) * stepM;
+  return d.axis === 'x' ? [fixed, along] : [along, fixed];
 };
 
 const measureRiserSpan = (
@@ -289,6 +276,7 @@ const measureRiserSpan = (
   h: number,
   yBot: number,
   key: string,
+  cutKey: string,
 ): number => {
   let span = 1;
   while (v + span < n) {
@@ -296,7 +284,9 @@ const measureRiserSpan = (
     const nlz = d.axis === 'x' ? v + span : u;
     const nc = cols[nlz * n + nlx]!;
     const nyBot = riserYBot(product, cols, n, originX, originZ, stepM, skirtDepth, nlx, nlz, d);
-    if (nc.h !== h || nyBot !== yBot || nc.key !== key) break;
+    const [rwx, rwz] = riserCellCoords(originX, originZ, stepM, d, u, v + span);
+    const nCut = riserCutKey(findCaveRiserCuts(product.caves, rwx, rwz));
+    if (nc.h !== h || nyBot !== yBot || nc.key !== key || nCut !== cutKey) break;
     span += 1;
   }
   return span;
@@ -324,6 +314,8 @@ const emitRiserLine = (
       v += 1;
       continue;
     }
+    const [rwx, rwz] = riserCellCoords(originX, originZ, stepM, d, u, v);
+    const cuts = findCaveRiserCuts(product.caves, rwx, rwz);
     const span = measureRiserSpan(
       product,
       cols,
@@ -338,38 +330,33 @@ const emitRiserLine = (
       c.h,
       yBot,
       c.key,
+      riserCutKey(cuts),
     );
     const fixed = (d.axis === 'x' ? originX : originZ) + (u + (d.sign > 0 ? 1 : 0)) * stepM;
     const start = (d.axis === 'x' ? originZ : originX) + v * stepM;
-    emitRiserSpan(buf, d.axis, d.sign, fixed, start, span * stepM, yBot, c.h, c.rgb);
+    emitCarvedRiser(buf, d.axis, d.sign, fixed, start, span * stepM, yBot, c.h, c.tile, cuts);
     v += span;
   }
 };
 
-const emitVerticalRisers = (
+const appendRegionFeatures = (
   product: WorldProduct,
-  cols: readonly ColumnSample[],
-  n: number,
   originX: number,
   originZ: number,
-  stepM: number,
-  skirtDepth: number,
-  buf: GreedyMeshBuffers,
+  spanM: number,
+  terrain: GreedyMeshBuffers,
 ): void => {
-  const dirs: readonly RiserDir[] = [
-    { dx: 1, dz: 0, axis: 'x', sign: 1 },
-    { dx: -1, dz: 0, axis: 'x', sign: -1 },
-    { dx: 0, dz: 1, axis: 'z', sign: 1 },
-    { dx: 0, dz: -1, axis: 'z', sign: -1 },
-  ];
-  for (const d of dirs) {
-    for (let u = 0; u < n; u += 1) {
-      emitRiserLine(product, cols, n, originX, originZ, stepM, skirtDepth, d, u, buf);
-    }
+  const inBox = (x: number, z: number) =>
+    x >= originX && x < originX + spanM && z >= originZ && z < originZ + spanM;
+  for (const b of product.bridges) {
+    if (inBox(b.position[0], b.position[2])) emitExplicitBridgeGeometry(b, terrain);
+  }
+  for (const cave of product.caves) {
+    emitCaveInteriorQuads(cave, terrain, originX, originZ, spanM);
   }
 };
 
-/** Builds a greedy-meshed voxel terrain mesh (plus optional water plane) for a rectangular world region. */
+/** Builds a greedy-meshed PBR voxel terrain mesh (with strata, lips, caves, and explicit bridges). */
 export const buildGreedyVoxelRegionMesh = (
   product: WorldProduct,
   originX: number,
@@ -388,7 +375,7 @@ export const buildGreedyVoxelRegionMesh = (
   for (let lz = 0; lz < n; lz += 1) {
     const wz = originZ + (lz + 0.5) * actualStep;
     for (let lx = 0; lx < n; lx += 1) {
-      const sample = sampleColumn(product, originX + (lx + 0.5) * actualStep, wz);
+      const sample = sampleVoxelColumn(product, originX + (lx + 0.5) * actualStep, wz);
       cols[lz * n + lx] = sample;
       heights[lz * n + lx] = sample.h;
     }
@@ -401,9 +388,69 @@ export const buildGreedyVoxelRegionMesh = (
     indices: [],
   };
   greedyTopFaces(cols, heights, n, originX, originZ, actualStep, terrain);
-  emitVerticalRisers(product, cols, n, originX, originZ, actualStep, skirtDepth, terrain);
+  const dirs: readonly RiserDir[] = [
+    { dx: 1, dz: 0, axis: 'x', sign: 1 },
+    { dx: -1, dz: 0, axis: 'x', sign: -1 },
+    { dx: 0, dz: 1, axis: 'z', sign: 1 },
+    { dx: 0, dz: -1, axis: 'z', sign: -1 },
+  ];
+  for (const d of dirs) {
+    for (let u = 0; u < n; u += 1)
+      emitRiserLine(product, cols, n, originX, originZ, actualStep, skirtDepth, d, u, terrain);
+  }
+  appendRegionFeatures(product, originX, originZ, spanM, terrain);
   return {
     terrain,
-    water: emitWaterSurface(cols, n, originX, originZ, actualStep),
+    water: emitWaterSurface(product, cols, n, originX, originZ, actualStep),
   };
+};
+
+/** Builds a single 1-draw-call macro voxel horizon mesh (`world_horizon.glb`). */
+export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
+  const hf = product.heightfield;
+  const stepM = Math.max(8, Math.min(16, Math.round(hf.size / 32)));
+  const reg = buildGreedyVoxelRegionMesh(
+    product,
+    -hf.size * 0.5,
+    -hf.size * 0.5,
+    hf.size,
+    stepM,
+    4,
+  );
+  for (let i = 0; i < reg.terrain.positions.length / 3; i += 1) {
+    const [tr, tg, tb] = atlasTileColorAtUv(reg.terrain.uvs[i * 2]!, reg.terrain.uvs[i * 2 + 1]!);
+    reg.terrain.colors[i * 4] = reg.terrain.colors[i * 4]! * tr;
+    reg.terrain.colors[i * 4 + 1] = reg.terrain.colors[i * 4 + 1]! * tg;
+    reg.terrain.colors[i * 4 + 2] = reg.terrain.colors[i * 4 + 2]! * tb;
+  }
+  const merged = mergeGreedyMeshBuffers(reg.terrain, reg.water);
+  const writer = new GltfBinaryWriter(false);
+  const prim = compileGltfPrimitive(
+    writer,
+    merged.positions,
+    merged.normals,
+    undefined,
+    undefined,
+    0,
+    merged.indices,
+    merged.colors,
+  );
+  const bin = writer.toUint8Array();
+  const doc: GltfDocument = {
+    asset: { version: '2.0', generator: 'ashfox engine core' },
+    scene: 0,
+    scenes: [{ name: `${product.id}_horizon`, nodes: [0] }],
+    nodes: [{ name: `${product.id}_horizon`, mesh: 0 }],
+    buffers: [{ byteLength: bin.byteLength }],
+    bufferViews: writer.state.bufferViews,
+    accessors: writer.state.accessors,
+    meshes: [{ name: `${product.id}_horizon`, primitives: [prim] }],
+    materials: [
+      {
+        name: 'world_horizon',
+        pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 0.94 },
+      },
+    ],
+  };
+  return buildGlb(doc, bin);
 };

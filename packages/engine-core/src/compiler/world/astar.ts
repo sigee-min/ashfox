@@ -1,4 +1,4 @@
-import type { WorldBridgeMarker, WorldRiver } from './contract';
+import type { WorldRiver, WorldRoadCrossing } from './contract';
 import { clamp01, gridWorldCoord, sampleGridBilinear } from './noise';
 
 export interface RoadRouteOptions {
@@ -356,11 +356,11 @@ const findNearestRiverId = (rivers: readonly WorldRiver[], x: number, z: number)
   return bestId;
 };
 
-const detectBridges = (
+const detectCrossings = (
   points: readonly (readonly [number, number, number])[],
   opts: RoadRouteOptions,
-): WorldBridgeMarker[] => {
-  const markers: WorldBridgeMarker[] = [];
+): WorldRoadCrossing[] => {
+  const markers: WorldRoadCrossing[] = [];
   let inRiver = false;
   let lastBridgeIdx = -10;
   for (let i = 1; i < points.length; i += 1) {
@@ -378,24 +378,25 @@ const detectBridges = (
     const dz = p[2] - prev[2];
     const len = Math.max(1e-4, Math.hypot(dx, dz));
     markers.push({
-      id: `${opts.name}_bridge_${markers.length + 1}`,
+      id: `${opts.name}_crossing_${markers.length + 1}`,
       roadName: opts.name,
       riverId: findNearestRiverId(opts.rivers, p[0], p[2]),
       position: [p[0], p[1] + 0.5, p[2]],
       direction: [dx / len, dz / len],
       spanWidth: opts.width + 1.5,
+      bridged: false,
     });
   }
   return markers;
 };
 
-/** Routes a road/route across waypoints via slope-penalized A*, grades terrain, and detects river bridges. */
+/** Routes a road/route across waypoints via slope-penalized A*, grades terrain, and records river crossings. */
 export const routeAndGradePath = (
   opts: RoadRouteOptions,
 ): {
   readonly points: readonly (readonly [number, number, number])[];
   readonly actualMaxSlope: number;
-  readonly bridges: readonly WorldBridgeMarker[];
+  readonly crossings: readonly WorldRoadCrossing[];
 } => {
   const smoothedPts: [number, number][] = [];
   for (let i = 0; i < opts.waypoints.length - 1; i += 1) {
@@ -416,6 +417,6 @@ export const routeAndGradePath = (
     if (ds > 1e-4) actualMaxSlope = Math.max(actualMaxSlope, Math.abs(b[1] - a[1]) / ds);
     stampRoadSegment(a, b, opts, roadDist, baseHeights);
   }
-  const bridges = opts.gradeTerrain ? detectBridges(points, opts) : [];
-  return { points, actualMaxSlope, bridges };
+  const crossings = opts.gradeTerrain ? detectCrossings(points, opts) : [];
+  return { points, actualMaxSlope, crossings };
 };

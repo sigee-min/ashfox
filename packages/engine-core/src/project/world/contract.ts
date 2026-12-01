@@ -33,6 +33,12 @@ export const WORLD_ATMOSPHERE_PRESETS = [
 ] as const;
 export type WorldAtmospherePreset = (typeof WORLD_ATMOSPHERE_PRESETS)[number];
 
+export const WORLD_CAVE_KINDS = ['cavern', 'mine', 'dungeon_gate'] as const;
+export type WorldCaveKind = (typeof WORLD_CAVE_KINDS)[number];
+
+export const WORLD_BRIDGE_STYLES = ['arch', 'timber'] as const;
+export type WorldBridgeStyle = (typeof WORLD_BRIDGE_STYLES)[number];
+
 export interface WorldInputDiagnostic {
   readonly code: string;
   readonly file: string;
@@ -78,12 +84,24 @@ export interface WorldTerrainSpec {
   readonly hydrology: WorldHydrologySpec;
 }
 
+export interface WorldCloudsSpec {
+  readonly altitude: number;
+  readonly coverage: number;
+}
+
+export interface WorldValleyMistSpec {
+  readonly altitude: number;
+  readonly density: number;
+}
+
 export interface WorldAtmosphereSpec {
   readonly preset: WorldAtmospherePreset;
   readonly sunElevationDeg: number;
   readonly sunAzimuthDeg: number;
   readonly fogColor: string;
   readonly fogDensity: number;
+  readonly clouds?: WorldCloudsSpec;
+  readonly valleyMist?: WorldValleyMistSpec;
 }
 
 export interface WorldRegionSpec {
@@ -143,6 +161,12 @@ export interface WorldRouteSpec {
   readonly surface: WorldRoadSurface;
 }
 
+export interface WorldScatterClusterSpec {
+  readonly radius: number;
+  readonly count: number;
+  readonly spacing: number;
+}
+
 export interface WorldScatterSpec {
   readonly name: string;
   readonly asset: string;
@@ -153,6 +177,37 @@ export interface WorldScatterSpec {
   readonly avoid: readonly WorldScatterAvoid[];
   readonly scaleRange: readonly [number, number];
   readonly seedOffset: number;
+  readonly cluster?: WorldScatterClusterSpec;
+}
+
+export interface WorldCaveSpec {
+  readonly name: string;
+  readonly entrance: readonly [number, number, number];
+  readonly hasExplicitY: boolean;
+  readonly path: readonly {
+    readonly pos: readonly [number, number, number];
+    readonly hasY: boolean;
+  }[];
+  readonly radius: number;
+  readonly kind: WorldCaveKind;
+}
+
+export interface WorldBridgeSpec {
+  readonly name: string;
+  readonly onRoad: string;
+  readonly at: readonly [number, number];
+  readonly span: number;
+  readonly width?: number;
+  readonly style: WorldBridgeStyle;
+}
+
+export interface WorldPoiSpec {
+  readonly name: string;
+  readonly asset: string;
+  readonly at: readonly [number, number, number];
+  readonly hasExplicitY: boolean;
+  readonly facingDeg: number;
+  readonly scale: number;
 }
 
 /** Optional Phase 2 AST extension slot for world `zone` declarations. */
@@ -175,5 +230,8 @@ export interface WorldSourceUnit {
   readonly roads: readonly WorldRoadSpec[];
   readonly routes: readonly WorldRouteSpec[];
   readonly scatters: readonly WorldScatterSpec[];
+  readonly caves: readonly WorldCaveSpec[];
+  readonly bridges: readonly WorldBridgeSpec[];
+  readonly pois: readonly WorldPoiSpec[];
   readonly zones: readonly WorldZoneSlot[];
 }

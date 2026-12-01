@@ -9,6 +9,8 @@ import {
 import type { SourceSpan } from '../source/contract';
 import {
   WORLD_ATMOSPHERE_PRESETS,
+  WORLD_BRIDGE_STYLES,
+  WORLD_CAVE_KINDS,
   WORLD_CLIMATES,
   WORLD_LANDFORMS,
   WORLD_ROAD_SURFACES,
@@ -16,6 +18,8 @@ import {
   WORLD_SCATTER_AVOIDS,
   WorldInputError,
   type WorldAtmospherePreset,
+  type WorldBridgeStyle,
+  type WorldCaveKind,
   type WorldClimate,
   type WorldLandform,
   type WorldRoadSurface,
@@ -247,4 +251,53 @@ export const readAvoidList = (expr: AshfoxExpr, file: string): readonly WorldSca
       failWorld,
     ),
   );
+};
+
+export const readCaveKind = (expr: AshfoxExpr, file: string): WorldCaveKind =>
+  assertClosedChoice(
+    readIdent(expr, file, 'cave kind'),
+    WORLD_CAVE_KINDS,
+    file,
+    expr.span,
+    'cave kind',
+    failWorld,
+  );
+
+export const readBridgeStyle = (expr: AshfoxExpr, file: string): WorldBridgeStyle =>
+  assertClosedChoice(
+    readIdent(expr, file, 'bridge style'),
+    WORLD_BRIDGE_STYLES,
+    file,
+    expr.span,
+    'bridge style',
+    failWorld,
+  );
+
+export const readCoord2Or3 = (
+  expr: AshfoxExpr,
+  file: string,
+): {
+  readonly pos: readonly [number, number, number];
+  readonly hasY: boolean;
+} => {
+  if (expr.kind !== 'tuple') {
+    return failWorld(file, expr.span, '(x, z) or (x, y, z) tuple', expr.kind);
+  }
+  if (expr.elements.length === 2) {
+    return {
+      pos: [readNum(expr.elements[0]!, file), 0, readNum(expr.elements[1]!, file)],
+      hasY: false,
+    };
+  }
+  if (expr.elements.length === 3) {
+    return {
+      pos: [
+        readNum(expr.elements[0]!, file),
+        readNum(expr.elements[1]!, file),
+        readNum(expr.elements[2]!, file),
+      ],
+      hasY: true,
+    };
+  }
+  return failWorld(file, expr.span, '(x, z) or (x, y, z) tuple', `${expr.elements.length}-tuple`);
 };

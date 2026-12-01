@@ -15,8 +15,10 @@ export interface WorldChunkMeta {
   readonly lodDistances: readonly [number, number, number];
   readonly drawCallsLod0: number;
   readonly scatterCount: number;
+  readonly poiCount: number;
   readonly settlements: readonly string[];
   readonly bridgeCount: number;
+  readonly caveCount: number;
 }
 
 /** Encodes a normalized 16-bit little-endian height bin for one world chunk. */
@@ -61,8 +63,11 @@ export const collectChunkMeta = (
   hBin: { readonly min: number; readonly max: number },
   drawCallsLod0: number,
   scatterCount: number,
+  poiCount: number,
 ): WorldChunkMeta => {
   const hf = product.heightfield;
+  const inChunk = (x: number, z: number) =>
+    x >= originX && x < originX + hf.chunkSize && z >= originZ && z < originZ + hf.chunkSize;
   const settlements = product.settlements
     .filter(
       (s) =>
@@ -72,13 +77,6 @@ export const collectChunkMeta = (
         s.at[1] <= originZ + hf.chunkSize + s.radius,
     )
     .map((s) => s.name);
-  const bridgeCount = product.bridges.filter(
-    (b) =>
-      b.position[0] >= originX &&
-      b.position[0] < originX + hf.chunkSize &&
-      b.position[2] >= originZ &&
-      b.position[2] < originZ + hf.chunkSize,
-  ).length;
   return {
     cx,
     cz,
@@ -91,7 +89,9 @@ export const collectChunkMeta = (
     lodDistances: WORLD_LOD_DISTANCES,
     drawCallsLod0,
     scatterCount,
+    poiCount,
     settlements,
-    bridgeCount,
+    bridgeCount: product.bridges.filter((b) => inChunk(b.position[0], b.position[2])).length,
+    caveCount: product.caves.filter((c) => inChunk(c.entrance[0], c.entrance[2])).length,
   };
 };
