@@ -1,5 +1,6 @@
 import * as os from 'node:os';
-import { Worker } from 'node:worker_threads';
+import * as path from 'node:path';
+import { Worker, type Transferable } from 'node:worker_threads';
 import { BuildFailure } from '../bundle/contract';
 
 export interface PoolReply<O> {
@@ -21,11 +22,21 @@ export interface WorkerPoolHandle {
     tasks: readonly I[],
     runLocal: (task: I) => Promise<O> | O,
     signal?: AbortSignal,
+    getTransferables?: (task: I) => readonly Transferable[],
   ) => Promise<O[]>;
   readonly close: () => Promise<void>;
 }
 
 const tsBundleCache = new Map<string, string>();
+let registeredWorkerPath: string | null = null;
+
+export const registerPoolWorkerPath = (workerPath: string): void => {
+  registeredWorkerPath = workerPath;
+};
+
+export const getPoolWorkerPath = (): string =>
+  registeredWorkerPath ??
+  path.join(__dirname, path.extname(__filename) === '.ts' ? 'workerTask.ts' : 'workerTask.js');
 
 export const resolveWorkerCount = (taskCount: number): number => {
   if (taskCount <= 1) return 1;
@@ -126,6 +137,7 @@ interface BatchState {
   readonly tasks: readonly unknown[];
   readonly results: unknown[];
   readonly offset: number;
+  readonly getTransferables?: (task: unknown) => readonly Transferable[];
   nextIndex: number;
   completed: number;
   settled: boolean;
@@ -139,6 +151,18 @@ interface PoolContext {
   closed: boolean;
   nextBatchOffset: number;
 }
+
+const postTaskToWorker = (
+  worker: Worker,
+  id: number,
+  payload: unknown,
+  getTransferables?: (task: unknown) => readonly Transferable[],
+): void => {
+  const msg: PoolMessage<unknown> = { id, payload };
+  const transfers = getTransferables ? getTransferables(payload) : undefined;
+  if (transfers && transfers.length > 0) worker.postMessage(msg, [...transfers]);
+  else worker.postMessage(msg);
+};
 
 const handlePoolReply = (ctx: PoolContext, worker: Worker, reply: PoolReply<unknown>): void => {
   const batch = ctx.activeBatch;
@@ -161,8 +185,7 @@ const handlePoolReply = (ctx: PoolContext, worker: Worker, reply: PoolReply<unkn
   }
   if (batch.nextIndex < batch.tasks.length) {
     const idx = batch.nextIndex++;
-    const msg: PoolMessage<unknown> = { id: batch.offset + idx, payload: batch.tasks[idx] };
-    worker.postMessage(msg);
+    postTaskToWorker(worker, batch.offset + idx, batch.tasks[idx], batch.getTransferables);
   }
 };
 
@@ -194,6 +217,7 @@ const runPoolBatch = <I, O>(
   pool: Worker[],
   tasks: readonly I[],
   signal?: AbortSignal,
+  getTransferables?: (task: I) => readonly Transferable[],
 ): Promise<O[]> => {
   const batchOffset = ctx.nextBatchOffset;
   ctx.nextBatchOffset += tasks.length;
@@ -208,6 +232,9 @@ const runPoolBatch = <I, O>(
       tasks,
       results,
       offset: batchOffset,
+      getTransferables: getTransferables
+        ? (task: unknown) => getTransferables(task as I)
+        : undefined,
       nextIndex: 0,
       completed: 0,
       settled: false,
@@ -225,7 +252,7 @@ const runPoolBatch = <I, O>(
     const activeCount = Math.min(pool.length, tasks.length);
     for (let i = 0; i < activeCount; i++) {
       const idx = batch.nextIndex++;
-      pool[i]!.postMessage({ id: batchOffset + idx, payload: tasks[idx] });
+      postTaskToWorker(pool[i]!, batchOffset + idx, tasks[idx], batch.getTransferables);
     }
   });
 };
@@ -247,6 +274,7 @@ export const createWorkerPool = (
       tasks: readonly I[],
       runLocal: (task: I) => Promise<O> | O,
       runSignal?: AbortSignal,
+      getTransferables?: (task: I) => readonly Transferable[],
     ): Promise<O[]> => {
       const sig = runSignal ?? signal;
       assertNotAborted(sig);
@@ -254,7 +282,7 @@ export const createWorkerPool = (
       const count = resolveWorkerCount(Math.max(tasks.length, maxTaskCount));
       if (tasks.length <= 1 || count <= 1) return runSequential(tasks, runLocal, sig);
       const pool = ensurePoolWorkers(ctx, Math.min(count, Math.max(tasks.length, maxTaskCount)));
-      return runPoolBatch<I, O>(ctx, pool, tasks, sig);
+      return runPoolBatch<I, O>(ctx, pool, tasks, sig, getTransferables);
     },
     close: () => closePoolContext(ctx),
   };

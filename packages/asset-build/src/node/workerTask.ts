@@ -1,4 +1,4 @@
-import { isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { isMainThread, parentPort, workerData, type Transferable } from 'node:worker_threads';
 import { compileSoundRecipe, type SoundProduct } from '@ashfox/audio-core';
 import {
   collectModelCueTarget,
@@ -15,8 +15,14 @@ import type { DeliveryTarget } from '../bundle/delivery/contract';
 import { openModelProject } from '../bundle/delivery/model';
 import { PRODUCT_DELIVERY_REGISTRY, deliverProductTarget } from '../bundle/delivery/registry';
 import { assertSoundGate } from '../bundle/delivery/sound';
+import { registerPoolWorkerPath } from './workerPool';
 import { runBuildVfxTask } from './workerVfx';
 import { runBuildWorldTask } from './workerWorld';
+import {
+  runBuildWorldChunkTask,
+  type BuildWorldChunkInput,
+  type BuildWorldChunkOutput,
+} from './worldShared';
 
 export interface TargetExportSpec extends DeliveryTarget {
   readonly directory: string;
@@ -80,7 +86,8 @@ export type WorkerTaskInput =
       readonly configuration: string;
       readonly files: readonly DirectoryFile[];
       readonly targets: readonly TargetExportSpec[];
-    };
+    }
+  | BuildWorldChunkInput;
 
 export type WorkerTaskResult =
   | { readonly kind: 'sound-variant'; readonly sound: SoundProduct }
@@ -101,7 +108,8 @@ export type WorkerTaskResult =
       readonly pkgInterfaces?: readonly PackageInterfaceDigest[];
       readonly cueSummary?: WorkspaceCueModelTarget;
       readonly targets: readonly TargetOutput[];
-    };
+    }
+  | BuildWorldChunkOutput;
 
 const LINEAGE_PLACEHOLDER_KEY = '0000000000000000000000000000000000000000000000000000000000000000';
 
@@ -264,17 +272,45 @@ const TASK_HANDLERS: Record<
   'build-structure': runBuildStructureTask,
   'build-vfx': runBuildVfxTask,
   'build-world': runBuildWorldTask,
+  'build-world-chunk': runBuildWorldChunkTask,
   'build-model': runBuildModelTask,
 };
 
 export const executeWorkerTask = async (task: WorkerTaskInput): Promise<WorkerTaskResult> =>
   TASK_HANDLERS[task.kind](task as never);
 
+const collectReplyTransfers = (value: WorkerTaskResult): Transferable[] => {
+  if (value.kind !== 'build-world-chunk') return [];
+  const out: Transferable[] = [];
+  const seen = new Set<ArrayBuffer>();
+  const add = (bytes: Uint8Array): void => {
+    const buf = bytes.buffer;
+    if (
+      buf instanceof ArrayBuffer &&
+      bytes.byteOffset === 0 &&
+      bytes.byteLength === buf.byteLength &&
+      !seen.has(buf)
+    ) {
+      seen.add(buf);
+      out.push(buf);
+    }
+  };
+  add(value.chunk.glbBytes);
+  add(value.chunk.heightBinBytes);
+  add(value.chunk.navBinBytes);
+  return out;
+};
+
 export const startPoolWorker = (): void => {
   if (!parentPort) return;
   parentPort.on('message', (msg: { id: number; payload: WorkerTaskInput }) => {
     void executeWorkerTask(msg.payload).then(
-      (value) => parentPort!.postMessage({ id: msg.id, ok: true, value }),
+      (value) => {
+        const transfers = collectReplyTransfers(value);
+        if (transfers.length > 0)
+          parentPort!.postMessage({ id: msg.id, ok: true, value }, transfers);
+        else parentPort!.postMessage({ id: msg.id, ok: true, value });
+      },
       (error: unknown) =>
         parentPort!.postMessage({
           id: msg.id,
@@ -288,6 +324,7 @@ export const startPoolWorker = (): void => {
 };
 
 export const poolWorkerModulePath = (): string => __filename;
+registerPoolWorkerPath(__filename);
 
 if (
   !isMainThread &&

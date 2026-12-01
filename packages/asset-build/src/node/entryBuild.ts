@@ -36,7 +36,8 @@ const runLightweightOrPooledTasks = async (
   signal?: AbortSignal,
 ): Promise<readonly WorkerTaskResult[]> => {
   if (tasks.length === 0) return [];
-  if (allSprites && tasks.length <= 24) {
+  const preferOuterWorld = tasks.length < 4 && tasks.every((t) => t.kind === 'build-world');
+  if ((allSprites && tasks.length <= 24) || preferOuterWorld) {
     const out: WorkerTaskResult[] = [];
     for (const task of tasks) {
       if (signal?.aborted) throw new BuildFailure('build.cancelled', 'Compilation cancelled', 130);

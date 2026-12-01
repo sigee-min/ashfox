@@ -321,15 +321,31 @@ export const atlasTileUvRect = (
   tile: TerrainAtlasTile,
 ): readonly [number, number, number, number] => {
   const idx = TILE_INDEX.get(tile) ?? 0;
-  const cx = idx % ATLAS_GRID;
-  const cy = Math.floor(idx / ATLAS_GRID);
-  const pad = 1.5 / ATLAS_PX;
-  const u0 = cx / ATLAS_GRID + pad;
-  const v0 = cy / ATLAS_GRID + pad;
-  const u1 = (cx + 1) / ATLAS_GRID - pad;
-  const v1 = (cy + 1) / ATLAS_GRID - pad;
-  return [u0, v0, u1, v1];
+  const off = idx * 4;
+  return [
+    ATLAS_TILE_UV_RECTS[off]!,
+    ATLAS_TILE_UV_RECTS[off + 1]!,
+    ATLAS_TILE_UV_RECTS[off + 2]!,
+    ATLAS_TILE_UV_RECTS[off + 3]!,
+  ];
 };
+
+export const ATLAS_TILE_UV_RECTS = (() => {
+  const rects = new Float64Array(TERRAIN_ATLAS_TILES.length * 4);
+  const pad = 1.5 / ATLAS_PX;
+  for (let idx = 0; idx < TERRAIN_ATLAS_TILES.length; idx += 1) {
+    const cx = idx % ATLAS_GRID;
+    const cy = Math.floor(idx / ATLAS_GRID);
+    const off = idx * 4;
+    rects[off] = cx / ATLAS_GRID + pad;
+    rects[off + 1] = cy / ATLAS_GRID + pad;
+    rects[off + 2] = (cx + 1) / ATLAS_GRID - pad;
+    rects[off + 3] = (cy + 1) / ATLAS_GRID - pad;
+  }
+  return rects;
+})();
+
+export const atlasTileIndex = (tile: TerrainAtlasTile): number => TILE_INDEX.get(tile) ?? 0;
 
 /** Returns representative normalized mid-tone RGB `[0..1]` for an atlas `(u, v)` coordinate. */
 export const atlasTileColorAtUv = (u: number, v: number): readonly [number, number, number] => {
