@@ -6,6 +6,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import {
   compileBundle,
+  compileGamePack,
   packGameSpriteAtlas,
   parseSpriteNineSlice,
   readGameAssetManifest,
@@ -324,6 +325,134 @@ sprite coin {
       { id: 'dup', png: coinPng },
     ]),
   );
+
+  // Path collision fallback: sprite already occupying sprites/atlas.png -> sprites/atlas_1.*
+  const collisionFiles = await compileGamePack(
+    {
+      name: 'col_pack',
+      format: 'game_assets',
+      directory: 'dist/col',
+      archive: false,
+      audio: 'wav',
+      unitsPerMeter: 1,
+      pixelsPerUnit: 16,
+      spriteFilter: 'nearest',
+      assets: [
+        { id: 'ui.atlas', source: 'atlas', path: 'sprites' },
+        { id: 'item.coin', source: 'coin', path: 'sprites/items' },
+      ],
+    },
+    [
+      {
+        id: 'atlas',
+        kind: 'sprite',
+        directory: 'assets/atlas',
+        metadata: { width: 16, height: 16 },
+        files: [
+          { path: 'assets/atlas/atlas.png', sha256: '0'.repeat(64), byteLength: coinPng.length },
+        ],
+      },
+      {
+        id: 'coin',
+        kind: 'sprite',
+        directory: 'assets/coin',
+        metadata: { width: 16, height: 16 },
+        files: [
+          { path: 'assets/coin/coin.png', sha256: '0'.repeat(64), byteLength: coinPng.length },
+        ],
+      },
+    ],
+    [
+      { path: 'assets/atlas/atlas.png', bytes: coinPng },
+      { path: 'assets/coin/coin.png', bytes: coinPng },
+    ],
+  );
+  const colManifest = readGameAssetManifest(
+    JSON.parse(
+      Buffer.from(collisionFiles.find((f) => f.path === 'game-assets/assets.json')!.bytes).toString(
+        'utf8',
+      ),
+    ),
+  );
+  assert.equal(colManifest.spriteAtlas?.image.path, 'sprites/atlas_1.png');
+  assert.equal(colManifest.spriteAtlas?.manifest.path, 'sprites/atlas_1.json');
+
+  // Capacity overflow fallback: oversized PNG (>2048x2048) falls back cleanly to individual delivery
+  const make2048Png = () => {
+    const w = 2048;
+    const h = 2048;
+    const raw = Buffer.alloc((w * 4 + 1) * h);
+    const chunk = (type: string, data: Buffer) => {
+      const out = Buffer.alloc(12 + data.length);
+      out.writeUInt32BE(data.length, 0);
+      out.write(type, 4, 4, 'ascii');
+      data.copy(out, 8);
+      out.writeUInt32BE(zlib.crc32(out.subarray(4, 8 + data.length)) >>> 0, 8 + data.length);
+      return out;
+    };
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(w, 0);
+    ihdr.writeUInt32BE(h, 4);
+    ihdr[8] = 8;
+    ihdr[9] = 6;
+    return new Uint8Array(
+      Buffer.concat([
+        Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+        chunk('IHDR', ihdr),
+        chunk('IDAT', zlib.deflateSync(raw)),
+        chunk('IEND', Buffer.alloc(0)),
+      ]),
+    );
+  };
+  const bigPng = make2048Png();
+  const overflowFiles = await compileGamePack(
+    {
+      name: 'ovf_pack',
+      format: 'game_assets',
+      directory: 'dist/ovf',
+      archive: false,
+      audio: 'wav',
+      unitsPerMeter: 1,
+      pixelsPerUnit: 16,
+      spriteFilter: 'nearest',
+      assets: [
+        { id: 'ui.big1', source: 'big1', path: 'sprites/ui' },
+        { id: 'ui.big2', source: 'big2', path: 'sprites/ui' },
+      ],
+    },
+    [
+      {
+        id: 'big1',
+        kind: 'sprite',
+        directory: 'assets/big1',
+        metadata: { width: 2048, height: 2048 },
+        files: [
+          { path: 'assets/big1/big1.png', sha256: '0'.repeat(64), byteLength: bigPng.length },
+        ],
+      },
+      {
+        id: 'big2',
+        kind: 'sprite',
+        directory: 'assets/big2',
+        metadata: { width: 2048, height: 2048 },
+        files: [
+          { path: 'assets/big2/big2.png', sha256: '0'.repeat(64), byteLength: bigPng.length },
+        ],
+      },
+    ],
+    [
+      { path: 'assets/big1/big1.png', bytes: bigPng },
+      { path: 'assets/big2/big2.png', bytes: bigPng },
+    ],
+  );
+  const ovfManifest = readGameAssetManifest(
+    JSON.parse(
+      Buffer.from(overflowFiles.find((f) => f.path === 'game-assets/assets.json')!.bytes).toString(
+        'utf8',
+      ),
+    ),
+  );
+  assert.equal(ovfManifest.spriteAtlas, undefined, 'overflow falls back to individual delivery');
 
   console.log(
     `sprite atlas ok: ${inputs.length} sprites packed into 1 ${atlasImg.width}x${atlasImg.height} atlas (HTTP requests ${inputs.length} -> 2, 9-slice preserved, 2px clamped bleed verified)`,

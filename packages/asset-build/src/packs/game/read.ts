@@ -467,13 +467,13 @@ const validateSpriteAtlas = (raw: unknown, allPaths: Set<string>): void => {
   validateFileEntry(
     atlas.image,
     allPaths,
-    (filePath) => filePath === 'sprites/atlas.png',
+    (filePath) => /^sprites\/atlas(?:_\d+)?\.png$/.test(filePath),
     'Invalid spriteAtlas image record',
   );
   validateFileEntry(
     atlas.manifest,
     allPaths,
-    (filePath) => filePath === 'sprites/atlas.json',
+    (filePath) => /^sprites\/atlas(?:_\d+)?\.json$/.test(filePath),
     'Invalid spriteAtlas manifest record',
   );
 };

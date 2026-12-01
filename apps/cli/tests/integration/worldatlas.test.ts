@@ -62,6 +62,9 @@ const makeGlb = (
     uvs: number[];
     filter?: 9728 | 9729;
     alphaMode?: 'OPAQUE' | 'MASK' | 'BLEND';
+    baseColorFactor?: [number, number, number, number];
+    metallicFactor?: number;
+    roughnessFactor?: number;
     uvTransform?: { offset: [number, number]; scale: [number, number] };
   }>,
   skinned = false,
@@ -152,13 +155,14 @@ const makeGlb = (
       name: `mat_${i}`,
       pbrMetallicRoughness: {
         baseColorTexture: { index: baseTex, ...ext },
+        ...(m.baseColorFactor ? { baseColorFactor: m.baseColorFactor } : {}),
         ...(mrTex !== undefined
           ? {
               metallicRoughnessTexture: { index: mrTex, ...ext },
-              metallicFactor: 1,
-              roughnessFactor: 1,
+              metallicFactor: m.metallicFactor ?? 1,
+              roughnessFactor: m.roughnessFactor ?? 1,
             }
-          : { metallicFactor: 0, roughnessFactor: 0.85 }),
+          : { metallicFactor: m.metallicFactor ?? 0, roughnessFactor: m.roughnessFactor ?? 0.85 }),
       },
       ...(nrmTex !== undefined ? { normalTexture: { index: nrmTex, ...ext } } : {}),
       ...(mrTex !== undefined ? { occlusionTexture: { index: mrTex, ...ext } } : {}),
@@ -300,6 +304,42 @@ const main = async () => {
   assert.deepEqual(Buffer.from(packed.files[4]!.bytes), Buffer.from(skinnedCreature));
 
   await validateAll([...packed.files, ...packed.sharedTextures]);
+
+  // Preserve baseColorFactor & non-unit metallic/roughness factors with MR texture
+  const factoredPropA = makeGlb([
+    {
+      basePng: texA,
+      mrPng: mrA,
+      uvs: unitUvs,
+      baseColorFactor: [0.8, 0.5, 0.2, 1],
+      metallicFactor: 0.3,
+      roughnessFactor: 0.6,
+    },
+  ]);
+  const factoredPropB = makeGlb([{ basePng: texB, mrPng: mrA, uvs: unitUvs }]);
+  const factoredPacked = packSharedWorldPropAtlas([
+    { path: 'models/fa/fa.glb', bytes: factoredPropA },
+    { path: 'models/fb/fb.glb', bytes: factoredPropB },
+  ]);
+  const outFactoredA = parseGlbJson(factoredPacked.files[0]!.bytes);
+  assert.deepEqual(
+    outFactoredA.materials[0].pbrMetallicRoughness.baseColorFactor,
+    [0.8, 0.5, 0.2, 1],
+  );
+  assert.equal(outFactoredA.materials[0].pbrMetallicRoughness.metallicFactor, 0.3);
+  assert.equal(outFactoredA.materials[0].pbrMetallicRoughness.roughnessFactor, 0.6);
+  await validateAll([...factoredPacked.files, ...factoredPacked.sharedTextures]);
+
+  // Overflow fallback when eligible textures exceed maxAtlasSize
+  const overflowPacked = packSharedWorldPropAtlas(
+    [
+      { path: 'models/prop_a/prop_a.glb', bytes: propA },
+      { path: 'models/prop_b/prop_b.glb', bytes: propB },
+    ],
+    { maxAtlasSize: 32 },
+  );
+  assert.equal(overflowPacked.stats.propsPacked, 0, 'oversized group falls back cleanly');
+  assert.deepEqual(Buffer.from(overflowPacked.files[0]!.bytes), Buffer.from(propA));
 
   // Real compiled Ashfox static props round-trip
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-worldatlas-'));

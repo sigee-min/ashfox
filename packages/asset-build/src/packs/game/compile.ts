@@ -334,6 +334,33 @@ const toFileRecord = (f: Artifact) => ({
   byteLength: f.bytes.length,
 });
 
+const resolveSpriteAtlasPaths = (occupiedLower: ReadonlySet<string>) => {
+  for (let idx = 0; ; idx += 1) {
+    const suffix = idx === 0 ? '' : `_${idx}`;
+    const atlasImagePath = `sprites/atlas${suffix}.png`;
+    const atlasManifestPath = `sprites/atlas${suffix}.json`;
+    if (
+      !occupiedLower.has(atlasImagePath.toLowerCase()) &&
+      !occupiedLower.has(atlasManifestPath.toLowerCase())
+    ) {
+      return { atlasImagePath, atlasManifestPath };
+    }
+  }
+};
+
+const tryBuildSpriteAtlas = (
+  spriteInputs: readonly SpriteAtlasInput[],
+  occupiedLower: ReadonlySet<string>,
+) => {
+  if (spriteInputs.length < 2) return null;
+  const paths = resolveSpriteAtlasPaths(occupiedLower);
+  try {
+    return packGameSpriteAtlas(spriteInputs, { padding: 2, ...paths });
+  } catch {
+    return null;
+  }
+};
+
 const finalizeGamePack = (
   pack: GameAssetPack,
   pending: ReadonlyArray<{
@@ -360,10 +387,11 @@ const finalizeGamePack = (
     compareText(a.path, b.path),
   );
   const sharedRecords = sharedFiles.map(toFileRecord);
-  const spritePacked =
-    packAtlases && spriteInputs.length >= 2
-      ? packGameSpriteAtlas(spriteInputs, { padding: 2 })
-      : null;
+  const occupiedLower = new Set([
+    ...deduped.files.map((f) => f.path.toLowerCase()),
+    ...sharedFiles.map((f) => f.path.toLowerCase()),
+  ]);
+  const spritePacked = packAtlases ? tryBuildSpriteAtlas(spriteInputs, occupiedLower) : null;
   const spriteAtlasRecord =
     spritePacked?.imageArtifact && spritePacked.manifestArtifact
       ? {

@@ -151,19 +151,51 @@ const resolveAtlasPaths = (
     : undefined,
 });
 
+const tryPackSlotList = (list: readonly AtlasSlotData[], padding: number, maxAtlasSize: number) => {
+  try {
+    return packRectangles(
+      list.map((s) => ({ id: s.slotKey, width: s.base.width, height: s.base.height })),
+      { padding, maxWidth: maxAtlasSize, maxHeight: maxAtlasSize, powerOfTwo: true },
+    );
+  } catch {
+    return null;
+  }
+};
+
+const packFittingSlots = (
+  slotList: readonly AtlasSlotData[],
+  padding: number,
+  maxAtlasSize: number,
+) => {
+  const candidates = slotList
+    .filter(
+      (s) =>
+        s.base.width + padding * 2 <= maxAtlasSize && s.base.height + padding * 2 <= maxAtlasSize,
+    )
+    .sort((a, b) => compareText(a.slotKey, b.slotKey));
+  if (candidates.length < 2) return null;
+  const full = tryPackSlotList(candidates, padding, maxAtlasSize);
+  if (full) return { used: candidates, packed: full };
+  const fitted: AtlasSlotData[] = [];
+  for (const item of candidates) {
+    if (tryPackSlotList([...fitted, item], padding, maxAtlasSize)) fitted.push(item);
+  }
+  if (fitted.length < 2) return null;
+  const packed = tryPackSlotList(fitted, padding, maxAtlasSize);
+  return packed ? { used: fitted, packed } : null;
+};
+
 const buildSingleFilterAtlas = (
   filter: 'nearest' | 'linear',
   slotMap: ReadonlyMap<string, AtlasSlotData>,
   idx: number,
   options: WorldPropAtlasOptions,
-): { readonly atlas: BuiltWorldAtlas; readonly artifacts: Artifact[] } => {
+): { readonly atlas: BuiltWorldAtlas; readonly artifacts: Artifact[] } | null => {
   const padding = options.padding ?? 2;
   const maxAtlasSize = options.maxAtlasSize ?? 2048;
-  const slotList = [...slotMap.values()];
-  const packed = packRectangles(
-    slotList.map((s) => ({ id: s.slotKey, width: s.base.width, height: s.base.height })),
-    { padding, maxWidth: maxAtlasSize, maxHeight: maxAtlasSize, powerOfTwo: true },
-  );
+  const fit = packFittingSlots([...slotMap.values()], padding, maxAtlasSize);
+  if (!fit) return null;
+  const { used: slotList, packed } = fit;
   const hasMr = slotList.some((s) => s.mr !== undefined);
   const hasNormal = slotList.some((s) => s.normal !== undefined);
   const baseRgba = new Uint8Array(packed.width * packed.height * 4);
@@ -207,11 +239,14 @@ const buildGroupAtlases = (
 } => {
   const atlases = new Map<'nearest' | 'linear', BuiltWorldAtlas>();
   const textures: Artifact[] = [];
-  collectFilterGroups(eligible).forEach(([filter, slotMap], idx) => {
-    const built = buildSingleFilterAtlas(filter, slotMap, idx, options);
+  let pageIdx = 0;
+  for (const [filter, slotMap] of collectFilterGroups(eligible)) {
+    const built = buildSingleFilterAtlas(filter, slotMap, pageIdx, options);
+    if (!built) continue;
     atlases.set(filter, built.atlas);
     textures.push(...built.artifacts);
-  });
+    pageIdx += 1;
+  }
   return { atlases, textures: textures.sort((a, b) => compareText(a.path, b.path)) };
 };
 
@@ -274,12 +309,14 @@ export const packSharedWorldPropAtlas = (
   const planByProp = new Map<number, Map<number, MaterialRewritePlan>>();
   for (const item of eligible) {
     const atlas = atlases.get(item.filter);
-    if (!atlas) continue;
+    if (!atlas || !atlas.slotByKey.has(item.slotKey)) continue;
     const map = planByProp.get(item.propIndex) ?? new Map<number, MaterialRewritePlan>();
     map.set(item.matIndex, {
       atlas,
       slotKey: item.slotKey,
+      hasMr: item.hasMr,
       hasNormal: item.normal !== undefined,
+      ...(item.baseColorFactor ? { baseColorFactor: item.baseColorFactor } : {}),
       metallicFactor: item.metallicFactor,
       roughnessFactor: item.roughnessFactor,
       transform: item.transform,

@@ -19,6 +19,8 @@ export interface EligibleMaterial {
   readonly base: DecodedPng;
   readonly mr?: DecodedPng;
   readonly normal?: DecodedPng;
+  readonly hasMr: boolean;
+  readonly baseColorFactor?: readonly [number, number, number, number];
   readonly metallicFactor: number;
   readonly roughnessFactor: number;
   readonly transform?: GlbTextureTransform;
@@ -142,6 +144,43 @@ const isEligibleOpaqueMaterial = (mat: GlbMaterial): GlbTextureInfo | null => {
   return transform?.rotation ? null : baseInfo;
 };
 
+const samplerFilter = (sampler?: GlbSampler): 'nearest' | 'linear' =>
+  sampler?.magFilter === 9728 || sampler?.minFilter === 9728 ? 'nearest' : 'linear';
+
+const buildEligibleMaterial = (
+  propIndex: number,
+  matIndex: number,
+  pbr: NonNullable<GlbMaterial['pbrMetallicRoughness']>,
+  baseLoaded: {
+    readonly png: DecodedPng;
+    readonly bytes: Uint8Array;
+    readonly sampler?: GlbSampler;
+  },
+  mr?: { readonly png: DecodedPng; readonly hash: string },
+  normal?: { readonly png: DecodedPng; readonly hash: string },
+  transform?: GlbTextureTransform,
+): EligibleMaterial => {
+  const filter = samplerFilter(baseLoaded.sampler);
+  const hasMr = mr !== undefined;
+  const metallicFactor = pbr.metallicFactor ?? (hasMr ? 1 : 0);
+  const roughnessFactor = pbr.roughnessFactor ?? (hasMr ? 1 : 0.88);
+  const mrKey = mr ? mr.hash : `s:${metallicFactor}:${roughnessFactor}`;
+  return {
+    propIndex,
+    matIndex,
+    filter,
+    slotKey: `${filter}:${digest(baseLoaded.bytes)}:${mrKey}:${normal?.hash ?? ''}`,
+    base: baseLoaded.png,
+    ...(mr ? { mr: mr.png } : {}),
+    ...(normal ? { normal: normal.png } : {}),
+    hasMr,
+    ...(pbr.baseColorFactor ? { baseColorFactor: pbr.baseColorFactor } : {}),
+    metallicFactor,
+    roughnessFactor,
+    ...(transform ? { transform } : {}),
+  };
+};
+
 /** Inspect whether a prop GLB material is opaque, non-tiling, and eligible for shared atlas packing. */
 export const inspectPropMaterial = (
   prop: PropRewriteTarget,
@@ -168,23 +207,5 @@ export const inspectPropMaterial = (
   const normal = readAuxMap(prop.gltf, prop.binChunk, mat.normalTexture, width, height, transform);
   if (mr === null || normal === null) return null;
   if (!allPrimitivesHaveUnitUvs(prop.gltf, prop.binChunk, primitives, transform)) return null;
-  const filter: 'nearest' | 'linear' =
-    baseLoaded.sampler?.magFilter === 9728 || baseLoaded.sampler?.minFilter === 9728
-      ? 'nearest'
-      : 'linear';
-  const metallicFactor = pbr.metallicFactor ?? 0;
-  const roughnessFactor = pbr.roughnessFactor ?? 0.88;
-  const mrKey = mr ? mr.hash : `s:${metallicFactor}:${roughnessFactor}`;
-  return {
-    propIndex,
-    matIndex,
-    filter,
-    slotKey: `${filter}:${digest(baseLoaded.bytes)}:${mrKey}:${normal?.hash ?? ''}`,
-    base: baseLoaded.png,
-    ...(mr ? { mr: mr.png } : {}),
-    ...(normal ? { normal: normal.png } : {}),
-    metallicFactor,
-    roughnessFactor,
-    ...(transform ? { transform } : {}),
-  };
+  return buildEligibleMaterial(propIndex, matIndex, pbr, baseLoaded, mr, normal, transform);
 };

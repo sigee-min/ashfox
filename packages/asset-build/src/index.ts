@@ -13,6 +13,7 @@ export {
 } from './node/compile';
 export type { PackEncoder } from './packs/compile';
 export type { GameAssetManifest, RuntimeAsset } from './packs/game/contract';
+export { compileGamePack } from './packs/game/compile';
 export { readGameAssetManifest } from './packs/game/read';
 export {
   packGameSpriteAtlas,

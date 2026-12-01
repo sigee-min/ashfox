@@ -35,7 +35,9 @@ export interface PropRewriteTarget {
 export interface MaterialRewritePlan {
   readonly atlas: BuiltWorldAtlas;
   readonly slotKey: string;
+  readonly hasMr: boolean;
   readonly hasNormal: boolean;
+  readonly baseColorFactor?: readonly [number, number, number, number];
   readonly metallicFactor: number;
   readonly roughnessFactor: number;
   readonly transform?: GlbTextureTransform;
@@ -347,13 +349,15 @@ const buildRewrittenMaterial = (
         )
       : undefined;
   const prevNormalScale = prevMat.normalTexture?.scale;
+  const preserveMrFactors = plan.hasMr || mrTexIdx === undefined;
   return {
     ...(prevMat.name ? { name: prevMat.name } : {}),
     pbrMetallicRoughness: {
       baseColorTexture: { index: baseTexIdx },
+      ...(plan.baseColorFactor ? { baseColorFactor: [...plan.baseColorFactor] } : {}),
       ...(mrTexIdx !== undefined ? { metallicRoughnessTexture: { index: mrTexIdx } } : {}),
-      metallicFactor: mrTexIdx !== undefined ? 1 : plan.metallicFactor,
-      roughnessFactor: mrTexIdx !== undefined ? 1 : plan.roughnessFactor,
+      metallicFactor: preserveMrFactors ? plan.metallicFactor : 1,
+      roughnessFactor: preserveMrFactors ? plan.roughnessFactor : 1,
     },
     ...(normalTexIdx !== undefined
       ? {
