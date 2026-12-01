@@ -11,7 +11,7 @@ import {
   encodeTerrainGrainPng,
   type GreedyMeshBuffers,
 } from './worldMesh';
-import { appendChunkScatterNodes, buildScatterMaterial } from './worldScatter';
+import { appendChunkScatterNodes, buildScatterMaterial, expandScatterBounds } from './worldScatter';
 
 export const WORLD_LOD_DISTANCES: readonly [number, number, number] = [0, 96, 240];
 
@@ -201,21 +201,100 @@ const buildChunkGltfDoc = (
   };
 };
 
+const expandPositionsBounds = (
+  positions: readonly number[] | undefined,
+  min: [number, number, number],
+  max: [number, number, number],
+): void => {
+  if (!positions) return;
+  for (let i = 0; i < positions.length; i += 3) {
+    for (let k = 0; k < 3; k += 1) {
+      const v = positions[i + k]!;
+      if (v < min[k]!) min[k] = v;
+      if (v > max[k]!) max[k] = v;
+    }
+  }
+};
+
+const measureChunkGeometryBounds = (
+  lods: readonly {
+    readonly terrain: GreedyMeshBuffers;
+    readonly water: GreedyMeshBuffers | null;
+  }[],
+  scatter: readonly WorldScatterInstance[],
+  fallbackMin: readonly [number, number, number],
+  fallbackMax: readonly [number, number, number],
+): {
+  readonly boundsMin: readonly [number, number, number];
+  readonly boundsMax: readonly [number, number, number];
+} => {
+  const min: [number, number, number] = [fallbackMin[0], fallbackMin[1], fallbackMin[2]];
+  const max: [number, number, number] = [fallbackMax[0], fallbackMax[1], fallbackMax[2]];
+  for (const reg of lods) {
+    expandPositionsBounds(reg.terrain.positions, min, max);
+    expandPositionsBounds(reg.water?.positions, min, max);
+  }
+  expandScatterBounds(scatter, min, max);
+  return { boundsMin: min, boundsMax: max };
+};
+
+const attachChunkLodHierarchy = (
+  nodes: GltfNode[],
+  cx: number,
+  cz: number,
+  m0: number,
+  m1: number,
+  m2: number,
+  boundsMin: readonly [number, number, number],
+  boundsMax: readonly [number, number, number],
+): number[] => {
+  const lod2Node = nodes.push({ name: `c_${cx}_${cz}_LOD2`, mesh: m2 }) - 1;
+  const lod1Node = nodes.push({ name: `c_${cx}_${cz}_LOD1`, mesh: m1 }) - 1;
+  const lod0Node =
+    nodes.push({
+      name: `c_${cx}_${cz}_LOD0`,
+      mesh: m0,
+      extensions: { MSFT_lod: { ids: [lod1Node, lod2Node] } },
+      extras: { MSFT_screencoverage: [0.55, 0.22, 0.05] },
+    }) - 1;
+  nodes[0]!.extras = {
+    ashfox: {
+      lod: buildLodDocumentMetadata(
+        WORLD_LOD_DISTANCES,
+        chunkBoundingSphere(boundsMin, boundsMax),
+        DEFAULT_LOD_HYSTERESIS,
+      ),
+    },
+  };
+  return [lod0Node, lod1Node, lod2Node];
+};
+
 const buildSingleChunkGlb = (
   product: WorldProduct,
   cx: number,
   cz: number,
   originX: number,
   originZ: number,
-  boundsMin: readonly [number, number, number],
-  boundsMax: readonly [number, number, number],
+  heightMin: number,
+  heightMax: number,
   scatter: readonly WorldScatterInstance[],
-): { readonly glbBytes: Uint8Array; readonly drawCallsLod0: number } => {
+): {
+  readonly glbBytes: Uint8Array;
+  readonly drawCallsLod0: number;
+  readonly boundsMin: readonly [number, number, number];
+  readonly boundsMax: readonly [number, number, number];
+} => {
   const hf = product.heightfield;
   const baseStep = computeWorldBaseStep(hf.size, hf.chunkSize, hf.gridSize);
   const lod0 = buildGreedyVoxelRegionMesh(product, originX, originZ, hf.chunkSize, baseStep, 2);
   const lod1 = buildGreedyVoxelRegionMesh(product, originX, originZ, hf.chunkSize, baseStep * 2, 3);
   const lod2 = buildGreedyVoxelRegionMesh(product, originX, originZ, hf.chunkSize, baseStep * 4, 4);
+  const { boundsMin, boundsMax } = measureChunkGeometryBounds(
+    [lod0, lod1, lod2],
+    scatter,
+    [originX, heightMin, originZ],
+    [originX + hf.chunkSize, heightMax, originZ + hf.chunkSize],
+  );
   const writer = new GltfBinaryWriter(false);
   const hasWater = lod0.water !== null || lod1.water !== null || lod2.water !== null;
   const { imgIdx, materials } = buildTerrainMaterials(writer, hasWater);
@@ -226,33 +305,15 @@ const buildSingleChunkGlb = (
   const m1 = pushChunkLodMesh(writer, meshes, `c_${cx}_${cz}_lod1`, lod1, waterMatIdx);
   const m2 = pushChunkLodMesh(writer, meshes, `c_${cx}_${cz}_lod2`, lod2, waterMatIdx);
   const nodes: GltfNode[] = [{ name: `c_${cx}_${cz}` }];
-  const lod2Node = nodes.push({ name: `c_${cx}_${cz}_LOD2`, mesh: m2 }) - 1;
-  const lod1Node = nodes.push({ name: `c_${cx}_${cz}_LOD1`, mesh: m1 }) - 1;
-  const lod0Node =
-    nodes.push({
-      name: `c_${cx}_${cz}_LOD0`,
-      mesh: m0,
-      extensions: { MSFT_lod: { ids: [lod1Node, lod2Node] } },
-      extras: { MSFT_screencoverage: [0.55, 0.22, 0.05] },
-    }) - 1;
-  const children = [lod0Node, lod1Node, lod2Node];
+  const children = attachChunkLodHierarchy(nodes, cx, cz, m0, m1, m2, boundsMin, boundsMax);
   const usesInstancing =
     scatterMatIdx >= 0
       ? appendChunkScatterNodes(scatter, writer, meshes, nodes, children, scatterMatIdx)
       : false;
   nodes[0]!.children = children;
-  nodes[0]!.extras = {
-    ashfox: {
-      lod: buildLodDocumentMetadata(
-        WORLD_LOD_DISTANCES,
-        chunkBoundingSphere(boundsMin, boundsMax),
-        DEFAULT_LOD_HYSTERESIS,
-      ),
-    },
-  };
   const doc = buildChunkGltfDoc(cx, cz, writer, nodes, meshes, imgIdx, materials, usesInstancing);
   const drawCallsLod0 = (lod0.water ? 2 : 1) + new Set(scatter.map((s) => s.asset)).size;
-  return { glbBytes: buildGlb(doc, writer.toUint8Array()), drawCallsLod0 };
+  return { glbBytes: buildGlb(doc, writer.toUint8Array()), drawCallsLod0, boundsMin, boundsMax };
 };
 
 /** Builds a single 1-draw-call macro voxel horizon mesh (`world_horizon.glb`). */
@@ -347,20 +408,14 @@ const buildChunkArtifact = (product: WorldProduct, cx: number, cz: number): Worl
   const originZ = -hf.size * 0.5 + cz * hf.chunkSize;
   const hBin = encodeChunkHeightBin(product, originX, originZ);
   const scatter = chunkScatterInstances(product, originX, originZ, hf.chunkSize);
-  const boundsMin: readonly [number, number, number] = [originX, hBin.min, originZ];
-  const boundsMax: readonly [number, number, number] = [
-    originX + hf.chunkSize,
-    hBin.max,
-    originZ + hf.chunkSize,
-  ];
-  const { glbBytes, drawCallsLod0 } = buildSingleChunkGlb(
+  const { glbBytes, drawCallsLod0, boundsMin, boundsMax } = buildSingleChunkGlb(
     product,
     cx,
     cz,
     originX,
     originZ,
-    boundsMin,
-    boundsMax,
+    hBin.min,
+    hBin.max,
     scatter,
   );
   const meta = collectChunkMeta(

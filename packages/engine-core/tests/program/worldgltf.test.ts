@@ -325,6 +325,27 @@ world wide_hills {
   );
   assert.ok(minW < 0.9, `expected full 360deg yaw distribution (min |w|=${minW})`);
 
+  // Verify flat chunk bounds still include terrain skirts below ground and scatter meshes above ground
+  const flatScatterProd = compileWorld(
+    parseWorldSource(
+      `ashfox 1
+world flat_bounds {
+  terrain { size = 64u; chunk_size = 64u; streaming = true; seed = 4; }
+  region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 10; climate = temperate; blend = 0; }
+  scatter oaks { asset = oak_tree; biome = any; density = 0.4; min_spacing = 8; avoid = [water]; }
+}`,
+      'flat.ashfox',
+    ),
+  );
+  const flatBundle = buildWorldGltfBundle(flatScatterProd);
+  const flatMeta = flatBundle.chunks[0]!.meta;
+  assert.ok(flatMeta.scatterCount >= 1);
+  assert.ok(flatMeta.boundsMin[1] < flatMeta.heightMin, 'boundsMin.y must cover chunk skirts');
+  assert.ok(
+    flatMeta.boundsMax[1] > flatMeta.heightMax + 3,
+    'boundsMax.y must cover scatter height',
+  );
+
   const qaTarget = QA_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-qa-'));
   try {
     fs.mkdirSync(qaTarget, { recursive: true });

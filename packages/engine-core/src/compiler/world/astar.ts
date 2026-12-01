@@ -251,13 +251,20 @@ const stampRoadCell = (
   halfW: number,
   shoulder: number,
   opts: RoadRouteOptions,
+  roadDist: Float32Array,
+  baseHeights: Float32Array,
 ): void => {
   if (dist > shoulder) return;
   const blend = dist <= halfW ? 1 : 1 - clamp01((dist - halfW) / (shoulder - halfW));
-  if (blend < opts.roadMask[nIdx]!) return;
-  opts.roadMask[nIdx] = blend;
-  if (opts.gradeTerrain && !opts.lockedPads[nIdx] && opts.riverMask[nIdx]! < 0.25) {
-    opts.heights[nIdx] = opts.heights[nIdx]! * (1 - blend) + py * blend;
+  opts.roadMask[nIdx] = Math.max(opts.roadMask[nIdx]!, blend);
+  if (
+    opts.gradeTerrain &&
+    !opts.lockedPads[nIdx] &&
+    opts.riverMask[nIdx]! < 0.25 &&
+    dist < roadDist[nIdx]!
+  ) {
+    roadDist[nIdx] = dist;
+    opts.heights[nIdx] = baseHeights[nIdx]! * (1 - blend) + py * blend;
   }
 };
 
@@ -269,6 +276,8 @@ const stampRoadDisk = (
   shoulder: number,
   radCells: number,
   opts: RoadRouteOptions,
+  roadDist: Float32Array,
+  baseHeights: Float32Array,
 ): void => {
   const [cx, cz] = worldToCell(px, pz, opts.gridSize, opts.size);
   for (let dz = -radCells; dz <= radCells; dz += 1) {
@@ -281,7 +290,16 @@ const stampRoadDisk = (
         gridWorldCoord(nx, opts.gridSize, opts.size) - px,
         gridWorldCoord(nz, opts.gridSize, opts.size) - pz,
       );
-      stampRoadCell(nz * opts.gridSize + nx, dist, py, halfW, shoulder, opts);
+      stampRoadCell(
+        nz * opts.gridSize + nx,
+        dist,
+        py,
+        halfW,
+        shoulder,
+        opts,
+        roadDist,
+        baseHeights,
+      );
     }
   }
 };
@@ -290,6 +308,8 @@ const stampRoadSegment = (
   a: readonly [number, number, number],
   b: readonly [number, number, number],
   opts: RoadRouteOptions,
+  roadDist: Float32Array,
+  baseHeights: Float32Array,
 ): void => {
   const segLen = Math.hypot(b[0] - a[0], b[2] - a[2]);
   const steps = Math.max(1, Math.ceil(segLen / (opts.cellSize * 0.5)));
@@ -306,6 +326,8 @@ const stampRoadSegment = (
       shoulder,
       radCells,
       opts,
+      roadDist,
+      baseHeights,
     );
   }
 };
@@ -373,13 +395,15 @@ export const routeAndGradePath = (
     rawCells.push(...leg);
   }
   const points = smoothAndSamplePolyline(rawCells, opts);
+  const roadDist = new Float32Array(opts.gridSize * opts.gridSize).fill(Infinity);
+  const baseHeights = opts.gradeTerrain ? Float32Array.from(opts.heights) : opts.heights;
   let actualMaxSlope = 0;
   for (let i = 1; i < points.length; i += 1) {
     const a = points[i - 1]!;
     const b = points[i]!;
     const ds = Math.hypot(b[0] - a[0], b[2] - a[2]);
     if (ds > 1e-4) actualMaxSlope = Math.max(actualMaxSlope, Math.abs(b[1] - a[1]) / ds);
-    stampRoadSegment(a, b, opts);
+    stampRoadSegment(a, b, opts, roadDist, baseHeights);
   }
   const bridges = opts.gradeTerrain ? detectBridges(points, opts) : [];
   return { points, actualMaxSlope, bridges };

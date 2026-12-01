@@ -155,6 +155,59 @@ export const appendChunkScatterNodes = (
   return true;
 };
 
+type LocalBox = readonly [number, number, number, number, number, number];
+
+const computeLocalPropBox = (asset: string): LocalBox => {
+  const geom = buildProceduralPropGeometry(asset);
+  const lo: [number, number, number] = [Infinity, Infinity, Infinity];
+  const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < geom.positions.length; i += 3) {
+    for (let k = 0; k < 3; k += 1) {
+      const v = geom.positions[i + k]!;
+      if (v < lo[k]!) lo[k] = v;
+      if (v > hi[k]!) hi[k] = v;
+    }
+  }
+  return [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]];
+};
+
+const expandSingleInstanceBounds = (
+  inst: WorldScatterInstance,
+  box: LocalBox,
+  min: [number, number, number],
+  max: [number, number, number],
+): void => {
+  const c = Math.cos(inst.rotationY) * inst.scale;
+  const s = Math.sin(inst.rotationY) * inst.scale;
+  const [tx, ty, tz] = inst.position;
+  for (const lx of [box[0], box[3]]) {
+    for (const lz of [box[2], box[5]]) {
+      const wx = tx + lx * c + lz * s;
+      const wz = tz - lx * s + lz * c;
+      min[0] = Math.min(min[0], wx);
+      max[0] = Math.max(max[0], wx);
+      min[2] = Math.min(min[2], wz);
+      max[2] = Math.max(max[2], wz);
+    }
+  }
+  min[1] = Math.min(min[1], ty + box[1] * inst.scale);
+  max[1] = Math.max(max[1], ty + box[4] * inst.scale);
+};
+
+/** Expands axis-aligned bounds to include all transformed scatter prop meshes. */
+export const expandScatterBounds = (
+  instances: readonly WorldScatterInstance[],
+  min: [number, number, number],
+  max: [number, number, number],
+): void => {
+  const localBoxByAsset = new Map<string, LocalBox>();
+  for (const inst of instances) {
+    const box = localBoxByAsset.get(inst.asset) ?? computeLocalPropBox(inst.asset);
+    localBoxByAsset.set(inst.asset, box);
+    expandSingleInstanceBounds(inst, box, min, max);
+  }
+};
+
 export const buildScatterMaterial = (): GltfMaterial => ({
   name: 'world_scatter',
   pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 0.88 },
