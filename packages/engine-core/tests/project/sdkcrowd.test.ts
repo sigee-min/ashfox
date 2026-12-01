@@ -325,6 +325,8 @@ const runCrowdChecks = async () => {
   assert.match(csRuntime, /IndexManifestCrowdClips\(/);
   assert.match(csRuntime, /ExtractCrowdClipsInRange\(/);
   assert.match(csRuntime, /ParseBatClipsJson\(/);
+  assert.equal((csRuntime.match(/\bOnDestroy\s*\(/g) ?? []).length, 1);
+  assert.match(csRuntime, /DisposeCrowds\(\);/);
 
   const gdRuntime = generateRuntimeSdk('godot', manifest).find(
     (f) => f.fileName === 'ashfox_runtime.gd',
@@ -346,6 +348,7 @@ const runCrowdChecks = async () => {
   assert.match(gdRuntime, /u_alpha_cutoff/);
   assert.match(gdRuntime, /cull_disabled/);
   assert.match(gdRuntime, /set_surface_override_material/);
+  assert.equal((gdRuntime.match(/^func _exit_tree\(/gm) ?? []).length, 1);
   for (const line of gdRuntime.split('\n')) {
     assert.doesNotMatch(line, /^\t* +\S/, line);
   }

@@ -304,5 +304,4 @@ export const CS_CROWD_METHODS: readonly string[] = [
   '        }',
   '',
   '        public void DisposeCrowds() { for (int i = _crowds.Count - 1; i >= 0; i--) _crowds[i].Dispose(); _crowds.Clear(); }',
-  '        private void OnDestroy() => DisposeCrowds();',
 ];
