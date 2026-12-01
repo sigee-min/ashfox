@@ -258,6 +258,8 @@ const runCrowdChecks = async () => {
   assert.match(fakeShader.vertexShader, /texelFetch\(uBatTex/);
   assert.match(fakeShader.vertexShader, /ashfoxSkinPos\(position\)/);
   assert.match(fakeShader.vertexShader, /ashfoxSkinNormal\(objectNormal\)/);
+  assert.match(fakeShader.vertexShader, /ashfoxSkinTangent\(objectTangent\)/);
+  assert.match(fakeShader.vertexShader, /#ifdef USE_TANGENT/);
   assert.match(fakeShader.vertexShader, /uBatNormalScale/);
   assert.match(fakeShader.vertexShader, /cross\(rn1, rn2\)/);
 
@@ -309,6 +311,9 @@ const runCrowdChecks = async () => {
   assert.match(csRuntime, /class AshfoxCrowdBatch : IDisposable/);
   assert.match(csRuntime, /TextureFormat\.RGBAHalf/);
   assert.match(csRuntime, /Graphics\.DrawMeshInstanced\(/);
+  assert.match(csRuntime, /UnityEngine\.Object\.Instantiate\(mesh\)/);
+  assert.match(csRuntime, /b\.Expand\(/);
+  assert.match(csRuntime, /public void SetBounds\(Bounds localBounds\)/);
   assert.match(csRuntime, /CrowdSkinShaderSource/);
   assert.match(csRuntime, /_Cutoff/);
   assert.match(csRuntime, /clip\(col\.a - _Cutoff\)/);
