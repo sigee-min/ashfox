@@ -99,6 +99,12 @@ const readCachedSpriteEntry = (
   };
 };
 
+const BUILD_CACHE_PREFIX: Partial<Record<ResolvedBuildEntry['productKind'], string>> = {
+  sprite: 'b-spr',
+  structure: 'b-str',
+  world: 'b-wld',
+};
+
 export const readCachedBuildEntry = (
   entry: PlannedEntry,
   targets: readonly TargetExportSpec[],
@@ -137,7 +143,7 @@ export const readCachedBuildEntry = (
       })),
     };
   }
-  const prefix = entry.kind === 'structure' ? 'b-str' : 'b-mod';
+  const prefix = BUILD_CACHE_PREFIX[entry.kind] ?? 'b-mod';
   const hit = readCacheBinary<CachedBuildEntry>(
     cache,
     `${prefix}-${entry.closureHash}-${digest(json(targets))}-${cache.fingerprint}`,
@@ -157,12 +163,6 @@ export const readCachedBuildEntry = (
     targets: targetOutputs,
     pkgInterfaces: hit.meta.pkgInterfaces,
   };
-};
-
-const BUILD_CACHE_PREFIX: Partial<Record<ResolvedBuildEntry['productKind'], string>> = {
-  sprite: 'b-spr',
-  structure: 'b-str',
-  world: 'b-wld',
 };
 
 const writeCachedSoundEntry = (resolved: ResolvedBuildEntry, cache: DiskCacheContext): void => {

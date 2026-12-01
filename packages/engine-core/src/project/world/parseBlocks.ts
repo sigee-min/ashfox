@@ -230,7 +230,7 @@ export const parseTerrainBlock = (stmt: AshfoxNamedBlock, file: string): WorldTe
   }
   const rawQuads = Math.max(
     4,
-    Math.min(chunkSize, Math.floor(Math.min(size, 256) / chunksPerAxis)),
+    Math.min(128, chunkSize, Math.floor(Math.min(size, 256) / chunksPerAxis)),
   );
   const defaultQuads = Math.max(4, Math.floor(rawQuads / 4) * 4);
   const chunkQuads = exprs.has('chunk_quads')

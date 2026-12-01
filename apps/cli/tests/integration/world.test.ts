@@ -112,6 +112,12 @@ const runTests = (): void => {
     assert.ok(fs.existsSync(path.join(exportDir, 'chunks/c_0_0.glb')));
     assert.ok(fs.existsSync(path.join(exportDir, 'chunks/c_0_0.height.bin')));
     assert.ok(fs.existsSync(path.join(exportDir, 'chunks/c_0_0.meta.json')));
+
+    const warm1 = runJson('build', worldPath, '--json');
+    const warm2 = runJson('build', worldPath, '--json');
+    assert.equal(warm1.ok, true);
+    assert.equal(warm2.ok, true);
+    assert.equal(warm2.result.bundleHash, buildRes.result.bundleHash);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }

@@ -183,6 +183,15 @@ const testDeterminismAndInvariants = (): void => {
   assert.ok(audit.metrics.maxRoadSlopeRatio <= 0.24 + 1e-4);
   assert.equal(audit.metrics.scatterViolations, 0);
   assert.equal(audit.metrics.nonFiniteHeights, 0);
+  const singleChunkUnit = parseWorldSource(
+    `ashfox 1
+world single_chunk {
+  terrain { size = 256u; chunk_size = 256u; seed = 3; }
+  region core { landform = continent; at = (0, 0); radius = 90; elevation = 48; climate = temperate; }
+}`,
+    'single.ashfox',
+  );
+  assert.equal(singleChunkUnit.terrain.chunkQuads, 128);
 };
 
 testParserAndClosedContracts();

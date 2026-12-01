@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { parseWorldSource } from '../../src/project/world';
 import { compileWorld } from '../../src/compiler/world';
@@ -20,8 +21,7 @@ const validator = require('gltf-validator') as {
 const sha256 = (data: Uint8Array | string): string =>
   crypto.createHash('sha256').update(data).digest('hex');
 
-const QA_DIR =
-  '/Users/sigee/.gemini/antigravity/brain/2b259ce0-5d1f-45dd-b0a9-f202fe41f4e1/scratch/pr105-qa';
+const QA_DIR = process.env.ASHFOX_WORLD_QA_DIR ?? '';
 
 const FROSTSPIRE_WORLD = `ashfox 1
 world frostspire_basin {
@@ -240,19 +240,19 @@ const runTests = async (): Promise<void> => {
   const archAudit = evaluateWorldAudit(archProd, archBundle);
   assert.equal(archAudit.passed, true, JSON.stringify(archAudit.hardGates));
 
-  fs.mkdirSync(QA_DIR, { recursive: true });
-  fs.writeFileSync(
-    path.join(QA_DIR, 'world-frostspire-map.png'),
-    renderWorldTopMapPng(frostProd, 512),
-  );
-  fs.writeFileSync(
-    path.join(QA_DIR, 'world-frostspire-3d.png'),
-    renderWorldPerspectivePng(frostProd, 640, 400),
-  );
-  fs.writeFileSync(
-    path.join(QA_DIR, 'world-archipelago-map.png'),
-    renderWorldTopMapPng(archProd, 512),
-  );
+  const qaTarget = QA_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-qa-'));
+  try {
+    fs.mkdirSync(qaTarget, { recursive: true });
+    const frostMap = renderWorldTopMapPng(frostProd, 512);
+    const frost3d = renderWorldPerspectivePng(frostProd, 640, 400);
+    const archMap = renderWorldTopMapPng(archProd, 512);
+    fs.writeFileSync(path.join(qaTarget, 'world-frostspire-map.png'), frostMap);
+    fs.writeFileSync(path.join(qaTarget, 'world-frostspire-3d.png'), frost3d);
+    fs.writeFileSync(path.join(qaTarget, 'world-archipelago-map.png'), archMap);
+    assert.ok(frostMap.byteLength > 100 && frost3d.byteLength > 100 && archMap.byteLength > 100);
+  } finally {
+    if (!QA_DIR) fs.rmSync(qaTarget, { recursive: true, force: true });
+  }
 };
 
 const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
