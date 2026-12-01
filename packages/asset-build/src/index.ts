@@ -42,4 +42,5 @@ export {
 
 export { runJob } from './node/job';
 export { startPoolWorker } from './node/workerTask';
+export { compileWorldBundleParallel, type WorldParallelOptions } from './node/worldChunkPool';
 export { createVorbisEncoder, decodeVorbis, readVorbisComments } from './node/vorbis';

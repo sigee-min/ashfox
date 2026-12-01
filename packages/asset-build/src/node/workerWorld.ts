@@ -1,16 +1,40 @@
-import { readDirectoryWorkspace, type DirectoryFile } from '@ashfox/engine-core';
-import { checkSnapshot } from '../bundle/compile';
-import { BuildFailure, type Artifact, type AssetMetadata, type Snapshot } from '../bundle/contract';
+import {
+  evaluateWorldAudit,
+  prepareWorldWorkspaceEntry,
+  type DirectoryFile,
+} from '@ashfox/engine-core';
+import { BuildFailure, type Artifact, type AssetMetadata } from '../bundle/contract';
+import type { ProductByKind } from '../bundle/delivery/contract';
 import { PRODUCT_DELIVERY_REGISTRY, deliverProductTarget } from '../bundle/delivery/registry';
+import { compileWorldBundleParallel } from './worldChunkPool';
 
-const makeWorldSnapshot = (configuration: string, files: readonly DirectoryFile[]): Snapshot => ({
-  input: '.ashfoxworkspace',
-  root: '',
-  configuration,
-  config: readDirectoryWorkspace(configuration),
-  files,
-  hash: '',
-});
+const buildWorldEntryProduct = async (
+  configuration: string,
+  files: readonly DirectoryFile[],
+): Promise<ProductByKind['world']> => {
+  const prepared = prepareWorldWorkspaceEntry(configuration, files);
+  if (!prepared.ok) {
+    const first = prepared.diagnostics[0];
+    throw new BuildFailure(
+      first?.code ?? 'workspace.compile',
+      first?.message ?? JSON.stringify(prepared.diagnostics),
+      1,
+      prepared.diagnostics.map((d) => ({ severity: 'error' as const, ...d })),
+      first?.hint,
+    );
+  }
+  const bundle = await compileWorldBundleParallel(prepared.world);
+  const audit = evaluateWorldAudit(prepared.world, bundle);
+  return {
+    kind: 'world',
+    entry: prepared.entry,
+    sourcePath: prepared.sourcePath,
+    declarations: prepared.declarations,
+    world: prepared.world,
+    bundle,
+    audit,
+  };
+};
 
 export const runBuildWorldTask = async (task: {
   readonly configuration: string;
@@ -22,9 +46,7 @@ export const runBuildWorldTask = async (task: {
   readonly metadata: AssetMetadata;
   readonly targets: readonly { readonly targetName: string; readonly files: readonly Artifact[] }[];
 }> => {
-  const checked = checkSnapshot(makeWorldSnapshot(task.configuration, task.files));
-  const product = checked.products[0];
-  if (product?.kind !== 'world') throw new BuildFailure('export.kind', 'Expected world');
+  const product = await buildWorldEntryProduct(task.configuration, task.files);
   const targets = await Promise.all(
     task.targets.map(async (target) => ({
       targetName: target.name,

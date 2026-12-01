@@ -131,10 +131,14 @@ export {
 export { VFX_PALETTES, VFX_SHOWCASE_PRESETS } from '../vfx/presets';
 export { VfxInputError, type VfxSourceUnit } from '../project/vfx/contract';
 export { parseVfxSource } from '../project/vfx/source';
+export { prepareWorldWorkspaceEntry } from '../compiler/directory/compile';
 export { parseWorldSource, WorldInputError } from '../project/world';
 export type { WorldInputDiagnostic, WorldSourceUnit } from '../project/world';
 export { compileWorld, type WorldProduct } from '../compiler/world';
 export {
+  assembleWorldGltfBundle,
+  buildDeclaredCanopyGlb,
+  buildWorldChunkArtifact,
   buildWorldGltfBundle,
   buildWorldHorizonGlb,
   type WorldChunkArtifact,

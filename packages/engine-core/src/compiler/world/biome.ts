@@ -1,5 +1,5 @@
 import { WORLD_CLIMATES, type WorldClimate } from '../../project/world/contract';
-import { WORLD_BIOME_IDS, type WorldBiomeId } from './contract';
+import { WORLD_BIOME_IDS } from './contract';
 import { clamp01 } from './noise';
 
 export interface BiomeSplatResult {
@@ -10,7 +10,18 @@ export interface BiomeSplatResult {
   readonly heightMax: number;
 }
 
-const BIOME_INDEX = new Map<WorldBiomeId, number>(WORLD_BIOME_IDS.map((b, i) => [b, i]));
+const BIOME_OCEAN_FLOOR = WORLD_BIOME_IDS.indexOf('ocean_floor');
+const BIOME_BEACH_SAND = WORLD_BIOME_IDS.indexOf('beach_sand');
+const BIOME_TEMPERATE_GRASS = WORLD_BIOME_IDS.indexOf('temperate_grass');
+const BIOME_TEMPERATE_FOREST = WORLD_BIOME_IDS.indexOf('temperate_forest');
+const BIOME_ALPINE_ROCK = WORLD_BIOME_IDS.indexOf('alpine_rock');
+const BIOME_SNOW_PEAK = WORLD_BIOME_IDS.indexOf('snow_peak');
+const BIOME_TUNDRA = WORLD_BIOME_IDS.indexOf('tundra');
+const BIOME_DESERT_SAND = WORLD_BIOME_IDS.indexOf('desert_sand');
+const BIOME_SAVANNA = WORLD_BIOME_IDS.indexOf('savanna');
+const BIOME_TROPICAL_RAINFOREST = WORLD_BIOME_IDS.indexOf('tropical_rainforest');
+const BIOME_VOLCANIC_BASALT = WORLD_BIOME_IDS.indexOf('volcanic_basalt');
+const BIOME_RIVERBED = WORLD_BIOME_IDS.indexOf('riverbed');
 
 /** Quantizes heightfield columns to 1m integer elevation steps for seamless voxel placement. */
 export const quantizeVoxelHeights = (heights: Float32Array): void => {
@@ -27,46 +38,47 @@ export const computeHeightNormals = (
   const normals = new Float32Array(gridSize * gridSize * 3);
   const twoCell = 2 * cellSize;
   for (let z = 0; z < gridSize; z += 1) {
-    const zm = Math.max(0, z - 1);
-    const zp = Math.min(gridSize - 1, z + 1);
+    const zm = z > 0 ? z - 1 : 0;
+    const zp = z + 1 < gridSize ? z + 1 : gridSize - 1;
+    const row = z * gridSize;
+    const rowM = zm * gridSize;
+    const rowP = zp * gridSize;
     for (let x = 0; x < gridSize; x += 1) {
-      const xm = Math.max(0, x - 1);
-      const xp = Math.min(gridSize - 1, x + 1);
-      const hx = heights[z * gridSize + xm]! - heights[z * gridSize + xp]!;
-      const hz = heights[zm * gridSize + x]! - heights[zp * gridSize + x]!;
-      const nx = hx;
-      const ny = twoCell;
-      const nz = hz;
-      const len = Math.hypot(nx, ny, nz) || 1;
-      const base = (z * gridSize + x) * 3;
-      normals[base] = nx / len;
-      normals[base + 1] = ny / len;
-      normals[base + 2] = nz / len;
+      const xm = x > 0 ? x - 1 : 0;
+      const xp = x + 1 < gridSize ? x + 1 : gridSize - 1;
+      const hx = heights[row + xm]! - heights[row + xp]!;
+      const hz = heights[rowM + x]! - heights[rowP + x]!;
+      const len = Math.hypot(hx, twoCell, hz) || 1;
+      const base = (row + x) * 3;
+      normals[base] = hx / len;
+      normals[base + 1] = twoCell / len;
+      normals[base + 2] = hz / len;
     }
   }
   return normals;
 };
 
 const maxNeighborStep = (heights: Float32Array, gridSize: number, x: number, z: number): number => {
-  const h = heights[z * gridSize + x]!;
+  const idx = z * gridSize + x;
+  const h = heights[idx]!;
   let maxDiff = 0;
-  if (x > 0) maxDiff = Math.max(maxDiff, Math.abs(h - heights[z * gridSize + x - 1]!));
-  if (x + 1 < gridSize) maxDiff = Math.max(maxDiff, Math.abs(h - heights[z * gridSize + x + 1]!));
-  if (z > 0) maxDiff = Math.max(maxDiff, Math.abs(h - heights[(z - 1) * gridSize + x]!));
-  if (z + 1 < gridSize) maxDiff = Math.max(maxDiff, Math.abs(h - heights[(z + 1) * gridSize + x]!));
+  if (x > 0) maxDiff = Math.max(maxDiff, Math.abs(h - heights[idx - 1]!));
+  if (x + 1 < gridSize) maxDiff = Math.max(maxDiff, Math.abs(h - heights[idx + 1]!));
+  if (z > 0) maxDiff = Math.max(maxDiff, Math.abs(h - heights[idx - gridSize]!));
+  if (z + 1 < gridSize) maxDiff = Math.max(maxDiff, Math.abs(h - heights[idx + gridSize]!));
   return maxDiff;
 };
 
-const classifyByClimate = (climate: WorldClimate, temp: number, moist: number): WorldBiomeId => {
-  if (climate === 'volcanic') return 'volcanic_basalt';
-  if (climate === 'tundra') return 'tundra';
-  if (climate === 'arid') return moist > 0.35 ? 'savanna' : 'desert_sand';
-  if (climate === 'tropical') return moist > 0.44 ? 'tropical_rainforest' : 'savanna';
-  if (temp < 0.32) return 'tundra';
-  return moist > 0.5 ? 'temperate_forest' : 'temperate_grass';
+const classifyByClimateIdx = (climate: WorldClimate, temp: number, moist: number): number => {
+  if (climate === 'volcanic') return BIOME_VOLCANIC_BASALT;
+  if (climate === 'tundra') return BIOME_TUNDRA;
+  if (climate === 'arid') return moist > 0.35 ? BIOME_SAVANNA : BIOME_DESERT_SAND;
+  if (climate === 'tropical') return moist > 0.44 ? BIOME_TROPICAL_RAINFOREST : BIOME_SAVANNA;
+  if (temp < 0.32) return BIOME_TUNDRA;
+  return moist > 0.5 ? BIOME_TEMPERATE_FOREST : BIOME_TEMPERATE_GRASS;
 };
 
-const classifyWhittakerBiome = (
+const classifyWhittakerBiomeIdx = (
   h: number,
   seaLevel: number,
   slope: number,
@@ -75,54 +87,61 @@ const classifyWhittakerBiome = (
   moist: number,
   climate: WorldClimate,
   river: number,
-): WorldBiomeId => {
-  if (river > 0.35) return 'riverbed';
-  if (h <= seaLevel - 1) return 'ocean_floor';
-  if (h <= seaLevel + 2 && slope < 0.55 && climate !== 'volcanic') return 'beach_sand';
+): number => {
+  if (river > 0.35) return BIOME_RIVERBED;
+  if (h <= seaLevel - 1) return BIOME_OCEAN_FLOOR;
+  if (h <= seaLevel + 2 && slope < 0.55 && climate !== 'volcanic') return BIOME_BEACH_SAND;
   if (slope > 0.85 || stepM >= 3) {
-    return climate === 'volcanic' ? 'volcanic_basalt' : 'alpine_rock';
+    return climate === 'volcanic' ? BIOME_VOLCANIC_BASALT : BIOME_ALPINE_ROCK;
   }
   const snowCrown = h >= seaLevel + 72 && slope <= 0.9 && stepM <= 3;
   const snowRidge = h >= seaLevel + 50 && temp < 0.45 && slope <= 0.68 && stepM <= 2;
-  const isSnow = climate !== 'arid' && climate !== 'volcanic' && (snowCrown || snowRidge);
-  if (isSnow) return 'snow_peak';
-  return classifyByClimate(climate, temp, moist);
+  if (climate !== 'arid' && climate !== 'volcanic' && (snowCrown || snowRidge)) {
+    return BIOME_SNOW_PEAK;
+  }
+  return classifyByClimateIdx(climate, temp, moist);
 };
 
-const packSplatWeights = (
-  biome: WorldBiomeId,
+const writeSplatWeights = (
+  splatmap: Uint8Array,
+  sBase: number,
+  biomeIdx: number,
   slope: number,
   stepM: number,
-  _temp: number,
   h: number,
   seaLevel: number,
-): readonly [number, number, number, number] => {
+): void => {
   let rock = clamp01((slope - 0.35) * 1.4 + (stepM >= 2 ? 0.45 : 0));
-  let snow = biome === 'snow_peak' ? 1 : 0;
+  let snow = biomeIdx === BIOME_SNOW_PEAK ? 1 : 0;
   const sand =
-    biome === 'beach_sand' ||
-    biome === 'desert_sand' ||
-    biome === 'riverbed' ||
-    biome === 'ocean_floor'
+    biomeIdx === BIOME_BEACH_SAND ||
+    biomeIdx === BIOME_DESERT_SAND ||
+    biomeIdx === BIOME_RIVERBED ||
+    biomeIdx === BIOME_OCEAN_FLOOR
       ? 1
       : 0;
   const grass =
-    biome === 'temperate_grass' ||
-    biome === 'temperate_forest' ||
-    biome === 'tropical_rainforest' ||
-    biome === 'savanna' ||
-    biome === 'tundra'
+    biomeIdx === BIOME_TEMPERATE_GRASS ||
+    biomeIdx === BIOME_TEMPERATE_FOREST ||
+    biomeIdx === BIOME_TROPICAL_RAINFOREST ||
+    biomeIdx === BIOME_SAVANNA ||
+    biomeIdx === BIOME_TUNDRA
       ? 1
       : 0;
-  if (h >= seaLevel + 52 && slope <= 0.68 && biome !== 'volcanic_basalt')
+  if (h >= seaLevel + 52 && slope <= 0.68 && biomeIdx !== BIOME_VOLCANIC_BASALT) {
     snow = Math.max(snow, 0.9);
-  if (biome === 'alpine_rock' || biome === 'volcanic_basalt') rock = Math.max(rock, 0.9);
+  }
+  if (biomeIdx === BIOME_ALPINE_ROCK || biomeIdx === BIOME_VOLCANIC_BASALT) {
+    rock = Math.max(rock, 0.9);
+  }
   const total = rock + snow + grass + sand || 1;
   const r = Math.floor((rock / total) * 255);
   const g = Math.floor((snow / total) * 255);
   const b = Math.floor((grass / total) * 255);
-  const a = 255 - r - g - b;
-  return [r, g, b, a];
+  splatmap[sBase] = r;
+  splatmap[sBase + 1] = g;
+  splatmap[sBase + 2] = b;
+  splatmap[sBase + 3] = 255 - r - g - b;
 };
 
 /** Computes vertex normals, Whittaker biomes, and 4-channel normalized splatmap (R=rock, G=snow, B=grass, A=sand). */
@@ -144,8 +163,9 @@ export const compileBiomesAndSplatmap = (
   let heightMax = -Infinity;
 
   for (let z = 0; z < gridSize; z += 1) {
+    const rowBase = z * gridSize;
     for (let x = 0; x < gridSize; x += 1) {
-      const idx = z * gridSize + x;
+      const idx = rowBase + x;
       const h = heights[idx]!;
       if (h < heightMin) heightMin = h;
       if (h > heightMax) heightMax = h;
@@ -153,7 +173,7 @@ export const compileBiomesAndSplatmap = (
       const slope = Math.sqrt(Math.max(0, 1 - ny * ny)) / ny;
       const stepM = maxNeighborStep(heights, gridSize, x, z);
       const climate = WORLD_CLIMATES[climates[idx]!] ?? 'temperate';
-      const biome = classifyWhittakerBiome(
+      const biomeIdx = classifyWhittakerBiomeIdx(
         h,
         seaLevel,
         slope,
@@ -163,13 +183,8 @@ export const compileBiomesAndSplatmap = (
         climate,
         riverMask[idx]!,
       );
-      biomes[idx] = BIOME_INDEX.get(biome)!;
-      const [r, g, b, a] = packSplatWeights(biome, slope, stepM, temperature[idx]!, h, seaLevel);
-      const sBase = idx * 4;
-      splatmap[sBase] = r;
-      splatmap[sBase + 1] = g;
-      splatmap[sBase + 2] = b;
-      splatmap[sBase + 3] = a;
+      biomes[idx] = biomeIdx;
+      writeSplatWeights(splatmap, idx * 4, biomeIdx, slope, stepM, h, seaLevel);
     }
   }
 

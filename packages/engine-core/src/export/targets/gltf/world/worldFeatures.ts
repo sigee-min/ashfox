@@ -1,105 +1,23 @@
-import {
-  WORLD_BIOME_IDS,
-  type WorldBiomeId,
-  type WorldCompiledBridge,
-  type WorldCompiledCave,
-  type WorldProduct,
+import type {
+  WorldCompiledBridge,
+  WorldCompiledCave,
+  WorldProduct,
 } from '../../../../compiler/world/contract';
-import { sampleGridBilinear } from '../../../../compiler/world/noise';
 import { GltfBinaryWriter } from '../mesh/binary';
 import type { GltfDocument } from '../contract';
 import { buildGlb } from '../mesh/glb';
 import { compileGltfPrimitive } from '../mesh/primitive';
-import { atlasTileUvRect, type TerrainAtlasTile } from './worldAtlas';
-import { pushGreedyQuad, type GreedyMeshBuffers, type VoxelColumnSample } from './worldWater';
+import { ATLAS_TILE_UV_RECTS, atlasTileIndex, atlasTileUvRect } from './worldAtlas';
+import { pushGreedyQuad, pushQuadFlat, type GreedyMeshBuffers } from './worldWater';
 
-const BIOME_TILES: Readonly<Record<WorldBiomeId, TerrainAtlasTile>> = {
-  ocean_floor: 'riverbed_pebble',
-  beach_sand: 'beach_sand',
-  temperate_grass: 'grass_top',
-  temperate_forest: 'moss',
-  alpine_rock: 'alpine_rock',
-  snow_peak: 'snow_top',
-  tundra: 'tundra_lichen',
-  desert_sand: 'terracotta',
-  savanna: 'tundra_lichen',
-  tropical_rainforest: 'grass_top',
-  volcanic_basalt: 'volcanic_ash',
-  riverbed: 'riverbed_pebble',
-};
-
-const BIOME_TINTS: Readonly<Record<WorldBiomeId, readonly [number, number, number]>> = {
-  ocean_floor: [0.85, 0.9, 0.94],
-  beach_sand: [1, 0.98, 0.94],
-  temperate_grass: [0.96, 1, 0.94],
-  temperate_forest: [0.88, 0.96, 0.88],
-  alpine_rock: [0.98, 0.98, 1],
-  snow_peak: [1, 1, 1],
-  tundra: [0.95, 0.97, 0.93],
-  desert_sand: [1, 0.96, 0.9],
-  savanna: [1, 0.98, 0.88],
-  tropical_rainforest: [0.86, 0.98, 0.84],
-  volcanic_basalt: [0.92, 0.9, 0.94],
-  riverbed: [0.9, 0.95, 0.98],
-};
-
-/** Applies baked 8-dir HBAO sky visibility (cool valley shadow vs warm ridge sun tint). */
-export const applySkylightTint = (
-  base: readonly [number, number, number],
-  skyVis: number,
-  moistTint: number,
-): readonly [number, number, number] => {
-  const valleyW = Math.max(0, 1 - Math.min(1, Math.max(0, (skyVis - 0.35) / 0.5)));
-  const ridgeW = Math.max(0, Math.min(1, (skyVis - 0.72) / 0.28));
-  const skyLight = 0.68 + skyVis * 0.36;
-  const r = base[0] * moistTint * skyLight * (1 - valleyW * 0.14 + ridgeW * 0.05);
-  const g = base[1] * moistTint * skyLight * (1 - valleyW * 0.07 + ridgeW * 0.02);
-  const b = base[2] * skyLight * (1 + valleyW * 0.06 - ridgeW * 0.03);
-  return [Math.min(1, r), Math.min(1, g), Math.min(1, b)];
-};
-
-const ROAD_SURFACE_STYLE: readonly (readonly [
-  TerrainAtlasTile,
-  readonly [number, number, number],
-])[] = [
-  ['cobble_road', [0.98, 0.96, 0.94]], // cobble
-  ['grass_lip', [0.84, 0.64, 0.44]], // dirt
-  ['alpine_rock', [0.96, 0.97, 0.99]], // stone
-  ['riverbed_pebble', [0.94, 0.92, 0.88]], // gravel
-  ['beach_sand', [1, 0.94, 0.72]], // sand
-];
-
-/** Samples a quantized 1m voxel terrain column with baked 8-dir HBAO skylight tinting. */
-export const sampleVoxelColumn = (
-  product: WorldProduct,
-  wx: number,
-  wz: number,
-): VoxelColumnSample => {
-  const hf = product.heightfield;
-  const half = hf.size * 0.5;
-  const gx = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wx + half) / hf.cellSize)));
-  const gz = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wz + half) / hf.cellSize)));
-  const idx = gz * hf.gridSize + gx;
-  const h = Math.round(sampleGridBilinear(hf.heights, hf.gridSize, hf.size, wx, wz));
-  const road = hf.roadMask[idx]!;
-  const biome = WORLD_BIOME_IDS[hf.biomes[idx]!] ?? 'temperate_grass';
-  const roadStyle = ROAD_SURFACE_STYLE[hf.roadSurface[idx]!] ?? ROAD_SURFACE_STYLE[0]!;
-  const tile: TerrainAtlasTile = road > 0.45 ? roadStyle[0] : BIOME_TILES[biome];
-  const moistTint = 0.92 + hf.moisture[idx]! * 0.1;
-  const baseTint = road > 0.45 ? roadStyle[1] : BIOME_TINTS[biome];
-  const rgb = applySkylightTint(baseTint, hf.skylight[idx]!, moistTint);
-  const waterRaw = hf.waterLevel[idx]!;
-  const waterTop = waterRaw > h + 0.05 ? waterRaw : -1e6;
-  const qCol = (v: number): number => Math.round(v * 16);
-  return {
-    h,
-    rgb,
-    tile,
-    key: `${h}:${tile}:${qCol(rgb[0])}:${qCol(rgb[1])}:${qCol(rgb[2])}`,
-    waterTop,
-    portal: hf.cavePortalMask[idx] === 1,
-  };
-};
+const GRASS_TOP_IDX = atlasTileIndex('grass_top');
+const GRASS_LIP_IDX = atlasTileIndex('grass_lip');
+const MOSS_IDX = atlasTileIndex('moss');
+const SNOW_TOP_IDX = atlasTileIndex('snow_top');
+const SNOW_LIP_IDX = atlasTileIndex('snow_lip');
+const DARK_BASALT_IDX = atlasTileIndex('dark_basalt');
+const TERRACOTTA_IDX = atlasTileIndex('terracotta');
+const ALPINE_ROCK_IDX = atlasTileIndex('alpine_rock');
 
 /** Emits voxel bridge geometry ONLY when explicitly declared in `.ashfox`. */
 export const emitExplicitBridgeGeometry = (
@@ -113,24 +31,39 @@ export const emitExplicitBridgeGeometry = (
   const [dx, dz] = bridge.direction;
   const [px, pz] = [-dz * bridge.width * 0.5, dx * bridge.width * 0.5];
   const [hx, hz] = [dx * bridge.span * 0.5, dz * bridge.span * 0.5];
-  const deckRise = bridge.style === 'arch' ? 0.9 : 0.3;
-  pushGreedyQuad(
+  const y = cy + (bridge.style === 'arch' ? 0.9 : 0.3);
+  pushQuadFlat(
     buf,
-    [
-      [cx - hx - px, cy + deckRise, cz - hz - pz],
-      [cx - hx + px, cy + deckRise, cz - hz + pz],
-      [cx + hx + px, cy + deckRise, cz + hz + pz],
-      [cx + hx - px, cy + deckRise, cz + hz - pz],
-    ],
-    [0, 1, 0],
-    [
-      [u0, v0],
-      [u0, v1],
-      [u1, v1],
-      [u1, v0],
-    ],
-    [1, 1, 1, 1],
-    [1, 1, 1],
+    cx - hx - px,
+    y,
+    cz - hz - pz,
+    cx - hx + px,
+    y,
+    cz - hz + pz,
+    cx + hx + px,
+    y,
+    cz + hz + pz,
+    cx + hx - px,
+    y,
+    cz + hz - pz,
+    0,
+    1,
+    0,
+    u0,
+    v0,
+    u0,
+    v1,
+    u1,
+    v1,
+    u1,
+    v0,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
   );
 };
 
@@ -225,7 +158,8 @@ export const emitCaveInteriorQuads = (
     const a = cave.segments[i - 1]!;
     const b = cave.segments[i]!;
     if (b.breakBefore) continue;
-    const [mx, mz] = [(a.center[0] + b.center[0]) * 0.5, (a.center[2] + b.center[2]) * 0.5];
+    const mx = (a.center[0] + b.center[0]) * 0.5;
+    const mz = (a.center[2] + b.center[2]) * 0.5;
     if (mx < originX || mx >= originX + spanM || mz < originZ || mz >= originZ + spanM) continue;
     const pA = caveSegmentPerp(cave.segments, i - 1);
     const pB = caveSegmentPerp(cave.segments, i);
@@ -260,7 +194,7 @@ export const emitCaveInteriorQuads = (
   }
 };
 
-const emitRiserQuadBand = (
+const emitRiserBandByTileIdx = (
   buf: GreedyMeshBuffers,
   axis: 'x' | 'z',
   sign: 1 | -1,
@@ -269,56 +203,59 @@ const emitRiserQuadBand = (
   spanLen: number,
   yBot: number,
   yTop: number,
-  tile: TerrainAtlasTile,
-  rgb: readonly [number, number, number],
+  tileIdx: number,
+  shade: number,
 ): void => {
-  const [u0, v0, u1, v1] = atlasTileUvRect(tile);
+  const uvOff = tileIdx * 4;
+  const u0 = ATLAS_TILE_UV_RECTS[uvOff]!;
+  const v0 = ATLAS_TILE_UV_RECTS[uvOff + 1]!;
+  const u1 = ATLAS_TILE_UV_RECTS[uvOff + 2]!;
+  const v1 = ATLAS_TILE_UV_RECTS[uvOff + 3]!;
   const s1 = startCoord + spanLen;
-  const verts: readonly (readonly [number, number, number])[] =
-    axis === 'x'
-      ? sign > 0
-        ? [
-            [fixedCoord, yBot, s1],
-            [fixedCoord, yBot, startCoord],
-            [fixedCoord, yTop, startCoord],
-            [fixedCoord, yTop, s1],
-          ]
-        : [
-            [fixedCoord, yBot, startCoord],
-            [fixedCoord, yBot, s1],
-            [fixedCoord, yTop, s1],
-            [fixedCoord, yTop, startCoord],
-          ]
-      : sign > 0
-        ? [
-            [startCoord, yBot, fixedCoord],
-            [s1, yBot, fixedCoord],
-            [s1, yTop, fixedCoord],
-            [startCoord, yTop, fixedCoord],
-          ]
-        : [
-            [s1, yBot, fixedCoord],
-            [startCoord, yBot, fixedCoord],
-            [startCoord, yTop, fixedCoord],
-            [s1, yTop, fixedCoord],
-          ];
-  pushGreedyQuad(
+  const isX = axis === 'x';
+  const a = isX === sign > 0 ? s1 : startCoord;
+  const b = a === s1 ? startCoord : s1;
+  const x0 = isX ? fixedCoord : a;
+  const x1 = isX ? fixedCoord : b;
+  const z0 = isX ? a : fixedCoord;
+  const z1 = isX ? b : fixedCoord;
+  pushQuadFlat(
     buf,
-    verts,
-    axis === 'x' ? [sign, 0, 0] : [0, 0, sign],
-    [
-      [u0, v1],
-      [u1, v1],
-      [u1, v0],
-      [u0, v0],
-    ],
-    [0.72, 0.72, 0.96, 0.96],
-    rgb,
+    x0,
+    yBot,
+    z0,
+    x1,
+    yBot,
+    z1,
+    x1,
+    yTop,
+    z1,
+    x0,
+    yTop,
+    z0,
+    isX ? sign : 0,
+    0,
+    isX ? 0 : sign,
+    u0,
+    v1,
+    u1,
+    v1,
+    u1,
+    v0,
+    u0,
+    v0,
+    0.72,
+    0.72,
+    0.96,
+    0.96,
+    shade,
+    shade,
+    shade,
   );
 };
 
 /** Emits a greedy terrain riser span partitioned into lip and cliff strata bands. */
-export const emitRiserSpan = (
+export const emitRiserSpanByTile = (
   buf: GreedyMeshBuffers,
   axis: 'x' | 'z',
   sign: 1 | -1,
@@ -327,14 +264,15 @@ export const emitRiserSpan = (
   spanLen: number,
   yBot: number,
   yTop: number,
-  topTile: TerrainAtlasTile,
+  topTileIdx: number,
 ): void => {
   const hasLip =
-    yTop - yBot >= 1 && (topTile === 'grass_top' || topTile === 'moss' || topTile === 'snow_top');
+    yTop - yBot >= 1 &&
+    (topTileIdx === GRASS_TOP_IDX || topTileIdx === MOSS_IDX || topTileIdx === SNOW_TOP_IDX);
   const lowerTop = hasLip ? yTop - 1 : yTop;
   if (hasLip) {
-    const lipTile: TerrainAtlasTile = topTile === 'snow_top' ? 'snow_lip' : 'grass_lip';
-    emitRiserQuadBand(
+    const lipIdx = topTileIdx === SNOW_TOP_IDX ? SNOW_LIP_IDX : GRASS_LIP_IDX;
+    emitRiserBandByTileIdx(
       buf,
       axis,
       sign,
@@ -343,24 +281,75 @@ export const emitRiserSpan = (
       spanLen,
       lowerTop,
       yTop,
-      lipTile,
-      [1, 1, 1],
+      lipIdx,
+      1,
     );
   }
   if (lowerTop > yBot) {
     const strataBand = (Math.floor(lowerTop / 4) & 1) === 0 ? 0.98 : 0.88;
-    const cliffTile: TerrainAtlasTile =
+    const cliffIdx =
       lowerTop - yBot >= 2
-        ? 'dark_basalt'
-        : topTile === 'terracotta'
-          ? 'terracotta'
-          : 'alpine_rock';
-    emitRiserQuadBand(buf, axis, sign, fixedCoord, startCoord, spanLen, yBot, lowerTop, cliffTile, [
+        ? DARK_BASALT_IDX
+        : topTileIdx === TERRACOTTA_IDX
+          ? TERRACOTTA_IDX
+          : ALPINE_ROCK_IDX;
+    emitRiserBandByTileIdx(
+      buf,
+      axis,
+      sign,
+      fixedCoord,
+      startCoord,
+      spanLen,
+      yBot,
+      lowerTop,
+      cliffIdx,
       strataBand,
-      strataBand,
-      strataBand,
-    ]);
+    );
   }
+};
+
+const emitValleyMistQuad = (
+  buf: GreedyMeshBuffers,
+  half: number,
+  y: number,
+  density: number,
+): void => {
+  const mistAlpha = Math.max(0, Math.min(1, density));
+  const tint = 0.86 + mistAlpha * 0.14;
+  pushQuadFlat(
+    buf,
+    -half,
+    y,
+    -half,
+    -half,
+    y,
+    half,
+    half,
+    y,
+    half,
+    half,
+    y,
+    -half,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    1,
+    1,
+    1,
+    1,
+    0,
+    1,
+    1,
+    1,
+    1,
+    0.9 * tint,
+    0.94 * tint,
+    1,
+    mistAlpha,
+  );
 };
 
 const appendDeclaredClouds = (
@@ -377,25 +366,42 @@ const appendDeclaredClouds = (
     for (let x = 0; x < n; x += 1) {
       const hash = Math.abs(Math.sin(x * 12.9898 + z * 78.233 + seed + 71) * 43758.5453) % 1;
       if (hash >= coverage) continue;
-      const [x0, x1] = [-half + x * step, -half + (x + 1) * step];
-      const [z0, z1] = [-half + z * step, -half + (z + 1) * step];
-      pushGreedyQuad(
+      const x0 = -half + x * step;
+      const x1 = -half + (x + 1) * step;
+      const z0 = -half + z * step;
+      const z1 = -half + (z + 1) * step;
+      pushQuadFlat(
         buf,
-        [
-          [x0, altitude, z0],
-          [x0, altitude, z1],
-          [x1, altitude, z1],
-          [x1, altitude, z0],
-        ],
-        [0, 1, 0],
-        [
-          [0, 0],
-          [0, 1],
-          [1, 1],
-          [1, 0],
-        ],
-        [1, 1, 1, 1],
-        [1, 0.98, 0.96],
+        x0,
+        altitude,
+        z0,
+        x0,
+        altitude,
+        z1,
+        x1,
+        altitude,
+        z1,
+        x1,
+        altitude,
+        z0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0.98,
+        0.96,
       );
     }
   }
@@ -414,28 +420,7 @@ export const buildDeclaredCanopyMesh = (product: WorldProduct): GreedyMeshBuffer
   };
   const half = product.heightfield.size * 0.5;
   if (valleyMist && valleyMist.density > 0) {
-    const y = valleyMist.altitude;
-    const mistAlpha = Math.max(0, Math.min(1, valleyMist.density));
-    const tint = 0.86 + mistAlpha * 0.14;
-    pushGreedyQuad(
-      buf,
-      [
-        [-half, y, -half],
-        [-half, y, half],
-        [half, y, half],
-        [half, y, -half],
-      ],
-      [0, 1, 0],
-      [
-        [0, 0],
-        [0, 1],
-        [1, 1],
-        [1, 0],
-      ],
-      [1, 1, 1, 1],
-      [0.9 * tint, 0.94 * tint, 1],
-      mistAlpha,
-    );
+    emitValleyMistQuad(buf, half, valleyMist.altitude, valleyMist.density);
   }
   if (clouds) {
     appendDeclaredClouds(

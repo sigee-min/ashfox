@@ -2,43 +2,75 @@ import type { WorldErosionSpec } from '../../project/world/contract';
 import { createRng } from './noise';
 
 interface DropletBrush {
-  readonly offsets: readonly number[];
-  readonly weights: readonly number[];
+  readonly offsets: Int32Array;
+  readonly weights: Float64Array;
 }
 
+const GRAD_SCRATCH = new Float64Array(3);
+
 const buildErosionBrush = (gridSize: number, radius = 2): DropletBrush => {
-  const offsets: number[] = [];
-  const rawWeights: number[] = [];
+  const maxEntries = (radius * 2 + 1) * (radius * 2 + 1);
+  const tmpOff = new Int32Array(maxEntries);
+  const tmpW = new Float64Array(maxEntries);
+  let count = 0;
   let sum = 0;
   for (let dz = -radius; dz <= radius; dz += 1) {
     for (let dx = -radius; dx <= radius; dx += 1) {
       const d = Math.hypot(dx, dz);
       if (d > radius) continue;
       const w = Math.max(0, radius - d);
-      offsets.push(dz * gridSize + dx);
-      rawWeights.push(w);
+      tmpOff[count] = dz * gridSize + dx;
+      tmpW[count] = w;
       sum += w;
+      count += 1;
     }
   }
-  return { offsets, weights: rawWeights.map((w) => (sum > 0 ? w / sum : 0)) };
+  const offsets = tmpOff.slice(0, count);
+  const weights = tmpW.slice(0, count);
+  if (sum > 0) {
+    for (let i = 0; i < count; i += 1) weights[i] = weights[i]! / sum;
+  }
+  return { offsets, weights };
 };
 
-const sampleHeightAndGrad = (heights: Float32Array, gridSize: number, x: number, z: number) => {
+const sampleHeightAndGrad = (
+  heights: Float32Array,
+  gridSize: number,
+  x: number,
+  z: number,
+): void => {
   const ix = Math.floor(x);
   const iz = Math.floor(z);
   const u = x - ix;
   const v = z - iz;
   const row0 = iz * gridSize;
-  const row1 = (iz + 1) * gridSize;
+  const row1 = row0 + gridSize;
   const h00 = heights[row0 + ix]!;
   const h10 = heights[row0 + ix + 1]!;
   const h01 = heights[row1 + ix]!;
   const h11 = heights[row1 + ix + 1]!;
-  return {
-    h: h00 * (1 - u) * (1 - v) + h10 * u * (1 - v) + h01 * (1 - u) * v + h11 * u * v,
-    gx: (h10 - h00) * (1 - v) + (h11 - h01) * v,
-    gz: (h01 - h00) * (1 - u) + (h11 - h10) * u,
-  };
+  GRAD_SCRATCH[0] = h00 * (1 - u) * (1 - v) + h10 * u * (1 - v) + h01 * (1 - u) * v + h11 * u * v;
+  GRAD_SCRATCH[1] = (h10 - h00) * (1 - v) + (h11 - h01) * v;
+  GRAD_SCRATCH[2] = (h01 - h00) * (1 - u) + (h11 - h10) * u;
+};
+
+const sampleHeightOnly = (
+  heights: Float32Array,
+  gridSize: number,
+  x: number,
+  z: number,
+): number => {
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  const u = x - ix;
+  const v = z - iz;
+  const row0 = iz * gridSize;
+  const row1 = row0 + gridSize;
+  const h00 = heights[row0 + ix]!;
+  const h10 = heights[row0 + ix + 1]!;
+  const h01 = heights[row1 + ix]!;
+  const h11 = heights[row1 + ix + 1]!;
+  return h00 * (1 - u) * (1 - v) + h10 * u * (1 - v) + h01 * (1 - u) * v + h11 * u * v;
 };
 
 const applyBrushDelta = (
@@ -51,8 +83,9 @@ const applyBrushDelta = (
 ): void => {
   if (cx < 2 || cz < 2 || cx >= gridSize - 2 || cz >= gridSize - 2) return;
   const centerIdx = cz * gridSize + cx;
-  for (let i = 0; i < brush.offsets.length; i += 1) {
-    heights[centerIdx + brush.offsets[i]!]! += delta * brush.weights[i]!;
+  const { offsets, weights } = brush;
+  for (let i = 0; i < offsets.length; i += 1) {
+    heights[centerIdx + offsets[i]!]! += delta * weights[i]!;
   }
 };
 
@@ -64,22 +97,31 @@ const stepSingleDroplet = (
   brush: DropletBrush,
   strength: number,
 ): void => {
-  let [x, z, dirX, dirZ, speed, water, sediment] = [startX, startZ, 0, 0, 1, 1, 0];
+  let x = startX;
+  let z = startZ;
+  let dirX = 0;
+  let dirZ = 0;
+  let speed = 1;
+  let water = 1;
+  let sediment = 0;
   const capFactor = 3.2 * Math.min(2, strength);
+  const limit = gridSize - 3;
   for (let step = 0; step < 36; step += 1) {
     const ix = Math.floor(x);
     const iz = Math.floor(z);
-    if (ix < 2 || iz < 2 || ix >= gridSize - 3 || iz >= gridSize - 3) break;
-    const oldSample = sampleHeightAndGrad(heights, gridSize, x, z);
-    dirX = dirX * 0.2 - oldSample.gx * 0.8;
-    dirZ = dirZ * 0.2 - oldSample.gz * 0.8;
+    if (ix < 2 || iz < 2 || ix >= limit || iz >= limit) break;
+    sampleHeightAndGrad(heights, gridSize, x, z);
+    const oldH = GRAD_SCRATCH[0]!;
+    dirX = dirX * 0.2 - GRAD_SCRATCH[1]! * 0.8;
+    dirZ = dirZ * 0.2 - GRAD_SCRATCH[2]! * 0.8;
     const len = Math.hypot(dirX, dirZ);
     if (len < 1e-6) break;
     dirX /= len;
     dirZ /= len;
-    const [nx, nz] = [x + dirX, z + dirZ];
-    if (nx < 2 || nz < 2 || nx >= gridSize - 3 || nz >= gridSize - 3) break;
-    const dh = sampleHeightAndGrad(heights, gridSize, nx, nz).h - oldSample.h;
+    const nx = x + dirX;
+    const nz = z + dirZ;
+    if (nx < 2 || nz < 2 || nx >= limit || nz >= limit) break;
+    const dh = sampleHeightOnly(heights, gridSize, nx, nz) - oldH;
     const cap = Math.max(-dh, 0.02) * speed * water * capFactor;
     const delta =
       sediment > cap || dh > 0
@@ -101,34 +143,52 @@ const strataTalusAt = (baseTalus: number, h: number): number => {
   return baseTalus * (0.72 + 0.62 * wave);
 };
 
+const steepestThermalTarget = (
+  heights: Float32Array,
+  gridSize: number,
+  idx: number,
+  h: number,
+): { readonly targetIdx: number; readonly maxDiff: number } => {
+  let maxDiff = 0;
+  let targetIdx = -1;
+  const dL = h - heights[idx - 1]!;
+  if (dL > maxDiff) {
+    maxDiff = dL;
+    targetIdx = idx - 1;
+  }
+  const dR = h - heights[idx + 1]!;
+  if (dR > maxDiff) {
+    maxDiff = dR;
+    targetIdx = idx + 1;
+  }
+  const dU = h - heights[idx - gridSize]!;
+  if (dU > maxDiff) {
+    maxDiff = dU;
+    targetIdx = idx - gridSize;
+  }
+  const dD = h - heights[idx + gridSize]!;
+  if (dD > maxDiff) {
+    maxDiff = dD;
+    targetIdx = idx + gridSize;
+  }
+  return { targetIdx, maxDiff };
+};
+
 const runThermalPass = (
   heights: Float32Array,
+  delta: Float32Array,
   gridSize: number,
   talus: number,
   rate: number,
 ): void => {
-  const delta = new Float32Array(heights.length);
-  const dirs = [
-    [-1, 0],
-    [1, 0],
-    [0, -1],
-    [0, 1],
-  ] as const;
+  delta.fill(0);
   for (let z = 1; z < gridSize - 1; z += 1) {
+    const rowBase = z * gridSize;
     for (let x = 1; x < gridSize - 1; x += 1) {
-      const idx = z * gridSize + x;
+      const idx = rowBase + x;
       const h = heights[idx]!;
       const localTalus = strataTalusAt(talus, h);
-      let maxDiff = 0;
-      let targetIdx = -1;
-      for (const [dx, dz] of dirs) {
-        const nIdx = (z + dz) * gridSize + (x + dx);
-        const diff = h - heights[nIdx]!;
-        if (diff > maxDiff) {
-          maxDiff = diff;
-          targetIdx = nIdx;
-        }
-      }
+      const { targetIdx, maxDiff } = steepestThermalTarget(heights, gridSize, idx, h);
       if (targetIdx >= 0 && maxDiff > localTalus) {
         const move = (maxDiff - localTalus) * 0.35 * rate;
         delta[idx]! -= move;
@@ -139,16 +199,9 @@ const runThermalPass = (
   for (let i = 0; i < heights.length; i += 1) heights[i]! += delta[i]!;
 };
 
-const HBAO_DIRS = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-  [1, 1],
-  [-1, 1],
-  [1, -1],
-  [-1, -1],
-] as const;
+const HBAO_DX = new Int8Array([1, -1, 0, 0, 1, -1, 1, -1]);
+const HBAO_DZ = new Int8Array([0, 0, 1, -1, 1, 1, -1, -1]);
+const HBAO_DIAG = new Uint8Array([0, 0, 0, 0, 1, 1, 1, 1]);
 
 const rayHorizonOcc = (
   heights: Float32Array,
@@ -158,14 +211,20 @@ const rayHorizonOcc = (
   z: number,
   dx: number,
   dz: number,
+  diag: number,
   steps: number,
 ): number => {
   const h0 = heights[z * gridSize + x]!;
-  const dirScale = dx !== 0 && dz !== 0 ? cellSize * Math.SQRT2 : cellSize;
+  const dirScale = diag ? cellSize * Math.SQRT2 : cellSize;
+  const maxIdx = gridSize - 1;
   let maxTan = 0;
   for (let s = 1; s <= steps; s += 1) {
-    const nx = Math.max(0, Math.min(gridSize - 1, x + dx * s));
-    const nz = Math.max(0, Math.min(gridSize - 1, z + dz * s));
+    let nx = x + dx * s;
+    let nz = z + dz * s;
+    if (nx < 0) nx = 0;
+    else if (nx > maxIdx) nx = maxIdx;
+    if (nz < 0) nz = 0;
+    else if (nz > maxIdx) nz = maxIdx;
     const slope = (heights[nz * gridSize + nx]! - h0) / (s * dirScale);
     if (slope > maxTan) maxTan = slope;
   }
@@ -181,10 +240,21 @@ const cellHorizonSky = (
   steps: number,
 ): number => {
   let occSum = 0;
-  for (const [dx, dz] of HBAO_DIRS) {
-    occSum += rayHorizonOcc(heights, gridSize, cellSize, x, z, dx, dz, steps);
+  for (let d = 0; d < 8; d += 1) {
+    occSum += rayHorizonOcc(
+      heights,
+      gridSize,
+      cellSize,
+      x,
+      z,
+      HBAO_DX[d]!,
+      HBAO_DZ[d]!,
+      HBAO_DIAG[d]!,
+      steps,
+    );
   }
-  return Math.max(0.25, Math.min(1, 1 - (occSum / HBAO_DIRS.length) * 0.85));
+  const vis = 1 - (occSum / 8) * 0.85;
+  return vis < 0.25 ? 0.25 : vis > 1 ? 1 : vis;
 };
 
 /** Computes 8-direction baked heightfield horizon sky-visibility (`[0.25..1.0]`). */
@@ -196,8 +266,9 @@ export const computeHorizonSkylight = (
   const sky = new Float32Array(heights.length);
   const steps = Math.max(4, Math.min(10, Math.round(16 / Math.max(1, cellSize))));
   for (let z = 0; z < gridSize; z += 1) {
+    const rowBase = z * gridSize;
     for (let x = 0; x < gridSize; x += 1) {
-      sky[z * gridSize + x] = cellHorizonSky(heights, gridSize, cellSize, x, z, steps);
+      sky[rowBase + x] = cellHorizonSky(heights, gridSize, cellSize, x, z, steps);
     }
   }
   return sky;
@@ -206,8 +277,9 @@ export const computeHorizonSkylight = (
 const clampErosionSpikes = (heights: Float32Array, gridSize: number, cellSize: number): void => {
   const maxStepDiff = Math.max(18, cellSize * 8);
   for (let z = 1; z < gridSize - 1; z += 1) {
+    const rowBase = z * gridSize;
     for (let x = 1; x < gridSize - 1; x += 1) {
-      const idx = z * gridSize + x;
+      const idx = rowBase + x;
       const avg =
         (heights[idx - 1]! +
           heights[idx + 1]! +
@@ -245,7 +317,8 @@ export const applyTerrainErosion = (
     const passes = Math.max(1, Math.min(18, Math.round(spec.thermal * 10)));
     const talus = cellSize * 0.72;
     const rate = Math.min(1, spec.thermal);
-    for (let p = 0; p < passes; p += 1) runThermalPass(heights, gridSize, talus, rate);
+    const delta = new Float32Array(heights.length);
+    for (let p = 0; p < passes; p += 1) runThermalPass(heights, delta, gridSize, talus, rate);
   }
   clampErosionSpikes(heights, gridSize, cellSize);
 };

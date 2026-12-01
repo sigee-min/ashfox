@@ -1,6 +1,10 @@
 import { AUDIO_POLICY } from '@ashfox/audio-core';
 import { compareText } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../../canonicalJson';
+import {
+  validateAssetDeclarations,
+  type AssetDeclarations,
+} from '../../project/directory/declarations';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { readDirectoryWorkspace } from '../../project/directory/read';
 import { lexProgramSource } from '../../project/program/syntax/lex';
@@ -11,8 +15,11 @@ import {
   collectModelCueTarget,
   validateWorkspaceCueLinks,
   type WorkspaceCueModelTarget,
+  type WorkspaceEntrySelector,
 } from '../../project/workspace';
 import { sha256Digest } from '../../provenance/digest';
+import type { WorldSourceUnit } from '../../project/world';
+import type { WorldProduct } from '../world';
 import { withStructureTileTextureCache } from '../structure/mesh/atlas';
 import type { StructureAuditEvaluator } from '../structure/contract';
 import { createDirectoryWorkspaceCache, type DirectoryWorkspaceCache } from './cache';
@@ -37,6 +44,7 @@ import {
   type DirectoryProduct,
   type EntryOutput,
 } from './registry';
+import { prepareDirectoryWorld } from './world';
 
 export type { DirectoryProduct };
 
@@ -248,6 +256,67 @@ const compileDirectory = (
     products: Object.freeze(products),
     ...(cueCheck.warnings.length > 0 ? { warnings: Object.freeze(cueCheck.warnings) } : {}),
   };
+};
+
+export type PreparedWorldWorkspace =
+  | {
+      readonly ok: true;
+      readonly config: DirectoryWorkspace;
+      readonly entry: WorkspaceEntrySelector;
+      readonly sourcePath: string;
+      readonly declarations: AssetDeclarations;
+      readonly unit: WorldSourceUnit;
+      readonly world: WorldProduct;
+    }
+  | DirectoryFailure;
+
+export const prepareWorldWorkspaceEntry = (
+  configuration: string,
+  files: readonly DirectoryFile[],
+  virtualLibraries?: ReadonlyMap<string, string>,
+): PreparedWorldWorkspace => {
+  try {
+    const config = readDirectoryWorkspace(configuration);
+    const effectiveFiles = mergeVirtualLibraryFiles(files, virtualLibraries, (path, source) => ({
+      path,
+      source,
+    }));
+    assertSourceBudget(effectiveFiles);
+    const filesByPath = declaredFiles(config, effectiveFiles);
+    const entries = declaredEntries(config);
+    validateCanonicalLayout(
+      config,
+      filesByPath,
+      entries.map((e) => e.path),
+    );
+    const modFailure = checkDirectoryModularity(effectiveFiles);
+    if (modFailure) return modFailure;
+    const target = entries[0]!;
+    if (entries.length !== 1 || entryTopKind(target.path, filesByPath) !== 'world') {
+      throw new Error('Expected single world workspace entry');
+    }
+    const prepared = prepareDirectoryWorld(filesByPath, target.path);
+    if (prepared.unit.id !== target.entry.entryName) {
+      throw new Error(`Entry name must match world id: ${target.path}`);
+    }
+    const declarations = validateAssetDeclarations(
+      'world',
+      prepared.unit.outputs,
+      prepared.unit.previews,
+      target.path,
+    );
+    return {
+      ok: true,
+      config,
+      entry: target.entry,
+      sourcePath: target.path,
+      declarations,
+      unit: prepared.unit,
+      world: prepared.world,
+    };
+  } catch (error) {
+    return compileFailure(error);
+  }
 };
 
 export const compileDirectoryWorkspace = (

@@ -31,20 +31,6 @@ export const hash2d = (ix: number, iz: number, seed: number): number => {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
 
-export const valueNoise2d = (x: number, z: number, seed: number): number => {
-  const ix = Math.floor(x);
-  const iz = Math.floor(z);
-  const fx = x - ix;
-  const fz = z - iz;
-  const ux = fx * fx * (3 - 2 * fx);
-  const uz = fz * fz * (3 - 2 * fz);
-  const a = hash2d(ix, iz, seed);
-  const b = hash2d(ix + 1, iz, seed);
-  const c = hash2d(ix, iz + 1, seed);
-  const d = hash2d(ix + 1, iz + 1, seed);
-  return (a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz) * 2 - 1;
-};
-
 export const fbm2d = (
   x: number,
   z: number,
@@ -58,7 +44,21 @@ export const fbm2d = (
   let freq = 1;
   let norm = 0;
   for (let i = 0; i < octaves; i += 1) {
-    sum += amp * valueNoise2d(x * freq, z * freq, seed + i * 1013);
+    const sx = x * freq;
+    const sz = z * freq;
+    const ix = Math.floor(sx);
+    const iz = Math.floor(sz);
+    const fx = sx - ix;
+    const fz = sz - iz;
+    const ux = fx * fx * (3 - 2 * fx);
+    const uz = fz * fz * (3 - 2 * fz);
+    const oSeed = seed + i * 1013;
+    const a = hash2d(ix, iz, oSeed);
+    const b = hash2d(ix + 1, iz, oSeed);
+    const c = hash2d(ix, iz + 1, oSeed);
+    const d = hash2d(ix + 1, iz + 1, oSeed);
+    const v = (a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz) * 2 - 1;
+    sum += amp * v;
     norm += amp;
     amp *= gain;
     freq *= lacunarity;
@@ -72,7 +72,21 @@ export const ridgedFbm2d = (x: number, z: number, seed: number, octaves = 4): nu
   let freq = 1;
   let norm = 0;
   for (let i = 0; i < octaves; i += 1) {
-    const n = 1 - Math.abs(valueNoise2d(x * freq, z * freq, seed + i * 1973));
+    const sx = x * freq;
+    const sz = z * freq;
+    const ix = Math.floor(sx);
+    const iz = Math.floor(sz);
+    const fx = sx - ix;
+    const fz = sz - iz;
+    const ux = fx * fx * (3 - 2 * fx);
+    const uz = fz * fz * (3 - 2 * fz);
+    const oSeed = seed + i * 1973;
+    const a = hash2d(ix, iz, oSeed);
+    const b = hash2d(ix + 1, iz, oSeed);
+    const c = hash2d(ix, iz + 1, oSeed);
+    const d = hash2d(ix + 1, iz + 1, oSeed);
+    const v = (a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz) * 2 - 1;
+    const n = 1 - Math.abs(v);
     sum += amp * n * n;
     norm += amp;
     amp *= 0.5;

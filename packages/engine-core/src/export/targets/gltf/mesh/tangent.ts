@@ -26,7 +26,7 @@ const accumulateTriTangents = (
   const bx = (e2x * du1 - e1x * du2) * inv;
   const by = (e2y * du1 - e1y * du2) * inv;
   const bz = (e2z * du1 - e1z * du2) * inv;
-  for (const idx of [i0, i1, i2]) {
+  const addAcc = (idx: number): void => {
     const off = idx * 3;
     tAcc[off] = tAcc[off]! + tx;
     tAcc[off + 1] = tAcc[off + 1]! + ty;
@@ -34,24 +34,15 @@ const accumulateTriTangents = (
     bAcc[off] = bAcc[off]! + bx;
     bAcc[off + 1] = bAcc[off + 1]! + by;
     bAcc[off + 2] = bAcc[off + 2]! + bz;
-  }
+  };
+  addAcc(i0);
+  addAcc(i1);
+  addAcc(i2);
 };
 
-const fallbackOrthoTangent = (
-  nx: number,
-  ny: number,
-  nz: number,
-): readonly [number, number, number] => {
-  const ax = Math.abs(ny) < 0.999 ? 0 : 1;
-  const ay = Math.abs(ny) < 0.999 ? 1 : 0;
-  const cx = ay * nz;
-  const cy = -ax * nz;
-  const cz = ax * ny - ay * nx;
-  const len = Math.hypot(cx, cy, cz) || 1;
-  return [cx / len, cy / len, cz / len];
-};
-
-const orthonormalizeVertex = (
+const writeOrthonormalTangent = (
+  out: number[],
+  v4: number,
   nx: number,
   ny: number,
   nz: number,
@@ -61,7 +52,7 @@ const orthonormalizeVertex = (
   bx: number,
   by: number,
   bz: number,
-): readonly [number, number, number, number] => {
+): void => {
   const nLen = Math.hypot(nx, ny, nz) || 1;
   const unx = nx / nLen;
   const uny = ny / nLen;
@@ -71,13 +62,31 @@ const orthonormalizeVertex = (
   const oy = ty - uny * dotNt;
   const oz = tz - unz * dotNt;
   const oLen = Math.hypot(ox, oy, oz);
-  const [utx, uty, utz] =
-    oLen > 1e-6 ? [ox / oLen, oy / oLen, oz / oLen] : fallbackOrthoTangent(unx, uny, unz);
+  let utx: number;
+  let uty: number;
+  let utz: number;
+  if (oLen > 1e-6) {
+    utx = ox / oLen;
+    uty = oy / oLen;
+    utz = oz / oLen;
+  } else {
+    const ax = Math.abs(uny) < 0.999 ? 0 : 1;
+    const ay = Math.abs(uny) < 0.999 ? 1 : 0;
+    const fx = ay * unz;
+    const fy = -ax * unz;
+    const fz = ax * uny - ay * unx;
+    const fLen = Math.hypot(fx, fy, fz) || 1;
+    utx = fx / fLen;
+    uty = fy / fLen;
+    utz = fz / fLen;
+  }
   const cx = uny * utz - unz * uty;
   const cy = unz * utx - unx * utz;
   const cz = unx * uty - uny * utx;
-  const w = cx * bx + cy * by + cz * bz < 0 ? -1 : 1;
-  return [utx, uty, utz, w];
+  out[v4] = utx;
+  out[v4 + 1] = uty;
+  out[v4 + 2] = utz;
+  out[v4 + 3] = cx * bx + cy * by + cz * bz < 0 ? -1 : 1;
 };
 
 /**
@@ -107,7 +116,9 @@ export const computeOrthogonalTangents = (
   const tangents = new Array<number>(count * 4);
   for (let v = 0; v < count; v += 1) {
     const v3 = v * 3;
-    const [tx, ty, tz, w] = orthonormalizeVertex(
+    writeOrthonormalTangent(
+      tangents,
+      v * 4,
       normals[v3]!,
       normals[v3 + 1]!,
       normals[v3 + 2]!,
@@ -118,11 +129,6 @@ export const computeOrthogonalTangents = (
       bAcc[v3 + 1]!,
       bAcc[v3 + 2]!,
     );
-    const v4 = v * 4;
-    tangents[v4] = tx;
-    tangents[v4 + 1] = ty;
-    tangents[v4 + 2] = tz;
-    tangents[v4 + 3] = w;
   }
   return tangents;
 };

@@ -36,7 +36,7 @@ import {
   type InstancedWorldProp,
 } from './worldScatter';
 
-export { WORLD_LOD_DISTANCES, buildWorldHorizonGlb, type WorldChunkMeta };
+export { buildDeclaredCanopyGlb, buildWorldHorizonGlb, WORLD_LOD_DISTANCES, type WorldChunkMeta };
 
 export interface WorldChunkArtifact {
   readonly cx: number;
@@ -175,7 +175,6 @@ const buildChunkGltfDoc = (
   materials: GltfMaterial[],
   usesInstancing: boolean,
 ): GltfDocument => {
-  const bin = writer.toUint8Array();
   const used: GltfExtensionName[] = usesInstancing
     ? ['MSFT_lod', 'EXT_mesh_gpu_instancing']
     : ['MSFT_lod'];
@@ -185,7 +184,7 @@ const buildChunkGltfDoc = (
     scene: 0,
     scenes: [{ name: `c_${cx}_${cz}`, nodes: [0] }],
     nodes,
-    buffers: [{ byteLength: bin.byteLength }],
+    buffers: [{ byteLength: writer.byteLength }],
     bufferViews: writer.state.bufferViews,
     accessors: writer.state.accessors,
     meshes,
@@ -211,11 +210,15 @@ const expandPositionsBounds = (
 ): void => {
   if (!positions) return;
   for (let i = 0; i < positions.length; i += 3) {
-    for (let k = 0; k < 3; k += 1) {
-      const v = positions[i + k]!;
-      if (v < min[k]!) min[k] = v;
-      if (v > max[k]!) max[k] = v;
-    }
+    const x = positions[i]!;
+    const y = positions[i + 1]!;
+    const z = positions[i + 2]!;
+    if (x < min[0]) min[0] = x;
+    if (x > max[0]) max[0] = x;
+    if (y < min[1]) min[1] = y;
+    if (y > max[1]) max[1] = y;
+    if (z < min[2]) min[2] = z;
+    if (z > max[2]) max[2] = z;
   }
 };
 
@@ -319,7 +322,12 @@ const buildSingleChunkGlb = (
   return { glbBytes: buildGlb(doc, writer.toUint8Array()), drawCallsLod0, boundsMin, boundsMax };
 };
 
-const buildChunkArtifact = (product: WorldProduct, cx: number, cz: number): WorldChunkArtifact => {
+/** Compiles one terrain chunk's GLB, height bin, nav bin, and metadata. */
+export const buildWorldChunkArtifact = (
+  product: WorldProduct,
+  cx: number,
+  cz: number,
+): WorldChunkArtifact => {
   const hf = product.heightfield;
   const [originX, originZ] = [
     -hf.size * 0.5 + cx * hf.chunkSize,
@@ -367,16 +375,17 @@ const buildChunkArtifact = (product: WorldProduct, cx: number, cz: number): Worl
   };
 };
 
-/** Compiles chunked greedy-meshed PBR voxel GLBs, height/nav bins, metadata, and 1-draw-call horizon GLB. */
-export const buildWorldGltfBundle = (product: WorldProduct): WorldGltfBundle => {
-  const hf = product.heightfield;
-  const chunks: WorldChunkArtifact[] = [];
-  for (let cz = 0; cz < hf.chunksPerAxis; cz += 1) {
-    for (let cx = 0; cx < hf.chunksPerAxis; cx += 1)
-      chunks.push(buildChunkArtifact(product, cx, cz));
-  }
-  const horizonGlbBytes = buildWorldHorizonGlb(product);
-  const canopyGlbBytes = buildDeclaredCanopyGlb(product);
+/** Sorts prebuilt chunks in canonical `(cz, cx)` order and builds horizon, canopy, and manifest. */
+export const assembleWorldGltfBundle = (
+  product: WorldProduct,
+  rawChunks: readonly WorldChunkArtifact[],
+  prebuiltHorizon?: Uint8Array,
+  prebuiltCanopy?: Uint8Array,
+): WorldGltfBundle => {
+  const chunks = [...rawChunks].sort((a, b) => a.cz - b.cz || a.cx - b.cx);
+  const horizonGlbBytes = prebuiltHorizon ?? buildWorldHorizonGlb(product);
+  const canopyGlbBytes =
+    prebuiltCanopy !== undefined ? prebuiltCanopy : buildDeclaredCanopyGlb(product);
   return {
     chunks,
     horizonGlbPath: 'world_horizon.glb',
@@ -390,4 +399,15 @@ export const buildWorldGltfBundle = (product: WorldProduct): WorldGltfBundle => 
       canopyGlbBytes !== undefined,
     ),
   };
+};
+
+/** Compiles chunked greedy-meshed PBR voxel GLBs, height/nav bins, metadata, and 1-draw-call horizon GLB. */
+export const buildWorldGltfBundle = (product: WorldProduct): WorldGltfBundle => {
+  const hf = product.heightfield;
+  const chunks: WorldChunkArtifact[] = [];
+  for (let cz = 0; cz < hf.chunksPerAxis; cz += 1) {
+    for (let cx = 0; cx < hf.chunksPerAxis; cx += 1)
+      chunks.push(buildWorldChunkArtifact(product, cx, cz));
+  }
+  return assembleWorldGltfBundle(product, chunks);
 };
