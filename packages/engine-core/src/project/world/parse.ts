@@ -372,6 +372,9 @@ const resolveWorldRegions = (draft: WorldDraft, terrain: WorldTerrainSpec): Worl
           elevation: draft.elevation ?? Math.round(Math.max(64, Math.min(90, terrain.size * 0.5))),
           climate: draft.climate,
           blend: terrain.size * 0.1,
+          coastalPlain: 0.45,
+          coastWarp: 0.3,
+          ruggedness: 0.5,
         },
       ];
 

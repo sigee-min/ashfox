@@ -123,6 +123,9 @@ export interface WorldRegionSpec {
   readonly elevation: number;
   readonly climate: WorldClimate;
   readonly blend: number;
+  readonly coastalPlain: number;
+  readonly coastWarp: number;
+  readonly ruggedness: number;
 }
 
 export interface WorldPlacementSpec {

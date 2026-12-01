@@ -78,10 +78,31 @@ const classifyByClimateIdx = (climate: WorldClimate, temp: number, moist: number
   return moist > 0.5 ? BIOME_TEMPERATE_FOREST : BIOME_TEMPERATE_GRASS;
 };
 
+const isSnowPeakCell = (
+  h: number,
+  seaLevel: number,
+  steepDrop: number,
+  stepM: number,
+  temp: number,
+  climate: WorldClimate,
+): boolean => {
+  if (climate === 'arid' || climate === 'volcanic') return false;
+  let baseLine = seaLevel + 62;
+  if (climate === 'tundra') baseLine = seaLevel + 22;
+  else if (temp < 0.26) baseLine = seaLevel + 44;
+  const snowLine = baseLine + (temp - 0.2) * 30;
+  if (h < snowLine) return false;
+  const highAlpine = h >= snowLine + 24;
+  const slopeLimit = highAlpine ? 0.78 : h >= snowLine + 10 ? 0.6 : 0.46;
+  const stepLimit = highAlpine ? 7 : 5;
+  return steepDrop <= slopeLimit && stepM < stepLimit;
+};
+
 const classifyWhittakerBiomeIdx = (
   h: number,
   seaLevel: number,
   slope: number,
+  steepDrop: number,
   stepM: number,
   temp: number,
   moist: number,
@@ -90,14 +111,10 @@ const classifyWhittakerBiomeIdx = (
 ): number => {
   if (river > 0.35) return BIOME_RIVERBED;
   if (h <= seaLevel - 1) return BIOME_OCEAN_FLOOR;
-  if (h <= seaLevel + 2 && slope < 0.55 && climate !== 'volcanic') return BIOME_BEACH_SAND;
-  if (slope > 0.85 || stepM >= 3) {
+  if (h <= seaLevel + 2.5 && slope < 0.72 && climate !== 'volcanic') return BIOME_BEACH_SAND;
+  if (isSnowPeakCell(h, seaLevel, steepDrop, stepM, temp, climate)) return BIOME_SNOW_PEAK;
+  if (steepDrop > 0.68 || slope > 2.2 || stepM >= 5) {
     return climate === 'volcanic' ? BIOME_VOLCANIC_BASALT : BIOME_ALPINE_ROCK;
-  }
-  const snowCrown = h >= seaLevel + 72 && slope <= 0.9 && stepM <= 3;
-  const snowRidge = h >= seaLevel + 50 && temp < 0.45 && slope <= 0.68 && stepM <= 2;
-  if (climate !== 'arid' && climate !== 'volcanic' && (snowCrown || snowRidge)) {
-    return BIOME_SNOW_PEAK;
   }
   return classifyByClimateIdx(climate, temp, moist);
 };
@@ -107,12 +124,17 @@ const writeSplatWeights = (
   sBase: number,
   biomeIdx: number,
   slope: number,
+  steepDrop: number,
   stepM: number,
   h: number,
   seaLevel: number,
 ): void => {
-  let rock = clamp01((slope - 0.35) * 1.4 + (stepM >= 2 ? 0.45 : 0));
-  let snow = biomeIdx === BIOME_SNOW_PEAK ? 1 : 0;
+  const isSnow = biomeIdx === BIOME_SNOW_PEAK;
+  const isRock = biomeIdx === BIOME_ALPINE_ROCK || biomeIdx === BIOME_VOLCANIC_BASALT;
+  let rock = isSnow
+    ? clamp01((steepDrop - 0.36) * 2.2)
+    : clamp01((slope - 0.72) * 1.1 + (stepM >= 3 ? 0.5 : 0));
+  let snow = isSnow ? 1 : 0;
   const sand =
     biomeIdx === BIOME_BEACH_SAND ||
     biomeIdx === BIOME_DESERT_SAND ||
@@ -128,11 +150,10 @@ const writeSplatWeights = (
     biomeIdx === BIOME_TUNDRA
       ? 1
       : 0;
-  if (h >= seaLevel + 52 && slope <= 0.68 && biomeIdx !== BIOME_VOLCANIC_BASALT) {
-    snow = Math.max(snow, 0.9);
-  }
-  if (biomeIdx === BIOME_ALPINE_ROCK || biomeIdx === BIOME_VOLCANIC_BASALT) {
-    rock = Math.max(rock, 0.9);
+  if (isSnow && h >= seaLevel + 28 && steepDrop <= 0.72) snow = Math.max(snow, 0.96);
+  if (isRock) {
+    rock = Math.max(rock, 0.95);
+    snow = 0;
   }
   const total = rock + snow + grass + sand || 1;
   const r = Math.floor((rock / total) * 255);
@@ -171,12 +192,14 @@ export const compileBiomesAndSplatmap = (
       if (h > heightMax) heightMax = h;
       const ny = Math.max(0.01, normals[idx * 3 + 1]!);
       const slope = Math.sqrt(Math.max(0, 1 - ny * ny)) / ny;
+      const steepDrop = 1 - ny;
       const stepM = maxNeighborStep(heights, gridSize, x, z);
       const climate = WORLD_CLIMATES[climates[idx]!] ?? 'temperate';
       const biomeIdx = classifyWhittakerBiomeIdx(
         h,
         seaLevel,
         slope,
+        steepDrop,
         stepM,
         temperature[idx]!,
         moisture[idx]!,
@@ -184,7 +207,7 @@ export const compileBiomesAndSplatmap = (
         riverMask[idx]!,
       );
       biomes[idx] = biomeIdx;
-      writeSplatWeights(splatmap, idx * 4, biomeIdx, slope, stepM, h, seaLevel);
+      writeSplatWeights(splatmap, idx * 4, biomeIdx, slope, steepDrop, stepM, h, seaLevel);
     }
   }
 

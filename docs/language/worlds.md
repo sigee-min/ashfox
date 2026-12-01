@@ -8,7 +8,7 @@ Native world files use `ashfox 1` followed by `world <name> { ... }` under `asse
 | --- | --- |
 | `terrain { ... }` | `size`, `chunk_size`, `streaming`, `sea_level`, `ocean_floor`, `seed`, `erosion { hydraulic; thermal; }`, `hydrology { rivers; lakes; }` |
 | `atmosphere { ... }` | `preset = golden_hour \| clear_day \| overcast \| twilight`, `sun_elevation`, `sun_azimuth`, `fog_color`, `fog_density`, optional `clouds { altitude; coverage; }`, optional `valley_mist { altitude; density; }` |
-| `region <name> { ... }` | `landform = continent \| island \| archipelago \| basin \| alpine_valley \| canyon \| caldera \| ridged_spire`, `at = (x, z)`, `radius`, `elevation`, `climate = tundra \| temperate \| arid \| tropical \| volcanic`, `blend` |
+| `region <name> { ... }` | `landform = continent \| island \| archipelago \| basin \| alpine_valley \| canyon \| caldera \| ridged_spire`, `at = (x, z)`, `radius`, `elevation`, `climate = tundra \| temperate \| arid \| tropical \| volcanic`, `blend`, optional `[0, 1]` knobs: `coastal_plain` (`0.45`), `coast_warp` (`0.30`), `ruggedness` (`0.50`) |
 | `settlement <name> { ... }` | `at`, `radius`, `safe_zone`, `flatten { blend; elevation?; }`, `place <structure> as <alias> { offset; facing; footprint; }` |
 | `road <name> { ... }` | `from`, `through = [...]`, `to`, `width`, `max_slope`, `surface = cobble \| dirt \| stone \| gravel \| sand` |
 | `route <name> { ... }` | `kind = trade \| patrol \| ferry \| trail \| caravan`, `from`, `through`, `to`, `width`, `max_slope`, `surface` |
