@@ -338,6 +338,8 @@ const runCrowdChecks = async () => {
   assert.match(gdRuntime, /BONE_WEIGHTS/);
   assert.match(gdRuntime, /u_bat_norm_scale/);
   assert.match(gdRuntime, /_extract_surface_appearance/);
+  assert.match(gdRuntime, /_compute_bat_aabb/);
+  assert.match(gdRuntime, /custom_aabb/);
   assert.match(gdRuntime, /_build_crowd_shader_code/);
   assert.match(gdRuntime, /TRANSPARENCY_ALPHA_SCISSOR/);
   assert.match(gdRuntime, /ALPHA_SCISSOR_THRESHOLD/);
