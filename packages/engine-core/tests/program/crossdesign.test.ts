@@ -203,4 +203,20 @@ if (!badSoundCheckRes.ok) {
   assert.match(JSON.stringify(badSoundCheckRes.diagnostics), /design check|design-check/i);
 }
 
+const badSoundUnevalRes = compileDirectoryWorkspace(
+  ws([{ name: 'cross_sd', path: 'sounds/cross_sd.ashfox' }], baseMods),
+  [
+    { path: 'assets/module/base.ashfox', source: baseSrc },
+    {
+      path: 'assets/module/mid.ashfox',
+      source: midSrc.replace('Derived.dur > 400ms', 'base.Base.nonexistent == 1'),
+    },
+    { path: 'assets/sounds/cross_sd.ashfox', source: soundSrc },
+  ],
+);
+assert.equal(badSoundUnevalRes.ok, false);
+if (!badSoundUnevalRes.ok) {
+  assert.match(JSON.stringify(badSoundUnevalRes.diagnostics), /design check|design-check/i);
+}
+
 console.log('cross-module derived design resolution tests ok');

@@ -381,7 +381,8 @@ export const verifyChecks = (
   for (const { designName, checks } of checksByDesign) {
     for (const check of checks) {
       const res = evalDesignExpr(check.expr, designName, out, cache, active, ctx);
-      if (res?.kind !== 'bool' || res.value) continue;
+      const passed = ctx ? res?.kind === 'bool' && res.value : res?.kind !== 'bool' || res.value;
+      if (passed) continue;
       if (onFailure) onFailure(designName, check.name, check.span);
       throw new Error(`asset.design-check: Design check "${designName}.${check.name}" failed.`);
     }

@@ -85,6 +85,7 @@ module shared_theme {
     voice_mat: string = "iron";
     check valid_dur = T.duration > 200ms;
     check valid_edge = T.edge > 0u;
+    check valid_rem = 5 % 2 == 1;
   }
 }`,
   'shared_theme.ashfox',
@@ -110,6 +111,22 @@ assert.throws(
     parseSoundUnit(
       `ashfox 1 module bad2 { export design T { d: second = 0.6s; check too_long = T.d > 1s; } }`,
       'bad2.ashfox',
+    ),
+  /asset\.design-check/,
+);
+assert.throws(
+  () =>
+    parseSoundUnit(
+      `ashfox 1 module bad3 { export design T { check rem_bad = 5 % 2 == 0; } }`,
+      'bad3.ashfox',
+    ),
+  /asset\.design-check/,
+);
+assert.throws(
+  () =>
+    parseSoundUnit(
+      `ashfox 1 module bad4 { export design T { check uneval = missing_sym == 1; } }`,
+      'bad4.ashfox',
     ),
   /asset\.design-check/,
 );

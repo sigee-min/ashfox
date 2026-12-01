@@ -393,10 +393,15 @@ export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSour
   while (cursor.peek() !== '}') parseUnitStatement(cursor, draft);
   cursor.take('}');
   if (cursor.peek() !== '') cursor.fail('unexpected trailing source');
-  resolvePendingSoundDesigns(draft.pendingDesigns, draft.designs, (offset, msg): never => {
-    cursor.offset = offset;
-    return cursor.fail(msg);
-  });
+  resolvePendingSoundDesigns(
+    draft.pendingDesigns,
+    draft.designs,
+    (offset, msg): never => {
+      cursor.offset = offset;
+      return cursor.fail(msg);
+    },
+    draft.imports.length > 0,
+  );
   const { pendingDesigns, ...unitDraft } = draft;
   return {
     ...unitDraft,

@@ -114,7 +114,14 @@ const sameCheckVal = (a: DesignCheckVal, b: DesignCheckVal): boolean => {
 
 type NumCheckVal = Extract<DesignCheckVal, { readonly kind: 'number' }>;
 
+const applyRem = (left: NumCheckVal, right: NumCheckVal): NumCheckVal | null => {
+  if (left.unit !== '' || right.unit !== '' || right.value === 0) return null;
+  if (!Number.isInteger(left.value) || !Number.isInteger(right.value)) return null;
+  return { kind: 'number', value: left.value % right.value, unit: '' };
+};
+
 const applyMulDiv = (op: string, left: NumCheckVal, right: NumCheckVal): NumCheckVal | null => {
+  if (op === '%') return applyRem(left, right);
   if (op === '*') {
     const unit = left.unit === '' ? right.unit : right.unit === '' ? left.unit : null;
     return unit === null ? null : { kind: 'number', value: left.value * right.value, unit };
@@ -197,7 +204,10 @@ class CheckParser {
   }
   private parseMul(): DesignCheckVal | null {
     let left = this.parseUnary();
-    while (left && (this.peek().text === '*' || this.peek().text === '/')) {
+    while (
+      left &&
+      (this.peek().text === '*' || this.peek().text === '/' || this.peek().text === '%')
+    ) {
       const op = this.tokens[this.idx++]!.text;
       const right = this.parseUnary();
       if (left.kind !== 'number' || right?.kind !== 'number') return null;
@@ -296,6 +306,7 @@ export const resolvePendingSoundDesigns = (
     Record<string, { readonly value: number | string | boolean; readonly unit?: string }>
   >,
   failAt: (offset: number, msg: string) => never,
+  hasExternalImports = false,
 ): void => {
   if (pending.length === 0) return;
   const allDesigns: Record<string, Record<string, DesignCheckVal>> = {};
@@ -310,7 +321,8 @@ export const resolvePendingSoundDesigns = (
         design.designId,
         allDesigns,
       ).evalAll();
-      if (res?.kind === 'bool' && !res.value) {
+      const deferCross = hasExternalImports && res === null;
+      if (!deferCross && (res?.kind !== 'bool' || !res.value)) {
         failAt(
           check.offset,
           `asset.design-check: Design check "${design.designId}.${check.name}" failed.`,
@@ -425,7 +437,7 @@ const verifySoundCrossChecks = (
       designs,
       external,
     ).evalAll();
-    if (res?.kind === 'bool' && !res.value) {
+    if (res?.kind !== 'bool' || !res.value) {
       failAt(
         unitPath,
         check.offset,
