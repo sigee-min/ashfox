@@ -178,9 +178,9 @@ const boxKitCases: readonly [string, string, string, string, string, string, rea
       'RockRig',
       'RockSkeleton',
       'RockSurface',
-      'Boulder',
+      'BoulderCluster',
       'opaque',
-      ['base', 'facet', 'cap'],
+      ['base', 'facet', 'slab', 'cap', 'scree'],
     ],
     [
       'std/model/nature/rock',
@@ -189,16 +189,28 @@ const boxKitCases: readonly [string, string, string, string, string, string, rea
       'RockSurface',
       'CliffSlab',
       'opaque',
-      ['base', 'facet', 'cap'],
+      ['base', 'facet', 'slab', 'cap', 'scree'],
     ],
     [
       'std/model/nature/rock',
       'RockRig',
       'RockSkeleton',
       'OreSurface',
-      'OreVein',
+      'OreOutcrop',
       'opaque',
-      ['base', 'ore', 'seam'],
+      [
+        'base',
+        'facet',
+        'slab',
+        'apron',
+        'moss',
+        'scree',
+        'seam',
+        'ore',
+        'ore_tip',
+        'ore_sub',
+        'ore_sub_tip',
+      ],
     ],
     [
       'std/model/nature/survival',
@@ -325,16 +337,50 @@ assertOk(
   `ashfox 1\nmodel mech_mot {\n  import "std/model/rig/mech" as mr;\n  import "std/model/motion/mech" as mm;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = mr.MechSkeleton;\n  motions = [mm.mech_stomp];\n  surface contract S { chart b box { coverage = opaque; } material = opaque; }\n  surface skin: S { material = opaque; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart b box { fill = tone; } } }\n  component C { requires rig s: mr.MechRig; requires surface u: S; bind bone root to s.root; geometry { bone root { cube c { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = u.b; } } } }\n  use C as main { s = mr.MechRig; u = skin; }\n}`,
 );
 for (const [comp, surf, charts] of [
-  ['OakTree', 'TreeSurface', ['bark', 'root', 'canopy_low', 'canopy_mid', 'canopy_top', 'bough']],
-  ['PineTree', 'TreeSurface', ['bark', 'root', 'canopy_low', 'canopy_mid', 'canopy_top', 'bough']],
-  ['DeadTree', 'DeadTreeSurface', ['bark', 'root', 'bough']],
+  [
+    'OakTree',
+    'TreeSurface',
+    [
+      'root',
+      'root_flare',
+      'bark',
+      'bark_upper',
+      'bough',
+      'twig',
+      'canopy_low',
+      'canopy_mid',
+      'canopy_top',
+      'canopy_crown',
+      'leaf_card',
+    ],
+  ],
+  [
+    'PineTree',
+    'TreeSurface',
+    [
+      'root',
+      'root_flare',
+      'bark',
+      'bark_upper',
+      'bough',
+      'twig',
+      'canopy_low',
+      'canopy_mid',
+      'canopy_top',
+      'canopy_crown',
+      'leaf_card',
+    ],
+  ],
+  ['DeadTree', 'DeadTreeSurface', ['root', 'root_flare', 'bark', 'bark_upper', 'bough', 'twig']],
 ] as const) {
-  const fills = charts.map((c) => `chart ${c} box { fill = tone; }`).join(' ');
+  const fills = charts
+    .map((c) => `chart ${c} ${c === 'leaf_card' ? 'flat' : 'box'} { fill = tone; }`)
+    .join(' ');
   assertOk(
     `std/model/nature/tree#${comp}`,
     'tree_test',
     'models/tree_test.ashfox',
-    `ashfox 1\nmodel tree_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/tree" as tree;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: tree.${surf} { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${fills} } }\n  use tree.${comp} as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
+    `ashfox 1\nmodel tree_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/tree" as tree;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: tree.${surf} { material = ${surf === 'TreeSurface' ? 'cutout' : 'double'}; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${fills} } }\n  use tree.${comp} as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
   );
 }
 assertOk(
@@ -350,8 +396,20 @@ assertOk(
   `ashfox 1\nmodel fern_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.FernSurface { material = cutout; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart frond flat { fill = tone; } } }\n  use fol.FernCluster as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
 );
 assertOk(
+  'std/model/nature/foliage#Reeds',
+  'reed_test',
+  'models/reed_test.ashfox',
+  `ashfox 1\nmodel reed_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.ReedSurface { material = cutout; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart stalk box { fill = tone; } chart cattail box { fill = tone; } chart blade flat { fill = tone; } } }\n  use fol.Reeds as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
+);
+assertOk(
+  'std/model/nature/foliage#FallenLog',
+  'log_test',
+  'models/log_test.ashfox',
+  `ashfox 1\nmodel log_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.FallenLogSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart bark box { fill = tone; } chart bark_top box { fill = tone; } chart hollow box { fill = tone; } chart stub box { fill = tone; } chart moss box { fill = tone; } chart fungus box { fill = tone; } } }\n  use fol.FallenLog as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
+);
+assertOk(
   'std/model/nature/foliage#BerryBush',
   'bush_test',
   'models/bush_test.ashfox',
-  `ashfox 1\nmodel bush_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.BushSurface { material = cutout; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart shrub_base box { fill = tone; } chart shrub_top box { fill = tone; } chart berry box { fill = tone; } } }\n  use fol.BerryBush as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
+  `ashfox 1\nmodel bush_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.BushSurface { material = cutout; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart stem box { fill = tone; } chart mound_main box { fill = tone; } chart mound_mid box { fill = tone; } chart mound_low box { fill = tone; } chart berry box { fill = tone; } chart leaf_card flat { fill = tone; } } }\n  use fol.BerryBush as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
 );

@@ -12,10 +12,30 @@ module foliage {
     material = cutout;
   }
 
+  export surface contract ReedSurface {
+    chart stalk box { coverage = opaque; }
+    chart cattail box { coverage = opaque; }
+    chart blade flat { coverage = optional; }
+    material = cutout;
+  }
+
+  export surface contract FallenLogSurface {
+    chart bark box { coverage = opaque; }
+    chart bark_top box { coverage = opaque; }
+    chart hollow box { coverage = opaque; }
+    chart stub box { coverage = opaque; }
+    chart moss box { coverage = opaque; }
+    chart fungus box { coverage = opaque; }
+    material = double;
+  }
+
   export surface contract BushSurface {
-    chart shrub_base box { coverage = opaque; }
-    chart shrub_top box { coverage = opaque; }
+    chart stem box { coverage = opaque; }
+    chart mound_main box { coverage = opaque; }
+    chart mound_mid box { coverage = opaque; }
+    chart mound_low box { coverage = opaque; }
     chart berry box { coverage = opaque; }
+    chart leaf_card flat { coverage = optional; }
     material = cutout;
   }
 
@@ -29,8 +49,10 @@ module foliage {
       bone root {
         bone trunk {
           bone canopy {
-            plane card_a { origin = (-5u * tuft_scale, 0u, 0u); size = (10u * tuft_scale, 9u * tuft_scale); u_axis = (1, 0, 0); v_axis = (0, 1, 0); pivot = (0u, 0u, 0u); rotation = (0deg, 45deg, 0deg); surface = skin.blade; }
-            plane card_b { origin = (-5u * tuft_scale, 0u, 0u); size = (10u * tuft_scale, 9u * tuft_scale); u_axis = (1, 0, 0); v_axis = (0, 1, 0); pivot = (0u, 0u, 0u); rotation = (0deg, -45deg, 0deg); surface = skin.blade; }
+            plane card_a { origin = (-5.5u * tuft_scale, 0u, -0.5u * tuft_scale); size = (11u * tuft_scale, 9u * tuft_scale); u_axis = (1, 0, 0); v_axis = (0, 1, 0); pivot = (5.5u * tuft_scale, 0u, 0u); rotation = (14deg, 0deg, 0deg); surface = skin.blade; }
+            plane card_b { origin = (0u, 0u, -5.5u * tuft_scale); size = (11u * tuft_scale, 9u * tuft_scale); u_axis = (0, 0, 1); v_axis = (0, 1, 0); pivot = (5.5u * tuft_scale, 0u, 0u); rotation = (0deg, 0deg, 16deg); surface = skin.blade; }
+            plane card_c { origin = (-5.5u * tuft_scale, 0u, 0u); size = (11u * tuft_scale, 9u * tuft_scale); u_axis = (1, 0, 0); v_axis = (0, 1, 0); pivot = (5.5u * tuft_scale, 0u, 0u); rotation = (0deg, 42deg, 0deg); surface = skin.blade; }
+            plane card_d { origin = (-5.5u * tuft_scale, 0u, 0u); size = (11u * tuft_scale, 9u * tuft_scale); u_axis = (1, 0, 0); v_axis = (0, 1, 0); pivot = (5.5u * tuft_scale, 0u, 0u); rotation = (0deg, -46deg, 0deg); surface = skin.blade; }
           }
         }
       }
@@ -47,9 +69,59 @@ module foliage {
       bone root {
         bone trunk {
           bone canopy {
-            plane frond_a { origin = (-6u * fern_scale, 0u, 0u); size = (12u * fern_scale, 10u * fern_scale); u_axis = (1, 0, 0); v_axis = (0, 1, 0); pivot = (0u, 0u, 0u); rotation = (18deg, 30deg, 0deg); surface = skin.frond; }
-            plane frond_b { origin = (-6u * fern_scale, 0u, 0u); size = (12u * fern_scale, 10u * fern_scale); u_axis = (1, 0, 0); v_axis = (0, 1, 0); pivot = (0u, 0u, 0u); rotation = (-18deg, -30deg, 0deg); surface = skin.frond; }
-            plane frond_c { origin = (-6u * fern_scale, 0u, 0u); size = (12u * fern_scale, 10u * fern_scale); u_axis = (1, 0, 0); v_axis = (0, 1, 0); pivot = (0u, 0u, 0u); rotation = (0deg, 90deg, 16deg); surface = skin.frond; }
+            plane frond_a { origin = (-7u * fern_scale, 0u, -0.5u * fern_scale); size = (14u * fern_scale, 10u * fern_scale); u_axis = (1, 0, 0); v_axis = (0, 1, 0); pivot = (7u * fern_scale, 0u, 0u); rotation = (28deg, 0deg, 0deg); surface = skin.frond; }
+            plane frond_b { origin = (-7u * fern_scale, 0u, 0.5u * fern_scale); size = (14u * fern_scale, 10u * fern_scale); u_axis = (1, 0, 0); v_axis = (0, 1, 0); pivot = (7u * fern_scale, 0u, 0u); rotation = (-30deg, 0deg, 0deg); surface = skin.frond; }
+            plane frond_c { origin = (-0.5u * fern_scale, 0u, -7u * fern_scale); size = (14u * fern_scale, 10u * fern_scale); u_axis = (0, 0, 1); v_axis = (0, 1, 0); pivot = (7u * fern_scale, 0u, 0u); rotation = (0deg, 0deg, 26deg); surface = skin.frond; }
+            plane frond_d { origin = (0.5u * fern_scale, 0u, -7u * fern_scale); size = (14u * fern_scale, 10u * fern_scale); u_axis = (0, 0, 1); v_axis = (0, 1, 0); pivot = (7u * fern_scale, 0u, 0u); rotation = (0deg, 0deg, -28deg); surface = skin.frond; }
+            plane frond_e { origin = (-7u * fern_scale, 0u, 0u); size = (14u * fern_scale, 10u * fern_scale); u_axis = (1, 0, 0); v_axis = (0, 1, 0); pivot = (7u * fern_scale, 0u, 0u); rotation = (0deg, 45deg, 0deg); surface = skin.frond; }
+          }
+        }
+      }
+    }
+  }
+
+  export component Reeds(param reed_scale : ratio = 1.0) {
+    requires rig skeleton: nat.FoliageRig;
+    requires surface skin: ReedSurface;
+    bind bone root to skeleton.root;
+    bind bone trunk to skeleton.trunk;
+    bind bone canopy to skeleton.canopy;
+    geometry {
+      bone root {
+        bone trunk {
+          bone canopy {
+            cylinder stalk_a { origin = (-1.8u * reed_scale, 0u, -1u * reed_scale); radius = 0.45u; radius_top = 0.35u; height = 17u * reed_scale; sides = 6; axis = y; pivot = (-1.8u * reed_scale, 0u, -1u * reed_scale); rotation = (4deg, 0deg, -5deg); surface = skin.stalk; }
+            cylinder stalk_b { origin = (1.5u * reed_scale, 0u, -0.5u * reed_scale); radius = 0.45u; radius_top = 0.35u; height = 17u * reed_scale; sides = 6; axis = y; pivot = (1.5u * reed_scale, 0u, -0.5u * reed_scale); rotation = (-16deg, 0deg, 18deg); surface = skin.stalk; }
+            cylinder stalk_c { origin = (0.2u * reed_scale, 0u, 1.8u * reed_scale); radius = 0.45u; radius_top = 0.35u; height = 17u * reed_scale; sides = 6; axis = y; pivot = (0.2u * reed_scale, 0u, 1.8u * reed_scale); rotation = (10deg, 0deg, 6deg); surface = skin.stalk; }
+            cylinder head_a { origin = (-0.5u * reed_scale, 12.5u * reed_scale, -2.2u * reed_scale); radius = 0.9u; radius_top = 0.8u; height = 4u * reed_scale; sides = 6; axis = y; pivot = (-1.8u * reed_scale, 0u, -1u * reed_scale); rotation = (4deg, 0deg, -5deg); surface = skin.cattail; }
+            cylinder head_c { origin = (-1.4u * reed_scale, 13.5u * reed_scale, -1.2u * reed_scale); radius = 0.9u; radius_top = 0.8u; height = 4u * reed_scale; sides = 6; axis = y; pivot = (0.2u * reed_scale, 0u, 1.8u * reed_scale); rotation = (10deg, 0deg, 6deg); surface = skin.cattail; }
+            plane blade_a { origin = (-5u * reed_scale, 0u, 0u); size = (10u * reed_scale, 12u * reed_scale); u_axis = (1, 0, 0); v_axis = (0, 1, 0); pivot = (5u * reed_scale, 0u, 0u); rotation = (12deg, 0deg, 0deg); surface = skin.blade; }
+            plane blade_b { origin = (0u, 0u, -5u * reed_scale); size = (10u * reed_scale, 12u * reed_scale); u_axis = (0, 0, 1); v_axis = (0, 1, 0); pivot = (5u * reed_scale, 0u, 0u); rotation = (0deg, 0deg, -14deg); surface = skin.blade; }
+          }
+        }
+      }
+    }
+  }
+
+  export component FallenLog(param log_scale : ratio = 1.0) {
+    requires rig skeleton: nat.FoliageRig;
+    requires surface skin: FallenLogSurface;
+    bind bone root to skeleton.root;
+    bind bone trunk to skeleton.trunk;
+    bind bone canopy to skeleton.canopy;
+    geometry {
+      bone root {
+        cube base_wall_n { origin = (-11u * log_scale, 0u, -4u * log_scale); size = (22u, 5u, 2u); surface = skin.bark; }
+        cube base_wall_s { origin = (-11u * log_scale, 0u, 2u * log_scale); size = (22u, 5u, 2u); surface = skin.bark; }
+        cube floor_slab { origin = (-10u * log_scale, 0u, -2u * log_scale); size = (20u, 2u, 4u); surface = skin.hollow; }
+        bone trunk {
+          cube roof_arch { origin = (-11u * log_scale, 5u * log_scale, -3.5u * log_scale); size = (22u, 2u, 7u); surface = skin.bark_top; }
+          taper broken_stub { origin = (4u * log_scale, 5.5u * log_scale, -2.5u * log_scale); size = (3u, 5u, 3u); top_scale = (0.45, 0.45); axis = y; pivot = (5.5u * log_scale, 5.5u * log_scale, -1u * log_scale); rotation = (-24deg, 18deg, -22deg); surface = skin.stub; }
+          bone canopy {
+            taper moss_cap_a { origin = (-9u * log_scale, 6.8u * log_scale, -3u * log_scale); size = (8u, 2u, 5u); top_scale = (0.78, 0.72); axis = y; pivot = (-5u * log_scale, 6.8u * log_scale, -0.5u * log_scale); rotation = (0deg, 8deg, 0deg); surface = skin.moss; }
+            taper moss_cap_b { origin = (0.5u * log_scale, 6.8u * log_scale, -2.5u * log_scale); size = (8u, 2u, 5u); top_scale = (0.72, 0.72); axis = y; pivot = (4.5u * log_scale, 6.8u * log_scale, 0u); rotation = (0deg, -12deg, 0deg); surface = skin.moss; }
+            taper shelf_fungus_a { origin = (-6u * log_scale, 3.2u * log_scale, -5.5u * log_scale); size = (4u, 1u, 3u); top_scale = (0.75, 0.75); axis = y; pivot = (-4u * log_scale, 3.7u * log_scale, -4u * log_scale); rotation = (8deg, 14deg, -6deg); surface = skin.fungus; }
+            taper shelf_fungus_b { origin = (-3u * log_scale, 2.2u * log_scale, -5.2u * log_scale); size = (4u, 1u, 3u); top_scale = (0.75, 0.75); axis = y; pivot = (-1u * log_scale, 2.7u * log_scale, -3.7u * log_scale); rotation = (6deg, -10deg, 4deg); surface = skin.fungus; }
           }
         }
       }
@@ -64,11 +136,27 @@ module foliage {
     bind bone canopy to skeleton.canopy;
     geometry {
       bone root {
-        taper bush_base { origin = (-5u * bush_scale, 0u, -5u * bush_scale); size = (10u * bush_scale, 6u * bush_scale, 10u * bush_scale); top_scale = (1.15, 1.15); axis = y; surface = skin.shrub_base; }
+        taper stem_nw { origin = (-2.1u * bush_scale, 0u, -1.8u * bush_scale); size = (2u, 4u, 2u); top_scale = (0.65, 0.65); axis = y; pivot = (-1.1u * bush_scale, 0u, -0.8u * bush_scale); rotation = (0deg, 18deg, 0deg); surface = skin.stem; }
+        taper stem_e { origin = (0.1u * bush_scale, 0u, -1.5u * bush_scale); size = (2u, 4u, 2u); top_scale = (0.65, 0.65); axis = y; pivot = (1.1u * bush_scale, 0u, -0.5u * bush_scale); rotation = (0deg, -24deg, 0deg); surface = skin.stem; }
+        taper stem_s { origin = (-0.9u * bush_scale, 0u, 0.4u * bush_scale); size = (2u, 4u, 2u); top_scale = (0.65, 0.65); axis = y; pivot = (0.1u * bush_scale, 0u, 1.4u * bush_scale); rotation = (0deg, 12deg, 0deg); surface = skin.stem; }
         bone trunk {
           bone canopy {
-            taper bush_crown { origin = (-6u * bush_scale, 5.5u * bush_scale, -6u * bush_scale); size = (12u * bush_scale, 6u * bush_scale, 12u * bush_scale); top_scale = (0.7, 0.7); axis = y; surface = skin.shrub_top; }
-            cube berry_a { origin = (-4u * bush_scale, 7.5u * bush_scale, -6.5u * bush_scale); size = (2u * bush_scale, 2u * bush_scale, 2u * bush_scale); mirror_x = berry_b; surface = skin.berry; }
+            taper mound_core { origin = (-5u * bush_scale, 3.2u * bush_scale, -4.5u * bush_scale); size = (10u, 7u, 9u); top_scale = (0.74, 0.72); axis = y; pivot = (0u, 6.7u * bush_scale, 0u); rotation = (4deg, 16deg, -3deg); surface = skin.mound_main; }
+            taper mound_crown { origin = (-4u * bush_scale, 7.5u * bush_scale, -3.5u * bush_scale); size = (10u, 7u, 9u); top_scale = (0.62, 0.62); axis = y; pivot = (1u * bush_scale, 11u * bush_scale, 1u * bush_scale); rotation = (-6deg, -28deg, 5deg); surface = skin.mound_main; }
+            taper mound_w { origin = (-9.5u * bush_scale, 1.5u * bush_scale, -3u * bush_scale); size = (8u, 6u, 7u); top_scale = (0.7, 0.68); axis = y; pivot = (-5.5u * bush_scale, 4.5u * bush_scale, 0.5u * bush_scale); rotation = (6deg, 34deg, 10deg); surface = skin.mound_mid; }
+            taper mound_e { origin = (2.5u * bush_scale, 2u * bush_scale, -5u * bush_scale); size = (8u, 6u, 7u); top_scale = (0.7, 0.68); axis = y; pivot = (6.5u * bush_scale, 5u * bush_scale, -1.5u * bush_scale); rotation = (-8deg, -22deg, -10deg); surface = skin.mound_mid; }
+            taper mound_s { origin = (-3.5u * bush_scale, 1.5u * bush_scale, 2.5u * bush_scale); size = (8u, 6u, 7u); top_scale = (0.68, 0.68); axis = y; pivot = (0.5u * bush_scale, 4.5u * bush_scale, 6u * bush_scale); rotation = (12deg, 18deg, -4deg); surface = skin.mound_mid; }
+            taper mound_skirt_n { origin = (-3u * bush_scale, 1u * bush_scale, -8.5u * bush_scale); size = (7u, 4u, 6u); top_scale = (0.68, 0.66); axis = y; pivot = (0.5u * bush_scale, 3u * bush_scale, -5.5u * bush_scale); rotation = (-10deg, -14deg, 4deg); surface = skin.mound_low; }
+            taper mound_skirt_se { origin = (1.5u * bush_scale, 1u * bush_scale, 1.5u * bush_scale); size = (7u, 4u, 6u); top_scale = (0.68, 0.66); axis = y; pivot = (5u * bush_scale, 3u * bush_scale, 4.5u * bush_scale); rotation = (8deg, 38deg, -8deg); surface = skin.mound_low; }
+            cube berry_nw { origin = (-5.5u * bush_scale, 7.2u * bush_scale, -5.5u * bush_scale); size = (2u, 2u, 2u); pivot = (-4.5u * bush_scale, 8.2u * bush_scale, -4.5u * bush_scale); rotation = (12deg, 24deg, -8deg); surface = skin.berry; }
+            cube berry_ne { origin = (4.2u * bush_scale, 6.2u * bush_scale, -5.2u * bush_scale); size = (2u, 2u, 2u); pivot = (5.2u * bush_scale, 7.2u * bush_scale, -4.2u * bush_scale); rotation = (-10deg, -18deg, 14deg); surface = skin.berry; }
+            cube berry_sw { origin = (-5.4u * bush_scale, 4.8u * bush_scale, 4.4u * bush_scale); size = (2u, 2u, 2u); pivot = (-4.4u * bush_scale, 5.8u * bush_scale, 5.4u * bush_scale); rotation = (14deg, -32deg, 8deg); surface = skin.berry; }
+            cube berry_se { origin = (3.8u * bush_scale, 4.2u * bush_scale, 5.2u * bush_scale); size = (2u, 2u, 2u); pivot = (4.8u * bush_scale, 5.2u * bush_scale, 6.2u * bush_scale); rotation = (-12deg, 28deg, -10deg); surface = skin.berry; }
+            cube berry_top { origin = (-0.5u * bush_scale, 12.6u * bush_scale, -2.5u * bush_scale); size = (2u, 2u, 2u); pivot = (0.5u * bush_scale, 13.6u * bush_scale, -1.5u * bush_scale); rotation = (8deg, 42deg, 6deg); surface = skin.berry; }
+            plane sprig_n { origin = (-3u * bush_scale, 3.5u * bush_scale, -6.5u * bush_scale); size = (6u, 5u); u_axis = (1, 0, 0); v_axis = (0, 1, 0); pivot = (3u, 2.5u, 0u); rotation = (-24deg, 16deg, 0deg); surface = skin.leaf_card; }
+            plane sprig_w { origin = (-9.5u * bush_scale, 3.5u * bush_scale, -1u * bush_scale); size = (6u, 5u); u_axis = (1, 0, 0); v_axis = (0, 1, 0); pivot = (3u, 2.5u, 0u); rotation = (14deg, 76deg, -16deg); surface = skin.leaf_card; }
+            plane sprig_e { origin = (3.5u * bush_scale, 4u * bush_scale, 0.5u * bush_scale); size = (6u, 5u); u_axis = (1, 0, 0); v_axis = (0, 1, 0); pivot = (3u, 2.5u, 0u); rotation = (-16deg, -72deg, 18deg); surface = skin.leaf_card; }
+            plane sprig_s { origin = (-2.5u * bush_scale, 4u * bush_scale, 6u * bush_scale); size = (6u, 5u); u_axis = (1, 0, 0); v_axis = (0, 1, 0); pivot = (3u, 2.5u, 0u); rotation = (26deg, -18deg, 0deg); surface = skin.leaf_card; }
           }
         }
       }

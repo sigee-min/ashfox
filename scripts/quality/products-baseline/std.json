@@ -7,7 +7,7 @@
     {
       "input": "library/std",
       "ok": true,
-      "sourceHash": "00762d5e91a38e5f9b43a97f6d924845fefb6beccb7fa33f3c4bcd4ff31d0b02",
+      "sourceHash": "ab0ae469a65143fe0a3aa6b9633f3121f9807c4d376cc677d738747a64f8c428",
       "modules": [
         {
           "path": "library/std/core/hook/combat.ashfox",
@@ -1213,14 +1213,18 @@
         {
           "path": "library/std/model/nature/foliage.ashfox",
           "specifier": "std/model/nature/foliage",
-          "sha256": "c60da6d7b6c760999358d966c7da46399dcca76c4ff9d9fb2e94ac1bce2eafa5",
+          "sha256": "da37e89f3a5d987c03df72a0039a3238b3cbd5083671bf374d029af912cb9d89",
           "exports": [
             "BerryBush",
             "BushSurface",
+            "FallenLog",
+            "FallenLogSurface",
             "FernCluster",
             "FernSurface",
             "GrassSurface",
-            "GrassTuft"
+            "GrassTuft",
+            "ReedSurface",
+            "Reeds"
           ],
           "imports": [
             "std/model/motion/nature"
@@ -1228,18 +1232,20 @@
           "params": [
             "bush_scale",
             "fern_scale",
+            "log_scale",
+            "reed_scale",
             "tuft_scale"
           ]
         },
         {
           "path": "library/std/model/nature/rock.ashfox",
           "specifier": "std/model/nature/rock",
-          "sha256": "1924cb4a2415692417eb32ed8bf9ecc0eedfd50472b710b550c44f6738f68182",
+          "sha256": "6efb1d4f701a99bd28e7b02bc688b30046ce2d45597f2b96a6bd2ddcabf256ca",
           "exports": [
-            "Boulder",
+            "BoulderCluster",
             "CliffSlab",
+            "OreOutcrop",
             "OreSurface",
-            "OreVein",
             "RockRig",
             "RockSkeleton",
             "RockSurface"
@@ -1282,7 +1288,7 @@
         {
           "path": "library/std/model/nature/tree.ashfox",
           "specifier": "std/model/nature/tree",
-          "sha256": "4c5d896e54c1ada9b523a5457c70bad153ad6ebd91950f199c1fc40197d7c249",
+          "sha256": "f970b788e6e35e6527980ab23a46bf6a21548a227e91fbc6a9e91a7de5006d6c",
           "exports": [
             "DeadTree",
             "DeadTreeSurface",
