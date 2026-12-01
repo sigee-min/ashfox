@@ -425,7 +425,7 @@ model main {
   use Body as b { skeleton = R; skin = s; }
 }`;
 const rotFloatLibs = loadStdLibs();
-const auditFloatCase = (src: string) => {
+const evalRot = (src: string) => {
   const res = compileDirectoryWorkspace(
     workspaceConfig('main', 'main.ashfox'),
     [{ path: 'assets/models/main.ashfox', source: src }],
@@ -434,18 +434,30 @@ const auditFloatCase = (src: string) => {
   assert.equal(res.ok, true, res.ok ? '' : JSON.stringify(res.diagnostics));
   const prod = res.products[0];
   assert.equal(prod?.kind, 'model');
-  return evaluateAssetQuality({ model: prod.model, telemetry: prod.telemetry }).hardGates.find(
-    (g) => g.id === 'no_disconnected_floating_parts',
-  )!;
+  return evaluateAssetQuality({ model: prod.model, telemetry: prod.telemetry });
 };
-const rotFloatBefore = auditFloatCase(buildRotatedFloat(6, 1, -1));
+const gateById = (src: string, id: string) => evalRot(src).hardGates.find((g) => g.id === id)!;
+const rotFloatBefore = gateById(buildRotatedFloat(6, 1, -1), 'no_disconnected_floating_parts');
 assert.equal(rotFloatBefore.passed, false);
 const rfDelta = rotFloatBefore.suggestedFix?.delta;
 assert.ok(rfDelta && Math.abs(rfDelta[0] + 4) < 0.05 && Math.abs(rfDelta[1]) < 0.05);
-const rotFloatAfter = auditFloatCase(
+const rotFloatAfter = gateById(
   buildRotatedFloat(6 + rfDelta[0], 1 + rfDelta[1], -1 + rfDelta[2]),
+  'no_disconnected_floating_parts',
 );
 assert.equal(rotFloatAfter.passed, true, JSON.stringify(rotFloatAfter));
+const rotGroundBefore = gateById(buildRotatedFloat(6, 1, -1), 'ground_contact');
+assert.equal(rotGroundBefore.passed, false);
+const rgDelta = rotGroundBefore.suggestedFix?.delta;
+assert.ok(rgDelta && Math.abs(rgDelta[0] + 2) < 0.05 && Math.abs(rgDelta[1]) < 0.05);
+const rotGroundAfter = gateById(
+  buildRotatedFloat(6 + rgDelta[0], 1 + rgDelta[1], -1 + rgDelta[2]).replace(
+    '(-2u, 0u, -2u)',
+    `(${Number((-2 + rgDelta[0]).toFixed(2))}u, ${Number(rgDelta[1].toFixed(2))}u, ${Number((-2 + rgDelta[2]).toFixed(2))}u)`,
+  ),
+  'ground_contact',
+);
+assert.equal(rotGroundAfter.passed, true, JSON.stringify(rotGroundAfter));
 
 // Rotated joint overlap suggestedFix transforms world separation delta into authored coordinates
 const buildRotatedOverlap = (sx: number, sy: number, sz: number): string =>
@@ -462,25 +474,14 @@ const buildRotatedOverlap = (sx: number, sy: number, sz: number): string =>
     .replace('origin = (-2u, 0u, -2u);', 'origin = (-4u, 0u, -4u);')
     .replace('size = (2u, 2u, 2u);', 'size = (4u, 4u, 4u);')
     .replace('cube floating_bit', 'cube small_box');
-const evalOverlap = (src: string) => {
-  const res = compileDirectoryWorkspace(
-    workspaceConfig('main', 'main.ashfox'),
-    [{ path: 'assets/models/main.ashfox', source: src }],
-    rotFloatLibs,
-  );
-  assert.equal(res.ok, true, res.ok ? '' : JSON.stringify(res.diagnostics));
-  const prod = res.products[0];
-  assert.equal(prod?.kind, 'model');
-  return evaluateAssetQuality({ model: prod.model, telemetry: prod.telemetry });
-};
-const ovBefore = evalOverlap(buildRotatedOverlap(2.5, 1, -2));
+const ovBefore = evalRot(buildRotatedOverlap(2.5, 1, -2));
 const ovDed = ovBefore.topDeductions.find((d) => d.metricId === 'form.silhouette');
 const ovDelta = ovDed?.suggestedFix?.delta;
 assert.ok(
   ovDelta && ovDelta[0] > 1.0 && Math.abs(ovDelta[1]) < 0.05,
   JSON.stringify(ovBefore.topDeductions),
 );
-const ovAfter = evalOverlap(buildRotatedOverlap(2.5 + ovDelta[0], 1 + ovDelta[1], -2 + ovDelta[2]));
+const ovAfter = evalRot(buildRotatedOverlap(2.5 + ovDelta[0], 1 + ovDelta[1], -2 + ovDelta[2]));
 assert.equal(
   ovAfter.topDeductions.find((d) => d.metricId === 'form.silhouette')?.suggestedFix,
   undefined,

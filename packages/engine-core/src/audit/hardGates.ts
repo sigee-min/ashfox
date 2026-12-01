@@ -1,15 +1,20 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { AssetQualityProfile, CompiledModel } from '../model/compiled';
 import type { AssetAuthoringTelemetry, ChartAuthoringTelemetry } from '../model/telemetry';
-import { round2, type AuditGateResult, type AuditSuggestedFix } from './contract';
+import type { AuditGateResult } from './contract';
 import type { CraftFloorReport } from './craftFloor';
-import type { AuditObb, AuditSceneGeometry } from './geometry';
+import type { AuditSceneGeometry } from './geometry';
 import type { AuditRasterStats } from './rasterStats';
-import { closestPointOnObb, findOverhangingExpressionDetails, pointDistanceToObb } from './anatomy';
+import { findOverhangingExpressionDetails } from './anatomy';
 import { evaluateJointIntegrityGate } from './jointIntegrity';
-import { findBuriedCubes, findEnclosingOpaqueSolid, findFloatingComponents } from './silhouette';
+import { findBuriedCubes, findFloatingComponents } from './silhouette';
 import { evaluateFpsRigGates } from './fpsRig';
-import { inversePoseDelta, poseBonesAt, type PosedTransform } from './poseObb';
+import { poseBonesAt, type PosedTransform } from './poseObb';
+import {
+  buildBuriedSuggestedFix,
+  buildFloatingSuggestedFix,
+  buildGroundSuggestedFix,
+} from './spatialFixes';
 import { evaluateVehicleCabinGates } from './vehicleCabin';
 import { evaluateHandheldGripGate } from './weaponGrip';
 
@@ -253,75 +258,6 @@ const expressionOverhangGate = (
   };
 };
 
-const buildFloatingSuggestedFix = (
-  obbs: readonly AuditObb[],
-  floating: readonly string[],
-  restWorld: ReadonlyMap<string, PosedTransform>,
-): AuditSuggestedFix | undefined => {
-  const floatId = floating[0];
-  if (!floatId) return undefined;
-  const floatSet = new Set(floating);
-  const fObb = obbs.find((o) => o.nodeId === floatId);
-  const mains = obbs.filter((o) => !floatSet.has(o.nodeId));
-  if (!fObb || mains.length === 0) {
-    return {
-      target: floatId,
-      field: 'origin',
-      hint: `Attach floating part "${floatId}" to the main connected volume within 0.15u.`,
-    };
-  }
-  let nearest = mains[0]!;
-  let minDist = pointDistanceToObb(fObb.center, nearest);
-  for (let i = 1; i < mains.length; i += 1) {
-    const d = pointDistanceToObb(fObb.center, mains[i]!);
-    if (d < minDist) {
-      minDist = d;
-      nearest = mains[i]!;
-    }
-  }
-  const onMain = closestPointOnObb(fObb.center, nearest);
-  const onFloat = closestPointOnObb(onMain, fObb);
-  const delta = inversePoseDelta(
-    [onMain[0] - onFloat[0], onMain[1] - onFloat[1], onMain[2] - onFloat[2]],
-    fObb.parentId ? restWorld.get(fObb.parentId) : undefined,
-  );
-  return {
-    target: floatId,
-    field: 'origin',
-    delta,
-    hint: `Shift floating part "${floatId}" by (${delta[0]}u, ${delta[1]}u, ${delta[2]}u) to connect with "${nearest.nodeId}".`,
-  };
-};
-
-const buildBuriedSuggestedFix = (
-  obbs: readonly AuditObb[],
-  buried: readonly string[],
-  restWorld: ReadonlyMap<string, PosedTransform>,
-): AuditSuggestedFix | undefined => {
-  const buriedId = buried[0];
-  if (!buriedId) return undefined;
-  const inner = obbs.find((o) => o.nodeId === buriedId);
-  const outer = inner ? findEnclosingOpaqueSolid(inner, obbs) : undefined;
-  if (!inner || !outer) {
-    return {
-      target: buriedId,
-      field: 'origin',
-      hint: `Expose or remove buried cube "${buriedId}".`,
-    };
-  }
-  const dy = outer.aabbMax[1] - inner.aabbMin[1] + 0.1;
-  const delta = inversePoseDelta(
-    [0, dy, 0],
-    inner.parentId ? restWorld.get(inner.parentId) : undefined,
-  );
-  return {
-    target: buriedId,
-    field: 'origin',
-    delta,
-    hint: `Shift buried cube "${buriedId}" by (${delta[0]}u, ${delta[1]}u, ${delta[2]}u) out of "${outer.nodeId}" or remove it.`,
-  };
-};
-
 const visibleGeometryGate = (scene: AuditSceneGeometry, hasVisible: boolean): AuditGateResult => ({
   id: 'visible_geometry',
   passed: hasVisible,
@@ -341,26 +277,22 @@ const visibleGeometryGate = (scene: AuditSceneGeometry, hasVisible: boolean): Au
       }),
 });
 
-const groundContactGate = (scene: AuditSceneGeometry, grounded: boolean): AuditGateResult => {
-  const groundDy = round2(-scene.worldMin[1]);
+const groundContactGate = (
+  scene: AuditSceneGeometry,
+  grounded: boolean,
+  restWorld: ReadonlyMap<string, PosedTransform>,
+): AuditGateResult => {
+  const fix = 'Align lowest feet/base geometry to Y = 0.';
+  const failure = grounded ? null : buildGroundSuggestedFix(scene, restWorld);
   return {
     id: 'ground_contact',
     passed: grounded,
     message: grounded
       ? `Grounded at minY = ${scene.worldMin[1].toFixed(2)}.`
       : `Model rests at minY = ${scene.worldMin[1].toFixed(2)} (expected -0.5..1.0).`,
-    targets: [],
-    fix: 'Align lowest feet/base geometry to Y = 0.',
-    ...(grounded
-      ? {}
-      : {
-          suggestedFix: {
-            target: 'geometry',
-            field: 'origin',
-            delta: [0, groundDy, 0],
-            hint: `Shift authored geometry origins by (0u, ${groundDy}u, 0u) so minY rests at 0u.`,
-          },
-        }),
+    targets: failure ? failure.targets : [],
+    fix,
+    ...(failure ? { suggestedFix: failure.suggestedFix } : {}),
   };
 };
 
@@ -378,7 +310,7 @@ const spatialGates = (
     buried.length > 0 ? buildBuriedSuggestedFix(scene.obbs, buried, restWorld) : undefined;
   return [
     visibleGeometryGate(scene, hasVisible),
-    groundContactGate(scene, grounded),
+    groundContactGate(scene, grounded, restWorld),
     {
       id: 'no_disconnected_floating_parts',
       passed: floating.length === 0,
