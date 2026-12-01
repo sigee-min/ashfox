@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { BatchStore } from '../../src/compiler/structure/batch';
+import { BatchStore } from '../../src/compiler/structure/mesh/batch';
 import type { StructureGrid } from '../../src/compiler/structure/contract';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,

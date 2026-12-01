@@ -1,0 +1,273 @@
+import type { BlockRenderLayer } from '../tiles/blocks';
+import type { StructureGrid } from '../contract';
+
+export type TrimArchKind =
+  | 'medieval'
+  | 'fantasy'
+  | 'rustic'
+  | 'japanese'
+  | 'nordic'
+  | 'desert'
+  | 'scifi'
+  | 'modern'
+  | 'dungeon'
+  | 'gothic'
+  | 'industrial'
+  | 'postapoc';
+
+export type TrimFamily = 'medieval' | 'scifi' | 'modern' | 'industrial';
+
+export interface TrimProfile {
+  readonly arch: TrimArchKind;
+  readonly family: TrimFamily;
+  readonly primaryTile: string;
+  readonly bracketTile: string;
+  readonly eaveTile: string;
+  readonly corbelTile: string;
+  readonly archTile: string;
+  readonly beltTile: string;
+  readonly accentTile: string | null;
+  readonly accentLayer: BlockRenderLayer;
+  readonly mullionTile: string;
+  readonly pilasterDepth: number;
+  readonly beltDepth: number;
+  readonly beltHeight: number;
+  readonly showFlowerBox: boolean;
+  readonly alwaysCornerPilasters: boolean;
+}
+
+const MEDIEVAL_PROFILE: TrimProfile = Object.freeze({
+  arch: 'medieval',
+  family: 'medieval',
+  primaryTile: 'timber_trim',
+  bracketTile: 'iron_flue',
+  eaveTile: 'dark_oak_planks',
+  corbelTile: 'timber_trim',
+  archTile: 'stone_bricks',
+  beltTile: 'timber_trim',
+  accentTile: 'iron_flue',
+  accentLayer: 'opaque',
+  mullionTile: 'timber_trim',
+  pilasterDepth: 2,
+  beltDepth: 2.5,
+  beltHeight: 3.5,
+  showFlowerBox: true,
+  alwaysCornerPilasters: false,
+});
+
+const SCIFI_PROFILE: TrimProfile = Object.freeze({
+  arch: 'scifi',
+  family: 'scifi',
+  primaryTile: 'scifi_rib',
+  bracketTile: 'scifi_rib',
+  eaveTile: 'scifi_rib',
+  corbelTile: 'scifi_rib',
+  archTile: 'scifi_rib',
+  beltTile: 'scifi_rib',
+  accentTile: 'scifi_led_cyan',
+  accentLayer: 'emissive',
+  mullionTile: 'scifi_rib',
+  pilasterDepth: 2,
+  beltDepth: 2.5,
+  beltHeight: 3.5,
+  showFlowerBox: false,
+  alwaysCornerPilasters: true,
+});
+
+const MODERN_PROFILE: TrimProfile = Object.freeze({
+  arch: 'modern',
+  family: 'modern',
+  primaryTile: 'anodized_mullion',
+  bracketTile: 'anodized_mullion',
+  eaveTile: 'concrete_coping',
+  corbelTile: 'concrete_coping',
+  archTile: 'concrete_coping',
+  beltTile: 'concrete_coping',
+  accentTile: 'anodized_mullion',
+  accentLayer: 'opaque',
+  mullionTile: 'anodized_mullion',
+  pilasterDepth: 1.5,
+  beltDepth: 2.0,
+  beltHeight: 2.5,
+  showFlowerBox: false,
+  alwaysCornerPilasters: true,
+});
+
+const INDUSTRIAL_PROFILE: TrimProfile = Object.freeze({
+  arch: 'industrial',
+  family: 'industrial',
+  primaryTile: 'riveted_iron',
+  bracketTile: 'riveted_iron',
+  eaveTile: 'riveted_iron',
+  corbelTile: 'weathered_stone',
+  archTile: 'weathered_stone',
+  beltTile: 'riveted_iron',
+  accentTile: 'weathered_stone',
+  accentLayer: 'opaque',
+  mullionTile: 'riveted_iron',
+  pilasterDepth: 2,
+  beltDepth: 2.5,
+  beltHeight: 3.5,
+  showFlowerBox: false,
+  alwaysCornerPilasters: true,
+});
+
+const PROFILE_BY_ARCH: Readonly<Record<TrimArchKind, TrimProfile>> = {
+  medieval: MEDIEVAL_PROFILE,
+  fantasy: { ...MEDIEVAL_PROFILE, arch: 'fantasy' },
+  rustic: { ...MEDIEVAL_PROFILE, arch: 'rustic' },
+  japanese: { ...MEDIEVAL_PROFILE, arch: 'japanese', eaveTile: 'spruce_planks' },
+  nordic: { ...MEDIEVAL_PROFILE, arch: 'nordic', eaveTile: 'spruce_planks' },
+  desert: { ...MEDIEVAL_PROFILE, arch: 'desert', archTile: 'terracotta' },
+  scifi: SCIFI_PROFILE,
+  modern: MODERN_PROFILE,
+  dungeon: {
+    ...INDUSTRIAL_PROFILE,
+    arch: 'dungeon',
+    primaryTile: 'weathered_stone',
+    bracketTile: 'riveted_iron',
+    mullionTile: 'riveted_iron',
+  },
+  gothic: {
+    ...INDUSTRIAL_PROFILE,
+    arch: 'gothic',
+    primaryTile: 'weathered_stone',
+    bracketTile: 'riveted_iron',
+    mullionTile: 'riveted_iron',
+  },
+  industrial: INDUSTRIAL_PROFILE,
+  postapoc: {
+    ...INDUSTRIAL_PROFILE,
+    arch: 'postapoc',
+    primaryTile: 'rusted_iron',
+    bracketTile: 'rusted_iron',
+    eaveTile: 'rusted_iron',
+    beltTile: 'rusted_iron',
+    mullionTile: 'rusted_iron',
+  },
+};
+
+const isAmberHex = (hex: string | undefined): boolean => {
+  if (!hex) return false;
+  const clean = hex.replace(/^#/, '');
+  if (clean.length !== 6) return false;
+  const r = Number.parseInt(clean.slice(0, 2), 16);
+  const b = Number.parseInt(clean.slice(4, 6), 16);
+  return Number.isFinite(r) && Number.isFinite(b) && r > b + 40;
+};
+
+/** Resolve a calibrated TrimProfile from DNA arch and optional explicit trim/accent overrides. */
+export const resolveTrimProfile = (
+  arch: TrimArchKind,
+  options?: { readonly trimTile?: string; readonly accentHex?: string },
+): TrimProfile => {
+  const base = PROFILE_BY_ARCH[arch];
+  const explicit = options?.trimTile?.replace(/^minecraft:/, '');
+  const ledOverride =
+    base.family === 'scifi' && isAmberHex(options?.accentHex) ? 'scifi_led_amber' : base.accentTile;
+  if (!explicit && ledOverride === base.accentTile) return base;
+  return Object.freeze({
+    ...base,
+    ...(explicit
+      ? {
+          primaryTile: explicit,
+          eaveTile: explicit,
+          corbelTile: explicit,
+          beltTile: explicit,
+          mullionTile: explicit,
+        }
+      : {}),
+    accentTile: ledOverride,
+  });
+};
+
+const hasStateToken = (states: readonly string[], token: string): boolean =>
+  states.some((s) => s.includes(token));
+
+/** Infer architectural genre from grid block states when no interior DNA is declared. */
+export const inferArchFromGridStates = (states: readonly string[]): TrimArchKind => {
+  if (
+    hasStateToken(states, 'cyan_concrete') ||
+    hasStateToken(states, 'cyan_stained_glass') ||
+    (hasStateToken(states, 'sea_lantern') && hasStateToken(states, 'light_gray_concrete'))
+  ) {
+    return 'scifi';
+  }
+  if (
+    hasStateToken(states, 'smooth_quartz') ||
+    hasStateToken(states, 'light_blue_stained_glass') ||
+    (hasStateToken(states, 'light_gray_concrete') && hasStateToken(states, 'white_concrete'))
+  ) {
+    return 'modern';
+  }
+  if (hasStateToken(states, 'exposed_copper') || hasStateToken(states, 'weathered_copper')) {
+    return 'industrial';
+  }
+  if (
+    (hasStateToken(states, 'deepslate_bricks') || hasStateToken(states, 'deepslate_tiles')) &&
+    !hasStateToken(states, 'planks') &&
+    !hasStateToken(states, 'white_terracotta')
+  ) {
+    return 'dungeon';
+  }
+  return 'medieval';
+};
+
+/** Resolve the primary structure-level TrimProfile from grid interiors or inferred states. */
+export const resolveStructureTrimProfile = (
+  grid: StructureGrid,
+  override?: { readonly arch?: TrimArchKind; readonly trimTile?: string },
+): TrimProfile => {
+  if (override?.arch) {
+    return resolveTrimProfile(override.arch, { trimTile: override.trimTile });
+  }
+  const firstInterior = grid.interiors?.[0];
+  if (firstInterior) {
+    const arch = firstInterior.input.style_dna.arch;
+    const archSpec = firstInterior.input.architecture;
+    return resolveTrimProfile(arch, {
+      trimTile: override?.trimTile ?? archSpec.trim_tile,
+      accentHex: archSpec.strip_light_color ?? archSpec.accent_color,
+    });
+  }
+  return resolveTrimProfile(inferArchFromGridStates(grid.states), {
+    trimTile: override?.trimTile,
+  });
+};
+
+/** Resolve the TrimProfile for a named room, falling back to structure profile. */
+export const resolveRoomTrimProfile = (
+  grid: StructureGrid,
+  roomName: string,
+  fallback: TrimProfile,
+): TrimProfile => {
+  const match = grid.interiors?.find((room) => room.room_id === roomName);
+  if (!match) return fallback;
+  const archSpec = match.input.architecture;
+  return resolveTrimProfile(match.input.style_dna.arch, {
+    trimTile: archSpec.trim_tile,
+    accentHex: archSpec.strip_light_color ?? archSpec.accent_color,
+  });
+};
+
+/** Resolve the TrimProfile at a voxel cell coordinate from enclosing room interior or fallback. */
+export const resolveTrimProfileAt = (
+  grid: StructureGrid,
+  x: number,
+  y: number,
+  z: number,
+  fallback?: TrimProfile,
+): TrimProfile => {
+  const base = fallback ?? resolveStructureTrimProfile(grid);
+  const match = grid.interiors?.find((room) => {
+    const [x0, y0, z0] = room.input.bounds_from;
+    const [x1, y1, z1] = room.input.bounds_to;
+    return x >= x0 - 1 && x <= x1 + 1 && y >= y0 && y <= y1 + 1 && z >= z0 - 1 && z <= z1 + 1;
+  });
+  if (!match) return base;
+  const archSpec = match.input.architecture;
+  return resolveTrimProfile(match.input.style_dna.arch, {
+    trimTile: archSpec.trim_tile,
+    accentHex: archSpec.strip_light_color ?? archSpec.accent_color,
+  });
+};

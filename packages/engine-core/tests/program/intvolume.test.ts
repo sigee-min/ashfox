@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { decodeStructureNbt } from '../../src/compiler/structure/nbt';
+import { decodeStructureNbt } from '../../src/compiler/structure/meta/nbt';
 import { parseStructureSource } from '../../src/index';
 import { StructureInputError } from '../../src/project/structure/contract';
 import {

@@ -24,7 +24,7 @@ import {
   type TileTuple,
 } from './shellTrim';
 import { resolvePlatformRect } from './volume';
-import { packCellKey } from '../voxelKey';
+import { packCellKey } from '../tiles/voxelKey';
 
 export interface InteriorShellResult {
   readonly architecture: InteriorArchitectureSpec;

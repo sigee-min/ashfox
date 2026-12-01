@@ -6,7 +6,7 @@ import { sealCanonicalBoneFrame, type BoneNode, type SceneNode } from '../../mod
 import type { TextureAsset } from '../../model/texture';
 import { createProjectDocument } from '../../project/create';
 import { StructureInputError, type StructureSourceUnit } from '../../project/structure/contract';
-import { describeBlockState } from './blocks';
+import { describeBlockState } from './tiles/blocks';
 import type {
   CompoundChildPlacement,
   EvaluatedStructureResult,
@@ -16,11 +16,11 @@ import type {
   StructureProduct,
 } from './contract';
 import { evaluateStructure } from './eval';
-import { buildStructureBakedMesh } from './greedyMesh';
-import { computeStructureLighting } from './lighting';
-import { buildStructureLodLevels } from './lod';
-import { encodeStructureNbt } from './nbt';
-import { buildPlayableStructureMeta } from './playableMeta';
+import { buildStructureBakedMesh } from './mesh/greedyMesh';
+import { computeStructureLighting } from './mesh/lighting';
+import { buildStructureLodLevels } from './mesh/lod';
+import { encodeStructureNbt } from './meta/nbt';
+import { buildPlayableStructureMeta } from './meta/playableMeta';
 import { mergeInteriorHooks } from './interior/hooksBridge';
 
 const makeStubBone = (id: string, parentId: string | null): BoneNode => {

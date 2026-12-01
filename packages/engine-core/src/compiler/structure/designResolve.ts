@@ -6,7 +6,7 @@ import type {
   StructureSourceUnit,
 } from '../../project/structure/contract';
 import { ROOF_STYLES } from '../../project/structure/featureInterior';
-import { failEval } from './weathering';
+import { failEval } from './weather/weathering';
 
 type DesignMap = ReadonlyMap<
   string,

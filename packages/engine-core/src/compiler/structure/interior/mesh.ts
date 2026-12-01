@@ -1,10 +1,10 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../../model/compiled';
 import type { CubeFaceDirection } from '../../../model/scene';
-import { BatchStore, type BatchDraft } from '../batch';
+import { BatchStore, type BatchDraft } from '../mesh/batch';
 import type { StructureBakedBatch, StructureGrid, StructurePropInstance } from '../contract';
-import { FACE_BASIS, FACE_CORNER_TABLE } from '../lighting';
-import { linearToSrgb } from '../vertexWeather';
+import { FACE_BASIS, FACE_CORNER_TABLE } from '../mesh/lighting';
+import { linearToSrgb } from '../weather/vertexWeather';
 import { SUBVOXEL_UNITS_PER_BLOCK, type SubVoxelBoxIR } from './contract';
 import {
   buildInteriorOcclusionCtx,

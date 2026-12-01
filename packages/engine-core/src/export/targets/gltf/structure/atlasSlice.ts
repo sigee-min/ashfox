@@ -2,7 +2,7 @@ import { decodePngBase64Rgba } from '../../../../audit/raster/pngDecode';
 import {
   appendDemotedFullBatch,
   createMeshBatchBuffers,
-} from '../../../../compiler/structure/atlasDemote';
+} from '../../../../compiler/structure/mesh/atlasDemote';
 import type { StructureBakedBatch } from '../../../../compiler/structure/contract';
 import { deepFreeze } from '../../../../immutable';
 import type { TextureAsset } from '../../../../model/texture';

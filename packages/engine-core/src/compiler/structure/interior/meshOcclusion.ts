@@ -1,5 +1,5 @@
 import type { CubeFaceDirection } from '../../../model/scene';
-import { describeBlockState } from '../blocks';
+import { describeBlockState } from '../tiles/blocks';
 import type { StructureGrid } from '../contract';
 import { SUBVOXEL_UNITS_PER_BLOCK, type SubVoxelBoxIR } from './contract';
 import { rotatedBoxBounds16 } from './zoneRect';

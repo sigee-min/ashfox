@@ -140,10 +140,13 @@ source branches are not part of Ashfox.
 | pure VFX simulation, primitives, dissolve flipbook, and audit (no `export/` import) | `packages/engine-core/src/vfx/` |
 | hook schemas/anchors/volumes/cues/meta/zones, modularity guard, and language bindings (`ts`/`cs`/`gd`) | `packages/engine-core/src/hooks/` |
 | canonical and target validation | `packages/engine-core/src/validation/` |
-| target compatibility and unified artifact bytes (glTF/GLB for model/structure/VFX, Minecraft) | `packages/engine-core/src/export/` |
-| structure evaluation (`opContext` + `STRUCTURE_OP_HANDLERS`) and modular `interior/` passes | `packages/engine-core/src/compiler/structure/` |
+| quality audits across models, raster stats, sprites, structures, and worlds | `packages/engine-core/src/audit/{model,raster,sprite,structure,world}/` |
+| target compatibility and unified artifact bytes (glTF/GLB grouped under `targets/gltf/{animation,lod,material,mesh,structure,vfx,world}/`, Minecraft) | `packages/engine-core/src/export/` |
+| structure evaluation (`ops/opContext.ts` + `STRUCTURE_OP_HANDLERS`) across `{roof,trim,weather,mesh,ops,meta,tiles,interior}/` | `packages/engine-core/src/compiler/structure/` |
+| engine runtime SDK generators (`three/`, `unity/`, `godot/`, shared `contract.ts` & `hotReload.ts`) | `packages/engine-core/src/sdk/` |
 | directory template compiler pipeline (`registry` + `DOMAIN_ENTRY_COMPILERS`) | `packages/engine-core/src/compiler/directory/` |
-| source observation, rendering, check, build, dev, library, docs, and onboarding CLI | `apps/cli/src/` |
+| public engine-core barrel exports grouped by domain (`model`, `workspace`, `export`, `domains`) | `packages/engine-core/src/index.ts`, `packages/engine-core/src/exports/` |
+| source observation (`inspect.ts`, `operations.ts`), rendering, check, build, dev, library, docs, and onboarding CLI | `apps/cli/src/` |
 
 Only the asset parser interprets package-aware declarations and imports. Only
 the compiler resolves nominal symbols and erases source types. Project-file,
@@ -155,7 +158,7 @@ under `architecture.forbiddenDependencies`:
 
 - `vfx/` and `animation/` cannot import `export/` (pure domain/simulation cores emit
   intermediate data; `export/targets/gltf/` owns GLB serialization across Model,
-  Structure, and VFX via `exporter.ts`, `structureGltf.ts`, and `vfxGltf.ts`; shared `compiledModelToProjectDocument` lives in `project/create.ts`).
+  Structure, and VFX via `exporter.ts`, `structure/structureGltf.ts`, and `vfx/vfxGltf.ts`; shared `compiledModelToProjectDocument` lives in `project/create.ts`).
 - `hooks/` cannot import `compiler/` or `export/`; target language emission uses
   the closed `BINDING_EMITTERS` Strategy table in `hooks/bindings/{shared,ts,cs,gd,index}.ts`.
 - `project/` and `compiler/` cannot import `commands/` or `validation/`.
@@ -235,12 +238,13 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
 - **Sound**: parsed in `project/sound/`, synthesized through pure true-stereo DSP in
   `packages/audio-core` (`sourceFactory.ts` source registry), and checked against profile budgets (`impact | foley | creature | magic | ui | ambient`).
 - **Structure**: parsed in `project/structure/`, evaluated via `StructureOpContext`
-  (`opContext.ts`) and the closed `STRUCTURE_OP_HANDLERS` lookup table across
-  `opsVoxel.ts`, `opsArch.ts`, and `opsTransform.ts` with modular `interior/` passes
+  (`ops/opContext.ts`) and the closed `STRUCTURE_OP_HANDLERS` lookup table across
+  `ops/opsVoxel.ts`, `ops/opsArch.ts`, and `ops/opsTransform.ts` with modular
+  `roof/`, `trim/`, `weather/`, `mesh/`, `meta/`, `tiles/`, and `interior/` passes
   (shell, trim, radiosity/bounce, sun shafts, path/enclosure solvers, NBT/item lowering).
 - **VFX**: parsed in `project/vfx/`, simulated and audited in pure `vfx/` (primitives,
   voxel burst particles, dissolve flipbooks, shared OKLCH math from `textures/oklch.ts`),
-  and emitted as unlit glTF/GLB via `export/targets/gltf/vfxGltf.ts` and `vfxState.ts`.
+  and emitted as unlit glTF/GLB via `export/targets/gltf/vfx/vfxGltf.ts` and `export/targets/gltf/vfx/vfxState.ts`.
 - **Hooks**: parsed and validated in `hooks/` (`schema`, `anchor`, `volume`, `cue`,
   `meta`, `zone`), checked workspace-wide by `modularityGuard`, and emitted into
   `.d.ts`, `.cs`, and `.gd` bindings via `hooks/bindings/`.

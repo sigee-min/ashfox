@@ -1,7 +1,7 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import type { StructureGrid } from '../contract';
-import { encodeStructureNbt } from '../nbt';
+import { encodeStructureNbt } from '../meta/nbt';
 import {
   MIN_VANILLA_HEADROOM_BLOCKS,
   SUBVOXEL_UNITS_PER_BLOCK,

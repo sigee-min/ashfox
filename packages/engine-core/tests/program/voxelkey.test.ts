@@ -4,7 +4,7 @@ import {
   packVoxelKey,
   unpackCellKey,
   unpackVoxelKey,
-} from '../../src/compiler/structure/voxelKey';
+} from '../../src/compiler/structure/tiles/voxelKey';
 
 const testVoxelKey3dBoundariesAndNegatives = (): void => {
   const samples: readonly [number, number, number][] = [

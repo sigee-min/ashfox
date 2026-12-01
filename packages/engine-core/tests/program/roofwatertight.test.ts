@@ -5,7 +5,7 @@ import {
   parseStructureSource,
   type StructureSourceUnit,
 } from '../../src/index';
-import { stairBoxes } from '../../src/compiler/structure/subvoxel';
+import { stairBoxes } from '../../src/compiler/structure/mesh/subvoxel';
 
 const validator = require('gltf-validator');
 const relPosix = (_owner: string, spec: string): string => spec;

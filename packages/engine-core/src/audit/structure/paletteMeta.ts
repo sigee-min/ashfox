@@ -1,4 +1,4 @@
-import { describeBlockState, type BlockDescriptor } from '../../compiler/structure/blocks';
+import { describeBlockState, type BlockDescriptor } from '../../compiler/structure/tiles/blocks';
 
 export interface PaletteStateMeta {
   readonly baseId: string;

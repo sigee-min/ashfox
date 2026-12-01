@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { BatchStore, createBatchDraft } from '../../src/compiler/structure/batch';
+import { BatchStore, createBatchDraft } from '../../src/compiler/structure/mesh/batch';
 
 const testLayerIndexAndPrimaryMap = (): void => {
   const store = new BatchStore();

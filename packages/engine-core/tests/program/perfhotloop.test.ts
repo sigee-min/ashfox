@@ -21,7 +21,7 @@ import { analyzeSilhouettes, obbsTouchWithin } from '../../src/audit/model/silho
 import { canonicalJsonString } from '../../src/canonicalJson';
 import { coherentValue } from '../../src/compiler/program/asset/texture/cluster';
 import { rasterizeShapeMask } from '../../src/compiler/sprite/shapes';
-import { buildStructureBakedMesh } from '../../src/compiler/structure/greedyMesh';
+import { buildStructureBakedMesh } from '../../src/compiler/structure/mesh/greedyMesh';
 import { snapshotExportData } from '../../src/export/pipeline/dataSnapshot';
 import { deepFreeze } from '../../src/immutable';
 import { lexProgramSource } from '../../src/project/program/syntax/lex';

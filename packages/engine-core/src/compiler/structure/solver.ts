@@ -1,7 +1,7 @@
 import type { CardinalFacing, IntVec3 } from '../../project/structure/contract';
 import { formatBlockState, parseBlockState } from '../../project/structure/state';
 import type { StructureOpeningMeta, StructureRoomMeta } from './contract';
-import { isOctagonOutside } from './octagon';
+import { isOctagonOutside } from './ops/octagon';
 
 const DIRS: Readonly<Record<CardinalFacing, readonly [number, number]>> = {
   north: [0, -1],

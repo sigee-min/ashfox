@@ -2,8 +2,8 @@ import { clamp01, round4 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
 import type { CubeFaceDirection } from '../../../model/scene';
 import type { IntVec3 } from '../../../project/structure/contract';
-import { FACE_BASIS, FACE_CORNER_TABLE } from '../lighting';
-import { linearToSrgb } from '../vertexWeather';
+import { FACE_BASIS, FACE_CORNER_TABLE } from '../mesh/lighting';
+import { linearToSrgb } from '../weather/vertexWeather';
 import {
   MOOD_TABLE,
   clAxis,

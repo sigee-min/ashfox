@@ -13,7 +13,7 @@ import {
   type WorkspaceCueModelTarget,
 } from '../../project/workspace';
 import { sha256Digest } from '../../provenance/digest';
-import { withStructureTileTextureCache } from '../structure/atlas';
+import { withStructureTileTextureCache } from '../structure/mesh/atlas';
 import type { StructureAuditEvaluator } from '../structure/contract';
 import { createDirectoryWorkspaceCache, type DirectoryWorkspaceCache } from './cache';
 import {
