@@ -15,7 +15,8 @@ import {
 import type { GameAssetManifest, GamePackOptions, RuntimeAsset } from './contract';
 import { digest, json } from '../../shared/digest';
 import { archivePack } from '../archive';
-import { deduplicateSharedGlbTextures } from './sharedTextures';
+import { deduplicateSharedGlbTextures, packSharedWorldPropAtlas } from './sharedTextures';
+import { packGameSpriteAtlas, type SpriteAtlasInput } from './spriteAtlas';
 import { indexCatalogAssetFiles, type IndexedCatalogAssetFiles } from '../sourceIndex';
 type RuntimeAssetDetail =
   | Omit<Extract<RuntimeAsset, { kind: 'model' }>, 'files'>
@@ -327,6 +328,39 @@ const compileBindingDetail = (
   throw new BuildFailure('pack.source', source.id + ': unsupported metadata');
 };
 
+const toFileRecord = (f: Artifact) => ({
+  path: f.path,
+  sha256: digest(f.bytes),
+  byteLength: f.bytes.length,
+});
+
+const resolveSpriteAtlasPaths = (occupiedLower: ReadonlySet<string>) => {
+  for (let idx = 0; ; idx += 1) {
+    const suffix = idx === 0 ? '' : `_${idx}`;
+    const atlasImagePath = `sprites/atlas${suffix}.png`;
+    const atlasManifestPath = `sprites/atlas${suffix}.json`;
+    if (
+      !occupiedLower.has(atlasImagePath.toLowerCase()) &&
+      !occupiedLower.has(atlasManifestPath.toLowerCase())
+    ) {
+      return { atlasImagePath, atlasManifestPath };
+    }
+  }
+};
+
+const tryBuildSpriteAtlas = (
+  spriteInputs: readonly SpriteAtlasInput[],
+  occupiedLower: ReadonlySet<string>,
+) => {
+  if (spriteInputs.length < 2) return null;
+  const paths = resolveSpriteAtlasPaths(occupiedLower);
+  try {
+    return packGameSpriteAtlas(spriteInputs, { padding: 2, ...paths });
+  } catch {
+    return null;
+  }
+};
+
 const finalizeGamePack = (
   pack: GameAssetPack,
   pending: ReadonlyArray<{
@@ -335,31 +369,48 @@ const finalizeGamePack = (
   }>,
   files: readonly Artifact[],
   deduplicate: boolean,
+  packAtlases: boolean,
+  propGlbPaths: ReadonlySet<string>,
+  spriteInputs: readonly SpriteAtlasInput[],
 ): readonly Artifact[] => {
-  const deduped = deduplicateSharedGlbTextures(files, deduplicate);
+  const worldAtlased =
+    deduplicate && packAtlases && propGlbPaths.size >= 2
+      ? packSharedWorldPropAtlas(files, { propPaths: propGlbPaths })
+      : { files, sharedTextures: [] as readonly Artifact[] };
+  const deduped = deduplicateSharedGlbTextures(worldAtlased.files, deduplicate);
   const fileByPath = new Map(deduped.files.map((f) => [f.path, f]));
   const runtime: RuntimeAsset[] = pending.map(({ detail, paths }) => ({
     ...detail,
-    files: paths.map((p) => {
-      const f = fileByPath.get(p)!;
-      return { path: f.path, sha256: digest(f.bytes), byteLength: f.bytes.length };
-    }),
+    files: paths.map((p) => toFileRecord(fileByPath.get(p)!)),
   }));
-  const sharedRecords = deduped.sharedTextures.map((f) => ({
-    path: f.path,
-    sha256: digest(f.bytes),
-    byteLength: f.bytes.length,
-  }));
+  const sharedFiles = [...worldAtlased.sharedTextures, ...deduped.sharedTextures].sort((a, b) =>
+    compareText(a.path, b.path),
+  );
+  const sharedRecords = sharedFiles.map(toFileRecord);
+  const occupiedLower = new Set([
+    ...deduped.files.map((f) => f.path.toLowerCase()),
+    ...sharedFiles.map((f) => f.path.toLowerCase()),
+  ]);
+  const spritePacked = packAtlases ? tryBuildSpriteAtlas(spriteInputs, occupiedLower) : null;
+  const spriteAtlasRecord =
+    spritePacked?.imageArtifact && spritePacked.manifestArtifact
+      ? {
+          image: toFileRecord(spritePacked.imageArtifact),
+          manifest: toFileRecord(spritePacked.manifestArtifact),
+        }
+      : undefined;
   const manifest: GameAssetManifest = {
     format: 'ashfox-game-assets',
     version: 1,
     ...(sharedRecords.length > 0 ? { sharedTextures: sharedRecords } : {}),
+    ...(spriteAtlasRecord ? { spriteAtlas: spriteAtlasRecord } : {}),
     assets: runtime,
   };
   readGameAssetManifest(manifest);
   const outputFiles: Artifact[] = [
     ...deduped.files,
-    ...deduped.sharedTextures,
+    ...sharedFiles,
+    ...(spritePacked ? spritePacked.files : []),
     { path: 'assets.json', bytes: encodeUtf8(json(manifest)) },
   ];
   return archivePack(pack.name, 'game-assets', pack.archive, outputFiles);
@@ -375,6 +426,8 @@ export const compileGamePack = async (
   const files: Artifact[] = [],
     pending: Array<{ readonly detail: RuntimeAssetDetail; readonly paths: readonly string[] }> = [],
     encoded = new Map<string, Uint8Array>(),
+    propGlbPaths = new Set<string>(),
+    spriteInputs: SpriteAtlasInput[] = [],
     context = createGamePackContext(assets, artifacts);
   for (const binding of [...pack.assets].sort((a, b) => compareText(a.id, b.id))) {
     const source = context.assetMap.get(binding.source);
@@ -398,7 +451,25 @@ export const compileGamePack = async (
       add,
       encoder,
     );
+    if (detail.kind === 'model' && detail.clips.length === 0) propGlbPaths.add(detail.model);
+    if (detail.kind === 'sprite' && sourceFiles.pngPath) {
+      spriteInputs.push({
+        id: binding.id,
+        png: readArtifactBytes(context.artifactMap, sourceFiles.pngPath),
+        ...(sourceFiles.spriteMetaPath
+          ? { spriteMetaBytes: readArtifactBytes(context.artifactMap, sourceFiles.spriteMetaPath) }
+          : {}),
+      });
+    }
     pending.push({ detail, paths });
   }
-  return finalizeGamePack(pack, pending, files, options.deduplicateTextures ?? true);
+  return finalizeGamePack(
+    pack,
+    pending,
+    files,
+    options.deduplicateTextures ?? true,
+    options.packAtlases ?? true,
+    propGlbPaths,
+    spriteInputs,
+  );
 };

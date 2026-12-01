@@ -7,6 +7,7 @@ export interface IndexedCatalogAssetFiles {
   readonly batBinPath?: string;
   readonly batJsonPath?: string;
   readonly pngPath?: string;
+  readonly spriteMetaPath?: string;
   readonly wavPaths: ReadonlyMap<string, string>;
 }
 
@@ -29,6 +30,7 @@ export const indexCatalogAssetFiles = (asset: CatalogAsset): IndexedCatalogAsset
     batBinPath: findBySuffix(asset.files, '.bat.bin'),
     batJsonPath: findBySuffix(asset.files, '.bat.json'),
     pngPath: findBySuffix(asset.files, '.png'),
+    spriteMetaPath: findBySuffix(asset.files, '.sprite.json'),
     wavPaths,
   };
 };

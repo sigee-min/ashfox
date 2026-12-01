@@ -13,7 +13,23 @@ export {
 } from './node/compile';
 export type { PackEncoder } from './packs/compile';
 export type { GameAssetManifest, RuntimeAsset } from './packs/game/contract';
+export { compileGamePack } from './packs/game/compile';
 export { readGameAssetManifest } from './packs/game/read';
+export {
+  packGameSpriteAtlas,
+  type SpriteAtlasFrame,
+  type SpriteAtlasInput,
+  type SpriteAtlasManifest,
+  type SpriteAtlasOptions,
+  type SpriteAtlasResult,
+} from './packs/game/spriteAtlas';
+export {
+  packSharedWorldPropAtlas,
+  type WorldPropAtlasOptions,
+  type WorldPropAtlasResult,
+  type WorldPropAtlasStats,
+} from './packs/game/sharedTextures';
+export { parseSpriteNineSlice, type SpriteNineSliceMargins } from './bundle/delivery/sprite';
 export { readStandalone } from './node/standalone';
 export { readSingleSnapshot } from './node/snapshot';
 export {
