@@ -380,11 +380,13 @@ module mod_b {
 vfx scoped_alias_vfx {
   import "./mod_a.ashfox" as ma;
   import "./mod_b.ashfox" as mb;
-  import "std/core/theme/frost_citadel" as theme;
-  duration = 0.6s; fps = 30; loop = once; palette = theme.ThemeVfx;
+  import "./design_b.ashfox" as theme;
+  import "std/core/theme/frost_citadel" as frost;
+  duration = 0.6s; fps = 30; loop = once; palette = frost.ThemeVfx;
   element el_a : ma.ring_a { }
   element el_arc : mb.arc_b { }
   element el_b : mb.ring_b { }
+  element el_ovr : ma.ring_a { bevel = theme.Shape.bevel; }
 }`,
   },
   {
@@ -441,8 +443,57 @@ if (edgeRes.ok) {
   assert.ok(scopedVfx && scopedVfx.kind === 'vfx');
   const p0 = scopedVfx.recipe.elements[0]?.primitive;
   const p2 = scopedVfx.recipe.elements[2]?.primitive;
+  const p3 = scopedVfx.recipe.elements[3]?.primitive;
   assert.equal(p0?.kind === 'ring' ? p0.bevelHeight : undefined, 0.2);
   assert.equal(p2?.kind === 'ring' ? p2.bevelHeight : undefined, 0.8);
+  assert.equal(p3?.kind === 'ring' ? p3.bevelHeight : undefined, 0.8);
+}
+
+const badRoofCfg = JSON.stringify({
+  format: 'ashfox-workspace',
+  version: 2,
+  name: 'bad_roof_test',
+  packages: [
+    {
+      name: 'world',
+      root: 'assets',
+      manifest: {
+        format: 'ashfox-package',
+        version: 1,
+        entries: [{ name: 'bad_roof', path: 'structures/bad_roof.ashfox' }],
+        modules: [],
+        dependencies: [],
+      },
+    },
+  ],
+  include: ['assets/**/*.ashfox'],
+  ignore: [],
+  build: { directory: 'dist/build' },
+  exports: [],
+});
+const badRoof = compileDirectoryWorkspace(
+  badRoofCfg,
+  [
+    {
+      path: 'assets/structures/bad_roof.ashfox',
+      source: `ashfox 1
+structure bad_roof {
+  density = 1; seed = 1; size = (5b, 7b, 5b);
+  palette {
+    wall = "minecraft:cobblestone";
+    stair = "minecraft:cobblestone_stairs[facing=north,half=bottom]";
+    ridge = "minecraft:cobblestone_slab[type=bottom]";
+  }
+  box { from = (0b, 0b, 0b); to = (4b, 3b, 4b); block = wall; }
+  roof { style = typo.ThemeArch.roof_style; axis = z; from = (0b, 4b, 0b); to = (4b, 6b, 4b); stair = stair; ridge = ridge; }
+}`,
+    },
+  ],
+  virtualLibs,
+);
+assert.equal(badRoof.ok, false);
+if (!badRoof.ok) {
+  assert.match(badRoof.diagnostics[0]?.message ?? '', /Invalid resolved roof style/);
 }
 
 console.log('themes 5-domain coherence ok');

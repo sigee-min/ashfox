@@ -86,6 +86,8 @@ export const resolveStructureUnitDesigns = (
   for (const [filePath, unit] of units) {
     const designs = buildUnitDesigns(filePath, units, relative);
     if (designs.size === 0) {
+      validateResolvedOps(unit.ops, filePath);
+      for (const prefab of unit.prefabs) validateResolvedOps(prefab.ops, filePath);
       next.set(filePath, unit);
       continue;
     }

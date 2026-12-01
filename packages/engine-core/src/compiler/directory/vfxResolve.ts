@@ -80,8 +80,95 @@ const useTargetName = (stmt: AshfoxBareStmt, file: string): string => {
   return first.value.value;
 };
 
-const readUseOverrides = (stmt: AshfoxBareStmt, file: string): Map<string, AshfoxExpr> =>
-  stmt.block ? collectBlockAssigns(stmt.block, file, failVfx, false) : new Map();
+const substituteExprDesigns = (
+  expr: AshfoxExpr,
+  env: ReadonlyMap<string, AshfoxExpr>,
+): AshfoxExpr => {
+  switch (expr.kind) {
+    case 'path':
+      return env.get(expr.value) ?? expr;
+    case 'unary':
+      return { ...expr, operand: substituteExprDesigns(expr.operand, env) };
+    case 'binary':
+      return {
+        ...expr,
+        left: substituteExprDesigns(expr.left, env),
+        right: substituteExprDesigns(expr.right, env),
+      };
+    case 'range':
+      return {
+        ...expr,
+        min: substituteExprDesigns(expr.min, env),
+        max: substituteExprDesigns(expr.max, env),
+      };
+    case 'transition':
+      return {
+        ...expr,
+        steps: expr.steps.map((s) => ({ ...s, value: substituteExprDesigns(s.value, env) })),
+      };
+    case 'call':
+      return { ...expr, args: expr.args.map((a) => substituteExprDesigns(a, env)) };
+    case 'member':
+      return { ...expr, object: substituteExprDesigns(expr.object, env) };
+    case 'tuple':
+    case 'list':
+      return { ...expr, elements: expr.elements.map((e) => substituteExprDesigns(e, env)) };
+    case 'map':
+      return {
+        ...expr,
+        entries: expr.entries.map((e) => ({ ...e, value: substituteExprDesigns(e.value, env) })),
+      };
+    default:
+      return expr;
+  }
+};
+
+const substituteStmtDesigns = (
+  stmt: AshfoxStatement,
+  env: ReadonlyMap<string, AshfoxExpr>,
+): AshfoxStatement => {
+  if (stmt.kind === 'assign') return { ...stmt, value: substituteExprDesigns(stmt.value, env) };
+  if (stmt.kind !== 'named-block') return stmt;
+  return {
+    ...stmt,
+    block: {
+      ...stmt.block,
+      statements: stmt.block.statements.map((s) => substituteStmtDesigns(s, env)),
+    },
+  };
+};
+
+const substituteNamedBlockDesigns = (
+  block: AshfoxNamedBlock,
+  env: ReadonlyMap<string, AshfoxExpr>,
+): AshfoxNamedBlock => ({
+  ...block,
+  block: {
+    ...block.block,
+    statements: block.block.statements.map((s) => substituteStmtDesigns(s, env)),
+  },
+});
+
+const substituteOverridesDesigns = (
+  overrides: ReadonlyMap<string, AshfoxExpr>,
+  env: ReadonlyMap<string, AshfoxExpr>,
+): Map<string, AshfoxExpr> => {
+  const out = new Map<string, AshfoxExpr>();
+  for (const [k, v] of overrides) out.set(k, substituteExprDesigns(v, env));
+  return out;
+};
+
+const readUseOverrides = (
+  stmt: AshfoxBareStmt,
+  file: string,
+  entryDesignEnv: ReadonlyMap<string, AshfoxExpr>,
+): Map<string, AshfoxExpr> =>
+  stmt.block
+    ? substituteOverridesDesigns(
+        collectBlockAssigns(stmt.block, file, failVfx, false),
+        entryDesignEnv,
+      )
+    : new Map();
 
 const inheritRecipeAssign = (
   stmt: Extract<AshfoxStatement, { readonly kind: 'assign' }>,
@@ -145,10 +232,11 @@ const resolveEntryElement = (
   if (!stmt.typeRef?.includes('.')) return readVfxElement(stmt, file, entryEnv);
   const tpl = idx.elements.get(stmt.typeRef);
   if (!tpl) return failVfx(file, stmt.span, 'exported VFX element', stmt.typeRef);
+  const resolvedStmt = substituteNamedBlockDesigns(stmt, entryDesignEnv);
   return readVfxElement(
-    mergeBlocks(tpl.block, stmt),
+    mergeBlocks(tpl.block, resolvedStmt),
     file,
-    envForOwner(idx, tpl.alias, tpl.ownerPath, entryParams, entryDesignEnv),
+    envForOwner(idx, tpl.alias, tpl.ownerPath, entryParams),
   );
 };
 
@@ -163,10 +251,11 @@ const resolveEntryEmitter = (
   if (!stmt.typeRef?.includes('.')) return readVfxEmitter(stmt, file, entryEnv);
   const tpl = idx.emitters.get(stmt.typeRef);
   if (!tpl) return failVfx(file, stmt.span, 'exported VFX emitter', stmt.typeRef);
+  const resolvedStmt = substituteNamedBlockDesigns(stmt, entryDesignEnv);
   return readVfxEmitter(
-    mergeBlocks(tpl.block, stmt),
+    mergeBlocks(tpl.block, resolvedStmt),
     file,
-    envForOwner(idx, tpl.alias, tpl.ownerPath, entryParams, entryDesignEnv),
+    envForOwner(idx, tpl.alias, tpl.ownerPath, entryParams),
   );
 };
 
@@ -251,13 +340,14 @@ const applyUseStatement = (
   useStmt: AshfoxBareStmt,
   entryPath: string,
   idx: VfxModuleIndex,
+  entryDesignEnv: ReadonlyMap<string, AshfoxExpr>,
   elements: VfxElementSpec[],
   emitters: VfxEmitterSpec[],
   inheritedProps: Map<string, AshfoxExpr>,
   rootEnv: Map<string, AshfoxExpr>,
 ): void => {
   const target = useTargetName(useStmt, entryPath);
-  const overrides = readUseOverrides(useStmt, entryPath);
+  const overrides = readUseOverrides(useStmt, entryPath, entryDesignEnv);
   const rec = idx.recipes.get(target);
   if (rec) {
     for (const [k, v] of envForOwner(idx, rec.alias, rec.ownerPath, overrides)) rootEnv.set(k, v);
@@ -306,7 +396,16 @@ export const assembleVfxRecipeFromGraph = (
   const elements: VfxElementSpec[] = [];
   const emitters: VfxEmitterSpec[] = [];
   for (const useStmt of unit.uses) {
-    applyUseStatement(useStmt, entryPath, idx, elements, emitters, inheritedProps, rootEnv);
+    applyUseStatement(
+      useStmt,
+      entryPath,
+      idx,
+      entryDesignEnv,
+      elements,
+      emitters,
+      inheritedProps,
+      rootEnv,
+    );
   }
   for (const [k, v] of entryEnv) rootEnv.set(k, v);
   for (const el of unit.entryElements)
