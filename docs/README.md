@@ -38,7 +38,7 @@ contains complete model, item and sound sources; no workspace setup is needed.
 `.ashfoxworkspace` configures multi-asset builds and delivery. PNG, GLB, audio and
 ZIP are generated results; changing them does not update the source.
 
-Compare single-asset commands (`check`, `render`, `export`) and configured workspace builds in the
+Compare single-asset commands (`check`, `render`, `build`) and configured workspace builds in the
 [support matrix](guides/choose-a-format.md).
 
 ## DSL reference

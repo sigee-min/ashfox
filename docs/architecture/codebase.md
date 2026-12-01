@@ -9,12 +9,12 @@ ignore, package, build, pack, and export rules when needed; it is not required t
 author or compile an asset. Generated products and receipts are rebuildable outputs.
 See [Directory workspace](../guides/workspace.md).
 
-The shared source header is `ashfox 1`. All five asset domains (`model`, `sprite`,
+The shared source header is `ashfox 1`. Five asset domains (`model`, `sprite`,
 `sound`, `structure`, `vfx`) and `hooks` units share the unified block lexer/parser
-in `project/program/syntax/` plus deterministic Damerau-Levenshtein and domain-hint
-diagnostics in `project/source/suggest.ts`. Embedded workspace snapshots are an
-internal compiler projection, not a fallback when opening a directory project's root
-configuration.
+in `project/program/syntax/` (with `project/world/` parsing `world` units) plus
+deterministic Damerau-Levenshtein and domain-hint diagnostics in
+`project/source/suggest.ts`. Embedded workspace snapshots are an internal compiler
+projection, not a fallback when opening a directory project's root configuration.
 
 `AssetProject` is the transient host session. It binds host id/revision/time,
 one validated workspace head, one explicit entry selector, the exact build
@@ -29,7 +29,7 @@ authority.
 | Location | Responsibility |
 | --- | --- |
 | `apps/cli` | Standalone command-line product (`commands/registry.ts` closed `CLI_COMMANDS` across `init \| doctor \| check \| render \| build \| dev \| library \| docs`, thin `main.ts`, `workerEntry.ts`, `diagnostics.ts`, `observe/`, `dev/`, `library/`, `docs/`, `onboarding/`); `tests/` owns CLI integration scenarios. |
-| `apps/site` | Public documentation, landing, and read-only example previews. |
+| `apps/site` | Public documentation, landing (`hero-canvas.js` ambient terrain backdrop, `landing.js`), and Asset Studio (`studio/`) read-only example previews. |
 | `packages/engine-core` | Host-independent source contracts, compilation, animation/VFX simulation, hooks validation, commands, and asset export. |
 | `packages/asset-build` | Bundle assembly, delivery strategy registry (`bundle/delivery/`), pack builders (`packs/`), and explicit Node I/O adapters (`node/`). |
 | `packages/audio-core`, `packages/render-core` | Shared true-stereo DSP audio synthesis and Three.js observation rendering. |
@@ -51,8 +51,7 @@ Within `asset-build`, `bundle/` owns snapshot contracts, assembly, and the close
 `PRODUCT_DELIVERY_REGISTRY` (`bundle/delivery/{contract,model,sprite,sound,structure,vfx,registry}.ts`)
 with unified GLB budget evaluation (`evaluateGlbBudget`); `packs/` owns target
 dispatch and `game/`/`minecraft/` delivery; `shared/` owns deterministic hash/path
-primitives; and `node/` owns filesystem, worker pool/task execution, Vorbis encoding,
-stdlib loading, configuration, and publication. Bundle, packs, and shared code
+primitives; and `node/` owns filesystem, worker pool/task execution (`worldShared.ts`, `worldChunkPool.ts` SharedArrayBuffer chunk pool), Vorbis encoding, stdlib loading, configuration, and publication. Bundle, packs, and shared code
 cannot import Node adapters. The public package entry remains `src/index.ts`; moved
 implementation paths have no compatibility aliases.
 
@@ -143,6 +142,7 @@ source branches are not part of Ashfox.
 | quality audits across models, raster stats, sprites, structures, and worlds | `packages/engine-core/src/audit/{model,raster,sprite,structure,world}/` |
 | target compatibility and unified artifact bytes (glTF/GLB grouped under `targets/gltf/{animation,lod,material,mesh,structure,vfx,world}/`, Minecraft) | `packages/engine-core/src/export/` |
 | structure evaluation (`ops/opContext.ts` + `STRUCTURE_OP_HANDLERS`) across `{roof,trim,weather,mesh,ops,meta,tiles,interior}/` | `packages/engine-core/src/compiler/structure/` |
+| world parsing, macro shaping (`macroShape.ts`), erosion/hydrology (`hydroSort.ts`), chunked meshing (`worldColumns.ts`, `worldRisers.ts`), and golden-hour QA (`worldQaLight.ts`) | `packages/engine-core/src/{project,compiler,audit}/world/`, `export/targets/gltf/world/` |
 | engine runtime SDK generators (`three/`, `unity/`, `godot/`, shared `contract.ts` & `hotReload.ts`) | `packages/engine-core/src/sdk/` |
 | directory template compiler pipeline (`registry` + `DOMAIN_ENTRY_COMPILERS`) | `packages/engine-core/src/compiler/directory/` |
 | public engine-core barrel exports grouped by domain (`model`, `workspace`, `export`, `domains`) | `packages/engine-core/src/index.ts`, `packages/engine-core/src/exports/` |
@@ -167,9 +167,8 @@ under `architecture.forbiddenDependencies`:
 Design elaboration consumes the sealed parsed closure and substitutes exact
 values before HIR; it does not parse again or create another durable source.
 Read-only measurements in `model/measurement/` consume concrete products and
-expose bounded rest-pose geometry and face UV evidence. Single-asset `check`,
-`render`, and `export` support `--stdin` and `--input-json` without touching disk;
-build verification binds delivery to its source and output receipts.
+expose bounded rest-pose geometry and face UV evidence. Single-asset `check` and
+`render` support `--stdin` and `--input-json` without touching disk; build verification binds delivery to its source and output receipts.
 
 ## Build replay boundary
 
@@ -245,6 +244,11 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
 - **VFX**: parsed in `project/vfx/`, simulated and audited in pure `vfx/` (primitives,
   voxel burst particles, dissolve flipbooks, shared OKLCH math from `textures/oklch.ts`),
   and emitted as unlit glTF/GLB via `export/targets/gltf/vfx/vfxGltf.ts` and `export/targets/gltf/vfx/vfxState.ts`.
+- **World**: parsed in `project/world/`, compiled in `compiler/world/` (`macro.ts`, `macroShape.ts`,
+  `erosion.ts`, `biome.ts`, `hydrology.ts`, `hydroSort.ts`, `astar.ts`, `navGraph.ts`, `worldState.ts`),
+  audited in `audit/world/`, exported across `export/targets/gltf/world/` (`worldGltf.ts`, `worldMesh.ts`,
+  `worldColumns.ts`, `worldRisers.ts`, `worldWater.ts`, `worldAtlas.ts`, `worldFeatures.ts`, `worldQa.ts`,
+  `worldQaLight.ts`, `worldQaView.ts`), and parallelized across chunks via `asset-build` (`worldShared.ts`, `worldChunkPool.ts`).
 - **Hooks**: parsed and validated in `hooks/` (`schema`, `anchor`, `volume`, `cue`,
   `meta`, `zone`), checked workspace-wide by `modularityGuard`, and emitted into
   `.d.ts`, `.cs`, and `.gd` bindings via `hooks/bindings/`.

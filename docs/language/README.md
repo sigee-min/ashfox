@@ -51,7 +51,6 @@ follow their domain context; importing a module does not convert it into another
 | Feature | Models | Sprites | Sounds | Structures |
 | --- | --- | --- | --- | --- |
 | Compile-time iteration | Static `for i in a..b` + `${i}` | Static `for i in a..b` + `${i}` | `variants` | Static `for i in a..b` + `${i}` |
-| --- | --- | --- | --- | --- |
 | Arithmetic and typed designs | Supported | Not supported | Not supported | Integer/block `params` math |
 | Numeric spelling | Exact decimals with `u`, `px`, `deg`, `s`, or `%`/plain ratios | `px` coordinates/sizes/radii/axes and unitless/`%` controls | Typed `s`, `ms`, `hz`, `khz`, `db`, `lufs`, `cents`, `st`, `%`, ranges `a..b`, transitions `a -> b` | `b` block coords/sizes, `%` or decimal rates/weights |
 | Collections | Typed tuples/vectors `(a, b, c)` | Lists `[a, b]` and `{ k = v; }` blocks | `{ k = v; }` blocks and point lists | `{ k = v; }` blocks and target lists |

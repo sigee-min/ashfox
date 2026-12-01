@@ -70,9 +70,9 @@ excluded from the sitemap and translated `hreflang` alternatives. They are not
 presented to search engines as translated copies. Structured data records the
 article's actual content language.
 
-The current site has no client-side documentation search. Any future index should
-use the loader's locale/contentLanguage fields and avoid indexing fallback copies
-as translated results. Native source examples and downloadable artifacts remain
+Client-side documentation search in `apps/site/src/docs-client.js` loads a
+locale-specific search index (`title`, `section`, `description`, `headings`) so
+each locale searches its own active routes. Native source examples and downloadable artifacts remain
 shared, language-neutral resources.
 
 ## Tests and publication
@@ -83,7 +83,7 @@ The existing site validator checks every generated locale route and local link.
 CLI example tests remain tied to the English source blocks reused by translations.
 Do not edit `apps/site/dist`; publish through the normal site build.
 
-All 30 current public English documents have Korean translations, including the
+All 34 current public English documents have Korean translations, including the
 complete DSL reference. Future pages can be published in English first: until a
 reviewed translation is added, that locale displays the explicit English fallback.
 Adding Markdown and a revision entry is enough; no routing or template work is needed.

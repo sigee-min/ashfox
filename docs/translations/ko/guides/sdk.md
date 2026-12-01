@@ -57,6 +57,7 @@ runtime.update(dt);
 - `actor.equip(socket, assetId)`(`null` 지정 시 해제)는 선언된 모델 소켓 앵커에 Three.js, Unity(`Equip`), Godot(`equip`) 런타임에서 장비를 착탈합니다.
 - `actor.lod`는 `MSFT_lod` 티어(`*_LOD0`, `*_LOD1`, `*_LOD2`)가 존재할 때 `THREE.LOD` 그룹을 노출합니다.
 - `runtime.createCrowd(id, maxCount)`(Three.js), `runtime.CreateCrowd(...)`(Unity), `runtime.create_crowd(...)`(Godot)는 `settings { crowd = true; }`로 베이크된 `<name>.bat.bin`·`<name>.bat.json` 본 애니메이션 텍스처를 사용해 메시당 단일 GPU 인스턴스 배치로 군중을 렌더링하고 인스턴스별 클립·위상·루프·속도(`play(...)`)를 제어합니다.
+- `runtime.loadWorld(idOrUrl)`(Three.js), `runtime.LoadWorldFromJson(...)` / `LoadWorldFromStreamingAssets(...)`(Unity), `runtime.load_world(...)`(Godot)는 컴파일된 `world_horizon.glb`와 선택적 `world_canopy.glb`를 마운트하고, `streamAround` / `ChunksInRadius` / `chunks_in_radius`로 카메라 주변 `chunks/c_x_z.glb`와 `.nav.bin` / `.height.bin`을 스트리밍하며, 시간대·날씨 상태(`setTimeStage`, `setWeather`, `getActiveNightLights`), 길찾기(`findPath`, `isWalkableAt`), 인카운터 존(`zonesAt`, `rollEncounter`)을 제어하고 `dispose()` 시 청크를 깔끔하게 해제합니다.
 
 ## Unity C# 연동
 

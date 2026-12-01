@@ -65,7 +65,7 @@ and standard library (`library/std/*`) offline:
 ```sh
 npx --no-install ashfox docs                         # List canonical documentation topics
 npx --no-install ashfox docs grammar                 # Unified ashfox 1 DSL reference
-npx --no-install ashfox docs <topic>                 # agent, grammar, model, rig, surface, animation, vfx, sprite, sound, structure, hooks
+npx --no-install ashfox docs <topic>                 # agent, grammar, model, rig, surface, animation, vfx, sprite, sound, structure, world, hooks, sdk
 npx --no-install ashfox library std search <query>      # Search built-in standard-library modules
 npx --no-install ashfox library std list             # List reusable standard-library modules
 npx --no-install ashfox library std show <module>    # Inspect module exports and params
@@ -91,7 +91,7 @@ syntax. For diagnostics use [troubleshooting](https://ashfox.io/docs/guides/trou
 
 ## Create, review and deliver
 
-Use canonical native `.ashfox` sources under `assets/{models,sprites,vfx,sounds,structures,module}/`
+Use canonical native `.ashfox` sources under `assets/{models,sprites,vfx,sounds,structures,worlds,module}/`
 for new repositories (shared modules imported by 2+ entries belong under `assets/module/`, or import built-in `"std/..."` modules directly).
 Keep generated outputs under the root `build/`, ignored by Git. Follow an
 existing project's conventions when present. Configure a supported workspace
