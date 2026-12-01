@@ -352,6 +352,16 @@ const run = async (): Promise<void> => {
   cachedHandle.close();
   cachedRuntime.dispose();
 
+  // Unity & Godot generated SDKs destroy pooled audio/VFX returned after Dispose()/dispose()
+  const csRuntime =
+    generateRuntimeSdk('unity').find((f) => f.fileName === 'AshfoxRuntime.cs')?.content ?? '';
+  assert.match(csRuntime, /if \(_disposed\) \{ Destroy\(source\.gameObject\); return; \}/);
+  assert.match(csRuntime, /if \(_disposed\) \{ Destroy\(instance\); return; \}/);
+  const gdRuntime =
+    generateRuntimeSdk('godot').find((f) => f.fileName === 'ashfox_runtime.gd')?.content ?? '';
+  assert.match(gdRuntime, /func dispose\(\)[\s\S]*_disposed = true/);
+  assert.match(gdRuntime, /func recycle_vfx[\s\S]*if _disposed:\n\t\tinstance\.queue_free\(\)/);
+
   console.log('ashfox SDK hot-reload Three.js runtime tests ok');
 };
 

@@ -87,6 +87,7 @@ export const CS_HOT_RELOAD_FIELDS: readonly string[] = [
   '        private UnityWebRequest _sseRequest;',
   '        private UnityWebRequest _latestRequest;',
   '        private int _sseOffset;',
+  '        private bool _disposed;',
   '        public event Action<AshfoxAssetUpdateEvent> OnAssetUpdated;',
 ];
 
@@ -112,6 +113,7 @@ export const CS_HOT_RELOAD_METHODS: readonly string[] = [
   '',
   '        public void Dispose()',
   '        {',
+  '            _disposed = true;',
   '            DisableHotReload();',
   '            OnAssetUpdated = null;',
   '            foreach (var actor in _actors) if (actor != null) Destroy(actor.gameObject);',
@@ -210,6 +212,7 @@ export const GD_HOT_RELOAD_LINES: readonly string[] = [
   '\t_hot_reload_http = null',
   '',
   'func dispose() -> void:',
+  '\t_disposed = true',
   '\tdisable_hot_reload()',
   '\tfor actor in _actors:',
   '\t\tif is_instance_valid(actor):',
