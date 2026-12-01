@@ -1,4 +1,5 @@
 import type { GeneratedSdkFile, SdkGenerationOptions, SdkTargetStrategy } from './contract';
+import { THREE_HOT_RELOAD_HELPER, THREE_HOT_RELOAD_METHOD } from './hotReload';
 import { THREE_INSTANCING, THREE_SOUND_POOL, THREE_TEMPLATE_CACHE } from './threeAssets';
 
 const THREE_MOD = 'three';
@@ -53,10 +54,14 @@ const THREE_HEADER = [
   '  play(clipName: string, opts?: { readonly loop?: boolean; readonly timeScale?: number }): THREE.AnimationAction | null;',
   '  stop(): void; update(dt: number, cameraOrPos?: AshfoxCameraTarget): void; onCue(name: string, cb: AshfoxCueCallback): () => void; dispose(): void;',
   '}',
+  'export interface AshfoxAssetUpdateEvent { readonly type: "asset_updated"; readonly assetId: string; readonly kind: string; readonly url: string; readonly hash: string; readonly timestamp: number; }',
+  'export interface AshfoxHotReloadOptions { readonly devServerUrl?: string; readonly onAssetUpdated?: (event: AshfoxAssetUpdateEvent) => void; readonly onError?: (error: unknown) => void; readonly EventSourceCtor?: typeof EventSource; readonly pollIntervalMs?: number; }',
+  'export interface AshfoxHotReloadHandle { readonly close: () => void; readonly refresh: () => Promise<AshfoxAssetUpdateEvent | null>; }',
   'export interface AshfoxRuntime {',
   '  spawn(id: string, opts?: AshfoxSpawnOptions): Promise<AshfoxActor>;',
   '  spawnInstanced(id: string, count: number, opts?: { readonly parent?: THREE.Object3D }): Promise<AshfoxInstancedGroup>;',
-  '  update(dt: number, cameraOrPos?: AshfoxCameraTarget): void; getManifest(): Promise<AshfoxManifest>; getStats(): AshfoxRuntimeStats; dispose(): void;',
+  '  update(dt: number, cameraOrPos?: AshfoxCameraTarget): void; getManifest(): Promise<AshfoxManifest>; getStats(): AshfoxRuntimeStats;',
+  '  enableHotReload(opts?: AshfoxHotReloadOptions): AshfoxHotReloadHandle; dispose(): void;',
   '}',
 ].join('\n');
 
@@ -364,6 +369,7 @@ const THREE_ACTOR_AND_RUNTIME = [
   '  if (p) { if (Array.isArray(p)) root.position.set(p[0], p[1], p[2]); else root.position.copy(p as THREE.Vector3); }',
   '  if (r) { if (Array.isArray(r)) root.rotation.set(r[0], r[1], r[2]); else root.rotation.copy(r as THREE.Euler); }',
   '}',
+  THREE_HOT_RELOAD_HELPER,
   'export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {',
   '  const gltfLoader: AshfoxGltfLoaderLike = opts.loader ?? new GLTFLoader(); gltfLoader.setMeshoptDecoder?.(MeshoptDecoder);',
   '  const fetchFn = opts.fetchFn ?? (typeof fetch === "function" && Boolean(opts.manifestUrl || opts.manifest?.baseUrl || typeof location !== "undefined") ? fetch : undefined);',
@@ -404,6 +410,7 @@ const THREE_ACTOR_AND_RUNTIME = [
   '    const group: AshfoxInstancedGroup = { ...raw, dispose() { instancedGroups.delete(group); raw.dispose(); } };',
   '    instancedGroups.add(group); return group;',
   '  };',
+  THREE_HOT_RELOAD_METHOD,
   '  return {',
   '    spawn, spawnInstanced,',
   '    update(dt, cameraOrPos) {',
@@ -413,7 +420,8 @@ const THREE_ACTOR_AND_RUNTIME = [
   '    },',
   '    getManifest,',
   '    getStats: () => services.stats(),',
-  '    dispose() { disposed = true; for (const actor of [...actors]) actor.dispose(); actors.clear(); for (const group of [...instancedGroups]) group.dispose(); instancedGroups.clear(); services.dispose(); hooksCache.clear(); },',
+  '    enableHotReload,',
+  '    dispose() { disposed = true; for (const handle of [...hotReloadHandles]) handle.close(); hotReloadHandles.clear(); for (const actor of [...actors]) actor.dispose(); actors.clear(); for (const group of [...instancedGroups]) group.dispose(); instancedGroups.clear(); services.dispose(); hooksCache.clear(); },',
   '  };',
   '}',
 ].join('\n');

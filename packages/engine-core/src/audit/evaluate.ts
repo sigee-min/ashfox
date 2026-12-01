@@ -10,7 +10,7 @@ import {
   type AuditProfileSource,
   type AuditReport,
 } from './contract';
-import { analyzeAnatomy, findOverhangingExpressionDetails } from './anatomy';
+import { analyzeAnatomy } from './anatomy';
 import { evaluateCraftFloor } from './craftFloor';
 import { analyzeSceneGeometry, type AuditSceneGeometry } from './geometry';
 import { evaluateHardGates, summarizeTelemetry } from './hardGates';
@@ -50,23 +50,6 @@ const buildTopDeductions = (
   return rankTopAuditDeductions(gateDeductions, pillarDeductions);
 };
 
-const enrichOverhangGateFix = (
-  gates: readonly AuditGateResult[],
-  scene: AuditSceneGeometry,
-): readonly AuditGateResult[] => {
-  const needsOverhangFix = gates.some(
-    (g) => g.id === 'no_overhanging_expression_slots' && !g.passed && !g.suggestedFix,
-  );
-  if (!needsOverhangFix) return gates;
-  const firstFix = findOverhangingExpressionDetails(scene, 0.5)[0]?.suggestedFix;
-  if (!firstFix) return gates;
-  return gates.map((g) =>
-    g.id === 'no_overhanging_expression_slots' && !g.passed && !g.suggestedFix
-      ? { ...g, suggestedFix: firstFix }
-      : g,
-  );
-};
-
 /** Evaluate quantitative model + pre/post texture quality purely on CPU. */
 export const evaluateAssetQuality = (
   input: AuditModelInput,
@@ -80,7 +63,7 @@ export const evaluateAssetQuality = (
   const telemetryAvailable = input.telemetry !== undefined;
   const telemetry = summarizeTelemetry(input.telemetry, input.model.forward);
   const craft = evaluateCraftFloor(profile, input.model, scene);
-  const rawHardGates = evaluateHardGates(
+  const hardGates = evaluateHardGates(
     profile,
     scene,
     raster,
@@ -90,7 +73,6 @@ export const evaluateAssetQuality = (
     input.model,
     input.telemetry,
   );
-  const hardGates = enrichOverhangGateFix(rawHardGates, scene);
   const singleCubeBlock = profile === 'block' && scene.obbs.length === 1;
   const form = evaluateFormPillar(profile, scene, anatomy, craft);
   const texture = evaluateTexturePillar(

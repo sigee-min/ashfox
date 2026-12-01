@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import ts from 'typescript';
+import * as THREE from 'three';
 
 const root = path.resolve(__dirname, '../../../..');
 const cli = path.join(root, 'apps/cli/dist/ashfox.cjs');
@@ -263,6 +266,48 @@ const testDevHotReloadDistAndLatest = async (temp: string): Promise<void> => {
     const latestAfter = (await latestAfterRes.json()) as typeof latestBefore;
     assert.equal(latestAfter.hash, sseEvent.hash);
     assert.equal(latestAfter.timestamp, sseEvent.timestamp);
+
+    // Verify generated Three.js SDK enableHotReload() connects to live /events/latest.json and cleans up on dispose().
+    const sdkBuild = runCli(['build', configPath, '--sdk', 'three', '--json']);
+    assert.equal(sdkBuild.status, 0, sdkBuild.stdout + sdkBuild.stderr);
+    const sdkPath = path.join(wsDir, 'dist/build/sdk/ashfox-three.ts');
+    const sdkJs = ts.transpileModule(fs.readFileSync(sdkPath, 'utf8'), {
+      compilerOptions: {
+        target: ts.ScriptTarget.ES2022,
+        module: ts.ModuleKind.CommonJS,
+        esModuleInterop: true,
+      },
+    }).outputText;
+    const sdkMod = { exports: {} as Record<string, unknown> };
+    new Function('exports', 'require', 'module', sdkJs)(
+      sdkMod.exports,
+      createRequire(path.join(root, 'package.json')),
+      sdkMod,
+    );
+    const { createAshfoxRuntime } = sdkMod.exports as {
+      createAshfoxRuntime: (opts: Record<string, unknown>) => {
+        enableHotReload: (o?: Record<string, unknown>) => {
+          refresh: () => Promise<typeof latestBefore | null>;
+          close: () => void;
+        };
+        dispose: () => void;
+      };
+    };
+    const sdkEvents: Array<typeof latestBefore> = [];
+    const runtime = createAshfoxRuntime({
+      scene: new THREE.Scene(),
+      manifestUrl: `${baseUrl}/dist/game/assets.json`,
+      fetchFn: fetch,
+    });
+    const hrHandle = runtime.enableHotReload({
+      devServerUrl: baseUrl,
+      onAssetUpdated: (ev: typeof latestBefore) => sdkEvents.push(ev),
+    });
+    const pulled = await hrHandle.refresh();
+    assert.equal(pulled?.hash, latestAfter.hash);
+    assert.equal(sdkEvents.length, 1);
+    runtime.dispose();
+    assert.equal(await hrHandle.refresh(), null);
 
     aborted = true;
     const exitCode = await new Promise<number | null>((resolve) => {

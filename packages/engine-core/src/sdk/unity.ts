@@ -1,5 +1,6 @@
 import type { GeneratedSdkFile, SdkGenerationOptions, SdkTargetStrategy } from './contract';
 import { CS_ACTOR_CLIP_CUES, CS_INSTANCING_METHODS, CS_INSTANCING_TYPES } from './csInstancing';
+import { CS_HOT_RELOAD_FIELDS, CS_HOT_RELOAD_METHODS, CS_HOT_RELOAD_TYPES } from './hotReload';
 
 const UNITY_RUNTIME_TYPES: readonly string[] = [
   '    [Serializable] public sealed class AshfoxSoundPlayback { public string kind = "oneshot"; public int startFrame; public int endFrame; }',
@@ -13,6 +14,7 @@ const UNITY_RUNTIME_TYPES: readonly string[] = [
   '    [Serializable] public sealed class AshfoxHookAnchor { public string id = ""; public string schema = ""; public string bone = ""; public float[] position = Array.Empty<float>(); public float[] rotation = Array.Empty<float>(); }',
   '    [Serializable] public sealed class AshfoxHooksDocument { public int schemaVersion = 1; public string assetId = ""; public AshfoxHookAnchor[] anchors = Array.Empty<AshfoxHookAnchor>(); public AshfoxColliderSet colliders; public AshfoxDamageStateMeta damageState; }',
   '    [Serializable] public sealed class AshfoxVfxSpec { public string name = ""; public float durationSeconds = 0.5f; public int fps = 30; public string loop = "once"; }',
+  ...CS_HOT_RELOAD_TYPES,
   '',
 ];
 
@@ -30,6 +32,7 @@ const UNITY_RUNTIME_HEADER: readonly string[] = [
   '        private readonly Dictionary<(Mesh, Material, int), AshfoxInstancedBatch> _instanced = new Dictionary<(Mesh, Material, int), AshfoxInstancedBatch>();',
   '        private readonly List<AshfoxAssetActor> _actors = new List<AshfoxAssetActor>();',
   '        private int _frameIndex;',
+  ...CS_HOT_RELOAD_FIELDS,
   '        public AshfoxManifest Manifest { get; private set; }',
   '',
   '        public AshfoxManifest LoadManifestFromJson(string json)',
@@ -172,6 +175,8 @@ const UNITY_RUNTIME_METHODS: readonly string[] = [
   '            }',
   '            _frameIndex++;',
   '        }',
+  '',
+  ...CS_HOT_RELOAD_METHODS,
   '',
   ...CS_INSTANCING_METHODS,
   '    }',

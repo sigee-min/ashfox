@@ -380,9 +380,3 @@ export const findOverhangingExpressionDetails = (
   }
   return [...details.values()].sort((a, b) => compareText(a.nodeId, b.nodeId));
 };
-
-/** Return sorted active expression_slot node IDs whose corners exceed `margin` of owning-bone solids. */
-export const findOverhangingExpressionPlanes = (
-  scene: AuditSceneGeometry,
-  margin = 0.5,
-): readonly string[] => findOverhangingExpressionDetails(scene, margin).map((d) => d.nodeId);

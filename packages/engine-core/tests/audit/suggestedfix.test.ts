@@ -386,7 +386,114 @@ const testWatertightSuggestedFixes = (): void => {
   }
 };
 
+const testHardGatesAndWeaponGripFixes = (): void => {
+  const ungroundedFloatBuried = compileModel(`ashfox 1
+model main {
+  rig contract R { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
+  surface contract Skin {
+    chart b1 box { coverage = opaque; }
+    chart b2 box { coverage = opaque; }
+    chart b3 box { coverage = opaque; }
+    material = opaque;
+  }
+  surface s: Skin {
+    material = opaque;
+    texture t {
+      background = bg; background_alpha = 255;
+      palette { bg = #101014; tone = (#404048, #686874, #90909e); trim = (#24242a, #484854, #707080); }
+      chart b1 box { fill = tone; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart b2 box { fill = tone; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart b3 box { fill = tone; pattern border { paint = trim; width = 1px; edges = all; } }
+    }
+  }
+  component Body {
+    requires rig skeleton: R;
+    requires surface skin: Skin;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube main_box { origin = (-4u, 3u, -4u); size = (8u, 8u, 8u); surface = skin.b1; }
+        cube inner_buried { origin = (-1u, 5u, -1u); size = (2u, 2u, 2u); surface = skin.b2; }
+        cube floating_bit { origin = (8u, 5u, -1u); size = (2u, 2u, 2u); surface = skin.b3; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = S;
+  use Body as b { skeleton = R; skin = s; }
+}`);
+  const groundGate = ungroundedFloatBuried.hardGates.find((g) => g.id === 'ground_contact')!;
+  assert.equal(groundGate.passed, false);
+  assert.deepEqual(assertSuggestedFixShape(groundGate.suggestedFix).delta, [0, -3, 0]);
+  const floatGate = ungroundedFloatBuried.hardGates.find(
+    (g) => g.id === 'no_disconnected_floating_parts',
+  )!;
+  assert.equal(floatGate.passed, false);
+  assert.deepEqual(assertSuggestedFixShape(floatGate.suggestedFix).delta, [-4, 0, 0]);
+  const buriedGate = ungroundedFloatBuried.hardGates.find(
+    (g) => g.id === 'no_buried_hidden_cubes',
+  )!;
+  assert.equal(buriedGate.passed, false);
+  assert.ok((assertSuggestedFixShape(buriedGate.suggestedFix).delta?.[1] ?? 0) > 0);
+
+  const gripBad = compileModel(`ashfox 1
+model main {
+  socket contract GripSocket {}
+  rig contract HRig {
+    joint root { parent = none; role = root; channels = rotation; }
+    joint hand_r { parent = root; role = hand; channels = rotation; }
+    socket weapon_mount: GripSocket {
+      joint = hand_r; capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); }
+    }
+  }
+  skeleton HSkel implements HRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind hand_r { parent_origin = (0u, 8u, 0u); }
+  }
+  surface contract Skin {
+    chart p box { coverage = opaque; }
+    chart h box { coverage = opaque; }
+    material = opaque;
+  }
+  surface s: Skin {
+    material = opaque;
+    texture t {
+      background = bg; background_alpha = 255;
+      palette { bg = #101014; tone = (#404048, #686874, #90909e); trim = (#24242a, #484854, #707080); }
+      chart p box { fill = tone; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart h box { fill = tone; pattern border { paint = trim; width = 1px; edges = all; } }
+    }
+  }
+  component Holder {
+    requires rig skeleton: HRig;
+    requires surface skin: Skin;
+    bind bone root to skeleton.root;
+    bind bone hand_r to skeleton.hand_r;
+    geometry { bone root { bone hand_r { cube palm { origin = (-1u, 7u, -1u); size = (2u, 2u, 2u); surface = skin.p; } } } }
+  }
+  component Sword {
+    requires socket grip: GripSocket;
+    requires surface skin: Skin;
+    bind socket grip to bone root { frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    geometry { bone root { cube hilt { origin = (-0.5u, 4u, -0.5u); size = (1u, 6u, 1u); surface = skin.h; } } }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = HSkel;
+  use Holder as h { skeleton = HRig; skin = s; }
+  use Sword as w { skin = s; }
+  connect skeleton.weapon_mount -> w.grip;
+}`);
+  const gripGate = gripBad.hardGates.find((g) => g.id === 'handheld_grip_alignment')!;
+  assert.equal(gripGate.passed, false);
+  const gripFix = assertSuggestedFixShape(gripGate.suggestedFix);
+  assert.equal(gripFix.field, 'frame.origin');
+  assert.deepEqual(gripFix.delta, [0, 4, 0]);
+};
+
 testVehicleCabinSuggestedFixes();
 testAnatomySuggestedFixes();
 testWatertightSuggestedFixes();
+testHardGatesAndWeaponGripFixes();
 console.log('ashfox suggestedFix contract & auditor tests ok');

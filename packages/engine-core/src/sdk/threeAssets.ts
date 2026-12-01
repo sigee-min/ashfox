@@ -54,8 +54,12 @@ export const THREE_TEMPLATE_CACHE = [
   '  const instantiate = async (url: string): Promise<AshfoxInstance> => {',
   '    const template = await load(url); return { template, root: cloneAshfoxScene(template.scene) };',
   '  };',
+  '  const invalidate = (url?: string): void => {',
+  '    if (url !== undefined) { entries.delete(url); return; }',
+  '    entries.clear();',
+  '  };',
   '  const dispose = (): void => { disposed = true; for (const template of ready) releaseSceneResources(template.scene); ready.clear(); entries.clear(); };',
-  '  return { load, instantiate, dispose, size: (): number => entries.size };',
+  '  return { load, instantiate, invalidate, dispose, size: (): number => entries.size };',
   '}',
   'type AshfoxTemplateCache = ReturnType<typeof createTemplateCache>;',
 ].join('\n');
