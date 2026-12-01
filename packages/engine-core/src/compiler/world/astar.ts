@@ -151,7 +151,7 @@ const traceParentCells = (
     trace = parent[trace]!;
   }
   cells.reverse();
-  if (cells.length === 0)
+  if (cells.length <= 1)
     return [
       [start[0], start[1]],
       [goal[0], goal[1]],
