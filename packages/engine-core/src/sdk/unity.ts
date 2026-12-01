@@ -1,5 +1,5 @@
 import type { GeneratedSdkFile, SdkGenerationOptions, SdkTargetStrategy } from './contract';
-import { CS_INSTANCING_METHODS, CS_INSTANCING_TYPES } from './csInstancing';
+import { CS_ACTOR_CLIP_CUES, CS_INSTANCING_METHODS, CS_INSTANCING_TYPES } from './csInstancing';
 
 const UNITY_RUNTIME_TYPES: readonly string[] = [
   '    [Serializable] public sealed class AshfoxSoundPlayback { public string kind = "oneshot"; public int startFrame; public int endFrame; }',
@@ -193,6 +193,7 @@ const UNITY_ACTOR_HEADER: readonly string[] = [
   '        private readonly Dictionary<string, AudioSource> _loopSources = new Dictionary<string, AudioSource>();',
   '        private readonly List<(float time, string name, string anchor)> _timedCues = new List<(float, string, string)>();',
   '        private AshfoxRuntime _runtime; private Animator _animator; private AudioSource _oneShotSource; private GameObject _damageInstance; private float _animAccumDt;',
+  '        private AnimationClip _activeClip; private float _clipTime; private bool _clipFirstTick = true; private bool _wasCulled;',
   '        public float CueClock { get; private set; }',
   '        public string AssetId { get; private set; }',
   '        public string DamageState { get; private set; } = "intact";',
@@ -211,7 +212,7 @@ const UNITY_ACTOR_HEADER: readonly string[] = [
   '        public Transform GetAnchor(string anchorId) => _anchors.TryGetValue(anchorId, out var tr) ? tr : transform;',
   '        public AshfoxHitZoneEntry GetHitZone(Collider collider) => collider != null && _hitZones.TryGetValue(collider, out var hz) ? hz : null;',
   '        public void RegisterDamageStatePrefab(string state, GameObject prefab) => _damagePrefabs[state] = prefab;',
-  '        public void Play(string clipName) { if (_animator != null) _animator.Play(clipName, 0, 0f); }',
+  '        public void Play(string clipName) { _activeClip = FindClip(clipName); _clipTime = 0f; _clipFirstTick = true; _wasCulled = false; if (_animator != null) _animator.Play(clipName, 0, 0f); }',
   '        public void ScheduleCue(float time, string name, string anchor = "") => _timedCues.Add((time, name, anchor));',
   '',
   '        public bool TickAnimation(float dt, float distanceSq, int frameIndex)',
@@ -219,11 +220,17 @@ const UNITY_ACTOR_HEADER: readonly string[] = [
   '            TickCues(dt);',
   '            if (_animator == null) return false;',
   '            if (_animator.enabled) _animator.enabled = false;',
-  '            if (distanceSq >= AshfoxRuntime.AnimCullDistance * AshfoxRuntime.AnimCullDistance) { _animAccumDt = 0f; return false; }',
+  '            if (distanceSq >= AshfoxRuntime.AnimCullDistance * AshfoxRuntime.AnimCullDistance)',
+  '            {',
+  '                float totalDt = dt + _animAccumDt; _animAccumDt = 0f; _wasCulled = true;',
+  '                AdvanceClipCues(totalDt, true); return false;',
+  '            }',
   '            int stride = distanceSq >= AshfoxRuntime.Lod2Distance * AshfoxRuntime.Lod2Distance ? 4 : (distanceSq >= AshfoxRuntime.Lod1Distance * AshfoxRuntime.Lod1Distance ? 2 : 1);',
   '            _animAccumDt += dt;',
   '            if (stride > 1 && (frameIndex % stride) != 0) return false;',
   '            float step = _animAccumDt; _animAccumDt = 0f;',
+  '            if (_wasCulled) { _wasCulled = false; var clip = ResolveActiveClip(); if (clip != null && clip.length > 0f) _animator.Play(clip.name, 0, Mathf.Clamp01(_clipTime / clip.length)); }',
+  '            AdvanceClipCues(step, false);',
   '            _animator.Update(step);',
   '            return true;',
   '        }',
@@ -460,6 +467,7 @@ const emitUnitySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
           ...UNITY_ACTOR_INDEX,
           ...UNITY_ACTOR_COLLIDERS,
           ...UNITY_ACTOR_STATE,
+          ...CS_ACTOR_CLIP_CUES,
           ...UNITY_ACTOR_AUDIO,
         ],
       ),

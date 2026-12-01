@@ -196,6 +196,11 @@ assert.match(
 const csTick = bodyOf(csActor, 'public bool TickAnimation(');
 assert.ok(csTick.indexOf('TickCues(dt);') < csTick.indexOf('AnimCullDistance'));
 assert.ok(csTick.indexOf('_animator.enabled = false') < csTick.indexOf('AnimCullDistance'));
+assert.match(csTick, /AdvanceClipCues\(totalDt, true\)/);
+assert.match(csTick, /AdvanceClipCues\(step, false\)/);
+assert.match(csActor, /OnAshfoxVfxCue\(ev\.stringParameter\)/);
+assert.match(csActor, /OnAshfoxSoundCue\(ev\.stringParameter\)/);
+assert.match(csActor, /OnAshfoxEventCue\(ev\.stringParameter\)/);
 assert.match(csTick, /_animator\.Update\(step\)/);
 assert.match(csTick, /frameIndex % stride/);
 
