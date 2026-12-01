@@ -99,6 +99,14 @@ export const readPositiveNum = (expr: AshfoxExpr, file: string, label: string): 
   return value;
 };
 
+export const readUnitInterval = (expr: AshfoxExpr, file: string, label: string): number => {
+  const value = readNum(expr, file);
+  if (!Number.isFinite(value) || value < 0 || value > 1) {
+    return failWorld(file, expr.span, `${label} in [0, 1]`, String(value));
+  }
+  return value;
+};
+
 export const readBool = (expr: AshfoxExpr, file: string): boolean => {
   if (expr.kind !== 'boolean') {
     return failWorld(file, expr.span, 'boolean (true or false)', expr.kind);

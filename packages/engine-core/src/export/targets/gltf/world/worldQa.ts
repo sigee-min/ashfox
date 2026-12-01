@@ -6,6 +6,7 @@ import {
 import { clamp01 } from '../../../../compiler/world/noise';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
+import { computeSurfaceLightRgb } from './worldQaLight';
 import { renderWorldCameraPng, type WorldCameraOptions } from './worldQaView';
 
 export { renderWorldCameraPng, type WorldCameraOptions };
@@ -150,15 +151,16 @@ const shadeTopDownPixel = (
   const nx = hf.normals[idx * 3]!;
   const ny = hf.normals[idx * 3 + 1]!;
   const nz = hf.normals[idx * 3 + 2]!;
-  const light = 0.48 + clamp01(nx * sunDir[0] + ny * sunDir[1] + nz * sunDir[2]) * 0.64;
+  const sunDot = clamp01(nx * sunDir[0] + ny * sunDir[1] + nz * sunDir[2]);
   if (hf.waterLevel[idx]! > h + 0.05) {
     const depth = clamp01((hf.waterLevel[idx]! - h) / 18);
     return [52 - depth * 32, 162 - depth * 96, 178 - depth * 64];
   }
   const biome = WORLD_BIOME_IDS[hf.biomes[idx]!] ?? 'temperate_grass';
   const rgb = hf.roadMask[idx]! > 0.45 ? ([164, 152, 134] as const) : MAP_BIOME_RGB[biome];
+  const light = computeSurfaceLightRgb(product.source.atmosphere.preset, sunDot, 0.92);
   const contour = Math.abs(h % 10) < 0.8 ? 0.88 : 1;
-  return [rgb[0] * light * contour, rgb[1] * light * contour, rgb[2] * light * contour];
+  return [rgb[0] * light[0] * contour, rgb[1] * light[1] * contour, rgb[2] * light[2] * contour];
 };
 
 const drawMapOverlays = (

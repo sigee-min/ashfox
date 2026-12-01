@@ -7,6 +7,14 @@ import { clamp01 } from '../../../../compiler/world/noise';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { sampleAtlasTexel, type TerrainAtlasTile } from './worldAtlas';
+import {
+  blendFogRgb,
+  computeSurfaceLightRgb,
+  fillSkyBackdrop,
+  parseHexRgb,
+  shadeRiserRgb,
+  shadeWaterRgb,
+} from './worldQaLight';
 
 const BIOME_TILES: Readonly<Record<WorldBiomeId, TerrainAtlasTile>> = {
   ocean_floor: 'riverbed_pebble',
@@ -48,28 +56,16 @@ interface PerspectiveHit {
   readonly sy: number;
   readonly stepDrop: number;
   readonly isWater: boolean;
+  readonly isVolcanic: boolean;
   readonly wx: number;
   readonly wz: number;
   readonly topTile: TerrainAtlasTile;
   readonly lipTile: TerrainAtlasTile | null;
   readonly topRgb: readonly [number, number, number];
-  readonly riserRgb: readonly [number, number, number];
-  readonly topShade: number;
+  readonly riserRgb: readonly [number, number, number] | null;
+  readonly sunDot: number;
+  readonly skylight: number;
 }
-
-const parseHexChannel = (part: string, fallback: number): number => {
-  const val = parseInt(part, 16);
-  return Number.isNaN(val) ? fallback : val;
-};
-
-const parseHexRgb = (hex: string): readonly [number, number, number] => {
-  const clean = hex.startsWith('#') ? hex.slice(1) : hex;
-  return [
-    parseHexChannel(clean.slice(0, 2), 180),
-    parseHexChannel(clean.slice(2, 4), 195),
-    parseHexChannel(clean.slice(4, 6), 210),
-  ];
-};
 
 const putPx = (
   rgba: Uint8Array,
@@ -115,60 +111,6 @@ const buildCustomCamera = (
     distStart: Math.max(4, camRadius - span * 1.5),
     maxDist: Math.max(span * 1.9, camRadius + span * 1.5),
   };
-};
-
-const skyCloudFactor = (
-  px: number,
-  py: number,
-  width: number,
-  height: number,
-  cov: number,
-): number => {
-  if (py >= height * 0.34) return 0;
-  const z = 1 / Math.max(0.08, 0.36 - py / height);
-  const u = ((px - width * 0.5) / height) * z * 1.4;
-  const n =
-    0.5 * Math.sin(u * 1.7 + z * 0.65) +
-    0.3 * Math.cos(u * 3.1 - z * 1.1) +
-    0.2 * Math.sin((u + z) * 5.2);
-  const fade = clamp01(1 - py / (height * 0.34));
-  return clamp01((n + cov * 1.4 - 0.52) * 1.8) * fade * 0.52;
-};
-
-const fillSkyGradient = (
-  product: WorldProduct,
-  cam: PerspectiveCam,
-  rgba: Uint8Array,
-  width: number,
-  height: number,
-): void => {
-  const clouds = product.source.atmosphere.clouds;
-  for (let py = 0; py < height; py += 1) {
-    const t = clamp01(py / (height * 0.65));
-    for (let px = 0; px < width; px += 1) {
-      const u = ((px / (width - 1)) * 2 - 1) * 0.85 * (width / height);
-      const v = (0.5 - py / height) * 0.85;
-      const d = clamp01(Math.hypot(u * 0.45, v - cam.sunDir[1] * 0.6));
-      const halo = Math.pow(1 - d, 4) * 0.55;
-      let r = 92 * (1 - t) + cam.fogRgb[0] * t + halo * 255;
-      let g = 132 * (1 - t) + cam.fogRgb[1] * t + halo * 195;
-      let b = 186 * (1 - t) + cam.fogRgb[2] * t + halo * 110;
-      if (clouds) {
-        const cw = skyCloudFactor(px, py, width, height, clouds.coverage);
-        r = r * (1 - cw) + 252 * cw;
-        g = g * (1 - cw) + 236 * cw;
-        b = b * (1 - cw) + 216 * cw;
-      }
-      putPx(rgba, width, height, px, py, [r, g, b]);
-    }
-  }
-};
-
-const shadeWaterSurface = (waterH: number, rawH: number): readonly [number, number, number] => {
-  const depth = Math.max(0, waterH - rawH);
-  if (depth <= 1.2) return [198, 236, 244];
-  if (depth <= 4) return [46, 168, 178];
-  return [20, 62, 122];
 };
 
 const samplePlacementCottage = (
@@ -243,37 +185,41 @@ const drawColumnBand = (
   yBot: number,
   dist: number,
 ): void => {
-  const mist = product.source.atmosphere.valleyMist;
+  const atmo = product.source.atmosphere;
+  const mist = atmo.valleyMist;
   const mistBand = mist && hit.rawH < mist.altitude ? mist.density * 0.42 : 0;
   const fogT = Math.min(0.95, 1 - Math.exp(-dist * cam.fogDen) + mistBand);
   const split = hit.isWater
     ? yBot
     : Math.min(yBot, hit.sy + Math.max(1, Math.round(hit.stepDrop * 1.4)));
   const topTex = sampleAtlasTexel(hit.topTile, hit.wx * 0.14, hit.wz * 0.14);
+  const topLight = hit.isWater
+    ? ([0.94, 0.94, 0.94] as const)
+    : computeSurfaceLightRgb(atmo.preset, hit.sunDot, hit.skylight);
   for (let y = hit.sy; y < split; y += 1) {
-    const shade = hit.topShade * (0.86 + topTex.normalZ * 0.5);
-    putPx(rgba, width, height, px, y, [
-      hit.topRgb[0] * shade * (1 - fogT) + cam.fogRgb[0] * fogT,
-      hit.topRgb[1] * shade * (1 - fogT) + cam.fogRgb[1] * fogT,
-      hit.topRgb[2] * shade * (1 - fogT) + cam.fogRgb[2] * fogT,
-    ]);
+    const micro = 0.88 + topTex.normalZ * 0.45;
+    const lit: readonly [number, number, number] = [
+      hit.topRgb[0] * topLight[0] * micro,
+      hit.topRgb[1] * topLight[1] * micro,
+      hit.topRgb[2] * topLight[2] * micro,
+    ];
+    putPx(rgba, width, height, px, y, blendFogRgb(atmo.preset, lit, cam.fogRgb, fogT));
   }
-  const riserTile: TerrainAtlasTile =
-    hit.stepDrop >= 2 ? 'dark_basalt' : (hit.lipTile ?? 'alpine_rock');
+  const riserTile: TerrainAtlasTile = hit.isVolcanic
+    ? 'dark_basalt'
+    : (hit.lipTile ?? 'alpine_rock');
   for (let y = split; y < yBot; y += 1) {
     const tile = y - split <= 2 && hit.lipTile ? hit.lipTile : riserTile;
     const tex = sampleAtlasTexel(tile, (hit.wx + hit.wz) * 0.15, (y - split) * 0.14);
-    const strata = ((y + hit.rawH) & 3) === 0 ? 0.72 : 0.9;
-    const rgb = tile === riserTile && hit.stepDrop < 2 ? hit.riserRgb : tex.rgb;
-    putPx(rgba, width, height, px, y, [
-      rgb[0] * strata * (1 - fogT) + cam.fogRgb[0] * fogT,
-      rgb[1] * strata * (1 - fogT) + cam.fogRgb[1] * fogT,
-      rgb[2] * strata * (1 - fogT) + cam.fogRgb[2] * fogT,
-    ]);
+    const strata = ((y + hit.rawH) & 3) === 0 ? 0.78 : 0.94;
+    const baseRgb = hit.riserRgb ?? tex.rgb;
+    const lit = shadeRiserRgb(atmo.preset, baseRgb, hit.sunDot, hit.skylight, strata);
+    putPx(rgba, width, height, px, y, blendFogRgb(atmo.preset, lit, cam.fogRgb, fogT));
   }
 };
 
 const sampleHorizonOcean = (
+  product: WorldProduct,
   seaLevel: number,
   cam: PerspectiveCam,
   wx: number,
@@ -287,18 +233,21 @@ const sampleHorizonOcean = (
   if (projFwd <= 1) return null;
   const projUp = (-dist * fwdHoriz * cam.fwd[1] + relY * fwdHoriz) / (projFwd * 0.85);
   const sy = Math.max(0, Math.min(height - 1, Math.round((0.5 - projUp * 0.5) * height)));
+  const sunDot = clamp01(cam.sunDir[1]);
   return {
     rawH: seaLevel,
     sy,
     stepDrop: 0,
     isWater: true,
+    isVolcanic: false,
     wx,
     wz,
     topTile: 'riverbed_pebble',
     lipTile: null,
-    topRgb: [20, 62, 122],
-    riserRgb: [20, 62, 122],
-    topShade: 0.92,
+    topRgb: shadeWaterRgb(product.source.atmosphere.preset, seaLevel, seaLevel - 10, sunDot),
+    riserRgb: null,
+    sunDot,
+    skylight: 1,
   };
 };
 
@@ -310,11 +259,13 @@ const resolveRaySurface = (
   rawH: number,
   waterH: number,
   isWater: boolean,
+  sunDot: number,
   explicitCol: readonly [number, number, number] | null,
 ): {
   readonly topTile: TerrainAtlasTile;
   readonly lipTile: TerrainAtlasTile | null;
   readonly topRgb: readonly [number, number, number];
+  readonly isVolcanic: boolean;
 } => {
   const hf = product.heightfield;
   const biome = WORLD_BIOME_IDS[hf.biomes[idx]!] ?? 'temperate_grass';
@@ -325,13 +276,22 @@ const resolveRaySurface = (
       : topTile === 'grass_top' || topTile === 'moss'
         ? 'grass_lip'
         : null;
-  if (explicitCol) return { topTile, lipTile, topRgb: explicitCol };
-  if (isWater) return { topTile, lipTile, topRgb: shadeWaterSurface(waterH, rawH) };
-  if (hf.cavePortalMask[idx] === 1) return { topTile, lipTile, topRgb: [24, 24, 30] };
+  const isVolcanic = biome === 'volcanic_basalt';
+  if (explicitCol) return { topTile, lipTile, topRgb: explicitCol, isVolcanic };
+  if (isWater) {
+    return {
+      topTile,
+      lipTile,
+      topRgb: shadeWaterRgb(product.source.atmosphere.preset, waterH, rawH, sunDot),
+      isVolcanic,
+    };
+  }
+  if (hf.cavePortalMask[idx] === 1) return { topTile, lipTile, topRgb: [24, 24, 30], isVolcanic };
   return {
     topTile,
     lipTile,
     topRgb: sampleAtlasTexel(topTile, wx * 0.14, wz * 0.14).rgb,
+    isVolcanic,
   };
 };
 
@@ -348,7 +308,7 @@ const sampleTerrainRay = (
   const hf = product.heightfield;
   const half = hf.size * 0.5;
   if (wx < -half || wx > half || wz < -half || wz > half) {
-    return sampleHorizonOcean(hf.seaLevel, cam, wx, wz, dist, fwdHoriz, height);
+    return sampleHorizonOcean(product, hf.seaLevel, cam, wx, wz, dist, fwdHoriz, height);
   }
   const gx = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wx + half) / hf.cellSize)));
   const gz = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wz + half) / hf.cellSize)));
@@ -361,24 +321,26 @@ const sampleTerrainRay = (
   if (projFwd <= 1) return null;
   const projUp = (-dist * fwdHoriz * cam.fwd[1] + relY * fwdHoriz) / (projFwd * 0.85);
   const sy = Math.max(0, Math.min(height - 1, Math.round((0.5 - projUp * 0.5) * height)));
-  const surf = resolveRaySurface(product, idx, wx, wz, rawH, waterH, isWater, feat.col);
   const sunDot = clamp01(
     hf.normals[idx * 3]! * cam.sunDir[0] +
       hf.normals[idx * 3 + 1]! * cam.sunDir[1] +
       hf.normals[idx * 3 + 2]! * cam.sunDir[2],
   );
+  const surf = resolveRaySurface(product, idx, wx, wz, rawH, waterH, isWater, sunDot, feat.col);
   return {
     rawH,
     sy,
     stepDrop: feat.h - prevColH,
     isWater,
+    isVolcanic: surf.isVolcanic,
     wx,
     wz,
     topTile: surf.topTile,
     lipTile: surf.lipTile,
     topRgb: surf.topRgb,
-    riserRgb: feat.col ?? [54, 52, 62],
-    topShade: isWater ? 0.94 : (0.58 + sunDot * 0.52) * (0.68 + hf.skylight[idx]! * 0.36),
+    riserRgb: feat.col,
+    sunDot,
+    skylight: hf.skylight[idx]!,
   };
 };
 
@@ -394,7 +356,9 @@ export const renderWorldCameraPng = (
   const rgba = new Uint8Array(width * height * 4);
   const zoom = Math.max(0.1, opts?.zoom ?? 1);
   const cam = buildCustomCamera(product, camPos, lookAt, zoom);
-  if (!opts?.transparent) fillSkyGradient(product, cam, rgba, width, height);
+  if (!opts?.transparent) {
+    fillSkyBackdrop(product, cam.fwd, cam.right, cam.sunDir, cam.fogRgb, rgba, width, height);
+  }
   const fwdHoriz = Math.hypot(cam.fwd[0], cam.fwd[2]);
   const step = Math.max(0.42, (cam.maxDist - cam.distStart) / 950);
   for (let px = 0; px < width; px += 1) {

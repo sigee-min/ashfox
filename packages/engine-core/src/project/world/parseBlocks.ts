@@ -39,6 +39,7 @@ import {
   readSlopeLimit,
   readStringList,
   readSurface,
+  readUnitInterval,
   readVec2,
   readWaypoint,
   readWaypointList,
@@ -62,7 +63,17 @@ const ATMOSPHERE_KEYS = new Set([
   'fog_color',
   'fog_density',
 ]);
-const REGION_KEYS = new Set(['landform', 'at', 'radius', 'elevation', 'climate', 'blend']);
+const REGION_KEYS = new Set([
+  'landform',
+  'at',
+  'radius',
+  'elevation',
+  'climate',
+  'blend',
+  'coastal_plain',
+  'coast_warp',
+  'ruggedness',
+]);
 const SETTLEMENT_KEYS = new Set(['at', 'radius', 'safe_zone', 'elevation']);
 const FLATTEN_KEYS = new Set(['blend', 'elevation']);
 const ROAD_KEYS = new Set(['from', 'through', 'to', 'width', 'max_slope', 'surface']);
@@ -280,6 +291,15 @@ export const parseRegionBlock = (stmt: AshfoxNamedBlock, file: string): WorldReg
     : 256;
   const blend = exprs.has('blend') ? readNum(exprs.get('blend')!, file) : radius * 0.25;
   if (blend < 0) return failWorld(file, exprs.get('blend')!.span, 'blend >= 0', String(blend));
+  const coastalPlain = exprs.has('coastal_plain')
+    ? readUnitInterval(exprs.get('coastal_plain')!, file, 'coastal_plain')
+    : 0.45;
+  const coastWarp = exprs.has('coast_warp')
+    ? readUnitInterval(exprs.get('coast_warp')!, file, 'coast_warp')
+    : 0.3;
+  const ruggedness = exprs.has('ruggedness')
+    ? readUnitInterval(exprs.get('ruggedness')!, file, 'ruggedness')
+    : 0.5;
   return {
     name,
     landform,
@@ -288,6 +308,9 @@ export const parseRegionBlock = (stmt: AshfoxNamedBlock, file: string): WorldReg
     elevation: exprs.has('elevation') ? readNum(exprs.get('elevation')!, file) : 85,
     climate: exprs.has('climate') ? readClimate(exprs.get('climate')!, file) : 'temperate',
     blend,
+    coastalPlain,
+    coastWarp,
+    ruggedness,
   };
 };
 
