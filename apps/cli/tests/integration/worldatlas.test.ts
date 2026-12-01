@@ -13,13 +13,7 @@ import {
 
 const validator = require('gltf-validator');
 
-const encodeRawPng = (
-  width: number,
-  height: number,
-  colorType: number,
-  raw: Buffer,
-  trns?: Buffer,
-) => {
+const encodeRawPng = (w: number, h: number, ct: number, raw: Buffer, trns?: Buffer) => {
   const chunk = (type: string, data: Buffer) => {
     const out = Buffer.alloc(12 + data.length);
     out.writeUInt32BE(data.length, 0);
@@ -28,20 +22,13 @@ const encodeRawPng = (
     out.writeUInt32BE(zlib.crc32(out.subarray(4, 8 + data.length)) >>> 0, 8 + data.length);
     return out;
   };
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(width, 0);
-  ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8;
-  ihdr[9] = colorType;
-  return new Uint8Array(
-    Buffer.concat([
-      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-      chunk('IHDR', ihdr),
-      ...(trns ? [chunk('tRNS', trns)] : []),
-      chunk('IDAT', zlib.deflateSync(raw)),
-      chunk('IEND', Buffer.alloc(0)),
-    ]),
-  );
+  const ihdr = Buffer.from([0, 0, 0, w, 0, 0, 0, h, 8, ct, 0, 0, 0]);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  const parts = [Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr)];
+  if (trns) parts.push(chunk('tRNS', trns));
+  parts.push(chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0)));
+  return new Uint8Array(Buffer.concat(parts));
 };
 
 const makePng = (
@@ -80,6 +67,8 @@ const makeGlb = (
     emissiveFactor?: [number, number, number];
     occlusion?: false | { strength?: number };
     extensions?: Record<string, unknown>;
+    clearcoatPng?: Uint8Array;
+    sparse?: boolean;
     uvTransform?: { offset: [number, number]; scale: [number, number] };
   }>,
   skinned = false,
@@ -158,6 +147,14 @@ const makeGlb = (
     const baseTex = addImgTex(m.basePng, `base_${i}`);
     const mrTex = m.mrPng ? addImgTex(m.mrPng, `mr_${i}`) : undefined;
     const nrmTex = m.normalPng ? addImgTex(m.normalPng, `nrm_${i}`) : undefined;
+    const ccTex = m.clearcoatPng ? addImgTex(m.clearcoatPng, `cc_${i}`) : undefined;
+    const matExts =
+      ccTex !== undefined
+        ? {
+            KHR_materials_clearcoat: { clearcoatFactor: 1, clearcoatTexture: { index: ccTex } },
+            ...m.extensions,
+          }
+        : m.extensions;
     const matIdx = gltfMats.length;
     gltfMats.push({
       name: `mat_${i}`,
@@ -186,9 +183,16 @@ const makeGlb = (
         : {}),
       ...(m.alphaMode ? { alphaMode: m.alphaMode } : {}),
       ...(m.emissiveFactor ? { emissiveFactor: m.emissiveFactor } : {}),
-      ...(m.extensions ? { extensions: m.extensions } : {}),
+      ...(matExts ? { extensions: matExts } : {}),
     });
-    const uvAcc = pushFloats(m.uvs, 'VEC2');
+    const sparse = m.sparse
+      ? {
+          count: 1,
+          indices: { bufferView: pushSlice(Buffer.from([0, 0, 0, 0])), componentType: 5123 },
+          values: { bufferView: pushSlice(Buffer.from([0, 0, 128, 63, 0, 0, 128, 63])) },
+        }
+      : undefined;
+    const uvAcc = pushFloats(m.uvs, 'VEC2', sparse ? { sparse } : {});
     primitives.push({
       attributes: {
         POSITION: posAcc,
@@ -202,9 +206,14 @@ const makeGlb = (
     });
   });
 
-  const bin = Buffer.concat(chunks);
-  const padBin = (4 - (bin.length % 4)) % 4;
-  const binFull = padBin ? Buffer.concat([bin, Buffer.alloc(padBin)]) : bin;
+  const pad4 = (b: Buffer, f = 0) =>
+    b.length % 4 ? Buffer.concat([b, Buffer.alloc(4 - (b.length % 4), f)]) : b;
+  const binFull = pad4(Buffer.concat(chunks));
+  const extUsed = new Set<string>();
+  materials.forEach((m) => {
+    if (m.uvTransform) extUsed.add('KHR_texture_transform');
+    if (m.clearcoatPng) extUsed.add('KHR_materials_clearcoat');
+  });
   const gltf: Record<string, unknown> = {
     asset: { version: '2.0', generator: 'test' },
     scene: 0,
@@ -218,23 +227,23 @@ const makeGlb = (
     samplers,
     textures,
     materials: gltfMats,
+    ...(extUsed.size ? { extensionsUsed: [...extUsed] } : {}),
     ...(skinned ? { skins: [{ joints: [0] }] } : {}),
   };
-  const jsonBuf = Buffer.from(JSON.stringify(gltf));
-  const jsonPad = (4 - (jsonBuf.length % 4)) % 4;
-  const jsonFull = jsonPad ? Buffer.concat([jsonBuf, Buffer.alloc(jsonPad, 0x20)]) : jsonBuf;
-  const total = 12 + 8 + jsonFull.length + 8 + binFull.length;
-  const out = Buffer.alloc(total);
-  out.writeUInt32LE(0x46546c67, 0);
-  out.writeUInt32LE(2, 4);
-  out.writeUInt32LE(total, 8);
-  out.writeUInt32LE(jsonFull.length, 12);
-  out.writeUInt32LE(0x4e4f534a, 16);
-  jsonFull.copy(out, 20);
-  out.writeUInt32LE(binFull.length, 20 + jsonFull.length);
-  out.writeUInt32LE(0x004e4942, 24 + jsonFull.length);
-  binFull.copy(out, 28 + jsonFull.length);
-  return new Uint8Array(out);
+  const jsonFull = pad4(Buffer.from(JSON.stringify(gltf)), 0x20);
+  const hdr = Buffer.alloc(12);
+  hdr.writeUInt32LE(0x46546c67, 0);
+  hdr.writeUInt32LE(2, 4);
+  hdr.writeUInt32LE(28 + jsonFull.length + binFull.length, 8);
+  const glbChunk = (tag: number, d: Buffer) => {
+    const h = Buffer.alloc(8);
+    h.writeUInt32LE(d.length, 0);
+    h.writeUInt32LE(tag, 4);
+    return Buffer.concat([h, d]);
+  };
+  return new Uint8Array(
+    Buffer.concat([hdr, glbChunk(0x4e4f534a, jsonFull), glbChunk(0x004e4942, binFull)]),
+  );
 };
 
 const parseGlbJson = (bytes: Uint8Array) => {
@@ -293,11 +302,9 @@ const main = async () => {
   assert.equal(packed.stats.hasNormalAtlas, true);
   assert.deepEqual(
     packed.sharedTextures.map((f) => f.path),
-    [
-      'shared/world_props_atlas.png',
-      'shared/world_props_mr_atlas.png',
-      'shared/world_props_normal_atlas.png',
-    ],
+    ['world_props_atlas.png', 'world_props_mr_atlas.png', 'world_props_normal_atlas.png'].map(
+      (n) => `shared/${n}`,
+    ),
   );
 
   // Verify material collapse in prop_a (2 materials -> 1 shared atlas material)
@@ -317,7 +324,14 @@ const main = async () => {
 
   await validateAll([...packed.files, ...packed.sharedTextures]);
 
-  // Preserve baseColorFactor & non-unit metallic/roughness factors with MR texture
+  const packPair = (a: Uint8Array, b: Uint8Array, maxAtlasSize?: number) =>
+    packSharedWorldPropAtlas(
+      [
+        { path: 'models/a/a.glb', bytes: a },
+        { path: 'models/b/b.glb', bytes: b },
+      ],
+      maxAtlasSize ? { maxAtlasSize } : undefined,
+    );
   const factoredPropA = makeGlb([
     {
       basePng: texA,
@@ -328,73 +342,61 @@ const main = async () => {
       roughnessFactor: 0.6,
     },
   ]);
-  const factoredPropB = makeGlb([{ basePng: texB, mrPng: mrA, uvs: unitUvs }]);
-  const factoredPacked = packSharedWorldPropAtlas([
-    { path: 'models/fa/fa.glb', bytes: factoredPropA },
-    { path: 'models/fb/fb.glb', bytes: factoredPropB },
-  ]);
-  const outFactoredA = parseGlbJson(factoredPacked.files[0]!.bytes);
-  assert.deepEqual(
-    outFactoredA.materials[0].pbrMetallicRoughness.baseColorFactor,
-    [0.8, 0.5, 0.2, 1],
+  const factoredPacked = packPair(
+    factoredPropA,
+    makeGlb([{ basePng: texB, mrPng: mrA, uvs: unitUvs }]),
   );
-  assert.equal(outFactoredA.materials[0].pbrMetallicRoughness.metallicFactor, 0.3);
-  assert.equal(outFactoredA.materials[0].pbrMetallicRoughness.roughnessFactor, 0.6);
+  const outFactoredPbr = parseGlbJson(factoredPacked.files[0]!.bytes).materials[0]
+    .pbrMetallicRoughness;
+  assert.deepEqual(outFactoredPbr.baseColorFactor, [0.8, 0.5, 0.2, 1]);
+  assert.equal(outFactoredPbr.metallicFactor, 0.3);
+  assert.equal(outFactoredPbr.roughnessFactor, 0.6);
   await validateAll([...factoredPacked.files, ...factoredPacked.sharedTextures]);
 
-  // Overflow fallback when eligible textures exceed maxAtlasSize
-  const overflowPacked = packSharedWorldPropAtlas(
-    [
-      { path: 'models/prop_a/prop_a.glb', bytes: propA },
-      { path: 'models/prop_b/prop_b.glb', bytes: propB },
-    ],
-    { maxAtlasSize: 32 },
-  );
+  const overflowPacked = packPair(propA, propB, 32);
   assert.equal(overflowPacked.stats.propsPacked, 0, 'oversized group falls back cleanly');
   assert.deepEqual(Buffer.from(overflowPacked.files[0]!.bytes), Buffer.from(propA));
 
-  // glTF omitted factors default to 1, factor-only emissive excluded, RGB tRNS treated as non-opaque
+  // glTF omitted factors default to 1, factor-only emissive, extensions, tRNS, sparse excluded
   const defaultGlb = makeGlb([{ basePng: texA, uvs: unitUvs, omitFactors: true }]);
-  const defRes = packSharedWorldPropAtlas([
-    { path: 'models/def/def.glb', bytes: defaultGlb },
-    { path: 'models/b/b.glb', bytes: propB },
-  ]);
-  const defPbr = parseGlbJson(defRes.files[0]!.bytes).materials[0].pbrMetallicRoughness;
+  const defPbr = parseGlbJson(packPair(defaultGlb, propB).files[0]!.bytes).materials[0]
+    .pbrMetallicRoughness;
   assert.equal(defPbr.metallicFactor, 1, 'omitted glTF metallicFactor preserves default 1');
   assert.equal(defPbr.roughnessFactor, 1, 'omitted glTF roughnessFactor preserves default 1');
 
   const emissiveGlb = makeGlb([{ basePng: texA, uvs: unitUvs, emissiveFactor: [1, 0.2, 0] }]);
-  const clearcoatGlb = makeGlb([
-    {
-      basePng: texA,
-      uvs: unitUvs,
-      extensions: { KHR_materials_clearcoat: { clearcoatFactor: 1 } },
-    },
-  ]);
+  const clearcoatGlb = makeGlb([{ basePng: texA, uvs: unitUvs, clearcoatPng: texB }]);
   const rgbRaw = Buffer.alloc((8 * 3 + 1) * 8, 20);
   for (let y = 0; y < 8; y += 1) rgbRaw[y * 25] = 0;
   rgbRaw[1] = rgbRaw[2] = rgbRaw[3] = 10;
   const trnsProp = makeGlb([
     { basePng: encodeRawPng(8, 8, 2, rgbRaw, Buffer.from([0, 10, 0, 10, 0, 10])), uvs: unitUvs },
   ]);
-  const guardRes = packSharedWorldPropAtlas([
-    { path: 'models/em/em.glb', bytes: emissiveGlb },
-    { path: 'models/cc/cc.glb', bytes: clearcoatGlb },
-    { path: 'models/tr/tr.glb', bytes: trnsProp },
-    { path: 'models/p1/p1.glb', bytes: propB },
-  ]);
-  assert.equal(guardRes.stats.propsPacked, 0, 'emissive, extensions, and RGB tRNS excluded');
+  const sparseProp = makeGlb([{ basePng: texA, uvs: [0, 0, 0, 0, 0, 0, 0, 0], sparse: true }]);
+  const guardRes = packSharedWorldPropAtlas(
+    [emissiveGlb, clearcoatGlb, trnsProp, sparseProp, propB].map((bytes, i) => ({
+      path: `models/g${i}/g${i}.glb`,
+      bytes,
+    })),
+  );
+  assert.equal(guardRes.stats.propsPacked, 0, 'emissive, extensions, tRNS, sparse excluded');
   assert.deepEqual(Buffer.from(guardRes.files[0]!.bytes), Buffer.from(emissiveGlb));
 
-  // Preserve absence of occlusionTexture and nonzero/zero occlusionTexture.strength
-  const noOccProp = makeGlb([{ basePng: texA, mrPng: mrA, uvs: unitUvs, occlusion: false }]);
-  const zeroOccProp = makeGlb([
-    { basePng: texB, mrPng: mrA, uvs: unitUvs, occlusion: { strength: 0 } },
+  // Preserve extension texture refs on skipped materials and occlusion configuration
+  const mixedGlb = makeGlb([
+    { basePng: texA, uvs: unitUvs },
+    { basePng: texC, uvs: unitUvs, clearcoatPng: texB },
   ]);
-  const occRes = packSharedWorldPropAtlas([
-    { path: 'models/no/no.glb', bytes: noOccProp },
-    { path: 'models/z/z.glb', bytes: zeroOccProp },
-  ]);
+  const mixedRes = packPair(mixedGlb, propB);
+  const outMx = parseGlbJson(mixedRes.files[0]!.bytes);
+  const ccIdx = outMx.materials[1].extensions.KHR_materials_clearcoat.clearcoatTexture.index;
+  assert.ok(ccIdx < outMx.textures.length);
+  await validateAll([...mixedRes.files, ...mixedRes.sharedTextures]);
+
+  const occRes = packPair(
+    makeGlb([{ basePng: texA, mrPng: mrA, uvs: unitUvs, occlusion: false }]),
+    makeGlb([{ basePng: texB, mrPng: mrA, uvs: unitUvs, occlusion: { strength: 0 } }]),
+  );
   assert.equal(parseGlbJson(occRes.files[0]!.bytes).materials[0].occlusionTexture, undefined);
   assert.equal(parseGlbJson(occRes.files[1]!.bytes).materials[0].occlusionTexture.strength, 0);
   await validateAll([...occRes.files, ...occRes.sharedTextures]);

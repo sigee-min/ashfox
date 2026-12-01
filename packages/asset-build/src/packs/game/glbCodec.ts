@@ -38,6 +38,7 @@ export interface GlbTexture {
   sampler?: number;
   source?: number;
   name?: string;
+  extensions?: Record<string, { source?: number } & Record<string, unknown>>;
 }
 
 export interface GlbTextureTransform {
@@ -251,7 +252,9 @@ export const compactBufferViews = (gltf: GlbJson, binChunk: Uint8Array): Uint8Ar
 
 const resolveVec2AccessorLayout = (gltf: GlbJson, accessorIdx: number) => {
   const acc = gltf.accessors?.[accessorIdx];
-  if (!acc || acc.bufferView === undefined || acc.type !== 'VEC2' || !acc.count) return null;
+  if (!acc || acc.bufferView === undefined || acc.sparse || acc.type !== 'VEC2' || !acc.count) {
+    return null;
+  }
   if (acc.componentType !== 5126 && !(acc.componentType === 5123 && acc.normalized)) return null;
   const bv = gltf.bufferViews?.[acc.bufferView];
   if (!bv || (bv.buffer ?? 0) !== 0 || bv.extensions?.EXT_meshopt_compression) return null;

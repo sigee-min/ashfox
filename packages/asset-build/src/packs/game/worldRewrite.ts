@@ -220,43 +220,69 @@ const remapMatTexRef = (info: GlbTextureInfo | undefined, remap: ReadonlyMap<num
   if (info) info.index = remap.get(info.index)!;
 };
 
+const isTexInfoObject = (val: unknown): val is GlbTextureInfo =>
+  typeof val === 'object' && val !== null && 'index' in val && typeof val.index === 'number';
+
+const walkExtTextureInfos = (node: unknown, visit: (info: GlbTextureInfo) => void): void => {
+  if (!node || typeof node !== 'object' || Array.isArray(node)) return;
+  for (const [key, val] of Object.entries(node)) {
+    if (key.toLowerCase().endsWith('texture') && isTexInfoObject(val)) {
+      visit(val);
+    } else {
+      walkExtTextureInfos(val, visit);
+    }
+  }
+};
+
+const forEachMaterialTexInfo = (mat: GlbMaterial, visit: (info: GlbTextureInfo) => void): void => {
+  const pbr = mat.pbrMetallicRoughness;
+  [
+    pbr?.baseColorTexture,
+    pbr?.metallicRoughnessTexture,
+    mat.normalTexture,
+    mat.occlusionTexture,
+    mat.emissiveTexture,
+  ].forEach((info) => {
+    if (info) visit(info);
+  });
+  walkExtTextureInfos(mat.extensions, visit);
+};
+
 const collectUsedTexIndices = (gltf: GlbJson): Set<number> => {
   const usedTex = new Set<number>();
   for (const mat of gltf.materials ?? []) {
-    const pbr = mat.pbrMetallicRoughness;
-    [
-      pbr?.baseColorTexture,
-      pbr?.metallicRoughnessTexture,
-      mat.normalTexture,
-      mat.occlusionTexture,
-      mat.emissiveTexture,
-    ].forEach((info) => {
-      if (info) usedTex.add(info.index);
-    });
+    forEachMaterialTexInfo(mat, (info) => usedTex.add(info.index));
   }
   return usedTex;
+};
+
+const visitTextureSources = (
+  tex: NonNullable<GlbJson['textures']>[number],
+  visit: (source: number, update: (next: number) => void) => void,
+): void => {
+  if (tex.source !== undefined) visit(tex.source, (next) => (tex.source = next));
+  for (const ext of Object.values(tex.extensions ?? {})) {
+    if (ext && typeof ext === 'object' && typeof ext.source === 'number') {
+      visit(ext.source, (next) => (ext.source = next));
+    }
+  }
 };
 
 const pruneUnusedTexturesAndImages = (gltf: GlbJson): void => {
   const texTable = compactIndexTable(gltf.textures, collectUsedTexIndices(gltf));
   for (const mat of gltf.materials ?? []) {
-    const pbr = mat.pbrMetallicRoughness;
-    remapMatTexRef(pbr?.baseColorTexture, texTable.remap);
-    remapMatTexRef(pbr?.metallicRoughnessTexture, texTable.remap);
-    remapMatTexRef(mat.normalTexture, texTable.remap);
-    remapMatTexRef(mat.occlusionTexture, texTable.remap);
-    remapMatTexRef(mat.emissiveTexture, texTable.remap);
+    forEachMaterialTexInfo(mat, (info) => remapMatTexRef(info, texTable.remap));
   }
   const usedImg = new Set<number>();
   const usedSamp = new Set<number>();
   for (const t of texTable.kept) {
-    if (t.source !== undefined) usedImg.add(t.source);
+    visitTextureSources(t, (src) => usedImg.add(src));
     if (t.sampler !== undefined) usedSamp.add(t.sampler);
   }
   const imgTable = compactIndexTable(gltf.images, usedImg);
   const sampTable = compactIndexTable(gltf.samplers, usedSamp);
   for (const t of texTable.kept) {
-    if (t.source !== undefined) t.source = imgTable.remap.get(t.source)!;
+    visitTextureSources(t, (src, update) => update(imgTable.remap.get(src)!));
     if (t.sampler !== undefined) t.sampler = sampTable.remap.get(t.sampler)!;
   }
   gltf.textures = texTable.kept;
@@ -302,15 +328,12 @@ const deduplicateAndPruneMaterials = (gltf: GlbJson): number => {
 };
 
 const stripUnusedTextureTransformExt = (gltf: GlbJson): void => {
-  const stillUses = (gltf.materials ?? []).some((m) =>
-    [
-      m.pbrMetallicRoughness?.baseColorTexture,
-      m.pbrMetallicRoughness?.metallicRoughnessTexture,
-      m.normalTexture,
-      m.occlusionTexture,
-      m.emissiveTexture,
-    ].some((info) => info?.extensions?.KHR_texture_transform !== undefined),
-  );
+  let stillUses = false;
+  for (const m of gltf.materials ?? []) {
+    forEachMaterialTexInfo(m, (info) => {
+      if (info.extensions?.KHR_texture_transform !== undefined) stillUses = true;
+    });
+  }
   if (stillUses) return;
   if (gltf.extensionsUsed) {
     gltf.extensionsUsed = gltf.extensionsUsed.filter((e) => e !== 'KHR_texture_transform');
