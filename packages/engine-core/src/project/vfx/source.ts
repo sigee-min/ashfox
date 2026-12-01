@@ -197,17 +197,7 @@ interface CollectedVfx {
 }
 
 const collectExportedVfxDecl = (decl: AshfoxNamedBlock, file: string, acc: CollectedVfx): void => {
-  if (decl.blockKind === 'design' && decl.name) {
-    const extracted = extractExportedDesigns(
-      [{ kind: 'export', declaration: decl, span: decl.span }],
-      (design, check, span) =>
-        failVfx(file, span, `passing design check "${design}.${check}"`, 'failed'),
-    );
-    for (const [designName, fields] of extracted) {
-      acc.designs[designName] = Object.fromEntries(fields.entries());
-    }
-    return;
-  }
+  if (decl.blockKind === 'design') return;
   if (decl.blockKind === 'palette') {
     const props = collectBlockAssigns(decl.block, file, failVfx, true);
     if (hasPathPaletteColor(props)) {
@@ -285,6 +275,12 @@ const collectVfxStatements = (
         acc.outputs.push(...lowerAssignOutputs(stmt as AshfoxAssignStmt, file));
       else acc.props.set(stmt.path, stmt.value);
     } else failVfx(file, stmt.span, 'vfx statement', stmt.kind);
+  }
+  const extracted = extractExportedDesigns(statements, (design, check, span) =>
+    failVfx(file, span, `passing design check "${design}.${check}"`, 'failed'),
+  );
+  for (const [designName, fields] of extracted) {
+    acc.designs[designName] = Object.fromEntries(fields.entries());
   }
   return acc;
 };

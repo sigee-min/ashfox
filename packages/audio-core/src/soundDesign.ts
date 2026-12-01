@@ -127,7 +127,7 @@ class CheckParser {
   constructor(
     private readonly tokens: readonly Token[],
     private readonly designId: string,
-    private readonly fields: Readonly<Record<string, DesignCheckVal>>,
+    private readonly allDesigns: Readonly<Record<string, Readonly<Record<string, DesignCheckVal>>>>,
   ) {}
   private peek(): Token {
     return this.tokens[this.idx] ?? { kind: 'eof', text: '' };
@@ -218,10 +218,27 @@ class CheckParser {
     this.idx += 1;
     if (this.peek().text === '(') return null;
     if (text === 'true' || text === 'false') return { kind: 'bool', value: text === 'true' };
-    const prefix = `${this.designId}.`;
-    const key = text.startsWith(prefix) ? text.slice(prefix.length) : text;
-    return this.fields[key] ?? null;
+    const dot = text.indexOf('.');
+    if (dot <= 0) return this.allDesigns[this.designId]?.[text] ?? null;
+    const target = text.slice(0, dot);
+    const field = text.slice(dot + 1);
+    return field.includes('.') ? null : (this.allDesigns[target]?.[field] ?? null);
   }
+}
+
+export interface PendingSoundDesign {
+  readonly designId: string;
+  readonly fields: Record<
+    string,
+    { readonly value: number | string | boolean; readonly unit?: string }
+  >;
+  readonly checkFields: Record<string, DesignCheckVal>;
+  readonly pendingFields: readonly { readonly field: string; readonly raw: string }[];
+  readonly checks: readonly {
+    readonly name: string;
+    readonly rawExpr: string;
+    readonly offset: number;
+  }[];
 }
 
 export const toDesignCheckVal = (value: number | string | boolean, unit = ''): DesignCheckVal => {
@@ -235,17 +252,53 @@ export const designCheckValToParam = (
 ): { readonly value: number | string | boolean; readonly unit?: string } =>
   val.kind === 'number' && val.unit ? { value: val.value, unit: val.unit } : { value: val.value };
 
-export const evaluateDesignCheckValue = (
-  designId: string,
-  rawExpr: string,
-  fields: Readonly<Record<string, DesignCheckVal>>,
-): DesignCheckVal | null => new CheckParser(tokenizeCheck(rawExpr), designId, fields).evalAll();
+const resolvePendingPass = (
+  pending: readonly PendingSoundDesign[],
+  allDesigns: Record<string, Record<string, DesignCheckVal>>,
+): boolean => {
+  let progress = false;
+  for (const design of pending) {
+    const map = allDesigns[design.designId]!;
+    for (const item of design.pendingFields) {
+      if (item.field in map) continue;
+      const val = new CheckParser(tokenizeCheck(item.raw), design.designId, allDesigns).evalAll();
+      if (!val) continue;
+      map[item.field] = val;
+      design.fields[item.field] = designCheckValToParam(val);
+      progress = true;
+    }
+  }
+  return progress;
+};
 
-export const evaluateSoundDesignCheck = (
-  designId: string,
-  rawExpr: string,
-  fields: Readonly<Record<string, DesignCheckVal>>,
-): boolean | null => {
-  const res = evaluateDesignCheckValue(designId, rawExpr, fields);
-  return res?.kind === 'bool' ? res.value : null;
+export const resolvePendingSoundDesigns = (
+  pending: readonly PendingSoundDesign[],
+  designsOut: Record<
+    string,
+    Record<string, { readonly value: number | string | boolean; readonly unit?: string }>
+  >,
+  failAt: (offset: number, msg: string) => never,
+): void => {
+  if (pending.length === 0) return;
+  const allDesigns: Record<string, Record<string, DesignCheckVal>> = {};
+  for (const design of pending) allDesigns[design.designId] = { ...design.checkFields };
+  while (resolvePendingPass(pending, allDesigns)) {
+    // fixed-point over intra-module design field references
+  }
+  for (const design of pending) {
+    for (const check of design.checks) {
+      const res = new CheckParser(
+        tokenizeCheck(check.rawExpr),
+        design.designId,
+        allDesigns,
+      ).evalAll();
+      if (res?.kind === 'bool' && !res.value) {
+        failAt(
+          check.offset,
+          `asset.design-check: Design check "${design.designId}.${check.name}" failed.`,
+        );
+      }
+    }
+    designsOut[design.designId] = design.fields;
+  }
 };

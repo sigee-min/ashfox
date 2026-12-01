@@ -304,13 +304,18 @@ assert.deepEqual(modelRes.products[0]!.declarations.previews, [
 // Cross-domain shared design: dimensional timing preserved for sound, failing checks rejected in all 4 domains.
 const dimSoundMod = `ashfox 1
 module dim_mod {
+  export design Derived {
+    tone: color = T.color;
+    roof: string = T.roof;
+    mat: string = T.kind;
+  }
   export design T {
+    kind: string = T.base_mat;
     duration: second = 0.6s;
     edge: unit = 4u;
-    color: color = #ff5500;
+    color: color = #ffe8cc;
     roof: string = "gable";
     base_mat: string = "iron";
-    kind: string = T.base_mat;
     check ok = T.duration > 200ms;
   }
 }`;
@@ -318,7 +323,7 @@ const dimSoundSrc = `ashfox 1
 sound dim_sfx {
   import "../module/dim_mod.ashfox" as m;
   profile = impact; duration = 0.4s; seed = 7;
-  voice strike : modal_plate { material = m.T.kind; pitch = 420hz; size = 1.0; hardness = 0.9; damping = 0.5; brightness = 0.7; modes = 12; gain { env = ad; attack = 4ms; peak = 0.9; curve = exp; } }
+  voice strike : modal_plate { material = m.Derived.mat; pitch = 420hz; size = 1.0; hardness = 0.9; damping = 0.5; brightness = 0.7; modes = 12; gain { env = ad; attack = 4ms; peak = 0.9; curve = exp; } }
   seq play { start = 5ms; step hit { voice = strike; at = 0s; duration = 300ms; } }
   variants { main = 1; } master { gain = 0db; peak = -1.5db; limit = true; }
 }`;
@@ -326,7 +331,7 @@ const dimSpriteSrc = `ashfox 1
 sprite dim_sp {
   import "../module/dim_mod.ashfox" as m;
   profile = item; canvas = (16px, 16px);
-  palette { c = m.T.color; }
+  palette { c = m.Derived.tone; }
   paint dot { at = (4px, 4px); rows = ["cc", "cc"]; colors { c = c; } }
 }`;
 const dimStructSrc = `ashfox 1
@@ -335,7 +340,15 @@ structure dim_st {
   density = 1; seed = 1; size = (5b, 7b, 5b);
   palette { wall = "minecraft:cobblestone"; stair = "minecraft:cobblestone_stairs[facing=north,half=bottom]"; ridge = "minecraft:cobblestone_slab[type=bottom]"; }
   box { from = (0b, 0b, 0b); to = (4b, 3b, 4b); block = wall; }
-  roof { style = m.T.roof; axis = z; from = (0b, 4b, 0b); to = (4b, 6b, 4b); stair = stair; ridge = ridge; }
+  roof { style = m.Derived.roof; axis = z; from = (0b, 4b, 0b); to = (4b, 6b, 4b); stair = stair; ridge = ridge; }
+}`;
+const dimVfxSrc = `ashfox 1
+vfx dim_fx {
+  import "../module/dim_mod.ashfox" as m;
+  duration = 0.6s; fps = 30; loop = once;
+  palette P { core = m.Derived.tone; mid = #ff8800; edge = #882200; smoke = #222222; }
+  element arc : slash_arc { at = 0.05s..0.45s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg; texture slash_streak { posterize = 4; bristles = 50%; seed = 9; } dissolve directional_wipe { frames = 8; edge_glow = core; } scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0; }
+  element w : ring { at = 0.08s..0.52s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4; texture magic_circle { runes = 12; rings = 3; seed = 9; } scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0; }
 }`;
 const dimRes = compileDirectoryWorkspace(
   ws(
@@ -343,6 +356,7 @@ const dimRes = compileDirectoryWorkspace(
       { name: 'dim_sfx', path: 'sounds/dim_sfx.ashfox' },
       { name: 'dim_sp', path: 'sprites/dim_sp.ashfox' },
       { name: 'dim_st', path: 'structures/dim_st.ashfox' },
+      { name: 'dim_fx', path: 'vfx/dim_fx.ashfox' },
     ],
     [{ subpath: './dim_mod', path: 'module/dim_mod.ashfox' }],
   ),
@@ -351,6 +365,7 @@ const dimRes = compileDirectoryWorkspace(
     { path: 'assets/sounds/dim_sfx.ashfox', source: dimSoundSrc },
     { path: 'assets/sprites/dim_sp.ashfox', source: dimSpriteSrc },
     { path: 'assets/structures/dim_st.ashfox', source: dimStructSrc },
+    { path: 'assets/vfx/dim_fx.ashfox', source: dimVfxSrc },
   ],
 );
 assert.equal(dimRes.ok, true, dimRes.ok ? '' : JSON.stringify(dimRes.diagnostics));

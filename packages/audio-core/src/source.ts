@@ -13,11 +13,10 @@ import {
   type UnitDim,
 } from './sourceBlock';
 import {
-  designCheckValToParam,
-  evaluateDesignCheckValue,
-  evaluateSoundDesignCheck,
+  resolvePendingSoundDesigns,
   toDesignCheckVal,
   type DesignCheckVal,
+  type PendingSoundDesign,
 } from './soundDesign';
 import {
   parseLoopBlock,
@@ -109,6 +108,7 @@ interface SoundUnitDraft {
   readonly aliases: Set<string>;
   readonly params: Record<string, ParamEntry>;
   readonly designs: Record<string, Record<string, ParamEntry>>;
+  readonly pendingDesigns: PendingSoundDesign[];
   readonly outputs: SoundOutputRaw[];
   readonly previews: SoundPreviewRaw[];
   readonly voices: SoundNamedDecl[];
@@ -286,6 +286,7 @@ const parseSoundDesignDecl = (cursor: SoundCursor, draft: SoundUnitDraft): void 
   cursor.take('{');
   const fields: Record<string, ParamEntry> = {};
   const checkFields: Record<string, DesignCheckVal> = {};
+  const pendingFields: { readonly field: string; readonly raw: string }[] = [];
   const checks: Array<{
     readonly name: string;
     readonly rawExpr: string;
@@ -315,21 +316,10 @@ const parseSoundDesignDecl = (cursor: SoundCursor, draft: SoundUnitDraft): void 
       continue;
     }
     cursor.offset = valStart;
-    const raw = readToSemicolon(cursor);
-    const checkVal = evaluateDesignCheckValue(designId, raw, checkFields);
-    if (checkVal) {
-      checkFields[field] = checkVal;
-      fields[field] = designCheckValToParam(checkVal);
-    }
+    pendingFields.push({ field, raw: readToSemicolon(cursor) });
   }
   cursor.take('}');
-  for (const check of checks) {
-    if (evaluateSoundDesignCheck(designId, check.rawExpr, checkFields) === false) {
-      cursor.offset = check.offset;
-      cursor.fail(`asset.design-check: Design check "${designId}.${check.name}" failed.`);
-    }
-  }
-  draft.designs[designId] = fields;
+  draft.pendingDesigns.push({ designId, fields, checkFields, pendingFields, checks });
 };
 
 const parseUnitStatement = (
@@ -385,6 +375,7 @@ export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSour
     hookAliases: new Set(),
     params: Object.create(null),
     designs: Object.create(null),
+    pendingDesigns: [],
     outputs: [],
     previews: [],
     voices: [],
@@ -397,8 +388,13 @@ export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSour
   while (cursor.peek() !== '}') parseUnitStatement(cursor, draft);
   cursor.take('}');
   if (cursor.peek() !== '') cursor.fail('unexpected trailing source');
+  resolvePendingSoundDesigns(draft.pendingDesigns, draft.designs, (offset, msg): never => {
+    cursor.offset = offset;
+    return cursor.fail(msg);
+  });
+  const { pendingDesigns: _, ...unitDraft } = draft;
   return {
-    ...draft,
+    ...unitDraft,
     ...(Object.keys(draft.designs).length > 0 ? { designs: draft.designs } : {}),
     hookAliases: [...draft.hookAliases],
     id,

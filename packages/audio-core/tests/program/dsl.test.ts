@@ -72,20 +72,24 @@ for (const legacy of [
 const designMod = parseSoundUnit(
   `ashfox 1
 module shared_theme {
+  export design Derived {
+    fwd_mat: string = T.voice_mat;
+  }
   export design T {
+    alias_mat: string = T.voice_mat;
+    double_dur: second = T.duration * 2;
     duration: second = 0.6s;
     mix: ratio = 20%;
     pitch: frequency = 420hz;
     edge: unit = 4u;
     voice_mat: string = "iron";
-    alias_mat: string = T.voice_mat;
-    double_dur: second = T.duration * 2;
     check valid_dur = T.duration > 200ms;
     check valid_edge = T.edge > 0u;
   }
 }`,
   'shared_theme.ashfox',
 );
+assert.deepEqual(designMod.designs?.Derived?.fwd_mat, { value: 'iron' });
 assert.deepEqual(designMod.designs?.T?.duration, { value: 0.6, unit: 's' });
 assert.deepEqual(designMod.designs?.T?.mix, { value: 20, unit: '%' });
 assert.deepEqual(designMod.designs?.T?.pitch, { value: 420, unit: 'hz' });

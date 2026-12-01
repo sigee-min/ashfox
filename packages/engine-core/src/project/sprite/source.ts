@@ -376,33 +376,13 @@ const handleTopNamedBlock = (members: ParsedMembers, stmt: AshfoxNamedBlock): vo
   members.item[stmt.blockKind] = lowerBlock(stmt.block, members.file);
 };
 
-const addExportedDesign = (members: ParsedMembers, decl: AshfoxNamedBlock): void => {
-  const extracted = extractExportedDesigns(
-    [{ kind: 'export', declaration: decl, span: decl.span }],
-    (design, check, span) =>
-      failSyntax(members.file, span, `passing design check "${design}.${check}"`, 'failed'),
-  );
-  for (const [designName, fields] of extracted) {
-    const record: Record<string, unknown> = {};
-    for (const [field, expr] of fields) {
-      const val = lowerDesignValue(expr);
-      if (val !== undefined) record[field] = val;
-    }
-    members.designs[designName] = record;
-  }
-};
-
 const handleTopStatement = (members: ParsedMembers, stmt: AshfoxStatement): void => {
   if (stmt.kind === 'import') {
     addUniqueImport(members.imports, members.aliases, stmt, members.file, failSyntax);
     return;
   }
   if (stmt.kind === 'export') {
-    if (stmt.declaration.blockKind === 'schema') return;
-    if (stmt.declaration.blockKind === 'design') {
-      addExportedDesign(members, stmt.declaration);
-      return;
-    }
+    if (stmt.declaration.blockKind === 'schema' || stmt.declaration.blockKind === 'design') return;
     addExportedDecl(members, stmt.declaration);
     return;
   }
@@ -457,6 +437,17 @@ export const parseSpriteSource = (source: string, file: string): SpriteSourceUni
     item: { id: top.name, layers: [] },
   };
   for (const stmt of top.block.statements) handleTopStatement(members, stmt);
+  const extracted = extractExportedDesigns(top.block.statements, (design, check, span) =>
+    failSyntax(file, span, `passing design check "${design}.${check}"`, 'failed'),
+  );
+  for (const [designName, fields] of extracted) {
+    const record: Record<string, unknown> = {};
+    for (const [field, expr] of fields) {
+      const val = lowerDesignValue(expr);
+      if (val !== undefined) record[field] = val;
+    }
+    members.designs[designName] = record;
+  }
   const hookAliases = [
     ...collectUsedHookAliases(parseHooksSource(source, file, { allowHostStatements: true }).unit),
   ];

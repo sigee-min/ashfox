@@ -245,27 +245,9 @@ const addPrefabDecl = (stmt: AshfoxNamedBlock, exported: boolean, draft: Structu
   });
 };
 
-const addDesignDecl = (stmt: AshfoxNamedBlock, draft: StructureDraft): void => {
-  const extracted = extractExportedDesigns(
-    [{ kind: 'export', declaration: stmt, span: stmt.span }],
-    (design, check, span) =>
-      failAst(draft.file, span, `passing design check "${design}.${check}"`, 'failed'),
-  );
-  for (const [designName, fields] of extracted) {
-    const rec: Record<string, StructureParamValue> = {};
-    for (const [k, expr] of fields) {
-      const val = lowerDesignValue(expr);
-      if (typeof val === 'number' || typeof val === 'boolean' || typeof val === 'string') {
-        rec[k] = val;
-      }
-    }
-    draft.designs[designName] = rec;
-  }
-};
-
 const readNamedDecl = (stmt: AshfoxNamedBlock, exported: boolean, draft: StructureDraft): void => {
   if (stmt.blockKind === 'schema') return;
-  if (exported && stmt.blockKind === 'design') return addDesignDecl(stmt, draft);
+  if (exported && stmt.blockKind === 'design') return;
   if (stmt.blockKind === 'prefab') return addPrefabDecl(stmt, exported, draft);
   if (!exported && stmt.blockKind === 'params' && stmt.name === null) {
     return readParams(stmt.block, draft);
@@ -320,6 +302,44 @@ const readTopMember = (stmt: AshfoxStatement, draft: StructureDraft): void => {
   failAst(draft.file, stmt.span, 'structure statement', stmt.stmtKind);
 };
 
+const collectStructureDesigns = (
+  statements: readonly AshfoxStatement[],
+  draft: StructureDraft,
+): void => {
+  const extracted = extractExportedDesigns(statements, (design, check, span) =>
+    failAst(draft.file, span, `passing design check "${design}.${check}"`, 'failed'),
+  );
+  for (const [designName, fields] of extracted) {
+    const rec: Record<string, StructureParamValue> = {};
+    for (const [k, expr] of fields) {
+      const val = lowerDesignValue(expr);
+      if (typeof val === 'number' || typeof val === 'boolean' || typeof val === 'string') {
+        rec[k] = val;
+      }
+    }
+    draft.designs[designName] = rec;
+  }
+};
+
+const createStructureDraft = (file: string, kind: 'structure' | 'module'): StructureDraft => ({
+  file,
+  kind,
+  imports: [],
+  aliases: new Set(),
+  outputs: [],
+  previews: [],
+  params: {},
+  designs: {},
+  palette: {},
+  prefabs: [],
+  prefabNames: new Set(),
+  ops: [],
+  density: null,
+  seed: null,
+  size: null,
+  dataVersion: DEFAULT_DATA_VERSION,
+});
+
 export const parseStructureSource = (source: string, file: string): StructureSourceUnit => {
   const top = parseAshfoxTop(
     source,
@@ -336,26 +356,9 @@ export const parseStructureSource = (source: string, file: string): StructureSou
     },
     failAst,
   );
-  const kind: 'structure' | 'module' = top.kind;
-  const draft: StructureDraft = {
-    file,
-    kind,
-    imports: [],
-    aliases: new Set(),
-    outputs: [],
-    previews: [],
-    params: {},
-    designs: {},
-    palette: {},
-    prefabs: [],
-    prefabNames: new Set(),
-    ops: [],
-    density: null,
-    seed: null,
-    size: null,
-    dataVersion: DEFAULT_DATA_VERSION,
-  };
+  const draft = createStructureDraft(file, top.kind);
   for (const stmt of top.block.statements) readTopMember(stmt, draft);
+  collectStructureDesigns(top.block.statements, draft);
   if (draft.kind === 'structure' && (draft.size === null || draft.ops.length === 0)) {
     failAst(file, top.span, 'size and structure operations', 'missing');
   }
