@@ -83,6 +83,12 @@ export interface GlbPrimitive {
   indices?: number;
   material?: number;
   mode?: number;
+  extensions?: {
+    KHR_materials_variants?: {
+      mappings?: Array<{ material?: number; variants?: number[] }>;
+    };
+    [key: string]: unknown;
+  };
 }
 
 export interface GlbMesh {
@@ -376,20 +382,23 @@ export const writeVec2AccessorInPlace = (
   let minV = Number.POSITIVE_INFINITY;
   let maxU = Number.NEGATIVE_INFINITY;
   let maxV = Number.NEGATIVE_INFINITY;
+  const isFloat = acc.componentType === 5126;
   for (let i = 0; i < acc.count!; i += 1) {
     const u = uvs[i * 2]!;
     const v = uvs[i * 2 + 1]!;
-    minU = Math.min(minU, u);
-    minV = Math.min(minV, v);
-    maxU = Math.max(maxU, u);
-    maxV = Math.max(maxV, v);
+    const outU = isFloat ? u : Math.round(Math.max(0, Math.min(1, u)) * 65535);
+    const outV = isFloat ? v : Math.round(Math.max(0, Math.min(1, v)) * 65535);
+    minU = Math.min(minU, outU);
+    minV = Math.min(minV, outV);
+    maxU = Math.max(maxU, outU);
+    maxV = Math.max(maxV, outV);
     const off = baseOffset + i * stride;
-    if (acc.componentType === 5126) {
-      view.setFloat32(off, u, true);
-      view.setFloat32(off + 4, v, true);
+    if (isFloat) {
+      view.setFloat32(off, outU, true);
+      view.setFloat32(off + 4, outV, true);
     } else {
-      view.setUint16(off, Math.round(Math.max(0, Math.min(1, u)) * 65535), true);
-      view.setUint16(off + 2, Math.round(Math.max(0, Math.min(1, v)) * 65535), true);
+      view.setUint16(off, outU, true);
+      view.setUint16(off + 2, outV, true);
     }
   }
   if (acc.min && acc.max) {

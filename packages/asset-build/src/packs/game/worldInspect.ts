@@ -89,6 +89,7 @@ const primitiveHasUnitUvs = (
   sx: number,
   sy: number,
 ): boolean => {
+  if (prim.extensions && Object.keys(prim.extensions).length > 0) return false;
   const uvAccIdx = prim.attributes.TEXCOORD_0;
   if (uvAccIdx === undefined || prim.attributes.TEXCOORD_1 !== undefined) return false;
   const uvs = readVec2Accessor(gltf, binChunk, uvAccIdx);

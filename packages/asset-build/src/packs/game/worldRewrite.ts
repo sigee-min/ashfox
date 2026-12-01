@@ -312,11 +312,23 @@ const pruneUnusedTexturesAndImages = (gltf: GlbJson): void => {
   gltf.samplers = sampTable.kept;
 };
 
+const forEachPrimMaterialRef = (
+  prim: NonNullable<GlbJson['meshes']>[number]['primitives'][number],
+  visit: (matIndex: number, update: (next: number) => void) => void,
+): void => {
+  if (prim.material !== undefined) visit(prim.material, (next) => (prim.material = next));
+  for (const mapping of prim.extensions?.KHR_materials_variants?.mappings ?? []) {
+    if (typeof mapping.material === 'number') {
+      visit(mapping.material, (next) => (mapping.material = next));
+    }
+  }
+};
+
 const collectUsedMaterialIndices = (gltf: GlbJson): Set<number> => {
   const used = new Set<number>();
   for (const mesh of gltf.meshes ?? []) {
     for (const prim of mesh.primitives) {
-      if (prim.material !== undefined) used.add(prim.material);
+      forEachPrimMaterialRef(prim, (matIdx) => used.add(matIdx));
     }
   }
   return used;
@@ -341,7 +353,7 @@ const deduplicateAndPruneMaterials = (gltf: GlbJson): number => {
   });
   for (const mesh of gltf.meshes ?? []) {
     for (const prim of mesh.primitives) {
-      if (prim.material !== undefined) prim.material = oldToNewMat.get(prim.material)!;
+      forEachPrimMaterialRef(prim, (matIdx, update) => update(oldToNewMat.get(matIdx)!));
     }
   }
   gltf.materials = deduped;
