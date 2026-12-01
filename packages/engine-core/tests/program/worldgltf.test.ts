@@ -368,6 +368,34 @@ world road_${surface} {
     'dirt vs sand road surfaces must emit distinct chunk GLB colors',
   );
 
+  // Verify fog_color = #000000 preserves zero RGB channels rather than falling back to defaults
+  const blackFogWorld = compileWorld(
+    parseWorldSource(
+      `ashfox 1
+world night_fog {
+  terrain { size = 64u; chunk_size = 64u; seed = 2; }
+  atmosphere { preset = twilight; fog_color = #000000; fog_density = 0.01; }
+  region core { landform = continent; at = (0, 0); radius = 40; elevation = 18; climate = temperate; }
+}`,
+      'fog.ashfox',
+    ),
+  );
+  const defaultFogWorld = compileWorld(
+    parseWorldSource(
+      `ashfox 1
+world default_fog {
+  terrain { size = 64u; chunk_size = 64u; seed = 2; }
+  atmosphere { preset = twilight; fog_density = 0.01; }
+  region core { landform = continent; at = (0, 0); radius = 40; elevation = 18; climate = temperate; }
+}`,
+      'dfog.ashfox',
+    ),
+  );
+  assert.notEqual(
+    sha256(renderWorldPerspectivePng(blackFogWorld, 160, 100)),
+    sha256(renderWorldPerspectivePng(defaultFogWorld, 160, 100)),
+  );
+
   const qaTarget = QA_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-qa-'));
   try {
     fs.mkdirSync(qaTarget, { recursive: true });

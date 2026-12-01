@@ -22,12 +22,17 @@ const MAP_BIOME_RGB: Readonly<Record<WorldBiomeId, readonly [number, number, num
   riverbed: [72, 92, 98],
 };
 
+const parseHexChannel = (part: string, fallback: number): number => {
+  const val = parseInt(part, 16);
+  return Number.isNaN(val) ? fallback : val;
+};
+
 const parseHexRgb = (hex: string): readonly [number, number, number] => {
   const clean = hex.startsWith('#') ? hex.slice(1) : hex;
   return [
-    parseInt(clean.slice(0, 2), 16) || 180,
-    parseInt(clean.slice(2, 4), 16) || 195,
-    parseInt(clean.slice(4, 6), 16) || 210,
+    parseHexChannel(clean.slice(0, 2), 180),
+    parseHexChannel(clean.slice(2, 4), 195),
+    parseHexChannel(clean.slice(4, 6), 210),
   ];
 };
 

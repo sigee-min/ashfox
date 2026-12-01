@@ -305,6 +305,22 @@ world micro_spacing {
     ),
   );
   assert.ok(microSpacing.scatters.length >= 1);
+
+  // Verify canyon relief does not leak outside its declared footprint across distant oceans
+  const tinyCanyon = compileWorld(
+    parseWorldSource(
+      `ashfox 1
+world bounded_canyon {
+  terrain { size = 512u; chunk_size = 128u; sea_level = 0; ocean_floor = -24; seed = 5; }
+  region gorge { landform = canyon; at = (0, 0); radius = 20; elevation = 100; climate = arid; blend = 0; }
+}`,
+      'canyon.ashfox',
+    ),
+  );
+  assert.ok(
+    tinyCanyon.heightfield.heights[0]! < -10,
+    `world corner (${tinyCanyon.heightfield.heights[0]}) must stay near ocean_floor`,
+  );
 };
 
 testParserAndClosedContracts();

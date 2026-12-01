@@ -186,8 +186,8 @@ const evalRegionContribution = (
   const dist = Math.hypot(dx, dz);
   const shaper = LANDFORM_SHAPERS[region.landform];
   const relief = shaper(dx, dz, region.radius, region.elevation - oceanFloor, seed);
-  const weight = smoothstep(region.radius * 1.35 + region.blend, region.radius * 0.4, dist);
-  return { height: oceanFloor + relief, weight };
+  const weight = smoothstep(region.radius * 1.35 + region.blend, region.radius * 0.95, dist);
+  return { height: oceanFloor + relief * weight, weight };
 };
 
 const assignClimateAndMoisture = (
@@ -246,6 +246,7 @@ export const generateMacroTerrain = (source: WorldSourceUnit): MacroTerrainField
       for (let ri = 0; ri < source.regions.length; ri += 1) {
         const reg = source.regions[ri]!;
         const contrib = evalRegionContribution(reg, wx, wz, oceanFloor, seed + ri * 7919);
+        if (contrib.weight <= 0) continue;
         const blendK = Math.max(2, reg.blend * 0.18);
         h = smax(h, contrib.height, blendK);
       }
