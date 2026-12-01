@@ -50,6 +50,7 @@ export interface GlbTextureInfo {
   index: number;
   texCoord?: number;
   scale?: number;
+  strength?: number;
   extensions?: {
     KHR_texture_transform?: GlbTextureTransform;
     [key: string]: unknown;

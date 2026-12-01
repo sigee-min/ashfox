@@ -78,6 +78,8 @@ const makeGlb = (
     roughnessFactor?: number;
     omitFactors?: boolean;
     emissiveFactor?: [number, number, number];
+    occlusion?: false | { strength?: number };
+    extensions?: Record<string, unknown>;
     uvTransform?: { offset: [number, number]; scale: [number, number] };
   }>,
   skinned = false,
@@ -171,9 +173,20 @@ const makeGlb = (
             }),
       },
       ...(nrmTex !== undefined ? { normalTexture: { index: nrmTex, ...ext } } : {}),
-      ...(mrTex !== undefined ? { occlusionTexture: { index: mrTex, ...ext } } : {}),
+      ...(mrTex !== undefined && m.occlusion !== false
+        ? {
+            occlusionTexture: {
+              index: mrTex,
+              ...ext,
+              ...(typeof m.occlusion === 'object' && m.occlusion.strength !== undefined
+                ? { strength: m.occlusion.strength }
+                : {}),
+            },
+          }
+        : {}),
       ...(m.alphaMode ? { alphaMode: m.alphaMode } : {}),
       ...(m.emissiveFactor ? { emissiveFactor: m.emissiveFactor } : {}),
+      ...(m.extensions ? { extensions: m.extensions } : {}),
     });
     const uvAcc = pushFloats(m.uvs, 'VEC2');
     primitives.push({
@@ -351,6 +364,13 @@ const main = async () => {
   assert.equal(defPbr.roughnessFactor, 1, 'omitted glTF roughnessFactor preserves default 1');
 
   const emissiveGlb = makeGlb([{ basePng: texA, uvs: unitUvs, emissiveFactor: [1, 0.2, 0] }]);
+  const clearcoatGlb = makeGlb([
+    {
+      basePng: texA,
+      uvs: unitUvs,
+      extensions: { KHR_materials_clearcoat: { clearcoatFactor: 1 } },
+    },
+  ]);
   const rgbRaw = Buffer.alloc((8 * 3 + 1) * 8, 20);
   for (let y = 0; y < 8; y += 1) rgbRaw[y * 25] = 0;
   rgbRaw[1] = rgbRaw[2] = rgbRaw[3] = 10;
@@ -359,15 +379,25 @@ const main = async () => {
   ]);
   const guardRes = packSharedWorldPropAtlas([
     { path: 'models/em/em.glb', bytes: emissiveGlb },
+    { path: 'models/cc/cc.glb', bytes: clearcoatGlb },
     { path: 'models/tr/tr.glb', bytes: trnsProp },
     { path: 'models/p1/p1.glb', bytes: propB },
   ]);
-  assert.equal(
-    guardRes.stats.propsPacked,
-    0,
-    'emissiveFactor and RGB tRNS excluded from opaque atlas',
-  );
+  assert.equal(guardRes.stats.propsPacked, 0, 'emissive, extensions, and RGB tRNS excluded');
   assert.deepEqual(Buffer.from(guardRes.files[0]!.bytes), Buffer.from(emissiveGlb));
+
+  // Preserve absence of occlusionTexture and nonzero/zero occlusionTexture.strength
+  const noOccProp = makeGlb([{ basePng: texA, mrPng: mrA, uvs: unitUvs, occlusion: false }]);
+  const zeroOccProp = makeGlb([
+    { basePng: texB, mrPng: mrA, uvs: unitUvs, occlusion: { strength: 0 } },
+  ]);
+  const occRes = packSharedWorldPropAtlas([
+    { path: 'models/no/no.glb', bytes: noOccProp },
+    { path: 'models/z/z.glb', bytes: zeroOccProp },
+  ]);
+  assert.equal(parseGlbJson(occRes.files[0]!.bytes).materials[0].occlusionTexture, undefined);
+  assert.equal(parseGlbJson(occRes.files[1]!.bytes).materials[0].occlusionTexture.strength, 0);
+  await validateAll([...occRes.files, ...occRes.sharedTextures]);
 
   // Real compiled Ashfox static props round-trip
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-worldatlas-'));
@@ -376,10 +406,11 @@ const main = async () => {
     const project = path.join(temp, 'project');
     const cfg = path.join(project, '.ashfoxworkspace');
     fs.mkdirSync(path.join(project, 'assets/models'), { recursive: true });
-    for (const m of ['rune_bricks.ashfox', 'concrete_barrier.ashfox', 'town_signpost.ashfox']) {
+    const propNames = ['rune_bricks', 'concrete_barrier', 'town_signpost'];
+    for (const m of propNames) {
       fs.copyFileSync(
-        path.join(root, 'showcase/assets/models', m),
-        path.join(project, 'assets/models', m),
+        path.join(root, 'showcase/assets/models', `${m}.ashfox`),
+        path.join(project, 'assets/models', `${m}.ashfox`),
       );
     }
     fs.writeFileSync(
@@ -395,11 +426,7 @@ const main = async () => {
             manifest: {
               format: 'ashfox-package',
               version: 1,
-              entries: [
-                { name: 'rune_bricks', path: 'rune_bricks.ashfox' },
-                { name: 'concrete_barrier', path: 'concrete_barrier.ashfox' },
-                { name: 'town_signpost', path: 'town_signpost.ashfox' },
-              ],
+              entries: propNames.map((name) => ({ name, path: `${name}.ashfox` })),
               modules: [],
               dependencies: [],
             },
@@ -408,29 +435,13 @@ const main = async () => {
         include: ['assets/**/*.ashfox'],
         ignore: [],
         build: { directory: 'dist/build' },
-        exports: [
-          {
-            name: 'rune_bricks',
-            entry: { packageName: 'props', entryName: 'rune_bricks' },
-            format: 'glb',
-            encoding: 'portable',
-            directory: 'dist/rune_bricks',
-          },
-          {
-            name: 'concrete_barrier',
-            entry: { packageName: 'props', entryName: 'concrete_barrier' },
-            format: 'glb',
-            encoding: 'portable',
-            directory: 'dist/concrete_barrier',
-          },
-          {
-            name: 'town_signpost',
-            entry: { packageName: 'props', entryName: 'town_signpost' },
-            format: 'glb',
-            encoding: 'portable',
-            directory: 'dist/town_signpost',
-          },
-        ],
+        exports: propNames.map((name) => ({
+          name,
+          entry: { packageName: 'props', entryName: name },
+          format: 'glb',
+          encoding: 'portable',
+          directory: `dist/${name}`,
+        })),
         packs: [
           {
             name: 'world_props_pack',
@@ -441,15 +452,11 @@ const main = async () => {
             unitsPerMeter: 1,
             pixelsPerUnit: 16,
             spriteFilter: 'nearest',
-            assets: [
-              { id: 'prop.rune_bricks', source: 'rune_bricks', path: 'models/rune_bricks' },
-              {
-                id: 'prop.concrete_barrier',
-                source: 'concrete_barrier',
-                path: 'models/concrete_barrier',
-              },
-              { id: 'prop.town_signpost', source: 'town_signpost', path: 'models/town_signpost' },
-            ],
+            assets: propNames.map((name) => ({
+              id: `prop.${name}`,
+              source: name,
+              path: `models/${name}`,
+            })),
           },
         ],
       }),

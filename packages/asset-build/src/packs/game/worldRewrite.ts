@@ -322,6 +322,28 @@ const stripUnusedTextureTransformExt = (gltf: GlbJson): void => {
   }
 };
 
+const buildNormalInfo = (
+  prev: GlbTextureInfo | undefined,
+  normalTexIdx: number | undefined,
+): GlbTextureInfo | undefined =>
+  normalTexIdx === undefined
+    ? undefined
+    : {
+        index: normalTexIdx,
+        ...(prev?.scale !== undefined ? { scale: prev.scale } : {}),
+      };
+
+const buildOcclusionInfo = (
+  prev: GlbTextureInfo | undefined,
+  mrTexIdx: number | undefined,
+): GlbTextureInfo | undefined =>
+  !prev || mrTexIdx === undefined
+    ? undefined
+    : {
+        index: mrTexIdx,
+        ...(prev.strength !== undefined ? { strength: prev.strength } : {}),
+      };
+
 const buildRewrittenMaterial = (
   prop: PropRewriteTarget,
   prevMat: GlbMaterial,
@@ -348,7 +370,8 @@ const buildRewrittenMaterial = (
           'world_props_normal_atlas',
         )
       : undefined;
-  const prevNormalScale = prevMat.normalTexture?.scale;
+  const normalTexture = buildNormalInfo(prevMat.normalTexture, normalTexIdx);
+  const occlusionTexture = buildOcclusionInfo(prevMat.occlusionTexture, mrTexIdx);
   const preserveMrFactors = plan.hasMr || mrTexIdx === undefined;
   return {
     ...(prevMat.name ? { name: prevMat.name } : {}),
@@ -359,15 +382,8 @@ const buildRewrittenMaterial = (
       metallicFactor: preserveMrFactors ? plan.metallicFactor : 1,
       roughnessFactor: preserveMrFactors ? plan.roughnessFactor : 1,
     },
-    ...(normalTexIdx !== undefined
-      ? {
-          normalTexture: {
-            index: normalTexIdx,
-            ...(prevNormalScale !== undefined ? { scale: prevNormalScale } : {}),
-          },
-        }
-      : {}),
-    ...(mrTexIdx !== undefined ? { occlusionTexture: { index: mrTexIdx } } : {}),
+    ...(normalTexture ? { normalTexture } : {}),
+    ...(occlusionTexture ? { occlusionTexture } : {}),
     ...(prevMat.doubleSided ? { doubleSided: true } : {}),
   };
 };

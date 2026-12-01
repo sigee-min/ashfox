@@ -129,25 +129,36 @@ const readAuxMap = (
   return { png: loaded.png, hash: digest(loaded.bytes) };
 };
 
-const isEligibleOpaqueMaterial = (mat: GlbMaterial): GlbTextureInfo | null => {
-  if (mat.alphaMode && mat.alphaMode !== 'OPAQUE') return null;
-  const hasEmissiveFactor = mat.emissiveFactor?.some((v) => v !== 0) ?? false;
-  if (
-    mat.extensions?.KHR_materials_unlit ||
+const hasUnsupportedMaterialData = (mat: GlbMaterial): boolean =>
+  Boolean(
+    (mat.alphaMode && mat.alphaMode !== 'OPAQUE') ||
+    (mat.extensions && Object.keys(mat.extensions).length > 0) ||
     mat.emissiveTexture ||
-    hasEmissiveFactor ||
-    mat.extras?.ashfoxBlendMode
-  ) {
-    return null;
-  }
+    mat.emissiveFactor?.some((v) => v !== 0) ||
+    mat.extras?.ashfoxBlendMode,
+  );
+
+const isSupportedOcclusion = (
+  occlusion: GlbTextureInfo | undefined,
+  mr: GlbTextureInfo | undefined,
+  baseTransform?: GlbTextureTransform,
+): boolean => {
+  if (!occlusion) return true;
+  if (!mr || occlusion.index !== mr.index || (occlusion.texCoord ?? 0) !== 0) return false;
+  return sameUvTransform(baseTransform, occlusion.extensions?.KHR_texture_transform);
+};
+
+const isEligibleOpaqueMaterial = (mat: GlbMaterial): GlbTextureInfo | null => {
+  if (hasUnsupportedMaterialData(mat)) return null;
   const pbr = mat.pbrMetallicRoughness;
   const baseInfo = pbr?.baseColorTexture;
   if (!baseInfo || (baseInfo.texCoord ?? 0) !== 0) return null;
-  if (mat.occlusionTexture && mat.occlusionTexture.index !== pbr?.metallicRoughnessTexture?.index) {
+  const transform = baseInfo.extensions?.KHR_texture_transform;
+  if (transform?.rotation) return null;
+  if (!isSupportedOcclusion(mat.occlusionTexture, pbr?.metallicRoughnessTexture, transform)) {
     return null;
   }
-  const transform = baseInfo.extensions?.KHR_texture_transform;
-  return transform?.rotation ? null : baseInfo;
+  return baseInfo;
 };
 
 const samplerFilter = (sampler?: GlbSampler): 'nearest' | 'linear' =>
