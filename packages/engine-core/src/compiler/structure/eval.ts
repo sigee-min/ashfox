@@ -4,17 +4,21 @@ import {
   type StructureSourceUnit,
 } from '../../project/structure/contract';
 import { deepFreeze } from '../../immutable';
-import { buildCustomPlacementsFromTags, parseFacingOf, verifyReachableHygiene } from './compound';
+import {
+  buildCustomPlacementsFromTags,
+  parseFacingOf,
+  verifyReachableHygiene,
+} from './ops/compound';
 import type { EvaluatedStructureResult } from './contract';
-import { finalizeEvaluatedGrid } from './jigsaw';
+import { finalizeEvaluatedGrid } from './ops/jigsaw';
 import { compileEvaluatedInteriors } from './interior/compile';
-import { createOpContext, type StructureOpContext, type StructureOpHandler } from './opContext';
-import { ARCH_OP_HANDLERS } from './opsArch';
-import { TRANSFORM_OP_HANDLERS } from './opsTransform';
-import { VOXEL_OP_HANDLERS } from './opsVoxel';
+import { createOpContext, type StructureOpContext, type StructureOpHandler } from './ops/opContext';
+import { ARCH_OP_HANDLERS } from './ops/opsArch';
+import { TRANSFORM_OP_HANDLERS } from './ops/opsTransform';
+import { VOXEL_OP_HANDLERS } from './ops/opsVoxel';
 import { resolveOpeningConnections, resolveRoomEnclosure, solveBlockConnections } from './solver';
 import { resolveStructureUnitDesigns } from './designResolve';
-import { IDENTITY_FRAME, createEvalState, failEval, type EvalState } from './weathering';
+import { IDENTITY_FRAME, createEvalState, failEval, type EvalState } from './weather/weathering';
 
 export const STRUCTURE_OP_HANDLERS: Readonly<Record<StructureOp['op'], StructureOpHandler>> =
   Object.freeze({

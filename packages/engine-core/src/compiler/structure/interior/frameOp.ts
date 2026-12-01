@@ -15,8 +15,8 @@ import type {
   InteriorVolumeAst,
 } from '../../../project/structure/interiorDef';
 import type { StructureRoomMeta } from '../contract';
-import { transformAnchor, transformFacing } from '../frameOps';
-import { applyFrame, applyLinear, rotatePt, type FrameTransform } from '../weathering';
+import { transformAnchor, transformFacing } from '../ops/frameOps';
+import { applyFrame, applyLinear, rotatePt, type FrameTransform } from '../weather/weathering';
 import { SUBVOXEL_UNITS_PER_BLOCK } from './contract';
 import { resolvePropSize, scopeGroupSubItem, wallLineStep } from './lowerItems';
 

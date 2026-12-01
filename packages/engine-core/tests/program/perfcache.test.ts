@@ -13,7 +13,7 @@ import {
   type StructureSourceUnit,
 } from '../../src/index';
 import { compileDirectoryWorkspace as compileDirectoryWithMode } from '../../src/compiler/directory/compile';
-import { buildStructureTileTextures } from '../../src/compiler/structure/atlas';
+import { buildStructureTileTextures } from '../../src/compiler/structure/mesh/atlas';
 import type { EvaluatedStructureResult } from '../../src/compiler/structure/contract';
 import { evaluateStructure } from '../../src/compiler/structure/eval';
 import {

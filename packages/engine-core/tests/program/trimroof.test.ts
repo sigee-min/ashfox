@@ -6,16 +6,16 @@ import {
   parseStructureSource,
   type StructureSourceUnit,
 } from '../../src/index';
-import { describeBlockState } from '../../src/compiler/structure/blocks';
+import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import {
   classifyStructureTilePbr,
   synthesizeStructureAtlasPbr,
-} from '../../src/compiler/structure/tilePbr';
-import { paintTileRects } from '../../src/compiler/structure/tiles';
+} from '../../src/compiler/structure/tiles/tilePbr';
+import { paintTileRects } from '../../src/compiler/structure/tiles/tiles';
 import {
   inferArchFromGridStates,
   resolveTrimProfile,
-} from '../../src/compiler/structure/trimProfile';
+} from '../../src/compiler/structure/trim/trimProfile';
 
 const validator = require('gltf-validator');
 

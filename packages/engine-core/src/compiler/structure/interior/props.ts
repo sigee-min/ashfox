@@ -14,15 +14,9 @@ import {
 import {
   NO_JOINS,
   box16,
-  buildChairBoxes,
   buildCounterBoxes,
-  buildCushionBoxes,
-  buildFireplaceBoxes,
-  buildShelvingBoxes,
   buildSofaBoxes,
-  buildStorageBoxes,
   buildTableBoxes,
-  buildTerminalBoxes,
   finalizeLocalBoxes,
   materialsForStyle,
   signedSeed,
@@ -30,6 +24,14 @@ import {
   type LocalBoxDraft,
   type StyleMaterials,
 } from './propsGeo';
+import {
+  buildChairBoxes,
+  buildCushionBoxes,
+  buildFireplaceBoxes,
+  buildShelvingBoxes,
+  buildStorageBoxes,
+  buildTerminalBoxes,
+} from './propsUnits';
 
 export interface CustomPropMount {
   readonly id: string;

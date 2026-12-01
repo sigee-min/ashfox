@@ -14,7 +14,7 @@ import {
   type DirectoryFile,
 } from '../../src';
 
-import { classifyStructureTilePbr } from '../../src/compiler/structure/tilePbr';
+import { classifyStructureTilePbr } from '../../src/compiler/structure/tiles/tilePbr';
 
 const loadStdLibs = (): Map<string, string> => {
   const stdDir = path.resolve(__dirname, '../../../../library/std');

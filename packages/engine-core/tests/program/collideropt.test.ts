@@ -9,8 +9,8 @@ import {
   type ModelCollider,
   type StructureGrid,
 } from '../../src';
-import { describeBlockState } from '../../src/compiler/structure/blocks';
-import { buildPlayableStructureMeta } from '../../src/compiler/structure/playableMeta';
+import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
+import { buildPlayableStructureMeta } from '../../src/compiler/structure/meta/playableMeta';
 import { runGreedyMergePass, type GreedyCluster } from '../../src/model/colliderHeap';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');

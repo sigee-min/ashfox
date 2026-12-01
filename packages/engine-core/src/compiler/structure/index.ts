@@ -1,6 +1,6 @@
 export { collectStructureCutBands, compileStructureUnits } from './compile';
-export { buildStructureBakedMesh } from './greedyMesh';
-export { decodeStructureNbt, encodeStructureNbt } from './nbt';
+export { buildStructureBakedMesh } from './mesh/greedyMesh';
+export { decodeStructureNbt, encodeStructureNbt } from './meta/nbt';
 export type {
   DecodedStructureNbt,
   PlayableStructureMeta,

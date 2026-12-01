@@ -5,8 +5,8 @@ import {
   type StructureOpeningMeta,
   type StructureRoomMeta,
 } from '../contract';
-import { putVoxel, resolvePaletteEntry } from '../jigsaw';
-import type { EvalState, FrameTransform } from '../weathering';
+import { putVoxel, resolvePaletteEntry } from '../ops/jigsaw';
+import type { EvalState, FrameTransform } from '../weather/weathering';
 import { evaluateInteriorAudit } from './audit';
 import type { InteriorRoomInput, InteriorSubVoxelIR } from './contract';
 import type { CompiledInteriorRoom, CustomPropMount } from './types';

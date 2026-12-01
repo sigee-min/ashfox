@@ -28,7 +28,7 @@ import {
   emitInteriorBakedMeshes,
   mountInstanceRotation,
 } from '../../src/compiler/structure/interior/mesh';
-import { BatchStore } from '../../src/compiler/structure/batch';
+import { BatchStore } from '../../src/compiler/structure/mesh/batch';
 import { compileStructureUnits, parseStructureSource } from '../../src/index';
 import { StructureInputError, type IntVec3 } from '../../src/project/structure/contract';
 

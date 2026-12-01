@@ -6,7 +6,7 @@ import type {
 } from '../adapter/contract';
 import type { ExportAdaptedDocument } from '../adapter';
 import type { InvariantFinding } from '../../validation/contract';
-import { exportCompatibilityFor, type ExportPreset } from '../compatibility';
+import { exportCompatibilityFor, type ExportPreset } from './';
 
 type ProfileCheck = readonly [path: string, actual: unknown, expected: unknown];
 

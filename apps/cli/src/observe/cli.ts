@@ -2,7 +2,8 @@ import * as fs from 'node:fs';
 import { BuildFailure } from '@ashfox/asset-build';
 import { ChromeRenderer } from './chrome';
 import { type SourceInput } from './contract';
-import { inspect, renderMedia } from './operations';
+import { inspect } from './inspect';
+import { renderMedia } from './operations';
 import { readInput } from './read';
 import { prepareWorker } from './worker';
 
