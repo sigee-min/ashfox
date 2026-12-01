@@ -168,7 +168,9 @@ const test = async () => {
 
   check(Math.abs(sourcePanel.getBoundingClientRect().height - sourceHeight) < 2, 'Source tabs must preserve panel height');
   q('[data-diff-domain="model"]').click();
-  check(q('h1').textContent === 'Assets as code.' || q('h1').textContent === '에셋을 코드로.', 'Landing H1 mismatch');
+  check(q('h1').textContent === 'Assets as Code.', 'Landing H1 mismatch');
+  const voxelCanvas = q('.hero-voxel-canvas');
+  check(voxelCanvas && voxelCanvas.getBoundingClientRect().width > 0 && voxelCanvas.getBoundingClientRect().height > 0, 'Hero voxel canvas missing or zero-sized');
   check(q('#workflow .audit-terminal'), 'Audit terminal is missing');
   const proofPoints = d.querySelectorAll('#workflow .audit-proof-point');
   const workflowLinks = [...d.querySelectorAll('#workflow .audit-proof-point a')].map(a => a.getAttribute('href'));

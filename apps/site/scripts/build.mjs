@@ -290,7 +290,9 @@ const cssBundle = (
 ).join('\n');
 const jsTail = (
   await Promise.all(
-    ['landing.js', 'docs-client.js'].map((f) => readFile(path.join(sourceRoot, f), 'utf8')),
+    ['landing.js', 'hero-canvas.js', 'docs-client.js'].map((f) =>
+      readFile(path.join(sourceRoot, f), 'utf8'),
+    ),
   )
 ).join('\n');
 const social = {};
