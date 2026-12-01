@@ -1,7 +1,7 @@
 import type { CompiledAnchor, HooksDocument } from '../../../hooks/contract';
 import type { ModelHitZone } from '../../../model/hitzone';
 import type { GltfDocument, GltfNode } from './contract';
-import { identityMat4, invertAffineMat4, multiplyMat4, trsMat4, type Mat4 } from './rigid';
+import { identityMat4, invertAffineMat4, multiplyMat4, trsMat4, type Mat4 } from './mesh/rigid';
 import { isIdentityRotation, quaternionFromEuler } from './spatial';
 
 export interface AppendHooksGltfOptions {

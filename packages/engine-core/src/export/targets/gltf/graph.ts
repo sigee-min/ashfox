@@ -1,7 +1,7 @@
-import type { GltfBinaryWriter } from './binary';
+import type { GltfBinaryWriter } from './mesh/binary';
 import type { CubeFaceOcclusion } from '../../occlusion/cube';
 import type { GltfMesh, GltfNode, GltfSkin } from './contract';
-import type { MegaAtlasRect } from './atlasPack';
+import type { MegaAtlasRect } from './material/atlasPack';
 
 export interface GltfSceneCompileOptions {
   writer: GltfBinaryWriter;

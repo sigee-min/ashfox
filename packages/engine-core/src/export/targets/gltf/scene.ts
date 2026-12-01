@@ -15,7 +15,7 @@ import {
   multiplyMat4,
   trsMat4,
   type Mat4,
-} from './rigid';
+} from './mesh/rigid';
 import {
   addVec3,
   isIdentityRotation,

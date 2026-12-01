@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { inflateSync } from 'node:zlib';
 import { encodeCanonicalPng } from '../../src';
-import { decodePngBase64Rgba } from '../../src/audit/pngDecode';
+import { decodePngBase64Rgba } from '../../src/audit/raster/pngDecode';
 import { zlibDeflateFixed } from '../../src/textures/textureRecipe/pngDeflate';
 import { createCanonicalTextureRaster } from '../../src/textures/textureRecipe/raster';
 

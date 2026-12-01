@@ -9,9 +9,9 @@ import { adaptProjectForExport } from '../adapter';
 import type { BinaryExportFile, ExportBundle } from '../contract';
 import { createCompactJsonExportFile } from '../json';
 import { exportGltfResolved } from '../targets/gltf/exporter';
-import { buildGlb } from '../targets/gltf/glb';
-import { compressGltfWithMeshopt } from '../targets/gltf/meshopt';
-import { buildStructureGltf } from '../targets/gltf/structureGltf';
+import { buildGlb } from '../targets/gltf/mesh/glb';
+import { compressGltfWithMeshopt } from '../targets/gltf/mesh/meshopt';
+import { buildStructureGltf } from '../targets/gltf/structure/structureGltf';
 import { createExportBundle } from './bundle';
 import { snapshotExportData } from './dataSnapshot';
 

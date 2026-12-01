@@ -4,9 +4,9 @@ import type { InvariantFinding } from '../../../validation/contract';
 import { createCompactJsonExportFile } from '../../json';
 import { createExportBundle } from '../../pipeline/bundle';
 import type { BinaryExportFile, ExportBundle, ExportFile } from '../../contract';
-import type { BakedCrowdBat } from './crowdBat';
+import type { BakedCrowdBat } from './animation/crowdBat';
 import type { CompiledGltf } from './build';
-import { buildGlb } from './glb';
+import { buildGlb } from './mesh/glb';
 import { exportTargetDescriptorForPreset } from '../../compatibility';
 import { assertValidatedExportTargetDocument } from '../../pipeline/validate';
 

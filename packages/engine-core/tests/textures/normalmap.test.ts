@@ -10,8 +10,8 @@ import {
   rasterizeTexture,
   virtualLibrarySpecifierFromPath,
 } from '../../src';
-import { decodePngBase64Rgba } from '../../src/audit/pngDecode';
-import { computeOrthogonalTangents } from '../../src/export/targets/gltf/tangent';
+import { decodePngBase64Rgba } from '../../src/audit/raster/pngDecode';
+import { computeOrthogonalTangents } from '../../src/export/targets/gltf/mesh/tangent';
 import {
   applyCurvatureOklch,
   applyCurvaturePbr,

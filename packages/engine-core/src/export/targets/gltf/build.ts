@@ -3,7 +3,7 @@ import type { AssetId } from '../../../model';
 import type { ResolvedBlob } from '../../contract';
 import type { MaterializedTextureFile } from '../../texture';
 import type { GltfDocument } from './contract';
-import type { MegaAtlasRect } from './atlasPack';
+import type { MegaAtlasRect } from './material/atlasPack';
 
 export interface GltfBuildOptions {
   readonly quantize?: boolean;

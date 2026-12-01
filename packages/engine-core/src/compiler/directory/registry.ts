@@ -21,7 +21,7 @@ import type { SpriteProduct } from '../sprite/contract';
 import type { StructureAuditEvaluator, StructureProduct } from '../structure/contract';
 import { WorldInputError } from '../../project/world';
 import type { WorldAuditReport } from '../../audit/world';
-import type { WorldGltfBundle } from '../../export/targets/gltf/worldGltf';
+import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf';
 import type { WorldProduct } from '../world';
 import type { DirectoryWorkspaceCache } from './cache';
 import type { DirectoryEntry } from './checks';

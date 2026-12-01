@@ -1,10 +1,10 @@
 import type { TextureAsset } from '../../../model';
 import type { ExportAdaptedDocument } from '../../adapter';
-import type { compileGltfAnimations } from './animation';
-import type { GltfBinaryWriter } from './binary';
+import type { compileGltfAnimations } from './animation/animation';
+import type { GltfBinaryWriter } from './mesh/binary';
 import type { GltfDocument } from './contract';
 import type { compileGltfScene } from './scene';
-import type { CompiledGltfTextures } from './textureCompile';
+import type { CompiledGltfTextures } from './material/textureCompile';
 
 export const modelPathInfo = (modelPath: string) => {
   const segments = modelPath.split('/');

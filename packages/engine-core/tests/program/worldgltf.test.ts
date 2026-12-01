@@ -5,8 +5,8 @@ import { compileWorld } from '../../src/compiler/world';
 import {
   buildWorldGltfBundle,
   buildWorldHorizonGlb,
-} from '../../src/export/targets/gltf/worldGltf';
-import { buildGreedyVoxelRegionMesh } from '../../src/export/targets/gltf/worldMesh';
+} from '../../src/export/targets/gltf/world/worldGltf';
+import { buildGreedyVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
 import { evaluateWorldAudit } from '../../src/audit/world';
 

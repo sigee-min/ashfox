@@ -1,5 +1,8 @@
 import { evaluateWorldAudit, type WorldAuditReport } from '../../audit/world';
-import { buildWorldGltfBundle, type WorldGltfBundle } from '../../export/targets/gltf/worldGltf';
+import {
+  buildWorldGltfBundle,
+  type WorldGltfBundle,
+} from '../../export/targets/gltf/world/worldGltf';
 import type { DirectoryFile } from '../../project/directory/contract';
 import { inspectNativeSource } from '../../project/directory/source';
 import { resolveImportPath } from '../../project/stdlib/resolve';

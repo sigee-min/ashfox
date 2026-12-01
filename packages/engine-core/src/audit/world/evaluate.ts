@@ -5,7 +5,7 @@ import {
   type WorldProduct,
 } from '../../compiler/world/contract';
 import { measureRoadTerrainSlope, sampleGridBilinear } from '../../compiler/world/noise';
-import type { WorldGltfBundle } from '../../export/targets/gltf/worldGltf';
+import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf';
 import type { WorldScatterSpec } from '../../project/world/contract';
 
 export type WorldAuditGateId =
