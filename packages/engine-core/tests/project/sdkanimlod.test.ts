@@ -44,6 +44,7 @@ const runAnimLodChecks = async (): Promise<void> => {
         onCue(name: string, cb: (ev: { time: number }) => void): () => void;
       }>;
       update(dt: number, cameraOrPos?: unknown): void;
+      getStats(): { templates: number };
       dispose(): void;
     };
   };
@@ -128,6 +129,61 @@ const runAnimLodChecks = async (): Promise<void> => {
     THREE.AnimationMixer.prototype.update = origUpdate;
     runtime.dispose();
   }
+  await verifyLateTemplateDisposal(createAshfoxRuntime);
+};
+
+const verifyLateTemplateDisposal = async (
+  createAshfoxRuntime: (opts: Record<string, unknown>) => {
+    spawn(id: string): Promise<{ play(clip: string): unknown }>;
+    update(dt: number): void;
+    getStats(): { templates: number };
+    dispose(): void;
+  },
+): Promise<void> => {
+  let resolveVfx!: (value: unknown) => void;
+  let disposedGeo = 0;
+  let disposedMat = 0;
+  const vfxGroup = new THREE.Group();
+  const geo = new THREE.BoxGeometry(1, 1, 1);
+  const mat = new THREE.MeshBasicMaterial();
+  geo.addEventListener('dispose', () => {
+    disposedGeo += 1;
+  });
+  mat.addEventListener('dispose', () => {
+    disposedMat += 1;
+  });
+  vfxGroup.add(new THREE.Mesh(geo, mat));
+
+  const mobGroup = new THREE.Group();
+  const clip = new THREE.AnimationClip('cue', 1, []);
+  clip.userData = { ashfoxCues: [{ kind: 'vfx', time: 0.05, name: 'vfx.late' }] };
+  const runtime = createAshfoxRuntime({
+    scene: new THREE.Scene(),
+    manifest: {
+      assets: [
+        { id: 'mob.late', kind: 'model', model: 'm.glb' },
+        { id: 'vfx.late', kind: 'vfx', model: 'v.glb' },
+      ],
+    },
+    loader: {
+      loadAsync: (url: string) =>
+        url.includes('v.glb')
+          ? new Promise((r) => {
+              resolveVfx = r;
+            })
+          : Promise.resolve({ scene: mobGroup, animations: [clip] }),
+    },
+  });
+  const actor = await runtime.spawn('mob.late');
+  actor.play('cue');
+  runtime.update(0.1);
+  await new Promise((r) => setTimeout(r, 0));
+  runtime.dispose();
+  resolveVfx({ scene: vfxGroup, animations: [] });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(disposedGeo, 1, 'late-arriving VFX geometry must be disposed');
+  assert.equal(disposedMat, 1, 'late-arriving VFX material must be disposed');
+  assert.equal(runtime.getStats().templates, 0);
 };
 
 const pending = runAnimLodChecks();
