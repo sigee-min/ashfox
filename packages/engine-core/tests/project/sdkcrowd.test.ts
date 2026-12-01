@@ -310,6 +310,8 @@ const runCrowdChecks = async () => {
   assert.match(csRuntime, /TextureFormat\.RGBAHalf/);
   assert.match(csRuntime, /Graphics\.DrawMeshInstanced\(/);
   assert.match(csRuntime, /CrowdSkinShaderSource/);
+  assert.match(csRuntime, /_Cutoff/);
+  assert.match(csRuntime, /clip\(col\.a - _Cutoff\)/);
   assert.match(csRuntime, /public AshfoxCrowdBatch CreateCrowd\(/);
   assert.match(csRuntime, /_AshfoxBatClip/);
   assert.match(csRuntime, /_AshfoxBatState/);
