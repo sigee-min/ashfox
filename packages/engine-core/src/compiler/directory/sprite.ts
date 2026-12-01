@@ -1,6 +1,8 @@
 import { parseSpriteSource, type SpriteSourceUnit } from '../../project/sprite/source';
 import { SpriteInputError } from '../../project/sprite/contract';
 import type { DirectoryFile } from '../../project/directory/contract';
+import { lowerDesignValue } from '../../project/program/syntax/designExtract';
+import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/designResolve';
 import { isVirtualLibrarySpecifier, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { sha256Digest } from '../../provenance/digest';
 import { compileSpriteDocument } from '../sprite/compile';
@@ -36,6 +38,7 @@ interface SpriteGraph {
   readonly entry: string;
   readonly parsed: Map<string, SpriteSourceUnit>;
   readonly units: Map<string, SpriteSourceUnit>;
+  readonly designsByUnit: Map<string, Readonly<Record<string, Readonly<Record<string, unknown>>>>>;
   readonly importTargets: Map<string, ReadonlyMap<string, string>>;
   readonly declIds: Map<string, Readonly<Record<DeclarationKind, ReadonlySet<string>>>>;
   readonly visiting: Set<string>;
@@ -167,10 +170,38 @@ const unitDesignLookup = (graph: SpriteGraph, unitPath: string): SpriteDesignLoo
   const targets = graph.importTargets.get(unitPath);
   if (!targets) return map;
   for (const [alias, targetPath] of targets) {
-    const designs = graph.units.get(targetPath)?.designs;
+    const designs = graph.designsByUnit.get(targetPath) ?? graph.units.get(targetPath)?.designs;
     if (designs) map.set(alias, designs);
   }
   return map;
+};
+
+const resolveSpriteGraphDesigns = (graph: SpriteGraph): void => {
+  const resolvedAst = resolveCrossModuleDesignGraph(
+    graph.units,
+    relative,
+    (ownerPath, alias) => markSpriteImportUsed(graph, ownerPath, alias),
+    (filePath, design, check) => {
+      throw spriteSyntaxError(
+        'sprite.syntax',
+        filePath,
+        `passing design check "${design}.${check}"`,
+        'failed',
+      );
+    },
+  );
+  for (const [unitPath, designs] of resolvedAst) {
+    const lowered: Record<string, Readonly<Record<string, unknown>>> = {};
+    for (const [designName, fields] of Object.entries(designs)) {
+      const rec: Record<string, unknown> = {};
+      for (const [field, expr] of Object.entries(fields)) {
+        const val = lowerDesignValue(expr);
+        if (val !== undefined) rec[field] = val;
+      }
+      lowered[designName] = rec;
+    }
+    graph.designsByUnit.set(unitPath, lowered);
+  }
 };
 
 const resolveSpriteDesignScalar = (
@@ -303,6 +334,7 @@ export const compileDirectorySprite = (
     entry,
     parsed,
     units: new Map(),
+    designsByUnit: new Map(),
     importTargets: new Map(),
     declIds: new Map(),
     visiting: new Set(),
@@ -312,6 +344,7 @@ export const compileDirectorySprite = (
   };
   try {
     visitUnit(graph, entry);
+    resolveSpriteGraphDesigns(graph);
     const result = compileSpriteDocument(documentOf(graph, entry), entry);
     return { result, paths: [...graph.units.keys()].sort() };
   } catch (error) {

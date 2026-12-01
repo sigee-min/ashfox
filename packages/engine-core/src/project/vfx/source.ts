@@ -28,7 +28,7 @@ import type {
   AshfoxStatement,
 } from '../program/syntax/blockAst';
 import { collectBlockAssigns, parseAshfoxTop } from '../program/syntax/blockLowering';
-import { extractExportedDesigns } from '../program/syntax/designExtract';
+import { extractExportedDesignData, type DesignCheck } from '../program/syntax/designExtract';
 import type { VfxSourceUnit } from './contract';
 import { readVfxEmitter, readVfxPrimitive } from './emitters';
 import {
@@ -185,6 +185,7 @@ interface CollectedVfx {
   readonly previews: RawDeclaredPreview[];
   readonly params: Record<string, AshfoxExpr>;
   readonly designs: Record<string, Record<string, AshfoxExpr>>;
+  readonly designChecks: Record<string, readonly DesignCheck[]>;
   readonly palettes: Record<string, VfxPalette>;
   readonly paletteBlocks: Record<string, AshfoxNamedBlock>;
   readonly elementBlocks: Record<string, AshfoxNamedBlock>;
@@ -255,6 +256,7 @@ const collectVfxStatements = (
     previews: [],
     params: {},
     designs: {},
+    designChecks: {},
     palettes: {},
     paletteBlocks: {},
     elementBlocks: {},
@@ -276,9 +278,12 @@ const collectVfxStatements = (
       else acc.props.set(stmt.path, stmt.value);
     } else failVfx(file, stmt.span, 'vfx statement', stmt.kind);
   }
-  const extracted = extractExportedDesigns(statements, (design, check, span) =>
-    failVfx(file, span, `passing design check "${design}.${check}"`, 'failed'),
+  const { designs: extracted, checks } = extractExportedDesignData(
+    statements,
+    (design, check, span) =>
+      failVfx(file, span, `passing design check "${design}.${check}"`, 'failed'),
   );
+  Object.assign(acc.designChecks, checks);
   for (const [designName, fields] of extracted) {
     acc.designs[designName] = Object.fromEntries(fields.entries());
   }
@@ -358,6 +363,7 @@ export const parseVfxSource = (source: string, file: string): VfxSourceUnit => {
     previews: acc.previews,
     params: acc.params,
     ...(Object.keys(acc.designs).length > 0 ? { designs: acc.designs } : {}),
+    ...(Object.keys(acc.designChecks).length > 0 ? { designChecks: acc.designChecks } : {}),
     palettes: acc.palettes,
     ...(Object.keys(acc.paletteBlocks).length > 0 ? { paletteBlocks: acc.paletteBlocks } : {}),
     elementBlocks: acc.elementBlocks,

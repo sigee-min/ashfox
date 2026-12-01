@@ -2,6 +2,7 @@ import {
   applySoundDefaults,
   compileSoundRecipe,
   parseSoundUnit,
+  resolveCrossModuleSoundDesigns,
   resolveSoundParams,
   soundRecipeBudget,
   type SoundBudget,
@@ -37,6 +38,17 @@ interface SoundGraphState {
   readonly files: ReadonlyMap<string, DirectoryFile>;
   readonly entryPath: string;
   readonly units: Map<string, SoundSourceUnit>;
+  readonly resolvedDesigns: Map<
+    string,
+    Readonly<
+      Record<
+        string,
+        Readonly<
+          Record<string, { readonly value: number | string | boolean; readonly unit?: string }>
+        >
+      >
+    >
+  >;
   readonly visiting: Set<string>;
   readonly usedImports: Map<string, Set<string>>;
   readonly usedDecls: Set<string>;
@@ -237,8 +249,11 @@ const resolveDesignRefsInSound = (
     const unit = state.units.get(ownerPath);
     const imp = unit?.imports.find((i) => i.alias === alias);
     if (!imp) return val;
-    const target = state.units.get(relativePath(ownerPath, imp.path));
-    const entry = target?.designs?.[designName]?.[field];
+    const targetPath = relativePath(ownerPath, imp.path);
+    const target = state.units.get(targetPath);
+    const entry =
+      state.resolvedDesigns.get(targetPath)?.[designName]?.[field] ??
+      target?.designs?.[designName]?.[field];
     if (!entry) return val;
     markImportUsed(state, ownerPath, alias);
     return entry.value;
@@ -343,6 +358,7 @@ export const prepareDirectorySound = (
     files,
     entryPath,
     units: new Map(),
+    resolvedDesigns: new Map(),
     visiting: new Set(),
     usedImports: new Map(),
     usedDecls: new Set(),
@@ -350,6 +366,15 @@ export const prepareDirectorySound = (
     usedVoiceIds: new Set(),
   };
   visitSoundUnit(state, entryPath);
+  const resolvedDesigns = resolveCrossModuleSoundDesigns(
+    state.units,
+    relativePath,
+    (owner, alias) => markImportUsed(state, owner, alias),
+    (file, _offset, msg): never => {
+      throw new Error(`${file}: ${msg}`);
+    },
+  );
+  for (const [k, v] of resolvedDesigns) state.resolvedDesigns.set(k, v);
   const root = state.units.get(entryPath)!;
   if (root.kind !== 'sound') throw new Error(`${entryPath}: Expected sound entry`);
   const resolvedRecipe = resolveRecipeGraph(state);

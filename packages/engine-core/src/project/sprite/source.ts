@@ -23,7 +23,11 @@ import {
   isHookPassBare,
   parseAshfoxTop,
 } from '../program/syntax/blockLowering';
-import { extractExportedDesigns, lowerDesignValue } from '../program/syntax/designExtract';
+import {
+  extractExportedDesignData,
+  lowerDesignValue,
+  type DesignCheck,
+} from '../program/syntax/designExtract';
 import type { SourceSpan } from '../source/contract';
 import { parseHooksSource } from '../../hooks/parse';
 import { collectUsedHookAliases } from '../../hooks/resolve';
@@ -41,6 +45,8 @@ export interface SpriteSourceUnit {
   readonly materials: readonly Record<string, unknown>[];
   readonly stamps: readonly Record<string, unknown>[];
   readonly designs?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  readonly rawDesigns?: Readonly<Record<string, Readonly<Record<string, AshfoxExpr>>>>;
+  readonly designChecks?: Readonly<Record<string, readonly DesignCheck[]>>;
   readonly item: Readonly<Record<string, unknown>> | null;
 }
 
@@ -55,6 +61,7 @@ interface ParsedMembers {
   readonly materials: Record<string, unknown>[];
   readonly stamps: Record<string, unknown>[];
   readonly designs: Record<string, Record<string, unknown>>;
+  readonly rawDesigns: Record<string, Record<string, AshfoxExpr>>;
   readonly item: Record<string, unknown>;
 }
 
@@ -405,6 +412,28 @@ const handleTopStatement = (members: ParsedMembers, stmt: AshfoxStatement): void
   failSyntax(members.file, stmt.span, 'sprite declaration or property', stmt.stmtKind);
 };
 
+const collectSpriteDesigns = (
+  statements: readonly AshfoxStatement[],
+  file: string,
+  members: ParsedMembers,
+): Record<string, readonly DesignCheck[]> => {
+  const { designs: extracted, checks } = extractExportedDesignData(
+    statements,
+    (design, check, span) =>
+      failSyntax(file, span, `passing design check "${design}.${check}"`, 'failed'),
+  );
+  for (const [designName, fields] of extracted) {
+    const record: Record<string, unknown> = {};
+    for (const [field, expr] of fields) {
+      const val = lowerDesignValue(expr);
+      if (val !== undefined) record[field] = val;
+    }
+    members.designs[designName] = record;
+    members.rawDesigns[designName] = Object.fromEntries(fields.entries());
+  }
+  return checks;
+};
+
 /** Native `ashfox 1` syntax for sprites and reusable sprite modules. */
 export const parseSpriteSource = (source: string, file: string): SpriteSourceUnit => {
   const top = parseAshfoxTop(
@@ -434,20 +463,11 @@ export const parseSpriteSource = (source: string, file: string): SpriteSourceUni
     materials: [],
     stamps: [],
     designs: {},
+    rawDesigns: {},
     item: { id: top.name, layers: [] },
   };
   for (const stmt of top.block.statements) handleTopStatement(members, stmt);
-  const extracted = extractExportedDesigns(top.block.statements, (design, check, span) =>
-    failSyntax(file, span, `passing design check "${design}.${check}"`, 'failed'),
-  );
-  for (const [designName, fields] of extracted) {
-    const record: Record<string, unknown> = {};
-    for (const [field, expr] of fields) {
-      const val = lowerDesignValue(expr);
-      if (val !== undefined) record[field] = val;
-    }
-    members.designs[designName] = record;
-  }
+  const designChecks = collectSpriteDesigns(top.block.statements, file, members);
   const hookAliases = [
     ...collectUsedHookAliases(parseHooksSource(source, file, { allowHostStatements: true }).unit),
   ];
@@ -462,6 +482,8 @@ export const parseSpriteSource = (source: string, file: string): SpriteSourceUni
     materials: members.materials,
     stamps: members.stamps,
     ...(Object.keys(members.designs).length > 0 ? { designs: members.designs } : {}),
+    ...(Object.keys(members.rawDesigns).length > 0 ? { rawDesigns: members.rawDesigns } : {}),
+    ...(Object.keys(designChecks).length > 0 ? { designChecks } : {}),
     item: kind === 'sprite' ? members.item : null,
   });
 };

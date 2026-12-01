@@ -7,13 +7,18 @@ export type ExportedDesignMap = ReadonlyMap<string, ReadonlyMap<string, AshfoxEx
 
 export type DesignCheckFailure = (designName: string, checkName: string, span: SourceSpan) => never;
 
-interface DesignCheck {
+export interface DesignCheck {
   readonly name: string;
   readonly expr: AshfoxExpr;
   readonly span: SourceSpan;
 }
 
-type EvalValue =
+export interface DesignEvalContext {
+  readonly external?: (path: string) => EvalValue | null;
+  readonly unitKey?: string;
+}
+
+export type EvalValue =
   | { readonly kind: 'bool'; readonly value: boolean }
   | { readonly kind: 'string'; readonly value: string }
   | { readonly kind: 'color'; readonly value: string }
@@ -135,18 +140,22 @@ const resolvePathExpr = (
   allDesigns: ReadonlyMap<string, ReadonlyMap<string, AshfoxExpr>>,
   cache: Map<string, EvalValue | null>,
   active: Set<string>,
+  ctx?: DesignEvalContext,
 ): EvalValue | null => {
-  const dot = path.indexOf('.');
-  const targetDesign = dot > 0 ? path.slice(0, dot) : designName;
-  const fieldName = dot > 0 ? path.slice(dot + 1) : path;
-  if (fieldName.includes('.')) return null;
+  const parts = path.split('.');
+  if (parts.some((p) => !p) || parts.length > 3) return null;
+  if (parts.length === 3) return ctx?.external ? ctx.external(path) : null;
+  const targetDesign = parts.length === 2 ? parts[0]! : designName;
+  const fieldName = parts.length === 2 ? parts[1]! : parts[0]!;
   const targetExpr = allDesigns.get(targetDesign)?.get(fieldName);
   if (!targetExpr) return null;
-  const key = `${targetDesign}.${fieldName}`;
+  const key = ctx?.unitKey
+    ? `${ctx.unitKey}\u0000${targetDesign}.${fieldName}`
+    : `${targetDesign}.${fieldName}`;
   if (cache.has(key)) return cache.get(key) ?? null;
   if (active.has(key)) return null;
   active.add(key);
-  const val = evalDesignExpr(targetExpr, targetDesign, allDesigns, cache, active);
+  const val = evalDesignExpr(targetExpr, targetDesign, allDesigns, cache, active, ctx);
   active.delete(key);
   cache.set(key, val);
   return val;
@@ -158,10 +167,11 @@ const evalTupleExpr = (
   allDesigns: ReadonlyMap<string, ReadonlyMap<string, AshfoxExpr>>,
   cache: Map<string, EvalValue | null>,
   active: Set<string>,
+  ctx?: DesignEvalContext,
 ): EvalValue | null => {
   const items: EvalValue[] = [];
   for (const el of elements) {
-    const v = evalDesignExpr(el, designName, allDesigns, cache, active);
+    const v = evalDesignExpr(el, designName, allDesigns, cache, active, ctx);
     if (!v) return null;
     items.push(v);
   }
@@ -174,9 +184,10 @@ const evalBinaryExpr = (
   allDesigns: ReadonlyMap<string, ReadonlyMap<string, AshfoxExpr>>,
   cache: Map<string, EvalValue | null>,
   active: Set<string>,
+  ctx?: DesignEvalContext,
 ): EvalValue | null => {
-  const left = evalDesignExpr(expr.left, designName, allDesigns, cache, active);
-  const right = evalDesignExpr(expr.right, designName, allDesigns, cache, active);
+  const left = evalDesignExpr(expr.left, designName, allDesigns, cache, active, ctx);
+  const right = evalDesignExpr(expr.right, designName, allDesigns, cache, active, ctx);
   if (!left || !right) return null;
   if (expr.operator === '==') return { kind: 'bool', value: evalEqual(left, right) };
   if (expr.operator === '!=') return { kind: 'bool', value: !evalEqual(left, right) };
@@ -190,20 +201,22 @@ const evalUnaryExpr = (
   allDesigns: ReadonlyMap<string, ReadonlyMap<string, AshfoxExpr>>,
   cache: Map<string, EvalValue | null>,
   active: Set<string>,
+  ctx?: DesignEvalContext,
 ): EvalValue | null => {
-  const inner = evalDesignExpr(expr.operand, designName, allDesigns, cache, active);
+  const inner = evalDesignExpr(expr.operand, designName, allDesigns, cache, active, ctx);
   if (inner?.kind !== 'number') return null;
   return expr.operator === '-'
     ? makeNumber(-inner.numerator, inner.denominator, inner.unit)
     : inner;
 };
 
-const evalDesignExpr = (
+export const evalDesignExpr = (
   expr: AshfoxExpr,
   designName: string,
   allDesigns: ReadonlyMap<string, ReadonlyMap<string, AshfoxExpr>>,
   cache: Map<string, EvalValue | null>,
   active: Set<string>,
+  ctx?: DesignEvalContext,
 ): EvalValue | null => {
   switch (expr.kind) {
     case 'boolean':
@@ -215,13 +228,13 @@ const evalDesignExpr = (
     case 'number':
       return makeNumber(expr.numerator, expr.denominator, expr.unit, expr.rawUnit);
     case 'path':
-      return resolvePathExpr(expr.value, designName, allDesigns, cache, active);
+      return resolvePathExpr(expr.value, designName, allDesigns, cache, active, ctx);
     case 'unary':
-      return evalUnaryExpr(expr, designName, allDesigns, cache, active);
+      return evalUnaryExpr(expr, designName, allDesigns, cache, active, ctx);
     case 'tuple':
-      return evalTupleExpr(expr.elements, designName, allDesigns, cache, active);
+      return evalTupleExpr(expr.elements, designName, allDesigns, cache, active, ctx);
     case 'binary':
-      return evalBinaryExpr(expr, designName, allDesigns, cache, active);
+      return evalBinaryExpr(expr, designName, allDesigns, cache, active, ctx);
     default:
       return null;
   }
@@ -311,7 +324,7 @@ const collectDesignBlock = (
   return { fields: freeze(fields), checks };
 };
 
-const evalValueToExpr = (val: EvalValue, span: SourceSpan): AshfoxExpr => {
+export const evalValueToExpr = (val: EvalValue, span: SourceSpan): AshfoxExpr => {
   if (val.kind === 'bool') return { kind: 'boolean', value: val.value, span };
   if (val.kind === 'string') return { kind: 'string', value: val.value, span };
   if (val.kind === 'color') return { kind: 'color', value: val.value, span };
@@ -329,16 +342,22 @@ const evalValueToExpr = (val: EvalValue, span: SourceSpan): AshfoxExpr => {
   };
 };
 
-const resolveFieldsInDesigns = (
+export const resolveFieldsInDesigns = (
   designs: Map<string, ReadonlyMap<string, AshfoxExpr>>,
   cache: Map<string, EvalValue | null>,
   active: Set<string>,
+  ctx?: DesignEvalContext,
 ): void => {
   for (const [designName, fields] of designs) {
     const resolved = new Map<string, AshfoxExpr>();
     for (const [field, expr] of fields) {
-      if (expr.kind === 'path' || expr.kind === 'unary' || expr.kind === 'binary') {
-        const val = evalDesignExpr(expr, designName, designs, cache, active);
+      if (
+        expr.kind === 'path' ||
+        expr.kind === 'unary' ||
+        expr.kind === 'binary' ||
+        expr.kind === 'tuple'
+      ) {
+        const val = evalDesignExpr(expr, designName, designs, cache, active, ctx);
         resolved.set(field, val ? evalValueToExpr(val, expr.span) : expr);
       } else {
         resolved.set(field, expr);
@@ -348,7 +367,7 @@ const resolveFieldsInDesigns = (
   }
 };
 
-const verifyChecks = (
+export const verifyChecks = (
   out: ReadonlyMap<string, ReadonlyMap<string, AshfoxExpr>>,
   checksByDesign: readonly {
     readonly designName: string;
@@ -357,10 +376,11 @@ const verifyChecks = (
   cache: Map<string, EvalValue | null>,
   active: Set<string>,
   onFailure?: DesignCheckFailure,
+  ctx?: DesignEvalContext,
 ): void => {
   for (const { designName, checks } of checksByDesign) {
     for (const check of checks) {
-      const res = evalDesignExpr(check.expr, designName, out, cache, active);
+      const res = evalDesignExpr(check.expr, designName, out, cache, active, ctx);
       if (res?.kind !== 'bool' || res.value) continue;
       if (onFailure) onFailure(designName, check.name, check.span);
       throw new Error(`asset.design-check: Design check "${designName}.${check.name}" failed.`);
@@ -415,16 +435,20 @@ export const lowerDesignValue = (expr: AshfoxExpr, depth = 0): unknown => {
   }
 };
 
-/** Extracts exported `design` blocks from an `ashfox 1` module AST and validates `check` constraints. */
-export const extractExportedDesigns = (
+/** Extracts exported `design` AST fields and `check` constraints from an `ashfox 1` module AST. */
+export const extractExportedDesignData = (
   statements: readonly AshfoxStatement[],
   onFailure?: DesignCheckFailure,
-): ExportedDesignMap => {
+): {
+  readonly designs: ExportedDesignMap;
+  readonly checks: Readonly<Record<string, readonly DesignCheck[]>>;
+} => {
   const out = new Map<string, ReadonlyMap<string, AshfoxExpr>>();
   const checksByDesign: Array<{
     readonly designName: string;
     readonly checks: readonly DesignCheck[];
   }> = [];
+  const checksRecord: Record<string, readonly DesignCheck[]> = {};
   for (const stmt of statements) {
     if (
       stmt.kind !== 'export' ||
@@ -435,11 +459,14 @@ export const extractExportedDesigns = (
     }
     const { fields, checks } = collectDesignBlock(stmt.declaration);
     out.set(stmt.declaration.name, fields);
-    if (checks.length > 0) checksByDesign.push({ designName: stmt.declaration.name, checks });
+    if (checks.length > 0) {
+      checksByDesign.push({ designName: stmt.declaration.name, checks });
+      checksRecord[stmt.declaration.name] = checks;
+    }
   }
   const cache = new Map<string, EvalValue | null>();
   const active = new Set<string>();
   verifyChecks(out, checksByDesign, cache, active, onFailure);
   resolveFieldsInDesigns(out, cache, active);
-  return freeze(out);
+  return { designs: freeze(out), checks: checksRecord };
 };

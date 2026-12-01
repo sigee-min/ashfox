@@ -146,8 +146,7 @@ const evaluateCueLinks = (
     }
   }
   const diagnostics = validateWorkspaceCueLinks({
-    isMultiAssetWorkspace:
-      config.name !== 'standalone' && (entriesCount > 1 || Boolean(config.strictCues)),
+    isMultiAssetWorkspace: entriesCount > 1 || Boolean(config.strictCues),
     strict: config.strictCues,
     sounds,
     vfx,

@@ -53,6 +53,7 @@ export interface SoundSourceUnit {
   readonly hookAliases?: readonly string[];
   readonly params: Readonly<Record<string, ParamEntry>>;
   readonly designs?: Readonly<Record<string, Readonly<Record<string, ParamEntry>>>>;
+  readonly pendingDesigns?: readonly PendingSoundDesign[];
   readonly outputs: readonly SoundOutputRaw[];
   readonly previews: readonly SoundPreviewRaw[];
   readonly voices: readonly SoundNamedDecl[];
@@ -396,10 +397,11 @@ export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSour
     cursor.offset = offset;
     return cursor.fail(msg);
   });
-  const { pendingDesigns: _, ...unitDraft } = draft;
+  const { pendingDesigns, ...unitDraft } = draft;
   return {
     ...unitDraft,
     ...(Object.keys(draft.designs).length > 0 ? { designs: draft.designs } : {}),
+    ...(pendingDesigns.length > 0 ? { pendingDesigns } : {}),
     hookAliases: [...draft.hookAliases],
     id,
     report: (e: unknown) => cursor.report(e),

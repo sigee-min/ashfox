@@ -9,6 +9,7 @@ const makeWorkspace = (
   strictCues: boolean | undefined,
   modelExtra: string,
   includeSoundVfx = true,
+  workspaceName?: string,
 ) => {
   const entries = [
     { name: 'fighter', path: 'models/fighter.ashfox' },
@@ -22,7 +23,7 @@ const makeWorkspace = (
   const cfg = JSON.stringify({
     format: 'ashfox-workspace',
     version: 2,
-    name: includeSoundVfx ? 'cue_linker_test' : 'single_model_test',
+    name: workspaceName ?? (includeSoundVfx ? 'cue_linker_test' : 'single_model_test'),
     packages: [
       {
         name: 'app',
@@ -169,5 +170,31 @@ assert.match(directDiags[0]!.message, /Did you mean "weapon_tip"\?/);
 assert.equal(directDiags[1]!.severity, 'warning');
 assert.equal(directDiags[1]!.code, 'workspace.cue.missing_sound');
 assert.match(directDiags[1]!.message, /Did you mean "sword_hit"\?/);
+
+// 7. Explicit workspace named "standalone" with strictCues: true or multiple assets still validates cues.
+const namedStandaloneStrict = makeWorkspace(
+  true,
+  'cue 0.1s sound "missing_sfx" at weapon_tip;',
+  false,
+  'standalone',
+);
+assert.equal(namedStandaloneStrict.ok, false);
+if (!namedStandaloneStrict.ok) {
+  assert.ok(
+    namedStandaloneStrict.diagnostics.some((d) => d.code === 'workspace.cue.missing_sound'),
+  );
+}
+const namedStandaloneMulti = makeWorkspace(
+  undefined,
+  'cue 0.1s sound "slash_swng" at weapon_tip;',
+  true,
+  'standalone',
+);
+assert.equal(namedStandaloneMulti.ok, true);
+if (namedStandaloneMulti.ok) {
+  assert.ok(namedStandaloneMulti.warnings?.some((w) => w.code === 'workspace.cue.missing_sound'));
+}
+
+console.log('cue linker unit ok');
 
 console.log('cue linker unit ok');

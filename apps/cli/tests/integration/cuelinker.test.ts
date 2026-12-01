@@ -217,6 +217,26 @@ try {
   );
   assert.equal(direct.length, 1);
   assert.match(direct[0]!.message, /Did you mean "slash_swing"\?/);
+
+  // 6. Explicit workspace named "standalone" with strictCues: true must still reject missing cues.
+  assert.throws(
+    () =>
+      verifyWorkspaceCueLinks(
+        { ...ws, name: 'standalone', strictCues: true },
+        1,
+        [],
+        [],
+        [
+          {
+            modelId: 'hero',
+            filePath: 'assets/models/hero.ashfox',
+            anchors: ['root', 'weapon_tip'],
+            cues: [{ clip: 'slash', kind: 'sound', name: 'slash_swng', anchor: 'weapon_tip' }],
+          },
+        ],
+      ),
+    /missing sound "slash_swng"/i,
+  );
 } finally {
   fs.rmSync(temp, { recursive: true, force: true });
 }

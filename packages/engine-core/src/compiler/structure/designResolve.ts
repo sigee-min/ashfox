@@ -1,3 +1,5 @@
+import { lowerDesignValue } from '../../project/program/syntax/designExtract';
+import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/designResolve';
 import type {
   StructureOp,
   StructureParamValue,
@@ -11,9 +13,50 @@ type DesignMap = ReadonlyMap<
   Readonly<Record<string, Readonly<Record<string, StructureParamValue>>>>
 >;
 
+const lowerCrossStructureDesigns = (
+  units: ReadonlyMap<string, StructureSourceUnit>,
+  relative: (owner: string, spec: string) => string,
+  usedImports: Map<string, Set<string>>,
+): Map<string, Readonly<Record<string, Readonly<Record<string, StructureParamValue>>>>> => {
+  const resolvedAst = resolveCrossModuleDesignGraph(
+    units,
+    relative,
+    (owner, alias) => {
+      const set = usedImports.get(owner) ?? new Set<string>();
+      set.add(alias);
+      usedImports.set(owner, set);
+    },
+    (filePath, designName, checkName) =>
+      failEval(filePath, 'structure.syntax', `passing design check "${designName}.${checkName}"`),
+  );
+  const lowered = new Map<
+    string,
+    Readonly<Record<string, Readonly<Record<string, StructureParamValue>>>>
+  >();
+  for (const [unitPath, designs] of resolvedAst) {
+    const outDesigns: Record<string, Readonly<Record<string, StructureParamValue>>> = {};
+    for (const [designName, fields] of Object.entries(designs)) {
+      const rec: Record<string, StructureParamValue> = {};
+      for (const [field, expr] of Object.entries(fields)) {
+        const val = lowerDesignValue(expr);
+        if (typeof val === 'number' || typeof val === 'boolean' || typeof val === 'string') {
+          rec[field] = val;
+        }
+      }
+      outDesigns[designName] = rec;
+    }
+    lowered.set(unitPath, outDesigns);
+  }
+  return lowered;
+};
+
 const buildUnitDesigns = (
   ownerPath: string,
   units: ReadonlyMap<string, StructureSourceUnit>,
+  loweredDesigns: ReadonlyMap<
+    string,
+    Readonly<Record<string, Readonly<Record<string, StructureParamValue>>>>
+  >,
   relative: (owner: string, spec: string) => string,
 ): DesignMap => {
   const map = new Map<
@@ -23,7 +66,8 @@ const buildUnitDesigns = (
   const owner = units.get(ownerPath);
   if (!owner) return map;
   for (const imp of owner.imports) {
-    const designs = units.get(relative(ownerPath, imp.path))?.designs;
+    const targetPath = relative(ownerPath, imp.path);
+    const designs = loweredDesigns.get(targetPath) ?? units.get(targetPath)?.designs;
     if (designs) map.set(imp.alias, designs);
   }
   return map;
@@ -82,9 +126,10 @@ export const resolveStructureUnitDesigns = (
   relative: (owner: string, spec: string) => string,
   usedImports: Map<string, Set<string>>,
 ): ReadonlyMap<string, StructureSourceUnit> => {
+  const loweredDesigns = lowerCrossStructureDesigns(units, relative, usedImports);
   const next = new Map<string, StructureSourceUnit>();
   for (const [filePath, unit] of units) {
-    const designs = buildUnitDesigns(filePath, units, relative);
+    const designs = buildUnitDesigns(filePath, units, loweredDesigns, relative);
     if (designs.size === 0) {
       validateResolvedOps(unit.ops, filePath);
       for (const prefab of unit.prefabs) validateResolvedOps(prefab.ops, filePath);

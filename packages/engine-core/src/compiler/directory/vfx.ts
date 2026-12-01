@@ -1,5 +1,6 @@
 import type { DirectoryFile } from '../../project/directory/contract';
 import type { AshfoxExpr } from '../../project/program/syntax/blockAst';
+import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/designResolve';
 import { isVirtualLibrarySpecifier, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { VfxInputError, type VfxSourceUnit } from '../../project/vfx/contract';
 import { asName, type VfxParamEnv } from '../../project/vfx/expr';
@@ -101,13 +102,19 @@ const populateUnitOwnerPalettes = (
   idx.palettesByOwner.set(unitPath, out);
 };
 
+interface CollectedVfxEntry {
+  readonly path: string;
+  readonly aliasPrefix?: string;
+}
+
 const collectModules = (
   entryPath: string,
   files: ReadonlyMap<string, DirectoryFile>,
   paths: Set<string>,
-  idx: VfxModuleIndex,
   seen: Set<string>,
   unitsByPath: Map<string, VfxSourceUnit>,
+  preOrder: CollectedVfxEntry[],
+  postOrder: CollectedVfxEntry[],
   aliasPrefix?: string,
 ): void => {
   if (seen.has(entryPath)) return;
@@ -125,22 +132,47 @@ const collectModules = (
   }
   const unit = parseVfxSource(file.source, entryPath);
   unitsByPath.set(entryPath, unit);
-  indexUnitExports(unit, idx, aliasPrefix, entryPath);
+  preOrder.push({ path: entryPath, aliasPrefix });
   for (const imp of unit.imports) {
     collectModules(
       resolveImportPath(entryPath, imp.path),
       files,
       paths,
-      idx,
       seen,
       unitsByPath,
+      preOrder,
+      postOrder,
       imp.alias,
     );
   }
-  const ownerDesignEnv = unitDesignEnv(unit, entryPath, unitsByPath);
-  idx.designEnvsByOwner.set(entryPath, ownerDesignEnv);
-  resolveVfxDeferredPalettes(unit, entryPath, idx, aliasPrefix, ownerDesignEnv);
-  populateUnitOwnerPalettes(unit, entryPath, unitsByPath, idx);
+  postOrder.push({ path: entryPath, aliasPrefix });
+};
+
+const resolveVfxGraphDesigns = (unitsByPath: Map<string, VfxSourceUnit>): void => {
+  const inputs = new Map(
+    [...unitsByPath].map(([p, u]) => [
+      p,
+      { imports: u.imports, rawDesigns: u.designs, designChecks: u.designChecks },
+    ]),
+  );
+  const resolved = resolveCrossModuleDesignGraph(
+    inputs,
+    resolveImportPath,
+    undefined,
+    (file, design, check) => {
+      throw new VfxInputError({
+        code: 'vfx.syntax',
+        file,
+        pointer: design,
+        expected: `passing design check "${design}.${check}"`,
+        actual: 'failed',
+      });
+    },
+  );
+  for (const [unitPath, unit] of unitsByPath) {
+    const designs = resolved.get(unitPath);
+    if (designs && Object.keys(designs).length > 0) unitsByPath.set(unitPath, { ...unit, designs });
+  }
 };
 
 const createModuleIndex = (
@@ -165,23 +197,33 @@ const createModuleIndex = (
     recipes: new Map(),
   };
   const unitsByPath = new Map<string, VfxSourceUnit>([[entryPath, unit]]);
-  indexUnitExports(unit, idx, undefined, entryPath);
+  const preOrder: CollectedVfxEntry[] = [{ path: entryPath }];
+  const postOrder: CollectedVfxEntry[] = [];
   const seen = new Set<string>([entryPath]);
   for (const imp of unit.imports) {
     collectModules(
       resolveImportPath(entryPath, imp.path),
       files,
       paths,
-      idx,
       seen,
       unitsByPath,
+      preOrder,
+      postOrder,
       imp.alias,
     );
   }
-  const entryDesignEnv = unitDesignEnv(unit, entryPath, unitsByPath);
-  idx.designEnvsByOwner.set(entryPath, entryDesignEnv);
-  resolveVfxDeferredPalettes(unit, entryPath, idx, undefined, entryDesignEnv);
-  populateUnitOwnerPalettes(unit, entryPath, unitsByPath, idx);
+  postOrder.push({ path: entryPath });
+  resolveVfxGraphDesigns(unitsByPath);
+  for (const { path, aliasPrefix } of preOrder) {
+    indexUnitExports(unitsByPath.get(path)!, idx, aliasPrefix, path);
+  }
+  for (const { path, aliasPrefix } of postOrder) {
+    const resolvedUnit = unitsByPath.get(path)!;
+    const ownerDesignEnv = unitDesignEnv(resolvedUnit, path, unitsByPath);
+    idx.designEnvsByOwner.set(path, ownerDesignEnv);
+    resolveVfxDeferredPalettes(resolvedUnit, path, idx, aliasPrefix, ownerDesignEnv);
+    populateUnitOwnerPalettes(resolvedUnit, path, unitsByPath, idx);
+  }
   return idx;
 };
 

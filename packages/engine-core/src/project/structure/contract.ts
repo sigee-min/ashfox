@@ -1,3 +1,5 @@
+import type { AshfoxExpr } from '../program/syntax/blockAst';
+import type { DesignCheck } from '../program/syntax/designExtract';
 import type { ProgramToken } from '../program/syntax/lex';
 import type { RawDeclaredOutput, RawDeclaredPreview } from '../directory/declarations';
 import type { InteriorRoomOp } from './interiorDef';
@@ -282,6 +284,8 @@ export interface StructureSourceUnit {
   readonly previews: readonly RawDeclaredPreview[];
   readonly params: Readonly<Record<string, StructureParamValue>>;
   readonly designs?: Readonly<Record<string, Readonly<Record<string, StructureParamValue>>>>;
+  readonly rawDesigns?: Readonly<Record<string, Readonly<Record<string, AshfoxExpr>>>>;
+  readonly designChecks?: Readonly<Record<string, readonly DesignCheck[]>>;
   readonly density: StructureDensity;
   readonly seed: number;
   readonly size: IntVec3 | null;
