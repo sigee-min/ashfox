@@ -10,6 +10,7 @@ import type { AuditObb, AuditSceneGeometry } from './geometry';
 import {
   buildChannelLookup,
   collectClipSampleTimes,
+  inverseObbOriginDelta,
   inversePoseDelta,
   poseBonesAt,
   rotateVec,
@@ -217,7 +218,11 @@ const checkHandleAndHandAlignment = (
   if (handleHit.dist > 0.35) {
     const worldToward = deltaTowardObb(socketPos, handleHit.obb);
     const ownerPose = restWorld.get(handleHit.obb.parentId ?? bone.id);
-    const delta = inversePoseDelta([-worldToward[0], -worldToward[1], -worldToward[2]], ownerPose);
+    const delta = inverseObbOriginDelta(
+      [-worldToward[0], -worldToward[1], -worldToward[2]],
+      handleHit.obb,
+      ownerPose,
+    );
     return {
       message: `${bone.id}: grip origin is ${handleHit.dist.toFixed(2)}u from handle solid (max 0.35u).`,
       suggestedFix: {
@@ -267,8 +272,9 @@ const worstPoseClearanceViolation = (
       const depth = obbPenetrationDepth(pw, b);
       if (depth > maxAllowed) {
         const worldDelta = weaponSeparationDelta(pw, b, depth);
-        const delta = inversePoseDelta(
+        const delta = inverseObbOriginDelta(
           worldDelta,
+          w,
           w.parentId ? posedWorld.get(w.parentId) : undefined,
         );
         return {

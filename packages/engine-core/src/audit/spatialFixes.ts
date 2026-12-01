@@ -1,7 +1,7 @@
 import { closestPointOnObb, pointDistanceToObb } from './anatomy';
 import { round2, type AuditSuggestedFix } from './contract';
 import type { AuditObb, AuditSceneGeometry } from './geometry';
-import { inversePoseDelta, type PosedTransform } from './poseObb';
+import { inverseObbOriginDelta, type PosedTransform } from './poseObb';
 import { findEnclosingOpaqueSolid } from './silhouette';
 
 /**
@@ -35,8 +35,9 @@ export const buildFloatingSuggestedFix = (
   }
   const onMain = closestPointOnObb(fObb.center, nearest);
   const onFloat = closestPointOnObb(onMain, fObb);
-  const delta = inversePoseDelta(
+  const delta = inverseObbOriginDelta(
     [onMain[0] - onFloat[0], onMain[1] - onFloat[1], onMain[2] - onFloat[2]],
+    fObb,
     fObb.parentId ? restWorld.get(fObb.parentId) : undefined,
   );
   return {
@@ -67,8 +68,9 @@ export const buildBuriedSuggestedFix = (
     };
   }
   const dy = outer.aabbMax[1] - inner.aabbMin[1] + 0.1;
-  const delta = inversePoseDelta(
+  const delta = inverseObbOriginDelta(
     [0, dy, 0],
+    inner,
     inner.parentId ? restWorld.get(inner.parentId) : undefined,
   );
   return {
@@ -84,7 +86,7 @@ const ownerGroundDelta = (
   worldDelta: readonly [number, number, number],
   restWorld: ReadonlyMap<string, PosedTransform>,
 ): readonly [number, number, number] =>
-  inversePoseDelta(worldDelta, obb.parentId ? restWorld.get(obb.parentId) : undefined);
+  inverseObbOriginDelta(worldDelta, obb, obb.parentId ? restWorld.get(obb.parentId) : undefined);
 
 const collectGroundDeltas = (
   obbs: readonly AuditObb[],

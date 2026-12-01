@@ -35,19 +35,41 @@ export const rotateVec = (q: Quat, v: Vec3): Vec3 => {
 
 const round2Clean = (v: number): number => Math.round(v * 100) / 100 || 0;
 
+const unscaleAxis = (v: number, s: number): number => (Math.abs(s) > 1e-6 ? v / s : v);
+
+const inversePoseRaw = (worldDelta: Vec3, pose: PosedTransform | undefined): Vec3 => {
+  if (!pose) return worldDelta;
+  const unrot = rotateVec(conjugateQuat(pose.quat), worldDelta);
+  return [
+    unscaleAxis(unrot[0], pose.scale[0]),
+    unscaleAxis(unrot[1], pose.scale[1]),
+    unscaleAxis(unrot[2], pose.scale[2]),
+  ];
+};
+
+const roundVec2 = (v: Vec3): readonly [number, number, number] => [
+  round2Clean(v[0]),
+  round2Clean(v[1]),
+  round2Clean(v[2]),
+];
+
 /** Convert a world-space delta vector into a posed joint's local space (inverse rotation and scale). */
 export const inversePoseDelta = (
   worldDelta: Vec3,
   pose: PosedTransform | undefined,
+): readonly [number, number, number] => roundVec2(inversePoseRaw(worldDelta, pose));
+
+/** Convert a world-space delta vector into a primitive's authored local `origin` space (joint + primitive rotation). */
+export const inverseObbOriginDelta = (
+  worldDelta: Vec3,
+  obb: AuditObb,
+  parentPose: PosedTransform | undefined,
 ): readonly [number, number, number] => {
-  if (!pose) {
-    return [round2Clean(worldDelta[0]), round2Clean(worldDelta[1]), round2Clean(worldDelta[2])];
+  const inParent = inversePoseRaw(worldDelta, parentPose);
+  if (!obb.primRotation || obb.primRotation.every((d) => Math.abs(d) <= 1e-6)) {
+    return roundVec2(inParent);
   }
-  const unrot = rotateVec(conjugateQuat(pose.quat), worldDelta);
-  const sx = Math.abs(pose.scale[0]) > 1e-6 ? unrot[0] / pose.scale[0] : unrot[0];
-  const sy = Math.abs(pose.scale[1]) > 1e-6 ? unrot[1] / pose.scale[1] : unrot[1];
-  const sz = Math.abs(pose.scale[2]) > 1e-6 ? unrot[2] / pose.scale[2] : unrot[2];
-  return [round2Clean(sx), round2Clean(sy), round2Clean(sz)];
+  return roundVec2(rotateVec(conjugateQuat(quatFromEulerXyzDeg(obb.primRotation)), inParent));
 };
 
 const sampleComposedVec = (ch: TransformChannel | undefined, t: number, restValue: Vec3): Vec3 => {

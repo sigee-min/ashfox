@@ -43,6 +43,7 @@ export interface AuditObb {
   readonly isPlane: boolean;
   readonly solidPlane: boolean;
   readonly opaque: boolean;
+  readonly primRotation?: Vec3;
   readonly isExpression?: boolean;
   readonly expressionPlacement?: ExpressionPlacement;
 }
@@ -237,19 +238,22 @@ export const customPrimObb = (
   const opaque =
     node.kind === 'taper' &&
     CUBE_FACE_DIRECTIONS.every((dir) => isOpaqueFace(node.faces[dir], opacityCache));
-  return buildObbFromBasisPoints(
-    node.id,
-    node.parentId,
-    mapPt([from[0], from[1], from[2]]),
-    mapPt([to[0], from[1], from[2]]),
-    mapPt([from[0], to[1], from[2]]),
-    mapPt([from[0], from[1], to[2]]),
-    angled || chain.some((entry) => hasAngledRotation(entry.transform.rotation)),
-    false,
-    false,
-    opaque,
-    node.kind,
-  );
+  return {
+    ...buildObbFromBasisPoints(
+      node.id,
+      node.parentId,
+      mapPt([from[0], from[1], from[2]]),
+      mapPt([to[0], from[1], from[2]]),
+      mapPt([from[0], to[1], from[2]]),
+      mapPt([from[0], from[1], to[2]]),
+      angled || chain.some((entry) => hasAngledRotation(entry.transform.rotation)),
+      false,
+      false,
+      opaque,
+      node.kind,
+    ),
+    primRotation: node.transform.rotation,
+  };
 };
 
 const solidFaceDims = (

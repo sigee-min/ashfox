@@ -4,7 +4,12 @@ import type { Vec3 } from '../model/identity';
 import { ramp, round2, type AuditSuggestedFix } from './contract';
 import { isRewardedAngledPart } from './craftFloor';
 import type { AuditObb, AuditSceneGeometry } from './geometry';
-import { inversePoseDelta, poseBonesAt, type PosedTransform } from './poseObb';
+import {
+  inverseObbOriginDelta,
+  inversePoseDelta,
+  poseBonesAt,
+  type PosedTransform,
+} from './poseObb';
 
 export interface AuditAnatomyReport {
   readonly structuralObbs: readonly AuditObb[];
@@ -175,8 +180,9 @@ const buildOverlapSuggestedFix = (
 ): AuditSuggestedFix => {
   const small = a.volume <= b.volume ? a : b;
   const large = a.volume <= b.volume ? b : a;
-  const delta = inversePoseDelta(
+  const delta = inverseObbOriginDelta(
     aabbSeparationDelta(small, large),
+    small,
     small.parentId ? restWorld.get(small.parentId) : undefined,
   );
   const kind = zFightOnly ? 'coplanar Z-fighting' : 'severe cube overlap';

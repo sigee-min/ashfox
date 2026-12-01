@@ -14,6 +14,7 @@ import type { AuditObb, AuditSceneGeometry } from './geometry';
 import {
   buildChannelLookup,
   collectClipSampleTimes,
+  inverseObbOriginDelta,
   inversePoseDelta,
   poseBonesAt,
   rotateVec,
@@ -299,8 +300,9 @@ const checkDoorPoseClearance = (
       const depth = obbPenetrationDepth(pd, c);
       if (depth > MAX_DOOR_CLIP_DEPTH) {
         const worldDelta = doorClipDelta(pd, c, depth);
-        const delta = inversePoseDelta(
+        const delta = inverseObbOriginDelta(
           worldDelta,
+          d,
           d.parentId ? posedWorld.get(d.parentId) : undefined,
         );
         return {
