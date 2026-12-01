@@ -1,8 +1,10 @@
 import { compareText } from '@ashfox/internal-contracts';
+import type { CompiledModel } from '../model/compiled';
 import type { Vec3 } from '../model/identity';
 import { ramp, round2, type AuditSuggestedFix } from './contract';
 import { isRewardedAngledPart } from './craftFloor';
 import type { AuditObb, AuditSceneGeometry } from './geometry';
+import { inversePoseDelta, poseBonesAt, type PosedTransform } from './poseObb';
 
 export interface AuditAnatomyReport {
   readonly structuralObbs: readonly AuditObb[];
@@ -169,10 +171,14 @@ const buildOverlapSuggestedFix = (
   a: AuditObb,
   b: AuditObb,
   zFightOnly: boolean,
+  restWorld: ReadonlyMap<string, PosedTransform>,
 ): AuditSuggestedFix => {
   const small = a.volume <= b.volume ? a : b;
   const large = a.volume <= b.volume ? b : a;
-  const delta = aabbSeparationDelta(small, large);
+  const delta = inversePoseDelta(
+    aabbSeparationDelta(small, large),
+    small.parentId ? restWorld.get(small.parentId) : undefined,
+  );
   const kind = zFightOnly ? 'coplanar Z-fighting' : 'severe cube overlap';
   return {
     target: small.nodeId,
@@ -188,23 +194,29 @@ interface OverlapAcc {
   firstFix?: AuditSuggestedFix;
 }
 
-const recordOverlapPair = (a: AuditObb, b: AuditObb, acc: OverlapAcc): void => {
+const recordOverlapPair = (
+  a: AuditObb,
+  b: AuditObb,
+  acc: OverlapAcc,
+  restWorld: ReadonlyMap<string, PosedTransform>,
+): void => {
   const pair = overlapKind(a, b);
   if (pair.severe) acc.severeCount += 1;
   if (pair.zFight) acc.zFightCount += 1;
   if (!acc.firstFix && (pair.severe || pair.zFight)) {
-    acc.firstFix = buildOverlapSuggestedFix(a, b, !pair.severe);
+    acc.firstFix = buildOverlapSuggestedFix(a, b, !pair.severe, restWorld);
   }
 };
 
 const computeOverlapSummary = (
   structural: readonly AuditObb[],
+  restWorld: ReadonlyMap<string, PosedTransform>,
 ): { readonly penalty: number; readonly suggestedFix?: AuditSuggestedFix } => {
   const cubes = structural.filter((o) => !o.isPlane && o.opaque);
   const acc: OverlapAcc = { severeCount: 0, zFightCount: 0 };
   for (let i = 0; i < cubes.length; i += 1) {
     for (let j = i + 1; j < cubes.length; j += 1) {
-      recordOverlapPair(cubes[i]!, cubes[j]!, acc);
+      recordOverlapPair(cubes[i]!, cubes[j]!, acc, restWorld);
     }
   }
   const intersectPenalty = ramp(acc.severeCount, 0, 2.5) * 0.65;
@@ -215,13 +227,17 @@ const computeOverlapSummary = (
   };
 };
 
-export const analyzeAnatomy = (scene: AuditSceneGeometry): AuditAnatomyReport => {
+export const analyzeAnatomy = (
+  scene: AuditSceneGeometry,
+  model?: CompiledModel,
+): AuditAnatomyReport => {
   const totalVol = scene.obbs.reduce((s, o) => s + (o.isPlane ? 0 : o.volume), 0);
   const structural = scene.obbs.filter((o) => !isMicroSpeck(o, totalVol));
   const used = structural.length > 0 ? structural : scene.obbs;
   const microSpeckCount = Math.max(0, scene.obbs.length - structural.length);
   const solidPlaneCount = used.filter((o) => o.solidPlane).length;
-  const overlap = computeOverlapSummary(used);
+  const restWorld = model ? poseBonesAt(model.scene.nodes, new Map(), 0) : new Map();
+  const overlap = computeOverlapSummary(used, restWorld);
   return {
     structuralObbs: used,
     microSpeckCount,
@@ -334,6 +350,7 @@ const buildOverhangFix = (
   plane: AuditObb,
   solids: readonly AuditObb[],
   margin: number,
+  restWorld: ReadonlyMap<string, PosedTransform>,
 ): AuditSuggestedFix | null => {
   if (solids.length === 0) {
     return {
@@ -349,11 +366,10 @@ const buildOverhangFix = (
       : worstOverhangSample(planeMidCorners(plane), solids, margin);
   if (!hit) return null;
   const near = closestPointOnObb(hit.pt, hit.solid);
-  const delta: readonly [number, number, number] = [
-    round2(near[0] - hit.pt[0]),
-    round2(near[1] - hit.pt[1]),
-    round2(near[2] - hit.pt[2]),
-  ];
+  const delta = inversePoseDelta(
+    [near[0] - hit.pt[0], near[1] - hit.pt[1], near[2] - hit.pt[2]],
+    plane.parentId ? restWorld.get(plane.parentId) : undefined,
+  );
   const field = plane.expressionPlacement === 'corner_wrap' ? 'position' : 'origin';
   return {
     target: plane.nodeId,
@@ -367,6 +383,7 @@ const buildOverhangFix = (
 export const findOverhangingExpressionDetails = (
   scene: AuditSceneGeometry,
   margin = 0.5,
+  restWorld: ReadonlyMap<string, PosedTransform> = new Map(),
 ): readonly OverhangingExpressionDetail[] => {
   const exprObbs = scene.obbs.filter((o) => o.isExpression === true);
   if (exprObbs.length === 0) return [];
@@ -375,7 +392,7 @@ export const findOverhangingExpressionDetails = (
   for (const expr of exprObbs) {
     if (details.has(expr.nodeId)) continue;
     const owned = boneOwnedSolids(expr.parentId, solids, scene.boneParents);
-    const suggestedFix = buildOverhangFix(expr, owned, margin);
+    const suggestedFix = buildOverhangFix(expr, owned, margin, restWorld);
     if (suggestedFix) details.set(expr.nodeId, { nodeId: expr.nodeId, suggestedFix });
   }
   return [...details.values()].sort((a, b) => compareText(a.nodeId, b.nodeId));

@@ -447,4 +447,43 @@ const rotFloatAfter = auditFloatCase(
 );
 assert.equal(rotFloatAfter.passed, true, JSON.stringify(rotFloatAfter));
 
+// Rotated joint overlap suggestedFix transforms world separation delta into authored coordinates
+const buildRotatedOverlap = (sx: number, sy: number, sz: number): string =>
+  buildRotatedFloat(sx, sy, sz)
+    .replace('rotation = (0deg, 0deg, 90deg);', 'rotation = (0deg, 180deg, 0deg);')
+    .replace('pivot = (0u, 4u, 0u);', 'pivot = (0u, 0u, 0u);')
+    .replace('profile = prop;', 'profile = block;')
+    .replace('texture t {', 'texture t { density = 2; tone painterly; grain soft { seed = 707; }')
+    .replaceAll(
+      'fill = tone; pattern border { paint = trim; width = 1px; edges = all; }',
+      'fill = tone; grain = brushed; pattern gradient { from = trim; to = tone; axis = y; space = model; soft = 0.25; } pattern ao { strength = 0.25; radius = 0.5u; }',
+    )
+    .replace('size = (4u, 4u, 4u);', 'size = (8u, 8u, 8u);')
+    .replace('origin = (-2u, 0u, -2u);', 'origin = (-4u, 0u, -4u);')
+    .replace('size = (2u, 2u, 2u);', 'size = (4u, 4u, 4u);')
+    .replace('cube floating_bit', 'cube small_box');
+const evalOverlap = (src: string) => {
+  const res = compileDirectoryWorkspace(
+    workspaceConfig('main', 'main.ashfox'),
+    [{ path: 'assets/models/main.ashfox', source: src }],
+    rotFloatLibs,
+  );
+  assert.equal(res.ok, true, res.ok ? '' : JSON.stringify(res.diagnostics));
+  const prod = res.products[0];
+  assert.equal(prod?.kind, 'model');
+  return evaluateAssetQuality({ model: prod.model, telemetry: prod.telemetry });
+};
+const ovBefore = evalOverlap(buildRotatedOverlap(2.5, 1, -2));
+const ovDed = ovBefore.topDeductions.find((d) => d.metricId === 'form.silhouette');
+const ovDelta = ovDed?.suggestedFix?.delta;
+assert.ok(
+  ovDelta && ovDelta[0] > 1.0 && Math.abs(ovDelta[1]) < 0.05,
+  JSON.stringify(ovBefore.topDeductions),
+);
+const ovAfter = evalOverlap(buildRotatedOverlap(2.5 + ovDelta[0], 1 + ovDelta[1], -2 + ovDelta[2]));
+assert.equal(
+  ovAfter.topDeductions.find((d) => d.metricId === 'form.silhouette')?.suggestedFix,
+  undefined,
+);
+
 console.log('adversarial audit gates and deterministic scoring passed');

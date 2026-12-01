@@ -258,11 +258,13 @@ assert.match(csRuntime, /public event Action<AshfoxAssetUpdateEvent> OnAssetUpda
 const csEnableHr = bodyOf(csRuntime, 'public void EnableHotReload(');
 assert.match(csEnableHr, /DisableHotReload\(\);/);
 assert.match(csEnableHr, /StartSseStream\(\);/);
+assert.match(csEnableHr, /RequestLatestEvent\(\);/);
 const csDisableHr = bodyOf(csRuntime, 'public void DisableHotReload(');
 assert.match(csDisableHr, /_sseRequest\.Abort\(\); _sseRequest\.Dispose\(\);/);
 assert.match(csDisableHr, /_latestRequest\.Abort\(\); _latestRequest\.Dispose\(\);/);
 const csDispose = bodyOf(csRuntime, 'public void Dispose(');
 assert.match(csDispose, /DisableHotReload\(\);/);
+assert.match(csDispose, /Destroy\(actor\.gameObject\)/);
 assert.match(csDispose, /OnAssetUpdated = null;/);
 assert.match(
   bodyOf(csRuntime, 'private void Update('),
@@ -270,20 +272,25 @@ assert.match(
 );
 assert.match(
   bodyOf(csRuntime, 'public bool ProcessHotReloadPayload('),
-  /ev\.type != "asset_updated"/,
+  /ev\.kind == "ready".*RequestLatestEvent\(\)/,
 );
 
 assert.match(gdRuntime, /signal asset_updated\(event: Dictionary\)/);
 const gdEnableHr = bodyOf(gdRuntime, 'func enable_hot_reload(');
 assert.match(gdEnableHr, /disable_hot_reload\(\)/);
 assert.match(gdEnableHr, /_connect_sse\(\)/);
+assert.match(gdEnableHr, /_request_latest_event\(\)/);
 const gdDisableHr = bodyOf(gdRuntime, 'func disable_hot_reload(');
 assert.match(gdDisableHr, /request_completed\.disconnect\(_on_hot_reload_completed\)/);
 assert.match(gdDisableHr, /_hot_reload_http\.queue_free\(\)/);
 assert.match(gdDisableHr, /_sse_client\.close\(\)/);
-assert.match(bodyOf(gdRuntime, 'func dispose('), /disable_hot_reload\(\)/);
+const gdDispose = bodyOf(gdRuntime, 'func dispose(');
+assert.match(gdDispose, /disable_hot_reload\(\)/);
+assert.match(gdDispose, /actor\.queue_free\(\)/);
+assert.match(gdDispose, /node\.queue_free\(\)/);
 assert.match(bodyOf(gdRuntime, 'func update('), /_tick_hot_reload\(dt\)/);
 assert.match(
   bodyOf(gdRuntime, 'func _process_hot_reload_payload('),
   /asset_updated\.emit\(parsed\)/,
 );
+assert.match(bodyOf(gdRuntime, 'func _process_hot_reload_payload('), /_request_latest_event\(\)/);

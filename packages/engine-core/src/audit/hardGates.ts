@@ -234,8 +234,11 @@ const preGrainGate = (
   };
 };
 
-const expressionOverhangGate = (scene: AuditSceneGeometry): AuditGateResult => {
-  const details = findOverhangingExpressionDetails(scene, 0.5);
+const expressionOverhangGate = (
+  scene: AuditSceneGeometry,
+  restWorld: ReadonlyMap<string, PosedTransform>,
+): AuditGateResult => {
+  const details = findOverhangingExpressionDetails(scene, 0.5, restWorld);
   const firstFix = details[0]?.suggestedFix;
   return {
     id: 'no_overhanging_expression_slots',
@@ -398,7 +401,7 @@ const spatialGates = (
       fix: 'Remove or expose inner cubes completely hidden inside larger opaque cubes.',
       ...(buriedFix ? { suggestedFix: buriedFix } : {}),
     },
-    expressionOverhangGate(scene),
+    expressionOverhangGate(scene, restWorld),
   ];
 };
 
