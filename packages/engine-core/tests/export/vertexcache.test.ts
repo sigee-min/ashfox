@@ -5,10 +5,10 @@ import {
   remapVertexAttribute,
   tipsifyTriangles,
   vertexFetchRemap,
-} from '../../src/export/targets/gltf/vertexCache';
-import { quantizeWeightBytes } from '../../src/export/targets/gltf/vertexLayout';
-import { compileGltfPrimitive } from '../../src/export/targets/gltf/primitive';
-import { GltfBinaryWriter } from '../../src/export/targets/gltf/binary';
+} from '../../src/export/targets/gltf/mesh/vertexCache';
+import { quantizeWeightBytes } from '../../src/export/targets/gltf/mesh/vertexLayout';
+import { compileGltfPrimitive } from '../../src/export/targets/gltf/mesh/primitive';
+import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 
 /** Shared-vertex grid whose triangles are emitted in a cache-hostile scattered order. */
 const scatteredGrid = (size: number): { indices: number[]; vertexCount: number } => {

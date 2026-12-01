@@ -4,7 +4,7 @@ import { parseWorldSource } from '../../src/project/world';
 import { compileWorld, findWorldPath, rollZoneEncounter } from '../../src/compiler/world';
 import { compileNavGraph, encodeChunkNavBin } from '../../src/compiler/world/navGraph';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
-import { buildWorldGltfBundle } from '../../src/export/targets/gltf/worldGltf';
+import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { evaluateWorldAudit } from '../../src/audit/world';
 
 const sha256 = (data: Uint8Array | string): string =>

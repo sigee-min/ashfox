@@ -13,8 +13,8 @@ import {
 } from '../../src/animation/quat';
 import { bakeClip } from '../../src/animation/bake';
 import type { Quat, Vec3 } from '../../src/animation/contract';
-import { buildModelLod1Document } from '../../src/export/targets/gltf/modelLod';
-import { optimizeGltfAnimationSamples } from '../../src/export/targets/gltf/samples';
+import { buildModelLod1Document } from '../../src/export/targets/gltf/lod/modelLod';
+import { optimizeGltfAnimationSamples } from '../../src/export/targets/gltf/animation/samples';
 
 const workspaceConfig = JSON.stringify({
   format: 'ashfox-workspace',

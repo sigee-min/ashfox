@@ -1,0 +1,269 @@
+import {
+  WORLD_BIOME_IDS,
+  type WorldBiomeId,
+  type WorldProduct,
+} from '../../../../compiler/world/contract';
+import { clamp01 } from '../../../../compiler/world/noise';
+import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
+import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
+import { renderWorldCameraPng, type WorldCameraOptions } from './worldQaView';
+
+export { renderWorldCameraPng, type WorldCameraOptions };
+
+const MAP_BIOME_RGB: Readonly<Record<WorldBiomeId, readonly [number, number, number]>> = {
+  ocean_floor: [32, 74, 118],
+  beach_sand: [218, 198, 145],
+  temperate_grass: [88, 148, 66],
+  temperate_forest: [52, 108, 48],
+  alpine_rock: [108, 112, 120],
+  snow_peak: [242, 246, 252],
+  tundra: [136, 144, 118],
+  desert_sand: [216, 178, 112],
+  savanna: [172, 156, 82],
+  tropical_rainforest: [42, 112, 46],
+  volcanic_basalt: [56, 54, 60],
+  riverbed: [76, 94, 98],
+};
+
+const setPixel = (
+  rgba: Uint8Array,
+  w: number,
+  h: number,
+  px: number,
+  py: number,
+  r: number,
+  g: number,
+  b: number,
+): void => {
+  if (px < 0 || py < 0 || px >= w || py >= h) return;
+  const i = (py * w + px) * 4;
+  rgba[i] = Math.max(0, Math.min(255, Math.round(r)));
+  rgba[i + 1] = Math.max(0, Math.min(255, Math.round(g)));
+  rgba[i + 2] = Math.max(0, Math.min(255, Math.round(b)));
+  rgba[i + 3] = 255;
+};
+
+const drawDisc = (
+  rgba: Uint8Array,
+  w: number,
+  h: number,
+  cx: number,
+  cy: number,
+  rad: number,
+  rgb: readonly [number, number, number],
+): void => {
+  const r2 = rad * rad;
+  const lim = Math.ceil(rad);
+  for (let dy = -lim; dy <= lim; dy += 1) {
+    for (let dx = -lim; dx <= lim; dx += 1) {
+      if (dx * dx + dy * dy <= r2) setPixel(rgba, w, h, cx + dx, cy + dy, rgb[0], rgb[1], rgb[2]);
+    }
+  }
+};
+
+const drawRing = (
+  rgba: Uint8Array,
+  w: number,
+  h: number,
+  cx: number,
+  cy: number,
+  rad: number,
+  rgb: readonly [number, number, number],
+): void => {
+  const steps = Math.max(24, Math.ceil(rad * 6));
+  for (let i = 0; i < steps; i += 1) {
+    const a = (i / steps) * Math.PI * 2;
+    setPixel(
+      rgba,
+      w,
+      h,
+      Math.round(cx + Math.cos(a) * rad),
+      Math.round(cy + Math.sin(a) * rad),
+      rgb[0],
+      rgb[1],
+      rgb[2],
+    );
+  }
+};
+
+const drawLine = (
+  rgba: Uint8Array,
+  w: number,
+  h: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  rgb: readonly [number, number, number],
+  radius = 1,
+): void => {
+  const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0)));
+  for (let i = 0; i <= steps; i += 1) {
+    const t = i / steps;
+    drawDisc(
+      rgba,
+      w,
+      h,
+      Math.round(x0 + (x1 - x0) * t),
+      Math.round(y0 + (y1 - y0) * t),
+      radius,
+      rgb,
+    );
+  }
+};
+
+const drawPolyline = (
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  points: readonly (readonly [number, number, number])[],
+  toPx: (wx: number, wz: number) => [number, number],
+  rgb: readonly [number, number, number],
+  radius: number,
+): void => {
+  for (let i = 1; i < points.length; i += 1) {
+    const [x0, y0] = toPx(points[i - 1]![0], points[i - 1]![2]);
+    const [x1, y1] = toPx(points[i]![0], points[i]![2]);
+    drawLine(rgba, width, height, x0, y0, x1, y1, rgb, radius);
+  }
+};
+
+const computeSunDir = (product: WorldProduct): readonly [number, number, number] => {
+  const el = (product.source.atmosphere.sunElevationDeg * Math.PI) / 180;
+  const az = (product.source.atmosphere.sunAzimuthDeg * Math.PI) / 180;
+  const cosEl = Math.cos(el);
+  return [Math.sin(az) * cosEl, Math.sin(el), Math.cos(az) * cosEl];
+};
+
+const shadeTopDownPixel = (
+  product: WorldProduct,
+  wx: number,
+  wz: number,
+  sunDir: readonly [number, number, number],
+): readonly [number, number, number] => {
+  const hf = product.heightfield;
+  const half = hf.size * 0.5;
+  const gx = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wx + half) / hf.cellSize)));
+  const gz = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wz + half) / hf.cellSize)));
+  const idx = gz * hf.gridSize + gx;
+  const h = hf.heights[idx]!;
+  const nx = hf.normals[idx * 3]!;
+  const ny = hf.normals[idx * 3 + 1]!;
+  const nz = hf.normals[idx * 3 + 2]!;
+  const light = 0.48 + clamp01(nx * sunDir[0] + ny * sunDir[1] + nz * sunDir[2]) * 0.64;
+  if (hf.waterLevel[idx]! > h + 0.05) {
+    const depth = clamp01((hf.waterLevel[idx]! - h) / 18);
+    return [52 - depth * 32, 162 - depth * 96, 178 - depth * 64];
+  }
+  const biome = WORLD_BIOME_IDS[hf.biomes[idx]!] ?? 'temperate_grass';
+  const rgb = hf.roadMask[idx]! > 0.45 ? ([164, 152, 134] as const) : MAP_BIOME_RGB[biome];
+  const contour = Math.abs(h % 10) < 0.8 ? 0.88 : 1;
+  return [rgb[0] * light * contour, rgb[1] * light * contour, rgb[2] * light * contour];
+};
+
+const drawMapOverlays = (
+  product: WorldProduct,
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+): void => {
+  const hf = product.heightfield;
+  const span = Math.min(width, height);
+  const ox = (width - span) * 0.5;
+  const oy = (height - span) * 0.5;
+  const toPx = (wx: number, wz: number): [number, number] => [
+    Math.round(ox + ((wx + hf.size * 0.5) / hf.size) * (span - 1)),
+    Math.round(oy + ((wz + hf.size * 0.5) / hf.size) * (span - 1)),
+  ];
+  for (const r of product.rivers)
+    drawPolyline(rgba, width, height, r.points, toPx, [54, 152, 224], 1.2);
+  for (const road of product.roads) {
+    const col: readonly [number, number, number] =
+      road.kind === 'road' ? [228, 206, 160] : [196, 168, 120];
+    drawPolyline(rgba, width, height, road.points, toPx, col, road.kind === 'road' ? 1.5 : 1);
+  }
+  for (const inst of product.scatters) {
+    const [sx, sy] = toPx(inst.position[0], inst.position[2]);
+    drawDisc(rgba, width, height, sx, sy, 1.1, [24, 72, 28]);
+  }
+  for (const s of product.settlements) {
+    const [sx, sy] = toPx(s.at[0], s.at[1]);
+    drawRing(rgba, width, height, sx, sy, Math.max(4, (s.radius / hf.size) * span), [250, 210, 92]);
+    for (const p of s.placements) {
+      const [px, py] = toPx(p.position[0], p.position[2]);
+      drawDisc(rgba, width, height, px, py, 2.2, [232, 92, 68]);
+    }
+  }
+  for (const b of product.bridges) {
+    const [bx, by] = toPx(b.position[0], b.position[2]);
+    drawDisc(rgba, width, height, bx, by, 3, [255, 190, 56]);
+  }
+  for (const c of product.caves) {
+    const [cx, cy] = toPx(c.entrance[0], c.entrance[2]);
+    drawDisc(rgba, width, height, cx, cy, 3, [186, 86, 228]);
+  }
+  for (const p of product.pois) {
+    const [px, py] = toPx(p.position[0], p.position[2]);
+    drawDisc(rgba, width, height, px, py, 2.6, [255, 228, 84]);
+  }
+};
+
+/** Renders a top-down hypsometric biome + river + road + settlement + cave + bridge QA map PNG. */
+export const renderWorldTopMapPng = (
+  product: WorldProduct,
+  widthPx = 512,
+  heightPx = widthPx,
+  transparent = false,
+): Uint8Array => {
+  const w = Math.max(16, Math.round(widthPx));
+  const h = Math.max(16, Math.round(heightPx));
+  const hf = product.heightfield;
+  const sunDir = computeSunDir(product);
+  const span = Math.min(w, h);
+  const ox = (w - span) * 0.5;
+  const oy = (h - span) * 0.5;
+  const half = hf.size * 0.5;
+  const rgba = new Uint8Array(w * h * 4);
+  for (let py = 0; py < h; py += 1) {
+    const wz = ((py - oy) / (span - 1) - 0.5) * hf.size;
+    for (let px = 0; px < w; px += 1) {
+      const wx = ((px - ox) / (span - 1) - 0.5) * hf.size;
+      const inBounds = Math.abs(wx) <= half && Math.abs(wz) <= half;
+      if (!inBounds && transparent) continue;
+      const [r, g, b] = inBounds ? shadeTopDownPixel(product, wx, wz, sunDir) : [14, 18, 24];
+      setPixel(rgba, w, h, px, py, r, g, b);
+    }
+  }
+  drawMapOverlays(product, rgba, w, h);
+  return encodeCanonicalPng(createCanonicalTextureRaster(w, h, rgba));
+};
+
+/** Renders a 3D perspective voxel-column view with true 128x128 PBR atlas sampling. */
+export const renderWorldPerspectivePng = (
+  product: WorldProduct,
+  width = 640,
+  height = 400,
+  camera?: WorldCameraOptions,
+): Uint8Array => {
+  const hf = product.heightfield;
+  const lookY = hf.seaLevel + (hf.heightMax - hf.seaLevel) * 0.28;
+  const zoom = Math.max(0.1, camera?.zoom ?? 1);
+  const baseHoriz = Math.hypot(-hf.size * 0.44, hf.size * 0.46);
+  const defaultAz = Math.atan2(-hf.size * 0.44, hf.size * 0.46);
+  const az = camera?.azimuth !== undefined ? (camera.azimuth * Math.PI) / 180 : defaultAz;
+  const horizDist = baseHoriz / zoom;
+  const defaultCamY = Math.max(hf.heightMax * 0.72, hf.seaLevel + 82);
+  const camY =
+    camera?.elevation !== undefined
+      ? lookY +
+        horizDist * Math.tan((Math.max(-85, Math.min(85, camera.elevation)) * Math.PI) / 180)
+      : lookY + (defaultCamY - lookY) / zoom;
+  return renderWorldCameraPng(
+    product,
+    [Math.sin(az) * horizDist, camY, Math.cos(az) * horizDist],
+    [0, lookY, 0],
+    width,
+    height,
+    camera,
+  );
+};

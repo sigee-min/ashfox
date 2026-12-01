@@ -7,7 +7,7 @@ import {
 import { verifyExportBundleLineage } from '../../src/export/pipeline/bundle';
 import { canonicalTextureBytes } from '../../src/export/texture';
 import { BlobResolutionError, type BinaryExportFile } from '../../src/export/contract';
-import { validateResolvedTexture } from '../../src/export/targets/gltf/textures';
+import { validateResolvedTexture } from '../../src/export/targets/gltf/material/textures';
 import type { AssetProject } from '../../src/project/asset';
 import { exportProject } from './fixture';
 

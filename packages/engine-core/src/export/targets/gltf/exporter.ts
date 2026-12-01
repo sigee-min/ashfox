@@ -2,21 +2,25 @@ import type { AssetBuildIdentity } from '../../../project/asset';
 import type { ExportAdaptedDocument } from '../../adapter';
 import { type ExportBundle } from '../../contract';
 import { assertValidatedExportTargetDocument, validateExportTarget } from '../../pipeline/validate';
-import { compileGltfAnimations } from './animation';
+import { compileGltfAnimations } from './animation/animation';
 import { assembleGltfDocument, modelPathInfo } from './assemble';
-import { GltfBinaryWriter } from './binary';
+import { GltfBinaryWriter } from './mesh/binary';
 import type { CompiledGltf, GltfBuildOptions } from './build';
 import { createGltfBundle } from './bundle';
-import { bakeModelCrowdBat } from './crowdBat';
+import { bakeModelCrowdBat } from './animation/crowdBat';
 import { appendHooksToGltfDocument } from './hooksEmit';
-import { attachModelLods } from './lodEmit';
-import { compressGltfWithMeshopt } from './meshopt';
+import { attachModelLods } from './lod/lodEmit';
+import { compressGltfWithMeshopt } from './mesh/meshopt';
 import { compileGltfScene } from './scene';
-import { compileGltfTextures } from './textureCompile';
-import { orderedTextures, resolveGltfTextures, type GltfResolvedExportOptions } from './textures';
+import { compileGltfTextures } from './material/textureCompile';
+import {
+  orderedTextures,
+  resolveGltfTextures,
+  type GltfResolvedExportOptions,
+} from './material/textures';
 
 export type { CompiledGltf, GltfBuildOptions } from './build';
-export type { GltfResolvedExportOptions } from './textures';
+export type { GltfResolvedExportOptions } from './material/textures';
 
 const GLTF_UNIT_SCALE = 1 / 16;
 

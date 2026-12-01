@@ -12,7 +12,7 @@ import {
   parseWorldSource,
   type SdkManifestInput,
 } from '../../src';
-import { buildWorldGltfBundle } from '../../src/export/targets/gltf/worldGltf';
+import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 

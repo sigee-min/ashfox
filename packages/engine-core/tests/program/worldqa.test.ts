@@ -6,18 +6,21 @@ import path from 'node:path';
 import { parseWorldSource } from '../../src/project/world';
 import { compileWorld } from '../../src/compiler/world';
 import { compileExplicitBridges } from '../../src/compiler/world/poi';
-import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/worldGltf';
+import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldGltf';
 import {
   buildDeclaredCanopyGlb,
   buildDeclaredCanopyMesh,
-} from '../../src/export/targets/gltf/worldFeatures';
-import { buildGreedyVoxelRegionMesh } from '../../src/export/targets/gltf/worldMesh';
-import { emitWaterSurface, type VoxelColumnSample } from '../../src/export/targets/gltf/worldWater';
+} from '../../src/export/targets/gltf/world/worldFeatures';
+import { buildGreedyVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
+import {
+  emitWaterSurface,
+  type VoxelColumnSample,
+} from '../../src/export/targets/gltf/world/worldWater';
 import {
   renderWorldCameraPng,
   renderWorldPerspectivePng,
   renderWorldTopMapPng,
-} from '../../src/export/targets/gltf/worldQa';
+} from '../../src/export/targets/gltf/world/worldQa';
 
 const sha256 = (data: Uint8Array): string => crypto.createHash('sha256').update(data).digest('hex');
 

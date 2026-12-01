@@ -29,21 +29,20 @@ const loadStdLibs = (
 import { adaptProjectForExport } from '../../src/export/adapter';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
 import { buildGltf, exportGltf } from '../../src/export/targets/gltf/exporter';
+import { attachModelLods, attachStructureLods } from '../../src/export/targets/gltf/lod/lodEmit';
 import {
-  attachModelLods,
-  attachStructureLods,
   DEFAULT_LOD_HYSTERESIS,
   DEFAULT_MODEL_LOD_DISTANCES,
   DEFAULT_STRUCTURE_LOD_DISTANCES,
   type GltfLodDocument,
-} from '../../src/export/targets/gltf/lodEmit';
+} from '../../src/export/targets/gltf/lod/lodState';
 import {
   buildModelLod1Document,
   buildModelLod2Mesh,
   computeModelBoundsAndPartSizes,
-} from '../../src/export/targets/gltf/modelLod';
-import { selectCubes } from '../../src/export/targets/gltf/modelLodShell';
-import { buildStructureGltf } from '../../src/export/targets/gltf/structureGltf';
+} from '../../src/export/targets/gltf/lod/modelLod';
+import { selectCubes } from '../../src/export/targets/gltf/lod/modelLodShell';
+import { buildStructureGltf } from '../../src/export/targets/gltf/structure/structureGltf';
 import { workspaceFixture } from '../project/workspace/fixtures';
 
 interface ValidatorReport {

@@ -1,6 +1,6 @@
 import { evaluateStructureQuality } from './audit/structure/evaluate';
 import {
-  compileDirectoryWorkspace as compileDirectoryWorkspaceWithAudit,
+  compileDirectoryWorkspace as compileDir,
   type DirectoryCompilation,
 } from './compiler/directory/compile';
 import {
@@ -77,7 +77,6 @@ export {
   type Vec3,
   type WedgeNode,
 } from './model';
-
 export { canonicalJsonString } from './canonicalJson';
 export {
   ASHFOX_LOCK_FORMAT,
@@ -144,7 +143,6 @@ export {
 } from './project/container';
 export { sha256ByteDigest, sha256Digest } from './provenance/digest';
 export { effectivelyVisibleSceneNodeIds, isSceneNodeEffectivelyVisible } from './sceneVisibility';
-
 export {
   PROJECT_SIGNED_VIEWS,
   projectSignedViewFrame,
@@ -153,7 +151,6 @@ export {
   type ProjectSignedView,
   type ProjectViewFrame,
 } from './project/frame';
-
 export {
   ProjectInvariantError,
   assertProjectDocument,
@@ -169,7 +166,6 @@ export {
   type ProductionReadinessFinding,
   type ProductionReadinessReport,
 } from './readiness';
-
 export {
   AnimationExportCapabilityError,
   analyzeAnimationPreview,
@@ -184,7 +180,6 @@ export {
   sampleNumericTransformChannel,
   type NumericAnimationVec3,
 } from './animation/numericChannel';
-
 export {
   composeTextureRaster,
   rasterizeCanonicalTexture,
@@ -196,7 +191,6 @@ export {
   type CanonicalTextureRaster,
   type TextureComposition,
 } from './textures/textureRecipe';
-
 export {
   BlobResolutionError,
   EXPORT_BUNDLE_SCHEMA_VERSION,
@@ -299,13 +293,7 @@ export const compileDirectoryWorkspace = (
   files: readonly DirectoryFile[],
   virtualLibraries?: ReadonlyMap<string, string>,
 ): DirectoryCompilation =>
-  compileDirectoryWorkspaceWithAudit(
-    configuration,
-    files,
-    evaluateStructureQuality,
-    true,
-    virtualLibraries,
-  );
+  compileDir(configuration, files, evaluateStructureQuality, true, virtualLibraries);
 export {
   STD_LIBRARY_PREFIX,
   STD_LOGICAL_ROOT,
@@ -413,9 +401,9 @@ export {
   type GlbPerformanceOptions,
   type GlbPerformanceReport,
   type GlbPerformanceViolation,
-} from './audit/performance';
+} from './audit/model/performance';
 export * from './hooks/index';
-export { evaluateMotionQuality, type MotionAuditInput } from './audit/motion';
+export { evaluateMotionQuality, type MotionAuditInput } from './audit/model/motion';
 export { bakeClip } from './animation/bake';
 export type {
   BakedClip,
@@ -442,7 +430,7 @@ export {
 } from './vfx/contract';
 export { compileVfxRecipe, readVfxRecipe } from './vfx/compile';
 export { auditVfx, type VfxAuditReport } from './vfx/audit';
-export { emitVfxGlb } from './export/targets/gltf/vfxGltf';
+export { emitVfxGlb } from './export/targets/gltf/vfx/vfxGltf';
 export {
   emitBedrockParticleSpecs,
   emitVfxRuntimeSpec,
@@ -484,16 +472,26 @@ export {
 export { parseWorldSource, WorldInputError } from './project/world';
 export type { WorldInputDiagnostic, WorldSourceUnit } from './project/world';
 export { compileWorld, type WorldProduct } from './compiler/world';
-export { buildWorldGltfBundle, buildWorldHorizonGlb } from './export/targets/gltf/worldGltf';
-export type {
-  WorldChunkArtifact,
-  WorldChunkMeta,
-  WorldGltfBundle,
-} from './export/targets/gltf/worldGltf';
-export { renderWorldPerspectivePng, renderWorldTopMapPng } from './export/targets/gltf/worldQa';
+export {
+  buildWorldGltfBundle,
+  buildWorldHorizonGlb,
+  type WorldChunkArtifact,
+  type WorldChunkMeta,
+  type WorldGltfBundle,
+} from './export/targets/gltf/world/worldGltf';
+export {
+  renderWorldPerspectivePng,
+  renderWorldTopMapPng,
+} from './export/targets/gltf/world/worldQa';
 export { evaluateWorldAudit } from './audit/world';
 export type { WorldAuditGateId, WorldAuditGateResult, WorldAuditReport } from './audit/world';
-export { bakeModelCrowdBat, type BakeCrowdBatOptions } from './export/targets/gltf/crowdBat';
-export { float16ToFloat32, float32ToFloat16 } from './export/targets/gltf/crowdBat';
-export type { BakedCrowdBat, CrowdBatClipMeta } from './export/targets/gltf/crowdBat';
-export type { CompiledGltfSkinSource, CrowdBatMetadata } from './export/targets/gltf/crowdBat';
+export {
+  bakeModelCrowdBat,
+  float16ToFloat32,
+  float32ToFloat16,
+  type BakeCrowdBatOptions,
+  type BakedCrowdBat,
+  type CompiledGltfSkinSource,
+  type CrowdBatClipMeta,
+  type CrowdBatMetadata,
+} from './export/targets/gltf/animation/crowdBat';

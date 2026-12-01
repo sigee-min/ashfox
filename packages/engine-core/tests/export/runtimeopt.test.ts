@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { compileVfxRecipe, emitVfxGlb } from '../../src';
-import { createVfxGlbState } from '../../src/export/targets/gltf/vfxState';
+import { createVfxGlbState } from '../../src/export/targets/gltf/vfx/vfxState';
 import {
   MAX_VFX_SKIN_JOINTS,
   emitVfxSkinnedChunks,
   weldVfxPositions,
-} from '../../src/export/targets/gltf/vfxSkin';
+} from '../../src/export/targets/gltf/vfx/vfxSkin';
 import { VFX_SHOWCASE_PRESETS } from '../../src/vfx/presets';
 import { selectStageColorIndices } from '../../src/vfx/particleGeo';
 

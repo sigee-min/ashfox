@@ -14,10 +14,10 @@ import {
   type SpriteProduct,
 } from '../../src/index';
 import { compileShowcaseCached } from '../support/workspacecache';
-import { analyzeAnatomy } from '../../src/audit/anatomy';
-import { analyzeSceneGeometry, type AuditObb } from '../../src/audit/geometry';
-import { analyzeRasterStats } from '../../src/audit/rasterStats';
-import { analyzeSilhouettes, obbsTouchWithin } from '../../src/audit/silhouette';
+import { analyzeAnatomy } from '../../src/audit/model/anatomy';
+import { analyzeSceneGeometry, type AuditObb } from '../../src/audit/model/geometry';
+import { analyzeRasterStats } from '../../src/audit/raster/rasterStats';
+import { analyzeSilhouettes, obbsTouchWithin } from '../../src/audit/model/silhouette';
 import { canonicalJsonString } from '../../src/canonicalJson';
 import { coherentValue } from '../../src/compiler/program/asset/texture/cluster';
 import { rasterizeShapeMask } from '../../src/compiler/sprite/shapes';

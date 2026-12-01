@@ -18,7 +18,7 @@ import {
 import { adaptProjectForExport } from '../../src/export/adapter';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
 import { exportGltfResolved } from '../../src/export/targets/gltf/exporter';
-import { collapseStructureBatches } from '../../src/export/targets/gltf/structureAtlas';
+import { collapseStructureBatches } from '../../src/export/targets/gltf/structure/structureAtlas';
 
 const validator = require('gltf-validator') as {
   validateBytes: (data: Uint8Array) => Promise<{

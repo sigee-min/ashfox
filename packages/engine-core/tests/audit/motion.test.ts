@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { bakeClip } from '../../src/animation/bake';
 import type { BakedClip, ClipSpec, RigSpec } from '../../src/animation/contract';
 import { IDENTITY_QUAT, quatFromEulerXyzDeg } from '../../src/animation/quat';
-import { evaluateMotionQuality } from '../../src/audit/motion';
+import { evaluateMotionQuality } from '../../src/audit/model/motion';
 
 const rig: RigSpec = {
   joints: [

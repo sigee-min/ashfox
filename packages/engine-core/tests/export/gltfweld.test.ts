@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { GltfBinaryWriter } from '../../src/export/targets/gltf/binary';
-import { compileGltfPrimitive } from '../../src/export/targets/gltf/primitive';
+import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
+import { compileGltfPrimitive } from '../../src/export/targets/gltf/mesh/primitive';
 import {
   weldIndexedMesh,
   weldPrimitiveGeometry,
   type WeldMeshInput,
-} from '../../src/export/targets/gltf/weld';
+} from '../../src/export/targets/gltf/mesh/weld';
 
 const makeUnindexedCube = (): WeldMeshInput => {
   const faces: readonly { n: [number, number, number]; corners: [number, number, number][] }[] = [

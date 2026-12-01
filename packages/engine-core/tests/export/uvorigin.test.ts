@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { exportProject } from './fixture';
 import type { PlaneNode } from '../../src/model';
-import { GltfBinaryWriter } from '../../src/export/targets/gltf/binary';
-import { compileGltfCubePrimitiveData } from '../../src/export/targets/gltf/cube';
-import { compileGltfPlanePrimitiveData } from '../../src/export/targets/gltf/plane';
+import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
+import { compileGltfCubePrimitiveData } from '../../src/export/targets/gltf/mesh/cube';
+import { compileGltfPlanePrimitiveData } from '../../src/export/targets/gltf/mesh/plane';
 
 const document = exportProject().document;
 const cube = Object.values(document.scene.nodes).find((node) => node.kind === 'cube');

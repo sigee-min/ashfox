@@ -9,9 +9,9 @@ import {
   sampleDistance,
   SCALE_ERROR,
   TRANSLATION_ERROR,
-} from '../../src/export/targets/gltf/animDecimate';
-import { optimizeGltfAnimationSamples } from '../../src/export/targets/gltf/samples';
-import { GltfBinaryWriter } from '../../src/export/targets/gltf/binary';
+} from '../../src/export/targets/gltf/animation/animDecimate';
+import { optimizeGltfAnimationSamples } from '../../src/export/targets/gltf/animation/samples';
+import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import type { TransformChannel, TransformChannelProperty } from '../../src/model/motion';
 
 const channel = (property: TransformChannelProperty): TransformChannel => ({
