@@ -166,6 +166,23 @@ const sampleHorizonOcean = (
   };
 };
 
+const resolveRoadColumnTile = (
+  rMask: number,
+  roadSurf: number,
+  wetBank: boolean,
+  biomeTile: TerrainAtlasTile,
+): TerrainAtlasTile => {
+  if (rMask >= 0.9) return 'cobble_road';
+  if (rMask >= 0.38) return roadSurf === 1 ? 'beach_sand' : 'riverbed_pebble';
+  return wetBank ? 'riverbed_pebble' : biomeTile;
+};
+
+const resolveLipTile = (topTile: TerrainAtlasTile, wetBank: boolean): TerrainAtlasTile | null => {
+  if (wetBank) return 'riverbed_pebble';
+  if (topTile === 'snow_top') return 'snow_lip';
+  return topTile === 'grass_top' || topTile === 'moss' ? 'grass_lip' : null;
+};
+
 const resolveRaySurface = (
   product: WorldProduct,
   idx: number,
@@ -185,39 +202,33 @@ const resolveRaySurface = (
 } => {
   const hf = product.heightfield;
   const biome = WORLD_BIOME_IDS[hf.biomes[idx]!] ?? 'temperate_grass';
-  const rMask = hf.roadMask[idx]!;
-  const topTile: TerrainAtlasTile =
+  const wetBank = !isWater && hf.riverMask[idx]! > 0.14;
+  const topTile =
     tileOverride ??
-    (rMask >= 0.9
-      ? 'cobble_road'
-      : rMask >= 0.38
-        ? hf.roadSurface[idx] === 1
-          ? 'grass_lip'
-          : 'riverbed_pebble'
-        : BIOME_TILES[biome]);
-  const lipTile: TerrainAtlasTile | null =
-    topTile === 'snow_top'
-      ? 'snow_lip'
-      : topTile === 'grass_top' || topTile === 'moss'
-        ? 'grass_lip'
-        : null;
+    resolveRoadColumnTile(hf.roadMask[idx]!, hf.roadSurface[idx]!, wetBank, BIOME_TILES[biome]);
+  const lipTile = resolveLipTile(topTile, wetBank);
   const isVolcanic = biome === 'volcanic_basalt';
   if (explicitCol) return { topTile, lipTile, topRgb: explicitCol, isVolcanic };
   if (isWater) {
-    return {
-      topTile,
-      lipTile,
-      topRgb: shadeWaterRgb(product.source.atmosphere.preset, waterH, rawH, sunDot),
-      isVolcanic,
-    };
+    const topRgb = shadeWaterRgb(
+      product.source.atmosphere.preset,
+      waterH,
+      rawH,
+      sunDot,
+      hf.riverMask[idx]!,
+    );
+    return { topTile, lipTile, topRgb, isVolcanic };
   }
   if (hf.cavePortalMask[idx] === 1) return { topTile, lipTile, topRgb: [24, 24, 30], isVolcanic };
-  return {
-    topTile,
-    lipTile,
-    topRgb: sampleAtlasTexel(topTile, wx * 0.14, wz * 0.14).rgb,
-    isVolcanic,
-  };
+  const texRgb = sampleAtlasTexel(topTile, wx * 0.14, wz * 0.14).rgb;
+  if (!wetBank) return { topTile, lipTile, topRgb: texRgb, isVolcanic };
+  const wet = clamp01(hf.riverMask[idx]! * 0.9) * 0.38;
+  const topRgb: readonly [number, number, number] = [
+    texRgb[0] * (1 - wet) + 56 * wet,
+    texRgb[1] * (1 - wet) + 64 * wet,
+    texRgb[2] * (1 - wet) + 68 * wet,
+  ];
+  return { topTile, lipTile, topRgb, isVolcanic };
 };
 
 const sampleCellSunDot = (

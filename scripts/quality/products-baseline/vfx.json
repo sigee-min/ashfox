@@ -7,7 +7,7 @@
     {
       "input": "showcase/.ashfoxworkspace",
       "ok": true,
-      "sourceHash": "sha256:d4d446f3ff06aa0d2acd3c7213ac6615bf1b79cf4f8f73c7c8890d8f3616f3fe",
+      "sourceHash": "sha256:cbb0bdc78f9685382205f66d82595b25ed1d00088493830c6e49e5d745f03bcf",
       "products": [
         {
           "entry": "vfx/aegis_shatter",

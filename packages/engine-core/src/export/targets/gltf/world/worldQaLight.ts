@@ -101,23 +101,43 @@ export const shadeRiserRgb = (
   ];
 };
 
-/** Shades shallow/deep water with vibrant depth tones and restrained sun shimmer. */
+/** Shades rivers, lakes, and oceans with natural alpine teal-blue depth and shadowed valley response. */
 export const shadeWaterRgb = (
   preset: WorldAtmospherePreset,
   waterH: number,
   rawH: number,
   sunDot: number,
+  riverMask = 0,
 ): readonly [number, number, number] => {
   const depth = Math.max(0, waterH - rawH);
-  const base: readonly [number, number, number] =
-    depth <= 1.2 ? [148, 224, 238] : depth <= 4 ? [32, 152, 184] : [18, 66, 134];
+  const isStream = riverMask >= 0.2;
+  const base: readonly [number, number, number] = isStream
+    ? depth <= 0.9
+      ? [44, 108, 134]
+      : [28, 76, 114]
+    : depth <= 1.2
+      ? [92, 178, 204]
+      : depth <= 4
+        ? [28, 128, 168]
+        : [16, 56, 118];
   if (preset !== 'golden_hour') return base;
-  const shimmer = 0.06 + clamp01(sunDot) * 0.08;
+  const shimmer = (isStream ? 0.04 : 0.06) + clamp01(sunDot) * 0.08;
   return [
     base[0] * (1 - shimmer) + 255 * shimmer,
     base[1] * (1 - shimmer) + 200 * shimmer,
     base[2] * (1 - shimmer) + 132 * shimmer,
   ];
+};
+
+/** Computes water surface light multiplier combining valley skylight occlusion and sky bounce. */
+export const computeWaterLightRgb = (
+  preset: WorldAtmospherePreset,
+  sunDot: number,
+  skylight: number,
+): readonly [number, number, number] => {
+  const surface = computeSurfaceLightRgb(preset, sunDot, skylight);
+  const shade = 0.42 + skylight * 0.34;
+  return [shade + surface[0] * 0.34, shade + surface[1] * 0.34, shade + surface[2] * 0.34];
 };
 
 /** Computes atmospheric distance fog + distance-gated valley mist blend factor `[0..0.92]`. */

@@ -7,7 +7,7 @@
     {
       "input": "library/std",
       "ok": true,
-      "sourceHash": "de97913a4b0ee00ec30f5858cc20b76d213c4deda0f0796865530a90ded02b67",
+      "sourceHash": "022986d752efd4e8e2cc326b2c497312601f7e011bdd5c91d957b34c1fbb3c7b",
       "modules": [
         {
           "path": "library/std/core/hook/combat.ashfox",
@@ -667,7 +667,7 @@
         {
           "path": "library/std/model/anatomy/quadruped_body.ashfox",
           "specifier": "std/model/anatomy/quadruped_body",
-          "sha256": "ee7a06bf16467b0dd215eb2d45e6e22b7d5f290df04bcb10eda63277fd031235",
+          "sha256": "2fdc64c0c1fcb203f84338fe8c369c9f7f589765f04d46f9826431a6b437f5de",
           "exports": [
             "CanineBody",
             "EquineBody",
@@ -1289,7 +1289,7 @@
         {
           "path": "library/std/model/nature/tree.ashfox",
           "specifier": "std/model/nature/tree",
-          "sha256": "ad632e1a4f9d841e1da438fcaa697511f7084f5cbc5e262a379a6134064b16af",
+          "sha256": "a1c7f3a15443a03727f6ed66384ec8b637aac98b358a688910391a0dd8c44160",
           "exports": [
             "DeadTree",
             "DeadTreeSurface",

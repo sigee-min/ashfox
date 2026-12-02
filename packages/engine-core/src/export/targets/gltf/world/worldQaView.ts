@@ -6,6 +6,7 @@ import { sampleAtlasTexel, type TerrainAtlasTile } from './worldAtlas';
 import {
   blendFogRgb,
   computeSurfaceLightRgb,
+  computeWaterLightRgb,
   computeWorldFogMix,
   computeWorldSunDir,
   fillSkyBackdrop,
@@ -79,7 +80,7 @@ const drawColumnTopSpan = (
 ): void => {
   const topTex = sampleAtlasTexel(hit.topTile, hit.wx * 0.14, hit.wz * 0.14);
   const topLight = hit.isWater
-    ? ([0.94, 0.94, 0.94] as const)
+    ? computeWaterLightRgb(atmo.preset, hit.sunDot, hit.skylight)
     : computeSurfaceLightRgb(atmo.preset, hit.sunDot, hit.skylight);
   const micro = 0.88 + topTex.normalZ * 0.45;
   const lit: readonly [number, number, number] = [
