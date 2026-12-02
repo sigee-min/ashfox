@@ -63,14 +63,14 @@ model red_fox {
                     cube lower_jaw { origin = (-2u, 12.0u, -16.8u); size = (4u, 2u, 4u); surface = skin.muzzle; }
                   }
                   bone ear_l {
-                    cube ear_base_l { origin = (-3.8u, 18.8u, -10u); size = (3u, 3u, 2u); pivot = (-2.3u, 18.8u, -9u); rotation = (-6deg, 0deg, -14deg); surface = skin.ear_base; }
-                    cube ear_tip_l { origin = (-3.3u, 21.5u, -9.5u); size = (2u, 2u, 1u); pivot = (-2.3u, 18.8u, -9u); rotation = (-6deg, 0deg, -14deg); surface = skin.ear_tip; }
-                    cube ear_inner_l { origin = (-3.3u, 19.2u, -10.8u); size = (2u, 2u, 1u); pivot = (-2.3u, 18.8u, -9u); rotation = (-6deg, 0deg, -14deg); surface = skin.ear_inner; }
+                    cube ear_base_l { origin = (-3.6u, 18.8u, -10.2u); size = (2u, 2u, 2u); pivot = (-2.6u, 19.0u, -9.2u); rotation = (-4deg, 0deg, -10deg); surface = skin.ear_base; }
+                    cube ear_tip_l { origin = (-3.6u, 20.6u, -9.5u); size = (2u, 2u, 1u); pivot = (-2.6u, 19.0u, -9.2u); rotation = (-4deg, 0deg, -10deg); surface = skin.ear_tip; }
+                    cube ear_inner_l { origin = (-3.1u, 19.0u, -10.35u); size = (1u, 2u, 1u); pivot = (-2.6u, 19.0u, -9.2u); rotation = (-4deg, 0deg, -10deg); surface = skin.ear_inner; }
                   }
                   bone ear_r {
-                    cube ear_base_r { origin = (0.8u, 18.8u, -10u); size = (3u, 3u, 2u); pivot = (2.3u, 18.8u, -9u); rotation = (-6deg, 0deg, 14deg); surface = skin.ear_base; }
-                    cube ear_tip_r { origin = (1.3u, 21.5u, -9.5u); size = (2u, 2u, 1u); pivot = (2.3u, 18.8u, -9u); rotation = (-6deg, 0deg, 14deg); surface = skin.ear_tip; }
-                    cube ear_inner_r { origin = (1.3u, 19.2u, -10.8u); size = (2u, 2u, 1u); pivot = (2.3u, 18.8u, -9u); rotation = (-6deg, 0deg, 14deg); surface = skin.ear_inner; }
+                    cube ear_base_r { origin = (1.6u, 18.8u, -10.2u); size = (2u, 2u, 2u); pivot = (2.6u, 19.0u, -9.2u); rotation = (-4deg, 0deg, 10deg); surface = skin.ear_base; }
+                    cube ear_tip_r { origin = (1.6u, 20.6u, -9.5u); size = (2u, 2u, 1u); pivot = (2.6u, 19.0u, -9.2u); rotation = (-4deg, 0deg, 10deg); surface = skin.ear_tip; }
+                    cube ear_inner_r { origin = (2.1u, 19.0u, -10.35u); size = (1u, 2u, 1u); pivot = (2.6u, 19.0u, -9.2u); rotation = (-4deg, 0deg, 10deg); surface = skin.ear_inner; }
                   }
                 }
               }

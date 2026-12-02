@@ -31,23 +31,23 @@ model brown_bear {
       stamp ea { pixels=".bb....bb./kwa....awk/kaa....aak/kkk....kkk"; b=t; k=k; w=g; a=a; }
       stamp br_m { pixels="..tttt../.tttttt./..tttt.."; t=t; }
       stamp bt { pixels=".t..t./.t..t."; t=t; }
-      chart pelvis box { fill=c; roughness=0.88; grain=clustered; pattern ao{strength=0.38;radius=1u;} }
-      chart spine box { fill=c; roughness=0.88; grain=clustered; pattern ao{strength=0.38;radius=1u;} pattern border{paint=t;width=1px;edges=top;} }
-      chart chest box { fill=d; roughness=0.88; grain=clustered; pattern gradient{to=t;axis=y;space=local;soft=0.35;} pattern ao{strength=0.38;radius=1u;} face north{stamp br_m{at=(5px,3px);protect=true;}} }
-      chart accent box { fill=t; roughness=0.86; grain=clustered; pattern ao{strength=0.38;radius=1u;} }
-      chart neck box { fill=d; roughness=0.88; grain=clustered; pattern ao{strength=0.36;radius=1u;} }
-      chart head box { fill=c; roughness=0.88; grain=clustered; pattern ao{strength=0.36;radius=1u;} }
+      chart pelvis box { fill=c; roughness=0.88; grain=soft; pattern ao{strength=0.38;radius=1u;} }
+      chart spine box { fill=c; roughness=0.88; grain=soft; pattern gradient{to=d;axis=y;space=local;soft=0.35;} pattern ao{strength=0.38;radius=1u;} }
+      chart chest box { fill=d; roughness=0.88; grain=soft; pattern gradient{to=c;axis=y;space=local;soft=0.35;} pattern ao{strength=0.38;radius=1u;} face north{stamp br_m{at=(5px,3px);protect=true;}} }
+      chart accent box { fill=d; roughness=0.88; grain=soft; pattern gradient{to=c;axis=y;space=local;soft=0.35;} pattern ao{strength=0.38;radius=1u;} }
+      chart neck box { fill=d; roughness=0.88; grain=soft; pattern ao{strength=0.36;radius=1u;} }
+      chart head box { fill=c; roughness=0.88; grain=soft; pattern ao{strength=0.36;radius=1u;} }
       chart muzzle box { fill=t; roughness=0.84; grain=soft; pattern ao{strength=0.32;radius=0.8u;} }
       chart nose box { fill=n; roughness=0.24; metallic=0.04; grain=none; }
-      chart ear box { fill=d; roughness=0.88; grain=soft; pattern border{paint=t;width=1px;edges=top;} }
-      chart limb_upper box { fill=d; roughness=0.88; grain=clustered; pattern gradient{to=c;axis=y;space=local;soft=0.35;} pattern ao{strength=0.36;radius=1u;} }
-      chart thigh box { fill=d; roughness=0.88; grain=clustered; pattern gradient{to=c;axis=y;space=local;soft=0.35;} pattern ao{strength=0.36;radius=1u;} }
-      chart limb_lower box { fill=d; roughness=0.88; grain=clustered; pattern ao{strength=0.35;radius=0.8u;} }
-      chart paw box { fill=d; roughness=0.86; grain=soft; pattern gradient{to=c;axis=y;space=local;soft=0.35;} face north{stamp bt{at=(0px,3px);protect=true;}} }
+      chart ear box { fill=d; roughness=0.88; grain=soft; pattern border{paint=c;width=1px;edges=top;} }
+      chart limb_upper box { fill=d; roughness=0.88; grain=soft; pattern gradient{to=c;axis=y;space=local;soft=0.35;} pattern ao{strength=0.36;radius=1u;} }
+      chart thigh box { fill=d; roughness=0.88; grain=soft; pattern gradient{to=c;axis=y;space=local;soft=0.35;} pattern ao{strength=0.36;radius=1u;} }
+      chart limb_lower box { fill=d; roughness=0.88; grain=soft; pattern ao{strength=0.35;radius=0.8u;} }
+      chart paw box { fill=d; roughness=0.86; grain=soft; pattern gradient{to=c;axis=y;space=local;soft=0.35;} face north{stamp bt{at=(0px,1px);protect=true;}} }
       chart tail_base box { fill=d; roughness=0.88; grain=soft; pattern ao{strength=0.35;radius=0.8u;} }
       chart tail_mid box { fill=c; roughness=0.88; grain=soft; }
-      chart tail_tip box { fill=c; roughness=0.88; grain=soft; pattern border{paint=t;width=1px;edges=top;} }
-      chart tuft flat { coverage=111000111110111111111111011110001100; fill=t; roughness=0.88; grain=soft; }
+      chart tail_tip box { fill=d; roughness=0.88; grain=soft; }
+      chart tuft flat { coverage=111000111110111111111111011110001100; fill=c; roughness=0.88; grain=soft; }
       chart face_neutral flat { coverage=000000000000001110011100001110011100001110011100001110011100000000000000; fill=c; stamp en{at=(1px,1px);protect=true;} }
       chart face_blink flat { coverage=000000000000000000000000000000000000000000000000001110011100000000000000; fill=c; stamp eb{at=(1px,1px);protect=true;} }
       chart face_alert flat { coverage=000000000000001100001100001110011100001110011100001110011100000000000000; fill=c; stamp ea{at=(1px,1px);protect=true;} }
