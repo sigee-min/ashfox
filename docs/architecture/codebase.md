@@ -248,7 +248,7 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   `soilDepth.ts`, `erosion.ts`, `biome.ts`, `hydrology.ts`, `hydroSort.ts`, `astar.ts`, `navGraph.ts`, `worldState.ts`),
   audited in `audit/world/`, exported across `export/targets/gltf/world/` (`worldGltf.ts`, `worldMesh.ts`,
   `worldColumns.ts`, `worldRisers.ts`, `worldWater.ts`, `worldAtlas.ts`, `worldFeatures.ts`, `worldQa.ts`,
-  `worldQaLight.ts`, `worldQaView.ts`), and parallelized across chunks via `asset-build` (`worldShared.ts`, `worldChunkPool.ts`).
+  `worldQaCam.ts`, `worldQaLight.ts`, `worldQaView.ts`), and parallelized across chunks via `asset-build` (`worldShared.ts`, `worldChunkPool.ts`).
 - **Hooks**: parsed and validated in `hooks/` (`schema`, `anchor`, `volume`, `cue`,
   `meta`, `zone`), checked workspace-wide by `modularityGuard`, and emitted into
   `.d.ts`, `.cs`, and `.gd` bindings via `hooks/bindings/`.
