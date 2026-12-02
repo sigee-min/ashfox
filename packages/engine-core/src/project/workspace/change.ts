@@ -24,7 +24,8 @@ import {
   type WorkspaceLimitsOverride,
 } from './limits';
 import { assertWellFormedSourceText, normalizeLogicalPath } from './path';
-import { readWorkspaceManifest, readAuthoredAssetWorkspace } from './reader';
+import { readAuthoredAssetWorkspace } from './reader';
+import { readWorkspaceManifest } from './schema';
 import { sealWorkspaceCandidate } from './seal';
 
 export interface WorkspaceStageOptions {

@@ -1,6 +1,6 @@
 import type { LockedPackage, Sha256Digest, WorkspaceFile } from '../contract';
 import type { SourceRef } from '../diagnostic';
-import type { WorkspacePackageView } from '../validation';
+import type { WorkspacePackageView } from '../lockCheck';
 
 export interface PackageIndex {
   readonly view: WorkspacePackageView;

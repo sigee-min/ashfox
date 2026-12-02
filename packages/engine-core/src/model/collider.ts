@@ -1,4 +1,5 @@
 import { freeze } from '../immutable';
+import { add3, mul3, sub3 } from '../math/vec3';
 import { compareText } from '../stableOrder';
 import { runGreedyMergePass, type GreedyCluster } from './colliderHeap';
 import type { CompiledModel } from './compiled';
@@ -55,9 +56,6 @@ export interface ModelColliderSet {
 
 const DEFAULT_UNIT_SCALE = 1 / 16;
 const roundMetric = (v: number): number => Math.round(v * 10000) / 10000;
-const add3 = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-const sub3 = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const mul3 = (a: Vec3, b: Vec3): Vec3 => [a[0] * b[0], a[1] * b[1], a[2] * b[2]];
 const nodeOrigin = (node: SceneNode): Vec3 => add3(node.transform.pivot, node.transform.position);
 
 const isNodeVisible = (

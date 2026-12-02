@@ -1,3 +1,5 @@
+import type { Quat } from '../../../../animation/contract';
+import { dotQuat, slerpQuat as slerpUnitQuat } from '../../../../animation/quat';
 import type { TransformChannelProperty } from '../../../../model/motion';
 
 /**
@@ -29,41 +31,16 @@ export const decimationTolerance = (property: TransformChannelProperty): number 
 const sampleValue = (samples: DecimationSamples, index: number): number[] =>
   samples.values.slice(index * samples.componentCount, (index + 1) * samples.componentCount);
 
-const dot4 = (left: readonly number[], right: readonly number[]): number =>
-  left[0]! * right[0]! + left[1]! * right[1]! + left[2]! * right[2]! + left[3]! * right[3]!;
-
-const normalizedQuaternion = (value: readonly number[]): number[] => {
-  const length = Math.hypot(...value);
-  return length <= Number.EPSILON ? [0, 0, 0, 1] : value.map((component) => component / length);
-};
-
-/** Spherical interpolation along the shortest arc, matching glTF LINEAR rotation playback. */
-export const slerpQuat = (
-  left: readonly number[],
-  right: readonly number[],
-  alpha: number,
-): number[] => {
-  let target = right;
-  let cosine = dot4(left, right);
-  if (cosine < 0) {
-    cosine = -cosine;
-    target = right.map((component) => -component);
-  }
-  if (cosine > 0.9995) {
-    return normalizedQuaternion(
-      left.map((component, index) => component + (target[index]! - component) * alpha),
-    );
-  }
-  const angle = Math.acos(Math.min(1, cosine));
-  const denominator = Math.sin(angle);
-  const leftWeight = Math.sin((1 - alpha) * angle) / denominator;
-  const rightWeight = Math.sin(alpha * angle) / denominator;
-  return left.map((component, index) => component * leftWeight + target[index]! * rightWeight);
-};
+const asQuat = (value: readonly number[]): Quat => [
+  value[0] ?? 0,
+  value[1] ?? 0,
+  value[2] ?? 0,
+  value[3] ?? 1,
+];
 
 /** Geodesic angle in radians between two unit quaternions, independent of hemisphere. */
 export const quatAngle = (left: readonly number[], right: readonly number[]): number =>
-  2 * Math.acos(Math.min(1, Math.abs(dot4(left, right))));
+  2 * Math.acos(Math.min(1, Math.abs(dotQuat(asQuat(left), asQuat(right)))));
 
 const maxComponentDelta = (left: readonly number[], right: readonly number[]): number =>
   left.reduce((error, component, index) => Math.max(error, Math.abs(component - right[index]!)), 0);
@@ -83,7 +60,7 @@ export const interpolateSample = (
   alpha: number,
 ): number[] =>
   property === 'rotation'
-    ? slerpQuat(left, right, alpha)
+    ? [...slerpUnitQuat(asQuat(left), asQuat(right), alpha)]
     : left.map((component, index) => component + (right[index]! - component) * alpha);
 
 const segmentAlpha = (samples: DecimationSamples, start: number, end: number, index: number) => {
@@ -153,7 +130,7 @@ export const alignQuatSequence = (values: readonly number[]): number[] => {
   for (let offset = 4; offset < aligned.length; offset += 4) {
     const previous = aligned.slice(offset - 4, offset);
     const current = aligned.slice(offset, offset + 4);
-    if (dot4(previous, current) >= 0) continue;
+    if (dotQuat(asQuat(previous), asQuat(current)) >= 0) continue;
     for (let component = 0; component < 4; component += 1) {
       aligned[offset + component] = -aligned[offset + component]!;
     }

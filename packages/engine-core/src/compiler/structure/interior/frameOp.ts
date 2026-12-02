@@ -15,6 +15,7 @@ import type {
   InteriorVolumeAst,
 } from '../../../project/structure/interiorDef';
 import type { StructureRoomMeta } from '../contract';
+import { OPPOSITE } from '../gridQuery';
 import { transformAnchor, transformFacing } from '../ops/frameOps';
 import { applyFrame, applyLinear, rotatePt, type FrameTransform } from '../weather/weathering';
 import { SUBVOXEL_UNITS_PER_BLOCK } from './contract';
@@ -87,13 +88,6 @@ const xformPropAst = (
   };
 };
 
-const OPPOSITE_WALL: Readonly<Record<CardinalFacing, CardinalFacing>> = {
-  north: 'south',
-  south: 'north',
-  east: 'west',
-  west: 'east',
-};
-
 const xformAlcoveAst = (
   v: Extract<InteriorVolumeAst, { kind: 'alcove' }>,
   f: FrameTransform,
@@ -154,7 +148,7 @@ const xformSubItem = (
   fallbackOn: InteriorAnchor | undefined = 'center',
 ): InteriorSubItemAst => {
   if (s.item === 'alcove') {
-    const fbWall = fallbackOn ? OPPOSITE_WALL[ANCHOR_FACING[fallbackOn]] : undefined;
+    const fbWall = fallbackOn ? OPPOSITE[ANCHOR_FACING[fallbackOn]] : undefined;
     return { item: 'alcove', spec: xformAlcoveAst(s.spec, f, room, fbWall) };
   }
   if (s.item === 'prop') return { item: 'prop', spec: xformPropAst(s.spec, f, fallbackOn) };

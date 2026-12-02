@@ -3,11 +3,9 @@ import type { UvRect, Vec2 } from '../../../model/identity';
 import type { CubeFaces, SceneNode, TaperNode, WedgeNode } from '../../../model/scene';
 import type { InstantiatedGeometryNode } from './ir';
 import type { AssetTexturePlan } from './texture/contract';
+import { INTEGER_BOUNDARY, MAX_SAFE, NUMBER_BOUNDARY } from './canonicalSupport';
 import {
   CUBE_FACES,
-  INTEGER_BOUNDARY,
-  MAX_SAFE,
-  NUMBER_BOUNDARY,
   addExact,
   boolean,
   canonical,

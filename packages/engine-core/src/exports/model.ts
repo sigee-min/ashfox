@@ -75,13 +75,13 @@ export type {
 } from '../model/measurement/contract';
 export {
   AnimationExportCapabilityError,
-  analyzeAnimationPreview,
   analyzeProjectAnimationCapabilities,
-  animationPreviewIssues,
+  assertProjectAnimationsExportable,
   blockingCanonicalAnimationPreviewIssues,
   blockingAnimationPreviewIssues,
-  type AnimationPreviewIssue,
-} from '../animation/capability';
+} from '../animation/capability/project';
+export { analyzeAnimationPreview, animationPreviewIssues } from '../animation/capability/preview';
+export type { AnimationPreviewIssue } from '../animation/capability/types';
 export {
   sampleComposedNumericTransformChannel,
   sampleNumericTransformChannel,
@@ -96,14 +96,16 @@ export type {
   RigJoint,
   RigSpec,
 } from '../animation/contract';
+export { composeTextureRaster } from '../textures/textureRecipe/composition';
 export {
-  composeTextureRaster,
   rasterizeCanonicalTexture,
   rasterizeTexture,
+  type CanonicalRgbaBytes,
+  type CanonicalTextureRaster,
+} from '../textures/textureRecipe/raster';
+export {
   canonicalPngDigest,
   canonicalRgbaDigest,
   encodeCanonicalPng,
-  type CanonicalRgbaBytes,
-  type CanonicalTextureRaster,
-  type TextureComposition,
-} from '../textures/textureRecipe';
+} from '../textures/textureRecipe/png';
+export type { TextureComposition } from '../textures/textureRecipe/types';

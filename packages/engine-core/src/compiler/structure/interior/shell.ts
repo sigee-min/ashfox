@@ -23,7 +23,7 @@ import {
   type B6,
   type TileTuple,
 } from './shellTrim';
-import { resolvePlatformRect } from './volume';
+import { resolvePlatformRect } from './zoneRect';
 import { packCellKey } from '../tiles/voxelKey';
 
 export interface InteriorShellResult {

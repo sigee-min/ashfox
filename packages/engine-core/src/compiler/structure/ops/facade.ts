@@ -6,6 +6,7 @@ import type {
 } from '../../../project/structure/contract';
 import { withBlockFacing, withBlockProperties } from '../../../project/structure/state';
 import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
+import { OPPOSITE } from '../gridQuery';
 import {
   emitArcadeOpening,
   emitBayWindow,
@@ -28,13 +29,6 @@ export interface FacadeEvalContext {
   ) => { readonly state: string; readonly assetAlias: string | null };
   readonly fail: (code: string, message: string) => never;
 }
-
-const OPPOSITE: Readonly<Record<CardinalFacing, CardinalFacing>> = {
-  north: 'south',
-  south: 'north',
-  east: 'west',
-  west: 'east',
-};
 
 const OUTWARD: Readonly<Record<CardinalFacing, readonly [number, number]>> = {
   north: [0, -1],

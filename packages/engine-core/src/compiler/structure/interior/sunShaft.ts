@@ -12,8 +12,6 @@ import {
   type SubVoxelBoxIR,
 } from './contract';
 
-export { emitPlayableInteriorMeta } from './metaHooks';
-
 type ShaftTuple = readonly [Vec3, number, number, string];
 const SHAFT_MOODS: Readonly<Record<StyleDnaMood, ShaftTuple>> = {
   warm_hearth: [[0.35, -0.72, 0.6], 0.42, 5.5, '#ffd89b'],

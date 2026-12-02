@@ -4,6 +4,7 @@ import {
   assertClosedChoice,
   createDomainFail,
   decodeSignedNumber,
+  readVec3,
 } from '../program/syntax/blockLowering';
 import type { VfxCurveEasing, VfxLifeStop, VfxPaletteRole } from '../../vfx/contract';
 import { VfxInputError } from './contract';
@@ -75,14 +76,11 @@ export const asColor = (expr: AshfoxExpr, file: string, env?: VfxParamEnv): stri
 
 export const asVec3 = (expr: AshfoxExpr, file: string, env?: VfxParamEnv): Vec3 => {
   const resolved = resolveExprRef(expr, env);
-  if (resolved.kind !== 'tuple' || resolved.elements.length !== 3) {
-    return failVfx(file, resolved.span, '3-element tuple', resolved.kind);
-  }
-  return [
-    asNumber(resolved.elements[0]!, file, env),
-    asNumber(resolved.elements[1]!, file, env),
-    asNumber(resolved.elements[2]!, file, env),
-  ];
+  return readVec3(
+    resolved.kind === 'tuple' ? resolved.elements : null,
+    (el: AshfoxExpr) => asNumber(el, file, env),
+    () => failVfx(file, resolved.span, '3-element tuple', resolved.kind),
+  );
 };
 
 export const asPointList = (expr: AshfoxExpr, file: string, env?: VfxParamEnv): readonly Vec3[] => {

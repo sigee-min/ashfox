@@ -1,6 +1,7 @@
 import type { IntVec3 } from '../../../project/structure/contract';
 import { formatBlockState, parseBlockState } from '../../../project/structure/state';
 import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
+import { DIR_OFFSETS6, DIRS4, isInsideAnyRoom, voxelAt } from '../gridQuery';
 
 export interface WeatheringContext {
   readonly seed: number;
@@ -27,28 +28,6 @@ export const seededNoise = (seed: number, x: number, y: number, z: number): numb
     (seed ^ Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 2147483647)) >>> 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-};
-
-export const DIRS4: readonly (readonly [number, number])[] = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-];
-
-export const DIRS6: readonly IntVec3[] = [
-  [1, 0, 0],
-  [-1, 0, 0],
-  [0, 1, 0],
-  [0, -1, 0],
-  [0, 0, 1],
-  [0, 0, -1],
-];
-
-export const voxelAt = (ctx: WeatheringContext, x: number, y: number, z: number): number => {
-  const [w, h, d] = ctx.size;
-  if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return -1;
-  return ctx.voxels[(y * d + z) * w + x]!;
 };
 
 export const isCustomTagged = (
@@ -89,22 +68,11 @@ export const hasAdjacentSolid = (
   y: number,
   z: number,
 ): boolean => {
-  for (const [dx, dy, dz] of DIRS6) {
+  for (const [dx, dy, dz] of DIR_OFFSETS6) {
     if (voxelAt(ctx, x + dx, y + dy, z + dz) > 0) return true;
   }
   return false;
 };
-
-export const isInsideAnyRoom = (
-  rooms: readonly StructureRoomMeta[],
-  x: number,
-  y: number,
-  z: number,
-): boolean =>
-  rooms.some(
-    (r) =>
-      x > r.from[0] && x < r.to[0] && y > r.from[1] && y < r.to[1] && z > r.from[2] && z < r.to[2],
-  );
 
 export const isNearOpening = (
   openings: readonly StructureOpeningMeta[] | undefined,
@@ -171,7 +139,7 @@ const pushValidNeighbors = (
   const cx = cur % w;
   const cz = Math.floor(cur / w) % d;
   const cy = Math.floor(cur / (w * d));
-  for (const [dx, dy, dz] of DIRS6) {
+  for (const [dx, dy, dz] of DIR_OFFSETS6) {
     const [nx, ny, nz] = [cx + dx, cy + dy, cz + dz];
     if (nx < 0 || nx >= w || ny < 0 || ny >= h || nz < 0 || nz >= d) continue;
     const next = (ny * d + nz) * w + nx;

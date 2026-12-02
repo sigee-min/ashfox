@@ -2,6 +2,7 @@ import type { CubeFaceDirection } from '../../../model/scene';
 import type { IntVec3 } from '../../../project/structure/contract';
 import type { BlockDescriptor } from '../tiles/blocks';
 import type { StructureGrid, StructureLightingField } from '../contract';
+import { DIR_OFFSETS6 } from '../gridQuery';
 
 export interface VertexWeatherSample {
   r: number;
@@ -56,15 +57,6 @@ const enclosedMaskFor = (grid: StructureGrid): Uint8Array => {
   }
   return mask;
 };
-
-const DIRS6: readonly IntVec3[] = [
-  [1, 0, 0],
-  [-1, 0, 0],
-  [0, 1, 0],
-  [0, -1, 0],
-  [0, 0, 1],
-  [0, 0, -1],
-];
 
 const isChimneyMasonry = (desc: BlockDescriptor): boolean =>
   desc.shape === 'full' &&
@@ -191,7 +183,7 @@ export const isWindowInteriorFacing = (
 ): boolean => {
   if (isInsideEnclosedRoom(grid, x, y, z)) return true;
   const [w, h, d] = grid.size;
-  for (const [dx, dy, dz] of DIRS6) {
+  for (const [dx, dy, dz] of DIR_OFFSETS6) {
     const nx = x + dx;
     const ny = y + dy;
     const nz = z + dz;

@@ -12,8 +12,9 @@ import type {
   StructureLodLevels,
   StructurePropInstance,
 } from '../contract';
+import { DIRS6 } from '../gridQuery';
 import { samplePropLightRgb } from './lighting';
-import { buildExtMask, DIRS6, faceAxes, type LodCell, type LodCtx } from './lodContext';
+import { buildExtMask, faceAxes, type LodCell, type LodCtx } from './lodContext';
 import { emitNonFull, emitSlice } from './lodMesh';
 import type { CachedBlockState } from './shapes';
 import { isInsideEnclosedRoom } from '../weather/vertexWeather';

@@ -1,5 +1,5 @@
-import type { CubeFaceDirection } from '../../../model/scene';
 import type { CardinalFacing } from '../../../project/structure/contract';
+import { CARDINALS, DIRS6, OPPOSITE, voxelAt } from '../gridQuery';
 import { pushQuad, writeSpecBoxBounds, type MeshCtx, type NonFullScratch } from '../mesh/batch';
 import type { BlockRenderLayer } from '../tiles/blocks';
 import {
@@ -13,7 +13,6 @@ import { writeSpecBoxUv, type LocalBoxSpec } from '../mesh/shapes';
 import * as sv from '../mesh/subvoxel';
 import { resolveTrimProfileAt, type TrimProfile } from './trimProfile';
 
-export const DIRS6: readonly CubeFaceDirection[] = ['north', 'south', 'east', 'west', 'up', 'down'];
 export const DIR_BIT = {
   north: 1,
   south: 2,
@@ -55,7 +54,7 @@ export const trimAir = (t: TrimCtx, x: number, y: number, z: number): boolean =>
   sv.isTrueAirAt(t.ctx.grid, t.ctx.descriptors, x, y, z);
 
 export const trimVox = (t: TrimCtx, x: number, y: number, z: number): number =>
-  sv.voxelAt(t.ctx.grid, x, y, z);
+  voxelAt(t.ctx.grid, x, y, z);
 
 export const emitTrimBox = (
   t: TrimCtx,
@@ -117,7 +116,7 @@ export const emitTrimStrip = (
   const [ox, oz] = sv.OUTWARD[dir];
   sv.writeStripSpec(STRIP_SCRATCH, dir, s[0], s[1], s[2], s[3], s[4], s[5], s[7] ?? 'opaque');
   const sPos = smp ?? ([pos[0] + ox, pos[1], pos[2] + oz] as const);
-  return emitTrimBox(t, pos, sPos, STRIP_SCRATCH, DIR_BIT[sv.OPPOSITE[dir]] | (s[6] ?? 0));
+  return emitTrimBox(t, pos, sPos, STRIP_SCRATCH, DIR_BIT[OPPOSITE[dir]] | (s[6] ?? 0));
 };
 
 export const scanTrimDirRows = (
@@ -126,7 +125,7 @@ export const scanTrimDirRows = (
   fn: (dir: CardinalFacing, ax: boolean, v: number, uMax: number) => number,
 ): number => {
   let count = 0;
-  for (const dir of sv.CARDINALS) {
+  for (const dir of CARDINALS) {
     const ax = dir === 'north' || dir === 'south';
     for (let v = 0; v < (ax ? d : w); v += 1) count += fn(dir, ax, v, ax ? w : d);
   }
@@ -143,8 +142,7 @@ const isBottomEaveStair = (
   const v = trimVox(t, x, y, z);
   if (v <= 0 || t.ctx.descriptors[v]!.shape !== 'stair') return false;
   const cached = t.ctx.parsedStates[v]!;
-  if (cached.parsed.properties.half === 'top' || sv.OPPOSITE[cached.facing] !== eaveDir)
-    return false;
+  if (cached.parsed.properties.half === 'top' || OPPOSITE[cached.facing] !== eaveDir) return false;
   const [ox, oz] = sv.OUTWARD[eaveDir];
   return trimVox(t, x + ox, y, z + oz) <= 0 && trimVox(t, x + ox, y - 1, z + oz) <= 0;
 };
@@ -190,7 +188,7 @@ const emitBargeboardCell = (t: TrimCtx, x: number, y: number, z: number): number
     (trimVox(t, x, y + 1, z) > 0 ? DIR_BIT.up : 0);
   const prof = resolveTrimProfileAt(t.ctx.grid, x, y, z, t.profile);
   let count = 0;
-  for (const perp of sv.PERP_DIRS[sv.OPPOSITE[cached.facing]]) {
+  for (const perp of sv.PERP_DIRS[OPPOSITE[cached.facing]]) {
     const [px, pz] = sv.OUTWARD[perp];
     if (trimVox(t, x + px, y, z + pz) <= 0 && trimVox(t, x - px, y, z - pz) > 0)
       count += emitTrimStrip(t, [x, y, z], perp, [2, 0, 16, 0, 4, prof.eaveTile, occSkip]);
@@ -221,7 +219,7 @@ const emitChimneyCell = (t: TrimCtx, x: number, y: number, z: number): number =>
   if (!desc || desc.shape !== 'full' || !sv.isChimneyBrickTile(desc.top)) return 0;
   if (trimVox(t, x, y - 1, z) !== v || trimVox(t, x, y - 2, z) !== v) return 0;
   let openSides = 0;
-  for (const c of sv.CARDINALS)
+  for (const c of CARDINALS)
     if (trimVox(t, x + sv.OUTWARD[c][0], y, z + sv.OUTWARD[c][1]) <= 0) openSides += 1;
   if (openSides < 3) return 0;
   const ab = trimVox(t, x, y + 1, z);

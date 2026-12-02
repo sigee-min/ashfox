@@ -6,7 +6,7 @@ import {
   type ExportAdaptedDocument,
   type ExportAdapterInput,
 } from '../adapter';
-import { validateProjectDocument } from '../../validation';
+import { validateProjectDocument } from '../../validation/project/validate';
 import { validateFormatProfile } from '../targetCheck/validate';
 import { createValidationContext } from '../../validation/context';
 import type { InvariantFinding, ValidationReport } from '../../validation/contract';

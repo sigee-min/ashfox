@@ -1,5 +1,5 @@
 import { compareText } from '../../stableOrder';
-import { assertProjectAnimationsExportable } from '../../animation/capability';
+import { assertProjectAnimationsExportable } from '../../animation/capability/project';
 import type { AnimationClip } from '../../model';
 import { assertValidatedExportTargetDocument } from '../pipeline/validate';
 import type { ExportAdaptedDocument } from '../adapter';

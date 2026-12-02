@@ -10,6 +10,7 @@ import {
   parseBlockState,
   withBlockProperties,
 } from '../../../project/structure/state';
+import { OPPOSITE, isInsideAnyRoom } from '../gridQuery';
 import { isOctagonOutside } from './octagon';
 import type { StructureRoomMeta } from '../contract';
 
@@ -19,13 +20,6 @@ export interface FloorRoomEnvelope {
   readonly minZ: number;
   readonly maxZ: number;
 }
-
-const OPPOSITE: Readonly<Record<CardinalFacing, CardinalFacing>> = {
-  north: 'south',
-  south: 'north',
-  east: 'west',
-  west: 'east',
-};
 
 const STAIR_FROM_KEY: readonly [string, string][] = [
   ['dark_oak', 'minecraft:dark_oak_stairs'],
@@ -417,28 +411,6 @@ export const emitArcadeOpening = (
     );
   }
   emitArcadeGalleryLintel(ctx, u0, u1, y1 + 1, spec.lintel);
-};
-
-export const isInsideAnyRoom = (
-  rooms: ReadonlyMap<string, StructureRoomMeta>,
-  x: number,
-  y: number,
-  z: number,
-): boolean => {
-  for (const r of rooms.values()) {
-    if (
-      x > r.from[0] &&
-      x < r.to[0] &&
-      y > r.from[1] &&
-      y < r.to[1] &&
-      z > r.from[2] &&
-      z < r.to[2] &&
-      !(r.shape === 'octagon' && isOctagonOutside(x, z, r.from, r.to))
-    ) {
-      return true;
-    }
-  }
-  return false;
 };
 
 export const canPlaceRoofCell = (

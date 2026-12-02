@@ -1,3 +1,4 @@
+import { cross3, normalize3, sub3 } from '../math/vec3';
 import type { UvRect, Vec2, Vec3 } from './identity';
 import type { CubeFaceDirection, CylinderNode, TaperNode, WedgeNode } from './scene';
 
@@ -8,23 +9,11 @@ export interface PrimitivePolygon {
   readonly uvWeights: readonly Vec2[];
 }
 
-const sub3 = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-
-const cross3 = (a: Vec3, b: Vec3): Vec3 => [
-  a[1] * b[2] - a[2] * b[1],
-  a[2] * b[0] - a[0] * b[2],
-  a[0] * b[1] - a[1] * b[0],
-];
-
-const normalize3 = (v: Vec3, fallback: Vec3): Vec3 => {
-  const len = Math.hypot(v[0], v[1], v[2]);
-  return len > 1e-8 ? [v[0] / len, v[1] / len, v[2] / len] : fallback;
-};
-
 const polyNormal = (vertices: readonly Vec3[], fallback: Vec3): Vec3 => {
   if (vertices.length < 3) return fallback;
   return normalize3(
     cross3(sub3(vertices[1]!, vertices[0]!), sub3(vertices[2]!, vertices[0]!)),
+    1e-8,
     fallback,
   );
 };

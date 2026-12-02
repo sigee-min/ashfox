@@ -29,11 +29,25 @@ export const cross3 = (a: Vec3, b: Vec3): Vec3 => [
 /** Compute the Euclidean length of a 3D vector. */
 export const length3 = (v: Vec3): number => Math.hypot(v[0], v[1], v[2]);
 
-/** Normalize a 3D vector, returning `[1, 0, 0]` when shorter than `eps`. */
-export const normalize3 = (v: Vec3, eps = 1e-6): Vec3 => {
+/** Normalize a 3D vector, returning `fallback` when shorter than `eps`. */
+export const normalize3 = (v: Vec3, eps = 1e-6, fallback: Vec3 = [1, 0, 0]): Vec3 => {
   const length = length3(v);
-  return length > eps ? [v[0] / length, v[1] / length, v[2] / length] : [1, 0, 0];
+  return length > eps ? [v[0] / length, v[1] / length, v[2] / length] : fallback;
 };
+
+/** Default component tolerance for identity transform vector checks. */
+export const IDENTITY_EPSILON = 0.000001;
+
+/** Return true when a 3D translation vector is at the origin within `eps`. */
+export const isIdentityPosition = (value: Vec3, eps = IDENTITY_EPSILON): boolean =>
+  Math.abs(value[0]) <= eps && Math.abs(value[1]) <= eps && Math.abs(value[2]) <= eps;
+
+/** Return true when a 3D Euler rotation vector is zero within `eps`. */
+export const isIdentityRotation = isIdentityPosition;
+
+/** Return true when a 3D scale vector is `[1, 1, 1]` within `eps`. */
+export const isIdentityScale = (value: Vec3, eps = IDENTITY_EPSILON): boolean =>
+  Math.abs(value[0] - 1) <= eps && Math.abs(value[1] - 1) <= eps && Math.abs(value[2] - 1) <= eps;
 
 export interface CleanZeroOptions {
   readonly epsilon?: number;

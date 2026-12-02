@@ -1,4 +1,4 @@
-import type { InvariantFinding } from '../validation';
+import type { InvariantFinding } from '../validation/contract';
 
 export type ProductionReadinessCode =
   | 'production.geometry_missing'

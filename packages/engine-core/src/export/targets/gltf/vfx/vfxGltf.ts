@@ -1,4 +1,5 @@
 import { mulQuat, quatFromAxisAngle, quatFromEulerXyzDeg } from '../../../../animation/quat';
+import { clamp01 } from '../../../../math/scalar';
 import { parseSurfaceColor } from '../../../../textures/color';
 import type {
   CompiledVfx,
@@ -8,7 +9,6 @@ import type {
 } from '../../../../vfx/contract';
 import {
   analyzeAlphaCurve,
-  clampUnit,
   computeDissolveCellUvs,
   evalScalarLifeCurve,
   scaleStopsToTrack,
@@ -35,7 +35,7 @@ const createAlphaMaterialResolver = (
 ): ((alpha: number) => number) => {
   const cache = new Map<number, number>();
   return (alpha: number): number => {
-    const q = Math.round(clampUnit(alpha) * 1000);
+    const q = Math.round(clamp01(alpha) * 1000);
     const existing = cache.get(q);
     if (existing !== undefined) return existing;
     const matIndex = addUnlitMaterial(state, `vfx_${el.id}`, imageIndex, el.blendMode, true, [
@@ -56,7 +56,7 @@ const createVertexAlphaResolver = (
 ): ((alpha: number) => number) => {
   const cache = new Map<number, number>();
   return (alpha: number): number => {
-    const byte = Math.round(clampUnit(alpha) * 255);
+    const byte = Math.round(clamp01(alpha) * 255);
     const existing = cache.get(byte);
     if (existing !== undefined) return existing;
     const values = new Array<number>(vertexCount * 4).fill(255);
@@ -75,7 +75,7 @@ const bakeDissolveFrameAlpha = (el: CompiledVfxElement): Uint8Array => {
   const atlas = el.dissolveAtlas!;
   const rgba = new Uint8Array(atlas.rgba);
   for (let f = 0; f < atlas.frameCount; f += 1) {
-    const alpha = clampUnit(evalScalarLifeCurve(el.alphaCurve, (f + 0.5) / atlas.frameCount));
+    const alpha = clamp01(evalScalarLifeCurve(el.alphaCurve, (f + 0.5) / atlas.frameCount));
     if (alpha >= 0.9999) continue;
     const x0 = (f % atlas.columns) * atlas.cellWidth;
     const y0 = Math.floor(f / atlas.columns) * atlas.cellHeight;

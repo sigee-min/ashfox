@@ -37,7 +37,8 @@ import {
   type Xf,
 } from './modelLodShell';
 import { compileGltfCustomPrimitiveData } from '../mesh/primMesh';
-import { addVec3, isIdentityRotation, isIdentityScale, rotateVec3ByQuaternion } from '../spatial';
+import { isIdentityRotation, isIdentityScale } from '../../../../math/vec3';
+import { addVec3, rotateVec3ByQuaternion } from '../spatial';
 
 export {
   computeModelBoundsAndPartSizes,

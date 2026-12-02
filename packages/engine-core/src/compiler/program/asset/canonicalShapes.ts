@@ -6,11 +6,9 @@ import type { AssetTexturePlan } from './texture/contract';
 import type { AssetExactNumber } from './value/contract';
 import type { createGeometryLayout } from './canonicalLayout';
 import { lowerAssetFrameToBoneTransform } from './frameLower';
+import { INTEGER_BOUNDARY, MAX_SAFE, NUMBER_BOUNDARY } from './canonicalSupport';
 import {
   CUBE_FACES,
-  INTEGER_BOUNDARY,
-  MAX_SAFE,
-  NUMBER_BOUNDARY,
   addExact,
   boolean,
   canonical,

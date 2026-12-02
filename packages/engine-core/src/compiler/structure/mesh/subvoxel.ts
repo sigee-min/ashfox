@@ -5,8 +5,6 @@ import { bx, em, MASK_D, MASK_U, MASK_UD, rotateBox, type LocalBoxSpec } from '.
 
 export { rotateBox, type LocalBoxSpec };
 export {
-  CARDINALS,
-  OPPOSITE,
   OUTWARD,
   PERP_DIRS,
   chimneyCapSpecs,
@@ -18,7 +16,6 @@ export {
   isTrueAirAt,
   openingSpan,
   pilasterSpecs,
-  voxelAt,
   windowMullionSpecs,
   writeStripSpec,
 } from './subvoxelTrim';

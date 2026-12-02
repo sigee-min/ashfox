@@ -28,8 +28,9 @@ import {
   type ParsedState,
 } from './graphSource';
 import type { WorkspaceLimits } from './limits';
+import { pathsForManifestPackage } from './lockCheck';
 import { readAuthoredAssetWorkspace } from './reader';
-import { pathsForManifestPackage, validateWorkspaceStructure } from './validation';
+import { validateWorkspaceStructure } from './validation';
 
 const checkDeclaredDependencies = (
   packages: readonly (WorkspacePackage | LockedPackage)[],

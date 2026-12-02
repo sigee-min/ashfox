@@ -129,19 +129,20 @@ source branches are not part of Ashfox.
 | --- | --- |
 | workspace records, paths, locks, changes, hashes, and graph closure | `packages/engine-core/src/project/workspace/` |
 | virtual `std/*` library resolution and catalog descriptors | `packages/engine-core/src/project/stdlib/` (`library/std/*`) |
-| shared `ashfox 1` tokens, block parser, block-AST lowering (`blockLowering.ts`), and exact expression grammar | `packages/engine-core/src/project/program/syntax/` |
+| shared `ashfox 1` tokens, block parser, block-AST lowering (`blockLowering.ts`, including shared `readVec3`), and exact expression grammar | `packages/engine-core/src/project/program/syntax/` |
 | deterministic fuzzy suggestions and domain docs hints | `packages/engine-core/src/project/source/suggest.ts` |
 | package-aware asset AST and parser | `packages/engine-core/src/project/program/asset/` |
-| nominal resolution, Typed HIR, hygiene walk (`hygieneWalk.ts`), instantiation, texture bleed (`texture/bleed.ts`), and concrete lowering | `packages/engine-core/src/compiler/program/asset/` |
-| animation curves, quaternions, wave/gait/IK/spring/combat/layer solvers, and clip bake | `packages/engine-core/src/animation/` |
-| concrete scene, primitives (`taper`/`wedge`/`cylinder`), colliders, expressions, and PBR textures | `packages/engine-core/src/model/` |
-| texture raster, unified atlas packing (`atlas/{contract,maxRects,pack}.ts`), hex RGB/OKLCH color math (`color.ts`, `oklch.ts`), PBR maps, and PNG encoding | `packages/engine-core/src/textures/` |
+| nominal resolution, Typed HIR, hygiene walk (`hygieneWalk.ts`), instantiation, canonical boundaries (`canonicalSupport.ts`), texture bleed (`texture/bleed.ts`), and concrete lowering | `packages/engine-core/src/compiler/program/asset/` |
+| shared scalar and 3D vector math, normalization, and identity transform predicates | `packages/engine-core/src/math/{scalar,vec3}.ts` |
+| animation curves, quaternions (`quat.ts`), wave/gait/IK/spring/combat/layer solvers, clip bake, and capability checks (`capability/`) | `packages/engine-core/src/animation/` |
+| concrete scene, primitives (`taper`/`wedge`/`cylinder`), colliders, expressions, export preset authority (`exportFormat.ts`), and PBR textures | `packages/engine-core/src/model/` |
+| texture raster, recipe composition/PNG encoding (`textureRecipe/`), unified atlas packing (`atlas/{contract,maxRects,pack}.ts`), hex RGB/OKLCH color math (`color.ts`, `oklch.ts`), and PBR maps | `packages/engine-core/src/textures/` |
 | pure VFX simulation, primitives, dissolve flipbook, and audit (no `export/` import) | `packages/engine-core/src/vfx/` |
 | hook schemas/anchors/volumes/cues/meta/zones, modularity guard, and language bindings (`ts`/`cs`/`gd`) | `packages/engine-core/src/hooks/` |
 | canonical and target validation | `packages/engine-core/src/validation/` |
 | quality audits across models (`jointIntegrity.ts`, `exprAudit.ts`, `telemetrySum.ts`), raster stats, sprites, structures, and worlds | `packages/engine-core/src/audit/{model,raster,sprite,structure,world}/` |
 | target compatibility and unified artifact bytes (glTF/GLB grouped under `targets/gltf/{animation,lod,material,mesh,structure,vfx,world}/`, Minecraft) | `packages/engine-core/src/export/` |
-| structure evaluation (`ops/opContext.ts` + `STRUCTURE_OP_HANDLERS`) across `{roof,trim,weather,mesh,ops,meta,tiles,interior}/` | `packages/engine-core/src/compiler/structure/` |
+| structure evaluation (`ops/opContext.ts` + `STRUCTURE_OP_HANDLERS`) and shared grid directions/queries (`gridQuery.ts`) across `{roof,trim,weather,mesh,ops,meta,tiles,interior}/` | `packages/engine-core/src/compiler/structure/` |
 | world parsing, 3-field spline geomorphology (`splines.ts`, `fields.ts`), soil-depth rock exposure (`soilDepth.ts`), erosion/hydrology (`hydroFlow.ts`, `hydroSort.ts`, `hydroLakes.ts`), spline road grading (`roadSpline.ts`, `roadGrade.ts`), chunked meshing (`worldBuffer.ts`, `worldColumns.ts`, `worldSurfaceTable.ts`, `worldRisers.ts`, `worldRiserSpan.ts`, `worldRoad.ts`, `worldRoadPath.ts`, `worldCanopy.ts`), and golden-hour QA (`worldQaLight.ts`, `worldQaProp.ts`, `worldQaSample.ts`) | `packages/engine-core/src/{project,compiler,audit}/world/`, `export/targets/gltf/world/` |
 | engine runtime SDK generators (`three/`, `unity/`, `godot/`, shared `contract.ts` & `hotReload.ts`) | `packages/engine-core/src/sdk/` |
 | directory template compiler pipeline (`registry` + `DOMAIN_ENTRY_COMPILERS`) | `packages/engine-core/src/compiler/directory/` |
@@ -237,7 +238,7 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
 - **Sound**: parsed in `project/sound/`, synthesized through pure true-stereo DSP in
   `packages/audio-core` (`sourceFactory.ts` source registry), and checked against profile budgets (`impact | foley | creature | magic | ui | ambient`).
 - **Structure**: parsed in `project/structure/`, evaluated via `StructureOpContext`
-  (`ops/opContext.ts`) and the closed `STRUCTURE_OP_HANDLERS` lookup table across
+  (`ops/opContext.ts`), shared grid directions/queries (`gridQuery.ts`), and the closed `STRUCTURE_OP_HANDLERS` lookup table across
   `ops/opsVoxel.ts`, `ops/opsArch.ts`, and `ops/opsTransform.ts` with modular
   `roof/`, `trim/`, `weather/`, `mesh/`, `meta/`, `tiles/`, and `interior/` passes
   (shell, trim, radiosity/bounce, sun shafts, path/enclosure solvers, NBT/item lowering).

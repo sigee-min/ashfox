@@ -16,8 +16,8 @@ import { lowerBones } from './canonicalBones';
 import { bakeInstantiatedMotion, shouldUseMotionBake } from './canonicalBake';
 import { compareDiagnostics } from './diagnostics';
 import {
-  INTEGER_BOUNDARY,
   MAX_MOTION_FRAMES,
+  MOTION_FPS_BOUNDARY,
   NUMBER_BOUNDARY,
   addIssue,
   canonicalNumber,
@@ -100,7 +100,7 @@ const readMotionTiming = (
     location,
     diagnostics,
   );
-  const fps = canonicalNumber(motion.fps, 'plain', INTEGER_BOUNDARY, location, diagnostics);
+  const fps = canonicalNumber(motion.fps, 'plain', MOTION_FPS_BOUNDARY, location, diagnostics);
   if (duration === null || fps === null || duration <= 0 || !isRestRelative(motion)) {
     if (duration !== null && duration <= 0) {
       addIssue(

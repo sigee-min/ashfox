@@ -1,9 +1,6 @@
 import type { ProjectDocument } from '../model';
-import {
-  validateProjectDocument,
-  type InvariantFinding,
-  type ValidationReport,
-} from '../validation';
+import { validateProjectDocument } from '../validation/project/validate';
+import type { InvariantFinding, ValidationReport } from '../validation/contract';
 import { evaluateAnimationReadiness } from './animation';
 import { evaluateGeometryReadiness } from './geometry';
 import type { ProductionReadinessReport } from './contract';

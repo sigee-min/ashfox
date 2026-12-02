@@ -3,6 +3,7 @@ import type { CubeFaceDirection } from '../../../model/scene';
 import type { IntVec3 } from '../../../project/structure/contract';
 import type { BlockDescriptor } from '../tiles/blocks';
 import type { PlayableLight, StructureGrid, StructureLightingField } from '../contract';
+import { DIR_OFFSETS6 } from '../gridQuery';
 import { applyInteriorRadiosityBounce } from '../interior/applyBounce';
 import { collectInteriorLights } from '../meta/playableMeta';
 import {
@@ -37,15 +38,6 @@ export const FACE_BASIS: Readonly<Record<CubeFaceDirection, FaceBasis>> = {
   up: { normal: [0, 1, 0], uAxis: [1, 0, 0], vAxis: [0, 0, -1], shade: 1.0 },
   down: { normal: [0, -1, 0], uAxis: [1, 0, 0], vAxis: [0, 0, 1], shade: 0.64 },
 };
-
-const DIRS6: readonly IntVec3[] = [
-  [1, 0, 0],
-  [-1, 0, 0],
-  [0, 1, 0],
-  [0, -1, 0],
-  [0, 0, 1],
-  [0, 0, -1],
-];
 
 interface EmissiveProfile {
   readonly r: number;
@@ -191,7 +183,7 @@ const stepSkyNeighbors = (ctx: SkyCtx, cur: number): void => {
   const x = cur % w;
   const z = Math.floor(cur / w) % d;
   const y = Math.floor(cur / (w * d));
-  for (const [dx, dy, dz] of DIRS6) {
+  for (const [dx, dy, dz] of DIR_OFFSETS6) {
     const nx = x + dx;
     const ny = y + dy;
     const nz = z + dz;
@@ -287,7 +279,7 @@ const stepRgbNeighbors = (ctx: RgbCtx, cur: number): void => {
   const x = cur % w;
   const z = Math.floor(cur / w) % d;
   const y = Math.floor(cur / (w * d));
-  for (const [dx, dy, dz] of DIRS6) {
+  for (const [dx, dy, dz] of DIR_OFFSETS6) {
     const nx = x + dx;
     const ny = y + dy;
     const nz = z + dz;

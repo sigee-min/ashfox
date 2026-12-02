@@ -1,4 +1,4 @@
-export { EXPORT_PRESETS, exportCompatibilityFor, exportCompatibilityOptions } from './queries';
+export { exportCompatibilityFor, exportCompatibilityOptions } from './queries';
 export {
   exportPresetForBundle,
   exportTargetDescriptorForPreset,

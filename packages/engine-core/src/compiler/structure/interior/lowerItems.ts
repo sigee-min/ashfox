@@ -7,6 +7,7 @@ import type {
   InteriorVolumeAst,
 } from '../../../project/structure/interiorDef';
 import type { StructureRoomMeta } from '../contract';
+import { OPPOSITE } from '../gridQuery';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type AlcoveKind,
@@ -35,13 +36,6 @@ import {
 } from './zoneRect';
 
 export { convertPropAst, expandDraperyForRoom, resolvePropSize, scopeGroupSubItem, wallLineStep };
-
-const OPPOSITE_WALL: Readonly<Record<CardinalFacing, CardinalFacing>> = {
-  north: 'south',
-  south: 'north',
-  east: 'west',
-  west: 'east',
-};
 
 const convertAlcoveAst = (
   v: Extract<InteriorVolumeAst, { kind: 'alcove' }>,
@@ -78,7 +72,7 @@ const lowerNestedItems = (
   stories: InteriorStoryAst[],
   zone?: ZoneFootprint,
 ): void => {
-  const fallbackWall = OPPOSITE_WALL[ANCHOR_FACING[on]];
+  const fallbackWall = OPPOSITE[ANCHOR_FACING[on]];
   for (const sub of items) {
     if (sub.item === 'alcove') volumes.push(convertAlcoveAst(sub.spec, room, fallbackWall));
     else if (sub.item === 'story') stories.push(sub.spec);

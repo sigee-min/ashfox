@@ -17,10 +17,8 @@ import {
   computeOrganicTransform,
   propSurfaceHeight16,
 } from '../../src/compiler/structure/interior/props';
-import {
-  solveInteriorLayout,
-  validateClearPath,
-} from '../../src/compiler/structure/interior/solver';
+import { solveInteriorLayout } from '../../src/compiler/structure/interior/solver';
+import { validateClearPath } from '../../src/compiler/structure/interior/solverPath';
 import { compileStoryVignette } from '../../src/compiler/structure/interior/vignettes';
 
 const ZEN_DNA: StyleDna = {

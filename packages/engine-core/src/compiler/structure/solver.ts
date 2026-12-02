@@ -1,6 +1,7 @@
 import type { CardinalFacing, IntVec3 } from '../../project/structure/contract';
 import { formatBlockState, parseBlockState } from '../../project/structure/state';
 import type { StructureOpeningMeta, StructureRoomMeta } from './contract';
+import { OPPOSITE } from './gridQuery';
 import { isOctagonOutside } from './ops/octagon';
 
 const DIRS: Readonly<Record<CardinalFacing, readonly [number, number]>> = {
@@ -20,12 +21,6 @@ const TURN_RIGHT: Readonly<Record<CardinalFacing, CardinalFacing>> = {
   east: 'south',
   south: 'west',
   west: 'north',
-};
-const OPPOSITE: Readonly<Record<CardinalFacing, CardinalFacing>> = {
-  north: 'south',
-  south: 'north',
-  east: 'west',
-  west: 'east',
 };
 
 const NON_SOLID_TOKENS = [
