@@ -6,7 +6,7 @@ import {
 import { clamp01 } from '../../../../compiler/world/noise';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
-import { computeSurfaceLightRgb } from './worldQaLight';
+import { computeSurfaceLightRgb, computeWorldSunDir } from './worldQaLight';
 import { resolveWorldCameraFraming, type WorldCameraFraming } from './worldQaCam';
 import { renderWorldCameraPng, type WorldCameraOptions } from './worldQaView';
 
@@ -130,13 +130,6 @@ const drawPolyline = (
   }
 };
 
-const computeSunDir = (product: WorldProduct): readonly [number, number, number] => {
-  const el = (product.source.atmosphere.sunElevationDeg * Math.PI) / 180;
-  const az = (product.source.atmosphere.sunAzimuthDeg * Math.PI) / 180;
-  const cosEl = Math.cos(el);
-  return [Math.sin(az) * cosEl, Math.sin(el), Math.cos(az) * cosEl];
-};
-
 const shadeTopDownPixel = (
   product: WorldProduct,
   wx: number,
@@ -158,40 +151,58 @@ const shadeTopDownPixel = (
     return [52 - depth * 32, 162 - depth * 96, 178 - depth * 64];
   }
   const biome = WORLD_BIOME_IDS[hf.biomes[idx]!] ?? 'temperate_grass';
-  const rgb = hf.roadMask[idx]! > 0.45 ? ([164, 152, 134] as const) : MAP_BIOME_RGB[biome];
+  const rMask = hf.roadMask[idx]!;
+  const rgb: readonly [number, number, number] =
+    rMask >= 0.9 ? [172, 158, 138] : rMask >= 0.38 ? [118, 114, 102] : MAP_BIOME_RGB[biome];
   const light = computeSurfaceLightRgb(product.source.atmosphere.preset, sunDot, 0.92);
   const contour = Math.abs(h % 10) < 0.8 ? 0.88 : 1;
   return [rgb[0] * light[0] * contour, rgb[1] * light[1] * contour, rgb[2] * light[2] * contour];
 };
 
-const drawMapOverlays = (
+const drawRoadOverlays = (
   product: WorldProduct,
   rgba: Uint8Array,
   width: number,
   height: number,
+  span: number,
+  toPx: (wx: number, wz: number) => [number, number],
 ): void => {
-  const hf = product.heightfield;
-  const span = Math.min(width, height);
-  const ox = (width - span) * 0.5;
-  const oy = (height - span) * 0.5;
-  const toPx = (wx: number, wz: number): [number, number] => [
-    Math.round(ox + ((wx + hf.size * 0.5) / hf.size) * (span - 1)),
-    Math.round(oy + ((wz + hf.size * 0.5) / hf.size) * (span - 1)),
-  ];
-  for (const r of product.rivers)
-    drawPolyline(rgba, width, height, r.points, toPx, [54, 152, 224], 1.2);
+  const pxPerM = span / product.heightfield.size;
   for (const road of product.roads) {
-    const col: readonly [number, number, number] =
-      road.kind === 'road' ? [228, 206, 160] : [196, 168, 120];
-    drawPolyline(rgba, width, height, road.points, toPx, col, road.kind === 'road' ? 1.5 : 1);
+    if (road.routeKind === 'ferry') {
+      drawPolyline(rgba, width, height, road.points, toPx, [110, 194, 214], 0.9);
+      continue;
+    }
+    const isPaved = road.kind === 'road';
+    const coreRad = Math.max(isPaved ? 1.1 : 0.8, road.width * 0.5 * pxPerM * 0.45);
+    const vergeRad = coreRad + (isPaved ? 1.1 : 0.7);
+    const vergeCol: readonly [number, number, number] = isPaved ? [98, 96, 92] : [132, 118, 88];
+    const coreCol: readonly [number, number, number] = isPaved ? [232, 212, 170] : [196, 166, 118];
+    drawPolyline(rgba, width, height, road.points, toPx, vergeCol, vergeRad);
+    drawPolyline(rgba, width, height, road.points, toPx, coreCol, coreRad);
   }
-  for (const inst of product.scatters) {
-    const [sx, sy] = toPx(inst.position[0], inst.position[2]);
-    drawDisc(rgba, width, height, sx, sy, 1.1, [24, 72, 28]);
-  }
+};
+
+const drawSettlementAndMarkerOverlays = (
+  product: WorldProduct,
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  span: number,
+  toPx: (wx: number, wz: number) => [number, number],
+): void => {
+  const worldSize = product.heightfield.size;
   for (const s of product.settlements) {
     const [sx, sy] = toPx(s.at[0], s.at[1]);
-    drawRing(rgba, width, height, sx, sy, Math.max(4, (s.radius / hf.size) * span), [250, 210, 92]);
+    drawRing(
+      rgba,
+      width,
+      height,
+      sx,
+      sy,
+      Math.max(4, (s.radius / worldSize) * span),
+      [250, 210, 92],
+    );
     for (const p of s.placements) {
       const [px, py] = toPx(p.position[0], p.position[2]);
       drawDisc(rgba, width, height, px, py, 2.2, [232, 92, 68]);
@@ -211,6 +222,30 @@ const drawMapOverlays = (
   }
 };
 
+const drawMapOverlays = (
+  product: WorldProduct,
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+): void => {
+  const hf = product.heightfield;
+  const span = Math.min(width, height);
+  const ox = (width - span) * 0.5;
+  const oy = (height - span) * 0.5;
+  const toPx = (wx: number, wz: number): [number, number] => [
+    Math.round(ox + ((wx + hf.size * 0.5) / hf.size) * (span - 1)),
+    Math.round(oy + ((wz + hf.size * 0.5) / hf.size) * (span - 1)),
+  ];
+  for (const r of product.rivers)
+    drawPolyline(rgba, width, height, r.points, toPx, [54, 152, 224], 1.2);
+  drawRoadOverlays(product, rgba, width, height, span, toPx);
+  for (const inst of product.scatters) {
+    const [sx, sy] = toPx(inst.position[0], inst.position[2]);
+    drawDisc(rgba, width, height, sx, sy, 1.1, [24, 72, 28]);
+  }
+  drawSettlementAndMarkerOverlays(product, rgba, width, height, span, toPx);
+};
+
 /** Renders a top-down hypsometric biome + river + road + settlement + cave + bridge QA map PNG. */
 export const renderWorldTopMapPng = (
   product: WorldProduct,
@@ -221,7 +256,7 @@ export const renderWorldTopMapPng = (
   const w = Math.max(16, Math.round(widthPx));
   const h = Math.max(16, Math.round(heightPx));
   const hf = product.heightfield;
-  const sunDir = computeSunDir(product);
+  const sunDir = computeWorldSunDir(product);
   const span = Math.min(w, h);
   const ox = (w - span) * 0.5;
   const oy = (h - span) * 0.5;

@@ -82,30 +82,30 @@ const canExtendGreedyRect = (
   return true;
 };
 
-const emitTopRectQuad = (
+const emitTopSubQuad = (
   scratch: ChunkColumnScratch,
   n: number,
-  x: number,
-  z: number,
-  w: number,
-  d: number,
+  h: number,
+  sx: number,
+  sz: number,
+  sw: number,
+  sd: number,
   originX: number,
   originZ: number,
   stepM: number,
+  u0: number,
+  v0: number,
+  uEnd: number,
+  vEnd: number,
+  r: number,
+  g: number,
+  b: number,
   buf: GreedyMeshBuffers,
 ): void => {
-  const idx = z * n + x;
-  const h = scratch.heights[idx]!;
-  const x0 = originX + x * stepM;
-  const x1 = originX + (x + w) * stepM;
-  const z0 = originZ + z * stepM;
-  const z1 = originZ + (z + d) * stepM;
-  const uvOff = scratch.tiles[idx]! * 4;
-  const u0 = ATLAS_TILE_UV_RECTS[uvOff]!;
-  const v0 = ATLAS_TILE_UV_RECTS[uvOff + 1]!;
-  const u1 = ATLAS_TILE_UV_RECTS[uvOff + 2]!;
-  const v1 = ATLAS_TILE_UV_RECTS[uvOff + 3]!;
-  const cOff = idx * 3;
+  const x0 = originX + sx * stepM;
+  const x1 = originX + (sx + sw) * stepM;
+  const z0 = originZ + sz * stepM;
+  const z1 = originZ + (sz + sd) * stepM;
   pushQuadFlat(
     buf,
     x0,
@@ -126,19 +126,72 @@ const emitTopRectQuad = (
     u0,
     v0,
     u0,
-    v1,
-    u1,
-    v1,
-    u1,
+    vEnd,
+    uEnd,
+    vEnd,
+    uEnd,
     v0,
-    columnAoAtCorner(scratch.heights, n, x, z, h),
-    columnAoAtCorner(scratch.heights, n, x, z + 1, h),
-    columnAoAtCorner(scratch.heights, n, x + 1, z + 1, h),
-    columnAoAtCorner(scratch.heights, n, x + 1, z, h),
-    scratch.rgb[cOff]!,
-    scratch.rgb[cOff + 1]!,
-    scratch.rgb[cOff + 2]!,
+    columnAoAtCorner(scratch.heights, n, sx, sz, h),
+    columnAoAtCorner(scratch.heights, n, sx, sz + sd, h),
+    columnAoAtCorner(scratch.heights, n, sx + sw, sz + sd, h),
+    columnAoAtCorner(scratch.heights, n, sx + sw, sz, h),
+    r,
+    g,
+    b,
   );
+};
+
+const emitTopRectQuad = (
+  scratch: ChunkColumnScratch,
+  n: number,
+  x: number,
+  z: number,
+  w: number,
+  d: number,
+  originX: number,
+  originZ: number,
+  stepM: number,
+  buf: GreedyMeshBuffers,
+): void => {
+  const idx = z * n + x;
+  const h = scratch.heights[idx]!;
+  const uvOff = scratch.tiles[idx]! * 4;
+  const u0 = ATLAS_TILE_UV_RECTS[uvOff]!;
+  const v0 = ATLAS_TILE_UV_RECTS[uvOff + 1]!;
+  const du = ATLAS_TILE_UV_RECTS[uvOff + 2]! - u0;
+  const dv = ATLAS_TILE_UV_RECTS[uvOff + 3]! - v0;
+  const cOff = idx * 3;
+  const [r, g, b] = [scratch.rgb[cOff]!, scratch.rgb[cOff + 1]!, scratch.rgb[cOff + 2]!];
+  const tileM = Math.max(2, stepM);
+  const maxCells = Math.max(1, Math.round(tileM / stepM));
+  for (let dz = 0; dz < d; dz += maxCells) {
+    const sd = Math.min(maxCells, d - dz);
+    const vEnd = v0 + dv * ((sd * stepM) / tileM);
+    for (let dx = 0; dx < w; dx += maxCells) {
+      const sw = Math.min(maxCells, w - dx);
+      const uEnd = u0 + du * ((sw * stepM) / tileM);
+      emitTopSubQuad(
+        scratch,
+        n,
+        h,
+        x + dx,
+        z + dz,
+        sw,
+        sd,
+        originX,
+        originZ,
+        stepM,
+        u0,
+        v0,
+        uEnd,
+        vEnd,
+        r,
+        g,
+        b,
+        buf,
+      );
+    }
+  }
 };
 
 const emitGreedyTopQuad = (

@@ -1,8 +1,20 @@
+import type { WorldRouteKind } from '../../project/world/contract';
 import type { WorldRiver, WorldRoadCrossing } from './contract';
-import { clamp01, gridWorldCoord, sampleGridBilinear } from './noise';
+import { MinHeap } from './hydroSort';
+import { gridWorldCoord, sampleGridBilinear } from './noise';
+import {
+  createRoadProfile,
+  resolveRoadProfileKind,
+  stampRoadProfileSegment,
+  type RoadBridgeZone,
+  type RoadStampContext,
+} from './roadGrade';
+import { smoothLegToSpline } from './roadSpline';
 
 export interface RoadRouteOptions {
   readonly name: string;
+  readonly kind: 'road' | 'route';
+  readonly routeKind?: WorldRouteKind;
   readonly waypoints: readonly (readonly [number, number])[];
   readonly width: number;
   readonly maxSlope: number;
@@ -14,60 +26,11 @@ export interface RoadRouteOptions {
   readonly surfaceIndex: number;
   readonly riverMask: Float32Array;
   readonly rivers: readonly WorldRiver[];
+  readonly bridges: readonly RoadBridgeZone[];
   readonly lockedPads: Uint8Array;
   readonly gridSize: number;
   readonly size: number;
   readonly cellSize: number;
-}
-
-class PathHeap {
-  private readonly nodes: number[] = [];
-  private readonly costs: number[] = [];
-
-  get size(): number {
-    return this.nodes.length;
-  }
-
-  push(node: number, cost: number): void {
-    this.nodes.push(node);
-    this.costs.push(cost);
-    let i = this.nodes.length - 1;
-    while (i > 0) {
-      const p = (i - 1) >> 1;
-      if (this.costs[p]! <= this.costs[i]!) break;
-      [this.nodes[i], this.nodes[p]] = [this.nodes[p]!, this.nodes[i]!];
-      [this.costs[i], this.costs[p]] = [this.costs[p]!, this.costs[i]!];
-      i = p;
-    }
-  }
-
-  pop(): number {
-    const top = this.nodes[0]!;
-    const lastN = this.nodes.pop()!;
-    const lastC = this.costs.pop()!;
-    if (this.nodes.length > 0) {
-      this.nodes[0] = lastN;
-      this.costs[0] = lastC;
-      this.siftDown(0);
-    }
-    return top;
-  }
-
-  private siftDown(start: number): void {
-    let i = start;
-    const n = this.nodes.length;
-    while (true) {
-      const l = i * 2 + 1;
-      const r = l + 1;
-      let b = i;
-      if (l < n && this.costs[l]! < this.costs[b]!) b = l;
-      if (r < n && this.costs[r]! < this.costs[b]!) b = r;
-      if (b === i) break;
-      [this.nodes[i], this.nodes[b]] = [this.nodes[b]!, this.nodes[i]!];
-      [this.costs[i], this.costs[b]] = [this.costs[b]!, this.costs[i]!];
-      i = b;
-    }
-  }
 }
 
 const DIRS = [
@@ -111,7 +74,7 @@ const relaxAStarNeighbors = (
   gScore: Float32Array,
   parent: Int32Array,
   closed: Uint8Array,
-  heap: PathHeap,
+  heap: MinHeap,
 ): void => {
   const cx = cur % opts.gridSize;
   const cz = (cur - cx) / opts.gridSize;
@@ -151,11 +114,12 @@ const traceParentCells = (
     trace = parent[trace]!;
   }
   cells.reverse();
-  if (cells.length <= 1)
+  if (cells.length <= 1) {
     return [
       [start[0], start[1]],
       [goal[0], goal[1]],
     ];
+  }
   cells[0] = [start[0], start[1]];
   cells[cells.length - 1] = [goal[0], goal[1]];
   return cells;
@@ -175,10 +139,10 @@ const runAStarLeg = (
   const startIdx = sz * opts.gridSize + sx;
   const goalIdx = gz * opts.gridSize + gx;
   gScore[startIdx] = 0;
-  const heap = new PathHeap();
+  const heap = new MinHeap(count * 2);
   heap.push(startIdx, Math.hypot(gx - sx, gz - sz));
   while (heap.size > 0) {
-    const cur = heap.pop();
+    const cur = heap.popIndex();
     if (cur === goalIdx) break;
     if (closed[cur]) continue;
     closed[cur] = 1;
@@ -216,26 +180,6 @@ const clampPolylineSlopes = (
   }
 };
 
-const smoothLeg2d = (raw: readonly (readonly [number, number])[]): [number, number][] => {
-  let pts: [number, number][] = [];
-  for (const [x, z] of raw) {
-    const prev = pts[pts.length - 1];
-    if (!prev || Math.hypot(x - prev[0], z - prev[1]) > 1e-4) pts.push([x, z]);
-  }
-  for (let pass = 0; pass < 2 && pts.length >= 3; pass += 1) {
-    const next: [number, number][] = [pts[0]!];
-    for (let i = 0; i < pts.length - 1; i += 1) {
-      const a = pts[i]!;
-      const b = pts[i + 1]!;
-      if (i > 0) next.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25]);
-      if (i < pts.length - 2) next.push([a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]);
-    }
-    next.push(pts[pts.length - 1]!);
-    pts = next;
-  }
-  return pts;
-};
-
 const sampleAndClampPolyline = (
   pts: readonly (readonly [number, number])[],
   opts: RoadRouteOptions,
@@ -246,99 +190,16 @@ const sampleAndClampPolyline = (
     z,
   ]);
   const locked = out.map((pt) => isLockedPoint(pt, opts));
-  clampPolylineSlopes(out, opts.maxSlope * 0.72, locked);
-  return out;
-};
-
-const stampRoadCell = (
-  nIdx: number,
-  dist: number,
-  py: number,
-  halfW: number,
-  shoulder: number,
-  opts: RoadRouteOptions,
-  roadDist: Float32Array,
-  baseHeights: Float32Array,
-): void => {
-  if (dist > shoulder) return;
-  const blend = dist <= halfW ? 1 : 1 - clamp01((dist - halfW) / (shoulder - halfW));
-  if (opts.gradeTerrain && blend >= opts.roadMask[nIdx]!) {
-    opts.roadMask[nIdx] = blend;
-    opts.roadSurface[nIdx] = opts.surfaceIndex;
-  }
-  if (
-    opts.gradeTerrain &&
-    !opts.lockedPads[nIdx] &&
-    opts.riverMask[nIdx]! < 0.25 &&
-    dist < roadDist[nIdx]!
-  ) {
-    roadDist[nIdx] = dist;
-    opts.heights[nIdx] = baseHeights[nIdx]! * (1 - blend) + py * blend;
-  }
-};
-
-const stampRoadDisk = (
-  px: number,
-  py: number,
-  pz: number,
-  halfW: number,
-  shoulder: number,
-  radCells: number,
-  opts: RoadRouteOptions,
-  roadDist: Float32Array,
-  baseHeights: Float32Array,
-): void => {
-  const [cx, cz] = worldToCell(px, pz, opts.gridSize, opts.size);
-  for (let dz = -radCells; dz <= radCells; dz += 1) {
-    const nz = cz + dz;
-    if (nz < 0 || nz >= opts.gridSize) continue;
-    for (let dx = -radCells; dx <= radCells; dx += 1) {
-      const nx = cx + dx;
-      if (nx < 0 || nx >= opts.gridSize) continue;
-      const dist = Math.hypot(
-        gridWorldCoord(nx, opts.gridSize, opts.size) - px,
-        gridWorldCoord(nz, opts.gridSize, opts.size) - pz,
-      );
-      stampRoadCell(
-        nz * opts.gridSize + nx,
-        dist,
-        py,
-        halfW,
-        shoulder,
-        opts,
-        roadDist,
-        baseHeights,
-      );
+  const limit = opts.maxSlope * 0.72;
+  clampPolylineSlopes(out, limit, locked);
+  for (let pass = 0; pass < 2; pass += 1) {
+    for (let i = 1; i < out.length - 1; i += 1) {
+      if (locked[i]) continue;
+      out[i]![1] = out[i - 1]![1] * 0.25 + out[i]![1] * 0.5 + out[i + 1]![1] * 0.25;
     }
   }
-};
-
-const stampRoadSegment = (
-  a: readonly [number, number, number],
-  b: readonly [number, number, number],
-  opts: RoadRouteOptions,
-  roadDist: Float32Array,
-  baseHeights: Float32Array,
-): void => {
-  const segLen = Math.hypot(b[0] - a[0], b[2] - a[2]);
-  const steps = Math.max(1, Math.ceil(segLen / (opts.cellSize * 0.5)));
-  const halfW = opts.width * 0.5;
-  const shoulder = halfW + Math.max(opts.cellSize * 1.1, opts.width * 0.45);
-  const radCells = Math.ceil(shoulder / opts.cellSize);
-  for (let s = 0; s <= steps; s += 1) {
-    const t = s / steps;
-    stampRoadDisk(
-      a[0] + (b[0] - a[0]) * t,
-      a[1] + (b[1] - a[1]) * t,
-      a[2] + (b[2] - a[2]) * t,
-      halfW,
-      shoulder,
-      radCells,
-      opts,
-      roadDist,
-      baseHeights,
-    );
-  }
+  clampPolylineSlopes(out, limit, locked);
+  return out;
 };
 
 const findNearestRiverId = (rivers: readonly WorldRiver[], x: number, z: number): string => {
@@ -390,7 +251,7 @@ const detectCrossings = (
   return markers;
 };
 
-/** Routes a road/route across waypoints via slope-penalized A*, grades terrain, and records river crossings. */
+/** Routes a road/route via shared MinHeap A* + Centripetal Catmull-Rom spline, 3-band grades terrain, and records river crossings. */
 export const routeAndGradePath = (
   opts: RoadRouteOptions,
 ): {
@@ -398,24 +259,47 @@ export const routeAndGradePath = (
   readonly actualMaxSlope: number;
   readonly crossings: readonly WorldRoadCrossing[];
 } => {
-  const smoothedPts: [number, number][] = [];
+  const splinePts: [number, number][] = [];
   for (let i = 0; i < opts.waypoints.length - 1; i += 1) {
-    const leg = smoothLeg2d(runAStarLeg(opts.waypoints[i]!, opts.waypoints[i + 1]!, opts));
-    const prev = smoothedPts[smoothedPts.length - 1];
-    if (prev && leg.length > 0 && Math.hypot(leg[0]![0] - prev[0], leg[0]![1] - prev[1]) <= 1e-4)
+    const leg = smoothLegToSpline(
+      runAStarLeg(opts.waypoints[i]!, opts.waypoints[i + 1]!, opts),
+      opts.cellSize,
+      opts.width,
+    );
+    const prev = splinePts[splinePts.length - 1];
+    if (prev && leg.length > 0 && Math.hypot(leg[0]![0] - prev[0], leg[0]![1] - prev[1]) <= 1e-4) {
       leg.shift();
-    smoothedPts.push(...leg);
+    }
+    splinePts.push(...leg);
   }
-  const points = sampleAndClampPolyline(smoothedPts, opts);
-  const roadDist = new Float32Array(opts.gridSize * opts.gridSize).fill(Infinity);
-  const baseHeights = opts.gradeTerrain ? Float32Array.from(opts.heights) : opts.heights;
+  const points = sampleAndClampPolyline(splinePts, opts);
+  const stampCtx: RoadStampContext = {
+    profile: createRoadProfile(
+      resolveRoadProfileKind(opts.kind, opts.routeKind),
+      opts.width,
+      opts.cellSize,
+    ),
+    gradeTerrain: opts.gradeTerrain,
+    surfaceIndex: opts.surfaceIndex,
+    heights: opts.heights,
+    baseHeights: opts.gradeTerrain ? Float32Array.from(opts.heights) : opts.heights,
+    roadMask: opts.roadMask,
+    roadSurface: opts.roadSurface,
+    roadDist: new Float32Array(opts.gridSize * opts.gridSize).fill(Infinity),
+    riverMask: opts.riverMask,
+    lockedPads: opts.lockedPads,
+    bridges: opts.bridges,
+    gridSize: opts.gridSize,
+    size: opts.size,
+    cellSize: opts.cellSize,
+  };
   let actualMaxSlope = 0;
   for (let i = 1; i < points.length; i += 1) {
     const a = points[i - 1]!;
     const b = points[i]!;
     const ds = Math.hypot(b[0] - a[0], b[2] - a[2]);
     if (ds > 1e-4) actualMaxSlope = Math.max(actualMaxSlope, Math.abs(b[1] - a[1]) / ds);
-    stampRoadSegment(a, b, opts, roadDist, baseHeights);
+    stampRoadProfileSegment(a, b, stampCtx);
   }
   const crossings = opts.gradeTerrain ? detectCrossings(points, opts) : [];
   return { points, actualMaxSlope, crossings };

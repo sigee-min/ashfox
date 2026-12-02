@@ -1,6 +1,18 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { sampleGridBilinear } from '../../../../compiler/world/noise';
 import { stringifyCompactDeterministicJson } from '../../../json';
+import type {
+  GltfDocument,
+  GltfExtensionName,
+  GltfImage,
+  GltfMaterial,
+  GltfMesh,
+  GltfNode,
+  GltfTexture,
+} from '../contract';
+import type { GltfBinaryWriter } from '../mesh/binary';
+import { buildTerrainPbrAtlas } from './worldAtlas';
+import { buildRoadPbrTextures } from './worldSurfaceTable';
 
 export const WORLD_LOD_DISTANCES: readonly [number, number, number] = [0, 96, 240];
 
@@ -168,4 +180,126 @@ export const buildWorldManifestJson = (
     ...(hasCanopy ? { canopyFile: 'world_canopy.glb' } : {}),
     chunks: chunkMetas,
   });
+};
+
+/** Encodes terrain, water, and road PBR material slots into a chunk glTF binary writer. */
+const appendRoadMaterial = (
+  writer: GltfBinaryWriter,
+  materials: GltfMaterial[],
+): { readonly roadImgBvs: readonly [number, number, number]; readonly roadMatIdx: number } => {
+  const roadTex = buildRoadPbrTextures();
+  const roadImgBvs: readonly [number, number, number] = [
+    writer.addBufferView(roadTex.baseColorPng),
+    writer.addBufferView(roadTex.metallicRoughnessPng),
+    writer.addBufferView(roadTex.normalPng),
+  ];
+  const roadMatIdx =
+    materials.push({
+      name: 'world_road_pbr',
+      pbrMetallicRoughness: {
+        baseColorTexture: { index: 3 },
+        metallicRoughnessTexture: { index: 4 },
+        metallicFactor: 1,
+        roughnessFactor: 1,
+      },
+      normalTexture: { index: 5, scale: 0.65 },
+    }) - 1;
+  return { roadImgBvs, roadMatIdx };
+};
+
+export const buildChunkMaterials = (
+  writer: GltfBinaryWriter,
+  hasWater: boolean,
+  hasRoad: boolean,
+) => {
+  const atlas = buildTerrainPbrAtlas();
+  const baseBv = writer.addBufferView(atlas.baseColorPng);
+  const mrBv = writer.addBufferView(atlas.metallicRoughnessPng);
+  const normBv = writer.addBufferView(atlas.normalPng);
+  const materials: GltfMaterial[] = [
+    {
+      name: 'world_voxel_terrain_pbr',
+      pbrMetallicRoughness: {
+        baseColorTexture: { index: 0 },
+        metallicRoughnessTexture: { index: 1 },
+        metallicFactor: 1,
+        roughnessFactor: 1,
+      },
+      normalTexture: { index: 2, scale: 0.75 },
+    },
+  ];
+  const waterMatIdx = hasWater
+    ? materials.push({
+        name: 'world_water',
+        pbrMetallicRoughness: {
+          baseColorFactor: [1, 1, 1, 0.82],
+          metallicFactor: 0.04,
+          roughnessFactor: 0.12,
+        },
+        alphaMode: 'BLEND',
+        doubleSided: true,
+      }) - 1
+    : -1;
+  const roadRes = hasRoad ? appendRoadMaterial(writer, materials) : null;
+  return {
+    imgBvs: [baseBv, mrBv, normBv] as const,
+    roadImgBvs: roadRes?.roadImgBvs ?? null,
+    materials,
+    waterMatIdx,
+    roadMatIdx: roadRes?.roadMatIdx ?? -1,
+  };
+};
+
+/** Assembles a complete `GltfDocument` header for a terrain chunk GLB. */
+export const buildChunkGltfDoc = (
+  cx: number,
+  cz: number,
+  writer: GltfBinaryWriter,
+  nodes: GltfNode[],
+  meshes: GltfMesh[],
+  imgBvs: readonly [number, number, number],
+  roadImgBvs: readonly [number, number, number] | null,
+  materials: GltfMaterial[],
+  usesInstancing: boolean,
+): GltfDocument => {
+  const used: GltfExtensionName[] = usesInstancing
+    ? ['MSFT_lod', 'EXT_mesh_gpu_instancing']
+    : ['MSFT_lod'];
+  const images: GltfImage[] = [
+    { bufferView: imgBvs[0], mimeType: 'image/png', name: 'terrain_base' },
+    { bufferView: imgBvs[1], mimeType: 'image/png', name: 'terrain_mr' },
+    { bufferView: imgBvs[2], mimeType: 'image/png', name: 'terrain_normal' },
+  ];
+  const textures: GltfTexture[] = [
+    { sampler: 0, source: 0, name: 'terrain_base' },
+    { sampler: 0, source: 1, name: 'terrain_mr' },
+    { sampler: 0, source: 2, name: 'terrain_normal' },
+  ];
+  if (roadImgBvs) {
+    images.push(
+      { bufferView: roadImgBvs[0], mimeType: 'image/png', name: 'road_base' },
+      { bufferView: roadImgBvs[1], mimeType: 'image/png', name: 'road_mr' },
+      { bufferView: roadImgBvs[2], mimeType: 'image/png', name: 'road_normal' },
+    );
+    textures.push(
+      { sampler: 0, source: 3, name: 'road_base' },
+      { sampler: 0, source: 4, name: 'road_mr' },
+      { sampler: 0, source: 5, name: 'road_normal' },
+    );
+  }
+  return {
+    asset: { version: '2.0', generator: 'ashfox engine core' },
+    extensionsUsed: used,
+    scene: 0,
+    scenes: [{ name: `c_${cx}_${cz}`, nodes: [0] }],
+    nodes,
+    buffers: [{ byteLength: writer.byteLength }],
+    bufferViews: writer.state.bufferViews,
+    accessors: writer.state.accessors,
+    meshes,
+    images,
+    samplers: [{ magFilter: 9728, minFilter: 9728, wrapS: 10497, wrapT: 10497 }],
+    textures,
+    materials,
+  };
 };

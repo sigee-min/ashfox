@@ -1,18 +1,13 @@
+import type { WorldSourceUnit, WorldTerrainEdge } from '../../project/world/contract';
 import {
-  WORLD_CLIMATES,
-  type WorldClimate,
-  type WorldLandform,
-  type WorldRegionSpec,
-  type WorldSourceUnit,
-  type WorldTerrainEdge,
-} from '../../project/world/contract';
-import { clamp01, createRng, fbm2d, gridWorldCoord, hash2d, smax, smoothstep } from './noise';
+  LANDFORM_BIASES,
+  clampSigned,
+  compileRegionField,
+  warpedRegionDist,
+  type CompiledRegionField,
+} from './landformBias';
+import { fbm2d, gridWorldCoord, smoothstep } from './noise';
 import { foldPeaksValleys } from './splines';
-
-export const ARCHIPELAGO_ISLANDS = 7;
-
-const CLIMATE_BASE_TEMP = new Float64Array([0.18, 0.52, 0.85, 0.88, 0.72]);
-const CLIMATE_BASE_MOIST = new Float64Array([0.42, 0.58, 0.16, 0.88, 0.28]);
 
 export interface WorldPhysicalFields {
   readonly gridSize: number;
@@ -28,253 +23,6 @@ export interface WorldPhysicalFields {
   readonly climates: Uint8Array;
 }
 
-interface CompiledRegionField {
-  readonly landform: WorldLandform;
-  readonly ax: number;
-  readonly az: number;
-  readonly radius: number;
-  readonly aboveSea: number;
-  readonly blendNorm: number;
-  readonly coastWarp: number;
-  readonly coastalPlain: number;
-  readonly ruggedness: number;
-  readonly climateScale: number;
-  readonly elevBias: number;
-  readonly rOuterW: number;
-  readonly rInnerW: number;
-  readonly climateIdx: number;
-  readonly baseTemp: number;
-  readonly baseMoist: number;
-  readonly regionSeed: number;
-  readonly isMassif: boolean;
-  readonly islands?: Float64Array;
-}
-
-interface RegionBias {
-  readonly targetC: number;
-  readonly targetE: number;
-  readonly pvGain: number;
-  readonly strata: number;
-}
-
-const clampSigned = (v: number): number => (v < -1 ? -1 : v > 1 ? 1 : v);
-
-const precomputeArchipelago = (radius: number, seed: number): Float64Array => {
-  const rng = createRng(seed + 109);
-  const data = new Float64Array(ARCHIPELAGO_ISLANDS * 3);
-  for (let i = 0; i < ARCHIPELAGO_ISLANDS; i += 1) {
-    const angle = (i / ARCHIPELAGO_ISLANDS) * Math.PI * 2 + rng() * 0.7;
-    const offR = (0.14 + rng() * 0.54) * radius;
-    const subR = (0.24 + rng() * 0.22) * radius;
-    data[i * 3] = Math.cos(angle) * offR;
-    data[i * 3 + 1] = Math.sin(angle) * offR;
-    data[i * 3 + 2] = subR;
-  }
-  return data;
-};
-
-const compileRegionField = (
-  spec: WorldRegionSpec,
-  seaLevel: number,
-  seed: number,
-  ri: number,
-): CompiledRegionField => {
-  const regionSeed = seed + ri * 7919;
-  const climateIdx = Math.max(0, WORLD_CLIMATES.indexOf(spec.climate as WorldClimate));
-  return {
-    landform: spec.landform,
-    ax: spec.at[0],
-    az: spec.at[1],
-    radius: spec.radius,
-    aboveSea: Math.max(1, spec.elevation - seaLevel),
-    blendNorm: spec.blend / Math.max(1, spec.radius),
-    coastWarp: spec.coastWarp,
-    coastalPlain: spec.coastalPlain,
-    ruggedness: spec.ruggedness,
-    climateScale: Math.max(1, spec.radius + spec.blend * 0.5),
-    elevBias: Math.max(0, spec.elevation) * 0.004,
-    rOuterW: spec.radius + spec.blend * 0.4,
-    rInnerW: spec.radius * 0.3,
-    climateIdx,
-    baseTemp: CLIMATE_BASE_TEMP[climateIdx] ?? 0.52,
-    baseMoist: CLIMATE_BASE_MOIST[climateIdx] ?? 0.58,
-    regionSeed,
-    isMassif: spec.landform === 'ridged_spire' || spec.landform === 'caldera',
-    ...(spec.landform === 'archipelago'
-      ? { islands: precomputeArchipelago(spec.radius, regionSeed) }
-      : {}),
-  };
-};
-
-const warpedRegionDist = (
-  dx: number,
-  dz: number,
-  radius: number,
-  seed: number,
-  coastWarp: number,
-): number => {
-  const safeR = Math.max(16, radius);
-  const rawDist = Math.hypot(dx, dz) / safeR;
-  if (coastWarp <= 1e-4) return rawDist;
-  const warpScale = coastWarp / 0.3;
-  const coastFade = smoothstep(0.54, 0.9, rawDist);
-  const interiorFade = smoothstep(0.25, 0.65, rawDist);
-  const f1 = 1.45 / safeR;
-  const f2 = 3.2 / safeR;
-  const warpX =
-    fbm2d(dx * f1, dz * f1, seed + 17, 3) * (safeR * 0.25 * warpScale * interiorFade) +
-    fbm2d(dx * f2, dz * f2, seed + 59, 2) * (safeR * 0.09 * warpScale * coastFade);
-  const warpZ =
-    fbm2d(dx * f1, dz * f1, seed + 37, 3) * (safeR * 0.25 * warpScale * interiorFade) +
-    fbm2d(dx * f2, dz * f2, seed + 83, 2) * (safeR * 0.09 * warpScale * coastFade);
-  const theta = Math.atan2(dz, dx);
-  const macroLobe =
-    0.13 *
-    Math.sin(theta * 2 + hash2d(seed, 13, 101) * Math.PI * 2) *
-    smoothstep(0.2, 0.58, rawDist);
-  const bayLobe =
-    (0.1 * Math.sin(theta * 3 + hash2d(seed, 29, 211) * Math.PI * 2) +
-      0.07 * Math.sin(theta * 5 + hash2d(seed, 47, 307) * Math.PI * 2) +
-      0.04 * Math.cos(theta * 7 + hash2d(seed, 71, 409) * Math.PI * 2)) *
-    coastFade;
-  const radialScale = Math.max(0.55, 1 + (macroLobe + bayLobe) * warpScale);
-  return Math.hypot(dx + warpX, dz + warpZ) / (safeR * radialScale);
-};
-
-type LandformBiasFn = (
-  r: CompiledRegionField,
-  dx: number,
-  dz: number,
-  wDist: number,
-  baseC: number,
-  baseE: number,
-) => RegionBias;
-
-const biasContinent: LandformBiasFn = (r, _dx, _dz, wDist, baseC, baseE) => {
-  const cp = clamp01(r.coastalPlain);
-  const shelf = smoothstep(1.2, 0.72, wDist);
-  const inland = smoothstep(0.95 - cp * 0.52, 0.16, wDist);
-  const warpScale = Math.min(1.4, r.coastWarp / 0.3);
-  const noiseMod = (baseC + 0.5) * 0.2 * warpScale;
-  const plainE = 0.46 * cp * shelf * (1 - inland * 0.75);
-  return {
-    targetC: clampSigned(-0.14 + shelf * 0.38 + inland * 0.64 + noiseMod * shelf),
-    targetE: clampSigned(baseE * 0.62 + plainE - 0.22 * inland),
-    pvGain: (0.35 + 0.75 * r.ruggedness) * smoothstep(1.06, 0.32, wDist),
-    strata: 0,
-  };
-};
-
-const biasIsland: LandformBiasFn = (r, _dx, _dz, wDist, baseC, baseE) => {
-  const shore = smoothstep(1.14, 0.52, wDist);
-  const crest = smoothstep(0.68, 0.1, wDist);
-  const warpScale = Math.min(1.4, r.coastWarp / 0.3);
-  return {
-    targetC: clampSigned(-0.18 + shore * 0.42 + crest * 0.54 + (baseC + 0.5) * 0.16 * warpScale),
-    targetE: clampSigned(baseE * 0.55 + 0.24 * shore * (1 - crest) - 0.36 * crest),
-    pvGain: (0.4 + 0.95 * r.ruggedness) * shore,
-    strata: 0,
-  };
-};
-
-const biasArchipelago: LandformBiasFn = (r, dx, dz, wDist, _baseC, baseE) => {
-  const islands = r.islands!;
-  let subLand = 0;
-  for (let i = 0; i < ARCHIPELAGO_ISLANDS; i += 1) {
-    const base = i * 3;
-    const sx = dx - islands[base]!;
-    const sz = dz - islands[base + 1]!;
-    const d = warpedRegionDist(sx, sz, islands[base + 2]!, r.regionSeed + i * 29, r.coastWarp);
-    subLand = smax(subLand, smoothstep(1.12, 0.2, d), 0.16);
-  }
-  const reef = smoothstep(1.22, 0.68, wDist) * 0.28;
-  const land = Math.min(1, subLand + reef * 0.35);
-  return {
-    targetC: clampSigned(-0.18 + land * 0.96),
-    targetE: clampSigned(baseE * 0.5 + 0.22 * (1 - subLand) - 0.44 * subLand),
-    pvGain: (0.45 + 0.9 * r.ruggedness) * (0.3 + 0.7 * subLand),
-    strata: 0,
-  };
-};
-
-const biasBasin: LandformBiasFn = (r, dx, dz, wDist, _baseC, baseE) => {
-  const safeR = Math.max(16, r.radius);
-  const outer = smoothstep(1.26, 0.62, wDist);
-  const floor = smoothstep(0.84, 0.25, wDist);
-  const rimBand = smoothstep(0.58, 0.88, wDist) * smoothstep(1.22, 0.92, wDist);
-  const inOutlet = dz > 0 ? 1 - smoothstep(0.14, 0.42, Math.abs(dx / safeR)) : 0;
-  const rim = rimBand * (1 - inOutlet);
-  const drain = dz > 0 ? smoothstep(0, 0.95, dz / safeR) * inOutlet * 0.14 : 0;
-  return {
-    targetC: clampSigned(0.16 + outer * 0.18 + rim * 0.44 - drain),
-    targetE: clampSigned(0.54 * floor + baseE * 0.28 * (1 - floor * 0.6) - 0.52 * rim),
-    pvGain: (0.28 + 0.7 * r.ruggedness) * (0.25 + 0.75 * rim),
-    strata: 0,
-  };
-};
-
-const biasAlpineValley: LandformBiasFn = (r, dx, dz, wDist, _baseC, baseE) => {
-  const safeR = Math.max(16, r.radius);
-  const outer = smoothstep(1.22, 0.62, wDist);
-  const bend = fbm2d(0, dz * 0.006, r.regionSeed + 131, 2) * safeR * 0.22;
-  const trough = smoothstep(0.18, 1.0, Math.abs(dx - bend) / (safeR * 0.34));
-  return {
-    targetC: clampSigned(0.14 + outer * (0.06 + trough * 0.66)),
-    targetE: clampSigned(0.56 * (1 - trough) + (baseE * 0.35 - 0.62) * trough),
-    pvGain: (0.3 + 1.0 * r.ruggedness) * (0.2 + 0.8 * trough),
-    strata: 0,
-  };
-};
-
-const biasCanyon: LandformBiasFn = (r, dx, dz, wDist, _baseC, _baseE) => {
-  const safeR = Math.max(16, r.radius);
-  const mesa = smoothstep(1.08, 0.46, wDist);
-  const wave = Math.sin((dz / safeR) * 3.4) * safeR * 0.16;
-  const meander = fbm2d(dz * 0.006, dx * 0.003, r.regionSeed + 181, 3) * safeR * 0.34 + wave;
-  const gorgeCut = smoothstep(0.28, 1.08, Math.abs(dx - meander) / (safeR * 0.18));
-  return {
-    targetC: clampSigned(0.08 + mesa * (0.06 + 0.58 * gorgeCut)),
-    targetE: clampSigned(0.52 * (1 - gorgeCut) - 0.42 * mesa * gorgeCut),
-    pvGain: (0.35 + 0.75 * r.ruggedness) * mesa * gorgeCut,
-    strata: mesa * gorgeCut * 0.88,
-  };
-};
-
-const biasCaldera: LandformBiasFn = (r, _dx, _dz, wDist, _baseC, baseE) => {
-  const outer = smoothstep(1.18, 0.56, wDist);
-  const rimArg = (wDist - 0.46) / 0.18;
-  const rim = Math.exp(-(rimArg * rimArg));
-  const crater = smoothstep(0.4, 0.14, wDist);
-  return {
-    targetC: clampSigned(0.14 + outer * 0.26 + rim * 0.72 - crater * 0.3),
-    targetE: clampSigned(baseE * 0.4 - 0.56 * rim + 0.44 * crater),
-    pvGain: (0.28 + 0.55 * r.ruggedness) * (0.2 + 0.8 * outer),
-    strata: 0,
-  };
-};
-
-const biasRidgedSpire: LandformBiasFn = (r, _dx, _dz, wDist, _baseC, baseE) => {
-  const core = smoothstep(0.82, 0.16, wDist);
-  const apron = smoothstep(0.96, 0.4, wDist);
-  return {
-    targetC: clampSigned(0.14 + apron * 0.18 + core * 0.58),
-    targetE: clampSigned(-0.88 * core + baseE * 0.24 * (1 - core)),
-    pvGain: 0.45 + (0.65 + 0.75 * r.ruggedness) * core,
-    strata: 0,
-  };
-};
-
-const LANDFORM_BIASES: Readonly<Record<WorldLandform, LandformBiasFn>> = {
-  continent: biasContinent,
-  island: biasIsland,
-  archipelago: biasArchipelago,
-  basin: biasBasin,
-  alpine_valley: biasAlpineValley,
-  canyon: biasCanyon,
-  caldera: biasCaldera,
-  ridged_spire: biasRidgedSpire,
-};
-
 const evalRimLift = (
   wx: number,
   wz: number,
@@ -289,7 +37,6 @@ const evalRimLift = (
   const radD = Math.hypot(nx, nz) * 0.78;
   const edgeNoise = fbm2d(wx * 0.011, wz * 0.011, seed + 211, 3) * 0.1;
   const rawLift = smoothstep(0.56, 0.96, 0.6 * boxD + 0.4 * radD + edgeNoise);
-  // Carve one organic river-outlet pass on the south perimeter so landlocked basins drain naturally instead of flooding.
   const passGap = nz > 0.2 ? smoothstep(0.14, 0.36, Math.abs(nx)) : 1;
   return rawLift * passGap;
 };
@@ -361,6 +108,78 @@ const accumulateRegionBias = (
   acc[6] = sumElev;
 };
 
+const applyBasinAndTalusPolish = (
+  wx: number,
+  wz: number,
+  dwX: number,
+  dwZ: number,
+  edge: WorldTerrainEdge,
+  rimLift: number,
+  seed: number,
+  cep: Float64Array,
+): void => {
+  let c = cep[0]!;
+  let e = cep[1]!;
+  let pvG = cep[2]!;
+  if (edge === 'landlocked') {
+    const floorW = smoothstep(0.48, 0.06, rimLift);
+    if (floorW > 1e-3) {
+      const moraine = fbm2d((wx + dwX * 0.4) * 0.022, (wz - dwZ * 0.4) * 0.022, seed + 521, 3);
+      const drumlin = fbm2d(wx * 0.039, wz * 0.039, seed + 641, 2);
+      c += (moraine * 0.055 + drumlin * 0.025) * floorW;
+      e += (-Math.abs(moraine) * 0.14 + drumlin * 0.08) * floorW;
+      pvG += Math.max(0, moraine) * 0.18 * floorW;
+    }
+  }
+  const cliffToe = smoothstep(-0.62, -0.34, e) * smoothstep(0.02, -0.22, e);
+  const rimToe =
+    edge === 'landlocked' ? smoothstep(0.06, 0.24, rimLift) * smoothstep(0.62, 0.28, rimLift) : 0;
+  const talusW = Math.max(cliffToe * 0.65, rimToe);
+  if (talusW > 1e-3) {
+    const scree = fbm2d((wx + dwX * 0.5) * 0.028, (wz + dwZ * 0.5) * 0.028, seed + 709, 3);
+    const fan = 1 - Math.abs(fbm2d(wx * 0.042, wz * 0.042, seed + 823, 2));
+    c += scree * 0.036 * talusW;
+    e += (0.045 + scree * 0.07 + fan * 0.05) * talusW;
+    pvG += fan * 0.14 * talusW;
+  }
+  cep[0] = c;
+  cep[1] = e;
+  cep[2] = pvG;
+};
+
+const blendRegionAndRim = (
+  baseC: number,
+  baseE: number,
+  rimLift: number,
+  acc: Float64Array,
+  out: Float64Array,
+): { readonly elev: number; readonly strata: number } => {
+  const [maxW, sumPW, sumC, sumE, sumPvG, sumStrata, sumElev] = [
+    acc[0]!,
+    acc[1]!,
+    acc[2]!,
+    acc[3]!,
+    acc[4]!,
+    acc[5]!,
+    acc[6]!,
+  ];
+  const hasReg = sumPW > 1e-5;
+  let c = hasReg ? baseC * (1 - maxW) + (sumC / sumPW) * maxW : baseC;
+  let e = hasReg ? baseE * (1 - maxW) + (sumE / sumPW) * maxW : baseE;
+  let pvG = hasReg ? 1 - maxW + (sumPvG / sumPW) * maxW : 1;
+  let elev = hasReg ? 72 * (1 - maxW) + (sumElev / sumPW) * maxW : 72;
+  if (rimLift > 0) {
+    c = Math.max(c, c * (1 - rimLift) + 0.86 * rimLift);
+    e = e * (1 - rimLift * 0.75) - 0.68 * (rimLift * 0.75);
+    pvG = Math.max(pvG, pvG * (1 - rimLift) + 0.95 * rimLift);
+    elev = Math.max(elev, elev * (1 - rimLift) + 84 * rimLift);
+  }
+  out[0] = c;
+  out[1] = e;
+  out[2] = pvG;
+  return { elev, strata: hasReg ? (sumStrata / sumPW) * maxW : 0 };
+};
+
 const evalCellFields = (
   wx: number,
   wz: number,
@@ -384,37 +203,19 @@ const evalCellFields = (
     edge === 'landlocked'
       ? (rawE + 0.18 * (1 - rimLift)) * (1 - rimLift * 0.85) - 0.68 * (rimLift * 0.85)
       : rawE;
-
   accumulateRegionBias(wx, wz, baseC, baseE, regions, acc);
-  const [maxW, sumPW, sumC, sumE, sumPvG, sumStrata, sumElev] = [
-    acc[0]!,
-    acc[1]!,
-    acc[2]!,
-    acc[3]!,
-    acc[4]!,
-    acc[5]!,
-    acc[6]!,
-  ];
-  const hasReg = sumPW > 1e-5;
-  let c = hasReg ? baseC * (1 - maxW) + (sumC / sumPW) * maxW : baseC;
-  let e = hasReg ? baseE * (1 - maxW) + (sumE / sumPW) * maxW : baseE;
-  let pvG = hasReg ? 1 - maxW + (sumPvG / sumPW) * maxW : 1;
-  let elev = hasReg ? 72 * (1 - maxW) + (sumElev / sumPW) * maxW : 72;
-  if (rimLift > 0) {
-    c = Math.max(c, c * (1 - rimLift) + 0.86 * rimLift);
-    e = e * (1 - rimLift * 0.75) - 0.68 * (rimLift * 0.75);
-    pvG = Math.max(pvG, pvG * (1 - rimLift) + 0.95 * rimLift);
-    elev = Math.max(elev, elev * (1 - rimLift) + 84 * rimLift);
-  }
+  const { elev, strata } = blendRegionAndRim(baseC, baseE, rimLift, acc, out);
+  applyBasinAndTalusPolish(wx, wz, dwX, dwZ, edge, rimLift, seed, out);
+  const finalPvG = out[2]!;
   const w0 = fbm2d((wx + dwX * 1.15) * 0.011, (wz + dwZ * 1.15) * 0.011, seed + 271, 4);
   const w1 =
     fbm2d((wx * 0.866 - wz * 0.5) * 0.024, (wx * 0.5 + wz * 0.866) * 0.024, seed + 353, 3) *
-    (pvG > 1 ? 0.36 : 0.26);
-  out[0] = clampSigned(c);
-  out[1] = clampSigned(e);
+    (finalPvG > 1 ? 0.36 : 0.26);
+  out[0] = clampSigned(out[0]!);
+  out[1] = clampSigned(out[1]!);
   out[2] = foldPeaksValleys(clampSigned((w0 * 0.92 + w1) * 1.85));
-  out[3] = pvG;
-  out[4] = hasReg ? (sumStrata / sumPW) * maxW : 0;
+  out[3] = finalPvG;
+  out[4] = strata;
   out[5] = elev;
 };
 

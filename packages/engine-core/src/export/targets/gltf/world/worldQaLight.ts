@@ -63,6 +63,15 @@ const parseHexChannel = (part: string, fallback: number): number => {
   return Number.isNaN(val) ? fallback : val;
 };
 
+/** Computes normalized sun direction vector `[x, y, z]` from atmosphere angles. */
+export const computeWorldSunDir = (product: WorldProduct): readonly [number, number, number] => {
+  const elevDeg = Math.max(1, Math.min(89, product.source.atmosphere.sunElevationDeg));
+  const el = (elevDeg * Math.PI) / 180;
+  const az = (product.source.atmosphere.sunAzimuthDeg * Math.PI) / 180;
+  const cosEl = Math.cos(el);
+  return [Math.sin(az) * cosEl, Math.sin(el), Math.cos(az) * cosEl];
+};
+
 /** Parses `#RRGGBB` into `[0..255]` RGB channels with cool-sky fallback. */
 export const parseHexRgb = (hex: string): readonly [number, number, number] => {
   const clean = hex.startsWith('#') ? hex.slice(1) : hex;

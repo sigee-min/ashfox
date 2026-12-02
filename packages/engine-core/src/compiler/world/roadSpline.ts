@@ -1,0 +1,175 @@
+const pointSegDistSq = (
+  p: readonly [number, number],
+  a: readonly [number, number],
+  b: readonly [number, number],
+): number => {
+  const vx = b[0] - a[0];
+  const vz = b[1] - a[1];
+  const len2 = vx * vx + vz * vz;
+  if (len2 <= 1e-8) return (p[0] - a[0]) ** 2 + (p[1] - a[1]) ** 2;
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vz) / len2));
+  const dx = p[0] - (a[0] + vx * t);
+  const dz = p[1] - (a[1] + vz * t);
+  return dx * dx + dz * dz;
+};
+
+const markDouglasPeucker = (
+  pts: readonly (readonly [number, number])[],
+  start: number,
+  end: number,
+  epsSq: number,
+  keep: Uint8Array,
+): void => {
+  if (end <= start + 1) return;
+  let bestIdx = -1;
+  let bestDistSq = 0;
+  const a = pts[start]!;
+  const b = pts[end]!;
+  for (let i = start + 1; i < end; i += 1) {
+    const d2 = pointSegDistSq(pts[i]!, a, b);
+    if (d2 > bestDistSq) {
+      bestDistSq = d2;
+      bestIdx = i;
+    }
+  }
+  if (bestIdx >= 0 && bestDistSq > epsSq) {
+    keep[bestIdx] = 1;
+    markDouglasPeucker(pts, start, bestIdx, epsSq, keep);
+    markDouglasPeucker(pts, bestIdx, end, epsSq, keep);
+  }
+};
+
+const simplifyAndSubdivide2d = (
+  raw: readonly (readonly [number, number])[],
+  eps: number,
+  maxCtrlSpan: number,
+): [number, number][] => {
+  const dedup: [number, number][] = [];
+  for (const [x, z] of raw) {
+    const prev = dedup[dedup.length - 1];
+    if (!prev || Math.hypot(x - prev[0], z - prev[1]) > 1e-4) dedup.push([x, z]);
+  }
+  if (dedup.length <= 2) return dedup;
+  const keep = new Uint8Array(dedup.length);
+  keep[0] = 1;
+  keep[dedup.length - 1] = 1;
+  markDouglasPeucker(dedup, 0, dedup.length - 1, eps * eps, keep);
+  const simplified: [number, number][] = [];
+  for (let i = 0; i < dedup.length; i += 1) {
+    if (keep[i]) simplified.push(dedup[i]!);
+  }
+  const out: [number, number][] = [simplified[0]!];
+  for (let i = 1; i < simplified.length; i += 1) {
+    const a = simplified[i - 1]!;
+    const b = simplified[i]!;
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const splits = Math.max(1, Math.ceil(len / maxCtrlSpan));
+    for (let s = 1; s <= splits; s += 1) {
+      const t = s / splits;
+      out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+    }
+  }
+  return out;
+};
+
+const evalCentripetalCatmullRom = (
+  p0: readonly [number, number],
+  p1: readonly [number, number],
+  p2: readonly [number, number],
+  p3: readonly [number, number],
+  u: number,
+): [number, number] => {
+  const dt0 = Math.max(1e-3, Math.sqrt(Math.hypot(p1[0] - p0[0], p1[1] - p0[1])));
+  const dt1 = Math.max(1e-3, Math.sqrt(Math.hypot(p2[0] - p1[0], p2[1] - p1[1])));
+  const dt2 = Math.max(1e-3, Math.sqrt(Math.hypot(p3[0] - p2[0], p3[1] - p2[1])));
+  const t1 = dt0;
+  const t2 = t1 + dt1;
+  const t3 = t2 + dt2;
+  const t = t1 + u * dt1;
+  const lerp2 = (
+    a: readonly [number, number],
+    b: readonly [number, number],
+    ta: number,
+    tb: number,
+  ): [number, number] => {
+    const w = (t - ta) / Math.max(1e-5, tb - ta);
+    return [a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w];
+  };
+  const a1 = lerp2(p0, p1, 0, t1);
+  const a2 = lerp2(p1, p2, t1, t2);
+  const a3 = lerp2(p2, p3, t2, t3);
+  const b1 = lerp2(a1, a2, 0, t2);
+  const b2 = lerp2(a2, a3, t1, t3);
+  return lerp2(b1, b2, t1, t2);
+};
+
+const sampleCatmullRomCurve = (
+  ctrl: readonly (readonly [number, number])[],
+  cellSize: number,
+): [number, number][] => {
+  if (ctrl.length <= 2) return ctrl.map(([x, z]) => [x, z]);
+  const n = ctrl.length;
+  const head: [number, number] = [ctrl[0]![0] * 2 - ctrl[1]![0], ctrl[0]![1] * 2 - ctrl[1]![1]];
+  const tail: [number, number] = [
+    ctrl[n - 1]![0] * 2 - ctrl[n - 2]![0],
+    ctrl[n - 1]![1] * 2 - ctrl[n - 2]![1],
+  ];
+  const dense: [number, number][] = [[ctrl[0]![0], ctrl[0]![1]]];
+  const stepHint = Math.max(0.45, Math.min(1.5, cellSize * 0.4));
+  for (let i = 0; i < n - 1; i += 1) {
+    const p0 = i === 0 ? head : ctrl[i - 1]!;
+    const p1 = ctrl[i]!;
+    const p2 = ctrl[i + 1]!;
+    const p3 = i + 2 >= n ? tail : ctrl[i + 2]!;
+    const steps = Math.max(4, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / stepHint));
+    for (let s = 1; s <= steps; s += 1) {
+      dense.push(evalCentripetalCatmullRom(p0, p1, p2, p3, s / steps));
+    }
+  }
+  return dense;
+};
+
+const resampleByArcLength2d = (
+  dense: readonly (readonly [number, number])[],
+  cellSize: number,
+): [number, number][] => {
+  if (dense.length <= 2) return dense.map(([x, z]) => [x, z]);
+  const arc = new Float64Array(dense.length);
+  for (let i = 1; i < dense.length; i += 1) {
+    const a = dense[i - 1]!;
+    const b = dense[i]!;
+    arc[i] = arc[i - 1]! + Math.hypot(b[0] - a[0], b[1] - a[1]);
+  }
+  const totalLen = arc[dense.length - 1]!;
+  if (totalLen <= 1e-4) return [[dense[0]![0], dense[0]![1]]];
+  const step = Math.max(1.25, Math.min(Math.max(2.5, cellSize * 0.5), totalLen / 180));
+  const count = Math.max(2, Math.round(totalLen / step) + 1);
+  const out: [number, number][] = [[dense[0]![0], dense[0]![1]]];
+  let cursor = 1;
+  for (let k = 1; k < count - 1; k += 1) {
+    const targetS = (k / (count - 1)) * totalLen;
+    while (cursor < dense.length - 1 && arc[cursor]! < targetS) cursor += 1;
+    const prevS = arc[cursor - 1]!;
+    const span = Math.max(1e-6, arc[cursor]! - prevS);
+    const t = Math.max(0, Math.min(1, (targetS - prevS) / span));
+    const a = dense[cursor - 1]!;
+    const b = dense[cursor]!;
+    out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+  }
+  const last = dense[dense.length - 1]!;
+  out.push([last[0], last[1]]);
+  return out;
+};
+
+/** Converts an 8-dir A* polyline into a Douglas-Peucker + Centripetal Catmull-Rom + arc-length resampled spline. */
+export const smoothLegToSpline = (
+  raw: readonly (readonly [number, number])[],
+  cellSize: number,
+  width: number,
+): [number, number][] => {
+  const eps = Math.max(1.2, Math.min(cellSize * 1.5, width * 0.6));
+  const maxCtrlSpan = Math.max(10, cellSize * 6);
+  const ctrl = simplifyAndSubdivide2d(raw, eps, maxCtrlSpan);
+  const dense = sampleCatmullRomCurve(ctrl, cellSize);
+  return resampleByArcLength2d(dense, cellSize);
+};
