@@ -23,7 +23,6 @@ import {
   buildWorldHorizonGlb,
   type GreedyMeshBuffers,
 } from './worldMesh';
-import { buildChunkRoadRibbon } from './worldRoad';
 import {
   appendChunkScatterNodes,
   buildScatterMaterial,
@@ -93,11 +92,8 @@ const pushChunkLodMesh = (
     readonly water: GreedyMeshBuffers | null;
   },
   waterMatIdx: number,
-  roadBuf: GreedyMeshBuffers | null,
-  roadMatIdx: number,
 ): number => {
   const prims = [compileTexturedPrim(writer, reg.terrain, 0)];
-  if (roadBuf && roadMatIdx >= 0) prims.push(compileTexturedPrim(writer, roadBuf, roadMatIdx));
   if (reg.water && waterMatIdx >= 0) {
     prims.push(
       compileGltfPrimitive(
@@ -151,7 +147,6 @@ const measureChunkGeometryBounds = (
     readonly terrain: GreedyMeshBuffers;
     readonly water: GreedyMeshBuffers | null;
   }[],
-  roadPositions: readonly number[] | undefined,
   props: readonly InstancedWorldProp[],
   fallbackMin: readonly [number, number, number],
   fallbackMax: readonly [number, number, number],
@@ -165,7 +160,6 @@ const measureChunkGeometryBounds = (
     expandPositionsBounds(reg.terrain.positions, min, max);
     expandPositionsBounds(reg.water?.positions, min, max);
   }
-  expandPositionsBounds(roadPositions, min, max);
   expandScatterBounds(props, min, max);
   return { boundsMin: min, boundsMax: max };
 };
@@ -207,8 +201,7 @@ const buildChunkLods = (product: WorldProduct, originX: number, originZ: number)
   const lod0 = buildGreedyVoxelRegionMesh(product, originX, originZ, hf.chunkSize, baseStep, 2);
   const lod1 = buildGreedyVoxelRegionMesh(product, originX, originZ, hf.chunkSize, baseStep * 2, 3);
   const lod2 = buildGreedyVoxelRegionMesh(product, originX, originZ, hf.chunkSize, baseStep * 4, 4);
-  const roadRibbon = buildChunkRoadRibbon(product, originX, originZ, hf.chunkSize);
-  return { lod0, lod1, lod2, roadRibbon };
+  return { lod0, lod1, lod2 };
 };
 
 const encodeChunkGlbBytes = (
@@ -219,35 +212,15 @@ const encodeChunkGlbBytes = (
   boundsMax: readonly [number, number, number],
   props: readonly InstancedWorldProp[],
 ): Uint8Array => {
-  const { lod0, lod1, lod2, roadRibbon } = lods;
+  const { lod0, lod1, lod2 } = lods;
   const writer = new GltfBinaryWriter(false);
   const hasWater = lod0.water !== null || lod1.water !== null || lod2.water !== null;
-  const { imgBvs, roadImgBvs, materials, waterMatIdx, roadMatIdx } = buildChunkMaterials(
-    writer,
-    hasWater,
-    roadRibbon !== null,
-  );
+  const { imgBvs, materials, waterMatIdx } = buildChunkMaterials(writer, hasWater);
   const scatterMatIdx = props.length > 0 ? materials.push(buildScatterMaterial()) - 1 : -1;
   const meshes: GltfMesh[] = [];
-  const m0 = pushChunkLodMesh(
-    writer,
-    meshes,
-    `c_${cx}_${cz}_lod0`,
-    lod0,
-    waterMatIdx,
-    roadRibbon,
-    roadMatIdx,
-  );
-  const m1 = pushChunkLodMesh(
-    writer,
-    meshes,
-    `c_${cx}_${cz}_lod1`,
-    lod1,
-    waterMatIdx,
-    roadRibbon,
-    roadMatIdx,
-  );
-  const m2 = pushChunkLodMesh(writer, meshes, `c_${cx}_${cz}_lod2`, lod2, waterMatIdx, null, -1);
+  const m0 = pushChunkLodMesh(writer, meshes, `c_${cx}_${cz}_lod0`, lod0, waterMatIdx);
+  const m1 = pushChunkLodMesh(writer, meshes, `c_${cx}_${cz}_lod1`, lod1, waterMatIdx);
+  const m2 = pushChunkLodMesh(writer, meshes, `c_${cx}_${cz}_lod2`, lod2, waterMatIdx);
   const nodes: GltfNode[] = [{ name: `c_${cx}_${cz}` }];
   const children = attachChunkLodHierarchy(nodes, cx, cz, m0, m1, m2, boundsMin, boundsMax);
   const usesInstancing =
@@ -255,17 +228,7 @@ const encodeChunkGlbBytes = (
       ? appendChunkScatterNodes(props, writer, meshes, nodes, children, scatterMatIdx)
       : false;
   nodes[0]!.children = children;
-  const doc = buildChunkGltfDoc(
-    cx,
-    cz,
-    writer,
-    nodes,
-    meshes,
-    imgBvs,
-    roadImgBvs,
-    materials,
-    usesInstancing,
-  );
+  const doc = buildChunkGltfDoc(cx, cz, writer, nodes, meshes, imgBvs, materials, usesInstancing);
   return buildGlb(doc, writer.toUint8Array());
 };
 
@@ -288,14 +251,12 @@ const buildSingleChunkGlb = (
   const lods = buildChunkLods(product, originX, originZ);
   const { boundsMin, boundsMax } = measureChunkGeometryBounds(
     [lods.lod0, lods.lod1, lods.lod2],
-    lods.roadRibbon?.positions,
     props,
     [originX, heightMin, originZ],
     [originX + chunkSize, heightMax, originZ + chunkSize],
   );
   const glbBytes = encodeChunkGlbBytes(cx, cz, lods, boundsMin, boundsMax, props);
-  const drawCallsLod0 =
-    (lods.lod0.water ? 2 : 1) + (lods.roadRibbon ? 1 : 0) + new Set(props.map((s) => s.asset)).size;
+  const drawCallsLod0 = (lods.lod0.water ? 2 : 1) + new Set(props.map((s) => s.asset)).size;
   return { glbBytes, drawCallsLod0, boundsMin, boundsMax };
 };
 

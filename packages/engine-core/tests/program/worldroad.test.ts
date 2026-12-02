@@ -4,10 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { compileWorld } from '../../src/compiler/world';
 import { createRoadProfile, resolveRoadProfileKind } from '../../src/compiler/world/roadGrade';
-import { sampleGridBilinear } from '../../src/compiler/world/noise';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildGreedyVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
-import { buildChunkRoadRibbon } from '../../src/export/targets/gltf/world/worldRoad';
+import { resolveTerrainOrRoadCell } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 import { renderWorldPerspectivePng } from '../../src/export/targets/gltf/world/worldQa';
 import { parseWorldSource } from '../../src/project/world';
 
@@ -65,44 +64,67 @@ world spline_probe {
   );
 };
 
-const testContinuousGltfRoadRibbon = (): void => {
+const testVoxelBlockRoadPaletteAndZeroRibbonDrawCalls = (): void => {
   const unit = parseWorldSource(
     `ashfox 1
-world ribbon_probe {
+world voxel_road_probe {
   terrain { size = 128u; chunk_size = 64u; streaming = true; seed = 8; hydrology { rivers = 0; lakes = false; } }
   region core { landform = continent; at = (0, 0); radius = 64; elevation = 24; climate = temperate; blend = 12; }
   road highway { from = (-48, -24); through = [(0, 4)]; to = (48, 28); width = 5; max_slope = 0.28; surface = cobble; }
+  route forest_trail { kind = trail; from = (-40, 24); to = (36, 32); width = 3; max_slope = 0.3; surface = dirt; }
 }`,
-    'ribbon_probe.ashfox',
+    'voxel_road_probe.ashfox',
   );
   const prod = compileWorld(unit);
-  const hf = prod.heightfield;
-  const ribbon0 = buildChunkRoadRibbon(prod, -64, -64, 64)!;
-  const ribbon1 = buildChunkRoadRibbon(prod, 0, 0, 64)!;
-  assert.ok(ribbon0 && ribbon0.indices.length > 0);
-  assert.ok(ribbon1 && ribbon1.indices.length > 0);
+  const bundle = buildWorldGltfBundle(prod);
+  for (const chunk of bundle.chunks) {
+    const dv = new DataView(
+      chunk.glbBytes.buffer,
+      chunk.glbBytes.byteOffset,
+      chunk.glbBytes.byteLength,
+    );
+    const glbJson = JSON.parse(
+      new TextDecoder().decode(chunk.glbBytes.subarray(20, 20 + dv.getUint32(12, true))),
+    ) as { materials: { name?: string }[]; meshes: { primitives: unknown[] }[] };
+    const matNames = glbJson.materials.map((m) => m.name ?? '');
+    assert.equal(
+      matNames.includes('world_road_pbr'),
+      false,
+      'retired world_road_pbr must be absent',
+    );
+    assert.equal(
+      chunk.meta.drawCallsLod0,
+      matNames.length,
+      `chunk (${chunk.cx},${chunk.cz}) LOD0 drawCalls must match terrain(+water) materials (${matNames})`,
+    );
+    assert.equal(glbJson.meshes[0]!.primitives.length, matNames.length);
+  }
 
-  let maxU = 0;
-  let minYAboveGround = Infinity;
-  for (let i = 0; i < ribbon0.positions.length / 3; i += 1) {
-    const x = ribbon0.positions[i * 3]!;
-    const y = ribbon0.positions[i * 3 + 1]!;
-    const z = ribbon0.positions[i * 3 + 2]!;
-    const u = ribbon0.uvs[i * 2]!;
-    const v = ribbon0.uvs[i * 2 + 1]!;
-    maxU = Math.max(maxU, u);
-    assert.ok(v >= -1e-5 && v <= 1 + 1e-5, `cross-width UV v=${v} must stay in [0, 1]`);
-    if (v > 0.14 && v < 0.86) {
-      const groundH = Math.round(sampleGridBilinear(hf.heights, hf.gridSize, hf.size, x, z));
-      minYAboveGround = Math.min(minYAboveGround, y - groundH);
+  const tintScratch = new Float64Array(3);
+  const cobbleTiles = new Set<string>();
+  const cobbleVergeTiles = new Set<string>();
+  const dirtTiles = new Set<string>();
+  for (let z = -8; z < 8; z += 1) {
+    for (let x = -8; x < 8; x += 1) {
+      cobbleTiles.add(resolveTerrainOrRoadCell(2, 1.0, 0, x, z, tintScratch).tile);
+      cobbleVergeTiles.add(resolveTerrainOrRoadCell(2, 0.45, 0, x, z, tintScratch).tile);
+      dirtTiles.add(resolveTerrainOrRoadCell(2, 0.85, 1, x, z, tintScratch).tile);
     }
   }
-  assert.ok(maxU > 4, `expected repeating arc-length UV u > 4, got ${maxU}`);
-  assert.ok(minYAboveGround > 0.1, `crown must sit cleanly above terrain (${minYAboveGround})`);
-
-  const bundle = buildWorldGltfBundle(prod);
-  const c0Text = new TextDecoder().decode(bundle.chunks[0]!.glbBytes);
-  assert.ok(c0Text.includes('world_road_pbr'), 'chunk GLB must include world_road_pbr material');
+  assert.ok(
+    cobbleTiles.has('cobble_road') &&
+      cobbleTiles.has('riverbed_pebble') &&
+      cobbleTiles.has('beach_sand'),
+    `cobble road core must mix cobble_road, riverbed_pebble, and earth tones, got ${[...cobbleTiles]}`,
+  );
+  assert.ok(
+    cobbleVergeTiles.has('grass_top') && cobbleVergeTiles.has('riverbed_pebble'),
+    `cobble road verge must transition organically with biome grass and gravel, got ${[...cobbleVergeTiles]}`,
+  );
+  assert.ok(
+    dirtTiles.has('beach_sand') && dirtTiles.has('riverbed_pebble'),
+    `dirt trail core must mix earth dirt path and pebble blocks, got ${[...dirtTiles]}`,
+  );
 };
 
 const testHydrologyContinuityAndLakeTermination = (): void => {
@@ -200,7 +222,7 @@ world texel_probe {
 };
 
 testSplineRoadsAndThreeBandGrading();
-testContinuousGltfRoadRibbon();
+testVoxelBlockRoadPaletteAndZeroRibbonDrawCalls();
 testHydrologyContinuityAndLakeTermination();
 testUniformTerrainTexelDensityAndScatterQa();
 console.log('worldroad tests ok');

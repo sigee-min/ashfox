@@ -12,7 +12,6 @@ import type {
 } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { buildTerrainPbrAtlas } from './worldAtlas';
-import { buildRoadPbrTextures } from './worldSurfaceTable';
 
 export const WORLD_LOD_DISTANCES: readonly [number, number, number] = [0, 96, 240];
 
@@ -182,36 +181,8 @@ export const buildWorldManifestJson = (
   });
 };
 
-/** Encodes terrain, water, and road PBR material slots into a chunk glTF binary writer. */
-const appendRoadMaterial = (
-  writer: GltfBinaryWriter,
-  materials: GltfMaterial[],
-): { readonly roadImgBvs: readonly [number, number, number]; readonly roadMatIdx: number } => {
-  const roadTex = buildRoadPbrTextures();
-  const roadImgBvs: readonly [number, number, number] = [
-    writer.addBufferView(roadTex.baseColorPng),
-    writer.addBufferView(roadTex.metallicRoughnessPng),
-    writer.addBufferView(roadTex.normalPng),
-  ];
-  const roadMatIdx =
-    materials.push({
-      name: 'world_road_pbr',
-      pbrMetallicRoughness: {
-        baseColorTexture: { index: 3 },
-        metallicRoughnessTexture: { index: 4 },
-        metallicFactor: 1,
-        roughnessFactor: 1,
-      },
-      normalTexture: { index: 5, scale: 0.65 },
-    }) - 1;
-  return { roadImgBvs, roadMatIdx };
-};
-
-export const buildChunkMaterials = (
-  writer: GltfBinaryWriter,
-  hasWater: boolean,
-  hasRoad: boolean,
-) => {
+/** Encodes terrain and water PBR material slots into a chunk glTF binary writer. */
+export const buildChunkMaterials = (writer: GltfBinaryWriter, hasWater: boolean) => {
   const atlas = buildTerrainPbrAtlas();
   const baseBv = writer.addBufferView(atlas.baseColorPng);
   const mrBv = writer.addBufferView(atlas.metallicRoughnessPng);
@@ -240,13 +211,10 @@ export const buildChunkMaterials = (
         doubleSided: true,
       }) - 1
     : -1;
-  const roadRes = hasRoad ? appendRoadMaterial(writer, materials) : null;
   return {
     imgBvs: [baseBv, mrBv, normBv] as const,
-    roadImgBvs: roadRes?.roadImgBvs ?? null,
     materials,
     waterMatIdx,
-    roadMatIdx: roadRes?.roadMatIdx ?? -1,
   };
 };
 
@@ -258,7 +226,6 @@ export const buildChunkGltfDoc = (
   nodes: GltfNode[],
   meshes: GltfMesh[],
   imgBvs: readonly [number, number, number],
-  roadImgBvs: readonly [number, number, number] | null,
   materials: GltfMaterial[],
   usesInstancing: boolean,
 ): GltfDocument => {
@@ -275,18 +242,6 @@ export const buildChunkGltfDoc = (
     { sampler: 0, source: 1, name: 'terrain_mr' },
     { sampler: 0, source: 2, name: 'terrain_normal' },
   ];
-  if (roadImgBvs) {
-    images.push(
-      { bufferView: roadImgBvs[0], mimeType: 'image/png', name: 'road_base' },
-      { bufferView: roadImgBvs[1], mimeType: 'image/png', name: 'road_mr' },
-      { bufferView: roadImgBvs[2], mimeType: 'image/png', name: 'road_normal' },
-    );
-    textures.push(
-      { sampler: 0, source: 3, name: 'road_base' },
-      { sampler: 0, source: 4, name: 'road_mr' },
-      { sampler: 0, source: 5, name: 'road_normal' },
-    );
-  }
   return {
     asset: { version: '2.0', generator: 'ashfox engine core' },
     extensionsUsed: used,

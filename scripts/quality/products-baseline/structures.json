@@ -8,7 +8,7 @@
       "input": "showcase/.ashfoxworkspace",
       "ok": true,
       "sourceHash": "sha256:0d445bc23d09bb58a4ba50a07c09fdd905094bb34797f698e4c1eb9e07120f70",
-      "catalogHash": "ac2040c55c46c42c345c6f300a6cc269d59ab030068450ebdaa03a5f8d052b8f",
+      "catalogHash": "65e3d963facfcd2bf08d6f8763d427c94c79c4d1e184a60a6ef1ad9c569a6473",
       "products": [
         {
           "entry": "structures/blacksmith",
@@ -77,7 +77,7 @@
       "files": [
         {
           "path": "assets/aethelgard_openworld/aethelgard_openworld.world.json",
-          "sha256": "76fae5cbc6484c6ea287b14afeeb649d540cd45ee4fbd8271118db4b531988b5"
+          "sha256": "8327ce131f59079772fea947dcebf428aea21c5bb6234953d17fbaf5db7847e5"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_0_0.glb",
@@ -161,7 +161,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_1.glb",
-          "sha256": "9a2f1ef531d5d146d1ce4d331544ec0a0ac64e92b46d99184644e134dfe3f43f"
+          "sha256": "44b84e6e84bde4ef49a888bd8fd3a8e3f71e85aa95391f2f7ee6c310f27f7c9c"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_1.height.bin",
@@ -169,7 +169,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_1.meta.json",
-          "sha256": "b6b01a21d57d4e81ca30b0af9b7f4e673ee293418f505eeaa5d280748d7c3389"
+          "sha256": "bec75133df938d919e51596e5dd071d76d4b77f58e4de43c1da1ad38afd79ba9"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_1.nav.bin",
@@ -177,7 +177,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_2.glb",
-          "sha256": "04bc726e8f0f322a79307f7299d9380c65561cc9083bf37153fe523f6aa29a96"
+          "sha256": "e2675e6befa845d5537c5dcfefc202f6d0693a6499cd9ce0ee5a5277e285c557"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_2.height.bin",
@@ -185,7 +185,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_2.meta.json",
-          "sha256": "abca70f5f1d561f5d9a3386a623d78d0761a4a6f9877f85ea24e498ba08a46a6"
+          "sha256": "91c2ddb84c614fdf39c62600c56bfd20ca12e27909f27c7c67f357da6c1d3a48"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_2.nav.bin",
@@ -225,7 +225,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_1.glb",
-          "sha256": "a2d58ef4942248cc761b5acf65572076be6027d9b1938b40a78c886a331fffbf"
+          "sha256": "5f1f3980c4a8973f2ad4781bf5dcd853d77453bfae11d706b25c7f9e525b86ca"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_1.height.bin",
@@ -233,7 +233,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_1.meta.json",
-          "sha256": "d470724573af0d26dca00faabb0b456a73a704a4b6eb6a516d0e0d4ccf7cd940"
+          "sha256": "dab82cd9d9b3e3c75c180d2d58a94f9eea9a48f9ae88edfe2ec2aad5cba2e403"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_1.nav.bin",
@@ -241,7 +241,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_2.glb",
-          "sha256": "69fe6c87721002cf3608d88ceb0b83c30db1a7e3d15a300f17d05258bb8479d5"
+          "sha256": "4f0384b7ce2361241ed5b3c49b7d1f9889d3efc3af8c32cc7195eba024bdd1bc"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_2.height.bin",
@@ -249,7 +249,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_2.meta.json",
-          "sha256": "de4ded429fc13136f75c0ea53f79ae65883f5d88c1d1389e602514e6c25b7d2a"
+          "sha256": "24974a68d7fc39a5c63fe52c8cce2577b04ee7a6117f1166639b9295fc24d201"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_2.nav.bin",
@@ -341,7 +341,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/world_horizon.glb",
-          "sha256": "89e8564db34ac9e98d31a4346b4a39d8ad0e7c2c367bc1639b2f78f52eee93e2"
+          "sha256": "15909507bc42bd8f7a98b9149032c9c3724c35c23ff53da014f76ed0b1b246b1"
         },
         {
           "path": "assets/blacksmith/ashfox-lineage.json",
@@ -513,7 +513,7 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_1_2.glb",
-          "sha256": "e5f3fdfabee19f967f59d4fc060df347c554fcf0ebd45e537ab046dbc868eba8"
+          "sha256": "75909ef78fdd29ee7f2b7d806492cb42d98254758ee82bb8cc5df822029078eb"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_1_2.height.bin",
@@ -521,7 +521,7 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_1_2.meta.json",
-          "sha256": "63f194a425eb44e76f29453cce70083412826bb6dcc8e8629aa79c836ef5f6e6"
+          "sha256": "1401caff71888ff0feea56fa38c06810d56ae4ef9f7ce728a3578f71f32591b9"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_1_2.nav.bin",
@@ -561,7 +561,7 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_1.glb",
-          "sha256": "6ec41f3b38337d5247e895c929b40cdabf28c9502c1902255935e4809a4aa63a"
+          "sha256": "646141a496b250bdece11ac49ff2a51225697b070cfaae02d56e7d9a56fbbdde"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_1.height.bin",
@@ -569,7 +569,7 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_1.meta.json",
-          "sha256": "7e41026040bf7ff33525165aea28fa2a25d2404f74af4469df4b38eee5a56bcb"
+          "sha256": "8b5cd518ab39d6403f5805cbd1636871ed405c05d649459c7d46a664b4c45767"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_1.nav.bin",
@@ -577,7 +577,7 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_2.glb",
-          "sha256": "2e6c37f2f5354de9b0225cec89adea3e2c7a2177cefa9a1b10795804de5df180"
+          "sha256": "130ab08916611dcbff40265635b8a08f480e544774c14fe991dcd483f62416b7"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_2.height.bin",
@@ -585,7 +585,7 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_2.meta.json",
-          "sha256": "57b71001a37f13bb480e9cbb011758b94b900862a8e6197df40f109b965e58da"
+          "sha256": "f0a2ea6964e88b0fafc4dba8fa5dc0d9c07a2aeb6bbc2926a5c532355b72a076"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_2.nav.bin",
@@ -625,7 +625,7 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_3_1.glb",
-          "sha256": "6c7f5d8f2f4c8c7530e354080e02a8445d2a56903e2f62cc465c051b0b941126"
+          "sha256": "bf8c586a38f8c59709e3cb80ecd4940cccbf83d60f2d91efdfa6e4c6723478ff"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_3_1.height.bin",
@@ -641,7 +641,7 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_3_2.glb",
-          "sha256": "0c87a3c6856819b9e75e3372e3f32c6f5363bf9357e6e0f931c5d034099627ee"
+          "sha256": "29979e3a77f63dea07b88ae6e468ed3a37a536b647833aeb3f4244aa75641b4d"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_3_2.height.bin",
@@ -673,7 +673,7 @@
         },
         {
           "path": "assets/frostspire_basin/frostspire_basin.world.json",
-          "sha256": "8b32f2af2f7b3b0767b8aad88e70397f1f5ee5a09bea6dcf03ce847d6ef96032"
+          "sha256": "fa4d76d21501657bcf1949790c9789e9f1453b50b693a12aa6c3aebcb9f68671"
         },
         {
           "path": "assets/frostspire_basin/world_canopy.glb",
@@ -681,7 +681,7 @@
         },
         {
           "path": "assets/frostspire_basin/world_horizon.glb",
-          "sha256": "e4ba8f1739f06e699bb691ed61fdbae4c459a585f4221b18d26e15d035d3409c"
+          "sha256": "4221d2512f2b9c48d47c8223a103e5e9f511136f7349ccb3bdea2529cce893cb"
         },
         {
           "path": "assets/modern_gallery/ashfox-lineage.json",
@@ -1965,7 +1965,7 @@
         },
         {
           "path": "catalog.json",
-          "sha256": "ac2040c55c46c42c345c6f300a6cc269d59ab030068450ebdaa03a5f8d052b8f"
+          "sha256": "65e3d963facfcd2bf08d6f8763d427c94c79c4d1e184a60a6ef1ad9c569a6473"
         }
       ]
     }

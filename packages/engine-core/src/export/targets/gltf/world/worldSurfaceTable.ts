@@ -1,8 +1,5 @@
 import { WORLD_BIOME_IDS, type WorldBiomeId } from '../../../../compiler/world/contract';
-import { createRoadProfile, type RoadProfileKind } from '../../../../compiler/world/roadGrade';
-import type { WorldRoadSurface } from '../../../../project/world/contract';
-import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
-import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
+import { clamp01, smoothstep } from '../../../../math/scalar';
 import { atlasTileIndex, type TerrainAtlasTile } from './worldAtlas';
 
 export const BIOME_TILES: Readonly<Record<WorldBiomeId, TerrainAtlasTile>> = {
@@ -35,130 +32,142 @@ const BIOME_TINTS: Readonly<Record<WorldBiomeId, readonly [number, number, numbe
   riverbed: [0.9, 0.95, 0.98],
 };
 
-const ROAD_SURFACE_STYLE: readonly (readonly [
-  TerrainAtlasTile,
-  readonly [number, number, number],
-])[] = [
-  ['cobble_road', [0.98, 0.96, 0.94]],
-  ['beach_sand', [0.84, 0.72, 0.54]],
-  ['alpine_rock', [0.96, 0.97, 0.99]],
-  ['riverbed_pebble', [0.94, 0.92, 0.88]],
-  ['beach_sand', [1, 0.94, 0.72]],
-];
-
-export const ROAD_SURFACE_RGB: Readonly<
-  Record<WorldRoadSurface, readonly [number, number, number]>
-> = {
-  cobble: [0.84, 0.8, 0.75],
-  dirt: [0.84, 0.7, 0.5],
-  stone: [0.78, 0.8, 0.83],
-  gravel: [0.74, 0.72, 0.68],
-  sand: [0.9, 0.82, 0.6],
-};
-
-export const CURB_RGB: readonly [number, number, number] = [0.66, 0.65, 0.64];
-export const SKIRT_RGB: readonly [number, number, number] = [0.5, 0.49, 0.48];
-export const TRAIL_SKIRT_RGB: readonly [number, number, number] = [0.64, 0.62, 0.44];
-
 export const BIOME_TILE_IDX = Uint8Array.from(
   WORLD_BIOME_IDS.map((b) => atlasTileIndex(BIOME_TILES[b])),
 );
 export const BIOME_TINT_FLAT = Float64Array.from(WORLD_BIOME_IDS.flatMap((b) => BIOME_TINTS[b]));
-export const ROAD_TILE_IDX = Uint8Array.from(
-  ROAD_SURFACE_STYLE.map(([tile]) => atlasTileIndex(tile)),
-);
-export const ROAD_TINT_FLAT = Float64Array.from(ROAD_SURFACE_STYLE.flatMap(([, rgb]) => rgb));
 export const DEFAULT_BIOME_IDX = WORLD_BIOME_IDS.indexOf('temperate_grass');
 
-const TRAIL_VERGE_TILE_IDX = ROAD_TILE_IDX[createRoadProfile('trail', 3, 1).vergeSurfaceIndex]!;
-const ROAD_VERGE_TILE_IDX = ROAD_TILE_IDX[createRoadProfile('road', 5, 1).vergeSurfaceIndex]!;
+export interface RoadBlockChoice {
+  readonly tile: TerrainAtlasTile;
+  readonly rgb: readonly [number, number, number];
+}
 
-/** Resolves authoritative column tile index and tint array for a terrain or road/verge cell. */
-export const resolveColumnSurface = (
+export type RoadBlockPaletteStrategy = (roadMaskVal: number, h01: number) => RoadBlockChoice | null;
+
+const COBBLE_CORE_RGB: readonly [number, number, number] = [0.98, 0.96, 0.94];
+const COBBLE_PEBBLE_RGB: readonly [number, number, number] = [0.9, 0.89, 0.87];
+const PACKED_EARTH_RGB: readonly [number, number, number] = [0.64, 0.54, 0.4];
+const DIRT_PATH_OCHRE_RGB: readonly [number, number, number] = [0.76, 0.6, 0.42];
+const DIRT_COARSE_RGB: readonly [number, number, number] = [0.62, 0.49, 0.35];
+const TRAIL_PEBBLE_RGB: readonly [number, number, number] = [0.86, 0.82, 0.76];
+const SAND_PATH_RGB: readonly [number, number, number] = [1, 0.94, 0.74];
+const SAND_WARM_RGB: readonly [number, number, number] = [0.95, 0.88, 0.74];
+
+const COBBLE_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, h01) => {
+  if (roadMaskVal >= 0.72) {
+    if (h01 < 0.65) return { tile: 'cobble_road', rgb: COBBLE_CORE_RGB };
+    if (h01 < 0.85) return { tile: 'riverbed_pebble', rgb: COBBLE_PEBBLE_RGB };
+    return { tile: 'beach_sand', rgb: PACKED_EARTH_RGB };
+  }
+  if (roadMaskVal < 0.25) return null;
+  const keep = smoothstep(0.22, 0.72, roadMaskVal);
+  if (h01 > keep * 0.92) return null;
+  const u = h01 / Math.max(0.01, keep * 0.92);
+  if (u < 0.45) return { tile: 'riverbed_pebble', rgb: COBBLE_PEBBLE_RGB };
+  if (u < 0.8) return { tile: 'beach_sand', rgb: PACKED_EARTH_RGB };
+  return { tile: 'cobble_road', rgb: COBBLE_CORE_RGB };
+};
+
+const DIRT_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, h01) => {
+  if (roadMaskVal >= 0.65) {
+    if (h01 < 0.6) return { tile: 'beach_sand', rgb: DIRT_PATH_OCHRE_RGB };
+    if (h01 < 0.85) return { tile: 'beach_sand', rgb: DIRT_COARSE_RGB };
+    return { tile: 'riverbed_pebble', rgb: TRAIL_PEBBLE_RGB };
+  }
+  if (roadMaskVal < 0.22) return null;
+  const keep = smoothstep(0.2, 0.65, roadMaskVal);
+  if (h01 > keep * 0.88) return null;
+  const u = h01 / Math.max(0.01, keep * 0.88);
+  return u < 0.65
+    ? { tile: 'beach_sand', rgb: DIRT_COARSE_RGB }
+    : { tile: 'riverbed_pebble', rgb: TRAIL_PEBBLE_RGB };
+};
+
+const GRAVEL_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, h01) => {
+  if (roadMaskVal >= 0.68) {
+    if (h01 < 0.7) return { tile: 'riverbed_pebble', rgb: COBBLE_PEBBLE_RGB };
+    if (h01 < 0.9) return { tile: 'cobble_road', rgb: COBBLE_CORE_RGB };
+    return { tile: 'beach_sand', rgb: PACKED_EARTH_RGB };
+  }
+  if (roadMaskVal < 0.24) return null;
+  const keep = smoothstep(0.22, 0.68, roadMaskVal);
+  if (h01 > keep * 0.9) return null;
+  return h01 < keep * 0.6
+    ? { tile: 'riverbed_pebble', rgb: COBBLE_PEBBLE_RGB }
+    : { tile: 'beach_sand', rgb: PACKED_EARTH_RGB };
+};
+
+const SAND_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, h01) => {
+  if (roadMaskVal >= 0.65) {
+    if (h01 < 0.75) return { tile: 'beach_sand', rgb: SAND_PATH_RGB };
+    if (h01 < 0.9) return { tile: 'terracotta', rgb: SAND_WARM_RGB };
+    return { tile: 'riverbed_pebble', rgb: TRAIL_PEBBLE_RGB };
+  }
+  if (roadMaskVal < 0.22) return null;
+  const keep = smoothstep(0.2, 0.65, roadMaskVal);
+  return h01 <= keep * 0.85 ? { tile: 'beach_sand', rgb: SAND_PATH_RGB } : null;
+};
+
+/**
+ * Authoritative Minecraft-style road block palette strategies keyed by encoded roadSurface:
+ * `0 = cobble`, `1 = dirt`, `2 = stone`, `3 = gravel`, `4 = sand`.
+ */
+export const ROAD_BLOCK_PALETTES: readonly RoadBlockPaletteStrategy[] = [
+  COBBLE_PALETTE,
+  DIRT_PALETTE,
+  COBBLE_PALETTE,
+  GRAVEL_PALETTE,
+  SAND_PALETTE,
+];
+
+const cellBlockHash = (wx: number, wz: number): number => {
+  const ix = Math.floor(wx);
+  const iz = Math.floor(wz);
+  let h = (Math.imul(ix, 374761393) ^ Math.imul(iz, 668265263) ^ 1442695041) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return (h ^ (h >>> 16)) >>> 0;
+};
+
+export interface CellSurfaceResult {
+  readonly tile: TerrainAtlasTile;
+  readonly tileIdx: number;
+  readonly isRoad: boolean;
+}
+
+/**
+ * Single authoritative surface resolver shared by glTF chunk meshing and QA sampling.
+ * Writes normalized linear tint `[r, g, b]` into `outRgb` without per-cell allocations.
+ */
+export const resolveTerrainOrRoadCell = (
   biomeIdx: number,
   roadMaskVal: number,
   roadSurfaceIdx: number,
-): { readonly tileIdx: number; readonly tintOff: number; readonly isRoad: boolean } => {
-  if (roadMaskVal < 0.38) {
-    return { tileIdx: BIOME_TILE_IDX[biomeIdx]!, tintOff: biomeIdx * 3, isRoad: false };
-  }
-  const safeRoad = roadSurfaceIdx < ROAD_TILE_IDX.length ? roadSurfaceIdx : 0;
-  if (roadMaskVal < 0.9) {
-    const vergeTile = safeRoad === 1 ? TRAIL_VERGE_TILE_IDX : ROAD_VERGE_TILE_IDX;
-    return { tileIdx: vergeTile, tintOff: safeRoad * 3, isRoad: true };
-  }
-  return { tileIdx: ROAD_TILE_IDX[safeRoad]!, tintOff: safeRoad * 3, isRoad: true };
-};
-
-/** Resolves authoritative 3D QA tile for a continuous road ribbon sample driven by `RoadProfileKind`. */
-export const resolveRoadRibbonTile = (
-  profileKind: RoadProfileKind,
-  isCurb: boolean,
-): TerrainAtlasTile => {
-  if (isCurb) return profileKind === 'trail' ? 'grass_lip' : 'alpine_rock';
-  return profileKind === 'trail' ? 'beach_sand' : 'cobble_road';
-};
-
-interface RoadPbrTextures {
-  readonly baseColorPng: Uint8Array;
-  readonly metallicRoughnessPng: Uint8Array;
-  readonly normalPng: Uint8Array;
-}
-
-let cachedRoadTextures: RoadPbrTextures | null = null;
-
-const roadTexHash2 = (x: number, y: number): number => {
-  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + 1442695041) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-};
-
-/** Builds and caches a 32x32 seamless repeating cobble/stone PBR texture set for road ribbons. */
-export const buildRoadPbrTextures = (): RoadPbrTextures => {
-  if (cachedRoadTextures) return cachedRoadTextures;
-  const px = 32;
-  const base = new Uint8Array(px * px * 4);
-  const mr = new Uint8Array(px * px * 4);
-  const norm = new Uint8Array(px * px * 4);
-  const hMap = new Float32Array(px * px);
-  for (let y = 0; y < px; y += 1) {
-    for (let x = 0; x < px; x += 1) {
-      const gx = x % 8;
-      const gy = (y + (Math.floor(x / 8) % 2) * 4) % 8;
-      const mortar = gx === 0 || gy === 0;
-      const grain = roadTexHash2(x, y) * 0.22 + roadTexHash2(x >> 1, y >> 1) * 0.18;
-      hMap[y * px + x] = mortar ? 0.16 : 0.62 + grain;
+  wx: number,
+  wz: number,
+  outRgb: Float64Array,
+): CellSurfaceResult => {
+  if (roadMaskVal >= 0.22) {
+    const hash = cellBlockHash(wx, wz);
+    const h01 = hash / 4294967296;
+    const strategy = ROAD_BLOCK_PALETTES[roadSurfaceIdx] ?? COBBLE_PALETTE;
+    const choice = strategy(roadMaskVal, h01);
+    if (choice) {
+      const valueJitter = 0.93 + (((hash >>> 8) & 0x1f) / 31) * 0.13;
+      outRgb[0] = clamp01(choice.rgb[0] * valueJitter);
+      outRgb[1] = clamp01(choice.rgb[1] * valueJitter);
+      outRgb[2] = clamp01(choice.rgb[2] * valueJitter);
+      return { tile: choice.tile, tileIdx: atlasTileIndex(choice.tile), isRoad: true };
     }
   }
-  for (let y = 0; y < px; y += 1) {
-    for (let x = 0; x < px; x += 1) {
-      const h = hMap[y * px + x]!;
-      const dst = (y * px + x) * 4;
-      const shade = Math.round((0.68 + h * 0.34) * 255);
-      base[dst] = shade;
-      base[dst + 1] = shade;
-      base[dst + 2] = shade;
-      base[dst + 3] = 255;
-      mr[dst] = 240;
-      mr[dst + 1] = Math.round((0.88 - h * 0.14) * 255);
-      mr[dst + 2] = 0;
-      mr[dst + 3] = 255;
-      const hl = hMap[y * px + ((x + px - 1) % px)]!;
-      const hr = hMap[y * px + ((x + 1) % px)]!;
-      const hu = hMap[((y + px - 1) % px) * px + x]!;
-      const hd = hMap[((y + 1) % px) * px + x]!;
-      const [nx, ny, nz] = [(hl - hr) * 1.4, (hu - hd) * 1.4, 1];
-      const len = Math.hypot(nx, ny, nz) || 1;
-      norm[dst] = Math.round(((nx / len) * 0.5 + 0.5) * 255);
-      norm[dst + 1] = Math.round(((ny / len) * 0.5 + 0.5) * 255);
-      norm[dst + 2] = Math.round(((nz / len) * 0.5 + 0.5) * 255);
-      norm[dst + 3] = 255;
-    }
-  }
-  cachedRoadTextures = {
-    baseColorPng: encodeCanonicalPng(createCanonicalTextureRaster(px, px, base)),
-    metallicRoughnessPng: encodeCanonicalPng(createCanonicalTextureRaster(px, px, mr)),
-    normalPng: encodeCanonicalPng(createCanonicalTextureRaster(px, px, norm)),
+  const safeBiome = biomeIdx < BIOME_TILE_IDX.length ? biomeIdx : DEFAULT_BIOME_IDX;
+  const bOff = safeBiome * 3;
+  outRgb[0] = BIOME_TINT_FLAT[bOff]!;
+  outRgb[1] = BIOME_TINT_FLAT[bOff + 1]!;
+  outRgb[2] = BIOME_TINT_FLAT[bOff + 2]!;
+  return {
+    tile: BIOME_TILES[WORLD_BIOME_IDS[safeBiome]!] ?? 'grass_top',
+    tileIdx: BIOME_TILE_IDX[safeBiome]!,
+    isRoad: false,
   };
-  return cachedRoadTextures;
 };
