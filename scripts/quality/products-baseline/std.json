@@ -7,7 +7,7 @@
     {
       "input": "library/std",
       "ok": true,
-      "sourceHash": "041700519cf6616d0ac5ac33fd2eef895ca0781a307eeab99a8ec47546f08792",
+      "sourceHash": "803ace14b362b831013b850e9f4aed176968dd5137e36173bd5daf10dd4d0677",
       "modules": [
         {
           "path": "library/std/core/hook/combat.ashfox",
@@ -667,7 +667,7 @@
         {
           "path": "library/std/model/anatomy/quadruped_body.ashfox",
           "specifier": "std/model/anatomy/quadruped_body",
-          "sha256": "2e15db284876a63d8e78b4d3a4a2831e68f0735e3c8ebb696940d1faeba7b91a",
+          "sha256": "00f5ee795ca786014640605c4692f1e9343a00f4327227438e5de4818f671be6",
           "exports": [
             "CanineBody",
             "EquineBody",
