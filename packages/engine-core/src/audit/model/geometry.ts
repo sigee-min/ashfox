@@ -24,6 +24,7 @@ import {
   customPrimObb,
   hasAngledRotation,
   isOpaqueFace,
+  isSolidCubeFace,
   toModelSpace,
   type AuditFaceBinding,
   type AuditObb,
@@ -124,6 +125,11 @@ const cubeObb = (
     hasAngledRotation(cubeGeometryRotation(node)) ||
     chain.some((entry) => hasAngledRotation(entry.transform.rotation));
   const opaque = CUBE_FACE_DIRECTIONS.every((dir) => isOpaqueFace(node.faces[dir], opacityCache));
+  const solidOccluder =
+    CUBE_FACE_DIRECTIONS.some((dir) => node.faces[dir].enabled) &&
+    CUBE_FACE_DIRECTIONS.every(
+      (dir) => !node.faces[dir].enabled || isSolidCubeFace(node.faces[dir], opacityCache),
+    );
   return {
     ...buildObbFromBasisPoints(
       node.id,
@@ -138,6 +144,7 @@ const cubeObb = (
       opaque,
       'cube',
     ),
+    ...(solidOccluder ? { solidOccluder: true } : {}),
     primRotation: cubeGeometryRotation(node),
   };
 };

@@ -30,6 +30,7 @@ model tabby_cat {
       stamp en { pixels="kkk....kkk/kwg....gwk/kgg....ggk/kkk....kkk"; k=k; w=w; g=g; }
       stamp eb { pixels="........../........../.k......k./kkk....kkk"; k=k; }
       stamp ea { pixels="kkk....kkk/kwk....kwk/kgg....ggk/kkk....kkk"; k=k; w=w; g=g; }
+      stamp pt { pixels="s..s/s..s"; s=s; }
       chart pelvis box { fill=c; roughness=0.84; grain=soft; pattern stripe{paint=s;axis=z;period=4px;width=1px;} }
       chart spine box { fill=c; roughness=0.84; grain=soft; pattern stripe{paint=s;axis=z;period=4px;width=1px;} }
       chart chest box { fill=c; roughness=0.82; grain=soft; pattern gradient{to=b;axis=y;space=local;soft=0.3;} }
@@ -38,11 +39,11 @@ model tabby_cat {
       chart head box { fill=c; roughness=0.84; grain=soft; pattern stripe{paint=s;axis=z;period=4px;width=1px;} }
       chart muzzle box { fill=b; roughness=0.84; grain=soft; }
       chart nose box { fill=n; roughness=0.28; metallic=0.02; grain=none; }
-      chart ear box { fill=s; roughness=0.84; grain=soft; }
+      chart ear box { fill=c; roughness=0.84; grain=soft; pattern gradient{to=s;axis=y;space=local;soft=0.35;} pattern border{paint=s;width=1px;edges=top;} }
       chart limb_upper box { fill=c; roughness=0.84; grain=soft; pattern stripe{paint=s;axis=y;period=4px;width=1px;} }
       chart thigh box { fill=c; roughness=0.84; grain=soft; pattern stripe{paint=s;axis=y;period=4px;width=1px;} }
       chart limb_lower box { fill=c; roughness=0.82; grain=soft; pattern gradient{to=b;axis=y;space=local;soft=0.25;} }
-      chart paw box { fill=b; roughness=0.86; grain=none; pattern border{paint=c;width=1px;edges=top;} }
+      chart paw box { fill=b; roughness=0.86; grain=soft; pattern gradient{to=c;axis=y;space=local;soft=0.25;} face north{stamp pt{at=(0px,2px);protect=true;}} }
       chart tail_base box { fill=c; roughness=0.84; grain=soft; pattern stripe{paint=s;axis=z;period=4px;width=1px;} }
       chart tail_mid box { fill=c; roughness=0.84; grain=soft; pattern stripe{paint=s;axis=z;period=4px;width=1px;} }
       chart tail_tip box { fill=s; roughness=0.84; grain=soft; pattern border{paint=b;width=1px;edges=bottom;} }

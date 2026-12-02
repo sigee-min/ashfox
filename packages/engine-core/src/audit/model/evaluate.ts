@@ -13,7 +13,8 @@ import {
 import { analyzeAnatomy } from './anatomy';
 import { evaluateCraftFloor } from './craftFloor';
 import { analyzeSceneGeometry, type AuditSceneGeometry } from './geometry';
-import { evaluateHardGates, summarizeTelemetry } from './hardGates';
+import { evaluateHardGates } from './hardGates';
+import { summarizeTelemetry } from './telemetrySum';
 import { evaluateFormPillar } from './pillarForm';
 import { evaluateRigPillar } from './pillarRig';
 import { evaluateTexturePillar } from './pillarTexture';

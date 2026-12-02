@@ -8,7 +8,7 @@ import {
   type AuditPillarReport,
   type AuditSubmetric,
 } from '../contract';
-import type { TelemetrySummary } from './hardGates';
+import type { TelemetrySummary } from './telemetrySum';
 import type { AuditRasterStats } from '../raster/rasterStats';
 
 const computeFocusRatio = (

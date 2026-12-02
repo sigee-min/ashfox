@@ -68,7 +68,7 @@ model war_horse {
     requires socket mount: quad.SaddleMount;
     requires surface skin: WarSaddleSurface;
     bind socket mount to bone root {
-      frame { origin = (0u, 1.5u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+      frame { origin = (0u, 1.9u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     }
     geometry {
       bone root {
@@ -94,11 +94,11 @@ model war_horse {
     quad_anim.quad_hit_flinch,
     quad_anim.quad_death
   ];
-  surface bay_horse_coat: body.QuadrupedCoatSurface {
+  surface bay_horse_coat: body.EquineCoatSurface {
     material = double;
     texture atlas {
       density = 2; atlas = (256px, 256px); background = v; background_alpha = 0;
-      palette { v=#000000; c=(#753d24,#a85835,#db895e); d=(#4a2517,#693822,#8f5033); m=(#2e2624,#423734,#5c4e4a); b=(#cfc2b2,#ede4d7,#fcf9f2); h=(#2c2e33,#40444d,#5a606b); n=(#3d302d,#594642,#78605b); k=#24201f; e=#7d4925; w=#f7f4ed; }
+      palette { v=#000000; c=(#753d24,#a85835,#db895e); d=(#4a2517,#693822,#8f5033); m=(#2e2624,#423734,#5c4e4a); b=(#cfc2b2,#ede4d7,#fcf9f2); h=(#222024,#36333a,#4d4952); n=(#3d302d,#594642,#78605b); k=#24201f; e=#7d4925; w=#f7f4ed; }
       stamp en { pixels="kkk/kwb/kbb/kkk"; k=k; w=w; b=e; }
       stamp eb { pixels=".../.../.../kkk"; k=k; }
       stamp ea { pixels="kkk/wwk/bbb/kkk"; k=k; w=w; b=e; }
@@ -112,11 +112,11 @@ model war_horse {
       chart head box { fill=c; roughness=0.68; grain=soft; pattern ao{strength=0.32;radius=0.8u;} face north{stamp bz{at=(3px,1px);protect=true;}} }
       chart muzzle box { fill=n; roughness=0.64; grain=soft; pattern gradient{to=c;axis=z;space=local;soft=0.35;} }
       chart nose box { fill=n; roughness=0.42; grain=none; pattern border{paint=b;width=1px;edges=bottom;} }
-      chart ear box { fill=c; roughness=0.72; grain=soft; pattern gradient{to=m;axis=y;space=local;soft=0.35;} pattern ao{strength=0.32;radius=0.8u;} }
+      chart ear box { fill=c; roughness=0.72; grain=soft; pattern gradient{to=m;axis=y;space=local;soft=0.35;} pattern border{paint=m;width=1px;edges=top;} pattern ao{strength=0.32;radius=0.8u;} }
       chart limb_upper box { fill=c; roughness=0.68; grain=soft; pattern ao{strength=0.36;radius=1u;} }
       chart thigh box { fill=c; roughness=0.68; grain=soft; pattern ao{strength=0.36;radius=1u;} }
       chart limb_lower box { fill=d; roughness=0.72; grain=soft; pattern gradient{to=m;axis=y;space=local;soft=0.35;} pattern border{paint=b;width=1px;edges=bottom;} }
-      chart paw box { fill=h; roughness=0.4; metallic=0.08; grain=none; pattern border{paint=b;width=1px;edges=top;} }
+      chart hoof box { fill=h; roughness=0.38; metallic=0.08; grain=none; pattern border{paint=b;width=1px;edges=top;} }
       chart tail_base box { fill=m; roughness=0.82; grain=clustered; pattern ao{strength=0.35;radius=0.8u;} }
       chart tail_mid box { fill=m; roughness=0.82; grain=clustered; }
       chart tail_tip box { fill=m; roughness=0.82; grain=clustered; pattern border{paint=b;width=1px;edges=bottom;} }

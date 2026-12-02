@@ -4,7 +4,7 @@ import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
 import type { BoneNode, SceneNode } from '../../model/scene';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
-import { boneIsOrDescendsFrom, closestPointOnObb, pointDistanceToObb } from './anatomy';
+import { boneIsOrDescendsFrom, closestPointOnObb, pointDistanceToObb } from './exprAudit';
 import { round2, type AuditGateResult, type AuditSuggestedFix } from '../contract';
 import type { AuditObb, AuditSceneGeometry } from './geometry';
 import {

@@ -3,7 +3,7 @@ import { sub3 } from '../../math/vec3';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
 import type { AnimationClip } from '../../model/motion';
-import { boneIsOrDescendsFrom, pointDistanceToObb } from './anatomy';
+import { boneIsOrDescendsFrom, pointDistanceToObb } from './exprAudit';
 import type { AuditGateId, AuditGateResult } from '../contract';
 import type { AuditObb, AuditSceneGeometry } from './geometry';
 import {

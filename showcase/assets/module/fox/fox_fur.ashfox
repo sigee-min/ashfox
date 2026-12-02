@@ -59,10 +59,6 @@ module fox_fur {
         pixels = "cc............cc/cccc........cccc/ccccc......ccccc/cccccc....cccccc";
         c = cream;
       }
-      stamp muzzle_cleft {
-        pixels = "......../...kk.../........";
-        k = eye_dark;
-      }
       stamp fox_eyes_n {
         pixels = "bbb......bbb/kwa......awk/kka......akk/kkk......kkk";
         b = brow_soft;
@@ -82,12 +78,16 @@ module fox_fur {
         a = eye_amber;
       }
 
+      stamp fox_toes {
+        pixels = "k..k/k..k";
+        k = eye_dark;
+      }
       chart torso box { fill = coat; roughness = 0.84; grain = soft; pattern gradient { to = coat_deep; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.45; radius = 1u; } }
       chart pelvis box { fill = coat; roughness = 0.84; grain = soft; pattern gradient { to = coat_deep; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.45; radius = 1u; } }
       chart chest box { fill = coat; roughness = 0.84; grain = soft; pattern ao { strength = 0.45; radius = 1u; } face north { stamp chest_heart { at = (0px, 2px); protect = true; } } }
       chart ruff box { fill = cream; roughness = 0.86; grain = soft; pattern ao { strength = 0.4; radius = 1u; } }
       chart head box { fill = coat; roughness = 0.82; grain = soft; pattern gradient { to = coat_deep; axis = y; space = local; soft = 0.2; } pattern ao { strength = 0.4; radius = 1u; } face north { stamp cheek_blaze { at = (0px, 8px); protect = true; } } }
-      chart muzzle box { fill = cream; roughness = 0.84; grain = soft; pattern ao { strength = 0.4; radius = 1u; } face north { stamp muzzle_cleft { at = (0px, 2px); protect = true; } } }
+      chart muzzle box { fill = cream; roughness = 0.84; grain = soft; pattern ao { strength = 0.4; radius = 1u; } }
       chart nose box { fill = nose_tone; roughness = 0.22; metallic = 0.05; grain = none; }
       chart ear_base box { fill = coat; roughness = 0.82; grain = soft; pattern ao { strength = 0.45; radius = 1u; } }
       chart ear_tip box { fill = sock; roughness = 0.84; grain = none; }
@@ -95,11 +95,11 @@ module fox_fur {
       chart cheek_tuft flat { coverage = 111000111110111111111111011110001100; fill = cream; roughness = 0.86; grain = soft; }
       chart front_shoulder box { fill = coat; roughness = 0.84; grain = clustered; pattern gradient { to = sock; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.45; radius = 1u; } }
       chart front_leg box { fill = sock; roughness = 0.84; grain = soft; pattern gradient { to = paw; axis = y; space = local; soft = 0.2; } pattern ao { strength = 0.4; radius = 1u; } }
-      chart front_paw box { fill = paw; roughness = 0.86; grain = none; pattern border { paint = sock; width = 1px; edges = top; } }
+      chart front_paw box { fill = paw; roughness = 0.86; grain = soft; pattern gradient { to = cream; axis = y; space = local; soft = 0.2; } face north { stamp fox_toes { at = (0px, 2px); protect = true; } } }
       chart back_leg box { fill = coat; roughness = 0.84; grain = clustered; pattern gradient { to = coat_deep; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.45; radius = 1u; } }
       chart back_shin box { fill = coat_deep; roughness = 0.84; grain = soft; pattern gradient { to = sock; axis = y; space = local; soft = 0.2; } pattern ao { strength = 0.4; radius = 1u; } }
       chart back_hock box { fill = sock; roughness = 0.84; grain = soft; }
-      chart back_paw box { fill = paw; roughness = 0.86; grain = none; pattern border { paint = sock; width = 1px; edges = top; } }
+      chart back_paw box { fill = paw; roughness = 0.86; grain = soft; pattern gradient { to = cream; axis = y; space = local; soft = 0.2; } face north { stamp fox_toes { at = (0px, 2px); protect = true; } } }
       chart tail_base box { fill = coat_deep; roughness = 0.84; grain = soft; pattern ao { strength = 0.45; radius = 1u; } }
       chart tail_main box { fill = coat; roughness = 0.84; grain = soft; pattern gradient { to = coat_deep; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.4; radius = 1u; } }
       chart tail_tip box { fill = cream; roughness = 0.86; grain = soft; }

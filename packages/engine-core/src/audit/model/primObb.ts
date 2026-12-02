@@ -43,6 +43,7 @@ export interface AuditObb {
   readonly isPlane: boolean;
   readonly solidPlane: boolean;
   readonly opaque: boolean;
+  readonly solidOccluder?: boolean;
   readonly primRotation?: Vec3;
   readonly isExpression?: boolean;
   readonly expressionPlacement?: ExpressionPlacement;
@@ -57,6 +58,7 @@ interface TransparentMaskSpan {
 
 export interface TextureOpacityInfo {
   readonly detailsOpaque: boolean;
+  readonly surfaceDefault: boolean;
   readonly transparentMasks: readonly TransparentMaskSpan[];
 }
 
@@ -83,25 +85,19 @@ export const buildTextureOpacityCache = (
 ): Map<string, TextureOpacityInfo> => {
   const cache = new Map<string, TextureOpacityInfo>();
   for (const [id, tex] of Object.entries(textures)) {
-    if (
-      tex.renderMode !== 'default' ||
-      tex.raster === undefined ||
-      tex.raster.backgroundAlpha !== 255
-    ) {
-      cache.set(id, { detailsOpaque: false, transparentMasks: [] });
+    if (tex.renderMode !== 'default' || tex.raster === undefined) {
+      cache.set(id, { detailsOpaque: false, surfaceDefault: false, transparentMasks: [] });
       continue;
     }
-    if (!tex.raster.canvasDetails.every((d) => d.alpha === 255)) {
-      cache.set(id, { detailsOpaque: false, transparentMasks: [] });
-      continue;
-    }
+    const detailsOpaque =
+      tex.raster.backgroundAlpha === 255 && tex.raster.canvasDetails.every((d) => d.alpha === 255);
     const transparentMasks: TransparentMaskSpan[] = [];
     for (const m of tex.raster.alphaMasks ?? []) {
       if (m.bits.includes('0')) {
         transparentMasks.push({ x0: m.x, y0: m.y, x1: m.x + m.width, y1: m.y + m.height });
       }
     }
-    cache.set(id, { detailsOpaque: true, transparentMasks });
+    cache.set(id, { detailsOpaque, surfaceDefault: true, transparentMasks });
   }
   return cache;
 };
@@ -122,6 +118,17 @@ export const isOpaqueFace = (
   if (!face.enabled || face.textureId === null) return false;
   const info = opacityCache.get(face.textureId);
   return info !== undefined && info.detailsOpaque && !faceMaskCoversUv(face, info.transparentMasks);
+};
+
+export const isSolidCubeFace = (
+  face: CubeFace,
+  opacityCache: ReadonlyMap<string, TextureOpacityInfo>,
+): boolean => {
+  if (!face.enabled || face.textureId === null) return false;
+  const info = opacityCache.get(face.textureId);
+  return (
+    info !== undefined && info.surfaceDefault && !faceMaskCoversUv(face, info.transparentMasks)
+  );
 };
 
 const obbCornersAndBounds = (p000: Vec3, vx: Vec3, vy: Vec3, vz: Vec3) => {
