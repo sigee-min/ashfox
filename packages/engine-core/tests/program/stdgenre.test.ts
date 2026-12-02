@@ -339,7 +339,7 @@ assertOk(
 for (const [comp, surf, charts] of [
   [
     'OakTree',
-    'TreeSurface',
+    'OakSurface',
     [
       'root',
       'root_flare',
@@ -351,7 +351,6 @@ for (const [comp, surf, charts] of [
       'canopy_mid',
       'canopy_top',
       'canopy_crown',
-      'leaf_card',
     ],
   ],
   [

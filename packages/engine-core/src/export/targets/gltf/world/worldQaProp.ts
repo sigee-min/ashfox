@@ -1,6 +1,6 @@
 import type { WorldProduct, WorldScatterInstance } from '../../../../compiler/world/contract';
 import { clamp01 } from '../../../../math/scalar';
-import { blendFogRgb, computeSurfaceLightRgb } from './worldQaLight';
+import { blendFogRgb, computeSurfaceLightRgb, computeWorldFogMix } from './worldQaLight';
 
 export interface QaPropCam {
   readonly camX: number;
@@ -121,9 +121,7 @@ const paintVoxelLayer = (
   const pxPerM = (height * 0.5) / (Math.max(1, topProj.projFwd) * 0.85);
   const spanY = Math.max(1, botProj.sy - topProj.sy);
   const atmo = product.source.atmosphere;
-  const mist = atmo.valleyMist;
-  const mistBand = mist && wyBase < mist.altitude ? mist.density * 0.42 : 0;
-  const fogT = Math.min(0.95, 1 - Math.exp(-dist * cam.fogDen) + mistBand);
+  const fogT = computeWorldFogMix(product, cam.fogDen, wyBase, dist);
   for (let py = yStart; py <= yEnd; py += 1) {
     const vT = (py - topProj.sy) / spanY;
     const hw = layer.hwTop + (layer.hwBot - layer.hwTop) * clamp01(vT);

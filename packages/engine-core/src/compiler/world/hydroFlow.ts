@@ -86,3 +86,64 @@ export const computeFlowAccum = (
   }
   return { flow, downstream };
 };
+
+const seedOceanBoundary = (
+  heights: Float32Array,
+  gridSize: number,
+  seaLevel: number,
+  mask: Uint8Array,
+  queue: Int32Array,
+): number => {
+  let qLen = 0;
+  for (let i = 0; i < gridSize * gridSize; i += 1) {
+    const x = i % gridSize;
+    const z = (i - x) / gridSize;
+    const onBorder = x === 0 || z === 0 || x === gridSize - 1 || z === gridSize - 1;
+    if (onBorder && heights[i]! <= seaLevel) {
+      mask[i] = 1;
+      queue[qLen++] = i;
+    }
+  }
+  return qLen;
+};
+
+const enqueueOceanNeighbors = (
+  cur: number,
+  heights: Float32Array,
+  gridSize: number,
+  seaLevel: number,
+  mask: Uint8Array,
+  queue: Int32Array,
+  qLen: number,
+): number => {
+  const cx = cur % gridSize;
+  const cz = (cur - cx) / gridSize;
+  let nextLen = qLen;
+  for (let d = 0; d < 8; d += 1) {
+    const nx = cx + D8_DX[d]!;
+    const nz = cz + D8_DZ[d]!;
+    if (nx < 0 || nz < 0 || nx >= gridSize || nz >= gridSize) continue;
+    const nIdx = nz * gridSize + nx;
+    if (!mask[nIdx] && heights[nIdx]! <= seaLevel) {
+      mask[nIdx] = 1;
+      queue[nextLen++] = nIdx;
+    }
+  }
+  return nextLen;
+};
+
+/** Marks ocean cells connected to grid boundaries below sea level before river carving mutates heights. */
+export const buildOceanMask = (
+  heights: Float32Array,
+  gridSize: number,
+  seaLevel: number,
+): Uint8Array => {
+  const count = gridSize * gridSize;
+  const mask = new Uint8Array(count);
+  const queue = new Int32Array(count);
+  let qLen = seedOceanBoundary(heights, gridSize, seaLevel, mask, queue);
+  for (let head = 0; head < qLen; head += 1) {
+    qLen = enqueueOceanNeighbors(queue[head]!, heights, gridSize, seaLevel, mask, queue, qLen);
+  }
+  return mask;
+};

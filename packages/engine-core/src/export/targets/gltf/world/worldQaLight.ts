@@ -17,44 +17,44 @@ const GOLDEN_KEY_RGB: readonly [number, number, number] = [1.0, 184 / 255, 108 /
 
 export const WORLD_LIGHT_PRESETS: Readonly<Record<WorldAtmospherePreset, WorldLightPreset>> = {
   golden_hour: {
-    zenithRgb: [66, 84, 134],
-    horizonRgb: [255, 184, 108],
-    sunHaloRgb: [255, 206, 132],
-    cloudRgb: [255, 214, 160],
-    sunKeyRgb: [GOLDEN_KEY_RGB[0] * 0.98, GOLDEN_KEY_RGB[1] * 0.98, GOLDEN_KEY_RGB[2] * 0.98],
-    ambientShadowRgb: [0.34, 0.45, 0.7],
-    horizonGlowStrength: 0.62,
-    fogWarmMix: 0.35,
+    zenithRgb: [72, 92, 140],
+    horizonRgb: [255, 194, 128],
+    sunHaloRgb: [255, 214, 148],
+    cloudRgb: [255, 224, 178],
+    sunKeyRgb: [GOLDEN_KEY_RGB[0] * 1.08, GOLDEN_KEY_RGB[1] * 1.16, GOLDEN_KEY_RGB[2] * 1.06],
+    ambientShadowRgb: [0.26, 0.35, 0.56],
+    horizonGlowStrength: 0.5,
+    fogWarmMix: 0.16,
   },
   clear_day: {
-    zenithRgb: [82, 132, 198],
+    zenithRgb: [72, 128, 202],
     horizonRgb: [207, 228, 247],
-    sunHaloRgb: [255, 236, 186],
+    sunHaloRgb: [255, 238, 194],
     cloudRgb: [252, 250, 246],
-    sunKeyRgb: [0.88, 0.85, 0.78],
-    ambientShadowRgb: [0.46, 0.56, 0.72],
-    horizonGlowStrength: 0.14,
+    sunKeyRgb: [1.04, 1.0, 0.9],
+    ambientShadowRgb: [0.3, 0.42, 0.62],
+    horizonGlowStrength: 0.1,
     fogWarmMix: 0,
   },
   overcast: {
-    zenithRgb: [128, 138, 150],
+    zenithRgb: [122, 134, 148],
     horizonRgb: [185, 196, 207],
     sunHaloRgb: [214, 220, 226],
     cloudRgb: [212, 216, 222],
-    sunKeyRgb: [0.58, 0.6, 0.64],
-    ambientShadowRgb: [0.5, 0.54, 0.6],
+    sunKeyRgb: [0.72, 0.74, 0.78],
+    ambientShadowRgb: [0.34, 0.38, 0.46],
     horizonGlowStrength: 0.08,
     fogWarmMix: 0,
   },
   twilight: {
-    zenithRgb: [32, 38, 76],
+    zenithRgb: [28, 36, 78],
     horizonRgb: [148, 114, 158],
     sunHaloRgb: [240, 148, 118],
     cloudRgb: [168, 142, 174],
-    sunKeyRgb: [0.82, 0.52, 0.48],
-    ambientShadowRgb: [0.24, 0.31, 0.56],
-    horizonGlowStrength: 0.36,
-    fogWarmMix: 0.15,
+    sunKeyRgb: [0.92, 0.62, 0.52],
+    ambientShadowRgb: [0.18, 0.25, 0.48],
+    horizonGlowStrength: 0.34,
+    fogWarmMix: 0.12,
   },
 };
 
@@ -74,8 +74,8 @@ export const computeSurfaceLightRgb = (
   skylight: number,
 ): readonly [number, number, number] => {
   const pal = WORLD_LIGHT_PRESETS[preset];
-  const skyFill = 0.6 + skylight * 0.42;
-  const keyW = Math.pow(clamp01(sunDot), 0.85) * (0.45 + skylight * 0.65);
+  const skyFill = 0.5 + skylight * 0.38;
+  const keyW = Math.pow(clamp01(sunDot), 0.78) * (0.48 + skylight * 0.44);
   return [
     pal.ambientShadowRgb[0] * skyFill + pal.sunKeyRgb[0] * keyW,
     pal.ambientShadowRgb[1] * skyFill + pal.sunKeyRgb[1] * keyW,
@@ -92,8 +92,8 @@ export const shadeRiserRgb = (
   strata: number,
 ): readonly [number, number, number] => {
   const pal = WORLD_LIGHT_PRESETS[preset];
-  const skyFill = 0.56 + skylight * 0.4;
-  const keyW = clamp01(sunDot) * 0.72;
+  const skyFill = 0.48 + skylight * 0.38;
+  const keyW = Math.pow(clamp01(sunDot), 0.85) * 0.82;
   return [
     baseRgb[0] * strata * (pal.ambientShadowRgb[0] * skyFill + pal.sunKeyRgb[0] * keyW),
     baseRgb[1] * strata * (pal.ambientShadowRgb[1] * skyFill + pal.sunKeyRgb[1] * keyW),
@@ -101,7 +101,7 @@ export const shadeRiserRgb = (
   ];
 };
 
-/** Shades shallow/deep water with preset-aware golden-hour sun shimmer. */
+/** Shades shallow/deep water with vibrant depth tones and restrained sun shimmer. */
 export const shadeWaterRgb = (
   preset: WorldAtmospherePreset,
   waterH: number,
@@ -110,14 +110,27 @@ export const shadeWaterRgb = (
 ): readonly [number, number, number] => {
   const depth = Math.max(0, waterH - rawH);
   const base: readonly [number, number, number] =
-    depth <= 1.2 ? [196, 232, 240] : depth <= 4 ? [46, 164, 178] : [20, 62, 122];
+    depth <= 1.2 ? [148, 224, 238] : depth <= 4 ? [32, 152, 184] : [18, 66, 134];
   if (preset !== 'golden_hour') return base;
-  const shimmer = 0.14 + clamp01(sunDot) * 0.16;
+  const shimmer = 0.06 + clamp01(sunDot) * 0.08;
   return [
     base[0] * (1 - shimmer) + 255 * shimmer,
-    base[1] * (1 - shimmer) + 184 * shimmer,
-    base[2] * (1 - shimmer) + 108 * shimmer,
+    base[1] * (1 - shimmer) + 200 * shimmer,
+    base[2] * (1 - shimmer) + 132 * shimmer,
   ];
+};
+
+/** Computes atmospheric distance fog + distance-gated valley mist blend factor `[0..0.92]`. */
+export const computeWorldFogMix = (
+  product: WorldProduct,
+  fogDen: number,
+  wy: number,
+  dist: number,
+): number => {
+  const mist = product.source.atmosphere.valleyMist;
+  const mistBand =
+    mist && wy < mist.altitude ? clamp01((dist - 24) / 140) * mist.density * 0.28 : 0;
+  return Math.min(0.92, 1 - Math.exp(-dist * fogDen) + mistBand);
 };
 
 /** Blends shaded terrain RGB into atmospheric fog with optional golden-hour horizon warmth. */

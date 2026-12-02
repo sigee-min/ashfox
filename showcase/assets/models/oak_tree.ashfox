@@ -5,8 +5,8 @@ model oak_tree {
   import "std/core/material/wood" as wood;
   import "std/core/palette/nature" as natpal;
 
-  surface woodland_oak: tree.TreeSurface {
-    material = cutout;
+  surface woodland_oak: tree.OakSurface {
+    material = double;
     texture atlas {
       density = 2;
       background = void; background_alpha = 0;
@@ -76,12 +76,6 @@ model oak_tree {
         fill = leaf_top; roughness = 0.85; grain = soft;
         pattern gradient { from = leaf_mid; to = leaf_sun; axis = y; space = model; soft = 0.25; }
         pattern ao { strength = 0.28; radius = 0.7u; }
-      }
-      chart leaf_card flat {
-        coverage = 00000000000000000001110001110000001111101111100001111111111111000111111011111100011111111111110000111111111110000111110110111100011111111111110000111111111110000001111111110000000011111110000000000011100000000000000000000000;
-        fill = leaf_mid; roughness = 0.86; grain = soft;
-        pattern blotch { paint = leaf_shadow; scale = (2px, 2px, 2px); density = 0.28; phase = 4; }
-        pattern gradient { from = leaf_shadow; to = leaf_top; axis = y; space = local; soft = 0.25; }
       }
       grain soft { seed = 8807; }
       tone painterly;
