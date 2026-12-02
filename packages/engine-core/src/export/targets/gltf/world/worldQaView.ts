@@ -308,7 +308,9 @@ const sampleTerrainRay = (
   const hf = product.heightfield;
   const half = hf.size * 0.5;
   if (wx < -half || wx > half || wz < -half || wz > half) {
-    return sampleHorizonOcean(product, hf.seaLevel, cam, wx, wz, dist, fwdHoriz, height);
+    return product.source.terrain.edge === 'landlocked'
+      ? null
+      : sampleHorizonOcean(product, hf.seaLevel, cam, wx, wz, dist, fwdHoriz, height);
   }
   const gx = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wx + half) / hf.cellSize)));
   const gz = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wz + half) / hf.cellSize)));

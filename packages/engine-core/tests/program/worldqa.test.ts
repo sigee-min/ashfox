@@ -21,6 +21,7 @@ import {
   renderWorldPerspectivePng,
   renderWorldTopMapPng,
 } from '../../src/export/targets/gltf/world/worldQa';
+import { resolveWorldCameraFraming } from '../../src/export/targets/gltf/world/worldQaCam';
 
 const sha256 = (data: Uint8Array): string => crypto.createHash('sha256').update(data).digest('hex');
 
@@ -118,6 +119,47 @@ const runQaTests = (): void => {
     sha256(renderWorldPerspectivePng(defaultFogWorld, 160, 100)),
   );
   assert.notEqual(sha256(renderWorldTopMapPng(archProd, 320, 200, true)), sha256(wideTop));
+
+  const sampleHeightAt = (prod: typeof frostProd, wx: number, wz: number): number => {
+    const hf = prod.heightfield;
+    const half = hf.size * 0.5;
+    const gx = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wx + half) / hf.cellSize)));
+    const gz = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wz + half) / hf.cellSize)));
+    return hf.heights[gz * hf.gridSize + gx]!;
+  };
+  const frostHalf = frostProd.heightfield.size * 0.5;
+  for (const opts of [undefined, { azimuth: 32, elevation: 24, zoom: 1.05 }, { zoom: 0.1 }]) {
+    const framing = resolveWorldCameraFraming(frostProd, opts);
+    assert.ok(
+      Math.abs(framing.camPos[0]) < frostHalf && Math.abs(framing.camPos[2]) < frostHalf,
+      'landlocked camera must sit strictly inside terrain bounds',
+    );
+    const localH = sampleHeightAt(frostProd, framing.camPos[0], framing.camPos[2]);
+    assert.ok(framing.camPos[1] > localH + 6, 'landlocked camera must clear local terrain');
+  }
+  const oceanProd = quickWorld(
+    'ocean_vista',
+    'terrain { size = 256u; chunk_size = 64u; edge = ocean; seed = 108; } region core { landform = continent; at = (0, 0); radius = 100; elevation = 66; climate = temperate; }',
+  );
+  const oceanFraming = resolveWorldCameraFraming(oceanProd, {
+    azimuth: 38,
+    elevation: 24,
+    zoom: 1.05,
+  });
+  assert.ok(
+    Math.hypot(oceanFraming.camPos[0], oceanFraming.camPos[2]) > oceanProd.heightfield.size * 0.5,
+    'ocean camera must remain outside terrain bounds over open water',
+  );
+  assert.deepEqual(oceanFraming.lookAt, [
+    0,
+    oceanProd.heightfield.seaLevel +
+      (oceanProd.heightfield.heightMax - oceanProd.heightfield.seaLevel) * 0.28,
+    0,
+  ]);
+  assert.equal(
+    sha256(renderWorldPerspectivePng(frostProd, 160, 100, { azimuth: 32, elevation: 24 })),
+    sha256(renderWorldPerspectivePng(frostProd, 160, 100, { azimuth: 32, elevation: 24 })),
+  );
 
   const qaTarget = QA_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-qa-'));
   try {

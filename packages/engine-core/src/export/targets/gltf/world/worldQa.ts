@@ -7,9 +7,10 @@ import { clamp01 } from '../../../../compiler/world/noise';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { computeSurfaceLightRgb } from './worldQaLight';
+import { resolveWorldCameraFraming, type WorldCameraFraming } from './worldQaCam';
 import { renderWorldCameraPng, type WorldCameraOptions } from './worldQaView';
 
-export { renderWorldCameraPng, type WorldCameraOptions };
+export { renderWorldCameraPng, type WorldCameraFraming, type WorldCameraOptions };
 
 const MAP_BIOME_RGB: Readonly<Record<WorldBiomeId, readonly [number, number, number]>> = {
   ocean_floor: [32, 74, 118],
@@ -247,25 +248,6 @@ export const renderWorldPerspectivePng = (
   height = 400,
   camera?: WorldCameraOptions,
 ): Uint8Array => {
-  const hf = product.heightfield;
-  const lookY = hf.seaLevel + (hf.heightMax - hf.seaLevel) * 0.28;
-  const zoom = Math.max(0.1, camera?.zoom ?? 1);
-  const baseHoriz = Math.hypot(-hf.size * 0.44, hf.size * 0.46);
-  const defaultAz = Math.atan2(-hf.size * 0.44, hf.size * 0.46);
-  const az = camera?.azimuth !== undefined ? (camera.azimuth * Math.PI) / 180 : defaultAz;
-  const horizDist = baseHoriz / zoom;
-  const defaultCamY = Math.max(hf.heightMax * 0.72, hf.seaLevel + 82);
-  const camY =
-    camera?.elevation !== undefined
-      ? lookY +
-        horizDist * Math.tan((Math.max(-85, Math.min(85, camera.elevation)) * Math.PI) / 180)
-      : lookY + (defaultCamY - lookY) / zoom;
-  return renderWorldCameraPng(
-    product,
-    [Math.sin(az) * horizDist, camY, Math.cos(az) * horizDist],
-    [0, lookY, 0],
-    width,
-    height,
-    camera,
-  );
+  const { camPos, lookAt } = resolveWorldCameraFraming(product, camera);
+  return renderWorldCameraPng(product, camPos, lookAt, width, height, camera);
 };
