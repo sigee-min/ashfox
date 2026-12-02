@@ -6,6 +6,7 @@ import type { Quat } from '../../../../animation/contract';
 import { alignQuatHemisphere, mulQuat } from '../../../../animation/quat';
 import {
   sampleComposedNumericTransformChannel,
+  sampleComposedQuaternionChannel,
   type NumericAnimationVec3,
 } from '../../../../animation/numericChannel';
 import { assertProjectAnimationsExportable } from '../../../../animation/capability/project';
@@ -33,38 +34,12 @@ export interface GltfAnimationCompileOptions {
 const quaternionFromEuler = (rotation: Vec3): [number, number, number, number] =>
   [...canonicalQuaternionFromEuler(rotation)] as [number, number, number, number];
 
-const compileValues = (
-  channel: TransformChannel,
+const compileVec3Values = (
   values: readonly NumericAnimationVec3[],
-): { values: number[]; componentCount: 3 | 4 } => {
-  if (channel.property === 'rotation') {
-    const quaternions = values.map(quaternionFromEuler);
-    for (let index = 1; index < quaternions.length; index += 1) {
-      const previous = quaternions[index - 1];
-      const current = quaternions[index];
-      const dot = previous.reduce(
-        (sum, component, componentIndex) => sum + component * current[componentIndex],
-        0,
-      );
-      if (dot < 0) {
-        quaternions[index] = current.map((component) => -component) as [
-          number,
-          number,
-          number,
-          number,
-        ];
-      }
-    }
-    return {
-      values: quaternions.flatMap((quaternion) => quaternion),
-      componentCount: 4,
-    };
-  }
-  return {
-    values: values.flatMap((value) => value),
-    componentCount: 3,
-  };
-};
+): { values: number[]; componentCount: 3 } => ({
+  values: values.flatMap((value) => value),
+  componentCount: 3,
+});
 
 const roundedTime = (value: number): number => Math.round(value * 1_000_000) / 1_000_000;
 
@@ -128,10 +103,7 @@ const sampleChannel = (
     }
     return sampled;
   };
-  if (
-    interpolation === 'catmullrom' ||
-    (channel.property === 'rotation' && interpolation === 'linear')
-  ) {
+  if (interpolation === 'catmullrom') {
     return bakeCanonicalFrames(channel, clip, sampleAt);
   }
   const lastKey = channel.keys[channel.keys.length - 1];
@@ -207,6 +179,57 @@ const compileBakedRotationSamples = (
   };
 };
 
+const buildRotationTimes = (channel: TransformChannel, clip: AnimationClip): number[] => {
+  const interpolation = channel.keys[0]!.interpolation;
+  if (interpolation === 'catmullrom' || interpolation === 'linear') {
+    const baseTimes = [
+      ...(channel.keys[0]!.timeSeconds > 0.000001 ? [0] : []),
+      ...channel.keys.map((k) => roundedTime(k.timeSeconds)),
+    ];
+    if (baseTimes[baseTimes.length - 1]! < clip.durationSeconds - 0.000001) {
+      baseTimes.push(roundedTime(clip.durationSeconds));
+    }
+    const frameCount = Math.ceil(clip.durationSeconds * clip.fps);
+    return [
+      ...new Set([
+        ...baseTimes,
+        ...Array.from({ length: frameCount + 1 }, (_, i) =>
+          roundedTime(Math.min(i / clip.fps, clip.durationSeconds)),
+        ),
+        roundedTime(clip.durationSeconds),
+      ]),
+    ].sort((a, b) => a - b);
+  }
+  const lastKey = channel.keys[channel.keys.length - 1]!;
+  return [
+    ...(channel.keys[0]!.timeSeconds > 0.000001 ? [0] : []),
+    ...channel.keys.map((k) => k.timeSeconds),
+    ...(lastKey.timeSeconds < clip.durationSeconds - 0.000001 ? [clip.durationSeconds] : []),
+  ];
+};
+
+const compileNativeRotationSamples = (
+  channel: TransformChannel,
+  clip: AnimationClip,
+  restEuler: NumericAnimationVec3,
+): GltfAnimationSamples => {
+  const times = buildRotationTimes(channel, clip);
+  const quats = times.map((t) => {
+    const q = sampleComposedQuaternionChannel(channel, t, restEuler);
+    if (!q) throw new Error('glTF animation compilation requires numeric rotation keyframes.');
+    return q;
+  });
+  for (let i = 1; i < quats.length; i += 1) {
+    quats[i] = alignQuatHemisphere(quats[i - 1]!, quats[i]!);
+  }
+  return {
+    times,
+    values: quats.flatMap((q) => [...q]),
+    componentCount: 4,
+    interpolation: channel.keys[0]!.interpolation === 'step' ? 'STEP' : 'LINEAR',
+  };
+};
+
 interface ClipContext {
   readonly options: GltfAnimationCompileOptions;
   readonly caches: AccessorCaches;
@@ -230,8 +253,11 @@ const channelSamples = (
   if (hasNativeQuats) {
     return compileBakedRotationSamples(channel, clip, restValueForChannel(channel, options));
   }
+  if (channel.property === 'rotation') {
+    return compileNativeRotationSamples(channel, clip, restValueForChannel(channel, options));
+  }
   const sampled = sampleChannel(channel, clip, options);
-  const compiled = compileValues(channel, sampled.values);
+  const compiled = compileVec3Values(sampled.values);
   return {
     times: sampled.times,
     values: compiled.values,

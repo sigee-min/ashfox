@@ -4,6 +4,7 @@ import type { ProjectDocument, TransformChannel } from '@ashfox/engine-core';
 import {
   isExpressionVariantNode,
   sampleComposedNumericTransformChannel,
+  sampleComposedQuaternionChannel,
   type NumericAnimationVec3,
 } from '@ashfox/engine-core';
 
@@ -93,6 +94,11 @@ const applyNodeClipChannel = (
     const quat = sampleQuatChannel(channel, timeSeconds, restValue);
     if (quat) {
       object.quaternion.copy(quat);
+      return;
+    }
+    const sampledQuat = sampleComposedQuaternionChannel(channel, timeSeconds, restValue);
+    if (sampledQuat) {
+      object.quaternion.set(sampledQuat[0], sampledQuat[1], sampledQuat[2], sampledQuat[3]);
       return;
     }
   }

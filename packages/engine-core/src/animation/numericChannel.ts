@@ -1,4 +1,6 @@
 import type { AnimationScalar, AnimationVec3, TransformChannel } from '../model';
+import type { CurveSpec, Quat } from './contract';
+import { IDENTITY_QUAT, mulQuat, normalizeQuat, quatFromEulerXyzDeg, sampleQuatKeys } from './quat';
 
 const EPSILON = 0.000001;
 
@@ -221,4 +223,50 @@ export const sampleComposedNumericTransformChannel = (
       quaternionFromEulerXyzDegrees(sampled),
     ),
   );
+};
+
+const toQuatCurve = (interp: TransformChannel['keys'][number]['interpolation']): CurveSpec => {
+  if (interp === 'step') return { kind: 'step' };
+  if (interp === 'catmullrom') return { kind: 'smooth' };
+  return { kind: 'linear' };
+};
+
+const buildRotationQuatKeys = (
+  channel: TransformChannel,
+): readonly import('./quat').QuatKey[] | null => {
+  const sorted = [...channel.keys].sort((a, b) => a.timeSeconds - b.timeSeconds);
+  const out: import('./quat').QuatKey[] = [];
+  for (const key of sorted) {
+    let q: Quat | null = key.quaternion ? normalizeQuat(key.quaternion) : null;
+    if (!q) {
+      const euler = numericVector(key.value);
+      if (!euler) return null;
+      q = quatFromEulerXyzDeg(euler);
+    }
+    out.push({ time: key.timeSeconds, quat: q, curve: toQuatCurve(key.interpolation) });
+  }
+  if (out.length === 0) return [];
+  if (out[0]!.time > EPSILON) {
+    out.unshift({ time: 0, quat: IDENTITY_QUAT, curve: out[0]!.curve });
+  }
+  return out;
+};
+
+const linearQuatCurve = (_curve: CurveSpec | undefined, u: number): number => u;
+
+/**
+ * Samples a rotation `TransformChannel` natively in unit-quaternion space (SLERP / Squad)
+ * and composes onto `restEulerDeg` without Euler round-trip gimbal singularities.
+ */
+export const sampleComposedQuaternionChannel = (
+  channel: TransformChannel,
+  timeSeconds: number,
+  restEulerDeg: NumericAnimationVec3 = [0, 0, 0],
+): Quat | null => {
+  if (channel.property !== 'rotation' || !Number.isFinite(timeSeconds)) return null;
+  if (restEulerDeg.some((c) => !Number.isFinite(c))) return null;
+  const keys = buildRotationQuatKeys(channel);
+  if (!keys || keys.length === 0) return null;
+  const rel = sampleQuatKeys(keys, timeSeconds, linearQuatCurve, false);
+  return mulQuat(quatFromEulerXyzDeg(restEulerDeg), rel);
 };
