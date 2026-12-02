@@ -75,9 +75,10 @@ const sampleHeightOnly = (
 
 const applyBrushDelta = (
   heights: Float32Array,
-  gridSize: number,
+  sedimentAcc: Float32Array,
   cx: number,
   cz: number,
+  gridSize: number,
   delta: number,
   brush: DropletBrush,
 ): void => {
@@ -85,12 +86,15 @@ const applyBrushDelta = (
   const centerIdx = cz * gridSize + cx;
   const { offsets, weights } = brush;
   for (let i = 0; i < offsets.length; i += 1) {
-    heights[centerIdx + offsets[i]!]! += delta * weights[i]!;
+    const d = delta * weights[i]!;
+    heights[centerIdx + offsets[i]!]! += d;
+    sedimentAcc[centerIdx + offsets[i]!]! += d;
   }
 };
 
 const stepSingleDroplet = (
   heights: Float32Array,
+  sedimentAcc: Float32Array,
   gridSize: number,
   startX: number,
   startZ: number,
@@ -130,7 +134,7 @@ const stepSingleDroplet = (
           : (sediment - cap) * 0.28
         : -Math.min(3.5, (cap - sediment) * 0.25, -dh * 0.65);
     sediment -= delta;
-    applyBrushDelta(heights, gridSize, ix, iz, delta, brush);
+    applyBrushDelta(heights, sedimentAcc, ix, iz, gridSize, delta, brush);
     speed = Math.min(6, Math.sqrt(Math.max(0.05, speed * speed + Math.max(-dh, 0) * 3)));
     water *= 0.96;
     x = nx;
@@ -176,6 +180,7 @@ const steepestThermalTarget = (
 
 const runThermalPass = (
   heights: Float32Array,
+  sedimentAcc: Float32Array,
   delta: Float32Array,
   gridSize: number,
   talus: number,
@@ -196,7 +201,10 @@ const runThermalPass = (
       }
     }
   }
-  for (let i = 0; i < heights.length; i += 1) heights[i]! += delta[i]!;
+  for (let i = 0; i < heights.length; i += 1) {
+    heights[i]! += delta[i]!;
+    sedimentAcc[i]! += delta[i]!;
+  }
 };
 
 const HBAO_DX = new Int8Array([1, -1, 0, 0, 1, -1, 1, -1]);
@@ -292,14 +300,15 @@ const clampErosionSpikes = (heights: Float32Array, gridSize: number, cellSize: n
   }
 };
 
-/** Runs deterministic hydraulic droplet erosion and thermal talus relaxation in place. */
+/** Runs deterministic hydraulic droplet erosion and thermal talus relaxation in place, returning net sediment delta. */
 export const applyTerrainErosion = (
   heights: Float32Array,
   gridSize: number,
   cellSize: number,
   spec: WorldErosionSpec,
   seed: number,
-): void => {
+): Float32Array => {
+  const sedimentAcc = new Float32Array(heights.length);
   if (spec.hydraulic > 0 && gridSize >= 8) {
     const droplets =
       spec.hydraulic > 2
@@ -310,7 +319,15 @@ export const applyTerrainErosion = (
     const rng = createRng(seed + 9001);
     const span = gridSize - 6;
     for (let i = 0; i < droplets; i += 1) {
-      stepSingleDroplet(heights, gridSize, 3 + rng() * span, 3 + rng() * span, brush, strength);
+      stepSingleDroplet(
+        heights,
+        sedimentAcc,
+        gridSize,
+        3 + rng() * span,
+        3 + rng() * span,
+        brush,
+        strength,
+      );
     }
   }
   if (spec.thermal > 0 && gridSize >= 4) {
@@ -318,7 +335,9 @@ export const applyTerrainErosion = (
     const talus = cellSize * 0.72;
     const rate = Math.min(1, spec.thermal);
     const delta = new Float32Array(heights.length);
-    for (let p = 0; p < passes; p += 1) runThermalPass(heights, delta, gridSize, talus, rate);
+    for (let p = 0; p < passes; p += 1)
+      runThermalPass(heights, sedimentAcc, delta, gridSize, talus, rate);
   }
   clampErosionSpikes(heights, gridSize, cellSize);
+  return sedimentAcc;
 };

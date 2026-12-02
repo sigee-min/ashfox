@@ -1,6 +1,7 @@
 import { WORLD_CLIMATES, type WorldClimate } from '../../project/world/contract';
 import { WORLD_BIOME_IDS } from './contract';
 import { clamp01 } from './noise';
+import { computeSoilDepth } from './soilDepth';
 
 export interface BiomeSplatResult {
   readonly normals: Float32Array;
@@ -58,35 +59,31 @@ export const computeHeightNormals = (
   return normals;
 };
 
-const maxNeighborStep = (heights: Float32Array, gridSize: number, x: number, z: number): number => {
-  const idx = z * gridSize + x;
-  const h = heights[idx]!;
-  let maxDiff = 0;
-  if (x > 0) maxDiff = Math.max(maxDiff, Math.abs(h - heights[idx - 1]!));
-  if (x + 1 < gridSize) maxDiff = Math.max(maxDiff, Math.abs(h - heights[idx + 1]!));
-  if (z > 0) maxDiff = Math.max(maxDiff, Math.abs(h - heights[idx - gridSize]!));
-  if (z + 1 < gridSize) maxDiff = Math.max(maxDiff, Math.abs(h - heights[idx + gridSize]!));
-  return maxDiff;
-};
-
-const classifyByClimateIdx = (climate: WorldClimate, temp: number, moist: number): number => {
+const classifyByClimateIdx = (
+  climate: WorldClimate,
+  temp: number,
+  moist: number,
+  sediment: number,
+): number => {
+  const fertileMoist = clamp01(moist + Math.max(0, sediment) * 0.25);
   if (climate === 'volcanic') return BIOME_VOLCANIC_BASALT;
-  if (climate === 'tundra') return BIOME_TUNDRA;
-  if (climate === 'arid') return moist > 0.35 ? BIOME_SAVANNA : BIOME_DESERT_SAND;
-  if (climate === 'tropical') return moist > 0.44 ? BIOME_TROPICAL_RAINFOREST : BIOME_SAVANNA;
-  if (temp < 0.32) return BIOME_TUNDRA;
-  return moist > 0.5 ? BIOME_TEMPERATE_FOREST : BIOME_TEMPERATE_GRASS;
+  if (climate === 'tundra') return sediment > 0.55 ? BIOME_TEMPERATE_GRASS : BIOME_TUNDRA;
+  if (climate === 'arid') return fertileMoist > 0.35 ? BIOME_SAVANNA : BIOME_DESERT_SAND;
+  if (climate === 'tropical')
+    return fertileMoist > 0.44 ? BIOME_TROPICAL_RAINFOREST : BIOME_SAVANNA;
+  if (temp < 0.32 && sediment <= 0.35) return BIOME_TUNDRA;
+  return fertileMoist > 0.5 ? BIOME_TEMPERATE_FOREST : BIOME_TEMPERATE_GRASS;
 };
 
 const isSnowPeakCell = (
   h: number,
   seaLevel: number,
   steepDrop: number,
-  stepM: number,
+  soilDepth: number,
   temp: number,
   climate: WorldClimate,
 ): boolean => {
-  if (climate === 'arid' || climate === 'volcanic') return false;
+  if (climate === 'arid' || climate === 'volcanic' || soilDepth <= 0.12) return false;
   let baseLine = seaLevel + 62;
   if (climate === 'tundra') baseLine = seaLevel + 22;
   else if (temp < 0.26) baseLine = seaLevel + 44;
@@ -94,53 +91,51 @@ const isSnowPeakCell = (
   if (h < snowLine) return false;
   const highAlpine = h >= snowLine + 24;
   const slopeLimit = highAlpine ? 0.78 : h >= snowLine + 10 ? 0.6 : 0.46;
-  const stepLimit = highAlpine ? 7 : 5;
-  return steepDrop <= slopeLimit && stepM < stepLimit;
+  return steepDrop <= slopeLimit;
 };
 
-const classifyWhittakerBiomeIdx = (
+const classifyCellBiome = (
   h: number,
   seaLevel: number,
   slope: number,
   steepDrop: number,
-  stepM: number,
+  soilDepth: number,
+  sediment: number,
   temp: number,
   moist: number,
   climate: WorldClimate,
   river: number,
 ): number => {
-  if (river > 0.35) return BIOME_RIVERBED;
+  if (river > 0.35 || (sediment > 0.75 && river > 0.16 && h <= seaLevel + 10)) {
+    return BIOME_RIVERBED;
+  }
   if (h <= seaLevel - 1) return BIOME_OCEAN_FLOOR;
-  if (h <= seaLevel + 2.5 && slope < 0.72 && climate !== 'volcanic') return BIOME_BEACH_SAND;
-  if (isSnowPeakCell(h, seaLevel, steepDrop, stepM, temp, climate)) return BIOME_SNOW_PEAK;
-  if (steepDrop > 0.68 || slope > 2.2 || stepM >= 5) {
+  if (h <= seaLevel + 2.5 && soilDepth > 0 && slope < 0.72 && climate !== 'volcanic') {
+    return BIOME_BEACH_SAND;
+  }
+  if (soilDepth <= 0) {
     return climate === 'volcanic' ? BIOME_VOLCANIC_BASALT : BIOME_ALPINE_ROCK;
   }
-  return classifyByClimateIdx(climate, temp, moist);
+  if (isSnowPeakCell(h, seaLevel, steepDrop, soilDepth, temp, climate)) return BIOME_SNOW_PEAK;
+  return classifyByClimateIdx(climate, temp, moist, sediment);
 };
 
 const writeSplatWeights = (
   splatmap: Uint8Array,
   sBase: number,
   biomeIdx: number,
-  slope: number,
-  steepDrop: number,
-  stepM: number,
-  h: number,
-  seaLevel: number,
+  soilDepth: number,
 ): void => {
   const isSnow = biomeIdx === BIOME_SNOW_PEAK;
   const isRock = biomeIdx === BIOME_ALPINE_ROCK || biomeIdx === BIOME_VOLCANIC_BASALT;
-  let rock = isSnow
-    ? clamp01((steepDrop - 0.36) * 2.2)
-    : clamp01((slope - 0.72) * 1.1 + (stepM >= 3 ? 0.5 : 0));
-  let snow = isSnow ? 1 : 0;
+  let rock = isRock ? 1 : clamp01(1 - soilDepth / 0.3);
+  let snow = isSnow ? clamp01(soilDepth / 0.22) : 0;
   const sand =
     biomeIdx === BIOME_BEACH_SAND ||
     biomeIdx === BIOME_DESERT_SAND ||
     biomeIdx === BIOME_RIVERBED ||
     biomeIdx === BIOME_OCEAN_FLOOR
-      ? 1
+      ? 1 - rock * 0.65
       : 0;
   const grass =
     biomeIdx === BIOME_TEMPERATE_GRASS ||
@@ -148,11 +143,11 @@ const writeSplatWeights = (
     biomeIdx === BIOME_TROPICAL_RAINFOREST ||
     biomeIdx === BIOME_SAVANNA ||
     biomeIdx === BIOME_TUNDRA
-      ? 1
+      ? 1 - rock * 0.65
       : 0;
-  if (isSnow && h >= seaLevel + 28 && steepDrop <= 0.72) snow = Math.max(snow, 0.96);
+  if (isSnow && soilDepth >= 0.22) snow = Math.max(snow, 0.92);
   if (isRock) {
-    rock = Math.max(rock, 0.95);
+    rock = 1;
     snow = 0;
   }
   const total = rock + snow + grass + sand || 1;
@@ -165,13 +160,15 @@ const writeSplatWeights = (
   splatmap[sBase + 3] = 255 - r - g - b;
 };
 
-/** Computes vertex normals, Whittaker biomes, and 4-channel normalized splatmap (R=rock, G=snow, B=grass, A=sand). */
+/** Computes vertex normals, soil-depth rock exposure, Whittaker biomes, and 4-channel splatmap (R=rock, G=snow, B=grass, A=sand). */
 export const compileBiomesAndSplatmap = (
   heights: Float32Array,
   temperature: Float32Array,
   moisture: Float32Array,
   climates: Uint8Array,
   riverMask: Float32Array,
+  erosionField: Float32Array,
+  sediment: Float32Array,
   gridSize: number,
   cellSize: number,
   seaLevel: number,
@@ -183,32 +180,30 @@ export const compileBiomesAndSplatmap = (
   let heightMin = Infinity;
   let heightMax = -Infinity;
 
-  for (let z = 0; z < gridSize; z += 1) {
-    const rowBase = z * gridSize;
-    for (let x = 0; x < gridSize; x += 1) {
-      const idx = rowBase + x;
-      const h = heights[idx]!;
-      if (h < heightMin) heightMin = h;
-      if (h > heightMax) heightMax = h;
-      const ny = Math.max(0.01, normals[idx * 3 + 1]!);
-      const slope = Math.sqrt(Math.max(0, 1 - ny * ny)) / ny;
-      const steepDrop = 1 - ny;
-      const stepM = maxNeighborStep(heights, gridSize, x, z);
-      const climate = WORLD_CLIMATES[climates[idx]!] ?? 'temperate';
-      const biomeIdx = classifyWhittakerBiomeIdx(
-        h,
-        seaLevel,
-        slope,
-        steepDrop,
-        stepM,
-        temperature[idx]!,
-        moisture[idx]!,
-        climate,
-        riverMask[idx]!,
-      );
-      biomes[idx] = biomeIdx;
-      writeSplatWeights(splatmap, idx * 4, biomeIdx, slope, steepDrop, stepM, h, seaLevel);
-    }
+  for (let idx = 0; idx < count; idx += 1) {
+    const h = heights[idx]!;
+    if (h < heightMin) heightMin = h;
+    if (h > heightMax) heightMax = h;
+    const ny = Math.max(0.01, normals[idx * 3 + 1]!);
+    const slope = Math.sqrt(Math.max(0, 1 - ny * ny)) / ny;
+    const steepDrop = 1 - ny;
+    const sedVal = sediment[idx]!;
+    const soilDepth = computeSoilDepth(slope, erosionField[idx]!, sedVal);
+    const climate = WORLD_CLIMATES[climates[idx]!] ?? 'temperate';
+    const biomeIdx = classifyCellBiome(
+      h,
+      seaLevel,
+      slope,
+      steepDrop,
+      soilDepth,
+      sedVal,
+      temperature[idx]!,
+      moisture[idx]!,
+      climate,
+      riverMask[idx]!,
+    );
+    biomes[idx] = biomeIdx;
+    writeSplatWeights(splatmap, idx * 4, biomeIdx, soilDepth);
   }
 
   return { normals, biomes, splatmap, heightMin, heightMax };

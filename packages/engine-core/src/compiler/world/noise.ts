@@ -66,35 +66,6 @@ export const fbm2d = (
   return norm > 0 ? sum / norm : 0;
 };
 
-export const ridgedFbm2d = (x: number, z: number, seed: number, octaves = 4): number => {
-  let sum = 0;
-  let amp = 0.5;
-  let freq = 1;
-  let norm = 0;
-  for (let i = 0; i < octaves; i += 1) {
-    const sx = x * freq;
-    const sz = z * freq;
-    const ix = Math.floor(sx);
-    const iz = Math.floor(sz);
-    const fx = sx - ix;
-    const fz = sz - iz;
-    const ux = fx * fx * (3 - 2 * fx);
-    const uz = fz * fz * (3 - 2 * fz);
-    const oSeed = seed + i * 1973;
-    const a = hash2d(ix, iz, oSeed);
-    const b = hash2d(ix + 1, iz, oSeed);
-    const c = hash2d(ix, iz + 1, oSeed);
-    const d = hash2d(ix + 1, iz + 1, oSeed);
-    const v = (a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz) * 2 - 1;
-    const n = 1 - Math.abs(v);
-    sum += amp * n * n;
-    norm += amp;
-    amp *= 0.5;
-    freq *= 2.07;
-  }
-  return norm > 0 ? sum / norm : 0;
-};
-
 export const sampleGridBilinear = (
   grid: Float32Array,
   gridSize: number,

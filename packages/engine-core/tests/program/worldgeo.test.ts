@@ -351,7 +351,7 @@ world micro_spacing {
     parseWorldSource(
       `ashfox 1
 world bounded_canyon {
-  terrain { size = 512u; chunk_size = 128u; sea_level = 0; ocean_floor = -24; seed = 5; }
+  terrain { size = 512u; chunk_size = 128u; sea_level = 0; ocean_floor = -24; edge = ocean; seed = 5; }
   region gorge { landform = canyon; at = (0, 0); radius = 20; elevation = 100; climate = arid; blend = 0; }
 }`,
       'canyon.ashfox',

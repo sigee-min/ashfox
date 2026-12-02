@@ -142,7 +142,7 @@ source branches are not part of Ashfox.
 | quality audits across models, raster stats, sprites, structures, and worlds | `packages/engine-core/src/audit/{model,raster,sprite,structure,world}/` |
 | target compatibility and unified artifact bytes (glTF/GLB grouped under `targets/gltf/{animation,lod,material,mesh,structure,vfx,world}/`, Minecraft) | `packages/engine-core/src/export/` |
 | structure evaluation (`ops/opContext.ts` + `STRUCTURE_OP_HANDLERS`) across `{roof,trim,weather,mesh,ops,meta,tiles,interior}/` | `packages/engine-core/src/compiler/structure/` |
-| world parsing, macro shaping (`macroShape.ts`), erosion/hydrology (`hydroSort.ts`), chunked meshing (`worldColumns.ts`, `worldRisers.ts`), and golden-hour QA (`worldQaLight.ts`) | `packages/engine-core/src/{project,compiler,audit}/world/`, `export/targets/gltf/world/` |
+| world parsing, 3-field spline geomorphology (`splines.ts`, `fields.ts`), soil-depth rock exposure (`soilDepth.ts`), erosion/hydrology (`hydroSort.ts`), chunked meshing (`worldColumns.ts`, `worldRisers.ts`), and golden-hour QA (`worldQaLight.ts`) | `packages/engine-core/src/{project,compiler,audit}/world/`, `export/targets/gltf/world/` |
 | engine runtime SDK generators (`three/`, `unity/`, `godot/`, shared `contract.ts` & `hotReload.ts`) | `packages/engine-core/src/sdk/` |
 | directory template compiler pipeline (`registry` + `DOMAIN_ENTRY_COMPILERS`) | `packages/engine-core/src/compiler/directory/` |
 | public engine-core barrel exports grouped by domain (`model`, `workspace`, `export`, `domains`) | `packages/engine-core/src/index.ts`, `packages/engine-core/src/exports/` |
@@ -244,8 +244,8 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
 - **VFX**: parsed in `project/vfx/`, simulated and audited in pure `vfx/` (primitives,
   voxel burst particles, dissolve flipbooks, shared OKLCH math from `textures/oklch.ts`),
   and emitted as unlit glTF/GLB via `export/targets/gltf/vfx/vfxGltf.ts` and `export/targets/gltf/vfx/vfxState.ts`.
-- **World**: parsed in `project/world/`, compiled in `compiler/world/` (`macro.ts`, `macroShape.ts`,
-  `erosion.ts`, `biome.ts`, `hydrology.ts`, `hydroSort.ts`, `astar.ts`, `navGraph.ts`, `worldState.ts`),
+- **World**: parsed in `project/world/`, compiled in `compiler/world/` (`splines.ts`, `fields.ts`, `macro.ts`,
+  `soilDepth.ts`, `erosion.ts`, `biome.ts`, `hydrology.ts`, `hydroSort.ts`, `astar.ts`, `navGraph.ts`, `worldState.ts`),
   audited in `audit/world/`, exported across `export/targets/gltf/world/` (`worldGltf.ts`, `worldMesh.ts`,
   `worldColumns.ts`, `worldRisers.ts`, `worldWater.ts`, `worldAtlas.ts`, `worldFeatures.ts`, `worldQa.ts`,
   `worldQaLight.ts`, `worldQaView.ts`), and parallelized across chunks via `asset-build` (`worldShared.ts`, `worldChunkPool.ts`).

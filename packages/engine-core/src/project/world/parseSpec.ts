@@ -16,6 +16,7 @@ import {
   WORLD_ROAD_SURFACES,
   WORLD_ROUTE_KINDS,
   WORLD_SCATTER_AVOIDS,
+  WORLD_TERRAIN_EDGES,
   WorldInputError,
   type WorldAtmospherePreset,
   type WorldBridgeStyle,
@@ -25,6 +26,7 @@ import {
   type WorldRoadSurface,
   type WorldRouteKind,
   type WorldScatterAvoid,
+  type WorldTerrainEdge,
   type WorldWaypointRef,
 } from './contract';
 
@@ -181,6 +183,16 @@ export const readLandform = (expr: AshfoxExpr, file: string): WorldLandform =>
     file,
     expr.span,
     'world landform',
+    failWorld,
+  );
+
+export const readTerrainEdge = (expr: AshfoxExpr, file: string): WorldTerrainEdge =>
+  assertClosedChoice(
+    readIdent(expr, file, 'terrain edge'),
+    WORLD_TERRAIN_EDGES,
+    file,
+    expr.span,
+    'terrain edge',
     failWorld,
   );
 

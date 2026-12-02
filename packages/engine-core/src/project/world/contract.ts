@@ -12,6 +12,9 @@ export const WORLD_LANDFORMS = [
 ] as const;
 export type WorldLandform = (typeof WORLD_LANDFORMS)[number];
 
+export const WORLD_TERRAIN_EDGES = ['landlocked', 'ocean'] as const;
+export type WorldTerrainEdge = (typeof WORLD_TERRAIN_EDGES)[number];
+
 export const WORLD_CLIMATES = ['tundra', 'temperate', 'arid', 'tropical', 'volcanic'] as const;
 export type WorldClimate = (typeof WORLD_CLIMATES)[number];
 
@@ -91,6 +94,7 @@ export interface WorldTerrainSpec {
   readonly oceanFloor: number;
   readonly seed: number;
   readonly chunkQuads: number;
+  readonly edge: WorldTerrainEdge;
   readonly erosion: WorldErosionSpec;
   readonly hydrology: WorldHydrologySpec;
 }

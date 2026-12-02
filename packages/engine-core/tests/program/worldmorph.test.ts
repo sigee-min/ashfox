@@ -2,8 +2,16 @@ import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
 import { WORLD_BIOME_IDS } from '../../src/compiler/world/contract';
 import { compileWorld } from '../../src/compiler/world';
+import { computeSoilDepth } from '../../src/compiler/world/soilDepth';
+import {
+  CONTINENTALNESS_SPLINE,
+  EROSION_SPLINE,
+  PV_SPLINE,
+  evalSpline,
+  foldPeaksValleys,
+} from '../../src/compiler/world/splines';
 import { renderWorldPerspectivePng } from '../../src/export/targets/gltf/world/worldQa';
-import { WorldInputError, parseWorldSource } from '../../src/project/world';
+import { WORLD_TERRAIN_EDGES, WorldInputError, parseWorldSource } from '../../src/project/world';
 
 const sampleHeight = (
   heights: Float32Array,
@@ -307,8 +315,108 @@ world bad_knob {
   }
 };
 
+const testThreeFieldSplinesAndSoilDepth = (): void => {
+  assert.ok(evalSpline(CONTINENTALNESS_SPLINE, -2) === -1);
+  assert.ok(evalSpline(CONTINENTALNESS_SPLINE, 2) === 1);
+  assert.ok(Math.abs(evalSpline(CONTINENTALNESS_SPLINE, -0.05)) < 1e-6);
+  assert.ok(
+    evalSpline(EROSION_SPLINE, -0.8) > evalSpline(EROSION_SPLINE, 0.8) * 5,
+    'low erosion must amplify massif relief far above high-erosion valleys',
+  );
+  assert.ok(evalSpline(PV_SPLINE, 0.9) > evalSpline(PV_SPLINE, -0.9));
+  assert.ok(Math.abs(foldPeaksValleys(2 / 3) - 1) < 1e-6);
+  assert.ok(Math.abs(foldPeaksValleys(-2 / 3) - 1) < 1e-6);
+  assert.ok(Math.abs(foldPeaksValleys(0) + 1) < 1e-6);
+
+  const valleySoil = computeSoilDepth(0.15, 0.6, 0.4);
+  const sheerCliffSoil = computeSoilDepth(1.9, -0.7, -0.2);
+  const alluvialSoil = computeSoilDepth(0.2, 0.3, 0.9);
+  assert.ok(valleySoil > 0.5, `expected positive valley soil depth, got ${valleySoil}`);
+  assert.equal(sheerCliffSoil, 0, 'sheer low-erosion cliff must expose rock (soilDepth === 0)');
+  assert.ok(alluvialSoil > valleySoil * 0.9);
+};
+
+const testTerrainEdgeContractsAndPerimeter = (): void => {
+  assert.deepEqual(WORLD_TERRAIN_EDGES, ['landlocked', 'ocean']);
+
+  for (const lf of ['basin', 'alpine_valley', 'canyon'] as const) {
+    const unit = parseWorldSource(
+      `ashfox 1
+world def_${lf} {
+  terrain { size = 128u; chunk_size = 64u; seed = 3; }
+  region r { landform = ${lf}; at = (0, 0); radius = 56; elevation = 68; climate = temperate; }
+}`,
+      `${lf}.ashfox`,
+    );
+    assert.equal(unit.terrain.edge, 'landlocked');
+  }
+  for (const lf of ['continent', 'island'] as const) {
+    const unit = parseWorldSource(
+      `ashfox 1
+world def_${lf} {
+  terrain { size = 128u; chunk_size = 64u; seed = 3; }
+  region r { landform = ${lf}; at = (0, 0); radius = 56; elevation = 48; climate = temperate; }
+}`,
+      `${lf}.ashfox`,
+    );
+    assert.equal(unit.terrain.edge, 'ocean');
+  }
+
+  const landlockedWorld = compileWorld(
+    parseWorldSource(
+      `ashfox 1
+world rim_probe {
+  terrain { size = 256u; chunk_size = 64u; sea_level = 0; ocean_floor = -20; edge = landlocked; seed = 17; hydrology { rivers = 0; lakes = false; } }
+  region bowl { landform = basin; at = (0, 0); radius = 110; elevation = 72; climate = temperate; }
+}`,
+      'rim_probe.ashfox',
+    ),
+  );
+  const oceanWorld = compileWorld(
+    parseWorldSource(
+      `ashfox 1
+world sea_probe {
+  terrain { size = 256u; chunk_size = 64u; sea_level = 0; ocean_floor = -20; edge = ocean; seed = 17; hydrology { rivers = 0; lakes = false; } }
+  region bowl { landform = basin; at = (0, 0); radius = 72; elevation = 72; climate = temperate; }
+}`,
+      'sea_probe.ashfox',
+    ),
+  );
+  const gs = landlockedWorld.heightfield.gridSize;
+  const cornerChecks: readonly (readonly [number, number])[] = [
+    [-124, -124],
+    [124, -124],
+    [-124, 124],
+    [124, 124],
+    [0, -124],
+  ];
+  for (const [wx, wz] of cornerChecks) {
+    const hLand = sampleHeight(landlockedWorld.heightfield.heights, gs, 256, wx, wz);
+    const hSea = sampleHeight(oceanWorld.heightfield.heights, gs, 256, wx, wz);
+    assert.ok(
+      hLand > 10,
+      `landlocked perimeter at (${wx},${wz}) must stay elevated alpine rim, got ${hLand}`,
+    );
+    assert.ok(hSea < 0, `ocean perimeter at (${wx},${wz}) must drop below sea_level, got ${hSea}`);
+  }
+
+  assert.throws(
+    () =>
+      parseWorldSource(
+        `ashfox 1
+world bad_edge {
+  terrain { size = 64u; chunk_size = 64u; edge = cliff; }
+}`,
+        'bad_edge.ashfox',
+      ),
+    WorldInputError,
+  );
+};
+
 testOrganicNonCircularCoastlines();
 testMultiPeakRidgedSpire();
 testSnowVsCliffContrast();
 testGoldenHourWarmLighting();
 testRegionKnobsAndValidation();
+testThreeFieldSplinesAndSoilDepth();
+testTerrainEdgeContractsAndPerimeter();

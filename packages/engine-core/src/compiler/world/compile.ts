@@ -112,6 +112,7 @@ const compileBiomesAndScatter = (
   source: WorldSourceUnit,
   macro: ReturnType<typeof generateMacroTerrain>,
   hydro: ReturnType<typeof compileHydrology>,
+  sediment: Float32Array,
   settlements: ReturnType<typeof compileSettlementsAndRoads>['settlements'],
   roads: ReturnType<typeof compileSettlementsAndRoads>['roads'],
 ) => {
@@ -121,6 +122,8 @@ const compileBiomesAndScatter = (
     macro.moisture,
     macro.climates,
     hydro.riverMask,
+    macro.erosionField,
+    sediment,
     macro.gridSize,
     macro.cellSize,
     source.terrain.seaLevel,
@@ -185,7 +188,7 @@ export const compileWorld = (source: WorldSourceUnit): WorldProduct => {
   const macro = generateMacroTerrain(source);
   const { gridSize, cellSize, heights, moisture } = macro;
   const { size, seaLevel, seed, erosion, hydrology } = source.terrain;
-  applyTerrainErosion(heights, gridSize, cellSize, erosion, seed);
+  const sediment = applyTerrainErosion(heights, gridSize, cellSize, erosion, seed);
   const hydro = compileHydrology(heights, moisture, gridSize, size, cellSize, seaLevel, hydrology);
   const roadMask = new Float32Array(gridSize * gridSize);
   const roadSurface = new Uint8Array(gridSize * gridSize);
@@ -204,6 +207,7 @@ export const compileWorld = (source: WorldSourceUnit): WorldProduct => {
     source,
     macro,
     hydro,
+    sediment,
     layout.settlements,
     feat.roads,
   );

@@ -13,6 +13,7 @@ world aethelgard_openworld {
     streaming = true;
     sea_level = 0;
     ocean_floor = -22;
+    edge = ocean;
     seed = 108;
     erosion { hydraulic = 0.6; thermal = 0.4; }
     hydrology { rivers = 3; lakes = true; }
@@ -32,27 +33,33 @@ world aethelgard_openworld {
     landform = continent;
     at = (-18, 12);
     radius = 104;
-    elevation = 54;
+    elevation = 66;
     climate = temperate;
     blend = 22;
+    coastal_plain = 0.55;
+    coast_warp = 0.42;
+    ruggedness = 0.62;
   }
 
   region storm_canyon {
     landform = canyon;
     at = (48, -32);
     radius = 58;
-    elevation = 72;
+    elevation = 78;
     climate = arid;
     blend = 18;
+    coast_warp = 0.35;
+    ruggedness = 0.6;
   }
 
   region harbor_isle {
-    landform = island;
+    landform = archipelago;
     at = (74, 62);
-    radius = 36;
-    elevation = 34;
+    radius = 44;
+    elevation = 38;
     climate = temperate;
-    blend = 12;
+    blend = 14;
+    coast_warp = 0.45;
   }
 
   settlement crown_market {
@@ -121,7 +128,7 @@ world aethelgard_openworld {
   landmark citadel_spire {
     kind = citadel;
     at = (-14, -46);
-    elevation = 64;
+    elevation = 72;
     visibility_from = [(-52, 34), (40, 42)];
   }
 
@@ -129,7 +136,7 @@ world aethelgard_openworld {
     kind = wild;
     bounds = ((-16, -24), (16, 12));
     danger = 2;
-    patrol_routes = [(-8, -14), (4, -6), (10, 4)];
+    patrol_routes = [(-6, -14), (2, -10), (6, -6)];
     encounter {
       cooldown = 40;
       max_active = 4;
