@@ -74,7 +74,9 @@ const armsSurface = `
     texture atlas {
       density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
       palette { void = #20242c; olive = (#323d30, #4d5e4a, #738c6e); glove = (#1e2229, #313742, #4f5869); trim = (#63523b, #967e5c, #c4a880); }
-      chart sleeve box { fill = olive; pattern gradient { to = glove; axis = z; space = local; soft = 0.25; } }
+      chart upper_sleeve box { fill = olive; pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart sleeve box { fill = olive; pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart forearm box { fill = olive; pattern gradient { to = glove; axis = z; space = local; soft = 0.25; } }
       chart cuff box { fill = trim; pattern border { paint = glove; width = 1px; edges = all; } }
       chart glove box { fill = glove; pattern border { paint = trim; width = 1px; edges = top; } }
       chart palm box { fill = glove; pattern border { paint = olive; width = 1px; edges = all; } }
@@ -110,6 +112,33 @@ for (const name of ['coop_medic', 'tactical_arms']) {
   const failed = rep.hardGates.filter((g) => !g.passed);
   assert.equal(failed.length, 0, `${name} failed gates: ${JSON.stringify(failed)}`);
   assert.equal(rep.passed, true, `${name} score=${rep.score} failed`);
+}
+
+// 1b. tactical_arms upper_sleeve, sleeve, and forearm use distinct charts (patch_badge never cloned down arm)
+const tacticalRes = compileDirectoryWorkspace(
+  workspaceConfig('tactical_arms', 'tactical_arms.ashfox'),
+  [
+    {
+      path: 'assets/models/tactical_arms.ashfox',
+      source: fs.readFileSync(
+        path.join(repoRoot, 'showcase/assets/models/tactical_arms.ashfox'),
+        'utf8',
+      ),
+    },
+  ],
+  virtualLibs,
+);
+assert.equal(tacticalRes.ok, true);
+if (tacticalRes.ok && tacticalRes.products[0]?.kind === 'model') {
+  const nodes = tacticalRes.products[0].model.scene.nodes;
+  const chartOf = (suffix: string) => {
+    const n = Object.values(nodes).find((v) => v.kind === 'cube' && v.id.endsWith(suffix));
+    assert.ok(n && n.kind === 'cube', `missing cube ${suffix}`);
+    return n.faces.west.uv;
+  };
+  assert.notDeepEqual(chartOf('sleeve_l'), chartOf('forearm_l'));
+  assert.notDeepEqual(chartOf('forearm_l'), chartOf('midarm_l'));
+  assert.notDeepEqual(chartOf('sleeve_l'), chartOf('sleeve_r'));
 }
 
 // 2. Third-person biped with uncoupled left_arm hanging down fails two_handed_firearm_grip

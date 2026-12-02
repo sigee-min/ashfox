@@ -15,8 +15,10 @@ model tactical_arms {
         glove = (#1e2229, #313742, #4f5869);
         trim = (#63523b, #967e5c, #c4a880);
       }
-      stamp patch_badge { pixels = "tt/tt"; t = trim; }
-      chart sleeve box { fill = olive; roughness = 0.84; grain = cloth; pattern gradient { to = glove; axis = z; space = local; soft = 0.25; } pattern ao { strength = 0.35; radius = 0.6u; } face west { stamp patch_badge { at = (2px, 2px); protect = true; } } }
+      stamp patch_badge { pixels = "gttg/tggt/gttg"; t = trim; g = glove; }
+      chart upper_sleeve box { fill = olive; roughness = 0.84; grain = cloth; pattern ao { strength = 0.35; radius = 0.6u; } face west { stamp patch_badge { at = (4px, 1px); protect = true; } } }
+      chart sleeve box { fill = olive; roughness = 0.84; grain = cloth; pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart forearm box { fill = olive; roughness = 0.82; grain = cloth; pattern gradient { to = glove; axis = z; space = local; soft = 0.25; } pattern ao { strength = 0.35; radius = 0.6u; } }
       chart cuff box { fill = trim; roughness = 0.78; grain = soft; pattern border { paint = glove; width = 1px; edges = all; } }
       chart glove box { fill = glove; roughness = 0.74; grain = clustered; pattern border { paint = trim; width = 1px; edges = top; } }
       chart palm box { fill = glove; roughness = 0.72; grain = clustered; pattern border { paint = olive; width = 1px; edges = all; } }
