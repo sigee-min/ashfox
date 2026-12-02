@@ -155,6 +155,7 @@ const compileSurfacePlan = (
   owner: SourceSpan,
   report: TextureReporter,
   scene?: TextureSceneContext,
+  targetAtlas?: readonly [number, number],
 ): AssetTexturePlan | null => {
   if (!validateSurfaceBinding(surface, contract, owner, report)) return null;
   if (!Array.isArray(usages) || !validateUsages(usages, contract, report)) return null;
@@ -169,6 +170,7 @@ const compileSurfacePlan = (
     usages,
     report,
     surface.materialProperties,
+    targetAtlas,
   );
   if (prepared === null) return null;
   const textureId = textureIdFor(surface.symbol.key, surface.symbol.name);
@@ -195,6 +197,8 @@ const compileSurfacePlan = (
     surfaceSymbol: symbolCopy(surface),
     texture,
     charts: composed.charts,
+    declaredAtlas: prepared.declaredAtlas,
+    autoPacked: prepared.autoPacked,
     telemetry,
   });
 };
@@ -207,11 +211,12 @@ export const materializeAssetTexturePlan = (
   path: string,
   issue: AssetTextureIssue,
   scene?: TextureSceneContext,
+  targetAtlas?: readonly [number, number],
 ): AssetTexturePlan | null => {
   const owner = surface?.span ?? contract?.span;
   const report = createTextureReporter(path, owner, issue);
   try {
-    return compileSurfacePlan(surface, contract, usages, path, owner, report, scene);
+    return compileSurfacePlan(surface, contract, usages, path, owner, report, scene, targetAtlas);
   } catch (error) {
     if (report.sinkFailed) throw error;
     if (!report.bad) {

@@ -7,7 +7,7 @@ import type {
 } from '../../../../model';
 import { canonicalPlaneTextureUvCorners } from '../../../minecraft/plane';
 import type { GltfPrimitiveData } from '../data';
-import { remapUvsByRect } from '../material/atlasPack';
+import { insetChartUvs, remapUvsByRect, uvInsetTexelsFor } from '../material/atlasPack';
 import { multiplyVec3 } from '../spatial';
 import type { GltfSceneCompileOptions } from '../graph';
 
@@ -20,7 +20,8 @@ const faceUvs = (
   if (!texture || !uv) return undefined;
   const corners = canonicalPlaneTextureUvCorners(plane, plane.faces[direction], direction);
   if (corners === undefined) return undefined;
-  return corners.flatMap(([u, v]) => [u / texture.width, v / texture.height]);
+  const raw = corners.flatMap(([u, v]) => [u / texture.width, v / texture.height]);
+  return insetChartUvs(raw, texture.width, texture.height, uvInsetTexelsFor(texture.sampling));
 };
 
 const planePoint = (plane: PlaneNode, u: number, v: number): Vec3 => {

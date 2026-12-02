@@ -42,10 +42,13 @@ for (const primitives of [
   for (const primitive of primitives) {
     assert.ok(primitive.uvs);
     const vertical = Array.from(primitive.uvs).filter((_, index) => index % 2 === 1);
-    // A top-left atlas patch must remain at the top of the exported PNG.
+    // A top-left atlas patch must remain at the top of the exported PNG,
+    // inset strictly inside the chart bounds by the sub-texel safety margin.
     // glTF defines (0,0) at the upper left, unlike WebGL texture UVs.
-    assert.equal(Math.min(...vertical), 0);
-    assert.equal(Math.max(...vertical), 2 / texture.height);
+    assert.ok(Math.min(...vertical) > 0 && Math.min(...vertical) < 0.1 / texture.height);
+    assert.ok(
+      Math.max(...vertical) < 2 / texture.height && Math.max(...vertical) > 1.9 / texture.height,
+    );
   }
 }
 console.log('glTF cube and plane atlas coordinates retain the upper-left texture origin');

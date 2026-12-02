@@ -286,6 +286,8 @@ const readTextureBlocks = (
 export interface PreparedTexture {
   readonly width: number;
   readonly height: number;
+  readonly declaredAtlas: readonly [number, number] | null;
+  readonly autoPacked: boolean;
   readonly density: 1 | 2 | 4;
   readonly renderMode: 'default' | 'emissive';
   readonly background: string;
@@ -359,6 +361,37 @@ const resolveMaterialPbr = (
   return readPbrProperties(map, DEFAULT_CHART_PBR, context, report);
 };
 
+const preparePaletteAndStamps = (
+  payload: ProgramTextureDecl,
+  paletteDecl: ProgramTexturePalette,
+  backgroundProp: ProgramProperty,
+  context: TextureExpressionContext,
+  report: TextureReporter,
+): Readonly<{
+  readonly palette: ReadonlyMap<string, PaletteRole>;
+  readonly background: string;
+  readonly stamps: ReadonlyMap<string, TextureStamp>;
+}> | null => {
+  const palette = readPalette(paletteDecl, context, report.path, propertyIssue(report));
+  if (palette === null) return null;
+  const selected = readRole(
+    backgroundProp.value,
+    palette,
+    false,
+    report.path,
+    propertyIssue(report),
+    backgroundProp.span,
+  );
+  if (selected === null) return null;
+  const declarations = payload.statements.filter(
+    (entry): entry is ProgramTextureStampDecl => entry.kind === 'stamp-decl',
+  );
+  const stamps = prepareStamps(declarations, context, palette, report);
+  if (stamps === null) return null;
+  const bg = selected.role;
+  return { palette, background: bg.kind === 'ramp' ? bg.base : bg.color, stamps };
+};
+
 /** Validate and lower a surface texture declaration into prepared charts, palette, and stamps. */
 export const prepareTexture = (
   payload: ProgramTextureDecl,
@@ -367,6 +400,7 @@ export const prepareTexture = (
   usages: readonly AssetTextureUsage[],
   report: TextureReporter,
   materialProperties?: readonly ProgramProperty[],
+  targetAtlas?: readonly [number, number],
 ): PreparedTexture | null => {
   if (!validateTopStatements(payload, report)) return null;
   const materialPbr = resolveMaterialPbr(materialProperties, context, report);
@@ -375,45 +409,37 @@ export const prepareTexture = (
   if (header === null) return null;
   const blocks = readTextureBlocks(payload, report);
   if (blocks === null) return null;
-  const palette = readPalette(blocks.palette, context, report.path, propertyIssue(report));
-  if (palette === null) return null;
-  const selectedBackground = readRole(
-    header.background.value,
-    palette,
-    false,
-    report.path,
-    propertyIssue(report),
-    header.background.span,
+  const resources = preparePaletteAndStamps(
+    payload,
+    blocks.palette,
+    header.background,
+    context,
+    report,
   );
-  if (selectedBackground === null) return null;
-  const declarations = payload.statements.filter(
-    (entry): entry is ProgramTextureStampDecl => entry.kind === 'stamp-decl',
-  );
-  const stamps = prepareStamps(declarations, context, palette, report);
-  if (stamps === null) return null;
+  if (resources === null) return null;
   const layout = prepareCharts(
     payload,
     contract,
-    header.explicitAtlas,
+    targetAtlas ?? header.explicitAtlas,
     header.density,
     usages,
     context,
-    palette,
+    resources.palette,
     header.defaultPbr,
     report,
   );
   if (layout === null || report.bad) return null;
-  const bg = selectedBackground.role;
-  const background = bg.kind === 'ramp' ? bg.base : bg.color;
   return Object.freeze({
     width: layout.atlas[0],
     height: layout.atlas[1],
+    declaredAtlas: header.explicitAtlas,
+    autoPacked: layout.charts.every((c) => c.autoPacked),
     density: header.density,
     renderMode: header.renderMode,
-    background,
+    background: resources.background,
     backgroundAlpha: header.backgroundAlpha,
-    palette,
-    stamps,
+    palette: resources.palette,
+    stamps: resources.stamps,
     charts: layout.charts,
     grain: blocks.grain,
     tone: blocks.tone,

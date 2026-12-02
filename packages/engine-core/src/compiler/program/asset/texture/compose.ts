@@ -341,7 +341,7 @@ export const composeTextureCharts = (
     const result = applyChart(chart, compose, owner + ':' + chart.chart.id);
     if (result === null) return null;
     for (const detail of result.details) details.push(detail);
-    if (result.mask !== null) masks.push(result.mask);
+    for (const mask of result.masks) masks.push(mask);
     chartTelemetry.push(result.telemetry);
     pbrGrids.push(result.pbrGrid);
     charts[chart.chart.id] = Object.freeze({

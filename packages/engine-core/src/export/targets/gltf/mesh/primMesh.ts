@@ -10,7 +10,7 @@ import {
 } from '../../../../model';
 import type { GltfPrimitiveData } from '../data';
 import type { GltfSceneCompileOptions } from '../graph';
-import { remapUvsByRect } from '../material/atlasPack';
+import { insetChartUvs, remapUvsByRect, uvInsetTexelsFor } from '../material/atlasPack';
 import { multiplyVec3 } from '../spatial';
 
 const subPivot = (v: Vec3, pivot: Vec3, scale: number): Vec3 =>
@@ -69,13 +69,18 @@ const compileSinglePrimPoly = (
   const normals = poly.vertices.flatMap(() => poly.normal);
   const rawUvs =
     texture && face.uv
-      ? evalPolygonFaceUvs(
-          poly.uvWeights,
-          face.uv,
-          face.rotation ?? 0,
+      ? insetChartUvs(
+          evalPolygonFaceUvs(
+            poly.uvWeights,
+            face.uv,
+            face.rotation ?? 0,
+            texture.width,
+            texture.height,
+          ).flatMap((uv) => uv),
           texture.width,
           texture.height,
-        ).flatMap((uv) => uv)
+          uvInsetTexelsFor(texture.sampling),
+        )
       : undefined;
   const uvs =
     face.textureId === null

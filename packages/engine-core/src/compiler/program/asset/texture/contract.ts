@@ -84,6 +84,8 @@ export interface AssetTexturePlan {
   readonly surfaceSymbol: AssetSymbolId;
   readonly texture: TextureAsset;
   readonly charts: Readonly<Record<string, AssetTextureChartPlan>>;
+  readonly declaredAtlas?: readonly [number, number] | null;
+  readonly autoPacked?: boolean;
   readonly telemetry?: TextureAuthoringTelemetry;
 }
 

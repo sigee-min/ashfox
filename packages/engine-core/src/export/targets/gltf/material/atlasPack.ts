@@ -30,6 +30,60 @@ export interface PackedAtlasLayout {
 }
 
 const DEFAULT_ATLAS_PAD_PX = 2;
+export const DEFAULT_UV_INSET_TEXELS = 1 / 16;
+export const LINEAR_UV_INSET_TEXELS = 0.5;
+
+/** Return the sub-texel UV safety inset width for the given texture sampling mode. */
+export const uvInsetTexelsFor = (sampling: 'nearest' | 'linear'): number =>
+  sampling === 'linear' ? LINEAR_UV_INSET_TEXELS : DEFAULT_UV_INSET_TEXELS;
+
+const uvBounds = (
+  uvs: readonly number[],
+): Readonly<{ minU: number; maxU: number; minV: number; maxV: number }> => {
+  let minU = Infinity;
+  let maxU = -Infinity;
+  let minV = Infinity;
+  let maxV = -Infinity;
+  for (let i = 0; i < uvs.length; i += 2) {
+    const u = uvs[i]!;
+    const v = uvs[i + 1]!;
+    if (u < minU) minU = u;
+    if (u > maxU) maxU = u;
+    if (v < minV) minV = v;
+    if (v > maxV) maxV = v;
+  }
+  return { minU, maxU, minV, maxV };
+};
+
+/**
+ * Inset normalized [0, 1] chart UVs strictly inward by a sub-texel safety margin
+ * so GPU boundary sampling never steps across chart borders while preserving crisp texels.
+ */
+export const insetChartUvs = (
+  uvs: readonly number[] | undefined,
+  texWidth: number,
+  texHeight: number,
+  insetTexels = DEFAULT_UV_INSET_TEXELS,
+): number[] | undefined => {
+  if (!uvs || uvs.length < 2 || texWidth <= 0 || texHeight <= 0 || insetTexels <= 0) {
+    return uvs ? [...uvs] : undefined;
+  }
+  const { minU, maxU, minV, maxV } = uvBounds(uvs);
+  if (minU < -1e-4 || minV < -1e-4 || maxU > 1 + 1e-4 || maxV > 1 + 1e-4) {
+    return [...uvs];
+  }
+  const uSpan = maxU - minU;
+  const vSpan = maxV - minV;
+  const du = uSpan > 0 ? Math.min(insetTexels / texWidth, uSpan * 0.25) : 0;
+  const dv = vSpan > 0 ? Math.min(insetTexels / texHeight, vSpan * 0.25) : 0;
+  const out = new Array<number>(uvs.length);
+  for (let i = 0; i < uvs.length; i += 2) {
+    out[i] = uSpan > 0 ? minU + du + ((uvs[i]! - minU) / uSpan) * (uSpan - 2 * du) : uvs[i]!;
+    out[i + 1] =
+      vSpan > 0 ? minV + dv + ((uvs[i + 1]! - minV) / vSpan) * (vSpan - 2 * dv) : uvs[i + 1]!;
+  }
+  return out;
+};
 
 /** Deduplicate glTF samplers globally so at most 2 samplers (nearest + linear) are emitted. */
 export const ensureGltfSampler = (
