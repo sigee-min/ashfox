@@ -9,7 +9,7 @@ import {
 } from '../../../../model';
 import { cubeGeometryPivot, cubeUnrotatedBounds } from '../../../../model';
 import type { GltfPrimitiveData } from '../data';
-import { remapUvsByRect } from '../material/atlasPack';
+import { insetChartUvs, remapUvsByRect, uvInsetTexelsFor } from '../material/atlasPack';
 import { multiplyVec3 } from '../spatial';
 import type { GltfSceneCompileOptions } from '../graph';
 
@@ -85,7 +85,8 @@ const compileFaceUvs = (
     ],
     rotation,
   );
-  return values.flatMap(([u, v]) => [u / texture.width, v / texture.height]);
+  const raw = values.flatMap(([u, v]) => [u / texture.width, v / texture.height]);
+  return insetChartUvs(raw, texture.width, texture.height, uvInsetTexelsFor(texture.sampling));
 };
 
 export const compileGltfCubePrimitiveData = (

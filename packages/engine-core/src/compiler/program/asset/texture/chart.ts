@@ -20,6 +20,7 @@ export interface PreparedChart {
   readonly abiWidth: number;
   readonly abiHeight: number;
   readonly origin: readonly [number, number];
+  readonly autoPacked: boolean;
   readonly regions: readonly TextureRegion[];
   readonly coverage: string | null;
   readonly pbr: ChartPbrSettings;
@@ -104,6 +105,7 @@ const resolveExplicitOrigins = (
         abiWidth: draft.abiWidth,
         abiHeight: draft.abiHeight,
         origin: draft.origin!,
+        autoPacked: false,
         regions: draft.regions,
         coverage: draft.coverage,
         pbr: draft.pbr,
@@ -156,6 +158,7 @@ const finalizeChartPlacement = (
       abiWidth: draft.abiWidth,
       abiHeight: draft.abiHeight,
       origin: packed.origins.get(draft.chart.id)!,
+      autoPacked: true,
       regions: draft.regions,
       coverage: draft.coverage,
       pbr: draft.pbr,

@@ -50,6 +50,8 @@ export interface ChartPbrGridEntry {
   readonly baseRoleId: number;
   readonly seed: number;
   readonly hasRelief: boolean;
+  readonly autoPacked?: boolean;
+  readonly isCutout?: boolean;
   readonly curvature?: ChartCurvatureMask;
 }
 
@@ -201,9 +203,44 @@ const aoChannelByte = (aoStep: number): number => (aoStep <= 0 ? 255 : aoStep ==
 const edgeProximity = (x: number, y: number, w: number, h: number): number =>
   x === 0 || y === 0 || x === w - 1 || y === h - 1 ? 1 : 0;
 
+const extrudePbrBorder = (
+  rgba: Uint8Array,
+  atlasWidth: number,
+  atlasHeight: number,
+  entry: ChartPbrGridEntry,
+): void => {
+  const [ox, oy] = entry.origin;
+  const w = entry.width;
+  const h = entry.height;
+  if (
+    !entry.autoPacked ||
+    entry.isCutout ||
+    ox < 1 ||
+    oy < 1 ||
+    ox + w + 1 > atlasWidth ||
+    oy + h + 1 > atlasHeight
+  ) {
+    return;
+  }
+  for (let dy = -1; dy <= h; dy += 1) {
+    const sy = Math.max(0, Math.min(h - 1, dy));
+    for (let dx = -1; dx <= w; dx += 1) {
+      if (dy >= 0 && dy < h && dx >= 0 && dx < w) continue;
+      const sx = Math.max(0, Math.min(w - 1, dx));
+      const src = ((oy + sy) * atlasWidth + (ox + sx)) * 4;
+      const dst = ((oy + dy) * atlasWidth + (ox + dx)) * 4;
+      rgba[dst] = rgba[src]!;
+      rgba[dst + 1] = rgba[src + 1]!;
+      rgba[dst + 2] = rgba[src + 2]!;
+      rgba[dst + 3] = rgba[src + 3]!;
+    }
+  }
+};
+
 const paintChartPbrPixels = (
   rgba: Uint8Array,
   atlasWidth: number,
+  atlasHeight: number,
   entry: ChartPbrGridEntry,
 ): void => {
   const [ox, oy] = entry.origin;
@@ -228,6 +265,7 @@ const paintChartPbrPixels = (
       rgba[dst + 3] = 255;
     }
   }
+  extrudePbrBorder(rgba, atlasWidth, atlasHeight, entry);
 };
 
 /** Encode linear RGBA bytes as a deterministic canonical PNG. */
@@ -353,7 +391,7 @@ const synthesizeMetallicRoughness = (
     rgba[i + 2] = bgM;
     rgba[i + 3] = 255;
   }
-  for (const entry of entries) paintChartPbrPixels(rgba, width, entry);
+  for (const entry of entries) paintChartPbrPixels(rgba, width, height, entry);
   return encodeLinearRgbaPngBase64(width, height, rgba);
 };
 

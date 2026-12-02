@@ -10,6 +10,7 @@ import {
 } from '../../../../textures/curvature';
 import { computeBentAoForChart, type TextureSceneContext } from './ao';
 import type { PreparedChart } from './chart';
+import { buildGutterAlphaMasks, extrudeOpaqueChartEdgeDetails, isCutoutChart } from './bleed';
 import type { AssetTextureChartPlan } from './contract';
 import { readInteger, type TextureExpressionContext } from './expressions';
 import { applyGrainModes, applyVoxelTone, type GrainMode } from './grain';
@@ -19,7 +20,6 @@ import {
   applyAoToGrid,
   detailBudgetAllows,
   gridDetails,
-  maskFor,
   type PaintGrid,
   type TextureRegion,
 } from './raster';
@@ -222,7 +222,7 @@ const composeChartDetailsAndMask = (
   owner: string,
 ): Readonly<{
   readonly details: readonly TextureCanvasDetail[];
-  readonly mask: TextureAlphaMask | null;
+  readonly masks: readonly TextureAlphaMask[];
   readonly curvature: ChartCurvatureMask | undefined;
 }> | null => {
   const rawDetails = gridDetails(
@@ -237,7 +237,7 @@ const composeChartDetailsAndMask = (
   if (rawDetails === null) return null;
   const chartKey = `${compose.surfaceKey}\u0000${chart.chart.id}`;
   const curvature = buildChartCurvature(chartKey, chart, grid, compose.scene);
-  const details = applyCurvatureToDetails(
+  const curvedDetails = applyCurvatureToDetails(
     rawDetails,
     chart.origin,
     chart.abiWidth,
@@ -245,11 +245,24 @@ const composeChartDetailsAndMask = (
     curvature,
     chart.pbr.edgeWear,
   );
-  const mask =
-    chart.coverage === null
-      ? null
-      : maskFor(`${owner}:coverage`, chart.origin, chart.abiWidth, chart.abiHeight, chart.coverage);
-  return { details, mask, curvature };
+  const cutout = isCutoutChart(chart, compose.prepared.backgroundAlpha);
+  const details = cutout
+    ? curvedDetails
+    : extrudeOpaqueChartEdgeDetails(
+        curvedDetails,
+        chart,
+        compose.prepared.width,
+        compose.prepared.height,
+        owner,
+      );
+  const masks = buildGutterAlphaMasks(
+    `${owner}:coverage`,
+    chart,
+    compose.prepared.width,
+    compose.prepared.height,
+    compose.prepared.backgroundAlpha,
+  );
+  return { details, masks, curvature };
 };
 
 /** Apply coverage, pre-grain telemetry snapshot, tone/grain passes, curvature, details, mask, and PBR grid. */
@@ -263,7 +276,7 @@ export const finalizeChartResult = (
   owner: string,
 ): Readonly<{
   readonly details: readonly TextureCanvasDetail[];
-  readonly mask: TextureAlphaMask | null;
+  readonly masks: readonly TextureAlphaMask[];
   readonly telemetry: ChartAuthoringTelemetry;
   readonly pbrGrid: ChartPbrGridEntry;
 }> | null => {
@@ -285,7 +298,7 @@ export const finalizeChartResult = (
   if (composed === null) return null;
   return Object.freeze({
     details: composed.details,
-    mask: composed.mask,
+    masks: composed.masks,
     telemetry,
     pbrGrid: {
       origin: chart.origin,
@@ -298,6 +311,8 @@ export const finalizeChartResult = (
       baseRoleId,
       seed,
       hasRelief,
+      autoPacked: chart.autoPacked,
+      isCutout: isCutoutChart(chart, compose.prepared.backgroundAlpha),
       ...(composed.curvature ? { curvature: composed.curvature } : {}),
     },
   });
