@@ -15,66 +15,67 @@ model ore_outcrop {
         granite = (stone.StoneParams.basalt_shadow, stone.StoneParams.basalt_base, stone.StoneParams.basalt_light);
         slate = (stone.StoneParams.cobble_shadow, stone.StoneParams.cobble_base, stone.StoneParams.cobble_light);
         granite_deep = (#1b1d24, #2b2f38, #444a57);
-        moss = (natpal.WoodlandFoliage.fern_shadow, natpal.WoodlandFoliage.fern_base, natpal.WoodlandFoliage.fern_light);
+        moss = (#162b14, natpal.WoodlandFoliage.canopy_shadow, #3f6e34);
         amethyst = (crystal.CrystalParams.amethyst_shadow, crystal.CrystalParams.amethyst_base, crystal.CrystalParams.amethyst_light);
-        crystal_gleam = (#854ec4, #cca3fa, #f3e6ff);
-        seam = (#7a6835, #bfa14a, #ebd47a);
+        crystal_base = (#6b33a8, #9b64d6, #bd91f2);
+        crystal_gleam = (#965ce0, #c294fa, #e8ccff);
+        seam = (#8a6c25, #cfa03c, #f0cf70);
       }
       stamp vein_fleck { pixels = ".s./sss/.s."; s = seam; }
       chart base box {
-        fill = granite; roughness = 0.86; grain = clustered; edge_wear = 0.28;
-        pattern blotch { paint = slate; scale = (3px, 3px, 3px); density = 0.26; phase = 2; }
+        fill = granite; roughness = 0.86; grain = clustered; edge_wear = 0.30;
+        pattern stripe { paint = granite_deep; axis = y; period = 5px; width = 1px; }
         pattern ao { strength = 0.48; radius = 0.9u; }
       }
       chart facet box {
-        fill = granite; roughness = 0.84; grain = soft; edge_wear = 0.30;
-        pattern blotch { paint = moss; scale = (3px, 3px, 3px); density = 0.18; phase = 4; }
-        pattern ao { strength = 0.45; radius = 0.9u; }
+        fill = granite; roughness = 0.84; grain = clustered; edge_wear = 0.32;
+        pattern blotch { paint = moss; scale = (3px, 3px, 3px); density = 0.20; phase = 4; }
+        pattern ao { strength = 0.46; radius = 0.9u; }
       }
       chart slab box {
-        fill = granite; roughness = 0.84; grain = soft; edge_wear = 0.28;
-        pattern blotch { paint = slate; scale = (3px, 3px, 3px); density = 0.24; phase = 3; }
-        pattern gradient { from = granite_deep; to = slate; axis = y; space = model; soft = 0.22; }
-        pattern ao { strength = 0.42; radius = 0.8u; }
+        fill = slate; roughness = 0.84; grain = clustered; edge_wear = 0.30;
+        pattern blotch { paint = granite; scale = (3px, 3px, 3px); density = 0.26; phase = 3; }
+        pattern ao { strength = 0.44; radius = 0.8u; }
       }
       chart apron box {
-        fill = granite; roughness = 0.85; grain = soft; edge_wear = 0.26;
-        pattern blotch { paint = slate; scale = (3px, 3px, 3px); density = 0.22; phase = 5; }
-        pattern ao { strength = 0.44; radius = 0.8u; }
+        fill = granite; roughness = 0.85; grain = clustered; edge_wear = 0.28;
+        pattern blotch { paint = slate; scale = (3px, 3px, 3px); density = 0.24; phase = 5; }
+        pattern ao { strength = 0.45; radius = 0.8u; }
       }
       chart moss box {
         fill = moss; roughness = 0.90; grain = soft;
-        pattern blotch { paint = granite; scale = (2px, 2px, 2px); density = 0.22; phase = 1; }
-        pattern border { paint = granite_deep; width = 1px; edges = bottom; }
-        pattern ao { strength = 0.38; radius = 0.7u; }
+        pattern blotch { paint = granite_deep; scale = (2px, 2px, 2px); density = 0.24; phase = 1; }
+        pattern ao { strength = 0.22; radius = 0.6u; }
       }
       chart scree box {
-        fill = slate; roughness = 0.86; grain = soft;
-        pattern border { paint = granite_deep; width = 1px; edges = bottom; }
+        fill = granite_deep; roughness = 0.88; grain = clustered; edge_wear = 0.24;
+        pattern blotch { paint = granite; scale = (2px, 2px, 2px); density = 0.26; phase = 2; }
+        pattern ao { strength = 0.24; radius = 0.6u; }
       }
       chart seam box {
         fill = seam; roughness = 0.28; metallic = 0.78; grain = brushed;
-        pattern blotch { paint = granite_deep; scale = (2px, 2px, 2px); density = 0.25; phase = 3; }
+        pattern blotch { paint = granite_deep; scale = (2px, 2px, 2px); density = 0.24; phase = 3; }
         pattern ao { strength = 0.40; radius = 0.6u; }
         face north { stamp vein_fleck { at = (1px, 1px); protect = true; } }
       }
       chart ore box {
         fill = amethyst; roughness = 0.14; metallic = 0.10; grain = soft;
-        pattern gradient { from = amethyst; to = crystal_gleam; axis = y; space = local; soft = 0.25; }
+        pattern gradient { from = amethyst; to = crystal_base; axis = y; space = local; soft = 0.25; }
         pattern border { paint = granite_deep; width = 1px; edges = bottom; }
-        pattern ao { strength = 0.30; radius = 0.6u; }
+        pattern ao { strength = 0.26; radius = 0.6u; }
       }
       chart ore_tip box {
         fill = crystal_gleam; roughness = 0.12; metallic = 0.12; grain = none;
-        pattern gradient { from = amethyst; to = crystal_gleam; axis = y; space = local; soft = 0.2; }
+        pattern gradient { from = crystal_base; to = crystal_gleam; axis = y; space = local; soft = 0.25; }
       }
       chart ore_sub box {
         fill = amethyst; roughness = 0.15; metallic = 0.10; grain = soft;
+        pattern gradient { from = amethyst; to = crystal_base; axis = y; space = local; soft = 0.25; }
         pattern border { paint = granite_deep; width = 1px; edges = bottom; }
       }
       chart ore_sub_tip box {
         fill = crystal_gleam; roughness = 0.12; metallic = 0.12; grain = none;
-        pattern gradient { from = amethyst; to = crystal_gleam; axis = y; space = local; soft = 0.2; }
+        pattern gradient { from = crystal_base; to = crystal_gleam; axis = y; space = local; soft = 0.25; }
       }
       grain soft { seed = 9104; }
       tone painterly;

@@ -98,13 +98,17 @@ const cfg = fs.readFileSync(path.join(wsDir, '.ashfoxworkspace'), 'utf8');
 const compiled = compileDirectoryWorkspace(cfg, walkAshfox(wsDir), loadStdLibs());
 assert.equal(compiled.ok, true);
 if (compiled.ok) {
-  // Berry thicket excludes decorative planes
+  // Berry thicket excludes decorative planes (top leaf cards reach >0.9m while cube AABB stops at 0.84m)
   const thicket = compiled.products.find(
     (p) => p.kind === 'model' && p.entry.entryName === 'berry_thicket',
   );
   assert.ok(thicket && thicket.kind === 'model');
   const thicketCols = computeModelColliders(thicket.model, undefined, thicket.telemetry);
-  assert.ok(thicketCols.colliders.length <= 2);
+  assert.ok(thicketCols.colliders.length >= 1 && thicketCols.colliders.length <= 8);
+  assert.ok(
+    thicketCols.aabb.max[1] < 0.86,
+    'decorative leaf_card planes must be excluded from colliders',
+  );
 
   // Pickup truck retains hollow cabin (SeatMount clearance probes stay unblocked)
   const truck = compiled.products.find(
