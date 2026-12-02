@@ -35,36 +35,75 @@ module tree {
     bind bone canopy to skeleton.canopy;
     geometry {
       bone root {
-        cylinder root_collar { origin = (0u, 0u, 0u); radius = 3.8u; radius_top = 2.6u; height = 5u; sides = 8; axis = y; surface = skin.root; }
-        taper buttress_nw { origin = (-4.5u, 0u, -5.5u); size = (4u, 5u, 6u); top_scale = (0.38, 0.3); axis = y; pivot = (-2.5u, 0u, -2.5u); rotation = (0deg, 34deg, 0deg); surface = skin.root_flare; }
-        taper buttress_ne { origin = (0.5u, 0u, -5u); size = (4u, 5u, 6u); top_scale = (0.38, 0.3); axis = y; pivot = (2.5u, 0u, -2u); rotation = (0deg, -42deg, 0deg); surface = skin.root_flare; }
-        taper buttress_sw { origin = (-5u, 0u, -0.5u); size = (4u, 5u, 6u); top_scale = (0.38, 0.3); axis = y; pivot = (-3u, 0u, 2.5u); rotation = (0deg, -36deg, 0deg); surface = skin.root_flare; }
-        taper buttress_se { origin = (1u, 0u, -0.5u); size = (4u, 5u, 6u); top_scale = (0.38, 0.3); axis = y; pivot = (3u, 0u, 2.5u); rotation = (0deg, 28deg, 0deg); surface = skin.root_flare; }
+        cube root_core{origin=(-3u,0u,-3u);size=(6u,5u,6u);surface=skin.root;}
+        cube flare_n{origin=(-2u,0u,-6.7u);size=(4u,4u,4u);surface=skin.root_flare;}
+        cube flare_s{origin=(-2u,0u,2.7u);size=(4u,4u,4u);surface=skin.root_flare;}
+        cube flare_w{origin=(-6.7u,0u,-2u);size=(4u,4u,4u);surface=skin.root_flare;}
+        cube flare_e{origin=(2.7u,0u,-2u);size=(4u,4u,4u);surface=skin.root_flare;}
         bone trunk {
-          cylinder bole_low { origin = (0u, 4u, 0u); radius = 3u; radius_top = 2.3u; height = 10u * height_scale; sides = 8; axis = y; pivot = (0u, 4u, 0u); rotation = (4deg, 0deg, -5deg); surface = skin.bark; }
-          cylinder bole_high { origin = (0.8u, 13u * height_scale, 0.6u); radius = 2.3u; radius_top = 1.6u; height = 9u * height_scale; sides = 8; axis = y; pivot = (0.8u, 13u * height_scale, 0.6u); rotation = (-6deg, 0deg, 7deg); surface = skin.bark_upper; }
-          taper bough_nw { origin = (-2.6u, 17.5u * height_scale, -2.6u); size = (3u, 8u, 3u); top_scale = (0.62, 0.62); axis = y; pivot = (-1.1u, 17.5u * height_scale, -1.1u); rotation = (-36deg, 18deg, 34deg); surface = skin.bough; }
-          taper bough_ne { origin = (0.4u, 18.5u * height_scale, -2.2u); size = (3u, 8u, 3u); top_scale = (0.62, 0.62); axis = y; pivot = (1.7u, 18.5u * height_scale, -0.9u); rotation = (-30deg, -24deg, -40deg); surface = skin.bough; }
-          taper bough_sw { origin = (-2.2u, 17u * height_scale, 0.4u); size = (3u, 8u, 3u); top_scale = (0.62, 0.62); axis = y; pivot = (-0.9u, 17u * height_scale, 1.7u); rotation = (38deg, -16deg, 32deg); surface = skin.bough; }
-          taper bough_se { origin = (0.6u, 18u * height_scale, 0.5u); size = (3u, 8u, 3u); top_scale = (0.62, 0.62); axis = y; pivot = (1.6u, 18u * height_scale, 1.8u); rotation = (34deg, 28deg, -36deg); surface = skin.bough; }
-          taper fork_w { origin = (-5.8u, 19.5u * height_scale, -3.5u); size = (2u, 5u, 2u); top_scale = (0.52, 0.52); axis = y; pivot = (-4.8u, 19.5u * height_scale, -2.5u); rotation = (-16deg, 12deg, 42deg); surface = skin.twig; }
-          taper fork_e { origin = (4.5u, 20.5u * height_scale, 2u); size = (2u, 5u, 2u); top_scale = (0.52, 0.52); axis = y; pivot = (5.5u, 20.5u * height_scale, 3u); rotation = (22deg, -18deg, -38deg); surface = skin.twig; }
-          taper fork_n { origin = (0.5u, 21.5u * height_scale, -4.5u); size = (2u, 5u, 2u); top_scale = (0.52, 0.52); axis = y; pivot = (1.5u, 21.5u * height_scale, -3.5u); rotation = (-36deg, 8deg, -16deg); surface = skin.twig; }
+          cube bole_low{origin=(-2.5u,4.6u,-2.5u);size=(5u,6u*height_scale,5u);surface=skin.bark;}
+          cube bole_mid{origin=(-2u,10.2u*height_scale,-2u);size=(5u,6u*height_scale,5u);surface=skin.bark;}
+          cube bole_high{origin=(-1.5u,15.6u*height_scale,-2.5u);size=(4u,5u*height_scale,4u);surface=skin.bark_upper;}
+          cube b_nw1{origin=(-5u,15.4u*height_scale,-3.5u);size=(4u,3u,3u);surface=skin.bough;}
+          cube b_nw2{origin=(-8.2u,17.4u*height_scale,-5.5u);size=(4u,3u,3u);surface=skin.bough;}
+          cube f_nw{origin=(-10.2u,19.8u*height_scale,-7.5u);size=(3u,3u,3u);surface=skin.twig;}
+          cube b_ne1{origin=(1.8u,16u*height_scale,-4u);size=(4u,3u,3u);pivot=(3.8u,17.5u*height_scale,-2.5u);rotation=(0deg,90deg,0deg);surface=skin.bough;}
+          cube b_ne2{origin=(4.5u,18u*height_scale,-6.5u);size=(4u,3u,3u);pivot=(6.5u,19.5u*height_scale,-5u);rotation=(0deg,90deg,0deg);surface=skin.bough;}
+          cube f_ne{origin=(6.2u,20.2u*height_scale,-8.5u);size=(3u,3u,3u);surface=skin.twig;}
+          cube b_se1{origin=(1.8u,15u*height_scale,0.5u);size=(4u,3u,3u);surface=skin.bough;}
+          cube b_se2{origin=(5u,17u*height_scale,2.5u);size=(4u,3u,3u);surface=skin.bough;}
+          cube f_se{origin=(7.5u,19.2u*height_scale,4.5u);size=(3u,3u,3u);surface=skin.twig;}
+          cube b_sw1{origin=(-5u,15.8u*height_scale,0.5u);size=(4u,3u,3u);pivot=(-3u,17.3u*height_scale,2u);rotation=(0deg,90deg,0deg);surface=skin.bough;}
+          cube b_sw2{origin=(-8u,17.8u*height_scale,2.5u);size=(4u,3u,3u);surface=skin.bough;}
+          cube f_sw{origin=(-9.8u,20u*height_scale,4.5u);size=(3u,3u,3u);surface=skin.twig;}
+          cube f_core{origin=(-1u,20.2u*height_scale,-1.5u);size=(3u,3u,3u);surface=skin.twig;}
           bone canopy {
-            taper lobe_nw { origin = (-13.5u, 22u * height_scale, -10.5u); size = (13u, 7u, 11u); top_scale = (0.78, 0.74); axis = y; pivot = (-7u, 25.5u * height_scale, -5u); rotation = (4deg, 22deg, -6deg); surface = skin.canopy_low; }
-            taper lobe_se { origin = (-1.5u, 21u * height_scale, -1.5u); size = (13u, 7u, 11u); top_scale = (0.76, 0.72); axis = y; pivot = (5u, 24.5u * height_scale, 4u); rotation = (-5deg, -34deg, 5deg); surface = skin.canopy_low; }
-            taper lobe_ne { origin = (-1.5u, 25.5u * height_scale, -10u); size = (11u, 8u, 10u); top_scale = (0.72, 0.68); axis = y; pivot = (4u, 29.5u * height_scale, -5u); rotation = (6deg, -20deg, 7deg); surface = skin.canopy_mid; }
-            taper lobe_sw { origin = (-10.5u, 26.5u * height_scale, -0.5u); size = (11u, 8u, 10u); top_scale = (0.74, 0.7); axis = y; pivot = (-5u, 30.5u * height_scale, 4.5u); rotation = (-6deg, 38deg, -5deg); surface = skin.canopy_mid; }
-            taper lobe_core { origin = (-6u, 27u * height_scale, -5.5u); size = (11u, 8u, 10u); top_scale = (0.78, 0.74); axis = y; pivot = (-0.5u, 31u * height_scale, -0.5u); rotation = (3deg, 14deg, -4deg); surface = skin.canopy_mid; }
-            taper dome_w { origin = (-8u, 32.5u * height_scale, -5.5u); size = (9u, 6u, 8u); top_scale = (0.64, 0.62); axis = y; pivot = (-3.5u, 35.5u * height_scale, -1.5u); rotation = (5deg, 26deg, -6deg); surface = skin.canopy_top; }
-            taper dome_e { origin = (-1.5u, 31.5u * height_scale, -2u); size = (9u, 6u, 8u); top_scale = (0.66, 0.62); axis = y; pivot = (3u, 34.5u * height_scale, 2u); rotation = (-4deg, -30deg, 5deg); surface = skin.canopy_top; }
-            taper crown_peak { origin = (-4u, 36.5u * height_scale, -3.5u); size = (7u, 5u, 6u); top_scale = (0.58, 0.58); axis = y; pivot = (-0.5u, 39u * height_scale, -0.5u); rotation = (4deg, -18deg, 6deg); surface = skin.canopy_crown; }
-            taper crown_spur { origin = (5u, 24u * height_scale, -4u); size = (7u, 5u, 6u); top_scale = (0.62, 0.6); axis = y; pivot = (8.5u, 26.5u * height_scale, -1u); rotation = (-7deg, 48deg, 8deg); surface = skin.canopy_crown; }
-            plane sprig_nw { origin = (-10.5u, 22.5u * height_scale, -5u); size = (7u, 6u); u_axis = (1, 0, 0); v_axis = (0, 1, 0); pivot = (3.5u, 3u, 0u); rotation = (18deg, 42deg, -14deg); surface = skin.leaf_card; }
-            plane sprig_ne { origin = (0.5u, 26.5u * height_scale, -5u); size = (7u, 6u); u_axis = (1, 0, 0); v_axis = (0, 1, 0); pivot = (3.5u, 3u, 0u); rotation = (16deg, -36deg, 12deg); surface = skin.leaf_card; }
-            plane sprig_sw { origin = (-8.5u, 27.5u * height_scale, 4.5u); size = (7u, 6u); u_axis = (1, 0, 0); v_axis = (0, 1, 0); pivot = (3.5u, 3u, 0u); rotation = (-20deg, 28deg, -10deg); surface = skin.leaf_card; }
-            plane sprig_se { origin = (1.5u, 21.5u * height_scale, 4u); size = (7u, 6u); u_axis = (1, 0, 0); v_axis = (0, 1, 0); pivot = (3.5u, 3u, 0u); rotation = (-16deg, -48deg, 14deg); surface = skin.leaf_card; }
-            plane sprig_top { origin = (-4u, 36.5u * height_scale, -0.5u); size = (7u, 6u); u_axis = (1, 0, 0); v_axis = (0, 1, 0); pivot = (3.5u, 3u, 0u); rotation = (12deg, 24deg, -8deg); surface = skin.leaf_card; }
+            cube l_core{origin=(-4.5u,22.8u*height_scale,-3.5u);size=(9u,4u,7u);surface=skin.canopy_low;}
+            cube l_nw{origin=(-15.5u,22.4u*height_scale,-12.5u);size=(9u,4u,7u);surface=skin.canopy_low;}
+            cube l_w{origin=(-17u,23.2u*height_scale,-4.5u);size=(9u,4u,7u);pivot=(-12.5u,25.2u*height_scale,-1u);rotation=(0deg,90deg,0deg);surface=skin.canopy_low;}
+            cube l_sw{origin=(-14.5u,22.2u*height_scale,3.5u);size=(9u,4u,7u);surface=skin.canopy_low;}
+            cube l_s{origin=(-4u,22u*height_scale,7.5u);size=(9u,4u,7u);surface=skin.canopy_low;}
+            cube l_se{origin=(4.5u,21.8u*height_scale,4.5u);size=(9u,4u,7u);pivot=(9u,23.8u*height_scale,8u);rotation=(0deg,90deg,0deg);surface=skin.canopy_low;}
+            cube l_e{origin=(9.5u,22.6u*height_scale,-3.5u);size=(9u,4u,7u);pivot=(14u,24.6u*height_scale,0u);rotation=(0deg,90deg,0deg);surface=skin.canopy_low;}
+            cube l_ne{origin=(4.5u,23.2u*height_scale,-12.5u);size=(9u,4u,7u);surface=skin.canopy_low;}
+            cube l_n{origin=(-6.5u,22.6u*height_scale,-14.5u);size=(9u,4u,7u);surface=skin.canopy_low;}
+
+            cube m_cw{origin=(-8.5u,26.2u*height_scale,-4.5u);size=(8u,5u,7u);surface=skin.canopy_mid;}
+            cube m_ce{origin=(0.5u,26.8u*height_scale,-4u);size=(8u,5u,7u);surface=skin.canopy_mid;}
+            cube m_nw{origin=(-14.5u,26u*height_scale,-10.5u);size=(8u,5u,7u);surface=skin.canopy_mid;}
+            cube m_w{origin=(-16u,27u*height_scale,-3u);size=(8u,5u,7u);pivot=(-12u,29.5u*height_scale,0.5u);rotation=(0deg,90deg,0deg);surface=skin.canopy_mid;}
+            cube m_sw{origin=(-12u,25.6u*height_scale,3.5u);size=(8u,5u,7u);pivot=(-8u,28.1u*height_scale,7u);rotation=(0deg,90deg,0deg);surface=skin.canopy_mid;}
+            cube m_s{origin=(-3.5u,25.2u*height_scale,7u);size=(8u,5u,7u);surface=skin.canopy_mid;}
+            cube m_se{origin=(5u,25.4u*height_scale,3.5u);size=(8u,5u,7u);pivot=(9u,27.9u*height_scale,7u);rotation=(0deg,90deg,0deg);surface=skin.canopy_mid;}
+            cube m_e{origin=(9u,26.8u*height_scale,-4.5u);size=(8u,5u,7u);pivot=(13u,29.3u*height_scale,-1u);rotation=(0deg,90deg,0deg);surface=skin.canopy_mid;}
+            cube m_ne{origin=(3u,26.6u*height_scale,-11.5u);size=(8u,5u,7u);surface=skin.canopy_mid;}
+            cube m_n{origin=(-6u,26.2u*height_scale,-13.5u);size=(8u,5u,7u);surface=skin.canopy_mid;}
+            cube m_se2{origin=(11.5u,24.8u*height_scale,-0.5u);size=(8u,5u,7u);pivot=(15.5u,27.3u*height_scale,3u);rotation=(0deg,90deg,0deg);surface=skin.canopy_mid;}
+
+            cube t_core{origin=(-4u,31.2u*height_scale,-3.5u);size=(7u,4u,6u);surface=skin.canopy_top;}
+            cube t_nw{origin=(-10.5u,30.6u*height_scale,-8u);size=(7u,4u,6u);surface=skin.canopy_top;}
+            cube t_ne{origin=(1.5u,31u*height_scale,-8u);size=(7u,4u,6u);surface=skin.canopy_top;}
+            cube t_sw{origin=(-9.5u,30.2u*height_scale,0u);size=(7u,4u,6u);pivot=(-6u,32.2u*height_scale,3u);rotation=(0deg,90deg,0deg);surface=skin.canopy_top;}
+            cube t_se{origin=(1u,30u*height_scale,1u);size=(7u,4u,6u);pivot=(4.5u,32u*height_scale,4u);rotation=(0deg,90deg,0deg);surface=skin.canopy_top;}
+            cube t_n{origin=(-4.5u,31.4u*height_scale,-10u);size=(7u,4u,6u);surface=skin.canopy_top;}
+            cube t_e{origin=(5.5u,29.8u*height_scale,-3u);size=(7u,4u,6u);surface=skin.canopy_top;}
+
+            cube c_w{origin=(-6u,34.6u*height_scale,-4u);size=(5u,3u,4u);surface=skin.canopy_crown;}
+            cube c_e{origin=(0u,35u*height_scale,-2.5u);size=(5u,3u,4u);surface=skin.canopy_crown;}
+            cube c_peak{origin=(-3u,37u*height_scale,-3.5u);size=(5u,3u,4u);surface=skin.canopy_crown;}
+            cube c_tuft{origin=(-1.5u,39.2u*height_scale,-2u);size=(5u,3u,4u);pivot=(1u,40.7u*height_scale,0u);rotation=(0deg,90deg,0deg);surface=skin.canopy_crown;}
+
+            bone bc_n{pivot=(-2u,27.4u*height_scale,-14.4u);rotation=(32deg,24deg,0deg);plane s_n1{origin=(-6u,23.9u*height_scale,-14.4u);size=(8u,7u);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_card;}plane s_n2{origin=(2u,23.9u*height_scale,-14.4u);size=(8u,7u);u_axis=(-1,0,0);v_axis=(0,1,0);surface=skin.leaf_card;}}
+            bone bc_s{pivot=(1u,26.4u*height_scale,14.4u);rotation=(-32deg,-24deg,0deg);plane s_s1{origin=(-3u,22.9u*height_scale,14.4u);size=(8u,7u);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_card;}plane s_s2{origin=(5u,22.9u*height_scale,14.4u);size=(8u,7u);u_axis=(-1,0,0);v_axis=(0,1,0);surface=skin.leaf_card;}}
+            bone bc_w{pivot=(-16.2u,27.4u*height_scale,-1u);rotation=(0deg,24deg,32deg);plane s_w1{origin=(-16.2u,23.9u*height_scale,-5u);size=(8u,7u);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_card;}plane s_w2{origin=(-16.2u,23.9u*height_scale,3u);size=(8u,7u);u_axis=(0,0,-1);v_axis=(0,1,0);surface=skin.leaf_card;}}
+            bone bc_e{pivot=(18.6u,26.8u*height_scale,1.5u);rotation=(0deg,-24deg,-32deg);plane s_e1{origin=(18.6u,23.3u*height_scale,-2.5u);size=(8u,7u);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_card;}plane s_e2{origin=(18.6u,23.3u*height_scale,5.5u);size=(8u,7u);u_axis=(0,0,-1);v_axis=(0,1,0);surface=skin.leaf_card;}}
+            bone bc_nw{pivot=(-13.5u,28.8u*height_scale,-11.8u);rotation=(30deg,42deg,0deg);plane s_nw1{origin=(-17.5u,25.3u*height_scale,-11.8u);size=(8u,7u);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_card;}plane s_nw2{origin=(-9.5u,25.3u*height_scale,-11.8u);size=(8u,7u);u_axis=(-1,0,0);v_axis=(0,1,0);surface=skin.leaf_card;}}
+            bone bc_ne{pivot=(11.2u,28.4u*height_scale,-11.6u);rotation=(30deg,-44deg,0deg);plane s_ne1{origin=(7.2u,24.9u*height_scale,-11.6u);size=(8u,7u);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_card;}plane s_ne2{origin=(15.2u,24.9u*height_scale,-11.6u);size=(8u,7u);u_axis=(-1,0,0);v_axis=(0,1,0);surface=skin.leaf_card;}}
+            bone bc_sw{pivot=(-13u,27u*height_scale,10.2u);rotation=(-32deg,-40deg,0deg);plane s_sw1{origin=(-17u,23.5u*height_scale,10.2u);size=(8u,7u);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_card;}plane s_sw2{origin=(-9u,23.5u*height_scale,10.2u);size=(8u,7u);u_axis=(-1,0,0);v_axis=(0,1,0);surface=skin.leaf_card;}}
+            bone bc_se{pivot=(13.2u,26u*height_scale,10.4u);rotation=(-32deg,42deg,0deg);plane s_se1{origin=(9.2u,22.5u*height_scale,10.4u);size=(8u,7u);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_card;}plane s_se2{origin=(17.2u,22.5u*height_scale,10.4u);size=(8u,7u);u_axis=(-1,0,0);v_axis=(0,1,0);surface=skin.leaf_card;}}
+            bone bc_top{pivot=(-0.5u,40.4u*height_scale,-2u);rotation=(22deg,28deg,0deg);plane s_t1{origin=(-4.5u,36.9u*height_scale,-2u);size=(8u,7u);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_card;}plane s_t2{origin=(3.5u,36.9u*height_scale,-2u);size=(8u,7u);u_axis=(-1,0,0);v_axis=(0,1,0);surface=skin.leaf_card;}}
+            bone bc_cw{pivot=(-7.2u,35.6u*height_scale,-2u);rotation=(0deg,24deg,28deg);plane s_cw{origin=(-7.2u,32.1u*height_scale,-6u);size=(8u,7u);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_card;}}
+            bone bc_ce{pivot=(5.8u,35.2u*height_scale,-0.5u);rotation=(0deg,-20deg,-28deg);plane s_ce{origin=(5.8u,31.7u*height_scale,3.5u);size=(8u,7u);u_axis=(0,0,-1);v_axis=(0,1,0);surface=skin.leaf_card;}}
           }
         }
       }
@@ -79,28 +118,44 @@ module tree {
     bind bone canopy to skeleton.canopy;
     geometry {
       bone root {
-        cylinder stump { origin = (0u, 0u, 0u); radius = 3u; radius_top = 2.2u; height = 6u; sides = 8; axis = y; surface = skin.root; }
-        taper root_n { origin = (-2u, 0u, -6.5u); size = (3u, 5u, 6u); top_scale = (0.36, 0.3); axis = y; pivot = (-0.5u, 0u, -3.5u); rotation = (0deg, 18deg, 0deg); surface = skin.root_flare; }
-        taper root_e { origin = (0.5u, 0u, -2.5u); size = (3u, 5u, 6u); top_scale = (0.36, 0.3); axis = y; pivot = (2u, 0u, 0.5u); rotation = (0deg, -72deg, 0deg); surface = skin.root_flare; }
-        taper root_s { origin = (-1.5u, 0u, 0.5u); size = (3u, 5u, 6u); top_scale = (0.36, 0.3); axis = y; pivot = (0u, 0u, 3.5u); rotation = (0deg, -14deg, 0deg); surface = skin.root_flare; }
-        taper root_w { origin = (-5.5u, 0u, -1.5u); size = (3u, 5u, 6u); top_scale = (0.36, 0.3); axis = y; pivot = (-4u, 0u, 1.5u); rotation = (0deg, 68deg, 0deg); surface = skin.root_flare; }
+        cube stump{origin=(-2.5u,0u,-2.5u);size=(5u,5u,5u);surface=skin.root;}
+        cube root_n{origin=(-1.5u,0u,-5u);size=(3u,3u,3u);surface=skin.root_flare;}
+        cube root_s{origin=(-1.5u,0u,2u);size=(3u,3u,3u);surface=skin.root_flare;}
+        cube root_w{origin=(-5u,0u,-1.5u);size=(3u,3u,3u);surface=skin.root_flare;}
+        cube root_e{origin=(2u,0u,-1.5u);size=(3u,3u,3u);surface=skin.root_flare;}
         bone trunk {
-          cylinder bole { origin = (0u, 5u, 0u); radius = 2.2u; radius_top = 1.6u; height = 13u * height_scale; sides = 8; axis = y; pivot = (0u, 5u, 0u); rotation = (2deg, 0deg, -2deg); surface = skin.bark; }
-          cylinder mast { origin = (0.4u, 17u * height_scale, -0.4u); radius = 1.6u; radius_top = 0.7u; height = 16u * height_scale; sides = 8; axis = y; pivot = (0.4u, 17u * height_scale, -0.4u); rotation = (-2deg, 0deg, 3deg); surface = skin.bark_upper; }
-          taper bough_low_w { origin = (-5.5u, 14.5u * height_scale, -1.5u); size = (2u, 7u, 2u); top_scale = (0.5, 0.5); axis = y; pivot = (0u, 14.5u * height_scale, 0u); rotation = (8deg, 16deg, 62deg); surface = skin.bough; }
-          taper bough_low_e { origin = (3.5u, 15.5u * height_scale, 0.5u); size = (2u, 7u, 2u); top_scale = (0.5, 0.5); axis = y; pivot = (0u, 15.5u * height_scale, 0u); rotation = (-12deg, -22deg, -58deg); surface = skin.bough; }
-          taper bough_mid_n { origin = (-1u, 21.5u * height_scale, -4.5u); size = (2u, 5u, 2u); top_scale = (0.48, 0.48); axis = y; pivot = (0u, 21.5u * height_scale, 0u); rotation = (-56deg, 24deg, 10deg); surface = skin.twig; }
-          taper bough_mid_s { origin = (-1u, 22.5u * height_scale, 2.5u); size = (2u, 5u, 2u); top_scale = (0.48, 0.48); axis = y; pivot = (0u, 22.5u * height_scale, 0u); rotation = (54deg, -18deg, -12deg); surface = skin.twig; }
+          cube bole{origin=(-2u,4.5u,-2u);size=(4u,11u*height_scale,4u);surface=skin.bark;}
+          cube mast_mid{origin=(-1.5u,14.5u*height_scale,-1.5u);size=(3u,11u*height_scale,3u);surface=skin.bark_upper;}
+          cube mast_top{origin=(-1.5u,24.5u*height_scale,-1.5u);size=(3u,11u*height_scale,3u);surface=skin.bark_upper;}
+          cube bough_low_w{origin=(-5.5u,12.5u*height_scale,-1u);size=(4u,2u,2u);surface=skin.bough;}
+          cube bough_low_e{origin=(1.5u,13u*height_scale,-1u);size=(4u,2u,2u);surface=skin.bough;}
+          cube bough_mid_n{origin=(-1u,19u*height_scale,-4.5u);size=(2u,2u,3u);surface=skin.twig;}
+          cube bough_mid_s{origin=(-1u,19.5u*height_scale,1.5u);size=(2u,2u,3u);surface=skin.twig;}
           bone canopy {
-            taper tier1_w { origin = (-10u, 14u * height_scale, -6u); size = (11u, 5u, 9u); top_scale = (0.42, 0.46); axis = y; pivot = (-1u, 17u * height_scale, -1u); rotation = (12deg, 24deg, 16deg); surface = skin.canopy_low; }
-            taper tier1_e { origin = (-1u, 15u * height_scale, -4u); size = (11u, 5u, 9u); top_scale = (0.42, 0.46); axis = y; pivot = (1u, 18u * height_scale, 1u); rotation = (-14deg, -32deg, -15deg); surface = skin.canopy_low; }
-            taper tier2_nw { origin = (-8.5u, 20.5u * height_scale, -7u); size = (9u, 5u, 8u); top_scale = (0.38, 0.42); axis = y; pivot = (-0.5u, 23.5u * height_scale, -1u); rotation = (14deg, 46deg, 12deg); surface = skin.canopy_mid; }
-            taper tier2_se { origin = (-0.5u, 21.5u * height_scale, -1u); size = (9u, 5u, 8u); top_scale = (0.38, 0.42); axis = y; pivot = (0.5u, 24.5u * height_scale, 1u); rotation = (-16deg, -44deg, -12deg); surface = skin.canopy_mid; }
-            taper tier3_w { origin = (-6.5u, 27u * height_scale, -4u); size = (7u, 5u, 6u); top_scale = (0.32, 0.36); axis = y; pivot = (-0.5u, 30u * height_scale, 0u); rotation = (10deg, 28deg, 14deg); surface = skin.canopy_top; }
-            taper tier3_e { origin = (-0.5u, 28u * height_scale, -2.5u); size = (7u, 5u, 6u); top_scale = (0.32, 0.36); axis = y; pivot = (0.5u, 31u * height_scale, 0.5u); rotation = (-12deg, -34deg, -14deg); surface = skin.canopy_top; }
-            taper spire_top { origin = (-2.5u, 32.5u * height_scale, -2.5u); size = (5u, 7u, 5u); top_scale = (0.18, 0.18); axis = y; pivot = (0u, 35u * height_scale, 0u); rotation = (4deg, 18deg, -5deg); surface = skin.canopy_crown; }
-            plane needle_l { origin = (-8.5u, 15.5u * height_scale, 0u); size = (6u, 5u); u_axis = (1, 0, 0); v_axis = (0, 1, 0); pivot = (3u, 2.5u, 0u); rotation = (22deg, 32deg, 16deg); surface = skin.leaf_card; }
-            plane needle_r { origin = (2.5u, 21.5u * height_scale, -1u); size = (6u, 5u); u_axis = (1, 0, 0); v_axis = (0, 1, 0); pivot = (3u, 2.5u, 0u); rotation = (-18deg, -28deg, -16deg); surface = skin.leaf_card; }
+            cube t1_c{origin=(-4.5u,14u*height_scale,-2.5u);size=(9u,3u,5u);surface=skin.canopy_low;}
+            cube t1_n{origin=(-4.5u,13.5u*height_scale,-7u);size=(9u,3u,5u);surface=skin.canopy_low;}
+            cube t1_s{origin=(-4.5u,13.5u*height_scale,2u);size=(9u,3u,5u);surface=skin.canopy_low;}
+            cube t1_w{origin=(-9u,14.2u*height_scale,-2.5u);size=(9u,3u,5u);pivot=(-4.5u,15.7u*height_scale,0u);rotation=(0deg,90deg,0deg);surface=skin.canopy_low;}
+            cube t1_e{origin=(0u,14.2u*height_scale,-2.5u);size=(9u,3u,5u);pivot=(4.5u,15.7u*height_scale,0u);rotation=(0deg,90deg,0deg);surface=skin.canopy_low;}
+            cube t2_c{origin=(-3.5u,19.5u*height_scale,-2u);size=(7u,3u,4u);surface=skin.canopy_mid;}
+            cube t2_n{origin=(-3.5u,19u*height_scale,-5.8u);size=(7u,3u,4u);surface=skin.canopy_mid;}
+            cube t2_s{origin=(-3.5u,19u*height_scale,1.8u);size=(7u,3u,4u);surface=skin.canopy_mid;}
+            cube t2_w{origin=(-7.5u,19.6u*height_scale,-2u);size=(7u,3u,4u);pivot=(-4u,21.1u*height_scale,0u);rotation=(0deg,90deg,0deg);surface=skin.canopy_mid;}
+            cube t2_e{origin=(0.5u,19.6u*height_scale,-2u);size=(7u,3u,4u);pivot=(4u,21.1u*height_scale,0u);rotation=(0deg,90deg,0deg);surface=skin.canopy_mid;}
+            cube t3_c{origin=(-2.5u,24.5u*height_scale,-2u);size=(5u,3u,4u);surface=skin.canopy_top;}
+            cube t3_nw{origin=(-4.5u,24u*height_scale,-4.5u);size=(5u,3u,4u);surface=skin.canopy_top;}
+            cube t3_se{origin=(-0.5u,24u*height_scale,0.5u);size=(5u,3u,4u);surface=skin.canopy_top;}
+            cube t4_s{origin=(-2.5u,29u*height_scale,-2u);size=(5u,3u,4u);surface=skin.canopy_top;}
+            cube sp_b{origin=(-1.5u,31.8u*height_scale,-1.5u);size=(3u,3u,3u);surface=skin.canopy_crown;}
+            cube sp_t{origin=(-1.5u,34.5u*height_scale,-1.5u);size=(3u,3u,3u);surface=skin.canopy_crown;}
+            bone pn_1n{pivot=(0u,14.5u*height_scale,-6.5u);rotation=(18deg,0deg,0deg);plane n1n_a{origin=(-3u,12u*height_scale,-6.5u);size=(6u,5u);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_card;}plane n1n_b{origin=(3u,12u*height_scale,-6.5u);size=(6u,5u);u_axis=(-1,0,0);v_axis=(0,1,0);surface=skin.leaf_card;}}
+            bone pn_1s{pivot=(0u,14.5u*height_scale,6.5u);rotation=(-18deg,0deg,0deg);plane n1s_a{origin=(-3u,12u*height_scale,6.5u);size=(6u,5u);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_card;}plane n1s_b{origin=(3u,12u*height_scale,6.5u);size=(6u,5u);u_axis=(-1,0,0);v_axis=(0,1,0);surface=skin.leaf_card;}}
+            bone pn_1w{pivot=(-6.5u,14.5u*height_scale,0u);rotation=(0deg,0deg,18deg);plane n1w_a{origin=(-6.5u,12u*height_scale,-3u);size=(6u,5u);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_card;}plane n1w_b{origin=(-6.5u,12u*height_scale,3u);size=(6u,5u);u_axis=(0,0,-1);v_axis=(0,1,0);surface=skin.leaf_card;}}
+            bone pn_1e{pivot=(6.5u,14.5u*height_scale,0u);rotation=(0deg,0deg,-18deg);plane n1e_a{origin=(6.5u,12u*height_scale,-3u);size=(6u,5u);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_card;}plane n1e_b{origin=(6.5u,12u*height_scale,3u);size=(6u,5u);u_axis=(0,0,-1);v_axis=(0,1,0);surface=skin.leaf_card;}}
+            bone pn_2n{pivot=(0u,20u*height_scale,-5.5u);rotation=(16deg,0deg,0deg);plane n2n{origin=(-3u,17.5u*height_scale,-5.5u);size=(6u,5u);u_axis=(-1,0,0);v_axis=(0,1,0);surface=skin.leaf_card;}}
+            bone pn_2s{pivot=(0u,20u*height_scale,5.5u);rotation=(-16deg,0deg,0deg);plane n2s{origin=(-3u,17.5u*height_scale,5.5u);size=(6u,5u);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_card;}}
+            bone pn_2w{pivot=(-5.5u,20u*height_scale,0u);rotation=(0deg,0deg,16deg);plane n2w{origin=(-5.5u,17.5u*height_scale,-3u);size=(6u,5u);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_card;}}
+            bone pn_2e{pivot=(5.5u,20u*height_scale,0u);rotation=(0deg,0deg,-16deg);plane n2e{origin=(5.5u,17.5u*height_scale,3u);size=(6u,5u);u_axis=(0,0,-1);v_axis=(0,1,0);surface=skin.leaf_card;}}
           }
         }
       }
@@ -115,19 +170,23 @@ module tree {
     bind bone canopy to skeleton.canopy;
     geometry {
       bone root {
-        cylinder base_stump { origin = (0u, 0u, 0u); radius = 3u; radius_top = 2.1u; height = 5u; sides = 6; axis = y; surface = skin.root; }
-        taper snag_root_nw { origin = (-5u, 0u, -6u); size = (3u, 5u, 6u); top_scale = (0.35, 0.3); axis = y; pivot = (-3.5u, 0u, -3u); rotation = (0deg, 38deg, 0deg); surface = skin.root_flare; }
-        taper snag_root_e { origin = (1u, 0u, -3u); size = (3u, 5u, 6u); top_scale = (0.35, 0.3); axis = y; pivot = (2.5u, 0u, 0u); rotation = (0deg, -65deg, 0deg); surface = skin.root_flare; }
-        taper snag_root_s { origin = (-2u, 0u, 0.5u); size = (3u, 5u, 6u); top_scale = (0.35, 0.3); axis = y; pivot = (-0.5u, 0u, 3.5u); rotation = (0deg, 18deg, 0deg); surface = skin.root_flare; }
+        cube base_stump{origin=(-2.5u,0u,-2.5u);size=(5u,5u,5u);surface=skin.root;}
+        cube snag_root_nw{origin=(-5u,0u,-4.5u);size=(3u,3u,3u);surface=skin.root_flare;}
+        cube snag_root_e{origin=(2u,0u,-1.5u);size=(3u,3u,3u);surface=skin.root_flare;}
+        cube snag_root_s{origin=(-1.5u,0u,2u);size=(3u,3u,3u);surface=skin.root_flare;}
         bone trunk {
-          cylinder dead_bole { origin = (0u, 4u, 0u); radius = 2.2u; radius_top = 1.6u; height = 10u * height_scale; sides = 6; axis = y; pivot = (0u, 4u, 0u); rotation = (6deg, 0deg, -8deg); surface = skin.bark; }
-          cylinder split_trunk { origin = (1.2u, 13u * height_scale, 0.8u); radius = 1.6u; radius_top = 0.9u; height = 10u * height_scale; sides = 6; axis = y; pivot = (1.2u, 13u * height_scale, 0.8u); rotation = (-10deg, 0deg, 14deg); surface = skin.bark_upper; }
+          cube dead_bole{origin=(-2u,4.5u,-2u);size=(4u,7u*height_scale,4u);surface=skin.bark;}
+          cube crooked_mid{origin=(-1u,10.5u*height_scale,-1.5u);size=(3u,6u*height_scale,3u);surface=skin.bark_upper;}
+          cube split_top{origin=(0u,15.5u*height_scale,-1u);size=(3u,6u*height_scale,3u);surface=skin.bark_upper;}
           bone canopy {
-            taper limb_w { origin = (-0.5u, 15.5u * height_scale, -0.5u); size = (2u, 8u, 2u); top_scale = (0.36, 0.36); axis = y; pivot = (0.5u, 15.5u * height_scale, 0.5u); rotation = (-24deg, 14deg, 46deg); surface = skin.bough; }
-            taper limb_e { origin = (0.5u, 18u * height_scale, -1u); size = (2u, 8u, 2u); top_scale = (0.36, 0.36); axis = y; pivot = (1.5u, 18u * height_scale, 0u); rotation = (28deg, -26deg, -42deg); surface = skin.bough; }
-            taper crown_snag { origin = (-1u, 21.5u * height_scale, -1u); size = (2u, 8u, 2u); top_scale = (0.28, 0.28); axis = y; pivot = (0u, 21.5u * height_scale, 0u); rotation = (18deg, 22deg, -24deg); surface = skin.bough; }
-            taper crook_w { origin = (-6u, 20.5u * height_scale, -2.5u); size = (2u, 5u, 2u); top_scale = (0.32, 0.32); axis = y; pivot = (-5u, 20.5u * height_scale, -1.5u); rotation = (14deg, -18deg, 22deg); surface = skin.twig; }
-            taper crook_e { origin = (5.5u, 22.5u * height_scale, 2.5u); size = (2u, 5u, 2u); top_scale = (0.32, 0.32); axis = y; pivot = (6.5u, 22.5u * height_scale, 3.5u); rotation = (-16deg, 24deg, -28deg); surface = skin.twig; }
+            cube limb_w1{origin=(-3.5u,14.5u*height_scale,-1.5u);size=(3u,2u,2u);surface=skin.bough;}
+            cube limb_w2{origin=(-6u,16.2u*height_scale,-2.2u);size=(3u,2u,2u);surface=skin.bough;}
+            cube crook_w{origin=(-7.5u,17.8u*height_scale,-2.2u);size=(2u,4u,2u);surface=skin.twig;}
+            cube limb_e1{origin=(2.2u,17u*height_scale,0u);size=(3u,2u,2u);surface=skin.bough;}
+            cube limb_e2{origin=(4.8u,18.5u*height_scale,1.5u);size=(3u,2u,2u);surface=skin.bough;}
+            cube crook_e{origin=(6.8u,20u*height_scale,2u);size=(2u,4u,2u);surface=skin.twig;}
+            cube crown_snag{origin=(0.5u,21u*height_scale,-0.5u);size=(2u,4u,2u);surface=skin.twig;}
+            cube twig_n{origin=(0.2u,18u*height_scale,-4u);size=(2u,4u,2u);pivot=(1.2u,20u*height_scale,-3u);rotation=(90deg,0deg,0deg);surface=skin.twig;}
           }
         }
       }

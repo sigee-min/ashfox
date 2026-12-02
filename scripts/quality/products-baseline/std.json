@@ -7,7 +7,7 @@
     {
       "input": "library/std",
       "ok": true,
-      "sourceHash": "ab0ae469a65143fe0a3aa6b9633f3121f9807c4d376cc677d738747a64f8c428",
+      "sourceHash": "9169737eabd74cbb27c1b98be2f422aa1a694253a77f8d53c5a64a2d963f6270",
       "modules": [
         {
           "path": "library/std/core/hook/combat.ashfox",
@@ -1213,7 +1213,7 @@
         {
           "path": "library/std/model/nature/foliage.ashfox",
           "specifier": "std/model/nature/foliage",
-          "sha256": "da37e89f3a5d987c03df72a0039a3238b3cbd5083671bf374d029af912cb9d89",
+          "sha256": "6288da251be5b0a181ae67b19a7f35a6ead3f7fb79dbbf9f10a372edadc385e6",
           "exports": [
             "BerryBush",
             "BushSurface",
@@ -1240,7 +1240,7 @@
         {
           "path": "library/std/model/nature/rock.ashfox",
           "specifier": "std/model/nature/rock",
-          "sha256": "6efb1d4f701a99bd28e7b02bc688b30046ce2d45597f2b96a6bd2ddcabf256ca",
+          "sha256": "32840e275d353c946b67e9c47a5699eb36167270d72a50666ebe6a9eb66ce588",
           "exports": [
             "BoulderCluster",
             "CliffSlab",
@@ -1288,7 +1288,7 @@
         {
           "path": "library/std/model/nature/tree.ashfox",
           "specifier": "std/model/nature/tree",
-          "sha256": "f970b788e6e35e6527980ab23a46bf6a21548a227e91fbc6a9e91a7de5006d6c",
+          "sha256": "291e7f6d560cf8ff240f138c98bc7e50c8f18e28b67e46727222b5e66c09b363",
           "exports": [
             "DeadTree",
             "DeadTreeSurface",
