@@ -2,7 +2,7 @@ import { defaultLocale, localeRegistry } from '../locales.mjs';
 import { siteMessages } from '../messages.mjs';
 import { absoluteUrl, escapeHtml, pageShell } from './shell.mjs';
 
-const DOMAIN_ORDER = ['all', 'model', 'structure', 'vfx', 'sprite', 'tile', 'sound'];
+const DOMAIN_ORDER = ['all', 'model', 'structure', 'world', 'vfx', 'sprite', 'tile', 'sound'];
 const STDLIB_DOMAIN_ORDER = ['all', 'core', 'model', 'structure', 'vfx', 'sprite', 'sound'];
 
 const domainCounts = (catalog) => {
@@ -10,6 +10,7 @@ const domainCounts = (catalog) => {
     all: catalog.length,
     model: 0,
     structure: 0,
+    world: 0,
     vfx: 0,
     sprite: 0,
     tile: 0,
@@ -24,6 +25,7 @@ const domainLabel = (t, domain) => {
     all: t('studioAll'),
     model: t('studioModels'),
     structure: t('studioStructures'),
+    world: t('studioWorlds'),
     vfx: t('studioVfx'),
     sprite: t('studioSprites'),
     tile: t('studioTiles'),
@@ -133,6 +135,10 @@ const render3dStage = (t) => `
             <button type="button" data-hud-backdrop="light" aria-pressed="false">${t('backdropLight')}</button>
           </div>
           <div class="hud-group segmented-strip" aria-label="${t('hudCamera')}">
+            <button type="button" data-hud-cam-mode="orbit" aria-pressed="true">${t('camModeOrbit')}</button>
+            <button type="button" data-hud-cam-mode="fly" aria-pressed="false">${t('camModeFly')}</button>
+          </div>
+          <div class="hud-group segmented-strip" aria-label="${t('hudCamera')}">
             <button type="button" data-hud-cam="iso">${t('camIso')}</button>
             <button type="button" data-hud-cam="front">${t('camFront')}</button>
             <button type="button" data-hud-cam="side">${t('camSide')}</button>
@@ -149,6 +155,11 @@ const render3dStage = (t) => `
             <span class="hud-tris" data-hud-tris hidden></span>
             <button type="button" class="hud-btn" data-hud-fullscreen title="F">${t('hudFullscreen')} <kbd>F</kbd></button>
           </div>
+        </div>
+        <div class="spectator-hud" data-spectator-hud hidden>
+          <span class="spectator-badge" data-spectator-lock-hint>${t('spectatorClickHint')}</span>
+          <span class="spectator-speed" data-spectator-speed>1.0x</span>
+          <span class="spectator-keys">${t('spectatorControlsHint')}</span>
         </div>
         <div class="motion-bar" data-motion-bar hidden>
           <div class="segmented-strip motion-clips" data-motion-clips></div>

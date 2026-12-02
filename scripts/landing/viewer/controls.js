@@ -6,6 +6,7 @@ import {
   resetGltfExpressionVariants,
   resetUnanimatedExpressionVariants,
 } from '../../../packages/render-core/src/expressionPose.ts';
+import { createSpectatorCameraController } from './spectatorCamera.js';
 
 const DEFAULT_AZIMUTH = Math.PI + 0.65;
 const PRESET_ANGLES = Object.freeze({
@@ -25,7 +26,7 @@ const offsetFromAngles = (azimuth, elevation, distance) => {
   );
 };
 
-export const createStudioControls = (renderer, host, reducedMotionQuery) => {
+export const createStudioControls = (renderer, host, reducedMotionQuery, onStateChange) => {
   const camera = new THREE.PerspectiveCamera(34, 1, 0.01, 1000);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
@@ -41,10 +42,21 @@ export const createStudioControls = (renderer, host, reducedMotionQuery) => {
   let shiftPanActive = false;
   let requestedAutoRotate = false;
   let activePreset = 'iso';
+  let activeMode = 'orbit';
   let transition = null;
+  const dirScratch = new THREE.Vector3();
+
+  const spectator = createSpectatorCameraController({
+    camera,
+    host,
+    reducedQuery: reducedMotionQuery,
+    onStateChange: () => onStateChange?.(),
+  });
 
   const syncAutoRotate = () => {
-    controls.autoRotate = Boolean(requestedAutoRotate && !reducedMotionQuery.matches);
+    controls.autoRotate = Boolean(
+      activeMode === 'orbit' && requestedAutoRotate && !reducedMotionQuery.matches,
+    );
   };
 
   const fitDistance = () => {
@@ -61,6 +73,7 @@ export const createStudioControls = (renderer, host, reducedMotionQuery) => {
 
   // Allow Shift-drag panning cleanly even when default pan is disabled on compact models.
   const onPointerDown = (event) => {
+    if (activeMode !== 'orbit') return;
     if (event.shiftKey && !baseEnablePan) {
       shiftPanActive = true;
       controls.enablePan = true;
@@ -72,7 +85,9 @@ export const createStudioControls = (renderer, host, reducedMotionQuery) => {
       controls.enablePan = baseEnablePan;
     }
   };
-  renderer.domElement.addEventListener('pointerdown', onPointerDown, { capture: true });
+  renderer.domElement.addEventListener('pointerdown', onPointerDown, {
+    capture: true,
+  });
   window.addEventListener('pointerup', onPointerUp);
 
   const moveCameraTo = (pos, target, instant = false) => {
@@ -86,44 +101,115 @@ export const createStudioControls = (renderer, host, reducedMotionQuery) => {
     transition = { pos: pos.clone(), target: target.clone() };
   };
 
-  const frameBounds = (bounds, { domain = 'model', enableZoom = false, enablePan } = {}) => {
+  const orbitStrategy = {
+    mode: 'orbit',
+    attach: () => {
+      camera.getWorldDirection(dirScratch);
+      const orbitDist = Math.min(Math.max(2, radius * 0.45), 64);
+      controls.target.copy(camera.position).addScaledVector(dirScratch, orbitDist);
+      controls.enabled = true;
+      controls.update();
+      syncAutoRotate();
+    },
+    detach: () => {
+      transition = null;
+      controls.autoRotate = false;
+      controls.enabled = false;
+    },
+    update: (delta) => {
+      if (transition) {
+        const alpha = 1 - Math.exp(-10 * Math.max(delta, 0.001));
+        camera.position.lerp(transition.pos, alpha);
+        controls.target.lerp(transition.target, alpha);
+        if (
+          camera.position.distanceTo(transition.pos) < radius * 0.002 &&
+          controls.target.distanceTo(transition.target) < radius * 0.002
+        ) {
+          camera.position.copy(transition.pos);
+          controls.target.copy(transition.target);
+          transition = null;
+        }
+      }
+      controls.update();
+    },
+    reset: () => {
+      const dist = fitDistance();
+      const goal = center.clone().add(offsetFromAngles(DEFAULT_AZIMUTH, 0.28, dist));
+      moveCameraTo(goal, center, false);
+    },
+    resize: (w, h) => {
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      const nextDistance = fitDistance();
+      if (framingDistance > 0 && !transition) {
+        camera.position
+          .sub(controls.target)
+          .multiplyScalar(nextDistance / framingDistance)
+          .add(controls.target);
+      }
+      framingDistance = nextDistance;
+      controls.update();
+    },
+  };
+
+  const setMode = (nextMode) => {
+    const resolved = nextMode === 'fly' ? 'fly' : 'orbit';
+    if (resolved === activeMode) return activeMode;
+    if (activeMode === 'fly') spectator.detach();
+    else orbitStrategy.detach();
+    activeMode = resolved;
+    if (activeMode === 'fly') spectator.attach();
+    else orbitStrategy.attach();
+    return activeMode;
+  };
+
+  const frameBounds = (
+    bounds,
+    { domain = 'model', enableZoom = false, enablePan, cameraMode } = {},
+  ) => {
     center = bounds.getCenter(new THREE.Vector3());
     radius = Math.max(0.25, bounds.getSize(new THREE.Vector3()).length() * 0.5);
 
-    baseEnablePan = enablePan !== undefined ? Boolean(enablePan) : domain === 'structure';
+    const isWorld = domain === 'world';
+    baseEnablePan =
+      enablePan !== undefined ? Boolean(enablePan) : domain === 'structure' || isWorld;
     controls.enablePan = baseEnablePan;
     controls.enableZoom = Boolean(enableZoom);
-    controls.minDistance = Math.max(0.15, radius * 0.6);
+    controls.minDistance = Math.max(0.15, radius * (isWorld ? 0.06 : 0.6));
     controls.maxDistance = Math.max(6, radius * 14);
-    camera.near = Math.min(0.1, Math.max(0.005, radius * 0.02));
-    camera.far = Math.max(200, radius * 80);
+    camera.near = isWorld ? 0.4 : Math.min(0.1, Math.max(0.005, radius * 0.02));
+    camera.far = Math.max(isWorld ? 4000 : 200, radius * 80);
     camera.updateProjectionMatrix();
 
     framingDistance = fitDistance();
     activePreset = 'iso';
-    const goal = center.clone().add(offsetFromAngles(DEFAULT_AZIMUTH, 0.28, framingDistance));
+    const spawnDist = isWorld ? radius * 0.88 : framingDistance;
+    const spawnElev = isWorld ? 0.36 : 0.28;
+    const spawnAzimuth = isWorld ? 0.66 : DEFAULT_AZIMUTH;
+    const goal = center.clone().add(offsetFromAngles(spawnAzimuth, spawnElev, spawnDist));
+    spectator.setBoundsContext(radius, bounds.min.y);
+    spectator.setHomePose(goal, center);
     moveCameraTo(goal, center, true);
+    const targetMode = cameraMode || (isWorld ? 'fly' : 'orbit');
+    setMode(targetMode);
+    if (activeMode === 'fly') spectator.syncFromCamera();
     syncAutoRotate();
   };
 
   const resize = () => {
     const w = host.clientWidth || 320;
     const h = host.clientHeight || 280;
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
-    const nextDistance = fitDistance();
-    if (framingDistance > 0 && !transition) {
-      camera.position
-        .sub(controls.target)
-        .multiplyScalar(nextDistance / framingDistance)
-        .add(controls.target);
-    }
-    framingDistance = nextDistance;
-    controls.update();
+    if (activeMode === 'fly') spectator.resize(w, h);
+    else orbitStrategy.resize(w, h);
     return { w, h };
   };
 
   const setPreset = (preset, instant = false) => {
+    if (activeMode === 'fly' && preset === 'reset') {
+      spectator.reset();
+      return 'reset';
+    }
+    if (activeMode === 'fly') setMode('orbit');
     const key = PRESET_ANGLES[preset] ? preset : 'iso';
     activePreset = key;
     const { azimuth, elevation } = PRESET_ANGLES[key];
@@ -138,6 +224,7 @@ export const createStudioControls = (renderer, host, reducedMotionQuery) => {
     if (typeof angleOrPreset === 'string' && PRESET_ANGLES[angleOrPreset]) {
       return setPreset(angleOrPreset);
     }
+    if (activeMode === 'fly') setMode('orbit');
     const rad = Number(angleOrPreset);
     if (Number.isNaN(rad)) return setPreset('iso');
     activePreset = 'custom';
@@ -164,20 +251,8 @@ export const createStudioControls = (renderer, host, reducedMotionQuery) => {
   };
 
   const update = (delta) => {
-    if (transition) {
-      const alpha = 1 - Math.exp(-10 * Math.max(delta, 0.001));
-      camera.position.lerp(transition.pos, alpha);
-      controls.target.lerp(transition.target, alpha);
-      if (
-        camera.position.distanceTo(transition.pos) < radius * 0.002 &&
-        controls.target.distanceTo(transition.target) < radius * 0.002
-      ) {
-        camera.position.copy(transition.pos);
-        controls.target.copy(transition.target);
-        transition = null;
-      }
-    }
-    controls.update();
+    if (activeMode === 'fly') spectator.update(delta);
+    else orbitStrategy.update(delta);
   };
 
   return {
@@ -189,16 +264,24 @@ export const createStudioControls = (renderer, host, reducedMotionQuery) => {
     setAngle,
     setAutoRotate,
     setInteraction,
+    setMode,
+    setSpeedMultiplier: (mult) => spectator.setSpeedMultiplier(mult),
     syncAutoRotate,
     update,
     getState: () => ({
       autoRotate: controls.autoRotate,
       cameraPreset: activePreset,
+      cameraMode: activeMode,
+      flySpeed: spectator.getSpeedMultiplier(),
+      pointerLocked: spectator.isLocked(),
     }),
     dispose: () => {
       controls.removeEventListener('start', cancelTransition);
-      renderer.domElement.removeEventListener('pointerdown', onPointerDown, { capture: true });
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown, {
+        capture: true,
+      });
       window.removeEventListener('pointerup', onPointerUp);
+      spectator.dispose();
       controls.dispose();
     },
   };

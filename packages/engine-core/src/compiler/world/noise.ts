@@ -132,7 +132,7 @@ const sampleOverlandArc = (
       const prev = points[i - 1]!;
       totalArc += Math.hypot(p[0] - prev[0], p[2] - prev[2]);
     }
-    if (sampleGridBilinear(riverMask, gridSize, size, p[0], p[2]) >= 0.12) continue;
+    if (sampleGridBilinear(riverMask, gridSize, size, p[0], p[2]) >= 0.02) continue;
     arc.push(totalArc);
     elev.push(sampleGridBilinear(heights, gridSize, size, p[0], p[2]));
   }

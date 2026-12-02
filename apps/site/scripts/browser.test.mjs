@@ -289,6 +289,22 @@ const test = async () => {
   q('[data-catalog-row="flame_cleave"]').click();
   await until(() => w.location.search.includes('asset=flame_cleave') && !q('[data-vfx-replay]').hidden, 'Flame cleave VFX replay button missing');
 
+  q('[data-catalog-row="aethelgard_openworld"]').click();
+  await until(() => w.location.search.includes('asset=aethelgard_openworld') && q('[data-inspector-3d]')?.dataset.ready === 'true', 'Aethelgard world failed to load in workbench');
+  check(q('[data-hud-cam-mode="fly"]').getAttribute('aria-pressed') === 'true' && !q('[data-spectator-hud]').hidden, 'World asset must default to Fly spectator camera mode');
+  const stageEl = q('[data-inspector-3d]');
+  const speedBefore = q('[data-spectator-speed]').textContent;
+  stageEl.dispatchEvent(new w.WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true }));
+  await until(() => q('[data-spectator-speed]').textContent !== speedBefore, 'Mouse wheel did not update fly speed multiplier');
+  const wfBefore = q('[data-hud-wireframe]').getAttribute('aria-pressed');
+  w.dispatchEvent(new w.KeyboardEvent('keydown', { code: 'KeyW', key: 'w', bubbles: true, cancelable: true }));
+  check(q('[data-hud-wireframe]').getAttribute('aria-pressed') === wfBefore, 'KeyW must move spectator camera instead of toggling wireframe in Fly mode');
+  w.dispatchEvent(new w.KeyboardEvent('keyup', { code: 'KeyW', key: 'w', bubbles: true }));
+  q('[data-hud-cam-mode="orbit"]').click();
+  check(q('[data-hud-cam-mode="orbit"]').getAttribute('aria-pressed') === 'true' && q('[data-spectator-hud]').hidden, 'Orbit toggle must hide spectator HUD');
+  q('[data-hud-cam-mode="fly"]').click();
+  check(q('[data-hud-cam-mode="fly"]').getAttribute('aria-pressed') === 'true' && !q('[data-spectator-hud]').hidden, 'Fly toggle must re-enable spectator HUD');
+
   q('[data-catalog-row="ui_inventory_panel"]').click();
   await until(() => !q('[data-stage-2d]').hidden && !q('[data-nineslice-stage]').hidden, '9-slice stage failed');
   const nsSlider = q('[data-nineslice-width]');
@@ -537,7 +553,12 @@ try {
       );
       console.log(`Browser verified [${mode}]: ${locale} ${width}px, reduced motion ${reduced}`);
     } finally {
-      await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      await rm(profile, {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 200,
+      });
     }
   }
 } finally {

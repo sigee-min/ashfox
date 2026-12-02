@@ -182,7 +182,13 @@ const parseWavInfo = (wav) => {
     }
     return Number(Math.min(1, peak).toFixed(3));
   });
-  return { channels, sampleRate, durationSec, peaks, byteLength: wav.byteLength };
+  return {
+    channels,
+    sampleRate,
+    durationSec,
+    peaks,
+    byteLength: wav.byteLength,
+  };
 };
 
 const hashDigest = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 12);
@@ -208,6 +214,15 @@ const formatGlbSpecs = (entry, meta) => {
   const trisEn = meta.triangles.toLocaleString('en-US');
   const trisKo = meta.triangles.toLocaleString('ko-KR');
   const size = formatByteSize(meta.byteLength);
+  if (entry.domain === 'world') {
+    const dim = meta.worldSize ? `${meta.worldSize}×${meta.worldSize}m · ` : '';
+    const chunksEn = meta.chunks ? `${meta.chunks} chunks · ` : '';
+    const chunksKo = meta.chunks ? `${meta.chunks}청크 · ` : '';
+    return {
+      en: `World · ${dim}${chunksEn}${trisEn} tris · ${size}`,
+      ko: `월드 · ${dim}${chunksKo}${trisKo} 트라이앵글 · ${size}`,
+    };
+  }
   if (entry.domain === 'structure') {
     return {
       en: `Structure · ${trisEn} tris · ${size}`,
@@ -242,7 +257,10 @@ const formatPngSpecs = (entry, meta) => {
   }
   if (meta.spriteProfile === 'ui_9slice' && meta.nineSlice) {
     const inset = meta.nineSlice.top ?? 6;
-    return { en: `${dims} · 9-slice (${inset}px)`, ko: `${dims} · 9-슬라이스 (${inset}px)` };
+    return {
+      en: `${dims} · 9-slice (${inset}px)`,
+      ko: `${dims} · 9-슬라이스 (${inset}px)`,
+    };
   }
   if (meta.spriteProfile === 'crosshair') {
     return { en: `${dims} · crosshair reticle`, ko: `${dims} · 조준선 레티클` };
@@ -262,8 +280,56 @@ const formatSoundSpecs = (meta) => {
   };
 };
 
+const collectWorldPackage = (dir, expId, outputRelDir) => {
+  const manifestRel = `${expId}.world.json`;
+  const manifestBytes = fs.readFileSync(path.join(dir, manifestRel));
+  const manifest = JSON.parse(manifestBytes.toString('utf8'));
+  const extraFiles = [];
+  const lodSet = new Set();
+  let triangles = 0;
+  let vertices = 0;
+  let totalGlbBytes = 0;
+
+  const pushAssetFile = (relPath, countGlb = false) => {
+    const abs = path.join(dir, relPath);
+    if (!fs.existsSync(abs)) return;
+    const bytes = fs.readFileSync(abs);
+    extraFiles.push({ outPath: path.posix.join(outputRelDir, relPath), bytes });
+    if (countGlb) {
+      totalGlbBytes += bytes.byteLength;
+      const meta = inspectGlbMeta(bytes);
+      triangles += meta.triangles;
+      vertices += meta.vertices;
+      for (const lod of meta.lods) lodSet.add(lod);
+    }
+  };
+
+  if (manifest.horizonFile) pushAssetFile(manifest.horizonFile, true);
+  if (manifest.canopyFile) pushAssetFile(manifest.canopyFile, true);
+  for (const chunk of manifest.chunks || []) {
+    pushAssetFile(`chunks/c_${chunk.cx}_${chunk.cz}.glb`, true);
+    pushAssetFile(`chunks/c_${chunk.cx}_${chunk.cz}.meta.json`, false);
+  }
+  const lods = ['LOD0', 'LOD1', 'LOD2'].filter((tier) => lodSet.has(tier));
+  return {
+    bytes: manifestBytes,
+    extraFiles,
+    worldMeta: {
+      triangles,
+      vertices,
+      lods,
+      clips: [],
+      chunks: (manifest.chunks || []).length,
+      worldSize: manifest.size || 256,
+      byteLength: totalGlbBytes + manifestBytes.byteLength,
+    },
+  };
+};
+
 const compileAllAssets = (temp) => {
-  fs.cpSync(path.join(root, 'showcase'), path.join(temp, 'showcase'), { recursive: true });
+  fs.cpSync(path.join(root, 'showcase'), path.join(temp, 'showcase'), {
+    recursive: true,
+  });
   const built = buildTarget(temp, 'showcase/.ashfoxworkspace');
   const byId = new Map(built.exports.map((exp) => [exp.id, exp.directory]));
   const compiled = new Map();
@@ -272,7 +338,12 @@ const compileAllAssets = (temp) => {
     const dir = byId.get(expId);
     if (!dir) throw new Error(`Missing showcase export ${expId} for ${entry.id}`);
     if (GLB_DOMAINS.has(entry.domain)) {
-      compiled.set(entry.id, { bytes: fs.readFileSync(path.join(dir, `${expId}.glb`)) });
+      compiled.set(entry.id, {
+        bytes: fs.readFileSync(path.join(dir, `${expId}.glb`)),
+      });
+    } else if (entry.domain === 'world') {
+      const outputRelDir = path.posix.dirname(entry.outputFile);
+      compiled.set(entry.id, collectWorldPackage(dir, expId, outputRelDir));
     } else if (entry.domain === 'sprite' || entry.domain === 'tile') {
       const spriteJsonPath = path.join(dir, `${expId}.sprite.json`);
       const spriteJson = fs.existsSync(spriteJsonPath)
@@ -297,7 +368,7 @@ const copyThumbnails = () => {
   const thumbOut = path.join(out, 'thumbs');
   fs.mkdirSync(thumbOut, { recursive: true });
   for (const entry of ASSET_CATALOG) {
-    if (!GLB_DOMAINS.has(entry.domain)) continue;
+    if (!GLB_DOMAINS.has(entry.domain) && entry.domain !== 'world') continue;
     const filename = `${entry.slug}.png`;
     const src = path.join(thumbsSourceDir, filename);
     if (!fs.existsSync(src)) {
@@ -310,7 +381,14 @@ const copyThumbnails = () => {
 const buildEntryRecord = (entry, compiled) => {
   const asset = compiled.get(entry.id);
   if (!asset) throw new Error(`Missing built landing asset for ${entry.id}`);
-  fs.writeFileSync(path.join(out, entry.outputFile), asset.bytes);
+  const outPath = path.join(out, entry.outputFile);
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, asset.bytes);
+  for (const extra of asset.extraFiles || []) {
+    const extraDest = path.join(out, extra.outPath);
+    fs.mkdirSync(path.dirname(extraDest), { recursive: true });
+    fs.writeFileSync(extraDest, extra.bytes);
+  }
 
   let meta;
   let specs;
@@ -321,8 +399,8 @@ const buildEntryRecord = (entry, compiled) => {
   let alternateHref = null;
   let alternateWaveHref = null;
 
-  if (GLB_DOMAINS.has(entry.domain)) {
-    meta = inspectGlbMeta(asset.bytes);
+  if (GLB_DOMAINS.has(entry.domain) || entry.domain === 'world') {
+    meta = asset.worldMeta || inspectGlbMeta(asset.bytes);
     specs = formatGlbSpecs(entry, meta);
     const thumbBytes = fs.readFileSync(path.join(thumbsSourceDir, `${entry.slug}.png`));
     thumbHref = withVersion(entry.thumbHref, thumbBytes);

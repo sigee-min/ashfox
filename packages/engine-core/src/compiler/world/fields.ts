@@ -47,7 +47,11 @@ const sampleClimate = (
   wz: number,
   regions: readonly CompiledRegionField[],
   seed: number,
-): { readonly climateIdx: number; readonly temp: number; readonly moist: number } => {
+): {
+  readonly climateIdx: number;
+  readonly temp: number;
+  readonly moist: number;
+} => {
   let bestWeight = -1;
   let bestClimateIdx = regions[0]?.climateIdx ?? 1;
   let [weightSum, tempSum, moistSum] = [0, 0, 0];
@@ -123,13 +127,13 @@ const applyBasinAndTalusPolish = (
   let e = cep[1]!;
   let pvG = cep[2]!;
   if (edge === 'landlocked') {
-    const floorW = smoothstep(0.48, 0.06, rimLift);
+    const floorW = smoothstep(0.42, 0.04, rimLift);
     if (floorW > 1e-3) {
-      const moraine = fbm2d((wx + dwX * 0.4) * 0.022, (wz - dwZ * 0.4) * 0.022, seed + 521, 3);
-      const drumlin = fbm2d(wx * 0.039, wz * 0.039, seed + 641, 2);
-      c += (moraine * 0.055 + drumlin * 0.025) * floorW;
-      e += (-Math.abs(moraine) * 0.14 + drumlin * 0.08) * floorW;
-      pvG += Math.max(0, moraine) * 0.18 * floorW;
+      const moraine = fbm2d((wx + dwX * 0.4) * 0.014, (wz - dwZ * 0.4) * 0.014, seed + 521, 3);
+      const drumlin = fbm2d(wx * 0.022, wz * 0.022, seed + 641, 2);
+      c += (moraine * 0.024 + drumlin * 0.01) * floorW;
+      e += (-Math.abs(moraine) * 0.04 + drumlin * 0.06) * floorW;
+      pvG += Math.max(0, moraine) * 0.05 * floorW;
     }
   }
   const cliffToe = smoothstep(-0.62, -0.34, e) * smoothstep(0.02, -0.22, e);
@@ -194,7 +198,15 @@ const evalCellFields = (
   const dwX = fbm2d(wx * 0.0055, wz * 0.0055, seed + 101, 3) * 26;
   const dwZ = fbm2d(wx * 0.0055, wz * 0.0055, seed + 131, 3) * 26;
   const rimLift = edge === 'landlocked' ? evalRimLift(wx, wz, half, dwX, dwZ, seed) : 0;
-  const valleyC = 0.16 + fbm2d((wx + dwX) * 0.0065, (wz + dwZ) * 0.0065, seed + 17, 4) * 0.13;
+  const southChannel =
+    edge === 'landlocked' && wz > half * 0.62
+      ? smoothstep(half * 0.62, half * 0.96, wz) *
+        (1 - smoothstep(half * 0.14, half * 0.36, Math.abs(wx + dwX * 0.65)))
+      : 0;
+  const valleyC =
+    0.16 +
+    fbm2d((wx + dwX) * 0.0065, (wz + dwZ) * 0.0065, seed + 17, 4) * 0.13 -
+    southChannel * 0.14;
   const baseC =
     edge === 'landlocked'
       ? valleyC * (1 - rimLift) + 0.88 * rimLift

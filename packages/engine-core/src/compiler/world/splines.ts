@@ -3,27 +3,28 @@ export interface SplinePoint {
   readonly y: number;
 }
 
-/** Continentalness [-1..1] -> normalized shelf, coastal plain, foothills, and plateau height. */
+/** Continentalness [-1..1] -> ocean shelf, broad coastal/meadow plain shelf, foothills, and plateaus. */
 export const CONTINENTALNESS_SPLINE: readonly SplinePoint[] = [
   { x: -1.0, y: -1.0 },
   { x: -0.55, y: -0.82 },
   { x: -0.22, y: -0.26 },
   { x: -0.05, y: 0.0 },
-  { x: 0.14, y: 0.08 },
-  { x: 0.36, y: 0.2 },
-  { x: 0.58, y: 0.44 },
-  { x: 0.82, y: 0.78 },
+  { x: 0.03, y: 0.04 },
+  { x: 0.25, y: 0.072 },
+  { x: 0.36, y: 0.16 },
+  { x: 0.56, y: 0.44 },
+  { x: 0.8, y: 0.78 },
   { x: 1.0, y: 1.0 },
 ];
 
-/** Erosion [-1..1] -> relief amplitude multiplier (low erosion = jagged massifs, high = meadows). */
+/** Erosion [-1..1] -> relief amplitude multiplier (low erosion = jagged massifs, high = calm meadows). */
 export const EROSION_SPLINE: readonly SplinePoint[] = [
   { x: -1.0, y: 1.32 },
   { x: -0.55, y: 1.06 },
   { x: -0.2, y: 0.68 },
-  { x: 0.15, y: 0.3 },
-  { x: 0.5, y: 0.12 },
-  { x: 1.0, y: 0.06 },
+  { x: 0.15, y: 0.24 },
+  { x: 0.5, y: 0.06 },
+  { x: 1.0, y: 0.03 },
 ];
 
 /** Erosion [-1..1] -> massif pedestal uplift keeping mountain ranges elevated over valleys. */
@@ -35,14 +36,14 @@ export const EROSION_UPLIFT_SPLINE: readonly SplinePoint[] = [
   { x: 1.0, y: 0.0 },
 ];
 
-/** Folded Peaks & Valleys [-1..1] -> incised U-valleys, gentle benches, and sharp alpine crests. */
+/** Folded Peaks & Valleys [-1..1] -> incised U-valleys, broad flat benches, and sharp alpine crests. */
 export const PV_SPLINE: readonly SplinePoint[] = [
   { x: -1.0, y: -0.24 },
-  { x: -0.55, y: -0.12 },
+  { x: -0.55, y: -0.05 },
   { x: -0.15, y: 0.0 },
-  { x: 0.25, y: 0.24 },
-  { x: 0.6, y: 0.62 },
-  { x: 0.86, y: 0.9 },
+  { x: 0.2, y: 0.05 },
+  { x: 0.55, y: 0.54 },
+  { x: 0.84, y: 0.88 },
   { x: 1.0, y: 1.0 },
 ];
 

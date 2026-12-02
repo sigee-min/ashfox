@@ -17,6 +17,12 @@ const specRowsForEntry = (entry, copy) => {
     [copy.specCategory || 'Category', entry.category || '—'],
   ];
   if (is3dDomain(entry.domain)) {
+    if (Number.isFinite(m.worldSize)) {
+      rows.push([copy.specWorldSize || 'World Bounds', `${m.worldSize} × ${m.worldSize} m`]);
+    }
+    if (Number.isFinite(m.chunks)) {
+      rows.push([copy.specChunks || 'Chunks', String(m.chunks)]);
+    }
     if (Number.isFinite(m.triangles))
       rows.push([copy.specTriangles || 'Triangles', String(m.triangles)]);
     if (Number.isFinite(m.vertices))

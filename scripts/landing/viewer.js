@@ -4,6 +4,7 @@ import { createStudioStage } from './viewer/scene.js';
 import { createStudioControls, createMotionController } from './viewer/controls.js';
 import { createLodController } from './viewer/lod.js';
 import { loadGlbFromCache } from './viewer/cache.js';
+import { isWorldManifestUrl, loadWorldFromManifestUrl } from './viewer/worldLoader.js';
 
 const siteCopy = (() => {
   try {
@@ -56,7 +57,7 @@ const createStudioController = (host, initialOptions = {}) => {
   const scene = new THREE.Scene();
   const ibl = createStudioIbl(renderer, scene);
   const stage = createStudioStage(scene, renderer, host);
-  const studioControls = createStudioControls(renderer, host, reducedQuery);
+  const studioControls = createStudioControls(renderer, host, reducedQuery, () => emitState());
   const lod = createLodController();
   const motion = createMotionController(reducedQuery);
   const clock = new THREE.Clock();
@@ -132,7 +133,12 @@ const createStudioController = (host, initialOptions = {}) => {
     emitState();
 
     try {
-      const gltf = await loadGlbFromCache(src, { onProgress, signal: abortCtrl.signal });
+      const gltf = isWorldManifestUrl(src)
+        ? await loadWorldFromManifestUrl(src, {
+            onProgress,
+            signal: abortCtrl.signal,
+          })
+        : await loadGlbFromCache(src, { onProgress, signal: abortCtrl.signal });
       if (disposed || seq !== loadSeq) return null;
       clearCurrentModel();
       currentModel = gltf.scene;
@@ -143,6 +149,7 @@ const createStudioController = (host, initialOptions = {}) => {
         domain,
         enableZoom: opts.enableZoom ?? initialOptions.enableZoom ?? false,
         enablePan: opts.enablePan ?? initialOptions.enablePan,
+        cameraMode: opts.cameraMode,
       });
       lod.attachModel(currentModel, bounds);
       motion.attach(currentModel, gltf.animations);
@@ -247,6 +254,8 @@ const createStudioController = (host, initialOptions = {}) => {
     setAutoRotate: emitAfter(studioControls.setAutoRotate),
     setBackdrop: emitAfter(stage.setBackdrop),
     setCameraPreset: emitAfter(studioControls.setPreset),
+    setCameraMode: emitAfter(studioControls.setMode),
+    setFlySpeed: emitAfter(studioControls.setSpeedMultiplier),
     setView: emitAfter(studioControls.setAngle),
     setLod: emitAfter(lod.setLod),
     setClip: emitAfter((name) => motion.select(name, true)),
