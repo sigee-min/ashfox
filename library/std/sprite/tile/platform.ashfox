@@ -27,37 +27,41 @@ module platform {
 
   export mask turf_cap {
     rows = [
-      "1111111111111111",
-      "1111111111111111",
-      "111.11111.1111.1",
-      ".1...111...11..."
+      "11111111111111111111111111111111",
+      "11111111111111111111111111111111",
+      "111111.1111111111.11111111.11111",
+      "111....1111111....111111....111.",
+      ".1......1111.......111.......1.."
     ];
   }
 
   export mask ledge_lip {
     rows = [
-      "11111111",
-      "11111111",
-      ".111111.",
-      "..1111.."
+      "1111111111111111",
+      "1111111111111111",
+      ".11111111111111.",
+      "..111111111111.."
     ];
   }
 
   export mask spike_tooth {
     rows = [
-      ".11.",
-      ".11.",
-      "1111",
-      "1111",
-      "1111"
+      "...11...",
+      "..1111..",
+      "..1111..",
+      ".111111.",
+      ".111111.",
+      "11111111",
+      "11111111",
+      "11111111"
     ];
   }
 
   export mask ladder_rung {
     rows = [
-      "11111111",
-      "11111111",
-      ".111111."
+      "1111111111111111",
+      "1111111111111111",
+      ".11111111111111."
     ];
   }
 
@@ -84,5 +88,38 @@ module platform {
       "bb.bb"
     ];
     slots = [h, b];
+  }
+
+  export tile hazard_deck {
+    roughness = 0.56;
+    metallic = 0.42;
+    normal_strength = 1.4;
+    fill brick_wall {
+      material = clay_brick;
+      pattern brick { width = 32px; height = 16px; mortar = 2px; stagger = 16px; seed = 29; mortar_material = brick_mortar; }
+      grain clustered { amount = 1; seed = 17; }
+    }
+    pattern deck_band {
+      material = hazard_charcoal;
+      pattern stripe { axis = y; period = 32px; width = 8px; offset = -8px; to_material = hazard_charcoal; }
+      clip = canvas;
+    }
+    pattern rust_wear {
+      material = clay_brick;
+      pattern blotch { scale = 9px; density = 0.22; seed = 61; to_material = loam_earth; }
+      clip = canvas;
+    }
+    rect caution_strip_top {
+      x = 0px; y = 10px; width = 64px; height = 4px;
+      material = hazard_amber;
+      shade { form = flat; light = top_left; contrast = 1; }
+      pattern stripe { axis = diag_pos; period = 8px; width = 4px; to_material = hazard_charcoal; }
+    }
+    rect caution_strip_bot {
+      x = 0px; y = 42px; width = 64px; height = 4px;
+      material = hazard_amber;
+      shade { form = flat; light = top_left; contrast = 1; }
+      pattern stripe { axis = diag_pos; period = 8px; width = 4px; to_material = hazard_charcoal; }
+    }
   }
 }

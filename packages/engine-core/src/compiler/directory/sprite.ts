@@ -6,6 +6,7 @@ import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/desi
 import { isVirtualLibrarySpecifier, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { sha256Digest } from '../../provenance/digest';
 import { compileSpriteDocument } from '../sprite/compile';
+import type { SpriteProduct } from '../sprite/contract';
 import type { SpriteModuleLookup } from './cache';
 
 const relative = (owner: string, target: string): string => {
@@ -353,4 +354,68 @@ export const compileDirectorySprite = (
       paths: [...graph.units.keys()],
     };
   }
+};
+
+export interface CompiledModuleTile {
+  readonly product: SpriteProduct;
+  readonly roughness: number;
+  readonly metallic: number;
+  readonly normalStrength: number;
+}
+
+/** Compiles an exported `tile` block from a parsed `std/sprite/tile/*` module using the sprite compiler. */
+export const compileExportedModuleTile = (
+  files: ReadonlyMap<string, DirectoryFile>,
+  modulePath: string,
+  tileId: string,
+  parsed: Map<string, SpriteSourceUnit> = new Map(),
+  cache?: SpriteLookupCache,
+): CompiledModuleTile => {
+  const graph: SpriteGraph = {
+    files,
+    entry: modulePath,
+    parsed,
+    units: new Map(),
+    designsByUnit: new Map(),
+    importTargets: new Map(),
+    declIds: new Map(),
+    visiting: new Set(),
+    usedImports: new Map(),
+    usedDecls: new Set(),
+    cache,
+  };
+  visitUnit(graph, modulePath);
+  resolveSpriteGraphDesigns(graph);
+  const unit = graph.units.get(modulePath)!;
+  const tileDecl = unit.tiles?.find((t) => t.id === tileId);
+  if (!tileDecl) throw new Error(`Missing exported tile "${tileId}" in ${modulePath}`);
+  const layers = tileDecl.layers.map((l) => resolveLayer(graph, modulePath, l));
+  const masks = resolveDeclListDesigns(graph, 'masks');
+  const materials = resolveDeclListDesigns(graph, 'materials');
+  const stamps = resolveDeclListDesigns(graph, 'stamps');
+  const built = compileSpriteDocument(
+    {
+      masks,
+      materials,
+      stamps,
+      item: {
+        id: tileDecl.id,
+        profile: tileDecl.profile,
+        canvas: tileDecl.canvas,
+        palette: tileDecl.palette,
+        layers,
+      },
+    },
+    modulePath,
+  );
+  if (!built.ok) {
+    const msg = built.diagnostics.map((d) => `${d.code}:${d.pointer}:${d.actual}`).join('; ');
+    throw new Error(`Failed compiling exported tile ${modulePath}#${tileId}: ${msg}`);
+  }
+  return {
+    product: built.products[0]!,
+    roughness: tileDecl.roughness,
+    metallic: tileDecl.metallic,
+    normalStrength: tileDecl.normalStrength,
+  };
 };

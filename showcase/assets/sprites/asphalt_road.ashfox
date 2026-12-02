@@ -3,12 +3,12 @@ sprite asphalt_road {
   import "std/sprite/tile/urban" as urb;
 
   profile = tile;
-  canvas = (32px, 32px);
+  canvas = (64px, 64px);
   palette {}
 
   fill road_bed {
     material = urb.asphalt;
-    pattern blotch { scale = 5px; density = 0.34; seed = 41; to_material = urb.concrete_weathered; }
+    pattern blotch { scale = 10px; density = 0.34; seed = 41; to_material = urb.concrete_weathered; }
     grain clustered { amount = 1; seed = 19; }
   }
   pattern aggregate_speck {
@@ -18,19 +18,19 @@ sprite asphalt_road {
   }
   pattern tar_cracks {
     material = urb.grate_dark;
-    pattern crack { count = 5; seed = 89; crack_material = urb.grate_dark; }
+    pattern crack { count = 7; seed = 89; crack_material = urb.grate_dark; }
     clip = canvas;
   }
   rect center_dash_top {
-    x = 14px; y = 3px; width = 4px; height = 10px;
+    x = 28px; y = 6px; width = 8px; height = 20px;
     material = urb.road_line;
-    shade { form = bevel; light = top_left; contrast = 1; axis = [(14px, 3px), (17px, 12px)]; }
+    shade { form = bevel; light = top_left; contrast = 1; axis = [(28px, 6px), (35px, 25px)]; }
     grain soft { amount = 1; seed = 11; }
   }
   rect center_dash_bot {
-    x = 14px; y = 19px; width = 4px; height = 10px;
+    x = 28px; y = 38px; width = 8px; height = 20px;
     material = urb.road_line;
-    shade { form = bevel; light = top_left; contrast = 1; axis = [(14px, 19px), (17px, 28px)]; }
+    shade { form = bevel; light = top_left; contrast = 1; axis = [(28px, 38px), (35px, 57px)]; }
     grain soft { amount = 1; seed = 13; }
   }
 }

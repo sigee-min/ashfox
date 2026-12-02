@@ -65,30 +65,10 @@ const emitValleyMistQuad = (
   emitFlatCanopyQuad(buf, -half, half, y, -half, half, 0.9 * tint, 0.94 * tint, 1, mistAlpha);
 };
 
-const appendDeclaredClouds = (
-  buf: GreedyMeshBuffers,
-  size: number,
-  seed: number,
-  altitude: number,
-  coverage: number,
-): void => {
-  const half = size * 0.5;
-  const step = 16;
-  const n = Math.max(2, Math.floor(size / step));
-  for (let z = 0; z < n; z += 1) {
-    for (let x = 0; x < n; x += 1) {
-      const hash = Math.abs(Math.sin(x * 12.9898 + z * 78.233 + seed + 71) * 43758.5453) % 1;
-      if (hash >= coverage) continue;
-      const [x0, z0] = [-half + x * step, -half + z * step];
-      emitFlatCanopyQuad(buf, x0, x0 + step, altitude, z0, z0 + step, 1, 0.98, 0.96, 1);
-    }
-  }
-};
-
-/** Emits optional 1-draw-call voxel cloud canopy & valley-mist sheet ONLY when declared. */
+/** Emits optional 1-draw-call valley-mist sheet when declared (clouds hard-cut to zero). */
 export const buildDeclaredCanopyMesh = (product: WorldProduct): GreedyMeshBuffers | null => {
-  const { clouds, valleyMist } = product.source.atmosphere;
-  if (!clouds && !valleyMist) return null;
+  const { valleyMist } = product.source.atmosphere;
+  if (!valleyMist || valleyMist.density <= 0) return null;
   const buf: GreedyMeshBuffers = {
     positions: [],
     normals: [],
@@ -97,22 +77,11 @@ export const buildDeclaredCanopyMesh = (product: WorldProduct): GreedyMeshBuffer
     indices: [],
   };
   const half = product.heightfield.size * 0.5;
-  if (valleyMist && valleyMist.density > 0) {
-    emitValleyMistQuad(buf, half, valleyMist.altitude, valleyMist.density);
-  }
-  if (clouds) {
-    appendDeclaredClouds(
-      buf,
-      product.heightfield.size,
-      product.source.terrain.seed,
-      clouds.altitude,
-      clouds.coverage,
-    );
-  }
+  emitValleyMistQuad(buf, half, valleyMist.altitude, valleyMist.density);
   return buf.indices.length > 0 ? buf : null;
 };
 
-/** Builds optional 1-draw-call `world_canopy.glb` when `clouds` or `valley_mist` is declared. */
+/** Builds optional 1-draw-call `world_canopy.glb` when `valley_mist` is declared. */
 export const buildDeclaredCanopyGlb = (product: WorldProduct): Uint8Array | undefined => {
   const canopy = buildDeclaredCanopyMesh(product);
   if (!canopy) return undefined;

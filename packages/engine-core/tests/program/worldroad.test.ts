@@ -114,16 +114,16 @@ world voxel_road_probe {
   assert.ok(
     cobbleTiles.has('cobble_road') &&
       cobbleTiles.has('riverbed_pebble') &&
-      cobbleTiles.has('beach_sand'),
-    `cobble road core must mix cobble_road, riverbed_pebble, and earth tones, got ${[...cobbleTiles]}`,
+      cobbleTiles.has('dirt_path'),
+    `cobble road core must mix cobble_road, riverbed_pebble, and dirt_path, got ${[...cobbleTiles]}`,
   );
   assert.ok(
     cobbleVergeTiles.has('grass_top') && cobbleVergeTiles.has('riverbed_pebble'),
     `cobble road verge must transition organically with biome grass and gravel, got ${[...cobbleVergeTiles]}`,
   );
   assert.ok(
-    dirtTiles.has('beach_sand') && dirtTiles.has('riverbed_pebble'),
-    `dirt trail core must mix earth dirt path and pebble blocks, got ${[...dirtTiles]}`,
+    dirtTiles.has('dirt_path') && dirtTiles.has('dirt') && dirtTiles.has('riverbed_pebble'),
+    `dirt trail core must mix dirt_path, dirt, and pebble blocks, got ${[...dirtTiles]}`,
   );
 };
 

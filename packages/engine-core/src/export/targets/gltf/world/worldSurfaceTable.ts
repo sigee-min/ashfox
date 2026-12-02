@@ -46,33 +46,33 @@ export interface RoadBlockChoice {
 export type RoadBlockPaletteStrategy = (roadMaskVal: number, h01: number) => RoadBlockChoice | null;
 
 const COBBLE_CORE_RGB: readonly [number, number, number] = [0.98, 0.96, 0.94];
-const COBBLE_PEBBLE_RGB: readonly [number, number, number] = [0.9, 0.89, 0.87];
-const PACKED_EARTH_RGB: readonly [number, number, number] = [0.64, 0.54, 0.4];
-const DIRT_PATH_OCHRE_RGB: readonly [number, number, number] = [0.76, 0.6, 0.42];
-const DIRT_COARSE_RGB: readonly [number, number, number] = [0.62, 0.49, 0.35];
-const TRAIL_PEBBLE_RGB: readonly [number, number, number] = [0.86, 0.82, 0.76];
-const SAND_PATH_RGB: readonly [number, number, number] = [1, 0.94, 0.74];
-const SAND_WARM_RGB: readonly [number, number, number] = [0.95, 0.88, 0.74];
+const COBBLE_PEBBLE_RGB: readonly [number, number, number] = [0.92, 0.91, 0.89];
+const PACKED_EARTH_RGB: readonly [number, number, number] = [0.96, 0.94, 0.9];
+const DIRT_PATH_OCHRE_RGB: readonly [number, number, number] = [1.0, 0.98, 0.94];
+const DIRT_COARSE_RGB: readonly [number, number, number] = [0.96, 0.94, 0.91];
+const TRAIL_PEBBLE_RGB: readonly [number, number, number] = [0.92, 0.89, 0.85];
+const SAND_PATH_RGB: readonly [number, number, number] = [1, 0.96, 0.84];
+const SAND_WARM_RGB: readonly [number, number, number] = [0.96, 0.91, 0.8];
 
 const COBBLE_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, h01) => {
   if (roadMaskVal >= 0.72) {
     if (h01 < 0.65) return { tile: 'cobble_road', rgb: COBBLE_CORE_RGB };
     if (h01 < 0.85) return { tile: 'riverbed_pebble', rgb: COBBLE_PEBBLE_RGB };
-    return { tile: 'beach_sand', rgb: PACKED_EARTH_RGB };
+    return { tile: 'dirt_path', rgb: PACKED_EARTH_RGB };
   }
   if (roadMaskVal < 0.25) return null;
   const keep = smoothstep(0.22, 0.72, roadMaskVal);
   if (h01 > keep * 0.92) return null;
   const u = h01 / Math.max(0.01, keep * 0.92);
   if (u < 0.45) return { tile: 'riverbed_pebble', rgb: COBBLE_PEBBLE_RGB };
-  if (u < 0.8) return { tile: 'beach_sand', rgb: PACKED_EARTH_RGB };
+  if (u < 0.8) return { tile: 'dirt_path', rgb: PACKED_EARTH_RGB };
   return { tile: 'cobble_road', rgb: COBBLE_CORE_RGB };
 };
 
 const DIRT_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, h01) => {
   if (roadMaskVal >= 0.65) {
-    if (h01 < 0.6) return { tile: 'beach_sand', rgb: DIRT_PATH_OCHRE_RGB };
-    if (h01 < 0.85) return { tile: 'beach_sand', rgb: DIRT_COARSE_RGB };
+    if (h01 < 0.6) return { tile: 'dirt_path', rgb: DIRT_PATH_OCHRE_RGB };
+    if (h01 < 0.85) return { tile: 'dirt', rgb: DIRT_COARSE_RGB };
     return { tile: 'riverbed_pebble', rgb: TRAIL_PEBBLE_RGB };
   }
   if (roadMaskVal < 0.22) return null;
@@ -80,7 +80,7 @@ const DIRT_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, h01) => {
   if (h01 > keep * 0.88) return null;
   const u = h01 / Math.max(0.01, keep * 0.88);
   return u < 0.65
-    ? { tile: 'beach_sand', rgb: DIRT_COARSE_RGB }
+    ? { tile: 'dirt', rgb: DIRT_COARSE_RGB }
     : { tile: 'riverbed_pebble', rgb: TRAIL_PEBBLE_RGB };
 };
 
@@ -88,14 +88,14 @@ const GRAVEL_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, h01) => {
   if (roadMaskVal >= 0.68) {
     if (h01 < 0.7) return { tile: 'riverbed_pebble', rgb: COBBLE_PEBBLE_RGB };
     if (h01 < 0.9) return { tile: 'cobble_road', rgb: COBBLE_CORE_RGB };
-    return { tile: 'beach_sand', rgb: PACKED_EARTH_RGB };
+    return { tile: 'dirt', rgb: PACKED_EARTH_RGB };
   }
   if (roadMaskVal < 0.24) return null;
   const keep = smoothstep(0.22, 0.68, roadMaskVal);
   if (h01 > keep * 0.9) return null;
   return h01 < keep * 0.6
     ? { tile: 'riverbed_pebble', rgb: COBBLE_PEBBLE_RGB }
-    : { tile: 'beach_sand', rgb: PACKED_EARTH_RGB };
+    : { tile: 'dirt', rgb: PACKED_EARTH_RGB };
 };
 
 const SAND_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, h01) => {

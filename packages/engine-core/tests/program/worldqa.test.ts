@@ -403,7 +403,11 @@ const runCaveAndMistChecks = (): void => {
   );
   const lowMistMesh = buildDeclaredCanopyMesh(lowMistWorld)!;
   assert.ok(Math.abs(lowMistMesh.colors[3]! - 0.25) < 1e-4, 'mist alpha must reflect density');
-  assert.ok(Math.abs(lowMistMesh.colors[lowMistMesh.colors.length - 1]! - 1) < 1e-4);
+  assert.equal(
+    lowMistMesh.indices.length,
+    6,
+    'clouds must be hard-cut leaving only valley mist quad',
+  );
 
   // Verify extreme out-of-world cave waypoint clips to world bounds without O(dist) allocation
   const farCaveUnit = parseWorldSource(

@@ -3,32 +3,32 @@ sprite mossy_cobble {
   import "std/sprite/tile/stone" as st;
 
   profile = tile;
-  canvas = (32px, 32px);
+  canvas = (64px, 64px);
   palette {}
 
   fill cobble_base {
     material = st.cobblestone;
-    pattern voronoi { cells = 10; jitter = 0.65; edge_width = 1px; seed = 37; edge_material = st.mortar_dark; }
+    pattern voronoi { cells = 22; jitter = 0.7; edge_width = 1px; seed = 37; edge_material = st.mortar_dark; }
     grain clustered { amount = 1; seed = 23; }
   }
   pattern slate_mix {
     material = st.cobblestone;
-    pattern blotch { scale = 6px; density = 0.3; seed = 59; to_material = st.slate_tile; }
+    pattern blotch { scale = 10px; density = 0.3; seed = 59; to_material = st.slate_tile; }
     clip = canvas;
   }
   pattern warm_sand {
     material = st.cobblestone;
-    pattern blotch { scale = 5px; density = 0.2; seed = 71; to_material = st.sandstone; }
+    pattern blotch { scale = 9px; density = 0.2; seed = 71; to_material = st.sandstone; }
     clip = canvas;
   }
   pattern moss_creep {
     material = st.cobblestone;
-    pattern blotch { scale = 4px; density = 0.26; seed = 97; to_material = st.moss_patch; }
+    pattern blotch { scale = 7px; density = 0.26; seed = 97; to_material = st.moss_patch; }
     clip = canvas;
   }
   pattern stone_cracks {
     material = st.mortar_dark;
-    pattern crack { count = 4; seed = 113; crack_material = st.mortar_dark; }
+    pattern crack { count = 6; seed = 113; crack_material = st.mortar_dark; }
     clip = canvas;
   }
 }

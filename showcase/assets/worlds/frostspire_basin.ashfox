@@ -25,7 +25,6 @@ world frostspire_basin {
     sun_azimuth = 235deg;
     fog_color = #e8b882;
     fog_density = 0.0022;
-    clouds { altitude = 92; coverage = 0.42; }
     valley_mist { altitude = 18; density = 0.35; }
   }
 

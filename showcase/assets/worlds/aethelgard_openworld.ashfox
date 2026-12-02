@@ -25,7 +25,6 @@ world aethelgard_openworld {
     sun_azimuth = 220deg;
     fog_color = #adb3bd;
     fog_density = 0.0020;
-    clouds { altitude = 88; coverage = 0.36; }
     valley_mist { altitude = 12; density = 0.28; }
   }
 

@@ -7,7 +7,7 @@
     {
       "input": "showcase/.ashfoxworkspace",
       "ok": true,
-      "sourceHash": "sha256:0d445bc23d09bb58a4ba50a07c09fdd905094bb34797f698e4c1eb9e07120f70",
+      "sourceHash": "sha256:c78a2eb04a0e66e1a789e489f55b8f8d2be965e55d82a100c37acd3e69c16a2a",
       "products": [
         {
           "entry": "sprites/acid_splatter",
@@ -22,7 +22,7 @@
         {
           "entry": "sprites/asphalt_road",
           "kind": "sprite",
-          "sha256": "d2bed161751edb2d5888fd8e9499bec1d4b560e36579e693ef4c6bbfc62345f9"
+          "sha256": "7b654206a4acdd7dcd11ed2c13dc10467abe826d81d9537684c5d16b49c7e5d7"
         },
         {
           "entry": "sprites/blast_scorch",
@@ -52,7 +52,7 @@
         {
           "entry": "sprites/hazard_deck",
           "kind": "sprite",
-          "sha256": "8a55e14c5511ebd10eba7e7a2461875762263792c027c78c157c37aabcbbb4de"
+          "sha256": "0dc7dd3e011621567f750885c752197ebc1a7a9a71a2f5ae92b67cb544a1177c"
         },
         {
           "entry": "sprites/hazard_stencil",
@@ -72,17 +72,17 @@
         {
           "entry": "sprites/meadow_canopy",
           "kind": "sprite",
-          "sha256": "791f789a4054bf66581ba020f8920280bddc9ed0334af6b8aa474dd0d2d3ca53"
+          "sha256": "3336d45db4e5b373a2e152e63931550ac50f50e766d2cc342c14a1155c7cb56d"
         },
         {
           "entry": "sprites/mossy_cobble",
           "kind": "sprite",
-          "sha256": "46220f0169d0e9ca3b74256c93890327d2479523ebebb6685f0f1ee7a32fbe3b"
+          "sha256": "d428d158154cdbb100051ba8bff5555e6d0d58604edbc7afe245bb4c9b7c18c3"
         },
         {
           "entry": "sprites/oak_planks",
           "kind": "sprite",
-          "sha256": "2a0d53f7eab654faa41e2dd447cc7ff6853fa4564ac963bae640517e11edeba2"
+          "sha256": "f326df2bf30dac755cfca9b17eaf52a4b80348d48d4c47ed7376911d6e64c8c8"
         },
         {
           "entry": "sprites/quest_minimap",
@@ -126,7 +126,7 @@
         },
         {
           "path": "assets/asphalt_road/asphalt_road.png",
-          "sha256": "d2bed161751edb2d5888fd8e9499bec1d4b560e36579e693ef4c6bbfc62345f9"
+          "sha256": "7b654206a4acdd7dcd11ed2c13dc10467abe826d81d9537684c5d16b49c7e5d7"
         },
         {
           "path": "assets/blast_scorch/blast_scorch.png",
@@ -150,7 +150,7 @@
         },
         {
           "path": "assets/hazard_deck/hazard_deck.png",
-          "sha256": "8a55e14c5511ebd10eba7e7a2461875762263792c027c78c157c37aabcbbb4de"
+          "sha256": "0dc7dd3e011621567f750885c752197ebc1a7a9a71a2f5ae92b67cb544a1177c"
         },
         {
           "path": "assets/hazard_stencil/hazard_stencil.png",
@@ -166,15 +166,15 @@
         },
         {
           "path": "assets/meadow_canopy/meadow_canopy.png",
-          "sha256": "791f789a4054bf66581ba020f8920280bddc9ed0334af6b8aa474dd0d2d3ca53"
+          "sha256": "3336d45db4e5b373a2e152e63931550ac50f50e766d2cc342c14a1155c7cb56d"
         },
         {
           "path": "assets/mossy_cobble/mossy_cobble.png",
-          "sha256": "46220f0169d0e9ca3b74256c93890327d2479523ebebb6685f0f1ee7a32fbe3b"
+          "sha256": "d428d158154cdbb100051ba8bff5555e6d0d58604edbc7afe245bb4c9b7c18c3"
         },
         {
           "path": "assets/oak_planks/oak_planks.png",
-          "sha256": "2a0d53f7eab654faa41e2dd447cc7ff6853fa4564ac963bae640517e11edeba2"
+          "sha256": "f326df2bf30dac755cfca9b17eaf52a4b80348d48d4c47ed7376911d6e64c8c8"
         },
         {
           "path": "assets/quest_minimap/quest_minimap.png",
