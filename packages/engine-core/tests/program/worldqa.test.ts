@@ -10,7 +10,7 @@ import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldG
 import {
   buildDeclaredCanopyGlb,
   buildDeclaredCanopyMesh,
-} from '../../src/export/targets/gltf/world/worldFeatures';
+} from '../../src/export/targets/gltf/world/worldCanopy';
 import { buildGreedyVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import {
   emitWaterSurface,

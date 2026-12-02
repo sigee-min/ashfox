@@ -132,17 +132,17 @@ source branches are not part of Ashfox.
 | shared `ashfox 1` tokens, block parser, block-AST lowering (`blockLowering.ts`), and exact expression grammar | `packages/engine-core/src/project/program/syntax/` |
 | deterministic fuzzy suggestions and domain docs hints | `packages/engine-core/src/project/source/suggest.ts` |
 | package-aware asset AST and parser | `packages/engine-core/src/project/program/asset/` |
-| nominal resolution, Typed HIR, hygiene walk (`hygieneWalk.ts`), instantiation, and concrete lowering | `packages/engine-core/src/compiler/program/asset/` |
+| nominal resolution, Typed HIR, hygiene walk (`hygieneWalk.ts`), instantiation, texture bleed (`texture/bleed.ts`), and concrete lowering | `packages/engine-core/src/compiler/program/asset/` |
 | animation curves, quaternions, wave/gait/IK/spring/combat/layer solvers, and clip bake | `packages/engine-core/src/animation/` |
 | concrete scene, primitives (`taper`/`wedge`/`cylinder`), colliders, expressions, and PBR textures | `packages/engine-core/src/model/` |
-| texture raster, single-source OKLCH color math, PBR maps, and PNG encoding | `packages/engine-core/src/textures/` |
+| texture raster, unified atlas packing (`atlas/{contract,maxRects,pack}.ts`), hex RGB/OKLCH color math (`color.ts`, `oklch.ts`), PBR maps, and PNG encoding | `packages/engine-core/src/textures/` |
 | pure VFX simulation, primitives, dissolve flipbook, and audit (no `export/` import) | `packages/engine-core/src/vfx/` |
 | hook schemas/anchors/volumes/cues/meta/zones, modularity guard, and language bindings (`ts`/`cs`/`gd`) | `packages/engine-core/src/hooks/` |
 | canonical and target validation | `packages/engine-core/src/validation/` |
-| quality audits across models, raster stats, sprites, structures, and worlds | `packages/engine-core/src/audit/{model,raster,sprite,structure,world}/` |
+| quality audits across models (`jointIntegrity.ts`, `exprAudit.ts`, `telemetrySum.ts`), raster stats, sprites, structures, and worlds | `packages/engine-core/src/audit/{model,raster,sprite,structure,world}/` |
 | target compatibility and unified artifact bytes (glTF/GLB grouped under `targets/gltf/{animation,lod,material,mesh,structure,vfx,world}/`, Minecraft) | `packages/engine-core/src/export/` |
 | structure evaluation (`ops/opContext.ts` + `STRUCTURE_OP_HANDLERS`) across `{roof,trim,weather,mesh,ops,meta,tiles,interior}/` | `packages/engine-core/src/compiler/structure/` |
-| world parsing, 3-field spline geomorphology (`splines.ts`, `fields.ts`), soil-depth rock exposure (`soilDepth.ts`), erosion/hydrology (`hydroSort.ts`, `hydroLakes.ts`), spline road grading (`roadSpline.ts`, `roadGrade.ts`), chunked meshing (`worldColumns.ts`, `worldSurfaceTable.ts`, `worldRisers.ts`, `worldRoad.ts`), and golden-hour QA (`worldQaLight.ts`, `worldQaProp.ts`) | `packages/engine-core/src/{project,compiler,audit}/world/`, `export/targets/gltf/world/` |
+| world parsing, 3-field spline geomorphology (`splines.ts`, `fields.ts`), soil-depth rock exposure (`soilDepth.ts`), erosion/hydrology (`hydroFlow.ts`, `hydroSort.ts`, `hydroLakes.ts`), spline road grading (`roadSpline.ts`, `roadGrade.ts`), chunked meshing (`worldBuffer.ts`, `worldColumns.ts`, `worldSurfaceTable.ts`, `worldRisers.ts`, `worldRiserSpan.ts`, `worldRoad.ts`, `worldRoadPath.ts`, `worldCanopy.ts`), and golden-hour QA (`worldQaLight.ts`, `worldQaProp.ts`, `worldQaSample.ts`) | `packages/engine-core/src/{project,compiler,audit}/world/`, `export/targets/gltf/world/` |
 | engine runtime SDK generators (`three/`, `unity/`, `godot/`, shared `contract.ts` & `hotReload.ts`) | `packages/engine-core/src/sdk/` |
 | directory template compiler pipeline (`registry` + `DOMAIN_ENTRY_COMPILERS`) | `packages/engine-core/src/compiler/directory/` |
 | public engine-core barrel exports grouped by domain (`model`, `workspace`, `export`, `domains`) | `packages/engine-core/src/index.ts`, `packages/engine-core/src/exports/` |
@@ -244,11 +244,11 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
 - **VFX**: parsed in `project/vfx/`, simulated and audited in pure `vfx/` (primitives,
   voxel burst particles, dissolve flipbooks, shared OKLCH math from `textures/oklch.ts`),
   and emitted as unlit glTF/GLB via `export/targets/gltf/vfx/vfxGltf.ts` and `export/targets/gltf/vfx/vfxState.ts`.
-- **World**: parsed in `project/world/`, compiled in `compiler/world/` (`splines.ts`, `fields.ts`, `landformBias.ts`, `macro.ts`,
-  `soilDepth.ts`, `erosion.ts`, `biome.ts`, `hydrology.ts`, `hydroLakes.ts`, `hydroSort.ts`, `astar.ts`, `roadSpline.ts`, `roadGrade.ts`, `scatter.ts`, `navGraph.ts`, `worldState.ts`),
-  audited in `audit/world/`, exported across `export/targets/gltf/world/` (`worldGltf.ts`, `worldMesh.ts`,
-  `worldColumns.ts`, `worldSurfaceTable.ts`, `worldRisers.ts`, `worldWater.ts`, `worldRoad.ts`, `worldAtlas.ts`, `worldFeatures.ts`, `worldQa.ts`,
-  `worldQaCam.ts`, `worldQaLight.ts`, `worldQaProp.ts`, `worldQaView.ts`), and parallelized across chunks via `asset-build` (`worldShared.ts`, `worldChunkPool.ts`).
+- **World**: parsed in `project/world/`, compiled in `compiler/world/` (`compile.ts`, `splines.ts`, `fields.ts`, `landformBias.ts`, `macro.ts`,
+  `soilDepth.ts`, `erosion.ts`, `biome.ts`, `hydrology.ts`, `hydroFlow.ts`, `hydroLakes.ts`, `hydroSort.ts`, `astar.ts`, `roadSpline.ts`, `roadGrade.ts`, `carve.ts`, `layout.ts`, `landmark.ts`, `poi.ts`, `scatter.ts`, `encounters.ts`, `navGraph.ts`, `navPath.ts`, `noise.ts`, `worldState.ts`),
+  audited in `audit/world/`, exported across `export/targets/gltf/world/` (`worldGltf.ts`, `worldChunk.ts`, `worldMesh.ts`, `worldBuffer.ts`,
+  `worldColumns.ts`, `worldSurfaceTable.ts`, `worldRisers.ts`, `worldRiserSpan.ts`, `worldWater.ts`, `worldRoad.ts`, `worldRoadPath.ts`, `worldScatter.ts`, `worldAtlas.ts`, `worldFeatures.ts`, `worldCanopy.ts`, `worldQa.ts`,
+  `worldQaCam.ts`, `worldQaLight.ts`, `worldQaProp.ts`, `worldQaSample.ts`, `worldQaView.ts`), and parallelized across chunks via `asset-build` (`worldShared.ts`, `worldChunkPool.ts`).
 - **Hooks**: parsed and validated in `hooks/` (`schema`, `anchor`, `volume`, `cue`,
   `meta`, `zone`), checked workspace-wide by `modularityGuard`, and emitted into
   `.d.ts`, `.cs`, and `.gd` bindings via `hooks/bindings/`.

@@ -3,7 +3,7 @@ import {
   type WorldBiomeId,
   type WorldProduct,
 } from '../../../../compiler/world/contract';
-import { clamp01 } from '../../../../compiler/world/noise';
+import { clamp01 } from '../../../../math/scalar';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { computeSurfaceLightRgb, computeWorldSunDir } from './worldQaLight';

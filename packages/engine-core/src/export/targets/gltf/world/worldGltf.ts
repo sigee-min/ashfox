@@ -8,7 +8,7 @@ import { buildGlb } from '../mesh/glb';
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
 import { buildLodDocumentMetadata, DEFAULT_LOD_HYSTERESIS } from '../lod/lodState';
-import { buildDeclaredCanopyGlb } from './worldFeatures';
+import { buildDeclaredCanopyGlb } from './worldCanopy';
 import {
   WORLD_LOD_DISTANCES,
   buildChunkGltfDoc,

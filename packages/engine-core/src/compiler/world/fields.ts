@@ -1,3 +1,4 @@
+import { smoothstep } from '../../math/scalar';
 import type { WorldSourceUnit, WorldTerrainEdge } from '../../project/world/contract';
 import {
   LANDFORM_BIASES,
@@ -6,7 +7,7 @@ import {
   warpedRegionDist,
   type CompiledRegionField,
 } from './landformBias';
-import { fbm2d, gridWorldCoord, smoothstep } from './noise';
+import { fbm2d, gridWorldCoord } from './noise';
 import { foldPeaksValleys } from './splines';
 
 export interface WorldPhysicalFields {

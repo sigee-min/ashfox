@@ -1,3 +1,4 @@
+import { smoothstep } from '../../math/scalar';
 import {
   WORLD_ROAD_SURFACES,
   type WorldSettlementSpec,
@@ -11,7 +12,7 @@ import type {
   WorldRiver,
   WorldRoadCrossing,
 } from './contract';
-import { gridWorldCoord, sampleGridBilinear, smoothstep } from './noise';
+import { gridWorldCoord, sampleGridBilinear } from './noise';
 
 const resolveWaypointPos = (
   ref: WorldWaypointRef,
