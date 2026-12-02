@@ -261,7 +261,10 @@ const initStudio = () => {
     } finally {
       stdlibLoading = false;
       if (state.source === 'stdlib') {
-        applyStdlibState({ push: false, reloadAsset: state.mode === 'workbench' });
+        applyStdlibState({
+          push: false,
+          reloadAsset: state.mode === 'workbench',
+        });
       }
     }
   };
@@ -390,7 +393,7 @@ const initStudio = () => {
     if (isInputTarget(e.target)) return;
     if (state.mode !== 'workbench') return;
 
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !workbenchApi.isFlyMode?.()) {
       e.preventDefault();
       const step = e.key === 'ArrowDown' ? 1 : -1;
       if (state.source === 'stdlib') {

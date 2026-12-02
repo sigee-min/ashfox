@@ -43,7 +43,11 @@ export const initWorkbench = (
   const gridBtn = root.querySelector('[data-hud-grid]');
   const rotateBtn = root.querySelector('[data-hud-rotate]');
   const backdropBtns = [...root.querySelectorAll('[data-hud-backdrop]')];
+  const camModeBtns = [...root.querySelectorAll('[data-hud-cam-mode]')];
   const camBtns = [...root.querySelectorAll('[data-hud-cam]')];
+  const spectatorHud = root.querySelector('[data-spectator-hud]');
+  const spectatorLockHint = root.querySelector('[data-spectator-lock-hint]');
+  const spectatorSpeedEl = root.querySelector('[data-spectator-speed]');
   const lodWrap = root.querySelector('[data-hud-lod-wrap]');
   const lodBtns = [...root.querySelectorAll('[data-hud-lod]')];
   const trisBadge = root.querySelector('[data-hud-tris]');
@@ -77,6 +81,9 @@ export const initWorkbench = (
   let speed = 1;
   let activeLod = 'auto';
   let activeClip = '';
+  let cameraMode = 'orbit';
+  let flySpeed = 1.0;
+  let pointerLocked = false;
 
   const setLoading = (visible, progress = 0) => {
     if (loadingEl) loadingEl.hidden = !visible;
@@ -93,10 +100,21 @@ export const initWorkbench = (
     if (typeof state.speed === 'number') speed = state.speed;
     if (state.lod || state.activeLod) activeLod = state.lod || state.activeLod;
     if (state.clip || state.activeClip) activeClip = state.clip || state.activeClip;
+    if (state.cameraMode === 'orbit' || state.cameraMode === 'fly') cameraMode = state.cameraMode;
+    if (typeof state.flySpeed === 'number') flySpeed = state.flySpeed;
+    if (typeof state.pointerLocked === 'boolean') pointerLocked = state.pointerLocked;
 
     wireframeBtn?.setAttribute('aria-pressed', String(wireframe));
     gridBtn?.setAttribute('aria-pressed', String(grid));
     rotateBtn?.setAttribute('aria-pressed', String(autoRotate));
+    if (rotateBtn) rotateBtn.disabled = cameraMode === 'fly';
+
+    for (const btn of camModeBtns) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.hudCamMode === cameraMode));
+    }
+    if (spectatorHud) spectatorHud.hidden = cameraMode !== 'fly';
+    if (spectatorLockHint) spectatorLockHint.hidden = pointerLocked;
+    if (spectatorSpeedEl) spectatorSpeedEl.textContent = `${flySpeed.toFixed(1)}x`;
 
     for (const btn of backdropBtns) {
       btn.setAttribute('aria-pressed', String(btn.dataset.hudBackdrop === backdrop));
@@ -174,8 +192,16 @@ export const initWorkbench = (
     const clips = entry.meta?.clips?.length ? entry.meta.clips : entry.motions || [];
     activeClip = clips[0] || '';
     activeLod = 'auto';
+    if (entry.domain === 'world') grid = false;
+    cameraMode = entry.domain === 'world' ? 'fly' : 'orbit';
+    pointerLocked = false;
     rebuildMotionClips(clips);
-    syncHudControls({ lods: entry.meta?.lods || [], triangles: entry.meta?.triangles });
+    syncHudControls({
+      lods: entry.meta?.lods || [],
+      triangles: entry.meta?.triangles,
+      cameraMode,
+      pointerLocked: false,
+    });
     setLoading(true, 0.15);
 
     const viewer = await waitForViewer();
@@ -215,6 +241,7 @@ export const initWorkbench = (
       const mountOpts = {
         domain: entry.domain,
         enableZoom: true,
+        cameraMode,
         wireframe,
         grid,
         autoRotate,
@@ -278,9 +305,18 @@ export const initWorkbench = (
       syncHudControls();
     });
   }
+  for (const btn of camModeBtns) {
+    btn.addEventListener('click', () => {
+      cameraMode = btn.dataset.hudCamMode === 'fly' ? 'fly' : 'orbit';
+      controller?.setCameraMode?.(cameraMode);
+      syncHudControls(controller?.getState?.() || {});
+      btn.blur();
+    });
+  }
   for (const btn of camBtns) {
     btn.addEventListener('click', () => {
       controller?.setCameraPreset?.(btn.dataset.hudCam);
+      syncHudControls(controller?.getState?.() || {});
     });
   }
   for (const btn of lodBtns) {
@@ -407,8 +443,18 @@ export const initWorkbench = (
 
   const handleShortcut = (e) => {
     if (!activeEntry) return;
+    if (
+      e.target instanceof HTMLElement &&
+      e.target.closest('input, textarea, select, [contenteditable]')
+    ) {
+      return;
+    }
     const key = e.key.toLowerCase();
     if (is3dDomain(activeEntry.domain)) {
+      if (cameraMode === 'fly' || document.pointerLockElement) {
+        if (!document.pointerLockElement && key === 'f') fullscreenBtn?.click();
+        return;
+      }
       if (key === 'w') wireframeBtn?.click();
       else if (key === 'g') gridBtn?.click();
       else if (key === 'r') controller?.setCameraPreset?.('reset');
@@ -429,5 +475,8 @@ export const initWorkbench = (
     showAsset,
     showStdlib,
     handleShortcut,
+    isFlyMode: () =>
+      Boolean(activeEntry && is3dDomain(activeEntry.domain)) &&
+      (cameraMode === 'fly' || Boolean(document.pointerLockElement)),
   };
 };

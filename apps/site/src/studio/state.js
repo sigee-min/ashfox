@@ -1,9 +1,9 @@
 import { STDLIB_DOMAINS, normalizeStdSpecifier } from './stdlibState.js';
 
-export const DOMAINS = ['all', 'model', 'structure', 'vfx', 'sprite', 'tile', 'sound'];
+export const DOMAINS = ['all', 'model', 'structure', 'world', 'vfx', 'sprite', 'tile', 'sound'];
 
 export const is3dDomain = (domain) =>
-  domain === 'model' || domain === 'structure' || domain === 'vfx';
+  domain === 'model' || domain === 'structure' || domain === 'world' || domain === 'vfx';
 
 export const is2dDomain = (domain) => domain === 'sprite' || domain === 'tile';
 

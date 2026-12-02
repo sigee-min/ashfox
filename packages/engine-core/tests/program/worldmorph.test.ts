@@ -413,6 +413,43 @@ world bad_edge {
   );
 };
 
+const testFlatPlainShelfStepSpacing = (): void => {
+  const unit = parseWorldSource(
+    `ashfox 1
+world meadow_probe {
+  terrain { size = 256u; chunk_size = 64u; seed = 21; hydrology { rivers = 0; lakes = false; } }
+  region meadow {
+    landform = continent;
+    at = (0, 0);
+    radius = 112;
+    elevation = 64;
+    climate = temperate;
+    coastal_plain = 0.7;
+  }
+}`,
+    'meadow_probe.ashfox',
+  );
+  const hf = compileWorld(unit).heightfield;
+  let lowland = 0;
+  let flatStep0 = 0;
+  for (let z = 1; z < hf.gridSize - 1; z += 1) {
+    for (let x = 1; x < hf.gridSize - 1; x += 1) {
+      const i = z * hf.gridSize + x;
+      const h = hf.heights[i]!;
+      if (h <= hf.seaLevel || h > hf.seaLevel + 12) continue;
+      lowland += 1;
+      const dx = Math.abs(Math.round(hf.heights[i + 1]!) - Math.round(h));
+      const dz = Math.abs(Math.round(hf.heights[i + hf.gridSize]!) - Math.round(h));
+      if (Math.max(dx, dz) === 0) flatStep0 += 1;
+    }
+  }
+  const flatRatio = flatStep0 / Math.max(1, lowland);
+  assert.ok(
+    flatRatio >= 0.72,
+    `expected broad playable coastal/meadow plain shelf (flat ratio >= 0.72), got ${flatRatio.toFixed(3)}`,
+  );
+};
+
 testOrganicNonCircularCoastlines();
 testMultiPeakRidgedSpire();
 testSnowVsCliffContrast();
@@ -420,3 +457,4 @@ testGoldenHourWarmLighting();
 testRegionKnobsAndValidation();
 testThreeFieldSplinesAndSoilDepth();
 testTerrainEdgeContractsAndPerimeter();
+testFlatPlainShelfStepSpacing();

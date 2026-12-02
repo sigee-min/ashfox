@@ -29,9 +29,44 @@ const ONLY_SLUGS = onlyArg
 const TARGETS = ASSET_CATALOG.filter(
   (entry) => GLB_DOMAINS.has(entry.domain) && (!ONLY_SLUGS || ONLY_SLUGS.has(entry.slug)),
 );
+const WORLD_TARGETS = ASSET_CATALOG.filter(
+  (entry) => entry.domain === 'world' && (!ONLY_SLUGS || ONLY_SLUGS.has(entry.slug)),
+);
+
+const renderWorldThumbs = (temp) => {
+  if (WORLD_TARGETS.length === 0) return;
+  const bundlePath = path.join(temp, 'world-render.cjs');
+  buildSync({
+    stdin: {
+      contents: `export { parseWorldSource, compileWorld, renderWorldPerspectivePng } from './packages/engine-core/src/index';`,
+      resolveDir: root,
+      loader: 'js',
+    },
+    outfile: bundlePath,
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    target: 'node22',
+  });
+  const engine = require(bundlePath);
+  for (const entry of WORLD_TARGETS) {
+    const src = fs.readFileSync(path.join(root, entry.sourcePath), 'utf8');
+    const unit = engine.parseWorldSource(src, path.basename(entry.sourcePath));
+    const compiled = engine.compileWorld(unit);
+    const vista = unit.previews?.find((p) => p.camera === 'perspective');
+    const png = engine.renderWorldPerspectivePng(compiled, WIDTH, HEIGHT, {
+      ...(vista?.azimuth !== undefined ? { azimuth: vista.azimuth } : {}),
+      ...(vista?.elevation !== undefined ? { elevation: vista.elevation } : {}),
+      ...(vista?.zoom !== undefined ? { zoom: vista.zoom } : {}),
+    });
+    fs.writeFileSync(path.join(outDir, `${entry.slug}.png`), png);
+  }
+};
 
 const compileGlbs = (temp) => {
-  fs.cpSync(path.join(root, 'showcase'), path.join(temp, 'showcase'), { recursive: true });
+  fs.cpSync(path.join(root, 'showcase'), path.join(temp, 'showcase'), {
+    recursive: true,
+  });
   const built = JSON.parse(
     execFileSync(
       process.execPath,
@@ -274,6 +309,13 @@ const main = async () => {
   let chromeProc;
 
   try {
+    renderWorldThumbs(temp);
+    if (TARGETS.length === 0) {
+      console.log(
+        `Rendered ${WORLD_TARGETS.length} world studio thumbnails (${WIDTH}x${HEIGHT}) -> ${outDir}`,
+      );
+      return;
+    }
     const glbs = compileGlbs(temp);
     const threeBundle = bundleThreeRuntime();
     const items = TARGETS.map((t) => ({
@@ -297,7 +339,9 @@ const main = async () => {
         return;
       }
       if (req.url === '/three.js') {
-        res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
+        res.writeHead(200, {
+          'Content-Type': 'application/javascript; charset=utf-8',
+        });
         res.end(threeBundle);
         return;
       }
@@ -395,7 +439,12 @@ const main = async () => {
       });
     }
     if (server) server.close();
-    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    fs.rmSync(temp, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 50,
+    });
   }
 };
 

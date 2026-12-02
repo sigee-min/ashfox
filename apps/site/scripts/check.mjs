@@ -426,12 +426,13 @@ if (!(await exists(catalogPath))) {
   failures.push('Missing media/catalog/catalog.json');
 } else {
   const catalogEntries = JSON.parse(await readFile(catalogPath, 'utf8'));
-  if (catalogEntries.length !== 114) {
-    failures.push(`Expected 114 catalog entries, got ${catalogEntries.length}`);
+  if (catalogEntries.length !== 116) {
+    failures.push(`Expected 116 catalog entries, got ${catalogEntries.length}`);
   }
   const expectedDomainCounts = {
     model: 40,
     structure: 9,
+    world: 2,
     vfx: 21,
     sprite: 16,
     tile: 5,
@@ -466,8 +467,8 @@ if (!(await exists(catalogPath))) {
     if (entry.alternateWaveHref !== null) {
       await verifyCatalogHref(entry.alternateWaveHref, 'alternateWave');
     }
-    if (['model', 'structure', 'vfx'].includes(entry.domain) && !entry.thumbHref) {
-      failures.push(`Missing thumbHref for 3D/Structure/VFX catalog entry: ${entry.id}`);
+    if (['model', 'structure', 'vfx', 'world'].includes(entry.domain) && !entry.thumbHref) {
+      failures.push(`Missing thumbHref for 3D/Structure/World/VFX catalog entry: ${entry.id}`);
     }
   }
   for (const [domain, expectedCount] of Object.entries(expectedDomainCounts)) {

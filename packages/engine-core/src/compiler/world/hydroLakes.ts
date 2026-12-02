@@ -8,6 +8,7 @@ const D8_DZ = new Int8Array([-1, -1, -1, 0, 0, 1, 1, 1]);
 interface LakeCandidate {
   readonly cells: Int32Array;
   readonly level: number;
+  readonly maxDepth: number;
   readonly sumX: number;
   readonly sumZ: number;
 }
@@ -28,6 +29,7 @@ const floodLakeComponent = (
   visited[startIdx] = 1;
   let cellCount = 0;
   let levelSum = 0;
+  let maxDepth = 0;
   let sumX = 0;
   let sumZ = 0;
   while (qLen > 0) {
@@ -36,6 +38,8 @@ const floodLakeComponent = (
     cellsScratch[cellCount] = cur;
     cellCount += 1;
     levelSum += filled[cur]!;
+    const depth = filled[cur]! - heights[cur]!;
+    if (depth > maxDepth) maxDepth = depth;
     const cx = cur % gridSize;
     const cz = (cur - cx) / gridSize;
     sumX += gridWorldCoord(cx, gridSize, size);
@@ -55,6 +59,7 @@ const floodLakeComponent = (
   return {
     cells: cellsScratch.slice(0, cellCount),
     level: levelSum / cellCount,
+    maxDepth,
     sumX,
     sumZ,
   };
@@ -117,7 +122,7 @@ export const extractLakes = (
       size,
       seaLevel,
     );
-    if (comp.cells.length >= 5) candidates.push(comp);
+    if (comp.cells.length >= 5 && comp.maxDepth >= 2.0) candidates.push(comp);
   }
   candidates.sort((a, b) => b.cells.length - a.cells.length);
   const limit =

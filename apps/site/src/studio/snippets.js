@@ -11,6 +11,13 @@ const buildCliSnippet = (entry) =>
   `npx @ashfox/cli check ${entry.sourcePath}\nnpx @ashfox/cli build ${entry.sourcePath} --out ./dist`;
 
 const buildThreeSnippet = (entry) => {
+  if (entry.domain === 'world') {
+    return `import { createAshfoxRuntime } from './ashfox-runtime.js';
+
+const runtime = createAshfoxRuntime({ scene });
+const world = await runtime.loadWorld('${entry.outputHref}');
+await world.streamAround([0, 24, 0], 192);`;
+  }
   if (is3dDomain(entry.domain)) {
     const clip = entry.motions?.[0] || entry.meta?.clips?.[0];
     const animLine = clip
@@ -91,8 +98,24 @@ export const buildUseSnippets = (entry, lang, copy) => [
     label: copy.useAgentPrompt || 'Agent Prompt',
     code: buildAgentPrompt(entry, lang),
   },
-  { id: 'cli', label: copy.useCliBuild || 'CLI Build', code: buildCliSnippet(entry) },
-  { id: 'three', label: copy.useThreeJs || 'Three.js / Web', code: buildThreeSnippet(entry) },
-  { id: 'unity', label: copy.useUnity || 'Unity C#', code: buildUnitySnippet(entry) },
-  { id: 'godot', label: copy.useGodot || 'Godot GDScript', code: buildGodotSnippet(entry) },
+  {
+    id: 'cli',
+    label: copy.useCliBuild || 'CLI Build',
+    code: buildCliSnippet(entry),
+  },
+  {
+    id: 'three',
+    label: copy.useThreeJs || 'Three.js / Web',
+    code: buildThreeSnippet(entry),
+  },
+  {
+    id: 'unity',
+    label: copy.useUnity || 'Unity C#',
+    code: buildUnitySnippet(entry),
+  },
+  {
+    id: 'godot',
+    label: copy.useGodot || 'Godot GDScript',
+    code: buildGodotSnippet(entry),
+  },
 ];

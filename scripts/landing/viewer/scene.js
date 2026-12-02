@@ -2,9 +2,24 @@ import * as THREE from 'three';
 import { STUDIO_LIGHTING_PROFILE } from '../../../packages/render-core/src/viewportEnvironment.ts';
 
 const BACKDROP_CONFIG = Object.freeze({
-  obsidian: { background: null, fogColor: null, gridMain: 0x3b4352, gridSub: 0x252b36 },
-  slate: { background: '#1e2531', fogColor: '#1e2531', gridMain: 0x4c586b, gridSub: 0x2f3847 },
-  light: { background: '#e3e8f0', fogColor: '#e3e8f0', gridMain: 0x8e99aa, gridSub: 0xc2cbd8 },
+  obsidian: {
+    background: null,
+    fogColor: null,
+    gridMain: 0x3b4352,
+    gridSub: 0x252b36,
+  },
+  slate: {
+    background: '#1e2531',
+    fogColor: '#1e2531',
+    gridMain: 0x4c586b,
+    gridSub: 0x2f3847,
+  },
+  light: {
+    background: '#e3e8f0',
+    fogColor: '#e3e8f0',
+    gridMain: 0x8e99aa,
+    gridSub: 0xc2cbd8,
+  },
 });
 
 const disposeObjectResources = (root) => {
@@ -86,17 +101,31 @@ export const createStudioStage = (scene, renderer, host) => {
     const cfg = BACKDROP_CONFIG[next];
     host.dataset.viewerBackdrop = next;
 
-    if (cfg.background === null) {
+    if (cfg.background === null && activeDomain === 'world') {
+      const stages = activeModelRoot?.userData?.worldMeta?.worldState?.timeStages;
+      const day = stages?.find((s) => s.stage === 'day') || stages?.[1];
+      const worldBg = day?.skyColor || '#78a2cb';
+      const worldFog = day?.fogColor || '#a8c2da';
+      const radius = activeBounds
+        ? Math.max(1, activeBounds.getSize(new THREE.Vector3()).length() * 0.5)
+        : 180;
+      scene.background = new THREE.Color(worldBg);
+      renderer.setClearColor(worldBg, 1);
+      scene.fog = new THREE.Fog(worldFog, radius * 1.15, radius * 3.6);
+    } else if (cfg.background === null) {
       scene.background = null;
       scene.fog = null;
       renderer.setClearColor(0x000000, 0);
     } else {
-      scene.background = new THREE.Color(cfg.background);
-      renderer.setClearColor(cfg.background, 1);
       const radius = activeBounds
         ? Math.max(1, activeBounds.getSize(new THREE.Vector3()).length() * 0.5)
         : 4;
-      scene.fog = new THREE.Fog(cfg.fogColor, radius * 10, radius * 28);
+      scene.background = new THREE.Color(cfg.background);
+      renderer.setClearColor(cfg.background, 1);
+      scene.fog =
+        activeDomain === 'world'
+          ? new THREE.Fog(cfg.fogColor, radius * 1.15, radius * 3.6)
+          : new THREE.Fog(cfg.fogColor, radius * 10, radius * 28);
     }
     rebuildGrid();
     return activeBackdrop;
@@ -117,7 +146,7 @@ export const createStudioStage = (scene, renderer, host) => {
 
     const group = new THREE.Group();
     group.name = 'ashfoxStudioGround';
-    group.visible = activeDomain !== 'vfx';
+    group.visible = activeDomain !== 'vfx' && activeDomain !== 'world';
 
     const contactTex = createRadialContactTexture();
     if (contactTex) {
@@ -215,20 +244,25 @@ export const createStudioStage = (scene, renderer, host) => {
     rim.position.set(center.x - span * 0.75, center.y + span * 1.1, center.z + span * 1.15);
     rim.target.position.copy(center);
     rim.target.updateMatrixWorld();
+
+    const isWorld = activeDomain === 'world';
+    hemi.intensity = isWorld ? Math.max(lp.hemisphereIntensity, 1.35) : lp.hemisphereIntensity;
+    rim.intensity = isWorld ? Math.max(lp.rimIntensity, 1.1) : lp.rimIntensity;
   };
 
   const attachModel = (modelRoot, domain = 'model') => {
     activeModelRoot = modelRoot;
     activeDomain = domain || 'model';
     const isVfx = activeDomain === 'vfx';
+    const isWorld = activeDomain === 'world';
 
     modelRoot.updateMatrixWorld(true);
     modelRoot.traverse((obj) => {
       if (!obj.isMesh) return;
       const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
       const isAdditive = mats.some((m) => m.blending === THREE.AdditiveBlending);
-      obj.castShadow = !isVfx && !isAdditive;
-      obj.receiveShadow = !isVfx && !isAdditive;
+      obj.castShadow = !isVfx && !isWorld && !isAdditive;
+      obj.receiveShadow = !isVfx && !isWorld && !isAdditive;
     });
 
     const bounds = new THREE.Box3().setFromObject(modelRoot);
