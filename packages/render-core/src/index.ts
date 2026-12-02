@@ -16,6 +16,13 @@ export {
   type GltfExpressionVariantTarget,
 } from './expressionPose';
 export { applyCameraPreset, applySignedProjectViewPreset } from './cameraPresets';
+export {
+  STUDIO_ENVIRONMENT_INTENSITY,
+  STUDIO_LIGHTING_PROFILE,
+  STUDIO_RENDERER_CONFIG,
+  addViewportLighting,
+  configureStudioRendererTone,
+} from './viewportEnvironment';
 export * from './captureSurface';
 export { createVfxThreeGroup, evaluateVfxThreeGroup, type VfxSceneState } from './vfxRender';
 export type { ProjectAssets, ProjectAsset } from './assets';

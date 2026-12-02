@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import {
+  STUDIO_ENVIRONMENT_INTENSITY,
+  configureStudioRendererTone,
+} from '../../../packages/render-core/src/viewportEnvironment.ts';
 
 const createStudioCycloramaTexture = () => {
   const width = 512;
@@ -63,10 +67,7 @@ const createStudioCycloramaTexture = () => {
 };
 
 export const configureStudioRenderer = (renderer) => {
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.shadowMap.enabled = true;
+  configureStudioRendererTone(renderer);
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 };
@@ -83,6 +84,7 @@ export const createStudioIbl = (renderer, scene) => {
     equirect.dispose();
     pmrem.dispose();
     scene.environment = envRT.texture;
+    scene.environmentIntensity = STUDIO_ENVIRONMENT_INTENSITY;
     return envRT.texture;
   };
 

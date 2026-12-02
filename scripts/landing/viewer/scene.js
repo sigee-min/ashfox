@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { STUDIO_LIGHTING_PROFILE } from '../../../packages/render-core/src/viewportEnvironment.ts';
 
 const BACKDROP_CONFIG = Object.freeze({
   obsidian: { background: null, fogColor: null, gridMain: 0x3b4352, gridSub: 0x252b36 },
@@ -52,15 +53,20 @@ const createRadialContactTexture = () => {
 };
 
 export const createStudioStage = (scene, renderer, host) => {
-  const hemi = new THREE.HemisphereLight('#e2eaf8', '#464e5c', 0.85);
-  const key = new THREE.DirectionalLight('#fff5e6', 1.85);
+  const lp = STUDIO_LIGHTING_PROFILE;
+  const hemi = new THREE.HemisphereLight(
+    lp.hemisphereSky,
+    lp.hemisphereGround,
+    lp.hemisphereIntensity,
+  );
+  const key = new THREE.DirectionalLight(lp.keyColor, lp.keyIntensity);
   key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024);
   key.shadow.bias = -0.0005;
   key.shadow.normalBias = 0.02;
 
-  const fill = new THREE.DirectionalLight('#b8d0f4', 0.75);
-  const rim = new THREE.DirectionalLight('#f29b68', 1.15);
+  const fill = new THREE.DirectionalLight(lp.fillColor, lp.fillIntensity);
+  const rim = new THREE.DirectionalLight(lp.rimColor, lp.rimIntensity);
 
   scene.add(hemi, key, key.target, fill, fill.target, rim, rim.target);
 
