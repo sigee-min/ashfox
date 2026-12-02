@@ -84,6 +84,7 @@ export { analyzeAnimationPreview, animationPreviewIssues } from '../animation/ca
 export type { AnimationPreviewIssue } from '../animation/capability/types';
 export {
   sampleComposedNumericTransformChannel,
+  sampleComposedQuaternionChannel,
   sampleNumericTransformChannel,
   type NumericAnimationVec3,
 } from '../animation/numericChannel';

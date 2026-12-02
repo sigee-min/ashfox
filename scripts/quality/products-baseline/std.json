@@ -7,7 +7,7 @@
     {
       "input": "library/std",
       "ok": true,
-      "sourceHash": "59e6fdb78949c8c4447ad607a8e0c3c26f3bf208dd8712d258bdc8eabf55427f",
+      "sourceHash": "ef2911bf657c09a7deb9d9c34eea11d1362c73168a532abc70a1bcaf0db62560",
       "modules": [
         {
           "path": "library/std/core/hook/combat.ashfox",
@@ -971,7 +971,7 @@
         {
           "path": "library/std/model/motion/firearm.ashfox",
           "specifier": "std/model/motion/firearm",
-          "sha256": "009990eaf4d5a338627e9229c1e742ad27bd8f11a19ca73b6613135020e55336",
+          "sha256": "d623ee56a839b25c9dd1f4a0c3f4c47f7f1321d0febe46d51c8cde5714b3f304",
           "exports": [
             "ads_aim",
             "biped_rifle_aim",

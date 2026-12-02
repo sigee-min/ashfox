@@ -1,7 +1,10 @@
 import { compareText } from '../../../../stableOrder';
 import type { Quat } from '../../../../animation/contract';
 import { alignQuatHemisphere, mulQuat, slerpQuat } from '../../../../animation/quat';
-import { sampleComposedNumericTransformChannel } from '../../../../animation/numericChannel';
+import {
+  sampleComposedNumericTransformChannel,
+  sampleComposedQuaternionChannel,
+} from '../../../../animation/numericChannel';
 import type {
   AnimationClip,
   AnimationLoopMode,
@@ -260,10 +263,10 @@ const sampleRotationAtTime = (
   if (rotChannel.keys.every((k) => k.quaternion !== undefined)) {
     return sampleBakedQuatChannel(rotChannel, restRot, timeSeconds);
   }
-  const euler =
-    sampleComposedNumericTransformChannel(rotChannel, timeSeconds, { restValue: restRot }) ??
-    restRot;
-  return canonicalQuaternionFromEuler(euler);
+  return (
+    sampleComposedQuaternionChannel(rotChannel, timeSeconds, restRot) ??
+    canonicalQuaternionFromEuler(restRot)
+  );
 };
 
 const sampleNodeChannelsAtTime = (

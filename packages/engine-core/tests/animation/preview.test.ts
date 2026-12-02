@@ -4,6 +4,7 @@ import {
   analyzeAnimationPreview,
   animationPreviewIssues,
   sampleComposedNumericTransformChannel,
+  sampleComposedQuaternionChannel,
   sampleNumericTransformChannel,
   type AnimationClip,
   type TransformChannel,
@@ -203,4 +204,31 @@ assert.deepEqual(
     'timeline_trigger',
   ],
   'the clip analyzer must disclose every semantic omitted by live preview',
+);
+
+// Native quaternion rotation sampling must produce unit quaternions via SLERP/Squad across gimbal pitches.
+const gimbalChannel: TransformChannel = {
+  id: 'gimbal-slerp',
+  targetNodeId: 'bone-arm',
+  property: 'rotation',
+  keys: [
+    { id: 'k0', timeSeconds: 0, value: [90, 0, 0], interpolation: 'linear' },
+    { id: 'k1', timeSeconds: 1, value: [90, 90, 0], interpolation: 'linear' },
+  ],
+};
+const qMid = sampleComposedQuaternionChannel(gimbalChannel, 0.5, [10, 20, 30]);
+assert.ok(qMid, 'expected native quaternion sample');
+assert.ok(Math.abs(Math.hypot(...qMid) - 1) < 1e-6, 'sampled quaternion must be unit length');
+const squadChannel: TransformChannel = {
+  ...gimbalChannel,
+  keys: [
+    { id: 's0', timeSeconds: 0, value: [0, 0, 0], interpolation: 'catmullrom' },
+    { id: 's1', timeSeconds: 0.5, value: [45, 30, 15], interpolation: 'catmullrom' },
+    { id: 's2', timeSeconds: 1.0, value: [90, 0, 0], interpolation: 'catmullrom' },
+  ],
+};
+const qSquad = sampleComposedQuaternionChannel(squadChannel, 0.25, [0, 0, 0]);
+assert.ok(
+  qSquad && Math.abs(Math.hypot(...qSquad) - 1) < 1e-6,
+  'Squad quaternion must be unit length',
 );

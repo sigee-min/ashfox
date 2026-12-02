@@ -41,9 +41,9 @@ module firearm {
       key 2.4s = (-50deg, 24deg, 12deg) smooth;
     }
     track left_arm.rotation {
-      key 0s = (34deg, 10deg, 28deg) smooth;
-      key 1.2s = (35deg, 10deg, 28deg) ease_in_out;
-      key 2.4s = (34deg, 10deg, 28deg) smooth;
+      key 0s = (42deg, 10deg, 30deg) smooth;
+      key 1.2s = (43deg, 10deg, 30deg) ease_in_out;
+      key 2.4s = (42deg, 10deg, 30deg) smooth;
     }
     track left_forearm.rotation {
       key 0s = (40deg, 6deg, 8deg) smooth;
@@ -140,9 +140,9 @@ module firearm {
       key 1.2s = (-50deg, 24deg, 12deg) catmullrom;
     }
     track left_arm.rotation {
-      key 0s = (34deg, 8deg, 28deg) catmullrom;
-      key 0.6s = (34deg, 12deg, 28deg) catmullrom;
-      key 1.2s = (34deg, 8deg, 28deg) catmullrom;
+      key 0s = (42deg, 8deg, 30deg) catmullrom;
+      key 0.6s = (42deg, 12deg, 30deg) catmullrom;
+      key 1.2s = (42deg, 8deg, 30deg) catmullrom;
     }
     track left_forearm.rotation {
       key 0s = (40deg, 6deg, 8deg) catmullrom;
@@ -188,9 +188,9 @@ module firearm {
       key 2.0s = (-54deg, 26deg, 10deg) smooth;
     }
     track left_arm.rotation {
-      key 0s = (38deg, 10deg, 28deg) smooth;
-      key 1.0s = (38.5deg, 10deg, 28deg) ease_in_out;
-      key 2.0s = (38deg, 10deg, 28deg) smooth;
+      key 0s = (46deg, 10deg, 30deg) smooth;
+      key 1.0s = (46.5deg, 10deg, 30deg) ease_in_out;
+      key 2.0s = (46deg, 10deg, 30deg) smooth;
     }
     track left_forearm.rotation {
       key 0s = (42deg, 6deg, 8deg) smooth;
