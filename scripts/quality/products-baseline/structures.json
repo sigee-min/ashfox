@@ -7,8 +7,8 @@
     {
       "input": "showcase/.ashfoxworkspace",
       "ok": true,
-      "sourceHash": "sha256:7326fd686a57d7b2665056d01d19f89c62c4e25164f745d1018dbb89baade32e",
-      "catalogHash": "04132a3204a9cdea681aa32803992f97ed314923b69800324808b323994e75fb",
+      "sourceHash": "sha256:d4d446f3ff06aa0d2acd3c7213ac6615bf1b79cf4f8f73c7c8890d8f3616f3fe",
+      "catalogHash": "30a22ab9d2f9f72760a9c9696e5ab456e5fbc6b1f59995235323338f17258171",
       "products": [
         {
           "entry": "structures/blacksmith",
@@ -77,7 +77,7 @@
       "files": [
         {
           "path": "assets/aethelgard_openworld/aethelgard_openworld.world.json",
-          "sha256": "40d18edd886a2dbb47e6244712891078d295fb1695048b178ad50daaf45d7548"
+          "sha256": "6a2cf01791f2890438420a961507d317d4c85a7afda35a26e95b3ca3354ce5e7"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_0_0.glb",
@@ -97,7 +97,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_0_1.glb",
-          "sha256": "d2ceb2188360a1a0bd7b2152ac1a7b62d8c99f485c3a5a8ffdaf3752d65d820c"
+          "sha256": "a3fd21ec2c364222dbbbca6fe050f6057289e5a810c669085b9ed3470c55ac71"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_0_1.height.bin",
@@ -105,7 +105,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_0_1.meta.json",
-          "sha256": "69665d0b09c29d3c9c0a178cd3aa7d194ddad30190e5715193707bcd8a8e542b"
+          "sha256": "d5119fff10da9368eaf4606ce5936e9826ed47638c290448bace309a1cece83c"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_0_1.nav.bin",
@@ -113,23 +113,23 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_0_2.glb",
-          "sha256": "9e0f70bb4131bb590a5c2303e88d41b777e6af26c8c7645aa6f3ae33273caf4f"
+          "sha256": "ac026257123504fd5f7dcbed9bac158e1431a04d9e8709e3c05e6beda7f39901"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_0_2.height.bin",
-          "sha256": "5c52ce803fe620d58986175952ad8740ad85f5a152da14bfc6bfd7da907cef5f"
+          "sha256": "6fdefc1d4d1423aa06eae1a46d0e53bb5f948360dd571c9a8320b97047466742"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_0_2.meta.json",
-          "sha256": "6c51c69a60aac88ff0814b34f49b8da8fc74207b318e9053d85be3761081caf7"
+          "sha256": "02aea1b448fe8ed85c02ce245ae6bdc886b4b6fd41345d1b356991ce5410515a"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_0_2.nav.bin",
-          "sha256": "b62d55f64ddde89cb4b982c0c9dd78b0d5ff314abd6778897ba43ee4e038ff09"
+          "sha256": "07edb4dbd229c50249bc399b26dbe36a8e3d31f537084c8d434cd106878de49c"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_0_3.glb",
-          "sha256": "cc11f7b7b0b5984671f409254e023c88b29a09790fffc7e22068974b954a189b"
+          "sha256": "d5ae0d22cdf9e9c114081221dd963607e61a8f530c7d2367e7c71307d20ad8b0"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_0_3.height.bin",
@@ -137,7 +137,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_0_3.meta.json",
-          "sha256": "243e87520532f51c730225af20fb6a1ca2b37f75b16c13ff4e9ee8e4f8e90831"
+          "sha256": "814511440d08a65788c8d4653e8c5288a69a1c803bf7e4391c1aa14404e76f7e"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_0_3.nav.bin",
@@ -145,7 +145,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_0.glb",
-          "sha256": "e4930dc7238eb26e0d6fbcd1ea64be7e0a51dc80b014dd9c1fb0c64104cf299d"
+          "sha256": "c805ff3900eff5cf0ea5cbcb160c66afe513af2c7178f09316d5e149856fff38"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_0.height.bin",
@@ -153,7 +153,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_0.meta.json",
-          "sha256": "7278fdd1c5314fbc3b9ed1ea91b0f11e6a8919289fe962670c88fe1d5b5e8d57"
+          "sha256": "e25ca706d52380d33e9f29c0f8983f3799634a3e612b967318f0f6985977e0b4"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_0.nav.bin",
@@ -161,7 +161,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_1.glb",
-          "sha256": "dc0e34df30a3fb714ddf2f109f81b1376c1a70acc9775dceeaca335ca09105f3"
+          "sha256": "8eefc94156abcb85dfe20b4f265113aaaf7f53e94b92aa0bb7d751809c148a57"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_1.height.bin",
@@ -169,7 +169,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_1.meta.json",
-          "sha256": "9e44220374156925e9044f3a31f783ac7b44b2394e932f3a78416bba9a0eb69a"
+          "sha256": "630aaf634709cf40f7bfb8b686022dd8616d94bcfb4853ec6407128162d13bb0"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_1.nav.bin",
@@ -177,23 +177,23 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_2.glb",
-          "sha256": "869eeaae289713987d7158858bfa9ef6c54b630d0b3850bc3636d792ea4ac7d4"
+          "sha256": "0bd9b3a3fd9f24343daa60d8695395c872b75453706cf4627ff3b910a2dc2272"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_2.height.bin",
-          "sha256": "773f4ad8e93b1d630665c61ac9f99d9ccbf122338a2f2bb960cc79d069c163cc"
+          "sha256": "849d33c95df77432b02ad1f93886b85d0128881ded6843a8762826525e436c25"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_2.meta.json",
-          "sha256": "dc94db6fa52bdb71a4e945732bf648fcbc6f7aa79a20a4070c3ac5248ce1700f"
+          "sha256": "cd5a7bb13e72d51febadf3fb45c35ce4bb2edb876233e345ac5e0309a75c2d95"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_2.nav.bin",
-          "sha256": "1d4943ca8bd729eb9876f08d0adbd72b165138590b3fd5b21bf4e8bc04780588"
+          "sha256": "34a64aba4fe13ca967b29ad6ea638836f8f73188353e5f83bfb22dfbdf3d453d"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_3.glb",
-          "sha256": "c6b9b6a52570a8be33fe7d731885090393966d61a5490fd18f76cbf76cd98999"
+          "sha256": "b3fbf09fa848e52a17c88a0904cca15445bba2a675bfda80c514014d35054dee"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_3.height.bin",
@@ -201,7 +201,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_3.meta.json",
-          "sha256": "0ebd32df5989e7e6ad77bf79d8172dc663781bfb11cad015e94e0533e62d19c6"
+          "sha256": "190f0820cdde9ba563c34360ef43a4f292fa8fa243e38d15594ff808f0732ae5"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_3.nav.bin",
@@ -209,7 +209,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_0.glb",
-          "sha256": "f9aa587a6659934be0ecdbb8a27bc100bfdfeef504171bcfb589b125549fe1ee"
+          "sha256": "01e770975f681cdff7cf618fef3c714e814291ef14a8f4f762fe66bafc71453d"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_0.height.bin",
@@ -217,7 +217,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_0.meta.json",
-          "sha256": "86fb642a5c62fc293d7252db3334950fed45fe1c154f9965dc826dc1e7aaf895"
+          "sha256": "d4ff6c55a8e497b7bb74292826a7938d64e1f04dcfea8a24c3349ab7f2901ad9"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_0.nav.bin",
@@ -225,39 +225,39 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_1.glb",
-          "sha256": "b2ef4f98d8049b2c13dd1a11544ea74bc4dcc44e1008196efe2d1405166004da"
+          "sha256": "886d1b6f4eae5af2e23c8fe4b43d08637bcad5b6907fe88ffd7ae1c8292b82a6"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_1.height.bin",
-          "sha256": "ad6c2c0012b72ece89b774b8ec0b3567c7d571105d6f0ae042aada0e915483de"
+          "sha256": "fdb959c144e24268b2a28f81fe4041f4168fe652f8024688fe0a7215a25a4069"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_1.meta.json",
-          "sha256": "029257fe54c9ef698df32ddd0f4e0be6533bcd7a3f9d3ef5eface5f875b8bfb1"
+          "sha256": "2f9e45ffbd853977898f56f64c9e4aeac23b6df6d19f10ecf62a24d4d7b40f83"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_1.nav.bin",
-          "sha256": "59f8992a6736ac7716b9ec17dd87ce9c0a0d61d5f159c927bfa4751189693f91"
+          "sha256": "756dd8953dc5b0e31fa26dc360fa7ce3562ff69e4995921942c0cb5239d39fbc"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_2.glb",
-          "sha256": "ba205e4e373a42779c1cf29e741b4aa63c9b1079d48366a3df0790364a49d18b"
+          "sha256": "e63b9800459565805525ec4031b50c601b467cb0851d44183a780c8fd34ed0c3"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_2.height.bin",
-          "sha256": "cbbc315214a1663a93b22aa3ac2f822134ef0f8969882a2e41ff145f5701e666"
+          "sha256": "95027b6fbfacfe0dbe1926f07989a649fd3deee5b8db5cba3ba8f88a514ac54e"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_2.meta.json",
-          "sha256": "51aa277ee2158cc2b60190284c234d8d65f8ae09a26faabbd781fc80c0d28583"
+          "sha256": "3b20287787ee6f9e601997298cc6e0e8d3645ca0556caa2885915181b83d92c7"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_2.nav.bin",
-          "sha256": "ffebad57f73aa25f2275efc4ce4ee7eb1eca24a573d207abbe3b07d7afa7027f"
+          "sha256": "9a920145cca17217344a19a82809dfbec68294b49a28bc3a46b71bcee749b58a"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_3.glb",
-          "sha256": "6a075737267f0fd496951bdca013e694bbf848b7c945d6805727849ce3ead74a"
+          "sha256": "97458851151c2c1d5691a7ffeb14c65c027817949ff127ffdb2a0b7f0a3af1fc"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_3.height.bin",
@@ -265,7 +265,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_3.meta.json",
-          "sha256": "ac41cda9b020e49ca95fe48a2b561ff8e1d88ab861234b0ee0cc00b40148ff02"
+          "sha256": "e06d3ee9f3257f689fd043b8a3f3ee86fc628b318dbfe2c232f6f5a73eb3f7ad"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_3.nav.bin",
@@ -273,7 +273,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_3_0.glb",
-          "sha256": "45780d23b64996c64fd1fdd6b06342ea3837e541ed1943a92a4a33818ffb1af7"
+          "sha256": "da8cacce52b6fcd59c2c891dae4397dc4a5e97afab19ca9f0883627cd827b1d6"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_3_0.height.bin",
@@ -281,7 +281,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_3_0.meta.json",
-          "sha256": "9ce258301e5290d0c643b4df89c937be01c021dcab52cc8fafd765de0aad9d10"
+          "sha256": "175a993fc83083e648f160b9386f4192f5209095e9aad7c9f9abf735781caeba"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_3_0.nav.bin",
@@ -289,39 +289,39 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_3_1.glb",
-          "sha256": "fa577acfb061d603c7598312e186a35bab5336094c1f7c4930eadd365c2688f8"
+          "sha256": "0cced48d610b116dec71eb68d0cc7c489bf3925da24d74c7e4a3f4bcdd458936"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_3_1.height.bin",
-          "sha256": "7dc8d686cf0706d9e544a52f30c4a59ccb7a648b5c30777532c4ec2ca08ca570"
+          "sha256": "e42eeb9be3cb8aa9666ae846f68f4f4fe2a3d1781b8618befa9e057bc3a05d96"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_3_1.meta.json",
-          "sha256": "3f61dcb2d3b10ce09a66de79195e07e2ba94ecf9fe2eaa1fd46e50542ad7165e"
+          "sha256": "368c5e0f139513022ccd346a089f742ea1a0b1e987eff385197737748f2eccff"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_3_1.nav.bin",
-          "sha256": "3d94e4403cf693535198a6ca31081fe3bf935450ed166cdbad076762c9856f09"
+          "sha256": "f76fddebed0680efdfcb16d6cf55ff747ceee97a313124a02ea571234ed07988"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_3_2.glb",
-          "sha256": "23ceb7a8fe7a47efcb06b89ecf9b2ecb491614873860050f6eb6e64bf081070c"
+          "sha256": "ebc28365262248e77e2e9697922d2f88ed148e4778317dbd285c8dcce836627a"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_3_2.height.bin",
-          "sha256": "7a15fa1ef046a79c13cf541eedda6748003139d5aea65e780aaeffdb74724cbc"
+          "sha256": "141f5e490c7a4088bdc356cd32fe6cdd59104e8379c08ae38ee365d164d1def0"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_3_2.meta.json",
-          "sha256": "3be74d944fde6c5ad0fe4f16db72f16258da2bc732f2a7a9e09cdbaec7d2ee91"
+          "sha256": "98a03741b3f4d2d8488adaedd8ad4b5788aac7792bd7a6cbcb9f56386168e1e9"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_3_2.nav.bin",
-          "sha256": "75ed778429830c77682b013eaeceb0742cf23f9e15f445a9d6e50efe22b9e80e"
+          "sha256": "65e300813db87b387b69288bd668c4a3bc451eec3b853179e0b8089ec58d9384"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_3_3.glb",
-          "sha256": "c164a4caafe7de58c052e5ef30cb1db694ccdeb0ae8fe059b18efb8f5866feeb"
+          "sha256": "7d4f164785bb9a4f1a4bdff55ddb4c8e18e1bdd4aa182bb02f5847816a7c91f3"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_3_3.height.bin",
@@ -329,7 +329,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_3_3.meta.json",
-          "sha256": "be7ca4672291f2b08a36d721d889dee56bb02da98630f9a52f3c3892329e190c"
+          "sha256": "5a1e1975cbfd0868395cd2f3d99d610157e49b9dd13606e883ef75bbffaf127d"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_3_3.nav.bin",
@@ -341,11 +341,11 @@
         },
         {
           "path": "assets/aethelgard_openworld/world_horizon.glb",
-          "sha256": "ef4ddae598279854b04869b17aeb807af7c118c60f8c3eeac6fe64ca7f646731"
+          "sha256": "58218298472e2b260e441a52c0cb14ce8a5367bab8a3b1bb6eca2778556a89ef"
         },
         {
           "path": "assets/blacksmith/ashfox-lineage.json",
-          "sha256": "8de77f3a72f067eb4a1362f76d043947bfa5dd281bc329d7fe356472be2acede"
+          "sha256": "7dd94e15c647f1bcdc168771fe67ace5ae52bf694899f7e873f4eac40cebfd56"
         },
         {
           "path": "assets/blacksmith/blacksmith.glb",
@@ -369,7 +369,7 @@
         },
         {
           "path": "assets/bunker_saferoom/ashfox-lineage.json",
-          "sha256": "eb5b2a00f5d014eebbe7484fffefaff99d7146ac5781eb15a9e2960422ff6e3d"
+          "sha256": "b44a3946d77c8f09ecc752e1d6d4c5c73579c947af52587509496bca78d9a3cf"
         },
         {
           "path": "assets/bunker_saferoom/bunker_saferoom.glb",
@@ -393,7 +393,7 @@
         },
         {
           "path": "assets/dungeon_gate/ashfox-lineage.json",
-          "sha256": "cd2ba30f4411e36d134445383599a78f5f6b6a518b0e7e99723fbb40f25e556c"
+          "sha256": "96b2bbafdfbfc292eb831c62d48be854362a30a36ebd6fcf92e06c54492bbf2d"
         },
         {
           "path": "assets/dungeon_gate/dungeon_gate.glb",
@@ -417,15 +417,15 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_0_0.glb",
-          "sha256": "a81b78d626a3215fd3639108a739082b4b8f2e430a3d740f3520dfca6e1094c0"
+          "sha256": "9d33eb0435aad16cb4d00699179fd3b95a4cb001f65579db72407102f4c052b9"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_0_0.height.bin",
-          "sha256": "478408405d8331046743a6f22ae1ca7b4bb1f6969fb1fcf15e08c1013fb9c178"
+          "sha256": "4fcf0610f112f0944dcb880144e3ed583dab68252d0e9fd9f2a3ac43ff14c214"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_0_0.meta.json",
-          "sha256": "a353369df9d83f87b8983ad251182461038e2c52324d0382b36e7cb513d541db"
+          "sha256": "b463e747b2d07444149edff5286b21dbcfa3394fbd73b19f6de1af0358785cc6"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_0_0.nav.bin",
@@ -433,15 +433,15 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_0_1.glb",
-          "sha256": "6dd50e98f250d711b51e6f79e229be25787844bb6ceeef6af084d350e4018397"
+          "sha256": "43a888ed8e0b5e458fc11b81e5aa40eb67a364de4820740d0abed9efa90047ab"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_0_1.height.bin",
-          "sha256": "e930ba63d016bbef0a71af1c970367ff1385527b0f2d8abc593f79d0607c6431"
+          "sha256": "aba1778a037ff05dd1746673bd2b0a661cb08b3aaf661e8222e472ea447557ce"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_0_1.meta.json",
-          "sha256": "55b3cc650328c9942c3d28271faff6bfcb65b7fff00680de7baea74c36d4081c"
+          "sha256": "8c27c9056fc5105fd7399bb11bbcd4ca255d515c4fe39539d2e95de7b9952556"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_0_1.nav.bin",
@@ -449,15 +449,15 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_0_2.glb",
-          "sha256": "97bb407578b488bf89e15f38eca9455bc6f3c2e5e958a9fc0e3b5d27788fa5a7"
+          "sha256": "39ee1beb1a853c06fe27fb7331216192a89badee0e2741d69b1f54afe4733376"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_0_2.height.bin",
-          "sha256": "77bc6f1a57d05ba2bac1e7961c02867084649b9ac2c660f99709311bdc1365b8"
+          "sha256": "88b41cc949045040fc3b45bc3c3f156b3c12789ba56d3cd7c502bab28f7e02b4"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_0_2.meta.json",
-          "sha256": "47c25b67f6452ae7e8bbe500e1c6032294f74e9cc44ce29c680201930ed812c9"
+          "sha256": "5b426c42f2833de125d65fd7fa1e12e0fdf87b17ccec807eed4af5fb88746c90"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_0_2.nav.bin",
@@ -465,15 +465,15 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_0_3.glb",
-          "sha256": "83c855e4c3e4cbd70b5e341f3b5e1eb5cb5490f7d0670df27dd3b1ca2c1c3a54"
+          "sha256": "e42d90ee626ae78d20bbf89bd989645abd6db178815c84302e4a7f95e478d2e6"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_0_3.height.bin",
-          "sha256": "c76fd0b8b97af7c19b50e3169f525f78e7b610f1cc31f9db5c81f840d03ba11c"
+          "sha256": "1119e365597ea6ceb12f28f1cc6ae02263e2dccb1a738435e77f7c88e5aced47"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_0_3.meta.json",
-          "sha256": "f0e711f1533a386a6ef66a77fc6f94eb99fb4e2b5f0ca51538c0f572321d1ffd"
+          "sha256": "1be2d7f93a1e40f4ac57d7882d3185f268e2c8ad314e3f0afbf46bb0f18d862e"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_0_3.nav.bin",
@@ -481,15 +481,15 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_1_0.glb",
-          "sha256": "d327efdf6831baa126840fa8a8eebbae1663851d960c865ea4e1fb68732a6935"
+          "sha256": "53767aa22a9382f221f86af1b1d8aedb8ad2ccf8327e8330a50b3bed079fa681"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_1_0.height.bin",
-          "sha256": "95dd412b39c623485170aa2adfca26d16a60f761acad89b1de03cad09bc47c89"
+          "sha256": "70e7021e79955b042e9cf7ed9c35f7c7acb646c54c516eb322aed7bc2faa5a80"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_1_0.meta.json",
-          "sha256": "9a806dbdcbf9c5abdde5d2f61a4558b2207181bc1b119e9ad1632b1f7a05f91f"
+          "sha256": "5e7a37276176e83bb04bda9a139150217ff026093f81097cd5a9334aa1145566"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_1_0.nav.bin",
@@ -497,15 +497,15 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_1_1.glb",
-          "sha256": "bb1f284fecc173c15e8d3e6d7102c8b1ae47f462a18703834786a5551231a84a"
+          "sha256": "edf223bd640363e486939e701af7e717cd1b22841d14dfae73dec31645595beb"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_1_1.height.bin",
-          "sha256": "0294715db14fa40ac15a91fb42beeb51c67c485ca84e36d42c1ee5d69dafee99"
+          "sha256": "83bebac5ceed44f6883fa8674ecb4c1314a5225bc66bdffce9c5a4c30e3fb295"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_1_1.meta.json",
-          "sha256": "e4bc82e15b3e4bb217b92ecfff10295a23b2dda5ebb4ec7b94473990366d1a3e"
+          "sha256": "6384176eeab4e57785a9c1075c2909fe09e779a6957d2b571f659487d13e9311"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_1_1.nav.bin",
@@ -513,15 +513,15 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_1_2.glb",
-          "sha256": "0401c95f03c9e6e64a7030bd553ee7f686ba7cebad0b99e0651a7f0a87075bf8"
+          "sha256": "0bb09df50e703db8ac28481982eca3d3db3ebb682af81b16759e17846af25826"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_1_2.height.bin",
-          "sha256": "c32d98675f63594c13d5724e455eda579f88e422aff052aedcba0eeb73dee035"
+          "sha256": "66402393477c61cf8a2fb7a0c60545d93ff5d35ffff66b686efa5517b1daa320"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_1_2.meta.json",
-          "sha256": "0807f186502cd3a100dc23a440999a87502db57dfe68e4a51f1899d82356f3f3"
+          "sha256": "1610ae1614f7b6e32ff945b4aaac0810835f9262704029f4029597cd64c2a40c"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_1_2.nav.bin",
@@ -529,15 +529,15 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_1_3.glb",
-          "sha256": "643426e1a3363333b1fa66d35fc9f20f92818193738e4f2daa04dc4bfc11f567"
+          "sha256": "f0960c84bf921074fc7338dcc0c2cfc3f8fbb41b773175465ec8ded1e6f437de"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_1_3.height.bin",
-          "sha256": "2e318775963916427d67d05db88f31887874358b623f78b2eb9bcfc4832802e5"
+          "sha256": "60f7617b9797cb80760178e0c4c9c67b22bb06d1b4e7da342c2f8f91ed0cfc98"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_1_3.meta.json",
-          "sha256": "6e4095455049a6ac73e84557d5fb01ac60a3bf0a1381efd20d586166e163710e"
+          "sha256": "634071d688f97fb88f12b5c2be6fcfe744e0e73c030b4ca9c65f164e856b3ec5"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_1_3.nav.bin",
@@ -545,63 +545,63 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_0.glb",
-          "sha256": "649bfe2773859970d26b8f485e732fd469008f1b42eac8133bf6025aa0ec313e"
+          "sha256": "94baa39696f134b148c7d982826346c2457852f7162f42b826b544d1c1ff9ce7"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_0.height.bin",
-          "sha256": "a1d6ac723f077332da5b52cba928c99f1f7d4d93993265fbd1c58eee6556af0f"
+          "sha256": "9fb8b0609c6eddea8afd6bbb206836e44f8e909947269a9339338af6634e7e9a"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_0.meta.json",
-          "sha256": "356d087ec841110c549575169613df733ccdb335cc074b80a6d508778a5b1c14"
+          "sha256": "2a06d3e31a2871e3199ec2706c2fd85decf77c4da902321fc2d9469ce82f9436"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_0.nav.bin",
-          "sha256": "53f19905163a32d59bcb6c0915bc9de6d8542a025fbe7dad04cb0a477aab36ad"
+          "sha256": "454cb90036d5c2bac32a98ee0ffa68cc3258b6bce5c01a9417eca5e8caca2c01"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_1.glb",
-          "sha256": "c63b705b941d0103fd41f8c46dfd805faee7128b1da67f96d9c73e706cf92d0c"
+          "sha256": "837a36138773a07a71756238235bf94c38eb099154ce71a3b09bf7ab09af0493"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_1.height.bin",
-          "sha256": "63e53e0f63be5322fd74142915e67180efe080ccffe48d3244c580d1d491c1dc"
+          "sha256": "1fa3468b1a5201e45c3dba05e6d5d0694bc426ff225ef2b47d56141bcaf01e4b"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_1.meta.json",
-          "sha256": "ee83fd1f7c5c720c614541842c53fc33f4ff96eb96195feaae59ea0d77fbc8a3"
+          "sha256": "40c1f17c3d461679408cb10d1eaf5174a28449778d36f5786267ad879899ba21"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_1.nav.bin",
-          "sha256": "fd341cb32e74f575cb6f71fbbc7067336f7fbbf1cb54e7f6938e0ef65aa550e0"
+          "sha256": "4c5a502358c2a7e52aa8407f15c7f6b4f78ae7621412a1c15efeaa65e24ec923"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_2.glb",
-          "sha256": "321d6bdd63d49812167c1fdf83f242fab194f310cccda50ab2e2b1905904052c"
+          "sha256": "5a3c23f5d8538196c9ce4b2f52834c4cb40dab0f1916dd58317f5f257c812774"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_2.height.bin",
-          "sha256": "b23286de5a4c61f6f219303da71024a4edac6fa75e5fa65eaa7be4f9a8441554"
+          "sha256": "12102839b1478d5b3ecab2517d441d8f029ff24269b44ba9e0fa5934386887b4"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_2.meta.json",
-          "sha256": "41c64c652933f35fa8c81bec490541a967fdc8bb58c7ee76e86e29c5ac0ad201"
+          "sha256": "13080435b60a922bfb534dd5e3a0dabe52429b33b711382f920df199c9ff7f10"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_2.nav.bin",
-          "sha256": "4dac887ae8813451bc2ef267ac20efa4e22d2181bb7865a76fe40adc8c1c92e5"
+          "sha256": "576529fed62bdfbc4cec702f21f2be99a435562110a303f2de1508055609e290"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_3.glb",
-          "sha256": "9f849c7d6617af9c1ce53ed39e42fe56ab747ffd97d9630f8b467429a9e9feff"
+          "sha256": "a1a0a739104410c33e23eace459f52a3f86b05f93bab49db6a4ff081f5c1312e"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_3.height.bin",
-          "sha256": "0d60d1f34baa4496c335f744aa77d8f388cdf59d36b9584b390a2e429a8b5738"
+          "sha256": "a7534d692c0e3546c56d8eebff5273bca1fca705627e1c192ac5b0bbd903aea5"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_3.meta.json",
-          "sha256": "d178504539876515c64a8db0df8bb97614cfd6cbeb1a58d90c2b7efc05ecd64f"
+          "sha256": "b09db07aa381d5c73984ffe964cc59181fe367f49d06e6642cd69a0938cbb5bb"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_3.nav.bin",
@@ -609,47 +609,47 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_3_0.glb",
-          "sha256": "f4cdff67099f3c81100c068a78f4fb4a44315f523e8cc42dbdcc7070ec16268a"
+          "sha256": "7ff6bf9ec2f071c0cf6c0b05e0075b3ed638b63af7084769db758c2c39d5021e"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_3_0.height.bin",
-          "sha256": "f480fa5ca2c031aceba3b920f63ffeb8b86c518280df6eef2ab1295fba045bb8"
+          "sha256": "372b5d42f084cc8c78326a3b416e279b5d27d3caf41b353b57d5b26bf6ed7102"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_3_0.meta.json",
-          "sha256": "301fe9cfc173e57c9bc0c4cf0e84df20f8139286d257798efbb6250d6ada3446"
+          "sha256": "d5a8bdbe1be0a3e8332dbc12a49231f6ee2a3fa980ce0ba81d9bfd3c8058aa5a"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_3_0.nav.bin",
-          "sha256": "7566a958d8fc92248a021ad2a4834115abcc0aa6c30d6e30a7ee818d62cba0c2"
+          "sha256": "0ef3ce8d8e1c456896c44a330e78a3bb7999b65b8d1bb9fff3e53359fb83b643"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_3_1.glb",
-          "sha256": "ce054c94134f8aa95170163fc87f5bdddaf0da67c73e612122de8faeed0ad2e9"
+          "sha256": "32f53d669df63cc5cc717ab9a863d02603ab661824d6e72c9c8222ac33ae7cc1"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_3_1.height.bin",
-          "sha256": "e1206c4bb386d04f222f3c0f7fac2332044b95f9aa0b579cb0be0370b2381716"
+          "sha256": "03d2799fc28e1c4f12e453e07aa817925444a612f0554ac33a93bead1f793c1f"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_3_1.meta.json",
-          "sha256": "ef867840162b3492046cd5c062ba8c4887f0d1af0ac3f86ebb9574bfc8055439"
+          "sha256": "e446eb3d8df18a6ae1de9b58af2f62fc617012218567a79d4b5734b0cb7ae803"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_3_1.nav.bin",
-          "sha256": "b8263054147a7f51f070cf39bf1eafe174cc61a9d3de71ea900ddab15b5b88bb"
+          "sha256": "9787dd73ea4c4ab986e558c19f0e12774027d81c15eeed6f7e678108f7a60aab"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_3_2.glb",
-          "sha256": "60bee77ec427dd833631e69a08c0458ef0038b583bc3bc88ea2974133dd5fa72"
+          "sha256": "cc079f1d5c634712e66a716cfd9835bb98802c005e3a9755eb05c5ef339dd5b0"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_3_2.height.bin",
-          "sha256": "e24b9331cebae9c91e65ecb8931708182aa3707468252e4e62fc1fd6e806eb86"
+          "sha256": "5422ddeed8b64ed41844bed8440b89d29ae214424cb3130fed6fd737ab1aae5a"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_3_2.meta.json",
-          "sha256": "f7935b999b65af941ff5217f202e99feed2e48b3f6e75fb7a5efe94624aa1e10"
+          "sha256": "1ca59ed4c45bf25cfaa75a9472fc547794bcb107ec81a047eb0db38a600e5519"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_3_2.nav.bin",
@@ -657,23 +657,23 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_3_3.glb",
-          "sha256": "9294750a8849a29ea9f88feb18684d90651f0a7aaa153cf652e06dece00881a0"
+          "sha256": "ba7ccfe7de7efc57615b4df200085aac1eef5768949a183e38ede6ea6b531668"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_3_3.height.bin",
-          "sha256": "710ea10e3c763a53fbd5a6a100d57d00e4399725e477f7890c91fa4a7063f058"
+          "sha256": "db29a911d7ffb3f955d8eb10ce291354479d68123e404c970739b5b7e2eff40c"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_3_3.meta.json",
-          "sha256": "e5c8298ab8a6d4f33db913adcc196e7b11ca8674f070dcdbed613f718b9312a3"
+          "sha256": "62adef6367a7132241c789910e1e78d9caf40bafba72dd3ce2558fb3a01dac25"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_3_3.nav.bin",
-          "sha256": "455f7eb11c18cf686516cefdff345b5d22ebe84a88bcc5b8d043ae8a64cddb38"
+          "sha256": "183294d84aa13719efb3c732cfbccc3af971c34eeb5599c04293059a7819b0d4"
         },
         {
           "path": "assets/frostspire_basin/frostspire_basin.world.json",
-          "sha256": "b68266a1a46be417e124b87d378ac26bbc7e88b0f646771496985752b8fcc7bf"
+          "sha256": "e7402a40f1a7f5660f44f7ff90b8e733447f16df0d8d4b4622908788caf11365"
         },
         {
           "path": "assets/frostspire_basin/world_canopy.glb",
@@ -681,11 +681,11 @@
         },
         {
           "path": "assets/frostspire_basin/world_horizon.glb",
-          "sha256": "63a70d26d7948ad594b541aa7b44767f99f0676c480d0e7ec12cb3aee85c9497"
+          "sha256": "de1fbb5b6dce718726b65573a3ea6095d921d5f66a04439e051bff0fb4dd5aa8"
         },
         {
           "path": "assets/modern_gallery/ashfox-lineage.json",
-          "sha256": "57fce78c287b89537cea0529b588df157a43385d18d5fe0f2432e2efc26a1b41"
+          "sha256": "cabe4b82eea72780490f9840781da3613617a4ad549ae6956404a4f346a4ad3b"
         },
         {
           "path": "assets/modern_gallery/modern_gallery.glb",
@@ -709,7 +709,7 @@
         },
         {
           "path": "assets/ruined_clinic/ashfox-lineage.json",
-          "sha256": "45f210df9ba581b40e173bad0f4fb43dd77e21fbf3fb32123c363af26eaa1e99"
+          "sha256": "2e401b438404f85b32ded8f3cd98cc17e0c12b49610691923c18c1b2c4248685"
         },
         {
           "path": "assets/ruined_clinic/ruined_clinic.glb",
@@ -733,7 +733,7 @@
         },
         {
           "path": "assets/scifi_airlock/ashfox-lineage.json",
-          "sha256": "6e13869cf58394615a95305e079df681452d86fc02c486ed2aafdeebf6395109"
+          "sha256": "32c61606cc0ef6d5182eb97219337d34ebc113f30852687ce0efc9decdef99eb"
         },
         {
           "path": "assets/scifi_airlock/scifi_airlock.glb",
@@ -757,7 +757,7 @@
         },
         {
           "path": "assets/showcase_pack/resource-pack/ashfox-lineage.json",
-          "sha256": "9cd59b168c3a3f22ca325225419e58135a015d5c45c0efcbbe7c49db0cd38ead"
+          "sha256": "3001bca71e7451fbb6c100cf913257f808c3537b728f09427d7726f7d540ed43"
         },
         {
           "path": "assets/showcase_pack/resource-pack/assets/ashfox/blockstates/block/rune_bricks.json",
@@ -829,11 +829,11 @@
         },
         {
           "path": "assets/showcase_pack/showcase_pack.zip",
-          "sha256": "135464d1bfc3ec03d474c5489c590e14b726fa502740f75fb961688fa7e7ac14"
+          "sha256": "431aaf1baec1ecb1efe359c65c88b9175c2371de67a86fc77782f7c77ff2670e"
         },
         {
           "path": "assets/storybook_cottage/ashfox-lineage.json",
-          "sha256": "0e6b435adf0c146c1b5fd4bc10bfcbf749d15ab897f1dea28fdb50ef74652801"
+          "sha256": "95d7c24354008b02bbf8432dbaaf5fb6f13f64722ac6e958eb8a9235f9e0b4a5"
         },
         {
           "path": "assets/storybook_cottage/storybook_cottage.glb",
@@ -873,7 +873,7 @@
         },
         {
           "path": "assets/survival_outpost/ashfox-lineage.json",
-          "sha256": "675c9c4fd5db2a4d4ac4d0b44a7e2bbb21d210d86b7b8ba01b9f883d113eb0fa"
+          "sha256": "439010a29d89f781f2469be2cdd491cbeb0f0632a39222dbf58ce5e73c66f2cd"
         },
         {
           "path": "assets/survival_outpost/survival_outpost.glb",
@@ -897,7 +897,7 @@
         },
         {
           "path": "assets/tavern/ashfox-lineage.json",
-          "sha256": "6c02dfe1b83fb19d979c7c24ff7e1fbf763efcc6fb37fccccaa86c0cf7c1a669"
+          "sha256": "8b7e35cd6b5c278a99f47ded9d2ed1726127c199e847dde3ab445f35b819b67a"
         },
         {
           "path": "assets/tavern/tavern.glb",
@@ -921,7 +921,7 @@
         },
         {
           "path": "assets/voxel_game/game-assets/assets.json",
-          "sha256": "0fb26c9d5ddf515156400dac93cf2fa1362269372719c3b34e58ede5251d02bf"
+          "sha256": "50850a7042e033abbb3991ff2337936b4cc917793eb940ac3b40d5ec9cdd80bf"
         },
         {
           "path": "assets/voxel_game/game-assets/audio/claw_hit/alternate.wav",
@@ -1001,7 +1001,7 @@
         },
         {
           "path": "assets/voxel_game/game-assets/models/oak_tree/oak_tree.glb",
-          "sha256": "96e5b3a4d508f20ec97362e94243bfc844d9eb39efc32164830be3c16668fde9"
+          "sha256": "96a40424543d23373e1e3f6d2b6432b1af8b598ed54e40b44146dc0fd4fc2768"
         },
         {
           "path": "assets/voxel_game/game-assets/models/red_fox/red_fox.glb",
@@ -1218,6 +1218,10 @@
         {
           "path": "assets/voxel_game/game-assets/textures/1540cf5f4824.png",
           "sha256": "1540cf5f4824c90637bc8acc8899b92e61b088a67cd8c1b21a1c1ed61444d75d"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/15f011c4802a.png",
+          "sha256": "15f011c4802a630c5d7f2f6dcc35f6e62a316663fe21c487421039c943eee2f8"
         },
         {
           "path": "assets/voxel_game/game-assets/textures/1725f9f52203.png",
@@ -1564,10 +1568,6 @@
           "sha256": "80de4d33a7774f09e88fc3a0990b31a0c9bfa14f7b9dc1265c5a81cb60b284f4"
         },
         {
-          "path": "assets/voxel_game/game-assets/textures/82fe92b64edc.png",
-          "sha256": "82fe92b64edc1ccc34dde00315254784519a9ebe37f3d93ffab6cd94a4293b46"
-        },
-        {
           "path": "assets/voxel_game/game-assets/textures/83312e33fb80.png",
           "sha256": "83312e33fb80bd9834bd897786216ebb99466a891c3bb0f828a4fa1a462a9f3d"
         },
@@ -1638,6 +1638,10 @@
         {
           "path": "assets/voxel_game/game-assets/textures/974548f801f8.png",
           "sha256": "974548f801f88c49901946a801fd444f439d2865e300db5b53cb79972d72d9ab"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/979cfe937629.png",
+          "sha256": "979cfe937629415bcb427294ce5549b9b7e81e90305d88f89875d9fd93324d4f"
         },
         {
           "path": "assets/voxel_game/game-assets/textures/97d67ed070e1.png",
@@ -1792,16 +1796,16 @@
           "sha256": "d0a509269210eea36fc4306c10e2943342bb293cb74b31836b1f8e1ec0aa9e0f"
         },
         {
-          "path": "assets/voxel_game/game-assets/textures/d1e937d0f100.png",
-          "sha256": "d1e937d0f100a9a9ac21ab6e6551f0aadb30af62215c40f75de6d53ea070452e"
-        },
-        {
           "path": "assets/voxel_game/game-assets/textures/d32ce5ad0c51.png",
           "sha256": "d32ce5ad0c51cd82e828b1257fc40971adc5c2f12a647fcaf726540b64707bb3"
         },
         {
           "path": "assets/voxel_game/game-assets/textures/d37dd4a00693.png",
           "sha256": "d37dd4a006931f64e51887c0768cc3203bfe0c8f4b4a28e5eea8050d46391894"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/d4fe46ee552a.png",
+          "sha256": "d4fe46ee552acd132caac3e0571e90bceead461f7c87f011439b8726e7e80def"
         },
         {
           "path": "assets/voxel_game/game-assets/textures/d5209557597c.png",
@@ -1822,10 +1826,6 @@
         {
           "path": "assets/voxel_game/game-assets/textures/d991fd86b8f2.png",
           "sha256": "d991fd86b8f2e81912d489aa7c11a43515b637defc65ba8964ea6daa36d78fe7"
-        },
-        {
-          "path": "assets/voxel_game/game-assets/textures/d9e4aa230049.png",
-          "sha256": "d9e4aa230049b931f516c4e663f4238343fa5a800eaaadaf658615eb2626d860"
         },
         {
           "path": "assets/voxel_game/game-assets/textures/dd5f6889748e.png",
@@ -1961,11 +1961,11 @@
         },
         {
           "path": "assets/voxel_game/voxel_game.zip",
-          "sha256": "013bedc056ee5a2a75cd0ae3eb1c8eec377eda295953bea67ddf5399a9a8a11b"
+          "sha256": "9508c54014c264ad9c75bb444a6d58ae81f1a7252f574375de101281432a686a"
         },
         {
           "path": "catalog.json",
-          "sha256": "04132a3204a9cdea681aa32803992f97ed314923b69800324808b323994e75fb"
+          "sha256": "30a22ab9d2f9f72760a9c9696e5ab456e5fbc6b1f59995235323338f17258171"
         }
       ]
     }

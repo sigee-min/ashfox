@@ -6,6 +6,7 @@ import { sampleAtlasTexel, type TerrainAtlasTile } from './worldAtlas';
 import {
   blendFogRgb,
   computeSurfaceLightRgb,
+  computeWorldFogMix,
   computeWorldSunDir,
   fillSkyBackdrop,
   shadeRiserRgb,
@@ -57,7 +58,7 @@ const buildCustomCamera = (
     right: [-fwd[2] / rLen, 0, fwd[0] / rLen],
     sunDir: computeWorldSunDir(product),
     fogRgb: parseHexRgbBytes(atmo.fogColor, true) ?? [180, 195, 210],
-    fogDen: Math.max(0, atmo.fogDensity * 1.65) * Math.min(1, zoom),
+    fogDen: Math.max(0, atmo.fogDensity * 0.85) * Math.min(1, zoom),
     distStart: Math.max(4, camRadius - span * 1.5),
     maxDist: Math.max(span * 1.9, camRadius + span * 1.5),
   };
@@ -139,9 +140,7 @@ const drawColumnBand = (
   dist: number,
 ): void => {
   const atmo = product.source.atmosphere;
-  const mist = atmo.valleyMist;
-  const mistBand = mist && hit.rawH < mist.altitude ? mist.density * 0.42 : 0;
-  const fogT = Math.min(0.95, 1 - Math.exp(-dist * cam.fogDen) + mistBand);
+  const fogT = computeWorldFogMix(product, cam.fogDen, hit.rawH, dist);
   const split = hit.isWater
     ? yBot
     : Math.min(yBot, hit.sy + Math.max(1, Math.round(hit.stepDrop * 1.4)));

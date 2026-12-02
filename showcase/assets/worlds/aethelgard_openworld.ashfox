@@ -106,8 +106,8 @@ world aethelgard_openworld {
   }
 
   cave smuggler_delve {
-    entrance = (22, -16);
-    path = [(30, -24), (36, -34)];
+    entrance = (34, -22);
+    path = [(44, -28), (52, -36)];
     radius = 3.5;
     kind = mine;
   }
@@ -148,17 +148,26 @@ world aethelgard_openworld {
   scatter heartland_oaks {
     asset = oak_tree;
     biome = [temperate_forest, temperate_grass];
-    density = 0.08;
-    min_spacing = 8;
+    density = 0.58;
+    min_spacing = 5.5;
     avoid = [settlements, roads, routes, water, cliffs];
-    cluster { radius = 14; count = 4; spacing = 4.5; }
+    cluster { radius = 16; count = 6; spacing = 3.6; }
+  }
+
+  scatter highland_pines {
+    asset = pine_tree;
+    biome = [temperate_forest, alpine_rock];
+    density = 0.36;
+    min_spacing = 6.5;
+    avoid = [settlements, roads, routes, water, cliffs];
+    cluster { radius = 14; count = 5; spacing = 3.8; }
   }
 
   scatter canyon_boulders {
     asset = sandstone_rock;
     biome = [desert_sand, savanna, alpine_rock];
-    density = 0.06;
-    min_spacing = 9;
+    density = 0.14;
+    min_spacing = 8;
     avoid = [settlements, roads, water];
   }
 }
