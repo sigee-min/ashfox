@@ -1,12 +1,6 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { sampleGridBilinear } from '../../../../compiler/world/noise';
-import {
-  BIOME_TILE_IDX,
-  BIOME_TINT_FLAT,
-  DEFAULT_BIOME_IDX,
-  ROAD_TINT_FLAT,
-  resolveColumnSurface,
-} from './worldSurfaceTable';
+import { BIOME_TILE_IDX, DEFAULT_BIOME_IDX, resolveTerrainOrRoadCell } from './worldSurfaceTable';
 
 export interface ChunkColumnScratch {
   capacity: number;
@@ -49,6 +43,8 @@ export const sampleVoxelColumnHeight = (product: WorldProduct, wx: number, wz: n
 const clampGridCoord = (val: number, maxGrid: number): number =>
   val < 0 ? 0 : val > maxGrid ? maxGrid : val;
 
+const CELL_TINT_SCRATCH = new Float64Array(3);
+
 const writeSingleColumnScratch = (
   hf: WorldProduct['heightfield'],
   scratch: ChunkColumnScratch,
@@ -64,26 +60,28 @@ const writeSingleColumnScratch = (
   const h = isWettedRiver ? Math.min(rawH, Math.round(cellH)) : rawH;
   const rawBiome = hf.biomes[idx]!;
   const biomeIdx = rawBiome < BIOME_TILE_IDX.length ? rawBiome : DEFAULT_BIOME_IDX;
-  const { tileIdx, tintOff, isRoad } = resolveColumnSurface(
+  const { tileIdx, isRoad } = resolveTerrainOrRoadCell(
     biomeIdx,
     hf.roadMask[idx]!,
     hf.roadSurface[idx]!,
+    wx,
+    wz,
+    CELL_TINT_SCRATCH,
   );
-  const tintSrc = isRoad ? ROAD_TINT_FLAT : BIOME_TINT_FLAT;
   const skyVis = hf.skylight[idx]!;
-  const moistTint = 0.92 + hf.moisture[idx]! * 0.1;
+  const moistTint = isRoad ? 1 : 0.92 + hf.moisture[idx]! * 0.1;
   const valleyW = Math.max(0, 1 - Math.min(1, Math.max(0, (skyVis - 0.35) / 0.5)));
   const ridgeW = Math.max(0, Math.min(1, (skyVis - 0.72) / 0.28));
   const skyLight = 0.68 + skyVis * 0.36;
   const r = Math.min(
     1,
-    tintSrc[tintOff]! * moistTint * skyLight * (1 - valleyW * 0.14 + ridgeW * 0.05),
+    CELL_TINT_SCRATCH[0]! * moistTint * skyLight * (1 - valleyW * 0.14 + ridgeW * 0.05),
   );
   const g = Math.min(
     1,
-    tintSrc[tintOff + 1]! * moistTint * skyLight * (1 - valleyW * 0.07 + ridgeW * 0.02),
+    CELL_TINT_SCRATCH[1]! * moistTint * skyLight * (1 - valleyW * 0.07 + ridgeW * 0.02),
   );
-  const b = Math.min(1, tintSrc[tintOff + 2]! * skyLight * (1 + valleyW * 0.06 - ridgeW * 0.03));
+  const b = Math.min(1, CELL_TINT_SCRATCH[2]! * skyLight * (1 + valleyW * 0.06 - ridgeW * 0.03));
   const qr = Math.round(r * 16);
   const qg = Math.round(g * 16);
   const qb = Math.round(b * 16);

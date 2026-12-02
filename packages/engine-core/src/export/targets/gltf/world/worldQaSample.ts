@@ -2,8 +2,7 @@ import { WORLD_BIOME_IDS, type WorldProduct } from '../../../../compiler/world/c
 import { clamp01 } from '../../../../math/scalar';
 import { sampleAtlasTexel, type TerrainAtlasTile } from './worldAtlas';
 import { shadeWaterRgb } from './worldQaLight';
-import { sampleRoadRibbonAt } from './worldRoad';
-import { BIOME_TILES, resolveRoadRibbonTile } from './worldSurfaceTable';
+import { BIOME_TILE_IDX, DEFAULT_BIOME_IDX, resolveTerrainOrRoadCell } from './worldSurfaceTable';
 
 export interface PerspectiveCam {
   readonly camX: number;
@@ -93,43 +92,16 @@ const sampleQaBridgeOrPoi = (
   return null;
 };
 
-const sampleQaRoadRibbon = (
-  product: WorldProduct,
-  wx: number,
-  wz: number,
-  baseH: number,
-): FeatureSample | null => {
-  const roadHit = sampleRoadRibbonAt(product, wx, wz);
-  if (!roadHit) return null;
-  const tile = resolveRoadRibbonTile(roadHit.isTrail ? 'trail' : 'road', roadHit.isCurb);
-  const tex = sampleAtlasTexel(tile, wx * 0.24, wz * 0.24).rgb;
-  const gain = roadHit.isCurb ? 1.05 : 1.15;
-  return {
-    h: Math.max(baseH, roadHit.y),
-    col: [
-      tex[0] * roadHit.rgb[0] * gain,
-      tex[1] * roadHit.rgb[1] * gain,
-      tex[2] * roadHit.rgb[2] * gain,
-    ],
-    tile,
-  };
-};
-
 const sampleCottageOrBridge = (
   product: WorldProduct,
   wx: number,
   wz: number,
   baseH: number,
-  isWater: boolean,
 ): FeatureSample => {
   const house = samplePlacementCottage(product, wx, wz, baseH);
   if (house.col) return house;
   const structure = sampleQaBridgeOrPoi(product, wx, wz, baseH);
   if (structure) return structure;
-  if (!isWater) {
-    const road = sampleQaRoadRibbon(product, wx, wz, baseH);
-    if (road) return road;
-  }
   return { h: baseH, col: null };
 };
 
@@ -166,21 +138,37 @@ const sampleHorizonOcean = (
   };
 };
 
-const resolveRoadColumnTile = (
-  rMask: number,
-  roadSurf: number,
-  wetBank: boolean,
-  biomeTile: TerrainAtlasTile,
-): TerrainAtlasTile => {
-  if (rMask >= 0.9) return 'cobble_road';
-  if (rMask >= 0.38) return roadSurf === 1 ? 'beach_sand' : 'riverbed_pebble';
-  return wetBank ? 'riverbed_pebble' : biomeTile;
-};
+const QA_TINT_SCRATCH = new Float64Array(3);
 
 const resolveLipTile = (topTile: TerrainAtlasTile, wetBank: boolean): TerrainAtlasTile | null => {
   if (wetBank) return 'riverbed_pebble';
   if (topTile === 'snow_top') return 'snow_lip';
   return topTile === 'grass_top' || topTile === 'moss' ? 'grass_lip' : null;
+};
+
+const shadeTerrainCellRgb = (
+  topTile: TerrainAtlasTile,
+  wx: number,
+  wz: number,
+  isRoad: boolean,
+  wetBank: boolean,
+  riverMaskVal: number,
+): readonly [number, number, number] => {
+  const texRgb = sampleAtlasTexel(topTile, wx * 0.14, wz * 0.14).rgb;
+  if (isRoad && !wetBank) {
+    return [
+      texRgb[0] * QA_TINT_SCRATCH[0]!,
+      texRgb[1] * QA_TINT_SCRATCH[1]!,
+      texRgb[2] * QA_TINT_SCRATCH[2]!,
+    ];
+  }
+  if (!wetBank) return texRgb;
+  const wet = clamp01(riverMaskVal * 0.9) * 0.38;
+  return [
+    texRgb[0] * (1 - wet) + 56 * wet,
+    texRgb[1] * (1 - wet) + 64 * wet,
+    texRgb[2] * (1 - wet) + 68 * wet,
+  ];
 };
 
 const resolveRaySurface = (
@@ -193,7 +181,6 @@ const resolveRaySurface = (
   isWater: boolean,
   sunDot: number,
   explicitCol: readonly [number, number, number] | null,
-  tileOverride?: TerrainAtlasTile,
 ): {
   readonly topTile: TerrainAtlasTile;
   readonly lipTile: TerrainAtlasTile | null;
@@ -201,11 +188,19 @@ const resolveRaySurface = (
   readonly isVolcanic: boolean;
 } => {
   const hf = product.heightfield;
-  const biome = WORLD_BIOME_IDS[hf.biomes[idx]!] ?? 'temperate_grass';
-  const wetBank = !isWater && hf.riverMask[idx]! > 0.14;
-  const topTile =
-    tileOverride ??
-    resolveRoadColumnTile(hf.roadMask[idx]!, hf.roadSurface[idx]!, wetBank, BIOME_TILES[biome]);
+  const rawBiome = hf.biomes[idx]!;
+  const biomeIdx = rawBiome < BIOME_TILE_IDX.length ? rawBiome : DEFAULT_BIOME_IDX;
+  const biome = WORLD_BIOME_IDS[biomeIdx] ?? 'temperate_grass';
+  const cell = resolveTerrainOrRoadCell(
+    biomeIdx,
+    hf.roadMask[idx]!,
+    hf.roadSurface[idx]!,
+    wx,
+    wz,
+    QA_TINT_SCRATCH,
+  );
+  const wetBank = !isWater && !cell.isRoad && hf.riverMask[idx]! > 0.14;
+  const topTile: TerrainAtlasTile = wetBank ? 'riverbed_pebble' : cell.tile;
   const lipTile = resolveLipTile(topTile, wetBank);
   const isVolcanic = biome === 'volcanic_basalt';
   if (explicitCol) return { topTile, lipTile, topRgb: explicitCol, isVolcanic };
@@ -220,14 +215,7 @@ const resolveRaySurface = (
     return { topTile, lipTile, topRgb, isVolcanic };
   }
   if (hf.cavePortalMask[idx] === 1) return { topTile, lipTile, topRgb: [24, 24, 30], isVolcanic };
-  const texRgb = sampleAtlasTexel(topTile, wx * 0.14, wz * 0.14).rgb;
-  if (!wetBank) return { topTile, lipTile, topRgb: texRgb, isVolcanic };
-  const wet = clamp01(hf.riverMask[idx]! * 0.9) * 0.38;
-  const topRgb: readonly [number, number, number] = [
-    texRgb[0] * (1 - wet) + 56 * wet,
-    texRgb[1] * (1 - wet) + 64 * wet,
-    texRgb[2] * (1 - wet) + 68 * wet,
-  ];
+  const topRgb = shadeTerrainCellRgb(topTile, wx, wz, cell.isRoad, wetBank, hf.riverMask[idx]!);
   return { topTile, lipTile, topRgb, isVolcanic };
 };
 
@@ -265,25 +253,14 @@ export const sampleTerrainRay = (
   const idx = gz * hf.gridSize + gx;
   const [rawH, waterH] = [hf.heights[idx]!, hf.waterLevel[idx]!];
   const isWater = waterH > -1e5 && waterH >= rawH + 0.05;
-  const feat = sampleCottageOrBridge(product, wx, wz, isWater ? waterH : rawH, isWater);
+  const feat = sampleCottageOrBridge(product, wx, wz, isWater ? waterH : rawH);
   const relY = feat.h - cam.camY;
   const projFwd = dist * fwdHoriz + relY * cam.fwd[1];
   if (projFwd <= 1) return null;
   const projUp = (-dist * fwdHoriz * cam.fwd[1] + relY * fwdHoriz) / (projFwd * 0.85);
   const sy = Math.max(0, Math.min(height - 1, Math.round((0.5 - projUp * 0.5) * height)));
   const sunDot = sampleCellSunDot(hf.normals, idx, cam.sunDir);
-  const surf = resolveRaySurface(
-    product,
-    idx,
-    wx,
-    wz,
-    rawH,
-    waterH,
-    isWater,
-    sunDot,
-    feat.col,
-    feat.tile,
-  );
+  const surf = resolveRaySurface(product, idx, wx, wz, rawH, waterH, isWater, sunDot, feat.col);
   return {
     rawH,
     sy,
