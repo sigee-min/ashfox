@@ -45,6 +45,7 @@ module scout_coat {
         nose_tone = (#261918, #3d2725, #5e3e3a);
       }
       stamp chest_blaze { pixels = "..cc../cccccc/.cccc./..cc.."; c = cream; }
+      stamp paw_toes { pixels = "c..c/c..c"; c = cream; }
       chart pelvis box { fill = coat; roughness = 0.84; grain = soft; pattern gradient { to = coat_deep; axis = y; space = local; soft = 0.25; } }
       chart torso box { fill = coat; roughness = 0.84; grain = soft; pattern gradient { to = coat_deep; axis = y; space = local; soft = 0.25; } }
       chart chest box { fill = coat; roughness = 0.84; grain = soft; pattern ao { strength = 0.4; radius = 0.8u; } face north { stamp chest_blaze { at = (5px, 3px); protect = true; } } }
@@ -60,7 +61,7 @@ module scout_coat {
       chart cheek_tuft flat { coverage = 111000111110111111111111011110001100; fill = cream; roughness = 0.86; grain = soft; }
       chart leg_upper box { fill = coat; roughness = 0.84; grain = soft; pattern gradient { to = sock; axis = y; space = local; soft = 0.25; } }
       chart leg_lower box { fill = sock; roughness = 0.84; grain = soft; pattern gradient { to = paw; axis = y; space = local; soft = 0.2; } }
-      chart leg_paw box { fill = paw; roughness = 0.86; grain = none; pattern border { paint = cream; width = 1px; edges = top; } }
+      chart leg_paw box { fill = paw; roughness = 0.86; grain = soft; pattern gradient { to = sock; axis = y; space = local; soft = 0.2; } face north { stamp paw_toes { at = (0px, 2px); protect = true; } } }
       chart thigh box { fill = coat; roughness = 0.84; grain = soft; pattern gradient { to = coat_deep; axis = y; space = local; soft = 0.25; } }
       chart shin box { fill = coat_deep; roughness = 0.84; grain = soft; pattern gradient { to = sock; axis = y; space = local; soft = 0.2; } }
       chart hock box { fill = sock; roughness = 0.84; grain = soft; }

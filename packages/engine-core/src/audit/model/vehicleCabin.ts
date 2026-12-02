@@ -3,12 +3,8 @@ import { add3, mul3 } from '../../math/vec3';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
-import {
-  boneIsOrDescendsFrom,
-  closestPointOnObb,
-  pointDistanceToObb,
-  pointInsideObb,
-} from './anatomy';
+import { pointInsideObb } from './anatomy';
+import { boneIsOrDescendsFrom, closestPointOnObb, pointDistanceToObb } from './exprAudit';
 import {
   round2,
   type AuditGateId,

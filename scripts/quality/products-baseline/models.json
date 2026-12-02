@@ -7,7 +7,7 @@
     {
       "input": "showcase/.ashfoxworkspace",
       "ok": true,
-      "sourceHash": "sha256:eea74e57fde0bd1278aea2f7747fa49e2b968c6bd758c5712488403d2ddb403f",
+      "sourceHash": "sha256:c0468be89bb60d05e1e498648c255be6fe88547e425ee3ae46739a39b1aebf87",
       "products": [
         {
           "entry": "models/abyssal_colossus",
@@ -27,7 +27,7 @@
         {
           "entry": "models/brown_bear",
           "kind": "model",
-          "sha256": "42851474532321913a34014c28afc2e8ed2f1cb29157d44035a3753e68719b96"
+          "sha256": "a9b5cae2ef313e6f6e75644ea9d8ea85a511e54a588c283e6adbc61f3c1fc11a"
         },
         {
           "entry": "models/chibi_ranger",
@@ -57,7 +57,7 @@
         {
           "entry": "models/fox_scout",
           "kind": "model",
-          "sha256": "0fb1be02efe8256b706877fa9522ab5e6a2bf98d104bb6f12196666a6b84fd2f"
+          "sha256": "d6281fb0f8b6625c15a3ffd66fa49ae0185f4da19ca1d687606fcd985b8db672"
         },
         {
           "entry": "models/gelatin_slime",
@@ -137,7 +137,7 @@
         {
           "entry": "models/red_fox",
           "kind": "model",
-          "sha256": "d6f279e0b6be82a03c3c081faf3ce4f2519bbbd44832f62f26cc5aed3a3154b8"
+          "sha256": "89721d1382c7782f0bbdfa6c1e8bf6b931e01283b910e54998b23dc9014d5d3c"
         },
         {
           "entry": "models/rune_bricks",
@@ -167,7 +167,7 @@
         {
           "entry": "models/tabby_cat",
           "kind": "model",
-          "sha256": "d1df73bf6f19d7bd83ac360b631f3912b684051fa8db97ea7acd2f6db3445213"
+          "sha256": "b3394e3f0d60623e71c442af8757a349ab40344cfc81f1bd5f5166fd30da0b6a"
         },
         {
           "entry": "models/tactical_arms",
@@ -182,7 +182,7 @@
         {
           "entry": "models/timber_wolf",
           "kind": "model",
-          "sha256": "7cf7f9f64ebca6adb2e8f26603f6288d981487c6dbea9ead8cbf0472fcf2fdd3"
+          "sha256": "c43877bde2b7424a84dd0a4cf1969c234f13677d161afb461f01a824aa99c2f4"
         },
         {
           "entry": "models/town_signpost",
@@ -202,7 +202,7 @@
         {
           "entry": "models/war_horse",
           "kind": "model",
-          "sha256": "6c4092415572870d00fdc6139fbde414eed72934b6901b8a8f2e007081d4b61c"
+          "sha256": "64305f24256ca9cb3afc31c87a5fcc2b02898ea3764bd19eed78124add1f7f66"
         },
         {
           "entry": "models/zombie_walker",
@@ -221,7 +221,7 @@
         },
         {
           "path": "assets/abyssal_colossus/ashfox-lineage.json",
-          "sha256": "ec382a8ecaae1596011ca0ac6a465fbf30f676b976b0e58e30dc61e8f2866a75"
+          "sha256": "88861f968a856aae079f584d9a5668d29dfd0073323c002cda1d3a4bf0cc32ec"
         },
         {
           "path": "assets/adventurer_ranger/adventurer_ranger.glb",
@@ -233,11 +233,11 @@
         },
         {
           "path": "assets/adventurer_ranger/ashfox-lineage.json",
-          "sha256": "212485b24f0118008a871cd6ceadfe465321387cbd18bbe8a45deb2d15e7bf6a"
+          "sha256": "171a6e855b7d51ff7197f80dd0f84117fe4381f353c53c91da46b690382476bf"
         },
         {
           "path": "assets/berry_thicket/ashfox-lineage.json",
-          "sha256": "b14b2d2c2cf2f26c3cc5aca3768851283fdb000774a0f33e0c4e0a9ded036b19"
+          "sha256": "9c9e979573d6f5e54af6413705a4327d96c6695ddd3250482fb27cfee76751c0"
         },
         {
           "path": "assets/berry_thicket/berry_thicket.glb",
@@ -249,19 +249,19 @@
         },
         {
           "path": "assets/brown_bear/ashfox-lineage.json",
-          "sha256": "a0e8b9e2981b28158608686c4996657d3af4c3e04fd0b8221c2889c2ded46143"
+          "sha256": "0285ed3c394e0ded5afa7db3c49b7d7d9efff008e03c50498112e54859b0ae26"
         },
         {
           "path": "assets/brown_bear/brown_bear.glb",
-          "sha256": "429363c689351d10903dc92819074b5fb433b70fefbb96ef974c3ef4ad301d93"
+          "sha256": "cf2154c372e2b9c6af81bbddb877f46107c3a22d7c4bb1d6cc4b1ff8032bb1f2"
         },
         {
           "path": "assets/brown_bear/brown_bear.hooks.json",
-          "sha256": "5fe3e8caab997c5130ef0e0229d5e6d8b6934ac017dab5d4ec39c0a3ac67813f"
+          "sha256": "9583fab4e855a5f14d6cc2b8d7cb846d131c04ceb0d99e011e02e4d8e9832e61"
         },
         {
           "path": "assets/chibi_ranger/ashfox-lineage.json",
-          "sha256": "3323376527917876b19721d7336b8e4e6f270cb7e4c5c2c5b7959481851fe0f8"
+          "sha256": "0304e9dfcd7387139948bff2d043464f54543df7020b0175e97d0648ad20aa0a"
         },
         {
           "path": "assets/chibi_ranger/chibi_ranger.glb",
@@ -273,7 +273,7 @@
         },
         {
           "path": "assets/combat_mech/ashfox-lineage.json",
-          "sha256": "d6b297e692033b618ed34458d6617f780ed7c8697f96165c6315f19bffc45fba"
+          "sha256": "0f638dfe5f5291a5021e78760642374787f6d60c1a7e707a9880d6ff7a4fc947"
         },
         {
           "path": "assets/combat_mech/combat_mech.glb",
@@ -285,7 +285,7 @@
         },
         {
           "path": "assets/concrete_barrier/ashfox-lineage.json",
-          "sha256": "25f0b37d080fcb9f6c36abe6d89db7d9e705c7f9d5ffb92db1e952d3b6ba7774"
+          "sha256": "2b692d986431618780b86789fee2d4f1840bce89c29ac11cb9f51a34ede8ace3"
         },
         {
           "path": "assets/concrete_barrier/concrete_barrier.glb",
@@ -297,7 +297,7 @@
         },
         {
           "path": "assets/coop_medic/ashfox-lineage.json",
-          "sha256": "ce192b0482ad3b0ae486b76282ecdbd421824a6a531516db071dc7ca27b0c0d9"
+          "sha256": "8ba23659b4bd478c3848ba7013ee2d37c2b7896dc300585839ccc6262c198c6b"
         },
         {
           "path": "assets/coop_medic/coop_medic.glb",
@@ -309,7 +309,7 @@
         },
         {
           "path": "assets/field_medkit/ashfox-lineage.json",
-          "sha256": "60e2267b110285340dc4004e6f032934fc03a7766cb7518c851892f8810cc272"
+          "sha256": "18095ad2d97e76f21465114bc4e7359204623138085ef36404a2e62e77dd08df"
         },
         {
           "path": "assets/field_medkit/field_medkit.glb",
@@ -321,19 +321,19 @@
         },
         {
           "path": "assets/fox_scout/ashfox-lineage.json",
-          "sha256": "a4835151e2291de4956a7ac6c38852f7b2c1df7e6e2a1428e330e082955f785e"
+          "sha256": "181450a504e9f8f641fa8eb382bf4b2c58259d8898e5b6ab2511fa2be080b4d0"
         },
         {
           "path": "assets/fox_scout/fox_scout.glb",
-          "sha256": "a63a149228eea5699f9557e5d8de412d50795edbfb748c1b83201c749373013d"
+          "sha256": "32437f7a739e0ea517a28bc16a49e84fc86d08456c883532072eefd1115ce0b7"
         },
         {
           "path": "assets/fox_scout/fox_scout.hooks.json",
-          "sha256": "d5c1094cf60fc175473e10176323aa57e46c7da4c6223a3b8c75d9eac34da268"
+          "sha256": "808b7faf38c1ff5b6ca763cbf755cf990d7b40139a6a028c341950b5179f8ede"
         },
         {
           "path": "assets/gelatin_slime/ashfox-lineage.json",
-          "sha256": "dda8dc75a98d2cfad0c84492c6d6615b5ac2c9257ac368dc50bc5575357e9343"
+          "sha256": "b7e69db9b389b3d975f2724066ed11b0b7450f328de8b7ee3de2d118d36f5618"
         },
         {
           "path": "assets/gelatin_slime/gelatin_slime.glb",
@@ -345,7 +345,7 @@
         },
         {
           "path": "assets/goblin_frost/ashfox-lineage.json",
-          "sha256": "f75b014498e0dc9eabf59b9ec3a3ecdfea6b1cef37316008084c1da3219a6e9a"
+          "sha256": "91760c46f3f26afe0d8b47552f90892218985759a444e3f28ebaf4612fef8d89"
         },
         {
           "path": "assets/goblin_frost/goblin_frost.glb",
@@ -357,7 +357,7 @@
         },
         {
           "path": "assets/goblin_pyromancer/ashfox-lineage.json",
-          "sha256": "48fbf5fc64ce88b5ed00e432820432053858ac12a22f747bf57dc3903dee4686"
+          "sha256": "b729f35e178e3b095adb6d527255ca8b1fe3dbc7833534bb0fcea310953e1ce1"
         },
         {
           "path": "assets/goblin_pyromancer/goblin_pyromancer.glb",
@@ -369,7 +369,7 @@
         },
         {
           "path": "assets/goblin_raider/ashfox-lineage.json",
-          "sha256": "c65e8d093fa44bd9cc003a1e47fbb22a7cbf48fb66386430f3c016f61a3f158c"
+          "sha256": "d943740044c73faea3c58d7afc5c60231df464ef318d59673a3f52272f17962b"
         },
         {
           "path": "assets/goblin_raider/goblin_raider.glb",
@@ -381,7 +381,7 @@
         },
         {
           "path": "assets/goblin_sapper/ashfox-lineage.json",
-          "sha256": "4329fa2af0accce0ef6d45478529c4bd49b87b08637cca2f6c8d2e40612f92b8"
+          "sha256": "a4fb5947b89cecfeeca41ff858bdecc49e1a32c382057781e99432d08406513d"
         },
         {
           "path": "assets/goblin_sapper/goblin_sapper.glb",
@@ -393,7 +393,7 @@
         },
         {
           "path": "assets/griffin_boss/ashfox-lineage.json",
-          "sha256": "d43c67369ce795caf458aef8b679e19dfe5f93ee781a834a433292de9806d63b"
+          "sha256": "e999cf5ac6beac2dc66417e5e3902b1e28204c817722c18f9f74af46cb1677db"
         },
         {
           "path": "assets/griffin_boss/griffin_boss.glb",
@@ -405,7 +405,7 @@
         },
         {
           "path": "assets/hazard_cache/ashfox-lineage.json",
-          "sha256": "60dfea0c535a9822ad7924a2d9e77d8facc359f39fad6c725facef7342f97ee7"
+          "sha256": "ccc354571fe8ed18c178beee43ead01218ce90b65d9335feee9031bcababb970"
         },
         {
           "path": "assets/hazard_cache/hazard_cache.glb",
@@ -417,7 +417,7 @@
         },
         {
           "path": "assets/iron_brute/ashfox-lineage.json",
-          "sha256": "95d01c15f9da0d3b91bba92b811addeab48285c12400330e22de96b25f411adc"
+          "sha256": "b013c41176f1ed89b78be0971f23358bb65ad0d9d8d8f56a27a966b7a9291199"
         },
         {
           "path": "assets/iron_brute/iron_brute.glb",
@@ -429,7 +429,7 @@
         },
         {
           "path": "assets/iron_helm/ashfox-lineage.json",
-          "sha256": "9abc11ba4601c6fb7caf3863094e7054b4100a4870ed7ab9823ab70d6156f28d"
+          "sha256": "9bd348da3ff34ef89849cad99660e45023e14182843e4d94ad19d247e675731e"
         },
         {
           "path": "assets/iron_helm/iron_helm.glb",
@@ -441,7 +441,7 @@
         },
         {
           "path": "assets/knight_paladin/ashfox-lineage.json",
-          "sha256": "80878a5fdb034c326023563125af419e1cf16c69cafa5bb02db1f2ef1c8f18a5"
+          "sha256": "d26a7b890cec8ff9723ef4a934991cb87827f9be057d51d04e510bb801a62036"
         },
         {
           "path": "assets/knight_paladin/knight_paladin.glb",
@@ -453,7 +453,7 @@
         },
         {
           "path": "assets/knight_sword/ashfox-lineage.json",
-          "sha256": "0ae316979c36ac1dba653cad8d369dd772a7420a87b86d4a230b4f28bc848dc0"
+          "sha256": "5f052ae91c539d06b8d090738fe6d8c2358c48eb481421d0ed7d261e97660836"
         },
         {
           "path": "assets/knight_sword/knight_sword.glb",
@@ -465,7 +465,7 @@
         },
         {
           "path": "assets/oak_tree/ashfox-lineage.json",
-          "sha256": "12da2336cace52e39ccb205315d5034b9377420d0bf2c94cb23418d030b2c43b"
+          "sha256": "a15ebb063be615a51984f10f1f89182a6ade17021a8c6073c137f7fd1d8178aa"
         },
         {
           "path": "assets/oak_tree/oak_tree.glb",
@@ -477,7 +477,7 @@
         },
         {
           "path": "assets/ore_outcrop/ashfox-lineage.json",
-          "sha256": "189142b4886facaebd88010459069b93eb4c521a05da57bda9f8a400381682c7"
+          "sha256": "7885b9c7af5990c6b080b2b4b9f1ef2bf29372d98ef8a8e31fc9cf297633c2db"
         },
         {
           "path": "assets/ore_outcrop/ore_outcrop.glb",
@@ -489,7 +489,7 @@
         },
         {
           "path": "assets/pastel_lantern/ashfox-lineage.json",
-          "sha256": "5d2895cd45d1d0476a3e78fe98350884a68202674f97c1da7181b9d06b1c7911"
+          "sha256": "b818607334cae52410eb54fb861e18f94c6cae3847f63fa50d516931dcacdb66"
         },
         {
           "path": "assets/pastel_lantern/pastel_lantern.glb",
@@ -501,7 +501,7 @@
         },
         {
           "path": "assets/pickup_truck/ashfox-lineage.json",
-          "sha256": "7996e8aaf2bf26792abad8b3284d91fbd2e7538f707b387f22bffa9c62801b8d"
+          "sha256": "dddbc5a0f5dfa6ebad3ac11cc0992472a4846b7e958eef66dba4fc6641c31fdd"
         },
         {
           "path": "assets/pickup_truck/pickup_truck.glb",
@@ -513,19 +513,19 @@
         },
         {
           "path": "assets/red_fox/ashfox-lineage.json",
-          "sha256": "324e3ef08c4e6047563ae7ae52ce3b5c912ee9a032f23e07559183452419f285"
+          "sha256": "5c704a4099ccd95ebb75141b84aa3c8ef7a9a4fa2b7fd796cb4f5efa6a97108d"
         },
         {
           "path": "assets/red_fox/red_fox.glb",
-          "sha256": "9acce20b205407651cab08f96f87861b380472e96be987b58e8daee8409635a0"
+          "sha256": "5321fa97d5c3afde4b753a546792b2740389cfd0cfe66695b65cf0f56f45975a"
         },
         {
           "path": "assets/red_fox/red_fox.hooks.json",
-          "sha256": "b7cdd33011a9f9e03bfc88a794e854bc1395d4cf96551aaed4ad19ef51791bb7"
+          "sha256": "bb3cce5314603c8f34e0b1f3e4ef990d766a542893303a7bcaa294d47e0878c8"
         },
         {
           "path": "assets/rune_bricks/ashfox-lineage.json",
-          "sha256": "690f669b33b2ad2c3ec285c72b909f1ed3b5e8c37703ab6eca2a5803f0637292"
+          "sha256": "24b30606b253e145215ba5bb7457c85f40fde783e16f05166459b9e32709118b"
         },
         {
           "path": "assets/rune_bricks/rune_bricks.glb",
@@ -537,7 +537,7 @@
         },
         {
           "path": "assets/rune_bricks_java_block/ashfox-lineage.json",
-          "sha256": "3231fc73c8ad2d8e7af866f9306bd23a2ddd5601db07b3789f69152f9b8278e4"
+          "sha256": "e8dfd6c0c7d4db0f10bc786c3b79d17cfee458662966d5fa91267f6deb95d8b5"
         },
         {
           "path": "assets/rune_bricks_java_block/assets/ashfox/blockstates/block/rune_bricks.json",
@@ -561,7 +561,7 @@
         },
         {
           "path": "assets/scifi_drone/ashfox-lineage.json",
-          "sha256": "919c69b3a23d174d70b5817520255014a420c16d55abf7f21befb47c5bf69562"
+          "sha256": "8a7fc568d943475462796ff1251694bb2799a2b798b3ddfef44f23e1b5c1aa53"
         },
         {
           "path": "assets/scifi_drone/scifi_drone.glb",
@@ -573,7 +573,7 @@
         },
         {
           "path": "assets/sentry_turret/ashfox-lineage.json",
-          "sha256": "d7987898fc878ebfef530cc573e18ade294204d53ed1a9e8521dc9a13f00f775"
+          "sha256": "d031b4c2080429a591f1a1bf90633e34db81fcbb427f68a7078bf717f004c61d"
         },
         {
           "path": "assets/sentry_turret/sentry_turret.glb",
@@ -585,7 +585,7 @@
         },
         {
           "path": "assets/sky_harpy/ashfox-lineage.json",
-          "sha256": "3772747b438f1d8f7794ff8c65777dc63a938fc1ac4230a12038026a9dd5d7e4"
+          "sha256": "0f9cbe430ca50c67c94dc0c7c9686b75dfc00c77bcf284158d48da5896220535"
         },
         {
           "path": "assets/sky_harpy/sky_harpy.glb",
@@ -597,7 +597,7 @@
         },
         {
           "path": "assets/spore_shroom/ashfox-lineage.json",
-          "sha256": "82fc8b234e9bfc90b52bee91ec12de53659cbd6a820e47d664a89f228e0f97f4"
+          "sha256": "2009cd9445b517ac342e8f35bc75d5a06a894907514a41b36074a85f78430d72"
         },
         {
           "path": "assets/spore_shroom/spore_shroom.glb",
@@ -609,19 +609,19 @@
         },
         {
           "path": "assets/tabby_cat/ashfox-lineage.json",
-          "sha256": "4e1044876de74145eb2d926e02a8eed55a0b53ee9f6da58ff8f7dc300eeb4085"
+          "sha256": "86f2d6f292c319d3fcb9ab073a9ca4b7758efb0bdea48209c279e48bb7ab7dbf"
         },
         {
           "path": "assets/tabby_cat/tabby_cat.glb",
-          "sha256": "e6d585a7232df5cd4e45beb3895fca0ea7b1b383fe7de03670e5358395dcdd5a"
+          "sha256": "7496179efa7019b288fb36948287ab7f4f30d4265bbfba3d4fde07dce68acede"
         },
         {
           "path": "assets/tabby_cat/tabby_cat.hooks.json",
-          "sha256": "d9292f800da1d374ba0b30adcbe2615a9c1d2c54fd68be516cd68e032029837c"
+          "sha256": "ea3a843e8022c37a21af42284da486035206feef3a9a7c772c7b6e31fc8d2496"
         },
         {
           "path": "assets/tactical_arms/ashfox-lineage.json",
-          "sha256": "d8c1512e63c87a69cedafa9cf91908e3850e3d1b964ad6dfdd7c014ed64619e6"
+          "sha256": "1229afd75c21d9c2f691ae8f14386a9cb841195fa9fa6e538598845d58e74955"
         },
         {
           "path": "assets/tactical_arms/tactical_arms.glb",
@@ -633,7 +633,7 @@
         },
         {
           "path": "assets/tendril_stalker/ashfox-lineage.json",
-          "sha256": "631ffa250f98bbecdbc264a3981c88c9c558786d2e840e9a4bdbb3f568c07455"
+          "sha256": "804cb37dd2ec31b85ea31b81eabf2c6d06ee18b770fd42c302e12ae4ddcf9255"
         },
         {
           "path": "assets/tendril_stalker/tendril_stalker.glb",
@@ -645,19 +645,19 @@
         },
         {
           "path": "assets/timber_wolf/ashfox-lineage.json",
-          "sha256": "5412e8dcaef4e2cc8ef0ecbfa1397dcd27d169c8daa5c0a885e53bfeb0b8bec8"
+          "sha256": "ebe6f2e6d6c2f72de7b54f3c3be6bfccd1180d44633791b5d57d9441d789d98e"
         },
         {
           "path": "assets/timber_wolf/timber_wolf.glb",
-          "sha256": "c6a2dd28a84b1e73bb4cd01a6023659798c398ec99dace8ed7b8bbd8e8cc9c67"
+          "sha256": "b17ad3731cb337587901276997d3a6bdfd9ab9151fee4cd8d7dbc6410d6dba2d"
         },
         {
           "path": "assets/timber_wolf/timber_wolf.hooks.json",
-          "sha256": "1cebd49a19a12f31d349ad61d71d999e56f7d48593ebd75ec0d83baf1c75f190"
+          "sha256": "bf5667cc23848c56db9e36f0f48002018336640fdd98b10c46483add22f00935"
         },
         {
           "path": "assets/town_signpost/ashfox-lineage.json",
-          "sha256": "d86632879fd21f6620d83f172897b33b46840588278e41564ca4c0a9b4dbee40"
+          "sha256": "b7aa71aa8385e8524cc4d9de3704c838288ad11b256782e2d273a326e0e6162e"
         },
         {
           "path": "assets/town_signpost/town_signpost.glb",
@@ -669,7 +669,7 @@
         },
         {
           "path": "assets/treasure_chest/ashfox-lineage.json",
-          "sha256": "e50166a86e0ce399a3400a611566f8a0304f145ac721efc0e159da2981362a55"
+          "sha256": "96a6d9bdcc45206c99dbcdafbf5de44df49625277c88f4bdbf63f5c328c3e38e"
         },
         {
           "path": "assets/treasure_chest/treasure_chest.glb",
@@ -681,7 +681,7 @@
         },
         {
           "path": "assets/wall_lantern/ashfox-lineage.json",
-          "sha256": "9c1c28610f601791410fdfa07146212615c804cf28732c7e9d21f4f9f7981f65"
+          "sha256": "4ad1e4204936c788888461f6d1b690dc5edd66514ec9372b8b62105e604fe506"
         },
         {
           "path": "assets/wall_lantern/wall_lantern.glb",
@@ -693,19 +693,19 @@
         },
         {
           "path": "assets/war_horse/ashfox-lineage.json",
-          "sha256": "64b696f4e990d7a4ef18e3aecf7f822de7d63ad735541897617ed048eed6e7e6"
+          "sha256": "3aa6f3c491a2e7fc7ac3bc2f6605dd2223f8a4e511acc0af0ebea2fcdcbd018e"
         },
         {
           "path": "assets/war_horse/war_horse.glb",
-          "sha256": "77513689b89d267323e3c7fcda7a40e4c45cc0260140741522241d7727b5cdfa"
+          "sha256": "64e53ab2d167b784c966176a265762a944f1ccb9f1f9ea81b6c1eb10f4ffed82"
         },
         {
           "path": "assets/war_horse/war_horse.hooks.json",
-          "sha256": "1c0c941bf4298f6196ae9d991c98cd08b70709e7380ed669ec4071c52e549607"
+          "sha256": "06a1dcab351fd00a0abaec09732118c8e3b5e74eb0b49112646709edab7d8321"
         },
         {
           "path": "assets/zombie_walker/ashfox-lineage.json",
-          "sha256": "55ffa4952761bbe606d903a465b5e6ed6eb1a9512958492fbd11673959646ed3"
+          "sha256": "00d2f2e016a4324eb02f6ad39c740afc3c1654f61a45872647722ad5f86fb56f"
         },
         {
           "path": "assets/zombie_walker/zombie_walker.bat.bin",

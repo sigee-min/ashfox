@@ -17,6 +17,7 @@ export type AuditGateId =
   | 'no_disconnected_floating_parts'
   | 'no_buried_hidden_cubes'
   | 'no_overhanging_expression_slots'
+  | 'no_occluded_expression_slots'
   | 'handheld_grip_alignment'
   | 'two_handed_firearm_grip'
   | 'fps_rig_choreography'

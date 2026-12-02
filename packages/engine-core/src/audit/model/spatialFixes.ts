@@ -1,4 +1,4 @@
-import { closestPointOnObb, pointDistanceToObb } from './anatomy';
+import { closestPointOnObb, pointDistanceToObb } from './exprAudit';
 import { round2, type AuditSuggestedFix } from '../contract';
 import type { AuditObb, AuditSceneGeometry } from './geometry';
 import { inverseObbOriginDelta, type PosedTransform } from './poseObb';

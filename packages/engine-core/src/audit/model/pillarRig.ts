@@ -13,7 +13,7 @@ import {
   type AuditSubmetric,
 } from '../contract';
 import type { AuditSceneGeometry } from './geometry';
-import type { TelemetrySummary } from './hardGates';
+import type { TelemetrySummary } from './telemetrySum';
 import type { AuditRasterStats } from '../raster/rasterStats';
 
 const materialCraftRatio = (telemetry: TelemetrySummary, available: boolean): number => {
