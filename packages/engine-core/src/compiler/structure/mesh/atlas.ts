@@ -1,6 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
-import { nextPow2 } from '../../../math/scalar';
+import { packUniformGridAtlas } from '../../../textures/atlas/pack';
 import type {
   TextureAsset,
   TextureCanvasDetail,
@@ -142,7 +142,6 @@ const buildPackedLayerAtlas = (
   rects: Map<string, AtlasSubRect>,
 ): TextureAsset => {
   const tilePx = density === 2 ? 32 : 16;
-  const slotPx = tilePx + 2;
   const sorted = [...new Set(tileIds)].sort(compareText);
   const cacheKey = `${layer}|${density}|${seed}|${sorted.join(',')}`;
   const cached = PACKED_ATLAS_CACHE.get(cacheKey);
@@ -150,19 +149,18 @@ const buildPackedLayerAtlas = (
     for (const [k, v] of cached.rects) rects.set(k, v);
     return cloneTex(cached.asset);
   }
-  const cols = Math.max(1, Math.ceil(Math.sqrt(sorted.length)));
-  const rows = Math.max(1, Math.ceil(sorted.length / cols));
-  const width = nextPow2(cols * slotPx, tilePx);
-  const height = nextPow2(rows * slotPx, tilePx);
+  const layout = packUniformGridAtlas(
+    sorted.map((id) => ({ id, width: tilePx, height: tilePx })),
+    { gutterPx: 2, borderMarginPx: 1, minDim: tilePx },
+  );
+  const { width, height } = layout;
   const textureId = structureAtlasTextureId(layer);
   const details: TextureCanvasDetail[] = [];
   const layerRects: [string, AtlasSubRect][] = [];
   const pbrRegions: PackedTilePbrRegion[] = [];
   let seq = 0;
-  for (let i = 0; i < sorted.length; i += 1) {
-    const tileId = sorted[i]!;
-    const px0 = (i % cols) * slotPx + 1;
-    const py0 = Math.floor(i / cols) * slotPx + 1;
+  for (const tileId of sorted) {
+    const { x: px0, y: py0 } = layout.placements.get(tileId)!;
     const rectKey = tileLayerKey(layer, tileId);
     const subRect: AtlasSubRect = {
       textureId,

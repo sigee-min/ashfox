@@ -1,6 +1,7 @@
+import { clamp01, smoothstep } from '../../math/scalar';
 import type { WorldSourceUnit } from '../../project/world/contract';
 import { generatePhysicalFields } from './fields';
-import { clamp01, fbm2d, gridWorldCoord, smoothstep } from './noise';
+import { fbm2d, gridWorldCoord } from './noise';
 import {
   CONTINENTALNESS_SPLINE,
   EROSION_SPLINE,

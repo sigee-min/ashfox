@@ -1,10 +1,11 @@
+import { clamp01, smoothstep } from '../../math/scalar';
 import {
   WORLD_CLIMATES,
   type WorldClimate,
   type WorldLandform,
   type WorldRegionSpec,
 } from '../../project/world/contract';
-import { clamp01, createRng, fbm2d, hash2d, smax, smoothstep } from './noise';
+import { createRng, fbm2d, hash2d, smax } from './noise';
 
 export const ARCHIPELAGO_ISLANDS = 7;
 

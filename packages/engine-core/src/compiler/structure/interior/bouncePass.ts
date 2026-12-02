@@ -1,6 +1,7 @@
-import { clamp01 } from '@ashfox/internal-contracts';
+import { clamp01 } from '../../../math/scalar';
 import type { Vec3 } from '../../../model/identity';
 import type { IntVec3 } from '../../../project/structure/contract';
+import { parseHexRgb } from '../../../textures/color';
 import {
   type InteriorOpeningSpan,
   type InteriorRadiosityConfig,
@@ -34,17 +35,6 @@ export const mk3 = (v: number): RgbTriplet => [
 ];
 
 export const clAxis = (v: number, lim: number): number => (v < 0 ? 0 : v >= lim ? lim - 1 : v);
-
-/** Parses #RRGGBB or #RRGGBBAA into normalized [0..1] RGB. */
-export const parseHexRgb = (hex: string | undefined): Vec3 | null => {
-  if (!hex || !hex.startsWith('#')) return null;
-  const raw = hex.slice(1);
-  if (raw.length !== 6 && raw.length !== 8) return null;
-  const r = Number.parseInt(raw.slice(0, 2), 16);
-  const g = Number.parseInt(raw.slice(2, 4), 16);
-  const b = Number.parseInt(raw.slice(4, 6), 16);
-  return Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b) ? null : [r / 255, g / 255, b / 255];
-};
 
 export const createBuffers = (room: InteriorRoomInput) => {
   const w = Math.max(1, room.bounds_to[0] - room.bounds_from[0] + 1);

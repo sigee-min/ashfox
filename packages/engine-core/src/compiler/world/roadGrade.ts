@@ -1,5 +1,6 @@
+import { clamp01, smoothstep } from '../../math/scalar';
 import type { WorldRouteKind } from '../../project/world/contract';
-import { clamp01, gridWorldCoord, smoothstep } from './noise';
+import { gridWorldCoord } from './noise';
 
 export type RoadProfileKind = 'road' | 'trail';
 

@@ -1,3 +1,4 @@
+import { clamp01 } from '../../math/scalar';
 import type {
   WorldScatterAvoid,
   WorldScatterSpec,
@@ -10,7 +11,7 @@ import {
   type WorldCompiledSettlement,
   type WorldScatterInstance,
 } from './contract';
-import { clamp01, createRng, sampleVoxelColumnElevation } from './noise';
+import { createRng, sampleVoxelColumnElevation } from './noise';
 
 const distToPolyline = (
   px: number,

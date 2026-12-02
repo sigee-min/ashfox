@@ -1,5 +1,6 @@
+import { clamp01 } from '../../math/scalar';
 import type { WorldLake } from './contract';
-import { clamp01, gridWorldCoord } from './noise';
+import { gridWorldCoord } from './noise';
 
 const D8_DX = new Int8Array([-1, 0, 1, -1, 1, -1, 0, 1]);
 const D8_DZ = new Int8Array([-1, -1, -1, 0, 0, 1, 1, 1]);

@@ -1,6 +1,6 @@
+import { clamp01 } from '../../math/scalar';
 import { WORLD_CLIMATES, type WorldClimate } from '../../project/world/contract';
 import { WORLD_BIOME_IDS } from './contract';
-import { clamp01 } from './noise';
 import { computeSoilDepth } from './soilDepth';
 
 export interface BiomeSplatResult {

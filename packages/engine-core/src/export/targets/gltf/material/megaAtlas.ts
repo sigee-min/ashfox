@@ -1,6 +1,8 @@
 import { decodePngBase64Rgba, decodePngBytesRgba } from '../../../../audit/raster/pngDecode';
 import type { AssetId, ProjectDocument, SceneNode, TextureAsset } from '../../../../model';
 import { effectivelyVisibleSceneNodeIds } from '../../../../sceneVisibility';
+import type { PackedAtlasLayout } from '../../../../textures/atlas/contract';
+import { packShelfAtlas } from '../../../../textures/atlas/pack';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import {
   canonicalRgbaBackingBuffer,
@@ -12,10 +14,8 @@ import {
   blitAtlasAuxChannel,
   blitPaddedRgba,
   ensureGltfSampler,
-  tryPackAtlasBoxes,
   wrapCanonicalRgba,
   type MegaAtlasRect,
-  type PackedAtlasLayout,
 } from './atlasPack';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import type { GltfImage, GltfMaterial, GltfSampler, GltfTexture } from '../contract';
@@ -377,9 +377,9 @@ const packEntriesWithCapacity = (
   ctx: BucketAtlasCtx,
 ): void => {
   if (entries.length < 2) return;
-  const layout = tryPackAtlasBoxes(
+  const layout = packShelfAtlas(
     entries.map((e) => ({ id: e.tex.id, width: e.tex.width, height: e.tex.height })),
-    ATLAS_PAD_PX,
+    { gutterPx: ATLAS_PAD_PX * 2, borderMarginPx: ATLAS_PAD_PX, minDim: 1 },
   );
   if (layout) {
     assembleBucketAtlas(entries, layout, seqCounter.value++, ctx);

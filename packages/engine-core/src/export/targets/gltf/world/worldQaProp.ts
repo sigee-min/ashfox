@@ -1,5 +1,5 @@
 import type { WorldProduct, WorldScatterInstance } from '../../../../compiler/world/contract';
-import { clamp01 } from '../../../../compiler/world/noise';
+import { clamp01 } from '../../../../math/scalar';
 import { blendFogRgb, computeSurfaceLightRgb } from './worldQaLight';
 
 export interface QaPropCam {

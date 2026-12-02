@@ -2,6 +2,7 @@ import { clamp01, round4 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
 import type { CubeFaceDirection } from '../../../model/scene';
 import type { IntVec3 } from '../../../project/structure/contract';
+import { parseHexRgb } from '../../../textures/color';
 import { FACE_BASIS, FACE_CORNER_TABLE } from '../mesh/lighting';
 import { linearToSrgb } from '../weather/vertexWeather';
 import {
@@ -9,7 +10,6 @@ import {
   clAxis,
   createBuffers,
   depositMax,
-  parseHexRgb,
   runRadiosityPasses,
   traceOpeningSun,
   writeQuantized,
@@ -25,8 +25,6 @@ import {
   type SubVoxelBoxIR,
 } from './contract';
 import { boxYawCosSin, rotateBoxCorner, rotatedBoxBounds16 } from './zoneRect';
-
-export { parseHexRgb } from './bouncePass';
 
 const CASTER_TAGS = new Set(
   'leg,baseboard,plinth,beam,truss,pillar,furniture,chair,table'.split(','),

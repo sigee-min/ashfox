@@ -11,12 +11,8 @@ import {
 } from './worldColumns';
 import { emitCaveInteriorQuads, emitExplicitBridgeGeometry } from './worldFeatures';
 import { RISER_DIRS, emitRiserLine } from './worldRisers';
-import {
-  emitWaterSurfaceFromArrays,
-  mergeGreedyMeshBuffers,
-  pushQuadFlat,
-  type GreedyMeshBuffers,
-} from './worldWater';
+import { mergeGreedyMeshBuffers, pushQuadFlat, type GreedyMeshBuffers } from './worldBuffer';
+import { emitWaterSurfaceFromArrays } from './worldWater';
 
 export { mergeGreedyMeshBuffers, type GreedyMeshBuffers };
 

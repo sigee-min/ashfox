@@ -1,6 +1,7 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
+import { parseHexRgb } from '../../../textures/color';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorOpeningSpan,
@@ -10,7 +11,6 @@ import {
   type StyleDnaMood,
   type SubVoxelBoxIR,
 } from './contract';
-import { parseHexRgb } from './radiosity';
 
 export { emitPlayableInteriorMeta } from './metaHooks';
 

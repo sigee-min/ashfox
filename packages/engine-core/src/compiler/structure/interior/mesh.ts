@@ -13,7 +13,8 @@ import {
   type RoomMeshCtx,
 } from './meshOcclusion';
 import type { CompiledInteriorRoom } from './types';
-import { bakeSubVoxelColors0, parseHexRgb, sampleRadiosityAt16 } from './radiosity';
+import { parseHexRgb } from '../../../textures/color';
+import { bakeSubVoxelColors0, sampleRadiosityAt16 } from './radiosity';
 import { buildSunShaftMeshPrimitives } from './sunShaft';
 import { boxYawCosSin, rotateBoxCorner } from './zoneRect';
 

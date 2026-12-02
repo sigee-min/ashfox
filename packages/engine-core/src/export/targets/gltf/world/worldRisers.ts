@@ -1,7 +1,7 @@
 import type { WorldCompiledCave, WorldProduct } from '../../../../compiler/world/contract';
 import { sampleVoxelColumnHeight, type ChunkColumnScratch } from './worldColumns';
-import { emitRiserSpanByTile } from './worldFeatures';
-import type { GreedyMeshBuffers } from './worldWater';
+import { emitRiserSpanByTile } from './worldRiserSpan';
+import type { GreedyMeshBuffers } from './worldBuffer';
 
 export interface RiserDir {
   readonly dx: number;

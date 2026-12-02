@@ -1,14 +1,10 @@
 import type { StructureBakedBatch } from '../../../../compiler/structure/contract';
 import { GrowableFloat64, GrowableUint32 } from '../../../../math/typedBuffer';
 import type { TextureAsset } from '../../../../model/texture';
+import type { PackedAtlasLayout } from '../../../../textures/atlas/contract';
+import { packShelfAtlas } from '../../../../textures/atlas/pack';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
-import {
-  blitAtlasAuxChannel,
-  blitPaddedRgba,
-  tryPackAtlasBoxes,
-  wrapCanonicalRgba,
-  type PackedAtlasLayout,
-} from '../material/atlasPack';
+import { blitAtlasAuxChannel, blitPaddedRgba, wrapCanonicalRgba } from '../material/atlasPack';
 import {
   batchNeedsDemote,
   collectLayerSources,
@@ -175,9 +171,9 @@ const packSourcesWithFallback = (
 ): StructureBakedBatch[] => {
   const sliceList = collectUniqueSlices(sources);
   if (sliceList.length === 0) return unpackedSourceBatches(layer, sources, nextTextures);
-  const layout = tryPackAtlasBoxes(
+  const layout = packShelfAtlas(
     sliceList.map((s) => ({ id: s.id, width: s.width, height: s.height })),
-    STRUCT_ATLAS_PAD,
+    { gutterPx: STRUCT_ATLAS_PAD * 2, borderMarginPx: STRUCT_ATLAS_PAD, minDim: 1 },
   );
   if (layout) {
     const seq = seqRef.count++;

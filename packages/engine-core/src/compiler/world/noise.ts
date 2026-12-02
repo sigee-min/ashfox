@@ -1,10 +1,4 @@
-export const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
-
-export const smoothstep = (edge0: number, edge1: number, x: number): number => {
-  if (edge0 === edge1) return x < edge0 ? 0 : 1;
-  const t = clamp01((x - edge0) / (edge1 - edge0));
-  return t * t * (3 - 2 * t);
-};
+import { clamp01 } from '../../math/scalar';
 
 export const smin = (a: number, b: number, k: number): number => {
   if (k <= 1e-5) return Math.min(a, b);

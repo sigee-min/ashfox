@@ -1,5 +1,3 @@
-import { nextPow2 } from '../../../../math/scalar';
-import { compareText } from '../../../../stableOrder';
 import type { CanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import type { GltfSampler } from '../contract';
 
@@ -10,26 +8,6 @@ export interface MegaAtlasRect {
   readonly vSpan: number;
 }
 
-export interface AtlasBoxItem {
-  readonly id: string;
-  readonly width: number;
-  readonly height: number;
-}
-
-export interface PackedAtlasPlacement {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
-
-export interface PackedAtlasLayout {
-  readonly width: number;
-  readonly height: number;
-  readonly placements: ReadonlyMap<string, PackedAtlasPlacement>;
-}
-
-const DEFAULT_ATLAS_PAD_PX = 2;
 export const DEFAULT_UV_INSET_TEXELS = 1 / 16;
 export const LINEAR_UV_INSET_TEXELS = 0.5;
 
@@ -111,60 +89,6 @@ export const remapUvsByRect = (
     out[i + 1] = rect.v0 + uvs[i + 1]! * rect.vSpan;
   }
   return out;
-};
-
-const tryShelfPack = (
-  items: readonly AtlasBoxItem[],
-  width: number,
-  pad: number,
-): PackedAtlasLayout | null => {
-  const placements = new Map<string, PackedAtlasPlacement>();
-  let x = 0;
-  let y = 0;
-  let rowH = 0;
-  for (const item of items) {
-    const slotW = item.width + pad * 2;
-    const slotH = item.height + pad * 2;
-    if (slotW > width) return null;
-    if (x + slotW > width) {
-      x = 0;
-      y += rowH;
-      rowH = 0;
-    }
-    placements.set(item.id, { x: x + pad, y: y + pad, width: item.width, height: item.height });
-    x += slotW;
-    rowH = Math.max(rowH, slotH);
-  }
-  return { width, height: nextPow2(Math.max(1, y + rowH), 1), placements };
-};
-
-/** Deterministic power-of-2 shelf packer returning null if items exceed 4096x4096 capacity. */
-export const tryPackAtlasBoxes = (
-  items: readonly AtlasBoxItem[],
-  pad = DEFAULT_ATLAS_PAD_PX,
-): PackedAtlasLayout | null => {
-  const sorted = [...items].sort(
-    (a, b) => b.height - a.height || b.width - a.width || compareText(a.id, b.id),
-  );
-  const maxSlotW = Math.max(1, ...sorted.map((i) => i.width + pad * 2));
-  const area = sorted.reduce((s, i) => s + (i.width + pad * 2) * (i.height + pad * 2), 0);
-  const minW = Math.max(nextPow2(maxSlotW, 1), nextPow2(Math.ceil(Math.sqrt(area)), 1));
-  let best: PackedAtlasLayout | null = null;
-  for (let w = minW; w <= 4096; w *= 2) {
-    const candidate = tryShelfPack(sorted, w, pad);
-    if (!candidate || candidate.height > 4096) continue;
-    const candArea = candidate.width * candidate.height;
-    const bestArea = best ? best.width * best.height : Infinity;
-    if (
-      !best ||
-      candArea < bestArea ||
-      (candArea === bestArea &&
-        Math.max(candidate.width, candidate.height) < Math.max(best.width, best.height))
-    ) {
-      best = candidate;
-    }
-  }
-  return best;
 };
 
 /** Copy an RGBA buffer into a target atlas rect with clamped border bleed padding. */

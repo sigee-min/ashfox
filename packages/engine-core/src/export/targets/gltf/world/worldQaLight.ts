@@ -1,5 +1,5 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { clamp01 } from '../../../../compiler/world/noise';
+import { clamp01 } from '../../../../math/scalar';
 import type { WorldAtmospherePreset } from '../../../../project/world/contract';
 
 export interface WorldLightPreset {
@@ -58,11 +58,6 @@ export const WORLD_LIGHT_PRESETS: Readonly<Record<WorldAtmospherePreset, WorldLi
   },
 };
 
-const parseHexChannel = (part: string, fallback: number): number => {
-  const val = parseInt(part, 16);
-  return Number.isNaN(val) ? fallback : val;
-};
-
 /** Computes normalized sun direction vector `[x, y, z]` from atmosphere angles. */
 export const computeWorldSunDir = (product: WorldProduct): readonly [number, number, number] => {
   const elevDeg = Math.max(1, Math.min(89, product.source.atmosphere.sunElevationDeg));
@@ -70,16 +65,6 @@ export const computeWorldSunDir = (product: WorldProduct): readonly [number, num
   const az = (product.source.atmosphere.sunAzimuthDeg * Math.PI) / 180;
   const cosEl = Math.cos(el);
   return [Math.sin(az) * cosEl, Math.sin(el), Math.cos(az) * cosEl];
-};
-
-/** Parses `#RRGGBB` into `[0..255]` RGB channels with cool-sky fallback. */
-export const parseHexRgb = (hex: string): readonly [number, number, number] => {
-  const clean = hex.startsWith('#') ? hex.slice(1) : hex;
-  return [
-    parseHexChannel(clean.slice(0, 2), 180),
-    parseHexChannel(clean.slice(2, 4), 195),
-    parseHexChannel(clean.slice(4, 6), 210),
-  ];
 };
 
 /** Computes RGB directional key + cool-sky ambient light multipliers. */
