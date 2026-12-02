@@ -117,7 +117,7 @@ export const AUDIT_TERMINAL_LINES = [
   'structure   tavern score=96, playable_circulation 99% (193/194), weatherproof_enclosure 0 leaks',
   'audio       >12kHz ultrasonic clean, stereo IACC verified, Hermite loop seam <= 0.005',
   'sprite      pure-CPU silhouette, outline, and 9-slice inset checks passed',
-  'baseline    197/197 std/ modules covered, SHA-256 product digest verified',
+  'baseline    198/198 std/ modules covered, SHA-256 product digest verified',
 ];
 
 export const AUDIT_PROOF_POINTS = [

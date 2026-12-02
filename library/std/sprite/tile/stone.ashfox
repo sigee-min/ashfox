@@ -15,13 +15,206 @@ module stone {
   export material moss_patch {
     ramp { mode = auto; base = #548c42; preset = organic; }
   }
+  export material alpine_granite {
+    ramp { mode = auto; base = #7f8691; preset = stone; }
+  }
+  export material granite_light {
+    ramp { mode = auto; base = #9fa6b2; preset = cool; }
+  }
+  export material dark_basalt {
+    ramp { mode = auto; base = #434752; preset = cool; }
+  }
+  export material basalt_seam {
+    ramp { mode = auto; base = #292c34; preset = stone; }
+  }
+  export material volcanic_soot {
+    ramp { mode = auto; base = #36343d; preset = warm; }
+  }
+  export material volcanic_ember {
+    ramp { mode = auto; base = #5c433c; preset = warm; }
+  }
+  export material cave_shale {
+    ramp { mode = auto; base = #4d525e; preset = cool; }
+  }
+  export material river_pebble {
+    ramp { mode = auto; base = #5b6d72; preset = cool; }
+  }
+  export material ashlar_limestone {
+    ramp { mode = auto; base = #8e8d91; preset = warm; }
+  }
+  export material arch_mortar {
+    ramp { mode = auto; base = #59575c; preset = stone; }
+  }
 
   export mask masonry_joint {
     rows = [
-      "11111111",
-      "1......1",
-      "1......1",
-      "11111111"
+      "1111111111111111",
+      "1..............1",
+      "1..............1",
+      "1..............1",
+      "1..............1",
+      "1..............1",
+      "1..............1",
+      "1111111111111111"
     ];
+  }
+
+  export tile cobble_road {
+    roughness = 0.76;
+    metallic = 0.0;
+    normal_strength = 1.6;
+    fill cobble_base {
+      material = cobblestone;
+      pattern voronoi { cells = 24; jitter = 0.72; edge_width = 1px; seed = 37; edge_material = mortar_dark; }
+      grain clustered { amount = 1; seed = 23; }
+    }
+    pattern slate_mix {
+      material = cobblestone;
+      pattern blotch { scale = 10px; density = 0.3; seed = 59; to_material = slate_tile; }
+      clip = canvas;
+    }
+    pattern warm_stone {
+      material = cobblestone;
+      pattern blotch { scale = 9px; density = 0.22; seed = 71; to_material = sandstone; }
+      clip = canvas;
+    }
+    pattern moss_joints {
+      material = cobblestone;
+      pattern blotch { scale = 6px; density = 0.16; seed = 97; to_material = moss_patch; }
+      clip = canvas;
+      alpha = 0.78;
+    }
+    pattern surface_cracks {
+      material = mortar_dark;
+      pattern crack { count = 5; seed = 113; crack_material = mortar_dark; }
+      clip = canvas;
+    }
+  }
+
+  export tile riverbed_pebble {
+    roughness = 0.22;
+    metallic = 0.04;
+    normal_strength = 1.45;
+    fill pebble_bed {
+      material = river_pebble;
+      pattern voronoi { cells = 28; jitter = 0.76; edge_width = 1px; seed = 43; edge_material = basalt_seam; }
+      grain soft { amount = 1; seed = 17; }
+    }
+    pattern slate_wash {
+      material = river_pebble;
+      pattern blotch { scale = 8px; density = 0.34; seed = 67; to_material = slate_tile; }
+      clip = canvas;
+    }
+    pattern wet_algae {
+      material = moss_patch;
+      pattern blotch { scale = 7px; density = 0.2; seed = 91; to_material = moss_patch; }
+      clip = canvas;
+      alpha = 0.55;
+    }
+  }
+
+  export tile alpine_rock {
+    roughness = 0.86;
+    metallic = 0.0;
+    normal_strength = 1.55;
+    fill granite_mass {
+      material = alpine_granite;
+      pattern voronoi { cells = 12; jitter = 0.78; edge_width = 1px; seed = 29; edge_material = slate_tile; }
+      grain clustered { amount = 2; seed = 31; }
+    }
+    pattern mineral_facets {
+      material = granite_light;
+      pattern blotch { scale = 11px; density = 0.36; seed = 53; to_material = granite_light; }
+      clip = canvas;
+    }
+    pattern rock_fissures {
+      material = basalt_seam;
+      pattern crack { count = 7; seed = 83; crack_material = basalt_seam; }
+      clip = canvas;
+    }
+  }
+
+  export tile dark_basalt {
+    roughness = 0.82;
+    metallic = 0.02;
+    normal_strength = 1.6;
+    fill basalt_mass {
+      material = dark_basalt;
+      pattern voronoi { cells = 16; jitter = 0.64; edge_width = 1px; seed = 19; edge_material = basalt_seam; }
+      grain clustered { amount = 2; seed = 41; }
+    }
+    pattern slate_vein {
+      material = dark_basalt;
+      pattern blotch { scale = 9px; density = 0.26; seed = 73; to_material = slate_tile; }
+      clip = canvas;
+    }
+    pattern sharp_fractures {
+      material = basalt_seam;
+      pattern crack { count = 6; seed = 109; crack_material = basalt_seam; }
+      clip = canvas;
+    }
+  }
+
+  export tile volcanic_ash {
+    roughness = 0.92;
+    metallic = 0.04;
+    normal_strength = 1.35;
+    fill ash_crust {
+      material = volcanic_soot;
+      pattern blotch { scale = 10px; density = 0.48; seed = 47; to_material = basalt_seam; }
+      grain clustered { amount = 2; seed = 13; }
+    }
+    pattern pumice_grit {
+      material = volcanic_ember;
+      pattern dither { mode = cluster; density = 0.16; seed = 61; to_material = volcanic_ember; }
+      clip = canvas;
+    }
+    pattern heat_cracks {
+      material = volcanic_ember;
+      pattern crack { count = 5; seed = 97; crack_material = basalt_seam; }
+      clip = canvas;
+    }
+  }
+
+  export tile cave_stone {
+    roughness = 0.74;
+    metallic = 0.03;
+    normal_strength = 1.5;
+    fill shale_wall {
+      material = cave_shale;
+      pattern brick { width = 20px; height = 12px; mortar = 1px; stagger = 10px; seed = 53; mortar_material = basalt_seam; }
+      grain clustered { amount = 1; seed = 37; }
+    }
+    pattern damp_slate {
+      material = cave_shale;
+      pattern blotch { scale = 11px; density = 0.34; seed = 79; to_material = slate_tile; }
+      clip = canvas;
+    }
+    pattern deep_veins {
+      material = basalt_seam;
+      pattern crack { count = 6; seed = 127; crack_material = basalt_seam; }
+      clip = canvas;
+    }
+  }
+
+  export tile bridge_arch {
+    roughness = 0.82;
+    metallic = 0.0;
+    normal_strength = 1.55;
+    fill ashlar_courses {
+      material = ashlar_limestone;
+      pattern brick { width = 16px; height = 10px; mortar = 1px; stagger = 8px; seed = 61; mortar_material = arch_mortar; }
+      grain clustered { amount = 1; seed = 29; }
+    }
+    pattern weathered_tint {
+      material = ashlar_limestone;
+      pattern blotch { scale = 9px; density = 0.24; seed = 83; to_material = sandstone; }
+      clip = canvas;
+    }
+    pattern hairline_wear {
+      material = arch_mortar;
+      pattern crack { count = 4; seed = 101; crack_material = arch_mortar; }
+      clip = canvas;
+    }
   }
 }

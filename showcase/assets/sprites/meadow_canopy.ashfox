@@ -1,19 +1,25 @@
 ashfox 1
 sprite meadow_canopy {
   import "std/sprite/tile/foliage" as fol;
+  import "std/sprite/tile/earth" as earth;
 
   profile = tile;
-  canvas = (32px, 32px);
+  canvas = (64px, 64px);
   palette {}
 
   fill canopy_base {
     material = fol.deep_fern;
-    pattern blotch { scale = 6px; density = 0.62; seed = 19; to_material = fol.canopy_green; }
+    pattern blotch { scale = 11px; density = 0.62; seed = 19; to_material = fol.canopy_green; }
     grain clustered { amount = 1; seed = 31; }
   }
   pattern sunlit_crown {
     material = fol.canopy_green;
-    pattern blotch { scale = 4px; density = 0.38; seed = 47; to_material = fol.meadow_grass; }
+    pattern blotch { scale = 8px; density = 0.38; seed = 47; to_material = fol.meadow_grass; }
+    clip = canvas;
+  }
+  pattern clover_earth_specks {
+    material = earth.dirt_loam;
+    pattern dither { mode = cluster; density = 0.05; seed = 71; to_material = earth.dirt_pebble; }
     clip = canvas;
   }
   pattern blossom_flecks {
@@ -24,7 +30,7 @@ sprite meadow_canopy {
   part center_cluster {
     mask = fol.leaf_cluster;
     material = fol.meadow_grass;
-    at = (12px, 13px);
+    at = (24px, 26px);
     shade { form = round; light = top_left; contrast = 2; specular = 1; }
     grain none { amount = 0; seed = 1; }
     patches = [];

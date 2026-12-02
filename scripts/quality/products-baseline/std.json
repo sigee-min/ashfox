@@ -7,7 +7,7 @@
     {
       "input": "library/std",
       "ok": true,
-      "sourceHash": "022986d752efd4e8e2cc326b2c497312601f7e011bdd5c91d957b34c1fbb3c7b",
+      "sourceHash": "59e6fdb78949c8c4447ad607a8e0c3c26f3bf208dd8712d258bdc8eabf55427f",
       "modules": [
         {
           "path": "library/std/core/hook/combat.ashfox",
@@ -2398,16 +2398,59 @@
           "params": []
         },
         {
+          "path": "library/std/sprite/tile/earth.ashfox",
+          "specifier": "std/sprite/tile/earth",
+          "sha256": "565a8992bc2134a08906e9afa7f2be864d8abf2e01b1a14a67fea48ac2ffafed",
+          "exports": [
+            "beach_sand",
+            "beach_sand",
+            "dirt",
+            "dirt_loam",
+            "dirt_path",
+            "dirt_path",
+            "dirt_pebble",
+            "dirt_shadow",
+            "grass_deep",
+            "grass_fringe_left",
+            "grass_fringe_right",
+            "grass_lip",
+            "grass_lush",
+            "grass_meadow",
+            "grass_top",
+            "sand_ripple",
+            "sand_shell",
+            "snow_drape_left",
+            "snow_drape_right",
+            "snow_drift",
+            "snow_fresh",
+            "snow_ice",
+            "snow_lip",
+            "snow_top",
+            "terracotta",
+            "terracotta_clay",
+            "terracotta_ochre",
+            "terracotta_shadow"
+          ],
+          "imports": [],
+          "params": []
+        },
+        {
           "path": "library/std/sprite/tile/foliage.ashfox",
           "specifier": "std/sprite/tile/foliage",
-          "sha256": "14a8a41d9b77413e34c6de217b1ad595dc9c321bf25e03fa26627b3eaafbe63c",
+          "sha256": "b27819f99287de4410167d59a94965c79e3f8708ab94bc6dd41455ae8e773599",
           "exports": [
             "autumn_amber",
             "blossom_pink",
             "canopy_green",
             "deep_fern",
             "leaf_cluster",
-            "meadow_grass"
+            "lichen_gold",
+            "lichen_sage",
+            "meadow_canopy",
+            "meadow_grass",
+            "moss",
+            "moss_velvet",
+            "tundra_lichen"
           ],
           "imports": [],
           "params": []
@@ -2415,7 +2458,7 @@
         {
           "path": "library/std/sprite/tile/platform.ashfox",
           "specifier": "std/sprite/tile/platform",
-          "sha256": "8ee02798e442657544e520ced1a1a8aa7b1ed8212ae4de5ceb96ca1579604480",
+          "sha256": "b36e892691925c1f6d53e0951435974b7bd52beb6ce1161f1955f8fe37edb171",
           "exports": [
             "arrow_chevron",
             "brick_mortar",
@@ -2423,6 +2466,7 @@
             "clay_brick",
             "hazard_amber",
             "hazard_charcoal",
+            "hazard_deck",
             "ladder_rung",
             "ledge_lip",
             "loam_earth",
@@ -2439,14 +2483,31 @@
         {
           "path": "library/std/sprite/tile/stone.ashfox",
           "specifier": "std/sprite/tile/stone",
-          "sha256": "e07569691a594a7030d5da734ea45b7a9af0a8163ead761b0d4364eeb39ed322",
+          "sha256": "db02860477c0a4d40332588b0be8c9575deb22873a18db9a2c51ddfd3546d578",
           "exports": [
+            "alpine_granite",
+            "alpine_rock",
+            "arch_mortar",
+            "ashlar_limestone",
+            "basalt_seam",
+            "bridge_arch",
+            "cave_shale",
+            "cave_stone",
+            "cobble_road",
             "cobblestone",
+            "dark_basalt",
+            "dark_basalt",
+            "granite_light",
             "masonry_joint",
             "mortar_dark",
             "moss_patch",
+            "river_pebble",
+            "riverbed_pebble",
             "sandstone",
-            "slate_tile"
+            "slate_tile",
+            "volcanic_ash",
+            "volcanic_ember",
+            "volcanic_soot"
           ],
           "imports": [],
           "params": []
@@ -2454,9 +2515,10 @@
         {
           "path": "library/std/sprite/tile/urban.ashfox",
           "specifier": "std/sprite/tile/urban",
-          "sha256": "e82aae96f6180f71b9387ae70dd4db80448663df7962e6116c535ba1fd711579",
+          "sha256": "b688220f46135e8334573088bd508bf609edb9ca28fc90087485d89ee28333be",
           "exports": [
             "asphalt",
+            "asphalt_road",
             "cinder_brick",
             "concrete_weathered",
             "corrugated_steel",
@@ -2475,11 +2537,13 @@
         {
           "path": "library/std/sprite/tile/wood.ashfox",
           "specifier": "std/sprite/tile/wood",
-          "sha256": "8a073ab384e515074fe9ec3b044a6a3b03deaef539140aa91ca3018afe609326",
+          "sha256": "e3460309bae7044d858bbfa2f261b9d7f9d4a30ad002e3ce7a9d3061aff02a81",
           "exports": [
             "bark_dark",
             "birch_timber",
+            "bridge_timber",
             "oak_joint",
+            "oak_planks",
             "oak_timber",
             "plank_seam",
             "spruce_timber"

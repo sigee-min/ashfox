@@ -6,7 +6,6 @@ export interface WorldLightPreset {
   readonly zenithRgb: readonly [number, number, number];
   readonly horizonRgb: readonly [number, number, number];
   readonly sunHaloRgb: readonly [number, number, number];
-  readonly cloudRgb: readonly [number, number, number];
   readonly sunKeyRgb: readonly [number, number, number];
   readonly ambientShadowRgb: readonly [number, number, number];
   readonly horizonGlowStrength: number;
@@ -20,7 +19,6 @@ export const WORLD_LIGHT_PRESETS: Readonly<Record<WorldAtmospherePreset, WorldLi
     zenithRgb: [72, 92, 140],
     horizonRgb: [255, 194, 128],
     sunHaloRgb: [255, 214, 148],
-    cloudRgb: [255, 224, 178],
     sunKeyRgb: [GOLDEN_KEY_RGB[0] * 1.08, GOLDEN_KEY_RGB[1] * 1.16, GOLDEN_KEY_RGB[2] * 1.06],
     ambientShadowRgb: [0.26, 0.35, 0.56],
     horizonGlowStrength: 0.5,
@@ -30,7 +28,6 @@ export const WORLD_LIGHT_PRESETS: Readonly<Record<WorldAtmospherePreset, WorldLi
     zenithRgb: [72, 128, 202],
     horizonRgb: [207, 228, 247],
     sunHaloRgb: [255, 238, 194],
-    cloudRgb: [252, 250, 246],
     sunKeyRgb: [1.04, 1.0, 0.9],
     ambientShadowRgb: [0.3, 0.42, 0.62],
     horizonGlowStrength: 0.1,
@@ -40,7 +37,6 @@ export const WORLD_LIGHT_PRESETS: Readonly<Record<WorldAtmospherePreset, WorldLi
     zenithRgb: [122, 134, 148],
     horizonRgb: [185, 196, 207],
     sunHaloRgb: [214, 220, 226],
-    cloudRgb: [212, 216, 222],
     sunKeyRgb: [0.72, 0.74, 0.78],
     ambientShadowRgb: [0.34, 0.38, 0.46],
     horizonGlowStrength: 0.08,
@@ -50,7 +46,6 @@ export const WORLD_LIGHT_PRESETS: Readonly<Record<WorldAtmospherePreset, WorldLi
     zenithRgb: [28, 36, 78],
     horizonRgb: [148, 114, 158],
     sunHaloRgb: [240, 148, 118],
-    cloudRgb: [168, 142, 174],
     sunKeyRgb: [0.92, 0.62, 0.52],
     ambientShadowRgb: [0.18, 0.25, 0.48],
     horizonGlowStrength: 0.34,
@@ -169,24 +164,6 @@ export const blendFogRgb = (
   return [litRgb[0] * inv + fr * fogT, litRgb[1] * inv + fg * fogT, litRgb[2] * inv + fb * fogT];
 };
 
-const skyCloudFactor = (
-  px: number,
-  py: number,
-  width: number,
-  height: number,
-  cov: number,
-): number => {
-  if (py >= height * 0.36) return 0;
-  const z = 1 / Math.max(0.08, 0.38 - py / height);
-  const u = ((px - width * 0.5) / height) * z * 1.4;
-  const n =
-    0.5 * Math.sin(u * 1.7 + z * 0.65) +
-    0.3 * Math.cos(u * 3.1 - z * 1.1) +
-    0.2 * Math.sin((u + z) * 5.2);
-  const fade = clamp01(1 - py / (height * 0.36));
-  return clamp01((n + cov * 1.4 - 0.52) * 1.8) * fade * 0.52;
-};
-
 const computeSunScreenPos = (
   fwd: readonly [number, number, number],
   right: readonly [number, number, number],
@@ -200,7 +177,7 @@ const computeSunScreenPos = (
   return [uSun, vSun, clamp01(dotFwd + 0.35)];
 };
 
-/** Fills the sky gradient, warm-dusk horizon glow, solar Mie halo, and procedural clouds. */
+/** Fills the sky gradient, warm-dusk horizon glow, and solar Mie halo (zero sky clouds). */
 export const fillSkyBackdrop = (
   product: WorldProduct,
   fwd: readonly [number, number, number],
@@ -214,7 +191,6 @@ export const fillSkyBackdrop = (
   const atmo = product.source.atmosphere;
   const pal = WORLD_LIGHT_PRESETS[atmo.preset];
   const [sunU, sunV, sunFront] = computeSunScreenPos(fwd, right, sunDir);
-  const clouds = atmo.clouds;
   const aspect = width / Math.max(1, height);
   for (let py = 0; py < height; py += 1) {
     const t = clamp01(py / (height * 0.68));
@@ -227,15 +203,9 @@ export const fillSkyBackdrop = (
       const u = ((px / Math.max(1, width - 1)) * 2 - 1) * 0.85 * aspect;
       const d = clamp01(Math.hypot((u - sunU) * 0.55, v - sunV * 0.55));
       const halo = Math.pow(1 - d, 4.2) * (0.35 + 0.45 * sunFront);
-      let r = pal.zenithRgb[0] * (1 - t) + hr * t + halo * pal.sunHaloRgb[0];
-      let g = pal.zenithRgb[1] * (1 - t) + hg * t + halo * pal.sunHaloRgb[1];
-      let b = pal.zenithRgb[2] * (1 - t) + hb * t + halo * pal.sunHaloRgb[2];
-      if (clouds) {
-        const cw = skyCloudFactor(px, py, width, height, clouds.coverage);
-        r = r * (1 - cw) + pal.cloudRgb[0] * cw;
-        g = g * (1 - cw) + pal.cloudRgb[1] * cw;
-        b = b * (1 - cw) + pal.cloudRgb[2] * cw;
-      }
+      const r = pal.zenithRgb[0] * (1 - t) + hr * t + halo * pal.sunHaloRgb[0];
+      const g = pal.zenithRgb[1] * (1 - t) + hg * t + halo * pal.sunHaloRgb[1];
+      const b = pal.zenithRgb[2] * (1 - t) + hb * t + halo * pal.sunHaloRgb[2];
       const off = (py * width + px) * 4;
       rgba[off] = Math.max(0, Math.min(255, Math.round(r)));
       rgba[off + 1] = Math.max(0, Math.min(255, Math.round(g)));

@@ -1,0 +1,134 @@
+import type { AshfoxNamedBlock, AshfoxStatement } from '../program/syntax/blockAst';
+import type { SourceSpan } from '../source/contract';
+import { SpriteInputError } from './contract';
+
+export interface SpriteTileDecl {
+  readonly id: string;
+  readonly profile: 'tile';
+  readonly canvas: readonly [number, number];
+  readonly roughness: number;
+  readonly metallic: number;
+  readonly normalStrength: number;
+  readonly palette: Readonly<Record<string, string>>;
+  readonly layers: readonly Record<string, unknown>[];
+}
+
+const syntaxFail = (file: string, span: SourceSpan, expected: string, actual: string): never => {
+  throw new SpriteInputError({
+    code: 'sprite.syntax',
+    file,
+    pointer: `line:${span.start.line}:${span.start.column}`,
+    expected,
+    actual,
+  });
+};
+
+const lowerTileScalar = (
+  val: unknown,
+  fallback: number,
+  min: number,
+  max: number,
+  file: string,
+  span: SourceSpan,
+): number => {
+  if (val === undefined) return fallback;
+  if (typeof val !== 'number' || !Number.isFinite(val) || val < min || val > max) {
+    return syntaxFail(file, span, `number ${min}..${max}`, String(val));
+  }
+  return val;
+};
+
+/** Lowers an `export tile <id> { ... }` sprite module block (64x64 default canvas). */
+export const lowerSpriteTileDecl = (
+  file: string,
+  decl: AshfoxNamedBlock,
+  lowerStmt: (stmt: AshfoxStatement, target: Record<string, unknown>) => void,
+): SpriteTileDecl => {
+  const item: Record<string, unknown> = {
+    id: decl.name!,
+    profile: 'tile',
+    canvas: [64, 64],
+    palette: {},
+    layers: [],
+  };
+  for (const stmt of decl.block.statements) lowerStmt(stmt, item);
+  return {
+    id: decl.name!,
+    profile: 'tile',
+    canvas: item.canvas as readonly [number, number],
+    roughness: lowerTileScalar(item.roughness, 0.85, 0, 1, file, decl.span),
+    metallic: lowerTileScalar(item.metallic, 0, 0, 1, file, decl.span),
+    normalStrength: lowerTileScalar(item.normal_strength, 1.4, 0, 4, file, decl.span),
+    palette: (item.palette ?? {}) as Readonly<Record<string, string>>,
+    layers: item.layers as readonly Record<string, unknown>[],
+  };
+};
+
+const readPairPoint = (val: unknown, file: string, span: SourceSpan): readonly [number, number] => {
+  if (
+    !Array.isArray(val) ||
+    val.length !== 2 ||
+    typeof val[0] !== 'number' ||
+    typeof val[1] !== 'number'
+  ) {
+    return syntaxFail(file, span, '(x, y) coordinates', String(val));
+  }
+  return [val[0], val[1]];
+};
+
+export const SHAPE_KEYS_BY_KIND: Readonly<Record<string, readonly string[]>> = {
+  polygon: ['points'],
+  rect: ['x', 'y', 'width', 'height'],
+  ellipse: ['cx', 'cy', 'rx', 'ry'],
+  circle: ['cx', 'cy', 'r', 'radius'],
+  capsule: ['from', 'to', 'x1', 'y1', 'x2', 'y2', 'radius'],
+  line: ['from', 'to', 'x1', 'y1', 'x2', 'y2', 'thickness'],
+};
+
+export const normalizeShapeBlock = (
+  kind: string,
+  body: Record<string, unknown>,
+  file: string,
+  span: SourceSpan,
+): Record<string, unknown> => {
+  if (kind === 'circle') {
+    const r = body.r ?? body.radius;
+    const out: Record<string, unknown> = { kind: 'ellipse', cx: body.cx, cy: body.cy };
+    if (r !== undefined) {
+      out.rx = r;
+      out.ry = r;
+    }
+    return out;
+  }
+  if ((kind === 'capsule' || kind === 'line') && ('from' in body || 'to' in body)) {
+    const [x1, y1] = readPairPoint(body.from, file, span);
+    const [x2, y2] = readPairPoint(body.to, file, span);
+    const out: Record<string, unknown> = { kind, ...body, x1, y1, x2, y2 };
+    delete out.from;
+    delete out.to;
+    return out;
+  }
+  return { kind, ...body };
+};
+
+export const deriveCylinderAxis = (
+  shape: Readonly<Record<string, unknown>>,
+  layerBody: Record<string, unknown>,
+): void => {
+  const shade = layerBody.shade;
+  if (!shade || typeof shade !== 'object' || Array.isArray(shade)) return;
+  const shadeRec = shade as Record<string, unknown>;
+  if (shadeRec.form !== 'cylinder' || 'axis' in shadeRec) return;
+  if (
+    (shape.kind === 'capsule' || shape.kind === 'line') &&
+    typeof shape.x1 === 'number' &&
+    typeof shape.y1 === 'number' &&
+    typeof shape.x2 === 'number' &&
+    typeof shape.y2 === 'number'
+  ) {
+    shadeRec.axis = [
+      [Math.round(shape.x1), Math.round(shape.y1)],
+      [Math.round(shape.x2), Math.round(shape.y2)],
+    ];
+  }
+};

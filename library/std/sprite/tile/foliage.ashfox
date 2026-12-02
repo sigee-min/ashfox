@@ -15,13 +15,98 @@ module foliage {
   export material autumn_amber {
     ramp { mode = auto; base = #d98236; preset = warm; }
   }
+  export material moss_velvet {
+    ramp { mode = auto; base = #4e8c41; preset = organic; }
+  }
+  export material lichen_sage {
+    ramp { mode = auto; base = #899672; preset = organic; }
+  }
+  export material lichen_gold {
+    ramp { mode = auto; base = #aba879; preset = warm; }
+  }
 
   export mask leaf_cluster {
     rows = [
-      ".11.11.",
-      "1111111",
-      "1111111",
-      ".11111."
+      "...1111..1111...",
+      "..111111111111..",
+      ".11111111111111.",
+      "1111111111111111",
+      "1111111111111111",
+      ".11111111111111.",
+      "..111111111111..",
+      "...1111..1111..."
     ];
+  }
+
+  export tile moss {
+    roughness = 0.92;
+    metallic = 0.0;
+    normal_strength = 1.3;
+    fill moss_carpet {
+      material = moss_velvet;
+      pattern blotch { scale = 9px; density = 0.52; seed = 23; to_material = deep_fern; }
+      grain clustered { amount = 2; seed = 17; }
+    }
+    pattern sunlit_spores {
+      material = moss_velvet;
+      pattern blotch { scale = 6px; density = 0.32; seed = 53; to_material = canopy_green; }
+      clip = canvas;
+    }
+    pattern velvet_tufts {
+      material = meadow_grass;
+      pattern dither { mode = cluster; density = 0.14; seed = 79; to_material = meadow_grass; }
+      clip = canvas;
+    }
+  }
+
+  export tile tundra_lichen {
+    roughness = 0.84;
+    metallic = 0.0;
+    normal_strength = 1.25;
+    fill lichen_crust {
+      material = lichen_sage;
+      pattern blotch { scale = 10px; density = 0.44; seed = 31; to_material = lichen_gold; }
+      grain clustered { amount = 1; seed = 19; }
+    }
+    pattern stone_underlay {
+      material = deep_fern;
+      pattern blotch { scale = 7px; density = 0.24; seed = 67; to_material = deep_fern; }
+      clip = canvas;
+      alpha = 0.55;
+    }
+    pattern arctic_speck {
+      material = lichen_gold;
+      pattern dither { mode = cluster; density = 0.15; seed = 97; to_material = lichen_gold; }
+      clip = canvas;
+    }
+  }
+
+  export tile meadow_canopy {
+    roughness = 0.88;
+    metallic = 0.0;
+    normal_strength = 1.25;
+    fill canopy_base {
+      material = deep_fern;
+      pattern blotch { scale = 11px; density = 0.62; seed = 19; to_material = canopy_green; }
+      grain clustered { amount = 1; seed = 31; }
+    }
+    pattern sunlit_crown {
+      material = canopy_green;
+      pattern blotch { scale = 8px; density = 0.38; seed = 47; to_material = meadow_grass; }
+      clip = canvas;
+    }
+    pattern blossom_flecks {
+      material = meadow_grass;
+      pattern dither { mode = cluster; density = 0.08; seed = 83; to_material = blossom_pink; }
+      clip = canvas;
+    }
+    part center_cluster {
+      mask = leaf_cluster;
+      material = meadow_grass;
+      at = (24px, 26px);
+      shade { form = round; light = top_left; contrast = 2; specular = 1; }
+      grain none { amount = 0; seed = 1; }
+      patches = [];
+    }
   }
 }

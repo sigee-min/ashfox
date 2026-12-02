@@ -9,6 +9,8 @@ const SNOW_LIP_IDX = atlasTileIndex('snow_lip');
 const DARK_BASALT_IDX = atlasTileIndex('dark_basalt');
 const TERRACOTTA_IDX = atlasTileIndex('terracotta');
 const ALPINE_ROCK_IDX = atlasTileIndex('alpine_rock');
+const DIRT_IDX = atlasTileIndex('dirt');
+const DIRT_PATH_IDX = atlasTileIndex('dirt_path');
 
 const emitRiserSubQuad = (
   buf: GreedyMeshBuffers,
@@ -118,6 +120,17 @@ const emitRiserBandByTileIdx = (
   }
 };
 
+const resolveRiserCliffTileIdx = (topTileIdx: number, depth: number): number => {
+  if (depth >= 3) return DARK_BASALT_IDX;
+  if (topTileIdx === TERRACOTTA_IDX) return TERRACOTTA_IDX;
+  const isSoil =
+    topTileIdx === GRASS_TOP_IDX ||
+    topTileIdx === MOSS_IDX ||
+    topTileIdx === DIRT_IDX ||
+    topTileIdx === DIRT_PATH_IDX;
+  return isSoil && depth < 2 ? DIRT_IDX : ALPINE_ROCK_IDX;
+};
+
 /** Emits texel-invariant terrain riser spans partitioned into lip and cliff strata bands. */
 export const emitRiserSpanByTile = (
   buf: GreedyMeshBuffers,
@@ -153,13 +166,9 @@ export const emitRiserSpanByTile = (
     );
   }
   if (lowerTop > yBot) {
+    const depth = lowerTop - yBot;
     const strataBand = (Math.floor(lowerTop / 4) & 1) === 0 ? 0.98 : 0.88;
-    const cliffIdx =
-      lowerTop - yBot >= 2
-        ? DARK_BASALT_IDX
-        : topTileIdx === TERRACOTTA_IDX
-          ? TERRACOTTA_IDX
-          : ALPINE_ROCK_IDX;
+    const cliffIdx = resolveRiserCliffTileIdx(topTileIdx, depth);
     emitRiserBandByTileIdx(
       buf,
       axis,

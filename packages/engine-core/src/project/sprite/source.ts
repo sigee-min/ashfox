@@ -28,11 +28,19 @@ import {
   lowerDesignValue,
   type DesignCheck,
 } from '../program/syntax/designExtract';
-import type { SourceSpan } from '../source/contract';
 import { parseHooksSource } from '../../hooks/parse';
 import { collectUsedHookAliases } from '../../hooks/resolve';
 import { ASHFOX_UNITS } from '../source/suggest';
 import { SpriteInputError } from './contract';
+import {
+  SHAPE_KEYS_BY_KIND,
+  deriveCylinderAxis,
+  lowerSpriteTileDecl,
+  normalizeShapeBlock,
+  type SpriteTileDecl,
+} from './sourceTile';
+
+export type { SpriteTileDecl };
 
 export interface SpriteSourceUnit {
   readonly kind: 'sprite' | 'module';
@@ -44,6 +52,7 @@ export interface SpriteSourceUnit {
   readonly masks: readonly Record<string, unknown>[];
   readonly materials: readonly Record<string, unknown>[];
   readonly stamps: readonly Record<string, unknown>[];
+  readonly tiles?: readonly SpriteTileDecl[];
   readonly designs?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   readonly rawDesigns?: Readonly<Record<string, Readonly<Record<string, AshfoxExpr>>>>;
   readonly designChecks?: Readonly<Record<string, readonly DesignCheck[]>>;
@@ -60,6 +69,7 @@ interface ParsedMembers {
   readonly masks: Record<string, unknown>[];
   readonly materials: Record<string, unknown>[];
   readonly stamps: Record<string, unknown>[];
+  readonly tiles: SpriteTileDecl[];
   readonly designs: Record<string, Record<string, unknown>>;
   readonly rawDesigns: Record<string, Record<string, AshfoxExpr>>;
   readonly item: Record<string, unknown>;
@@ -153,75 +163,6 @@ const exprToValue = (expr: AshfoxExpr, file: string, pixels: boolean, depth = 0)
   return failSyntax(file, expr.span, 'literal value', expr.kind);
 };
 
-const readPairPoint = (val: unknown, file: string, span: SourceSpan): readonly [number, number] => {
-  if (
-    !Array.isArray(val) ||
-    val.length !== 2 ||
-    typeof val[0] !== 'number' ||
-    typeof val[1] !== 'number'
-  ) {
-    return failSyntax(file, span, '(x, y) coordinates', String(val));
-  }
-  return [val[0], val[1]];
-};
-
-const normalizeShapeBlock = (
-  kind: string,
-  body: Record<string, unknown>,
-  file: string,
-  span: SourceSpan,
-): Record<string, unknown> => {
-  if (kind === 'circle') {
-    const r = body.r ?? body.radius;
-    const out: Record<string, unknown> = { kind: 'ellipse', cx: body.cx, cy: body.cy };
-    if (r !== undefined) {
-      out.rx = r;
-      out.ry = r;
-    }
-    return out;
-  }
-  if ((kind === 'capsule' || kind === 'line') && ('from' in body || 'to' in body)) {
-    const [x1, y1] = readPairPoint(body.from, file, span);
-    const [x2, y2] = readPairPoint(body.to, file, span);
-    const out: Record<string, unknown> = { kind, ...body, x1, y1, x2, y2 };
-    delete out.from;
-    delete out.to;
-    return out;
-  }
-  return { kind, ...body };
-};
-
-const deriveCylinderAxis = (
-  shape: Readonly<Record<string, unknown>>,
-  layerBody: Record<string, unknown>,
-): void => {
-  const shade = layerBody.shade;
-  if (!shade || typeof shade !== 'object' || Array.isArray(shade)) return;
-  const shadeRec = shade as Record<string, unknown>;
-  if (shadeRec.form !== 'cylinder' || 'axis' in shadeRec) return;
-  if (
-    (shape.kind === 'capsule' || shape.kind === 'line') &&
-    typeof shape.x1 === 'number' &&
-    typeof shape.y1 === 'number' &&
-    typeof shape.x2 === 'number' &&
-    typeof shape.y2 === 'number'
-  ) {
-    shadeRec.axis = [
-      [Math.round(shape.x1), Math.round(shape.y1)],
-      [Math.round(shape.x2), Math.round(shape.y2)],
-    ];
-  }
-};
-
-const SHAPE_KEYS_BY_KIND: Readonly<Record<string, readonly string[]>> = {
-  polygon: ['points'],
-  rect: ['x', 'y', 'width', 'height'],
-  ellipse: ['cx', 'cy', 'rx', 'ry'],
-  circle: ['cx', 'cy', 'r', 'radius'],
-  capsule: ['from', 'to', 'x1', 'y1', 'x2', 'y2', 'radius'],
-  line: ['from', 'to', 'x1', 'y1', 'x2', 'y2', 'thickness'],
-};
-
 const addSubblockField = (
   key: 'pattern' | 'grain',
   stmt: AshfoxNamedBlock,
@@ -297,9 +238,41 @@ const lowerBlock = (block: AshfoxBlock, file: string, depth = 0): Record<string,
   return record;
 };
 
+const lowerTileStmt = (
+  members: ParsedMembers,
+  stmt: AshfoxStatement,
+  target: Record<string, unknown>,
+): void => {
+  if (stmt.kind === 'assign') {
+    assertSimpleAssign(stmt, members.file, failSyntax);
+    target[stmt.path] = exprToValue(stmt.value, members.file, PIXEL_KEYS.has(stmt.path));
+    return;
+  }
+  if (stmt.kind === 'named-block') {
+    const inner: ParsedMembers = { ...members, kind: 'sprite', item: target };
+    handleTopNamedBlock(inner, stmt);
+    return;
+  }
+  failSyntax(members.file, stmt.span, 'tile layer or property', stmt.kind);
+};
+
 const addExportedDecl = (members: ParsedMembers, decl: AshfoxNamedBlock): void => {
+  if (decl.blockKind === 'tile') {
+    if (!decl.name || decl.typeRef) {
+      failSyntax(members.file, decl.span, 'named tile declaration', decl.blockKind);
+    }
+    members.tiles.push(
+      lowerSpriteTileDecl(members.file, decl, (stmt, item) => lowerTileStmt(members, stmt, item)),
+    );
+    return;
+  }
   if (!DECL_KINDS.has(decl.blockKind) || !decl.name || decl.typeRef) {
-    failSyntax(members.file, decl.span, 'mask, material, or stamp declaration', decl.blockKind);
+    failSyntax(
+      members.file,
+      decl.span,
+      'mask, material, stamp, or tile declaration',
+      decl.blockKind,
+    );
   }
   const record = lowerBlock(decl.block, members.file);
   if (Object.hasOwn(record, 'id')) {
@@ -462,6 +435,7 @@ export const parseSpriteSource = (source: string, file: string): SpriteSourceUni
     masks: [],
     materials: [],
     stamps: [],
+    tiles: [],
     designs: {},
     rawDesigns: {},
     item: { id: top.name, layers: [] },
@@ -481,6 +455,7 @@ export const parseSpriteSource = (source: string, file: string): SpriteSourceUni
     masks: members.masks,
     materials: members.materials,
     stamps: members.stamps,
+    ...(members.tiles.length > 0 ? { tiles: members.tiles } : {}),
     ...(Object.keys(members.designs).length > 0 ? { designs: members.designs } : {}),
     ...(Object.keys(members.rawDesigns).length > 0 ? { rawDesigns: members.rawDesigns } : {}),
     ...(Object.keys(designChecks).length > 0 ? { designChecks } : {}),

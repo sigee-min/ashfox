@@ -231,7 +231,7 @@ const runTests = async (): Promise<void> => {
   };
   assert.ok(manifestObj.atmosphere.alpenglow >= 0.8);
   assert.ok(manifestObj.atmosphere.mieHalo >= 0.7);
-  assert.ok(manifestObj.atmosphere.clouds && manifestObj.atmosphere.valleyMist);
+  assert.ok(manifestObj.atmosphere.valleyMist);
   assert.equal(sha256(frostBundleA.horizonGlbBytes), sha256(frostBundleB.horizonGlbBytes));
 
   const horizonRep = await validator.validateBytes(frostBundleA.horizonGlbBytes);

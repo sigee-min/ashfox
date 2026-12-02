@@ -3,16 +3,16 @@ sprite oak_planks {
   import "std/sprite/tile/wood" as wood;
 
   profile = tile;
-  canvas = (32px, 32px);
+  canvas = (64px, 64px);
   palette {}
   fill timber_base {
     material = wood.oak_timber;
-    pattern plank { height = 8px; joint = 1px; seed = 23; mortar_material = wood.oak_joint; }
-    grain none { amount = 0; seed = 41; }
+    pattern plank { height = 16px; joint = 1px; seed = 23; mortar_material = wood.oak_joint; }
+    grain soft { amount = 1; seed = 41; }
   }
   pattern grain_variation {
     material = wood.oak_timber;
-    pattern blotch { scale = 6px; density = 0.22; seed = 67; to_material = wood.birch_timber; }
+    pattern blotch { scale = 11px; density = 0.22; seed = 67; to_material = wood.birch_timber; }
     clip = canvas;
   }
 }

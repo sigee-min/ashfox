@@ -102,10 +102,10 @@ for (const badArgs of [
   assert.equal(bad.status, 2, `Expected exit 2 for ${badArgs.join(' ')}, got ${bad.status}`);
 }
 
-// 2. Assert 100% of all 197 library/std/ modules are retrievable via targeted search queries.
+// 2. Assert 100% of all 198 library/std/ modules are retrievable via targeted search queries.
 const bundled = loadBundledStdLibrary();
 const descriptors = listVirtualLibraries(bundled);
-assert.equal(descriptors.length, 197, `Expected 197 std modules, found ${descriptors.length}`);
+assert.equal(descriptors.length, 198, `Expected 198 std modules, found ${descriptors.length}`);
 
 for (const desc of descriptors) {
   const byId = searchVirtualLibraries(bundled, desc.id, { limit: 3 });
@@ -153,6 +153,7 @@ const AGENT_PROMPTS: readonly (readonly [string, readonly string[]])[] = [
   ['magic staff cast spell', ['model/weapon/staff', 'model/motion/caster', 'sound/rpg/magic_cast']],
   ['rain weather storm', ['vfx/weather/rain_sheet', 'sound/weather/storm']],
   ['cobblestone stone tile', ['sprite/tile/stone']],
+  ['earth dirt grass tile', ['sprite/tile/earth']],
   ['wood plank tile', ['sprite/tile/wood']],
   ['damage font crit number', ['sprite/ui/damage_font']],
   ['crosshair reticle UI', ['sprite/ui/crosshair']],
@@ -177,5 +178,5 @@ for (const [prompt, expectedIds] of AGENT_PROMPTS) {
 }
 
 process.stdout.write(
-  `librarysearch: 197/197 stdlib modules + ${AGENT_PROMPTS.length}/${AGENT_PROMPTS.length} multi-genre prompts passed\n`,
+  `librarysearch: 198/198 stdlib modules + ${AGENT_PROMPTS.length}/${AGENT_PROMPTS.length} multi-genre prompts passed\n`,
 );
