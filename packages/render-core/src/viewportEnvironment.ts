@@ -62,11 +62,43 @@ export const createViewportEnvironment = (id: ViewportEnvironmentId): ViewportEn
   };
 };
 
-export const addViewportLighting = (scene: THREE.Scene): void => {
-  scene.add(new THREE.HemisphereLight('#e6efff', '#626c7d', 1.15));
+export const STUDIO_ENVIRONMENT_INTENSITY = 0.52;
 
-  const keyLight = new THREE.DirectionalLight('#fff3e0', 1.65);
-  keyLight.position.set(14, 26, -18);
+export const STUDIO_RENDERER_CONFIG = Object.freeze({
+  toneMapping: THREE.NeutralToneMapping,
+  toneMappingExposure: 0.9,
+});
+
+export const STUDIO_LIGHTING_PROFILE = Object.freeze({
+  hemisphereSky: '#e6efff',
+  hemisphereGround: '#2c3340',
+  hemisphereIntensity: 0.48,
+  keyColor: '#fff3e0',
+  keyIntensity: 1.55,
+  keyPosition: [14, 26, -18] as const,
+  fillColor: '#cfe0ff',
+  fillIntensity: 0.28,
+  fillPosition: [-16, 12, -12] as const,
+  rimColor: '#dcebff',
+  rimIntensity: 0.35,
+  rimPosition: [-12, 18, 18] as const,
+});
+
+/** Applies calibrated neutral tone mapping, exposure, sRGB output, and shadow defaults. */
+export const configureStudioRendererTone = (renderer: THREE.WebGLRenderer): void => {
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = STUDIO_RENDERER_CONFIG.toneMapping;
+  renderer.toneMappingExposure = STUDIO_RENDERER_CONFIG.toneMappingExposure;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+};
+
+export const addViewportLighting = (scene: THREE.Scene): void => {
+  const p = STUDIO_LIGHTING_PROFILE;
+  scene.add(new THREE.HemisphereLight(p.hemisphereSky, p.hemisphereGround, p.hemisphereIntensity));
+
+  const keyLight = new THREE.DirectionalLight(p.keyColor, p.keyIntensity);
+  keyLight.position.set(p.keyPosition[0], p.keyPosition[1], p.keyPosition[2]);
   keyLight.castShadow = true;
   keyLight.shadow.mapSize.set(2048, 2048);
   keyLight.shadow.camera.near = 0.1;
@@ -79,12 +111,12 @@ export const addViewportLighting = (scene: THREE.Scene): void => {
   keyLight.shadow.normalBias = 0.02;
   scene.add(keyLight);
 
-  const fillLight = new THREE.DirectionalLight('#cfe0ff', 0.65);
-  fillLight.position.set(-16, 12, -12);
+  const fillLight = new THREE.DirectionalLight(p.fillColor, p.fillIntensity);
+  fillLight.position.set(p.fillPosition[0], p.fillPosition[1], p.fillPosition[2]);
   scene.add(fillLight);
 
-  const rimLight = new THREE.DirectionalLight('#dcebff', 0.95);
-  rimLight.position.set(-12, 18, 18);
+  const rimLight = new THREE.DirectionalLight(p.rimColor, p.rimIntensity);
+  rimLight.position.set(p.rimPosition[0], p.rimPosition[1], p.rimPosition[2]);
   scene.add(rimLight);
 };
 

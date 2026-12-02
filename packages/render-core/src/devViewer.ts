@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createStudioEnvironmentMap } from './sceneMaterials';
+import { configureStudioRendererTone } from './viewportEnvironment';
 import type { DevViewerState, ViewerContext } from './devViewer/contract';
 import { createViewerDom, renderDiagnostics, renderInspectSelection } from './devViewer/dom';
 import {
@@ -41,11 +42,7 @@ const applyViewerState = async (ctx: ViewerContext, state: DevViewerState): Prom
 export const mountDevViewer = (): void => {
   const dom = createViewerDom();
   const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
+  configureStudioRendererTone(renderer);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   dom.viewport.appendChild(renderer.domElement);
   const environmentTarget = createStudioEnvironmentMap(renderer);

@@ -117,7 +117,7 @@ const updateCastingShadowLight = (
   halfExtent: number,
   twilight: boolean,
 ): void => {
-  child.intensity = twilight ? 1.35 : 2.15;
+  child.intensity = twilight ? 1.35 : 1.75;
   child.color.set(twilight ? '#c0d6ff' : '#fff5e6');
   if (child.shadow.mapSize.width !== 2048) {
     child.shadow.mapSize.set(2048, 2048);
@@ -162,12 +162,12 @@ export const createTwilightSkyTexture = (): THREE.CanvasTexture => {
 
 const applyAmbientOrFillLight = (child: THREE.Object3D, twilight: boolean): void => {
   if (child instanceof THREE.HemisphereLight) {
-    child.color.set(twilight ? '#7a96dc' : '#edf3ff');
-    child.groundColor.set(twilight ? '#4c3e61' : '#6c7686');
-    child.intensity = twilight ? 1.65 : 1.55;
+    child.color.set(twilight ? '#7a96dc' : '#e6efff');
+    child.groundColor.set(twilight ? '#3c3252' : '#2c3340');
+    child.intensity = twilight ? 0.78 : 0.62;
   } else if (child instanceof THREE.DirectionalLight && !child.castShadow) {
-    child.color.set(twilight ? '#809ad8' : '#d8e6ff');
-    child.intensity = twilight ? 0.95 : 0.95;
+    child.color.set(twilight ? '#809ad8' : '#cfe0ff');
+    child.intensity = twilight ? 0.42 : 0.35;
   }
 };
 

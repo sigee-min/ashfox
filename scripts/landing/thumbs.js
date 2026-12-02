@@ -57,7 +57,19 @@ const bundleThreeRuntime = () => {
         import * as THREE from 'three';
         import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
         import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-        window.__THREE_THUMBS__ = { THREE, GLTFLoader, RoomEnvironment };
+        import {
+          STUDIO_ENVIRONMENT_INTENSITY,
+          STUDIO_LIGHTING_PROFILE,
+          STUDIO_RENDERER_CONFIG,
+        } from './packages/render-core/src/viewportEnvironment.ts';
+        window.__THREE_THUMBS__ = {
+          THREE,
+          GLTFLoader,
+          RoomEnvironment,
+          STUDIO_ENVIRONMENT_INTENSITY,
+          STUDIO_LIGHTING_PROFILE,
+          STUDIO_RENDERER_CONFIG,
+        };
       `,
       resolveDir: root,
       loader: 'js',
@@ -79,12 +91,19 @@ const renderHtml = (items) => `<!doctype html>
 <script src="/three.js"></script>
 <script>
 (async () => {
-  const { THREE, GLTFLoader, RoomEnvironment } = window.__THREE_THUMBS__;
+  const {
+    THREE,
+    GLTFLoader,
+    RoomEnvironment,
+    STUDIO_ENVIRONMENT_INTENSITY,
+    STUDIO_LIGHTING_PROFILE,
+    STUDIO_RENDERER_CONFIG,
+  } = window.__THREE_THUMBS__;
   const canvas = document.getElementById('c');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, alpha: false });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMapping = STUDIO_RENDERER_CONFIG.toneMapping;
+  renderer.toneMappingExposure = STUDIO_RENDERER_CONFIG.toneMappingExposure;
   renderer.setPixelRatio(1);
   renderer.setSize(${WIDTH}, ${HEIGHT}, false);
 
@@ -107,17 +126,18 @@ const renderHtml = (items) => `<!doctype html>
   const scene = new THREE.Scene();
   scene.background = bgTex;
   scene.environment = envTarget.texture;
-  scene.environmentIntensity = 0.85;
+  scene.environmentIntensity = STUDIO_ENVIRONMENT_INTENSITY;
 
-  scene.add(new THREE.HemisphereLight(0xf0f4ff, 0x1a2029, 1.15));
-  const key = new THREE.DirectionalLight(0xfff1dc, 1.9);
-  key.position.set(14, 22, -16);
+  const lp = STUDIO_LIGHTING_PROFILE;
+  scene.add(new THREE.HemisphereLight(lp.hemisphereSky, lp.hemisphereGround, lp.hemisphereIntensity));
+  const key = new THREE.DirectionalLight(lp.keyColor, lp.keyIntensity);
+  key.position.set(...lp.keyPosition);
   scene.add(key);
-  const fill = new THREE.DirectionalLight(0xcbe0ff, 0.75);
-  fill.position.set(-16, 10, -10);
+  const fill = new THREE.DirectionalLight(lp.fillColor, lp.fillIntensity);
+  fill.position.set(...lp.fillPosition);
   scene.add(fill);
-  const rim = new THREE.DirectionalLight(0xe6efff, 1.05);
-  rim.position.set(-10, 14, 18);
+  const rim = new THREE.DirectionalLight(lp.rimColor, lp.rimIntensity);
+  rim.position.set(...lp.rimPosition);
   scene.add(rim);
 
   const camera = new THREE.PerspectiveCamera(34, ${WIDTH} / ${HEIGHT}, 0.05, 500);

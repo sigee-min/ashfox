@@ -10,7 +10,9 @@ import type { CameraMode } from './cameraPresets';
 import { applyCameraPreset, applySignedProjectViewPreset } from './cameraPresets';
 import type { ProjectSceneProjection } from './sceneTypes';
 import {
+  STUDIO_ENVIRONMENT_INTENSITY,
   addViewportLighting,
+  configureStudioRendererTone,
   createViewportEnvironment,
   type ViewportEnvironment,
   type ViewportEnvironmentId,
@@ -66,11 +68,7 @@ const createRenderer = (
     preserveDrawingBuffer: true,
     powerPreference: 'high-performance',
   });
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
+  configureStudioRendererTone(renderer);
   renderer.setPixelRatio(1);
   renderer.setSize(dimensions.width, dimensions.height, false);
   return renderer;
@@ -84,6 +82,7 @@ export const createCaptureSurface = (options: CaptureSurfaceOptions): CaptureSur
   const environmentTarget = createStudioEnvironmentMap(renderer);
   scene.background = environment.background;
   scene.environment = environmentTarget.texture;
+  scene.environmentIntensity = STUDIO_ENVIRONMENT_INTENSITY;
   scene.fog = environment.fog;
   addViewportLighting(scene);
 
