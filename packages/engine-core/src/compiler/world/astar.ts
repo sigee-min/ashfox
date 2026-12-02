@@ -53,6 +53,28 @@ const worldToCell = (wx: number, wz: number, gridSize: number, size: number): [n
   ];
 };
 
+const computeHeadingPenalty = (
+  opts: RoadRouteOptions,
+  parent: Int32Array,
+  cur: number,
+  cx: number,
+  cz: number,
+  dx: number,
+  dz: number,
+  step: number,
+): number => {
+  if (opts.routeKind === 'ferry') return 0;
+  const prev = parent[cur]!;
+  if (prev < 0) return 0;
+  const px = prev % opts.gridSize;
+  const pz = (prev - px) / opts.gridSize;
+  const [inX, inZ] = [cx - px, cz - pz];
+  const inLen = Math.hypot(inX, inZ);
+  if (inLen < 1e-6) return 0;
+  const dot = (inX * dx + inZ * dz) / (inLen * step);
+  return dot < 0.72 ? (1 - dot) * 0.28 * step * opts.cellSize : 0;
+};
+
 const edgeTraversalCost = (
   opts: RoadRouteOptions,
   cur: number,
@@ -60,8 +82,12 @@ const edgeTraversalCost = (
   step: number,
 ): number => {
   const distM = step * opts.cellSize;
+  if (opts.routeKind === 'ferry') {
+    const onDryLand = opts.heights[next]! > opts.seaLevel + 2.5;
+    return distM * (onDryLand ? 12 : 1);
+  }
   const slope = Math.abs(opts.heights[next]! - opts.heights[cur]!) / distM;
-  const slopePen = slope > opts.maxSlope ? 1 + (slope - opts.maxSlope) * 28 : 1 + slope * 2;
+  const slopePen = slope > opts.maxSlope ? 1 + (slope - opts.maxSlope) * 28 : 1 + slope * 1.15;
   const isSea = opts.gradeTerrain && opts.heights[next]! <= opts.seaLevel;
   const waterPen = isSea ? 25 : opts.riverMask[next]! > 0.2 ? 4.5 : 1;
   return distM * slopePen * waterPen;
@@ -84,7 +110,8 @@ const relaxAStarNeighbors = (
     if (nx < 0 || nz < 0 || nx >= opts.gridSize || nz >= opts.gridSize) continue;
     const nIdx = nz * opts.gridSize + nx;
     if (closed[nIdx]) continue;
-    const tentative = gScore[cur]! + edgeTraversalCost(opts, cur, nIdx, step);
+    const turnPen = computeHeadingPenalty(opts, parent, cur, cx, cz, dx, dz, step);
+    const tentative = gScore[cur]! + edgeTraversalCost(opts, cur, nIdx, step) + turnPen;
     if (tentative < gScore[nIdx]!) {
       gScore[nIdx] = tentative;
       parent[nIdx] = cur;

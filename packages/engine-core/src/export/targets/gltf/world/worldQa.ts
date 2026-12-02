@@ -170,7 +170,11 @@ const drawRoadOverlays = (
   const pxPerM = span / product.heightfield.size;
   for (const road of product.roads) {
     if (road.routeKind === 'ferry') {
-      drawPolyline(rgba, width, height, road.points, toPx, [110, 194, 214], 0.9);
+      for (let i = 1; i < road.points.length; i += 2) {
+        const [x0, y0] = toPx(road.points[i - 1]![0], road.points[i - 1]![2]);
+        const [x1, y1] = toPx(road.points[i]![0], road.points[i]![2]);
+        drawLine(rgba, width, height, x0, y0, x1, y1, [164, 214, 232], 0.8);
+      }
       continue;
     }
     const isPaved = road.kind === 'road';

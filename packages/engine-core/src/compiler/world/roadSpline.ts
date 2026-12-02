@@ -161,15 +161,28 @@ const resampleByArcLength2d = (
   return out;
 };
 
+const relaxControlPoints2d = (pts: [number, number][], passes: number): [number, number][] => {
+  const out: [number, number][] = pts.map(([x, z]) => [x, z]);
+  for (let p = 0; p < passes; p += 1) {
+    for (let i = 1; i < out.length - 1; i += 1) {
+      const a = out[i - 1]!;
+      const b = out[i]!;
+      const c = out[i + 1]!;
+      out[i] = [a[0] * 0.25 + b[0] * 0.5 + c[0] * 0.25, a[1] * 0.25 + b[1] * 0.5 + c[1] * 0.25];
+    }
+  }
+  return out;
+};
+
 /** Converts an 8-dir A* polyline into a Douglas-Peucker + Centripetal Catmull-Rom + arc-length resampled spline. */
 export const smoothLegToSpline = (
   raw: readonly (readonly [number, number])[],
   cellSize: number,
   width: number,
 ): [number, number][] => {
-  const eps = Math.max(1.2, Math.min(cellSize * 1.5, width * 0.6));
-  const maxCtrlSpan = Math.max(10, cellSize * 6);
-  const ctrl = simplifyAndSubdivide2d(raw, eps, maxCtrlSpan);
+  const eps = Math.max(2.0, Math.min(cellSize * 2.8, width * 0.7));
+  const maxCtrlSpan = Math.max(12, cellSize * 7);
+  const ctrl = relaxControlPoints2d(simplifyAndSubdivide2d(raw, eps, maxCtrlSpan), 2);
   const dense = sampleCatmullRomCurve(ctrl, cellSize);
   return resampleByArcLength2d(dense, cellSize);
 };

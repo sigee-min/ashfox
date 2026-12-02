@@ -9,27 +9,27 @@ model war_horse {
 
   skeleton HorseSkeleton implements quad.QuadrupedRig {
     bind root { parent_origin = (0u, 0u, 0u); }
-    bind pelvis { parent_origin = (0u, 16u, 6.5u); }
-    bind spine { parent_origin = (0u, 0u, -6.5u); }
-    bind chest { parent_origin = (0u, 0.5u, -6.5u); }
+    bind pelvis { parent_origin = (0u, 16u, 7u); }
+    bind spine { parent_origin = (0u, 0u, -7u); }
+    bind chest { parent_origin = (0u, 0.5u, -7u); }
     bind neck { parent_origin = (0u, 3.5u, -2.5u); }
-    bind head { parent_origin = (0u, 7u, -3.2u); }
+    bind head { parent_origin = (0u, 7u, -3.5u); }
     bind jaw { parent_origin = (0u, -2u, -3.5u); }
     bind ear_l { parent_origin = (-2u, 3.4u, 1u); }
     bind ear_r { parent_origin = (2u, 3.4u, 1u); }
-    bind tail_base { parent_origin = (0u, 1u, 3u); }
-    bind tail_mid { parent_origin = (0u, -2.5u, 2.5u); }
-    bind tail_tip { parent_origin = (0u, -4u, 1u); }
-    bind front_left_upper { parent_origin = (-3u, -2u, 0u); }
+    bind tail_base { parent_origin = (0u, 1.5u, 3.5u); }
+    bind tail_mid { parent_origin = (0u, -2.5u, 3.5u); }
+    bind tail_tip { parent_origin = (0u, -4.5u, 1.5u); }
+    bind front_left_upper { parent_origin = (-3u, -2u, -1.5u); }
     bind front_left_lower { parent_origin = (0u, -6.5u, 0.2u); }
     bind front_left_paw { parent_origin = (0u, -5u, -0.2u); }
-    bind front_right_upper { parent_origin = (3u, -2u, 0u); }
+    bind front_right_upper { parent_origin = (3u, -2u, -1.5u); }
     bind front_right_lower { parent_origin = (0u, -6.5u, 0.2u); }
     bind front_right_paw { parent_origin = (0u, -5u, -0.2u); }
-    bind back_left_thigh { parent_origin = (-3u, -1.5u, 0u); }
+    bind back_left_thigh { parent_origin = (-3u, -1.5u, 0.5u); }
     bind back_left_hock { parent_origin = (0u, -6.5u, 0.5u); }
     bind back_left_paw { parent_origin = (0u, -5u, -0.5u); }
-    bind back_right_thigh { parent_origin = (3u, -1.5u, 0u); }
+    bind back_right_thigh { parent_origin = (3u, -1.5u, 0.5u); }
     bind back_right_hock { parent_origin = (0u, -6.5u, 0.5u); }
     bind back_right_paw { parent_origin = (0u, -5u, -0.5u); }
   }
@@ -74,8 +74,8 @@ model war_horse {
       bone root {
         cube blanket { origin = (-3.5u, 1.2u, -4.4u); size = (7u, 2u, 8u); surface = skin.blanket; }
         cube seat_base { origin = (-3.0u, 3.2u, -3.6u); size = (6u, 2u, 6u); surface = skin.seat; }
-        cube pommel { origin = (-2.5u, 4.1u, -4.0u); size = (5u, 2u, 2u); pivot = (0u, 4.3u, -3.2u); rotation = (-16deg, 0deg, 0deg); surface = skin.leather; }
-        cube cantle { origin = (-2.5u, 4.1u, 1.0u); size = (5u, 2u, 2u); pivot = (0u, 4.3u, 1.8u); rotation = (18deg, 0deg, 0deg); surface = skin.leather; }
+        cube pommel { origin = (-2.5u, 4.4u, -4.4u); size = (5u, 2u, 2u); pivot = (0u, 4.6u, -3.6u); rotation = (-16deg, 0deg, 0deg); surface = skin.leather; }
+        cube cantle { origin = (-2.5u, 4.4u, 2.0u); size = (5u, 2u, 2u); pivot = (0u, 4.6u, 2.8u); rotation = (18deg, 0deg, 0deg); surface = skin.leather; }
         cube strap_l { origin = (-3.7u, -2.0u, -2.0u); size = (1u, 4u, 2u); mirror_x = strap_r; surface = skin.strap; }
         cube stirrup_l { origin = (-3.8u, -3.0u, -2.2u); size = (1u, 1u, 2u); mirror_x = stirrup_r; surface = skin.brass; }
       }
@@ -98,25 +98,24 @@ model war_horse {
     material = double;
     texture atlas {
       density = 2; atlas = (256px, 256px); background = v; background_alpha = 0;
-      palette { v=#000000; c=(#753d24,#a85835,#db895e); d=(#4a2517,#693822,#8f5033); m=(#2e2624,#423734,#5c4e4a); b=(#cfc2b2,#ede4d7,#fcf9f2); h=(#222024,#36333a,#4d4952); n=(#3d302d,#594642,#78605b); k=#24201f; e=#7d4925; w=#f7f4ed; }
+      palette { v=#000000; c=(#8c4627,#a85834,#c46e47); d=(#64331f,#7c4028,#965236); m=(#1f1a19,#2b2422,#3b3330); b=(#d6cab8,#ede5d8,#fcf9f2); h=(#1e1c20,#2e2b32,#423f48); n=(#783e28,#914f34,#ab6143); k=#24201f; e=#7d4925; w=#f7f4ed; }
       stamp en { pixels="kkk/kwb/kbb/kkk"; k=k; w=w; b=e; }
       stamp eb { pixels=".../.../.../kkk"; k=k; }
       stamp ea { pixels="kkk/wwk/bbb/kkk"; k=k; w=w; b=e; }
       stamp bz { pixels=".bb./.bb./.bb./bbbb/.bb."; b=b; }
-      stamp dap { pixels=".dd./d..d/.dd."; d=d; }
-      chart pelvis box { fill=c; roughness=0.68; grain=soft; pattern ao{strength=0.38;radius=1u;} face east{stamp dap{at=(2px,2px);protect=true;}} }
-      chart spine box { fill=c; roughness=0.68; grain=soft; pattern ao{strength=0.38;radius=1u;} pattern border{paint=d;width=1px;edges=top;} }
-      chart chest box { fill=c; roughness=0.68; grain=soft; pattern gradient{to=d;axis=y;space=local;soft=0.35;} pattern ao{strength=0.38;radius=1u;} }
-      chart accent box { fill=m; roughness=0.82; grain=clustered; pattern ao{strength=0.36;radius=0.8u;} }
-      chart neck box { fill=c; roughness=0.68; grain=soft; pattern gradient{to=d;axis=y;space=local;soft=0.35;} pattern ao{strength=0.36;radius=1u;} }
-      chart head box { fill=c; roughness=0.68; grain=soft; pattern ao{strength=0.32;radius=0.8u;} face north{stamp bz{at=(2px,1px);protect=true;}} }
-      chart muzzle box { fill=n; roughness=0.64; grain=soft; pattern gradient{to=c;axis=z;space=local;soft=0.35;} }
-      chart nose box { fill=n; roughness=0.42; grain=none; pattern ao{strength=0.25;radius=0.6u;} }
-      chart ear box { fill=c; roughness=0.72; grain=soft; pattern gradient{to=m;axis=y;space=local;soft=0.35;} pattern border{paint=m;width=1px;edges=top;} pattern ao{strength=0.32;radius=0.8u;} }
-      chart limb_upper box { fill=c; roughness=0.68; grain=soft; pattern ao{strength=0.36;radius=1u;} }
-      chart thigh box { fill=c; roughness=0.68; grain=soft; pattern ao{strength=0.36;radius=1u;} }
-      chart limb_lower box { fill=d; roughness=0.72; grain=soft; pattern gradient{to=m;axis=y;space=local;soft=0.35;} pattern border{paint=b;width=1px;edges=bottom;} }
-      chart hoof box { fill=h; roughness=0.38; metallic=0.08; grain=none; pattern border{paint=b;width=1px;edges=top;} }
+      chart pelvis box { fill=c; roughness=0.68; grain=none; pattern gradient{from=d;to=c;axis=y;space=local;soft=0.35;} pattern ao{strength=0.35;radius=1u;} }
+      chart spine box { fill=c; roughness=0.68; grain=none; pattern gradient{from=d;to=c;axis=y;space=local;soft=0.35;} pattern ao{strength=0.35;radius=1u;} }
+      chart chest box { fill=c; roughness=0.68; grain=none; pattern gradient{from=d;to=c;axis=y;space=local;soft=0.35;} pattern ao{strength=0.35;radius=1u;} }
+      chart accent box { fill=m; roughness=0.82; grain=soft; pattern gradient{to=h;axis=z;space=local;soft=0.35;} pattern ao{strength=0.34;radius=0.8u;} }
+      chart neck box { fill=c; roughness=0.68; grain=none; pattern gradient{from=d;to=c;axis=y;space=local;soft=0.35;} pattern ao{strength=0.32;radius=1u;} }
+      chart head box { fill=c; roughness=0.68; grain=none; pattern gradient{from=d;to=c;axis=y;space=local;soft=0.4;} pattern ao{strength=0.28;radius=0.8u;} face north{stamp bz{at=(2px,1px);protect=true;}} }
+      chart muzzle box { fill=n; roughness=0.62; grain=none; pattern gradient{from=n;to=c;axis=z;space=local;soft=0.3;} }
+      chart nose box { fill=m; roughness=0.40; grain=none; pattern ao{strength=0.28;radius=0.6u;} }
+      chart ear box { fill=c; roughness=0.72; grain=none; pattern gradient{from=c;to=m;axis=y;space=local;soft=0.35;} pattern border{paint=m;width=1px;edges=top;} pattern ao{strength=0.30;radius=0.8u;} }
+      chart limb_upper box { fill=c; roughness=0.68; grain=none; pattern gradient{from=d;to=c;axis=y;space=local;soft=0.35;} pattern ao{strength=0.32;radius=1u;} }
+      chart thigh box { fill=c; roughness=0.68; grain=none; pattern gradient{from=d;to=c;axis=y;space=local;soft=0.35;} pattern ao{strength=0.32;radius=1u;} }
+      chart limb_lower box { fill=d; roughness=0.70; grain=none; pattern gradient{from=d;to=c;axis=y;space=local;soft=0.45;} pattern border{paint=b;width=1px;edges=bottom;} }
+      chart hoof box { fill=h; roughness=0.36; metallic=0.08; grain=none; pattern border{paint=b;width=1px;edges=top;} }
       chart tail_base box { fill=m; roughness=0.82; grain=soft; pattern ao{strength=0.35;radius=0.8u;} }
       chart tail_mid box { fill=m; roughness=0.82; grain=soft; pattern gradient{to=h;axis=y;space=local;soft=0.4;} }
       chart tail_tip box { fill=m; roughness=0.82; grain=soft; pattern border{paint=b;width=1px;edges=bottom;} }

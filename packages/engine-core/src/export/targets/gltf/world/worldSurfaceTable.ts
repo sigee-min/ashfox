@@ -40,7 +40,7 @@ const ROAD_SURFACE_STYLE: readonly (readonly [
   readonly [number, number, number],
 ])[] = [
   ['cobble_road', [0.98, 0.96, 0.94]],
-  ['grass_lip', [0.84, 0.64, 0.44]],
+  ['beach_sand', [0.84, 0.72, 0.54]],
   ['alpine_rock', [0.96, 0.97, 0.99]],
   ['riverbed_pebble', [0.94, 0.92, 0.88]],
   ['beach_sand', [1, 0.94, 0.72]],
@@ -50,7 +50,7 @@ export const ROAD_SURFACE_RGB: Readonly<
   Record<WorldRoadSurface, readonly [number, number, number]>
 > = {
   cobble: [0.84, 0.8, 0.75],
-  dirt: [0.68, 0.5, 0.34],
+  dirt: [0.84, 0.7, 0.5],
   stone: [0.78, 0.8, 0.83],
   gravel: [0.74, 0.72, 0.68],
   sand: [0.9, 0.82, 0.6],
@@ -58,7 +58,7 @@ export const ROAD_SURFACE_RGB: Readonly<
 
 export const CURB_RGB: readonly [number, number, number] = [0.66, 0.65, 0.64];
 export const SKIRT_RGB: readonly [number, number, number] = [0.5, 0.49, 0.48];
-export const TRAIL_SKIRT_RGB: readonly [number, number, number] = [0.54, 0.42, 0.28];
+export const TRAIL_SKIRT_RGB: readonly [number, number, number] = [0.64, 0.62, 0.44];
 
 export const BIOME_TILE_IDX = Uint8Array.from(
   WORLD_BIOME_IDS.map((b) => atlasTileIndex(BIOME_TILES[b])),
@@ -95,8 +95,8 @@ export const resolveRoadRibbonTile = (
   profileKind: RoadProfileKind,
   isCurb: boolean,
 ): TerrainAtlasTile => {
-  if (isCurb) return profileKind === 'trail' ? 'moss' : 'alpine_rock';
-  return profileKind === 'trail' ? 'grass_lip' : 'cobble_road';
+  if (isCurb) return profileKind === 'trail' ? 'grass_lip' : 'alpine_rock';
+  return profileKind === 'trail' ? 'beach_sand' : 'cobble_road';
 };
 
 interface RoadPbrTextures {
