@@ -16,10 +16,10 @@ import {
   defaultRadiosityConfig,
   sampleRadiosityAt16,
 } from '../../src/compiler/structure/interior/radiosity';
+import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/metaHooks';
 import {
   buildSunShaftMeshPrimitives,
   defaultSunShaftConfig,
-  emitPlayableInteriorMeta,
   generateInteriorSunShafts,
   generateTranslucentWindowPanes,
 } from '../../src/compiler/structure/interior/sunShaft';

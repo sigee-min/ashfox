@@ -15,10 +15,10 @@ import {
 import type { CompiledInteriorRoom } from './types';
 import { parseHexRgb } from '../../../textures/color';
 import { bakeSubVoxelColors0, sampleRadiosityAt16 } from './radiosity';
+import { DIRS6 } from '../gridQuery';
 import { buildSunShaftMeshPrimitives } from './sunShaft';
 import { boxYawCosSin, rotateBoxCorner } from './zoneRect';
 
-const DIRS6: readonly CubeFaceDirection[] = ['north', 'south', 'east', 'west', 'up', 'down'];
 const U = SUBVOXEL_UNITS_PER_BLOCK;
 const EPS = 1e-6;
 

@@ -17,19 +17,9 @@ import {
   type AssetValue,
   type AssetVectorValue,
 } from './value/contract';
+import { NUMBER_BOUNDARY } from './canonicalSupport';
 import { toAssetCanonicalNumber } from './value/evaluate';
 
-export const MAX_SAFE = Number.MAX_SAFE_INTEGER;
-export const NUMBER_BOUNDARY = Object.freeze({
-  minimum: -MAX_SAFE,
-  maximum: MAX_SAFE,
-  integral: false,
-});
-export const INTEGER_BOUNDARY = Object.freeze({
-  minimum: -MAX_SAFE,
-  maximum: MAX_SAFE,
-  integral: true,
-});
 export const CUBE_FACES = ['north', 'south', 'east', 'west', 'up', 'down'] as const;
 
 export type CanonicalGeometryIssue = (

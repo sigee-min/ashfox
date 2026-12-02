@@ -1,5 +1,5 @@
 import type { ExportAdaptedDocument } from '../adapter';
-import { analyzeProjectAnimationCapabilities } from '../../animation/capability';
+import { analyzeProjectAnimationCapabilities } from '../../animation/capability/project';
 import type { AnimationEffect } from '../../model';
 import { isSceneNodeEffectivelyVisible } from '../../sceneVisibility';
 import type { FindingSink } from '../../validation/contract';

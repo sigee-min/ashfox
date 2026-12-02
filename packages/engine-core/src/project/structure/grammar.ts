@@ -13,6 +13,7 @@ import {
   createDomainFail,
   decodeSignedNumber,
   decodeUnitNumber,
+  readVec3,
   suggestUnitExpected,
 } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
@@ -205,6 +206,18 @@ export const asScalar = (
     : failAst(file, entry?.span ?? span, `${name} = <scalar_expr>`, String(val));
 };
 
+const asScalarComponent = (
+  file: string,
+  span: SourceSpan,
+  entry: AttrEntry | undefined,
+  name: string,
+  value: unknown,
+): StructureScalarExpr =>
+  (typeof value === 'number' && Number.isFinite(value)) ||
+  (typeof value === 'string' && value.length > 0)
+    ? value
+    : failAst(file, entry?.span ?? span, `${name} component`, String(value));
+
 export const asVec2 = (
   file: string,
   span: SourceSpan,
@@ -216,11 +229,10 @@ export const asVec2 = (
     failAst(file, entry?.span ?? span, `${name} = (x, z)`, String(val));
   }
   const arr = val as readonly unknown[];
-  const s = (x: unknown): StructureScalarExpr =>
-    (typeof x === 'number' && Number.isFinite(x)) || (typeof x === 'string' && x.length > 0)
-      ? x
-      : failAst(file, entry?.span ?? span, `${name} component`, String(x));
-  return [s(arr[0]), s(arr[1])];
+  return [
+    asScalarComponent(file, span, entry, name, arr[0]),
+    asScalarComponent(file, span, entry, name, arr[1]),
+  ];
 };
 
 export const asVec3 = (
@@ -228,18 +240,12 @@ export const asVec3 = (
   span: SourceSpan,
   entry: AttrEntry | undefined,
   name: string,
-): ExprVec3 => {
-  const val = entry?.value;
-  if (!Array.isArray(val) || val.length !== 3) {
-    failAst(file, entry?.span ?? span, `${name} = (x, y, z)`, String(val));
-  }
-  const arr = val as readonly unknown[];
-  const s = (x: unknown): StructureScalarExpr =>
-    (typeof x === 'number' && Number.isFinite(x)) || (typeof x === 'string' && x.length > 0)
-      ? x
-      : failAst(file, entry?.span ?? span, `${name} component`, String(x));
-  return [s(arr[0]), s(arr[1]), s(arr[2])];
-};
+): ExprVec3 =>
+  readVec3(
+    entry?.value,
+    (x) => asScalarComponent(file, span, entry, name, x),
+    () => failAst(file, entry?.span ?? span, `${name} = (x, y, z)`, String(entry?.value)),
+  );
 
 export const asIntVec2 = (
   file: string,

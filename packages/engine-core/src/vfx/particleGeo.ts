@@ -1,3 +1,4 @@
+import { clamp01 } from '../math/scalar';
 import { normalize3, scale3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
 import type {
@@ -254,8 +255,6 @@ export const orientationQuat = (dir: Vec3, spinRad: number): VfxQuat => {
   return matrixToQuat(rx, up[0], bx, ry, up[1], by, rz, up[2], bz);
 };
 
-export const clampUnit = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
-
 export const scaleStopsToTrack = (
   el: CompiledVfxElement,
   duration: number,
@@ -296,7 +295,7 @@ export const analyzeAlphaCurve = (
   let minA = 1;
   let maxA = 0;
   for (const t of probeTs) {
-    const a = clampUnit(evalScalarLifeCurve(stops, t));
+    const a = clamp01(evalScalarLifeCurve(stops, t));
     if (a < minA) minA = a;
     if (a > maxA) maxA = a;
   }

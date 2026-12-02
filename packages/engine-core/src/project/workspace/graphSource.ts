@@ -18,7 +18,7 @@ import { errorDiagnostic, type SourceRef, type WorkspaceDiagnostic } from './dia
 import type { NodeRef, PackageIndex } from './graph/contract';
 import { resolveImport } from './graph/resolve';
 import { type WorkspaceLimits } from './limits';
-import { type WorkspacePackageView } from './validation';
+import { type WorkspacePackageView } from './lockCheck';
 
 export interface ParsedState {
   readonly unit: AssetSourceUnit;

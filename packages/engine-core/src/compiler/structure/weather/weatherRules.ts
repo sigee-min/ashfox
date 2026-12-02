@@ -1,11 +1,11 @@
 import type { IntVec3, WeatheringRule } from '../../../project/structure/contract';
 import type { StructureRoomMeta } from '../contract';
+import { isInsideAnyRoom, voxelAt } from '../gridQuery';
 import {
   findExteriorOutward,
   hasAdjacentSolid,
   hasExposedCardinal,
   isCustomTagged,
-  isInsideAnyRoom,
   isNearOpening,
   isProtectedAir,
   isSingleComponentWithout,
@@ -13,7 +13,6 @@ import {
   replaceWithPreservedProps,
   scanCells,
   seededNoise,
-  voxelAt,
   type WeatheringContext,
 } from './weatherCtx';
 

@@ -6,12 +6,8 @@ import {
   RESOURCE_PATH_PATTERN,
   validateResourceLocation,
 } from '../../validation/shared/location';
-import {
-  isFiniteNumber,
-  isIdentityPosition,
-  isIdentityScale,
-  validateVec,
-} from '../../validation/shared/value';
+import { isIdentityPosition, isIdentityScale } from '../../math/vec3';
+import { isFiniteNumber, validateVec } from '../../validation/shared/value';
 import type { FindingSink } from '../../validation/contract';
 
 const BEDROCK_GEOMETRY_IDENTIFIER_PATTERN = /^geometry\.[a-z0-9_.-]+$/;

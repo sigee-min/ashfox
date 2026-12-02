@@ -134,7 +134,3 @@ export const readAuthoredAssetWorkspace = (
   }
   return { ok: true, value: candidate };
 };
-
-export { readWorkspaceLock } from './lockSchema';
-export { readPackageManifest, readWorkspaceManifest } from './schema';
-export { validateWorkspaceContents } from './validation';

@@ -6,12 +6,8 @@ import {
   RESOURCE_NAMESPACE_PATTERN,
   validateResourceLocation,
 } from '../../validation/shared/location';
-import {
-  EPSILON,
-  isIdentityPosition,
-  isIdentityRotation,
-  isIdentityScale,
-} from '../../validation/shared/value';
+import { isIdentityPosition, isIdentityRotation, isIdentityScale } from '../../math/vec3';
+import { EPSILON } from '../../validation/shared/value';
 import type { FindingSink } from '../../validation/contract';
 
 const javaBlockSupportsMultiAxisRotation =

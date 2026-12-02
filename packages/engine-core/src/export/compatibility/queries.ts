@@ -4,13 +4,10 @@ import {
   type ExportCompatibilityEntry,
 } from './registry';
 import type { ExportCompatibilityOption, ExportPreset } from './contract';
+import { EXPORT_PRESETS } from '../../model/exportFormat';
 import { exportTargetDescriptorForPreset } from './target';
 
 const compatibilityEntries = registeredExportCompatibilityEntries();
-
-export const EXPORT_PRESETS = Object.freeze([
-  ...new Set(compatibilityEntries.map(({ target }) => target)),
-]) as readonly ExportPreset[];
 
 export function exportCompatibilityOptions(
   target?: ExportPreset,

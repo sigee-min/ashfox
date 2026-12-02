@@ -1,4 +1,5 @@
 import { clamp01 } from '../math/scalar';
+import { parseHexRgb } from './color';
 
 export type RampPreset =
   'warm' | 'cool' | 'metal' | 'gem' | 'wood' | 'stone' | 'organic' | 'cloth' | 'emissive' | 'vivid';
@@ -30,18 +31,9 @@ const linearToSrgb = (c: number): number =>
 
 const HEX_DIGITS = '0123456789abcdef';
 
-const hexNibble = (code: number): number => {
-  if (code >= 48 && code <= 57) return code - 48;
-  if (code >= 97 && code <= 102) return code - 87;
-  return code >= 65 && code <= 70 ? code - 55 : 0;
-};
-
 /** Parse a #rrggbb hex string to normalized [0..1] RGB triple. */
-export const hexToRgb01 = (hex: string): readonly [number, number, number] => [
-  ((hexNibble(hex.charCodeAt(1)) << 4) | hexNibble(hex.charCodeAt(2))) / 255,
-  ((hexNibble(hex.charCodeAt(3)) << 4) | hexNibble(hex.charCodeAt(4))) / 255,
-  ((hexNibble(hex.charCodeAt(5)) << 4) | hexNibble(hex.charCodeAt(6))) / 255,
-];
+export const hexToRgb01 = (hex: string): readonly [number, number, number] =>
+  parseHexRgb(hex) ?? [0, 0, 0];
 
 const formatHexChannel = (v: number): string => {
   const n = Math.max(0, Math.min(255, Math.round(clamp01(v) * 255)));

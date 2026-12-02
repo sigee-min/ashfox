@@ -19,14 +19,6 @@ export const isSafeBlobKey = (value: string): boolean =>
   !/^[A-Za-z]:/.test(value) &&
   value.split('/').every((segment) => segment.length > 0 && segment !== '.' && segment !== '..');
 
-export const isIdentityPosition = (value: Vec3): boolean =>
-  value.every((entry) => Math.abs(entry) <= EPSILON);
-
-export const isIdentityRotation = isIdentityPosition;
-
-export const isIdentityScale = (value: Vec3): boolean =>
-  value.every((entry) => Math.abs(entry - 1) <= EPSILON);
-
 export const validateVec = (
   value: Vec2 | Vec3 | readonly number[],
   expectedLength: 2 | 3 | 4,

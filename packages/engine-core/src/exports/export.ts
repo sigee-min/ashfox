@@ -8,8 +8,8 @@ export {
   type JsonExportFile,
   type ResolvedBlob,
 } from '../export/contract';
+export { EXPORT_PRESETS } from '../model/exportFormat';
 export {
-  EXPORT_PRESETS,
   exportCompatibilityFor,
   exportCompatibilityOptions,
   exportPresetForBundle,
@@ -44,10 +44,9 @@ export {
   type ResolvedExportAdapter,
 } from '../export/adapter';
 export type { ExportFormatProfile } from '../export/adapter/contract';
+export { float16ToFloat32, float32ToFloat16 } from '../export/targets/gltf/animation/float16';
 export {
   bakeModelCrowdBat,
-  float16ToFloat32,
-  float32ToFloat16,
   type BakeCrowdBatOptions,
   type BakedCrowdBat,
   type CompiledGltfSkinSource,

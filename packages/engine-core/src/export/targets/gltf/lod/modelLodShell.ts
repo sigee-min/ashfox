@@ -16,9 +16,9 @@ import { effectivelyVisibleSceneNodeIds } from '../../../../sceneVisibility';
 import { compileOpaqueCubeFaceOcclusion, type CubeFaceOcclusion } from '../../../occlusion/cube';
 import { measureCustomPrimMetrics } from '../mesh/primMesh';
 import { gltfNodeGeometryRotation } from '../mesh/rigid';
+import { isIdentityRotation } from '../../../../math/vec3';
 import {
   addVec3,
-  isIdentityRotation,
   multiplyVec3,
   quaternionFromEuler,
   rotateVec3ByQuaternion,

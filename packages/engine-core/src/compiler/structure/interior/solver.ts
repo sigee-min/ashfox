@@ -35,8 +35,6 @@ import {
   type ZoneFootprint,
 } from './zoneRect';
 
-export { validateClearPath, type ClearPathReport } from './solverPath';
-
 export interface ResolvedPropPlacement {
   readonly id: string;
   readonly original_at: Vec3;

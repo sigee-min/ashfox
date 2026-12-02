@@ -8,6 +8,7 @@ import type {
 } from '../../../project/structure/contract';
 import { withBlockProperties } from '../../../project/structure/state';
 import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
+import { OPPOSITE } from '../gridQuery';
 import { isOctagonOutside, isOctagonPerimeter } from './octagon';
 
 export interface StaircaseInput {
@@ -51,13 +52,6 @@ const RIGHT_DIR: Readonly<Record<CardinalFacing, CardinalFacing>> = {
   east: 'south',
   south: 'west',
   west: 'north',
-};
-
-const OPPOSITE: Readonly<Record<CardinalFacing, CardinalFacing>> = {
-  north: 'south',
-  south: 'north',
-  east: 'west',
-  west: 'east',
 };
 
 const assertCellValid = (ctx: StairEvalContext, x: number, y: number, z: number): void => {

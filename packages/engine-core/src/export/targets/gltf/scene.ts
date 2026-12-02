@@ -16,14 +16,8 @@ import {
   trsMat4,
   type Mat4,
 } from './mesh/rigid';
-import {
-  addVec3,
-  isIdentityRotation,
-  isIdentityScale,
-  multiplyVec3,
-  quaternionFromEuler,
-  subtractVec3,
-} from './spatial';
+import { isIdentityRotation, isIdentityScale } from '../../../math/vec3';
+import { addVec3, multiplyVec3, quaternionFromEuler, subtractVec3 } from './spatial';
 import type { GltfCompiledScene, GltfSceneCompileOptions } from './graph';
 import type { GltfNode } from './contract';
 

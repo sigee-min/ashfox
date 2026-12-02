@@ -46,6 +46,7 @@ import {
   type EmitCulledQuadFn,
   type LocalBoxSpec,
 } from './shapes';
+import { DIRS6, voxelAt } from '../gridQuery';
 import { emitArchitecturalTrims } from '../trim/trim';
 import {
   resolveStructureTrimProfile,
@@ -54,9 +55,6 @@ import {
 } from '../trim/trimProfile';
 import { emitInteriorBakedMeshes, isCoveredByTranslucentWindow } from '../interior/mesh';
 import { isNearEnclosedRoom } from '../weather/vertexWeather';
-import { voxelAt } from './subvoxel';
-
-const DIRS6: readonly CubeFaceDirection[] = ['north', 'south', 'east', 'west', 'up', 'down'];
 
 const isFaceCulled = (
   g: GreedyState,

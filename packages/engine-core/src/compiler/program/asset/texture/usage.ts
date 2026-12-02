@@ -11,7 +11,7 @@ import type { AssetTextureUsage } from './contract';
 const MAX_SIZE = 4096;
 export const MAX_DIAGNOSTICS = 256;
 
-const INTEGER_BOUNDARY = Object.freeze({
+const TEXTURE_SIZE_BOUNDARY = Object.freeze({
   minimum: 1,
   maximum: MAX_SIZE,
   integral: true,
@@ -112,7 +112,7 @@ const integer = (
     );
     return null;
   }
-  const result = toAssetCanonicalNumber(value.value, INTEGER_BOUNDARY, location.span);
+  const result = toAssetCanonicalNumber(value.value, TEXTURE_SIZE_BOUNDARY, location.span);
   if (!result.ok) {
     for (const item of result.diagnostics)
       addIssue(diagnostics, seen, location, item.code, item.message);

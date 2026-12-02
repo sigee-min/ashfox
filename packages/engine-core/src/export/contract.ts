@@ -2,7 +2,7 @@ import { EXPORT_BUNDLE_SCHEMA_VERSION as CURRENT_EXPORT_BUNDLE_SCHEMA_VERSION } 
 
 import type { BlobRef, JsonValue, ProjectId, Revision } from '../model';
 import type { AssetBuildIdentity } from '../project/asset';
-import type { InvariantFinding } from '../validation';
+import type { InvariantFinding } from '../validation/contract';
 
 export const EXPORT_BUNDLE_SCHEMA_VERSION = CURRENT_EXPORT_BUNDLE_SCHEMA_VERSION;
 

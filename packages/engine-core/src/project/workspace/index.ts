@@ -88,13 +88,10 @@ export {
   computeWorkspaceHash,
 } from './hash';
 
-export {
-  readAuthoredAssetWorkspace,
-  readPackageManifest,
-  readWorkspaceLock,
-  readWorkspaceManifest,
-  validateWorkspaceContents,
-} from './reader';
+export { readAuthoredAssetWorkspace } from './reader';
+export { readWorkspaceLock } from './lockSchema';
+export { readPackageManifest, readWorkspaceManifest } from './schema';
+export { validateWorkspaceContents } from './validation';
 
 export {
   computeWorkspaceEntryBuild,

@@ -1,11 +1,10 @@
 import type { CubeFaceDirection } from '../../../model/scene';
 import type { BatchDraft } from './batch';
 import type { BlockDescriptor, BlockRenderLayer } from '../tiles/blocks';
+import { CARDINALS, DIRS6 } from '../gridQuery';
 import { FACE_BASIS } from './lighting';
 import {
   batchFor,
-  CARDINALS,
-  DIRS6,
   faceAxes,
   fillCols,
   isExt,

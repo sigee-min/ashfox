@@ -2,11 +2,9 @@ import type { CubeFaceDirection } from '../../../model/scene';
 import { structureTileTextureId } from './atlas';
 import type { BatchDraft, MeshCtx } from './batch';
 import type { BlockDescriptor, BlockRenderLayer } from '../tiles/blocks';
+import { DIRS6, voxelAt } from '../gridQuery';
 import { FACE_BASIS } from './lighting';
 import { setVec3, tileForFace, type CachedBlockState, type LocalBoxSpec } from './shapes';
-import { voxelAt } from './subvoxel';
-
-const DIRS6: readonly CubeFaceDirection[] = ['north', 'south', 'east', 'west', 'up', 'down'];
 
 export interface TileTable {
   readonly stateDirTileIdx: Int32Array;

@@ -1,5 +1,5 @@
 import { freeze } from '../immutable';
-import { cleanVec3, cleanZero } from '../math/vec3';
+import { cleanVec3, cleanZero, cross3, dot3, normalize3 } from '../math/vec3';
 import type { UvRect, Vec2, Vec3 } from './identity';
 import type { TransformChannel, TransformKeyframe } from './motion';
 import type { PlaneNode, SceneNode } from './scene';
@@ -49,17 +49,6 @@ export interface ExpressionMotionSlotSpec {
   readonly entries: readonly ExpressionMotionEntry[];
 }
 
-const normalizeVec3 = (v: Vec3): Vec3 => {
-  const len = Math.hypot(v[0], v[1], v[2]);
-  return len > 1e-8 ? [v[0] / len, v[1] / len, v[2] / len] : [0, 0, 1];
-};
-
-const crossVec3 = (a: Vec3, b: Vec3): Vec3 => [
-  a[1] * b[2] - a[2] * b[1],
-  a[2] * b[0] - a[0] * b[2],
-  a[0] * b[1] - a[1] * b[0],
-];
-
 /** True when a scene node was lowered from an `expression_slot` variant. */
 export const isExpressionVariantNode = (node: SceneNode): boolean =>
   node.tags?.includes(EXPRESSION_VARIANT_TAG) ?? false;
@@ -93,8 +82,6 @@ interface PlacementFrame {
   readonly placementTag?: ExpressionPlacement;
 }
 
-const dot3 = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-
 const forwardBasis = (
   forward: 'north' | 'south' | 'east' | 'west' = 'north',
 ): { readonly fwd: Vec3; readonly right: Vec3 } => {
@@ -105,7 +92,7 @@ const forwardBasis = (
 };
 
 const horizontalUAxis = (normal: Vec3): Vec3 =>
-  cleanVec3(normalizeVec3([normal[2], 0, -normal[0]]));
+  cleanVec3(normalize3([normal[2], 0, -normal[0]], 1e-8, [0, 0, 1]));
 
 const combinePlanePos = (anchor: Vec3, position: Vec3, normal: Vec3): Vec3 => [
   anchor[0] + position[0] + normal[0] * EXPRESSION_PLANE_OFFSET,
@@ -202,8 +189,8 @@ const buildCornerWrapFrames = (spec: ExpressionSlotPlaneSpec): readonly Placemen
   const { centerR, offsetR, y, fwdMax } = resolveAnchorMetrics(spec, fwd, right);
   const halfW = spec.size[0] * 0.5;
   const fwdFront = spec.parentBounds ? fwdMax : spec.hasOrigin ? dot3(spec.origin, fwd) : 0;
-  const leftN = normalizeVec3([fwd[0] - right[0], 0, fwd[2] - right[2]]);
-  const rightN = normalizeVec3([fwd[0] + right[0], 0, fwd[2] + right[2]]);
+  const leftN = normalize3([fwd[0] - right[0], 0, fwd[2] - right[2]], 1e-8, [0, 0, 1]);
+  const rightN = normalize3([fwd[0] + right[0], 0, fwd[2] + right[2]], 1e-8, [0, 0, 1]);
   const leftU = horizontalUAxis(leftN);
   const rightU = horizontalUAxis(rightN);
   const leftCorner = composeXzPoint(right, centerR - offsetR, fwd, fwdFront, y);
@@ -298,9 +285,9 @@ export const buildExpressionVariantPlanes = (
   if (spec.placement === 'lateral_pair') frames = buildLateralPairFrames(spec);
   else if (spec.placement === 'corner_wrap') frames = buildCornerWrapFrames(spec);
   else {
-    const uAxis = normalizeVec3(spec.uAxis);
-    const vAxis = normalizeVec3(spec.vAxis);
-    const normal = normalizeVec3(crossVec3(uAxis, vAxis));
+    const uAxis = normalize3(spec.uAxis, 1e-8, [0, 0, 1]);
+    const vAxis = normalize3(spec.vAxis, 1e-8, [0, 0, 1]);
+    const normal = normalize3(cross3(uAxis, vAxis), 1e-8, [0, 0, 1]);
     frames = [
       {
         suffix: '',

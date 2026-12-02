@@ -39,9 +39,3 @@ export const rotateVec3ByQuaternion = (
     value[2] + 2 * (w * crossZ + secondZ),
   ];
 };
-
-export const isIdentityRotation = (rotation: Vec3): boolean =>
-  rotation.every((value) => Math.abs(value) <= 0.000001);
-
-export const isIdentityScale = (scale: Vec3): boolean =>
-  scale.every((value) => Math.abs(value - 1) <= 0.000001);

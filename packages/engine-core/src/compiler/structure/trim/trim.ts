@@ -4,6 +4,7 @@ import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
 import { emitRuns } from '../mesh/greedyMask';
 import { isInteriorRoomAirCell } from '../interior/shell';
 import type { LocalBoxSpec } from '../mesh/shapes';
+import { CARDINALS, OPPOSITE, voxelAt } from '../gridQuery';
 import * as sv from '../mesh/subvoxel';
 import {
   DIR_BIT,
@@ -195,13 +196,11 @@ const emitCorbelCell = (t: TrimCtx, x: number, y: number, z: number): number => 
   const vy = y - 1;
   if ((x + z) % 3 !== 0 || !trimSolid(t, x, y, z) || trimVox(t, x, vy, z) > 0) return 0;
   if (isInteriorRoomAirCell(t.ctx.grid.rooms, x, vy, z)) return 0;
-  const dir = sv.CARDINALS.find((c) =>
-    trimSolid(t, x - sv.OUTWARD[c][0], vy, z - sv.OUTWARD[c][1]),
-  );
+  const dir = CARDINALS.find((c) => trimSolid(t, x - sv.OUTWARD[c][0], vy, z - sv.OUTWARD[c][1]));
   if (!dir) return 0;
   const prof = resolveTrimProfileAt(t.ctx.grid, x, y, z, t.profile);
   const specs = sv.corbelStepSpecs(dir, prof.corbelTile, prof.bracketTile);
-  return emitTrimSpecs(t, [x, vy, z], specs, DIR_BIT[sv.OPPOSITE[dir]] | DIR_BIT.up);
+  return emitTrimSpecs(t, [x, vy, z], specs, DIR_BIT[OPPOSITE[dir]] | DIR_BIT.up);
 };
 
 const emitJettyCorbels = (t: TrimCtx): number => {
@@ -285,7 +284,7 @@ const emitWindowMullions = (
   const [vS, hS] = sv.windowMullionSpecs(ax, mullionTile);
   const [y0, yMax] = [op.from[1], Math.min(op.to[1], t.ctx.maxY - 1)];
   const isM = (cx: number, y: number, cz: number) => {
-    const v = sv.voxelAt(t.ctx.grid, cx, y, cz);
+    const v = voxelAt(t.ctx.grid, cx, y, cz);
     return v > 0 && t.ctx.descriptors[v]!.shape !== 'pane';
   };
   let count = 0;

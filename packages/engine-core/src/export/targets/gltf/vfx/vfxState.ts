@@ -1,7 +1,7 @@
+import { clamp01 } from '../../../../math/scalar';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import type { VfxBlendMode } from '../../../../vfx/contract';
-import { clampUnit } from '../../../../vfx/particleGeo';
 import { GltfBinaryWriter } from '../mesh/binary';
 import type {
   GltfAnimation,
@@ -90,7 +90,7 @@ export const addUnlitMaterial = (
         Number(colorFactor[0].toFixed(4)),
         Number(colorFactor[1].toFixed(4)),
         Number(colorFactor[2].toFixed(4)),
-        Number(clampUnit(colorFactor[3]).toFixed(4)),
+        Number(clamp01(colorFactor[3]).toFixed(4)),
       ]
     : undefined;
   state.materials.push(

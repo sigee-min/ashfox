@@ -1,6 +1,7 @@
 import type { CardinalFacing } from '../../../project/structure/contract';
 import type { BlockDescriptor, BlockRenderLayer } from '../tiles/blocks';
 import type { StructureGrid, StructureOpeningMeta, StructureRoomMeta } from '../contract';
+import { voxelAt } from '../gridQuery';
 import { bx, MASK_D, MASK_U, MASK_UD, type LocalBoxSpec } from './subvoxelBox';
 
 export const corbelStepSpecs = (
@@ -101,18 +102,11 @@ export const writeStripSpec = (
   out.to[2] = zAxis ? d1 : u1;
 };
 
-export const CARDINALS: readonly CardinalFacing[] = ['north', 'south', 'east', 'west'];
 export const OUTWARD: Readonly<Record<CardinalFacing, readonly [number, number]>> = {
   north: [0, -1],
   south: [0, 1],
   east: [1, 0],
   west: [-1, 0],
-};
-export const OPPOSITE: Readonly<Record<CardinalFacing, CardinalFacing>> = {
-  north: 'south',
-  south: 'north',
-  east: 'west',
-  west: 'east',
 };
 export const PERP_DIRS: Readonly<
   Record<CardinalFacing, readonly [CardinalFacing, CardinalFacing]>
@@ -146,13 +140,6 @@ export const openingSpan = (op: StructureOpeningMeta) => {
   const alongX = op.wall === 'north' || op.wall === 'south';
   const [tx, tz] = [alongX ? 1 : 0, alongX ? 0 : 1];
   return { alongX, tx, tz, len: (alongX ? op.to[0] - op.from[0] : op.to[2] - op.from[2]) + 1 };
-};
-
-export const voxelAt = (grid: StructureGrid, x: number, y: number, z: number): number => {
-  const s = grid.size;
-  return x < 0 || x >= s[0] || y < 0 || y >= s[1] || z < 0 || z >= s[2]
-    ? -1
-    : grid.voxels[(y * s[2] + z) * s[0] + x]!;
 };
 
 export const isSolidOpaqueAt = (

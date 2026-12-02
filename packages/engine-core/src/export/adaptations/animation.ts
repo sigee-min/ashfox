@@ -1,4 +1,4 @@
-import { analyzeProjectAnimationCapabilities } from '../../animation/capability';
+import { analyzeProjectAnimationCapabilities } from '../../animation/capability/project';
 import type { ExportAdaptedDocument } from '../adapter';
 import type { ExportAdaptation, ExportAdaptationReceipt } from '../contract';
 

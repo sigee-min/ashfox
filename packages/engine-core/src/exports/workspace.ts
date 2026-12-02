@@ -89,13 +89,13 @@ export {
   type ProjectSignedView,
   type ProjectViewFrame,
 } from '../project/frame';
+export { assertProjectDocument } from '../validation/project/assert';
+export { validateProjectDocument } from '../validation/project/validate';
 export {
   ProjectInvariantError,
-  assertProjectDocument,
-  validateProjectDocument,
   type InvariantFinding,
   type ValidationReport,
-} from '../validation';
+} from '../validation/contract';
 export {
   CANONICAL_IDLE_CLIP_NAME,
   evaluateProductionReadiness,

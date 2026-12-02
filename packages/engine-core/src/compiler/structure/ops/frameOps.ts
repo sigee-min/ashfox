@@ -17,12 +17,12 @@ import {
   type FrameTransform,
 } from '../weather/weathering';
 import { buildSocketMeta, putVoxel, resolvePaletteEntry } from './jigsaw';
+import { isInsideAnyRoom } from '../gridQuery';
 import {
   canPlaceRoofCell,
   collectFloorEnvelope,
   emitJettyApronAndCorbels,
   expandRoomForJetty,
-  isInsideAnyRoom,
   recordRoofMaxY,
   type FloorRoomEnvelope,
 } from './massing';

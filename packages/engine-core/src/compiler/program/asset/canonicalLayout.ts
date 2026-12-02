@@ -9,8 +9,8 @@ import type {
   InstantiatedSocketConnection,
 } from './ir';
 import { assetNumberValue, assetVectorValue } from './value/contract';
+import { NUMBER_BOUNDARY } from './canonicalSupport';
 import {
-  NUMBER_BOUNDARY,
   addExact,
   canonical,
   exactNumber,

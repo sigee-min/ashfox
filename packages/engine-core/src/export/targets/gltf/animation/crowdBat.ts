@@ -26,8 +26,6 @@ import {
 } from '../mesh/rigid';
 import { buildRestMaps, computeWorldMatrices } from '../scene';
 
-export { float16ToFloat32, float32ToFloat16 } from './float16';
-
 const GLTF_UNIT_SCALE = 1 / 16;
 const DEFAULT_CROWD_FPS = 30;
 const TEXELS_PER_BONE = 3;

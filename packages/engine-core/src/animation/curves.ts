@@ -1,8 +1,7 @@
+import { clamp01 } from '../math/scalar';
 import type { CurveSpec, TransformKeyframe, Vec3 } from './contract';
 
 const EPS = 1e-9;
-
-export const clampUnit = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t);
 
 const cubicBezierCoord = (u: number, p1: number, p2: number): number => {
   const inv = 1 - u;
@@ -30,7 +29,7 @@ export const evalCubicBezier = (
     if (Math.abs(err) < 1e-7) return cubicBezierCoord(u, y1, y2);
     const deriv = cubicBezierDeriv(u, x1, x2);
     if (Math.abs(deriv) < 1e-6) break;
-    u = clampUnit(u - err / deriv);
+    u = clamp01(u - err / deriv);
   }
   let lo = 0;
   let hi = 1;
@@ -81,7 +80,7 @@ const evalOvershoot = (t: number, amount: number): number => {
 
 /** Evaluate a CurveSpec on normalized segment progress t in [0, 1]. */
 export const evaluateCurve = (curve: CurveSpec | undefined, t: number): number => {
-  const u = clampUnit(t);
+  const u = clamp01(t);
   if (!curve || curve.kind === 'linear') return u;
   switch (curve.kind) {
     case 'step':

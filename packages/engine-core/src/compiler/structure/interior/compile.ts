@@ -5,6 +5,7 @@ import {
   type StructureOpeningMeta,
   type StructureRoomMeta,
 } from '../contract';
+import { voxelAt } from '../gridQuery';
 import { putVoxel, resolvePaletteEntry } from '../ops/jigsaw';
 import type { EvalState, FrameTransform } from '../weather/weathering';
 import { evaluateInteriorAudit } from './audit';
@@ -16,12 +17,10 @@ import { lowerInteriorToVanillaNbt } from './nbtLower';
 import { computeInteriorRadiosity } from './radiosity';
 import { buildInteriorShell } from './shell';
 import { solveInteriorLayout } from './solver';
-import {
-  emitPlayableInteriorMeta,
-  generateInteriorSunShafts,
-  generateTranslucentWindowPanes,
-} from './sunShaft';
-import { buildSculptedVolumes, type AlcoveCarveSpec } from './volume';
+import { emitPlayableInteriorMeta } from './metaHooks';
+import { generateInteriorSunShafts, generateTranslucentWindowPanes } from './sunShaft';
+import { buildSculptedVolumes } from './volume';
+import type { AlcoveCarveSpec } from './volumeOps';
 
 export type { CompiledInteriorRoom };
 
@@ -36,12 +35,6 @@ const collectCorbelCandidates = (room: StructureRoomMeta): readonly IntVec3[] =>
     out.push([room.from[0], y, z], [room.to[0], y, z]);
   }
   return out;
-};
-
-const voxelAt = (state: EvalState, x: number, y: number, z: number): number => {
-  const [w, h, d] = state.size;
-  if (x < 0 || y < 0 || z < 0 || x >= w || y >= h || z >= d) return -1;
-  return state.voxels[(y * d + z) * w + x]!;
 };
 
 const WALL_INWARD: Readonly<Record<CardinalFacing, readonly [number, number]>> = {

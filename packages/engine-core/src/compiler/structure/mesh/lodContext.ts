@@ -1,6 +1,5 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { CubeFaceDirection } from '../../../model/scene';
-import type { CardinalFacing } from '../../../project/structure/contract';
 import { parseSurfaceColor } from '../../../textures/color';
 import { hexToOklch, oklchToHex } from '../../../textures/oklch';
 import { BatchStore, createBatchDraft, pushQuad, type BatchDraft } from './batch';
@@ -9,10 +8,8 @@ import type { StructureGrid, StructureLightingField } from '../contract';
 import { computeFaceShade, FACE_BASIS } from './lighting';
 import type { CachedBlockState } from './shapes';
 import { paintTileRects } from '../tiles/tiles';
+import { DIRS6 } from '../gridQuery';
 import { isInsideEnclosedRoom, linearToSrgb } from '../weather/vertexWeather';
-
-export const DIRS6: readonly CubeFaceDirection[] = ['north', 'south', 'east', 'west', 'up', 'down'];
-export const CARDINALS: readonly CardinalFacing[] = ['north', 'south', 'east', 'west'];
 
 export type P3 = readonly [number, number, number];
 export type Box = { from: P3; to: P3 };

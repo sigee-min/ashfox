@@ -8,7 +8,7 @@ import {
   sampleComposedNumericTransformChannel,
   type NumericAnimationVec3,
 } from '../../../../animation/numericChannel';
-import { assertProjectAnimationsExportable } from '../../../../animation/capability';
+import { assertProjectAnimationsExportable } from '../../../../animation/capability/project';
 import { assertValidatedExportTargetDocument } from '../../../pipeline/validate';
 import { GltfBinaryWriter } from '../mesh/binary';
 import { isRestStatic } from './animDecimate';

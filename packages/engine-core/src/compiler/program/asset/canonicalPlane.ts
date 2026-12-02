@@ -9,9 +9,8 @@ import { compareText } from '../../../stableOrder';
 import type { InstantiatedGeometryNode } from './ir';
 import type { AssetTexturePlan } from './texture/contract';
 import type { AssetExactNumber } from './value/contract';
+import { INTEGER_BOUNDARY, NUMBER_BOUNDARY } from './canonicalSupport';
 import {
-  INTEGER_BOUNDARY,
-  NUMBER_BOUNDARY,
   exactToVector2,
   exactToVector3,
   exactVector,

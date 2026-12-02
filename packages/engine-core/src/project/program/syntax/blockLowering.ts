@@ -260,3 +260,17 @@ export const addUniqueImport = (
   aliases.add(stmt.alias);
   imports.push({ path: stmt.path, alias: stmt.alias });
 };
+
+/** Validates a 3-element tuple/array and maps each component via a domain strategy callback. */
+export const readVec3 = <T, R>(
+  elements: unknown,
+  mapComponent: (item: T) => R,
+  onInvalidLength: () => never,
+): readonly [R, R, R] => {
+  if (!Array.isArray(elements) || elements.length !== 3) return onInvalidLength();
+  return [
+    mapComponent(elements[0] as T),
+    mapComponent(elements[1] as T),
+    mapComponent(elements[2] as T),
+  ];
+};
