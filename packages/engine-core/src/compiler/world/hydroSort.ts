@@ -1,12 +1,13 @@
 export class MinHeap {
-  private readonly idx: Int32Array;
-  private readonly key: Float64Array;
+  private idx: Int32Array;
+  private key: Float64Array;
   private len = 0;
   lastPriority = 0;
 
   constructor(capacity: number) {
-    this.idx = new Int32Array(capacity);
-    this.key = new Float64Array(capacity);
+    const cap = Math.max(16, capacity);
+    this.idx = new Int32Array(cap);
+    this.key = new Float64Array(cap);
   }
 
   get size(): number {
@@ -15,10 +16,21 @@ export class MinHeap {
 
   push(index: number, priority: number): void {
     const pos = this.len;
+    if (pos >= this.idx.length) this.grow();
     this.idx[pos] = index;
     this.key[pos] = priority;
     this.len = pos + 1;
     this.siftUp(pos);
+  }
+
+  private grow(): void {
+    const nextCap = this.idx.length * 2;
+    const nextIdx = new Int32Array(nextCap);
+    const nextKey = new Float64Array(nextCap);
+    nextIdx.set(this.idx);
+    nextKey.set(this.key);
+    this.idx = nextIdx;
+    this.key = nextKey;
   }
 
   popIndex(): number {

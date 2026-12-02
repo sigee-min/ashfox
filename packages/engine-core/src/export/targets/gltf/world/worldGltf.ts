@@ -3,21 +3,16 @@ import { encodeChunkNavBin } from '../../../../compiler/world/navGraph';
 import { computeWorldBaseStep } from '../../../../compiler/world/noise';
 import { stringifyCompactDeterministicJson } from '../../../json';
 import { GltfBinaryWriter } from '../mesh/binary';
-import type {
-  GltfDocument,
-  GltfExtensionName,
-  GltfMaterial,
-  GltfMesh,
-  GltfNode,
-} from '../contract';
+import type { GltfMesh, GltfNode } from '../contract';
 import { buildGlb } from '../mesh/glb';
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
 import { buildLodDocumentMetadata, DEFAULT_LOD_HYSTERESIS } from '../lod/lodState';
-import { buildTerrainPbrAtlas } from './worldAtlas';
 import { buildDeclaredCanopyGlb } from './worldFeatures';
 import {
   WORLD_LOD_DISTANCES,
+  buildChunkGltfDoc,
+  buildChunkMaterials,
   buildWorldManifestJson,
   collectChunkMeta,
   encodeChunkHeightBin,
@@ -28,6 +23,7 @@ import {
   buildWorldHorizonGlb,
   type GreedyMeshBuffers,
 } from './worldMesh';
+import { buildChunkRoadRibbon } from './worldRoad';
 import {
   appendChunkScatterNodes,
   buildScatterMaterial,
@@ -63,38 +59,6 @@ export interface WorldGltfBundle {
   readonly manifestJson: string;
 }
 
-const buildTerrainMaterials = (writer: GltfBinaryWriter, hasWater: boolean) => {
-  const atlas = buildTerrainPbrAtlas();
-  const baseBv = writer.addBufferView(atlas.baseColorPng);
-  const mrBv = writer.addBufferView(atlas.metallicRoughnessPng);
-  const normBv = writer.addBufferView(atlas.normalPng);
-  const materials: GltfMaterial[] = [
-    {
-      name: 'world_voxel_terrain_pbr',
-      pbrMetallicRoughness: {
-        baseColorTexture: { index: 0 },
-        metallicRoughnessTexture: { index: 1 },
-        metallicFactor: 1,
-        roughnessFactor: 1,
-      },
-      normalTexture: { index: 2, scale: 0.75 },
-    },
-  ];
-  if (hasWater) {
-    materials.push({
-      name: 'world_water',
-      pbrMetallicRoughness: {
-        baseColorFactor: [1, 1, 1, 0.82],
-        metallicFactor: 0.04,
-        roughnessFactor: 0.12,
-      },
-      alphaMode: 'BLEND',
-      doubleSided: true,
-    });
-  }
-  return { imgBvs: [baseBv, mrBv, normBv] as const, materials };
-};
-
 const chunkPropsInBounds = (product: WorldProduct, x0: number, z0: number, chunkSize: number) => {
   const inBox = (x: number, z: number) =>
     x >= x0 && x < x0 + chunkSize && z >= z0 && z < z0 + chunkSize;
@@ -107,6 +71,19 @@ const chunkPropsInBounds = (product: WorldProduct, x0: number, z0: number, chunk
   };
 };
 
+const compileTexturedPrim = (writer: GltfBinaryWriter, buf: GreedyMeshBuffers, matIdx: number) =>
+  compileGltfPrimitive(
+    writer,
+    buf.positions,
+    buf.normals,
+    buf.uvs,
+    undefined,
+    matIdx,
+    buf.indices,
+    buf.colors,
+    computeOrthogonalTangents(buf.positions, buf.normals, buf.uvs, buf.indices),
+  );
+
 const pushChunkLodMesh = (
   writer: GltfBinaryWriter,
   meshes: GltfMesh[],
@@ -116,26 +93,11 @@ const pushChunkLodMesh = (
     readonly water: GreedyMeshBuffers | null;
   },
   waterMatIdx: number,
+  roadBuf: GreedyMeshBuffers | null,
+  roadMatIdx: number,
 ): number => {
-  const tangents = computeOrthogonalTangents(
-    reg.terrain.positions,
-    reg.terrain.normals,
-    reg.terrain.uvs,
-    reg.terrain.indices,
-  );
-  const prims = [
-    compileGltfPrimitive(
-      writer,
-      reg.terrain.positions,
-      reg.terrain.normals,
-      reg.terrain.uvs,
-      undefined,
-      0,
-      reg.terrain.indices,
-      reg.terrain.colors,
-      tangents,
-    ),
-  ];
+  const prims = [compileTexturedPrim(writer, reg.terrain, 0)];
+  if (roadBuf && roadMatIdx >= 0) prims.push(compileTexturedPrim(writer, roadBuf, roadMatIdx));
   if (reg.water && waterMatIdx >= 0) {
     prims.push(
       compileGltfPrimitive(
@@ -165,44 +127,6 @@ const chunkBoundingSphere = (
   return [cx, cy, cz, Math.hypot(boundsMax[0] - cx, boundsMax[1] - cy, boundsMax[2] - cz)];
 };
 
-const buildChunkGltfDoc = (
-  cx: number,
-  cz: number,
-  writer: GltfBinaryWriter,
-  nodes: GltfNode[],
-  meshes: GltfMesh[],
-  imgBvs: readonly [number, number, number],
-  materials: GltfMaterial[],
-  usesInstancing: boolean,
-): GltfDocument => {
-  const used: GltfExtensionName[] = usesInstancing
-    ? ['MSFT_lod', 'EXT_mesh_gpu_instancing']
-    : ['MSFT_lod'];
-  return {
-    asset: { version: '2.0', generator: 'ashfox engine core' },
-    extensionsUsed: used,
-    scene: 0,
-    scenes: [{ name: `c_${cx}_${cz}`, nodes: [0] }],
-    nodes,
-    buffers: [{ byteLength: writer.byteLength }],
-    bufferViews: writer.state.bufferViews,
-    accessors: writer.state.accessors,
-    meshes,
-    images: [
-      { bufferView: imgBvs[0], mimeType: 'image/png', name: 'terrain_base' },
-      { bufferView: imgBvs[1], mimeType: 'image/png', name: 'terrain_mr' },
-      { bufferView: imgBvs[2], mimeType: 'image/png', name: 'terrain_normal' },
-    ],
-    samplers: [{ magFilter: 9728, minFilter: 9728, wrapS: 10497, wrapT: 10497 }],
-    textures: [
-      { sampler: 0, source: 0, name: 'terrain_base' },
-      { sampler: 0, source: 1, name: 'terrain_mr' },
-      { sampler: 0, source: 2, name: 'terrain_normal' },
-    ],
-    materials,
-  };
-};
-
 const expandPositionsBounds = (
   positions: readonly number[] | undefined,
   min: [number, number, number],
@@ -227,6 +151,7 @@ const measureChunkGeometryBounds = (
     readonly terrain: GreedyMeshBuffers;
     readonly water: GreedyMeshBuffers | null;
   }[],
+  roadPositions: readonly number[] | undefined,
   props: readonly InstancedWorldProp[],
   fallbackMin: readonly [number, number, number],
   fallbackMax: readonly [number, number, number],
@@ -240,6 +165,7 @@ const measureChunkGeometryBounds = (
     expandPositionsBounds(reg.terrain.positions, min, max);
     expandPositionsBounds(reg.water?.positions, min, max);
   }
+  expandPositionsBounds(roadPositions, min, max);
   expandScatterBounds(props, min, max);
   return { boundsMin: min, boundsMax: max };
 };
@@ -275,6 +201,74 @@ const attachChunkLodHierarchy = (
   return [lod0Node];
 };
 
+const buildChunkLods = (product: WorldProduct, originX: number, originZ: number) => {
+  const hf = product.heightfield;
+  const baseStep = computeWorldBaseStep(hf.size, hf.chunkSize, hf.gridSize);
+  const lod0 = buildGreedyVoxelRegionMesh(product, originX, originZ, hf.chunkSize, baseStep, 2);
+  const lod1 = buildGreedyVoxelRegionMesh(product, originX, originZ, hf.chunkSize, baseStep * 2, 3);
+  const lod2 = buildGreedyVoxelRegionMesh(product, originX, originZ, hf.chunkSize, baseStep * 4, 4);
+  const roadRibbon = buildChunkRoadRibbon(product, originX, originZ, hf.chunkSize);
+  return { lod0, lod1, lod2, roadRibbon };
+};
+
+const encodeChunkGlbBytes = (
+  cx: number,
+  cz: number,
+  lods: ReturnType<typeof buildChunkLods>,
+  boundsMin: readonly [number, number, number],
+  boundsMax: readonly [number, number, number],
+  props: readonly InstancedWorldProp[],
+): Uint8Array => {
+  const { lod0, lod1, lod2, roadRibbon } = lods;
+  const writer = new GltfBinaryWriter(false);
+  const hasWater = lod0.water !== null || lod1.water !== null || lod2.water !== null;
+  const { imgBvs, roadImgBvs, materials, waterMatIdx, roadMatIdx } = buildChunkMaterials(
+    writer,
+    hasWater,
+    roadRibbon !== null,
+  );
+  const scatterMatIdx = props.length > 0 ? materials.push(buildScatterMaterial()) - 1 : -1;
+  const meshes: GltfMesh[] = [];
+  const m0 = pushChunkLodMesh(
+    writer,
+    meshes,
+    `c_${cx}_${cz}_lod0`,
+    lod0,
+    waterMatIdx,
+    roadRibbon,
+    roadMatIdx,
+  );
+  const m1 = pushChunkLodMesh(
+    writer,
+    meshes,
+    `c_${cx}_${cz}_lod1`,
+    lod1,
+    waterMatIdx,
+    roadRibbon,
+    roadMatIdx,
+  );
+  const m2 = pushChunkLodMesh(writer, meshes, `c_${cx}_${cz}_lod2`, lod2, waterMatIdx, null, -1);
+  const nodes: GltfNode[] = [{ name: `c_${cx}_${cz}` }];
+  const children = attachChunkLodHierarchy(nodes, cx, cz, m0, m1, m2, boundsMin, boundsMax);
+  const usesInstancing =
+    scatterMatIdx >= 0
+      ? appendChunkScatterNodes(props, writer, meshes, nodes, children, scatterMatIdx)
+      : false;
+  nodes[0]!.children = children;
+  const doc = buildChunkGltfDoc(
+    cx,
+    cz,
+    writer,
+    nodes,
+    meshes,
+    imgBvs,
+    roadImgBvs,
+    materials,
+    usesInstancing,
+  );
+  return buildGlb(doc, writer.toUint8Array());
+};
+
 const buildSingleChunkGlb = (
   product: WorldProduct,
   cx: number,
@@ -290,36 +284,19 @@ const buildSingleChunkGlb = (
   readonly boundsMin: readonly [number, number, number];
   readonly boundsMax: readonly [number, number, number];
 } => {
-  const hf = product.heightfield;
-  const baseStep = computeWorldBaseStep(hf.size, hf.chunkSize, hf.gridSize);
-  const lod0 = buildGreedyVoxelRegionMesh(product, originX, originZ, hf.chunkSize, baseStep, 2);
-  const lod1 = buildGreedyVoxelRegionMesh(product, originX, originZ, hf.chunkSize, baseStep * 2, 3);
-  const lod2 = buildGreedyVoxelRegionMesh(product, originX, originZ, hf.chunkSize, baseStep * 4, 4);
+  const chunkSize = product.heightfield.chunkSize;
+  const lods = buildChunkLods(product, originX, originZ);
   const { boundsMin, boundsMax } = measureChunkGeometryBounds(
-    [lod0, lod1, lod2],
+    [lods.lod0, lods.lod1, lods.lod2],
+    lods.roadRibbon?.positions,
     props,
     [originX, heightMin, originZ],
-    [originX + hf.chunkSize, heightMax, originZ + hf.chunkSize],
+    [originX + chunkSize, heightMax, originZ + chunkSize],
   );
-  const writer = new GltfBinaryWriter(false);
-  const hasWater = lod0.water !== null || lod1.water !== null || lod2.water !== null;
-  const { imgBvs, materials } = buildTerrainMaterials(writer, hasWater);
-  const waterMatIdx = hasWater ? 1 : -1;
-  const scatterMatIdx = props.length > 0 ? materials.push(buildScatterMaterial()) - 1 : -1;
-  const meshes: GltfMesh[] = [];
-  const m0 = pushChunkLodMesh(writer, meshes, `c_${cx}_${cz}_lod0`, lod0, waterMatIdx);
-  const m1 = pushChunkLodMesh(writer, meshes, `c_${cx}_${cz}_lod1`, lod1, waterMatIdx);
-  const m2 = pushChunkLodMesh(writer, meshes, `c_${cx}_${cz}_lod2`, lod2, waterMatIdx);
-  const nodes: GltfNode[] = [{ name: `c_${cx}_${cz}` }];
-  const children = attachChunkLodHierarchy(nodes, cx, cz, m0, m1, m2, boundsMin, boundsMax);
-  const usesInstancing =
-    scatterMatIdx >= 0
-      ? appendChunkScatterNodes(props, writer, meshes, nodes, children, scatterMatIdx)
-      : false;
-  nodes[0]!.children = children;
-  const doc = buildChunkGltfDoc(cx, cz, writer, nodes, meshes, imgBvs, materials, usesInstancing);
-  const drawCallsLod0 = (lod0.water ? 2 : 1) + new Set(props.map((s) => s.asset)).size;
-  return { glbBytes: buildGlb(doc, writer.toUint8Array()), drawCallsLod0, boundsMin, boundsMax };
+  const glbBytes = encodeChunkGlbBytes(cx, cz, lods, boundsMin, boundsMax, props);
+  const drawCallsLod0 =
+    (lods.lod0.water ? 2 : 1) + (lods.roadRibbon ? 1 : 0) + new Set(props.map((s) => s.asset)).size;
+  return { glbBytes, drawCallsLod0, boundsMin, boundsMax };
 };
 
 /** Compiles one terrain chunk's GLB, height bin, nav bin, and metadata. */

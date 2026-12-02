@@ -1,57 +1,12 @@
-import {
-  WORLD_BIOME_IDS,
-  type WorldBiomeId,
-  type WorldProduct,
-} from '../../../../compiler/world/contract';
+import type { WorldProduct } from '../../../../compiler/world/contract';
 import { sampleGridBilinear } from '../../../../compiler/world/noise';
-import { atlasTileIndex, type TerrainAtlasTile } from './worldAtlas';
-
-const BIOME_TILES: Readonly<Record<WorldBiomeId, TerrainAtlasTile>> = {
-  ocean_floor: 'riverbed_pebble',
-  beach_sand: 'beach_sand',
-  temperate_grass: 'grass_top',
-  temperate_forest: 'moss',
-  alpine_rock: 'alpine_rock',
-  snow_peak: 'snow_top',
-  tundra: 'tundra_lichen',
-  desert_sand: 'terracotta',
-  savanna: 'tundra_lichen',
-  tropical_rainforest: 'grass_top',
-  volcanic_basalt: 'volcanic_ash',
-  riverbed: 'riverbed_pebble',
-};
-
-const BIOME_TINTS: Readonly<Record<WorldBiomeId, readonly [number, number, number]>> = {
-  ocean_floor: [0.85, 0.9, 0.94],
-  beach_sand: [1, 0.98, 0.94],
-  temperate_grass: [0.96, 1, 0.94],
-  temperate_forest: [0.88, 0.96, 0.88],
-  alpine_rock: [0.98, 0.98, 1],
-  snow_peak: [1, 1, 1],
-  tundra: [0.95, 0.97, 0.93],
-  desert_sand: [1, 0.96, 0.9],
-  savanna: [1, 0.98, 0.88],
-  tropical_rainforest: [0.86, 0.98, 0.84],
-  volcanic_basalt: [0.92, 0.9, 0.94],
-  riverbed: [0.9, 0.95, 0.98],
-};
-
-const ROAD_SURFACE_STYLE: readonly (readonly [
-  TerrainAtlasTile,
-  readonly [number, number, number],
-])[] = [
-  ['cobble_road', [0.98, 0.96, 0.94]],
-  ['grass_lip', [0.84, 0.64, 0.44]],
-  ['alpine_rock', [0.96, 0.97, 0.99]],
-  ['riverbed_pebble', [0.94, 0.92, 0.88]],
-  ['beach_sand', [1, 0.94, 0.72]],
-];
-
-const BIOME_TILE_IDX = Uint8Array.from(WORLD_BIOME_IDS.map((b) => atlasTileIndex(BIOME_TILES[b])));
-const BIOME_TINT_FLAT = Float64Array.from(WORLD_BIOME_IDS.flatMap((b) => BIOME_TINTS[b]));
-const ROAD_TILE_IDX = Uint8Array.from(ROAD_SURFACE_STYLE.map(([tile]) => atlasTileIndex(tile)));
-const ROAD_TINT_FLAT = Float64Array.from(ROAD_SURFACE_STYLE.flatMap(([, rgb]) => rgb));
-const DEFAULT_BIOME_IDX = WORLD_BIOME_IDS.indexOf('temperate_grass');
+import {
+  BIOME_TILE_IDX,
+  BIOME_TINT_FLAT,
+  DEFAULT_BIOME_IDX,
+  ROAD_TINT_FLAT,
+  resolveColumnSurface,
+} from './worldSurfaceTable';
 
 export interface ChunkColumnScratch {
   capacity: number;
@@ -102,14 +57,18 @@ const writeSingleColumnScratch = (
   wx: number,
   wz: number,
 ): void => {
-  const h = Math.round(sampleGridBilinear(hf.heights, hf.gridSize, hf.size, wx, wz));
+  const rawH = Math.round(sampleGridBilinear(hf.heights, hf.gridSize, hf.size, wx, wz));
+  const cellH = hf.heights[idx]!;
+  const waterRaw = hf.waterLevel[idx]!;
+  const isWettedRiver = hf.riverMask[idx]! >= 0.22 && waterRaw > cellH + 0.05;
+  const h = isWettedRiver ? Math.min(rawH, Math.round(cellH)) : rawH;
   const rawBiome = hf.biomes[idx]!;
   const biomeIdx = rawBiome < BIOME_TILE_IDX.length ? rawBiome : DEFAULT_BIOME_IDX;
-  const isRoad = hf.roadMask[idx]! > 0.45;
-  const rawRoad = hf.roadSurface[idx]!;
-  const roadIdx = rawRoad < ROAD_TILE_IDX.length ? rawRoad : 0;
-  const tileIdx = isRoad ? ROAD_TILE_IDX[roadIdx]! : BIOME_TILE_IDX[biomeIdx]!;
-  const tintOff = (isRoad ? roadIdx : biomeIdx) * 3;
+  const { tileIdx, tintOff, isRoad } = resolveColumnSurface(
+    biomeIdx,
+    hf.roadMask[idx]!,
+    hf.roadSurface[idx]!,
+  );
   const tintSrc = isRoad ? ROAD_TINT_FLAT : BIOME_TINT_FLAT;
   const skyVis = hf.skylight[idx]!;
   const moistTint = 0.92 + hf.moisture[idx]! * 0.1;
@@ -134,7 +93,6 @@ const writeSingleColumnScratch = (
   scratch.flags[cellIdx] = hf.cavePortalMask[idx] === 1 ? 1 : 0;
   scratch.keys[cellIdx] =
     (((tileIdx & 0xf) << 15) | ((qr & 0x1f) << 10) | ((qg & 0x1f) << 5) | (qb & 0x1f)) >>> 0;
-  const waterRaw = hf.waterLevel[idx]!;
   scratch.waterTops[cellIdx] = waterRaw > h + 0.05 ? waterRaw : -1e6;
   const cOff = cellIdx * 3;
   scratch.rgb[cOff] = r;

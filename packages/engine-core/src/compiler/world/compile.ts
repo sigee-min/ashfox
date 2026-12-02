@@ -6,7 +6,8 @@ import { compileWorldZones } from './encounters';
 import { applyTerrainErosion, computeHorizonSkylight } from './erosion';
 import { compileHydrology } from './hydrology';
 import { compileLandmarks } from './landmark';
-import { compileSettlementsAndRoads, generateWorldScatter } from './layout';
+import { compileRoadNetwork, flattenSettlements } from './layout';
+import { generateWorldScatter } from './scatter';
 import { generateMacroTerrain } from './macro';
 import { compileNavGraph } from './navGraph';
 import { measureRoadTerrainSlope } from './noise';
@@ -49,7 +50,7 @@ const buildHeightfield = (
 });
 
 const refreshRoadSlopes = (
-  roads: ReturnType<typeof compileSettlementsAndRoads>['roads'],
+  roads: ReturnType<typeof compileRoadNetwork>['roads'],
   heights: Float32Array,
   riverMask: Float32Array,
   gridSize: number,
@@ -77,7 +78,7 @@ const compileWorldFeatures = (
   size: number,
   cellSize: number,
   hydro: ReturnType<typeof compileHydrology>,
-  layout: ReturnType<typeof compileSettlementsAndRoads>,
+  layout: ReturnType<typeof flattenSettlements> & ReturnType<typeof compileRoadNetwork>,
 ) => {
   const { caves, cavePortalMask } = compileCaves(source, heights, gridSize, size, cellSize);
   quantizeVoxelHeights(heights);
@@ -113,8 +114,8 @@ const compileBiomesAndScatter = (
   macro: ReturnType<typeof generateMacroTerrain>,
   hydro: ReturnType<typeof compileHydrology>,
   sediment: Float32Array,
-  settlements: ReturnType<typeof compileSettlementsAndRoads>['settlements'],
-  roads: ReturnType<typeof compileSettlementsAndRoads>['roads'],
+  settlements: ReturnType<typeof flattenSettlements>['settlements'],
+  roads: ReturnType<typeof compileRoadNetwork>['roads'],
 ) => {
   const bio = compileBiomesAndSplatmap(
     macro.heights,
@@ -151,7 +152,7 @@ const compileWorldPlayLayer = (
   hydro: ReturnType<typeof compileHydrology>,
   bio: ReturnType<typeof compileBiomesAndSplatmap>,
   feat: ReturnType<typeof compileWorldFeatures>,
-  layout: ReturnType<typeof compileSettlementsAndRoads>,
+  layout: ReturnType<typeof flattenSettlements>,
 ) => {
   const heightfield = buildHeightfield(
     source,
@@ -183,17 +184,31 @@ const compileWorldPlayLayer = (
   return { heightfield, zones, navGraph };
 };
 
-/** Compiles a parsed `WorldSourceUnit` into a deterministic 1m-quantized voxel `WorldProduct`. */
-export const compileWorld = (source: WorldSourceUnit): WorldProduct => {
-  const macro = generateMacroTerrain(source);
+const compileTerrainLayout = (
+  source: WorldSourceUnit,
+  macro: ReturnType<typeof generateMacroTerrain>,
+  sediment: Float32Array,
+) => {
   const { gridSize, cellSize, heights, moisture } = macro;
-  const { size, seaLevel, seed, erosion, hydrology } = source.terrain;
-  const sediment = applyTerrainErosion(heights, gridSize, cellSize, erosion, seed);
-  const hydro = compileHydrology(heights, moisture, gridSize, size, cellSize, seaLevel, hydrology);
+  const { size, seaLevel, hydrology, edge } = source.terrain;
+  const { settlements, lockedPads } = flattenSettlements(source, heights, gridSize);
+  const hydro = compileHydrology(
+    heights,
+    moisture,
+    gridSize,
+    size,
+    cellSize,
+    seaLevel,
+    hydrology,
+    edge,
+    lockedPads,
+  );
   const roadMask = new Float32Array(gridSize * gridSize);
   const roadSurface = new Uint8Array(gridSize * gridSize);
-  const layout = compileSettlementsAndRoads(
+  const roadNet = compileRoadNetwork(
     source,
+    settlements,
+    lockedPads,
     heights,
     roadMask,
     roadSurface,
@@ -202,43 +217,61 @@ export const compileWorld = (source: WorldSourceUnit): WorldProduct => {
     gridSize,
     cellSize,
   );
-  const feat = compileWorldFeatures(source, heights, gridSize, size, cellSize, hydro, layout);
-  const { bio, scatters } = compileBiomesAndScatter(
+  const feat = compileWorldFeatures(source, heights, gridSize, size, cellSize, hydro, {
+    settlements,
+    ...roadNet,
+    lockedPads,
+  });
+  const bioScatter = compileBiomesAndScatter(
     source,
     macro,
     hydro,
     sediment,
-    layout.settlements,
+    settlements,
     feat.roads,
   );
+  return { settlements, hydro, roadMask, roadSurface, feat, ...bioScatter };
+};
+
+/** Compiles a parsed `WorldSourceUnit` into a deterministic 1m-quantized voxel `WorldProduct`. */
+export const compileWorld = (source: WorldSourceUnit): WorldProduct => {
+  const macro = generateMacroTerrain(source);
+  const sediment = applyTerrainErosion(
+    macro.heights,
+    macro.gridSize,
+    macro.cellSize,
+    source.terrain.erosion,
+    source.terrain.seed,
+  );
+  const compiled = compileTerrainLayout(source, macro, sediment);
   const play = compileWorldPlayLayer(
     source,
     macro,
-    roadMask,
-    roadSurface,
-    hydro,
-    bio,
-    feat,
-    layout,
+    compiled.roadMask,
+    compiled.roadSurface,
+    compiled.hydro,
+    compiled.bio,
+    compiled.feat,
+    { settlements: compiled.settlements, lockedPads: new Uint8Array(0) },
   );
   return {
     kind: 'world',
     id: source.id,
     source,
     heightfield: play.heightfield,
-    lakes: hydro.lakes,
-    rivers: hydro.rivers,
-    waterfalls: feat.waterfalls,
-    crossings: feat.crossings,
-    bridges: feat.bridges,
-    caves: feat.caves,
-    pois: feat.pois,
-    landmarks: feat.landmarks,
-    settlements: layout.settlements,
-    roads: feat.roads,
-    scatters,
+    lakes: compiled.hydro.lakes,
+    rivers: compiled.hydro.rivers,
+    waterfalls: compiled.feat.waterfalls,
+    crossings: compiled.feat.crossings,
+    bridges: compiled.feat.bridges,
+    caves: compiled.feat.caves,
+    pois: compiled.feat.pois,
+    landmarks: compiled.feat.landmarks,
+    settlements: compiled.settlements,
+    roads: compiled.feat.roads,
+    scatters: compiled.scatters,
     zones: play.zones,
-    worldState: feat.worldState,
+    worldState: compiled.feat.worldState,
     navGraph: play.navGraph,
     climateOrder: WORLD_CLIMATES,
   };

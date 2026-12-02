@@ -32,38 +32,23 @@ export const emitExplicitBridgeGeometry = (
   const [px, pz] = [-dz * bridge.width * 0.5, dx * bridge.width * 0.5];
   const [hx, hz] = [dx * bridge.span * 0.5, dz * bridge.span * 0.5];
   const y = cy + (bridge.style === 'arch' ? 0.9 : 0.3);
-  pushQuadFlat(
+  pushGreedyQuad(
     buf,
-    cx - hx - px,
-    y,
-    cz - hz - pz,
-    cx - hx + px,
-    y,
-    cz - hz + pz,
-    cx + hx + px,
-    y,
-    cz + hz + pz,
-    cx + hx - px,
-    y,
-    cz + hz - pz,
-    0,
-    1,
-    0,
-    u0,
-    v0,
-    u0,
-    v1,
-    u1,
-    v1,
-    u1,
-    v0,
-    1,
-    1,
-    1,
-    1,
-    1,
-    1,
-    1,
+    [
+      [cx - hx - px, y, cz - hz - pz],
+      [cx - hx + px, y, cz - hz + pz],
+      [cx + hx + px, y, cz + hz + pz],
+      [cx + hx - px, y, cz + hz - pz],
+    ],
+    [0, 1, 0],
+    [
+      [u0, v0],
+      [u0, v1],
+      [u1, v1],
+      [u1, v0],
+    ],
+    [1, 1, 1, 1],
+    [1, 1, 1],
   );
 };
 
@@ -194,6 +179,70 @@ export const emitCaveInteriorQuads = (
   }
 };
 
+const emitRiserSubQuad = (
+  buf: GreedyMeshBuffers,
+  isX: boolean,
+  sign: 1 | -1,
+  fixedCoord: number,
+  a: number,
+  b: number,
+  cy: number,
+  cy1: number,
+  u0: number,
+  uEnd: number,
+  vTop: number,
+  v1: number,
+  shade: number,
+): void => {
+  const [ax, az] = [isX ? fixedCoord : a, isX ? a : fixedCoord];
+  const [bx, bz] = [isX ? fixedCoord : b, isX ? b : fixedCoord];
+  pushGreedyQuad(
+    buf,
+    [
+      [ax, cy, az],
+      [bx, cy, bz],
+      [bx, cy1, bz],
+      [ax, cy1, az],
+    ],
+    [isX ? sign : 0, 0, isX ? 0 : sign],
+    [
+      [u0, v1],
+      [uEnd, v1],
+      [uEnd, vTop],
+      [u0, vTop],
+    ],
+    [0.72, 0.72, 0.96, 0.96],
+    [shade, shade, shade],
+  );
+};
+
+const emitRiserRow = (
+  buf: GreedyMeshBuffers,
+  isX: boolean,
+  sign: 1 | -1,
+  fixedCoord: number,
+  startCoord: number,
+  spanLen: number,
+  cy: number,
+  cy1: number,
+  u0: number,
+  du: number,
+  vTop: number,
+  v1: number,
+  shade: number,
+  tileM: number,
+): void => {
+  for (let off = 0; off < spanLen - 1e-5; off += tileM) {
+    const subLen = Math.min(tileM, spanLen - off);
+    const s0 = startCoord + off;
+    const s1 = s0 + subLen;
+    const a = isX === sign > 0 ? s1 : s0;
+    const b = a === s1 ? s0 : s1;
+    const uEnd = u0 + du * (subLen / tileM);
+    emitRiserSubQuad(buf, isX, sign, fixedCoord, a, b, cy, cy1, u0, uEnd, vTop, v1, shade);
+  }
+};
+
 const emitRiserBandByTileIdx = (
   buf: GreedyMeshBuffers,
   axis: 'x' | 'z',
@@ -205,56 +254,40 @@ const emitRiserBandByTileIdx = (
   yTop: number,
   tileIdx: number,
   shade: number,
+  tileM: number,
+  isLip: boolean,
 ): void => {
   const uvOff = tileIdx * 4;
   const u0 = ATLAS_TILE_UV_RECTS[uvOff]!;
   const v0 = ATLAS_TILE_UV_RECTS[uvOff + 1]!;
-  const u1 = ATLAS_TILE_UV_RECTS[uvOff + 2]!;
+  const du = ATLAS_TILE_UV_RECTS[uvOff + 2]! - u0;
   const v1 = ATLAS_TILE_UV_RECTS[uvOff + 3]!;
-  const s1 = startCoord + spanLen;
+  const dv = v1 - v0;
   const isX = axis === 'x';
-  const a = isX === sign > 0 ? s1 : startCoord;
-  const b = a === s1 ? startCoord : s1;
-  const x0 = isX ? fixedCoord : a;
-  const x1 = isX ? fixedCoord : b;
-  const z0 = isX ? a : fixedCoord;
-  const z1 = isX ? b : fixedCoord;
-  pushQuadFlat(
-    buf,
-    x0,
-    yBot,
-    z0,
-    x1,
-    yBot,
-    z1,
-    x1,
-    yTop,
-    z1,
-    x0,
-    yTop,
-    z0,
-    isX ? sign : 0,
-    0,
-    isX ? 0 : sign,
-    u0,
-    v1,
-    u1,
-    v1,
-    u1,
-    v0,
-    u0,
-    v0,
-    0.72,
-    0.72,
-    0.96,
-    0.96,
-    shade,
-    shade,
-    shade,
-  );
+  const vStep = isLip ? yTop - yBot : tileM;
+  for (let cy = yBot; cy < yTop - 1e-5; cy += vStep) {
+    const cy1 = Math.min(yTop, cy + vStep);
+    const vTop = isLip ? v0 : v1 - dv * ((cy1 - cy) / tileM);
+    emitRiserRow(
+      buf,
+      isX,
+      sign,
+      fixedCoord,
+      startCoord,
+      spanLen,
+      cy,
+      cy1,
+      u0,
+      du,
+      vTop,
+      v1,
+      shade,
+      tileM,
+    );
+  }
 };
 
-/** Emits a greedy terrain riser span partitioned into lip and cliff strata bands. */
+/** Emits texel-invariant terrain riser spans partitioned into lip and cliff strata bands. */
 export const emitRiserSpanByTile = (
   buf: GreedyMeshBuffers,
   axis: 'x' | 'z',
@@ -265,6 +298,7 @@ export const emitRiserSpanByTile = (
   yBot: number,
   yTop: number,
   topTileIdx: number,
+  tileM = 2,
 ): void => {
   const hasLip =
     yTop - yBot >= 1 &&
@@ -283,6 +317,8 @@ export const emitRiserSpanByTile = (
       yTop,
       lipIdx,
       1,
+      tileM,
+      true,
     );
   }
   if (lowerTop > yBot) {
@@ -304,8 +340,58 @@ export const emitRiserSpanByTile = (
       lowerTop,
       cliffIdx,
       strataBand,
+      tileM,
+      false,
     );
   }
+};
+
+const emitFlatCanopyQuad = (
+  buf: GreedyMeshBuffers,
+  x0: number,
+  x1: number,
+  y: number,
+  z0: number,
+  z1: number,
+  r: number,
+  g: number,
+  b: number,
+  alpha: number,
+): void => {
+  pushQuadFlat(
+    buf,
+    x0,
+    y,
+    z0,
+    x0,
+    y,
+    z1,
+    x1,
+    y,
+    z1,
+    x1,
+    y,
+    z0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    1,
+    1,
+    1,
+    1,
+    0,
+    1,
+    1,
+    1,
+    1,
+    r,
+    g,
+    b,
+    alpha,
+  );
 };
 
 const emitValleyMistQuad = (
@@ -316,40 +402,7 @@ const emitValleyMistQuad = (
 ): void => {
   const mistAlpha = Math.max(0, Math.min(1, density));
   const tint = 0.86 + mistAlpha * 0.14;
-  pushQuadFlat(
-    buf,
-    -half,
-    y,
-    -half,
-    -half,
-    y,
-    half,
-    half,
-    y,
-    half,
-    half,
-    y,
-    -half,
-    0,
-    1,
-    0,
-    0,
-    0,
-    0,
-    1,
-    1,
-    1,
-    1,
-    0,
-    1,
-    1,
-    1,
-    1,
-    0.9 * tint,
-    0.94 * tint,
-    1,
-    mistAlpha,
-  );
+  emitFlatCanopyQuad(buf, -half, half, y, -half, half, 0.9 * tint, 0.94 * tint, 1, mistAlpha);
 };
 
 const appendDeclaredClouds = (
@@ -366,43 +419,8 @@ const appendDeclaredClouds = (
     for (let x = 0; x < n; x += 1) {
       const hash = Math.abs(Math.sin(x * 12.9898 + z * 78.233 + seed + 71) * 43758.5453) % 1;
       if (hash >= coverage) continue;
-      const x0 = -half + x * step;
-      const x1 = -half + (x + 1) * step;
-      const z0 = -half + z * step;
-      const z1 = -half + (z + 1) * step;
-      pushQuadFlat(
-        buf,
-        x0,
-        altitude,
-        z0,
-        x0,
-        altitude,
-        z1,
-        x1,
-        altitude,
-        z1,
-        x1,
-        altitude,
-        z0,
-        0,
-        1,
-        0,
-        0,
-        0,
-        0,
-        1,
-        1,
-        1,
-        1,
-        0,
-        1,
-        1,
-        1,
-        1,
-        1,
-        0.98,
-        0.96,
-      );
+      const [x0, z0] = [-half + x * step, -half + z * step];
+      emitFlatCanopyQuad(buf, x0, x0 + step, altitude, z0, z0 + step, 1, 0.98, 0.96, 1);
     }
   }
 };

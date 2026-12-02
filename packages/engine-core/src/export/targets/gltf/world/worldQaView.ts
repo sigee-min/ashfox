@@ -1,8 +1,4 @@
-import {
-  WORLD_BIOME_IDS,
-  type WorldBiomeId,
-  type WorldProduct,
-} from '../../../../compiler/world/contract';
+import { WORLD_BIOME_IDS, type WorldProduct } from '../../../../compiler/world/contract';
 import { clamp01 } from '../../../../compiler/world/noise';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
@@ -10,26 +6,15 @@ import { sampleAtlasTexel, type TerrainAtlasTile } from './worldAtlas';
 import {
   blendFogRgb,
   computeSurfaceLightRgb,
+  computeWorldSunDir,
   fillSkyBackdrop,
   parseHexRgb,
   shadeRiserRgb,
   shadeWaterRgb,
 } from './worldQaLight';
-
-const BIOME_TILES: Readonly<Record<WorldBiomeId, TerrainAtlasTile>> = {
-  ocean_floor: 'riverbed_pebble',
-  beach_sand: 'beach_sand',
-  temperate_grass: 'grass_top',
-  temperate_forest: 'moss',
-  alpine_rock: 'alpine_rock',
-  snow_peak: 'snow_top',
-  tundra: 'tundra_lichen',
-  desert_sand: 'terracotta',
-  savanna: 'tundra_lichen',
-  tropical_rainforest: 'grass_top',
-  volcanic_basalt: 'volcanic_ash',
-  riverbed: 'riverbed_pebble',
-};
+import { renderQaScatterProps } from './worldQaProp';
+import { sampleRoadRibbonAt } from './worldRoad';
+import { BIOME_TILES, resolveRoadRibbonTile } from './worldSurfaceTable';
 
 interface PerspectiveCam {
   readonly camX: number;
@@ -94,9 +79,6 @@ const buildCustomCamera = (
   const fwd = [fx / fLen, fy / fLen, fz / fLen] as const;
   const rLen = Math.hypot(-fwd[2], fwd[0]) || 1;
   const atmo = product.source.atmosphere;
-  const elevRad = (Math.max(1, Math.min(89, atmo.sunElevationDeg)) * Math.PI) / 180;
-  const azimRad = (atmo.sunAzimuthDeg * Math.PI) / 180;
-  const cosEl = Math.cos(elevRad);
   const camRadius = Math.hypot(camPos[0], camPos[2]);
   const span = product.heightfield.size;
   return {
@@ -105,7 +87,7 @@ const buildCustomCamera = (
     camZ: camPos[2],
     fwd,
     right: [-fwd[2] / rLen, 0, fwd[0] / rLen],
-    sunDir: [Math.sin(azimRad) * cosEl, Math.sin(elevRad), Math.cos(azimRad) * cosEl],
+    sunDir: computeWorldSunDir(product),
     fogRgb: parseHexRgb(atmo.fogColor),
     fogDen: Math.max(0, atmo.fogDensity * 1.65) * Math.min(1, zoom),
     distStart: Math.max(4, camRadius - span * 1.5),
@@ -139,17 +121,18 @@ const samplePlacementCottage = (
   return { h, col: null };
 };
 
-const sampleCottageOrBridge = (
+interface FeatureSample {
+  readonly h: number;
+  readonly col: readonly [number, number, number] | null;
+  readonly tile?: TerrainAtlasTile;
+}
+
+const sampleQaBridgeOrPoi = (
   product: WorldProduct,
   wx: number,
   wz: number,
   baseH: number,
-): {
-  readonly h: number;
-  readonly col: readonly [number, number, number] | null;
-} => {
-  const house = samplePlacementCottage(product, wx, wz, baseH);
-  if (house.col) return house;
+): FeatureSample | null => {
   for (const b of product.bridges) {
     const [dx, dz] = [wx - b.position[0], wz - b.position[2]];
     const along = Math.abs(dx * b.direction[0] + dz * b.direction[1]);
@@ -157,10 +140,7 @@ const sampleCottageOrBridge = (
     if (along > b.span * 0.5 || across > b.width * 0.5) continue;
     const arch = Math.cos((along / (b.span * 0.5)) * Math.PI * 0.5) * 1.4;
     const rail = across >= b.width * 0.5 - 0.55 ? 0.9 : 0;
-    return {
-      h: Math.max(baseH, b.position[1] + 0.8 + arch + rail),
-      col: [154, 148, 144],
-    };
+    return { h: Math.max(baseH, b.position[1] + 0.8 + arch + rail), col: [154, 148, 144] };
   }
   for (const poi of product.pois) {
     const dist = Math.hypot(wx - poi.position[0], wz - poi.position[2]);
@@ -171,13 +151,117 @@ const sampleCottageOrBridge = (
       col: dist <= rad * 0.45 ? [242, 208, 110] : [188, 166, 128],
     };
   }
+  return null;
+};
+
+const sampleQaRoadRibbon = (
+  product: WorldProduct,
+  wx: number,
+  wz: number,
+  baseH: number,
+): FeatureSample | null => {
+  const roadHit = sampleRoadRibbonAt(product, wx, wz);
+  if (!roadHit) return null;
+  const tile = resolveRoadRibbonTile(roadHit.isTrail ? 'trail' : 'road', roadHit.isCurb);
+  const tex = sampleAtlasTexel(tile, wx * 0.24, wz * 0.24).rgb;
+  const gain = roadHit.isCurb ? 1.05 : 1.15;
+  return {
+    h: Math.max(baseH, roadHit.y),
+    col: [
+      tex[0] * roadHit.rgb[0] * gain,
+      tex[1] * roadHit.rgb[1] * gain,
+      tex[2] * roadHit.rgb[2] * gain,
+    ],
+    tile,
+  };
+};
+
+const sampleCottageOrBridge = (
+  product: WorldProduct,
+  wx: number,
+  wz: number,
+  baseH: number,
+  isWater: boolean,
+): FeatureSample => {
+  const house = samplePlacementCottage(product, wx, wz, baseH);
+  if (house.col) return house;
+  const structure = sampleQaBridgeOrPoi(product, wx, wz, baseH);
+  if (structure) return structure;
+  if (!isWater) {
+    const road = sampleQaRoadRibbon(product, wx, wz, baseH);
+    if (road) return road;
+  }
   return { h: baseH, col: null };
+};
+
+const drawColumnTopSpan = (
+  atmo: WorldProduct['source']['atmosphere'],
+  cam: PerspectiveCam,
+  rgba: Uint8Array,
+  depthBuf: Float32Array,
+  width: number,
+  height: number,
+  px: number,
+  hit: PerspectiveHit,
+  split: number,
+  dist: number,
+  fogT: number,
+): void => {
+  const topTex = sampleAtlasTexel(hit.topTile, hit.wx * 0.14, hit.wz * 0.14);
+  const topLight = hit.isWater
+    ? ([0.94, 0.94, 0.94] as const)
+    : computeSurfaceLightRgb(atmo.preset, hit.sunDot, hit.skylight);
+  const micro = 0.88 + topTex.normalZ * 0.45;
+  const lit: readonly [number, number, number] = [
+    hit.topRgb[0] * topLight[0] * micro,
+    hit.topRgb[1] * topLight[1] * micro,
+    hit.topRgb[2] * topLight[2] * micro,
+  ];
+  const shaded = blendFogRgb(atmo.preset, lit, cam.fogRgb, fogT);
+  for (let y = hit.sy; y < split; y += 1) {
+    putPx(rgba, width, height, px, y, shaded);
+    if (y >= 0 && y < height) depthBuf[y * width + px] = dist;
+  }
+};
+
+const drawColumnRiserSpan = (
+  atmo: WorldProduct['source']['atmosphere'],
+  cam: PerspectiveCam,
+  rgba: Uint8Array,
+  depthBuf: Float32Array,
+  width: number,
+  height: number,
+  px: number,
+  hit: PerspectiveHit,
+  split: number,
+  yBot: number,
+  dist: number,
+  fogT: number,
+): void => {
+  const riserTile: TerrainAtlasTile = hit.isVolcanic
+    ? 'dark_basalt'
+    : (hit.lipTile ?? 'alpine_rock');
+  for (let y = split; y < yBot; y += 1) {
+    const tile = y - split <= 2 && hit.lipTile ? hit.lipTile : riserTile;
+    const tex = sampleAtlasTexel(tile, (hit.wx + hit.wz) * 0.15, (y - split) * 0.14);
+    const strata = ((y + hit.rawH) & 3) === 0 ? 0.78 : 0.94;
+    const lit = shadeRiserRgb(
+      atmo.preset,
+      hit.riserRgb ?? tex.rgb,
+      hit.sunDot,
+      hit.skylight,
+      strata,
+    );
+    putPx(rgba, width, height, px, y, blendFogRgb(atmo.preset, lit, cam.fogRgb, fogT));
+    if (y >= 0 && y < height) depthBuf[y * width + px] = dist;
+  }
 };
 
 const drawColumnBand = (
   product: WorldProduct,
   cam: PerspectiveCam,
   rgba: Uint8Array,
+  depthBuf: Float32Array,
   width: number,
   height: number,
   px: number,
@@ -192,30 +276,8 @@ const drawColumnBand = (
   const split = hit.isWater
     ? yBot
     : Math.min(yBot, hit.sy + Math.max(1, Math.round(hit.stepDrop * 1.4)));
-  const topTex = sampleAtlasTexel(hit.topTile, hit.wx * 0.14, hit.wz * 0.14);
-  const topLight = hit.isWater
-    ? ([0.94, 0.94, 0.94] as const)
-    : computeSurfaceLightRgb(atmo.preset, hit.sunDot, hit.skylight);
-  for (let y = hit.sy; y < split; y += 1) {
-    const micro = 0.88 + topTex.normalZ * 0.45;
-    const lit: readonly [number, number, number] = [
-      hit.topRgb[0] * topLight[0] * micro,
-      hit.topRgb[1] * topLight[1] * micro,
-      hit.topRgb[2] * topLight[2] * micro,
-    ];
-    putPx(rgba, width, height, px, y, blendFogRgb(atmo.preset, lit, cam.fogRgb, fogT));
-  }
-  const riserTile: TerrainAtlasTile = hit.isVolcanic
-    ? 'dark_basalt'
-    : (hit.lipTile ?? 'alpine_rock');
-  for (let y = split; y < yBot; y += 1) {
-    const tile = y - split <= 2 && hit.lipTile ? hit.lipTile : riserTile;
-    const tex = sampleAtlasTexel(tile, (hit.wx + hit.wz) * 0.15, (y - split) * 0.14);
-    const strata = ((y + hit.rawH) & 3) === 0 ? 0.78 : 0.94;
-    const baseRgb = hit.riserRgb ?? tex.rgb;
-    const lit = shadeRiserRgb(atmo.preset, baseRgb, hit.sunDot, hit.skylight, strata);
-    putPx(rgba, width, height, px, y, blendFogRgb(atmo.preset, lit, cam.fogRgb, fogT));
-  }
+  drawColumnTopSpan(atmo, cam, rgba, depthBuf, width, height, px, hit, split, dist, fogT);
+  drawColumnRiserSpan(atmo, cam, rgba, depthBuf, width, height, px, hit, split, yBot, dist, fogT);
 };
 
 const sampleHorizonOcean = (
@@ -261,6 +323,7 @@ const resolveRaySurface = (
   isWater: boolean,
   sunDot: number,
   explicitCol: readonly [number, number, number] | null,
+  tileOverride?: TerrainAtlasTile,
 ): {
   readonly topTile: TerrainAtlasTile;
   readonly lipTile: TerrainAtlasTile | null;
@@ -269,7 +332,16 @@ const resolveRaySurface = (
 } => {
   const hf = product.heightfield;
   const biome = WORLD_BIOME_IDS[hf.biomes[idx]!] ?? 'temperate_grass';
-  const topTile: TerrainAtlasTile = hf.roadMask[idx]! > 0.45 ? 'cobble_road' : BIOME_TILES[biome];
+  const rMask = hf.roadMask[idx]!;
+  const topTile: TerrainAtlasTile =
+    tileOverride ??
+    (rMask >= 0.9
+      ? 'cobble_road'
+      : rMask >= 0.38
+        ? hf.roadSurface[idx] === 1
+          ? 'grass_lip'
+          : 'riverbed_pebble'
+        : BIOME_TILES[biome]);
   const lipTile: TerrainAtlasTile | null =
     topTile === 'snow_top'
       ? 'snow_lip'
@@ -295,6 +367,17 @@ const resolveRaySurface = (
   };
 };
 
+const sampleCellSunDot = (
+  normals: Float32Array,
+  idx: number,
+  sunDir: readonly [number, number, number],
+): number => {
+  const nOff = idx * 3;
+  return clamp01(
+    normals[nOff]! * sunDir[0] + normals[nOff + 1]! * sunDir[1] + normals[nOff + 2]! * sunDir[2],
+  );
+};
+
 const sampleTerrainRay = (
   product: WorldProduct,
   cam: PerspectiveCam,
@@ -317,18 +400,25 @@ const sampleTerrainRay = (
   const idx = gz * hf.gridSize + gx;
   const [rawH, waterH] = [hf.heights[idx]!, hf.waterLevel[idx]!];
   const isWater = waterH > -1e5 && waterH >= rawH + 0.05;
-  const feat = sampleCottageOrBridge(product, wx, wz, isWater ? waterH : rawH);
+  const feat = sampleCottageOrBridge(product, wx, wz, isWater ? waterH : rawH, isWater);
   const relY = feat.h - cam.camY;
   const projFwd = dist * fwdHoriz + relY * cam.fwd[1];
   if (projFwd <= 1) return null;
   const projUp = (-dist * fwdHoriz * cam.fwd[1] + relY * fwdHoriz) / (projFwd * 0.85);
   const sy = Math.max(0, Math.min(height - 1, Math.round((0.5 - projUp * 0.5) * height)));
-  const sunDot = clamp01(
-    hf.normals[idx * 3]! * cam.sunDir[0] +
-      hf.normals[idx * 3 + 1]! * cam.sunDir[1] +
-      hf.normals[idx * 3 + 2]! * cam.sunDir[2],
+  const sunDot = sampleCellSunDot(hf.normals, idx, cam.sunDir);
+  const surf = resolveRaySurface(
+    product,
+    idx,
+    wx,
+    wz,
+    rawH,
+    waterH,
+    isWater,
+    sunDot,
+    feat.col,
+    feat.tile,
   );
-  const surf = resolveRaySurface(product, idx, wx, wz, rawH, waterH, isWater, sunDot, feat.col);
   return {
     rawH,
     sy,
@@ -356,6 +446,7 @@ export const renderWorldCameraPng = (
   opts?: WorldCameraOptions,
 ): Uint8Array => {
   const rgba = new Uint8Array(width * height * 4);
+  const depthBuf = new Float32Array(width * height).fill(Infinity);
   const zoom = Math.max(0.1, opts?.zoom ?? 1);
   const cam = buildCustomCamera(product, camPos, lookAt, zoom);
   if (!opts?.transparent) {
@@ -382,9 +473,10 @@ export const renderWorldCameraPng = (
       if (!hit) continue;
       prevColH = hit.rawH;
       if (hit.sy >= yBot) continue;
-      drawColumnBand(product, cam, rgba, width, height, px, hit, yBot, dist);
+      drawColumnBand(product, cam, rgba, depthBuf, width, height, px, hit, yBot, dist);
       yBot = hit.sy;
     }
   }
+  renderQaScatterProps(product, cam, rgba, depthBuf, width, height);
   return encodeCanonicalPng(createCanonicalTextureRaster(width, height, rgba));
 };

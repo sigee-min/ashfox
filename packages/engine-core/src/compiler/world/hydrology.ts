@@ -1,5 +1,6 @@
-import type { WorldHydrologySpec } from '../../project/world/contract';
+import type { WorldHydrologySpec, WorldTerrainEdge } from '../../project/world/contract';
 import type { WorldLake, WorldRiver } from './contract';
+import { carveTerminusPond, extractLakes } from './hydroLakes';
 import { MinHeap, sortOrderByHeightDesc } from './hydroSort';
 import { clamp01, gridWorldCoord } from './noise';
 
@@ -96,135 +97,38 @@ const computeFlowAccum = (
   return { flow, downstream };
 };
 
-interface LakeCandidate {
-  readonly cells: Int32Array;
-  readonly level: number;
-  readonly sumX: number;
-  readonly sumZ: number;
-}
-
-const floodLakeComponent = (
-  startIdx: number,
-  heights: Float32Array,
-  filled: Float32Array,
-  visited: Uint8Array,
-  queue: Int32Array,
-  cellsScratch: Int32Array,
-  gridSize: number,
-  size: number,
-  seaLevel: number,
-): LakeCandidate => {
-  let qLen = 1;
-  queue[0] = startIdx;
-  visited[startIdx] = 1;
-  let cellCount = 0;
-  let levelSum = 0;
-  let sumX = 0;
-  let sumZ = 0;
-  while (qLen > 0) {
-    qLen -= 1;
-    const cur = queue[qLen]!;
-    cellsScratch[cellCount] = cur;
-    cellCount += 1;
-    levelSum += filled[cur]!;
-    const cx = cur % gridSize;
-    const cz = (cur - cx) / gridSize;
-    sumX += gridWorldCoord(cx, gridSize, size);
-    sumZ += gridWorldCoord(cz, gridSize, size);
-    for (let d = 0; d < 8; d += 1) {
-      const nx = cx + D8_DX[d]!;
-      const nz = cz + D8_DZ[d]!;
-      if (nx < 0 || nz < 0 || nx >= gridSize || nz >= gridSize) continue;
-      const nIdx = nz * gridSize + nx;
-      if (visited[nIdx] || filled[nIdx]! - heights[nIdx]! < 0.4 || heights[nIdx]! <= seaLevel)
-        continue;
-      visited[nIdx] = 1;
-      queue[qLen] = nIdx;
-      qLen += 1;
-    }
-  }
-  return {
-    cells: cellsScratch.slice(0, cellCount),
-    level: levelSum / cellCount,
-    sumX,
-    sumZ,
-  };
-};
-
-const extractLakes = (
-  heights: Float32Array,
-  filled: Float32Array,
-  waterLevel: Float32Array,
-  gridSize: number,
-  size: number,
-  cellSize: number,
-  seaLevel: number,
-  maxLakes: number,
-): WorldLake[] => {
-  if (maxLakes <= 0) return [];
-  const count = gridSize * gridSize;
-  const visited = new Uint8Array(count);
-  const queue = new Int32Array(count);
-  const cellsScratch = new Int32Array(count);
-  const candidates: LakeCandidate[] = [];
-  for (let i = 0; i < count; i += 1) {
-    if (visited[i] || filled[i]! - heights[i]! < 0.75 || heights[i]! <= seaLevel) continue;
-    const comp = floodLakeComponent(
-      i,
-      heights,
-      filled,
-      visited,
-      queue,
-      cellsScratch,
-      gridSize,
-      size,
-      seaLevel,
-    );
-    if (comp.cells.length >= 5) candidates.push(comp);
-  }
-  candidates.sort((a, b) => b.cells.length - a.cells.length);
-  const limit =
-    maxLakes === 1 ? candidates.length : Math.min(candidates.length, Math.round(maxLakes));
-  const lakes: WorldLake[] = [];
-  for (let li = 0; li < limit; li += 1) {
-    const c = candidates[li]!;
-    for (let k = 0; k < c.cells.length; k += 1) {
-      const idx = c.cells[k]!;
-      if (c.level > waterLevel[idx]!) waterLevel[idx] = c.level;
-    }
-    lakes.push({
-      id: `lake_${li + 1}`,
-      center: [c.sumX / c.cells.length, c.sumZ / c.cells.length],
-      radius: Math.sqrt((c.cells.length * cellSize * cellSize) / Math.PI),
-      waterLevel: c.level,
-      cellCount: c.cells.length,
-    });
-  }
-  return lakes;
-};
-
 const stampRiverCell = (
   heights: Float32Array,
   riverMask: Float32Array,
   waterLevel: Float32Array,
+  lakeMask: Uint8Array,
+  lockedPads: Uint8Array,
   nIdx: number,
   distM: number,
   maxDist: number,
   centerH: number,
   carveDepth: number,
 ): void => {
+  if (lockedPads[nIdx]) return;
   const t = 1 - clamp01(distM / maxDist);
-  const carved = Math.max(heights[nIdx]! - carveDepth * 2.5, centerH - carveDepth * t);
-  if (heights[nIdx]! > carved) heights[nIdx] = carved;
+  if (!lakeMask[nIdx]) {
+    const carved = Math.max(heights[nIdx]! - carveDepth * 2.5, centerH - carveDepth * t);
+    if (heights[nIdx]! > carved) heights[nIdx] = carved;
+  }
   if (t > riverMask[nIdx]!) riverMask[nIdx] = t;
-  const wLvl = heights[nIdx]! + 0.55;
-  if (wLvl > waterLevel[nIdx]!) waterLevel[nIdx] = wLvl;
+  if (t >= 0.22 && !lakeMask[nIdx]) {
+    const qBed = Math.round(heights[nIdx]!);
+    const wLvl = Math.max(Math.floor(heights[nIdx]!) + 0.85, qBed + 0.75);
+    if (wLvl > waterLevel[nIdx]!) waterLevel[nIdx] = wLvl;
+  }
 };
 
 const stampRiverChannel = (
   heights: Float32Array,
   riverMask: Float32Array,
   waterLevel: Float32Array,
+  lakeMask: Uint8Array,
+  lockedPads: Uint8Array,
   gridSize: number,
   cellSize: number,
   cx: number,
@@ -232,9 +136,9 @@ const stampRiverChannel = (
   widthM: number,
   carveDepth: number,
 ): void => {
-  const radCells = Math.max(1, Math.ceil((widthM * 0.5) / cellSize));
+  const maxDist = Math.max(cellSize * 1.45, widthM * 0.7);
+  const radCells = Math.max(1, Math.ceil(maxDist / cellSize));
   const centerH = heights[cz * gridSize + cx]!;
-  const maxDist = widthM * 0.65;
   const minZ = Math.max(1, cz - radCells);
   const maxZ = Math.min(gridSize - 2, cz + radCells);
   const minX = Math.max(1, cx - radCells);
@@ -249,6 +153,8 @@ const stampRiverChannel = (
           heights,
           riverMask,
           waterLevel,
+          lakeMask,
+          lockedPads,
           rowBase + nx,
           distM,
           maxDist,
@@ -260,49 +166,135 @@ const stampRiverChannel = (
   }
 };
 
-const traceSingleRiver = (
-  startIdx: number,
-  id: string,
-  heights: Float32Array,
-  flow: Float32Array,
-  downstream: Int32Array,
-  claimed: Uint8Array,
-  riverMask: Float32Array,
-  waterLevel: Float32Array,
-  gridSize: number,
-  size: number,
-  cellSize: number,
-  seaLevel: number,
-): WorldRiver | null => {
+interface RiverTraceCtx {
+  readonly heights: Float32Array;
+  readonly flow: Float32Array;
+  readonly downstream: Int32Array;
+  readonly claimed: Uint8Array;
+  readonly riverMask: Float32Array;
+  readonly waterLevel: Float32Array;
+  readonly lakeMask: Uint8Array;
+  readonly lockedPads: Uint8Array;
+  readonly lakes: WorldLake[];
+  readonly gridSize: number;
+  readonly size: number;
+  readonly cellSize: number;
+  readonly seaLevel: number;
+  readonly edge: WorldTerrainEdge;
+}
+
+const isGridBorder = (idx: number, gridSize: number): boolean => {
+  const x = idx % gridSize;
+  const z = (idx - x) / gridSize;
+  return x <= 1 || z <= 1 || x >= gridSize - 2 || z >= gridSize - 2;
+};
+
+const previewStepReason = (
+  cur: number,
+  steps: number,
+  ctx: RiverTraceCtx,
+): 'sea' | 'lake' | 'confluence' | 'edge' | 'flat' | null => {
+  if (ctx.lakeMask[cur]) return 'lake';
+  if (ctx.edge === 'ocean' && ctx.heights[cur]! <= ctx.seaLevel) return 'sea';
+  const next = ctx.downstream[cur]!;
+  if (next < 0) return 'flat';
+  if (isGridBorder(next, ctx.gridSize)) return 'edge';
+  if (ctx.claimed[next] && steps > 6) return 'confluence';
+  return null;
+};
+
+const previewRiverPath = (startIdx: number, ctx: RiverTraceCtx) => {
+  let cur = startIdx;
+  let steps = 0;
+  let endReason: 'sea' | 'lake' | 'confluence' | 'edge' | 'flat' = 'flat';
+  while (steps < ctx.gridSize * 2 && cur >= 0) {
+    steps += 1;
+    const reason = previewStepReason(cur, steps, ctx);
+    if (reason) {
+      endReason = reason;
+      break;
+    }
+    cur = ctx.downstream[cur]!;
+  }
+  return { steps, endReason };
+};
+
+const finishRiverStep = (
+  cur: number,
+  maxFlow: number,
+  points: [number, number, number][],
+  ctx: RiverTraceCtx,
+): number => {
+  if (ctx.edge === 'ocean' && ctx.heights[cur]! <= ctx.seaLevel) return -1;
+  const next = ctx.downstream[cur]!;
+  const isLandlockedTerminus =
+    next < 0 ||
+    (ctx.edge === 'landlocked' &&
+      (ctx.heights[cur]! <= ctx.seaLevel || isGridBorder(next, ctx.gridSize)));
+  if (isLandlockedTerminus) {
+    carveTerminusPond(
+      cur,
+      maxFlow,
+      ctx.heights,
+      ctx.waterLevel,
+      ctx.lakeMask,
+      ctx.lockedPads,
+      ctx.lakes,
+      ctx.gridSize,
+      ctx.size,
+      ctx.cellSize,
+    );
+    return -1;
+  }
+  if (ctx.claimed[next] && points.length > 6) {
+    const nx = next % ctx.gridSize;
+    const nz = (next - nx) / ctx.gridSize;
+    points.push([
+      gridWorldCoord(nx, ctx.gridSize, ctx.size),
+      ctx.heights[next]!,
+      gridWorldCoord(nz, ctx.gridSize, ctx.size),
+    ]);
+    return -1;
+  }
+  return next;
+};
+
+const traceSingleRiver = (startIdx: number, id: string, ctx: RiverTraceCtx): WorldRiver | null => {
   const points: [number, number, number][] = [];
   let cur = startIdx;
-  let maxFlow = flow[cur]!;
-  for (let step = 0; step < gridSize * 2 && cur >= 0; step += 1) {
-    const cx = cur % gridSize;
-    const cz = (cur - cx) / gridSize;
-    const sqrtFlow = Math.sqrt(flow[cur]!);
-    const widthM = Math.min(3.4, 1.2 + sqrtFlow * 0.09);
-    const depthM = Math.min(2.4, 0.8 + sqrtFlow * 0.06);
-    stampRiverChannel(heights, riverMask, waterLevel, gridSize, cellSize, cx, cz, widthM, depthM);
-    points.push([
-      gridWorldCoord(cx, gridSize, size),
-      heights[cur]!,
-      gridWorldCoord(cz, gridSize, size),
-    ]);
-    maxFlow = Math.max(maxFlow, flow[cur]!);
-    if (heights[cur]! <= seaLevel) break;
-    const next = downstream[cur]!;
-    if (next < 0 || (claimed[next] && points.length > 6)) break;
-    claimed[cur] = 1;
+  let maxFlow = ctx.flow[cur]!;
+  for (let step = 0; step < ctx.gridSize * 2 && cur >= 0; step += 1) {
+    const cx = cur % ctx.gridSize;
+    const cz = (cur - cx) / ctx.gridSize;
+    const wx = gridWorldCoord(cx, ctx.gridSize, ctx.size);
+    const wz = gridWorldCoord(cz, ctx.gridSize, ctx.size);
+    if (ctx.lakeMask[cur]) {
+      points.push([wx, ctx.heights[cur]!, wz]);
+      break;
+    }
+    const sqrtFlow = Math.sqrt(ctx.flow[cur]!);
+    stampRiverChannel(
+      ctx.heights,
+      ctx.riverMask,
+      ctx.waterLevel,
+      ctx.lakeMask,
+      ctx.lockedPads,
+      ctx.gridSize,
+      ctx.cellSize,
+      cx,
+      cz,
+      Math.min(3.4, 1.2 + sqrtFlow * 0.09),
+      Math.min(2.4, 0.8 + sqrtFlow * 0.06),
+    );
+    points.push([wx, ctx.heights[cur]!, wz]);
+    maxFlow = Math.max(maxFlow, ctx.flow[cur]!);
+    const next = finishRiverStep(cur, maxFlow, points, ctx);
+    if (next < 0) break;
+    ctx.claimed[cur] = 1;
     cur = next;
   }
   return points.length >= 6
-    ? {
-        id,
-        points,
-        maxFlow,
-        width: Math.min(3.4, 1.2 + Math.sqrt(maxFlow) * 0.09),
-      }
+    ? { id, points, maxFlow, width: Math.min(3.4, 1.2 + Math.sqrt(maxFlow) * 0.09) }
     : null;
 };
 
@@ -320,53 +312,54 @@ const hasNearbyPickedSource = (
   return false;
 };
 
-const traceRivers = (
-  heights: Float32Array,
-  flow: Float32Array,
-  downstream: Int32Array,
-  riverMask: Float32Array,
-  waterLevel: Float32Array,
-  gridSize: number,
-  size: number,
-  cellSize: number,
-  seaLevel: number,
-  riverTarget: number,
-): WorldRiver[] => {
-  if (riverTarget <= 0) return [];
-  const count = gridSize * gridSize;
-  const minFlow = Math.max(18, gridSize * 0.42);
+const collectRiverSources = (ctx: RiverTraceCtx): number[] => {
+  const count = ctx.gridSize * ctx.gridSize;
+  const minFlow = Math.max(18, ctx.gridSize * 0.42);
   const sources: number[] = [];
   for (let i = 0; i < count; i += 1) {
-    if (heights[i]! > seaLevel + 6 && flow[i]! >= minFlow && downstream[i]! >= 0) sources.push(i);
+    const ok =
+      !ctx.lakeMask[i] &&
+      !ctx.lockedPads[i] &&
+      ctx.heights[i]! > ctx.seaLevel + 6 &&
+      ctx.flow[i]! >= minFlow &&
+      ctx.downstream[i]! >= 0;
+    if (ok) sources.push(i);
   }
-  sources.sort((a, b) => heights[b]! - heights[a]! || flow[b]! - flow[a]! || a - b);
+  sources.sort((a, b) => ctx.heights[b]! - ctx.heights[a]! || ctx.flow[b]! - ctx.flow[a]! || a - b);
+  return sources;
+};
+
+const isUsableRiverPreview = (
+  startIdx: number,
+  ctx: RiverTraceCtx,
+  minEdgeRun: number,
+): boolean => {
+  const preview = previewRiverPath(startIdx, ctx);
+  if (preview.steps < 6) return false;
+  return !(ctx.edge === 'landlocked' && preview.endReason === 'edge' && preview.steps < minEdgeRun);
+};
+
+const traceRivers = (ctx: RiverTraceCtx, riverTarget: number): WorldRiver[] => {
+  if (riverTarget <= 0) return [];
+  const sources = collectRiverSources(ctx);
   const maxRivers = Math.max(1, Math.round(riverTarget));
-  const claimed = new Uint8Array(count);
   const rivers: WorldRiver[] = [];
-  const minSep = Math.max(6, Math.floor(gridSize / 10));
+  const minSep = Math.max(6, Math.floor(ctx.gridSize / 10));
+  const minEdgeRun = Math.max(24, Math.floor(ctx.gridSize * 0.22));
   const pickedX = new Int32Array(maxRivers);
   const pickedZ = new Int32Array(maxRivers);
   let pickedCount = 0;
   for (let i = 0; i < sources.length && rivers.length < maxRivers; i += 1) {
     const startIdx = sources[i]!;
-    const sx = startIdx % gridSize;
-    const sz = (startIdx - sx) / gridSize;
-    if (claimed[startIdx] || hasNearbyPickedSource(pickedX, pickedZ, pickedCount, sx, sz, minSep))
+    const sx = startIdx % ctx.gridSize;
+    const sz = (startIdx - sx) / ctx.gridSize;
+    if (
+      ctx.claimed[startIdx] ||
+      hasNearbyPickedSource(pickedX, pickedZ, pickedCount, sx, sz, minSep)
+    )
       continue;
-    const river = traceSingleRiver(
-      startIdx,
-      `river_${rivers.length + 1}`,
-      heights,
-      flow,
-      downstream,
-      claimed,
-      riverMask,
-      waterLevel,
-      gridSize,
-      size,
-      cellSize,
-      seaLevel,
-    );
+    if (!isUsableRiverPreview(startIdx, ctx, minEdgeRun)) continue;
+    const river = traceSingleRiver(startIdx, `river_${rivers.length + 1}`, ctx);
     if (river) {
       pickedX[pickedCount] = sx;
       pickedZ[pickedCount] = sz;
@@ -377,7 +370,7 @@ const traceRivers = (
   return rivers;
 };
 
-/** Computes depression-filled lakes, D8 flow accumulation, and stepped river channels. */
+/** Computes depression-filled lakes, D8 flow accumulation, quantization-safe river channels, and terminus tarns. */
 export const compileHydrology = (
   heights: Float32Array,
   moisture: Float32Array,
@@ -386,12 +379,15 @@ export const compileHydrology = (
   cellSize: number,
   seaLevel: number,
   spec: WorldHydrologySpec,
+  edge: WorldTerrainEdge = 'ocean',
+  lockedPads: Uint8Array = new Uint8Array(gridSize * gridSize),
 ): HydrologyResult => {
   const count = gridSize * gridSize;
   const riverMask = new Float32Array(count);
+  const lakeMask = new Uint8Array(count);
   const waterLevel = new Float32Array(count).fill(-1e6);
   for (let i = 0; i < count; i += 1) {
-    if (heights[i]! <= seaLevel) waterLevel[i] = seaLevel + 0.35;
+    if (heights[i]! <= seaLevel && !lockedPads[i]) waterLevel[i] = seaLevel + 0.35;
   }
   const filled = priorityFloodFill(heights, gridSize);
   const { flow, downstream } = computeFlowAccum(filled, moisture, gridSize);
@@ -399,6 +395,7 @@ export const compileHydrology = (
     heights,
     filled,
     waterLevel,
+    lakeMask,
     gridSize,
     size,
     cellSize,
@@ -406,15 +403,22 @@ export const compileHydrology = (
     spec.lakes,
   );
   const rivers = traceRivers(
-    heights,
-    flow,
-    downstream,
-    riverMask,
-    waterLevel,
-    gridSize,
-    size,
-    cellSize,
-    seaLevel,
+    {
+      heights,
+      flow,
+      downstream,
+      claimed: new Uint8Array(count),
+      riverMask,
+      waterLevel,
+      lakeMask,
+      lockedPads,
+      lakes,
+      gridSize,
+      size,
+      cellSize,
+      seaLevel,
+      edge,
+    },
     spec.rivers,
   );
   return { lakes, rivers, riverMask, waterLevel, flowAccum: flow };

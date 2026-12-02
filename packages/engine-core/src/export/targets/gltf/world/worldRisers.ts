@@ -106,6 +106,7 @@ const emitCarvedRiser = (
   yTop: number,
   topTileIdx: number,
   cuts: readonly (readonly [number, number])[],
+  tileM: number,
 ): void => {
   let cursor = yBot;
   for (const [cutBot, cutTop] of cuts) {
@@ -121,12 +122,24 @@ const emitCarvedRiser = (
         cursor,
         cutBot,
         topTileIdx,
+        tileM,
       );
     }
     cursor = Math.max(cursor, cutTop);
   }
   if (cursor < yTop) {
-    emitRiserSpanByTile(buf, axis, sign, fixedCoord, startCoord, spanLen, cursor, yTop, topTileIdx);
+    emitRiserSpanByTile(
+      buf,
+      axis,
+      sign,
+      fixedCoord,
+      startCoord,
+      spanLen,
+      cursor,
+      yTop,
+      topTileIdx,
+      tileM,
+    );
   }
 };
 
@@ -272,6 +285,7 @@ export const emitRiserLine = (
       h,
       tiles[idx]!,
       cuts,
+      Math.max(2, stepM),
     );
     v += span;
   }

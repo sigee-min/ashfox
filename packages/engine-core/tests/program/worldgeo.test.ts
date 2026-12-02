@@ -251,7 +251,7 @@ world dome_road {
 world steep_route {
   terrain { size = 128u; chunk_size = 64u; seed = 5; }
   region spire { landform = caldera; at = (0, 0); radius = 40; elevation = 80; climate = volcanic; }
-  route climb { kind = trail; from = (-36, 0); to = (0, 0); width = 3; max_slope = 0.12; surface = dirt; }
+  route climb { kind = trail; from = (-22, 0); to = (0, 0); width = 3; max_slope = 0.08; surface = dirt; }
 }`,
       'steep.ashfox',
     ),
