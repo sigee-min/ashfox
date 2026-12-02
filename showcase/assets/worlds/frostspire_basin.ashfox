@@ -13,6 +13,7 @@ world frostspire_basin {
     streaming = true;
     sea_level = 0;
     ocean_floor = -20;
+    edge = landlocked;
     seed = 77;
     erosion { hydraulic = 0.7; thermal = 0.45; }
     hydrology { rivers = 4; lakes = true; }
@@ -32,18 +33,20 @@ world frostspire_basin {
     landform = basin;
     at = (0, 0);
     radius = 124;
-    elevation = 64;
+    elevation = 72;
     climate = temperate;
     blend = 24;
+    ruggedness = 0.6;
   }
 
   region frost_spire {
     landform = ridged_spire;
-    at = (8, -14);
-    radius = 60;
-    elevation = 116;
+    at = (8, -38);
+    radius = 74;
+    elevation = 124;
     climate = tundra;
-    blend = 18;
+    blend = 20;
+    ruggedness = 0.78;
   }
 
   settlement greenvale {
@@ -56,7 +59,7 @@ world frostspire_basin {
   }
 
   settlement spire_outpost {
-    at = (64, -44);
+    at = (64, -4);
     radius = 16;
     safe_zone = 20;
     flatten { blend = 12; }
@@ -65,7 +68,7 @@ world frostspire_basin {
 
   road king_road {
     from = greenvale;
-    through = [(-16, 30), (26, 8)];
+    through = [(-16, 30), (24, 16)];
     to = spire_outpost;
     width = 6;
     max_slope = 0.28;
@@ -113,7 +116,7 @@ world frostspire_basin {
     kind = lighthouse;
     at = (-10, -52);
     elevation = 56;
-    visibility_from = [(-56, 46), (64, -44)];
+    visibility_from = [(-56, 46), (64, -4)];
   }
 
   zone frostfang_ridge {

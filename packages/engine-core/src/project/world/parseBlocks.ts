@@ -12,6 +12,7 @@ import type {
   WorldRouteSpec,
   WorldScatterSpec,
   WorldSettlementSpec,
+  WorldTerrainEdge,
   WorldTerrainSpec,
 } from './contract';
 import {
@@ -39,6 +40,7 @@ import {
   readSlopeLimit,
   readStringList,
   readSurface,
+  readTerrainEdge,
   readUnitInterval,
   readVec2,
   readWaypoint,
@@ -53,7 +55,12 @@ const TERRAIN_KEYS = new Set([
   'ocean_floor',
   'seed',
   'chunk_quads',
+  'edge',
 ]);
+
+export interface ParsedTerrainBlock extends Omit<WorldTerrainSpec, 'edge'> {
+  readonly edge?: WorldTerrainEdge;
+}
 const EROSION_KEYS = new Set(['hydraulic', 'thermal']);
 const HYDROLOGY_KEYS = new Set(['rivers', 'lakes']);
 const ATMOSPHERE_KEYS = new Set([
@@ -231,7 +238,29 @@ const splitTerrainSubBlocks = (stmt: AshfoxNamedBlock, file: string) => {
   return { exprs, erosionBlock, hydrologyBlock };
 };
 
-export const parseTerrainBlock = (stmt: AshfoxNamedBlock, file: string): WorldTerrainSpec => {
+const readTerrainChunkQuads = (
+  exprs: Map<string, AshfoxExpr>,
+  size: number,
+  chunkSize: number,
+  chunksPerAxis: number,
+  stmt: AshfoxNamedBlock,
+  file: string,
+): number => {
+  const rawQuads = Math.max(
+    4,
+    Math.min(128, chunkSize, Math.floor(Math.min(size, 256) / chunksPerAxis)),
+  );
+  const defaultQuads = Math.max(4, Math.floor(rawQuads / 4) * 4);
+  const chunkQuads = exprs.has('chunk_quads')
+    ? Math.round(readPositiveNum(exprs.get('chunk_quads')!, file, 'chunk_quads'))
+    : defaultQuads;
+  if (chunkQuads < 4 || chunkQuads > 128 || chunkQuads % 4 !== 0) {
+    return failWorld(file, stmt.span, 'chunk_quads divisible by 4 in [4, 128]', String(chunkQuads));
+  }
+  return chunkQuads;
+};
+
+export const parseTerrainBlock = (stmt: AshfoxNamedBlock, file: string): ParsedTerrainBlock => {
   const { exprs, erosionBlock, hydrologyBlock } = splitTerrainSubBlocks(stmt, file);
   const size = exprs.has('size') ? readPositiveNum(exprs.get('size')!, file, 'terrain size') : 512;
   if (size < 64 || size > 16384) {
@@ -249,17 +278,7 @@ export const parseTerrainBlock = (stmt: AshfoxNamedBlock, file: string): WorldTe
       `${size}/${chunkSize}`,
     );
   }
-  const rawQuads = Math.max(
-    4,
-    Math.min(128, chunkSize, Math.floor(Math.min(size, 256) / chunksPerAxis)),
-  );
-  const defaultQuads = Math.max(4, Math.floor(rawQuads / 4) * 4);
-  const chunkQuads = exprs.has('chunk_quads')
-    ? Math.round(readPositiveNum(exprs.get('chunk_quads')!, file, 'chunk_quads'))
-    : defaultQuads;
-  if (chunkQuads < 4 || chunkQuads > 128 || chunkQuads % 4 !== 0) {
-    return failWorld(file, stmt.span, 'chunk_quads divisible by 4 in [4, 128]', String(chunkQuads));
-  }
+  const chunkQuads = readTerrainChunkQuads(exprs, size, chunkSize, chunksPerAxis, stmt, file);
   const seaLevel = exprs.has('sea_level') ? readNum(exprs.get('sea_level')!, file) : 0;
   const oceanFloor = exprs.has('ocean_floor')
     ? readNum(exprs.get('ocean_floor')!, file)
@@ -267,6 +286,7 @@ export const parseTerrainBlock = (stmt: AshfoxNamedBlock, file: string): WorldTe
   if (oceanFloor >= seaLevel) {
     return failWorld(file, stmt.span, 'ocean_floor < sea_level', `${oceanFloor} >= ${seaLevel}`);
   }
+  const edge = exprs.has('edge') ? readTerrainEdge(exprs.get('edge')!, file) : undefined;
   return {
     size,
     chunkSize,
@@ -275,6 +295,7 @@ export const parseTerrainBlock = (stmt: AshfoxNamedBlock, file: string): WorldTe
     oceanFloor,
     seed: exprs.has('seed') ? Math.round(readNum(exprs.get('seed')!, file)) : 1,
     chunkQuads,
+    ...(edge !== undefined ? { edge } : {}),
     erosion: parseErosionBlock(erosionBlock, file),
     hydrology: parseHydrologyBlock(hydrologyBlock, file),
   };

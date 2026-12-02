@@ -26,6 +26,7 @@ import type {
   WorldScatterSpec,
   WorldSettlementSpec,
   WorldSourceUnit,
+  WorldTerrainEdge,
   WorldTerrainSpec,
   WorldWaypointRef,
   WorldZoneSpec,
@@ -39,6 +40,7 @@ import {
   parseScatterBlock,
   parseSettlementBlock,
   parseTerrainBlock,
+  type ParsedTerrainBlock,
 } from './parseBlocks';
 import { parseBridgeBlock, parseCaveBlock, parsePoiBlock, parseTopPlaceStmt } from './parseExtra';
 import { parseLandmarkBlock, parseZoneBlock } from './parsePlay';
@@ -50,7 +52,7 @@ interface WorldDraft {
   readonly aliases: Set<string>;
   readonly outputs: RawDeclaredOutput[];
   readonly previews: RawDeclaredPreview[];
-  terrain: WorldTerrainSpec | null;
+  terrain: ParsedTerrainBlock | null;
   atmosphere: WorldSourceUnit['atmosphere'] | null;
   landform: WorldLandform | null;
   climate: WorldClimate;
@@ -347,7 +349,13 @@ const validateAllRoutes = (draft: WorldDraft, regions: readonly WorldRegionSpec[
   }
 };
 
-const resolveWorldTerrain = (draft: WorldDraft): WorldTerrainSpec =>
+const LANDLOCKED_LANDFORMS: ReadonlySet<WorldLandform> = new Set([
+  'basin',
+  'alpine_valley',
+  'canyon',
+]);
+
+const resolveBaseTerrain = (draft: WorldDraft): ParsedTerrainBlock =>
   draft.terrain ?? {
     size: 512,
     chunkSize: 128,
@@ -360,7 +368,7 @@ const resolveWorldTerrain = (draft: WorldDraft): WorldTerrainSpec =>
     hydrology: { rivers: 4, lakes: 1 },
   };
 
-const resolveWorldRegions = (draft: WorldDraft, terrain: WorldTerrainSpec): WorldRegionSpec[] =>
+const resolveWorldRegions = (draft: WorldDraft, terrainSize: number): WorldRegionSpec[] =>
   draft.regions.length > 0
     ? draft.regions
     : [
@@ -368,15 +376,22 @@ const resolveWorldRegions = (draft: WorldDraft, terrain: WorldTerrainSpec): Worl
           name: 'primary',
           landform: draft.landform ?? 'alpine_valley',
           at: [0, 0],
-          radius: terrain.size * 0.42,
-          elevation: draft.elevation ?? Math.round(Math.max(64, Math.min(90, terrain.size * 0.5))),
+          radius: terrainSize * 0.42,
+          elevation: draft.elevation ?? Math.round(Math.max(64, Math.min(90, terrainSize * 0.5))),
           climate: draft.climate,
-          blend: terrain.size * 0.1,
+          blend: terrainSize * 0.1,
           coastalPlain: 0.45,
           coastWarp: 0.3,
           ruggedness: 0.5,
         },
       ];
+
+const resolveWorldEdge = (
+  explicitEdge: WorldTerrainEdge | undefined,
+  regions: readonly WorldRegionSpec[],
+): WorldTerrainEdge =>
+  explicitEdge ??
+  (regions.some((r) => LANDLOCKED_LANDFORMS.has(r.landform)) ? 'landlocked' : 'ocean');
 
 /** Parses and validates a native `ashfox 1` `world <id> { ... }` source into an immutable `WorldSourceUnit`. */
 export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSourceUnit => {
@@ -398,8 +413,12 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
       );
     else failWorld(file, stmt.span, 'world block statement', stmt.kind);
   }
-  const terrain = resolveWorldTerrain(draft);
-  const regions = resolveWorldRegions(draft, terrain);
+  const baseTerrain = resolveBaseTerrain(draft);
+  const regions = resolveWorldRegions(draft, baseTerrain.size);
+  const terrain: WorldTerrainSpec = {
+    ...baseTerrain,
+    edge: resolveWorldEdge(baseTerrain.edge, regions),
+  };
   validateAllRoutes(draft, regions);
   return deepFreeze({
     kind: 'world',
