@@ -62,33 +62,36 @@ model adventurer_ranger {
         mouth = #783b3b;
         hurt_red = #d94646;
       }
-      stamp eyes_neutral { pixels = ".ll....ll./lgi....igl/.........."; l = lash; i = iris; g = glint; }
+      stamp eyes_neutral { pixels = ".ll....ll./lgi....igl/.wi....iw."; l = lash; i = iris; g = glint; w = glint; }
       stamp eyes_blink { pixels = "........../lll....lll/.........."; l = lash; }
       stamp eyes_happy { pixels = ".ll....ll./l..l..l..l/..mmmmmm.."; l = lash; m = mouth; }
       stamp eyes_angry { pixels = "ll......ll/.lgi..igl./..mmmmmm.."; l = lash; i = iris; g = glint; m = mouth; }
       stamp eyes_hurt { pixels = ".l.l..l.l./..l....l../..mmmmmm.."; l = lash; m = hurt_red; }
+      stamp mouth_neutral { pixels = "mmmm"; m = mouth; }
       chart neutral flat {
-        coverage = 000000000000000000000000001100001100011100001110011100001110000000000000000111100000000000000000;
+        coverage = 000000000000000000000000001100001100011100001110001100001100000000000000000011110000000000000000;
         fill = skin;
         stamp eyes_neutral { at = (1px, 2px); protect = true; }
+        stamp mouth_neutral { at = (4px, 6px); protect = true; }
       }
       chart blink flat {
-        coverage = 000000000000000000000000000000000000000000000000011100001110000000000000000111100000000000000000;
+        coverage = 000000000000000000000000000000000000011100001110000000000000000000000000000011110000000000000000;
         fill = skin;
         stamp eyes_blink { at = (1px, 2px); protect = true; }
+        stamp mouth_neutral { at = (4px, 6px); protect = true; }
       }
       chart happy flat {
-        coverage = 000000000000000000000000001100001100010010010010000000000000001111110000000000000000000000000000;
+        coverage = 000000000000000000000000001100001100010010010010000111111000000000000000000000000000000000000000;
         fill = skin;
         stamp eyes_happy { at = (1px, 2px); protect = true; }
       }
       chart angry flat {
-        coverage = 000000000000000000000000011000000110001110011100001110011100001111110000000000000000000000000000;
+        coverage = 000000000000000000000000110000000011001110011100000111111000000000000000000000000000000000000000;
         fill = skin;
         stamp eyes_angry { at = (1px, 2px); protect = true; }
       }
       chart hurt flat {
-        coverage = 000000000000000000000000001010010100000100001000001010010100001111110000000000000000000000000000;
+        coverage = 000000000000000000000000001010010100000100001000000111111000000000000000000000000000000000000000;
         fill = skin;
         stamp eyes_hurt { at = (1px, 2px); protect = true; }
       }
@@ -113,6 +116,9 @@ model adventurer_ranger {
 
   surface contract HoodSurface {
     chart crown box { coverage = opaque; }
+    chart peak box { coverage = opaque; }
+    chart cowl_back box { coverage = opaque; }
+    chart cowl_side box { coverage = opaque; }
     chart brim box { coverage = opaque; }
     chart tail box { coverage = opaque; }
     material = double;
@@ -124,6 +130,9 @@ model adventurer_ranger {
       density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
       palette { void = #1a291f; forest = (#284d32, #448053, #74b882); deep = (#1b3623, #2f5c3b, #4c8759); brass = (#8c6422, #d4a13f, #fad575); }
       chart crown box { fill = forest; roughness = 0.84; grain = cloth; pattern gradient { to = deep; axis = y; space = local; soft = 0.25; } }
+      chart peak box { fill = forest; roughness = 0.84; grain = cloth; pattern border { paint = deep; width = 1px; edges = all; } }
+      chart cowl_back box { fill = forest; roughness = 0.86; grain = cloth; pattern gradient { to = deep; axis = y; space = local; soft = 0.25; } }
+      chart cowl_side box { fill = deep; roughness = 0.84; grain = cloth; pattern border { paint = brass; width = 1px; edges = bottom; } }
       chart brim box { fill = deep; roughness = 0.82; grain = cloth; pattern border { paint = brass; width = 1px; edges = bottom; } }
       chart tail box { fill = forest; roughness = 0.86; grain = cloth; pattern border { paint = deep; width = 1px; edges = all; } }
       tone painterly;
@@ -155,9 +164,12 @@ model adventurer_ranger {
     bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
     geometry {
       bone root {
-        taper crown { origin = (-4u, -2.5u, -4u); size = (8u, 3u, 8u); top_scale = (0.85, 0.85); axis = y; surface = skin.crown; }
-        cube brim { origin = (-4u, -2.8u, -4.6u); size = (8u, 1u, 2u); pivot = (0u, -2.2u, -3.6u); rotation = (-12deg, 0deg, 0deg); surface = skin.brim; }
-        cube hood_tail { origin = (-2.5u, -5.5u, 3.6u); size = (5u, 5u, 2u); pivot = (0u, -1u, 4u); rotation = (18deg, 0deg, 0deg); surface = skin.tail; }
+        cube crown { origin = (-4.5u, -1.0u, -4.5u); size = (9u, 3u, 9u); surface = skin.crown; }
+        cube crown_peak { origin = (-3.5u, 2.0u, -3.5u); size = (7u, 1u, 8u); surface = skin.peak; }
+        cube hood_back { origin = (-4.5u, -6.7u, 2.5u); size = (9u, 6u, 2u); surface = skin.cowl_back; }
+        cube hood_side_l { origin = (-4.9u, -5.7u, -3.5u); size = (1u, 5u, 6u); mirror_x = hood_side_r; surface = skin.cowl_side; }
+        cube brim { origin = (-4.5u, -1.5u, -5.5u); size = (9u, 1u, 2u); pivot = (0u, -1.0u, -4.5u); rotation = (-8deg, 0deg, 0deg); surface = skin.brim; }
+        cube hood_tail { origin = (-2.5u, -5.7u, 3.6u); size = (5u, 5u, 2u); pivot = (0u, -1.1u, 4u); rotation = (18deg, 0deg, 0deg); surface = skin.tail; }
       }
     }
   }
@@ -175,9 +187,18 @@ model adventurer_ranger {
     }
   }
 
+  motion ranger_idle for biped.BipedRig {
+    duration = 2.4s; fps = 24; loop = loop; rest_relative = true;
+    track pelvis.position { key 0s = (0u, -0.2u, 0u) smooth; key 1.2s = (0u, -0.5u, 0u) ease_in_out; key 2.4s = (0u, -0.2u, 0u) smooth; }
+    track chest.rotation { key 0s = (1deg, 0deg, 0deg) smooth; key 1.2s = (3deg, -2deg, 0deg) ease_in_out; key 2.4s = (1deg, 0deg, 0deg) smooth; }
+    track head.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.2s = (-2deg, 3deg, 0deg) ease_in_out; key 2.4s = (0deg, 0deg, 0deg) smooth; }
+    expression face { at 0s = neutral; at 1.40s..1.52s = blink; }
+  }
+
   settings { density = 16; forward = north; profile = creature; }
   skeleton = biped.BipedSkeleton;
   motions = [
+    ranger_idle,
     idle_kit.biped_idle,
     loco.biped_walk,
     loco.biped_sprint,

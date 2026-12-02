@@ -13,6 +13,7 @@ model coop_medic {
     chart pouch flat { coverage = binary; }
     chart vest box { coverage = opaque; }
     chart collar box { coverage = opaque; }
+    chart shoulder box { coverage = opaque; }
     chart med_pack box { coverage = opaque; }
     chart head box { coverage = opaque; }
     chart helmet box { coverage = opaque; }
@@ -34,20 +35,29 @@ model coop_medic {
         jacket = (#9e3333, #d14d4d, #f27e7e);
         white = (#9e9d9b, #d4d3cf, #f0efeb);
         skin = (#b87d60, #de9f80, #f5c0a4);
+        skin_warm = (#a1684e, #c7886b, #e3a78a);
         gear = (#2b3038, #444b57, #687282);
         visor = (#3a7885, #63bfd1, #a8f0ff);
+        brow = #3b2820;
+        mouth = #8c4d40;
+        glint = #ffffff;
         eye = #1f242b;
       }
       stamp med_cross { pixels = "..ww../wwwwww/..ww../..ww.."; w = white; }
-      stamp face_eyes { pixels = ".ew..we./.ee..ee."; e = eye; w = white; }
+      stamp helmet_cross { pixels = ".rr./rrrr/.rr."; r = jacket; }
+      stamp face_front { pixels = ".bbb....bbb./............/.wge....egw./.wee....eew./..k......k../....mmmm..../............/..ssssssss.."; b = brow; w = white; g = glint; e = eye; k = skin_warm; m = mouth; s = skin_warm; }
+      stamp sideburn_l { pixels = "bbbbbbbb/bbbbbbbb/......bb/......bb/.......b"; b = brow; }
+      stamp sideburn_r { pixels = "bbbbbbbb/bbbbbbbb/bb....../bb....../b......."; b = brow; }
+      stamp hair_back { pixels = "bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/.bbbbbbbbbbbbbb."; b = brow; }
       chart hips box { fill = navy; roughness = 0.84; grain = cloth; pattern border { paint = gear; width = 1px; edges = top; } }
       chart belt box { fill = gear; roughness = 0.72; grain = clustered; pattern border { paint = white; width = 1px; edges = all; } }
       chart pouch flat { coverage = 11111111111111111111111111111111111111111111111111111111111101111111101111111100; fill = white; roughness = 0.80; grain = soft; pattern border { paint = jacket; width = 1px; edges = all; } }
       chart vest box { fill = jacket; roughness = 0.82; grain = cloth; pattern gradient { to = navy; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.4; radius = 0.8u; } face north { stamp med_cross { at = (5px, 4px); protect = true; } } }
       chart collar box { fill = jacket; roughness = 0.82; grain = cloth; pattern border { paint = white; width = 1px; edges = top; } }
+      chart shoulder box { fill = navy; roughness = 0.80; grain = cloth; pattern border { paint = jacket; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.7u; } }
       chart med_pack box { fill = white; roughness = 0.72; grain = soft; pattern border { paint = jacket; width = 1px; edges = all; } face south { stamp med_cross { at = (3px, 4px); protect = true; } } }
-      chart head box { fill = skin; roughness = 0.76; grain = soft; pattern ao { strength = 0.35; radius = 0.7u; } face north { stamp face_eyes { at = (4px, 6px); protect = true; } } }
-      chart helmet box { fill = white; roughness = 0.38; metallic = 0.2; grain = brushed; pattern border { paint = visor; width = 1px; edges = bottom; } }
+      chart head box { fill = skin; roughness = 0.76; grain = soft; pattern gradient { to = skin_warm; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.35; radius = 0.7u; } face north { stamp face_front { at = (2px, 5px); protect = true; } } face west { stamp sideburn_l { at = (8px, 4px); protect = true; } } face east { stamp sideburn_r { at = (0px, 4px); protect = true; } } face south { stamp hair_back { at = (0px, 4px); protect = true; } } }
+      chart helmet box { fill = white; roughness = 0.38; metallic = 0.2; grain = brushed; pattern border { paint = visor; width = 1px; edges = bottom; } face north { stamp helmet_cross { at = (7px, 1px); protect = true; } } }
       chart arm box { fill = jacket; roughness = 0.82; grain = cloth; pattern gradient { to = navy; axis = y; space = local; soft = 0.25; } }
       chart glove box { fill = gear; roughness = 0.76; grain = clustered; pattern border { paint = white; width = 1px; edges = top; } }
       chart leg box { fill = navy; roughness = 0.84; grain = cloth; pattern ao { strength = 0.35; radius = 0.7u; } }
@@ -112,28 +122,29 @@ model coop_medic {
             bone chest {
               cube vest { origin = (-4.5u, 16.5u, -3u); size = (9u, 7u, 6u); surface = skin.vest; }
               cube med_pack { origin = (-3.5u, 16u, 3u); size = (7u, 7u, 4u); surface = skin.med_pack; }
+              cube shoulder_pad_l { origin = (-6.8u, 20.6u, -2u); size = (3u, 3u, 4u); pivot = (-4.8u, 22.0u, 0u); rotation = (0deg, 0deg, 8deg); mirror_x = shoulder_pad_r; surface = skin.shoulder; }
               bone neck {
                 cube collar { origin = (-2u, 23u, -2u); size = (4u, 2u, 4u); surface = skin.collar; }
                 bone head {
                   cube skull { origin = (-4u, 24.6u, -4u); size = (8u, 7u, 8u); surface = skin.head; }
-                  cube helmet { origin = (-4.5u, 29.4u, -4.5u); size = (9u, 3u, 9u); surface = skin.helmet; }
+                  cube helmet { origin = (-4.5u, 29.2u, -4.5u); size = (9u, 3u, 9u); surface = skin.helmet; }
                 }
               }
               bone left_arm {
-                cube arm_l { origin = (-7u, 17u, -1.5u); size = (3u, 5u, 3u); surface = skin.arm; }
+                cube arm_l { origin = (-6.6u, 16.5u, -1.5u); size = (3u, 5u, 3u); surface = skin.arm; }
                 bone left_forearm {
-                  cube forearm_l { origin = (-7u, 12.3u, -1.5u); size = (3u, 5u, 3u); surface = skin.arm; }
+                  cube forearm_l { origin = (-6.6u, 12.0u, -1.5u); size = (3u, 5u, 3u); surface = skin.arm; }
                   bone left_hand {
-                    cube glove_l { origin = (-7.5u, 9.5u, -2u); size = (4u, 3u, 4u); surface = skin.glove; }
+                    cube glove_l { origin = (-7.1u, 9.5u, -2u); size = (4u, 3u, 4u); surface = skin.glove; }
                   }
                 }
               }
               bone right_arm {
-                cube arm_r { origin = (4u, 17u, -1.5u); size = (3u, 5u, 3u); surface = skin.arm; }
+                cube arm_r { origin = (3.6u, 16.5u, -1.5u); size = (3u, 5u, 3u); surface = skin.arm; }
                 bone right_forearm {
-                  cube forearm_r { origin = (4u, 12.3u, -1.5u); size = (3u, 5u, 3u); surface = skin.arm; }
+                  cube forearm_r { origin = (3.6u, 12.0u, -1.5u); size = (3u, 5u, 3u); surface = skin.arm; }
                   bone right_hand {
-                    cube glove_r { origin = (3.5u, 9.5u, -2u); size = (4u, 3u, 4u); surface = skin.glove; }
+                    cube glove_r { origin = (3.1u, 9.5u, -2u); size = (4u, 3u, 4u); surface = skin.glove; }
                     bone weapon {}
                   }
                 }

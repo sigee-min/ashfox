@@ -46,7 +46,9 @@ module fps_arms {
   }
 
   export surface contract FpsArmsSurface {
+    chart upper_sleeve box { coverage = opaque; }
     chart sleeve box { coverage = opaque; }
+    chart forearm box { coverage = opaque; }
     chart cuff box { coverage = opaque; }
     chart glove box { coverage = opaque; }
     chart palm box { coverage = opaque; }
@@ -81,9 +83,9 @@ module fps_arms {
     geometry {
       bone camera_root {
         bone arm_l {
-          cube sleeve_l { origin = (-5.8u, 0.25u, -4.5u); size = (3u, 3u, 6u); pivot = (-4.3u, 1.75u, -1.5u); rotation = (11deg, -24deg, 0deg); surface = skin.sleeve; }
+          cube sleeve_l { origin = (-5.8u, 0.25u, -4.5u); size = (3u, 3u, 6u); pivot = (-4.3u, 1.75u, -1.5u); rotation = (11deg, -24deg, 0deg); surface = skin.upper_sleeve; }
           cube forearm_l { origin = (-3.6u, 1.35u, -9.5u); size = (3u, 3u, 6u); pivot = (-2.1u, 2.85u, -6.5u); rotation = (11deg, -24deg, 0deg); surface = skin.sleeve; }
-          cube midarm_l { origin = (-1.4u, 2.45u, -14.5u); size = (3u, 3u, 6u); pivot = (0.1u, 3.95u, -11.5u); rotation = (11deg, -24deg, 0deg); surface = skin.sleeve; }
+          cube midarm_l { origin = (-1.4u, 2.45u, -14.5u); size = (3u, 3u, 6u); pivot = (0.1u, 3.95u, -11.5u); rotation = (11deg, -24deg, 0deg); surface = skin.forearm; }
           cube cuff_l { origin = (0.3u, 3.25u, -16.8u); size = (3u, 3u, 3u); pivot = (1.8u, 4.75u, -15.3u); rotation = (8deg, -22deg, 0deg); surface = skin.cuff; }
           bone hand_l {
             cube glove_l { origin = (1.4u, 3.8u, -17.6u); size = (3u, 2u, 2u); surface = skin.glove; }
@@ -94,7 +96,7 @@ module fps_arms {
         }
         bone arm_r {
           cube sleeve_r { origin = (3.8u, 0.25u, -4.5u); size = (3u, 3u, 6u); pivot = (5.3u, 1.75u, -1.5u); rotation = (13deg, 11deg, 0deg); surface = skin.sleeve; }
-          cube forearm_r { origin = (3.1u, 1.85u, -8.3u); size = (3u, 3u, 6u); pivot = (4.6u, 3.35u, -5.3u); rotation = (13deg, 11deg, 0deg); surface = skin.sleeve; }
+          cube forearm_r { origin = (3.1u, 1.85u, -8.3u); size = (3u, 3u, 6u); pivot = (4.6u, 3.35u, -5.3u); rotation = (13deg, 11deg, 0deg); surface = skin.forearm; }
           cube cuff_r { origin = (2.6u, 3.1u, -9.6u); size = (3u, 3u, 3u); pivot = (4.1u, 4.6u, -8.1u); rotation = (9deg, 8deg, 0deg); surface = skin.cuff; }
           bone hand_r {
             cube glove_r { origin = (2.5u, 3.5u, -9.8u); size = (3u, 2u, 2u); surface = skin.glove; }

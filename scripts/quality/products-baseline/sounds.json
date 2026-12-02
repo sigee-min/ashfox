@@ -7,7 +7,7 @@
     {
       "input": "showcase/.ashfoxworkspace",
       "ok": true,
-      "sourceHash": "sha256:c0468be89bb60d05e1e498648c255be6fe88547e425ee3ae46739a39b1aebf87",
+      "sourceHash": "sha256:90fb4002c72abe87baaad0c2c8ccac8e8873654bd9ca658dc070b85cdd096498",
       "products": [
         {
           "entry": "sounds/arcane_cast",
