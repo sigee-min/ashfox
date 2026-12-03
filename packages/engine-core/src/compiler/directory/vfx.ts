@@ -6,7 +6,7 @@ import { VfxInputError, type VfxSourceUnit } from '../../project/vfx/contract';
 import { asName, VFX_HEX, type VfxParamEnv } from '../../project/vfx/expr';
 import { parseVfxSource } from '../../project/vfx/source';
 import { auditVfx } from '../../vfx/audit';
-import { compileVfxRecipe } from '../../vfx/compile';
+import { compileVfxRecipe, findVfxEmitterTimingIssue } from '../../vfx/compile';
 import type { CompiledVfx, VfxPalette, VfxRecipe } from '../../vfx/contract';
 import { emitVfxGlb } from '../../export/targets/gltf/vfx/vfxGltf';
 import { VFX_PALETTES } from '../../vfx/presets';
@@ -322,6 +322,8 @@ export const compileDirectoryVfx = (
     : assembleVfxRecipeFromGraph(unit, entryPath, idx, (props, env, paletteOwner) =>
         lookupPalette(props, idx, entryPath, env, fallbackPalette, paletteOwner),
       );
+  const timing = findVfxEmitterTimingIssue(recipe.emitters, recipe.durationSeconds, recipe.loop);
+  if (timing) throw new VfxInputError({ code: 'vfx.timing', file: entryPath, ...timing });
   const compiled = compileVfxRecipe(recipe);
   const audit = auditVfx(compiled);
   if (!audit.passed) {

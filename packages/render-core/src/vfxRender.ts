@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import {
   evalScalarLifeCurve,
+  VFX_RUNTIME_BLEND,
   VFX_UNIT_SCALE,
+  vfxParticleLifeAt,
   type CompiledVfx,
   type CompiledVfxElement,
   type VfxBakedBurst,
   type VfxBlendMode,
+  type VfxParticleClip,
 } from '@ashfox/engine-core';
 
 const UNIT_SCALE = VFX_UNIT_SCALE;
@@ -30,6 +33,7 @@ interface VfxBurstNode {
 
 export interface VfxSceneState {
   readonly root: THREE.Group;
+  readonly clip: VfxParticleClip;
   readonly elements: readonly VfxElementNode[];
   readonly bursts: readonly VfxBurstNode[];
   dispose(): void;
@@ -53,17 +57,13 @@ const toRgbaBytes = (raw: unknown, byteLength: number): Uint8Array => {
   return out;
 };
 
+/** Straight-alpha texels: blend state from the shared table, alpha applied once by blending. */
 const configureVfxBlend = (
   blendMode: VfxBlendMode,
-): Pick<THREE.MeshBasicMaterialParameters, 'blending' | 'premultipliedAlpha'> => {
-  if (blendMode === 'additive') {
-    return { blending: THREE.AdditiveBlending, premultipliedAlpha: true };
-  }
-  if (blendMode === 'premul') {
-    return { blending: THREE.NormalBlending, premultipliedAlpha: true };
-  }
-  return { blending: THREE.NormalBlending, premultipliedAlpha: false };
-};
+): Pick<THREE.MeshBasicMaterialParameters, 'blending' | 'premultipliedAlpha'> => ({
+  blending: THREE[VFX_RUNTIME_BLEND[blendMode].three],
+  premultipliedAlpha: false,
+});
 
 const sampleVec3Track = (
   times: readonly number[],
@@ -204,7 +204,8 @@ export const createVfxThreeGroup = (vfx: CompiledVfx): VfxSceneState => {
     }
   };
 
-  return { root, elements, bursts, dispose };
+  const clip = { durationSeconds: vfx.durationSeconds, loop: vfx.loop };
+  return { root, clip, elements, bursts, dispose };
 };
 
 const evaluateElementNode = (el: VfxElementNode, timeSeconds: number): void => {
@@ -234,13 +235,12 @@ const evaluateBurstParticle = (
   p: VfxBurstNode['particles'][number],
   paletteColors: readonly THREE.Color[],
   timeSeconds: number,
+  clip: VfxParticleClip,
 ): void => {
   const tr = p.track;
-  const alive = timeSeconds >= tr.birthTime - 1e-5 && timeSeconds <= tr.deathTime + 1e-5;
-  p.mesh.visible = alive;
-  if (!alive) return;
-  const life = Math.max(1e-5, tr.deathTime - tr.birthTime);
-  const u = Math.max(0, Math.min(1, (timeSeconds - tr.birthTime) / life));
+  const u = vfxParticleLifeAt(tr, timeSeconds, clip);
+  p.mesh.visible = u !== undefined;
+  if (u === undefined) return;
   if (paletteColors.length <= 1) {
     p.material.color.copy(paletteColors[0]!);
   } else {
@@ -266,6 +266,8 @@ const evaluateBurstParticle = (
 export const evaluateVfxThreeGroup = (state: VfxSceneState, timeSeconds: number): void => {
   for (const el of state.elements) evaluateElementNode(el, timeSeconds);
   for (const burst of state.bursts) {
-    for (const p of burst.particles) evaluateBurstParticle(p, burst.paletteColors, timeSeconds);
+    for (const p of burst.particles) {
+      evaluateBurstParticle(p, burst.paletteColors, timeSeconds, state.clip);
+    }
   }
 };

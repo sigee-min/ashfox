@@ -1,7 +1,9 @@
+import { resolveVfxBlendMode } from '../vfx/blendRuntime';
+import type { VfxBlendMode } from '../vfx/contract';
 import type { TextureAsset } from './texture';
 
 type MaterialAlphaMode = 'OPAQUE' | 'MASK' | 'BLEND';
-type MaterialBlendMode = 'additive' | 'blend' | 'premul';
+type MaterialBlendMode = VfxBlendMode;
 
 /**
  * Renderer-neutral material decision for one texture. It is the single authority that both
@@ -33,11 +35,8 @@ const DEFAULT_MATERIAL_ROUGHNESS = 0.88;
 /** Alpha cutoff used by every masked (cutout) material. */
 const MASK_ALPHA_CUTOFF = 0.5;
 
-const resolveBlendMode = (texture: TextureAsset): MaterialBlendMode | undefined => {
-  const raw = texture.metadata?.ashfoxBlendMode;
-  if (raw === 'additive' || raw === 'blend' || raw === 'premul') return raw;
-  return texture.renderMode === 'additive' ? 'additive' : undefined;
-};
+const resolveBlendMode = (texture: TextureAsset): MaterialBlendMode | undefined =>
+  resolveVfxBlendMode(texture.metadata?.ashfoxBlendMode, texture.renderMode);
 
 const resolveAlphaMode = (
   texture: TextureAsset,

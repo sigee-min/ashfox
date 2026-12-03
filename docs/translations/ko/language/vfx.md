@@ -32,6 +32,6 @@
 
 ## 입자 방출기 (`emitter <id> : voxel_burst`)
 
-`emitter` 내부: `at = <start>..<end>;`, `seed`, `count`, `shape` (`point`, `cone(angle, radius)`, `sphere(radius)`, `ring(radius[, inner])`, `box(x, y, z)`, `arc(sweep, radius)`), `particle = voxel_cube | shard | puff | cross_card;`, `speed = min..max;`, `life = min..max;`, `gravity`, `drag`, `turbulence = curl(freq, amp);`, `vortex { axis; center; strength; radial_pull; }`, `ground { y; bounce; friction; }`, `size_over_life`, `color_over_life`, `velocity_stretch`, `spin_speed`, `blend = additive | blend | premul;`.
+`emitter` 내부(`at`은 방출 구간: `count`개 중 `i`번째 파티클은 `start..end`를 균등 분할한 `i`번째 구간에서 시드 지터로 태어나 구간 전체에 걸쳐 연속 방출되며, `start..start`는 단일 버스트. 구간은 `0..duration` 안에 있어야 하며 벗어나면 빌드가 거부. 각 파티클은 작성한 `life`를 그대로 살고 `size_over_life`/`color_over_life`도 그 수명을 따름: `loop = once`에서는 클립 끝을 넘는 수명이 끝에서 잘리고, `loop = loop`에서는 넘친 부분이 `t = 0`으로 이어져 이음매가 끊기지 않음(반복 이미터의 최대 `life`는 `duration` 이하). `size_over_life`는 선형 스케일 트랙으로 `.glb`에 그대로 보존): `at = <start>..<end>;`, `seed`, `count`, `shape` (`point`, `cone(angle, radius)`, `sphere(radius)`, `ring(radius[, inner])`, `box(x, y, z)`, `arc(sweep, radius)`), `particle = voxel_cube | shard | puff | cross_card;`, `speed = min..max;`, `life = min..max;`, `gravity`, `drag`, `turbulence = curl(freq, amp);`, `vortex { axis; center; strength; radial_pull; }`, `ground { y; bounce; friction; }`, `size_over_life`, `color_over_life`, `velocity_stretch`, `spin_speed`, `blend = additive | blend | premul;`.
 
 작성 워크플로·플립북 캡처·전달 규칙은 [스타일라이즈드 VFX 제작과 검토](../guides/vfx.md)를 참고하세요.

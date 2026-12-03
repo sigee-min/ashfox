@@ -10,7 +10,7 @@ import {
   type VfxParticleShape,
   type VfxRecipe,
 } from './contract';
-import { bakedParticleCount } from './particles';
+import { bakedParticleCount, emitterBirthWindow } from './particles';
 
 /**
  * Minecraft Bedrock `.particle.json` lowering. This module is the single authority for
@@ -265,16 +265,16 @@ const colorGradient = (emitter: VfxEmitterSpec, recipe: VfxRecipe): Record<strin
   return gradient;
 };
 
-/** Birth window mirrors the baked simulation (`simulateOneParticle`). */
+/**
+ * Birth window of the baked simulation (`emitterBirthWindow`), widened to one frame so a
+ * single-burst `start..start` window still spawns under a steady rate.
+ */
 export const bedrockSpawnWindow = (emitter: VfxEmitterSpec): number =>
-  Math.max(
-    MIN_SPAWN_WINDOW,
-    Math.max(0, emitter.endTime - emitter.startTime - emitter.lifeMin) * 0.45,
-  );
+  Math.max(MIN_SPAWN_WINDOW, emitterBirthWindow(emitter));
 
 /**
- * Activation over the emitter clock. A loop recipe wraps its birth window into the loop phase
- * [0, D): pre-warm births authored before t = 0 belong to the previous iteration's tail.
+ * Activation over the emitter clock. A loop recipe evaluates its birth window in the loop phase
+ * [0, D), so every iteration re-emits the same births.
  */
 const activationExpression = (recipe: VfxRecipe, emitter: VfxEmitterSpec): string | number => {
   const window = bedrockSpawnWindow(emitter);

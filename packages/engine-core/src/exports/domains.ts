@@ -66,6 +66,8 @@ export {
 export { compileVfxRecipe, readVfxRecipe } from '../vfx/compile';
 export { auditVfx } from '../vfx/audit';
 export { evalScalarLifeCurve } from '../vfx/particleGeo';
+export { resolveVfxBlendMode, VFX_RUNTIME_BLEND, type VfxRuntimeBlend } from '../vfx/blendRuntime';
+export { vfxClipSpans, vfxParticleLifeAt, type VfxParticleClip } from '../vfx/particleLife';
 export { emitVfxGlb } from '../export/targets/gltf/vfx/vfxGltf';
 export { emitVfxRuntimeSpec } from '../vfx/specEmit';
 export { VFX_PALETTES, VFX_SHOWCASE_PRESETS } from '../vfx/presets';

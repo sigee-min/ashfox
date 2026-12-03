@@ -129,8 +129,8 @@ const sampleKeysAt = (
 };
 
 /**
- * Clips a track to the clip's [0, ∞) timeline. Tracks born before the clip starts (loop
- * pre-warm emitters with negative `at`) would otherwise write negative sampler inputs, which
+ * Clips a track to the clip's [0, ∞) timeline. A track with keys before t = 0 (a visibility
+ * timeline whose first switch is at 0) would otherwise write negative sampler inputs, which
  * glTF forbids; the clipped track keeps the exact pose the evaluator shows at t = 0.
  */
 export const clipTrackToClipStart = (
