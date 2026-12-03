@@ -9,7 +9,7 @@ import {
   type HookSourceUnit,
   type HookTransformContext,
 } from './contract';
-import { normalizeWorkspacePath } from './modularityGuard';
+import { normalizeWorkspacePath } from './modularityScan';
 import { parseHooksSource } from './parse';
 import { propagateHooksTransforms } from './transform';
 import { validateHooksUnit } from './validate';

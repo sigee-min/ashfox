@@ -1,7 +1,7 @@
 import { parseSpriteSource, type SpriteSourceUnit } from '../../project/sprite/source';
 import { SpriteInputError } from '../../project/sprite/contract';
 import type { DirectoryFile } from '../../project/directory/contract';
-import { lowerDesignValue } from '../../project/program/syntax/designExtract';
+import { lowerDesignValue } from '../../project/program/syntax/designBuiltins';
 import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/designResolve';
 import { isVirtualLibrarySpecifier, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { sha256Digest } from '../../provenance/digest';

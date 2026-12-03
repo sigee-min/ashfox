@@ -3,12 +3,8 @@ import type { ProgramToken } from '../syntax/lex';
 import type { SourceSpan } from '../../source/contract';
 import { docsHint, formatDidYouMean } from '../../source/suggest';
 import { compareText, toSnakeCaseTrap } from '@ashfox/internal-contracts';
-import {
-  parseOutputsTokens,
-  parsePreviewTokens,
-  type RawDeclaredOutput,
-  type RawDeclaredPreview,
-} from '../../directory/declarations';
+import { parseOutputsTokens, type RawDeclaredOutput } from '../../directory/declarations';
+import { parsePreviewTokens, type RawDeclaredPreview } from '../../directory/previewDecl';
 import {
   ASHFOX_ASSET_GRAMMAR,
   type AssetDeclaration,

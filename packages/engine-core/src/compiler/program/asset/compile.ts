@@ -9,8 +9,8 @@ import type { WorkspaceEntrySelector } from '../../../project/workspace/graph/co
 import {
   resolveWorkspaceEntryCompilation,
   type ResolveWorkspaceEntryOptions,
-  type WorkspaceEntryCompilation,
 } from '../../../project/workspace/graph';
+import type { WorkspaceEntryCompilation } from '../../../project/workspace/graph/visit';
 import { computeWorkspaceHash } from '../../../project/workspace/hash';
 import { sha256Digest } from '../../../provenance/digest';
 import { lowerAssetGeometry } from './canonicalGeometry';

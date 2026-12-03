@@ -2,7 +2,6 @@ import { freeze } from '../../../immutable';
 import type { SourceSpan } from '../../source/contract';
 import type { AshfoxExpr, AshfoxNamedBlock, AshfoxStatement, AshfoxUnit } from './blockAst';
 import { NUMERIC_DESIGN_BUILTINS, evalDesignBuiltinCall, evalDesignMember } from './designBuiltins';
-export { lowerDesignValue } from './designBuiltins';
 
 export type ExportedDesignMap = ReadonlyMap<string, ReadonlyMap<string, AshfoxExpr>>;
 

@@ -1,7 +1,8 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../model/identity';
 import type { AuditSuggestedFix } from '../contract';
-import type { AuditObb, AuditSceneGeometry } from './geometry';
+import type { AuditSceneGeometry } from './geometry';
+import type { AuditObb } from './primObb';
 import { inverseObbOriginDelta, inversePoseDelta, type PosedTransform } from './poseObb';
 
 interface OverhangingExpressionDetail {

@@ -114,11 +114,10 @@ export {
   defaultOutputsForKind,
   validateAssetDeclarations,
   type AssetDeclarations,
-  type DeclaredAssetKind,
   type DeclaredOutputFormat,
   type DeclaredOutputSpec,
-  type DeclaredPreviewSpec,
 } from '../project/directory/declarations';
+export type { DeclaredAssetKind, DeclaredPreviewSpec } from '../project/directory/previewDecl';
 export const compileDirectoryWorkspace = (
   configuration: string,
   files: readonly DirectoryFile[],

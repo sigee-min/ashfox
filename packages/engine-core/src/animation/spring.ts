@@ -1,5 +1,6 @@
 import { add3, cross3, scale3, sub3 } from '../math/vec3';
-import type { BakedChannel, BakedKey, JointLimits, Quat, SecondarySpec, Vec3 } from './contract';
+import type { BakedChannel, BakedKey, JointLimits, Quat, SecondarySpec } from './contract';
+import type { Vec3 } from '../model/identity';
 import {
   IDENTITY_QUAT,
   conjugateQuat,

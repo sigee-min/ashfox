@@ -31,8 +31,6 @@ import {
   type TextureOpacityInfo,
 } from './primObb';
 
-export type { AuditFaceBinding, AuditObb } from './primObb';
-
 const isVisibleNode = (
   nodes: Readonly<Record<string, SceneNode>>,
   nodeId: string,

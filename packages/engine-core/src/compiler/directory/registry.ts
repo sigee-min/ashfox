@@ -5,8 +5,8 @@ import {
   validateAssetDeclarations,
   type AssetDeclarations,
   type RawDeclaredOutput,
-  type RawDeclaredPreview,
 } from '../../project/directory/declarations';
+import type { RawDeclaredPreview } from '../../project/directory/previewDecl';
 import type { DirectoryFile } from '../../project/directory/contract';
 import { SpriteInputError } from '../../project/sprite/contract';
 import type { SpriteSourceUnit } from '../../project/sprite/source';

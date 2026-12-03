@@ -11,7 +11,8 @@ import {
   type ColorStatsAcc,
 } from './colorStats';
 import { ramp } from '@ashfox/internal-contracts';
-import type { AuditFaceBinding, AuditSceneGeometry } from '../model/geometry';
+import type { AuditSceneGeometry } from '../model/geometry';
+import type { AuditFaceBinding } from '../model/primObb';
 
 export interface AuditRasterStats {
   readonly allFacesCovered: boolean;

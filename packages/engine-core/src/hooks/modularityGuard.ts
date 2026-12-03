@@ -10,7 +10,6 @@ import {
   type SchemaRec,
 } from './modularityScan';
 
-export { normalizeWorkspacePath };
 export type BoilerplateBlockKind = string;
 
 export interface ModularityFileInput {

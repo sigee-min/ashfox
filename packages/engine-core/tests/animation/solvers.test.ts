@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { bakeClip } from '../../src/animation/bake';
 import { computeVolumePreservingSquash } from '../../src/animation/combat';
-import type { ClipSpec, Quat, RigSpec, Vec3 } from '../../src/animation/contract';
+import type { ClipSpec, Quat, RigSpec } from '../../src/animation/contract';
+import type { Vec3 } from '../../src/model/identity';
 import { compileGait } from '../../src/animation/gait';
 import { solveFootLock, solveTwoBoneIk } from '../../src/animation/ik';
 import {

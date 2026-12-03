@@ -6,7 +6,8 @@ import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import { pointInsideObb } from './anatomy';
 import { boneIsOrDescendsFrom, closestPointOnObb, pointDistanceToObb } from './exprAudit';
 import type { AuditGateId, AuditGateResult, AuditSuggestedFix } from '../contract';
-import type { AuditObb, AuditSceneGeometry } from './geometry';
+import type { AuditSceneGeometry } from './geometry';
+import type { AuditObb } from './primObb';
 import {
   buildChannelLookup,
   collectClipSampleTimes,

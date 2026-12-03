@@ -10,8 +10,8 @@ import type {
   Quat,
   RigJoint,
   SecondarySpec,
-  Vec3,
 } from './contract';
+import type { Vec3 } from '../model/identity';
 import { collectCombatStepBoundaries, evaluateCombatForJoint, evaluateHitstop } from './combat';
 import { applyIkLimbPass, computeWorldTransforms } from './ik';
 import { evaluateLayerStack, prepareLayerEvaluator, type EvaluatedJointTransform } from './layers';

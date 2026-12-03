@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import { compareText } from '@ashfox/internal-contracts';
-import type { AuditObb } from '../../src/audit/model/geometry';
+import type { AuditObb } from '../../src/audit/model/primObb';
 import { findFloatingComponents, obbsTouchWithin } from '../../src/audit/model/silhouette';
 
 const makeBoxObb = (

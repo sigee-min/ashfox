@@ -1,5 +1,6 @@
 import { clamp01 } from '@ashfox/internal-contracts';
-import type { CurveSpec, TransformKeyframe, Vec3 } from './contract';
+import type { CurveSpec, TransformKeyframe } from './contract';
+import type { Vec3 } from '../model/identity';
 
 const EPS = 1e-9;
 

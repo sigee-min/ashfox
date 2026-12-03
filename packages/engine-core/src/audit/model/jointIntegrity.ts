@@ -4,7 +4,8 @@ import type { AnimationClip } from '../../model/motion';
 import type { BoneNode, SceneNode } from '../../model/scene';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import type { AuditGateResult } from '../contract';
-import type { AuditObb, AuditSceneGeometry } from './geometry';
+import type { AuditSceneGeometry } from './geometry';
+import type { AuditObb } from './primObb';
 import {
   buildChannelLookup,
   collectClipSampleTimes,

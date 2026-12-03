@@ -9,7 +9,8 @@ import {
   type AuditSuggestedFix,
 } from '../contract';
 import { isRewardedAngledPart, type CraftFloorReport } from './craftFloor';
-import type { AuditObb, AuditSceneGeometry } from './geometry';
+import type { AuditSceneGeometry } from './geometry';
+import type { AuditObb } from './primObb';
 import { analyzeSilhouettes } from './silhouette';
 
 const partSizeTierEntropy = (obbs: readonly AuditObb[]): number => {

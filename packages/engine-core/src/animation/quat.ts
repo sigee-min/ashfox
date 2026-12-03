@@ -1,4 +1,5 @@
-import type { CurveSpec, Quat, Vec3 } from './contract';
+import type { CurveSpec, Quat } from './contract';
+import type { Vec3 } from '../model/identity';
 
 const EPS = 1e-8;
 const DEG_TO_RAD = Math.PI / 180;

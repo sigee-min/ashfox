@@ -1,7 +1,8 @@
 import type { AshfoxExpr } from '../program/syntax/blockAst';
 import type { DesignCheck } from '../program/syntax/designExtract';
 import type { ProgramToken } from '../program/syntax/lex';
-import type { RawDeclaredOutput, RawDeclaredPreview } from '../directory/declarations';
+import type { RawDeclaredOutput } from '../directory/declarations';
+import type { RawDeclaredPreview } from '../directory/previewDecl';
 import type { InteriorRoomOp } from './interiorDef';
 
 export const MAX_STRUCTURE_DIM = 96;

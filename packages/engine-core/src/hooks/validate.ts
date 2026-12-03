@@ -23,9 +23,7 @@ import { buildObbFromBox, facingToNormal, facingToYawDegrees, obbToAabb } from '
 import {
   checkParentValid,
   compilePropsAgainstSchema,
-  isValidAssetReference,
   isValidMcBlockState,
-  isValidMcBlockTemplate,
   pushDiag,
   registerSchemas,
   type ValidationContext,
@@ -86,8 +84,6 @@ const validateCueTiming = (ctx: ValidationContext, cue: HookCueDecl): void => {
     );
   }
 };
-
-export { isValidAssetReference, isValidMcBlockState, isValidMcBlockTemplate };
 
 const ZERO3: Vec3 = Object.freeze([0, 0, 0]);
 const DEFAULT_NORMAL: Vec3 = Object.freeze([0, 0, 1]);

@@ -22,9 +22,9 @@ import type {
   RigJoint,
   RigSpec,
   TransformKeyframe as BakeKey,
-  Vec3,
   WaveTrackBinding,
 } from '../../../animation/contract';
+import type { Vec3 } from '../../../model/identity';
 import type {
   AnimationClip,
   AnimationLoopMode,

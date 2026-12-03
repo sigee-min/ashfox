@@ -6,7 +6,8 @@ import type { BoneNode, SceneNode } from '../../model/scene';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import { boneIsOrDescendsFrom, closestPointOnObb, pointDistanceToObb } from './exprAudit';
 import type { AuditGateResult, AuditSuggestedFix } from '../contract';
-import type { AuditObb, AuditSceneGeometry } from './geometry';
+import type { AuditSceneGeometry } from './geometry';
+import type { AuditObb } from './primObb';
 import {
   buildChannelLookup,
   collectClipSampleTimes,

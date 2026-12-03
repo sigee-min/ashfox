@@ -1,7 +1,5 @@
 import type { Vec3 } from '../model/identity';
 
-export type { Vec3 };
-
 export type Quat = readonly [number, number, number, number];
 
 export const CURVE_KINDS = [

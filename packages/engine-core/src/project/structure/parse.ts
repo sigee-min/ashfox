@@ -2,10 +2,9 @@ import { deepFreeze } from '../../immutable';
 import {
   lowerAssignOutputs,
   lowerOutputsFromBlock,
-  lowerPreviewFromBlock,
   type RawDeclaredOutput,
-  type RawDeclaredPreview,
 } from '../directory/declarations';
+import { lowerPreviewFromBlock, type RawDeclaredPreview } from '../directory/previewDecl';
 import { parseHooksSource } from '../../hooks/parse';
 import { collectUsedHookAliases } from '../../hooks/resolve';
 import type {
@@ -21,11 +20,8 @@ import {
   isHookPassBare,
   parseAshfoxTop,
 } from '../program/syntax/blockLowering';
-import {
-  extractExportedDesignData,
-  lowerDesignValue,
-  type DesignCheck,
-} from '../program/syntax/designExtract';
+import { extractExportedDesignData, type DesignCheck } from '../program/syntax/designExtract';
+import { lowerDesignValue } from '../program/syntax/designBuiltins';
 import {
   DEFAULT_DATA_VERSION,
   DEFAULT_STRUCTURE_DENSITY,

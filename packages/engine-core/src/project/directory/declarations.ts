@@ -9,22 +9,12 @@ import { ashfoxScalarExprValue } from '../program/syntax/blockLowering';
 import {
   expectTok,
   failDecl,
-  lowerPreviewFromBlock,
-  parsePreviewTokens,
   readScalarToken,
   validateSinglePreview,
   type DeclaredAssetKind,
   type DeclaredPreviewSpec,
   type RawDeclaredPreview,
 } from './previewDecl';
-
-export {
-  lowerPreviewFromBlock,
-  parsePreviewTokens,
-  type DeclaredAssetKind,
-  type DeclaredPreviewSpec,
-  type RawDeclaredPreview,
-};
 
 export const DECLARED_OUTPUT_FORMATS = [
   'glb',
