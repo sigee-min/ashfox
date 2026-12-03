@@ -23,21 +23,7 @@ export { render, master, measure } from './render';
 export { encodeWav } from './wav';
 export { AUDIO_POLICY } from './random';
 export { SOUND_PROFILES, MATERIAL_PRESETS, GRANULAR_TEXTURES, SPACE_PRESETS } from './contract';
-export {
-  evaluateSoundQuality,
-  formatSoundGateFailure,
-  type SoundAuditGateResult,
-  type SoundAuditOptions,
-  type SoundAuditReport,
-  type SoundGateId,
-  type SoundQualityGrade,
-} from './audit';
-export type {
-  SoundAuditDeduction,
-  SoundAuditPillarId,
-  SoundAuditPillarReport,
-  SoundAuditSubmetric,
-} from './auditScoring';
+export { evaluateSoundQuality, formatSoundGateFailure } from './audit';
 export { renderSoundInspectSheet } from './sheet';
 export type { SoundBudget } from './plan';
 export const soundBudget = (recipe: SoundRecipe) => readRecipeWithBudget(recipe).budget;
@@ -45,31 +31,14 @@ export const soundRecipeBudget = (rawRecipe: unknown) => readRecipeWithBudget(ra
 export type {
   SoundRecipe,
   SoundProduct,
-  SoundPlayback,
-  SoundProfile,
   SoundVoice,
-  SoundVariant,
-  SoundSource,
   Control,
   Curve,
   EnvelopeControl,
   GainControl,
-  FilterSpec,
-  VoiceEqSpec,
-  VoiceDriveSpec,
-  VoiceFxItem,
-  VoiceDuckSpec,
-  VoiceDriftSpec,
-  SpaceSpec,
-  MasterSpec,
   MaterialPreset,
-  GranularTexture,
-  SpacePreset,
-  WaveguideModel,
   MaterialSource,
   GranularSource,
-  WhooshSource,
-  WaveguideSource,
 } from './contract';
 
 const renderVariantProduct = (
