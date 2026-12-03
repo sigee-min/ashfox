@@ -6,7 +6,10 @@
   "types": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./*": "./src/*.ts"
+    "./observation/browser": "./src/observation/browser.ts",
+    "./observation/contract": "./src/observation/contract.ts",
+    "./capture/buildCaptureTimeline": "./src/capture/buildCaptureTimeline.ts",
+    "./capture/gifCaptureSurface": "./src/capture/gifCaptureSurface.ts"
   },
   "dependencies": {
     "@ashfox/engine-core": "^0.0.0",
