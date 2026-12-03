@@ -15,7 +15,8 @@ import {
 import type { GameAssetManifest, GamePackOptions, RuntimeAsset } from './contract';
 import { digest, json } from '../../shared/digest';
 import { archivePack } from '../archive';
-import { deduplicateSharedGlbTextures, packSharedWorldPropAtlas } from './sharedTextures';
+import { deduplicateSharedGlbTextures } from './sharedTextures';
+import { packSharedWorldPropAtlas } from './worldAtlas';
 import { packGameSpriteAtlas, type SpriteAtlasInput } from './spriteAtlas';
 import { indexCatalogAssetFiles, type IndexedCatalogAssetFiles } from '../sourceIndex';
 type RuntimeAssetDetail =

@@ -9,7 +9,8 @@ import {
 } from '@ashfox/engine-core';
 import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure } from '../bundle/contract';
-import { contained, noLinks, safeRelative } from './paths';
+import { contained, noLinks } from './paths';
+import { safeRelative } from '../shared/path';
 
 declare global {
   // Optional compile-time or test-time embedded standard library map keyed by "std/..." or "library/std/...".

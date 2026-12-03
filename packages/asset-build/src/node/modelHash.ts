@@ -18,7 +18,8 @@ import { checkSnapshot } from '../bundle/compile';
 import type { Snapshot } from '../bundle/contract';
 import { digest, json } from '../shared/digest';
 import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCache';
-import { joinPackagePath, type PlannedEntry } from './entryPlan';
+import type { PlannedEntry } from './entryPlan';
+import { joinPackagePath } from './planLayout';
 import { loadBundledStdLibrary, resolveStdLibraryFiles } from './stdlib';
 
 type WorkspaceManifestPkg = AuthoredAssetWorkspace['manifest']['packages'][number];

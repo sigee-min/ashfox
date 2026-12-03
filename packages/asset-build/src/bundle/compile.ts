@@ -4,7 +4,7 @@ import {
   type HookBindingTarget,
   type SdkTarget,
 } from '@ashfox/engine-core';
-import { compilePack, type PackEncoder } from '../packs/compile';
+import { compilePack } from '../packs/compile';
 import { digest, json } from '../shared/digest';
 import { safeRelative } from '../shared/path';
 import { generateWorkspaceHookBindings } from './bindings';
@@ -15,6 +15,7 @@ import {
   type AssetMetadata,
   type CatalogAsset,
   type CompiledBundle,
+  type PackEncoder,
   type Snapshot,
 } from './contract';
 import type { OpenedProject, ProductByKind } from './delivery/contract';
