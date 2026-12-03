@@ -1,6 +1,6 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { sampleGridBilinear } from '../../../../compiler/world/noise';
-import { stringifyCompactDeterministicJson } from '../../../json';
+import { canonicalJsonString } from '../../../../canonicalJson';
 import type {
   GltfDocument,
   GltfExtensionName,
@@ -132,7 +132,7 @@ export const buildWorldManifestJson = (
 ): string => {
   const hf = product.heightfield;
   const atmo = product.source.atmosphere;
-  return stringifyCompactDeterministicJson({
+  return canonicalJsonString({
     schemaVersion: 2,
     id: product.id,
     streaming: product.source.terrain.streaming,

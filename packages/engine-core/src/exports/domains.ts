@@ -137,14 +137,14 @@ export type { WorldInputDiagnostic, WorldSourceUnit } from '../project/world';
 export { compileWorld, type WorldProduct } from '../compiler/world';
 export {
   assembleWorldGltfBundle,
-  buildDeclaredCanopyGlb,
   buildWorldChunkArtifact,
   buildWorldGltfBundle,
-  buildWorldHorizonGlb,
   type WorldChunkArtifact,
-  type WorldChunkMeta,
   type WorldGltfBundle,
 } from '../export/targets/gltf/world/worldGltf';
+export { buildDeclaredCanopyGlb } from '../export/targets/gltf/world/worldCanopy';
+export { buildWorldHorizonGlb } from '../export/targets/gltf/world/worldMesh';
+export type { WorldChunkMeta } from '../export/targets/gltf/world/worldChunk';
 export {
   renderWorldPerspectivePng,
   renderWorldTopMapPng,

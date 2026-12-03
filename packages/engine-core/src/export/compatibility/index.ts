@@ -4,5 +4,5 @@ export {
   exportTargetDescriptorForPreset,
   type CurrentExportTargetDescriptor,
 } from './target';
-export { isExportModelPathValid, isExportNamespaceValid, normalizeExportModelPath } from './names';
+export { normalizeExportModelPath } from './names';
 export type { ExportCompatibilityOption, ExportPreset } from './contract';

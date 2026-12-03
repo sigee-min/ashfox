@@ -6,21 +6,23 @@ import path from 'node:path';
 import { parseWorldSource } from '../../src/project/world';
 import { compileWorld } from '../../src/compiler/world';
 import { compileExplicitBridges } from '../../src/compiler/world/poi';
-import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldGltf';
 import {
   buildDeclaredCanopyGlb,
   buildDeclaredCanopyMesh,
 } from '../../src/export/targets/gltf/world/worldCanopy';
-import { buildGreedyVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
+import {
+  buildGreedyVoxelRegionMesh,
+  buildWorldHorizonGlb,
+} from '../../src/export/targets/gltf/world/worldMesh';
 import {
   emitWaterSurface,
   type VoxelColumnSample,
 } from '../../src/export/targets/gltf/world/worldWater';
 import {
-  renderWorldCameraPng,
   renderWorldPerspectivePng,
   renderWorldTopMapPng,
 } from '../../src/export/targets/gltf/world/worldQa';
+import { renderWorldCameraPng } from '../../src/export/targets/gltf/world/worldQaView';
 import { resolveWorldCameraFraming } from '../../src/export/targets/gltf/world/worldQaCam';
 
 const sha256 = (data: Uint8Array): string => crypto.createHash('sha256').update(data).digest('hex');

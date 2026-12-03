@@ -15,7 +15,7 @@ import type {
 } from '../../../../model';
 import { canonicalQuaternionFromEuler } from '../../../../model/transform';
 import { effectivelyVisibleSceneNodeIds } from '../../../../sceneVisibility';
-import { stringifyCompactDeterministicJson } from '../../../json';
+import { canonicalJsonString } from '../../../../canonicalJson';
 import type { CompiledGltf } from '../build';
 import { float32ToFloat16 } from './float16';
 import {
@@ -462,7 +462,7 @@ export const bakeModelCrowdBat = (
   return {
     binary,
     metadata,
-    jsonText: stringifyCompactDeterministicJson(metadata),
+    jsonText: canonicalJsonString(metadata),
     jointIds: skin.jointIds,
   };
 };

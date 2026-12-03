@@ -3,7 +3,7 @@ import type {
   MinecraftBedrockExportProfile,
   MinecraftJavaBlockExportProfile,
   MinecraftJavaGeckoLib5ExportProfile,
-} from '../adapter/contract';
+} from '../../model/exportFormat';
 import type { ExportAdaptedDocument } from '../adapter';
 import type { InvariantFinding } from '../../validation/contract';
 import { exportCompatibilityFor, type ExportPreset } from './';

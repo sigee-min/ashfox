@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { parseWorldSource } from '../../src/project/world';
 import { compileWorld } from '../../src/compiler/world';
+import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import {
-  buildWorldGltfBundle,
+  buildGreedyVoxelRegionMesh,
   buildWorldHorizonGlb,
-} from '../../src/export/targets/gltf/world/worldGltf';
-import { buildGreedyVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
+} from '../../src/export/targets/gltf/world/worldMesh';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
 import { evaluateWorldAudit } from '../../src/audit/world';
 

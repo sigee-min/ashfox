@@ -1,5 +1,5 @@
 import { compareText } from '@ashfox/internal-contracts';
-import type { ExportFormatProfile } from '../adapter/contract';
+import type { ExportFormatProfile } from '../../model/exportFormat';
 import {
   adaptProjectForExport,
   canonicalProjectFromExportAdapter,

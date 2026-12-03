@@ -8,14 +8,16 @@ export {
   type JsonExportFile,
   type ResolvedBlob,
 } from '../export/contract';
-export { EXPORT_PRESETS } from '../model/exportFormat';
+export {
+  EXPORT_PRESETS,
+  isExportModelPathValid,
+  isExportNamespaceValid,
+} from '../model/exportFormat';
 export {
   exportCompatibilityFor,
   exportCompatibilityOptions,
   exportPresetForBundle,
   exportTargetDescriptorForPreset,
-  isExportModelPathValid,
-  isExportNamespaceValid,
   normalizeExportModelPath,
   type ExportCompatibilityOption,
   type CurrentExportTargetDescriptor,
@@ -45,7 +47,7 @@ export {
   ExportAdapterInputError,
   type ExportAdapterInput,
 } from '../project/exportInput';
-export type { ExportFormatProfile } from '../export/adapter/contract';
+export type { ExportFormatProfile } from '../model/exportFormat';
 export { float16ToFloat32, float32ToFloat16 } from '../export/targets/gltf/animation/float16';
 export {
   bakeModelCrowdBat,

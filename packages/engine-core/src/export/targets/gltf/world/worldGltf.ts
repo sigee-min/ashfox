@@ -1,7 +1,7 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { encodeChunkNavBin } from '../../../../compiler/world/navGraph';
 import { computeWorldBaseStep } from '../../../../compiler/world/noise';
-import { stringifyCompactDeterministicJson } from '../../../json';
+import { canonicalJsonString } from '../../../../canonicalJson';
 import { GltfBinaryWriter } from '../mesh/binary';
 import type { GltfMesh, GltfNode } from '../contract';
 import { buildGlb } from '../mesh/glb';
@@ -18,11 +18,8 @@ import {
   encodeChunkHeightBin,
   type WorldChunkMeta,
 } from './worldChunk';
-import {
-  buildGreedyVoxelRegionMesh,
-  buildWorldHorizonGlb,
-  type GreedyMeshBuffers,
-} from './worldMesh';
+import { buildGreedyVoxelRegionMesh, buildWorldHorizonGlb } from './worldMesh';
+import type { GreedyMeshBuffers } from './worldBuffer';
 import {
   appendChunkScatterNodes,
   buildScatterMaterial,
@@ -30,8 +27,6 @@ import {
   poiToInstancedProps,
   type InstancedWorldProp,
 } from './worldScatter';
-
-export { buildDeclaredCanopyGlb, buildWorldHorizonGlb, WORLD_LOD_DISTANCES, type WorldChunkMeta };
 
 export interface WorldChunkArtifact {
   readonly cx: number;
@@ -308,7 +303,7 @@ export const buildWorldChunkArtifact = (
     navBinPath: `chunks/c_${cx}_${cz}.nav.bin`,
     navBinBytes: nav.bytes,
     metaPath: `chunks/c_${cx}_${cz}.meta.json`,
-    metaJson: stringifyCompactDeterministicJson(meta),
+    metaJson: canonicalJsonString(meta),
     meta,
   };
 };

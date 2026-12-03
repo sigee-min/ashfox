@@ -21,8 +21,6 @@ import { addVec3, multiplyVec3, quaternionFromEuler, subtractVec3 } from './spat
 import type { GltfCompiledScene, GltfSceneCompileOptions } from './graph';
 import type { GltfNode } from './contract';
 
-export type { GltfCompiledScene, GltfSceneCompileOptions } from './graph';
-
 const parentOrigin = (document: ProjectDocument, node: SceneNode): [number, number, number] => {
   if (node.parentId === null) return [0, 0, 0];
   const parent = document.scene.nodes[node.parentId];

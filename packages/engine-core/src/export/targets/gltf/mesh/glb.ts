@@ -1,6 +1,6 @@
 import { align4, encodeUtf8 } from '@ashfox/internal-contracts';
 import type { GltfDocument } from '../contract';
-import { stringifyCompactDeterministicJson } from '../../../json';
+import { canonicalJsonString } from '../../../../canonicalJson';
 
 const GLB_MAGIC = 0x46546c67;
 const GLB_VERSION = 2;
@@ -19,7 +19,7 @@ const copyPadded = (
 };
 
 export const buildGlb = (document: GltfDocument, binary: Uint8Array): Uint8Array => {
-  const json = encodeUtf8(stringifyCompactDeterministicJson(document));
+  const json = encodeUtf8(canonicalJsonString(document));
   const jsonLength = align4(json.byteLength);
   const binaryLength = align4(binary.byteLength);
   const totalLength = 12 + 8 + jsonLength + (binaryLength > 0 ? 8 + binaryLength : 0);

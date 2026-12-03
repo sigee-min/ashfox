@@ -1,5 +1,5 @@
 import type { ExportAdaptedDocument } from '../../adapter';
-import type { MinecraftJavaBlockExportProfile } from '../../adapter/contract';
+import type { MinecraftJavaBlockExportProfile } from '../../../model/exportFormat';
 import { assertValidatedExportTargetDocument } from '../../pipeline/validate';
 
 const MODERN_RESOURCE_PACK_FORMAT_MINIMUM = 65;

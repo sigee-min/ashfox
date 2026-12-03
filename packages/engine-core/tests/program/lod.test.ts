@@ -39,9 +39,11 @@ import {
 import {
   buildModelLod1Document,
   buildModelLod2Mesh,
-  computeModelBoundsAndPartSizes,
 } from '../../src/export/targets/gltf/lod/modelLod';
-import { selectCubes } from '../../src/export/targets/gltf/lod/modelLodShell';
+import {
+  computeModelBoundsAndPartSizes,
+  selectCubes,
+} from '../../src/export/targets/gltf/lod/modelLodShell';
 import { buildStructureGltf } from '../../src/export/targets/gltf/structure/structureGltf';
 
 interface ValidatorReport {
