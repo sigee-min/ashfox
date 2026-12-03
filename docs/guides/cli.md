@@ -74,7 +74,7 @@ npx --no-install ashfox check game-assets/dist/build
 ```
 
 Pass the `build.directory` (not an export directory) to `check` to verify a built bundle's receipt and hashes.
-Passing a workspace validates declared sources and canonical layout (`assets/{models,sprites,sounds,structures,module}/`); passing `--stdin`, `--input-json`, or a standalone `.ashfox` file runs structural inspection and quantitative quality audit (`audit`).
+Passing a workspace validates declared sources and canonical layout (`assets/{models,sprites,sounds,structures,vfx,worlds,module}/`); passing `--stdin`, `--input-json`, or a standalone `.ashfox` file runs structural inspection and quantitative quality audit (`audit`).
 `check` on a workspace does not run OGG encoding or certify target delivery; run `build` to check export constraints, file collisions, and encoding.
 
 ## Read the response

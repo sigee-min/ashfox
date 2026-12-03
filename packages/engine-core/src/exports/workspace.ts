@@ -71,6 +71,12 @@ export {
   type DeclaredOutputSpec,
 } from '../project/directory/declarations';
 export type { DeclaredPreviewSpec } from '../project/directory/previewDecl';
+export {
+  entryBucketViolation,
+  moduleOnlyViolation,
+  sharedModuleViolation,
+  sourceRootViolation,
+} from '../project/directory/canonicalLayout';
 export const compileDirectoryWorkspace = (
   configuration: string,
   files: readonly DirectoryFile[],

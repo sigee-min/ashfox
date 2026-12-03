@@ -37,7 +37,7 @@ CLI를 설치한 저장소에서 실행합니다. `init`은 새 폴더에 표준
 
 {{source-code:2}}
 
-`check <build-dir>`에는 export 디렉터리가 아닌 실제 `build.directory`를 사용합니다. 워크스페이스 `check`는 선언된 소스와 표준 디렉터리 배치(`assets/{models,sprites,sounds,structures,module}/`)를 함께 검증합니다. `check`는 OGG 인코딩을 실행하거나 대상 전달을 인증하지 않습니다. 출력 제약·파일 충돌·인코딩은 `build`로 확인하세요.
+`check <build-dir>`에는 export 디렉터리가 아닌 실제 `build.directory`를 사용합니다. 워크스페이스 `check`는 선언된 소스와 표준 디렉터리 배치(`assets/{models,sprites,sounds,structures,vfx,worlds,module}/`)를 함께 검증합니다. `check`는 OGG 인코딩을 실행하거나 대상 전달을 인증하지 않습니다. 출력 제약·파일 충돌·인코딩은 `build`로 확인하세요.
 
 ## 응답 읽기
 

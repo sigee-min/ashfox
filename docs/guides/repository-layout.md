@@ -2,7 +2,7 @@
 
 Use one source tree, one generated tree and one adapter between the asset build
 and the game. Ashfox's canonical repository convention is
-`assets/{models,sprites,sounds,structures,module}/` for authored input and root
+`assets/{models,sprites,sounds,structures,vfx,worlds,module}/` for authored input and root
 `build/` for disposable output. Non-standalone workspaces enforce this canonical
 layout at compile time: every entry lives in its matching kind folder, shared
 modules imported by 2+ entries live under `assets/module/`, and `assets/module/`

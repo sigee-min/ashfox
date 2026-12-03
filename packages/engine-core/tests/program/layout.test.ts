@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
-import { compileDirectoryWorkspace } from '../../src';
+import {
+  compileDirectoryWorkspace,
+  entryBucketViolation,
+  moduleOnlyViolation,
+  sharedModuleViolation,
+  sourceRootViolation,
+} from '../../src';
 
 const spriteSource = (id: string, importSpec = ''): string => `ashfox 1
 sprite ${id} {
@@ -44,13 +50,18 @@ const workspace = (
     exports: [],
   });
 
-// 1. layout.root: non-canonical folder outside assets/{models,sprites,sounds,structures,module}/ rejected.
+// 1. layout.root: non-canonical folder outside assets/{models,...,worlds,module}/ rejected.
 const outsideRoot = compileDirectoryWorkspace(
   workspace('proj', 'src', [{ name: 'a', path: 'a.ashfox' }], [], ['src/**/*.ashfox']),
   [{ path: 'src/a.ashfox', source: spriteSource('a') }],
 );
 assert.equal(outsideRoot.ok, false);
 assert.match(outsideRoot.diagnostics[0]!.message, /layout\.root/);
+// Regression (#R2-23): the message is generated from the one rule owner and names every bucket.
+assert.match(
+  outsideRoot.diagnostics[0]!.message,
+  /assets\/\{models,sprites,sounds,structures,vfx,worlds,module\}\//,
+);
 
 // 2. layout.kind-mismatch: sprite entry under assets/models/ rejected.
 const kindMismatch = compileDirectoryWorkspace(
@@ -121,5 +132,20 @@ assert.equal(
   true,
   standaloneOk.ok ? '' : JSON.stringify(standaloneOk.diagnostics),
 );
+
+// 7. The shared rule owner (also used by the asset-build planner) agrees with the compiler.
+assert.equal(sourceRootViolation('assets/vfx/spark.ashfox'), null);
+assert.equal(sourceRootViolation('assets/worlds/frost.ashfox'), null);
+assert.equal(sourceRootViolation('library/std/math/core.ashfox'), null);
+assert.equal(sourceRootViolation('src/a.ashfox')?.code, 'layout.root');
+assert.equal(moduleOnlyViolation('assets/module/a.ashfox', 'sprite')?.code, 'layout.module-only');
+assert.equal(moduleOnlyViolation('assets/module/a.ashfox', 'module'), null);
+assert.equal(entryBucketViolation('assets/worlds/w.ashfox', 'world'), null);
+assert.equal(
+  entryBucketViolation('assets/models/w.ashfox', 'vfx')?.message,
+  'vfx entry must live under assets/vfx/',
+);
+assert.equal(sharedModuleViolation('assets/sprites/m.ashfox', 1), null);
+assert.equal(sharedModuleViolation('assets/sprites/m.ashfox', 2)?.code, 'layout.shared-in-module');
 
 console.log('canonical boilerplate layout rules ok');
