@@ -36,8 +36,7 @@ const ORIENTATION_BY_FACING: Readonly<Record<CardinalFacing, string>> = {
   west: 'west_up',
 };
 
-export const jigsawOrientationFor = (facing: CardinalFacing): string =>
-  ORIENTATION_BY_FACING[facing];
+const jigsawOrientationFor = (facing: CardinalFacing): string => ORIENTATION_BY_FACING[facing];
 
 const resourceLocation = (raw: string): string => {
   const clean = raw.toLowerCase().replace(/[^a-z0-9_.:/-]/gu, '_');
@@ -350,7 +349,7 @@ export const runHangItem = (
   put(pos, finalState, res.assetAlias);
 };
 
-export const stateIndex = (state: EvalState, blockState: string): number => {
+const stateIndex = (state: EvalState, blockState: string): number => {
   const existing = state.stateToIdx.get(blockState);
   if (existing !== undefined) return existing;
   const idx = state.states.length;

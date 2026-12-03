@@ -11,7 +11,7 @@ import {
 } from './roadGrade';
 import { smoothLegToSpline } from './roadSpline';
 
-export interface RoadRouteOptions {
+interface RoadRouteOptions {
   readonly name: string;
   readonly kind: 'road' | 'route';
   readonly routeKind?: WorldRouteKind;

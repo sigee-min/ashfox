@@ -26,14 +26,14 @@ import {
 import { resolvePlatformRect } from './zoneRect';
 import { packCellKey } from '../tiles/voxelKey';
 
-export interface InteriorShellResult {
+interface InteriorShellResult {
   readonly architecture: InteriorArchitectureSpec;
   readonly boxes: readonly SubVoxelBoxIR[];
   readonly corbel_blocked_cells: readonly IntVec3[];
   readonly shell_layer_count: number;
 }
 
-export interface SafeCorbelPartition {
+interface SafeCorbelPartition {
   readonly safe: readonly IntVec3[];
   readonly blocked: readonly IntVec3[];
 }
@@ -54,9 +54,7 @@ const archSpec = (
   ...(strip_light_color ? { strip_light_color } : {}),
 });
 
-export const DEFAULT_ARCHITECTURE_BY_ARCH: Readonly<
-  Record<StyleDnaArch, InteriorArchitectureSpec>
-> = {
+const DEFAULT_ARCHITECTURE_BY_ARCH: Readonly<Record<StyleDnaArch, InteriorArchitectureSpec>> = {
   rustic: archSpec('plank', 'stone_plinth', 'paneled', 'timber_cornice', 'beamed'),
   japanese: archSpec('tatami', 'trim', 'shoji_lattice', 'timber_cornice', 'slatted'),
   modern: archSpec('herringbone', 'trim', 'none', 'strip_light', 'coffered', '#fff1d0'),

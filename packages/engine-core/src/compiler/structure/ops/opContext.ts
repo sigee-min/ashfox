@@ -15,7 +15,7 @@ import type { EvaluatedStructureResult } from '../contract';
 import { putUnprotected, putVoxel, resolvePaletteEntry } from './jigsaw';
 import { failEval, type EvalState, type FrameTransform } from '../weather/weathering';
 
-export interface PaletteResolution {
+interface PaletteResolution {
   readonly state: string;
   readonly assetAlias: string | null;
 }

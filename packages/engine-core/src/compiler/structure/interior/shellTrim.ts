@@ -13,7 +13,7 @@ export type TileTuple = readonly [string, string, string, string, string, string
 type Layer = SubVoxelBoxIR['layer'];
 type BandTuple = readonly [string, number, number, number, number, string, string, Layer, string?];
 
-export interface WallSpan {
+interface WallSpan {
   readonly wall: CardinalFacing;
   readonly fixed: number;
   readonly inward: 1 | -1;

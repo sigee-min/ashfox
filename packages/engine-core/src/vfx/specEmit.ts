@@ -10,7 +10,7 @@ import {
   type VfxRuntimeStats,
 } from './contract';
 
-export interface VfxRuntimePaletteRole {
+interface VfxRuntimePaletteRole {
   readonly hex: string;
   readonly oklch: OklchColor;
 }

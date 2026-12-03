@@ -1,6 +1,6 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 
-export const smin = (a: number, b: number, k: number): number => {
+const smin = (a: number, b: number, k: number): number => {
   if (k <= 1e-5) return Math.min(a, b);
   const h = clamp01(0.5 + (0.5 * (b - a)) / k);
   return b * (1 - h) + a * h - k * h * (1 - h);

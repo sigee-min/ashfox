@@ -3,9 +3,9 @@ import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldRouteKind } from '../../project/world/contract';
 import { gridWorldCoord } from './noise';
 
-export type RoadProfileKind = 'road' | 'trail';
+type RoadProfileKind = 'road' | 'trail';
 
-export interface RoadProfile {
+interface RoadProfile {
   readonly kind: RoadProfileKind;
   readonly coreHalfWidth: number;
   readonly curbWidth: number;

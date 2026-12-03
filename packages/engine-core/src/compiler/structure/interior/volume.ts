@@ -22,7 +22,7 @@ import {
 } from './volumeOps';
 import { resolveMezzanineRect, resolveMezzanineYOffset, resolvePlatformRect } from './zoneRect';
 
-export interface InteriorVolumeResult {
+interface InteriorVolumeResult {
   readonly boxes: readonly SubVoxelBoxIR[];
   readonly zone_surfaces: readonly VolumeZoneSurface[];
   readonly alcove_carves: readonly IntVec3[];

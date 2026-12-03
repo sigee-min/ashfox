@@ -20,7 +20,7 @@ export interface GlbPerformanceMetrics {
   readonly extensionsUsed: readonly string[];
 }
 
-export interface GlbPerformanceBudget {
+interface GlbPerformanceBudget {
   readonly kind: GlbPerformanceKind;
   readonly maxDrawCalls: number;
   readonly maxTriangles: number;
@@ -29,7 +29,7 @@ export interface GlbPerformanceBudget {
   readonly requiredLod2DrawCalls: 1;
 }
 
-export interface GlbPerformanceViolation {
+interface GlbPerformanceViolation {
   readonly metric: 'drawCalls' | 'triangles' | 'glbBytes' | 'lod1Ratio' | 'lod2DrawCalls';
   readonly actual: number;
   readonly limit: number;
@@ -37,7 +37,7 @@ export interface GlbPerformanceViolation {
   readonly suggestedFix?: AuditSuggestedFix;
 }
 
-export interface GlbPerformanceReport {
+interface GlbPerformanceReport {
   readonly kind: GlbPerformanceKind;
   readonly passed: boolean;
   readonly metrics: GlbPerformanceMetrics;
@@ -45,7 +45,7 @@ export interface GlbPerformanceReport {
   readonly violations: readonly GlbPerformanceViolation[];
 }
 
-export interface GlbPerformanceOptions {
+interface GlbPerformanceOptions {
   readonly externalImages?:
     ReadonlyMap<string, Uint8Array> | ((uri: string) => Uint8Array | undefined);
 }

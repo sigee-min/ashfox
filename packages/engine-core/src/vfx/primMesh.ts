@@ -35,7 +35,7 @@ export const pushTri = (draft: MeshDraft, a: number, b: number, c: number): void
   draft.indices.push3(a, b, c);
 };
 
-export const pushQuad = (draft: MeshDraft, a: number, b: number, c: number, d: number): void => {
+const pushQuad = (draft: MeshDraft, a: number, b: number, c: number, d: number): void => {
   draft.indices.push6(a, b, c, a, c, d);
 };
 

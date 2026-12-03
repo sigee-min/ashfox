@@ -56,7 +56,7 @@ const isVisibleNode = (
   return visible;
 };
 
-export const collectVisibleNodeIds = (scene: SceneGraph): ReadonlySet<string> => {
+const collectVisibleNodeIds = (scene: SceneGraph): ReadonlySet<string> => {
   const memo = new Map<string, boolean>();
   const visiting = new Set<string>();
   const visible = new Set<string>();

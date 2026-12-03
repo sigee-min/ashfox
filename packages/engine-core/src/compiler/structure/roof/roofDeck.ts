@@ -2,7 +2,7 @@ import type { CardinalFacing, IntVec3 } from '../../../project/structure/contrac
 import { formatBlockState, parseBlockState } from '../../../project/structure/state';
 import { withStairFacing, type StateResolve, type VoxelPut } from '../ops/octagon';
 
-export interface DeckRoofSpec {
+interface DeckRoofSpec {
   readonly style: 'flat_parapet' | 'cantilever' | 'armored_bulkhead';
   readonly axis: 'x' | 'z';
   readonly stair: string;

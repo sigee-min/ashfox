@@ -11,7 +11,7 @@ import {
 } from '../../../textures/normalMap';
 import { encodeLinearRgbaPngBase64 } from '../../program/asset/texture/pbr';
 
-export type StructureMaterialClass =
+type StructureMaterialClass =
   | 'metal'
   | 'brushed_metal'
   | 'anodized_metal'
@@ -25,7 +25,7 @@ export type StructureMaterialClass =
   | 'plaster'
   | 'stone';
 
-export interface TilePbrSpec {
+interface TilePbrSpec {
   readonly materialClass: StructureMaterialClass;
   readonly roughness: number;
   readonly metallic: number;

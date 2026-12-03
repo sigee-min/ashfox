@@ -8,7 +8,7 @@ const U = SUBVOXEL_UNITS_PER_BLOCK;
 const EPS = 1e-6;
 const FLUSH_EPS = 1e-4;
 
-export interface InteriorOcclusionCtx {
+interface InteriorOcclusionCtx {
   readonly grid: StructureGrid;
   readonly isOpaque: Uint8Array;
   readonly maxY: number;

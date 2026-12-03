@@ -11,7 +11,7 @@ import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
 import { OPPOSITE } from '../gridQuery';
 import { isOctagonOutside, isOctagonPerimeter } from './octagon';
 
-export interface StaircaseInput {
+interface StaircaseInput {
   readonly style: StairStyle;
   readonly at: IntVec2;
   readonly yFrom: number;
@@ -24,7 +24,7 @@ export interface StaircaseInput {
   readonly headroom: number;
 }
 
-export interface StairEvalContext {
+interface StairEvalContext {
   readonly ownerPath: string;
   readonly size: IntVec3;
   readonly room: StructureRoomMeta | null;

@@ -295,7 +295,7 @@ export interface StructureSourceUnit {
   readonly ops: readonly StructureOp[];
 }
 
-export interface StructureDiagnosticDetail {
+interface StructureDiagnosticDetail {
   readonly code: string;
   readonly file: string;
   readonly pointer: string;

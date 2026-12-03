@@ -1,7 +1,7 @@
 import type { BlockRenderLayer } from '../tiles/blocks';
 import type { StructureGrid } from '../contract';
 
-export type TrimArchKind =
+type TrimArchKind =
   | 'medieval'
   | 'fantasy'
   | 'rustic'
@@ -15,7 +15,7 @@ export type TrimArchKind =
   | 'industrial'
   | 'postapoc';
 
-export type TrimFamily = 'medieval' | 'scifi' | 'modern' | 'industrial';
+type TrimFamily = 'medieval' | 'scifi' | 'modern' | 'industrial';
 
 export interface TrimProfile {
   readonly arch: TrimArchKind;

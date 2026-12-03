@@ -15,7 +15,7 @@ export type StateResolve = (
   pos?: IntVec3,
 ) => { readonly state: string; readonly assetAlias: string | null };
 
-export const octagonChamfer = (w: number, d: number): number =>
+const octagonChamfer = (w: number, d: number): number =>
   w <= 2 || d <= 2 ? 0 : Math.max(1, Math.floor(Math.min(w, d) / 4));
 
 const cornerDist = (x: number, z: number, x0: number, x1: number, z0: number, z1: number): number =>
@@ -322,7 +322,7 @@ const emitSpireFinial = (
   }
 };
 
-export interface SpireSpec {
+interface SpireSpec {
   readonly pitch: 'shallow' | 'standard' | 'steep';
   readonly stair: string;
   readonly ridge: string;

@@ -113,7 +113,7 @@ const evalConstNum = (expr: AshfoxExpr): number | null => {
   return null;
 };
 
-export const exprToAttrValue = (expr: AshfoxExpr, file: string): unknown => {
+const exprToAttrValue = (expr: AshfoxExpr, file: string): unknown => {
   if (expr.kind === 'string' || expr.kind === 'boolean' || expr.kind === 'color') return expr.value;
   if (expr.kind === 'tuple' || expr.kind === 'list') {
     return expr.elements.map((e) => exprToAttrValue(e, file));

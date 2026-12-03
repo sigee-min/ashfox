@@ -3,7 +3,7 @@ import { smoothstep } from '../../../../math/scalar';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { atlasTileIndex, type TerrainAtlasTile } from './worldAtlas';
 
-export const BIOME_TILES: Readonly<Record<WorldBiomeId, TerrainAtlasTile>> = {
+const BIOME_TILES: Readonly<Record<WorldBiomeId, TerrainAtlasTile>> = {
   ocean_floor: 'riverbed_pebble',
   beach_sand: 'beach_sand',
   temperate_grass: 'grass_top',
@@ -36,15 +36,15 @@ const BIOME_TINTS: Readonly<Record<WorldBiomeId, readonly [number, number, numbe
 export const BIOME_TILE_IDX = Uint8Array.from(
   WORLD_BIOME_IDS.map((b) => atlasTileIndex(BIOME_TILES[b])),
 );
-export const BIOME_TINT_FLAT = Float64Array.from(WORLD_BIOME_IDS.flatMap((b) => BIOME_TINTS[b]));
+const BIOME_TINT_FLAT = Float64Array.from(WORLD_BIOME_IDS.flatMap((b) => BIOME_TINTS[b]));
 export const DEFAULT_BIOME_IDX = WORLD_BIOME_IDS.indexOf('temperate_grass');
 
-export interface RoadBlockChoice {
+interface RoadBlockChoice {
   readonly tile: TerrainAtlasTile;
   readonly rgb: readonly [number, number, number];
 }
 
-export type RoadBlockPaletteStrategy = (roadMaskVal: number, h01: number) => RoadBlockChoice | null;
+type RoadBlockPaletteStrategy = (roadMaskVal: number, h01: number) => RoadBlockChoice | null;
 
 const COBBLE_CORE_RGB: readonly [number, number, number] = [0.98, 0.96, 0.94];
 const COBBLE_PEBBLE_RGB: readonly [number, number, number] = [0.92, 0.91, 0.89];
@@ -114,7 +114,7 @@ const SAND_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, h01) => {
  * Authoritative Minecraft-style road block palette strategies keyed by encoded roadSurface:
  * `0 = cobble`, `1 = dirt`, `2 = stone`, `3 = gravel`, `4 = sand`.
  */
-export const ROAD_BLOCK_PALETTES: readonly RoadBlockPaletteStrategy[] = [
+const ROAD_BLOCK_PALETTES: readonly RoadBlockPaletteStrategy[] = [
   COBBLE_PALETTE,
   DIRT_PALETTE,
   COBBLE_PALETTE,
@@ -130,7 +130,7 @@ const cellBlockHash = (wx: number, wz: number): number => {
   return (h ^ (h >>> 16)) >>> 0;
 };
 
-export interface CellSurfaceResult {
+interface CellSurfaceResult {
   readonly tile: TerrainAtlasTile;
   readonly tileIdx: number;
   readonly isRoad: boolean;

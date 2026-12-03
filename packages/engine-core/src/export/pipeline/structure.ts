@@ -15,7 +15,7 @@ import { buildStructureGltf } from '../targets/gltf/structure/structureGltf';
 import { createExportBundle } from './bundle';
 import { snapshotExportData } from './dataSnapshot';
 
-export interface StructureGltfOptions {
+interface StructureGltfOptions {
   readonly encoding?: 'portable' | 'optimized';
   readonly includeLods?: boolean;
 }

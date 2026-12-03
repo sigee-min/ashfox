@@ -21,7 +21,7 @@ export const isCoverageValid = (profile: SpriteProfile, ratio: number): boolean 
   return ratio >= min && ratio <= max;
 };
 
-export const computeNineSliceCenterStats = (
+const computeNineSliceCenterStats = (
   raster: CanonicalTextureRaster,
   slice?: SpriteNineSlice,
 ): { readonly valid: boolean; readonly uniformity: number } => {

@@ -1,6 +1,6 @@
 import { decodeBase64Bytes } from '../../textures/textureRecipe/base64';
 
-export interface DecodedPngRgba {
+interface DecodedPngRgba {
   readonly width: number;
   readonly height: number;
   readonly rgba: Uint8Array;

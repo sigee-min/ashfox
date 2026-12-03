@@ -21,7 +21,7 @@ import { convertPropAst, expandDraperyForRoom } from './lowerProps';
 import { propSurfaceHeight16 } from './props';
 import { resolveInteriorArchitecture } from './shell';
 
-export interface LoweredInteriorContext {
+interface LoweredInteriorContext {
   readonly roomInput: InteriorRoomInput;
   readonly radiosityConfig: Partial<InteriorRadiosityConfig>;
   readonly sunShaftConfig: Partial<InteriorSunShaftConfig> & { readonly enabled?: boolean };

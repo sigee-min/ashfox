@@ -26,9 +26,9 @@ export const MOOD_TABLE: Readonly<Record<StyleDnaMood, readonly [number, number,
   sunbaked_ochre: [0.2, 1.1, 0.4, [1.0, 0.88, 0.58]],
 };
 
-export type RgbTriplet = readonly [Float32Array, Float32Array, Float32Array];
+type RgbTriplet = readonly [Float32Array, Float32Array, Float32Array];
 
-export const mk3 = (v: number): RgbTriplet => [
+const mk3 = (v: number): RgbTriplet => [
   new Float32Array(v),
   new Float32Array(v),
   new Float32Array(v),

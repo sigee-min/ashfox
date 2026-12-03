@@ -3,7 +3,7 @@ import type { WorldSourceUnit } from '../../project/world/contract';
 import type { WorldCompiledSettlement, WorldCompiledZone } from './contract';
 import { createRng, sampleVoxelColumnElevation } from './noise';
 
-export interface RolledEncounter {
+interface RolledEncounter {
   readonly model: string;
   readonly count: number;
   readonly position: readonly [number, number, number];

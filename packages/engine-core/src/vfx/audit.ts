@@ -8,14 +8,14 @@ import {
 import { measurePaletteContrast } from './oklch';
 import { evalScalarLifeCurve } from './particleGeo';
 
-export type VfxAuditMetricId =
+type VfxAuditMetricId =
   | 'vfx.timingReadability'
   | 'vfx.valueContrast'
   | 'vfx.cleanEnvelope'
   | 'vfx.silhouetteClarity'
   | 'vfx.runtimeBudget';
 
-export interface VfxAuditMetric {
+interface VfxAuditMetric {
   readonly id: VfxAuditMetricId;
   readonly score: number;
   readonly maxScore: number;
@@ -23,7 +23,7 @@ export interface VfxAuditMetric {
   readonly detail: string;
 }
 
-export interface VfxAuditReport {
+interface VfxAuditReport {
   readonly passed: boolean;
   readonly score: number;
   readonly maxScore: number;

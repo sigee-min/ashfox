@@ -3,7 +3,7 @@ import { addUnsignedByteVec4Accessor, type VfxGlbState } from './vfxState';
 /** Upper bound of joints bound by one skinned VFX primitive (portable across runtimes). */
 export const MAX_VFX_SKIN_JOINTS = 64;
 
-export interface WeldedVfxMesh {
+interface WeldedVfxMesh {
   readonly positions: readonly number[];
   readonly indices: readonly number[];
 }
@@ -14,7 +14,7 @@ export interface VfxSkinCopy {
   readonly rgba: readonly [number, number, number, number];
 }
 
-export interface VfxSkinChunkOptions {
+interface VfxSkinChunkOptions {
   readonly name: string;
   readonly ownerId: string;
   readonly material: number;

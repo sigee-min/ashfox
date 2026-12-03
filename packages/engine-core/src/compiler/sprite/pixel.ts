@@ -14,7 +14,7 @@ export interface PixelPaintContext {
   readonly ramps: ReadonlyMap<string, FiveToneRamp>;
 }
 
-export interface ShadedPixelInput {
+interface ShadedPixelInput {
   readonly x: number;
   readonly y: number;
   readonly sx: number;
@@ -33,7 +33,7 @@ export interface ShadedPixelInput {
   readonly owner: SpritePixelEvidence;
 }
 
-export interface ShadedPixelResult {
+interface ShadedPixelResult {
   readonly hex: string;
   readonly material: string;
   readonly usedPattern: boolean;

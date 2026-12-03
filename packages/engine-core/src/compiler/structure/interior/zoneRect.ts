@@ -17,7 +17,7 @@ import {
   type VolumeAnchor,
 } from './contract';
 
-export interface VolumeRect {
+interface VolumeRect {
   readonly ox: number;
   readonly oz: number;
   readonly w: number;
@@ -192,7 +192,7 @@ export const snapRotateFacing = (
   };
 };
 
-export interface DiningChairPose {
+interface DiningChairPose {
   readonly cx: number;
   readonly cz: number;
   readonly facing: CardinalFacing;
@@ -229,7 +229,7 @@ export const resolveMezzanineYOffset = (
   return Math.max(2, Math.min(iy1 - iy0 - 1, requestedYOffsetB ?? fallback));
 };
 
-export interface RotatableBox16 {
+interface RotatableBox16 {
   readonly from_16: readonly [number, number, number];
   readonly to_16: readonly [number, number, number];
   readonly pivot_16?: readonly [number, number, number];
@@ -375,7 +375,7 @@ export const openingInwardCell = (op: InteriorOpeningSpan): IntVec3 => {
   return [cx - 1, op.from[1], cz];
 };
 
-export interface CellSpan {
+interface CellSpan {
   readonly y0: number;
   readonly y1: number;
 }

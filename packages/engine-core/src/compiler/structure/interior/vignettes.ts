@@ -128,7 +128,7 @@ const HAS_EMISSIVE_STORY = new Set<InteriorStoryKind>([
   'alchemy_brew',
 ]);
 
-export interface StoryCompileResult {
+interface StoryCompileResult {
   readonly boxes: readonly SubVoxelBoxIR[];
   readonly hooks: readonly PlayableInteriorHook[];
 }

@@ -50,7 +50,7 @@ const transformBox = (
   ];
 };
 
-export interface CompoundMergeTarget {
+interface CompoundMergeTarget {
   readonly size: IntVec3;
   readonly put: (x: number, y: number, z: number, state: string, assetAlias: string | null) => void;
   readonly carve: (x: number, y: number, z: number) => void;
@@ -161,7 +161,7 @@ const pushChildRooms = (
   }
 };
 
-export const mergeChildStructure = (
+const mergeChildStructure = (
   target: CompoundMergeTarget,
   alias: string,
   child: StructureGrid,
@@ -316,7 +316,7 @@ const collectExportedModuleRefs = (
   }
 };
 
-export const checkStructureUnitHygiene = (
+const checkStructureUnitHygiene = (
   filePath: string,
   rootPath: string,
   unit: StructureSourceUnit,
@@ -369,7 +369,7 @@ export const resolveStructurePrefab = (
   return { targetPath, ops: found.ops };
 };
 
-export interface CompoundEvalTarget {
+interface CompoundEvalTarget {
   readonly size: IntVec3;
   readonly floors: StructureFloorMeta[];
   readonly rooms: Map<string, StructureRoomMeta>;
@@ -435,7 +435,7 @@ export const applyCompoundChild = (
   state.prefabUses += childResult.prefabUses;
 };
 
-export const collectReachableUnits = (
+const collectReachableUnits = (
   rootPath: string,
   units: ReadonlyMap<string, StructureSourceUnit>,
   relative: (owner: string, spec: string) => string,

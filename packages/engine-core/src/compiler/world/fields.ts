@@ -10,7 +10,7 @@ import {
 import { fbm2d, gridWorldCoord } from './noise';
 import { foldPeaksValleys } from './splines';
 
-export interface WorldPhysicalFields {
+interface WorldPhysicalFields {
   readonly gridSize: number;
   readonly cellSize: number;
   readonly continentalness: Float32Array;
