@@ -462,6 +462,21 @@ const applyLimit = (
   return Object.freeze(matches.slice(0, bounded));
 };
 
+const moduleIndexCache = new Map<
+  string,
+  { readonly source: string; readonly mod: IndexedModule }
+>();
+
+const indexedModules = (entries: ReadonlyMap<string, string>): readonly IndexedModule[] =>
+  listVirtualLibraries(entries).map((desc) => {
+    const source = entries.get(desc.specifier) ?? '';
+    const cached = moduleIndexCache.get(desc.specifier);
+    if (cached?.source === source) return cached.mod; // reuse while the source is unchanged
+    const mod = indexModule(describeVirtualModule(desc.specifier, source));
+    moduleIndexCache.set(desc.specifier, { source, mod });
+    return mod;
+  });
+
 /** Deterministically searches virtual library modules across path, domain, exports, params, and comments. */
 export const searchVirtualLibraries = (
   entries: ReadonlyMap<string, string>,
@@ -473,11 +488,8 @@ export const searchVirtualLibraries = (
   if (!normQuery || queryTokens.length === 0) return Object.freeze([]);
   if (options?.limit !== undefined && options.limit <= 0) return Object.freeze([]);
 
-  const descriptors = listVirtualLibraries(entries);
   const matches: VirtualLibrarySearchMatch[] = [];
-  for (const desc of descriptors) {
-    const source = entries.get(desc.specifier) ?? '';
-    const indexed = indexModule(describeVirtualModule(desc.specifier, source));
+  for (const indexed of indexedModules(entries)) {
     if (!passesFilters(indexed, options)) continue;
     const scored = scoreModule(indexed, normQuery, queryTokens);
     if (scored) matches.push(scored);

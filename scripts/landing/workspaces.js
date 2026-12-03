@@ -1,6 +1,9 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
+const { execFile } = require('node:child_process');
+
+const cli = path.resolve(__dirname, '../../apps/cli/dist/ashfox.cjs');
 
 /**
  * Every workspace the landing catalog compiles: the main showcase plus one
@@ -23,19 +26,40 @@ const listShowcaseWorkspaces = (root) => {
   return ['showcase/.ashfoxworkspace', ...packs];
 };
 
-/** Builds each workspace and merges export id -> output directory; ids must be unique. */
-const collectExportDirectories = (workspaces, build) => {
+const buildWorkspace = (temp, rel) =>
+  new Promise((resolve, reject) => {
+    execFile(
+      process.execPath,
+      [cli, 'build', path.join(temp, rel), '--json'],
+      { cwd: temp, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+      (error, stdout, stderr) => {
+        if (error) reject(new Error(`ashfox build ${rel} failed: ${stderr || error.message}`));
+        else resolve(JSON.parse(stdout).result);
+      },
+    );
+  });
+
+/**
+ * Builds every workspace copied under `temp` concurrently and merges export id -> output
+ * directory in workspace order; ids must be unique.
+ */
+const collectExportDirectories = async (workspaces, temp) => {
+  // Settle every build before returning so callers never clean `temp` under a live child.
+  const settled = await Promise.allSettled(workspaces.map((rel) => buildWorkspace(temp, rel)));
+  const failure = settled.find((outcome) => outcome.status === 'rejected');
+  if (failure) throw failure.reason;
+  const results = settled.map((outcome) => outcome.value);
   const byId = new Map();
   const owner = new Map();
-  for (const rel of workspaces) {
-    for (const exp of build(rel).exports) {
+  workspaces.forEach((rel, index) => {
+    for (const exp of results[index].exports) {
       if (byId.has(exp.id)) {
         throw new Error(`Export ${exp.id} is declared by both ${owner.get(exp.id)} and ${rel}`);
       }
       byId.set(exp.id, exp.directory);
       owner.set(exp.id, rel);
     }
-  }
+  });
   return byId;
 };
 

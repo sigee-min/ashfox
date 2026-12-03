@@ -24,62 +24,6 @@ import {
 
 const STD_LIBS = loadStdLibsCached();
 
-const buildStructuresBenchSubset = (): {
-  readonly cfg: string;
-  readonly files: readonly DirectoryFile[];
-} => {
-  const { cfg, files } = loadShowcaseWorkspaceCached();
-  const parsed = JSON.parse(cfg) as {
-    readonly format: string;
-    readonly version: number;
-    readonly name: string;
-    readonly packages: readonly { readonly name: string }[];
-    readonly include?: readonly string[];
-    readonly ignore?: readonly string[];
-    readonly build?: unknown;
-    readonly exports?: readonly { readonly entry?: { readonly packageName?: string } }[];
-  };
-  const structuresPkg = parsed.packages.find((pkg) => pkg.name === 'structures');
-  if (!structuresPkg) throw new Error('Expected structures package in showcase workspace');
-  // Prop models the structures import by relative path (e.g. `../models/wall_lantern.ashfox`).
-  const propEntries = [
-    ...new Set(
-      files
-        .filter((file) => file.path.startsWith('assets/structures/'))
-        .flatMap((file) =>
-          [...file.source.matchAll(/import\s+"\.\.\/models\/([a-z0-9_]+)\.ashfox"/gu)].map(
-            (match) => match[1]!,
-          ),
-        ),
-    ),
-  ].sort();
-  const modelsPkg = {
-    name: 'models',
-    root: 'assets/models',
-    manifest: {
-      format: 'ashfox-package',
-      version: 1,
-      entries: propEntries.map((name) => ({ name, path: `${name}.ashfox` })),
-      modules: [],
-      dependencies: [],
-    },
-  };
-  const includeFiles = new Set([
-    ...files.filter((file) => file.path.startsWith('assets/structures/')).map((file) => file.path),
-    ...propEntries.map((name) => `assets/models/${name}.ashfox`),
-  ]);
-  return {
-    cfg: JSON.stringify({
-      ...parsed,
-      packages: [modelsPkg, structuresPkg],
-      include: [...includeFiles],
-      exports: (parsed.exports ?? []).filter((exp) => exp.entry?.packageName === 'structures'),
-      packs: [],
-    }),
-    files: files.filter((file) => includeFiles.has(file.path)),
-  };
-};
-
 const assertTypedEqual = (
   left: Uint8Array | Int32Array,
   right: Uint8Array | Int32Array,
@@ -299,11 +243,11 @@ const medianMs = (fn: () => void, iterations = 5): number => {
   return times[Math.floor(times.length / 2)]!;
 };
 
+// Wall-clock speedups are only meaningful on a quiet runner, so they run on the main-branch
+// full benchmark; pull requests keep the bit-exact and cache-isolation correctness checks.
 const runBenchmarks = (): void => {
-  const fullBench = process.env.ASHFOX_FULL_BENCH === '1';
-  const target = fullBench
-    ? { label: 'showcase', input: loadShowcaseWorkspaceCached(), iterations: 5 }
-    : { label: 'showcase-structures', input: buildStructuresBenchSubset(), iterations: 3 };
+  if (process.env.ASHFOX_FULL_BENCH !== '1') return;
+  const target = { label: 'showcase', input: loadShowcaseWorkspaceCached(), iterations: 5 };
   const { cfg, files } = target.input;
   const beforeMs = medianMs(() => {
     const res = compileDirectoryWithMode(cfg, files, evaluateStructureQuality, false, STD_LIBS);

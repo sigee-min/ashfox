@@ -121,7 +121,8 @@ for (const desc of descriptors) {
   );
 }
 
-// 3. Assert >= 24 multi-genre IP-neutral agent discovery prompts achieve top-3 recall via CLI.
+// 3. Assert >= 24 multi-genre IP-neutral agent discovery prompts achieve top-3 recall. The CLI
+// contract is covered above; recall runs in-process through the same search the CLI calls.
 const AGENT_PROMPTS: readonly (readonly [string, readonly string[]])[] = [
   ['cozy RPG potion', ['sprite/item/potion']],
   ['cozy tavern interior hearth', ['structure/interior/tavern']],
@@ -169,8 +170,7 @@ const AGENT_PROMPTS: readonly (readonly [string, readonly string[]])[] = [
 assert.ok(AGENT_PROMPTS.length >= 24);
 
 for (const [prompt, expectedIds] of AGENT_PROMPTS) {
-  const envelope = searchJson(['std', 'search', prompt, '--limit', '3']);
-  const top3 = envelope.result!.matches.map((m) => m.module);
+  const top3 = searchVirtualLibraries(bundled, prompt, { limit: 3 }).map((m) => m.id);
   assert.ok(
     expectedIds.some((id) => top3.includes(id)),
     `Prompt "${prompt}" missed top-3 recall; expected one of [${expectedIds.join(', ')}], got [${top3.join(', ')}]`,

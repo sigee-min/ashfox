@@ -3,7 +3,6 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
 const { buildSync } = require('esbuild');
 const { ASSET_CATALOG } = require('./catalog.js');
 const { GAME_ENTRIES } = require('./catalog/games.js');
@@ -12,19 +11,9 @@ const { listShowcaseWorkspaces, collectExportDirectories } = require('./workspac
 const root = path.resolve(__dirname, '../..');
 const out = path.join(root, 'dist/landing');
 const thumbsSourceDir = path.join(root, 'assets/catalog/thumbs');
-const cli = path.join(root, 'apps/cli/dist/ashfox.cjs');
 
 const GLB_DOMAINS = new Set(['model', 'structure', 'vfx']);
 const PEAK_BAR_COUNT = 96;
-
-const buildTarget = (temp, rel) =>
-  JSON.parse(
-    execFileSync(process.execPath, [cli, 'build', path.join(temp, rel), '--json'], {
-      cwd: temp,
-      encoding: 'utf8',
-      maxBuffer: 64 * 1024 * 1024,
-    }),
-  ).result;
 
 const formatByteSize = (byteLength) => {
   if (byteLength >= 1024 * 1024) {
@@ -336,14 +325,12 @@ const collectWorldPackage = (dir, expId, outputRelDir) => {
   };
 };
 
-const compileAllAssets = (temp) => {
+const compileAllAssets = async (temp) => {
   fs.cpSync(path.join(root, 'showcase'), path.join(temp, 'showcase'), {
     recursive: true,
   });
   // Main showcase plus every per-game pack workspace under showcase/packs/*.
-  const byId = collectExportDirectories(listShowcaseWorkspaces(root), (rel) =>
-    buildTarget(temp, rel),
-  );
+  const byId = await collectExportDirectories(listShowcaseWorkspaces(root), temp);
   const compiled = new Map();
   for (const entry of ASSET_CATALOG) {
     const expId = entry.exportId || entry.id;
@@ -573,7 +560,7 @@ const bundlePhysics = () => {
   return withVersion('/media/catalog/physics.js', fs.readFileSync(outfile));
 };
 
-const main = () => {
+const main = async () => {
   fs.rmSync(out, { recursive: true, force: true });
   fs.mkdirSync(out, { recursive: true });
   copyThumbnails();
@@ -581,7 +568,7 @@ const main = () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-landing-'));
   let compiled;
   try {
-    compiled = compileAllAssets(temp);
+    compiled = await compileAllAssets(temp);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
@@ -597,4 +584,7 @@ const main = () => {
   console.log(`Built landing catalog (${catalog.length} assets) -> ${out}`);
 };
 
-main();
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

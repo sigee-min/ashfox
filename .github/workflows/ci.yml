@@ -63,7 +63,7 @@ jobs:
                 cli=true; site=true; sound=true ;;
               packages/render-core/*|skills/*)
                 cli=true; site=true ;;
-              apps/site/*|assets/*|docs/*)
+              apps/site/*|assets/*|docs/*|demo/*)
                 site=true ;;
               README.md|LICENSE|CHANGELOG.md|AGENTS.md|.gitignore|.agents/*|.github/CONTRIBUTING.md|.github/PULL_REQUEST_TEMPLATE.md|.github/workflows/pr-check.yml)
                 ;;
@@ -195,11 +195,14 @@ jobs:
         if: needs.changes.outputs.site == 'true'
       - run: npm run test:site
         if: needs.changes.outputs.site == 'true'
-      - run: npm run build:public
+      - run: npm run test:demo
+        if: needs.changes.outputs.site == 'true'
+      # test:site already built the site; package and browse that build instead of rebuilding it.
+      - run: node scripts/public/build.js && node scripts/public/test.js
         if: needs.changes.outputs.site == 'true'
       - run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
         if: needs.changes.outputs.site == 'true'
-      - run: npm --workspace @ashfox/site run test:browser
+      - run: node apps/site/scripts/browser.test.mjs
         if: needs.changes.outputs.site == 'true'
 
   sound-platforms:

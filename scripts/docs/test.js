@@ -85,18 +85,7 @@ try {
     cli(starter, 'check', path.join(showcaseDir, '.ashfoxworkspace'), '--json'),
   );
   assert.equal(checkedShowcase.ok, true);
-  const builtShowcase = JSON.parse(
-    cli(starter, 'build', path.join(showcaseDir, '.ashfoxworkspace'), '--json'),
-  ).result;
-  const gameExport = builtShowcase.exports.find((entry) => entry.id === 'voxel_game');
-  assert.ok(gameExport, 'Missing voxel_game pack export');
-  const manifest = JSON.parse(
-    fs.readFileSync(path.join(gameExport.directory, 'game-assets/assets.json'), 'utf8'),
-  );
-  assert.equal(manifest.format, 'ashfox-game-assets');
-  assert.ok(manifest.assets.some((a) => a.id === 'creature.griffin_boss'));
-  assert.ok(manifest.assets.some((a) => a.id === 'item.iron_sword'));
-  assert.ok(manifest.assets.some((a) => a.id === 'sfx.claw_hit'));
+  // The web-game template below builds the same showcase workspace and its voxel_game pack.
   const webGameDir = extract('web-game');
   for (const required of [
     'package.json',
@@ -117,6 +106,7 @@ try {
   const webManifest = JSON.parse(
     fs.readFileSync(path.join(webGameDir, 'public/game-assets/assets.json'), 'utf8'),
   );
+  assert.equal(webManifest.format, 'ashfox-game-assets');
   assert.ok(webManifest.assets.some((a) => a.id === 'creature.griffin_boss'));
   assert.ok(webManifest.assets.some((a) => a.id === 'item.iron_sword'));
   assert.ok(webManifest.assets.some((a) => a.id === 'sfx.claw_hit'));
