@@ -17,7 +17,7 @@ const { P, RAPIER, cleanup } = await loadPlatform(
     export { createRigPool, NULL_RIG_POOL } from ${m('rigpool.js')};
     export { createCrowd, NULL_CROWD_PROXY } from ${m('crowd.js')};
     export { createSky, createNullSky, resolveSkyStage, stagesOf, SKY_PRESETS } from ${m('sky.js')};
-    export { createVoiceCap, VOICE_CAP } from ${m('audio.js')};
+    export { createAudio, createVoiceCap, VOICE_CAP } from ${m('audio.js')};
   `,
 );
 after(cleanup);
@@ -406,4 +406,42 @@ test('voice cap keeps the nearest positional voices', () => {
   cap.clear();
   assert.equal(cap.size, 0);
   assert.equal(P.VOICE_CAP, 12);
+});
+
+test('pausing keeps loop channels so resume restarts them', async () => {
+  const started = [];
+  const node = () => ({ connect: (n) => n ?? node(), gain: { value: 1 } });
+  class FakeCtx {
+    destination = {};
+    currentTime = 0;
+    createGain = () => node();
+    createBufferSource = () => {
+      const src = { ...node(), start: () => started.push(src.buffer), stop: () => {} };
+      return src;
+    };
+    decodeAudioData = async () => 'music_buf';
+    resume = async () => {};
+    close = async () => {};
+  }
+  const saved = { ctx: globalThis.AudioContext, fetch: globalThis.fetch };
+  globalThis.AudioContext = FakeCtx;
+  globalThis.fetch = async () => ({ arrayBuffer: async () => new ArrayBuffer(1) });
+  try {
+    const audio = P.createAudio({ music: 'music.ogg' });
+    audio.setMuted(false);
+    await new Promise((r) => setTimeout(r, 0));
+    audio.loop('music', 'music', 0.5);
+    assert.deepEqual(started, ['music_buf']);
+    audio.pauseLoops();
+    audio.loop('music', 'music', 0.5);
+    assert.equal(started.length, 1, 'the cached track is not requested again while paused');
+    audio.loop('drums', 'music', 0.4);
+    assert.equal(started.length, 1, 'a channel requested while paused stays silent');
+    audio.resumeLoops();
+    assert.equal(started.length, 3, 'resume restarts the paused loop and the new channel');
+    audio.dispose();
+  } finally {
+    globalThis.AudioContext = saved.ctx;
+    globalThis.fetch = saved.fetch;
+  }
 });

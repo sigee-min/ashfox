@@ -385,7 +385,7 @@ export const createGameSession = async (opts) => {
   const pause = () => {
     if (life() !== 'running' || st.run.deathAt !== null) return;
     st.run.game.pause();
-    svc.audio.stopLoops?.();
+    svc.audio.pauseLoops?.();
     input.unlock?.();
     ui.pausedAt = nowMs();
     showMenu('pause');
@@ -394,6 +394,7 @@ export const createGameSession = async (opts) => {
   const resume = () => {
     if (life() !== 'paused') return;
     st.run.game.resume();
+    svc.audio.resumeLoops?.();
     showMenu(null);
     input.lock?.();
   };

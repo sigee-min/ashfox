@@ -90,6 +90,8 @@ export const createAudio = (hrefs = {}) => {
   const lastPlayed = new Map();
   // key -> { id, gain, src, g }; entries without `src` wait for their buffer to decode.
   const loops = new Map();
+  // While paused, loop entries are kept (and may still be requested or finish decoding) silently.
+  let loopsPaused = false;
   const voices = createVoiceCap();
 
   const ensureContext = () => {
@@ -105,7 +107,7 @@ export const createAudio = (hrefs = {}) => {
 
   const startLoop = (entry) => {
     const buf = buffers.get(entry.id);
-    if (!ctx || !buf || entry.src) return;
+    if (loopsPaused || !ctx || !buf || entry.src) return;
     const src = ctx.createBufferSource();
     src.buffer = buf;
     src.loop = true;
@@ -201,6 +203,19 @@ export const createAudio = (hrefs = {}) => {
   const stopLoops = () => {
     for (const entry of loops.values()) stopEntry(entry);
     loops.clear();
+    loopsPaused = false;
+  };
+
+  // Pause silences the loop sources but keeps their entries, so resume restarts the same
+  // channels (callers cache the selected track and never request it again).
+  const pauseLoops = () => {
+    loopsPaused = true;
+    for (const entry of loops.values()) stopEntry(entry);
+  };
+
+  const resumeLoops = () => {
+    loopsPaused = false;
+    for (const entry of loops.values()) startLoop(entry);
   };
 
   return {
@@ -216,6 +231,8 @@ export const createAudio = (hrefs = {}) => {
     play,
     loop,
     stopLoops,
+    pauseLoops,
+    resumeLoops,
     setListener: (camera) => {
       listener = camera || null;
     },
@@ -241,6 +258,8 @@ export const createNullAudio = () => ({
   play: () => false,
   loop: () => {},
   stopLoops: () => {},
+  pauseLoops: () => {},
+  resumeLoops: () => {},
   setListener: () => {},
   dispose: () => {},
 });
