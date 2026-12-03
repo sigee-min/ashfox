@@ -17,8 +17,6 @@ import {
   setupSceneLighting,
 } from './devViewer/scene';
 
-export type { DevDiagnostic, DevInspectRef, DevViewerState } from './devViewer/contract';
-
 const applyViewerState = async (ctx: ViewerContext, state: DevViewerState): Promise<void> => {
   ctx.dom.titleEl.textContent = `${state.entry} (${state.kind})`;
   const delta =

@@ -202,7 +202,6 @@ const shouldIgnoreFilename = (filename: string | null): boolean => {
 
 interface DevSession {
   readonly url: string;
-  readonly port: number;
   readonly close: () => Promise<void>;
 }
 
@@ -368,7 +367,6 @@ export const startDevSession = async (
   );
   return {
     url: server.url,
-    port: server.port,
     close: async () => {
       stopWatching();
       await server.close();

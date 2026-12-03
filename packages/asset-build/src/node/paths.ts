@@ -2,7 +2,6 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { BuildFailure } from '../bundle/contract';
 import { safeRelative } from '../shared/path';
-export { safeRelative } from '../shared/path';
 export const contained = (root: string, relative: string): string => {
   if (!safeRelative(relative))
     throw new BuildFailure('path.invalid', `Invalid relative path: ${relative}`, 2);

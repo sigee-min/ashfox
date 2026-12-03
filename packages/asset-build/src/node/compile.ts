@@ -25,15 +25,13 @@ import {
   toTargetSpecs,
   type NodeCheckProduct,
 } from './entryBuild';
-import { entrySelectorKey, planWorkspaceExecution, type PlannedEntry } from './entryPlan';
+import { planWorkspaceExecution, type PlannedEntry } from './entryPlan';
+import { entrySelectorKey } from './planLayout';
 import { createLazyVorbisGetter } from './packCache';
 import { compileUncachedSounds, resolveUncachedSoundBuilds } from './soundCompile';
 import { verifyWorkspaceCueLinks } from './verifyMeta';
 import { createWorkerPool } from './workerPool';
 import { poolWorkerModulePath, type TargetExportSpec } from './workerTask';
-
-export type { NodeBuildOptions } from './diskCache';
-export type { NodeCheckProduct } from './entryBuild';
 
 export interface NodeCheckResult {
   readonly sourceHash: string;

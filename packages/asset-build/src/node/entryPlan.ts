@@ -30,8 +30,6 @@ import {
 import { assertWorkspaceSoundBudget, prepareNodeSound, type PreparedNodeSound } from './soundPlan';
 import { resolveStdLibraryFiles } from './stdlib';
 
-export { entrySelectorKey, joinPackagePath } from './planLayout';
-
 export interface PlannedEntry {
   readonly kind: AssetEntryKind;
   readonly entry: WorkspaceEntrySelector;
