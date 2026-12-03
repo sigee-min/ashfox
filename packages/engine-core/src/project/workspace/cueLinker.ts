@@ -10,7 +10,7 @@ import {
   type WorkspaceDiagnostic,
 } from './diagnostic';
 
-export interface WorkspaceCueRecord {
+interface WorkspaceCueRecord {
   readonly clip: string;
   readonly kind: 'sound' | 'vfx' | 'event';
   readonly name: string;
@@ -24,7 +24,7 @@ export interface WorkspaceCueModelTarget {
   readonly cues: readonly WorkspaceCueRecord[];
 }
 
-export interface WorkspaceCueLinkInput {
+interface WorkspaceCueLinkInput {
   readonly isMultiAssetWorkspace: boolean;
   readonly strict?: boolean;
   readonly sounds: readonly string[];

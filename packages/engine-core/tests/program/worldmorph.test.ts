@@ -11,7 +11,8 @@ import {
   foldPeaksValleys,
 } from '../../src/compiler/world/splines';
 import { renderWorldPerspectivePng } from '../../src/export/targets/gltf/world/worldQa';
-import { WORLD_TERRAIN_EDGES, WorldInputError, parseWorldSource } from '../../src/project/world';
+import { WorldInputError, parseWorldSource } from '../../src/project/world';
+import { WORLD_TERRAIN_EDGES } from '../../src/project/world/contract';
 
 const sampleHeight = (
   heights: Float32Array,

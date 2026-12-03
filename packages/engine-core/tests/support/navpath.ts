@@ -1,5 +1,5 @@
 import { round2 } from '@ashfox/internal-contracts';
-import type { WorldNavGraph, WorldNavNode } from './contract';
+import type { WorldNavGraph, WorldNavNode } from '../../src/compiler/world/contract';
 
 interface WorldPathResult {
   readonly found: boolean;

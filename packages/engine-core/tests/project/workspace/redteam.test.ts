@@ -2,16 +2,21 @@ import assert from 'node:assert/strict';
 
 import {
   computeWorkspaceHash,
-  readAuthoredAssetWorkspace,
   resolveWorkspaceEntry,
-  validateWorkspaceEntries,
   type AuthoredAssetWorkspace,
   type Sha256Digest,
 } from '../../../src/project/workspace';
+import { readAuthoredAssetWorkspace } from '../../../src/project/workspace/reader';
 import * as workspaceApi from '../../../src/project/workspace';
 import { stageWorkspaceChangeSet } from '../../../src/project/workspace/change';
 import { resolveWorkspaceEntryCompilation } from '../../../src/project/workspace/graph';
-import { assetSource, moduleSource, packagesFixture, workspaceFixture } from './fixtures';
+import {
+  assetSource,
+  moduleSource,
+  packagesFixture,
+  validateWorkspaceEntries,
+  workspaceFixture,
+} from './fixtures';
 
 const digest = (character: string): Sha256Digest =>
   `sha256:${character.repeat(64)}` as Sha256Digest;

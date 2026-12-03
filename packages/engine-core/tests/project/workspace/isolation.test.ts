@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict';
 
-import {
-  resolveWorkspaceEntryCompilation,
-  validateWorkspaceEntries,
-} from '../../../src/project/workspace/graph';
-import { workspaceFixture } from './fixtures';
+import { resolveWorkspaceEntryCompilation } from '../../../src/project/workspace/graph';
+import { validateWorkspaceEntries, workspaceFixture } from './fixtures';
 
 const malformed = 'ashfox 1\nmodel broken {';
 const fixture = (unusedSource = malformed) =>

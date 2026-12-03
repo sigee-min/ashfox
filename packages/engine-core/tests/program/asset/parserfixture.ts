@@ -5,10 +5,10 @@ import { sourceSpan } from '../../../src/project/source/lexer';
 import {
   computePackageInterfaceHash,
   type AuthoredAssetWorkspace,
-  type WorkspaceModuleAbi,
   type WorkspaceDiagnostic,
-  withWorkspaceLimits,
 } from '../../../src/project/workspace';
+import { type WorkspaceModuleAbi } from '../../../src/project/workspace/contract';
+import { withWorkspaceLimits } from '../../../src/project/workspace/limits';
 import { makeIndexes, parseWorkspaceSources } from '../../../src/project/workspace/graphSource';
 import { resolveWorkspaceEntryCompilation } from '../../../src/project/workspace/graph';
 import { workspaceFixture } from '../../project/workspace/fixtures';
