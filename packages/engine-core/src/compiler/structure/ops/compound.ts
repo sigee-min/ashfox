@@ -180,6 +180,7 @@ export const mergeChildStructure = (
       from,
       to,
       ...(o.hinge ? { hinge: o.hinge } : {}),
+      ...(o.stainedGlassColor ? { stainedGlassColor: o.stainedGlassColor } : {}),
       ...(o.connectsRooms
         ? { connectsRooms: [`${alias}.${o.connectsRooms[0]}`, `${alias}.${o.connectsRooms[1]}`] }
         : {}),
