@@ -157,7 +157,7 @@ export const resolveStdLibraryFiles = (
 ): readonly DirectoryFile[] => {
   const roots = workspaceRoot ? [workspaceRoot] : [];
   const effective = resolveEffectiveStdLibraries(virtualLibraries, roots);
-  const withLocalDisk = applyLocalOverridesToExisting(files, effective, workspaceRoot);
+  const withLocalDisk = applyLocalOverridesToExisting(files, workspaceRoot);
   const merged = mergeVirtualLibraryFiles(withLocalDisk, effective, (filePath, source) => ({
     path: filePath,
     source,
@@ -170,7 +170,6 @@ export const resolveStdLibraryFiles = (
 
 const applyLocalOverridesToExisting = (
   files: readonly DirectoryFile[],
-  effective: ReadonlyMap<string, string>,
   workspaceRoot?: string,
 ): readonly DirectoryFile[] => {
   if (!workspaceRoot) return files;
@@ -181,7 +180,7 @@ const applyLocalOverridesToExisting = (
   );
   let changed = false;
   const updated = files.map((file) => {
-    const localSource = overrideByPath.get(file.path) ?? effective.get(file.path);
+    const localSource = overrideByPath.get(file.path);
     if (localSource === undefined || localSource === file.source) return file;
     changed = true;
     return { path: file.path, source: localSource };

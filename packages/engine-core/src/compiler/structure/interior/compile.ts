@@ -296,7 +296,7 @@ const compileSingleInterior = (
     room_id: ctx.roomInput.room_id,
     input: ctx.roomInput,
     ir,
-    radiosity: { ...radiosity, compute_ms: 0 },
+    radiosity,
     radiosity_config: ctx.radiosityConfig,
     sun_shafts: sunShafts,
     window_panes: windowPanes,

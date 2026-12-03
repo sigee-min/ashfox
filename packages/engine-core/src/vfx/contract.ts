@@ -281,7 +281,6 @@ export interface VfxRecipe {
   readonly palette: VfxPalette;
   readonly elements: readonly VfxElementSpec[];
   readonly emitters: readonly VfxEmitterSpec[];
-  readonly budget?: Partial<VfxBudget>;
 }
 
 export interface CompiledVfxElement {

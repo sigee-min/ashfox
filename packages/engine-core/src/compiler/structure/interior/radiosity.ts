@@ -30,8 +30,6 @@ const CASTER_TAGS = new Set(
   'leg,baseboard,plinth,beam,truss,pillar,furniture,chair,table'.split(','),
 );
 const CUBE_DIRS: readonly CubeFaceDirection[] = ['north', 'south', 'east', 'west', 'up', 'down'];
-const nowMs = (): number =>
-  typeof globalThis.performance !== 'undefined' ? globalThis.performance.now() : Date.now();
 
 /** Builds a closed InteriorRadiosityConfig with mood-calibrated defaults. */
 export const defaultRadiosityConfig = (
@@ -160,7 +158,6 @@ export const computeInteriorRadiosity = (
   config?: Partial<InteriorRadiosityConfig>,
   sunDir?: Vec3,
 ): InteriorRadiosityField => {
-  const t0 = nowMs();
   const cfg = defaultRadiosityConfig(room.style_dna.mood, config);
   const buf = createBuffers(room);
   for (const box of ir.boxes) rasterizeBox(box, buf);
@@ -171,7 +168,6 @@ export const computeInteriorRadiosity = (
     size: [buf.w, buf.h, buf.d],
     ...writeQuantized(buf, cfg, b1, b2),
     contact_ao,
-    compute_ms: round4(Math.max(0, nowMs() - t0)),
   };
 };
 

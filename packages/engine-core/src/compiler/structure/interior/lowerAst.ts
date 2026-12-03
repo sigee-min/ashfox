@@ -25,7 +25,6 @@ export interface LoweredInteriorContext {
   readonly roomInput: InteriorRoomInput;
   readonly radiosityConfig: Partial<InteriorRadiosityConfig>;
   readonly sunShaftConfig: Partial<InteriorSunShaftConfig> & { readonly enabled?: boolean };
-  readonly customAssetAliases: readonly string[];
 }
 
 const DEFAULT_TRUSS_BY_ARCH: Readonly<Record<StyleDna['arch'], TrussStyle>> = {
@@ -180,6 +179,5 @@ export const lowerInteriorAstToInput = (
     },
     radiosityConfig: extractRadConfig(op),
     sunShaftConfig: extractShaftConfig(op),
-    customAssetAliases: props.flatMap((p) => (p.asset_alias ? [p.asset_alias] : [])),
   };
 };

@@ -10,7 +10,6 @@ export interface HydrologyResult {
   readonly rivers: readonly WorldRiver[];
   readonly riverMask: Float32Array;
   readonly waterLevel: Float32Array;
-  readonly flowAccum: Float32Array;
 }
 
 const stampRiverCell = (
@@ -401,5 +400,5 @@ export const compileHydrology = (
     },
     spec.rivers,
   );
-  return { lakes, rivers, riverMask, waterLevel, flowAccum: flow };
+  return { lakes, rivers, riverMask, waterLevel };
 };
