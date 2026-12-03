@@ -44,7 +44,11 @@ const buildWorkspace = (temp, rel) =>
  * directory in workspace order; ids must be unique.
  */
 const collectExportDirectories = async (workspaces, temp) => {
-  const results = await Promise.all(workspaces.map((rel) => buildWorkspace(temp, rel)));
+  // Settle every build before returning so callers never clean `temp` under a live child.
+  const settled = await Promise.allSettled(workspaces.map((rel) => buildWorkspace(temp, rel)));
+  const failure = settled.find((outcome) => outcome.status === 'rejected');
+  if (failure) throw failure.reason;
+  const results = settled.map((outcome) => outcome.value);
   const byId = new Map();
   const owner = new Map();
   workspaces.forEach((rel, index) => {

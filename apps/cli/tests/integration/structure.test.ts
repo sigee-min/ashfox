@@ -2,28 +2,22 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { unzipSync } from 'fflate';
 import { decodeStructureNbt } from '@ashfox/engine-core';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
 
-// Async so the independent showcase check and workspace build run concurrently.
 const runCli = (...args: string[]) =>
-  new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve, reject) => {
-    // No per-spawn timeout: a timeout SIGTERM reads as build.cancelled under load; run.js bounds the file.
-    const child = spawn(process.execPath, [CLI, ...args]);
-    let stdout = '';
-    let stderr = '';
-    child.stdout.setEncoding('utf8').on('data', (chunk: string) => (stdout += chunk));
-    child.stderr.setEncoding('utf8').on('data', (chunk: string) => (stderr += chunk));
-    child.on('error', reject);
-    child.on('close', (status) => resolve({ status, stdout, stderr }));
+  spawnSync(process.execPath, [CLI, ...args], {
+    encoding: 'utf8',
+    timeout: 120000,
+    maxBuffer: 32 * 1024 * 1024,
   });
 
-const runJson = async (...args: string[]) => {
-  const res = await runCli(...args);
+const runJson = (...args: string[]) => {
+  const res = runCli(...args);
   assert.equal(res.status, 0, res.stdout + res.stderr);
   return JSON.parse(res.stdout);
 };
@@ -41,8 +35,8 @@ const copyStructureStandaloneFixtures = (destDir: string): string => {
   return destDir;
 };
 
-const testCheckShowcases = async (temp: string): Promise<void> => {
-  const wsJson = await runJson(
+const testCheckShowcases = (temp: string): void => {
+  const wsJson = runJson(
     'check',
     '--json',
     '--no-cache',
@@ -68,7 +62,7 @@ const testCheckShowcases = async (temp: string): Promise<void> => {
     ['assets/structures/tavern.ashfox', [19, 22, 17]],
     ['assets/structures/blacksmith.ashfox', [16, 19, 15]],
   ] as const) {
-    const json = await runJson('check', '--json', path.join(standaloneDir, rel));
+    const json = runJson('check', '--json', path.join(standaloneDir, rel));
     assert.equal(json.ok, true);
     assert.equal(json.result.audit.passed, true);
     assert.ok(json.result.audit.score >= 85);
@@ -79,15 +73,15 @@ const testCheckShowcases = async (temp: string): Promise<void> => {
   }
 };
 
-const testWorkspaceDualAndGamePackBuild = async (temp: string): Promise<void> => {
+const testWorkspaceDualAndGamePackBuild = (temp: string): void => {
   const wsDir = path.join(temp, 'structures');
   fs.cpSync(path.join(REPO_ROOT, 'showcase'), wsDir, {
     recursive: true,
     filter: (p) => !p.split(path.sep).some((part) => part === 'dist' || part === '.ashfox-cache'),
   });
   const cfgPath = path.join(wsDir, '.ashfoxworkspace');
-  const built = (await runJson('build', cfgPath, '--json')).result;
-  const checkBundle = await runCli('check', path.join(wsDir, 'dist/build'));
+  const built = runJson('build', cfgPath, '--json').result;
+  const checkBundle = runCli('check', path.join(wsDir, 'dist/build'));
   assert.equal(checkBundle.status, 0, checkBundle.stdout + checkBundle.stderr);
 
   const catalog = JSON.parse(fs.readFileSync(built.catalogPath, 'utf8'));
@@ -128,23 +122,15 @@ const testWorkspaceDualAndGamePackBuild = async (temp: string): Promise<void> =>
   }
 };
 
-const main = async (): Promise<void> => {
+const main = (): void => {
   const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-structure-cli-'));
   try {
-    // Settle both before cleanup so a failure is never masked by removing a live child's output.
-    const settled = await Promise.allSettled([
-      testCheckShowcases(temp),
-      testWorkspaceDualAndGamePackBuild(temp),
-    ]);
-    const failure = settled.find((result) => result.status === 'rejected');
-    if (failure) throw failure.reason;
+    testCheckShowcases(temp);
+    testWorkspaceDualAndGamePackBuild(temp);
     console.log('ashfox structure CLI integration tests ok');
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
 };
 
-main().catch((error: unknown) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+main();

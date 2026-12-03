@@ -34,7 +34,8 @@ const parseArgs = (argv) => {
     }
   }
   const cpus = typeof os.availableParallelism === 'function' ? os.availableParallelism() : 2;
-  const jobCount = jobs ? Number(jobs) : Math.max(1, Math.min(8, cpus));
+  // CLI builds use about two cores each, so half the cores keeps every build within its 120s budget.
+  const jobCount = jobs ? Number(jobs) : Math.max(1, Math.min(4, Math.floor(cpus / 2)));
   if (!Number.isInteger(jobCount) || jobCount < 1) throw new Error(`Invalid --jobs value: ${jobs}`);
   return { profile, shard: shard ? parseShardSpec(shard) : undefined, jobs: jobCount };
 };
