@@ -4,7 +4,7 @@ import { assertValidatedExportTargetDocument } from '../../pipeline/validate';
 
 const MODERN_RESOURCE_PACK_FORMAT_MINIMUM = 65;
 
-export interface MinecraftJavaBlockState {
+interface MinecraftJavaBlockState {
   variants: {
     '': {
       model: string;
@@ -28,8 +28,7 @@ interface MinecraftJavaFormatRangeMetadata {
   };
 }
 
-export type MinecraftJavaPackMetadata =
-  MinecraftJavaPackFormatMetadata | MinecraftJavaFormatRangeMetadata;
+type MinecraftJavaPackMetadata = MinecraftJavaPackFormatMetadata | MinecraftJavaFormatRangeMetadata;
 
 const javaProfile = (document: ExportAdaptedDocument): MinecraftJavaBlockExportProfile => {
   assertValidatedExportTargetDocument(document, 'java_block');

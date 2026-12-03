@@ -11,12 +11,12 @@ export interface WeldMeshInput {
   readonly indices: ArrayLike<number>;
 }
 
-export interface WeldPrimitiveInput extends WeldMeshInput {
+interface WeldPrimitiveInput extends WeldMeshInput {
   readonly material?: number;
   readonly sourceNodeId?: string;
 }
 
-export interface WeldedMeshResult {
+interface WeldedMeshResult {
   readonly positions: Float64Array;
   readonly normals: Float64Array;
   readonly uvs?: Float64Array;
@@ -32,7 +32,7 @@ export interface WeldedMeshResult {
   readonly removedDegenerateTriangles: number;
 }
 
-export interface WeldedPrimitiveResult extends WeldedMeshResult {
+interface WeldedPrimitiveResult extends WeldedMeshResult {
   readonly material?: number;
   readonly sourceNodeId?: string;
 }

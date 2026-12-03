@@ -62,7 +62,7 @@ export interface BakedCrowdBat {
   readonly jointIds: readonly string[];
 }
 
-export interface BakeCrowdBatOptions {
+interface BakeCrowdBatOptions {
   readonly fps?: number;
   readonly force?: boolean;
 }
@@ -309,7 +309,7 @@ const indexClipChannels = (clip: AnimationClip): ReadonlyMap<string, NodeChannel
 };
 
 /** Evaluates world matrices for all visible scene nodes at one clip timestamp. */
-export const sampleClipWorldMatricesAtTime = (
+const sampleClipWorldMatricesAtTime = (
   rest: NodeRestMaps,
   channelsByNode: ReadonlyMap<string, NodeChannelSet>,
   timeSeconds: number,

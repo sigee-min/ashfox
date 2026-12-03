@@ -14,7 +14,7 @@ export interface MinecraftAnimationKeyframe {
   easingArgs?: MinecraftAnimationScalar[];
 }
 
-export type MinecraftAnimationTimeline = Record<
+type MinecraftAnimationTimeline = Record<
   string,
   MinecraftAnimationVector | MinecraftAnimationKeyframe
 >;

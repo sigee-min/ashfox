@@ -16,7 +16,7 @@ import { ensureGltfSampler } from '../material/atlasPack';
 import type { PackedStructureLayerAsset } from '../structure/atlasSlice';
 import type { UvTransform } from '../mesh/vertexLayout';
 
-export interface LodMaterialState {
+interface LodMaterialState {
   readonly textures: GltfTexture[];
   readonly images: GltfImage[];
   readonly samplers: GltfSampler[];
@@ -186,7 +186,7 @@ export const resolveLodMaterial = (
 };
 
 /** Compute mean opaque RGB across a UV rectangle inside a rasterized texture. */
-export const averageUvRgb = (
+const averageUvRgb = (
   r: CanonicalTextureRaster,
   uv: readonly [number, number, number, number],
 ): Vec3 => {

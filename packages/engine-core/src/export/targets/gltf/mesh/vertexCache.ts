@@ -5,7 +5,7 @@
  */
 
 /** Cache size the triangle ordering targets; FIFO caches of 16..32 entries are typical. */
-export const VERTEX_CACHE_SIZE = 16;
+const VERTEX_CACHE_SIZE = 16;
 
 /** Average cache miss ratio (misses per triangle) for a FIFO post-transform cache. */
 export const fifoCacheMissRatio = (
@@ -205,7 +205,7 @@ const isIndexedTriangleList = (indices: ArrayLike<number>, vertexCount: number):
   return true;
 };
 
-export interface VertexCacheOrder {
+interface VertexCacheOrder {
   /** Reordered (and fetch-remapped) triangle list. */
   readonly indices: Uint32Array;
   /** Old-to-new vertex remap to apply to every attribute, or `null` for no change. */

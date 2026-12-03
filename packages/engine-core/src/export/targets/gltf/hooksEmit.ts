@@ -5,7 +5,7 @@ import { isIdentityRotation } from '../../../math/vec3';
 import { identityMat4, invertAffineMat4, multiplyMat4, trsMat4, type Mat4 } from './mesh/rigid';
 import { quaternionFromEuler } from './spatial';
 
-export interface AppendHooksGltfOptions {
+interface AppendHooksGltfOptions {
   readonly unitScale: number;
   readonly offset?: readonly [number, number, number];
 }

@@ -22,7 +22,7 @@ interface SampledChannel {
   interpolation: 'LINEAR' | 'STEP';
 }
 
-export interface GltfAnimationCompileOptions {
+interface GltfAnimationCompileOptions {
   writer: GltfBinaryWriter;
   nodeIndexById: ReadonlyMap<string, number>;
   restTranslationById: ReadonlyMap<string, [number, number, number]>;
