@@ -1,5 +1,6 @@
 import {
   auditSubmetric,
+  DEFAULT_AUDIT_THRESHOLD,
   gradeForAudit,
   ramp,
   rankTopAuditDeductions,
@@ -8,7 +9,6 @@ import {
 import type { SpriteProfile } from '../../project/sprite/contract';
 import type { AuditSubmetric } from '../contract';
 import {
-  DEFAULT_SPRITE_THRESHOLD,
   type SpriteAuditDeduction,
   type SpriteAuditGateResult,
   type SpriteAuditInput,
@@ -322,7 +322,7 @@ export const evaluateSpriteQuality = (
 ): SpriteAuditReport => {
   const profile = options.profile ?? sprite.profile;
   const profileSource = options.profile !== undefined ? 'override' : 'authored';
-  const threshold = options.threshold ?? DEFAULT_SPRITE_THRESHOLD;
+  const threshold = options.threshold ?? DEFAULT_AUDIT_THRESHOLD;
   const stats = analyzeSpriteRaster(sprite.raster);
   const hardGates = evaluateGates(profile, sprite, stats);
   const sil = evaluateSilhouettePillar(profile, sprite, stats);

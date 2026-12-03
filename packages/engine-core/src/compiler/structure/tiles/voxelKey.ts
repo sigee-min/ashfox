@@ -27,15 +27,6 @@ export const packVoxelKey = (x: number, y: number, z: number): number => {
   );
 };
 
-/** Unpacks a 3D integer key produced by `packVoxelKey`. */
-export const unpackVoxelKey = (key: number): readonly [number, number, number] => {
-  const uz = key % VOXEL_XZ_SPAN;
-  const xy = Math.floor(key / VOXEL_XZ_SPAN);
-  const uy = xy % VOXEL_Y_SPAN;
-  const ux = Math.floor(xy / VOXEL_Y_SPAN);
-  return [ux - VOXEL_XZ_BIAS, uy - VOXEL_Y_BIAS, uz - VOXEL_XZ_BIAS];
-};
-
 /**
  * Bijectively packs 2D integer (x, z) coordinates into a 52-bit safe integer key.
  * Supports x,z in [-33554432, 33554431] with zero collisions.
@@ -44,11 +35,4 @@ export const packCellKey = (x: number, z: number): number => {
   assertCoord(x, CELL_XZ_BIAS, 'x');
   assertCoord(z, CELL_XZ_BIAS, 'z');
   return (x + CELL_XZ_BIAS) * CELL_XZ_SPAN + (z + CELL_XZ_BIAS);
-};
-
-/** Unpacks a 2D integer key produced by `packCellKey`. */
-export const unpackCellKey = (key: number): readonly [number, number] => {
-  const uz = key % CELL_XZ_SPAN;
-  const ux = Math.floor(key / CELL_XZ_SPAN);
-  return [ux - CELL_XZ_BIAS, uz - CELL_XZ_BIAS];
 };

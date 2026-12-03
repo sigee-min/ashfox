@@ -115,11 +115,6 @@ const readStdDirectoryMap = (stdDir: string): ReadonlyMap<string, string> => {
   return new Map(state.entries);
 };
 
-/** Clears the cached disk standard library snapshot (primarily for test isolation). */
-export const clearStdLibraryCache = (): void => {
-  cachedDiskStdLibrary = null;
-};
-
 /** Loads the bundled standard library from `ASHFOX_STD_LIBRARY` or walks `<repoRoot>/library/std`. */
 export const loadBundledStdLibrary = (): ReadonlyMap<string, string> => {
   const fromGlobal = readGlobalStdLibrary();
@@ -131,7 +126,7 @@ export const loadBundledStdLibrary = (): ReadonlyMap<string, string> => {
 };
 
 /** Reads workspace-local `library/std/**` overrides beneath `workspaceRoot`, if present. */
-export const collectLocalStdOverrides = (workspaceRoot: string): ReadonlyMap<string, string> =>
+const collectLocalStdOverrides = (workspaceRoot: string): ReadonlyMap<string, string> =>
   readStdDirectoryMap(path.join(workspaceRoot, 'library', 'std'));
 
 /** Merges base virtual stdlib entries with workspace-local `library/std/**` overrides. */
@@ -157,7 +152,7 @@ export const resolveStdLibraryFiles = (
 ): readonly DirectoryFile[] => {
   const roots = workspaceRoot ? [workspaceRoot] : [];
   const effective = resolveEffectiveStdLibraries(virtualLibraries, roots);
-  const withLocalDisk = applyLocalOverridesToExisting(files, effective, workspaceRoot);
+  const withLocalDisk = applyLocalOverridesToExisting(files, workspaceRoot);
   const merged = mergeVirtualLibraryFiles(withLocalDisk, effective, (filePath, source) => ({
     path: filePath,
     source,
@@ -170,7 +165,6 @@ export const resolveStdLibraryFiles = (
 
 const applyLocalOverridesToExisting = (
   files: readonly DirectoryFile[],
-  effective: ReadonlyMap<string, string>,
   workspaceRoot?: string,
 ): readonly DirectoryFile[] => {
   if (!workspaceRoot) return files;
@@ -181,7 +175,7 @@ const applyLocalOverridesToExisting = (
   );
   let changed = false;
   const updated = files.map((file) => {
-    const localSource = overrideByPath.get(file.path) ?? effective.get(file.path);
+    const localSource = overrideByPath.get(file.path);
     if (localSource === undefined || localSource === file.source) return file;
     changed = true;
     return { path: file.path, source: localSource };

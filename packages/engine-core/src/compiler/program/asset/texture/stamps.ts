@@ -1,6 +1,6 @@
 import type { ProgramTextureStampDecl } from '../../../../project/program/syntax/contract';
 import { compareText } from '@ashfox/internal-contracts';
-import { readStampPixels, type TextureExpressionContext } from './expressions';
+import { readStampPixels } from './expressions';
 import { readRole, type PaletteRole } from './palette';
 import type { TextureStamp, TextureStampCell } from './raster';
 import { propertyIssue, type TextureReporter } from './report';
@@ -9,10 +9,9 @@ export const MAX_STAMP_PIXELS = 16_384;
 
 const readStampRows = (
   declaration: ProgramTextureStampDecl,
-  context: TextureExpressionContext,
   report: TextureReporter,
 ): readonly string[] | null => {
-  const pixels = readStampPixels(declaration, context, report.path, propertyIssue(report));
+  const pixels = readStampPixels(declaration, report.path, propertyIssue(report));
   if (pixels === null) return null;
   const rows = pixels.split('/');
   const width = rows[0]?.length ?? 0;
@@ -109,11 +108,10 @@ const buildStampCells = (
 
 const prepareStamp = (
   declaration: ProgramTextureStampDecl,
-  context: TextureExpressionContext,
   palette: ReadonlyMap<string, PaletteRole>,
   report: TextureReporter,
 ): TextureStamp | null => {
-  const rows = readStampRows(declaration, context, report);
+  const rows = readStampRows(declaration, report);
   if (rows === null) return null;
   const mappings = readStampMappings(declaration, palette, report);
   if (mappings === null) return null;
@@ -130,7 +128,6 @@ const prepareStamp = (
 /** Prepare and validate declared texture stamps against palette mappings. */
 export const prepareStamps = (
   declarations: readonly ProgramTextureStampDecl[],
-  context: TextureExpressionContext,
   palette: ReadonlyMap<string, PaletteRole>,
   report: TextureReporter,
 ): ReadonlyMap<string, TextureStamp> | null => {
@@ -147,7 +144,7 @@ export const prepareStamps = (
       valid = false;
       continue;
     }
-    const stamp = prepareStamp(declaration, context, palette, report);
+    const stamp = prepareStamp(declaration, palette, report);
     if (stamp === null) valid = false;
     else result.set(declaration.id, stamp);
   }

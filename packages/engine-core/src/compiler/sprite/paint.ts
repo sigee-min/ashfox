@@ -18,7 +18,7 @@ import {
 import type { SpriteAuthoringTelemetry, SpritePixelEvidence } from './contract';
 import { computeInnerRimCells, computeOutlineCells } from './outline';
 import { computeShadedPixel, type PixelPaintContext } from './pixel';
-import { buildMaterialRamps, type FiveToneRamp } from './ramp';
+import { type FiveToneRamp } from './ramp';
 import { maskBounds, rasterizeShapeMask } from './shapes';
 
 export type Stage = 'silhouette' | 'shade' | 'grain' | 'final';
@@ -439,10 +439,9 @@ const applyLayer = (canvas: Canvas, layer: SpriteLayer, index: number): void => 
 export const paintSprite = (
   doc: SpriteDocument,
   stage: Stage,
-  prebuiltRamps?: ReadonlyMap<string, FiveToneRamp>,
+  ramps: ReadonlyMap<string, FiveToneRamp>,
 ) => {
   const [width, height] = doc.item.canvas;
-  const ramps = prebuiltRamps ?? buildMaterialRamps(doc.materials);
   const wrap = doc.item.profile === 'tile';
   const canvas: Canvas = {
     doc,

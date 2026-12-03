@@ -9,7 +9,6 @@ import { renderBuildGif } from '../capture/renderBuildGif';
 import type { StructureObservationPayload } from '../structureRender';
 import type { ViewOptions } from './contract';
 import {
-  applyNodeVisibilityFilter,
   base64Bytes,
   computeTargetFraming,
   createCanvas2d,
@@ -92,7 +91,6 @@ const captureBuildReplay = async (
     v.fps !== 10 ||
     v.background !== 'environment' ||
     v.zoom !== 1 ||
-    Boolean(v.node) ||
     v.wireframe ||
     v.skeleton ||
     !v.textures ||
@@ -107,10 +105,8 @@ const captureBuildReplay = async (
     throw new Error('Build replay camera supports perspective/native/front/left/right/top');
   const result = await renderBuildGif({
     document: model,
-    assets: {},
     environment: v.environment,
     cameraMode: v.camera,
-    signal: new AbortController().signal,
   });
   return { mime: 'image/gif', data: base64Bytes(result.bytes) };
 };
@@ -182,15 +178,13 @@ const renderSheetTile = async (
     sheet: undefined,
   };
   const projection = projectToThreeScene(model, {
-    assets: {},
     showSkeleton: tv.skeleton,
     showTextures: tv.textures,
     showWireframe: tv.wireframe,
   });
   surface.scene.add(projection.root);
   try {
-    await waitForProjectionTextures(projection, new AbortController().signal);
-    if (v.node) applyNodeVisibilityFilter(model, projection, v.node);
+    await waitForProjectionTextures(projection);
     const { target, distance } = computeTargetFraming(model, projection, surface, tv, false, clip);
     renderModelFrames(model, projection, surface, tileCanvas, tv, false, clip, 1, target, distance);
   } finally {
@@ -270,7 +264,6 @@ const captureModelMedia = async (
   if (frames > 300 || frames * v.width * v.height > 100000000)
     throw new Error('Replay exceeds 300 frames or 100 million pixels');
   const projection = projectToThreeScene(model, {
-    assets: {},
     showSkeleton: v.skeleton,
     showTextures: v.textures,
     showWireframe: v.wireframe,
@@ -285,8 +278,7 @@ const captureModelMedia = async (
   const output = createCanvas2d(v.width, v.height);
   try {
     surface.scene.add(projection.root);
-    await waitForProjectionTextures(projection, new AbortController().signal);
-    if (v.node) applyNodeVisibilityFilter(model, projection, v.node);
+    await waitForProjectionTextures(projection);
     const { target, distance } = computeTargetFraming(model, projection, surface, v, replay, clip);
     return renderModelFrames(
       model,
@@ -311,10 +303,9 @@ export const capture = async (
   replay: boolean,
 ): Promise<{ mime: string; data: string }> => {
   if (loaded.structure) {
-    const signal = new AbortController().signal;
     return replay
-      ? captureStructureGif(loaded.structure, v, signal)
-      : captureStructureObservation(loaded.structure, v, signal);
+      ? captureStructureGif(loaded.structure, v)
+      : captureStructureObservation(loaded.structure, v);
   }
   if (loaded.vfx) return captureVfxMedia(loaded.vfx, v, replay);
   if (!loaded.document) return captureNonModelAsset(v, replay);

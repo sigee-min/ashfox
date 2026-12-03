@@ -3,7 +3,7 @@ import type { Artifact } from '../../bundle/contract';
 import { digest } from '../../shared/digest';
 import { compactBufferViews, encodeGlb, parseGlb, relativePackUri } from './glbCodec';
 
-export interface SharedTextureDedupeResult {
+interface SharedTextureDedupeResult {
   readonly files: readonly Artifact[];
   readonly sharedTextures: readonly Artifact[];
 }

@@ -133,7 +133,6 @@ const MODEL_ONLY_VIEW_KEYS = [
   'wireframe',
   'skeleton',
   'textures',
-  'node',
   'texture',
 ] as const;
 

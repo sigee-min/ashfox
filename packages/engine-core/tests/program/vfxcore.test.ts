@@ -232,7 +232,10 @@ assert.equal(goodAudit.passed, true, JSON.stringify(goodAudit));
 assert.equal(goodAudit.hardGateFailures.length, 0);
 
 // Hard-gate failures: exceed draws / triangles / GLB / particles & dim core contrast.
-const overBudgetAudit = auditVfx(compiled, { maxDrawCalls: 2, maxParticles: 16 });
+const overBudgetAudit = auditVfx({
+  ...compiled,
+  stats: { ...compiled.stats, drawCalls: 5, particleCount: 65 },
+});
 assert.equal(overBudgetAudit.passed, false);
 assert.ok(overBudgetAudit.hardGateFailures.length >= 2);
 

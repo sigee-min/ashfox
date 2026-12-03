@@ -134,32 +134,22 @@ const subpath = (value: unknown, field: string): WorkspaceReadResult<string> => 
   }
 };
 
-export const readOptionalDigest = (
-  value: unknown,
-  field: string,
-  nullable = false,
-): WorkspaceReadResult<Sha256Digest | null> => {
-  if (nullable && value === null) return { ok: true, value: null };
-  if (typeof value !== 'string' || !/^sha256:[0-9a-f]{64}$/u.test(value)) {
-    return schemaFail(
-      'workspace.contract.digest',
-      `${field} must be a lowercase sha256 content address.`,
-    );
-  }
-  return { ok: true, value: value as Sha256Digest };
-};
-
 export const readRequiredDigest = (
   value: unknown,
   field: string,
-  missingMessage: string,
-): WorkspaceReadResult<Sha256Digest> => {
-  const parsed = readOptionalDigest(value, field);
-  if (!parsed.ok) return parsed;
-  return parsed.value === null
-    ? schemaFail('workspace.contract.digest', missingMessage)
-    : { ok: true, value: parsed.value };
-};
+): WorkspaceReadResult<Sha256Digest> =>
+  typeof value === 'string' && /^sha256:[0-9a-f]{64}$/u.test(value)
+    ? { ok: true, value: value as Sha256Digest }
+    : schemaFail(
+        'workspace.contract.digest',
+        `${field} must be a lowercase sha256 content address.`,
+      );
+
+export const readOptionalDigest = (
+  value: unknown,
+  field: string,
+): WorkspaceReadResult<Sha256Digest | null> =>
+  value === null ? { ok: true, value: null } : readRequiredDigest(value, field);
 
 export const readContractList = <T>(
   value: unknown,

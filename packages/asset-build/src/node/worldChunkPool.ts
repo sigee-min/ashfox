@@ -16,7 +16,7 @@ import {
   type BuildWorldChunkOutput,
 } from './worldShared';
 
-export interface WorldParallelOptions {
+interface WorldParallelOptions {
   readonly signal?: AbortSignal;
   readonly useSharedArrayBuffer?: boolean;
   readonly singleThreaded?: boolean;

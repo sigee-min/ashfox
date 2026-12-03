@@ -22,12 +22,6 @@ const DEFAULT_ANGLE_TOL_DEG = 0.15;
 const DEFAULT_POS_TOL = 0.002;
 const EPS = 1e-6;
 
-export interface BakeClipOptions {
-  readonly sampleHz?: number;
-  readonly angleToleranceDeg?: number;
-  readonly positionTolerance?: number;
-}
-
 const BAKE_CLEAN = { epsilon: 1e-6, decimals: 6 } as const;
 const cleanQuat = (q: Quat): Quat => [
   cleanZero(q[0], BAKE_CLEAN),
@@ -214,30 +208,28 @@ const decimateSamples = <T extends Vec3 | Quat>(
 };
 
 /** Quaternion-aware Ramer-Douglas-Peucker decimation preserving STEP boundaries. */
-export const decimateQuatSamples = (
+const decimateQuatSamples = (
   samples: readonly { readonly time: number; readonly val: Quat }[],
   stepBoundaries: readonly number[],
-  toleranceDeg = DEFAULT_ANGLE_TOL_DEG,
 ): readonly BakedKey[] =>
   decimateSamples(
     samples,
     stepBoundaries,
-    toleranceDeg,
+    DEFAULT_ANGLE_TOL_DEG,
     (a, b, u, actual) => quatAngleDeg(actual, slerpQuat(a, b, u)),
     cleanQuat,
     splitLargeQuatChords,
   );
 
 /** Vec3 Ramer-Douglas-Peucker decimation preserving STEP boundaries. */
-export const decimateVec3Samples = (
+const decimateVec3Samples = (
   samples: readonly { readonly time: number; readonly val: Vec3 }[],
   stepBoundaries: readonly number[],
-  tolerance = DEFAULT_POS_TOL,
 ): readonly BakedKey[] =>
   decimateSamples(
     samples,
     stepBoundaries,
-    tolerance,
+    DEFAULT_POS_TOL,
     (a, b, u, actual) => length3(sub3(actual, lerpVec3(a, b, u))),
     (v) => cleanVec3(v, BAKE_CLEAN),
   );
@@ -295,8 +287,6 @@ const bakeJointChannels = (
   joint: RigJoint,
   frames: readonly SampledFrame[],
   stepMarks: readonly number[],
-  posTol: number,
-  angleTol: number,
 ): BakedChannel[] => {
   const channels: BakedChannel[] = [];
   if (joint.channels.includes('position')) {
@@ -306,7 +296,6 @@ const bakeJointChannels = (
       keys: decimateVec3Samples(
         frames.map((f) => ({ time: f.time, val: f.pose[joint.id]!.position })),
         stepMarks,
-        posTol,
       ),
     });
   }
@@ -317,7 +306,6 @@ const bakeJointChannels = (
       keys: decimateQuatSamples(
         frames.map((f) => ({ time: f.time, val: f.pose[joint.id]!.rotation })),
         stepMarks,
-        angleTol,
       ),
     });
   }
@@ -328,7 +316,6 @@ const bakeJointChannels = (
       keys: decimateVec3Samples(
         frames.map((f) => ({ time: f.time, val: f.pose[joint.id]!.scale })),
         stepMarks,
-        posTol,
       ),
     });
   }
@@ -339,11 +326,8 @@ const bakeJointChannels = (
  * Full 120Hz deterministic Animation pipeline:
  * Layer Stack -> IK & Foot-Lock -> RK4 Secondary Physics -> Combat Ops -> Quat RDP Bake + Cues.
  */
-export const bakeClip = (clip: ClipSpec, options?: BakeClipOptions): BakedClip => {
-  const hz = options?.sampleHz ?? SPRING_SUBSTEP_HZ;
-  const angleTol = options?.angleToleranceDeg ?? DEFAULT_ANGLE_TOL_DEG;
-  const posTol = options?.positionTolerance ?? DEFAULT_POS_TOL;
-  const totalSteps = Math.max(2, Math.round(Math.max(0.05, clip.duration) * hz));
+export const bakeClip = (clip: ClipSpec): BakedClip => {
+  const totalSteps = Math.max(2, Math.round(Math.max(0.05, clip.duration) * SPRING_SUBSTEP_HZ));
   const evaluator = prepareLayerEvaluator(clip);
   const frames = sampleBaseFrames(clip, evaluator, totalSteps);
 
@@ -357,9 +341,7 @@ export const bakeClip = (clip: ClipSpec, options?: BakeClipOptions): BakedClip =
 
   const stepMarks = collectCombatStepBoundaries(clip.combat);
   const sortedJoints = [...clip.rig.joints].sort((a, b) => compareText(a.id, b.id));
-  const channels = sortedJoints.flatMap((j) =>
-    bakeJointChannels(j, frames, stepMarks, posTol, angleTol),
-  );
+  const channels = sortedJoints.flatMap((j) => bakeJointChannels(j, frames, stepMarks));
 
   return deepFreeze({
     id: clip.id,

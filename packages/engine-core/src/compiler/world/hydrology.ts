@@ -10,7 +10,6 @@ export interface HydrologyResult {
   readonly rivers: readonly WorldRiver[];
   readonly riverMask: Float32Array;
   readonly waterLevel: Float32Array;
-  readonly flowAccum: Float32Array;
 }
 
 const stampRiverCell = (
@@ -354,8 +353,8 @@ export const compileHydrology = (
   cellSize: number,
   seaLevel: number,
   spec: WorldHydrologySpec,
-  edge: WorldTerrainEdge = 'ocean',
-  lockedPads: Uint8Array = new Uint8Array(gridSize * gridSize),
+  edge: WorldTerrainEdge,
+  lockedPads: Uint8Array,
 ): HydrologyResult => {
   const count = gridSize * gridSize;
   const preCarveHeights = new Float32Array(heights);
@@ -401,5 +400,5 @@ export const compileHydrology = (
     },
     spec.rivers,
   );
-  return { lakes, rivers, riverMask, waterLevel, flowAccum: flow };
+  return { lakes, rivers, riverMask, waterLevel };
 };

@@ -1,5 +1,5 @@
+import { PROJECT_DOCUMENT_SCHEMA_VERSION } from '@ashfox/internal-contracts';
 import {
-  PROJECT_DOCUMENT_SCHEMA_VERSION,
   sealCanonicalBoneFrame,
   type ProjectDocument,
   type Revision,

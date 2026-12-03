@@ -218,20 +218,17 @@ export const parseFacadeOp = (stmt: AshfoxNamedBlock, file: string): StructureOp
   return { op: 'facade', targets, openings };
 };
 
-const parseSpreadWeatherRule = (
-  kind: 'ground_moss' | 'eave_shadow',
+const parseGroundMossRule = (
+  kind: 'ground_moss',
   attrs: Record<string, AttrEntry>,
   file: string,
   span: SourceSpan,
 ): WeatheringRule => {
-  const keys =
-    kind === 'ground_moss' ? ['height', 'target', 'into', 'rate'] : ['target', 'into', 'rate'];
-  assertAllowedAttrs(file, span, attrs, new Set(keys));
+  assertAllowedAttrs(file, span, attrs, new Set(['height', 'target', 'into', 'rate']));
   const rate = asNum(file, span, attrs.rate, 'rate');
   if (rate < 0 || rate > 1) failAst(file, span, 'rate 0..1', String(rate));
   const target = asStr(file, span, attrs.target, 'target');
   const into = asStr(file, span, attrs.into, 'into');
-  if (kind === 'eave_shadow') return { kind, target, into, rate };
   const height = attrs.height ? asInt(file, span, attrs.height, 'height') : 2;
   if (height < 0 || height > 16) failAst(file, span, 'height 0..16', String(height));
   return { kind, height, target, into, rate };
@@ -335,8 +332,8 @@ const parseGenreWeatherRule = (
 const parseWeatheringRule = (sub: AshfoxNamedBlock, file: string): WeatheringRule => {
   const attrs = readBlockAssigns(sub.block, file);
   const kind = sub.blockKind;
-  if (kind === 'ground_moss' || kind === 'eave_shadow') {
-    return parseSpreadWeatherRule(kind, attrs, file, sub.span);
+  if (kind === 'ground_moss') {
+    return parseGroundMossRule(kind, attrs, file, sub.span);
   }
   if (kind === 'corner_quoin') {
     assertAllowedAttrs(file, sub.span, attrs, new Set(['target', 'corners']));

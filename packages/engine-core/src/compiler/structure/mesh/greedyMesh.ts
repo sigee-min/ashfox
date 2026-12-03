@@ -48,11 +48,7 @@ import {
 import type { LocalBoxSpec } from './subvoxelBox';
 import { DIRS6, voxelAt } from '../gridQuery';
 import { emitArchitecturalTrims } from '../trim/trim';
-import {
-  resolveStructureTrimProfile,
-  resolveTrimProfileAt,
-  type TrimArchKind,
-} from '../trim/trimProfile';
+import { resolveStructureTrimProfile, resolveTrimProfileAt } from '../trim/trimProfile';
 import { emitInteriorBakedMeshes, isCoveredByTranslucentWindow } from '../interior/mesh';
 import { isNearEnclosedRoom } from '../weather/vertexWeather';
 
@@ -459,7 +455,6 @@ export const buildStructureBakedMesh = (
   options?: {
     readonly cutawayY?: number;
     readonly descriptors?: readonly BlockDescriptor[];
-    readonly dnaArch?: TrimArchKind;
     readonly trimTile?: string;
   },
 ): StructureBakedMesh => {

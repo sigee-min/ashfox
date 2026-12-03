@@ -5,7 +5,6 @@ import { lowerExpressionSlot, lowerPlane } from './canonicalPlane';
 import { lowerCube, lowerGeometryBone, lowerLocator } from './canonicalShapes';
 import { lowerCustomPrimRecord } from './canonicalPrim';
 import type { SourceSpan } from '../../../project/source/contract';
-import type { EntityId } from '../../../model/identity';
 import type { SceneNode } from '../../../model/scene';
 import type {
   InstantiatedAssetIr,
@@ -24,7 +23,6 @@ import {
 
 export interface CanonicalGeometryProduct {
   readonly nodes: readonly SceneNode[];
-  readonly roots: readonly EntityId[];
 }
 
 const firstSpan = (ir: InstantiatedAssetIr): SourceSpan | undefined =>
@@ -439,7 +437,6 @@ const lowerAssetGeometryChecked = (
   if (context.failed) return null;
   return deepFreeze({
     nodes: output.sort((l, r) => compareText(l.id, r.id)),
-    roots: [] as EntityId[],
   });
 };
 

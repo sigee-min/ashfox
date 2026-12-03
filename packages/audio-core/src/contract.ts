@@ -342,7 +342,7 @@ export interface SoundVariant {
   readonly seed: number;
 }
 
-export type SoundPlayback =
+type SoundPlayback =
   | { readonly kind: 'oneshot' }
   | {
       readonly kind: 'loop';

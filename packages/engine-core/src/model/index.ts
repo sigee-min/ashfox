@@ -1,6 +1,5 @@
 export {
   isSurfacePixelDensity,
-  PROJECT_DOCUMENT_SCHEMA_VERSION,
   SURFACE_PIXEL_DENSITIES,
   type AssetId,
   type EntityId,
@@ -70,7 +69,7 @@ export {
   type TransformKeyframe,
 } from './motion';
 export type { ProjectDocument } from './document';
-export type { AssetQualityProfile, CompiledForwardDirection, CompiledModel } from './compiled';
+export type { AssetQualityProfile, CompiledModel } from './compiled';
 export type {
   AssetAuthoringTelemetry,
   ChartAuthoringTelemetry,

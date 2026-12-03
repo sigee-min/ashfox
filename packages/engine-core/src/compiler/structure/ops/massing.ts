@@ -382,14 +382,13 @@ export const emitArcadeOpening = (
   y0: number,
   y1: number,
   spec: FacadeOpeningSpec,
-  defaultWallKey: string | undefined,
 ): void => {
   const u1 = u0 + spec.width - 1;
   for (let col = 0; col < spec.width; col += 1) {
     const [wx, wz] = ctx.cellAt(u0 + col, 0);
     for (let y = y0; y <= y1; y += 1) ctx.carve(wx, y, wz);
   }
-  const archSampleKey = spec.frame ?? spec.lintel ?? defaultWallKey ?? 'minecraft:stone_bricks';
+  const archSampleKey = spec.frame ?? spec.lintel ?? 'minecraft:stone_bricks';
   const archStair = inferCorbelStair(ctx.resolve(archSampleKey, ctx.ownerPath, [0, y1, 0]).state);
   if (spec.height >= 3 && spec.width >= 2) {
     const ns = ctx.wall === 'north' || ctx.wall === 'south';

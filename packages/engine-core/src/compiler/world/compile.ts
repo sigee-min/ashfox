@@ -94,7 +94,7 @@ const compileWorldFeatures = (
   );
   const pois = compileExplicitPois(source, heights, gridSize);
   const landmarks = compileLandmarks(source, heights, gridSize, size);
-  const worldState = compileLivingWorldState(source, layout.settlements, pois, landmarks);
+  const worldState = compileLivingWorldState(layout.settlements, pois, landmarks);
   return {
     roads,
     caves,

@@ -11,7 +11,7 @@ import { encodeUtf8 } from '@ashfox/internal-contracts';
 import { json } from '../../shared/digest';
 import { BuildFailure, type Artifact, type AssetMetadata } from '../contract';
 
-export type CompiledWorkspace = Extract<
+type CompiledWorkspace = Extract<
   ReturnType<typeof compileDirectoryWorkspace>,
   { readonly ok: true }
 >;
@@ -21,7 +21,7 @@ export type ProductByKind = {
   readonly [K in ProductKind]: Extract<CompiledProduct, { readonly kind: K }>;
 };
 export type OpenedProject = Extract<ReturnType<typeof openAssetProject>, { readonly ok: true }>;
-export type GlbPerformanceKind = 'creature' | 'prop' | 'structure' | 'compound';
+type GlbPerformanceKind = 'creature' | 'prop' | 'structure' | 'compound';
 
 export interface DeliveryTarget {
   readonly name: string;

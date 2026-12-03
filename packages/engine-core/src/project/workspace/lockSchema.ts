@@ -43,11 +43,7 @@ const readLockedFile = (value: unknown): WorkspaceReadResult<LockedFile> => {
       errorMessage(error, 'Locked file path is invalid.'),
     );
   }
-  const contentHash = readRequiredDigest(
-    value.contentHash,
-    'locked_file.contentHash',
-    'Locked file contentHash is required.',
-  );
+  const contentHash = readRequiredDigest(value.contentHash, 'locked_file.contentHash');
   if (!contentHash.ok) return contentHash;
   return { ok: true, value: Object.freeze({ path, contentHash: contentHash.value }) };
 };
@@ -61,17 +57,9 @@ const readLockedDependency = (value: unknown): WorkspaceReadResult<LockedDepende
   }
   const name = readPackageName(value.name, 'locked_dependency.name');
   if (!name.ok) return name;
-  const contentHash = readRequiredDigest(
-    value.contentHash,
-    'locked_dependency.contentHash',
-    'Locked dependency contentHash is required.',
-  );
+  const contentHash = readRequiredDigest(value.contentHash, 'locked_dependency.contentHash');
   if (!contentHash.ok) return contentHash;
-  const interfaceHash = readRequiredDigest(
-    value.interfaceHash,
-    'locked_dependency.interfaceHash',
-    'Locked dependency interfaceHash is required.',
-  );
+  const interfaceHash = readRequiredDigest(value.interfaceHash, 'locked_dependency.interfaceHash');
   if (!interfaceHash.ok) return interfaceHash;
   return {
     ok: true,
@@ -96,7 +84,7 @@ const readLockedPackageOrigin = (
       'Locked package source must be workspace or cas.',
     );
   }
-  const packageDigest = readOptionalDigest(value.digest, 'locked_package.digest', true);
+  const packageDigest = readOptionalDigest(value.digest, 'locked_package.digest');
   if (!packageDigest.ok) return packageDigest;
   if (value.source === 'workspace' && packageDigest.value !== null) {
     return schemaFail(
@@ -131,23 +119,11 @@ const readLockedPackageHashes = (
   readonly manifestHash: Sha256Digest;
   readonly interfaceHash: Sha256Digest;
 }> => {
-  const contentHash = readRequiredDigest(
-    value.contentHash,
-    'locked_package.contentHash',
-    'Locked package contentHash is required.',
-  );
+  const contentHash = readRequiredDigest(value.contentHash, 'locked_package.contentHash');
   if (!contentHash.ok) return contentHash;
-  const manifestHash = readRequiredDigest(
-    value.manifestHash,
-    'locked_package.manifestHash',
-    'Locked package manifestHash is required.',
-  );
+  const manifestHash = readRequiredDigest(value.manifestHash, 'locked_package.manifestHash');
   if (!manifestHash.ok) return manifestHash;
-  const interfaceHash = readRequiredDigest(
-    value.interfaceHash,
-    'locked_package.interfaceHash',
-    'Locked package interfaceHash is required.',
-  );
+  const interfaceHash = readRequiredDigest(value.interfaceHash, 'locked_package.interfaceHash');
   if (!interfaceHash.ok) return interfaceHash;
   return {
     ok: true,

@@ -27,7 +27,6 @@ const RECIPE_KEYS = new Set([
   'palette',
   'elements',
   'emitters',
-  'budget',
 ]);
 const PALETTE_KEYS = new Set(['name', 'core', 'mid', 'edge', 'smoke']);
 const ELEMENT_KEYS = new Set([

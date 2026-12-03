@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {
   composeAssetFrames,
   connectAssetFrames,
-  equalAssetFrames,
   invertAssetFrame,
   isAssetExactFrame,
   type AssetExactFrame,
@@ -47,12 +46,12 @@ assert.equal(isAssetExactFrame(required), true);
 const inverse = invertAssetFrame(required);
 assert.notEqual(inverse, null);
 const inverseRoundTrip = inverse === null ? null : composeAssetFrames(required, inverse);
-assert.ok(inverseRoundTrip !== null && equalAssetFrames(inverseRoundTrip, identity));
+assert.deepEqual(inverseRoundTrip, identity);
 
 const placement = connectAssetFrames(provider, required);
 assert.notEqual(placement, null);
 const endpointWorld = placement === null ? null : composeAssetFrames(placement, required);
-assert.ok(endpointWorld !== null && equalAssetFrames(endpointWorld, provider));
+assert.deepEqual(endpointWorld, provider);
 
 assert.equal(Object.isFrozen(placement), true);
 assert.equal(Object.isFrozen(placement?.origin), true);
@@ -81,17 +80,6 @@ assert.equal(
 );
 assert.equal(
   isAssetExactFrame({
-    ...identity,
-    origin: [
-      { numerator: 2n, denominator: 2n, unit: 'unit' },
-      identity.origin[1],
-      identity.origin[2],
-    ],
-  }),
-  false,
-);
-assert.equal(
-  equalAssetFrames(identity, {
     ...identity,
     origin: [
       { numerator: 2n, denominator: 2n, unit: 'unit' },

@@ -257,15 +257,11 @@ const consumeInteriorStmt = (stmt: AshfoxStatement, d: InteriorDraft): void => {
 };
 
 /** Parses an ashfox 1 interior block into closed AST data. */
-export const parseInteriorOp = (
-  stmt: AshfoxNamedBlock,
-  file: string,
-  defaultRoom?: string,
-): InteriorRoomOp => {
+export const parseInteriorOp = (stmt: AshfoxNamedBlock, file: string): InteriorRoomOp => {
   const draft: InteriorDraft = {
     file,
     seq: { count: 0 },
-    room: stmt.name ?? defaultRoom,
+    room: stmt.name ?? undefined,
     volumes: [],
     groups: [],
     props: [],

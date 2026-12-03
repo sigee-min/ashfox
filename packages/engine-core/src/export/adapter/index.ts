@@ -192,13 +192,9 @@ const profileKind = (
       ? profile.geometryKind
       : profile.assetKind;
 
-export function resolveExportAdapter(
-  document: ProjectDocument,
-  input: ExportAdapterInput,
-): ResolvedExportAdapter {
-  if (arguments.length !== 2)
-    throw new TypeError('resolveExportAdapter expects a document and closed adapter input.');
-  void document;
+export function resolveExportAdapter(input: ExportAdapterInput): ResolvedExportAdapter {
+  if (arguments.length !== 1)
+    throw new TypeError('resolveExportAdapter expects closed adapter input.');
   const snapshot = readExportAdapterInput(input);
   const profile = exportProfileForAdapter(snapshot);
   if (!profile) {
@@ -263,7 +259,7 @@ export function adaptProjectForExport(
   if (arguments.length !== 2)
     throw new TypeError('adaptProjectForExport expects a document and closed adapter input.');
   const canonical = canonicalProjectFromDeliveryShape(document as DeliveryShapedProject);
-  const adapter = resolveExportAdapter(canonical, input);
+  const adapter = resolveExportAdapter(input);
   const sceneTranslation =
     adapter.profile.id === 'minecraft.java_block' ? javaBlockSceneTranslation(canonical) : null;
   return {

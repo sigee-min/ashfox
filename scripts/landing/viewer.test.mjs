@@ -372,7 +372,7 @@ try {
         },
       },
     };
-    const projection = projectToThreeScene(doc, { assets: {}, showTextures: false });
+    const projection = projectToThreeScene(doc, { showTextures: false });
     applyAnimationPose(doc, projection, 'tail_wag', 1.95);
     assert.deepEqual(projection.objectsByNodeId.get('face/neutral').scale.toArray(), [0, 0, 0]);
     assert.deepEqual(projection.objectsByNodeId.get('face/blink').scale.toArray(), [1, 1, 1]);

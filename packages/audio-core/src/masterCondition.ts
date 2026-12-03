@@ -87,7 +87,7 @@ const mkBiquad = (c: BiquadCoeffs): StereoBiquad => ({
   s1: new Float64Array(4),
 });
 
-export interface Conditioner {
+interface Conditioner {
   readonly hpf: StereoBiquad;
   readonly punch: number;
   readonly attFast: number;

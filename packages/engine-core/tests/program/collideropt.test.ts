@@ -105,7 +105,7 @@ if (compiled.ok) {
     (p) => p.kind === 'model' && p.entry.entryName === 'berry_thicket',
   );
   assert.ok(thicket && thicket.kind === 'model');
-  const thicketCols = computeModelColliders(thicket.model, undefined, thicket.telemetry);
+  const thicketCols = computeModelColliders(thicket.model, thicket.telemetry);
   assert.ok(thicketCols.colliders.length >= 1 && thicketCols.colliders.length <= 8);
   assert.ok(
     thicketCols.aabb.max[1] < 0.86,
@@ -117,7 +117,7 @@ if (compiled.ok) {
     (p) => p.kind === 'model' && p.entry.entryName === 'pickup_truck',
   );
   assert.ok(truck && truck.kind === 'model');
-  const truckCols = computeModelColliders(truck.model, undefined, truck.telemetry);
+  const truckCols = computeModelColliders(truck.model, truck.telemetry);
   assert.ok(truckCols.colliders.length > 1, 'pickup_truck must NOT collapse to 1 sealed AABB');
   const seatProbes: readonly [number, number, number][] = [
     [-0.25, 0.78, -0.25],
@@ -136,7 +136,7 @@ if (compiled.ok) {
     (p) => p.kind === 'model' && p.entry.entryName === 'treasure_chest',
   );
   assert.ok(chest && chest.kind === 'model');
-  const chestCols = computeModelColliders(chest.model, undefined, chest.telemetry);
+  const chestCols = computeModelColliders(chest.model, chest.telemetry);
   assert.ok(chestCols.colliders.length > 1, 'treasure_chest must NOT collapse to 1 sealed AABB');
   const chestInteriorPt: readonly [number, number, number] = [0, 5 / 16, 0];
   assert.equal(

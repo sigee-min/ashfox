@@ -380,16 +380,10 @@ const evaluateDoorHingeGate = (
 
 /** Evaluate hollow seat cavity clearance and A-pillar door hinge flush/swing gates. */
 export const evaluateVehicleCabinGates = (
-  model: CompiledModel | undefined,
+  model: CompiledModel,
   scene: AuditSceneGeometry,
   rawTelemetry?: AssetAuthoringTelemetry,
 ): readonly [AuditGateResult, AuditGateResult] => {
-  if (!model) {
-    return [
-      skipGate('seat_cavity_clearance', 'Seat cavity clearance skipped (no compiled model).', ''),
-      skipGate('door_hinge_flush', 'Door hinge flush check skipped (no compiled model).', ''),
-    ];
-  }
   const restWorld = poseBonesAt(model.scene.nodes, new Map(), 0);
   return [
     evaluateSeatCavityGate(scene, rawTelemetry, restWorld),
