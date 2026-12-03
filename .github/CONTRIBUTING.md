@@ -75,6 +75,10 @@ not required for this product path.
 artifact digests with `scripts/quality/products-baseline/`. Refactors must
 leave it unchanged; reseal with `npm run quality:products:seal` only in a change
 that intends to alter compiled output, and explain the difference in review.
+Before comparing or sealing, every built GLB (including GLBs inside pack zips)
+must pass the Khronos glTF validator with no errors or warnings outside
+`KNOWN_ISSUES` in `scripts/quality/gltfGate.js`. Each entry records its exact
+count, so a grown or fixed known issue fails until the entry is updated.
 
 Complexity gates limit function lines, control nesting and cognitive
 complexity in the scopes declared by `quality.complexity` in the development

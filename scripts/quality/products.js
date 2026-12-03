@@ -4,11 +4,13 @@
  * Product oracle: compiles the repository showcase workspace and standard library
  * in memory, comparing domain-split digests against committed baselines under
  * scripts/quality/products-baseline/{models,sprites,vfx,sounds,structures,std}.json.
+ * Every built GLB must pass the glTF validator gate before digests are compared or sealed.
  */
 const fs = require('node:fs');
 const path = require('node:path');
 const { register } = require('ts-node');
 const { compareText, readJson, sha256 } = require('../shared');
+const { formatGateReport, gateIssues, listGlbPaths, validateGlbArtifacts } = require('./gltfGate');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const BASELINE_DIR = path.join(__dirname, 'products-baseline');
@@ -128,7 +130,7 @@ const buildShowcaseDomainReports = async (build) => {
     const domain = classifyReceiptFile(file.path, exportMap);
     byDomain[domain].files.push({ path: file.path, sha256: file.sha256 });
   }
-  return Object.fromEntries(
+  const reports = Object.fromEntries(
     Object.entries(byDomain).map(([domain, bucket]) => [
       domain,
       {
@@ -149,6 +151,7 @@ const buildShowcaseDomainReports = async (build) => {
       },
     ]),
   );
+  return { reports, artifacts: bundle.artifacts };
 };
 
 const buildStdDomainReport = (engine) => {
@@ -194,7 +197,10 @@ const buildStdDomainReport = (engine) => {
 
 const collectAllDomains = async (build, engine) => {
   const showcase = await buildShowcaseDomainReports(build);
-  return { ...showcase, std: buildStdDomainReport(engine) };
+  return {
+    reports: { ...showcase.reports, std: buildStdDomainReport(engine) },
+    artifacts: showcase.artifacts,
+  };
 };
 
 /** Returns human-readable differences between two oracle reports. */
@@ -229,7 +235,17 @@ const main = async () => {
   });
   const build = require('@ashfox/asset-build');
   const engine = require('@ashfox/engine-core');
-  const reports = await collectAllDomains(build, engine);
+  const { reports, artifacts } = await collectAllDomains(build, engine);
+  const gltfRows = await validateGlbArtifacts(artifacts, require('gltf-validator'));
+  const gltfReport = formatGateReport(gateIssues(gltfRows));
+  if (gltfReport.length) {
+    console.error('ashfox product oracle failed: glTF validator gate.');
+    for (const line of gltfReport) console.error(`- ${line}`);
+    process.exitCode = 1;
+    return;
+  }
+  const glbCount = listGlbPaths(artifacts).length;
+  console.log(`ashfox glTF validator gate ok: ${glbCount} GLBs`);
   if (process.argv.includes('--write')) {
     fs.mkdirSync(BASELINE_DIR, { recursive: true });
     for (const domain of DOMAINS) {
