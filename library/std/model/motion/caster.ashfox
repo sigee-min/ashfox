@@ -83,7 +83,7 @@ module caster {
       key 0.45s = (-94deg, 0deg, 0deg) snap;
       key 0.85s = (-28deg, 0deg, 0deg) smooth;
     }
-    cue 0.42s vfx "spell_cast" at weapon_tip;
+    cue 0.42s vfx "arcane_pulse" at weapon_tip;
   }
 
   export motion channel_loop for biped.BipedRig {
@@ -225,7 +225,7 @@ module caster {
       key 0.5s = (-62deg, 0deg, 0deg) snap;
       key 1.0s = (-28deg, 0deg, 0deg) smooth;
     }
-    cue 0.48s vfx "area_nova" at chest;
+    cue 0.48s vfx "shockwave_ring" at chest;
   }
 
   export motion chibi_cast for chibi.ChibiRig {
@@ -254,7 +254,7 @@ module caster {
       key 0.42s = (64deg, 12deg, -14deg) snap;
       key 0.8s = (0deg, 0deg, -6deg) smooth;
     }
-    cue 0.4s vfx "spell_cast" at weapon_tip;
+    cue 0.4s vfx "arcane_pulse" at weapon_tip;
   }
 
   export motion chibi_channel for chibi.ChibiRig {

@@ -46,4 +46,21 @@ module blunt {
     highpass = 38hz;
     gain { env = ad; attack = 3ms; peak = 0.84; curve = exp; }
   }
+
+  export seq melee_whoosh {
+    start = 4ms;
+    step swing { voice = heavy_whoosh; at = 0ms; duration = 320ms; vary_gain = 92%..108%; }
+  }
+
+  export seq shove_whoosh {
+    start = 4ms;
+    step push { voice = heavy_whoosh; at = 0ms; duration = 240ms; vary_gain = 92%..108%; }
+    step contact { voice = body_thump; at = 170ms; duration = 260ms; vary_gain = 92%..108%; }
+  }
+
+  export seq barricade_hit {
+    start = 4ms;
+    step crush { voice = oak_crush; at = 0ms; duration = 420ms; vary_gain = 92%..108%; }
+    step thump { voice = body_thump; at = 0ms; duration = 280ms; vary_gain = 92%..108%; }
+  }
 }

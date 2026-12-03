@@ -129,6 +129,9 @@ if (typo.ok) {
   const soundWarn = typo.warnings?.find((w) => w.code === 'workspace.cue.missing_sound');
   const vfxWarn = typo.warnings?.find((w) => w.code === 'workspace.cue.missing_vfx');
   assert.match(soundWarn?.message ?? '', /Did you mean "slash_swing"\?/);
+  // Diagnostics name the authored motion, never the content-hash clip id.
+  assert.match(soundWarn?.message ?? '', /motion "attack" cue at 0\.1s/);
+  assert.doesNotMatch(soundWarn?.message ?? '', /sha256/);
   assert.match(vfxWarn?.message ?? '', /Did you mean "spark_burst"\?/);
 }
 
@@ -180,7 +183,7 @@ const directDiags = validateDirectoryCueLinks(twoEntries, {
       modelId: 'hero',
       filePath: 'assets/models/hero.ashfox',
       anchors: ['root', 'hand_r', 'weapon_tip'],
-      cues: [{ clip: 'swing', kind: 'sound', name: 'sword_ht', anchor: 'weapon_tp' }],
+      cues: [{ clip: 'swing', time: 0.2, kind: 'sound', name: 'sword_ht', anchor: 'weapon_tp' }],
     },
   ],
 });

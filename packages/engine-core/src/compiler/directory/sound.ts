@@ -265,7 +265,17 @@ const resolveRecipeGraph = (state: SoundGraphState): Record<string, unknown> => 
   const root = state.units.get(state.entryPath)!;
   const sequences = root.sequences.map((seq) => {
     state.usedDecls.add(`${state.entryPath}\u0000sequence\u0000${seq.id}`);
-    return resolveSequenceSteps(state, state.entryPath, { ...seq.value, id: seq.id }, root.params);
+    const ref = seq.value.$seq;
+    if (typeof ref !== 'string') {
+      return resolveSequenceSteps(
+        state,
+        state.entryPath,
+        { ...seq.value, id: seq.id },
+        root.params,
+      );
+    }
+    const decl = resolveNamedDecl(state, state.entryPath, ref, 'sequence', root.params);
+    return resolveSequenceSteps(state, decl.owner, { ...decl.value, id: seq.id }, decl.params);
   });
   const resolvedBody = resolveDesignRefsInSound(state, state.entryPath, root.body) as Record<
     string,

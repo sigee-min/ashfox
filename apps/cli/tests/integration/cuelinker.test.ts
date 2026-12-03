@@ -243,7 +243,9 @@ try {
         modelId: 'hero',
         filePath: 'assets/models/hero.ashfox',
         anchors: ['root', 'weapon_tip'],
-        cues: [{ clip: 'slash', kind: 'sound', name: 'slash_swng', anchor: 'weapon_tip' }],
+        cues: [
+          { clip: 'slash', time: 0.1, kind: 'sound', name: 'slash_swng', anchor: 'weapon_tip' },
+        ],
       },
     ],
   );
@@ -262,7 +264,9 @@ try {
             modelId: 'hero',
             filePath: 'assets/models/hero.ashfox',
             anchors: ['root', 'weapon_tip'],
-            cues: [{ clip: 'slash', kind: 'sound', name: 'slash_swng', anchor: 'weapon_tip' }],
+            cues: [
+              { clip: 'slash', time: 0.1, kind: 'sound', name: 'slash_swng', anchor: 'weapon_tip' },
+            ],
           },
         ],
       ),

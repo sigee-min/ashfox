@@ -114,10 +114,10 @@ module medical {
         bone body {
           cylinder main_barrel { origin = (0u, 2u * scale_factor, 0u); radius = 1u * scale_factor; radius_top = 1u * scale_factor; height = 5u * scale_factor; sides = 8; axis = y; surface = skin.barrel; }
           cube grip_sleeve { origin = (-1.5u * scale_factor, 3u * scale_factor, -1.5u * scale_factor); size = (3u * scale_factor, 3u * scale_factor, 3u * scale_factor); surface = skin.grip; }
-          cube fluid_window { origin = (-0.5u, 3.5u * scale_factor, -1.6u * scale_factor); size = (1u, 2u * scale_factor, 1u); surface = skin.fluid; }
+          cube fluid_window { origin = (-0.5u, 3.5u * scale_factor, -1.625u * scale_factor); size = (1u, 2u * scale_factor, 1u); surface = skin.fluid; }
           bone detail {
-            cylinder plunger_cap { origin = (0u, 6.5u * scale_factor, 0u); radius = 1.2u * scale_factor; radius_top = 1u * scale_factor; height = 2u * scale_factor; sides = 8; axis = y; surface = skin.plunger; }
-            taper needle_guard { origin = (-0.5u, 0u, -0.5u); size = (1u, 2.2u * scale_factor, 1u); top_scale = (0.4, 0.4); axis = y; pivot = (0u, 1.1u * scale_factor, 0u); rotation = (180deg, 0deg, 0deg); surface = skin.needle_cap; }
+            cylinder plunger_cap { origin = (0u, 6.5u * scale_factor, 0u); radius = 1.25u * scale_factor; radius_top = 1u * scale_factor; height = 2u * scale_factor; sides = 8; axis = y; surface = skin.plunger; }
+            taper needle_guard { origin = (-0.5u, 0u, -0.5u); size = (1u, 2u * scale_factor, 1u); top_scale = (0.4, 0.4); axis = y; pivot = (0u, 1u * scale_factor, 0u); rotation = (180deg, 0deg, 0deg); surface = skin.needle_cap; }
           }
         }
       }

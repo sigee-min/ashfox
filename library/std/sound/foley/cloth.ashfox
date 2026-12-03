@@ -27,4 +27,16 @@ module cloth {
     highpass = 60hz;
     gain { env = ad; attack = 2ms; peak = 0.78; curve = exp; }
   }
+
+  export seq weapon_swap {
+    start = 4ms;
+    step rustle { voice = fabric_rustle; at = 0ms; duration = 300ms; vary_gain = 92%..108%; }
+    step strap { voice = leather_snap; at = 180ms; duration = 140ms; vary_gain = 92%..108%; }
+  }
+
+  export seq bow_draw {
+    start = 4ms;
+    step draw { voice = fabric_rustle; at = 0ms; duration = 520ms; vary_gain = 92%..108%; }
+    step creak { voice = leather_snap; at = 300ms; duration = 160ms; vary_gain = 92%..108%; }
+  }
 }
