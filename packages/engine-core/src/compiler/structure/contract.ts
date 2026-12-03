@@ -145,7 +145,7 @@ export interface StructureLightingField {
 }
 
 export interface StructureBakedBatch {
-  readonly layer: 'opaque' | 'cutout' | 'emissive' | 'translucent' | 'sun_shaft';
+  readonly layer: 'opaque' | 'cutout' | 'emissive' | 'translucent';
   readonly textureId: string;
   readonly positions: readonly number[];
   readonly normals: readonly number[];

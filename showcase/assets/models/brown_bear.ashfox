@@ -25,7 +25,7 @@ model brown_bear {
     material = double;
     texture atlas {
       density = 2; background = v; background_alpha = 0;
-      palette { v=#000000; c=(#66412a,#946141,#c28961); d=(#3b2417,#523422,#6e4730); t=(#a6815b,#d4ad84,#f5d8b5); n=(#26201f,#3b3230,#544845); k=#211c19; a=#d18432; g=#f5f0e6; }
+      palette { v=#000000; c=(#704830,#a8714c,#d69c70); d=(#3b2417,#523422,#6e4730); t=(#a6815b,#d4ad84,#f5d8b5); n=(#26201f,#3b3230,#544845); k=#211c19; a=#d18432; g=#f5f0e6; }
       stamp en { pixels="bbb....bbb/kwa....awk/kka....akk/kkk....kkk"; b=t; k=k; w=g; a=a; }
       stamp eb { pixels="........../........../........../.kkk..kkk."; k=k; }
       stamp ea { pixels=".bb....bb./kwa....awk/kaa....aak/kkk....kkk"; b=t; k=k; w=g; a=a; }

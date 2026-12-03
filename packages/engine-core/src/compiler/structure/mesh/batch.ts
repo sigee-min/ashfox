@@ -87,7 +87,6 @@ export class BatchStore {
     cutout: new Map(),
     emissive: new Map(),
     translucent: new Map(),
-    sun_shaft: new Map(),
   };
 
   get(layer: BakedBatchLayer, tileId: string): BatchDraft {

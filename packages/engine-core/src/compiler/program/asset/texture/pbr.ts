@@ -342,7 +342,6 @@ const fillRegionHeights = (
       const tone = Math.max(0, Math.min(4, entry.grid.tones[src] ?? 0));
       const lumaDelta = role === 0 ? 0 : (lumaTable[role * 5 + tone] ?? 0.5) - baseLuma;
       const stampGain = entry.grid.fixed[src] !== 0 ? 1.35 : 0.85;
-      const aoDrop = (entry.grid.ao[src] ?? 0) * 0.12;
       const grainOffset = grainHeightOffset(
         region.pointAt(lx, ly),
         entry.seed,
@@ -350,7 +349,7 @@ const fillRegionHeights = (
         lx,
         ly,
       );
-      const h = Math.max(0, Math.min(1, 0.5 + lumaDelta * stampGain - aoDrop + grainOffset));
+      const h = Math.max(0, Math.min(1, 0.5 + lumaDelta * stampGain + grainOffset));
       heights[(oy + gy) * atlasWidth + (ox + gx)] = h;
     }
   }

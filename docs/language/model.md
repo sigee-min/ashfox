@@ -190,8 +190,9 @@ Contracts can declare `box` or `flat` charts. Chart coverage is `opaque`,
 `binary`, or `optional`; material is `opaque`, `cutout`, or `double`. Texture
 recipes declare a background, palette, and charts, with optional `grain`
 (`clustered`, `soft`, or `none`, overridable per chart or face) and `tone`
-(`voxel` or `painterly`). See [model textures](textures.md) for patterns,
-face fills/mirroring, 3D contact AO, and stamps.
+(`voxel` or `painterly`, applied to unlit `emissive` textures only). See
+[model textures](textures.md) for patterns, face fills/mirroring, 3D contact AO,
+and stamps.
 
 ## 4. Rigs and skeletons
 

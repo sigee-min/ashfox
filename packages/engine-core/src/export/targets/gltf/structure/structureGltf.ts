@@ -77,7 +77,9 @@ const collectStructureExtensions = (ctx: GltfBuildCtx) => {
     required.push('KHR_mesh_quantization');
   }
   if (ctx.matReg.usesTextureTransform) used.push('KHR_texture_transform');
-  if (ctx.matReg.usesUnlit) used.push('KHR_materials_unlit');
+  if (ctx.matReg.materials.some((m) => m.extensions?.KHR_materials_unlit !== undefined)) {
+    used.push('KHR_materials_unlit');
+  }
   if (ctx.usesGpuInstancing) used.push('EXT_mesh_gpu_instancing');
   return {
     ...(used.length > 0 ? { extensionsUsed: used } : {}),

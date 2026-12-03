@@ -15,7 +15,6 @@ import type { CompiledInteriorRoom } from './types';
 import { linearTintFromHex } from '../../../textures/colorSpace';
 import { bakeSubVoxelContactAo } from './contactAo';
 import { DIRS6 } from '../gridQuery';
-import { buildSunShaftMeshPrimitives } from './sunShaft';
 import { boxYawCosSin, rotateBoxCorner } from './zoneRect';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
@@ -260,38 +259,6 @@ const emitBoxQuads = (
   }
 };
 
-const emitSunShaftBatch = (
-  batches: BatchStore,
-  room: CompiledInteriorRoom,
-  hw: number,
-  hd: number,
-  maxY: number,
-): void => {
-  const visible = room.sun_shafts.filter((s) => s.corners[0][1] < maxY);
-  if (visible.length === 0) return;
-  const prim = buildSunShaftMeshPrimitives(visible);
-  const batch = batches.get('sun_shaft', 'sun_shaft_beam');
-  const base = batch.positions.length / 3;
-  for (let i = 0; i < prim.positions.length; i += 3) {
-    batch.positions.push3(
-      prim.positions[i]! - hw,
-      Math.min(maxY, prim.positions[i + 1]!),
-      prim.positions[i + 2]! - hd,
-    );
-    batch.normals.push3(prim.normals[i]!, prim.normals[i + 1]!, prim.normals[i + 2]!);
-  }
-  batch.uvs.pushArray(prim.uvs);
-  for (let i = 0; i < prim.colors.length; i += 4) {
-    const a = prim.colors[i + 3]!;
-    batch.colors.push3(
-      clamp01(prim.colors[i]! * a),
-      clamp01(prim.colors[i + 1]! * a),
-      clamp01(prim.colors[i + 2]! * a),
-    );
-  }
-  batch.indices.pushOffset(prim.indices, base);
-};
-
 const BASE_MOUNT_ROT: Readonly<Record<string, number>> = {
   east: 270,
   south: 180,
@@ -323,7 +290,7 @@ const emitRoomMounts = (
   }
 };
 
-/** Emits 1/16 sub-voxel interior geometry with contact-AO COLOR_0, translucent windows, and sun shafts. */
+/** Emits 1/16 sub-voxel interior geometry with contact-AO COLOR_0 and translucent windows. */
 export const emitInteriorBakedMeshes = (
   grid: StructureGrid,
   batches: BatchStore,
@@ -359,7 +326,6 @@ export const emitInteriorBakedMeshes = (
         layer === 'translucent' && box.tile_id === 'glass' ? 'stained_glass' : box.tile_id;
       emitBoxQuads(batches.get(layer, tileId), box, ao, roomCtx);
     }
-    emitSunShaftBatch(batches, room, hw, hd, maxY);
     emitRoomMounts(room, customModels, hw, hd, maxY, extraInstances);
   }
   return extraInstances;

@@ -90,7 +90,7 @@ surface contract는 아틀라스와 형상이 쓸 이름 있는 chart를, 구체
 
 {{source-code:4}}
 
-chart는 `box`·`flat`, coverage는 `opaque`·`binary`·`optional`, material은 `opaque`·`cutout`·`double`입니다. 레시피에는 atlas·background·palette·chart와 정확히 하나의 `grain clustered { seed = ...; }`가 있습니다. `tone voxel`로 예제의 픽셀 명암을 사용하고 면 로컬 stamp로 의도한 무늬를 추가하세요. 정밀 가이드는 정확한 픽셀 무늬·앵커 스탬프를 보여줍니다.
+chart는 `box`·`flat`, coverage는 `opaque`·`binary`·`optional`, material은 `opaque`·`cutout`·`double`입니다. 레시피에는 atlas·background·palette·chart와 정확히 하나의 `grain clustered { seed = ...; }`가 있습니다. `tone voxel`은 조명을 받지 않는 `emissive` 텍스처에만 픽셀 명암을 적용하며, 면 로컬 stamp로 의도한 무늬를 추가하세요. 정밀 가이드는 정확한 픽셀 무늬·앵커 스탬프를 보여줍니다.
 
 ## 4. 리그와 스켈레톤
 

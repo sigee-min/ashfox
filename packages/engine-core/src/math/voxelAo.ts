@@ -3,7 +3,7 @@
  * edge neighbours and the diagonal neighbour of a face corner; the kernel returns an
  * occlusion level (0 = open, 3 = fully occluded) and its linear brightness factor.
  */
-export type VoxelAoLevel = 0 | 1 | 2 | 3;
+type VoxelAoLevel = 0 | 1 | 2 | 3;
 
 /** Linear brightness per occlusion level. */
 export const VOXEL_AO_CURVE: readonly [number, number, number, number] = [1.0, 0.78, 0.58, 0.4];

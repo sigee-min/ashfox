@@ -29,7 +29,7 @@
 | `chart body box { fill = coat; }` | 차트 레시피; `origin` 생략 시 자동 패킹, 선택 `grain = clustered\|soft\|fur\|wood\|cloth\|brushed\|none;` |
 | `material opaque { roughness = 0.72; metallic = 0.15; }` / `chart body box { fill = coat; roughness = 0.25; metallic = 0.92; roughness_variation = 0.08; }` | 선택적 PBR 파라미터: `roughness` (`0..1`, 기본 `0.88`), `metallic` (`0..1`, 기본 `0.0`), `roughness_variation` (`0..0.3`). 균일 표면은 스칼라 glTF 계수만 출력하며 혼합 PBR은 아틀라스당 공용 MetallicRoughness+AO PNG 하나를 합성(추가 드로우 콜 0) |
 | `grain clustered\|soft\|fur\|wood\|cloth\|brushed\|none { seed = 23; }` | 선택적 텍스처 기본 grain (`seed` 선택; 생략 시 `none`) |
-| `tone voxel\|painterly;` | 선택적 셰이딩 모드(`voxel` 방향성 플랫 톤 또는 `painterly` 형태 추종 그라디언트) |
+| `tone voxel\|painterly;` | 조명을 받지 않는 `render_mode = emissive` 텍스처용 선택적 셰이딩 모드(`voxel` 방향성 플랫 톤 또는 `painterly` 형태 추종 그라디언트). 조명을 받는 텍스처는 엔진이 면 법선으로 음영을 처리하므로 무시합니다 |
 | `stamp eye { pixels = "ee/e."; e = shade; }` | 재사용 픽셀 기호 |
 
 형상은 `surface = skin.body;`로 required surface 포트와 chart를 참조합니다. 큐브·평면마다 정확히 하나가 필요합니다. 계약에 차트 크기를 명시한 경우 `(w, h, d)` 박스는 `(2*w + 2*d, h + d)`와 일치해야 하며, 크기와 원점을 생략하면 컴파일러가 정확한 전개도를 추론해 결정적으로 패킹합니다.
@@ -51,7 +51,7 @@ box 차트 면은 `north`, `south`, `east`, `west`, `up`, `down`입니다. `face
 | `pattern edge` | `paint`, 선택 `width`, `mode` (`highlight\|darken`) | 칠해진 차트 영역의 상단/좌측 림 또는 틈새 강조 |
 | `pattern ao` | 선택 `strength` (`ratio` 0–1), `radius` (`unit` 또는 `texel` <= 16) | 인접 형상 기반 3D 접촉 앰비언트 오클루전 |
 
-`blotch`, `gradient`, `border`, `stripe`, `edge` 패턴은 `stamp` 배치 앞에 와야 합니다. `ao`는 `grain` 전 `tone`과 함께 CPU에서 3D 틈새 음영을 누적합니다.
+`blotch`, `gradient`, `border`, `stripe`, `edge` 패턴은 `stamp` 배치 앞에 와야 합니다. `ao`는 CPU에서 3D 틈새 차폐를 누적합니다. 조명을 받는 텍스처는 ORM 맵의 차폐 채널에만 담고, 조명을 받지 않는(`emissive`) 텍스처는 `grain` 전 `tone`과 함께 기본 색에 굽습니다.
 
 레시피 `coverage = …;`는 flat chart에만 속하며 face·box에는 쓸 수 없습니다. 따옴표 없는 이진 숫자가 행 순서로 정확히 `(width * density) * (height * density)`비트여야 합니다. binary 계약에는 이 마스크가 필요하며 opaque에는 0비트가 있을 수 없습니다. 계약의 `opaque|binary|optional` 열거형과 다른 픽셀 마스크입니다.
 

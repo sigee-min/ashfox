@@ -93,7 +93,6 @@ const ROWS: Readonly<Record<string, Row>> = {
   hearth_ember: ['stone', 'none', 'stone'],
   campfire: ['stone', 'none', 'stone'],
   torch: ['stone', 'none', 'stone'],
-  sun_shaft_beam: ['stone', 'none', 'stone'],
   dirt: ['stone', 'none', 'foliage'],
   grass_top: ['stone', 'none', 'foliage'],
   grass_side: ['stone', 'none', 'foliage'],

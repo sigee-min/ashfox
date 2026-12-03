@@ -58,10 +58,9 @@ const computeTextureRatios = (
     : 0;
   const preRestGuard = 1 - 0.85 * ramp(telemetry.globalDeltaRatio, 0.68, 0.94);
   const roleBase = telemetryAvailable ? ramp(telemetry.weightedDistinctRoles, 1.1, 2.8) : 0;
-  const valueBase =
-    0.5 * ramp(raster.lumRange, 0.08, 0.34) +
-    0.3 * ramp(raster.upDownContrast, 0.0, 0.12) +
-    0.2 * ramp(raster.lumP90, 0.25, 0.58);
+  // Lit textures carry no baked top-down light (the engine shades each face from its
+  // normal), so value hierarchy scores authored luminance spread only.
+  const valueBase = 0.7 * ramp(raster.lumRange, 0.08, 0.34) + 0.3 * ramp(raster.lumP90, 0.25, 0.58);
   const crushGuard = 1 - 0.9 * ramp(raster.darkCrushRate, 0.03, 0.2);
   const aoRatio = !telemetryAvailable
     ? 0
@@ -119,12 +118,12 @@ const computeTextureMetrics = (
     ),
     auditSubmetric(
       'texture.valueHierarchy',
-      'Luminance & Top-Down Value Hierarchy',
+      'Luminance Value Hierarchy',
       r.value,
       w.valueHierarchy,
       raster.lumRange,
       0.34,
-      `lumRange=${round2(raster.lumRange)}, upDownContrast=${round2(raster.upDownContrast)}.`,
+      `lumRange=${round2(raster.lumRange)}, lumP90=${round2(raster.lumP90)}.`,
     ),
     auditSubmetric(
       'texture.coherenceAndFocus',

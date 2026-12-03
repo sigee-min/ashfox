@@ -334,13 +334,13 @@ const buildSubmetrics = (
   ),
   auditSubmetric(
     'interior.lighting',
-    'Runtime Light Fixtures & Sun Shafts',
-    0.65 * ramp(m.light_fixture_count + m.sun_shaft_count, 0, 2) +
-      0.35 * ramp(m.sun_shaft_count, 1, 3),
+    'Runtime Light Fixtures & Sunlit Openings',
+    0.65 * ramp(m.light_fixture_count + 2 * m.sunlit_opening_count, 0, 2) +
+      0.35 * ramp(m.sunlit_opening_count, 0.5, 1.5),
     20,
     m.light_fixture_count,
     2,
-    `${m.light_fixture_count} light fixture(s), ${m.sun_shaft_count} sun shaft(s)`,
+    `${m.light_fixture_count} light fixture(s), ${m.sunlit_opening_count} sunlit opening(s)`,
   ),
   auditSubmetric(
     'interior.organic',
@@ -389,7 +389,7 @@ export const evaluateInteriorAudit = (input: InteriorAuditInput): InteriorAuditR
     volume_feature_count: room.volumes.length,
     shell_layer_count: countShellLayers(room),
     light_fixture_count: playableMeta.hooks.filter((h) => h.kind === 'toggle_light').length,
-    sun_shaft_count: sunShafts.length,
+    sunlit_opening_count: new Set(sunShafts.map((s) => s.opening_id)).size,
     organic_calibration_delta: computeOrganicDelta(room),
     clear_path_ratio: clearStats.ratio,
     min_headroom_b: nbt ? Math.min(nbt.clearance.min_headroom_b, irHeadroom) : irHeadroom,

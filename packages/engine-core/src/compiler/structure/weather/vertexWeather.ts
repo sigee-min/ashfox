@@ -186,46 +186,6 @@ const isExteriorSample = (
   return (enclosedMaskFor(grid)[idx]! & 1) === 0;
 };
 
-const isRoofOverhangAt = (
-  grid: StructureGrid,
-  descs: readonly BlockDescriptor[],
-  x: number,
-  y: number,
-  z: number,
-): boolean => {
-  const size = grid.size;
-  const w = size[0];
-  const d = size[2];
-  if (x < 0 || x >= w || y < 0 || y >= size[1] || z < 0 || z >= d) return false;
-  const idx = (y * d + z) * w + x;
-  const v = grid.voxels[idx]!;
-  if (v <= 0 || grid.customTags[idx] !== null) return false;
-  const desc = descs[v]!;
-  if (desc.shape === 'stair') return true;
-  if (desc.shape === 'slab' && y >= 3) return true;
-  return y >= 3 && (desc.top === 'timber_trim' || desc.top === 'deepslate_tiles');
-};
-
-const eaveShadowLevel = (
-  grid: StructureGrid,
-  descs: readonly BlockDescriptor[],
-  x: number,
-  y: number,
-  z: number,
-  sx: number,
-  sy: number,
-  sz: number,
-  dir: CubeFaceDirection,
-): 0 | 1 | 2 => {
-  if (dir === 'up') return 0;
-  const size = grid.size;
-  const ownV = grid.voxels[(y * size[2] + z) * size[0] + x]!;
-  if (ownV > 0 && (descs[ownV]!.shape === 'stair' || descs[ownV]!.shape === 'slab')) return 0;
-  if (isRoofOverhangAt(grid, descs, sx, sy + 1, sz)) return 2;
-  if (isRoofOverhangAt(grid, descs, sx, sy + 2, sz)) return 1;
-  return 0;
-};
-
 const chimneySootLevel = (
   grid: StructureGrid,
   descs: readonly BlockDescriptor[],
@@ -257,6 +217,10 @@ const blendMul = (
   out.b *= 1 + (tb - 1) * t;
 };
 
+/**
+ * Weather albedo tints only: moss near the ground (never on undersides) and chimney soot.
+ * No eave shadow or sky-light hue lives here; overhangs darken through sky visibility.
+ */
 export const sampleVertexWeather = (
   grid: StructureGrid,
   descs: readonly BlockDescriptor[],
@@ -275,13 +239,11 @@ export const sampleVertexWeather = (
   out.b = 1;
   out.bucket = 0;
   if (!isExteriorSample(grid, lighting, sx, sy, sz)) return;
-  const eave = eaveShadowLevel(grid, descs, x, y, z, sx, sy, sz, dir);
   const moss: 0 | 1 | 2 = dir === 'down' || y > 1 ? 0 : y === 0 ? 2 : 1;
   const soot = chimneySootLevel(grid, descs, x, y, z);
-  if (eave > 0) blendMul(out, 0.83, 0.86, 0.94, eave === 2 ? 1 : 0.55);
   if (moss > 0) blendMul(out, 0.89, 0.94, 0.86, moss === 2 ? 1 : 0.5);
   if (soot > 0) blendMul(out, 0.74, 0.73, 0.75, soot === 2 ? 1 : 0.55);
-  out.bucket = (eave << 4) | (moss << 2) | soot;
+  out.bucket = (moss << 2) | soot;
 };
 
 const occluderAt = (

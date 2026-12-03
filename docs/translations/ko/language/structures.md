@@ -1,7 +1,7 @@
 # 구조물(Structure) 문법
 
 구조물은 `.ashfox` 원본으로 매개변수형 건축물, 가구가 배치된 실내, 다중 건물 복합 단지를 정의합니다.
-하나의 `structure` 또는 `compound` 원본으로 Minecraft Java Edition 구조물 템플릿(`.nbt`, `/place template`용), `COLOR_0` 복셀 AO·라이트맵과 커스텀 `.ashfox` 소품 인스턴싱이 베이크된 `1 block = 1.0m` GLB 메시, 그리고 게임 엔진과 `game_assets` 팩에서 소비하는 `.structure.json`(`PlayableStructureMeta`) 런타임 메타데이터를 함께 생성합니다.
+하나의 `structure` 또는 `compound` 원본으로 Minecraft Java Edition 구조물 템플릿(`.nbt`, `/place template`용), 알베도 색조·하늘 가시도·복셀 AO만 `COLOR_0`에 담고(빛은 굽지 않으며 컴파일된 광원 정보로 엔진이 조명) 커스텀 `.ashfox` 소품을 인스턴싱한 `1 block = 1.0m` GLB 메시, 그리고 게임 엔진과 `game_assets` 팩에서 소비하는 `.structure.json`(`PlayableStructureMeta`) 런타임 메타데이터를 함께 생성합니다.
 
 ## 단위와 헤더
 
@@ -42,7 +42,7 @@
 | `facade <targets> { door { … } window { … } arch { … } bay_window { … } arcade { … } }`                                                                  | 문(`porch { … }` 포함), 덧창 창문, `bay_window`, `arcade`, 아치 배치                                                          |
 | `staircase { in_room = r; style = straight\|l_turn\|u_turn\|spiral; at = (x, z); … }`                                                                    | 최소 머리 공간(`>= 2b`)과 상층 바닥 개구부를 갖춘 계단 생성                                                                   |
 | `roof { on = r; style = gable\|hip\|pyramid\|spire\|flat_parapet\|cantilever\|armored_bulkhead; axis = x\|z; … }`                                        | 처마·트림·도머·굴뚝이 포함된 경사 지붕, `spire` 첨탑, 또는 데크형 지붕(`flat_parapet`, `cantilever`, `armored_bulkhead`) 생성 |
-| `interior [room] { dna { … } architecture { … } … }`                                                                                                     | 장르별 5겹 실내 외피, 볼륨 분할, 소품·드레이퍼리·스토리 비네트, 접촉 차폐(AO) 및 볼류메트릭 `sun_shaft` 선언                  |
+| `interior [room] { dna { … } architecture { … } … }`                                                                                                     | 장르별 5겹 실내 외피, 볼륨 분할, 소품·드레이퍼리·스토리 비네트, 접촉 차폐(AO) 및 `sun_shaft` 채광 개구부 힌트                  |
 | `furnish room { place_anchor { … } hang { … } }`                                                                                                         | 모서리·벽·중앙 기준 가구 프리팹 앵커 배치 및 천장 조명 매달기                                                                 |
 | `weathering { ground_moss { … } corner_quoin { … } chimney_soot { … } rust_streak { … } wall_breach { … } shattered_glass { … } vine_overgrowth { … } }` | 시드 기반 바닥 이끼·모서리 굄돌·굴뚝 그을음·금속 녹 얼룩·동선 보존 벽 파손과 잔해·깨진 유리창·외벽 덩굴 풍화 적용             |
 | `anchor id : std.entry\|std.road\|<schema> { room = r; wall = …; … }`                                                                                    | `.structure.json`, `.hooks.json`, glTF `anchor_*` 빈 노드 및 `.nbt` 지그소·블록 엔티티용 앵커 정의                            |
@@ -60,7 +60,7 @@
 - `dna { arch = …; [furn = …;] [mood = …;] [organic = 0..1;] }`: 폐쇄형 건축 스타일 DNA(`rustic`, `japanese`, `modern`, `scifi`, `gothic`, `desert`, `industrial`, `nordic`)와 조명 분위기(`warm_hearth`, `zen_daylight`, `minimal_bright`, `cyber_neon`, `arcane_dusk`, `sunbaked_ochre`)를 지정합니다.
 - `architecture`: 5겹 실내 쉘(`floor_pattern`, `baseboard`, `wainscot`, `molding`, `ceiling`)을 제어하며 `open_truss`, `slatted`, `coffered`, `vault`, `led_strip`, `neon_channel`을 지원합니다.
 - 볼륨·배치·스토리: `platform`/`sunken`, `mezzanine`, `open_truss`, `alcove`, `partition`, `wall_line`, `centerpiece`, `corner` 안에 가구(`dining_set`, `l_counter`, `low_table`, `cushion`, `sofa`, `shelving`, `terminal`, `console_terminal`, `holo_screen`, `barrel_rack`, `cabinet`), 드레이퍼리(`curtains`, `noren`, `banner`, `chains`, `cables`, `pipes`), 탁상 스토리(`tavern_meal`, `tea_ceremony`, `scholar_study`, `modern_workspace`, `scifi_diagnostics`, `hearth_prep`, `alchemy_brew`)를 조합합니다.
-- 조명·선샤프트·스테인드글라스: Ashfox는 정점 색에 빛을 굽지 않습니다. 실내 `COLOR_0`에는 알베도 색조와 시점과 무관한 접촉 차폐(AO)만 담기며, `lighting { contact_ao_strength = 0..1; }`로 분위기 기본값을 덮어쓸 수 있습니다(`kind`, `along`, `color`도 허용). 조명 기구는 런타임 광원 정보로 내보내져 대상 엔진의 조명·그림자·전역 조명이 음영을 처리합니다. `facade`의 `window`/`bay_window`에 `stained_glass_color = "#hex"`를 주면 양면 반투명 유리와 가산 블렌드 `sun_shaft` 광선 쿼드가 생성됩니다. BFS 솔버는 `.nbt` (`data_version = 3955`) 머리 공간(`>= 2b`), 부유 블록 0개, 개구부 막힘 없음을 검증합니다.
+- 조명·선샤프트·스테인드글라스: Ashfox는 정점 색에 빛을 굽지 않습니다. 실내 `COLOR_0`에는 알베도 색조와 시점과 무관한 접촉 차폐(AO)만 담기며, `lighting { contact_ao_strength = 0..1; }`로 분위기 기본값을 덮어쓸 수 있습니다(`kind`, `along`, `color`도 허용). 조명 기구는 런타임 광원 정보로 내보내져 대상 엔진의 조명·그림자·전역 조명이 음영을 처리합니다. `facade`의 `window`/`bay_window`에 `stained_glass_color = "#hex"`를 주면 양면 반투명 유리가 생성됩니다. `sun_shaft`는 지정한 해 방향을 향한 개구부만 표시하며(실내 조명 감사에 사용), GLB에는 광선 쿼드나 빛 색을 굽지 않으므로 햇빛은 엔진 자체의 태양이 처리합니다. BFS 솔버는 `.nbt` (`data_version = 3955`) 머리 공간(`>= 2b`), 부유 블록 0개, 개구부 막힘 없음을 검증합니다.
 
 ## 완전한 표준 예제
 

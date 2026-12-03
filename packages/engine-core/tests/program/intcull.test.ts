@@ -97,7 +97,7 @@ const makeRoomGrid = (
             volume_feature_count: 0,
             shell_layer_count: 5,
             light_fixture_count: 0,
-            sun_shaft_count: 0,
+            sunlit_opening_count: 0,
             organic_calibration_delta: 0,
             clear_path_ratio: 1,
             min_headroom_b: 4,
@@ -394,11 +394,11 @@ const testShowcaseInteriorReductionBand = (): void => {
     tavern.structure.grid.size[1],
   );
   const culledTris = countBatchTris(batches);
-  // Baseline unculled tavern interior triangles = 19,840.
-  const reductionPct = ((19840 - culledTris) / 19840) * 100;
+  // Baseline unculled tavern interior triangles = 19,808 (no baked sun-shaft quads).
+  const reductionPct = ((19808 - culledTris) / 19808) * 100;
   assert.ok(
     reductionPct >= 15 && reductionPct <= 25,
-    `Expected tavern interior reduction in [15%, 25%], got ${reductionPct.toFixed(2)}% (${19840} -> ${culledTris})`,
+    `Expected tavern interior reduction in [15%, 25%], got ${reductionPct.toFixed(2)}% (${19808} -> ${culledTris})`,
   );
 
   // Also check inline multi-room structure with doorway/window does not over-cull.

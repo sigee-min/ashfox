@@ -125,7 +125,7 @@ const run = async (): Promise<void> => {
   );
   assert.ok(compiled.nbt_lowering.clearance.min_headroom_b >= 2);
   assert.ok(compiled.window_panes.some((p) => p.color === '#e8a84a' && p.double_sided));
-  assert.ok(compiled.sun_shafts.length > 0, 'Expected sun_shaft quads from sunlit south window');
+  assert.ok(compiled.sun_shafts.length > 0, 'Expected sunlit-opening hints for the south window');
 
   assert.equal(compiled.contact_ao_strength, 0.5);
   assert.throws(
@@ -172,7 +172,7 @@ const run = async (): Promise<void> => {
 
   const layers = new Set(product.bakedMesh.batches.map((b) => b.layer));
   assert.ok(layers.has('translucent'), 'Expected translucent stained-glass batch');
-  assert.ok(layers.has('sun_shaft'), 'Expected sun_shaft additive batch');
+  assert.ok(!layers.has('sun_shaft' as never), 'sun shafts are never baked into the mesh');
 
   const bundle = await exportStructureGltfResolved(product, 'test_hall', 'test-key');
   const glbFile = bundle.files.find((f) => f.path === 'test_hall.glb');
@@ -200,13 +200,8 @@ const run = async (): Promise<void> => {
     'Expected spatial audio hook in glTF extras.ashfox.hooks',
   );
   assert.ok(
-    gltf.materials?.some(
-      (m) =>
-        m.alphaMode === 'BLEND' &&
-        m.extensions?.KHR_materials_unlit &&
-        m.extras?.ashfoxBlendMode === 'additive',
-    ),
-    'Expected additive unlit BLEND material for sun_shaft',
+    !gltf.materials?.some((m) => m.extras?.ashfoxBlendMode === 'additive'),
+    'Expected no additive god-ray material: daylight is the engine sun',
   );
   assert.ok(
     gltf.materials?.some(

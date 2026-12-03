@@ -60,7 +60,7 @@ export const toLinear = (c: SrgbRgb): LinearRgb =>
 const BYTE_TO_LINEAR = Float64Array.from({ length: 256 }, (_, i) => srgbChannelToLinear(i / 255));
 
 /** Averages sRGB texel bytes in linear light (decode first, then average). */
-export interface SrgbTexelAverage {
+interface SrgbTexelAverage {
   add(r: number, g: number, b: number): void;
   result(fallback: LinearRgb): LinearRgb;
 }

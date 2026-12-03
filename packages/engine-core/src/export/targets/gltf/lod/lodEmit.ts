@@ -54,9 +54,7 @@ const resolveLod1Texture = (
 const buildStructLod1 = (product: StructureProduct, st: LodEmitState): QMesh | undefined => {
   const lod1 = product.lodLevels?.lod1;
   const rawActive =
-    lod1?.batches.filter(
-      (b) => b.layer !== 'sun_shaft' && b.indices.length > 0 && b.positions.length > 0,
-    ) ?? [];
+    lod1?.batches.filter((b) => b.indices.length > 0 && b.positions.length > 0) ?? [];
   if (!lod1 || (rawActive.length === 0 && st.bakedLod1Prims.length === 0)) return undefined;
   const collapsed = collapseStructureBatches(
     rawActive,

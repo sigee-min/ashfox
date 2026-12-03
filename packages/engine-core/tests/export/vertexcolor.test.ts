@@ -137,7 +137,8 @@ assert.deepEqual(shadeOut, [0.5, 0.25, 0.125]);
 
 // 8. Gate: lit structure COLOR_0 carries no direction-dependent factor. A lone block under an
 // open sky has the same occlusion on all six faces, so every face must carry the same color;
-// a per-direction shade, sun term or block/torch light would split them.
+// a per-direction shade, sun term or block/torch light would split them. Overhangs, LODs,
+// world terrain and lit textures are gated in colorgate.test.ts.
 assert.ok(
   DIRS6.every((dir) => !('shade' in FACE_BASIS[dir])),
   'FACE_BASIS must not carry a shade',
@@ -187,9 +188,16 @@ for (const lighting of [openSky, built.lighting]) {
   for (const face of faces) {
     for (const c of face) assert.ok(c >= 0 && c <= 1, 'COLOR_0 stays in linear range');
   }
-  if (lighting === openSky) {
-    for (const [i, face] of faces.entries()) {
+  for (const [i, face] of faces.entries()) {
+    for (let c = 0; c < face.length; c += 3) {
+      assert.ok(face[c] === face[c + 1] && face[c] === face[c + 2], `${DIRS6[i]} is grey`);
+    }
+    // The computed sky field occludes the cell under the block (view-independent sky
+    // visibility), so only the down face may be darker; every other face must match.
+    if (lighting === openSky || DIRS6[i] !== 'down') {
       assert.deepEqual(face, faces[0], `${DIRS6[i]} face must match: no directional shade`);
+    } else {
+      assert.ok(face[0]! <= faces[0]![0]!, 'down face is occluded, never brightened');
     }
   }
 }

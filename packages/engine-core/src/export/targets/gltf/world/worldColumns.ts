@@ -146,6 +146,16 @@ export const sampleVoxelColumnWater = (
 
 const CELL_TINT_SCRATCH = new Float64Array(3);
 
+/** Occlusion floor for terrain cells the sky barely reaches (deep valleys, gorges). */
+const TERRAIN_OCCLUSION_FLOOR = 0.68;
+
+/**
+ * Grey, view-independent sky occlusion in [TERRAIN_OCCLUSION_FLOOR, 1]. It only darkens and
+ * carries no hue: sun, sky colour and valley/ridge light are the engine's job.
+ */
+export const terrainSkyOcclusion = (skyVis: number): number =>
+  TERRAIN_OCCLUSION_FLOOR + (1 - TERRAIN_OCCLUSION_FLOOR) * Math.max(0, Math.min(1, skyVis));
+
 const writeSingleColumnScratch = (
   hf: WorldProduct['heightfield'],
   scratch: ChunkColumnScratch,
@@ -165,20 +175,11 @@ const writeSingleColumnScratch = (
     wz,
     CELL_TINT_SCRATCH,
   );
-  const skyVis = hf.skylight[idx]!;
+  const occ = terrainSkyOcclusion(hf.skylight[idx]!);
   const moistTint = isRoad ? 1 : 0.92 + hf.moisture[idx]! * 0.1;
-  const valleyW = Math.max(0, 1 - Math.min(1, Math.max(0, (skyVis - 0.35) / 0.5)));
-  const ridgeW = Math.max(0, Math.min(1, (skyVis - 0.72) / 0.28));
-  const skyLight = 0.68 + skyVis * 0.36;
-  const r = Math.min(
-    1,
-    CELL_TINT_SCRATCH[0]! * moistTint * skyLight * (1 - valleyW * 0.14 + ridgeW * 0.05),
-  );
-  const g = Math.min(
-    1,
-    CELL_TINT_SCRATCH[1]! * moistTint * skyLight * (1 - valleyW * 0.07 + ridgeW * 0.02),
-  );
-  const b = Math.min(1, CELL_TINT_SCRATCH[2]! * skyLight * (1 + valleyW * 0.06 - ridgeW * 0.03));
+  const r = Math.min(1, CELL_TINT_SCRATCH[0]! * moistTint * occ);
+  const g = Math.min(1, CELL_TINT_SCRATCH[1]! * moistTint * occ);
+  const b = Math.min(1, CELL_TINT_SCRATCH[2]! * occ);
   const qr = Math.round(r * 16);
   const qg = Math.round(g * 16);
   const qb = Math.round(b * 16);

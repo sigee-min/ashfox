@@ -15,7 +15,6 @@ import {
 } from '../../src/compiler/structure/interior/contactAo';
 import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/metaHooks';
 import {
-  buildSunShaftMeshPrimitives,
   defaultSunShaftConfig,
   generateInteriorSunShafts,
   generateTranslucentWindowPanes,
@@ -197,10 +196,9 @@ const testSunShaftsPanesAndPlayableHooks = (): void => {
     shafts[0]!.alpha_top > shafts[0]!.alpha_bottom &&
       Math.abs(shafts[0]!.floor_patch_center[1] - 1.02) < 0.01,
   );
-  const mesh = buildSunShaftMeshPrimitives(shafts);
-  assert.deepEqual(
-    [mesh.doubleSided, mesh.alphaMode, mesh.positions.length, mesh.colors.length],
-    [true, 'BLEND', 24, 32],
+  assert.ok(
+    shafts.every((s) => !('color' in s)),
+    'sunlit-opening hints carry no baked light colour',
   );
   const panes = generateTranslucentWindowPanes(room);
   assert.equal(panes.length, 2);

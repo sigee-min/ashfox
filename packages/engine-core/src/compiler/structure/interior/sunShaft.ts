@@ -1,7 +1,6 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
-import { linearTintFromHex, srgb, toLinear } from '../../../textures/colorSpace';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorOpeningSpan,
@@ -12,14 +11,14 @@ import {
   type SubVoxelBoxIR,
 } from './contract';
 
-type ShaftTuple = readonly [Vec3, number, number, string];
+type ShaftTuple = readonly [Vec3, number, number];
 const SHAFT_MOODS: Readonly<Record<StyleDnaMood, ShaftTuple>> = {
-  warm_hearth: [[0.35, -0.72, 0.6], 0.42, 5.5, '#ffd89b'],
-  zen_daylight: [[0.3, -0.75, 0.58], 0.48, 6.0, '#fff4d6'],
-  minimal_bright: [[0.32, -0.76, 0.56], 0.38, 5.5, '#ffffff'],
-  cyber_neon: [[0.4, -0.68, 0.61], 0.28, 4.5, '#7ae8ff'],
-  arcane_dusk: [[0.38, -0.65, 0.65], 0.35, 5.0, '#b59cff'],
-  sunbaked_ochre: [[0.25, -0.78, 0.57], 0.55, 6.0, '#ffe094'],
+  warm_hearth: [[0.35, -0.72, 0.6], 0.42, 5.5],
+  zen_daylight: [[0.3, -0.75, 0.58], 0.48, 6.0],
+  minimal_bright: [[0.32, -0.76, 0.56], 0.38, 5.5],
+  cyber_neon: [[0.4, -0.68, 0.61], 0.28, 4.5],
+  arcane_dusk: [[0.38, -0.65, 0.65], 0.35, 5.0],
+  sunbaked_ochre: [[0.25, -0.78, 0.57], 0.55, 6.0],
 };
 
 const INWARD_VEC: Readonly<Record<CardinalFacing, Vec3>> = {
@@ -42,16 +41,6 @@ interface TranslucentWindowPane {
   readonly alpha: number;
   readonly color: string;
   readonly box: SubVoxelBoxIR;
-}
-
-interface SunShaftMeshBatch {
-  readonly positions: readonly number[];
-  readonly normals: readonly number[];
-  readonly uvs: readonly number[];
-  readonly colors: readonly number[];
-  readonly indices: readonly number[];
-  readonly doubleSided: true;
-  readonly alphaMode: 'BLEND';
 }
 
 const normalize = (v: Vec3): Vec3 => {
@@ -125,14 +114,17 @@ const buildShaftSliceQuad = (
       addScaled(endCenter, axis, spread),
       addScaled(endCenter, axis, -spread),
     ],
-    color: op.stained_glass_color ?? SHAFT_MOODS[cfg.mood][3],
     alpha_top: clamp01(cfg.intensity * (sliceIdx === 0 ? 0.55 : 0.38)),
     alpha_bottom: 0.02,
     floor_patch_center: [endCenter[0], floorY, endCenter[2]],
   };
 };
 
-/** Generates volumetric translucent sun_shaft god-ray quads aligned to sunlit openings + sun angle. */
+/**
+ * Sunlit-opening hints: one volume per sunlit opening slice, aimed along the authored sun
+ * direction. They are descriptors only and never reach the baked mesh or `COLOR_0`; the
+ * engine renders daylight from its own sun through the compiled openings.
+ */
 export const generateInteriorSunShafts = (
   room: InteriorRoomInput,
   config?: Partial<InteriorSunShaftConfig>,
@@ -154,38 +146,6 @@ export const generateInteriorSunShafts = (
     );
   }
   return quads;
-};
-
-/** Warm daylight shaft tint used when a quad declares no color (authored sRGB). */
-const SHAFT_DEFAULT_COLOR = toLinear(srgb(1, 0.94, 0.78));
-
-/** Builds double-sided additive/translucent mesh buffers for sun_shaft god-ray quads. */
-export const buildSunShaftMeshPrimitives = (
-  shafts: readonly InteriorSunShaftQuad[],
-): SunShaftMeshBatch => {
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const uvs: number[] = [];
-  const colors: number[] = [];
-  const indices: number[] = [];
-  const uvCoords = [0, 0, 1, 0, 1, 1, 0, 1];
-  for (const q of shafts) {
-    const base = positions.length / 3;
-    const rgb = linearTintFromHex(q.color) ?? SHAFT_DEFAULT_COLOR;
-    const [p0, p1, , p3] = q.corners;
-    const [e1x, e1y, e1z] = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
-    const [e2x, e2y, e2z] = [p3[0] - p0[0], p3[1] - p0[1], p3[2] - p0[2]];
-    const n = normalize([e1y * e2z - e1z * e2y, e1z * e2x - e1x * e2z, e1x * e2y - e1y * e2x]);
-    for (let i = 0; i < 4; i += 1) {
-      const c = q.corners[i]!;
-      positions.push(c[0], c[1], c[2]);
-      normals.push(n[0], n[1], n[2]);
-      uvs.push(uvCoords[i * 2]!, uvCoords[i * 2 + 1]!);
-      colors.push(rgb[0], rgb[1], rgb[2], i < 2 ? q.alpha_top : q.alpha_bottom);
-    }
-    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-  }
-  return { positions, normals, uvs, colors, indices, doubleSided: true, alphaMode: 'BLEND' };
 };
 
 const buildPaneForOpening = (roomId: string, op: InteriorOpeningSpan): TranslucentWindowPane => {

@@ -297,7 +297,6 @@ export interface InteriorSunShaftQuad {
   readonly id: string;
   readonly opening_id: string;
   readonly corners: readonly [Vec3, Vec3, Vec3, Vec3];
-  readonly color: string;
   readonly alpha_top: number;
   readonly alpha_bottom: number;
   readonly floor_patch_center: Vec3;
@@ -362,7 +361,7 @@ export interface InteriorAuditMetrics {
   readonly volume_feature_count: number;
   readonly shell_layer_count: number;
   readonly light_fixture_count: number;
-  readonly sun_shaft_count: number;
+  readonly sunlit_opening_count: number;
   readonly organic_calibration_delta: number;
   readonly clear_path_ratio: number;
   readonly min_headroom_b: number;

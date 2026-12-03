@@ -25,7 +25,7 @@ export interface PropGeometry {
 type Rgb = SrgbRgb;
 
 /** Voxel edge length in metres and the authored sRGB color of each `x,y,z` cell. */
-export interface VoxelGrid {
+interface VoxelGrid {
   readonly size: number;
   readonly cells: Map<string, Rgb>;
 }
