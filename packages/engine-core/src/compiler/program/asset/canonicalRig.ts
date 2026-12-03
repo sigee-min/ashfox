@@ -297,6 +297,11 @@ const lowerChannel = (
     );
     if (lowered !== null) keys.push(lowered);
   }
+  if (new Set(keys.map((key) => key.interpolation)).size > 1) {
+    throw new Error(
+      `Static motion channel "${meta.channelId}" mixes interpolation (bake owns it).`,
+    );
+  }
   return freeze({
     id: meta.channelId,
     targetNodeId: meta.target,
@@ -419,6 +424,7 @@ const lowerMotion = (
       semanticToId,
       seenIds,
       diagnostics,
+      (c) => lowerChannel(c, symbol.key, timing, location.path, semanticToId, seenIds, diagnostics),
     );
     return diagnostics.length !== initialDiagnostics ? null : baked;
   }

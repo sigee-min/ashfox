@@ -71,8 +71,8 @@ const delayed: TransformChannel = {
 };
 assert.deepEqual(
   sampleNumericTransformChannel(delayed, 0.5),
-  [5, 0, 0],
-  'a delayed numeric key must interpolate from the rest pose like glTF',
+  [10, 0, 0],
+  'every target holds the first key before its time (#R2-7)',
 );
 
 const unsupported: TransformChannel = {
