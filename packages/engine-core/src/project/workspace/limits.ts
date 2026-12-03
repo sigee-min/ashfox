@@ -57,7 +57,7 @@ export const withWorkspaceLimits = (
   return Object.freeze(candidate);
 };
 
-export type WorkspaceLimitsResolution =
+type WorkspaceLimitsResolution =
   | { readonly ok: true; readonly limits: WorkspaceLimits }
   | { readonly ok: false; readonly message: string };
 

@@ -15,7 +15,7 @@ import type {
   TypedGeometrySurfaceBind,
 } from './contract';
 
-export interface GeometryCompileContext {
+interface GeometryCompileContext {
   readonly path: string;
   readonly environment: AssetExpressionTypeEnvironment;
   readonly issue: HirIssue;

@@ -7,14 +7,14 @@ import {
 } from '../model';
 import type { CompiledModel } from '../model/compiled';
 
-export interface CreateProjectDocumentInput {
+interface CreateProjectDocumentInput {
   id: string;
   name: string;
   revision: Revision;
   createdAt: string;
 }
 
-export interface CompiledModelDocumentOptions {
+interface CompiledModelDocumentOptions {
   readonly id?: string;
   readonly name?: string;
   readonly revision?: Revision;

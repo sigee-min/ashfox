@@ -22,7 +22,7 @@ export type AshfoxUnit =
   | 'cent'
   | 'ratio';
 
-export interface AshfoxDiagnostic extends SourceDiagnostic {
+interface AshfoxDiagnostic extends SourceDiagnostic {
   readonly path: string;
 }
 
@@ -75,7 +75,7 @@ export interface AshfoxUnaryExpr {
   readonly span: SourceSpan;
 }
 
-export interface AshfoxBinaryExpr {
+interface AshfoxBinaryExpr {
   readonly kind: 'binary';
   readonly operator: ProgramBinaryOperator;
   readonly left: AshfoxExpr;

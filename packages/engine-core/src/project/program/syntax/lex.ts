@@ -2,7 +2,7 @@ import { sourceLengthDiagnostic } from '../../source/lexer';
 import { docsHint, formatDidYouMean, suggestUnit } from '../../source/suggest';
 import type { SourceDiagnostic, SourcePosition, SourceSpan } from '../../source/contract';
 
-export type ProgramTokenKind = 'identifier' | 'number' | 'string' | 'color' | 'symbol' | 'eof';
+type ProgramTokenKind = 'identifier' | 'number' | 'string' | 'color' | 'symbol' | 'eof';
 
 export interface ProgramToken {
   readonly kind: ProgramTokenKind;

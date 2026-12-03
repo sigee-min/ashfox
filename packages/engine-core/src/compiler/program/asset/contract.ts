@@ -37,10 +37,10 @@ export interface AssetSymbolId {
   readonly key: string;
 }
 
-export type AssetTypedNumberValue<T extends AssetValueType> = AssetNumberValue & {
+type AssetTypedNumberValue<T extends AssetValueType> = AssetNumberValue & {
   readonly type: T;
 };
-export type AssetTypedVectorValue<T extends AssetValueType> = AssetVectorValue & {
+type AssetTypedVectorValue<T extends AssetValueType> = AssetVectorValue & {
   readonly type: T;
 };
 export type AssetUnitVectorValue = AssetTypedVectorValue<'vec3<unit>'>;
@@ -52,7 +52,7 @@ export type AssetTexelValue = AssetTypedNumberValue<'texel'>;
 /** HIR frame is the exact affine frame shared with frame composition. */
 export type TypedFrame = AssetExactFrame;
 
-export interface TypedJoint {
+interface TypedJoint {
   readonly id: string;
   readonly parent: string | null;
   readonly role: string | null;
@@ -120,7 +120,7 @@ export interface TypedSkeleton {
   readonly span: SourceSpan;
 }
 
-export interface TypedAtlasSize {
+interface TypedAtlasSize {
   readonly width: AssetTexelValue;
   readonly height: AssetTexelValue;
   readonly span: SourceSpan;
@@ -204,14 +204,14 @@ export interface TypedGeometryMirrorBind {
   readonly span: SourceSpan;
 }
 
-export interface TypedGeometryOptionBind {
+interface TypedGeometryOptionBind {
   readonly kind: 'typed-geometry-option';
   readonly name: 'axis' | 'slope' | 'placement';
   readonly value: string;
   readonly span: SourceSpan;
 }
 
-export interface TypedGeometryExprVariantBind {
+interface TypedGeometryExprVariantBind {
   readonly kind: 'typed-geometry-expr-variant';
   readonly variant: string;
   readonly surfacePort: string;

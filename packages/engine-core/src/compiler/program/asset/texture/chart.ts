@@ -26,7 +26,7 @@ export interface PreparedChart {
   readonly pbr: ChartPbrSettings;
 }
 
-export interface PreparedChartLayout {
+interface PreparedChartLayout {
   readonly atlas: readonly [number, number];
   readonly charts: readonly PreparedChart[];
 }

@@ -14,7 +14,7 @@ import { stageWorkspaceChangeSet } from '../../../project/workspace/change';
 import { withWorkspaceLimits } from '../../../project/workspace/limits';
 import { compileWorkspaceCandidate } from './workspaceCompile';
 
-export type ApplyWorkspaceChangeSetResult =
+type ApplyWorkspaceChangeSetResult =
   | Readonly<{
       readonly ok: true;
       readonly workspace: AuthoredAssetWorkspace;

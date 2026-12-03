@@ -191,14 +191,14 @@ export interface InstantiatedMotionLayer {
   readonly span: SourceSpan;
 }
 
-export interface InstantiatedMotionExpressionEntry {
+interface InstantiatedMotionExpressionEntry {
   readonly startTime: AssetNumberValue;
   readonly endTime: AssetNumberValue | null;
   readonly variant: string;
   readonly span: SourceSpan;
 }
 
-export interface InstantiatedMotionExpression {
+interface InstantiatedMotionExpression {
   readonly slot: string;
   readonly entries: readonly InstantiatedMotionExpressionEntry[];
   readonly span: SourceSpan;
@@ -233,7 +233,7 @@ export interface AssetBudgetLedger {
   readonly used: Readonly<Record<AssetBudgetDimension, number>>;
 }
 
-export interface InstantiatedRigSocket {
+interface InstantiatedRigSocket {
   readonly id: string;
   readonly contract: string;
   readonly joint: string;

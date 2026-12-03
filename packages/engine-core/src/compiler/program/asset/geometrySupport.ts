@@ -215,10 +215,10 @@ export const canonical = (
   return result.value === 0 ? 0 : result.value;
 };
 
-export const vector3 = (values: readonly [number, number, number]): Vec3 =>
+const vector3 = (values: readonly [number, number, number]): Vec3 =>
   freeze([values[0], values[1], values[2]]);
-export const vector2 = (values: readonly [number, number]): Vec2 => freeze([values[0], values[1]]);
-export const zero = (): Vec3 => vector3([0, 0, 0]);
+const vector2 = (values: readonly [number, number]): Vec2 => freeze([values[0], values[1]]);
+const zero = (): Vec3 => vector3([0, 0, 0]);
 
 export const exactToVector3 = (
   entries: readonly AssetExactNumber[],

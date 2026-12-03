@@ -29,7 +29,7 @@ export const HOOK_PASS_KINDS: ReadonlySet<string> = new Set([
 export const isHookPassBare = (stmt: AshfoxStatement): boolean =>
   stmt.kind === 'bare' && stmt.stmtKind === 'mc_block';
 
-export interface SyntaxIssueDetail {
+interface SyntaxIssueDetail {
   readonly code: string;
   readonly file: string;
   readonly pointer: string;
@@ -38,7 +38,7 @@ export interface SyntaxIssueDetail {
   readonly hint: string;
 }
 
-export type FailBlockSyntax = (
+type FailBlockSyntax = (
   file: string,
   span: SourceSpan,
   expected: string,
@@ -47,7 +47,7 @@ export type FailBlockSyntax = (
 ) => never;
 
 /** Builds a standardized domain diagnostic detail with fuzzy suggestion and docs hint. */
-export const buildSyntaxDetail = (
+const buildSyntaxDetail = (
   code: string,
   domain: string,
   file: string,
@@ -107,7 +107,7 @@ export const parseAshfoxTop = <K extends AshfoxTopKind>(
 export const ashfoxNumberRatio = (expr: AshfoxNumberExpr): number =>
   Number(expr.numerator) / Number(expr.denominator);
 
-export type UnitDecodeResult =
+type UnitDecodeResult =
   { readonly ok: true; readonly value: number } | { readonly ok: false; readonly rawUnit: string };
 
 /** Decodes an exact rational number literal under a domain's allowed unit set. */
@@ -128,7 +128,7 @@ export const decodeUnitNumber = (
   return { ok: true, value: raw };
 };
 
-export type SignedNumberDecodeResult =
+type SignedNumberDecodeResult =
   | { readonly ok: true; readonly value: number }
   | {
       readonly ok: false;

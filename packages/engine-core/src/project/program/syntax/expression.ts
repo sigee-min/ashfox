@@ -16,7 +16,7 @@ import type {
 import { parseBinaryExpr } from './exprCore';
 import type { ProgramToken } from './lex';
 
-export interface ProgramExpressionReader {
+interface ProgramExpressionReader {
   /** Asset modules additionally allow nominal design references. */
   readonly qualifiedNames?: boolean;
   readonly current: () => ProgramToken;

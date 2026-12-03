@@ -11,7 +11,7 @@ import { isSnakeCase, join, type AssetReader, type Token } from './parserSupport
 import { docsHint, formatDidYouMean } from '../../source/suggest';
 import { toSnakeCaseTrap } from '@ashfox/internal-contracts';
 
-export interface AssetValueTypeReader {
+interface AssetValueTypeReader {
   readonly id: (message?: string) => Token;
   readonly match: (token: string) => boolean;
   readonly expect: (token: string, message: string) => Token;
@@ -55,7 +55,7 @@ export const parseAssetValueType = (reader: AssetValueTypeReader): AssetValueTyp
   return (allowed.includes(normalized) ? normalized : 'unit') as AssetValueType;
 };
 
-export interface AssetDesignReader {
+interface AssetDesignReader {
   readonly take: () => Token;
   readonly id: (message: string) => Token;
   readonly count: () => void;
@@ -69,7 +69,7 @@ export interface AssetDesignReader {
   readonly fail: (code: string, message: string, token?: Token, hint?: string) => void;
 }
 
-export const parseAssetDesign = (reader: AssetDesignReader, exported: boolean): AssetDesignDecl => {
+const parseAssetDesign = (reader: AssetDesignReader, exported: boolean): AssetDesignDecl => {
   const start = reader.take();
   const id = reader.id('Expected a design name.');
   const fields: AssetDesignField[] = [];

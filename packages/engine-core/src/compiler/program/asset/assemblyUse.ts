@@ -30,7 +30,7 @@ export type AssemblyInstance = Readonly<{
   readonly component: TypedComponent;
 }>;
 
-export interface UseBuildContext<S extends { readonly path: string }> {
+interface UseBuildContext<S extends { readonly path: string }> {
   readonly issue: HirIssue;
   readonly resolve: (
     state: S,

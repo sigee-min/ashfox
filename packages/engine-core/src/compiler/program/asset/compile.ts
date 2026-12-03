@@ -32,7 +32,7 @@ import { finalizeCompiledModel } from './sceneIndex';
 import type { AssetAuthoringTelemetry, TextureAuthoringTelemetry } from '../../../model/telemetry';
 import { lowerAssetTextures } from './textureBinding';
 
-export type CompileAssetWorkspaceEntryResult =
+type CompileAssetWorkspaceEntryResult =
   | Readonly<{
       readonly ok: true;
       readonly model: CompiledModel;
@@ -192,7 +192,7 @@ export const compileResolvedAssetWorkspaceEntryDetailed = (
 };
 
 /** Internal lowering of a closure from the current validated compilation snapshot. */
-export const compileResolvedAssetWorkspaceEntry = (
+const compileResolvedAssetWorkspaceEntry = (
   workspaceHash: Sha256Digest,
   resolved: WorkspaceEntryCompilation,
 ): CompileAssetWorkspaceEntryResult => {

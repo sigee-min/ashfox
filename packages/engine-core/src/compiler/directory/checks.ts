@@ -6,8 +6,7 @@ import type { WorkspaceEntrySelector } from '../../project/workspace';
 
 export type DirectoryEntry = { readonly entry: WorkspaceEntrySelector; readonly path: string };
 
-export const joinPath = (root: string, path: string): string =>
-  [root, path].filter(Boolean).join('/');
+const joinPath = (root: string, path: string): string => [root, path].filter(Boolean).join('/');
 
 export const entryKey = (entry: {
   readonly packageName: string;

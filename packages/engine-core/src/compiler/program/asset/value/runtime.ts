@@ -118,7 +118,7 @@ export const exactValueError = (value: AssetExactNumber): AssetValueDiagnosticCo
   return value.unit === 'plain' && value.denominator !== 1n ? 'asset.value.invalid-type' : null;
 };
 
-export type AssetEnvironmentLookup = Readonly<{
+type AssetEnvironmentLookup = Readonly<{
   readonly status: 'missing' | 'invalid' | 'bound';
   readonly value: AssetValue | null;
 }>;

@@ -35,7 +35,7 @@ import type {
   InstantiatedMotionKey,
 } from './ir';
 
-export type CanonicalRigLoweringResult =
+type CanonicalRigLoweringResult =
   | Readonly<{
       readonly ok: true;
       readonly bones: readonly BoneNode[];

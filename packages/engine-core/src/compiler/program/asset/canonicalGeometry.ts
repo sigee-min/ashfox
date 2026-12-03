@@ -21,7 +21,7 @@ import {
   type SurfaceBindings,
 } from './geometrySupport';
 
-export interface CanonicalGeometryProduct {
+interface CanonicalGeometryProduct {
   readonly nodes: readonly SceneNode[];
 }
 

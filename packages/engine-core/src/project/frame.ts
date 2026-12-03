@@ -1,5 +1,5 @@
 import type { ProjectForwardDirection, Vec3 } from '../model';
-export const PROJECT_SIGNED_VIEWS = Object.freeze([
+const PROJECT_SIGNED_VIEWS = Object.freeze([
   'front',
   'rear',
   'left',
@@ -10,7 +10,7 @@ export const PROJECT_SIGNED_VIEWS = Object.freeze([
 export type ProjectSignedView = (typeof PROJECT_SIGNED_VIEWS)[number];
 export type ProjectAxisVector = Vec3;
 
-export interface ProjectViewFrame {
+interface ProjectViewFrame {
   /** Screen-right axis; always exactly cross × depth. */
   readonly inline: ProjectAxisVector;
   readonly cross: ProjectAxisVector;
@@ -57,7 +57,7 @@ const frozenVector = (value: Vec3): ProjectAxisVector => Object.freeze(value);
 const negateVector = (value: ProjectAxisVector): ProjectAxisVector =>
   frozenVector([-value[0], -value[1], -value[2]]);
 
-export const projectWorldBasis = (
+const projectWorldBasis = (
   forward: ProjectForwardDirection,
 ): Readonly<Record<'longitudinal' | 'transverse' | 'vertical', ProjectAxisVector>> => {
   const basis = FRAME_BY_FORWARD[forward];

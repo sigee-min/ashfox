@@ -214,7 +214,7 @@ export const checkClosedProperties = (
   }
 };
 
-export const readFrame = (reader: AssetReader): AssetFrameDecl => {
+const readFrame = (reader: AssetReader): AssetFrameDecl => {
   const start = reader.expectWord('frame', 'Expected frame.');
   const values = readProperties(reader, 'frame');
   checkClosedProperties(reader, values, ['origin', 'x', 'y', 'z'], 'frame');
@@ -309,7 +309,7 @@ export const readUniqueFrame = (
   return readFrame(reader);
 };
 
-export const readKebabKeyName = (tokens: readonly Token[], index: number): string => {
+const readKebabKeyName = (tokens: readonly Token[], index: number): string => {
   let end = index + 1;
   let raw = tokens[index]!.value;
   while (

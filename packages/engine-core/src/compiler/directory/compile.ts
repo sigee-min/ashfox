@@ -48,7 +48,7 @@ import { prepareDirectoryWorld } from './world';
 
 export type { DirectoryProduct };
 
-export interface DirectoryWarning {
+interface DirectoryWarning {
   readonly severity: 'warning';
   readonly code: string;
   readonly file: string;
@@ -67,7 +67,7 @@ export type DirectoryCompilation =
     }
   | { readonly ok: false; readonly diagnostics: readonly DirectoryDiagnostic[] };
 
-export type DirectoryFailure = Extract<DirectoryCompilation, { readonly ok: false }>;
+type DirectoryFailure = Extract<DirectoryCompilation, { readonly ok: false }>;
 
 type Files = ReadonlyMap<string, DirectoryFile>;
 
@@ -258,7 +258,7 @@ const compileDirectory = (
   };
 };
 
-export type PreparedWorldWorkspace =
+type PreparedWorldWorkspace =
   | {
       readonly ok: true;
       readonly config: DirectoryWorkspace;

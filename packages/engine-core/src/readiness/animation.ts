@@ -6,7 +6,7 @@ import type { ProductionReadinessFinding } from './contract';
 
 const RECOMPILE_FIX = 'Correct the owning workspace source and compile it again.';
 
-export interface AnimationReadiness {
+interface AnimationReadiness {
   readonly findings: readonly ProductionReadinessFinding[];
   readonly counts: {
     readonly idleClips: number;

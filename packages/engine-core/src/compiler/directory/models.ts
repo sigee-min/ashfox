@@ -32,12 +32,12 @@ interface ModelCompileFailure {
   }[];
 }
 
-export interface ModelCompileEntry {
+interface ModelCompileEntry {
   readonly entry: WorkspaceEntrySelector;
   readonly path: string;
 }
 
-export interface ModelCompileProduct {
+interface ModelCompileProduct {
   readonly kind: 'model';
   readonly entry: WorkspaceEntrySelector;
   readonly sourcePath: string;
@@ -48,7 +48,7 @@ export interface ModelCompileProduct {
   readonly telemetry?: AssetAuthoringTelemetry;
 }
 
-export interface ModelCompileOutput {
+interface ModelCompileOutput {
   readonly products: { push: (product: ModelCompileProduct) => number };
   readonly nonModelPaths: Set<string>;
   readonly structureCustomPaths: Set<string>;

@@ -7,14 +7,14 @@ import type {
   VirtualModuleParam,
 } from './contract';
 
-export const STD_LIBRARY_PREFIX = 'std/';
-export const STD_LOGICAL_ROOT = 'library/std/';
+const STD_LIBRARY_PREFIX = 'std/';
+const STD_LOGICAL_ROOT = 'library/std/';
 
 const VIRTUAL_SPECIFIER_RE = /^std\/[a-z][a-z0-9_]*(?:\/[a-z][a-z0-9_]*){1,3}$/;
 const STD_PATH_PREFIX = 'library/std/';
 const ASHFOX_EXT = '.ashfox';
 
-export type VirtualFileLookup =
+type VirtualFileLookup =
   | ReadonlyMap<string, unknown>
   | ReadonlySet<string>
   | Readonly<{ readonly has: (key: string) => boolean }>;

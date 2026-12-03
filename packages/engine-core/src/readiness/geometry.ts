@@ -2,7 +2,7 @@ import { CUBE_FACE_DIRECTIONS, PLANE_FACE_DIRECTIONS, type ProjectDocument } fro
 import { effectivelyVisibleSceneNodeIds } from '../sceneVisibility';
 import type { ProductionReadinessFinding } from './contract';
 
-export interface GeometryReadiness {
+interface GeometryReadiness {
   readonly findings: readonly ProductionReadinessFinding[];
   readonly visibleNodeIds: ReadonlySet<string>;
   readonly counts: {

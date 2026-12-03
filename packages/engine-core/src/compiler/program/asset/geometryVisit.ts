@@ -1,5 +1,5 @@
 /** Visitor callbacks for deterministic pre/post-order geometry traversal. */
-export interface GeometryVisitor<TNode> {
+interface GeometryVisitor<TNode> {
   readonly shouldContinue?: () => boolean;
   readonly childrenOf: (node: TNode) => readonly TNode[] | null | undefined;
   readonly enter?: (node: TNode) => boolean | void;
