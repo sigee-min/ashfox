@@ -94,7 +94,6 @@ const compileWorldFeatures = (
   );
   const pois = compileExplicitPois(source, heights, gridSize);
   const landmarks = compileLandmarks(source, heights, gridSize, size);
-  const worldState = compileLivingWorldState(layout.settlements, pois, landmarks);
   return {
     roads,
     caves,
@@ -105,7 +104,6 @@ const compileWorldFeatures = (
     crossings,
     pois,
     landmarks,
-    worldState,
   };
 };
 
@@ -271,7 +269,13 @@ export const compileWorld = (source: WorldSourceUnit): WorldProduct => {
     roads: compiled.feat.roads,
     scatters: compiled.scatters,
     zones: play.zones,
-    worldState: compiled.feat.worldState,
+    worldState: compileLivingWorldState(
+      source,
+      macro.climates,
+      compiled.settlements,
+      compiled.feat.pois,
+      compiled.feat.landmarks,
+    ),
     navGraph: play.navGraph,
     climateOrder: WORLD_CLIMATES,
   };

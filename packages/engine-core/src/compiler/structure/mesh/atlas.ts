@@ -184,13 +184,16 @@ const buildPackedLayerAtlas = (
   const canonical = rasterizeTextureSpec(width, height, raster);
   const albedo = canonicalRgbaBackingBuffer(canonical.rgba) ?? canonical.rgba.copy();
   const pbr = synthesizeStructureAtlasPbr(width, height, pbrRegions, albedo);
-  const asset = makeTextureAsset(textureId, width, height, layer, raster, pbr, canonical);
+  const asset: TextureAsset = {
+    ...makeTextureAsset(textureId, width, height, layer, raster, pbr, canonical),
+    packedAtlas: true,
+  };
   if (PACKED_ATLAS_CACHE.size < 64) PACKED_ATLAS_CACHE.set(cacheKey, { asset, rects: layerRects });
   return cloneTex(asset);
 };
 
 /** Packs non-repeating 0..1 structure tiles into up to 3 padded layer atlases. */
-const buildPackedStructureAtlases = (
+export const buildPackedStructureAtlases = (
   requests: readonly { readonly layer: BlockRenderLayer; readonly tileId: string }[],
   density: StructureDensity = 1,
   seed = 1,

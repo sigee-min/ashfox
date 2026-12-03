@@ -84,18 +84,12 @@ const accumulateFacadeCell = (
   if (meta.isOpening) acc.openingBlocks += 1;
   if (
     meta.descriptor.light ||
-    meta.baseId.includes('leaves') ||
+    meta.descriptor.material === 'foliage' ||
     meta.descriptor.shape === 'trapdoor'
   ) {
     acc.exteriorAccents += 1;
   }
-  if (
-    meta.baseId.includes('log') ||
-    meta.baseId.includes('pillar') ||
-    meta.descriptor.shape === 'fence'
-  ) {
-    acc.framingBlocks += 1;
-  }
+  if (meta.descriptor.framing) acc.framingBlocks += 1;
 };
 
 /** Scans exterior shell faces for relief, openings, framing, and roof silhouette. */

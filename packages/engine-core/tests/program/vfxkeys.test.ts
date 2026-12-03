@@ -1,0 +1,141 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { compileDirectoryVfx } from '../../src/compiler/directory/vfx';
+import { VfxInputError } from '../../src/project/vfx/contract';
+import { VFX_KEYS } from '../../src/project/vfx/keys';
+import { parseVfxSource } from '../../src/project/vfx/source';
+import { compileVfxRecipe } from '../../src/vfx/compile';
+
+const base = `ashfox 1
+vfx keys_fx {
+  duration = 0.6s; fps = 30; loop = once;
+  palette { core = #fff7d6; mid = #ff8a24; edge = #b8250e; smoke = #3d2824; }
+  element arc : slash_arc { at = 0s..0.4s; blend = additive; radius = 6u..14u; tip_taper = 0.5; texture slash_streak { seed = 3; } scale = 0.7 -> 1.1 ease_in_out; alpha = 1 -> 0; }
+  element bolt : beam { start = (0u, 20u, 0u); end = (0u, 0u, 0u); width = 2u; style = lightning; jagged = 1.5; forks = 2; fork_depth = 2; }
+  emitter dust : voxel_burst { count = 12; shape = box(4u, 1u, 6u); particle = puff; vortex { strength = 4; radial_pull = 2; } }
+  emitter halo : voxel_burst { count = 8; shape = ring(5u, 3u); color_over_life = core -> edge; }
+}`;
+
+const recipe = parseVfxSource(base, 'keys_fx.ashfox').recipe!;
+const [arc, bolt] = recipe.elements;
+const [dust, halo] = recipe.emitters;
+assert.equal(arc!.primitive.kind === 'slash_arc' && arc!.primitive.tipTaper, 0.5);
+assert.equal(arc!.scaleCurve[1]!.easing, 'ease_in_out');
+assert.equal(bolt!.primitive.kind === 'beam' && bolt!.primitive.forkDepth, 2);
+assert.deepEqual(dust!.shapeParams, { size: [4, 1, 6] });
+assert.equal(dust!.vortex?.radialPull, 2);
+assert.deepEqual(halo!.shapeParams, { radius: 5, innerRadius: 3 });
+
+const rejects = (from: string, to: string, actual: string): void => {
+  assert.ok(base.includes(from), `fixture contains ${from}`);
+  assert.throws(
+    () => parseVfxSource(base.replace(from, to), 'keys_fx.ashfox'),
+    (err: unknown) =>
+      err instanceof VfxInputError &&
+      err.diagnostic.code === 'vfx.syntax' &&
+      err.diagnostic.actual.split(' ')[0] === actual,
+    `${to} must be rejected`,
+  );
+};
+
+rejects('tip_taper = 0.5;', 'bevel_height = 0.4;', 'bevel_height');
+rejects('alpha = 1 -> 0;', 'color_over_life = core -> mid;', 'color_over_life');
+rejects('blend = additive;', 'blend = additiv;', 'additiv');
+rejects('loop = once;', 'loop = forever;', 'forever');
+rejects('fps = 30;', 'fps = 30; fps = 24;', 'fps');
+rejects('duration = 0.6s;', 'duration = 0.6s; lifetime = 1s;', 'lifetime');
+rejects('texture slash_streak', 'texture slash_streek', 'slash_streek');
+rejects('element bolt : beam', 'element bolt : bem', 'bem');
+rejects('style = lightning;', 'style = zigzag;', 'zigzag');
+rejects('emitter dust : voxel_burst', 'emitter dust : spark_shower', 'spark_shower');
+rejects('particle = puff;', 'particle = puf;', 'puf');
+rejects('shape = box(4u, 1u, 6u);', 'shape = box(4u, 1u);', '2');
+rejects('shape = box(4u, 1u, 6u);', 'shape = cube(4u);', 'cube');
+rejects('radial_pull = 2;', 'pull = 2;', 'pull');
+rejects('ease_in_out;', 'bounce;', 'bounce');
+rejects('core = #fff7d6;', 'core = #fff7d6cc;', '#fff7d6cc');
+rejects('count = 12;', 'count = 12; turbulence = noise(1, 2);', 'noise');
+rejects('core -> edge;', 'core -> mid ease_out -> edge;', 'ease_out');
+
+const lib = `ashfox 1
+module lib {
+  export design Hot { core: color = #ff2200cc; mid: color = #ff8a24; edge: color = #b8250e; }
+  export element arc : slash_arc { at = 0.05s..0.45s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg; texture slash_streak { posterize = 4; bristles = 50%; seed = 9; } dissolve directional_wipe { frames = 8; edge_glow = core; } scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0; }
+  export element halo : ring { at = 0.05s..0.42s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4; texture magic_circle { runes = 12; rings = 3; seed = 9; } scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0; }
+  export recipe burst {
+    duration = 0.6s; fps = 30; loop = once;
+    element ring : ring { at = 0.05s..0.42s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4; texture magic_circle { runes = 12; rings = 3; seed = 9; } scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0; }
+    element arc : slash_arc { at = 0.05s..0.38s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg; texture slash_streak { posterize = 4; bristles = 50%; seed = 9; } dissolve directional_wipe { frames = 8; edge_glow = core; } scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0; }
+  }
+}`;
+const pal = 'palette { core = #fff7d6; mid = #ff8a24; edge = #b8250e; smoke = #3d2824; }';
+const compileWith = (body: string) =>
+  compileDirectoryVfx(
+    new Map([
+      ['module/lib.ashfox', { path: 'module/lib.ashfox', source: lib }],
+      [
+        'vfx/fx.ashfox',
+        {
+          path: 'vfx/fx.ashfox',
+          source: `ashfox 1\nvfx fx {\n  import "../module/lib.ashfox" as lib;\n  ${body}\n}`,
+        },
+      ],
+    ]),
+    'vfx/fx.ashfox',
+  );
+const rejectsDir = (body: string, code: string, actual: RegExp): void => {
+  assert.throws(
+    () => compileWith(body),
+    (err: unknown) =>
+      err instanceof VfxInputError &&
+      err.diagnostic.code === code &&
+      actual.test(err.diagnostic.actual),
+    `${body} must be rejected`,
+  );
+};
+const okEl = `duration = 0.6s; fps = 30; loop = once; ${pal} element h : lib.halo { }`;
+assert.equal(
+  compileWith(`${okEl} element a : lib.arc { radius = 5u..12u; }`).recipe.elements.length,
+  2,
+);
+assert.equal(compileWith(`${pal} use lib.burst() { duration = 1s; }`).recipe.durationSeconds, 1);
+// Overrides are checked before merging, like direct blocks: no silent last-wins.
+rejectsDir(
+  `${okEl} element a : lib.arc { radius = 1u..2u; radius = 3u..4u; }`,
+  'vfx.syntax',
+  /^radius/,
+);
+rejectsDir(
+  `${okEl} element a : lib.arc { texture slash_streak { seed = 1; } texture slash_streak { seed = 2; } }`,
+  'vfx.syntax',
+  /^texture/,
+);
+rejectsDir(`${pal} use lib.burst() { duration = 1s; duration = 2s; }`, 'vfx.syntax', /^duration/);
+// A design palette with #rrggbbaa names the bad colour, not a missing palette.
+rejectsDir(
+  'duration = 0.6s; fps = 30; loop = once; palette = lib.Hot; element a : lib.arc { } element h : lib.halo { }',
+  'vfx.palette',
+  /#ff2200cc/,
+);
+
+assert.throws(
+  () => compileVfxRecipe({ ...recipe, palette: { ...recipe.palette, core: '#fff7d6cc' } }),
+  /opaque 6-digit #rrggbb/,
+);
+
+const docs = readFileSync(join(__dirname, '../../../../docs/language/vfx.md'), 'utf8');
+for (const [table, keys] of Object.entries(VFX_KEYS)) {
+  for (const key of keys) {
+    // A key must open a code span (`key`, `key = ...`) or sit in a `{ a; key; }` list, not prose.
+    assert.ok(
+      new RegExp(`\`${key}[\`;= ]|[{;] ${key} ?[;=]`).test(docs),
+      `docs/language/vfx.md names ${table}.${key}`,
+    );
+  }
+}
+for (const stale of ['bevel_height', 'jagged_amp', 'width = start', 'color_over_life`.']) {
+  assert.ok(!docs.includes(stale), `docs/language/vfx.md must not name ${stale}`);
+}
+
+console.log('vfx key schema tests ok');

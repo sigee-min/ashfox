@@ -86,10 +86,8 @@ const assertClosedKeys = (
 
 const validateHexField = (obj: Record<string, unknown>, role: keyof VfxPalette): string => {
   const val = obj[role];
-  if (typeof val !== 'string' || !/^#([0-9a-f]{6}|[0-9a-f]{8})$/i.test(val)) {
-    throw new RangeError(
-      `VFX palette.${role} must be a 6-digit #rrggbb or 8-digit #rrggbbaa hex color.`,
-    );
+  if (typeof val !== 'string' || !/^#[0-9a-f]{6}$/i.test(val)) {
+    throw new RangeError(`VFX palette.${role} must be an opaque 6-digit #rrggbb hex color.`);
   }
   return val;
 };

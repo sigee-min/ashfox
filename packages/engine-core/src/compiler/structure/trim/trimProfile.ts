@@ -162,7 +162,7 @@ export const resolveTrimProfile = (
   options?: { readonly trimTile?: string; readonly accentHex?: string },
 ): TrimProfile => {
   const base = PROFILE_BY_ARCH[arch];
-  const explicit = options?.trimTile?.replace(/^minecraft:/, '');
+  const explicit = options?.trimTile;
   const ledOverride =
     base.family === 'scifi' && isAmberHex(options?.accentHex) ? 'scifi_led_amber' : base.accentTile;
   if (!explicit && ledOverride === base.accentTile) return base;

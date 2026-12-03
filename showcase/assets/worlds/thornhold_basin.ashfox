@@ -2,8 +2,6 @@ ashfox 1
 // Enclosed temperate basin: a flattened hold on the floor, a ring of forested rim hills,
 // and a single southern outlet pass that funnels anything coming down into the valley.
 world thornhold_basin {
-  import "std/core/theme/medieval_kingdom" as theme;
-
   outputs = [glb];
 
   preview vista { camera = perspective; azimuth = 200; elevation = 26; zoom = 1.0; width = 640; height = 400; }

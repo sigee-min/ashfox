@@ -1,6 +1,5 @@
 import * as THREE from 'three';
-import { createStudioEnvironmentMap } from './sceneMaterials';
-import { configureStudioRendererTone } from './viewportEnvironment';
+import { configureStudioRendererTone, createStudioEnvironmentMap } from './viewportEnvironment';
 import type { DevViewerState, ViewerContext } from './devViewer/contract';
 import { createViewerDom, renderDiagnostics, renderInspectSelection } from './devViewer/dom';
 import {

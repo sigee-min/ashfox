@@ -9,6 +9,7 @@ import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe
 import { computeSurfaceLightRgb, computeWorldSunDir } from './worldQaLight';
 import { resolveWorldCameraFraming } from './worldQaCam';
 import { renderWorldCameraPng, type WorldCameraOptions } from './worldQaView';
+import { WATER_BANDS, worldWaterBands } from './worldSurfaceTable';
 
 const MAP_BIOME_RGB: Readonly<Record<WorldBiomeId, readonly [number, number, number]>> = {
   ocean_floor: [32, 74, 118],
@@ -144,9 +145,10 @@ const shadeTopDownPixel = (
   const ny = hf.normals[idx * 3 + 1]!;
   const nz = hf.normals[idx * 3 + 2]!;
   const sunDot = clamp01(nx * sunDir[0] + ny * sunDir[1] + nz * sunDir[2]);
-  if (hf.waterLevel[idx]! > h + 0.05) {
-    const depth = clamp01((hf.waterLevel[idx]! - h) / 18);
-    return [52 - depth * 32, 162 - depth * 96, 178 - depth * 64];
+  const waterBand = worldWaterBands(hf)[idx]!;
+  if (waterBand >= 0) {
+    const rgb = WATER_BANDS[waterBand]!;
+    return [rgb[0] * 255, rgb[1] * 255, rgb[2] * 255];
   }
   const biome = WORLD_BIOME_IDS[hf.biomes[idx]!] ?? 'temperate_grass';
   const rMask = hf.roadMask[idx]!;

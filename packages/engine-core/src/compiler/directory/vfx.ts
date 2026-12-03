@@ -3,19 +3,15 @@ import type { AshfoxExpr } from '../../project/program/syntax/blockAst';
 import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/designResolve';
 import { isVirtualLibrarySpecifier, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { VfxInputError, type VfxSourceUnit } from '../../project/vfx/contract';
-import { asName, type VfxParamEnv } from '../../project/vfx/expr';
+import { asName, VFX_HEX, type VfxParamEnv } from '../../project/vfx/expr';
 import { parseVfxSource } from '../../project/vfx/source';
 import { auditVfx } from '../../vfx/audit';
 import { compileVfxRecipe } from '../../vfx/compile';
 import type { CompiledVfx, VfxPalette, VfxRecipe } from '../../vfx/contract';
 import { emitVfxGlb } from '../../export/targets/gltf/vfx/vfxGltf';
 import { VFX_PALETTES } from '../../vfx/presets';
-import {
-  emitBedrockParticleSpecs,
-  emitVfxRuntimeSpec,
-  type BedrockParticleSpec,
-  type VfxRuntimeSpec,
-} from '../../vfx/specEmit';
+import { lowerBedrockParticles, type BedrockParticlePack } from '../../vfx/bedrock';
+import { emitVfxRuntimeSpec, type VfxRuntimeSpec } from '../../vfx/specEmit';
 import {
   assembleVfxRecipeFromGraph,
   buildDesignPalette,
@@ -29,7 +25,7 @@ interface CompiledVfxBundle {
   readonly compiled: CompiledVfx;
   readonly glb: Uint8Array;
   readonly spec: VfxRuntimeSpec;
-  readonly particles: readonly BedrockParticleSpec[];
+  readonly bedrock: BedrockParticlePack;
   readonly paths: ReadonlySet<string>;
 }
 
@@ -250,6 +246,19 @@ const lookupPalette = (
       actual: paletteRef,
     });
   }
+  // Design-derived palettes may carry #rrggbbaa; VFX palettes are opaque (alpha curves own alpha).
+  const translucent = [resolved.core, resolved.mid, resolved.edge, resolved.smoke].find(
+    (hex) => !VFX_HEX.test(hex),
+  );
+  if (translucent) {
+    throw new VfxInputError({
+      code: 'vfx.palette',
+      file: entryPath,
+      pointer: 'palette',
+      expected: 'palette of opaque #rrggbb colors',
+      actual: `${paletteRef} has ${translucent}`,
+    });
+  }
   return resolved;
 };
 
@@ -326,6 +335,35 @@ export const compileDirectoryVfx = (
   }
   const glb = emitVfxGlb(compiled);
   const spec = emitVfxRuntimeSpec(compiled);
-  const particles = emitBedrockParticleSpecs(recipe);
-  return { recipe, compiled, glb, spec, particles, paths };
+  const bedrock = lowerBedrockParticles(recipe);
+  return { recipe, compiled, glb, spec, bedrock, paths };
 };
+
+/**
+ * The single authority for what a VFX product reports about its Bedrock export: authored
+ * behaviour the `.particle.json` lowering cannot express. Check and build both read it.
+ */
+export const vfxExportWarnings = (product: {
+  readonly sourcePath: string;
+  readonly vfx: { readonly name: string };
+  readonly bedrock: BedrockParticlePack;
+}): readonly {
+  readonly severity: 'warning';
+  readonly code: string;
+  readonly file: string;
+  readonly message: string;
+  readonly hint: string;
+}[] =>
+  product.bedrock.losses.length === 0
+    ? []
+    : [
+        {
+          severity: 'warning',
+          code: 'vfx.bedrock.unsupported',
+          file: product.sourcePath,
+          message: `Bedrock .particle.json for VFX "${product.vfx.name}" cannot express: ${product.bedrock.losses
+            .map((loss) => `${loss.subject} ${loss.feature} (${loss.detail})`)
+            .join('; ')}.`,
+          hint: 'The GLB and flipbook keep this behaviour; Bedrock playback will differ.',
+        },
+      ];

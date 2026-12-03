@@ -1,4 +1,5 @@
 import type { TextureAsset } from '../../../../model';
+import { resolveAssetTextureFilter } from '../../../../model/textureFilter';
 import { decodeBase64Bytes } from '../../../../textures/textureRecipe/base64';
 import type { ExportAdaptedDocument } from '../../../adapter';
 import {
@@ -93,7 +94,7 @@ const appendAuxPbrTexture = (
 ): number | undefined => {
   if (!base64) return undefined;
   const bytes = decodeBase64Bytes(base64);
-  const samplerIdx = ensureGltfSampler(samplers, texture.sampling);
+  const samplerIdx = ensureGltfSampler(samplers, resolveAssetTextureFilter(texture));
   const imgIdx = images.length;
   const label = `${texture.name}_${suffix}`;
   if (imageStorage === 'embedded') {
@@ -135,7 +136,7 @@ const appendColorTexture = (
   textureFiles: MaterializedTextureFile[],
 ): number => {
   const mimeType = textureMimeType(texture);
-  const samplerIdx = ensureGltfSampler(samplers, texture.sampling);
+  const samplerIdx = ensureGltfSampler(samplers, resolveAssetTextureFilter(texture));
   const imageIdx = images.length;
   if (imageStorage === 'embedded') {
     images.push(embeddedTextureImage(document, texture, mimeType, writer, options));

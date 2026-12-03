@@ -1,6 +1,9 @@
 import { parseBlockState } from '../../../project/structure/state';
+import type { PlayableInteractable } from '../contract';
+import { tileSemantics, type SurfaceMaterial } from './tileSemantics';
 
-type BlockShapeKind =
+export type BlockShapeKind =
+  | 'air'
   | 'full'
   | 'stair'
   | 'slab'
@@ -23,39 +26,87 @@ type BlockShapeKind =
 
 export type BlockRenderLayer = 'opaque' | 'cutout' | 'emissive';
 type BlockZoneKind = 'exterior' | 'interior';
+type BlockEmissiveKind = 'soul' | 'lantern' | 'hearth' | 'furnace' | 'torch';
 
+/** Closed block semantics: the single authority every structure consumer reads. */
 export interface BlockDescriptor {
   readonly shape: BlockShapeKind;
   readonly layer: BlockRenderLayer;
   readonly zone: BlockZoneKind;
   readonly solidOpaque: boolean;
   readonly furniture: boolean;
+  /** Derived: `emissive !== null`. */
   readonly light: boolean;
+  readonly emissive: BlockEmissiveKind | null;
+  readonly material: SurfaceMaterial;
+  readonly interact: PlayableInteractable['kind'] | null;
+  readonly passable: boolean;
+  /** Visible structural framing (logs, fences) for facade scoring. */
+  readonly framing: boolean;
   readonly top: string;
   readonly bottom: string;
   readonly side: string;
   readonly front: string;
 }
 
+type BlockExtra = Partial<Omit<BlockDescriptor, 'light' | 'shape'>>;
+
+/** Walk-through shapes (sub-block fixtures included): no collider, no headroom loss. */
+const PASSABLE_SHAPES = new Set<BlockShapeKind>([
+  'air',
+  'door',
+  'carpet',
+  'torch',
+  'lantern',
+  'pot',
+]);
+
+const seal = (
+  base: Omit<
+    BlockDescriptor,
+    'light' | 'material' | 'interact' | 'emissive' | 'passable' | 'framing'
+  >,
+  extra: BlockExtra | undefined,
+  emissive: BlockEmissiveKind | null,
+  interact: PlayableInteractable['kind'] | null,
+): BlockDescriptor => {
+  const side = extra?.side ?? base.side;
+  const resolved = extra?.emissive ?? emissive;
+  return Object.freeze({
+    ...base,
+    ...extra,
+    emissive: resolved,
+    light: resolved !== null,
+    material: extra?.material ?? tileSemantics(side).material,
+    interact: extra?.interact ?? interact,
+    passable: extra?.passable ?? PASSABLE_SHAPES.has(base.shape),
+    framing: extra?.framing ?? base.shape === 'fence',
+  });
+};
+
 const full = (
   top: string,
   side = top,
   bottom = top,
   front = side,
-  extra?: Partial<BlockDescriptor>,
-): BlockDescriptor => ({
-  shape: 'full',
-  layer: 'opaque',
-  zone: 'exterior',
-  solidOpaque: true,
-  furniture: false,
-  light: false,
-  top,
-  bottom,
-  side,
-  front,
-  ...extra,
-});
+  extra?: BlockExtra,
+): BlockDescriptor =>
+  seal(
+    {
+      shape: 'full',
+      layer: 'opaque',
+      zone: 'exterior',
+      solidOpaque: true,
+      furniture: false,
+      top,
+      bottom,
+      side,
+      front,
+    },
+    extra,
+    null,
+    null,
+  );
 
 const CUTOUT_SHAPES = new Set<BlockShapeKind>([
   'pane',
@@ -87,35 +138,62 @@ const FURNITURE_SHAPES = new Set<BlockShapeKind>([
   'anvil',
   'table',
 ]);
-const LIGHT_SHAPES = new Set<BlockShapeKind>(['lantern', 'torch', 'campfire']);
+const SHAPE_EMISSIVE: Partial<Record<BlockShapeKind, BlockEmissiveKind>> = {
+  lantern: 'lantern',
+  torch: 'torch',
+  campfire: 'hearth',
+};
+const SHAPE_INTERACT: Partial<Record<BlockShapeKind, PlayableInteractable['kind']>> = {
+  door: 'door',
+  bed: 'bed',
+  chest: 'chest',
+  anvil: 'anvil',
+  table: 'workstation',
+};
 
-const shapeBlock = (
-  shape: BlockShapeKind,
-  tile: string,
-  extra?: Partial<BlockDescriptor>,
-): BlockDescriptor => ({
-  shape,
-  layer: extra?.layer ?? (CUTOUT_SHAPES.has(shape) ? 'cutout' : 'opaque'),
-  zone: extra?.zone ?? (INTERIOR_SHAPES.has(shape) ? 'interior' : 'exterior'),
-  solidOpaque: false,
-  furniture: extra?.furniture ?? FURNITURE_SHAPES.has(shape),
-  light: extra?.light ?? LIGHT_SHAPES.has(shape),
-  top: extra?.top ?? tile,
-  bottom: extra?.bottom ?? tile,
-  side: extra?.side ?? tile,
-  front: extra?.front ?? tile,
-});
+const shapeBlock = (shape: BlockShapeKind, tile: string, extra?: BlockExtra): BlockDescriptor =>
+  seal(
+    {
+      shape,
+      layer: CUTOUT_SHAPES.has(shape) ? 'cutout' : 'opaque',
+      zone: INTERIOR_SHAPES.has(shape) ? 'interior' : 'exterior',
+      solidOpaque: false,
+      furniture: FURNITURE_SHAPES.has(shape),
+      top: tile,
+      bottom: tile,
+      side: tile,
+      front: tile,
+    },
+    extra,
+    SHAPE_EMISSIVE[shape] ?? null,
+    SHAPE_INTERACT[shape] ?? null,
+  );
+
+const LOG: BlockExtra = { framing: true };
+const FURNITURE: BlockExtra = { layer: 'opaque', zone: 'interior', furniture: true };
 
 const WOOD_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
   'minecraft:oak_planks': full('oak_planks'),
   'minecraft:spruce_planks': full('spruce_planks'),
   'minecraft:dark_oak_planks': full('dark_oak_planks'),
   'minecraft:birch_planks': full('birch_planks'),
-  'minecraft:oak_log': full('oak_log_top', 'oak_log_side'),
-  'minecraft:spruce_log': full('spruce_log_top', 'spruce_log_side'),
-  'minecraft:dark_oak_log': full('dark_oak_log_top', 'dark_oak_log_side'),
-  'minecraft:stripped_oak_log': full('oak_log_top', 'oak_planks'),
-  'minecraft:stripped_spruce_log': full('spruce_log_top', 'spruce_planks'),
+  'minecraft:oak_log': full('oak_log_top', 'oak_log_side', undefined, undefined, LOG),
+  'minecraft:spruce_log': full('spruce_log_top', 'spruce_log_side', undefined, undefined, LOG),
+  'minecraft:dark_oak_log': full(
+    'dark_oak_log_top',
+    'dark_oak_log_side',
+    undefined,
+    undefined,
+    LOG,
+  ),
+  'minecraft:stripped_oak_log': full('oak_log_top', 'oak_planks', undefined, undefined, LOG),
+  'minecraft:stripped_spruce_log': full(
+    'spruce_log_top',
+    'spruce_planks',
+    undefined,
+    undefined,
+    LOG,
+  ),
   'minecraft:oak_stairs': shapeBlock('stair', 'oak_planks'),
   'minecraft:spruce_stairs': shapeBlock('stair', 'spruce_planks'),
   'minecraft:dark_oak_stairs': shapeBlock('stair', 'dark_oak_planks'),
@@ -127,22 +205,13 @@ const WOOD_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
   'minecraft:oak_fence': shapeBlock('fence', 'oak_planks'),
   'minecraft:spruce_fence': shapeBlock('fence', 'spruce_planks'),
   'minecraft:dark_oak_fence': shapeBlock('fence', 'dark_oak_planks'),
-  'minecraft:oak_door': shapeBlock('door', 'oak_door', {
-    zone: 'exterior',
-    layer: 'cutout',
-  }),
-  'minecraft:spruce_door': shapeBlock('door', 'spruce_door', {
-    zone: 'exterior',
-    layer: 'cutout',
-  }),
+  'minecraft:oak_door': shapeBlock('door', 'oak_door', { zone: 'exterior', layer: 'cutout' }),
+  'minecraft:spruce_door': shapeBlock('door', 'spruce_door', { zone: 'exterior', layer: 'cutout' }),
   'minecraft:dark_oak_door': shapeBlock('door', 'spruce_door', {
     zone: 'exterior',
     layer: 'cutout',
   }),
-  'minecraft:iron_door': shapeBlock('door', 'iron_door', {
-    zone: 'exterior',
-    layer: 'cutout',
-  }),
+  'minecraft:iron_door': shapeBlock('door', 'iron_door', { zone: 'exterior', layer: 'cutout' }),
   'minecraft:oak_trapdoor': shapeBlock('trapdoor', 'oak_trapdoor', {
     zone: 'interior',
     layer: 'cutout',
@@ -202,10 +271,7 @@ const STONE_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
 };
 
 const INTERIOR_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
-  'minecraft:glass': shapeBlock('full', 'glass', {
-    layer: 'cutout',
-    solidOpaque: false,
-  }),
+  'minecraft:glass': shapeBlock('full', 'glass', { layer: 'cutout', solidOpaque: false }),
   'minecraft:glass_pane': shapeBlock('pane', 'glass', { layer: 'cutout' }),
   'minecraft:iron_bars': shapeBlock('pane', 'iron_bars', { layer: 'cutout' }),
   'minecraft:iron_block': full('iron_block'),
@@ -229,36 +295,25 @@ const INTERIOR_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
     zone: 'interior',
     furniture: false,
   }),
-  'minecraft:torch': shapeBlock('torch', 'torch', {
-    layer: 'emissive',
-    zone: 'interior',
-  }),
-  'minecraft:wall_torch': shapeBlock('torch', 'torch', {
-    layer: 'emissive',
-    zone: 'interior',
-  }),
-  'minecraft:lantern': shapeBlock('lantern', 'lantern', {
-    layer: 'emissive',
-    zone: 'exterior',
-  }),
+  'minecraft:torch': shapeBlock('torch', 'torch', { layer: 'emissive', zone: 'interior' }),
+  'minecraft:wall_torch': shapeBlock('torch', 'torch', { layer: 'emissive', zone: 'interior' }),
+  'minecraft:lantern': shapeBlock('lantern', 'lantern', { layer: 'emissive', zone: 'exterior' }),
   'minecraft:soul_lantern': shapeBlock('lantern', 'soul_lantern', {
     layer: 'emissive',
     zone: 'exterior',
+    emissive: 'soul',
   }),
   'minecraft:glowstone': full('glowstone', 'glowstone', 'glowstone', 'glowstone', {
     layer: 'emissive',
     zone: 'interior',
-    light: true,
+    emissive: 'lantern',
   }),
   'minecraft:sea_lantern': full('soul_lantern', 'soul_lantern', 'soul_lantern', 'soul_lantern', {
     layer: 'emissive',
     zone: 'interior',
-    light: true,
+    emissive: 'soul',
   }),
-  'minecraft:campfire': shapeBlock('campfire', 'campfire', {
-    layer: 'emissive',
-    zone: 'interior',
-  }),
+  'minecraft:campfire': shapeBlock('campfire', 'campfire', { layer: 'emissive', zone: 'interior' }),
   'minecraft:soul_campfire': shapeBlock('campfire', 'campfire', {
     layer: 'emissive',
     zone: 'interior',
@@ -270,6 +325,7 @@ const INTERIOR_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
   'minecraft:crafting_table': full('crafting_top', 'crafting_side', 'oak_planks', 'crafting_side', {
     zone: 'interior',
     furniture: true,
+    interact: 'workstation',
   }),
   'minecraft:smithing_table': shapeBlock('table', 'dark_oak_planks', {
     top: 'iron_block',
@@ -286,85 +342,51 @@ const INTERIOR_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
   'minecraft:furnace': full('smooth_stone', 'stone', 'smooth_stone', 'furnace_front', {
     zone: 'interior',
     furniture: true,
+    interact: 'furnace',
+  }),
+  'minecraft:blast_furnace': full('smooth_stone', 'stone', 'smooth_stone', 'furnace_front', {
+    zone: 'interior',
+    furniture: true,
+    interact: 'furnace',
   }),
   'minecraft:barrel': full('spruce_planks', 'barrel_side', 'spruce_planks', 'barrel_side', {
     zone: 'interior',
     furniture: true,
+    interact: 'workstation',
   }),
-  'minecraft:chest': shapeBlock('chest', 'chest', {
-    layer: 'opaque',
-    zone: 'interior',
-    furniture: true,
-  }),
-  'minecraft:trapped_chest': shapeBlock('chest', 'chest', {
-    layer: 'opaque',
-    zone: 'interior',
-    furniture: true,
-  }),
-  'minecraft:red_bed': shapeBlock('bed', 'bed_red', {
-    layer: 'opaque',
-    zone: 'interior',
-    furniture: true,
-  }),
-  'minecraft:blue_bed': shapeBlock('bed', 'bed_blue', {
-    layer: 'opaque',
-    zone: 'interior',
-    furniture: true,
-  }),
+  'minecraft:chest': shapeBlock('chest', 'chest', FURNITURE),
+  'minecraft:trapped_chest': shapeBlock('chest', 'chest', FURNITURE),
+  'minecraft:red_bed': shapeBlock('bed', 'bed_red', FURNITURE),
+  'minecraft:blue_bed': shapeBlock('bed', 'bed_blue', FURNITURE),
   'minecraft:ladder': shapeBlock('ladder', 'ladder', {
     layer: 'cutout',
     zone: 'interior',
     furniture: true,
   }),
-  'minecraft:chain': shapeBlock('chain', 'iron_bars', {
-    layer: 'cutout',
-    zone: 'exterior',
-  }),
+  'minecraft:chain': shapeBlock('chain', 'iron_bars', { layer: 'cutout', zone: 'exterior' }),
   'minecraft:end_rod': shapeBlock('chain', 'scifi_led_amber', {
     layer: 'emissive',
     zone: 'exterior',
-    light: true,
+    emissive: 'lantern',
   }),
   'minecraft:flower_pot': shapeBlock('pot', 'flower_pot', {
     layer: 'cutout',
     zone: 'interior',
     furniture: true,
   }),
-  'minecraft:anvil': shapeBlock('anvil', 'iron_block', {
-    layer: 'opaque',
-    zone: 'interior',
-    furniture: true,
-  }),
-  'minecraft:chipped_anvil': shapeBlock('anvil', 'iron_block', {
-    layer: 'opaque',
-    zone: 'interior',
-    furniture: true,
-  }),
-  'minecraft:damaged_anvil': shapeBlock('anvil', 'iron_block', {
-    layer: 'opaque',
-    zone: 'interior',
-    furniture: true,
-  }),
+  'minecraft:anvil': shapeBlock('anvil', 'iron_block', FURNITURE),
+  'minecraft:chipped_anvil': shapeBlock('anvil', 'iron_block', FURNITURE),
+  'minecraft:damaged_anvil': shapeBlock('anvil', 'iron_block', FURNITURE),
   'minecraft:cauldron': shapeBlock('slab', 'deepslate_bricks', {
     layer: 'opaque',
     zone: 'interior',
     furniture: true,
+    material: 'metal',
+    interact: 'workstation',
   }),
-  'minecraft:red_carpet': shapeBlock('carpet', 'carpet_red', {
-    layer: 'opaque',
-    zone: 'interior',
-    furniture: true,
-  }),
-  'minecraft:blue_carpet': shapeBlock('carpet', 'carpet_blue', {
-    layer: 'opaque',
-    zone: 'interior',
-    furniture: true,
-  }),
-  'minecraft:green_carpet': shapeBlock('carpet', 'carpet_moss', {
-    layer: 'opaque',
-    zone: 'interior',
-    furniture: true,
-  }),
+  'minecraft:red_carpet': shapeBlock('carpet', 'carpet_red', FURNITURE),
+  'minecraft:blue_carpet': shapeBlock('carpet', 'carpet_blue', FURNITURE),
+  'minecraft:green_carpet': shapeBlock('carpet', 'carpet_moss', FURNITURE),
   'minecraft:dirt': full('dirt'),
   'minecraft:grass_block': full('grass_top', 'grass_side', 'dirt'),
   'minecraft:oak_leaves': full('leaves', 'leaves', 'leaves', 'leaves', {
@@ -378,63 +400,98 @@ const INTERIOR_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
   'minecraft:hay_block': full('hay_side'),
 };
 
-const ALL_BLOCKS: Readonly<Record<string, BlockDescriptor>> = {
-  ...WOOD_CATALOG,
-  ...STONE_CATALOG,
-  ...INTERIOR_CATALOG,
+const EXTENDED_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
+  'minecraft:andesite': full('polished_andesite'),
+  'minecraft:tuff': full('tuff'),
+  'minecraft:smooth_sandstone': full('sand'),
+  'minecraft:cracked_deepslate_bricks': full('deepslate_bricks'),
+  'minecraft:red_nether_bricks': full('red_nether_bricks'),
+  'minecraft:red_terracotta': full('red_terracotta'),
+  'minecraft:stripped_spruce_wood': full('spruce_planks'),
+  'minecraft:polished_andesite_wall': shapeBlock('wall', 'polished_andesite'),
+  'minecraft:quartz_stairs': shapeBlock('stair', 'smooth_quartz'),
+  'minecraft:quartz_slab': shapeBlock('slab', 'smooth_quartz'),
+  'minecraft:purpur_block': full('purpur'),
+  'minecraft:purpur_stairs': shapeBlock('stair', 'purpur'),
+  'minecraft:purpur_slab': shapeBlock('slab', 'purpur'),
+  'minecraft:cherry_planks': full('cherry_planks'),
+  'minecraft:cherry_stairs': shapeBlock('stair', 'cherry_planks'),
+  'minecraft:cherry_slab': shapeBlock('slab', 'cherry_planks'),
+  'minecraft:cherry_trapdoor': shapeBlock('trapdoor', 'cherry_planks', {
+    zone: 'interior',
+    layer: 'opaque',
+  }),
+  'minecraft:birch_fence': shapeBlock('fence', 'birch_planks'),
+  'minecraft:birch_door': shapeBlock('door', 'oak_door', { zone: 'exterior', layer: 'cutout' }),
+  'minecraft:cyan_stained_glass_pane': shapeBlock('pane', 'glass'),
+  'minecraft:light_blue_stained_glass_pane': shapeBlock('pane', 'glass'),
+  'minecraft:light_gray_stained_glass_pane': shapeBlock('pane', 'glass'),
+  'minecraft:yellow_stained_glass_pane': shapeBlock('pane', 'glass'),
+  'minecraft:lectern': shapeBlock('table', 'spruce_planks', { top: 'oak_planks', layer: 'opaque' }),
+  'minecraft:brewing_stand': shapeBlock('pot', 'iron_bars', { interact: 'workstation' }),
+  'minecraft:armor_stand': shapeBlock('chain', 'oak_planks'),
+  'minecraft:oak_sign': shapeBlock('chain', 'oak_planks', { passable: true }),
+  'minecraft:red_banner': shapeBlock('chain', 'carpet_red', { passable: true }),
 };
 
-const hashFallbackTile = (name: string): string => {
-  if (name.includes('deepslate') || name.includes('slate')) return 'deepslate_tiles';
-  if (name.includes('quartz')) return 'smooth_quartz';
-  if (name.includes('concrete')) return 'light_gray_concrete';
-  if (name.includes('polished_')) return 'polished_andesite';
-  if (name.includes('stair')) return 'stone_bricks';
-  if (name.includes('spruce')) return 'spruce_planks';
-  if (name.includes('dark_oak')) return 'dark_oak_planks';
-  if (name.includes('birch')) return 'birch_planks';
-  if (name.includes('plank') || name.includes('wood') || name.includes('oak')) return 'oak_planks';
-  if (name.includes('brick')) return 'bricks';
-  if (name.includes('plaster') || name.includes('white')) return 'plaster_white';
-  return 'stone';
+const AIR = 'minecraft:air';
+/** Air has no surface: its tiles are never sampled (every consumer skips palette index 0). */
+const AIR_DESCRIPTOR: BlockDescriptor = Object.freeze({
+  shape: 'air',
+  layer: 'opaque',
+  zone: 'exterior',
+  solidOpaque: false,
+  furniture: false,
+  light: false,
+  emissive: null,
+  material: 'stone',
+  interact: null,
+  passable: true,
+  framing: false,
+  top: 'stone',
+  bottom: 'stone',
+  side: 'stone',
+  front: 'stone',
+});
+
+const ALL_BLOCKS: ReadonlyMap<string, BlockDescriptor> = new Map(
+  Object.entries({
+    ...WOOD_CATALOG,
+    ...STONE_CATALOG,
+    ...INTERIOR_CATALOG,
+    ...EXTENDED_CATALOG,
+  }),
+);
+
+const LIT_FURNACES = new Set(['minecraft:furnace', 'minecraft:blast_furnace']);
+
+/** Every block name in the closed catalog (air excluded). */
+export const knownBlockNames = (): readonly string[] => [...ALL_BLOCKS.keys()];
+
+/** True when the block name of `state` has a catalog descriptor; air counts as known. */
+export const isKnownBlockState = (state: string): boolean => {
+  const { name } = parseBlockState(state);
+  return name === AIR || ALL_BLOCKS.has(name);
 };
 
-const FALLBACK_SHAPES: readonly [string, (tile: string) => BlockDescriptor][] = [
-  ['stairs', (t) => shapeBlock('stair', t)],
-  ['slab', (t) => shapeBlock('slab', t)],
-  ['wall', (t) => shapeBlock('wall', t)],
-  ['fence', (t) => shapeBlock('fence', t)],
-  ['pane', () => shapeBlock('pane', 'glass', { layer: 'cutout' })],
-  ['trapdoor', () => shapeBlock('trapdoor', 'oak_trapdoor', { layer: 'cutout' })],
-  ['door', () => shapeBlock('door', 'oak_door', { layer: 'cutout' })],
-  ['bed', () => shapeBlock('bed', 'bed_red', { layer: 'opaque' })],
-  ['carpet', () => shapeBlock('carpet', 'carpet_red', { layer: 'opaque' })],
-  ['table', (t) => shapeBlock('table', t, { layer: 'opaque' })],
-  [
-    'leaves',
-    () =>
-      full('leaves', 'leaves', 'leaves', 'leaves', {
-        layer: 'cutout',
-        solidOpaque: false,
-      }),
-  ],
-];
-
+/**
+ * Resolves a block state against the closed catalog. Unknown names are a compiler
+ * invariant violation: authored states are rejected by `structure.unknown-block`
+ * before any consumer sees them.
+ */
 export const describeBlockState = (state: string): BlockDescriptor => {
   const parsed = parseBlockState(state);
-  const direct = ALL_BLOCKS[parsed.name];
-  if (direct) {
-    if (parsed.name === 'minecraft:furnace' && parsed.properties.lit === 'true') {
-      return {
-        ...direct,
-        layer: 'emissive',
-        light: true,
-        front: 'furnace_lit',
-      };
-    }
-    return direct;
+  if (parsed.name === AIR) return AIR_DESCRIPTOR;
+  const direct = ALL_BLOCKS.get(parsed.name);
+  if (!direct) throw new Error(`Block "${parsed.name}" is not in the structure block catalog.`);
+  if (LIT_FURNACES.has(parsed.name) && parsed.properties.lit === 'true') {
+    return Object.freeze({
+      ...direct,
+      layer: 'emissive',
+      emissive: 'furnace',
+      light: true,
+      front: 'furnace_lit',
+    });
   }
-  const tile = hashFallbackTile(parsed.name);
-  const rule = FALLBACK_SHAPES.find(([substr]) => parsed.name.includes(substr));
-  return rule ? rule[1](tile) : full(tile);
+  return direct;
 };

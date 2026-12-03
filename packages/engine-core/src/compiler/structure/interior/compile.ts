@@ -1,5 +1,6 @@
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
 import type { InteriorRoomOp } from '../../../project/structure/interiorDef';
+import { parseBlockState } from '../../../project/structure/state';
 import {
   qualifyCustomAssetKey,
   type StructureOpeningMeta,
@@ -7,6 +8,8 @@ import {
 } from '../contract';
 import { voxelAt } from '../gridQuery';
 import { putVoxel, resolvePaletteEntry } from '../ops/jigsaw';
+import { assertCatalogTile } from '../tiles/blockCheck';
+import { describeBlockState } from '../tiles/blocks';
 import type { EvalState, FrameTransform } from '../weather/weathering';
 import { evaluateInteriorAudit } from './audit';
 import type { InteriorRoomInput, InteriorSubVoxelIR } from './contract';
@@ -92,7 +95,8 @@ const canCarveAlcoveCell = (
   const cur = voxelAt(state, x, y, z);
   if (cur <= 0) return false;
   const curState = state.states[cur] ?? '';
-  if (curState.includes('_door') || curState.includes('glass_pane')) return false;
+  const curShape = describeBlockState(curState).shape;
+  if (curShape === 'door' || curShape === 'pane') return false;
   const [ix, iz] = WALL_INWARD[carve.wall];
   if (isFragileOutwardBlock(state, x - ix, y, z - iz)) return false;
   return voxelAt(state, x + ix, y, z + iz) <= 0 || voxelAt(state, x - ix, y, z - iz) > 0;
@@ -164,13 +168,12 @@ const findRoofCoverY = (state: EvalState, x: number, yStart: number, z: number):
 const isHangingBelowCell = (state: EvalState, x: number, yBelow: number, z: number): boolean => {
   const v = voxelAt(state, x, yBelow, z);
   if (v <= 0) return false;
-  const name = state.states[v] ?? '';
+  const blockState = state.states[v] ?? '';
+  const { shape } = describeBlockState(blockState);
   return (
-    name.includes('hanging=true') ||
-    name.includes('chain') ||
-    name.includes('lantern') ||
-    name.includes('bell') ||
-    name.includes('banner')
+    parseBlockState(blockState).properties.hanging === 'true' ||
+    shape === 'chain' ||
+    shape === 'lantern'
   );
 };
 
@@ -251,6 +254,15 @@ const reconcileRoomVoxels = (
   clearOpenTrussCeiling(state, ownerPath, room, rooms, input);
 };
 
+/** Authored tile ids (architecture and volume trim) are checked whether or not a box uses them. */
+const assertAuthoredTiles = (ownerPath: string, input: InteriorRoomInput): void => {
+  const trim = input.architecture.trim_tile;
+  if (trim !== undefined) assertCatalogTile(ownerPath, trim);
+  for (const v of input.volumes) {
+    if ('trim_tile' in v && v.trim_tile !== undefined) assertCatalogTile(ownerPath, v.trim_tile);
+  }
+};
+
 const compileSingleInterior = (
   state: EvalState,
   ownerPath: string,
@@ -260,6 +272,7 @@ const compileSingleInterior = (
   rooms: readonly StructureRoomMeta[],
 ): CompiledInteriorRoom => {
   const ctx = lowerInteriorAstToInput(op, room, roomOpenings, state.seed);
+  assertAuthoredTiles(ownerPath, ctx.roomInput);
   const shell = buildInteriorShell(ctx.roomInput, collectCorbelCandidates(room));
   const volumes = buildSculptedVolumes(ctx.roomInput);
   reconcileRoomVoxels(state, ownerPath, volumes, roomOpenings, room, rooms, ctx.roomInput);
@@ -272,6 +285,7 @@ const compileSingleInterior = (
     clear_path_cells: solved.clearance.clear_path_cells,
     corbel_blocked_cells: shell.corbel_blocked_cells,
   };
+  for (const box of ir.boxes) assertCatalogTile(ownerPath, box.tile_id);
   const radiosity = computeInteriorRadiosity(
     solved.resolved_room,
     ir,

@@ -209,6 +209,8 @@ export interface WorldNightLight {
 }
 
 export interface WorldLivingState {
+  /** Time stage the authored atmosphere anchors; runtimes start here. */
+  readonly defaultStage: WorldTimeStageSpec['stage'];
   readonly timeStages: readonly WorldTimeStageSpec[];
   readonly weatherPresets: readonly WorldWeatherPresetSpec[];
   readonly nightLights: readonly WorldNightLight[];

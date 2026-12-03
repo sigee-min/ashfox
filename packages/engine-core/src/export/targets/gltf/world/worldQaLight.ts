@@ -1,57 +1,8 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldAtmospherePreset } from '../../../../project/world/contract';
-
-interface WorldLightPreset {
-  readonly zenithRgb: readonly [number, number, number];
-  readonly horizonRgb: readonly [number, number, number];
-  readonly sunHaloRgb: readonly [number, number, number];
-  readonly sunKeyRgb: readonly [number, number, number];
-  readonly ambientShadowRgb: readonly [number, number, number];
-  readonly horizonGlowStrength: number;
-  readonly fogWarmMix: number;
-}
-
-const GOLDEN_KEY_RGB: readonly [number, number, number] = [1.0, 184 / 255, 108 / 255];
-
-const WORLD_LIGHT_PRESETS: Readonly<Record<WorldAtmospherePreset, WorldLightPreset>> = {
-  golden_hour: {
-    zenithRgb: [72, 92, 140],
-    horizonRgb: [255, 194, 128],
-    sunHaloRgb: [255, 214, 148],
-    sunKeyRgb: [GOLDEN_KEY_RGB[0] * 1.08, GOLDEN_KEY_RGB[1] * 1.16, GOLDEN_KEY_RGB[2] * 1.06],
-    ambientShadowRgb: [0.26, 0.35, 0.56],
-    horizonGlowStrength: 0.5,
-    fogWarmMix: 0.16,
-  },
-  clear_day: {
-    zenithRgb: [72, 128, 202],
-    horizonRgb: [207, 228, 247],
-    sunHaloRgb: [255, 238, 194],
-    sunKeyRgb: [1.04, 1.0, 0.9],
-    ambientShadowRgb: [0.3, 0.42, 0.62],
-    horizonGlowStrength: 0.1,
-    fogWarmMix: 0,
-  },
-  overcast: {
-    zenithRgb: [122, 134, 148],
-    horizonRgb: [185, 196, 207],
-    sunHaloRgb: [214, 220, 226],
-    sunKeyRgb: [0.72, 0.74, 0.78],
-    ambientShadowRgb: [0.34, 0.38, 0.46],
-    horizonGlowStrength: 0.08,
-    fogWarmMix: 0,
-  },
-  twilight: {
-    zenithRgb: [28, 36, 78],
-    horizonRgb: [148, 114, 158],
-    sunHaloRgb: [240, 148, 118],
-    sunKeyRgb: [0.92, 0.62, 0.52],
-    ambientShadowRgb: [0.18, 0.25, 0.48],
-    horizonGlowStrength: 0.34,
-    fogWarmMix: 0.12,
-  },
-};
+import { WORLD_LIGHT_PRESETS } from '../../../../compiler/world/atmoLook';
+import { WATER_BANDS } from './worldSurfaceTable';
 
 /** Computes normalized sun direction vector `[x, y, z]` from atmosphere angles. */
 export const computeWorldSunDir = (product: WorldProduct): readonly [number, number, number] => {
@@ -96,27 +47,16 @@ export const shadeRiserRgb = (
   ];
 };
 
-/** Shades rivers, lakes, and oceans with natural alpine teal-blue depth and shadowed valley response. */
+/** QA display colour of a GLB water band, plus the golden-hour sun shimmer lighting term. */
 export const shadeWaterRgb = (
   preset: WorldAtmospherePreset,
-  waterH: number,
-  rawH: number,
+  band: number,
   sunDot: number,
-  riverMask = 0,
 ): readonly [number, number, number] => {
-  const depth = Math.max(0, waterH - rawH);
-  const isStream = riverMask >= 0.2;
-  const base: readonly [number, number, number] = isStream
-    ? depth <= 0.9
-      ? [44, 108, 134]
-      : [28, 76, 114]
-    : depth <= 1.2
-      ? [92, 178, 204]
-      : depth <= 4
-        ? [28, 128, 168]
-        : [16, 56, 118];
+  const rgb = WATER_BANDS[band]!;
+  const base: readonly [number, number, number] = [rgb[0] * 255, rgb[1] * 255, rgb[2] * 255];
   if (preset !== 'golden_hour') return base;
-  const shimmer = (isStream ? 0.04 : 0.06) + clamp01(sunDot) * 0.08;
+  const shimmer = 0.06 + clamp01(sunDot) * 0.08;
   return [
     base[0] * (1 - shimmer) + 255 * shimmer,
     base[1] * (1 - shimmer) + 200 * shimmer,

@@ -37,6 +37,7 @@ palette {
 - Every state uses `namespace:block_id[key=value,...]` syntax. The solver automatically resolves corner stairs (`inner_left|inner_right|outer_left|outer_right`) and connected fence/wall/pane sides (`north|east|south|west`), and emits `minecraft:jigsaw` block entities for `std.entry`, `std.road`, and `std.wall_join` `anchor` connectors in `.nbt`.
 - `mix("block" * weight, ...)` selects deterministic seeded surface variation per voxel (supports decimal ratios or `%`).
 - `asset(alias, "fallback")` places an imported `.ashfox` model (`model Name { … }`) as an instanced mesh in GLB and `render` previews while writing the specified Minecraft fallback state into `.nbt`.
+- Block names must be in the closed structure block catalog. Any other name, including every `mix` option and `asset` fallback, fails with `structure.unknown-block` and a nearest-name suggestion; Ashfox never guesses a substitute block.
 
 ## Semantic layout and architectural ops
 

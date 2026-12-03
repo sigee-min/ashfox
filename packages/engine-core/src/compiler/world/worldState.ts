@@ -1,56 +1,15 @@
 import { round2 } from '@ashfox/internal-contracts';
+import type { WorldSourceUnit } from '../../project/world/contract';
+import { climateAt } from './biome';
+import { deriveTimeStages, WORLD_LIGHT_PRESETS } from './atmoLook';
 import type {
   WorldCompiledLandmark,
   WorldCompiledPoi,
   WorldCompiledSettlement,
   WorldLivingState,
   WorldNightLight,
-  WorldTimeStageSpec,
   WorldWeatherPresetSpec,
 } from './contract';
-
-const DEFAULT_TIME_STAGES: readonly WorldTimeStageSpec[] = [
-  {
-    stage: 'dawn',
-    sunElevationDeg: 10,
-    sunAzimuthDeg: 95,
-    skyColor: '#6f87b2',
-    horizonColor: '#f2b88a',
-    fogColor: '#dfb89c',
-    fogDensity: 0.0024,
-    ambientRgb: [0.68, 0.62, 0.72],
-  },
-  {
-    stage: 'noon',
-    sunElevationDeg: 58,
-    sunAzimuthDeg: 205,
-    skyColor: '#5c93d4',
-    horizonColor: '#c6dff4',
-    fogColor: '#cfe4f7',
-    fogDensity: 0.0012,
-    ambientRgb: [0.88, 0.91, 0.96],
-  },
-  {
-    stage: 'golden_hour',
-    sunElevationDeg: 14,
-    sunAzimuthDeg: 238,
-    skyColor: '#5c72a4',
-    horizonColor: '#f4b572',
-    fogColor: '#e8c49e',
-    fogDensity: 0.0022,
-    ambientRgb: [0.82, 0.72, 0.62],
-  },
-  {
-    stage: 'night',
-    sunElevationDeg: -14,
-    sunAzimuthDeg: 315,
-    skyColor: '#12182b',
-    horizonColor: '#243052',
-    fogColor: '#1d2642',
-    fogDensity: 0.0028,
-    ambientRgb: [0.24, 0.3, 0.46],
-  },
-];
 
 const WEATHER_PRESETS: readonly WorldWeatherPresetSpec[] = [
   {
@@ -125,13 +84,28 @@ const collectDeclaredNightLights = (
   return lights;
 };
 
-/** Emits 4-stage day/night lighting curves, biome weather presets, and declared-only night lights. */
+const presentClimates = (climates: Uint8Array): ReadonlySet<string> => {
+  const seen = new Set<string>();
+  for (const idx of new Set(climates)) seen.add(climateAt(idx));
+  return seen;
+};
+
+/**
+ * Emits day/night time stages derived from the authored atmosphere, the weather presets
+ * whose climates occur in the compiled world, and declared-only night lights.
+ */
 export const compileLivingWorldState = (
+  source: WorldSourceUnit,
+  climates: Uint8Array,
   settlements: readonly WorldCompiledSettlement[],
   pois: readonly WorldCompiledPoi[],
   landmarks: readonly WorldCompiledLandmark[],
-): WorldLivingState => ({
-  timeStages: DEFAULT_TIME_STAGES,
-  weatherPresets: WEATHER_PRESETS,
-  nightLights: collectDeclaredNightLights(settlements, pois, landmarks),
-});
+): WorldLivingState => {
+  const present = presentClimates(climates);
+  return {
+    defaultStage: WORLD_LIGHT_PRESETS[source.atmosphere.preset].anchorStage,
+    timeStages: deriveTimeStages(source.atmosphere),
+    weatherPresets: WEATHER_PRESETS.filter((w) => w.climates.some((c) => present.has(c))),
+    nightLights: collectDeclaredNightLights(settlements, pois, landmarks),
+  };
+};

@@ -1,6 +1,11 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { sampleGridBilinear } from '../../../../compiler/world/noise';
-import { BIOME_TILE_IDX, DEFAULT_BIOME_IDX, resolveTerrainOrRoadCell } from './worldSurfaceTable';
+import {
+  BIOME_TILE_IDX,
+  DEFAULT_BIOME_IDX,
+  resolveTerrainOrRoadCell,
+  worldWaterBands,
+} from './worldSurfaceTable';
 
 export interface ChunkColumnScratch {
   capacity: number;
@@ -47,6 +52,7 @@ const CELL_TINT_SCRATCH = new Float64Array(3);
 
 const writeSingleColumnScratch = (
   hf: WorldProduct['heightfield'],
+  waterBands: Int8Array,
   scratch: ChunkColumnScratch,
   cellIdx: number,
   idx: number,
@@ -56,7 +62,8 @@ const writeSingleColumnScratch = (
   const rawH = Math.round(sampleGridBilinear(hf.heights, hf.gridSize, hf.size, wx, wz));
   const cellH = hf.heights[idx]!;
   const waterRaw = hf.waterLevel[idx]!;
-  const isWettedRiver = hf.riverMask[idx]! >= 0.22 && waterRaw > cellH + 0.05;
+  const band = waterBands[idx]!;
+  const isWettedRiver = hf.riverMask[idx]! >= 0.22 && band >= 0;
   const h = isWettedRiver ? Math.min(rawH, Math.round(cellH)) : rawH;
   const rawBiome = hf.biomes[idx]!;
   const biomeIdx = rawBiome < BIOME_TILE_IDX.length ? rawBiome : DEFAULT_BIOME_IDX;
@@ -91,7 +98,8 @@ const writeSingleColumnScratch = (
   scratch.flags[cellIdx] = hf.cavePortalMask[idx] === 1 ? 1 : 0;
   scratch.keys[cellIdx] =
     (((tileIdx & 0xf) << 15) | ((qr & 0x1f) << 10) | ((qg & 0x1f) << 5) | (qb & 0x1f)) >>> 0;
-  scratch.waterTops[cellIdx] = waterRaw > h + 0.05 ? waterRaw : -1e6;
+  scratch.waterTops[cellIdx] = band >= 0 ? waterRaw : -1e6;
+  scratch.waterBands[cellIdx] = band;
   const cOff = cellIdx * 3;
   scratch.rgb[cOff] = r;
   scratch.rgb[cOff + 1] = g;
@@ -111,6 +119,7 @@ export const fillChunkColumnScratch = (
   const half = hf.size * 0.5;
   const invCell = 1 / hf.cellSize;
   const maxGrid = hf.gridSize - 1;
+  const waterBands = worldWaterBands(hf);
   for (let lz = 0; lz < n; lz += 1) {
     const wz = originZ + (lz + 0.5) * stepM;
     const gz = clampGridCoord(Math.round((wz + half) * invCell), maxGrid);
@@ -119,7 +128,7 @@ export const fillChunkColumnScratch = (
     for (let lx = 0; lx < n; lx += 1) {
       const wx = originX + (lx + 0.5) * stepM;
       const gx = clampGridCoord(Math.round((wx + half) * invCell), maxGrid);
-      writeSingleColumnScratch(hf, scratch, cellRow + lx, gridRow + gx, wx, wz);
+      writeSingleColumnScratch(hf, waterBands, scratch, cellRow + lx, gridRow + gx, wx, wz);
     }
   }
 };

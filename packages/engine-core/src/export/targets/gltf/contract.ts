@@ -1,6 +1,7 @@
 import type { HooksDocument } from '../../../hooks/contract';
 import type { BoneNode, MotionCue } from '../../../model';
 import type { Gltf2ExportProfile } from '../../../model/exportFormat';
+import type { TextureMagFilter, TextureMinFilter } from '../../../model/textureFilter';
 
 export type GltfExtensionName =
   | 'EXT_meshopt_compression'
@@ -169,8 +170,8 @@ export interface GltfTexture {
 }
 
 export interface GltfSampler {
-  magFilter: 9728 | 9729;
-  minFilter: 9728 | 9729;
+  magFilter: TextureMagFilter;
+  minFilter: TextureMinFilter;
   wrapS: 10497;
   wrapT: 10497;
 }

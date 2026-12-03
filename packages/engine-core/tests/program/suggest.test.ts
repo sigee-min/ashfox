@@ -240,7 +240,7 @@ assert.equal(docsHint('model'), "Hint: run 'ashfox docs model'");
   assert.throws(
     () =>
       parseVfxSource(
-        'ashfox 1\nvfx spark {\n  element slash {\n    color = cor;\n  }\n}',
+        'ashfox 1\nvfx spark {\n  element slash : slash_arc {\n    color = cor;\n  }\n}',
         'spark.ashfox',
       ),
     (err: unknown) => {

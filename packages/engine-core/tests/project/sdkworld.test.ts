@@ -272,8 +272,14 @@ const runThreeWorldRuntimeTest = async (
     'chunk LOD must use the distances declared on its owning node',
   );
 
+  assert.equal(
+    world.activeTimeStage,
+    'golden_hour',
+    'runtime starts at the authored atmosphere stage',
+  );
   assert.equal(world.setTimeStage('night')?.stage, 'night');
-  assert.equal(world.setWeather('snowstorm')?.preset, 'snowstorm');
+  assert.equal(world.setWeather('snowstorm'), undefined, 'temperate world ships no snowstorm');
+  assert.equal(world.setWeather('rain')?.preset, 'rain');
   assert.ok(scene.fog instanceof THREE.FogExp2);
   assert.ok(world.getActiveNightLights().length >= 2);
 

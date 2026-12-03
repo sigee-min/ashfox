@@ -106,13 +106,17 @@ vfx spark_burst {
   return compileDirectoryWorkspace(cfg, files);
 };
 
-// 1. Valid cues pass with zero warnings.
+/** Cue warnings only: the Bedrock export separately reports the VFX mesh elements it drops. */
+const cueWarnings = (warnings: readonly { code: string; message: string }[] | undefined) =>
+  (warnings ?? []).filter((w) => w.code !== 'vfx.bedrock.unsupported');
+
+// 1. Valid cues pass with zero cue warnings.
 const valid = makeWorkspace(
   undefined,
   'cue 0.1s sound "slash_swing" at weapon_tip;\n    cue 0.2s vfx "spark_burst" at weapon_tip;',
 );
 assert.equal(valid.ok, true, valid.ok ? '' : JSON.stringify(valid.diagnostics));
-if (valid.ok) assert.equal(valid.warnings, undefined);
+if (valid.ok) assert.deepEqual(cueWarnings(valid.warnings), []);
 
 // 2. Typo in sound/vfx cue in multi-asset workspace emits warning with Levenshtein suggestion.
 const typo = makeWorkspace(
@@ -121,7 +125,7 @@ const typo = makeWorkspace(
 );
 assert.equal(typo.ok, true, typo.ok ? '' : JSON.stringify(typo.diagnostics));
 if (typo.ok) {
-  assert.equal(typo.warnings?.length, 2);
+  assert.equal(cueWarnings(typo.warnings).length, 2);
   const soundWarn = typo.warnings?.find((w) => w.code === 'workspace.cue.missing_sound');
   const vfxWarn = typo.warnings?.find((w) => w.code === 'workspace.cue.missing_vfx');
   assert.match(soundWarn?.message ?? '', /Did you mean "slash_swing"\?/);

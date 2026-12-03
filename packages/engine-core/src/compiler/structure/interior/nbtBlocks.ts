@@ -1,4 +1,6 @@
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
+import { parseBlockState } from '../../../project/structure/state';
+import { describeBlockState, type BlockDescriptor, type BlockShapeKind } from '../tiles/blocks';
 import {
   type AlcoveVolumeSpec,
   type InteriorOpeningSpan,
@@ -94,20 +96,30 @@ export const partitionBlockState = (
       ? 'minecraft:glass_pane'
       : 'minecraft:oak_fence';
 
-const isPassableVanillaState = (s: string): boolean =>
-  s === 'minecraft:air' ||
-  s.includes('_door') ||
-  s.includes('_carpet') ||
-  s.includes('torch') ||
-  (s.includes('lantern') && !s.includes('sea_lantern'));
+const DESC_CACHE = new Map<string, BlockDescriptor>();
+const descOf = (state: string): BlockDescriptor => {
+  let hit = DESC_CACHE.get(state);
+  if (!hit) {
+    hit = describeBlockState(state);
+    DESC_CACHE.set(state, hit);
+  }
+  return hit;
+};
 
-const WALL_MOUNT_KEYS = ['torch', 'trapdoor', 'pane', 'bars', 'fence', 'slab'];
-const isWallMountableState = (s: string): boolean =>
-  WALL_MOUNT_KEYS.some((k) => s.includes(k)) ||
-  (s.includes('lantern') && !s.includes('sea_lantern'));
+const isPassableVanillaState = (s: string): boolean => descOf(s).passable;
+
+const WALL_MOUNT_SHAPES = new Set<BlockShapeKind>([
+  'torch',
+  'trapdoor',
+  'pane',
+  'fence',
+  'slab',
+  'lantern',
+]);
+const isWallMountableState = (s: string): boolean => WALL_MOUNT_SHAPES.has(descOf(s).shape);
 
 const isHangingState = (state: string): boolean =>
-  state.includes('hanging=true') || state.includes('chain');
+  parseBlockState(state).properties.hanging === 'true' || descOf(state).shape === 'chain';
 
 export const idxOf = (c: LowerCtx, lx: number, ly: number, lz: number): number =>
   (ly * c.d + lz) * c.w + lx;

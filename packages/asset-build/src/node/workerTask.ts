@@ -3,6 +3,7 @@ import { compileSoundRecipe, type SoundProduct } from '@ashfox/audio-core';
 import {
   collectModelCueTarget,
   readDirectoryWorkspace,
+  vfxExportWarnings,
   type DirectoryFile,
   type GlbPerformanceMetrics,
   type StructureAuditReport,
@@ -10,7 +11,13 @@ import {
   type WorkspaceEntrySelector,
 } from '@ashfox/engine-core';
 import { checkSnapshot } from '../bundle/compile';
-import { BuildFailure, type Artifact, type AssetMetadata, type Snapshot } from '../bundle/contract';
+import {
+  BuildFailure,
+  type Artifact,
+  type AssetMetadata,
+  type FailureDiagnostic,
+  type Snapshot,
+} from '../bundle/contract';
 import type { DeliveryTarget } from '../bundle/delivery/contract';
 import { openModelProject } from '../bundle/delivery/model';
 import { PRODUCT_DELIVERY_REGISTRY, deliverProductTarget } from '../bundle/delivery/registry';
@@ -99,6 +106,7 @@ export type WorkerTaskResult =
       readonly audit?: StructureAuditReport;
       readonly pkgInterfaces?: readonly PackageInterfaceDigest[];
       readonly cueSummary?: WorkspaceCueModelTarget;
+      readonly warnings?: readonly FailureDiagnostic[];
     }
   | {
       readonly kind: 'build-entry';
@@ -107,6 +115,7 @@ export type WorkerTaskResult =
       readonly audit?: StructureAuditReport;
       readonly pkgInterfaces?: readonly PackageInterfaceDigest[];
       readonly cueSummary?: WorkspaceCueModelTarget;
+      readonly warnings?: readonly FailureDiagnostic[];
       readonly targets: readonly TargetOutput[];
     }
   | BuildWorldChunkOutput;
@@ -153,6 +162,7 @@ const runCheckEntryTask = (
     productKind: product.kind,
     entry: product.entry,
     ...(product.kind === 'structure' ? { audit: product.structure.audit } : {}),
+    ...(product.kind === 'vfx' ? { warnings: vfxExportWarnings(product) } : {}),
     ...(product.kind === 'model'
       ? {
           pkgInterfaces: product.workspace.lock.packages.map((p) => ({

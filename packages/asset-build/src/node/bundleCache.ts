@@ -11,6 +11,7 @@ import {
   type AssetMetadata,
   type CatalogAsset,
   type CompiledBundle,
+  type FailureDiagnostic,
   type Snapshot,
 } from '../bundle/contract';
 import { digest, json } from '../shared/digest';
@@ -37,6 +38,7 @@ export interface ResolvedBuildEntry {
   })[];
   readonly pkgInterfaces?: readonly PackageInterfaceDigest[];
   readonly cueSummary?: WorkspaceCueModelTarget;
+  readonly warnings?: readonly FailureDiagnostic[];
 }
 
 interface CachedFileMeta {
@@ -50,6 +52,7 @@ interface CachedBuildEntry {
   readonly metadata: AssetMetadata;
   readonly pkgInterfaces?: readonly PackageInterfaceDigest[];
   readonly cueSummary?: WorkspaceCueModelTarget;
+  readonly warnings?: readonly FailureDiagnostic[];
   readonly targets: readonly {
     readonly targetName: string;
     readonly files: readonly CachedFileMeta[];
@@ -176,6 +179,7 @@ export const readCachedBuildEntry = (
     targets: targetOutputs,
     pkgInterfaces: hit.meta.pkgInterfaces,
     ...(hit.meta.cueSummary ? { cueSummary: hit.meta.cueSummary } : {}),
+    ...(hit.meta.warnings ? { warnings: hit.meta.warnings } : {}),
   };
 };
 
@@ -222,6 +226,7 @@ export const writeCachedBuildEntry = (
     metadata: resolved.metadata,
     pkgInterfaces: resolved.pkgInterfaces,
     ...(resolved.cueSummary ? { cueSummary: resolved.cueSummary } : {}),
+    ...(resolved.warnings ? { warnings: resolved.warnings } : {}),
     targets: cachedTargets,
   };
   writeCacheBinary(

@@ -39,13 +39,21 @@ interface NodeCheckResult {
   readonly warnings?: readonly FailureDiagnostic[];
 }
 
-const collectCueWarningsFromPlan = (
+/** Workspace cue-link warnings, then each entry's own warnings. */
+const collectPlanWarnings = (
   plan: NonNullable<ReturnType<typeof planWorkspaceExecution>>,
-  models: readonly WorkspaceCueModelTarget[],
+  entries: readonly {
+    readonly cueSummary?: WorkspaceCueModelTarget;
+    readonly warnings?: readonly FailureDiagnostic[];
+  }[],
 ): readonly FailureDiagnostic[] => {
   const sounds = plan.entries.filter((e) => e.kind === 'sound').map((e) => e.entry.entryName);
   const vfx = plan.entries.filter((e) => e.kind === 'vfx').map((e) => e.entry.entryName);
-  return verifyWorkspaceCueLinks(plan.config, plan.entries.length, sounds, vfx, models);
+  const models = entries.flatMap((e) => (e.cueSummary ? [e.cueSummary] : []));
+  return [
+    ...verifyWorkspaceCueLinks(plan.config, plan.entries.length, sounds, vfx, models),
+    ...entries.flatMap((e) => e.warnings ?? []),
+  ];
 };
 
 const partitionCheckEntries = (entries: readonly PlannedEntry[], cache: DiskCacheContext) => {
@@ -136,10 +144,7 @@ export const checkNodeSnapshot = async (
       ),
     )
     .map((e) => results.get(entrySelectorKey(e.entry))!);
-  const warnings = collectCueWarningsFromPlan(
-    plan,
-    ordered.flatMap((p) => (p.kind === 'model' && p.cueSummary ? [p.cueSummary] : [])),
-  );
+  const warnings = collectPlanWarnings(plan, ordered);
   return {
     sourceHash: plan.sourceHash,
     products: ordered,
@@ -227,12 +232,7 @@ export const compileNodeBundle = async (
     await pool.close();
   }
   assertNoLoopPackBindings(plan.config, resolved);
-  const warnings = collectCueWarningsFromPlan(
-    plan,
-    [...resolved.values()].flatMap((r) =>
-      r.productKind === 'model' && r.cueSummary ? [r.cueSummary] : [],
-    ),
-  );
+  const warnings = collectPlanWarnings(plan, [...resolved.values()]);
   const modelWorkspaceHash = resolveModelWorkspaceHashIfNeeded(
     plan,
     snapshot.files,

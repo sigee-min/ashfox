@@ -1,7 +1,5 @@
 ashfox 1
 world frostspire_basin {
-  import "std/core/theme/frost_citadel" as theme;
-
   outputs = [glb];
 
   preview vista { camera = perspective; azimuth = 32; elevation = 24; zoom = 1.05; width = 640; height = 400; }

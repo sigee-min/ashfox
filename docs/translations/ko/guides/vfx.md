@@ -1,6 +1,6 @@
 # 스타일라이즈드 VFX 제작과 검토
 
-네이티브 `.ashfox` 원본(`ashfox 1`, `vfx <id>`)으로 스타일라이즈드 게임용 이펙트를 작성하고 CLI로 컴파일합니다. 각 이펙트는 3종 런타임 산출물(`KHR_materials_unlit`·`extras.ashfoxBlendMode`를 포함한 `.glb`, 셰이더·타이밍 레시피 `.vfx.json`, 베이크된 입자 시뮬레이션 `.particle.json`)을 출력하며 필요 시 2D 플립북 시트(`sheet = flipbook`)를 생성합니다.
+네이티브 `.ashfox` 원본(`ashfox 1`, `vfx <id>`)으로 스타일라이즈드 게임용 이펙트를 작성하고 CLI로 컴파일합니다. 각 이펙트는 3종 런타임 산출물(`KHR_materials_unlit`·`extras.ashfoxBlendMode`를 포함한 `.glb`, 셰이더·타이밍 레시피 `.vfx.json`, `<target>.bedrock/` 아래의 Bedrock 리소스 팩 조각: `particles/*.particle.json`과 이들이 참조하는 `textures/particle/*.png` 스프라이트)을 출력하며 필요 시 2D 플립북 시트(`sheet = flipbook`)를 생성합니다.
 
 ## 스타일라이즈드 VFX 작성하기
 
@@ -15,5 +15,6 @@
 3. **플립북 및 피크 프레임 점검**: `preview flipbook { sheet = flipbook; }`로 스프라이트 시트와 `.flipbook.json` 메타데이터를 렌더링하고 `time = ...` 및 `background = dark` 뷰로 프레임별 실루엣과 타이밍을 확인하세요.
 4. **예산 제한 및 표준 레시피**: 빌드된 `.glb` 산출물은 게임용 예산(`<= 4` 드로우, `<= 2,500` 삼각형, `<= 150 KB`)을 준수합니다. `std/vfx/*`(`weapon/plasma_bolt`, `shield/*`, `magic/*`, `weather/*`, `impact/*`)의 파라메트릭 `export recipe`를 `use`로 재사용할 수 있으며 예제는 `showcase/assets/vfx/plasma_bolt.ashfox`를 참고하세요.
 5. **런타임 GLB 레이아웃**: 각 파티클 버스트는 리지드 스키닝 메시로 변환됩니다. 버스트는 입자당 1개의 조인트와 색상 단계당 1개의 STEP 전환 자식 조인트를 가지며, 단계별 색조는 `COLOR_0`에 저장됩니다. 각 청크는 최대 64개의 조인트를 바인딩하며 1회의 드로우 콜로 렌더링됩니다. 모든 청크는 하나의 언릿(unlit) 머티리얼을 공유하며 `extras.ashfoxKind = "vfx_burst_skin"` 태그가 붙습니다. 스키닝된 청크 노드는 로컬 변환이 없는 씬 루트입니다. 모든 입자 조인트는 스케일 `0`에서 시작하므로 런타임은 이러한 청크의 오브젝트별 절두체 컬링(frustum culling)을 꺼야 합니다(생성된 런타임 SDK가 이를 처리합니다). 요소의 모든 디졸브·알파 페이드 프레임은 하나의 머티리얼을 공유합니다. 디졸브 프레임은 불투명도를 아틀라스 셀에 베이크하고, 알파 전용 프레임은 프레임별 정점 알파를 전달합니다.
+6. **Bedrock 파티클 변환**: 각 `emitter`는 시작 시간, 방출 구간, 속도·수명 범위, 형태, 중력, 항력, 회전, 수명별 크기 곡선, 팔레트 그라디언트를 블록 단위(작성 16 px = 1 블록, GLB와 같은 척도)로 담은 `.particle.json` 하나가 됩니다. `<target>.bedrock/`을 리소스 팩 루트에 복사하세요. Bedrock이 표현할 수 없는 동작(메시 요소, `turbulence`, `vortex`, `ground`, 속도 늘이기 길이, `arc` 호 범위)은 `vfx.bedrock.unsupported` 빌드 경고로 보고되며 GLB와 플립북에는 그대로 남습니다.
 
 전체 `ashfox 1` VFX 문법과 블록 옵션은 [VFX 문법 레퍼런스](../language/vfx.md)를 참고하세요.

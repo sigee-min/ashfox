@@ -1,3 +1,4 @@
+import type { TextureFilter } from '../../../../model/textureFilter';
 import type { CanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import type { GltfSampler } from '../contract';
 
@@ -63,18 +64,24 @@ export const insetChartUvs = (
   return out;
 };
 
-/** Deduplicate glTF samplers globally so at most 2 samplers (nearest + linear) are emitted. */
-export const ensureGltfSampler = (
-  samplers: GltfSampler[],
-  sampling: 'nearest' | 'linear',
-): number => {
-  const filter = sampling === 'nearest' ? 9728 : 9729;
+/** Deduplicate glTF samplers by the shared texture filter authority (repeat wrapping). */
+export const ensureGltfSampler = (samplers: GltfSampler[], filter: TextureFilter): number => {
   const hit = samplers.findIndex(
     (s) =>
-      s.magFilter === filter && s.minFilter === filter && s.wrapS === 10497 && s.wrapT === 10497,
+      s.magFilter === filter.magFilter &&
+      s.minFilter === filter.minFilter &&
+      s.wrapS === 10497 &&
+      s.wrapT === 10497,
   );
   if (hit >= 0) return hit;
-  return samplers.push({ magFilter: filter, minFilter: filter, wrapS: 10497, wrapT: 10497 }) - 1;
+  return (
+    samplers.push({
+      magFilter: filter.magFilter,
+      minFilter: filter.minFilter,
+      wrapS: 10497,
+      wrapT: 10497,
+    }) - 1
+  );
 };
 
 /** Remap normalized [0, 1] UVs into a packed mega-atlas sub-rect. */

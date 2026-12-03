@@ -1,7 +1,9 @@
 import { clamp01 } from '@ashfox/internal-contracts';
+import { slerpQuat } from '../../../../animation/quat';
+import { resolveTextureFilter } from '../../../../model/textureFilter';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
-import type { VfxBlendMode } from '../../../../vfx/contract';
+import { VFX_UNIT_SCALE, type VfxBlendMode } from '../../../../vfx/contract';
 import { GltfBinaryWriter } from '../mesh/binary';
 import type {
   GltfAnimation,
@@ -14,7 +16,7 @@ import type {
 } from '../contract';
 import { createUnlitMaterial } from '../material/material';
 
-export const UNIT_SCALE = 1 / 16;
+export const UNIT_SCALE = VFX_UNIT_SCALE;
 
 export interface VfxGlbState {
   readonly writer: GltfBinaryWriter;
@@ -71,7 +73,8 @@ export const uploadTextureImage = (
   const bufferView = state.writer.addBufferView(png);
   const imageIndex = state.images.length;
   state.images.push({ bufferView, mimeType: 'image/png', name });
-  state.samplers.push({ magFilter: 9729, minFilter: 9729, wrapS: 10497, wrapT: 10497 });
+  // Flipbook frames share one sheet, so the VFX preview and export never minify across frames.
+  state.samplers.push({ ...resolveTextureFilter('linear', false), wrapS: 10497, wrapT: 10497 });
   return imageIndex;
 };
 
@@ -99,16 +102,82 @@ export const addUnlitMaterial = (
   return matIndex;
 };
 
+type Key = readonly number[];
+type Quat4 = [number, number, number, number];
+
+/** Value of a sorted track at `t`, interpolated the way the preview evaluator and glTF do. */
+const sampleKeysAt = (
+  times: readonly number[],
+  keys: readonly Key[],
+  t: number,
+  interpolation: 'LINEAR' | 'STEP',
+  rotation: boolean,
+): Key => {
+  if (t <= times[0]!) return keys[0]!;
+  for (let i = 0; i < times.length - 1; i += 1) {
+    const t0 = times[i]!;
+    const t1 = times[i + 1]!;
+    if (t >= t1) continue;
+    const a = keys[i]!;
+    if (interpolation === 'STEP' || t1 <= t0) return a;
+    const u = (t - t0) / (t1 - t0);
+    const b = keys[i + 1]!;
+    if (rotation) return slerpQuat(a as Quat4, b as Quat4, u);
+    return a.map((v, c) => v + (b[c]! - v) * u);
+  }
+  return keys[keys.length - 1]!;
+};
+
+/**
+ * Clips a track to the clip's [0, ∞) timeline. Tracks born before the clip starts (loop
+ * pre-warm emitters with negative `at`) would otherwise write negative sampler inputs, which
+ * glTF forbids; the clipped track keeps the exact pose the evaluator shows at t = 0.
+ */
+export const clipTrackToClipStart = (
+  times: readonly number[],
+  values: readonly number[],
+  componentCount: 3 | 4,
+  interpolation: 'LINEAR' | 'STEP',
+  rotation: boolean,
+): { readonly times: readonly number[]; readonly values: readonly number[] } => {
+  if (times.length === 0 || times[0]! >= 0) return { times, values };
+  const keys: Key[] = times.map((_, i) =>
+    values.slice(i * componentCount, (i + 1) * componentCount),
+  );
+  const first = times.findIndex((t) => t > 0);
+  const tail = first < 0 ? [] : times.slice(first).map((t, i) => [t, i + first] as const);
+  const atZero = sampleKeysAt(times, keys, 0, interpolation, rotation);
+  return {
+    times: [0, ...tail.map(([t]) => t)],
+    values: [...atZero, ...tail.flatMap(([, i]) => keys[i]!)],
+  };
+};
+
+/**
+ * Start of a visibility timeline whose first switch lands at `firstSwitch`: clip start when
+ * the switch is later, otherwise a moment before it (clipped back to 0 by the channel writer).
+ */
+export const visibilityTrackStart = (firstSwitch: number): number =>
+  firstSwitch > 0 ? 0 : firstSwitch - 1;
+
 export const addAnimatedChannel = (
   state: VfxGlbState,
   anim: GltfAnimation,
   node: number,
   path: 'translation' | 'rotation' | 'scale',
-  times: readonly number[],
-  values: readonly number[],
+  rawTimes: readonly number[],
+  rawValues: readonly number[],
   componentCount: 3 | 4,
   interpolation: 'LINEAR' | 'STEP',
 ): void => {
+  const clipped = clipTrackToClipStart(
+    rawTimes,
+    rawValues,
+    componentCount,
+    interpolation,
+    path === 'rotation',
+  );
+  const { times, values } = clipped;
   const cleanTimes: number[] = [];
   const cleanValues: number[] = [];
   let prevF32 = -Infinity;

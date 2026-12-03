@@ -41,7 +41,7 @@ const parseAnyModule = (source: string, file: string): NativeSourceMetadata | nu
 
 type UnitWithMeta = {
   id: string;
-  imports: readonly { path: string }[];
+  imports?: readonly { path: string }[];
   outputs: NativeSourceMetadata['outputs'];
 };
 
@@ -49,7 +49,7 @@ const freezeMeta = (kind: NativeSourceMetadata['kind'], unit: UnitWithMeta): Nat
   Object.freeze({
     kind,
     id: unit.id,
-    imports: Object.freeze(unit.imports.map((i) => i.path)),
+    imports: Object.freeze(unit.imports?.map((i) => i.path) ?? []),
     outputs: Object.freeze([...unit.outputs]) as NativeSourceMetadata['outputs'],
   });
 

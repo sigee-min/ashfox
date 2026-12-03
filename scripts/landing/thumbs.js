@@ -85,18 +85,16 @@ const bundleThreeRuntime = () => {
       contents: `
         import * as THREE from 'three';
         import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-        import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
         import {
-          STUDIO_ENVIRONMENT_INTENSITY,
-          STUDIO_LIGHTING_PROFILE,
           STUDIO_RENDERER_CONFIG,
+          addViewportLighting,
+          applyStudioEnvironment,
         } from './packages/render-core/src/viewportEnvironment.ts';
         window.__THREE_THUMBS__ = {
           THREE,
           GLTFLoader,
-          RoomEnvironment,
-          STUDIO_ENVIRONMENT_INTENSITY,
-          STUDIO_LIGHTING_PROFILE,
+          addViewportLighting,
+          applyStudioEnvironment,
           STUDIO_RENDERER_CONFIG,
         };
       `,
@@ -123,9 +121,8 @@ const renderHtml = (items) => `<!doctype html>
   const {
     THREE,
     GLTFLoader,
-    RoomEnvironment,
-    STUDIO_ENVIRONMENT_INTENSITY,
-    STUDIO_LIGHTING_PROFILE,
+    addViewportLighting,
+    applyStudioEnvironment,
     STUDIO_RENDERER_CONFIG,
   } = window.__THREE_THUMBS__;
   const canvas = document.getElementById('c');
@@ -135,9 +132,6 @@ const renderHtml = (items) => `<!doctype html>
   renderer.toneMappingExposure = STUDIO_RENDERER_CONFIG.toneMappingExposure;
   renderer.setPixelRatio(1);
   renderer.setSize(${WIDTH}, ${HEIGHT}, false);
-
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
 
   const bgCanvas = document.createElement('canvas');
   bgCanvas.width = 64;
@@ -154,20 +148,9 @@ const renderHtml = (items) => `<!doctype html>
 
   const scene = new THREE.Scene();
   scene.background = bgTex;
-  scene.environment = envTarget.texture;
-  scene.environmentIntensity = STUDIO_ENVIRONMENT_INTENSITY;
+  applyStudioEnvironment(renderer, scene);
 
-  const lp = STUDIO_LIGHTING_PROFILE;
-  scene.add(new THREE.HemisphereLight(lp.hemisphereSky, lp.hemisphereGround, lp.hemisphereIntensity));
-  const key = new THREE.DirectionalLight(lp.keyColor, lp.keyIntensity);
-  key.position.set(...lp.keyPosition);
-  scene.add(key);
-  const fill = new THREE.DirectionalLight(lp.fillColor, lp.fillIntensity);
-  fill.position.set(...lp.fillPosition);
-  scene.add(fill);
-  const rim = new THREE.DirectionalLight(lp.rimColor, lp.rimIntensity);
-  rim.position.set(...lp.rimPosition);
-  scene.add(rim);
+  addViewportLighting(scene);
 
   const camera = new THREE.PerspectiveCamera(34, ${WIDTH} / ${HEIGHT}, 0.05, 500);
   const loader = new GLTFLoader();

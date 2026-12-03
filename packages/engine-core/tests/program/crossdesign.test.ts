@@ -106,7 +106,7 @@ vfx cross_fx {
   duration = theme.Derived.dur; fps = 30; loop = once; palette = theme.Derived;
   element arc : slash_arc { at = 0.05s..0.45s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg; texture slash_streak { posterize = 4; bristles = 50%; seed = 9; } dissolve directional_wipe { frames = 8; edge_glow = core; } scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0; }
   element w : ring { at = 0.08s..0.52s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4; texture magic_circle { runes = 12; rings = 3; seed = 9; } scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0; }
-  emitter sparks : spark_shower { at = 0.08s..0.42s; rate = 36; lifetime = 0.25s..0.4s; speed = 2u..5u; spread = 50deg; size = 0.8u..1.4u; seed = 9; color = core -> mid -> outer; }
+  emitter sparks : voxel_burst { at = 0.08s..0.42s; count = 36; life = 0.25s..0.4s; speed = 2u..5u; shape = cone(50deg, 2u); size_over_life = 1.4u -> 0.8u; seed = 9; color_over_life = core -> mid -> edge; }
 }`;
 
 const soundSrc = `ashfox 1

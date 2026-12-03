@@ -1,6 +1,7 @@
 import type { WorldProduct, WorldScatterInstance } from '../../../../compiler/world/contract';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { blendFogRgb, computeSurfaceLightRgb, computeWorldFogMix } from './worldQaLight';
+import { classifyPropAsset, type PropClass, type PropSpecies } from './worldPropVoxels';
 
 interface QaPropCam {
   readonly camX: number;
@@ -31,7 +32,7 @@ interface VisibleProp {
   readonly u: number;
 }
 
-type ScatterSpecies = 'rock' | 'pine' | 'oak';
+type Rgb = readonly [number, number, number];
 
 const propHash = (wx: number, wz: number): number => {
   let h =
@@ -50,19 +51,18 @@ const tintLayerRgb = (
   Math.max(0, Math.min(255, rgb[2] * hueShift - warmShift * 0.5)),
 ];
 
-const classifyScatterSpecies = (lower: string): ScatterSpecies => {
-  if (lower.includes('rock') || lower.includes('boulder') || lower.includes('stone')) return 'rock';
-  if (lower.includes('pine') || lower.includes('spruce') || lower.includes('fir')) return 'pine';
-  return 'oak';
-};
+const toBytes = (rgb: Rgb): Rgb => [rgb[0] * 255, rgb[1] * 255, rgb[2] * 255];
+const mixBytes = (a: Rgb, b: Rgb, t: number): Rgb => [
+  (a[0] + (b[0] - a[0]) * t) * 255,
+  (a[1] + (b[1] - a[1]) * t) * 255,
+  (a[2] + (b[2] - a[2]) * t) * 255,
+];
 
-const buildRockLayers = (lower: string, scale: number): readonly VoxelLayer[] => {
-  const base: readonly [number, number, number] = lower.includes('sand')
-    ? [172, 142, 102]
-    : lower.includes('glacial')
-      ? [128, 140, 152]
-      : [104, 106, 114];
-  const cap: readonly [number, number, number] = [base[0] + 24, base[1] + 24, base[2] + 26];
+const BARK: Rgb = [84, 58, 38];
+
+const buildRockLayers = (stone: Rgb, scale: number): readonly VoxelLayer[] => {
+  const base = toBytes(stone);
+  const cap: Rgb = [base[0] + 24, base[1] + 24, base[2] + 26];
   return [
     { y0: 0, y1: 0.95 * scale, hwBot: 0.95 * scale, hwTop: 0.78 * scale, rgb: base, underAo: 0.78 },
     {
@@ -76,16 +76,17 @@ const buildRockLayers = (lower: string, scale: number): readonly VoxelLayer[] =>
   ];
 };
 
-const buildPineLayers = (scale: number, tint: number): readonly VoxelLayer[] => {
-  const bark: readonly [number, number, number] = [82, 56, 36];
+const buildConiferLayers = (cls: PropClass, scale: number, tint: number): readonly VoxelLayer[] => {
+  const [leaf, tip] = cls.colors;
+  const tone = (t: number, warm: number): Rgb => tintLayerRgb(mixBytes(leaf, tip, t), tint, warm);
   return [
-    { y0: 0, y1: 1.65 * scale, hwBot: 0.32 * scale, hwTop: 0.24 * scale, rgb: bark },
+    { y0: 0, y1: 1.65 * scale, hwBot: 0.32 * scale, hwTop: 0.24 * scale, rgb: BARK },
     {
       y0: 1.25 * scale,
       y1: 2.9 * scale,
       hwBot: 1.52 * scale,
       hwTop: 0.92 * scale,
-      rgb: tintLayerRgb([26, 66, 42], tint, -2),
+      rgb: tone(0, -2),
       underAo: 0.74,
     },
     {
@@ -93,7 +94,7 @@ const buildPineLayers = (scale: number, tint: number): readonly VoxelLayer[] => 
       y1: 4.15 * scale,
       hwBot: 1.18 * scale,
       hwTop: 0.65 * scale,
-      rgb: tintLayerRgb([34, 84, 50], tint, 0),
+      rgb: tone(0.35, 0),
       underAo: 0.76,
     },
     {
@@ -101,7 +102,7 @@ const buildPineLayers = (scale: number, tint: number): readonly VoxelLayer[] => 
       y1: 5.2 * scale,
       hwBot: 0.78 * scale,
       hwTop: 0.34 * scale,
-      rgb: tintLayerRgb([44, 104, 60], tint, 2),
+      rgb: tone(0.7, 2),
       underAo: 0.8,
     },
     {
@@ -109,41 +110,28 @@ const buildPineLayers = (scale: number, tint: number): readonly VoxelLayer[] => 
       y1: 5.95 * scale,
       hwBot: 0.38 * scale,
       hwTop: 0.14 * scale,
-      rgb: tintLayerRgb([60, 126, 70], tint, 4),
+      rgb: tone(1, 4),
       trimCorners: true,
     },
   ];
 };
 
-const buildOakLayers = (
-  lower: string,
+const buildBroadleafLayers = (
+  cls: PropClass,
   scale: number,
   tint: number,
   warm: number,
 ): readonly VoxelLayer[] => {
-  const bark: readonly [number, number, number] = [84, 58, 38];
-  const baseLeaf: readonly [number, number, number] = lower.includes('palm')
-    ? [64, 134, 52]
-    : [44, 104, 42];
-  const underBough = tintLayerRgb(
-    [baseLeaf[0] - 12, baseLeaf[1] - 24, baseLeaf[2] - 10],
-    tint,
-    warm,
-  );
-  const midDome = tintLayerRgb([baseLeaf[0] + 8, baseLeaf[1] + 12, baseLeaf[2] + 6], tint, warm);
-  const sunCrown = tintLayerRgb(
-    [baseLeaf[0] + 24, baseLeaf[1] + 34, baseLeaf[2] + 14],
-    tint,
-    warm + 4,
-  );
+  const [leaf, tip] = cls.colors;
+  const tone = (t: number, w: number): Rgb => tintLayerRgb(mixBytes(leaf, tip, t), tint, w);
   return [
-    { y0: 0, y1: 2.35 * scale, hwBot: 0.44 * scale, hwTop: 0.28 * scale, rgb: bark },
+    { y0: 0, y1: 2.35 * scale, hwBot: 0.44 * scale, hwTop: 0.28 * scale, rgb: BARK },
     {
       y0: 2.0 * scale,
       y1: 3.25 * scale,
       hwBot: 1.55 * scale,
       hwTop: 1.65 * scale,
-      rgb: underBough,
+      rgb: tone(0, warm),
       underAo: 0.72,
       trimCorners: true,
     },
@@ -152,7 +140,7 @@ const buildOakLayers = (
       y1: 4.35 * scale,
       hwBot: 1.72 * scale,
       hwTop: 1.38 * scale,
-      rgb: midDome,
+      rgb: tone(0.5, warm),
       underAo: 0.82,
       trimCorners: true,
     },
@@ -161,31 +149,93 @@ const buildOakLayers = (
       y1: 5.15 * scale,
       hwBot: 1.12 * scale,
       hwTop: 0.68 * scale,
-      rgb: sunCrown,
+      rgb: tone(1, warm + 4),
       trimCorners: true,
     },
   ];
 };
 
+const buildPalmLayers = (cls: PropClass, scale: number, tint: number): readonly VoxelLayer[] => {
+  const [leaf, tip] = cls.colors;
+  return [
+    { y0: 0, y1: 4.6 * scale, hwBot: 0.26 * scale, hwTop: 0.2 * scale, rgb: [128, 97, 61] },
+    {
+      y0: 4.3 * scale,
+      y1: 5.0 * scale,
+      hwBot: 2.0 * scale,
+      hwTop: 1.4 * scale,
+      rgb: tintLayerRgb(mixBytes(leaf, tip, 0.2), tint, 0),
+      underAo: 0.76,
+      trimCorners: true,
+    },
+    {
+      y0: 4.9 * scale,
+      y1: 5.4 * scale,
+      hwBot: 0.9 * scale,
+      hwTop: 0.5 * scale,
+      rgb: tintLayerRgb(mixBytes(leaf, tip, 0.8), tint, 2),
+      trimCorners: true,
+    },
+  ];
+};
+
+const buildShrubLayers = (
+  cls: PropClass,
+  scale: number,
+  tint: number,
+  warm: number,
+): readonly VoxelLayer[] => {
+  const [leaf, tip] = cls.colors;
+  return [
+    {
+      y0: 0,
+      y1: 0.9 * scale,
+      hwBot: 1.0 * scale,
+      hwTop: 1.05 * scale,
+      rgb: tintLayerRgb(mixBytes(leaf, tip, 0), tint, warm),
+      underAo: 0.74,
+      trimCorners: true,
+    },
+    {
+      y0: 0.8 * scale,
+      y1: 1.4 * scale,
+      hwBot: 0.9 * scale,
+      hwTop: 0.5 * scale,
+      rgb: tintLayerRgb(mixBytes(leaf, tip, 1), tint, warm),
+      trimCorners: true,
+    },
+  ];
+};
+
+const buildMarkerLayers = (cls: PropClass, scale: number): readonly VoxelLayer[] => {
+  const wood = toBytes(cls.colors[0]);
+  return [
+    { y0: 0, y1: 1.8 * scale, hwBot: 0.15 * scale, hwTop: 0.15 * scale, rgb: wood },
+    { y0: 1.8 * scale, y1: 2.1 * scale, hwBot: 0.45 * scale, hwTop: 0.45 * scale, rgb: wood },
+  ];
+};
+
 const SCATTER_RENDER_STRATEGY: Readonly<
   Record<
-    ScatterSpecies,
-    (lower: string, scale: number, tint: number, warm: number) => readonly VoxelLayer[]
+    PropSpecies,
+    (cls: PropClass, scale: number, tint: number, warm: number) => readonly VoxelLayer[]
   >
 > = {
-  rock: (lower, scale) => buildRockLayers(lower, scale),
-  pine: (_lower, scale, tint) => buildPineLayers(scale, tint),
-  oak: (lower, scale, tint, warm) => buildOakLayers(lower, scale, tint, warm),
+  rock: (cls, scale) => buildRockLayers(cls.colors[0], scale),
+  conifer: (cls, scale, tint) => buildConiferLayers(cls, scale, tint),
+  palm: (cls, scale, tint) => buildPalmLayers(cls, scale, tint),
+  shrub: (cls, scale, tint, warm) => buildShrubLayers(cls, scale, tint, warm),
+  broadleaf: (cls, scale, tint, warm) => buildBroadleafLayers(cls, scale, tint, warm),
+  marker: (cls, scale) => buildMarkerLayers(cls, scale),
 };
 
 const buildPropLayers = (inst: WorldScatterInstance): readonly VoxelLayer[] => {
-  const lower = inst.asset.toLowerCase();
   const h = propHash(inst.position[0], inst.position[2]);
   const tint = 0.9 + h * 0.2;
   const warm = (h - 0.5) * 14;
   const scaleJitter = 0.9 + h * 0.22;
-  const species = classifyScatterSpecies(lower);
-  return SCATTER_RENDER_STRATEGY[species](lower, inst.scale * scaleJitter, tint, warm);
+  const cls = classifyPropAsset(inst.asset);
+  return SCATTER_RENDER_STRATEGY[cls.species](cls, inst.scale * scaleJitter, tint, warm);
 };
 
 const projectPointY = (
@@ -298,7 +348,7 @@ const paintVoxelLayer = (
   }
 };
 
-/** Renders stylized depth-buffered 3D voxel scatter props (conifers, oaks, boulders) with atmospheric fog. */
+/** Renders depth-buffered voxel scatter props, classed by the glTF proxy table, with atmospheric fog. */
 export const renderQaScatterProps = (
   product: WorldProduct,
   cam: QaPropCam,

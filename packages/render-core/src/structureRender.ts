@@ -5,6 +5,7 @@ import type { CompiledModel, StructureProduct } from '@ashfox/engine-core';
 import { createObservationDiorama } from './diorama';
 import { appendBakedBatches } from './structureMaterials';
 import { appendCustomInstances, appendWarmPointLights } from './structureProps';
+import { STRUCTURE_LIGHTING_PROFILES, applyStudioLightingProfile } from './viewportEnvironment';
 
 type BakedMesh = StructureProduct['bakedMesh'];
 type PlayableMeta = StructureProduct['playableMeta'];
@@ -104,10 +105,7 @@ const updateCastingShadowLight = (
   child: THREE.DirectionalLight,
   center: THREE.Vector3,
   halfExtent: number,
-  twilight: boolean,
 ): void => {
-  child.intensity = twilight ? 1.35 : 1.75;
-  child.color.set(twilight ? '#c0d6ff' : '#fff5e6');
   if (child.shadow.mapSize.width !== 2048) {
     child.shadow.mapSize.set(2048, 2048);
     child.shadow.map?.dispose();
@@ -149,18 +147,11 @@ export const createTwilightSkyTexture = (): THREE.CanvasTexture => {
   return texture;
 };
 
-const applyAmbientOrFillLight = (child: THREE.Object3D, twilight: boolean): void => {
-  if (child instanceof THREE.HemisphereLight) {
-    child.color.set(twilight ? '#7a96dc' : '#e6efff');
-    child.groundColor.set(twilight ? '#3c3252' : '#2c3340');
-    child.intensity = twilight ? 0.78 : 0.62;
-  } else if (child instanceof THREE.DirectionalLight && !child.castShadow) {
-    child.color.set(twilight ? '#809ad8' : '#cfe0ff');
-    child.intensity = twilight ? 0.42 : 0.35;
-  }
-};
-
-/** Configures directional shadow frustum dynamically for structures up to 96m. */
+/**
+ * Applies the selected structure lighting profile, then fits the key light's
+ * shadow frustum to structures up to 96m. Colours and intensities come only
+ * from the profile owner in viewportEnvironment.
+ */
 export const frameStructureShadows = (
   scene: THREE.Scene,
   bounds: THREE.Box3,
@@ -168,11 +159,13 @@ export const frameStructureShadows = (
 ): void => {
   const sphere = bounds.getBoundingSphere(new THREE.Sphere());
   const halfExtent = Math.min(96, Math.max(8, sphere.radius * 1.15));
+  applyStudioLightingProfile(
+    scene,
+    twilight ? STRUCTURE_LIGHTING_PROFILES.twilight : STRUCTURE_LIGHTING_PROFILES.day,
+  );
   for (const child of scene.children) {
     if (child instanceof THREE.DirectionalLight && child.castShadow) {
-      updateCastingShadowLight(child, sphere.center, halfExtent, twilight);
-    } else {
-      applyAmbientOrFillLight(child, twilight);
+      updateCastingShadowLight(child, sphere.center, halfExtent);
     }
   }
 };

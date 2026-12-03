@@ -303,6 +303,10 @@ const computeBurstBounds = (tracks: readonly VfxParticleTrack[]): { min: Vec3; m
   };
 };
 
+/** Particles one emitter bakes: the single count authority for GLB, preview and Bedrock. */
+export const bakedParticleCount = (spec: Pick<VfxEmitterSpec, 'count'>): number =>
+  Math.max(1, Math.min(64, Math.round(Number.isFinite(spec.count) ? spec.count : 1)));
+
 /**
  * Simulate and bake a seeded deterministic 120Hz 3D `voxel_burst` particle emitter
  * into 1 shared low-poly mesh + OKLCH palette + RDP-compressed transform tracks.
@@ -313,7 +317,7 @@ export const simulateVoxelBurst = (
   durationSeconds: number,
 ): VfxBakedBurst => {
   const rng = createSeededRng(spec.seed);
-  const count = Math.max(1, Math.min(64, Math.round(spec.count)));
+  const count = bakedParticleCount(spec);
   const sharedMesh = buildSharedParticleMesh(spec.particle);
   const tracks: VfxParticleTrack[] = [];
   for (let i = 0; i < count; i += 1) {

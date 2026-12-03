@@ -6,7 +6,8 @@ import { bakeDissolveFlipbook } from '../../src/vfx/dissolve';
 import { hexToRgb01 } from '../../src/textures/oklch';
 import { VFX_PALETTES, VFX_SHOWCASE_PRESETS } from '../../src/vfx/presets';
 import { buildVfxPrimitive } from '../../src/vfx/primitives';
-import { emitBedrockParticleSpecs, emitVfxRuntimeSpec } from '../../src/vfx/specEmit';
+import { lowerBedrockParticles } from '../../src/vfx/bedrock';
+import { emitVfxRuntimeSpec } from '../../src/vfx/specEmit';
 import { synthesizeVfxTexture } from '../../src/vfx/textures';
 
 const countSoftAlphaLevels = (rgba: Uint8Array): { midAlpha: number; nonZero: number } => {
@@ -222,10 +223,10 @@ const runtimeSpec = emitVfxRuntimeSpec(compiled);
 assert.equal(runtimeSpec.schema, 'ashfox 1');
 assert.equal(runtimeSpec.kind, 'vfx');
 assert.ok(runtimeSpec.palette.core.oklch.l >= 0.9);
-const bedrock = emitBedrockParticleSpecs(VFX_SHOWCASE_PRESETS.flame_cleave);
+const bedrock = lowerBedrockParticles(VFX_SHOWCASE_PRESETS.flame_cleave).particles;
 assert.equal(bedrock.length, 2);
-assert.equal(bedrock[0]!.format_version, '1.10.0');
-assert.equal(bedrock[0]!.particle_effect.description.identifier, 'ashfox:flame_cleave_sparks');
+assert.equal(bedrock[0]!.spec.format_version, '1.10.0');
+assert.equal(bedrock[0]!.spec.particle_effect.description.identifier, 'ashfox:flame_cleave_sparks');
 
 const goodAudit = auditVfx(compiled);
 assert.equal(goodAudit.passed, true, JSON.stringify(goodAudit));

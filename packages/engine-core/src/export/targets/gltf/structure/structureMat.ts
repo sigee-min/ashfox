@@ -1,8 +1,10 @@
 import type { StructureProduct } from '../../../../compiler/structure/contract';
+import { resolveStructureLayerMaterial } from '../../../../compiler/structure/layerMaterial';
 import type { CompiledModel } from '../../../../model/compiled';
+import { resolveMaterialPolicy, type MaterialPolicy } from '../../../../model/materialPolicy';
 import type { TextureAsset } from '../../../../model/texture';
 import type { GltfMaterial } from '../contract';
-import { createGltfMaterial } from '../material/material';
+import { buildGltfMaterial } from '../material/material';
 import type { UvTransform } from '../mesh/vertexLayout';
 
 export interface MaterialRegistry {
@@ -14,19 +16,6 @@ export interface MaterialRegistry {
   usesTextureTransform: boolean;
   usesUnlit: boolean;
 }
-
-type StructureMaterialMode = StructureProduct['bakedMesh']['batches'][number]['layer'] | 'model';
-
-const applyModeOverrides = (mat: GltfMaterial, mode: StructureMaterialMode): void => {
-  if (mode === 'translucent' || mode === 'sun_shaft') {
-    mat.alphaMode = 'BLEND';
-    mat.pbrMetallicRoughness.baseColorFactor = [1, 1, 1, mode === 'sun_shaft' ? 0.35 : 0.45];
-  }
-  if (mode === 'sun_shaft') {
-    mat.extensions = { KHR_materials_unlit: {} };
-    mat.extras = { ashfoxBlendMode: 'additive' };
-  }
-};
 
 /** Creates a deduplicated glTF material registry backed by encoded texture indices. */
 export const createMaterialRegistry = (
@@ -43,84 +32,51 @@ export const createMaterialRegistry = (
   usesUnlit: false,
 });
 
-const buildStructMaterialKey = (
-  reg: MaterialRegistry,
-  tex: TextureAsset,
-  mode: StructureMaterialMode,
-  isCutout: boolean,
-  isEmissive: boolean,
-  doubleSided: boolean,
-  uvTransform?: UvTransform,
-): {
-  readonly key: string;
-  readonly baseTex: number;
-  readonly mrTex?: number;
-  readonly normTex?: number;
-} => {
-  const baseTex = reg.texIndexById.get(tex.id)!;
-  const mrTex = reg.mrTexIndexById.get(tex.id);
-  const normTex = reg.normalTexIndexById.get(tex.id);
-  const uvKey = uvTransform
-    ? `:uv(${uvTransform.offset[0]},${uvTransform.offset[1]},${uvTransform.scale[0]},${uvTransform.scale[1]})`
-    : '';
-  const modeTag = isCutout ? 'M' : isEmissive ? 'E' : tex.renderMode;
-  const key = [
-    baseTex,
-    mrTex ?? '',
-    normTex ?? '',
-    mode,
-    modeTag,
-    doubleSided ? 'D' : 'S',
-    tex.pbr?.metallic ?? '',
-    tex.pbr?.roughness ?? '',
-    tex.pbr?.normalScale ?? '',
-    uvKey,
-  ].join(':');
-  return { key, baseTex, mrTex, normTex };
-};
+type StructureLayer = StructureProduct['bakedMesh']['batches'][number]['layer'];
 
-/** Resolves or allocates a cached glTF material index for a texture and structure layer mode. */
-export const getMaterialIndex = (
+const registerMaterial = (
   reg: MaterialRegistry,
   tex: TextureAsset,
-  mode: StructureMaterialMode,
-  masked = false,
-  uvTransform?: UvTransform,
+  policy: MaterialPolicy,
+  uvTransform: UvTransform | undefined,
 ): number => {
-  const isCutout = mode === 'cutout' || masked;
-  const isEmissive = mode === 'emissive' || tex.renderMode === 'emissive';
-  const doubleSided =
-    isCutout || mode === 'translucent' || mode === 'sun_shaft' || tex.renderSides === 'double';
-  const { key, baseTex, mrTex, normTex } = buildStructMaterialKey(
-    reg,
-    tex,
-    mode,
-    isCutout,
-    isEmissive,
-    doubleSided,
-    uvTransform,
-  );
+  const textures = {
+    base: reg.texIndexById.get(tex.id)!,
+    mr: reg.mrTexIndexById.get(tex.id),
+    normal: reg.normalTexIndexById.get(tex.id),
+  };
+  const mat = buildGltfMaterial(policy, tex.name, textures, uvTransform);
+  const key = JSON.stringify(mat);
   const hit = reg.cache.get(key);
   if (hit !== undefined) return hit;
   if (uvTransform) reg.usesTextureTransform = true;
-  if (mode === 'sun_shaft') reg.usesUnlit = true;
-  const idx = reg.materials.length;
-  const mat = createGltfMaterial(
-    tex,
-    baseTex,
-    isCutout,
-    doubleSided,
-    isEmissive,
-    uvTransform,
-    tex.name,
-    mrTex,
-    normTex,
-  );
-  applyModeOverrides(mat, mode);
-  reg.materials.push(mat);
+  if (policy.unlit) reg.usesUnlit = true;
+  const idx = reg.materials.push(mat) - 1;
   reg.cache.set(key, idx);
   return idx;
 };
+
+/** Material index for a baked batch; the layer descriptor alone decides masking and blending. */
+export const getLayerMaterialIndex = (
+  reg: MaterialRegistry,
+  tex: TextureAsset,
+  layer: StructureLayer,
+  uvTransform?: UvTransform,
+): number => registerMaterial(reg, tex, resolveStructureLayerMaterial(layer, tex), uvTransform);
+
+/** Material index for a custom prop texture, which follows the plain texture policy. */
+export const getModelMaterialIndex = (
+  reg: MaterialRegistry,
+  tex: TextureAsset,
+  masked: boolean,
+  uvTransform?: UvTransform,
+): number =>
+  registerMaterial(
+    reg,
+    tex,
+    resolveMaterialPolicy(tex, { masked, doubleSided: masked || tex.renderSides === 'double' }),
+    uvTransform,
+  );
 
 /** Collects baked structure textures and remaps custom prop textures into unique material IDs. */
 export const collectUsedTextures = (product: StructureProduct) => {

@@ -1,4 +1,5 @@
 import type { StructureBakedBatch } from '../../../../compiler/structure/contract';
+import { resolveStructureLayerMaterial } from '../../../../compiler/structure/layerMaterial';
 import type { ProjectDocument } from '../../../../model';
 import type { CubeFaceDirection } from '../../../../model/scene';
 import { decodeBase64Bytes } from '../../../../textures/textureRecipe/base64';
@@ -10,9 +11,11 @@ import {
 } from '../../../../textures/textureRecipe/raster';
 import type { Vec3 } from '../../../../model/identity';
 import type { TextureAsset } from '../../../../model/texture';
+import { resolveAssetTextureFilter } from '../../../../model/textureFilter';
 import type { GltfImage, GltfMaterial, GltfSampler, GltfTexture } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { ensureGltfSampler } from '../material/atlasPack';
+import { buildGltfMaterial } from '../material/material';
 import type { PackedStructureLayerAsset } from '../structure/atlasSlice';
 import type { UvTransform } from '../mesh/vertexLayout';
 
@@ -25,9 +28,6 @@ interface LodMaterialState {
   readonly writer: GltfBinaryWriter;
   usesTextureTransform: boolean;
 }
-
-const uvTransformKey = (uvTx: UvTransform): string =>
-  `${uvTx.offset.join(',')},${uvTx.scale.join(',')}`;
 
 const ensureLodAuxTexture = (
   st: LodMaterialState,
@@ -72,7 +72,7 @@ const ensureLodTexture = (
       mimeType: 'image/png',
       name: tex.name,
     }) - 1;
-  const samp = ensureGltfSampler(st.samplers, tex.sampling);
+  const samp = ensureGltfSampler(st.samplers, resolveAssetTextureFilter(tex));
   const tid = st.textures.push({ sampler: samp, source: img, name: tex.name }) - 1;
   const pushPreAux = (bytes: Uint8Array | undefined, suffix: string): number | undefined => {
     if (!bytes) return undefined;
@@ -96,73 +96,11 @@ const ensureLodTexture = (
   };
 };
 
-const lodLayerAlpha = (
-  layer: StructureBakedBatch['layer'],
-  doubleSided: boolean,
-): Partial<GltfMaterial> => {
-  if (layer === 'cutout' || (layer === 'emissive' && doubleSided)) {
-    return { alphaMode: 'MASK', alphaCutoff: 0.5, doubleSided: true };
-  }
-  if (layer === 'translucent' || layer === 'sun_shaft')
-    return { alphaMode: 'BLEND', doubleSided: true };
-  return {};
-};
-
-const buildLodUvExt = (uvTx?: UvTransform) =>
-  uvTx
-    ? {
-        KHR_texture_transform: {
-          offset: [...uvTx.offset] as [number, number],
-          scale: [...uvTx.scale] as [number, number],
-        },
-      }
-    : undefined;
-
-const buildLodTexInfo = (
-  index: number | undefined,
-  ext: ReturnType<typeof buildLodUvExt>,
-  scale?: number,
-) => {
-  if (index === undefined) return undefined;
-  return {
-    index,
-    ...(scale !== undefined && scale !== 1 ? { scale } : {}),
-    ...(ext ? { extensions: ext } : {}),
-  };
-};
-
-const buildLodMaterialPayload = (
-  tex: TextureAsset,
-  resolved: { readonly tid: number; readonly mrTid?: number; readonly normalTid?: number },
-  layer: StructureBakedBatch['layer'],
-  uvTx?: UvTransform,
-): GltfMaterial => {
-  const ext = buildLodUvExt(uvTx);
-  const texInfo = { index: resolved.tid, ...(ext ? { extensions: ext } : {}) };
-  const mrInfo = buildLodTexInfo(resolved.mrTid, ext);
-  const normalInfo =
-    layer === 'sun_shaft'
-      ? undefined
-      : buildLodTexInfo(resolved.normalTid, ext, tex.pbr?.normalScale);
-  const emissive = layer === 'emissive' || tex.renderMode === 'emissive';
-  return {
-    name: tex.name,
-    pbrMetallicRoughness: {
-      baseColorTexture: texInfo,
-      ...(mrInfo ? { metallicRoughnessTexture: mrInfo } : {}),
-      metallicFactor: mrInfo ? 1 : (tex.pbr?.metallic ?? 0),
-      roughnessFactor: mrInfo ? 1 : (tex.pbr?.roughness ?? 0.88),
-    },
-    ...(normalInfo ? { normalTexture: normalInfo } : {}),
-    ...(mrInfo ? { occlusionTexture: mrInfo } : {}),
-    ...(emissive
-      ? { emissiveTexture: texInfo, emissiveFactor: [1, 1, 1] as [number, number, number] }
-      : {}),
-    ...lodLayerAlpha(layer, tex.renderSides === 'double'),
-  };
-};
-
-/** Resolve or create a LOD glTF material for a structure baked layer. */
+/**
+ * Resolve or create a LOD glTF material for a structure baked layer. The payload comes from the
+ * same layer descriptor and serializer as LOD0, and `mats` is keyed by the serialized material,
+ * so a LOD tier reuses a LOD0 material only when it is byte-identical.
+ */
 export const resolveLodMaterial = (
   st: LodMaterialState,
   tex: TextureAsset | undefined,
@@ -172,15 +110,19 @@ export const resolveLodMaterial = (
   preEncoded?: ReadonlyMap<string, PackedStructureLayerAsset>,
 ): number | undefined => {
   if (!tex) return undefined;
-  const uvKey = uvTx ? `:uv(${uvTransformKey(uvTx)})` : '';
-  const emMask = layer === 'emissive' && tex.renderSides === 'double' ? ':D' : '';
-  const key = `${tex.name}:${layer}${emMask}${uvKey}`;
-  const hit = mats.get(key);
-  if (hit !== undefined) return hit;
   const resolved = ensureLodTexture(st, tex, preEncoded);
   if (resolved === undefined) return undefined;
+  const mat = buildGltfMaterial(
+    resolveStructureLayerMaterial(layer, tex),
+    tex.name,
+    { base: resolved.tid, mr: resolved.mrTid, normal: resolved.normalTid },
+    uvTx,
+  );
+  const key = JSON.stringify(mat);
+  const hit = mats.get(key);
+  if (hit !== undefined) return hit;
   if (uvTx) st.usesTextureTransform = true;
-  const mid = st.materials.push(buildLodMaterialPayload(tex, resolved, layer, uvTx)) - 1;
+  const mid = st.materials.push(mat) - 1;
   mats.set(key, mid);
   return mid;
 };
@@ -269,7 +211,7 @@ export const encodeOrderedGltfTextures = (
     const png = pre
       ? pre.basePng
       : encodeCanonicalPng(rasterizeTextureSpec(tex.width, tex.height, tex.raster!));
-    const sampIdx = ensureGltfSampler(samplers, tex.sampling);
+    const sampIdx = ensureGltfSampler(samplers, resolveAssetTextureFilter(tex));
     texIndexById.set(tex.id, pushPng(png, tex.name, sampIdx));
     const mrBytes =
       pre?.mrPng ??

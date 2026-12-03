@@ -41,25 +41,12 @@ const hingePivotForDoor = (
 };
 
 const interactableKindFor = (
-  name: string,
+  desc: BlockDescriptor,
   props: Readonly<Record<string, string>>,
 ): PlayableInteractable['kind'] | null => {
-  if (name.includes('_door') && !name.includes('trapdoor')) {
-    return props.half === 'upper' ? null : 'door';
-  }
-  if (name.includes('chest')) return 'chest';
-  if (name.includes('furnace')) return 'furnace';
-  if (name.includes('anvil')) return 'anvil';
-  if (name.includes('_bed')) return props.part === 'foot' ? null : 'bed';
-  if (
-    name.includes('table') ||
-    name.includes('barrel') ||
-    name.includes('cauldron') ||
-    name.includes('lectern')
-  ) {
-    return 'workstation';
-  }
-  return null;
+  if (desc.interact === 'door' && props.half === 'upper') return null;
+  if (desc.interact === 'bed' && props.part === 'foot') return null;
+  return desc.interact;
 };
 
 interface InteractablePaletteEntry {
@@ -70,11 +57,12 @@ interface InteractablePaletteEntry {
 
 const buildInteractablePalette = (
   states: readonly string[],
+  descriptors: readonly BlockDescriptor[],
 ): readonly (InteractablePaletteEntry | null)[] =>
   states.map((s, idx) => {
     if (idx === 0) return null;
     const parsed = parseBlockState(s);
-    const kind = interactableKindFor(parsed.name, parsed.properties);
+    const kind = interactableKindFor(descriptors[idx]!, parsed.properties);
     if (!kind) return null;
     const rawF = parsed.properties.facing;
     const facing: CardinalFacing =
@@ -114,9 +102,12 @@ const makeInteractable = (
   };
 };
 
-const buildInteractables = (grid: StructureGrid): readonly PlayableInteractable[] => {
+const buildInteractables = (
+  grid: StructureGrid,
+  descriptors: readonly BlockDescriptor[],
+): readonly PlayableInteractable[] => {
   const [w, h, d] = grid.size;
-  const palette = buildInteractablePalette(grid.states);
+  const palette = buildInteractablePalette(grid.states, descriptors);
   const out: PlayableInteractable[] = [];
   for (let idx = 0; idx < w * h * d; idx += 1) {
     const v = grid.voxels[idx]!;
@@ -247,7 +238,7 @@ export const buildPlayableStructureMeta = (
     colliders: [...mergeColliders(grid, descriptors), ...collectInteriorColliders(grid)],
     zones: buildZones(grid),
     lights: collectInteriorLights(grid, lights),
-    interactables: buildInteractables(grid),
+    interactables: buildInteractables(grid, descriptors),
     sockets: transformSockets(grid),
     navigation: buildNavigation(grid, descriptors),
     ...(grid.interiors && grid.interiors.length > 0
