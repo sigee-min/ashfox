@@ -9,7 +9,6 @@ import { renderBuildGif } from '../capture/renderBuildGif';
 import type { StructureObservationPayload } from '../structureRender';
 import type { ViewOptions } from './contract';
 import {
-  applyNodeVisibilityFilter,
   base64Bytes,
   computeTargetFraming,
   createCanvas2d,
@@ -92,7 +91,6 @@ const captureBuildReplay = async (
     v.fps !== 10 ||
     v.background !== 'environment' ||
     v.zoom !== 1 ||
-    Boolean(v.node) ||
     v.wireframe ||
     v.skeleton ||
     !v.textures ||
@@ -190,7 +188,6 @@ const renderSheetTile = async (
   surface.scene.add(projection.root);
   try {
     await waitForProjectionTextures(projection, new AbortController().signal);
-    if (v.node) applyNodeVisibilityFilter(model, projection, v.node);
     const { target, distance } = computeTargetFraming(model, projection, surface, tv, false, clip);
     renderModelFrames(model, projection, surface, tileCanvas, tv, false, clip, 1, target, distance);
   } finally {
@@ -286,7 +283,6 @@ const captureModelMedia = async (
   try {
     surface.scene.add(projection.root);
     await waitForProjectionTextures(projection, new AbortController().signal);
-    if (v.node) applyNodeVisibilityFilter(model, projection, v.node);
     const { target, distance } = computeTargetFraming(model, projection, surface, v, replay, clip);
     return renderModelFrames(
       model,
