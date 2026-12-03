@@ -195,12 +195,90 @@ const testDevWatchAndInspect = async (temp: string): Promise<void> => {
   }
 };
 
+const readDevAuditScore = async (entry: string): Promise<number | null> => {
+  const child = spawn(process.execPath, [cli, 'dev', entry, '--port', '0', '--no-open'], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  try {
+    const baseUrl = await waitForUrl(child);
+    const state = (await (await fetch(`${baseUrl}/api/state`)).json()) as {
+      entry: string;
+      auditScore: number | null;
+    };
+    assert.equal(state.entry, 'wall_lantern');
+    return state.auditScore;
+  } finally {
+    await new Promise<void>((resolve) => {
+      child.once('exit', () => resolve());
+      child.kill('SIGTERM');
+    });
+  }
+};
+
+const testDevSelectedAuditScore = async (temp: string): Promise<void> => {
+  const devDir = path.join(temp, 'dev-select');
+  fs.mkdirSync(path.join(devDir, 'assets/models'), { recursive: true });
+  fs.mkdirSync(path.join(devDir, 'assets/structures'), { recursive: true });
+  const modelPath = path.join(devDir, 'assets/models/wall_lantern.ashfox');
+  fs.copyFileSync(path.join(root, 'showcase/assets/models/wall_lantern.ashfox'), modelPath);
+  fs.writeFileSync(
+    path.join(devDir, 'assets/structures/stone_pad.ashfox'),
+    'ashfox 1\nstructure stone_pad {\n  size = (5b, 3b, 5b);\n  data_version = 3955;\n' +
+      '  palette { stone = "minecraft:stone_bricks"; }\n' +
+      '  box { from = (0b, 0b, 0b); to = (4b, 0b, 4b); block = stone; }\n}\n',
+  );
+  const pkg = (name: string, dir: string, entry: string) => ({
+    name,
+    root: `assets/${dir}`,
+    manifest: {
+      format: 'ashfox-package',
+      version: 1,
+      entries: [{ name: entry, path: `${entry}.ashfox` }],
+      modules: [],
+      dependencies: [],
+    },
+  });
+  fs.writeFileSync(
+    path.join(devDir, '.ashfoxworkspace'),
+    JSON.stringify({
+      format: 'ashfox-workspace',
+      version: 2,
+      name: 'dev_select',
+      packages: [pkg('models', 'models', 'wall_lantern'), pkg('builds', 'structures', 'stone_pad')],
+      include: ['assets/**/*.ashfox'],
+      ignore: [],
+      build: { directory: 'dist/build' },
+      exports: [],
+    }),
+  );
+  const checked = runCli(['check', path.join(devDir, '.ashfoxworkspace'), '--json']);
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+  const first = (
+    JSON.parse(checked.stdout) as {
+      result: { products: readonly { entry: { entryName: string }; audit?: { score: number } }[] };
+    }
+  ).result.products[0]!;
+  assert.equal(first.entry.entryName, 'stone_pad');
+  assert.equal(typeof first.audit?.score, 'number');
+
+  const standaloneDir = path.join(temp, 'dev-standalone');
+  fs.mkdirSync(standaloneDir, { recursive: true });
+  const standalonePath = path.join(standaloneDir, 'wall_lantern.ashfox');
+  fs.copyFileSync(modelPath, standalonePath);
+  const expected = await readDevAuditScore(standalonePath);
+  assert.equal(typeof expected, 'number');
+  const selected = await readDevAuditScore(modelPath);
+  assert.notEqual(selected, Number(first.audit!.score.toFixed(2)));
+  assert.equal(selected, expected);
+};
+
 const main = async (): Promise<void> => {
   const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-dxdev-'));
   try {
     testCliHints(temp);
     await testGaplessOggLoop(temp);
     await testDevWatchAndInspect(temp);
+    await testDevSelectedAuditScore(temp);
     process.stdout.write('dxdev: hints, gapless OGG loops, and live dev watch passed\n');
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
