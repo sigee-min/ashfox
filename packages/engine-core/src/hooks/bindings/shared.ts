@@ -1,4 +1,4 @@
-import { compareText } from '../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import type { HookSchemaDecl, HookSchemaField, HookTargetKind } from '../contract';
 
 export type HookBindingTarget = 'ts' | 'cs' | 'gd';

@@ -1,5 +1,5 @@
 import { nextPow2 } from '../../math/scalar';
-import { compareText } from '../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import {
   resolveAtlasPadding,
   type AtlasPaddingPolicy,

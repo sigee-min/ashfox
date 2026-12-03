@@ -3,7 +3,7 @@ import type {
   ProgramTextureDecl,
 } from '../../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../../project/source/contract';
-import { compareText } from '../../../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import type { TypedSurfaceContract } from '../contract';
 import { prepareDraftChart, type DraftChart } from './chartPatterns';
 import type { AssetTextureUsage } from './contract';

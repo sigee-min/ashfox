@@ -1,11 +1,11 @@
-import { compareText } from '../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import type { ExportFormatProfile } from '../adapter/contract';
 import {
   adaptProjectForExport,
   canonicalProjectFromExportAdapter,
   type ExportAdaptedDocument,
-  type ExportAdapterInput,
 } from '../adapter';
+import type { ExportAdapterInput } from '../../project/exportInput';
 import { validateProjectDocument } from '../../validation/project/validate';
 import { validateFormatProfile } from '../targetCheck/validate';
 import { createValidationContext } from '../../validation/context';

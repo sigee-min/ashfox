@@ -1,6 +1,6 @@
 import { freeze } from '../../../immutable';
 import { formatDidYouMean } from '../../../project/source/suggest';
-import { compareText } from '../../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import {
   GAIT_KINDS,
   type CombatOps,

@@ -1,7 +1,7 @@
 import type { CardinalFacing } from '../../project/structure/contract';
 import { parseBlockState } from '../../project/structure/state';
 import type { AuditSuggestedFix } from '../contract';
-import type { StructureGrid } from './contract';
+import type { StructureGrid } from '../../compiler/structure/contract';
 import type { PaletteStateMeta } from './paletteMeta';
 
 export interface WatertightResult {

@@ -4,7 +4,7 @@ import type {
 } from '../../../../compiler/structure/contract';
 import type { CompiledModel } from '../../../../model/compiled';
 import type { TextureAsset } from '../../../../model/texture';
-import { compareText } from '../../../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import { GltfBinaryWriter } from '../mesh/binary';
 import type { CompiledGltf } from '../build';
 import type {

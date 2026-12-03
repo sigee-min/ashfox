@@ -2,7 +2,7 @@ import type { ProgramExpr } from '../syntax/contract';
 import type { ProgramToken } from '../syntax/lex';
 import type { SourceSpan } from '../../source/contract';
 import { docsHint, formatDidYouMean, toSnakeCaseTrap } from '../../source/suggest';
-import { compareText } from '../../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import {
   parseOutputsTokens,
   parsePreviewTokens,

@@ -1,6 +1,6 @@
 import type { HooksDocument } from '../../hooks/contract';
 import type { CompiledModel } from '../../model/compiled';
-import { compareText } from '../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import { formatDidYouMean } from '../source/suggest';
 import {
   errorDiagnostic,

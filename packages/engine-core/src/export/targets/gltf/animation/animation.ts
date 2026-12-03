@@ -1,4 +1,4 @@
-import { compareText } from '../../../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import type { AnimationClip, ProjectDocument, TransformChannel, Vec3 } from '../../../../model';
 import type { ExportAdaptedDocument } from '../../../adapter';
 import { canonicalQuaternionFromEuler } from '../../../../model/transform';

@@ -1,7 +1,7 @@
 import { lexProgramSource, type ProgramToken } from '../project/program/syntax/lex';
 import { isVirtualLibrarySpecifier, virtualLibraryLogicalPath } from '../project/stdlib/resolve';
 import { sha256Digest } from '../provenance/digest';
-import { compareText } from '../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import type { HookDiagnostic, HookSourceSpan, HookSourceUnit } from './contract';
 
 export type ImportRec = { path: string; resolved: string; alias: string; span: HookSourceSpan };

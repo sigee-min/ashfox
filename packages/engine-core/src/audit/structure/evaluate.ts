@@ -18,7 +18,7 @@ import type {
   StructureAuditMetrics,
   StructureAuditReport,
   StructureGrid,
-} from './contract';
+} from '../../compiler/structure/contract';
 import { analyzeCirculation, type CirculationResult } from './circulation';
 import { computeMeshAndSemanticRatios, evaluateCraftPillar } from './craftScore';
 import {

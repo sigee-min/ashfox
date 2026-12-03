@@ -1,6 +1,6 @@
 import { freeze } from '../immutable';
 import { add3, mul3, sub3 } from '../math/vec3';
-import { compareText } from '../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import { runGreedyMergePass, type GreedyCluster } from './colliderHeap';
 import type { CompiledModel } from './compiled';
 import { isExpressionVariantNode } from './expression';

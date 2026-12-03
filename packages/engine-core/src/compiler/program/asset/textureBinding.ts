@@ -1,6 +1,6 @@
 import { deepFreeze, freeze } from '../../../immutable';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';
-import { compareText } from '../../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import type { TypedAssetHir, TypedSurface, TypedSurfaceContract } from './contract';
 import { compareDiagnostics } from './diagnostics';
 import type { InstantiatedAssetIr, InstantiatedSurfaceBinding } from './ir';

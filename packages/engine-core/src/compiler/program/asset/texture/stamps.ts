@@ -1,5 +1,5 @@
 import type { ProgramTextureStampDecl } from '../../../../project/program/syntax/contract';
-import { compareText } from '../../../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import { readStampPixels, type TextureExpressionContext } from './expressions';
 import { readRole, type PaletteRole } from './palette';
 import type { TextureStamp, TextureStampCell } from './raster';

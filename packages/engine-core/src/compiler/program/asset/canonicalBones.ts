@@ -1,4 +1,4 @@
-import { compareText } from '../../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
 import type { EntityId, Vec3 } from '../../../model/identity';
 import {

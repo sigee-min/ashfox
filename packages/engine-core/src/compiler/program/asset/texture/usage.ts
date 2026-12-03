@@ -1,7 +1,7 @@
 import { freeze } from '../../../../immutable';
 import type { AssetDiagnostic } from '../../../../project/program/asset/contract';
 import type { SourceSpan } from '../../../../project/source/contract';
-import { compareText } from '../../../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import { visitGeometry } from '../geometryVisit';
 import type { InstantiatedComponentInstance, InstantiatedGeometryNode } from '../ir';
 import { isAssetNumberValueShape, type AssetNumberValue, type AssetValue } from '../value/contract';

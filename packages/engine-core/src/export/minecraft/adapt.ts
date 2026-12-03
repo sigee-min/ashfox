@@ -1,4 +1,4 @@
-import { compareText } from '../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import type { ExportAdaptedDocument } from '../adapter';
 import { minecraftActorAnimationNames } from './names';
 import type { ExportAdaptation } from '../contract';
