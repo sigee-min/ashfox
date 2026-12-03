@@ -86,6 +86,19 @@ try {
   assert.ok(exported.some((entry) => entry.endsWith('/src/index.ts')));
   assert.ok(exported.some((entry) => entry.endsWith('/src/tools/paint.ts')));
 
+  const renderCoreRoot = path.join(__dirname, '../../packages/render-core');
+  assert.deepStrictEqual(
+    [...packageExportEntries(renderCoreRoot)].sort(),
+    [
+      'packages/render-core/src/capture/buildCaptureTimeline.ts',
+      'packages/render-core/src/capture/gifCaptureSurface.ts',
+      'packages/render-core/src/index.ts',
+      'packages/render-core/src/observation/browser.ts',
+      'packages/render-core/src/observation/contract.ts',
+    ],
+    'render-core exports only its explicit consumer subpaths, never a wildcard surface',
+  );
+
   fs.writeFileSync(
     path.join(packageRoot, 'src/index.ts'),
     "export { publicValue } from './owner/value';\n",
