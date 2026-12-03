@@ -86,11 +86,14 @@ export const hookGuardDiag = (
   });
 };
 
+const isSymbol = (tok: ProgramToken | undefined, value: string): boolean =>
+  tok?.kind === 'symbol' && tok.value === value;
+
 const matchBrace = (tokens: readonly ProgramToken[], openIdx: number): number => {
   let depth = 0;
   for (let idx = openIdx; idx < tokens.length; idx += 1) {
-    if (tokens[idx]!.value === '{') depth += 1;
-    else if (tokens[idx]!.value === '}' && --depth === 0) return idx;
+    if (isSymbol(tokens[idx], '{')) depth += 1;
+    else if (isSymbol(tokens[idx], '}') && --depth === 0) return idx;
   }
   return tokens.length - 1;
 };
@@ -129,7 +132,7 @@ const unitHeader = (tokens: readonly ProgramToken[]) => {
     decl?.kind === 'identifier' &&
     UNIT_KINDS.has(decl.value) &&
     name?.kind === 'identifier' &&
-    brace?.value === '{'
+    isSymbol(brace, '{')
   ) {
     return {
       unitKind: decl.value,
@@ -201,7 +204,7 @@ const scanBlockStmt = (
     kind === 'stamp' && !slice.some((t) => t.kind === 'identifier' && t.value === 'pixels');
   if (!isStampCall) addBlock(f, kind, tokens[kwIdx + 1]!.value, slice, 1);
   if (CONTAINER_BLOCKS.has(kind)) {
-    const open = slice.findIndex((t) => t.value === '{');
+    const open = slice.findIndex((t) => isSymbol(t, '{'));
     if (open >= 0) scanRange(tokens, kwIdx + open + 1, blockEnd, f);
   }
   return blockEnd + 1;
@@ -216,7 +219,7 @@ const scanKeyword = (
   const kw = tokens[kwIdx]!;
   if (kw.value === 'import') return (readImport(tokens, kwIdx, f) ?? kwIdx) + 1;
   if (kw.value === 'schema') return (readSchema(tokens, kwIdx, f) ?? kwIdx) + 1;
-  if (kw.value === 'palette' && tokens[kwIdx + 1]?.value === '{') {
+  if (kw.value === 'palette' && isSymbol(tokens[kwIdx + 1], '{')) {
     const close = Math.min(end - 1, matchBrace(tokens, kwIdx + 1));
     addBlock(f, 'palette', 'palette', tokens.slice(kwIdx, close + 1), null);
     return close + 1;
@@ -225,7 +228,7 @@ const scanKeyword = (
   if ((HOOK_KINDS.has(kw.value) || NAMED_BLOCKS.has(kw.value)) && hasName)
     return scanBlockStmt(tokens, kwIdx, end, f);
   if (CONTAINER_BLOCKS.has(kw.value) && hasName) {
-    const open = tokens.slice(kwIdx, end).findIndex((t) => t.value === '{');
+    const open = tokens.slice(kwIdx, end).findIndex((t) => isSymbol(t, '{'));
     if (open >= 0) {
       const close = Math.min(end - 1, matchBrace(tokens, kwIdx + open));
       scanRange(tokens, kwIdx + open + 1, close, f);
