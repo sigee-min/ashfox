@@ -400,7 +400,7 @@ const applyFrameStageToBuffer = (
   }
 };
 
-export interface VoiceFxRack {
+interface VoiceFxRack {
   readonly applyEqAndDrive: (lr: Float64Array) => void;
   readonly applyStereoFx: (buf: Float64Array, channels: 1 | 2) => void;
   readonly applyAll: (buf: Float64Array, channels: 1 | 2) => void;

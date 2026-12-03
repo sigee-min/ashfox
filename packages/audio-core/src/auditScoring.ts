@@ -2,9 +2,9 @@ import { auditSubmetric, ramp, round2 } from '@ashfox/internal-contracts';
 import type { SoundProduct, SoundProfile } from './contract';
 import type { SoundMetrics } from './auditMetrics';
 
-export type SoundAuditPillarId = 'dynamics' | 'spectrum' | 'polish';
+type SoundAuditPillarId = 'dynamics' | 'spectrum' | 'polish';
 
-export interface SoundAuditSubmetric {
+interface SoundAuditSubmetric {
   readonly id: string;
   readonly label: string;
   readonly score: number;
@@ -30,7 +30,7 @@ export interface SoundAuditDeduction {
   readonly fix: string;
 }
 
-export interface PillarEvaluation {
+interface PillarEvaluation {
   readonly pillar: SoundAuditPillarReport;
   readonly deductions: readonly SoundAuditDeduction[];
 }
@@ -129,7 +129,7 @@ export const evaluateDynamics = (profile: SoundProfile, m: SoundMetrics): Pillar
   ]);
 };
 
-export interface ProfileSpectralBudget {
+interface ProfileSpectralBudget {
   readonly centroid: readonly [number, number];
   readonly harshCap: number;
   readonly highCap: number;

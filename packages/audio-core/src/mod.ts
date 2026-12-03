@@ -74,7 +74,7 @@ export const sampleCircularDrift = (
   return perlin2d(cx + RADIUS * Math.cos(theta), cy + RADIUS * Math.sin(theta), seed) * spec.depth;
 };
 
-export interface PitchDriftNode {
+interface PitchDriftNode {
   readonly process: (inL: number, inR: number, driftVal: number, outLR: Float64Array) => void;
 }
 

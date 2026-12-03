@@ -7,7 +7,7 @@ import {
   type PendingSoundDesign,
 } from './soundDesign';
 
-export interface CrossSoundDesignUnit {
+interface CrossSoundDesignUnit {
   readonly imports: readonly { readonly path: string; readonly alias: string }[];
   readonly designs?: Readonly<
     Record<
