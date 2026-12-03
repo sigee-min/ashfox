@@ -49,7 +49,6 @@ export type InvariantCode =
   | 'format.unsupported_data'
   | 'format.unbaked_transform'
   | 'format.coordinate_overflow'
-  | 'format.rotation_unsupported'
   | 'format.texture_missing'
   | 'format.texture_binding_missing'
   | 'format.texture_key_duplicate'
