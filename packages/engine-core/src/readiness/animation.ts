@@ -4,13 +4,15 @@ import { loopClipTransformChannelsClose } from '../animation/loopClosure';
 import type { AnimationClip, ProjectDocument, TransformChannel } from '../model';
 import type { ProductionReadinessFinding } from './contract';
 
+const RECOMPILE_FIX = 'Correct the owning workspace source and compile it again.';
+
 export interface AnimationReadiness {
-  findings: readonly ProductionReadinessFinding[];
-  counts: {
-    idleClips: number;
-    idleChannels: number;
-    animationClips: number;
-    previewableAnimationClips: number;
+  readonly findings: readonly ProductionReadinessFinding[];
+  readonly counts: {
+    readonly idleClips: number;
+    readonly idleChannels: number;
+    readonly animationClips: number;
+    readonly previewableAnimationClips: number;
   };
 }
 
@@ -19,7 +21,7 @@ const missingIdleFinding = (): ProductionReadinessFinding => ({
   severity: 'error',
   message: 'No canonical animation clip is named "idle".',
   path: 'animations',
-  fix: 'Correct the owning workspace source and compile it again.',
+  fix: RECOMPILE_FIX,
 });
 
 const idleClipFindings = (
@@ -36,7 +38,7 @@ const idleClipFindings = (
           'effectively visible scene geometry and cannot demonstrate a reviewed pose.',
         path: `animations.${clip.id}.channels`,
         clipIds: [clip.id],
-        fix: 'Correct the owning workspace source and compile it again.',
+        fix: RECOMPILE_FIX,
       },
     ];
   }
@@ -50,7 +52,7 @@ const idleClipFindings = (
           'closed from time 0 through the clip duration.',
         path: `animations.${clip.id}`,
         clipIds: [clip.id],
-        fix: 'Correct the owning workspace source and compile it again.',
+        fix: RECOMPILE_FIX,
       },
     ];
   }
@@ -75,7 +77,7 @@ const loopFindings = (document: ProjectDocument): readonly ProductionReadinessFi
           'start at time 0 and close at the clip duration.',
         path: `animations.${clip.id}`,
         clipIds: [clip.id],
-        fix: 'Correct the owning workspace source and compile it again.',
+        fix: RECOMPILE_FIX,
       },
     ];
   });
@@ -96,7 +98,7 @@ const canonicalPreviewFindings = (
           `renderer cannot faithfully preview: ${issueCodes.join(', ')}.`,
         path: `animations.${clip.id}`,
         clipIds: [clip.id],
-        fix: 'Correct the owning workspace source and compile it again.',
+        fix: RECOMPILE_FIX,
       },
     ];
   });

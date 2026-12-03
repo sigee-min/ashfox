@@ -21,7 +21,7 @@ export class ProductionExportError extends Error {
 }
 
 const assertProductionReady = (project: AssetProject, adapter: ExportAdapterInput): void => {
-  const report = evaluateProductionReadiness(project.document, undefined, {
+  const report = evaluateProductionReadiness(project.document, {
     requireIdle: exportCompatibilityFor(adapter.target)?.animationSupport === 'actor',
   });
   if (!report.mechanicallyReady) {

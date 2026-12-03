@@ -15,9 +15,9 @@ const severityCount = (report: ValidationReport, severity: InvariantFinding['sev
 
 export const evaluateProductionReadiness = (
   document: ProjectDocument,
-  validationReport: ValidationReport = validateProjectDocument(document),
   options: Readonly<{ requireIdle: boolean }> = { requireIdle: true },
 ): ProductionReadinessReport => {
+  const validationReport = validateProjectDocument(document);
   const geometry = evaluateGeometryReadiness(document);
   const animation = evaluateAnimationReadiness(
     document,

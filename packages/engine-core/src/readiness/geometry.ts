@@ -3,13 +3,13 @@ import { effectivelyVisibleSceneNodeIds } from '../sceneVisibility';
 import type { ProductionReadinessFinding } from './contract';
 
 export interface GeometryReadiness {
-  findings: readonly ProductionReadinessFinding[];
-  visibleNodeIds: ReadonlySet<string>;
-  counts: {
-    visibleGeometry: number;
-    enabledVisibleFaces: number;
-    texturedVisibleFaces: number;
-    untexturedVisibleFaces: number;
+  readonly findings: readonly ProductionReadinessFinding[];
+  readonly visibleNodeIds: ReadonlySet<string>;
+  readonly counts: {
+    readonly visibleGeometry: number;
+    readonly enabledVisibleFaces: number;
+    readonly texturedVisibleFaces: number;
+    readonly untexturedVisibleFaces: number;
   };
 }
 

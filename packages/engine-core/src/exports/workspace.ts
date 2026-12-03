@@ -96,8 +96,8 @@ export {
   type InvariantFinding,
   type ValidationReport,
 } from '../validation/contract';
+export { CANONICAL_IDLE_CLIP_NAME } from '../animation/idle/contract';
 export {
-  CANONICAL_IDLE_CLIP_NAME,
   evaluateProductionReadiness,
   type ProductionReadinessCode,
   type ProductionReadinessCounts,
