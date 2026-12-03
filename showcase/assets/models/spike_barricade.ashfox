@@ -1,0 +1,118 @@
+ashfox 1
+// Spike barricade (cheval de frise): a lashed pine log pierced by sharpened crossed stakes.
+// Buyable fortification that slows and wounds the horde; it shudders when struck and has damage states.
+model spike_barricade {
+  import "std/model/prop/siege" as siege;
+  import "std/core/material/wood" as wood;
+  import "std/core/material/metal" as metal;
+  import "std/core/palette/nature" as nature;
+  import "std/core/hook/combat" as combat_hook;
+  import "std/core/hook/interaction" as inter;
+  import "prop_modules/hazard" as hazard;
+
+  surface contract ChevalSurface {
+    chart log box { coverage = opaque; }
+    chart log_cap box { coverage = opaque; }
+    chart stake box { coverage = opaque; }
+    chart stake_tip box { coverage = opaque; }
+    chart spear box { coverage = opaque; }
+    chart spear_tip box { coverage = opaque; }
+    chart band box { coverage = opaque; }
+    chart lashing box { coverage = opaque; }
+    material = double;
+  }
+
+  surface pine_cheval: ChevalSurface {
+    material = double;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = #1d140e;
+        bark = (#3b2a1d, #5c4330, #7d5d43);
+        pine = (wood.WoodParams.spruce_shadow, wood.WoodParams.spruce_base, wood.WoodParams.spruce_light);
+        heart = (#8a6a45, #c49a68, #e8c79a);
+        char = (#20160f, #3a2a1f, #5a4230);
+        iron = (#33363a, #505458, #74787c);
+        rust = (#4e2812, #74391b, #985026);
+        steel = (#6f7377, #8f9499, metal.MetalParams.iron_light);
+        rope = (#6b5a3c, #9c8457, #c9b07c);
+        blood = (#3d0d0b, #6e1a15, #93271f);
+        moss = (nature.WoodlandFoliage.fern_shadow, nature.WoodlandFoliage.fern_base, nature.WoodlandFoliage.fern_light);
+        loam = (nature.TerrainSoil.loam_shadow, nature.TerrainSoil.loam_base, nature.TerrainSoil.loam_light);
+      }
+      stamp rings { pixels = ".hhhh./hcccch/hchhch/hcccch/.hhhh."; h = heart; c = char; }
+      stamp gore { pixels = "b.b/.bb/b.."; b = blood; }
+
+      chart log box { fill = bark; roughness = 0.9; grain = wood; pattern stripe { paint = char; axis = x; period = 7px; width = 1px; } pattern blotch { paint = moss; scale = (3px, 3px, 3px); density = 0.14; phase = 2; } pattern gradient { to = pine; axis = y; space = model; soft = 0.3; } pattern ao { strength = 0.45; radius = 0.8u; } }
+      chart log_cap box { fill = heart; roughness = 0.82; grain = wood; pattern border { paint = bark; width = 1px; edges = all; } face east { stamp rings { at = (1px, 1px); protect = true; } } face west { stamp rings { at = (1px, 1px); protect = true; } } }
+      chart stake box { fill = pine; roughness = 0.84; grain = wood; pattern stripe { paint = bark; axis = y; period = 6px; width = 1px; } pattern gradient { from = loam; to = pine; axis = y; space = local; soft = 0.35; } pattern ao { strength = 0.4; radius = 0.7u; } }
+      chart stake_tip box { fill = heart; roughness = 0.7; grain = wood; pattern gradient { to = char; axis = y; space = local; soft = 0.25; } face north { stamp gore { at = (0px, 1px); protect = false; } } }
+      chart spear box { fill = pine; roughness = 0.84; grain = wood; pattern stripe { paint = bark; axis = z; period = 6px; width = 1px; } pattern gradient { to = heart; axis = z; space = local; soft = 0.35; } pattern ao { strength = 0.4; radius = 0.7u; } }
+      chart spear_tip box { fill = steel; roughness = 0.45; metallic = 0.75; grain = brushed; pattern gradient { to = steel; axis = z; space = local; soft = 0.3; } pattern border { paint = iron; width = 1px; edges = sides; } }
+      chart band box { fill = iron; roughness = 0.66; metallic = 0.4; grain = brushed; pattern border { paint = iron; width = 1px; edges = sides; } pattern blotch { paint = rust; scale = (2px, 2px, 2px); density = 0.15; phase = 3; } pattern gradient { to = iron; axis = y; space = local; soft = 0.2; } }
+      chart lashing box { fill = rope; roughness = 0.95; grain = cloth; pattern stripe { paint = bark; axis = x; period = 2px; width = 1px; } }
+      tone painterly;
+    }
+  }
+
+  component ChevalDeFrise {
+    requires rig skeleton: siege.SiegePropRig;
+    requires surface skin: ChevalSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cylinder log { origin = (-26u, 12u, 0u); radius = 3u; radius_top = 3u; height = 52u; sides = 8; axis = x; surface = skin.log; }
+        cube cap_w { origin = (-27u, 9u, -3u); size = (1u, 6u, 6u); mirror_x = cap_e; surface = skin.log_cap; }
+        for i in 0..4 {
+          cube stake_a_${i} { origin = ((-20 + i * 13)u, -2.5u, -1u); size = (2u, 30u, 2u); pivot = ((-19 + i * 13)u, 12u, 0u); rotation = (40deg, 0deg, 0deg); surface = skin.stake; }
+          taper tip_a_${i} { origin = ((-20 + i * 13)u, 27.5u, -1u); size = (2u, 5u, 2u); top_scale = (0.1, 0.1); axis = y; pivot = ((-19 + i * 13)u, 12u, 0u); rotation = (40deg, 0deg, 0deg); surface = skin.stake_tip; }
+          cube stake_b_${i} { origin = ((-20 + i * 13)u, -2.5u, -1u); size = (2u, 30u, 2u); pivot = ((-19 + i * 13)u, 12u, 0u); rotation = (-40deg, 0deg, 0deg); surface = skin.stake; }
+          taper tip_b_${i} { origin = ((-20 + i * 13)u, 27.5u, -1u); size = (2u, 5u, 2u); top_scale = (0.1, 0.1); axis = y; pivot = ((-19 + i * 13)u, 12u, 0u); rotation = (-40deg, 0deg, 0deg); surface = skin.stake_tip; }
+          cylinder band_${i} { origin = ((-21 + i * 13)u, 12u, 0u); radius = 3.5u; radius_top = 3.5u; height = 4u; sides = 8; axis = x; surface = skin.band; }
+        }
+        for j in 0..3 {
+          cube spear_${j} { origin = ((-14 + j * 13)u, 11u, -12u); size = (2u, 2u, 24u); surface = skin.spear; }
+          taper spear_n_${j} { origin = ((-14.5 + j * 13)u, 11.5u, -16u); size = (3u, 1u, 4u); top_scale = (0.1, 0.1); axis = z; pivot = ((-13 + j * 13)u, 12u, -14u); rotation = (0deg, 180deg, 0deg); surface = skin.spear_tip; }
+          taper spear_s_${j} { origin = ((-14.5 + j * 13)u, 11.5u, 12u); size = (3u, 1u, 4u); top_scale = (0.1, 0.1); axis = z; surface = skin.spear_tip; }
+          cube lash_${j} { origin = ((-15 + j * 13)u, 9u, -1u); size = (4u, 6u, 2u); surface = skin.lashing; }
+        }
+      }
+    }
+  }
+
+  export motion impact_shudder for siege.SiegePropRig {
+    duration = 0.45s;
+    fps = 30;
+    loop = once;
+    track root.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 0.06s = (3deg, 1.5deg, -2deg) ease_out;
+      key 0.16s = (-2deg, -1deg, 1.5deg) ease_in_out;
+      key 0.28s = (1deg, 0.5deg, -0.5deg) ease_in_out;
+      key 0.45s = (0deg, 0deg, 0deg) smooth;
+    }
+    track root.scale {
+      key 0s = (1, 1, 1) linear;
+      key 0.06s = (1.02, 0.96, 1.02) ease_out;
+      key 0.2s = (0.99, 1.01, 0.99) ease_in_out;
+      key 0.45s = (1, 1, 1) smooth;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = siege.SiegePropSkeleton;
+  motions = [impact_shudder];
+  use ChevalDeFrise as barricade { skeleton = siege.SiegePropRig; skin = pine_cheval; }
+
+  preview hero { azimuth = 30; elevation = 22; width = 900; height = 600; }
+  preview shudder { kind = gif; clip = "impact_shudder"; duration = 0.45; fps = 12; }
+
+  hitzone frame { bone = root; shape = box; multiplier = 1.0; tag = body; }
+  volume spike_hurtbox : combat_hook.HurtboxZone { bone = root; from = (-27u, 0u, -18u); to = (27u, 28u, 18u); armor_scale = 1.4; weakpoint = false; element_resist = none; }
+  anchor repair_point : inter.Interactable { bone = root; at = (0u, 4u, 10u); action = hold; hold_time = 2s; cooldown = 1s; label = "Repair Barricade"; facing = south; }
+  meta repair_prompt : inter.PromptKey { target = repair_point; key_hint = use; prompt_text = "Repair (15g)"; icon_id = "ui.hammer"; priority = 30; show_distance = 40u; }
+  meta repair_range : inter.TriggerRadius { target = repair_point; radius = 28u; height = 28u; trigger_on = use; filter = player; one_shot = false; debounce = 0.5s; }
+  volume spike_contact_zone : hazard.HazardZone { bone = root; from = (-30u, 0u, -20u); to = (30u, 24u, 20u); damage_per_second = 8.0; damage_type = pierce; slow_factor = 0.5; filter = enemy; tick = 0.5s; tag = "barricade_spikes"; }
+  meta spike_contact : inter.TriggerRadius { target = spike_contact_zone; radius = 30u; height = 24u; trigger_on = stay; filter = infected; one_shot = false; debounce = 0.5s; }
+}

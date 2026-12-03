@@ -1,0 +1,291 @@
+ashfox 1
+module dwarf_kit{
+import "std/model/rig/biped" as biped;
+import "std/model/anatomy/human_body" as body_kit;
+// Stocky dwarf frame: a BipedRig skeleton with short legs, wide trunk and a
+// big head. DwarfBody reuses the std HumanBodySurface / HumanFaceSurface
+// contracts, so every human skin and face pack can dress it unchanged.
+export skeleton DwarfSkeleton implements biped.BipedRig{
+bind root{parent_origin=(0u,0u,0u);}
+bind pelvis{parent_origin=(0u,7u,0u);}
+bind spine{parent_origin=(0u,1.8u,0u);}
+bind chest{parent_origin=(0u,2.6u,0u);}
+bind neck{parent_origin=(0u,4.4u,0u);}
+bind head{parent_origin=(0u,0.8u,0u);}
+bind left_arm{parent_origin=(-8.6u,3.8u,0u);}
+bind left_forearm{parent_origin=(0u,-4.5u,0u);}
+bind left_hand{parent_origin=(0u,-3.6u,0u);}
+bind right_arm{parent_origin=(8.6u,3.8u,0u);}
+bind right_forearm{parent_origin=(0u,-4.5u,0u);}
+bind right_hand{parent_origin=(0u,-3.6u,0u);}
+bind weapon{parent_origin=(0u,-1.35u,-1.1u);}
+bind left_leg{parent_origin=(-2.7u,0u,0u);}
+bind left_shin{parent_origin=(0u,-3.5u,0u);}
+bind left_foot{parent_origin=(0u,-2.2u,0u);}
+bind right_leg{parent_origin=(2.7u,0u,0u);}
+bind right_shin{parent_origin=(0u,-3.5u,0u);}
+bind right_foot{parent_origin=(0u,-2.2u,0u);}
+}
+export component DwarfBody{
+requires rig skeleton: biped.BipedRig;
+requires surface skin: body_kit.HumanBodySurface;
+requires surface face_surf: body_kit.HumanFaceSurface;
+provides socket head_wear: biped.HeadMount capacity=one;
+provides socket back_cape: biped.CapeMount capacity=one;
+provides socket main_hand: biped.HandGrip capacity=one;
+provides socket off_hand: biped.HandGrip capacity=one;
+bind bone root to skeleton.root;
+bind bone pelvis to skeleton.pelvis;
+bind bone spine to skeleton.spine;
+bind bone chest to skeleton.chest;
+bind bone neck to skeleton.neck;
+bind bone head to skeleton.head;
+bind bone left_arm to skeleton.left_arm;
+bind bone left_forearm to skeleton.left_forearm;
+bind bone left_hand to skeleton.left_hand;
+bind bone right_arm to skeleton.right_arm;
+bind bone right_forearm to skeleton.right_forearm;
+bind bone right_hand to skeleton.right_hand;
+bind bone weapon to skeleton.weapon;
+bind bone left_leg to skeleton.left_leg;
+bind bone left_shin to skeleton.left_shin;
+bind bone left_foot to skeleton.left_foot;
+bind bone right_leg to skeleton.right_leg;
+bind bone right_shin to skeleton.right_shin;
+bind bone right_foot to skeleton.right_foot;
+bind socket head_wear to bone head{frame{origin=(0u,6.25u,0u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}}
+bind socket back_cape to bone chest{frame{origin=(0u,2.64u,3.82u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}}
+bind socket main_hand to bone right_hand{frame{origin=(0u,-1.35u,-1.2u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}}
+bind socket off_hand to bone left_hand{frame{origin=(0u,-1.35u,-1.2u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}}
+geometry{
+bone root{
+bone pelvis{
+taper hips{origin=(-5.5u,5.0625u,-3u);size=(11u,3u,6u);top_scale=(0.96,0.96);axis=y;surface=skin.pelvis;}
+taper waist{origin=(-5.5u,7.6875u,-3.5u);size=(11u,4u,7u);top_scale=(1.06,1.0);axis=y;surface=skin.waist;}
+cube belt{origin=(-6u,6.4375u,-3.5u);size=(12u,2u,7u);surface=skin.belt;}
+bone spine{
+bone chest{
+taper ribcage{origin=(-6.5u,11.125u,-3.5u);size=(13u,5u,7u);top_scale=(1.04,1.0);axis=y;surface=skin.chest;}
+cube chest_plate_contour{origin=(-4.5u,11.625u,-4.1875u);size=(9u,4u,1u);pivot=(0u,13.625u,-3.6875u);rotation=(6deg,0deg,0deg);surface=skin.chest_detail;}
+cube shoulder_cap_l{origin=(-9.5u,13.875u,-2.5u);size=(3u,3u,5u);pivot=(-8u,15.375u,0u);rotation=(0deg,0deg,10deg);mirror_x=shoulder_cap_r;surface=skin.shoulder;}
+bone neck{
+taper neck_col{origin=(-2u,15.1875u,-2u);size=(4u,2u,4u);top_scale=(0.92,0.92);axis=y;surface=skin.neck;}
+bone head{
+cube skull{origin=(-4u,16.8125u,-4u);size=(8u,6u,8u);surface=skin.head;}
+cube jaw{origin=(-3u,16u,-3.5625u);size=(6u,2u,6u);surface=skin.jaw;}
+cube brow_ridge{origin=(-3.5u,20.3125u,-4.375u);size=(7u,1u,1u);surface=skin.brow;}
+cube ear_l{origin=(-4.75u,18.375u,-1u);size=(1u,2u,2u);mirror_x=ear_r;surface=skin.ear;}
+expression_slot face{
+origin=(3u,17.3125u,-4.0625u);
+size=(6u,4u);
+u_axis=(-1u,0u,0u);
+v_axis=(0u,1u,0u);
+neutral=face_surf.neutral;
+blink=face_surf.blink;
+happy=face_surf.happy;
+angry=face_surf.angry;
+hurt=face_surf.hurt;
+}
+}
+}
+bone left_arm{
+taper upper_arm_l{origin=(-10.125u,11.375u,-1.5u);size=(3u,4u,3u);top_scale=(1.1,1.1);axis=y;surface=skin.upper_arm;}
+bone left_forearm{
+taper forearm_l{origin=(-10.125u,7.375u,-1.5u);size=(3u,4u,3u);top_scale=(1.08,1.08);axis=y;surface=skin.forearm;}
+bone left_hand{
+cube palm_l{origin=(-10.125u,4.6875u,-1.5u);size=(3u,3u,3u);surface=skin.hand;}
+cube thumb_l{origin=(-7.125u,5.375u,-2.25u);size=(1u,2u,1u);pivot=(-7.1875u,6.375u,-1.5625u);rotation=(14deg,0deg,-16deg);surface=skin.thumb;}
+}
+}
+}
+bone right_arm{
+taper upper_arm_r{origin=(7.125u,11.375u,-1.5u);size=(3u,4u,3u);top_scale=(1.1,1.1);axis=y;surface=skin.upper_arm;}
+bone right_forearm{
+taper forearm_r{origin=(7.125u,7.375u,-1.5u);size=(3u,4u,3u);top_scale=(1.08,1.08);axis=y;surface=skin.forearm;}
+bone right_hand{
+cube palm_r{origin=(7.125u,4.6875u,-1.5u);size=(3u,3u,3u);surface=skin.hand;}
+cube thumb_r{origin=(6.125u,5.375u,-2.25u);size=(1u,2u,1u);pivot=(7.1875u,6.375u,-1.5625u);rotation=(14deg,0deg,16deg);surface=skin.thumb;}
+bone weapon{
+}
+}
+}
+}
+}
+}
+bone left_leg{
+taper thigh_l{origin=(-5.1875u,3.25u,-2.5u);size=(5u,4u,5u);top_scale=(1.06,1.06);axis=y;surface=skin.thigh;}
+bone left_shin{
+taper shin_l{origin=(-4.6875u,2.0625u,-2u);size=(4u,2u,4u);top_scale=(1.1,1.1);axis=y;surface=skin.shin;}
+cube boot_cuff_l{origin=(-5.1875u,1.6875u,-2.5u);size=(5u,1u,5u);surface=skin.boot_cuff;}
+bone left_foot{
+taper boot_foot_l{origin=(-5.1875u,0.375u,-4.0625u);size=(5u,2u,6u);top_scale=(0.94,0.88);axis=y;surface=skin.boot;}
+cube sole_l{origin=(-5.6875u,-0.0625u,-4.5625u);size=(6u,1u,7u);surface=skin.sole;}
+}
+}
+}
+bone right_leg{
+taper thigh_r{origin=(0.1875u,3.25u,-2.5u);size=(5u,4u,5u);top_scale=(1.06,1.06);axis=y;surface=skin.thigh;}
+bone right_shin{
+taper shin_r{origin=(0.6875u,2.0625u,-2u);size=(4u,2u,4u);top_scale=(1.1,1.1);axis=y;surface=skin.shin;}
+cube boot_cuff_r{origin=(0.1875u,1.6875u,-2.5u);size=(5u,1u,5u);surface=skin.boot_cuff;}
+bone right_foot{
+taper boot_foot_r{origin=(0.1875u,0.375u,-4.0625u);size=(5u,2u,6u);top_scale=(0.94,0.88);axis=y;surface=skin.boot;}
+cube sole_r{origin=(-0.3125u,-0.0625u,-4.5625u);size=(6u,1u,7u);surface=skin.sole;}
+}
+}
+}
+}
+}
+}
+}
+export surface contract DwarfHelmSurface{
+chart dome box{coverage=opaque;}
+chart rim box{coverage=opaque;}
+chart crest box{coverage=opaque;}
+chart horn box{coverage=opaque;}
+chart horn_mid box{coverage=opaque;}
+chart horn_tip box{coverage=opaque;}
+chart nasal box{coverage=opaque;}
+chart goggle box{coverage=opaque;}
+chart lens box{coverage=opaque;}
+chart rivet box{coverage=opaque;}
+material=double;
+}
+export surface contract BombGearSurface{
+chart beard box{coverage=opaque;}
+chart beard_upper box{coverage=opaque;}
+chart moustache box{coverage=opaque;}
+chart braid box{coverage=opaque;}
+chart braid_ring box{coverage=opaque;}
+chart apron box{coverage=opaque;}
+chart satchel box{coverage=opaque;}
+chart satchel_flap box{coverage=opaque;}
+chart bomb box{coverage=opaque;}
+chart fuse box{coverage=opaque;}
+chart keg box{coverage=opaque;}
+chart keg_hoop box{coverage=opaque;}
+chart keg_strap box{coverage=opaque;}
+chart knee_pad box{coverage=opaque;}
+chart hair_back box{coverage=opaque;}
+chart hair_side box{coverage=opaque;}
+chart sideburn box{coverage=opaque;}
+material=double;
+}
+export surface contract HandMortarSurface{
+chart handle box{coverage=opaque;}
+chart breech box{coverage=opaque;}
+chart barrel box{coverage=opaque;}
+chart muzzle box{coverage=opaque;}
+chart band box{coverage=opaque;}
+chart touch_hole box{coverage=opaque;}
+chart lever box{coverage=opaque;}
+chart sight box{coverage=opaque;}
+chart bore box{coverage=opaque;}
+material=double;
+}
+export component DwarfHelm{
+requires socket mount: biped.HeadMount;
+requires surface skin: DwarfHelmSurface;
+bind socket mount to bone root{frame{origin=(0u,0u,0u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}}
+geometry{
+bone root{
+taper dome{origin=(-4.5u,-1.25u,-4.5u);size=(9u,3u,9u);top_scale=(0.7,0.7);axis=y;surface=skin.dome;}
+cube rim{origin=(-5u,-2.125u,-5.125u);size=(10u,1u,10u);surface=skin.rim;}
+cube nasal{origin=(-0.5u,-2.625u,-5.5u);size=(1u,2u,1u);surface=skin.nasal;}
+cube crest{origin=(-0.5u,1.5u,-2.5u);size=(1u,1u,5u);surface=skin.crest;}
+cube horn_base_l{origin=(-9.1875u,-2u,-1u);size=(5u,2u,2u);pivot=(-4.375u,-1u,0u);rotation=(0deg,0deg,-24deg);mirror_x=horn_base_r;surface=skin.horn;}
+cube horn_mid_l{origin=(-11.75u,0u,-1u);size=(4u,2u,2u);pivot=(-7.9375u,1u,0u);rotation=(0deg,0deg,-54deg);mirror_x=horn_mid_r;surface=skin.horn_mid;}
+cube horn_tip_l{origin=(-11.25u,3.875u,-0.5u);size=(2u,1u,1u);pivot=(-9.0625u,4.375u,0u);rotation=(0deg,0deg,-82deg);mirror_x=horn_tip_r;surface=skin.horn_tip;}
+cube goggle_l{origin=(-3.5u,-1.125u,-5.375u);size=(3u,2u,1u);pivot=(-2u,-0.125u,-4.875u);rotation=(-14deg,0deg,0deg);mirror_x=goggle_r;surface=skin.goggle;}
+cube lens_l{origin=(-3u,-0.875u,-5.75u);size=(2u,1u,1u);pivot=(-2u,-0.125u,-4.875u);rotation=(-14deg,0deg,0deg);mirror_x=lens_r;surface=skin.lens;}
+cube rivet_l{origin=(-5.375u,-2u,-0.5u);size=(1u,1u,1u);mirror_x=rivet_r;surface=skin.rivet;}
+cube rivet_back{origin=(-0.5u,-2u,4.875u);size=(1u,1u,1u);surface=skin.rivet;}
+}
+}
+}
+export component BombGear{
+requires rig skeleton: biped.BipedRig;
+requires surface skin: BombGearSurface;
+bind bone root to skeleton.root;
+bind bone pelvis to skeleton.pelvis;
+bind bone spine to skeleton.spine;
+bind bone chest to skeleton.chest;
+bind bone neck to skeleton.neck;
+bind bone head to skeleton.head;
+bind bone left_leg to skeleton.left_leg;
+bind bone right_leg to skeleton.right_leg;
+geometry{
+bone root{
+bone pelvis{
+cube apron{origin=(-4u,3.1875u,-4.375u);size=(8u,4u,1u);pivot=(0u,7.4375u,-3.875u);rotation=(-6deg,0deg,0deg);surface=skin.apron;}
+cube satchel{origin=(-9.0625u,2.75u,0.625u);size=(3u,4u,4u);pivot=(-7.5625u,7u,2.625u);rotation=(0deg,0deg,-6deg);surface=skin.satchel;}
+cube satchel_flap{origin=(-9.5625u,5.5625u,0.3125u);size=(1u,2u,5u);pivot=(-7.5625u,7u,2.625u);rotation=(0deg,0deg,-6deg);surface=skin.satchel_flap;}
+cube bomb_a{origin=(-8.5625u,6.4375u,1.125u);size=(2u,2u,2u);pivot=(-7.5625u,7u,2.625u);rotation=(0deg,20deg,-6deg);surface=skin.bomb;}
+cube bomb_b{origin=(-8.5625u,6.25u,3.4375u);size=(2u,2u,2u);pivot=(-7.5625u,7u,2.625u);rotation=(12deg,-14deg,-6deg);surface=skin.bomb;}
+cube fuse_a{origin=(-8.0625u,8.1875u,1.625u);size=(1u,1u,1u);pivot=(-7.5625u,7u,2.625u);rotation=(0deg,20deg,-18deg);surface=skin.fuse;}
+cube fuse_b{origin=(-8.0625u,8u,3.9375u);size=(1u,1u,1u);pivot=(-7.5625u,7u,2.625u);rotation=(18deg,-14deg,-6deg);surface=skin.fuse;}
+bone left_leg{
+cube knee_pad_l{origin=(-4.6875u,2.875u,-3.4375u);size=(4u,2u,1u);pivot=(-2.6875u,3.875u,-2.9375u);rotation=(-8deg,0deg,0deg);surface=skin.knee_pad;}
+}
+bone right_leg{
+cube knee_pad_r{origin=(0.6875u,2.875u,-3.4375u);size=(4u,2u,1u);pivot=(2.6875u,3.875u,-2.9375u);rotation=(-8deg,0deg,0deg);surface=skin.knee_pad;}
+}
+bone spine{
+cube keg{origin=(-3u,9.4375u,3.75u);size=(6u,6u,5u);surface=skin.keg;}
+cube keg_hoop_low{origin=(-3.5u,10.125u,3.5u);size=(7u,1u,6u);surface=skin.keg_hoop;}
+cube keg_hoop_high{origin=(-3.5u,13.625u,3.5u);size=(7u,1u,6u);surface=skin.keg_hoop;}
+cube keg_bung{origin=(-0.5u,11.875u,8.5u);size=(1u,1u,1u);surface=skin.fuse;}
+cube keg_fuse{origin=(-0.5u,15.25u,6.25u);size=(1u,1u,1u);pivot=(0u,15.25u,6.75u);rotation=(-20deg,0deg,0deg);surface=skin.fuse;}
+bone chest{
+cube keg_strap_l{origin=(-5u,10.625u,-4.125u);size=(2u,6u,1u);pivot=(-4u,16.25u,-3.625u);rotation=(-4deg,0deg,-6deg);mirror_x=keg_strap_r;surface=skin.keg_strap;}
+bone neck{
+bone head{
+taper beard{origin=(-4u,9.8125u,-5.5u);size=(8u,7u,2u);top_scale=(1.14,1.0);axis=y;pivot=(0u,13.3125u,-4.5u);rotation=(180deg,0deg,0deg);surface=skin.beard;}
+cube hair_back{origin=(-4.5u,16.1875u,3.6875u);size=(9u,5u,1u);pivot=(0u,21.1875u,4.1875u);rotation=(6deg,0deg,0deg);surface=skin.hair_back;}
+cube hair_side_l{origin=(-4.625u,16.375u,0.6875u);size=(1u,5u,4u);mirror_x=hair_side_r;surface=skin.hair_side;}
+cube sideburn_l{origin=(-4.5625u,15.8125u,-3.9375u);size=(1u,4u,3u);pivot=(-4u,17.8125u,-2.375u);rotation=(0deg,0deg,-4deg);mirror_x=sideburn_r;surface=skin.sideburn;}
+cube beard_upper{origin=(-4u,15.5u,-4.75u);size=(8u,2u,1u);surface=skin.beard_upper;}
+cube moustache_l{origin=(-4.5u,16.5u,-5.375u);size=(4u,1u,1u);pivot=(-0.375u,17u,-4.875u);rotation=(0deg,0deg,14deg);mirror_x=moustache_r;surface=skin.moustache;}
+cube braid_l{origin=(-3.25u,6.625u,-5.0625u);size=(2u,4u,1u);pivot=(-2.25u,10.625u,-4.5625u);rotation=(-4deg,0deg,-4deg);mirror_x=braid_r;surface=skin.braid;}
+cube braid_ring_l{origin=(-3.75u,8.125u,-5.4375u);size=(3u,1u,2u);pivot=(-2.25u,10.625u,-4.5625u);rotation=(-4deg,0deg,-4deg);mirror_x=braid_ring_r;surface=skin.braid_ring;}
+}
+}
+}
+}
+}
+}
+}
+}
+export component HandMortar{
+requires socket grip: biped.HandGrip;
+requires surface skin: HandMortarSurface;
+bind socket grip to bone root{frame{origin=(0u,0u,0u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}}
+geometry{
+bone root{
+cube handle{origin=(-1u,-2u,-1u);size=(2u,4u,2u);pivot=(0u,0u,0u);rotation=(-10deg,0deg,0deg);surface=skin.handle;}
+bone barrel_tilt{
+pivot=(0u,0u,0u);rotation=(18deg,0deg,0deg);
+cube breech{origin=(-1.5u,1u,-4u);size=(3u,4u,3u);surface=skin.breech;}
+cylinder barrel{origin=(0u,3u,-13u);radius=2u;radius_top=2u;height=9u;sides=12;axis=z;surface=skin.barrel;}
+cylinder muzzle{origin=(0u,3u,-15u);radius=2.5u;radius_top=2.5u;height=2u;sides=12;axis=z;surface=skin.muzzle;}
+cylinder bore{origin=(0u,3u,-15.15u);radius=1.5u;radius_top=1.5u;height=0.4u;sides=12;axis=z;surface=skin.bore;}
+cylinder band_mid{origin=(0u,3u,-9u);radius=2.5u;radius_top=2.5u;height=1u;sides=12;axis=z;surface=skin.band;}
+cube touch_hole{origin=(-0.5u,4.8125u,-3.5u);size=(1u,1u,1u);surface=skin.touch_hole;}
+cube lever{origin=(-0.5u,-0.5u,-3.5u);size=(1u,2u,1u);pivot=(0u,1u,-3u);rotation=(18deg,0deg,0deg);surface=skin.lever;}
+cube sight{origin=(-0.5u,4.8125u,-12u);size=(1u,1u,2u);surface=skin.sight;}
+}
+}
+}
+}
+export component HandBomb{
+requires socket grip: biped.HandGrip;
+requires surface skin: BombGearSurface;
+bind socket grip to bone root{frame{origin=(0u,0u,0u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}}
+geometry{
+bone root{
+cube bomb{origin=(-1u,-1.75u,-1.75u);size=(2u,2u,2u);surface=skin.bomb;}
+cube fuse{origin=(-0.5u,-1.25u,-2.625u);size=(1u,1u,1u);pivot=(0u,-0.75u,-1.75u);rotation=(-30deg,0deg,0deg);surface=skin.fuse;}
+}
+}
+}
+}

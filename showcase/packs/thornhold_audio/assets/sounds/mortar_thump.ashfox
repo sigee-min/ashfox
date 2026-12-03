@@ -1,0 +1,80 @@
+ashfox 1
+sound mortar_thump {
+  import "std/sound/weapon/explosive" as boom_kit { boom_pitch = 56hz; crack_cutoff = 1800hz; };
+  import "std/sound/weapon/reload" as metal_kit { latch_pitch = 620hz; };
+
+  preview inspect { sheet = inspect; }
+  profile = impact;
+  duration = 1.5s;
+  seed = 9377;
+  space { preset = courtyard; mix = 24%; decay = 1.2s; }
+
+  // Hollow tube "thoomp": the bronze barrel resonating as the charge lifts the shell
+  voice barrel_pipe : waveguide {
+    model = pipe;
+    pitch = log(0: 132hz -> 0.2: 96hz -> 1: 84hz);
+    damping = 0.48;
+    brightness = 0.46;
+    highpass = 45hz;
+    lowpass = 2800hz;
+    eq { low = (110hz, 4db); mid = (600hz, 2db, 0.9); }
+    drive : tube { amount = 1.8; }
+    gain { env = ad; attack = 3ms; peak = 0.95; curve = exp; }
+  }
+
+  // Muzzle pop: compressed-air plosive burst
+  voice muzzle_pop : noise {
+    color = pink;
+    filter : bandpass { cutoff = log(0: 3200hz -> 0.25: 1100hz -> 1: 380hz); q = 0.9; }
+    highpass = 120hz;
+    lowpass = 7200hz;
+    drive : tape { amount = 1.6; }
+    gain { env = ad; attack = 2ms; peak = 0.85; curve = exp; }
+  }
+
+  // Bronze barrel ring after the shot (presence/air sheen)
+  voice barrel_ring : modal_plate {
+    material = bronze;
+    pitch = 940hz;
+    size = 0.9;
+    hardness = 0.86;
+    damping = 0.42;
+    brightness = 0.78;
+    modes = 12;
+    strike = mallet;
+    twin_beat = 0.4;
+    stereo_spread = 0.5;
+    highpass = 300hz;
+    filter : lowpass { cutoff = 9000hz; q = 0.8; }
+    eq { mid = (3000hz, -2.5db, 1.1); high = (6800hz, 2db); }
+    gain { env = ad; attack = 2ms; peak = 0.5; curve = exp; }
+  }
+
+  // Shell climbing away: rising airy whoosh
+  voice shell_rise : aero_whoosh {
+    velocity = lin(0: 1.8 -> 0.5: 1.1 -> 1: 0.3);
+    thickness = 0.3;
+    doppler = 0.6;
+    sweep_pan = 0 -> 0.4;
+    noise_tone = 0.6;
+    highpass = 200hz;
+    filter : lowpass { cutoff = log(0: 8500hz -> 1: 3000hz); q = 0.7; }
+    gain { env = adsr; attack = 30ms; decay = 200ms; sustain = 0.4; release = 260ms; peak = 0.55; }
+  }
+
+  seq launch {
+    start = 6ms;
+    step pop { voice = muzzle_pop; at = 0ms; duration = 160ms; vary_gain = 90%..110%; }
+    step pipe { voice = barrel_pipe; at = 0ms; duration = 520ms; vary_pitch = -40cents..40cents; vary_gain = 94%..106%; }
+    step sub { voice = boom_kit.detonation_sub; at = 2ms; duration = 600ms; gain = 0.85; vary_pitch = -30cents..30cents; }
+    step crack { voice = boom_kit.blast_crack; at = 0ms; duration = 120ms; gain = 0.4; vary_gain = 88%..112%; }
+    step ring { voice = barrel_ring; at = 10ms; duration = 600ms; vary_pitch = -40cents..40cents; }
+    step clank { voice = metal_kit.mag_insert; at = 20ms; duration = 200ms; gain = 0.45; vary_pitch = -50cents..50cents; }
+    step rise { voice = shell_rise; at = 60ms; duration = 820ms; vary_gain = 88%..112%; vary_pitch = -60cents..60cents; }
+    step smoke { voice = boom_kit.debris_tail; at = 40ms; duration = 900ms; gain = 0.45; vary_gain = 90%..110%; }
+  }
+
+  variants { base = 42; alternate = 43; }
+  playback = oneshot;
+  master { gain = 4db; target = -12lufs; peak = -1.2db; punch = 35%; warmth = 25%; air = 8%; glue = 18%; limit = true; }
+}

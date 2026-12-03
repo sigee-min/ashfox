@@ -1,0 +1,46 @@
+{
+  "id": "thornhold_siege",
+  "seed": 7,
+  "bot": "idle",
+  "seconds": 400,
+  "recordedFrom": "pre-kit siege (games/siege legacy modules), full idle run",
+  "snapshot": {
+    "state": "ended",
+    "result": {
+      "result": "defeat",
+      "reason": "fallen"
+    },
+    "time": 134.9167,
+    "phase": "defeat",
+    "n": 3,
+    "stats": {
+      "kills": 0,
+      "slain": 36,
+      "dealt": 0,
+      "taken": 270.5,
+      "spawned": 47,
+      "raided": 0,
+      "wallsLost": 3,
+      "alliesLost": 2,
+      "time": 134.9167
+    },
+    "byTag": {
+      "wall": 9,
+      "structure": 9,
+      "defence": 9,
+      "static": 15,
+      "prop": 6,
+      "defenders": 3,
+      "ally": 3,
+      "ranger": 1,
+      "actor": 10,
+      "mage": 2,
+      "horde": 7,
+      "goblin": 6,
+      "sapper": 1,
+      "debris": 8,
+      "corpse": 7
+    },
+    "hash": "636301d0"
+  }
+}

@@ -8,6 +8,8 @@ model knight_paladin {
   import "std/model/anatomy/limb" as limb;
   import "std/model/weapon/staff" as staff;
   import "std/model/motion/caster" as caster;
+  import "std/model/motion/formation" as formation;
+  import "std/model/motion/gesture" as gest;
   import "std/core/material/crystal" as crystal;
   import "std/core/material/metal" as metal;
   import "std/core/hook/combat" as combat_hook;
@@ -203,7 +205,7 @@ model knight_paladin {
     cue 0.4s vfx "holy_aura" at weapon_tip;
   }
   settings{density=16;forward=north;profile=creature;}
-  skeleton=biped.BipedSkeleton;motions=[idle,caster.staff_cast,caster.channel_loop,caster.area_burst];
+  skeleton=biped.BipedSkeleton;motions=[idle,caster.staff_cast,caster.channel_loop,caster.area_burst,formation.shield_block_hold,formation.spear_brace,gest.biped_point_command];
   use PaladinBody as body{skeleton=biped.BipedRig;skin=paladin_skin;visor=knight.knight_visor;}
   use PaladinChestArmor as chest_plate{skin=cuirass_skin;gem=gem_skin;}
   use PaladinShield as buckler{skin=shield_skin;gem=gem_skin;}

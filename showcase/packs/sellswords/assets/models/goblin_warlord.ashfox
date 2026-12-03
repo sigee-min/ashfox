@@ -1,0 +1,55 @@
+ashfox 1
+// Goblin Warlord: ~3 m armoured goblin chieftain boss. Spiked pauldrons, skull trophies,
+// a huge butcher cleaver and a back-mounted war banner over a hide mantle.
+model goblin_warlord {
+  import "std/model/rig/biped" as biped;
+  import "std/model/cosmetic/cape" as cape;
+  import "std/model/motion/lifecycle" as life;
+  import "std/core/hook/combat" as combat_hook;
+  import "std/core/hook/loot" as loot_hook;
+  import "warlord_modules/warlord_kit" as kit;
+  import "warlord_modules/warlord_skins" as skins;
+  import "warlord_modules/warlord_rig" as rig;
+  import "warlord_modules/warlord_attacks" as atk;
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.WarlordSkeleton;
+  motions = [rig.idle, rig.walk, rig.war_cry, rig.command, atk.cleave, atk.ground_slam, atk.enrage, rig.hit, atk.death, life.biped_hit_heavy, life.biped_stun_loop];
+
+  use kit.WarlordBody as body { skeleton = biped.BipedRig; skin = skins.warlord_skin; armor = skins.warlord_armor; face = skins.warlord_face; }
+  use kit.WarCleaver as cleaver { skin = skins.cleaver_skin; }
+  use kit.WarBannerPack as banner { skin = skins.banner_skin; }
+  use cape.ClothCape(cape_length = 1.0) as mantle { skin = skins.mantle_skin; }
+  connect body.main_hand -> cleaver.grip;
+  connect body.back_banner -> banner.mount;
+  connect body.back_cape -> mantle.mount;
+
+  hitzone head { bone = head; shape = box; multiplier = 2.0; tag = headshot; }
+  hitzone chest { bone = chest; shape = capsule; multiplier = 0.7; tag = armor; }
+  hitzone belly { bone = spine; shape = sphere; multiplier = 1.5; tag = weakpoint; }
+  hitzone legs { bone = pelvis; shape = capsule; multiplier = 1.0; tag = body; }
+
+  cue cleave_arc : combat_hook.HitboxArc { clip = cleave; at = 0.52s..0.74s; arc_deg = 150deg; reach = 36u; damage = 60; knockback = 3.5; damage_type = slash; trigger_time = 0.6s; }
+  cue slam_ring : combat_hook.HitboxArc { clip = ground_slam; at = 0.93s..1.15s; arc_deg = 360deg; reach = 46u; damage = 85; knockback = 7; damage_type = blunt; trigger_time = 0.95s; }
+  cue enrage_shove : combat_hook.HitboxArc { clip = enrage; at = 1.42s..1.6s; arc_deg = 360deg; reach = 28u; damage = 10; knockback = 9; damage_type = blunt; trigger_time = 1.45s; }
+  anchor gold_drop : loot_hook.ItemDrop { bone = pelvis; at = (0u, 1u, -10u); item_id = "ashfox:gold_coin"; chance = 1.0; count = 40; }
+  anchor trophy_drop : loot_hook.ItemDrop { bone = chest; at = (0u, 4u, -11u); item_id = "ashfox:warlord_trophy"; chance = 1.0; count = 1; }
+  meta warlord_ai : combat_hook.CombatStateMeta { aggro_range = 32.0; leash_range = 90.0; attack_cooldown = 2.4s; }
+
+  preview default { azimuth = 35; elevation = 12; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1400; height = 720; }
+  preview front { camera = front; width = 640; height = 720; }
+  preview cleave_wind { clip = "cleave"; time = 0.45; azimuth = 30; elevation = 10; width = 720; height = 720; }
+  preview cleave_hit { clip = "cleave"; time = 0.7; azimuth = 30; elevation = 10; width = 720; height = 720; }
+  preview slam_up { clip = "ground_slam"; time = 0.7; azimuth = 30; elevation = 10; width = 720; height = 720; }
+  preview slam_hit { clip = "ground_slam"; time = 1.1; azimuth = 60; elevation = 10; width = 720; height = 720; }
+  preview war_cry_peak { clip = "war_cry"; time = 1.2; azimuth = 20; elevation = 10; width = 720; height = 720; }
+  preview enrage_peak { clip = "enrage"; time = 1.9; azimuth = 20; elevation = 10; width = 720; height = 720; }
+  preview command_pose { clip = "command"; time = 0.7; azimuth = 50; elevation = 10; width = 720; height = 720; }
+  preview death_end { clip = "death"; time = 2.8; azimuth = 90; elevation = 20; width = 720; height = 720; }
+  preview hit_heavy { clip = "biped_hit_heavy"; time = 0.15; azimuth = 30; elevation = 10; width = 720; height = 720; }
+  preview stun { clip = "biped_stun_loop"; time = 0.5; azimuth = 30; elevation = 10; width = 720; height = 720; }
+  preview walk_gif { kind = gif; clip = "walk"; duration = 1.3; fps = 12; azimuth = 40; elevation = 10; width = 480; height = 480; }
+  preview cleave_gif { kind = gif; clip = "cleave"; duration = 1.6; fps = 12; azimuth = 70; elevation = 10; width = 480; height = 480; }
+  preview slam_gif { kind = gif; clip = "ground_slam"; duration = 2.4; fps = 10; azimuth = 60; elevation = 10; width = 480; height = 480; }
+}

@@ -1,0 +1,203 @@
+ashfox 1
+// Goblin Warlord concrete surfaces: olive hide, gilded black iron, crimson heraldry, bone trophies.
+module warlord_skins {
+  import "./warlord_kit.ashfox" as kit;
+  import "std/model/face/goblin" as gface;
+  import "std/model/cosmetic/cape" as cape;
+  import "std/core/material/metal" as metal;
+  import "std/core/palette/medieval" as medieval;
+
+  export surface warlord_skin: kit.WarlordSkin {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (256px, 256px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        hide = (#355a1f, #588a30, #8abb4c);
+        hide_dark = (#2a4719, #436a29, #65913b);
+        iron = (#3b3330, #62564e, #938274);
+        black_iron = (#2c2522, #4a3f39, #6f6157);
+        rust = (#6a2e16, #a24a24, #cf7440);
+        gold = (#6e4f1c, #b88d40, #e4c274);
+        bone_tone = (#8a7a60, #c9b593, #ebdfc6);
+        socket_dark = #2a2219;
+        leather = (#3b281c, #66452f, #8f6646);
+        crimson = (#6a0d12, #b51a20, #e8483c);
+        paint = #b51a20;
+        scar_tone = #c98a72;
+        mohawk = (#6e1a1c, #a8322c, #d9574a);
+      }
+      stamp skull_face { pixels = ".kk..kk./.kk..kk./...kk.../.t.tt.t."; k = socket_dark; t = bone_tone; }
+      stamp small_skull { pixels = "kk..kk/kk..kk/..kk../t.tt.t"; k = socket_dark; t = bone_tone; }
+      stamp scar { pixels = "s....s/.s..s./..ss../.s..s./s....s"; s = scar_tone; }
+      stamp war_paint { pixels = "p.p.p/p.p.p/.p.p./.p.p."; p = paint; }
+      chart hips box { fill = leather; roughness = 0.78; grain = clustered; pattern ao { strength = 0.4; radius = 0.8u; } }
+      chart belt box { fill = leather; roughness = 0.72; grain = clustered; pattern border { paint = gold; width = 1px; edges = all; } }
+      chart loin flat { coverage = 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110110110110101101101111011011010110110110; fill = crimson; roughness = 0.86; grain = cloth; pattern border { paint = gold; width = 1px; edges = top; } }
+      chart buckle_skull box { fill = bone_tone; roughness = 0.6; grain = soft; pattern ao { strength = 0.35; radius = 0.5u; } face north { stamp skull_face { at = (0px, 1px); protect = true; } } }
+      chart trophy box { fill = bone_tone; roughness = 0.6; grain = soft; pattern ao { strength = 0.35; radius = 0.5u; } face north { stamp small_skull { at = (0px, 1px); protect = true; } } }
+      chart belly box { fill = hide; roughness = 0.8; grain = clustered; pattern gradient { to = hide_dark; axis = y; space = local; soft = 0.4; } face north { stamp scar { at = (8px, 2px); protect = true; } } }
+      chart chest box { fill = hide; roughness = 0.8; grain = clustered; pattern gradient { to = hide_dark; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.4; radius = 0.8u; } face north { stamp war_paint { at = (4px, 4px); protect = true; } } }
+      chart strap box { fill = leather; roughness = 0.75; grain = clustered; pattern stripe { paint = gold; axis = y; period = 6px; width = 1px; } }
+      chart harness box { fill = leather; roughness = 0.75; grain = clustered; pattern border { paint = black_iron; width = 1px; edges = all; } }
+      chart neck box { fill = hide_dark; roughness = 0.82; grain = clustered; }
+      chart head box { fill = hide; roughness = 0.8; grain = soft; pattern gradient { to = hide_dark; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart snout box { fill = hide_dark; roughness = 0.8; grain = soft; }
+      chart jaw box { fill = hide_dark; roughness = 0.8; grain = soft; pattern border { paint = hide; width = 1px; edges = top; } }
+      chart tusk box { fill = bone_tone; roughness = 0.5; grain = none; pattern gradient { to = bone_tone; axis = y; space = local; soft = 0.2; } }
+      chart ear box { fill = hide; roughness = 0.8; grain = soft; pattern border { paint = hide_dark; width = 1px; edges = bottom; } }
+      chart ear_tip box { fill = hide_dark; roughness = 0.8; grain = soft; pattern border { paint = rust; width = 1px; edges = top; } }
+      chart crest box { fill = mohawk; roughness = 0.9; grain = fur; }
+      chart horn_root box { fill = gold; roughness = 0.3; metallic = 0.85; grain = brushed; pattern border { paint = rust; width = 1px; edges = all; } }
+      chart horn box { fill = bone_tone; roughness = 0.55; grain = soft; pattern stripe { paint = leather; axis = y; period = 5px; width = 1px; } }
+      chart horn_tip box { fill = bone_tone; roughness = 0.45; grain = none; }
+      chart arm box { fill = hide; roughness = 0.8; grain = clustered; pattern gradient { to = hide_dark; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart bracer box { fill = black_iron; roughness = 0.5; metallic = 0.5; grain = brushed; pattern stripe { paint = rust; axis = y; period = 4px; width = 1px; } pattern border { paint = gold; width = 1px; edges = top; } }
+      chart thigh box { fill = leather; roughness = 0.8; grain = clustered; pattern stripe { paint = crimson; axis = y; period = 6px; width = 1px; } pattern ao { strength = 0.35; radius = 0.7u; } }
+      chart forearm box { fill = hide; roughness = 0.8; grain = clustered; pattern gradient { to = hide_dark; axis = y; space = local; soft = 0.3; } }
+      chart waist box { fill = hide_dark; roughness = 0.8; grain = clustered; pattern gradient { to = hide; axis = y; space = local; soft = 0.3; } }
+      chart trap box { fill = hide_dark; roughness = 0.82; grain = clustered; pattern border { paint = crimson; width = 1px; edges = bottom; } }
+      tone painterly;
+    }
+  }
+
+  export surface warlord_armor: kit.WarlordArmor {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (256px, 256px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        hide = (#355a1f, #588a30, #8abb4c);
+        hide_dark = (#2a4719, #436a29, #65913b);
+        iron = (#3b3330, #62564e, #938274);
+        black_iron = (#2c2522, #4a3f39, #6f6157);
+        rust = (#6a2e16, #a24a24, #cf7440);
+        gold = (#6e4f1c, #b88d40, #e4c274);
+        bone_tone = (#8a7a60, #c9b593, #ebdfc6);
+        socket_dark = #2a2219;
+        leather = (#3b281c, #66452f, #8f6646);
+        crimson = (#6a0d12, #b51a20, #e8483c);
+        paint = #a3262b;
+        mohawk = (#6e1a1c, #a8322c, #d9574a);
+      }
+      stamp chest_sigil { pixels = "g......g/.g.gg.g./..gkkg../.gkggkg./..g..g../.g....g."; g = gold; k = paint; }
+      stamp rivet_row { pixels = "r..r..r"; r = gold; }
+      chart tasset box { fill = black_iron; roughness = 0.5; metallic = 0.5; grain = brushed; pattern stripe { paint = rust; axis = y; period = 3px; width = 1px; } pattern border { paint = crimson; width = 1px; edges = all; } face north { stamp rivet_row { at = (2px, 1px); protect = true; } } }
+      chart breastplate box { fill = iron; roughness = 0.44; metallic = 0.45; grain = brushed; pattern border { paint = gold; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.6u; } face north { stamp chest_sigil { at = (12px, 5px); protect = true; } } }
+      chart gorget box { fill = black_iron; roughness = 0.4; metallic = 0.45; grain = brushed; pattern border { paint = gold; width = 1px; edges = top; } }
+      chart helm box { fill = iron; roughness = 0.44; metallic = 0.45; grain = brushed; pattern border { paint = gold; width = 1px; edges = bottom; } pattern ao { strength = 0.3; radius = 0.5u; } }
+      chart helm_rim box { fill = bone_tone; roughness = 0.55; grain = soft; pattern stripe { paint = gold; axis = x; period = 4px; width = 1px; } }
+      chart crown box { fill = gold; roughness = 0.26; metallic = 0.9; grain = none; }
+      chart pauldron box { fill = iron; roughness = 0.46; metallic = 0.45; grain = brushed; pattern stripe { paint = rust; axis = x; period = 5px; width = 1px; } pattern border { paint = gold; width = 1px; edges = bottom; } }
+      chart pauldron_rim box { fill = crimson; roughness = 0.82; grain = cloth; pattern border { paint = gold; width = 1px; edges = all; } }
+      chart spike box { fill = iron; roughness = 0.4; metallic = 0.45; grain = brushed; pattern gradient { to = bone_tone; axis = y; space = local; soft = 0.2; } }
+      chart spike_big box { fill = iron; roughness = 0.4; metallic = 0.45; grain = brushed; pattern gradient { to = bone_tone; axis = y; space = local; soft = 0.2; } }
+      chart armband box { fill = crimson; roughness = 0.8; grain = cloth; pattern border { paint = gold; width = 1px; edges = sides; } }
+      chart fist box { fill = black_iron; roughness = 0.42; metallic = 0.45; grain = brushed; pattern border { paint = rust; width = 1px; edges = top; } }
+      chart greave box { fill = iron; roughness = 0.46; metallic = 0.45; grain = brushed; pattern stripe { paint = rust; axis = y; period = 4px; width = 1px; } pattern border { paint = bone_tone; width = 1px; edges = top; } }
+      chart knee box { fill = hide; roughness = 0.8; grain = clustered; pattern border { paint = hide_dark; width = 1px; edges = all; } }
+      chart boot box { fill = black_iron; roughness = 0.45; metallic = 0.5; grain = brushed; pattern border { paint = rust; width = 1px; edges = top; } }
+      tone painterly;
+    }
+  }
+
+  export surface warlord_face: gface.GoblinFaceSurface {
+    material = cutout;
+    texture atlas {
+      render_mode = emissive; density = 2; atlas = (256px, 256px); background = void; background_alpha = 0;
+      palette { void = #000000; skin = (#355a1f, #588a30, #8abb4c); skin_dark = (#2a4719, #436a29, #65913b); eye = #ff7a1f; glint = #fff2c2; pupil = #1c120c; hurt_red = #d94646; }
+      stamp face_neutral { pixels = "ddd....ddd/.kyg..gyk./..kk..kk.."; d = skin_dark; y = eye; g = glint; k = pupil; }
+      stamp face_blink { pixels = "ddd....ddd/........../.kkk..kkk."; d = skin_dark; k = pupil; }
+      stamp face_fierce { pixels = "ddd.dd.ddd/.dygddgyd./.k.rrrr.k."; d = skin_dark; y = eye; g = glint; k = pupil; r = hurt_red; }
+      stamp face_hurt { pixels = "..dd..dd../.k.k..k.k./..rr..rr.."; d = skin_dark; k = pupil; r = hurt_red; }
+      chart neutral flat { coverage = 000000000000000000000000011100001110001110011100000110011000000000000000000000000000000000000000; fill = skin; stamp face_neutral { at = (1px, 2px); protect = true; } }
+      chart blink flat { coverage = 000000000000000000000000011100001110000000000000001110011100000000000000000000000000000000000000; fill = skin; stamp face_blink { at = (1px, 2px); protect = true; } }
+      chart fierce flat { coverage = 000000000000000000000000011101101110001111111100001011110100000000000000000000000000000000000000; fill = skin; stamp face_fierce { at = (1px, 2px); protect = true; } }
+      chart hurt flat { coverage = 000000000000000000000000000110011000001010010100000110011000000000000000000000000000000000000000; fill = skin; stamp face_hurt { at = (1px, 2px); protect = true; } }
+      grain soft { seed = 4111; }
+      tone painterly;
+    }
+  }
+
+  export surface cleaver_skin: kit.CleaverSkin {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (256px, 256px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        steel = (metal.MetalParams.iron_shadow, metal.MetalParams.iron_base, metal.MetalParams.iron_light);
+        black_iron = (#2c2522, #4a3f39, #6f6157);
+        bright = (#8a96a3, #c2ccd6, #eef3f7);
+        blood = (#3d0f10, #6b1a1b, #8f2826);
+        leather = (#3b281c, #66452f, #8f6646);
+        bone_tone = (#8a7a60, #c9b593, #ebdfc6);
+        socket_dark = #2a2219;
+        gold = (#6e4f1c, #b88d40, #e4c274);
+      }
+      stamp hang_hole { pixels = ".kk./kkkk/kkkk/.kk."; k = socket_dark; }
+      stamp pommel_face { pixels = "k..k/.kk./t..t"; k = socket_dark; t = bone_tone; }
+      chart handle box { fill = leather; roughness = 0.76; grain = clustered; pattern stripe { paint = gold; axis = z; period = 4px; width = 1px; } }
+      chart pommel box { fill = bone_tone; roughness = 0.55; grain = soft; face south { stamp pommel_face { at = (1px, 1px); protect = true; } } }
+      chart guard box { fill = black_iron; roughness = 0.4; metallic = 0.45; grain = brushed; pattern border { paint = gold; width = 1px; edges = all; } }
+      chart blade box { fill = steel; roughness = 0.3; metallic = 0.88; grain = brushed; pattern border { paint = bright; width = 1px; edges = bottom; } face east { stamp hang_hole { at = (6px, 4px); protect = true; } } face west { stamp hang_hole { at = (30px, 4px); protect = true; } } }
+      chart nose box { fill = steel; roughness = 0.3; metallic = 0.88; grain = brushed; pattern border { paint = bright; width = 1px; edges = bottom; } }
+      chart spine box { fill = black_iron; roughness = 0.4; metallic = 0.45; grain = brushed; pattern border { paint = gold; width = 1px; edges = top; } }
+      chart edge box { fill = bright; roughness = 0.2; metallic = 0.92; grain = none; pattern gradient { to = blood; axis = z; space = local; soft = 0.4; } }
+      chart tooth box { fill = bright; roughness = 0.24; metallic = 0.9; grain = none; }
+      chart bevel box { fill = black_iron; roughness = 0.4; metallic = 0.6; grain = brushed; pattern border { paint = bright; width = 1px; edges = top; } }
+      chart hook box { fill = bright; roughness = 0.22; metallic = 0.9; grain = none; pattern gradient { to = blood; axis = y; space = local; soft = 0.4; } }
+      tone painterly;
+    }
+  }
+
+  export surface banner_skin: kit.BannerSkin {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (256px, 256px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        wood = (#3f2a1c, #6b4a31, #94704e);
+        leather = (#3b281c, #66452f, #8f6646);
+        black_iron = (#2c2522, #4a3f39, #6f6157);
+        crimson = (#6a0d12, #b51a20, #e8483c);
+        sigil = medieval.HeraldryBanner.ivory_crest;
+        gold = (#6e4f1c, #b88d40, #e4c274);
+        bone_tone = (#8a7a60, #c9b593, #ebdfc6);
+        socket_dark = #2a2219;
+      }
+      stamp skull_face { pixels = ".kk..kk./.kk..kk./...kk.../.t.tt.t."; k = socket_dark; t = bone_tone; }
+      stamp small_skull { pixels = "kk..kk/kk..kk/..kk../t.tt.t"; k = socket_dark; t = bone_tone; }
+      stamp claw_sigil { pixels = "s.....s.....s/s.....s.....s/.s....s....s./.s....s....s./..s...s...s../...s..s..s.../....sssss..../...sssssss.../..sssssssss../..ss.sss.ss../..sssssssss../...sssssss.../....s.s.s..../....s.s.s...."; s = sigil; }
+      chart pole box { fill = wood; roughness = 0.8; grain = wood; pattern stripe { paint = black_iron; axis = y; period = 12px; width = 2px; } }
+      chart crossbar box { fill = wood; roughness = 0.8; grain = wood; pattern border { paint = black_iron; width = 1px; edges = sides; } }
+      chart cloth flat { coverage = 11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111111111111111111100111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111001111111111111111111111100001111111111111111111110000001111111111111111111000000001111111111110111100000000001111011111101100000000000000110111111000000000000000000001110110000000000000000000011001100000000000000000000110; fill = crimson; roughness = 0.88; grain = cloth; pattern border { paint = gold; width = 1px; edges = top; } stamp claw_sigil { at = (6px, 6px); protect = true; } }
+      chart finial box { fill = black_iron; roughness = 0.4; metallic = 0.45; grain = brushed; }
+      chart collar box { fill = gold; roughness = 0.3; metallic = 0.85; grain = brushed; }
+      chart trophy box { fill = bone_tone; roughness = 0.6; grain = soft; face north { stamp skull_face { at = (0px, 1px); protect = true; } } }
+      chart tassel box { fill = leather; roughness = 0.8; grain = cloth; }
+      chart skull_hang box { fill = bone_tone; roughness = 0.6; grain = soft; face north { stamp small_skull { at = (0px, 1px); protect = true; } } face south { stamp small_skull { at = (0px, 1px); protect = true; } } }
+      tone painterly;
+    }
+  }
+
+  export surface mantle_skin: cape.CapeSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (256px, 256px); background = void; background_alpha = 255;
+      palette {
+        void = #241a12;
+        fur = (#3b2a1d, #5e4530, #86654a);
+        fur_dark = (#2b1f16, #45321f, #5f4630);
+        gold = (#6e4f1c, #b88d40, #e4c274);
+        bone_tone = (#8a7a60, #c9b593, #ebdfc6);
+      }
+      chart collar box { fill = fur; roughness = 0.95; grain = fur; pattern border { paint = fur_dark; width = 1px; edges = bottom; } }
+      chart clasp box { fill = bone_tone; roughness = 0.5; grain = none; }
+      chart mantle box { fill = fur; roughness = 0.95; grain = fur; pattern gradient { to = fur_dark; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.35; radius = 0.7u; } }
+      chart drape box { fill = fur_dark; roughness = 0.95; grain = fur; pattern stripe { paint = fur; axis = x; period = 5px; width = 1px; } }
+      chart hem box { fill = fur_dark; roughness = 0.95; grain = fur; pattern border { paint = gold; width = 1px; edges = top; } }
+      tone painterly;
+    }
+  }
+
+}

@@ -1,0 +1,96 @@
+ashfox 1
+// Two-storey half-timbered townhouse: cobble plinth, jettied upper floor, dark tile gable.
+structure timber_house {
+  import "std/structure/arch/medieval" as arch;
+  import "std/structure/furnish/storage" as store;
+  import "../models/wall_lantern.ashfox" as custom_lantern;
+
+  density = 2;
+  seed = 1201;
+  size = (14b, 25b, 13b);
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+  preview cutaway { sheet = cutaway; }
+
+  palette {
+    cobble = mix("minecraft:cobblestone" * 70%, "minecraft:andesite" * 30%);
+    moss_cobble = "minecraft:mossy_cobblestone";
+    stone_brick = "minecraft:stone_bricks";
+    plaster = mix("minecraft:white_terracotta" * 70%, "minecraft:calcite" * 30%);
+    timber = "minecraft:dark_oak_log[axis=y]";
+    beam = "minecraft:dark_oak_log[axis=x]";
+    oak_floor = "minecraft:oak_planks";
+    spruce_plank = "minecraft:spruce_planks";
+    roof_stair = "minecraft:deepslate_tile_stairs";
+    trim_stair = "minecraft:dark_oak_stairs";
+    ridge = "minecraft:deepslate_tile_slab[type=bottom]";
+    porch_stair = "minecraft:cobblestone_stairs[facing=north,half=bottom]";
+    oak_stair = "minecraft:oak_stairs";
+    fence = "minecraft:dark_oak_fence";
+    glass = "minecraft:glass_pane";
+    sill = "minecraft:dark_oak_slab[type=top]";
+    shutter = "minecraft:spruce_trapdoor[facing=south,half=bottom,open=true]";
+    door = "minecraft:dark_oak_door[facing=north,half=lower,hinge=left,open=false]";
+    chimney_brick = "minecraft:bricks";
+    hang_lantern = "minecraft:lantern[hanging=true]";
+    lantern = asset(custom_lantern, "minecraft:lantern[hanging=false]");
+  }
+
+  floor ground {
+    y = 0b;
+    height = 5b;
+    room kitchen {
+      from = (1b, 2b); size = (11b, 8b); kind = living; plinth = cobble; floor = oak_floor; wall = plaster; frame = timber; ceiling = spruce_plank;
+    }
+    facade kitchen.south {
+      door {
+        at = 3b; width = 1b; height = 2b; block = door; hinge = left; frame = timber; lintel = beam;
+        porch { depth = 2; floor = stone_brick; pillars = timber; lamps = lantern; steps = porch_stair; }
+      }
+      window { at = 7b; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }
+    }
+    facade kitchen_sides {
+      on = [kitchen.east, kitchen.west, kitchen.north];
+      window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }
+    }
+  }
+
+  floor upper {
+    y = 5b;
+    height = 4b;
+    jetty_s = 1b;
+    jetty_n = 1b;
+    room chamber {
+      from = (1b, 2b); size = (11b, 8b); kind = bedroom; floor = oak_floor; wall = plaster; frame = timber; ceiling = spruce_plank;
+    }
+    facade chamber_windows {
+      on = [chamber.south, chamber.north];
+      window { symmetric = 2b; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }
+    }
+  }
+
+  staircase { in_room = kitchen; style = straight; at = (9b, 3b); y_from = 0b; y_to = 5b; facing = south; width = 1b; stair = oak_stair; landing = oak_floor; rail = fence; headroom = 3b; }
+
+  roof {
+    on = chamber; style = gable; axis = x; overhang = 1b; pitch = steep; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = plaster; under_eave = true;
+    chimney { room = chamber; corner = ne; offset = (0b, 0b); width = 2b; rise = 3b; block = chimney_brick; cap = true; }
+  }
+
+  furnish kitchen { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
+  furnish chamber {
+    place_anchor { prefab = store.ChestRack; on = nw; offset = (0b, 0b); rotate = 0; }
+  }
+
+  weathering {
+    ground_moss { height = 2b; target = cobble; into = moss_cobble; rate = 30%; }
+    corner_quoin { target = plaster; corners = stone_brick; }
+    chimney_soot { radius = 2b; rate = 40%; }
+  }
+
+  place arch.TimberButtress { at = (11b, 1b, 11b); rotate = 0; }
+
+  anchor house_entry : std.entry { at = (4b, 1b, 12b); facing = south; pool = "ashfox:streets"; target = "road_join"; }
+}

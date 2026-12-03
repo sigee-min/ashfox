@@ -1,0 +1,27 @@
+ashfox 1
+model siege_brazier {
+  import "std/model/prop/siege" as siege;
+
+  surface brazier_skin: siege.BrazierSurface {
+    material = double;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = #1c1612;
+        iron = (#6e7480, #9aa2b0, #c6cdd8);
+        brass = (#8c6c2b, #bd923a, #ebbf63);
+        ember = (#8a2a10, #e0601c, #ffc35a);
+      }
+      chart leg box { fill = iron; roughness = 0.52; metallic = 0.78; grain = brushed; pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart bowl box { fill = iron; roughness = 0.48; metallic = 0.80; grain = brushed; pattern gradient { to = ember; axis = y; space = local; soft = 0.35; } pattern ao { strength = 0.4; radius = 0.7u; } }
+      chart rim box { fill = brass; roughness = 0.32; metallic = 0.84; grain = brushed; pattern border { paint = iron; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart coals box { fill = ember; roughness = 0.9; grain = clustered; pattern ao { strength = 0.3; radius = 0.6u; } }
+      tone painterly;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = siege.SiegePropSkeleton;
+  use siege.Brazier(bowl_scale = 1.0) as main { skeleton = siege.SiegePropRig; skin = brazier_skin; }
+}

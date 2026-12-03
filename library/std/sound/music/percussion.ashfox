@@ -1,0 +1,137 @@
+ashfox 1
+// Ensemble war percussion: o-daiko great drum, sub boom, tenor drum, skin slap, rim clack, brass hand-gong, chappa cymbal and shaker for battle music loops (band-balanced so the kit still reads on small speakers)
+module percussion {
+  params {
+    drum_pitch = 80hz;
+    tenor_pitch = 272hz;
+    gong_pitch = 1240hz;
+    drum_modes = 8;
+  }
+
+  export voice great_drum : modal_plate {
+    material = leather;
+    pitch = log(0: 96hz -> 0.25: drum_pitch -> 1: 74hz);
+    size = 1.45;
+    hardness = 0.8;
+    damping = 0.7;
+    brightness = 0.6;
+    modes = drum_modes;
+    strike = mallet;
+    splash = 0.4;
+    stereo_spread = 0.3;
+    highpass = 70hz;
+    eq { low = (80hz, -2db); mid = (1300hz, 3db, 0.9); high = (3600hz, 7db); }
+    drive : tape { amount = 1.4; }
+    gain { env = ad; attack = 2ms; peak = 0.55; curve = exp; }
+  }
+
+  export voice sub_boom : osc {
+    waveform = sine;
+    pitch = log(0: 92hz -> 0.18: 58hz -> 1: 44hz);
+    highpass = 30hz;
+    lowpass = 200hz;
+    gain { env = ad; attack = 3ms; peak = 0.2; curve = exp; }
+  }
+
+  export voice tenor_drum : modal_plate {
+    material = leather;
+    pitch = log(0: 300hz -> 0.3: tenor_pitch -> 1: 262hz);
+    size = 1.05;
+    hardness = 0.82;
+    damping = 0.66;
+    brightness = 0.55;
+    modes = drum_modes;
+    strike = mallet;
+    splash = 0.32;
+    stereo_spread = 0.42;
+    highpass = 60hz;
+    eq { low = (150hz, -3db); mid = (1600hz, 4db, 0.9); high = (4000hz, 5db); }
+    pan = 0.22;
+    gain { env = ad; attack = 2ms; peak = 0.55; curve = exp; }
+  }
+
+  export voice skin_slap : noise {
+    color = pink;
+    filter : bandpass { cutoff = log(0: 4800hz -> 1: 2600hz); q = 0.8; }
+    highpass = 1400hz;
+    lowpass = 7000hz;
+    eq { mid = (3200hz, 5db, 0.8); }
+    gain { env = ad; attack = 2ms; peak = 1.0; curve = exp; }
+  }
+
+  export voice rim_clack : modal_plate {
+    material = wood;
+    pitch = 880hz;
+    size = 0.48;
+    hardness = 0.94;
+    damping = 0.7;
+    brightness = 0.66;
+    modes = 8;
+    strike = mallet;
+    stereo_spread = 0.3;
+    highpass = 420hz;
+    lowpass = 7600hz;
+    eq { mid = (1600hz, 4db, 0.9); }
+    pan = -0.28;
+    gain { env = ad; attack = 2ms; peak = 0.9; curve = exp; }
+  }
+
+  export voice gong_tick : modal_plate {
+    material = bronze;
+    pitch = gong_pitch;
+    size = 0.4;
+    hardness = 0.9;
+    damping = 0.62;
+    brightness = 0.7;
+    modes = 8;
+    strike = mallet;
+    twin_beat = 0.4;
+    stereo_spread = 0.36;
+    highpass = 420hz;
+    filter : lowpass { cutoff = 7200hz; q = 0.8; }
+    eq { mid = (1800hz, 4db, 0.9); }
+    pan = 0.18;
+    gain { env = ad; attack = 2ms; peak = 0.9; curve = exp; }
+  }
+
+  // Presence: hand-cymbal (chappa) wash pinned to 2.5-6 kHz, the drum line's cutting edge
+  export voice chappa : noise {
+    color = white;
+    filter : bandpass { cutoff = log(0: 4600hz -> 1: 3400hz); q = 0.7; }
+    highpass = 2400hz;
+    lowpass = 6200hz;
+    pan = -0.12;
+    gain { env = ad; attack = 2ms; peak = 1.0; curve = exp; }
+  }
+
+  export voice shaker_air : noise {
+    color = white;
+    highpass = 5600hz;
+    lowpass = 11000hz;
+    pan = 0.32;
+    gain { env = ad; attack = 4ms; peak = 0.8; curve = exp; }
+  }
+
+  // One 2.4s bar (0.3s eighths): DON . . DON DON . DON . with tenor answers and rim accents
+  export seq taiko_groove {
+    start = 0ms;
+    repeat { count = 2; period = 2400ms; }
+    step d1 { voice = great_drum; at = 0ms; duration = 560ms; vary_pitch = -20cents..20cents; vary_gain = 94%..106%; }
+    step d1_sub { voice = sub_boom; at = 0ms; duration = 520ms; }
+    step d1_slap { voice = skin_slap; at = 0ms; duration = 110ms; vary_gain = 85%..115%; }
+    step d2 { voice = great_drum; at = 900ms; duration = 480ms; gain = 0.82; vary_pitch = -25cents..25cents; }
+    step d3 { voice = great_drum; at = 1200ms; duration = 520ms; gain = 0.92; vary_pitch = -25cents..25cents; }
+    step d4 { voice = great_drum; at = 1800ms; duration = 480ms; gain = 0.78; vary_pitch = -25cents..25cents; }
+    step t1 { voice = tenor_drum; at = 600ms; duration = 260ms; vary_pitch = -30cents..30cents; }
+    step t2 { voice = tenor_drum; at = 1500ms; duration = 260ms; gain = 0.78; vary_pitch = -30cents..30cents; }
+    step r1 { voice = rim_clack; at = 600ms; duration = 90ms; vary_gain = 85%..112%; }
+    step r2 { voice = rim_clack; at = 1800ms; duration = 90ms; vary_gain = 85%..112%; }
+    step r3 { voice = rim_clack; at = 1050ms; duration = 80ms; gain = 0.8; vary_gain = 85%..112%; }
+    step r4 { voice = rim_clack; at = 2250ms; duration = 80ms; gain = 0.85; vary_gain = 85%..112%; }
+    step d3_slap { voice = skin_slap; at = 1200ms; duration = 110ms; gain = 0.85; vary_gain = 85%..115%; }
+    step c1 { voice = chappa; at = 0ms; duration = 460ms; gain = 2.0; vary_gain = 90%..110%; }
+    step c3 { voice = chappa; at = 1200ms; duration = 400ms; gain = 1.8; vary_gain = 90%..110%; }
+    step c_t1 { voice = chappa; at = 600ms; duration = 160ms; gain = 1.4; vary_gain = 85%..115%; }
+    step c_t2 { voice = chappa; at = 1500ms; duration = 160ms; gain = 1.2; vary_gain = 85%..115%; }
+  }
+}

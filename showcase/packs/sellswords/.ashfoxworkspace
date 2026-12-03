@@ -1,0 +1,491 @@
+{
+  "format": "ashfox-workspace",
+  "version": 2,
+  "name": "ashfox_sellswords_pack",
+  "packages": [
+    {
+      "name": "models",
+      "root": "assets/models",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [
+          {
+            "name": "war_troll",
+            "path": "war_troll.ashfox"
+          },
+          {
+            "name": "goblin_warlord",
+            "path": "goblin_warlord.ashfox"
+          },
+          {
+            "name": "goblin_wolf_rider",
+            "path": "goblin_wolf_rider.ashfox"
+          },
+          {
+            "name": "goblin_archer",
+            "path": "goblin_archer.ashfox"
+          },
+          {
+            "name": "goblin_war_drummer",
+            "path": "goblin_war_drummer.ashfox"
+          },
+          {
+            "name": "goblin_shaman",
+            "path": "goblin_shaman.ashfox"
+          },
+          {
+            "name": "sellsword_board",
+            "path": "sellsword_board.ashfox"
+          },
+          {
+            "name": "sellsword_footman",
+            "path": "sellsword_footman.ashfox"
+          },
+          {
+            "name": "halberdier",
+            "path": "halberdier.ashfox"
+          },
+          {
+            "name": "crossbow_mercenary",
+            "path": "crossbow_mercenary.ashfox"
+          },
+          {
+            "name": "hedge_wizard",
+            "path": "hedge_wizard.ashfox"
+          },
+          {
+            "name": "dwarf_bombardier",
+            "path": "dwarf_bombardier.ashfox"
+          }
+        ],
+        "modules": [],
+        "dependencies": [
+          {
+            "name": "shared_modules"
+          },
+          {
+            "name": "troll_modules"
+          },
+          {
+            "name": "warlord_modules"
+          },
+          {
+            "name": "wolf_rider_modules"
+          },
+          {
+            "name": "merc_melee"
+          },
+          {
+            "name": "merc_ranged_modules"
+          }
+        ]
+      }
+    },
+    {
+      "name": "sounds",
+      "root": "assets/sounds",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [
+          {
+            "name": "troll_roar",
+            "path": "troll_roar.ashfox"
+          },
+          {
+            "name": "troll_grunt",
+            "path": "troll_grunt.ashfox"
+          },
+          {
+            "name": "troll_breath",
+            "path": "troll_breath.ashfox"
+          },
+          {
+            "name": "dire_wolf_howl",
+            "path": "dire_wolf_howl.ashfox"
+          }
+        ],
+        "modules": [],
+        "dependencies": []
+      }
+    },
+    {
+      "name": "shared_modules",
+      "root": "assets/module/goblin",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [],
+        "modules": [
+          {
+            "subpath": "./goblin_kit",
+            "path": "goblin_kit.ashfox"
+          },
+          {
+            "subpath": "./goblin_archer_kit",
+            "path": "goblin_archer_kit.ashfox"
+          },
+          {
+            "subpath": "./goblin_archer_skins",
+            "path": "goblin_archer_skins.ashfox"
+          },
+          {
+            "subpath": "./goblin_drummer_kit",
+            "path": "goblin_drummer_kit.ashfox"
+          },
+          {
+            "subpath": "./goblin_drummer_skins",
+            "path": "goblin_drummer_skins.ashfox"
+          },
+          {
+            "subpath": "./goblin_shaman_kit",
+            "path": "goblin_shaman_kit.ashfox"
+          },
+          {
+            "subpath": "./goblin_shaman_skins",
+            "path": "goblin_shaman_skins.ashfox"
+          }
+        ],
+        "dependencies": []
+      }
+    },
+    {
+      "name": "troll_modules",
+      "root": "assets/module/troll",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [],
+        "modules": [
+          {
+            "subpath": "./troll_body",
+            "path": "troll_body.ashfox"
+          },
+          {
+            "subpath": "./troll_skins",
+            "path": "troll_skins.ashfox"
+          },
+          {
+            "subpath": "./troll_rig",
+            "path": "troll_rig.ashfox"
+          },
+          {
+            "subpath": "./troll_combat",
+            "path": "troll_combat.ashfox"
+          }
+        ],
+        "dependencies": []
+      }
+    },
+    {
+      "name": "warlord_modules",
+      "root": "assets/module/warlord",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [],
+        "modules": [
+          {
+            "subpath": "./warlord_kit",
+            "path": "warlord_kit.ashfox"
+          },
+          {
+            "subpath": "./warlord_skins",
+            "path": "warlord_skins.ashfox"
+          },
+          {
+            "subpath": "./warlord_rig",
+            "path": "warlord_rig.ashfox"
+          },
+          {
+            "subpath": "./warlord_attacks",
+            "path": "warlord_attacks.ashfox"
+          }
+        ],
+        "dependencies": []
+      }
+    },
+    {
+      "name": "wolf_rider_modules",
+      "root": "assets/module/wolf_rider",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [],
+        "modules": [
+          {
+            "subpath": "./wolf_rig",
+            "path": "wolf_rig.ashfox"
+          },
+          {
+            "subpath": "./wolf_parts",
+            "path": "wolf_parts.ashfox"
+          },
+          {
+            "subpath": "./wolf_skins",
+            "path": "wolf_skins.ashfox"
+          },
+          {
+            "subpath": "./mount_rig",
+            "path": "mount_rig.ashfox"
+          },
+          {
+            "subpath": "./mount_motion",
+            "path": "mount_motion.ashfox"
+          },
+          {
+            "subpath": "./mount_action",
+            "path": "mount_action.ashfox"
+          }
+        ],
+        "dependencies": []
+      }
+    },
+    {
+      "name": "merc_melee",
+      "root": "assets/module/merc_melee",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [],
+        "modules": [
+          {
+            "subpath": "./merc_gear",
+            "path": "merc_gear.ashfox"
+          },
+          {
+            "subpath": "./merc_motion",
+            "path": "merc_motion.ashfox"
+          },
+          {
+            "subpath": "./merc_skins",
+            "path": "merc_skins.ashfox"
+          },
+          {
+            "subpath": "./halberd_motion",
+            "path": "halberd_motion.ashfox"
+          },
+          {
+            "subpath": "./footman_motion",
+            "path": "footman_motion.ashfox"
+          },
+          {
+            "subpath": "./footman_shield",
+            "path": "footman_shield.ashfox"
+          },
+          {
+            "subpath": "./merc_react",
+            "path": "merc_react.ashfox"
+          }
+        ],
+        "dependencies": []
+      }
+    },
+    {
+      "name": "merc_ranged_modules",
+      "root": "assets/module/merc_ranged",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [],
+        "modules": [
+          {
+            "subpath": "./crossbow_kit",
+            "path": "crossbow_kit.ashfox"
+          },
+          {
+            "subpath": "./crossbow_motions",
+            "path": "crossbow_motions.ashfox"
+          },
+          {
+            "subpath": "./crossbow_skins",
+            "path": "crossbow_skins.ashfox"
+          },
+          {
+            "subpath": "./dwarf_kit",
+            "path": "dwarf_kit.ashfox"
+          },
+          {
+            "subpath": "./dwarf_motions",
+            "path": "dwarf_motions.ashfox"
+          },
+          {
+            "subpath": "./dwarf_skins",
+            "path": "dwarf_skins.ashfox"
+          },
+          {
+            "subpath": "./wizard_kit",
+            "path": "wizard_kit.ashfox"
+          },
+          {
+            "subpath": "./wizard_motions",
+            "path": "wizard_motions.ashfox"
+          },
+          {
+            "subpath": "./wizard_skins",
+            "path": "wizard_skins.ashfox"
+          },
+          {
+            "subpath": "./merc_faces",
+            "path": "merc_faces.ashfox"
+          }
+        ],
+        "dependencies": []
+      }
+    }
+  ],
+  "include": [
+    "assets/**/*.ashfox"
+  ],
+  "ignore": [],
+  "build": {
+    "directory": "dist/build"
+  },
+  "exports": [
+    {
+      "name": "war_troll",
+      "entry": {
+        "packageName": "models",
+        "entryName": "war_troll"
+      },
+      "format": "glb",
+      "directory": "dist/models/war_troll"
+    },
+    {
+      "name": "goblin_warlord",
+      "entry": {
+        "packageName": "models",
+        "entryName": "goblin_warlord"
+      },
+      "format": "glb",
+      "directory": "dist/models/goblin_warlord"
+    },
+    {
+      "name": "goblin_wolf_rider",
+      "entry": {
+        "packageName": "models",
+        "entryName": "goblin_wolf_rider"
+      },
+      "format": "glb",
+      "directory": "dist/models/goblin_wolf_rider"
+    },
+    {
+      "name": "goblin_archer",
+      "entry": {
+        "packageName": "models",
+        "entryName": "goblin_archer"
+      },
+      "format": "glb",
+      "directory": "dist/models/goblin_archer"
+    },
+    {
+      "name": "goblin_war_drummer",
+      "entry": {
+        "packageName": "models",
+        "entryName": "goblin_war_drummer"
+      },
+      "format": "glb",
+      "directory": "dist/models/goblin_war_drummer"
+    },
+    {
+      "name": "goblin_shaman",
+      "entry": {
+        "packageName": "models",
+        "entryName": "goblin_shaman"
+      },
+      "format": "glb",
+      "directory": "dist/models/goblin_shaman"
+    },
+    {
+      "name": "sellsword_board",
+      "entry": {
+        "packageName": "models",
+        "entryName": "sellsword_board"
+      },
+      "format": "glb",
+      "directory": "dist/models/sellsword_board"
+    },
+    {
+      "name": "sellsword_footman",
+      "entry": {
+        "packageName": "models",
+        "entryName": "sellsword_footman"
+      },
+      "format": "glb",
+      "directory": "dist/models/sellsword_footman"
+    },
+    {
+      "name": "halberdier",
+      "entry": {
+        "packageName": "models",
+        "entryName": "halberdier"
+      },
+      "format": "glb",
+      "directory": "dist/models/halberdier"
+    },
+    {
+      "name": "crossbow_mercenary",
+      "entry": {
+        "packageName": "models",
+        "entryName": "crossbow_mercenary"
+      },
+      "format": "glb",
+      "directory": "dist/models/crossbow_mercenary"
+    },
+    {
+      "name": "hedge_wizard",
+      "entry": {
+        "packageName": "models",
+        "entryName": "hedge_wizard"
+      },
+      "format": "glb",
+      "directory": "dist/models/hedge_wizard"
+    },
+    {
+      "name": "dwarf_bombardier",
+      "entry": {
+        "packageName": "models",
+        "entryName": "dwarf_bombardier"
+      },
+      "format": "glb",
+      "directory": "dist/models/dwarf_bombardier"
+    },
+    {
+      "name": "troll_roar",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "troll_roar"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/troll_roar"
+    },
+    {
+      "name": "troll_grunt",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "troll_grunt"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/troll_grunt"
+    },
+    {
+      "name": "troll_breath",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "troll_breath"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/troll_breath"
+    },
+    {
+      "name": "dire_wolf_howl",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "dire_wolf_howl"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/dire_wolf_howl"
+    }
+  ]
+}

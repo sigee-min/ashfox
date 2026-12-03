@@ -1,0 +1,46 @@
+ashfox 1
+// War troll roar breath: a small forward dust-and-spittle puff from the mouth plus a low ground scuff. Deliberately
+// modest (no shock ring, no embers) so it never competes with the Goblin Warlord's signature warlord_roar.
+vfx troll_roar_breath {
+  import "std/vfx/impact/dust" as dust;
+  import "std/vfx/impact/shockwave" as sw;
+
+  duration = 1.10s;
+  fps = 30;
+  loop = once;
+  palette = sw.EarthquakeRing;
+
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+  preview peak { time = 0.30s; background = dark; azimuth = 40; elevation = 18; width = 640; height = 480; }
+
+  // breath plume pushed forward (-Z) out of the mouth, murky and buoyant
+  emitter breath_plume : dust.dust_puffs {
+    at = 0s..0.45s;
+    count = 14;
+    shape = cone(26deg, 2u);
+    direction = (0, -0.15, -1);
+    speed = 18u..28u;
+    life = 0.45s..0.80s;
+    gravity = 10u;
+    drag = 2.2;
+    turbulence = curl(1.2, 4u);
+    size_over_life = 1.2u -> 4u ease_out -> 0u;
+    color_over_life = edge -> smoke;
+    blend = blend;
+  }
+
+  // a few wet spittle flecks, heavy and short-lived
+  emitter spittle : sw.debris {
+    at = 0.02s..0.20s;
+    count = 8;
+    shape = cone(30deg, 1u);
+    direction = (0, 0, -1);
+    speed = 24u..36u;
+    life = 0.30s..0.50s;
+    gravity = -60u;
+    drag = 0.6;
+    size_over_life = 0.5u -> 0.3u -> 0u;
+    color_over_life = mid -> edge;
+    blend = blend;
+  }
+}

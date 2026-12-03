@@ -8,7 +8,7 @@ const defaultRepoRoot = path.resolve(__dirname, '..', '..');
 const publicEngineRoot = (repoRoot) => path.resolve(repoRoot, 'packages/engine-core/src');
 
 const scriptFiles = (repoRoot = defaultRepoRoot) => {
-  const roots = ['scripts', 'apps'].map((name) => path.join(repoRoot, name));
+  const roots = ['scripts', 'apps', 'demo'].map((name) => path.join(repoRoot, name));
   const files = [];
   const visit = (directory) => {
     for (const entry of fs

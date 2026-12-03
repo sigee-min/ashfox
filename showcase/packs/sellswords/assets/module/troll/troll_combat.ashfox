@@ -1,0 +1,113 @@
+ashfox 1
+module troll_combat {
+  import "std/model/rig/biped" as biped;
+
+  export motion club_slam for biped.BipedRig {
+    duration = 2.0s; fps = 30; loop = once; rest_relative = true;
+    pose ready { spine.rotation = (-4deg, 0deg, 0deg); chest.rotation = (-6deg, 0deg, 0deg); head.rotation = (12deg, 0deg, 0deg);
+      right_arm.rotation = (6deg, 0deg, 10deg); right_forearm.rotation = (10deg, 0deg, 0deg); right_hand.rotation = (-10deg, 0deg, 0deg); weapon.rotation = (-14deg, 0deg, 0deg);
+      left_arm.rotation = (6deg, 0deg, -8deg); left_forearm.rotation = (12deg, 0deg, 0deg);
+      left_leg.rotation = (6deg, 0deg, -4deg); left_shin.rotation = (-10deg, 0deg, 0deg); right_leg.rotation = (2deg, 0deg, 4deg); right_shin.rotation = (-6deg, 0deg, 0deg); }
+    pose windup { pelvis.rotation = (0deg, -10deg, 0deg); spine.rotation = (8deg, -10deg, 0deg); chest.rotation = (14deg, -14deg, 0deg); neck.rotation = (-4deg, 0deg, 0deg); head.rotation = (-6deg, 14deg, 0deg);
+      right_arm.rotation = (155deg, 0deg, -6deg); right_forearm.rotation = (14deg, 0deg, 0deg); right_hand.rotation = (0deg, 0deg, 0deg); weapon.rotation = (-45deg, 0deg, 0deg);
+      left_arm.rotation = (150deg, 0deg, 10deg); left_forearm.rotation = (20deg, 0deg, 0deg);
+      left_leg.rotation = (-6deg, 0deg, -8deg); left_shin.rotation = (-14deg, 0deg, 0deg); left_foot.rotation = (8deg, 0deg, 0deg);
+      right_leg.rotation = (14deg, 0deg, 8deg); right_shin.rotation = (-24deg, 0deg, 0deg); right_foot.rotation = (10deg, 0deg, 0deg); }
+    pose impact { pelvis.rotation = (-6deg, 6deg, 0deg); spine.rotation = (-14deg, 4deg, 0deg); chest.rotation = (-16deg, 6deg, 0deg); neck.rotation = (4deg, 0deg, 0deg); head.rotation = (16deg, -6deg, 0deg);
+      right_arm.rotation = (74deg, 0deg, -4deg); right_forearm.rotation = (12deg, 0deg, 0deg); right_hand.rotation = (-20deg, 0deg, 0deg); weapon.rotation = (-22deg, 0deg, 0deg);
+      left_arm.rotation = (66deg, 0deg, 10deg); left_forearm.rotation = (22deg, 0deg, 0deg);
+      left_leg.rotation = (-18deg, 0deg, -8deg); left_shin.rotation = (-4deg, 0deg, 0deg); left_foot.rotation = (22deg, 0deg, 0deg);
+      right_leg.rotation = (22deg, 0deg, 6deg); right_shin.rotation = (-30deg, 0deg, 0deg); right_foot.rotation = (8deg, 0deg, 0deg); }
+    at 0s pose ready smooth;
+    at 0.75s pose windup anticipate(0.3);
+    at 0.95s pose impact snap;
+    at 1.35s pose impact smooth;
+    at 2.0s pose ready ease_in_out;
+    track pelvis.position { key 0s = (0u, -0.6u, 0u) smooth; key 0.75s = (0u, 0.8u, 1.5u) ease_out; key 0.95s = (0u, -3u, -2u) snap; key 1.35s = (0u, -2.8u, -2u) smooth; key 2.0s = (0u, -0.6u, 0u) ease_in_out; }
+    expression face { at 0s = neutral; at 0.3s..1.6s = rage; }
+    smear weapon { at = 0.8s..0.95s; stretch = 1.5; axis = z; }
+    hitstop { at = 0.95s; hold = 0.08s; shake = 0.9u; }
+    squash pelvis { at = 0.95s; amount = 0.08; }
+    cue 0.30s sound "troll_grunt" at head;
+    cue 0.82s sound "heavy_mace" at weapon;
+    cue 0.95s sound "heavy_mace" at weapon;
+    cue 0.95s vfx "troll_slam" at weapon;
+    cue 0.95s event "ground_slam" at weapon;
+  }
+
+  export motion club_sweep for biped.BipedRig {
+    duration = 1.5s; fps = 30; loop = once; rest_relative = true;
+    pose ready { spine.rotation = (-4deg, 0deg, 0deg); chest.rotation = (-6deg, 0deg, 0deg); head.rotation = (12deg, 0deg, 0deg);
+      right_arm.rotation = (6deg, 0deg, 10deg); right_forearm.rotation = (10deg, 0deg, 0deg); right_hand.rotation = (-10deg, 0deg, 0deg); weapon.rotation = (-14deg, 0deg, 0deg);
+      left_arm.rotation = (6deg, 0deg, -8deg); left_forearm.rotation = (12deg, 0deg, 0deg); }
+    pose coil { pelvis.rotation = (0deg, -18deg, 0deg); spine.rotation = (-4deg, -20deg, 0deg); chest.rotation = (-6deg, -28deg, 0deg); head.rotation = (10deg, 30deg, 0deg);
+      right_arm.rotation = (40deg, -30deg, 62deg); right_forearm.rotation = (30deg, 0deg, 0deg); right_hand.rotation = (-30deg, 0deg, 0deg); weapon.rotation = (-30deg, 30deg, 0deg);
+      left_arm.rotation = (30deg, 0deg, -22deg); left_forearm.rotation = (40deg, 0deg, 0deg);
+      left_leg.rotation = (10deg, 0deg, -8deg); left_shin.rotation = (-16deg, 0deg, 0deg); right_leg.rotation = (-6deg, 0deg, 8deg); right_shin.rotation = (-12deg, 0deg, 0deg); }
+    pose follow { pelvis.rotation = (0deg, 22deg, 0deg); spine.rotation = (-8deg, 22deg, 0deg); chest.rotation = (-10deg, 34deg, 0deg); head.rotation = (12deg, -24deg, 0deg);
+      right_arm.rotation = (58deg, 30deg, 28deg); right_forearm.rotation = (16deg, 0deg, 0deg); right_hand.rotation = (-24deg, 0deg, 0deg); weapon.rotation = (-30deg, -20deg, 0deg);
+      left_arm.rotation = (-10deg, 0deg, -30deg); left_forearm.rotation = (30deg, 0deg, 0deg);
+      left_leg.rotation = (-8deg, 0deg, -8deg); left_shin.rotation = (-10deg, 0deg, 0deg); right_leg.rotation = (16deg, 0deg, 8deg); right_shin.rotation = (-24deg, 0deg, 0deg); }
+    at 0s pose ready smooth;
+    at 0.5s pose coil anticipate(0.25);
+    at 0.78s pose follow snap;
+    at 1.0s pose follow smooth;
+    at 1.5s pose ready ease_in_out;
+    track pelvis.position { key 0s = (0u, -0.6u, 0u) smooth; key 0.5s = (0u, -2u, 1u) ease_out; key 0.78s = (0u, -2.5u, -1.5u) snap; key 1.5s = (0u, -0.6u, 0u) ease_in_out; }
+    expression face { at 0s = neutral; at 0.25s..1.2s = rage; }
+    smear weapon { at = 0.55s..0.78s; stretch = 1.4; axis = z; }
+    hitstop { at = 0.7s; hold = 0.05s; shake = 0.5u; }
+    cue 0.56s sound "heavy_mace" at weapon;
+  }
+
+  export motion roar for biped.BipedRig {
+    duration = 2.4s; fps = 24; loop = once; rest_relative = true;
+    pose crouch { pelvis.rotation = (-4deg, 0deg, 0deg); spine.rotation = (-10deg, 0deg, 0deg); chest.rotation = (-14deg, 0deg, 0deg); neck.rotation = (-8deg, 0deg, 0deg); head.rotation = (8deg, 0deg, 0deg);
+      left_arm.rotation = (20deg, 0deg, -14deg); left_forearm.rotation = (30deg, 0deg, 0deg); right_arm.rotation = (16deg, 0deg, 14deg); right_forearm.rotation = (24deg, 0deg, 0deg); right_hand.rotation = (-10deg, 0deg, 0deg); weapon.rotation = (-14deg, 0deg, 0deg);
+      left_leg.rotation = (14deg, 0deg, -8deg); left_shin.rotation = (-22deg, 0deg, 0deg); left_foot.rotation = (8deg, 0deg, 0deg); right_leg.rotation = (14deg, 0deg, 8deg); right_shin.rotation = (-22deg, 0deg, 0deg); right_foot.rotation = (8deg, 0deg, 0deg); }
+    pose bellow { pelvis.rotation = (4deg, 0deg, 0deg); spine.rotation = (10deg, 0deg, 0deg); chest.rotation = (16deg, 0deg, 0deg); neck.rotation = (8deg, 0deg, 0deg); head.rotation = (16deg, 0deg, 0deg);
+      left_arm.rotation = (10deg, 0deg, -78deg); left_forearm.rotation = (40deg, 0deg, 0deg); right_arm.rotation = (40deg, 0deg, 64deg); right_forearm.rotation = (30deg, 0deg, 0deg); right_hand.rotation = (0deg, 0deg, 0deg); weapon.rotation = (20deg, 0deg, 0deg);
+      left_leg.rotation = (4deg, 0deg, -10deg); left_shin.rotation = (-8deg, 0deg, 0deg); left_foot.rotation = (4deg, 0deg, 0deg); right_leg.rotation = (4deg, 0deg, 10deg); right_shin.rotation = (-8deg, 0deg, 0deg); right_foot.rotation = (4deg, 0deg, 0deg); }
+    at 0s pose crouch smooth;
+    at 0.5s pose crouch ease_out;
+    at 0.85s pose bellow overshoot;
+    at 1.8s pose bellow smooth;
+    at 2.4s pose crouch ease_in_out;
+    track pelvis.position { key 0s = (0u, -1.5u, 0u) smooth; key 0.5s = (0u, -2.5u, 0.5u) ease_out; key 0.85s = (0u, 0.4u, 0u) overshoot; key 1.8s = (0u, 0.2u, 0u) smooth; key 2.4s = (0u, -1.5u, 0u) ease_in_out; }
+    wave head.rotation.y = simplex(freq = 3, amp = 4deg, seed = 17, period = 2.4s);
+    expression face { at 0s = neutral; at 0.5s..2.1s = rage; }
+    hitstop { at = 0.85s; hold = 0.04s; shake = 0.6u; }
+    cue 0.82s sound "troll_roar" at head;
+    cue 0.85s vfx "troll_roar_breath" at head;
+    cue 0.85s event "roar_fear" at head;
+  }
+
+  export motion troll_hit_heavy for biped.BipedRig {
+    duration = 0.9s; fps = 30; loop = once; rest_relative = true;
+    pose guard { spine.rotation = (-4deg, 0deg, 0deg); chest.rotation = (-6deg, 0deg, 0deg); head.rotation = (12deg, 0deg, 0deg);
+      right_arm.rotation = (6deg, 0deg, 10deg); right_forearm.rotation = (10deg, 0deg, 0deg); right_hand.rotation = (-10deg, 0deg, 0deg); weapon.rotation = (-14deg, 0deg, 0deg);
+      left_arm.rotation = (6deg, 0deg, -8deg); left_forearm.rotation = (12deg, 0deg, 0deg); }
+    pose recoil { pelvis.rotation = (4deg, -6deg, 0deg); spine.rotation = (8deg, -6deg, 2deg); chest.rotation = (12deg, -10deg, 4deg); neck.rotation = (8deg, 0deg, 0deg); head.rotation = (-14deg, -12deg, 6deg);
+      right_arm.rotation = (-14deg, 0deg, 22deg); right_forearm.rotation = (18deg, 0deg, 0deg); right_hand.rotation = (-20deg, 0deg, 0deg); weapon.rotation = (-30deg, 0deg, 0deg);
+      left_arm.rotation = (-20deg, 0deg, -34deg); left_forearm.rotation = (30deg, 0deg, 0deg);
+      left_leg.rotation = (8deg, 0deg, -8deg); left_shin.rotation = (-14deg, 0deg, 0deg); left_foot.rotation = (6deg, 0deg, 0deg);
+      right_leg.rotation = (-10deg, 0deg, 6deg); right_shin.rotation = (-6deg, 0deg, 0deg); right_foot.rotation = (10deg, 0deg, 0deg); }
+    pose stagger { pelvis.rotation = (-2deg, 4deg, 0deg); spine.rotation = (-6deg, 4deg, -2deg); chest.rotation = (-10deg, 6deg, -2deg); neck.rotation = (-4deg, 0deg, 0deg); head.rotation = (14deg, 6deg, -2deg);
+      right_arm.rotation = (10deg, 0deg, 14deg); right_forearm.rotation = (8deg, 0deg, 0deg); right_hand.rotation = (-6deg, 0deg, 0deg); weapon.rotation = (-6deg, 0deg, 0deg);
+      left_arm.rotation = (14deg, 0deg, -14deg); left_forearm.rotation = (16deg, 0deg, 0deg);
+      left_leg.rotation = (-12deg, 0deg, -6deg); left_shin.rotation = (-10deg, 0deg, 0deg); left_foot.rotation = (12deg, 0deg, 0deg);
+      right_leg.rotation = (14deg, 0deg, 6deg); right_shin.rotation = (-22deg, 0deg, 0deg); right_foot.rotation = (8deg, 0deg, 0deg); }
+    at 0s pose guard smooth;
+    at 0.1s pose recoil snap;
+    at 0.42s pose stagger ease_out;
+    at 0.9s pose guard ease_in_out;
+    track pelvis.position { key 0s = (0u, -0.6u, 0u) smooth; key 0.1s = (0u, -0.2u, 2.2u) snap; key 0.42s = (0u, -1.6u, 1.4u) ease_out; key 0.9s = (0u, -0.6u, 0u) ease_in_out; }
+    expression face { at 0s = neutral; at 0.08s..0.6s = hurt; }
+    hitstop { at = 0.1s; hold = 0.06s; shake = 0.7u; }
+    squash chest { at = 0.1s; amount = 0.06; }
+    cue 0.08s sound "troll_grunt" at head;
+    cue 0.44s sound "footsteps" at foot_r;
+    cue 0.44s event "footfall_shake" at foot_r;
+  }
+
+}

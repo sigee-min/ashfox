@@ -1,0 +1,138 @@
+ashfox 1
+// Square fieldstone watchtower: three storeys, timber hoarding level, and a crenellated hip cap.
+structure watchtower {
+  import "std/structure/furnish/storage" as store;
+  import "std/structure/furnish/lighting" as light;
+  import "../models/wall_lantern.ashfox" as custom_lantern;
+
+  density = 2;
+  seed = 1511;
+  size = (11b, 25b, 11b);
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+  preview cutaway { sheet = cutaway; }
+
+  palette {
+    rubble = mix("minecraft:cobblestone" * 55%, "minecraft:stone_bricks" * 30%, "minecraft:andesite" * 15%);
+    moss_rubble = "minecraft:mossy_cobblestone";
+    quoin = "minecraft:stone_bricks";
+    plaster = mix("minecraft:white_terracotta" * 80%, "minecraft:calcite" * 20%);
+    timber = "minecraft:spruce_log[axis=y]";
+    beam = "minecraft:spruce_log[axis=x]";
+    plank = "minecraft:spruce_planks";
+    roof_stair = "minecraft:spruce_stairs";
+    trim_stair = "minecraft:stone_brick_stairs";
+    ridge = "minecraft:spruce_slab[type=bottom]";
+    porch_stair = "minecraft:cobblestone_stairs[facing=north,half=bottom]";
+    ladder_stair = "minecraft:spruce_stairs";
+    fence = "minecraft:spruce_fence";
+    slit = "minecraft:iron_bars";
+    sill = "minecraft:stone_brick_slab[type=top]";
+    door = "minecraft:spruce_door[facing=north,half=lower,hinge=left,open=false]";
+    hang_lantern = "minecraft:lantern[hanging=true]";
+    lantern = asset(custom_lantern, "minecraft:lantern[hanging=false]");
+    bunk_foot = "minecraft:red_bed[facing=east,part=foot]";
+    bunk_head = "minecraft:red_bed[facing=east,part=head]";
+    rug = "minecraft:red_carpet";
+    map_table = "minecraft:cartography_table";
+    fletch = "minecraft:fletching_table";
+    anvil = "minecraft:anvil";
+  }
+
+  // Guard furniture kits reused across the three storeys.
+  prefab GuardBunk {
+    set { at = (0b, 0b, 0b); block = bunk_foot; }
+    set { at = (1b, 0b, 0b); block = bunk_head; }
+  }
+
+  prefab WeaponBench {
+    set { at = (0b, 0b, 0b); block = anvil; }
+    set { at = (1b, 0b, 0b); block = fletch; }
+  }
+
+  prefab MapDesk {
+    set { at = (0b, 0b, 0b); block = map_table; }
+  }
+
+  prefab WatchRug {
+    box { from = (0b, 0b, 0b); to = (1b, 0b, 1b); block = rug; }
+  }
+
+  floor ground {
+    y = 0b;
+    height = 5b;
+    room guard_post {
+      from = (2b, 2b); size = (7b, 7b); kind = guardroom; plinth = quoin; floor = plank; wall = rubble; frame = quoin; ceiling = plank;
+    }
+    facade guard_post.south {
+      door {
+        at = center; width = 1b; height = 2b; block = door; hinge = left; frame = quoin; lintel = beam;
+        porch { depth = 1; floor = quoin; pillars = timber; lamps = lantern; steps = porch_stair; }
+      }
+    }
+    facade guard_slits {
+      on = [guard_post.east, guard_post.west, guard_post.north];
+      window { at = center; width = 1b; height = 2b; y_offset = 1b; glass = slit; recess = 1b; sill = sill; lintel = quoin; }
+    }
+  }
+
+  floor middle {
+    y = 5b;
+    height = 5b;
+    room armory {
+      from = (2b, 2b); size = (7b, 7b); kind = guardroom; floor = plank; wall = rubble; frame = quoin; ceiling = plank;
+    }
+    facade armory_slits {
+      on = [armory.south, armory.east, armory.west, armory.north];
+      window { at = center; width = 1b; height = 2b; y_offset = 1b; glass = slit; recess = 1b; sill = sill; lintel = quoin; }
+    }
+  }
+
+  floor hoarding {
+    y = 10b;
+    height = 4b;
+    jetty_n = 1b;
+    jetty_s = 1b;
+    jetty_e = 1b;
+    jetty_w = 1b;
+    room lookout {
+      from = (2b, 2b); size = (7b, 7b); kind = lookout; floor = plank; wall = plaster; frame = timber; ceiling = plank;
+    }
+    facade lookout_openings {
+      on = [lookout.south, lookout.east, lookout.west, lookout.north];
+      arch { at = center; width = 3b; height = 2b; frame = timber; lintel = beam; }
+    }
+  }
+
+  staircase { in_room = guard_post; style = spiral; at = (5b, 5b); y_from = 0b; y_to = 10b; facing = north; width = 1b; stair = ladder_stair; landing = plank; rail = fence; headroom = 3b; }
+
+  roof { on = lookout; style = pyramid; axis = x; overhang = 1b; pitch = steep; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = plaster; under_eave = true; }
+
+  furnish guard_post {
+    place_anchor { prefab = store.ChestRack; on = nw; offset = (0b, 0b); rotate = 0; }
+    place_anchor { prefab = GuardBunk; on = ne; offset = (0b, 0b); rotate = 0; }
+    place_anchor { prefab = WatchRug; on = sw; offset = (0b, 0b); rotate = 0; }
+    hang { block = hang_lantern; at = ceiling_center; drop = 1b; }
+  }
+  furnish armory {
+    place_anchor { prefab = WeaponBench; on = nw; offset = (0b, 0b); rotate = 0; }
+    place_anchor { prefab = store.ChestRack; on = sw; offset = (0b, 0b); rotate = 0; }
+    place_anchor { prefab = GuardBunk; on = se; offset = (0b, 0b); rotate = 0; }
+    hang { block = hang_lantern; at = ceiling_center; drop = 1b; }
+  }
+  furnish lookout {
+    place_anchor { prefab = light.BrazierStand; on = nw; offset = (0b, 0b); rotate = 0; }
+    place_anchor { prefab = WatchRug; on = se; offset = (0b, 0b); rotate = 0; }
+    place_anchor { prefab = MapDesk; on = ne; offset = (0b, 0b); rotate = 0; }
+    hang { block = hang_lantern; at = ceiling_center; drop = 1b; }
+  }
+
+  weathering {
+    ground_moss { height = 3b; target = rubble; into = moss_rubble; rate = 40%; }
+  }
+
+  anchor tower_entry : std.entry { at = (5b, 1b, 10b); facing = south; pool = "ashfox:streets"; target = "road_join"; }
+}

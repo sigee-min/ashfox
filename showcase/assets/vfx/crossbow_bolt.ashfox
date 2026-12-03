@@ -1,0 +1,68 @@
+ashfox 1
+// Looping heavy crossbow bolt in flight (head at origin, flying toward -Z; play for the whole flight, stop on impact): bright head glint pinned at the tip, tight white streak and wider wake trailing along +Z at constant strength, shed fletch glints
+vfx crossbow_bolt {
+  import "std/vfx/weapon/arrow_streak" as arrow;
+  import "std/vfx/weapon/tracer" as tr;
+
+  duration = 0.40s;
+  fps = 30;
+  loop = loop;
+  palette = arrow.FletchWhite;
+
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+  preview peak { time = 0.12s; background = dark; azimuth = 70; elevation = 12; width = 640; height = 480; }
+
+  // glint stays on the tip for the full loop (flicker only, start == end for a clean wrap)
+  element head_glint : dome {
+    at = 0s..0.40s;
+    blend = additive;
+    shape = sphere;
+    radius = 1.1u;
+    subdiv = 1;
+    color = core;
+    texture radial_flare { spikes = 4; seed = 4401; posterize = 4; }
+    scale = 0.9 -> 1.2 ease_in_out -> 0.9;
+    alpha = 0.9 -> 1.0 -> 0.9;
+  }
+
+  // streak and wake held at near-constant strength (no wipe dissolve) so the trail persists for any flight length
+  element bolt_streak : ribbon {
+    at = 0s..0.40s;
+    blend = additive;
+    points = [(0u, 0u, 0.3u), (0u, 0u, 11u), (0u, 0u, 22u)];
+    width_start = 1.5u;
+    width_end = 0.2u;
+    profile = crossed;
+    color = core;
+    texture slash_streak { bristles = 35%; seed = 4403; posterize = 4; }
+    scale = 1.0 -> 1.04 ease_in_out -> 1.0;
+    alpha = 0.9 -> 1.0 -> 0.9;
+  }
+
+  element wake_ribbon : ribbon {
+    at = 0s..0.40s;
+    blend = additive;
+    points = [(0u, 0u, 1u), (0u, 0.2u, 20u), (0u, 0u, 40u)];
+    width_start = 2.8u;
+    width_end = 0.2u;
+    profile = crossed;
+    color = mid;
+    texture slash_streak { bristles = 25%; seed = 4407; posterize = 4; }
+    scale = 0.97 -> 1.03 ease_in_out -> 0.97;
+    alpha = 0.55 -> 0.65 -> 0.55;
+  }
+
+  // pre-rolled window (births cover ~[-0.26s, 0.40s]) so glints are shed continuously across the wrap;
+  // the far off-axis vortex sweeps them back along +Z
+  emitter fletch_glints : arrow.fletch_glints {
+    at = -0.26s..1.35s;
+    count = 18;
+    shape = sphere(1u);
+    speed = 1u..3u;
+    life = 0.14s..0.26s;
+    gravity = 0u;
+    drag = 0.2;
+    vortex { axis = (0, 1, 0); center = (600u, 0u, 0u); strength = 900; }
+    size_over_life = 0.8u -> 0u;
+  }
+}

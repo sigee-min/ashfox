@@ -1,0 +1,152 @@
+ashfox 1
+// Battle-camp and fortification props: war banner, brazier, siege ladder, palisade section, arrow bundle
+module siege {
+  export rig contract SiegePropRig {
+    joint root { parent = none; role = root; channels = (rotation, scale); }
+  }
+
+  export skeleton SiegePropSkeleton implements SiegePropRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+
+  export surface contract WarBannerSurface {
+    chart stake box { coverage = opaque; }
+    chart pole box { coverage = opaque; }
+    chart crossbar box { coverage = opaque; }
+    chart cloth box { coverage = opaque; }
+    chart tail box { coverage = opaque; }
+    chart finial box { coverage = opaque; }
+    material = double;
+  }
+
+  export surface contract BrazierSurface {
+    chart leg box { coverage = opaque; }
+    chart bowl box { coverage = opaque; }
+    chart rim box { coverage = opaque; }
+    chart coals box { coverage = opaque; }
+    material = double;
+  }
+
+  export surface contract SiegeLadderSurface {
+    chart rail box { coverage = opaque; }
+    chart rung box { coverage = opaque; }
+    chart hook box { coverage = opaque; }
+    material = double;
+  }
+
+  export surface contract PalisadeSurface {
+    chart stake box { coverage = opaque; }
+    chart tip box { coverage = opaque; }
+    chart rail box { coverage = opaque; }
+    chart lashing box { coverage = opaque; }
+    material = double;
+  }
+
+  export surface contract ArrowBundleSurface {
+    chart basket box { coverage = opaque; }
+    chart band box { coverage = opaque; }
+    chart shaft box { coverage = opaque; }
+    chart fletch box { coverage = opaque; }
+    material = double;
+  }
+
+  export component WarBanner(param height_scale : ratio = 1.0) {
+    requires rig skeleton: SiegePropRig;
+    requires surface skin: WarBannerSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        taper ground_stake { origin = (-2.5u, 0u, -2.5u); size = (5u, 3u, 5u); top_scale = (0.6, 0.6); axis = y; surface = skin.stake; }
+        cylinder pole { origin = (0u, 3u, 0u); radius = 1u; radius_top = 0.85u; height = 34u * height_scale; sides = 8; axis = y; surface = skin.pole; }
+        cube crossbar { origin = (-0.5u, 32u * height_scale, -0.5u); size = (13u, 1u, 1u); surface = skin.crossbar; }
+        cube cloth { origin = (0.6u, 15u * height_scale, -0.5u); size = (11u, 17u * height_scale, 1u); pivot = (0.6u, 32u * height_scale, 0u); rotation = (0deg, -6deg, 2deg); surface = skin.cloth; }
+        cube tail_l { origin = (0.6u, 11u * height_scale, -0.5u); size = (5u, 4u, 1u); pivot = (0.6u, 32u * height_scale, 0u); rotation = (0deg, -6deg, 2deg); surface = skin.tail; }
+        cube tail_r { origin = (6.6u, 11u * height_scale, -0.5u); size = (5u, 4u, 1u); pivot = (0.6u, 32u * height_scale, 0u); rotation = (0deg, -6deg, 2deg); surface = skin.tail; }
+        taper finial { origin = (-1.5u, 37u * height_scale, -1.5u); size = (3u, 4u, 3u); top_scale = (0.1, 0.1); axis = y; surface = skin.finial; }
+      }
+    }
+  }
+
+  export component Brazier(param bowl_scale : ratio = 1.0) {
+    requires rig skeleton: SiegePropRig;
+    requires surface skin: BrazierSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube leg_a { origin = (-1u, -0.7u, 3u); size = (2u, 12u, 2u); pivot = (0u, 12u, 0u); rotation = (-14deg, 0deg, 0deg); surface = skin.leg; }
+        cube leg_b { origin = (2u, -0.7u, -2.4u); size = (2u, 12u, 2u); pivot = (0u, 12u, 0u); rotation = (8deg, 0deg, 12deg); surface = skin.leg; }
+        cube leg_c { origin = (-4u, -0.7u, -2.4u); size = (2u, 12u, 2u); pivot = (0u, 12u, 0u); rotation = (8deg, 0deg, -12deg); surface = skin.leg; }
+        cylinder bowl { origin = (0u, 11u, 0u); radius = 3u * bowl_scale; radius_top = 6.5u * bowl_scale; height = 4u; sides = 12; axis = y; surface = skin.bowl; }
+        cylinder rim { origin = (0u, 15u, 0u); radius = 6.8u * bowl_scale; radius_top = 6.8u * bowl_scale; height = 1u; sides = 12; axis = y; surface = skin.rim; }
+        cylinder coals { origin = (0u, 14u, 0u); radius = 5.6u * bowl_scale; radius_top = 4.2u * bowl_scale; height = 2u; sides = 12; axis = y; surface = skin.coals; }
+      }
+    }
+  }
+
+  export component SiegeLadder(param height_scale : ratio = 1.0, param width_scale : ratio = 1.0) {
+    requires rig skeleton: SiegePropRig;
+    requires surface skin: SiegeLadderSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube rail_l { origin = (-6u * width_scale, 0u, -1u); size = (2u, 34u * height_scale, 2u); surface = skin.rail; }
+        cube rail_r { origin = (4u * width_scale, 0u, -1u); size = (2u, 34u * height_scale, 2u); surface = skin.rail; }
+        cube rung_0 { origin = (-4.5u * width_scale, 4u * height_scale, -0.5u); size = (9u * width_scale, 1u, 1u); pivot = (0u, 4u * height_scale, 0u); rotation = (0deg, 0deg, 3deg); surface = skin.rung; }
+        cube rung_1 { origin = (-4.5u * width_scale, 9u * height_scale, -0.5u); size = (9u * width_scale, 1u, 1u); pivot = (0u, 9u * height_scale, 0u); rotation = (0deg, 0deg, -2deg); surface = skin.rung; }
+        cube rung_2 { origin = (-4.5u * width_scale, 14u * height_scale, -0.5u); size = (9u * width_scale, 1u, 1u); pivot = (0u, 14u * height_scale, 0u); rotation = (0deg, 0deg, 4deg); surface = skin.rung; }
+        cube rung_3 { origin = (-4.5u * width_scale, 19u * height_scale, -0.5u); size = (9u * width_scale, 1u, 1u); pivot = (0u, 19u * height_scale, 0u); rotation = (0deg, 0deg, -3deg); surface = skin.rung; }
+        cube rung_4 { origin = (-4.5u * width_scale, 24u * height_scale, -0.5u); size = (9u * width_scale, 1u, 1u); pivot = (0u, 24u * height_scale, 0u); rotation = (0deg, 0deg, 2deg); surface = skin.rung; }
+        cube rung_5 { origin = (-4.5u * width_scale, 29u * height_scale, -0.5u); size = (9u * width_scale, 1u, 1u); pivot = (0u, 29u * height_scale, 0u); rotation = (0deg, 0deg, -4deg); surface = skin.rung; }
+        wedge hook_l { origin = (-6u * width_scale, 34u * height_scale, -1u); size = (2u, 3u, 4u); slope = north; surface = skin.hook; }
+        wedge hook_r { origin = (4u * width_scale, 34u * height_scale, -1u); size = (2u, 3u, 4u); slope = north; surface = skin.hook; }
+      }
+    }
+  }
+
+  export component PalisadeSection(param height_scale : ratio = 1.0, param span_scale : ratio = 1.0) {
+    requires rig skeleton: SiegePropRig;
+    requires surface skin: PalisadeSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cylinder stake_0 { origin = (-12u * span_scale, 0u, 0u); radius = 2.6u; radius_top = 2.4u; height = 24u * height_scale; sides = 8; axis = y; surface = skin.stake; }
+        cylinder tip_0 { origin = (-12u * span_scale, 24u * height_scale, 0u); radius = 2.4u; radius_top = 0.2u; height = 4u; sides = 8; axis = y; surface = skin.tip; }
+        cylinder stake_1 { origin = (-6u * span_scale, 0u, 0u); radius = 2.6u; radius_top = 2.4u; height = 24u * height_scale; sides = 8; axis = y; surface = skin.stake; }
+        cylinder tip_1 { origin = (-6u * span_scale, 24u * height_scale, 0u); radius = 2.4u; radius_top = 0.2u; height = 4u; sides = 8; axis = y; surface = skin.tip; }
+        cylinder stake_2 { origin = (0u * span_scale, 0u, 0u); radius = 2.6u; radius_top = 2.4u; height = 24u * height_scale; sides = 8; axis = y; surface = skin.stake; }
+        cylinder tip_2 { origin = (0u * span_scale, 24u * height_scale, 0u); radius = 2.4u; radius_top = 0.2u; height = 4u; sides = 8; axis = y; surface = skin.tip; }
+        cylinder stake_3 { origin = (6u * span_scale, 0u, 0u); radius = 2.6u; radius_top = 2.4u; height = 24u * height_scale; sides = 8; axis = y; surface = skin.stake; }
+        cylinder tip_3 { origin = (6u * span_scale, 24u * height_scale, 0u); radius = 2.4u; radius_top = 0.2u; height = 4u; sides = 8; axis = y; surface = skin.tip; }
+        cylinder stake_4 { origin = (12u * span_scale, 0u, 0u); radius = 2.6u; radius_top = 2.4u; height = 24u * height_scale; sides = 8; axis = y; surface = skin.stake; }
+        cylinder tip_4 { origin = (12u * span_scale, 24u * height_scale, 0u); radius = 2.4u; radius_top = 0.2u; height = 4u; sides = 8; axis = y; surface = skin.tip; }
+        cube rail_low { origin = (-15u * span_scale, 6u * height_scale, -3.4u); size = (30u * span_scale, 2u, 2u); surface = skin.rail; }
+        cube rail_high { origin = (-15u * span_scale, 16u * height_scale, -3.4u); size = (30u * span_scale, 2u, 2u); surface = skin.rail; }
+        cube lashing_low { origin = (-15u * span_scale, 6.5u * height_scale, -3.7u); size = (30u * span_scale, 1u, 3u); surface = skin.lashing; }
+        cube lashing_high { origin = (-15u * span_scale, 16.5u * height_scale, -3.7u); size = (30u * span_scale, 1u, 3u); surface = skin.lashing; }
+      }
+    }
+  }
+
+  export component ArrowBundle(param bundle_scale : ratio = 1.0) {
+    requires rig skeleton: SiegePropRig;
+    requires surface skin: ArrowBundleSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cylinder basket { origin = (0u, 0u, 0u); radius = 3.4u; radius_top = 3.8u; height = 10u; sides = 12; axis = y; surface = skin.basket; }
+        cylinder band_low { origin = (0u, 2u, 0u); radius = 3.6u; radius_top = 3.6u; height = 1u; sides = 12; axis = y; surface = skin.band; }
+        cylinder band_high { origin = (0u, 7.5u, 0u); radius = 3.9u; radius_top = 3.9u; height = 1u; sides = 12; axis = y; surface = skin.band; }
+        cube shaft_0 { origin = (-1.2u, 9u, -0.8u); size = (1u, 13u * bundle_scale, 1u); pivot = (-1.2u, 9u, -0.8u); rotation = (-6deg, 0deg, 8deg); surface = skin.shaft; }
+        cube fletch_0 { origin = (-1.8u, 9u + 11u * bundle_scale, -0.9u); size = (2u, 3u, 1u); pivot = (-1.2u, 9u, -0.8u); rotation = (-6deg, 0deg, 8deg); surface = skin.fletch; }
+        cube shaft_1 { origin = (0.6u, 9u, -1u); size = (1u, 13u * bundle_scale, 1u); pivot = (0.6u, 9u, -1u); rotation = (-4deg, 0deg, -6deg); surface = skin.shaft; }
+        cube fletch_1 { origin = (0u, 9u + 11u * bundle_scale, -1.1u); size = (2u, 3u, 1u); pivot = (0.6u, 9u, -1u); rotation = (-4deg, 0deg, -6deg); surface = skin.fletch; }
+        cube shaft_2 { origin = (1.4u, 9u, 0.6u); size = (1u, 13u * bundle_scale, 1u); pivot = (1.4u, 9u, 0.6u); rotation = (5deg, 0deg, -10deg); surface = skin.shaft; }
+        cube fletch_2 { origin = (0.8u, 9u + 11u * bundle_scale, 0.5u); size = (2u, 3u, 1u); pivot = (1.4u, 9u, 0.6u); rotation = (5deg, 0deg, -10deg); surface = skin.fletch; }
+        cube shaft_3 { origin = (-0.8u, 9u, 1.2u); size = (1u, 13u * bundle_scale, 1u); pivot = (-0.8u, 9u, 1.2u); rotation = (8deg, 0deg, 6deg); surface = skin.shaft; }
+        cube fletch_3 { origin = (-1.4u, 9u + 11u * bundle_scale, 1.1u); size = (2u, 3u, 1u); pivot = (-0.8u, 9u, 1.2u); rotation = (8deg, 0deg, 6deg); surface = skin.fletch; }
+        cube shaft_4 { origin = (0.1u, 9u, 0.1u); size = (1u, 13u * bundle_scale, 1u); pivot = (0.1u, 9u, 0.1u); rotation = (0deg, 0deg, 2deg); surface = skin.shaft; }
+        cube fletch_4 { origin = (-0.5u, 9u + 11u * bundle_scale, 0u); size = (2u, 3u, 1u); pivot = (0.1u, 9u, 0.1u); rotation = (0deg, 0deg, 2deg); surface = skin.fletch; }
+      }
+    }
+  }
+}

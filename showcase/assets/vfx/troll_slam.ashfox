@@ -1,0 +1,67 @@
+ashfox 1
+// War troll club ground slam, staged in three beats: (1) 0-0.08s hot impact flash on the shock ring, (2) glowing radial ground cracks that stay readable ~0.9s and a kinetic ring rolling out, (3) a tall rolling dust wall and heavy dark rock chunks flung up and bouncing
+vfx troll_slam {
+  import "std/vfx/impact/shockwave" as sw;
+  import "std/vfx/impact/dust" as dust;
+
+  duration = 1.20s;
+  fps = 30;
+  loop = once;
+  palette = sw.EarthquakeRing;
+
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+  preview peak { time = 0.20s; background = dark; azimuth = 30; elevation = 32; width = 640; height = 480; }
+
+  // emissive crack lines (mid core, voxel break-up glowing at the edges) so the mark reads on dark ground and lingers after the dust
+  element ground_crack : ring {
+    at = 0s..1.10s;
+    blend = additive;
+    position = (0u, 0.1u, 0u);
+    radius = 0.5u..40u;
+    segments = 20;
+    color = mid;
+    texture starburst { spikes = 9; seed = 1777; posterize = 3; }
+    scale = 0.55 -> 1.0 snap -> 1.0;
+    alpha = 1.0 -> 0.95 -> 0;
+  }
+
+  // beat 1+2: white-hot flash for the first frames, then a kinetic ring rolling outward
+  element shock_ring : sw.wave_ring {
+    at = 0s..0.60s;
+    position = (0u, 0.5u, 0u);
+    radius = 4u..46u;
+    color = mid;
+    scale = 0.2 -> 1.0 ease_out -> 1.2;
+    alpha = 1.0 -> 0.6 -> 0;
+  }
+
+  // beat 3: rolling dust wall with real height: thrown outward, buoyant, murky blend (no additive white)
+  emitter dust_wall : dust.dust_puffs {
+    at = 0.04s..0.34s;
+    count = 24;
+    shape = cone(72deg, 10u);
+    speed = 32u..50u;
+    life = 0.60s..1.00s;
+    gravity = 34u;
+    drag = 1.7;
+    turbulence = curl(1.4, 6u);
+    size_over_life = 2.4u -> 6.5u ease_out -> 0u;
+    color_over_life = edge -> smoke;
+    blend = blend;
+  }
+
+  // beat 3: heavy dark rock chunks (earth tones, blended) — never gold, so they cannot be mistaken for loot
+  emitter rock_debris : sw.debris {
+    at = 0.06s..0.24s;
+    count = 22;
+    shape = cone(58deg, 6u);
+    speed = 44u..66u;
+    life = 0.70s..1.05s;
+    gravity = -120u;
+    drag = 0.4;
+    ground { y = 0u; bounce = 25%; friction = 85%; }
+    size_over_life = 2.2u -> 1.6u -> 0u;
+    color_over_life = edge -> smoke;
+    blend = blend;
+  }
+}

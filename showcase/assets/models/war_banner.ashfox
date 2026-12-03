@@ -1,0 +1,32 @@
+ashfox 1
+model war_banner {
+  import "std/model/prop/siege" as siege;
+  import "std/core/material/wood" as wood;
+  import "std/core/palette/medieval" as medpal;
+
+  surface banner_skin: siege.WarBannerSurface {
+    material = double;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = #241a14;
+        oak = (wood.WoodParams.oak_shadow, wood.WoodParams.oak_base, wood.WoodParams.oak_light);
+        spruce = (wood.WoodParams.spruce_shadow, wood.WoodParams.spruce_base, wood.WoodParams.spruce_light);
+        brass = (#8c6c2b, #bd923a, #ebbf63);
+        crest = (medpal.HeraldryBanner.crimson_shadow, medpal.HeraldryBanner.crimson_base, medpal.HeraldryBanner.crimson_light);
+      }
+      chart stake box { fill = oak; roughness = 0.80; grain = wood; pattern ao { strength = 0.38; radius = 0.7u; } }
+      chart pole box { fill = spruce; roughness = 0.74; grain = wood; pattern stripe { paint = oak; axis = y; period = 4px; width = 1px; } }
+      chart crossbar box { fill = oak; roughness = 0.76; grain = wood; pattern border { paint = spruce; width = 1px; edges = all; } }
+      chart cloth box { fill = crest; roughness = 0.86; grain = cloth; pattern border { paint = brass; width = 1px; edges = all; } pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart tail box { fill = crest; roughness = 0.86; grain = cloth; pattern gradient { to = oak; axis = x; space = local; soft = 0.4; } }
+      chart finial box { fill = brass; roughness = 0.28; metallic = 0.86; grain = brushed; }
+      tone painterly;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = siege.SiegePropSkeleton;
+  use siege.WarBanner(height_scale = 1.0) as main { skeleton = siege.SiegePropRig; skin = banner_skin; }
+}

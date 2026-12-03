@@ -1,0 +1,191 @@
+ashfox 1
+model survivor_rifleman {
+  import "std/model/rig/biped" as biped;
+  import "std/model/rig/fps_arms" as fps;
+  import "std/model/weapon/firearm_kit" as fk;
+  import "std/model/motion/firearm" as fm;
+  import "std/model/motion/gunplay" as gp;
+  import "std/model/motion/lifecycle" as life;
+
+  surface contract RiflemanBodySkin {
+    chart hips box { coverage = opaque; }
+    chart belt box { coverage = opaque; }
+    chart pouch flat { coverage = binary; }
+    chart vest box { coverage = opaque; }
+    chart collar box { coverage = opaque; }
+    chart shoulder box { coverage = opaque; }
+    chart pack box { coverage = opaque; }
+    chart head box { coverage = opaque; }
+    chart helmet box { coverage = opaque; }
+    chart arm box { coverage = opaque; }
+    chart glove box { coverage = opaque; }
+    chart leg box { coverage = opaque; }
+    chart shin box { coverage = opaque; }
+    chart boot box { coverage = opaque; }
+    material = double;
+  }
+
+  surface rifleman_skin: RiflemanBodySkin {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        navy = (#2f3627, #4a5540, #6d7a5e);
+        jacket = (#4d5a35, #6f7f4c, #96a873);
+        white = (#7a6a4f, #a8936d, #cbb790);
+        skin = (#b87d60, #de9f80, #f5c0a4);
+        skin_warm = (#a1684e, #c7886b, #e3a78a);
+        gear = (#2b3038, #444b57, #687282);
+        visor = (#3d3a30, #5c574a, #807a68);
+        brow = #2a1f18;
+        mouth = #8c4d40;
+        glint = #ffffff;
+        eye = #1f242b;
+      }
+      stamp face_front { pixels = "bbbb....bbbb/............/.wge....egw./..e......e../............/..kkmmmmkk../.kkkkkkkkkk./..kkkkkkkk.."; b = brow; w = white; g = glint; e = eye; k = skin_warm; m = mouth; }
+      stamp sideburn_l { pixels = "bbbbbbbb/bbbbbbbb/.....bbb/......bb/......kk"; b = brow; k = skin_warm; }
+      stamp sideburn_r { pixels = "bbbbbbbb/bbbbbbbb/bbb...../bb....../kk......"; b = brow; k = skin_warm; }
+      stamp hair_back { pixels = "bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/.bbbbbbbbbbbbbb./..bbbbbbbbbbbb../...bbbbbbbbbb..."; b = brow; }
+      chart hips box { fill = navy; roughness = 0.84; grain = cloth; pattern border { paint = gear; width = 1px; edges = top; } }
+      chart belt box { fill = gear; roughness = 0.72; grain = clustered; pattern border { paint = white; width = 1px; edges = all; } }
+      chart pouch flat { coverage = 11111111111111111111111111111111111111111111111111111111111101111111101111111100; fill = white; roughness = 0.80; grain = soft; pattern border { paint = jacket; width = 1px; edges = all; } }
+      chart vest box { fill = jacket; roughness = 0.82; grain = cloth; pattern gradient { to = navy; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.4; radius = 0.8u; } }
+      chart collar box { fill = jacket; roughness = 0.82; grain = cloth; pattern border { paint = white; width = 1px; edges = top; } }
+      chart shoulder box { fill = navy; roughness = 0.80; grain = cloth; pattern border { paint = jacket; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.7u; } }
+      chart pack box { fill = white; roughness = 0.72; grain = soft; pattern border { paint = jacket; width = 1px; edges = all; } }
+      chart head box { fill = skin; roughness = 0.76; grain = soft; pattern gradient { to = skin_warm; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.35; radius = 0.7u; } face north { stamp face_front { at = (2px, 5px); protect = true; } } face west { stamp sideburn_l { at = (8px, 4px); protect = true; } } face east { stamp sideburn_r { at = (0px, 4px); protect = true; } } face south { stamp hair_back { at = (0px, 4px); protect = true; } } }
+      chart helmet box { fill = white; roughness = 0.38; metallic = 0.2; grain = brushed; pattern border { paint = visor; width = 1px; edges = bottom; } }
+      chart arm box { fill = jacket; roughness = 0.82; grain = cloth; pattern gradient { to = navy; axis = y; space = local; soft = 0.25; } }
+      chart glove box { fill = gear; roughness = 0.76; grain = clustered; pattern border { paint = white; width = 1px; edges = top; } }
+      chart leg box { fill = navy; roughness = 0.84; grain = cloth; pattern ao { strength = 0.35; radius = 0.7u; } }
+      chart shin box { fill = gear; roughness = 0.78; grain = clustered; pattern border { paint = navy; width = 1px; edges = top; } }
+      chart boot box { fill = gear; roughness = 0.78; grain = clustered; pattern border { paint = navy; width = 1px; edges = top; } }
+      tone painterly;
+    }
+  }
+
+  surface rifle_skin: fk.RifleSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette {
+        void = #1d211a;
+        gunmetal = (#4f5650, #747d75, #a0aaa0);
+        dark = (#5c6673, #8492a6, #b3c2d6);
+        tan = (#4e5a36, #6e7d4c, #94a46c);
+        brass = (#7d5a26, #b88a3e, #dcb46a);
+      }
+      chart receiver box { fill = gunmetal; roughness = 0.28; metallic = 0.88; grain = brushed; pattern border { paint = dark; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart lower box { fill = dark; roughness = 0.32; metallic = 0.84; grain = brushed; pattern border { paint = gunmetal; width = 1px; edges = all; } }
+      chart magwell box { fill = gunmetal; roughness = 0.30; metallic = 0.86; grain = brushed; pattern border { paint = dark; width = 1px; edges = all; } }
+      chart handguard box { fill = tan; roughness = 0.74; grain = clustered; pattern border { paint = dark; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart barrel box { fill = dark; roughness = 0.26; metallic = 0.88; grain = brushed; pattern gradient { to = gunmetal; axis = z; space = local; soft = 0.25; } }
+      chart muzzle box { fill = gunmetal; roughness = 0.24; metallic = 0.90; grain = none; pattern border { paint = dark; width = 1px; edges = all; } }
+      chart stock box { fill = tan; roughness = 0.78; grain = soft; pattern border { paint = dark; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart grip box { fill = dark; roughness = 0.78; grain = clustered; pattern border { paint = tan; width = 1px; edges = top; } }
+      chart rail box { fill = gunmetal; roughness = 0.28; metallic = 0.88; grain = brushed; pattern border { paint = dark; width = 1px; edges = all; } }
+      chart mag box { fill = dark; roughness = 0.36; metallic = 0.80; grain = brushed; pattern border { paint = brass; width = 1px; edges = top; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart bolt box { fill = brass; roughness = 0.22; metallic = 0.92; grain = none; pattern border { paint = dark; width = 1px; edges = all; } }
+      tone painterly;
+    }
+  }
+
+  component RiflemanBody {
+    requires rig skeleton: biped.BipedRig;
+    requires surface skin: RiflemanBodySkin;
+    provides socket rifle_mount: fps.WeaponMount capacity = one;
+    bind bone root to skeleton.root;
+    bind bone pelvis to skeleton.pelvis;
+    bind bone spine to skeleton.spine;
+    bind bone chest to skeleton.chest;
+    bind bone neck to skeleton.neck;
+    bind bone head to skeleton.head;
+    bind bone left_arm to skeleton.left_arm;
+    bind bone left_forearm to skeleton.left_forearm;
+    bind bone left_hand to skeleton.left_hand;
+    bind bone right_arm to skeleton.right_arm;
+    bind bone right_forearm to skeleton.right_forearm;
+    bind bone right_hand to skeleton.right_hand;
+    bind bone weapon to skeleton.weapon;
+    bind bone left_leg to skeleton.left_leg;
+    bind bone left_shin to skeleton.left_shin;
+    bind bone left_foot to skeleton.left_foot;
+    bind bone right_leg to skeleton.right_leg;
+    bind bone right_shin to skeleton.right_shin;
+    bind bone right_foot to skeleton.right_foot;
+    bind socket rifle_mount to bone weapon { frame { origin = (0u, 0u, 1u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    geometry {
+      bone root {
+        bone pelvis {
+          cube hips { origin = (-4u, 11u, -2.5u); size = (8u, 3u, 5u); surface = skin.hips; }
+          cube belt { origin = (-4.5u, 12.6u, -3u); size = (9u, 2u, 6u); surface = skin.belt; }
+          plane ammo_pouch { origin = (2.5u, 8u, -2.6u); size = (5u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); surface = skin.pouch; }
+          bone spine {
+            taper waist { origin = (-4u, 13.7u, -2.5u); size = (8u, 3u, 5u); top_scale = (1.06, 1.04); axis = y; surface = skin.hips; }
+            bone chest {
+              cube vest { origin = (-4.5u, 16.5u, -3u); size = (9u, 7u, 6u); surface = skin.vest; }
+              cube pack { origin = (-3.5u, 16u, 3u); size = (7u, 7u, 4u); surface = skin.pack; }
+              cube shoulder_pad_l { origin = (-6.8u, 20.6u, -2u); size = (3u, 3u, 4u); pivot = (-4.8u, 22.0u, 0u); rotation = (0deg, 0deg, 8deg); mirror_x = shoulder_pad_r; surface = skin.shoulder; }
+              bone neck {
+                cube collar { origin = (-2u, 23u, -2u); size = (4u, 2u, 4u); surface = skin.collar; }
+                bone head {
+                  cube skull { origin = (-4u, 24.6u, -4u); size = (8u, 7u, 8u); surface = skin.head; }
+                  cube helmet { origin = (-4.5u, 29.2u, -4.5u); size = (9u, 3u, 9u); surface = skin.helmet; }
+                }
+              }
+              bone left_arm {
+                cube arm_l { origin = (-6.6u, 16.5u, -1.5u); size = (3u, 5u, 3u); surface = skin.arm; }
+                bone left_forearm {
+                  cube forearm_l { origin = (-6.6u, 12.0u, -1.5u); size = (3u, 5u, 3u); surface = skin.arm; }
+                  bone left_hand {
+                    cube glove_l { origin = (-7.1u, 9.5u, -2u); size = (4u, 3u, 4u); surface = skin.glove; }
+                  }
+                }
+              }
+              bone right_arm {
+                cube arm_r { origin = (3.6u, 16.5u, -1.5u); size = (3u, 5u, 3u); surface = skin.arm; }
+                bone right_forearm {
+                  cube forearm_r { origin = (3.6u, 12.0u, -1.5u); size = (3u, 5u, 3u); surface = skin.arm; }
+                  bone right_hand {
+                    cube glove_r { origin = (3.1u, 9.5u, -2u); size = (4u, 3u, 4u); surface = skin.glove; }
+                    bone weapon {}
+                  }
+                }
+              }
+            }
+          }
+          bone left_leg {
+            taper leg_l { origin = (-4u, 5.9u, -2u); size = (4u, 6u, 4u); top_scale = (1.06, 1.06); axis = y; surface = skin.leg; }
+            bone left_shin {
+              cube shin_l { origin = (-4u, 2.5u, -2u); size = (4u, 4u, 4u); surface = skin.shin; }
+              bone left_foot {
+                cube boot_l { origin = (-4u, 0u, -3.5u); size = (4u, 3u, 5u); surface = skin.boot; }
+              }
+            }
+          }
+          bone right_leg {
+            taper leg_r { origin = (0u, 5.9u, -2u); size = (4u, 6u, 4u); top_scale = (1.06, 1.06); axis = y; surface = skin.leg; }
+            bone right_shin {
+              cube shin_r { origin = (0u, 2.5u, -2u); size = (4u, 4u, 4u); surface = skin.shin; }
+              bone right_foot {
+                cube boot_r { origin = (0u, 0u, -3.5u); size = (4u, 3u, 5u); surface = skin.boot; }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = biped.BipedSkeleton;
+  motions = [fm.biped_rifle_idle, fm.biped_rifle_walk, fm.biped_rifle_aim, gp.biped_rifle_fire, gp.biped_rifle_crouch_fire, life.biped_death_back];
+  use RiflemanBody as rifleman { skeleton = biped.BipedRig; skin = rifleman_skin; }
+  use fk.AssaultRifle as rifle { skin = rifle_skin; }
+  use fk.RifleMag as rifle_mag { skin = rifle_skin; }
+  use fk.RifleBolt as rifle_bolt { skin = rifle_skin; }
+  connect rifleman.rifle_mount -> rifle.mount;
+  connect rifle.mag_well -> rifle_mag.mount;
+  connect rifle.bolt_slot -> rifle_bolt.mount;
+}

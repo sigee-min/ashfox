@@ -1,0 +1,76 @@
+ashfox 1
+sound war_drums {
+  import "std/sound/combat/blunt" as blunt_kit { pitch = 74hz; heft = 1.45; };
+  import "std/sound/music/percussion" as kit;
+
+  preview inspect { sheet = inspect; }
+  profile = impact;
+  duration = 5.4s;
+  seed = 9301;
+  space { preset = courtyard; mix = 26%; decay = 1.6s; }
+
+  // Wooden rim / bachi clack accents
+  voice rim_clack : modal_plate {
+    material = wood;
+    pitch = 880hz;
+    size = 0.48;
+    hardness = 0.94;
+    damping = 0.7;
+    brightness = 0.66;
+    modes = 8;
+    strike = mallet;
+    stereo_spread = 0.3;
+    highpass = 420hz;
+    lowpass = 7600hz;
+    eq { mid = (1600hz, 4db, 0.9); }
+    pan = -0.28;
+    gain { env = ad; attack = 2ms; peak = 0.95; curve = exp; }
+  }
+
+  // Bar groove (0.3s eighths, 2.4s bar): DON . . DON DON . DON .
+  seq groove {
+    start = 0ms;
+    repeat { count = 2; period = 2.4s; }
+    step d1 { voice = kit.great_drum; at = 0s; duration = 560ms; vary_pitch = -20cents..20cents; vary_gain = 94%..106%; }
+    step d1_ch { voice = kit.chappa; at = 0s; duration = 460ms; gain = 2.0; vary_gain = 90%..110%; }
+    step d3_ch { voice = kit.chappa; at = 1.2s; duration = 400ms; gain = 1.8; vary_gain = 90%..110%; }
+    step t1_ch { voice = kit.chappa; at = 0.6s; duration = 160ms; gain = 1.4; vary_gain = 85%..115%; }
+    step t2_ch { voice = kit.chappa; at = 1.5s; duration = 160ms; gain = 1.2; vary_gain = 85%..115%; }
+    step d1_sub { voice = kit.sub_boom; at = 0s; duration = 520ms; }
+    step d1_slap { voice = kit.skin_slap; at = 0s; duration = 110ms; vary_gain = 85%..115%; }
+    step d2 { voice = kit.great_drum; at = 0.9s; duration = 480ms; gain = 0.82; vary_pitch = -25cents..25cents; vary_gain = 90%..108%; }
+    step d3 { voice = kit.great_drum; at = 1.2s; duration = 520ms; gain = 0.92; vary_pitch = -25cents..25cents; vary_gain = 90%..108%; }
+    step d3_sub { voice = kit.sub_boom; at = 1.2s; duration = 480ms; gain = 0.8; }
+    step d3_slap { voice = kit.skin_slap; at = 1.2s; duration = 110ms; gain = 0.85; vary_gain = 85%..115%; }
+    step d4 { voice = kit.great_drum; at = 1.8s; duration = 480ms; gain = 0.78; vary_pitch = -25cents..25cents; vary_gain = 90%..108%; }
+    step d2_slap { voice = kit.skin_slap; at = 0.9s; duration = 100ms; gain = 0.8; vary_gain = 85%..115%; }
+    step d4_slap { voice = kit.skin_slap; at = 1.8s; duration = 100ms; gain = 0.75; vary_gain = 85%..115%; }
+    step t1 { voice = kit.tenor_drum; at = 0.6s; duration = 260ms; vary_pitch = -30cents..30cents; vary_gain = 88%..110%; }
+    step t2 { voice = kit.tenor_drum; at = 1.5s; duration = 260ms; gain = 0.78; vary_pitch = -30cents..30cents; vary_gain = 88%..110%; }
+    step t3 { voice = kit.tenor_drum; at = 2.1s; duration = 220ms; gain = 0.7; vary_pitch = -30cents..30cents; vary_gain = 88%..110%; }
+    step t4 { voice = kit.tenor_drum; at = 2.25s; duration = 200ms; gain = 0.62; vary_pitch = -30cents..30cents; vary_gain = 88%..110%; }
+    step r1 { voice = rim_clack; at = 0.6s; duration = 90ms; vary_gain = 85%..112%; vary_pitch = -40cents..40cents; }
+    step r2 { voice = rim_clack; at = 1.8s; duration = 90ms; vary_gain = 85%..112%; vary_pitch = -40cents..40cents; }
+    step r3 { voice = rim_clack; at = 1.05s; duration = 80ms; gain = 0.8; vary_gain = 85%..112%; vary_pitch = -40cents..40cents; }
+    step r4 { voice = rim_clack; at = 2.25s; duration = 80ms; gain = 0.85; vary_gain = 85%..112%; vary_pitch = -40cents..40cents; }
+  }
+
+  // Steady eighth-note shaker pulse for air and drive
+  seq pulse {
+    start = 0ms;
+    repeat { count = 16; period = 300ms; }
+    step gong { voice = kit.gong_tick; at = 0s; duration = 280ms; gain = 2.0; vary_gain = 75%..115%; vary_pitch = -15cents..15cents; }
+    step tick { voice = kit.shaker_air; at = 0s; duration = 110ms; vary_gain = 70%..120%; }
+  }
+
+  // Bar-two turnaround: heavy blunt crush doubling the last downbeat
+  seq accent {
+    start = 4.2s;
+    step crush { voice = blunt_kit.oak_crush; at = 0s; duration = 420ms; gain = 0.6; vary_pitch = -20cents..20cents; }
+    step thump { voice = blunt_kit.body_thump; at = 0.15s; duration = 380ms; gain = 0.55; }
+  }
+
+  variants { base = 42; }
+  loop { at = 0s..4.8s; xfade = 60ms; }
+  master { gain = 4db; target = -12lufs; peak = -1.2db; punch = 45%; warmth = 15%; air = 20%; glue = 22%; width = 1.05; limit = true; }
+}

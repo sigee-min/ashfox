@@ -1,0 +1,155 @@
+ashfox 1
+module wizard_skins{
+import "std/model/anatomy/human_body" as body_kit;
+import "std/core/material/metal" as metal;
+import "./wizard_kit.ashfox" as kit;
+// Hedge wizard palettes: weathered moss robe, russet mantle, dusk-indigo hat,
+// ash beard and an arcane-teal emissive staff focus.
+export surface wizard_body_skin: body_kit.HumanBodySurface{
+material=double;
+texture atlas{
+density=2;atlas=(128px,128px);background=void;background_alpha=0;
+palette{
+void=#000000;
+moss=(#4a3c32,#6c5a4a,#92806a);
+sage=(#33402a,#52633c,#7a8c58);
+moss_deep=(#2e241e,#45372d,#635242);
+russet=(#4a2a1c,#74432b,#9c6440);
+leather=(#3a2a1e,#5e4430,#86644a);
+ash=(#7d7a74,#aaa69e,#d8d4ca);
+skin=(#9c6c56,#c9967c,#e8bba0);
+brass=(metal.MetalParams.gold_shadow,metal.MetalParams.gold_base,metal.MetalParams.gold_light);
+}
+stamp rune_dot{pixels=".b./b.b/.b.";b=brass;}
+stamp stitch_row{pixels="d.d.d.d.d.d.";d=sage;}
+chart pelvis box{fill=moss_deep;roughness=0.88;grain=cloth;pattern ao{strength=0.35;radius=0.6u;}}
+chart belt box{fill=leather;roughness=0.74;grain=clustered;pattern border{paint=russet;width=1px;edges=bottom;}face north{stamp rune_dot{at=(6px,0px);protect=true;}}}
+chart waist box{fill=moss;roughness=0.9;grain=cloth;pattern gradient{to=moss_deep;axis=y;space=local;soft=0.3;}pattern ao{strength=0.35;radius=0.7u;}face north{stamp stitch_row{at=(2px,3px);}}}
+chart chest box{fill=moss;roughness=0.9;grain=cloth;pattern gradient{to=moss_deep;axis=y;space=local;soft=0.3;}pattern ao{strength=0.4;radius=0.8u;}}
+chart chest_detail box{fill=russet;roughness=0.84;grain=cloth;pattern border{paint=brass;width=1px;edges=all;}}
+chart shoulder box{fill=russet;roughness=0.84;grain=cloth;pattern border{paint=sage;width=1px;edges=bottom;}pattern ao{strength=0.3;radius=0.5u;}}
+chart neck box{fill=skin;roughness=0.78;grain=soft;pattern ao{strength=0.3;radius=0.5u;}}
+chart head box{fill=skin;roughness=0.78;grain=soft;pattern gradient{to=ash;axis=y;space=local;soft=0.7;}pattern ao{strength=0.3;radius=0.7u;}}
+chart jaw box{fill=ash;roughness=0.86;grain=soft;pattern border{paint=skin;width=1px;edges=top;}}
+chart brow box{fill=ash;roughness=0.86;grain=soft;pattern border{paint=sage;width=1px;edges=bottom;}}
+chart ear box{fill=skin;roughness=0.78;grain=soft;pattern ao{strength=0.3;radius=0.3u;}}
+chart upper_arm box{fill=moss;roughness=0.9;grain=cloth;pattern gradient{to=moss_deep;axis=y;space=local;soft=0.3;}pattern ao{strength=0.3;radius=0.5u;}}
+chart forearm box{fill=moss;roughness=0.9;grain=cloth;pattern border{paint=russet;width=1px;edges=top;}pattern ao{strength=0.3;radius=0.5u;}}
+chart hand box{fill=skin;roughness=0.78;grain=soft;pattern border{paint=ash;width=1px;edges=top;}}
+chart thumb box{fill=skin;roughness=0.78;grain=soft;pattern border{paint=ash;width=1px;edges=top;}pattern ao{strength=0.3;radius=0.3u;}}
+chart thigh box{fill=moss_deep;roughness=0.88;grain=cloth;pattern ao{strength=0.35;radius=0.6u;}}
+chart shin box{fill=moss_deep;roughness=0.88;grain=cloth;pattern ao{strength=0.3;radius=0.5u;}}
+chart boot_cuff box{fill=leather;roughness=0.76;grain=clustered;pattern border{paint=russet;width=1px;edges=top;}}
+chart boot box{fill=leather;roughness=0.8;grain=clustered;pattern gradient{to=russet;axis=y;space=local;soft=0.4;}pattern ao{strength=0.3;radius=0.5u;}}
+chart sole box{fill=russet;roughness=0.86;grain=clustered;pattern border{paint=leather;width=1px;edges=top;}}
+tone painterly;
+}
+}
+export surface wizard_hat_skin: kit.WizardHatSurface{
+material=double;
+texture atlas{
+density=2;atlas=(128px,128px);background=void;background_alpha=0;
+palette{
+void=#000000;
+dusk=(#262a40,#3c4262,#5c6488);
+dusk_deep=(#181a2a,#262a40,#3c4262);
+ochre=(#6e4f1e,#a47a32,#d2a656);
+russet=(#4a2a1c,#74432b,#9c6440);
+quill=(#8a8478,#c4bcaa,#f0e8d6);
+brass=(metal.MetalParams.gold_shadow,metal.MetalParams.gold_base,metal.MetalParams.gold_light);
+}
+stamp stitch{pixels="o.o./.o.o";o=ochre;}
+stamp star4{pixels="..b../.bbb./..b..";b=brass;}
+chart brim box{fill=dusk;roughness=0.9;grain=cloth;pattern gradient{to=dusk_deep;axis=y;space=local;soft=0.4;}pattern border{paint=dusk_deep;width=1px;edges=all;}pattern ao{strength=0.35;radius=0.6u;}}
+chart band box{fill=russet;roughness=0.82;grain=cloth;pattern border{paint=ochre;width=1px;edges=top;}face north{stamp star4{at=(8px,0px);protect=true;}}}
+chart cone_low box{fill=dusk;roughness=0.9;grain=cloth;pattern gradient{to=dusk_deep;axis=y;space=local;soft=0.5;}pattern ao{strength=0.35;radius=0.7u;}face east{stamp stitch{at=(4px,4px);}}}
+chart cone_mid box{fill=dusk;roughness=0.9;grain=cloth;pattern gradient{from=dusk_deep;to=dusk;axis=y;space=local;soft=0.5;}pattern ao{strength=0.3;radius=0.5u;}}
+chart cone_tip box{fill=dusk_deep;roughness=0.9;grain=cloth;pattern border{paint=ochre;width=1px;edges=bottom;}}
+chart patch box{fill=ochre;roughness=0.86;grain=cloth;pattern border{paint=russet;width=1px;edges=all;}}
+chart star box{fill=brass;roughness=0.3;metallic=0.85;grain=brushed;pattern border{paint=ochre;width=1px;edges=bottom;}}
+chart feather box{fill=quill;roughness=0.7;grain=soft;pattern gradient{to=russet;axis=y;space=local;soft=0.4;}}
+tone painterly;
+}
+}
+export surface wizard_robe_skin: kit.WizardRobeSurface{
+material=double;
+texture atlas{
+density=2;atlas=(128px,128px);background=void;background_alpha=0;
+palette{
+void=#000000;
+moss=(#4a3c32,#6c5a4a,#92806a);
+sage=(#33402a,#52633c,#7a8c58);
+moss_deep=(#2e241e,#45372d,#635242);
+russet=(#4a2a1c,#74432b,#9c6440);
+hemp=(#6a5a3a,#94815a,#bfac80);
+leather=(#3a2a1e,#5e4430,#86644a);
+vellum=(#9a8c6c,#cdbf9a,#efe3c2);
+ash=(#7d7a74,#aaa69e,#d8d4ca);
+ash_dark=(#57544f,#7d7a74,#a39f97);
+brass=(metal.MetalParams.gold_shadow,metal.MetalParams.gold_base,metal.MetalParams.gold_light);
+}
+stamp rune_row{pixels="b.bb.b.bb.b./.b..b.b..b.b";b=brass;}
+stamp lock{pixels=".b./bbb/b.b";b=brass;}
+stamp beard_lines{pixels="d.d.d/.d.d./d.d.d";d=ash_dark;}
+chart robe_skirt box{fill=moss;roughness=0.9;grain=cloth;pattern gradient{from=moss;to=moss_deep;axis=y;space=local;soft=0.4;}pattern ao{strength=0.4;radius=0.8u;}face north{stamp rune_row{at=(4px,18px);}}}
+chart robe_hem box{fill=sage;roughness=0.86;grain=cloth;pattern border{paint=brass;width=1px;edges=top;}pattern ao{strength=0.3;radius=0.5u;}}
+chart placket box{fill=russet;roughness=0.84;grain=cloth;pattern stripe{paint=hemp;axis=y;period=4px;width=1px;}}
+chart rope_belt box{fill=hemp;roughness=0.88;grain=clustered;pattern stripe{paint=leather;axis=x;period=3px;width=1px;}}
+chart tassel box{fill=hemp;roughness=0.88;grain=clustered;pattern border{paint=russet;width=1px;edges=bottom;}}
+chart mantle box{fill=russet;roughness=0.86;grain=cloth;pattern gradient{to=leather;axis=y;space=local;soft=0.4;}pattern border{paint=hemp;width=1px;edges=bottom;}pattern ao{strength=0.35;radius=0.6u;}}
+chart hood box{fill=russet;roughness=0.86;grain=cloth;pattern gradient{from=leather;to=russet;axis=y;space=local;soft=0.4;}pattern ao{strength=0.35;radius=0.6u;}}
+chart satchel box{fill=leather;roughness=0.76;grain=clustered;pattern border{paint=russet;width=1px;edges=all;}pattern ao{strength=0.35;radius=0.5u;}}
+chart satchel_flap box{fill=russet;roughness=0.74;grain=clustered;face west{stamp lock{at=(3px,0px);protect=true;}}}
+chart scroll box{fill=vellum;roughness=0.8;grain=soft;pattern border{paint=russet;width=1px;edges=top;}}
+chart strap_front box{fill=leather;roughness=0.76;grain=clustered;pattern border{paint=russet;width=1px;edges=all;}}
+chart strap_back box{fill=leather;roughness=0.76;grain=clustered;pattern border{paint=russet;width=1px;edges=all;}}
+chart beard box{fill=ash;roughness=0.9;grain=soft;pattern gradient{from=ash_dark;to=ash;axis=y;space=local;soft=0.5;}face north{stamp beard_lines{at=(3px,4px);}}}
+chart beard_tip box{fill=ash_dark;roughness=0.9;grain=soft;pattern border{paint=ash;width=1px;edges=top;}pattern ao{strength=0.3;radius=0.3u;}}
+chart moustache box{fill=ash;roughness=0.9;grain=soft;pattern border{paint=ash_dark;width=1px;edges=bottom;}}
+chart hair_back box{fill=ash;roughness=0.9;grain=soft;pattern stripe{paint=ash_dark;axis=x;period=3px;width=1px;}pattern ao{strength=0.3;radius=0.4u;}}
+chart hair_side box{fill=ash;roughness=0.9;grain=soft;pattern gradient{from=ash_dark;to=ash;axis=y;space=local;soft=0.5;}}
+chart sleeve_cuff box{fill=sage;roughness=0.84;grain=cloth;pattern border{paint=hemp;width=1px;edges=bottom;}}
+tone painterly;
+}
+}
+export surface gnarled_staff_skin: kit.GnarledStaffSurface{
+material=double;
+texture atlas{
+density=2;atlas=(128px,128px);background=void;background_alpha=0;
+palette{
+void=#000000;
+bark=(#2e2219,#4c3828,#6e5440);
+heart=(#5a4430,#846446,#ae8a62);
+hemp=(#6a5a3a,#94815a,#bfac80);
+bone=(#9a9080,#cfc4ae,#f0e8d6);
+moss=(#33402a,#52633c,#7a8c58);
+iron=(#4f5862,#7c8794,#a9b4c0);
+}
+stamp knotted{pixels=".h./h.h/.h.";h=heart;}
+chart shaft_low box{fill=bark;roughness=0.86;grain=wood;pattern stripe{paint=heart;axis=y;period=7px;width=1px;}pattern ao{strength=0.3;radius=0.5u;}}
+chart shaft_high box{fill=bark;roughness=0.86;grain=wood;pattern gradient{to=moss;axis=y;space=local;soft=0.6;}}
+chart wrap box{fill=hemp;roughness=0.88;grain=clustered;pattern stripe{paint=bark;axis=y;period=3px;width=1px;}}
+chart knot box{fill=heart;roughness=0.82;grain=wood;pattern border{paint=bark;width=1px;edges=all;}face north{stamp knotted{at=(1px,0px);}}}
+chart head_knot box{fill=bark;roughness=0.84;grain=wood;pattern border{paint=moss;width=1px;edges=top;}pattern ao{strength=0.3;radius=0.4u;}}
+chart prong box{fill=bark;roughness=0.84;grain=wood;pattern gradient{to=heart;axis=y;space=local;soft=0.4;}}
+chart ferrule box{fill=iron;roughness=0.42;metallic=0.7;grain=brushed;pattern border{paint=bark;width=1px;edges=top;}}
+chart cord box{fill=hemp;roughness=0.88;grain=clustered;pattern stripe{paint=bark;axis=y;period=2px;width=1px;}}
+chart charm box{fill=bone;roughness=0.7;grain=soft;pattern border{paint=bark;width=1px;edges=all;}}
+tone painterly;
+}
+}
+export surface staff_focus_glow: kit.StaffFocusSurface{
+material=opaque;
+texture atlas{
+density=2;atlas=(128px,128px);render_mode=emissive;background=core;background_alpha=255;
+palette{
+core=(#3fd8c0,#8ff0de,#e8fff8);
+arcane=(#1f8f86,#4fe0c8,#c8fff0);
+white=#f0fffa;
+}
+stamp spark{pixels=".w./www/.w.";w=white;}
+chart focus box{fill=arcane;roughness=0.12;grain=soft;pattern gradient{to=core;axis=y;space=local;soft=0.3;}face north{stamp spark{at=(1px,1px);protect=true;}}}
+tone painterly;
+}
+}
+}

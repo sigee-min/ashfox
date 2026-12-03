@@ -1,0 +1,134 @@
+ashfox 1
+// Mercenary weapon rack: an A-frame trestle of camp timber racked with spears, hung swords, a war axe
+// and a painted round shield. Camp dressing and the armory stop where hired sellswords are re-armed.
+model mercenary_weapon_rack {
+  import "std/model/prop/siege" as siege;
+  import "std/core/material/wood" as wood;
+  import "std/core/material/metal" as metal;
+  import "std/core/material/fabric" as fabric;
+  import "std/core/palette/medieval" as medpal;
+  import "std/core/hook/interaction" as inter;
+  import "std/core/hook/npc" as npc;
+
+  surface contract WeaponRackSurface {
+    chart leg box { coverage = opaque; }
+    chart top_rail box { coverage = opaque; }
+    chart low_rail box { coverage = opaque; }
+    chart foot box { coverage = opaque; }
+    chart peg box { coverage = opaque; }
+    chart spear_shaft box { coverage = opaque; }
+    chart spear_head box { coverage = opaque; }
+    chart blade box { coverage = opaque; }
+    chart guard box { coverage = opaque; }
+    chart grip box { coverage = opaque; }
+    chart pommel box { coverage = opaque; }
+    chart axe_haft box { coverage = opaque; }
+    chart axe_head box { coverage = opaque; }
+    chart shield box { coverage = opaque; }
+    chart boss box { coverage = opaque; }
+    chart brace box { coverage = opaque; }
+    chart helm box { coverage = opaque; }
+    chart helm_brim box { coverage = opaque; }
+    chart nasal box { coverage = opaque; }
+    material = double;
+  }
+
+  surface camp_armory: WeaponRackSurface {
+    material = double;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = #3a2a1f;
+        timber = (wood.WoodParams.oak_shadow, wood.WoodParams.oak_base, wood.WoodParams.oak_light);
+        ash = (#6e5536, #a07c50, #c9a679);
+        bark = (#3b2a1d, #5c4330, #7d5d43);
+        steel = (#5b6064, #979da2, #d2d6d9);
+        darksteel = (metal.MetalParams.iron_shadow, #4a4f53, #6c7175);
+        brass = (#8c6422, #d4a13f, #fad575);
+        leather = (fabric.FabricParams.leather_shadow, fabric.FabricParams.leather_base, fabric.FabricParams.leather_light);
+        crest = (#5e1714, medpal.GuildTimber.wax_seal, #d4564a);
+        linen = (fabric.FabricParams.linen_shadow, fabric.FabricParams.linen_base, fabric.FabricParams.linen_light);
+      }
+      stamp emblem { pixels = "cc/cc"; c = crest; }
+      stamp eyeslit { pixels = "dddddddd"; d = darksteel; }
+
+      chart leg box { fill = timber; roughness = 0.84; grain = wood; pattern stripe { paint = bark; axis = y; period = 6px; width = 1px; } pattern ao { strength = 0.45; radius = 0.8u; } }
+      chart top_rail box { fill = timber; roughness = 0.84; grain = wood; pattern stripe { paint = bark; axis = x; period = 8px; width = 1px; } pattern ao { strength = 0.4; radius = 0.7u; } face north { stamp emblem { at = (30px, 1px); protect = false; } } }
+      chart low_rail box { fill = timber; roughness = 0.86; grain = wood; pattern gradient { from = bark; to = timber; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.45; radius = 0.7u; } }
+      chart foot box { fill = bark; roughness = 0.9; grain = wood; pattern ao { strength = 0.5; radius = 0.8u; } pattern border { paint = timber; width = 1px; edges = top; } }
+      chart peg box { fill = ash; roughness = 0.8; grain = wood; pattern border { paint = bark; width = 1px; edges = all; } }
+      chart spear_shaft box { fill = ash; roughness = 0.78; grain = wood; pattern stripe { paint = leather; axis = y; period = 9px; width = 2px; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart spear_head box { fill = steel; roughness = 0.34; metallic = 0.85; grain = brushed; pattern gradient { to = steel; axis = y; space = local; soft = 0.25; } }
+      chart blade box { fill = steel; roughness = 0.34; metallic = 0.8; grain = brushed; pattern stripe { paint = darksteel; axis = x; period = 2px; width = 1px; } pattern gradient { to = steel; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart guard box { fill = brass; roughness = 0.36; metallic = 0.82; grain = brushed; pattern border { paint = brass; width = 1px; edges = all; } }
+      chart grip box { fill = leather; roughness = 0.88; grain = cloth; pattern stripe { paint = leather; axis = y; period = 2px; width = 1px; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart pommel box { fill = brass; roughness = 0.36; metallic = 0.82; grain = brushed; pattern ao { strength = 0.25; radius = 0.4u; } }
+      chart axe_haft box { fill = ash; roughness = 0.8; grain = wood; pattern gradient { from = bark; to = ash; axis = y; space = local; soft = 0.35; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart axe_head box { fill = steel; roughness = 0.38; metallic = 0.8; grain = brushed; pattern border { paint = darksteel; width = 1px; edges = sides; } pattern gradient { to = steel; axis = x; space = local; soft = 0.3; } }
+      chart shield box { fill = crest; roughness = 0.82; grain = wood; pattern stripe { paint = linen; axis = x; period = 8px; width = 3px; } pattern border { paint = brass; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart boss box { fill = brass; roughness = 0.32; metallic = 0.86; grain = brushed; pattern gradient { to = brass; axis = z; space = local; soft = 0.3; } }
+      chart brace box { fill = bark; roughness = 0.88; grain = wood; pattern stripe { paint = timber; axis = x; period = 6px; width = 1px; } pattern ao { strength = 0.4; radius = 0.6u; } }
+      chart helm box { fill = steel; roughness = 0.38; metallic = 0.82; grain = brushed; pattern gradient { to = steel; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.3; radius = 0.5u; } face north { stamp eyeslit { at = (1px, 4px); protect = true; } } }
+      chart helm_brim box { fill = steel; roughness = 0.4; metallic = 0.8; grain = brushed; pattern border { paint = brass; width = 1px; edges = all; } }
+      chart nasal box { fill = steel; roughness = 0.38; metallic = 0.8; grain = brushed; pattern border { paint = darksteel; width = 1px; edges = sides; } }
+      tone painterly;
+    }
+  }
+
+  component ArmoryRack {
+    requires rig skeleton: siege.SiegePropRig;
+    requires surface skin: WeaponRackSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube foot_w { origin = (-17u, 0u, -7u); size = (4u, 2u, 14u); mirror_x = foot_e; surface = skin.foot; }
+        cube leg_wf { origin = (-16u, 1u, -6u); size = (2u, 23u, 2u); pivot = (-15u, 1u, -5u); rotation = (13deg, 0deg, 0deg); mirror_x = leg_ef; surface = skin.leg; }
+        cube leg_wb { origin = (-16u, 1u, 4u); size = (2u, 23u, 2u); pivot = (-15u, 1u, 5u); rotation = (-13deg, 0deg, 0deg); mirror_x = leg_eb; surface = skin.leg; }
+        cube top_rail { origin = (-17u, 22u, -1.5u); size = (34u, 2u, 3u); surface = skin.top_rail; }
+        cube low_rail_f { origin = (-16u, 6u, -5u); size = (32u, 2u, 2u); surface = skin.low_rail; }
+        cube low_rail_b { origin = (-16u, 6u, 3u); size = (32u, 2u, 2u); surface = skin.low_rail; }
+        for i in 0..3 {
+          cube peg_${i} { origin = ((4 + i * 6)u, 18u, -3.5u); size = (1u, 1u, 2u); surface = skin.peg; }
+        }
+        for s in 0..3 {
+          cube spear_${s} { origin = ((-12 + s * 4)u, 2u, -10u); size = (1u, 30u, 1u); pivot = ((-11.5 + s * 4)u, 2u, -9.5u); rotation = (19deg, 0deg, (s * 3 - 3)deg); surface = skin.spear_shaft; }
+          taper spear_tip_${s} { origin = ((-12.5 + s * 4)u, 32u, -10.5u); size = (2u, 5u, 2u); top_scale = (0.1, 0.1); axis = y; pivot = ((-11.5 + s * 4)u, 2u, -9.5u); rotation = (19deg, 0deg, (s * 3 - 3)deg); surface = skin.spear_head; }
+        }
+        for w in 0..2 {
+          cube blade_${w} { origin = ((3.5 + w * 6)u, 4u, -3.5u); size = (1u, 14u, 1u); pivot = ((4 + w * 6)u, 18u, -3u); rotation = (0deg, 0deg, (w * 8 - 4)deg); surface = skin.blade; }
+          cube guard_${w} { origin = ((2 + w * 6)u, 18u, -4u); size = (4u, 1u, 2u); pivot = ((4 + w * 6)u, 18u, -3u); rotation = (0deg, 0deg, (w * 8 - 4)deg); surface = skin.guard; }
+          cube grip_${w} { origin = ((3.5 + w * 6)u, 19u, -3.5u); size = (1u, 3u, 1u); pivot = ((4 + w * 6)u, 18u, -3u); rotation = (0deg, 0deg, (w * 8 - 4)deg); surface = skin.grip; }
+          cube pommel_${w} { origin = ((3 + w * 6)u, 22u, -4u); size = (2u, 1u, 2u); pivot = ((4 + w * 6)u, 18u, -3u); rotation = (0deg, 0deg, (w * 8 - 4)deg); surface = skin.pommel; }
+        }
+        cube brace_a { origin = (-16u, 14u, 3u); size = (32u, 2u, 1u); pivot = (0u, 15u, 3.5u); rotation = (0deg, 0deg, 22deg); surface = skin.brace; }
+        cube brace_b { origin = (-16u, 14u, 4u); size = (32u, 2u, 1u); pivot = (0u, 15u, 4.5u); rotation = (0deg, 0deg, -22deg); surface = skin.brace; }
+        taper helm { origin = (-20u, 12u, -3u); size = (5u, 5u, 5u); top_scale = (0.6, 0.6); axis = y; pivot = (-17.5u, 14.5u, -0.5u); rotation = (0deg, 0deg, 12deg); surface = skin.helm; }
+        cube helm_brim { origin = (-20u, 11u, -3.5u); size = (5u, 1u, 6u); pivot = (-17.5u, 14.5u, -0.5u); rotation = (0deg, 0deg, 12deg); surface = skin.helm_brim; }
+        cube nasal { origin = (-18u, 11u, -4u); size = (1u, 4u, 1u); pivot = (-17.5u, 14.5u, -0.5u); rotation = (0deg, 0deg, 12deg); surface = skin.nasal; }
+        cube axe_haft { origin = (20u, 1u, -0.5u); size = (1u, 22u, 1u); pivot = (20.5u, 1u, 0u); rotation = (0deg, 0deg, 8.5deg); surface = skin.axe_haft; }
+        taper axe_head { origin = (20u, 16u, -5.5u); size = (1u, 6u, 5u); top_scale = (1.0, 0.35); axis = z; pivot = (20.5u, 1u, 0u); rotation = (0deg, 0deg, 8.5deg); surface = skin.axe_head; }
+        cylinder shield { origin = (7u, 7.5u, -7u); radius = 7u; radius_top = 7u; height = 1u; sides = 12; axis = z; pivot = (7u, 0.5u, -6.5u); rotation = (10deg, 0deg, 0deg); surface = skin.shield; }
+        cylinder boss { origin = (7u, 7.5u, -8u); radius = 2u; radius_top = 2u; height = 1u; sides = 8; axis = z; pivot = (7u, 0.5u, -6.5u); rotation = (10deg, 0deg, 0deg); surface = skin.boss; }
+      }
+    }
+  }
+
+  export motion rack_rattle for siege.SiegePropRig {
+    duration = 0.5s; fps = 30; loop = once;
+    track root.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.08s = (0deg, 0deg, 1.5deg) ease_out; key 0.2s = (0deg, 0deg, -1deg) ease_in_out; key 0.5s = (0deg, 0deg, 0deg) smooth; }
+    cue 0.05s sound "armor_clank" at root;
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = siege.SiegePropSkeleton;
+  motions = [rack_rattle];
+  use ArmoryRack as rack { skeleton = siege.SiegePropRig; skin = camp_armory; }
+
+  preview hero { azimuth = 25; elevation = 18; width = 900; height = 640; }
+  preview east { azimuth = 70; elevation = 14; width = 900; height = 640; }
+
+  anchor armory_use : inter.Interactable { bone = root; at = (0u, 10u, -10u); action = use; single_use = false; label = "Camp Armory"; facing = north; }
+  meta armory_prompt : inter.PromptKey { target = armory_use; key_hint = use; prompt_text = "Re-arm Sellswords"; icon_id = "ui.sword"; priority = 20; show_distance = 40u; }
+  anchor armory_shop : npc.VendorCounter { bone = root; at = (0u, 0u, -12u); shop_id = "sellswords:armory"; facing = north; }
+}

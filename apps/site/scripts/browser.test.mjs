@@ -221,7 +221,7 @@ const test = async () => {
   check(d.documentElement.scrollWidth<=w.innerWidth+1, 'Horizontal overflow');
   document.documentElement.dataset.result='passed';document.querySelector('#status').textContent='passed: live model/fallback, motion, views, native PNG, source, sound, responsive layout';
 };
-document.querySelector('iframe').addEventListener('load',()=>test().catch(error=>{document.documentElement.dataset.result='failed';document.querySelector('#status').textContent=error.stack;}).finally(()=>fetch('/done')));
+document.querySelector('iframe').addEventListener('load',()=>test().catch(error=>{document.documentElement.dataset.result='failed';document.querySelector('#status').textContent=error.stack;}).finally(()=>fetch('/done',{method:'POST',body:JSON.stringify({result:document.documentElement.dataset.result||'',status:document.querySelector('#status').textContent})})));
 </script>`;
 const studioHarness = `<!doctype html><meta charset="utf-8"><style>body{margin:0}iframe{border:0;width:100vw;height:100vh}</style><img src="/hold" hidden><iframe src="/assets/"></iframe><pre id="status">running</pre><script>
 const test = async () => {
@@ -343,10 +343,10 @@ const test = async () => {
 
   q('[data-studio-mode-btn="gallery"]').click();
   q('[data-source-tab="stdlib"]').click();
-  await until(() => qa('[data-stdlib-card]').length === 198 && w.location.search.includes('source=stdlib'), 'Stdlib catalog did not load 198 cards');
+  await until(() => qa('[data-stdlib-card]').length === 211 && w.location.search.includes('source=stdlib'), 'Stdlib catalog did not load 211 cards');
   const visibleStd = () => qa('[data-stdlib-card]').filter(c => !c.hidden && w.getComputedStyle(c).display !== 'none').length;
-  check(visibleStd() === 198, 'Expected 198 visible stdlib cards');
-  for (const [domain, expected] of [['core', 23], ['model', 62], ['structure', 22], ['vfx', 38], ['sprite', 25], ['sound', 28], ['all', 198]]) {
+  check(visibleStd() === 211, 'Expected 211 visible stdlib cards');
+  for (const [domain, expected] of [['core', 24], ['model', 67], ['structure', 22], ['vfx', 41], ['sprite', 25], ['sound', 32], ['all', 211]]) {
     q(\`[data-stdlib-domain-tab="\${domain}"]\`).click();
     check(visibleStd() === expected, \`Expected \${expected} stdlib cards for \${domain}, got \${visibleStd()}\`);
   }
@@ -371,9 +371,9 @@ const test = async () => {
   await until(() => q('[data-studio-app]').dataset.studioSource === 'showcase' && w.location.search.includes('asset=goblin') && q('[data-inspector-3d] canvas'), 'Jump from stdlib usedBy to showcase 3D workbench failed');
 
   check(d.documentElement.scrollWidth <= w.innerWidth + 1, 'Studio horizontal overflow');
-  document.documentElement.dataset.result = 'passed'; document.querySelector('#status').textContent = \`passed: studio \${total} catalog + 198 stdlib + gallery/workbench + 3d/2d/audio + tabs\`;
+  document.documentElement.dataset.result = 'passed'; document.querySelector('#status').textContent = \`passed: studio \${total} catalog + 211 stdlib + gallery/workbench + 3d/2d/audio + tabs\`;
 };
-document.querySelector('iframe').addEventListener('load', () => test().catch(e => { document.documentElement.dataset.result = 'failed'; document.querySelector('#status').textContent = e.stack; }).finally(() => fetch('/done')));
+document.querySelector('iframe').addEventListener('load', () => test().catch(e => { document.documentElement.dataset.result = 'failed'; document.querySelector('#status').textContent = e.stack; }).finally(() => fetch('/done',{method:'POST',body:JSON.stringify({result:document.documentElement.dataset.result||'',status:document.querySelector('#status').textContent})})));
 </script>`;
 const studioDeeplinkHarness = `<!doctype html><meta charset="utf-8"><style>body{margin:0}iframe{border:0;width:100vw;height:100vh}</style><img src="/hold" hidden><iframe src="/assets/?asset=griffin"></iframe><pre id="status">running</pre><script>
 const test = async () => {
@@ -386,7 +386,7 @@ const test = async () => {
   check(d.documentElement.scrollWidth <= w.innerWidth + 1, 'Deep-link horizontal overflow');
   document.documentElement.dataset.result = 'passed'; document.querySelector('#status').textContent = 'passed: studio ?asset=griffin deep-link';
 };
-document.querySelector('iframe').addEventListener('load', () => test().catch(e => { document.documentElement.dataset.result = 'failed'; document.querySelector('#status').textContent = e.stack; }).finally(() => fetch('/done')));
+document.querySelector('iframe').addEventListener('load', () => test().catch(e => { document.documentElement.dataset.result = 'failed'; document.querySelector('#status').textContent = e.stack; }).finally(() => fetch('/done',{method:'POST',body:JSON.stringify({result:document.documentElement.dataset.result||'',status:document.querySelector('#status').textContent})})));
 </script>`;
 const studioStdlibDeeplinkHarness = `<!doctype html><meta charset="utf-8"><style>body{margin:0}iframe{border:0;width:100vw;height:100vh}</style><img src="/hold" hidden><iframe src="/assets/?source=stdlib&std=std/model/nature/tree"></iframe><pre id="status">running</pre><script>
 const test = async () => {
@@ -403,7 +403,7 @@ const test = async () => {
   check(d.documentElement.scrollWidth <= w.innerWidth + 1, 'Stdlib deep-link horizontal overflow');
   document.documentElement.dataset.result = 'passed'; document.querySelector('#status').textContent = 'passed: studio ?source=stdlib&std= deep-link';
 };
-document.querySelector('iframe').addEventListener('load', () => test().catch(e => { document.documentElement.dataset.result = 'failed'; document.querySelector('#status').textContent = e.stack; }).finally(() => fetch('/done')));
+document.querySelector('iframe').addEventListener('load', () => test().catch(e => { document.documentElement.dataset.result = 'failed'; document.querySelector('#status').textContent = e.stack; }).finally(() => fetch('/done',{method:'POST',body:JSON.stringify({result:document.documentElement.dataset.result||'',status:document.querySelector('#status').textContent})})));
 </script>`;
 const docsHarness = `<!doctype html><meta charset="utf-8"><style>body{margin:0}iframe{border:0;width:100vw;height:100vh}</style><img src="/hold" hidden><iframe src="/ko/docs/guides/install/"></iframe><pre id="status">running</pre><script>
 const test = async () => {
@@ -420,13 +420,17 @@ const test = async () => {
   check(d.documentElement.scrollWidth <= w.innerWidth + 1, 'Docs horizontal overflow');
   document.documentElement.dataset.result = 'passed'; document.querySelector('#status').textContent = 'passed: docs search + copy + toc';
 };
-document.querySelector('iframe').addEventListener('load', () => test().catch(e => { document.documentElement.dataset.result = 'failed'; document.querySelector('#status').textContent = e.stack; }).finally(() => fetch('/done')));
+document.querySelector('iframe').addEventListener('load', () => test().catch(e => { document.documentElement.dataset.result = 'failed'; document.querySelector('#status').textContent = e.stack; }).finally(() => fetch('/done',{method:'POST',body:JSON.stringify({result:document.documentElement.dataset.result||'',status:document.querySelector('#status').textContent})})));
 </script>`;
 let testMode = 'landing';
 let missingModel = false;
 let localePath = '/';
 
 let hold;
+// The harness posts its verdict to /done; the runner stops Chrome as soon as it arrives instead of
+// waiting for --dump-dom, which can lag tens of seconds behind on software-rendered CI runners.
+let onDone;
+const CASE_TIMEOUT_MS = Number(process.env.ASHFOX_BROWSER_CASE_TIMEOUT_MS) || 90000;
 const server = createServer(async (request, response) => {
   try {
     const url = new URL(request.url, 'http://localhost');
@@ -439,9 +443,12 @@ const server = createServer(async (request, response) => {
       return;
     }
     if (url.pathname === '/done') {
+      let body = '';
+      for await (const chunk of request) body += chunk;
       hold?.end();
       hold = undefined;
       response.end('done');
+      onDone?.(body ? JSON.parse(body) : null);
       return;
     }
     if (url.pathname === '/test') {
@@ -518,7 +525,7 @@ try {
     missingModel = missing;
     const profile = await mkdtemp(path.join(tmpdir(), 'ashfox-site-test-'));
     try {
-      const html = await new Promise((resolve, reject) => {
+      const report = await new Promise((resolve, reject) => {
         const browser = spawn(
           chrome,
           [
@@ -530,26 +537,31 @@ try {
             `--user-data-dir=${profile}`,
             `--window-size=${width},1000`,
             ...(reduced ? ['--force-prefers-reduced-motion'] : []),
-            '--dump-dom',
             `http://127.0.0.1:${server.address().port}/test`,
           ],
-          { stdio: ['ignore', 'pipe', 'ignore'] },
+          { stdio: 'ignore' },
         );
-        let output = '';
-        browser.stdout.on('data', (chunk) => {
-          output += chunk;
-        });
-        const timeout = setTimeout(() => browser.kill('SIGTERM'), 30000);
+        let verdict = null;
+        const timeout = setTimeout(() => browser.kill('SIGTERM'), CASE_TIMEOUT_MS);
+        onDone = (value) => {
+          verdict = value;
+          browser.kill('SIGTERM');
+        };
         browser.on('error', reject);
         browser.on('close', () => {
           clearTimeout(timeout);
-          resolve(output);
+          onDone = undefined;
+          resolve(verdict);
         });
       });
-      await writeFile(path.join(tmpdir(), 'ashfox-landing-browser-last.html'), html);
-      assert.ok(
-        html.includes('data-result="passed"'),
-        html.match(/<pre id="status">([\s\S]*?)<\/pre>/u)?.[1] || html.slice(-1000),
+      await writeFile(
+        path.join(tmpdir(), 'ashfox-landing-browser-last.json'),
+        JSON.stringify(report, null, 2),
+      );
+      assert.equal(
+        report?.result,
+        'passed',
+        report?.status || `no verdict within ${CASE_TIMEOUT_MS}ms`,
       );
       console.log(`Browser verified [${mode}]: ${locale} ${width}px, reduced motion ${reduced}`);
     } finally {

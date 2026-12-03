@@ -1,0 +1,143 @@
+ashfox 1
+module dwarf_skins{
+import "std/model/anatomy/human_body" as body_kit;
+import "std/core/material/metal" as metal;
+import "./dwarf_kit.ashfox" as kit;
+// Dwarf bombardier palettes: soot-grey wool, scorched leather, copper beard,
+// bright steel helm with brass goggles, bronze hand mortar.
+export surface dwarf_body_skin: body_kit.HumanBodySurface{
+material=double;
+texture atlas{
+density=2;atlas=(128px,128px);background=void;background_alpha=0;
+palette{
+void=#000000;
+wool=(#3a3c40,#585b61,#7e8188);
+wool_deep=(#25272b,#3a3c40,#585b61);
+leather=(#3e2618,#643e26,#8c5c3a);
+leather_dark=(#28180f,#3e2618,#5c3a24);
+ember=(#7a2a12,#b8481c,#e87a34);
+skin=(#a8664c,#d48c6c,#f0b294);
+copper=(#6a2e14,#a24e22,#d07a3e);
+steel=(#5a636e,#8a94a0,#bcc4ce);
+brass=(metal.MetalParams.gold_shadow,metal.MetalParams.gold_base,metal.MetalParams.gold_light);
+}
+stamp buckle{pixels="bbbb/b..b/bbbb";b=brass;}
+stamp stitch_row{pixels="d.d.d.d.d.d.";d=wool_deep;}
+chart pelvis box{fill=wool_deep;roughness=0.88;grain=cloth;pattern ao{strength=0.35;radius=0.6u;}}
+chart belt box{fill=leather;roughness=0.72;grain=clustered;pattern border{paint=brass;width=1px;edges=bottom;}face north{stamp buckle{at=(9px,0px);protect=true;}}}
+chart waist box{fill=wool;roughness=0.88;grain=cloth;pattern gradient{to=wool_deep;axis=y;space=local;soft=0.3;}pattern ao{strength=0.35;radius=0.7u;}face north{stamp stitch_row{at=(4px,3px);}}}
+chart chest box{fill=leather;roughness=0.76;grain=clustered;pattern gradient{to=leather_dark;axis=y;space=local;soft=0.3;}pattern border{paint=wool;width=1px;edges=top;}pattern ao{strength=0.4;radius=0.8u;}}
+chart chest_detail box{fill=ember;roughness=0.8;grain=cloth;pattern border{paint=brass;width=1px;edges=all;}}
+chart shoulder box{fill=steel;roughness=0.4;metallic=0.7;grain=brushed;pattern border{paint=leather_dark;width=1px;edges=bottom;}pattern ao{strength=0.3;radius=0.5u;}}
+chart neck box{fill=skin;roughness=0.76;grain=soft;pattern ao{strength=0.3;radius=0.5u;}}
+chart head box{fill=skin;roughness=0.76;grain=soft;pattern border{paint=copper;width=1px;edges=top;}pattern ao{strength=0.3;radius=0.7u;}}
+chart jaw box{fill=copper;roughness=0.86;grain=soft;pattern border{paint=skin;width=1px;edges=top;}}
+chart brow box{fill=copper;roughness=0.86;grain=soft;pattern border{paint=leather_dark;width=1px;edges=bottom;}}
+chart ear box{fill=skin;roughness=0.76;grain=soft;pattern ao{strength=0.3;radius=0.3u;}}
+chart upper_arm box{fill=wool;roughness=0.88;grain=cloth;pattern gradient{to=wool_deep;axis=y;space=local;soft=0.3;}pattern ao{strength=0.3;radius=0.5u;}}
+chart forearm box{fill=leather;roughness=0.76;grain=clustered;pattern border{paint=brass;width=1px;edges=top;}pattern ao{strength=0.3;radius=0.5u;}}
+chart hand box{fill=leather_dark;roughness=0.74;grain=clustered;pattern border{paint=leather;width=1px;edges=top;}}
+chart thumb box{fill=leather_dark;roughness=0.74;grain=soft;pattern border{paint=leather;width=1px;edges=top;}}
+chart thigh box{fill=wool_deep;roughness=0.86;grain=cloth;pattern gradient{to=leather_dark;axis=y;space=local;soft=0.4;}pattern ao{strength=0.35;radius=0.6u;}}
+chart shin box{fill=leather;roughness=0.8;grain=clustered;pattern ao{strength=0.3;radius=0.5u;}}
+chart boot_cuff box{fill=leather;roughness=0.72;grain=clustered;pattern border{paint=brass;width=1px;edges=top;}}
+chart boot box{fill=leather_dark;roughness=0.76;grain=clustered;pattern border{paint=leather;width=1px;edges=top;}pattern ao{strength=0.3;radius=0.5u;}}
+chart sole box{fill=steel;roughness=0.42;metallic=0.6;grain=brushed;pattern border{paint=leather_dark;width=1px;edges=top;}}
+tone painterly;
+}
+}
+export surface dwarf_helm_skin: kit.DwarfHelmSurface{
+material=double;
+texture atlas{
+density=2;atlas=(128px,128px);background=void;background_alpha=0;
+palette{
+void=#000000;
+steel=(#5a636e,#8a94a0,#bcc4ce);
+soot=(#2a2c30,#44474d,#666a72);
+horn=(#8a7a5e,#c2ae86,#ece0c0);
+leather=(#3e2618,#643e26,#8c5c3a);
+glass=(#1e5a5a,#3a9a92,#a8e8dc);
+brass=(metal.MetalParams.gold_shadow,metal.MetalParams.gold_base,metal.MetalParams.gold_light);
+}
+stamp rune{pixels="b.b/.b./b.b";b=brass;}
+chart dome box{fill=steel;roughness=0.34;metallic=0.82;grain=brushed;pattern gradient{from=soot;to=steel;axis=y;space=local;soft=0.5;}pattern ao{strength=0.3;radius=0.6u;}face north{stamp rune{at=(8px,2px);}}}
+chart rim box{fill=brass;roughness=0.3;metallic=0.86;grain=brushed;pattern border{paint=leather;width=1px;edges=bottom;}}
+chart crest box{fill=brass;roughness=0.3;metallic=0.86;grain=brushed;pattern border{paint=soot;width=1px;edges=bottom;}}
+chart horn box{fill=horn;roughness=0.6;grain=soft;pattern gradient{from=leather;to=horn;axis=x;space=local;soft=0.5;}pattern ao{strength=0.3;radius=0.4u;}}
+chart horn_mid box{fill=horn;roughness=0.6;grain=soft;pattern stripe{paint=leather;axis=x;period=3px;width=1px;}}
+chart horn_tip box{fill=horn;roughness=0.55;grain=soft;pattern border{paint=leather;width=1px;edges=bottom;}}
+chart nasal box{fill=steel;roughness=0.34;metallic=0.82;grain=brushed;pattern border{paint=brass;width=1px;edges=all;}}
+chart goggle box{fill=brass;roughness=0.32;metallic=0.84;grain=brushed;pattern border{paint=leather;width=1px;edges=all;}}
+chart lens box{fill=glass;roughness=0.1;grain=soft;pattern gradient{to=brass;axis=y;space=local;soft=0.3;}}
+chart rivet box{fill=brass;roughness=0.3;metallic=0.86;grain=none;pattern border{paint=soot;width=1px;edges=bottom;}}
+tone painterly;
+}
+}
+export surface bomb_gear_skin: kit.BombGearSurface{
+material=double;
+texture atlas{
+density=2;atlas=(128px,128px);background=void;background_alpha=0;
+palette{
+void=#000000;
+copper=(#6a2e14,#a24e22,#d07a3e);
+copper_dark=(#4a1e0c,#6a2e14,#a24e22);
+leather=(#3e2618,#643e26,#8c5c3a);
+leather_dark=(#28180f,#3e2618,#5c3a24);
+soot=(#2a2c30,#44474d,#666a72);
+hemp=(#6a5a3a,#94815a,#bfac80);
+oak=(#4a3220,#74503a,#9e7454);
+ember=(#7a2a12,#b8481c,#e87a34);
+steel=(#5a636e,#8a94a0,#bcc4ce);
+brass=(metal.MetalParams.gold_shadow,metal.MetalParams.gold_base,metal.MetalParams.gold_light);
+}
+stamp braid_weave{pixels="d./.d";d=copper_dark;}
+stamp skull_mark{pixels=".ee./e..e/.ee.";e=ember;}
+stamp scorch{pixels="s.s./.s.s/s.s.";s=soot;}
+chart beard box{fill=copper;roughness=0.9;grain=soft;pattern gradient{from=copper;to=copper_dark;axis=y;space=local;soft=0.5;}pattern stripe{paint=copper_dark;axis=x;period=3px;width=1px;}}
+chart beard_upper box{fill=copper;roughness=0.9;grain=soft;pattern border{paint=copper_dark;width=1px;edges=bottom;}}
+chart moustache box{fill=copper;roughness=0.9;grain=soft;pattern gradient{to=copper_dark;axis=x;space=local;soft=0.5;}}
+chart braid box{fill=copper;roughness=0.9;grain=soft;face north{stamp braid_weave{at=(1px,2px);}stamp braid_weave{at=(1px,6px);}}}
+chart braid_ring box{fill=brass;roughness=0.3;metallic=0.86;grain=brushed;pattern border{paint=copper_dark;width=1px;edges=bottom;}}
+chart apron box{fill=leather;roughness=0.78;grain=clustered;pattern border{paint=leather_dark;width=1px;edges=all;}face north{stamp scorch{at=(5px,3px);}}}
+chart satchel box{fill=leather;roughness=0.76;grain=clustered;pattern border{paint=leather_dark;width=1px;edges=all;}pattern ao{strength=0.35;radius=0.5u;}face west{stamp skull_mark{at=(2px,3px);protect=true;}}}
+chart satchel_flap box{fill=leather_dark;roughness=0.76;grain=clustered;pattern border{paint=brass;width=1px;edges=bottom;}}
+chart bomb box{fill=soot;roughness=0.6;grain=soft;pattern gradient{to=steel;axis=y;space=local;soft=0.6;}pattern border{paint=ember;width=1px;edges=top;}}
+chart fuse box{fill=hemp;roughness=0.88;grain=clustered;pattern border{paint=ember;width=1px;edges=top;}}
+chart keg box{fill=oak;roughness=0.76;grain=wood;pattern stripe{paint=leather_dark;axis=x;period=4px;width=1px;}pattern ao{strength=0.35;radius=0.6u;}}
+chart keg_hoop box{fill=steel;roughness=0.42;metallic=0.72;grain=brushed;pattern border{paint=soot;width=1px;edges=bottom;}}
+chart keg_strap box{fill=leather_dark;roughness=0.76;grain=clustered;pattern border{paint=leather;width=1px;edges=all;}}
+chart hair_back box{fill=copper;roughness=0.9;grain=soft;pattern stripe{paint=copper_dark;axis=x;period=3px;width=1px;}pattern ao{strength=0.3;radius=0.4u;}}
+chart hair_side box{fill=copper;roughness=0.9;grain=soft;pattern stripe{paint=copper_dark;axis=z;period=3px;width=1px;}pattern ao{strength=0.3;radius=0.4u;}}
+chart sideburn box{fill=copper;roughness=0.9;grain=soft;pattern gradient{from=copper;to=copper_dark;axis=y;space=local;soft=0.5;}}
+chart knee_pad box{fill=steel;roughness=0.4;metallic=0.74;grain=brushed;pattern border{paint=leather;width=1px;edges=all;}}
+tone painterly;
+}
+}
+export surface hand_mortar_skin: kit.HandMortarSurface{
+material=double;
+texture atlas{
+density=2;atlas=(128px,128px);background=void;background_alpha=0;
+palette{
+void=#000000;
+bronze=(metal.MetalParams.gold_shadow,metal.MetalParams.gold_base,metal.MetalParams.gold_light);
+soot=(#2a2c30,#44474d,#666a72);
+steel=(#5a636e,#8a94a0,#bcc4ce);
+oak=(#4a3220,#74503a,#9e7454);
+leather=(#3e2618,#643e26,#8c5c3a);
+ember=(#7a2a12,#b8481c,#e87a34);
+void_bore=(#0c0c0e,#141416,#1e1f22);
+}
+stamp wrap{pixels="l./.l";l=leather;}
+chart handle box{fill=oak;roughness=0.74;grain=wood;pattern border{paint=leather;width=1px;edges=bottom;}face north{stamp wrap{at=(1px,2px);}}}
+chart breech box{fill=steel;roughness=0.46;metallic=0.55;grain=brushed;pattern border{paint=bronze;width=1px;edges=all;}pattern ao{strength=0.2;radius=0.4u;}}
+chart barrel box{fill=bronze;roughness=0.5;metallic=0.3;grain=brushed;pattern stripe{paint=soot;axis=z;period=6px;width=1px;}pattern ao{strength=0.25;radius=0.4u;}}
+chart muzzle box{fill=bronze;roughness=0.5;metallic=0.32;grain=brushed;pattern border{paint=soot;width=1px;edges=all;}}
+chart band box{fill=steel;roughness=0.4;metallic=0.76;grain=brushed;pattern border{paint=soot;width=1px;edges=top;}}
+chart touch_hole box{fill=ember;roughness=0.5;grain=soft;pattern border{paint=soot;width=1px;edges=bottom;}}
+chart lever box{fill=steel;roughness=0.42;metallic=0.74;grain=brushed;pattern border{paint=soot;width=1px;edges=bottom;}}
+chart sight box{fill=steel;roughness=0.42;metallic=0.74;grain=brushed;pattern border{paint=bronze;width=1px;edges=top;}}
+chart bore box{fill=void_bore;roughness=0.95;grain=soft;pattern border{paint=soot;width=1px;edges=all;}}
+tone painterly;
+}
+}
+}

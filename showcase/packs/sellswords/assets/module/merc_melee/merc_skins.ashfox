@@ -1,0 +1,82 @@
+ashfox 1
+// Mercenary gear skins: concrete landsknecht palettes for the merc_gear components (sallet,
+// plume, brigandine trim, steel pauldrons, ash-hafted halberd). Kept apart from the component
+// module so rigs, surfaces and motion stay in single-concern files.
+module merc_skins {
+  import "std/model/armor/helm" as helm;
+  import "std/model/anatomy/limb" as limb;
+  import "std/core/material/metal" as metal;
+  import "./merc_gear.ashfox" as gear;
+
+  export surface landsknecht_sallet_skin: helm.HelmSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #1c1d20; steel = (#6e7884, metal.MetalParams.iron_base, metal.MetalParams.iron_light); steel_dark = (#555e69, #7d8794, #aab4c0); brass = (#8a6a2c, #c09a4a, #e8cc84); hide = (#3a2416, #5e3b24, #865a3a); }
+      stamp brass_pins { pixels = "p...p...p"; p = brass; }
+      chart dome box { fill = steel; roughness = 0.28; metallic = 0.86; grain = brushed; pattern gradient { to = steel_dark; axis = y; space = local; soft = 0.45; } pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart crest box { fill = steel_dark; roughness = 0.30; metallic = 0.84; grain = brushed; pattern ao { strength = 0.24; radius = 0.4u; } }
+      chart visor box { fill = steel; roughness = 0.30; metallic = 0.84; grain = brushed; pattern border { paint = brass; width = 1px; edges = bottom; } pattern ao { strength = 0.24; radius = 0.4u; } face north { stamp brass_pins { at = (6px, 1px); protect = true; } } }
+      chart cheek box { fill = steel_dark; roughness = 0.34; metallic = 0.80; grain = brushed; pattern border { paint = hide; width = 1px; edges = bottom; } pattern ao { strength = 0.24; radius = 0.4u; } }
+      chart rim box { fill = steel; roughness = 0.30; metallic = 0.84; grain = brushed; pattern border { paint = brass; width = 1px; edges = bottom; } pattern ao { strength = 0.24; radius = 0.4u; } }
+      chart neck box { fill = steel_dark; roughness = 0.32; metallic = 0.82; grain = brushed; pattern stripe { paint = steel; axis = z; period = 3px; width = 1px; } pattern ao { strength = 0.24; radius = 0.4u; } }
+      tone painterly;
+    }
+  }
+
+  export surface landsknecht_plume_skin: gear.PlumeSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #1c1d20; red = (#7a1a1a, #b22a26, #e0544a); gold = (#9a7a1a, #d4aa30, #f2d35e); cream = (#c8a84a, #f0d878, #fff2b0); brass = (#8a6a2c, #c09a4a, #e8cc84); }
+      chart plume box { fill = red; roughness = 0.92; grain = cloth; pattern stripe { paint = gold; axis = x; period = 4px; width = 1px; } pattern ao { strength = 0.3; radius = 0.4u; } }
+      chart plume_tip box { fill = gold; roughness = 0.92; grain = cloth; pattern gradient { to = cream; axis = y; space = local; soft = 0.5; } }
+      chart plume_root box { fill = brass; roughness = 0.32; metallic = 0.84; grain = brushed; }
+      tone painterly;
+    }
+  }
+
+  export surface brigandine_trim_skin: gear.BrigandineTrimSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #1c1d20; steel = (#6e7884, metal.MetalParams.iron_base, metal.MetalParams.iron_light); mustard = (#7a5a18, #b08a2a, #d8b452); brig = (#4a1520, #7a2433, #a8435a); brass = (#8a6a2c, #c09a4a, #e8cc84); hide = (#3a2416, #5e3b24, #865a3a); }
+      stamp sash_fringe { pixels = "b.b/.b."; b = brass; }
+      chart gorget box { fill = steel; roughness = 0.28; metallic = 0.86; grain = brushed; pattern border { paint = brass; width = 1px; edges = top; } pattern ao { strength = 0.24; radius = 0.4u; } }
+      chart sash box { fill = mustard; roughness = 0.90; grain = cloth; pattern stripe { paint = brig; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.24; radius = 0.4u; } face north { stamp sash_fringe { at = (0px, 0px); protect = true; } } }
+      chart fauld box { fill = steel; roughness = 0.30; metallic = 0.84; grain = brushed; pattern stripe { paint = brass; axis = y; period = 2px; width = 1px; } pattern ao { strength = 0.24; radius = 0.4u; } }
+      chart scabbard box { fill = hide; roughness = 0.70; grain = clustered; pattern border { paint = brass; width = 1px; edges = bottom; } pattern gradient { to = brig; axis = y; space = local; soft = 0.5; } }
+      chart hilt box { fill = hide; roughness = 0.78; grain = clustered; pattern stripe { paint = brass; axis = y; period = 2px; width = 1px; } }
+      chart quillon box { fill = steel; roughness = 0.28; metallic = 0.86; grain = brushed; pattern border { paint = brass; width = 1px; edges = all; } }
+      tone painterly;
+    }
+  }
+
+  export surface steel_pauldron_skin: limb.PauldronSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #1c1d20; steel = (#6e7884, metal.MetalParams.iron_base, metal.MetalParams.iron_light); steel_dark = (#555e69, #7d8794, #aab4c0); brass = (#8a6a2c, #c09a4a, #e8cc84); brig = (#4a1520, #7a2433, #a8435a); }
+      chart plate box { fill = steel; roughness = 0.28; metallic = 0.86; grain = brushed; pattern stripe { paint = steel_dark; axis = y; period = 3px; width = 1px; } pattern border { paint = brig; width = 1px; edges = bottom; } pattern ao { strength = 0.32; radius = 0.6u; } }
+      chart trim box { fill = steel; roughness = 0.26; metallic = 0.88; grain = brushed; pattern gradient { to = steel_dark; axis = x; space = local; soft = 0.5; } pattern border { paint = steel_dark; width = 1px; edges = all; } pattern ao { strength = 0.24; radius = 0.4u; } }
+      tone painterly;
+    }
+  }
+
+  export surface ash_halberd_skin: gear.PolearmSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #1d1f24; ash = (#6b4a2a, #94693e, #bf925e); steel = (#6e7884, #a5b0bc, #dde5ee); steel_dark = (#555e69, #7d8794, #aab4c0); hide = (#24150c, #3d2616, #5a3a22); brig = (#4a1520, #7a2433, #a8435a); gold = (#9a7a1a, #d4aa30, #f2d35e); }
+      chart haft box { fill = ash; roughness = 0.70; grain = wood; pattern stripe { paint = ash; axis = z; period = 5px; width = 1px; } }
+      chart ferrule box { fill = steel_dark; roughness = 0.34; metallic = 0.82; grain = brushed; }
+      chart wrap box { fill = hide; roughness = 0.80; grain = clustered; pattern stripe { paint = brig; axis = z; period = 2px; width = 1px; } }
+      chart langet box { fill = steel_dark; roughness = 0.32; metallic = 0.82; grain = brushed; pattern border { paint = steel; width = 1px; edges = all; } }
+      chart axe box { fill = steel; roughness = 0.24; metallic = 0.90; grain = brushed; pattern gradient { to = steel_dark; axis = y; space = local; soft = 0.4; } pattern border { paint = steel; width = 1px; edges = bottom; } }
+      chart fluke box { fill = steel_dark; roughness = 0.28; metallic = 0.86; grain = brushed; }
+      chart spike box { fill = steel; roughness = 0.22; metallic = 0.90; grain = brushed; }
+      chart tassel box { fill = brig; roughness = 0.92; grain = cloth; pattern stripe { paint = gold; axis = y; period = 2px; width = 1px; } }
+      tone painterly;
+    }
+  }
+}

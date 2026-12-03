@@ -1,0 +1,34 @@
+ashfox 1
+// Siege-engine gameplay hooks (showcase module): genre-neutral contracts for crewed war machines
+// (battering rams, siege towers, catapults, ballistae) that NPC crews attach to and that only damage
+// fortifications. Engines read these from .hooks.json; nothing here is tied to one asset or game.
+module siege_hooks {
+  // A slot an NPC crew member snaps to. `station` names the job the crew clip plays (push the cart,
+  // haul the swing ropes, brace, load, aim). `crew_tag` filters which units may fill it; `required`
+  // slots must all be filled before the engine can move or fire. `drive_clip` is the machine clip
+  // the crew member's presence enables ("" = none).
+  export schema CrewStation : anchor {
+    field station : enum(push, swing, brace, load, aim, steer) = push;
+    field crew_tag : string = "";
+    field slot_index : int(0..15) = 0;
+    field required : bool = true;
+    field drive_clip : string = "";
+    field crew_clip : string = "";
+  }
+
+  // A timed siege impact that only applies to fortification targets. `target_class` restricts it,
+  // `structure_damage` is applied per hit and `breach_hits` documents the design intent (hits to
+  // breach a reference fortification of `reference_hp`). `unit_damage` is the incidental damage to
+  // creatures standing in the swept arc (0 = harmless to units).
+  export schema SiegeStrike : cue {
+    field target_class : enum(gate, wall, structure, any_fortification) = gate;
+    field arc_deg : deg(5..180) = 30deg;
+    field reach : unit = 16u;
+    field structure_damage : float(0..10000) = 300;
+    field reference_hp : float(1..20000) = 1000;
+    field breach_hits : int(1..20) = 4;
+    field unit_damage : float(0..1000) = 0;
+    field knockback : float(0..10) = 0;
+    field trigger_time : second = 0.15s;
+  }
+}

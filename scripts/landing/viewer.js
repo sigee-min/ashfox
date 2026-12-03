@@ -5,6 +5,8 @@ import { createStudioControls, createMotionController } from './viewer/controls.
 import { createLodController } from './viewer/lod.js';
 import { loadGlbFromCache } from './viewer/cache.js';
 import { isWorldManifestUrl, loadWorldFromManifestUrl } from './viewer/worldLoader.js';
+import { createGameSession } from '../../demo/platform/session.js';
+import * as gameRegistry from '../../demo/games/index.js';
 
 const siteCopy = (() => {
   try {
@@ -13,6 +15,12 @@ const siteCopy = (() => {
     return {};
   }
 })();
+
+/**
+ * Registry lookup by game id only. Several games may share one world, so there is no
+ * world fallback: an unknown id resolves to null (the caller reports 'unknown-game').
+ */
+const findGameDef = (record) => gameRegistry.getGameDef?.(record?.id) ?? null;
 
 const bindLegacyDomControls = (scope, motion, ctrl, clips, reducedQuery, onUpdate) => {
   if (!scope) return;
@@ -75,6 +83,27 @@ const createStudioController = (host, initialOptions = {}) => {
   let loadSeq = 0;
   let abortCtrl = null;
   let lastTimelineEmit = 0;
+  let currentWorld = null;
+  let activeGame = null;
+  let gameLoading = null;
+  let gameError = null;
+  let gameAbort = null;
+  // Studio camera mode to restore once a game stops driving the view; null while the
+  // studio camera is in charge.
+  let gamePrevCameraMode = null;
+
+  const activeCamera = () => activeGame?.camera || studioControls.camera;
+  const draw = (cam) => {
+    if (!stage.render(cam)) renderer.render(scene, cam);
+  };
+  const gameState = () => {
+    if (activeGame) {
+      const s = activeGame.getState();
+      return { ...s, loading: false, error: null };
+    }
+    if (!gameLoading && !gameError) return null;
+    return { id: gameLoading, loading: Boolean(gameLoading), error: gameError, state: null };
+  };
 
   const getState = () => ({
     src: currentSrc,
@@ -84,6 +113,7 @@ const createStudioController = (host, initialOptions = {}) => {
     error: errorMsg,
     contextLost,
     fullscreen: document.fullscreenElement === host,
+    game: gameState(),
     ...motion.getState(),
     ...stage.getState(),
     ...studioControls.getState(),
@@ -99,7 +129,117 @@ const createStudioController = (host, initialOptions = {}) => {
     }
   };
 
+  /** Marks the stage host so the studio hides its HUD and suspends its shortcuts. */
+  const setGameFlag = (on) => {
+    if (on) host.dataset.gameActive = 'true';
+    else delete host.dataset.gameActive;
+  };
+
+  /**
+   * The game owns the view and the keyboard: park the studio controls (orbit, disabled)
+   * so neither the spectator nor orbit controls listen for keys, wheel or pointer lock.
+   */
+  const yieldStudioCamera = () => {
+    if (gamePrevCameraMode === null) gamePrevCameraMode = studioControls.getState().cameraMode;
+    studioControls.setMode('orbit');
+    studioControls.controls.enabled = false;
+    setGameFlag(true);
+  };
+
+  /** Hands the view back to the studio camera, continuing from the game's last frame. */
+  const reclaimStudioCamera = (fromCamera) => {
+    setGameFlag(false);
+    if (gamePrevCameraMode === null) return;
+    const mode = gamePrevCameraMode;
+    const cam = studioControls.camera;
+    if (fromCamera) {
+      cam.position.copy(fromCamera.position);
+      cam.quaternion.copy(fromCamera.quaternion);
+    }
+    gamePrevCameraMode = null;
+    studioControls.controls.enabled = true;
+    // Re-attaching re-derives orbit target / spectator yaw from the copied pose.
+    studioControls.setMode('fly');
+    if (mode === 'orbit') studioControls.setMode('orbit');
+  };
+
+  const stopGame = () => {
+    gameAbort?.abort();
+    gameAbort = null;
+    gameLoading = null;
+    gameError = null;
+    if (!activeGame) {
+      reclaimStudioCamera(null);
+      return;
+    }
+    const session = activeGame;
+    activeGame = null;
+    reclaimStudioCamera(session.camera);
+    session.dispose();
+    stage.resetAtmosphere?.();
+  };
+
+  const langOf = () => ((document.documentElement.lang || 'en').startsWith('ko') ? 'ko' : 'en');
+
+  /** Starts a playable game (catalog `world.games[]` record) on the loaded world. */
+  const startGame = async (record) => {
+    stopGame();
+    const def = findGameDef(record);
+    if (!def || !currentWorld || !currentModel) {
+      // Error codes; the studio maps them to localized copy.
+      gameError = def ? 'world-not-loaded' : 'unknown-game';
+      emitState();
+      return null;
+    }
+    const ctrl = new AbortController();
+    gameAbort = ctrl;
+    gameLoading = def.id;
+    emitState();
+    try {
+      const session = await createGameSession({
+        def,
+        record,
+        world: { root: currentModel, ...currentWorld },
+        scene,
+        renderer,
+        host,
+        atmosphere: stage.atmosphere,
+        signal: ctrl.signal,
+        lang: langOf(),
+        reducedMotion: reducedQuery.matches,
+        loadGlb: loadGlbFromCache,
+        onQuit: () => {
+          stopGame();
+          emitState();
+        },
+        onChange: emitState,
+      });
+      if (ctrl.signal.aborted || disposed) {
+        session.dispose();
+        return null;
+      }
+      gameAbort = null;
+      gameLoading = null;
+      activeGame = session;
+      yieldStudioCamera();
+      const dims = studioControls.resize();
+      session.resize(dims.w, dims.h);
+      emitState();
+      return gameState();
+    } catch (err) {
+      if (err?.name === 'AbortError' || ctrl.signal.aborted) return null;
+      console.warn('[game] failed to start', err);
+      gameAbort = null;
+      gameLoading = null;
+      gameError = 'start-failed';
+      emitState();
+      return null;
+    }
+  };
+
   const clearCurrentModel = () => {
+    stopGame();
+    currentWorld = null;
     motion.dispose();
     lod.reset();
     if (!currentModel) return;
@@ -137,11 +277,15 @@ const createStudioController = (host, initialOptions = {}) => {
         ? await loadWorldFromManifestUrl(src, {
             onProgress,
             signal: abortCtrl.signal,
+            structures: opts.structures,
           })
         : await loadGlbFromCache(src, { onProgress, signal: abortCtrl.signal });
       if (disposed || seq !== loadSeq) return null;
       clearCurrentModel();
       currentModel = gltf.scene;
+      currentWorld = gltf.manifest
+        ? { manifest: gltf.manifest, heightBins: gltf.heightBins }
+        : null;
       scene.add(currentModel);
 
       const bounds = stage.attachModel(currentModel, domain);
@@ -156,6 +300,7 @@ const createStudioController = (host, initialOptions = {}) => {
 
       const dims = studioControls.resize();
       renderer.setSize(dims.w, dims.h);
+      stage.resize(dims.w, dims.h);
       if (opts.controlsRoot !== null) {
         bindLegacyDomControls(
           opts.controlsRoot || document,
@@ -173,7 +318,7 @@ const createStudioController = (host, initialOptions = {}) => {
       loading = false;
       ready = true;
       emitState();
-      renderer.render(scene, studioControls.camera);
+      draw(activeCamera());
       return getState();
     } catch (err) {
       if (err?.name === 'AbortError' || disposed || seq !== loadSeq) return null;
@@ -190,6 +335,8 @@ const createStudioController = (host, initialOptions = {}) => {
   const resizeObs = new ResizeObserver(() => {
     const next = studioControls.resize();
     renderer.setSize(next.w, next.h);
+    stage.resize(next.w, next.h);
+    activeGame?.resize(next.w, next.h);
   });
   resizeObs.observe(host);
   const visObs = new IntersectionObserver((entries) => {
@@ -215,19 +362,24 @@ const createStudioController = (host, initialOptions = {}) => {
   listen(renderer.domElement, 'webglcontextrestored', () => {
     contextLost = false;
     ibl.rebake();
+    stage.rebakeAtmosphere();
     emitState();
   });
 
   renderer.setAnimationLoop(() => {
     if (disposed || contextLost || !visible || document.hidden) return;
-    const delta = Math.min(clock.getDelta(), 0.05);
+    const frameDelta = Math.min(clock.getDelta(), 0.1);
+    const delta = Math.min(frameDelta, 0.05);
     motion.update(delta);
-    studioControls.update(delta);
-    if (lod.update(studioControls.camera.position)) emitState();
-    renderer.render(scene, studioControls.camera);
+    if (!activeGame) studioControls.update(delta);
+    const gameTicked = activeGame ? activeGame.update(frameDelta) : false;
+    const cam = activeCamera();
+    stage.update(cam, delta);
+    if (lod.update(cam.position)) emitState();
+    draw(cam);
 
     const mState = motion.getState();
-    if (mState.playing && mState.duration > 0) {
+    if ((mState.playing && mState.duration > 0) || gameTicked) {
       const now = performance.now();
       if (now - lastTimelineEmit >= 80) {
         lastTimelineEmit = now;
@@ -241,7 +393,7 @@ const createStudioController = (host, initialOptions = {}) => {
     (...args) => {
       fn(...args);
       if (!disposed && !contextLost && ready) {
-        renderer.render(scene, studioControls.camera);
+        draw(activeCamera());
       }
       emitState();
     };
@@ -264,6 +416,8 @@ const createStudioController = (host, initialOptions = {}) => {
     setSpeed: emitAfter(motion.setSpeed),
     seek: emitAfter(motion.seek),
     replay: emitAfter(motion.replay),
+    startGame,
+    stopGame: emitAfter(stopGame),
     toggleFullscreen: async () => {
       if (document.fullscreenElement === host) await document.exitFullscreen?.();
       else if (host.requestFullscreen) await host.requestFullscreen();

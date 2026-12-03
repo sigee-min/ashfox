@@ -1,0 +1,85 @@
+ashfox 1
+// Siege ram surfaces: stitched rawhide roof, oak frame, rust-black iron fittings, brass horns, ember eyes.
+module ram_skins {
+ import "std/core/material/wood" as wood;
+ import "std/core/material/metal" as metal;
+
+ export surface contract RamSurface {
+  chart tire box { coverage = opaque; } chart disc box { coverage = opaque; } chart hub box { coverage = opaque; } chart plank box { coverage = opaque; } chart beam box { coverage = opaque; } chart axle box { coverage = opaque; }
+  chart cross box { coverage = opaque; } chart pole box { coverage = opaque; } chart post box { coverage = opaque; } chart brace box { coverage = opaque; } chart top_beam box { coverage = opaque; } chart top_cross box { coverage = opaque; }
+  chart roof box { coverage = opaque; } chart ridge box { coverage = opaque; } chart skirt box { coverage = opaque; } chart log box { coverage = opaque; } chart band box { coverage = opaque; } chart shackle box { coverage = opaque; }
+  chart cap box { coverage = opaque; } chart rope box { coverage = opaque; } chart grip box { coverage = opaque; } chart head box { coverage = opaque; } chart snout box { coverage = opaque; } chart brow box { coverage = opaque; }
+  chart horn_root box { coverage = opaque; } chart horn_arc box { coverage = opaque; } chart horn_drop box { coverage = opaque; } chart horn_tip box { coverage = opaque; } chart boss box { coverage = opaque; } chart stud box { coverage = opaque; }
+  chart link_a box { coverage = opaque; } chart link_b box { coverage = opaque; }
+  material = opaque;
+ }
+
+ export surface oak_iron_hide: RamSurface {
+  material = opaque;
+  texture atlas {
+   density = 2;
+   background = void; background_alpha = 255;
+   palette {
+    void = #22160e;
+    oak = (wood.WoodParams.oak_shadow, wood.WoodParams.oak_base, wood.WoodParams.oak_light);
+    spruce = (wood.WoodParams.spruce_shadow, wood.WoodParams.spruce_base, wood.WoodParams.spruce_light);
+    iron = (metal.MetalParams.iron_shadow, metal.MetalParams.iron_base, metal.MetalParams.iron_light);
+    brass = (metal.MetalParams.gold_shadow, metal.MetalParams.gold_base, metal.MetalParams.gold_light);
+    hide = (#4f3d2b, #6e5841, #8f7759);
+    hide_dark = (#2c2018, #45352a, #5f4b3b);
+    stitch = (#b8a581, #d9c7a3, #efe2c4);
+    hemp = (#6b5a3a, #9c8558, #c4ab78);
+    rust = (#5a2a14, #8a4220, #b4652f);
+    soot = #1c1410;
+   }
+   stamp rivet { pixels = "ii/ii"; i = brass; }
+   stamp lacing { pixels = "x.x.x.x.x.x/.x.x.x.x.x."; x = stitch; }
+
+   chart tire box { fill = iron; roughness = 0.4; metallic = 0.8; grain = brushed; pattern blotch { paint = rust; scale = (2px, 2px, 2px); density = 0.16; phase = 1; } pattern stripe { paint = brass; axis = x; period = 6px; width = 1px; } pattern ao { strength = 0.3; radius = 0.5u; } }
+   chart disc box { fill = oak; roughness = 0.74; grain = wood; pattern stripe { paint = spruce; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.35; radius = 0.6u; } }
+   chart hub box { fill = iron; roughness = 0.36; metallic = 0.84; grain = brushed; pattern border { paint = brass; width = 1px; edges = all; } pattern ao { strength = 0.3; radius = 0.5u; } }
+   chart plank box { fill = spruce; roughness = 0.76; grain = wood; pattern border { paint = oak; width = 1px; edges = all; } pattern ao { strength = 0.3; radius = 0.5u; } }
+   chart beam box { fill = oak; roughness = 0.74; grain = wood; pattern stripe { paint = spruce; axis = z; period = 7px; width = 1px; } pattern ao { strength = 0.4; radius = 0.7u; } face west { stamp rivet { at = (10px, 2px); protect = true; } } }
+   chart axle box { fill = iron; roughness = 0.4; metallic = 0.8; grain = brushed; pattern border { paint = brass; width = 1px; edges = all; } pattern ao { strength = 0.3; radius = 0.5u; } }
+   chart cross box { fill = oak; roughness = 0.74; grain = wood; pattern stripe { paint = spruce; axis = x; period = 7px; width = 1px; } pattern ao { strength = 0.4; radius = 0.7u; } }
+   chart pole box { fill = spruce; roughness = 0.7; grain = wood; pattern stripe { paint = hemp; axis = z; period = 4px; width = 1px; } pattern ao { strength = 0.3; radius = 0.5u; } }
+   chart post box { fill = oak; roughness = 0.74; grain = wood; pattern border { paint = hide_dark; width = 1px; edges = top; } pattern gradient { to = spruce; axis = y; space = model; soft = 0.3; } pattern stripe { paint = spruce; axis = y; period = 9px; width = 1px; } pattern ao { strength = 0.45; radius = 0.8u; } }
+   chart brace box { fill = spruce; roughness = 0.76; grain = wood; pattern border { paint = oak; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.6u; } }
+   chart top_beam box { fill = oak; roughness = 0.74; grain = wood; pattern stripe { paint = spruce; axis = z; period = 7px; width = 1px; } pattern ao { strength = 0.45; radius = 0.7u; } }
+   chart top_cross box { fill = oak; roughness = 0.74; grain = wood; pattern border { paint = iron; width = 1px; edges = all; } pattern ao { strength = 0.4; radius = 0.7u; } }
+   chart ridge box { fill = spruce; roughness = 0.74; grain = wood; pattern stripe { paint = hemp; axis = z; period = 8px; width = 2px; } pattern ao { strength = 0.3; radius = 0.5u; } }
+   chart skirt box { fill = hide; roughness = 0.88; grain = clustered; pattern border { paint = hide_dark; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.6u; } face west { stamp lacing { at = (30px, 1px); protect = true; } } face east { stamp lacing { at = (30px, 1px); protect = true; } } }
+   chart log box { fill = oak; roughness = 0.72; grain = wood; pattern blotch { paint = hide_dark; scale = (3px, 2px, 4px); density = 0.12; phase = 6; } pattern stripe { paint = spruce; axis = z; period = 6px; width = 1px; } pattern ao { strength = 0.4; radius = 0.7u; } }
+   chart band box { fill = iron; roughness = 0.36; metallic = 0.84; grain = brushed; pattern border { paint = brass; width = 1px; edges = all; } pattern ao { strength = 0.3; radius = 0.5u; } }
+   chart shackle box { fill = iron; roughness = 0.4; metallic = 0.8; grain = brushed; pattern border { paint = brass; width = 1px; edges = top; } pattern ao { strength = 0.3; radius = 0.5u; } }
+   chart cap box { fill = iron; roughness = 0.38; metallic = 0.82; grain = brushed; pattern border { paint = brass; width = 1px; edges = all; } pattern ao { strength = 0.3; radius = 0.5u; } }
+   chart rope box { fill = hemp; roughness = 0.9; grain = cloth; pattern stripe { paint = hide_dark; axis = y; period = 3px; width = 1px; } pattern ao { strength = 0.3; radius = 0.5u; } }
+   chart grip box { fill = hemp; roughness = 0.88; grain = cloth; pattern stripe { paint = spruce; axis = z; period = 3px; width = 1px; } pattern ao { strength = 0.3; radius = 0.5u; } }
+   chart roof box { fill = hide; roughness = 0.9; grain = clustered; pattern blotch { paint = hide_dark; scale = (6px, 4px, 6px); density = 0.22; phase = 3; } pattern stripe { paint = stitch; axis = z; period = 12px; width = 2px; } pattern gradient { to = hide_dark; axis = y; space = model; soft = 0.35; } pattern ao { strength = 0.35; radius = 0.8u; } }
+   chart link_a box { fill = iron; roughness = 0.46; metallic = 0.5; grain = brushed; pattern blotch { paint = rust; scale = (1px, 1px, 1px); density = 0.25; phase = 2; } pattern border { paint = rust; width = 1px; edges = all; } pattern ao { strength = 0.3; radius = 0.5u; } }
+   chart link_b box { fill = iron; roughness = 0.46; metallic = 0.5; grain = brushed; pattern blotch { paint = rust; scale = (1px, 1px, 1px); density = 0.25; phase = 4; } pattern border { paint = rust; width = 1px; edges = all; } pattern ao { strength = 0.3; radius = 0.5u; } }
+   chart head box { fill = iron; roughness = 0.34; metallic = 0.84; grain = brushed; pattern gradient { to = rust; axis = z; space = model; soft = 0.5; } pattern border { paint = brass; width = 1px; edges = all; } pattern ao { strength = 0.3; radius = 0.6u; } }
+   chart snout box { fill = iron; roughness = 0.3; metallic = 0.86; grain = brushed; pattern border { paint = brass; width = 1px; edges = all; } pattern blotch { paint = rust; scale = (2px, 2px, 2px); density = 0.2; phase = 5; } pattern ao { strength = 0.3; radius = 0.5u; } }
+   chart brow box { fill = iron; roughness = 0.36; metallic = 0.82; grain = brushed; pattern stripe { paint = brass; axis = x; period = 4px; width = 1px; } pattern border { paint = hide_dark; width = 1px; edges = bottom; } pattern ao { strength = 0.3; radius = 0.5u; } }
+   chart horn_root box { fill = brass; roughness = 0.32; metallic = 0.84; grain = brushed; pattern stripe { paint = rust; axis = z; period = 3px; width = 1px; } }
+   chart horn_arc box { fill = brass; roughness = 0.32; metallic = 0.84; grain = brushed; pattern stripe { paint = rust; axis = z; period = 3px; width = 1px; } }
+   chart horn_drop box { fill = brass; roughness = 0.32; metallic = 0.84; grain = brushed; pattern stripe { paint = rust; axis = y; period = 3px; width = 1px; } }
+   chart horn_tip box { fill = brass; roughness = 0.28; metallic = 0.88; grain = none; pattern gradient { to = iron; axis = z; space = model; soft = 0.4; } }
+   chart boss box { fill = iron; roughness = 0.34; metallic = 0.86; grain = brushed; pattern border { paint = brass; width = 1px; edges = all; } pattern ao { strength = 0.3; radius = 0.5u; } }
+   chart stud box { fill = brass; roughness = 0.3; metallic = 0.86; grain = none; pattern border { paint = iron; width = 1px; edges = bottom; } pattern ao { strength = 0.3; radius = 0.5u; } }
+   grain soft { seed = 7177; }
+   tone painterly;
+  }
+ }
+
+ // Ember eye slits glowing under the ram head's brow.
+ export surface contract EmberSurface { chart eye box { coverage = opaque; } material = opaque; }
+ export surface ember_glow: EmberSurface {
+  material = opaque;
+  texture atlas {
+   render_mode = emissive; density = 2; background = void; background_alpha = 255;
+   palette { void = #1c1410; ember = (#b8380e, #ff7a2e, #ffc070); }
+   chart eye box { fill = ember; roughness = 0.6; grain = none; pattern gradient { to = ember; axis = x; space = model; soft = 0.5; } }
+  }
+ }
+}

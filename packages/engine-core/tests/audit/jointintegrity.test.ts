@@ -29,6 +29,8 @@ const loadStdLibs = (
 
 const walkShowcase = (dir: string, relRoot = ''): DirectoryFile[] =>
   fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    // Per-game pack workspaces under showcase/packs are ignored by the main workspace.
+    if (!relRoot && e.name === 'packs') return [];
     const rel = relRoot ? `${relRoot}/${e.name}` : e.name;
     const full = path.join(dir, e.name);
     return e.isDirectory()

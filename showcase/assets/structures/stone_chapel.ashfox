@@ -1,0 +1,109 @@
+ashfox 1
+// Village chapel: buttressed stone nave under a steep slate gable and a west bell tower with a spire.
+structure stone_chapel {
+  import "std/structure/arch/medieval" as arch;
+  import "../models/wall_lantern.ashfox" as custom_lantern;
+
+  density = 2;
+  seed = 1409;
+  size = (18b, 34b, 11b);
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+  preview cutaway { sheet = cutaway; }
+
+  palette {
+    ashlar = mix("minecraft:stone_bricks" * 70%, "minecraft:cracked_stone_bricks" * 15%, "minecraft:mossy_stone_bricks" * 15%);
+    moss_brick = "minecraft:mossy_stone_bricks";
+    plinth_stone = "minecraft:polished_andesite";
+    quoin = "minecraft:chiseled_stone_bricks";
+    beam = "minecraft:spruce_log[axis=x]";
+    flag_floor = "minecraft:polished_andesite";
+    plank = "minecraft:spruce_planks";
+    roof_stair = "minecraft:deepslate_tile_stairs";
+    trim_stair = "minecraft:stone_brick_stairs";
+    ridge = "minecraft:deepslate_tile_slab[type=bottom]";
+    porch_stair = "minecraft:stone_brick_stairs[facing=north,half=bottom]";
+    oak_stair = "minecraft:spruce_stairs";
+    fence = "minecraft:spruce_fence";
+    stained = "minecraft:yellow_stained_glass_pane";
+    sill = "minecraft:stone_brick_slab[type=top]";
+    door = "minecraft:spruce_door[facing=north,half=lower,hinge=left,open=false]";
+    hang_lantern = "minecraft:lantern[hanging=true]";
+    lantern = asset(custom_lantern, "minecraft:lantern[hanging=false]");
+  }
+
+  floor ground {
+    y = 0b;
+    height = 7b;
+    room nave {
+      from = (5b, 1b); size = (12b, 9b); kind = hall; plinth = plinth_stone; floor = flag_floor; wall = ashlar; frame = quoin; ceiling = plank;
+    }
+    room tower_base {
+      from = (1b, 2b); size = (5b, 7b); kind = tower; plinth = plinth_stone; floor = flag_floor; wall = ashlar; frame = quoin; ceiling = plank;
+    }
+    facade tower_base.south {
+      door {
+        at = center; width = 1b; height = 3b; block = door; hinge = left; frame = quoin; lintel = beam;
+        porch { depth = 2; floor = plinth_stone; pillars = quoin; lamps = lantern; steps = porch_stair; }
+      }
+    }
+    facade nave.south {
+      door {
+        at = center; width = 1b; height = 3b; block = door; hinge = left; frame = quoin; lintel = beam;
+        porch { depth = 1; floor = plinth_stone; pillars = quoin; lamps = lantern; steps = porch_stair; }
+      }
+    }
+    facade nave_lancets {
+      on = [nave.north];
+      window { symmetric = 3b; width = 1b; height = 4b; y_offset = 1b; glass = stained; recess = 1b; sill = sill; lintel = quoin; stained_glass_color = "#f2c46b"; }
+    }
+    facade nave.east {
+      window { at = center; width = 3b; height = 4b; y_offset = 2b; glass = stained; recess = 1b; sill = sill; lintel = quoin; stained_glass_color = "#e58a6b"; }
+    }
+  }
+
+  floor tower_mid {
+    y = 7b;
+    height = 6b;
+    room ringing_chamber {
+      from = (1b, 2b); size = (5b, 7b); kind = tower; floor = plank; wall = ashlar; frame = quoin; ceiling = plank;
+    }
+    facade ringing_slits {
+      on = [ringing_chamber.south, ringing_chamber.west];
+      window { at = center; width = 1b; height = 2b; y_offset = 2b; glass = stained; recess = 1b; sill = sill; lintel = quoin; stained_glass_color = "#f2c46b"; }
+    }
+  }
+
+  floor belfry {
+    y = 13b;
+    height = 5b;
+    room bell_loft {
+      from = (1b, 2b); size = (5b, 7b); kind = lookout; floor = plank; wall = ashlar; frame = quoin; ceiling = plank;
+    }
+    facade belfry_openings {
+      on = [bell_loft.south, bell_loft.north, bell_loft.west];
+      arch { at = center; width = 1b; height = 3b; frame = quoin; lintel = quoin; }
+    }
+  }
+
+  staircase { in_room = tower_base; style = spiral; at = (3b, 5b); y_from = 0b; y_to = 13b; facing = north; width = 1b; stair = oak_stair; landing = plank; rail = fence; headroom = 3b; }
+
+  roof { on = nave; style = gable; axis = x; overhang = 1b; pitch = steep; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = ashlar; under_eave = true; }
+  roof { on = bell_loft; style = spire; axis = x; overhang = 0b; pitch = steep; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = ashlar; under_eave = true; }
+
+  furnish nave { hang { block = hang_lantern; at = ceiling_center; drop = 2b; } }
+  furnish ringing_chamber { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
+  furnish bell_loft { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
+
+  weathering {
+    ground_moss { height = 2b; target = ashlar; into = moss_brick; rate = 25%; }
+  }
+
+  place arch.TimberButtress { at = (8b, 1b, 10b); rotate = 0; }
+  place arch.TimberButtress { at = (14b, 1b, 10b); rotate = 0; }
+
+  anchor chapel_entry : std.entry { at = (3b, 1b, 10b); facing = south; pool = "ashfox:streets"; target = "road_join"; }
+}

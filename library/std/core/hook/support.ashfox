@@ -1,0 +1,31 @@
+ashfox 1
+// Support/aura hooks: genre-neutral contracts for units that buff, heal or debuff others nearby
+// (war drummers, shamans, banner bearers, healing totems, slowing fields).
+module support {
+  // A pulsing area effect centred on a bone-parented anchor. The engine samples allies/enemies inside
+  // `radius` (metres) every `tick`, applying `magnitude` to `stat` (fraction for multipliers, flat
+  // amount for heal/damage). `while_clip` limits it to one clip (e.g. a channel loop); empty = always.
+  export schema AuraEmitter : anchor {
+    field effect_id : string;
+    field affects : enum(allies, enemies, all, self) = allies;
+    field stat : enum(move_speed, attack_speed, damage, armor, heal, regen, morale) = move_speed;
+    field magnitude : float(-10..500) = 0.1;
+    field radius : float(0..64) = 8.0;
+    field tick : second = 1s;
+    field max_stacks : int(1..16) = 1;
+    field faction_tag : string = "";
+    field while_clip : string = "";
+    field requires_alive : bool = true;
+    field vfx : string = "";
+  }
+
+  // Timeline marker for a one-shot buff/heal burst landing on a clip (e.g. a heal cast release).
+  export schema SupportPulse : cue {
+    field effect_id : string;
+    field affects : enum(allies, enemies, all, self) = allies;
+    field stat : enum(move_speed, attack_speed, damage, armor, heal, regen, morale) = heal;
+    field magnitude : float(-10..500) = 20;
+    field radius : float(0..64) = 6.0;
+    field duration : second = 0s;
+  }
+}

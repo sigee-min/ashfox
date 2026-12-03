@@ -436,6 +436,8 @@ const showcaseCfg = fs.readFileSync(path.join(showcaseDir, '.ashfoxworkspace'), 
 const walkShowcase = (dir: string, base = ''): { path: string; source: string }[] =>
   fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     if (e.name === 'dist' || e.name === '.ashfox-cache') return [];
+    // Per-game pack workspaces under showcase/packs are ignored by the main workspace.
+    if (!base && e.name === 'packs') return [];
     const rel = base ? `${base}/${e.name}` : e.name;
     const full = path.join(dir, e.name);
     return e.isDirectory()
