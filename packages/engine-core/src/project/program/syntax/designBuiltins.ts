@@ -1,7 +1,7 @@
 import type { AshfoxExpr, AshfoxUnit } from './blockAst';
 import { decodeUnitNumber } from './blockLowering';
 
-export type BuiltinEvalValue =
+type BuiltinEvalValue =
   | { readonly kind: 'bool'; readonly value: boolean }
   | { readonly kind: 'string'; readonly value: string }
   | { readonly kind: 'color'; readonly value: string }
@@ -13,8 +13,8 @@ export type BuiltinEvalValue =
     }
   | { readonly kind: 'tuple'; readonly items: readonly BuiltinEvalValue[] };
 
-export type BuiltinNumberEval = Extract<BuiltinEvalValue, { readonly kind: 'number' }>;
-export type BuiltinTupleEval = Extract<BuiltinEvalValue, { readonly kind: 'tuple' }>;
+type BuiltinNumberEval = Extract<BuiltinEvalValue, { readonly kind: 'number' }>;
+type BuiltinTupleEval = Extract<BuiltinEvalValue, { readonly kind: 'tuple' }>;
 
 export const NUMERIC_DESIGN_BUILTINS: ReadonlySet<string> = new Set(['abs', 'min', 'max', 'clamp']);
 

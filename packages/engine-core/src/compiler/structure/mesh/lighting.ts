@@ -16,7 +16,7 @@ import {
   type VertexWeatherSample,
 } from '../weather/vertexWeather';
 
-export interface FaceBasis {
+interface FaceBasis {
   readonly normal: IntVec3;
   readonly uAxis: IntVec3;
   readonly vAxis: IntVec3;
@@ -354,7 +354,7 @@ const sampleCellLightInto = (
   out[2] = b <= 0 ? 0 : b >= 1 ? 1 : b;
 };
 
-export interface FaceShadeInfo {
+interface FaceShadeInfo {
   readonly aoCode: number;
   readonly flip: boolean;
   readonly quantizedTint: number;

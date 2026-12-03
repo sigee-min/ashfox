@@ -3,7 +3,7 @@ import { WORLD_CLIMATES, type WorldClimate } from '../../project/world/contract'
 import { WORLD_BIOME_IDS } from './contract';
 import { computeSoilDepth } from './soilDepth';
 
-export interface BiomeSplatResult {
+interface BiomeSplatResult {
   readonly normals: Float32Array;
   readonly biomes: Uint8Array;
   readonly splatmap: Uint8Array;
@@ -31,7 +31,7 @@ export const quantizeVoxelHeights = (heights: Float32Array): void => {
   }
 };
 
-export const computeHeightNormals = (
+const computeHeightNormals = (
   heights: Float32Array,
   gridSize: number,
   cellSize: number,

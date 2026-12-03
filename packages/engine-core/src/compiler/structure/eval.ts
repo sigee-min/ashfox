@@ -20,7 +20,7 @@ import { resolveOpeningConnections, resolveRoomEnclosure, solveBlockConnections 
 import { resolveStructureUnitDesigns } from './designResolve';
 import { IDENTITY_FRAME, createEvalState, failEval, type EvalState } from './weather/weathering';
 
-export const STRUCTURE_OP_HANDLERS: Readonly<Record<StructureOp['op'], StructureOpHandler>> =
+const STRUCTURE_OP_HANDLERS: Readonly<Record<StructureOp['op'], StructureOpHandler>> =
   Object.freeze({
     ...VOXEL_OP_HANDLERS,
     ...ARCH_OP_HANDLERS,

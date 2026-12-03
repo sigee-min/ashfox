@@ -32,7 +32,7 @@ interface MergedGroup {
   indices: Uint32Array;
 }
 
-export interface CompiledModelGltf {
+interface CompiledModelGltf {
   meshes: GltfMesh[];
   skins: GltfSkin[];
   meshNodes: GltfNode[];

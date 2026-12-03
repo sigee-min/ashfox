@@ -104,7 +104,7 @@ const embeddedGlbImageDigests = (file: ExportFile | undefined): readonly string[
   }
 };
 
-export interface ExportBundleContent {
+interface ExportBundleContent {
   target: { id: ExportTargetId; version: string };
   rootPath: string;
   entrypoints: readonly string[];

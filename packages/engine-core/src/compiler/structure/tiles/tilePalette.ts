@@ -15,7 +15,7 @@ export interface TileRect {
   readonly alpha: 0 | 255;
 }
 
-export type FiveToneRamp = readonly [string, string, string, string, string];
+type FiveToneRamp = readonly [string, string, string, string, string];
 
 const RAMP_CACHE = new Map<string, FiveToneRamp>();
 

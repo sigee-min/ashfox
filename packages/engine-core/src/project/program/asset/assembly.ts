@@ -155,7 +155,7 @@ const readSettings = (reader: AssetReader): AssetSettingsDecl => {
   });
 };
 
-export interface AssemblyState {
+interface AssemblyState {
   settings: AssetSettingsDecl | null;
   settingsSeen: boolean;
   skeleton: AssetQualifiedName | null;

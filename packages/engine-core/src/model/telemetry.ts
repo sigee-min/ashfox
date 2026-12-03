@@ -19,19 +19,19 @@ export interface TextureAuthoringTelemetry {
   readonly charts: readonly ChartAuthoringTelemetry[];
 }
 
-export interface SocketAuthoringTelemetry {
+interface SocketAuthoringTelemetry {
   readonly boneId: string;
   readonly fromPort: string;
   readonly toPort: string;
 }
 
-export interface AnchorAuthoringTelemetry {
+interface AnchorAuthoringTelemetry {
   readonly id: string;
   readonly jointId: string;
   readonly offset: readonly [number, number, number];
 }
 
-export interface RigSocketAuthoringTelemetry {
+interface RigSocketAuthoringTelemetry {
   readonly id: string;
   readonly contract: string;
   readonly jointId: string;
@@ -39,7 +39,7 @@ export interface RigSocketAuthoringTelemetry {
   readonly upAxis?: readonly [number, number, number];
 }
 
-export interface BoneRoleAuthoringTelemetry {
+interface BoneRoleAuthoringTelemetry {
   readonly boneId: string;
   readonly semanticJoint: string;
   readonly role: string;

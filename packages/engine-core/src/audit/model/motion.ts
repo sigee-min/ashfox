@@ -22,7 +22,7 @@ import {
 
 const EPS = 1e-6;
 
-export interface MotionAuditInput {
+interface MotionAuditInput {
   readonly clips: readonly BakedClip[];
   readonly joints?: readonly RigJoint[];
   readonly chains?: readonly ChainSpec[];

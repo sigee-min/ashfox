@@ -29,7 +29,7 @@ const distToSegment = (
   return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
 };
 
-export const insideShape = (shape: ShapeSpec, x: number, y: number): boolean => {
+const insideShape = (shape: ShapeSpec, x: number, y: number): boolean => {
   const px = x + 0.5,
     py = y + 0.5;
   if (shape.kind === 'rect') {

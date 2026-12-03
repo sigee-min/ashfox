@@ -363,7 +363,7 @@ export type AssetDeclaration =
   | AssetMotionDecl
   | AssetAssemblyDecl;
 
-export interface AssetModuleUnit {
+interface AssetModuleUnit {
   readonly kind: 'module';
   readonly id: string;
   readonly imports: readonly AssetImportDecl[];
@@ -371,7 +371,7 @@ export interface AssetModuleUnit {
   readonly span: SourceSpan;
 }
 
-export interface AssetRootUnit {
+interface AssetRootUnit {
   readonly kind: 'asset';
   readonly id: string;
   readonly imports: readonly AssetImportDecl[];

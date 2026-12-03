@@ -5,7 +5,7 @@ import { readRole, type PaletteRole } from './palette';
 import type { TextureStamp, TextureStampCell } from './raster';
 import { propertyIssue, type TextureReporter } from './report';
 
-export const MAX_STAMP_PIXELS = 16_384;
+const MAX_STAMP_PIXELS = 16_384;
 
 const readStampRows = (
   declaration: ProgramTextureStampDecl,

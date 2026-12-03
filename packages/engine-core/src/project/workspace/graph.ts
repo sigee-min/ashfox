@@ -236,8 +236,6 @@ export const resolveWorkspaceEntry = (
   return { ok: true, value: resolved.value.build };
 };
 
-export const computeWorkspaceEntryBuild = resolveWorkspaceEntry;
-
 const checkPackageInterfaces = (
   snapshot: WorkspaceCompilationSnapshot,
   diagnostics: WorkspaceDiagnostic[],
@@ -313,12 +311,4 @@ export const validateCompilationSnapshot = (
   if (!checkPackageInterfaces(snapshot, diagnostics)) return sliceDiagnostics(diagnostics, limit);
   if (!collectEntryDiagnostics(snapshot, diagnostics)) return sliceDiagnostics(diagnostics, limit);
   return Object.freeze(sortWorkspaceDiagnostics(diagnostics));
-};
-
-export const validateWorkspaceEntries = (
-  workspace: AuthoredAssetWorkspace,
-  options: ResolveWorkspaceEntryOptions = {},
-): readonly WorkspaceDiagnostic[] => {
-  const prepared = prepareCompilationSnapshot(workspace, options);
-  return prepared.ok ? validateCompilationSnapshot(prepared.value) : prepared.diagnostics;
 };

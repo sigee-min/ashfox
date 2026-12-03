@@ -113,7 +113,7 @@ export interface ResolvedBlob {
 
 export type BlobResolver = (source: BlobRef) => Promise<ResolvedBlob | null>;
 
-export type BlobResolutionErrorCode =
+type BlobResolutionErrorCode =
   | 'blob.not_found'
   | 'blob.read_failed'
   | 'blob.invalid_bytes'

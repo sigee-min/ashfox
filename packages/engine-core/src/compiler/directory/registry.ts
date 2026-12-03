@@ -80,7 +80,7 @@ export interface EntryOutput {
   readonly modelEntries: DirectoryEntry[];
 }
 
-export type DomainEntryKind = 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
+type DomainEntryKind = 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
 
 type Files = ReadonlyMap<string, DirectoryFile>;
 type PreparedSound = ReturnType<typeof prepareDirectorySound>;
@@ -111,7 +111,7 @@ type DomainCompiledOutcome =
       ) => DirectoryProduct;
     };
 
-export interface DomainEntryCompiler {
+interface DomainEntryCompiler {
   readonly kind: DomainEntryKind;
   readonly compile: (entry: DirectoryEntry, ctx: DomainCompileContext) => DomainCompiledOutcome;
 }

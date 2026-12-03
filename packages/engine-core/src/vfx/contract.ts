@@ -152,20 +152,20 @@ export interface VfxLifeStop<T> {
   readonly easing?: VfxCurveEasing;
 }
 
-export interface VfxTurbulenceSpec {
+interface VfxTurbulenceSpec {
   readonly mode: 'curl';
   readonly freq: number;
   readonly amp: number;
 }
 
-export interface VfxVortexSpec {
+interface VfxVortexSpec {
   readonly axis: Vec3;
   readonly center: Vec3;
   readonly strength: number;
   readonly radialPull?: number;
 }
 
-export interface VfxGroundSpec {
+interface VfxGroundSpec {
   readonly y: number;
   readonly bounce: number;
   readonly friction: number;
@@ -207,13 +207,13 @@ export interface VfxEmitterSpec {
 
 export type VfxQuat = readonly [number, number, number, number];
 
-export interface VfxVec3Track {
+interface VfxVec3Track {
   readonly times: readonly number[];
   readonly values: readonly Vec3[];
   readonly interpolation: 'LINEAR' | 'STEP';
 }
 
-export interface VfxQuatTrack {
+interface VfxQuatTrack {
   readonly times: readonly number[];
   readonly values: readonly VfxQuat[];
   readonly interpolation: 'LINEAR' | 'STEP';

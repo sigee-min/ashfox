@@ -1,11 +1,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import {
-  WORLD_CLIMATES,
-  WORLD_LANDFORMS,
-  WorldInputError,
-  parseWorldSource,
-} from '../../src/project/world';
+import { WorldInputError, parseWorldSource } from '../../src/project/world';
+import { WORLD_CLIMATES, WORLD_LANDFORMS } from '../../src/project/world/contract';
 import { compileDirectoryWorkspace } from '../../src';
 import { compileWorld } from '../../src/compiler/world';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';

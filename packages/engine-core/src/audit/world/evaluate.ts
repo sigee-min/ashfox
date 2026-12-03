@@ -8,7 +8,7 @@ import { measureRoadTerrainSlope, sampleGridBilinear } from '../../compiler/worl
 import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf';
 import type { WorldScatterSpec } from '../../project/world/contract';
 
-export type WorldAuditGateId =
+type WorldAuditGateId =
   | 'pad_clearance'
   | 'road_slope'
   | 'scatter_avoidance'
@@ -19,13 +19,13 @@ export type WorldAuditGateId =
   | 'landmark_sightline'
   | 'zone_safety';
 
-export interface WorldAuditSuggestedFix {
+interface WorldAuditSuggestedFix {
   readonly target: string;
   readonly field: 'elevation' | 'at';
   readonly delta: number;
 }
 
-export interface WorldAuditGateResult {
+interface WorldAuditGateResult {
   readonly id: WorldAuditGateId;
   readonly passed: boolean;
   readonly message: string;

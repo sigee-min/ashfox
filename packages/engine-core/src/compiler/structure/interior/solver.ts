@@ -35,7 +35,7 @@ import {
   type ZoneFootprint,
 } from './zoneRect';
 
-export interface ResolvedPropPlacement {
+interface ResolvedPropPlacement {
   readonly id: string;
   readonly original_at: Vec3;
   readonly resolved_at: Vec3;
@@ -43,7 +43,7 @@ export interface ResolvedPropPlacement {
   readonly surface_y_16: number;
 }
 
-export interface SolvedRoomLayout {
+interface SolvedRoomLayout {
   readonly boxes: readonly SubVoxelBoxIR[];
   readonly custom_mounts: readonly CustomPropMount[];
   readonly hooks: readonly PlayableInteriorHook[];

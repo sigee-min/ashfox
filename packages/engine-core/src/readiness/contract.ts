@@ -1,6 +1,6 @@
 import type { InvariantFinding } from '../validation/contract';
 
-export type ProductionReadinessCode =
+type ProductionReadinessCode =
   | 'production.geometry_missing'
   | 'production.texture_coverage_incomplete'
   | 'production.idle_missing'
@@ -21,7 +21,7 @@ export interface ProductionReadinessFinding {
   readonly fix: string;
 }
 
-export interface ProductionReadinessCounts {
+interface ProductionReadinessCounts {
   readonly structuralErrors: number;
   readonly structuralWarnings: number;
   readonly visibleGeometry: number;

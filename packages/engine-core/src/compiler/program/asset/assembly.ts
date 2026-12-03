@@ -67,7 +67,7 @@ const COMPETING_BONE_PROPERTIES = new Set([
   'scale',
 ]);
 
-export interface GeometryHierarchyContext {
+interface GeometryHierarchyContext {
   readonly path: string;
   readonly boundBones: ReadonlySet<string>;
   readonly anchorBone: string | null;

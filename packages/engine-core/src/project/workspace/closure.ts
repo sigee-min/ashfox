@@ -15,7 +15,7 @@ import type {
 } from './graph/contract';
 
 /** Identity used by the compiler for one package-qualified source unit. */
-export interface WorkspaceSourceIdentity {
+interface WorkspaceSourceIdentity {
   readonly key: string;
   readonly packageName: string;
   /** Stable package instance identity; workspace manifests, CAS exact digests. */
@@ -35,7 +35,7 @@ export interface WorkspaceCompilationFile {
   readonly exportedNames: readonly string[];
 }
 
-export interface WorkspaceCompilationImportEdge {
+interface WorkspaceCompilationImportEdge {
   /** Importer identity plus alias; aliases are edge keys, not symbol identity. */
   readonly key: string;
   readonly importer: WorkspaceSourceIdentity;
@@ -45,7 +45,7 @@ export interface WorkspaceCompilationImportEdge {
   readonly source: SourceRef;
 }
 
-export interface WorkspaceSelectedEntryBuildIdentity {
+interface WorkspaceSelectedEntryBuildIdentity {
   readonly packageName: string;
   readonly entryName: string;
   readonly path: string;

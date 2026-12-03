@@ -1,10 +1,10 @@
 import type { ChannelId, ClipId, EntityId, KeyframeId } from './identity';
 
 export type TransformChannelProperty = 'position' | 'rotation' | 'scale';
-export type KeyframeInterpolation = 'linear' | 'step' | 'catmullrom';
+type KeyframeInterpolation = 'linear' | 'step' | 'catmullrom';
 export type AnimationLoopMode = 'once' | 'loop' | 'hold_on_last_frame';
 
-export interface MolangExpression {
+interface MolangExpression {
   kind: 'molang';
   source: string;
 }
@@ -45,7 +45,7 @@ export interface TransformChannel {
   keys: readonly TransformKeyframe[];
 }
 
-export interface AnimationTriggerKeyframe<TValue> {
+interface AnimationTriggerKeyframe<TValue> {
   id: KeyframeId;
   timeSeconds: number;
   value: TValue;
@@ -60,19 +60,19 @@ export interface AnimationEffect {
 
 export type AnimationEffectValue = AnimationEffect | readonly AnimationEffect[];
 
-export interface SoundTriggerTrack {
+interface SoundTriggerTrack {
   id: ChannelId;
   type: 'sound';
   keys: readonly AnimationTriggerKeyframe<AnimationEffectValue>[];
 }
 
-export interface ParticleTriggerTrack {
+interface ParticleTriggerTrack {
   id: ChannelId;
   type: 'particle';
   keys: readonly AnimationTriggerKeyframe<AnimationEffectValue>[];
 }
 
-export interface TimelineTriggerTrack {
+interface TimelineTriggerTrack {
   id: ChannelId;
   type: 'timeline';
   keys: readonly AnimationTriggerKeyframe<string | readonly string[]>[];

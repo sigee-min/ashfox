@@ -132,7 +132,7 @@ class BitWriter {
   }
 }
 
-export const computeAdler32 = (bytes: Uint8Array): number => {
+const computeAdler32 = (bytes: Uint8Array): number => {
   let s1 = 1;
   let s2 = 0;
   let index = 0;

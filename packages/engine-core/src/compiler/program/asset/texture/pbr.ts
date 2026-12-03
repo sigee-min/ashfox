@@ -19,10 +19,10 @@ import type { TextureExpressionContext } from './expressions';
 import { toneColor, type PaintGrid, type PaintTone, type TextureRegion } from './raster';
 import type { TextureReporter } from './report';
 
-export const DEFAULT_PBR_ROUGHNESS = 0.88;
-export const DEFAULT_PBR_METALLIC = 0.0;
-export const DEFAULT_PBR_ROUGHNESS_VARIATION = 0.0;
-export const DEFAULT_PBR_EDGE_WEAR = 0.0;
+const DEFAULT_PBR_ROUGHNESS = 0.88;
+const DEFAULT_PBR_METALLIC = 0.0;
+const DEFAULT_PBR_ROUGHNESS_VARIATION = 0.0;
+const DEFAULT_PBR_EDGE_WEAR = 0.0;
 
 export interface ChartPbrSettings {
   readonly roughness: number;

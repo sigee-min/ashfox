@@ -6,7 +6,7 @@ import type { SourceSpan } from '../../source/contract';
  */
 export type ProgramUnit = 'plain' | 'unit' | 'texel' | 'degree' | 'second' | 'ratio';
 
-export interface ProgramExprBase {
+interface ProgramExprBase {
   readonly span: SourceSpan;
 }
 
@@ -49,7 +49,7 @@ export interface ProgramUnaryExpr extends ProgramExprBase {
 export type ProgramBinaryOperator =
   '+' | '-' | '*' | '/' | '%' | '==' | '!=' | '<' | '<=' | '>' | '>=';
 
-export interface ProgramBinaryExpr extends ProgramExprBase {
+interface ProgramBinaryExpr extends ProgramExprBase {
   readonly kind: 'binary';
   readonly operator: ProgramBinaryOperator;
   readonly left: ProgramExpr;

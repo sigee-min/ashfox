@@ -1,15 +1,5 @@
-export type {
-  VirtualLibraryDescriptor,
-  VirtualLibraryDomain,
-  VirtualLibrarySearchMatch,
-  VirtualLibrarySearchOptions,
-  VirtualModuleDescription,
-  VirtualModuleExport,
-  VirtualModuleParam,
-} from './contract';
+export type { VirtualLibrarySearchMatch, VirtualModuleDescription } from './contract';
 export {
-  STD_LIBRARY_PREFIX,
-  STD_LOGICAL_ROOT,
   buildStdPackageEntry,
   describeVirtualModule,
   extractSourceImports,
@@ -22,6 +12,5 @@ export {
   resolveSourceImport,
   virtualLibraryLogicalPath,
   virtualLibrarySpecifierFromPath,
-  type VirtualFileLookup,
 } from './resolve';
 export { searchVirtualLibraries } from './search';

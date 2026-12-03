@@ -33,13 +33,13 @@ export interface EvaluatedJointTransform {
   readonly scale: Vec3;
 }
 
-export interface PreparedLayer {
+interface PreparedLayer {
   readonly spec: LayerSpec;
   readonly tracksByKey: ReadonlyMap<string, JointTrack>;
   readonly maskSet: ReadonlySet<string> | null;
 }
 
-export interface PreparedClipEvaluator {
+interface PreparedClipEvaluator {
   readonly clip: ClipSpec;
   readonly jointsById: ReadonlyMap<string, RigJoint>;
   readonly posesById: ReadonlyMap<string, MotionPose>;

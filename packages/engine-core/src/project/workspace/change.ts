@@ -28,18 +28,18 @@ import { readAuthoredAssetWorkspace } from './reader';
 import { readWorkspaceManifest } from './schema';
 import { sealWorkspaceCandidate } from './seal';
 
-export interface WorkspaceStageOptions {
+interface WorkspaceStageOptions {
   readonly limits?: WorkspaceLimitsOverride;
 }
 
 /** A validated candidate; it is not an authoritative workspace commit. */
-export interface WorkspaceStageCandidate {
+interface WorkspaceStageCandidate {
   readonly ok: true;
   readonly candidate: AuthoredAssetWorkspace;
   readonly workspaceHash: Sha256Digest;
 }
 
-export type WorkspaceStageResult =
+type WorkspaceStageResult =
   | WorkspaceStageCandidate
   | { readonly ok: false; readonly diagnostics: readonly WorkspaceDiagnostic[] };
 

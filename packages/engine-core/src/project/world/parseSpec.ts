@@ -43,7 +43,7 @@ const FACING_DEG: Readonly<Record<string, number>> = {
   west: 270,
 };
 
-export interface BlockPropMap {
+interface BlockPropMap {
   readonly exprs: Map<string, AshfoxExpr>;
   readonly spans: Map<string, SourceSpan>;
 }

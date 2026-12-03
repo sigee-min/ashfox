@@ -67,7 +67,7 @@ export const voronoi2D = (x: number, y: number, seed: number): number => {
 };
 
 /** Smooth 3D value noise in [-1, 1]. */
-export const noise3D = (x: number, y: number, z: number, seed: number): number => {
+const noise3D = (x: number, y: number, z: number, seed: number): number => {
   const ix = Math.floor(x);
   const iy = Math.floor(y);
   const iz = Math.floor(z);

@@ -9,7 +9,7 @@ import { resolveImportPath } from '../../project/stdlib/resolve';
 import { parseWorldSource, WorldInputError, type WorldSourceUnit } from '../../project/world';
 import { compileWorld, type WorldProduct } from '../world';
 
-export interface DirectoryWorldCompiled {
+interface DirectoryWorldCompiled {
   readonly unit: WorldSourceUnit;
   readonly world: WorldProduct;
   readonly bundle: WorldGltfBundle;
@@ -17,7 +17,7 @@ export interface DirectoryWorldCompiled {
   readonly paths: ReadonlySet<string>;
 }
 
-export interface DirectoryWorldPrepared {
+interface DirectoryWorldPrepared {
   readonly unit: WorldSourceUnit;
   readonly world: WorldProduct;
   readonly paths: ReadonlySet<string>;

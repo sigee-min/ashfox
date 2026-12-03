@@ -3,9 +3,9 @@ import type { SourceSpan } from '../../source/contract';
 import type { AshfoxExpr, AshfoxNamedBlock, AshfoxStatement, AshfoxUnit } from './blockAst';
 import { NUMERIC_DESIGN_BUILTINS, evalDesignBuiltinCall, evalDesignMember } from './designBuiltins';
 
-export type ExportedDesignMap = ReadonlyMap<string, ReadonlyMap<string, AshfoxExpr>>;
+type ExportedDesignMap = ReadonlyMap<string, ReadonlyMap<string, AshfoxExpr>>;
 
-export type DesignCheckFailure = (designName: string, checkName: string, span: SourceSpan) => never;
+type DesignCheckFailure = (designName: string, checkName: string, span: SourceSpan) => never;
 
 export interface DesignCheck {
   readonly name: string;
@@ -360,7 +360,7 @@ const collectDesignBlock = (
   return { fields: freeze(fields), checks };
 };
 
-export const evalValueToExpr = (val: EvalValue, span: SourceSpan): AshfoxExpr => {
+const evalValueToExpr = (val: EvalValue, span: SourceSpan): AshfoxExpr => {
   if (val.kind === 'bool') return { kind: 'boolean', value: val.value, span };
   if (val.kind === 'string') return { kind: 'string', value: val.value, span };
   if (val.kind === 'color') return { kind: 'color', value: val.value, span };

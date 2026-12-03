@@ -5,7 +5,7 @@ import type { AuditProfileSource, AuditSubmetric, QualityGrade } from '../contra
 
 export type SpriteAuditPillarId = 'silhouette' | 'color' | 'surface';
 
-export type SpriteGateId =
+type SpriteGateId =
   | 'non_empty_canvas'
   | 'no_crushed_blacks'
   | 'no_stray_pixels'

@@ -162,7 +162,7 @@ const readBoxBounds = (
   };
 };
 
-export const lowerTaper = (
+const lowerTaper = (
   record: GeometryRecord,
   parentId: string,
   surfaces: SurfaceBindings,
@@ -208,7 +208,7 @@ export const lowerTaper = (
   return res;
 };
 
-export const lowerWedge = (
+const lowerWedge = (
   record: GeometryRecord,
   parentId: string,
   surfaces: SurfaceBindings,
@@ -314,7 +314,7 @@ const readCylinderDims = (
   return { origin, radius, height, radiusTop, sides };
 };
 
-export const lowerCylinder = (
+const lowerCylinder = (
   record: GeometryRecord,
   parentId: string,
   surfaces: SurfaceBindings,

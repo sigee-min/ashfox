@@ -15,13 +15,13 @@ export const SCALE_ERROR = 0.00049;
 /** Longest geodesic arc a single LINEAR rotation segment may span. */
 export const MAX_QUAT_CHORD_RADIANS = Math.PI / 3;
 
-export interface DecimationSamples {
+interface DecimationSamples {
   readonly times: readonly number[];
   readonly values: readonly number[];
   readonly componentCount: 3 | 4;
 }
 
-export const decimationTolerance = (property: TransformChannelProperty): number =>
+const decimationTolerance = (property: TransformChannelProperty): number =>
   property === 'rotation'
     ? ROTATION_ERROR_RADIANS
     : property === 'position'

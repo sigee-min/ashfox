@@ -35,7 +35,7 @@ const TANGENT_VEC: Readonly<Record<CardinalFacing, Vec3>> = {
   west: [0, 0, 1],
 };
 
-export interface TranslucentWindowPane {
+interface TranslucentWindowPane {
   readonly id: string;
   readonly opening_id: string;
   readonly double_sided: true;
@@ -44,7 +44,7 @@ export interface TranslucentWindowPane {
   readonly box: SubVoxelBoxIR;
 }
 
-export interface SunShaftMeshBatch {
+interface SunShaftMeshBatch {
   readonly positions: readonly number[];
   readonly normals: readonly number[];
   readonly uvs: readonly number[];

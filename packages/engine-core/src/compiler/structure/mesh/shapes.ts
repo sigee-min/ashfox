@@ -224,20 +224,20 @@ const fillVoxelGrid4 = (specs: readonly LocalBoxSpec[], out: Uint8Array): void =
   }
 };
 
-export interface CulledShapeContext {
+interface CulledShapeContext {
   readonly grid: StructureGrid;
   readonly descriptors: readonly BlockDescriptor[];
   readonly parsedStates: readonly CachedBlockState[];
   readonly lighting: StructureLightingField;
   readonly maxY: number;
 }
-export interface CulledShapeScratch {
+interface CulledShapeScratch {
   readonly from: [number, number, number];
   readonly to: [number, number, number];
   readonly uvs: number[];
   readonly colors: number[];
 }
-export interface GridRunSpan {
+interface GridRunSpan {
   readonly axis: 0 | 2;
   readonly len: number;
   readonly uCoord: number;

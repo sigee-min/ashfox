@@ -24,7 +24,7 @@ import {
   type VfxModuleIndex,
 } from './vfxResolve';
 
-export interface CompiledVfxBundle {
+interface CompiledVfxBundle {
   readonly recipe: VfxRecipe;
   readonly compiled: CompiledVfx;
   readonly glb: Uint8Array;

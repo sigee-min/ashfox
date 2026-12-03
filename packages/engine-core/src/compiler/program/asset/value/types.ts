@@ -45,7 +45,7 @@ const VECTOR_INFO: ReadonlyMap<AssetVectorValueType, AssetTypeInfo> = new Map([
   vectorEntry('texel_rect', 4, 'texel'),
 ]);
 
-export const describeAssetType = (type: AssetExpressionType): AssetTypeInfo | null => {
+const describeAssetType = (type: AssetExpressionType): AssetTypeInfo | null => {
   if (type === 'bool' || type === 'color' || type === 'string') return freeze({ kind: type, type });
   const vector = VECTOR_INFO.get(type as AssetVectorValueType);
   if (vector !== undefined) return vector;

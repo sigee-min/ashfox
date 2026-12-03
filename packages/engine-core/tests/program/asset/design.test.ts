@@ -3,9 +3,9 @@ import { compileAssetWorkspaceEntry } from '../../../src';
 import { parseAssetSource } from '../../../src/project/program/asset/parse';
 import {
   computePackageInterfaceHash,
-  withWorkspaceLimits,
   type AuthoredAssetWorkspace,
 } from '../../../src/project/workspace';
+import { withWorkspaceLimits } from '../../../src/project/workspace/limits';
 import { makeIndexes, parseWorkspaceSources } from '../../../src/project/workspace/graphSource';
 import { workspaceFixture } from '../../project/workspace/fixtures';
 import { VALID_ASSET_SOURCE, validAssetWorkspace } from './fixture';

@@ -149,7 +149,7 @@ const jettyDirStrips = (
   return list;
 };
 
-export interface JettyEmitCtx {
+interface JettyEmitCtx {
   readonly ownerPath: string;
   readonly shape: 'rect' | 'octagon' | undefined;
   readonly from: IntVec3;
@@ -207,7 +207,7 @@ export const emitJettyApronAndCorbels = (ctx: JettyEmitCtx): void => {
   for (const strip of strips) emitJettyStrip(ctx, strip, corbelStair);
 };
 
-export interface PorchEmitCtx {
+interface PorchEmitCtx {
   readonly ownerPath: string;
   readonly wall: CardinalFacing;
   readonly roomFromY: number;

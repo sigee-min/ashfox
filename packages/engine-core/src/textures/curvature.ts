@@ -1,7 +1,7 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import { hexToOklch, oklchToHex } from './oklch';
 
-export interface CurvatureRegionSpec {
+interface CurvatureRegionSpec {
   readonly x: number;
   readonly y: number;
   readonly width: number;

@@ -10,7 +10,7 @@ export interface GeneratedSdkFile {
   readonly content: string;
 }
 
-export interface SdkManifestSoundVariant {
+interface SdkManifestSoundVariant {
   readonly id: string;
   readonly file: string;
   readonly durationSeconds?: number;
@@ -29,7 +29,7 @@ export interface SdkManifestSoundVariant {
   readonly codec?: 'wav' | 'ogg';
 }
 
-export interface SdkManifestCrowdClip {
+interface SdkManifestCrowdClip {
   readonly id: number;
   readonly startRow: number;
   readonly frameCount: number;
@@ -37,7 +37,7 @@ export interface SdkManifestCrowdClip {
   readonly loop: 'once' | 'loop' | 'hold_on_last_frame';
 }
 
-export interface SdkManifestCrowd {
+interface SdkManifestCrowd {
   readonly texture: string;
   readonly meta: string;
   readonly boneCount: number;

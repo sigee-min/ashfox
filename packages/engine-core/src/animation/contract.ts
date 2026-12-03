@@ -182,10 +182,10 @@ export interface JointTrack {
   readonly keys: readonly TransformKeyframe[];
 }
 
-export const LAYER_MODES = ['base', 'override', 'additive'] as const;
-export type LayerBlendMode = (typeof LAYER_MODES)[number];
+const LAYER_MODES = ['base', 'override', 'additive'] as const;
+type LayerBlendMode = (typeof LAYER_MODES)[number];
 
-export type MirrorMode = 'antiphase' | 'sync';
+type MirrorMode = 'antiphase' | 'sync';
 
 export interface WaveTrackBinding {
   readonly jointId: string;
@@ -213,8 +213,8 @@ export interface LayerSpec {
   readonly poseKeys?: readonly PoseKeyframe[];
 }
 
-export const CUE_KINDS = ['sound', 'vfx', 'event'] as const;
-export type CueKind = (typeof CUE_KINDS)[number];
+const CUE_KINDS = ['sound', 'vfx', 'event'] as const;
+type CueKind = (typeof CUE_KINDS)[number];
 
 export interface CueEvent {
   readonly kind: CueKind;

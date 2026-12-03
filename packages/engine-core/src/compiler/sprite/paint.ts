@@ -21,7 +21,7 @@ import { computeShadedPixel, type PixelPaintContext } from './pixel';
 import { type FiveToneRamp } from './ramp';
 import { maskBounds, rasterizeShapeMask } from './shapes';
 
-export type Stage = 'silhouette' | 'shade' | 'grain' | 'final';
+type Stage = 'silhouette' | 'shade' | 'grain' | 'final';
 
 const SILHOUETTE = '#ddd5c6';
 

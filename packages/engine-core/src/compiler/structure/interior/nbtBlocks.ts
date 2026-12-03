@@ -9,7 +9,7 @@ import {
   type VanillaNbtBlockCell,
 } from './contract';
 
-export interface ArchVanillaPalette {
+interface ArchVanillaPalette {
   readonly floor: string;
   readonly wall: string;
   readonly trim: string;
@@ -94,7 +94,7 @@ export const partitionBlockState = (
       ? 'minecraft:glass_pane'
       : 'minecraft:oak_fence';
 
-export const isPassableVanillaState = (s: string): boolean =>
+const isPassableVanillaState = (s: string): boolean =>
   s === 'minecraft:air' ||
   s.includes('_door') ||
   s.includes('_carpet') ||

@@ -1,4 +1,4 @@
-export interface SplinePoint {
+interface SplinePoint {
   readonly x: number;
   readonly y: number;
 }

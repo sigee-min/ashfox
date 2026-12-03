@@ -5,12 +5,9 @@ import { parseAssetSource } from '../../src/project/program/asset/parse';
 import { parseAshfoxProgram } from '../../src/project/program/syntax/blockParser';
 import { lexProgramSource } from '../../src/project/program/syntax/lex';
 import type { AuthoredAssetWorkspace } from '../../src/project/workspace';
-import {
-  computePackageInterfaceHash,
-  withWorkspaceLimits,
-  type WorkspaceDiagnostic,
-  type WorkspaceModuleAbi,
-} from '../../src/project/workspace';
+import { computePackageInterfaceHash, type WorkspaceDiagnostic } from '../../src/project/workspace';
+import { withWorkspaceLimits } from '../../src/project/workspace/limits';
+import { type WorkspaceModuleAbi } from '../../src/project/workspace/contract';
 import { makeIndexes, parseWorkspaceSources } from '../../src/project/workspace/graphSource';
 import { workspaceFixture } from '../project/workspace/fixtures';
 

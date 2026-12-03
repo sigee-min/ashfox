@@ -4,7 +4,7 @@ import { sha256Digest } from '../provenance/digest';
 import { compareText } from '@ashfox/internal-contracts';
 import type { HookDiagnostic, HookSourceSpan, HookSourceUnit } from './contract';
 
-export type ImportRec = { path: string; resolved: string; alias: string; span: HookSourceSpan };
+type ImportRec = { path: string; resolved: string; alias: string; span: HookSourceSpan };
 export type SchemaRec = { name: string; ns: string; inline: boolean; span: HookSourceSpan };
 export type BlockRec = {
   kind: string;

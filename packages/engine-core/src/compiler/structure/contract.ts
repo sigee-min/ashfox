@@ -15,7 +15,7 @@ import type {
 import type { InteriorAuditReport, PlayableInteriorMeta } from './interior/contract';
 import type { CompiledInteriorRoom } from './interior/types';
 
-export type StructureAuditPillarId = 'architecture' | 'facade' | 'interior' | 'craft';
+type StructureAuditPillarId = 'architecture' | 'facade' | 'interior' | 'craft';
 
 export interface StructureAuditGate {
   readonly id: string;

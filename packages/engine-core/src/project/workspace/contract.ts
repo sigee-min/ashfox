@@ -77,7 +77,7 @@ export interface LockedDependency {
   readonly interfaceHash: Sha256Digest;
 }
 
-export type LockPackageSource = 'workspace' | 'cas';
+type LockPackageSource = 'workspace' | 'cas';
 
 export interface LockedPackage {
   readonly name: string;
@@ -110,14 +110,14 @@ export interface AuthoredAssetWorkspace {
   readonly lock: WorkspaceLock;
 }
 
-export interface WorkspaceFileWrite {
+interface WorkspaceFileWrite {
   readonly path: string;
   readonly source: string;
   /** Optional per-file compare-and-swap guard. */
   readonly expectedHash?: Sha256Digest | null;
 }
 
-export interface WorkspaceFileDelete {
+interface WorkspaceFileDelete {
   readonly path: string;
   /** Optional per-file compare-and-swap guard. */
   readonly expectedHash?: Sha256Digest;

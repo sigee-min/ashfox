@@ -11,7 +11,7 @@ import {
   evalSpline,
 } from './splines';
 
-export interface MacroTerrainField {
+interface MacroTerrainField {
   readonly gridSize: number;
   readonly cellSize: number;
   readonly heights: Float32Array;

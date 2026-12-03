@@ -4,13 +4,12 @@ import {
   ASHFOX_LOCK_FORMAT,
   ASHFOX_WORKSPACE_FORMAT,
   computeWorkspaceHash,
-  decodeUtf8Source,
-  normalizeLogicalPath,
-  readAuthoredAssetWorkspace,
   readWorkspaceLock,
   readWorkspaceManifest,
-  withWorkspaceLimits,
 } from '../../../src/project/workspace';
+import { decodeUtf8Source, normalizeLogicalPath } from '../../../src/project/workspace/path';
+import { readAuthoredAssetWorkspace } from '../../../src/project/workspace/reader';
+import { withWorkspaceLimits } from '../../../src/project/workspace/limits';
 import { assetSource, workspaceFixture } from './fixtures';
 
 const source = assetSource('main');

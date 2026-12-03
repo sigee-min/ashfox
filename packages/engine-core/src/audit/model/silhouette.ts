@@ -2,7 +2,7 @@ import { compareText } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../model/identity';
 import type { AuditObb } from './primObb';
 
-export interface SilhouetteSummary {
+interface SilhouetteSummary {
   readonly avgFillRatio: number;
   readonly avgCompactness: number;
   readonly frontSymmetryIoU: number;

@@ -43,14 +43,14 @@ export interface CustomPropMount {
   readonly zone_id?: string;
 }
 
-export interface PropCompileResult {
+interface PropCompileResult {
   readonly boxes: readonly SubVoxelBoxIR[];
   readonly custom_mounts: readonly CustomPropMount[];
   readonly hooks: readonly PlayableInteriorHook[];
   readonly surface_y_16: number;
 }
 
-export interface CompiledPropsBundle {
+interface CompiledPropsBundle {
   readonly boxes: readonly SubVoxelBoxIR[];
   readonly custom_mounts: readonly CustomPropMount[];
   readonly hooks: readonly PlayableInteriorHook[];
@@ -97,7 +97,7 @@ const facingAxes = (
   return { right: [1, 0], back: [0, 1] };
 };
 
-export interface OrganicTransform {
+interface OrganicTransform {
   readonly rotation_y_deg: number;
   readonly offset_x_16: number;
   readonly offset_z_16: number;

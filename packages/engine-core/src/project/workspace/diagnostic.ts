@@ -1,6 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
 
-export interface SourcePosition {
+interface SourcePosition {
   readonly offset: number;
   readonly line: number;
   readonly column: number;
@@ -14,7 +14,7 @@ export interface SourceRef {
   readonly end: SourcePosition;
 }
 
-export type WorkspaceDiagnosticSeverity = 'error' | 'warning';
+type WorkspaceDiagnosticSeverity = 'error' | 'warning';
 
 export interface WorkspaceDiagnostic {
   readonly severity: WorkspaceDiagnosticSeverity;
@@ -30,7 +30,7 @@ export type WorkspaceReadResult<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly diagnostics: readonly WorkspaceDiagnostic[] };
 
-export const emptyPosition = (): SourcePosition =>
+const emptyPosition = (): SourcePosition =>
   Object.freeze({
     offset: 0,
     line: 1,
@@ -45,11 +45,11 @@ export const syntheticSourceRef = (path: string, packageName: string | null = nu
     end: emptyPosition(),
   });
 
-export interface SourceLineIndex {
+interface SourceLineIndex {
   readonly starts: readonly number[];
 }
 
-export const createSourceLineIndex = (source: string): SourceLineIndex => {
+const createSourceLineIndex = (source: string): SourceLineIndex => {
   const starts = [0];
   for (let index = 0; index < source.length; index += 1) {
     if (source[index] === '\n') starts.push(index + 1);
@@ -77,7 +77,7 @@ const positionAtIndexed = (
   });
 };
 
-export const sourceRefAtIndexed = (
+const sourceRefAtIndexed = (
   packageName: string | null,
   path: string,
   source: string,

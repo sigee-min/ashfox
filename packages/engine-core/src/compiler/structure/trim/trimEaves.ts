@@ -39,7 +39,7 @@ const STRIP_SCRATCH: {
 } = { from: [0, 0, 0], to: [0, 0, 0] };
 
 export type V3 = readonly [number, number, number];
-export type StripSpec = readonly [
+type StripSpec = readonly [
   number,
   number,
   number,

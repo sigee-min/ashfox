@@ -1,6 +1,6 @@
 import type { AnimationVec3, TransformChannel, TransformKeyframe } from '../../model';
 
-export interface OptimizedMinecraftChannel {
+interface OptimizedMinecraftChannel {
   keys: readonly TransformKeyframe[];
   constant?: AnimationVec3;
 }

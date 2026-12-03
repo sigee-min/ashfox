@@ -56,7 +56,7 @@ export const writeVfxRgbaPixel = (
   rgba[offset + 3] = alphaByte;
 };
 
-export interface PaletteContrastMetrics {
+interface PaletteContrastMetrics {
   readonly coreL: number;
   readonly midL: number;
   readonly edgeL: number;

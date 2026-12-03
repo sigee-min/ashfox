@@ -289,14 +289,14 @@ export const readGrain = (file: string, raw: unknown, pointer: string): SpriteGr
   };
 };
 
-export const readColor = (file: string, value: unknown, pointer: string): string => {
+const readColor = (file: string, value: unknown, pointer: string): string => {
   if (typeof value !== 'string' || !/^#[0-9a-f]{6}$/iu.test(value)) {
     failSprite(file, pointer, '#RRGGBB', value);
   }
   return (value as string).toLowerCase();
 };
 
-export const readRgbaColor = (file: string, value: unknown, pointer: string): string => {
+const readRgbaColor = (file: string, value: unknown, pointer: string): string => {
   if (typeof value !== 'string' || !/^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/iu.test(value)) {
     failSprite(file, pointer, '#RRGGBB or #RRGGBBAA', value);
   }

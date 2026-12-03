@@ -11,13 +11,13 @@ export type GltfExtensionName =
   | 'MSFT_lod'
   | 'MSFT_screencoverage';
 
-export interface GltfAsset {
+interface GltfAsset {
   version: Gltf2ExportProfile['version'];
   generator: string;
   copyright?: string;
 }
 
-export interface GltfBuffer {
+interface GltfBuffer {
   byteLength: number;
   uri?: string;
 }
@@ -67,11 +67,11 @@ export interface GltfPrimitive {
   mode?: 4;
 }
 
-export interface GltfMsftLodExtension {
+interface GltfMsftLodExtension {
   ids: number[];
 }
 
-export interface GltfMsftScreenCoverageExtension {
+interface GltfMsftScreenCoverageExtension {
   screencoverage: number[];
 }
 
@@ -84,7 +84,7 @@ export interface GltfMesh {
   };
 }
 
-export interface GltfExtMeshGpuInstancing {
+interface GltfExtMeshGpuInstancing {
   attributes: {
     TRANSLATION: number;
     ROTATION?: number;
@@ -92,19 +92,19 @@ export interface GltfExtMeshGpuInstancing {
   };
 }
 
-export interface GltfAshfoxLodExtras {
+interface GltfAshfoxLodExtras {
   distances: readonly number[];
   hysteresis?: number;
   boundingSphere?: readonly [number, number, number, number];
 }
 
-export interface GltfNodeExtensions {
+interface GltfNodeExtensions {
   EXT_mesh_gpu_instancing?: GltfExtMeshGpuInstancing;
   MSFT_lod?: GltfMsftLodExtension;
   MSFT_screencoverage?: GltfMsftScreenCoverageExtension;
 }
 
-export interface GltfNodeExtras {
+interface GltfNodeExtras {
   ashfoxId?: string;
   ashfoxKind?:
     | 'bone'
@@ -148,13 +148,13 @@ export interface GltfSkin {
   joints: number[];
 }
 
-export interface GltfExternalImage {
+interface GltfExternalImage {
   uri: string;
   mimeType?: string;
   name?: string;
 }
 
-export interface GltfEmbeddedImage {
+interface GltfEmbeddedImage {
   bufferView: number;
   mimeType: 'image/png' | 'image/jpeg';
   name?: string;
@@ -175,14 +175,14 @@ export interface GltfSampler {
   wrapT: 10497;
 }
 
-export interface GltfKhrTextureTransform {
+interface GltfKhrTextureTransform {
   offset?: [number, number];
   rotation?: number;
   scale?: [number, number];
   texCoord?: number;
 }
 
-export interface GltfTextureInfo {
+interface GltfTextureInfo {
   index: number;
   extensions?: {
     KHR_texture_transform?: GltfKhrTextureTransform;
@@ -213,13 +213,13 @@ export interface GltfMaterial {
   };
 }
 
-export interface GltfAnimationSampler {
+interface GltfAnimationSampler {
   input: number;
   output: number;
   interpolation?: 'LINEAR' | 'STEP';
 }
 
-export interface GltfAnimationChannel {
+interface GltfAnimationChannel {
   sampler: number;
   target: {
     node: number;

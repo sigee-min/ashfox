@@ -17,7 +17,7 @@ import { assertValidatedExportTargetDocument, validateExportTarget } from '../..
 import type { ExportBundle } from '../../contract';
 import { buildMinecraftJavaBlockState, buildMinecraftJavaPackMetadata } from './pack';
 
-export interface MinecraftJavaFace {
+interface MinecraftJavaFace {
   uv: [number, number, number, number];
   texture: string;
   rotation?: 90 | 180 | 270;
@@ -25,14 +25,14 @@ export interface MinecraftJavaFace {
   tintindex?: number;
 }
 
-export interface MinecraftJavaAxisRotation {
+interface MinecraftJavaAxisRotation {
   origin: [number, number, number];
   axis: 'x' | 'y' | 'z';
   angle: number;
   rescale?: boolean;
 }
 
-export interface MinecraftJavaEulerRotation {
+interface MinecraftJavaEulerRotation {
   origin: [number, number, number];
   x?: number;
   y?: number;
@@ -40,7 +40,7 @@ export interface MinecraftJavaEulerRotation {
   rescale?: boolean;
 }
 
-export interface MinecraftJavaElement {
+interface MinecraftJavaElement {
   name?: string;
   from: [number, number, number];
   to: [number, number, number];
@@ -50,7 +50,7 @@ export interface MinecraftJavaElement {
   faces: Partial<Record<CubeFaceDirection, MinecraftJavaFace>>;
 }
 
-export interface MinecraftJavaModel {
+interface MinecraftJavaModel {
   parent?: string;
   ambientocclusion?: boolean;
   gui_light?: 'front';

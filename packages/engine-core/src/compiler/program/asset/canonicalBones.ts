@@ -13,7 +13,7 @@ import { lowerAssetFrameToBoneTransform } from './frameLower';
 import type { InstantiatedBone } from './ir';
 import { addIssue, vector, type Location } from './canonicalSupport';
 
-export interface BonePlan {
+interface BonePlan {
   readonly bones: readonly BoneNode[];
   readonly roots: readonly EntityId[];
   readonly semanticToId: ReadonlyMap<string, string>;

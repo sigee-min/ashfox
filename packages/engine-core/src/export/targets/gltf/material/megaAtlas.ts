@@ -203,7 +203,7 @@ const buildAtlasMaterialsForBucket = (
   }
 };
 
-export interface MegaAtlasBucketPack {
+interface MegaAtlasBucketPack {
   readonly packedTextureIds: ReadonlySet<string>;
   readonly uvRectByTextureId: ReadonlyMap<string, MegaAtlasRect>;
 }

@@ -15,7 +15,7 @@ export type UvRect = readonly [number, number, number, number];
  * Asset workspaces fix that baseline; the derived document retains a compact
  * multiplier for renderer and export APIs.
  */
-export const SURFACE_PIXEL_DENSITIES = [1, 2, 4, 8] as const;
+const SURFACE_PIXEL_DENSITIES = [1, 2, 4, 8] as const;
 export type SurfacePixelDensity = (typeof SURFACE_PIXEL_DENSITIES)[number];
 
 export const isSurfacePixelDensity = (value: unknown): value is SurfacePixelDensity =>

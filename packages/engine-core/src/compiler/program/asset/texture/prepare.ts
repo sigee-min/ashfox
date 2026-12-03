@@ -21,7 +21,7 @@ import type { TextureStamp } from './raster';
 import { prepareStamps } from './stamps';
 import { integerContract, propertyIssue, type TextureReporter } from './report';
 
-export const MAX_PIXELS = 4096 * 4096;
+const MAX_PIXELS = 4096 * 4096;
 
 const ALLOWED_TOP_STATEMENTS = new Set([
   'property',

@@ -17,12 +17,12 @@ import { exportPresetForProfile } from '../compatibility/target';
 import { snapshotExportTargetDocument } from './profileSnapshot';
 import { snapshotAssetProject } from './projectSnapshot';
 
-export interface ExportTargetValidation {
+interface ExportTargetValidation {
   profileId: ExportFormatProfile['id'];
   errorMessage: string;
 }
 
-export interface ValidatedExportTarget<TProfileId extends ExportFormatProfile['id']> {
+interface ValidatedExportTarget<TProfileId extends ExportFormatProfile['id']> {
   document: ExportAdaptedDocument;
   profile: Extract<ExportFormatProfile, { id: TProfileId }>;
   findings: readonly InvariantFinding[];

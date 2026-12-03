@@ -15,13 +15,7 @@ const cubicBezierDeriv = (u: number, p1: number, p2: number): number => {
 };
 
 /** Evaluate standard CSS/Blender cubic-bezier(x1, y1, x2, y2) easing for t in [0, 1]. */
-export const evalCubicBezier = (
-  t: number,
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-): number => {
+const evalCubicBezier = (t: number, x1: number, y1: number, x2: number, y2: number): number => {
   if (t <= 0) return 0;
   if (t >= 1) return 1;
   let u = t;
@@ -145,7 +139,7 @@ const clampMonotoneInterval = (
  * Fritsch-Carlson monotone cubic Hermite tangents.
  * Guarantees zero hold-overshoot and exact C1 loop boundary continuity when cyclic=true.
  */
-export const computeMonotoneTangents = (
+const computeMonotoneTangents = (
   keys: readonly ScalarKey[],
   cyclic: boolean,
 ): readonly number[] => {
@@ -203,7 +197,7 @@ const evalHermite = (
   return h00 * y0 + h10 * dt * m0 + h01 * y1 + h11 * dt * m1;
 };
 
-export interface SampleChannelOptions {
+interface SampleChannelOptions {
   readonly loop?: boolean;
   readonly duration?: number;
 }

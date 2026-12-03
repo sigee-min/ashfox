@@ -72,7 +72,7 @@ export const rotateVec3ByQuat = (v: Vec3, q: Quat): Vec3 => {
 };
 
 /** Geodesic angle in radians between two unit quaternions, in [0, pi]. */
-export const quatAngleRad = (a: Quat, b: Quat): number => {
+const quatAngleRad = (a: Quat, b: Quat): number => {
   const d = Math.min(1, Math.abs(dotQuat(normalizeQuat(a), normalizeQuat(b))));
   return 2 * Math.acos(d);
 };

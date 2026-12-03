@@ -111,12 +111,12 @@ export interface AssetVectorValue {
   readonly values: readonly AssetNumberValue[];
 }
 
-export interface AssetVectorDescriptor {
+interface AssetVectorDescriptor {
   readonly arity: 2 | 3 | 4;
   readonly component: AssetVectorComponentType;
 }
 
-export const assetVectorDescriptor = (type: AssetVectorValueType): AssetVectorDescriptor | null => {
+const assetVectorDescriptor = (type: AssetVectorValueType): AssetVectorDescriptor | null => {
   if (type === 'vec2<unit>') return Object.freeze({ arity: 2, component: 'unit' });
   if (type === 'vec2<ratio>') return Object.freeze({ arity: 2, component: 'ratio' });
   if (type === 'vec2<texel>') return Object.freeze({ arity: 2, component: 'texel' });
@@ -153,54 +153,54 @@ export const isAssetNumberValueShape = (value: AssetNumberValue): boolean => {
 export type AssetValue =
   AssetNumberValue | AssetBooleanValue | AssetColorValue | AssetStringValue | AssetVectorValue;
 
-export interface AssetTypedExpressionBase {
+interface AssetTypedExpressionBase {
   readonly span: SourceSpan;
   readonly type: AssetExpressionType;
 }
 
-export interface AssetTypedNumberExpression extends AssetTypedExpressionBase {
+interface AssetTypedNumberExpression extends AssetTypedExpressionBase {
   readonly kind: 'number';
   readonly type: AssetExpressionScalarType;
   readonly value: AssetExactNumber;
 }
 
-export interface AssetTypedBooleanExpression extends AssetTypedExpressionBase {
+interface AssetTypedBooleanExpression extends AssetTypedExpressionBase {
   readonly kind: 'boolean';
   readonly type: 'bool';
   readonly value: boolean;
 }
 
-export interface AssetTypedColorExpression extends AssetTypedExpressionBase {
+interface AssetTypedColorExpression extends AssetTypedExpressionBase {
   readonly kind: 'color';
   readonly type: 'color';
   readonly value: string;
 }
 
-export interface AssetTypedStringExpression extends AssetTypedExpressionBase {
+interface AssetTypedStringExpression extends AssetTypedExpressionBase {
   readonly kind: 'string';
   readonly type: 'string';
   readonly value: string;
 }
 
-export interface AssetTypedNameExpression extends AssetTypedExpressionBase {
+interface AssetTypedNameExpression extends AssetTypedExpressionBase {
   readonly kind: 'name';
   readonly name: string;
 }
 
-export interface AssetTypedUnaryExpression extends AssetTypedExpressionBase {
+interface AssetTypedUnaryExpression extends AssetTypedExpressionBase {
   readonly kind: 'unary';
   readonly operator: '+' | '-';
   readonly operand: AssetTypedExpression;
 }
 
-export interface AssetTypedBinaryExpression extends AssetTypedExpressionBase {
+interface AssetTypedBinaryExpression extends AssetTypedExpressionBase {
   readonly kind: 'binary';
   readonly operator: ProgramBinaryOperator;
   readonly left: AssetTypedExpression;
   readonly right: AssetTypedExpression;
 }
 
-export interface AssetTypedVectorExpression extends AssetTypedExpressionBase {
+interface AssetTypedVectorExpression extends AssetTypedExpressionBase {
   readonly kind: 'vector';
   readonly values: readonly AssetTypedExpression[];
 }
@@ -222,7 +222,7 @@ export interface AssetTypedCallExpression extends AssetTypedExpressionBase {
   readonly args: readonly AssetTypedExpression[];
 }
 
-export interface AssetTypedMemberExpression extends AssetTypedExpressionBase {
+interface AssetTypedMemberExpression extends AssetTypedExpressionBase {
   readonly kind: 'member';
   readonly object: AssetTypedExpression;
   readonly member: 'x' | 'y' | 'z';

@@ -22,7 +22,7 @@ import {
 } from './geometrySupport';
 
 /** Canonical pivots are an unrotated bind layout; runtimes subtract parent pivots. */
-export const appendBindLayout = (
+const appendBindLayout = (
   parentOrigin: AssetExactUnitVector,
   parentFrame: AssetExactFrame,
 ): AssetExactFrame | null =>

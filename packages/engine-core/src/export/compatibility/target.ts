@@ -3,7 +3,7 @@ import type { ExportFormatProfile } from '../../model/exportFormat';
 import type { ExportPreset } from './contract';
 import { registeredExportCompatibilityEntries, type ExportCompatibilityEntry } from './registry';
 
-export interface CurrentExportTargetDescriptor {
+interface CurrentExportTargetDescriptor {
   readonly preset: ExportPreset;
   readonly target: Readonly<{
     readonly id: ExportTargetId;
@@ -12,7 +12,7 @@ export interface CurrentExportTargetDescriptor {
   readonly namespaceRequired: boolean;
 }
 
-export class ExportTargetContractError extends TypeError {
+class ExportTargetContractError extends TypeError {
   readonly code = 'export.target_contract_invalid' as const;
 
   constructor(

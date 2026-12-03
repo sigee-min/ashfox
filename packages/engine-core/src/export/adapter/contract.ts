@@ -6,7 +6,7 @@ export interface MinecraftTextureBinding {
   particle?: boolean;
 }
 
-export interface MinecraftResourceLocation {
+interface MinecraftResourceLocation {
   namespace: string;
   path: string;
 }

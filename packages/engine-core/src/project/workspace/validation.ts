@@ -25,14 +25,14 @@ import {
 
 const manifestRef = syntheticSourceRef('ashfox.workspace.json');
 
-export const workspacePackageFromLock = (pkg: LockedPackage): WorkspacePackageView => ({
+const workspacePackageFromLock = (pkg: LockedPackage): WorkspacePackageView => ({
   name: pkg.name,
   root: pkg.root,
   manifest: pkg.manifest,
   source: pkg.source,
 });
 
-export const workspacePackageFromManifest = (pkg: WorkspacePackage): WorkspacePackageView => ({
+const workspacePackageFromManifest = (pkg: WorkspacePackage): WorkspacePackageView => ({
   name: pkg.name,
   root: pkg.root,
   manifest: pkg.manifest,

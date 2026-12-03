@@ -1,6 +1,6 @@
 import type { Vec3 } from './identity';
 
-export type CanonicalQuaternion = readonly [number, number, number, number];
+type CanonicalQuaternion = readonly [number, number, number, number];
 
 /** Shared target X-then-Y-then-Z transform convention. */
 export const canonicalQuaternionFromEuler = (rotation: Vec3): CanonicalQuaternion => {
