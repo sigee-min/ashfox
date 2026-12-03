@@ -210,11 +210,13 @@ const runBuildStructureTask = async (
     throw new BuildFailure('workspace.compile', 'Expected structure', 3);
   }
   const targets: TargetOutput[] = [];
+  const warnings: FailureDiagnostic[] = [];
   for (const target of task.targets) {
     const delivered = await deliverProductTarget(target, product, {
       buildKey: LINEAGE_PLACEHOLDER_KEY,
       extractLineage: true,
     });
+    warnings.push(...delivered.warnings);
     targets.push({
       targetName: target.name,
       files: delivered.files,
@@ -228,6 +230,7 @@ const runBuildStructureTask = async (
     productKind: 'structure',
     metadata: PRODUCT_DELIVERY_REGISTRY.structure.buildMetadata(product),
     audit: product.structure.audit,
+    ...(warnings.length > 0 ? { warnings } : {}),
     targets,
   };
 };
@@ -241,12 +244,14 @@ const runBuildModelTask = async (
   PRODUCT_DELIVERY_REGISTRY.model.assertGate(firstTargetName, product);
   const opened = openModelProject(product, LINEAGE_PLACEHOLDER_KEY);
   const targets: TargetOutput[] = [];
+  const warnings: FailureDiagnostic[] = [];
   for (const target of task.targets) {
     const delivered = await deliverProductTarget(target, product, {
       buildKey: LINEAGE_PLACEHOLDER_KEY,
       extractLineage: true,
       resolveModelProject: () => opened,
     });
+    warnings.push(...delivered.warnings);
     targets.push({
       targetName: target.name,
       files: delivered.files,
@@ -270,6 +275,7 @@ const runBuildModelTask = async (
       product.hooks,
       product.telemetry?.anchors?.map((a) => a.id),
     ),
+    ...(warnings.length > 0 ? { warnings } : {}),
     targets,
   };
 };

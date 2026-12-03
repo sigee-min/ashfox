@@ -71,6 +71,11 @@ The runtime manifest records the GLB's actual `requiredExtensions`; an optimized
 asset may need Meshopt and mesh-quantization support in the receiving importer.
 Use portable output unless you have checked your importer's extension support.
 
+Every model and structure GLB is measured against its runtime performance budget
+(draw calls, triangles, bytes and LOD ratios) whatever its encoding. A portable
+GLB over budget builds with a `quality.performance` warning naming the exceeded
+metrics and suggested fixes; an `optimized` GLB over budget fails the build.
+
 GLB geometry follows the existing glTF exporter: one source `u` is encoded as
 1/16 meter. The model's `coordinateSystem: gltf2` describes the encoded basis.
 Let the receiving engine's GLB importer handle its axis/handedness conversion.

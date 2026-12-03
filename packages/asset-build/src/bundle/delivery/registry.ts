@@ -33,7 +33,7 @@ interface DeliveredTargetResult {
   readonly files: readonly Artifact[];
   readonly lineageTemplate?: Record<string, unknown>;
   readonly performance?: GlbPerformanceMetrics;
-  readonly diagnostics?: readonly FailureDiagnostic[];
+  readonly warnings: readonly FailureDiagnostic[];
 }
 
 const deliverWithStrategy = async <TProduct extends CompiledProduct>(
@@ -48,12 +48,18 @@ const deliverWithStrategy = async <TProduct extends CompiledProduct>(
     product,
     context,
   );
-  const performance = evaluateGlbBudget(target, strategy.performanceKind?.(product), files);
+  const budget = evaluateGlbBudget(
+    target,
+    strategy.performanceKind?.(product),
+    files,
+    product.sourcePath,
+  );
+  const warnings = [...(diagnostics ?? []), ...budget.warnings];
   return {
     files,
     ...(lineageTemplate ? { lineageTemplate } : {}),
-    ...(performance ? { performance } : {}),
-    ...(diagnostics && diagnostics.length > 0 ? { diagnostics } : {}),
+    ...(budget.metrics ? { performance: budget.metrics } : {}),
+    warnings,
   };
 };
 

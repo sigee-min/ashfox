@@ -77,7 +77,7 @@ const compileExportTarget = async (
     resolveModelProject: (modelProduct) =>
       openTargetProject(modelProduct, compiled.buildKey, key, projects, remaining),
   });
-  if (delivered.diagnostics) warnings.push(...delivered.diagnostics);
+  warnings.push(...delivered.warnings);
   const uses = remaining.get(key)! - 1;
   remaining.set(key, uses);
   if (uses === 0) projects.delete(key);

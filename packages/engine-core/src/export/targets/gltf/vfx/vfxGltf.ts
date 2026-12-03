@@ -1,12 +1,6 @@
 import { mulQuat, quatFromAxisAngle, quatFromEulerXyzDeg } from '../../../../animation/quat';
 import { clamp01 } from '@ashfox/internal-contracts';
-import {
-  linearFactor,
-  srgbFromHex,
-  toLinear,
-  type LinearRgb,
-} from '../../../../textures/colorSpace';
-import { createVertexColorWriter } from '../../../../textures/vertexColor';
+import { srgbFromHex, toLinear, type LinearRgb } from '../../../../textures/colorSpace';
 import type {
   CompiledVfx,
   CompiledVfxElement,
@@ -27,7 +21,6 @@ import {
 import { vfxClipSpans, type VfxParticleClip } from '../../../../vfx/particleLife';
 import type { GltfAnimation, GltfDocument, GltfNode } from '../contract';
 import { buildGlb } from '../mesh/glb';
-import { addVertexColorAttribute, type VertexColorAttribute } from '../mesh/primitive';
 import {
   UNIT_SCALE,
   type VfxGlbState,
@@ -36,8 +29,8 @@ import {
   addUnlitMaterial,
   createVfxGlbState,
   uploadTextureImage,
-  visibilityTrackStart,
 } from './vfxState';
+import { type VfxFrame, emitVfxFrameSkin } from './vfxFrames';
 import { type VfxSkinCopy, emitVfxSkinnedChunks, weldVfxPositions } from './vfxSkin';
 
 const createAlphaMaterialResolver = (
@@ -63,25 +56,6 @@ const createAlphaMaterialResolver = (
   };
 };
 
-/** Per-frame flat vertex alpha (COLOR_0) so every frame of an element shares one material. */
-const createVertexAlphaResolver = (
-  state: VfxGlbState,
-  vertexCount: number,
-): ((alpha: number) => VertexColorAttribute) => {
-  const cache = new Map<number, VertexColorAttribute>();
-  const white = linearFactor(1, 1, 1);
-  return (alpha: number): VertexColorAttribute => {
-    const byte = Math.round(clamp01(alpha) * 255);
-    const existing = cache.get(byte);
-    if (existing !== undefined) return existing;
-    const colors = createVertexColorWriter(4);
-    colors.repeat(vertexCount, white, 1, byte / 255);
-    const attribute = addVertexColorAttribute(state.writer, colors.finish());
-    cache.set(byte, attribute);
-    return attribute;
-  };
-};
-
 /**
  * Bakes each dissolve frame's life-curve alpha into its atlas cell so every frame shares one
  * material and selects its cell (and opacity) purely through its UV-cell transform.
@@ -102,55 +76,6 @@ const bakeDissolveFrameAlpha = (el: CompiledVfxElement): Uint8Array => {
     }
   }
   return rgba;
-};
-
-const emitStepChildren = (
-  state: VfxGlbState,
-  anim: GltfAnimation,
-  el: CompiledVfxElement,
-  duration: number,
-  count: number,
-  posAcc: number,
-  normAcc: number,
-  indices: number,
-  buildStep: (stepIndex: number) => {
-    readonly uvAcc: number;
-    readonly matIndex: number;
-    readonly colorAttr?: VertexColorAttribute;
-  },
-): readonly number[] => {
-  const span = Math.max(0.01, el.endTime - el.startTime);
-  const children: number[] = [];
-  for (let f = 0; f < count; f += 1) {
-    const { uvAcc, matIndex, colorAttr } = buildStep(f);
-    const meshIndex = addStaticElementMesh(
-      state,
-      `${el.id}_f${f}`,
-      posAcc,
-      normAcc,
-      uvAcc,
-      indices,
-      matIndex,
-      colorAttr,
-    );
-    const childIndex = state.nodes.length;
-    state.nodes.push({
-      name: `vfx_el_${el.id}_f${f}`,
-      mesh: meshIndex,
-      scale: f === 0 ? [1, 1, 1] : [0, 0, 0],
-    });
-    children.push(childIndex);
-    const t0 = Number((el.startTime + (f / count) * span).toFixed(4));
-    const t1 = Number((el.startTime + ((f + 1) / count) * span).toFixed(4));
-    const times: number[] = f === 0 ? [t0] : [visibilityTrackStart(t0), t0];
-    const vals: number[] = f === 0 ? [1, 1, 1] : [0, 0, 0, 1, 1, 1];
-    if (f < count - 1 && t1 <= duration) {
-      times.push(t1);
-      vals.push(0, 0, 0);
-    }
-    addAnimatedChannel(state, anim, childIndex, 'scale', times, vals, 3, 'STEP');
-  }
-  return children;
 };
 
 const emitSpinTrack = (
@@ -198,42 +123,39 @@ const emitElementBody = (
   anim: GltfAnimation,
   el: CompiledVfxElement,
   duration: number,
-  node: GltfNode,
-  posAcc: number,
-  normAcc: number,
-  uvAcc: number | undefined,
-  indices: number,
+  root: { readonly index: number; readonly node: GltfNode },
   getAlphaMat: (alpha: number) => number,
 ): void => {
   const alphaInfo = analyzeAlphaCurve(el.alphaCurve);
   if (!el.dissolveAtlas && !alphaInfo.varies) {
-    node.mesh = addStaticElementMesh(
+    const accessors = state.writer.addInterleavedVertexAccessors(
+      el.mesh.positions.map((v) => v * UNIT_SCALE),
+      el.mesh.normals,
+      el.mesh.uvs,
+    );
+    const indices = state.writer.addIndexAccessor(el.mesh.indices);
+    root.node.mesh = addStaticElementMesh(
       state,
       el.id,
-      posAcc,
-      normAcc,
-      uvAcc,
+      accessors.position,
+      accessors.normal,
+      accessors.uv,
       indices,
       getAlphaMat(alphaInfo.midAlpha),
     );
     return;
   }
-  const count = el.dissolveAtlas
-    ? el.dissolveAtlas.frameCount
-    : Math.max(4, Math.min(8, el.alphaCurve.length * 2 + 2));
-  const sharedMat = getAlphaMat(1);
-  const getAlphaColors = createVertexAlphaResolver(state, el.mesh.positions.length / 3);
-  node.children = [
-    ...emitStepChildren(state, anim, el, duration, count, posAcc, normAcc, indices, (f) => ({
-      uvAcc: el.dissolveAtlas
-        ? state.writer.addFloatAccessor(computeDissolveCellUvs(el, f), 2, false, 34962)
-        : uvAcc!,
-      matIndex: sharedMat,
-      ...(el.dissolveAtlas
-        ? {}
-        : { colorAttr: getAlphaColors(evalScalarLifeCurve(el.alphaCurve, (f + 0.5) / count)) }),
-    })),
-  ];
+  const atlas = el.dissolveAtlas;
+  const count = atlas ? atlas.frameCount : Math.max(4, Math.min(8, el.alphaCurve.length * 2 + 2));
+  const frames: VfxFrame[] = Array.from({ length: count }, (_, f) =>
+    atlas
+      ? { uvs: computeDissolveCellUvs(el, f) }
+      : {
+          uvs: el.mesh.uvs,
+          alpha: Math.round(clamp01(evalScalarLifeCurve(el.alphaCurve, (f + 0.5) / count)) * 255),
+        },
+  );
+  emitVfxFrameSkin(state, anim, el, duration, root, frames, getAlphaMat(1));
 };
 
 const emitElement = (
@@ -247,28 +169,11 @@ const emitElement = (
   const rgba = el.dissolveAtlas ? bakeDissolveFrameAlpha(el) : el.texture.rgba;
   const imageIndex = uploadTextureImage(state, `vfx_${el.id}`, texW, texH, rgba);
   const getAlphaMat = createAlphaMaterialResolver(state, el, imageIndex);
-  const accessors = state.writer.addInterleavedVertexAccessors(
-    el.mesh.positions.map((v) => v * UNIT_SCALE),
-    el.mesh.normals,
-    el.dissolveAtlas ? undefined : el.mesh.uvs,
-  );
-  const indices = state.writer.addIndexAccessor(el.mesh.indices);
   const baseQuat = el.rotationDeg ? quatFromEulerXyzDeg(el.rotationDeg) : ([0, 0, 0, 1] as const);
   const nodeIndex = state.nodes.length;
   const node = buildElementRootNode(el, baseQuat);
   state.nodes.push(node);
-  emitElementBody(
-    state,
-    anim,
-    el,
-    duration,
-    node,
-    accessors.position,
-    accessors.normal,
-    accessors.uv,
-    indices,
-    getAlphaMat,
-  );
+  emitElementBody(state, anim, el, duration, { index: nodeIndex, node }, getAlphaMat);
   state.rootNodes.push(nodeIndex);
   emitSpinTrack(state, anim, nodeIndex, el, baseQuat);
   const scaleTrack = scaleStopsToTrack(el, duration);
