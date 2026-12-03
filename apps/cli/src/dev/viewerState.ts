@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import type { NodeCheckResult, Snapshot } from '@ashfox/asset-build';
+import type { Snapshot } from '@ashfox/asset-build';
 import { evaluateSoundQuality } from '@ashfox/audio-core';
 import {
   collectInspectRefs,
@@ -27,12 +27,7 @@ const soundWaveBins = (wav: Uint8Array, frames: number, channels: number): numbe
   });
 };
 
-const computeAuditScore = (
-  prepared: ReturnType<typeof prepare>,
-  checked: NodeCheckResult,
-): number | null => {
-  const checkedScore = checked.products[0]?.audit?.score;
-  if (typeof checkedScore === 'number') return Number(checkedScore.toFixed(2));
+const computeAuditScore = (prepared: ReturnType<typeof prepare>): number | null => {
   const product = prepared.product;
   if (product?.kind === 'model') {
     const report = evaluateAssetQuality({ model: product.model, telemetry: product.telemetry });
@@ -116,12 +111,11 @@ const attachViewerPayload = (
 export const toViewerState = (
   input: string,
   snapshot: Snapshot,
-  checked: NodeCheckResult,
   prepared: ReturnType<typeof prepare>,
   revision: number,
   prevScore: number | null,
 ): DevViewerState => {
-  const auditScore = computeAuditScore(prepared, checked);
+  const auditScore = computeAuditScore(prepared);
   const auditDelta =
     auditScore !== null && prevScore !== null ? Number((auditScore - prevScore).toFixed(2)) : null;
   const product = prepared.product;
