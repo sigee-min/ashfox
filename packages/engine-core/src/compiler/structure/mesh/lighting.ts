@@ -66,19 +66,11 @@ const PROFILES = {
   torch: profile(255, 195, 110, 'torch', '#ffc36e', 0.95, 6),
 } as const satisfies Record<string, EmissiveProfile>;
 
-const STATE_PROFILE_RULES: readonly [string, EmissiveProfile][] = [
-  ['soul_lantern', PROFILES.soul],
-  ['sea_lantern', PROFILES.soul],
-  ['campfire', PROFILES.hearth],
-  ['furnace', PROFILES.furnace],
-  ['torch', PROFILES.torch],
-];
-
 const emissiveProfileForTag = (tag: string, desc: BlockDescriptor): EmissiveProfile | null => {
   if (tag.includes('soul')) return PROFILES.soul;
   if (tag.includes('rune')) return PROFILES.rune;
-  if (tag.includes('lantern') || tag.includes('lamp') || desc.light) return PROFILES.lantern;
-  return null;
+  if (tag.includes('lantern') || tag.includes('lamp')) return PROFILES.lantern;
+  return desc.emissive ? PROFILES[desc.emissive] : null;
 };
 
 const collectEmissiveAliases = (
@@ -97,13 +89,9 @@ const collectEmissiveAliases = (
 };
 
 const precomputeStateProfiles = (
-  states: readonly string[],
   descs: readonly BlockDescriptor[],
 ): readonly (EmissiveProfile | null)[] =>
-  states.map((state, v) => {
-    if (!descs[v]!.light) return null;
-    return STATE_PROFILE_RULES.find(([key]) => state.includes(key))?.[1] ?? PROFILES.lantern;
-  });
+  descs.map((desc) => (desc.emissive ? PROFILES[desc.emissive] : null));
 
 interface RingQueue {
   readonly queue: Int32Array;
@@ -216,9 +204,6 @@ interface RgbCtx {
   readonly ring: RingQueue;
 }
 
-const isWindowState = (state: string, desc: BlockDescriptor): boolean =>
-  desc.top === 'glass' || state.includes('glass_pane') || state.includes('minecraft:glass');
-
 const seedCellGlow = (ctx: RgbCtx, idx: number, r: number, g: number, b: number): void => {
   ctx.blockR[idx] = Math.max(ctx.blockR[idx]!, r);
   ctx.blockG[idx] = Math.max(ctx.blockG[idx]!, g);
@@ -232,7 +217,7 @@ const seedBlockLights = (
 ): readonly PlayableLight[] => {
   const [w, h, d] = ctx.grid.size;
   const emissiveAliases = collectEmissiveAliases(customModels);
-  const stateProfiles = precomputeStateProfiles(ctx.grid.states, ctx.descs);
+  const stateProfiles = precomputeStateProfiles(ctx.descs);
   const lights: PlayableLight[] = [];
   for (let idx = 0; idx < w * h * d; idx += 1) {
     const v = ctx.grid.voxels[idx]!;
@@ -246,11 +231,7 @@ const seedBlockLights = (
         (emissiveAliases.has(tag) ? PROFILES.rune : null))
       : stateProfiles[v]!;
     if (!active) {
-      if (
-        !tag &&
-        isWindowState(ctx.grid.states[v]!, ctx.descs[v]!) &&
-        isWindowInteriorFacing(ctx.grid, x, y, z)
-      ) {
+      if (!tag && ctx.descs[v]!.material === 'glass' && isWindowInteriorFacing(ctx.grid, x, y, z)) {
         seedCellGlow(ctx, idx, 235, 175, 95);
       }
       continue;

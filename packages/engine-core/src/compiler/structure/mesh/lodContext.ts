@@ -1,13 +1,11 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { CubeFaceDirection } from '../../../model/scene';
-import { parseSurfaceColor } from '../../../textures/color';
-import { hexToOklch, oklchToHex } from '../../../textures/oklch';
 import { BatchStore, createBatchDraft, pushQuad, type BatchDraft } from './batch';
 import type { BlockDescriptor, BlockRenderLayer } from '../tiles/blocks';
 import type { StructureGrid, StructureLightingField } from '../contract';
 import { computeFaceShade, FACE_BASIS } from './lighting';
 import type { CachedBlockState } from './shapes';
-import { paintTileRects } from '../tiles/tiles';
+import { tileMeanSrgb } from '../tiles/tileSemantics';
 import { DIRS6 } from '../gridQuery';
 import { isInsideEnclosedRoom, linearToSrgb } from '../weather/vertexWeather';
 
@@ -50,24 +48,8 @@ const srgbLin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055)
 const tileAlbedo = (ctx: LodCtx, tile: string): P3 => {
   const hit = ctx.albedo.get(tile);
   if (hit) return hit;
-  let [l, a, b, w] = [0, 0, 0, 0];
-  for (const r of paintTileRects(tile, 1, ctx.grid.seed, 0)) {
-    if (r.alpha === 0) continue;
-    const area = r.w * r.h;
-    const ok = hexToOklch(r.color);
-    const rad = (ok.h * Math.PI) / 180;
-    l += ok.l * area;
-    a += ok.c * Math.cos(rad) * area;
-    b += ok.c * Math.sin(rad) * area;
-    w += area;
-  }
-  let res: P3 = [0.5, 0.5, 0.5];
-  if (w > 0) {
-    const ch = Math.hypot(a / w, b / w);
-    const h = ch < 1e-6 ? 0 : ((Math.atan2(b / w, a / w) * 180) / Math.PI + 360) % 360;
-    const rgb = parseSurfaceColor(oklchToHex({ l: l / w, c: ch, h }));
-    res = [srgbLin(rgb.r / 255), srgbLin(rgb.g / 255), srgbLin(rgb.b / 255)];
-  }
+  const srgb = tileMeanSrgb(tile, ctx.grid.seed);
+  const res: P3 = srgb ? [srgbLin(srgb[0]), srgbLin(srgb[1]), srgbLin(srgb[2])] : [0.5, 0.5, 0.5];
   ctx.albedo.set(tile, res);
   return res;
 };

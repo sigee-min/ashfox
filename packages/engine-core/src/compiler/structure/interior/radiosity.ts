@@ -4,6 +4,7 @@ import type { CubeFaceDirection } from '../../../model/scene';
 import type { IntVec3 } from '../../../project/structure/contract';
 import { parseHexRgb } from '../../../textures/color';
 import { FACE_BASIS, FACE_CORNER_TABLE } from '../mesh/lighting';
+import { tileMeanSrgb } from '../tiles/tileSemantics';
 import { linearToSrgb } from '../weather/vertexWeather';
 import {
   MOOD_TABLE,
@@ -47,26 +48,18 @@ export const defaultRadiosityConfig = (
   };
 };
 
-const ALBEDO_TOKENS: readonly [string, Vec3][] =
-  'dark_oak:28,17,10;spruce:46,30,17;birch:82,74,52;oak:78,52,24;tatami:76,74,44;red:86,16,16;rug:82,20,20;blue:18,34,76;moss:28,54,22;plaster:92,89,83;brick:62,30,22;deepslate:28,30,34;neon:25,92,100;soul:45,92,100;hearth:100,50,18;lantern:100,80,42'
-    .split(';')
-    .map((row) => {
-      const [tok, rgb] = row.split(':');
-      const [r, g, b] = rgb!.split(',').map((n) => Number(n) / 100);
-      return [tok!, [r!, g!, b!]];
-    });
-const ALBEDO_CACHE = new Map<string, Vec3>();
-
-const inferBoxAlbedo = (box: SubVoxelBoxIR): Vec3 => {
+/** Bounce albedo and emission: an authored tint wins, else the painted tile's mean colour. */
+const boxColors = (
+  box: SubVoxelBoxIR,
+  seed: number,
+): { readonly albedo: Vec3; readonly emit: Vec3 } => {
   const tinted = parseHexRgb(box.color_tint);
-  if (tinted) return tinted;
-  const cacheKey = `${box.tile_id}|${box.semantic_tag ?? ''}`;
-  const hit = ALBEDO_CACHE.get(cacheKey);
-  if (hit) return hit;
-  const k = cacheKey.toLowerCase();
-  const found: Vec3 = ALBEDO_TOKENS.find(([tok]) => k.includes(tok))?.[1] ?? [0.58, 0.56, 0.54];
-  ALBEDO_CACHE.set(cacheKey, found);
-  return found;
+  if (tinted) return { albedo: tinted, emit: tinted };
+  const albedo: Vec3 = tileMeanSrgb(box.tile_id, seed) ?? [0, 0, 0];
+  const peak = Math.max(albedo[0], albedo[1], albedo[2]);
+  // Emission keeps the tile hue at full strength so a dark lamp frame does not dim its glow.
+  const emit: Vec3 = peak > 0 ? [albedo[0] / peak, albedo[1] / peak, albedo[2] / peak] : albedo;
+  return { albedo, emit };
 };
 
 const isEmissiveBox = (b: SubVoxelBoxIR): boolean =>
@@ -82,7 +75,7 @@ const isStructuralOccluder = (box: SubVoxelBoxIR): boolean =>
     (box.to_16[2] - box.from_16[2] >= 12 ? 1 : 0) >=
     2;
 
-const rasterizeBox = (box: SubVoxelBoxIR, buf: RadiosityBuffers): void => {
+const rasterizeBox = (box: SubVoxelBoxIR, buf: RadiosityBuffers, seed: number): void => {
   const u = SUBVOXEL_UNITS_PER_BLOCK;
   const [rx0, rz0, rx1, rz1] = rotatedBoxBounds16(box);
   const x0 = clAxis(Math.floor(rx0 / u) - buf.origin[0], buf.w);
@@ -91,7 +84,7 @@ const rasterizeBox = (box: SubVoxelBoxIR, buf: RadiosityBuffers): void => {
   const x1 = Math.max(x0, clAxis(Math.ceil(rx1 / u) - 1 - buf.origin[0], buf.w));
   const y1 = Math.max(y0, clAxis(Math.ceil(box.to_16[1] / u) - 1 - buf.origin[1], buf.h));
   const z1 = Math.max(z0, clAxis(Math.ceil(rz1 / u) - 1 - buf.origin[2], buf.d));
-  const rgb = inferBoxAlbedo(box);
+  const { albedo: rgb, emit } = boxColors(box, seed);
   const emissive = isEmissiveBox(box);
   const occ = isStructuralOccluder(box);
   for (let y = y0; y <= y1; y += 1) {
@@ -104,7 +97,7 @@ const rasterizeBox = (box: SubVoxelBoxIR, buf: RadiosityBuffers): void => {
         buf.albedo[1][idx] += rgb[1];
         buf.albedo[2][idx] += rgb[2];
         buf.albedoW[idx] += 1;
-        if (emissive) depositMax(buf.emit, idx, rgb);
+        if (emissive) depositMax(buf.emit, idx, emit);
       }
     }
   }
@@ -160,7 +153,7 @@ export const computeInteriorRadiosity = (
 ): InteriorRadiosityField => {
   const cfg = defaultRadiosityConfig(room.style_dna.mood, config);
   const buf = createBuffers(room);
-  for (const box of ir.boxes) rasterizeBox(box, buf);
+  for (const box of ir.boxes) rasterizeBox(box, buf, room.seed);
   for (const op of room.openings) if (op.kind !== 'door') traceOpeningSun(op, buf, cfg, sunDir);
   const { b1, b2 } = runRadiosityPasses(buf, cfg.bounces);
   const contact_ao = fillContactAoField(ir.boxes, buf, cfg.contact_ao_strength);

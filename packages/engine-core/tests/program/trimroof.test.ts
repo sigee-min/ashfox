@@ -75,7 +75,7 @@ const testTrimProfilesAcrossGenres = (): void => {
   assert.equal(post.primaryTile, 'rusted_iron');
   assert.equal(post.corbelTile, 'weathered_stone');
 
-  const custom = resolveTrimProfile('scifi', { trimTile: 'minecraft:polished_andesite' });
+  const custom = resolveTrimProfile('scifi', { trimTile: 'polished_andesite' });
   assert.equal(custom.primaryTile, 'polished_andesite');
   assert.equal(custom.mullionTile, 'polished_andesite');
 

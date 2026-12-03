@@ -1,8 +1,8 @@
 import type { Vec3 } from '../../../model/identity';
-import { parseBlockState } from '../../../project/structure/state';
 import type { PlayableCollider, StructureGrid } from '../contract';
 import { rotatedBoxBounds16 } from '../interior/zoneRect';
 import type { BlockDescriptor } from '../tiles/blocks';
+import { tileSemantics } from '../tiles/tileSemantics';
 import {
   clearCellsToWorld,
   mergeCoplanarColliders,
@@ -11,48 +11,6 @@ import {
 } from './colliderMerge';
 
 type ColliderMaterial = PlayableCollider['material'];
-
-const NON_COLLIDING_SHAPES = new Set<BlockDescriptor['shape']>(['torch', 'carpet', 'pot', 'door']);
-
-const classifyMaterial = (stateName: string): ColliderMaterial => {
-  if (
-    stateName.includes('leaves') ||
-    stateName.includes('grass') ||
-    stateName.includes('dirt') ||
-    stateName.includes('hay')
-  ) {
-    return 'foliage';
-  }
-  if (stateName.includes('glass')) return 'glass';
-  if (
-    stateName.includes('iron') ||
-    stateName.includes('copper') ||
-    stateName.includes('anvil') ||
-    stateName.includes('chain') ||
-    stateName.includes('lantern') ||
-    stateName.includes('cauldron')
-  ) {
-    return 'metal';
-  }
-  if (
-    stateName.includes('oak') ||
-    stateName.includes('spruce') ||
-    stateName.includes('birch') ||
-    stateName.includes('plank') ||
-    stateName.includes('timber') ||
-    stateName.includes('log') ||
-    stateName.includes('wood') ||
-    stateName.includes('chest') ||
-    stateName.includes('barrel') ||
-    stateName.includes('bed') ||
-    stateName.includes('bookshelf') ||
-    stateName.includes('table') ||
-    stateName.includes('ladder')
-  ) {
-    return 'wood';
-  }
-  return 'stone';
-};
 
 const isOccludedSolidVoxel = (
   grid: StructureGrid,
@@ -183,11 +141,9 @@ export const mergeColliders = (
   const [w, h, d] = grid.size;
   const hw = w / 2;
   const hd = d / 2;
-  const mats: (ColliderMaterial | null)[] = grid.states.map((s, idx) => {
-    if (idx === 0) return null;
-    const desc = descriptors[idx]!;
-    return NON_COLLIDING_SHAPES.has(desc.shape) ? null : classifyMaterial(parseBlockState(s).name);
-  });
+  const mats: (ColliderMaterial | null)[] = descriptors.map((desc, idx) =>
+    idx === 0 || desc.passable ? null : desc.material,
+  );
   const visited = new Uint8Array(w * h * d);
   const colliders: PlayableCollider[] = [];
   for (let idx = 0; idx < visited.length; idx += 1) {
@@ -227,7 +183,7 @@ export const collectInteriorColliders = (grid: StructureGrid): readonly Playable
     for (const box of room.ir.boxes) {
       if (!isCollidingInteriorBox(box.semantic_tag ?? '')) continue;
       const material: ColliderMaterial =
-        box.layer === 'translucent' ? 'glass' : classifyMaterial(box.tile_id);
+        box.layer === 'translucent' ? 'glass' : tileSemantics(box.tile_id).material;
       const [x0, z0, x1, z1] = rotatedBoxBounds16(box);
       raw.push({
         roomIndex,
