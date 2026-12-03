@@ -121,6 +121,7 @@ export {
 } from '../vfx/contract';
 export { compileVfxRecipe, readVfxRecipe } from '../vfx/compile';
 export { auditVfx, type VfxAuditReport } from '../vfx/audit';
+export { evalScalarLifeCurve } from '../vfx/particleGeo';
 export { emitVfxGlb } from '../export/targets/gltf/vfx/vfxGltf';
 export {
   emitBedrockParticleSpecs,

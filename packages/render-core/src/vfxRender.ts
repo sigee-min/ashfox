@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import type {
-  CompiledVfx,
-  CompiledVfxElement,
-  VfxBakedBurst,
-  VfxBlendMode,
-  VfxLifeStop,
+import {
+  evalScalarLifeCurve,
+  type CompiledVfx,
+  type CompiledVfxElement,
+  type VfxBakedBurst,
+  type VfxBlendMode,
 } from '@ashfox/engine-core';
 
 const UNIT_SCALE = 1 / 16;
@@ -62,22 +62,6 @@ const configureVfxBlend = (
     return { blending: THREE.NormalBlending, premultipliedAlpha: true };
   }
   return { blending: THREE.NormalBlending, premultipliedAlpha: false };
-};
-
-const evalCurve = (stops: readonly VfxLifeStop<number>[], u: number, fallback: number): number => {
-  if (stops.length === 0) return fallback;
-  if (u <= stops[0]!.t) return stops[0]!.value;
-  if (u >= stops[stops.length - 1]!.t) return stops[stops.length - 1]!.value;
-  for (let i = 0; i < stops.length - 1; i += 1) {
-    const a = stops[i]!;
-    const b = stops[i + 1]!;
-    if (u <= b.t) {
-      const span = Math.max(1e-6, b.t - a.t);
-      const t = (u - a.t) / span;
-      return a.value + (b.value - a.value) * t;
-    }
-  }
-  return fallback;
 };
 
 const sampleVec3Track = (
@@ -232,9 +216,9 @@ const evaluateElementNode = (el: VfxElementNode, timeSeconds: number): void => {
   const baseRot = el.spec.rotationDeg ?? [0, 0, 0];
   el.mesh.rotation.set(baseRot[0] * d2r, baseRot[1] * d2r, baseRot[2] * d2r, 'XYZ');
   if (el.spec.spinDeg) el.mesh.rotateY(el.spec.spinDeg * u * d2r);
-  const scale = Math.max(1e-4, evalCurve(el.spec.scaleCurve, u, 1));
+  const scale = Math.max(1e-4, evalScalarLifeCurve(el.spec.scaleCurve, u));
   el.mesh.scale.set(scale, scale, scale);
-  el.material.opacity = Math.max(0, Math.min(1, evalCurve(el.spec.alphaCurve, u, 1)));
+  el.material.opacity = Math.max(0, Math.min(1, evalScalarLifeCurve(el.spec.alphaCurve, u)));
   if (!el.spec.dissolveAtlas) return;
   const atlas = el.spec.dissolveAtlas;
   const frame = Math.min(atlas.frameCount - 1, Math.floor(u * atlas.frameCount));
