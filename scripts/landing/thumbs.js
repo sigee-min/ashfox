@@ -3,14 +3,13 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
-const { execFileSync, spawn } = require('node:child_process');
+const { spawn } = require('node:child_process');
 const { buildSync } = require('esbuild');
 const { ASSET_CATALOG } = require('./catalog.js');
 const { listShowcaseWorkspaces, collectExportDirectories } = require('./workspaces.js');
 
 const root = path.resolve(__dirname, '../..');
 const outDir = path.join(root, 'assets/catalog/thumbs');
-const cli = path.join(root, 'apps/cli/dist/ashfox.cjs');
 const chrome =
   process.env.ASHFOX_CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
@@ -64,22 +63,12 @@ const renderWorldThumbs = (temp) => {
   }
 };
 
-const compileGlbs = (temp) => {
+const compileGlbs = async (temp) => {
   fs.cpSync(path.join(root, 'showcase'), path.join(temp, 'showcase'), {
     recursive: true,
   });
   // Main showcase plus every per-game pack workspace under showcase/packs/*.
-  const byId = collectExportDirectories(
-    listShowcaseWorkspaces(root),
-    (rel) =>
-      JSON.parse(
-        execFileSync(process.execPath, [cli, 'build', path.join(temp, rel), '--json'], {
-          cwd: temp,
-          encoding: 'utf8',
-          maxBuffer: 64 * 1024 * 1024,
-        }),
-      ).result,
-  );
+  const byId = await collectExportDirectories(listShowcaseWorkspaces(root), temp);
   const glbs = new Map();
   for (const entry of TARGETS) {
     const expId = entry.exportId || entry.id;
@@ -321,7 +310,7 @@ const main = async () => {
       );
       return;
     }
-    const glbs = compileGlbs(temp);
+    const glbs = await compileGlbs(temp);
     const threeBundle = bundleThreeRuntime();
     const items = TARGETS.map((t) => ({
       slug: t.slug,
