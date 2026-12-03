@@ -39,43 +39,33 @@ try {
   );
 
   const publicExports = new Set(['fixture/src/index.ts:publicValue']);
-  const report = inspectUnusedExports({
-    output: [
-      'fixture/src/index.ts:1 - publicValue',
-      'fixture/src/internal.ts:1 - internalDead',
-      'fixture/src/used.ts:1 - usedHelper (used in module)',
-    ].join('\n'),
-    publicExports,
-  });
+  const output = [
+    'fixture/src/index.ts:1 - publicValue',
+    'fixture/src/internal.ts:1 - internalDead',
+    'fixture/src/used.ts:1 - usedHelper (used in module)',
+  ].join('\n');
   assert.deepStrictEqual(
-    report.findings.map((entry) => entry.symbol),
+    inspectUnusedExports({ output, publicExports }).map((entry) => entry.symbol),
     ['internalDead'],
     'an unused internal export must fail while public and module-used exports pass',
   );
-  assert.deepStrictEqual(report.staleAllowances, []);
-
-  const exactAllowance = {
-    file: 'fixture/src/internal.ts',
-    symbol: 'internalDead',
-  };
   assert.deepStrictEqual(
     inspectUnusedExports({
-      output: 'fixture/src/internal.ts:1 - internalDead\n',
+      output,
       publicExports,
-      allowances: [exactAllowance],
-    }),
-    {
-      findings: [],
-      staleAllowances: [],
-    },
+      allowances: [{ file: 'fixture/src/internal.ts', symbol: 'internalDead' }],
+    }).map((entry) => entry.symbol),
+    ['internalDead'],
+    'the gate must not accept an allowance list that hides unused exports',
   );
   assert.deepStrictEqual(
     inspectUnusedExports({
-      output: 'fixture/src/internal.ts:1 - anotherExport\n',
+      output,
       publicExports,
-      allowances: [exactAllowance],
-    }).staleAllowances,
-    [exactAllowance],
+      declaredExports: new Map([['fixture/src/index.ts', new Set(['publicValue'])]]),
+    }),
+    [],
+    'exports the compiler does not declare must not be reported',
   );
 
   const packageRoot = path.join(fixture, 'package');
