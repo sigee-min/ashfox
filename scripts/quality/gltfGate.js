@@ -12,25 +12,11 @@ const path = require('node:path');
 const { unzipSync } = require('fflate');
 const { compareText } = require('../shared');
 
-/** Finding that owns the VFX negative keyframe-time defect (filed with the #27 gate). */
-const VFX_NEGATIVE_TIMES = 'gltf-vfx-negative-times';
-
-/** Spec violations present in current products, each with its exact count and owning finding. */
-const KNOWN_ISSUES = Object.freeze(
-  [
-    ['crossbow_bolt', 39],
-    ['mortar_shell', 257],
-    ['night_torch_fire', 101],
-  ].map(([name, count]) =>
-    Object.freeze({
-      path: `assets/${name}/${name}.glb`,
-      code: 'ACCESSOR_ANIMATION_INPUT_NEGATIVE',
-      count,
-      // VFX GLB export writes negative keyframe times (pre-delay particle tracks).
-      finding: VFX_NEGATIVE_TIMES,
-    }),
-  ),
-);
+/**
+ * Spec violations present in current products, each `{ path, code, count, finding }` with
+ * its exact count and owning finding. Empty: every built GLB validates clean.
+ */
+const KNOWN_ISSUES = Object.freeze([]);
 
 const SEVERITY = Object.freeze({ 0: 'error', 1: 'warning' });
 
