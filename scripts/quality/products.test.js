@@ -5,8 +5,10 @@ const fs = require('node:fs');
 const {
   DOMAINS,
   canonical,
+  classifyReceiptFile,
   compareReports,
   domainBaselinePath,
+  productDigest,
   showcaseInputs,
 } = require('./products');
 const {
@@ -47,7 +49,38 @@ assert.deepEqual(
 
 const inputs = showcaseInputs();
 assert.deepEqual(inputs, ['showcase/.ashfoxworkspace']);
-assert.deepEqual(DOMAINS, ['models', 'sprites', 'vfx', 'sounds', 'structures', 'std']);
+assert.deepEqual(DOMAINS, [
+  'models',
+  'sprites',
+  'vfx',
+  'sounds',
+  'structures',
+  'worlds',
+  'packs',
+  'std',
+]);
+
+// Regression (#R2-22): every receipt file and product kind has exactly one domain; no default bucket.
+const domainMap = new Map([
+  ['assets/frost_world/', 'worlds'],
+  ['assets/voxel_game/', 'packs'],
+]);
+assert.equal(classifyReceiptFile('assets/frost_world/chunk_0.glb', domainMap), 'worlds');
+assert.equal(classifyReceiptFile('assets/voxel_game/assets.json', domainMap), 'packs');
+assert.equal(classifyReceiptFile('catalog.json', domainMap), 'structures');
+assert.throws(() => classifyReceiptFile('assets/unknown/file.bin', domainMap), /cannot classify/);
+const world = productDigest({
+  kind: 'world',
+  entry: { packageName: 'p', entryName: 'w' },
+  world: { id: 'w' },
+  bundle: { files: [] },
+  audit: { passed: true },
+});
+assert.deepEqual(Object.keys(world).sort(), ['audit', 'bundle', 'entry', 'kind', 'world']);
+assert.throws(
+  () => productDigest({ kind: 'mystery', entry: { packageName: 'p', entryName: 'm' } }),
+  /cannot digest/,
+);
 for (const domain of DOMAINS) {
   assert.ok(fs.existsSync(domainBaselinePath(domain)), `Missing baseline for domain: ${domain}`);
 }
