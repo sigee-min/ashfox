@@ -21,4 +21,3 @@ export {
 } from './viewportEnvironment';
 export * from './captureSurface';
 export { createVfxThreeGroup, evaluateVfxThreeGroup, type VfxSceneState } from './vfxRender';
-export type { ProjectAssets, ProjectAsset } from './assets';

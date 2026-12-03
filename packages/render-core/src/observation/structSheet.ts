@@ -121,11 +121,10 @@ const acquireCachedScene = async (
   cache: SceneCacheEntry[],
   payload: StructureObservationPayload,
   options: TileRenderOptions,
-  signal: AbortSignal,
 ): Promise<StructureSceneHandle> => {
   const hit = cache.find((entry) => sameSceneOptions(entry.opts, options));
   if (hit) return hit.handle;
-  const handle = await buildStructureScene(payload, options, signal);
+  const handle = await buildStructureScene(payload, options);
   cache.push({ opts: options, handle });
   return handle;
 };
@@ -137,11 +136,10 @@ const renderTileToCanvas = async (
   v: ViewOptions,
   options: TileRenderOptions,
   sceneCache: SceneCacheEntry[],
-  signal: AbortSignal,
 ): Promise<void> => {
   surface.renderer.localClippingEnabled =
     options.clipY !== undefined && options.bakedMesh === undefined;
-  const handle = await acquireCachedScene(sceneCache, payload, options, signal);
+  const handle = await acquireCachedScene(sceneCache, payload, options);
   surface.scene.add(handle.root);
   const disposeBackdrop = applySurfaceBackdrop(surface, v.background, options.envId);
   try {
@@ -205,7 +203,6 @@ const renderConfiguredSheet = async (
   tiles: readonly SheetTileConfig[],
   payload: StructureObservationPayload,
   v: ViewOptions,
-  signal: AbortSignal,
   sheetBg?: string,
 ) => {
   const sceneCache: SceneCacheEntry[] = [];
@@ -218,7 +215,7 @@ const renderConfiguredSheet = async (
       async (idx, surface, tileCanvas) => {
         const tile = tiles[idx];
         if (!tile) return null;
-        await renderTileToCanvas(surface, tileCanvas, payload, v, tile, sceneCache, signal);
+        await renderTileToCanvas(surface, tileCanvas, payload, v, tile, sceneCache);
         return tile.label;
       },
     );
@@ -327,10 +324,9 @@ const buildSheetPlan = (
 export const captureStructureObservation = async (
   payload: StructureObservationPayload,
   v: ViewOptions,
-  signal: AbortSignal,
 ): Promise<{ mime: string; data: string }> => {
   const plan = buildSheetPlan(payload, v);
-  return renderConfiguredSheet(plan.cols, plan.rows, plan.tiles, payload, v, signal, plan.sheetBg);
+  return renderConfiguredSheet(plan.cols, plan.rows, plan.tiles, payload, v, plan.sheetBg);
 };
 
 const writeStructGifFrame = (
@@ -405,13 +401,12 @@ const renderStructureGifFrames = (
 export const captureStructureGif = async (
   payload: StructureObservationPayload,
   v: ViewOptions,
-  signal: AbortSignal,
 ): Promise<{ mime: string; data: string }> => {
   const frames = Math.ceil((v.duration ?? 3) * v.fps);
   if (frames > 300 || frames * v.width * v.height > 100000000)
     throw new Error('Replay exceeds 300 frames or 100 million pixels');
   const twilight = v.environment === 'evening' || v.environment === 'night';
-  const handle = await buildStructureScene(payload, { clipY: v.cutaway, twilight }, signal);
+  const handle = await buildStructureScene(payload, { clipY: v.cutaway, twilight });
   const surface = createCaptureSurface({
     width: v.width,
     height: v.height,

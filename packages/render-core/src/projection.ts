@@ -51,7 +51,6 @@ export const projectToThreeScene = (
   const selectable: THREE.Object3D[] = [];
   const materials = createProjectMaterials(
     document,
-    options.assets,
     options.untexturedColor,
     options.showTextures !== false,
   );
