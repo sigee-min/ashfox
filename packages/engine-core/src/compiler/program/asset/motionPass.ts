@@ -8,8 +8,7 @@ import {
   type WaveKind,
   type WaveSpec,
 } from '../../../animation/contract';
-import { buildCombatOps, buildCues, buildGaitSpec } from './motionCombat';
-export { buildCombatOps, buildCues };
+import { buildGaitSpec } from './motionCombat';
 import type {
   AssetCurveDecl,
   AssetMotionChannel,

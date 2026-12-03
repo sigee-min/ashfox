@@ -7,21 +7,26 @@ import type {
   TextureCanvasDetail,
   TexturePbrMaterial,
 } from '../../../../model/texture';
-import type { TextureSceneContext } from './ao';
 import type { PreparedChart } from './chart';
 import { finalizeAtlasOutput, finalizeChartResult, type ComposeContext } from './composePbr';
 import type { AssetTextureChartPlan } from './contract';
 import type { TextureExpressionContext } from './expressions';
 import { applyFaceFill, copyMirroredFace, readGrainModeProperty } from './face';
-import type { GrainMode } from './grain';
 import { readRole } from './palette';
 import { applyPatternStatement } from './pattern';
 import type { ChartPbrGridEntry } from './pbr';
 import type { PreparedTexture } from './prepare';
-import { createPaintGrid, fill, roleId, type PaintGrid, type TextureRegion } from './raster';
+import {
+  createPaintGrid,
+  fill,
+  roleId,
+  type PaintGrid,
+  type TextureRegion,
+  type TextureSceneContext,
+} from './raster';
 import { propertyIssue, type TextureReporter } from './report';
 import { stampUse } from './stamp';
-import type { ChartAuthoringTelemetry } from './telemetry';
+import type { ChartAuthoringTelemetry, GrainMode } from '../../../../model/telemetry';
 
 type ChartStatement = ProgramTextureChart['statements'][number];
 type FaceStatement = Extract<ChartStatement, { kind: 'face' }>;

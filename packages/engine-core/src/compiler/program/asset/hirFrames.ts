@@ -19,7 +19,7 @@ import {
   type HirIssue,
 } from './hirValues';
 
-const identityFrame = (): TypedFrame =>
+export const identityTypedFrame = (): TypedFrame =>
   freeze({
     origin: exactZeroUnitVector(),
     xAxis: freeze([1, 0, 0]) as AssetSignedAxis,
@@ -27,8 +27,6 @@ const identityFrame = (): TypedFrame =>
     zAxis: freeze([0, 0, 1]) as AssetSignedAxis,
     determinant: 1,
   });
-
-export const identityTypedFrame = identityFrame;
 
 const propertyMap = (
   declaration: AssetFrameDecl,
@@ -148,9 +146,9 @@ const defaultTypedFrame = (
     issue(path, ownerSpan, 'asset.missing-frame', 'This declaration requires an explicit frame.');
     return null;
   }
-  if (explicitOrigin === null) return identityFrame();
+  if (explicitOrigin === null) return identityTypedFrame();
   const o = origin(explicitOrigin, path, issue);
-  return o === null ? null : freeze({ ...identityFrame(), origin: o });
+  return o === null ? null : freeze({ ...identityTypedFrame(), origin: o });
 };
 
 export const buildTypedFrame = (

@@ -308,7 +308,7 @@ export const readInteger = (
   return result;
 };
 
-const safeNumber = (value: bigint): number | null => {
+export const toSafeNumber = (value: bigint): number | null => {
   const maximum = BigInt(Number.MAX_SAFE_INTEGER);
   const minimum = -maximum;
   return value < minimum || value > maximum ? null : Number(value);
@@ -347,7 +347,7 @@ export const readTexelVector = (
   const result: number[] = [];
   for (const entry of values) {
     if (entry.kind !== 'number') return null;
-    const converted = safeNumber(entry.value.numerator);
+    const converted = toSafeNumber(entry.value.numerator);
     if (entry.value.denominator !== 1n || converted === null) {
       safeIssue(
         issue,
@@ -382,5 +382,3 @@ export const readStampPixels = (
   }
   return entries[0].value.value;
 };
-
-export const toSafeNumber = safeNumber;

@@ -7,7 +7,7 @@ import { rasterizeTextureSpec } from '../../../textures/textureRecipe/raster';
 import type { SourceSpan } from '../../../project/source/contract';
 import type { TypedSurface, TypedSurfaceContract } from './contract';
 import { composeTextureCharts } from './texture/compose';
-import type { TextureSceneContext } from './texture/ao';
+import type { TextureSceneContext } from './texture/raster';
 import type { AssetTextureIssue, AssetTexturePlan, AssetTextureUsage } from './texture/contract';
 import { prepareTexture, type PreparedTexture } from './texture/prepare';
 import {

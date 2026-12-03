@@ -14,7 +14,7 @@ import {
 import { encodeBase64Bytes } from '../../../../textures/textureRecipe/base64';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
-import type { GrainMode } from './contract';
+import type { GrainMode } from '../../../../model/telemetry';
 import type { TextureExpressionContext } from './expressions';
 import { toneColor, type PaintGrid, type PaintTone, type TextureRegion } from './raster';
 import type { TextureReporter } from './report';

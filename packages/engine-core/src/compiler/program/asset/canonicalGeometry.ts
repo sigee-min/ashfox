@@ -22,8 +22,6 @@ import {
   type SurfaceBindings,
 } from './geometrySupport';
 
-export type { CanonicalGeometryIssue } from './geometrySupport';
-
 export interface CanonicalGeometryProduct {
   readonly nodes: readonly SceneNode[];
   readonly roots: readonly EntityId[];

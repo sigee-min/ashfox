@@ -1,5 +1,6 @@
 import type { SourceSpan } from '../../../../project/source/contract';
-import type { AssetTextureIssue, GrainMode } from './contract';
+import type { AssetTextureIssue } from './contract';
+import type { GrainMode } from '../../../../model/telemetry';
 import { coherentValue, hashText } from './cluster';
 import type { PaletteRole } from './palette';
 import {
@@ -10,8 +11,6 @@ import {
   type PaintTone,
   type TextureRegion,
 } from './raster';
-
-export type { GrainMode } from './contract';
 
 const UINT32 = 0x100000000;
 const HALF = UINT32 / 2;

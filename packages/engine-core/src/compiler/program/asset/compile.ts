@@ -29,7 +29,7 @@ import { checkAssetHygiene } from './hygiene';
 import { instantiateAsset } from './instantiate';
 import type { InstantiatedAssetIr } from './ir';
 import { finalizeCompiledModel } from './sceneIndex';
-import type { AssetAuthoringTelemetry, TextureAuthoringTelemetry } from './texture/telemetry';
+import type { AssetAuthoringTelemetry, TextureAuthoringTelemetry } from '../../../model/telemetry';
 import { lowerAssetTextures } from './textureBinding';
 
 export type CompileAssetWorkspaceEntryResult =

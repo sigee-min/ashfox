@@ -18,11 +18,10 @@ import {
 import { readPalette, readRole, type PaletteRole } from './palette';
 import { DEFAULT_CHART_PBR, readPbrProperties, type ChartPbrSettings } from './pbr';
 import type { TextureStamp } from './raster';
-import { prepareStamps, MAX_STAMP_PIXELS } from './stamps';
+import { prepareStamps } from './stamps';
 import { integerContract, propertyIssue, type TextureReporter } from './report';
 
 export const MAX_PIXELS = 4096 * 4096;
-export { MAX_STAMP_PIXELS };
 
 const ALLOWED_TOP_STATEMENTS = new Set([
   'property',

@@ -5,7 +5,8 @@ import {
   compiledModelToProjectDocument,
   type PlaneNode,
 } from '../../src';
-import { AUTO_ATLAS_GUTTER_PX, packCharts } from '../../src/compiler/program/asset/texture/pack';
+import { packCharts } from '../../src/compiler/program/asset/texture/pack';
+import { AUTO_ATLAS_GUTTER_PX } from '../../src/textures/atlas/contract';
 import {
   DEFAULT_UV_INSET_TEXELS,
   insetChartUvs,

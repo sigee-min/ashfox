@@ -28,8 +28,6 @@ import type {
 } from './value/contract';
 import type { AssetExactFrame } from './frame';
 
-export type { AssetExactFrame, AssetSignedAxis } from './frame';
-
 export type AssetSymbolKind = AssetDeclaration['kind'];
 
 export interface AssetSymbolId {

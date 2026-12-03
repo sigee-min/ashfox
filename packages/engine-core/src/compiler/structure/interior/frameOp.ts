@@ -19,7 +19,7 @@ import { OPPOSITE } from '../gridQuery';
 import { transformAnchor, transformFacing } from '../ops/frameOps';
 import { applyFrame, applyLinear, rotatePt, type FrameTransform } from '../weather/weathering';
 import { SUBVOXEL_UNITS_PER_BLOCK } from './contract';
-import { resolvePropSize, scopeGroupSubItem, wallLineStep } from './lowerItems';
+import { resolvePropSize, scopeGroupSubItem, wallLineStep } from './lowerProps';
 
 const ANCHOR_FACING: Readonly<Record<InteriorAnchor, CardinalFacing>> = {
   north: 'south',

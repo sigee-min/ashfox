@@ -14,8 +14,6 @@ export interface PackedAtlasResult {
 
 export type AtlasGutterPolicy = Pick<AtlasPaddingPolicy, 'gutterPx'>;
 
-export { AUTO_ATLAS_GUTTER_PX };
-
 export const DEFAULT_ATLAS_GUTTER_POLICY: AtlasGutterPolicy = Object.freeze({
   gutterPx: AUTO_ATLAS_GUTTER_PX,
 });

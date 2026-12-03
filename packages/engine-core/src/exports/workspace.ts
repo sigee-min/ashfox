@@ -49,7 +49,7 @@ export type {
   AssetAuthoringTelemetry,
   ChartAuthoringTelemetry,
   TextureAuthoringTelemetry,
-} from '../compiler/program/asset/texture/telemetry';
+} from '../model/telemetry';
 export {
   applyWorkspaceChangeSet,
   type ApplyWorkspaceChangeSetResult,
