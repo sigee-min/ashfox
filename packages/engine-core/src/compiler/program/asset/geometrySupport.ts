@@ -337,6 +337,21 @@ export const cubeUv = (
   });
 };
 
+const flipRectU = (rect: UvRect): UvRect => freeze([rect[2], rect[1], rect[0], rect[3]]);
+
+/** The x-mirror of a box face net: every rect flipped in `u`, east and west exchanged. */
+export const mirroredCubeUvs = (
+  uv: Readonly<Record<(typeof CUBE_FACES)[number], UvRect>>,
+): Readonly<Record<(typeof CUBE_FACES)[number], UvRect>> =>
+  freeze({
+    north: flipRectU(uv.north),
+    south: flipRectU(uv.south),
+    up: flipRectU(uv.up),
+    down: flipRectU(uv.down),
+    west: flipRectU(uv.east),
+    east: flipRectU(uv.west),
+  });
+
 export const directionOf = (node: InstantiatedGeometryNode): string => {
   const index = node.id.lastIndexOf('/');
   return index < 0 ? node.id : node.id.slice(index + 1);

@@ -17,6 +17,7 @@ import {
   exactNumber,
   exactToVector3,
   exactVector,
+  mirroredCubeUvs,
   positiveIntegral,
   propertyMap,
   report,
@@ -162,20 +163,6 @@ const collectCubeFaces = (
   }
   return faceByDirection;
 };
-
-const flipRectU = (rect: UvRect): UvRect => freeze([rect[2], rect[1], rect[0], rect[3]]);
-
-const mirroredCubeUvs = (
-  uv: Readonly<Record<(typeof CUBE_FACES)[number], UvRect>>,
-): Readonly<Record<(typeof CUBE_FACES)[number], UvRect>> =>
-  freeze({
-    north: flipRectU(uv.north),
-    south: flipRectU(uv.south),
-    up: flipRectU(uv.up),
-    down: flipRectU(uv.down),
-    west: flipRectU(uv.east),
-    east: flipRectU(uv.west),
-  });
 
 const mirrorFaceRotation = (rotation: 0 | 90 | 180 | 270): 0 | 90 | 180 | 270 => {
   if (rotation === 90) return 270;

@@ -158,7 +158,7 @@ const NODE_RECORD_READERS: Readonly<Record<string, NodeRecordReader>> = {
       value,
       path,
       [...BASE_REQUIRED, 'bounds', 'topScale', 'axis', 'inflate', 'mirror', 'faces'],
-      BASE_OPTIONAL,
+      [...BASE_OPTIONAL, 'reversed'],
       context,
     ),
   wedge: (value, path, context) =>
@@ -323,6 +323,9 @@ const validateKindFields = (
     validateAxisBounds(record.bounds, `${path}.bounds`, context);
     expectNumericTuple(record.topScale, 2, `${path}.topScale`, context);
     expectLiteral(record.axis, ['x', 'y', 'z'], `${path}.axis`, context);
+    if (hasOwn(record, 'reversed') && record.reversed !== true) {
+      reject(context, `${path}.reversed`, `${path}.reversed must be true when present.`);
+    }
     expectFiniteNumber(record.inflate, `${path}.inflate`, context);
     expectBoolean(record.mirror, `${path}.mirror`, context);
     validateFaces(record.faces, `${path}.faces`, CUBE_FACE_DIRECTIONS, context);

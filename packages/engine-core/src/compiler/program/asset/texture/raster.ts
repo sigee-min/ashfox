@@ -1,4 +1,5 @@
 import type { SourceSpan } from '../../../../project/source/contract';
+import { faceTexelToLocal } from '../../../../model/faceTexel';
 import type { TextureAlphaMask, TextureCanvasDetail } from '../../../../model/texture';
 import {
   PRESERVE_RASTER_MAX_DETAILS,
@@ -119,20 +120,18 @@ export const boxSurfacePoint = (
   x: number,
   y: number,
 ): readonly [number, number, number] => {
-  const s = region.density ?? 1;
-  const px = (x + 0.5) / s;
-  const py = (y + 0.5) / s;
   if (region.boxSize === undefined || region.direction === undefined) {
-    return [px, region.height / s - py, 0] as const;
+    const s = region.density ?? 1;
+    return [(x + 0.5) / s, region.height / s - (y + 0.5) / s, 0] as const;
   }
   const [w, h, d] = region.boxSize;
-  const dir: FaceDirection = region.direction;
-  if (dir === 'north') return [px, h - py, 0] as const;
-  if (dir === 'south') return [w - px, h - py, d] as const;
-  if (dir === 'west') return [0, h - py, d - px] as const;
-  if (dir === 'east') return [w, h - py, px] as const;
-  if (dir === 'up') return [px, h, d - py] as const;
-  return [px, 0, py] as const;
+  return faceTexelToLocal(
+    region.direction,
+    [0, 0, 0],
+    [w, h, d],
+    (x + 0.5) / region.width,
+    (y + 0.5) / region.height,
+  );
 };
 
 /**
@@ -213,48 +212,43 @@ export const boxRegions = (
   const width = size[0] * density;
   const height = size[1] * density;
   const depth = size[2] * density;
+  const texels: readonly [number, number, number] = [width, height, depth];
+  // Net placement follows cubeUv; each texel's 3D cell follows the face authority so
+  // coherent noise stays continuous across the real geometry's edges.
+  const region = (
+    direction: FaceDirection,
+    x: number,
+    y: number,
+    regionWidth: number,
+    regionHeight: number,
+  ): TextureRegion => ({
+    x,
+    y,
+    width: regionWidth,
+    height: regionHeight,
+    direction,
+    pointAt: (px, py) => {
+      const point = faceTexelToLocal(
+        direction,
+        [0, 0, 0],
+        texels,
+        (px + 0.5) / regionWidth,
+        (py + 0.5) / regionHeight,
+      );
+      return [
+        Math.min(width - 1, Math.floor(point[0])),
+        Math.min(height - 1, Math.floor(point[1])),
+        Math.min(depth - 1, Math.floor(point[2])),
+      ];
+    },
+  });
   const regions: Readonly<Record<FaceDirection, TextureRegion>> = {
-    west: {
-      x: 0,
-      y: depth,
-      width: depth,
-      height,
-      direction: 'west',
-      pointAt: (x, y) => [0, y, depth - 1 - x],
-    },
-    north: { x: depth, y: depth, width, height, direction: 'north', pointAt: (x, y) => [x, y, 0] },
-    east: {
-      x: depth + width,
-      y: depth,
-      width: depth,
-      height,
-      direction: 'east',
-      pointAt: (x, y) => [width - 1, y, x],
-    },
-    south: {
-      x: depth + width + depth,
-      y: depth,
-      width,
-      height,
-      direction: 'south',
-      pointAt: (x, y) => [width - 1 - x, y, depth - 1],
-    },
-    up: {
-      x: depth,
-      y: 0,
-      width,
-      height: depth,
-      direction: 'up',
-      pointAt: (x, y) => [x, height - 1, depth - 1 - y],
-    },
-    down: {
-      x: depth + width,
-      y: 0,
-      width,
-      height: depth,
-      direction: 'down',
-      pointAt: (x, y) => [x, 0, y],
-    },
+    west: region('west', 0, depth, depth, height),
+    north: region('north', depth, depth, width, height),
+    east: region('east', depth + width, depth, depth, height),
+    south: region('south', depth + width + depth, depth, width, height),
+    up: region('up', depth, 0, width, depth),
+    down: region('down', depth + width, 0, width, depth),
   };
   return Object.freeze(
     ['north', 'south', 'east', 'west', 'up', 'down'].map((id) =>

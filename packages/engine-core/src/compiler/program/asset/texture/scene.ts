@@ -1,4 +1,5 @@
 import { add3, cross3, scale3, sub3 } from '../../../../math/vec3';
+import { cylinderTexelToLocal } from '../../../../model/cylinderLayout';
 import { canonicalRotatePoint } from '../../../../model/transform';
 import type { Vec3 } from '../../../../model/identity';
 import type {
@@ -197,7 +198,18 @@ const buildCylinderObb = (
         : [org[0] - r, org[1] - r, org[2]];
   const size: Vec3 =
     ax === 'y' ? [r * 2, h, r * 2] : ax === 'x' ? [h, r * 2, r * 2] : [r * 2, r * 2, h];
-  return buildBoxObb(node, chartKey, offset, ancestors, origin, size, 0);
+  const radius = scalarProp(node.properties, 'radius', 1);
+  return {
+    ...buildBoxObb(node, chartKey, offset, ancestors, origin, size, 0),
+    cylinder: {
+      origin: org,
+      radius,
+      radiusTop: scalarProp(node.properties, 'radius_top', radius),
+      height: h,
+      sides: scalarProp(node.properties, 'sides', 8),
+      axis: ax,
+    },
+  };
 };
 
 const buildPlaneObb = (
@@ -310,9 +322,26 @@ export const texelSurfaceAndNormal = (
       normal: chainRotateDir(normal, obb.rotation, obb.ancestors),
     };
   }
+  const dir = region.direction ?? 'north';
+  if (obb.cylinder !== undefined) {
+    const surface = cylinderTexelToLocal(
+      obb.cylinder,
+      dir,
+      (x + 0.5) / region.width,
+      (y + 0.5) / region.height,
+    );
+    return {
+      point: chainTransformPoint(
+        sub3(surface.point, obb.pivot),
+        obb.ownerOrigin,
+        obb.rotation,
+        obb.ancestors,
+      ),
+      normal: chainRotateDir(surface.normal, obb.rotation, obb.ancestors),
+    };
+  }
   const p = boxSurfacePoint(region, x, y);
   const localFromPivot = sub3(add3(obb.origin, p), obb.pivot);
-  const dir = region.direction ?? 'north';
   return {
     point: chainTransformPoint(localFromPivot, obb.ownerOrigin, obb.rotation, obb.ancestors),
     normal: chainRotateDir(FACE_NORMALS[dir], obb.rotation, obb.ancestors),

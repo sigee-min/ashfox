@@ -36,6 +36,7 @@ export {
   type Transform,
   type WedgeNode,
 } from './scene';
+export { FACE_UV_WEIGHTS, cubeFaceCorners } from './faceTexel';
 export { buildPrimitivePolygons, evalPolygonFaceUvs, primitiveLocalVertices } from './primitives';
 export { expressionSlotPlacement, isExpressionVariantNode } from './expression';
 export {

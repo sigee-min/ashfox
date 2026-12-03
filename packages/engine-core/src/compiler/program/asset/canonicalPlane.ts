@@ -233,7 +233,9 @@ export const lowerPlane = (
       normal: inputs.basis.normal,
       uAxis: inputs.basis.uAxis,
       vAxis: inputs.basis.vAxis,
-      orientation: 'normal',
+      // The mirror_x copy runs its u axis backwards (see instantiateMirror), so its chart
+      // reads mirrored along u.
+      orientation: node.uvMirrorX === true ? 'mirror-u' : 'normal',
     }),
     faces,
   };
