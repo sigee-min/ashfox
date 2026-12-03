@@ -12,8 +12,9 @@ import {
   spriteInspectSheetPng,
   type DeclaredPreviewSpec,
 } from '@ashfox/engine-core';
+import { DEFAULT_VIEW, type ViewOptions } from '@ashfox/render-core/observation/contract';
 import { ChromeRenderer } from './chrome';
-import { DEFAULT_VIEW, type Media, type Prepared, type ViewOptions } from './contract';
+import type { Media, Prepared } from './contract';
 import { toSpriteRaster } from './inspect';
 
 export const renderCapabilities = {

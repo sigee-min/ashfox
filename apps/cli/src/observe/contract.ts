@@ -39,4 +39,3 @@ export interface Media {
   readonly mime: string;
   readonly bytes: Uint8Array;
 }
-export { DEFAULT_VIEW, type ViewOptions } from '@ashfox/render-core/observation/contract';
