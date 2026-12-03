@@ -1,4 +1,4 @@
-import { compareText } from '../../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
 import { createGeometryLayout } from './canonicalLayout';
 import { lowerExpressionSlot, lowerPlane } from './canonicalPlane';

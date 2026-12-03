@@ -4,7 +4,7 @@ import type { CompiledModel } from '../../../../model/compiled';
 import type { TextureAsset } from '../../../../model/texture';
 import { compiledModelToProjectDocument } from '../../../../project/create';
 import { effectivelyVisibleSceneNodeIds } from '../../../../sceneVisibility';
-import { compareText } from '../../../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import { compileOpaqueCubeFaceOcclusion } from '../../../occlusion/cube';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import type { GltfMesh, GltfNode } from '../contract';

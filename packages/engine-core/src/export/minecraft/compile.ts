@@ -1,4 +1,4 @@
-import { compareText } from '../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import { assertProjectAnimationsExportable } from '../../animation/capability/project';
 import type { AnimationClip } from '../../model';
 import { assertValidatedExportTargetDocument } from '../pipeline/validate';

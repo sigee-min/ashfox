@@ -1,4 +1,4 @@
-import { compareText } from '../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import { lexProgramSource, type ProgramToken } from '../program/syntax/lex';
 import type {
   VirtualLibrarySearchMatch,

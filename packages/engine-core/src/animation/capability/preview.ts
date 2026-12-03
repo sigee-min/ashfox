@@ -1,4 +1,4 @@
-import { compareText } from '../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import type { AnimationClip, AnimationVec3, TransformChannel } from '../../model';
 import { isNumericAnimationScalar, triggerIssueCode } from './shared';
 import type { AnimationPreviewIssue } from './types';

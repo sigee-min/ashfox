@@ -1,4 +1,4 @@
-import { compareText } from '../../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../../../canonicalJson';
 import { sha256Digest } from '../../../provenance/digest';
 

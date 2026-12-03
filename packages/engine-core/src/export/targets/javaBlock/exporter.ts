@@ -1,4 +1,4 @@
-import { compareText } from '../../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import {
   CUBE_FACE_DIRECTIONS,
   type CubeFaceDirection,

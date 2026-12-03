@@ -1,4 +1,4 @@
-import { compareText } from '../../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import { deepFreeze, freeze } from '../../../immutable';
 import type {
   AnimationClip,

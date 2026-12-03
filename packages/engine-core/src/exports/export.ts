@@ -25,7 +25,7 @@ export {
   ProductionExportError,
   exportProductionProject,
   exportProductionProjectResolved,
-} from '../export/project';
+} from '../export/pipeline/production';
 export {
   compileProjectBundle,
   compileProjectBundleResolved,
@@ -35,14 +35,16 @@ export { validateAssetProjectExportTarget } from '../export/pipeline/validate';
 export { verifyExportBundleLineage } from '../export/pipeline/bundle';
 export {
   adaptProjectForExport,
-  readExportAdapterInput,
   resolveExportAdapter,
-  ExportAdapterInputError,
   type ExportAdaptedDocument,
-  type ExportAdapterInput,
   type ExportTextureAsset,
   type ResolvedExportAdapter,
 } from '../export/adapter';
+export {
+  readExportAdapterInput,
+  ExportAdapterInputError,
+  type ExportAdapterInput,
+} from '../project/exportInput';
 export type { ExportFormatProfile } from '../export/adapter/contract';
 export { float16ToFloat32, float32ToFloat16 } from '../export/targets/gltf/animation/float16';
 export {

@@ -5,7 +5,7 @@ import {
 } from '../../../model/expression';
 import type { UvRect, Vec2, Vec3 } from '../../../model/identity';
 import type { CubeFace, PlaneFaces, SceneNode } from '../../../model/scene';
-import { compareText } from '../../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import type { InstantiatedGeometryNode } from './ir';
 import type { AssetTexturePlan } from './texture/contract';
 import type { AssetExactNumber } from './value/contract';

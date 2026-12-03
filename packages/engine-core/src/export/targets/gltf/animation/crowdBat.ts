@@ -1,4 +1,4 @@
-import { compareText } from '../../../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import type { Quat } from '../../../../animation/contract';
 import { alignQuatHemisphere, mulQuat, slerpQuat } from '../../../../animation/quat';
 import {

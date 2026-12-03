@@ -1,4 +1,4 @@
-import { compareText } from '../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 
 export interface SourcePosition {
   readonly offset: number;

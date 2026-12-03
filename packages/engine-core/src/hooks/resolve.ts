@@ -1,5 +1,5 @@
 import { isVirtualLibrarySpecifier, virtualLibraryLogicalPath } from '../project/stdlib/resolve';
-import { compareText } from '../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import type { SceneNode } from '../model/scene';
 import {
   HOOKS_DOCUMENT_SCHEMA_VERSION,

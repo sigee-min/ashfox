@@ -1,7 +1,7 @@
 import type { StructureProduct } from '../../../../compiler/structure/contract';
 import type { ProjectDocument } from '../../../../model';
 import type { TextureAsset } from '../../../../model/texture';
-import { compareText } from '../../../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import type { CompiledGltf } from '../build';
 import type { GltfMaterial, GltfSkin } from '../contract';
 import { compileQuantizedGltfPrimitive } from '../mesh/primitive';

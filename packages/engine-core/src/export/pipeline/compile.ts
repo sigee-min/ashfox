@@ -1,9 +1,6 @@
 import type { AssetProject } from '../../project/asset';
-import {
-  adaptProjectForExport,
-  type ExportAdaptedDocument,
-  type ExportAdapterInput,
-} from '../adapter';
+import { adaptProjectForExport, type ExportAdaptedDocument } from '../adapter';
+import type { ExportAdapterInput } from '../../project/exportInput';
 import { exportMinecraftBedrock } from '../targets/bedrock/exporter';
 import { exportGeckoLib5 } from '../targets/geckolib5/exporter';
 import {

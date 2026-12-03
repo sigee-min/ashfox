@@ -1,6 +1,6 @@
 import { exportCompatibilityFor } from '../compatibility/queries';
 import type { AssetProject } from '../../project/asset';
-import type { ExportAdapterInput } from '../adapter';
+import type { ExportAdapterInput } from '../../project/exportInput';
 import { evaluateProductionReadiness, type ProductionReadinessReport } from '../../readiness';
 import type { GltfResolvedExportOptions } from '../targets/gltf/exporter';
 import type { ExportBundle } from '../contract';

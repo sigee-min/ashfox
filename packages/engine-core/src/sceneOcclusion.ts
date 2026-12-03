@@ -1,6 +1,6 @@
 import { CUBE_FACE_DIRECTIONS, type CubeNode, type ProjectDocument } from './model';
 import { effectivelyVisibleSceneNodeIds } from './sceneVisibility';
-import { compareText } from './stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 
 export interface FullyOccludedCube {
   innerId: string;
