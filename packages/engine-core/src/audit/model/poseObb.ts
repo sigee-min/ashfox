@@ -7,11 +7,12 @@ import {
   slerpQuat,
 } from '../../animation/quat';
 import type { Quat } from '../../animation/contract';
-import { add3, mul3, sub3 } from '../../math/vec3';
+import { add3, mul3, scale3, sub3 } from '../../math/vec3';
 import type { Vec3 } from '../../model/identity';
 import type { AnimationClip, TransformChannel } from '../../model/motion';
 import type { SceneNode } from '../../model/scene';
 import type { AuditObb } from './geometry';
+import { obbCornersAndBounds } from './primObb';
 
 export interface PosedTransform {
   readonly pos: Vec3;
@@ -204,13 +205,23 @@ export const transformObb = (
   const ax = transformBasisAxis(obb.ax, obb.half[0], invR, relScale, pw.quat);
   const ay = transformBasisAxis(obb.ay, obb.half[1], invR, relScale, pw.quat);
   const az = transformBasisAxis(obb.az, obb.half[2], invR, relScale, pw.quat);
+  const center = add3(pw.pos, rotateVec(pw.quat, localCenter));
+  const vx = scale3(ax.dir, ax.half * 2);
+  const vy = scale3(ay.dir, ay.half * 2);
+  const vz = scale3(az.dir, az.half * 2);
+  const p000 = sub3(center, scale3(add3(add3(vx, vy), vz), 0.5));
+  const { corners, aabbMin, aabbMax } = obbCornersAndBounds(p000, vx, vy, vz);
   return {
     ...obb,
-    center: add3(pw.pos, rotateVec(pw.quat, localCenter)),
+    center,
     half: [ax.half, ay.half, az.half],
     ax: ax.dir,
     ay: ay.dir,
     az: az.dir,
+    corners,
+    aabbMin,
+    aabbMax,
+    volume: Math.max(0, ax.half * ay.half * az.half * 8),
   };
 };
 

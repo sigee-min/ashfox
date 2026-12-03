@@ -131,7 +131,8 @@ export const isSolidCubeFace = (
   );
 };
 
-const obbCornersAndBounds = (p000: Vec3, vx: Vec3, vy: Vec3, vz: Vec3) => {
+/** Corners and axis-aligned bounds of the box spanned from `p000` by edge vectors `vx`, `vy`, `vz`. */
+export const obbCornersAndBounds = (p000: Vec3, vx: Vec3, vy: Vec3, vz: Vec3) => {
   const corners: Vec3[] = [];
   const aabbMin: [number, number, number] = [Infinity, Infinity, Infinity];
   const aabbMax: [number, number, number] = [-Infinity, -Infinity, -Infinity];
