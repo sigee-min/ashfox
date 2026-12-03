@@ -1,32 +1,6 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { pushQuadFlat, type GreedyMeshBuffers } from './worldBuffer';
-
-const WATER_BAND_R = new Float64Array([0.76, 0.22, 0.14, 0.08]);
-const WATER_BAND_G = new Float64Array([0.92, 0.68, 0.45, 0.24]);
-const WATER_BAND_B = new Float64Array([0.96, 0.72, 0.66, 0.48]);
-
-const classifyWaterBandFromArrays = (
-  heights: Float32Array,
-  waterTops: Float32Array,
-  n: number,
-  x: number,
-  z: number,
-): number => {
-  const idx = z * n + x;
-  const h = heights[idx]!;
-  const wt = waterTops[idx]!;
-  if (wt <= h + 0.05) return -1;
-  const depth = Math.max(0, wt - h);
-  const shoreNeighbor =
-    (x > 0 && waterTops[idx - 1]! <= heights[idx - 1]!) ||
-    (x + 1 < n && waterTops[idx + 1]! <= heights[idx + 1]!) ||
-    (z > 0 && waterTops[idx - n]! <= heights[idx - n]!) ||
-    (z + 1 < n && waterTops[idx + n]! <= heights[idx + n]!);
-  if (shoreNeighbor && depth <= 2) return 0;
-  if (depth <= 3.5) return 1;
-  if (depth <= 10) return 2;
-  return 3;
-};
+import { WATER_BANDS } from './worldSurfaceTable';
 
 const isMatchingWaterCell = (
   waterTop: number,
@@ -131,20 +105,6 @@ const emitWaterfallSheets = (
   }
 };
 
-const fillWaterBandsFromArrays = (
-  heights: Float32Array,
-  waterTops: Float32Array,
-  n: number,
-  bands: Int8Array,
-): void => {
-  for (let z = 0; z < n; z += 1) {
-    const rowBase = z * n;
-    for (let x = 0; x < n; x += 1) {
-      bands[rowBase + x] = classifyWaterBandFromArrays(heights, waterTops, n, x, z);
-    }
-  }
-};
-
 const markWaterRect = (
   visited: Uint8Array,
   n: number,
@@ -205,9 +165,9 @@ const emitWaterQuad = (
     1,
     1,
     1,
-    WATER_BAND_R[band]!,
-    WATER_BAND_G[band]!,
-    WATER_BAND_B[band]!,
+    WATER_BANDS[band]![0],
+    WATER_BANDS[band]![1],
+    WATER_BANDS[band]![2],
   );
 };
 
@@ -239,17 +199,19 @@ const emitWaterRectAt = (
   emitWaterQuad(buf, originX, originZ, stepM, x, z, w, d, waterTop, band);
 };
 
-/** Emits greedy-merged depth/foam water surface quads from flat typed column arrays. */
+/**
+ * Emits greedy-merged depth/foam water surface quads from flat typed column arrays. `bands`
+ * holds each column's band from `worldWaterBands` (-1 = dry); water is never reclassified here.
+ */
 export const emitWaterSurfaceFromArrays = (
   product: WorldProduct,
-  heights: Float32Array,
   waterTops: Float32Array,
+  bands: Int8Array,
   n: number,
   originX: number,
   originZ: number,
   stepM: number,
   visitedScratch?: Uint8Array,
-  bandsScratch?: Int8Array,
 ): GreedyMeshBuffers | null => {
   const count = n * n;
   const buf: GreedyMeshBuffers = {
@@ -262,8 +224,6 @@ export const emitWaterSurfaceFromArrays = (
   const visited =
     visitedScratch && visitedScratch.length >= count ? visitedScratch : new Uint8Array(count);
   visited.fill(0, 0, count);
-  const bands = bandsScratch && bandsScratch.length >= count ? bandsScratch : new Int8Array(count);
-  fillWaterBandsFromArrays(heights, waterTops, n, bands);
   for (let z = 0; z < n; z += 1) {
     for (let x = 0; x < n; x += 1) {
       emitWaterRectAt(buf, waterTops, bands, visited, n, originX, originZ, stepM, x, z);

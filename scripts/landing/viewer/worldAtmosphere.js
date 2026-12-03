@@ -30,9 +30,28 @@ const mixHex = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), t);
 
 const resolvePreviewStage = (worldState) => {
   const stages = Array.isArray(worldState?.timeStages) ? worldState.timeStages : [];
-  const noon =
-    stages.find((s) => s.stage === 'noon' || s.stage === 'day') || stages[1] || FALLBACK_STAGE;
-  const late = stages.find((s) => s.stage === 'golden_hour') || noon;
+  const named = (name) => stages.find((s) => s.stage === name);
+  // The compiled default stage is the authored look; only a noon default leans toward
+  // golden hour for form, every other default previews exactly as authored.
+  const authored = named(worldState?.defaultStage);
+  if (authored && authored.stage !== 'noon') {
+    const amb = authored.ambientRgb || FALLBACK_STAGE.ambientRgb;
+    return {
+      sky: new THREE.Color(authored.skyColor || FALLBACK_STAGE.skyColor),
+      horizon: new THREE.Color(authored.horizonColor || FALLBACK_STAGE.horizonColor),
+      fog: mixHex(
+        authored.fogColor || FALLBACK_STAGE.fogColor,
+        authored.horizonColor || FALLBACK_STAGE.horizonColor,
+        0.4,
+      ),
+      fogDensity: authored.fogDensity ?? FALLBACK_STAGE.fogDensity,
+      ambient: new THREE.Color(amb[0], amb[1], amb[2]),
+      azimuth: authored.sunAzimuthDeg ?? FALLBACK_STAGE.sunAzimuthDeg,
+      elevation: Math.max(8, authored.sunElevationDeg ?? FALLBACK_STAGE.sunElevationDeg),
+    };
+  }
+  const noon = authored || named('noon') || named('day') || stages[1] || FALLBACK_STAGE;
+  const late = named('golden_hour') || noon;
   const t = late === noon ? 0 : PREVIEW_STAGE_BLEND;
   const ambient = (noon.ambientRgb || FALLBACK_STAGE.ambientRgb).map((v, i) =>
     lerp(v, (late.ambientRgb || noon.ambientRgb || FALLBACK_STAGE.ambientRgb)[i], t),

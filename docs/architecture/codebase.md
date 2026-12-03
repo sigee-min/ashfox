@@ -266,7 +266,7 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   voxel burst particles, dissolve flipbooks, shared OKLCH math from `textures/oklch.ts`),
   and emitted as unlit glTF/GLB via `export/targets/gltf/vfx/vfxGltf.ts` and `export/targets/gltf/vfx/vfxState.ts`.
 - **World**: parsed in `project/world/`, compiled in `compiler/world/` (`compile.ts`, `splines.ts`, `fields.ts`, `landformBias.ts`, `macro.ts`,
-  `soilDepth.ts`, `erosion.ts`, `biome.ts`, `hydrology.ts`, `hydroFlow.ts`, `hydroLakes.ts`, `hydroSort.ts`, `astar.ts`, `roadSpline.ts`, `roadGrade.ts`, `carve.ts`, `layout.ts`, `landmark.ts`, `poi.ts`, `scatter.ts`, `encounters.ts`, `navGraph.ts`, `noise.ts`, `worldState.ts`),
+  `soilDepth.ts`, `erosion.ts`, `biome.ts`, `hydrology.ts`, `hydroFlow.ts`, `hydroLakes.ts`, `hydroSort.ts`, `astar.ts`, `roadSpline.ts`, `roadGrade.ts`, `carve.ts`, `layout.ts`, `landmark.ts`, `poi.ts`, `scatter.ts`, `encounters.ts`, `navGraph.ts`, `noise.ts`, `atmoLook.ts`, `worldState.ts`),
   audited in `audit/world/`, exported across `export/targets/gltf/world/` (`worldGltf.ts`, `worldChunk.ts`, `worldMesh.ts`, `worldBuffer.ts`,
   `worldColumns.ts`, `worldSurfaceTable.ts`, `worldRisers.ts`, `worldRiserSpan.ts`, `worldWater.ts`, `worldScatter.ts`, `worldAtlas.ts`, `worldFeatures.ts`, `worldCanopy.ts`, `worldQa.ts`,
   `worldQaCam.ts`, `worldQaLight.ts`, `worldQaProp.ts`, `worldQaSample.ts`, `worldQaView.ts`), and parallelized across chunks via `asset-build` (`worldShared.ts`, `worldChunkPool.ts`).

@@ -1,0 +1,163 @@
+import assert from 'node:assert/strict';
+import { parseWorldSource } from '../../src/project/world';
+import { compileWorld } from '../../src/compiler/world';
+import { WORLD_LIGHT_PRESETS } from '../../src/compiler/world/atmoLook';
+import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
+import { classifyPropAsset } from '../../src/export/targets/gltf/world/worldPropVoxels';
+import { shadeWaterRgb } from '../../src/export/targets/gltf/world/worldQaLight';
+import { buildGreedyVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
+import {
+  WATER_BANDS,
+  worldWaterBands,
+} from '../../src/export/targets/gltf/world/worldSurfaceTable';
+
+const worldSource = (atmosphere: string, climate = 'temperate'): string => `ashfox 1
+world atmo_probe {
+  terrain {
+    size = 128u;
+    chunk_size = 64u;
+    sea_level = 0;
+    ocean_floor = -12;
+    seed = 9;
+    hydrology { rivers = 2; lakes = true; }
+  }
+  ${atmosphere}
+  region core {
+    landform = basin;
+    at = (0, 0);
+    radius = 60;
+    elevation = 30;
+    climate = ${climate};
+    blend = 16;
+  }
+}`;
+
+const compile = (atmosphere: string, climate?: string) =>
+  compileWorld(parseWorldSource(worldSource(atmosphere, climate), 'atmo_probe.ashfox'));
+
+const anchorOf = (prod: ReturnType<typeof compile>) =>
+  prod.worldState.timeStages.find((s) => s.stage === prod.worldState.defaultStage)!;
+
+// Authored atmosphere is the authority the runtime time stages derive from.
+const golden = compile('atmosphere { preset = golden_hour; }');
+const twilight = compile('atmosphere { preset = twilight; }');
+const tuned = compile(
+  'atmosphere { preset = clear_day; sun_elevation = 40deg; sun_azimuth = 180deg; fog_color = #112233; fog_density = 0.004; }',
+);
+const implicit = compile('');
+
+assert.equal(golden.worldState.defaultStage, 'golden_hour');
+assert.equal(tuned.worldState.defaultStage, 'noon');
+assert.equal(implicit.worldState.defaultStage, WORLD_LIGHT_PRESETS.clear_day.anchorStage);
+assert.notDeepEqual(golden.worldState.timeStages, twilight.worldState.timeStages);
+for (const prod of [golden, twilight, tuned, implicit]) {
+  const anchor = anchorOf(prod);
+  const atmo = prod.source.atmosphere;
+  assert.equal(anchor.sunElevationDeg, atmo.sunElevationDeg);
+  assert.equal(anchor.fogColor, atmo.fogColor);
+  assert.equal(anchor.fogDensity, atmo.fogDensity);
+  assert.deepEqual(anchor.ambientRgb, WORLD_LIGHT_PRESETS[atmo.preset].ambientRgb);
+}
+assert.equal(anchorOf(tuned).fogColor, '#112233');
+assert.equal(anchorOf(tuned).sunAzimuthDeg, 180);
+// Non-anchor stages follow the authored sun azimuth and fog density.
+const dawnOf = (prod: ReturnType<typeof compile>) =>
+  prod.worldState.timeStages.find((s) => s.stage === 'dawn')!;
+assert.notEqual(dawnOf(tuned).sunAzimuthDeg, dawnOf(implicit).sunAzimuthDeg);
+assert.ok(dawnOf(tuned).fogDensity > dawnOf(implicit).fogDensity);
+// A stage name has one look: a clear_day world's golden_hour is the golden_hour preset's anchor,
+// and a golden_hour world's noon is the clear_day preset's anchor (default azimuth and fog).
+const stageOf = (prod: ReturnType<typeof compile>, stage: string) =>
+  prod.worldState.timeStages.find((s) => s.stage === stage)!;
+assert.deepEqual(stageOf(implicit, 'golden_hour'), anchorOf(golden));
+assert.deepEqual(stageOf(golden, 'noon'), anchorOf(implicit));
+const rotated = compile('atmosphere { preset = golden_hour; sun_azimuth = 255deg; }');
+assert.equal(stageOf(rotated, 'noon').sunAzimuthDeg, stageOf(golden, 'noon').sunAzimuthDeg + 20);
+assert.equal(stageOf(rotated, 'noon').skyColor, stageOf(implicit, 'noon').skyColor);
+
+// The manifest carries the same descriptor the runtimes read.
+const manifest = JSON.parse(buildWorldGltfBundle(golden).manifestJson) as {
+  atmosphere: { alpenglow: number; mieHalo: number };
+  worldState: typeof golden.worldState;
+};
+assert.deepEqual(manifest.worldState, JSON.parse(JSON.stringify(golden.worldState)));
+assert.equal(manifest.atmosphere.alpenglow, WORLD_LIGHT_PRESETS.golden_hour.alpenglow);
+assert.equal(manifest.atmosphere.mieHalo, WORLD_LIGHT_PRESETS.golden_hour.mieHalo);
+
+// Weather presets ship only for climates the world contains.
+assert.deepEqual(
+  golden.worldState.weatherPresets.map((w) => w.preset),
+  ['clear', 'rain'],
+);
+assert.deepEqual(
+  compile('', 'tundra').worldState.weatherPresets.map((w) => w.preset),
+  ['clear', 'snowstorm'],
+);
+
+// Water: one band grid decides wetness and colour; every GLB water quad (chunk edges included)
+// carries the band the QA map and perspective view read for the cells it covers.
+const hf = golden.heightfield;
+const gridBands = worldWaterBands(hf);
+const bandOfCell = (wx: number, wz: number): number => {
+  const half = hf.size * 0.5;
+  const clampG = (v: number) => Math.max(0, Math.min(hf.gridSize - 1, Math.round(v)));
+  const gx = clampG((wx + half) / hf.cellSize);
+  const gz = clampG((wz + half) / hf.cellSize);
+  return gridBands[gz * hf.gridSize + gx]!;
+};
+const dryProduct = { ...golden, waterfalls: [] };
+let wetColumns = 0;
+let edgeColumns = 0;
+for (const step of [hf.cellSize * 2, hf.cellSize * 4]) {
+  for (let cz = 0; cz < hf.chunksPerAxis; cz += 1) {
+    for (let cx = 0; cx < hf.chunksPerAxis; cx += 1) {
+      const ox = -hf.size * 0.5 + cx * hf.chunkSize;
+      const oz = -hf.size * 0.5 + cz * hf.chunkSize;
+      const water = buildGreedyVoxelRegionMesh(dryProduct, ox, oz, hf.chunkSize, step, 2).water;
+      const n = Math.round(hf.chunkSize / step);
+      const covered = new Int8Array(n * n).fill(-1);
+      for (let v = 0; water && v < water.positions.length / 3; v += 4) {
+        const rgb = water.colors.slice(v * 4, v * 4 + 3).join(',');
+        const band = WATER_BANDS.findIndex((b) => b.join(',') === rgb);
+        assert.ok(band >= 0, 'water COLOR_0 is a WATER_BANDS entry');
+        const xs = [water.positions[v * 3]!, water.positions[v * 3 + 6]!];
+        const zs = [water.positions[v * 3 + 2]!, water.positions[v * 3 + 8]!];
+        const lx0 = Math.round((Math.min(...xs) - ox) / step);
+        const lx1 = Math.round((Math.max(...xs) - ox) / step);
+        const lz0 = Math.round((Math.min(...zs) - oz) / step);
+        const lz1 = Math.round((Math.max(...zs) - oz) / step);
+        for (let lz = lz0; lz < lz1; lz += 1) {
+          for (let lx = lx0; lx < lx1; lx += 1) covered[lz * n + lx] = band;
+        }
+      }
+      for (let lz = 0; lz < n; lz += 1) {
+        for (let lx = 0; lx < n; lx += 1) {
+          const qaBand = bandOfCell(ox + (lx + 0.5) * step, oz + (lz + 0.5) * step);
+          assert.equal(covered[lz * n + lx], qaBand, `GLB/QA water band at chunk ${cx},${cz}`);
+          if (qaBand >= 0) {
+            wetColumns += 1;
+            if (lx === 0 || lz === 0 || lx === n - 1 || lz === n - 1) edgeColumns += 1;
+          }
+        }
+      }
+    }
+  }
+}
+assert.ok(wetColumns > 0 && edgeColumns > 0, 'probe world has water at chunk edges');
+WATER_BANDS.forEach((band, i) => {
+  assert.deepEqual(
+    shadeWaterRgb('clear_day', i, 0.5),
+    band.map((c) => c * 255),
+  );
+});
+
+// Scatter proxies: QA and glTF share one classification table.
+const species = (asset: string) => classifyPropAsset(asset).species;
+assert.equal(species('std/wild_bush'), 'shrub');
+assert.equal(species('std/beach_palm'), 'palm');
+assert.equal(species('std/birch_tree'), 'broadleaf');
+assert.equal(species('std/pine_tree'), 'conifer');
+assert.equal(species('std/granite_boulder'), 'rock');
+assert.equal(species('std/sign_post'), 'marker');
+
+console.log('world atmosphere authority tests ok');

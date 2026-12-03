@@ -281,6 +281,9 @@ const buildShrub = (rng: () => number, leaf: Rgb, tip: Rgb, berries: boolean): V
   return grid;
 };
 
+const ROCK_MOSS: Rgb = [0.32, 0.42, 0.22];
+const MARKER_WOOD: Rgb = [0.42, 0.3, 0.19];
+
 const buildRock = (rng: () => number, stone: Rgb): VoxelGrid => {
   const grid: VoxelGrid = { size: 0.4, cells: new Map() };
   const blobs: Blob[] = [
@@ -294,7 +297,7 @@ const buildRock = (rng: () => number, stone: Rgb): VoxelGrid => {
     rng,
     (_x, y) => {
       const moss = y >= 3 && rng() < 0.25;
-      return moss ? [0.32, 0.42, 0.22] : shade(stone, 0.82 + rng() * 0.3);
+      return moss ? ROCK_MOSS : shade(stone, 0.82 + rng() * 0.3);
     },
     0.28,
   );
@@ -305,7 +308,7 @@ const buildRock = (rng: () => number, stone: Rgb): VoxelGrid => {
 // expected to swap the proxy for the referenced model asset.
 const buildMarker = (rng: () => number): VoxelGrid => {
   const grid: VoxelGrid = { size: 0.3, cells: new Map() };
-  const wood: Rgb = [0.42, 0.3, 0.19];
+  const wood = MARKER_WOOD;
   for (let y = 0; y < 6; y += 1) grid.cells.set(key(0, y, 0), shade(wood, 0.9 + rng() * 0.2));
   for (let x = -1; x <= 1; x += 1) {
     for (let z = -1; z <= 1; z += 1) grid.cells.set(key(x, 6, z), shade(wood, 0.8 + rng() * 0.2));
@@ -313,24 +316,109 @@ const buildMarker = (rng: () => number): VoxelGrid => {
   return grid;
 };
 
-const speciesGrid = (asset: string, rng: () => number): VoxelGrid => {
+export type PropSpecies = 'rock' | 'conifer' | 'palm' | 'shrub' | 'broadleaf' | 'marker';
+
+/** Proxy class of a scatter/POI asset: the one table the glTF proxies and the world QA read. */
+export interface PropClass {
+  readonly species: PropSpecies;
+  /** Base and highlight colours (linear 0..1); a rock's highlight is its moss. */
+  readonly colors: readonly [Rgb, Rgb];
+  readonly berries: boolean;
+}
+
+const PROP_CLASS_RULES: readonly (readonly [RegExp, (lower: string) => PropClass])[] = [
+  [
+    /rock|boulder|stone|outcrop/,
+    (lower) => ({
+      species: 'rock',
+      colors: [
+        /sand|desert|canyon/.test(lower) ? [0.66, 0.52, 0.36] : [0.5, 0.49, 0.47],
+        ROCK_MOSS,
+      ],
+      berries: false,
+    }),
+  ],
+  [
+    /pine|spruce|fir|conifer/,
+    () => ({
+      species: 'conifer',
+      colors: [
+        [0.13, 0.31, 0.2],
+        [0.27, 0.48, 0.3],
+      ],
+      berries: false,
+    }),
+  ],
+  [
+    /palm/,
+    () => ({
+      species: 'palm',
+      colors: [
+        [0.22, 0.5, 0.2],
+        [0.48, 0.7, 0.28],
+      ],
+      berries: false,
+    }),
+  ],
+  [
+    /bush|shrub|thicket|berry|hedge/,
+    (lower) => ({
+      species: 'shrub',
+      colors: [
+        [0.2, 0.42, 0.18],
+        [0.42, 0.62, 0.26],
+      ],
+      berries: /berry/.test(lower),
+    }),
+  ],
+  [
+    /birch|aspen/,
+    () => ({
+      species: 'broadleaf',
+      colors: [
+        [0.38, 0.55, 0.2],
+        [0.7, 0.78, 0.32],
+      ],
+      berries: false,
+    }),
+  ],
+  [
+    /tree|oak|maple|elm|willow|grove/,
+    () => ({
+      species: 'broadleaf',
+      colors: [
+        [0.2, 0.44, 0.17],
+        [0.5, 0.68, 0.24],
+      ],
+      berries: false,
+    }),
+  ],
+];
+
+/** Classifies an asset id; unmatched (non-vegetation) assets get the neutral timber marker. */
+export const classifyPropAsset = (asset: string): PropClass => {
   const lower = asset.toLowerCase();
-  if (/rock|boulder|stone|outcrop/.test(lower)) {
-    const stone: Rgb = /sand|desert|canyon/.test(lower) ? [0.66, 0.52, 0.36] : [0.5, 0.49, 0.47];
-    return buildRock(rng, stone);
+  for (const [re, build] of PROP_CLASS_RULES) if (re.test(lower)) return build(lower);
+  return { species: 'marker', colors: [MARKER_WOOD, MARKER_WOOD], berries: false };
+};
+
+const speciesGrid = (asset: string, rng: () => number): VoxelGrid => {
+  const cls = classifyPropAsset(asset);
+  const [base, tip] = cls.colors;
+  switch (cls.species) {
+    case 'rock':
+      return buildRock(rng, base);
+    case 'conifer':
+      return buildConifer(rng, base, tip);
+    case 'palm':
+      return buildPalm(rng, base, tip);
+    case 'shrub':
+      return buildShrub(rng, base, tip, cls.berries);
+    case 'broadleaf':
+      return buildBroadleaf(rng, base, tip);
+    case 'marker':
+      return buildMarker(rng);
   }
-  if (/pine|spruce|fir|conifer/.test(lower)) {
-    return buildConifer(rng, [0.13, 0.31, 0.2], [0.27, 0.48, 0.3]);
-  }
-  if (/palm/.test(lower)) return buildPalm(rng, [0.22, 0.5, 0.2], [0.48, 0.7, 0.28]);
-  if (/bush|shrub|thicket|berry|hedge/.test(lower)) {
-    return buildShrub(rng, [0.2, 0.42, 0.18], [0.42, 0.62, 0.26], /berry/.test(lower));
-  }
-  if (/birch|aspen/.test(lower)) return buildBroadleaf(rng, [0.38, 0.55, 0.2], [0.7, 0.78, 0.32]);
-  if (/tree|oak|maple|elm|willow|grove/.test(lower)) {
-    return buildBroadleaf(rng, [0.2, 0.44, 0.17], [0.5, 0.68, 0.24]);
-  }
-  return buildMarker(rng);
 };
 
 const geometryCache = new Map<string, PropGeometry>();
