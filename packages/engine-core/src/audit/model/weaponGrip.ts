@@ -335,19 +335,10 @@ const checkWeaponBodyClearance = (
 
 /** Verify handheld grip/mount socket origins intersect handle solids and clear core body in rest & motion. */
 export const evaluateHandheldGripGate = (
-  model: CompiledModel | undefined,
+  model: CompiledModel,
   scene: AuditSceneGeometry,
   rawTelemetry?: AssetAuthoringTelemetry,
 ): AuditGateResult => {
-  if (!model) {
-    return {
-      id: 'handheld_grip_alignment',
-      passed: true,
-      message: 'Handheld grip alignment skipped (no compiled model metadata).',
-      targets: [],
-      fix: '',
-    };
-  }
   const sockets = collectHandheldSockets(model.scene.nodes, rawTelemetry);
   if (sockets.length === 0) {
     return {

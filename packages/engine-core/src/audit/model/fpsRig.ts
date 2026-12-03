@@ -382,23 +382,9 @@ const evaluateFpsRigGate = (
 
 /** Evaluate two-handed 3rd-person firearm grip reach and 1st-person FPS rig choreography gates. */
 export const evaluateFpsRigGates = (
-  model: CompiledModel | undefined,
+  model: CompiledModel,
   scene: AuditSceneGeometry,
 ): readonly [AuditGateResult, AuditGateResult] => {
-  if (!model) {
-    return [
-      skipGate(
-        'two_handed_firearm_grip',
-        'Two-handed firearm check skipped (no compiled model).',
-        '',
-      ),
-      skipGate(
-        'fps_rig_choreography',
-        'FPS rig choreography check skipped (no compiled model).',
-        '',
-      ),
-    ];
-  }
   const restWorld = poseBonesAt(model.scene.nodes, new Map(), 0);
   return [
     evaluateTwoHandedFirearmGate(model, scene, restWorld),
