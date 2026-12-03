@@ -19,11 +19,19 @@ import { deduplicateSharedGlbTextures } from './sharedTextures';
 import { packSharedWorldPropAtlas } from './worldAtlas';
 import { packGameSpriteAtlas, type SpriteAtlasInput } from './spriteAtlas';
 import { indexCatalogAssetFiles, type IndexedCatalogAssetFiles } from '../sourceIndex';
+import {
+  compileVfxGameAsset,
+  compileWorldGameAsset,
+  readArtifactBytes,
+  readGlbRequiredExtensions,
+} from './runtimeKinds';
 type RuntimeAssetDetail =
   | Omit<Extract<RuntimeAsset, { kind: 'model' }>, 'files'>
   | Omit<Extract<RuntimeAsset, { kind: 'structure' }>, 'files'>
   | Omit<Extract<RuntimeAsset, { kind: 'sprite' }>, 'files'>
-  | Omit<Extract<RuntimeAsset, { kind: 'sound' }>, 'files'>;
+  | Omit<Extract<RuntimeAsset, { kind: 'sound' }>, 'files'>
+  | Omit<Extract<RuntimeAsset, { kind: 'vfx' }>, 'files'>
+  | Omit<Extract<RuntimeAsset, { kind: 'world' }>, 'files'>;
 
 interface GamePackContext {
   readonly assetMap: ReadonlyMap<string, CatalogAsset>;
@@ -39,15 +47,6 @@ const createGamePackContext = (
   artifactMap: new Map(artifacts.map((artifact) => [artifact.path, artifact.bytes])),
   sourceFiles: new Map(assets.map((asset) => [asset.id, indexCatalogAssetFiles(asset)])),
 });
-
-const readArtifactBytes = (
-  artifactMap: ReadonlyMap<string, Uint8Array>,
-  path: string,
-): Uint8Array => {
-  const bytes = artifactMap.get(path);
-  if (!bytes) throw new BuildFailure('pack.source', path);
-  return bytes;
-};
 
 type SoundVariantMeta = Extract<
   CatalogAsset['metadata'],
@@ -144,14 +143,6 @@ const compileSoundGameAsset = async (
     variants.push(await compileSoundVariant(variant, filePath, packAudio, context));
   }
   return { id: bindingId, kind: 'sound', codec: packAudio, variants };
-};
-
-const readGlbRequiredExtensions = (data: Uint8Array): readonly string[] => {
-  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
-  const gltf = JSON.parse(decodeUtf8(data.subarray(20, 20 + view.getUint32(12, true)))) as {
-    extensionsRequired?: string[];
-  };
-  return gltf.extensionsRequired ?? [];
 };
 
 const readModelHooksMeta = (
@@ -326,6 +317,10 @@ const compileBindingDetail = (
       add,
     );
   }
+  if (source.kind === 'vfx')
+    return compileVfxGameAsset(bindingId, source, sourceFiles, artifactMap, add);
+  if (source.kind === 'world')
+    return compileWorldGameAsset(bindingId, source, sourceFiles, artifactMap, add);
   throw new BuildFailure('pack.source', source.id + ': unsupported metadata');
 };
 

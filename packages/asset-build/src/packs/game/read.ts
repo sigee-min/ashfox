@@ -1,6 +1,14 @@
 import { readPlayback } from '../../bundle/audio';
-import { BuildFailure } from '../../bundle/contract';
 import { STREAM_MIN_SECONDS, type GameAssetManifest } from './contract';
+import {
+  VFX_ASSET_FIELDS,
+  WORLD_ASSET_FIELDS,
+  fail,
+  finite,
+  validateRequiredExtensions,
+  validateVfxAsset,
+  validateWorldAsset,
+} from './readKinds';
 import { safeRelative } from '../../shared/path';
 import { hasExactContractKeys, isClosedContractRecord } from '@ashfox/internal-contracts';
 
@@ -14,15 +22,8 @@ export const readClosedRecord = (
   return value;
 };
 
-const fail = (message: string): never => {
-  throw new BuildFailure('output.integrity', 'Game manifest: ' + message, 3);
-};
-
 const record = (v: unknown, keys: readonly string[]): Readonly<Record<string, unknown>> =>
   readClosedRecord(v, keys, fail);
-
-const finite = (v: unknown, positive: boolean): boolean =>
-  typeof v === 'number' && Number.isFinite(v) && (positive ? v > 0 : v >= 0);
 
 const readAssetFilePaths = (rawFiles: unknown, allPaths: Set<string>): Map<string, number> => {
   if (!Array.isArray(rawFiles) || !rawFiles.length || rawFiles.length > 8192)
@@ -45,11 +46,6 @@ const readAssetFilePaths = (rawFiles: unknown, allPaths: Set<string>): Map<strin
     allPaths.add(f.path.toLowerCase());
   }
   return paths;
-};
-
-const validateRequiredExtensions = (value: unknown): void => {
-  if (!Array.isArray(value) || value.some((e) => typeof e !== 'string' || !e))
-    fail('Invalid glTF extensions');
 };
 
 const isNonNegativeInt = (v: unknown): boolean =>
@@ -380,6 +376,8 @@ const fieldsForAssetKind = (
     ];
   if (kind === 'sprite') return ['image', 'width', 'height', 'pixelsPerUnit', 'filter'];
   if (kind === 'sound') return ['codec', 'variants'];
+  if (kind === 'vfx') return VFX_ASSET_FIELDS;
+  if (kind === 'world') return WORLD_ASSET_FIELDS;
   return fail('Unknown kind');
 };
 
@@ -420,6 +418,8 @@ const validateManifestAsset = (raw: unknown, ids: Set<string>, allPaths: Set<str
   if (a.kind === 'model') validateModelAsset(a, reference);
   else if (a.kind === 'structure') validateStructureAsset(a, reference);
   else if (a.kind === 'sprite') validateSpriteAsset(a, reference);
+  else if (a.kind === 'vfx') validateVfxAsset(a, reference);
+  else if (a.kind === 'world') validateWorldAsset(a, reference, paths);
   else validateSoundAsset(a, reference, paths);
   if (referenced.length !== paths.size || new Set(referenced).size !== paths.size)
     fail('Incomplete file references');

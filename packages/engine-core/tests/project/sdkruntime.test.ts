@@ -63,7 +63,7 @@ const MANIFEST: SdkManifestInput = {
       model: 'models/knight_damaged.glb',
       damageState: { state: 'damaged', baseId: 'knight' },
     },
-    { id: 'vfx.burst', kind: 'vfx', model: 'vfx/burst.glb' },
+    { id: 'vfx.burst', kind: 'vfx', model: 'vfx/burst.glb', loop: 'once', durationSeconds: 0.5 },
     {
       id: 'sfx.hit',
       kind: 'sound',
@@ -99,7 +99,7 @@ const fnBody = (name: string): string => {
   assert.doesNotMatch(hit, /new THREE\.Vector3|\[\.\.\.hitzones\]|\.sort\(|\.filter\(/);
   const vfx = fnBody('createVfxService');
   assert.doesNotMatch(vfx, /splice/);
-  assert.match(vfx, /activeVfx\.pop\(\)!; if \(last !== inst\) activeVfx\[i\] = last;/);
+  assert.match(vfx, /activeVfx\.pop\(\)!; if \(last !== inst\) activeVfx\[index\] = last;/);
   assert.match(fnBody('cloneAshfoxScene'), /dst\.bind\(skeleton, src\.bindMatrix\)/);
   assert.match(source, /readonly stream\?: boolean; readonly codec\?: 'wav' \| 'ogg';/);
   assert.match(source, /setMediaElementSource\(el\)/);
