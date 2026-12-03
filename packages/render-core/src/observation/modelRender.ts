@@ -43,43 +43,6 @@ export const createCanvas2d = (width: number, height: number) => {
   return { canvas, context };
 };
 
-const buildChildrenByParent = (nodes: ProjectDocument['scene']['nodes']): Map<string, string[]> => {
-  const childrenByParent = new Map<string, string[]>();
-  for (const node of Object.values(nodes)) {
-    if (!node.parentId) continue;
-    const children = childrenByParent.get(node.parentId);
-    if (children) children.push(node.id);
-    else childrenByParent.set(node.parentId, [node.id]);
-  }
-  return childrenByParent;
-};
-
-export const applyNodeVisibilityFilter = (
-  model: ProjectDocument,
-  projection: ReturnType<typeof projectToThreeScene>,
-  nodeId: string,
-): void => {
-  const { nodes } = model.scene;
-  if (!nodes[nodeId]) throw new Error('Unknown node: ' + nodeId);
-  const childrenByParent = buildChildrenByParent(nodes);
-  const selected = new Set([nodeId]);
-  const queue = [nodeId];
-  for (let head = 0; head < queue.length; head++) {
-    const currentId = queue[head];
-    if (currentId === undefined) continue;
-    const children = childrenByParent.get(currentId);
-    if (!children) continue;
-    for (const childId of children) {
-      if (selected.has(childId)) continue;
-      selected.add(childId);
-      queue.push(childId);
-    }
-  }
-  for (const n of Object.values(nodes))
-    if (n.kind !== 'bone' && !selected.has(n.id))
-      projection.objectsByNodeId.get(n.id)!.visible = false;
-};
-
 const sampleAnimatedBounds = (
   model: ProjectDocument,
   projection: ReturnType<typeof projectToThreeScene>,
@@ -94,8 +57,7 @@ const sampleAnimatedBounds = (
     const time = replay && clip ? (clip.durationSeconds * i) / 32 : v.time;
     applyAnimationPose(model, projection, clip?.id ?? null, time);
     projection.root.updateMatrixWorld(true);
-    const rootObject = v.node ? projection.objectsByNodeId.get(v.node)! : projection.root;
-    bounds.union(sampleBounds.setFromObject(rootObject));
+    bounds.union(sampleBounds.setFromObject(projection.root));
   }
   return bounds;
 };
@@ -182,10 +144,7 @@ const writeGifFrame = (
 };
 
 const shouldAttachGroundShadow = (v: ViewOptions): boolean =>
-  !v.wireframe &&
-  !v.node &&
-  v.camera !== 'bottom' &&
-  (v.elevation === undefined || v.elevation >= 0);
+  !v.wireframe && v.camera !== 'bottom' && (v.elevation === undefined || v.elevation >= 0);
 
 export const renderModelFrames = (
   model: ProjectDocument,

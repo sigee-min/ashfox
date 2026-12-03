@@ -12,7 +12,6 @@ import { projectToThreeScene } from '../projection';
 import { createVfxThreeGroup, evaluateVfxThreeGroup, type VfxSceneState } from '../vfxRender';
 import type { ViewOptions } from './contract';
 import {
-  applyNodeVisibilityFilter,
   base64Bytes,
   computeTargetFraming,
   createCanvas2d,
@@ -253,7 +252,6 @@ export const captureModelFlipbook = async (
   try {
     surface.scene.add(projection.root);
     await waitForProjectionTextures(projection, new AbortController().signal);
-    if (v.node) applyNodeVisibilityFilter(model, projection, v.node);
     renderFlipbookTiles(model, projection, surface, sheet, v, clip, tileW, tileH);
     return { mime: 'image/png', data: sheet.canvas.toDataURL('image/png').split(',')[1]! };
   } finally {

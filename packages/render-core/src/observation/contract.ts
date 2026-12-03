@@ -1,8 +1,4 @@
 export interface ViewOptions {
-  readonly format?:
-    'glb' | 'gltf' | 'java_block' | 'java_structure' | 'geckolib5' | 'bedrock' | 'png' | 'wav';
-  readonly namespace?: string;
-  readonly modelPath?: string;
   readonly width: number;
   readonly height: number;
   readonly cutaway?: number;
@@ -23,7 +19,6 @@ export interface ViewOptions {
   readonly scale: number;
   readonly stage: 'final' | 'silhouette' | 'shade' | 'grain';
   readonly variant?: string;
-  readonly node?: string;
   readonly texture?: string;
   readonly mode: 'motion' | 'turntable' | 'build';
   readonly sheet?: 'turnaround' | 'inspect' | 'exterior' | 'cutaway' | 'interior' | 'flipbook';
