@@ -1,3 +1,4 @@
+import { SourceInputError, type SourceInputDetail } from '../source/failure';
 import type { RawDeclaredOutput } from '../directory/declarations';
 import type { RawDeclaredPreview } from '../directory/previewDecl';
 
@@ -73,20 +74,9 @@ export type WorldLandmarkKind = (typeof WORLD_LANDMARK_KINDS)[number];
 export const WORLD_ENCOUNTER_TIMES = ['day', 'night', 'any'] as const;
 export type WorldEncounterTime = (typeof WORLD_ENCOUNTER_TIMES)[number];
 
-interface WorldInputDiagnostic {
-  readonly code: string;
-  readonly file: string;
-  readonly pointer: string;
-  readonly expected: string;
-  readonly actual: string;
-  readonly hint?: string;
-}
-
-export class WorldInputError extends Error {
-  constructor(readonly diagnostic: WorldInputDiagnostic) {
-    super(
-      `${diagnostic.file}:${diagnostic.pointer}: expected ${diagnostic.expected}, got ${diagnostic.actual}`,
-    );
+export class WorldInputError extends SourceInputError {
+  constructor(detail: SourceInputDetail) {
+    super(detail);
     this.name = 'WorldInputError';
   }
 }

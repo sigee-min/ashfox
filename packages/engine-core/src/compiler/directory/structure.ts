@@ -27,7 +27,9 @@ import {
   type EvaluatedStructureResult,
   type StructureGrid,
 } from '../structure/contract';
+import { SourceFailureError } from '../../project/source/failure';
 import type { CachedCustomModel, DirectoryWorkspaceCache } from './cache';
+import { hookSourceFailure } from './hooks';
 import {
   compileImportedModel,
   resolveStructureImportPath as relativePath,
@@ -178,14 +180,9 @@ const compileHooksTree = (
   for (const r of grid.rooms) rooms[r.name] = { id: r.name, min: r.from, max: r.to };
   const res = compileHooksForWorkspaceFile(unitPath, filesByPath, { floors, rooms });
   if (!res.ok) {
-    const first = res.diagnostics[0]!;
-    throw new StructureInputError({
-      code: first.code,
-      file: first.file,
-      pointer: `line:${first.line}:${first.column}`,
-      expected: 'valid hook declarations',
-      actual: first.message,
-    });
+    throw new SourceFailureError(
+      res.diagnostics.filter((d) => d.severity === 'error').map(hookSourceFailure),
+    );
   }
   for (const p of res.referencedPaths) collectedPaths.add(p);
   const childDocs = (compoundChildren ?? []).map((child) => {

@@ -4,6 +4,7 @@ import {
   type HookBindingTarget,
   type SdkTarget,
 } from '@ashfox/engine-core';
+import { failureFromDiagnostics } from './failure';
 import { compilePack } from '../packs/compile';
 import { digest, json } from '../shared/digest';
 import { safeRelative } from '../shared/path';
@@ -25,16 +26,7 @@ import { buildProductMetadata, deliverProductTarget } from './delivery/registry'
 
 export const checkSnapshot = (snapshot: Snapshot) => {
   const compiled = compileDirectoryWorkspace(snapshot.configuration, snapshot.files);
-  if (!compiled.ok) {
-    const first = compiled.diagnostics[0];
-    throw new BuildFailure(
-      first?.code ?? 'workspace.compile',
-      first?.message ?? JSON.stringify(compiled.diagnostics),
-      1,
-      compiled.diagnostics.map((d) => ({ severity: 'error' as const, ...d })),
-      first?.hint,
-    );
-  }
+  if (!compiled.ok) throw failureFromDiagnostics(compiled.diagnostics);
   return compiled;
 };
 

@@ -16,6 +16,7 @@ import { parseStructureSource } from '../../project/structure';
 import { parseVfxSource } from '../../project/vfx/source';
 import { parseWorldSource } from '../../project/world';
 import { assertWellFormedSourceText } from '../../project/workspace/path';
+import { parseFailureError } from '../../project/source/failure';
 import type { DirectoryWorkspaceCache } from './cache';
 
 type InspectedMap = ReadonlyMap<string, NativeSourceMetadata>;
@@ -127,7 +128,7 @@ const inspectUnitMetadata = (
   }
   const mod = kind === 'module' ? parseModuleMetadata(source, filePath, cache) : null;
   if (mod) return mod;
-  throw new Error(JSON.stringify(model.diagnostics));
+  throw parseFailureError(filePath, model.diagnostics);
 };
 
 const inspectCachedSource = (

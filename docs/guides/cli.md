@@ -5,12 +5,13 @@ After [installation](install.md), use `ashfox` in the consuming project. All exa
 | Command | Input | Result |
 | --- | --- | --- |
 | `--help` / `help` | None | Human-readable command guide |
+| `<command> --help` / `help <command>` | Command name | That command's usage and options (exit 0) |
 | `--version` | None | Product version |
 | `init <new-folder> [--json]` | New folder | Offline canonical starter sources (`assets/{models,sprites,sounds,structures,module}/`) |
 | `doctor [--json]` | None | Runtime readiness and machine-readable contract |
-| `check <input> [options]` | `.ashfox` entry, `.ashfoxworkspace`, `.ashfoxworkspace.mjs`, or build folder | Source validation, inspection, quality audit, or build integrity check |
-| `render <input> [options]` | `.ashfox` source (`--stdin` / `--input-json` supported) | PNG still image or animated GIF rendered from declared `preview [name]` blocks |
-| `build <input> [--json] [--strict] [--bindings ts\|cs\|gd]` | `.ashfox` entry, `.ashfoxworkspace`, or `.ashfoxworkspace.mjs` | Compiled outputs declared via `outputs { ... }` or workspace configuration, `<target>.hooks.json`, and optional hook bindings |
+| `check <input> [--json] [--no-cache] [--stdin] [--input-json] [--name <name>]` | `.ashfox` entry, `.ashfoxworkspace`, `.ashfoxworkspace.mjs`, or build folder | Source validation, inspection, quality audit, or build integrity check |
+| `render <input> [--view <name>] [--output <file>] [--stdin] [--input-json] [--name <name>]` | `.ashfox` source (`--stdin` / `--input-json` supported) | PNG still image or animated GIF rendered from declared `preview [name]` blocks |
+| `build <input> [--json] [--no-cache] [--strict] [--bindings ts\|cs\|gd] [--sdk three\|unity\|godot]` | `.ashfox` entry, `.ashfoxworkspace`, `.ashfoxworkspace.mjs` | Compiled outputs declared via `outputs { ... }` or workspace configuration, `<target>.hooks.json`, and optional hook bindings |
 | `dev <input> [--port 4173] [--no-open]` | `.ashfox` entry, `.ashfoxworkspace`, or `.ashfoxworkspace.mjs` | Live watch server + Three.js viewer: pick any workspace entry (`?entry=package/entry`), play model clips, VFX and sound variants, SSE reload and click-to-inspect source refs; each save recompiles only changed entries, off the server thread |
 | `library <command> [args] [--json]` | `list`, `[ns] search <query> [--domain <d>] [--kind <k>] [--limit <n>]`, `<ns> list [prefix]`, `<ns> show <module>`, `<ns> eject <module> [--to dir] [--force]` | Browse, search, inspect, or eject embedded standard-library modules (`std/*`) into `assets/module/` |
 | `docs [topic] [--json]` | Optional topic (`agent`, `grammar`, `model`, `rig`, `surface`, `animation`, `vfx`, `sprite`, `sound`, `structure`, `world`, `hooks`, `sdk`) | List documentation topics or print offline single-source-of-truth Markdown |
@@ -23,6 +24,7 @@ There is no `export`, `clean`, or automatic game-install command.
 ## First-run commands
 
 <!-- ashfox:availability -->
+
 The stable CLI includes help, version, environment checks and offline starter creation.
 <!-- ashfox:availability-end -->
 
@@ -84,7 +86,10 @@ Passing a workspace validates declared sources and canonical layout (`assets/{mo
 
 Each envelope response has `format: ashfox-cli-result`, `version: 1`, `command`, `ok`,
 `diagnostics`, and `result`. On failure, `result` is `null`; read each diagnostic's
-`code` and `message`. Do not treat a partial or empty stdout file as success.
+`code`, `file`, `message`, optional `hint`, and optional `location`
+(`{file, line, column, span}`, 1-based) of the owning source token. Human stderr prints
+`file:line:col: message`. Messages never embed positions or JSON. Do not treat a partial or
+empty stdout file as success.
 
 A successful build result supplies `requestKey`, `bundleHash`, `bundlePath`,
 `catalogPath`, and `exports: [{id, directory}]`. Paths are actual absolute paths
@@ -99,7 +104,7 @@ code 3 (`cli.strict`) before publishing outputs, and each warning is reported as
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Success |
-| 1 | Source/compiler or declared build validation failure |
+| 1 | Source/compiler or declared build validation failure (every domain's parse or compile error, with the source file and location) |
 | 2 | Invalid arguments or configuration |
 | 3 | I/O, encoder, internal, quality gate, target-export, or integrity failure |
 | 4 | Another writer owns an output lock |
@@ -124,13 +129,13 @@ arrives. The CLI never rolls back a completed successful publication.
 
 ## Render media views
 
-`render` operates on single `.ashfox` sources (file, `--stdin`, or `--input-json`), selecting a named `preview <name> { ... }` declared in the source via `--view <name>` (defaulting to `preview default` or built-in defaults), and writing raw bytes to stdout or `--output <file>` with JSON errors to stderr.
+`render` operates on single `.ashfox` sources (file, `--stdin`, or `--input-json`), selecting a named `preview <name> { ... }` declared in the source via `--view <name>` (defaulting to `preview default` or built-in defaults), and writing raw bytes to stdout or `--output <file>` with JSON errors to stderr (`{ok:false, error:{code, message, file, location, hint, diagnostics}}`). An unknown `--view` lists the declared views with a did-you-mean suggestion.
 See [Render and check one asset](observe.md) for preview block declarations, memory inputs (`--stdin`, `--input-json`), and headless Chrome options.
 
-| Command | Output | Error channel |
-| --- | --- | --- |
-| `render` | PNG bytes or animated GIF (`kind = gif;` in preview) | stderr JSON |
-| `build` | Immutable bundle + configured GLB/glTF/PNG/WAV/Minecraft outputs | stdout JSON |
+| Command  | Output                                                           | Error channel |
+| -------- | ---------------------------------------------------------------- | ------------- |
+| `render` | PNG bytes or animated GIF (`kind = gif;` in preview)             | stderr JSON   |
+| `build`  | Immutable bundle + configured GLB/glTF/PNG/WAV/Minecraft outputs | stdout JSON   |
 
 `render` rejects `--json` and asset-specific flags (`--camera`, `--gif`, `--cutaway`, etc.); omit `--output` when piping or capturing stdout bytes in code (binary stdout to a TTY is refused).
 

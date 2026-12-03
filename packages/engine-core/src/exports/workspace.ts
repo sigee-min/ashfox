@@ -111,5 +111,13 @@ export {
   type VirtualModuleDescription,
 } from '../project/stdlib';
 export type { SourceSpan } from '../project/source/contract';
+export {
+  SourceFailureError,
+  sourceFailures,
+  workspaceFailures,
+  type SourceFailure,
+  type SourceLocation,
+} from '../project/source/failure';
+export { assertSoundWorkspaceBudget, hookSourceFailure } from '../compiler/directory/hooks';
 export { formatDidYouMean, withSuggestion } from '../project/source/suggest';
 export { collectInspectRefs } from '../project/source/inspect';

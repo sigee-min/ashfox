@@ -1,4 +1,5 @@
 export { BuildFailure } from './bundle/contract';
+export { failureMessage, toBuildFailure } from './bundle/failure';
 export { readSnapshot } from './node/snapshot';
 export { checkSnapshot, compileBundle } from './bundle/compile';
 export { verifyCurrent } from './node/verify';

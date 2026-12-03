@@ -118,7 +118,7 @@ export const compileSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): Spr
     });
     return Object.freeze({ ok: true, sourceHash, products: Object.freeze([product]) });
   } catch (error) {
-    if (error instanceof SpriteInputError) return { ok: false, diagnostics: [error.diagnostic] };
+    if (error instanceof SpriteInputError) return { ok: false, diagnostics: [error.detail] };
     throw error;
   }
 };

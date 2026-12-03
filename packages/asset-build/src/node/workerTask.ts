@@ -11,6 +11,7 @@ import {
   type WorkspaceEntrySelector,
 } from '@ashfox/engine-core';
 import { checkSnapshot } from '../bundle/compile';
+import { failureMessage } from '../bundle/failure';
 import {
   BuildFailure,
   type Artifact,
@@ -331,13 +332,7 @@ export const startPoolWorker = (): void => {
         else parentPort!.postMessage({ id: msg.id, ok: true, value });
       },
       (error: unknown) =>
-        parentPort!.postMessage({
-          id: msg.id,
-          ok: false,
-          message: error instanceof Error ? error.message : String(error),
-          code: error instanceof BuildFailure ? error.code : 'build.failure',
-          exitCode: error instanceof BuildFailure ? error.exitCode : 3,
-        }),
+        parentPort!.postMessage({ id: msg.id, ok: false, ...failureMessage(error) }),
     );
   });
 };

@@ -26,6 +26,7 @@ export { downmixWavToMono } from './downmix';
 export { AUDIO_POLICY } from './random';
 export { SOUND_PROFILES, MATERIAL_PRESETS, GRANULAR_TEXTURES, SPACE_PRESETS } from './contract';
 export { evaluateSoundQuality, formatSoundGateFailure } from './audit';
+export { SoundSyntaxError } from './validate';
 export { renderSoundInspectSheet } from './sheet';
 export type { SoundBudget } from './plan';
 export const soundBudget = (recipe: SoundRecipe) => readRecipeWithBudget(recipe).budget;

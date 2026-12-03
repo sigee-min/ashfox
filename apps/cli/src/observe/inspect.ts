@@ -22,20 +22,29 @@ const auditAsset = (asset: Prepared): AuditReport => {
   });
 };
 
+/** Telemetry is measured on the real GLB; an export failure fails check instead of reporting 0. */
 const inspectModelPerformance = (asset: Prepared, modelId: string) => {
   if (asset.product?.kind !== 'model' || !asset.project) return undefined;
+  let bundle: ReturnType<typeof compileProjectBundle>;
   try {
-    const bundle = compileProjectBundle(asset.project, {
-      target: 'glb',
-      modelPath: modelId,
-    });
-    const glb = bundle.files.find((f) => f.kind === 'binary' && f.role === 'model');
-    if (!glb || glb.kind !== 'binary') return undefined;
-    const perfKind = asset.product.model.profile === 'creature' ? 'creature' : 'prop';
-    return evaluateGlbPerformance(glb.data, perfKind);
-  } catch {
-    return undefined;
+    bundle = compileProjectBundle(asset.project, { target: 'glb', modelPath: modelId });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new BuildFailure('observe.export', `GLB export failed: ${detail}`, 1, [
+      {
+        severity: 'error',
+        code: 'observe.export',
+        file: asset.product.sourcePath,
+        message: `GLB export failed: ${detail}`,
+      },
+    ]);
   }
+  const glb = bundle.files.find((f) => f.kind === 'binary' && f.role === 'model');
+  if (!glb || glb.kind !== 'binary') {
+    throw new BuildFailure('observe.export', 'GLB export produced no model binary', 1);
+  }
+  const perfKind = asset.product.model.profile === 'creature' ? 'creature' : 'prop';
+  return evaluateGlbPerformance(glb.data, perfKind);
 };
 
 const inspectStructurePerformance = (
@@ -55,9 +64,13 @@ const buildModelInspectFields = (asset: Prepared, docId: string): Record<string,
   return {
     audit: auditAsset(asset),
     telemetry: {
-      drawCallCount: modelPerf?.metrics.drawCalls ?? 0,
-      materialCount: modelPerf?.metrics.materialCount ?? 0,
-      samplerCount: modelPerf?.metrics.samplerCount ?? 0,
+      ...(modelPerf
+        ? {
+            drawCallCount: modelPerf.metrics.drawCalls,
+            materialCount: modelPerf.metrics.materialCount,
+            samplerCount: modelPerf.metrics.samplerCount,
+          }
+        : {}),
       colliderCount,
     },
     ...(modelPerf ? { performance: modelPerf } : {}),
@@ -89,12 +102,12 @@ const buildStructureInspectFields = (asset: Prepared): Record<string, unknown> =
     },
     audit: s.audit,
     telemetry: {
-      drawCallCount: structPerf?.metrics.drawCalls ?? 0,
-      materialCount: structPerf?.metrics.materialCount ?? 0,
-      samplerCount: structPerf?.metrics.samplerCount ?? 0,
+      drawCallCount: structPerf.metrics.drawCalls,
+      materialCount: structPerf.metrics.materialCount,
+      samplerCount: structPerf.metrics.samplerCount,
       colliderCount,
     },
-    ...(structPerf ? { performance: structPerf } : {}),
+    performance: structPerf,
   };
 };
 

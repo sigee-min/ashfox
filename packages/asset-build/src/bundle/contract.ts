@@ -5,6 +5,7 @@ import type {
   GeneratedBindingFile,
   GeneratedSdkFile,
   GlbPerformanceMetrics,
+  SourceLocation,
 } from '@ashfox/engine-core';
 export interface Snapshot {
   readonly input: string;
@@ -117,6 +118,7 @@ export interface FailureDiagnostic {
   readonly file?: string;
   readonly message: string;
   readonly hint?: string;
+  readonly location?: SourceLocation;
 }
 
 export class BuildFailure extends Error {

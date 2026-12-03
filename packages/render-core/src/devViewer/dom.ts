@@ -144,7 +144,10 @@ export const renderDiagnostics = (dom: ViewerDom, diagnostics: readonly DevDiagn
       background: '#2b191c',
       border: '1px solid #6b2931',
     });
-    const head = el('div', `[${diag.code}] ${diag.file ?? ''}`, {
+    const where = diag.location
+      ? `${diag.location.file}:${diag.location.line}:${diag.location.column}`
+      : (diag.file ?? '');
+    const head = el('div', `[${diag.code}] ${where}`, {
       color: '#ff9ca3',
       fontWeight: '600',
     });

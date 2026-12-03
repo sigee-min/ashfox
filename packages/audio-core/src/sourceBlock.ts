@@ -20,7 +20,10 @@ export class SoundCursor {
   fail(message: string, hint: string | undefined = SOUND_DOCS_HINT): never {
     const lines = this.source.slice(0, this.offset).split('\n');
     throw new SoundSyntaxError(
-      `${this.file}:${lines.length}:${lines[lines.length - 1]!.length + 1}: ${message}`,
+      this.file,
+      lines.length,
+      lines[lines.length - 1]!.length + 1,
+      message,
       hint,
     );
   }

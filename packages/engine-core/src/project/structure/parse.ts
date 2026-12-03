@@ -357,7 +357,7 @@ export const parseStructureSource = (source: string, file: string): StructureSou
       throw new StructureInputError({
         code: 'structure.syntax',
         file,
-        pointer: `line:${span.start.line}:${span.start.column}`,
+        span,
         expected: 'valid ashfox 1 structure or module source',
         actual: message,
       });

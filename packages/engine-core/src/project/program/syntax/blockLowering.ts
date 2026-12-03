@@ -32,7 +32,7 @@ export const isHookPassBare = (stmt: AshfoxStatement): boolean =>
 interface SyntaxIssueDetail {
   readonly code: string;
   readonly file: string;
-  readonly pointer: string;
+  readonly span: SourceSpan;
   readonly expected: string;
   readonly actual: string;
   readonly hint: string;
@@ -61,7 +61,7 @@ const buildSyntaxDetail = (
   return {
     code,
     file,
-    pointer: `line:${span.start.line}:${span.start.column}`,
+    span,
     expected,
     actual: `${actualText}${suggestion}`,
     hint: docsHint(domain),

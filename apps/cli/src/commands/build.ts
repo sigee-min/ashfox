@@ -5,7 +5,9 @@ import { BuildFailure, publishBundle, readSnapshot, withOutputLocks } from '@ash
 import { SDK_TARGETS, type HookBindingTarget, type SdkTarget } from '@ashfox/engine-core';
 import { assertNoStrictWarnings, writeCliSuccess } from '../diagnostics';
 import { runWorker } from '../worker';
+import { CLI_USAGE } from './usage';
 
+const BUILD_USAGE = `Usage: ashfox ${CLI_USAGE.build.synopsis}`;
 const VALID_BINDING_TARGETS = new Set<string>(['ts', 'cs', 'gd']);
 const VALID_SDK_TARGETS = new Set<string>(SDK_TARGETS);
 
@@ -77,18 +79,20 @@ const parseBuildArgs = (
       continue;
     }
     if (a.startsWith('--')) {
-      throw new BuildFailure(
-        'cli.arguments',
-        'Only --json, --no-cache, --strict, --bindings ts|cs|gd, and --sdk three|unity|godot are supported',
-        2,
-      );
+      throw new BuildFailure('cli.arguments', `Unknown option "${a}". ${BUILD_USAGE}`, 2);
     }
     positional.push(a);
   }
-  if (jsonCount > 1 || noCacheCount > 1 || strictCount > 1 || positional.length !== 1) {
+  if (jsonCount > 1) throw new BuildFailure('cli.arguments', 'Duplicate --json', 2);
+  if (noCacheCount > 1) throw new BuildFailure('cli.arguments', 'Duplicate --no-cache', 2);
+  if (strictCount > 1) throw new BuildFailure('cli.arguments', 'Duplicate --strict', 2);
+  if (positional.length === 0) {
+    throw new BuildFailure('cli.arguments', `Missing <input>. ${BUILD_USAGE}`, 2);
+  }
+  if (positional.length > 1) {
     throw new BuildFailure(
       'cli.arguments',
-      'Unknown or invalid command. Expected init, doctor, check, render, build, dev, library, or docs.',
+      `Unexpected argument "${positional[1]}"; build takes one <input>. ${BUILD_USAGE}`,
       2,
     );
   }

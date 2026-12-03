@@ -411,7 +411,7 @@ export const parseSpriteSource = (source: string, file: string): SpriteSourceUni
       throw new SpriteInputError({
         code: 'sprite.syntax',
         file,
-        pointer: `line:${span.start.line}:${span.start.column}`,
+        span,
         expected: 'valid ashfox 1 sprite or module source',
         actual: message,
       });

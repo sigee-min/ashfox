@@ -8,6 +8,7 @@ import {
   type Snapshot,
 } from '@ashfox/asset-build';
 import type { DevDiagnostic, DevEntryRef, DevViewerState } from '@ashfox/render-core';
+import { formatDiagnosticLine } from '../diagnostics';
 import { runWorker } from '../worker';
 import { collectDistFiles } from './dist';
 import { createMemo, toViewerDiagnostics, type Outcome } from './memo';
@@ -32,11 +33,7 @@ interface DevEvaluator {
 }
 
 const printTerminalDiagnostics = (diagnostics: readonly DevDiagnostic[]): void => {
-  for (const d of diagnostics) {
-    const loc = d.file && !d.message.startsWith(d.file) ? `${d.file}: ` : '';
-    process.stderr.write(`ashfox dev [${d.code}]: ${loc}${d.message}\n`);
-    if (d.hint) process.stderr.write(`  ${d.hint}\n`);
-  }
+  for (const d of diagnostics) process.stderr.write(formatDiagnosticLine(d, 'ashfox dev'));
 };
 
 const resolveSnapshotTarget = (
