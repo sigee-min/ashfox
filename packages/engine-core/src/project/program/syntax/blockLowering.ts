@@ -119,7 +119,7 @@ export const decodeUnitNumber = (
     return { ok: false, rawUnit: expr.rawUnit };
   }
   const raw = ashfoxNumberRatio(expr);
-  if (expr.unit === 'millisecond' && expr.rawUnit === 'ms' && expr.denominator === 1n) {
+  if (expr.unit === 'millisecond' && expr.rawUnit === 'ms') {
     return { ok: true, value: raw / 1000 };
   }
   if (expr.unit === 'ratio' && expr.rawUnit === '%') {
