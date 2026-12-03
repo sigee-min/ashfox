@@ -33,7 +33,7 @@ import { verifyWorkspaceCueLinks } from './verifyMeta';
 import { createWorkerPool } from './workerPool';
 import { poolWorkerModulePath, type TargetExportSpec } from './workerTask';
 
-export interface NodeCheckResult {
+interface NodeCheckResult {
   readonly sourceHash: string;
   readonly products: readonly NodeCheckProduct[];
   readonly warnings?: readonly FailureDiagnostic[];

@@ -5,12 +5,12 @@ import {
 } from '@ashfox/engine-core';
 import { align4, encodeUtf8 } from '@ashfox/internal-contracts';
 
-export interface BufferSliceSpec {
+interface BufferSliceSpec {
   readonly offset: number;
   readonly length: number;
 }
 
-export interface WorldSharedLayout {
+interface WorldSharedLayout {
   readonly heights: BufferSliceSpec;
   readonly normals: BufferSliceSpec;
   readonly temperature: BufferSliceSpec;
@@ -162,7 +162,7 @@ const viewUint8 = (buffer: SharedArrayBuffer | ArrayBuffer, spec: BufferSliceSpe
   new Uint8Array(buffer, spec.offset, spec.length);
 
 /** Reconstructs a zero-copy `WorldProduct` over a `SharedArrayBuffer` or transferred `ArrayBuffer`. */
-export const unpackWorldFromBuffer = (
+const unpackWorldFromBuffer = (
   worldKey: string,
   buffer: SharedArrayBuffer | ArrayBuffer,
   layout: WorldSharedLayout,

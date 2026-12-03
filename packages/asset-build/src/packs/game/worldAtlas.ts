@@ -11,7 +11,7 @@ import {
   type PropRewriteTarget,
 } from './worldRewrite';
 
-export interface WorldPropAtlasOptions {
+interface WorldPropAtlasOptions {
   readonly enabled?: boolean;
   readonly propPaths?: ReadonlySet<string>;
   readonly padding?: number;
@@ -21,7 +21,7 @@ export interface WorldPropAtlasOptions {
   readonly normalAtlasPath?: string;
 }
 
-export interface WorldPropAtlasStats {
+interface WorldPropAtlasStats {
   readonly propsPacked: number;
   readonly texturesMerged: number;
   readonly materialsBefore: number;
@@ -32,7 +32,7 @@ export interface WorldPropAtlasStats {
   readonly hasNormalAtlas: boolean;
 }
 
-export interface WorldPropAtlasResult {
+interface WorldPropAtlasResult {
   readonly files: readonly Artifact[];
   readonly sharedTextures: readonly Artifact[];
   readonly stats: WorldPropAtlasStats;

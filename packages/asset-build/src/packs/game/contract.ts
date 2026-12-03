@@ -76,7 +76,7 @@ export interface GamePackOptions {
   readonly deduplicateTextures?: boolean;
   readonly packAtlases?: boolean;
 }
-export interface GameSpriteAtlasRecord {
+interface GameSpriteAtlasRecord {
   readonly image: FileRecord;
   readonly manifest: FileRecord;
 }

@@ -115,11 +115,6 @@ const readStdDirectoryMap = (stdDir: string): ReadonlyMap<string, string> => {
   return new Map(state.entries);
 };
 
-/** Clears the cached disk standard library snapshot (primarily for test isolation). */
-export const clearStdLibraryCache = (): void => {
-  cachedDiskStdLibrary = null;
-};
-
 /** Loads the bundled standard library from `ASHFOX_STD_LIBRARY` or walks `<repoRoot>/library/std`. */
 export const loadBundledStdLibrary = (): ReadonlyMap<string, string> => {
   const fromGlobal = readGlobalStdLibrary();
@@ -131,7 +126,7 @@ export const loadBundledStdLibrary = (): ReadonlyMap<string, string> => {
 };
 
 /** Reads workspace-local `library/std/**` overrides beneath `workspaceRoot`, if present. */
-export const collectLocalStdOverrides = (workspaceRoot: string): ReadonlyMap<string, string> =>
+const collectLocalStdOverrides = (workspaceRoot: string): ReadonlyMap<string, string> =>
   readStdDirectoryMap(path.join(workspaceRoot, 'library', 'std'));
 
 /** Merges base virtual stdlib entries with workspace-local `library/std/**` overrides. */
