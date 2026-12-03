@@ -148,6 +148,10 @@
         "route": "/docs/language/structures/"
       },
       {
+        "source": "language/worlds.md",
+        "route": "/docs/language/worlds/"
+      },
+      {
         "source": "language/hooks.md",
         "route": "/docs/language/hooks/"
       }
