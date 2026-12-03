@@ -15,7 +15,8 @@ import { VfxInputError } from '../../project/vfx/contract';
 import { parseVfxSource } from '../../project/vfx/source';
 import type { AuthoredAssetWorkspace, WorkspaceEntrySelector } from '../../project/workspace';
 import type { CompiledVfx, VfxRecipe } from '../../vfx/contract';
-import type { BedrockParticleSpec, VfxRuntimeSpec } from '../../vfx/specEmit';
+import type { BedrockParticlePack } from '../../vfx/bedrock';
+import type { VfxRuntimeSpec } from '../../vfx/specEmit';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import type { SpriteProduct } from '../sprite/contract';
 import type { StructureAuditEvaluator, StructureProduct } from '../structure/contract';
@@ -56,7 +57,7 @@ export type DirectoryProduct = EntryProductBase &
         readonly recipe: VfxRecipe;
         readonly glb: Uint8Array;
         readonly spec: VfxRuntimeSpec;
-        readonly particles: readonly BedrockParticleSpec[];
+        readonly bedrock: BedrockParticlePack;
       }
     | {
         readonly kind: 'world';
@@ -264,7 +265,7 @@ const compileVfxDomain = (
       recipe: bundle.recipe,
       glb: bundle.glb,
       spec: bundle.spec,
-      particles: bundle.particles,
+      bedrock: bundle.bedrock,
       declarations,
     }),
   };

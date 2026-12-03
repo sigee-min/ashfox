@@ -1,9 +1,5 @@
 import type { CardinalFacing, IntVec3, StructureOp } from '../../../project/structure/contract';
-import {
-  isValidMinecraftState,
-  parseBlockState,
-  withBlockProperties,
-} from '../../../project/structure/state';
+import { isValidMinecraftState, withBlockProperties } from '../../../project/structure/state';
 import type {
   StructureFloorMeta,
   StructureGrid,
@@ -15,6 +11,8 @@ import { applyFacadeTarget } from './facade';
 import { emitRoof } from '../roof/roof';
 import type { RoofVoxelAccess } from '../roof/roofTypes';
 import { emitStaircase } from './staircase';
+import { assertCatalogBlock } from '../tiles/blockCheck';
+import { describeBlockState } from '../tiles/blocks';
 import { packVoxelKey } from '../tiles/voxelKey';
 import { failEval, pickWeightedState, type EvalState } from '../weather/weathering';
 
@@ -343,9 +341,10 @@ export const runHangItem = (
   for (let k = 0; k < drop - 1; k += 1) put([hx, ceilY - k, hz], 'minecraft:chain', null);
   const pos: IntVec3 = [hx, ceilY - (drop - 1), hz];
   const res = resolve(block, ownerPath, pos);
-  const finalState = parseBlockState(res.state).name.includes('lantern')
-    ? withBlockProperties(res.state, { hanging: 'true' })
-    : res.state;
+  const finalState =
+    describeBlockState(res.state).shape === 'lantern'
+      ? withBlockProperties(res.state, { hanging: 'true' })
+      : res.state;
   put(pos, finalState, res.assetAlias);
 };
 
@@ -368,6 +367,7 @@ export const resolvePaletteEntry = (
     if (!isValidMinecraftState(keyOrState)) {
       return failEval(ownerPath, 'structure.invalid-block', `Invalid "${keyOrState}"`);
     }
+    assertCatalogBlock(ownerPath, keyOrState);
     return { state: keyOrState, assetAlias: null };
   }
   const ownerUnit = state.units.get(ownerPath)!;
@@ -378,10 +378,15 @@ export const resolvePaletteEntry = (
     return failEval(ownerPath, 'structure.unknown-block', `Unknown palette key "${keyOrState}"`);
   }
   state.usedPaletteKeys.get(targetOwner)?.add(keyOrState);
-  if (entry.kind === 'block') return { state: entry.state, assetAlias: null };
+  if (entry.kind === 'block') {
+    assertCatalogBlock(targetOwner, entry.state);
+    return { state: entry.state, assetAlias: null };
+  }
   if (entry.kind === 'mix') {
+    for (const option of entry.entries) assertCatalogBlock(targetOwner, option.state);
     return { state: pickWeightedState(entry.entries, state.seed, pos), assetAlias: null };
   }
+  assertCatalogBlock(targetOwner, entry.fallback);
   state.usedImports.get(targetOwner)?.add(entry.alias);
   return { state: entry.fallback, assetAlias: `${targetOwner}#${entry.alias}` };
 };

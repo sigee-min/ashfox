@@ -2,7 +2,13 @@ import { WORLD_BIOME_IDS, type WorldProduct } from '../../../../compiler/world/c
 import { clamp01 } from '@ashfox/internal-contracts';
 import { sampleAtlasTexel, type TerrainAtlasTile } from './worldAtlas';
 import { shadeWaterRgb } from './worldQaLight';
-import { BIOME_TILE_IDX, DEFAULT_BIOME_IDX, resolveTerrainOrRoadCell } from './worldSurfaceTable';
+import {
+  BIOME_TILE_IDX,
+  classifyWaterBand,
+  DEFAULT_BIOME_IDX,
+  resolveTerrainOrRoadCell,
+  worldWaterBands,
+} from './worldSurfaceTable';
 
 export interface PerspectiveCam {
   readonly camX: number;
@@ -131,7 +137,7 @@ const sampleHorizonOcean = (
     wz,
     topTile: 'riverbed_pebble',
     lipTile: null,
-    topRgb: shadeWaterRgb(product.source.atmosphere.preset, seaLevel, seaLevel - 10, sunDot),
+    topRgb: shadeWaterRgb(product.source.atmosphere.preset, classifyWaterBand(10, false), sunDot),
     riserRgb: null,
     sunDot,
     skylight: 1,
@@ -176,9 +182,7 @@ const resolveRaySurface = (
   idx: number,
   wx: number,
   wz: number,
-  rawH: number,
-  waterH: number,
-  isWater: boolean,
+  waterBand: number,
   sunDot: number,
   explicitCol: readonly [number, number, number] | null,
 ): {
@@ -188,6 +192,7 @@ const resolveRaySurface = (
   readonly isVolcanic: boolean;
 } => {
   const hf = product.heightfield;
+  const isWater = waterBand >= 0;
   const rawBiome = hf.biomes[idx]!;
   const biomeIdx = rawBiome < BIOME_TILE_IDX.length ? rawBiome : DEFAULT_BIOME_IDX;
   const biome = WORLD_BIOME_IDS[biomeIdx] ?? 'temperate_grass';
@@ -205,13 +210,7 @@ const resolveRaySurface = (
   const isVolcanic = biome === 'volcanic_basalt';
   if (explicitCol) return { topTile, lipTile, topRgb: explicitCol, isVolcanic };
   if (isWater) {
-    const topRgb = shadeWaterRgb(
-      product.source.atmosphere.preset,
-      waterH,
-      rawH,
-      sunDot,
-      hf.riverMask[idx]!,
-    );
+    const topRgb = shadeWaterRgb(product.source.atmosphere.preset, waterBand, sunDot);
     return { topTile, lipTile, topRgb, isVolcanic };
   }
   if (hf.cavePortalMask[idx] === 1) return { topTile, lipTile, topRgb: [24, 24, 30], isVolcanic };
@@ -252,7 +251,8 @@ export const sampleTerrainRay = (
   const gz = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wz + half) / hf.cellSize)));
   const idx = gz * hf.gridSize + gx;
   const [rawH, waterH] = [hf.heights[idx]!, hf.waterLevel[idx]!];
-  const isWater = waterH > -1e5 && waterH >= rawH + 0.05;
+  const waterBand = worldWaterBands(hf)[idx]!;
+  const isWater = waterBand >= 0;
   const feat = sampleCottageOrBridge(product, wx, wz, isWater ? waterH : rawH);
   const relY = feat.h - cam.camY;
   const projFwd = dist * fwdHoriz + relY * cam.fwd[1];
@@ -260,7 +260,7 @@ export const sampleTerrainRay = (
   const projUp = (-dist * fwdHoriz * cam.fwd[1] + relY * fwdHoriz) / (projFwd * 0.85);
   const sy = Math.max(0, Math.min(height - 1, Math.round((0.5 - projUp * 0.5) * height)));
   const sunDot = sampleCellSunDot(hf.normals, idx, cam.sunDir);
-  const surf = resolveRaySurface(product, idx, wx, wz, rawH, waterH, isWater, sunDot, feat.col);
+  const surf = resolveRaySurface(product, idx, wx, wz, waterBand, sunDot, feat.col);
   return {
     rawH,
     sy,

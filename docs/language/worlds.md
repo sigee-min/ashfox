@@ -19,6 +19,8 @@ Native world files use `ashfox 1` followed by `world <name> { ... }` under `asse
 | `zone <name> { ... }` | `kind`, `bounds = ((minX, minZ), (maxX, maxZ))` or `at` + `radius`, `danger`, `patrol_routes`, `encounter { cooldown; max_active; entry <model> { weight; count; time; crowd?; } }` |
 | `scatter <name> { ... }` | `asset`, `biome`, `climate?`, `density`, `min_spacing`, `avoid = [settlements, roads, routes, water, cliffs]`, `scale`, `seed`, optional `cluster { radius; count; spacing; }` |
 
+Worlds take no `import` statements: no world block consumes an imported declaration, so an `import` fails with `world.import` instead of compiling as a silent no-op.
+
 ## Example
 
 ```ashfox

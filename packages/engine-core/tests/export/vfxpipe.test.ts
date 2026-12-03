@@ -117,7 +117,14 @@ if (compiled.ok) {
     assert.equal(audit.passed, true, JSON.stringify(audit.hardGateFailures));
     assert.ok(product.glb.byteLength > 200 && product.glb.byteLength <= 150 * 1024);
     assert.equal(product.spec.kind, 'vfx');
-    assert.equal(product.particles.length, 1);
+    assert.equal(product.bedrock.particles.length, 1);
+    assert.equal(product.bedrock.textures.length, 1);
+    // The mesh element cannot ride a Bedrock particle: reported, never silently dropped.
+    assert.ok(
+      compiled.warnings?.some(
+        (w) => w.code === 'vfx.bedrock.unsupported' && w.message.includes('element main_slash'),
+      ),
+    );
     // Check KHR_materials_unlit present in GLB JSON chunk
     const jsonLen = new DataView(product.glb.buffer, product.glb.byteOffset, 16).getUint32(
       12,

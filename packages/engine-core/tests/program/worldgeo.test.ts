@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { WORLD_CLIMATES, WORLD_LANDFORMS } from '../../src/project/world/contract';
-import { compileDirectoryWorkspace } from '../../src';
 import { compileWorld } from '../../src/compiler/world';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
 import { evaluateWorldAudit } from '../../src/audit/world';
@@ -254,52 +253,6 @@ world steep_route {
   );
   const cliffAudit = evaluateWorldAudit(cliffRoute);
   assert.equal(cliffAudit.hardGates.find((g) => g.id === 'road_slope')?.passed, false);
-
-  const wsCfg = JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 2,
-    name: 'world_mod',
-    packages: [
-      {
-        name: 'world_mod',
-        root: 'assets',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          dependencies: [],
-          entries: [{ name: 'mod_world', path: 'worlds/mod_world.ashfox' }],
-          modules: [{ subpath: './shared', path: 'module/shared.ashfox' }],
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/build' },
-    exports: [
-      {
-        name: 'mod_world',
-        entry: { packageName: 'world_mod', entryName: 'mod_world' },
-        format: 'glb',
-        directory: 'dist/world',
-      },
-    ],
-  });
-  const modCompiled = compileDirectoryWorkspace(wsCfg, [
-    {
-      path: 'assets/module/shared.ashfox',
-      source: 'ashfox 1\nmodule shared {}\n',
-    },
-    {
-      path: 'assets/worlds/mod_world.ashfox',
-      source: `ashfox 1
-world mod_world {
-  import "../module/shared.ashfox" as shared;
-  terrain { size = 128u; chunk_size = 64u; seed = 2; }
-  region core { landform = continent; at = (0, 0); radius = 50; elevation = 32; climate = temperate; }
-}`,
-    },
-  ]);
-  assert.equal(modCompiled.ok, true, modCompiled.ok ? '' : JSON.stringify(modCompiled.diagnostics));
 
   const sparseTrees = compileWorld(
     parseWorldSource(

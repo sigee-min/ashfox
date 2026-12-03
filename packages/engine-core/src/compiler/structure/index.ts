@@ -1,5 +1,6 @@
 export { collectStructureCutBands, compileStructureUnits } from './compile';
 export { buildStructureBakedMesh } from './mesh/greedyMesh';
+export { resolveStructureLayerMaterial } from './layerMaterial';
 export { decodeStructureNbt } from './meta/nbt';
 export type {
   PlayableStructureMeta,

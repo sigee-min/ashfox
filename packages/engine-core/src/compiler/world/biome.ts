@@ -3,6 +3,13 @@ import { WORLD_CLIMATES, type WorldClimate } from '../../project/world/contract'
 import { WORLD_BIOME_IDS } from './contract';
 import { computeSoilDepth } from './soilDepth';
 
+/** Climate for a compiled climate-grid index; an out-of-range index is a compiler invariant break. */
+export const climateAt = (idx: number): WorldClimate => {
+  const climate = WORLD_CLIMATES[idx];
+  if (climate === undefined) throw new Error(`world climate index ${idx} out of range`);
+  return climate;
+};
+
 interface BiomeSplatResult {
   readonly normals: Float32Array;
   readonly biomes: Uint8Array;
@@ -189,7 +196,7 @@ export const compileBiomesAndSplatmap = (
     const steepDrop = 1 - ny;
     const sedVal = sediment[idx]!;
     const soilDepth = computeSoilDepth(slope, erosionField[idx]!, sedVal);
-    const climate = WORLD_CLIMATES[climates[idx]!] ?? 'temperate';
+    const climate = climateAt(climates[idx]!);
     const biomeIdx = classifyCellBiome(
       h,
       seaLevel,

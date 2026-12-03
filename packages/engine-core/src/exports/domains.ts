@@ -41,6 +41,7 @@ export {
   buildStructureBakedMesh,
   collectStructureCutBands,
   decodeStructureNbt,
+  resolveStructureLayerMaterial,
   type PlayableStructureMeta,
   type StructureBakedMesh,
   type StructureGrid,
@@ -56,6 +57,7 @@ export const compileStructureUnits = (
   compileStructureUnitsWithAudit(rootPath, units, customModels, relative, evaluateStructureQuality);
 export {
   DEFAULT_VFX_BUDGET,
+  VFX_UNIT_SCALE,
   type CompiledVfx,
   type CompiledVfxElement,
   type VfxBakedBurst,
@@ -65,11 +67,12 @@ export { compileVfxRecipe, readVfxRecipe } from '../vfx/compile';
 export { auditVfx } from '../vfx/audit';
 export { evalScalarLifeCurve } from '../vfx/particleGeo';
 export { emitVfxGlb } from '../export/targets/gltf/vfx/vfxGltf';
-export { emitBedrockParticleSpecs, emitVfxRuntimeSpec } from '../vfx/specEmit';
+export { emitVfxRuntimeSpec } from '../vfx/specEmit';
 export { VFX_PALETTES, VFX_SHOWCASE_PRESETS } from '../vfx/presets';
 export { VfxInputError } from '../project/vfx/contract';
 export { parseVfxSource } from '../project/vfx/source';
 export { prepareWorldWorkspaceEntry } from '../compiler/directory/compile';
+export { vfxExportWarnings } from '../compiler/directory/vfx';
 export { parseWorldSource, WorldInputError } from '../project/world';
 export { compileWorld, type WorldProduct } from '../compiler/world';
 export {

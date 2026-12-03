@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import { BuildFailure } from '@ashfox/asset-build';
+import { vfxExportWarnings } from '@ashfox/engine-core';
 import { ChromeRenderer } from './chrome';
 import { type SourceInput } from './contract';
 import { inspect } from './inspect';
@@ -171,11 +172,13 @@ export const runAssetCheck = async (
   args: readonly string[],
   executable: string,
   signal: AbortSignal,
-): Promise<unknown> => {
+): Promise<{ readonly value: unknown; readonly warnings: readonly unknown[] }> => {
   const parsed = parseArgs(args, 'check');
   const input = await loadSourceInput(parsed);
   const asset = await prepareWorker(executable, input, signal);
-  return inspect(asset);
+  // Same warning authority as `ashfox build` and workspace check.
+  const warnings = asset.product?.kind === 'vfx' ? vfxExportWarnings(asset.product) : [];
+  return { value: inspect(asset), warnings };
 };
 
 export const runMediaCommand = async (

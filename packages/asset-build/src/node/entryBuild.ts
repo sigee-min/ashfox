@@ -4,7 +4,7 @@ import type {
   WorkspaceEntrySelector,
 } from '@ashfox/engine-core';
 import { compareText } from '@ashfox/internal-contracts';
-import { BuildFailure, type Snapshot } from '../bundle/contract';
+import { BuildFailure, type FailureDiagnostic, type Snapshot } from '../bundle/contract';
 import { writeCachedBuildEntry, type ResolvedBuildEntry } from './bundleCache';
 import { writeCacheJson, type DiskCacheContext } from './diskCache';
 import type { PlannedEntry, WorkspaceExecutionPlan } from './entryPlan';
@@ -23,7 +23,17 @@ export interface NodeCheckProduct {
   readonly entry: WorkspaceEntrySelector;
   readonly audit?: StructureAuditReport;
   readonly cueSummary?: WorkspaceCueModelTarget;
+  readonly warnings?: readonly FailureDiagnostic[];
 }
+
+/** Worker replies compile a sub-workspace; report warnings against the real entry source. */
+const entryWarnings = (
+  entry: PlannedEntry,
+  warnings: readonly FailureDiagnostic[] | undefined,
+): { readonly warnings?: readonly FailureDiagnostic[] } =>
+  warnings && warnings.length > 0
+    ? { warnings: warnings.map((w) => ({ ...w, file: entry.sourcePath })) }
+    : {};
 
 const runLightweightOrPooledTasks = async (
   tasks: readonly WorkerTaskInput[],
@@ -75,6 +85,7 @@ export const resolveUncachedCheckOthers = async (
       ...(reply.cueSummary
         ? { cueSummary: { ...reply.cueSummary, filePath: entry.sourcePath } }
         : {}),
+      ...entryWarnings(entry, reply.warnings),
     };
     results.set(entrySelectorKey(entry.entry), product);
     writeCacheJson(cache, `check-${entry.closureHash}-${cache.fingerprint}`, product);
@@ -165,6 +176,7 @@ export const resolveUncachedOtherBuilds = async (
         ...(reply.cueSummary
           ? { cueSummary: { ...reply.cueSummary, filePath: entry.sourcePath } }
           : {}),
+        ...entryWarnings(entry, reply.warnings),
       });
       return;
     }
@@ -180,6 +192,7 @@ export const resolveUncachedOtherBuilds = async (
       ...(reply.cueSummary
         ? { cueSummary: { ...reply.cueSummary, filePath: entry.sourcePath } }
         : {}),
+      ...entryWarnings(entry, reply.warnings),
     };
     resolved.set(key, item);
     writeCachedBuildEntry(item, targets, cache);

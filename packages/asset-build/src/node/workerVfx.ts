@@ -1,6 +1,12 @@
-import { readDirectoryWorkspace, type DirectoryFile } from '@ashfox/engine-core';
+import { readDirectoryWorkspace, vfxExportWarnings, type DirectoryFile } from '@ashfox/engine-core';
 import { checkSnapshot } from '../bundle/compile';
-import { BuildFailure, type Artifact, type AssetMetadata, type Snapshot } from '../bundle/contract';
+import {
+  BuildFailure,
+  type Artifact,
+  type AssetMetadata,
+  type FailureDiagnostic,
+  type Snapshot,
+} from '../bundle/contract';
 import { PRODUCT_DELIVERY_REGISTRY, deliverProductTarget } from '../bundle/delivery/registry';
 
 const makeVfxSnapshot = (configuration: string, files: readonly DirectoryFile[]): Snapshot => ({
@@ -20,6 +26,7 @@ export const runBuildVfxTask = async (task: {
   readonly kind: 'build-entry';
   readonly productKind: 'vfx';
   readonly metadata: AssetMetadata;
+  readonly warnings: readonly FailureDiagnostic[];
   readonly targets: readonly { readonly targetName: string; readonly files: readonly Artifact[] }[];
 }> => {
   const checked = checkSnapshot(makeVfxSnapshot(task.configuration, task.files));
@@ -37,6 +44,7 @@ export const runBuildVfxTask = async (task: {
     kind: 'build-entry',
     productKind: 'vfx',
     metadata: PRODUCT_DELIVERY_REGISTRY.vfx.buildMetadata(product),
+    warnings: vfxExportWarnings(product),
     targets,
   };
 };

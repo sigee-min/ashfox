@@ -68,10 +68,32 @@ export const asName = (expr: AshfoxExpr, file: string, env?: VfxParamEnv): strin
   return failVfx(file, resolved.span, 'identifier', resolved.kind);
 };
 
+export const asChoice = <T extends string>(
+  expr: AshfoxExpr,
+  allowed: readonly T[],
+  file: string,
+  env?: VfxParamEnv,
+): T =>
+  assertClosedChoice(
+    asName(expr, file, env),
+    allowed,
+    file,
+    expr.span,
+    allowed.join(' | '),
+    failVfx,
+  );
+
+/** VFX palettes carry opaque #rrggbb only; alpha comes from alpha curves, not palette hex. */
+export const VFX_HEX = /^#[0-9a-f]{6}$/i;
+
 export const asColor = (expr: AshfoxExpr, file: string, env?: VfxParamEnv): string => {
   const resolved = resolveExprRef(expr, env);
-  if (resolved.kind === 'color') return resolved.value;
-  return failVfx(file, resolved.span, '#rrggbb color', resolved.kind);
+  if (resolved.kind !== 'color')
+    return failVfx(file, resolved.span, '#rrggbb color', resolved.kind);
+  if (!VFX_HEX.test(resolved.value)) {
+    return failVfx(file, resolved.span, 'opaque #rrggbb VFX palette color', resolved.value);
+  }
+  return resolved.value;
 };
 
 export const asVec3 = (expr: AshfoxExpr, file: string, env?: VfxParamEnv): Vec3 => {
@@ -103,10 +125,7 @@ export const asRange = (
   return [single, single];
 };
 
-const toEasing = (name: string | undefined): VfxCurveEasing => {
-  if (name === 'ease_out' || name === 'ease_in' || name === 'snap') return name;
-  return 'linear';
-};
+const EASINGS: readonly VfxCurveEasing[] = ['linear', 'ease_out', 'ease_in', 'ease_in_out', 'snap'];
 
 export const asNumberCurve = (
   expr: AshfoxExpr,
@@ -120,7 +139,18 @@ export const asNumberCurve = (
       resolved.steps.map((step: AshfoxTransitionStep, idx: number) => ({
         t: Number((idx / n).toFixed(4)),
         value: asNumber(step.value, file, env),
-        ...(step.easing ? { easing: toEasing(step.easing.name) } : {}),
+        ...(step.easing
+          ? {
+              easing: assertClosedChoice(
+                step.easing.name,
+                EASINGS,
+                file,
+                step.easing.span,
+                EASINGS.join(' | '),
+                failVfx,
+              ),
+            }
+          : {}),
       })),
     );
   }
@@ -150,7 +180,14 @@ export const asColorRoleList = (
 ): readonly VfxPaletteRole[] => {
   const resolved = resolveExprRef(expr, env);
   if (resolved.kind === 'transition') {
-    return Object.freeze(resolved.steps.map((s) => asPaletteRole(s.value, file, env)));
+    // Color stages switch by step; an easing token would be a silent no-op.
+    return Object.freeze(
+      resolved.steps.map((s) =>
+        s.easing
+          ? failVfx(file, s.easing.span, 'no easing on color stages', s.easing.name)
+          : asPaletteRole(s.value, file, env),
+      ),
+    );
   }
   if (resolved.kind === 'list') {
     return Object.freeze(resolved.elements.map((e) => asPaletteRole(e, file, env)));

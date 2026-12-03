@@ -9,6 +9,14 @@ const {
   domainBaselinePath,
   showcaseInputs,
 } = require('./products');
+const {
+  KNOWN_ISSUES,
+  formatGateReport,
+  gateIssues,
+  listGlbPaths,
+  validateGlbArtifacts,
+} = require('./gltfGate');
+const { zipSync } = require('fflate');
 
 const report = (inputs) => ({ format: 'ashfox-product-oracle', version: 1, inputs });
 const built = (input, sha) => ({ input, ok: true, files: [{ path: 'assets/a.png', sha256: sha }] });
@@ -44,4 +52,60 @@ for (const domain of DOMAINS) {
   assert.ok(fs.existsSync(domainBaselinePath(domain)), `Missing baseline for domain: ${domain}`);
 }
 
-console.log('ashfox product oracle tests ok');
+const known = [{ path: 'a.glb', code: 'K', count: 2, finding: 'f-1' }];
+const row = (file, code, count = 1) => ({ path: file, code, severity: 'error', count, sample: '' });
+assert.deepEqual(gateIssues([row('a.glb', 'K', 2)], known), { failures: [], stale: [] });
+assert.deepEqual(gateIssues([row('b.glb', 'K')], known).failures, [row('b.glb', 'K')]);
+assert.deepEqual(gateIssues([], known).stale, [{ ...known[0], observed: 0 }]);
+assert.match(
+  formatGateReport(gateIssues([row('a.glb', 'K', 9)], known))[0],
+  /x2, observed x9; .*grew/,
+);
+assert.match(formatGateReport(gateIssues([], known))[0], /\(finding f-1\).*tighten or remove/);
+assert.ok(KNOWN_ISSUES.every((item) => item.count > 0 && typeof item.finding === 'string'));
+
+const fakeValidator = {
+  validateBytes: async (bytes, options) => {
+    const texture = await options.externalResourceFunction('tex%20a.png').catch(() => null);
+    return {
+      issues: {
+        messages: [
+          { severity: 0, code: 'E', pointer: '/x', message: 'bad' },
+          { severity: 0, code: 'E', pointer: '/y', message: 'bad' },
+          { severity: 2, code: 'INFO', message: 'ignored' },
+          ...(texture ? [] : [{ severity: 1, code: 'IO', message: 'missing' }]),
+        ],
+      },
+    };
+  },
+};
+
+const pack = zipSync({ 'm/m.glb': new Uint8Array(1), 'm/tex a.png': new Uint8Array(1) });
+
+const main = async () => {
+  const rows = await validateGlbArtifacts(
+    [
+      { path: 'assets/m/m.glb', bytes: new Uint8Array(1) },
+      { path: 'assets/m/tex a.png', bytes: new Uint8Array(1) },
+      { path: 'assets/n.glb', bytes: new Uint8Array(1) },
+      { path: 'packs/p.zip', bytes: pack },
+    ],
+    fakeValidator,
+  );
+  assert.deepEqual(
+    rows.map((item) => [item.path, item.severity, item.code, item.count]),
+    [
+      ['assets/m/m.glb', 'error', 'E', 2],
+      ['assets/n.glb', 'error', 'E', 2],
+      ['assets/n.glb', 'warning', 'IO', 1],
+      ['packs/p.zip!/m/m.glb', 'error', 'E', 2],
+    ],
+  );
+  assert.deepEqual(listGlbPaths([{ path: 'packs/p.zip', bytes: pack }]), ['packs/p.zip!/m/m.glb']);
+  console.log('ashfox product oracle tests ok');
+};
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

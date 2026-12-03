@@ -1,7 +1,5 @@
 ashfox 1
 world aethelgard_openworld {
-  import "std/core/theme/medieval_kingdom" as theme;
-
   outputs = [glb];
 
   preview vista { camera = perspective; azimuth = 38; elevation = 24; zoom = 1.05; width = 640; height = 400; }

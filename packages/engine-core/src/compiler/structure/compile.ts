@@ -6,6 +6,7 @@ import { sealCanonicalBoneFrame, type BoneNode, type SceneNode } from '../../mod
 import type { TextureAsset } from '../../model/texture';
 import { createProjectDocument } from '../../project/create';
 import { StructureInputError, type StructureSourceUnit } from '../../project/structure/contract';
+import { assertCatalogBlock } from './tiles/blockCheck';
 import { describeBlockState } from './tiles/blocks';
 import type {
   CompoundChildPlacement,
@@ -112,6 +113,7 @@ export const compileStructureUnits = (
     evaluatedGridCache,
   );
   const hooks = mergeInteriorHooks(grid, resolveHooks?.(grid, compoundChildren));
+  for (const state of grid.states) assertCatalogBlock(rootPath, state);
   const descriptors = grid.states.map(describeBlockState);
   const { lighting, lights } = computeStructureLighting(grid, descriptors, customModels);
   const bakedMesh = buildStructureBakedMesh(grid, lighting, customModels, { descriptors });

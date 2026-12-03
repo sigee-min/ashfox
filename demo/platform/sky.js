@@ -149,6 +149,9 @@ export const resolveSkyStage = (stages, t01) => {
 
 const presetTime = (name) => (Object.hasOwn(SKY_PRESETS, name) ? SKY_PRESETS[name] : null);
 
+/** Start time: the compiled `worldState.defaultStage` key time, noon when the manifest has none. */
+const startTime = (manifest) => presetTime(manifest?.worldState?.defaultStage) ?? 0.5;
+
 /** Nearest preset name to `t` within 0.02, else null. */
 const presetAt = (t) => {
   for (const [name, at] of Object.entries(SKY_PRESETS)) if (circDist(t, at) < 0.02) return name;
@@ -160,7 +163,7 @@ const presetAt = (t) => {
  */
 export const createSky = ({ atmosphere = null, manifest = null } = {}) => {
   const stages = stagesOf(manifest);
-  let t = 0.5;
+  let t = startTime(manifest);
   let applied = null;
   let live = false;
   let bakedAt = null;
@@ -201,7 +204,7 @@ export const createSky = ({ atmosphere = null, manifest = null } = {}) => {
 export const createNullSky = ({ manifest = null } = {}) => {
   const stages = stagesOf(manifest);
   const calls = [];
-  let t = 0.5;
+  let t = startTime(manifest);
   let stage = null;
   return {
     isNull: true,

@@ -6,14 +6,13 @@ import type { CameraMode } from './cameraPresets';
 import { applyCameraPreset } from './cameraPresets';
 import type { ProjectSceneProjection } from './sceneTypes';
 import {
-  STUDIO_ENVIRONMENT_INTENSITY,
   addViewportLighting,
+  applyStudioEnvironment,
   configureStudioRendererTone,
   createViewportEnvironment,
   type ViewportEnvironment,
   type ViewportEnvironmentId,
 } from './viewportEnvironment';
-import { createStudioEnvironmentMap } from './sceneMaterials';
 
 export interface CaptureDimensions {
   width: number;
@@ -67,10 +66,8 @@ export const createCaptureSurface = (options: CaptureSurfaceOptions): CaptureSur
   const renderer = createRenderer(renderCanvas, options);
   const scene = new THREE.Scene();
   const environment = createViewportEnvironment(options.environment);
-  const environmentTarget = createStudioEnvironmentMap(renderer);
+  const environmentTarget = applyStudioEnvironment(renderer, scene);
   scene.background = environment.background;
-  scene.environment = environmentTarget.texture;
-  scene.environmentIntensity = STUDIO_ENVIRONMENT_INTENSITY;
   scene.fog = environment.fog;
   addViewportLighting(scene);
 

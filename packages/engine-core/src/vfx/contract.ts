@@ -2,9 +2,11 @@ import type { Vec3 } from '../model/identity';
 
 export const VFX_SCHEMA_VERSION = 'ashfox 1' as const;
 export const VFX_KIND = 'vfx' as const;
+/** Authored VFX distances, sizes and speeds are in pixels; 16 px = 1 block / glTF metre. */
+export const VFX_UNIT_SCALE = 1 / 16;
 
 export type VfxBlendMode = 'additive' | 'blend' | 'premul';
-export type VfxLoopMode = 'once' | 'loop';
+type VfxLoopMode = 'once' | 'loop';
 export type VfxPaletteRole = 'core' | 'mid' | 'edge' | 'smoke';
 
 export interface VfxPalette {
@@ -144,7 +146,7 @@ export interface VfxPrimitiveMesh {
 
 export type VfxParticleShape = 'voxel_cube' | 'shard' | 'puff' | 'cross_card';
 export type VfxEmitterShape = 'point' | 'cone' | 'sphere' | 'ring' | 'box' | 'arc';
-export type VfxCurveEasing = 'linear' | 'ease_out' | 'ease_in' | 'snap';
+export type VfxCurveEasing = 'linear' | 'ease_out' | 'ease_in' | 'ease_in_out' | 'snap';
 
 export interface VfxLifeStop<T> {
   readonly t: number;

@@ -151,6 +151,8 @@ const TERRACOTTA_WASH = ['#ae6b51', '#a6634a', '#9e5d45', '#96563f'] as const;
 const DIRT_WASH = ['#805b3e', '#785438', '#704d33', '#68472e'] as const;
 const GRASS_WASH = ['#6ba34a', '#639b44', '#5c923e', '#72ab50'] as const;
 const STONE_WASH = ['#82878f', '#7a7f87', '#737880', '#898e96'] as const;
+const TUFF_WASH = ['#6c6d64', '#66675e', '#5f6058', '#72736a'] as const;
+const RED_TERRACOTTA_WASH = ['#8f3d2e', '#87382a', '#7f3427', '#963f31'] as const;
 
 const STATIC_BOXES: Readonly<Record<string, string>> = {
   chiseled_stone_bricks:
@@ -172,7 +174,10 @@ const STATIC_BOXES: Readonly<Record<string, string>> = {
 };
 
 const TILE_PAINTERS: Readonly<Record<string, TilePainter>> = {
+  stone: (s, v) => paintWash(STONE_WASH, s, v),
+  tuff: (s, v) => paintWash(TUFF_WASH, s + 187, v),
   oak_planks: (s, v) => paintPlanks('#a67b48', s + 11, v),
+  cherry_planks: (s, v) => paintPlanks('#e2b0a4', s + 173, v),
   spruce_planks: (s, v) => paintPlanks('#6b4728', s + 23, v),
   dark_oak_planks: (s, v) => paintPlanks('#422917', s + 31, v, true),
   birch_planks: (s, v) => paintPlanks('#cbb88a', s + 41, v),
@@ -191,6 +196,9 @@ const TILE_PAINTERS: Readonly<Record<string, TilePainter>> = {
   slate_shingles: (s, v) => paintSlate('#454c57', s + 67, v),
   bricks: (s, v) => paintMasonry('#944d3b', 'warm', '#a89b8a', 4, s + 71, v),
   terracotta: (s, v) => paintWash(TERRACOTTA_WASH, s + 73, v),
+  red_terracotta: (s, v) => paintWash(RED_TERRACOTTA_WASH, s + 179, v),
+  red_nether_bricks: (s, v) => paintMasonry('#5a1a1c', 'warm', '#3a0f11', 4, s + 181, v),
+  purpur: (s, v) => paintMasonry('#a77ca7', 'stone', '#7c5b7c', 4, s + 191, v),
   plaster_white: (s, v) => paintWash(PLASTER_WASH, s + 79, v),
   plaster_cream: (s, v) => paintWash(PLASTER_CREAM_WASH, s + 81, v),
   iron_block: (s, v) => paintMasonry('#b8c0c9', 'metal', '#7b838c', 2, s + 83, v),
@@ -312,11 +320,18 @@ const SEED_INVARIANT_PAINTERS = new Set<string>([
 export const isSeedInvariantTile = (tileId: string): boolean =>
   Object.prototype.hasOwnProperty.call(STATIC_BOXES, tileId) || SEED_INVARIANT_PAINTERS.has(tileId);
 
+/** The closed set of structure tile ids that have a raster painter. */
+export const PAINTED_TILE_IDS: ReadonlySet<string> = new Set([
+  ...Object.keys(STATIC_BOXES),
+  ...Object.keys(TILE_PAINTERS),
+]);
+
 const paintMaterial16 = (tileId: string, seed: number, variant: number): readonly TileRect[] => {
   const staticHit = STATIC_BOXES[tileId];
   if (staticHit) return parseBoxString(staticHit);
   const painter = TILE_PAINTERS[tileId];
-  return painter ? painter(seed, variant) : paintWash(STONE_WASH, seed, variant);
+  if (!painter) throw new Error(`Structure tile "${tileId}" has no painter.`);
+  return painter(seed, variant);
 };
 
 export const paintTileRects = (

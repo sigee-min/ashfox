@@ -356,7 +356,7 @@ const walkAshfoxFiles = (rootDir: string, base: string): DirectoryFile[] => {
 const testStructureTilePbr = async (): Promise<void> => {
   assert.equal(classifyStructureTilePbr('iron_block').metallic > 0.8, true);
   assert.equal(classifyStructureTilePbr('glass').roughness < 0.2, true);
-  assert.equal(classifyStructureTilePbr('water').roughness < 0.15, true);
+  assert.throws(() => classifyStructureTilePbr('water'), /no semantics/);
   assert.equal(classifyStructureTilePbr('polished_andesite').materialClass, 'polished_stone');
   assert.equal(classifyStructureTilePbr('oak_planks').materialClass, 'wood');
   assert.equal(classifyStructureTilePbr('plaster_white').materialClass, 'plaster');

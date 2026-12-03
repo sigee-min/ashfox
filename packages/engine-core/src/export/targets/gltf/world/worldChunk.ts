@@ -1,6 +1,8 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { sampleGridBilinear } from '../../../../compiler/world/noise';
+import { WORLD_LIGHT_PRESETS } from '../../../../compiler/world/atmoLook';
 import { canonicalJsonString } from '../../../../canonicalJson';
+import { resolvePackedAtlasFilter } from '../../../../model/textureFilter';
 import type {
   GltfDocument,
   GltfExtensionName,
@@ -145,8 +147,8 @@ export const buildWorldManifestJson = (
     heightMax: hf.heightMax,
     atmosphere: {
       ...atmo,
-      alpenglow: atmo.preset === 'golden_hour' || atmo.preset === 'twilight' ? 0.85 : 0.25,
-      mieHalo: atmo.preset === 'golden_hour' ? 0.72 : atmo.preset === 'twilight' ? 0.6 : 0.3,
+      alpenglow: WORLD_LIGHT_PRESETS[atmo.preset].alpenglow,
+      mieHalo: WORLD_LIGHT_PRESETS[atmo.preset].mieHalo,
     },
     worldState: product.worldState,
     regions: product.source.regions,
@@ -253,7 +255,7 @@ export const buildChunkGltfDoc = (
     accessors: writer.state.accessors,
     meshes,
     images,
-    samplers: [{ magFilter: 9728, minFilter: 9728, wrapS: 10497, wrapT: 10497 }],
+    samplers: [{ ...resolvePackedAtlasFilter('nearest'), wrapS: 10497, wrapT: 10497 }],
     textures,
     materials,
   };

@@ -1,5 +1,7 @@
 import { decodePngBase64Rgba, decodePngBytesRgba } from '../../../../audit/raster/pngDecode';
 import type { AssetId, ProjectDocument, SceneNode, TextureAsset } from '../../../../model';
+import { resolveMaterialPolicy } from '../../../../model/materialPolicy';
+import { resolvePackedAtlasFilter } from '../../../../model/textureFilter';
 import { effectivelyVisibleSceneNodeIds } from '../../../../sceneVisibility';
 import type { PackedAtlasLayout } from '../../../../textures/atlas/contract';
 import { packShelfAtlas } from '../../../../textures/atlas/pack';
@@ -136,12 +138,11 @@ const resolveTextureRgba = (
   };
 };
 
+/** Groups textures whose serialized material policy is identical (the bucket material's source). */
 const renderStateBucketKey = (tex: TextureAsset): string => {
-  const isUnlit = tex.renderMode === 'additive' || tex.metadata?.ashfoxUnlit === true;
-  const blend =
-    typeof tex.metadata?.ashfoxBlendMode === 'string' ? tex.metadata.ashfoxBlendMode : '';
-  const nScale = isUnlit ? 1 : (tex.pbr?.normalScale ?? 1);
-  return `${tex.sampling}|${tex.renderMode}|${isUnlit ? 'U' : 'L'}|${blend}|${nScale}`;
+  const p = resolveMaterialPolicy(tex, { masked: false, doubleSided: false });
+  const nScale = p.unlit ? 1 : p.normalScale;
+  return `${tex.sampling}|${tex.renderMode}|${p.unlit ? 'U' : 'L'}|${p.blendMode ?? ''}|${p.alphaMode}|${nScale}`;
 };
 
 const pushAtlasPngImage = (
@@ -346,7 +347,10 @@ const assembleBucketAtlas = (
     ctx.packedTextureIds,
     ctx.uvRectByTextureId,
   );
-  const samplerIdx = ensureGltfSampler(ctx.acc.samplers, entries[0]!.tex.sampling);
+  const samplerIdx = ensureGltfSampler(
+    ctx.acc.samplers,
+    resolvePackedAtlasFilter(entries[0]!.tex.sampling),
+  );
   const texIds = emitBucketChannelTextures(
     `mega_atlas_${bucketSeq}`,
     w,

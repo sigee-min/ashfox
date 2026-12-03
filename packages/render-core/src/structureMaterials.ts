@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 
-import type { StructureProduct } from '@ashfox/engine-core';
+import {
+  resolveStructureLayerMaterial,
+  type MaterialPolicy,
+  type StructureProduct,
+  type TextureAsset,
+} from '@ashfox/engine-core';
 
 import { createStructureTextureMap } from './sceneMaterials';
 
@@ -29,53 +34,52 @@ const createSunShaftGradientTexture = (): THREE.DataTexture => {
   return tex;
 };
 
-const STANDARD_LAYER_PARAMS: Readonly<Record<string, Record<string, unknown>>> = {
-  translucent: {
-    transparent: true,
-    opacity: 0.28,
-    depthWrite: false,
-    roughness: 0.16,
-    metalness: 0.05,
-    side: THREE.DoubleSide,
-  },
-  cutout: {
-    alphaTest: 0.5,
-    transparent: false,
-    depthWrite: true,
-    roughness: 0.82,
-    metalness: 0.04,
-    side: THREE.DoubleSide,
-  },
-  emissive: { roughness: 0.45, metalness: 0.05, side: THREE.DoubleSide },
-  opaque: { roughness: 0.86, metalness: 0.04, side: THREE.FrontSide },
+/**
+ * Twilight renders boost emission to read against the dusk sky. It is a lighting-scene view
+ * option layered over the shared descriptor, not material data, so it never reaches export.
+ */
+const TWILIGHT_EMISSIVE_BOOST = 2.75;
+
+const THREE_BLENDING: Readonly<Record<NonNullable<MaterialPolicy['blendMode']>, THREE.Blending>> = {
+  additive: THREE.AdditiveBlending,
+  blend: THREE.NormalBlending,
+  premul: THREE.NormalBlending,
 };
 
-const buildBatchMaterial = (
-  layer: BakedBatch['layer'],
+/** Projects the engine structure layer descriptor onto a Three.js material. */
+const buildStructureLayerMaterial = (
+  policy: MaterialPolicy,
   map: THREE.Texture | null,
   twilight: boolean,
   clipPlanes: THREE.Plane[] | null,
 ): THREE.Material => {
-  const shared = { map, vertexColors: true, ...(clipPlanes ? { clippingPlanes: clipPlanes } : {}) };
-  if (layer === 'sun_shaft') {
-    return new THREE.MeshBasicMaterial({
-      ...shared,
-      transparent: true,
-      opacity: 0.36,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-  }
-  const extra =
-    layer === 'emissive'
+  const blended = policy.alphaMode === 'BLEND';
+  const shared = {
+    map,
+    vertexColors: true,
+    opacity: policy.opacity,
+    transparent: blended,
+    depthWrite: !blended,
+    alphaTest: policy.alphaCutoff ?? 0,
+    side: policy.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
+    blending: policy.blendMode ? THREE_BLENDING[policy.blendMode] : THREE.NormalBlending,
+    premultipliedAlpha: policy.blendMode === 'premul',
+    ...(clipPlanes ? { clippingPlanes: clipPlanes } : {}),
+  };
+  if (policy.unlit) return new THREE.MeshBasicMaterial(shared);
+  const emissive = policy.emissiveFactor;
+  return new THREE.MeshStandardMaterial({
+    ...shared,
+    roughness: policy.roughness,
+    metalness: policy.metallic,
+    ...(emissive
       ? {
-          emissive: new THREE.Color('#ffbe66'),
+          emissive: new THREE.Color(emissive[0], emissive[1], emissive[2]),
           emissiveMap: map,
-          emissiveIntensity: twilight ? 2.75 : 1.15,
+          emissiveIntensity: twilight ? TWILIGHT_EMISSIVE_BOOST : 1,
         }
-      : {};
-  return new THREE.MeshStandardMaterial({ ...shared, ...STANDARD_LAYER_PARAMS[layer], ...extra });
+      : {}),
+  });
 };
 
 const createBatchMesh = (
@@ -101,9 +105,9 @@ const createBatchMesh = (
 
 const resolveBatchTex = (
   batch: BakedBatch,
-  bakedMesh: BakedMesh,
+  asset: TextureAsset,
   texCache: Map<string, THREE.Texture>,
-): THREE.Texture | null => {
+): THREE.Texture => {
   const hit = texCache.get(batch.textureId);
   if (hit) return hit;
   if (batch.layer === 'sun_shaft') {
@@ -111,8 +115,6 @@ const resolveBatchTex = (
     texCache.set(batch.textureId, tex);
     return tex;
   }
-  const asset = bakedMesh.textures[batch.textureId];
-  if (!asset) return null;
   const tex = createStructureTextureMap(asset);
   texCache.set(batch.textureId, tex);
   return tex;
@@ -130,10 +132,18 @@ export const appendBakedBatches = (
   const matCache = new Map<string, THREE.Material>();
   for (const batch of bakedMesh.batches) {
     if (batch.positions.length === 0 || batch.indices.length === 0) continue;
-    const map = resolveBatchTex(batch, bakedMesh, texCache);
+    const asset = bakedMesh.textures[batch.textureId];
+    if (!asset) throw new Error(`Structure batch texture "${batch.textureId}" is missing.`);
+    const map = resolveBatchTex(batch, asset, texCache);
     const matKey = `${batch.layer}:${batch.textureId}:${twilight ? 1 : 0}`;
     const material =
-      matCache.get(matKey) ?? buildBatchMaterial(batch.layer, map, twilight, clipPlanes);
+      matCache.get(matKey) ??
+      buildStructureLayerMaterial(
+        resolveStructureLayerMaterial(batch.layer, asset),
+        map,
+        twilight,
+        clipPlanes,
+      );
     matCache.set(matKey, material);
     root.add(createBatchMesh(batch, material, disposables));
   }

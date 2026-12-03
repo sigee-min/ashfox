@@ -281,8 +281,8 @@ const runMeshAndHorizonChecks = (): void => {
 
   const waterMesh = emitWaterSurfaceFromArrays(
     grassWorld,
-    new Float32Array([-1, -1, -20, -20]),
     new Float32Array(4),
+    new Int8Array([1, 1, 3, 3]),
     2,
     0,
     0,

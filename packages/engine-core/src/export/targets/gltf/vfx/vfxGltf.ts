@@ -25,6 +25,7 @@ import {
   addUnlitMaterial,
   createVfxGlbState,
   uploadTextureImage,
+  visibilityTrackStart,
 } from './vfxState';
 import { type VfxSkinCopy, emitVfxSkinnedChunks, weldVfxPositions } from './vfxSkin';
 
@@ -127,7 +128,7 @@ const emitStepChildren = (
     children.push(childIndex);
     const t0 = Number((el.startTime + (f / count) * span).toFixed(4));
     const t1 = Number((el.startTime + ((f + 1) / count) * span).toFixed(4));
-    const times: number[] = f === 0 ? [t0] : [0, t0];
+    const times: number[] = f === 0 ? [t0] : [visibilityTrackStart(t0), t0];
     const vals: number[] = f === 0 ? [1, 1, 1] : [0, 0, 0, 1, 1, 1];
     if (f < count - 1 && t1 <= duration) {
       times.push(t1);
@@ -290,7 +291,8 @@ const emitBurstStageJoints = (
     const tStart = Number((track.birthTime + (k / stageCount) * life).toFixed(2));
     const tEnd = Number((track.birthTime + ((k + 1) / stageCount) * life).toFixed(2));
     const last = stageCount - 1;
-    const times = k === 0 ? [0, tEnd] : k === last ? [0, tStart] : [0, tStart, tEnd];
+    const switches = k === 0 ? [tEnd] : k === last ? [tStart] : [tStart, tEnd];
+    const times = [visibilityTrackStart(switches[0]!), ...switches];
     const vals =
       k === 0 ? [1, 1, 1, 0, 0, 0] : k === last ? [0, 0, 0, 1, 1, 1] : [0, 0, 0, 1, 1, 1, 0, 0, 0];
     addAnimatedChannel(state, anim, cNode, 'scale', times, vals, 3, 'STEP');

@@ -6,7 +6,7 @@ import {
 } from '../directory/declarations';
 import { lowerPreviewFromBlock, type RawDeclaredPreview } from '../directory/previewDecl';
 import type { AshfoxNamedBlock, AshfoxTopDecl } from '../program/syntax/blockAst';
-import { addUniqueImport, assertSimpleAssign } from '../program/syntax/blockLowering';
+import { assertSimpleAssign } from '../program/syntax/blockLowering';
 import { parseAshfoxTokens } from '../program/syntax/blockParser';
 import { lexProgramSource } from '../program/syntax/lex';
 import { assertWellFormedSourceText } from '../workspace/path';
@@ -15,7 +15,6 @@ import type {
   WorldBridgeSpec,
   WorldCaveSpec,
   WorldClimate,
-  WorldImport,
   WorldLandmarkSpec,
   WorldLandform,
   WorldPoiSpec,
@@ -43,12 +42,10 @@ import {
 } from './parseBlocks';
 import { parseBridgeBlock, parseCaveBlock, parsePoiBlock, parseTopPlaceStmt } from './parseExtra';
 import { parseLandmarkBlock, parseZoneBlock } from './parsePlay';
-import { failWorld, readClimate, readLandform, readNum } from './parseSpec';
+import { failWorld, failWorldImport, readClimate, readLandform, readNum } from './parseSpec';
 
 interface WorldDraft {
   readonly file: string;
-  readonly imports: WorldImport[];
-  readonly aliases: Set<string>;
   readonly outputs: RawDeclaredOutput[];
   readonly previews: RawDeclaredPreview[];
   terrain: ParsedTerrainBlock | null;
@@ -286,8 +283,6 @@ const parseTopWorldDecl = (source: string, file: string): AshfoxTopDecl => {
 
 const createEmptyDraft = (file: string): WorldDraft => ({
   file,
-  imports: [],
-  aliases: new Set(),
   outputs: [],
   previews: [],
   terrain: null,
@@ -397,8 +392,9 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
   const top = parseTopWorldDecl(source, file);
   const draft = createEmptyDraft(file);
   for (const stmt of top.block.statements) {
+    // No world construct consumes an imported declaration, so an import would be a silent no-op.
     if (stmt.kind === 'import')
-      addUniqueImport(draft.imports, draft.aliases, stmt, file, failWorld);
+      failWorldImport(file, stmt.span, 'world statement (worlds take no imports)', stmt.alias);
     else if (stmt.kind === 'assign') handleTopAssign(stmt, draft);
     else if (stmt.kind === 'named-block') handleNamedBlock(stmt, draft);
     else if (stmt.kind === 'bare' && stmt.stmtKind === 'place')
@@ -422,7 +418,6 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
   return deepFreeze({
     kind: 'world',
     id: top.name,
-    imports: draft.imports,
     outputs: draft.outputs,
     previews: draft.previews,
     terrain,

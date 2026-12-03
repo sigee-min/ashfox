@@ -1,4 +1,8 @@
-import { WORLD_BIOME_IDS, type WorldBiomeId } from '../../../../compiler/world/contract';
+import {
+  WORLD_BIOME_IDS,
+  type WorldBiomeId,
+  type WorldHeightfield,
+} from '../../../../compiler/world/contract';
 import { smoothstep } from '../../../../math/scalar';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { atlasTileIndex, type TerrainAtlasTile } from './worldAtlas';
@@ -38,6 +42,63 @@ export const BIOME_TILE_IDX = Uint8Array.from(
 );
 const BIOME_TINT_FLAT = Float64Array.from(WORLD_BIOME_IDS.flatMap((b) => BIOME_TINTS[b]));
 export const DEFAULT_BIOME_IDX = WORLD_BIOME_IDS.indexOf('temperate_grass');
+
+/** Water surface colour bands (shore foam, shallow, mid, deep): COLOR_0 of the GLB water mesh. */
+export const WATER_BANDS: readonly (readonly [number, number, number])[] = [
+  [0.76, 0.92, 0.96],
+  [0.22, 0.68, 0.72],
+  [0.14, 0.45, 0.66],
+  [0.08, 0.24, 0.48],
+];
+
+/** Band index for a water column, or -1 when the column is dry. */
+const classifyWaterCell = (
+  heights: Float32Array,
+  waterTops: Float32Array,
+  n: number,
+  x: number,
+  z: number,
+): number => {
+  const idx = z * n + x;
+  const h = heights[idx]!;
+  const wt = waterTops[idx]!;
+  if (wt <= h + 0.05) return -1;
+  const depth = Math.max(0, wt - h);
+  const shoreNeighbor =
+    (x > 0 && waterTops[idx - 1]! <= heights[idx - 1]!) ||
+    (x + 1 < n && waterTops[idx + 1]! <= heights[idx + 1]!) ||
+    (z > 0 && waterTops[idx - n]! <= heights[idx - n]!) ||
+    (z + 1 < n && waterTops[idx + n]! <= heights[idx + n]!);
+  return classifyWaterBand(depth, shoreNeighbor);
+};
+
+const WATER_BAND_GRIDS = new WeakMap<WorldHeightfield, Int8Array>();
+
+/**
+ * Water band per heightfield cell (-1 = dry), classified once on the full-resolution grid.
+ * The single authority for water wetness and colour: GLB chunk columns, the QA map and the
+ * QA perspective view all read it instead of reclassifying their own resampled data.
+ */
+export const worldWaterBands = (hf: WorldHeightfield): Int8Array => {
+  const cached = WATER_BAND_GRIDS.get(hf);
+  if (cached) return cached;
+  const n = hf.gridSize;
+  const bands = new Int8Array(n * n);
+  for (let z = 0; z < n; z += 1) {
+    for (let x = 0; x < n; x += 1) {
+      bands[z * n + x] = classifyWaterCell(hf.heights, hf.waterLevel, n, x, z);
+    }
+  }
+  WATER_BAND_GRIDS.set(hf, bands);
+  return bands;
+};
+
+export const classifyWaterBand = (depth: number, shore: boolean): number => {
+  if (shore && depth <= 2) return 0;
+  if (depth <= 3.5) return 1;
+  if (depth <= 10) return 2;
+  return 3;
+};
 
 interface RoadBlockChoice {
   readonly tile: TerrainAtlasTile;

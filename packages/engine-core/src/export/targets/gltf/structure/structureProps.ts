@@ -22,7 +22,7 @@ import {
 import { computeWorldMatrices, restTranslation } from '../scene';
 import { quaternionFromEuler } from '../spatial';
 import type { BakedStaticPropPrimitive } from './atlasSlice';
-import { getMaterialIndex, type MaterialRegistry } from './structureMat';
+import { getModelMaterialIndex, type MaterialRegistry } from './structureMat';
 import { computePositionsBounds, type PositionBounds } from '../mesh/vertexLayout';
 
 const GLTF_UNIT_SCALE = 1 / 16;
@@ -86,11 +86,11 @@ const buildCustomMaterialMaps = (
   for (const [origId, remappedId] of texRemap) {
     const tex = ctx.textures[remappedId];
     if (!tex) continue;
-    const matIdx = getMaterialIndex(ctx.matReg, tex, 'model', false);
+    const matIdx = getModelMaterialIndex(ctx.matReg, tex, false);
     materialByTextureId.set(origId, matIdx);
     texMetaByMat.set(matIdx, { tex, masked: false });
     if (tex.renderSides === 'double') {
-      const ssIdx = getMaterialIndex(ctx.matReg, tex, 'model', true);
+      const ssIdx = getModelMaterialIndex(ctx.matReg, tex, true);
       singleSidedMaterialByTextureId.set(origId, ssIdx);
       texMetaByMat.set(ssIdx, { tex, masked: true });
     }
@@ -160,7 +160,7 @@ const bakeCustomModelMesh = (
       bounds,
       (uvTx) =>
         uvTx && g.texMeta
-          ? getMaterialIndex(ctx.matReg, g.texMeta.tex, 'model', g.texMeta.masked, uvTx)
+          ? getModelMaterialIndex(ctx.matReg, g.texMeta.tex, g.texMeta.masked, uvTx)
           : g.material,
       undefined,
       (matIdx) => matIdx !== undefined && ctx.matReg.materials[matIdx]?.normalTexture !== undefined,

@@ -1,5 +1,6 @@
 import type { CardinalFacing } from '../../../project/structure/contract';
 import type { BlockDescriptor, BlockRenderLayer } from '../tiles/blocks';
+import { tileSemantics } from '../tiles/tileSemantics';
 import type { StructureGrid, StructureOpeningMeta, StructureRoomMeta } from '../contract';
 import { voxelAt } from '../gridQuery';
 import { bx, MASK_D, MASK_U, MASK_UD, type LocalBoxSpec } from './subvoxelBox';
@@ -118,7 +119,7 @@ export const PERP_DIRS: Readonly<
 };
 
 const isTimberWallTile = (t: string): boolean =>
-  t.includes('plank') || t.includes('log') || t === 'plaster_white' || t === 'terracotta';
+  tileSemantics(t).normal === 'plank' || t === 'plaster_white' || t === 'terracotta';
 
 export const isChimneyBrickTile = (t: string): boolean =>
   t === 'bricks' || t === 'deepslate_tiles' || t === 'deepslate_bricks';

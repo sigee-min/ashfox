@@ -13,7 +13,8 @@ import {
   VFX_SHOWCASE_PRESETS,
   type VfxShowcasePresetName,
 } from '../../src/vfx/presets';
-import { emitBedrockParticleSpecs, emitVfxRuntimeSpec } from '../../src/vfx/specEmit';
+import { lowerBedrockParticles } from '../../src/vfx/bedrock';
+import { emitVfxRuntimeSpec } from '../../src/vfx/specEmit';
 
 // 1. Seeded determinism & divergence-free 3D Curl-Noise check.
 const curlA = curlNoise3D(1.2, 2.5, -0.7, 42);
@@ -135,6 +136,6 @@ for (const name of presetNames) {
 
   const spec = emitVfxRuntimeSpec(compiled);
   assert.equal(spec.name, name);
-  const bedrock = emitBedrockParticleSpecs(recipe);
+  const bedrock = lowerBedrockParticles(recipe).particles;
   assert.equal(bedrock.length, recipe.emitters.length);
 }

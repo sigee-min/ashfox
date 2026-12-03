@@ -27,19 +27,12 @@ import {
 import { buildModelLod1Document, buildModelLod2Mesh } from './modelLod';
 import { computeModelBoundsAndPartSizes } from './modelLodShell';
 
-const buildLod1BaseMatMap = (materials: readonly GltfMaterial[]): Map<string, number> => {
+/** Index existing materials by their serialized payload, the key resolveLodMaterial uses. */
+export const buildLod1BaseMatMap = (materials: readonly GltfMaterial[]): Map<string, number> => {
   const mats = new Map<string, number>();
   materials.forEach((m, i) => {
-    const hasTx = m.pbrMetallicRoughness.baseColorTexture?.extensions?.KHR_texture_transform;
-    if (!m.name || hasTx) return;
-    const tag = m.emissiveTexture
-      ? m.alphaMode === 'MASK'
-        ? 'emissive:D'
-        : 'emissive'
-      : m.alphaMode === 'MASK'
-        ? 'cutout'
-        : 'opaque';
-    mats.set(`${m.name}:${tag}`, i);
+    const key = JSON.stringify(m);
+    if (!mats.has(key)) mats.set(key, i);
   });
   return mats;
 };

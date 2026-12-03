@@ -141,17 +141,20 @@ const runCli = (args: string[]) =>
   spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', timeout: 120000 });
 
 try {
-  // 1. Valid cues pass check and build with zero diagnostics.
+  // 1. Valid cues pass check and build with no cue diagnostics; the only diagnostic is the
+  // explicit report that the VFX mesh elements cannot ride the Bedrock particle export.
+  const codes = (stdout: string): string[] =>
+    (JSON.parse(stdout).diagnostics as { code: string }[]).map((d) => d.code);
   const okCfg = writeWorkspace(path.join(temp, 'valid'), {
     cueLine:
       'cue 0.1s sound "slash_swing" at weapon_tip;\n    cue 0.2s vfx "spark_burst" at weapon_tip;',
   });
   const okCheck = runCli(['check', okCfg, '--json', '--no-cache']);
   assert.equal(okCheck.status, 0, okCheck.stdout + okCheck.stderr);
-  assert.deepEqual(JSON.parse(okCheck.stdout).diagnostics, []);
+  assert.deepEqual(codes(okCheck.stdout), ['vfx.bedrock.unsupported']);
   const okBuild = runCli(['build', okCfg, '--json', '--no-cache']);
   assert.equal(okBuild.status, 0, okBuild.stdout + okBuild.stderr);
-  assert.deepEqual(JSON.parse(okBuild.stdout).diagnostics, []);
+  assert.deepEqual(codes(okBuild.stdout), ['vfx.bedrock.unsupported']);
 
   // 2. Typo in sound/vfx cue surfaces warning with Levenshtein suggestion on check and build.
   const warnCfg = writeWorkspace(path.join(temp, 'warn'), {
@@ -160,11 +163,13 @@ try {
   });
   const warnCheck = runCli(['check', warnCfg, '--json', '--no-cache']);
   assert.equal(warnCheck.status, 0, warnCheck.stdout + warnCheck.stderr);
-  const warnDiags = JSON.parse(warnCheck.stdout).diagnostics as {
-    severity: string;
-    code: string;
-    message: string;
-  }[];
+  const warnDiags = (
+    JSON.parse(warnCheck.stdout).diagnostics as {
+      severity: string;
+      code: string;
+      message: string;
+    }[]
+  ).filter((d) => d.code !== 'vfx.bedrock.unsupported');
   assert.equal(warnDiags.length, 2);
   assert.ok(warnDiags.every((d) => d.severity === 'warning'));
   assert.match(
@@ -178,7 +183,7 @@ try {
 
   const warnBuild = runCli(['build', warnCfg, '--json', '--no-cache']);
   assert.equal(warnBuild.status, 0, warnBuild.stdout + warnBuild.stderr);
-  assert.equal(JSON.parse(warnBuild.stdout).diagnostics.length, 2);
+  assert.equal(JSON.parse(warnBuild.stdout).diagnostics.length, 3);
 
   // 3. strictCues: true fails check with error and Levenshtein suggestion.
   const strictCfg = writeWorkspace(path.join(temp, 'strict'), {
@@ -237,6 +242,21 @@ try {
       ),
     /missing sound "slash_swng"/i,
   );
+
+  // 7. A standalone VFX source reports the same Bedrock export warning on check and build.
+  const loneDir = path.join(temp, 'lone');
+  fs.mkdirSync(loneDir, { recursive: true });
+  const lone = path.join(loneDir, 'battle_smoke.ashfox');
+  fs.copyFileSync(
+    path.join(__dirname, '../../../../showcase/assets/vfx/battle_smoke.ashfox'),
+    lone,
+  );
+  const loneCheck = runCli(['check', lone, '--json', '--no-cache']);
+  assert.equal(loneCheck.status, 0, loneCheck.stdout + loneCheck.stderr);
+  assert.deepEqual(codes(loneCheck.stdout), ['vfx.bedrock.unsupported']);
+  const loneBuild = runCli(['build', lone, '--json', '--no-cache']);
+  assert.equal(loneBuild.status, 0, loneBuild.stdout + loneBuild.stderr);
+  assert.deepEqual(codes(loneBuild.stdout), ['vfx.bedrock.unsupported']);
 } finally {
   fs.rmSync(temp, { recursive: true, force: true });
 }

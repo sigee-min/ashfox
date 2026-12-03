@@ -173,6 +173,7 @@ const applyEasing = (t: number, easing: VfxCurveEasing | undefined): number => {
   const u = t < 0 ? 0 : t > 1 ? 1 : t;
   if (easing === 'ease_out') return 1 - (1 - u) * (1 - u);
   if (easing === 'ease_in') return u * u;
+  if (easing === 'ease_in_out') return u * u * (3 - 2 * u);
   if (easing === 'snap') return Math.pow(u, 0.38);
   return u;
 };
@@ -255,6 +256,9 @@ export const orientationQuat = (dir: Vec3, spinRad: number): VfxQuat => {
   return matrixToQuat(rx, up[0], bx, ry, up[1], by, rz, up[2], bz);
 };
 
+/** Keys per eased scale segment; linear glTF interpolation between them. */
+const EASED_SCALE_SAMPLES = 8;
+
 export const scaleStopsToTrack = (
   el: CompiledVfxElement,
   duration: number,
@@ -274,13 +278,26 @@ export const scaleStopsToTrack = (
     times.push(0, Math.max(0, el.startTime - 0.001));
     values.push(0, 0, 0, 0, 0, 0);
   }
-  for (const stop of stops) {
-    const t = Number((el.startTime + stop.t * span).toFixed(4));
-    if (times.length > 0 && t <= times[times.length - 1]!) continue;
+  const push = (u: number, value: number): void => {
+    const t = Number((el.startTime + u * span).toFixed(4));
+    if (times.length > 0 && t <= times[times.length - 1]!) return;
     times.push(t);
-    const s = Math.max(0.0001, stop.value);
+    const s = Math.max(0.0001, value);
     values.push(s, s, s);
-  }
+  };
+  // glTF scale is LINEAR between keys; eased segments are sampled from the
+  // same evaluator preview uses so export and preview agree mid-segment.
+  stops.forEach((stop, i) => {
+    const prev = stops[i - 1];
+    const easing = prev ? (stop.easing ?? prev.easing) : undefined;
+    if (prev && easing && easing !== 'linear') {
+      for (let k = 1; k < EASED_SCALE_SAMPLES; k += 1) {
+        const u = prev.t + ((stop.t - prev.t) * k) / EASED_SCALE_SAMPLES;
+        push(u, evalScalarLifeCurve(stops, u));
+      }
+    }
+    push(stop.t, stop.value);
+  });
   if (el.endTime < duration - 0.001) {
     times.push(Number((el.endTime + 0.001).toFixed(4)), duration);
     values.push(0, 0, 0, 0, 0, 0);

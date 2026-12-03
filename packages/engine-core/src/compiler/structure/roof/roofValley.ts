@@ -6,6 +6,7 @@ import {
 } from '../../../project/structure/state';
 import { withStairFacing } from '../ops/octagon';
 import type { RoofOpInput, RoofVoxelAccess, StateResolver, VoxelSetter } from './roofTypes';
+import { solidBlockForStair } from '../tiles/stairSolid';
 
 const TURN_LEFT: Readonly<Record<CardinalFacing, CardinalFacing>> = {
   north: 'west',
@@ -52,29 +53,6 @@ const isTopStair = (state: string): boolean => {
 const isOrthogonalFacing = (a: CardinalFacing, b: CardinalFacing): boolean =>
   b === TURN_LEFT[a] || b === TURN_RIGHT[a];
 
-const PLANK_WOODS = new Set(
-  'oak,spruce,birch,dark_oak,pale_oak,cherry,jungle,acacia,mangrove,bamboo,crimson,warped'.split(
-    ',',
-  ),
-);
-
-const IRREGULAR_SOLID_STAIRS: Readonly<Record<string, string>> = {
-  'minecraft:quartz_stairs': 'minecraft:quartz_block',
-  'minecraft:purpur_stairs': 'minecraft:purpur_block',
-  'minecraft:brick_stairs': 'minecraft:bricks',
-};
-
-const deriveSolidFromStair = (stairState: string): string | null => {
-  const name = parseBlockState(stairState).name;
-  if (!name.endsWith('_stairs')) return null;
-  if (name in IRREGULAR_SOLID_STAIRS) return IRREGULAR_SOLID_STAIRS[name]!;
-  if (name.endsWith('_brick_stairs')) return `${name.slice(0, -13)}_bricks`;
-  if (name.endsWith('_tile_stairs')) return `${name.slice(0, -12)}_tiles`;
-  const stem = name.slice(0, -7);
-  const shortStem = stem.startsWith('minecraft:') ? stem.slice(10) : stem;
-  return PLANK_WOODS.has(shortStem) ? `${stem}_planks` : stem;
-};
-
 /** Resolves a full opaque backing block matching the roof material. */
 export const resolveSolidRoofBacking = (
   op: RoofOpInput,
@@ -82,7 +60,7 @@ export const resolveSolidRoofBacking = (
   ownerPath: string,
 ): string => {
   const stairState = resolve(op.stair, ownerPath, op.from).state;
-  const derived = deriveSolidFromStair(stairState);
+  const derived = solidBlockForStair(parseBlockState(stairState).name);
   if (derived) return derived;
   if (op.gable) {
     const gableState = resolve(op.gable, ownerPath, op.from).state;

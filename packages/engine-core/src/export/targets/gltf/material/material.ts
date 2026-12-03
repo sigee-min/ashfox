@@ -1,34 +1,7 @@
 import type { TextureAsset } from '../../../../model';
+import { resolveMaterialPolicy, type MaterialPolicy } from '../../../../model/materialPolicy';
 import type { GltfMaterial } from '../contract';
 import type { UvTransform } from '../mesh/vertexLayout';
-
-const resolveGltfBlendMode = (
-  texture: TextureAsset,
-): 'additive' | 'blend' | 'premul' | undefined => {
-  const raw = texture.metadata?.ashfoxBlendMode;
-  if (raw === 'additive' || raw === 'blend' || raw === 'premul') return raw;
-  return texture.renderMode === 'additive' ? 'additive' : undefined;
-};
-
-const resolveGltfAlphaMode = (
-  texture: TextureAsset,
-  masked: boolean,
-): { alphaMode?: 'MASK' | 'BLEND'; alphaCutoff?: number } => {
-  if (masked) return { alphaMode: 'MASK', alphaCutoff: 0.5 };
-  if (texture.renderMode === 'additive' || texture.renderMode === 'layered') {
-    return { alphaMode: 'BLEND' };
-  }
-  return {};
-};
-
-const buildEmissiveFields = (
-  isEmissive: boolean,
-  isUnlit: boolean,
-  texInfo: { readonly index: number; readonly extensions?: Record<string, unknown> },
-): Partial<GltfMaterial> =>
-  isEmissive && !isUnlit
-    ? { emissiveTexture: texInfo, emissiveFactor: [1, 1, 1] as [number, number, number] }
-    : {};
 
 const buildUvExt = (uvTransform?: UvTransform) =>
   uvTransform
@@ -53,6 +26,48 @@ const buildTexInfo = (
         ...(ext ? { extensions: ext } : {}),
       };
 
+interface GltfMaterialTextureIndices {
+  readonly base: number;
+  readonly mr?: number;
+  readonly normal?: number;
+}
+
+/** Serialize a shared {@link MaterialPolicy} as a glTF PBR material over encoded textures. */
+export const buildGltfMaterial = (
+  policy: MaterialPolicy,
+  name: string,
+  textures: GltfMaterialTextureIndices,
+  uvTransform?: UvTransform,
+): GltfMaterial => {
+  const ext = buildUvExt(uvTransform);
+  const mrInfo = buildTexInfo(textures.mr, ext);
+  const normalInfo = policy.unlit
+    ? undefined
+    : buildTexInfo(textures.normal, ext, policy.normalScale);
+  const texInfo = { index: textures.base, ...(ext ? { extensions: ext } : {}) };
+  const emissive = policy.emissiveFactor;
+  return {
+    name,
+    pbrMetallicRoughness: {
+      baseColorTexture: texInfo,
+      ...(mrInfo ? { metallicRoughnessTexture: mrInfo } : {}),
+      metallicFactor: mrInfo ? 1 : policy.metallic,
+      roughnessFactor: mrInfo ? 1 : policy.roughness,
+      ...(policy.opacity !== 1 ? { baseColorFactor: [1, 1, 1, policy.opacity] } : {}),
+    },
+    ...(normalInfo ? { normalTexture: normalInfo } : {}),
+    ...(mrInfo ? { occlusionTexture: mrInfo } : {}),
+    ...(emissive
+      ? { emissiveTexture: texInfo, emissiveFactor: [emissive[0], emissive[1], emissive[2]] }
+      : {}),
+    ...(policy.alphaMode !== 'OPAQUE' ? { alphaMode: policy.alphaMode } : {}),
+    ...(policy.alphaCutoff !== undefined ? { alphaCutoff: policy.alphaCutoff } : {}),
+    ...(policy.doubleSided ? { doubleSided: true } : {}),
+    ...(policy.unlit ? { extensions: { KHR_materials_unlit: {} } } : {}),
+    ...(policy.blendMode ? { extras: { ashfoxBlendMode: policy.blendMode } } : {}),
+  };
+};
+
 /** Build a glTF PBR material payload with optional metallic-roughness and normal maps. */
 export const createGltfMaterial = (
   texture: TextureAsset,
@@ -64,32 +79,13 @@ export const createGltfMaterial = (
   name = texture.name,
   mrTexIndex?: number,
   normalTexIndex?: number,
-): GltfMaterial => {
-  const ext = buildUvExt(uvTransform);
-  const isUnlit = texture.renderMode === 'additive' || texture.metadata?.ashfoxUnlit === true;
-  const blendMode = resolveGltfBlendMode(texture);
-  const mrInfo = buildTexInfo(mrTexIndex, ext);
-  const normalInfo = isUnlit
-    ? undefined
-    : buildTexInfo(normalTexIndex, ext, texture.pbr?.normalScale);
-  const texInfo = { index: texIndex, ...(ext ? { extensions: ext } : {}) };
-  return {
+): GltfMaterial =>
+  buildGltfMaterial(
+    resolveMaterialPolicy(texture, { masked, doubleSided, emissive: isEmissive }),
     name,
-    pbrMetallicRoughness: {
-      baseColorTexture: texInfo,
-      ...(mrInfo ? { metallicRoughnessTexture: mrInfo } : {}),
-      metallicFactor: mrInfo ? 1 : (texture.pbr?.metallic ?? 0),
-      roughnessFactor: mrInfo ? 1 : (texture.pbr?.roughness ?? 0.88),
-    },
-    ...(normalInfo ? { normalTexture: normalInfo } : {}),
-    ...(mrInfo ? { occlusionTexture: mrInfo } : {}),
-    ...buildEmissiveFields(isEmissive, isUnlit, texInfo),
-    ...resolveGltfAlphaMode(texture, masked),
-    ...(doubleSided ? { doubleSided: true } : {}),
-    ...(isUnlit ? { extensions: { KHR_materials_unlit: {} } } : {}),
-    ...(blendMode ? { extras: { ashfoxBlendMode: blendMode } } : {}),
-  };
-};
+    { base: texIndex, mr: mrTexIndex, normal: normalTexIndex },
+    uvTransform,
+  );
 
 /** Build an unlit glTF material payload for VFX elements and particle bursts. */
 export const createUnlitMaterial = (

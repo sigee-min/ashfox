@@ -1,3 +1,4 @@
+import { resolvePackedAtlasFilter } from '@ashfox/engine-core';
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { Artifact } from '../../bundle/contract';
 import { stable } from '../../shared/digest';
@@ -204,17 +205,18 @@ const ensureAtlasTexture = (
     imgIdx = images.length;
     images.push({ uri, mimeType: 'image/png', name: label });
   }
-  const filterCode = filter === 'nearest' ? 9728 : 9729;
+  // The shared prop atlas is a packed atlas: the engine keeps it single-level.
+  const { magFilter, minFilter } = resolvePackedAtlasFilter(filter);
   let samplerIdx = samplers.findIndex(
     (s) =>
-      s.magFilter === filterCode &&
-      s.minFilter === filterCode &&
+      s.magFilter === magFilter &&
+      s.minFilter === minFilter &&
       s.wrapS === 33071 &&
       s.wrapT === 33071,
   );
   if (samplerIdx < 0) {
     samplerIdx = samplers.length;
-    samplers.push({ magFilter: filterCode, minFilter: filterCode, wrapS: 33071, wrapT: 33071 });
+    samplers.push({ magFilter, minFilter, wrapS: 33071, wrapT: 33071 });
   }
   let texIdx = textures.findIndex((t) => t.source === imgIdx && t.sampler === samplerIdx);
   if (texIdx < 0) {

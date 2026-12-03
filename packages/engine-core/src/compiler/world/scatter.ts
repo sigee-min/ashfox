@@ -4,6 +4,7 @@ import type {
   WorldScatterSpec,
   WorldSourceUnit,
 } from '../../project/world/contract';
+import { climateAt } from './biome';
 import {
   WORLD_BIOME_IDS,
   type WorldBiomeId,
@@ -75,9 +76,8 @@ const matchesBiomeOrClimate = (
   const biomeOk =
     rule.biomes.includes('any') ||
     rule.biomes.some((b) => biome === b || biome.includes(b) || b.includes(biome));
-  const climateName =
-    ['tundra', 'temperate', 'arid', 'tropical', 'volcanic'][climateIdx] ?? 'temperate';
-  return biomeOk && (rule.climates.length === 0 || rule.climates.includes(climateName as never));
+  const climate = climateAt(climateIdx);
+  return biomeOk && (rule.climates.length === 0 || rule.climates.includes(climate));
 };
 
 const bucketHitsTooClose = (

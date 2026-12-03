@@ -6,24 +6,10 @@ import {
   patternHeightOffset,
   synthesizeNormalMapPngBase64,
   type NormalGrainKind,
-  type NormalPatternKind,
   type NormalRegionBounds,
 } from '../../../textures/normalMap';
 import { encodeLinearRgbaPngBase64 } from '../../program/asset/texture/pbr';
-
-type StructureMaterialClass =
-  | 'metal'
-  | 'brushed_metal'
-  | 'anodized_metal'
-  | 'corrugated_steel'
-  | 'architectural_concrete'
-  | 'emissive_glass'
-  | 'glass'
-  | 'water'
-  | 'polished_stone'
-  | 'wood'
-  | 'plaster'
-  | 'stone';
+import { tileSemantics, type StructureMaterialClass } from './tileSemantics';
 
 interface TilePbrSpec {
   readonly materialClass: StructureMaterialClass;
@@ -63,87 +49,15 @@ const TILE_CLASS_DEFAULTS: Readonly<
     normalStrength: 0.05,
   },
   glass: { roughness: 0.08, metallic: 0.0, roughnessVariation: 0.02, normalStrength: 0.0 },
-  water: { roughness: 0.06, metallic: 0.0, roughnessVariation: 0.04, normalStrength: 0.0 },
   polished_stone: { roughness: 0.46, metallic: 0.0, roughnessVariation: 0.08, normalStrength: 0.2 },
   wood: { roughness: 0.78, metallic: 0.0, roughnessVariation: 0.08, normalStrength: 0.28 },
   plaster: { roughness: 0.9, metallic: 0.0, roughnessVariation: 0.05, normalStrength: 0.14 },
   stone: { roughness: 0.86, metallic: 0.0, roughnessVariation: 0.08, normalStrength: 0.34 },
 });
 
-const EXACT_TILE_CLASS: Readonly<Record<string, StructureMaterialClass>> = {
-  iron_block: 'brushed_metal',
-  gold_block: 'brushed_metal',
-  iron_door: 'brushed_metal',
-  scifi_rib: 'brushed_metal',
-  brushed_metal: 'brushed_metal',
-  brushed_titanium: 'brushed_metal',
-  anodized_mullion: 'anodized_metal',
-  anodized_metal: 'anodized_metal',
-  iron_bars: 'anodized_metal',
-  chain: 'anodized_metal',
-  iron_flue: 'corrugated_steel',
-  riveted_iron: 'corrugated_steel',
-  rusted_iron: 'corrugated_steel',
-  corrugated_steel: 'corrugated_steel',
-  exposed_copper: 'corrugated_steel',
-  weathered_copper: 'corrugated_steel',
-  light_gray_concrete: 'architectural_concrete',
-  gray_concrete: 'architectural_concrete',
-  black_concrete: 'architectural_concrete',
-  white_concrete: 'architectural_concrete',
-  cyan_concrete: 'architectural_concrete',
-  concrete_coping: 'architectural_concrete',
-  smooth_quartz: 'architectural_concrete',
-  window_glow: 'emissive_glass',
-  stained_glass: 'emissive_glass',
-  sea_lantern: 'emissive_glass',
-  glowstone: 'emissive_glass',
-  lantern: 'emissive_glass',
-  soul_lantern: 'emissive_glass',
-  scifi_led_cyan: 'emissive_glass',
-  scifi_led_amber: 'emissive_glass',
-  emissive_glass: 'emissive_glass',
-  glass: 'glass',
-  smooth_stone: 'polished_stone',
-  chiseled_stone_bricks: 'polished_stone',
-  deepslate_tiles: 'polished_stone',
-  slate_shingles: 'polished_stone',
-  polished_andesite: 'polished_stone',
-  plaster_white: 'plaster',
-  plaster_cream: 'plaster',
-  terracotta: 'plaster',
-  chest: 'wood',
-};
-
-const WOOD_TOKENS = [
-  'plank',
-  'log_',
-  'timber',
-  'wood',
-  'bookshelf',
-  'crafting',
-  'barrel',
-  'ladder',
-  'trapdoor',
-  '_door',
-] as const;
-
-const SUBSTR_CLASS_RULES: readonly (readonly [StructureMaterialClass, readonly string[]])[] = [
-  ['metal', ['anvil', 'copper']],
-  ['water', ['water']],
-  ['architectural_concrete', ['concrete', 'quartz']],
-  ['polished_stone', ['polished_']],
-  ['wood', WOOD_TOKENS],
-];
-
 /** Classify a structure tile id into its calibrated PBR material class. */
-export const classifyStructureTilePbr = (rawTileId: string): TilePbrSpec => {
-  const tileId = rawTileId.replace(/^minecraft:/, '');
-  let materialClass: StructureMaterialClass = EXACT_TILE_CLASS[tileId] ?? 'stone';
-  if (materialClass === 'stone') {
-    const hit = SUBSTR_CLASS_RULES.find(([, tokens]) => tokens.some((tok) => tileId.includes(tok)));
-    if (hit) materialClass = hit[0];
-  }
+export const classifyStructureTilePbr = (tileId: string): TilePbrSpec => {
+  const materialClass = tileSemantics(tileId).pbr;
   return Object.freeze({ materialClass, ...TILE_CLASS_DEFAULTS[materialClass] });
 };
 
@@ -153,37 +67,6 @@ export interface PackedTilePbrRegion {
   readonly y: number;
   readonly size: number;
 }
-
-const tileNormalPattern = (rawTileId: string): NormalPatternKind => {
-  const id = rawTileId.replace(/^minecraft:/, '');
-  if (id.includes('brick') || id.includes('cobble') || id === 'weathered_stone') return 'brick';
-  if (
-    id.includes('plank') ||
-    id.includes('log_') ||
-    id.includes('timber') ||
-    id.includes('bookshelf')
-  )
-    return 'plank';
-  if (
-    id.includes('tile') ||
-    id.includes('slate') ||
-    id.includes('shingle') ||
-    id.includes('chiseled') ||
-    id.includes('andesite')
-  )
-    return 'tile';
-  if (
-    id.includes('door') ||
-    id.includes('chest') ||
-    id.includes('block') ||
-    id.includes('trapdoor') ||
-    id.includes('rib') ||
-    id.includes('mullion') ||
-    id.includes('anodized')
-  )
-    return 'seam';
-  return 'none';
-};
 
 const tileNormalGrain = (materialClass: StructureMaterialClass): NormalGrainKind => {
   if (
@@ -250,7 +133,7 @@ const fillTileHeightRegion = (
   seedIdx: number,
 ): void => {
   const meanL = regionMeanLuma(albedoRgba, atlasWidth, region);
-  const pattern = tileNormalPattern(region.tileId);
+  const pattern = tileSemantics(region.tileId).normal;
   const grain = tileNormalGrain(spec.materialClass);
   for (let ly = 0; ly < region.size; ly += 1) {
     for (let lx = 0; lx < region.size; lx += 1) {
