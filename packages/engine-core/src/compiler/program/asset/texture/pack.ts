@@ -1,4 +1,4 @@
-import { AUTO_ATLAS_GUTTER_PX, type AtlasPaddingPolicy } from '../../../../textures/atlas/contract';
+import { AUTO_ATLAS_GUTTER_PX } from '../../../../textures/atlas/contract';
 import { packMaxRectsAtlas } from '../../../../textures/atlas/maxRects';
 
 export interface PackRectInput {
@@ -12,12 +12,6 @@ export interface PackedAtlasResult {
   readonly origins: ReadonlyMap<string, readonly [number, number]>;
 }
 
-export type AtlasGutterPolicy = Pick<AtlasPaddingPolicy, 'gutterPx'>;
-
-export const DEFAULT_ATLAS_GUTTER_POLICY: AtlasGutterPolicy = Object.freeze({
-  gutterPx: AUTO_ATLAS_GUTTER_PX,
-});
-
 /**
  * Deterministically packs chart rectangles onto an integer texture grid using
  * the shared `textures/atlas` MaxRects packer with deterministic gutter padding.
@@ -25,9 +19,8 @@ export const DEFAULT_ATLAS_GUTTER_POLICY: AtlasGutterPolicy = Object.freeze({
 export const packCharts = (
   items: readonly PackRectInput[],
   explicitAtlas: readonly [number, number] | null,
-  policy: AtlasGutterPolicy = DEFAULT_ATLAS_GUTTER_POLICY,
 ): PackedAtlasResult | null => {
-  const pad = Math.max(0, Math.ceil(policy.gutterPx / 2));
+  const pad = Math.max(0, Math.ceil(AUTO_ATLAS_GUTTER_PX / 2));
   const packed = packMaxRectsAtlas(items, {
     gutterPx: pad * 2,
     borderMarginPx: pad,

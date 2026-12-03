@@ -117,10 +117,10 @@ if (tileBuilt.ok) {
 
 // Verify shade & ramp helpers.
 const round = { form: 'round' as const, light: 'top_left' as const, contrast: 2, specular: 0 };
-assert.ok(baseTone(round, 0, 0, 5, 5) >= 3);
-assert.equal(baseTone(round, 4, 4, 5, 5), 0);
-assert.equal(baseTone({ ...round, light: 'bottom_right' }, 0, 0, 5, 5), 0);
-assert.equal(baseTone({ ...round, contrast: 0 }, 0, 0, 5, 5), 2);
+assert.ok(baseTone(round, 0, 0, 5, 5, 0, 0) >= 3);
+assert.equal(baseTone(round, 4, 4, 5, 5, 4, 4), 0);
+assert.equal(baseTone({ ...round, light: 'bottom_right' }, 0, 0, 5, 5, 0, 0), 0);
+assert.equal(baseTone({ ...round, contrast: 0 }, 0, 0, 5, 5, 0, 0), 2);
 assert.equal(
   grainDelta({ mode: 'clustered', amount: 1, seed: 23 }, 0, 0),
   grainDelta({ mode: 'clustered', amount: 1, seed: 23 }, 1, 1),

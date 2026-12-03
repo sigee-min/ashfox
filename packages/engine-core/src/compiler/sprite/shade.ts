@@ -110,8 +110,8 @@ export const baseTone = (
   ly: number,
   bw: number,
   bh: number,
-  cx = lx,
-  cy = ly,
+  cx: number,
+  cy: number,
 ): number => {
   if (shade.contrast === 0 || shade.form === 'flat') return 2;
   const [ldx, ldy] = LIGHTS[shade.light];

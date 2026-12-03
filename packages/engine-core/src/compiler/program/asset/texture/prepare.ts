@@ -385,7 +385,7 @@ const preparePaletteAndStamps = (
   const declarations = payload.statements.filter(
     (entry): entry is ProgramTextureStampDecl => entry.kind === 'stamp-decl',
   );
-  const stamps = prepareStamps(declarations, context, palette, report);
+  const stamps = prepareStamps(declarations, palette, report);
   if (stamps === null) return null;
   const bg = selected.role;
   return { palette, background: bg.kind === 'ramp' ? bg.base : bg.color, stamps };

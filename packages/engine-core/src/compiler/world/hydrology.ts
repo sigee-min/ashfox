@@ -353,8 +353,8 @@ export const compileHydrology = (
   cellSize: number,
   seaLevel: number,
   spec: WorldHydrologySpec,
-  edge: WorldTerrainEdge = 'ocean',
-  lockedPads: Uint8Array = new Uint8Array(gridSize * gridSize),
+  edge: WorldTerrainEdge,
+  lockedPads: Uint8Array,
 ): HydrologyResult => {
   const count = gridSize * gridSize;
   const preCarveHeights = new Float32Array(heights);

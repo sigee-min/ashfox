@@ -1,7 +1,6 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
 import type { AcousticSpace, CardinalFacing } from '../../../project/structure/contract';
-import type { PlayableLight } from '../contract';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorAudioCueKind,
@@ -148,25 +147,8 @@ const emitPropAndStoryHooks = (room: InteriorRoomInput, hooks: PlayableInteriorH
   }
 };
 
-const emitLightToggleHooks = (
-  ir: InteriorSubVoxelIR,
-  lights: readonly PlayableLight[],
-  hooks: PlayableInteriorHook[],
-): void => {
+const emitLightToggleHooks = (ir: InteriorSubVoxelIR, hooks: PlayableInteriorHook[]): void => {
   const seen = new Set(hooks.filter((h) => h.kind === 'toggle_light').map((h) => h.light_id));
-  for (const light of lights) {
-    if (seen.has(light.id)) continue;
-    seen.add(light.id);
-    hooks.push({
-      kind: 'toggle_light',
-      id: `toggle_${light.id}`,
-      position: light.position,
-      color: light.color,
-      default_on: true,
-      light_id: light.id,
-    });
-  }
-  if (lights.length > 0) return;
   const u = SUBVOXEL_UNITS_PER_BLOCK;
   for (const box of ir.boxes) {
     if (box.layer !== 'emissive' || seen.has(box.id)) continue;
@@ -254,7 +236,6 @@ const emitAudioHooks = (
 export const emitPlayableInteriorMeta = (
   room: InteriorRoomInput,
   ir: InteriorSubVoxelIR,
-  lights: readonly PlayableLight[] = [],
   resolvedHooks?: readonly PlayableInteriorHook[],
 ): PlayableInteriorMeta => {
   const hooks: PlayableInteriorHook[] = [];
@@ -262,7 +243,7 @@ export const emitPlayableInteriorMeta = (
   emitPartitionHooks(room, hooks);
   if (resolvedHooks) hooks.push(...resolvedHooks);
   else emitPropAndStoryHooks(room, hooks);
-  emitLightToggleHooks(ir, lights, hooks);
+  emitLightToggleHooks(ir, hooks);
   emitAudioHooks(room, hooks, !resolvedHooks);
   const qualified = hooks.map((h) =>
     h.kind === 'toggle_light' ? { ...h, light_id: `${room.room_id}:${h.light_id}` } : h,

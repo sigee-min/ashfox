@@ -260,7 +260,7 @@ const emitSingleOpening = (
       resolve: ctx.resolve,
     };
     if (spec.kind === 'bay_window') emitBayWindow(mCtx, u0, y0, y1, spec);
-    else emitArcadeOpening(mCtx, u0, y0, y1, spec, undefined);
+    else emitArcadeOpening(mCtx, u0, y0, y1, spec);
     emitShuttersAndFrame(ctx, frame, u0, y0, y1, spec);
     return;
   }
