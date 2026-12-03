@@ -97,7 +97,7 @@ const checkModelCue = (
 };
 
 /** Validates cross-domain `sound`/`vfx` cue IDs and per-model `at <anchor>` references. */
-export const validateWorkspaceCueLinks = (
+const validateWorkspaceCueLinks = (
   input: WorkspaceCueLinkInput,
 ): readonly WorkspaceDiagnostic[] => {
   const soundSet = new Set(input.sounds);
@@ -110,4 +110,24 @@ export const validateWorkspaceCueLinks = (
     }
   }
   return sortWorkspaceDiagnostics(diagnostics);
+};
+
+/**
+ * The one cue-link authority for directory workspaces, shared by the engine compiler and
+ * the node build/check planner. Multi-asset scope counts declared manifest entries;
+ * elaborated model variants are not entries.
+ */
+export const validateDirectoryCueLinks = (
+  config: {
+    readonly strictCues?: boolean;
+    readonly packages: readonly { readonly manifest: { readonly entries: readonly unknown[] } }[];
+  },
+  links: Omit<WorkspaceCueLinkInput, 'isMultiAssetWorkspace' | 'strict'>,
+): readonly WorkspaceDiagnostic[] => {
+  const declared = config.packages.reduce((n, p) => n + p.manifest.entries.length, 0);
+  return validateWorkspaceCueLinks({
+    isMultiAssetWorkspace: declared > 1 || Boolean(config.strictCues),
+    strict: config.strictCues,
+    ...links,
+  });
 };

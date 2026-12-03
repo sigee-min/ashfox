@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { verifyWorkspaceCueLinks } from '@ashfox/asset-build';
-import { readDirectoryWorkspace } from '@ashfox/engine-core';
+import { compileDirectoryWorkspace, readDirectoryWorkspace } from '@ashfox/engine-core';
 
 const cli = path.join(__dirname, '../../dist/ashfox.cjs');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-cuelinker-'));
@@ -236,7 +236,6 @@ try {
   const ws = readDirectoryWorkspace(fs.readFileSync(okCfg, 'utf8'));
   const direct = verifyWorkspaceCueLinks(
     ws,
-    3,
     ['slash_swing'],
     ['spark_burst'],
     [
@@ -256,7 +255,6 @@ try {
     () =>
       verifyWorkspaceCueLinks(
         { ...ws, name: 'standalone', strictCues: true },
-        1,
         [],
         [],
         [
@@ -270,6 +268,37 @@ try {
       ),
     /missing sound "slash_swng"/i,
   );
+
+  // 8. R4-22..26 slice: node check and the engine compiler share one cue-link authority, so a
+  // single declared model whose variants elaborate into several plan entries stays single-asset.
+  const solo = path.join(temp, 'solo');
+  const soloCfg = writeWorkspace(solo, { cueLine: 'cue 0.1s sound "slash_swng" at weapon_tip;' });
+  fs.rmSync(path.join(solo, 'assets/sounds'), { recursive: true });
+  fs.rmSync(path.join(solo, 'assets/vfx'), { recursive: true });
+  const heroPath = path.join(solo, 'assets/models/hero.ashfox');
+  const heroSource = fs.readFileSync(heroPath, 'utf8');
+  fs.writeFileSync(
+    heroPath,
+    heroSource
+      .replace('size = (4u, 8u, 4u)', 'size = (4u, blade_h, 4u)')
+      .replace(
+        /\}\s*$/,
+        '  variant short { blade_h = 6u; }\n  variant long { blade_h = 8u; }\n}\n',
+      ),
+  );
+  const soloJson = JSON.parse(fs.readFileSync(soloCfg, 'utf8'));
+  soloJson.packages[0].manifest.entries = [{ name: 'hero', path: 'models/hero.ashfox' }];
+  soloJson.exports = [];
+  fs.writeFileSync(soloCfg, JSON.stringify(soloJson));
+  const soloCheck = runCli(['check', soloCfg, '--json', '--no-cache']);
+  assert.equal(soloCheck.status, 0, soloCheck.stdout + soloCheck.stderr);
+  const cueCodes = (codesOf: string[]) => codesOf.filter((c) => c.startsWith('workspace.cue.'));
+  assert.deepEqual(cueCodes(codes(soloCheck.stdout)), []);
+  const engine = compileDirectoryWorkspace(JSON.stringify(soloJson), [
+    { path: 'assets/models/hero.ashfox', source: fs.readFileSync(heroPath, 'utf8') },
+  ]);
+  assert.equal(engine.ok, true, JSON.stringify(engine));
+  assert.deepEqual(cueCodes(engine.ok ? (engine.warnings ?? []).map((w) => w.code) : []), []);
 
   // 7. A standalone VFX source reports the same Bedrock export warning on check and build.
   const loneDir = path.join(temp, 'lone');

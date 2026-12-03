@@ -115,19 +115,22 @@ const sanitizeExportId = (id: string): string => {
 const toStandaloneExport = (
   entryId: string,
   spec: DeclaredOutputSpec,
-  index: number,
-  multi: boolean,
-  usedNames: Set<string>,
+  outputs: readonly DeclaredOutputSpec[],
+  used: Set<string>,
 ): DirectoryExport => {
-  const baseName = multi
-    ? sanitizeExportId(`${entryId}_${spec.format}`)
-    : sanitizeExportId(entryId);
-  let name = baseName;
-  if (usedNames.has(name)) name = sanitizeExportId(`${baseName}_${index}`);
-  usedNames.add(name);
-  const directory = multi
-    ? `dist/${entryId}/exports/${index === 0 ? spec.format : `${spec.format}_${index}`}`
-    : `dist/${entryId}/exports`;
+  // Declarations admit each format once, so the format is the stable output identity.
+  const multi = outputs.length > 1;
+  const name = sanitizeExportId(multi ? `${entryId}_${spec.format}` : entryId);
+  const directory = multi ? `dist/${entryId}/exports/${spec.format}` : `dist/${entryId}/exports`;
+  if (used.has(name))
+    throw new BuildFailure(
+      'output.collision',
+      `Outputs of ${entryId} resolve to the same export name ${name}`,
+      2,
+      undefined,
+      'Shorten the asset id so each output format keeps a distinct export name.',
+    );
+  used.add(name);
   const selector = { packageName: 'standalone', entryName: entryId };
   if (spec.format === 'java_block' || spec.format === 'geckolib5' || spec.format === 'bedrock') {
     return {
@@ -160,11 +163,8 @@ const buildStandaloneConfig = (
   if (entry.kind === 'module')
     throw new BuildFailure('source.entry', 'A module is not a build entry', 2);
   const { outputs } = validateAssetDeclarations(entry.kind, entry.outputs, [], entryPath);
-  const multi = outputs.length > 1;
-  const usedNames = new Set<string>();
-  const exports = outputs.map((spec, idx) =>
-    toStandaloneExport(entry.id, spec, idx, multi, usedNames),
-  );
+  const used = new Set<string>();
+  const exports = outputs.map((spec) => toStandaloneExport(entry.id, spec, outputs, used));
   return json({
     format: 'ashfox-workspace',
     version: 2,
@@ -217,5 +217,6 @@ export const readStandalone = (
     config: readDirectoryWorkspace(configuration),
     files: state.files,
     hash: digest(json({ configuration, files: state.files })),
+    outputSource: entryPath,
   };
 };

@@ -2,32 +2,39 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { BuildFailure, type CompiledBundle, type Snapshot } from '../bundle/contract';
 import { digest, json } from '../shared/digest';
+import { acquireWriterLock } from './outputLock';
 import { contained, noLinks, listFiles } from './paths';
 import { assertSnapshot } from './snapshot';
 import { verifyBundle } from './verify';
 
-const marker = json({ format: 'ashfox-output', version: 1 });
-const lockOutput = (directory: string): (() => void) => {
-  noLinks(directory);
-  fs.mkdirSync(directory, { recursive: true });
-  const lock = path.join(directory, '.writer');
+const outputMarker = (source?: string): string =>
+  json({ format: 'ashfox-output', version: 1, ...(source !== undefined ? { source } : {}) });
+const LEGACY_MARKER = outputMarker();
+/** Claims an output directory for one source identity; another owner's directory is refused. */
+const claimOutput = (directory: string, source: string | undefined): void => {
+  const marker = outputMarker(source);
+  const owner = path.join(directory, 'owner.json');
+  const entries = fs.readdirSync(directory).filter((name) => name !== '.writer');
+  if (entries.length === 0) return fs.writeFileSync(owner, marker, { flag: 'wx' });
+  noLinks(owner);
+  const existing = fs.existsSync(owner) ? fs.readFileSync(owner, 'utf8') : undefined;
+  if (existing === marker) return;
+  // Outputs written before ownership carried a source identity are adopted once.
+  if (existing === LEGACY_MARKER && source !== undefined) return fs.writeFileSync(owner, marker);
+  if (existing === undefined || existing === LEGACY_MARKER)
+    throw new BuildFailure('output.unowned', directory, 3);
+  throw new BuildFailure(
+    'output.collision',
+    `${directory} belongs to another source than ${source ?? 'this workspace'}`,
+    3,
+    undefined,
+    'Give each source a distinct asset id or output directory.',
+  );
+};
+const lockOutput = (directory: string, source: string | undefined): (() => void) => {
+  const lock = acquireWriterLock(directory);
   try {
-    fs.mkdirSync(lock);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST')
-      throw new BuildFailure('output.locked', `Writer lock exists: ${lock}`, 4);
-    throw error;
-  }
-  try {
-    fs.writeFileSync(path.join(lock, 'owner.json'), json({ pid: process.pid }));
-    const owner = path.join(directory, 'owner.json');
-    const entries = fs.readdirSync(directory).filter((name) => name !== '.writer');
-    if (entries.length === 0) fs.writeFileSync(owner, marker, { flag: 'wx' });
-    else {
-      noLinks(owner);
-      if (!fs.existsSync(owner) || fs.readFileSync(owner, 'utf8') !== marker)
-        throw new BuildFailure('output.unowned', directory, 3);
-    }
+    claimOutput(directory, source);
     return () => fs.rmSync(lock, { recursive: true });
   } catch (error) {
     fs.rmSync(lock, { recursive: true });
@@ -46,7 +53,7 @@ export const withOutputLocks = async <T>(
       ...(snapshot.config.packs ?? []).map((p) => p.directory),
     ].sort();
     for (const directory of directories)
-      releases.push(lockOutput(contained(snapshot.root, directory)));
+      releases.push(lockOutput(contained(snapshot.root, directory), snapshot.outputSource));
     return await action();
   } finally {
     for (const release of releases.reverse()) release();
@@ -114,30 +121,28 @@ const writeCurrentPointer = (output: string, bundleHash: string): void => {
   }
 };
 
-const writeBindings = (output: string, bundle: CompiledBundle): readonly string[] => {
-  if (!bundle.bindings || bundle.bindings.length === 0) return [];
-  const written: string[] = [];
-  for (const file of bundle.bindings) {
-    const target = contained(path.join(output, 'bindings'), file.fileName);
-    noLinks(target);
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, file.content, 'utf8');
-    written.push(target);
+/**
+ * Replaces `<output>/<name>` with exactly `files` (removing it when empty) via a staged
+ * directory swap, so a stale target from an earlier build never survives a publish.
+ */
+const replaceGeneratedDirectory = (
+  output: string,
+  name: 'bindings' | 'sdk',
+  files: readonly { readonly fileName: string; readonly content: string }[] | undefined,
+): readonly string[] => {
+  const target = path.join(output, name);
+  noLinks(target);
+  const staged = fs.mkdtempSync(path.join(output, `.pending-${name}-`));
+  const retired = `${staged}.retired`;
+  try {
+    for (const file of files ?? []) write(staged, file.fileName, file.content);
+    if (fs.existsSync(target)) fs.renameSync(target, retired);
+    if ((files ?? []).length > 0) fs.renameSync(staged, target);
+  } finally {
+    for (const leftover of [staged, retired])
+      if (fs.existsSync(leftover)) fs.rmSync(leftover, { recursive: true });
   }
-  return written;
-};
-
-const writeSdk = (output: string, bundle: CompiledBundle): readonly string[] => {
-  if (!bundle.sdk || bundle.sdk.length === 0) return [];
-  const written: string[] = [];
-  for (const file of bundle.sdk) {
-    const target = contained(path.join(output, 'sdk'), file.fileName);
-    noLinks(target);
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, file.content, 'utf8');
-    written.push(target);
-  }
-  return written;
+  return (files ?? []).map((file) => contained(target, file.fileName));
 };
 
 /** Mirrors are immutable; only the build directory owns the publication pointer. */
@@ -157,9 +162,9 @@ export const publishBundle = (snapshot: Snapshot, bundle: CompiledBundle) => {
       publishMirrorAsset(snapshot.root, destination, bundle.bundleHash, asset),
     );
     assertSnapshot(snapshot);
+    const bindings = replaceGeneratedDirectory(output, 'bindings', bundle.bindings);
+    const sdk = replaceGeneratedDirectory(output, 'sdk', bundle.sdk);
     writeCurrentPointer(output, bundle.bundleHash);
-    const bindings = writeBindings(output, bundle);
-    const sdk = writeSdk(output, bundle);
     return {
       requestKey: bundle.receipt.requestKey,
       bundleHash: bundle.bundleHash,

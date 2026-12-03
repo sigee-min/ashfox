@@ -1,5 +1,5 @@
 import {
-  validateWorkspaceCueLinks,
+  validateDirectoryCueLinks,
   type DirectoryWorkspace,
   type WorkspaceCueModelTarget,
 } from '@ashfox/engine-core';
@@ -217,18 +217,11 @@ export const verifyAssetMetadata = (kind: unknown, value: unknown): AssetMetadat
 /** Validates cross-domain cue references across workspace sound, vfx, and model entries. */
 export const verifyWorkspaceCueLinks = (
   config: DirectoryWorkspace,
-  entriesCount: number,
   sounds: readonly string[],
   vfx: readonly string[],
   models: readonly WorkspaceCueModelTarget[],
 ): readonly FailureDiagnostic[] => {
-  const diagnostics = validateWorkspaceCueLinks({
-    isMultiAssetWorkspace: entriesCount > 1 || Boolean(config.strictCues),
-    strict: config.strictCues,
-    sounds,
-    vfx,
-    models,
-  });
+  const diagnostics = validateDirectoryCueLinks(config, { sounds, vfx, models });
   const mapped: FailureDiagnostic[] = diagnostics.map((d) => ({
     severity: d.severity,
     code: d.code,

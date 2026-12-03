@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   compileDirectoryWorkspace,
-  validateWorkspaceCueLinks,
+  validateDirectoryCueLinks,
   type DirectoryFile,
 } from '../../src';
 
@@ -152,10 +152,27 @@ const singleModel = makeWorkspace(undefined, 'cue 0.1s sound "external_sfx" at w
 assert.equal(singleModel.ok, true);
 if (singleModel.ok) assert.equal(singleModel.warnings, undefined);
 
-// 6. Direct unit test of validateWorkspaceCueLinks anchor + sound + vfx checks.
-const directDiags = validateWorkspaceCueLinks({
-  isMultiAssetWorkspace: true,
-  strict: false,
+// 6. Direct unit test of validateDirectoryCueLinks anchor + sound + vfx checks.
+const twoEntries = {
+  strictCues: false,
+  packages: [
+    {
+      name: 'app',
+      root: 'assets',
+      manifest: {
+        format: 'ashfox-package' as const,
+        version: 1 as const,
+        entries: [
+          { name: 'hero', path: 'models/hero.ashfox' },
+          { name: 'sword_hit', path: 'sounds/sword_hit.ashfox' },
+        ],
+        modules: [],
+        dependencies: [],
+      },
+    },
+  ],
+};
+const directDiags = validateDirectoryCueLinks(twoEntries, {
   sounds: ['sword_hit'],
   vfx: ['hit_flash'],
   models: [

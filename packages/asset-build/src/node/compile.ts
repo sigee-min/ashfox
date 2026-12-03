@@ -13,6 +13,7 @@ import {
 } from './bundleCache';
 import {
   createDiskCache,
+  pruneDiskCache,
   readCacheJson,
   writeCacheJson,
   type DiskCacheContext,
@@ -51,7 +52,7 @@ const collectPlanWarnings = (
   const vfx = plan.entries.filter((e) => e.kind === 'vfx').map((e) => e.entry.entryName);
   const models = entries.flatMap((e) => (e.cueSummary ? [e.cueSummary] : []));
   return [
-    ...verifyWorkspaceCueLinks(plan.config, plan.entries.length, sounds, vfx, models),
+    ...verifyWorkspaceCueLinks(plan.config, sounds, vfx, models),
     ...entries.flatMap((e) => e.warnings ?? []),
   ];
 };
@@ -145,6 +146,7 @@ export const checkNodeSnapshot = async (
     )
     .map((e) => results.get(entrySelectorKey(e.entry))!);
   const warnings = collectPlanWarnings(plan, ordered);
+  pruneDiskCache(cache);
   return {
     sourceHash: plan.sourceHash,
     products: ordered,
@@ -258,6 +260,7 @@ export const compileNodeBundle = async (
     signal,
   );
   const finalized = attachNodeBundleExtras(snapshot, bundle, options);
+  pruneDiskCache(cache);
   const allWarnings = [...warnings, ...collectExportWarnings(plan.entries, resolved)];
   return allWarnings.length > 0 ? { ...finalized, warnings: allWarnings } : finalized;
 };
