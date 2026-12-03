@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -19,6 +19,22 @@ const SUITES = [
   'demo/games/sellswords/tables.test.mjs',
 ];
 
-for (const suite of SUITES) {
-  execFileSync(process.execPath, [path.join(repoRoot, suite)], { cwd: repoRoot, stdio: 'inherit' });
+// Suites are independent processes, so they run concurrently; output is printed per suite.
+const runSuite = (suite) =>
+  new Promise((resolve) => {
+    execFile(
+      process.execPath,
+      [path.join(repoRoot, suite)],
+      { cwd: repoRoot, maxBuffer: 64 * 1024 * 1024 },
+      (error, stdout, stderr) => resolve({ suite, error, output: stdout + stderr }),
+    );
+  });
+
+const results = await Promise.all(SUITES.map(runSuite));
+for (const { suite, error, output } of results) {
+  process.stdout.write(output);
+  if (error) {
+    console.error(`demo suite failed: ${suite}`);
+    process.exitCode = 1;
+  }
 }

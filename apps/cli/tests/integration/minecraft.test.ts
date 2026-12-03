@@ -27,6 +27,37 @@ const copyShowcase = (destination: string) =>
       !file.split(path.sep).some((part) => part === 'dist' || part === '.ashfox-cache'),
   });
 const read = (file: string) => JSON.parse(String(fs.readFileSync(file, 'utf8')));
+interface ManifestItem {
+  readonly name: string;
+  readonly path: string;
+}
+interface WorkspacePackage {
+  readonly name: string;
+  readonly root: string;
+  readonly manifest: {
+    entries: ManifestItem[];
+    modules: ManifestItem[];
+    dependencies: { readonly name: string }[];
+  };
+}
+// Compile only the entries this test exercises instead of the whole showcase.
+const KEEP: Readonly<Record<string, readonly string[]>> = {
+  models: ['rune_bricks', 'griffin_boss', 'bedrock_actor'],
+  sprites: ['iron_sword'],
+  griffin_plumage: [],
+};
+const trimWorkspace = (config: { packages: WorkspacePackage[]; include: string[] }) => {
+  config.packages = config.packages.filter((pkg) => Object.hasOwn(KEEP, pkg.name));
+  config.include = [];
+  for (const pkg of config.packages) {
+    const manifest = pkg.manifest;
+    manifest.entries = manifest.entries.filter((entry) => KEEP[pkg.name]!.includes(entry.name));
+    manifest.dependencies = manifest.dependencies.filter((dep) => Object.hasOwn(KEEP, dep.name));
+    for (const item of [...manifest.entries, ...manifest.modules]) {
+      config.include.push(`${pkg.root}/${item.path}`);
+    }
+  }
+};
 const write = (file: string, value: unknown) =>
   fs.writeFileSync(file, JSON.stringify(value, null, 2));
 try {
@@ -34,6 +65,7 @@ try {
   copyShowcase(block);
   const config = path.join(block, '.ashfoxworkspace');
   const blockCfg = read(config);
+  trimWorkspace(blockCfg);
   blockCfg.exports = [
     {
       name: 'marker',
@@ -182,6 +214,7 @@ model bedrock_actor {
       name: 'bedrock_actor',
       path: 'bedrock_actor.ashfox',
     });
+  trimWorkspace(workspace);
   workspace.exports = ['geckolib5', 'bedrock'].map((format) => ({
     name: format,
     format,
