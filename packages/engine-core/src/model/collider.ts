@@ -24,12 +24,12 @@ import {
 import type { AssetAuthoringTelemetry } from './telemetry';
 import { canonicalRotatePoint } from './transform';
 
-export interface ModelAabb {
+interface ModelAabb {
   readonly min: Vec3;
   readonly max: Vec3;
 }
 
-export interface ModelCapsuleCollider {
+interface ModelCapsuleCollider {
   readonly shape: 'capsule';
   readonly axis: 'y';
   readonly center: Vec3;
@@ -37,7 +37,7 @@ export interface ModelCapsuleCollider {
   readonly height: number;
 }
 
-export interface ModelBoxCollider {
+interface ModelBoxCollider {
   readonly shape: 'box';
   readonly center: Vec3;
   readonly size: Vec3;

@@ -36,7 +36,7 @@ export const normalize3 = (v: Vec3, eps = 1e-6, fallback: Vec3 = [1, 0, 0]): Vec
 };
 
 /** Default component tolerance for identity transform vector checks. */
-export const IDENTITY_EPSILON = 0.000001;
+const IDENTITY_EPSILON = 0.000001;
 
 /** Return true when a 3D translation vector is at the origin within `eps`. */
 export const isIdentityPosition = (value: Vec3, eps = IDENTITY_EPSILON): boolean =>
@@ -49,7 +49,7 @@ export const isIdentityRotation = isIdentityPosition;
 export const isIdentityScale = (value: Vec3, eps = IDENTITY_EPSILON): boolean =>
   Math.abs(value[0] - 1) <= eps && Math.abs(value[1] - 1) <= eps && Math.abs(value[2] - 1) <= eps;
 
-export interface CleanZeroOptions {
+interface CleanZeroOptions {
   readonly epsilon?: number;
   readonly decimals?: number;
   readonly scale?: number;

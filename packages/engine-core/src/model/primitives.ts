@@ -2,7 +2,7 @@ import { cross3, normalize3, sub3 } from '../math/vec3';
 import type { UvRect, Vec2, Vec3 } from './identity';
 import type { CubeFaceDirection, CylinderNode, TaperNode, WedgeNode } from './scene';
 
-export interface PrimitivePolygon {
+interface PrimitivePolygon {
   readonly direction: CubeFaceDirection;
   readonly vertices: readonly Vec3[];
   readonly normal: Vec3;
@@ -72,7 +72,7 @@ const taperCorners = (node: TaperNode): readonly Vec3[] => {
 };
 
 /** Outward polygons for a TaperNode with UVs aligned to its box faces. */
-export const buildTaperPolygons = (node: TaperNode): readonly PrimitivePolygon[] => {
+const buildTaperPolygons = (node: TaperNode): readonly PrimitivePolygon[] => {
   const c = taperCorners(node);
   const defs: readonly {
     dir: CubeFaceDirection;
@@ -156,7 +156,7 @@ const makePoly = (
 });
 
 /** Outward polygons (3 quads + 2 triangles = 8 triangles, 6 unique vertices) for a WedgeNode. */
-export const buildWedgePolygons = (node: WedgeNode): readonly PrimitivePolygon[] => {
+const buildWedgePolygons = (node: WedgeNode): readonly PrimitivePolygon[] => {
   const c = wedgeCornerSet(node);
   const down = makePoly('down', [c[0]!, c[1]!, c[2]!, c[3]!], [0, -1, 0], QUAD_WEIGHTS);
   const triW: readonly Vec2[] = [
@@ -277,7 +277,7 @@ const pushCylinderSide = (
 };
 
 /** Outward cap + barrel polygons for a CylinderNode. */
-export const buildCylinderPolygons = (node: CylinderNode): readonly PrimitivePolygon[] => {
+const buildCylinderPolygons = (node: CylinderNode): readonly PrimitivePolygon[] => {
   const polys: PrimitivePolygon[] = [];
   const bottomPts: Vec3[] = [];
   const topPts: Vec3[] = [];
@@ -322,7 +322,7 @@ export const primitiveLocalVertices = (
 };
 
 /** Rotate a normalized UV weight `(s, t)` inside `[0..1]` by cube face rotation steps. */
-export const rotateUvWeight = (weight: Vec2, rotation: 0 | 90 | 180 | 270): Vec2 => {
+const rotateUvWeight = (weight: Vec2, rotation: 0 | 90 | 180 | 270): Vec2 => {
   const steps = (rotation / 90) % 4;
   let u = weight[0];
   let v = weight[1];

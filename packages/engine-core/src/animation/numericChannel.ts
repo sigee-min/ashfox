@@ -1,12 +1,19 @@
 import type { AnimationScalar, AnimationVec3, TransformChannel } from '../model';
 import type { CurveSpec, Quat } from './contract';
-import { IDENTITY_QUAT, mulQuat, normalizeQuat, quatFromEulerXyzDeg, sampleQuatKeys } from './quat';
+import {
+  IDENTITY_QUAT,
+  mulQuat,
+  normalizeQuat,
+  quatFromEulerXyzDeg,
+  sampleQuatKeys,
+  type QuatKey,
+} from './quat';
 
 const EPSILON = 0.000001;
 
 export type NumericAnimationVec3 = readonly [number, number, number];
 
-export interface NumericTransformCompositionOptions {
+interface NumericTransformCompositionOptions {
   restValue: NumericAnimationVec3;
   translationScale?: number;
 }
@@ -231,11 +238,9 @@ const toQuatCurve = (interp: TransformChannel['keys'][number]['interpolation']):
   return { kind: 'linear' };
 };
 
-const buildRotationQuatKeys = (
-  channel: TransformChannel,
-): readonly import('./quat').QuatKey[] | null => {
+const buildRotationQuatKeys = (channel: TransformChannel): readonly QuatKey[] | null => {
   const sorted = [...channel.keys].sort((a, b) => a.timeSeconds - b.timeSeconds);
-  const out: import('./quat').QuatKey[] = [];
+  const out: QuatKey[] = [];
   for (const key of sorted) {
     let q: Quat | null = key.quaternion ? normalizeQuat(key.quaternion) : null;
     if (!q) {

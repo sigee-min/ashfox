@@ -9,7 +9,7 @@ export const TEXTURE_MAX_RESOLUTION = 4_096;
 export const PRESERVE_RASTER_MAX_DETAILS = 131_072;
 export const PRESERVE_RASTER_MAX_TOTAL_DETAILS = 524_288;
 
-export const isTextureDimension = (value: unknown): value is number =>
+const isTextureDimension = (value: unknown): value is number =>
   Number.isSafeInteger(value) &&
   (value as number) >= 1 &&
   (value as number) <= TEXTURE_MAX_RESOLUTION;

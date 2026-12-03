@@ -7,7 +7,7 @@ export interface GeometryMeasurementRequest {
   readonly tolerance: number;
 }
 
-export interface GeometryMeasurement {
+interface GeometryMeasurement {
   readonly schemaVersion: 1;
   readonly nodeId: string;
   readonly scope: 'node' | 'subtree';

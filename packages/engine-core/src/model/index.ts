@@ -1,6 +1,5 @@
 export {
   isSurfacePixelDensity,
-  SURFACE_PIXEL_DENSITIES,
   type AssetId,
   type EntityId,
   type JsonValue,
@@ -28,11 +27,9 @@ export {
   type CubeFaceDirection,
   type CubeFaces,
   type CubeNode,
-  type OrientedCubeNode,
   type CylinderNode,
   type LocatorNode,
   type PlaneFaceDirection,
-  type PlaneFaces,
   type PlaneNode,
   type SceneNode,
   type TaperNode,
@@ -40,20 +37,12 @@ export {
   type WedgeNode,
 } from './scene';
 export { buildPrimitivePolygons, evalPolygonFaceUvs, primitiveLocalVertices } from './primitives';
-export {
-  compileExpressionChannels,
-  expressionSlotName,
-  expressionSlotPlacement,
-  expressionVariantName,
-  isExpressionVariantNode,
-  type ExpressionPlacement,
-} from './expression';
+export { expressionSlotPlacement, isExpressionVariantNode } from './expression';
 export {
   type BlobRef,
   type TextureAsset,
   type TextureCanvasDetail,
   type TextureAlphaMask,
-  type TexturePbrMaterial,
 } from './texture';
 export {
   type AnimationClip,
@@ -70,24 +59,6 @@ export {
 } from './motion';
 export type { ProjectDocument } from './document';
 export type { AssetQualityProfile, CompiledModel } from './compiled';
-export type {
-  AssetAuthoringTelemetry,
-  ChartAuthoringTelemetry,
-  TextureAuthoringTelemetry,
-} from './telemetry';
 export { canonicalMinecraftRotation } from './transform';
-export {
-  computeModelColliders,
-  type ModelAabb,
-  type ModelBoxCollider,
-  type ModelCapsuleCollider,
-  type ModelCollider,
-  type ModelColliderSet,
-} from './collider';
-export {
-  type CompiledHitZone,
-  type DamageStateKind,
-  type HitZoneShape,
-  type ModelDamageStateMeta,
-  type ModelHitZone,
-} from './hitzone';
+export { computeModelColliders, type ModelCollider, type ModelColliderSet } from './collider';
+export { type ModelDamageStateMeta, type ModelHitZone } from './hitzone';

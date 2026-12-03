@@ -14,7 +14,7 @@ export const SPRING_SUBSTEP_HZ = 120;
 const STEP_DT = 1 / SPRING_SUBSTEP_HZ;
 const DEG_TO_RAD = Math.PI / 180;
 
-export interface SecondaryParentSample {
+interface SecondaryParentSample {
   readonly time: number;
   readonly worldPos: Vec3;
   readonly worldQuat: Quat;
@@ -27,7 +27,7 @@ export interface SecondaryJointInput {
   readonly targetLocalQuats: readonly Quat[];
 }
 
-export interface SecondarySolveInput {
+interface SecondarySolveInput {
   readonly spec: SecondarySpec;
   readonly joints: readonly SecondaryJointInput[];
   readonly parentSamples: readonly SecondaryParentSample[];
