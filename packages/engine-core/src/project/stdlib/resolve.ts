@@ -90,11 +90,14 @@ const normalizeStdSpecifier = (specifierOrId: string): string => {
   return withPrefix;
 };
 
+const isSymbol = (tok: ProgramToken | undefined, value: string): boolean =>
+  tok?.kind === 'symbol' && tok.value === value;
+
 const matchBrace = (tokens: readonly ProgramToken[], openIdx: number): number => {
   let depth = 0;
   for (let i = openIdx; i < tokens.length; i += 1) {
-    if (tokens[i]!.value === '{') depth += 1;
-    else if (tokens[i]!.value === '}' && --depth === 0) return i;
+    if (isSymbol(tokens[i], '{')) depth += 1;
+    else if (isSymbol(tokens[i], '}') && --depth === 0) return i;
   }
   return tokens.length - 1;
 };
@@ -108,8 +111,8 @@ const formatExprSlice = (tokens: readonly ProgramToken[]): string =>
 
 const readStmtEnd = (tokens: readonly ProgramToken[], start: number, limit: number): number => {
   for (let i = start; i < limit; i += 1) {
-    if (tokens[i]!.value === ';') return i;
-    if (tokens[i]!.value === '{') return Math.min(limit - 1, matchBrace(tokens, i));
+    if (isSymbol(tokens[i], ';')) return i;
+    if (isSymbol(tokens[i], '{')) return Math.min(limit - 1, matchBrace(tokens, i));
   }
   return Math.max(start, limit - 1);
 };
@@ -119,7 +122,7 @@ const parseModuleHeader = (tokens: readonly ProgramToken[]) => {
   const kindTok = tokens[start];
   const idTok = tokens[start + 1];
   const braceTok = tokens[start + 2];
-  if (kindTok?.kind === 'identifier' && idTok?.kind === 'identifier' && braceTok?.value === '{') {
+  if (kindTok?.kind === 'identifier' && idTok?.kind === 'identifier' && isSymbol(braceTok, '{')) {
     return { unitId: idTok.value, bodyStart: start + 3, bodyEnd: matchBrace(tokens, start + 2) };
   }
   return { unitId: '', bodyStart: start, bodyEnd: tokens.length };
@@ -222,7 +225,7 @@ const collectComponentParams = (
       i = stop + 1;
       continue;
     }
-    i = tokens[i]!.value === '{' ? matchBrace(tokens, i) + 1 : i + 1;
+    i = isSymbol(tokens[i], '{') ? matchBrace(tokens, i) + 1 : i + 1;
   }
 };
 
@@ -278,7 +281,7 @@ const parseExportDecl = (
     rel === 'for' || rel === 'implements' || rel === ':' ? tokens[nextIdx + 1]?.value : undefined;
   const stmtEnd = readStmtEnd(tokens, idx, end);
   if (kind && name) exports.push(Object.freeze({ kind, name, ...(target ? { target } : {}) }));
-  const openOffset = tokens.slice(nextIdx, stmtEnd + 1).findIndex((t) => t.value === '{');
+  const openOffset = tokens.slice(nextIdx, stmtEnd + 1).findIndex((t) => isSymbol(t, '{'));
   if (openOffset >= 0) {
     const absOpen = nextIdx + openOffset;
     if (kind === 'design') collectDesignParams(tokens, absOpen, stmtEnd, params);
@@ -322,13 +325,13 @@ export const describeVirtualModule = (
     if (tok.value === 'import' && tokens[idx + 1]?.kind === 'string') {
       imports.push(tokens[idx + 1]!.value);
       idx = readStmtEnd(tokens, idx, header.bodyEnd) + 1;
-    } else if (tok.value === 'params' && tokens[idx + 1]?.value === '{') {
+    } else if (tok.value === 'params' && isSymbol(tokens[idx + 1], '{')) {
       const close = matchBrace(tokens, idx + 1);
       collectParamsBlock(tokens, idx + 1, close, params);
       idx = close + 1;
     } else if (tok.value === 'export') {
       idx = parseExportDecl(tokens, idx, header.bodyEnd, exports, params);
-    } else if (tok.value === '{') {
+    } else if (isSymbol(tok, '{')) {
       idx = matchBrace(tokens, idx) + 1;
     } else {
       idx += 1;
@@ -386,7 +389,7 @@ export const extractSourceImports = (source: string): readonly string[] => {
     if (tok.value === 'import' && tokens[idx + 1]?.kind === 'string') {
       imports.push(tokens[idx + 1]!.value);
       idx = readStmtEnd(tokens, idx, header.bodyEnd) + 1;
-    } else if (tok.value === '{') {
+    } else if (isSymbol(tok, '{')) {
       idx = matchBrace(tokens, idx) + 1;
     } else {
       idx += 1;
