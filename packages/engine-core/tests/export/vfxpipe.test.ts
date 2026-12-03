@@ -7,6 +7,7 @@ import {
   encodeCanonicalPng,
   rasterizeCanonicalTexture,
 } from '../../src';
+import { assertGlbWindingMatchesNormals } from '../support/winding';
 
 // 1. Verify 8-bit soft-alpha raster + PNG roundtrip
 const softRaster = rasterizeCanonicalTexture(8, 8, {
@@ -116,6 +117,7 @@ if (compiled.ok) {
     const audit = auditVfx(product.vfx);
     assert.equal(audit.passed, true, JSON.stringify(audit.hardGateFailures));
     assert.ok(product.glb.byteLength > 200 && product.glb.byteLength <= 150 * 1024);
+    assert.ok(assertGlbWindingMatchesNormals(product.glb, 'vfx product') > 0);
     assert.equal(product.spec.kind, 'vfx');
     assert.equal(product.bedrock.particles.length, 1);
     assert.equal(product.bedrock.textures.length, 1);

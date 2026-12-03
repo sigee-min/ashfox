@@ -323,6 +323,7 @@ export const buildGreedyVoxelRegionMesh = (
     terrain,
     water: emitWaterSurfaceFromArrays(
       product,
+      scratch.heights,
       scratch.waterTops,
       scratch.waterBands,
       n,

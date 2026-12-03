@@ -281,6 +281,7 @@ const runMeshAndHorizonChecks = (): void => {
 
   const waterMesh = emitWaterSurfaceFromArrays(
     grassWorld,
+    new Float32Array([-1, -1, -20, -20]),
     new Float32Array(4),
     new Int8Array([1, 1, 3, 3]),
     2,
@@ -288,9 +289,13 @@ const runMeshAndHorizonChecks = (): void => {
     0,
     1,
   )!;
-  assert.equal(waterMesh.indices.length / 6, 2, 'shallow and deep water rows must not merge');
+  const waterTopVerts: number[] = [];
+  for (let v = 0; v < waterMesh.normals.length / 3; v += 4) {
+    if (waterMesh.normals[v * 3 + 1]! > 0.5) waterTopVerts.push(v);
+  }
+  assert.equal(waterTopVerts.length, 2, 'shallow and deep water rows must not merge');
   const uniqueWaterR = new Set<number>();
-  for (let i = 0; i < waterMesh.colors.length; i += 4) uniqueWaterR.add(waterMesh.colors[i]!);
+  for (const v of waterTopVerts) uniqueWaterR.add(waterMesh.colors[v * 4]!);
   assert.ok(uniqueWaterR.size >= 2, 'water quads must retain distinct depth colors');
 };
 
