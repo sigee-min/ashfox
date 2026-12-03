@@ -14,7 +14,7 @@ export interface ProjectMaterialLibrary {
   dispose(): void;
 }
 
-export const materialEmissionIntensity = (
+const materialEmissionIntensity = (
   renderMode: TextureAsset['renderMode'],
   lightEmission = 0,
 ): number =>
@@ -28,7 +28,7 @@ const previewColor = (texture: TextureAsset): string => {
   return typeof value === 'string' ? value : '#8e98a3';
 };
 
-export const configureTextureMap = (map: THREE.Texture, texture: TextureAsset): THREE.Texture => {
+const configureTextureMap = (map: THREE.Texture, texture: TextureAsset): THREE.Texture => {
   map.magFilter = texture.sampling === 'nearest' ? THREE.NearestFilter : THREE.LinearFilter;
   map.minFilter =
     texture.raster?.backgroundAlpha === 0
@@ -98,7 +98,7 @@ const configurePbrDataMap = (map: THREE.Texture, texture: TextureAsset): THREE.T
   return map;
 };
 
-export interface TextureResource {
+interface TextureResource {
   texture: TextureAsset;
   map: THREE.Texture | null;
   mrMap: THREE.Texture | null;

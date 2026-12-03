@@ -26,7 +26,7 @@ import { drawBuildFrameOverlay } from './gifFrameOverlay';
 import { resolveBuildReviewClip } from './buildReviewClip';
 import { createCaptureProjection } from './projection';
 
-export interface BuildGifCaptureOptions {
+interface BuildGifCaptureOptions {
   readonly document: ProjectDocument;
   readonly environment: ViewportEnvironmentId;
   readonly cameraMode: CameraMode;
@@ -59,7 +59,7 @@ const showNode = (
   }
 };
 
-export const applyBuildCaptureFrame = (
+const applyBuildCaptureFrame = (
   frame: ReturnType<typeof createBuildCapturePlan>['frames'][number],
   document: ProjectDocument,
   neutral: ProjectSceneProjection,
