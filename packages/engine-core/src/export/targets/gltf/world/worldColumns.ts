@@ -18,7 +18,6 @@ export interface ChunkColumnScratch {
   waterTops: Float32Array;
   rgb: Float64Array;
   visited: Uint8Array;
-  waterBands: Int8Array;
 }
 
 export const ensureChunkColumnScratch = (
@@ -36,7 +35,6 @@ export const ensureChunkColumnScratch = (
     waterTops: new Float32Array(cellCount),
     rgb: new Float64Array(cellCount * 3),
     visited: new Uint8Array(cellCount),
-    waterBands: new Int8Array(cellCount),
   };
 };
 
@@ -100,9 +98,10 @@ const resolveColumnWaterLevel = (
 };
 
 /**
- * Colour band of a resolved column (-1 = dry). Wetness is the column rule above; the band comes
- * from the full-resolution `worldWaterBands` grid, so it agrees across chunks and with the QA
- * map. A column the quantized top leaves wet where the raw grid is dry is a shallow margin.
+ * QA colour band of a resolved column (-1 = dry). Wetness is the column rule above; the band
+ * comes from the full-resolution `worldWaterBands` grid, so the QA map agrees across chunks. A
+ * column the quantized top leaves wet where the raw grid is dry is a shallow margin. The GLB
+ * water mesh carries no band: engines shade depth.
  */
 const resolveColumnWaterBand = (
   hf: WorldProduct['heightfield'],
@@ -189,9 +188,7 @@ const writeSingleColumnScratch = (
   scratch.flags[cellIdx] = hf.cavePortalMask[idx] === 1 ? 1 : 0;
   scratch.keys[cellIdx] =
     (((tileIdx & 0xf) << 15) | ((qr & 0x1f) << 10) | ((qg & 0x1f) << 5) | (qb & 0x1f)) >>> 0;
-  const waterLevel = resolveColumnWaterLevel(hf, idx, h);
-  scratch.waterTops[cellIdx] = waterLevel;
-  scratch.waterBands[cellIdx] = resolveColumnWaterBand(hf, idx, h, waterLevel);
+  scratch.waterTops[cellIdx] = resolveColumnWaterLevel(hf, idx, h);
   const cOff = cellIdx * 3;
   scratch.rgb[cOff] = r;
   scratch.rgb[cOff + 1] = g;

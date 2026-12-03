@@ -10,10 +10,12 @@ import type {
   GltfMaterial,
   GltfMesh,
   GltfNode,
+  GltfSampler,
   GltfTexture,
 } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { buildTerrainPbrAtlas } from './worldAtlas';
+import { buildWaterMaterialSlots } from './worldWaterLook';
 
 export const WORLD_LOD_DISTANCES: readonly [number, number, number] = [0, 96, 240];
 
@@ -201,22 +203,14 @@ export const buildChunkMaterials = (writer: GltfBinaryWriter, hasWater: boolean)
       normalTexture: { index: 2, scale: 0.75 },
     },
   ];
-  const waterMatIdx = hasWater
-    ? materials.push({
-        name: 'world_water',
-        pbrMetallicRoughness: {
-          baseColorFactor: [1, 1, 1, 0.82],
-          metallicFactor: 0.04,
-          roughnessFactor: 0.12,
-        },
-        alphaMode: 'BLEND',
-        doubleSided: true,
-      }) - 1
-    : -1;
+  // Water owns texture/image 3 and sampler 1 after the three nearest-filtered terrain maps.
+  const water = hasWater ? buildWaterMaterialSlots(writer, 3, 1, 3) : null;
+  const waterMatIdx = water ? materials.push(water.material) - 1 : -1;
   return {
     imgBvs: [baseBv, mrBv, normBv] as const,
     materials,
     waterMatIdx,
+    water,
   };
 };
 
@@ -227,13 +221,15 @@ export const buildChunkGltfDoc = (
   writer: GltfBinaryWriter,
   nodes: GltfNode[],
   meshes: GltfMesh[],
-  imgBvs: readonly [number, number, number],
+  slots: ReturnType<typeof buildChunkMaterials>,
   materials: GltfMaterial[],
   usesInstancing: boolean,
 ): GltfDocument => {
+  const { imgBvs, water } = slots;
   const used: GltfExtensionName[] = usesInstancing
     ? ['MSFT_lod', 'EXT_mesh_gpu_instancing']
     : ['MSFT_lod'];
+  if (water) used.push('KHR_materials_ior');
   const images: GltfImage[] = [
     { bufferView: imgBvs[0], mimeType: 'image/png', name: 'terrain_base' },
     { bufferView: imgBvs[1], mimeType: 'image/png', name: 'terrain_mr' },
@@ -244,6 +240,14 @@ export const buildChunkGltfDoc = (
     { sampler: 0, source: 1, name: 'terrain_mr' },
     { sampler: 0, source: 2, name: 'terrain_normal' },
   ];
+  const samplers: GltfSampler[] = [
+    { ...resolvePackedAtlasFilter('nearest'), wrapS: 10497, wrapT: 10497 },
+  ];
+  if (water) {
+    images.push(water.image);
+    textures.push(water.texture);
+    samplers.push(water.sampler);
+  }
   return {
     asset: { version: '2.0', generator: 'ashfox engine core' },
     extensionsUsed: used,
@@ -255,7 +259,7 @@ export const buildChunkGltfDoc = (
     accessors: writer.state.accessors,
     meshes,
     images,
-    samplers: [{ ...resolvePackedAtlasFilter('nearest'), wrapS: 10497, wrapT: 10497 }],
+    samplers,
     textures,
     materials,
   };

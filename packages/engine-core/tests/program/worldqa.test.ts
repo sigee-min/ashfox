@@ -283,7 +283,6 @@ const runMeshAndHorizonChecks = (): void => {
     grassWorld,
     new Float32Array([-1, -1, -20, -20]),
     new Float32Array(4),
-    new Int8Array([1, 1, 3, 3]),
     2,
     0,
     0,
@@ -293,10 +292,8 @@ const runMeshAndHorizonChecks = (): void => {
   for (let v = 0; v < waterMesh.normals.length / 3; v += 4) {
     if (waterMesh.normals[v * 3 + 1]! > 0.5) waterTopVerts.push(v);
   }
-  assert.equal(waterTopVerts.length, 2, 'shallow and deep water rows must not merge');
-  const uniqueWaterR = new Set<number>();
-  for (const v of waterTopVerts) uniqueWaterR.add(waterMesh.colors[v * 4]!);
-  assert.ok(uniqueWaterR.size >= 2, 'water quads must retain distinct depth colors');
+  // Depth tint is the engine's job (no vertex colour): one level merges into one surface quad.
+  assert.equal(waterTopVerts.length, 1, 'shallow and deep columns at one level merge');
 };
 
 const runSkylightCheck = (): void => {

@@ -40,7 +40,6 @@ const uniformWorld = (height: number, water: number): WorldProduct => {
 interface Quad {
   readonly normal: readonly [number, number, number];
   readonly ys: readonly number[];
-  readonly r: number;
 }
 
 const quadsOf = (buf: GreedyMeshBuffers): Quad[] => {
@@ -49,7 +48,6 @@ const quadsOf = (buf: GreedyMeshBuffers): Quad[] => {
     quads.push({
       normal: [buf.normals[v * 3]!, buf.normals[v * 3 + 1]!, buf.normals[v * 3 + 2]!],
       ys: [0, 1, 2, 3].map((k) => buf.positions[(v + k) * 3 + 1]!),
-      r: buf.colors[v * 4]!,
     });
   }
   return quads;
@@ -78,16 +76,7 @@ const runQuantizationChecks = (): void => {
 const runStepChecks = (): void => {
   const highDry = uniformWorld(3, 0);
   const levels = new Float32Array([1, 1.25, 1, 1.25]);
-  const buf = emitWaterSurfaceFromArrays(
-    highDry,
-    new Float32Array(4),
-    levels,
-    new Int8Array([1, 1, 1, 1]),
-    2,
-    -1,
-    -1,
-    1,
-  )!;
+  const buf = emitWaterSurfaceFromArrays(highDry, new Float32Array(4), levels, 2, -1, -1, 1)!;
   const quads = quadsOf(buf);
   const tops = quads.filter((q) => q.normal[1] > 0.5);
   assert.equal(tops.length, 2, 'levels 1 and 1.25 must not merge');
@@ -105,7 +94,6 @@ const runStepChecks = (): void => {
     lowDry,
     new Float32Array([0]),
     new Float32Array([2]),
-    new Int8Array([1]),
     1,
     0,
     0,
@@ -117,7 +105,8 @@ const runStepChecks = (): void => {
   assertWindingMatchesNormals(pool, 'pool walls');
 };
 
-// #R2-2: bands come from the column authority (full-resolution grid), never reclassified per chunk.
+// Water carries no depth/foam vertex colour, so a uniform level merges into one rect even where
+// its edge columns border dry columns of the next chunk.
 const runChunkShoreChecks = (): void => {
   const dryAround = uniformWorld(3, 0);
   const n = 4;
@@ -125,20 +114,16 @@ const runChunkShoreChecks = (): void => {
     dryAround,
     new Float32Array(n * n),
     new Float32Array(n * n).fill(2),
-    Int8Array.from({ length: n * n }, (_, i) =>
-      i % n === 0 || i % n === n - 1 || i < n || i >= n * (n - 1) ? 0 : 1,
-    ),
     n,
     -2,
     -2,
     1,
   )!;
   const tops = quadsOf(buf).filter((q) => q.normal[1] > 0.5);
-  const foam = tops.filter((q) => q.r === 0.76);
-  assert.ok(foam.length > 0, 'shore-band columns emit foam');
+  assert.equal(tops.length, 1, 'one merged surface rect, no shore band split');
   assert.ok(
-    tops.some((q) => q.r !== 0.76),
-    'interior columns stay in the depth band',
+    buf.colors.every((c) => c === 1),
+    'no baked shade',
   );
 };
 
@@ -170,7 +155,6 @@ const runWaterfallWindingChecks = (): void => {
       product,
       new Float32Array([0]),
       new Float32Array([-1e6]),
-      new Int8Array([-1]),
       1,
       0,
       0,

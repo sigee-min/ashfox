@@ -43,7 +43,10 @@ export const BIOME_TILE_IDX = Uint8Array.from(
 const BIOME_TINT_FLAT = Float64Array.from(WORLD_BIOME_IDS.flatMap((b) => BIOME_TINTS[b]));
 export const DEFAULT_BIOME_IDX = WORLD_BIOME_IDS.indexOf('temperate_grass');
 
-/** Water surface colour bands (shore foam, shallow, mid, deep): COLOR_0 of the GLB water mesh. */
+/**
+ * Water surface colour bands (shore foam, shallow, mid, deep) of the QA map renders. The GLB water
+ * mesh carries no vertex colour: engines shade depth themselves.
+ */
 export const WATER_BANDS: readonly (readonly [number, number, number])[] = [
   [0.76, 0.92, 0.96],
   [0.22, 0.68, 0.72],
