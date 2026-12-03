@@ -1,7 +1,7 @@
 import { freeze } from '../../../immutable';
-import { compareText } from '@ashfox/internal-contracts';
+import { compareText, toSnakeCaseTrap } from '@ashfox/internal-contracts';
 import { sourceSpan } from '../../source/lexer';
-import { docsHint, formatDidYouMean, toSnakeCaseTrap } from '../../source/suggest';
+import { docsHint, formatDidYouMean } from '../../source/suggest';
 import {
   ASHFOX_GRAMMAR,
   ASHFOX_TOP_KINDS,

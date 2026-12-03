@@ -36,7 +36,6 @@ export {
   type SpriteAuditReport,
 } from '../audit/sprite';
 export {
-  DEFAULT_AUDIT_THRESHOLD,
   evaluateAssetQuality,
   evaluateCraftFloor,
   formatDeliveryGateFailure,

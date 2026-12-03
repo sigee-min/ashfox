@@ -1,4 +1,4 @@
-import { clamp01 } from '../math/scalar';
+import { clamp01 } from '@ashfox/internal-contracts';
 import { hexToOklch, lerpOklchHex } from '../textures/oklch';
 import type { VfxBlendMode, VfxPalette, VfxPaletteRole } from './contract';
 

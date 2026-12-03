@@ -1,4 +1,4 @@
-import { clamp01 } from '../math/scalar';
+import { clamp01, round2 } from '@ashfox/internal-contracts';
 import {
   DEFAULT_VFX_BUDGET,
   type CompiledVfx,
@@ -30,8 +30,6 @@ export interface VfxAuditReport {
   readonly metrics: readonly VfxAuditMetric[];
   readonly hardGateFailures: readonly string[];
 }
-
-const round2 = (v: number): number => Math.round(v * 100) / 100;
 
 const sampleElementEnergy = (el: CompiledVfxElement, t: number): number => {
   if (t < el.startTime - 1e-6 || t > el.endTime + 1e-6) return 0;

@@ -1,14 +1,17 @@
-import { gradeForAudit, rankTopAuditDeductions } from '@ashfox/internal-contracts';
+import {
+  gradeForAudit,
+  rankTopAuditDeductions,
+  DEFAULT_AUDIT_THRESHOLD,
+} from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../immutable';
 import type { AssetQualityProfile, CompiledModel } from '../../model/compiled';
-import {
-  DEFAULT_AUDIT_THRESHOLD,
-  type AuditDeduction,
-  type AuditGateResult,
-  type AuditModelInput,
-  type AuditOptions,
-  type AuditProfileSource,
-  type AuditReport,
+import type {
+  AuditDeduction,
+  AuditGateResult,
+  AuditModelInput,
+  AuditOptions,
+  AuditProfileSource,
+  AuditReport,
 } from '../contract';
 import { analyzeAnatomy } from './anatomy';
 import { evaluateCraftFloor } from './craftFloor';

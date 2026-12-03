@@ -1,4 +1,4 @@
-import { clamp01 } from '../../math/scalar';
+import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldHydrologySpec, WorldTerrainEdge } from '../../project/world/contract';
 import type { WorldLake, WorldRiver } from './contract';
 import { buildOceanMask, computeFlowAccum, priorityFloodFill } from './hydroFlow';

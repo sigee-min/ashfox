@@ -159,14 +159,5 @@ export {
   type VirtualModuleParam,
 } from '../project/stdlib';
 export type { SourceDiagnostic, SourcePosition, SourceSpan } from '../project/source/contract';
-export {
-  ASHFOX_UNITS,
-  damerauLevenshtein,
-  docsHint,
-  formatDidYouMean,
-  suggestClosest,
-  suggestUnit,
-  toSnakeCaseTrap,
-  withSuggestion,
-} from '../project/source/suggest';
+export { formatDidYouMean, withSuggestion } from '../project/source/suggest';
 export { collectInspectRefs, type SourceInspectRef } from '../project/source/inspect';

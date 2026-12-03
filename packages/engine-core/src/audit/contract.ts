@@ -1,9 +1,4 @@
-import {
-  DEFAULT_AUDIT_THRESHOLD,
-  ramp,
-  round2,
-  type AuditQualityGrade,
-} from '@ashfox/internal-contracts';
+import type { AuditQualityGrade } from '@ashfox/internal-contracts';
 import type { AssetQualityProfile, CompiledModel } from '../model/compiled';
 import type { AssetAuthoringTelemetry } from '../model/telemetry';
 
@@ -122,8 +117,6 @@ export interface ProfileWeightSpec {
   readonly rigAndMotion: number;
   readonly uvEfficiency: number;
 }
-
-export { DEFAULT_AUDIT_THRESHOLD, ramp, round2 };
 
 export const PROFILE_WEIGHTS: Readonly<Record<AssetQualityProfile, ProfileWeightSpec>> = {
   creature: {

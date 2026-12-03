@@ -1,4 +1,4 @@
-import { clamp01 } from '../math/scalar';
+import { clamp01 } from '@ashfox/internal-contracts';
 import type { CurveSpec, TransformKeyframe, Vec3 } from './contract';
 
 const EPS = 1e-9;

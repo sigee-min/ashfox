@@ -1,4 +1,4 @@
-import { ramp } from '../contract';
+import { ramp } from '@ashfox/internal-contracts';
 
 export interface ColorStatsAcc {
   totalOpaque: number;

@@ -10,7 +10,7 @@ import {
   recordColorPixelWithLuma,
   type ColorStatsAcc,
 } from './colorStats';
-import { ramp } from '../contract';
+import { ramp } from '@ashfox/internal-contracts';
 import type { AuditFaceBinding, AuditSceneGeometry } from '../model/geometry';
 
 export interface AuditRasterStats {

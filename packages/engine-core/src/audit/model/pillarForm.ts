@@ -1,10 +1,8 @@
-import { auditSubmetric } from '@ashfox/internal-contracts';
+import { auditSubmetric, ramp, round2 } from '@ashfox/internal-contracts';
 import type { AssetQualityProfile } from '../../model/compiled';
 import type { AuditAnatomyReport } from './anatomy';
 import {
   PROFILE_WEIGHTS,
-  ramp,
-  round2,
   type AuditDeduction,
   type AuditPillarReport,
   type AuditSubmetric,

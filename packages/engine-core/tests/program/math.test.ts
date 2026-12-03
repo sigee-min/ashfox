@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { clamp01, clampByte, nextPow2, smoothstep, smoothstep01 } from '../../src/math/scalar';
+import { clampByte, smoothstep, smoothstep01 } from '../../src/math/scalar';
+import { clamp01, nextPow2 } from '@ashfox/internal-contracts';
 import { cleanVec3, cleanZero } from '../../src/math/vec3';
 
 assert.equal(clamp01(-0.5), 0);
