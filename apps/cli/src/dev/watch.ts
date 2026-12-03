@@ -159,7 +159,7 @@ const buildViewerPayload = async (
   const snapshot: Snapshot = readSnapshot(target);
   const checked = await checkNodeSnapshot(snapshot, signal);
   const prepared = prepare(snapshot, selectedFile);
-  const baseState = toViewerState(input, snapshot, checked, prepared, revision, prevScore);
+  const baseState = toViewerState(input, snapshot, prepared, revision, prevScore);
   const dist = await buildDistOrError(snapshot, signal);
   if (!dist.ok) {
     printTerminalDiagnostics(dist.diagnostics);
