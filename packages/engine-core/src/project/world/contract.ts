@@ -72,11 +72,6 @@ export class WorldInputError extends Error {
   }
 }
 
-export interface WorldImport {
-  readonly path: string;
-  readonly alias: string;
-}
-
 export interface WorldErosionSpec {
   readonly hydraulic: number;
   readonly thermal: number;
@@ -275,7 +270,6 @@ export interface WorldZoneSpec {
 export interface WorldSourceUnit {
   readonly kind: 'world';
   readonly id: string;
-  readonly imports: readonly WorldImport[];
   readonly outputs: readonly RawDeclaredOutput[];
   readonly previews: readonly RawDeclaredPreview[];
   readonly terrain: WorldTerrainSpec;

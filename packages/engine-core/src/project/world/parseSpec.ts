@@ -34,6 +34,11 @@ export const failWorld = createDomainFail('world.syntax', 'world', (detail) => {
   throw new WorldInputError(detail);
 });
 
+/** Fails a world `import`: no world construct consumes an imported declaration. */
+export const failWorldImport = createDomainFail('world.import', 'world', (detail) => {
+  throw new WorldInputError(detail);
+});
+
 const LENGTH_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'unit', 'block']);
 const ANGLE_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'degree', 'ratio']);
 const FACING_DEG: Readonly<Record<string, number>> = {

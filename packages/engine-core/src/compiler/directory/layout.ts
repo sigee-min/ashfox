@@ -86,14 +86,14 @@ const freezeUnitMeta = (
   kind: NativeSourceMetadata['kind'],
   unit: {
     id: string;
-    imports: readonly { path: string }[];
+    imports?: readonly { path: string }[];
     outputs: NativeSourceMetadata['outputs'];
   },
 ): NativeSourceMetadata =>
   Object.freeze({
     kind,
     id: unit.id,
-    imports: Object.freeze(unit.imports.map((i) => i.path)),
+    imports: Object.freeze(unit.imports?.map((i) => i.path) ?? []),
     outputs: Object.freeze([...unit.outputs]) as NativeSourceMetadata['outputs'],
   });
 
