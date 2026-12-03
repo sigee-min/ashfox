@@ -57,10 +57,14 @@ const TILE_STD_MODULE: Readonly<Record<TerrainAtlasTile, 'earth' | 'foliage' | '
   };
 
 const TILE_PX = 64;
+// Each 64px tile sits in a slot with a wrapped gutter: tiles are periodic, so UV rects cover all
+// 64 texels (no inset cropping the wrap seam) while sampling error lands on wrapped texels.
+const TILE_GUTTER = 2;
+const TILE_SLOT = TILE_PX + TILE_GUTTER * 2;
 const ATLAS_COLS = 8;
 const ATLAS_ROWS = 4;
-const ATLAS_W = TILE_PX * ATLAS_COLS;
-const ATLAS_H = TILE_PX * ATLAS_ROWS;
+const ATLAS_W = TILE_SLOT * ATLAS_COLS;
+const ATLAS_H = TILE_SLOT * ATLAS_ROWS;
 const TILE_INDEX = new Map<TerrainAtlasTile, number>(TERRAIN_ATLAS_TILES.map((t, i) => [t, i]));
 
 export interface TerrainPbrAtlas {
@@ -148,17 +152,19 @@ const writeCompiledTileToAtlas = (
   mrRgba: Uint8Array,
   normRgba: Uint8Array,
 ): readonly [number, number, number] => {
-  const tx = (tileIdx % ATLAS_COLS) * TILE_PX;
-  const ty = Math.floor(tileIdx / ATLAS_COLS) * TILE_PX;
+  const tx = (tileIdx % ATLAS_COLS) * TILE_SLOT;
+  const ty = Math.floor(tileIdx / ATLAS_COLS) * TILE_SLOT;
   const srcRgba = compiled.product.raster.rgba.copy();
   const heights = extractTileHeights(compiled);
   let sumR = 0;
   let sumG = 0;
   let sumB = 0;
-  for (let ly = 0; ly < TILE_PX; ly += 1) {
-    for (let lx = 0; lx < TILE_PX; lx += 1) {
+  for (let sy = 0; sy < TILE_SLOT; sy += 1) {
+    for (let sx = 0; sx < TILE_SLOT; sx += 1) {
+      const lx = (sx - TILE_GUTTER + TILE_PX) % TILE_PX;
+      const ly = (sy - TILE_GUTTER + TILE_PX) % TILE_PX;
       const src = (ly * TILE_PX + lx) * 4;
-      const dst = ((ty + ly) * ATLAS_W + (tx + lx)) * 4;
+      const dst = ((ty + sy) * ATLAS_W + (tx + sx)) * 4;
       const r = srcRgba[src]!;
       const g = srcRgba[src + 1]!;
       const b = srcRgba[src + 2]!;
@@ -166,10 +172,17 @@ const writeCompiledTileToAtlas = (
       baseRgba[dst + 1] = g;
       baseRgba[dst + 2] = b;
       baseRgba[dst + 3] = 255;
+      writeTileTexelPbr(dst, lx, ly, heights, compiled, mrRgba, normRgba);
+      if (
+        sx < TILE_GUTTER ||
+        sy < TILE_GUTTER ||
+        sx >= TILE_GUTTER + TILE_PX ||
+        sy >= TILE_GUTTER + TILE_PX
+      )
+        continue;
       sumR += r;
       sumG += g;
       sumB += b;
-      writeTileTexelPbr(dst, lx, ly, heights, compiled, mrRgba, normRgba);
     }
   }
   const denom = TILE_PX * TILE_PX * 255;
@@ -184,7 +197,10 @@ const getAtlasRaw = (): TerrainAtlasRaw => {
   const normRgba = new Uint8Array(byteLen);
   const files = buildStdTileFiles();
   const parsed = new Map<string, SpriteSourceUnit>();
-  const cache: SpriteLookupCache = { spriteLookups: new Map(), spriteSymbols: new Map() };
+  const cache: SpriteLookupCache = {
+    spriteLookups: new Map(),
+    spriteSymbols: new Map(),
+  };
   const avgColors: Array<readonly [number, number, number]> = [];
   for (let i = 0; i < TERRAIN_ATLAS_TILES.length; i += 1) {
     const tile = TERRAIN_ATLAS_TILES[i]!;
@@ -196,7 +212,7 @@ const getAtlasRaw = (): TerrainAtlasRaw => {
   return cachedRaw;
 };
 
-/** Encodes and caches the 512x256 PBR voxel terrain atlas compiled from `std/sprite/tile/*.ashfox`. */
+/** Encodes and caches the 544x272 (64px tiles + 2px wrapped gutter) PBR voxel terrain atlas compiled from `std/sprite/tile/*.ashfox`. */
 export const buildTerrainPbrAtlas = (): TerrainPbrAtlas => {
   if (cachedAtlas) return cachedAtlas;
   const { baseRgba, mrRgba, normRgba } = getAtlasRaw();
@@ -210,16 +226,19 @@ export const buildTerrainPbrAtlas = (): TerrainPbrAtlas => {
   return cachedAtlas;
 };
 
-/** Samples BaseColor RGB and tangent-space normal tilt from the 512x256 64px-tile PBR atlas. */
+/** Samples BaseColor RGB and tangent-space normal tilt from the gutter-padded 64px-tile PBR atlas. */
 export const sampleAtlasTexel = (
   tile: TerrainAtlasTile,
   uLocal: number,
   vLocal: number,
-): { readonly rgb: readonly [number, number, number]; readonly normalZ: number } => {
+): {
+  readonly rgb: readonly [number, number, number];
+  readonly normalZ: number;
+} => {
   const { baseRgba, normRgba } = getAtlasRaw();
   const idx = TILE_INDEX.get(tile) ?? 0;
-  const tx = (idx % ATLAS_COLS) * TILE_PX;
-  const ty = Math.floor(idx / ATLAS_COLS) * TILE_PX;
+  const tx = (idx % ATLAS_COLS) * TILE_SLOT + TILE_GUTTER;
+  const ty = Math.floor(idx / ATLAS_COLS) * TILE_SLOT + TILE_GUTTER;
   const lx = ((Math.floor(uLocal * TILE_PX) % TILE_PX) + TILE_PX) % TILE_PX;
   const ly = ((Math.floor(vLocal * TILE_PX) % TILE_PX) + TILE_PX) % TILE_PX;
   const off = ((ty + ly) * ATLAS_W + (tx + lx)) * 4;
@@ -245,16 +264,14 @@ export const atlasTileUvRect = (
 
 export const ATLAS_TILE_UV_RECTS = (() => {
   const rects = new Float64Array(TERRAIN_ATLAS_TILES.length * 4);
-  const padX = 1.5 / ATLAS_W;
-  const padY = 1.5 / ATLAS_H;
   for (let idx = 0; idx < TERRAIN_ATLAS_TILES.length; idx += 1) {
     const cx = idx % ATLAS_COLS;
     const cy = Math.floor(idx / ATLAS_COLS);
     const off = idx * 4;
-    rects[off] = cx / ATLAS_COLS + padX;
-    rects[off + 1] = cy / ATLAS_ROWS + padY;
-    rects[off + 2] = (cx + 1) / ATLAS_COLS - padX;
-    rects[off + 3] = (cy + 1) / ATLAS_ROWS - padY;
+    rects[off] = (cx * TILE_SLOT + TILE_GUTTER) / ATLAS_W;
+    rects[off + 1] = (cy * TILE_SLOT + TILE_GUTTER) / ATLAS_H;
+    rects[off + 2] = (cx * TILE_SLOT + TILE_GUTTER + TILE_PX) / ATLAS_W;
+    rects[off + 3] = (cy * TILE_SLOT + TILE_GUTTER + TILE_PX) / ATLAS_H;
   }
   return rects;
 })();
@@ -268,3 +285,24 @@ export const atlasTileColorAtUv = (u: number, v: number): readonly [number, numb
   const idx = cy * ATLAS_COLS + cx;
   return getAtlasRaw().avgColors[idx] ?? getAtlasRaw().avgColors[0]!;
 };
+
+// Ground tiles without a dominant direction (no planks, strata, stripes or lips) may be laid with
+// a hashed quarter turn per world tile; directional tiles keep their authored orientation.
+const ROTATABLE_TILES: ReadonlySet<TerrainAtlasTile> = new Set<TerrainAtlasTile>([
+  'grass_top',
+  'moss',
+  'snow_top',
+  'alpine_rock',
+  'dark_basalt',
+  'cobble_road',
+  'riverbed_pebble',
+  'tundra_lichen',
+  'volcanic_ash',
+  'dirt',
+  'dirt_path',
+]);
+
+/** Per atlas tile index: 1 when the tile may be rotated by quarter turns on top faces. */
+export const ATLAS_TILE_ROTATABLE: Uint8Array = Uint8Array.from(TERRAIN_ATLAS_TILES, (t) =>
+  ROTATABLE_TILES.has(t) ? 1 : 0,
+);
