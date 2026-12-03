@@ -254,7 +254,7 @@ const parsePlaceAnchorItem = (sub: AshfoxNamedBlock, file: string): FurnishItem 
     prefab: asStr(file, sub.span, subAttrs.prefab, 'prefab'),
     on: on as Extract<FurnishItem, { kind: 'place_anchor' }>['on'],
     ...(subAttrs.offset ? { offset: asIntVec2(file, sub.span, subAttrs.offset, 'offset') } : {}),
-    ...(subAttrs.rotate ? { rotate: asRotate(file, sub.span, subAttrs.rotate) } : {}),
+    ...(subAttrs.rotate ? { rotate: asRotate(file, subAttrs.rotate) } : {}),
   };
 };
 
