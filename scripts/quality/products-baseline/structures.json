@@ -7,62 +7,62 @@
     {
       "input": "showcase/.ashfoxworkspace",
       "ok": true,
-      "sourceHash": "sha256:09a9481aefafda045c2127dc6bd237e291335e95f71c48a1d87f82b9df4049df",
-      "catalogHash": "10d4d3a622a03f6ddf93984b31e3ea54b1eb51cf43b650530433e89a03c5565d",
+      "sourceHash": "sha256:46dd6f99ce56360cdba73835302d33b6a1cadcea531d710954caf8c5247f5b42",
+      "catalogHash": "429f02010556c23c4e6d15b4f7730902da20444290afa53ba48ceee7b6eab2d4",
       "products": [
         {
           "entry": "structures/blacksmith",
           "kind": "structure",
           "nbt": "844130b07eee50abcf8258de44dd0749e3d8d9c1a66e61cba2c8d5b3fedbc2ed",
-          "playableMeta": "58a0ec5271c24a7a937ca528b89eff0841e65a8c49ae25d2157d94147d6e3e97",
+          "playableMeta": "59609d41d11785752864544697463dd7b3fbde819443d1c88daa22c7b9b7b6ba",
           "document": "1dc6c88a20e14017f9a91d792700d6003c155cc3460252ca05bf579c3106d45b"
         },
         {
           "entry": "structures/bunker_saferoom",
           "kind": "structure",
           "nbt": "61eb815366c89031749714caae834bbab46ed71e03e5d1d6852a323db25d1c8b",
-          "playableMeta": "5c91ac1ec36b4656d82d3715e57e7f1bee4d315d42b038d792cf3e863f14b581",
+          "playableMeta": "519fd247fbc19d1b4c314c68e0f3d4ac7f4959c0d55de16dff8cd1e37cb8d2fb",
           "document": "7c02249e13768f1baf0ecf14613764c8f52a9626db073a3ec46acdc956264836"
         },
         {
           "entry": "structures/dungeon_gate",
           "kind": "structure",
           "nbt": "92cd9cda022361484998277e42a99819c98fa3f6a6386789a4d021e755f17397",
-          "playableMeta": "b50db87868a3219037454ab7ac2ebd5e58a2dee669cd1c71e3cd38848c71b66e",
+          "playableMeta": "5e584b20ecc5713541d8730d68774ccf65f0d4a8fb43ea6d8834a8d18f53b4bf",
           "document": "40e16afd8395314676908d2c2d106008d4f28410a18514fb311a7655752aaf12"
         },
         {
           "entry": "structures/hay_barn",
           "kind": "structure",
           "nbt": "83fcc2b27807360b0a3f6ad000190432fa5dcc6b22fae2405f72657ead995600",
-          "playableMeta": "8ff36cbabcec809732fd96eebd8d77a00b7039b5e0aedfed7ac9ebe0dd25307c",
+          "playableMeta": "ab99d5d7d9f5a48225a8c7b68183f798bc30f922c4236a73e212640a9434411e",
           "document": "75a39c00a601673718e226c99c2a1964f5a29a357986d1451bd6de1f4e70bc80"
         },
         {
           "entry": "structures/mercenary_camp",
           "kind": "structure",
           "nbt": "f501fef0271b31e4b4fa249ec2119425e3f46e6a3cc9be41eaad6a70a4cd3b24",
-          "playableMeta": "6d1fe7ab416cf8f11238d61cf4ccefc0ed871b4d1ed51c2254c45f8b90803ab3",
+          "playableMeta": "f94547be010cdbfe0ae6c55023ea4fd4d7f725ef93d1b38089e40a585a592aec",
           "document": "e300607f325e132a6706d7fd46a68c04b1412b9b8c28b370d63626fe6fc161c5"
         },
         {
           "entry": "structures/modern_gallery",
           "kind": "structure",
-          "nbt": "9957f128177bd26203b32e331fbd846215bfa0750e36e5cd745efbbfb9ba249f",
-          "playableMeta": "56cddac2e9764979b69523ea86f8580dd4b170a1c2bd8f7835b5248c64833e90",
+          "nbt": "a4c8aad27d932e4933dcbcb91e5fd86fff7a26a15977b9895ecc949813bcc9a2",
+          "playableMeta": "68870fc4bff6d5b8178e5cd9a34a31416437d3fd9d6d0d6f9d8a056109187dbf",
           "document": "38d3dc788b138972630675ed0ccc358fbfc83b544457e2d3a6e511f1d413bcc6"
         },
         {
           "entry": "structures/ruined_clinic",
           "kind": "structure",
-          "nbt": "46b351022fadc40d535d95b9e21a994af239f60b11a602ffe5f634197412c311",
-          "playableMeta": "75fbd73620db03b49c31c829e3162863bbd89fcd05169e5d3867fd970026915e",
+          "nbt": "a49671d51ee43509e767b0c5634412e7631556f063efd8fcc73edc7be32135d6",
+          "playableMeta": "bc23befd5d4aa1c874c50d4ec56064c69ea5a455a4745cf3eecd5a8ffb8b8044",
           "document": "17ded11679692646e691ce436d01426c129e148160e840c985ae74dcac3fc71d"
         },
         {
           "entry": "structures/scifi_airlock",
           "kind": "structure",
-          "nbt": "b9a49f149cf38552579e7d3aaf609452aec21acc5597a783ccceeb93ccb7e57f",
+          "nbt": "dd38af4de0bf87e5c30d74975f73285f28ae191fbedf94a4cfd81d89dce67f19",
           "playableMeta": "8dcced67b7e455090a999b0195a847329dcc66ce39d6a6d4aaa31e85e0716da4",
           "document": "048db60f67e322d2ce8180e2ab0a457dbb495dc4c8c42448896445c78858b885"
         },
@@ -70,56 +70,56 @@
           "entry": "structures/stone_chapel",
           "kind": "structure",
           "nbt": "62ef9a8bc0c2fcf17cf19e49bc73abc7f5dd31f00b89afb868badd425a526a68",
-          "playableMeta": "a1433b8020c3e23c9d05ceffd0cc9dc5c1046cd1dda3fd46ff02febcfbfbebc6",
+          "playableMeta": "7e33d7279d0a4c35845b314931f399c5eb614abbc414d1da062d1c624b099857",
           "document": "a8596fe845ea1052a46a7f26fc6d25f36553b47677e3ef1c0e291d33763977c2"
         },
         {
           "entry": "structures/storybook_cottage",
           "kind": "structure",
           "nbt": "260b97c7fe7c5f4c99398d0925587b676e9cd6c7b7ebdf3fc5eb3ff804fb3bdc",
-          "playableMeta": "2b842b5872d45ba10a1a5ed44378fd6d81541def948b3deded56f9a0fa698e81",
+          "playableMeta": "b04151fb0183d1dd97de86478aa218612b06ce24343fc9d5d48c1f6ea60308b6",
           "document": "30a652a215085eb4cff35fda06495a5a06a1f34ce280e177807f550d0d1473ab"
         },
         {
           "entry": "structures/survival_outpost",
           "kind": "structure",
           "nbt": "210f8b38c9965d573a0c267249844022028ae1f7fbfdd08d3c406a793649aa5c",
-          "playableMeta": "9b882c33e043957a037e23d6ebc136c0670a81717a610e326dff0c1e14bbaa35",
+          "playableMeta": "6871f9db64d45245a31cd0c2c71cd641322386faee687f800ad20aaac20f3fe0",
           "document": "f651c654ca14585923947d301922e6c39bbfbe60b3b0b0d7dff5df8429b43592"
         },
         {
           "entry": "structures/tavern",
           "kind": "structure",
           "nbt": "2956afcb2ce0c052b6dc2c3f3bcfc42b5e197f6e3f69abc3391b8f23cfe11744",
-          "playableMeta": "5ae5874b2393203c86648212f6650ff8f747f119a989e7c1a88217ccabadfd76",
+          "playableMeta": "87771f51672f8572972024d847f8452bac490a769eb5420792cbd619d902de45",
           "document": "0113dbdb6d38baaff4633e6c32b05b0d497c76ead15f8ada5231ff46e0b939ed"
         },
         {
           "entry": "structures/thatch_cottage",
           "kind": "structure",
           "nbt": "15ec1de9facd39d7c521b8e4b6a23fc8e014b99137ccd74f06eec7bfef631184",
-          "playableMeta": "67b30f3d92c289d869b42a2102bf25aa3feb8d6111bd7ed937214e91be0efbf3",
+          "playableMeta": "1054da44ff099cb2cc6eebb6b06efd8351fbb852c9e921de9dbbe885dcf459b7",
           "document": "6f9ea8a8e1e3c624891598262b1ee401fd5783890fc80e25b96147678662e661"
         },
         {
           "entry": "structures/timber_house",
           "kind": "structure",
           "nbt": "e15f8ef1212bfd16cec17d187fa7a09ef1cb58fcce959d0392df1cd989e4dbe1",
-          "playableMeta": "1f39bbab31e164dddf098a5d8928618d0be8391fd408f6d1b554a37731272643",
+          "playableMeta": "5630f6d5acd3f86470b04a119fcba308b591f830ef60a0fcc3353291798008e8",
           "document": "707ef9661f023e74a47e467ca76c0b30c1025ae727a5dd871b013fb705e315f4"
         },
         {
           "entry": "structures/watchtower",
           "kind": "structure",
           "nbt": "1c2fdc6835078bad2024cf14f9e9ad7fb819376c2b097320197fb13bf0e6a314",
-          "playableMeta": "44176bcfd12f0644b633ba34f3bcb99a8197fadd2c67a91378138a23d0d5a323",
+          "playableMeta": "c5794fac26c2cfc5bf83611cfed82a932c61fdd6200d08dcf5edccd5ce51272d",
           "document": "dacc374f3270326ea2ac79b199c1e58aca4472dc147a46597378bda575ddbc9b"
         }
       ],
       "files": [
         {
           "path": "assets/aethelgard_openworld/aethelgard_openworld.world.json",
-          "sha256": "3cba86a46f6343abb748e908b429a3beb6584c77f24a7b2ad489d2d723a72b9d"
+          "sha256": "3f3f6d02955cfd7ba7d6d3b983b2e26274a4fbbc564be13e5c15425bd61a35a1"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_0_0.glb",
@@ -139,7 +139,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_0_1.glb",
-          "sha256": "01987db1b322913e4802b281abe24f98bb6b9b5c4bfb335f0ee467fbc6c29d7f"
+          "sha256": "adac660ecf396bf263a94a246460e3934d352b2e60cc7a3f23f5ab66b1ca8716"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_0_1.height.bin",
@@ -155,7 +155,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_0_2.glb",
-          "sha256": "ecdd6e5de5030990f060c820a03b78a9b31d63cba69d9bf6964f50fdcf62d58f"
+          "sha256": "9030978d4b6a9148ee6374dce369c3df303bf54fef527f313bc89f663ddc4692"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_0_2.height.bin",
@@ -171,7 +171,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_0_3.glb",
-          "sha256": "dc3627428ce5fdcb21de0a31edd1b74f3bb38d93c2cf11051af51ffacaef4892"
+          "sha256": "e3db1c4a43c611ba1260e6c1f8d0bf5c35c4f630e7866bee286dccb524870067"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_0_3.height.bin",
@@ -187,7 +187,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_0.glb",
-          "sha256": "1f02fe7174b03e237a479cdac25b51d191c608ac9771eb929850f1fa7c3f22e3"
+          "sha256": "b49bb615d2a5b55dcbc16ab5fdd4a11365a74fcb1d4809a5b4d1c57a3657829c"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_0.height.bin",
@@ -203,7 +203,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_1.glb",
-          "sha256": "fda288f564d0208bd10d693e5a77789a31b28adb17823f1a7303f808a1777612"
+          "sha256": "daa5d45292c27b25fa68d2675f1744000c4a5845ced3aadffa7b3049579dc08c"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_1.height.bin",
@@ -219,7 +219,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_2.glb",
-          "sha256": "9a924d33fa2c83f726b5195b040bd72a252a9a95a0741bd89ee6b017ee2d4ba5"
+          "sha256": "6a201c110108e5cbff69ce2a80f174a34e5d0019c3a89b8a641675e04c69f1b0"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_2.height.bin",
@@ -235,7 +235,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_3.glb",
-          "sha256": "5ef23eadd54a7dc55a761bc80296cb3a8b5ba08535c9baf11a0bf63332ddce3e"
+          "sha256": "0e6cc28d71e4742f8ef2185a10680d4c1308742ad2dee5590d418a93885d8be6"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_3.height.bin",
@@ -251,7 +251,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_0.glb",
-          "sha256": "345511890b62623b2f11df57934e95df07394abb9e29a0612afa98116ebbb782"
+          "sha256": "9dc1fd630067821e155dd634ea37d572ed0ea2e25970b191f737da8d54b443a3"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_0.height.bin",
@@ -267,7 +267,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_1.glb",
-          "sha256": "69af13d90746936bae10cfd245db06442ec5658bc29d6e58e6b136688bae5a39"
+          "sha256": "c0ed0dd9ad50e02fe23045c4ab160499ea9e59edefc0a3fa8a3f6df65cbe532a"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_1.height.bin",
@@ -283,7 +283,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_2.glb",
-          "sha256": "1ef3cfe7a4b285331031dbca640f38cd10c9cee8c520a7678d9d8aab56d536f7"
+          "sha256": "f7ff48a2ebb15dae50021b348e57b06cf33ed002d9c9a414270a659140278b8f"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_2.height.bin",
@@ -299,7 +299,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_3.glb",
-          "sha256": "0812e53e8ea8563e7bd90854a3498c3362fd36736e8f3dde3aec3c47786257e6"
+          "sha256": "1a1995011f1ee701c880db0f5f38800b837e9930fbd321d3174ba5db0d34f2a6"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_3.height.bin",
@@ -315,7 +315,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_3_0.glb",
-          "sha256": "0873cf7e9072bb75fcf22da9ff437c22e3ad07a0b086bcb6530875ae57835f40"
+          "sha256": "7a8712eefc3e439bc4a9fee3f8a16d52645d87b0cd0d6eeb7fc80a50a70b573c"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_3_0.height.bin",
@@ -331,7 +331,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_3_1.glb",
-          "sha256": "acb9c04b526c71a4044b93cdb5cb375d33631d3636a1aaf60c02cb6216f4a509"
+          "sha256": "261be7bc15e384b24d2467612efa31b4e44a1bc9d312588f02e3c9b512a5e226"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_3_1.height.bin",
@@ -347,7 +347,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_3_2.glb",
-          "sha256": "a6734add5bc361700257cc09bec564cacc68fea3a1a6234b0efe22104fca5e39"
+          "sha256": "5d65e2ded57d1e7f6bc463cde0f47b907e70e0325bb335d92ceff7bd641eb8e6"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_3_2.height.bin",
@@ -363,7 +363,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_3_3.glb",
-          "sha256": "8a3a07bbb2360d7fc116283465d50571fef0ab247f9c016525ab26515d4112b1"
+          "sha256": "65987935e1e4cb90d74db9d33e0cbf4b1437e978e63bff9ec752b5a88cca8f54"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_3_3.height.bin",
@@ -383,15 +383,15 @@
         },
         {
           "path": "assets/aethelgard_openworld/world_horizon.glb",
-          "sha256": "1ed6b36edb8dc50a79ee26e24fa0084dade5b3ee261662a24b62355bf0abf5fa"
+          "sha256": "09c1e7f19cc3e25fc9d58b5fe0ba6e6343c17b43c1655791efac52a07318fe6b"
         },
         {
           "path": "assets/blacksmith/ashfox-lineage.json",
-          "sha256": "a0b14d33b8ae7afb3293e93c4032aa1829e46e116329031bf88e8321be15f4e3"
+          "sha256": "33cdba4106a0e953a25a9612fa33805afa3308d627aa6d9693e9803a58ed0350"
         },
         {
           "path": "assets/blacksmith/blacksmith.glb",
-          "sha256": "e5e951d53ee79b75481edac9d81b71f7f2e1a55b0bf547f0c47255183ff5d7e4"
+          "sha256": "2632c478293509e3c24098e805d3f931366d67984c69fccaa95e975c727b847f"
         },
         {
           "path": "assets/blacksmith/blacksmith.hooks.json",
@@ -399,7 +399,7 @@
         },
         {
           "path": "assets/blacksmith/blacksmith.structure.json",
-          "sha256": "55a97c6f3c04978c4b947ab12d081ea8611bf7b91aac5e38df92b83e2dfb9641"
+          "sha256": "21a01b3502bef5c20d1df475ec9bc2c69ca43e73e8c765e0888fbdb8905b3864"
         },
         {
           "path": "assets/blacksmith_nbt/blacksmith_nbt.hooks.json",
@@ -411,11 +411,11 @@
         },
         {
           "path": "assets/bunker_saferoom/ashfox-lineage.json",
-          "sha256": "025e628d6ab29b0b5a8c5871cd6b9a30a4aab220e8669bfab35145e9c4438485"
+          "sha256": "0b662635594239657b25e561e674182b61b7ccb9d227c1dcd96ac7b20c4a17c1"
         },
         {
           "path": "assets/bunker_saferoom/bunker_saferoom.glb",
-          "sha256": "e01cfca36fa0793ed178747c650f885187474cf54edd2479e3ee247d7ae64a5f"
+          "sha256": "4b790693e2c3fa20eeb3a637269ecadbd4a5fa197685866f504d8b0874272836"
         },
         {
           "path": "assets/bunker_saferoom/bunker_saferoom.hooks.json",
@@ -423,7 +423,7 @@
         },
         {
           "path": "assets/bunker_saferoom/bunker_saferoom.structure.json",
-          "sha256": "1d35f805635c413ae134293c3285b0e0970129508276c3f8ff25150063ade538"
+          "sha256": "eedfb6041da586016b119d46e0c56061305805685ef3a3ff562cf8c3df6b7ac4"
         },
         {
           "path": "assets/bunker_saferoom_nbt/bunker_saferoom_nbt.hooks.json",
@@ -435,11 +435,11 @@
         },
         {
           "path": "assets/dungeon_gate/ashfox-lineage.json",
-          "sha256": "fcbd8eff8c1311f66238e5f5337fa81a94f3471f66081388fc5ea32087de06e0"
+          "sha256": "e3edb27d2542448867f42852679e7901c9ccabd79b52532ae37feb7705af3227"
         },
         {
           "path": "assets/dungeon_gate/dungeon_gate.glb",
-          "sha256": "6a94e66df861b2b8ed3157074922102934cdee175afa7e194c715280865ef752"
+          "sha256": "bbfd023eb7d9139a06ee2679c93197e82e039fabc9c209bf36c424af8a7b8b23"
         },
         {
           "path": "assets/dungeon_gate/dungeon_gate.hooks.json",
@@ -447,7 +447,7 @@
         },
         {
           "path": "assets/dungeon_gate/dungeon_gate.structure.json",
-          "sha256": "321b704ee8e955626ca0096a30ec711a2a31c9ce1196c5d9da0d64ed7e47dc4e"
+          "sha256": "17e7340589bb6c87484c43570736a085d10d3332482e8d892a27895d2b4569a6"
         },
         {
           "path": "assets/dungeon_gate_nbt/dungeon_gate_nbt.hooks.json",
@@ -507,7 +507,7 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_0_3.glb",
-          "sha256": "4d27c7fe57be56a39589645f7797fa6e7e19f95ab6a401b7b1c9b9e8cc0613d0"
+          "sha256": "982511b1cda150a7b35496420e7692f657f7c871d433504b7daec812f011427e"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_0_3.height.bin",
@@ -571,7 +571,7 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_1_3.glb",
-          "sha256": "29989229483831a16d25174008e3967fcff85e4ab3bf668ceeb863faf2604dfb"
+          "sha256": "920c5d5a996b66307686f7571e221f3809b94463e3cd71f693518f4471eaa545"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_1_3.height.bin",
@@ -587,7 +587,7 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_0.glb",
-          "sha256": "7ffb61a2cf70534bd84a96caa78ca41b6b078dffd1da320ffd81ef8a3b54d807"
+          "sha256": "3bc0ec508ec1a33f711c4200440124ce1e167f35a8feca5aecbc332ddb2feff7"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_0.height.bin",
@@ -603,7 +603,7 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_1.glb",
-          "sha256": "80c4733accf27c2509a170b6403fbf37c35489c08b7a1d8d0981aa425fb3869a"
+          "sha256": "bf85113c3a1eca630f8ded38ecec3a82c77818a53f936193007d02872d430432"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_1.height.bin",
@@ -635,7 +635,7 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_3.glb",
-          "sha256": "3c2fd7f3b74a4b0048022a276f3b0432dc471d2624fbbf1a92d6d98bb75ae25c"
+          "sha256": "f37b839f7a8a51e055106cb3d3bdbea3b8541fca2cae1a4cfc27a70d2b5fa2e9"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_3.height.bin",
@@ -651,7 +651,7 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_3_0.glb",
-          "sha256": "daab7cbb3cb057570fbcd80857042b611c0da025cc7a1ce18b44fc485c3e41bd"
+          "sha256": "aae39c2463246bc1de16a3f2fdbaebe8b559dc4ac0f253d20e6aae94ec45151a"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_3_0.height.bin",
@@ -667,7 +667,7 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_3_1.glb",
-          "sha256": "8da22a380dedfd4bbc1cb12052a09a0c8a08c84be5fa7ed8e206a682bf566a02"
+          "sha256": "c782807a914785595e98425558b4200c7b767de575d469548ebd3a93d23e34ee"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_3_1.height.bin",
@@ -683,7 +683,7 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_3_2.glb",
-          "sha256": "6ddce40f36ceaaaf45cc820b5110a2584e748587b91f3bf2607d25f9b539ff62"
+          "sha256": "f00778a5a605aee422f6b972c009a4ac78d4da70af84254c9226dac2b529112d"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_3_2.height.bin",
@@ -699,7 +699,7 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_3_3.glb",
-          "sha256": "837f218f5b041f71a84b01edcaceac7b0dda8f864285cb521b200d9f0811fede"
+          "sha256": "86d6e598022abcbdee43c737decb0d90c942571bdfd43700722feb0b8926b008"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_3_3.height.bin",
@@ -715,7 +715,7 @@
         },
         {
           "path": "assets/frostspire_basin/frostspire_basin.world.json",
-          "sha256": "5d3df7c531561917dbcd08bbb405115e4c4fd59056dce93665d7a8400c52e6e7"
+          "sha256": "8d91e65e5b8edd439c6bd49bf7024d1fa4b3006372319eafb2658ba9bd146b26"
         },
         {
           "path": "assets/frostspire_basin/world_canopy.glb",
@@ -723,15 +723,15 @@
         },
         {
           "path": "assets/frostspire_basin/world_horizon.glb",
-          "sha256": "55a4d782673fbd51c0169099e4c4bcb0823c06b175b1cc140884dd0966b8cf45"
+          "sha256": "d8fbafe24af40df6c6daa3c9d1a2e8dda694db4d394b5bc0be730f2590e05111"
         },
         {
           "path": "assets/hay_barn/ashfox-lineage.json",
-          "sha256": "28aa26ca073dfaeb982f4f524a97c979315e1d42198ed509cd214023a6ca049a"
+          "sha256": "2731c1cb5124514294350a2e3683e389843db8232cc06f1f7b006ecd117c8c37"
         },
         {
           "path": "assets/hay_barn/hay_barn.glb",
-          "sha256": "869ca3fa43750ecafc961606d4140ee8600a14d1405456bd70fcd696b9b948e7"
+          "sha256": "d73174b02766d247e2bd3f0b2b8488e5579e202dc55d475103007b40f3bb5985"
         },
         {
           "path": "assets/hay_barn/hay_barn.hooks.json",
@@ -739,7 +739,7 @@
         },
         {
           "path": "assets/hay_barn/hay_barn.structure.json",
-          "sha256": "277d6c67e1770f7af94c46c73ca98e5d99c774bf73c944084f809c4af5b59c29"
+          "sha256": "3b4742c108c7ac98ede044e7a6dfce0cb6c90de09410dcfca2158ad69f12694d"
         },
         {
           "path": "assets/hay_barn_nbt/hay_barn_nbt.hooks.json",
@@ -751,11 +751,11 @@
         },
         {
           "path": "assets/mercenary_camp/ashfox-lineage.json",
-          "sha256": "89fb3568f6c375a38df16a7ec90173823a463a9ee120190e4c3b8ba504c5f195"
+          "sha256": "4f2accbda1db45900c338d212317bf7cc0e33404a192807b41c1e1522bd64b3e"
         },
         {
           "path": "assets/mercenary_camp/mercenary_camp.glb",
-          "sha256": "c24d383518fbd41cee022bc5fee03cc77177748791e7fc01b1e90973699a168d"
+          "sha256": "6814b211cdf2140b378c493b20099e78792bec144592b4a79fa89668f536260b"
         },
         {
           "path": "assets/mercenary_camp/mercenary_camp.hooks.json",
@@ -763,7 +763,7 @@
         },
         {
           "path": "assets/mercenary_camp/mercenary_camp.structure.json",
-          "sha256": "3f960430b6f5ca67006955ef916d665a3a289468e3954dc195b5322844398194"
+          "sha256": "67ab997449e7f4d05bd9591da23563cda0d4797c1450928c82d6747b3aa197ad"
         },
         {
           "path": "assets/mercenary_camp_nbt/mercenary_camp_nbt.hooks.json",
@@ -775,11 +775,11 @@
         },
         {
           "path": "assets/modern_gallery/ashfox-lineage.json",
-          "sha256": "27615d822d2daba35fbdf8d178e513c0a9fbd3cfbc98dad1d0a86f14f3a8b403"
+          "sha256": "084308d1e028215fffdea6a5b2b6ef0ac6e16f7ad70ba719919ca858360b1596"
         },
         {
           "path": "assets/modern_gallery/modern_gallery.glb",
-          "sha256": "ac96464c5a939735d523a98eb8072df0e08cffc787c0c3effb9e675e3c9e2e55"
+          "sha256": "9344d1ed52979c2808fbe81e652a1c29c78dcd3b5101c8e80cbc887af052a370"
         },
         {
           "path": "assets/modern_gallery/modern_gallery.hooks.json",
@@ -787,7 +787,7 @@
         },
         {
           "path": "assets/modern_gallery/modern_gallery.structure.json",
-          "sha256": "cafd046c444795696cae90a80ac0ee156f522fe2a8745e9fa692f744743cd728"
+          "sha256": "65be4fb77f9a466b04e2e1732b7d3cdebb1b9daf780079a3c0a635ee7e75b461"
         },
         {
           "path": "assets/modern_gallery_nbt/modern_gallery_nbt.hooks.json",
@@ -795,15 +795,15 @@
         },
         {
           "path": "assets/modern_gallery_nbt/modern_gallery_nbt.nbt",
-          "sha256": "9957f128177bd26203b32e331fbd846215bfa0750e36e5cd745efbbfb9ba249f"
+          "sha256": "a4c8aad27d932e4933dcbcb91e5fd86fff7a26a15977b9895ecc949813bcc9a2"
         },
         {
           "path": "assets/ruined_clinic/ashfox-lineage.json",
-          "sha256": "d672d9dd69b867306826376c965b3bbd0ea7671d704ea0f6a118e48b4709fe35"
+          "sha256": "05970cd0700339aaadb192e3707156c4d57f3d019bed91648ba4b573df17f8dd"
         },
         {
           "path": "assets/ruined_clinic/ruined_clinic.glb",
-          "sha256": "aa482068832f209026d01e44766328f788405307e542ab9d44b21e6b92747282"
+          "sha256": "44da52377c8f48eeb1812af40331e400a8a2d1081e447ce85182032f513034e3"
         },
         {
           "path": "assets/ruined_clinic/ruined_clinic.hooks.json",
@@ -811,7 +811,7 @@
         },
         {
           "path": "assets/ruined_clinic/ruined_clinic.structure.json",
-          "sha256": "e3096c7e0deb725800eaacb458ed28c1b034e87999831e93305a36a8e29feb2b"
+          "sha256": "b65b587409acdd293b54f66448e0fa842b3e0e2ae8a7052bfe473fb4cce177bc"
         },
         {
           "path": "assets/ruined_clinic_nbt/ruined_clinic_nbt.hooks.json",
@@ -819,15 +819,15 @@
         },
         {
           "path": "assets/ruined_clinic_nbt/ruined_clinic_nbt.nbt",
-          "sha256": "46b351022fadc40d535d95b9e21a994af239f60b11a602ffe5f634197412c311"
+          "sha256": "a49671d51ee43509e767b0c5634412e7631556f063efd8fcc73edc7be32135d6"
         },
         {
           "path": "assets/scifi_airlock/ashfox-lineage.json",
-          "sha256": "4f51786f0f23982247188e37d3f1cd9f0cd92b53e23ac95c58e1175fbd6fcd23"
+          "sha256": "ab4d5df86230e96dd7180f9646e091358d102b6f0918e972c370bfaaee7fdf73"
         },
         {
           "path": "assets/scifi_airlock/scifi_airlock.glb",
-          "sha256": "b9b7d6d2bde21ff92e297d42b3182be243cc52fc06b6b0c36396dd0bba5839f9"
+          "sha256": "c4b7e43d17e47a3b815c9bc2b0730b0ab783f94bf8673d7c97a5753152f95c28"
         },
         {
           "path": "assets/scifi_airlock/scifi_airlock.hooks.json",
@@ -843,11 +843,11 @@
         },
         {
           "path": "assets/scifi_airlock_nbt/scifi_airlock_nbt.nbt",
-          "sha256": "b9a49f149cf38552579e7d3aaf609452aec21acc5597a783ccceeb93ccb7e57f"
+          "sha256": "dd38af4de0bf87e5c30d74975f73285f28ae191fbedf94a4cfd81d89dce67f19"
         },
         {
           "path": "assets/showcase_pack/resource-pack/ashfox-lineage.json",
-          "sha256": "e57f31bd081c0c1ba060efaee540f2c46385c01651485410ef4287360d508bcc"
+          "sha256": "adc0ef0840decf5feeee76c9eed86b9f010752a8a5e1afdefdac5b4f768712fd"
         },
         {
           "path": "assets/showcase_pack/resource-pack/assets/ashfox/blockstates/block/rune_bricks.json",
@@ -919,15 +919,15 @@
         },
         {
           "path": "assets/showcase_pack/showcase_pack.zip",
-          "sha256": "38b3aa184f283454a65264ad5373738df7eed8b9593beb17f57964b7b8675687"
+          "sha256": "1789784aecb140d9cd511e281a0d9242781027bcf2513ee5653926380d7c6bad"
         },
         {
           "path": "assets/stone_chapel/ashfox-lineage.json",
-          "sha256": "0174596d822e392f4bdf755b9aae140f5d579a746efe2a2a84ba533ad10f2078"
+          "sha256": "573ad548ebf23b064950b384d31feb7c63e0de51f91b1cbf0cccf00adb96eb56"
         },
         {
           "path": "assets/stone_chapel/stone_chapel.glb",
-          "sha256": "3c20c1eba2fb177d89531a69cfcf81467f05582f2618e2bc4b6206e41436f00e"
+          "sha256": "b317f795245093ceff633c416ce403549ff1640dd293baca1260096d5f32a029"
         },
         {
           "path": "assets/stone_chapel/stone_chapel.hooks.json",
@@ -935,7 +935,7 @@
         },
         {
           "path": "assets/stone_chapel/stone_chapel.structure.json",
-          "sha256": "5a6e888f6298da6cf3f5b1118e134411ab674d4eeed08a01621e10eb88ea2941"
+          "sha256": "a445e0f9dbe3cf36f75924a44d2ed5da3db24f7cd9b9bbb152f872348af64895"
         },
         {
           "path": "assets/stone_chapel_nbt/stone_chapel_nbt.hooks.json",
@@ -947,11 +947,11 @@
         },
         {
           "path": "assets/storybook_cottage/ashfox-lineage.json",
-          "sha256": "f2cc3a37d89ee6978dd12cf159a529e900dadaf5cabdf363a468316c77118aab"
+          "sha256": "d6c3c538950d96c5b2d5082a05d5ec016108276f8ea7eb6ce5550001373a87f1"
         },
         {
           "path": "assets/storybook_cottage/storybook_cottage.glb",
-          "sha256": "a4044cc098baaaf5f5cd9b515df9c950cbda30b21298afbda0fcc496e005bfed"
+          "sha256": "2a3a6df38893c671c09fcd5b1fc252b57c8e697c2e991e4558232ceac59c0706"
         },
         {
           "path": "assets/storybook_cottage/storybook_cottage.hooks.json",
@@ -959,7 +959,7 @@
         },
         {
           "path": "assets/storybook_cottage/storybook_cottage.structure.json",
-          "sha256": "811ba386003fcbff569db0596b72115d9c1ed3f5b0de93de0dd3ff8343835b7d"
+          "sha256": "0e97bbbf5812dff38f623850512c1d13ecc6e4f788296506800cebffb641f058"
         },
         {
           "path": "assets/storybook_cottage_nbt/storybook_cottage_nbt.hooks.json",
@@ -987,11 +987,11 @@
         },
         {
           "path": "assets/survival_outpost/ashfox-lineage.json",
-          "sha256": "b52e5b52dbf44c2dc372c36b9dff5a1e20c0ff3abbedbdfe189eea555207773d"
+          "sha256": "a33d87ee451b2e047d9f56eb013ee43cd81c831fe71471c39a8b14b2bdebe75c"
         },
         {
           "path": "assets/survival_outpost/survival_outpost.glb",
-          "sha256": "cecd2b4c6d0d172d0abc4115f7b6ba7f54fe350100a825477d53a4f7395e4765"
+          "sha256": "02b2ccd2f818670f97bc2c3c9518591840f1d907bbebd5b23db20aa76f9be4bb"
         },
         {
           "path": "assets/survival_outpost/survival_outpost.hooks.json",
@@ -999,7 +999,7 @@
         },
         {
           "path": "assets/survival_outpost/survival_outpost.structure.json",
-          "sha256": "122f2e256843c49194b4d492b3cfa77b27877ff2b6ec86047fdd06240f05a53e"
+          "sha256": "f9672c05a10541ba65bf9aa33fcd69b0fd2f573386c51277e269546ab413511f"
         },
         {
           "path": "assets/survival_outpost_nbt/survival_outpost_nbt.hooks.json",
@@ -1011,11 +1011,11 @@
         },
         {
           "path": "assets/tavern/ashfox-lineage.json",
-          "sha256": "583b2e05a5a97e5783ded3392845fe4bb298d5603320f3c5216652b538b0d027"
+          "sha256": "20fd029fd05a0679d31e0ecf03b32ebdd3c20f6402c792ffe9dfd6d4b94aa707"
         },
         {
           "path": "assets/tavern/tavern.glb",
-          "sha256": "75abfea95f379cbe251c8ef997575e920a57c47fa27cb2329f4d73aad9912895"
+          "sha256": "bf3f137fb0f55f1aa06ab8237ca54ef3f0be1b27b24a0fa9670988df7fd0a198"
         },
         {
           "path": "assets/tavern/tavern.hooks.json",
@@ -1023,7 +1023,7 @@
         },
         {
           "path": "assets/tavern/tavern.structure.json",
-          "sha256": "3367bbf8fe774d884844c6d03892a05064d9215c990d82e3c3cbe2d23b9c2378"
+          "sha256": "6ac7777f82ca5bdb0a9a2545d2c837dcfb8d861511349947c33a2aa317a56cd3"
         },
         {
           "path": "assets/tavern_nbt/tavern_nbt.hooks.json",
@@ -1035,11 +1035,11 @@
         },
         {
           "path": "assets/thatch_cottage/ashfox-lineage.json",
-          "sha256": "584558128bc71dad71236c83b25c5832014ce8ae28c0cf6f770a794a0134d4fc"
+          "sha256": "327d4bec00a1ee134723c1ae2d10f460b348ae81a838a0e4dfac7a44f01e2a9b"
         },
         {
           "path": "assets/thatch_cottage/thatch_cottage.glb",
-          "sha256": "bc55dafa6c4d2ce81bf028b8af6d4cd2346e67ee05a31cdaa25a6cec1762cb79"
+          "sha256": "3b4cd7cff13e94abedd7c6ecd75f57b3fee9ad95e0196235db48dc52afc067e6"
         },
         {
           "path": "assets/thatch_cottage/thatch_cottage.hooks.json",
@@ -1047,7 +1047,7 @@
         },
         {
           "path": "assets/thatch_cottage/thatch_cottage.structure.json",
-          "sha256": "6365d777e81114f67914b227858fbe5a678c29f5b5029b1ef93db30bbe00d151"
+          "sha256": "adaae4f1ac9f3d71997398744fe1084ec6f228ba9be0c58b57b9f1ed86572cbc"
         },
         {
           "path": "assets/thatch_cottage_nbt/thatch_cottage_nbt.hooks.json",
@@ -1315,7 +1315,7 @@
         },
         {
           "path": "assets/thornhold_basin/thornhold_basin.world.json",
-          "sha256": "70fb529d2c9b1b6f02354a94026c5eb2476d619ce0671a16beb3e2a6d62b67d9"
+          "sha256": "f8077ecabfd465418c3476622a8a7859ef742158c102e6e9519d5e0a902c4f3a"
         },
         {
           "path": "assets/thornhold_basin/world_canopy.glb",
@@ -1327,11 +1327,11 @@
         },
         {
           "path": "assets/timber_house/ashfox-lineage.json",
-          "sha256": "732739e6285b1873578bd34158f292421a0d6c55f69858219fe4723ccdcb18d4"
+          "sha256": "608ddd68b66f0bda44a8d0c5f817a92332a2303123c7dd2c779bbf00b89a30a6"
         },
         {
           "path": "assets/timber_house/timber_house.glb",
-          "sha256": "6d9626db3ab15fc6ee48d34274d6be6dd62570230fd4c21d7f2d3e94e9f6c432"
+          "sha256": "f366fc7a4911dd32dcda014b5569d1e9fed99accb00c3cf4c38eceba8a644c1a"
         },
         {
           "path": "assets/timber_house/timber_house.hooks.json",
@@ -1339,7 +1339,7 @@
         },
         {
           "path": "assets/timber_house/timber_house.structure.json",
-          "sha256": "5bf5bed56ea609847c809acb047f61a47ffbdace351a5ee4e18df017c2b3ef5f"
+          "sha256": "115af392208d27423f2f99fd76dd6e6206dbd9b185c5f4a65a34146ce19ed9a8"
         },
         {
           "path": "assets/timber_house_nbt/timber_house_nbt.hooks.json",
@@ -1351,7 +1351,7 @@
         },
         {
           "path": "assets/voxel_game/game-assets/assets.json",
-          "sha256": "70aa038dc9129a27d759c03cbeca0cfcfaa3761cd3f3a98c71304b4ea2aa9d2f"
+          "sha256": "4fc83148a511bee282691903759bec60d4d645f2854a85fb3b538656264dabc5"
         },
         {
           "path": "assets/voxel_game/game-assets/audio/claw_hit/alternate.wav",
@@ -1411,15 +1411,15 @@
         },
         {
           "path": "assets/voxel_game/game-assets/models/goblin_frost/goblin_frost.glb",
-          "sha256": "6fe28ccb34f33d9300a3076d0ff7329c82112eccd888a13aa179a672d36e7696"
+          "sha256": "41a17352ec92260aaaf86e51c76f93304eac5fdf3d5584555fe0e253b72c192e"
         },
         {
           "path": "assets/voxel_game/game-assets/models/goblin_pyromancer/goblin_pyromancer.glb",
-          "sha256": "d75787534c4777f8230e03d8125d7dc4adbff256efb486401d63849fda35ef1c"
+          "sha256": "f1fa518048203fd4996f56a972e3607cdc9cda4be385d341d555a3928b76dcd7"
         },
         {
           "path": "assets/voxel_game/game-assets/models/goblin_raider/goblin_raider.glb",
-          "sha256": "c0b1ac52ec5bc9ab8b4c9654fae94a74ff4f08b1c376e3aebe14c9c89610df30"
+          "sha256": "9495867534759746cdb8f528e67c6882a24672c3afd0e3567e08729f6f46a78d"
         },
         {
           "path": "assets/voxel_game/game-assets/models/griffin_boss/griffin_boss.glb",
@@ -1443,15 +1443,15 @@
         },
         {
           "path": "assets/voxel_game/game-assets/models/scifi_drone/scifi_drone.glb",
-          "sha256": "e9f5590c2b29df77f47dd3ec661342b73bc80fdc0773aa01c5e2d1068344afbc"
+          "sha256": "0143495dc60e7a73043bc097aab45ba30e4756fe2efa23d1b1ee38578005c36d"
         },
         {
           "path": "assets/voxel_game/game-assets/models/treasure_chest/treasure_chest.glb",
-          "sha256": "a419b698c0c1198210da29335456363d031c93efa14781f4903991242d238e41"
+          "sha256": "568c479bb00d7b78ad5b42e3634164906d76cee058d3d2d2fb6c12438a803180"
         },
         {
           "path": "assets/voxel_game/game-assets/models/wall_lantern/wall_lantern.glb",
-          "sha256": "be84cd7d564203fb1509aad260bc0b43e5b7f832c1820c3e9d92048a7fec6859"
+          "sha256": "15ce53d6e998fbde05c66fadce11cf505cdaedf2a78e39a3294b5b65179e769b"
         },
         {
           "path": "assets/voxel_game/game-assets/models/zombie_walker/zombie_walker.bat.bin",
@@ -1507,31 +1507,31 @@
         },
         {
           "path": "assets/voxel_game/game-assets/structures/blacksmith/blacksmith.glb",
-          "sha256": "74ff3e043bd15d665608a1cde61b256f3b9801543bf16fd38b34209d475f211e"
+          "sha256": "a446a5f1fb4f9cfa7a94f87617363d36d08c82b2707066493153e8ec55d59dcd"
         },
         {
           "path": "assets/voxel_game/game-assets/structures/blacksmith/blacksmith.structure.json",
-          "sha256": "55a97c6f3c04978c4b947ab12d081ea8611bf7b91aac5e38df92b83e2dfb9641"
+          "sha256": "21a01b3502bef5c20d1df475ec9bc2c69ca43e73e8c765e0888fbdb8905b3864"
         },
         {
           "path": "assets/voxel_game/game-assets/structures/dungeon_gate/dungeon_gate.glb",
-          "sha256": "caebae0529711ba3fa4ccf32c56665be9eed01e77073554caa874f4563263010"
+          "sha256": "9bf775505ca81410ff9d5e93c816647805e05f6a99031ab37f279a3fb0935900"
         },
         {
           "path": "assets/voxel_game/game-assets/structures/dungeon_gate/dungeon_gate.structure.json",
-          "sha256": "321b704ee8e955626ca0096a30ec711a2a31c9ce1196c5d9da0d64ed7e47dc4e"
+          "sha256": "17e7340589bb6c87484c43570736a085d10d3332482e8d892a27895d2b4569a6"
         },
         {
           "path": "assets/voxel_game/game-assets/structures/modern_gallery/modern_gallery.glb",
-          "sha256": "f0654d7899f91a8ec2ac3129570a7b6a388a086709f15c631c4befe0a66aeea6"
+          "sha256": "b7886f9db114ba4b570955dd0884aadbc4640488b01f2b49a2d9ea1d7d5f3a06"
         },
         {
           "path": "assets/voxel_game/game-assets/structures/modern_gallery/modern_gallery.structure.json",
-          "sha256": "cafd046c444795696cae90a80ac0ee156f522fe2a8745e9fa692f744743cd728"
+          "sha256": "65be4fb77f9a466b04e2e1732b7d3cdebb1b9daf780079a3c0a635ee7e75b461"
         },
         {
           "path": "assets/voxel_game/game-assets/structures/scifi_airlock/scifi_airlock.glb",
-          "sha256": "5d79dc0af0ba122c33d7ff7a4e7ec989887e598d968054acdaba0ade0cd191b4"
+          "sha256": "73373c329ec93987986cff31f5d180b8c5a19a144caf925eb4a26f085e003402"
         },
         {
           "path": "assets/voxel_game/game-assets/structures/scifi_airlock/scifi_airlock.structure.json",
@@ -1539,19 +1539,19 @@
         },
         {
           "path": "assets/voxel_game/game-assets/structures/survival_outpost/survival_outpost.glb",
-          "sha256": "84b21401f15373c1b79f6788244393cfed2207ae58e4c510803c74eaad31193f"
+          "sha256": "5cc1c5eb42d254c5e824965e37f49c1ccf1f7c18cc2b347078d36c6763b2e103"
         },
         {
           "path": "assets/voxel_game/game-assets/structures/survival_outpost/survival_outpost.structure.json",
-          "sha256": "122f2e256843c49194b4d492b3cfa77b27877ff2b6ec86047fdd06240f05a53e"
+          "sha256": "f9672c05a10541ba65bf9aa33fcd69b0fd2f573386c51277e269546ab413511f"
         },
         {
           "path": "assets/voxel_game/game-assets/structures/tavern/tavern.glb",
-          "sha256": "780020add156e82eed7be148d4abb8297e2047aaaf4c0784b9bc148bbd83e1ba"
+          "sha256": "7ab8654be3d8856004e09ac2ddf16efc150532dc6425e67390ed94fd4b7139c7"
         },
         {
           "path": "assets/voxel_game/game-assets/structures/tavern/tavern.structure.json",
-          "sha256": "3367bbf8fe774d884844c6d03892a05064d9215c990d82e3c3cbe2d23b9c2378"
+          "sha256": "6ac7777f82ca5bdb0a9a2545d2c837dcfb8d861511349947c33a2aa317a56cd3"
         },
         {
           "path": "assets/voxel_game/game-assets/textures/00b50d36c2e2.png",
@@ -1622,10 +1622,6 @@
           "sha256": "1095eea04c3f29417aa8f8a7217d1409c08c8c26aa4d973bed7d16b4b83e7196"
         },
         {
-          "path": "assets/voxel_game/game-assets/textures/12145407a18d.png",
-          "sha256": "12145407a18da0053af3498aab312a5bda95390b569dc458303ab75fe1f0d377"
-        },
-        {
           "path": "assets/voxel_game/game-assets/textures/123ab1f47fa8.png",
           "sha256": "123ab1f47fa82b7320b73f4ff4d1f2f535c5e5065463cf22f3c6074d4ef58638"
         },
@@ -1644,6 +1640,10 @@
         {
           "path": "assets/voxel_game/game-assets/textures/13d0dd13d128.png",
           "sha256": "13d0dd13d12831c7d3b098fbc5757c57e5b53f6ada8610f6d94b442f8d9532f1"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/144cf7484a5b.png",
+          "sha256": "144cf7484a5b17732dc307d92435013dba3f5de6c43ca857a4ef195ada6a1682"
         },
         {
           "path": "assets/voxel_game/game-assets/textures/1540cf5f4824.png",
@@ -1758,6 +1758,10 @@
           "sha256": "33b39470539da186409e9f839e724396a5623a92671791e42ab5419470350597"
         },
         {
+          "path": "assets/voxel_game/game-assets/textures/34ef7d8879ab.png",
+          "sha256": "34ef7d8879ab9d67dd228341d868f40c30f11d9cac43b5baa809af1199ed0d2d"
+        },
+        {
           "path": "assets/voxel_game/game-assets/textures/362f5eb76000.png",
           "sha256": "362f5eb7600078c21df69d6179886dd0d73ba97269b2da1ce8aeead2d107b22c"
         },
@@ -1776,10 +1780,6 @@
         {
           "path": "assets/voxel_game/game-assets/textures/3a82a16ca7da.png",
           "sha256": "3a82a16ca7da71c0c4c14cb7a1dc4e6160ade79240fd205ffb338f3b0b6e09ff"
-        },
-        {
-          "path": "assets/voxel_game/game-assets/textures/3bb9d2e70cf7.png",
-          "sha256": "3bb9d2e70cf719e5fbfc72aa1a889222aad37e94b6f49cfec9f33d3a9dc183ff"
         },
         {
           "path": "assets/voxel_game/game-assets/textures/3d3d4cbaf43e.png",
@@ -1894,6 +1894,10 @@
           "sha256": "5fed354ba957cd825622a0593c542db7a6f991b835db5103b037904302c9f673"
         },
         {
+          "path": "assets/voxel_game/game-assets/textures/61e3f8a6ffc5.png",
+          "sha256": "61e3f8a6ffc5f36b536c49349ea46a1e4c56cfb3b0a8754da5c93097de0fa015"
+        },
+        {
           "path": "assets/voxel_game/game-assets/textures/64485d28f4b7.png",
           "sha256": "64485d28f4b76e14c6aee9f36b19eeb6f5fce18a3eb99f3a7a4fbeb1433b1ddc"
         },
@@ -1926,10 +1930,6 @@
           "sha256": "6a220cd899260da11a7e20b44c87cf143f0c34bc037a13bfaa96cc378255f4a9"
         },
         {
-          "path": "assets/voxel_game/game-assets/textures/6a65911de93a.png",
-          "sha256": "6a65911de93ab9f347b43ca63eb0f7a7b47c872cea81f0e41c4abb2c7a049478"
-        },
-        {
           "path": "assets/voxel_game/game-assets/textures/6b32c770953e.png",
           "sha256": "6b32c770953e48190ef6c1bcb24bde25ce65d0b5877495018657778d790c9519"
         },
@@ -1938,8 +1938,8 @@
           "sha256": "6ba2403fab66b30d256be5ac2fa401e4eab95b7b32570949502bfd66223f1688"
         },
         {
-          "path": "assets/voxel_game/game-assets/textures/6fe7a4036b6c.png",
-          "sha256": "6fe7a4036b6c3ee544596492d1ee7b322a22cd0c82cbdd5d5c062ad241e74d62"
+          "path": "assets/voxel_game/game-assets/textures/7073f2da04c4.png",
+          "sha256": "7073f2da04c4645db36e70564addb5ca0f3761e3753427198232daa629581746"
         },
         {
           "path": "assets/voxel_game/game-assets/textures/70b8d4d9d078.png",
@@ -1964,6 +1964,10 @@
         {
           "path": "assets/voxel_game/game-assets/textures/774a48c44318.png",
           "sha256": "774a48c4431843562dd67c7e5b70ec75e3078fbe3354dae6641fa9d1bc299938"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/78254f6f4dce.png",
+          "sha256": "78254f6f4dce553266600b1f73ee040ec123e662cf388cf99a25bc08a630aa21"
         },
         {
           "path": "assets/voxel_game/game-assets/textures/799ac2252e1b.png",
@@ -2110,6 +2114,14 @@
           "sha256": "9eee74a275017c42ab19699d714201574d055e7790a6ba280c6023997f81de1c"
         },
         {
+          "path": "assets/voxel_game/game-assets/textures/9f6cb94f66f9.png",
+          "sha256": "9f6cb94f66f9f4a18b8f2b5951770c54cab81ce541f4ded09f74951e6ca44025"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/a274fd54a6ca.png",
+          "sha256": "a274fd54a6ca8cd472521ba31a30f9b356985d127220c61ac46f85540a3610dd"
+        },
+        {
           "path": "assets/voxel_game/game-assets/textures/a33f335e15ac.png",
           "sha256": "a33f335e15ac989903fe46928012130f6f5be60eeb03967407592d301fc2ef75"
         },
@@ -2158,16 +2170,16 @@
           "sha256": "acbcd0d7e84d9a6fe1c5f8cb974dbe22c113a677315280d23e420ffdcd8702d9"
         },
         {
+          "path": "assets/voxel_game/game-assets/textures/acd3552770ab.png",
+          "sha256": "acd3552770ab5f087b73fecdac00a560c7a1c24b0ff22fdac3d5f4bdb098fbf4"
+        },
+        {
           "path": "assets/voxel_game/game-assets/textures/ad03f89fc339.png",
           "sha256": "ad03f89fc339ec015a620642d7f91f9e35e9dd4fc48be61c943ac734a4243eee"
         },
         {
           "path": "assets/voxel_game/game-assets/textures/ad0654413c94.png",
           "sha256": "ad0654413c94a3a573248f303f6e2ba0ab292797e0c169ee9ec04a3d98e45803"
-        },
-        {
-          "path": "assets/voxel_game/game-assets/textures/aef219384418.png",
-          "sha256": "aef219384418d1d6208d0b384ef340236705170fd35b3968e2ca3bf576dcc894"
         },
         {
           "path": "assets/voxel_game/game-assets/textures/b30b6417066b.png",
@@ -2180,10 +2192,6 @@
         {
           "path": "assets/voxel_game/game-assets/textures/b51692d985b4.png",
           "sha256": "b51692d985b49ad825743fb52f007acf098bf8916369413437748ca0516d3367"
-        },
-        {
-          "path": "assets/voxel_game/game-assets/textures/b7c7b0e29272.png",
-          "sha256": "b7c7b0e292724fd6d9be20132577410d4ffd17776877c9fa412558b8e1e14b45"
         },
         {
           "path": "assets/voxel_game/game-assets/textures/be545c4e565b.png",
@@ -2230,6 +2238,10 @@
           "sha256": "d0a509269210eea36fc4306c10e2943342bb293cb74b31836b1f8e1ec0aa9e0f"
         },
         {
+          "path": "assets/voxel_game/game-assets/textures/d2439da865a7.png",
+          "sha256": "d2439da865a7460e3913c853d661627deef6e223c294486280a092cc1158bc3a"
+        },
+        {
           "path": "assets/voxel_game/game-assets/textures/d32ce5ad0c51.png",
           "sha256": "d32ce5ad0c51cd82e828b1257fc40971adc5c2f12a647fcaf726540b64707bb3"
         },
@@ -2268,14 +2280,6 @@
         {
           "path": "assets/voxel_game/game-assets/textures/e163b45e75bb.png",
           "sha256": "e163b45e75bbf77b1a736fd4f995516ca7a41c21fb2ea6a210720575ff4680b1"
-        },
-        {
-          "path": "assets/voxel_game/game-assets/textures/e174a6efdddc.png",
-          "sha256": "e174a6efdddcaf2bb982627a9536c801347d79ece7240dfc12ff74a5befe565b"
-        },
-        {
-          "path": "assets/voxel_game/game-assets/textures/e449f48600d3.png",
-          "sha256": "e449f48600d370b2e2b2f81800170e8c92ead3c2f235fdc29defbc969c28e099"
         },
         {
           "path": "assets/voxel_game/game-assets/textures/e4e4db986ce6.png",
@@ -2320,10 +2324,6 @@
         {
           "path": "assets/voxel_game/game-assets/textures/ed1ed876d8af.png",
           "sha256": "ed1ed876d8af559abcb89232ff5e41c759208a0b8aee60c9e55a9bf9d4360008"
-        },
-        {
-          "path": "assets/voxel_game/game-assets/textures/f074a36c6889.png",
-          "sha256": "f074a36c6889a7e8d41a8cb69fbfb524b234682e931c3aa1c08963b2de43a506"
         },
         {
           "path": "assets/voxel_game/game-assets/textures/f16155af4979.png",
@@ -2391,15 +2391,15 @@
         },
         {
           "path": "assets/voxel_game/voxel_game.zip",
-          "sha256": "2a4fef402c8724c720d8672117cd35f9f31a45a358464543aa451014e41cf56c"
+          "sha256": "b13524e76bf1a9c4458324e158f9d9213e057daff778e2b6d7516be4a42e0a99"
         },
         {
           "path": "assets/watchtower/ashfox-lineage.json",
-          "sha256": "b42a1d686c63e2b64c11fc786b03d4dc33ead7e792f844dd063e101036655937"
+          "sha256": "bb88d12dbee66b77d7d88c865e265dc392841dc99667ac64127a282ed7fae682"
         },
         {
           "path": "assets/watchtower/watchtower.glb",
-          "sha256": "d968de45cc806f9352c0b0e46a321542b25e9c0b6d7d1495d7c567036e0c3c5b"
+          "sha256": "db916ce1379f18a089ad4f89a48b1f7c073f505bec757bbd2da432a8f4e84cd8"
         },
         {
           "path": "assets/watchtower/watchtower.hooks.json",
@@ -2407,7 +2407,7 @@
         },
         {
           "path": "assets/watchtower/watchtower.structure.json",
-          "sha256": "80a66a23891958c57416539a984105d0c1c78c7d637127a60623ba897d9213ec"
+          "sha256": "861c35bc701cd5eef6d843f7cf40ec6b5c9dadbf12b6c6d66bf2d06422789973"
         },
         {
           "path": "assets/watchtower_nbt/watchtower_nbt.hooks.json",
@@ -2419,7 +2419,7 @@
         },
         {
           "path": "catalog.json",
-          "sha256": "10d4d3a622a03f6ddf93984b31e3ea54b1eb51cf43b650530433e89a03c5565d"
+          "sha256": "429f02010556c23c4e6d15b4f7730902da20444290afa53ba48ceee7b6eab2d4"
         }
       ]
     }
