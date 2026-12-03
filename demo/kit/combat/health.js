@@ -1,7 +1,7 @@
 import { finite } from '../util/math.js';
 
 /**
- * Kit module `health` (contract §6.2): hurt / heal / kill with armor, resistances, i-frames
+ * Kit module `health`: hurt / heal / kill with armor, resistances, i-frames
  * and reactions. With every modifier at 1 (no status, no resist, no armor) `hurt` is the
  * siege `hurtActor` maths verbatim and `kill` reproduces `killActor` (capsule removal,
  * knock-away push, death clip, corpse, `unit:death`, despawn) in the same order.

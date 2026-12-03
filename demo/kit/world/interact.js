@@ -2,7 +2,7 @@ import { layoutName } from './layout.js';
 import { flatDist, finite } from '../util/math.js';
 
 /**
- * Interact spots (contract §6.4): `add({ id, at, radius = 2.2, label, when, intent })`.
+ * Interact spots: `add({ id, at, radius = 2.2, label, when, intent })`.
  * `at` is a layout point (or `'layout.<name>'`) or an entity; `when` is `{ phase }` (a phase
  * id or list) or `fn(K) → bool`; `intent` is `{ kind, payload }`. Each step the focus is the
  * nearest enabled spot within its radius of the player (ties → the earlier spot). On the

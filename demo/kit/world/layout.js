@@ -1,7 +1,7 @@
 import { finite } from '../util/math.js';
 
 /**
- * Layout resolver (contract §7.6): named anchors with fallbacks, derived points, point
+ * Layout resolver: named anchors with fallbacks, derived points, point
  * groups, barriers and zones. It is total: with no world anchors every value comes from the
  * fallbacks and stays finite. `resolveLayout(spec, { anchors })` returns a frozen `L` with
  * `point(name)`, `group(name)`, `zone(name)`, `barrier(name)` and `get(name)`.

@@ -5,7 +5,7 @@ import { EXECUTORS as BUILTIN, fxCue } from './exec.js';
 import { scoped } from '../util/scope.js';
 
 /**
- * Kit module `abilities` (contract §6.3, §7.4): the executor registry, per-entity cooldowns
+ * Kit module `abilities`: the executor registry, per-entity cooldowns
  * and `use(e, id, {target, at})`. An executor `fn(K, caster, ability, ctx) → true | reason`
  * does the work; `use` checks the cooldown and the cost, runs it and, on success, sets the
  * cooldown, pays, plays `fx.cast` and toasts (hero only). `best(e, {target})` is the AI

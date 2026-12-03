@@ -16,7 +16,7 @@ export const CONTROLS = [
   ['F', 'ctlAbility'],
   ['Esc', 'ctlPause'],
 ];
-const STAT_KEYS = ['kills', 'damageDealt', 'damageTaken', 'time', 'wallsLost'];
+const STAT_KEYS = ['kills', 'dealt', 'taken', 'time', 'wallsLost'];
 
 // Per session menu kind: [eyebrow key, title key].
 export const MENU_COPY = {

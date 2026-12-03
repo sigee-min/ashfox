@@ -4,7 +4,7 @@ import { fmt } from '../util/text.js';
 import { scoped } from '../util/scope.js';
 
 /**
- * Flow action verbs (contract §6.4): a closed verb set run from phase `enter`/`exit` lists
+ * Flow action verbs: a closed verb set run from phase `enter`/`exit` lists
  * and wave beats as `[verb, ...args]`, extendable with `registerAction(verb, fn(K, ...args))`.
  * While a list runs, `actionCtx()` returns `{ n, total, last, reason, phase }`. Point arguments are resolved
  * layout values (tables are resolved at createKit), `'player'`, `'focus'` or a
@@ -26,9 +26,6 @@ let current = {};
 
 /** The context of the action list being run: `{ n, total, last, reason, phase }`. */
 export const actionCtx = () => current;
-
-export const hasAction = (verb) => ACTIONS.has(verb);
-export const actionNames = () => [...ACTIONS.keys()];
 
 /** Registers a verb for one kit instance; the off restores the previous entry. */
 export const scopeAction = (verb, fn) => scoped(ACTIONS, verb, () => registerAction(verb, fn));

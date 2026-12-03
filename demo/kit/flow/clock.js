@@ -1,7 +1,7 @@
 import { finite, clamp } from '../util/math.js';
 
 /**
- * Clock (contract §6.4): time of day as a sim value `tod` in 0..1, read from the current
+ * Clock: time of day as a sim value `tod` in 0..1, read from the current
  * flow phase's `tod` (a number, or `[from, to]` interpolated over the phase `duration`) or a
  * `sky` verb override (`to(t | [from, to], { blend })`, which lasts until the next phase).
  * Frame side only (`sky` order 320) it calls `svc.sky.setTime(tod, { blend })` when tod

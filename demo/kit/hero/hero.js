@@ -6,7 +6,7 @@ import { aimPoint, createLatch } from './aim.js';
 import { HERO_DEF } from './moves.js';
 
 /**
- * Kit module `hero` (contract §6.3): the player character. `spawn(arch, at)` spawns the
+ * Kit module `hero`: the player character. `spawn(arch, at)` spawns the
  * archetype, adds the `player` component (stamina, combo, i-frames, the attack cue) and
  * sets the follow camera target; the FSM is siege `player.js` verbatim (`hero/moves.js`)
  * with `T.hero` numbers (defaults = siege `TUNE.player`). Input: `edge(action)` is the

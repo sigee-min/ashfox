@@ -1,5 +1,5 @@
 /**
- * Formation slots (contract §6.4): pure maths, no state. `slots(kind, n, origin, facing,
+ * Formation slots: pure maths, no state. `slots(kind, n, origin, facing,
  * spacing)` returns `n` world positions `{ x, z, yaw }` arranged around `origin` and facing
  * `facing`, a character yaw (kit convention: characters are authored facing -Z, so forward is
  * `forwardOf(yaw)`). Slot 0 is always the front-centre position, so losses reslot from the

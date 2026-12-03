@@ -1,5 +1,5 @@
 /**
- * Ballistic solvers moved verbatim from the siege util and allies (contract §6.2):
+ * Ballistic solvers moved verbatim from the siege util and allies:
  * `solveBallistic`, `solveLead`, `arcHeightAt` and `aimShot` (siege `aimBolt`, generalised
  * to any barrier: it re-solves with the high arc when a low shot from the inside would clip
  * the barrier top on its way to an outside target).

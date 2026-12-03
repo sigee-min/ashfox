@@ -1,5 +1,5 @@
 /**
- * Brain `ram` (contract §13.5, game glue): the siege ram rolls on the rail mover from the
+ * Brain `ram` (game glue): the siege ram rolls on the rail mover from the
  * warren exit to the gate, faster while its crew lives (`pace[0] + pace[1] × crewAlive`;
  * the crew are the raiders spawned with `{crew: ram.id}`). In reach of the gate it swings
  * every `strikeEvery` seconds and deals `strikeDamage` to every intact gate prop (tag

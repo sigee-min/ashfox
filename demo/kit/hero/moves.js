@@ -3,7 +3,7 @@ import { idle, move, nearestFoe, play, sound, start, tick, done, crossed } from 
 import { readMove } from './aim.js';
 
 /**
- * The hero FSM (contract §6.3): siege `player.js` verbatim with `T.hero` numbers (`p.heroCfg`)
+ * The hero FSM: siege `player.js` verbatim with `T.hero` numbers (`p.heroCfg`)
  * and the bound attack (`p.atkCfg`). Machine ctx is the player entity; `p.K` is the kit.
  * States: `locomotion` (camera-relative walk/sprint with stamina), `attack` (cue-driven
  * melee with a soft lock, input buffering and a 3-hit combo bonus), `dodge` (roll with

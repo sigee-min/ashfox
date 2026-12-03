@@ -2,7 +2,7 @@ import { groundAt, layoutName } from './layout.js';
 import { finite } from '../util/math.js';
 
 /**
- * Placeables (contract §6.4): buyable props on layout point-group slots (barricades,
+ * Placeables: buyable props on layout point-group slots (barricades,
  * braziers). `slots(group)` lists `{ id, x, z, yaw, used }` for a group (a resolved layout
  * group or its name); `place(group, unit, slotId?)` builds `T.props[unit]` on the given or
  * first free slot through `props.destructible` and marks the slot used until the prop

@@ -2,7 +2,7 @@ import { groundAt } from '../world/layout.js';
 import { flatDist, finite } from '../util/math.js';
 
 /**
- * Loot (contract §6.4): on `unit:death` a unit's archetype `loot: { gold, chance, model }` is
+ * Loot: on `unit:death` a unit's archetype `loot: { gold, chance, model }` is
  * rolled on the `'loot'` stream (chance first, then the amount) and dropped as a pickup
  * entity. Pickups within the magnet radius (`economy.magnet × progress/status magnet mods`)
  * fly to the player and are collected within 0.8 m (`econ.earn(n, 'loot')`). Pickups live

@@ -1,5 +1,5 @@
 /**
- * Kit systems on top of `game.addSystem`: named phases map to fixed orders (contract §4.4),
+ * Kit systems on top of `game.addSystem`: named phases map to fixed orders,
  * `needs` selects the id-ordered entity list from the store, `every` thins per-entity work
  * deterministically (`(frame + e.id) % every === 0`) and `budget` caps entities per step with
  * a stable rotating cursor by id. Per-step counters `{ ran, skipped }` and their peaks feed

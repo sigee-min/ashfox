@@ -2,7 +2,7 @@ import { fmt } from '../../kit/index.js';
 import { buildWalls } from './walls.js';
 
 /**
- * Thornhold glue on the kit (contract §7.1 plugins): the palisade build, the defenders at
+ * Thornhold glue on the kit plugins: the palisade build, the defenders at
  * their posts, the raid bridge (a goblin past the hold line counts towards the `reach`
  * lose rule) and the breach toast.
  */

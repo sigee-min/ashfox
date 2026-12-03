@@ -1,5 +1,5 @@
 /**
- * Palisade defences on the kit props (contract §6.5): twelve destructible wall sections
+ * Palisade defences on the kit props: twelve destructible wall sections
  * (each one opens a breach in the palisade barrier when it falls), war banners, braziers
  * and siege ladders leaning on the outermost walls (they topple with their wall).
  */

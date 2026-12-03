@@ -56,8 +56,8 @@ ctlAbility|Ability|능력
 ctlPause|Pause|일시정지
 kills|Kills|처치
 combo|Combo|연타
-damageDealt|Damage dealt|가한 피해
-damageTaken|Damage taken|받은 피해
+dealt|Damage dealt|가한 피해
+taken|Damage taken|받은 피해
 time|Time|시간
 wallsLost|Walls lost|잃은 방벽
 `;

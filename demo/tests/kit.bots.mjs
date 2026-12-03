@@ -1,5 +1,5 @@
 /**
- * Scripted players for the kit harness (kit contract §11.2). A bot is `{ name, frame(H, i) }`
+ * Scripted players for the kit harness. A bot is `{ name, frame(H, i) }`
  * and returns a scripted input frame (`move`, `press`, held actions, `intents`). Bots read
  * the sim through public state only and act through input and intents, so a run can be
  * replayed from its input log.

@@ -3,7 +3,7 @@ import { groundAt } from '../world/layout.js';
 import { CROWD_QUERY, face, seekVel, turnTo } from './steer.js';
 
 /**
- * Kit module `body` (contract §6.1): a kinematic capsule (KCC) per unit driven by a desired
+ * Kit module `body`: a kinematic capsule (KCC) per unit driven by a desired
  * velocity, with gravity, decaying knockback, snap-to-ground and fall recovery. `move` and
  * `idle` are the siege `moveActor` / `idleActor` maths verbatim. Entity fields stay on `e`
  * (`position`, `prev`, `yaw`, `velocity`, `knock`, `vy`, `grounded`, `radius`, `height`,

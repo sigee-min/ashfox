@@ -14,7 +14,7 @@ import { scopeRule } from './flow/rules.js';
 import { scopeAction } from './flow/verbs.js';
 
 /**
- * `createKit(game, ctx, spec) → K` (contract §4.1): builds the kit instance over a platform
+ * `createKit(game, ctx, spec) → K`: builds the kit instance over a platform
  * game, installs the modules in toposort order, runs their `build` hooks and the plugin
  * build, spawns the hero and initialises the flow. `K.handle` is what `setup` returns to
  * the session. Teardown (`kit_teardown`, dispose only) disposes modules in reverse order.
@@ -184,7 +184,7 @@ const createHandle = (K) => ({
   },
 });
 
-/** Builds `K` and boots the game (steps 1–6 of contract §4.1); returns `K`. */
+/** Builds `K` and boots the game; returns `K`. */
 export const createKit = (game, ctx = {}, spec = {}) => {
   const sim = { rng: 'streams', move: 'deferred', flowOrder: 'kit', ...spec.sim };
   const svc = buildServices(game, ctx);

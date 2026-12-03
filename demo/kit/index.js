@@ -1,5 +1,5 @@
 /**
- * Public entry of the gameplay kit (contract §4.8). Games import this file only (never
+ * Public entry of the gameplay kit. Games import this file only (never
  * `platform/` or `three`); the kit re-exports the platform pieces games need. Kit module
  * files import specific kit files, never this one.
  */
@@ -27,7 +27,7 @@ export {
 export { registerBrain } from './ai/brain.js';
 export { registerExecutor } from './hero/abilities.js';
 export { registerRule } from './flow/rules.js';
-export { registerAction } from './flow/phases.js';
+export { registerAction } from './flow/verbs.js';
 export { registerWidget } from './ui/registry.js';
 export { KIT_MODULES } from './modules.js';
 

@@ -17,7 +17,7 @@ import {
 import { barrierOf, crossGoal, homeOf, isOutside, outward } from './target.js';
 
 /**
- * Brain `guard` (contract §6.3), the siege RANGER verbatim: hold a post (squad slot when
+ * Brain `guard`, the siege RANGER verbatim: hold a post (squad slot when
  * present, else the spawn post), engage foes inside the leash, cross the barrier through
  * the gate, cut with the archetype attack and flinch on heavy blows. Options: `block`
  * (raise a guard against a swinging foe in front: `resist` scaled by `1 - reduce`) and
