@@ -3,8 +3,6 @@ import { any, int, list, map, num, obj, oneOf, opt, ref, str } from '../schema.j
 import { fmt } from '../util/text.js';
 import { pickKey, runActions } from './verbs.js';
 
-export { registerAction, runActions, actionCtx, pickKey } from './verbs.js';
-
 /**
  * Flow: a phase-table machine on `platform/machine.js`. The implicit
  * `start_menu` state idles until `handle.start()`, then the first update enters `first`

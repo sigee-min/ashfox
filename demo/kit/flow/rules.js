@@ -23,8 +23,6 @@ export const registerRule = (name, factory) => {
   return factory;
 };
 
-export const ruleNames = () => [...RULES.keys()];
-
 /** Registers a rule for one kit instance; the off restores the previous entry. */
 export const scopeRule = (name, factory) => scoped(RULES, name, () => registerRule(name, factory));
 

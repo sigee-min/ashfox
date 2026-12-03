@@ -27,9 +27,6 @@ let current = {};
 /** The context of the action list being run: `{ n, total, last, reason, phase }`. */
 export const actionCtx = () => current;
 
-export const hasAction = (verb) => ACTIONS.has(verb);
-export const actionNames = () => [...ACTIONS.keys()];
-
 /** Registers a verb for one kit instance; the off restores the previous entry. */
 export const scopeAction = (verb, fn) => scoped(ACTIONS, verb, () => registerAction(verb, fn));
 

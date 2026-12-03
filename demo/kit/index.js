@@ -27,7 +27,7 @@ export {
 export { registerBrain } from './ai/brain.js';
 export { registerExecutor } from './hero/abilities.js';
 export { registerRule } from './flow/rules.js';
-export { registerAction } from './flow/phases.js';
+export { registerAction } from './flow/verbs.js';
 export { registerWidget } from './ui/registry.js';
 export { KIT_MODULES } from './modules.js';
 

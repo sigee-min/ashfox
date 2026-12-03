@@ -12,11 +12,6 @@ export const put = (host, prim) => {
   return prim;
 };
 
-/** Disposes every primitive in `list`. */
-export const disposeAll = (list) => {
-  for (const p of list) p?.dispose?.();
-};
-
 /** Display name of a company record. */
 export const companyName = (K, c) => label(K, c?.nameKey, c?.kind ?? c?.id ?? '');
 

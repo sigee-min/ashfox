@@ -2,7 +2,7 @@ import { faceYaw } from '../../platform/actors.js';
 
 /**
  * Steering maths moved verbatim from the siege actor: `seek` (with crowd
- * separation), `turnTo`, `face`, `arrive` and `ring`. Pure functions over entities with
+ * separation), `turnTo` and `face`. Pure functions over entities with
  * `position` and `yaw`; the body module wraps them with the grid crowd.
  */
 
@@ -59,15 +59,3 @@ export const turnTo = (e, p, rate, dt) => {
 export const face = (e, yaw, rate, dt) => {
   e.yaw = faceYaw(e.yaw, yaw, rate * dt);
 };
-
-/** Speed scale that eases to 0 inside `slowAt` metres of the goal (stops under `stopAt`). */
-export const arrive = (dist, speed, { slowAt = 1.2, stopAt = 0.3 } = {}) =>
-  dist < stopAt ? 0 : speed * Math.min(1, dist / slowAt);
-
-/** Point on a ring of `radius` around `c` at the angle of `e` relative to `c` (+ `turn`). */
-export const ring = (e, c, radius, turn = 0) => {
-  const a = Math.atan2(e.position.x - c.x, e.position.z - c.z) + turn;
-  return { x: c.x + Math.sin(a) * radius, z: c.z + Math.cos(a) * radius };
-};
-
-export { faceYaw };
