@@ -24,7 +24,6 @@ export type {
 export { encodeRgbaBufferPng, spriteInspectSheetPng } from '../audit/sprite/sheet';
 export { parseSpriteSource } from '../project/sprite/source';
 export {
-  DEFAULT_SPRITE_THRESHOLD,
   evaluateSpriteQuality,
   formatSpriteGateFailure,
   type SpriteAuditDeduction,
@@ -83,7 +82,6 @@ export type { StructureAuditMetrics, StructureAuditReport } from '../compiler/st
 export {
   buildStructureBakedMesh,
   collectStructureCutBands,
-  compileStructureUnits as compileStructureUnitsRaw,
   decodeStructureNbt,
   encodeStructureNbt,
   type DecodedStructureNbt,

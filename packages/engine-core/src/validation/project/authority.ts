@@ -1,8 +1,5 @@
-import {
-  PROJECT_DOCUMENT_SCHEMA_VERSION,
-  isSurfacePixelDensity,
-  type ProjectDocument,
-} from '../../model';
+import { PROJECT_DOCUMENT_SCHEMA_VERSION } from '@ashfox/internal-contracts';
+import { isSurfacePixelDensity, type ProjectDocument } from '../../model';
 import type { FindingSink } from '../contract';
 import { isNonEmptyString } from '../shared/value';
 

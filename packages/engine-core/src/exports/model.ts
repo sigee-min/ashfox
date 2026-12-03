@@ -3,14 +3,12 @@ export {
   isCanonicalIsoDate,
   isClosedContractRecord,
   isNonEmptyContractText,
-  isUniqueContractTextArray,
 } from '@ashfox/internal-contracts';
 export { canonicalJsonString } from '../canonicalJson';
 export {
   CUBE_FACE_DIRECTIONS,
   IDENTITY_TRANSFORM,
   PLANE_FACE_DIRECTIONS,
-  PROJECT_DOCUMENT_SCHEMA_VERSION,
   SURFACE_PIXEL_DENSITIES,
   buildPrimitivePolygons,
   compileExpressionChannels,
@@ -52,7 +50,6 @@ export {
   type PlaneNode,
   type ProjectDocument,
   type AssetQualityProfile,
-  type CompiledForwardDirection,
   type CompiledModel,
   type ProjectForwardDirection,
   type SceneNode,
