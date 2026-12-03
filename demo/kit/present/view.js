@@ -37,7 +37,7 @@ export const baseView = (K) => {
     stamina: p ? Math.round(p.stamina ?? 0) : 0,
     staminaMax: p?.maxStamina ?? 0,
     abilityCd: p && id ? (K.abilities?.cd?.(p, id) ?? 0) : 0,
-    abilityCdMax: ability?.cooldown ?? 0,
+    abilityCdMax: (p && id ? K.abilities?.cdMax?.(p, id) : null) ?? ability?.cooldown ?? 0,
     wave,
     waves: K.flow?.total ?? K.T.flow?.total ?? 0,
     enemies: Number.isFinite(remaining) ? remaining : foes,

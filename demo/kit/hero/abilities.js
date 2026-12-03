@@ -85,10 +85,12 @@ export const createAbilities = (K) => {
   const cd = (e, id) => Math.max(0, slot(e).cd[id] ?? 0);
   const ready = (e, id) => Boolean(table()[id]) && cd(e, id) <= 0;
 
-  /** Cooldown after the status `cooldown` modifier. */
-  const cooldownOf = (e, ab) => {
+  /** Cooldown after the status `cooldown` modifier and any owned perk for this ability. */
+  const cooldownOf = (e, id, ab) => {
     const m = K.status?.mods?.(e)?.cooldown;
-    return (ab.cooldown ?? 0) * (Number.isFinite(m) ? m : 1);
+    const p = K.progress?.cooldown?.(e, id);
+    const factor = (Number.isFinite(m) ? m : 1) * (Number.isFinite(p) ? p : 1);
+    return (ab.cooldown ?? 0) * factor;
   };
 
   const toast = (e, key, vars, ms) => {
@@ -118,7 +120,9 @@ export const createAbilities = (K) => {
   const spend = (e, id) => {
     const ab = table()[id];
     if (!ab) return false;
-    slot(e).cd[id] = cooldownOf(e, ab);
+    const s = slot(e);
+    s.cd[id] = cooldownOf(e, id, ab);
+    (s.cdMax ?? (s.cdMax = {}))[id] = s.cd[id];
     pay(e, ab);
     return true;
   };
@@ -214,7 +218,14 @@ export const createAbilities = (K) => {
     for (const id of Object.keys(c)) if (c[id] > 0) c[id] = Math.max(0, c[id] - dt);
   };
 
-  return { use, ready, cd, best, tick, run, spend, kinds: () => [...EXECUTORS.keys()] };
+  /** Length of the cooldown `id` last started on `e` (perks and status mods applied). */
+  const cdMax = (e, id) => {
+    const ab = table()[id];
+    if (!ab) return 0;
+    return slot(e).cdMax?.[id] ?? cooldownOf(e, id, ab);
+  };
+
+  return { use, ready, cd, cdMax, best, tick, run, spend, kinds: () => [...EXECUTORS.keys()] };
 };
 
 /** Kit module `abilities`. Component `abilities` from the archetype ability list. */

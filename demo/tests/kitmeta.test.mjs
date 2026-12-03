@@ -1,6 +1,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { M, boot, run, metaSpec, TABLES, cleanup } from './kitmeta.fixtures.mjs';
+import { M, MODULES, boot, run, metaSpec, TABLES, cleanup } from './kitmeta.fixtures.mjs';
 
 /**
  * P6 kit meta-game: squads, waves, econ, shop, progress, flow verbs and rules, interact
@@ -228,6 +228,29 @@ test('progress promotes companies and buys perks', () => {
   K.intent('perk', { id: 'tough' });
   run(game, 0.05);
   assert.equal(K.progress.has('tough'), true);
+});
+
+test('a perk that names an ability shortens its cooldown for the player', () => {
+  const tables = {
+    ...TABLES(),
+    abilities: { shout: { exec: 'buff', targets: 'self', cooldown: 10 } },
+  };
+  tables.perks = { ...tables.perks, drill: { cost: 20, ability: 'shout', cooldown: 0.7 } };
+  const b = boot(metaSpec({ tables, modules: [...MODULES, 'abilities', 'status'] }));
+  b.handle.start();
+  run(b.game, 0.1);
+  const p = b.K.units.player;
+  p.abilities = { ids: ['shout'], cd: {} };
+  assert.ok(b.K.abilities.use(p, 'shout'));
+  assert.equal(b.K.abilities.cd(p, 'shout'), 10);
+  b.K.abilities.tick(p, 10);
+  b.K.progress.perk('drill');
+  assert.ok(b.K.abilities.use(p, 'shout'));
+  assert.ok(Math.abs(b.K.abilities.cd(p, 'shout') - 7) < 1e-9, 'perk factor 0.7 applied');
+  assert.ok(
+    Math.abs(b.K.abilities.cdMax(p, 'shout') - 7) < 1e-9,
+    'the HUD ring spans the real cooldown',
+  );
 });
 
 // ------------------------------------------------------------------ flow, verbs, rules
