@@ -16,6 +16,8 @@ export const faceYaw = (current, target, maxStep) => {
   return wrapAngle(current + step);
 };
 
+const LOWER_LOD_RE = /(?:^|_)LOD[1-9]$/i;
+
 const cloneTemplate = (template) => {
   const source = template?.isObject3D ? template : template?.scene;
   if (!source?.isObject3D) return new THREE.Group();
@@ -32,6 +34,9 @@ const cloneTemplate = (template) => {
 export const createRig = (template, { castShadow = true } = {}) => {
   const object = cloneTemplate(template);
   object.traverse((o) => {
+    // Rigs draw LOD0 only: LOD2 is an unskinned proxy that would stand still behind the
+    // animated body (e.g. a corpse). Far units switch to crowd proxies via kit sim LOD instead.
+    if (LOWER_LOD_RE.test(o.name || '')) o.visible = false;
     if (!o.isMesh) return;
     if (o.isSkinnedMesh) o.frustumCulled = false;
     o.castShadow = castShadow;

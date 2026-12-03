@@ -5,7 +5,9 @@ import { describeVirtualModule, virtualLibraryLogicalPath, type DirectoryFile } 
 import { compileExportedModuleTile } from '../../src/compiler/directory/sprite';
 import { WORLD_STD_TILE_SOURCES } from '../../src/export/targets/gltf/world/stdTileSources';
 import {
+  ATLAS_TILE_ROTATABLE,
   TERRAIN_ATLAS_TILES,
+  atlasTileUvRect,
   buildTerrainPbrAtlas,
   sampleAtlasTexel,
 } from '../../src/export/targets/gltf/world/worldAtlas';
@@ -53,6 +55,36 @@ const topGrass = sampleAtlasTexel('grass_lip', 0.5, 0.05).rgb;
 const botSoil = sampleAtlasTexel('grass_lip', 0.5, 0.72).rgb;
 assert.ok(topGrass[1] > topGrass[0], 'grass_lip top should be lush green');
 assert.ok(botSoil[0] > botSoil[2], 'grass_lip bottom should be warm textured earth');
+
+// Tiles are periodic: each UV rect must cover all 64 texels (an inset crops the wrap and draws a
+// seam at every tile boundary); the atlas keeps a wrapped gutter around each tile instead.
+for (const tile of TERRAIN_ATLAS_TILES) {
+  const [u0, v0, u1, v1] = atlasTileUvRect(tile);
+  assert.ok(Math.abs((u1 - u0) / (v1 - v0) - 0.5) < 1e-9, `${tile} rect aspect (8x4 slots)`);
+  assert.ok(Math.abs((u1 - u0) * 544 - 64) < 1e-9, `${tile} rect must span 64 texels`);
+}
+assert.equal(ATLAS_TILE_ROTATABLE[TERRAIN_ATLAS_TILES.indexOf('grass_top')], 1);
+assert.equal(ATLAS_TILE_ROTATABLE[TERRAIN_ATLAS_TILES.indexOf('bridge_timber')], 0);
+
+// Walkable ground tiles stay low-contrast (luma CV) and crack-free so fields read as turf and soil.
+const earthPath = virtualLibraryLogicalPath('std/sprite/tile/earth');
+for (const tile of ['grass_top', 'dirt', 'dirt_path']) {
+  const px = compileExportedModuleTile(files, earthPath, tile).product.raster.rgba.copy();
+  const luma: number[] = [];
+  for (let i = 0; i < px.length; i += 4) {
+    luma.push(0.2126 * px[i]! + 0.7152 * px[i + 1]! + 0.0722 * px[i + 2]!);
+  }
+  const mean = luma.reduce((a, b) => a + b, 0) / luma.length;
+  const sd = Math.sqrt(luma.reduce((a, b) => a + (b - mean) ** 2, 0) / luma.length);
+  assert.ok(sd / mean < 0.16, `${tile} luma CV ${(sd / mean).toFixed(3)} must stay < 0.16`);
+}
+const earthSource = files.get(earthPath)!.source;
+for (const tile of ['dirt', 'dirt_path']) {
+  const body = earthSource
+    .slice(earthSource.indexOf(`export tile ${tile} {`))
+    .split('export tile')[1]!;
+  assert.ok(!/pattern crack/u.test(body), `${tile} must not draw crack lines`);
+}
 
 console.log(
   `worldatlas64: ${TERRAIN_ATLAS_TILES.length} tiles + 6 std/sprite/tile/*.ashfox 64x64 verified`,

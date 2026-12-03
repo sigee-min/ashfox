@@ -1,9 +1,10 @@
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { registerMsftLod } from './msftLod.js';
 
 const MAX_CACHE_ENTRIES = 6;
 const bufferCache = new Map();
 const inflightFetches = new Map();
-const sharedLoader = new GLTFLoader();
+const sharedLoader = registerMsftLod(new GLTFLoader());
 
 const touchLru = (key, value) => {
   if (bufferCache.has(key)) bufferCache.delete(key);

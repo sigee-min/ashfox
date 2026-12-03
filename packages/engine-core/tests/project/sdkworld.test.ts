@@ -222,7 +222,11 @@ const runThreeWorldRuntimeTest = async (
         m.name = `${path.basename(url, '.glb')}_${suffix}`;
         return m;
       };
-      g.add(mkMesh('LOD0'), mkMesh('LOD1'));
+      // Chunk GLBs declare LOD distances on the owning node (node 0), not on the scene.
+      const owner = new THREE.Group();
+      owner.userData = { ashfox: { lod: { distances: [0, 96, 240] } } };
+      owner.add(mkMesh('LOD0'), mkMesh('LOD1'));
+      g.add(owner);
       return { scene: g, animations: [] };
     },
   };
@@ -262,6 +266,11 @@ const runThreeWorldRuntimeTest = async (
   assert.ok(Math.abs(lodWorldPos.x - expectedCenterX) < 1e-3);
   assert.ok(Math.abs(lodWorldPos.z - expectedCenterZ) < 1e-3);
   assert.ok(levelWorldPos.length() < 1e-3, 'LOD level mesh must keep world origin');
+  assert.deepEqual(
+    sidecarFailChunk.lod.levels.map((lv) => lv.distance),
+    [0, 96],
+    'chunk LOD must use the distances declared on its owning node',
+  );
 
   assert.equal(world.setTimeStage('night')?.stage, 'night');
   assert.equal(world.setWeather('snowstorm')?.preset, 'snowstorm');

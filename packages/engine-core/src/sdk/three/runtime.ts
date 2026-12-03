@@ -60,10 +60,26 @@ export const THREE_SERVICES = [
   '}',
 ].join('\n');
 
+// MSFT_lod: exports list only LOD0 in the scene; lower tiers are loaded from LOD0.ids and
+// parented beside it so the name-based *_LOD1 / *_LOD2 grouping (buildLodGroup) finds them.
+const THREE_MSFT_LOD_PLUGIN = [
+  'function ashfoxMsftLodPlugin(parser: GLTFParser): GLTFLoaderPlugin {',
+  '  return { name: "MSFT_lod", afterRoot: async (): Promise<void> => {',
+  '    const defs = (parser.json as { nodes?: { extensions?: { MSFT_lod?: { ids?: number[] } } }[] }).nodes ?? [];',
+  '    for (let i = 0; i < defs.length; i += 1) {',
+  '      const ids = defs[i]?.extensions?.MSFT_lod?.ids; if (!ids?.length) continue;',
+  '      const lod0 = (await parser.getDependency("node", i)) as THREE.Object3D; const host = lod0?.parent; if (!host) continue;',
+  '      for (const id of ids) { const tier = (await parser.getDependency("node", id)) as THREE.Object3D; if (tier && !tier.parent) host.add(tier); }',
+  '    }',
+  '  } };',
+  '}',
+].join('\n');
+
 export const THREE_RUNTIME_SECTION = [
   THREE_HOT_RELOAD_HELPER,
+  THREE_MSFT_LOD_PLUGIN,
   'export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {',
-  '  const gltfLoader: AshfoxGltfLoaderLike = opts.loader ?? new GLTFLoader(); gltfLoader.setMeshoptDecoder?.(MeshoptDecoder);',
+  '  const gltfLoader: AshfoxGltfLoaderLike = opts.loader ?? new GLTFLoader(); gltfLoader.setMeshoptDecoder?.(MeshoptDecoder); gltfLoader.register?.(ashfoxMsftLodPlugin);',
   '  const fetchFn = opts.fetchFn ?? (typeof fetch === "function" && Boolean(opts.manifestUrl || opts.manifest?.baseUrl || typeof location !== "undefined") ? fetch : undefined);',
   '  let manifestPromise: Promise<AshfoxManifest> | null = opts.manifest ? Promise.resolve(opts.manifest) : null;',
   '  const getManifest = (): Promise<AshfoxManifest> => {',

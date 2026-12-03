@@ -7,7 +7,7 @@
     {
       "input": "library/std",
       "ok": true,
-      "sourceHash": "11d29b5814211f6d6b34aae68c262685cf13c3841433afaa1566628b6e91fad1",
+      "sourceHash": "20d354e2c5e8da361745f3c31a44301804d01aa91dfa315481c0c1fb60e67771",
       "modules": [
         {
           "path": "library/std/core/hook/combat.ashfox",
@@ -2581,7 +2581,7 @@
         {
           "path": "library/std/sprite/tile/earth.ashfox",
           "specifier": "std/sprite/tile/earth",
-          "sha256": "565a8992bc2134a08906e9afa7f2be864d8abf2e01b1a14a67fea48ac2ffafed",
+          "sha256": "56c6c2f166cfe8c85c7a9a83056a38006b836a2a2a0b30b40872844b0f2e9c3b",
           "exports": [
             "beach_sand",
             "beach_sand",
@@ -2598,6 +2598,11 @@
             "grass_lush",
             "grass_meadow",
             "grass_top",
+            "ground_loam",
+            "ground_lush",
+            "ground_meadow",
+            "ground_path",
+            "ground_pebble",
             "sand_ripple",
             "sand_shell",
             "snow_drape_left",
