@@ -37,6 +37,7 @@ const walkWorkspaceFiles = (rootDir: string, base = ''): DirectoryFile[] => {
   const out: DirectoryFile[] = [];
   for (const entry of fs.readdirSync(rootDir, { withFileTypes: true })) {
     if (entry.name === 'dist' || entry.name === 'build') continue;
+    if (!base && entry.name === 'packs') continue; // per-game pack workspaces (own .ashfoxworkspace)
     const rel = base ? `${base}/${entry.name}` : entry.name;
     const full = path.join(rootDir, entry.name);
     if (entry.isDirectory()) out.push(...walkWorkspaceFiles(full, rel));
@@ -324,7 +325,8 @@ const testCanonicalWorkspaceShowcases = (): void => {
     assert.equal(product.structure.audit.passed, true, product.entry.entryName);
     assert.ok(product.structure.audit.score >= 85, product.entry.entryName);
     assert.equal(product.structure.audit.grade, 'excellent');
-    assert.ok((product.structure.interiorAudits ?? []).every((ia) => ia.passed && ia.score >= 85));
+    const weak = (product.structure.interiorAudits ?? []).filter((a) => !a.passed || a.score < 85);
+    assert.deepEqual(weak, [], product.entry.entryName);
     assert.ok(product.structure.bakedMesh.batches.length > 0);
     assert.ok(product.structure.playableMeta.colliders.length > 0);
     assert.ok(product.structure.playableMeta.zones.length > 0);

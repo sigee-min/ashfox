@@ -1,0 +1,113 @@
+ashfox 1
+// Goblin shaman skins: ash-green painted body (kit.GoblinSkin), bone-and-feather regalia, bone totem.
+module goblin_shaman_skins {
+  import "std/core/palette/nature" as nature;
+  import "std/core/material/wood" as wood;
+  import "./goblin_kit.ashfox" as kit;
+  import "./goblin_shaman_kit.ashfox" as sk;
+
+  export surface shaman_skin: kit.GoblinSkin {
+    material=double;
+    texture atlas {
+      density=2; atlas=(128px,128px); background=void; background_alpha=0;
+      palette {
+        void=#000000;
+        ash=(#3c4a2a,#66784a,#97a872);
+        ash_dark=(#28321c,#435034,#647450);
+        robe=(#3a2418,#5e3c26,#86603e);
+        robe_dark=(#24160e,#3c2618,#5a3c26);
+        ochre=(#6a5030,#9a7a4a,#c8a46a);
+        raven=(#121216,#262632,#444458);
+        bone=(#9a9078,#d4caa8,#f0e8cc);
+        rope=(wood.WoodParams.oak_shadow,wood.WoodParams.oak_base,wood.WoodParams.oak_light);
+        lichen=(nature.WoodlandFoliage.fern_shadow,nature.WoodlandFoliage.fern_base,nature.WoodlandFoliage.fern_light);
+        glow=#9cff6a;
+        pit=#0e140a;
+      }
+      stamp spirit_eyes { pixels="oo....oo/.gg..gg./.pp..pp."; o=ochre; g=glow; p=pit; }
+      stamp spirit_trance { pixels="oo....oo/.oo..oo./.gg..gg."; o=ochre; g=glow; }
+      stamp spirit_howl { pixels="o......o/.gg..gg./..pppp../..p..p.."; o=ochre; g=glow; p=pit; }
+      stamp hand_sigil { pixels="w.w/.w./w.w"; w=bone; }
+      chart torso box { fill=robe; roughness=0.88; grain=cloth; pattern gradient { to=robe_dark; axis=y; space=local; soft=0.3; } pattern stripe { paint=ochre; axis=x; period=5px; width=1px; } pattern ao { strength=0.5; radius=0.9u; } face north { stamp hand_sigil { at=(3px,3px); protect=true; } } }
+      chart pelvis box { fill=robe_dark; roughness=0.86; grain=cloth; pattern border { paint=ochre; width=1px; edges=bottom; } pattern ao { strength=0.4; radius=0.6u; } }
+      chart head box { fill=ash; roughness=0.78; grain=soft; pattern gradient { to=ash_dark; axis=y; space=local; soft=0.22; } pattern ao { strength=0.45; radius=0.8u; } }
+      chart snout box { fill=ash; roughness=0.78; grain=soft; pattern gradient { to=ochre; axis=z; space=local; soft=0.35; } }
+      chart ear box { fill=ash; roughness=0.8; grain=soft; pattern gradient { to=ash_dark; axis=x; space=local; soft=0.3; } pattern border { paint=ash_dark; width=1px; edges=top; } }
+      chart ear_tip box { fill=ash_dark; roughness=0.8; grain=soft; pattern gradient { to=robe_dark; axis=y; space=local; soft=0.3; } }
+      chart tusk box { fill=bone; roughness=0.42; grain=none; pattern gradient { to=ochre; axis=y; space=local; soft=0.3; } }
+      chart crest box { fill=robe; roughness=0.82; grain=soft; pattern gradient { to=robe_dark; axis=y; space=local; soft=0.3; } }
+      chart arm box { fill=ash; roughness=0.78; grain=soft; pattern gradient { to=ash_dark; axis=y; space=local; soft=0.2; } pattern stripe { paint=ochre; axis=y; period=4px; width=1px; } pattern ao { strength=0.3; radius=0.6u; } }
+      chart bracer box { fill=rope; roughness=0.82; grain=clustered; pattern stripe { paint=bone; axis=y; period=2px; width=1px; } }
+      chart hand box { fill=ash_dark; roughness=0.8; grain=soft; pattern border { paint=robe_dark; width=1px; edges=bottom; } }
+      chart leg box { fill=lichen; roughness=0.9; grain=cloth; pattern gradient { to=robe_dark; axis=y; space=local; soft=0.3; } pattern ao { strength=0.36; radius=0.7u; } }
+      chart cuff box { fill=rope; roughness=0.84; grain=clustered; pattern border { paint=ochre; width=1px; edges=top; } }
+      chart boot box { fill=robe_dark; roughness=0.86; grain=clustered; pattern stripe { paint=rope; axis=x; period=3px; width=1px; } }
+      chart belt box { fill=rope; roughness=0.82; grain=clustered; pattern stripe { paint=ochre; axis=x; period=4px; width=1px; } }
+      chart buckle box { fill=bone; roughness=0.46; grain=none; pattern gradient { to=ochre; axis=y; space=local; soft=0.4; } }
+      chart loincloth flat { coverage=111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111010011110110010000100000010; fill=robe; roughness=0.92; grain=cloth; pattern border { paint=ochre; width=1px; edges=top; } pattern gradient { to=robe_dark; axis=y; space=local; soft=0.35; } }
+      chart pauldron box { fill=rope; roughness=0.84; grain=clustered; pattern stripe { paint=robe_dark; axis=y; period=3px; width=1px; } pattern border { paint=bone; width=1px; edges=bottom; } pattern ao { strength=0.3; radius=0.5u; } }
+      chart face_neutral flat { coverage=000000000000000000000000011110011110001110011100000000000000000000000000000000000000000000000000; fill=ash; stamp spirit_eyes { at=(2px,2px); protect=true; } }
+      chart face_blink flat { coverage=000000000000000000000000011110011110001110011100000000000000000000000000000000000000000000000000; fill=ash; stamp spirit_trance { at=(2px,2px); protect=true; } }
+      chart face_snarl flat { coverage=000000000000000000000000011100001110001110011100000110011000000000000000000000000000000000000000; fill=ash; stamp spirit_howl { at=(2px,2px); protect=true; } }
+      grain soft { seed=7741; }
+      tone painterly;
+    }
+  }
+
+  export surface shaman_regalia: sk.ShamanRegaliaSurface {
+    material=double;
+    texture atlas {
+      density=2; atlas=(128px,128px); background=void; background_alpha=255;
+      palette {
+        void=#120e0a;
+        bone=(#9a9078,#d4caa8,#f0e8cc);
+        bone_old=(#6e6450,#a89c7c,#cfc4a0);
+        raven=(#121216,#262632,#444458);
+        scarlet=(#3e1a14,#5e2a20,#7e3c2c);
+        ochre=(#6a5030,#9a7a4a,#c8a46a);
+        woad=(#2c2448,#4a3c78,#7464aa);
+        hide=(wood.WoodParams.oak_shadow,wood.WoodParams.oak_base,wood.WoodParams.oak_light);
+      }
+      stamp mask_eye { pixels="w.w/.s./w.w"; w=raven; s=scarlet; }
+      chart mask box { fill=bone; roughness=0.5; grain=none; pattern gradient { to=bone_old; axis=y; space=local; soft=0.3; } pattern border { paint=woad; width=1px; edges=bottom; } pattern ao { strength=0.35; radius=0.5u; } face north { stamp mask_eye { at=(7px,0px); protect=true; } } }
+      chart cheek box { fill=bone_old; roughness=0.52; grain=none; pattern stripe { paint=scarlet; axis=y; period=3px; width=1px; } }
+      chart horn box { fill=bone; roughness=0.46; grain=none; pattern gradient { to=raven; axis=y; space=local; soft=0.45; } }
+      chart plume box { fill=raven; roughness=0.9; grain=soft; pattern gradient { to=scarlet; axis=y; space=local; soft=0.4; } pattern border { paint=bone; width=1px; edges=bottom; } }
+      chart necklace box { fill=hide; roughness=0.8; grain=clustered; pattern stripe { paint=bone; axis=x; period=2px; width=1px; } }
+      chart fang box { fill=bone; roughness=0.44; grain=none; pattern gradient { to=ochre; axis=y; space=local; soft=0.4; } }
+      chart mantle box { fill=raven; roughness=0.9; grain=soft; pattern stripe { paint=scarlet; axis=x; period=3px; width=1px; } pattern ao { strength=0.4; radius=0.6u; } }
+      chart fringe box { fill=raven; roughness=0.92; grain=soft; pattern gradient { to=hide; axis=y; space=local; soft=0.35; } pattern stripe { paint=bone; axis=x; period=4px; width=1px; } }
+      chart pouch box { fill=hide; roughness=0.82; grain=clustered; pattern border { paint=ochre; width=1px; edges=top; } pattern ao { strength=0.35; radius=0.4u; } }
+      tone painterly;
+    }
+  }
+
+  export surface bone_totem: sk.TotemSurface {
+    material=double;
+    texture atlas {
+      density=2; atlas=(128px,128px); background=void; background_alpha=255;
+      palette {
+        void=#0e0c0a;
+        driftwood=(wood.WoodParams.spruce_shadow,wood.WoodParams.spruce_base,wood.WoodParams.spruce_light);
+        bone=(#9a9078,#d4caa8,#f0e8cc);
+        bone_old=(#6e6450,#a89c7c,#cfc4a0);
+        sinew=(#5c1a14,#962c20,#d2533a);
+        jade=(#1e5a1a,#3caa2e,#9cff6a);
+        raven=(#121216,#262632,#444458);
+        socket=#120a08;
+      }
+      stamp skull_sockets { pixels="ss..ss/ss..ss"; s=socket; }
+      stamp jaw_teeth { pixels="b.b.b."; b=bone; }
+      chart haft box { fill=driftwood; roughness=0.74; grain=wood; pattern stripe { paint=sinew; axis=y; period=7px; width=1px; } }
+      chart collar box { fill=sinew; roughness=0.86; grain=cloth; pattern border { paint=bone; width=1px; edges=all; } }
+      chart skull box { fill=bone; roughness=0.48; grain=none; pattern gradient { to=bone_old; axis=y; space=local; soft=0.35; } pattern ao { strength=0.4; radius=0.6u; } face north { stamp skull_sockets { at=(1px,1px); protect=true; } } }
+      chart jaw box { fill=bone_old; roughness=0.5; grain=none; face north { stamp jaw_teeth { at=(0px,0px); protect=true; } } }
+      chart gem box { fill=jade; roughness=0.18; grain=none; }
+      chart antler box { fill=bone; roughness=0.5; grain=none; pattern gradient { to=bone_old; axis=y; space=local; soft=0.4; } }
+      chart tine box { fill=bone_old; roughness=0.5; grain=none; pattern border { paint=bone; width=1px; edges=top; } }
+      chart strand box { fill=sinew; roughness=0.88; grain=none; }
+      chart charm box { fill=raven; roughness=0.9; grain=soft; pattern border { paint=jade; width=1px; edges=bottom; } }
+      tone painterly;
+    }
+  }
+}

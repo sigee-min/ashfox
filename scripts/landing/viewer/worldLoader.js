@@ -33,9 +33,47 @@ const collectWorldFiles = (manifest, manifestUrl) => {
 
 /**
  * Loads a compiled Ashfox `.world.json` manifest together with its horizon, canopy,
- * and terrain chunk GLBs into a unified `THREE.Group` ready for Studio rendering.
+ * and terrain chunk GLBs into a unified `THREE.Group` ready for Studio rendering,
+ * plus the chunk height bins keyed `cx_cz`.
  */
-export const loadWorldFromManifestUrl = async (manifestUrl, { onProgress, signal } = {}) => {
+/**
+ * Stands each settlement placement's structure GLB on its flattened pad. The world
+ * export carries terrain only; placements name a structure, a pad position and a
+ * facing (south = 0deg, east = 90deg), which maps directly onto a Y rotation of the
+ * structure's own south-facing frame.
+ */
+const placeSettlementStructures = async (manifest, structures, signal) => {
+  const group = new THREE.Group();
+  group.name = 'settlement_structures';
+  const placements = (manifest.settlements || []).flatMap((s) => s.placements || []);
+  const ids = [...new Set(placements.map((p) => p.structure))].filter((id) => structures?.[id]);
+  if (ids.length === 0) return group;
+  const templates = new Map(
+    await Promise.all(
+      ids.map(async (id) => {
+        const url = new URL(structures[id], window.location.href).href;
+        const gltf = await loadGlbFromCache(url, { signal });
+        return [id, gltf.scene];
+      }),
+    ),
+  );
+  for (const p of placements) {
+    const template = templates.get(p.structure);
+    if (!template) continue;
+    const building = template.clone(true);
+    building.name = `structure_${p.alias}`;
+    building.position.set(p.position[0], p.padElevation ?? p.position[1], p.position[2]);
+    building.rotation.y = THREE.MathUtils.degToRad(p.facingDeg || 0);
+    building.userData.placement = p.alias;
+    group.add(building);
+  }
+  return group;
+};
+
+export const loadWorldFromManifestUrl = async (
+  manifestUrl,
+  { onProgress, signal, structures } = {},
+) => {
   const res = await fetch(manifestUrl, { signal });
   if (!res.ok) {
     throw new Error(`Failed to fetch world manifest (${res.status}): ${manifestUrl}`);
@@ -53,6 +91,22 @@ export const loadWorldFromManifestUrl = async (manifestUrl, { onProgress, signal
   };
   onProgress?.(0.08);
 
+  // Terrain height bins are optional sidecars; simulations build physics terrain from them.
+  const heightBins = new Map();
+  const heightsPromise = Promise.all(
+    (manifest.chunks || []).map(async (chunk) => {
+      const url = resolveRelativeUrl(`chunks/c_${chunk.cx}_${chunk.cz}.height.bin`, manifestUrl);
+      try {
+        const binRes = await fetch(url, { signal });
+        if (!binRes.ok) return;
+        heightBins.set(`${chunk.cx}_${chunk.cz}`, new Uint16Array(await binRes.arrayBuffer()));
+      } catch (err) {
+        if (err?.name === 'AbortError') throw err;
+      }
+    }),
+  );
+
+  const structuresPromise = placeSettlementStructures(manifest, structures, signal);
   const loaded = await Promise.all(
     files.map(async (item, index) => {
       const gltf = await loadGlbFromCache(item.url, {
@@ -78,6 +132,8 @@ export const loadWorldFromManifestUrl = async (manifestUrl, { onProgress, signal
     part.scene.name = part.name;
     root.add(part.scene);
   }
+  root.add(await structuresPromise);
+  await heightsPromise;
   onProgress?.(1);
-  return { scene: root, animations: [], manifest };
+  return { scene: root, animations: [], manifest, heightBins };
 };

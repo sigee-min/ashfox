@@ -1,0 +1,172 @@
+ashfox 1
+// Sellsword Board: a roofed timber notice board at the tavern where captains hire mercenary companies.
+// Pinned contracts carry red wax seals; a crossed-swords guild plaque crowns the frame.
+model sellsword_board {
+  import "std/core/material/wood" as wood;
+  import "std/core/material/metal" as metal;
+  import "std/core/palette/medieval" as medpal;
+  import "std/core/hook/interaction" as inter;
+  import "std/core/hook/npc" as npc;
+
+  surface contract ContractBoardSurface {
+    chart post box { coverage = opaque; }
+    chart brace box { coverage = opaque; }
+    chart foot box { coverage = opaque; }
+    chart backing box { coverage = opaque; }
+    chart frame_h box { coverage = opaque; }
+    chart roof box { coverage = opaque; }
+    chart ridge box { coverage = opaque; }
+    chart contract_tall box { coverage = opaque; }
+    chart contract_wide box { coverage = opaque; }
+    chart bounty_scroll box { coverage = opaque; }
+    chart scroll_roll box { coverage = opaque; }
+    chart nail box { coverage = opaque; }
+    chart plaque box { coverage = opaque; }
+    chart shelf box { coverage = opaque; }
+    chart coffer box { coverage = opaque; }
+    chart coin_stack box { coverage = opaque; }
+    chart inkpot box { coverage = opaque; }
+    chart quill box { coverage = opaque; }
+    chart seal_disc box { coverage = opaque; }
+    material = double;
+  }
+
+  surface guild_board: ContractBoardSurface {
+    material = double;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = #22170f;
+        oak = (wood.WoodParams.oak_shadow, wood.WoodParams.oak_base, wood.WoodParams.oak_light);
+        walnut = (medpal.GuildTimber.walnut_shadow, medpal.GuildTimber.walnut_base, medpal.GuildTimber.walnut_light);
+        shingle = (#3a2a22, #5e4334, #84604a);
+        parchment = (#a8916b, medpal.GuildTimber.parchment_base, #f2e6cc);
+        ink = (#2a1d16, #3d2b20, #59402f);
+        wax = (#5e1714, medpal.GuildTimber.wax_seal, #d4564a);
+        iron = (metal.MetalParams.iron_shadow, metal.MetalParams.iron_base, metal.MetalParams.iron_light);
+        brass = (metal.MetalParams.gold_shadow, metal.MetalParams.gold_base, metal.MetalParams.gold_light);
+        crest = (medpal.HeraldryBanner.crimson_shadow, medpal.HeraldryBanner.crimson_base, medpal.HeraldryBanner.crimson_light);
+      }
+      stamp wax_seal { pixels = ".ww./wddw/wddw/.ww."; w = wax; d = crest; }
+      stamp signature { pixels = "k.kk.k/.k..k."; k = ink; }
+      stamp swords { pixels = "s....s/.s..s./..ss../..ss../.g..g./g....g"; s = iron; g = brass; }
+      stamp coin_slot { pixels = "bbbb/b..b/bbbb"; b = void; }
+
+      chart post box { fill = oak; roughness = 0.80; grain = wood; pattern gradient { from = walnut; to = oak; axis = y; space = model; soft = 0.3; } pattern stripe { paint = walnut; axis = y; period = 5px; width = 1px; } pattern ao { strength = 0.4; radius = 0.7u; } }
+      chart brace box { fill = walnut; roughness = 0.82; grain = wood; pattern border { paint = oak; width = 1px; edges = sides; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart foot box { fill = walnut; roughness = 0.84; grain = wood; pattern gradient { to = oak; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.45; radius = 0.7u; } }
+      chart backing box { fill = oak; roughness = 0.78; grain = wood; pattern stripe { paint = walnut; axis = x; period = 6px; width = 1px; } pattern gradient { to = walnut; axis = y; space = model; soft = 0.35; } pattern ao { strength = 0.5; radius = 0.8u; } }
+      chart frame_h box { fill = walnut; roughness = 0.76; grain = wood; pattern border { paint = oak; width = 1px; edges = top; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart roof box { fill = shingle; roughness = 0.86; grain = clustered; pattern stripe { paint = walnut; axis = y; period = 3px; width = 1px; } pattern gradient { to = shingle; axis = z; space = local; soft = 0.4; } pattern ao { strength = 0.4; radius = 0.7u; } }
+      chart ridge box { fill = walnut; roughness = 0.8; grain = wood; pattern border { paint = shingle; width = 1px; edges = all; } }
+      chart contract_tall box {
+        fill = parchment; roughness = 0.9; grain = soft;
+        pattern stripe { paint = ink; axis = y; period = 3px; width = 1px; phase = 1; }
+        pattern border { paint = parchment; width = 1px; edges = all; }
+        face north { stamp wax_seal { at = (4px, 11px); protect = true; } stamp signature { at = (3px, 9px); protect = true; } }
+      }
+      chart contract_wide box {
+        fill = parchment; roughness = 0.9; grain = soft;
+        pattern stripe { paint = ink; axis = y; period = 3px; width = 1px; }
+        pattern border { paint = parchment; width = 1px; edges = all; }
+        face north { stamp wax_seal { at = (9px, 5px); protect = true; } }
+      }
+      chart bounty_scroll box {
+        fill = parchment; roughness = 0.9; grain = soft;
+        pattern gradient { to = parchment; axis = y; space = local; soft = 0.4; }
+        pattern stripe { paint = ink; axis = y; period = 4px; width = 1px; phase = 2; }
+        face north { stamp swords { at = (5px, 1px); protect = true; } stamp wax_seal { at = (6px, 14px); protect = true; } }
+      }
+      chart scroll_roll box { fill = parchment; roughness = 0.88; grain = soft; pattern border { paint = ink; width = 1px; edges = sides; } }
+      chart nail box { fill = iron; roughness = 0.38; metallic = 0.82; grain = brushed; pattern border { paint = iron; width = 1px; edges = top; } }
+      chart plaque box {
+        fill = crest; roughness = 0.6; grain = cloth;
+        pattern border { paint = brass; width = 1px; edges = all; }
+        face north { stamp swords { at = (5px, 2px); protect = true; } }
+      }
+      chart shelf box { fill = oak; roughness = 0.8; grain = wood; pattern border { paint = walnut; width = 1px; edges = top; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart coffer box {
+        fill = iron; roughness = 0.4; metallic = 0.8; grain = brushed;
+        pattern border { paint = brass; width = 1px; edges = all; }
+        face north { stamp coin_slot { at = (2px, 2px); protect = true; } }
+        face up { stamp coin_slot { at = (2px, 2px); protect = true; } }
+      }
+      chart coin_stack box { fill = brass; roughness = 0.3; metallic = 0.9; grain = brushed; pattern stripe { paint = brass; axis = y; period = 2px; width = 1px; } pattern gradient { to = brass; axis = y; space = local; soft = 0.2; } }
+      chart inkpot box { fill = ink; roughness = 0.25; grain = none; pattern border { paint = brass; width = 1px; edges = top; } pattern gradient { to = ink; axis = y; space = local; soft = 0.3; } }
+      chart quill box { fill = parchment; roughness = 0.8; grain = soft; pattern gradient { to = ink; axis = y; space = local; soft = 0.3; } }
+      chart seal_disc box { fill = wax; roughness = 0.45; grain = soft; pattern border { paint = crest; width = 1px; edges = sides; } }
+      tone painterly;
+    }
+  }
+
+  // The bounty notice hangs from its roll at the top edge, so its pivot sits on the roll.
+  rig contract ContractBoardRig {
+    joint root { parent = none; role = root; channels = (rotation, scale); }
+    joint paper { parent = root; role = prop; channels = rotation; }
+  }
+
+  skeleton ContractBoardSkeleton implements ContractBoardRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind paper { parent_origin = (7u, 31u, -1.5u); }
+  }
+
+  component ContractBoard {
+    requires rig skeleton: ContractBoardRig;
+    requires surface skin: ContractBoardSurface;
+    bind bone root to skeleton.root;
+    bind bone paper to skeleton.paper;
+    geometry {
+      bone root {
+        cube foot_l { origin = (-17u, 0u, -4u); size = (5u, 2u, 8u); mirror_x = foot_r; surface = skin.foot; }
+        cube post_l { origin = (-16u, 0u, -1.5u); size = (3u, 40u, 3u); mirror_x = post_r; surface = skin.post; }
+        cube brace_l { origin = (-15.5u, 1u, -6u); size = (2u, 12u, 2u); pivot = (-14.5u, 1u, -5u); rotation = (24deg, 0deg, 0deg); mirror_x = brace_r; surface = skin.brace; }
+        cube backing { origin = (-13u, 12u, -0.5u); size = (26u, 20u, 2u); surface = skin.backing; }
+        cube frame_top { origin = (-14u, 32u, -1.5u); size = (28u, 2u, 4u); surface = skin.frame_h; }
+        cube frame_bot { origin = (-14u, 10u, -1.5u); size = (28u, 2u, 4u); surface = skin.frame_h; }
+        wedge roof_front { origin = (-19u, 40u, -7u); size = (38u, 5u, 7u); slope = north; surface = skin.roof; }
+        wedge roof_back { origin = (-19u, 40u, 0u); size = (38u, 5u, 7u); slope = south; surface = skin.roof; }
+        cube roof_ridge { origin = (-20u, 44u, -1u); size = (40u, 2u, 2u); surface = skin.ridge; }
+        cube plaque { origin = (-6u, 34u, -2u); size = (12u, 6u, 1u); surface = skin.plaque; }
+        cube contract_a { origin = (-11.5u, 21u, -1.5u); size = (6u, 9u, 1u); pivot = (-8.5u, 29u, -1u); rotation = (0deg, 0deg, -5deg); surface = skin.contract_tall; }
+        cube contract_b { origin = (-4.5u, 22u, -1.5u); size = (6u, 9u, 1u); pivot = (-1.5u, 30u, -1u); rotation = (0deg, 0deg, 4deg); surface = skin.contract_tall; }
+        cube contract_c { origin = (2.5u, 14u, -1.5u); size = (9u, 6u, 1u); pivot = (7u, 19.5u, -1u); rotation = (0deg, 0deg, -3deg); surface = skin.contract_wide; }
+        cube contract_d { origin = (-11u, 13.5u, -1.5u); size = (9u, 6u, 1u); pivot = (-6.5u, 19u, -1u); rotation = (0deg, 0deg, 6deg); surface = skin.contract_wide; }
+        bone paper {
+          cube bounty { origin = (3u, 21.5u, -1.5u); size = (8u, 10u, 1u); pivot = (7u, 30.5u, -1.2u); rotation = (0deg, 0deg, 2deg); surface = skin.bounty_scroll; }
+        }
+        cylinder bounty_roll { origin = (2.5u, 31u, -1.6u); radius = 1u; radius_top = 1u; height = 9u; sides = 8; axis = x; surface = skin.scroll_roll; }
+        cube nail_a { origin = (-9u, 28.5u, -2u); size = (1u, 1u, 1u); surface = skin.nail; }
+        cube nail_b { origin = (-2u, 29.5u, -2u); size = (1u, 1u, 1u); surface = skin.nail; }
+        cube nail_c { origin = (6.5u, 18.5u, -2u); size = (1u, 1u, 1u); surface = skin.nail; }
+        cube nail_d { origin = (-7u, 18u, -2u); size = (1u, 1u, 1u); surface = skin.nail; }
+        cube shelf { origin = (-13u, 8u, -5u); size = (26u, 2u, 4u); surface = skin.shelf; }
+        cylinder coins_a { origin = (-8u, 10u, -3u); radius = 2u; radius_top = 2u; height = 2u; sides = 8; axis = y; surface = skin.coin_stack; }
+        cylinder coins_b { origin = (-4.5u, 10u, -3.5u); radius = 2u; radius_top = 2u; height = 2u; sides = 8; axis = y; surface = skin.coin_stack; }
+        cube inkpot { origin = (-1u, 10u, -4u); size = (2u, 2u, 2u); surface = skin.inkpot; }
+        cube quill { origin = (-0.5u, 10.5u, -3.5u); size = (1u, 6u, 1u); pivot = (0u, 11u, -3u); rotation = (-12deg, 0deg, -16deg); surface = skin.quill; }
+        cylinder wax_seal_loose { origin = (2.75u, 10u, -3.25u); radius = 1u; radius_top = 0.9u; height = 0.5u; sides = 8; axis = y; surface = skin.seal_disc; }
+        cube coffer { origin = (5u, 10u, -5u); size = (6u, 4u, 4u); surface = skin.coffer; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = ContractBoardSkeleton;
+  motions = [board_idle];
+  use ContractBoard as board { skeleton = ContractBoardRig; skin = guild_board; }
+
+  motion board_idle for ContractBoardRig {
+    duration = 2s; fps = 24; loop = loop;
+    track paper.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.6s = (-4deg, 1deg, 1.5deg) smooth; key 1.2s = (-1.5deg, -1deg, -1deg) smooth; key 2s = (0deg, 0deg, 0deg) smooth; }
+  }
+
+  preview flutter { clip = "board_idle"; time = 0.6; azimuth = 60; elevation = 10; width = 768; height = 768; }
+  preview hero { azimuth = 20; elevation = 14; width = 768; height = 768; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
+
+  anchor board_use : inter.Interactable { bone = root; at = (0u, 18u, -6u); action = use; label = "Sellsword Board"; facing = north; }
+  meta board_prompt : inter.PromptKey { target = board_use; key_hint = use; prompt_text = "Hire Sellswords"; icon_id = "ui.contract"; priority = 40; show_distance = 56u; }
+  meta board_radius : inter.TriggerRadius { target = board_use; radius = 32u; height = 40u; trigger_on = use; filter = player; }
+  anchor hire_desk : npc.VendorCounter { bone = root; at = (0u, 12u, -8u); shop_id = "sellswords:hire_board"; currency = gold; restock_delay = 0s; buyback = false; facing = north; }
+}

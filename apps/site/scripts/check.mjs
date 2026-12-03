@@ -426,17 +426,17 @@ if (!(await exists(catalogPath))) {
   failures.push('Missing media/catalog/catalog.json');
 } else {
   const catalogEntries = JSON.parse(await readFile(catalogPath, 'utf8'));
-  if (catalogEntries.length !== 116) {
-    failures.push(`Expected 116 catalog entries, got ${catalogEntries.length}`);
+  if (catalogEntries.length !== 179) {
+    failures.push(`Expected 179 catalog entries, got ${catalogEntries.length}`);
   }
   const expectedDomainCounts = {
-    model: 40,
-    structure: 9,
-    world: 2,
-    vfx: 21,
+    model: 64,
+    structure: 15,
+    world: 3,
+    vfx: 35,
     sprite: 16,
     tile: 5,
-    sound: 23,
+    sound: 41,
   };
   const versionQueryPattern = /\?v=[a-f0-9]{12}$/;
   const stripQuery = (href) => href.split('?')[0];

@@ -1,0 +1,97 @@
+ashfox 1
+sound crossbow_shot {
+  import "std/sound/combat/blade" as blade_kit;
+  import "std/sound/foley/door" as door_kit { pitch = 150hz; };
+
+  preview inspect { sheet = inspect; }
+  profile = impact;
+  duration = 0.6s;
+  seed = 9331;
+  space { preset = courtyard; mix = 20%; decay = 0.7s; }
+
+  // Trigger nut release: small steel latch click
+  voice nut_release : modal_plate {
+    material = steel;
+    pitch = 1650hz;
+    size = 0.42;
+    hardness = 0.92;
+    damping = 0.6;
+    brightness = 0.7;
+    modes = 10;
+    strike = mallet;
+    stereo_spread = 0.2;
+    highpass = 400hz;
+    filter : lowpass { cutoff = 7500hz; q = 0.8; }
+    eq { mid = (3200hz, -3db, 1.2); }
+    gain { env = ad; attack = 2ms; peak = 0.7; curve = exp; }
+  }
+
+  // Heavy bowstring snap: stiff low string twang
+  voice string_twang : waveguide {
+    model = string;
+    pitch = log(0: 150hz -> 0.2: 118hz -> 1: 108hz);
+    damping = 0.5;
+    stiffness = 0.55;
+    brightness = 0.62;
+    highpass = 60hz;
+    lowpass = 5200hz;
+    eq { low = (130hz, 3db); mid = (1400hz, -2db, 1.0); }
+    drive : tape { amount = 1.3; }
+    gain { env = ad; attack = 2ms; peak = 0.9; curve = exp; }
+  }
+
+  // Steel prod limbs slamming forward
+  voice prod_slap : modal_plate {
+    material = iron;
+    pitch = 410hz;
+    size = 0.9;
+    hardness = 0.86;
+    damping = 0.58;
+    brightness = 0.58;
+    modes = 12;
+    strike = mallet;
+    twin_beat = 0.3;
+    splash = 0.36;
+    stereo_spread = 0.4;
+    highpass = 90hz;
+    filter : lowpass { cutoff = log(0: 7000hz -> 1: 2400hz); q = 0.8; }
+    gain { env = ad; attack = 2ms; peak = 0.72; curve = exp; }
+  }
+
+  // Recoil body thump into the shoulder (sub/body band)
+  voice stock_thump : noise {
+    color = brown;
+    filter : lowpass { cutoff = log(0: 260hz -> 1: 90hz); q = 0.8; }
+    highpass = 38hz;
+    eq { low = (90hz, 4db); }
+    gain { env = ad; attack = 2ms; peak = 0.8; curve = exp; }
+  }
+
+  // Bolt fletching whistle leaving the rail
+  voice bolt_flight : aero_whoosh {
+    velocity = lin(0: 2.6 -> 0.4: 1.4 -> 1: 0.2);
+    thickness = 0.18;
+    doppler = 0.8;
+    sweep_pan = -0.1 -> 0.6;
+    noise_tone = 0.62;
+    highpass = 300hz;
+    filter : lowpass { cutoff = log(0: 9500hz -> 1: 2600hz); q = 0.75; }
+    eq { mid = (3200hz, -3db, 0.9); }
+    gain { env = ad; attack = 3ms; peak = 0.62; curve = exp; }
+  }
+
+  seq shot {
+    start = 4ms;
+    step nut { voice = nut_release; at = 0s; duration = 60ms; vary_pitch = -60cents..60cents; vary_gain = 90%..110%; }
+    step twang { voice = string_twang; at = 6ms; duration = 380ms; vary_pitch = -40cents..40cents; vary_gain = 94%..106%; }
+    step prod { voice = prod_slap; at = 8ms; duration = 240ms; vary_pitch = -50cents..50cents; }
+    step thump { voice = stock_thump; at = 6ms; duration = 200ms; }
+    step stock { voice = door_kit.timber_knock; at = 10ms; duration = 200ms; gain = 0.55; vary_pitch = -40cents..40cents; }
+    step flight { voice = bolt_flight; at = 14ms; duration = 420ms; vary_gain = 88%..112%; }
+    step slice { voice = blade_kit.air_slice; at = 40ms; duration = 320ms; gain = 0.4; vary_pitch = -60cents..60cents; }
+  }
+
+  variants { base = 42; alternate = 43; }
+  playback = oneshot;
+  master { gain = 7db; target = -13lufs; peak = -1.2db; punch = 25%; warmth = 18%; air = 10%; glue = 15%; limit = true; }
+}

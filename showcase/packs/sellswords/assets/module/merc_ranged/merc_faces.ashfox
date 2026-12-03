@@ -1,0 +1,157 @@
+ashfox 1
+module merc_faces{
+import "std/model/anatomy/human_body" as body_kit;
+// Shared HumanFaceSurface packs for the merc_ranged family. One expression
+// layout (neutral/blink/happy/angry/hurt on a 6u x 4u slot) re-tinted per
+// character; any HumanBody or DwarfBody model can plug these in directly.
+export surface merc_face_skin: body_kit.HumanFaceSurface{
+material=cutout;
+texture atlas{
+density=2;atlas=(128px,128px);background=void;background_alpha=0;
+palette{
+void=#000000;
+skin=(#a86e52,#d39a7a,#f2c2a2);
+lash=#241a16;
+iris=#4a5f7a;
+glint=#ffffff;
+mouth=#6b3430;
+hurt_red=#c23c3c;
+}
+stamp eyes_neutral{pixels="ll......ll/lgi....igl/.wi....iw.";l=lash;i=iris;g=glint;w=glint;}
+stamp eyes_blink{pixels="........../lll....lll/.l......l.";l=lash;}
+stamp eyes_happy{pixels="..l....l../.l.l..l.l./..mmmmmm..";l=lash;m=mouth;}
+stamp eyes_angry{pixels="l........l/.lgi..igl./...mmmm...";l=lash;i=iris;g=glint;m=mouth;}
+stamp eyes_hurt{pixels="l.l....l.l/.l......l./..mmmmmm..";l=lash;m=hurt_red;}
+stamp mouth_neutral{pixels="mmmmm";m=mouth;}
+chart neutral flat{
+coverage=000000000000000000000000001100001100011100001110001100001100000000000000000011110000000000000000;
+fill=skin;
+stamp eyes_neutral{at=(1px,2px);protect=true;}
+stamp mouth_neutral{at=(4px,6px);protect=true;}
+}
+chart blink flat{
+coverage=000000000000000000000000000000000000011100001110000000000000000000000000000011110000000000000000;
+fill=skin;
+stamp eyes_blink{at=(1px,2px);protect=true;}
+stamp mouth_neutral{at=(4px,6px);protect=true;}
+}
+chart happy flat{
+coverage=000000000000000000000000001100001100010010010010000111111000000000000000000000000000000000000000;
+fill=skin;
+stamp eyes_happy{at=(1px,2px);protect=true;}
+}
+chart angry flat{
+coverage=000000000000000000000000110000000011001110011100000111111000000000000000000000000000000000000000;
+fill=skin;
+stamp eyes_angry{at=(1px,2px);protect=true;}
+}
+chart hurt flat{
+coverage=000000000000000000000000001010010100000100001000000111111000000000000000000000000000000000000000;
+fill=skin;
+stamp eyes_hurt{at=(1px,2px);protect=true;}
+}
+grain soft{seed=4417;}
+tone painterly;
+}
+}
+export surface wizard_face_skin: body_kit.HumanFaceSurface{
+material=cutout;
+texture atlas{
+density=2;atlas=(128px,128px);background=void;background_alpha=0;
+palette{
+void=#000000;
+skin=(#9c6c56,#c9967c,#e8bba0);
+lash=#3a3430;
+iris=#3f7a6e;
+glint=#ffffff;
+mouth=#6b3430;
+hurt_red=#c23c3c;
+}
+stamp eyes_neutral{pixels="ll......ll/lgi....igl/.wi....iw.";l=lash;i=iris;g=glint;w=glint;}
+stamp eyes_blink{pixels="........../lll....lll/.l......l.";l=lash;}
+stamp eyes_happy{pixels="..l....l../.l.l..l.l./..mmmmmm..";l=lash;m=mouth;}
+stamp eyes_angry{pixels="l........l/.lgi..igl./...mmmm...";l=lash;i=iris;g=glint;m=mouth;}
+stamp eyes_hurt{pixels="l.l....l.l/.l......l./..mmmmmm..";l=lash;m=hurt_red;}
+stamp mouth_neutral{pixels="mmmmm";m=mouth;}
+chart neutral flat{
+coverage=000000000000000000000000001100001100011100001110001100001100000000000000000011110000000000000000;
+fill=skin;
+stamp eyes_neutral{at=(1px,2px);protect=true;}
+stamp mouth_neutral{at=(4px,6px);protect=true;}
+}
+chart blink flat{
+coverage=000000000000000000000000000000000000011100001110000000000000000000000000000011110000000000000000;
+fill=skin;
+stamp eyes_blink{at=(1px,2px);protect=true;}
+stamp mouth_neutral{at=(4px,6px);protect=true;}
+}
+chart happy flat{
+coverage=000000000000000000000000001100001100010010010010000111111000000000000000000000000000000000000000;
+fill=skin;
+stamp eyes_happy{at=(1px,2px);protect=true;}
+}
+chart angry flat{
+coverage=000000000000000000000000110000000011001110011100000111111000000000000000000000000000000000000000;
+fill=skin;
+stamp eyes_angry{at=(1px,2px);protect=true;}
+}
+chart hurt flat{
+coverage=000000000000000000000000001010010100000100001000000111111000000000000000000000000000000000000000;
+fill=skin;
+stamp eyes_hurt{at=(1px,2px);protect=true;}
+}
+grain soft{seed=5129;}
+tone painterly;
+}
+}
+export surface dwarf_face_skin: body_kit.HumanFaceSurface{
+material=cutout;
+texture atlas{
+density=2;atlas=(128px,128px);background=void;background_alpha=0;
+palette{
+void=#000000;
+skin=(#a8664c,#d48c6c,#f0b294);
+lash=#4a2414;
+iris=#5a3a22;
+glint=#ffffff;
+mouth=#6b3430;
+hurt_red=#c23c3c;
+}
+stamp eyes_neutral{pixels="ll......ll/lgi....igl/.wi....iw.";l=lash;i=iris;g=glint;w=glint;}
+stamp eyes_blink{pixels="........../lll....lll/.l......l.";l=lash;}
+stamp eyes_happy{pixels="..l....l../.l.l..l.l./..mmmmmm..";l=lash;m=mouth;}
+stamp eyes_angry{pixels="l........l/.lgi..igl./...mmmm...";l=lash;i=iris;g=glint;m=mouth;}
+stamp eyes_hurt{pixels="l.l....l.l/.l......l./..mmmmmm..";l=lash;m=hurt_red;}
+stamp mouth_neutral{pixels="mmmmm";m=mouth;}
+chart neutral flat{
+coverage=000000000000000000000000001100001100011100001110001100001100000000000000000011110000000000000000;
+fill=skin;
+stamp eyes_neutral{at=(1px,2px);protect=true;}
+stamp mouth_neutral{at=(4px,6px);protect=true;}
+}
+chart blink flat{
+coverage=000000000000000000000000000000000000011100001110000000000000000000000000000011110000000000000000;
+fill=skin;
+stamp eyes_blink{at=(1px,2px);protect=true;}
+stamp mouth_neutral{at=(4px,6px);protect=true;}
+}
+chart happy flat{
+coverage=000000000000000000000000001100001100010010010010000111111000000000000000000000000000000000000000;
+fill=skin;
+stamp eyes_happy{at=(1px,2px);protect=true;}
+}
+chart angry flat{
+coverage=000000000000000000000000110000000011001110011100000111111000000000000000000000000000000000000000;
+fill=skin;
+stamp eyes_angry{at=(1px,2px);protect=true;}
+}
+chart hurt flat{
+coverage=000000000000000000000000001010010100000100001000000111111000000000000000000000000000000000000000;
+fill=skin;
+stamp eyes_hurt{at=(1px,2px);protect=true;}
+}
+grain soft{seed=6211;}
+tone painterly;
+}
+}
+}

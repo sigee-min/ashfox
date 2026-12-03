@@ -7,7 +7,7 @@
     {
       "input": "showcase/.ashfoxworkspace",
       "ok": true,
-      "sourceHash": "sha256:f09578ce28bfabac45d8ea9333469167f20d413131901478131ef64eebab48ca",
+      "sourceHash": "sha256:c1e8f50ec7b8a752a0ecdaffa6e51a1418bc4c6c34c4358369f953e91e49d85d",
       "products": [
         {
           "entry": "sounds/arcane_cast",
@@ -48,6 +48,20 @@
             {
               "id": "base",
               "sha256": "2b8682fe1ff0368114c198397d9e8e951575533f2db7d397dc1fa61cc60235a4"
+            }
+          ]
+        },
+        {
+          "entry": "sounds/distant_battle",
+          "kind": "sound",
+          "variants": [
+            {
+              "id": "alternate",
+              "sha256": "392a926173ed41ea6eae684d9f31b941e0a9ea755ada81d28045363b72d992e7"
+            },
+            {
+              "id": "base",
+              "sha256": "0ebaa4780365125d6ac6a12db657c72122cea05f7b3ffdb8d5e2a07ef85425d6"
             }
           ]
         },
@@ -220,6 +234,34 @@
           ]
         },
         {
+          "entry": "sounds/rally_horn",
+          "kind": "sound",
+          "variants": [
+            {
+              "id": "alternate",
+              "sha256": "b8be87bf9ebb3c6800157635e9f86422224bbb24fdeaa785c04ee0204b40110b"
+            },
+            {
+              "id": "base",
+              "sha256": "1e5d737e6468aec973703a88c69a915608cdee723551da5da5bb589f3ed3c6d1"
+            }
+          ]
+        },
+        {
+          "entry": "sounds/ram_impact",
+          "kind": "sound",
+          "variants": [
+            {
+              "id": "alternate",
+              "sha256": "6ab5dfca423d52b19c21176f6fe3811341acd49bb5b40d642212e40f0f014c12"
+            },
+            {
+              "id": "base",
+              "sha256": "5eeb6827fb94e5cf7ef6965d7b9bdc1db3b5fef6f9252b644f882fbc17081126"
+            }
+          ]
+        },
+        {
           "entry": "sounds/saferoom_latch",
           "kind": "sound",
           "variants": [
@@ -330,6 +372,20 @@
               "sha256": "d8edd92e9129882cb8fbb0543c5e81b671d4356d02eb2c2344d2318719069180"
             }
           ]
+        },
+        {
+          "entry": "sounds/warlord_impact",
+          "kind": "sound",
+          "variants": [
+            {
+              "id": "alternate",
+              "sha256": "5b016720c8880b02e8d06e36738441b3c6eeb40375a1d0cd06c7ff5579a210e8"
+            },
+            {
+              "id": "base",
+              "sha256": "702548554ebe0f4c45599e0e89a207befd89db3f9e962f4d2a81061145738c1c"
+            }
+          ]
         }
       ],
       "files": [
@@ -356,6 +412,14 @@
         {
           "path": "assets/claw_hit/claw_hit/base.wav",
           "sha256": "2b8682fe1ff0368114c198397d9e8e951575533f2db7d397dc1fa61cc60235a4"
+        },
+        {
+          "path": "assets/distant_battle/distant_battle/alternate.wav",
+          "sha256": "392a926173ed41ea6eae684d9f31b941e0a9ea755ada81d28045363b72d992e7"
+        },
+        {
+          "path": "assets/distant_battle/distant_battle/base.wav",
+          "sha256": "0ebaa4780365125d6ac6a12db657c72122cea05f7b3ffdb8d5e2a07ef85425d6"
         },
         {
           "path": "assets/energy/energy/alternate.wav",
@@ -454,6 +518,22 @@
           "sha256": "7fe98354543482979c8d3fe55fe48cd2795a3e8ee6685f6485fd4a13688ccabf"
         },
         {
+          "path": "assets/rally_horn/rally_horn/alternate.wav",
+          "sha256": "b8be87bf9ebb3c6800157635e9f86422224bbb24fdeaa785c04ee0204b40110b"
+        },
+        {
+          "path": "assets/rally_horn/rally_horn/base.wav",
+          "sha256": "1e5d737e6468aec973703a88c69a915608cdee723551da5da5bb589f3ed3c6d1"
+        },
+        {
+          "path": "assets/ram_impact/ram_impact/alternate.wav",
+          "sha256": "6ab5dfca423d52b19c21176f6fe3811341acd49bb5b40d642212e40f0f014c12"
+        },
+        {
+          "path": "assets/ram_impact/ram_impact/base.wav",
+          "sha256": "5eeb6827fb94e5cf7ef6965d7b9bdc1db3b5fef6f9252b644f882fbc17081126"
+        },
+        {
           "path": "assets/saferoom_latch/saferoom_latch/alternate.wav",
           "sha256": "9e96dc755cd55bf46ce943e2d75b643855a43e5256cb6f60c6849f5219f023b1"
         },
@@ -516,6 +596,14 @@
         {
           "path": "assets/undead_horde/undead_horde/base.wav",
           "sha256": "d8edd92e9129882cb8fbb0543c5e81b671d4356d02eb2c2344d2318719069180"
+        },
+        {
+          "path": "assets/warlord_impact/warlord_impact/alternate.wav",
+          "sha256": "5b016720c8880b02e8d06e36738441b3c6eeb40375a1d0cd06c7ff5579a210e8"
+        },
+        {
+          "path": "assets/warlord_impact/warlord_impact/base.wav",
+          "sha256": "702548554ebe0f4c45599e0e89a207befd89db3f9e962f4d2a81061145738c1c"
         }
       ]
     }

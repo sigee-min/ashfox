@@ -1,0 +1,133 @@
+ashfox 1
+module wolf_skins {
+  import "./wolf_rig.ashfox" as rig;
+  import "std/model/anatomy/head" as head_kit;
+  export surface dire_coat: rig.DireCoat {
+    material = double;
+    texture atlas {
+      density = 2; background = v; background_alpha = 0;
+      palette {
+        v = #000000;
+        fur = (#3a322b, #4a4038, #66584a);
+        fur_dark = (#26211d, #322b26, #433a33);
+        rim = (#6e6252, #8c7e6b, #ab9c86);
+        pale = (#8a7f70, #b3a590, #d6c8b1);
+        scar = (#5e2a24, #8a3c33, #b05a4c);
+        leather = (#3a2416, #5a3a24, #7c5536);
+        iron = (#4a4f57, #737a84, #a3abb5);
+        bone = (#a89c80, #d1c4a4, #ede3c8);
+        nose_k = (#141210, #1f1c19, #2b2723);
+        k = #121010;
+      }
+      stamp scar_x { pixels = "s...s/.s.s./..s../.s.s./s...s"; s = scar; }
+      stamp claw_marks { pixels = "s.s.s/s.s.s/s.s.s/.s.s."; s = scar; }
+      chart haunch box { fill = fur; roughness = 0.88; grain = clustered; pattern gradient { from = fur_dark; to = fur; axis = y; space = model; soft = 0.3; } pattern border { paint = rim; width = 1px; edges = top; } pattern blotch { paint = fur_dark; scale = (6px, 6px, 6px); density = 0.12; phase = 3; } pattern ao { strength = 0.4; radius = 1u; } }
+      chart barrel box { fill = fur; roughness = 0.88; grain = clustered; pattern gradient { from = fur_dark; to = fur; axis = y; space = model; soft = 0.3; } pattern border { paint = rim; width = 1px; edges = top; } pattern ao { strength = 0.4; radius = 1u; } face west { stamp claw_marks { at = (6px, 4px); protect = true; } } }
+      chart belly box { fill = pale; roughness = 0.9; grain = soft; pattern ao { strength = 0.3; radius = 0.5u; } }
+      chart chest box { fill = fur; roughness = 0.88; grain = clustered; pattern gradient { from = pale; to = fur; axis = y; space = model; soft = 0.4; } pattern ao { strength = 0.4; radius = 1u; } }
+      chart mane box { fill = pale; roughness = 0.92; grain = clustered; pattern gradient { from = fur; to = pale; axis = y; space = local; soft = 0.4; } pattern stripe { paint = rim; axis = x; period = 4px; width = 1px; } pattern ao { strength = 0.3; radius = 1u; } }
+      chart ruff box { fill = pale; roughness = 0.92; grain = soft; pattern gradient { from = fur; to = pale; axis = y; space = local; soft = 0.35; } }
+      chart hackle box { fill = rim; roughness = 0.92; grain = soft; pattern gradient { from = fur; to = pale; axis = y; space = local; soft = 0.35; } }
+      chart harness box { fill = leather; roughness = 0.78; grain = clustered; pattern stripe { paint = iron; axis = y; period = 6px; width = 1px; } pattern border { paint = iron; width = 1px; edges = top; } pattern ao { strength = 0.35; radius = 1u; } }
+      chart neck box { fill = fur; roughness = 0.88; grain = clustered; pattern gradient { from = pale; to = rim; axis = y; space = local; soft = 0.35; } pattern ao { strength = 0.4; radius = 1u; } }
+      chart collar box { fill = leather; roughness = 0.76; grain = clustered; pattern stripe { paint = iron; axis = x; period = 3px; width = 1px; } pattern border { paint = iron; width = 1px; edges = all; } }
+      chart skull box { fill = fur; roughness = 0.86; grain = clustered; pattern gradient { from = fur; to = rim; axis = y; space = local; soft = 0.35; } pattern ao { strength = 0.35; radius = 1u; } face east { stamp scar_x { at = (4px, 6px); protect = true; } } }
+      chart brow box { fill = rim; roughness = 0.9; grain = soft; pattern edge { width = 1px; mode = wear; } }
+      chart muzzle box { fill = pale; roughness = 0.84; grain = soft; pattern gradient { from = fur; to = pale; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.3; radius = 0.5u; } }
+      chart nose box { fill = nose_k; roughness = 0.25; grain = none; }
+      chart fang box { fill = bone; roughness = 0.4; grain = none; }
+      chart jaw box { fill = pale; roughness = 0.86; grain = soft; pattern border { paint = scar; width = 1px; edges = top; } }
+      chart ear box { fill = fur; roughness = 0.86; grain = soft; pattern gradient { from = scar; to = rim; axis = y; space = local; soft = 0.3; } }
+      chart cheek flat { coverage = 001111011111111111111111111111011111001111000111; fill = pale; roughness = 0.92; grain = soft; pattern gradient { from = fur; to = pale; axis = v; space = local; soft = 0.3; } }
+      chart foreleg box { fill = fur; roughness = 0.88; grain = clustered; pattern gradient { from = fur_dark; to = rim; axis = y; space = model; soft = 0.35; } pattern ao { strength = 0.35; radius = 1u; } }
+      chart shank box { fill = fur_dark; roughness = 0.88; grain = soft; pattern gradient { from = fur_dark; to = fur; axis = y; space = local; soft = 0.35; } pattern ao { strength = 0.3; radius = 0.5u; } }
+      chart paw box { fill = fur_dark; roughness = 0.88; grain = soft; pattern gradient { from = nose_k; to = fur_dark; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.3; radius = 0.5u; } }
+      chart claws box { fill = nose_k; roughness = 0.5; grain = none; pattern stripe { paint = bone; axis = x; period = 3px; width = 1px; } }
+      chart thigh box { fill = fur; roughness = 0.88; grain = clustered; pattern gradient { from = fur_dark; to = rim; axis = y; space = model; soft = 0.4; } pattern blotch { paint = fur_dark; scale = (6px, 6px, 6px); density = 0.1; phase = 9; } pattern ao { strength = 0.4; radius = 1u; } }
+      chart tail_base box { fill = fur; roughness = 0.9; grain = soft; pattern gradient { from = rim; to = fur_dark; axis = z; space = local; soft = 0.35; } }
+      chart tail_mid box { fill = fur; roughness = 0.92; grain = clustered; pattern gradient { from = fur_dark; to = rim; axis = y; space = local; soft = 0.35; } pattern ao { strength = 0.3; radius = 1u; } }
+      chart tail_tip box { fill = pale; roughness = 0.92; grain = soft; pattern gradient { from = fur_dark; to = pale; axis = z; space = local; soft = 0.35; } }
+      grain clustered { seed = 7711; } tone painterly;
+    }
+  }
+
+  export surface dire_eyes: rig.DireWolfEyes {
+    material = cutout;
+    texture atlas {
+      density = 2; background = v; background_alpha = 0; render_mode = emissive;
+      palette { v = #000000; b = (#1f1c1a, #2c2825, #3d3733); y = (#c9461a, #ff6a2a, #ffb36b); k = (#120808, #200c0a, #301210); }
+      stamp eyes_neutral { pixels = "................/.bbb........bbb./.kyy........yyk./..kk........kk../................/................"; b = b; y = y; k = k; }
+      stamp eyes_blink { pixels = "................/................/.bbbb......bbbb./.kkkk......kkkk./................/................"; b = b; k = k; }
+      stamp eyes_snarl { pixels = "b..............b/.bbb........bbb./..kyy......yyk../...kk......kk.../................/................"; b = b; y = y; k = k; }
+      chart neutral flat { coverage = 000000000000000001110000000011100111000000001110001100000000110000000000000000000000000000000000; fill = b; stamp eyes_neutral { at = (0px, 0px); protect = true; } }
+      chart blink flat { coverage = 000000000000000000000000000000000111100000011110011110000001111000000000000000000000000000000000; fill = b; stamp eyes_blink { at = (0px, 0px); protect = true; } }
+      chart snarl flat { coverage = 100000000000000101110000000011100011100000011100000110000001100000000000000000000000000000000000; fill = b; stamp eyes_snarl { at = (0px, 0px); protect = true; } }
+      tone voxel;
+    }
+  }
+
+  export surface rider_gear: rig.RiderGear {
+    material = double;
+    texture atlas {
+      density = 2; background = v; background_alpha = 0;
+      palette {
+        v = #000000;
+        skin = (#3c5c22, #6f9c3b, #a7cf5e);
+        leather = (#3e2616, #643f26, #8c5c3a);
+        hide = (#5a4630, #7f6545, #a3875f);
+        iron = (#555c66, #858d98, #b8c0ca);
+        rust = (#5c2e18, #8a4724, #b46636);
+        red = (#5c1915, #8f2a22, #c2453a);
+        bone = (#a89c80, #d1c4a4, #ede3c8);
+        wood = (#3d2a1a, #5c4029, #7d5a3c);
+        k = #141210;
+      }
+      stamp eye_sigil { pixels = "..kkk../.k...k./k..k..k/.k...k./..kkk.."; k = k; }
+      stamp skull_mark { pixels = "bbb/bkb/.b."; b = bone; k = k; }
+      chart blanket box { fill = red; roughness = 0.86; grain = cloth; pattern border { paint = bone; width = 1px; edges = bottom; } pattern stripe { paint = leather; axis = z; period = 5px; width = 1px; } }
+      chart seat box { fill = leather; roughness = 0.74; grain = clustered; pattern ao { strength = 0.35; radius = 0.5u; } }
+      chart saddle_rim box { fill = leather; roughness = 0.74; grain = clustered; pattern border { paint = iron; width = 1px; edges = top; } }
+      chart trophy box { fill = bone; roughness = 0.6; grain = none; face west { stamp skull_mark { at = (0px, 0px); protect = true; } } }
+      chart hips box { fill = hide; roughness = 0.82; grain = clustered; pattern border { paint = leather; width = 1px; edges = top; } pattern ao { strength = 0.35; radius = 0.5u; } }
+      chart thigh box { fill = hide; roughness = 0.82; grain = clustered; pattern gradient { from = leather; to = hide; axis = y; space = local; soft = 0.3; } }
+      chart shin box { fill = skin; roughness = 0.8; grain = soft; pattern border { paint = leather; width = 1px; edges = top; } }
+      chart boot box { fill = leather; roughness = 0.78; grain = clustered; pattern border { paint = iron; width = 1px; edges = bottom; } }
+      chart waist box { fill = leather; roughness = 0.8; grain = clustered; pattern stripe { paint = iron; axis = y; period = 4px; width = 1px; } }
+      chart chest box { fill = hide; roughness = 0.82; grain = clustered; pattern gradient { from = leather; to = hide; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.35; radius = 1u; } face north { stamp eye_sigil { at = (4px, 2px); protect = true; } } }
+      chart neck box { fill = skin; roughness = 0.8; grain = soft; }
+      chart pauldron box { fill = iron; roughness = 0.38; metallic = 0.75; grain = brushed; pattern gradient { from = rust; to = iron; axis = y; space = local; soft = 0.35; } }
+      chart upper_arm box { fill = skin; roughness = 0.8; grain = soft; pattern gradient { from = skin; to = leather; axis = y; space = local; soft = 0.3; } }
+      chart forearm box { fill = leather; roughness = 0.8; grain = clustered; pattern stripe { paint = hide; axis = z; period = 3px; width = 1px; } }
+      chart fist box { fill = skin; roughness = 0.8; grain = soft; pattern ao { strength = 0.3; radius = 0.5u; } }
+      chart shield box { fill = wood; roughness = 0.84; grain = wood; pattern border { paint = iron; width = 1px; edges = all; } pattern stripe { paint = red; axis = z; period = 4px; width = 2px; } }
+      chart boss box { fill = iron; roughness = 0.34; metallic = 0.8; grain = brushed; }
+      chart lance box { fill = wood; roughness = 0.84; grain = wood; pattern stripe { paint = red; axis = z; period = 8px; width = 2px; } }
+      chart lance_tip box { fill = iron; roughness = 0.3; metallic = 0.85; grain = brushed; pattern gradient { from = rust; to = iron; axis = z; space = local; soft = 0.3; } }
+      chart vamplate box { fill = iron; roughness = 0.36; metallic = 0.8; grain = brushed; pattern border { paint = rust; width = 1px; edges = all; } }
+      chart pole box { fill = wood; roughness = 0.86; grain = wood; }
+      chart saddle_rim_back box { fill = leather; roughness = 0.74; grain = clustered; pattern border { paint = iron; width = 1px; edges = top; } pattern ao { strength = 0.3; radius = 0.5u; } }
+      chart quiver box { fill = hide; roughness = 0.82; grain = clustered; pattern gradient { from = leather; to = hide; axis = y; space = local; soft = 0.3; } pattern border { paint = bone; width = 1px; edges = top; } pattern ao { strength = 0.3; radius = 0.5u; } }
+      chart javelin box { fill = wood; roughness = 0.84; grain = wood; pattern stripe { paint = bone; axis = y; period = 6px; width = 1px; } }
+      chart javelin_tip box { fill = iron; roughness = 0.32; metallic = 0.82; grain = brushed; pattern gradient { from = rust; to = iron; axis = y; space = local; soft = 0.3; } }
+      chart pennant flat { coverage = 111111111111111111111111111100111111100011111111101111111111; fill = red; roughness = 0.86; grain = cloth; pattern border { paint = bone; width = 1px; edges = top; } }
+      chart flag flat { coverage = 111101111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111110011101111100011001110000010001100; fill = red; roughness = 0.86; grain = cloth; pattern border { paint = bone; width = 1px; edges = top; } stamp skull_mark { at = (4px, 3px); protect = true; } }
+      grain clustered { seed = 7712; } tone painterly;
+    }
+  }
+
+  export surface rider_head_skin: head_kit.GoblinHeadSurface {
+    material = double;
+    texture atlas {
+      density = 2; background = void; background_alpha = 255;
+      palette { void = #212b17; skin = (#3c5c22, #6f9c3b, #a7cf5e); skin_dark = (#2c441a, #50752b, #7ea644); tooth = (#9c8b68, #d9c79b, #f0e4c8); red = (#5c1915, #8f2a22, #c2453a); eye = #ffcf3a; pupil = #211a14; }
+      stamp war_face { pixels = "pp......pp/.ppp..ppp./kyyk..kyyk/.kk....kk./..pppppp.."; p = red; y = eye; k = pupil; }
+      chart skull box { fill = skin; roughness = 0.8; grain = soft; pattern gradient { from = skin_dark; to = skin; axis = y; space = local; soft = 0.35; } pattern ao { strength = 0.35; radius = 1u; } face north { stamp war_face { at = (3px, 5px); protect = true; } } }
+      chart jaw box { fill = skin_dark; roughness = 0.8; grain = soft; }
+      chart tusk box { fill = tooth; roughness = 0.45; grain = none; }
+      chart ear box { fill = skin; roughness = 0.8; grain = soft; pattern gradient { from = skin; to = skin_dark; axis = x; space = local; soft = 0.3; } }
+      chart ear_tip box { fill = skin_dark; roughness = 0.8; grain = soft; pattern border { paint = red; width = 1px; edges = top; } }
+      chart mohawk box { fill = red; roughness = 0.9; grain = soft; pattern gradient { from = red; to = skin_dark; axis = y; space = local; soft = 0.35; } }
+      tone painterly;
+    }
+  }
+}

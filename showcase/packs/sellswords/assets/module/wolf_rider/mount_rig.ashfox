@@ -1,0 +1,85 @@
+ashfox 1
+module mount_rig {
+  import "std/model/rig/quadruped" as quad;
+
+  // Head socket on the rider chain (helmets, heads from std/model/anatomy/head via an adapter).
+  export socket contract RiderHeadMount {
+  }
+
+  // Quadruped mount with an animated rider: every QuadrupedRig joint plus a rider chain
+  // parented to the mount's spine (rider_pelvis -> rider_chest -> rider_head / rider_arm_l / rider_arm_r).
+  // Rider joints let mounted clips lean, couch a lance, throw, flinch and slump off on death,
+  // and give hitzones/anchors a separate rider target.
+  export rig contract MountedQuadrupedRig {
+    joint root { parent = none; role = root; channels = (rotation, scale); }
+    joint pelvis { parent = root; role = pelvis; channels = (position, rotation); }
+    joint spine { parent = pelvis; role = body; channels = rotation; }
+    joint chest { parent = spine; role = body; channels = rotation; }
+    joint neck { parent = chest; role = neck; channels = rotation; }
+    joint head { parent = neck; role = head; channels = rotation; }
+    joint jaw { parent = head; role = head; channels = rotation; }
+    joint ear_l { parent = head; role = head; channels = rotation; mirror = ear_r; }
+    joint ear_r { parent = head; role = head; channels = rotation; mirror = ear_l; }
+    joint tail_base { parent = pelvis; role = tail; channels = rotation; }
+    joint tail_mid { parent = tail_base; role = tail; channels = rotation; }
+    joint tail_tip { parent = tail_mid; role = tail; channels = rotation; }
+    joint front_left_upper { parent = chest; role = leg; channels = rotation; mirror = front_right_upper; }
+    joint front_left_lower { parent = front_left_upper; role = leg; channels = rotation; mirror = front_right_lower; }
+    joint front_left_paw { parent = front_left_lower; role = leg; channels = rotation; mirror = front_right_paw; }
+    joint front_right_upper { parent = chest; role = leg; channels = rotation; mirror = front_left_upper; }
+    joint front_right_lower { parent = front_right_upper; role = leg; channels = rotation; mirror = front_left_lower; }
+    joint front_right_paw { parent = front_right_lower; role = leg; channels = rotation; mirror = front_left_paw; }
+    joint back_left_thigh { parent = pelvis; role = leg; channels = rotation; mirror = back_right_thigh; }
+    joint back_left_hock { parent = back_left_thigh; role = leg; channels = rotation; mirror = back_right_hock; }
+    joint back_left_paw { parent = back_left_hock; role = leg; channels = rotation; mirror = back_right_paw; }
+    joint back_right_thigh { parent = pelvis; role = leg; channels = rotation; mirror = back_left_thigh; }
+    joint back_right_hock { parent = back_right_thigh; role = leg; channels = rotation; mirror = back_left_hock; }
+    joint back_right_paw { parent = back_right_hock; role = leg; channels = rotation; mirror = back_left_paw; }
+    joint rider_pelvis { parent = spine; role = body; channels = (position, rotation); }
+    joint rider_chest { parent = rider_pelvis; role = body; channels = rotation; }
+    joint rider_head { parent = rider_chest; role = head; channels = rotation; }
+    joint rider_arm_l { parent = rider_chest; role = arm; channels = rotation; mirror = rider_arm_r; }
+    joint rider_arm_r { parent = rider_chest; role = arm; channels = rotation; mirror = rider_arm_l; }
+    chain tail_chain = [tail_base, tail_mid, tail_tip];
+    chain rider_spine = [rider_pelvis, rider_chest, rider_head];
+    anchor nose { joint = head; offset = (0u, -1u, -9u); }
+    anchor tail_end { joint = tail_tip; offset = (0u, -0.5u, 6u); }
+    anchor rider_hand_r { joint = rider_arm_r; offset = (0u, -4u, -5u); }
+    anchor rider_hand_l { joint = rider_arm_l; offset = (0u, -4u, -3u); }
+    socket saddle: quad.SaddleMount { joint = spine; capacity = one; }
+    socket rider_head_mount: RiderHeadMount { joint = rider_head; capacity = one; }
+  }
+
+  // Default proportions match std QuadrupedSkeleton (horse/wolf scale) with a small rider seated on the spine.
+  export skeleton MountedQuadrupedSkeleton implements MountedQuadrupedRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind pelvis { parent_origin = (0u, 10.5u, 5.5u); }
+    bind spine { parent_origin = (0u, 0u, -5.5u); }
+    bind chest { parent_origin = (0u, 0u, -5.5u); }
+    bind neck { parent_origin = (0u, 2u, -2.5u); }
+    bind head { parent_origin = (0u, 3u, -2.5u); }
+    bind jaw { parent_origin = (0u, -1.5u, -2.5u); }
+    bind ear_l { parent_origin = (-2.5u, 3u, 1u); }
+    bind ear_r { parent_origin = (2.5u, 3u, 1u); }
+    bind tail_base { parent_origin = (0u, 0.5u, 2.5u); }
+    bind tail_mid { parent_origin = (0u, 0.5u, 5u); }
+    bind tail_tip { parent_origin = (0u, 1.2u, 5u); }
+    bind front_left_upper { parent_origin = (-2.8u, -1u, 0u); }
+    bind front_left_lower { parent_origin = (0u, -4u, 0.3u); }
+    bind front_left_paw { parent_origin = (0u, -3.5u, -0.3u); }
+    bind front_right_upper { parent_origin = (2.8u, -1u, 0u); }
+    bind front_right_lower { parent_origin = (0u, -4u, 0.3u); }
+    bind front_right_paw { parent_origin = (0u, -3.5u, -0.3u); }
+    bind back_left_thigh { parent_origin = (-2.8u, -0.7u, 0u); }
+    bind back_left_hock { parent_origin = (0u, -4.3u, 1.3u); }
+    bind back_left_paw { parent_origin = (0u, -3.5u, -1.3u); }
+    bind back_right_thigh { parent_origin = (2.8u, -0.7u, 0u); }
+    bind back_right_hock { parent_origin = (0u, -4.3u, 1.3u); }
+    bind back_right_paw { parent_origin = (0u, -3.5u, -1.3u); }
+    bind rider_pelvis { parent_origin = (0u, 4u, 0u); }
+    bind rider_chest { parent_origin = (0u, 2.5u, -0.5u); }
+    bind rider_head { parent_origin = (0u, 6u, -0.5u); }
+    bind rider_arm_l { parent_origin = (-3.5u, 4.5u, -0.5u); }
+    bind rider_arm_r { parent_origin = (3.5u, 4.5u, -0.5u); }
+  }
+}

@@ -1,0 +1,174 @@
+ashfox 1
+module wolf_parts {
+  import "./mount_rig.ashfox" as mq;
+  import "std/model/anatomy/head" as head_kit;
+  import "./wolf_rig.ashfox" as rig;
+  // ---------- Dire wolf body ----------
+  export component DireWolfBody {
+    requires rig skeleton: mq.MountedQuadrupedRig;
+    requires surface skin: rig.DireCoat;
+    requires surface eyes: rig.DireWolfEyes;
+    bind bone root to skeleton.root; bind bone pelvis to skeleton.pelvis; bind bone spine to skeleton.spine; bind bone chest to skeleton.chest;
+    bind bone neck to skeleton.neck; bind bone head to skeleton.head; bind bone jaw to skeleton.jaw; bind bone ear_l to skeleton.ear_l; bind bone ear_r to skeleton.ear_r;
+    bind bone tail_base to skeleton.tail_base; bind bone tail_mid to skeleton.tail_mid; bind bone tail_tip to skeleton.tail_tip;
+    bind bone fl_upper to skeleton.front_left_upper; bind bone fl_lower to skeleton.front_left_lower; bind bone fl_paw to skeleton.front_left_paw;
+    bind bone fr_upper to skeleton.front_right_upper; bind bone fr_lower to skeleton.front_right_lower; bind bone fr_paw to skeleton.front_right_paw;
+    bind bone bl_thigh to skeleton.back_left_thigh; bind bone bl_hock to skeleton.back_left_hock; bind bone bl_paw to skeleton.back_left_paw;
+    bind bone br_thigh to skeleton.back_right_thigh; bind bone br_hock to skeleton.back_right_hock; bind bone br_paw to skeleton.back_right_paw;
+    geometry {
+      bone root {
+        bone pelvis {
+          cube haunch { origin = (-4.5u, 11.5u, 4u); size = (9u, 8u, 9u); surface = skin.haunch; }
+          bone spine {
+            cube barrel { origin = (-4u, 12.5u, -3u); size = (8u, 7u, 8u); surface = skin.barrel; }
+            cube belly { origin = (-3u, 11.5u, -2u); size = (6u, 1u, 6u); surface = skin.belly; }
+            bone chest {
+              cube chest { origin = (-5u, 11u, -12u); size = (10u, 9u, 10u); surface = skin.chest; }
+              cube mane { origin = (-5.5u, 17u, -11u); size = (11u, 4u, 8u); pivot = (0u, 19u, -7u); rotation = (-8deg, 0deg, 0deg); surface = skin.mane; }
+              cube ruff { origin = (-4u, 11u, -13.5u); size = (8u, 7u, 2u); pivot = (0u, 14.5u, -12u); rotation = (-14deg, 0deg, 0deg); surface = skin.ruff; }
+              cube hackle { origin = (-3u, 20u, -10u); size = (6u, 2u, 4u); pivot = (0u, 20u, -8u); rotation = (-22.5deg, 0deg, 0deg); surface = skin.hackle; }
+              cube harness { origin = (-5.5u, 11.5u, -5u); size = (11u, 9u, 2u); surface = skin.harness; }
+              bone neck {
+                cube neck { origin = (-3u, 16u, -18u); size = (6u, 7u, 7u); pivot = (0u, 19u, -12u); rotation = (-26deg, 0deg, 0deg); surface = skin.neck; }
+                cube collar { origin = (-3.5u, 16.5u, -15.5u); size = (7u, 6u, 2u); pivot = (0u, 19u, -12u); rotation = (-26deg, 0deg, 0deg); surface = skin.collar; }
+                bone head {
+                  cube skull { origin = (-4u, 19u, -21u); size = (8u, 7u, 7u); surface = skin.skull; }
+                  cube brow { origin = (-4.5u, 24.5u, -21.5u); size = (9u, 1u, 3u); surface = skin.brow; }
+                  cube muzzle { origin = (-2.5u, 18.5u, -27u); size = (5u, 3u, 6u); surface = skin.muzzle; }
+                  cube nose { origin = (-1.5u, 20.5u, -28u); size = (3u, 1u, 1u); surface = skin.nose; }
+                  plane cheek_l { origin = (-4.05u, 18.5u, -19u); size = (3u, 4u); u_axis = (0u, 0u, 1u); v_axis = (0u, 1u, 0u); rotation = (0deg, -10deg, 0deg); mirror_x = cheek_r; surface = skin.cheek; }
+                  expression_slot wolf_face { origin = (4u, 21.5u, -21.05u); size = (8u, 3u); u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u); neutral = eyes.neutral; blink = eyes.blink; snarl = eyes.snarl; }
+                  bone jaw {
+                    cube jaw { origin = (-2u, 17u, -26u); size = (4u, 2u, 7u); surface = skin.jaw; }
+                    cube fang_l { origin = (-2u, 19u, -25.5u); size = (1u, 1u, 1u); mirror_x = fang_r; surface = skin.fang; }
+                  }
+                  bone ear_l {
+                    cube ear_l { origin = (-4.5u, 25.5u, -16u); size = (2u, 4u, 2u); pivot = (-3.5u, 26u, -15u); rotation = (-8deg, 0deg, -12deg); surface = skin.ear; }
+                  }
+                  bone ear_r {
+                    cube ear_r { origin = (2.5u, 25.5u, -16u); size = (2u, 4u, 2u); pivot = (3.5u, 26u, -15u); rotation = (-8deg, 0deg, 12deg); surface = skin.ear; }
+                  }
+                }
+              }
+              bone fl_upper {
+                cube foreleg_l { origin = (-7.5u, 7u, -11u); size = (4u, 8u, 4u); surface = skin.foreleg; }
+                bone fl_lower {
+                  cube shank_fl { origin = (-5.5u, 2u, -10u); size = (3u, 6u, 3u); surface = skin.shank; }
+                  bone fl_paw {
+                    cube paw_fl { origin = (-6u, 0.5u, -11.5u); size = (4u, 2u, 4u); surface = skin.paw; }
+                    cube claws_fl { origin = (-6u, 0.5u, -12.5u); size = (4u, 1u, 1u); surface = skin.claws; }
+                  }
+                }
+              }
+              bone fr_upper {
+                cube foreleg_r { origin = (3.5u, 7u, -11u); size = (4u, 8u, 4u); surface = skin.foreleg; }
+                bone fr_lower {
+                  cube shank_fr { origin = (2.5u, 2u, -10u); size = (3u, 6u, 3u); surface = skin.shank; }
+                  bone fr_paw {
+                    cube paw_fr { origin = (2u, 0.5u, -11.5u); size = (4u, 2u, 4u); surface = skin.paw; }
+                    cube claws_fr { origin = (2u, 0.5u, -12.5u); size = (4u, 1u, 1u); surface = skin.claws; }
+                  }
+                }
+              }
+            }
+          }
+          bone tail_base {
+            cube tail_base { origin = (-1.5u, 14u, 12u); size = (3u, 3u, 6u); pivot = (0u, 15.5u, 12u); rotation = (22.5deg, 0deg, 0deg); surface = skin.tail_base; }
+            bone tail_mid {
+              cube tail_mid { origin = (-2u, 12u, 17u); size = (4u, 4u, 7u); pivot = (0u, 14u, 17u); rotation = (8deg, 0deg, 0deg); surface = skin.tail_mid; }
+              bone tail_tip {
+                cube tail_tip { origin = (-1.5u, 10.5u, 23u); size = (3u, 3u, 5u); pivot = (0u, 12u, 23u); rotation = (10deg, 0deg, 0deg); surface = skin.tail_tip; }
+              }
+            }
+          }
+          bone bl_thigh {
+            cube thigh_l { origin = (-8.5u, 6.5u, 6u); size = (5u, 9u, 6u); pivot = (-6u, 13.5u, 9u); rotation = (12deg, 0deg, 0deg); surface = skin.thigh; }
+            bone bl_hock {
+              cube shank_bl { origin = (-5.5u, 1.5u, 9.5u); size = (3u, 6u, 3u); pivot = (-4u, 7u, 11u); rotation = (-16deg, 0deg, 0deg); surface = skin.shank; }
+              bone bl_paw {
+                cube paw_bl { origin = (-6u, 0.5u, 9.5u); size = (4u, 2u, 4u); surface = skin.paw; }
+                cube claws_bl { origin = (-6u, 0.5u, 8.5u); size = (4u, 1u, 1u); surface = skin.claws; }
+              }
+            }
+          }
+          bone br_thigh {
+            cube thigh_r { origin = (3.5u, 6.5u, 6u); size = (5u, 9u, 6u); pivot = (6u, 13.5u, 9u); rotation = (12deg, 0deg, 0deg); surface = skin.thigh; }
+            bone br_hock {
+              cube shank_br { origin = (2.5u, 1.5u, 9.5u); size = (3u, 6u, 3u); pivot = (4u, 7u, 11u); rotation = (-16deg, 0deg, 0deg); surface = skin.shank; }
+              bone br_paw {
+                cube paw_br { origin = (2u, 0.5u, 9.5u); size = (4u, 2u, 4u); surface = skin.paw; }
+                cube claws_br { origin = (2u, 0.5u, 8.5u); size = (4u, 1u, 1u); surface = skin.claws; }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // ---------- Goblin rider: its own rider_* chain on the mounted-quadruped rig ----------
+  export component GoblinRider {
+    requires rig skeleton: mq.MountedQuadrupedRig;
+    requires surface skin: rig.RiderGear;
+    provides socket head_mount: head_kit.HeadSocket capacity = one;
+    bind bone root to skeleton.root; bind bone pelvis to skeleton.pelvis; bind bone spine to skeleton.spine;
+    bind bone rider_pelvis to skeleton.rider_pelvis; bind bone rider_chest to skeleton.rider_chest; bind bone rider_head to skeleton.rider_head;
+    bind bone rider_arm_l to skeleton.rider_arm_l; bind bone rider_arm_r to skeleton.rider_arm_r;
+    bind socket head_mount to bone rider_head { frame { origin = (0u, 0.5u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    geometry {
+      bone root {
+        bone pelvis {
+          bone spine {
+            // Saddle stays with the mount's spine.
+            cube blanket { origin = (-5.5u, 18u, -5u); size = (11u, 2u, 10u); surface = skin.blanket; }
+            cube seat { origin = (-3.5u, 20u, -3u); size = (7u, 2u, 6u); surface = skin.seat; }
+            cube pommel { origin = (-2u, 21.5u, -4.5u); size = (4u, 2u, 2u); pivot = (0u, 21.5u, -3.5u); rotation = (-16deg, 0deg, 0deg); surface = skin.saddle_rim; }
+            cube cantle { origin = (-2.5u, 21.5u, 2.5u); size = (5u, 2u, 2u); pivot = (0u, 21.5u, 3.5u); rotation = (18deg, 0deg, 0deg); surface = skin.saddle_rim_back; }
+            cube trophy { origin = (-6.5u, 17.5u, 1u); size = (2u, 2u, 2u); surface = skin.trophy; }
+            bone rider_pelvis {
+              cube hips { origin = (-3.5u, 21.5u, -2.5u); size = (7u, 3u, 5u); surface = skin.hips; }
+              cube thigh_l { origin = (-7.5u, 21u, -6u); size = (3u, 3u, 6u); pivot = (-6u, 22.5u, 0u); rotation = (10deg, 0deg, 0deg); surface = skin.thigh; }
+              cube thigh_r { origin = (4.5u, 21u, -6u); size = (3u, 3u, 6u); pivot = (6u, 22.5u, 0u); rotation = (10deg, 0deg, 0deg); surface = skin.thigh; }
+              cube shin_l { origin = (-8.5u, 15.5u, -7u); size = (3u, 6u, 3u); surface = skin.shin; }
+              cube shin_r { origin = (5.5u, 15.5u, -7u); size = (3u, 6u, 3u); surface = skin.shin; }
+              cube boot_l { origin = (-9.5u, 13.5u, -9u); size = (4u, 2u, 5u); surface = skin.boot; }
+              cube boot_r { origin = (5.5u, 13.5u, -9u); size = (4u, 2u, 5u); surface = skin.boot; }
+              cylinder banner_pole { origin = (0u, 22.5u, 4u); radius = 0.5u; radius_top = 0.5u; height = 21u; sides = 6; axis = y; surface = skin.pole; }
+              plane banner { origin = (0u, 36.5u, 4.5u); size = (6u, 6u); u_axis = (0u, 0u, 1u); v_axis = (0u, 1u, 0u); surface = skin.flag; }
+              bone rider_chest {
+                taper waist { origin = (-3.5u, 24.5u, -2.5u); size = (7u, 4u, 5u); top_scale = (1.14, 1.1); axis = y; surface = skin.waist; }
+                cube chest { origin = (-4.5u, 28u, -3.5u); size = (9u, 7u, 6u); pivot = (0u, 28u, -0.5u); rotation = (-10deg, 0deg, 0deg); surface = skin.chest; }
+                cube neck { origin = (-1.5u, 34.5u, -3u); size = (3u, 2u, 3u); surface = skin.neck; }
+                cube pauldron_l { origin = (-9u, 33u, -4u); size = (4u, 2u, 5u); pivot = (-5u, 33u, -1.5u); rotation = (0deg, 0deg, -18deg); surface = skin.pauldron; }
+                cube pauldron_r { origin = (5u, 33u, -4u); size = (4u, 2u, 5u); pivot = (5u, 33u, -1.5u); rotation = (0deg, 0deg, 18deg); surface = skin.pauldron; }
+                cube quiver { origin = (-5u, 28u, 2u); size = (3u, 7u, 3u); pivot = (-3.5u, 28u, 3.5u); rotation = (0deg, 0deg, -16deg); surface = skin.quiver; }
+                cylinder javelin_a { origin = (-5.5u, 33.5u, 3u); radius = 0.5u; radius_top = 0.5u; height = 7u; sides = 6; axis = y; pivot = (-3.5u, 28u, 3.5u); rotation = (0deg, 0deg, -16deg); surface = skin.javelin; }
+                cylinder javelin_b { origin = (-3.5u, 33.5u, 4u); radius = 0.5u; radius_top = 0.5u; height = 7u; sides = 6; axis = y; pivot = (-3.5u, 28u, 3.5u); rotation = (0deg, 0deg, -16deg); surface = skin.javelin; }
+                cube javelin_tip_a { origin = (-6u, 40.5u, 2.5u); size = (1u, 2u, 1u); pivot = (-3.5u, 28u, 3.5u); rotation = (0deg, 0deg, -16deg); surface = skin.javelin_tip; }
+                cube javelin_tip_b { origin = (-4u, 40.5u, 3.5u); size = (1u, 2u, 1u); pivot = (-3.5u, 28u, 3.5u); rotation = (0deg, 0deg, -16deg); surface = skin.javelin_tip; }
+                bone rider_head {}
+                bone rider_arm_l {
+                  cube upper_arm_l { origin = (-7.5u, 28.5u, -3.5u); size = (3u, 5u, 3u); surface = skin.upper_arm; }
+                  cube forearm_l { origin = (-8u, 27.5u, -10.5u); size = (3u, 3u, 7u); surface = skin.forearm; }
+                  cube fist_l { origin = (-9u, 27.5u, -13u); size = (4u, 4u, 4u); surface = skin.fist; }
+                  cylinder shield { origin = (-10u, 29u, -7u); radius = 4u; radius_top = 4u; height = 1u; sides = 12; axis = x; surface = skin.shield; }
+                  cube shield_boss { origin = (-11u, 28u, -8u); size = (1u, 2u, 2u); surface = skin.boss; }
+                }
+                bone rider_arm_r {
+                  cube upper_arm_r { origin = (4.5u, 28.5u, -3.5u); size = (3u, 5u, 3u); surface = skin.upper_arm; }
+                  cube forearm_r { origin = (5u, 27.5u, -10.5u); size = (3u, 3u, 7u); surface = skin.forearm; }
+                  cube fist_r { origin = (6u, 27.5u, -13u); size = (4u, 4u, 4u); surface = skin.fist; }
+                  // Lance couched outboard (x = 8u, clear of the wolf's 4.5u skull/ears) and pitched up 9deg.
+                  cylinder lance { origin = (8u, 29.5u, -34u); radius = 0.5u; radius_top = 0.5u; height = 39u; sides = 6; axis = z; pivot = (8u, 29.5u, -10.5u); rotation = (9deg, 0deg, 0deg); surface = skin.lance; }
+                  cube lance_tip { origin = (7.5u, 29u, -38u); size = (1u, 1u, 4u); pivot = (8u, 29.5u, -10.5u); rotation = (9deg, 0deg, 0deg); surface = skin.lance_tip; }
+                  cube vamplate { origin = (6.5u, 28u, -13.5u); size = (3u, 3u, 1u); pivot = (8u, 29.5u, -10.5u); rotation = (9deg, 0deg, 0deg); surface = skin.vamplate; }
+                  plane pennant { origin = (8u, 31.5u, -31u); size = (5u, 3u); u_axis = (0u, 0u, 1u); v_axis = (0u, 1u, 0u); surface = skin.pennant; }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

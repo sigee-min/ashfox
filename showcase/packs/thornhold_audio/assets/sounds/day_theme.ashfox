@@ -1,0 +1,194 @@
+ashfox 1
+sound day_theme {
+  import "std/sound/ambient/wind" as wind_kit;
+  import "std/sound/music/ensemble" as band;
+
+  preview inspect { sheet = inspect; }
+  profile = ambient;
+  duration = 24.4s;
+  seed = 9391;
+  space { preset = timber_room; mix = 30%; decay = 1.8s; }
+
+  // Warm string pad: soft detuned saw stack, slow swell (D3 reference)
+  voice pad : osc {
+    waveform = saw;
+    pitch = 146.83hz;
+    unison = 2;
+    detune_cents = 9cents;
+    highpass = 90hz;
+    filter : lowpass { cutoff = smooth(0: 700hz -> 0.5: 1300hz -> 1: 800hz); q = 0.7; }
+    fx : chorus { mix = 30%; rate = 0.35hz; depth = 0.5; }
+    pan = 0.12;
+    gain { env = adsr; attack = 900ms; decay = 600ms; sustain = 0.75; release = 1400ms; peak = 0.24; }
+  }
+
+  // Round bass: soft plucked triangle on the downbeats (D2 reference)
+  voice bass : osc {
+    waveform = triangle;
+    pitch = 73.42hz;
+    highpass = 36hz;
+    lowpass = 700hz;
+    eq { low = (90hz, 3db); mid = (300hz, 1.5db, 0.9); }
+    gain { env = ad; attack = 6ms; peak = 0.4; curve = exp; }
+  }
+
+  // Wooden flute melody: breathy triangle with gentle vibrato (D5 reference)
+  voice flute : osc {
+    waveform = triangle;
+    pitch = 587.33hz;
+    unison = 2;
+    detune_cents = 4cents;
+    highpass = 220hz;
+    filter : lowpass { cutoff = 4200hz; q = 0.7; }
+    eq { mid = (1300hz, -2db, 1.0); high = (3000hz, 2db); }
+    drift { target = pitch; depth = 6%; rate = 5.2hz; }
+    fx : delay { mix = 16%; time_ms = 375ms; feedback = 22%; ping_pong = true; damping = 3200hz; }
+    pan = 0.18;
+    gain { env = adsr; attack = 60ms; decay = 120ms; sustain = 0.7; release = 160ms; peak = 0.4; }
+  }
+
+  // Distant songbird trills: daytime air
+  voice songbird : chirp {
+    pitch = log(0: 3400hz -> 0.4: 4600hz -> 1: 3800hz);
+    brightness = 0.6;
+    trill_hz = 22hz;
+    trill_cents = 120cents;
+    trill_depth = 0.5;
+    breath = 0.1;
+    highpass = 1800hz;
+    lowpass = 9500hz;
+    pan = 0.45;
+    gain { env = adsr; attack = 10ms; decay = 60ms; sustain = 0.5; release = 80ms; peak = 0.18; }
+  }
+
+  seq lute_1 {
+    start = 0ms;
+    step l0_0 { voice = band.lute; at = 0.0s; duration = 420ms; pitch = -700cents; gain = 1.0; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l0_1 { voice = band.lute; at = 0.375s; duration = 420ms; pitch = 0cents; gain = 0.7; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l0_2 { voice = band.lute; at = 0.75s; duration = 420ms; pitch = 500cents; gain = 0.82; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l0_3 { voice = band.lute; at = 1.125s; duration = 420ms; pitch = 900cents; gain = 0.7; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l0_4 { voice = band.lute; at = 1.5s; duration = 420ms; pitch = 500cents; gain = 0.82; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l0_6 { voice = band.lute; at = 2.25s; duration = 420ms; pitch = 500cents; gain = 0.82; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l1_0 { voice = band.lute; at = 3.0s; duration = 420ms; pitch = -700cents; gain = 1.0; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l1_1 { voice = band.lute; at = 3.375s; duration = 420ms; pitch = 0cents; gain = 0.7; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l1_2 { voice = band.lute; at = 3.75s; duration = 420ms; pitch = 500cents; gain = 0.82; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l1_3 { voice = band.lute; at = 4.125s; duration = 420ms; pitch = 900cents; gain = 0.7; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l1_4 { voice = band.lute; at = 4.5s; duration = 420ms; pitch = 500cents; gain = 0.82; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l1_6 { voice = band.lute; at = 5.25s; duration = 420ms; pitch = 500cents; gain = 0.82; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l2_0 { voice = band.lute; at = 6.0s; duration = 420ms; pitch = -1000cents; gain = 1.0; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l2_1 { voice = band.lute; at = 6.375s; duration = 420ms; pitch = -300cents; gain = 0.7; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l2_2 { voice = band.lute; at = 6.75s; duration = 420ms; pitch = 200cents; gain = 0.82; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l2_3 { voice = band.lute; at = 7.125s; duration = 420ms; pitch = 500cents; gain = 0.7; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l2_4 { voice = band.lute; at = 7.5s; duration = 420ms; pitch = 200cents; gain = 0.82; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l2_6 { voice = band.lute; at = 8.25s; duration = 420ms; pitch = 200cents; gain = 0.82; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l3_0 { voice = band.lute; at = 9.0s; duration = 420ms; pitch = -1000cents; gain = 1.0; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l3_1 { voice = band.lute; at = 9.375s; duration = 420ms; pitch = -300cents; gain = 0.7; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l3_2 { voice = band.lute; at = 9.75s; duration = 420ms; pitch = 200cents; gain = 0.82; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l3_3 { voice = band.lute; at = 10.125s; duration = 420ms; pitch = 500cents; gain = 0.7; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l3_4 { voice = band.lute; at = 10.5s; duration = 420ms; pitch = 200cents; gain = 0.82; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l3_6 { voice = band.lute; at = 11.25s; duration = 420ms; pitch = 200cents; gain = 0.82; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l4_0 { voice = band.lute; at = 12.0s; duration = 420ms; pitch = -200cents; gain = 1.0; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l4_1 { voice = band.lute; at = 12.375s; duration = 420ms; pitch = 500cents; gain = 0.7; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l4_2 { voice = band.lute; at = 12.75s; duration = 420ms; pitch = 1000cents; gain = 0.82; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l4_3 { voice = band.lute; at = 13.125s; duration = 420ms; pitch = 500cents; gain = 0.7; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l4_4 { voice = band.lute; at = 13.5s; duration = 420ms; pitch = 200cents; gain = 0.82; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l4_6 { voice = band.lute; at = 14.25s; duration = 420ms; pitch = 1000cents; gain = 0.82; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l5_0 { voice = band.lute; at = 15.0s; duration = 420ms; pitch = -200cents; gain = 1.0; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l5_1 { voice = band.lute; at = 15.375s; duration = 420ms; pitch = 500cents; gain = 0.7; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+  }
+
+  seq lute_2 {
+    start = 0ms;
+    step l5_2 { voice = band.lute; at = 15.75s; duration = 420ms; pitch = 1000cents; gain = 0.82; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l5_3 { voice = band.lute; at = 16.125s; duration = 420ms; pitch = 500cents; gain = 0.7; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l5_4 { voice = band.lute; at = 16.5s; duration = 420ms; pitch = 200cents; gain = 0.82; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l5_6 { voice = band.lute; at = 17.25s; duration = 420ms; pitch = 1000cents; gain = 0.82; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l6_0 { voice = band.lute; at = 18.0s; duration = 420ms; pitch = -1200cents; gain = 1.0; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l6_1 { voice = band.lute; at = 18.375s; duration = 420ms; pitch = -500cents; gain = 0.7; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l6_2 { voice = band.lute; at = 18.75s; duration = 420ms; pitch = 0cents; gain = 0.82; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l6_3 { voice = band.lute; at = 19.125s; duration = 420ms; pitch = 400cents; gain = 0.7; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l6_4 { voice = band.lute; at = 19.5s; duration = 420ms; pitch = 0cents; gain = 0.82; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l6_6 { voice = band.lute; at = 20.25s; duration = 420ms; pitch = 0cents; gain = 0.82; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l7_0 { voice = band.lute; at = 21.0s; duration = 420ms; pitch = -1200cents; gain = 1.0; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l7_1 { voice = band.lute; at = 21.375s; duration = 420ms; pitch = -500cents; gain = 0.7; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l7_2 { voice = band.lute; at = 21.75s; duration = 420ms; pitch = 0cents; gain = 0.82; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l7_3 { voice = band.lute; at = 22.125s; duration = 420ms; pitch = 400cents; gain = 0.7; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l7_4 { voice = band.lute; at = 22.5s; duration = 420ms; pitch = 0cents; gain = 0.82; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+    step l7_6 { voice = band.lute; at = 23.25s; duration = 420ms; pitch = 0cents; gain = 0.82; vary_timing = 0ms..12ms; vary_gain = 90%..108%; }
+  }
+
+  seq bass_1 {
+    start = 0ms;
+    step b0a { voice = bass; at = 0.0s; duration = 1.1s; pitch = 0cents; vary_gain = 94%..104%; }
+    step b0b { voice = bass; at = 1.5s; duration = 1.1s; pitch = 700cents; gain = 0.8; vary_gain = 94%..104%; }
+    step b1a { voice = bass; at = 3.0s; duration = 1.1s; pitch = 0cents; vary_gain = 94%..104%; }
+    step b1b { voice = bass; at = 4.5s; duration = 1.1s; pitch = 700cents; gain = 0.8; vary_gain = 94%..104%; }
+    step b2a { voice = bass; at = 6.0s; duration = 1.1s; pitch = -300cents; vary_gain = 94%..104%; }
+    step b2b { voice = bass; at = 7.5s; duration = 1.1s; pitch = 400cents; gain = 0.8; vary_gain = 94%..104%; }
+    step b3a { voice = bass; at = 9.0s; duration = 1.1s; pitch = -300cents; vary_gain = 94%..104%; }
+    step b3b { voice = bass; at = 10.5s; duration = 1.1s; pitch = 400cents; gain = 0.8; vary_gain = 94%..104%; }
+    step b4a { voice = bass; at = 12.0s; duration = 1.1s; pitch = 500cents; vary_gain = 94%..104%; }
+    step b4b { voice = bass; at = 13.5s; duration = 1.1s; pitch = 1200cents; gain = 0.8; vary_gain = 94%..104%; }
+    step b5a { voice = bass; at = 15.0s; duration = 1.1s; pitch = 500cents; vary_gain = 94%..104%; }
+    step b5b { voice = bass; at = 16.5s; duration = 1.1s; pitch = 1200cents; gain = 0.8; vary_gain = 94%..104%; }
+    step b6a { voice = bass; at = 18.0s; duration = 1.1s; pitch = 700cents; vary_gain = 94%..104%; }
+    step b6b { voice = bass; at = 19.5s; duration = 1.1s; pitch = 200cents; gain = 0.8; vary_gain = 94%..104%; }
+    step b7a { voice = bass; at = 21.0s; duration = 1.1s; pitch = 700cents; vary_gain = 94%..104%; }
+    step b7b { voice = bass; at = 22.5s; duration = 1.1s; pitch = 200cents; gain = 0.8; vary_gain = 94%..104%; }
+  }
+
+  seq pad_1 {
+    start = 0ms;
+    step p0_0 { voice = pad; at = 0.0s; duration = 6.1s; pitch = 0cents; gain = 0.75; }
+    step p0_1 { voice = pad; at = 0.0s; duration = 6.1s; pitch = 400cents; gain = 0.6; }
+    step p1_0 { voice = pad; at = 6.0s; duration = 6.1s; pitch = -300cents; gain = 0.75; }
+    step p1_1 { voice = pad; at = 6.0s; duration = 6.1s; pitch = 400cents; gain = 0.6; }
+    step p2_0 { voice = pad; at = 12.0s; duration = 6.1s; pitch = 500cents; gain = 0.75; }
+    step p2_1 { voice = pad; at = 12.0s; duration = 6.1s; pitch = 900cents; gain = 0.6; }
+    step p3_0 { voice = pad; at = 18.0s; duration = 6.1s; pitch = 700cents; gain = 0.75; }
+    step p3_1 { voice = pad; at = 18.0s; duration = 6.1s; pitch = 1100cents; gain = 0.6; }
+  }
+
+  seq melody_1 {
+    start = 0ms;
+    step m0 { voice = flute; at = 0.0s; duration = 712ms; pitch = -500cents; vary_gain = 92%..106%; }
+    step m1 { voice = flute; at = 0.75s; duration = 712ms; pitch = 0cents; vary_gain = 92%..106%; }
+    step m2 { voice = flute; at = 1.5s; duration = 1425ms; pitch = 400cents; vary_gain = 92%..106%; }
+    step m3 { voice = flute; at = 3.0s; duration = 712ms; pitch = 200cents; vary_gain = 92%..106%; }
+    step m4 { voice = flute; at = 3.75s; duration = 712ms; pitch = 0cents; vary_gain = 92%..106%; }
+    step m5 { voice = flute; at = 4.5s; duration = 1425ms; pitch = -300cents; vary_gain = 92%..106%; }
+    step m6 { voice = flute; at = 6.0s; duration = 712ms; pitch = -300cents; vary_gain = 92%..106%; }
+    step m7 { voice = flute; at = 6.75s; duration = 712ms; pitch = 0cents; vary_gain = 92%..106%; }
+    step m8 { voice = flute; at = 7.5s; duration = 712ms; pitch = 200cents; vary_gain = 92%..106%; }
+    step m9 { voice = flute; at = 8.25s; duration = 712ms; pitch = 400cents; vary_gain = 92%..106%; }
+    step m10 { voice = flute; at = 9.0s; duration = 2137ms; pitch = 400cents; vary_gain = 92%..106%; }
+    step m11 { voice = flute; at = 12.0s; duration = 712ms; pitch = 500cents; vary_gain = 92%..106%; }
+    step m12 { voice = flute; at = 12.75s; duration = 712ms; pitch = 400cents; vary_gain = 92%..106%; }
+    step m13 { voice = flute; at = 13.5s; duration = 1425ms; pitch = 200cents; vary_gain = 92%..106%; }
+    step m14 { voice = flute; at = 15.0s; duration = 712ms; pitch = 0cents; vary_gain = 92%..106%; }
+    step m15 { voice = flute; at = 15.75s; duration = 712ms; pitch = 200cents; vary_gain = 92%..106%; }
+    step m16 { voice = flute; at = 16.5s; duration = 1425ms; pitch = -300cents; vary_gain = 92%..106%; }
+    step m17 { voice = flute; at = 18.0s; duration = 712ms; pitch = -500cents; vary_gain = 92%..106%; }
+    step m18 { voice = flute; at = 18.75s; duration = 712ms; pitch = -100cents; vary_gain = 92%..106%; }
+    step m19 { voice = flute; at = 19.5s; duration = 1425ms; pitch = 200cents; vary_gain = 92%..106%; }
+    step m20 { voice = flute; at = 21.0s; duration = 2137ms; pitch = -100cents; vary_gain = 92%..106%; }
+  }
+
+  seq birds_1 {
+    start = 0ms;
+    step w0 { voice = songbird; at = 4.125s; duration = 260ms; pitch = 0cents; vary_pitch = -60cents..60cents; vary_gain = 70%..110%; }
+    step w1 { voice = songbird; at = 4.5s; duration = 260ms; pitch = 300cents; vary_pitch = -60cents..60cents; vary_gain = 70%..110%; }
+    step w2 { voice = songbird; at = 14.438s; duration = 260ms; pitch = 200cents; vary_pitch = -60cents..60cents; vary_gain = 70%..110%; }
+    step w3 { voice = songbird; at = 14.7s; duration = 260ms; pitch = -100cents; vary_pitch = -60cents..60cents; vary_gain = 70%..110%; }
+    step w4 { voice = songbird; at = 19.875s; duration = 260ms; pitch = 0cents; vary_pitch = -60cents..60cents; vary_gain = 70%..110%; }
+  }
+
+  seq breeze {
+    start = 0ms;
+    step air { voice = wind_kit.breeze_air; at = 0s; duration = 24.4s; gain = 0.35; }
+  }
+
+  variants { base = 42; }
+  loop { at = 0s..24s; xfade = 300ms; }
+  master { gain = 2db; target = -18lufs; peak = -1.5db; warmth = 30%; air = 10%; glue = 20%; width = 1.15; limit = true; }
+}

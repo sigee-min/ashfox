@@ -1,0 +1,49 @@
+ashfox 1
+model war_troll {
+  import "std/model/rig/biped" as biped;
+  import "std/model/motion/lifecycle" as life;
+  import "std/core/hook/combat" as combat_hook;
+  import "std/core/hook/loot" as loot_hook;
+  import "std/core/hook/world" as world_hook;
+  import "troll_modules/troll_rig" as rig;
+  import "troll_modules/troll_combat" as fight;
+  import "troll_modules/troll_skins" as skins;
+  import "troll_modules/troll_body" as parts;
+
+  // ---------- Assembly ----------
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.TrollSkeleton;
+  motions = [rig.troll_idle, rig.troll_walk, fight.club_slam, fight.club_sweep, fight.roar, life.biped_hit_light, fight.troll_hit_heavy, life.biped_stun_loop, rig.troll_death];
+  use parts.TrollBody as body { skeleton = biped.BipedRig; skin = skins.troll_hide; eyes = skins.troll_eyes; }
+  use parts.TrunkClub as club { skin = skins.trunk_club; }
+  connect body.club_hand -> club.grip;
+
+  // ---------- Gameplay hooks ----------
+  cue slam_arc : combat_hook.HitboxArc { clip = club_slam; at = 0.9s..1.0s; arc_deg = 80deg; reach = 42u; damage = 48; knockback = 3.2; damage_type = blunt; trigger_time = 0.95s; }
+  cue slam_shockwave : combat_hook.HitboxArc { clip = club_slam; at = 0.95s..1.12s; arc_deg = 360deg; reach = 30u; damage = 14; knockback = 4.5; damage_type = blunt; trigger_time = 0.95s; }
+  cue sweep_arc : combat_hook.HitboxArc { clip = club_sweep; at = 0.55s..0.8s; arc_deg = 170deg; reach = 38u; damage = 30; knockback = 2.4; damage_type = blunt; trigger_time = 0.68s; }
+  anchor shockwave_origin : combat_hook.ProjectileMuzzle { bone = weapon; at = (0u, 0u, -30u); projectile_id = "ashfox:troll_shockwave"; speed = 16.0; spread_deg = 0deg; gravity = 0.0; sfx = "ashfox:heavy_mace"; }
+  anchor troll_spawn : world_hook.SpawnPoint { bone = root; kind = creature; radius = 12.0; tag = "war_troll"; }
+  anchor loot_drop : loot_hook.ItemDrop { bone = pelvis; item_id = "ashfox:troll_tusk"; chance = 0.85; }
+  meta troll_ai : combat_hook.CombatStateMeta { aggro_range = 22.0; leash_range = 48.0; attack_cooldown = 3.2s; }
+  hitzone head { bone = head; shape = box; multiplier = 2.0; tag = headshot; }
+  hitzone torso { bone = chest; shape = capsule; multiplier = 1.0; tag = body; }
+  hitzone belly { bone = spine; shape = capsule; multiplier = 1.2; tag = body; }
+  hitzone club_arm { bone = right_forearm; shape = capsule; multiplier = 0.6; tag = armor; }
+
+  // ---------- Review views ----------
+  preview default { clip = "troll_idle"; time = 0.5; azimuth = 35; elevation = 12; width = 900; height = 900; environment = evening; }
+  preview idle_side { clip = "troll_idle"; time = 0.5; azimuth = 90; elevation = 6; width = 800; height = 800; }
+  preview turnaround { sheet = turnaround; width = 1400; height = 700; }
+  preview slam_windup { clip = "club_slam"; time = 0.75; azimuth = 70; elevation = 8; width = 800; height = 800; }
+  preview slam_impact { clip = "club_slam"; time = 1.0; azimuth = 70; elevation = 8; width = 800; height = 800; }
+  preview slam_gif { kind = gif; clip = "club_slam"; azimuth = 60; elevation = 10; width = 480; height = 480; fps = 12; duration = 2.0; }
+  preview walk_gif { kind = gif; clip = "troll_walk"; azimuth = 60; elevation = 10; width = 480; height = 480; fps = 12; duration = 1.8; }
+  preview roar_pose { clip = "roar"; time = 1.2; azimuth = 20; elevation = 8; width = 800; height = 800; }
+  preview death_end { clip = "troll_death"; time = 2.2; azimuth = 80; elevation = 20; width = 800; height = 800; }
+  preview sweep_pose { clip = "club_sweep"; time = 0.78; azimuth = 20; elevation = 30; width = 800; height = 800; }
+  preview slam_side { clip = "club_slam"; time = 1.0; azimuth = 90; elevation = 0; width = 800; height = 800; }
+  preview hit_heavy { clip = "troll_hit_heavy"; time = 0.12; azimuth = 40; elevation = 8; width = 800; height = 800; }
+  preview hit_side { clip = "troll_hit_heavy"; time = 0.42; azimuth = 90; elevation = 0; width = 800; height = 800; }
+  preview windup_side { clip = "club_slam"; time = 0.75; azimuth = 90; elevation = 0; width = 800; height = 800; }
+}

@@ -1,0 +1,29 @@
+ashfox 1
+vfx rifle_impact {
+  import "std/vfx/impact/bullet_hit" as hit;
+
+  duration = 0.5s;
+  fps = 30;
+  loop = once;
+  palette = hit.StoneHit;
+
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+  preview peak { time = 0.06s; background = dark; azimuth = 38; elevation = 24; width = 640; height = 480; }
+
+  element hit_flash : hit.hit_flash {
+    at = 0s..0.14s;
+  }
+
+  emitter ricochet_sparks : hit.ricochet_sparks {
+    at = 0s..0.18s;
+    count = 22;
+  }
+
+  emitter chip_debris : hit.chip_debris {
+    at = 0s..0.24s;
+  }
+
+  emitter dust_kick : hit.dust_kick {
+    at = 0.02s..0.46s;
+  }
+}

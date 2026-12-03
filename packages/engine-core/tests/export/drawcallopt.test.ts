@@ -49,6 +49,8 @@ const walkAshfox = (dir: string, base = ''): DirectoryFile[] => {
   const out: DirectoryFile[] = [];
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     if (e.name === 'dist' || e.name === 'build' || e.name === '.ashfox') continue;
+    // Per-game pack workspaces under showcase/packs are ignored by the main workspace.
+    if (!base && e.name === 'packs') continue;
     const rel = base ? `${base}/${e.name}` : e.name;
     const full = path.join(dir, e.name);
     if (e.isDirectory()) out.push(...walkAshfox(full, rel));

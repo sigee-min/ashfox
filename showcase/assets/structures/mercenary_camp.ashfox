@@ -1,0 +1,265 @@
+ashfox 1
+// Sellsword muster camp: canvas command, barracks and supply tents ringed around a stone campfire,
+// with weapon racks, war banners and braziers where hired companies gather before the night.
+structure mercenary_camp {
+  import "std/structure/furnish/lighting" as light;
+  import "std/structure/furnish/storage" as store;
+  import "std/structure/furnish/seating" as seat;
+  import "std/core/hook/world" as world;
+  import "std/core/hook/npc" as npc;
+  import "std/core/hook/loot" as loot;
+  import "../models/war_banner.ashfox" as banner_model;
+  import "../models/siege_brazier.ashfox" as brazier_model;
+  import "../models/mercenary_weapon_rack.ashfox" as rack_model;
+
+  density = 2;
+  seed = 2207;
+  size = (28b, 12b, 24b);
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+  preview hero { azimuth = 160; elevation = 28; width = 1024; height = 640; }
+  preview cutaway { sheet = cutaway; }
+  preview interior { sheet = interior; }
+
+  palette {
+    trampled = mix("minecraft:dirt" * 72%, "minecraft:gravel" * 8%, "minecraft:grass_block" * 20%);
+    footpath = mix("minecraft:gravel" * 65%, "minecraft:dirt" * 35%);
+    sod = "minecraft:grass_block";
+    loose_gravel = "minecraft:gravel";
+    band = "minecraft:terracotta";
+    eave_w = "minecraft:birch_stairs[facing=east]";
+    eave_e = "minecraft:birch_stairs[facing=west]";
+    eave_n = "minecraft:birch_stairs[facing=south]";
+    eave_s = "minecraft:birch_stairs[facing=north]";
+    valance_w = "minecraft:brick_stairs[facing=east]";
+    valance_e = "minecraft:brick_stairs[facing=west]";
+    valance_n = "minecraft:brick_stairs[facing=south]";
+    valance_s = "minecraft:brick_stairs[facing=north]";
+    turf = mix("minecraft:grass_block" * 85%, "minecraft:dirt" * 15%);
+    canvas = mix("minecraft:white_wool" * 75%, "minecraft:calcite" * 25%);
+    stained_canvas = mix("minecraft:white_wool" * 50%, "minecraft:calcite" * 40%, "minecraft:white_terracotta" * 10%);
+    pole = "minecraft:spruce_log[axis=y]";
+    ridge_pole = "minecraft:spruce_log[axis=x]";
+    duckboard = mix("minecraft:spruce_planks" * 70%, "minecraft:stripped_spruce_wood" * 30%);
+    roof_stair = "minecraft:birch_stairs";
+    trim_stair = "minecraft:brick_stairs";
+    ridge = "minecraft:spruce_slab[type=bottom]";
+    finial = "minecraft:spruce_fence";
+    pennant = "minecraft:red_carpet";
+    fence = "minecraft:spruce_fence";
+    vent = "minecraft:oak_fence";
+    flap = "minecraft:spruce_trapdoor[facing=south,half=bottom,open=true]";
+    sill = "minecraft:birch_slab[type=top]";
+    ring_stone = "minecraft:cobblestone_wall";
+    hearth = "minecraft:campfire[lit=true]";
+    log_bench = "minecraft:stripped_spruce_log[axis=x]";
+    log_bench_z = "minecraft:stripped_spruce_log[axis=z]";
+    hay = "minecraft:hay_block";
+    barrel = "minecraft:barrel[facing=up]";
+    banner_pole = "minecraft:spruce_fence";
+    hang_lantern = "minecraft:lantern[hanging=true]";
+    banner = asset(banner_model, "minecraft:red_banner[rotation=8]");
+    brazier = asset(brazier_model, "minecraft:campfire[lit=true]");
+    weapon_rack = asset(rack_model, "minecraft:armor_stand");
+  }
+
+  floor ground {
+    y = 0b;
+    height = 4b;
+    room command_tent {
+      from = (3b, 3b); size = (7b, 9b); kind = command; plinth = duckboard; floor = duckboard; wall = canvas; frame = pole; ceiling = canvas;
+      interior {
+        dna { arch = rustic; mood = warm_hearth; }
+        architecture { floor_pattern = plank; baseboard = trim; ceiling = open_truss; }
+        platform captain_dais {
+          on = ne; size = (2, 3); height = 0.25; step_facing = west;
+        }
+        alcove map_niche { kind = display; wall = west; at = 2; width = 2; height = 2; }
+        centerpiece {
+          on = center;
+          table war_table { size = (2, 1); }
+          chair { on = north; }
+          story scholar_study { on = war_table; }
+        }
+        wall_line {
+          on = west;
+          cabinet { size = (2, 1); }
+        }
+        drapery banner { kind = banner; on = ceiling_span; color = "#99323a"; }
+        lighting { bounces = 2; ambient_floor = 0.16; }
+      }
+    }
+    room barracks_tent {
+      from = (16b, 3b); size = (5b, 7b); kind = barracks; plinth = duckboard; floor = duckboard; wall = stained_canvas; frame = pole; ceiling = canvas;
+      interior {
+        dna { arch = rustic; mood = warm_hearth; }
+        architecture { floor_pattern = plank; baseboard = trim; ceiling = open_truss; }
+        platform bunk_dais {
+          on = nw; size = (1, 2); height = 0.25; step_facing = east;
+        }
+        alcove arms_niche { kind = display; wall = east; at = 3; width = 2; height = 2; }
+        wall_line {
+          on = north;
+          barrel_rack { size = (2, 1); }
+        }
+        corner {
+          on = ne;
+          shelving { size = (1, 1); }
+        }
+        centerpiece {
+          on = south;
+          table mess_table { size = (1, 1); }
+          chair { on = west; }
+          story tavern_meal { on = mess_table; }
+        }
+        drapery banner { kind = banner; on = ceiling_span; color = "#99323a"; }
+        lighting { bounces = 2; ambient_floor = 0.16; }
+      }
+    }
+    room supply_tent {
+      from = (3b, 16b); size = (7b, 5b); kind = storage; plinth = duckboard; floor = duckboard; wall = canvas; frame = pole; ceiling = canvas;
+      interior {
+        dna { arch = rustic; mood = warm_hearth; }
+        architecture { floor_pattern = plank; baseboard = trim; ceiling = open_truss; }
+        platform crate_dais {
+          on = se; size = (2, 1); height = 0.25; step_facing = north;
+        }
+        alcove ledger_niche { kind = display; wall = north; at = 3; width = 2; height = 2; }
+        wall_line {
+          on = west;
+          barrel_rack { size = (2, 1); }
+        }
+        centerpiece {
+          on = center;
+          table ration_table { size = (1, 1); }
+          chair { on = north; }
+          story hearth_prep { on = ration_table; }
+        }
+        lighting { bounces = 2; ambient_floor = 0.16; }
+      }
+    }
+    facade tent_fronts {
+      on = [command_tent.south, barracks_tent.south, command_tent.north];
+      arch { at = center; width = 3b; height = 2b; frame = pole; lintel = ridge_pole; }
+    }
+    facade supply_tent.east {
+      arch { at = center; width = 3b; height = 2b; frame = pole; lintel = ridge_pole; }
+    }
+    facade tent_vents {
+      on = [command_tent.east, command_tent.west];
+      window { symmetric = 2b; width = 1b; height = 1b; y_offset = 1b; glass = vent; sill = sill; shutter = flap; lintel = ridge_pole; }
+    }
+    facade side_vents {
+      on = [barracks_tent.east, barracks_tent.west, supply_tent.north, supply_tent.south];
+      window { at = center; width = 1b; height = 1b; y_offset = 1b; glass = vent; sill = sill; shutter = flap; lintel = ridge_pole; }
+    }
+  }
+
+  roof { on = command_tent; style = gable; axis = z; overhang = 1b; pitch = standard; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = canvas; under_eave = true; }
+  roof { on = barracks_tent; style = gable; axis = z; overhang = 1b; pitch = standard; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = stained_canvas; under_eave = true; }
+  roof { on = supply_tent; style = gable; axis = x; overhang = 1b; pitch = standard; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = canvas; under_eave = true; }
+
+  furnish command_tent { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
+  furnish barracks_tent { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
+  furnish supply_tent {
+    place_anchor { prefab = store.ChestRack; on = ne; offset = (0b, 0b); rotate = 0; }
+  }
+
+  // Ridge-tent skirts: canvas eaves continue the roof pitch down to 2 blocks above the ground,
+  // finished with a mercenary-red valance on the lowest course.
+  box { from = (2b, 3b, 2b); to = (2b, 3b, 12b); block = eave_w; }
+  box { from = (1b, 2b, 2b); to = (1b, 2b, 12b); block = valance_w; }
+  box { from = (10b, 3b, 2b); to = (10b, 3b, 12b); block = eave_e; }
+  box { from = (11b, 2b, 2b); to = (11b, 2b, 12b); block = valance_e; }
+  box { from = (15b, 3b, 2b); to = (15b, 3b, 10b); block = eave_w; }
+  box { from = (14b, 2b, 2b); to = (14b, 2b, 10b); block = valance_w; }
+  box { from = (21b, 3b, 2b); to = (21b, 3b, 10b); block = eave_e; }
+  box { from = (22b, 2b, 2b); to = (22b, 2b, 10b); block = valance_e; }
+  box { from = (2b, 3b, 15b); to = (10b, 3b, 15b); block = eave_n; }
+  box { from = (2b, 2b, 14b); to = (10b, 2b, 14b); block = valance_n; }
+  box { from = (2b, 3b, 21b); to = (10b, 3b, 21b); block = eave_s; }
+  box { from = (2b, 2b, 22b); to = (10b, 2b, 22b); block = valance_s; }
+
+  // Mercenary-red band across every gable end.
+  box { from = (3b, 4b, 3b); to = (9b, 4b, 3b); block = band; }
+  box { from = (3b, 4b, 11b); to = (9b, 4b, 11b); block = band; }
+  box { from = (16b, 4b, 3b); to = (20b, 4b, 3b); block = band; }
+  box { from = (16b, 4b, 9b); to = (20b, 4b, 9b); block = band; }
+  box { from = (3b, 4b, 16b); to = (3b, 4b, 20b); block = band; }
+  box { from = (9b, 4b, 16b); to = (9b, 4b, 20b); block = band; }
+
+  // Ridge finials with red pennant tips.
+  box { from = (6b, 9b, 2b); to = (6b, 10b, 2b); block = finial; }
+  box { from = (6b, 9b, 12b); to = (6b, 10b, 12b); block = finial; }
+  set { at = (6b, 11b, 2b); block = pennant; }
+  set { at = (6b, 11b, 12b); block = pennant; }
+  box { from = (18b, 8b, 2b); to = (18b, 9b, 2b); block = finial; }
+  box { from = (18b, 8b, 10b); to = (18b, 9b, 10b); block = finial; }
+  set { at = (18b, 10b, 2b); block = pennant; }
+  set { at = (18b, 10b, 10b); block = pennant; }
+  box { from = (2b, 8b, 18b); to = (2b, 9b, 18b); block = finial; }
+  box { from = (10b, 8b, 18b); to = (10b, 9b, 18b); block = finial; }
+  set { at = (2b, 10b, 18b); block = pennant; }
+  set { at = (10b, 10b, 18b); block = pennant; }
+
+  // Turf margins, a trampled muster yard broken by sod and gravel, and gravel footpaths to the fire.
+  box { from = (0b, 0b, 0b); to = (27b, 0b, 23b); block = turf; }
+  box { from = (12b, 0b, 11b); to = (26b, 0b, 22b); block = trampled; }
+  box { from = (13b, 0b, 12b); to = (15b, 0b, 23b); block = trampled; }
+  box { from = (21b, 0b, 12b); to = (23b, 0b, 13b); block = sod; }
+  box { from = (24b, 0b, 17b); to = (25b, 0b, 19b); block = sod; }
+  box { from = (13b, 0b, 20b); to = (13b, 0b, 21b); block = sod; }
+  box { from = (20b, 0b, 20b); to = (22b, 0b, 21b); block = loose_gravel; }
+  box { from = (24b, 0b, 12b); to = (25b, 0b, 13b); block = loose_gravel; }
+  box { from = (14b, 0b, 19b); to = (14b, 0b, 23b); block = footpath; }
+  box { from = (6b, 0b, 13b); to = (14b, 0b, 13b); block = footpath; }
+  box { from = (14b, 0b, 13b); to = (14b, 0b, 16b); block = footpath; }
+  box { from = (18b, 0b, 11b); to = (18b, 0b, 13b); block = footpath; }
+  box { from = (11b, 0b, 18b); to = (13b, 0b, 18b); block = footpath; }
+
+  // Campfire ring and log benches.
+  set { at = (17b, 1b, 17b); block = hearth; }
+  box { from = (16b, 1b, 15b); to = (18b, 1b, 15b); block = ring_stone; }
+  box { from = (16b, 1b, 19b); to = (18b, 1b, 19b); block = ring_stone; }
+  box { from = (15b, 1b, 16b); to = (15b, 1b, 18b); block = ring_stone; }
+  box { from = (19b, 1b, 16b); to = (19b, 1b, 18b); block = ring_stone; }
+  box { from = (16b, 1b, 13b); to = (18b, 1b, 13b); block = log_bench; }
+  box { from = (16b, 1b, 21b); to = (18b, 1b, 21b); block = log_bench; }
+  box { from = (21b, 1b, 16b); to = (21b, 1b, 18b); block = log_bench_z; }
+  place seat.BenchRow { at = (12b, 1b, 15b); rotate = 90; }
+
+  // Supplies, hay and barrels by the tents.
+  place store.BarrelStack { at = (24b, 1b, 10b); rotate = 0; }
+  set { at = (12b, 1b, 12b); block = hay; }
+  set { at = (12b, 1b, 11b); block = hay; }
+  set { at = (12b, 2b, 11b); block = hay; }
+  set { at = (23b, 1b, 9b); block = barrel; }
+
+  // Picket fence along the camp flanks.
+  box { from = (0b, 1b, 13b); to = (0b, 1b, 23b); block = fence; }
+  box { from = (27b, 1b, 11b); to = (27b, 1b, 21b); block = fence; }
+
+  // War banners on tall poles flank the entrance lane; braziers light the yard.
+  box { from = (12b, 1b, 23b); to = (12b, 2b, 23b); block = banner_pole; }
+  box { from = (16b, 1b, 23b); to = (16b, 2b, 23b); block = banner_pole; }
+  set { at = (12b, 3b, 23b); block = banner; }
+  set { at = (16b, 3b, 23b); block = banner; }
+  box { from = (20b, 1b, 11b); to = (20b, 2b, 11b); block = banner_pole; }
+  set { at = (20b, 3b, 11b); block = banner; }
+  set { at = (12b, 1b, 14b); block = brazier; }
+  set { at = (24b, 1b, 21b); block = brazier; }
+  // A two-rack armoury cluster at the yard entrance where hired sellswords re-arm before the night.
+  set { at = (17b, 1b, 23b); block = weapon_rack; }
+  set { at = (20b, 1b, 23b); block = weapon_rack; }
+  place light.LanternPost { at = (26b, 1b, 22b); rotate = 0; }
+
+  anchor camp_entry : std.entry { at = (14b, 1b, 23b); facing = south; pool = "ashfox:streets"; target = "road_join"; }
+  anchor muster_point : world.SpawnPoint { at = (17b, 1b, 22b); kind = npc; radius = 4.0; weight = 1.0; respawn_delay = 0s; tag = "mercenary_muster"; }
+  anchor quartermaster : npc.VendorCounter { room = command_tent; at = (6b, 1b, 9b); shop_id = "sellswords:hire"; currency = gold; facing = south; }
+  anchor captain_npc : npc.NpcSpawn { room = command_tent; at = (5b, 1b, 6b); role = merchant; npc_id = "sellswords:quartermaster"; facing = south; interact_radius = 3.0; }
+  anchor supply_cache : loot.LootChest { room = supply_tent; at = (6b, 1b, 18b); facing = west; tier = common; table = "sellswords:camp/supplies"; }
+  zone camp_muster : world.AmbientZone { from = (12b, 1b, 11b); to = (26b, 6b, 22b); cue_id = "fire_loop"; reverb = outdoor; blend_radius = 6.0; }
+}

@@ -1,0 +1,156 @@
+ashfox 1
+module bullet_hit {
+  // Small-arms ricochet impact: hot spark spray, surface chip shards, and a dust kick for any hit surface
+  params {
+    radius = 5u;
+    count = 18;
+    duration = 0.42s;
+    seed = 311;
+  }
+
+  export palette DirtHit {
+    core = #fff3d6;
+    mid = #c89a5e;
+    edge = #5e4630;
+    smoke = #3a3128;
+  }
+
+  export palette StoneHit {
+    core = #fffbea;
+    mid = #d9a05a;
+    edge = #5a5e66;
+    smoke = #3a3c42;
+  }
+
+  export palette MetalHit {
+    core = #fffde8;
+    mid = #ffc24a;
+    edge = #c2561c;
+    smoke = #2f2b2a;
+  }
+
+  export element hit_flash : dome {
+    at = 0s..(duration * 0.3);
+    blend = additive;
+    shape = hemisphere;
+    radius = radius * 0.5;
+    subdiv = 1;
+    color = core;
+    texture starburst { spikes = 5; seed = seed; posterize = 4; }
+    dissolve radial_noise { frames = 4; edge_glow = core; seed = seed; }
+    scale = 0.5 -> 1.2 ease_out -> 0;
+    alpha = 1.0 -> 0.6 snap -> 0;
+  }
+
+  export emitter ricochet_sparks : voxel_burst {
+    at = 0s..(duration * 0.4);
+    seed = seed;
+    count = count;
+    shape = cone(38deg, 0.5u);
+    particle = shard;
+    speed = 16u..34u;
+    life = 0.08s..0.22s;
+    gravity = -30u;
+    drag = 1.2;
+    size_over_life = 0.5u -> 0u;
+    color_over_life = core -> mid -> edge;
+    velocity_stretch = 2.2;
+    blend = additive;
+  }
+
+  export emitter chip_debris : voxel_burst {
+    at = 0s..(duration * 0.5);
+    seed = seed + 7;
+    count = 10;
+    shape = cone(55deg, 0.6u);
+    particle = voxel_cube;
+    speed = 8u..18u;
+    life = 0.2s..0.36s;
+    gravity = -34u;
+    drag = 1.0;
+    ground { y = 0u; bounce = 30%; friction = 80%; }
+    size_over_life = 0.6u -> 0.3u;
+    color_over_life = mid -> edge;
+    blend = blend;
+  }
+
+  export emitter dust_kick : voxel_burst {
+    at = 0.02s..(duration * 0.8);
+    seed = seed + 13;
+    count = 8;
+    shape = cone(30deg, radius * 0.3);
+    particle = puff;
+    speed = 4u..9u;
+    life = 0.22s..0.38s;
+    gravity = 3u;
+    drag = 2.6;
+    turbulence = curl(1.2, 3u);
+    size_over_life = 0.6u -> 2.0u ease_out -> 0u;
+    color_over_life = mid -> smoke;
+    blend = blend;
+  }
+
+  export recipe BulletHit {
+    duration = duration;
+    fps = 30;
+    loop = once;
+    palette = DirtHit;
+    element hit_flash : dome {
+      at = 0s..(duration * 0.3);
+      blend = additive;
+      shape = hemisphere;
+      radius = radius * 0.5;
+      subdiv = 1;
+      color = core;
+      texture starburst { spikes = 5; seed = seed; posterize = 4; }
+      dissolve radial_noise { frames = 4; edge_glow = core; seed = seed; }
+      scale = 0.5 -> 1.2 ease_out -> 0;
+      alpha = 1.0 -> 0.6 snap -> 0;
+    }
+    emitter ricochet_sparks : voxel_burst {
+      at = 0s..(duration * 0.4);
+      seed = seed;
+      count = count;
+      shape = cone(38deg, 0.5u);
+      particle = shard;
+      speed = 16u..34u;
+      life = 0.08s..0.22s;
+      gravity = -30u;
+      drag = 1.2;
+      size_over_life = 0.5u -> 0u;
+      color_over_life = core -> mid -> edge;
+      velocity_stretch = 2.2;
+      blend = additive;
+    }
+    emitter chip_debris : voxel_burst {
+      at = 0s..(duration * 0.5);
+      seed = seed + 7;
+      count = 10;
+      shape = cone(55deg, 0.6u);
+      particle = voxel_cube;
+      speed = 8u..18u;
+      life = 0.2s..0.36s;
+      gravity = -34u;
+      drag = 1.0;
+      ground { y = 0u; bounce = 30%; friction = 80%; }
+      size_over_life = 0.6u -> 0.3u;
+      color_over_life = mid -> edge;
+      blend = blend;
+    }
+    emitter dust_kick : voxel_burst {
+      at = 0.02s..(duration * 0.8);
+      seed = seed + 13;
+      count = 8;
+      shape = cone(30deg, radius * 0.3);
+      particle = puff;
+      speed = 4u..9u;
+      life = 0.22s..0.38s;
+      gravity = 3u;
+      drag = 2.6;
+      turbulence = curl(1.2, 3u);
+      size_over_life = 0.6u -> 2.0u ease_out -> 0u;
+      color_over_life = mid -> smoke;
+      blend = blend;
+    }
+  }
+}

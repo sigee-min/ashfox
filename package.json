@@ -13,7 +13,7 @@
     "packages/render-core"
   ],
   "scripts": {
-    "format": "prettier --config config/prettier.config.js --ignore-path config/.prettierignore --write \"{apps,packages,scripts,config}/**/*.{ts,tsx,js,mjs,cjs}\"",
+    "format": "prettier --config config/prettier.config.js --ignore-path config/.prettierignore --write \"{apps,packages,scripts,config,demo}/**/*.{ts,tsx,js,mjs,cjs}\"",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p config/tsconfig.tests.json --noEmit",
     "build": "npm run build:public && npm run build:cli",
     "build:cli": "npm --workspace @ashfox/cli run build",
@@ -27,8 +27,9 @@
     "test:cli": "npm --workspace @ashfox/cli run test",
     "test:cli:capture": "npm --workspace @ashfox/cli run test:capture",
     "test:site": "npm run showcase:check && npm --workspace @ashfox/site run test && node scripts/docs/build.js && node scripts/docs/test.js",
+    "test:demo": "node demo/tests/run.mjs",
     "test:skill": "node scripts/skill/test.js",
-    "quality:check": "prettier --config config/prettier.config.js --ignore-path config/.prettierignore --check \"{apps,packages,scripts,config}/**/*.{ts,tsx,js,mjs,cjs}\" && npm run typecheck && node scripts/quality/manifest/test.js && node scripts/quality/manifest/index.js && node scripts/tests/test.js && node scripts/quality/commitConvention.test.js && node scripts/quality/commitConvention.js && node scripts/quality/prCheck.test.js && node scripts/quality/check.test.js && node scripts/quality/check.js && node scripts/quality/architecture.test.js && node scripts/quality/architecture.js && node scripts/quality/scriptArchitecture.test.js && node scripts/quality/scriptArchitecture.js && node scripts/quality/complexity.test.js && node scripts/quality/complexity.js && node scripts/quality/doctest.test.js && node scripts/quality/doctest.js",
+    "quality:check": "prettier --config config/prettier.config.js --ignore-path config/.prettierignore --check \"{apps,packages,scripts,config,demo}/**/*.{ts,tsx,js,mjs,cjs}\" && npm run typecheck && node scripts/quality/manifest/test.js && node scripts/quality/manifest/index.js && node scripts/tests/test.js && node scripts/quality/commitConvention.test.js && node scripts/quality/commitConvention.js && node scripts/quality/prCheck.test.js && node scripts/quality/check.test.js && node scripts/quality/check.js && node scripts/quality/architecture.test.js && node scripts/quality/architecture.js && node scripts/quality/scriptArchitecture.test.js && node scripts/quality/scriptArchitecture.js && node scripts/quality/complexity.test.js && node scripts/quality/complexity.js && node scripts/quality/doctest.test.js && node scripts/quality/doctest.js",
     "quality:pr": "node scripts/quality/prCheck.js",
     "quality:products": "node scripts/quality/products.test.js && node scripts/quality/products.js",
     "quality:products:seal": "node scripts/quality/products.js --write",
@@ -36,6 +37,7 @@
     "quality": "npm run test:audio-core && npm run test:cli && npm run test:site && npm run test:engine-core && npm run build && npm run quality:check && node scripts/quality/deadcode.test.js && node scripts/quality/deadcode.js && npm run quality:products && node scripts/quality/audit.js && npm run release:validate"
   },
   "devDependencies": {
+    "@dimforge/rapier3d-compat": "0.12.0",
     "@types/node": "^24.13.4",
     "ajv": "^8.20.0",
     "esbuild": "^0.28.1",

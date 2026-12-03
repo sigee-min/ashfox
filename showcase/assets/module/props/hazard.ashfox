@@ -1,0 +1,14 @@
+ashfox 1
+module hazard {
+  // Area that harms and/or slows actors while they stay inside it: spike barricades, caltrops,
+  // fire pits, thorn hedges, poison pools. The asset only declares the volume and neutral defaults;
+  // each game's data tables own the final numbers. Candidate for promotion to std/core/hook.
+  export schema HazardZone : volume {
+    field damage_per_second : float(0..1000) = 10.0;
+    field damage_type : enum(slash, pierce, blunt, fire, shock, arcane, poison) = pierce;
+    field slow_factor : float(0..1) = 0.0;
+    field filter : enum(player, ally, enemy, any) = enemy;
+    field tick : second = 0.5s;
+    field tag : string = "";
+  }
+}

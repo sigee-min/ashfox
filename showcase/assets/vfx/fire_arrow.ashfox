@@ -1,0 +1,20 @@
+ashfox 1
+vfx fire_arrow {
+  import "std/vfx/weapon/arrow_streak" as arrow;
+
+  duration = 0.4s;
+  fps = 30;
+  loop = once;
+  palette = arrow.FireArrow;
+
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+  preview peak { time = 0.14s; background = dark; azimuth = 70; elevation = 12; width = 640; height = 480; }
+
+  element wake_ribbon : arrow.wake_ribbon {
+    at = 0s..0.34s;
+  }
+
+  emitter fletch_glints : arrow.fletch_glints {
+    at = 0s..0.28s;
+  }
+}

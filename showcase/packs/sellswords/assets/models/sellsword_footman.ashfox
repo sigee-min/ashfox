@@ -1,0 +1,187 @@
+ashfox 1
+// Sellsword footman (Thornhold: Sellswords line tank): arming sword + planked round shield,
+// mail sleeves and skirt under a faded madder tabard, leather spaulders, blackened kettle hat.
+model sellsword_footman {
+  import "std/model/rig/biped" as biped;
+  import "std/model/anatomy/human_body" as body_kit;
+  import "std/model/armor/helm" as helm;
+  import "std/model/armor/shield" as shield;
+  import "std/model/prop/weapon" as weapon;
+  import "std/model/motion/locomotion" as loco;
+  import "std/model/motion/lifecycle" as life;
+  import "std/core/material/metal" as metal;
+  import "std/core/hook/combat" as combat_hook;
+  import "std/core/hook/npc" as npc_hook;
+  import "std/core/hook/loot" as loot_hook;
+  import "merc_melee/merc_gear" as gear;
+  import "merc_melee/merc_motion" as merc;
+  import "merc_melee/footman_motion" as fm;
+  import "merc_melee/footman_shield" as fsh;
+  import "merc_melee/merc_react" as react;
+
+  surface footman_body_skin: body_kit.HumanBodySurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        madder = (#4f231d, #803a2c, #b0604a); madder_deep = (#36170f, #5a271c, #7d3d2c);
+        mail = (#5b6169, #858d96, #b6bec7); mail_dark = (#4a5058, #687079, #8c959e); leather = (#3f2518, #69402a, #95633f); leather_dark = (#2a180f, #472a1b, #68412a);
+        linen = (#7f7056, #a89676, #cdbd98); skin = (#9a6449, #c48a69, #e2b08e); stubble = (#6d4a3a, #8a604b, #a8806a); hair = (#2e2219, #4a3729, #6b5240);
+        bronze = (#7d5c2c, #b38c48, #e3c47c);
+      }
+      stamp belt_buckle { pixels = "bbbb/b..b/bbbb"; b = bronze; }
+      stamp coin_badge { pixels = ".bb./bllb/bllb/.bb."; b = bronze; l = linen; }
+      chart pelvis box { fill = mail; roughness = 0.46; metallic = 0.62; grain = clustered; pattern stripe { paint = mail; axis = x; period = 2px; width = 1px; } pattern border { paint = leather_dark; width = 1px; edges = bottom; } pattern ao { strength = 0.32; radius = 0.6u; } }
+      chart belt box { fill = leather; roughness = 0.72; grain = clustered; pattern border { paint = leather_dark; width = 1px; edges = top; } face north { stamp belt_buckle { at = (6px, 0px); protect = true; } } }
+      chart waist box { fill = madder; roughness = 0.86; grain = cloth; pattern gradient { to = madder_deep; axis = y; space = local; soft = 0.3; } pattern border { paint = linen; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.7u; } }
+      chart chest box { fill = madder; roughness = 0.86; grain = cloth; pattern gradient { to = madder_deep; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.38; radius = 0.8u; } face north { stamp coin_badge { at = (3px, 2px); protect = true; } } }
+      chart chest_detail box { fill = leather; roughness = 0.74; grain = clustered; pattern border { paint = bronze; width = 1px; edges = all; } pattern ao { strength = 0.3; radius = 0.5u; } }
+      chart shoulder box { fill = mail; roughness = 0.46; metallic = 0.62; grain = clustered; pattern stripe { paint = mail; axis = x; period = 2px; width = 1px; } }
+      chart neck box { fill = skin; roughness = 0.76; grain = soft; pattern gradient { to = stubble; axis = y; space = local; soft = 0.4; } }
+      chart head box { fill = skin; roughness = 0.76; grain = soft; pattern ao { strength = 0.3; radius = 0.7u; } }
+      chart jaw box { fill = stubble; roughness = 0.82; grain = clustered; pattern gradient { to = skin; axis = y; space = local; soft = 0.35; } }
+      chart brow box { fill = hair; roughness = 0.80; grain = soft; }
+      chart ear box { fill = skin; roughness = 0.76; grain = soft; pattern ao { strength = 0.25; radius = 0.4u; } }
+      chart upper_arm box { fill = mail; roughness = 0.46; metallic = 0.62; grain = clustered; pattern stripe { paint = mail; axis = x; period = 2px; width = 1px; } pattern border { paint = linen; width = 1px; edges = bottom; } }
+      chart forearm box { fill = leather; roughness = 0.76; grain = clustered; pattern stripe { paint = leather_dark; axis = y; period = 3px; width = 1px; } pattern border { paint = bronze; width = 1px; edges = top; } }
+      chart hand box { fill = leather_dark; roughness = 0.78; grain = clustered; pattern gradient { to = leather; axis = y; space = local; soft = 0.3; } }
+      chart thumb box { fill = leather_dark; roughness = 0.78; grain = soft; }
+      chart thigh box { fill = linen; roughness = 0.86; grain = cloth; pattern stripe { paint = linen; axis = y; period = 3px; width = 1px; } pattern ao { strength = 0.35; radius = 0.7u; } }
+      chart shin box { fill = leather; roughness = 0.80; grain = cloth; pattern stripe { paint = leather_dark; axis = y; period = 2px; width = 1px; } }
+      chart boot_cuff box { fill = leather; roughness = 0.74; grain = clustered; pattern border { paint = leather_dark; width = 1px; edges = all; } }
+      chart boot box { fill = leather_dark; roughness = 0.78; grain = clustered; pattern gradient { to = leather; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.3; radius = 0.5u; } }
+      chart sole box { fill = leather_dark; roughness = 0.86; grain = soft; pattern border { paint = hair; width = 1px; edges = bottom; } }
+      tone painterly;
+    }
+  }
+
+  surface footman_face_skin: body_kit.HumanFaceSurface {
+    material = cutout;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette { void = #000000; skin = (#9a6449, #c48a69, #e2b08e); brow = #3a2a1f; lash = #22170f; iris = #4f6a78; white = #e9e2d4; scar = #d79a86; lip = #5e2e26; teeth = #e4dccb; }
+      stamp eyes_neutral { pixels = "bbb....bbb/.wi....iw."; b = brow; w = white; i = iris; }
+      stamp eyes_blink { pixels = "bbb....bbb/.ll....ll."; b = brow; l = lash; }
+      stamp eyes_angry { pixels = "bb......bb/.ibb..bbi."; b = brow; i = iris; }
+      stamp eyes_hurt { pixels = "bb......bb/..l.l..l.l/...l....l."; b = brow; l = lash; }
+      stamp scar_long { pixels = "s/s/s"; s = scar; }
+      stamp scar_short { pixels = "s/s"; s = scar; }
+      stamp mouth_flat { pixels = "mmmm"; m = lip; }
+      stamp mouth_smirk { pixels = "m..m/.mm."; m = lip; }
+      stamp mouth_grit { pixels = "mttm"; m = lip; t = teeth; }
+      stamp mouth_gasp { pixels = "mmmm/m..m"; m = lip; }
+      chart neutral flat { coverage = 000000000000011100001110001100001110000000000010000000000010000000000000000011110000000000000000; fill = skin; stamp eyes_neutral { at = (1px, 1px); protect = true; } stamp scar_long { at = (10px, 2px); protect = true; } stamp mouth_flat { at = (4px, 6px); protect = true; } }
+      chart blink flat { coverage = 000000000000011100001110001100001110000000000010000000000010000000000000000011110000000000000000; fill = skin; stamp eyes_blink { at = (1px, 1px); protect = true; } stamp scar_long { at = (10px, 2px); protect = true; } stamp mouth_flat { at = (4px, 6px); protect = true; } }
+      chart happy flat { coverage = 000000000000011100001110001100001110000000000010000000000010000010010000000001100000000000000000; fill = skin; stamp eyes_neutral { at = (1px, 1px); protect = true; } stamp scar_long { at = (10px, 2px); protect = true; } stamp mouth_smirk { at = (4px, 5px); protect = true; } }
+      chart angry flat { coverage = 000000000000011000000110001110011110000000000010000000000010000000000000000011110000000000000000; fill = skin; stamp eyes_angry { at = (1px, 1px); protect = true; } stamp scar_long { at = (10px, 2px); protect = true; } stamp mouth_grit { at = (4px, 6px); protect = true; } }
+      chart hurt flat { coverage = 000000000000110000001100001010010100000100001010000000000010000011110000000010010000000000000000; fill = skin; stamp eyes_hurt { at = (0px, 1px); protect = true; } stamp scar_short { at = (10px, 3px); protect = true; } stamp mouth_gasp { at = (4px, 5px); protect = true; } }
+      grain soft { seed = 4417; }
+      tone painterly;
+    }
+  }
+
+  surface kettle_helm_skin: helm.HelmSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #1c1d20; black_steel = (#3d4248, #646a73, #a2aab3); rust = (#4e2b19, #7c4626, #a86a3e); mail = (#5b6169, #858d96, #b6bec7); mail_dark = (#4a5058, #687079, #8c959e); leather = (#3f2518, #69402a, #95633f); }
+      stamp rivet_row { pixels = "r.r.r.r"; r = rust; }
+      chart dome box { fill = black_steel; roughness = 0.38; metallic = 0.55; grain = brushed; pattern border { paint = rust; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart rim box { fill = black_steel; roughness = 0.40; metallic = 0.55; grain = brushed; pattern border { paint = rust; width = 1px; edges = bottom; } face north { stamp rivet_row { at = (4px, 1px); protect = true; } } }
+      chart crest box { fill = black_steel; roughness = 0.34; metallic = 0.55; grain = brushed; pattern border { paint = mail; width = 1px; edges = top; } }
+      chart cheek box { fill = mail; roughness = 0.52; metallic = 0.5; grain = clustered; pattern stripe { paint = mail_dark; axis = y; period = 2px; width = 1px; } pattern border { paint = rust; width = 1px; edges = bottom; } pattern ao { strength = 0.3; radius = 0.5u; } }
+      chart neck box { fill = mail; roughness = 0.52; metallic = 0.5; grain = clustered; pattern stripe { paint = mail_dark; axis = y; period = 2px; width = 1px; } pattern border { paint = rust; width = 1px; edges = bottom; } pattern ao { strength = 0.34; radius = 0.6u; } }
+      chart visor box { fill = leather; roughness = 0.78; grain = clustered; pattern border { paint = rust; width = 1px; edges = all; } }
+      tone painterly;
+    }
+  }
+
+  surface harness_skin: gear.HarnessSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000; leather = (#3f2518, #69402a, #95633f); leather_dark = (#2a180f, #472a1b, #68412a);
+        madder = (#4f231d, #803a2c, #b0604a); madder_deep = (#36170f, #5a271c, #7d3d2c); linen = (#7f7056, #a89676, #cdbd98);
+        bronze = (#7d5c2c, #b38c48, #e3c47c);
+      }
+      stamp stitch_row { pixels = "l.l.l.l"; l = linen; }
+      chart collar box { fill = leather_dark; roughness = 0.76; grain = clustered; pattern border { paint = bronze; width = 1px; edges = top; } pattern ao { strength = 0.3; radius = 0.4u; } }
+      chart spaulder box { fill = leather; roughness = 0.70; grain = clustered; pattern gradient { to = leather_dark; axis = y; space = local; soft = 0.35; } pattern border { paint = bronze; width = 1px; edges = bottom; } pattern ao { strength = 0.32; radius = 0.5u; } face up { stamp stitch_row { at = (1px, 4px); protect = true; } } }
+      chart lame box { fill = leather_dark; roughness = 0.72; grain = clustered; pattern border { paint = bronze; width = 1px; edges = bottom; } }
+      chart strap box { fill = leather; roughness = 0.74; grain = clustered; pattern border { paint = leather_dark; width = 1px; edges = all; } }
+      chart buckle box { fill = bronze; roughness = 0.30; metallic = 0.86; grain = brushed; }
+      chart pouch box { fill = leather; roughness = 0.78; grain = clustered; pattern gradient { to = leather_dark; axis = y; space = local; soft = 0.4; } pattern border { paint = bronze; width = 1px; edges = top; } }
+      chart cape flat { coverage = 0011111111111111110001111111111111111110111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111000111101110001111110001111011100011111100011110111000111100000111100000000000; fill = madder; roughness = 0.90; grain = cloth; pattern gradient { to = madder_deep; axis = y; space = local; soft = 0.35; } pattern border { paint = linen; width = 1px; edges = top; } pattern ao { strength = 0.3; radius = 0.6u; } }
+      tone painterly;
+    }
+  }
+
+  surface sword_skin: weapon.WeaponSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #1d1f24; steel = (#8f9aa6, #c3ccd6, #f4f8fb); steel_dark = (#454c56, #6c7580, #98a2ad); leather = (#2a180f, #472a1b, #68412a); bronze = (#7d5c2c, #b38c48, #e3c47c); }
+      chart pommel box { fill = bronze; roughness = 0.30; metallic = 0.86; grain = brushed; pattern ao { strength = 0.3; radius = 0.4u; } }
+      chart grip box { fill = leather; roughness = 0.80; grain = clustered; pattern stripe { paint = bronze; axis = z; period = 3px; width = 1px; } }
+      chart guard box { fill = steel_dark; roughness = 0.30; metallic = 0.86; grain = brushed; pattern border { paint = bronze; width = 1px; edges = all; } }
+      chart blade box { fill = steel; roughness = 0.18; metallic = 0.92; grain = brushed; pattern stripe { paint = steel_dark; axis = y; period = 4px; width = 1px; } }
+      chart point box { fill = steel; roughness = 0.22; metallic = 0.90; grain = brushed; pattern gradient { to = steel_dark; axis = z; space = local; soft = 0.4; } }
+      tone painterly;
+    }
+  }
+
+  surface round_shield_skin: shield.ShieldSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #1c1d20; plank = (#4a3322, #6e4d33, #977050); madder = (#4f231d, #803a2c, #b0604a); iron = (#5a6068, metal.MetalParams.iron_base, metal.MetalParams.iron_light); leather = (#2a180f, #472a1b, #68412a); bronze = (#7d5c2c, #b38c48, #e3c47c); }
+      stamp nail_row { pixels = "n..n..n..n"; n = iron; }
+      chart face box { fill = plank; roughness = 0.80; grain = wood; pattern stripe { paint = madder; axis = z; period = 6px; width = 3px; } pattern ao { strength = 0.35; radius = 0.7u; } face west { stamp nail_row { at = (8px, 1px); protect = true; } } }
+      chart tip box { fill = plank; roughness = 0.80; grain = wood; pattern stripe { paint = madder; axis = z; period = 6px; width = 3px; } pattern border { paint = iron; width = 1px; edges = all; } }
+      chart rim box { fill = iron; roughness = 0.44; metallic = 0.72; grain = brushed; pattern border { paint = bronze; width = 1px; edges = top; } }
+      chart boss box { fill = bronze; roughness = 0.30; metallic = 0.86; grain = brushed; pattern ao { strength = 0.3; radius = 0.4u; } }
+      chart grip box { fill = leather; roughness = 0.80; grain = clustered; pattern border { paint = iron; width = 1px; edges = all; } }
+      tone painterly;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = biped.BipedSkeleton;
+  motions = [fm.idle, loco.biped_walk, merc.armed_run, fsh.shield_block_hold, fm.slash, fm.combo_slash_2, fsh.shield_bash, react.biped_point_command, react.hit_light, react.hit_heavy, life.biped_guard_break, life.biped_death_front, life.biped_death_back];
+
+  use body_kit.HumanBody(build_width = 1.0, leg_ratio = 1.0, head_scale = 1.0) as body { skeleton = biped.BipedRig; skin = footman_body_skin; face_surf = footman_face_skin; }
+  use gear.KettleHelm as kettle { skin = kettle_helm_skin; }
+  use gear.SellswordHarness as harness { skin = harness_skin; }
+  use gear.ArmingSword as sword { skin = sword_skin; }
+  use gear.RoundShield as buckler { skin = round_shield_skin; }
+  connect body.head_wear -> kettle.mount;
+  connect body.back_cape -> harness.mount;
+  connect body.main_hand -> sword.grip;
+  connect body.off_hand -> buckler.mount;
+
+  hitzone head { bone = head; shape = box; multiplier = 2.2; tag = headshot; }
+  hitzone chest { bone = chest; shape = capsule; multiplier = 1.0; tag = body; }
+  hitzone shield_arm { bone = left_forearm; shape = box; multiplier = 0.35; tag = armored; }
+  cue slash_arc : combat_hook.HitboxArc { clip = slash; at = 0.2s..0.45s; arc_deg = 120deg; reach = 19u; damage = 14; knockback = 0.4; damage_type = slash; }
+  cue combo_arc : combat_hook.HitboxArc { clip = combo_slash_2; at = 0.16s..0.4s; arc_deg = 140deg; reach = 19u; damage = 11; knockback = 0.3; damage_type = slash; }
+  cue bash_arc : combat_hook.HitboxArc { clip = shield_bash; at = 0.18s..0.34s; arc_deg = 70deg; reach = 16u; damage = 6; knockback = 1.6; damage_type = blunt; }
+  anchor bark_prompt : npc_hook.DialoguePrompt { bone = head; at = (0u, 9u, 0u); dialogue_id = "merc.sellsword_footman.bark"; speaker_name = "Sellsword"; priority = 20; }
+  // Hired ally: a fallen footman leaves only a gear marker (permadeath), never gold.
+  anchor fallen_gear : loot_hook.ItemDrop { bone = pelvis; at = (0u, 1u, 0u); item_id = "thornhold:fallen_footman_kit"; chance = 0; count = 1; }
+  meta footman_ai : combat_hook.CombatStateMeta { aggro_range = 14.0; leash_range = 22.0; attack_cooldown = 1.1s; }
+  preview three_quarter { clip = "idle"; time = 0.1; azimuth = 35; elevation = 12; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
+  preview slash_cock { clip = "slash"; time = 0.12; azimuth = 40; elevation = 10; width = 640; height = 640; }
+  preview slash_pose { clip = "slash"; time = 0.3; azimuth = 40; elevation = 10; width = 640; height = 640; }
+  preview slash_follow { clip = "slash"; time = 0.45; azimuth = 40; elevation = 10; width = 640; height = 640; }
+  preview block_pose { clip = "shield_block_hold"; time = 0.3; azimuth = 0; elevation = 8; width = 640; height = 640; }
+  preview block_34 { clip = "shield_block_hold"; time = 0.3; azimuth = 35; elevation = 8; width = 640; height = 640; }
+  preview bash_pose { clip = "shield_bash"; time = 0.26; azimuth = 70; elevation = 8; width = 640; height = 640; }
+  preview run_pose { clip = "armed_run"; time = 0.18; azimuth = 70; elevation = 8; width = 640; height = 640; }
+  preview run_contact { clip = "armed_run"; time = 0.0; azimuth = 90; elevation = 6; width = 640; height = 640; }
+  preview front { clip = "idle"; time = 0.1; azimuth = 0; elevation = 5; width = 640; height = 640; }
+  preview bash_gif { kind = gif; clip = "shield_bash"; duration = 0.75; fps = 12; azimuth = 40; elevation = 10; width = 480; height = 480; }
+  preview slash_gif { kind = gif; clip = "slash"; duration = 0.7; fps = 12; azimuth = 40; elevation = 10; width = 480; height = 480; }
+}

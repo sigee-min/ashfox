@@ -1,0 +1,49 @@
+ashfox 1
+// Battle signal horn: brassy saw-stack blare with a resonant pipe body for rallies, charges, and retreats
+module war_horn {
+  params {
+    horn_pitch = 98hz;
+    call_pitch = 131hz;
+  }
+
+  export voice horn_blare : osc {
+    waveform = saw;
+    pitch = log(0: horn_pitch -> 0.12: 104hz -> 0.85: 101hz -> 1: 92hz);
+    unison = 4;
+    detune_cents = 18cents;
+    filter : lowpass { cutoff = log(0: 600hz -> 0.15: 2100hz -> 0.8: 1500hz -> 1: 500hz); q = 1.6; }
+    highpass = 48hz;
+    drive : tube { amount = 2.4; }
+    fx : delay { mix = 22%; time_ms = 180ms; feedback = 34%; ping_pong = true; }
+    gain { env = adsr; attack = 90ms; decay = 200ms; sustain = 0.78; release = 420ms; peak = 0.92; }
+  }
+
+  export voice horn_body : waveguide {
+    model = pipe;
+    pitch = horn_pitch;
+    damping = 0.36;
+    brightness = 0.42;
+    highpass = 40hz;
+    lowpass = 2400hz;
+    eq { low = (140hz, 4db); }
+    gain { env = adsr; attack = 120ms; decay = 240ms; sustain = 0.7; release = 380ms; peak = 0.7; }
+  }
+
+  export voice rally_call : osc {
+    waveform = saw;
+    pitch = log(0: call_pitch -> 0.2: 138hz -> 1: 128hz);
+    unison = 3;
+    detune_cents = 14cents;
+    filter : lowpass { cutoff = log(0: 900hz -> 0.2: 2600hz -> 1: 900hz); q = 1.4; }
+    highpass = 60hz;
+    drive : tube { amount = 2.0; }
+    gain { env = adsr; attack = 60ms; decay = 160ms; sustain = 0.72; release = 300ms; peak = 0.86; }
+  }
+
+  export seq war_horn_call {
+    start = 10ms;
+    step blare { voice = horn_blare; at = 0ms; duration = 1400ms; vary_pitch = -20cents..20cents; }
+    step body { voice = horn_body; at = 0ms; duration = 1400ms; }
+    step rise { voice = rally_call; at = 1300ms; duration = 900ms; vary_pitch = -15cents..15cents; }
+  }
+}

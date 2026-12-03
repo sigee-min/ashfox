@@ -1,0 +1,44 @@
+ashfox 1
+sound troll_roar {
+  import "std/sound/creature/infected_adv" as beast_kit;
+
+  // War troll roar: low-mid chest weight (80-250 Hz) with a 1-2 kHz growl rasp, ~1.6 s, one-shot.
+  profile = creature;
+  duration = 1.75s;
+  seed = 5303;
+  space { preset = cavern; mix = 18%; }
+
+  voice bellow : vocal {
+    pitch = log(0: 95hz -> 0.18: 150hz -> 0.7: 120hz -> 1: 72hz);
+    vowels = aw -> aa -> aw -> oo;
+    breath = 0.2;
+    jitter = 0.3;
+    roughness = 0.62;
+    growl = 0.7;
+    chest = 0.85;
+    rattle = 0.4;
+    highpass = 45hz;
+    lowpass = log(0: 5200hz -> 1: 1800hz);
+    eq { low = (140hz, 4db); mid = (1500hz, 3db, 1.2); }
+    drive : tube { amount = 2.1; }
+    gain { env = adsr; attack = 60ms; decay = 240ms; sustain = 0.78; release = 320ms; peak = 0.95; }
+  }
+
+  voice rasp : noise {
+    color = pink;
+    highpass = 900hz;
+    lowpass = 2400hz;
+    drift { target = pan; depth = 14%; rate = 0.4hz; }
+    gain { env = adsr; attack = 80ms; decay = 300ms; sustain = 0.5; release = 260ms; peak = 0.34; }
+  }
+
+  seq roar {
+    start = 20ms;
+    step body { voice = bellow; at = 0s; duration = 1.55s; vary_pitch = -45cents..45cents; vary_timing = 0ms..15ms; }
+    step layer { voice = beast_kit.brute_bellow; at = 40ms; duration = 1.3s; gain = 0.55; vary_pitch = -40cents..40cents; }
+    step grit { voice = rasp; at = 30ms; duration = 1.4s; vary_gain = 85%..115%; }
+  }
+
+  variants { base = 42; alternate = 43; }
+  master { gain = 4db; target = -13lufs; peak = -1.5db; punch = 30%; warmth = 35%; air = 6%; glue = 25%; limit = true; }
+}

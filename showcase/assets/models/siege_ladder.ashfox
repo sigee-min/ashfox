@@ -1,0 +1,27 @@
+ashfox 1
+model siege_ladder {
+  import "std/model/prop/siege" as siege;
+  import "std/core/material/wood" as wood;
+
+  surface ladder_skin: siege.SiegeLadderSurface {
+    material = double;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = #20180f;
+        oak = (wood.WoodParams.oak_shadow, wood.WoodParams.oak_base, wood.WoodParams.oak_light);
+        spruce = (wood.WoodParams.spruce_shadow, wood.WoodParams.spruce_base, wood.WoodParams.spruce_light);
+        iron = (#6e7480, #9aa2b0, #c6cdd8);
+      }
+      chart rail box { fill = oak; roughness = 0.80; grain = wood; pattern stripe { paint = spruce; axis = y; period = 5px; width = 1px; } pattern border { paint = spruce; width = 1px; edges = all; } pattern ao { strength = 0.38; radius = 0.7u; } }
+      chart rung box { fill = spruce; roughness = 0.76; grain = wood; pattern border { paint = oak; width = 1px; edges = all; } pattern gradient { to = oak; axis = x; space = local; soft = 0.3; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart hook box { fill = iron; roughness = 0.44; metallic = 0.82; grain = brushed; pattern border { paint = oak; width = 1px; edges = bottom; } pattern ao { strength = 0.3; radius = 0.5u; } }
+      tone painterly;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = siege.SiegePropSkeleton;
+  use siege.SiegeLadder(height_scale = 1.0, width_scale = 1.0) as main { skeleton = siege.SiegePropRig; skin = ladder_skin; }
+}

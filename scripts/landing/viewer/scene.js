@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { STUDIO_LIGHTING_PROFILE } from '../../../packages/render-core/src/viewportEnvironment.ts';
+import { createWorldAtmosphere } from './worldAtmosphere.js';
+import { createWorldPost } from './worldPost.js';
 
 const BACKDROP_CONFIG = Object.freeze({
   obsidian: {
@@ -84,6 +86,14 @@ export const createStudioStage = (scene, renderer, host) => {
   const rim = new THREE.DirectionalLight(lp.rimColor, lp.rimIntensity);
 
   scene.add(hemi, key, key.target, fill, fill.target, rim, rim.target);
+  const atmosphere = createWorldAtmosphere(scene, renderer);
+  const post = createWorldPost(renderer, scene);
+  const setStudioLights = (on) => {
+    hemi.visible = on;
+    key.visible = on;
+    fill.visible = on;
+    rim.visible = on;
+  };
 
   let groundGroup = null;
   let gridHelper = null;
@@ -101,7 +111,12 @@ export const createStudioStage = (scene, renderer, host) => {
     const cfg = BACKDROP_CONFIG[next];
     host.dataset.viewerBackdrop = next;
 
-    if (cfg.background === null && activeDomain === 'world') {
+    const outdoor = cfg.background === null && activeDomain === 'world' && atmosphere.isAttached();
+    atmosphere.setEnabled(outdoor);
+    setStudioLights(!outdoor);
+    if (outdoor) {
+      // The world atmosphere owns sky, fog and environment light.
+    } else if (cfg.background === null && activeDomain === 'world') {
       const stages = activeModelRoot?.userData?.worldMeta?.worldState?.timeStages;
       const day = stages?.find((s) => s.stage === 'day') || stages?.[1];
       const worldBg = day?.skyColor || '#78a2cb';
@@ -270,6 +285,8 @@ export const createStudioStage = (scene, renderer, host) => {
       ? new THREE.Box3(new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 1, 0.5))
       : bounds;
 
+    if (isWorld) atmosphere.attach(modelRoot);
+    else atmosphere.detach();
     calibrateLighting(activeBounds);
     rebuildGround(activeBounds);
     applyBackdrop(activeBackdrop);
@@ -284,7 +301,11 @@ export const createStudioStage = (scene, renderer, host) => {
   };
 
   const disposeModel = (root) => {
-    if (root === activeModelRoot) activeModelRoot = null;
+    if (root === activeModelRoot) {
+      activeModelRoot = null;
+      atmosphere.detach();
+      setStudioLights(true);
+    }
     disposeObjectResources(root);
   };
 
@@ -296,6 +317,17 @@ export const createStudioStage = (scene, renderer, host) => {
     setBackdrop: applyBackdrop,
     setGrid,
     setWireframe: applyWireframe,
+    update: (camera, delta) => atmosphere.update(camera, delta),
+    rebakeAtmosphere: () => atmosphere.rebake(),
+    /** Live atmosphere for game sessions (`platform/sky.js` drives its time of day). */
+    atmosphere,
+    resetAtmosphere: () => atmosphere.resetStage(),
+    /** Draws through the outdoor post chain; false means the caller renders plainly. */
+    render: (camera) => {
+      post.setEnabled(atmosphere.isActive() && !wireframeEnabled);
+      return post.render(camera);
+    },
+    resize: (w, h) => post.setSize(w, h),
     getState: () => ({
       backdrop: activeBackdrop,
       grid: gridVisible,
@@ -312,6 +344,8 @@ export const createStudioStage = (scene, renderer, host) => {
         disposeObjectResources(gridHelper);
         gridHelper = null;
       }
+      atmosphere.dispose();
+      post.dispose();
       activeModelRoot = null;
       activeBounds = null;
     },

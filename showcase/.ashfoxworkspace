@@ -36,6 +36,11 @@
           { "name": "abyssal_colossus", "path": "abyssal_colossus.ashfox" },
           { "name": "tactical_arms", "path": "tactical_arms.ashfox" },
           { "name": "coop_medic", "path": "coop_medic.ashfox" },
+          { "name": "survivor_rifleman", "path": "survivor_rifleman.ashfox" },
+          { "name": "war_banner", "path": "war_banner.ashfox" },
+          { "name": "siege_brazier", "path": "siege_brazier.ashfox" },
+          { "name": "palisade_wall", "path": "palisade_wall.ashfox" },
+          { "name": "siege_ladder", "path": "siege_ladder.ashfox" },
           { "name": "combat_mech", "path": "combat_mech.ashfox" },
           { "name": "sentry_turret", "path": "sentry_turret.ashfox" },
           { "name": "pickup_truck", "path": "pickup_truck.ashfox" },
@@ -49,14 +54,23 @@
           { "name": "timber_wolf", "path": "timber_wolf.ashfox" },
           { "name": "war_horse", "path": "war_horse.ashfox" },
           { "name": "brown_bear", "path": "brown_bear.ashfox" },
-          { "name": "tabby_cat", "path": "tabby_cat.ashfox" }
+          { "name": "tabby_cat", "path": "tabby_cat.ashfox" },
+          { "name": "spike_barricade", "path": "spike_barricade.ashfox" },
+          { "name": "alarm_bell", "path": "alarm_bell.ashfox" },
+          { "name": "gold_coin_pile", "path": "gold_coin_pile.ashfox" },
+          { "name": "coin_pouch", "path": "coin_pouch.ashfox" },
+          { "name": "goblin_war_totem", "path": "goblin_war_totem.ashfox" },
+          { "name": "mercenary_weapon_rack", "path": "mercenary_weapon_rack.ashfox" },
+          { "name": "siege_ram", "path": "siege_ram.ashfox" }
         ],
         "modules": [],
         "dependencies": [
           { "name": "shared_modules" },
           { "name": "griffin_plumage" },
           { "name": "fox_fur" },
-          { "name": "genre_modules" }
+          { "name": "genre_modules" },
+          { "name": "prop_modules" },
+          { "name": "siege_modules" }
         ]
       }
     },
@@ -108,6 +122,9 @@
           { "name": "aegis_shatter", "path": "aegis_shatter.ashfox" },
           { "name": "blast_wave", "path": "blast_wave.ashfox" },
           { "name": "breach_shotgun", "path": "breach_shotgun.ashfox" },
+          { "name": "rifle_impact", "path": "rifle_impact.ashfox" },
+          { "name": "battle_smoke", "path": "battle_smoke.ashfox" },
+          { "name": "fire_arrow", "path": "fire_arrow.ashfox" },
           { "name": "carbine_volley", "path": "carbine_volley.ashfox" },
           { "name": "caustic_rupture", "path": "caustic_rupture.ashfox" },
           { "name": "glacial_squall", "path": "glacial_squall.ashfox" },
@@ -120,7 +137,18 @@
           { "name": "splinter_lunge", "path": "splinter_lunge.ashfox" },
           { "name": "storm_beacon", "path": "storm_beacon.ashfox" },
           { "name": "supply_beacon", "path": "supply_beacon.ashfox" },
-          { "name": "valor_ascend", "path": "valor_ascend.ashfox" }
+          { "name": "valor_ascend", "path": "valor_ascend.ashfox" },
+          { "name": "heal_pulse", "path": "heal_pulse.ashfox" },
+          { "name": "shaman_frenzy", "path": "shaman_frenzy.ashfox" },
+          { "name": "troll_slam", "path": "troll_slam.ashfox" },
+          { "name": "rally_aura", "path": "rally_aura.ashfox" },
+          { "name": "warlord_roar", "path": "warlord_roar.ashfox" },
+          { "name": "night_torch_fire", "path": "night_torch_fire.ashfox" },
+          { "name": "mortar_shell", "path": "mortar_shell.ashfox" },
+          { "name": "crossbow_bolt", "path": "crossbow_bolt.ashfox" },
+          { "name": "gold_burst", "path": "gold_burst.ashfox" },
+          { "name": "holy_aura", "path": "holy_aura.ashfox" },
+          { "name": "troll_roar_breath", "path": "troll_roar_breath.ashfox" }
         ],
         "modules": [],
         "dependencies": []
@@ -155,7 +183,11 @@
           { "name": "ui_feedback", "path": "ui_feedback.ashfox" },
           { "name": "frag_blast", "path": "frag_blast.ashfox" },
           { "name": "carbine_drill", "path": "carbine_drill.ashfox" },
-          { "name": "pump_shotgun", "path": "pump_shotgun.ashfox" }
+          { "name": "distant_battle", "path": "distant_battle.ashfox" },
+          { "name": "rally_horn", "path": "rally_horn.ashfox" },
+          { "name": "pump_shotgun", "path": "pump_shotgun.ashfox" },
+          { "name": "warlord_impact", "path": "warlord_impact.ashfox" },
+          { "name": "ram_impact", "path": "ram_impact.ashfox" }
         ],
         "modules": [],
         "dependencies": []
@@ -176,7 +208,13 @@
           { "name": "dungeon_gate", "path": "dungeon_gate.ashfox" },
           { "name": "storybook_cottage", "path": "storybook_cottage.ashfox" },
           { "name": "ruined_clinic", "path": "ruined_clinic.ashfox" },
-          { "name": "bunker_saferoom", "path": "bunker_saferoom.ashfox" }
+          { "name": "bunker_saferoom", "path": "bunker_saferoom.ashfox" },
+          { "name": "timber_house", "path": "timber_house.ashfox" },
+          { "name": "thatch_cottage", "path": "thatch_cottage.ashfox" },
+          { "name": "stone_chapel", "path": "stone_chapel.ashfox" },
+          { "name": "watchtower", "path": "watchtower.ashfox" },
+          { "name": "hay_barn", "path": "hay_barn.ashfox" },
+          { "name": "mercenary_camp", "path": "mercenary_camp.ashfox" }
         ],
         "modules": [],
         "dependencies": []
@@ -238,6 +276,33 @@
       }
     },
     {
+      "name": "prop_modules",
+      "root": "assets/module/props",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [],
+        "modules": [
+          { "subpath": "./hazard", "path": "hazard.ashfox" }
+        ],
+        "dependencies": []
+      }
+    },
+    {
+      "name": "siege_modules",
+      "root": "assets/module/siege",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [],
+        "modules": [
+          { "subpath": "./ram_skins", "path": "ram_skins.ashfox" },
+          { "subpath": "./siege_hooks", "path": "siege_hooks.ashfox" }
+        ],
+        "dependencies": []
+      }
+    },
+    {
       "name": "worlds",
       "root": "assets/worlds",
       "manifest": {
@@ -245,7 +310,8 @@
         "version": 1,
         "entries": [
           { "name": "frostspire_basin", "path": "frostspire_basin.ashfox" },
-          { "name": "aethelgard_openworld", "path": "aethelgard_openworld.ashfox" }
+          { "name": "aethelgard_openworld", "path": "aethelgard_openworld.ashfox" },
+          { "name": "thornhold_basin", "path": "thornhold_basin.ashfox" }
         ],
         "modules": [],
         "dependencies": []
@@ -253,7 +319,10 @@
     }
   ],
   "include": ["assets/**/*.ashfox"],
-  "ignore": ["assets/drafts/**"],
+  "ignore": [
+    "assets/drafts/**",
+    "packs/**"
+  ],
   "build": { "directory": "dist/build" },
   "exports": [
     { "name": "goblin_raider", "entry": { "packageName": "models", "entryName": "goblin_raider" }, "format": "glb", "directory": "dist/models/goblin_raider" },
@@ -300,6 +369,16 @@
     { "name": "dungeon_gate_nbt", "entry": { "packageName": "structures", "entryName": "dungeon_gate" }, "format": "java_structure", "directory": "dist/structures/dungeon_gate_nbt" },
     { "name": "storybook_cottage", "entry": { "packageName": "structures", "entryName": "storybook_cottage" }, "format": "glb", "directory": "dist/structures/storybook_cottage" },
     { "name": "storybook_cottage_nbt", "entry": { "packageName": "structures", "entryName": "storybook_cottage" }, "format": "java_structure", "directory": "dist/structures/storybook_cottage_nbt" },
+    { "name": "timber_house", "entry": { "packageName": "structures", "entryName": "timber_house" }, "format": "glb", "directory": "dist/structures/timber_house" },
+    { "name": "timber_house_nbt", "entry": { "packageName": "structures", "entryName": "timber_house" }, "format": "java_structure", "directory": "dist/structures/timber_house_nbt" },
+    { "name": "thatch_cottage", "entry": { "packageName": "structures", "entryName": "thatch_cottage" }, "format": "glb", "directory": "dist/structures/thatch_cottage" },
+    { "name": "thatch_cottage_nbt", "entry": { "packageName": "structures", "entryName": "thatch_cottage" }, "format": "java_structure", "directory": "dist/structures/thatch_cottage_nbt" },
+    { "name": "stone_chapel", "entry": { "packageName": "structures", "entryName": "stone_chapel" }, "format": "glb", "directory": "dist/structures/stone_chapel" },
+    { "name": "stone_chapel_nbt", "entry": { "packageName": "structures", "entryName": "stone_chapel" }, "format": "java_structure", "directory": "dist/structures/stone_chapel_nbt" },
+    { "name": "watchtower", "entry": { "packageName": "structures", "entryName": "watchtower" }, "format": "glb", "directory": "dist/structures/watchtower" },
+    { "name": "watchtower_nbt", "entry": { "packageName": "structures", "entryName": "watchtower" }, "format": "java_structure", "directory": "dist/structures/watchtower_nbt" },
+    { "name": "hay_barn", "entry": { "packageName": "structures", "entryName": "hay_barn" }, "format": "glb", "directory": "dist/structures/hay_barn" },
+    { "name": "hay_barn_nbt", "entry": { "packageName": "structures", "entryName": "hay_barn" }, "format": "java_structure", "directory": "dist/structures/hay_barn_nbt" },
     { "name": "ruined_clinic", "entry": { "packageName": "structures", "entryName": "ruined_clinic" }, "format": "glb", "directory": "dist/structures/ruined_clinic" },
     { "name": "ruined_clinic_nbt", "entry": { "packageName": "structures", "entryName": "ruined_clinic" }, "format": "java_structure", "directory": "dist/structures/ruined_clinic_nbt" },
     { "name": "bunker_saferoom", "entry": { "packageName": "structures", "entryName": "bunker_saferoom" }, "format": "glb", "directory": "dist/structures/bunker_saferoom" },
@@ -318,6 +397,11 @@
     { "name": "abyssal_colossus", "entry": { "packageName": "models", "entryName": "abyssal_colossus" }, "format": "glb", "directory": "dist/models/abyssal_colossus" },
     { "name": "tactical_arms", "entry": { "packageName": "models", "entryName": "tactical_arms" }, "format": "glb", "directory": "dist/models/tactical_arms" },
     { "name": "coop_medic", "entry": { "packageName": "models", "entryName": "coop_medic" }, "format": "glb", "directory": "dist/models/coop_medic" },
+    { "name": "survivor_rifleman", "entry": { "packageName": "models", "entryName": "survivor_rifleman" }, "format": "glb", "directory": "dist/models/survivor_rifleman" },
+    { "name": "war_banner", "entry": { "packageName": "models", "entryName": "war_banner" }, "format": "glb", "directory": "dist/models/war_banner" },
+    { "name": "siege_brazier", "entry": { "packageName": "models", "entryName": "siege_brazier" }, "format": "glb", "directory": "dist/models/siege_brazier" },
+    { "name": "palisade_wall", "entry": { "packageName": "models", "entryName": "palisade_wall" }, "format": "glb", "directory": "dist/models/palisade_wall" },
+    { "name": "siege_ladder", "entry": { "packageName": "models", "entryName": "siege_ladder" }, "format": "glb", "directory": "dist/models/siege_ladder" },
     { "name": "adventurer_ranger", "entry": { "packageName": "models", "entryName": "adventurer_ranger" }, "format": "glb", "directory": "dist/models/adventurer_ranger" },
     { "name": "combat_mech", "entry": { "packageName": "models", "entryName": "combat_mech" }, "format": "glb", "directory": "dist/models/combat_mech" },
     { "name": "sentry_turret", "entry": { "packageName": "models", "entryName": "sentry_turret" }, "format": "glb", "directory": "dist/models/sentry_turret" },
@@ -351,6 +435,9 @@
     { "name": "aegis_shatter", "entry": { "packageName": "vfx", "entryName": "aegis_shatter" }, "format": "glb", "directory": "dist/vfx/aegis_shatter" },
     { "name": "blast_wave", "entry": { "packageName": "vfx", "entryName": "blast_wave" }, "format": "glb", "directory": "dist/vfx/blast_wave" },
     { "name": "breach_shotgun", "entry": { "packageName": "vfx", "entryName": "breach_shotgun" }, "format": "glb", "directory": "dist/vfx/breach_shotgun" },
+    { "name": "rifle_impact", "entry": { "packageName": "vfx", "entryName": "rifle_impact" }, "format": "glb", "directory": "dist/vfx/rifle_impact" },
+    { "name": "battle_smoke", "entry": { "packageName": "vfx", "entryName": "battle_smoke" }, "format": "glb", "directory": "dist/vfx/battle_smoke" },
+    { "name": "fire_arrow", "entry": { "packageName": "vfx", "entryName": "fire_arrow" }, "format": "glb", "directory": "dist/vfx/fire_arrow" },
     { "name": "carbine_volley", "entry": { "packageName": "vfx", "entryName": "carbine_volley" }, "format": "glb", "directory": "dist/vfx/carbine_volley" },
     { "name": "caustic_rupture", "entry": { "packageName": "vfx", "entryName": "caustic_rupture" }, "format": "glb", "directory": "dist/vfx/caustic_rupture" },
     { "name": "glacial_squall", "entry": { "packageName": "vfx", "entryName": "glacial_squall" }, "format": "glb", "directory": "dist/vfx/glacial_squall" },
@@ -379,9 +466,34 @@
     { "name": "ui_feedback", "entry": { "packageName": "sounds", "entryName": "ui_feedback" }, "format": "wav", "directory": "dist/sounds/ui_feedback" },
     { "name": "frag_blast", "entry": { "packageName": "sounds", "entryName": "frag_blast" }, "format": "wav", "directory": "dist/sounds/frag_blast" },
     { "name": "carbine_drill", "entry": { "packageName": "sounds", "entryName": "carbine_drill" }, "format": "wav", "directory": "dist/sounds/carbine_drill" },
+    { "name": "distant_battle", "entry": { "packageName": "sounds", "entryName": "distant_battle" }, "format": "wav", "directory": "dist/sounds/distant_battle" },
+    { "name": "rally_horn", "entry": { "packageName": "sounds", "entryName": "rally_horn" }, "format": "wav", "directory": "dist/sounds/rally_horn" },
     { "name": "pump_shotgun", "entry": { "packageName": "sounds", "entryName": "pump_shotgun" }, "format": "wav", "directory": "dist/sounds/pump_shotgun" },
+    { "name": "spike_barricade", "entry": { "packageName": "models", "entryName": "spike_barricade" }, "format": "glb", "directory": "dist/models/spike_barricade" },
+    { "name": "alarm_bell", "entry": { "packageName": "models", "entryName": "alarm_bell" }, "format": "glb", "directory": "dist/models/alarm_bell" },
+    { "name": "gold_coin_pile", "entry": { "packageName": "models", "entryName": "gold_coin_pile" }, "format": "glb", "directory": "dist/models/gold_coin_pile" },
+    { "name": "coin_pouch", "entry": { "packageName": "models", "entryName": "coin_pouch" }, "format": "glb", "directory": "dist/models/coin_pouch" },
+    { "name": "goblin_war_totem", "entry": { "packageName": "models", "entryName": "goblin_war_totem" }, "format": "glb", "directory": "dist/models/goblin_war_totem" },
+    { "name": "mercenary_weapon_rack", "entry": { "packageName": "models", "entryName": "mercenary_weapon_rack" }, "format": "glb", "directory": "dist/models/mercenary_weapon_rack" },
+    { "name": "siege_ram", "entry": { "packageName": "models", "entryName": "siege_ram" }, "format": "glb", "directory": "dist/models/siege_ram" },
+    { "name": "mercenary_camp", "entry": { "packageName": "structures", "entryName": "mercenary_camp" }, "format": "glb", "directory": "dist/structures/mercenary_camp" },
+    { "name": "mercenary_camp_nbt", "entry": { "packageName": "structures", "entryName": "mercenary_camp" }, "format": "java_structure", "directory": "dist/structures/mercenary_camp_nbt" },
+    { "name": "heal_pulse", "entry": { "packageName": "vfx", "entryName": "heal_pulse" }, "format": "glb", "directory": "dist/vfx/heal_pulse" },
+    { "name": "shaman_frenzy", "entry": { "packageName": "vfx", "entryName": "shaman_frenzy" }, "format": "glb", "directory": "dist/vfx/shaman_frenzy" },
+    { "name": "troll_slam", "entry": { "packageName": "vfx", "entryName": "troll_slam" }, "format": "glb", "directory": "dist/vfx/troll_slam" },
+    { "name": "rally_aura", "entry": { "packageName": "vfx", "entryName": "rally_aura" }, "format": "glb", "directory": "dist/vfx/rally_aura" },
+    { "name": "warlord_roar", "entry": { "packageName": "vfx", "entryName": "warlord_roar" }, "format": "glb", "directory": "dist/vfx/warlord_roar" },
+    { "name": "night_torch_fire", "entry": { "packageName": "vfx", "entryName": "night_torch_fire" }, "format": "glb", "directory": "dist/vfx/night_torch_fire" },
+    { "name": "mortar_shell", "entry": { "packageName": "vfx", "entryName": "mortar_shell" }, "format": "glb", "directory": "dist/vfx/mortar_shell" },
+    { "name": "crossbow_bolt", "entry": { "packageName": "vfx", "entryName": "crossbow_bolt" }, "format": "glb", "directory": "dist/vfx/crossbow_bolt" },
+    { "name": "gold_burst", "entry": { "packageName": "vfx", "entryName": "gold_burst" }, "format": "glb", "directory": "dist/vfx/gold_burst" },
+    { "name": "holy_aura", "entry": { "packageName": "vfx", "entryName": "holy_aura" }, "format": "glb", "directory": "dist/vfx/holy_aura" },
+    { "name": "troll_roar_breath", "entry": { "packageName": "vfx", "entryName": "troll_roar_breath" }, "format": "glb", "directory": "dist/vfx/troll_roar_breath" },
+    { "name": "warlord_impact", "entry": { "packageName": "sounds", "entryName": "warlord_impact" }, "format": "wav", "directory": "dist/sounds/warlord_impact" },
+    { "name": "ram_impact", "entry": { "packageName": "sounds", "entryName": "ram_impact" }, "format": "wav", "directory": "dist/sounds/ram_impact" },
     { "name": "frostspire_basin", "entry": { "packageName": "worlds", "entryName": "frostspire_basin" }, "format": "glb", "directory": "dist/worlds/frostspire_basin" },
-    { "name": "aethelgard_openworld", "entry": { "packageName": "worlds", "entryName": "aethelgard_openworld" }, "format": "glb", "directory": "dist/worlds/aethelgard_openworld" }
+    { "name": "aethelgard_openworld", "entry": { "packageName": "worlds", "entryName": "aethelgard_openworld" }, "format": "glb", "directory": "dist/worlds/aethelgard_openworld" },
+    { "name": "thornhold_basin", "entry": { "packageName": "worlds", "entryName": "thornhold_basin" }, "format": "glb", "directory": "dist/worlds/thornhold_basin" }
   ],
   "packs": [
     {

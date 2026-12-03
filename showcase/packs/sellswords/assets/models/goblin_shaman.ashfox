@@ -1,0 +1,57 @@
+ashfox 1
+// Goblin shaman: support caster of the warlord's host. Raider-family body under a bone mask,
+// feather headdress and raven mantle, wielding a horned ram-skull bone totem; heal/frenzy auras via goblin_support_hooks; regalia/motions from goblin_shaman_kit.
+model goblin_shaman {
+  import "std/model/rig/biped" as biped;
+  import "std/model/motion/caster" as caster;
+  import "std/model/motion/locomotion" as loco;
+  import "std/model/motion/lifecycle" as life;
+  import "std/core/hook/combat" as combat_hook;
+  import "std/core/hook/loot" as loot_hook;
+  import "shared_modules/goblin_kit" as kit;
+  import "shared_modules/goblin_shaman_kit" as sk;
+  import "shared_modules/goblin_shaman_skins" as ss;
+  import "std/core/hook/support" as support_hook;
+
+  settings { density=16; forward=north; profile=creature; crowd=true; crowd_fps=30; }
+  preview turn { sheet=turnaround; width=1024; height=512; }
+  preview hero { azimuth=35; elevation=12; width=640; height=640; zoom=1.3; clip="idle"; time=0.7; }
+  preview frenzy_peak { azimuth=40; elevation=10; width=640; height=640; zoom=1.15; clip="frenzy"; time=0.55; }
+  preview frenzy_gif { kind=gif; clip="frenzy"; azimuth=40; elevation=10; width=480; height=480; fps=12; duration=1.8; zoom=1.15; }
+  preview heal_hold { azimuth=60; elevation=10; width=640; height=640; zoom=1.25; clip="heal"; time=0.8; }
+  preview cast { azimuth=70; elevation=10; width=640; height=640; zoom=1.2; clip="staff_cast"; time=0.45; }
+  preview smack_hit { azimuth=70; elevation=10; width=640; height=640; zoom=1.2; clip="staff_smack"; time=0.42; }
+  preview idle_side { azimuth=90; elevation=8; width=640; height=640; zoom=1.3; clip="idle"; time=0.7; }
+  preview smack_side { azimuth=95; elevation=4; width=640; height=640; zoom=1.1; clip="staff_smack"; time=0.42; }
+  preview far { azimuth=30; elevation=20; width=160; height=160; zoom=1.0; clip="idle"; time=0.7; }
+  skeleton=biped.BipedSkeleton;
+  motions=[
+    sk.idle,
+    loco.biped_walk,
+    loco.biped_run,
+    caster.staff_cast,
+    caster.channel_loop,
+    sk.frenzy,
+    sk.heal,
+    sk.staff_smack,
+    life.biped_hit_light,
+    life.biped_hit_heavy,
+    life.biped_death_front
+  ];
+
+  use kit.GoblinBody as body { skeleton=biped.BipedRig; skin=ss.shaman_skin; }
+  use sk.ShamanRegalia as regalia { skeleton=biped.BipedRig; skin=ss.shaman_regalia; }
+  use sk.BoneTotem as totem { skin=ss.bone_totem; }
+  connect body.gear_hand -> totem.grip;
+
+  hitzone head { bone=head; shape=box; multiplier=2.0; tag=headshot; }
+  hitzone torso { bone=chest; shape=capsule; multiplier=1.0; tag=body; }
+  hitzone mantle { bone=spine; shape=box; multiplier=0.8; tag=cloth; }
+
+  anchor hex_muzzle : combat_hook.ProjectileMuzzle { bone=weapon; at=(5.2u,9.6u,-4u); projectile_id="ashfox:spirit_hex"; speed=18.0; spread_deg=2deg; gravity=0.0; sfx="ashfox:arcane_cast"; }
+  anchor heal_aura : support_hook.AuraEmitter { bone=weapon; at=(5.2u,9.6u,-2u); effect_id="ashfox:goblin_spirit_mend"; affects=allies; stat=heal; magnitude=6; radius=8.0; tick=1s; max_stacks=1; faction_tag="goblin"; while_clip="heal"; requires_alive=true; vfx="healing_conduit"; }
+  anchor frenzy_aura : support_hook.AuraEmitter { bone=chest; at=(0u,2u,0u); effect_id="ashfox:goblin_frenzy"; affects=allies; stat=attack_speed; magnitude=0.25; radius=10.0; tick=0.5s; max_stacks=1; faction_tag="goblin"; while_clip="frenzy"; requires_alive=true; vfx="shaman_frenzy"; }
+  cue smack_arc : combat_hook.HitboxArc { clip=staff_smack; at=0.36s..0.48s; arc_deg=70deg; reach=20u; damage=12; knockback=1.2; damage_type=blunt; }
+  anchor totem_drop : loot_hook.ItemDrop { bone=pelvis; item_id="ashfox:spirit_fetish"; chance=0.18; count=1; }
+  meta shaman_ai : combat_hook.CombatStateMeta { aggro_range=24.0; leash_range=40.0; attack_cooldown=3.0s; }
+}

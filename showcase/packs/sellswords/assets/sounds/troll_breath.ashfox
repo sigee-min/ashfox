@@ -1,0 +1,48 @@
+ashfox 1
+sound troll_breath {
+  // Idle breathing loop for the war troll: two slow wet in/out breaths over 3.2 s, kept ~18 dB under troll_roar.
+  profile = creature;
+  duration = 3.4s;
+  seed = 5305;
+  space { preset = small_chamber; mix = 10%; }
+
+  voice exhale : noise {
+    color = brown;
+    highpass = 70hz;
+    lowpass = 1400hz;
+    eq { low = (160hz, 3db); }
+    gain { env = adsr; attack = 220ms; decay = 220ms; sustain = 0.55; release = 300ms; peak = 0.8; }
+  }
+
+  voice inhale : noise {
+    color = pink;
+    highpass = 400hz;
+    lowpass = 2600hz;
+    gain { env = adsr; attack = 260ms; decay = 180ms; sustain = 0.4; release = 160ms; peak = 0.45; }
+  }
+
+  voice throat : vocal {
+    pitch = log(0: 70hz -> 1: 62hz);
+    vowels = uh -> oo;
+    breath = 0.7;
+    jitter = 0.2;
+    roughness = 0.5;
+    growl = 0.3;
+    chest = 0.8;
+    highpass = 40hz;
+    lowpass = 900hz;
+    gain { env = adsr; attack = 180ms; decay = 240ms; sustain = 0.35; release = 280ms; peak = 0.3; }
+  }
+
+  seq cycle {
+    start = 0ms;
+    repeat { count = 2; period = 1600ms; }
+    step in { voice = inhale; at = 0s; duration = 640ms; vary_gain = 90%..110%; }
+    step out { voice = exhale; at = 700ms; duration = 820ms; vary_gain = 90%..110%; }
+    step rumble { voice = throat; at = 720ms; duration = 760ms; vary_pitch = -30cents..30cents; }
+  }
+
+  variants { base = 42; alternate = 43; }
+  loop { at = 0s..3.2s; xfade = 60ms; }
+  master { gain = 0db; target = -30lufs; peak = -12db; warmth = 30%; limit = true; }
+}

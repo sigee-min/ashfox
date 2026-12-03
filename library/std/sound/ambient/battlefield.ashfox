@@ -1,0 +1,73 @@
+ashfox 1
+// Distant battle bed: low rumble, far gunfire and volleys, steel clashes, and crowd shouts for any war scene
+module battlefield {
+  params {
+    rumble_peak = 120hz;
+    crack_cutoff = 1400hz;
+    clash_pitch = 980hz;
+    shout_pitch = 190hz;
+  }
+
+  export voice distant_rumble : noise {
+    color = brown;
+    filter : lowpass { cutoff = log(0: 90hz -> 0.4: rumble_peak -> 0.8: 100hz -> 1: 90hz); q = 0.8; }
+    highpass = 28hz;
+    drift { target = cutoff; depth = 30%; rate = 0.3hz; }
+    pan = -0.2 -> 0.2;
+    gain = smooth(0: 0.52 -> 0.4: 0.7 -> 0.8: 0.5 -> 1: 0.52);
+  }
+
+  export voice far_report : noise {
+    color = pink;
+    filter : bandpass { cutoff = log(0: 2200hz -> 0.2: crack_cutoff -> 1: 380hz); q = 0.8; }
+    highpass = 90hz;
+    lowpass = 4200hz;
+    fx : delay { mix = 34%; time_ms = 140ms; feedback = 38%; ping_pong = true; }
+    gain { env = ad; attack = 3ms; peak = 0.62; curve = exp; }
+  }
+
+  export voice steel_clash : modal_plate {
+    material = steel;
+    pitch = clash_pitch;
+    size = 0.7;
+    hardness = 0.9;
+    damping = 0.46;
+    brightness = 0.58;
+    modes = 12;
+    strike = mallet;
+    twin_beat = 0.38;
+    stereo_spread = 0.62;
+    highpass = 220hz;
+    lowpass = 5200hz;
+    gain { env = ad; attack = 2ms; peak = 0.46; curve = exp; }
+  }
+
+  export voice crowd_shout : vocal {
+    pitch = log(0: shout_pitch -> 0.35: 240hz -> 1: 170hz);
+    vowels = aa -> oh -> er;
+    breath = 0.5;
+    jitter = 0.46;
+    roughness = 0.62;
+    growl = 0.4;
+    chest = 0.6;
+    rattle = 0.2;
+    highpass = 110hz;
+    lowpass = 3600hz;
+    fx : chorus { mix = 44%; rate = 0.8hz; depth = 0.6; }
+    pan = 0.3 -> -0.3;
+    gain { env = adsr; attack = 40ms; decay = 160ms; sustain = 0.5; release = 240ms; peak = 0.5; }
+  }
+
+  export seq battle_bed_distant {
+    start = 10ms;
+    step bed { voice = distant_rumble; at = 0ms; duration = 3200ms; }
+    step shot_a { voice = far_report; at = 220ms; duration = 380ms; vary_gain = 85%..112%; }
+    step shot_b { voice = far_report; at = 520ms; duration = 380ms; vary_gain = 85%..112%; }
+    step clash_a { voice = steel_clash; at = 860ms; duration = 300ms; vary_pitch = -80cents..80cents; }
+    step shout { voice = crowd_shout; at = 1180ms; duration = 900ms; vary_pitch = -40cents..40cents; }
+    step volley_a { voice = far_report; at = 1900ms; duration = 380ms; vary_gain = 85%..112%; }
+    step volley_b { voice = far_report; at = 1990ms; duration = 380ms; vary_gain = 85%..112%; }
+    step volley_c { voice = far_report; at = 2070ms; duration = 380ms; vary_gain = 85%..112%; }
+    step clash_b { voice = steel_clash; at = 2560ms; duration = 300ms; vary_pitch = -80cents..80cents; }
+  }
+}

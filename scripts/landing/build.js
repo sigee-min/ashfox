@@ -6,6 +6,8 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { buildSync } = require('esbuild');
 const { ASSET_CATALOG } = require('./catalog.js');
+const { GAME_ENTRIES } = require('./catalog/games.js');
+const { listShowcaseWorkspaces, collectExportDirectories } = require('./workspaces.js');
 
 const root = path.resolve(__dirname, '../..');
 const out = path.join(root, 'dist/landing');
@@ -309,11 +311,19 @@ const collectWorldPackage = (dir, expId, outputRelDir) => {
   for (const chunk of manifest.chunks || []) {
     pushAssetFile(`chunks/c_${chunk.cx}_${chunk.cz}.glb`, true);
     pushAssetFile(`chunks/c_${chunk.cx}_${chunk.cz}.meta.json`, false);
+    // Height bins feed the viewer's terrain sampler and physics heightfield colliders.
+    pushAssetFile(`chunks/c_${chunk.cx}_${chunk.cz}.height.bin`, false);
   }
   const lods = ['LOD0', 'LOD1', 'LOD2'].filter((tier) => lodSet.has(tier));
+  const structureIds = [
+    ...new Set(
+      (manifest.settlements || []).flatMap((s) => (s.placements || []).map((p) => p.structure)),
+    ),
+  ].sort();
   return {
     bytes: manifestBytes,
     extraFiles,
+    structureIds,
     worldMeta: {
       triangles,
       vertices,
@@ -330,8 +340,10 @@ const compileAllAssets = (temp) => {
   fs.cpSync(path.join(root, 'showcase'), path.join(temp, 'showcase'), {
     recursive: true,
   });
-  const built = buildTarget(temp, 'showcase/.ashfoxworkspace');
-  const byId = new Map(built.exports.map((exp) => [exp.id, exp.directory]));
+  // Main showcase plus every per-game pack workspace under showcase/packs/*.
+  const byId = collectExportDirectories(listShowcaseWorkspaces(root), (rel) =>
+    buildTarget(temp, rel),
+  );
   const compiled = new Map();
   for (const entry of ASSET_CATALOG) {
     const expId = entry.exportId || entry.id;
@@ -465,6 +477,75 @@ const buildEntryRecord = (entry, compiled) => {
   };
 };
 
+/**
+ * Attaches playable viewer games to their world records, resolving each asset id to the
+ * built catalog href so the viewer never guesses paths. Every game also carries the
+ * hashed href of the separately bundled physics runtime it loads on demand.
+ */
+const attachGames = (catalog, physicsHref) => {
+  const byId = new Map(catalog.map((record) => [record.id, record]));
+  const present = (id, domain) => byId.get(id)?.domain === domain;
+  const resolve = (game, ids, domain) =>
+    Object.fromEntries(
+      ids.map((id) => {
+        if (!present(id, domain)) {
+          throw new Error(`Game ${game.id} references missing ${domain} asset ${id}`);
+        }
+        return [id, byId.get(id).outputHref];
+      }),
+    );
+  // Optional ids (assets still being authored) are warned about and omitted; the viewer
+  // falls back to the next candidate of each model, clip, vfx or sound list.
+  const withOptional = (game, kind, domain) => {
+    const optional = game.optional?.[kind] || [];
+    const missing = optional.filter((id) => !present(id, domain));
+    if (missing.length) console.warn(`Game ${game.id}: optional ${domain} not built: ${missing}`);
+    const kept = optional.filter((id) => present(id, domain));
+    return { ...resolve(game, game[kind], domain), ...resolve(game, kept, domain) };
+  };
+  for (const game of GAME_ENTRIES) {
+    const world = byId.get(game.world);
+    if (!world || world.domain !== 'world') {
+      throw new Error(`Game ${game.id} references missing world ${game.world}`);
+    }
+    world.games = world.games || [];
+    world.games.push({
+      id: game.id,
+      world: game.world,
+      title: game.title,
+      summary: game.summary,
+      physicsHref,
+      assets: {
+        models: withOptional(game, 'models', 'model'),
+        vfx: withOptional(game, 'vfx', 'vfx'),
+        sounds: withOptional(game, 'sounds', 'sound'),
+      },
+    });
+  }
+};
+
+/**
+ * Resolves every structure a world's settlements place to its built catalog GLB so
+ * the viewer can stand the buildings on their pads (the world GLB carries terrain only).
+ */
+const attachWorldStructures = (catalog, compiled) => {
+  const byId = new Map(catalog.map((record) => [record.id, record]));
+  for (const record of catalog) {
+    if (record.domain !== 'world') continue;
+    const ids = compiled.get(record.id)?.structureIds || [];
+    if (ids.length === 0) continue;
+    record.structures = Object.fromEntries(
+      ids.map((id) => {
+        const structure = byId.get(id);
+        if (!structure || structure.domain !== 'structure') {
+          throw new Error(`World ${record.id} places missing structure asset ${id}`);
+        }
+        return [id, structure.outputHref];
+      }),
+    );
+  }
+};
+
 const bundleScript = (entryFile, outfile) => {
   if (!fs.existsSync(entryFile)) return false;
   buildSync({
@@ -477,6 +558,19 @@ const bundleScript = (entryFile, outfile) => {
     target: 'es2022',
   });
   return true;
+};
+
+/**
+ * Bundles the Rapier physics runtime on its own (it inlines ~2 MB of WASM) so the
+ * viewer only fetches it when a game starts. Returns the content-hashed href.
+ */
+const bundlePhysics = () => {
+  const outfile = path.join(out, 'physics.js');
+  const entry = path.join(root, 'demo/platform/rapierEntry.js');
+  if (!bundleScript(entry, outfile)) {
+    throw new Error(`Physics entry missing: ${path.relative(root, entry)}`);
+  }
+  return withVersion('/media/catalog/physics.js', fs.readFileSync(outfile));
 };
 
 const main = () => {
@@ -493,6 +587,8 @@ const main = () => {
   }
 
   const catalog = ASSET_CATALOG.map((entry) => buildEntryRecord(entry, compiled));
+  attachGames(catalog, bundlePhysics());
+  attachWorldStructures(catalog, compiled);
   fs.copyFileSync(path.join(out, 'iron-sword.png'), path.join(out, 'sword.png'));
   fs.writeFileSync(path.join(out, 'catalog.json'), JSON.stringify(catalog, null, 2));
 

@@ -38,8 +38,23 @@ const buildModuleAliasMap = (workspaceSource: string): Map<string, string> => {
   return aliases;
 };
 
-const collectShowcaseStdImports = (): Set<string> => {
-  const wsSource = fs.readFileSync(path.join(SHOWCASE_ROOT, '.ashfoxworkspace'), 'utf8');
+// The showcase is split into the main workspace plus per-game pack workspaces under
+// showcase/packs/<name>/ (each workspace has its own source-size budget).
+const showcaseWorkspaceRoots = (): string[] => {
+  const packsRoot = path.join(SHOWCASE_ROOT, 'packs');
+  const packs = fs.existsSync(packsRoot)
+    ? fs
+        .readdirSync(packsRoot, { withFileTypes: true })
+        .filter((dirent) => dirent.isDirectory())
+        .map((dirent) => path.join(packsRoot, dirent.name))
+        .filter((root) => fs.existsSync(path.join(root, '.ashfoxworkspace')))
+        .sort()
+    : [];
+  return [SHOWCASE_ROOT, ...packs];
+};
+
+const collectWorkspaceStdImports = (root: string, coveredStd: Set<string>): void => {
+  const wsSource = fs.readFileSync(path.join(root, '.ashfoxworkspace'), 'utf8');
   const config = readDirectoryWorkspace(wsSource);
   const aliases = buildModuleAliasMap(wsSource);
   const queue: string[] = [];
@@ -49,10 +64,9 @@ const collectShowcaseStdImports = (): Set<string> => {
     }
   }
   const seenFiles = new Set<string>(queue);
-  const coveredStd = new Set<string>();
   while (queue.length > 0) {
     const rel = queue.pop()!;
-    const full = path.join(SHOWCASE_ROOT, rel);
+    const full = path.join(root, rel);
     if (!fs.existsSync(full)) continue;
     const source = fs.readFileSync(full, 'utf8');
     for (const spec of extractSourceImports(source)) {
@@ -70,11 +84,16 @@ const collectShowcaseStdImports = (): Set<string> => {
       }
     }
   }
+};
+
+const collectShowcaseStdImports = (): Set<string> => {
+  const coveredStd = new Set<string>();
+  for (const root of showcaseWorkspaceRoots()) collectWorkspaceStdImports(root, coveredStd);
   return coveredStd;
 };
 
 const stdModules = collectStdModules(STD_ROOT);
-assert.equal(stdModules.size, 198, `Expected 198 std/ modules, got ${stdModules.size}`);
+assert.equal(stdModules.size, 211, `Expected 211 std/ modules, got ${stdModules.size}`);
 
 const covered = collectShowcaseStdImports();
 const uncovered = [...stdModules].filter((spec) => !covered.has(spec)).sort();

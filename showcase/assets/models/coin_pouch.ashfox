@@ -1,0 +1,111 @@
+ashfox 1
+// Coin pouch: a fat leather purse cinched with a drawstring, a brass-stamped tag and coins spilling out.
+// Bounty pickup paid at dawn or dropped by elite goblins; bobs while idle and pops when collected.
+model coin_pouch {
+  import "std/model/prop/town_rpg" as town;
+  import "std/core/material/fabric" as fabric;
+  import "std/core/material/metal" as metal;
+  import "std/core/palette/medieval" as medpal;
+  import "std/core/hook/loot" as loot;
+  import "std/core/hook/interaction" as inter;
+
+  surface contract PouchSurface {
+    chart belly box { coverage = opaque; }
+    chart shoulder box { coverage = opaque; }
+    chart base box { coverage = opaque; }
+    chart neck box { coverage = opaque; }
+    chart ruff box { coverage = opaque; }
+    chart cord box { coverage = opaque; }
+    chart cord_tail box { coverage = opaque; }
+    chart knot box { coverage = opaque; }
+    chart tag box { coverage = opaque; }
+    chart coin box { coverage = opaque; }
+    chart coin_peek box { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface tanned_purse: PouchSurface {
+    material = opaque;
+    texture atlas {
+      density = 4;
+      background = void; background_alpha = 255;
+      palette {
+        void = #24160e;
+        leather = (fabric.FabricParams.leather_shadow, fabric.FabricParams.leather_base, fabric.FabricParams.leather_light);
+        hide = (#4a2f20, #7d5238, #a8754f);
+        linen = (fabric.FabricParams.linen_shadow, fabric.FabricParams.linen_base, fabric.FabricParams.linen_light);
+        cord = (#5c1f24, #99323a, #cc525a);
+        gold = (metal.MetalParams.gold_shadow, metal.MetalParams.gold_base, metal.MetalParams.gold_light);
+        wax = (#5e1714, medpal.GuildTimber.wax_seal, #d4564a);
+      }
+
+      chart belly box { fill = leather; roughness = 0.82; grain = cloth; pattern gradient { from = hide; to = leather; axis = y; space = model; soft = 0.35; } pattern ao { strength = 0.4; radius = 0.7u; } }
+      chart shoulder box { fill = leather; roughness = 0.82; grain = cloth; pattern gradient { to = hide; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart base box { fill = hide; roughness = 0.86; grain = cloth; pattern ao { strength = 0.5; radius = 0.7u; } pattern border { paint = leather; width = 1px; edges = top; } }
+      chart neck box { fill = hide; roughness = 0.86; grain = cloth; pattern stripe { paint = leather; axis = x; period = 2px; width = 1px; } }
+      chart ruff box { fill = leather; roughness = 0.84; grain = cloth; pattern border { paint = hide; width = 1px; edges = top; } pattern gradient { to = leather; axis = y; space = local; soft = 0.3; } }
+      chart cord box { fill = cord; roughness = 0.9; grain = cloth; pattern stripe { paint = cord; axis = y; period = 2px; width = 1px; } }
+      chart cord_tail box { fill = cord; roughness = 0.9; grain = cloth; pattern gradient { to = cord; axis = y; space = local; soft = 0.3; } }
+      chart knot box { fill = cord; roughness = 0.9; grain = cloth; pattern border { paint = cord; width = 1px; edges = all; } }
+      chart tag box { fill = gold; roughness = 0.4; metallic = 0.75; grain = brushed; pattern border { paint = hide; width = 1px; edges = all; } pattern blotch { paint = wax; scale = (2px, 2px, 2px); density = 0.25; phase = 3; } }
+      chart coin box { fill = gold; roughness = 0.36; metallic = 0.7; grain = soft; pattern border { paint = hide; width = 1px; edges = all; } pattern blotch { paint = gold; scale = (2px, 2px, 2px); density = 0.2; phase = 2; } }
+      chart coin_peek box { fill = gold; roughness = 0.34; metallic = 0.72; grain = brushed; pattern gradient { to = gold; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.3; radius = 0.5u; } }
+      tone painterly;
+    }
+  }
+
+  component CoinPurse {
+    requires rig skeleton: town.TownPropRig;
+    requires surface skin: PouchSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cylinder base { origin = (0u, 0u, 0u); radius = 2.5u; radius_top = 3.5u; height = 1.25u; sides = 12; axis = y; surface = skin.base; }
+        cylinder belly { origin = (0u, 1.25u, 0u); radius = 3.5u; radius_top = 3.5u; height = 2.5u; sides = 12; axis = y; surface = skin.belly; }
+        cylinder shoulder { origin = (0u, 3.5u, 0u); radius = 3.5u; radius_top = 1.75u; height = 1.75u; sides = 12; axis = y; surface = skin.shoulder; }
+        cylinder neck { origin = (0u, 5.5u, 0u); radius = 1.25u; radius_top = 1.25u; height = 1.25u; sides = 8; axis = y; surface = skin.neck; }
+        cylinder cord_ring { origin = (0u, 5.25u, 0u); radius = 1.75u; radius_top = 1.75u; height = 0.5u; sides = 8; axis = y; surface = skin.cord; }
+        cylinder ruff_0 { origin = (-0.25u, 6u, -1.25u); radius = 0.5u; radius_top = 0.75u; height = 1.5u; sides = 6; axis = y; pivot = (-0.25u, 6u, -1.25u); rotation = (-27deg, 0deg, -7deg); surface = skin.ruff; }
+        cylinder ruff_1 { origin = (-1.25u, 6u, -0.25u); radius = 0.5u; radius_top = 0.75u; height = 1.5u; sides = 6; axis = y; pivot = (-1.25u, 6u, -0.25u); rotation = (-7deg, 20deg, -27deg); surface = skin.ruff; }
+        cylinder ruff_2 { origin = (-1.0u, 6u, 1.0u); radius = 0.5u; radius_top = 0.75u; height = 1.5u; sides = 6; axis = y; pivot = (-1.0u, 6u, 1.0u); rotation = (20deg, 40deg, -20deg); surface = skin.ruff; }
+        cylinder ruff_3 { origin = (0.25u, 6u, 1.25u); radius = 0.5u; radius_top = 0.75u; height = 1.5u; sides = 6; axis = y; pivot = (0.25u, 6u, 1.25u); rotation = (27deg, 60deg, 7deg); surface = skin.ruff; }
+        cylinder ruff_4 { origin = (1.25u, 6u, 0.25u); radius = 0.5u; radius_top = 0.75u; height = 1.5u; sides = 6; axis = y; pivot = (1.25u, 6u, 0.25u); rotation = (7deg, 80deg, 27deg); surface = skin.ruff; }
+        cylinder ruff_5 { origin = (1.0u, 6u, -1.0u); radius = 0.5u; radius_top = 0.75u; height = 1.5u; sides = 6; axis = y; pivot = (1.0u, 6u, -1.0u); rotation = (-20deg, 100deg, 20deg); surface = skin.ruff; }
+        cylinder coin_peek { origin = (0.25u, 6.75u, -0.25u); radius = 1.25u; radius_top = 1.25u; height = 0.5u; sides = 12; axis = y; pivot = (0.25u, 7u, -0.25u); rotation = (-25deg, 0deg, 10deg); surface = skin.coin_peek; }
+        cylinder knot { origin = (0u, 5.5u, -2u); radius = 0.75u; radius_top = 0.75u; height = 1u; sides = 8; axis = z; surface = skin.knot; }
+        cylinder cord_tail_l { origin = (-0.5u, 3u, -2.5u); radius = 0.25u; radius_top = 0.25u; height = 2.5u; sides = 6; axis = y; pivot = (-0.25u, 5.5u, -2.5u); rotation = (-16deg, 0deg, -14deg); mirror_x = cord_tail_r; surface = skin.cord_tail; }
+        cylinder tag { origin = (1u, 2.75u, -3.75u); radius = 1u; radius_top = 1u; height = 0.5u; sides = 6; axis = z; pivot = (1u, 3.75u, -3.5u); rotation = (-14deg, 0deg, 12deg); surface = skin.tag; }
+        cylinder coin_a { origin = (4u, 0u, -2.5u); radius = 1.5u; radius_top = 1.5u; height = 0.5u; sides = 12; axis = y; pivot = (4u, 0.25u, -2.5u); rotation = (6deg, 0deg, 5deg); surface = skin.coin; }
+        cylinder coin_b { origin = (4.5u, 1.25u, 0.5u); radius = 1.5u; radius_top = 1.5u; height = 0.5u; sides = 12; axis = y; pivot = (4.5u, 1.5u, 0.5u); rotation = (0deg, 0deg, 62deg); surface = skin.coin; }
+        cylinder coin_c { origin = (1.5u, 0u, -5.25u); radius = 1.5u; radius_top = 1.5u; height = 0.5u; sides = 12; axis = y; pivot = (1.5u, 0.25u, -5.25u); rotation = (-6deg, 0deg, 4deg); surface = skin.coin; }
+      }
+    }
+  }
+
+  motion loot_idle for town.TownPropRig {
+    duration = 2s; fps = 30; loop = loop;
+    track root.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 1s = (0deg, -10deg, 3deg) smooth; key 2s = (0deg, 0deg, 0deg) smooth; }
+    track root.scale { key 0s = (1, 1, 1) smooth; key 1s = (1.05, 0.96, 1.05) smooth; key 2s = (1, 1, 1) smooth; }
+  }
+
+  motion collect for town.TownPropRig {
+    duration = 0.45s; fps = 30; loop = once;
+    track root.scale { key 0s = (1, 1, 1) ease_out; key 0.1s = (0.85, 1.25, 0.85) overshoot; key 0.2s = (1.25, 0.9, 1.25) ease_out; key 0.45s = (0.05, 0.05, 0.05) ease_in; }
+    track root.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.45s = (0deg, -220deg, 0deg) ease_in; }
+    cue 0.06s sound "coin_pickup" at root;
+    cue 0.1s vfx "gold_burst" at root;
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = town.TownPropSkeleton;
+  motions = [loot_idle, collect];
+  use CoinPurse as pouch { skeleton = town.TownPropRig; skin = tanned_purse; }
+
+  preview hero { azimuth = 25; elevation = 22; width = 640; height = 560; }
+  preview top { azimuth = 40; elevation = 55; width = 560; height = 560; }
+
+  anchor pouch_drop : loot.ItemDrop { bone = root; item_id = "sellswords:gold_pouch_100"; chance = 1.0; count = 1; offset = (0, 0.25, 0); }
+  anchor pouch_pickup : inter.Interactable { bone = root; at = (0u, 4u, 0u); action = pickup; single_use = true; label = "Coin Pouch"; }
+  meta pickup_magnet : inter.TriggerRadius { target = pouch_pickup; radius = 48u; height = 24u; trigger_on = enter; filter = player; one_shot = true; debounce = 0.1s; }
+  meta bounty_table : loot.DropTableMeta { table_id = "sellswords:night_bounty"; luck_bonus = 0.5; unique_once = false; }
+}

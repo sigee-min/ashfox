@@ -1,0 +1,162 @@
+ashfox 1
+sound night_battle_theme {
+  import "std/sound/combat/war_horn" as horn_kit { horn_pitch = 146.83hz; };
+  import "std/sound/music/percussion" as kit { drum_modes = 5; };
+
+  preview inspect { sheet = inspect; }
+  profile = ambient;
+  duration = 16.4s;
+  seed = 9413;
+  space { preset = courtyard; mix = 24%; decay = 1.5s; }
+
+  // Low brass ostinato: driven saw stack, short stabs (D2 reference)
+  voice brass_ostinato : osc {
+    waveform = saw;
+    pitch = 73.42hz;
+    unison = 3;
+    detune_cents = 12cents;
+    highpass = 40hz;
+    filter : lowpass { cutoff = log(0: 3200hz -> 0.4: 1800hz -> 1: 900hz); q = 1.2; }
+    eq { low = (110hz, 0db); mid = (1900hz, 5db, 0.8); high = (3200hz, 2db); }
+    drive : tube { amount = 2.0; }
+    pan = -0.12;
+    gain { env = adsr; attack = 8ms; decay = 90ms; sustain = 0.55; release = 70ms; peak = 0.62; }
+  }
+
+  // Tremolo low strings: dark sustained minor chords (D3 reference)
+  voice low_strings : osc {
+    waveform = saw;
+    pitch = 146.83hz;
+    unison = 1;
+    highpass = 90hz;
+    filter : lowpass { cutoff = smooth(0: 700hz -> 0.5: 1200hz -> 1: 800hz); q = 0.8; }
+    drift { target = gain; depth = 35%; rate = 9hz; }
+    fx : chorus { mix = 25%; rate = 0.4hz; depth = 0.4; }
+    pan = 0.15;
+    gain { env = adsr; attack = 300ms; decay = 400ms; sustain = 0.8; release = 600ms; peak = 0.26; }
+  }
+
+  seq brass_dm {
+    start = 0ms;
+    repeat { count = 2; period = 4s; }
+    step a0 { voice = brass_ostinato; at = 0.0s; duration = 230ms; pitch = 0cents; gain = 1.0; vary_gain = 92%..106%; }
+    step a1 { voice = brass_ostinato; at = 0.25s; duration = 230ms; pitch = 0cents; gain = 0.72; vary_gain = 92%..106%; }
+    step a2 { voice = brass_ostinato; at = 0.5s; duration = 230ms; pitch = 300cents; gain = 0.85; vary_gain = 92%..106%; }
+    step a3 { voice = brass_ostinato; at = 0.75s; duration = 230ms; pitch = 0cents; gain = 0.72; vary_gain = 92%..106%; }
+    step a4 { voice = brass_ostinato; at = 1.0s; duration = 230ms; pitch = 0cents; gain = 0.85; vary_gain = 92%..106%; }
+    step a5 { voice = brass_ostinato; at = 1.25s; duration = 230ms; pitch = 0cents; gain = 0.72; vary_gain = 92%..106%; }
+    step a6 { voice = brass_ostinato; at = 1.5s; duration = 230ms; pitch = 100cents; gain = 0.85; vary_gain = 92%..106%; }
+    step a7 { voice = brass_ostinato; at = 1.75s; duration = 230ms; pitch = 0cents; gain = 0.72; vary_gain = 92%..106%; }
+    step b0 { voice = brass_ostinato; at = 2.0s; duration = 230ms; pitch = 0cents; gain = 1.0; vary_gain = 92%..106%; }
+    step b1 { voice = brass_ostinato; at = 2.25s; duration = 230ms; pitch = 0cents; gain = 0.72; vary_gain = 92%..106%; }
+    step b2 { voice = brass_ostinato; at = 2.5s; duration = 230ms; pitch = 300cents; gain = 0.85; vary_gain = 92%..106%; }
+    step b3 { voice = brass_ostinato; at = 2.75s; duration = 230ms; pitch = 0cents; gain = 0.72; vary_gain = 92%..106%; }
+    step b4 { voice = brass_ostinato; at = 3.0s; duration = 230ms; pitch = 500cents; gain = 0.85; vary_gain = 92%..106%; }
+    step b5 { voice = brass_ostinato; at = 3.25s; duration = 230ms; pitch = 300cents; gain = 0.72; vary_gain = 92%..106%; }
+    step b6 { voice = brass_ostinato; at = 3.5s; duration = 230ms; pitch = 100cents; gain = 0.85; vary_gain = 92%..106%; }
+    step b7 { voice = brass_ostinato; at = 3.75s; duration = 230ms; pitch = 0cents; gain = 0.72; vary_gain = 92%..106%; }
+  }
+
+  seq brass_bb {
+    start = 8s;
+    repeat { count = 2; period = 2s; }
+    step a0 { voice = brass_ostinato; at = 0.0s; duration = 230ms; pitch = -400cents; gain = 1.0; vary_gain = 92%..106%; }
+    step a1 { voice = brass_ostinato; at = 0.25s; duration = 230ms; pitch = -400cents; gain = 0.72; vary_gain = 92%..106%; }
+    step a2 { voice = brass_ostinato; at = 0.5s; duration = 230ms; pitch = -100cents; gain = 0.85; vary_gain = 92%..106%; }
+    step a3 { voice = brass_ostinato; at = 0.75s; duration = 230ms; pitch = -400cents; gain = 0.72; vary_gain = 92%..106%; }
+    step a4 { voice = brass_ostinato; at = 1.0s; duration = 230ms; pitch = -400cents; gain = 0.85; vary_gain = 92%..106%; }
+    step a5 { voice = brass_ostinato; at = 1.25s; duration = 230ms; pitch = -400cents; gain = 0.72; vary_gain = 92%..106%; }
+    step a6 { voice = brass_ostinato; at = 1.5s; duration = 230ms; pitch = -300cents; gain = 0.85; vary_gain = 92%..106%; }
+    step a7 { voice = brass_ostinato; at = 1.75s; duration = 230ms; pitch = -400cents; gain = 0.72; vary_gain = 92%..106%; }
+  }
+
+  seq brass_turn {
+    start = 12s;
+    step a0 { voice = brass_ostinato; at = 0.0s; duration = 230ms; pitch = -200cents; gain = 1.0; vary_gain = 92%..106%; }
+    step a1 { voice = brass_ostinato; at = 0.25s; duration = 230ms; pitch = -200cents; gain = 0.72; vary_gain = 92%..106%; }
+    step a2 { voice = brass_ostinato; at = 0.5s; duration = 230ms; pitch = 100cents; gain = 0.85; vary_gain = 92%..106%; }
+    step a3 { voice = brass_ostinato; at = 0.75s; duration = 230ms; pitch = -200cents; gain = 0.72; vary_gain = 92%..106%; }
+    step a4 { voice = brass_ostinato; at = 1.0s; duration = 230ms; pitch = -200cents; gain = 0.85; vary_gain = 92%..106%; }
+    step a5 { voice = brass_ostinato; at = 1.25s; duration = 230ms; pitch = -200cents; gain = 0.72; vary_gain = 92%..106%; }
+    step a6 { voice = brass_ostinato; at = 1.5s; duration = 230ms; pitch = 0cents; gain = 0.85; vary_gain = 92%..106%; }
+    step a7 { voice = brass_ostinato; at = 1.75s; duration = 230ms; pitch = -200cents; gain = 0.72; vary_gain = 92%..106%; }
+    step b0 { voice = brass_ostinato; at = 2.0s; duration = 230ms; pitch = -500cents; gain = 1.0; vary_gain = 92%..106%; }
+    step b1 { voice = brass_ostinato; at = 2.25s; duration = 230ms; pitch = -500cents; gain = 0.72; vary_gain = 92%..106%; }
+    step b2 { voice = brass_ostinato; at = 2.5s; duration = 230ms; pitch = -200cents; gain = 0.85; vary_gain = 92%..106%; }
+    step b3 { voice = brass_ostinato; at = 2.75s; duration = 230ms; pitch = -500cents; gain = 0.72; vary_gain = 92%..106%; }
+    step b4 { voice = brass_ostinato; at = 3.0s; duration = 230ms; pitch = -500cents; gain = 0.85; vary_gain = 92%..106%; }
+    step b5 { voice = brass_ostinato; at = 3.25s; duration = 230ms; pitch = -100cents; gain = 0.72; vary_gain = 92%..106%; }
+    step b6 { voice = brass_ostinato; at = 3.5s; duration = 230ms; pitch = -200cents; gain = 0.85; vary_gain = 92%..106%; }
+    step b7 { voice = brass_ostinato; at = 3.75s; duration = 230ms; pitch = -400cents; gain = 0.72; vary_gain = 92%..106%; }
+  }
+
+  seq drums {
+    start = 0ms;
+    repeat { count = 7; period = 2s; }
+    step d0 { voice = kit.great_drum; at = 0s; duration = 330ms; gain = 1.0; vary_pitch = -20cents..20cents; vary_gain = 94%..106%; }
+    step d1 { voice = kit.great_drum; at = 0.75s; duration = 330ms; gain = 0.78; vary_pitch = -20cents..20cents; vary_gain = 94%..106%; }
+    step d2 { voice = kit.great_drum; at = 1.0s; duration = 330ms; gain = 0.92; vary_pitch = -20cents..20cents; vary_gain = 94%..106%; }
+    step d3 { voice = kit.great_drum; at = 1.75s; duration = 330ms; gain = 0.8; vary_pitch = -20cents..20cents; vary_gain = 94%..106%; }
+  }
+
+  seq drum_fill {
+    start = 14s;
+    step f0 { voice = kit.great_drum; at = 0s; duration = 340ms; gain = 1.0; vary_pitch = -20cents..20cents; vary_gain = 94%..106%; }
+    step f1 { voice = kit.great_drum; at = 0.75s; duration = 340ms; gain = 0.8; vary_pitch = -20cents..20cents; vary_gain = 94%..106%; }
+    step f2 { voice = kit.great_drum; at = 1.0s; duration = 340ms; gain = 0.9; vary_pitch = -20cents..20cents; vary_gain = 94%..106%; }
+    step f3 { voice = kit.great_drum; at = 1.25s; duration = 340ms; gain = 0.8; vary_pitch = -20cents..20cents; vary_gain = 94%..106%; }
+    step f4 { voice = kit.great_drum; at = 1.5s; duration = 340ms; gain = 0.88; vary_pitch = -20cents..20cents; vary_gain = 94%..106%; }
+    step f5 { voice = kit.great_drum; at = 1.625s; duration = 340ms; gain = 0.8; vary_pitch = -20cents..20cents; vary_gain = 94%..106%; }
+    step f6 { voice = kit.great_drum; at = 1.75s; duration = 340ms; gain = 0.92; vary_pitch = -20cents..20cents; vary_gain = 94%..106%; }
+    step f7 { voice = kit.great_drum; at = 1.875s; duration = 340ms; gain = 0.98; vary_pitch = -20cents..20cents; vary_gain = 94%..106%; }
+  }
+
+  seq kit {
+    start = 0ms;
+    repeat { count = 8; period = 2s; }
+    step sub { voice = kit.sub_boom; at = 0s; duration = 480ms; vary_gain = 95%..105%; }
+    step slap_a { voice = kit.skin_slap; at = 0s; duration = 80ms; vary_gain = 85%..115%; }
+    step slap_b { voice = kit.skin_slap; at = 1s; duration = 80ms; gain = 0.8; vary_gain = 85%..115%; }
+    step ch_a { voice = kit.chappa; at = 0s; duration = 420ms; gain = 1.8; vary_gain = 90%..110%; }
+    step ch_b { voice = kit.chappa; at = 1s; duration = 320ms; gain = 1.4; vary_gain = 90%..110%; }
+    step tenor_a { voice = kit.tenor_drum; at = 0.5s; duration = 240ms; vary_pitch = -30cents..30cents; vary_gain = 88%..110%; }
+    step tenor_b { voice = kit.tenor_drum; at = 1.5s; duration = 240ms; gain = 0.85; vary_pitch = -30cents..30cents; vary_gain = 88%..110%; }
+  }
+
+  seq gong {
+    start = 250ms;
+    repeat { count = 32; period = 500ms; }
+    step tick { voice = kit.gong_tick; at = 0s; duration = 260ms; gain = 1.6; vary_pitch = -15cents..15cents; vary_gain = 75%..112%; }
+  }
+
+  seq pulse {
+    start = 0ms;
+    repeat { count = 32; period = 500ms; }
+    step on { voice = kit.shaker_air; at = 0s; duration = 90ms; vary_gain = 75%..115%; }
+  }
+
+  seq strings {
+    start = 0ms;
+    step dm0 { voice = low_strings; at = 0s; duration = 4.2s; pitch = 0cents; gain = 0.8; }
+    step dm1 { voice = low_strings; at = 0s; duration = 4.2s; pitch = 300cents; gain = 0.62; }
+    step dn0 { voice = low_strings; at = 4s; duration = 4.2s; pitch = -500cents; gain = 0.8; }
+    step dn1 { voice = low_strings; at = 4s; duration = 4.2s; pitch = 300cents; gain = 0.62; }
+    step bb0 { voice = low_strings; at = 8s; duration = 4.2s; pitch = -400cents; gain = 0.8; }
+    step bb1 { voice = low_strings; at = 8s; duration = 4.2s; pitch = 0cents; gain = 0.62; }
+    step cm0 { voice = low_strings; at = 12s; duration = 2.1s; pitch = -200cents; gain = 0.8; }
+    step cm1 { voice = low_strings; at = 12s; duration = 2.1s; pitch = 200cents; gain = 0.62; }
+    step am0 { voice = low_strings; at = 14s; duration = 2.1s; pitch = -500cents; gain = 0.8; }
+    step am1 { voice = low_strings; at = 14s; duration = 2.1s; pitch = -100cents; gain = 0.62; }
+  }
+
+  seq horn {
+    start = 0ms;
+    step call { voice = horn_kit.horn_blare; at = 8s; duration = 1.7s; gain = 0.7; vary_pitch = -10cents..10cents; }
+    step body { voice = horn_kit.horn_body; at = 8s; duration = 1.7s; gain = 0.63; }
+    step swell { voice = horn_kit.horn_blare; at = 13s; duration = 2.6s; pitch = -500cents; gain = 0.63; vary_pitch = -10cents..10cents; }
+  }
+
+  variants { base = 42; }
+  loop { at = 0s..16s; xfade = 120ms; }
+  master { gain = 2db; target = -18lufs; peak = -1.2db; punch = 40%; warmth = 15%; air = 20%; glue = 25%; width = 1.1; limit = true; }
+}

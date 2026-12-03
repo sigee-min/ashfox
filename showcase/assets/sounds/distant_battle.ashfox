@@ -1,0 +1,28 @@
+ashfox 1
+sound distant_battle {
+  import "std/sound/ambient/battlefield" as battle_kit;
+  import "std/sound/ambient/wind" as wind_kit;
+
+  profile = ambient;
+  duration = 3.4s;
+  seed = 8133;
+  space { preset = courtyard; mix = 28%; }
+
+  seq front_line {
+    start = 30ms;
+    step bed { voice = battle_kit.distant_rumble; at = 0s; duration = 3.3s; vary_gain = 90%..110%; }
+    step air { voice = wind_kit.breeze_air; at = 0s; duration = 3.3s; gain = 0.45; vary_gain = 88%..112%; }
+    step shot_a { voice = battle_kit.far_report; at = 0.24s; duration = 0.38s; vary_gain = 85%..112%; }
+    step shot_b { voice = battle_kit.far_report; at = 0.61s; duration = 0.38s; gain = 0.8; vary_gain = 85%..112%; }
+    step clash_a { voice = battle_kit.steel_clash; at = 0.92s; duration = 0.3s; gain = 0.7; vary_pitch = -80cents..80cents; }
+    step shout { voice = battle_kit.crowd_shout; at = 1.24s; duration = 0.9s; gain = 0.65; vary_pitch = -40cents..40cents; }
+    step volley_a { voice = battle_kit.far_report; at = 1.96s; duration = 0.38s; vary_gain = 85%..112%; }
+    step volley_b { voice = battle_kit.far_report; at = 2.05s; duration = 0.38s; gain = 0.85; vary_gain = 85%..112%; }
+    step volley_c { voice = battle_kit.far_report; at = 2.13s; duration = 0.38s; gain = 0.75; vary_gain = 85%..112%; }
+    step clash_b { voice = battle_kit.steel_clash; at = 2.62s; duration = 0.3s; gain = 0.6; vary_pitch = -80cents..80cents; }
+  }
+
+  variants { base = 42; alternate = 43; }
+  loop { at = 0.3s..3.0s; xfade = 90ms; }
+  master { gain = 2db; target = -16lufs; peak = -1.5db; warmth = 28%; air = 6%; glue = 22%; limit = true; }
+}

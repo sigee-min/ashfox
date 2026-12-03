@@ -1,0 +1,63 @@
+ashfox 1
+// Captain's Rally (F): a gold war-cry flare shoots up at the captain (the buff's obvious source), then a thick golden sigil ring sweeps outward over nearby allies (~5.5 m) and holds, gold motes rise from the ring and spiral up the captain
+vfx rally_aura {
+  import "std/vfx/magic/buff_aura" as buff;
+  import "std/vfx/ambient/aura" as aura;
+
+  duration = 1.30s;
+  fps = 30;
+  loop = once;
+  palette = buff.ValorGold;
+
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+  preview peak { time = 0.42s; background = dark; azimuth = 32; elevation = 26; width = 640; height = 480; }
+
+  // thick band (18u wide), held bright until ~1.0s before fading
+  element rally_ring : buff.aura_ring {
+    at = 0s..1.22s;
+    position = (0u, 0.3u, 0u);
+    radius = 26u..44u;
+    scale = 0.12 -> 1.0 ease_out -> 1.06;
+    alpha = 0.75 -> 1.0 -> 0.9 -> 0;
+  }
+
+  // short gold flare column at the captain: 0-0.38s, anchored at the feet, fades in place
+  element captain_flare : beam {
+    at = 0s..0.38s;
+    blend = additive;
+    start = (0u, 0u, 0u);
+    end = (0u, 40u, 0u);
+    width = 16u;
+    style = column;
+    seed = 5311;
+    color = mid;
+    texture radial_flare { spikes = 0; seed = 5311; posterize = 3; }
+    scale = 0.7 -> 1.1 ease_out -> 1.0;
+    alpha = 1.0 -> 0.7 -> 0;
+  }
+
+  emitter rising_motes : aura.rising_wisps {
+    at = 0.08s..0.90s;
+    count = 30;
+    shape = ring(34u);
+    speed = 20u..34u;
+    life = 0.55s..0.90s;
+    gravity = 64u;
+    drag = 1.2;
+    size_over_life = 2.0u -> 1.4u -> 0u;
+    color_over_life = mid -> mid -> edge;
+  }
+
+  emitter captain_spiral : buff.orbit_sparks {
+    at = 0.02s..0.70s;
+    count = 22;
+    shape = ring(9u);
+    speed = 18u..30u;
+    life = 0.45s..0.75s;
+    gravity = 70u;
+    drag = 1.0;
+    vortex { axis = (0, 1, 0); center = (0u, 16u, 0u); strength = 40; }
+    size_over_life = 1.8u -> 0u;
+    color_over_life = core -> mid -> edge;
+  }
+}

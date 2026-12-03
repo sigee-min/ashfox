@@ -1,0 +1,49 @@
+{
+  "id": "thornhold_siege",
+  "world": "thornhold_basin",
+  "seed": 7,
+  "title": {
+    "en": "Thornhold Defence",
+    "ko": "손홀드 방어전"
+  },
+  "summary": {
+    "en": "Play a ranger holding the Thornhold palisade gate. Fight four goblin waves and their sappers beside allied rangers and battle-mages, and call the mages down when the line buckles.",
+    "ko": "손홀드 목책 성문을 지키는 레인저가 되어 싸웁니다. 아군 레인저와 전투 마법사와 함께 고블린 네 웨이브와 폭파병을 막고, 방어선이 흔들리면 마법사를 불러 일격을 내리세요."
+  },
+  "cameraHome": {
+    "x": 0,
+    "y": 6,
+    "z": 12
+  },
+  "assets": {
+    "models": [
+      "adventurer_ranger",
+      "knight_paladin",
+      "goblin",
+      "goblin_sapper",
+      "palisade_wall",
+      "war_banner",
+      "siege_brazier",
+      "siege_ladder"
+    ],
+    "vfx": [
+      "fire_arrow",
+      "hearth_embers",
+      "battle_smoke",
+      "spark_cleave",
+      "radiant_smite",
+      "blast_wave"
+    ],
+    "sounds": ["rally_horn", "distant_battle", "sword_slash", "arcane_cast", "frag_blast"],
+    "optional": {
+      "models": [],
+      "vfx": [],
+      "sounds": []
+    },
+    "extra": {
+      "models": ["palisade_wall", "war_banner", "siege_brazier", "siege_ladder"],
+      "vfx": ["hearth_embers"],
+      "sounds": []
+    }
+  }
+}
