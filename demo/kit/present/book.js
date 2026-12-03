@@ -122,13 +122,8 @@ export const createBook = (K, cfg = {}) => {
     nameOf,
     /** Feed lines (newest last) for the HUD view. */
     lines: () => feed.map((f) => f.text),
-    /** End-of-run stats: counters plus time and the HUD's damage aliases. */
-    summary: () => ({
-      ...stats,
-      time: K.game.time,
-      damageDealt: stats.dealt,
-      damageTaken: stats.taken,
-    }),
+    /** End-of-run stats: counters plus time. */
+    summary: () => ({ ...stats, time: K.game.time }),
     dispose: () => offs.forEach((off) => off()),
   };
 };
