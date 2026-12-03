@@ -1,5 +1,6 @@
 import { CUBE_FACE_DIRECTIONS, PLANE_FACE_DIRECTIONS, type ProjectDocument } from '../../model';
 import type { ExportAdaptedDocument } from '../adapter';
+import { isMirrorScale } from '../adapter/mirrorBake';
 import { isSceneNodeEffectivelyVisible } from '../../sceneVisibility';
 import {
   RESOURCE_NAMESPACE_PATTERN,
@@ -236,11 +237,15 @@ const validateActorBone = (
     });
   }
   boneNames.set(node.name, nodeId);
+  const mirrored =
+    isIdentityPosition(node.transform.position) && isMirrorScale(node.transform.scale);
   if (!isIdentityPosition(node.transform.position) || !isIdentityScale(node.transform.scale)) {
     add({
       code: 'format.unbaked_transform',
       severity: 'error',
-      message: `${targetName} bone position and scale must be baked; pivot and rotation remain supported.`,
+      message: mirrored
+        ? `${targetName} cannot fold this left-handed (mirrored) bone frame into its descendants: they hold planes, oriented cubes, custom primitives or entity-space rotation channels. Mount that geometry through a right-handed socket.`
+        : `${targetName} bone position and scale must be baked; pivot and rotation remain supported.`,
       path: `${path}.transform`,
       entityIds: [nodeId],
     });
