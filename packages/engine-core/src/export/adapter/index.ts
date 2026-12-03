@@ -8,7 +8,7 @@ import type { MinecraftTextureBinding } from './contract';
 import { type ExportPreset } from '../compatibility';
 import { exportProfileForAdapter } from '../compatibility/profiles';
 import { readExportAdapterInput, type ExportAdapterInput } from '../../project/exportInput';
-import { bakeMirroredBoneFrames, unbakeMirroredBoneFrames } from './mirrorBake';
+import { bakeMirroredBoneFrames, unbakeMirroredBoneFrames, type FoldedCubeUv } from './mirrorBake';
 
 /**
  * Ephemeral delivery configuration.  It is deliberately not part of the
@@ -33,6 +33,8 @@ export interface ExportAdaptedDocument extends Omit<ProjectDocument, 'textures'>
     readonly sceneTranslation?: readonly [number, number, number];
     /** Actor bones whose mirror scale was folded into descendants, top-down. */
     readonly mirroredBoneIds?: readonly string[];
+    /** Authored UV mode of each cube the fold baked into per-face rects. */
+    readonly mirroredCubeUv?: Readonly<Record<string, FoldedCubeUv>>;
   };
 }
 
@@ -68,6 +70,36 @@ const deliveryMirroredBoneIds = (adaptation: unknown): readonly string[] => {
   return ids as readonly string[];
 };
 
+const isFoldedCubeUv = (value: unknown): value is FoldedCubeUv => {
+  if (typeof value !== 'object' || value === null) return false;
+  const uv = value as Record<string, unknown>;
+  const offset = uv['uvOffset'];
+  return (
+    typeof uv['boxUv'] === 'boolean' &&
+    typeof uv['mirror'] === 'boolean' &&
+    (offset === undefined ||
+      (Array.isArray(offset) &&
+        offset.length === 2 &&
+        offset.every((v: unknown) => typeof v === 'number' && Number.isFinite(v))))
+  );
+};
+
+/** Fails closed like the bone list: a malformed cube UV record must not pass as canonical. */
+const deliveryMirroredCubeUv = (adaptation: unknown): Readonly<Record<string, FoldedCubeUv>> => {
+  if (typeof adaptation !== 'object' || adaptation === null) return {};
+  if (!('mirroredCubeUv' in adaptation)) return {};
+  const record = adaptation.mirroredCubeUv;
+  if (
+    typeof record !== 'object' ||
+    record === null ||
+    Array.isArray(record) ||
+    !Object.values(record).every(isFoldedCubeUv)
+  ) {
+    throw new TypeError('deliveryAdaptation.mirroredCubeUv must map cube ids to UV modes.');
+  }
+  return record as Readonly<Record<string, FoldedCubeUv>>;
+};
+
 const canonicalProjectFromDeliveryShape = (document: DeliveryShapedProject): ProjectDocument => {
   const {
     formatProfile: _formatProfile,
@@ -91,7 +123,11 @@ const canonicalProjectFromDeliveryShape = (document: DeliveryShapedProject): Pro
       ? (_deliveryAdaptation.sceneTranslation as [number, number, number])
       : null;
   const mirrored = deliveryMirroredBoneIds(_deliveryAdaptation);
-  const unmirrored = unbakeMirroredBoneFrames(canonical, mirrored);
+  const unmirrored = unbakeMirroredBoneFrames(
+    canonical,
+    mirrored,
+    deliveryMirroredCubeUv(_deliveryAdaptation),
+  );
   return translation
     ? {
         ...unmirrored,
@@ -286,7 +322,10 @@ export function adaptProjectForExport(
       ...mirror.document,
       formatProfile: adapter.profile,
       textures: adapterTextures(mirror.document, adapter.profile),
-      deliveryAdaptation: { mirroredBoneIds: mirror.bakedBoneIds },
+      deliveryAdaptation: {
+        mirroredBoneIds: mirror.bakedBoneIds,
+        ...(Object.keys(mirror.cubeUv).length > 0 ? { mirroredCubeUv: mirror.cubeUv } : {}),
+      },
     };
   }
   return {

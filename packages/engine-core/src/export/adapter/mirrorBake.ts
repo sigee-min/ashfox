@@ -11,6 +11,7 @@ import {
   type SceneNode,
   type TransformChannel,
   type TransformKeyframe,
+  type Vec2,
   type Vec3,
 } from '../../model';
 import { isIdentityScale } from '../../math/vec3';
@@ -20,8 +21,9 @@ import { isIdentityScale } from '../../math/vec3';
  * socket or joint frame, lowered to bone scale [-1, 1, 1], is folded into the
  * bone's descendants: every descendant coordinate is reflected across the
  * bone's local X plane. World-space geometry is unchanged. The reflection is
- * an involution, so replaying the same bone list in reverse restores the
- * canonical scene exactly.
+ * an involution on geometry, and each folded cube's authored UV mode (which the
+ * fold bakes into per-face rects) is recorded, so replaying the same bone list
+ * in reverse and restoring that record recovers the canonical scene exactly.
  */
 
 const MIRROR_SCALE: Vec3 = [-1, 1, 1];
@@ -174,10 +176,38 @@ const reflectKey = (key: TransformKeyframe, property: TransformChannel['property
     : {}),
 });
 
+/** A folded cube's authored UV mode, which the fold replaces with explicit per-face rects. */
+export interface FoldedCubeUv {
+  readonly boxUv: boolean;
+  readonly mirror: boolean;
+  readonly uvOffset?: Vec2;
+}
+
 interface MirrorState {
   nodes: Record<string, SceneNode>;
   animations: Record<string, ProjectDocument['animations'][string]>;
+  /** Set while baking: each cube's UV mode before its first reflection. */
+  cubeUv?: Record<string, FoldedCubeUv>;
 }
+
+const recordCubeUv = (state: MirrorState, node: SceneNode): void => {
+  if (!state.cubeUv || node.kind !== 'cube' || node.id in state.cubeUv) return;
+  state.cubeUv[node.id] = {
+    boxUv: node.boxUv,
+    mirror: node.mirror,
+    ...(node.uvOffset ? { uvOffset: [node.uvOffset[0], node.uvOffset[1]] as Vec2 } : {}),
+  };
+};
+
+const restoreCubeUv = (cube: CubeNode, uv: FoldedCubeUv): CubeNode => {
+  const { uvOffset: _baked, ...rest } = cube;
+  return {
+    ...rest,
+    boxUv: uv.boxUv,
+    mirror: uv.mirror,
+    ...(uv.uvOffset ? { uvOffset: [uv.uvOffset[0], uv.uvOffset[1]] as Vec2 } : {}),
+  } as CubeNode;
+};
 
 const descendantIds = (nodes: Readonly<Record<string, SceneNode>>, rootId: string): string[] => {
   const children = new Map<string, string[]>();
@@ -207,7 +237,10 @@ const toggleMirror = (state: MirrorState, boneId: string, scale: Vec3): void => 
   const bone = state.nodes[boneId] as BoneNode;
   const r = reflectorAbout(bone.transform.pivot[0] + bone.transform.position[0]);
   const ids = new Set(descendantIds(state.nodes, boneId));
-  for (const id of ids) state.nodes[id] = reflectNode(state.nodes[id]!, r);
+  for (const id of ids) {
+    recordCubeUv(state, state.nodes[id]!);
+    state.nodes[id] = reflectNode(state.nodes[id]!, r);
+  }
   // The bone's own frame changes handedness with its scale: the proper
   // rotation stays, the X axis carries the reflection (see frameLower).
   const frame = bone.canonicalFrame;
@@ -261,7 +294,11 @@ const withState = (document: ProjectDocument, state: MirrorState): ProjectDocume
  */
 export const bakeMirroredBoneFrames = (
   document: ProjectDocument,
-): { readonly document: ProjectDocument; readonly bakedBoneIds: readonly string[] } => {
+): {
+  readonly document: ProjectDocument;
+  readonly bakedBoneIds: readonly string[];
+  readonly cubeUv: Readonly<Record<string, FoldedCubeUv>>;
+} => {
   const mirrored = Object.values(document.scene.nodes)
     .filter((node) => node.kind === 'bone' && isMirrorScale(node.transform.scale))
     .map((node) => node.id)
@@ -269,10 +306,11 @@ export const bakeMirroredBoneFrames = (
       (a, b) =>
         depth(document.scene.nodes, a) - depth(document.scene.nodes, b) || compareText(a, b),
     );
-  if (mirrored.length === 0) return { document, bakedBoneIds: [] };
+  if (mirrored.length === 0) return { document, bakedBoneIds: [], cubeUv: {} };
   const state: MirrorState = {
     nodes: { ...document.scene.nodes },
     animations: { ...document.animations },
+    cubeUv: {},
   };
   const baked: string[] = [];
   for (const boneId of mirrored) {
@@ -284,13 +322,17 @@ export const bakeMirroredBoneFrames = (
     toggleMirror(state, boneId, IDENTITY_SCALE);
     baked.push(boneId);
   }
-  return { document: withState(document, state), bakedBoneIds: baked };
+  return { document: withState(document, state), bakedBoneIds: baked, cubeUv: state.cubeUv! };
 };
 
-/** Replays a bake in reverse to recover the canonical mirrored frames. */
+/**
+ * Replays a bake in reverse to recover the canonical mirrored frames, then restores each folded
+ * cube's recorded UV mode (box UV, offset and mirror flag).
+ */
 export const unbakeMirroredBoneFrames = (
   document: ProjectDocument,
   bakedBoneIds: readonly string[],
+  cubeUv: Readonly<Record<string, FoldedCubeUv>> = {},
 ): ProjectDocument => {
   if (bakedBoneIds.length === 0) return document;
   const state: MirrorState = {
@@ -303,6 +345,13 @@ export const unbakeMirroredBoneFrames = (
       throw new TypeError(`Delivery mirror fold names ${boneId}, which is not a folded bone.`);
     }
     toggleMirror(state, boneId, MIRROR_SCALE);
+  }
+  for (const [id, uv] of Object.entries(cubeUv)) {
+    const cube = state.nodes[id];
+    if (cube?.kind !== 'cube') {
+      throw new TypeError(`Delivery mirror fold names ${id}, which is not a folded cube.`);
+    }
+    state.nodes[id] = restoreCubeUv(cube, uv);
   }
   return withState(document, state);
 };

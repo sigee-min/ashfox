@@ -202,8 +202,27 @@ const frames = (document: ProjectDocument) =>
     n.id,
     n.transform,
     n.kind === 'bone' ? n.canonicalFrame : null,
+    n.kind === 'cube' ? [n.boxUv, n.uvOffset ?? null, n.mirror, n.faces] : null,
   ]);
 assert.deepEqual(frames(restored), frames(doc));
+// The fold bakes box UV into per-face rects; the record restores the authored mode.
+const boxCubes = ['host/root/base', 'prop/root/c_rot'];
+for (const id of boxCubes) {
+  assert.equal((doc.scene.nodes[id] as CubeNode).boxUv, true, `${id} fixture uses box UV`);
+  assert.equal((restored.scene.nodes[id] as CubeNode).boxUv, true, `${id} keeps box UV`);
+}
+assert.deepEqual(Object.keys(adapted.deliveryAdaptation?.mirroredCubeUv ?? {}).sort(), boxCubes);
+assert.throws(
+  () =>
+    canonicalProjectFromExportAdapter({
+      ...adapted,
+      deliveryAdaptation: {
+        ...adapted.deliveryAdaptation,
+        mirroredCubeUv: { 'host/root/base': { boxUv: 'yes' } } as never,
+      },
+    }),
+  /mirroredCubeUv/,
+);
 const bundle = compileProjectBundle(project, bedrock);
 assert.ok(
   bundle.adaptations.converted.some((entry) => entry.code === 'scene.mirror_baked_for_actor'),
