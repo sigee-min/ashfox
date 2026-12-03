@@ -1,5 +1,6 @@
 import { evaluateSoundQuality, type SoundAuditReport } from './audit';
-import { analyzeSoundProducts, decodeWavMono, FFT_SIZE, type SoundMetrics } from './auditMetrics';
+import { analyzeSoundProducts, decodeWavMono, type SoundMetrics } from './auditMetrics';
+import { FFT_SIZE } from './auditSpectrum';
 import type { SoundProduct } from './contract';
 
 const W = 800;

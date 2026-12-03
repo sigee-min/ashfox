@@ -3,7 +3,7 @@ import {
   compileSoundRecipe,
   parseSoundUnit,
   resolveCrossModuleSoundDesigns,
-  resolveSoundParams,
+  resolveParamValue,
   soundRecipeBudget,
   type SoundBudget,
   type SoundImportDecl,
@@ -196,7 +196,7 @@ const resolveVoiceRef = (
   state.collectedVoices.set(cacheKey, placeholder);
 
   const designResolvedVoice = resolveDesignRefsInSound(state, decl.owner, decl.value);
-  const resolved = resolveSoundParams(designResolvedVoice, decl.params, (msg) => {
+  const resolved = resolveParamValue(designResolvedVoice, decl.params, (msg) => {
     throw new Error(`${decl.owner}: ${msg}`);
   }) as Record<string, unknown>;
   if (resolved.duck && typeof resolved.duck === 'object' && !Array.isArray(resolved.duck)) {
@@ -215,7 +215,7 @@ const resolveSequenceSteps = (
   ownerParams: SoundSourceUnit['params'],
 ): Record<string, unknown> => {
   const designResolvedSeq = resolveDesignRefsInSound(state, ownerPath, seqVal);
-  const resolvedSeq = resolveSoundParams(designResolvedSeq, ownerParams, (msg) => {
+  const resolvedSeq = resolveParamValue(designResolvedSeq, ownerParams, (msg) => {
     throw new Error(`${ownerPath}: ${msg}`);
   }) as Record<string, unknown>;
   if (!Array.isArray(resolvedSeq.steps)) return resolvedSeq;
