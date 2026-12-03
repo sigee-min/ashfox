@@ -1,4 +1,4 @@
-import { compareText } from '../../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';
 
 /** Creates an empty null-prototype map object for compiler symbol tables. */

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import { readExportAdapterInput, ExportAdapterInputError } from '../../src/export/adapter';
+import { readExportAdapterInput, ExportAdapterInputError } from '../../src/project/exportInput';
 import {
   exportCompatibilityFor,
   exportCompatibilityOptions,

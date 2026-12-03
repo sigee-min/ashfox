@@ -1,5 +1,5 @@
 import { isStdLibraryLogicalPath } from '../project/stdlib/resolve';
-import { compareText } from '../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import type { HookDiagnostic, HookSourceSpan, HookSourceUnit } from './contract';
 import {
   analyzeModularityFile,

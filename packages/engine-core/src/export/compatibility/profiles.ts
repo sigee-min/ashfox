@@ -1,5 +1,5 @@
 import type { ExportFormatProfile } from '../adapter/contract';
-import type { ExportAdapterInput } from '../adapter/input';
+import type { ExportAdapterInput } from '../../project/exportInput';
 import { exportCompatibilityFor } from './queries';
 
 export function exportProfileForAdapter(input: ExportAdapterInput): ExportFormatProfile | null {

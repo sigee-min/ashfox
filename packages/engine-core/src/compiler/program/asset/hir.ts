@@ -1,4 +1,4 @@
-import { compareText } from '../../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import type { AssetDeclaration, AssetDiagnostic } from '../../../project/program/asset/contract';
 import type {
   WorkspaceCompilationClosure,

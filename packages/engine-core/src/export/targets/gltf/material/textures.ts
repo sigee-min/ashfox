@@ -7,7 +7,7 @@ import {
   type ResolvedBlob,
 } from '../../../contract';
 import { sha256ByteDigest } from '../../../../provenance/digest';
-import { compareText } from '../../../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 
 export interface GltfResolvedExportOptions {
   resolveBlob: BlobResolver;

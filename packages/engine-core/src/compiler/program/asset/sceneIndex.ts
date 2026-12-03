@@ -12,7 +12,7 @@ import type { SceneNode } from '../../../model/scene';
 import type { TextureAsset } from '../../../model/texture';
 import type { WorkspaceDiagnostic } from '../../../project/workspace/diagnostic';
 import { sha256Digest } from '../../../provenance/digest';
-import { compareText } from '../../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import { rootDiagnostic, type RootLocation } from './diagnosticMap';
 import type { InstantiatedAssetIr } from './ir';
 import { parentCycles } from './parentCycles';

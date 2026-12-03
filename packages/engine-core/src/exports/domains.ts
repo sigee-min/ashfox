@@ -80,7 +80,7 @@ export {
   type StructureSourceUnit,
 } from '../project/structure';
 export { evaluateStructureQuality } from '../audit/structure/evaluate';
-export type { StructureAuditMetrics, StructureAuditReport } from '../audit/structure/contract';
+export type { StructureAuditMetrics, StructureAuditReport } from '../compiler/structure/contract';
 export {
   buildStructureBakedMesh,
   collectStructureCutBands,

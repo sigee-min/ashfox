@@ -1,4 +1,4 @@
-import { compareText } from '../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import type { AnimationClip, ProjectDocument } from '../../model';
 import { analyzeAnimationExport, analyzeAnimationExportAdaptations } from './exportAnalysis';
 import { analyzeAnimationPreview } from './preview';

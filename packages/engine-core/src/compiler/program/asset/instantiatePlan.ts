@@ -1,4 +1,4 @@
-import { compareText } from '../../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
 import type { SourceSpan } from '../../../project/source/contract';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';

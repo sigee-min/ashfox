@@ -30,7 +30,7 @@ import { sampleComposedNumericTransformChannel } from '../../src/animation/numer
 import { alignQuatHemisphere, mulQuat, slerpQuat } from '../../src/animation/quat';
 import { canonicalQuaternionFromEuler } from '../../src/model/transform';
 import { effectivelyVisibleSceneNodeIds } from '../../src/sceneVisibility';
-import { compareText } from '../../src/stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const STD_DIR = path.join(REPO_ROOT, 'library', 'std');

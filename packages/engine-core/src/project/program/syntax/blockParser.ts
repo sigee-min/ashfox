@@ -1,5 +1,5 @@
 import { freeze } from '../../../immutable';
-import { compareText } from '../../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import { sourceSpan } from '../../source/lexer';
 import { docsHint, formatDidYouMean, toSnakeCaseTrap } from '../../source/suggest';
 import {

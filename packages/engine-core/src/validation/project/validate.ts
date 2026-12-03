@@ -1,4 +1,4 @@
-import { compareText } from '../../stableOrder';
+import { compareText } from '@ashfox/internal-contracts';
 import { validateAnimations } from '../animation/validate';
 import { createValidationContext } from '../context';
 import { validateProjectDocumentContract } from '../document/contract';
