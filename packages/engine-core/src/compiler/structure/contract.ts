@@ -152,7 +152,10 @@ export interface StructureBakedBatch {
   readonly positions: readonly number[];
   readonly normals: readonly number[];
   readonly uvs: readonly number[];
-  /** Normalized 0..1 RGB vertex colors (3 components per vertex) encoding Voxel AO * lightmap. */
+  /**
+   * Linear 0..1 RGB vertex colors (3 components per vertex): baked light x weather x voxel AO,
+   * multiplied onto the base texture in linear space.
+   */
   readonly colors: readonly number[];
   readonly indices: readonly number[];
 }
@@ -161,6 +164,7 @@ export interface StructurePropInstance {
   readonly assetKey: string;
   readonly translation: Vec3;
   readonly rotation: BlockRotation;
+  /** Linear baked light at the instance, applied as a multiplicative instance tint. */
   readonly lightRgb: readonly [number, number, number];
 }
 

@@ -3,18 +3,29 @@
  * id maps to a species silhouette (broadleaf, conifer, palm, shrub, rock) built from
  * small voxels with per-voxel colour variation, so instanced forests read as foliage
  * rather than stacked boxes. Only exposed faces are emitted.
+ *
+ * Palettes are authored sRGB. Vertex colors are the linear albedo times voxel corner
+ * AO; directional shading is left to the renderer's lights.
  */
+import { voxelAoLevel, aoQuadFlip, VOXEL_AO_CURVE } from '../../../../math/voxelAo';
+import { srgb, toLinear, type LinearRgb, type SrgbRgb } from '../../../../textures/colorSpace';
+import {
+  createVertexColorWriter,
+  type LinearVertexColors,
+  type VertexColorWriter,
+} from '../../../../textures/vertexColor';
 
-interface PropGeometry {
-  readonly positions: number[];
-  readonly normals: number[];
-  readonly colors: number[];
-  readonly indices: number[];
+export interface PropGeometry {
+  readonly positions: readonly number[];
+  readonly normals: readonly number[];
+  readonly colors: LinearVertexColors;
+  readonly indices: readonly number[];
 }
 
-type Rgb = readonly [number, number, number];
+type Rgb = SrgbRgb;
 
-interface VoxelGrid {
+/** Voxel edge length in metres and the authored sRGB color of each `x,y,z` cell. */
+export interface VoxelGrid {
   readonly size: number;
   readonly cells: Map<string, Rgb>;
 }
@@ -41,17 +52,11 @@ const createRng = (seed: number) => {
   };
 };
 
-const shade = (rgb: Rgb, k: number): Rgb => [
-  Math.min(1, rgb[0] * k),
-  Math.min(1, rgb[1] * k),
-  Math.min(1, rgb[2] * k),
-];
+const shade = (rgb: Rgb, k: number): Rgb =>
+  srgb(Math.min(1, rgb[0] * k), Math.min(1, rgb[1] * k), Math.min(1, rgb[2] * k));
 
-const mixRgb = (a: Rgb, b: Rgb, t: number): Rgb => [
-  a[0] + (b[0] - a[0]) * t,
-  a[1] + (b[1] - a[1]) * t,
-  a[2] + (b[2] - a[2]) * t,
-];
+const mixRgb = (a: Rgb, b: Rgb, t: number): Rgb =>
+  srgb(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t);
 
 const FACES = [
   {
@@ -110,33 +115,83 @@ const FACES = [
   },
 ] as const;
 
-// Baked directional occlusion so silhouettes keep form under flat ambient light.
-const FACE_TONE = [1.0, 0.55, 0.86, 0.8, 0.9, 0.76] as const;
+const occupied = (grid: VoxelGrid, x: number, y: number, z: number): 0 | 1 =>
+  grid.cells.has(key(x, y, z)) ? 1 : 0;
 
-const meshGrid = (grid: VoxelGrid): PropGeometry => {
-  const geom: PropGeometry = { positions: [], normals: [], colors: [], indices: [] };
+/** AO level at one face corner: occupancy of the two edge and one diagonal cells beyond the face. */
+const cornerAo = (
+  grid: VoxelGrid,
+  x: number,
+  y: number,
+  z: number,
+  d: readonly [number, number, number],
+  c: readonly [number, number, number],
+): number => {
+  const [a1, a2] = d[0] !== 0 ? [1, 2] : d[1] !== 0 ? [0, 2] : [0, 1];
+  const p: [number, number, number] = [x + d[0], y + d[1], z + d[2]];
+  const s1: [number, number, number] = [0, 0, 0];
+  const s2: [number, number, number] = [0, 0, 0];
+  s1[a1] = c[a1] === 1 ? 1 : -1;
+  s2[a2] = c[a2] === 1 ? 1 : -1;
+  return voxelAoLevel(
+    occupied(grid, p[0] + s1[0], p[1] + s1[1], p[2] + s1[2]),
+    occupied(grid, p[0] + s2[0], p[1] + s2[1], p[2] + s2[2]),
+    occupied(grid, p[0] + s1[0] + s2[0], p[1] + s1[1] + s2[1], p[2] + s1[2] + s2[2]),
+  );
+};
+
+interface PropMeshDraft {
+  readonly positions: number[];
+  readonly normals: number[];
+  readonly indices: number[];
+  readonly colors: VertexColorWriter;
+}
+
+/** Emits one exposed voxel face: albedo x per-corner AO, split along the brighter diagonal. */
+const emitVoxelFace = (
+  draft: PropMeshDraft,
+  grid: VoxelGrid,
+  cell: readonly [number, number, number],
+  albedo: LinearRgb,
+  face: (typeof FACES)[number],
+): void => {
+  const [x, y, z] = cell;
+  const base = draft.positions.length / 3;
+  const ao = face.c.map((c) => cornerAo(grid, x, y, z, face.d, c));
+  face.c.forEach((c, i) => {
+    draft.positions.push(
+      (x + c[0] - 0.5) * grid.size,
+      (y + c[1]) * grid.size,
+      (z + c[2] - 0.5) * grid.size,
+    );
+    draft.normals.push(face.d[0], face.d[1], face.d[2]);
+    draft.colors.corner(albedo, VOXEL_AO_CURVE[ao[i]!]);
+  });
+  const quad = aoQuadFlip(ao[0]!, ao[1]!, ao[2]!, ao[3]!) ? [0, 1, 3, 1, 2, 3] : [0, 1, 2, 0, 2, 3];
+  for (const corner of quad) draft.indices.push(base + corner);
+};
+
+/** Meshes exposed voxel faces with linear albedo x corner AO vertex colors. */
+export const meshVoxelGrid = (grid: VoxelGrid): PropGeometry => {
+  const draft: PropMeshDraft = {
+    positions: [],
+    normals: [],
+    indices: [],
+    colors: createVertexColorWriter(4),
+  };
   const sorted = [...grid.cells.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1));
   for (const [k, rgb] of sorted) {
-    const [x, y, z] = k.split(',').map(Number) as [number, number, number];
-    FACES.forEach((face, fi) => {
+    const cell = k.split(',').map(Number) as [number, number, number];
+    const albedo = toLinear(rgb);
+    for (const face of FACES) {
       const [dx, dy, dz] = face.d;
-      if (grid.cells.has(key(x + dx, y + dy, z + dz))) return;
-      if (dy === -1 && y === 0) return; // ground contact face is never visible
-      const tone = FACE_TONE[fi]!;
-      const base = geom.positions.length / 3;
-      for (const c of face.c) {
-        geom.positions.push(
-          (x + c[0] - 0.5) * grid.size,
-          (y + c[1]) * grid.size,
-          (z + c[2] - 0.5) * grid.size,
-        );
-        geom.normals.push(dx, dy, dz);
-        geom.colors.push(rgb[0] * tone, rgb[1] * tone, rgb[2] * tone, 1);
-      }
-      geom.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-    });
+      if (grid.cells.has(key(cell[0] + dx, cell[1] + dy, cell[2] + dz))) continue;
+      if (dy === -1 && cell[1] === 0) continue; // ground contact face is never visible
+      emitVoxelFace(draft, grid, cell, albedo, face);
+    }
   }
-  return geom;
+  const { positions, normals, indices, colors } = draft;
+  return { positions, normals, colors: colors.finish(), indices };
 };
 
 interface Blob {
@@ -196,7 +251,7 @@ const addTrunk = (grid: VoxelGrid, height: number, bark: Rgb, rng: () => number,
   }
 };
 
-const BARK: Rgb = [0.34, 0.23, 0.15];
+const BARK: Rgb = srgb(0.34, 0.23, 0.15);
 
 /**
  * Tree voxel edge in metres. Settlement structures are built at one block per metre,
@@ -248,7 +303,7 @@ const buildConifer = (rng: () => number, leaf: Rgb, tip: Rgb): VoxelGrid => {
 
 const buildPalm = (rng: () => number, leaf: Rgb, tip: Rgb): VoxelGrid => {
   const grid: VoxelGrid = { size: TREE_VOXEL, cells: new Map() };
-  const bark: Rgb = [0.5, 0.38, 0.24];
+  const bark: Rgb = srgb(0.5, 0.38, 0.24);
   let lean = 0;
   for (let y = 0; y < 13; y += 1) {
     if (y > 4 && y % 3 === 0) lean += 1;
@@ -276,13 +331,13 @@ const buildShrub = (rng: () => number, leaf: Rgb, tip: Rgb, berries: boolean): V
   ];
   const paint = foliagePaint(rng, leaf, tip, 3.5, 0);
   fillBlobs(grid, blobs, rng, (x, y, z, d) =>
-    berries && rng() < 0.08 ? [0.62, 0.12, 0.2] : paint(x, y, z, d),
+    berries && rng() < 0.08 ? srgb(0.62, 0.12, 0.2) : paint(x, y, z, d),
   );
   return grid;
 };
 
-const ROCK_MOSS: Rgb = [0.32, 0.42, 0.22];
-const MARKER_WOOD: Rgb = [0.42, 0.3, 0.19];
+const ROCK_MOSS: Rgb = srgb(0.32, 0.42, 0.22);
+const MARKER_WOOD: Rgb = srgb(0.42, 0.3, 0.19);
 
 const buildRock = (rng: () => number, stone: Rgb): VoxelGrid => {
   const grid: VoxelGrid = { size: 0.4, cells: new Map() };
@@ -321,7 +376,7 @@ export type PropSpecies = 'rock' | 'conifer' | 'palm' | 'shrub' | 'broadleaf' | 
 /** Proxy class of a scatter/POI asset: the one table the glTF proxies and the world QA read. */
 export interface PropClass {
   readonly species: PropSpecies;
-  /** Base and highlight colours (linear 0..1); a rock's highlight is its moss. */
+  /** Base and highlight colours, authored sRGB; a rock's highlight is its moss. */
   readonly colors: readonly [Rgb, Rgb];
   readonly berries: boolean;
 }
@@ -332,7 +387,7 @@ const PROP_CLASS_RULES: readonly (readonly [RegExp, (lower: string) => PropClass
     (lower) => ({
       species: 'rock',
       colors: [
-        /sand|desert|canyon/.test(lower) ? [0.66, 0.52, 0.36] : [0.5, 0.49, 0.47],
+        /sand|desert|canyon/.test(lower) ? srgb(0.66, 0.52, 0.36) : srgb(0.5, 0.49, 0.47),
         ROCK_MOSS,
       ],
       berries: false,
@@ -342,10 +397,7 @@ const PROP_CLASS_RULES: readonly (readonly [RegExp, (lower: string) => PropClass
     /pine|spruce|fir|conifer/,
     () => ({
       species: 'conifer',
-      colors: [
-        [0.13, 0.31, 0.2],
-        [0.27, 0.48, 0.3],
-      ],
+      colors: [srgb(0.13, 0.31, 0.2), srgb(0.27, 0.48, 0.3)],
       berries: false,
     }),
   ],
@@ -353,10 +405,7 @@ const PROP_CLASS_RULES: readonly (readonly [RegExp, (lower: string) => PropClass
     /palm/,
     () => ({
       species: 'palm',
-      colors: [
-        [0.22, 0.5, 0.2],
-        [0.48, 0.7, 0.28],
-      ],
+      colors: [srgb(0.22, 0.5, 0.2), srgb(0.48, 0.7, 0.28)],
       berries: false,
     }),
   ],
@@ -364,10 +413,7 @@ const PROP_CLASS_RULES: readonly (readonly [RegExp, (lower: string) => PropClass
     /bush|shrub|thicket|berry|hedge/,
     (lower) => ({
       species: 'shrub',
-      colors: [
-        [0.2, 0.42, 0.18],
-        [0.42, 0.62, 0.26],
-      ],
+      colors: [srgb(0.2, 0.42, 0.18), srgb(0.42, 0.62, 0.26)],
       berries: /berry/.test(lower),
     }),
   ],
@@ -375,10 +421,7 @@ const PROP_CLASS_RULES: readonly (readonly [RegExp, (lower: string) => PropClass
     /birch|aspen/,
     () => ({
       species: 'broadleaf',
-      colors: [
-        [0.38, 0.55, 0.2],
-        [0.7, 0.78, 0.32],
-      ],
+      colors: [srgb(0.38, 0.55, 0.2), srgb(0.7, 0.78, 0.32)],
       berries: false,
     }),
   ],
@@ -386,10 +429,7 @@ const PROP_CLASS_RULES: readonly (readonly [RegExp, (lower: string) => PropClass
     /tree|oak|maple|elm|willow|grove/,
     () => ({
       species: 'broadleaf',
-      colors: [
-        [0.2, 0.44, 0.17],
-        [0.5, 0.68, 0.24],
-      ],
+      colors: [srgb(0.2, 0.44, 0.17), srgb(0.5, 0.68, 0.24)],
       berries: false,
     }),
   ],
@@ -427,7 +467,7 @@ const geometryCache = new Map<string, PropGeometry>();
 export const buildProceduralPropGeometry = (asset: string): PropGeometry => {
   const cached = geometryCache.get(asset);
   if (cached) return cached;
-  const geom = meshGrid(speciesGrid(asset, createRng(hashString(asset))));
+  const geom = meshVoxelGrid(speciesGrid(asset, createRng(hashString(asset))));
   geometryCache.set(asset, geom);
   return geom;
 };

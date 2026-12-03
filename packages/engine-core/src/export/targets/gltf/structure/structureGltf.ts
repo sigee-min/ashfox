@@ -20,6 +20,7 @@ import { appendHooksToGltfDocument } from '../hooksEmit';
 import { attachStructureLods } from '../lod/lodEmit';
 import { encodeOrderedGltfTextures as encodeGltfTextures } from '../lod/lodMat';
 import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
+import { optionalLinearVertexColors } from '../../../../textures/vertexColor';
 import type { BakedStaticPropPrimitive } from './atlasSlice';
 import { collapseStructureBatches } from './structureAtlas';
 import {
@@ -56,7 +57,7 @@ const compileBakedVoxelMesh = (
       batch.indices,
       bounds,
       (uvTx) => (tex ? getLayerMaterialIndex(ctx.matReg, tex, batch.layer, uvTx) : undefined),
-      batch.colors.length > 0 ? batch.colors : undefined,
+      optionalLinearVertexColors(batch.colors, 3),
       (matIdx) => matIdx !== undefined && ctx.matReg.materials[matIdx]?.normalTexture !== undefined,
     );
   });

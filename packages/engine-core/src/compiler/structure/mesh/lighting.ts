@@ -4,12 +4,12 @@ import type { IntVec3 } from '../../../project/structure/contract';
 import type { BlockDescriptor } from '../tiles/blocks';
 import type { PlayableLight, StructureGrid, StructureLightingField } from '../contract';
 import { DIR_OFFSETS6 } from '../gridQuery';
+import { aoQuadFlip } from '../../../math/voxelAo';
 import { applyInteriorRadiosityBounce } from '../interior/applyBounce';
 import { collectInteriorLights } from '../meta/playableMeta';
 import {
   faceAo4,
   isWindowInteriorFacing,
-  linearToSrgb,
   quantizeFaceTint,
   sampleVertexWeather,
   writeVertexShade,
@@ -426,7 +426,7 @@ export const computeFaceShade = (
   writeVertexShade(colors, 9, fr, fg, fb, ao3);
   return writeShadeOut(
     (ao0 << 6) | (ao1 << 4) | (ao2 << 2) | ao3,
-    ao0 + ao2 > ao1 + ao3,
+    aoQuadFlip(ao0, ao1, ao2, ao3),
     quantizeFaceTint(fr, fg, fb, WEATHER_SCRATCH.bucket),
     colors,
     outShade,
@@ -440,11 +440,7 @@ export const samplePropLightRgb = (
   z: number,
 ): readonly [number, number, number] => {
   sampleCellLightInto(lighting, x, y, z, LIGHT_RGB_SCRATCH);
-  return [
-    linearToSrgb(LIGHT_RGB_SCRATCH[0]),
-    linearToSrgb(LIGHT_RGB_SCRATCH[1]),
-    linearToSrgb(LIGHT_RGB_SCRATCH[2]),
-  ];
+  return [LIGHT_RGB_SCRATCH[0], LIGHT_RGB_SCRATCH[1], LIGHT_RGB_SCRATCH[2]];
 };
 
 export const FACE_CORNER_TABLE: Readonly<Record<CubeFaceDirection, readonly number[]>> = {

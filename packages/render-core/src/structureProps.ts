@@ -8,6 +8,7 @@ import {
 
 import { waitForProjectionTextures } from './captureSurface';
 import { projectToThreeScene } from './projection';
+import { applyInstanceTint } from './vertexColor';
 
 type BakedMesh = StructureProduct['bakedMesh'];
 type PropInstance = BakedMesh['instances'][number];
@@ -42,9 +43,7 @@ const populateInstancedMesh = (
     quat.setFromAxisAngle(yAxis, THREE.MathUtils.degToRad(inst.rotation));
     worldMat.compose(pos, quat, unitScale).multiply(scaleMat).multiply(templateMesh.matrixWorld);
     instanced.setMatrixAt(i, worldMat);
-    const [r, g, b] = inst.lightRgb;
-    tint.setRGB(Math.max(0.28, r), Math.max(0.28, g), Math.max(0.28, b));
-    instanced.setColorAt(i, tint);
+    applyInstanceTint(instanced, i, inst.lightRgb, tint);
   }
   instanced.instanceMatrix.needsUpdate = true;
   if (instanced.instanceColor) instanced.instanceColor.needsUpdate = true;

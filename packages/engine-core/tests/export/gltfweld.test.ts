@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { compileGltfPrimitive } from '../../src/export/targets/gltf/mesh/primitive';
+import { optionalLinearVertexColors } from '../../src/textures/vertexColor';
 import {
   weldIndexedMesh,
   weldPrimitiveGeometry,
@@ -301,7 +302,7 @@ const testPrimitiveMetadataDeterminismAndPerformance = (): void => {
     undefined,
     2,
     cube.indices,
-    cube.colors,
+    optionalLinearVertexColors(cube.colors, 3),
   );
   assert.equal(compiled.material, 2);
   assert.equal(writer.state.accessors[compiled.attributes.POSITION]?.count, 24);

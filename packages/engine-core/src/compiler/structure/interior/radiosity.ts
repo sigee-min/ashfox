@@ -2,10 +2,9 @@ import { clamp01, round4 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
 import type { CubeFaceDirection } from '../../../model/scene';
 import type { IntVec3 } from '../../../project/structure/contract';
-import { parseHexRgb } from '../../../textures/color';
+import { linearTintFromHex, srgb, toLinear } from '../../../textures/colorSpace';
 import { FACE_BASIS, FACE_CORNER_TABLE } from '../mesh/lighting';
 import { tileMeanSrgb } from '../tiles/tileSemantics';
-import { linearToSrgb } from '../weather/vertexWeather';
 import {
   MOOD_TABLE,
   clAxis,
@@ -48,14 +47,15 @@ export const defaultRadiosityConfig = (
   };
 };
 
-/** Bounce albedo and emission: an authored tint wins, else the painted tile's mean colour. */
+/** Bounce albedo and emission in linear RGB: an authored tint wins, else the painted tile's mean colour. */
 const boxColors = (
   box: SubVoxelBoxIR,
   seed: number,
 ): { readonly albedo: Vec3; readonly emit: Vec3 } => {
-  const tinted = parseHexRgb(box.color_tint);
+  const tinted = linearTintFromHex(box.color_tint);
   if (tinted) return { albedo: tinted, emit: tinted };
-  const albedo: Vec3 = tileMeanSrgb(box.tile_id, seed) ?? [0, 0, 0];
+  const mean = tileMeanSrgb(box.tile_id, seed);
+  const albedo: Vec3 = mean ? toLinear(srgb(mean[0], mean[1], mean[2])) : [0, 0, 0];
   const peak = Math.max(albedo[0], albedo[1], albedo[2]);
   // Emission keeps the tile hue at full strength so a dark lamp frame does not dim its glow.
   const emit: Vec3 = peak > 0 ? [albedo[0] / peak, albedo[1] / peak, albedo[2] / peak] : albedo;
@@ -224,15 +224,15 @@ const bakeBoxColors0 = (
       const ao = sampleContactAo(casters, aoStrength, pt, box.id);
       const off = f * 12 + k;
       const m = shade * ao;
-      colors[off] = linearToSrgb(rgb[0] * m);
-      colors[off + 1] = linearToSrgb(rgb[1] * m);
-      colors[off + 2] = linearToSrgb(rgb[2] * m);
+      colors[off] = clamp01(rgb[0] * m);
+      colors[off + 1] = clamp01(rgb[1] * m);
+      colors[off + 2] = clamp01(rgb[2] * m);
     }
   }
   return colors;
 };
 
-/** Bakes sRGB COLOR_0 vertex colors (24 vertices * 3 RGB floats per SubVoxelBoxIR) with contact AO. */
+/** Bakes linear COLOR_0 vertex colors (24 vertices * 3 RGB floats per SubVoxelBoxIR) with contact AO. */
 export const bakeSubVoxelColors0 = (
   room: InteriorRoomInput,
   ir: InteriorSubVoxelIR,

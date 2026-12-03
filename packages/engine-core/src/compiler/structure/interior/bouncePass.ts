@@ -1,7 +1,7 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
 import type { IntVec3 } from '../../../project/structure/contract';
-import { parseHexRgb } from '../../../textures/color';
+import { linearTintFromHex, srgb, toLinear } from '../../../textures/colorSpace';
 import {
   type InteriorOpeningSpan,
   type InteriorRadiosityConfig,
@@ -16,14 +16,14 @@ const FACING_INWARD: Readonly<Record<InteriorOpeningSpan['wall'], IntVec3>> = {
   west: [1, 0, 0],
 };
 
-// [ambient_floor, stained_glass_boost, contact_ao_strength, skyRgb]
+// [ambient_floor, stained_glass_boost, contact_ao_strength, skyRgb (authored sRGB, decoded linear)]
 export const MOOD_TABLE: Readonly<Record<StyleDnaMood, readonly [number, number, number, Vec3]>> = {
-  warm_hearth: [0.14, 1.15, 0.45, [1.0, 0.85, 0.62]],
-  zen_daylight: [0.22, 1.0, 0.35, [1.0, 0.96, 0.88]],
-  minimal_bright: [0.26, 0.95, 0.32, [0.98, 0.98, 1.0]],
-  cyber_neon: [0.1, 1.25, 0.48, [0.55, 0.72, 1.0]],
-  arcane_dusk: [0.11, 1.4, 0.5, [0.68, 0.58, 0.95]],
-  sunbaked_ochre: [0.2, 1.1, 0.4, [1.0, 0.88, 0.58]],
+  warm_hearth: [0.14, 1.15, 0.45, toLinear(srgb(1.0, 0.85, 0.62))],
+  zen_daylight: [0.22, 1.0, 0.35, toLinear(srgb(1.0, 0.96, 0.88))],
+  minimal_bright: [0.26, 0.95, 0.32, toLinear(srgb(0.98, 0.98, 1.0))],
+  cyber_neon: [0.1, 1.25, 0.48, toLinear(srgb(0.55, 0.72, 1.0))],
+  arcane_dusk: [0.11, 1.4, 0.5, toLinear(srgb(0.68, 0.58, 0.95))],
+  sunbaked_ochre: [0.2, 1.1, 0.4, toLinear(srgb(1.0, 0.88, 0.58))],
 };
 
 type RgbTriplet = readonly [Float32Array, Float32Array, Float32Array];
@@ -98,7 +98,7 @@ export const traceOpeningSun = (
   const dot = baseDir[0] * inward[0] + baseDir[1] * inward[1] + baseDir[2] * inward[2];
   const rayDir = dot > 0.05 ? baseDir : normalizeVec3([inward[0] * 0.5, -0.82, inward[2] * 0.5]);
   const scale = dot > 0.05 ? 1 : 0.35;
-  const base = parseHexRgb(op.stained_glass_color) ?? MOOD_TABLE[cfg.mood][3];
+  const base = linearTintFromHex(op.stained_glass_color) ?? MOOD_TABLE[cfg.mood][3];
   const gain = op.stained_glass_color ? cfg.stained_glass_boost * scale : scale;
   const rgb: Vec3 = [clamp01(base[0] * gain), clamp01(base[1] * gain), clamp01(base[2] * gain)];
   for (let y = op.from[1]; y <= op.to[1]; y += 1) {

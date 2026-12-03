@@ -3,6 +3,7 @@ import { GltfBinaryWriter } from '../mesh/binary';
 import type { GltfDocument } from '../contract';
 import { buildGlb } from '../mesh/glb';
 import { compileGltfPrimitive } from '../mesh/primitive';
+import { linearVertexColors } from '../../../../textures/vertexColor';
 import { ATLAS_TILE_ROTATABLE, ATLAS_TILE_UV_RECTS, atlasTileColorAtUv } from './worldAtlas';
 import {
   ensureChunkColumnScratch,
@@ -391,7 +392,7 @@ export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
     undefined,
     0,
     terrain.indices,
-    terrain.colors,
+    linearVertexColors(terrain.colors, 4),
   );
   const water = reg.water ? buildWaterMaterialSlots(writer, 0, 0, 0) : null;
   const waterPrim = reg.water ? compileWaterPrimitive(writer, biasWaterHeight(reg.water), 1) : null;

@@ -1,7 +1,7 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
-import { parseHexRgb } from '../../../textures/color';
+import { linearTintFromHex, srgb, toLinear } from '../../../textures/colorSpace';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorOpeningSpan,
@@ -156,6 +156,9 @@ export const generateInteriorSunShafts = (
   return quads;
 };
 
+/** Warm daylight shaft tint used when a quad declares no color (authored sRGB). */
+const SHAFT_DEFAULT_COLOR = toLinear(srgb(1, 0.94, 0.78));
+
 /** Builds double-sided additive/translucent mesh buffers for sun_shaft god-ray quads. */
 export const buildSunShaftMeshPrimitives = (
   shafts: readonly InteriorSunShaftQuad[],
@@ -168,7 +171,7 @@ export const buildSunShaftMeshPrimitives = (
   const uvCoords = [0, 0, 1, 0, 1, 1, 0, 1];
   for (const q of shafts) {
     const base = positions.length / 3;
-    const rgb = parseHexRgb(q.color) ?? [1, 0.94, 0.78];
+    const rgb = linearTintFromHex(q.color) ?? SHAFT_DEFAULT_COLOR;
     const [p0, p1, , p3] = q.corners;
     const [e1x, e1y, e1z] = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
     const [e2x, e2y, e2z] = [p3[0] - p0[0], p3[1] - p0[1], p3[2] - p0[2]];

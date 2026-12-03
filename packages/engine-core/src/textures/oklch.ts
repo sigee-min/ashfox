@@ -1,5 +1,6 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import { parseHexRgb } from './color';
+import { linearChannelToSrgb, srgbChannelToLinear } from './colorSpace';
 
 export type RampPreset =
   'warm' | 'cool' | 'metal' | 'gem' | 'wood' | 'stone' | 'organic' | 'cloth' | 'emissive' | 'vivid';
@@ -23,12 +24,6 @@ export interface OklchColor {
   readonly h: number;
 }
 
-const srgbToLinear = (c: number): number =>
-  c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-
-const linearToSrgb = (c: number): number =>
-  c <= 0.0031308 ? c * 12.92 : 1.055 * clamp01(c) ** (1 / 2.4) - 0.055;
-
 const HEX_DIGITS = '0123456789abcdef';
 
 /** Parse a #rrggbb hex string to normalized [0..1] RGB triple. */
@@ -47,9 +42,9 @@ export const relativeLuminance = (hex: string): number => {
 
 export const hexToOklch = (hex: string): OklchColor => {
   const [sr, sg, sb] = hexToRgb01(hex);
-  const r = srgbToLinear(sr),
-    g = srgbToLinear(sg),
-    b = srgbToLinear(sb);
+  const r = srgbChannelToLinear(sr),
+    g = srgbChannelToLinear(sg),
+    b = srgbChannelToLinear(sb);
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
   const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
   const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
@@ -102,9 +97,9 @@ export const oklchToHex = (color: OklchColor): string => {
   const [r, g, b] = oklchToLinearRgb({ l, c: low, h: color.h });
   return (
     '#' +
-    formatHexChannel(linearToSrgb(r)) +
-    formatHexChannel(linearToSrgb(g)) +
-    formatHexChannel(linearToSrgb(b))
+    formatHexChannel(linearChannelToSrgb(r)) +
+    formatHexChannel(linearChannelToSrgb(g)) +
+    formatHexChannel(linearChannelToSrgb(b))
   );
 };
 

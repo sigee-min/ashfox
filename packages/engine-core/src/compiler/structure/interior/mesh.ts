@@ -4,7 +4,6 @@ import type { CubeFaceDirection } from '../../../model/scene';
 import { BatchStore, type BatchDraft } from '../mesh/batch';
 import type { StructureBakedBatch, StructureGrid, StructurePropInstance } from '../contract';
 import { FACE_BASIS, FACE_CORNER_TABLE } from '../mesh/lighting';
-import { linearToSrgb } from '../weather/vertexWeather';
 import { SUBVOXEL_UNITS_PER_BLOCK, type SubVoxelBoxIR } from './contract';
 import {
   buildInteriorOcclusionCtx,
@@ -13,7 +12,7 @@ import {
   type RoomMeshCtx,
 } from './meshOcclusion';
 import type { CompiledInteriorRoom } from './types';
-import { parseHexRgb } from '../../../textures/color';
+import { linearTintFromHex } from '../../../textures/colorSpace';
 import { bakeSubVoxelColors0, sampleRadiosityAt16 } from './radiosity';
 import { DIRS6 } from '../gridQuery';
 import { buildSunShaftMeshPrimitives } from './sunShaft';
@@ -251,7 +250,7 @@ const emitBoxQuads = (
   const clampedToY = Math.min(box.to_16[1], ctx.maxY * U);
   if (clampedToY <= box.from_16[1] + EPS) return;
   const [cos, sin] = boxYawCosSin(box.rotation_y_deg);
-  const tint = parseHexRgb(box.color_tint);
+  const tint = linearTintFromHex(box.color_tint);
   const isRotated = Math.abs(box.rotation_y_deg ?? 0) > 0.01;
   const skipMask = box.skip_mask ?? 0;
   for (let f = 0; f < 6; f += 1) {
@@ -327,7 +326,7 @@ const emitRoomMounts = (
       assetKey: m.asset_alias,
       translation: [m.at_16[0] / U - hw, m.at_16[1] / U, m.at_16[2] / U - hd],
       rotation: mountInstanceRotation(m.facing, m.rotation_y_deg),
-      lightRgb: [linearToSrgb(rgb[0]), linearToSrgb(rgb[1]), linearToSrgb(rgb[2])],
+      lightRgb: [clamp01(rgb[0]), clamp01(rgb[1]), clamp01(rgb[2])],
     });
   }
 };

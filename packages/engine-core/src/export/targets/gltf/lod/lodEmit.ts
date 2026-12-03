@@ -5,6 +5,7 @@ import { compareText } from '@ashfox/internal-contracts';
 import type { CompiledGltf } from '../build';
 import type { GltfMaterial, GltfSkin } from '../contract';
 import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
+import { optionalLinearVertexColors } from '../../../../textures/vertexColor';
 import { computePositionsBounds, type PositionBounds } from '../mesh/vertexLayout';
 import { compileGltfScene } from '../scene';
 import { emitLod1PropNodes } from '../structure/propNode';
@@ -84,7 +85,7 @@ const buildStructLod1 = (product: StructureProduct, st: LodEmitState): QMesh | u
           uvTx,
           collapsed.preEncoded,
         ),
-      b.colors.length ? b.colors : undefined,
+      optionalLinearVertexColors(b.colors, 3),
       (matIdx) => matIdx !== undefined && st.materials[matIdx]?.normalTexture !== undefined,
     ),
   );

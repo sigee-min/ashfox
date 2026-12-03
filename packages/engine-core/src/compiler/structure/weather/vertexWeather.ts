@@ -1,3 +1,5 @@
+import { clamp01 } from '@ashfox/internal-contracts';
+import { VOXEL_AO_CURVE, voxelAoLevel } from '../../../math/voxelAo';
 import type { CubeFaceDirection } from '../../../model/scene';
 import type { IntVec3 } from '../../../project/structure/contract';
 import type { BlockDescriptor } from '../tiles/blocks';
@@ -312,13 +314,6 @@ export const sampleVertexWeather = (
   out.bucket = (eave << 4) | (moss << 2) | soot;
 };
 
-const AO_CURVE: readonly [number, number, number, number] = [1.0, 0.78, 0.58, 0.4];
-
-export const linearToSrgb = (c: number): number => {
-  const v = c <= 0 ? 0 : c >= 1 ? 1 : c;
-  return v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055;
-};
-
 const occluderAt = (
   grid: StructureGrid,
   descs: readonly BlockDescriptor[],
@@ -347,7 +342,8 @@ const aoCorner = (
   cy: number,
   cz: number,
   maxY: number,
-): number => (s1 === 1 && s2 === 1 ? 3 : s1 + s2 + occluderAt(grid, descs, cx, cy, cz, maxY));
+): number =>
+  s1 === 1 && s2 === 1 ? 3 : voxelAoLevel(s1, s2, occluderAt(grid, descs, cx, cy, cz, maxY));
 
 export const faceAo4 = (
   grid: StructureGrid,
@@ -376,6 +372,7 @@ export const faceAo4 = (
   return (ao0 << 12) | (ao1 << 8) | (ao2 << 4) | ao3;
 };
 
+/** Writes one linear vertex color: the face light factor times the corner AO factor. */
 export const writeVertexShade = (
   out: number[],
   offset: number,
@@ -384,10 +381,10 @@ export const writeVertexShade = (
   fb: number,
   ao: number,
 ): void => {
-  const factor = AO_CURVE[ao]!;
-  out[offset] = linearToSrgb(fr * factor);
-  out[offset + 1] = linearToSrgb(fg * factor);
-  out[offset + 2] = linearToSrgb(fb * factor);
+  const factor = VOXEL_AO_CURVE[ao]!;
+  out[offset] = clamp01(fr * factor);
+  out[offset + 1] = clamp01(fg * factor);
+  out[offset + 2] = clamp01(fb * factor);
 };
 
 export const quantizeFaceTint = (fr: number, fg: number, fb: number, bucket: number): number => {

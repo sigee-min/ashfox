@@ -9,6 +9,7 @@ import {
 } from '@ashfox/engine-core';
 
 import { createStructureTextureMap } from './sceneMaterials';
+import { applyVertexColors } from './vertexColor';
 
 type BakedMesh = StructureProduct['bakedMesh'];
 type BakedBatch = BakedMesh['batches'][number];
@@ -88,7 +89,7 @@ const createBatchMesh = (
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(batch.positions, 3));
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(batch.normals, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(batch.uvs, 2));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(batch.colors, 3));
+  applyVertexColors(geometry, batch.colors);
   geometry.setIndex(batch.indices as number[]);
   geometry.computeBoundingSphere();
   const mesh = new THREE.Mesh(geometry, material);

@@ -202,6 +202,7 @@ const FORBIDDEN_SOURCE_PATTERN_IDS = frozen([
   'engine-core-host-dependency',
   'explicit-any',
   'ts-ignore',
+  'vertex-color-owner',
 ]);
 const SYNCHRONIZED_PRODUCT_VERSION_FILES = frozen(['.github/release-please/manifest.json']);
 

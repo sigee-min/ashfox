@@ -790,8 +790,8 @@
         },
         "forbiddenSourcePatterns": {
           "type": "array",
-          "minItems": 8,
-          "maxItems": 8,
+          "minItems": 9,
+          "maxItems": 9,
           "uniqueItems": true,
           "items": {
             "$ref": "#/$defs/forbiddenSourcePattern"
@@ -817,7 +817,8 @@
             "double-assertion",
             "engine-core-host-dependency",
             "explicit-any",
-            "ts-ignore"
+            "ts-ignore",
+            "vertex-color-owner"
           ]
         },
         "scope": {
