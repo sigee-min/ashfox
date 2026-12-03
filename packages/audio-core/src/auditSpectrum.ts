@@ -12,7 +12,7 @@ export interface BandEnergies {
   readonly air: number;
 }
 
-export interface SpectralSummary {
+interface SpectralSummary {
   readonly bands: BandEnergies;
   readonly harshnessRatio: number;
   readonly highRatio: number;

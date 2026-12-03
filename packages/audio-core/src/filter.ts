@@ -1,7 +1,7 @@
 import type { SoundVoice } from './contract';
 import { evaluate } from './curve';
 
-export type SvfKind = 'lowpass' | 'highpass' | 'bandpass' | 'notch';
+type SvfKind = 'lowpass' | 'highpass' | 'bandpass' | 'notch';
 
 /** Cytomic ZDF State-Variable Filter with 16-sample control-rate coefficient updates. */
 export const createSvf = (kind: SvfKind, rate: number) => {
@@ -39,7 +39,7 @@ export const createSvf = (kind: SvfKind, rate: number) => {
   };
 };
 
-export interface StereoSvfNode {
+interface StereoSvfNode {
   readonly setCoeffs: (cutoffHz: number, q?: number) => void;
   readonly process: (lr: Float64Array) => void;
 }
@@ -87,7 +87,7 @@ const stepSvfPair = (st: StereoSvfState, kind: SvfKind, lr: Float64Array): void 
 };
 
 /** Shared-coefficient stereo Cytomic ZDF State-Variable Filter. */
-export const createStereoSvf = (kind: SvfKind, rate: number): StereoSvfNode => {
+const createStereoSvf = (kind: SvfKind, rate: number): StereoSvfNode => {
   const st: StereoSvfState = {
     ic1L: 0,
     ic2L: 0,
