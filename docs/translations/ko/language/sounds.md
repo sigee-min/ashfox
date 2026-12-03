@@ -39,7 +39,7 @@
   - `: fm` — `pitch = <ctrl>; ratio = <0.25..8>; index = <ctrl>; [vibrato_hz] [vibrato_cents]`.
   - `: vocal` — `pitch = <ctrl>; [vowels = oo -> aa -> uh;] [formants = [...];] [bandwidths = [...];] [breath] [jitter] [roughness] [growl] [chest] [nasal] [rattle]` (LF 성문 파형 + 직렬 4포먼트 필터).
   - `: chirp` — `pitch = <ctrl>; brightness = <ctrl>; [trill_hz] [trill_cents] [trill_depth] [breath] [jitter_cents]`.
-  - `: whoosh` / `: aero_whoosh` — `[velocity = <ctrl>;] [thickness] [doppler] [sweep_pan] [noise_tone]` (속도 세제곱 음압, 스트루할 와류 휘슬, 도플러 변이, 스테레오 패닝; `aero_whoosh` 기본값 `velocity = 1.2`).
+  - `: whoosh` / `: aero_whoosh` — `velocity = <ctrl>; [thickness] [doppler] [sweep_pan] [noise_tone]` (속도 세제곱 음압, 스트루할 와류 휘슬, 도플러 변이, 스테레오 패닝; `whoosh`는 `velocity`가 필수이며 `aero_whoosh`만 생략할 수 있고 이때 `velocity = 1.2`를 씁니다).
   - `: waveguide` — `model = string|blade|creak|pipe; pitch = <ctrl>; [damping] [stiffness] [bow_pressure] [brightness]` (분산형 소수 지연 물리 도파관).
 - **필터 및 EQ**: `highpass = <ctrl>;`, `lowpass = <ctrl>;`, `filter : <lowpass|highpass|bandpass|notch> { cutoff = <ctrl>; [q = <ctrl>;] }` (bandpass는 인라인 `cutoff = <ctrl>; [q = <ctrl>;]` 가능), `eq { [low = (hz, db);] [mid = (hz, db, q);] [high = (hz, db);] }`.
 - **드라이브 및 FX**: `drive : <tape|tube|grit|fold> { amount = <0..10>; }` (또는 `drive = <0..10>;`), 반복 가능한 `fx : <chorus|phaser|delay|shimmer> { ... }` (`time_ms`, `ping_pong`, `shift_semitones`, `damping = <hz>`), `pan = <ctrl>;` (`-1..1`), `duck { by = <voice>; amount = <0..1>; release_ms = <5..2000ms>; }`, `drift { target = <gain|cutoff|pitch|pan>; depth = <0..1>; [rate = <0.05..20hz>;] [seed = <int>;] }`.

@@ -135,6 +135,16 @@ assert.throws(
   /asset\.design-check/,
 );
 
+// `: whoosh` requires velocity (only `: aero_whoosh` defaults it) and says so by name.
+const plainWhoosh = dsl.replace('voice wind : aero_whoosh', 'voice wind : whoosh');
+const velocityLine = '    velocity = lin(0: 0.3 -> 0.4: 2.1 -> 1: 0.2);\n';
+assert.doesNotThrow(() => parseSoundSource(plainWhoosh, 'w.ashfox'));
+assert.throws(
+  () => parseSoundSource(plainWhoosh.replace(velocityLine, ''), 'w.ashfox'),
+  /missing field velocity/,
+);
+assert.doesNotThrow(() => parseSoundSource(dsl.replace(velocityLine, ''), 'aero.ashfox'));
+
 process.stdout.write(
   'sound dsl: ashfox 1 blocks, units, shorthand curves, smart defaults, and legacy rejection passed\n',
 );

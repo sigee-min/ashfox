@@ -248,6 +248,11 @@ export const parseVoiceBlock = (
     };
   } else if (d.inlineQ !== undefined) cursor.fail('q requires cutoff or filter block');
   if (rawType === 'aero_whoosh' && d.source.velocity === undefined) d.source.velocity = 1.2;
+  if (rawType === 'whoosh' && d.source.velocity === undefined) {
+    cursor.fail(
+      'missing field velocity: `: whoosh` requires velocity (`: aero_whoosh` defaults 1.2)',
+    );
+  }
   if (d.fxList.length > 0) d.voice.fx = d.fxList;
   d.voice.source = d.source;
   return d.voice;
