@@ -54,7 +54,7 @@ export interface ModelColliderSet {
   readonly hitzones?: readonly ModelHitZone[];
 }
 
-const DEFAULT_UNIT_SCALE = 1 / 16;
+const UNIT_SCALE = 1 / 16;
 const roundMetric = (v: number): number => Math.round(v * 10000) / 10000;
 const nodeOrigin = (node: SceneNode): Vec3 => add3(node.transform.pivot, node.transform.position);
 
@@ -386,7 +386,6 @@ export const computeModelColliders = (
     hitzones?: readonly CompiledHitZone[];
     animations?: Readonly<Record<string, AnimationClip>>;
   }>,
-  unitScale = DEFAULT_UNIT_SCALE,
   telemetry?: AssetAuthoringTelemetry,
 ): ModelColliderSet => {
   const partEntries: VisiblePartBox[] = [];
@@ -397,7 +396,7 @@ export const computeModelColliders = (
       continue;
     }
     if (!isNodeVisible(model.scene.nodes, node, new Set())) continue;
-    const box = nodeWorldAabb(node, model.scene.nodes, unitScale);
+    const box = nodeWorldAabb(node, model.scene.nodes, UNIT_SCALE);
     if (box !== null) partEntries.push({ node, box });
   }
   const physicalEntries = partEntries.filter((entry) => entry.node.kind !== 'plane');
@@ -406,7 +405,7 @@ export const computeModelColliders = (
   const aabb = unionAabbs(colliderBoxes);
   const profile = normalizeColliderProfile(model.profile);
   const probes = [
-    ...collectSeatCavityProbes(model.scene.nodes, unitScale, telemetry),
+    ...collectSeatCavityProbes(model.scene.nodes, UNIT_SCALE, telemetry),
     ...collectGeometricHollowProbes(colliderBoxes, aabb),
   ];
   const colliders: readonly ModelCollider[] =
@@ -420,7 +419,12 @@ export const computeModelColliders = (
             probes,
           ).map(boxColliderFromAabb),
         );
-  const hitzones = evaluateModelHitZones(model.hitzones, model.scene.nodes, partEntries, unitScale);
+  const hitzones = evaluateModelHitZones(
+    model.hitzones,
+    model.scene.nodes,
+    partEntries,
+    UNIT_SCALE,
+  );
   return freeze({
     profile,
     aabb,

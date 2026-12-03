@@ -16,11 +16,6 @@ export interface WeldPrimitiveInput extends WeldMeshInput {
   readonly sourceNodeId?: string;
 }
 
-export interface WeldMeshOptions {
-  /** Optional quantization epsilon; 0 (default) requires exact bit-level attribute equality. */
-  readonly epsilon?: number;
-}
-
 export interface WeldedMeshResult {
   readonly positions: Float64Array;
   readonly normals: Float64Array;
@@ -63,26 +58,16 @@ const mixWord = (h: number, word: number): number => {
   return (x ^ (x >>> 16)) >>> 0;
 };
 
-const hashFloat = (h: number, value: number, invEps: number): number => {
+const hashFloat = (h: number, value: number): number => {
   if (Number.isNaN(value)) return mixWord(h, 0x7fc00000);
-  if (invEps > 0) {
-    const q = Math.round(value * invEps) | 0;
-    return mixWord(h, q >>> 0);
-  }
   HASH_F64[0] = value === 0 ? 0 : value;
   return mixWord(mixWord(h, HASH_U32[0]!), HASH_U32[1]!);
 };
 
-const hashSlice = (
-  h: number,
-  values: ArrayLike<number>,
-  base: number,
-  stride: number,
-  invEps: number,
-): number => {
+const hashSlice = (h: number, values: ArrayLike<number>, base: number, stride: number): number => {
   let acc = h;
   for (let i = 0; i < stride; i += 1) {
-    acc = hashFloat(acc, values[base + i]!, invEps);
+    acc = hashFloat(acc, values[base + i]!);
   }
   return acc;
 };
@@ -134,46 +119,34 @@ const resolveAttributeLayout = (input: WeldMeshInput): AttributeLayout => {
   };
 };
 
-const hashVertex = (
-  input: WeldMeshInput,
-  layout: AttributeLayout,
-  v: number,
-  invEps: number,
-): number => {
+const hashVertex = (input: WeldMeshInput, layout: AttributeLayout, v: number): number => {
   let h = 2166136261;
-  h = hashSlice(h, input.positions, v * 3, 3, invEps);
-  h = hashSlice(h, input.normals, v * 3, 3, invEps);
-  if (input.uvs) h = hashSlice(h, input.uvs, v * 2, 2, invEps);
+  h = hashSlice(h, input.positions, v * 3, 3);
+  h = hashSlice(h, input.normals, v * 3, 3);
+  if (input.uvs) h = hashSlice(h, input.uvs, v * 2, 2);
   if (input.colors && layout.colorStride > 0) {
-    h = hashSlice(h, input.colors, v * layout.colorStride, layout.colorStride, invEps);
+    h = hashSlice(h, input.colors, v * layout.colorStride, layout.colorStride);
   }
   if (input.tangents) {
     const tBase = v * 4;
-    h = hashSlice(h, input.tangents, tBase, 3, invEps);
-    h = hashFloat(h, input.tangents[tBase + 3]!, 0);
+    h = hashSlice(h, input.tangents, tBase, 3);
+    h = hashFloat(h, input.tangents[tBase + 3]!);
   }
   if (input.joints && layout.jointStride > 0) {
     const jBase = v * layout.jointStride;
     for (let i = 0; i < layout.jointStride; i += 1) h = mixWord(h, input.joints[jBase + i]! >>> 0);
   }
-  if (input.weights) h = hashSlice(h, input.weights, v * 4, 4, invEps);
+  if (input.weights) h = hashSlice(h, input.weights, v * 4, 4);
   return h;
 };
 
-const floatEq = (a: number, b: number, invEps: number): boolean => {
-  if (invEps > 0) return Math.round(a * invEps) === Math.round(b * invEps);
+const floatEq = (a: number, b: number): boolean => {
   return a === b || (Number.isNaN(a) && Number.isNaN(b));
 };
 
-const sliceEq = (
-  arr: ArrayLike<number>,
-  baseA: number,
-  baseB: number,
-  stride: number,
-  invEps: number,
-): boolean => {
+const sliceEq = (arr: ArrayLike<number>, baseA: number, baseB: number, stride: number): boolean => {
   for (let i = 0; i < stride; i += 1) {
-    if (!floatEq(arr[baseA + i]!, arr[baseB + i]!, invEps)) return false;
+    if (!floatEq(arr[baseA + i]!, arr[baseB + i]!)) return false;
   }
   return true;
 };
@@ -183,17 +156,16 @@ const tangentAndSkinEqual = (
   layout: AttributeLayout,
   a: number,
   b: number,
-  invEps: number,
 ): boolean => {
   if (input.tangents) {
-    if (!sliceEq(input.tangents, a * 4, b * 4, 3, invEps)) return false;
-    if (!floatEq(input.tangents[a * 4 + 3]!, input.tangents[b * 4 + 3]!, 0)) return false;
+    if (!sliceEq(input.tangents, a * 4, b * 4, 3)) return false;
+    if (!floatEq(input.tangents[a * 4 + 3]!, input.tangents[b * 4 + 3]!)) return false;
   }
   if (input.joints && layout.jointStride > 0) {
     const js = layout.jointStride;
-    if (!sliceEq(input.joints, a * js, b * js, js, 0)) return false;
+    if (!sliceEq(input.joints, a * js, b * js, js)) return false;
   }
-  return !input.weights || sliceEq(input.weights, a * 4, b * 4, 4, invEps);
+  return !input.weights || sliceEq(input.weights, a * 4, b * 4, 4);
 };
 
 const verticesEqual = (
@@ -201,23 +173,18 @@ const verticesEqual = (
   layout: AttributeLayout,
   a: number,
   b: number,
-  invEps: number,
 ): boolean => {
-  if (!sliceEq(input.positions, a * 3, b * 3, 3, invEps)) return false;
-  if (!sliceEq(input.normals, a * 3, b * 3, 3, invEps)) return false;
-  if (input.uvs && !sliceEq(input.uvs, a * 2, b * 2, 2, invEps)) return false;
+  if (!sliceEq(input.positions, a * 3, b * 3, 3)) return false;
+  if (!sliceEq(input.normals, a * 3, b * 3, 3)) return false;
+  if (input.uvs && !sliceEq(input.uvs, a * 2, b * 2, 2)) return false;
   if (input.colors && layout.colorStride > 0) {
     const cs = layout.colorStride;
-    if (!sliceEq(input.colors, a * cs, b * cs, cs, invEps)) return false;
+    if (!sliceEq(input.colors, a * cs, b * cs, cs)) return false;
   }
-  return tangentAndSkinEqual(input, layout, a, b, invEps);
+  return tangentAndSkinEqual(input, layout, a, b);
 };
 
-const deduplicateVertices = (
-  input: WeldMeshInput,
-  layout: AttributeLayout,
-  invEps: number,
-): Uint32Array => {
+const deduplicateVertices = (input: WeldMeshInput, layout: AttributeLayout): Uint32Array => {
   const n = layout.vertexCount;
   const bucketCount = nextPow2(n * 2, 16);
   const mask = bucketCount - 1;
@@ -225,11 +192,11 @@ const deduplicateVertices = (
   const next = new Int32Array(n).fill(-1);
   const canon = new Uint32Array(n);
   for (let v = 0; v < n; v += 1) {
-    const slot = hashVertex(input, layout, v, invEps) & mask;
+    const slot = hashVertex(input, layout, v) & mask;
     let cur = buckets[slot]!;
     let match = -1;
     while (cur !== -1) {
-      if (verticesEqual(input, layout, cur, v, invEps)) {
+      if (verticesEqual(input, layout, cur, v)) {
         match = cur;
         break;
       }
@@ -325,14 +292,9 @@ const copyStridedUint32 = (
 };
 
 /** Welds identical vertices by spatial + attribute hash and strips degenerate triangles. */
-export const weldIndexedMesh = (
-  input: WeldMeshInput,
-  options?: WeldMeshOptions,
-): WeldedMeshResult => {
+export const weldIndexedMesh = (input: WeldMeshInput): WeldedMeshResult => {
   const layout = resolveAttributeLayout(input);
-  const eps = options?.epsilon ?? 0;
-  const invEps = eps > 0 && Number.isFinite(eps) ? 1 / eps : 0;
-  const canon = deduplicateVertices(input, layout, invEps);
+  const canon = deduplicateVertices(input, layout);
   const { order, outVerts, compactIndices, removedDegenerateTriangles } =
     compactTrianglesAndVertices(input.indices, layout.vertexCount, canon);
   const triBefore = input.indices.length / 3;
@@ -358,11 +320,8 @@ export const weldIndexedMesh = (
 };
 
 /** Welds a primitive geometry record while preserving material and sourceNodeId metadata. */
-export const weldPrimitiveGeometry = (
-  primitive: WeldPrimitiveInput,
-  options?: WeldMeshOptions,
-): WeldedPrimitiveResult => {
-  const welded = weldIndexedMesh(primitive, options);
+export const weldPrimitiveGeometry = (primitive: WeldPrimitiveInput): WeldedPrimitiveResult => {
+  const welded = weldIndexedMesh(primitive);
   return {
     ...welded,
     ...(primitive.material === undefined ? {} : { material: primitive.material }),

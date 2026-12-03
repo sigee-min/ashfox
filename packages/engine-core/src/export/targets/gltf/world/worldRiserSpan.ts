@@ -142,7 +142,7 @@ export const emitRiserSpanByTile = (
   yBot: number,
   yTop: number,
   topTileIdx: number,
-  tileM = 2,
+  tileM: number,
 ): void => {
   const hasLip =
     yTop - yBot >= 1 &&

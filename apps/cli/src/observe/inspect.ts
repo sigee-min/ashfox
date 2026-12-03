@@ -51,7 +51,7 @@ const buildModelInspectFields = (asset: Prepared, docId: string): Record<string,
   const modelPerf = inspectModelPerformance(asset, docId);
   const colliderCount =
     asset.product.hooks?.colliders?.colliders.length ??
-    computeModelColliders(asset.product.model, undefined, asset.product.telemetry).colliders.length;
+    computeModelColliders(asset.product.model, asset.product.telemetry).colliders.length;
   return {
     audit: auditAsset(asset),
     telemetry: {
