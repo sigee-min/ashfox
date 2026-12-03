@@ -22,7 +22,7 @@ import { compileNodePackWithCache, createLazyVorbisGetter } from './packCache';
 import { VORBIS_FINGERPRINT } from './vorbis';
 import type { PackageInterfaceDigest, TargetExportSpec, TargetOutput } from './workerTask';
 
-export interface TargetFileWithHash extends Artifact {
+interface TargetFileWithHash extends Artifact {
   readonly sha256?: string;
 }
 

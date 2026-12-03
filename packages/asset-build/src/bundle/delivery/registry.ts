@@ -16,7 +16,7 @@ import { structureDeliveryStrategy } from './structure';
 import { vfxDeliveryStrategy } from './vfx';
 import { worldDeliveryStrategy } from './world';
 
-export type ProductDeliveryRegistry = {
+type ProductDeliveryRegistry = {
   readonly [K in ProductKind]: ProductDeliveryStrategy<ProductByKind[K]>;
 };
 
@@ -29,7 +29,7 @@ export const PRODUCT_DELIVERY_REGISTRY: ProductDeliveryRegistry = Object.freeze(
   world: worldDeliveryStrategy,
 });
 
-export interface DeliveredTargetResult {
+interface DeliveredTargetResult {
   readonly files: readonly Artifact[];
   readonly lineageTemplate?: Record<string, unknown>;
   readonly performance?: GlbPerformanceMetrics;

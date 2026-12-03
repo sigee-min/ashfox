@@ -20,7 +20,7 @@ export interface GlbBufferView {
   };
 }
 
-export interface GlbImage {
+interface GlbImage {
   bufferView?: number;
   uri?: string;
   mimeType?: string;
@@ -34,7 +34,7 @@ export interface GlbSampler {
   wrapT?: number;
 }
 
-export interface GlbTexture {
+interface GlbTexture {
   sampler?: number;
   source?: number;
   name?: string;
@@ -91,12 +91,12 @@ export interface GlbPrimitive {
   };
 }
 
-export interface GlbMesh {
+interface GlbMesh {
   name?: string;
   primitives: GlbPrimitive[];
 }
 
-export interface GlbAccessor {
+interface GlbAccessor {
   bufferView?: number;
   byteOffset?: number;
   componentType?: number;

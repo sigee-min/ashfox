@@ -13,7 +13,7 @@ export interface SpriteAtlasInput {
   readonly individualPath?: string;
 }
 
-export interface SpriteAtlasOptions {
+interface SpriteAtlasOptions {
   readonly padding?: number;
   readonly maxWidth?: number;
   readonly maxHeight?: number;
@@ -23,7 +23,7 @@ export interface SpriteAtlasOptions {
   readonly preserveIndividualFiles?: boolean;
 }
 
-export interface SpriteAtlasFrame {
+interface SpriteAtlasFrame {
   readonly frame: {
     readonly x: number;
     readonly y: number;
@@ -34,7 +34,7 @@ export interface SpriteAtlasFrame {
   readonly nineSlice?: SpriteNineSliceMargins;
 }
 
-export interface SpriteAtlasManifest {
+interface SpriteAtlasManifest {
   readonly format: 'ashfox-sprite-atlas';
   readonly version: 1;
   readonly image: string;
@@ -44,7 +44,7 @@ export interface SpriteAtlasManifest {
   readonly sprites: Readonly<Record<string, SpriteAtlasFrame>>;
 }
 
-export interface SpriteAtlasResult {
+interface SpriteAtlasResult {
   readonly files: readonly Artifact[];
   readonly manifest: SpriteAtlasManifest | null;
   readonly imageArtifact: Artifact | null;
