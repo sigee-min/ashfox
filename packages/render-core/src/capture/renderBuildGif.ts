@@ -1,13 +1,12 @@
 import * as THREE from 'three';
 import type { ProjectDocument } from '@ashfox/engine-core';
 
-import type { ProjectAssets } from '../assets';
 import { applyAnimationPose } from '../animationPose';
 import type { CameraMode } from '../cameraPresets';
 import type { ProjectSceneProjection } from '../sceneTypes';
 import type { ViewportEnvironmentId } from '../viewportEnvironment';
 import { createBuildCapturePlan } from './buildCaptureTimeline';
-import { throwIfCaptureAborted, yieldCaptureFrame } from '../captureAbort';
+import { yieldCaptureFrame } from '../captureAbort';
 import {
   createGifCaptureSurface,
   disposeGifCaptureSurface,
@@ -23,18 +22,14 @@ import {
   waitForProjectionTextures,
 } from '../captureSurface';
 import { createGroundContactShadow, fitDirectionalShadowBounds } from '../viewportEnvironment';
-import { drawBuildFrameOverlay, drawShowcasePhase } from './gifFrameOverlay';
+import { drawBuildFrameOverlay } from './gifFrameOverlay';
 import { resolveBuildReviewClip } from './buildReviewClip';
 import { createCaptureProjection } from './projection';
 
 export interface BuildGifCaptureOptions {
   readonly document: ProjectDocument;
-  readonly assets: ProjectAssets;
   readonly environment: ViewportEnvironmentId;
   readonly cameraMode: CameraMode;
-  readonly signal: AbortSignal;
-  readonly marketing?: boolean;
-  readonly onProgress?: (completed: number, total: number) => void;
 }
 
 const MAX_BUILD_CAPTURE_BYTES = 32 * 1024 * 1024;
@@ -101,27 +96,6 @@ export const applyBuildCaptureFrame = (
   );
 };
 
-const MARKETING_PHASE_LABELS: Readonly<Record<string, string>> = {
-  start: 'An idea takes shape',
-  geometry: 'Taking shape',
-  texture: 'Adding color',
-  motion: 'Coming to life',
-  complete: 'Ready for your game',
-};
-
-const drawGifFrameOverlay = (
-  context: CanvasRenderingContext2D,
-  frame: ReturnType<typeof createBuildCapturePlan>['frames'][number],
-  eventCount: number,
-  marketing: boolean | undefined,
-): void => {
-  if (marketing) {
-    drawShowcasePhase(context, MARKETING_PHASE_LABELS[frame.event.category] ?? 'Creating');
-    return;
-  }
-  drawBuildFrameOverlay(context, frame.event.label, frame.eventIndex, eventCount, frame.progress);
-};
-
 const recordBuildGifFrames = async (
   plan: ReturnType<typeof createBuildCapturePlan>,
   options: BuildGifCaptureOptions,
@@ -130,10 +104,15 @@ const recordBuildGifFrames = async (
   textured: ProjectSceneProjection,
 ): Promise<Uint8Array> => {
   for (const frame of plan.frames) {
-    throwIfCaptureAborted(options.signal);
     applyBuildCaptureFrame(frame, options.document, neutral, textured);
     encodeGifSurfaceFrame(surface, (context) =>
-      drawGifFrameOverlay(context, frame, plan.events.length, options.marketing),
+      drawBuildFrameOverlay(
+        context,
+        frame.event.label,
+        frame.eventIndex,
+        plan.events.length,
+        frame.progress,
+      ),
     );
     const byteLength = gifCaptureByteLength(surface);
     if (byteLength > MAX_BUILD_CAPTURE_BYTES) {
@@ -142,10 +121,8 @@ const recordBuildGifFrames = async (
           'Reduce visible model detail.',
       );
     }
-    options.onProgress?.(frame.index + 1, plan.frames.length);
-    await yieldCaptureFrame(options.signal);
+    await yieldCaptureFrame();
   }
-  throwIfCaptureAborted(options.signal);
   const bytes = finishGifCaptureSurface(surface);
   if (bytes.byteLength > MAX_BUILD_CAPTURE_BYTES) {
     throw new Error(
@@ -171,8 +148,8 @@ export const renderBuildGif = async (
       options.cameraMode,
       requiredCaptureForward(options.document),
     );
-    neutral = createCaptureProjection(options.document, options.assets, { showTextures: false });
-    textured = createCaptureProjection(options.document, options.assets);
+    neutral = createCaptureProjection(options.document, { showTextures: false });
+    textured = createCaptureProjection(options.document);
     frameCaptureObject(surface, options.cameraMode, textured.root);
     textured.root.updateMatrixWorld(true);
     const bounds = new THREE.Box3().setFromObject(textured.root);
@@ -183,10 +160,7 @@ export const renderBuildGif = async (
     setRenderableVisibility(neutral, options.document, false);
     setRenderableVisibility(textured, options.document, false);
     surface.scene.add(groundShadow.object, neutral.root, textured.root);
-    await Promise.all([
-      waitForProjectionTextures(neutral, options.signal),
-      waitForProjectionTextures(textured, options.signal),
-    ]);
+    await Promise.all([waitForProjectionTextures(neutral), waitForProjectionTextures(textured)]);
     const bytes = await recordBuildGifFrames(plan, options, surface, neutral, textured);
     return {
       bytes,

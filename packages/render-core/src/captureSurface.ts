@@ -1,13 +1,9 @@
 import * as THREE from 'three';
 
-import type {
-  ProjectDocument,
-  ProjectForwardDirection,
-  ProjectSignedView,
-} from '@ashfox/engine-core';
+import type { ProjectDocument, ProjectForwardDirection } from '@ashfox/engine-core';
 
 import type { CameraMode } from './cameraPresets';
-import { applyCameraPreset, applySignedProjectViewPreset } from './cameraPresets';
+import { applyCameraPreset } from './cameraPresets';
 import type { ProjectSceneProjection } from './sceneTypes';
 import {
   STUDIO_ENVIRONMENT_INTENSITY,
@@ -18,7 +14,6 @@ import {
   type ViewportEnvironmentId,
 } from './viewportEnvironment';
 import { createStudioEnvironmentMap } from './sceneMaterials';
-import { captureAbortError, throwIfCaptureAborted } from './captureAbort';
 
 export interface CaptureDimensions {
   width: number;
@@ -35,14 +30,9 @@ export const requiredCaptureForward = (document: ProjectDocument): ProjectForwar
   document.settings.forward;
 
 export type CaptureSurfaceOptions = Readonly<
-  | (CaptureSurfaceSharedOptions & {
-      cameraMode: CameraMode;
-      signedView?: never;
-    })
-  | (CaptureSurfaceSharedOptions & {
-      cameraMode?: never;
-      signedView: ProjectSignedView;
-    })
+  CaptureSurfaceSharedOptions & {
+    cameraMode: CameraMode;
+  }
 >;
 
 export interface CaptureSurface extends CaptureDimensions {
@@ -53,8 +43,6 @@ export interface CaptureSurface extends CaptureDimensions {
   environment: ViewportEnvironment;
   environmentTarget: THREE.WebGLRenderTarget;
   forward: ProjectForwardDirection;
-  /** The exact signed proof view, when this surface was created for one. */
-  signedView: ProjectSignedView | null;
 }
 
 const createRenderer = (
@@ -88,12 +76,7 @@ export const createCaptureSurface = (options: CaptureSurfaceOptions): CaptureSur
 
   const camera = new THREE.PerspectiveCamera(42, options.width / options.height, 0.05, 300);
   const forward = options.forward ?? 'north';
-  const signedView = options.signedView ?? null;
-  if (options.signedView === undefined) {
-    applyCameraPreset(camera, options.cameraMode, undefined, forward);
-  } else {
-    applySignedProjectViewPreset(camera, options.signedView, undefined, forward);
-  }
+  applyCameraPreset(camera, options.cameraMode, undefined, forward);
 
   return {
     renderer,
@@ -103,7 +86,6 @@ export const createCaptureSurface = (options: CaptureSurfaceOptions): CaptureSur
     environment,
     environmentTarget,
     forward,
-    signedView,
     width: options.width,
     height: options.height,
   };
@@ -116,10 +98,7 @@ export const frameCaptureObject = (
   cameraMode: CameraMode,
   object: THREE.Object3D,
 ): void => {
-  const target =
-    surface.signedView === null
-      ? applyCameraPreset(surface.camera, cameraMode, object, surface.forward)
-      : applySignedProjectViewPreset(surface.camera, surface.signedView, object, surface.forward);
+  const target = applyCameraPreset(surface.camera, cameraMode, object, surface.forward);
   const offset = surface.camera.position
     .clone()
     .sub(target)
@@ -146,20 +125,8 @@ export const disposeCaptureSurface = (surface: CaptureSurface): void => {
 
 export const waitForProjectionTextures = async (
   projection: ProjectSceneProjection,
-  signal: AbortSignal,
 ): Promise<void> => {
-  throwIfCaptureAborted(signal);
-  let abort: (() => void) | null = null;
-  const aborted = new Promise<never>((_resolve, reject) => {
-    abort = () => reject(captureAbortError());
-    signal.addEventListener('abort', abort, { once: true });
-  });
-  try {
-    await Promise.race([projection.ready, aborted]);
-  } finally {
-    if (abort) signal.removeEventListener('abort', abort);
-  }
-  throwIfCaptureAborted(signal);
+  await projection.ready;
   if (projection.readiness.status === 'failed') {
     throw new Error(projection.readiness.error ?? 'A project texture could not be decoded.');
   }
