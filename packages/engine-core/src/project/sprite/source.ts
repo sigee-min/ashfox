@@ -2,10 +2,9 @@ import { deepFreeze } from '../../immutable';
 import {
   lowerAssignOutputs,
   lowerOutputsFromBlock,
-  lowerPreviewFromBlock,
   type RawDeclaredOutput,
-  type RawDeclaredPreview,
 } from '../directory/declarations';
+import { lowerPreviewFromBlock, type RawDeclaredPreview } from '../directory/previewDecl';
 import type {
   AshfoxAssignStmt,
   AshfoxBlock,
@@ -23,11 +22,8 @@ import {
   isHookPassBare,
   parseAshfoxTop,
 } from '../program/syntax/blockLowering';
-import {
-  extractExportedDesignData,
-  lowerDesignValue,
-  type DesignCheck,
-} from '../program/syntax/designExtract';
+import { extractExportedDesignData, type DesignCheck } from '../program/syntax/designExtract';
+import { lowerDesignValue } from '../program/syntax/designBuiltins';
 import { parseHooksSource } from '../../hooks/parse';
 import { collectUsedHookAliases } from '../../hooks/resolve';
 import { ASHFOX_UNITS } from '../source/suggest';
@@ -39,8 +35,6 @@ import {
   normalizeShapeBlock,
   type SpriteTileDecl,
 } from './sourceTile';
-
-export type { SpriteTileDecl };
 
 export interface SpriteSourceUnit {
   readonly kind: 'sprite' | 'module';

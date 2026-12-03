@@ -1,10 +1,4 @@
-import {
-  damerauLevenshtein,
-  suggestClosest as closestCandidate,
-  toSnakeCaseTrap,
-} from '@ashfox/internal-contracts';
-
-export { damerauLevenshtein, toSnakeCaseTrap };
+import { suggestClosest } from '@ashfox/internal-contracts';
 
 export const ASHFOX_UNITS: readonly string[] = Object.freeze([
   's',
@@ -49,13 +43,6 @@ const UNIT_TRAPS: Readonly<Record<string, string>> = Object.freeze({
   ratio: '%',
 });
 
-/** Deterministic Damerau-Levenshtein + camel/kebab-to-snake_case suggestion. */
-export const suggestClosest = (
-  input: string,
-  candidates: Iterable<string>,
-  maxDistance = 2,
-): string | null => closestCandidate(input, candidates, maxDistance);
-
 /** Suggests a valid ashfox 1 numeric unit for an unrecognized suffix. */
 export const suggestUnit = (
   rawUnit: string,
@@ -64,7 +51,7 @@ export const suggestUnit = (
   const allowedList = [...allowed].filter(Boolean);
   const trap = UNIT_TRAPS[rawUnit.toLowerCase()];
   if (trap && allowedList.includes(trap)) return trap;
-  return closestCandidate(rawUnit, allowedList, 2);
+  return suggestClosest(rawUnit, allowedList, 2);
 };
 
 /** Formats `" Did you mean \"<match>\"?"` when a candidate matches within maxDistance. */

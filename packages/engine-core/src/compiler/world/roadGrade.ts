@@ -1,4 +1,5 @@
-import { clamp01, smoothstep } from '../../math/scalar';
+import { smoothstep } from '../../math/scalar';
+import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldRouteKind } from '../../project/world/contract';
 import { gridWorldCoord } from './noise';
 

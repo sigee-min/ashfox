@@ -1,5 +1,6 @@
 import { WORLD_BIOME_IDS, type WorldBiomeId } from '../../../../compiler/world/contract';
-import { clamp01, smoothstep } from '../../../../math/scalar';
+import { smoothstep } from '../../../../math/scalar';
+import { clamp01 } from '@ashfox/internal-contracts';
 import { atlasTileIndex, type TerrainAtlasTile } from './worldAtlas';
 
 export const BIOME_TILES: Readonly<Record<WorldBiomeId, TerrainAtlasTile>> = {

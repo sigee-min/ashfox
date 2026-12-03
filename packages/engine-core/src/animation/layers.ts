@@ -10,9 +10,9 @@ import type {
   PoseKeyframe,
   Quat,
   RigJoint,
-  Vec3,
   WaveTrackBinding,
 } from './contract';
+import type { Vec3 } from '../model/identity';
 import { evaluateCurve, sampleVec3Keys } from './curves';
 import { compileGait, type FootTargetSample } from './gait';
 import {

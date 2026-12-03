@@ -1,9 +1,8 @@
-import type { DamageStateKind, ModelDamageStateMeta } from '../model/hitzone';
+import type { ModelDamageStateMeta } from '../model/hitzone';
 
 export const SDK_TARGETS = ['three', 'unity', 'godot'] as const;
 
 export type SdkTarget = (typeof SDK_TARGETS)[number];
-export type { DamageStateKind };
 
 export interface GeneratedSdkFile {
   readonly target: SdkTarget;

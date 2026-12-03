@@ -1,12 +1,13 @@
-import { compareText } from '@ashfox/internal-contracts';
+import { compareText, round2 } from '@ashfox/internal-contracts';
 import { dot3 } from '../../math/vec3';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
 import type { BoneNode, SceneNode } from '../../model/scene';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import { boneIsOrDescendsFrom, closestPointOnObb, pointDistanceToObb } from './exprAudit';
-import { round2, type AuditGateResult, type AuditSuggestedFix } from '../contract';
-import type { AuditObb, AuditSceneGeometry } from './geometry';
+import type { AuditGateResult, AuditSuggestedFix } from '../contract';
+import type { AuditSceneGeometry } from './geometry';
+import type { AuditObb } from './primObb';
 import {
   buildChannelLookup,
   collectClipSampleTimes,

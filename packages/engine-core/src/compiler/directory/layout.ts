@@ -1,7 +1,7 @@
 import { parseSoundUnit } from '@ashfox/audio-core';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { type NativeSourceMetadata } from '../../project/directory/source';
-import type { DeclaredAssetKind } from '../../project/directory/declarations';
+import type { DeclaredAssetKind } from '../../project/directory/previewDecl';
 import { parseAssetSource } from '../../project/program/asset/parse';
 import { lexProgramSource } from '../../project/program/syntax/lex';
 import { parseSpriteSource } from '../../project/sprite/source';

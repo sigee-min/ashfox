@@ -6,7 +6,7 @@ import {
 import type { SpritePixelEvidence } from '../../../../compiler/sprite/contract';
 import type { DirectoryFile } from '../../../../project/directory/contract';
 import type { SpriteSourceUnit } from '../../../../project/sprite/source';
-import { clamp01 } from '../../../../math/scalar';
+import { clamp01 } from '@ashfox/internal-contracts';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { WORLD_STD_TILE_SOURCES } from './stdTileSources';

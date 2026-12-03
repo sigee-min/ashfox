@@ -1,5 +1,6 @@
 import { add3, dot3, length3, normalize3, scale3, sub3 } from '../math/vec3';
-import type { ClipSpec, FootLockWindow, IkLimbSpec, Quat, RigJoint, Vec3 } from './contract';
+import type { ClipSpec, FootLockWindow, IkLimbSpec, Quat, RigJoint } from './contract';
+import type { Vec3 } from '../model/identity';
 import {
   IDENTITY_QUAT,
   conjugateQuat,

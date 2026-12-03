@@ -1,7 +1,7 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { ExportAdaptedDocument } from '../../adapter';
 import type { AssetBuildIdentity } from '../../../project/asset';
-import type { MinecraftBedrockExportProfile } from '../../adapter/contract';
+import type { MinecraftBedrockExportProfile } from '../../../model/exportFormat';
 import { createCompactJsonExportFile } from '../../json';
 import { createExportBundle } from '../../pipeline/bundle';
 import { validateExportTarget } from '../../pipeline/validate';

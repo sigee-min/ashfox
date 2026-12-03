@@ -1,6 +1,4 @@
-import { clamp01, nextPow2 } from '@ashfox/internal-contracts';
-
-export { clamp01, nextPow2 };
+import { clamp01 } from '@ashfox/internal-contracts';
 
 /** Round and clamp `value` to an unsigned 8-bit integer in `[0, 255]`. */
 export const clampByte = (value: number): number => Math.max(0, Math.min(255, Math.round(value)));

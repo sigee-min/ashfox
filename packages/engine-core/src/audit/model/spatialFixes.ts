@@ -1,6 +1,8 @@
 import { closestPointOnObb, pointDistanceToObb } from './exprAudit';
-import { round2, type AuditSuggestedFix } from '../contract';
-import type { AuditObb, AuditSceneGeometry } from './geometry';
+import type { AuditSuggestedFix } from '../contract';
+import { round2 } from '@ashfox/internal-contracts';
+import type { AuditSceneGeometry } from './geometry';
+import type { AuditObb } from './primObb';
 import { inverseObbOriginDelta, type PosedTransform } from './poseObb';
 import { findEnclosingOpaqueSolid } from './silhouette';
 

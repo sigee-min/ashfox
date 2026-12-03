@@ -23,11 +23,8 @@ import {
   paintWindowGlow,
   r,
   ramp,
-  type FiveToneRamp,
   type TileRect,
 } from './tilePalette';
-
-export type { FiveToneRamp, TileRect };
 
 type BoxRow = readonly [number, number, number, number, string, (0 | 255)?];
 

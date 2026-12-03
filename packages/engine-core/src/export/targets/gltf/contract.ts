@@ -1,6 +1,6 @@
 import type { HooksDocument } from '../../../hooks/contract';
 import type { BoneNode, MotionCue } from '../../../model';
-import type { Gltf2ExportProfile } from '../../adapter/contract';
+import type { Gltf2ExportProfile } from '../../../model/exportFormat';
 
 export type GltfExtensionName =
   | 'EXT_meshopt_compression'

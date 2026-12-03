@@ -1,21 +1,15 @@
 import { CUBE_FACE_DIRECTIONS, PLANE_FACE_DIRECTIONS, type ProjectDocument } from '../../model';
 import type { ExportAdaptedDocument } from '../adapter';
 import { isSceneNodeEffectivelyVisible } from '../../sceneVisibility';
-import { exportCompatibilityFor } from '../compatibility';
 import {
   RESOURCE_NAMESPACE_PATTERN,
   validateResourceLocation,
 } from '../../validation/shared/location';
 import { isIdentityPosition, isIdentityRotation, isIdentityScale } from '../../math/vec3';
-import { EPSILON } from '../../validation/shared/value';
 import type { FindingSink } from '../../validation/contract';
-
-const javaBlockSupportsMultiAxisRotation =
-  exportCompatibilityFor('java_block')?.supportsJavaBlockMultiAxisRotation ?? false;
 
 const TEXTURE_KEY_PATTERN = /^[a-z0-9_.-]+$/;
 const JAVA_MODEL_PATH_PATTERN = /^[a-z0-9_./-]+$/;
-const JAVA_ROTATION_ANGLES = [-45, -22.5, 0, 22.5, 45] as const;
 
 const validateProfileIdentity = (document: ExportAdaptedDocument, add: FindingSink): void => {
   const profile = document.formatProfile;
@@ -185,31 +179,6 @@ const validateTextureBindings = (document: ExportAdaptedDocument, add: FindingSi
   }
 };
 
-const validateJavaRotation = (
-  rotation: readonly [number, number, number],
-  minecraftVersion: string,
-  axisLabel: string,
-  path: string,
-  nodeId: string,
-  add: FindingSink,
-): void => {
-  if (javaBlockSupportsMultiAxisRotation) return;
-  const activeRotations = rotation.filter((value) => Math.abs(value) > EPSILON);
-  const angle = activeRotations[0] ?? 0;
-  if (
-    activeRotations.length > 1 ||
-    !JAVA_ROTATION_ANGLES.some((allowed) => Math.abs(allowed - angle) <= EPSILON)
-  ) {
-    add({
-      code: 'format.rotation_unsupported',
-      severity: 'error',
-      message: `Java ${minecraftVersion} supports one ${axisLabel} at -45, -22.5, 0, 22.5, or 45 degrees.`,
-      path: `${path}.transform.rotation`,
-      entityIds: [nodeId],
-    });
-  }
-};
-
 const validateJavaFaces = <Direction extends string>(
   faces: Readonly<
     Record<
@@ -311,14 +280,6 @@ const validateJavaCube = (
     });
   }
   validateJavaCubeBounds(node, nodeId, path, add);
-  validateJavaRotation(
-    node.transform.rotation,
-    profile.minecraftVersion,
-    'rotation axis',
-    path,
-    nodeId,
-    add,
-  );
   validateJavaFaces(node.faces, CUBE_FACE_DIRECTIONS, 'Java faces', path, nodeId, add);
 };
 
@@ -352,14 +313,6 @@ const validateJavaPlane = (
       path: `${path}.size`,
       entityIds: [nodeId],
     });
-  validateJavaRotation(
-    node.transform.rotation,
-    profile.minecraftVersion,
-    'plane rotation axis',
-    path,
-    nodeId,
-    add,
-  );
   validateJavaFaces(node.faces, PLANE_FACE_DIRECTIONS, 'Java plane faces', path, nodeId, add);
 };
 

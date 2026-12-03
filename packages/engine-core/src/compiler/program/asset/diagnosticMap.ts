@@ -7,7 +7,7 @@ import {
   type SourceRef,
   type WorkspaceDiagnostic,
 } from '../../../project/workspace/diagnostic';
-import type { WorkspaceEntryCompilation } from '../../../project/workspace/graph';
+import type { WorkspaceEntryCompilation } from '../../../project/workspace/graph/visit';
 
 export type CompileAssetWorkspaceFailure = Readonly<{
   readonly ok: false;

@@ -8,12 +8,12 @@ import {
   bakeChartCurvatureMask,
   type ChartCurvatureMask,
 } from '../../../../textures/curvature';
-import { computeBentAoForChart, type TextureSceneContext } from './ao';
+import { computeBentAoForChart } from './ao';
 import type { PreparedChart } from './chart';
 import { buildGutterAlphaMasks, extrudeOpaqueChartEdgeDetails, isCutoutChart } from './bleed';
 import type { AssetTextureChartPlan } from './contract';
 import { readInteger, type TextureExpressionContext } from './expressions';
-import { applyGrainModes, applyVoxelTone, type GrainMode } from './grain';
+import { applyGrainModes, applyVoxelTone } from './grain';
 import { synthesizeAtlasPbr, type ChartPbrGridEntry } from './pbr';
 import type { PreparedTexture } from './prepare';
 import {
@@ -22,9 +22,11 @@ import {
   gridDetails,
   type PaintGrid,
   type TextureRegion,
+  type TextureSceneContext,
 } from './raster';
 import { propertyIssue, type TextureReporter } from './report';
-import { snapshotChartPreGrain, type ChartAuthoringTelemetry } from './telemetry';
+import { snapshotChartPreGrain } from './telemetry';
+import type { ChartAuthoringTelemetry, GrainMode } from '../../../../model/telemetry';
 import { applyPainterlyTone } from './tone';
 
 export interface ComposeContext {

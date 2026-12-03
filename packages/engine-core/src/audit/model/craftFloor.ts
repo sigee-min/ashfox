@@ -3,7 +3,8 @@ import type { AssetQualityProfile, CompiledModel } from '../../model/compiled';
 import type { BoneNode } from '../../model/scene';
 import type { AuditDeduction } from '../contract';
 import { findBadPbrHeadroomCharts } from './craftPbr';
-import type { AuditObb, AuditSceneGeometry } from './geometry';
+import type { AuditSceneGeometry } from './geometry';
+import type { AuditObb } from './primObb';
 
 export type CraftCheckId =
   | 'craft.primitiveAppropriateness'

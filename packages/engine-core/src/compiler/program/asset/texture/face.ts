@@ -2,7 +2,7 @@ import type {
   ProgramProperty,
   ProgramTextureChart,
 } from '../../../../project/program/syntax/contract';
-import type { GrainMode } from './contract';
+import type { GrainMode } from '../../../../model/telemetry';
 import { readRole } from './palette';
 import type { PreparedTexture } from './prepare';
 import { fill, roleId, type PaintGrid, type TextureRegion } from './raster';

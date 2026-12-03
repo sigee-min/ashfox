@@ -1,4 +1,5 @@
-import type { RawDeclaredOutput, RawDeclaredPreview } from '../directory/declarations';
+import type { RawDeclaredOutput } from '../directory/declarations';
+import type { RawDeclaredPreview } from '../directory/previewDecl';
 
 export const WORLD_LANDFORMS = [
   'continent',

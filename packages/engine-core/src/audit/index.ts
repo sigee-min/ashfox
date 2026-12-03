@@ -1,5 +1,4 @@
 export {
-  DEFAULT_AUDIT_THRESHOLD,
   type AuditDeduction,
   type AuditFinding,
   type AuditGateId,

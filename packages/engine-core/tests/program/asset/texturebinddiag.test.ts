@@ -18,7 +18,6 @@ import {
   type AssetValue,
 } from '../../../src/compiler/program/asset/value/contract';
 import type {
-  AssetExactFrame,
   AssetIntegerValue,
   AssetSymbolId,
   AssetSymbolKind,
@@ -30,6 +29,7 @@ import type {
   TypedSurface,
   TypedSurfaceContract,
 } from '../../../src/compiler/program/asset/contract';
+import type { AssetExactFrame } from '../../../src/compiler/program/asset/frame';
 import type {
   InstantiatedAssetIr,
   InstantiatedComponentInstance,

@@ -2,7 +2,8 @@ import type { ProgramExpr, ProgramTextureDecl } from '../syntax/contract';
 import type { SourceSpan } from '../../source/contract';
 import type { AssetQualityProfile } from '../../../model/compiled';
 import type { DamageStateKind, HitZoneShape } from '../../../model/hitzone';
-import type { RawDeclaredOutput, RawDeclaredPreview } from '../../directory/declarations';
+import type { RawDeclaredOutput } from '../../directory/declarations';
+import type { RawDeclaredPreview } from '../../directory/previewDecl';
 import type {
   ASHFOX_ASSET_GRAMMAR,
   AssetDiagnostic,

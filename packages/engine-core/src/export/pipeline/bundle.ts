@@ -3,7 +3,8 @@ import type { ExportAdaptedDocument } from '../adapter';
 import type { AssetBuildIdentity } from '../../project/asset';
 import type { InvariantFinding } from '../../validation/contract';
 import { createExportAdaptationReceipt } from '../adaptations';
-import { createCompactJsonExportFile, stringifyCompactDeterministicJson } from '../json';
+import { canonicalJsonString } from '../../canonicalJson';
+import { createCompactJsonExportFile } from '../json';
 import type { ExportBundle, ExportFile, ExportTargetId } from '../contract';
 import { EXPORT_BUNDLE_SCHEMA_VERSION } from '../contract';
 import { sha256ByteDigest } from '../../provenance/digest';
@@ -311,7 +312,7 @@ const hasValidLineageManifest = (bundle: ExportBundle): boolean => {
   return (
     manifests.length === 1 &&
     manifests[0]?.kind === 'json' &&
-    manifests[0].text === stringifyCompactDeterministicJson(manifests[0].data) &&
+    manifests[0].text === canonicalJsonString(manifests[0].data) &&
     JSON.stringify(manifests[0].data) === JSON.stringify(bundle.lineage)
   );
 };
@@ -328,7 +329,7 @@ const contentFileMatchesLineage = (
   ) {
     return false;
   }
-  if (file.kind === 'json' && file.text !== stringifyCompactDeterministicJson(file.data)) {
+  if (file.kind === 'json' && file.text !== canonicalJsonString(file.data)) {
     return false;
   }
   if (file.kind === 'blob-copy') {

@@ -9,8 +9,8 @@ import type {
   MotionAuditReport,
   Quat,
   RigJoint,
-  Vec3,
 } from '../../animation/contract';
+import type { Vec3 } from '../../model/identity';
 import {
   IDENTITY_QUAT,
   conjugateQuat,

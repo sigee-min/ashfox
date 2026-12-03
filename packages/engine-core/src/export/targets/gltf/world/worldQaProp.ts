@@ -1,5 +1,5 @@
 import type { WorldProduct, WorldScatterInstance } from '../../../../compiler/world/contract';
-import { clamp01 } from '../../../../math/scalar';
+import { clamp01 } from '@ashfox/internal-contracts';
 import { blendFogRgb, computeSurfaceLightRgb, computeWorldFogMix } from './worldQaLight';
 
 export interface QaPropCam {

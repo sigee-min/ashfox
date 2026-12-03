@@ -14,8 +14,6 @@ import { RISER_DIRS, emitRiserLine } from './worldRisers';
 import { mergeGreedyMeshBuffers, pushQuadFlat, type GreedyMeshBuffers } from './worldBuffer';
 import { emitWaterSurfaceFromArrays } from './worldWater';
 
-export { mergeGreedyMeshBuffers, type GreedyMeshBuffers };
-
 let chunkScratch: ChunkColumnScratch | null = null;
 
 const columnAoAtCorner = (

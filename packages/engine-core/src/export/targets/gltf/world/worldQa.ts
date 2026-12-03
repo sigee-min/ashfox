@@ -3,14 +3,12 @@ import {
   type WorldBiomeId,
   type WorldProduct,
 } from '../../../../compiler/world/contract';
-import { clamp01 } from '../../../../math/scalar';
+import { clamp01 } from '@ashfox/internal-contracts';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { computeSurfaceLightRgb, computeWorldSunDir } from './worldQaLight';
-import { resolveWorldCameraFraming, type WorldCameraFraming } from './worldQaCam';
+import { resolveWorldCameraFraming } from './worldQaCam';
 import { renderWorldCameraPng, type WorldCameraOptions } from './worldQaView';
-
-export { renderWorldCameraPng, type WorldCameraFraming, type WorldCameraOptions };
 
 const MAP_BIOME_RGB: Readonly<Record<WorldBiomeId, readonly [number, number, number]>> = {
   ocean_floor: [32, 74, 118],

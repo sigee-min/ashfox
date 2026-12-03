@@ -1,7 +1,7 @@
 import { align4, encodeUtf8 } from '@ashfox/internal-contracts';
 import { MeshoptEncoder } from 'meshoptimizer';
 
-import { stringifyCompactDeterministicJson } from '../../../json';
+import { canonicalJsonString } from '../../../../canonicalJson';
 import type { CompiledGltf } from '../build';
 import type { GltfAccessor, GltfBufferView, GltfDocument } from '../contract';
 import { poolUncompressedBufferViews } from './primitive';
@@ -180,8 +180,7 @@ const withExtension = (
 ];
 
 const compiledByteLength = (compiled: CompiledGltf): number =>
-  encodeUtf8(stringifyCompactDeterministicJson(compiled.document)).byteLength +
-  compiled.binary.byteLength;
+  encodeUtf8(canonicalJsonString(compiled.document)).byteLength + compiled.binary.byteLength;
 
 const buildCompressedResult = (
   optimized: CompiledGltf,

@@ -1,4 +1,5 @@
-import { clamp01, smoothstep } from '../../math/scalar';
+import { smoothstep } from '../../math/scalar';
+import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldSourceUnit } from '../../project/world/contract';
 import { generatePhysicalFields } from './fields';
 import { fbm2d, gridWorldCoord } from './noise';

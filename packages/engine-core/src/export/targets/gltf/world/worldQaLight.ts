@@ -1,5 +1,5 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { clamp01 } from '../../../../math/scalar';
+import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldAtmospherePreset } from '../../../../project/world/contract';
 
 export interface WorldLightPreset {

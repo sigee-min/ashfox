@@ -1,4 +1,4 @@
-import { clamp01 } from '../../../math/scalar';
+import { clamp01 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
 import type { IntVec3 } from '../../../project/structure/contract';
 import { parseHexRgb } from '../../../textures/color';

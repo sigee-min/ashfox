@@ -1,4 +1,4 @@
-import { clamp01 } from '../math/scalar';
+import { clamp01 } from '@ashfox/internal-contracts';
 import { normalize3, scale3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
 import type {

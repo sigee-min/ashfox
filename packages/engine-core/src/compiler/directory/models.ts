@@ -5,7 +5,7 @@ import {
 } from '../../project/directory/declarations';
 import { buildStdPackageEntry, isStdLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { elaborateModelVariants } from '../../project/program/asset/variants';
-import { collectStructureOnlyCustomPaths } from './structure';
+import { collectStructureOnlyCustomPaths } from './structureCustom';
 import type { DirectoryWorkspaceCache } from './cache';
 import { sealWorkspaceCandidate } from '../../project/workspace/seal';
 import {
@@ -16,7 +16,7 @@ import {
 } from '../../project/workspace';
 import type { HooksDocument } from '../../hooks/contract';
 import type { CompiledModel } from '../../model/compiled';
-import type { AssetAuthoringTelemetry } from '../program/asset/texture/telemetry';
+import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import { compileWorkspaceCandidate } from '../program/asset/workspaceCompile';
 import { computeModelColliders } from '../../model/collider';
 import { buildHooksBoneContext, emptyHooksDocument } from '../../hooks/resolve';

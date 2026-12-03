@@ -1,4 +1,4 @@
-import { clamp01 } from '../../math/scalar';
+import { clamp01 } from '@ashfox/internal-contracts';
 import { WORLD_CLIMATES, type WorldClimate } from '../../project/world/contract';
 import { WORLD_BIOME_IDS } from './contract';
 import { computeSoilDepth } from './soilDepth';

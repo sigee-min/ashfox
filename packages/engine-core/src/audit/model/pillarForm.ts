@@ -1,17 +1,16 @@
-import { auditSubmetric } from '@ashfox/internal-contracts';
+import { auditSubmetric, ramp, round2 } from '@ashfox/internal-contracts';
 import type { AssetQualityProfile } from '../../model/compiled';
 import type { AuditAnatomyReport } from './anatomy';
 import {
   PROFILE_WEIGHTS,
-  ramp,
-  round2,
   type AuditDeduction,
   type AuditPillarReport,
   type AuditSubmetric,
   type AuditSuggestedFix,
 } from '../contract';
 import { isRewardedAngledPart, type CraftFloorReport } from './craftFloor';
-import type { AuditObb, AuditSceneGeometry } from './geometry';
+import type { AuditSceneGeometry } from './geometry';
+import type { AuditObb } from './primObb';
 import { analyzeSilhouettes } from './silhouette';
 
 const partSizeTierEntropy = (obbs: readonly AuditObb[]): number => {

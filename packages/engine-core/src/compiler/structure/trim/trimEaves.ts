@@ -9,8 +9,17 @@ import {
   layerHasMaskMatch,
 } from '../mesh/greedyMask';
 import { computeFaceShade, SHARED_FACE_SHADE } from '../mesh/lighting';
-import { writeSpecBoxUv, type LocalBoxSpec } from '../mesh/shapes';
-import * as sv from '../mesh/subvoxel';
+import { writeSpecBoxUv } from '../mesh/shapes';
+import type { LocalBoxSpec } from '../mesh/subvoxelBox';
+import {
+  OUTWARD,
+  PERP_DIRS,
+  chimneyCapSpecs,
+  isChimneyBrickTile,
+  isSolidOpaqueAt,
+  isTrueAirAt,
+  writeStripSpec,
+} from '../mesh/subvoxelTrim';
 import { resolveTrimProfileAt, type TrimProfile } from './trimProfile';
 
 export const DIR_BIT = {
@@ -48,10 +57,10 @@ export interface TrimCtx {
 }
 
 export const trimSolid = (t: TrimCtx, x: number, y: number, z: number): boolean =>
-  sv.isSolidOpaqueAt(t.ctx.grid, t.ctx.descriptors, x, y, z);
+  isSolidOpaqueAt(t.ctx.grid, t.ctx.descriptors, x, y, z);
 
 export const trimAir = (t: TrimCtx, x: number, y: number, z: number): boolean =>
-  sv.isTrueAirAt(t.ctx.grid, t.ctx.descriptors, x, y, z);
+  isTrueAirAt(t.ctx.grid, t.ctx.descriptors, x, y, z);
 
 export const trimVox = (t: TrimCtx, x: number, y: number, z: number): number =>
   voxelAt(t.ctx.grid, x, y, z);
@@ -113,8 +122,8 @@ export const emitTrimStrip = (
   s: StripSpec,
   smp?: V3,
 ): number => {
-  const [ox, oz] = sv.OUTWARD[dir];
-  sv.writeStripSpec(STRIP_SCRATCH, dir, s[0], s[1], s[2], s[3], s[4], s[5], s[7] ?? 'opaque');
+  const [ox, oz] = OUTWARD[dir];
+  writeStripSpec(STRIP_SCRATCH, dir, s[0], s[1], s[2], s[3], s[4], s[5], s[7] ?? 'opaque');
   const sPos = smp ?? ([pos[0] + ox, pos[1], pos[2] + oz] as const);
   return emitTrimBox(t, pos, sPos, STRIP_SCRATCH, DIR_BIT[OPPOSITE[dir]] | (s[6] ?? 0));
 };
@@ -143,7 +152,7 @@ const isBottomEaveStair = (
   if (v <= 0 || t.ctx.descriptors[v]!.shape !== 'stair') return false;
   const cached = t.ctx.parsedStates[v]!;
   if (cached.parsed.properties.half === 'top' || OPPOSITE[cached.facing] !== eaveDir) return false;
-  const [ox, oz] = sv.OUTWARD[eaveDir];
+  const [ox, oz] = OUTWARD[eaveDir];
   return trimVox(t, x + ox, y, z + oz) <= 0 && trimVox(t, x + ox, y - 1, z + oz) <= 0;
 };
 
@@ -188,8 +197,8 @@ const emitBargeboardCell = (t: TrimCtx, x: number, y: number, z: number): number
     (trimVox(t, x, y + 1, z) > 0 ? DIR_BIT.up : 0);
   const prof = resolveTrimProfileAt(t.ctx.grid, x, y, z, t.profile);
   let count = 0;
-  for (const perp of sv.PERP_DIRS[OPPOSITE[cached.facing]]) {
-    const [px, pz] = sv.OUTWARD[perp];
+  for (const perp of PERP_DIRS[OPPOSITE[cached.facing]]) {
+    const [px, pz] = OUTWARD[perp];
     if (trimVox(t, x + px, y, z + pz) <= 0 && trimVox(t, x - px, y, z - pz) > 0)
       count += emitTrimStrip(t, [x, y, z], perp, [2, 0, 16, 0, 4, prof.eaveTile, occSkip]);
   }
@@ -216,16 +225,16 @@ export const emitRoofEavesAndBargeboards = (t: TrimCtx): number => {
 const emitChimneyCell = (t: TrimCtx, x: number, y: number, z: number): number => {
   const v = trimVox(t, x, y, z);
   const desc = v > 0 ? t.ctx.descriptors[v]! : null;
-  if (!desc || desc.shape !== 'full' || !sv.isChimneyBrickTile(desc.top)) return 0;
+  if (!desc || desc.shape !== 'full' || !isChimneyBrickTile(desc.top)) return 0;
   if (trimVox(t, x, y - 1, z) !== v || trimVox(t, x, y - 2, z) !== v) return 0;
   let openSides = 0;
   for (const c of CARDINALS)
-    if (trimVox(t, x + sv.OUTWARD[c][0], y, z + sv.OUTWARD[c][1]) <= 0) openSides += 1;
+    if (trimVox(t, x + OUTWARD[c][0], y, z + OUTWARD[c][1]) <= 0) openSides += 1;
   if (openSides < 3) return 0;
   const ab = trimVox(t, x, y + 1, z);
   const onSlab = ab > 0 && t.ctx.descriptors[ab]!.shape === 'slab' && trimVox(t, x, y + 2, z) <= 0;
   if (ab > 0 && !onSlab) return 0;
-  const specs = sv.chimneyCapSpecs(desc.top, onSlab);
+  const specs = chimneyCapSpecs(desc.top, onSlab);
   return emitTrimSpecs(t, [x, y + 1, z], specs, DIR_BIT.down, [x, onSlab ? y + 2 : y + 1, z]);
 };
 
@@ -233,7 +242,7 @@ export const emitChimneyCaps = (t: TrimCtx): number => {
   const [w, h, d] = t.ctx.grid.size;
   const chimneyMask = buildMaskByPredicate(
     t.ctx.descriptors,
-    (desc) => desc.shape === 'full' && sv.isChimneyBrickTile(desc.top),
+    (desc) => desc.shape === 'full' && isChimneyBrickTile(desc.top),
   );
   let count = 0;
   for (let y = 3; y < Math.min(t.ctx.maxY - 1, h - 1); y += 1)

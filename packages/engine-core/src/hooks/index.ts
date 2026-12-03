@@ -27,12 +27,12 @@ export {
   transformVolume,
   transformZone,
 } from './transform';
+export { validateHooksUnit } from './validate';
 export {
   isValidAssetReference,
   isValidMcBlockState,
   isValidMcBlockTemplate,
-  validateHooksUnit,
-} from './validate';
+} from './validateChecks';
 export {
   generateAllHookBindings,
   generateBindingsFromDocument,
@@ -43,7 +43,6 @@ export {
 } from './bindings';
 export {
   checkWorkspaceModularity,
-  normalizeWorkspacePath,
   type BoilerplateBlockKind,
   type BoilerplateOccurrence,
   type DuplicateBoilerplateGroup,
@@ -51,6 +50,7 @@ export {
   type ModularityGuardOptions,
   type ModularityGuardResult,
 } from './modularityGuard';
+export { normalizeWorkspacePath } from './modularityScan';
 export {
   buildHooksBoneContext,
   collectUsedHookAliases,

@@ -15,7 +15,8 @@ import {
 } from '../../src/index';
 import { compileShowcaseCached } from '../support/workspacecache';
 import { analyzeAnatomy } from '../../src/audit/model/anatomy';
-import { analyzeSceneGeometry, type AuditObb } from '../../src/audit/model/geometry';
+import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
+import type { AuditObb } from '../../src/audit/model/primObb';
 import { analyzeRasterStats } from '../../src/audit/raster/rasterStats';
 import { analyzeSilhouettes, obbsTouchWithin } from '../../src/audit/model/silhouette';
 import { canonicalJsonString } from '../../src/canonicalJson';

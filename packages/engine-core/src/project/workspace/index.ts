@@ -98,8 +98,10 @@ export {
   resolveWorkspaceEntry,
   validateWorkspaceEntries,
   type ResolveWorkspaceEntryOptions,
-  type WorkspaceEntryBuild,
-  type WorkspaceEntrySelector,
-  type WorkspaceGraphEdge,
-  type WorkspaceGraphNode,
 } from './graph';
+export type {
+  WorkspaceEntryBuild,
+  WorkspaceEntrySelector,
+  WorkspaceGraphEdge,
+  WorkspaceGraphNode,
+} from './graph/contract';

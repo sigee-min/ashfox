@@ -26,8 +26,6 @@ import type { AssemblyContext, AssemblyEntry, AssemblyState } from './assembly';
 import { compileAndEvaluateHirExpression } from './hirValues';
 import { ASSET_BUDGET } from './budgets';
 import {
-  buildCombatOps,
-  buildCues,
   buildLayers,
   buildMotionIks,
   buildPoseKeys,
@@ -37,6 +35,7 @@ import {
   channelValueType,
   lowerCurveSpec,
 } from './motionPass';
+import { buildCombatOps, buildCues } from './motionCombat';
 
 const properties = (
   context: AssemblyContext,

@@ -2,10 +2,9 @@ import { deepFreeze } from '../../immutable';
 import {
   lowerAssignOutputs,
   lowerOutputsFromBlock,
-  lowerPreviewFromBlock,
   type RawDeclaredOutput,
-  type RawDeclaredPreview,
 } from '../directory/declarations';
+import { lowerPreviewFromBlock, type RawDeclaredPreview } from '../directory/previewDecl';
 import type { AshfoxNamedBlock, AshfoxTopDecl } from '../program/syntax/blockAst';
 import { addUniqueImport, assertSimpleAssign } from '../program/syntax/blockLowering';
 import { parseAshfoxTokens } from '../program/syntax/blockParser';

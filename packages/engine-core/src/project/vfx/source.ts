@@ -16,10 +16,9 @@ import {
 import {
   lowerAssignOutputs,
   lowerOutputsFromBlock,
-  lowerPreviewFromBlock,
   type RawDeclaredOutput,
-  type RawDeclaredPreview,
 } from '../directory/declarations';
+import { lowerPreviewFromBlock, type RawDeclaredPreview } from '../directory/previewDecl';
 import type {
   AshfoxAssignStmt,
   AshfoxBareStmt,

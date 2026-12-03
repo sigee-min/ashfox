@@ -5,7 +5,8 @@ import type { Vec3 } from '../../model/identity';
 import type { AnimationClip } from '../../model/motion';
 import { boneIsOrDescendsFrom, pointDistanceToObb } from './exprAudit';
 import type { AuditGateId, AuditGateResult } from '../contract';
-import type { AuditObb, AuditSceneGeometry } from './geometry';
+import type { AuditSceneGeometry } from './geometry';
+import type { AuditObb } from './primObb';
 import {
   buildChannelLookup,
   collectClipSampleTimes,

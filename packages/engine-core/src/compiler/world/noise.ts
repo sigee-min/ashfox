@@ -1,4 +1,4 @@
-import { clamp01 } from '../../math/scalar';
+import { clamp01 } from '@ashfox/internal-contracts';
 
 export const smin = (a: number, b: number, k: number): number => {
   if (k <= 1e-5) return Math.min(a, b);

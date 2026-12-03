@@ -5,8 +5,8 @@ import {
   validateAssetDeclarations,
   type AssetDeclarations,
   type RawDeclaredOutput,
-  type RawDeclaredPreview,
 } from '../../project/directory/declarations';
+import type { RawDeclaredPreview } from '../../project/directory/previewDecl';
 import type { DirectoryFile } from '../../project/directory/contract';
 import { SpriteInputError } from '../../project/sprite/contract';
 import type { SpriteSourceUnit } from '../../project/sprite/source';
@@ -16,7 +16,7 @@ import { parseVfxSource } from '../../project/vfx/source';
 import type { AuthoredAssetWorkspace, WorkspaceEntrySelector } from '../../project/workspace';
 import type { CompiledVfx, VfxRecipe } from '../../vfx/contract';
 import type { BedrockParticleSpec, VfxRuntimeSpec } from '../../vfx/specEmit';
-import type { AssetAuthoringTelemetry } from '../program/asset/texture/telemetry';
+import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import type { SpriteProduct } from '../sprite/contract';
 import type { StructureAuditEvaluator, StructureProduct } from '../structure/contract';
 import { WorldInputError } from '../../project/world';

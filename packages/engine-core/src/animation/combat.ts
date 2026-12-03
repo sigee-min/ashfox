@@ -1,4 +1,5 @@
-import type { CombatOps, HitstopOp, Quat, RecoilOp, SmearOp, SquashOp, Vec3 } from './contract';
+import type { CombatOps, HitstopOp, Quat, RecoilOp, SmearOp, SquashOp } from './contract';
+import type { Vec3 } from '../model/identity';
 import { IDENTITY_QUAT, mulQuat, quatFromEulerXyzDeg } from './quat';
 
 const EPS = 1e-6;
