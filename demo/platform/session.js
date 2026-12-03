@@ -436,7 +436,7 @@ export const createGameSession = async (opts) => {
   shell.modal = () => widgets.top() !== null;
   const unbind = bindPlayerShell(shell, { host, input });
 
-  /** Gamepad on menus: Start/B resume a pause, A (or Start elsewhere) clicks the focused button. */
+  /** Gamepad on menus: Start/B resume a pause, the d-pad moves focus, A (or Start) clicks it. */
   const menuPad = () => {
     const pad = input.pollMenu?.();
     if (!pad) return;
@@ -444,6 +444,8 @@ export const createGameSession = async (opts) => {
       if (shell.canResumeKey()) resume();
       return;
     }
+    const step = (pad.down || pad.right ? 1 : 0) - (pad.up || pad.left ? 1 : 0);
+    if (step) hud.focusMenu?.(step);
     if (!pad.confirm && !pad.start) return;
     const focused = hasDom() ? document.activeElement : null;
     if (focused?.tagName === 'BUTTON' && host?.contains?.(focused)) focused.click();

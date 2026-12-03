@@ -130,6 +130,13 @@ test('hud: real HUD API parity, slots, CSS, menus and disposal', () => {
     hud.root.querySelectorAll('.afx-btn').map((b) => b.dataset.action),
     ['resume', 'restart', 'quit'],
   );
+  const pauseBtn = (a) => hud.root.querySelectorAll('.afx-btn').find((b) => b.dataset.action === a);
+  assert.equal(hud.focusMenu(1), true, 'the d-pad moves menu focus');
+  assert.equal(doc.activeElement, pauseBtn('restart'));
+  hud.focusMenu(1);
+  assert.equal(doc.activeElement, pauseBtn('quit'), 'Quit is reachable without a mouse');
+  hud.focusMenu(1);
+  assert.equal(doc.activeElement, pauseBtn('resume'), 'focus wraps');
   hud.showMenu('victory', { stats: { kills: 3, time: 61 } });
   const stats = hud.root.querySelectorAll('.afx-stat');
   assert.equal(stats.length, 2);

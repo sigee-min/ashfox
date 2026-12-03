@@ -93,6 +93,7 @@ const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Da
 const noop = () => {};
 const NULL_KEYS = [
   'update',
+  'focusMenu',
   'toast',
   'hitMarker',
   'damageFlash',
@@ -374,10 +375,18 @@ export const createHud = ({ host, strings, lang = 'en', reducedMotion } = {}) =>
 
   const focusables = () => [...layer.querySelectorAll('button:not([disabled])')];
 
+  /** Moves menu focus `step` buttons forward (wraps); keyboard arrows and the gamepad d-pad. */
+  const focusMenu = (step) => {
+    const items = focusables();
+    if (!menuKind || !step || !items.length) return false;
+    const i = items.indexOf(doc.activeElement);
+    const from = i < 0 ? (step > 0 ? -1 : 0) : i;
+    items[(from + step + items.length) % items.length].focus({ preventScroll: true });
+    return true;
+  };
+
   const onMenuKey = (e) => {
     if (!menuKind) return;
-    const items = focusables();
-    const i = items.indexOf(doc.activeElement);
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
@@ -386,10 +395,9 @@ export const createHud = ({ host, strings, lang = 'en', reducedMotion } = {}) =>
     }
     const down = e.key === 'ArrowDown' || (e.key === 'Tab' && !e.shiftKey);
     const step = down ? 1 : e.key === 'ArrowUp' || e.key === 'Tab' ? -1 : 0;
-    if (!step || !items.length) return;
+    if (!focusMenu(step)) return;
     e.preventDefault();
     e.stopPropagation();
-    items[(i + step + items.length) % items.length].focus();
   };
   layer.addEventListener('keydown', onMenuKey);
 
@@ -427,6 +435,7 @@ export const createHud = ({ host, strings, lang = 'en', reducedMotion } = {}) =>
     damageFlash,
     kill,
     showMenu,
+    focusMenu,
     get menu() {
       return menuKind;
     },
