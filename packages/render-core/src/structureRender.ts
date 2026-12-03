@@ -7,8 +7,6 @@ import { appendBakedBatches } from './structureMaterials';
 import { appendCustomInstances, appendWarmPointLights } from './structureProps';
 
 export type BakedMesh = StructureProduct['bakedMesh'];
-export type BakedBatch = BakedMesh['batches'][number];
-export type PropInstance = BakedMesh['instances'][number];
 export type PlayableMeta = StructureProduct['playableMeta'];
 export type FloorMeta = StructureProduct['grid']['floors'][number];
 export type RoomMeta = StructureProduct['grid']['rooms'][number];
