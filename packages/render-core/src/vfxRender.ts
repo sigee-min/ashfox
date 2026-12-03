@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import {
   evalScalarLifeCurve,
+  VFX_UNIT_SCALE,
   type CompiledVfx,
   type CompiledVfxElement,
   type VfxBakedBurst,
   type VfxBlendMode,
 } from '@ashfox/engine-core';
 
-const UNIT_SCALE = 1 / 16;
+const UNIT_SCALE = VFX_UNIT_SCALE;
 
 interface VfxElementNode {
   readonly spec: CompiledVfxElement;

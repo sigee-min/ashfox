@@ -44,6 +44,7 @@ import {
   type DirectoryProduct,
   type EntryOutput,
 } from './registry';
+import { vfxExportWarnings } from './vfx';
 import { prepareDirectoryWorld } from './world';
 
 export type { DirectoryProduct };
@@ -248,13 +249,17 @@ const compileDirectory = (
   const cueCheck = evaluateCueLinks(config, entries.length, products);
   if (!cueCheck.ok) return cueCheck;
   const { sourceHash, buildKey } = computeDirectoryHashes(config, effectiveFiles);
+  const warnings = [
+    ...cueCheck.warnings,
+    ...products.flatMap((p) => (p.kind === 'vfx' ? vfxExportWarnings(p) : [])),
+  ];
   return {
     ok: true,
     config,
     sourceHash,
     buildKey,
     products: Object.freeze(products),
-    ...(cueCheck.warnings.length > 0 ? { warnings: Object.freeze(cueCheck.warnings) } : {}),
+    ...(warnings.length > 0 ? { warnings: Object.freeze(warnings) } : {}),
   };
 };
 

@@ -2,6 +2,8 @@ import type { Vec3 } from '../model/identity';
 
 export const VFX_SCHEMA_VERSION = 'ashfox 1' as const;
 export const VFX_KIND = 'vfx' as const;
+/** Authored VFX distances, sizes and speeds are in pixels; 16 px = 1 block / glTF metre. */
+export const VFX_UNIT_SCALE = 1 / 16;
 
 export type VfxBlendMode = 'additive' | 'blend' | 'premul';
 type VfxLoopMode = 'once' | 'loop';

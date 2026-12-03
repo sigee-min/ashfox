@@ -2,7 +2,7 @@ import { clamp01 } from '@ashfox/internal-contracts';
 import { resolveTextureFilter } from '../../../../model/textureFilter';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
-import type { VfxBlendMode } from '../../../../vfx/contract';
+import { VFX_UNIT_SCALE, type VfxBlendMode } from '../../../../vfx/contract';
 import { GltfBinaryWriter } from '../mesh/binary';
 import type {
   GltfAnimation,
@@ -15,7 +15,7 @@ import type {
 } from '../contract';
 import { createUnlitMaterial } from '../material/material';
 
-export const UNIT_SCALE = 1 / 16;
+export const UNIT_SCALE = VFX_UNIT_SCALE;
 
 export interface VfxGlbState {
   readonly writer: GltfBinaryWriter;

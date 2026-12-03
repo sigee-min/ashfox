@@ -45,7 +45,8 @@ export const runCheckCommand = async (
   }
   if (singleAsset || !target) {
     const filtered = args.filter((a) => a !== '--no-cache');
-    writeCliResult('check', true, await runAssetCheck(filtered, executable, signal));
+    const { value, warnings } = await runAssetCheck(filtered, executable, signal);
+    writeCliResult('check', true, value, warnings);
     return;
   }
   if (nonJsonFlags.length > 0) {
@@ -53,7 +54,8 @@ export const runCheckCommand = async (
   }
   if (target.endsWith('.ashfox') && !hasAncestorWorkspace(target)) {
     const filtered = args.filter((a) => a !== '--no-cache');
-    writeCliResult('check', true, await runAssetCheck(filtered, executable, signal));
+    const { value, warnings } = await runAssetCheck(filtered, executable, signal);
+    writeCliResult('check', true, value, warnings);
     return;
   }
   const snapshot = readSnapshot(target);
