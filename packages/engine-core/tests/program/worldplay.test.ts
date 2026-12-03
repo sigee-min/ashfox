@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { parseWorldSource } from '../../src/project/world';
-import { compileWorld, findWorldPath, rollZoneEncounter } from '../../src/compiler/world';
+import { compileWorld } from '../../src/compiler/world';
+import { findWorldPath } from '../support/navpath';
 import { compileNavGraph, encodeChunkNavBin } from '../../src/compiler/world/navGraph';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
@@ -195,11 +196,21 @@ const runTests = (): void => {
       assert.equal(wp[1], colY, 'patrol waypoint Y must match exported voxel column elevation');
     }
   }
-  const nightRoll = rollZoneEncounter(zone, 42, 'night');
-  const dayRoll = rollZoneEncounter(zone, 42, 'day');
-  assert.equal(nightRoll?.model, 'timber_wolf');
-  assert.equal(nightRoll?.count, 3);
-  assert.equal(dayRoll?.model, 'stone_boar');
+  assert.deepEqual(
+    zone.encounter?.entries.map((e) => [
+      e.model,
+      e.time,
+      e.weight,
+      e.countMin,
+      e.countMax,
+      e.crowd,
+    ]),
+    [
+      ['timber_wolf', 'night', 3, 2, 4, 3],
+      ['stone_boar', 'day', 2, 2, 2, undefined],
+    ],
+  );
+  assert.equal(zone.encounter?.maxActive, 4);
 
   const audit = evaluateWorldAudit(prod, bundleA);
   assert.equal(audit.passed, true, JSON.stringify(audit.hardGates));

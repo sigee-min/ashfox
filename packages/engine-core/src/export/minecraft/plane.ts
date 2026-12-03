@@ -2,7 +2,7 @@ import { cross3 } from '../../math/vec3';
 import { canonicalMinecraftRotation } from '../../model';
 import type { CubeFace, PlaneFaceDirection, PlaneNode, Vec2, Vec3 } from '../../model';
 
-export interface MinecraftPlaneLowering {
+interface MinecraftPlaneLowering {
   readonly origin: [number, number, number];
   readonly size: [number, number, number];
   readonly pivot?: [number, number, number];
@@ -27,7 +27,7 @@ const rotateTextureCorners = (
   ];
 };
 
-export interface CanonicalPlaneUvTransform {
+interface CanonicalPlaneUvTransform {
   readonly uv: [number, number];
   readonly uvSize: [number, number];
   readonly rotation: 0 | 90 | 180 | 270;
@@ -97,7 +97,7 @@ export const canonicalPlaneTextureUvCorners = (
 /** Closed Bedrock lowering for every signed right-handed Minecraft plane
  * frame.  The table is deliberately exhaustive: geometry orientation must
  * never be inferred from a UV transform or from the first matching axis. */
-export const canonicalPlaneRotation = (plane: PlaneNode): [number, number, number] => {
+const canonicalPlaneRotation = (plane: PlaneNode): [number, number, number] => {
   if (plane.basis === undefined) return [...plane.transform.rotation];
   const { normal, uAxis, vAxis } = plane.basis;
   const validAxis = (axis: readonly number[]): boolean =>

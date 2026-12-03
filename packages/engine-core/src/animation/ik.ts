@@ -11,7 +11,7 @@ import {
 
 const EPS = 1e-6;
 
-export interface TwoBoneIkInput {
+interface TwoBoneIkInput {
   readonly rootPos: Vec3;
   readonly targetPos: Vec3;
   readonly poleDir: Vec3;
@@ -22,7 +22,7 @@ export interface TwoBoneIkInput {
   readonly softScale?: number;
 }
 
-export interface TwoBoneIkResult {
+interface TwoBoneIkResult {
   readonly midPos: Vec3;
   readonly endPos: Vec3;
   readonly upperDir: Vec3;
@@ -99,14 +99,14 @@ export const solveTwoBoneIk = (input: TwoBoneIkInput): TwoBoneIkResult => {
   };
 };
 
-export interface FootLockSampleInput {
+interface FootLockSampleInput {
   readonly time: number;
   readonly phase: number;
   readonly hipWorldPos: Vec3;
   readonly desiredFootWorldPos: Vec3;
 }
 
-export interface FootLockInput {
+interface FootLockInput {
   readonly samples: readonly FootLockSampleInput[];
   readonly windows: readonly FootLockWindow[];
   readonly groundY: number;
@@ -118,7 +118,7 @@ export interface FootLockInput {
   readonly blendMargin?: number;
 }
 
-export interface FootLockFrameResult {
+interface FootLockFrameResult {
   readonly time: number;
   readonly footWorldPos: Vec3;
   readonly grounded: boolean;
@@ -206,7 +206,7 @@ export const solveFootLock = (input: FootLockInput): readonly FootLockFrameResul
   });
 };
 
-export interface IkSampledFrame {
+interface IkSampledFrame {
   readonly time: number;
   readonly pose: Record<
     string,

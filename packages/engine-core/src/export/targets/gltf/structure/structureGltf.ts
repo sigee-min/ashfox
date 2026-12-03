@@ -72,7 +72,7 @@ const compileBakedVoxelMesh = (
   return { mesh: { name: `${id}_voxels`, primitives }, bounds };
 };
 
-export interface BuiltStructureGltf {
+interface BuiltStructureGltf {
   readonly compiled: CompiledGltf;
   readonly textures: Readonly<Record<string, TextureAsset>>;
 }

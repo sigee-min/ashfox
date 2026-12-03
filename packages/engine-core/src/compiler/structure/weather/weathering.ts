@@ -301,12 +301,7 @@ export const rotatePt = ([x, y, z]: IntVec3, rotate: BlockRotation): IntVec3 =>
 export const applyLinear = ([x, y, z]: IntVec3, frame: FrameTransform): IntVec3 =>
   rotatePt(frame.mirrorX ? [-x, y, z] : [x, y, z], frame.rotate);
 
-export const applyFrameScalars = (
-  x: number,
-  y: number,
-  z: number,
-  frame: FrameTransform,
-): IntVec3 => {
+const applyFrameScalars = (x: number, y: number, z: number, frame: FrameTransform): IntVec3 => {
   const mx = frame.mirrorX ? -x : x;
   const [ox, oy, oz] = frame.offset;
   if (frame.rotate === 90) return [-z + ox, y + oy, mx + oz];

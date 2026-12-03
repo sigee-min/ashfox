@@ -14,7 +14,7 @@ import { rasterizeCanonicalTexture } from '../../textures/textureRecipe/raster';
 const SHEET_SIZE = 512;
 const PANEL_SIZE = 256;
 
-export type SpriteSheetInput = Pick<SpriteProduct, 'profile' | 'raster'>;
+type SpriteSheetInput = Pick<SpriteProduct, 'profile' | 'raster'>;
 
 const drawChecker = (buf: Uint8Array, ox: number, oy: number, w: number, h: number): void => {
   for (let y = 0; y < h; y += 8) {

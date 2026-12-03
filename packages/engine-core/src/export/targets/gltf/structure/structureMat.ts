@@ -15,8 +15,7 @@ export interface MaterialRegistry {
   usesUnlit: boolean;
 }
 
-export type StructureMaterialMode =
-  StructureProduct['bakedMesh']['batches'][number]['layer'] | 'model';
+type StructureMaterialMode = StructureProduct['bakedMesh']['batches'][number]['layer'] | 'model';
 
 const applyModeOverrides = (mat: GltfMaterial, mode: StructureMaterialMode): void => {
   if (mode === 'translucent' || mode === 'sun_shaft') {

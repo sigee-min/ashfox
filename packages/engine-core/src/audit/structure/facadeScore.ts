@@ -2,7 +2,7 @@ import { auditSubmetric, ramp, round4, type AuditSubmetricShape } from '@ashfox/
 import type { StructureAuditDeduction, StructureGrid } from '../../compiler/structure/contract';
 import type { PaletteStateMeta } from './paletteMeta';
 
-export interface FacadeStats {
+interface FacadeStats {
   readonly facadeReliefRatio: number;
   readonly openingRatio: number;
   readonly roofShapeBlocks: number;

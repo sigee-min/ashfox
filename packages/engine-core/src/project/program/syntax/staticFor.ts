@@ -10,7 +10,7 @@ import {
   tryFoldLoopExpression,
 } from './staticForExpr';
 
-export interface StaticForExpandResult {
+interface StaticForExpandResult {
   readonly tokens: readonly ProgramToken[];
   readonly diagnostics: readonly SourceDiagnostic[];
 }

@@ -1,13 +1,13 @@
 import { AUTO_ATLAS_GUTTER_PX } from '../../../../textures/atlas/contract';
 import { packMaxRectsAtlas } from '../../../../textures/atlas/maxRects';
 
-export interface PackRectInput {
+interface PackRectInput {
   readonly id: string;
   readonly width: number;
   readonly height: number;
 }
 
-export interface PackedAtlasResult {
+interface PackedAtlasResult {
   readonly atlas: readonly [number, number];
   readonly origins: ReadonlyMap<string, readonly [number, number]>;
 }

@@ -18,7 +18,7 @@ import {
 } from './texture/usage';
 import { materializeAssetTexturePlan } from './texturePlan';
 
-export type AssetTextureBindingResult =
+type AssetTextureBindingResult =
   | Readonly<{
       readonly ok: true;
       readonly plans: readonly AssetTexturePlan[];

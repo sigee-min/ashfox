@@ -8,7 +8,7 @@ import {
 } from '../../project/world/contract';
 import { createRng, fbm2d, hash2d, smax } from './noise';
 
-export const ARCHIPELAGO_ISLANDS = 7;
+const ARCHIPELAGO_ISLANDS = 7;
 
 const CLIMATE_BASE_TEMP = new Float64Array([0.18, 0.52, 0.85, 0.88, 0.72]);
 const CLIMATE_BASE_MOIST = new Float64Array([0.42, 0.58, 0.16, 0.88, 0.28]);
@@ -35,7 +35,7 @@ export interface CompiledRegionField {
   readonly islands?: Float64Array;
 }
 
-export interface RegionBias {
+interface RegionBias {
   readonly targetC: number;
   readonly targetE: number;
   readonly pvGain: number;
@@ -128,7 +128,7 @@ export const warpedRegionDist = (
   return Math.hypot(dx + warpX, dz + warpZ) / (safeR * radialScale);
 };
 
-export type LandformBiasFn = (
+type LandformBiasFn = (
   r: CompiledRegionField,
   dx: number,
   dz: number,

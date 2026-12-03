@@ -17,14 +17,14 @@ import { effectivelyVisibleSceneNodeIds } from '../../sceneVisibility';
 import { compileOpaqueCubeFaceOcclusion, type CubeFaceOcclusion } from '../occlusion/cube';
 import { canonicalPlaneTextureUvTransform, lowerCanonicalPlane } from './plane';
 
-export interface MinecraftGeometryFaceUv {
+interface MinecraftGeometryFaceUv {
   uv: [number, number];
   uv_size: [number, number];
   uv_rotation?: 90 | 180 | 270;
   material_instance?: string;
 }
 
-export interface MinecraftGeometryCube {
+interface MinecraftGeometryCube {
   origin: [number, number, number];
   size: [number, number, number];
   inflate?: number;
@@ -34,15 +34,15 @@ export interface MinecraftGeometryCube {
   mirror?: boolean;
 }
 
-export interface MinecraftGeometryLocatorTransform {
+interface MinecraftGeometryLocatorTransform {
   offset: [number, number, number];
   rotation: [number, number, number];
   ignore_inherited_scale?: boolean;
 }
 
-export type MinecraftGeometryLocator = [number, number, number] | MinecraftGeometryLocatorTransform;
+type MinecraftGeometryLocator = [number, number, number] | MinecraftGeometryLocatorTransform;
 
-export interface MinecraftGeometryBone {
+interface MinecraftGeometryBone {
   name: string;
   parent?: string;
   pivot?: [number, number, number];
@@ -53,7 +53,7 @@ export interface MinecraftGeometryBone {
   locators?: Record<string, MinecraftGeometryLocator>;
 }
 
-export interface MinecraftGeometryFile {
+interface MinecraftGeometryFile {
   format_version: string;
   'minecraft:geometry': Array<{
     description: {
@@ -68,7 +68,7 @@ export interface MinecraftGeometryFile {
   }>;
 }
 
-export interface MinecraftGeometryCompileOptions {
+interface MinecraftGeometryCompileOptions {
   formatVersion: string;
   identifier: string;
   visibleBounds?: {

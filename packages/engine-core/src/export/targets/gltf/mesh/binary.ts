@@ -11,13 +11,13 @@ import {
   type VertexLayout,
 } from './vertexLayout';
 
-export interface GltfBinaryState {
+interface GltfBinaryState {
   bufferViews: GltfBufferView[];
   accessors: GltfAccessor[];
   usesMeshQuantization: boolean;
 }
 
-export interface GltfVertexAccessors {
+interface GltfVertexAccessors {
   position: number;
   normal: number;
   tangent?: number;

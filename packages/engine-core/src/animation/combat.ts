@@ -4,7 +4,7 @@ import { IDENTITY_QUAT, mulQuat, quatFromEulerXyzDeg } from './quat';
 
 const EPS = 1e-6;
 
-export interface SquashResult {
+interface SquashResult {
   readonly scale: Vec3;
   readonly yCompensation: number;
   readonly volume: number;
@@ -35,7 +35,7 @@ export const computeVolumePreservingSquash = (
   };
 };
 
-export interface HitstopTimeResult {
+interface HitstopTimeResult {
   readonly evalTime: number;
   readonly frozen: boolean;
   readonly shakeOffset: Vec3;
@@ -114,7 +114,7 @@ const evaluateRecoilDelta = (op: RecoilOp, time: number): Quat => {
   ]);
 };
 
-export interface CombatJointModifiers {
+interface CombatJointModifiers {
   readonly positionOffset: Vec3;
   readonly rotationDelta: Quat;
   readonly scaleMultiplier: Vec3;

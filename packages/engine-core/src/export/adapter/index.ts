@@ -14,7 +14,7 @@ import { readExportAdapterInput, type ExportAdapterInput } from '../../project/e
  * persisted project: changing a delivery target cannot alter compiler-owned
  * geometry, texture layout, authoring evidence, or animation state.
  */
-export interface ResolvedExportAdapter {
+interface ResolvedExportAdapter {
   target: ExportPreset;
   profile: ExportFormatProfile;
 }
@@ -192,7 +192,7 @@ const profileKind = (
       ? profile.geometryKind
       : profile.assetKind;
 
-export function resolveExportAdapter(input: ExportAdapterInput): ResolvedExportAdapter {
+function resolveExportAdapter(input: ExportAdapterInput): ResolvedExportAdapter {
   if (arguments.length !== 1)
     throw new TypeError('resolveExportAdapter expects closed adapter input.');
   const snapshot = readExportAdapterInput(input);

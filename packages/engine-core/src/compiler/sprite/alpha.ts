@@ -13,7 +13,7 @@ const toByteHex = (v: number): string => {
   return HEX_DIGITS[clamped >>> 4]! + HEX_DIGITS[clamped & 15]!;
 };
 
-export interface ParsedSpriteHex {
+interface ParsedSpriteHex {
   readonly r: number;
   readonly g: number;
   readonly b: number;
@@ -21,7 +21,7 @@ export interface ParsedSpriteHex {
 }
 
 /** Parse `#rrggbb` (alpha=255) or `#rrggbbaa` into 8-bit RGBA components. */
-export const parseSpriteHex = (hex: string): ParsedSpriteHex => ({
+const parseSpriteHex = (hex: string): ParsedSpriteHex => ({
   r: hexByte(hex, 1),
   g: hexByte(hex, 3),
   b: hexByte(hex, 5),
@@ -29,7 +29,7 @@ export const parseSpriteHex = (hex: string): ParsedSpriteHex => ({
 });
 
 /** Format RGB + 8-bit alpha as `#rrggbb` (when opaque) or `#rrggbbaa`. */
-export const formatSpriteHex = (r: number, g: number, b: number, a: number): string => {
+const formatSpriteHex = (r: number, g: number, b: number, a: number): string => {
   const alphaByte = Math.max(0, Math.min(255, Math.round(a)));
   const rgb = '#' + toByteHex(r) + toByteHex(g) + toByteHex(b);
   return alphaByte >= 255 ? rgb : rgb + toByteHex(alphaByte);

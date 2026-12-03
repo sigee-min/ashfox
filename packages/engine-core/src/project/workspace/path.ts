@@ -4,7 +4,7 @@ import { DEFAULT_WORKSPACE_LIMITS } from './limits';
 
 const FATAL_UTF8_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
-export type WorkspacePathErrorCode =
+type WorkspacePathErrorCode =
   | 'workspace.path.type'
   | 'workspace.path.empty'
   | 'workspace.path.utf16'
@@ -16,7 +16,7 @@ export type WorkspacePathErrorCode =
   | 'workspace.path.control'
   | 'workspace.path.whitespace';
 
-export class WorkspacePathError extends Error {
+class WorkspacePathError extends Error {
   readonly code: WorkspacePathErrorCode;
 
   constructor(code: WorkspacePathErrorCode, message: string) {
@@ -26,7 +26,7 @@ export class WorkspacePathError extends Error {
   }
 }
 
-export class WorkspaceTextError extends Error {
+class WorkspaceTextError extends Error {
   readonly code:
     | 'workspace.source.type'
     | 'workspace.source.utf16'
@@ -47,7 +47,7 @@ export class WorkspaceTextError extends Error {
   }
 }
 
-export const isWellFormedUtf16 = (value: string): boolean => {
+const isWellFormedUtf16 = (value: string): boolean => {
   for (let index = 0; index < value.length; index += 1) {
     const codeUnit = value.charCodeAt(index);
     if (codeUnit >= 0xd800 && codeUnit <= 0xdbff) {
@@ -226,16 +226,6 @@ export const joinLogicalPath = (
   maxCodeUnits = DEFAULT_WORKSPACE_LIMITS.maxPathCodeUnits,
 ): string =>
   normalizeLogicalPath(root.length === 0 ? relative : `${root}/${relative}`, maxCodeUnits);
-
-export const isLogicalPath = (value: unknown): value is string => {
-  try {
-    if (typeof value !== 'string') return false;
-    normalizeLogicalPath(value);
-    return true;
-  } catch (_error) {
-    return false;
-  }
-};
 
 export const assertUniqueLogicalPaths = (paths: readonly string[]): void => {
   const exact = new Set<string>();

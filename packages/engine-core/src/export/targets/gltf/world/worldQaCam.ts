@@ -2,7 +2,7 @@ import type { WorldProduct } from '../../../../compiler/world/contract';
 import type { WorldTerrainEdge } from '../../../../project/world/contract';
 import type { WorldCameraOptions } from './worldQaView';
 
-export interface WorldCameraFraming {
+interface WorldCameraFraming {
   readonly camPos: readonly [number, number, number];
   readonly lookAt: readonly [number, number, number];
 }

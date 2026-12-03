@@ -3,7 +3,7 @@ import { sampleVoxelColumnHeight, type ChunkColumnScratch } from './worldColumns
 import { emitRiserSpanByTile } from './worldRiserSpan';
 import type { GreedyMeshBuffers } from './worldBuffer';
 
-export interface RiserDir {
+interface RiserDir {
   readonly dx: number;
   readonly dz: number;
   readonly axis: 'x' | 'z';

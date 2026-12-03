@@ -4,9 +4,9 @@ import type { ExportAdapterInput } from '../../project/exportInput';
 import { evaluateProductionReadiness, type ProductionReadinessReport } from '../../readiness';
 import type { GltfResolvedExportOptions } from '../targets/gltf/material/textures';
 import type { ExportBundle } from '../contract';
-import { compileProjectBundle, compileProjectBundleResolved } from './compile';
+import { compileProjectBundleResolved } from './compile';
 
-export class ProductionExportError extends Error {
+class ProductionExportError extends Error {
   readonly code = 'export.production_not_ready' as const;
 
   constructor(readonly report: ProductionReadinessReport) {
@@ -27,14 +27,6 @@ const assertProductionReady = (project: AssetProject, adapter: ExportAdapterInpu
   if (!report.mechanicallyReady) {
     throw new ProductionExportError(report);
   }
-};
-
-export const exportProductionProject = (
-  project: AssetProject,
-  adapter: ExportAdapterInput,
-): ExportBundle => {
-  assertProductionReady(project, adapter);
-  return compileProjectBundle(project, adapter);
 };
 
 export const exportProductionProjectResolved = async (

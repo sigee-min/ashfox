@@ -17,7 +17,7 @@ const NON_TRANSFORM_PREVIEW_ISSUES = new Set<AnimationPreviewIssueCode>([
   'timeline_trigger',
 ]);
 
-export const blockingAnimationPreviewIssues = (
+const blockingAnimationPreviewIssues = (
   clip: AnimationClip,
   targetId: AnimationExportTarget,
 ): readonly AnimationPreviewIssue[] => {
@@ -42,7 +42,7 @@ export const blockingCanonicalAnimationPreviewIssues = (
 ): readonly AnimationPreviewIssue[] =>
   analyzeAnimationPreview(clip).filter((item) => !NON_TRANSFORM_PREVIEW_ISSUES.has(item.code));
 
-export const analyzeClipAnimationCapability = (
+const analyzeClipAnimationCapability = (
   clip: AnimationClip,
   targetId: AnimationExportTarget,
 ): ClipAnimationCapability => {
@@ -74,7 +74,7 @@ export const analyzeProjectAnimationCapabilities = (
   };
 };
 
-export class AnimationExportCapabilityError extends Error {
+class AnimationExportCapabilityError extends Error {
   readonly code = 'animation.export_unsupported' as const;
 
   constructor(readonly issues: readonly AnimationExportIssue[]) {

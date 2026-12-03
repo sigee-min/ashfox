@@ -6,11 +6,11 @@ import type { PlaneNode, SceneNode } from './scene';
 
 export type ExpressionPlacement = 'front' | 'lateral_pair' | 'corner_wrap';
 
-export const EXPRESSION_PLANE_OFFSET = 0.02;
-export const EXPRESSION_VARIANT_TAG = 'expression-variant';
-export const EXPRESSION_SLOT_TAG_PREFIX = 'expression-slot:';
-export const EXPRESSION_KEY_TAG_PREFIX = 'expression:';
-export const EXPRESSION_PLACEMENT_TAG_PREFIX = 'expression-placement:';
+const EXPRESSION_PLANE_OFFSET = 0.02;
+const EXPRESSION_VARIANT_TAG = 'expression-variant';
+const EXPRESSION_SLOT_TAG_PREFIX = 'expression-slot:';
+const EXPRESSION_KEY_TAG_PREFIX = 'expression:';
+const EXPRESSION_PLACEMENT_TAG_PREFIX = 'expression-placement:';
 
 export interface ExpressionVariantInput {
   readonly variant: string;
@@ -20,7 +20,7 @@ export interface ExpressionVariantInput {
   readonly coverageId: string;
 }
 
-export interface ExpressionSlotPlaneSpec {
+interface ExpressionSlotPlaneSpec {
   readonly slotId: string;
   readonly parentId: string | null;
   readonly origin: Vec3;

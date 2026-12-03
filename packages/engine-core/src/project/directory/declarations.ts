@@ -16,7 +16,7 @@ import {
   type RawDeclaredPreview,
 } from './previewDecl';
 
-export const DECLARED_OUTPUT_FORMATS = [
+const DECLARED_OUTPUT_FORMATS = [
   'glb',
   'gltf',
   'java_block',
@@ -27,7 +27,7 @@ export const DECLARED_OUTPUT_FORMATS = [
   'wav',
 ] as const;
 
-export type DeclaredOutputFormat = (typeof DECLARED_OUTPUT_FORMATS)[number];
+type DeclaredOutputFormat = (typeof DECLARED_OUTPUT_FORMATS)[number];
 
 export interface DeclaredOutputSpec {
   readonly format: DeclaredOutputFormat;
@@ -165,7 +165,7 @@ const validateSingleOutput = (
   });
 };
 
-export const defaultOutputsForKind = (kind: DeclaredAssetKind): readonly DeclaredOutputSpec[] =>
+const defaultOutputsForKind = (kind: DeclaredAssetKind): readonly DeclaredOutputSpec[] =>
   DEFAULT_OUTPUTS_BY_KIND[kind];
 
 export const validateAssetDeclarations = (

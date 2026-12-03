@@ -12,7 +12,7 @@ import type {
   TypedGeometryStatement,
 } from './contract';
 
-export interface GeomExtraContext {
+interface GeomExtraContext {
   readonly path: string;
   readonly environment: Parameters<typeof compileHirExpression>[2];
   readonly issue: HirIssue;

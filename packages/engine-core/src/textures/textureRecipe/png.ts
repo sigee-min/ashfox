@@ -304,5 +304,3 @@ export const canonicalRgbaDigest = (raster: CanonicalTextureRaster): string => {
   assertCanonicalTextureRaster(raster);
   return sha256ByteDigest(canonicalRgbaBackingBuffer(raster.rgba) ?? raster.rgba.copy());
 };
-
-export const canonicalPngDigest = (png: ArrayLike<number>): string => sha256ByteDigest(png);

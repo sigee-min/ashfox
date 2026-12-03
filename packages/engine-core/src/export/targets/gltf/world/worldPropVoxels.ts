@@ -5,7 +5,7 @@
  * rather than stacked boxes. Only exposed faces are emitted.
  */
 
-export interface PropGeometry {
+interface PropGeometry {
   readonly positions: number[];
   readonly normals: number[];
   readonly colors: number[];

@@ -4,7 +4,7 @@ import type { AshfoxBareStmt, AshfoxExpr, AshfoxNamedBlock } from '../program/sy
 import type { DesignCheck } from '../program/syntax/designExtract';
 import type { VfxPalette, VfxRecipe } from '../../vfx/contract';
 
-export interface VfxInputDiagnostic {
+interface VfxInputDiagnostic {
   readonly code: string;
   readonly file: string;
   readonly pointer: string;

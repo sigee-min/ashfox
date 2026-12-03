@@ -5,7 +5,7 @@ import { buildOceanMask, computeFlowAccum, priorityFloodFill } from './hydroFlow
 import { carveTerminusPond, extractLakes } from './hydroLakes';
 import { gridWorldCoord } from './noise';
 
-export interface HydrologyResult {
+interface HydrologyResult {
   readonly lakes: readonly WorldLake[];
   readonly rivers: readonly WorldRiver[];
   readonly riverMask: Float32Array;

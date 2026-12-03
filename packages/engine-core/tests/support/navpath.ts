@@ -1,7 +1,7 @@
 import { round2 } from '@ashfox/internal-contracts';
-import type { WorldNavGraph, WorldNavNode } from './contract';
+import type { WorldNavGraph, WorldNavNode } from '../../src/compiler/world/contract';
 
-export interface WorldPathResult {
+interface WorldPathResult {
   readonly found: boolean;
   readonly totalCost: number;
   readonly nodeIds: readonly string[];

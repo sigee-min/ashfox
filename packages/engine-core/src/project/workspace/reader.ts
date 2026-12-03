@@ -32,7 +32,7 @@ const failure = <T>(code: string, message: string): WorkspaceReadResult<T> => ({
   diagnostics: [errorDiagnostic(code, message, syntheticSourceRef('ashfox.workspace.json'))],
 });
 
-export interface ReadWorkspaceOptions {
+interface ReadWorkspaceOptions {
   readonly limits?: WorkspaceLimitsOverride;
 }
 

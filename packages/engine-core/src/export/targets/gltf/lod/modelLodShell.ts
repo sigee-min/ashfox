@@ -25,9 +25,10 @@ import {
   subtractVec3,
 } from '../spatial';
 
-export const [SCALE, SMALL_VOL, LOD1_TRIS, LOD2_MAX_TRIS] = [1 / 16, 0.015, 0.55, 60];
+export const [SCALE, LOD1_TRIS, LOD2_MAX_TRIS] = [1 / 16, 0.55, 60];
+const SMALL_VOL = 0.015;
 
-export interface ModelPartSize {
+interface ModelPartSize {
   readonly id: string;
   readonly kind: 'cube' | 'plane' | 'taper' | 'wedge' | 'cylinder';
   readonly volume: number;

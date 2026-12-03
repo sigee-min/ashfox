@@ -6,13 +6,13 @@ export const MAX_STATIC_FOR_ITERS = 128;
 export const MAX_STATIC_FOR_DEPTH = 3;
 export const MAX_STATIC_FOR_TOKENS = 64_000;
 
-export interface StaticScalar {
+interface StaticScalar {
   readonly value: number;
   readonly unit: string;
   readonly isInt: boolean;
 }
 
-export interface EvalOutcome {
+interface EvalOutcome {
   readonly scalar: StaticScalar;
   readonly nextIndex: number;
   readonly touched: boolean;
@@ -37,7 +37,7 @@ export const staticForError = (
 ): SourceDiagnostic =>
   Object.freeze({ severity: 'error', code, message, span, ...(hint ? { hint } : {}) });
 
-export const parseNumericToken = (raw: string): StaticScalar | null => {
+const parseNumericToken = (raw: string): StaticScalar | null => {
   const match = NUMBER_RE.exec(raw);
   if (!match) return null;
   const numStr = match[1]!;
@@ -48,7 +48,7 @@ export const parseNumericToken = (raw: string): StaticScalar | null => {
   return { value, unit, isInt: !numStr.includes('.') && Number.isInteger(value) };
 };
 
-export const formatScalarNumber = (scalar: StaticScalar): string => {
+const formatScalarNumber = (scalar: StaticScalar): string => {
   const clean = Object.is(scalar.value, -0) ? 0 : scalar.value;
   if (scalar.isInt && Number.isInteger(clean)) return String(clean);
   return String(Number(clean.toFixed(9)));
@@ -69,7 +69,7 @@ export const scalarToTokens = (
   return [minusToken, numToken];
 };
 
-export const isAdjacentUnitToken = (
+const isAdjacentUnitToken = (
   closeParen: ProgramToken,
   candidate: ProgramToken | undefined,
 ): string | null => {

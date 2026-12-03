@@ -2,7 +2,7 @@ import type { ExportCompatibilityEntry } from './registry';
 
 export type ExportPreset = ExportCompatibilityEntry['target'];
 
-export type AnimationExportSupport = 'none' | 'actor' | 'scene';
+type AnimationExportSupport = 'none' | 'actor' | 'scene';
 
 export interface ExportCompatibilityOption {
   target: ExportPreset;

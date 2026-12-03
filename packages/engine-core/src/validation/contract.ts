@@ -1,7 +1,7 @@
 import type { EntityId } from '../model';
 
-export const INVARIANT_SEVERITIES = ['error', 'warning', 'info'] as const;
-export type InvariantSeverity = (typeof INVARIANT_SEVERITIES)[number];
+const INVARIANT_SEVERITIES = ['error', 'warning', 'info'] as const;
+type InvariantSeverity = (typeof INVARIANT_SEVERITIES)[number];
 
 export type InvariantCode =
   | 'document.schema_version'
@@ -74,15 +74,3 @@ export interface ValidationReport {
 
 export type FindingSink = (finding: InvariantFinding) => void;
 export type IdRegistrar = (id: string, path: string) => void;
-
-export class ProjectInvariantError extends Error {
-  readonly report: ValidationReport;
-
-  constructor(report: ValidationReport) {
-    super(
-      `Project document violates ${report.findings.filter((finding) => finding.severity === 'error').length} invariant(s).`,
-    );
-    this.name = 'ProjectInvariantError';
-    this.report = report;
-  }
-}

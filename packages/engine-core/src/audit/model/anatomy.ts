@@ -50,7 +50,7 @@ const resolveOverlapPolicy = (
 ): OverlapPolicy =>
   isDirectBoneParentChild(a, b, boneParents) ? DIRECT_JOINT_SOCKET_POLICY : GENERAL_OVERLAP_POLICY;
 
-export const isMicroSpeck = (obb: AuditObb, totalVolume: number): boolean =>
+const isMicroSpeck = (obb: AuditObb, totalVolume: number): boolean =>
   !obb.isPlane && totalVolume > 0 && obb.volume < 0.0018 * totalVolume;
 
 const groupVolumesScore = (group: readonly AuditObb[]): number => {

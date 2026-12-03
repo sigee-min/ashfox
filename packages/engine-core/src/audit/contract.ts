@@ -4,7 +4,7 @@ import type { AssetAuthoringTelemetry } from '../model/telemetry';
 
 export type QualityGrade = AuditQualityGrade;
 export type AuditProfileSource = 'authored' | 'override' | 'inferred';
-export type AuditPillarId = 'form' | 'texture' | 'rig';
+type AuditPillarId = 'form' | 'texture' | 'rig';
 
 export type AuditGateId =
   | 'visible_geometry'
@@ -100,7 +100,7 @@ export interface AuditReport {
   readonly telemetryAvailable: boolean;
 }
 
-export interface ProfileWeightSpec {
+interface ProfileWeightSpec {
   readonly formMax: number;
   readonly textureMax: number;
   readonly rigMax: number;

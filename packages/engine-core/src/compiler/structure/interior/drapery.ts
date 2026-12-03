@@ -6,7 +6,7 @@ const DRAPERY_STIFFNESS = 1.6;
 const DRAPERY_SAG_DENOM = Math.cosh(DRAPERY_STIFFNESS) - 1;
 
 /** Computes a true hyperbolic catenary sag displacement at t in [0, 1]. */
-export const catenarySagFactor = (t: number): number => {
+const catenarySagFactor = (t: number): number => {
   const u = Math.max(0, Math.min(1, t));
   return (
     (Math.cosh(DRAPERY_STIFFNESS) - Math.cosh(DRAPERY_STIFFNESS * (2 * u - 1))) / DRAPERY_SAG_DENOM

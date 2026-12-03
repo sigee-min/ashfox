@@ -8,7 +8,7 @@ export interface Transform {
   pivot: Vec3;
 }
 
-export interface NodeBase {
+interface NodeBase {
   id: EntityId;
   name: string;
   parentId: EntityId | null;
@@ -104,7 +104,7 @@ export interface LocatorNode extends NodeBase {
 export const CUBE_FACE_DIRECTIONS = ['north', 'south', 'east', 'west', 'up', 'down'] as const;
 
 export type CubeFaceDirection = (typeof CUBE_FACE_DIRECTIONS)[number];
-export type CubeFaceRotation = 0 | 90 | 180 | 270;
+type CubeFaceRotation = 0 | 90 | 180 | 270;
 
 export interface CubeFace {
   enabled: boolean;
@@ -150,7 +150,7 @@ export interface AxisCubeNode extends CubeNodeBase {
   orientedBox?: never;
 }
 
-export interface OrientedCubeNode extends CubeNodeBase {
+interface OrientedCubeNode extends CubeNodeBase {
   geometryMode: 'oriented-box';
   bounds?: never;
   orientedBox: Readonly<{

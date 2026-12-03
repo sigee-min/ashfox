@@ -124,7 +124,7 @@ export interface FootTargetSample {
   readonly grounded: boolean;
 }
 
-export interface GaitSynthesis {
+interface GaitSynthesis {
   readonly tracks: readonly JointTrack[];
   readonly footContacts: Readonly<Record<string, readonly FootLockWindow[]>>;
   readonly footTargets: Readonly<Record<string, readonly FootTargetSample[]>>;

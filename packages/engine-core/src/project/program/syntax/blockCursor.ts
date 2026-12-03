@@ -8,7 +8,7 @@ import { PROGRAM_PARSE_NESTING_LIMIT } from './limits';
 
 export class BlockAbort extends Error {}
 
-export const SNAKE_CASE_RE = /^[a-z][a-z0-9_]*$/;
+const SNAKE_CASE_RE = /^[a-z][a-z0-9_]*$/;
 
 export interface BlockParserState {
   readonly tokens: readonly ProgramToken[];

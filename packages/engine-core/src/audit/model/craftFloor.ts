@@ -6,7 +6,7 @@ import { findBadPbrHeadroomCharts } from './craftPbr';
 import type { AuditSceneGeometry } from './geometry';
 import type { AuditObb } from './primObb';
 
-export type CraftCheckId =
+type CraftCheckId =
   | 'craft.primitiveAppropriateness'
   | 'craft.eyePlacement'
   | 'craft.wingedProportions'
@@ -14,7 +14,7 @@ export type CraftCheckId =
   | 'craft.pbrHeadroom'
   | 'craft.silhouetteLayers';
 
-export interface CraftFloorCheck {
+interface CraftFloorCheck {
   readonly id: CraftCheckId;
   readonly passed: boolean;
   readonly blocking: boolean;
@@ -46,7 +46,7 @@ const leafName = (id: string): string => {
 };
 
 /** True when a wedge belongs on an edged/armored silhouette part rather than soft anatomy. */
-export const isAppropriateWedge = (obb: AuditObb): boolean => {
+const isAppropriateWedge = (obb: AuditObb): boolean => {
   const leaf = leafName(obb.nodeId);
   return APPROPRIATE_WEDGE_RE.test(leaf) && !FORBIDDEN_WEDGE_RE.test(leaf);
 };

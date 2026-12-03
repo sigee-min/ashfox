@@ -15,7 +15,7 @@ import {
 } from './massing';
 import { isOctagonCorner, isOctagonOutside, isOctagonPerimeter, octagonWallRange } from './octagon';
 
-export interface FacadeEvalContext {
+interface FacadeEvalContext {
   readonly ownerPath: string;
   readonly room: StructureRoomMeta;
   readonly wall: CardinalFacing;
@@ -321,7 +321,7 @@ export const applyFacadeTarget = (
   return created;
 };
 
-export interface RoomShellSpec {
+interface RoomShellSpec {
   readonly name: string;
   readonly kind: string;
   readonly shape?: 'rect' | 'octagon';
@@ -334,7 +334,7 @@ export interface RoomShellSpec {
   readonly ceiling?: string;
 }
 
-export const inferRoomAcousticSpace = (
+const inferRoomAcousticSpace = (
   kind: string,
   w: number,
   d: number,

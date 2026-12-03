@@ -34,7 +34,7 @@ const simplexContrib = (ix: number, iy: number, dx: number, dy: number, seed: nu
 };
 
 /** Deterministic 2D simplex noise in roughly [-1, 1]. */
-export const simplexNoise2D = (x: number, y: number, seed = 0): number => {
+const simplexNoise2D = (x: number, y: number, seed = 0): number => {
   const s = (x + y) * F2;
   const i = Math.floor(x + s);
   const j = Math.floor(y + s);
@@ -71,7 +71,7 @@ export const evaluateBreath = (time: number, period: number, inhale = 0.42): num
   return 0.5 + 0.5 * Math.cos(Math.PI * u);
 };
 
-export interface FlapSample {
+interface FlapSample {
   readonly wing: number;
   readonly comLift: number;
 }
@@ -117,7 +117,7 @@ export const evaluatePeriodicSimplex = (
   return simplexNoise2D(sx, sy, seed | 0) * amp;
 };
 
-export interface WaveSample {
+interface WaveSample {
   readonly value: number;
   readonly comLift: number;
 }

@@ -26,8 +26,8 @@ import { synthesizeStructureAtlasPbr, type PackedTilePbrRegion } from '../tiles/
 import { isSeedInvariantTile, paintTileRects } from '../tiles/tiles';
 import type { TileRect } from '../tiles/tilePalette';
 
-export type AtlasBatchLayer = StructureBakedBatch['layer'];
-export interface AtlasBatchDraft {
+type AtlasBatchLayer = StructureBakedBatch['layer'];
+interface AtlasBatchDraft {
   readonly layer: AtlasBatchLayer;
   readonly tileId: string;
   readonly textureId: string;
@@ -38,7 +38,7 @@ export interface AtlasBatchDraft {
   readonly indices: GrowableUint32;
 }
 
-export interface AtlasSubRect {
+interface AtlasSubRect {
   readonly textureId: string;
   readonly u0: number;
   readonly v0: number;
@@ -46,18 +46,17 @@ export interface AtlasSubRect {
   readonly vSpan: number;
 }
 
-export interface PackedStructureAtlasBundle {
+interface PackedStructureAtlasBundle {
   readonly textures: Readonly<Record<string, TextureAsset>>;
   readonly rects: ReadonlyMap<string, AtlasSubRect>;
 }
 
-export const tileLayerKey = (layer: AtlasBatchLayer, tileId: string): string =>
-  `${layer}:${tileId}`;
+const tileLayerKey = (layer: AtlasBatchLayer, tileId: string): string => `${layer}:${tileId}`;
 
 export const structureTileTextureId = (layer: AtlasBatchLayer, tileId: string): string =>
   layer === 'sun_shaft' ? `struct_${tileId}` : `struct_${layer}_${tileId}`;
 
-export const structureAtlasTextureId = (layer: BlockRenderLayer): string => `struct_atlas_${layer}`;
+const structureAtlasTextureId = (layer: BlockRenderLayer): string => `struct_atlas_${layer}`;
 
 const renderModeForLayer = (layer: AtlasBatchLayer): TextureAsset['renderMode'] => {
   if (layer === 'emissive') return 'emissive';
@@ -191,7 +190,7 @@ const buildPackedLayerAtlas = (
 };
 
 /** Packs non-repeating 0..1 structure tiles into up to 3 padded layer atlases. */
-export const buildPackedStructureAtlases = (
+const buildPackedStructureAtlases = (
   requests: readonly { readonly layer: BlockRenderLayer; readonly tileId: string }[],
   density: StructureDensity = 1,
   seed = 1,

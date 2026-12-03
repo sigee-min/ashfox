@@ -9,7 +9,7 @@ import {
   type EvalValue,
 } from './designExtract';
 
-export interface CrossDesignUnitInput {
+interface CrossDesignUnitInput {
   readonly imports: readonly { readonly path: string; readonly alias: string }[];
   readonly rawDesigns?: Readonly<Record<string, Readonly<Record<string, AshfoxExpr>>>>;
   readonly designChecks?: Readonly<Record<string, readonly DesignCheck[]>>;

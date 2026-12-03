@@ -11,7 +11,7 @@ import type { WorkspaceCompilationFile } from '../../../project/workspace/closur
 import { parseHooksSource } from '../../../hooks/parse';
 import { collectUsedHookAliases } from '../../../hooks/resolve';
 
-export interface FileRefSet {
+interface FileRefSet {
   readonly aliases: Set<string>;
   readonly decls: Set<string>;
   readonly remoteDecls: Set<string>;
@@ -80,7 +80,7 @@ const EXPR_WALKERS: Readonly<Record<ProgramExpr['kind'], ExprWalker>> = {
   }),
 };
 
-export const walkExpr = (expr: ProgramExpr | null | undefined, refs: FileRefSet): void => {
+const walkExpr = (expr: ProgramExpr | null | undefined, refs: FileRefSet): void => {
   if (!expr) return;
   EXPR_WALKERS[expr.kind](expr, refs);
 };

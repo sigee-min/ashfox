@@ -67,7 +67,7 @@ const ATLAS_W = TILE_SLOT * ATLAS_COLS;
 const ATLAS_H = TILE_SLOT * ATLAS_ROWS;
 const TILE_INDEX = new Map<TerrainAtlasTile, number>(TERRAIN_ATLAS_TILES.map((t, i) => [t, i]));
 
-export interface TerrainPbrAtlas {
+interface TerrainPbrAtlas {
   readonly baseColorPng: Uint8Array;
   readonly metallicRoughnessPng: Uint8Array;
   readonly normalPng: Uint8Array;

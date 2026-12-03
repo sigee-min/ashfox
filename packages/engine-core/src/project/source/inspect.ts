@@ -3,7 +3,7 @@ import { cubeUnrotatedBounds, type SceneNode } from '../../model/scene';
 import type { AshfoxNamedBlock, AshfoxStatement } from '../program/syntax/blockAst';
 import { parseAshfoxProgram } from '../program/syntax/blockParser';
 
-export interface StructureInspectInput {
+interface StructureInspectInput {
   readonly grid: {
     readonly rooms: readonly {
       readonly name: string;
@@ -28,12 +28,12 @@ export interface StructureInspectInput {
   };
 }
 
-export interface SourceFileInput {
+interface SourceFileInput {
   readonly path: string;
   readonly source: string;
 }
 
-export interface SourceInspectRef {
+interface SourceInspectRef {
   readonly id: string;
   readonly symbol: string;
   readonly kind: string;

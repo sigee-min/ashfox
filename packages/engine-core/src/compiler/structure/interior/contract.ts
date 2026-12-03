@@ -271,7 +271,7 @@ export interface VanillaNbtBlockCell {
   readonly state: string;
 }
 
-export interface VanillaNbtClearanceReport {
+interface VanillaNbtClearanceReport {
   readonly min_headroom_b: number;
   readonly floating_block_count: number;
   readonly blocked_opening_count: number;
@@ -425,7 +425,7 @@ export const DEFAULT_ORGANIC_BY_ARCH: Readonly<Record<StyleDnaArch, number>> = {
   nordic: 0.25,
 };
 
-export const DEFAULT_MOOD_BY_ARCH: Readonly<Record<StyleDnaArch, StyleDnaMood>> = {
+const DEFAULT_MOOD_BY_ARCH: Readonly<Record<StyleDnaArch, StyleDnaMood>> = {
   rustic: 'warm_hearth',
   japanese: 'zen_daylight',
   modern: 'minimal_bright',
@@ -440,10 +440,10 @@ const failContract = (pointer: string, expected: string, actual: unknown): never
   throw new InteriorContractError({ pointer, expected, actual: String(actual) });
 };
 
-export const isClosedEnum = <T extends string>(value: unknown, allowed: readonly T[]): value is T =>
+const isClosedEnum = <T extends string>(value: unknown, allowed: readonly T[]): value is T =>
   typeof value === 'string' && (allowed as readonly string[]).includes(value);
 
-export const assertClosedKeys = (
+const assertClosedKeys = (
   record: Readonly<Record<string, unknown>>,
   allowed: readonly string[],
   pointer: string,

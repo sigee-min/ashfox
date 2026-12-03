@@ -1,6 +1,6 @@
 import { parseBlockState } from '../../../project/structure/state';
 
-export type BlockShapeKind =
+type BlockShapeKind =
   | 'full'
   | 'stair'
   | 'slab'
@@ -22,7 +22,7 @@ export type BlockShapeKind =
   | 'table';
 
 export type BlockRenderLayer = 'opaque' | 'cutout' | 'emissive';
-export type BlockZoneKind = 'exterior' | 'interior';
+type BlockZoneKind = 'exterior' | 'interior';
 
 export interface BlockDescriptor {
   readonly shape: BlockShapeKind;

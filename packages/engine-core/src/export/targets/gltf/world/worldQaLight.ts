@@ -2,7 +2,7 @@ import type { WorldProduct } from '../../../../compiler/world/contract';
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldAtmospherePreset } from '../../../../project/world/contract';
 
-export interface WorldLightPreset {
+interface WorldLightPreset {
   readonly zenithRgb: readonly [number, number, number];
   readonly horizonRgb: readonly [number, number, number];
   readonly sunHaloRgb: readonly [number, number, number];
@@ -14,7 +14,7 @@ export interface WorldLightPreset {
 
 const GOLDEN_KEY_RGB: readonly [number, number, number] = [1.0, 184 / 255, 108 / 255];
 
-export const WORLD_LIGHT_PRESETS: Readonly<Record<WorldAtmospherePreset, WorldLightPreset>> = {
+const WORLD_LIGHT_PRESETS: Readonly<Record<WorldAtmospherePreset, WorldLightPreset>> = {
   golden_hour: {
     zenithRgb: [72, 92, 140],
     horizonRgb: [255, 194, 128],

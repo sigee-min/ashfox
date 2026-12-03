@@ -54,7 +54,7 @@ export type WorldLandmarkKind = (typeof WORLD_LANDMARK_KINDS)[number];
 export const WORLD_ENCOUNTER_TIMES = ['day', 'night', 'any'] as const;
 export type WorldEncounterTime = (typeof WORLD_ENCOUNTER_TIMES)[number];
 
-export interface WorldInputDiagnostic {
+interface WorldInputDiagnostic {
   readonly code: string;
   readonly file: string;
   readonly pointer: string;
@@ -141,7 +141,7 @@ export interface WorldPlacementSpec {
   readonly footprint: readonly [number, number];
 }
 
-export interface WorldFlattenSpec {
+interface WorldFlattenSpec {
   readonly blend: number;
   readonly elevation?: number;
 }

@@ -45,9 +45,37 @@ try {
     'fixture/src/used.ts:1 - usedHelper (used in module)',
   ].join('\n');
   assert.deepStrictEqual(
-    inspectUnusedExports({ output, publicExports }).map((entry) => entry.symbol),
-    ['internalDead'],
-    'an unused internal export must fail while public and module-used exports pass',
+    inspectUnusedExports({ output, publicExports }).map((entry) => [entry.symbol, entry.kind]),
+    [
+      ['internalDead', 'unused'],
+      ['usedHelper', 'module-local'],
+    ],
+    'unused and module-local internal exports must fail while public exports pass',
+  );
+  assert.deepStrictEqual(
+    inspectUnusedExports({
+      output: [
+        'fixture/src/types.d.ts:1 - DeclaredShape (used in module)',
+        'fixture/src/env.ts:1 - SCRIPT_TINT (used in module)',
+      ].join('\n'),
+      publicExports,
+      scripts: ["import { SCRIPT_TINT } from '../fixture/src/env.ts';\n"],
+    }),
+    [],
+    'declaration files and exports read by repository scripts are not module-local',
+  );
+  assert.deepStrictEqual(
+    inspectUnusedExports({
+      output: 'fixture/src/index.ts:1 - publicValue',
+      productionOutput: [
+        'fixture/src/index.ts:1 - publicValue',
+        'fixture/src/probe.ts:1 - testProbe',
+        'fixture/src/seam.ts:1 - testedSeam (used in module)',
+      ].join('\n'),
+      publicExports,
+    }).map((entry) => [entry.symbol, entry.kind]),
+    [['testProbe', 'test-only']],
+    'an export only tests read must fail, while a module-used export that tests also read passes',
   );
   assert.deepStrictEqual(
     inspectUnusedExports({
@@ -55,7 +83,7 @@ try {
       publicExports,
       allowances: [{ file: 'fixture/src/internal.ts', symbol: 'internalDead' }],
     }).map((entry) => entry.symbol),
-    ['internalDead'],
+    ['internalDead', 'usedHelper'],
     'the gate must not accept an allowance list that hides unused exports',
   );
   assert.deepStrictEqual(

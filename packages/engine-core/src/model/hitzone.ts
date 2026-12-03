@@ -37,7 +37,7 @@ export interface ModelHitZone {
   readonly height?: number;
 }
 
-export interface HitZoneAabb {
+interface HitZoneAabb {
   readonly min: Vec3;
   readonly max: Vec3;
 }

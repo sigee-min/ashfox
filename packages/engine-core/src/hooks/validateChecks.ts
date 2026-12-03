@@ -184,7 +184,7 @@ const checkUnionValue = (
   return true;
 };
 
-export const validateFieldValue = (
+const validateFieldValue = (
   ctx: ValidationContext,
   field: HookSchemaField,
   val: HookAstValue,

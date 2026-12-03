@@ -25,7 +25,7 @@ export const ARITHMETIC_PRECEDENCE: Readonly<Partial<Record<string, number>>> = 
 });
 
 /** Token-stream adapter for shared unary and precedence-climbing binary expression parsing. */
-export interface PrecedenceExprSpec<T> {
+interface PrecedenceExprSpec<T> {
   readonly current: () => ProgramToken | undefined;
   readonly take: () => ProgramToken;
   readonly primary: (depth: number) => T | null;

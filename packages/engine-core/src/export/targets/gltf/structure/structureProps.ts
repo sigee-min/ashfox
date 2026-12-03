@@ -27,7 +27,7 @@ import { computePositionsBounds, type PositionBounds } from '../mesh/vertexLayou
 
 const GLTF_UNIT_SCALE = 1 / 16;
 
-export interface StructurePropContext {
+interface StructurePropContext {
   readonly textures: Readonly<Record<string, TextureAsset>>;
   readonly matReg: MaterialRegistry;
   readonly writer: GltfBinaryWriter;
@@ -169,7 +169,7 @@ const bakeCustomModelMesh = (
   return { mesh: { name: assetKey, primitives }, bounds };
 };
 
-export interface PropInstanceGroup {
+interface PropInstanceGroup {
   readonly model: CompiledModel;
   readonly assetKey: string;
   readonly aliases: Set<string>;

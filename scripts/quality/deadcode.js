@@ -1,6 +1,6 @@
 /* eslint-disable no-console */
 
-const { spawnSync } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const ts = require('typescript');
@@ -168,28 +168,87 @@ const parseTsPrune = (output) =>
 
 const exportKey = ({ file, symbol }) => `${file}:${symbol}`;
 
-const inspectUnusedExports = ({ output, publicExports, declaredExports }) => {
-  const isDeclared = (entry) =>
-    declaredExports === undefined || declaredExports.get(entry.file)?.has(entry.symbol) === true;
-  return parseTsPrune(output).filter(
-    (entry) => !entry.usedInModule && isDeclared(entry) && !publicExports.has(exportKey(entry)),
-  );
+const isDeclarationFile = (file) => file.endsWith('.d.ts');
+
+const scriptModuleKey = (file) =>
+  file.replace(/^(packages|apps)\//, '').replace(/\.(d\.)?tsx?$/, '');
+
+const scriptConsumes = (scripts, { file, symbol }) => {
+  const key = scriptModuleKey(file);
+  const pattern = new RegExp(`(^|[^A-Za-z0-9_$])${symbol.replace(/\$/g, '\\$')}($|[^A-Za-z0-9_$])`);
+  return scripts.some((text) => text.includes(key) && pattern.test(text));
 };
 
-const runTsPrune = () => {
-  const npmExecPath = process.env.npm_execpath;
-  const cmd = npmExecPath ? process.execPath : process.platform === 'win32' ? 'npm.cmd' : 'npm';
-  const args = npmExecPath
-    ? [npmExecPath, 'exec', '--', 'ts-prune', '-p', 'config/tsconfig.deadcode.json']
-    : ['exec', '--', 'ts-prune', '-p', 'config/tsconfig.deadcode.json'];
-  const run = spawnSync(cmd, args, { encoding: 'utf8' });
-  if (run.status !== 0) {
-    const error = new Error('deadcode gate failed to run ts-prune');
-    error.status = run.status ?? 1;
-    error.stderr = run.stderr;
-    throw error;
-  }
-  return run.stdout || '';
+const inspectUnusedExports = ({
+  output,
+  productionOutput,
+  publicExports,
+  declaredExports,
+  scripts = [],
+}) => {
+  const isDeclared = (entry) =>
+    declaredExports === undefined || declaredExports.get(entry.file)?.has(entry.symbol) === true;
+  const isOwned = (entry) => isDeclared(entry) && !publicExports.has(exportKey(entry));
+  const entries = parseTsPrune(output);
+  const findings = entries
+    .filter((entry) => isOwned(entry))
+    .filter(
+      (entry) =>
+        !entry.usedInModule || (!isDeclarationFile(entry.file) && !scriptConsumes(scripts, entry)),
+    )
+    .map((entry) => ({ ...entry, kind: entry.usedInModule ? 'module-local' : 'unused' }));
+  if (productionOutput === undefined) return findings;
+  // An export production code never reads (not even its own module) but tests do.
+  const reported = new Set(entries.map(exportKey));
+  const testOnly = parseTsPrune(productionOutput)
+    .filter((entry) => !entry.usedInModule && !reported.has(exportKey(entry)) && isOwned(entry))
+    .filter((entry) => !isDeclarationFile(entry.file) && !scriptConsumes(scripts, entry))
+    .map((entry) => ({ ...entry, kind: 'test-only' }));
+  return [...findings, ...testOnly];
+};
+
+const runTsPrune = (extraArgs = []) =>
+  new Promise((resolve, reject) => {
+    const npmExecPath = process.env.npm_execpath;
+    const cmd = npmExecPath ? process.execPath : process.platform === 'win32' ? 'npm.cmd' : 'npm';
+    const pruneArgs = ['ts-prune', '-p', 'config/tsconfig.deadcode.json', ...extraArgs];
+    const args = npmExecPath
+      ? [npmExecPath, 'exec', '--', ...pruneArgs]
+      : ['exec', '--', ...pruneArgs];
+    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8').on('data', (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.setEncoding('utf8').on('data', (chunk) => {
+      stderr += chunk;
+    });
+    const fail = (status) => {
+      const error = new Error('deadcode gate failed to run ts-prune');
+      error.status = status ?? 1;
+      error.stderr = stderr;
+      reject(error);
+    };
+    child.on('error', () => fail(1));
+    child.on('close', (status) => (status === 0 ? resolve(stdout) : fail(status)));
+  });
+
+// Production reachability: test files do not count as consumers.
+const productionSkip = '/tests/';
+
+const repositoryScripts = () => {
+  const run = spawnSync('git', ['ls-files', '-z', '--', '*.js', '*.mjs', '*.cjs'], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+  });
+  if (run.status !== 0) throw new Error('deadcode gate failed to list repository scripts');
+  return run.stdout
+    .split('\0')
+    .filter(Boolean)
+    .map((file) => path.join(repoRoot, file))
+    .filter((file) => fs.existsSync(file))
+    .map((file) => fs.readFileSync(file, 'utf8'));
 };
 
 const reachabilityScopes = (options) => [
@@ -234,10 +293,15 @@ const checkedSourcePrefixes = Object.freeze([
 
 const isCheckedSource = (file) => checkedSourcePrefixes.some((prefix) => file.startsWith(prefix));
 
-const main = () => {
+const main = async () => {
   let output;
+  let productionOutput;
   try {
-    output = runTsPrune();
+    // Both passes type-load the same project; run them concurrently.
+    [output, productionOutput] = await Promise.all([
+      runTsPrune(),
+      runTsPrune(['-s', productionSkip]),
+    ]);
   } catch (error) {
     console.error(error.message);
     if (error.stderr) process.stderr.write(error.stderr);
@@ -248,6 +312,8 @@ const main = () => {
   const publicEntries = publicEntryFiles(repoRoot);
   const findings = inspectUnusedExports({
     output,
+    productionOutput,
+    scripts: repositoryScripts(),
     publicExports: publicExportGraph(deadcodeConfig, publicEntries),
     declaredExports: moduleExportNames(deadcodeConfig),
   }).filter((entry) => isCheckedSource(entry.file));
@@ -260,9 +326,15 @@ const main = () => {
         normalizePath(path.relative(repoRoot, entry.file)),
     );
   }
-  if (findings.length > 0) {
-    console.error('ashfox deadcode gate failed (unused internal exports):');
-    for (const finding of findings) console.error(`- ${finding.source}`);
+  for (const [kind, title] of [
+    ['unused', 'unused internal exports'],
+    ['module-local', 'exports used only in their own module'],
+    ['test-only', 'exports used only by tests'],
+  ]) {
+    const group = findings.filter((finding) => finding.kind === kind);
+    if (group.length === 0) continue;
+    console.error(`ashfox deadcode gate failed (${title}):`);
+    for (const finding of group) console.error(`- ${finding.source}`);
   }
   if (unreachable.length > 0 || findings.length > 0) {
     process.exitCode = 1;
@@ -271,7 +343,12 @@ const main = () => {
   console.log('ashfox deadcode gate ok');
 };
 
-if (require.main === module) main();
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}
 
 module.exports = {
   inspectUnusedExports,

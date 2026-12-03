@@ -43,7 +43,7 @@ const canonicalDependency = (dependency: PackageDependency): PackageDependency =
   name: dependency.name,
 });
 
-export const canonicalPackageManifest = (manifest: PackageManifest): PackageManifest => ({
+const canonicalPackageManifest = (manifest: PackageManifest): PackageManifest => ({
   format: manifest.format,
   version: manifest.version,
   entries: [...manifest.entries]
@@ -112,15 +112,6 @@ export const computeSourceContentHash = (source: string): Sha256Digest => {
 };
 
 export const computePackageManifestHash = (pkg: WorkspacePackage): Sha256Digest =>
-  digest(
-    canonicalJsonString({
-      name: pkg.name,
-      root: pkg.root,
-      manifest: canonicalPackageManifest(pkg.manifest),
-    }),
-  );
-
-export const computeLockedPackageManifestHash = (pkg: LockedPackage): Sha256Digest =>
   digest(
     canonicalJsonString({
       name: pkg.name,

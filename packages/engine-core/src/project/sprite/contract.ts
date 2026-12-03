@@ -78,7 +78,7 @@ export interface SpriteStamp {
   readonly slots: readonly string[];
 }
 
-export type SpriteRamp =
+type SpriteRamp =
   | {
       readonly mode: 'explicit';
       readonly colors:
@@ -253,7 +253,7 @@ export type SpriteLayer =
       readonly alpha?: number;
     };
 
-export interface SpriteItem {
+interface SpriteItem {
   readonly id: string;
   readonly profile: SpriteProfile;
   readonly canvas: Point;

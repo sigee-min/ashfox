@@ -1,13 +1,7 @@
 import { round2 } from '@ashfox/internal-contracts';
 import type { WorldSourceUnit } from '../../project/world/contract';
 import type { WorldCompiledSettlement, WorldCompiledZone } from './contract';
-import { createRng, sampleVoxelColumnElevation } from './noise';
-
-export interface RolledEncounter {
-  readonly model: string;
-  readonly count: number;
-  readonly position: readonly [number, number, number];
-}
+import { sampleVoxelColumnElevation } from './noise';
 
 const isSafeSpawnCoord = (
   wx: number,
@@ -196,31 +190,3 @@ export const compileWorldZones = (
   source.zones.map((z) =>
     compileSingleZone(z, heights, normals, waterLevel, settlements, gridSize, source.terrain),
   );
-
-/** Deterministic weighted encounter roll honoring `day` / `night` filter and grounded spawn points. */
-export const rollZoneEncounter = (
-  zone: WorldCompiledZone,
-  seed: number,
-  timeOfDay: 'day' | 'night',
-): RolledEncounter | null => {
-  if (!zone.encounter || zone.encounter.entries.length === 0 || zone.spawnPoints.length === 0) {
-    return null;
-  }
-  const eligible = zone.encounter.entries.filter((e) => e.time === 'any' || e.time === timeOfDay);
-  if (eligible.length === 0) return null;
-  const rng = createRng(seed + zone.name.length * 131);
-  const totalWeight = eligible.reduce((sum, e) => sum + e.weight, 0);
-  let pick = rng() * totalWeight;
-  let chosen = eligible[eligible.length - 1]!;
-  for (const e of eligible) {
-    pick -= e.weight;
-    if (pick <= 0) {
-      chosen = e;
-      break;
-    }
-  }
-  const rawCount = chosen.countMin + Math.floor(rng() * (chosen.countMax - chosen.countMin + 1));
-  const count = Math.min(zone.encounter.maxActive, chosen.crowd ?? rawCount);
-  const pos = zone.spawnPoints[Math.floor(rng() * zone.spawnPoints.length)]!;
-  return { model: chosen.model, count, position: pos };
-};

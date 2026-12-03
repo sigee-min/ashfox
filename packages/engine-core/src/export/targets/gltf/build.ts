@@ -11,7 +11,7 @@ export interface GltfBuildOptions {
   resolvedTextures?: ReadonlyMap<AssetId, ResolvedBlob>;
 }
 
-export interface GltfAtlasMeta {
+interface GltfAtlasMeta {
   readonly materialByTextureId: ReadonlyMap<string, number>;
   readonly singleSidedMaterialByTextureId: ReadonlyMap<string, number>;
   readonly uvRectByTextureId: ReadonlyMap<string, MegaAtlasRect>;

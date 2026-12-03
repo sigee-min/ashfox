@@ -3,7 +3,7 @@ import { hexToOklch, oklchToHex, relativeLuminance, shiftHueToward } from '../..
 
 type OutlineLayer = Extract<SpriteLayer, { readonly op: 'outline' }>;
 
-export interface OutlineCell {
+interface OutlineCell {
   readonly x: number;
   readonly y: number;
   readonly color: string;

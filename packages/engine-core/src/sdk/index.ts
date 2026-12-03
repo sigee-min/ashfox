@@ -12,12 +12,9 @@ import { UNITY_SDK_STRATEGY } from './unity';
 export {
   SDK_TARGETS,
   type GeneratedSdkFile,
-  type SdkGenerationOptions,
   type SdkManifestAsset,
   type SdkManifestInput,
-  type SdkManifestSoundVariant,
   type SdkTarget,
-  type SdkTargetStrategy,
 } from './contract';
 
 export const SDK_GENERATORS: Readonly<Record<SdkTarget, SdkTargetStrategy>> = Object.freeze({

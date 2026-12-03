@@ -1,7 +1,7 @@
 import { isNonEmptyString } from './shared/value';
 import type { FindingSink, IdRegistrar, InvariantFinding } from './contract';
 
-export interface ValidationContext {
+interface ValidationContext {
   readonly findings: readonly Readonly<InvariantFinding>[];
   readonly add: FindingSink;
   readonly registerId: IdRegistrar;

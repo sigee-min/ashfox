@@ -9,12 +9,12 @@ import {
   computePackageInterfaceHash,
   computePackageManifestHash,
   computeSourceContentHash,
-  readAuthoredAssetWorkspace,
-  validateWorkspaceEntries,
   type AuthoredAssetWorkspace,
   type WorkspaceChangeSet,
   type WorkspaceManifest,
 } from '../../../src/project/workspace';
+import { readAuthoredAssetWorkspace } from '../../../src/project/workspace/reader';
+import { validateWorkspaceEntries } from './fixtures';
 import { stageWorkspaceChangeSet } from '../../../src/project/workspace/change';
 import { VALID_ASSET_SOURCE, validAssetWorkspace } from '../../program/asset/fixture';
 

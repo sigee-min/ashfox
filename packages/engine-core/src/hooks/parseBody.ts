@@ -20,7 +20,7 @@ import {
   type ParseState,
 } from './parseHelpers';
 
-export interface HookBodyData {
+interface HookBodyData {
   parent?: HookParentRef;
   atVec?: Vec3;
   fromVec?: Vec3;

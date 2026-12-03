@@ -329,7 +329,7 @@ const checkSoundHygiene = (state: SoundGraphState): void => {
   }
 };
 
-export interface CompiledDirectorySound {
+interface CompiledDirectorySound {
   readonly unit: SoundSourceUnit;
   readonly budget: SoundBudget;
   readonly sounds: readonly SoundProduct[];

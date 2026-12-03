@@ -14,7 +14,7 @@ import type {
 import { FACE_BASIS, FACE_CORNER_TABLE, samplePropLightRgb } from './lighting';
 import type { CachedBlockState } from './shapes';
 
-export type BakedBatchLayer = StructureBakedBatch['layer'];
+type BakedBatchLayer = StructureBakedBatch['layer'];
 
 export interface BatchDraft {
   readonly layer: BakedBatchLayer;

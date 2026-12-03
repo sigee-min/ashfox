@@ -50,7 +50,7 @@ export const channelValueType = (property: AssetMotionChannel): AssetValueType =
 const toFloat = (number: AssetNumberValue): number =>
   Number(number.value.numerator) / Number(number.value.denominator);
 
-export const evalScalar = (
+const evalScalar = (
   context: AssemblyContext,
   state: AssemblyState,
   expr: ProgramExpr,

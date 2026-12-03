@@ -21,17 +21,17 @@ import type {
 } from '../../project/asset';
 import type { ProjectDocument } from '../../model';
 
-export interface OpenAssetProjectInput {
+interface OpenAssetProjectInput {
   readonly workspace: AuthoredAssetWorkspace;
   readonly entry: WorkspaceEntrySelector;
   readonly identity: AssetProjectIdentitySeed;
 }
 
-export type OpenAssetProjectResult =
+type OpenAssetProjectResult =
   | Readonly<{ readonly ok: true; readonly project: AssetProject }>
   | Readonly<{ readonly ok: false; readonly diagnostics: readonly WorkspaceDiagnostic[] }>;
 
-export interface SealedAssetProjectAuthority {
+interface SealedAssetProjectAuthority {
   readonly project: AssetProject;
   readonly document: ProjectDocument;
   readonly build: AssetBuildIdentity;

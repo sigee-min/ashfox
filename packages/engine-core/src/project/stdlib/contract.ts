@@ -1,5 +1,3 @@
-export type VirtualLibraryDomain = 'core' | 'model' | 'sprite' | 'vfx' | 'sound' | 'structure';
-
 export interface VirtualModuleExport {
   readonly kind: string;
   readonly name: string;

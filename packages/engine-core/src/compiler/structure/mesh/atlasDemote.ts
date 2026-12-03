@@ -1,6 +1,6 @@
 import { GrowableFloat64, GrowableUint32 } from '../../../math/typedBuffer';
 
-export interface DemotableBatch {
+interface DemotableBatch {
   readonly positions: GrowableFloat64;
   readonly normals: GrowableFloat64;
   readonly uvs: GrowableFloat64;

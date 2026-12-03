@@ -28,7 +28,7 @@ export interface SpriteAuthoringTelemetry {
   readonly hasRimHighlight: boolean;
 }
 
-export interface SpriteReceipt {
+interface SpriteReceipt {
   readonly id: string;
   readonly profile: SpriteProfile;
   readonly sourceHash: string;

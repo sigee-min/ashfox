@@ -13,10 +13,10 @@ import { toAssetCanonicalNumber } from './value/evaluate';
 import type { InstantiatedMotionKey } from './ir';
 
 export const MAX_SAFE = Number.MAX_SAFE_INTEGER;
-export const MAX_MOTION_FPS = 240;
+const MAX_MOTION_FPS = 240;
 export const MAX_MOTION_FRAMES = 300;
 
-export type CanonicalBoundary = Readonly<{ minimum: number; maximum: number; integral: boolean }>;
+type CanonicalBoundary = Readonly<{ minimum: number; maximum: number; integral: boolean }>;
 
 export const NUMBER_BOUNDARY: CanonicalBoundary = Object.freeze({
   minimum: -MAX_SAFE,

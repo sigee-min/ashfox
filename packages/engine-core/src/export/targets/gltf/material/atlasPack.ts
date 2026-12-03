@@ -9,7 +9,7 @@ export interface MegaAtlasRect {
 }
 
 export const DEFAULT_UV_INSET_TEXELS = 1 / 16;
-export const LINEAR_UV_INSET_TEXELS = 0.5;
+const LINEAR_UV_INSET_TEXELS = 0.5;
 
 /** Return the sub-texel UV safety inset width for the given texture sampling mode. */
 export const uvInsetTexelsFor = (sampling: 'nearest' | 'linear'): number =>
@@ -120,7 +120,7 @@ export const blitPaddedRgba = (
 };
 
 /** Fill a target atlas rect (plus bleed border) with a constant RGBA value. */
-export const fillPaddedSolidRgba = (
+const fillPaddedSolidRgba = (
   dst: Uint8Array,
   dstW: number,
   w: number,
