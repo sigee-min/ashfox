@@ -10,7 +10,7 @@ Ashfox 에셋은 `model`, `structure`, `sprite`, `sound` 단위 전반에 걸쳐
 
 ## 모듈에서 스키마 선언하기
 
-```text
+```ashfox
 ashfox 1
 module gameplay_rules {
   export schema LootSpawn : anchor {

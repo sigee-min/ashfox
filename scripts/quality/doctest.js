@@ -81,7 +81,17 @@ const BUCKET_BY_KIND = Object.freeze({
   world: 'worlds',
 });
 
-const singleEntryConfig = (entryName, entryPath) =>
+const MODULE_PROBE_PATH = 'assets/module/entry.ashfox';
+// A module block is compiled as a declared workspace module next to a known-good probe entry,
+// so the workspace lexer/parser (not only header inspection) must accept it. The probe never
+// imports it, which makes `workspace.module.orphan` the one expected diagnostic.
+const MODULE_PROBE_ENTRY = Object.freeze({
+  name: 'wall_lantern',
+  path: 'assets/models/probe.ashfox',
+  file: 'showcase/assets/models/wall_lantern.ashfox',
+});
+
+const singleEntryConfig = (entryName, entryPath, modules = []) =>
   JSON.stringify({
     format: 'ashfox-workspace',
     version: 2,
@@ -94,7 +104,7 @@ const singleEntryConfig = (entryName, entryPath) =>
           format: 'ashfox-package',
           version: 1,
           entries: [{ name: entryName, path: entryPath }],
-          modules: [],
+          modules,
           dependencies: [],
         },
       },
@@ -105,12 +115,30 @@ const singleEntryConfig = (entryName, entryPath) =>
     exports: [],
   });
 
+const firstFailure = (diagnostics) => {
+  const first = diagnostics[0];
+  return first ? `[${first.code}] ${first.message}` : 'Compilation failed';
+};
+
+const compileModuleBlock = (block, engine, stdFiles, inspected) => {
+  const probe = fs.readFileSync(path.join(ROOT, MODULE_PROBE_ENTRY.file), 'utf8');
+  const config = singleEntryConfig(MODULE_PROBE_ENTRY.name, MODULE_PROBE_ENTRY.path, [
+    { subpath: './doc_module', path: MODULE_PROBE_PATH },
+  ]);
+  const compiled = engine.compileDirectoryWorkspace(config, [
+    { path: MODULE_PROBE_ENTRY.path, source: probe },
+    { path: MODULE_PROBE_PATH, source: block.source },
+    ...stdFiles,
+  ]);
+  const unexpected = compiled.diagnostics.filter((d) => d.code !== 'workspace.module.orphan');
+  if (unexpected.length > 0) return { ok: false, reason: firstFailure(unexpected) };
+  return { ok: true, kind: inspected.kind, id: inspected.id };
+};
+
 const compileBlock = (block, engine, stdFiles) => {
   try {
     const inspected = engine.inspectNativeSource(block.source, 'entry.ashfox');
-    if (inspected.kind === 'module') {
-      return { ok: true, kind: inspected.kind, id: inspected.id };
-    }
+    if (inspected.kind === 'module') return compileModuleBlock(block, engine, stdFiles, inspected);
     const bucket = BUCKET_BY_KIND[inspected.kind] ?? 'models';
     const entryPath = `assets/${bucket}/entry.ashfox`;
     const config = singleEntryConfig(inspected.id, entryPath);
@@ -118,13 +146,7 @@ const compileBlock = (block, engine, stdFiles) => {
       { path: entryPath, source: block.source },
       ...stdFiles,
     ]);
-    if (!compiled.ok) {
-      const first = compiled.diagnostics[0];
-      return {
-        ok: false,
-        reason: first ? `[${first.code}] ${first.message}` : 'Compilation failed',
-      };
-    }
+    if (!compiled.ok) return { ok: false, reason: firstFailure(compiled.diagnostics) };
     return { ok: true, kind: inspected.kind, id: inspected.id };
   } catch (error) {
     return {
