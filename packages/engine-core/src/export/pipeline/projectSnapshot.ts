@@ -1,9 +1,8 @@
 import { canonicalJsonString } from '../../canonicalJson';
 import { readSealedAssetProjectAuthority } from '../../commands/workspace/open';
 import { sealCanonicalBoneFrame, type ProjectDocument } from '../../model';
-import type { CompiledModel } from '../../model/compiled';
 import { compileAssetWorkspaceEntry } from '../../compiler/program/asset/compile';
-import { createProjectDocument } from '../../project/create';
+import { compiledModelToProjectDocument } from '../../project/create';
 import type { AssetBuildIdentity, AssetProject } from '../../project/asset';
 import { sha256Digest } from '../../provenance/digest';
 import { snapshotExportData } from './dataSnapshot';
@@ -48,26 +47,6 @@ const snapshotDocument = (document: ProjectDocument): ProjectDocument => {
   return snapshot;
 };
 
-const documentForCompiledModel = (project: AssetProject, model: CompiledModel): ProjectDocument => {
-  const document = createProjectDocument({
-    id: project.id,
-    name: model.name,
-    revision: project.revision,
-    createdAt: project.createdAt,
-  });
-  document.updatedAt = project.updatedAt;
-  document.settings.textureResolution = {
-    width: model.textureResolution[0]!,
-    height: model.textureResolution[1]!,
-  };
-  document.settings.forward = model.forward;
-  document.settings.surfacePixelDensity = (model.textureDensity / 16) as 1 | 2 | 4 | 8;
-  document.scene = model.scene;
-  document.textures = model.textures;
-  document.animations = model.animations;
-  return document;
-};
-
 const assertProjectAuthority = (
   project: AssetProject,
   document: ProjectDocument,
@@ -87,7 +66,13 @@ const assertProjectAuthority = (
   if (!compiled.ok || canonicalJsonString(compiled.build) !== canonicalJsonString(build)) {
     throw new TypeError('Asset project workspace, entry, and build identity do not agree.');
   }
-  const expected = documentForCompiledModel(project, compiled.model);
+  const expected = compiledModelToProjectDocument(compiled.model, {
+    id: project.id,
+    revision: project.revision,
+    createdAt: project.createdAt,
+    updatedAt: project.updatedAt,
+    sealBones: false,
+  });
   if (canonicalJsonString(expected) !== canonicalJsonString(document)) {
     throw new TypeError('Asset project workspace, entry, and document do not agree.');
   }
