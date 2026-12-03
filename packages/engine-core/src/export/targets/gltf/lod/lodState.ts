@@ -195,6 +195,8 @@ export const finalizeLodGltf = (
   if (st.writer.state.usesMeshQuantization)
     [used.add('KHR_mesh_quantization'), req.add('KHR_mesh_quantization')];
   if (st.usesTextureTransform) used.add('KHR_texture_transform');
+  if (st.materials.some((m) => m.extensions?.KHR_materials_unlit !== undefined))
+    used.add('KHR_materials_unlit');
   if (st.usesGpuInstancing) used.add('EXT_mesh_gpu_instancing');
   const newBv = st.writer.state.bufferViews.map((v) => ({
     ...v,

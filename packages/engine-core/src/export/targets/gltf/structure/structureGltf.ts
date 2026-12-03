@@ -25,7 +25,7 @@ import { collapseStructureBatches } from './structureAtlas';
 import {
   collectUsedTextures,
   createMaterialRegistry,
-  getMaterialIndex,
+  getLayerMaterialIndex,
   type MaterialRegistry,
 } from './structureMat';
 import { appendCustomInstances, partitionStructureProps } from './structureProps';
@@ -55,16 +55,7 @@ const compileBakedVoxelMesh = (
       batch.uvs,
       batch.indices,
       bounds,
-      (uvTx) =>
-        tex
-          ? getMaterialIndex(
-              ctx.matReg,
-              tex,
-              batch.layer,
-              batch.layer === 'emissive' && tex.renderSides === 'double',
-              uvTx,
-            )
-          : undefined,
+      (uvTx) => (tex ? getLayerMaterialIndex(ctx.matReg, tex, batch.layer, uvTx) : undefined),
       batch.colors.length > 0 ? batch.colors : undefined,
       (matIdx) => matIdx !== undefined && ctx.matReg.materials[matIdx]?.normalTexture !== undefined,
     );

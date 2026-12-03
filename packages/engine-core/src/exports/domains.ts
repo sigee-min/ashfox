@@ -41,6 +41,7 @@ export {
   buildStructureBakedMesh,
   collectStructureCutBands,
   decodeStructureNbt,
+  resolveStructureLayerMaterial,
   type PlayableStructureMeta,
   type StructureBakedMesh,
   type StructureGrid,

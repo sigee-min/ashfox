@@ -1,6 +1,7 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { sampleGridBilinear } from '../../../../compiler/world/noise';
 import { canonicalJsonString } from '../../../../canonicalJson';
+import { resolvePackedAtlasFilter } from '../../../../model/textureFilter';
 import type {
   GltfDocument,
   GltfExtensionName,
@@ -253,7 +254,7 @@ export const buildChunkGltfDoc = (
     accessors: writer.state.accessors,
     meshes,
     images,
-    samplers: [{ magFilter: 9728, minFilter: 9728, wrapS: 10497, wrapT: 10497 }],
+    samplers: [{ ...resolvePackedAtlasFilter('nearest'), wrapS: 10497, wrapT: 10497 }],
     textures,
     materials,
   };

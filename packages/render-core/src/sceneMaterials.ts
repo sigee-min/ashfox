@@ -2,8 +2,12 @@ import * as THREE from 'three';
 
 import {
   rasterizeCanonicalTexture,
+  resolveAssetTextureFilter,
+  resolveMaterialPolicy,
+  type MaterialPolicy,
   type ProjectDocument,
   type TextureAsset,
+  type TextureFilter,
 } from '@ashfox/engine-core';
 
 import { renderTextureRaster } from './renderTextureRaster';
@@ -14,14 +18,38 @@ export interface ProjectMaterialLibrary {
   dispose(): void;
 }
 
-const materialEmissionIntensity = (
-  renderMode: TextureAsset['renderMode'],
-  lightEmission = 0,
-): number =>
+/**
+ * Java block light levels (0..15) map onto emissive intensity in the preview only; glTF targets
+ * reject per-cube light emission, so this never describes a shipped material.
+ */
+const JAVA_LIGHT_LEVELS_PER_INTENSITY = 6;
+
+const materialEmissionIntensity = (policy: MaterialPolicy, lightEmission = 0): number =>
   Math.max(
-    renderMode === 'emissive' || renderMode === 'additive' ? 1.15 : 0,
-    Math.min(15, Math.max(0, lightEmission)) / 6,
+    policy.emissiveFactor ? 1 : 0,
+    Math.min(15, Math.max(0, lightEmission)) / JAVA_LIGHT_LEVELS_PER_INTENSITY,
   );
+
+const THREE_FILTERS = {
+  9728: THREE.NearestFilter,
+  9729: THREE.LinearFilter,
+  9984: THREE.NearestMipmapNearestFilter,
+  9987: THREE.LinearMipmapLinearFilter,
+} as const;
+
+/** Applies the engine's shared texture filter authority (the same pair glTF samplers carry). */
+const applyTextureFilter = (map: THREE.Texture, filter: TextureFilter): void => {
+  map.magFilter = THREE_FILTERS[filter.magFilter];
+  map.minFilter = THREE_FILTERS[filter.minFilter];
+  map.generateMipmaps = filter.minFilter === 9984 || filter.minFilter === 9987;
+};
+
+/** Shared policy for a model texture, matching the exporter's model material defaults. */
+const modelMaterialPolicy = (texture: TextureAsset): MaterialPolicy =>
+  resolveMaterialPolicy(texture, {
+    masked: false,
+    doubleSided: texture.renderSides === 'double',
+  });
 
 const previewColor = (texture: TextureAsset): string => {
   const value = texture.metadata?.previewColor;
@@ -29,14 +57,7 @@ const previewColor = (texture: TextureAsset): string => {
 };
 
 const configureTextureMap = (map: THREE.Texture, texture: TextureAsset): THREE.Texture => {
-  map.magFilter = texture.sampling === 'nearest' ? THREE.NearestFilter : THREE.LinearFilter;
-  map.minFilter =
-    texture.raster?.backgroundAlpha === 0
-      ? THREE.NearestFilter
-      : texture.sampling === 'nearest'
-        ? THREE.NearestMipmapNearestFilter
-        : THREE.LinearMipmapLinearFilter;
-  map.generateMipmaps = texture.raster?.backgroundAlpha !== 0;
+  applyTextureFilter(map, resolveAssetTextureFilter(texture));
   map.colorSpace = texture.colorSpace === 'srgb' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   map.needsUpdate = true;
   return map;
@@ -88,10 +109,7 @@ const loadTextureFromBytes = (
 };
 
 const configurePbrDataMap = (map: THREE.Texture, texture: TextureAsset): THREE.Texture => {
-  const nearest = texture.sampling === 'nearest';
-  map.magFilter = nearest ? THREE.NearestFilter : THREE.LinearFilter;
-  map.minFilter = nearest ? THREE.NearestFilter : THREE.LinearFilter;
-  map.generateMipmaps = false;
+  applyTextureFilter(map, resolveAssetTextureFilter(texture));
   map.colorSpace = THREE.NoColorSpace;
   map.channel = 0;
   map.needsUpdate = true;
@@ -167,10 +185,9 @@ const buildUnlitMaterial = (
     toneMapped: false,
   });
 
-const materialFlags = (texture: TextureAsset) => {
-  const additive =
-    texture.renderMode === 'additive' || texture.metadata?.ashfoxBlendMode === 'additive';
-  const unlit = additive || texture.metadata?.ashfoxUnlit === true;
+const materialFlags = (texture: TextureAsset, policy: MaterialPolicy) => {
+  const additive = policy.blendMode === 'additive';
+  const unlit = policy.unlit;
   const softAlpha = texture.raster?.alphaMode === 'soft';
   const binaryCutout = !additive && !softAlpha && texture.raster?.backgroundAlpha === 0;
   return {
@@ -179,7 +196,7 @@ const materialFlags = (texture: TextureAsset) => {
     transparent: additive || softAlpha,
     depthWrite: !additive && !softAlpha,
     alphaTest: binaryCutout ? 0.5 : 0,
-    side: texture.renderSides === 'double' ? THREE.DoubleSide : THREE.FrontSide,
+    side: policy.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
   };
 };
 
@@ -191,19 +208,19 @@ const normalMapMaterialProps = (
 
 const standardPbrOptions = (
   resource: TextureResource,
+  policy: MaterialPolicy,
   baseColor: string,
   emission: number,
 ): THREE.MeshStandardMaterialParameters => {
-  const pbr = resource.texture.pbr;
   const hasMrMap = resource.mrMap !== null;
   return {
-    roughness: hasMrMap ? 1.0 : (pbr?.roughness ?? 0.88),
-    metalness: hasMrMap ? 1.0 : (pbr?.metallic ?? 0.0),
+    roughness: hasMrMap ? 1.0 : policy.roughness,
+    metalness: hasMrMap ? 1.0 : policy.metallic,
     roughnessMap: resource.mrMap,
     metalnessMap: resource.mrMap,
-    ...normalMapMaterialProps(resource.normalMap, pbr?.normalScale ?? 1),
+    ...normalMapMaterialProps(resource.normalMap, policy.normalScale),
     aoMap: resource.mrMap,
-    aoMapIntensity: hasMrMap ? 0.45 : 0,
+    aoMapIntensity: hasMrMap ? 1 : 0,
     envMapIntensity: 1.15,
     emissive: emission > 0 ? baseColor : '#000000',
     emissiveMap: emission > 0 ? resource.map : null,
@@ -215,14 +232,15 @@ export const buildStandardMaterial = (
   resource: TextureResource,
   emission: number,
 ): THREE.Material => {
-  const flags = materialFlags(resource.texture);
+  const policy = modelMaterialPolicy(resource.texture);
+  const flags = materialFlags(resource.texture, policy);
   const baseColor = resource.map ? '#ffffff' : previewColor(resource.texture);
   if (flags.unlit) {
     return buildUnlitMaterial(
       baseColor,
       resource.map,
       flags.additive,
-      resource.texture.metadata?.ashfoxBlendMode === 'premul',
+      policy.blendMode === 'premul',
       flags.side,
     );
   }
@@ -234,7 +252,7 @@ export const buildStandardMaterial = (
     blending: flags.additive ? THREE.AdditiveBlending : THREE.NormalBlending,
     depthWrite: flags.depthWrite,
     side: flags.side,
-    ...standardPbrOptions(resource, baseColor, emission),
+    ...standardPbrOptions(resource, policy, baseColor, emission),
   });
 };
 
@@ -344,7 +362,10 @@ export const createProjectMaterials = (
   const resolve = (textureId: string | null, lightEmission = 0): THREE.Material => {
     const resource = textureId === null ? undefined : resources.get(textureId);
     if (!resource) return fallback;
-    const emission = materialEmissionIntensity(resource.texture.renderMode, lightEmission);
+    const emission = materialEmissionIntensity(
+      modelMaterialPolicy(resource.texture),
+      lightEmission,
+    );
     const key = `${textureId}:${emission}`;
     const existing = materials.get(key);
     if (existing) return existing;
@@ -398,9 +419,7 @@ export const createStructureTextureMap = (texture: TextureAsset): THREE.Texture 
     context.fillRect(0, 0, canvas.width, canvas.height);
   }
   const map = new THREE.CanvasTexture(canvas);
-  map.magFilter = THREE.NearestFilter;
-  map.minFilter = THREE.NearestFilter;
-  map.generateMipmaps = false;
+  applyTextureFilter(map, resolveAssetTextureFilter(texture));
   map.wrapS = THREE.RepeatWrapping;
   map.wrapT = THREE.RepeatWrapping;
   map.flipY = false;

@@ -1,4 +1,5 @@
 import { clamp01 } from '@ashfox/internal-contracts';
+import { resolveTextureFilter } from '../../../../model/textureFilter';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import type { VfxBlendMode } from '../../../../vfx/contract';
@@ -71,7 +72,8 @@ export const uploadTextureImage = (
   const bufferView = state.writer.addBufferView(png);
   const imageIndex = state.images.length;
   state.images.push({ bufferView, mimeType: 'image/png', name });
-  state.samplers.push({ magFilter: 9729, minFilter: 9729, wrapS: 10497, wrapT: 10497 });
+  // Flipbook frames share one sheet, so the VFX preview and export never minify across frames.
+  state.samplers.push({ ...resolveTextureFilter('linear', false), wrapS: 10497, wrapT: 10497 });
   return imageIndex;
 };
 

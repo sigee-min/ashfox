@@ -150,6 +150,7 @@ export const makeAtlasTextureAsset = (
     renderMode: layer === 'emissive' ? 'emissive' : 'default',
     renderSides: layer === 'cutout' || doubleSided ? 'double' : 'auto',
     atlasMode: 'preserve',
+    packedAtlas: true,
     pbr: mrPng ? { roughness: 1, metallic: 1 } : { roughness: repRoughness, metallic: repMetallic },
   });
 

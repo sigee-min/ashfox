@@ -5,6 +5,14 @@ export {
   isNonEmptyContractText,
 } from '@ashfox/internal-contracts';
 export { canonicalJsonString } from '../canonicalJson';
+export { resolveMaterialPolicy, type MaterialPolicy } from '../model/materialPolicy';
+export {
+  readGltfTextureFilter,
+  resolveAssetTextureFilter,
+  resolvePackedAtlasFilter,
+  textureFilterSampling,
+  type TextureFilter,
+} from '../model/textureFilter';
 export {
   CUBE_FACE_DIRECTIONS,
   IDENTITY_TRANSFORM,

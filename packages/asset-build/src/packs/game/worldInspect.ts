@@ -1,3 +1,8 @@
+import {
+  readGltfTextureFilter,
+  textureFilterSampling,
+  type TextureFilter,
+} from '@ashfox/engine-core';
 import { digest } from '../../shared/digest';
 import {
   readVec2Accessor,
@@ -120,7 +125,7 @@ const readAuxMap = (
   info: GlbTextureInfo | undefined,
   baseWidth: number,
   baseHeight: number,
-  baseFilter: 'nearest' | 'linear',
+  baseFilter: TextureFilter,
   baseTransform?: GlbTextureTransform,
 ): { readonly png: DecodedPng; readonly hash: string } | null | undefined => {
   if (!info) return undefined;
@@ -128,7 +133,10 @@ const readAuxMap = (
   if (!sameUvTransform(baseTransform, info.extensions?.KHR_texture_transform)) return null;
   const loaded = readEmbeddedPng(gltf, binChunk, info.index);
   if (!loaded || loaded.png.width !== baseWidth || loaded.png.height !== baseHeight) return null;
-  if (samplerFilter(loaded.sampler) !== baseFilter) return null;
+  const filter = samplerFilter(loaded.sampler);
+  if (filter?.magFilter !== baseFilter.magFilter || filter.minFilter !== baseFilter.minFilter) {
+    return null;
+  }
   return { png: loaded.png, hash: digest(loaded.bytes) };
 };
 
@@ -164,20 +172,16 @@ const isEligibleOpaqueMaterial = (mat: GlbMaterial): GlbTextureInfo | null => {
   return baseInfo;
 };
 
-const samplerFilter = (sampler?: GlbSampler): 'nearest' | 'linear' | null => {
-  const mag = sampler?.magFilter;
-  const min = sampler?.minFilter;
-  if (mag === 9728 && min === 9728) return 'nearest';
-  if ((mag === undefined || mag === 9729) && (min === undefined || min === 9729)) return 'linear';
-  return null;
-};
+/** Classifies a prop sampler through the engine filter authority; unknown codes are ineligible. */
+const samplerFilter = (sampler?: GlbSampler): TextureFilter | null =>
+  readGltfTextureFilter(sampler?.magFilter, sampler?.minFilter);
 
 const buildEligibleMaterial = (
   propIndex: number,
   matIndex: number,
   pbr: NonNullable<GlbMaterial['pbrMetallicRoughness']>,
   baseLoaded: { readonly png: DecodedPng; readonly bytes: Uint8Array },
-  filter: 'nearest' | 'linear',
+  filter: TextureFilter,
   mr?: { readonly png: DecodedPng; readonly hash: string },
   normal?: { readonly png: DecodedPng; readonly hash: string },
   transform?: GlbTextureTransform,
@@ -189,8 +193,8 @@ const buildEligibleMaterial = (
   return {
     propIndex,
     matIndex,
-    filter,
-    slotKey: `${filter}:${digest(baseLoaded.bytes)}:${mrKey}:${normal?.hash ?? ''}`,
+    filter: textureFilterSampling(filter),
+    slotKey: `${filter.magFilter}/${filter.minFilter}:${digest(baseLoaded.bytes)}:${mrKey}:${normal?.hash ?? ''}`,
     base: baseLoaded.png,
     ...(mr ? { mr: mr.png } : {}),
     ...(normal ? { normal: normal.png } : {}),

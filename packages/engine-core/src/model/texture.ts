@@ -67,6 +67,11 @@ export interface TextureAsset {
   renderSides: 'auto' | 'front' | 'double';
   /** Explicit source raster; generated atlases are not a document mode. */
   atlasMode?: 'preserve';
+  /**
+   * Compiler-packed atlas of distinct tiles whose gutters cannot survive a mip chain; its
+   * samplers stay single-level. Not a document field.
+   */
+  packedAtlas?: true;
   pbrChannel?: 'color' | 'normal' | 'height' | 'mer';
   pbr?: TexturePbrMaterial;
   raster?: TextureRaster;
