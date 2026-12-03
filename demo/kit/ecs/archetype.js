@@ -4,7 +4,7 @@ import { groundAt, layoutName } from '../world/layout.js';
 import { UNIT_SCHEMA } from './unitSchema.js';
 
 /**
- * Archetypes (contract §5.1–5.2) and the `units` kit module. Tables use `extends` (deep
+ * Archetypes and the `units` kit module. Tables use `extends` (deep
  * merge; arrays and candidate lists replace), `_`-prefixed abstract ids and `[a, b]` ranges
  * rolled at spawn in the canonical draw order on `K.rng('spawn')`:
  * hp, speed, lane, traits (key order), retarget, cooldown — or the archetype's own

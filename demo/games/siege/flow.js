@@ -1,5 +1,5 @@
 /**
- * Thornhold Defence flow (kit FLOW, contract §7.7): start_menu → muster → wave n →
+ * Thornhold Defence flow (kit FLOW): start_menu → muster → wave n →
  * intermission → … → victory | defeat. Defeat comes from the player's death or from eight
  * goblins raiding the hold (the melee brain reports each raider once).
  */

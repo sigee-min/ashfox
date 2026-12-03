@@ -11,7 +11,7 @@ import { createTokens } from './target.js';
 import { scoped } from '../util/scope.js';
 
 /**
- * Kit module `ai` (contract §6.3): the brain registry, the `brain` component and the brain
+ * Kit module `ai`: the brain registry, the `brain` component and the brain
  * system. A brain factory `(cfg, K) → machineDef` returns a platform machine definition
  * whose ctx is the entity (siege verbatim); kit extensions on the def are `busy` (states
  * that are not interruptible by orders), `hurt(e, amount, info, m)`, `death(e, info)` and
@@ -46,7 +46,7 @@ registerBrain('support', supportBrain);
 registerBrain('sapper', sapperBrain);
 registerBrain('boss', bossBrain);
 
-// Built-in cfg keys beyond the §6.3 table (siege tune numbers and kit options).
+// Built-in cfg keys beyond the `BRAIN_KEYS` schema table (siege tune numbers and kit options).
 allowBrainKeys(
   'attack',
   'jitter',

@@ -5,7 +5,7 @@ import { groundAt } from './layout.js';
 import { any, map } from '../schema.js';
 
 /**
- * Kit module `props` (contract §6.2), siege defences generalised:
+ * Kit module `props`, siege defences generalised:
  * - `staticProp(model, { x, z, yaw, scale, half, kind, tags, vfx })`: a rig on the ground
  *   with an optional static box collider (siege `staticProp` verbatim).
  * - `destructible(spec)`: a static prop with hit points. Damage tilts it; at half health it

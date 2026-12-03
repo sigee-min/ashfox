@@ -5,7 +5,7 @@ import { registerAction } from '../flow/verbs.js';
 import { createBeats } from './beats.js';
 
 /**
- * Waves (contract §6.4, §7.5): a per-wave spawn queue released from gates on a cadence.
+ * Waves: a per-wave spawn queue released from gates on a cadence.
  * `start(setId, n)` builds wave `n` of a set (the last entry repeats past the end):
  * - `mix: 'trail'` interleaves each later `fixed` entry into the first one with siege's
  *   sapper formula (`at = min(len, round((i + 1) * lead / (count + 1)))`, insert at `at + i`);

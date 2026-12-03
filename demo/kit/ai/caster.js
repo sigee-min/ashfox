@@ -18,7 +18,7 @@ import { aimShot, gravityOf } from '../combat/ballistic.js';
 import { barrierOf, outward } from './target.js';
 
 /**
- * Brain `caster` (contract §6.3), the siege MAGE verbatim: stand back, lob leading shots
+ * Brain `caster`, the siege MAGE verbatim: stand back, lob leading shots
  * over the barrier every `castEvery`, and on an order (the `delegate` ability, or its own
  * `burst.foesWithin` trigger) channel, then release the burst ability at a point.
  */

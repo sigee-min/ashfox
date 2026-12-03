@@ -2,7 +2,7 @@ import { enumOf, map, num, obj, opt, ref, str } from '../schema.js';
 import { finite } from '../util/math.js';
 
 /**
- * Progress (contract §6.4): veterancy and captain perks. `promote()` (the dawn action) gives
+ * Progress: veterancy and captain perks. `promote()` (the dawn action) gives
  * every surviving company one rank up to `economy.veteran.maxRank`; each rank applies one
  * stack of the permanent status `veteran` (when the status module and the `veteran` status
  * exist). `perk(id)` grants a `perks` entry once: `maxHp` multiplies the target's max and

@@ -33,7 +33,7 @@ import clock from './flow/clock.js';
 import ui from './ui/registry.js';
 
 /**
- * The kit module registry (contract §4.2, §4.8): the fixed default install order and the
+ * The kit module registry: the fixed default install order and the
  * id → module map. The file mapping is fixed (`units → ecs/archetype.js`,
  * `render → body/render.js`, `combat → combat/melee.js`, `ui → ui/registry.js`, ...).
  * Module files import specific kit files, never `kit/index.js` (no import cycles).

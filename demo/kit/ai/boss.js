@@ -2,7 +2,7 @@ import { createMachine } from '../../platform/machine.js';
 import { interest, sound, vfx } from './act.js';
 
 /**
- * Brain `boss` (contract §6.3): a phase driver over sub-brains. Each phase names a brain
+ * Brain `boss`: a phase driver over sub-brains. Each phase names a brain
  * id and its cfg; the phase ends on `until` (`hpBelow` fraction, `time` seconds in the
  * phase, or an `event` name) and the next one takes over the entity's machine. Entering a
  * phase detaches the previous one (`K.ai.detach`: state exit, aura, attack token), applies

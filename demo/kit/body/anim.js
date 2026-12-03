@@ -1,7 +1,7 @@
 import { clipSecs } from '../util/hooks.js';
 
 /**
- * Kit module `anim` (contract §5.3): logical animation roles resolved to clip candidates
+ * Kit module `anim`: logical animation roles resolved to clip candidates
  * (first present on the rig wins; headless the first candidate), the logic clip clock
  * (`start`/`tick`/`done`/`crossed`, siege actor semantics verbatim) and visual playback
  * (`play`, siege `playClip`). Code refers to roles (`'idle'`, `'attack.slash'`, `'death'`);

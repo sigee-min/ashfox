@@ -1,5 +1,5 @@
 /**
- * Report-only perf probe for viewer games (kit contract §10, §11). Not part of CI: it boots
+ * Report-only perf probe for viewer games. Not part of CI: it boots
  * each game headless through the kit harness, optionally forces a phase with the
  * `debug:phase` intent, runs a bot and prints wall time per frame next to the deterministic
  * counter peaks (and the game's `perf` budgets when it declares them).

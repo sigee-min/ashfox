@@ -4,7 +4,7 @@ import { M, MODULES, boot, run, metaSpec, TABLES, cleanup } from './kitmeta.fixt
 
 /**
  * P6 kit meta-game: squads, waves, econ, shop, progress, flow verbs and rules, interact
- * and the kit/ui bindings on null widgets (contract §6.4, §6.6).
+ * and the kit/ui bindings on null widgets.
  */
 
 after(cleanup);

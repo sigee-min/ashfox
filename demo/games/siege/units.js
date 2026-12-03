@@ -1,5 +1,5 @@
 /**
- * Thornhold Defence archetypes (kit UNITS, contract §7.3): the horde (goblins and sappers)
+ * Thornhold Defence archetypes (kit UNITS): the horde (goblins and sappers)
  * against the defenders (the player ranger, AI rangers and battle-mages). Numbers are the
  * siege balance; spawn draws follow the siege order (hp, speed, lane, hacker, retarget).
  */

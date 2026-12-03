@@ -1,5 +1,5 @@
 /**
- * Shared helpers for the kit widgets (contract §6.6). Widgets build only from `ui.kit`
+ * Shared helpers for the kit widgets. Widgets build only from `ui.kit`
  * primitives and the element the host hands them; they never reach `document`.
  */
 

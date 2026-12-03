@@ -4,7 +4,7 @@ import { gravityOf, solveBallistic } from '../combat/ballistic.js';
 import { barrierOf } from './target.js';
 
 /**
- * Brain `sapper` (contract §6.3), the siege SAPPER verbatim: run at the nearest wall (else
+ * Brain `sapper`, the siege SAPPER verbatim: run at the nearest wall (else
  * a foe, else the gate), toss a fused bomb from `tossAt` metres, repeat while bombs last,
  * then flee to the exit and leave. Killed while armed, it drops the lit bomb on the spot.
  */

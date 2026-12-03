@@ -4,7 +4,7 @@ import { buildDefences, rebuild, stateOf } from './defences.js';
 import { fmt } from '../../kit/index.js';
 
 /**
- * Thornhold: Sellswords game glue (kit plugins, contract §13.5):
+ * Thornhold: Sellswords game glue (kit plugins):
  * - brain `ram`, executors `sw_slam` / `sw_warcry`;
  * - `build`: the palisade, the gate, the camp decor, the interact spots (board, bell, camp,
  *   muster) and the `shotOverride` (a crossbow under `fire_arrows` fires `fire_bolt`);

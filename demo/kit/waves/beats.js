@@ -1,7 +1,7 @@
 import { runActions } from '../flow/verbs.js';
 
 /**
- * Wave beats (contract §7.5): scripted moments inside one wave, each fired once.
+ * Wave beats: scripted moments inside one wave, each fired once.
  * `at` is `'budget:<f>'` (spawned share of the wave's planned units reached `f`),
  * `'time:<s>'` (seconds since the wave started) or `'event:<name>[:<filter>]'` (an event; a
  * filter matches the payload's `p`/`e` id, name, kind or tag, so `'event:prop:broken:gate'`

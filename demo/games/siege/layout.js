@@ -1,5 +1,5 @@
 /**
- * Thornhold Defence layout (kit LAYOUT, contract §7.6): the palisade line sits 40 m in
+ * Thornhold Defence layout (kit LAYOUT): the palisade line sits 40 m in
  * front of the thornhold anchor, the horde leaves 11 m ahead of the goblin warren gate and
  * charges across the muster field. Outside the line is +Z (towards the warren).
  */

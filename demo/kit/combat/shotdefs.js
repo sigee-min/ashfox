@@ -1,7 +1,7 @@
 import { any, bool, enumOf, list, map, num, obj, oneOf, opt, str, cand } from '../schema.js';
 
 /**
- * Shot kinds schema (contract §6.2) and the swept segment-vs-capsule test of `'ray'` shots.
+ * Shot kinds schema and the swept segment-vs-capsule test of `'ray'` shots.
  *
  * `SHOTS.id = { mode: 'body'|'ray', tag, radius, speed, gravity: true|false|number, life,
  *   contact, fuse, density, damage, kind, knock, high,

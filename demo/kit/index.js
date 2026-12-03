@@ -1,5 +1,5 @@
 /**
- * Public entry of the gameplay kit (contract §4.8). Games import this file only (never
+ * Public entry of the gameplay kit. Games import this file only (never
  * `platform/` or `three`); the kit re-exports the platform pieces games need. Kit module
  * files import specific kit files, never this one.
  */

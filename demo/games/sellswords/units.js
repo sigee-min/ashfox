@@ -1,8 +1,8 @@
 import { WALL_TOP } from './layout.js';
 
 /**
- * Thornhold: Sellswords — the Captain and the hireable companies (kit UNITS, contract §7.3,
- * §13.2). Clip candidates list the authored clip first, then the stand-in model's clip, so a
+ * Thornhold: Sellswords — the Captain and the hireable companies (kit UNITS).
+ * Clip candidates list the authored clip first, then the stand-in model's clip, so a
  * company still animates while its own model is missing. Numbers are the Sellswords balance.
  */
 

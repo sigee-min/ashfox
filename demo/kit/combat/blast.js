@@ -1,5 +1,5 @@
 /**
- * Radial blast (contract §6.2), siege `blast` verbatim: hurts live units of the listed
+ * Radial blast, siege `blast` verbatim: hurts live units of the listed
  * factions (falloff to `falloff` at the rim, the attacker's own faction at half unless it
  * is the player), damages intact destructible props in registration order (siege
  * `S.walls`), then throws debris and corpses with `physics.explode`. Exposed as

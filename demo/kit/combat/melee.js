@@ -3,7 +3,7 @@ import { cueOf } from '../util/hooks.js';
 import { blast } from './blast.js';
 
 /**
- * Kit module `combat` (contract §6.2): siege `meleeSweep` (`sweep`), `meleeImpact`
+ * Kit module `combat`: siege `meleeSweep` (`sweep`), `meleeImpact`
  * (`impact`), the cue lookup of an attack spec (`strikeCue`) and the radial `blast`.
  * With neutral modifiers the maths is verbatim. Modifiers: the attacker's status `damage`
  * mod and its archetype `bonusVs: { tag: mult }` against victims carrying that tag.

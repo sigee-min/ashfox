@@ -1,5 +1,5 @@
 /**
- * Thornhold: Sellswords nights (kit WAVES, contract §13.5): five budgeted assaults from the
+ * Thornhold: Sellswords nights (kit WAVES): five budgeted assaults from the
  * warren and the two passes. Night 3 brings the first troll, night 4 the war drums, night 5
  * the siege ram, two trolls and, once the gate falls (plugin event `sellsw:warlord`), the
  * goblin warlord with his retinue.

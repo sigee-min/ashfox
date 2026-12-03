@@ -2,7 +2,7 @@ import { createRng } from '../../platform/rng.js';
 import { any, int, list, map, num, obj, opt, ref, str } from '../schema.js';
 
 /**
- * Shop (contract §6.4): seeded company offers, rerolls and purchases. Offers for a night are
+ * Shop: seeded company offers, rerolls and purchases. Offers for a night are
  * reproducible: they come from a non-drawing derived stream `K.rng('shop').derive('n:r')`
  * keyed by the night and the reroll count, so they never depend on what else drew. `fixed`
  * companies are always offered first; the rest are weighted picks without replacement from

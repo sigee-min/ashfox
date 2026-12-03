@@ -1,5 +1,5 @@
 /**
- * Kit module `portals` (contract §6.2): barriers (lines a walker can only cross at an
+ * Kit module `portals`: barriers (lines a walker can only cross at an
  * opening) and their openings. A barrier is `{ axis: 'z'|'x', at, outside: +1|-1 }` plus
  * base openings (default: the layout gate `{ x: centre, half: gateHalf, kind: 'gate' }`);
  * broken props that carry a `portal` add openings at runtime (siege `S.breaches`). Every

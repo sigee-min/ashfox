@@ -22,7 +22,7 @@ import {
 import { barrierOf, breachGoal, isOutside, pick } from './target.js';
 
 /**
- * Brain `melee` (contract §6.3), the siege GOBLIN verbatim: advance on the hold through the
+ * Brain `melee`, the siege GOBLIN verbatim: advance on the hold through the
  * gate or breaches, pick targets (the player preferred up close), a telegraphed swing with
  * a slow wind-up, attack tokens that ring the player when it is crowded, wall hacking and
  * stagger reactions. Options: `flank` (side approach), `pounce` (leap ability), specials

@@ -1,5 +1,5 @@
 /**
- * Thornhold: Sellswords layout (kit LAYOUT, contract §13.6). Every anchor names a
+ * Thornhold: Sellswords layout (kit LAYOUT). Every anchor names a
  * thornhold_basin world value (settlement, placement alias or poi) and carries a fallback,
  * so the layout is total without a world. The palisade line sits 40 m in front of the hold
  * (siege numbers), outside is +Z (towards the warren and the pass).

@@ -4,7 +4,7 @@ import { loadPlatform, viewerModule } from './platform.fixtures.mjs';
 import { META, STRINGS, LAYOUT, UNITS } from './kitcore.fixtures.mjs';
 
 /**
- * P4 kit body and combat (contract §6.1–6.2): verbatim maths parity against the siege
+ * P4 kit body and combat: verbatim maths parity against the siege
  * functions (same inputs, same outputs, real Rapier for the mover and wall debris), role
  * resolution, rail and the KCC budget, ray shots, status stacking, a blast over props and
  * portals.

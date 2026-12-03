@@ -1,7 +1,7 @@
 import { list, num, int, obj, opt, str } from '../schema.js';
 
 /**
- * Kit module `lod` (contract §6.1, D9): sim-only LOD tiers keyed on `K.focus` (the player),
+ * Kit module `lod`: sim-only LOD tiers keyed on `K.focus` (the player),
  * never the camera. Tier 0 within `near` (or targeting / targeted by the player, or an
  * elite tag), tier 1 up to `mid`, tier 2 beyond; demotion waits `hysteresis` metres.
  * Each unit is re-staged every `restage` steps, staggered by `id % restage`, and on spawn.

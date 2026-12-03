@@ -1,5 +1,5 @@
 /**
- * Thornhold: Sellswords campaign (kit FLOW, contract §13.5): five nights. Each day the
+ * Thornhold: Sellswords campaign (kit FLOW): five nights. Each day the
  * Captain hires at the Sellsword Board and posts companies on the palisade, then rings the
  * alarm bell; dusk sounds the drums, the night assault runs until the host is broken, and
  * dawn pays the bounty, charges the upkeep and promotes the survivors.

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { faceYaw } from '../../platform/actors.js';
 
 /**
- * Kit module `render` (contract §6.1), frame side only (never read by the sim): binds a
+ * Kit module `render`, frame side only (never read by the sim): binds a
  * pooled rig to each unit (`graphics.rigs.acquire`), interpolates `prev → position` by the
  * frame alpha, turns the visual yaw at a capped rate (snaps when `e.snapYaw`; siege actor
  * render verbatim), and applies camera-distance LOD:

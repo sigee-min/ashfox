@@ -1,7 +1,7 @@
 import { faceYaw } from '../../platform/actors.js';
 
 /**
- * Steering maths moved verbatim from the siege actor (contract §6.1): `seek` (with crowd
+ * Steering maths moved verbatim from the siege actor: `seek` (with crowd
  * separation), `turnTo`, `face`, `arrive` and `ring`. Pure functions over entities with
  * `position` and `yaw`; the body module wraps them with the grid crowd.
  */

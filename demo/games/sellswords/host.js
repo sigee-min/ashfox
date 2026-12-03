@@ -1,5 +1,5 @@
 /**
- * Thornhold: Sellswords — the goblin host (kit UNITS, contract §13.3), merged into `UNITS`
+ * Thornhold: Sellswords — the goblin host (kit UNITS), merged into `UNITS`
  * by index.js. Every goblin marches on the hold (`goal`), crossing the palisade through the
  * gate or a breach; a third of the raiders and most trolls hack walls. Shamans and drummers
  * are priority targets, trolls and the warlord are `large` (halberds brace against them).
