@@ -84,7 +84,8 @@ const applyToneAndGrain = (
 ): number | null => {
   if (compose.prepared.tone === 'voxel') applyVoxelTone(grid, chart.regions);
   else if (compose.prepared.tone === 'painterly') applyPainterlyTone(grid, chart.regions);
-  applyAoToGrid(grid);
+  // Lit textures carry contact AO only in the ORM map (see synthesizeAtlasPbr).
+  if (compose.prepared.renderMode === 'emissive') applyAoToGrid(grid);
   const seed = readGrainSeed(compose.prepared, compose.context, compose.report);
   if (seed === null) return null;
   const ok = applyGrainModes(

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
 import { compileDirectoryWorkspace, rasterizeCanonicalTexture } from '../../../src';
+import { decodePngBase64Rgba } from '../../../src/audit/raster/pngDecode';
 
 const workspaceConfig = (): string =>
   JSON.stringify({
@@ -186,11 +187,14 @@ if (withAo.ok && withoutAo.ok) {
           lumAt(rgbaNoAo, texNoAo.width, northUv[0] + 2, northUv[1] + 2),
       );
 
-      // On east face (touching occluder at x=+3), a non-protected row (y+3) is darker with AO than without AO!
-      assert.ok(
-        lumAt(rgbaAo, texAo.width, eastUv[0] + 2, eastUv[1] + 3) <
-          lumAt(rgbaNoAo, texNoAo.width, eastUv[0] + 2, eastUv[1] + 3),
+      // Lit target: contact AO lives only in ORM.R, so albedo is untouched and the occlusion map darkens.
+      assert.equal(
+        lumAt(rgbaAo, texAo.width, eastUv[0] + 2, eastUv[1] + 3),
+        lumAt(rgbaNoAo, texNoAo.width, eastUv[0] + 2, eastUv[1] + 3),
       );
+      const orm = decodePngBase64Rgba(texAo.pbr?.metallicRoughnessPngBase64 ?? '');
+      assert.ok(orm, 'AO forces an ORM map on lit textures');
+      assert.ok(orm.rgba[((eastUv[1] + 3) * orm.width + eastUv[0] + 2) * 4]! < 255);
     }
   }
 }

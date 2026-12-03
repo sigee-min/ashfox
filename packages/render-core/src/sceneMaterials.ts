@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
 import {
+  PBR_OCCLUSION_STRENGTH,
   rasterizeCanonicalTexture,
   resolveAssetTextureFilter,
   resolveMaterialPolicy,
@@ -223,7 +224,7 @@ const standardPbrOptions = (
     metalnessMap: resource.mrMap,
     ...normalMapMaterialProps(resource.normalMap, policy.normalScale),
     aoMap: resource.mrMap,
-    aoMapIntensity: hasMrMap ? 1 : 0,
+    aoMapIntensity: hasMrMap ? PBR_OCCLUSION_STRENGTH : 0,
     envMapIntensity: 1.15,
     emissive: emission > 0 ? baseColor : '#000000',
     emissiveMap: emission > 0 ? resource.map : null,

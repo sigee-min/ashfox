@@ -8,8 +8,8 @@ import { compileAssetWorkspaceEntry } from '../../../src/compiler/program/asset/
 // Hashes cover canonical geometry, all texture recipe/raster data, and all authored animation channels.
 // Embedded PNG payloads use the smallest lossless layout (indexed/RGB-24/RGBA-32); pixels are unchanged.
 const baseline = {
-  red_fox: 'sha256:9d414bcd1b0e257e2702eb6a100bb328eadc6b96c61708067ce5eb7abc257a74',
-  goblin_raider: 'sha256:aa5588ba31f908eb9351c8b0991f75e47a2d1507d68f6a3e631bc7e29c192b1b',
+  red_fox: 'sha256:438d76ecdef01be4e17fc176e46dbee993dd9f6f8494cb1efb89f4225b0ea83f',
+  goblin_raider: 'sha256:64557cc530e6303b16454f9a0aaa34d46776734cf4e1531e780cc3f8104339c9',
 };
 const source = readFileSync(
   resolve(__dirname, '../../../../../assets/workspaces/shared-creatures.ashfoxworkspace'),

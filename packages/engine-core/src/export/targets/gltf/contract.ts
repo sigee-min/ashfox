@@ -201,7 +201,7 @@ export interface GltfMaterial {
     roughnessFactor: number;
   };
   normalTexture?: GltfTextureInfo & { scale?: number };
-  occlusionTexture?: GltfTextureInfo;
+  occlusionTexture?: GltfTextureInfo & { strength?: number };
   emissiveTexture?: GltfTextureInfo;
   emissiveFactor?: [number, number, number];
   alphaMode?: 'MASK' | 'BLEND';
