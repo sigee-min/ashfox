@@ -1,7 +1,5 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { CardinalFacing } from '../../../project/structure/contract';
-import type { StructureGrid } from '../contract';
-import { encodeStructureNbt } from '../meta/nbt';
 import {
   MIN_VANILLA_HEADROOM_BLOCKS,
   SUBVOXEL_UNITS_PER_BLOCK,
@@ -228,46 +226,4 @@ export const lowerInteriorToVanillaNbt = (
       passed: min_headroom_b >= MIN_VANILLA_HEADROOM_BLOCKS && blocked_opening_count === 0,
     },
   };
-};
-
-/** Encodes a VanillaNbtLoweringIR into gzip-compressed vanilla `.nbt` bytes via the shared NBT encoder. */
-export const encodeLoweredVanillaNbt = (
-  lowering: VanillaNbtLoweringIR,
-  id = 'interior',
-): Uint8Array => {
-  const [w, h, d] = lowering.size;
-  const idxByState = new Map<string, number>(lowering.palette.map((s, i) => [s, i]));
-  const voxels = new Int32Array(w * h * d).fill(-1);
-  for (const cell of lowering.blocks) {
-    const [x, y, z] = cell.pos;
-    voxels[(y * d + z) * w + x] = idxByState.get(cell.state) ?? 0;
-  }
-  const grid: StructureGrid = {
-    id,
-    dataVersion: lowering.data_version,
-    density: 2,
-    seed: 1,
-    size: lowering.size,
-    states: lowering.palette,
-    voxels,
-    customTags: new Array<string | null>(w * h * d).fill(null),
-    customPlacements: [],
-    floors: [],
-    rooms: [],
-    openings: [],
-    sockets: [],
-    hasRoofTrim: false,
-    roofCount: 0,
-    dormerCount: 0,
-    chimneyCount: 0,
-    semanticStats: {
-      roomCount: 1,
-      facadeCount: 0,
-      stairCount: 0,
-      furnishCount: 0,
-      weatheringCount: 0,
-      rawSetCount: 0,
-    },
-  };
-  return encodeStructureNbt(grid);
 };

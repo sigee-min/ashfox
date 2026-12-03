@@ -230,18 +230,3 @@ export const connectAssetFrames = (
   const inverse = invertAssetFrame(requiredLocal);
   return inverse === null ? null : composeAssetFrames(providerWorld, inverse);
 };
-
-export const equalAssetFrames = (left: unknown, right: unknown): boolean =>
-  isAssetExactFrame(left) &&
-  isAssetExactFrame(right) &&
-  left.determinant === right.determinant &&
-  sameAxis(left.xAxis, right.xAxis) &&
-  sameAxis(left.yAxis, right.yAxis) &&
-  sameAxis(left.zAxis, right.zAxis) &&
-  left.origin.every((value, index) => {
-    const other = right.origin[index]!;
-    return (
-      value.unit === other.unit &&
-      value.numerator * other.denominator === other.numerator * value.denominator
-    );
-  });

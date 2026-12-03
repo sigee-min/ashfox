@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { decodeStructureNbt } from '../../src/compiler/structure/meta/nbt';
 import { parseStructureSource } from '../../src/index';
 import { StructureInputError } from '../../src/project/structure/contract';
 import {
@@ -11,10 +10,7 @@ import {
   type InteriorRoomInput,
   type InteriorSubVoxelIR,
 } from '../../src/compiler/structure/interior/contract';
-import {
-  encodeLoweredVanillaNbt,
-  lowerInteriorToVanillaNbt,
-} from '../../src/compiler/structure/interior/nbtLower';
+import { lowerInteriorToVanillaNbt } from '../../src/compiler/structure/interior/nbtLower';
 import {
   buildInteriorShell,
   filterSafeExteriorCorbels,
@@ -280,13 +276,6 @@ const testVanillaNbtLoweringInvariants = (): void => {
         lowered.clearance.floating_block_count === 0 &&
         lowered.clearance.blocked_opening_count === 0,
     );
-    const bytesA = encodeLoweredVanillaNbt(lowered, room.room_id);
-    assert.deepEqual(
-      bytesA,
-      encodeLoweredVanillaNbt(lowerInteriorToVanillaNbt(room, ir), room.room_id),
-    );
-    const decoded = decodeStructureNbt(bytesA);
-    assert.deepEqual([decoded.dataVersion, decoded.size], [3955, lowered.size]);
   }
 };
 
