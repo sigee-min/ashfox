@@ -7,8 +7,6 @@ import {
   type BandEnergies,
 } from './auditSpectrum';
 
-export { FFT_SIZE };
-
 export interface SoundMetrics {
   readonly peakDb: number;
   readonly rmsDb: number;

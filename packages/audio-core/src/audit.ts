@@ -12,17 +12,8 @@ import {
   isSpectrallyClean,
   PROFILE_SPECTRAL_BUDGET,
   type SoundAuditDeduction,
-  type SoundAuditPillarId,
   type SoundAuditPillarReport,
-  type SoundAuditSubmetric,
 } from './auditScoring';
-
-export type {
-  SoundAuditDeduction,
-  SoundAuditPillarId,
-  SoundAuditPillarReport,
-  SoundAuditSubmetric,
-};
 
 export type SoundQualityGrade = 'fail' | 'needs_work' | 'pass' | 'excellent';
 export type SoundGateId =
@@ -59,8 +50,6 @@ export interface SoundAuditReport {
   readonly pillars: readonly SoundAuditPillarReport[];
   readonly topDeductions: readonly SoundAuditDeduction[];
 }
-
-export const DEFAULT_SOUND_THRESHOLD = DEFAULT_AUDIT_THRESHOLD;
 
 const gate = (
   id: SoundGateId,

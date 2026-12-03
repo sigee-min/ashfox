@@ -1,22 +1,11 @@
 import { SOUND_DOCS_HINT, SoundError, SoundSyntaxError, soundDidYouMean } from './validate';
 import {
   convertUnitValue,
-  isParamRef,
   parseUnitScalar,
   readNumberAndUnit,
-  type ParamEntry,
   type ParamValue,
   type UnitDim,
 } from './soundUnits';
-export {
-  convertUnitValue,
-  isParamRef,
-  parseUnitScalar,
-  readNumberAndUnit,
-  type ParamEntry,
-  type ParamValue,
-  type UnitDim,
-};
 
 const SPACE_RE = /(?:\s+|\/\/[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)+/uy;
 export class SoundCursor {
