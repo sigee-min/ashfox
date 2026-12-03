@@ -5,8 +5,8 @@ import { projectToThreeScene } from '../projection';
 import { buildStructureScene, type StructureObservationPayload } from '../structureRender';
 import { createVfxThreeGroup, evaluateVfxThreeGroup } from '../vfxRender';
 import {
-  STUDIO_ENVIRONMENT_INTENSITY,
   addViewportLighting,
+  applyStudioEnvironmentTarget,
   createGroundContactShadow,
   createViewportEnvironment,
   fitDirectionalShadowBounds,
@@ -47,8 +47,7 @@ export const setupSceneLighting = (
 ): void => {
   const env = createViewportEnvironment(twilight ? 'evening' : 'studio');
   scene.background = env.background;
-  scene.environment = environmentTarget.texture;
-  scene.environmentIntensity = STUDIO_ENVIRONMENT_INTENSITY;
+  applyStudioEnvironmentTarget(scene, environmentTarget);
   addViewportLighting(scene);
 };
 

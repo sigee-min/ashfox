@@ -1,5 +1,8 @@
 import * as THREE from 'three';
-import { STUDIO_LIGHTING_PROFILE } from '../../../packages/render-core/src/viewportEnvironment.ts';
+import {
+  STUDIO_LIGHTING_PROFILE,
+  addViewportLighting,
+} from '../../../packages/render-core/src/viewportEnvironment.ts';
 import { createWorldAtmosphere } from './worldAtmosphere.js';
 import { createWorldPost } from './worldPost.js';
 
@@ -71,21 +74,14 @@ const createRadialContactTexture = () => {
 
 export const createStudioStage = (scene, renderer, host) => {
   const lp = STUDIO_LIGHTING_PROFILE;
-  const hemi = new THREE.HemisphereLight(
-    lp.hemisphereSky,
-    lp.hemisphereGround,
-    lp.hemisphereIntensity,
-  );
-  const key = new THREE.DirectionalLight(lp.keyColor, lp.keyIntensity);
-  key.castShadow = true;
+  // The rig and its profile come from render-core; the landing only reframes
+  // positions and the key shadow around the active bounds.
+  const { hemisphere: hemi, key, fill, rim } = addViewportLighting(scene);
   key.shadow.mapSize.set(1024, 1024);
   key.shadow.bias = -0.0005;
   key.shadow.normalBias = 0.02;
 
-  const fill = new THREE.DirectionalLight(lp.fillColor, lp.fillIntensity);
-  const rim = new THREE.DirectionalLight(lp.rimColor, lp.rimIntensity);
-
-  scene.add(hemi, key, key.target, fill, fill.target, rim, rim.target);
+  scene.add(key.target, fill.target, rim.target);
   const atmosphere = createWorldAtmosphere(scene, renderer);
   const post = createWorldPost(renderer, scene);
   const setStudioLights = (on) => {

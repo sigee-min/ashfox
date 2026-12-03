@@ -62,14 +62,29 @@ export const createViewportEnvironment = (id: ViewportEnvironmentId): ViewportEn
   };
 };
 
-export const STUDIO_ENVIRONMENT_INTENSITY = 0.52;
+const STUDIO_ENVIRONMENT_INTENSITY = 0.52;
 
 export const STUDIO_RENDERER_CONFIG = Object.freeze({
   toneMapping: THREE.NeutralToneMapping,
   toneMappingExposure: 0.9,
 });
 
-export const STUDIO_LIGHTING_PROFILE = Object.freeze({
+interface StudioLightingProfile {
+  readonly hemisphereSky: string;
+  readonly hemisphereGround: string;
+  readonly hemisphereIntensity: number;
+  readonly keyColor: string;
+  readonly keyIntensity: number;
+  readonly keyPosition: readonly [number, number, number];
+  readonly fillColor: string;
+  readonly fillIntensity: number;
+  readonly fillPosition: readonly [number, number, number];
+  readonly rimColor: string;
+  readonly rimIntensity: number;
+  readonly rimPosition: readonly [number, number, number];
+}
+
+export const STUDIO_LIGHTING_PROFILE: StudioLightingProfile = Object.freeze({
   hemisphereSky: '#e6efff',
   hemisphereGround: '#2c3340',
   hemisphereIntensity: 0.48,
@@ -84,6 +99,35 @@ export const STUDIO_LIGHTING_PROFILE = Object.freeze({
   rimPosition: [-12, 18, 18] as const,
 });
 
+/**
+ * Structure capture variants. Day is the studio profile itself so structure
+ * sheets light exactly like model captures, the dev viewer and landing thumbs;
+ * twilight only retints and rebalances the same rig.
+ */
+export const STRUCTURE_LIGHTING_PROFILES = Object.freeze({
+  day: STUDIO_LIGHTING_PROFILE,
+  twilight: Object.freeze({
+    ...STUDIO_LIGHTING_PROFILE,
+    hemisphereSky: '#7a96dc',
+    hemisphereGround: '#3c3252',
+    hemisphereIntensity: 0.78,
+    keyColor: '#c0d6ff',
+    keyIntensity: 1.35,
+    fillColor: '#809ad8',
+    fillIntensity: 0.42,
+    rimColor: '#9fb4e8',
+    rimIntensity: STUDIO_LIGHTING_PROFILE.rimIntensity,
+  }),
+} satisfies Record<'day' | 'twilight', StudioLightingProfile>);
+
+/** Object names of the studio rig; the profile applier and tests find lights by these. */
+const STUDIO_LIGHT_NAMES = Object.freeze({
+  hemisphere: 'ashfoxStudioHemisphere',
+  key: 'ashfoxStudioKey',
+  fill: 'ashfoxStudioFill',
+  rim: 'ashfoxStudioRim',
+});
+
 /** Applies calibrated neutral tone mapping, exposure, sRGB output, and shadow defaults. */
 export const configureStudioRendererTone = (renderer: THREE.WebGLRenderer): void => {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -93,11 +137,54 @@ export const configureStudioRendererTone = (renderer: THREE.WebGLRenderer): void
   renderer.shadowMap.type = THREE.PCFShadowMap;
 };
 
-export const addViewportLighting = (scene: THREE.Scene): void => {
-  const p = STUDIO_LIGHTING_PROFILE;
-  scene.add(new THREE.HemisphereLight(p.hemisphereSky, p.hemisphereGround, p.hemisphereIntensity));
+const requireStudioLight = <T extends THREE.Light>(
+  scene: THREE.Scene,
+  name: string,
+  kind: new (...args: never[]) => T,
+): T => {
+  const light = scene.getObjectByName(name);
+  if (!(light instanceof kind)) throw new Error(`Studio light rig is missing ${name}.`);
+  return light;
+};
 
-  const keyLight = new THREE.DirectionalLight(p.keyColor, p.keyIntensity);
+/** Applies a lighting profile's colours, intensities and fill/rim placement to the studio rig. */
+export const applyStudioLightingProfile = (scene: THREE.Scene, p: StudioLightingProfile): void => {
+  const hemi = requireStudioLight(scene, STUDIO_LIGHT_NAMES.hemisphere, THREE.HemisphereLight);
+  hemi.color.set(p.hemisphereSky);
+  hemi.groundColor.set(p.hemisphereGround);
+  hemi.intensity = p.hemisphereIntensity;
+  const key = requireStudioLight(scene, STUDIO_LIGHT_NAMES.key, THREE.DirectionalLight);
+  key.color.set(p.keyColor);
+  key.intensity = p.keyIntensity;
+  const fill = requireStudioLight(scene, STUDIO_LIGHT_NAMES.fill, THREE.DirectionalLight);
+  fill.color.set(p.fillColor);
+  fill.intensity = p.fillIntensity;
+  fill.position.set(p.fillPosition[0], p.fillPosition[1], p.fillPosition[2]);
+  const rim = requireStudioLight(scene, STUDIO_LIGHT_NAMES.rim, THREE.DirectionalLight);
+  rim.color.set(p.rimColor);
+  rim.intensity = p.rimIntensity;
+  rim.position.set(p.rimPosition[0], p.rimPosition[1], p.rimPosition[2]);
+};
+
+interface StudioLightRig {
+  readonly hemisphere: THREE.HemisphereLight;
+  readonly key: THREE.DirectionalLight;
+  readonly fill: THREE.DirectionalLight;
+  readonly rim: THREE.DirectionalLight;
+}
+
+/**
+ * The single studio rig factory: capture, structure sheets, the dev viewer,
+ * the landing viewer and landing thumbnails all light through this rig.
+ */
+export const addViewportLighting = (scene: THREE.Scene): StudioLightRig => {
+  const p = STUDIO_LIGHTING_PROFILE;
+  const hemi = new THREE.HemisphereLight();
+  hemi.name = STUDIO_LIGHT_NAMES.hemisphere;
+  scene.add(hemi);
+
+  const keyLight = new THREE.DirectionalLight();
+  keyLight.name = STUDIO_LIGHT_NAMES.key;
   keyLight.position.set(p.keyPosition[0], p.keyPosition[1], p.keyPosition[2]);
   keyLight.castShadow = true;
   keyLight.shadow.mapSize.set(2048, 2048);
@@ -111,13 +198,110 @@ export const addViewportLighting = (scene: THREE.Scene): void => {
   keyLight.shadow.normalBias = 0.02;
   scene.add(keyLight);
 
-  const fillLight = new THREE.DirectionalLight(p.fillColor, p.fillIntensity);
-  fillLight.position.set(p.fillPosition[0], p.fillPosition[1], p.fillPosition[2]);
+  const fillLight = new THREE.DirectionalLight();
+  fillLight.name = STUDIO_LIGHT_NAMES.fill;
   scene.add(fillLight);
 
-  const rimLight = new THREE.DirectionalLight(p.rimColor, p.rimIntensity);
-  rimLight.position.set(p.rimPosition[0], p.rimPosition[1], p.rimPosition[2]);
+  const rimLight = new THREE.DirectionalLight();
+  rimLight.name = STUDIO_LIGHT_NAMES.rim;
   scene.add(rimLight);
+  applyStudioLightingProfile(scene, p);
+  return { hemisphere: hemi, key: keyLight, fill: fillLight, rim: rimLight };
+};
+
+const createStudioDomeTexture = (): THREE.CanvasTexture => {
+  const canvas = window.document.createElement('canvas');
+  canvas.width = 16;
+  canvas.height = 256;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Studio dome canvas is unavailable.');
+  const gradient = context.createLinearGradient(0, 0, 0, canvas.height);
+  gradient.addColorStop(0, '#cfd8e6');
+  gradient.addColorStop(0.5, '#8c98ab');
+  gradient.addColorStop(1, '#555e6c');
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  return texture;
+};
+
+const addStudioCycloramaDome = (
+  envScene: THREE.Scene,
+  disposables: { dispose: () => void }[],
+): void => {
+  const domeTexture = createStudioDomeTexture();
+  const domeGeometry = new THREE.SphereGeometry(40, 32, 24);
+  const domeMaterial = new THREE.MeshBasicMaterial({
+    map: domeTexture,
+    side: THREE.BackSide,
+    toneMapped: false,
+  });
+  envScene.add(new THREE.Mesh(domeGeometry, domeMaterial));
+  disposables.push(domeTexture, domeGeometry, domeMaterial);
+};
+
+const addStudioSoftboxPanel = (
+  envScene: THREE.Scene,
+  disposables: { dispose: () => void }[],
+  color: string,
+  intensity: number,
+  size: readonly [number, number, number],
+  pos: readonly [number, number, number],
+): void => {
+  const geom = new THREE.BoxGeometry(size[0], size[1], size[2]);
+  const mat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(color).multiplyScalar(intensity),
+    toneMapped: false,
+  });
+  const mesh = new THREE.Mesh(geom, mat);
+  mesh.position.set(pos[0], pos[1], pos[2]);
+  envScene.add(mesh);
+  disposables.push(geom, mat);
+};
+
+/**
+ * The single studio IBL authority: capture surfaces, the dev viewer and the
+ * landing viewer all bake reflections from this cyclorama + softbox scene.
+ */
+export const createStudioEnvironmentMap = (
+  renderer: THREE.WebGLRenderer,
+): THREE.WebGLRenderTarget => {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color('#8c98ab');
+  const disposables: { dispose: () => void }[] = [];
+  addStudioCycloramaDome(envScene, disposables);
+  addStudioSoftboxPanel(envScene, disposables, '#fff5e6', 3.4, [12, 0.5, 12], [4, 9, -4]);
+  addStudioSoftboxPanel(envScene, disposables, '#dce9ff', 2.2, [10, 8, 0.5], [-8, 4, -6]);
+  addStudioSoftboxPanel(envScene, disposables, '#e4eefc', 1.8, [0.5, 8, 12], [9, 3, 4]);
+  addStudioSoftboxPanel(envScene, disposables, '#6c7686', 1.2, [18, 0.5, 18], [0, -8, 0]);
+  const target = pmrem.fromScene(envScene, 0.04);
+  for (const item of disposables) item.dispose();
+  pmrem.dispose();
+  return target;
+};
+
+/** Applies an already baked studio IBL target to `scene` at the calibrated intensity. */
+export const applyStudioEnvironmentTarget = (
+  scene: THREE.Scene,
+  target: THREE.WebGLRenderTarget,
+): void => {
+  scene.environment = target.texture;
+  scene.environmentIntensity = STUDIO_ENVIRONMENT_INTENSITY;
+};
+
+/** Bakes the studio IBL and applies it to `scene`; returns the target for disposal. */
+export const applyStudioEnvironment = (
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+): THREE.WebGLRenderTarget => {
+  const target = createStudioEnvironmentMap(renderer);
+  applyStudioEnvironmentTarget(scene, target);
+  return target;
 };
 
 /** Tightens the casting key light shadow frustum around the subject bounds. */
