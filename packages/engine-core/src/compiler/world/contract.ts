@@ -1,4 +1,5 @@
 import type {
+  WorldBiomeId,
   WorldBridgeStyle,
   WorldCaveKind,
   WorldClimate,
@@ -10,22 +11,7 @@ import type {
   WorldZoneBounds,
 } from '../../project/world/contract';
 
-export const WORLD_BIOME_IDS = [
-  'ocean_floor',
-  'beach_sand',
-  'temperate_grass',
-  'temperate_forest',
-  'alpine_rock',
-  'snow_peak',
-  'tundra',
-  'desert_sand',
-  'savanna',
-  'tropical_rainforest',
-  'volcanic_basalt',
-  'riverbed',
-] as const;
-
-export type WorldBiomeId = (typeof WORLD_BIOME_IDS)[number];
+export { WORLD_BIOME_IDS, type WorldBiomeId } from '../../project/world/contract';
 
 export interface WorldHeightfield {
   readonly size: number;

@@ -25,6 +25,25 @@ export type WorldRoadSurface = (typeof WORLD_ROAD_SURFACES)[number];
 export const WORLD_ROUTE_KINDS = ['trade', 'patrol', 'ferry', 'trail', 'caravan'] as const;
 export type WorldRouteKind = (typeof WORLD_ROUTE_KINDS)[number];
 
+/** Closed terrain biome ids; scatter `biome` names one of these (or `any`) exactly. */
+export const WORLD_BIOME_IDS = [
+  'ocean_floor',
+  'beach_sand',
+  'temperate_grass',
+  'temperate_forest',
+  'alpine_rock',
+  'snow_peak',
+  'tundra',
+  'desert_sand',
+  'savanna',
+  'tropical_rainforest',
+  'volcanic_basalt',
+  'riverbed',
+] as const;
+export type WorldBiomeId = (typeof WORLD_BIOME_IDS)[number];
+export const WORLD_SCATTER_BIOMES = ['any', ...WORLD_BIOME_IDS] as const;
+export type WorldScatterBiome = (typeof WORLD_SCATTER_BIOMES)[number];
+
 export const WORLD_SCATTER_AVOIDS = ['settlements', 'roads', 'routes', 'water', 'cliffs'] as const;
 export type WorldScatterAvoid = (typeof WORLD_SCATTER_AVOIDS)[number];
 
@@ -184,7 +203,7 @@ export interface WorldScatterClusterSpec {
 export interface WorldScatterSpec {
   readonly name: string;
   readonly asset: string;
-  readonly biomes: readonly string[];
+  readonly biomes: readonly WorldScatterBiome[];
   readonly climates: readonly WorldClimate[];
   readonly density: number;
   readonly minSpacing: number;
