@@ -1,9 +1,9 @@
 import type { CompiledHitZone, ModelDamageStateMeta } from './hitzone';
+import type { ProjectForwardDirection } from './identity';
 import type { AnimationClip } from './motion';
 import type { SceneGraph } from './scene';
 import type { TextureAsset } from './texture';
 
-export type CompiledForwardDirection = 'north' | 'south' | 'east' | 'west';
 export type AssetQualityProfile = 'creature' | 'prop' | 'block';
 
 /**
@@ -14,7 +14,7 @@ export type AssetQualityProfile = 'creature' | 'prop' | 'block';
 export interface CompiledModel {
   readonly id: string;
   readonly name: string;
-  readonly forward: CompiledForwardDirection;
+  readonly forward: ProjectForwardDirection;
   readonly profile?: AssetQualityProfile;
   readonly crowd?: boolean;
   readonly crowdFps?: number;

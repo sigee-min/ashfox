@@ -1,8 +1,6 @@
 import type * as THREE from 'three';
-import type { ProjectAssets } from './assets';
 
 export interface ProjectSceneOptions {
-  assets: ProjectAssets;
   showSkeleton: boolean;
   showTextures?: boolean;
   showWireframe: boolean;

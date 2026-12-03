@@ -252,12 +252,12 @@ export const evaluateHardGates = (
   raster: AuditRasterStats,
   telemetry: TelemetrySummary,
   telemetryAvailable: boolean,
-  craft?: CraftFloorReport,
-  model?: CompiledModel,
+  craft: CraftFloorReport,
+  model: CompiledModel,
   rawTelemetry?: AssetAuthoringTelemetry,
 ): readonly AuditGateResult[] => {
   const cleanNoise = raster.isolatedNoiseRate <= 0.2 && raster.checkerRate <= 0.18;
-  const restWorld = model ? poseBonesAt(model.scene.nodes, new Map(), 0) : new Map();
+  const restWorld = poseBonesAt(model.scene.nodes, new Map(), 0);
   return [
     ...spatialGates(scene, restWorld),
     evaluateHandheldGripGate(model, scene, rawTelemetry),

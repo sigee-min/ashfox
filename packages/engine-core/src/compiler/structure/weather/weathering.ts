@@ -265,14 +265,6 @@ const applyChimneySoot = (
   }
 };
 
-const applyEaveShadow = (
-  ctx: WeatheringContext,
-  rule: Extract<WeatheringRule, { kind: 'eave_shadow' }>,
-): void => {
-  ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]);
-  ctx.resolve(rule.into, ctx.ownerPath, [0, 0, 0]);
-};
-
 export const applyWeatheringRules = (
   ctx: WeatheringContext,
   rules: readonly WeatheringRule[],
@@ -281,7 +273,6 @@ export const applyWeatheringRules = (
     if (rule.kind === 'ground_moss') applyGroundMoss(ctx, rule);
     else if (rule.kind === 'corner_quoin') applyCornerQuoin(ctx, rule);
     else if (rule.kind === 'chimney_soot') applyChimneySoot(ctx, rule);
-    else if (rule.kind === 'eave_shadow') applyEaveShadow(ctx, rule);
     else applyExtraWeatheringRule(ctx, rule);
   }
 };

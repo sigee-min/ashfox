@@ -377,10 +377,10 @@ export const evaluatePattern = (
   h: number,
   wrap: boolean,
   baseMaterial: string,
-  lx = x,
-  ly = y,
-  bw = w,
-  bh = h,
+  lx: number,
+  ly: number,
+  bw: number,
+  bh: number,
 ): PatternSample => {
   if (pattern.kind === 'solid') return { active: true, material: baseMaterial, toneDelta: 0 };
   if (pattern.kind === 'gradient') return evalGradient(pattern, x, y, lx, ly, bw, bh, baseMaterial);

@@ -100,7 +100,6 @@ const runOneStatement = (
     return applyPatternStatement(
       statement,
       `${compose.surfaceKey}\u0000${state.chart.id}`,
-      state.chart.id,
       state.stampSeen,
       regions,
       compose.prepared,

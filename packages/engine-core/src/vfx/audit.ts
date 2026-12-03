@@ -196,22 +196,12 @@ const evaluateRuntimeBudget = (
  * Evaluate VFX quality audit across 5 pillars + hard runtime budget gates
  * (`draws <= 4`, `tris <= 2500`, `estimatedGlb <= 150KB`, `particles <= 64`).
  */
-export const auditVfx = (
-  compiled: CompiledVfx,
-  budgetOverride?: Partial<VfxBudget>,
-): VfxAuditReport => {
-  const budget: VfxBudget = {
-    maxDrawCalls: budgetOverride?.maxDrawCalls ?? DEFAULT_VFX_BUDGET.maxDrawCalls,
-    maxTriangles: budgetOverride?.maxTriangles ?? DEFAULT_VFX_BUDGET.maxTriangles,
-    maxEstimatedGlbBytes:
-      budgetOverride?.maxEstimatedGlbBytes ?? DEFAULT_VFX_BUDGET.maxEstimatedGlbBytes,
-    maxParticles: budgetOverride?.maxParticles ?? DEFAULT_VFX_BUDGET.maxParticles,
-  };
+export const auditVfx = (compiled: CompiledVfx): VfxAuditReport => {
   const m1 = evaluateTimingReadability(compiled);
   const m2 = evaluateValueContrast(compiled);
   const m3 = evaluateCleanEnvelope(compiled);
   const m4 = evaluateSilhouetteClarity(compiled);
-  const budgetResult = evaluateRuntimeBudget(compiled, budget);
+  const budgetResult = evaluateRuntimeBudget(compiled, DEFAULT_VFX_BUDGET);
   const metrics = Object.freeze([m1, m2, m3, m4, budgetResult.metric]);
   const score = round2(metrics.reduce((sum, m) => sum + m.score, 0));
   const passed = budgetResult.failures.length === 0 && metrics.every((m) => m.passed);

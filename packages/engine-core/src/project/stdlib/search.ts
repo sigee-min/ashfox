@@ -81,7 +81,6 @@ interface IndexedModule {
   readonly desc: VirtualModuleDescription;
   readonly namespace: string;
   readonly moduleTokens: ReadonlySet<string>;
-  readonly moduleVariants: ReadonlySet<string>;
   readonly domainTokens: ReadonlySet<string>;
   readonly categoryTokens: ReadonlySet<string>;
   readonly kindTokens: ReadonlySet<string>;
@@ -276,7 +275,6 @@ const indexModule = (desc: VirtualModuleDescription): IndexedModule => {
     desc,
     namespace,
     moduleTokens,
-    moduleVariants: expandTokenSet(moduleTokens),
     domainTokens,
     categoryTokens,
     kindTokens,

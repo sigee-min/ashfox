@@ -1,5 +1,4 @@
 import { round2 } from '@ashfox/internal-contracts';
-import type { WorldSourceUnit } from '../../project/world/contract';
 import type {
   WorldCompiledLandmark,
   WorldCompiledPoi,
@@ -128,7 +127,6 @@ const collectDeclaredNightLights = (
 
 /** Emits 4-stage day/night lighting curves, biome weather presets, and declared-only night lights. */
 export const compileLivingWorldState = (
-  _source: WorldSourceUnit,
   settlements: readonly WorldCompiledSettlement[],
   pois: readonly WorldCompiledPoi[],
   landmarks: readonly WorldCompiledLandmark[],

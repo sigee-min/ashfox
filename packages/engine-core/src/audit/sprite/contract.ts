@@ -1,4 +1,3 @@
-import { DEFAULT_AUDIT_THRESHOLD } from '@ashfox/internal-contracts';
 import type { SpriteAuthoringTelemetry } from '../../compiler/sprite/contract';
 import type { SpriteNineSlice, SpriteProfile } from '../../project/sprite/contract';
 import type { CanonicalTextureRaster } from '../../textures/textureRecipe/raster';
@@ -65,5 +64,3 @@ export interface SpriteAuditReport {
   readonly pillars: readonly SpriteAuditPillarReport[];
   readonly topDeductions: readonly SpriteAuditDeduction[];
 }
-
-export const DEFAULT_SPRITE_THRESHOLD = DEFAULT_AUDIT_THRESHOLD;

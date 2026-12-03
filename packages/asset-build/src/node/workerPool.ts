@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { Worker, type Transferable } from 'node:worker_threads';
 import { BuildFailure } from '../bundle/contract';
 
-export interface PoolReply<O> {
+interface PoolReply<O> {
   readonly id: number;
   readonly ok: boolean;
   readonly value?: O;

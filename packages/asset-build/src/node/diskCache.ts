@@ -66,7 +66,7 @@ const hashCompilerSources = (assetBuildNodeDir: string): string => {
   return hash.digest('hex');
 };
 
-export const computeCompilerDigest = (): string => {
+const computeCompilerDigest = (): string => {
   if (memoizedCompilerDigest !== null) return memoizedCompilerDigest;
   const selfFile = __filename;
   if (selfFile.endsWith('.ts')) {
@@ -80,7 +80,7 @@ export const computeCompilerDigest = (): string => {
   return memoizedCompilerDigest;
 };
 
-export const computeCompilerFingerprint = (toolchain: string, invalidator?: string): string => {
+const computeCompilerFingerprint = (toolchain: string, invalidator?: string): string => {
   const envInvalidator = process.env.ASHFOX_CACHE_INVALIDATOR ?? '';
   return digest(
     json({
@@ -96,7 +96,7 @@ export const computeCompilerFingerprint = (toolchain: string, invalidator?: stri
   );
 };
 
-export const isDiskCacheDisabled = (options?: NodeBuildOptions): boolean =>
+const isDiskCacheDisabled = (options?: NodeBuildOptions): boolean =>
   Boolean(options?.noCache) || process.env.ASHFOX_NO_CACHE === '1';
 
 export const createDiskCache = (

@@ -14,10 +14,7 @@ import {
   buildGreedyVoxelRegionMesh,
   buildWorldHorizonGlb,
 } from '../../src/export/targets/gltf/world/worldMesh';
-import {
-  emitWaterSurface,
-  type VoxelColumnSample,
-} from '../../src/export/targets/gltf/world/worldWater';
+import { emitWaterSurfaceFromArrays } from '../../src/export/targets/gltf/world/worldWater';
 import {
   renderWorldPerspectivePng,
   renderWorldTopMapPng,
@@ -282,17 +279,10 @@ const runMeshAndHorizonChecks = (): void => {
   assert.ok(caveWallCount >= 4, `expected inward cave sidewalls, got ${caveWallCount}`);
   assert.ok(caveEndCapCount >= 2, `expected cave terminal end cap, got ${caveEndCapCount}`);
 
-  const mkCol = (h: number): VoxelColumnSample => ({
-    h,
-    rgb: [1, 1, 1],
-    tile: 'riverbed_pebble',
-    key: `${h}:riverbed_pebble`,
-    waterTop: 0,
-    portal: false,
-  });
-  const waterMesh = emitWaterSurface(
+  const waterMesh = emitWaterSurfaceFromArrays(
     grassWorld,
-    [mkCol(-1), mkCol(-1), mkCol(-20), mkCol(-20)],
+    new Float32Array([-1, -1, -20, -20]),
+    new Float32Array(4),
     2,
     0,
     0,

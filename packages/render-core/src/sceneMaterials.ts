@@ -7,7 +7,6 @@ import {
 } from '@ashfox/engine-core';
 
 import { renderTextureRaster } from './renderTextureRaster';
-import type { ProjectAsset, ProjectAssets } from './assets';
 
 export interface ProjectMaterialLibrary {
   resolve(textureId: string | null, lightEmission?: number): THREE.Material;
@@ -15,7 +14,7 @@ export interface ProjectMaterialLibrary {
   dispose(): void;
 }
 
-export const materialEmissionIntensity = (
+const materialEmissionIntensity = (
   renderMode: TextureAsset['renderMode'],
   lightEmission = 0,
 ): number =>
@@ -29,7 +28,7 @@ const previewColor = (texture: TextureAsset): string => {
   return typeof value === 'string' ? value : '#8e98a3';
 };
 
-export const configureTextureMap = (map: THREE.Texture, texture: TextureAsset): THREE.Texture => {
+const configureTextureMap = (map: THREE.Texture, texture: TextureAsset): THREE.Texture => {
   map.magFilter = texture.sampling === 'nearest' ? THREE.NearestFilter : THREE.LinearFilter;
   map.minFilter =
     texture.raster?.backgroundAlpha === 0
@@ -99,15 +98,7 @@ const configurePbrDataMap = (map: THREE.Texture, texture: TextureAsset): THREE.T
   return map;
 };
 
-const createStoredTextureMap = (
-  texture: TextureAsset,
-  asset: ProjectAsset,
-): { map: THREE.Texture; ready: Promise<void> } =>
-  loadTextureFromBytes(texture.name, asset.bytes, asset.contentType, (map) =>
-    configureTextureMap(map, texture),
-  );
-
-export interface TextureResource {
+interface TextureResource {
   texture: TextureAsset;
   map: THREE.Texture | null;
   mrMap: THREE.Texture | null;
@@ -130,7 +121,6 @@ const loadOptionalPbrMap = (
 
 const collectTextureResources = (
   document: ProjectDocument,
-  assets: ProjectAssets,
   showTextures: boolean,
 ): { resources: Map<string, TextureResource>; readiness: Promise<void>[] } => {
   const readiness: Promise<void>[] = [];
@@ -139,10 +129,6 @@ const collectTextureResources = (
     let map: THREE.Texture | null = null;
     if (texture.raster) {
       map = createRasterTextureMap(document, texture);
-    } else if (assets[texture.id]) {
-      const stored = createStoredTextureMap(texture, assets[texture.id]);
-      map = stored.map;
-      readiness.push(stored.ready);
     } else {
       readiness.push(Promise.reject(new Error(`Texture "${texture.name}" has no local bytes.`)));
     }
@@ -348,11 +334,10 @@ export const createStudioEnvironmentMap = (
 
 export const createProjectMaterials = (
   document: ProjectDocument,
-  assets: ProjectAssets,
   untexturedColor = '#808892',
   showTextures = true,
 ): ProjectMaterialLibrary => {
-  const { resources, readiness } = collectTextureResources(document, assets, showTextures);
+  const { resources, readiness } = collectTextureResources(document, showTextures);
   const materials = new Map<string, THREE.Material>();
   const fallback = new THREE.MeshStandardMaterial({ color: untexturedColor, roughness: 0.9 });
 

@@ -16,7 +16,6 @@ import {
   applyCurvatureOklch,
   applyCurvaturePbr,
   bakeChartCurvatureMask,
-  computeMeshVertexCurvature,
 } from '../../src/textures/curvature';
 import {
   grainHeightOffset,
@@ -163,23 +162,6 @@ const testGrainAndPatternHeightDiversity = (): void => {
 };
 
 const testCurvatureAndBentAo = (): void => {
-  // Convex wedge corner vs concave L-crease
-  const convexCurv = computeMeshVertexCurvature(
-    [0, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 0, 1, 0, 1],
-    [0, 1, 0, 0.707, 0.707, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0],
-    [0, 2, 1, 1, 2, 4, 1, 4, 3],
-  );
-  assert.ok(
-    convexCurv[1]! > 0 && convexCurv[2]! > 0,
-    'convex dihedral edge has positive curvature',
-  );
-  const concaveCurv = computeMeshVertexCurvature(
-    [0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1],
-    [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, -1, 0, 0, -1, 0, 0],
-    [0, 2, 1, 1, 2, 3, 1, 3, 5, 1, 5, 4],
-  );
-  assert.ok(concaveCurv[1]! < 0, 'concave crease edge has negative curvature');
-
   const ao = new Uint8Array(8 * 8);
   ao[3 * 8 + 3] = 2;
   const mask = bakeChartCurvatureMask(

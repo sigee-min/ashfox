@@ -157,15 +157,14 @@ const testTwoBounceRadiosityAndPerformance = (): void => {
   const room = makeTavernRoom();
   const ir = makeTavernIr();
   const b1 = computeInteriorRadiosity(room, ir, { bounces: 1 }, [0.2, -0.75, 0.63]);
+  const t0 = performance.now();
   const b2 = computeInteriorRadiosity(room, ir, { bounces: 2 }, [0.2, -0.75, 0.63]);
+  const computeMs = performance.now() - t0;
   const b2Repeat = computeInteriorRadiosity(room, ir, { bounces: 2 }, [0.2, -0.75, 0.63]);
 
   // The 3ms budget holds on the quiet main-branch bench; shared PR runners get a regression guard.
   const budgetMs = process.env.ASHFOX_FULL_BENCH === '1' ? 3 : 100;
-  assert.ok(
-    b2.compute_ms < budgetMs,
-    `Expected < ${budgetMs}ms radiosity compute, got ${b2.compute_ms}ms`,
-  );
+  assert.ok(computeMs < budgetMs, `Expected < ${budgetMs}ms radiosity compute, got ${computeMs}ms`);
   for (const k of ['bounce_r', 'bounce_g', 'bounce_b', 'sun_patch_r', 'contact_ao'] as const)
     assert.deepEqual(b2[k], b2Repeat[k]);
 
@@ -214,7 +213,6 @@ const testTwoBounceRadiosityAndPerformance = (): void => {
     sun_patch_g: u0,
     sun_patch_b: u0,
     contact_ao: u255,
-    compute_ms: 0,
   };
   const fTile = box('fl', [24, 15, 48], [40, 16, 64], 'oak_planks', 'opaque', {
     semantic_tag: 'floor_plank',

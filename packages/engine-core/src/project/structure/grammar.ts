@@ -90,31 +90,26 @@ const BINARY_OPS: Readonly<Partial<Record<string, (a: number, b: number) => numb
   '/': (a, b) => (b !== 0 ? a / b : null),
 };
 
-const evalBinaryConst = (
-  op: string,
-  left: AshfoxExpr,
-  right: AshfoxExpr,
-  file: string,
-): number | null => {
+const evalBinaryConst = (op: string, left: AshfoxExpr, right: AshfoxExpr): number | null => {
   const fn = BINARY_OPS[op];
   if (!fn) return null;
-  const l = evalConstNum(left, file);
-  const r = evalConstNum(right, file);
+  const l = evalConstNum(left);
+  const r = evalConstNum(right);
   if (l === null || r === null) return null;
   return fn(l, r);
 };
 
-const evalConstNum = (expr: AshfoxExpr, file: string): number | null => {
+const evalConstNum = (expr: AshfoxExpr): number | null => {
   if (expr.kind === 'number') {
     const valid = expr.unit === 'plain' || expr.unit === 'block' || expr.unit === 'degree';
     return valid ? ashfoxNumberRatio(expr) : null;
   }
   if (expr.kind === 'unary') {
-    const inner = evalConstNum(expr.operand, file);
+    const inner = evalConstNum(expr.operand);
     if (inner === null) return null;
     return expr.operator === '-' ? -inner : inner;
   }
-  if (expr.kind === 'binary') return evalBinaryConst(expr.operator, expr.left, expr.right, file);
+  if (expr.kind === 'binary') return evalBinaryConst(expr.operator, expr.left, expr.right);
   return null;
 };
 
@@ -134,7 +129,7 @@ export const exprToAttrValue = (expr: AshfoxExpr, file: string): unknown => {
     }
     if (expr.unit === 'degree') return ashfoxNumberRatio(expr);
   }
-  const num = evalConstNum(expr, file);
+  const num = evalConstNum(expr);
   if (num !== null) return num;
   return exprToScalar(expr, file);
 };
@@ -328,11 +323,7 @@ export const asOptFacing = (
 ): CardinalFacing | undefined =>
   entry === undefined ? undefined : asFacing(file, entry.span ?? span, entry);
 
-export const asRotate = (
-  file: string,
-  _span: SourceSpan,
-  entry: AttrEntry | undefined,
-): BlockRotation => {
+export const asRotate = (file: string, entry: AttrEntry | undefined): BlockRotation => {
   if (entry === undefined) return 0;
   const val = entry.value;
   return val === 0 || val === 90 || val === 180 || val === 270

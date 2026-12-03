@@ -184,7 +184,6 @@ const readPatternSettings = (
 export const applyPatternStatement = (
   statement: PatternStatement,
   chartKey: string,
-  chartId: string,
   stampSeen: boolean,
   regions: readonly TextureRegion[],
   prepared: PreparedTexture,
@@ -223,9 +222,8 @@ export const applyPatternStatement = (
     return applyAoPattern(statement, chartKey, regions, context, grid, scene, report);
   }
   if (statement.algorithm === 'edge') {
-    return applyEdgePattern(statement, regions, prepared, context, grid, report);
+    return applyEdgePattern(statement, regions, context, grid, report);
   }
-  void chartId;
   const settings = readPatternSettings(statement, prepared, context, report);
   if (settings === null) return false;
   return applyPattern(grid, regions, settings, issueFrom(report), report.path, statement.span);

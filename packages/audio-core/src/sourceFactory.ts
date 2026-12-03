@@ -22,11 +22,11 @@ import { createVoice } from './voice';
 import { createWaveguide } from './waveguide';
 import { createWhoosh } from './whoosh';
 
-export type StereoSampler = (i: number, outLR: Float64Array) => void;
+type StereoSampler = (i: number, outLR: Float64Array) => void;
 
-export type BipolarDomain = 'noise' | 'breath' | 'jitter' | 'trill-phase';
+type BipolarDomain = 'noise' | 'breath' | 'jitter' | 'trill-phase';
 
-export interface SourceFactoryContext {
+interface SourceFactoryContext {
   readonly event: Event;
   readonly rate: number;
   readonly channels: 1 | 2;
@@ -34,7 +34,7 @@ export interface SourceFactoryContext {
   readonly bipolar: (domain: BipolarDomain) => () => number;
 }
 
-export type SourceFactory = (source: SoundSource, ctx: SourceFactoryContext) => StereoSampler;
+type SourceFactory = (source: SoundSource, ctx: SourceFactoryContext) => StereoSampler;
 
 const defineSourceFactory = <K extends SoundSource['kind']>(
   factory: (
@@ -115,19 +115,17 @@ const createNoiseSampler = (source: NoiseSource, ctx: SourceFactoryContext): Ste
 };
 
 /** Closed immutable strategy registry mapping each sound source kind to its sampler factory. */
-export const SOURCE_FACTORIES: Readonly<Record<SoundSource['kind'], SourceFactory>> = Object.freeze(
-  {
-    osc: defineSourceFactory<'osc'>(createOscSampler),
-    fm: defineSourceFactory<'fm'>(createFmSampler),
-    vocal: defineSourceFactory<'vocal'>(createVocalSampler),
-    chirp: defineSourceFactory<'chirp'>(createChirpSampler),
-    material: defineSourceFactory<'material'>(createMaterialSampler),
-    granular: defineSourceFactory<'granular'>(createGranularSampler),
-    whoosh: defineSourceFactory<'whoosh'>(createWhooshSampler),
-    waveguide: defineSourceFactory<'waveguide'>(createWaveguideSampler),
-    noise: defineSourceFactory<'noise'>(createNoiseSampler),
-  },
-);
+const SOURCE_FACTORIES: Readonly<Record<SoundSource['kind'], SourceFactory>> = Object.freeze({
+  osc: defineSourceFactory<'osc'>(createOscSampler),
+  fm: defineSourceFactory<'fm'>(createFmSampler),
+  vocal: defineSourceFactory<'vocal'>(createVocalSampler),
+  chirp: defineSourceFactory<'chirp'>(createChirpSampler),
+  material: defineSourceFactory<'material'>(createMaterialSampler),
+  granular: defineSourceFactory<'granular'>(createGranularSampler),
+  whoosh: defineSourceFactory<'whoosh'>(createWhooshSampler),
+  waveguide: defineSourceFactory<'waveguide'>(createWaveguideSampler),
+  noise: defineSourceFactory<'noise'>(createNoiseSampler),
+});
 
 /** Instantiate the stereo sample generator for a scheduled sound event. */
 export const createSourceSampler = (event: Event, rate: number, channels: 1 | 2): StereoSampler => {

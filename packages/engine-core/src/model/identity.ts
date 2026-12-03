@@ -1,7 +1,3 @@
-import { PROJECT_DOCUMENT_SCHEMA_VERSION as CURRENT_PROJECT_DOCUMENT_SCHEMA_VERSION } from '@ashfox/internal-contracts';
-
-export const PROJECT_DOCUMENT_SCHEMA_VERSION = CURRENT_PROJECT_DOCUMENT_SCHEMA_VERSION;
-
 export type ProjectId = string;
 export type EntityId = string;
 export type AssetId = string;

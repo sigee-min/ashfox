@@ -303,7 +303,6 @@ export interface InteriorRadiosityField {
   readonly sun_patch_g: Uint8Array;
   readonly sun_patch_b: Uint8Array;
   readonly contact_ao: Uint8Array;
-  readonly compute_ms: number;
 }
 
 export interface InteriorSunShaftConfig {

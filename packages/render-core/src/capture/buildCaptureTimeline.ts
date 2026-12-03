@@ -4,11 +4,11 @@ import { effectivelyVisibleSceneNodeIds } from '@ashfox/engine-core';
 import { resolveBuildReviewClip } from './buildReviewClip';
 
 export const BUILD_CAPTURE_FPS = 10;
-export const MAX_BUILD_CAPTURE_FRAMES = 300;
+const MAX_BUILD_CAPTURE_FRAMES = 300;
 
-export type BuildCaptureCategory = 'start' | 'geometry' | 'texture' | 'motion' | 'complete';
+type BuildCaptureCategory = 'start' | 'geometry' | 'texture' | 'motion' | 'complete';
 
-export interface BuildCaptureEvent {
+interface BuildCaptureEvent {
   readonly id: string;
   readonly category: BuildCaptureCategory;
   readonly label: string;
@@ -16,7 +16,7 @@ export interface BuildCaptureEvent {
   readonly holdFrames: number;
 }
 
-export interface BuildCaptureFrame {
+interface BuildCaptureFrame {
   readonly index: number;
   readonly eventIndex: number;
   readonly eventFrameIndex: number;
@@ -24,7 +24,7 @@ export interface BuildCaptureFrame {
   readonly progress: number;
 }
 
-export interface BuildCapturePlan {
+interface BuildCapturePlan {
   readonly fps: number;
   readonly events: readonly BuildCaptureEvent[];
   readonly frames: readonly BuildCaptureFrame[];

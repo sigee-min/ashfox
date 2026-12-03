@@ -110,7 +110,6 @@ export type WeatheringRule =
   | Readonly<{ kind: 'ground_moss'; height: number; target: string; into: string; rate: number }>
   | Readonly<{ kind: 'corner_quoin'; target: string; corners: string }>
   | Readonly<{ kind: 'chimney_soot'; radius: number; rate: number }>
-  | Readonly<{ kind: 'eave_shadow'; target: string; into: string; rate: number }>
   | Readonly<{
       kind: 'rust_streak';
       target?: string;

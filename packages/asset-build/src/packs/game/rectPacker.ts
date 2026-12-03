@@ -1,6 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
 
-export interface PackRectInput {
+interface PackRectInput {
   readonly id: string;
   readonly width: number;
   readonly height: number;
@@ -14,14 +14,14 @@ export interface PackedRect {
   readonly height: number;
 }
 
-export interface PackRectsOptions {
+interface PackRectsOptions {
   readonly padding?: number;
   readonly maxWidth?: number;
   readonly maxHeight?: number;
   readonly powerOfTwo?: boolean;
 }
 
-export interface PackRectsResult {
+interface PackRectsResult {
   readonly width: number;
   readonly height: number;
   readonly slots: readonly PackedRect[];

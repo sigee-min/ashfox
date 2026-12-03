@@ -15,8 +15,8 @@ import {
   type SoundAuditPillarReport,
 } from './auditScoring';
 
-export type SoundQualityGrade = 'fail' | 'needs_work' | 'pass' | 'excellent';
-export type SoundGateId =
+type SoundQualityGrade = 'fail' | 'needs_work' | 'pass' | 'excellent';
+type SoundGateId =
   | 'audible_headroom'
   | 'no_dc_offset'
   | 'bounded_silence'
@@ -26,14 +26,14 @@ export type SoundGateId =
   | 'stereo_phase'
   | 'variant_distinctness';
 
-export interface SoundAuditGateResult {
+interface SoundAuditGateResult {
   readonly id: SoundGateId;
   readonly passed: boolean;
   readonly message: string;
   readonly fix: string;
 }
 
-export interface SoundAuditOptions {
+interface SoundAuditOptions {
   readonly profile?: SoundProfile;
   readonly threshold?: number;
 }

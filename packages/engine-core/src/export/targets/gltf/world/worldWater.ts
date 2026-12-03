@@ -1,15 +1,6 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { pushQuadFlat, type GreedyMeshBuffers } from './worldBuffer';
 
-export interface VoxelColumnSample {
-  readonly h: number;
-  readonly rgb: readonly [number, number, number];
-  readonly tile: import('./worldAtlas').TerrainAtlasTile;
-  readonly key: string;
-  readonly waterTop: number;
-  readonly portal: boolean;
-}
-
 const WATER_BAND_R = new Float64Array([0.76, 0.22, 0.14, 0.08]);
 const WATER_BAND_G = new Float64Array([0.92, 0.68, 0.45, 0.24]);
 const WATER_BAND_B = new Float64Array([0.96, 0.72, 0.66, 0.48]);
@@ -280,24 +271,4 @@ export const emitWaterSurfaceFromArrays = (
   }
   emitWaterfallSheets(product, originX, originZ, n * stepM, buf);
   return buf.indices.length > 0 ? buf : null;
-};
-
-/** Emits greedy-merged depth/foam water surface quads and geometric waterfall cascades. */
-export const emitWaterSurface = (
-  product: WorldProduct,
-  cols: readonly VoxelColumnSample[],
-  n: number,
-  originX: number,
-  originZ: number,
-  stepM: number,
-): GreedyMeshBuffers | null => {
-  const count = n * n;
-  const heights = new Float32Array(count);
-  const waterTops = new Float32Array(count);
-  for (let i = 0; i < count; i += 1) {
-    const c = cols[i]!;
-    heights[i] = c.h;
-    waterTops[i] = c.waterTop;
-  }
-  return emitWaterSurfaceFromArrays(product, heights, waterTops, n, originX, originZ, stepM);
 };

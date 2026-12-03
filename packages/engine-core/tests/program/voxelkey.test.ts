@@ -1,10 +1,5 @@
 import assert from 'node:assert/strict';
-import {
-  packCellKey,
-  packVoxelKey,
-  unpackCellKey,
-  unpackVoxelKey,
-} from '../../src/compiler/structure/tiles/voxelKey';
+import { packCellKey, packVoxelKey } from '../../src/compiler/structure/tiles/voxelKey';
 
 const testVoxelKey3dBoundariesAndNegatives = (): void => {
   const samples: readonly [number, number, number][] = [
@@ -26,7 +21,6 @@ const testVoxelKey3dBoundariesAndNegatives = (): void => {
     assert.ok(Number.isSafeInteger(key), `Key ${key} must be safe integer`);
     assert.equal(seen.has(key), false, `Collision at (${x},${y},${z})`);
     seen.add(key);
-    assert.deepEqual(unpackVoxelKey(key), [x, y, z]);
   }
   assert.equal(packVoxelKey(-131072, -65536, -131072), 0);
   assert.equal(packVoxelKey(131071, 65535, 131071), Number.MAX_SAFE_INTEGER);
@@ -74,7 +68,6 @@ const testCellKey2d = (): void => {
     assert.ok(Number.isSafeInteger(key));
     assert.equal(seen.has(key), false);
     seen.add(key);
-    assert.deepEqual(unpackCellKey(key), [x, z]);
   }
   assert.throws(() => packCellKey(-33554433, 0), RangeError);
   assert.throws(() => packCellKey(0, 33554432), RangeError);

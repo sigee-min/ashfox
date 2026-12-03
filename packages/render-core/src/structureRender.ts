@@ -6,10 +6,10 @@ import { createObservationDiorama } from './diorama';
 import { appendBakedBatches } from './structureMaterials';
 import { appendCustomInstances, appendWarmPointLights } from './structureProps';
 
-export type BakedMesh = StructureProduct['bakedMesh'];
-export type PlayableMeta = StructureProduct['playableMeta'];
-export type FloorMeta = StructureProduct['grid']['floors'][number];
-export type RoomMeta = StructureProduct['grid']['rooms'][number];
+type BakedMesh = StructureProduct['bakedMesh'];
+type PlayableMeta = StructureProduct['playableMeta'];
+type FloorMeta = StructureProduct['grid']['floors'][number];
+type RoomMeta = StructureProduct['grid']['rooms'][number];
 
 export interface StructureObservationSlice {
   readonly label: string;
@@ -48,7 +48,6 @@ const appendStructureGeometry = async (
   activeMesh: BakedMesh,
   options: StructureSceneBuildOptions,
   disposables: (() => void)[],
-  signal: AbortSignal,
 ): Promise<void> => {
   const clipPlanes =
     options.clipY !== undefined && options.bakedMesh === undefined
@@ -58,14 +57,7 @@ const appendStructureGeometry = async (
     appendBakedBatches(root, activeMesh, options.twilight ?? false, clipPlanes, disposables);
   }
   if (activeMesh.instances.length > 0) {
-    await appendCustomInstances(
-      root,
-      activeMesh,
-      payload.customModels,
-      options.clipY,
-      disposables,
-      signal,
-    );
+    await appendCustomInstances(root, activeMesh, payload.customModels, options.clipY, disposables);
   }
 };
 
@@ -73,13 +65,12 @@ const appendStructureGeometry = async (
 export const buildStructureScene = async (
   payload: StructureObservationPayload,
   options: StructureSceneBuildOptions,
-  signal: AbortSignal,
 ): Promise<StructureSceneHandle> => {
   const root = new THREE.Group();
   root.name = 'ashfoxStructureScene';
   const disposables: (() => void)[] = [];
   const activeMesh = options.bakedMesh ?? payload.bakedMesh;
-  await appendStructureGeometry(root, payload, activeMesh, options, disposables, signal);
+  await appendStructureGeometry(root, payload, activeMesh, options, disposables);
   appendWarmPointLights(root, payload.playableMeta, activeMesh, options);
   root.updateMatrixWorld(true);
   const [w, h, d] = payload.size;

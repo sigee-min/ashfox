@@ -68,7 +68,7 @@ const parsePlaceOp = (stmt: AshfoxNamedBlock, file: string): StructureOp => {
     op: 'place',
     prefab: stmt.name,
     at: asVec3(file, stmt.span, attrs.at, 'at'),
-    rotate: asRotate(file, stmt.span, attrs.rotate),
+    rotate: asRotate(file, attrs.rotate),
   };
 };
 
@@ -80,7 +80,7 @@ const parseCompoundPlaceOp = (stmt: AshfoxNamedBlock, file: string): StructureOp
     op: 'compound_place',
     alias: stmt.name,
     at: asVec3(file, stmt.span, attrs.at, 'at'),
-    rotate: asRotate(file, stmt.span, attrs.rotate),
+    rotate: asRotate(file, attrs.rotate),
   };
 };
 

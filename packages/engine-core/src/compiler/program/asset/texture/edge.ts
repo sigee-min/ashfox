@@ -3,7 +3,6 @@ import type {
   ProgramTextureChart,
 } from '../../../../project/program/syntax/contract';
 import { properties, readInteger, type TextureExpressionContext } from './expressions';
-import type { PreparedTexture } from './prepare';
 import { paint, sampleBudget, type PaintGrid, type PaintTone, type TextureRegion } from './raster';
 import { propertyIssue, type TextureReporter } from './report';
 
@@ -131,7 +130,6 @@ const applyRegionEdge = (
 export const applyEdgePattern = (
   statement: PatternStatement,
   regions: readonly TextureRegion[],
-  _prepared: PreparedTexture,
   context: TextureExpressionContext,
   grid: PaintGrid,
   report: TextureReporter,

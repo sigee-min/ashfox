@@ -1,11 +1,5 @@
-import type {
-  AssetId,
-  ClipId,
-  ProjectId,
-  ProjectSettings,
-  Revision,
-  PROJECT_DOCUMENT_SCHEMA_VERSION,
-} from './identity';
+import type { PROJECT_DOCUMENT_SCHEMA_VERSION } from '@ashfox/internal-contracts';
+import type { AssetId, ClipId, ProjectId, ProjectSettings, Revision } from './identity';
 import type { AnimationClip } from './motion';
 import type { SceneGraph } from './scene';
 import type { TextureAsset } from './texture';

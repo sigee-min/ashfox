@@ -1,5 +1,4 @@
 export {
-  DEFAULT_SPRITE_THRESHOLD,
   type SpriteAuditDeduction,
   type SpriteGateId as SpriteAuditGateId,
   type SpriteAuditGateResult,

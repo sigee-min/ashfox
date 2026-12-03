@@ -94,7 +94,7 @@ const mergeModelHooks = (
   resolved: HooksDocument | undefined,
   telemetry?: AssetAuthoringTelemetry,
 ): HooksDocument | undefined => {
-  const colliders = computeModelColliders(model, undefined, telemetry);
+  const colliders = computeModelColliders(model, telemetry);
   const damageState = model.damageState;
   const hasExtra = colliders.colliders.length > 0 || damageState !== undefined;
   if (!hasExtra) return resolved;

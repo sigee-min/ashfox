@@ -10,7 +10,7 @@ interface CachedPackMeta {
   readonly files: readonly { readonly path: string; readonly sha256: string }[];
 }
 
-export interface PackArtifactWithHash extends Artifact {
+interface PackArtifactWithHash extends Artifact {
   readonly sha256?: string;
 }
 

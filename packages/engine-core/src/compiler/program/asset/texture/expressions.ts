@@ -365,7 +365,6 @@ export const readTexelVector = (
 
 export const readStampPixels = (
   declaration: ProgramTextureStampDecl,
-  _context: TextureExpressionContext,
   path: string,
   issue: AssetTextureIssue,
 ): string | null => {

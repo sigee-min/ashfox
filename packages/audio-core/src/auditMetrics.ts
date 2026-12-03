@@ -35,7 +35,7 @@ export interface SoundMetrics {
   readonly envelope: readonly number[];
 }
 
-export const decodeWavStereo = (
+const decodeWavStereo = (
   wav: Uint8Array,
   channels: 1 | 2,
 ): { readonly left: Float64Array; readonly right: Float64Array; readonly mono: Float64Array } => {

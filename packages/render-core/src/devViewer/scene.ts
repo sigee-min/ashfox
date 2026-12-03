@@ -95,12 +95,11 @@ export const mountModelContent = async (
 ): Promise<void> => {
   ctx.dom.preview2d.style.display = 'none';
   const proj = projectToThreeScene(doc, {
-    assets: {},
     showSkeleton: true,
     showTextures: true,
     showWireframe: false,
   });
-  await waitForProjectionTextures(proj, new AbortController().signal);
+  await waitForProjectionTextures(proj);
   proj.root.updateMatrixWorld(true);
   const bounds = new THREE.Box3().setFromObject(proj.root);
   fitDirectionalShadowBounds(ctx.activeScene, bounds);
@@ -122,11 +121,7 @@ export const mountStructureContent = async (
   inspectRefs: readonly DevInspectRef[],
 ): Promise<void> => {
   ctx.dom.preview2d.style.display = 'none';
-  const handle = await buildStructureScene(
-    structure,
-    { dioramaBase: true },
-    new AbortController().signal,
-  );
+  const handle = await buildStructureScene(structure, { dioramaBase: true });
   ctx.activeScene.add(handle.root);
   handle.root.traverse((o) => {
     if (o instanceof THREE.Mesh) ctx.selectable.push(o);

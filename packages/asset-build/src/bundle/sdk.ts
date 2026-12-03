@@ -139,7 +139,7 @@ const toCatalogSdkAsset = (
   };
 };
 
-export const buildSdkManifest = (
+const buildSdkManifest = (
   workspaceName: string,
   catalog: Catalog,
   artifacts: readonly Artifact[],

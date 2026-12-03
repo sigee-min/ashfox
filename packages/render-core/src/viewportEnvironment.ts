@@ -186,7 +186,7 @@ const addRadialDiscMesh = (
   disposables.push(texture, geometry, material);
 };
 
-export interface GroundContactShadow {
+interface GroundContactShadow {
   readonly object: THREE.Group;
   readonly dispose: () => void;
 }
