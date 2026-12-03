@@ -237,7 +237,6 @@ export const captureModelFlipbook = async (
   const bg = v.background === 'environment' ? 'transparent' : v.background;
   fillBackground(sheet.context, sheet.canvas.width, sheet.canvas.height, bg);
   const projection = projectToThreeScene(model, {
-    assets: {},
     showSkeleton: v.skeleton,
     showTextures: v.textures,
     showWireframe: v.wireframe,
@@ -251,7 +250,7 @@ export const captureModelFlipbook = async (
   });
   try {
     surface.scene.add(projection.root);
-    await waitForProjectionTextures(projection, new AbortController().signal);
+    await waitForProjectionTextures(projection);
     renderFlipbookTiles(model, projection, surface, sheet, v, clip, tileW, tileH);
     return { mime: 'image/png', data: sheet.canvas.toDataURL('image/png').split(',')[1]! };
   } finally {

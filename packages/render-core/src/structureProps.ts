@@ -60,7 +60,6 @@ export const appendCustomInstances = async (
   customModels: Readonly<Record<string, CompiledModel>>,
   clipY: number | undefined,
   disposables: (() => void)[],
-  signal: AbortSignal,
 ): Promise<void> => {
   const grouped = new Map<string, PropInstance[]>();
   for (const inst of bakedMesh.instances) {
@@ -75,13 +74,12 @@ export const appendCustomInstances = async (
     const projection = projectToThreeScene(
       compiledModelToProjectDocument(model, { revision: 'structure-prop' }),
       {
-        assets: {},
         showSkeleton: false,
         showTextures: true,
         showWireframe: false,
       },
     );
-    await waitForProjectionTextures(projection, signal);
+    await waitForProjectionTextures(projection);
     projection.root.updateMatrixWorld(true);
     projection.root.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
