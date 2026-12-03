@@ -6,6 +6,7 @@ const path = require('node:path');
 const { execFileSync, spawn } = require('node:child_process');
 const { buildSync } = require('esbuild');
 const { ASSET_CATALOG } = require('./catalog.js');
+const { listShowcaseWorkspaces, collectExportDirectories } = require('./workspaces.js');
 
 const root = path.resolve(__dirname, '../..');
 const outDir = path.join(root, 'assets/catalog/thumbs');
@@ -67,14 +68,18 @@ const compileGlbs = (temp) => {
   fs.cpSync(path.join(root, 'showcase'), path.join(temp, 'showcase'), {
     recursive: true,
   });
-  const built = JSON.parse(
-    execFileSync(
-      process.execPath,
-      [cli, 'build', path.join(temp, 'showcase/.ashfoxworkspace'), '--json'],
-      { cwd: temp, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
-    ),
-  ).result;
-  const byId = new Map(built.exports.map((exp) => [exp.id, exp.directory]));
+  // Main showcase plus every per-game pack workspace under showcase/packs/*.
+  const byId = collectExportDirectories(
+    listShowcaseWorkspaces(root),
+    (rel) =>
+      JSON.parse(
+        execFileSync(process.execPath, [cli, 'build', path.join(temp, rel), '--json'], {
+          cwd: temp,
+          encoding: 'utf8',
+          maxBuffer: 64 * 1024 * 1024,
+        }),
+      ).result,
+  );
   const glbs = new Map();
   for (const entry of TARGETS) {
     const expId = entry.exportId || entry.id;

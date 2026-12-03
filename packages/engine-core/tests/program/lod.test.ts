@@ -65,6 +65,8 @@ const walkFiles = (rootDir: string, base: string): DirectoryFile[] => {
   const out: DirectoryFile[] = [];
   for (const entry of fs.readdirSync(rootDir, { withFileTypes: true })) {
     if (entry.name === 'dist' || entry.name === 'build') continue;
+    // Per-game pack workspaces under showcase/packs are ignored by the main workspace.
+    if (!base && entry.name === 'packs') continue;
     const rel = base ? `${base}/${entry.name}` : entry.name;
     const full = path.join(rootDir, entry.name);
     if (entry.isDirectory()) out.push(...walkFiles(full, rel));

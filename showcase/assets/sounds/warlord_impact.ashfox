@@ -1,0 +1,76 @@
+ashfox 1
+sound warlord_impact {
+  preview inspect { sheet = inspect; }
+  profile = impact;
+  duration = 1.0s;
+  seed = 7741;
+  space { preset = courtyard; mix = 18%; decay = 0.9s; }
+
+  // Sub: packed earth caving under a two-handed slam
+  voice earth_sub : osc {
+    waveform = sine;
+    pitch = log(0: 96hz -> 0.2: 58hz -> 1: 44hz);
+    highpass = 30hz;
+    lowpass = 220hz;
+    gain { env = ad; attack = 2ms; peak = 0.75; curve = exp; }
+  }
+
+  // Body: thick thud with a little tube grit
+  voice earth_body : osc {
+    waveform = triangle;
+    pitch = log(0: 210hz -> 0.25: 120hz -> 1: 96hz);
+    highpass = 70hz;
+    lowpass = 900hz;
+    eq { low = (140hz, 3db); }
+    drive : tube { amount = 1.5; }
+    gain { env = ad; attack = 2ms; peak = 0.7; curve = exp; }
+  }
+
+  // Mid character: dull rust-black iron cleaver ring
+  voice cleaver_clank : modal_plate {
+    material = steel;
+    pitch = 420hz;
+    size = 0.8;
+    hardness = 0.7;
+    damping = 0.66;
+    brightness = 0.62;
+    modes = 4;
+    strike = mallet;
+    highpass = 220hz;
+    filter : lowpass { cutoff = 7600hz; q = 0.7; }
+    eq { mid = (1800hz, -3db, 1.0); }
+    gain { env = ad; attack = 2ms; peak = 0.85; curve = exp; }
+  }
+
+  // Controlled transient: the bite into the ground
+  voice bite : noise {
+    color = pink;
+    filter : bandpass { cutoff = log(0: 4600hz -> 1: 2400hz); q = 0.8; }
+    highpass = 900hz;
+    lowpass = 8000hz;
+    gain { env = ad; attack = 2ms; peak = 0.9; curve = exp; }
+  }
+
+  // Air: grit and pebbles kicked up, then settling
+  voice grit : noise {
+    color = pink;
+    filter : bandpass { cutoff = log(0: 7200hz -> 0.5: 4200hz -> 1: 2200hz); q = 0.7; }
+    highpass = 600hz;
+    lowpass = 11000hz;
+    gain { env = ad; attack = 4ms; peak = 0.6; curve = exp; }
+  }
+
+
+  seq slam {
+    start = 4ms;
+    step sub { voice = earth_sub; at = 0ms; duration = 680ms; vary_pitch = -30cents..30cents; }
+    step body { voice = earth_body; at = 1ms; duration = 420ms; vary_pitch = -40cents..40cents; }
+    step clank { voice = cleaver_clank; at = 3ms; duration = 260ms; vary_pitch = -45cents..45cents; }
+    step bite { voice = bite; at = 0ms; duration = 110ms; vary_gain = 88%..112%; }
+    step grit { voice = grit; at = 12ms; duration = 620ms; vary_gain = 88%..112%; }
+  }
+
+  variants { base = 42; alternate = 43; }
+  playback = oneshot;
+  master { gain = 3.5db; target = -12lufs; peak = -1.5db; punch = 50%; warmth = 24%; air = 8%; glue = 16%; limit = true; }
+}

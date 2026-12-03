@@ -1,0 +1,168 @@
+ashfox 1
+module crossbow_skins{
+import "std/model/anatomy/human_body" as body_kit;
+import "std/core/material/metal" as metal;
+import "std/core/material/wood" as wood;
+import "./crossbow_kit.ashfox" as kit;
+export surface merc_body_skin: body_kit.HumanBodySurface{
+material=double;
+texture atlas{
+density=2;atlas=(128px,128px);background=void;background_alpha=0;
+palette{
+void=#000000;
+gambeson=(#7a6a4c,#a8936a,#d2bd92);
+gambeson_deep=(#4f4430,#6f5f44,#93805d);
+madder=(#5c1f1c,#8c322b,#bd5a48);
+leather=(#3f2a1c,#6a4630,#946747);
+leather_dark=(#2a1c13,#44301f,#634631);
+skin=(#a86e52,#d39a7a,#f2c2a2);
+stubble=(#3d2c22,#5c4433,#7d604a);
+iron=(#4b5058,#747b86,#a9b0ba);
+brass=(metal.MetalParams.gold_shadow,metal.MetalParams.gold_base,metal.MetalParams.gold_light);
+}
+stamp buckle{pixels="bbb/b.b/bbb";b=brass;}
+stamp quilt_row{pixels="d.d.d.d.d.d.";d=gambeson_deep;}
+chart pelvis box{fill=gambeson_deep;roughness=0.86;grain=cloth;pattern border{paint=leather;width=1px;edges=top;}pattern ao{strength=0.35;radius=0.6u;}}
+chart belt box{fill=leather;roughness=0.70;grain=clustered;pattern border{paint=brass;width=1px;edges=bottom;}face north{stamp buckle{at=(6px,0px);protect=true;}}}
+chart waist box{fill=gambeson;roughness=0.88;grain=cloth;pattern gradient{to=gambeson_deep;axis=y;space=local;soft=0.3;}pattern ao{strength=0.35;radius=0.7u;}face north{stamp quilt_row{at=(2px,3px);}}}
+chart chest box{fill=gambeson;roughness=0.88;grain=cloth;pattern gradient{to=gambeson_deep;axis=y;space=local;soft=0.3;}pattern ao{strength=0.4;radius=0.8u;}face north{stamp quilt_row{at=(3px,4px);}stamp quilt_row{at=(3px,8px);}}}
+chart chest_detail box{fill=madder;roughness=0.80;grain=cloth;pattern border{paint=brass;width=1px;edges=all;}}
+chart shoulder box{fill=madder;roughness=0.80;grain=cloth;pattern border{paint=gambeson_deep;width=1px;edges=bottom;}pattern ao{strength=0.3;radius=0.5u;}}
+chart neck box{fill=skin;roughness=0.76;grain=soft;pattern ao{strength=0.3;radius=0.5u;}}
+chart head box{fill=skin;roughness=0.76;grain=soft;pattern gradient{to=stubble;axis=y;space=local;soft=0.6;}pattern ao{strength=0.3;radius=0.7u;}}
+chart jaw box{fill=stubble;roughness=0.82;grain=soft;pattern border{paint=skin;width=1px;edges=top;}}
+chart brow box{fill=stubble;roughness=0.8;grain=soft;pattern border{paint=leather_dark;width=1px;edges=bottom;}}
+chart ear box{fill=skin;roughness=0.76;grain=soft;pattern ao{strength=0.3;radius=0.3u;}}
+chart upper_arm box{fill=gambeson;roughness=0.88;grain=cloth;pattern gradient{to=gambeson_deep;axis=y;space=local;soft=0.3;}pattern ao{strength=0.3;radius=0.5u;}}
+chart forearm box{fill=leather;roughness=0.76;grain=clustered;pattern border{paint=iron;width=1px;edges=top;}pattern ao{strength=0.3;radius=0.5u;}}
+chart hand box{fill=leather_dark;roughness=0.74;grain=clustered;pattern border{paint=leather;width=1px;edges=top;}}
+chart thumb box{fill=leather_dark;roughness=0.74;grain=soft;pattern border{paint=leather;width=1px;edges=top;}}
+chart thigh box{fill=madder;roughness=0.84;grain=cloth;pattern gradient{to=leather_dark;axis=y;space=local;soft=0.4;}pattern ao{strength=0.35;radius=0.6u;}}
+chart shin box{fill=gambeson_deep;roughness=0.84;grain=cloth;pattern border{paint=leather;width=1px;edges=top;}pattern ao{strength=0.3;radius=0.5u;}}
+chart boot_cuff box{fill=leather;roughness=0.72;grain=clustered;pattern border{paint=brass;width=1px;edges=top;}}
+chart boot box{fill=leather_dark;roughness=0.76;grain=clustered;pattern border{paint=leather;width=1px;edges=top;}pattern ao{strength=0.3;radius=0.5u;}}
+chart sole box{fill=iron;roughness=0.40;metallic=0.6;grain=brushed;pattern border{paint=leather_dark;width=1px;edges=top;}}
+tone painterly;
+}
+}
+export surface kettle_skin: kit.KettleHatSurface{
+material=double;
+texture atlas{
+density=2;atlas=(128px,128px);background=void;background_alpha=255;
+palette{
+void=#22262c;
+iron=(#4b5058,#747b86,#a9b0ba);
+iron_dark=(#4f5862,#6f7884,#9aa3ae);
+madder=(#5c1f1c,#8c322b,#bd5a48);
+mail=(#5a616b,#7d858f,#a9b0ba);
+bone=(#a89a7c,#d6c9a6,#f4ead0);
+ochre=(#7a5418,#b07e2a,#d9a84a);
+brass=(metal.MetalParams.gold_shadow,metal.MetalParams.gold_base,metal.MetalParams.gold_light);
+}
+chart dome box{fill=iron;roughness=0.36;metallic=0.82;grain=brushed;pattern gradient{to=iron_dark;axis=y;space=local;soft=0.35;}pattern ao{strength=0.35;radius=0.6u;}}
+chart crown_cap box{fill=iron;roughness=0.34;metallic=0.84;grain=brushed;pattern border{paint=brass;width=1px;edges=bottom;}}
+chart finial box{fill=brass;roughness=0.26;metallic=0.9;grain=none;pattern border{paint=iron_dark;width=1px;edges=bottom;}}
+chart band box{fill=madder;roughness=0.82;grain=cloth;pattern border{paint=brass;width=1px;edges=bottom;}pattern ao{strength=0.3;radius=0.4u;}}
+chart brim box{fill=iron_dark;roughness=0.40;metallic=0.80;grain=brushed;pattern border{paint=iron;width=1px;edges=all;}pattern ao{strength=0.35;radius=0.6u;}}
+chart lip_front box{fill=iron;roughness=0.38;metallic=0.82;grain=brushed;pattern border{paint=iron_dark;width=1px;edges=bottom;}}
+chart lip_back box{fill=iron;roughness=0.38;metallic=0.82;grain=brushed;pattern border{paint=iron_dark;width=1px;edges=bottom;}}
+chart lip_side box{fill=iron;roughness=0.38;metallic=0.82;grain=brushed;pattern border{paint=iron_dark;width=1px;edges=bottom;}}
+chart rivet box{fill=brass;roughness=0.28;metallic=0.88;grain=none;pattern border{paint=iron_dark;width=1px;edges=bottom;}}
+chart plume box{fill=madder;roughness=0.86;grain=soft;pattern border{paint=iron_dark;width=1px;edges=bottom;}}
+chart plume_vane box{fill=madder;roughness=0.86;grain=soft;pattern gradient{to=ochre;axis=y;space=local;soft=0.4;}pattern border{paint=madder;width=1px;edges=sides;}}
+chart plume_tip box{fill=ochre;roughness=0.86;grain=soft;pattern gradient{to=bone;axis=y;space=local;soft=0.5;}}
+chart coif box{fill=mail;roughness=0.50;metallic=0.7;grain=clustered;pattern gradient{to=iron_dark;axis=y;space=local;soft=0.3;}pattern ao{strength=0.35;radius=0.5u;}}
+chart coif_side box{fill=mail;roughness=0.50;metallic=0.7;grain=clustered;pattern border{paint=iron_dark;width=1px;edges=bottom;}pattern ao{strength=0.3;radius=0.4u;}}
+tone painterly;
+}
+}
+export surface gear_skin: kit.GambesonGearSurface{
+material=double;
+texture atlas{
+density=2;atlas=(128px,128px);background=void;background_alpha=255;
+palette{
+void=#2b2419;
+gambeson=(#7a6a4c,#a8936a,#d2bd92);
+gambeson_deep=(#4f4430,#6f5f44,#93805d);
+madder=(#5c1f1c,#8c322b,#bd5a48);
+leather=(#3f2a1c,#6a4630,#946747);
+leather_dark=(#2a1c13,#44301f,#634631);
+goose=(#a9a49a,#d8d3c8,#f7f3ea);
+brass=(metal.MetalParams.gold_shadow,metal.MetalParams.gold_base,metal.MetalParams.gold_light);
+}
+stamp quilt{pixels="d...d/...../d...d";d=gambeson_deep;}
+chart skirt box{fill=gambeson;roughness=0.88;grain=cloth;pattern gradient{to=gambeson_deep;axis=y;space=local;soft=0.35;}pattern ao{strength=0.4;radius=0.6u;}face north{stamp quilt{at=(2px,3px);}}}
+chart skirt_trim box{fill=madder;roughness=0.82;grain=cloth;pattern border{paint=gambeson_deep;width=1px;edges=bottom;}}
+chart collar box{fill=gambeson_deep;roughness=0.86;grain=cloth;pattern border{paint=madder;width=1px;edges=top;}pattern ao{strength=0.3;radius=0.5u;}}
+chart strap box{fill=leather;roughness=0.72;grain=clustered;pattern border{paint=leather_dark;width=1px;edges=all;}}
+chart quiver box{fill=leather_dark;roughness=0.74;grain=clustered;pattern border{paint=brass;width=1px;edges=top;}pattern ao{strength=0.35;radius=0.5u;}}
+chart fletch box{fill=goose;roughness=0.9;grain=soft;pattern gradient{to=madder;axis=y;space=local;soft=0.4;}}
+chart pouch box{fill=leather;roughness=0.74;grain=clustered;pattern border{paint=leather_dark;width=1px;edges=top;}pattern ao{strength=0.3;radius=0.4u;}}
+chart buckle box{fill=brass;roughness=0.28;metallic=0.88;grain=none;pattern border{paint=leather_dark;width=1px;edges=bottom;}}
+chart skirt_skirt_back box{fill=gambeson;roughness=0.88;grain=cloth;pattern gradient{to=gambeson_deep;axis=y;space=local;soft=0.35;}pattern ao{strength=0.4;radius=0.6u;}}
+chart skirt_trim_skirt_hem_back box{fill=madder;roughness=0.82;grain=cloth;pattern border{paint=gambeson_deep;width=1px;edges=bottom;}}
+chart strap_pouch_flap box{fill=leather;roughness=0.72;grain=clustered;pattern border{paint=leather_dark;width=1px;edges=all;}}
+chart strap_baldric_front box{fill=leather;roughness=0.72;grain=clustered;pattern border{paint=leather_dark;width=1px;edges=all;}}
+chart strap_baldric_back box{fill=leather;roughness=0.72;grain=clustered;pattern border{paint=leather_dark;width=1px;edges=all;}}
+chart buckle_baldric_buckle box{fill=brass;roughness=0.28;metallic=0.88;grain=none;pattern border{paint=leather_dark;width=1px;edges=bottom;}}
+tone painterly;
+}
+}
+export surface pavise_skin: kit.PaviseSurface{
+material=double;
+texture atlas{
+density=2;atlas=(128px,128px);background=void;background_alpha=255;
+palette{
+void=#241c14;
+madder=(#5c1f1c,#8c322b,#bd5a48);
+bone=(#a89a7c,#d6c9a6,#f4ead0);
+oak=(wood.WoodParams.oak_shadow,wood.WoodParams.oak_base,wood.WoodParams.oak_light);
+iron=(#4b5058,#747b86,#a9b0ba);
+leather=(#3f2a1c,#6a4630,#946747);
+}
+stamp chevron{pixels="b.......b/.b.....b./..b...b../...b.b.../....b....";b=bone;}
+chart board box{fill=madder;roughness=0.70;grain=cloth;pattern border{paint=bone;width=1px;edges=top;}pattern ao{strength=0.35;radius=0.7u;}face south{stamp chevron{at=(7px,10px);protect=true;}}}
+chart rim box{fill=iron;roughness=0.36;metallic=0.82;grain=brushed;pattern border{paint=oak;width=1px;edges=all;}}
+chart boss box{fill=iron;roughness=0.32;metallic=0.86;grain=brushed;pattern ao{strength=0.3;radius=0.4u;}}
+chart rim_rim_top box{fill=iron;roughness=0.36;metallic=0.82;grain=brushed;pattern border{paint=oak;width=1px;edges=all;}}
+chart rim_rim_bottom box{fill=iron;roughness=0.36;metallic=0.82;grain=brushed;pattern border{paint=oak;width=1px;edges=all;}}
+chart rim_rim_l box{fill=iron;roughness=0.36;metallic=0.82;grain=brushed;pattern border{paint=oak;width=1px;edges=all;}}
+tone painterly;
+}
+}
+export surface crossbow_skin: kit.HeavyCrossbowSurface{
+material=double;
+texture atlas{
+density=2;atlas=(128px,128px);background=void;background_alpha=255;
+palette{
+void=#1f1a14;
+oak=(wood.WoodParams.oak_shadow,wood.WoodParams.oak_base,wood.WoodParams.oak_light);
+walnut=(#3a2416,#5c3a22,#7f5434);
+steel=(#55606e,#8794a5,#c4cfdb);
+iron_dark=(#4f5862,#7c8794,#a9b4c0);
+hemp=(#8c7d5c,#b8a77d,#ddd0a8);
+madder=(#5c1f1c,#8c322b,#bd5a48);
+brass=(metal.MetalParams.gold_shadow,metal.MetalParams.gold_base,metal.MetalParams.gold_light);
+}
+chart tiller box{fill=oak;roughness=0.70;grain=clustered;pattern gradient{to=walnut;axis=z;space=local;soft=0.3;}pattern ao{strength=0.35;radius=0.6u;}}
+chart butt box{fill=walnut;roughness=0.72;grain=clustered;pattern gradient{to=oak;axis=y;space=local;soft=0.4;}pattern ao{strength=0.3;radius=0.5u;}}
+chart butt_plate box{fill=brass;roughness=0.30;metallic=0.86;grain=brushed;pattern border{paint=walnut;width=1px;edges=all;}}
+chart grip box{fill=walnut;roughness=0.80;grain=clustered;pattern border{paint=hemp;width=1px;edges=top;}pattern ao{strength=0.3;radius=0.4u;}}
+chart trigger box{fill=iron_dark;roughness=0.36;metallic=0.84;grain=brushed;pattern border{paint=brass;width=1px;edges=all;}pattern ao{strength=0.3;radius=0.4u;}}
+chart nut box{fill=brass;roughness=0.30;metallic=0.86;grain=none;pattern border{paint=walnut;width=1px;edges=bottom;}}
+chart prod_block box{fill=iron_dark;roughness=0.36;metallic=0.84;grain=brushed;pattern border{paint=brass;width=1px;edges=all;}pattern ao{strength=0.3;radius=0.4u;}}
+chart prod box{fill=steel;roughness=0.30;metallic=0.88;grain=brushed;pattern gradient{to=iron_dark;axis=x;space=local;soft=0.3;}pattern border{paint=iron_dark;width=1px;edges=bottom;}}
+chart prod_tip box{fill=iron_dark;roughness=0.36;metallic=0.84;grain=brushed;pattern border{paint=brass;width=1px;edges=all;}pattern ao{strength=0.3;radius=0.4u;}}
+chart string box{fill=hemp;roughness=0.9;grain=soft;pattern border{paint=walnut;width=1px;edges=bottom;}}
+chart stirrup box{fill=iron_dark;roughness=0.36;metallic=0.84;grain=brushed;pattern border{paint=brass;width=1px;edges=all;}pattern ao{strength=0.3;radius=0.4u;}}
+chart stirrup_front box{fill=iron_dark;roughness=0.36;metallic=0.84;grain=brushed;pattern border{paint=brass;width=1px;edges=all;}pattern ao{strength=0.3;radius=0.4u;}}
+chart bolt box{fill=oak;roughness=0.74;grain=clustered;pattern border{paint=walnut;width=1px;edges=bottom;}}
+chart head box{fill=steel;roughness=0.26;metallic=0.9;grain=brushed;pattern border{paint=iron_dark;width=1px;edges=bottom;}}
+chart vane box{fill=madder;roughness=0.84;grain=soft;pattern gradient{to=hemp;axis=z;space=local;soft=0.4;}}
+chart crank box{fill=iron_dark;roughness=0.38;metallic=0.82;grain=brushed;pattern border{paint=steel;width=1px;edges=all;}pattern ao{strength=0.3;radius=0.4u;}}
+chart crank_arm box{fill=iron_dark;roughness=0.38;metallic=0.82;grain=brushed;pattern border{paint=steel;width=1px;edges=bottom;}}
+chart crank_knob box{fill=walnut;roughness=0.78;grain=clustered;pattern border{paint=hemp;width=1px;edges=all;}}
+tone painterly;
+}
+}
+}

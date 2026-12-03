@@ -1,0 +1,59 @@
+ashfox 1
+sound coin_pickup {
+  import "std/sound/rpg/pickup" as pickup_kit { coin_pitch = 2900hz; };
+  import "std/sound/rpg/level_up" as sparkle_kit;
+
+  preview inspect { sheet = inspect; }
+  profile = ui;
+  duration = 0.5s;
+  seed = 9341;
+  space { preset = dry_close; mix = 16%; }
+
+  // Second, smaller coin landing a hair later (two-coin "ka-ching")
+  voice coin_small : modal_plate {
+    material = bronze;
+    pitch = 3600hz;
+    size = 0.48;
+    hardness = 0.94;
+    damping = 0.24;
+    brightness = 0.84;
+    modes = 14;
+    strike = bounce;
+    bounces = 3;
+    twin_beat = 0.5;
+    stereo_spread = 0.5;
+    highpass = 900hz;
+    filter : lowpass { cutoff = 9000hz; q = 0.8; }
+    eq { mid = (3400hz, -1db, 1.1); high = (6500hz, 3db); }
+    pan = 0.2;
+    gain { env = ad; attack = 2ms; peak = 0.72; curve = exp; }
+  }
+
+  // Pouch catch: a quiet leather tick under the coins (kept short and highpassed so the coins own the mix)
+  voice pouch_catch : modal_plate {
+    material = leather;
+    pitch = 190hz;
+    size = 0.8;
+    hardness = 0.6;
+    damping = 0.8;
+    brightness = 0.4;
+    modes = 8;
+    strike = mallet;
+    stereo_spread = 0.2;
+    highpass = 250hz;
+    lowpass = 2400hz;
+    gain { env = ad; attack = 3ms; peak = 0.16; curve = exp; }
+  }
+
+  seq collect {
+    start = 4ms;
+    step catch { voice = pouch_catch; at = 0ms; duration = 60ms; vary_gain = 90%..110%; }
+    step cling { voice = pickup_kit.coin_jingle; at = 6ms; duration = 340ms; vary_pitch = -40cents..40cents; vary_gain = 94%..106%; }
+    step chink { voice = coin_small; at = 62ms; duration = 280ms; vary_pitch = -50cents..50cents; vary_timing = -10ms..10ms; }
+    step sparkle { voice = sparkle_kit.fanfare_sparkle; at = 40ms; duration = 320ms; gain = 2.0; vary_pitch = -60cents..60cents; }
+  }
+
+  variants { base = 42; alternate = 43; }
+  playback = oneshot;
+  master { gain = 9db; target = -13lufs; peak = -1.5db; punch = 30%; warmth = 4%; air = 30%; glue = 15%; limit = true; }
+}

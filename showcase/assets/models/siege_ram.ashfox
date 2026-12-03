@@ -1,0 +1,211 @@
+ashfox 1
+// Goblin siege ram: a rawhide-roofed oak cart slinging an iron-capped log with a snouted ram's head
+// on two short chains. Crewed by four goblins (2 pushers, 2 swing haulers); it only damages fortifications.
+model siege_ram {
+ import "std/core/hook/combat" as combat_hook;
+ import "siege_modules/ram_skins" as skins;
+ import "siege_modules/siege_hooks" as siege;
+
+ rig contract RamRig {
+  joint root { parent = none; role = root; channels = (position, rotation, scale); }
+  joint frame { parent = root; role = body; channels = (position, rotation); }
+  joint wheel_fl { parent = frame; role = wheel; channels = rotation; mirror = wheel_fr; }
+  joint wheel_fr { parent = frame; role = wheel; channels = rotation; mirror = wheel_fl; }
+  joint wheel_rl { parent = frame; role = wheel; channels = rotation; mirror = wheel_rr; }
+  joint wheel_rr { parent = frame; role = wheel; channels = rotation; mirror = wheel_rl; }
+  joint chain_f { parent = frame; role = prop; channels = rotation; }
+  joint chain_b { parent = frame; role = prop; channels = rotation; }
+  joint ram { parent = frame; role = prop; channels = (position, rotation); }
+ }
+
+ skeleton RamSkeleton implements RamRig {
+  bind root { parent_origin = (0u, 0u, 0u); }
+  bind frame { parent_origin = (0u, 9u, 0u); }
+  bind wheel_fl { parent_origin = (-18.5u, -2u, -26u); }
+  bind wheel_fr { parent_origin = (18.5u, -2u, -26u); }
+  bind wheel_rl { parent_origin = (-18.5u, -2u, 26u); }
+  bind wheel_rr { parent_origin = (18.5u, -2u, 26u); }
+  bind chain_f { parent_origin = (0u, 27u, -15.5u); }
+  bind chain_b { parent_origin = (0u, 27u, 15.5u); }
+  bind ram { parent_origin = (0u, 12u, 0u); }
+ }
+
+ component BatteringRam {
+  requires rig skeleton: RamRig;
+  requires surface skin: skins.RamSurface;
+  requires surface glow: skins.EmberSurface;
+  bind bone root to skeleton.root;
+  bind bone frame to skeleton.frame;
+  bind bone wheel_fl to skeleton.wheel_fl;
+  bind bone wheel_fr to skeleton.wheel_fr;
+  bind bone wheel_rl to skeleton.wheel_rl;
+  bind bone wheel_rr to skeleton.wheel_rr;
+  bind bone chain_f to skeleton.chain_f;
+  bind bone chain_b to skeleton.chain_b;
+  bind bone ram to skeleton.ram;
+  geometry {
+   bone root {
+    bone frame {
+     cube beam_l { origin = (-16u, 6u, -36u); size = (3u, 3u, 72u); mirror_x = beam_r; surface = skin.beam; }
+     cube axle_f { origin = (-18u, 6u, -27u); size = (36u, 2u, 2u); surface = skin.axle; }
+     cube axle_r { origin = (-18u, 6u, 25u); size = (36u, 2u, 2u); surface = skin.axle; }
+     cube cross_f { origin = (-13u, 6u, -36u); size = (26u, 3u, 3u); surface = skin.cross; }
+     cube cross_r { origin = (-13u, 6u, 33u); size = (26u, 3u, 3u); surface = skin.cross; }
+     cube pole_l { origin = (-15u, 7u, 36u); size = (2u, 2u, 8u); mirror_x = pole_r; surface = skin.pole; }
+     cube grip_bar { origin = (-15u, 7u, 42u); size = (30u, 2u, 2u); surface = skin.grip; }
+     cube post_fl { origin = (-16u, 9u, -21u); size = (3u, 27u, 3u); mirror_x = post_fr; surface = skin.post; }
+     cube post_rl { origin = (-16u, 9u, 18u); size = (3u, 27u, 3u); mirror_x = post_rr; surface = skin.post; }
+     cube brace_fl { origin = (-15.5u, 7.5u, -26.5u); size = (2u, 14u, 2u); pivot = (-14.5u, 14.5u, -25.5u); rotation = (39deg, 0deg, 0deg); mirror_x = brace_fr; surface = skin.brace; }
+     cube brace_rl { origin = (-15.5u, 7.5u, 24.5u); size = (2u, 14u, 2u); pivot = (-14.5u, 14.5u, 25.5u); rotation = (-39deg, 0deg, 0deg); mirror_x = brace_rr; surface = skin.brace; }
+     cube top_l { origin = (-16u, 36u, -23u); size = (3u, 3u, 46u); mirror_x = top_r; surface = skin.top_beam; }
+     cube tcross_f { origin = (-13u, 36u, -17u); size = (26u, 3u, 3u); surface = skin.top_cross; }
+     cube tcross_r { origin = (-13u, 36u, 14u); size = (26u, 3u, 3u); surface = skin.top_cross; }
+     wedge roof_l { origin = (-19u, 39u, -26u); size = (19u, 6u, 52u); slope = west; surface = skin.roof; }
+     wedge roof_r { origin = (0u, 39u, -26u); size = (19u, 6u, 52u); slope = east; surface = skin.roof; }
+     cube ridge { origin = (-1u, 44u, -27u); size = (2u, 2u, 54u); surface = skin.ridge; }
+     cube skirt_l { origin = (-17u, 33u, -22u); size = (1u, 6u, 44u); mirror_x = skirt_r; surface = skin.skirt; }
+    }
+    bone wheel_fl {
+     cylinder tire_fl { origin = (-19.5u, 7u, -26u); radius = 7u; height = 2u; sides = 12; axis = x; surface = skin.tire; }
+     cylinder disc_fl { origin = (-20u, 7u, -26u); radius = 6u; height = 3u; sides = 12; axis = x; surface = skin.disc; }
+     cylinder hub_fl { origin = (-21u, 7u, -26u); radius = 2u; height = 1u; sides = 8; axis = x; surface = skin.hub; }
+     cube plank_fl_a { origin = (-21u, 1.5u, -26.5u); size = (1u, 11u, 1u); surface = skin.plank; }
+     cube plank_fl_b { origin = (-21u, 1.5u, -26.5u); size = (1u, 11u, 1u); pivot = (-20.5u, 7u, -26u); rotation = (90deg, 0deg, 0deg); surface = skin.plank; }
+     cylinder boss_fl { origin = (-22u, 7u, -26u); radius = 1u; height = 1u; sides = 8; axis = x; surface = skin.boss; }
+     cube stud_fl_0 { origin = (-21u, 7.66u, -22.15u); size = (1u, 1u, 1u); surface = skin.stud; }
+     cube stud_fl_1 { origin = (-21u, 10.85u, -25.34u); size = (1u, 1u, 1u); surface = skin.stud; }
+     cube stud_fl_2 { origin = (-21u, 9.68u, -29.68u); size = (1u, 1u, 1u); surface = skin.stud; }
+     cube stud_fl_3 { origin = (-21u, 5.34u, -30.85u); size = (1u, 1u, 1u); surface = skin.stud; }
+     cube stud_fl_4 { origin = (-21u, 2.15u, -27.66u); size = (1u, 1u, 1u); surface = skin.stud; }
+     cube stud_fl_5 { origin = (-21u, 3.32u, -23.32u); size = (1u, 1u, 1u); surface = skin.stud; }
+    }
+    bone wheel_fr {
+     cylinder tire_fr { origin = (17.5u, 7u, -26u); radius = 7u; height = 2u; sides = 12; axis = x; surface = skin.tire; }
+     cylinder disc_fr { origin = (17u, 7u, -26u); radius = 6u; height = 3u; sides = 12; axis = x; surface = skin.disc; }
+     cylinder hub_fr { origin = (20u, 7u, -26u); radius = 2u; height = 1u; sides = 8; axis = x; surface = skin.hub; }
+     cube plank_fr_a { origin = (20u, 1.5u, -26.5u); size = (1u, 11u, 1u); surface = skin.plank; }
+     cube plank_fr_b { origin = (20u, 1.5u, -26.5u); size = (1u, 11u, 1u); pivot = (20.5u, 7u, -26u); rotation = (90deg, 0deg, 0deg); surface = skin.plank; }
+     cylinder boss_fr { origin = (21u, 7u, -26u); radius = 1u; height = 1u; sides = 8; axis = x; surface = skin.boss; }
+     cube stud_fr_0 { origin = (20u, 7.66u, -22.15u); size = (1u, 1u, 1u); surface = skin.stud; }
+     cube stud_fr_1 { origin = (20u, 10.85u, -25.34u); size = (1u, 1u, 1u); surface = skin.stud; }
+     cube stud_fr_2 { origin = (20u, 9.68u, -29.68u); size = (1u, 1u, 1u); surface = skin.stud; }
+     cube stud_fr_3 { origin = (20u, 5.34u, -30.85u); size = (1u, 1u, 1u); surface = skin.stud; }
+     cube stud_fr_4 { origin = (20u, 2.15u, -27.66u); size = (1u, 1u, 1u); surface = skin.stud; }
+     cube stud_fr_5 { origin = (20u, 3.32u, -23.32u); size = (1u, 1u, 1u); surface = skin.stud; }
+    }
+    bone wheel_rl {
+     cylinder tire_rl { origin = (-19.5u, 7u, 26u); radius = 7u; height = 2u; sides = 12; axis = x; surface = skin.tire; }
+     cylinder disc_rl { origin = (-20u, 7u, 26u); radius = 6u; height = 3u; sides = 12; axis = x; surface = skin.disc; }
+     cylinder hub_rl { origin = (-21u, 7u, 26u); radius = 2u; height = 1u; sides = 8; axis = x; surface = skin.hub; }
+     cube plank_rl_a { origin = (-21u, 1.5u, 25.5u); size = (1u, 11u, 1u); surface = skin.plank; }
+     cube plank_rl_b { origin = (-21u, 1.5u, 25.5u); size = (1u, 11u, 1u); pivot = (-20.5u, 7u, 26u); rotation = (90deg, 0deg, 0deg); surface = skin.plank; }
+     cylinder boss_rl { origin = (-22u, 7u, 26u); radius = 1u; height = 1u; sides = 8; axis = x; surface = skin.boss; }
+     cube stud_rl_0 { origin = (-21u, 7.66u, 29.85u); size = (1u, 1u, 1u); surface = skin.stud; }
+     cube stud_rl_1 { origin = (-21u, 10.85u, 26.66u); size = (1u, 1u, 1u); surface = skin.stud; }
+     cube stud_rl_2 { origin = (-21u, 9.68u, 22.32u); size = (1u, 1u, 1u); surface = skin.stud; }
+     cube stud_rl_3 { origin = (-21u, 5.34u, 21.15u); size = (1u, 1u, 1u); surface = skin.stud; }
+     cube stud_rl_4 { origin = (-21u, 2.15u, 24.34u); size = (1u, 1u, 1u); surface = skin.stud; }
+     cube stud_rl_5 { origin = (-21u, 3.32u, 28.68u); size = (1u, 1u, 1u); surface = skin.stud; }
+    }
+    bone wheel_rr {
+     cylinder tire_rr { origin = (17.5u, 7u, 26u); radius = 7u; height = 2u; sides = 12; axis = x; surface = skin.tire; }
+     cylinder disc_rr { origin = (17u, 7u, 26u); radius = 6u; height = 3u; sides = 12; axis = x; surface = skin.disc; }
+     cylinder hub_rr { origin = (20u, 7u, 26u); radius = 2u; height = 1u; sides = 8; axis = x; surface = skin.hub; }
+     cube plank_rr_a { origin = (20u, 1.5u, 25.5u); size = (1u, 11u, 1u); surface = skin.plank; }
+     cube plank_rr_b { origin = (20u, 1.5u, 25.5u); size = (1u, 11u, 1u); pivot = (20.5u, 7u, 26u); rotation = (90deg, 0deg, 0deg); surface = skin.plank; }
+     cylinder boss_rr { origin = (21u, 7u, 26u); radius = 1u; height = 1u; sides = 8; axis = x; surface = skin.boss; }
+     cube stud_rr_0 { origin = (20u, 7.66u, 29.85u); size = (1u, 1u, 1u); surface = skin.stud; }
+     cube stud_rr_1 { origin = (20u, 10.85u, 26.66u); size = (1u, 1u, 1u); surface = skin.stud; }
+     cube stud_rr_2 { origin = (20u, 9.68u, 22.32u); size = (1u, 1u, 1u); surface = skin.stud; }
+     cube stud_rr_3 { origin = (20u, 5.34u, 21.15u); size = (1u, 1u, 1u); surface = skin.stud; }
+     cube stud_rr_4 { origin = (20u, 2.15u, 24.34u); size = (1u, 1u, 1u); surface = skin.stud; }
+     cube stud_rr_5 { origin = (20u, 3.32u, 28.68u); size = (1u, 1u, 1u); surface = skin.stud; }
+    }
+    bone chain_f {
+     cube chain_f_link_a { origin = (-0.5u, 25u, -16.5u); size = (1u, 4u, 2u); surface = skin.link_a; }
+     cube chain_f_link_b { origin = (-1u, 28.5u, -16.0u); size = (2u, 4u, 1u); surface = skin.link_b; }
+     cube chain_f_link_c { origin = (-0.5u, 32u, -16.5u); size = (1u, 4u, 2u); surface = skin.link_a; }
+    }
+    bone chain_b {
+     cube chain_b_link_a { origin = (-0.5u, 25u, 14.5u); size = (1u, 4u, 2u); surface = skin.link_a; }
+     cube chain_b_link_b { origin = (-1u, 28.5u, 15.0u); size = (2u, 4u, 1u); surface = skin.link_b; }
+     cube chain_b_link_c { origin = (-0.5u, 32u, 14.5u); size = (1u, 4u, 2u); surface = skin.link_a; }
+    }
+    bone ram {
+     cylinder log { origin = (0u, 21u, -30u); radius = 4u; height = 58u; sides = 12; axis = z; surface = skin.log; }
+     cylinder band_a { origin = (0u, 21u, -26u); radius = 5u; height = 2u; sides = 12; axis = z; surface = skin.band; }
+     cylinder band_b { origin = (0u, 21u, -9u); radius = 5u; height = 2u; sides = 12; axis = z; surface = skin.band; }
+     cylinder band_c { origin = (0u, 21u, 7u); radius = 5u; height = 2u; sides = 12; axis = z; surface = skin.band; }
+     cylinder band_d { origin = (0u, 21u, 22u); radius = 5u; height = 2u; sides = 12; axis = z; surface = skin.band; }
+     cylinder end_cap { origin = (0u, 21u, 28u); radius = 3u; height = 2u; sides = 12; axis = z; surface = skin.cap; }
+     cube shackle_f { origin = (-1.5u, 24u, -17u); size = (3u, 2u, 3u); surface = skin.shackle; }
+     cube shackle_b { origin = (-1.5u, 24u, 14u); size = (3u, 2u, 3u); surface = skin.shackle; }
+     cube pull_rope { origin = (-0.5u, 11u, 28u); size = (1u, 7u, 1u); surface = skin.rope; }
+     taper head { origin = (-5u, 16u, -38u); size = (10u, 10u, 8u); axis = z; top_scale = (0.8, 0.8); pivot = (0u, 21u, -34u); rotation = (0deg, 180deg, 0deg); surface = skin.head; }
+     taper snout { origin = (-3.5u, 15.5u, -43u); size = (7u, 7u, 5u); axis = z; top_scale = (0.7, 0.6); pivot = (0u, 19u, -40.5u); rotation = (0deg, 180deg, 0deg); surface = skin.snout; }
+     cube brow { origin = (-5.5u, 23.5u, -39.5u); size = (11u, 2u, 3u); pivot = (0u, 24.5u, -38u); rotation = (-12deg, 0deg, 0deg); surface = skin.brow; }
+     cube eye_l { origin = (-3.5u, 22u, -38.6u); size = (2u, 1u, 1u); mirror_x = eye_r; surface = glow.eye; }
+     cube horn_root_l { origin = (-7u, 23u, -36u); size = (3u, 3u, 4u); mirror_x = horn_root_r; surface = skin.horn_root; }
+     cube horn_arc_l { origin = (-9.5u, 22u, -34u); size = (3u, 3u, 5u); pivot = (-8u, 23.5u, -34u); rotation = (0deg, 0deg, 25deg); mirror_x = horn_arc_r; surface = skin.horn_arc; }
+     cube horn_drop_l { origin = (-11.5u, 15u, -35u); size = (3u, 8u, 3u); pivot = (-10u, 19u, -33.5u); rotation = (-12deg, 0deg, 0deg); mirror_x = horn_drop_r; surface = skin.horn_drop; }
+     taper horn_tip_l { origin = (-11.5u, 13u, -39.5u); size = (3u, 3u, 6u); axis = z; top_scale = (0.3, 0.3); pivot = (-10u, 14.5u, -36.5u); rotation = (0deg, 180deg, 0deg); mirror_x = horn_tip_r; surface = skin.horn_tip; }
+    }
+   }
+  }
+ }
+
+ motion idle for RamRig {
+  duration = 2s; fps = 30; loop = loop;
+  track chain_f.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.5s = (2.5deg, 0deg, 0deg) smooth; key 1s = (0deg, 0deg, 0deg) smooth; key 1.5s = (-2.5deg, 0deg, 0deg) smooth; key 2s = (0deg, 0deg, 0deg) smooth; }
+  track chain_b.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.5s = (2.5deg, 0deg, 0deg) smooth; key 1s = (0deg, 0deg, 0deg) smooth; key 1.5s = (-2.5deg, 0deg, 0deg) smooth; key 2s = (0deg, 0deg, 0deg) smooth; }
+  track ram.position { key 0s = (0u, 0.00u, -0.00u) smooth; key 0.5s = (0u, 0.01u, -0.65u) smooth; key 1s = (0u, 0.00u, -0.00u) smooth; key 1.5s = (0u, 0.01u, 0.65u) smooth; key 2s = (0u, 0.00u, -0.00u) smooth; }
+  track frame.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1s = (0deg, 0deg, 0.4deg) smooth; key 2s = (0deg, 0deg, 0deg) smooth; }
+ }
+
+ motion ram_swing for RamRig {
+  duration = 2.4s; fps = 30; loop = once;
+  track chain_f.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.9s = (-30deg, 0deg, 0deg) ease_out; key 1.05s = (-30deg, 0deg, 0deg) ease_in; key 1.3s = (34deg, 0deg, 0deg) snap; key 1.6s = (-8deg, 0deg, 0deg) ease_out; key 2s = (4deg, 0deg, 0deg) smooth; key 2.4s = (0deg, 0deg, 0deg) smooth; }
+  track chain_b.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.9s = (-30deg, 0deg, 0deg) ease_out; key 1.05s = (-30deg, 0deg, 0deg) ease_in; key 1.3s = (34deg, 0deg, 0deg) snap; key 1.6s = (-8deg, 0deg, 0deg) ease_out; key 2s = (4deg, 0deg, 0deg) smooth; key 2.4s = (0deg, 0deg, 0deg) smooth; }
+  track ram.position { key 0s = (0u, 0u, 0u) smooth; key 0.9s = (0u, 2u, 7.5u) ease_out; key 1.05s = (0u, 2u, 7.5u) ease_in; key 1.3s = (0u, 2.6u, -8.4u) snap; key 1.6s = (0u, 0.15u, 2.1u) ease_out; key 2s = (0u, 0.04u, -1.05u) smooth; key 2.4s = (0u, 0u, 0u) smooth; }
+  track frame.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.3s = (0deg, 0deg, 0deg) smooth; key 1.38s = (-1.5deg, 0deg, 0deg) snap; key 1.7s = (0deg, 0deg, 0deg) smooth; key 2.4s = (0deg, 0deg, 0deg) smooth; }
+  hitstop { at = 1.3s; hold = 0.08s; shake = 0.8u; }
+  cue 0.1s sound "mech_servo" at frame;
+  cue 1.3s sound "ram_impact" at ram;
+  cue 1.3s vfx "splinter_lunge" at ram;
+ }
+
+ motion roll for RamRig {
+  duration = 1.2s; fps = 30; loop = loop;
+  track wheel_fl.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.6s = (-180deg, 0deg, 0deg) linear; key 1.2s = (-360deg, 0deg, 0deg) linear; }
+  track wheel_fr.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.6s = (-180deg, 0deg, 0deg) linear; key 1.2s = (-360deg, 0deg, 0deg) linear; }
+  track wheel_rl.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.6s = (-180deg, 0deg, 0deg) linear; key 1.2s = (-360deg, 0deg, 0deg) linear; }
+  track wheel_rr.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.6s = (-180deg, 0deg, 0deg) linear; key 1.2s = (-360deg, 0deg, 0deg) linear; }
+  track frame.position { key 0s = (0u, 0u, 0u) smooth; key 0.3s = (0u, 0.2u, 0u) smooth; key 0.6s = (0u, 0u, 0u) smooth; key 0.9s = (0u, 0.2u, 0u) smooth; key 1.2s = (0u, 0u, 0u) smooth; }
+  track chain_f.rotation { key 0s = (4deg, 0deg, 0deg) smooth; key 0.6s = (7deg, 0deg, 0deg) smooth; key 1.2s = (4deg, 0deg, 0deg) smooth; }
+  track chain_b.rotation { key 0s = (4deg, 0deg, 0deg) smooth; key 0.6s = (7deg, 0deg, 0deg) smooth; key 1.2s = (4deg, 0deg, 0deg) smooth; }
+  track ram.position { key 0s = (0u, 0.04u, -1.05u) smooth; key 0.6s = (0u, 0.11u, -1.83u) smooth; key 1.2s = (0u, 0.04u, -1.05u) smooth; }
+  cue 0s sound "footsteps" at frame;
+ }
+
+ settings { density = 16; forward = north; profile = prop; }
+ skeleton = RamSkeleton;
+ motions = [idle, ram_swing, roll];
+ use BatteringRam as ram_cart { skeleton = RamRig; skin = skins.oak_iron_hide; glow = skins.ember_glow; }
+
+ cue ram_strike : siege.SiegeStrike { clip = ram_swing; at = 1.22s..1.38s; target_class = gate; arc_deg = 30deg; reach = 20u; structure_damage = 280; reference_hp = 1000; breach_hits = 4; unit_damage = 0; knockback = 0; trigger_time = 1.3s; }
+ anchor crew_push_l : siege.CrewStation { bone = frame; at = (-8u, -9u, 47u); facing = north; station = push; crew_tag = "goblin"; slot_index = 0; drive_clip = "roll"; crew_clip = "push_cart"; }
+ anchor crew_push_r : siege.CrewStation { bone = frame; at = (8u, -9u, 47u); facing = north; station = push; crew_tag = "goblin"; slot_index = 1; drive_clip = "roll"; crew_clip = "push_cart"; }
+ anchor crew_swing_l : siege.CrewStation { bone = frame; at = (-9u, -9u, 4u); facing = east; station = swing; crew_tag = "goblin"; slot_index = 2; drive_clip = "ram_swing"; crew_clip = "haul_rope"; }
+ anchor crew_swing_r : siege.CrewStation { bone = frame; at = (9u, -9u, 4u); facing = west; station = swing; crew_tag = "goblin"; slot_index = 3; drive_clip = "ram_swing"; crew_clip = "haul_rope"; }
+ volume roof_hurtbox : combat_hook.HurtboxZone { bone = frame; from = (-19u, 30u, -26u); to = (19u, 37u, 26u); armor_scale = 2.5; weakpoint = false; element_resist = none; }
+ volume wheel_weakpoint : combat_hook.HurtboxZone { bone = frame; from = (-21u, -9u, -33u); to = (21u, 5u, -19u); armor_scale = 0.6; weakpoint = true; element_resist = none; }
+
+ preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+ preview front { azimuth = 0; elevation = 12; width = 720; height = 720; }
+ preview head_close { azimuth = 25; elevation = 8; width = 720; height = 720; }
+ preview turnaround { sheet = turnaround; width = 1400; height = 720; }
+ preview swing_back { clip = "ram_swing"; time = 0.95; azimuth = 90; elevation = 10; width = 720; height = 720; }
+ preview swing_hit { clip = "ram_swing"; time = 1.3; azimuth = 90; elevation = 10; width = 720; height = 720; }
+ preview swing_gif { kind = gif; clip = "ram_swing"; duration = 2.4; fps = 12; azimuth = 70; elevation = 12; width = 480; height = 480; }
+ preview roll_gif { kind = gif; clip = "roll"; duration = 1.2; fps = 12; azimuth = 40; elevation = 15; width = 480; height = 480; }
+}

@@ -1,0 +1,132 @@
+ashfox 1
+// Goblin archer skins: body (kit.GoblinSkin), sinew bow (std ShortBowSurface) and quiver/collar gear.
+module goblin_archer_skins {
+  import "std/model/weapon/bow" as bow;
+  import "std/core/palette/nature" as nature;
+  import "std/core/material/wood" as wood;
+  import "./goblin_kit.ashfox" as kit;
+  import "./goblin_archer_kit.ashfox" as ak;
+
+  export surface archer_skin: kit.GoblinSkin {
+    material=double;
+    texture atlas {
+      density=2; atlas=(128px,128px); background=void; background_alpha=0;
+      palette {
+        void=#000000;
+        skin=(#4b6324,#829f3d,#bcd468);
+        skin_dark=(#33461a,#587330,#86a648);
+        jerkin=(#2a2620,#453e33,#675d4c);
+        jerkin_dark=(#1b1814,#2e2922,#463f34);
+        teal=(#1f4446,#336c6c,#5aa2a0);
+        trews=(#2c302c,#464c46,#666e66);
+        hide=(wood.WoodParams.oak_shadow,wood.WoodParams.oak_base,wood.WoodParams.oak_light);
+        hide_dark=(wood.WoodParams.spruce_shadow,wood.WoodParams.spruce_base,wood.WoodParams.spruce_light);
+        bone=(#9c8f70,#d8cba4,#f3ead0);
+        crest_ink=(#16161c,#2c2c38,#4a4a5e);
+        moss=(nature.WoodlandFoliage.fern_shadow,nature.WoodlandFoliage.fern_base,nature.WoodlandFoliage.fern_light);
+        eye=#ffe066;
+        pupil=#1c1610;
+        aim_red=#c8402e;
+      }
+      stamp hunter_eyes { pixels="dddd..dddd/.kyk..kyk."; d=skin_dark; k=pupil; y=eye; }
+      stamp hunter_lids { pixels="dddd..dddd/.kkk..kkk."; d=skin_dark; k=pupil; }
+      stamp hunter_aim { pixels="ddd....ddd/.kyk..kyk./..rr..rr.."; d=skin_dark; k=pupil; y=eye; r=aim_red; }
+      stamp fletch_band { pixels="tt..tt../..bb..bb/tt..tt.."; t=teal; b=bone; }
+      chart torso box { fill=jerkin; roughness=0.82; grain=cloth; pattern gradient { to=jerkin_dark; axis=y; space=local; soft=0.25; } pattern ao { strength=0.5; radius=0.9u; } face north { stamp fletch_band { at=(1px,3px); protect=true; } } }
+      chart pelvis box { fill=hide; roughness=0.84; grain=clustered; pattern border { paint=hide_dark; width=1px; edges=top; } pattern ao { strength=0.35; radius=0.6u; } }
+      chart head box { fill=skin; roughness=0.76; grain=soft; pattern gradient { to=skin_dark; axis=y; space=local; soft=0.2; } pattern ao { strength=0.42; radius=0.8u; } }
+      chart snout box { fill=skin; roughness=0.76; grain=soft; pattern gradient { to=skin_dark; axis=z; space=local; soft=0.25; } }
+      chart ear box { fill=skin; roughness=0.78; grain=soft; pattern gradient { to=skin_dark; axis=y; space=local; soft=0.3; } }
+      chart ear_tip box { fill=skin_dark; roughness=0.78; grain=soft; pattern gradient { to=jerkin_dark; axis=y; space=local; soft=0.3; } }
+      chart tusk box { fill=bone; roughness=0.45; grain=none; pattern gradient { to=hide; axis=y; space=local; soft=0.25; } }
+      chart crest box { fill=crest_ink; roughness=0.8; grain=soft; pattern stripe { paint=teal; axis=z; period=4px; width=1px; } }
+      chart arm box { fill=skin; roughness=0.76; grain=soft; pattern gradient { to=skin_dark; axis=y; space=local; soft=0.2; } pattern ao { strength=0.32; radius=0.6u; } }
+      chart bracer box { fill=hide_dark; roughness=0.74; grain=clustered; pattern border { paint=bone; width=1px; edges=all; } pattern stripe { paint=hide; axis=y; period=3px; width=1px; } }
+      chart hand box { fill=skin_dark; roughness=0.78; grain=soft; pattern border { paint=hide_dark; width=1px; edges=top; } }
+      chart leg box { fill=trews; roughness=0.88; grain=cloth; pattern gradient { to=jerkin_dark; axis=y; space=local; soft=0.25; } pattern ao { strength=0.36; radius=0.7u; } }
+      chart cuff box { fill=hide; roughness=0.8; grain=clustered; pattern stripe { paint=hide_dark; axis=y; period=2px; width=1px; } }
+      chart boot box { fill=hide_dark; roughness=0.84; grain=clustered; pattern border { paint=hide; width=1px; edges=top; } }
+      chart belt box { fill=hide_dark; roughness=0.8; grain=clustered; pattern border { paint=bone; width=1px; edges=bottom; } }
+      chart buckle box { fill=bone; roughness=0.5; grain=none; pattern border { paint=hide_dark; width=1px; edges=all; } }
+      chart loincloth flat { coverage=111111111111111111111111111111111111111111111111111111111111111111111111111111111111011111111110001111111100000110011000; fill=teal; roughness=0.9; grain=cloth; pattern border { paint=hide; width=1px; edges=top; } pattern gradient { to=jerkin_dark; axis=y; space=local; soft=0.3; } }
+      chart pauldron box { fill=hide; roughness=0.76; grain=clustered; pattern border { paint=bone; width=1px; edges=bottom; } pattern ao { strength=0.3; radius=0.5u; } }
+      chart face_neutral flat { coverage=000000000000000000000000011110011110001110011100000000000000000000000000000000000000000000000000; fill=skin; stamp hunter_eyes { at=(1px,2px); protect=true; } }
+      chart face_blink flat { coverage=000000000000000000000000011110011110001110011100000000000000000000000000000000000000000000000000; fill=skin; stamp hunter_lids { at=(1px,2px); protect=true; } }
+      chart face_snarl flat { coverage=000000000000000000000000011100001110001110011100000110011000000000000000000000000000000000000000; fill=skin; stamp hunter_aim { at=(1px,2px); protect=true; } }
+      grain soft { seed=5211; }
+      tone painterly;
+    }
+  }
+  export surface sinew_bow: bow.ShortBowSurface {
+    material=double;
+    texture atlas {
+      density=2; atlas=(128px,128px); background=void; background_alpha=255;
+      palette {
+        void=#17120e;
+        yew=(wood.WoodParams.spruce_shadow,wood.WoodParams.spruce_base,wood.WoodParams.spruce_light);
+        wrap=(#5a1f18,#8e3426,#c45a40);
+        bone=(#9c8f70,#d8cba4,#f3ead0);
+        sinew=(#8a7a5a,#b8a67e,#ddd0ac);
+        flint=(#3a3c42,#62666e,#9aa0aa);
+        crow=(#141418,#2a2a34,#484858);
+        teal=(#1f4446,#336c6c,#5aa2a0);
+      }
+      chart grip box { fill=wrap; roughness=0.84; grain=cloth; pattern stripe { paint=sinew; axis=y; period=2px; width=1px; } }
+      chart riser box { fill=yew; roughness=0.72; grain=wood; pattern border { paint=bone; width=1px; edges=all; } }
+      chart limb box { fill=yew; roughness=0.7; grain=wood; pattern gradient { to=bone; axis=y; space=local; soft=0.35; } }
+      chart tip box { fill=bone; roughness=0.48; grain=none; pattern border { paint=yew; width=1px; edges=bottom; } }
+      chart string box { fill=sinew; roughness=0.86; grain=none; pattern gradient { to=bone; axis=y; space=local; soft=0.5; } }
+      chart shaft box { fill=bone; roughness=0.5; grain=none; pattern border { paint=yew; width=1px; edges=all; } }
+      chart fletch box { fill=teal; roughness=0.9; grain=soft; pattern gradient { to=crow; axis=y; space=local; soft=0.4; } }
+      chart head box { fill=flint; roughness=0.4; metallic=0.2; grain=none; }
+      tone painterly;
+    }
+  }
+  export surface archer_kit_skin: ak.ArcherKitSurface {
+    material=double;
+    texture atlas {
+      density=2; atlas=(128px,128px); background=void; background_alpha=255;
+      palette {
+        void=#15110c;
+        hide=(wood.WoodParams.oak_shadow,wood.WoodParams.oak_base,wood.WoodParams.oak_light);
+        hide_dark=(wood.WoodParams.spruce_shadow,wood.WoodParams.spruce_base,wood.WoodParams.spruce_light);
+        cowl=(#3e2c1c,#64472c,#8e6a44);
+        cowl_dark=(#291d13,#44301e,#63482e);
+        bone=(#9c8f70,#d8cba4,#f3ead0);
+        crow=(#141418,#2a2a34,#484858);
+        blood=(#5a1f18,#8e3426,#c45a40);
+        teal=(#1f4446,#336c6c,#5aa2a0);
+        teal_dark=(#16302f,#244c4c,#3c7272);
+      }
+      stamp quiver_tally { pixels="b.b.b/...../b.b.b"; b=bone; }
+      chart quiver box { fill=hide; roughness=0.8; grain=clustered; pattern gradient { to=hide_dark; axis=y; space=local; soft=0.3; } pattern ao { strength=0.4; radius=0.6u; } face south { stamp quiver_tally { at=(2px,6px); protect=true; } } }
+      chart quiver_rim box { fill=bone; roughness=0.5; grain=none; pattern border { paint=hide_dark; width=1px; edges=all; } }
+      chart shaft box { fill=hide_dark; roughness=0.74; grain=wood; }
+      chart fletching box { fill=teal; roughness=0.9; grain=soft; pattern stripe { paint=bone; axis=y; period=3px; width=1px; } }
+      chart strap box { fill=hide_dark; roughness=0.78; grain=clustered; pattern stripe { paint=bone; axis=y; period=4px; width=1px; } }
+      chart collar box { fill=teal; roughness=0.88; grain=cloth; pattern gradient { to=teal_dark; axis=y; space=local; soft=0.3; } pattern border { paint=bone; width=1px; edges=bottom; } pattern ao { strength=0.4; radius=0.5u; } }
+      chart feather box { fill=teal; roughness=0.88; grain=soft; pattern gradient { to=crow; axis=y; space=local; soft=0.35; } }
+      tone painterly;
+    }
+  }
+
+  export surface hand_arrow: ak.HandArrowSurface {
+    material=double;
+    texture atlas {
+      density=2; atlas=(128px,128px); background=void; background_alpha=255;
+      palette {
+        void=#15110c;
+        yew=(wood.WoodParams.spruce_shadow,wood.WoodParams.spruce_base,wood.WoodParams.spruce_light);
+        teal=(#1f4446,#336c6c,#5aa2a0);
+        bone=(#9c8f70,#d8cba4,#f3ead0);
+        flint=(#4a4c52,#6e727a,#a2a8b2);
+      }
+      chart shaft box { fill=yew; roughness=0.72; grain=wood; pattern border { paint=bone; width=1px; edges=bottom; } }
+      chart vane box { fill=teal; roughness=0.9; grain=soft; pattern gradient { to=bone; axis=y; space=local; soft=0.5; } }
+      chart head box { fill=flint; roughness=0.4; metallic=0.2; grain=none; }
+      tone painterly;
+    }
+  }
+
+  // Back quiver, shoulder strap and cloth collar ride the chest; crow feathers ride the head.
+}

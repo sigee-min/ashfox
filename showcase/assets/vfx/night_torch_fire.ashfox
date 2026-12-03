@@ -1,0 +1,72 @@
+ashfox 1
+// Looping goblin torch flame for night assaults (mount at the torch head): flickering flame core, licking flame tongues, rising sparks and soot wisps
+vfx night_torch_fire {
+  import "std/vfx/element/fire" as fire;
+  import "std/vfx/ambient/embers" as emb;
+  import "std/vfx/hazard/smoke_plume" as smoke;
+
+  duration = 1.00s;
+  fps = 24;
+  loop = loop;
+  palette = fire.HearthGlow;
+
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+  preview peak { time = 0.50s; background = dark; azimuth = 30; elevation = 10; width = 640; height = 480; }
+
+  element flame_core : dome {
+    at = 0s..1.00s;
+    blend = additive;
+    shape = cone;
+    radius = 2.6u;
+    height = 7u;
+    subdiv = 1;
+    color = mid;
+    texture radial_flare { spikes = 5; seed = 881; posterize = 4; }
+    scale = 0.88 -> 1.14 ease_in_out -> 0.88;
+    alpha = 0.85 -> 1.0 -> 0.85;
+  }
+
+  // seamless loop: the compiler places births over the first 45% of (window - min life), so each window is
+  // [-maxLife .. end] with end chosen so births cover ~[-maxLife, 1.00s]: particles pre-rolled before t=0 are already
+  // mid-flight on the first frame, matching the density at the clip end (no pulse at the wrap)
+  emitter flame_tongues : voxel_burst {
+    at = -0.40s..2.97s;
+    seed = 887;
+    count = 20;
+    shape = cone(20deg, 1.4u);
+    particle = puff;
+    speed = 12u..20u;
+    life = 0.26s..0.40s;
+    gravity = 44u;
+    drag = 1.4;
+    turbulence = curl(2.6, 6u);
+    size_over_life = 1.1u -> 0.6u -> 0u;
+    color_over_life = mid -> edge;
+    blend = additive;
+  }
+
+  emitter torch_sparks : emb.embers {
+    at = -0.70s..3.53s;
+    count = 12;
+    shape = cone(30deg, 1.2u);
+    speed = 14u..24u;
+    life = 0.45s..0.70s;
+    gravity = 14u;
+    drag = 1.2;
+    turbulence = curl(1.8, 10u);
+    size_over_life = 0.55u -> 0u;
+  }
+
+  // soot is invisible (size 0) while it clears the flame, then thickens ~5-6u above the core, so it never sits on top of the fire
+  emitter soot_wisps : smoke.rising_column {
+    at = -0.80s..3.70s;
+    count = 10;
+    shape = cone(15deg, 1u);
+    speed = 12u..18u;
+    life = 0.50s..0.80s;
+    gravity = 10u;
+    drag = 1.0;
+    size_over_life = 0u -> 0.6u -> 1.8u -> 0u;
+    color_over_life = smoke -> smoke;
+  }
+}

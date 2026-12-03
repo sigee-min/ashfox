@@ -1,0 +1,97 @@
+ashfox 1
+module smoke_plume {
+  // Looping battlefield or signal smoke column: ground billow plus rising curl-noise puffs
+  params {
+    radius = 8u;
+    height = 40u;
+    count = 26;
+    duration = 2.4s;
+    seed = 457;
+  }
+
+  export palette BattleSmoke {
+    core = #f2eee8;
+    mid = #b07a48;
+    edge = #5e4a3a;
+    smoke = #26231f;
+  }
+
+  export palette SignalRed {
+    core = #ffe1d6;
+    mid = #e0503a;
+    edge = #8a2418;
+    smoke = #3a1f1a;
+  }
+
+  export palette SignalGreen {
+    core = #e8ffe0;
+    mid = #56c25a;
+    edge = #24702c;
+    smoke = #1d3320;
+  }
+
+  export element base_billow : ring {
+    at = 0s..duration;
+    blend = blend;
+    radius = (radius * 0.4)..radius;
+    segments = 18;
+    ripple_amp = 0.45;
+    ripple_freq = 3;
+    color = mid;
+    texture stylized_smoke { curl_scale = 2.0; seed = seed; }
+    dissolve voronoi { frames = 10; edge_glow = core; seed = seed; }
+    scale = 0.8 -> 1.05 -> 0.8;
+    alpha = 0.6 -> 0.75 -> 0.6;
+  }
+
+  export emitter rising_column : voxel_burst {
+    at = 0s..duration;
+    seed = seed;
+    count = count;
+    shape = sphere(radius * 0.35);
+    particle = puff;
+    speed = 3u..7u;
+    life = 0.9s..1.6s;
+    gravity = height * 0.45;
+    drag = 1.6;
+    turbulence = curl(1.8, 6u);
+    size_over_life = 1.2u -> 4.4u ease_out -> 0u;
+    color_over_life = mid -> edge -> smoke;
+    blend = blend;
+  }
+
+  export recipe SmokePlume {
+    duration = duration;
+    fps = 24;
+    loop = loop;
+    palette = BattleSmoke;
+    element base_billow : ring {
+      at = 0s..duration;
+      blend = blend;
+      radius = (radius * 0.4)..radius;
+      segments = 18;
+      ripple_amp = 0.45;
+      ripple_freq = 3;
+      color = mid;
+      texture stylized_smoke { curl_scale = 2.0; seed = seed; }
+      dissolve voronoi { frames = 10; edge_glow = core; seed = seed; }
+      scale = 0.8 -> 1.05 -> 0.8;
+      alpha = 0.6 -> 0.75 -> 0.6;
+    }
+    emitter rising_column : voxel_burst {
+      at = 0s..duration;
+      seed = seed;
+      count = count;
+      shape = sphere(radius * 0.35);
+      particle = puff;
+      speed = 3u..7u;
+      life = 0.9s..1.6s;
+      gravity = height * 0.45;
+      drag = 1.6;
+      turbulence = curl(1.8, 6u);
+      size_over_life = 1.2u -> 4.4u ease_out -> 0u;
+      color_over_life = mid -> edge -> smoke;
+      blend = blend;
+    }
+  }
+}

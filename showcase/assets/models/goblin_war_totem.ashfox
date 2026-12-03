@@ -1,0 +1,221 @@
+ashfox 1
+// Goblin war totem: a carved pole of snarling goblin masks on a rock cairn, crowned with a horned
+// beast skull and hung with bone fetishes and green witch-fire. Shamans plant it to frenzy the horde;
+// it is a priority target that pulses while active and topples when destroyed.
+model goblin_war_totem {
+  import "std/core/material/wood" as wood;
+  import "std/core/material/stone" as stone;
+  import "std/core/palette/element" as elem;
+  import "std/core/hook/combat" as combat_hook;
+  import "std/core/hook/world" as world_hook;
+
+  rig contract TotemRig {
+    joint root { parent = none; role = root; channels = (rotation, scale); }
+    joint pole { parent = root; role = prop; channels = (position, rotation); }
+    joint crown { parent = pole; role = head; channels = rotation; }
+    joint charm_l { parent = pole; role = prop; channels = rotation; mirror = charm_r; }
+    joint charm_r { parent = pole; role = prop; channels = rotation; mirror = charm_l; }
+  }
+
+  skeleton TotemSkeleton implements TotemRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind pole { parent_origin = (0u, 3u, 0u); }
+    bind crown { parent_origin = (0u, 35u, 0u); }
+    bind charm_l { parent_origin = (-10u, 28u, 0u); }
+    bind charm_r { parent_origin = (10u, 28u, 0u); }
+  }
+
+  surface contract TotemCarving {
+    chart cairn box { coverage = opaque; }
+    chart pole box { coverage = opaque; }
+    chart mask box { coverage = opaque; }
+    chart brow box { coverage = opaque; }
+    chart nose box { coverage = opaque; }
+    chart ear box { coverage = opaque; }
+    chart tusk box { coverage = opaque; }
+    chart crossbar box { coverage = opaque; }
+    chart cord box { coverage = opaque; }
+    chart fetish box { coverage = opaque; }
+    chart tatter box { coverage = opaque; }
+    chart skull box { coverage = opaque; }
+    chart snout box { coverage = opaque; }
+    chart horn box { coverage = opaque; }
+    chart horn_tip box { coverage = opaque; }
+    chart spike box { coverage = opaque; }
+    chart feather box { coverage = opaque; }
+    chart minor_skull box { coverage = opaque; }
+    material = double;
+  }
+
+  surface contract TotemGlow {
+    chart eye box { coverage = opaque; }
+    chart socket box { coverage = opaque; }
+    chart witchfire box { coverage = opaque; }
+    chart flame box { coverage = opaque; }
+    chart flame_tip box { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface warpaint_carving: TotemCarving {
+    material = double;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = #3a2a1f;
+        log = (wood.WoodParams.spruce_shadow, wood.WoodParams.spruce_base, wood.WoodParams.spruce_light);
+        char = (#3a2a1f, #5a4230, #7a5a40);
+        rock = (stone.StoneParams.cobble_shadow, stone.StoneParams.cobble_base, stone.StoneParams.cobble_light);
+        moss = (#2c441a, #50752b, #7ea644);
+        goblin = (#2c4418, #557a2c, #86ad48);
+        paint = (#5a1410, #a82a1e, #e0533a);
+        bone = (#9c8b68, #d9c79b, #f0e4c8);
+        hide = (#4a2f20, #7d5238, #a8754f);
+      }
+      stamp warstripe { pixels = "pp..pp/.pppp./..pp.."; p = paint; }
+      stamp fangs { pixels = "b.bb.b/b.bb.b"; b = bone; }
+      stamp rune { pixels = "p.p/.p./p.p"; p = paint; }
+
+      chart cairn box { fill = rock; roughness = 0.92; grain = clustered; pattern blotch { paint = moss; scale = (3px, 3px, 3px); density = 0.25; phase = 4; } pattern ao { strength = 0.5; radius = 0.8u; } }
+      chart pole box { fill = log; roughness = 0.86; grain = wood; pattern stripe { paint = char; axis = y; period = 7px; width = 1px; } pattern gradient { from = char; to = log; axis = y; space = model; soft = 0.35; } pattern ao { strength = 0.45; radius = 0.8u; } face north { stamp rune { at = (3px, 2px); protect = true; } stamp rune { at = (3px, 60px); protect = true; } } }
+      chart mask box { fill = goblin; roughness = 0.8; grain = wood; pattern gradient { to = moss; axis = y; space = local; soft = 0.3; } pattern border { paint = char; width = 1px; edges = all; } face north { stamp warstripe { at = (4px, 3px); protect = true; } stamp fangs { at = (4px, 12px); protect = true; } } }
+      chart brow box { fill = moss; roughness = 0.82; grain = wood; pattern border { paint = char; width = 1px; edges = bottom; } }
+      chart nose box { fill = goblin; roughness = 0.8; grain = wood; pattern gradient { to = moss; axis = y; space = local; soft = 0.3; } }
+      chart ear box { fill = goblin; roughness = 0.8; grain = wood; pattern gradient { from = moss; to = goblin; axis = x; space = local; soft = 0.3; } pattern border { paint = paint; width = 1px; edges = top; } }
+      chart tusk box { fill = bone; roughness = 0.6; grain = soft; pattern gradient { to = bone; axis = y; space = local; soft = 0.3; } }
+      chart crossbar box { fill = log; roughness = 0.86; grain = wood; pattern stripe { paint = paint; axis = x; period = 8px; width = 2px; } pattern ao { strength = 0.4; radius = 0.7u; } }
+      chart cord box { fill = hide; roughness = 0.92; grain = cloth; pattern stripe { paint = char; axis = y; period = 2px; width = 1px; } }
+      chart fetish box { fill = bone; roughness = 0.6; grain = soft; pattern border { paint = char; width = 1px; edges = all; } pattern ao { strength = 0.3; radius = 0.5u; } }
+      chart tatter box { fill = paint; roughness = 0.9; grain = cloth; pattern gradient { to = char; axis = y; space = local; soft = 0.4; } pattern border { paint = hide; width = 1px; edges = sides; } }
+      chart skull box { fill = bone; roughness = 0.62; grain = soft; pattern gradient { from = hide; to = bone; axis = y; space = model; soft = 0.4; } pattern ao { strength = 0.45; radius = 0.7u; } face up { stamp warstripe { at = (5px, 6px); protect = true; } } }
+      chart snout box { fill = bone; roughness = 0.62; grain = soft; pattern border { paint = hide; width = 1px; edges = bottom; } face north { stamp fangs { at = (3px, 5px); protect = true; } } }
+      chart horn box { fill = bone; roughness = 0.55; grain = brushed; pattern stripe { paint = hide; axis = x; period = 3px; width = 1px; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart horn_tip box { fill = bone; roughness = 0.5; grain = brushed; pattern gradient { to = char; axis = x; space = local; soft = 0.35; } }
+      chart spike box { fill = bone; roughness = 0.55; grain = brushed; pattern gradient { from = hide; to = bone; axis = y; space = local; soft = 0.35; } }
+      chart feather box { fill = char; roughness = 0.85; grain = soft; pattern gradient { from = char; to = paint; axis = y; space = local; soft = 0.4; } pattern border { paint = bone; width = 1px; edges = top; } }
+      chart minor_skull box { fill = bone; roughness = 0.62; grain = soft; pattern ao { strength = 0.5; radius = 0.6u; } pattern border { paint = char; width = 1px; edges = bottom; } }
+      tone painterly;
+    }
+  }
+
+  surface witchfire_glow: TotemGlow {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      render_mode = emissive;
+      background = core; background_alpha = 255;
+      palette {
+        core = #e4ff4a;
+        fel = (#8cc41e, #d4f53a, #f8ffa8);
+        flame = (elem.FlamePalette.flame_mid, #e8ff52, #fdffdc);
+      }
+      chart eye box { fill = fel; grain = none; pattern gradient { to = fel; axis = y; space = local; soft = 0.2; } }
+      chart socket box { fill = fel; grain = none; pattern border { paint = flame; width = 1px; edges = all; } }
+      chart witchfire box { fill = flame; grain = soft; pattern gradient { from = fel; to = flame; axis = y; space = local; soft = 0.3; } }
+      chart flame box { fill = flame; grain = soft; pattern gradient { from = fel; to = flame; axis = y; space = local; soft = 0.3; } }
+      chart flame_tip box { fill = flame; grain = none; pattern gradient { from = flame; to = flame; axis = y; space = local; soft = 0.2; } }
+      tone painterly;
+    }
+  }
+
+  component WarTotem {
+    requires rig skeleton: TotemRig;
+    requires surface skin: TotemCarving;
+    requires surface glow: TotemGlow;
+    bind bone root to skeleton.root;
+    bind bone pole to skeleton.pole;
+    bind bone crown to skeleton.crown;
+    bind bone charm_l to skeleton.charm_l;
+    bind bone charm_r to skeleton.charm_r;
+    geometry {
+      bone root {
+        cube cairn_a { origin = (-7u, 0u, -5u); size = (5u, 3u, 5u); pivot = (-4.5u, 1.5u, -2.5u); rotation = (0deg, 22deg, 0deg); surface = skin.cairn; }
+        cube cairn_b { origin = (2u, 0u, -5u); size = (5u, 3u, 5u); pivot = (4.5u, 1.5u, -2.5u); rotation = (0deg, -18deg, 0deg); surface = skin.cairn; }
+        cube cairn_c { origin = (-3u, 0u, 2u); size = (5u, 3u, 5u); pivot = (-0.5u, 1.5u, 4.5u); rotation = (0deg, 40deg, 0deg); surface = skin.cairn; }
+        taper spike_cairn_a { origin = (-8u, 2u, -6u); size = (2u, 6u, 2u); top_scale = (0.1, 0.1); axis = y; pivot = (-7u, 2u, -5u); rotation = (-18deg, 0deg, 22deg); surface = skin.spike; }
+        taper spike_cairn_b { origin = (6u, 2u, -6u); size = (2u, 6u, 2u); top_scale = (0.1, 0.1); axis = y; pivot = (7u, 2u, -5u); rotation = (-18deg, 0deg, -22deg); surface = skin.spike; }
+        taper spike_cairn_c { origin = (-1u, 2u, 6u); size = (2u, 6u, 2u); top_scale = (0.1, 0.1); axis = y; pivot = (0u, 2u, 7u); rotation = (24deg, 0deg, 0deg); surface = skin.spike; }
+        cube trophy_skull_a { origin = (-6u, 3u, -7u); size = (3u, 3u, 3u); pivot = (-4.5u, 4.5u, -5.5u); rotation = (0deg, 30deg, -12deg); surface = skin.minor_skull; }
+        cube trophy_skull_b { origin = (1.5u, 2.5u, 1.5u); size = (3u, 3u, 3u); pivot = (3u, 4u, 3u); rotation = (0deg, -40deg, 10deg); surface = skin.minor_skull; }
+        bone pole {
+          cube pole { origin = (-2.5u, 2u, -2.5u); size = (5u, 37u, 5u); surface = skin.pole; }
+          for k in 0..2 {
+            cube mask_${k} { origin = (-3.5u, (10 + k * 12)u, -4.5u); size = (7u, 8u, 2u); surface = skin.mask; }
+            cube brow_${k} { origin = (-4u, (16 + k * 12)u, -5.5u); size = (8u, 2u, 1u); surface = skin.brow; }
+            cube nose_${k} { origin = (-1u, (12 + k * 12)u, -6.5u); size = (2u, 4u, 2u); pivot = (0u, (16 + k * 12)u, -5u); rotation = (-14deg, 0deg, 0deg); surface = skin.nose; }
+            cube ear_l_${k} { origin = (-9u, (14 + k * 12)u, -4u); size = (6u, 2u, 1u); pivot = (-3.5u, (15 + k * 12)u, -3.5u); rotation = (0deg, 0deg, -24deg); mirror_x = ear_r_${k}; surface = skin.ear; }
+            taper tusk_l_${k} { origin = (-2.5u, (8 + k * 12)u, -5.5u); size = (1u, 3u, 1u); top_scale = (0.2, 0.2); axis = y; mirror_x = tusk_r_${k}; surface = skin.tusk; }
+            cube eye_l_${k} { origin = (-2.5u, (14 + k * 12)u, -5u); size = (2u, 2u, 1u); mirror_x = eye_r_${k}; surface = glow.eye; }
+          }
+          taper feather_l { origin = (-12u, 26u, 1.5u); size = (2u, 6u, 1u); top_scale = (0.2, 1.0); axis = y; pivot = (-11u, 32u, 2u); rotation = (0deg, 0deg, 168deg); mirror_x = feather_r; surface = skin.feather; }
+          taper pole_spike { origin = (-1u, 45u, 3u); size = (2u, 6u, 2u); top_scale = (0.1, 0.1); axis = y; pivot = (0u, 45u, 4u); rotation = (-20deg, 0deg, 0deg); surface = skin.spike; }
+          cube crossbar { origin = (-12u, 31u, -1.5u); size = (24u, 2u, 3u); surface = skin.crossbar; }
+          cube witchfire_l { origin = (-13u, 33u, -1.5u); size = (3u, 3u, 3u); mirror_x = witchfire_r; surface = glow.witchfire; }
+          taper flame_l { origin = (-13u, 36u, -1.5u); size = (3u, 3u, 3u); top_scale = (0.45, 0.45); axis = y; mirror_x = flame_r; surface = glow.flame; }
+          taper flame_tip_l { origin = (-12.5u, 39u, -1u); size = (2u, 3u, 2u); top_scale = (0.15, 0.15); axis = y; pivot = (-11.5u, 39u, 0u); rotation = (0deg, 0deg, 8deg); mirror_x = flame_tip_r; surface = glow.flame_tip; }
+          cube tatter_l { origin = (-7u, 23u, 0u); size = (3u, 8u, 1u); pivot = (-5.5u, 31u, 0.5u); rotation = (0deg, 0deg, 4deg); mirror_x = tatter_r; surface = skin.tatter; }
+          bone charm_l {
+            cube cord_l { origin = (-10.5u, 25u, -0.5u); size = (1u, 6u, 1u); surface = skin.cord; }
+            cube fetish_l { origin = (-11u, 22u, -1u); size = (2u, 3u, 2u); surface = skin.fetish; }
+          }
+          bone charm_r {
+            cube cord_r { origin = (9.5u, 25u, -0.5u); size = (1u, 6u, 1u); surface = skin.cord; }
+            cube fetish_r { origin = (9u, 22u, -1u); size = (2u, 3u, 2u); surface = skin.fetish; }
+          }
+          bone crown {
+            cube skull { origin = (-4u, 39u, -4u); size = (8u, 6u, 8u); surface = skin.skull; }
+            cube snout { origin = (-3u, 39u, -8u); size = (6u, 4u, 4u); surface = skin.snout; }
+            cube socket_l { origin = (-3u, 43u, -4.5u); size = (2u, 2u, 1u); mirror_x = socket_r; surface = glow.socket; }
+            cube horn_l { origin = (-9u, 42u, -1.5u); size = (5u, 3u, 3u); pivot = (-4u, 43.5u, 0u); rotation = (0deg, 0deg, -26deg); mirror_x = horn_r; surface = skin.horn; }
+            cube horn_tip_l { origin = (-12u, 46u, -1u); size = (4u, 2u, 2u); pivot = (-8.5u, 47u, 0u); rotation = (0deg, 0deg, -58deg); mirror_x = horn_tip_r; surface = skin.horn_tip; }
+          }
+        }
+      }
+    }
+  }
+
+  motion totem_idle for TotemRig {
+    duration = 3s; fps = 24; loop = loop;
+    track crown.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.5s = (2deg, 3deg, -1.5deg) smooth; key 3s = (0deg, 0deg, 0deg) smooth; }
+    layer charms {
+      mirror = antiphase;
+      track charm_l.rotation { key 0s = (6deg, 0deg, -5deg) smooth; key 1.5s = (-6deg, 0deg, 5deg) smooth; key 3s = (6deg, 0deg, -5deg) smooth; }
+    }
+  }
+
+  motion frenzy_pulse for TotemRig {
+    duration = 1.2s; fps = 30; loop = once;
+    track root.scale { key 0s = (1, 1, 1) ease_in; key 0.2s = (1.10, 1.16, 1.10) overshoot; key 0.45s = (0.96, 0.94, 0.96) ease_in_out; key 0.75s = (1.03, 1.04, 1.03) ease_in_out; key 1.2s = (1, 1, 1) smooth; }
+    track crown.rotation { key 0s = (0deg, 0deg, 0deg) ease_in; key 0.2s = (-22deg, 0deg, 0deg) ease_out; key 0.35s = (8deg, -5deg, 4deg) snap; key 0.6s = (-3deg, 3deg, -2deg) ease_in_out; key 1.2s = (0deg, 0deg, 0deg) smooth; }
+    track charm_l.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.25s = (28deg, 0deg, -20deg) ease_out; key 0.7s = (-12deg, 0deg, 8deg) ease_in_out; key 1.2s = (0deg, 0deg, 0deg) smooth; }
+    track charm_r.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.25s = (28deg, 0deg, 20deg) ease_out; key 0.7s = (-12deg, 0deg, -8deg) ease_in_out; key 1.2s = (0deg, 0deg, 0deg) smooth; }
+    cue 0.2s vfx "shaman_frenzy" at crown;
+    cue 0.22s sound "goblin_war_cry" at crown;
+  }
+
+  motion topple for TotemRig {
+    duration = 1.6s; fps = 30; loop = hold_on_last_frame;
+    track pole.rotation { key 0s = (0deg, 0deg, 0deg) ease_in; key 0.25s = (-4deg, 0deg, 3deg) ease_in_out; key 1.1s = (-93deg, 0deg, 8deg) ease_in; key 1.3s = (-85deg, 0deg, 7deg) ease_out; key 1.6s = (-90deg, 0deg, 8deg) smooth; }
+    track pole.position { key 0s = (0u, 0u, 0u) linear; key 0.25s = (0u, 0u, 0.3u) ease_in; key 1.1s = (0u, -1u, 2.2u) snap; key 1.3s = (0u, -0.6u, 2.4u) ease_out; key 1.6s = (0u, -1u, 2.4u) smooth; }
+    track root.scale { key 0s = (1, 1, 1) linear; key 1.05s = (1, 1, 1) ease_in; key 1.1s = (1.03, 0.95, 1.03) snap; key 1.3s = (0.99, 1.01, 0.99) ease_out; key 1.6s = (1, 1, 1) smooth; }
+    track crown.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 1.1s = (8deg, 0deg, -6deg) ease_in; key 1.3s = (22deg, 10deg, -14deg) bounce; key 1.6s = (18deg, 8deg, -12deg) smooth; }
+    cue 1.1s sound "heavy_mace" at pole;
+    cue 1.12s vfx "splinter_lunge" at crown;
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = TotemSkeleton;
+  motions = [totem_idle, frenzy_pulse, topple];
+  use WarTotem as totem { skeleton = TotemRig; skin = warpaint_carving; glow = witchfire_glow; }
+
+  preview hero { azimuth = 22; elevation = 10; width = 720; height = 960; }
+  preview pulse { clip = "frenzy_pulse"; time = 0.2; azimuth = 22; elevation = 10; width = 720; height = 960; }
+  preview fallen { clip = "topple"; time = 1.6; azimuth = 70; elevation = 20; width = 900; height = 600; }
+
+  hitzone skull { bone = crown; shape = box; multiplier = 2.0; tag = weakpoint; }
+  hitzone pole { bone = pole; shape = capsule; multiplier = 1.0; tag = body; }
+  volume carved_hurtbox : combat_hook.HurtboxZone { bone = root; from = (-6u, 0u, -6u); to = (6u, 48u, 6u); armor_scale = 1.6; weakpoint = false; element_resist = arcane; }
+  volume frenzy_aura : world_hook.AmbientZone { bone = root; from = (-160u, 0u, -160u); to = (160u, 64u, 160u); cue_id = "shaman_frenzy"; reverb = outdoor; blend_radius = 32.0; }
+  meta totem_threat : combat_hook.CombatStateMeta { aggro_range = 12.0; leash_range = 12.0; attack_cooldown = 6s; }
+  anchor totem_plant : world_hook.SpawnPoint { bone = root; at = (0u, 0u, 0u); kind = creature; radius = 2.0; weight = 1.0; respawn_delay = 0s; tag = "goblin_war_totem"; }
+}

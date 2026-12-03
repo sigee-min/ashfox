@@ -343,10 +343,10 @@ const test = async () => {
 
   q('[data-studio-mode-btn="gallery"]').click();
   q('[data-source-tab="stdlib"]').click();
-  await until(() => qa('[data-stdlib-card]').length === 198 && w.location.search.includes('source=stdlib'), 'Stdlib catalog did not load 198 cards');
+  await until(() => qa('[data-stdlib-card]').length === 211 && w.location.search.includes('source=stdlib'), 'Stdlib catalog did not load 211 cards');
   const visibleStd = () => qa('[data-stdlib-card]').filter(c => !c.hidden && w.getComputedStyle(c).display !== 'none').length;
-  check(visibleStd() === 198, 'Expected 198 visible stdlib cards');
-  for (const [domain, expected] of [['core', 23], ['model', 62], ['structure', 22], ['vfx', 38], ['sprite', 25], ['sound', 28], ['all', 198]]) {
+  check(visibleStd() === 211, 'Expected 211 visible stdlib cards');
+  for (const [domain, expected] of [['core', 24], ['model', 67], ['structure', 22], ['vfx', 41], ['sprite', 25], ['sound', 32], ['all', 211]]) {
     q(\`[data-stdlib-domain-tab="\${domain}"]\`).click();
     check(visibleStd() === expected, \`Expected \${expected} stdlib cards for \${domain}, got \${visibleStd()}\`);
   }
@@ -371,7 +371,7 @@ const test = async () => {
   await until(() => q('[data-studio-app]').dataset.studioSource === 'showcase' && w.location.search.includes('asset=goblin') && q('[data-inspector-3d] canvas'), 'Jump from stdlib usedBy to showcase 3D workbench failed');
 
   check(d.documentElement.scrollWidth <= w.innerWidth + 1, 'Studio horizontal overflow');
-  document.documentElement.dataset.result = 'passed'; document.querySelector('#status').textContent = \`passed: studio \${total} catalog + 198 stdlib + gallery/workbench + 3d/2d/audio + tabs\`;
+  document.documentElement.dataset.result = 'passed'; document.querySelector('#status').textContent = \`passed: studio \${total} catalog + 211 stdlib + gallery/workbench + 3d/2d/audio + tabs\`;
 };
 document.querySelector('iframe').addEventListener('load', () => test().catch(e => { document.documentElement.dataset.result = 'failed'; document.querySelector('#status').textContent = e.stack; }).finally(() => fetch('/done')));
 </script>`;

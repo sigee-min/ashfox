@@ -1,0 +1,67 @@
+ashfox 1
+// Cleric heal pulse (one-shot, friendly): smooth holy-green halo blooming under the target, a soft warm-white light column that fades in place around the body, healing motes spiralling gently upward. Silhouette contract: smooth + rising (contrast shaman_frenzy: jagged + spinning).
+vfx heal_pulse {
+  import "std/vfx/ambient/aura" as aura;
+  import "std/vfx/element/holy" as holy;
+  import "std/vfx/magic/heal_beam" as heal;
+
+  duration = 1.10s;
+  fps = 30;
+  loop = once;
+  // HealingMist pushed toward a whiter-gold holy green so it never reads as the poison-green shaman buff
+  palette { core = #fffbe3; mid = #7fe0a0; edge = #2f9a5e; smoke = #24402f; }
+
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+  preview peak { time = 0.34s; background = dark; azimuth = 32; elevation = 18; width = 640; height = 480; }
+
+  // smooth round halo: no runes/spikes, sized for a 2.1 m body (outer 22u = 1.4 m radius)
+  element heal_halo : aura.aura_halo {
+    at = 0s..0.98s;
+    position = (0u, 0.3u, 0u);
+    radius = 12u..22u;
+    spin = 60deg;
+    texture ring_wave { rings = 2; seed = 4103; }
+    scale = 0.35 -> 1.05 ease_out -> 1.1;
+    alpha = 0.6 -> 1.0 -> 0;
+  }
+
+  // light column anchored at y=0 that only fades: no wipe, no translation, wide enough to enclose the body
+  element light_column : beam {
+    at = 0.04s..0.90s;
+    blend = additive;
+    start = (0u, 0u, 0u);
+    end = (0u, 34u, 0u);
+    width = 26u;
+    style = column;
+    seed = 4111;
+    color = core;
+    texture radial_flare { spikes = 0; seed = 4111; posterize = 3; }
+    scale = 0.9 -> 1.0 ease_out -> 1.0;
+    alpha = 0.2 -> 0.5 -> 0;
+  }
+
+  emitter rising_wisps : aura.rising_wisps {
+    at = 0.04s..0.78s;
+    count = 24;
+    shape = ring(16u);
+    speed = 12u..22u;
+    life = 0.50s..0.85s;
+    gravity = 30u;
+    drag = 1.4;
+    size_over_life = 1.3u -> 0u;
+    color_over_life = core -> mid -> edge;
+  }
+
+  emitter heal_motes : heal.motes {
+    at = 0.08s..0.78s;
+    count = 20;
+    shape = ring(10u);
+    speed = 10u..18u;
+    life = 0.50s..0.85s;
+    gravity = 34u;
+    drag = 1.2;
+    vortex { axis = (0, 1, 0); center = (0u, 16u, 0u); strength = 30; }
+    size_over_life = 1.2u -> 0u;
+    color_over_life = mid -> core -> mid;
+  }
+}

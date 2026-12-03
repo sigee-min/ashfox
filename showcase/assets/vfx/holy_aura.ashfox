@@ -1,0 +1,64 @@
+ashfox 1
+// Paladin weapon-tip holy aura (knight_paladin idle cue "holy_aura" at weapon_tip, re-fired every 2.4s idle cycle):
+// a soft warm-gold glow orb breathing at the tip, a slow-turning sanctum halo, and light motes drifting up.
+// Authored as a 2.30s one-shot that fades in and out cleanly so successive idle-cycle cues chain into a continuous aura
+// without stacking (a true `loop` spawned from a per-cycle cue would pile up instances).
+vfx holy_aura {
+  import "std/vfx/element/holy" as holy;
+  import "std/vfx/ambient/aura" as aura;
+
+  duration = 2.30s;
+  fps = 24;
+  loop = once;
+  palette = holy.SolarRadiant;
+
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+  preview peak { time = 1.10s; background = dark; azimuth = 30; elevation = 18; width = 640; height = 480; }
+
+  // orientation-free glow orb so it reads the same whatever the blade angle
+  element tip_glow : dome {
+    at = 0s..2.25s;
+    blend = additive;
+    shape = sphere;
+    radius = 3u;
+    subdiv = 1;
+    color = mid;
+    texture radial_flare { spikes = 4; seed = 5031; posterize = 4; }
+    scale = 0.6 -> 1.1 ease_in_out -> 0;
+    alpha = 0.5 -> 0.9 -> 0;
+  }
+
+  element sanctum_halo : holy.halo_seal {
+    at = 0.10s..2.20s;
+    radius = 2u..6u;
+    spin = 120deg;
+    scale = 0.5 -> 1.0 ease_out -> 0;
+    alpha = 0.6 -> 0.7 -> 0;
+  }
+
+  // emitter windows run past the clip so births (placed in the first 45% of window - min life) spread over ~0.05-1.4s;
+  // particles are clamped at the clip end
+  emitter light_motes : holy.light_motes {
+    at = 0.05s..3.44s;
+    count = 18;
+    shape = sphere(3u);
+    speed = 3u..7u;
+    life = 0.50s..0.90s;
+    gravity = 12u;
+    drag = 1.6;
+    size_over_life = 0.8u -> 0u;
+    color_over_life = core -> mid -> edge;
+  }
+
+  emitter halo_wisps : aura.rising_wisps {
+    at = 0.20s..3.02s;
+    count = 10;
+    shape = ring(4u);
+    speed = 2u..5u;
+    life = 0.60s..1.00s;
+    gravity = 8u;
+    drag = 1.8;
+    size_over_life = 0.6u -> 0u;
+    color_over_life = mid -> edge;
+  }
+}

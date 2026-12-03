@@ -1,0 +1,68 @@
+ashfox 1
+sound dire_wolf_howl {
+  // Dire wolf rally howl: rising glide ~350 -> 700 Hz with a breathy tail, ~2.2 s (cued at 0.55 s of the 2.6 s wolf_howl clip).
+  profile = creature;
+  duration = 2.35s;
+  seed = 6611;
+  space { preset = cavern; mix = 30%; }
+
+  voice howl : vocal {
+    pitch = log(0: 340hz -> 0.25: 520hz -> 0.6: 700hz -> 0.85: 650hz -> 1: 480hz);
+    vowels = oo -> aw -> oo -> uh;
+    breath = 0.32;
+    jitter = 0.12;
+    roughness = 0.22;
+    growl = 0.12;
+    chest = 0.4;
+    highpass = 120hz;
+    lowpass = log(0: 5200hz -> 1: 2600hz);
+    eq { mid = (900hz, 2db, 1.1); }
+    gain { env = adsr; attack = 160ms; decay = 300ms; sustain = 0.82; release = 520ms; peak = 0.9; }
+  }
+
+  voice undertone : vocal {
+    pitch = log(0: 170hz -> 0.25: 260hz -> 0.6: 350hz -> 0.85: 325hz -> 1: 240hz);
+    vowels = oo -> aw -> uh;
+    breath = 0.2;
+    jitter = 0.18;
+    roughness = 0.4;
+    growl = 0.35;
+    chest = 0.7;
+    highpass = 70hz;
+    lowpass = 2200hz;
+    pan = -0.1;
+    gain { env = adsr; attack = 200ms; decay = 300ms; sustain = 0.7; release = 500ms; peak = 0.38; }
+  }
+
+  voice overtone : chirp {
+    pitch = log(0: 1360hz -> 0.6: 2800hz -> 1: 1900hz);
+    brightness = 0.45;
+    trill_hz = 5hz;
+    trill_cents = 25cents;
+    trill_depth = 0.1;
+    breath = 0.2;
+    jitter_cents = 20cents;
+    filter : bandpass { cutoff = log(0: 2400hz -> 1: 1800hz); q = 0.9; }
+    pan = 0.14;
+    gain { env = adsr; attack = 300ms; decay = 300ms; sustain = 0.6; release = 500ms; peak = 0.16; }
+  }
+
+  voice tail_air : noise {
+    color = pink;
+    highpass = 1200hz;
+    lowpass = 6000hz;
+    drift { target = pan; depth = 25%; rate = 0.25hz; }
+    gain { env = adsr; attack = 400ms; decay = 400ms; sustain = 0.6; release = 600ms; peak = 0.22; }
+  }
+
+  seq call {
+    start = 30ms;
+    step voice { voice = howl; at = 0s; duration = 2.0s; vary_pitch = -50cents..50cents; vary_timing = 0ms..20ms; }
+    step low { voice = undertone; at = 20ms; duration = 1.9s; vary_pitch = -40cents..40cents; }
+    step shimmer { voice = overtone; at = 120ms; duration = 1.8s; vary_pitch = -40cents..40cents; }
+    step air { voice = tail_air; at = 100ms; duration = 2.1s; vary_gain = 85%..115%; }
+  }
+
+  variants { base = 42; alternate = 43; }
+  master { gain = 3db; target = -14lufs; peak = -1.5db; warmth = 20%; air = 14%; glue = 20%; limit = true; }
+}

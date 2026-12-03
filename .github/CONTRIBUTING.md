@@ -58,6 +58,7 @@ not required for this product path.
 | CLI and asset delivery | `npm run test:cli` |
 | Real PNG/GIF capture | `npm run test:cli:capture` |
 | Site and localized documentation | `npm run test:site` |
+| Demo game runtime (`demo/` platform, kit, games) | `npm run test:demo` |
 | Landing interaction and responsive layout | `npm --workspace @ashfox/site run test:browser` |
 | Downloadable documentation examples | `node scripts/docs/build.js && node scripts/docs/test.js` (add `--capture` for renders) |
 | Skill packages and update verification | `npm run test:skill` |

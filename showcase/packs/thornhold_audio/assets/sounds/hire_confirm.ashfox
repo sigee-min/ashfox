@@ -1,0 +1,63 @@
+ashfox 1
+sound hire_confirm {
+  import "std/sound/rpg/quest" as quest_kit { chime_pitch = 1046.5hz; };
+  import "std/sound/rpg/pickup" as pickup_kit { coin_pitch = 2200hz; };
+  import "std/sound/foley/cloth" as cloth_kit;
+
+  preview inspect { sheet = inspect; }
+  profile = ui;
+  duration = 0.8s;
+  seed = 9367;
+  space { preset = timber_room; mix = 18%; }
+
+  // Contract slapped onto the oak board: a short, highpassed wooden knock (kept under the chime)
+  voice board_slap : modal_plate {
+    material = wood;
+    pitch = 260hz;
+    size = 0.85;
+    hardness = 0.78;
+    damping = 0.7;
+    brightness = 0.55;
+    modes = 10;
+    strike = mallet;
+    splash = 0.3;
+    stereo_spread = 0.25;
+    highpass = 150hz;
+    lowpass = 4200hz;
+    eq { mid = (1200hz, 2db, 1.0); }
+    gain { env = ad; attack = 2ms; peak = 0.45; curve = exp; }
+  }
+
+  // Wax seal press: short muted thud with a crackle edge
+  voice seal_crackle : granular {
+    texture = ember;
+    density = 60;
+    grain_ms = 9ms;
+    pitch = log(0: 3800hz -> 1: 2400hz);
+    spread = 0.5;
+    burstiness = 0.6;
+    turbulence = 0.4;
+    stereo_width = 0.5;
+    itd_ms = 0.18ms;
+    highpass = 1500hz;
+    lowpass = 8500hz;
+    gain { env = ad; attack = 2ms; peak = 0.85; curve = exp; }
+  }
+
+  seq confirm {
+    start = 4ms;
+    step paper { voice = quest_kit.parchment_snap; at = 0ms; duration = 110ms; gain = 0.7; vary_pitch = -40cents..40cents; }
+    step slap { voice = board_slap; at = 10ms; duration = 120ms; vary_pitch = -35cents..35cents; vary_gain = 92%..108%; }
+    step strap { voice = cloth_kit.leather_snap; at = 30ms; duration = 70ms; gain = 0.18; vary_pitch = -50cents..50cents; }
+    step seal { voice = seal_crackle; at = 60ms; duration = 160ms; gain = 1.0; vary_gain = 85%..115%; }
+    step coin { voice = pickup_kit.coin_jingle; at = 140ms; duration = 300ms; gain = 0.7; vary_pitch = -40cents..40cents; }
+    step root { voice = quest_kit.quest_overtone; at = 200ms; duration = 240ms; pitch = -200cents; gain = 1.0; vary_pitch = -8cents..8cents; }
+    step fifth { voice = quest_kit.quest_overtone; at = 300ms; duration = 260ms; pitch = 500cents; gain = 0.95; vary_pitch = -8cents..8cents; }
+    step bell { voice = quest_kit.quest_bell; at = 200ms; duration = 300ms; gain = 0.3; vary_pitch = -8cents..8cents; }
+    step crown { voice = quest_kit.quest_overtone; at = 390ms; duration = 360ms; pitch = 1000cents; gain = 0.85; vary_pitch = -8cents..8cents; }
+  }
+
+  variants { base = 42; alternate = 43; }
+  playback = oneshot;
+  master { gain = 6db; target = -13lufs; peak = -1.5db; punch = 25%; warmth = 6%; air = 22%; glue = 18%; limit = true; }
+}

@@ -1,0 +1,102 @@
+ashfox 1
+// Small fantasy ensemble: plucked lute, round bass, warm pad, wooden flute, low brass ostinato and tremolo strings; step `pitch` cents transpose each voice from its reference note
+module ensemble {
+  params {
+    lute_ref = 220hz;
+    bass_ref = 73.42hz;
+    pad_ref = 146.83hz;
+    flute_ref = 587.33hz;
+    brass_ref = 73.42hz;
+    strings_ref = 146.83hz;
+  }
+
+  export voice lute : waveguide {
+    model = string;
+    pitch = lute_ref;
+    damping = 0.42;
+    stiffness = 0.28;
+    brightness = 0.58;
+    highpass = 70hz;
+    filter : lowpass { cutoff = 5200hz; q = 0.7; }
+    eq { low = (180hz, 2db); mid = (1600hz, -2db, 1.0); high = (3600hz, 1.5db); }
+    pan = -0.22;
+    gain { env = ad; attack = 3ms; peak = 0.95; curve = exp; }
+  }
+
+  export voice bass : waveguide {
+    model = string;
+    pitch = bass_ref;
+    damping = 0.55;
+    stiffness = 0.2;
+    brightness = 0.35;
+    highpass = 36hz;
+    lowpass = 900hz;
+    eq { low = (90hz, 3db); }
+    gain { env = ad; attack = 4ms; peak = 0.7; curve = exp; }
+  }
+
+  export voice pad : osc {
+    waveform = saw;
+    pitch = pad_ref;
+    unison = 3;
+    detune_cents = 9cents;
+    highpass = 90hz;
+    filter : lowpass { cutoff = smooth(0: 700hz -> 0.5: 1300hz -> 1: 800hz); q = 0.7; }
+    fx : chorus { mix = 30%; rate = 0.35hz; depth = 0.5; }
+    pan = 0.12;
+    gain { env = adsr; attack = 900ms; decay = 600ms; sustain = 0.75; release = 1400ms; peak = 0.24; }
+  }
+
+  export voice flute : osc {
+    waveform = triangle;
+    pitch = flute_ref;
+    unison = 2;
+    detune_cents = 4cents;
+    highpass = 220hz;
+    filter : lowpass { cutoff = 4200hz; q = 0.7; }
+    eq { mid = (1300hz, -2db, 1.0); high = (3000hz, 2db); }
+    drift { target = pitch; depth = 6%; rate = 5.2hz; }
+    fx : delay { mix = 16%; time_ms = 375ms; feedback = 22%; ping_pong = true; damping = 3200hz; }
+    pan = 0.18;
+    gain { env = adsr; attack = 60ms; decay = 120ms; sustain = 0.7; release = 160ms; peak = 0.4; }
+  }
+
+  export voice brass_ostinato : osc {
+    waveform = saw;
+    pitch = brass_ref;
+    unison = 3;
+    detune_cents = 12cents;
+    highpass = 40hz;
+    filter : lowpass { cutoff = log(0: 3200hz -> 0.4: 1800hz -> 1: 900hz); q = 1.2; }
+    eq { low = (110hz, 0db); mid = (1900hz, 5db, 0.8); high = (3200hz, 2db); }
+    drive : tube { amount = 2.0; }
+    pan = -0.12;
+    gain { env = adsr; attack = 8ms; decay = 90ms; sustain = 0.55; release = 70ms; peak = 0.62; }
+  }
+
+  export voice low_strings : osc {
+    waveform = saw;
+    pitch = strings_ref;
+    unison = 2;
+    detune_cents = 8cents;
+    highpass = 90hz;
+    filter : lowpass { cutoff = smooth(0: 700hz -> 0.5: 1200hz -> 1: 800hz); q = 0.8; }
+    drift { target = gain; depth = 35%; rate = 9hz; }
+    fx : chorus { mix = 25%; rate = 0.4hz; depth = 0.4; }
+    pan = 0.15;
+    gain { env = adsr; attack = 300ms; decay = 400ms; sustain = 0.8; release = 600ms; peak = 0.26; }
+  }
+
+  // One minor-key bar of low ostinato eighths (root, root, minor third, root, fifth, third, flat second, root)
+  export seq minor_ostinato {
+    start = 0ms;
+    step n0 { voice = brass_ostinato; at = 0ms; duration = 230ms; pitch = 0cents; }
+    step n1 { voice = brass_ostinato; at = 250ms; duration = 230ms; pitch = 0cents; gain = 0.72; }
+    step n2 { voice = brass_ostinato; at = 500ms; duration = 230ms; pitch = 300cents; gain = 0.85; }
+    step n3 { voice = brass_ostinato; at = 750ms; duration = 230ms; pitch = 0cents; gain = 0.72; }
+    step n4 { voice = brass_ostinato; at = 1000ms; duration = 230ms; pitch = 700cents; gain = 0.85; }
+    step n5 { voice = brass_ostinato; at = 1250ms; duration = 230ms; pitch = 300cents; gain = 0.72; }
+    step n6 { voice = brass_ostinato; at = 1500ms; duration = 230ms; pitch = 100cents; gain = 0.85; }
+    step n7 { voice = brass_ostinato; at = 1750ms; duration = 230ms; pitch = 0cents; gain = 0.72; }
+  }
+}

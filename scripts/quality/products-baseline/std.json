@@ -7,7 +7,7 @@
     {
       "input": "library/std",
       "ok": true,
-      "sourceHash": "ef2911bf657c09a7deb9d9c34eea11d1362c73168a532abc70a1bcaf0db62560",
+      "sourceHash": "11d29b5814211f6d6b34aae68c262685cf13c3841433afaa1566628b6e91fad1",
       "modules": [
         {
           "path": "library/std/core/hook/combat.ashfox",
@@ -84,6 +84,17 @@
             "NpcSpawn",
             "QuestGiverZone",
             "VendorCounter"
+          ],
+          "imports": [],
+          "params": []
+        },
+        {
+          "path": "library/std/core/hook/support.ashfox",
+          "specifier": "std/core/hook/support",
+          "sha256": "817e4acd82250ec8f01db8cdae3775b99bf2070823215e3165fbac1094264a74",
+          "exports": [
+            "AuraEmitter",
+            "SupportPulse"
           ],
           "imports": [],
           "params": []
@@ -994,6 +1005,66 @@
           "params": []
         },
         {
+          "path": "library/std/model/motion/formation.ashfox",
+          "specifier": "std/model/motion/formation",
+          "sha256": "44ed72ed312d5ac072dea9ccbf276e78dba38cacab863b4e5f0076c0dbae71b2",
+          "exports": [
+            "shield_bash",
+            "shield_block_hold",
+            "spear_brace"
+          ],
+          "imports": [
+            "std/model/rig/biped"
+          ],
+          "params": []
+        },
+        {
+          "path": "library/std/model/motion/gesture.ashfox",
+          "specifier": "std/model/motion/gesture",
+          "sha256": "3f20413f94982bb62d6671b415bf46d98c623a4c34d9f9e1ab3930a3f0980d0b",
+          "exports": [
+            "biped_beckon",
+            "biped_cheer",
+            "biped_cower",
+            "biped_point_command",
+            "biped_war_cry"
+          ],
+          "imports": [
+            "std/model/rig/biped"
+          ],
+          "params": []
+        },
+        {
+          "path": "library/std/model/motion/gunplay.ashfox",
+          "specifier": "std/model/motion/gunplay",
+          "sha256": "ec66f7f3f30ded674c79c7912f1fc94d66b805af39d7f880c6139b02f434b156",
+          "exports": [
+            "biped_pistol_aim",
+            "biped_pistol_fire",
+            "biped_rifle_crouch_fire",
+            "biped_rifle_fire",
+            "biped_rifle_reload"
+          ],
+          "imports": [
+            "std/model/rig/biped"
+          ],
+          "params": []
+        },
+        {
+          "path": "library/std/model/motion/horde.ashfox",
+          "specifier": "std/model/motion/horde",
+          "sha256": "7b6cea947781ffd985bbf2a10e4d3384506d11adb1c7fcff8ba393a41bc6337d",
+          "exports": [
+            "barricade_bash",
+            "feed_crouch",
+            "horde_idle_sway"
+          ],
+          "imports": [
+            "std/model/rig/biped"
+          ],
+          "params": []
+        },
+        {
           "path": "library/std/model/motion/idle.ashfox",
           "specifier": "std/model/motion/idle",
           "sha256": "ba31f017f7628779d24c252c7f67be0782e9cf6cf5edbb5d032320156d3275ec",
@@ -1357,6 +1428,35 @@
             "scale_factor",
             "scale_factor",
             "scale_factor"
+          ]
+        },
+        {
+          "path": "library/std/model/prop/siege.ashfox",
+          "specifier": "std/model/prop/siege",
+          "sha256": "ed94752bee8556ccb3ecba437bf949bb3ff1088dcf65a9b362980ae59f022141",
+          "exports": [
+            "ArrowBundle",
+            "ArrowBundleSurface",
+            "Brazier",
+            "BrazierSurface",
+            "PalisadeSection",
+            "PalisadeSurface",
+            "SiegeLadder",
+            "SiegeLadderSurface",
+            "SiegePropRig",
+            "SiegePropSkeleton",
+            "WarBanner",
+            "WarBannerSurface"
+          ],
+          "imports": [],
+          "params": [
+            "bowl_scale",
+            "bundle_scale",
+            "height_scale",
+            "height_scale",
+            "height_scale",
+            "span_scale",
+            "width_scale"
           ]
         },
         {
@@ -1738,6 +1838,25 @@
           ]
         },
         {
+          "path": "library/std/sound/ambient/battlefield.ashfox",
+          "specifier": "std/sound/ambient/battlefield",
+          "sha256": "1335310663696d943a57de376f0b2ae66a5032515d3e180d9ac1180ebaa00eb1",
+          "exports": [
+            "battle_bed_distant",
+            "crowd_shout",
+            "distant_rumble",
+            "far_report",
+            "steel_clash"
+          ],
+          "imports": [],
+          "params": [
+            "clash_pitch",
+            "crack_cutoff",
+            "rumble_peak",
+            "shout_pitch"
+          ]
+        },
+        {
           "path": "library/std/sound/ambient/fire.ashfox",
           "specifier": "std/sound/ambient/fire",
           "sha256": "e636a3515933bbc6a7628af636b17eb158269a3ebaaae05f43ed73ea75466f51",
@@ -1843,6 +1962,22 @@
           "params": [
             "pitch",
             "spark_pitch"
+          ]
+        },
+        {
+          "path": "library/std/sound/combat/war_horn.ashfox",
+          "specifier": "std/sound/combat/war_horn",
+          "sha256": "fad487d323e17a671fca43209b6e41f5a79b259fa13f6626b1df94d6903c5c53",
+          "exports": [
+            "horn_blare",
+            "horn_body",
+            "rally_call",
+            "war_horn_call"
+          ],
+          "imports": [],
+          "params": [
+            "call_pitch",
+            "horn_pitch"
           ]
         },
         {
@@ -2006,6 +2141,52 @@
             "motor_pitch",
             "rotor_cutoff",
             "shield_pitch"
+          ]
+        },
+        {
+          "path": "library/std/sound/music/ensemble.ashfox",
+          "specifier": "std/sound/music/ensemble",
+          "sha256": "db4c428d96643ed7aaf993e76c8887b4490fa9ab1b330e25e33cde807682015e",
+          "exports": [
+            "bass",
+            "brass_ostinato",
+            "flute",
+            "low_strings",
+            "lute",
+            "minor_ostinato",
+            "pad"
+          ],
+          "imports": [],
+          "params": [
+            "bass_ref",
+            "brass_ref",
+            "flute_ref",
+            "lute_ref",
+            "pad_ref",
+            "strings_ref"
+          ]
+        },
+        {
+          "path": "library/std/sound/music/percussion.ashfox",
+          "specifier": "std/sound/music/percussion",
+          "sha256": "725afcb199c6b51913db9ec4d56e97cf19848d9cbbffd230bdfa3817cca4238c",
+          "exports": [
+            "chappa",
+            "gong_tick",
+            "great_drum",
+            "rim_clack",
+            "shaker_air",
+            "skin_slap",
+            "sub_boom",
+            "taiko_groove",
+            "tenor_drum"
+          ],
+          "imports": [],
+          "params": [
+            "drum_modes",
+            "drum_pitch",
+            "gong_pitch",
+            "tenor_pitch"
           ]
         },
         {
@@ -3270,6 +3451,49 @@
           ]
         },
         {
+          "path": "library/std/vfx/hazard/smoke_plume.ashfox",
+          "specifier": "std/vfx/hazard/smoke_plume",
+          "sha256": "6cd1f9de168984fec1f1ac939275df97550d076379d2b9afdcac839dd65e9768",
+          "exports": [
+            "BattleSmoke",
+            "SignalGreen",
+            "SignalRed",
+            "SmokePlume",
+            "base_billow",
+            "rising_column"
+          ],
+          "imports": [],
+          "params": [
+            "count",
+            "duration",
+            "height",
+            "radius",
+            "seed"
+          ]
+        },
+        {
+          "path": "library/std/vfx/impact/bullet_hit.ashfox",
+          "specifier": "std/vfx/impact/bullet_hit",
+          "sha256": "4b17041bd343ffd35506f55d190bb8a3ce2d95d6efbbe466955649ec439e7c37",
+          "exports": [
+            "BulletHit",
+            "DirtHit",
+            "MetalHit",
+            "StoneHit",
+            "chip_debris",
+            "dust_kick",
+            "hit_flash",
+            "ricochet_sparks"
+          ],
+          "imports": [],
+          "params": [
+            "count",
+            "duration",
+            "radius",
+            "seed"
+          ]
+        },
+        {
           "path": "library/std/vfx/impact/burst.ashfox",
           "specifier": "std/vfx/impact/burst",
           "sha256": "ba6a17c7a44998b7c7e210146a1c18df65a6fd8987233757b9ae85a07ba1e19c",
@@ -3626,6 +3850,26 @@
             "radius",
             "seed",
             "shard_count"
+          ]
+        },
+        {
+          "path": "library/std/vfx/weapon/arrow_streak.ashfox",
+          "specifier": "std/vfx/weapon/arrow_streak",
+          "sha256": "23930b6d2c0d64d44546a2d5604ae1d57ae6e2e711832eb77ed3df826c0f1d8b",
+          "exports": [
+            "ArcaneBolt",
+            "ArrowStreak",
+            "FireArrow",
+            "FletchWhite",
+            "fletch_glints",
+            "wake_ribbon"
+          ],
+          "imports": [],
+          "params": [
+            "duration",
+            "length",
+            "seed",
+            "width"
           ]
         },
         {

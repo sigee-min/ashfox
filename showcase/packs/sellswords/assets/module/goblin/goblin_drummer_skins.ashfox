@@ -1,0 +1,104 @@
+ashfox 1
+// Goblin war drummer skins: stocky war-painted body (kit.GoblinSkin), horned helm + hide war drum, bone mallets.
+module goblin_drummer_skins {
+  import "std/core/palette/nature" as nature;
+  import "std/core/material/wood" as wood;
+  import "./goblin_kit.ashfox" as kit;
+  import "./goblin_drummer_kit.ashfox" as dk;
+
+  export surface drummer_skin: kit.GoblinSkin {
+    material=double;
+    texture atlas {
+      density=2; atlas=(128px,128px); background=void; background_alpha=0;
+      palette {
+        void=#000000;
+        olive=(#55601e,#8c9a34,#c4cc5e);
+        olive_dark=(#3a4214,#5e6a24,#86923c);
+        warpaint=(#7a5418,#b8862c,#e8c060);
+        blood=(#6a1410,#a8261c,#e04a34);
+        furs=(#3c2e22,#665040,#9a7e62);
+        furs_dark=(#261c14,#40322a,#5e4c3e);
+        iron=(#7e5a26,#b0803a,#e4bc6a);
+        bone=(#9a9078,#d4caa8,#f0e8cc);
+        bark=(wood.WoodParams.oak_shadow,wood.WoodParams.oak_base,wood.WoodParams.oak_light);
+        heath=(nature.WoodlandFoliage.fern_shadow,nature.WoodlandFoliage.fern_base,nature.WoodlandFoliage.fern_light);
+        eye=#ffb030;
+        black=#140e0a;
+      }
+      stamp beat_eyes { pixels="r.r..r.r/rk.yy.kr/..k..k.."; r=warpaint; k=black; y=eye; }
+      stamp beat_squint { pixels="r.r..r.r/rkk..kkr"; r=warpaint; k=black; }
+      stamp beat_roar { pixels="r.r..r.r/rk.yy.kr/..kkkk../..kbbk.."; r=warpaint; k=black; y=eye; b=bone; }
+      stamp claw_mark { pixels="r.r.r/r.r.r/.r.r."; r=warpaint; }
+      chart torso box { fill=furs; roughness=0.9; grain=clustered; pattern gradient { to=furs_dark; axis=y; space=local; soft=0.28; } pattern ao { strength=0.5; radius=0.9u; } face north { stamp claw_mark { at=(2px,2px); protect=true; } } }
+      chart pelvis box { fill=furs_dark; roughness=0.88; grain=clustered; pattern stripe { paint=iron; axis=x; period=6px; width=1px; } pattern ao { strength=0.4; radius=0.6u; } }
+      chart head box { fill=olive; roughness=0.76; grain=soft; pattern gradient { to=olive_dark; axis=y; space=local; soft=0.2; } pattern border { paint=warpaint; width=1px; edges=bottom; } pattern ao { strength=0.42; radius=0.8u; } }
+      chart snout box { fill=olive; roughness=0.76; grain=soft; pattern stripe { paint=warpaint; axis=x; period=3px; width=1px; } }
+      chart ear box { fill=olive; roughness=0.78; grain=soft; pattern gradient { to=olive_dark; axis=y; space=local; soft=0.28; } pattern border { paint=iron; width=1px; edges=bottom; } }
+      chart ear_tip box { fill=olive_dark; roughness=0.78; grain=soft; pattern gradient { to=warpaint; axis=y; space=local; soft=0.4; } }
+      chart tusk box { fill=bone; roughness=0.44; grain=none; pattern border { paint=iron; width=1px; edges=bottom; } }
+      chart crest box { fill=blood; roughness=0.82; grain=soft; pattern gradient { to=furs_dark; axis=y; space=local; soft=0.4; } }
+      chart arm box { fill=olive; roughness=0.76; grain=soft; pattern gradient { to=olive_dark; axis=y; space=local; soft=0.22; } pattern stripe { paint=warpaint; axis=y; period=5px; width=1px; } pattern ao { strength=0.32; radius=0.6u; } }
+      chart bracer box { fill=iron; roughness=0.42; metallic=0.6; grain=clustered; pattern border { paint=bark; width=1px; edges=all; } }
+      chart hand box { fill=olive_dark; roughness=0.8; grain=soft; pattern border { paint=bark; width=1px; edges=top; } }
+      chart leg box { fill=heath; roughness=0.9; grain=cloth; pattern gradient { to=furs_dark; axis=y; space=local; soft=0.3; } pattern ao { strength=0.36; radius=0.7u; } }
+      chart cuff box { fill=furs; roughness=0.92; grain=clustered; pattern gradient { to=furs_dark; axis=y; space=local; soft=0.35; } }
+      chart boot box { fill=bark; roughness=0.84; grain=clustered; pattern border { paint=iron; width=1px; edges=bottom; } }
+      chart belt box { fill=bark; roughness=0.8; grain=clustered; pattern stripe { paint=iron; axis=x; period=5px; width=1px; } }
+      chart buckle box { fill=iron; roughness=0.4; metallic=0.3; grain=none; pattern border { paint=furs_dark; width=1px; edges=all; } }
+      chart loincloth flat { coverage=111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111100001111111100; fill=furs; roughness=0.92; grain=clustered; pattern border { paint=warpaint; width=1px; edges=bottom; } pattern gradient { to=furs_dark; axis=y; space=local; soft=0.3; } }
+      chart pauldron box { fill=iron; roughness=0.42; metallic=0.62; grain=clustered; pattern border { paint=warpaint; width=1px; edges=bottom; } pattern ao { strength=0.3; radius=0.5u; } }
+      chart face_neutral flat { coverage=000000000000000000000000011110011110001110011100000000000000000000000000000000000000000000000000; fill=olive; stamp beat_eyes { at=(2px,2px); protect=true; } }
+      chart face_blink flat { coverage=000000000000000000000000011110011110001110011100000000000000000000000000000000000000000000000000; fill=olive; stamp beat_squint { at=(2px,2px); protect=true; } }
+      chart face_snarl flat { coverage=000000000000000000000000011100001110001110011100000110011000000000000000000000000000000000000000; fill=olive; stamp beat_roar { at=(2px,2px); protect=true; } }
+      grain soft { seed=9137; }
+      tone painterly;
+    }
+  }
+
+  export surface war_drum: dk.DrumHarnessSurface {
+    material=double;
+    texture atlas {
+      density=2; atlas=(128px,128px); background=void; background_alpha=255;
+      palette {
+        void=#100c08;
+        vellum=(#8c7450,#c8aa7a,#ead4a8);
+        warpaint=(#6a1410,#a8261c,#e04a34);
+        shellwood=(wood.WoodParams.oak_shadow,wood.WoodParams.oak_base,wood.WoodParams.oak_light);
+        darkwood=(wood.WoodParams.spruce_shadow,wood.WoodParams.spruce_base,wood.WoodParams.spruce_light);
+        iron=(#7e5a26,#b0803a,#e4bc6a);
+        bone=(#9a9078,#d4caa8,#f0e8cc);
+        black=#140e0a;
+      }
+      chart helm box { fill=iron; roughness=0.4; metallic=0.62; grain=clustered; pattern border { paint=darkwood; width=1px; edges=all; } pattern ao { strength=0.35; radius=0.5u; } }
+      chart helm_horn box { fill=bone; roughness=0.46; grain=none; pattern gradient { to=iron; axis=y; space=local; soft=0.5; } }
+      chart drumhead box { fill=vellum; roughness=0.7; grain=soft; pattern border { paint=darkwood; width=1px; edges=all; } pattern ao { strength=0.3; radius=0.6u; } }
+      chart drumhead_back box { fill=vellum; roughness=0.74; grain=soft; pattern border { paint=darkwood; width=1px; edges=all; } }
+      chart shell box { fill=shellwood; roughness=0.72; grain=wood; pattern stripe { paint=iron; axis=x; period=6px; width=1px; } pattern ao { strength=0.4; radius=0.6u; } }
+      chart lug box { fill=bone; roughness=0.48; grain=none; pattern border { paint=darkwood; width=1px; edges=all; } }
+      chart lacing box { fill=darkwood; roughness=0.84; grain=clustered; pattern stripe { paint=vellum; axis=x; period=2px; width=1px; } }
+      chart sling box { fill=darkwood; roughness=0.82; grain=clustered; pattern stripe { paint=iron; axis=y; period=4px; width=1px; } }
+      stamp skull_sigil { pixels="..rrrr../.rrrrrr./rrbbbbrr/rbkbbkbr/rbbbbbbr/rrbkkbrr/.rbbbbr./..rrrr.."; r=warpaint; b=bone; k=black; }
+      chart sigil flat { coverage=0011110001111110111111111111111111111111111111110111111000111100; fill=warpaint; roughness=0.7; grain=none; stamp skull_sigil { at=(0px,0px); protect=true; } }
+      tone painterly;
+    }
+  }
+
+  export surface bone_mallet: dk.MalletSurface {
+    material=double;
+    texture atlas {
+      density=2; atlas=(128px,128px); background=void; background_alpha=255;
+      palette {
+        void=#100c08;
+        haft=(wood.WoodParams.spruce_shadow,wood.WoodParams.spruce_base,wood.WoodParams.spruce_light);
+        bone=(#9a9078,#d4caa8,#f0e8cc);
+        warpaint=(#6a1410,#a8261c,#e04a34);
+        bronze=(#7e5a26,#b0803a,#e4bc6a);
+      }
+      chart handle box { fill=haft; roughness=0.74; grain=wood; pattern stripe { paint=bronze; axis=y; period=5px; width=1px; } }
+      chart knob box { fill=bone; roughness=0.46; grain=none; pattern ao { strength=0.35; radius=0.5u; } }
+      chart knob_cap box { fill=bone; roughness=0.42; grain=none; pattern gradient { to=haft; axis=y; space=local; soft=0.6; } }
+      chart tassel box { fill=warpaint; roughness=0.9; grain=none; }
+      tone painterly;
+    }
+  }
+}

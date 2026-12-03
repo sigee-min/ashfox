@@ -1,0 +1,128 @@
+ashfox 1
+// Big timber hay barn: plank walls on a stone sill, wide cart doors, and a tall shingle gable.
+structure hay_barn {
+  import "std/structure/arch/medieval" as arch;
+  import "std/structure/furnish/storage" as store;
+  import "../models/wall_lantern.ashfox" as custom_lantern;
+
+  density = 2;
+  seed = 1613;
+  size = (16b, 18b, 12b);
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+  preview cutaway { sheet = cutaway; }
+
+  palette {
+    sill_stone = mix("minecraft:cobblestone" * 70%, "minecraft:mossy_cobblestone" * 30%);
+    moss_stone = "minecraft:mossy_cobblestone";
+    boards = mix("minecraft:stripped_spruce_wood" * 40%, "minecraft:spruce_planks" * 60%);
+    red_boards = mix("minecraft:red_terracotta" * 80%, "minecraft:red_nether_bricks" * 20%);
+    timber = "minecraft:oak_log[axis=y]";
+    beam = "minecraft:oak_log[axis=x]";
+    plank = "minecraft:oak_planks";
+    roof_stair = "minecraft:dark_oak_stairs";
+    trim_stair = "minecraft:oak_stairs";
+    ridge = "minecraft:dark_oak_slab[type=bottom]";
+    hay = "minecraft:hay_block";
+    sill = "minecraft:oak_slab[type=top]";
+    shutter = "minecraft:oak_trapdoor[facing=south,half=bottom,open=true]";
+    glass = "minecraft:oak_fence";
+    hang_lantern = "minecraft:lantern[hanging=true]";
+    door = "minecraft:spruce_door[facing=north,half=lower,hinge=left,open=false]";
+    porch_stair = "minecraft:cobblestone_stairs[facing=north,half=bottom]";
+    lantern = asset(custom_lantern, "minecraft:lantern[hanging=false]");
+  }
+
+  floor ground {
+    y = 0b;
+    height = 6b;
+    room threshing_floor {
+      from = (1b, 1b); size = (10b, 9b); kind = workshop; plinth = sill_stone; floor = plank; wall = red_boards; frame = timber; ceiling = plank;
+      interior {
+        dna { arch = rustic; mood = warm_hearth; }
+        architecture { floor_pattern = plank; baseboard = trim; wainscot = paneled; ceiling = open_truss; }
+        platform hay_dais {
+          on = ne; size = (3, 2); height = 0.25; step_facing = south;
+          alcove harvest_shrine { kind = shrine; wall = east; width = 2; height = 2; }
+        }
+        wall_line {
+          on = west;
+          barrel_rack { size = (2, 1); }
+          cabinet { size = (2, 1); }
+        }
+        centerpiece {
+          on = se;
+          table thresher_bench { size = (2, 1); }
+          chair { on = west; }
+          story hearth_prep { on = thresher_bench; }
+        }
+        drapery chains { kind = chains; on = ceiling_span; }
+        lighting { bounces = 2; ambient_floor = 0.16; }
+        sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.48; shaft_length = 5.5; }
+      }
+    }
+    room stall {
+      from = (10b, 1b); size = (5b, 9b); kind = workshop; plinth = sill_stone; floor = plank; wall = red_boards; frame = timber; ceiling = plank;
+      interior {
+        dna { arch = rustic; mood = warm_hearth; }
+        architecture { floor_pattern = plank; baseboard = trim; wainscot = paneled; ceiling = open_truss; }
+        platform feed_step {
+          on = north; size = (2, 1); height = 0.25; step_facing = south;
+          alcove tack_niche { kind = display; wall = north; width = 2; height = 2; }
+        }
+        wall_line {
+          on = east;
+          cabinet { size = (2, 1); }
+        }
+        centerpiece {
+          on = nw;
+          table harness_bench { size = (1, 1); }
+          chair { on = south; }
+          story tavern_meal { on = harness_bench; }
+        }
+        lighting { bounces = 2; ambient_floor = 0.16; }
+        sun_shaft { enabled = true; sun_dir = (-0.35, -0.72, 0.58); intensity = 0.46; shaft_length = 4.5; }
+      }
+    }
+    facade threshing_floor.south {
+      arcade { at = center; width = 4b; height = 4b; frame = timber; lintel = beam; }
+    }
+    facade threshing_floor.north {
+      arcade { at = center; width = 4b; height = 4b; frame = timber; lintel = beam; }
+    }
+    facade stall.south {
+      door {
+        at = center; width = 1b; height = 2b; block = door; hinge = left; frame = timber; lintel = beam;
+        porch { depth = 1; floor = sill_stone; pillars = timber; lamps = lantern; steps = porch_stair; }
+      }
+    }
+    facade stall.east {
+      window { at = center; width = 2b; height = 1b; y_offset = 2b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }
+    }
+    facade barn_vents {
+      on = [threshing_floor.west];
+      window { at = center; width = 2b; height = 1b; y_offset = 3b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }
+    }
+  }
+
+  roof { from = (1b, 6b, 1b); to = (14b, 16b, 9b); style = gable; axis = x; overhang = 1b; pitch = steep; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = boards; under_eave = true; }
+
+  furnish threshing_floor {
+    place_anchor { prefab = store.ChestRack; on = nw; offset = (0b, 0b); rotate = 0; }
+    hang { block = hang_lantern; at = ceiling_center; drop = 1b; }
+  }
+  furnish stall { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
+
+  weathering {
+    ground_moss { height = 2b; target = sill_stone; into = moss_stone; rate = 35%; }
+  }
+
+  box { from = (2b, 1b, 2b); to = (4b, 2b, 4b); block = hay; }
+  box { from = (7b, 1b, 2b); to = (8b, 2b, 3b); block = hay; }
+  place arch.TimberButtress { at = (2b, 1b, 10b); rotate = 0; }
+
+  anchor barn_entry : std.entry { at = (8b, 1b, 11b); facing = south; pool = "ashfox:streets"; target = "road_join"; }
+}

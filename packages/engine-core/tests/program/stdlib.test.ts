@@ -39,7 +39,7 @@ const walkStdDisk = (
 };
 
 const virtualLibs = walkStdDisk(STD_DIR);
-assert.equal(virtualLibs.size, 198, `Expected 198 stdlib modules, got ${virtualLibs.size}`);
+assert.equal(virtualLibs.size, 211, `Expected 211 stdlib modules, got ${virtualLibs.size}`);
 
 // 1. Validate canonical specifiers, pure ashfox 1 headers, zero version suffixes, and "std/*" internal imports.
 for (const [spec, source] of virtualLibs) {
@@ -63,9 +63,9 @@ assert.equal(
 );
 
 // 2. Catalog & resolver APIs.
-assert.equal(listVirtualLibraries(virtualLibs).length, 198);
-assert.equal(filterVirtualLibraries(virtualLibs, 'vfx').length, 38);
-assert.equal(filterVirtualLibraries(virtualLibs, 'sound/combat').length, 3);
+assert.equal(listVirtualLibraries(virtualLibs).length, 211);
+assert.equal(filterVirtualLibraries(virtualLibs, 'vfx').length, 41);
+assert.equal(filterVirtualLibraries(virtualLibs, 'sound/combat').length, 4);
 assert.ok(
   describeVirtualModule('std/sound/foley/footstep', virtualLibs.get('std/sound/foley/footstep')!)
     .params.length >= 2,

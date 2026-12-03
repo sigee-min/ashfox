@@ -1,0 +1,364 @@
+ashfox 1
+// Generic biped crowd and command gestures for squads, rallies, and civilians
+module gesture {
+  import "std/model/rig/biped" as biped;
+
+  export motion biped_point_command for biped.BipedRig {
+    duration = 1.2s; fps = 30; loop = once;
+    track spine.rotation {
+      key 0s = (0deg, 0deg, 0deg) catmullrom;
+      key 0.3s = (-4deg, -14deg, 0deg) ease_out;
+      key 0.9s = (-4deg, -14deg, 0deg) catmullrom;
+      key 1.2s = (0deg, 0deg, 0deg) catmullrom;
+    }
+    track chest.rotation {
+      key 0s = (0deg, 0deg, 0deg) catmullrom;
+      key 0.3s = (-2deg, -10deg, 0deg) ease_out;
+      key 0.9s = (-2deg, -10deg, 0deg) catmullrom;
+      key 1.2s = (0deg, 0deg, 0deg) catmullrom;
+    }
+    track neck.rotation {
+      key 0s = (0deg, 0deg, 0deg) catmullrom;
+      key 0.3s = (4deg, -8deg, 0deg) ease_out;
+      key 0.9s = (4deg, -8deg, 0deg) catmullrom;
+      key 1.2s = (0deg, 0deg, 0deg) catmullrom;
+    }
+    track right_arm.rotation {
+      key 0s = (0deg, 0deg, 0deg) catmullrom;
+      key 0.28s = (92deg, -6deg, 6deg) ease_out;
+      key 0.36s = (88deg, -6deg, 6deg) catmullrom;
+      key 0.9s = (90deg, -6deg, 6deg) catmullrom;
+      key 1.2s = (0deg, 0deg, 0deg) catmullrom;
+    }
+    track right_forearm.rotation {
+      key 0s = (0deg, 0deg, 0deg) catmullrom;
+      key 0.28s = (4deg, 0deg, 0deg) ease_out;
+      key 0.9s = (4deg, 0deg, 0deg) catmullrom;
+      key 1.2s = (0deg, 0deg, 0deg) catmullrom;
+    }
+    track left_arm.rotation {
+      key 0s = (0deg, 0deg, 0deg) catmullrom;
+      key 0.3s = (10deg, 0deg, -8deg) ease_out;
+      key 0.9s = (10deg, 0deg, -8deg) catmullrom;
+      key 1.2s = (0deg, 0deg, 0deg) catmullrom;
+    }
+    track left_forearm.rotation {
+      key 0s = (0deg, 0deg, 0deg) catmullrom;
+      key 0.3s = (20deg, 0deg, 0deg) ease_out;
+      key 0.9s = (20deg, 0deg, 0deg) catmullrom;
+      key 1.2s = (0deg, 0deg, 0deg) catmullrom;
+    }
+    track left_leg.rotation {
+      key 0s = (4deg, 0deg, -3deg) catmullrom;
+      key 1.2s = (4deg, 0deg, -3deg) catmullrom;
+    }
+    track left_shin.rotation {
+      key 0s = (-8deg, 0deg, 0deg) catmullrom;
+      key 1.2s = (-8deg, 0deg, 0deg) catmullrom;
+    }
+    track left_foot.rotation {
+      key 0s = (4deg, 0deg, 0deg) catmullrom;
+      key 1.2s = (4deg, 0deg, 0deg) catmullrom;
+    }
+    track right_leg.rotation {
+      key 0s = (4deg, 0deg, 3deg) catmullrom;
+      key 1.2s = (4deg, 0deg, 3deg) catmullrom;
+    }
+    track right_shin.rotation {
+      key 0s = (-8deg, 0deg, 0deg) catmullrom;
+      key 1.2s = (-8deg, 0deg, 0deg) catmullrom;
+    }
+    track right_foot.rotation {
+      key 0s = (4deg, 0deg, 0deg) catmullrom;
+      key 1.2s = (4deg, 0deg, 0deg) catmullrom;
+    }
+    cue 0.28s sound "command_shout" at head;
+  }
+
+  export motion biped_war_cry for biped.BipedRig {
+    duration = 1.5s; fps = 30; loop = once;
+    track pelvis.position {
+      key 0s = (0u, 0u, 0u) catmullrom;
+      key 0.3s = (0u, -1.8u, 0.4u) ease_in;
+      key 0.55s = (0u, -0.6u, -0.4u) ease_out;
+      key 1.2s = (0u, -0.8u, -0.3u) catmullrom;
+      key 1.5s = (0u, 0u, 0u) catmullrom;
+    }
+    track spine.rotation {
+      key 0s = (0deg, 0deg, 0deg) catmullrom;
+      key 0.3s = (-14deg, 0deg, 0deg) ease_in;
+      key 0.55s = (12deg, 0deg, 0deg) ease_out;
+      key 1.2s = (10deg, 0deg, 0deg) catmullrom;
+      key 1.5s = (0deg, 0deg, 0deg) catmullrom;
+    }
+    track chest.rotation {
+      key 0s = (0deg, 0deg, 0deg) catmullrom;
+      key 0.3s = (-10deg, 0deg, 0deg) ease_in;
+      key 0.55s = (14deg, 0deg, 0deg) ease_out;
+      key 1.2s = (12deg, 0deg, 0deg) catmullrom;
+      key 1.5s = (0deg, 0deg, 0deg) catmullrom;
+    }
+    track neck.rotation {
+      key 0s = (0deg, 0deg, 0deg) catmullrom;
+      key 0.3s = (10deg, 0deg, 0deg) ease_in;
+      key 0.55s = (-22deg, 0deg, 0deg) ease_out;
+      key 1.2s = (-18deg, 0deg, 0deg) catmullrom;
+      key 1.5s = (0deg, 0deg, 0deg) catmullrom;
+    }
+    track head.rotation {
+      key 0s = (0deg, 0deg, 0deg) catmullrom;
+      key 0.55s = (-10deg, 0deg, 0deg) ease_out;
+      key 1.2s = (-8deg, 0deg, 0deg) catmullrom;
+      key 1.5s = (0deg, 0deg, 0deg) catmullrom;
+    }
+    track left_arm.rotation {
+      key 0s = (0deg, 0deg, 0deg) catmullrom;
+      key 0.3s = (30deg, 0deg, -20deg) ease_in;
+      key 0.55s = (150deg, 0deg, -24deg) ease_out;
+      key 1.2s = (146deg, 0deg, -22deg) catmullrom;
+      key 1.5s = (0deg, 0deg, 0deg) catmullrom;
+    }
+    track left_forearm.rotation {
+      key 0s = (0deg, 0deg, 0deg) catmullrom;
+      key 0.3s = (70deg, 0deg, 0deg) ease_in;
+      key 0.55s = (12deg, 0deg, 0deg) ease_out;
+      key 1.2s = (16deg, 0deg, 0deg) catmullrom;
+      key 1.5s = (0deg, 0deg, 0deg) catmullrom;
+    }
+    track right_arm.rotation {
+      key 0s = (0deg, 0deg, 0deg) catmullrom;
+      key 0.3s = (30deg, 0deg, 20deg) ease_in;
+      key 0.55s = (158deg, 0deg, 22deg) ease_out;
+      key 1.2s = (154deg, 0deg, 20deg) catmullrom;
+      key 1.5s = (0deg, 0deg, 0deg) catmullrom;
+    }
+    track right_forearm.rotation {
+      key 0s = (0deg, 0deg, 0deg) catmullrom;
+      key 0.3s = (70deg, 0deg, 0deg) ease_in;
+      key 0.55s = (10deg, 0deg, 0deg) ease_out;
+      key 1.2s = (14deg, 0deg, 0deg) catmullrom;
+      key 1.5s = (0deg, 0deg, 0deg) catmullrom;
+    }
+    track left_leg.rotation {
+      key 0s = (14deg, 0deg, -10deg) catmullrom;
+      key 1.5s = (14deg, 0deg, -10deg) catmullrom;
+    }
+    track left_shin.rotation {
+      key 0s = (-16deg, 0deg, 0deg) catmullrom;
+      key 1.5s = (-16deg, 0deg, 0deg) catmullrom;
+    }
+    track right_leg.rotation {
+      key 0s = (-8deg, 0deg, 10deg) catmullrom;
+      key 1.5s = (-8deg, 0deg, 10deg) catmullrom;
+    }
+    track right_shin.rotation {
+      key 0s = (-6deg, 0deg, 0deg) catmullrom;
+      key 1.5s = (-6deg, 0deg, 0deg) catmullrom;
+    }
+    cue 0.55s sound "war_cry" at head;
+  }
+
+  export motion biped_cheer for biped.BipedRig {
+    duration = 1s; fps = 30; loop = loop;
+    track pelvis.position {
+      key 0s = (0u, -0.6u, 0u) catmullrom;
+      key 0.25s = (0u, 0.9u, 0u) catmullrom;
+      key 0.5s = (0u, -0.6u, 0u) catmullrom;
+      key 0.75s = (0u, 0.9u, 0u) catmullrom;
+      key 1s = (0u, -0.6u, 0u) catmullrom;
+    }
+    track chest.rotation {
+      key 0s = (6deg, -6deg, 0deg) catmullrom;
+      key 0.5s = (6deg, 6deg, 0deg) catmullrom;
+      key 1s = (6deg, -6deg, 0deg) catmullrom;
+    }
+    track neck.rotation {
+      key 0s = (-10deg, 6deg, 0deg) catmullrom;
+      key 0.5s = (-10deg, -6deg, 0deg) catmullrom;
+      key 1s = (-10deg, 6deg, 0deg) catmullrom;
+    }
+    track left_arm.rotation {
+      key 0s = (140deg, 0deg, -26deg) catmullrom;
+      key 0.25s = (160deg, 0deg, -18deg) catmullrom;
+      key 0.5s = (140deg, 0deg, -26deg) catmullrom;
+      key 0.75s = (160deg, 0deg, -18deg) catmullrom;
+      key 1s = (140deg, 0deg, -26deg) catmullrom;
+    }
+    track left_forearm.rotation {
+      key 0s = (20deg, 0deg, 0deg) catmullrom;
+      key 1s = (20deg, 0deg, 0deg) catmullrom;
+    }
+    track right_arm.rotation {
+      key 0s = (160deg, 0deg, 18deg) catmullrom;
+      key 0.25s = (140deg, 0deg, 26deg) catmullrom;
+      key 0.5s = (160deg, 0deg, 18deg) catmullrom;
+      key 0.75s = (140deg, 0deg, 26deg) catmullrom;
+      key 1s = (160deg, 0deg, 18deg) catmullrom;
+    }
+    track right_forearm.rotation {
+      key 0s = (20deg, 0deg, 0deg) catmullrom;
+      key 1s = (20deg, 0deg, 0deg) catmullrom;
+    }
+    track left_leg.rotation {
+      key 0s = (10deg, 0deg, -4deg) catmullrom;
+      key 0.25s = (2deg, 0deg, -4deg) catmullrom;
+      key 0.5s = (10deg, 0deg, -4deg) catmullrom;
+      key 0.75s = (2deg, 0deg, -4deg) catmullrom;
+      key 1s = (10deg, 0deg, -4deg) catmullrom;
+    }
+    track left_shin.rotation {
+      key 0s = (-22deg, 0deg, 0deg) catmullrom;
+      key 0.25s = (-4deg, 0deg, 0deg) catmullrom;
+      key 0.5s = (-22deg, 0deg, 0deg) catmullrom;
+      key 0.75s = (-4deg, 0deg, 0deg) catmullrom;
+      key 1s = (-22deg, 0deg, 0deg) catmullrom;
+    }
+    track right_leg.rotation {
+      key 0s = (10deg, 0deg, 4deg) catmullrom;
+      key 0.25s = (2deg, 0deg, 4deg) catmullrom;
+      key 0.5s = (10deg, 0deg, 4deg) catmullrom;
+      key 0.75s = (2deg, 0deg, 4deg) catmullrom;
+      key 1s = (10deg, 0deg, 4deg) catmullrom;
+    }
+    track right_shin.rotation {
+      key 0s = (-22deg, 0deg, 0deg) catmullrom;
+      key 0.25s = (-4deg, 0deg, 0deg) catmullrom;
+      key 0.5s = (-22deg, 0deg, 0deg) catmullrom;
+      key 0.75s = (-4deg, 0deg, 0deg) catmullrom;
+      key 1s = (-22deg, 0deg, 0deg) catmullrom;
+    }
+  }
+
+  export motion biped_cower for biped.BipedRig {
+    duration = 1.4s; fps = 24; loop = loop;
+    track pelvis.position {
+      key 0s = (0u, -4.4u, 0.8u) catmullrom;
+      key 0.7s = (0u, -4.6u, 0.9u) catmullrom;
+      key 1.4s = (0u, -4.4u, 0.8u) catmullrom;
+    }
+    track spine.rotation {
+      key 0s = (-30deg, 0deg, 2deg) catmullrom;
+      key 0.7s = (-32deg, 0deg, -2deg) catmullrom;
+      key 1.4s = (-30deg, 0deg, 2deg) catmullrom;
+    }
+    track chest.rotation {
+      key 0s = (-22deg, 0deg, 2deg) catmullrom;
+      key 0.7s = (-24deg, 0deg, -2deg) catmullrom;
+      key 1.4s = (-22deg, 0deg, 2deg) catmullrom;
+    }
+    track neck.rotation {
+      key 0s = (26deg, 4deg, 0deg) catmullrom;
+      key 0.7s = (28deg, -4deg, 0deg) catmullrom;
+      key 1.4s = (26deg, 4deg, 0deg) catmullrom;
+    }
+    track left_arm.rotation {
+      key 0s = (118deg, 30deg, -30deg) catmullrom;
+      key 0.7s = (122deg, 32deg, -30deg) catmullrom;
+      key 1.4s = (118deg, 30deg, -30deg) catmullrom;
+    }
+    track left_forearm.rotation {
+      key 0s = (110deg, 0deg, 0deg) catmullrom;
+      key 0.7s = (114deg, 0deg, 0deg) catmullrom;
+      key 1.4s = (110deg, 0deg, 0deg) catmullrom;
+    }
+    track right_arm.rotation {
+      key 0s = (120deg, -30deg, 30deg) catmullrom;
+      key 0.7s = (124deg, -32deg, 30deg) catmullrom;
+      key 1.4s = (120deg, -30deg, 30deg) catmullrom;
+    }
+    track right_forearm.rotation {
+      key 0s = (112deg, 0deg, 0deg) catmullrom;
+      key 0.7s = (116deg, 0deg, 0deg) catmullrom;
+      key 1.4s = (112deg, 0deg, 0deg) catmullrom;
+    }
+    track left_leg.rotation {
+      key 0s = (66deg, 0deg, -6deg) catmullrom;
+      key 1.4s = (66deg, 0deg, -6deg) catmullrom;
+    }
+    track left_shin.rotation {
+      key 0s = (-96deg, 0deg, 0deg) catmullrom;
+      key 1.4s = (-96deg, 0deg, 0deg) catmullrom;
+    }
+    track left_foot.rotation {
+      key 0s = (30deg, 0deg, 0deg) catmullrom;
+      key 1.4s = (30deg, 0deg, 0deg) catmullrom;
+    }
+    track right_leg.rotation {
+      key 0s = (10deg, 0deg, 8deg) catmullrom;
+      key 1.4s = (10deg, 0deg, 8deg) catmullrom;
+    }
+    track right_shin.rotation {
+      key 0s = (-118deg, 0deg, 0deg) catmullrom;
+      key 1.4s = (-118deg, 0deg, 0deg) catmullrom;
+    }
+    track right_foot.rotation {
+      key 0s = (-10deg, 0deg, 0deg) catmullrom;
+      key 1.4s = (-10deg, 0deg, 0deg) catmullrom;
+    }
+  }
+
+  export motion biped_beckon for biped.BipedRig {
+    duration = 1.2s; fps = 30; loop = loop;
+    track spine.rotation {
+      key 0s = (-2deg, 18deg, 0deg) catmullrom;
+      key 0.6s = (-2deg, 20deg, 0deg) catmullrom;
+      key 1.2s = (-2deg, 18deg, 0deg) catmullrom;
+    }
+    track chest.rotation {
+      key 0s = (-2deg, 14deg, 0deg) catmullrom;
+      key 0.6s = (-2deg, 16deg, 0deg) catmullrom;
+      key 1.2s = (-2deg, 14deg, 0deg) catmullrom;
+    }
+    track neck.rotation {
+      key 0s = (2deg, 20deg, 0deg) catmullrom;
+      key 0.6s = (2deg, 22deg, 0deg) catmullrom;
+      key 1.2s = (2deg, 20deg, 0deg) catmullrom;
+    }
+    track right_arm.rotation {
+      key 0s = (86deg, 10deg, 24deg) catmullrom;
+      key 0.3s = (112deg, 14deg, 40deg) catmullrom;
+      key 0.6s = (86deg, 10deg, 24deg) catmullrom;
+      key 0.9s = (112deg, 14deg, 40deg) catmullrom;
+      key 1.2s = (86deg, 10deg, 24deg) catmullrom;
+    }
+    track right_forearm.rotation {
+      key 0s = (10deg, 0deg, 0deg) catmullrom;
+      key 0.3s = (70deg, 0deg, 0deg) catmullrom;
+      key 0.6s = (10deg, 0deg, 0deg) catmullrom;
+      key 0.9s = (70deg, 0deg, 0deg) catmullrom;
+      key 1.2s = (10deg, 0deg, 0deg) catmullrom;
+    }
+    track left_arm.rotation {
+      key 0s = (12deg, 0deg, -6deg) catmullrom;
+      key 1.2s = (12deg, 0deg, -6deg) catmullrom;
+    }
+    track left_forearm.rotation {
+      key 0s = (18deg, 0deg, 0deg) catmullrom;
+      key 1.2s = (18deg, 0deg, 0deg) catmullrom;
+    }
+    track left_leg.rotation {
+      key 0s = (4deg, 0deg, -3deg) catmullrom;
+      key 1.2s = (4deg, 0deg, -3deg) catmullrom;
+    }
+    track left_shin.rotation {
+      key 0s = (-8deg, 0deg, 0deg) catmullrom;
+      key 1.2s = (-8deg, 0deg, 0deg) catmullrom;
+    }
+    track left_foot.rotation {
+      key 0s = (4deg, 0deg, 0deg) catmullrom;
+      key 1.2s = (4deg, 0deg, 0deg) catmullrom;
+    }
+    track right_leg.rotation {
+      key 0s = (4deg, 0deg, 3deg) catmullrom;
+      key 1.2s = (4deg, 0deg, 3deg) catmullrom;
+    }
+    track right_shin.rotation {
+      key 0s = (-8deg, 0deg, 0deg) catmullrom;
+      key 1.2s = (-8deg, 0deg, 0deg) catmullrom;
+    }
+    track right_foot.rotation {
+      key 0s = (4deg, 0deg, 0deg) catmullrom;
+      key 1.2s = (4deg, 0deg, 0deg) catmullrom;
+    }
+  }
+}

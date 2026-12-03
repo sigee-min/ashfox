@@ -41,7 +41,18 @@ const buildStructuresBenchSubset = (): {
   };
   const structuresPkg = parsed.packages.find((pkg) => pkg.name === 'structures');
   if (!structuresPkg) throw new Error('Expected structures package in showcase workspace');
-  const propEntries = ['wall_lantern', 'pastel_lantern', 'concrete_barrier'] as const;
+  // Prop models the structures import by relative path (e.g. `../models/wall_lantern.ashfox`).
+  const propEntries = [
+    ...new Set(
+      files
+        .filter((file) => file.path.startsWith('assets/structures/'))
+        .flatMap((file) =>
+          [...file.source.matchAll(/import\s+"\.\.\/models\/([a-z0-9_]+)\.ashfox"/gu)].map(
+            (match) => match[1]!,
+          ),
+        ),
+    ),
+  ].sort();
   const modelsPkg = {
     name: 'models',
     root: 'assets/models',

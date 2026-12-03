@@ -1,0 +1,188 @@
+ashfox 1
+// Mercenary gear kit: socket-mounted helms, torso harnesses and hand weapons for HumanBody
+// sellswords. Every handheld follows the canonical grip contract (origin = palm, -Z forward,
+// +Y dorsal). Surfaces are contracts only; concrete skins live with each mercenary entry.
+module merc_gear {
+  import "std/model/rig/biped" as biped;
+  import "std/model/armor/helm" as helm;
+  import "std/model/armor/shield" as shield;
+  import "std/model/prop/weapon" as weapon;
+  import "std/model/anatomy/limb" as limb;
+
+  export surface contract HarnessSurface {
+    chart collar box { coverage = opaque; }
+    chart spaulder box { coverage = opaque; }
+    chart lame box { coverage = opaque; }
+    chart strap box { coverage = opaque; }
+    chart buckle box { coverage = opaque; }
+    chart pouch box { coverage = opaque; }
+    chart cape flat { coverage = binary; }
+    material = double;
+  }
+
+  export surface contract PlumeSurface {
+    chart plume box { coverage = opaque; }
+    chart plume_tip box { coverage = opaque; }
+    chart plume_root box { coverage = opaque; }
+    material = double;
+  }
+
+  export surface contract BrigandineTrimSurface {
+    chart gorget box { coverage = opaque; }
+    chart sash box { coverage = opaque; }
+    chart fauld box { coverage = opaque; }
+    chart scabbard box { coverage = opaque; }
+    chart hilt box { coverage = opaque; }
+    chart quillon box { coverage = opaque; }
+    material = double;
+  }
+
+  export surface contract PolearmSurface {
+    chart haft box { coverage = opaque; }
+    chart ferrule box { coverage = opaque; }
+    chart wrap box { coverage = opaque; }
+    chart langet box { coverage = opaque; }
+    chart axe box { coverage = opaque; }
+    chart fluke box { coverage = opaque; }
+    chart spike box { coverage = opaque; }
+    chart tassel box { coverage = opaque; }
+    material = double;
+  }
+
+  // Wide-brimmed infantry kettle hat with a mail aventail; brim sits above the eye band.
+  export component KettleHelm {
+    requires socket mount: biped.HeadMount;
+    requires surface skin: helm.HelmSurface;
+    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    geometry {
+      bone root {
+        taper skull_cap { origin = (-4.5u, -1.2u, -4.5u); size = (9u, 4u, 9u); top_scale = (0.7, 0.7); axis = y; surface = skin.dome; }
+        cube comb { origin = (-0.5u, 2.3u, -3.5u); size = (1u, 1u, 7u); surface = skin.crest; }
+        taper brim { origin = (-6.5u, -1.8u, -6.5u); size = (13u, 1u, 13u); top_scale = (0.72, 0.72); axis = y; surface = skin.rim; }
+        cube aventail_back { origin = (-3.5u, -6.5u, 4.1u); size = (7u, 4u, 1u); pivot = (0u, -2.5u, 4.6u); rotation = (-10deg, 0deg, 0deg); surface = skin.neck; }
+        cube aventail_l { origin = (-4.95u, -6.3u, -1u); size = (1u, 4u, 4u); pivot = (-4.45u, -2.3u, 1u); rotation = (0deg, 0deg, 6deg); mirror_x = aventail_r; surface = skin.cheek; }
+        cube chin_strap { origin = (-3u, -8.1u, -3.7u); size = (6u, 1u, 1u); surface = skin.visor; }
+      }
+    }
+  }
+
+  // Open-faced sallet with a long swept tail, brow reinforce and a landsknecht plume.
+  export component PlumedSallet {
+    requires socket mount: biped.HeadMount;
+    requires surface skin: helm.HelmSurface;
+    requires surface plume: PlumeSurface;
+    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    geometry {
+      bone root {
+        taper bowl { origin = (-4.5u, -1.5u, -4.5u); size = (9u, 4u, 9u); top_scale = (0.70, 0.74); axis = y; surface = skin.dome; }
+        cube ridge { origin = (-0.5u, 2.25u, -3u); size = (1u, 1u, 6u); surface = skin.crest; }
+        cube brow_band { origin = (-5u, -1.875u, -5.25u); size = (10u, 1u, 2u); pivot = (0u, -1.25u, -4.25u); rotation = (-10deg, 0deg, 0deg); surface = skin.visor; }
+        cube cheek_l { origin = (-5.125u, -6u, -2u); size = (1u, 5u, 6u); mirror_x = cheek_r; surface = skin.cheek; }
+        cube tail { origin = (-4.625u, -2.125u, 0.5u); size = (9u, 1u, 8u); pivot = (0u, -1.5u, 0.5u); rotation = (20deg, 0deg, 0deg); surface = skin.rim; }
+        cube tail_skirt { origin = (-4u, -6.75u, 4.125u); size = (8u, 5u, 1u); pivot = (0u, -1.75u, 4.625u); rotation = (-10deg, 0deg, 0deg); surface = skin.neck; }
+        cube plume_root { origin = (-1u, 2.25u, 1.25u); size = (2u, 2u, 2u); surface = plume.plume_root; }
+        cube feather_mid { origin = (-1u, 3.375u, 1.75u); size = (2u, 4u, 1u); pivot = (0u, 3.375u, 2.25u); rotation = (44deg, 0deg, 0deg); surface = plume.plume; }
+        cube feather_mid_tip { origin = (-0.5u, 7.25u, 1.75u); size = (1u, 3u, 1u); pivot = (0u, 3.375u, 2.25u); rotation = (44deg, 0deg, 0deg); surface = plume.plume_tip; }
+        cube feather_l1 { origin = (-1u, 3.25u, 1.375u); size = (2u, 4u, 1u); pivot = (0u, 3.25u, 1.875u); rotation = (38deg, 0deg, 14deg); mirror_x = feather_r1; surface = plume.plume; }
+        cube feather_l1_tip { origin = (-0.5u, 7.125u, 1.375u); size = (1u, 3u, 1u); pivot = (0u, 3.25u, 1.875u); rotation = (38deg, 0deg, 14deg); mirror_x = feather_r1_tip; surface = plume.plume_tip; }
+        cube feather_l2 { origin = (-1u, 3.125u, 1u); size = (2u, 4u, 1u); pivot = (0u, 3.125u, 1.5u); rotation = (30deg, 0deg, 30deg); mirror_x = feather_r2; surface = plume.plume; }
+        cube feather_l2_tip { origin = (-0.5u, 7.125u, 1u); size = (1u, 3u, 1u); pivot = (0u, 3.125u, 1.5u); rotation = (30deg, 0deg, 30deg); mirror_x = feather_r2_tip; surface = plume.plume_tip; }
+      }
+    }
+  }
+
+  // Footman harness on the CapeMount: collar, a slim two-lame leather spaulder under an iron cap on the sword arm, baldric, pouch, ragged half-cape.
+  export component SellswordHarness {
+    requires socket mount: biped.CapeMount;
+    requires surface skin: HarnessSurface;
+    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    geometry {
+      bone root {
+        cube collar { origin = (-3.5u, -1.6u, -6.2u); size = (7u, 2u, 6u); surface = skin.collar; }
+        cube spaulder_top { origin = (4u, -1.7u, -5.7u); size = (4u, 1u, 5u); pivot = (6u, -1.2u, -3.2u); rotation = (0deg, 0deg, -22deg); surface = skin.spaulder; }
+        cube spaulder_lame { origin = (5.3u, -3.1u, -5.2u); size = (3u, 1u, 4u); pivot = (6.8u, -2.6u, -3.2u); rotation = (0deg, 0deg, -36deg); surface = skin.lame; }
+        cube spaulder_lame_low { origin = (6.1u, -4.4u, -5.2u); size = (3u, 1u, 4u); pivot = (7.6u, -3.9u, -3.2u); rotation = (0deg, 0deg, -50deg); surface = skin.lame; }
+        cube baldric { origin = (-0.5u, -12.4u, -7.1u); size = (1u, 13u, 1u); pivot = (0u, -5.9u, -6.6u); rotation = (0deg, 0deg, -36deg); mirror_x = baldric_r; surface = skin.strap; }
+        cube baldric_buckle { origin = (-1u, -7u, -7.4u); size = (2u, 2u, 1u); pivot = (0u, -6u, -7u); rotation = (0deg, 0deg, -36deg); surface = skin.buckle; }
+        cube coin_pouch { origin = (1.5u, -13u, -6.5u); size = (2u, 3u, 2u); pivot = (2.5u, -11.5u, -5.5u); rotation = (0deg, 0deg, -6deg); surface = skin.pouch; }
+        plane half_cape { origin = (-5u, -12u, 0.9u); size = (10u, 13u); u_axis = (1u, 0u, 0u); v_axis = (0u, 1u, 0u); pivot = (0u, 0u, 0.9u); rotation = (-7deg, 0deg, 0deg); surface = skin.cape; }
+      }
+    }
+  }
+
+  // Halberdier harness: steel gorget, mustard sash, front fauld, katzbalger at the left hip and
+  // two LimbSocket pauldron mounts.
+  export component BrigandineHarness {
+    requires socket mount: biped.CapeMount;
+    requires surface trim: BrigandineTrimSurface;
+    provides socket paul_l: limb.LimbSocket capacity = one;
+    provides socket paul_r: limb.LimbSocket capacity = one;
+    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    bind socket paul_l to bone root { frame { origin = (-4.5u, -1.5u, -3.2u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    bind socket paul_r to bone root { frame { origin = (4.5u, -1.5u, -3.2u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    geometry {
+      bone root {
+        taper gorget { origin = (-4u, -2.6u, -6.7u); size = (8u, 3u, 7u); top_scale = (0.78, 0.82); axis = y; surface = trim.gorget; }
+        cube sash { origin = (-1u, -13.5u, -7.2u); size = (2u, 14u, 1u); pivot = (0u, -6.5u, -6.7u); rotation = (0deg, 0deg, 40deg); surface = trim.sash; }
+        taper fauld { origin = (-4.5u, -10.6u, -6.75u); size = (9u, 3u, 1u); top_scale = (0.92, 1.0); axis = y; pivot = (0u, -9.1u, -6.25u); rotation = (6deg, 0deg, 0deg); surface = trim.fauld; }
+        cube scabbard { origin = (-6u, -19u, -4u); size = (1u, 8u, 2u); pivot = (-5.5u, -11u, -3u); rotation = (-28deg, 0deg, -8deg); surface = trim.scabbard; }
+        cube katz_grip { origin = (-6u, -11u, -3.5u); size = (1u, 2u, 1u); pivot = (-5.5u, -11u, -3u); rotation = (-28deg, 0deg, -8deg); surface = trim.hilt; }
+        cube katz_quillon { origin = (-6u, -11.5u, -5u); size = (1u, 1u, 4u); pivot = (-5.5u, -11u, -3u); rotation = (-28deg, 0deg, -8deg); surface = trim.quillon; }
+      }
+    }
+  }
+
+  // Single-hand arming sword (WeaponSurface): wheel pommel, leather grip, straight cross, fullered blade.
+  export component ArmingSword {
+    requires socket grip: biped.HandGrip;
+    requires surface skin: weapon.WeaponSurface;
+    bind socket grip to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    geometry {
+      bone root {
+        cube grip { origin = (-0.5u, -0.5u, -2u); size = (1u, 1u, 4u); surface = skin.grip; }
+        cube pommel { origin = (-1u, -1u, 2u); size = (2u, 2u, 1u); surface = skin.pommel; }
+        cube crossguard { origin = (-0.5u, -3.5u, -3u); size = (1u, 7u, 1u); surface = skin.guard; }
+        cube blade { origin = (-0.5u, -1u, -14u); size = (1u, 2u, 11u); surface = skin.blade; }
+        taper point { origin = (-0.5u, -1u, -16u); size = (1u, 2u, 2u); top_scale = (0.5, 0.1); axis = z; pivot = (0u, 0u, -15u); rotation = (0deg, 180deg, 0deg); surface = skin.point; }
+      }
+    }
+  }
+
+  // Octagonal planked round shield (ShieldSurface) on an enarme grip; face normal is -X at rest.
+  export component RoundShield {
+    requires socket mount: biped.HandGrip;
+    requires surface skin: shield.ShieldSurface;
+    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    geometry {
+      bone root {
+        cube enarme { origin = (-1.5u, -1.5u, -1u); size = (2u, 3u, 2u); surface = skin.grip; }
+        cube board { origin = (-2.5u, -3u, -8u); size = (1u, 5u, 10u); surface = skin.face; }
+        taper crown_top { origin = (-2.5u, 2u, -8u); size = (1u, 2u, 10u); top_scale = (1.0, 0.5); axis = y; surface = skin.tip; }
+        taper crown_bottom { origin = (-2.5u, 3u, -2u); size = (1u, 2u, 10u); top_scale = (1.0, 0.5); axis = y; pivot = (-2u, 0u, 0u); rotation = (180deg, 0deg, 0deg); surface = skin.tip; }
+        cube band { origin = (-3.1u, -1u, -7.5u); size = (1u, 1u, 9u); surface = skin.rim; }
+        taper boss { origin = (-4u, -2u, -4.5u); size = (1u, 3u, 3u); top_scale = (0.5, 0.5); axis = x; pivot = (-3.5u, -0.5u, -3u); rotation = (0deg, 180deg, 0deg); surface = skin.boss; }
+      }
+    }
+  }
+
+  // Halberd (PolearmSurface): ash haft, butt ferrule, leather grip wrap, steel langets, axe blade
+  // on the ventral (-Y) side, back fluke on +Y and a long top spike along -Z.
+  export component Halberd {
+    requires socket grip: biped.HandGrip;
+    requires surface skin: PolearmSurface;
+    bind socket grip to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    geometry {
+      bone root {
+        cube haft { origin = (-0.5u, -0.5u, -3u); size = (1u, 1u, 17u); surface = skin.haft; }
+        cube haft_upper { origin = (-0.5u, -0.5u, -20u); size = (1u, 1u, 17u); surface = skin.haft; }
+        cube ferrule { origin = (-1u, -1u, 13.5u); size = (2u, 2u, 1u); surface = skin.ferrule; }
+        cube wrap { origin = (-1u, -1u, -1.5u); size = (2u, 2u, 3u); surface = skin.wrap; }
+        cube langet { origin = (-1u, -1u, -21u); size = (2u, 2u, 5u); surface = skin.langet; }
+        taper axe { origin = (-0.5u, -6.5u, -24.5u); size = (1u, 6u, 7u); top_scale = (1.0, 0.55); axis = y; surface = skin.axe; }
+        taper fluke { origin = (-0.5u, 0.5u, -21.5u); size = (1u, 4u, 3u); top_scale = (1.0, 0.2); axis = y; pivot = (0u, 0.5u, -20u); rotation = (20deg, 0deg, 0deg); surface = skin.fluke; }
+        taper spike { origin = (-0.5u, -1u, -29u); size = (1u, 2u, 8u); top_scale = (0.15, 0.15); axis = z; pivot = (0u, 0u, -25u); rotation = (0deg, 180deg, 0deg); surface = skin.spike; }
+        cube tassel { origin = (-1u, -1.5u, -15.5u); size = (2u, 3u, 2u); surface = skin.tassel; }
+      }
+    }
+  }
+}

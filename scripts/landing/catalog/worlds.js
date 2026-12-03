@@ -52,6 +52,27 @@ const WORLD_ENTRIES = [
     motions: [],
     tags: ['world', 'basin', 'alpine', 'ridged-spire', 'glacier', 'rivers', 'lakes', 'landlocked'],
   },
+  {
+    id: 'thornhold_basin',
+    slug: 'thornhold-basin',
+    exportId: 'thornhold_basin',
+    domain: 'world',
+    genre: 'fantasy',
+    category: 'basin',
+    featured: true,
+    name: { en: 'Thornhold Basin', ko: '손홀드 분지' },
+    summary: {
+      en: '256m enclosed basin with a flattened hold on the valley floor, forested rim hills, and a single southern pass leading to a goblin warren gate.',
+      ko: '평탄한 분지 바닥의 요새, 숲으로 덮인 테두리 능선, 고블린 소굴 관문으로 이어지는 남쪽 협곡 하나로 이루어진 256m 분지 월드.',
+    },
+    sourcePath: 'showcase/assets/worlds/thornhold_basin.ashfox',
+    sourceHref: '/showcase/assets/worlds/thornhold_basin.ashfox',
+    outputFile: 'worlds/thornhold_basin/thornhold_basin.world.json',
+    outputHref: '/media/catalog/worlds/thornhold_basin/thornhold_basin.world.json',
+    thumbHref: '/media/catalog/thumbs/thornhold-basin.png',
+    motions: [],
+    tags: ['world', 'basin', 'settlement', 'pass', 'siege', 'landlocked'],
+  },
 ];
 
 module.exports = { WORLD_ENTRIES };

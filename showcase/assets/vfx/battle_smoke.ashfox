@@ -1,0 +1,21 @@
+ashfox 1
+vfx battle_smoke {
+  import "std/vfx/hazard/smoke_plume" as smoke;
+
+  duration = 2.4s;
+  fps = 24;
+  loop = loop;
+  palette = smoke.BattleSmoke;
+
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+  preview peak { time = 1.2s; background = dark; azimuth = 30; elevation = 14; width = 640; height = 480; }
+
+  element base_billow : smoke.base_billow {
+    at = 0s..2.4s;
+  }
+
+  emitter rising_column : smoke.rising_column {
+    at = 0s..2.4s;
+    count = 30;
+  }
+}

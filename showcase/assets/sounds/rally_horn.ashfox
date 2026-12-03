@@ -1,0 +1,20 @@
+ashfox 1
+sound rally_horn {
+  import "std/sound/combat/war_horn" as horn_kit;
+
+  profile = impact;
+  duration = 2.6s;
+  seed = 8147;
+  space { preset = courtyard; mix = 32%; }
+
+  seq rally {
+    start = 10ms;
+    step blare { voice = horn_kit.horn_blare; at = 0s; duration = 1.4s; vary_pitch = -20cents..20cents; }
+    step body { voice = horn_kit.horn_body; at = 0s; duration = 1.4s; gain = 0.85; }
+    step rise { voice = horn_kit.rally_call; at = 1.3s; duration = 0.9s; vary_pitch = -15cents..15cents; }
+  }
+
+  variants { base = 42; alternate = 43; }
+  playback = oneshot;
+  master { gain = 2db; target = -13lufs; peak = -1.5db; warmth = 30%; air = 10%; glue = 15%; limit = true; }
+}

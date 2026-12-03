@@ -1,0 +1,76 @@
+ashfox 1
+sound troll_bellow {
+  import "std/sound/creature/infected_adv" as brute_kit { brute_pitch = 62hz; };
+  import "std/sound/creature/zombie" as roar_kit { snarl_pitch = 150hz; };
+
+  preview inspect { sheet = inspect; }
+  profile = creature;
+  duration = 2.6s;
+  seed = 9323;
+  space { preset = courtyard; mix = 26%; decay = 1.4s; }
+
+  // Main bellow: cavernous chest, wide-open jaw vowel
+  voice troll_bellow : vocal {
+    pitch = log(0: 70hz -> 0.15: 104hz -> 0.55: 96hz -> 0.85: 82hz -> 1: 58hz);
+    vowels = oh -> aa -> aa -> uh;
+    breath = 0.4;
+    jitter = 0.48;
+    roughness = 0.9;
+    growl = 0.95;
+    chest = 0.98;
+    rattle = 0.7;
+    highpass = 34hz;
+    filter : lowpass { cutoff = 4800hz; q = 0.75; }
+    eq { low = (95hz, 3db); mid = (520hz, -3db, 0.8); high = (2800hz, 4db); }
+    drive : tube { amount = 2.4; }
+    gain { env = adsr; attack = 50ms; decay = 220ms; sustain = 0.82; release = 420ms; peak = 0.95; }
+  }
+
+  // Gravel: wet throat rattle in the presence band
+  voice throat_gravel : granular {
+    texture = gravel;
+    density = 70;
+    grain_ms = 18ms;
+    pitch = log(0: 2200hz -> 0.5: 3200hz -> 1: 1800hz);
+    spread = 0.7;
+    burstiness = 0.6;
+    turbulence = 0.62;
+    stereo_width = 0.6;
+    itd_ms = 0.22ms;
+    highpass = 900hz;
+    lowpass = 6800hz;
+    gain { env = adsr; attack = 40ms; decay = 200ms; sustain = 0.6; release = 340ms; peak = 0.62; }
+  }
+
+  // Ground-shaking sub swell
+  voice sub_swell : noise {
+    color = brown;
+    filter : lowpass { cutoff = log(0: 90hz -> 0.4: 150hz -> 1: 70hz); q = 0.9; }
+    highpass = 30hz;
+    eq { low = (70hz, 4db); }
+    gain { env = adsr; attack = 120ms; decay = 300ms; sustain = 0.7; release = 500ms; peak = 0.9; }
+  }
+
+  // Air: hot breath blast across the tusks
+  voice breath_blast : noise {
+    color = pink;
+    highpass = 5000hz;
+    lowpass = 10000hz;
+    pan = -0.2 -> 0.2;
+    gain { env = adsr; attack = 60ms; decay = 300ms; sustain = 0.4; release = 400ms; peak = 0.36; }
+  }
+
+  seq roar {
+    start = 20ms;
+    step bellow { voice = troll_bellow; at = 0s; duration = 1.9s; vary_pitch = -45cents..45cents; vary_gain = 94%..106%; vary_duration = 94%..106%; }
+    step brute { voice = brute_kit.brute_bellow; at = 0.08s; duration = 1.6s; gain = 0.6; vary_pitch = -40cents..40cents; }
+    step snarl { voice = roar_kit.zombie_roar; at = 0.15s; duration = 1.5s; gain = 0.45; pitch = -500cents; vary_pitch = -50cents..50cents; }
+    step gravel { voice = throat_gravel; at = 0.1s; duration = 1.7s; vary_gain = 88%..112%; }
+    step sub { voice = sub_swell; at = 0s; duration = 2.0s; }
+    step breath { voice = breath_blast; at = 0.05s; duration = 1.8s; vary_gain = 85%..115%; }
+  }
+
+  variants { base = 42; alternate = 43; }
+  playback = oneshot;
+  master { gain = 2db; target = -12lufs; peak = -1.2db; warmth = 30%; air = 6%; glue = 24%; width = 1.1; limit = true; }
+}

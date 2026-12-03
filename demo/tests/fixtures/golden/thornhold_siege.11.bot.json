@@ -1,0 +1,46 @@
+{
+  "id": "thornhold_siege",
+  "seed": 11,
+  "bot": "bot",
+  "seconds": 70,
+  "recordedFrom": "pre-kit siege (games/siege legacy modules), brawler bot for 70 s",
+  "snapshot": {
+    "state": "running",
+    "result": null,
+    "time": 70,
+    "phase": "wave",
+    "n": 2,
+    "stats": {
+      "kills": 24,
+      "slain": 24,
+      "dealt": 1143.1924,
+      "taken": 286,
+      "spawned": 26,
+      "raided": 0,
+      "wallsLost": 1,
+      "alliesLost": 0,
+      "time": 0
+    },
+    "byTag": {
+      "wall": 11,
+      "structure": 11,
+      "defence": 11,
+      "static": 17,
+      "prop": 6,
+      "defenders": 6,
+      "ally": 5,
+      "ranger": 3,
+      "actor": 8,
+      "mage": 2,
+      "player": 1,
+      "horde": 2,
+      "sapper": 2,
+      "corpse": 9,
+      "projectile": 2,
+      "bomb": 1,
+      "debris": 4,
+      "bolt": 1
+    },
+    "hash": "0540ec57"
+  }
+}

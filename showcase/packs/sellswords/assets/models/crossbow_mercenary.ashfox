@@ -1,0 +1,60 @@
+ashfox 1
+model crossbow_mercenary{
+import "std/model/rig/biped" as biped;
+import "std/model/anatomy/human_body" as body_kit;
+import "std/model/motion/idle" as idle_kit;
+import "std/model/motion/archery" as archery;
+import "std/model/motion/lifecycle" as life;
+import "merc_ranged_modules/crossbow_kit" as kit;
+import "merc_ranged_modules/crossbow_skins" as skins;
+import "merc_ranged_modules/merc_faces" as faces;
+import "merc_ranged_modules/crossbow_motions" as moves;
+import "std/core/hook/combat" as combat_hook;
+import "std/core/hook/loot" as loot_hook;
+// ---------------------------------------------------------------- assembly
+settings{density=16;forward=north;profile=creature;}
+skeleton=biped.BipedSkeleton;
+motions=[
+moves.crossbow_idle,
+idle_kit.biped_idle,
+moves.crossbow_walk,
+moves.crossbow_run,
+moves.crossbow_aim,
+moves.crossbow_fire,
+moves.crank_reload,
+archery.biped_crossbow_reload,
+moves.stock_bash,
+life.biped_hit_light,
+life.biped_hit_heavy,
+life.biped_death_front,
+life.biped_death_back
+];
+use body_kit.HumanBody(build_width=1.0,leg_ratio=1.0,head_scale=1.0)as body{
+skeleton=biped.BipedRig;
+skin=skins.merc_body_skin;
+face_surf=faces.merc_face_skin;
+}
+use kit.GambesonGear as gear{skeleton=biped.BipedRig;skin=skins.gear_skin;}
+use kit.KettleHat as helm{skin=skins.kettle_skin;}
+use kit.Pavise as pavise{skin=skins.pavise_skin;}
+use kit.HeavyCrossbow as crossbow{skin=skins.crossbow_skin;}
+connect body.head_wear -> helm.mount;
+connect body.back_cape -> pavise.mount;
+connect body.main_hand -> crossbow.grip;
+preview default{azimuth=35;elevation=14;width=720;height=720;}
+preview turnaround{sheet=turnaround;width=1024;height=1024;}
+preview aim{clip="crossbow_aim";time=0.3;azimuth=60;elevation=10;width=720;height=720;}
+preview reload{kind=gif;clip="crank_reload";fps=12;duration=2.4;azimuth=70;elevation=12;width=480;height=480;}
+preview reload_mid{clip="crank_reload";time=0.75;azimuth=50;elevation=12;width=640;height=640;}
+preview bash{clip="stock_bash";time=0.38;azimuth=40;elevation=10;width=640;height=640;}
+preview run_pose{clip="crossbow_run";time=0.18;azimuth=80;elevation=8;width=640;height=640;}
+preview walk{kind=gif;clip="crossbow_walk";fps=12;azimuth=70;elevation=10;width=400;height=400;}
+hitzone head{bone=head;shape=box;multiplier=2.0;tag=headshot;}
+hitzone chest{bone=chest;shape=capsule;multiplier=1.0;tag=body;}
+hitzone legs{bone=pelvis;shape=capsule;multiplier=0.8;tag=limb;}
+cue bolt_shot : combat_hook.HitboxArc{clip=crossbow_fire;at=0.02s..0.12s;arc_deg=12deg;reach=160u;damage=34;knockback=0.6;damage_type=pierce;}
+cue stock_strike : combat_hook.HitboxArc{clip=stock_bash;at=0.30s..0.44s;arc_deg=90deg;reach=16u;damage=10;knockback=1.2;damage_type=blunt;}
+anchor bolt_muzzle : combat_hook.ProjectileMuzzle{bone=weapon;at=(0u,3.5u,-23u);projectile_id="ashfox:crossbow_bolt";speed=46.0;spread_deg=1deg;gravity=4.0;sfx="ashfox:crossbow_shot";}
+anchor gear_drop : loot_hook.ItemDrop{bone=pelvis;item_id="ashfox:crossbow_bolt_bundle";chance=0.35;count=6;}
+meta merc_ai : combat_hook.CombatStateMeta{aggro_range=32.0;leash_range=48.0;attack_cooldown=2.6s;}
+}

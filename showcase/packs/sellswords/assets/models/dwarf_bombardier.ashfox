@@ -1,0 +1,49 @@
+ashfox 1
+model dwarf_bombardier{
+import "std/model/rig/biped" as biped;
+import "std/model/motion/idle" as idle_kit;
+import "std/model/motion/lifecycle" as life;
+import "merc_ranged_modules/dwarf_kit" as kit;
+import "merc_ranged_modules/dwarf_skins" as skins;
+import "merc_ranged_modules/merc_faces" as faces;
+import "merc_ranged_modules/dwarf_motions" as moves;
+import "std/core/hook/combat" as combat_hook;
+import "std/core/hook/loot" as loot_hook;
+// ---------------------------------------------------------------- assembly
+settings{density=16;forward=north;profile=creature;}
+skeleton=kit.DwarfSkeleton;
+motions=[
+idle_kit.biped_idle,
+moves.mortar_walk,
+moves.mortar_run,
+moves.mortar_lob,
+moves.mortar_reload,
+life.biped_hit_light,
+life.biped_hit_heavy,
+moves.mortar_death,
+life.biped_death_back
+];
+use kit.DwarfBody as body{skeleton=biped.BipedRig;skin=skins.dwarf_body_skin;face_surf=faces.dwarf_face_skin;}
+use kit.BombGear as gear{skeleton=biped.BipedRig;skin=skins.bomb_gear_skin;}
+use kit.DwarfHelm as helm{skin=skins.dwarf_helm_skin;}
+use kit.HandMortar as mortar{skin=skins.hand_mortar_skin;}
+use kit.HandBomb as hand_bomb{skin=skins.bomb_gear_skin;}
+connect body.head_wear -> helm.mount;
+connect body.main_hand -> mortar.grip;
+connect body.off_hand -> hand_bomb.grip;
+preview default{azimuth=35;elevation=14;width=720;height=720;}
+preview turnaround{sheet=turnaround;width=1024;height=1024;}
+preview lob{clip="mortar_lob";time=0.42;azimuth=70;elevation=10;width=720;height=720;}
+preview reload_mid{clip="mortar_reload";time=1.05;azimuth=40;elevation=12;width=640;height=640;}
+preview reload{kind=gif;clip="mortar_reload";fps=12;duration=1.8;azimuth=50;elevation=12;width=400;height=400;}
+preview death{clip="mortar_death";time=1.0;azimuth=60;elevation=20;width=640;height=640;}
+preview walk{kind=gif;clip="mortar_walk";fps=12;azimuth=70;elevation=10;width=400;height=400;}
+hitzone head{bone=head;shape=box;multiplier=2.0;tag=headshot;}
+hitzone chest{bone=chest;shape=capsule;multiplier=1.0;tag=body;}
+hitzone keg{bone=spine;shape=box;multiplier=1.5;tag=weakpoint;}
+hitzone legs{bone=pelvis;shape=capsule;multiplier=0.8;tag=limb;}
+cue mortar_blast : combat_hook.HitboxArc{clip=mortar_lob;at=0.42s..0.50s;arc_deg=20deg;reach=120u;damage=40;knockback=2.5;damage_type=fire;}
+anchor mortar_muzzle : combat_hook.ProjectileMuzzle{bone=weapon;at=(0u,7.5u,-13.375u);projectile_id="ashfox:mortar_bomb";speed=18.0;spread_deg=4deg;gravity=22.0;sfx="ashfox:mortar_thump";}
+anchor bomb_drop : loot_hook.ItemDrop{bone=pelvis;item_id="ashfox:powder_bomb";chance=0.3;count=2;}
+meta bombardier_ai : combat_hook.CombatStateMeta{aggro_range=34.0;leash_range=46.0;attack_cooldown=3.6s;}
+}

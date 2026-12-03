@@ -1,0 +1,69 @@
+ashfox 1
+// Looping sickly-green frenzy aura worn by goblins buffed by a shaman (hostile buff): jagged spiked rune ring counter-spinning fast, murky fel flames licking up the body, toxic haze, shard sparks whipping the other way. Silhouette contract: jagged + spinning + murky (contrast heal_pulse: smooth + rising + bright).
+vfx shaman_frenzy {
+  import "std/vfx/magic/buff_aura" as buff;
+  import "std/vfx/ambient/embers" as emb;
+  import "std/vfx/magic/poison_cloud" as poison;
+
+  duration = 1.20s;
+  fps = 24;
+  loop = loop;
+  palette = poison.VenomMist;
+
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+  preview peak { time = 0.60s; background = dark; azimuth = 30; elevation = 16; width = 640; height = 480; }
+
+  // spiky, aggressive ring tinted edge/mid (never core); outer 20u clears a goblin and a mid-size brute footprint
+  element frenzy_ring : buff.aura_ring {
+    at = 0s..1.20s;
+    position = (0u, 0.3u, 0u);
+    radius = 9u..20u;
+    color = mid;
+    spin = -540deg;
+    texture starburst { spikes = 14; seed = 6203; posterize = 3; }
+    scale = 0.94 -> 1.08 ease_in_out -> 0.94;
+    alpha = 0.7 -> 1.0 -> 0.7;
+  }
+
+  element toxic_haze : poison.toxic_pool {
+    at = 0s..1.20s;
+    position = (0u, 0.15u, 0u);
+    radius = 4u..17u;
+    color = edge;
+    scale = 0.9 -> 1.08 ease_in_out -> 0.9;
+    alpha = 0.55 -> 0.7 -> 0.55;
+  }
+
+  // murky premultiplied fel flames: lime -> deep venom -> dark smoke, so the buff reads sickly, not holy
+  emitter fel_flames : emb.embers {
+    at = 0s..1.20s;
+    count = 30;
+    shape = ring(10u);
+    particle = puff;
+    speed = 14u..22u;
+    life = 0.45s..0.75s;
+    gravity = 72u;
+    drag = 1.2;
+    turbulence = curl(2.4, 8u);
+    vortex { axis = (0, 1, 0); center = (0u, 10u, 0u); strength = 24; }
+    size_over_life = 1.9u -> 1.4u -> 0u;
+    color_over_life = mid -> edge -> smoke;
+    blend = premul;
+  }
+
+  // shard sparks whipping against the ring's spin
+  emitter frenzy_sparks : buff.orbit_sparks {
+    at = 0s..1.20s;
+    count = 18;
+    shape = ring(8u);
+    particle = shard;
+    speed = 16u..26u;
+    life = 0.35s..0.60s;
+    gravity = 66u;
+    drag = 1.2;
+    vortex { axis = (0, 1, 0); center = (0u, 14u, 0u); strength = 60; }
+    size_over_life = 1.1u -> 0u;
+    color_over_life = mid -> edge;
+    velocity_stretch = 1.8;
+  }
+}

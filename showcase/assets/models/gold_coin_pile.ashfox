@@ -1,0 +1,106 @@
+ashfox 1
+// Gold coin pile: a glittering heap of minted crowns with toppled stacks and a stray sapphire.
+// Loot pickup dropped by slain goblins; it bobs while waiting and pops when collected (gold magnet aware).
+model gold_coin_pile {
+  import "std/model/prop/town_rpg" as town;
+  import "std/core/material/metal" as metal;
+  import "std/core/material/crystal" as crystal;
+  import "std/core/hook/loot" as loot;
+  import "std/core/hook/interaction" as inter;
+
+  surface contract CoinPileSurface {
+    chart heap_a box { coverage = opaque; }
+    chart heap_b box { coverage = opaque; }
+    chart heap_c box { coverage = opaque; }
+    chart heap_d box { coverage = opaque; }
+    chart heap_e box { coverage = opaque; }
+    chart stack_tall box { coverage = opaque; }
+    chart stack_mid box { coverage = opaque; }
+    chart stack_low box { coverage = opaque; }
+    chart coin box { coverage = opaque; }
+    chart gem box { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface minted_gold: CoinPileSurface {
+    material = opaque;
+    texture atlas {
+      density = 4;
+      background = void; background_alpha = 255;
+      palette {
+        void = #3a2608;
+        gold = (metal.MetalParams.gold_shadow, metal.MetalParams.gold_base, metal.MetalParams.gold_light);
+        edge = (#87601a, #a77a24, #c99434);
+        glint = (#e0ae44, #f5d47a, #fff3c4);
+        sapphire = (crystal.CrystalParams.sapphire_shadow, crystal.CrystalParams.sapphire_base, crystal.CrystalParams.sapphire_light);
+      }
+      stamp minted { pixels = ".ee./elle/elle/.ee."; e = edge; l = glint; }
+      stamp minted_tilt { pixels = "eee./elle/.eee"; e = edge; l = glint; }
+
+      chart heap_a box { fill = gold; roughness = 0.3; metallic = 0.92; grain = clustered; pattern blotch { paint = edge; scale = (1px, 1px, 1px); density = 0.16; phase = 2; } pattern blotch { paint = glint; scale = (2px, 2px, 2px); density = 0.08; phase = 7; } pattern ao { strength = 0.3; radius = 0.5u; } face up { stamp minted_tilt { at = (2px, 3px); protect = true; } stamp minted { at = (9px, 6px); protect = true; } stamp minted { at = (16px, 2px); protect = true; } stamp minted_tilt { at = (5px, 12px); protect = true; } stamp minted { at = (13px, 14px); protect = true; } stamp minted { at = (20px, 9px); protect = true; } stamp minted_tilt { at = (24px, 17px); protect = true; } stamp minted { at = (8px, 20px); protect = true; } stamp minted { at = (17px, 22px); protect = true; } } }
+      chart heap_b box { fill = gold; roughness = 0.3; metallic = 0.92; grain = clustered; pattern blotch { paint = edge; scale = (1px, 1px, 1px); density = 0.16; phase = 3; } pattern blotch { paint = glint; scale = (2px, 2px, 2px); density = 0.08; phase = 8; } pattern ao { strength = 0.3; radius = 0.5u; } face up { stamp minted { at = (2px, 3px); protect = true; } stamp minted { at = (9px, 6px); protect = true; } stamp minted_tilt { at = (16px, 2px); protect = true; } stamp minted { at = (5px, 12px); protect = true; } stamp minted { at = (13px, 14px); protect = true; } } }
+      chart heap_c box { fill = gold; roughness = 0.3; metallic = 0.92; grain = clustered; pattern blotch { paint = edge; scale = (1px, 1px, 1px); density = 0.16; phase = 4; } pattern blotch { paint = glint; scale = (2px, 2px, 2px); density = 0.08; phase = 9; } pattern ao { strength = 0.3; radius = 0.5u; } face up { stamp minted { at = (2px, 3px); protect = true; } stamp minted_tilt { at = (9px, 6px); protect = true; } stamp minted { at = (5px, 12px); protect = true; } stamp minted_tilt { at = (13px, 14px); protect = true; } } }
+      chart heap_d box { fill = gold; roughness = 0.3; metallic = 0.92; grain = clustered; pattern blotch { paint = edge; scale = (1px, 1px, 1px); density = 0.16; phase = 5; } pattern blotch { paint = glint; scale = (2px, 2px, 2px); density = 0.08; phase = 10; } pattern ao { strength = 0.3; radius = 0.5u; } face up { stamp minted_tilt { at = (2px, 3px); protect = true; } stamp minted { at = (9px, 6px); protect = true; } stamp minted { at = (16px, 2px); protect = true; } stamp minted_tilt { at = (5px, 12px); protect = true; } stamp minted { at = (13px, 14px); protect = true; } } }
+      chart heap_e box { fill = gold; roughness = 0.3; metallic = 0.92; grain = clustered; pattern blotch { paint = edge; scale = (1px, 1px, 1px); density = 0.16; phase = 6; } pattern blotch { paint = glint; scale = (2px, 2px, 2px); density = 0.08; phase = 11; } pattern ao { strength = 0.3; radius = 0.5u; } face up { stamp minted { at = (2px, 3px); protect = true; } } }
+      chart stack_tall box { fill = gold; roughness = 0.34; metallic = 0.65; grain = brushed; pattern stripe { paint = edge; axis = y; period = 2px; width = 1px; } pattern ao { strength = 0.25; radius = 0.5u; } }
+      chart stack_mid box { fill = gold; roughness = 0.34; metallic = 0.65; grain = brushed; pattern stripe { paint = edge; axis = y; period = 2px; width = 1px; } pattern ao { strength = 0.25; radius = 0.5u; } }
+      chart stack_low box { fill = gold; roughness = 0.34; metallic = 0.65; grain = brushed; pattern stripe { paint = edge; axis = y; period = 2px; width = 1px; } pattern ao { strength = 0.25; radius = 0.5u; } }
+      chart coin box { fill = gold; roughness = 0.36; metallic = 0.7; grain = soft; pattern border { paint = edge; width = 1px; edges = all; } pattern blotch { paint = glint; scale = (2px, 2px, 2px); density = 0.2; phase = 2; } }
+      chart gem box { fill = sapphire; roughness = 0.1; metallic = 0.05; grain = soft; pattern gradient { to = sapphire; axis = y; space = local; soft = 0.3; } pattern border { paint = glint; width = 1px; edges = bottom; } }
+      tone painterly;
+    }
+  }
+
+  component CoinPile {
+    requires rig skeleton: town.TownPropRig;
+    requires surface skin: CoinPileSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cylinder heap_a { origin = (0u, 0u, 0u); radius = 6.5u; radius_top = 5u; height = 1.5u; sides = 12; axis = y; pivot = (0u, 0.75u, 0u); rotation = (0deg, 0deg, 0deg); surface = skin.heap_a; }
+        cylinder heap_b { origin = (2.5u, 0.4u, -2.5u); radius = 4u; radius_top = 3u; height = 1.6u; sides = 8; axis = y; pivot = (2.5u, 1.2000000000000002u, -2.5u); rotation = (0deg, 20deg, 4deg); surface = skin.heap_b; }
+        cylinder heap_c { origin = (-3u, 0.3u, 2.5u); radius = 3.8u; radius_top = 2.6u; height = 1.4u; sides = 12; axis = y; pivot = (-3u, 1.0u, 2.5u); rotation = (-5deg, 0deg, 0deg); surface = skin.heap_c; }
+        cylinder heap_d { origin = (-1.5u, 1.5u, 0u); radius = 4.2u; radius_top = 2.8u; height = 1.6u; sides = 8; axis = y; pivot = (-1.5u, 2.3u, 0u); rotation = (0deg, 15deg, -3deg); surface = skin.heap_d; }
+        cylinder heap_e { origin = (-1u, 3u, 0.5u); radius = 2.4u; radius_top = 1.2u; height = 1.1u; sides = 8; axis = y; pivot = (-1u, 3.55u, 0.5u); rotation = (4deg, 0deg, 0deg); surface = skin.heap_e; }
+        cylinder stack_tall { origin = (3.5u, 1.6u, 1.5u); radius = 1.5u; radius_top = 1.5u; height = 3.5u; sides = 12; axis = y; surface = skin.stack_tall; }
+        cylinder stack_mid { origin = (-4.5u, 1.2u, -1.5u); radius = 1.5u; radius_top = 1.5u; height = 2.5u; sides = 12; axis = y; pivot = (-4.5u, 1.2u, -1.5u); rotation = (0deg, 0deg, 6deg); surface = skin.stack_mid; }
+        cylinder stack_low { origin = (-1u, 4u, 0.5u); radius = 1.5u; radius_top = 1.5u; height = 1.5u; sides = 12; axis = y; surface = skin.stack_low; }
+        cylinder coin_a { origin = (-6.2u, 0.9u, -3u); radius = 1.5u; radius_top = 1.5u; height = 0.5u; sides = 12; axis = y; pivot = (-6.2u, 1.15u, -3u); rotation = (24deg, 0deg, -30deg); surface = skin.coin; }
+        cylinder coin_b { origin = (6.3u, 0.9u, -3.2u); radius = 1.5u; radius_top = 1.5u; height = 0.5u; sides = 12; axis = y; pivot = (6.3u, 1.15u, -3.2u); rotation = (-18deg, 30deg, 34deg); surface = skin.coin; }
+        cylinder coin_c { origin = (-0.5u, 0.2u, -6.8u); radius = 1.5u; radius_top = 1.5u; height = 0.5u; sides = 12; axis = y; pivot = (-0.5u, 0.45u, -6.8u); rotation = (10deg, 0deg, 8deg); surface = skin.coin; }
+        cylinder coin_d { origin = (5.3u, 3.2u, 1.5u); radius = 1.5u; radius_top = 1.5u; height = 0.5u; sides = 12; axis = y; pivot = (5.3u, 3.45u, 1.5u); rotation = (0deg, 0deg, 68deg); surface = skin.coin; }
+        cylinder coin_e { origin = (-6.3u, 0.7u, 3.8u); radius = 1.5u; radius_top = 1.5u; height = 0.5u; sides = 12; axis = y; pivot = (-6.3u, 0.95u, 3.8u); rotation = (-26deg, 0deg, 20deg); surface = skin.coin; }
+        cylinder coin_f { origin = (1.5u, 2.1u, -4.2u); radius = 1.5u; radius_top = 1.5u; height = 0.5u; sides = 12; axis = y; pivot = (1.5u, 2.35u, -4.2u); rotation = (-14deg, 40deg, 10deg); surface = skin.coin; }
+        cylinder coin_g { origin = (4u, 0.2u, 5.5u); radius = 1.5u; radius_top = 1.5u; height = 0.5u; sides = 12; axis = y; pivot = (4u, 0.45u, 5.5u); rotation = (8deg, 0deg, -6deg); surface = skin.coin; }
+        cylinder coin_h { origin = (-2.5u, 4.9u, 1.2u); radius = 1.5u; radius_top = 1.5u; height = 0.5u; sides = 12; axis = y; pivot = (-2.5u, 5.15u, 1.2u); rotation = (12deg, 20deg, -16deg); surface = skin.coin; }
+        taper gem { origin = (-4.5u, 1.6u, -4.5u); size = (2u, 2u, 2u); top_scale = (0.3, 0.3); axis = y; pivot = (-3.5u, 2.6u, -3.5u); rotation = (0deg, 45deg, 10deg); surface = skin.gem; }
+      }
+    }
+  }
+
+  motion loot_idle for town.TownPropRig {
+    duration = 2s; fps = 30; loop = loop;
+    track root.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 1s = (0deg, 12deg, 0deg) smooth; key 2s = (0deg, 0deg, 0deg) smooth; }
+    track root.scale { key 0s = (1, 1, 1) smooth; key 1s = (1.04, 1.06, 1.04) smooth; key 2s = (1, 1, 1) smooth; }
+  }
+
+  motion collect for town.TownPropRig {
+    duration = 0.4s; fps = 30; loop = once;
+    track root.scale { key 0s = (1, 1, 1) ease_out; key 0.12s = (1.3, 1.35, 1.3) overshoot; key 0.4s = (0.05, 0.05, 0.05) ease_in; }
+    track root.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.4s = (0deg, 180deg, 0deg) ease_in; }
+    cue 0.05s sound "coin_pickup" at root;
+    cue 0.08s vfx "gold_burst" at root;
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = town.TownPropSkeleton;
+  motions = [loot_idle, collect];
+  use CoinPile as pile { skeleton = town.TownPropRig; skin = minted_gold; }
+
+  preview hero { azimuth = 30; elevation = 28; width = 640; height = 480; }
+
+  anchor gold_drop : loot.ItemDrop { bone = root; item_id = "sellswords:gold"; chance = 1.0; count = 25; offset = (0, 0.25, 0); }
+  anchor gold_pickup : inter.Interactable { bone = root; at = (0u, 4u, 0u); action = pickup; single_use = true; label = "Gold"; }
+  meta pickup_magnet : inter.TriggerRadius { target = gold_pickup; radius = 48u; height = 24u; trigger_on = enter; filter = player; one_shot = true; debounce = 0.1s; }
+  meta gold_table : loot.DropTableMeta { table_id = "sellswords:goblin_bounty"; luck_bonus = 0.25; unique_once = false; }
+}

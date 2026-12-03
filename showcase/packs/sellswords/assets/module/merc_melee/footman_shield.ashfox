@@ -1,0 +1,57 @@
+ashfox 1
+// Round-shield work for merc_gear.RoundShield on off_hand: a squared block hold and a centre-line
+// bash. Keys were solved offline so the shield face points down -Z at the threat.
+module footman_shield {
+  import "std/model/rig/biped" as biped;
+
+  // Shield block hold: round shield squared to the front at chin height under the brim, sword tucked at the right hip behind the rim.
+  export motion shield_block_hold for biped.BipedRig {
+    duration = 1.2s; fps = 24; loop = loop; rest_relative = true;
+    track pelvis.position { key 0s = (0u, -1.4u, 0u) catmullrom; key 0.6s = (0u, -1.7u, 0u) catmullrom; key 1.2s = (0u, -1.4u, 0u) catmullrom; }
+    track pelvis.rotation { key 0s = (0deg, -6deg, 0deg) catmullrom; key 0.6s = (0deg, -6deg, 0deg) catmullrom; key 1.2s = (0deg, -6deg, 0deg) catmullrom; }
+    track spine.rotation { key 0s = (-6deg, -4deg, 0deg) catmullrom; key 0.6s = (-6deg, -4deg, 0deg) catmullrom; key 1.2s = (-6deg, -4deg, 0deg) catmullrom; }
+    track chest.rotation { key 0s = (-6deg, -4deg, 0deg) catmullrom; key 0.6s = (-8deg, -4deg, 0deg) catmullrom; key 1.2s = (-6deg, -4deg, 0deg) catmullrom; }
+    track neck.rotation { key 0s = (6deg, 6deg, 0deg) catmullrom; key 0.6s = (6deg, 6deg, 0deg) catmullrom; key 1.2s = (6deg, 6deg, 0deg) catmullrom; }
+    track head.rotation { key 0s = (8deg, 4deg, 0deg) catmullrom; key 0.6s = (8deg, 4deg, 0deg) catmullrom; key 1.2s = (8deg, 4deg, 0deg) catmullrom; }
+    track left_arm.rotation { key 0s = (121deg, 8deg, 8deg) catmullrom; key 0.6s = (125deg, 9deg, 7deg) catmullrom; key 1.2s = (121deg, 8deg, 8deg) catmullrom; }
+    track left_forearm.rotation { key 0s = (94deg, -18deg, 0deg) catmullrom; key 0.6s = (93deg, -21deg, 0deg) catmullrom; key 1.2s = (94deg, -18deg, 0deg) catmullrom; }
+    track left_hand.rotation { key 0s = (78deg, -61deg, -76deg) catmullrom; key 0.6s = (79deg, -72deg, -79deg) catmullrom; key 1.2s = (78deg, -61deg, -76deg) catmullrom; }
+    track right_arm.rotation { key 0s = (18deg, 12deg, -3deg) catmullrom; key 0.6s = (17deg, 12deg, -4deg) catmullrom; key 1.2s = (18deg, 12deg, -3deg) catmullrom; }
+    track right_forearm.rotation { key 0s = (88deg, -2deg, 0deg) catmullrom; key 0.6s = (101deg, -1deg, 0deg) catmullrom; key 1.2s = (88deg, -2deg, 0deg) catmullrom; }
+    track right_hand.rotation { key 0s = (-55deg, 0deg, -2deg) catmullrom; key 0.6s = (-66deg, 0deg, -1deg) catmullrom; key 1.2s = (-55deg, 0deg, -2deg) catmullrom; }
+    track left_leg.rotation { key 0s = (18deg, 0deg, -4deg) catmullrom; key 0.6s = (18deg, 0deg, -4deg) catmullrom; key 1.2s = (18deg, 0deg, -4deg) catmullrom; }
+    track left_shin.rotation { key 0s = (-20deg, 0deg, 0deg) catmullrom; key 0.6s = (-20deg, 0deg, 0deg) catmullrom; key 1.2s = (-20deg, 0deg, 0deg) catmullrom; }
+    track left_foot.rotation { key 0s = (2deg, 0deg, 2deg) catmullrom; key 0.6s = (2deg, 0deg, 2deg) catmullrom; key 1.2s = (2deg, 0deg, 2deg) catmullrom; }
+    track right_leg.rotation { key 0s = (-12deg, 0deg, 6deg) catmullrom; key 0.6s = (-12deg, 0deg, 6deg) catmullrom; key 1.2s = (-12deg, 0deg, 6deg) catmullrom; }
+    track right_shin.rotation { key 0s = (-12deg, 0deg, 0deg) catmullrom; key 0.6s = (-12deg, 0deg, 0deg) catmullrom; key 1.2s = (-12deg, 0deg, 0deg) catmullrom; }
+    track right_foot.rotation { key 0s = (22deg, 0deg, -3deg) catmullrom; key 0.6s = (22deg, 0deg, -3deg) catmullrom; key 1.2s = (22deg, 0deg, -3deg) catmullrom; }
+    expression face { at 0s = angry; }
+  }
+
+  // Shield bash: coil the shield in, then punch its face straight down the centre line with a lunge.
+  export motion shield_bash for biped.BipedRig {
+    duration = 0.75s; fps = 30; loop = once; rest_relative = true;
+    track pelvis.position { key 0s = (0u, -0.6u, 0u) smooth; key 0.14s = (0u, -1.6u, 0.8u) ease_in; key 0.26s = (0u, -2u, -2.6u) snap; key 0.4s = (0u, -1.8u, -1.8u) ease_out; key 0.75s = (0u, -0.6u, 0u) smooth; }
+    track pelvis.rotation { key 0s = (0deg, -8deg, 0deg) smooth; key 0.14s = (0deg, -18deg, 0deg) ease_in; key 0.26s = (0deg, 6deg, 0deg) snap; key 0.4s = (0deg, 2deg, 0deg) ease_out; key 0.75s = (0deg, -8deg, 0deg) smooth; }
+    track spine.rotation { key 0s = (-4deg, -4deg, 0deg) smooth; key 0.14s = (-4deg, -14deg, 0deg) ease_in; key 0.26s = (-12deg, 8deg, 0deg) snap; key 0.4s = (-10deg, 4deg, 0deg) ease_out; key 0.75s = (-4deg, -4deg, 0deg) smooth; }
+    track chest.rotation { key 0s = (-2deg, -4deg, 0deg) smooth; key 0.14s = (-2deg, -16deg, 0deg) ease_in; key 0.26s = (-8deg, 10deg, 0deg) snap; key 0.4s = (-6deg, 4deg, 0deg) ease_out; key 0.75s = (-2deg, -4deg, 0deg) smooth; }
+    track neck.rotation { key 0s = (2deg, 8deg, 0deg) smooth; key 0.14s = (2deg, 18deg, 0deg) ease_in; key 0.26s = (6deg, -10deg, 0deg) snap; key 0.4s = (4deg, -4deg, 0deg) ease_out; key 0.75s = (2deg, 8deg, 0deg) smooth; }
+    track head.rotation { key 0s = (0deg, 6deg, 0deg) smooth; key 0.14s = (0deg, 14deg, 0deg) ease_in; key 0.26s = (4deg, -8deg, 0deg) snap; key 0.4s = (2deg, -4deg, 0deg) ease_out; key 0.75s = (0deg, 6deg, 0deg) smooth; }
+    track left_arm.rotation { key 0s = (2deg, 16deg, -61deg) smooth; key 0.14s = (-23deg, 95deg, -83deg) ease_in; key 0.26s = (-27deg, -17deg, -190deg) snap; key 0.4s = (-14deg, -8deg, -181deg) ease_out; key 0.75s = (2deg, 16deg, -61deg) smooth; }
+    track left_forearm.rotation { key 0s = (130deg, 25deg, 0deg) smooth; key 0.14s = (147deg, 34deg, 0deg) ease_in; key 0.26s = (72deg, 67deg, 0deg) snap; key 0.4s = (99deg, 69deg, 0deg) ease_out; key 0.75s = (130deg, 25deg, 0deg) smooth; }
+    track left_hand.rotation { key 0s = (-56deg, -16deg, 55deg) smooth; key 0.14s = (-23deg, -15deg, 67deg) ease_in; key 0.26s = (0deg, 18deg, 61deg) snap; key 0.4s = (-4deg, 20deg, 54deg) ease_out; key 0.75s = (-56deg, -16deg, 55deg) smooth; }
+    track right_arm.rotation { key 0s = (16deg, 14deg, -1deg) smooth; key 0.14s = (33deg, 33deg, -11deg) ease_in; key 0.26s = (-37deg, -24deg, 1deg) snap; key 0.4s = (-23deg, -16deg, 7deg) ease_out; key 0.75s = (16deg, 14deg, -1deg) smooth; }
+    track right_forearm.rotation { key 0s = (83deg, 1deg, 0deg) smooth; key 0.14s = (76deg, -2deg, 0deg) ease_in; key 0.26s = (119deg, -9deg, 0deg) snap; key 0.4s = (121deg, -8deg, 0deg) ease_out; key 0.75s = (83deg, 1deg, 0deg) smooth; }
+    track right_hand.rotation { key 0s = (-59deg, 6deg, -5deg) smooth; key 0.14s = (-59deg, 8deg, -10deg) ease_in; key 0.26s = (-32deg, -10deg, 1deg) snap; key 0.4s = (-47deg, -4deg, -2deg) ease_out; key 0.75s = (-59deg, 6deg, -5deg) smooth; }
+    track left_leg.rotation { key 0s = (14deg, 0deg, -4deg) smooth; key 0.14s = (14deg, 0deg, -4deg) ease_in; key 0.26s = (32deg, 0deg, -4deg) snap; key 0.4s = (26deg, 0deg, -4deg) ease_out; key 0.75s = (14deg, 0deg, -4deg) smooth; }
+    track left_shin.rotation { key 0s = (-14deg, 0deg, 0deg) smooth; key 0.14s = (-18deg, 0deg, 0deg) ease_in; key 0.26s = (-28deg, 0deg, 0deg) snap; key 0.4s = (-24deg, 0deg, 0deg) ease_out; key 0.75s = (-14deg, 0deg, 0deg) smooth; }
+    track left_foot.rotation { key 0s = (0deg, 0deg, 2deg) smooth; key 0.14s = (2deg, 0deg, 2deg) ease_in; key 0.26s = (-4deg, 0deg, 2deg) snap; key 0.4s = (-2deg, 0deg, 2deg) ease_out; key 0.75s = (0deg, 0deg, 2deg) smooth; }
+    track right_leg.rotation { key 0s = (-10deg, 0deg, 5deg) smooth; key 0.14s = (-12deg, 0deg, 5deg) ease_in; key 0.26s = (-22deg, 0deg, 5deg) snap; key 0.4s = (-18deg, 0deg, 5deg) ease_out; key 0.75s = (-10deg, 0deg, 5deg) smooth; }
+    track right_shin.rotation { key 0s = (-8deg, 0deg, 0deg) smooth; key 0.14s = (-10deg, 0deg, 0deg) ease_in; key 0.26s = (-4deg, 0deg, 0deg) snap; key 0.4s = (-6deg, 0deg, 0deg) ease_out; key 0.75s = (-8deg, 0deg, 0deg) smooth; }
+    track right_foot.rotation { key 0s = (16deg, 0deg, -3deg) smooth; key 0.14s = (18deg, 0deg, -3deg) ease_in; key 0.26s = (22deg, 0deg, -3deg) snap; key 0.4s = (20deg, 0deg, -3deg) ease_out; key 0.75s = (16deg, 0deg, -3deg) smooth; }
+    expression face { at 0s = neutral; at 0.12s..0.45s = angry; at 0.45s = neutral; }
+    cue 0.26s sound "heavy_mace" at left_hand;
+    cue 0.26s vfx "spark_cleave" at left_hand;
+  }
+
+}

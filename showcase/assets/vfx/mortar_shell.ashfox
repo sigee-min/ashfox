@@ -1,0 +1,69 @@
+ashfox 1
+// Looping mortar shell flight (head at origin, flying toward -Z): sputtering amber fuse flare and spark spray at the head, a grey ash smoke ribbon and soot puffs streaming back along +Z (impact uses blast_wave)
+vfx mortar_shell {
+  import "std/vfx/hazard/smoke_plume" as smoke;
+  import "std/vfx/element/fire" as fire;
+
+  duration = 0.80s;
+  fps = 24;
+  loop = loop;
+  // BattleSmoke re-keyed: amber fuse mid, neutral ash-grey edge/smoke so the trail reads as smoke, not a flame trail
+  palette { core = #fff1d6; mid = #d98a3a; edge = #5f5a55; smoke = #24221f; }
+
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+  preview peak { time = 0.40s; background = dark; azimuth = 70; elevation = 16; width = 640; height = 480; }
+
+  // small sputtering fuse, amber-rimmed, flickering
+  element fuse_flare : dome {
+    at = 0s..0.80s;
+    blend = additive;
+    shape = sphere;
+    radius = 1.7u;
+    subdiv = 1;
+    color = mid;
+    texture radial_flare { spikes = 5; seed = 3121; posterize = 3; }
+    scale = 0.75 -> 1.2 ease_in_out -> 0.75;
+    alpha = 0.8 -> 1.0 -> 0.8;
+  }
+
+  element smoke_trail : ribbon {
+    at = 0s..0.80s;
+    blend = blend;
+    points = [(0u, 0u, 2u), (0u, 0.8u, 16u), (0u, 2.4u, 34u)];
+    width_start = 1.6u;
+    width_end = 6.0u;
+    profile = crossed;
+    color = smoke;
+    texture stylized_smoke { curl_scale = 2.2; seed = 3127; }
+    scale = 0.95 -> 1.05 -> 0.95;
+    alpha = 0.45 -> 0.5 -> 0.45;
+  }
+
+  // seamless loop: windows start one max-life before t=0 (pre-roll) and end so births cover ~[-life, 0.8s]
+  // (the compiler places births in the first 45% of window - min life). The strong lateral vortex far off-axis
+  // sweeps every puff back along +Z so they stream down the ribbon instead of stacking at the head.
+  emitter trail_puffs : smoke.rising_column {
+    at = -0.80s..3.31s;
+    count = 30;
+    shape = sphere(1.5u);
+    speed = 2u..5u;
+    life = 0.55s..0.80s;
+    gravity = 5u;
+    drag = 0.4;
+    vortex { axis = (0, 1, 0); center = (500u, 0u, 0u); strength = 170; }
+    size_over_life = 1.6u -> 3.0u ease_out -> 0u;
+    color_over_life = edge -> smoke;
+  }
+
+  emitter fuse_sparks : fire.flame_sparks {
+    at = -0.22s..2.15s;
+    count = 20;
+    shape = sphere(1u);
+    speed = 12u..24u;
+    life = 0.10s..0.22s;
+    gravity = -20u;
+    drag = 1.0;
+    size_over_life = 0.7u -> 0u;
+    color_over_life = core -> mid;
+  }
+}

@@ -1,0 +1,60 @@
+ashfox 1
+// Loot pickup / kill-drop coin fountain: upright starburst glint, gold ground ring, arcing coin voxels that bounce, and twinkles
+vfx gold_burst {
+  import "std/vfx/rpg/drop_sparkle" as drop;
+
+  duration = 1.00s;
+  fps = 30;
+  loop = once;
+  // RarityGold with a brighter amber edge: additive rims stay gold instead of muddy brown
+  palette { core = #fffbe6; mid = #f5c84c; edge = #c4842a; smoke = #382e20; }
+
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+  preview peak { time = 0.24s; background = dark; azimuth = 34; elevation = 18; width = 640; height = 480; }
+
+  // quick, thin 8-point glint (0.14s), posterized to two bands so it stays crisp core/gold: a sparkle, not a muddy windmill
+  element glint_star : drop.glint_star {
+    at = 0s..0.14s;
+    position = (0u, 12u, 0u);
+    rotation = (90deg, 0deg, 0deg);
+    radius = 0.5u..6u;
+    texture starburst { spikes = 8; seed = 6417; posterize = 2; }
+    scale = 0.4 -> 1.2 ease_out -> 0;
+    alpha = 1.0 -> 1.0 snap -> 0;
+  }
+
+  element loot_base_ring : drop.loot_base_ring {
+    at = 0s..0.75s;
+    position = (0u, 0.2u, 0u);
+    radius = 2u..11u;
+    scale = 0.3 -> 1.15 ease_out -> 0;
+    alpha = 0.95 -> 0.7 -> 0;
+  }
+
+  emitter coin_fountain : voxel_burst {
+    at = 0s..0.28s;
+    seed = 6411;
+    count = 24;
+    shape = cone(26deg, 1.5u);
+    particle = voxel_cube;
+    speed = 34u..54u;
+    life = 0.70s..0.95s;
+    gravity = -96u;
+    drag = 0.3;
+    ground { y = 0u; bounce = 40%; friction = 55%; }
+    size_over_life = 1.1u -> 1.0u -> 0u;
+    color_over_life = mid -> mid -> edge;
+    spin_speed = 540deg;
+    blend = premul;
+  }
+
+  emitter coin_twinkles : drop.coin_twinkles {
+    at = 0.04s..0.60s;
+    count = 18;
+    shape = sphere(6u);
+    speed = 14u..26u;
+    gravity = 18u;
+    life = 0.22s..0.40s;
+    size_over_life = 1.2u -> 0u;
+  }
+}

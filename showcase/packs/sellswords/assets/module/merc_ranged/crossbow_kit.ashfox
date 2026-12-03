@@ -1,0 +1,180 @@
+ashfox 1
+module crossbow_kit{
+import "std/model/rig/biped" as biped;
+export surface contract KettleHatSurface{
+chart dome box{coverage=opaque;}
+chart crown_cap box{coverage=opaque;}
+chart finial box{coverage=opaque;}
+chart band box{coverage=opaque;}
+chart brim box{coverage=opaque;}
+chart lip_front box{coverage=opaque;}
+chart lip_back box{coverage=opaque;}
+chart lip_side box{coverage=opaque;}
+chart rivet box{coverage=opaque;}
+chart plume box{coverage=opaque;}
+chart plume_tip box{coverage=opaque;}
+chart plume_vane box{coverage=opaque;}
+chart coif box{coverage=opaque;}
+chart coif_side box{coverage=opaque;}
+material=double;
+}
+export surface contract GambesonGearSurface{
+chart skirt box{coverage=opaque;}
+chart skirt_trim box{coverage=opaque;}
+chart collar box{coverage=opaque;}
+chart strap box{coverage=opaque;}
+chart quiver box{coverage=opaque;}
+chart fletch box{coverage=opaque;}
+chart pouch box{coverage=opaque;}
+chart buckle box{coverage=opaque;}
+chart skirt_skirt_back box{coverage=opaque;}
+chart skirt_trim_skirt_hem_back box{coverage=opaque;}
+chart strap_pouch_flap box{coverage=opaque;}
+chart strap_baldric_front box{coverage=opaque;}
+chart strap_baldric_back box{coverage=opaque;}
+chart buckle_baldric_buckle box{coverage=opaque;}
+material=double;
+}
+export surface contract PaviseSurface{
+chart board box{coverage=opaque;}
+chart rim box{coverage=opaque;}
+chart boss box{coverage=opaque;}
+chart rim_rim_top box{coverage=opaque;}
+chart rim_rim_bottom box{coverage=opaque;}
+chart rim_rim_l box{coverage=opaque;}
+material=double;
+}
+export surface contract HeavyCrossbowSurface{
+chart tiller box{coverage=opaque;}
+chart butt box{coverage=opaque;}
+chart butt_plate box{coverage=opaque;}
+chart grip box{coverage=opaque;}
+chart trigger box{coverage=opaque;}
+chart nut box{coverage=opaque;}
+chart prod_block box{coverage=opaque;}
+chart prod box{coverage=opaque;}
+chart prod_tip box{coverage=opaque;}
+chart string box{coverage=opaque;}
+chart stirrup box{coverage=opaque;}
+chart stirrup_front box{coverage=opaque;}
+chart bolt box{coverage=opaque;}
+chart head box{coverage=opaque;}
+chart vane box{coverage=opaque;}
+chart crank box{coverage=opaque;}
+chart crank_arm box{coverage=opaque;}
+chart crank_knob box{coverage=opaque;}
+material=double;
+}
+export component KettleHat{
+requires socket mount: biped.HeadMount;
+requires surface skin: KettleHatSurface;
+bind socket mount to bone root{frame{origin=(0u,0u,0u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}}
+geometry{
+bone root{
+taper dome{origin=(-4.5u,-1u,-4.5u);size=(9u,3u,9u);top_scale=(0.7,0.7);axis=y;surface=skin.dome;}
+taper crown_cap{origin=(-3u,2u,-3u);size=(6u,1u,6u);top_scale=(0.5,0.5);axis=y;surface=skin.crown_cap;}
+cube finial{origin=(-0.5u,3u,-0.5u);size=(1u,1u,1u);surface=skin.finial;}
+cube hat_band{origin=(-5u,-2u,-5u);size=(10u,1u,10u);surface=skin.band;}
+taper brim{origin=(-7u,-3u,-7u);size=(14u,1u,14u);top_scale=(0.75,0.75);axis=y;surface=skin.brim;}
+cube lip_front{origin=(-6u,-2.8u,-8u);size=(12u,1u,1u);pivot=(0u,-2.5u,-7u);rotation=(14deg,0deg,0deg);surface=skin.lip_front;}
+cube lip_back{origin=(-6u,-3.6u,7u);size=(12u,1u,1u);pivot=(0u,-3u,7u);rotation=(20deg,0deg,0deg);surface=skin.lip_back;}
+cube lip_l{origin=(-8u,-3.6u,-6u);size=(1u,1u,12u);pivot=(-7u,-3u,0u);rotation=(0deg,0deg,20deg);mirror_x=lip_r;surface=skin.lip_side;}
+cube rivet_l{origin=(-6u,-2u,-0.5u);size=(1u,1u,1u);mirror_x=rivet_r;surface=skin.rivet;}
+cube rivet_front{origin=(-0.5u,-2u,-6u);size=(1u,1u,1u);surface=skin.rivet;}
+cube plume_quill{origin=(-6.5u,-2u,1u);size=(1u,4u,1u);pivot=(-6u,-1.5u,1.5u);rotation=(-26deg,0deg,16deg);surface=skin.plume;}
+cube plume_vane{origin=(-7.743u,0.592u,-0.315u);size=(2u,4u,1u);pivot=(-6.743u,1.092u,0.185u);rotation=(-40deg,0deg,20deg);surface=skin.plume_vane;}
+cube plume_tip{origin=(-8.029u,2.752u,-2.243u);size=(1u,3u,1u);pivot=(-7.529u,3.252u,-1.743u);rotation=(-56deg,0deg,24deg);surface=skin.plume_tip;}
+cube coif_back{origin=(-4.5u,-9u,4u);size=(9u,6u,1u);pivot=(0u,-2u,4.5u);rotation=(6deg,0deg,0deg);surface=skin.coif;}
+cube coif_l{origin=(-5u,-7u,0.5u);size=(1u,4u,4u);pivot=(-4.5u,-2u,0u);rotation=(0deg,0deg,-3deg);mirror_x=coif_r;surface=skin.coif_side;}
+}
+}
+}
+export component GambesonGear{
+requires rig skeleton: biped.BipedRig;
+requires surface skin: GambesonGearSurface;
+bind bone root to skeleton.root;
+bind bone pelvis to skeleton.pelvis;
+bind bone spine to skeleton.spine;
+bind bone chest to skeleton.chest;
+geometry{
+bone root{
+bone pelvis{
+// quilted gambeson skirt: split front/back panels + side flaps
+cube skirt_front_l{origin=(-4.5u,7.5u,-3.6u);size=(4u,5u,1u);pivot=(-2.5u,12.5u,-3.1u);rotation=(-8deg,0deg,4deg);mirror_x=skirt_front_r;surface=skin.skirt;}
+cube skirt_hem_front_l{origin=(-4.5u,6.6u,-3.9u);size=(4u,1u,1u);pivot=(-2.5u,12.5u,-3.1u);rotation=(-8deg,0deg,4deg);mirror_x=skirt_hem_front_r;surface=skin.skirt_trim;}
+cube skirt_back{origin=(-4u,7.5u,2.6u);size=(8u,5u,1u);pivot=(0u,12.5u,3.1u);rotation=(10deg,0deg,0deg);surface=skin.skirt_skirt_back;}
+cube skirt_hem_back{origin=(-4u,6.6u,2.9u);size=(8u,1u,1u);pivot=(0u,12.5u,3.1u);rotation=(10deg,0deg,0deg);surface=skin.skirt_trim_skirt_hem_back;}
+// bolt quiver on right hip, angled back
+cube quiver_body{origin=(-7.6u,6.6u,-0.6u);size=(3u,7u,3u);pivot=(-5.9u,12.4u,0.8u);rotation=(-16deg,0deg,6deg);surface=skin.quiver;}
+cube quiver_mouth{origin=(-7.4u,13.5u,-1.1u);size=(3u,1u,3u);pivot=(-5.9u,12.4u,0.8u);rotation=(-16deg,0deg,6deg);surface=skin.strap;}
+cube fletch_a{origin=(-5.9u,14.3u,-0.6u);size=(1u,2u,1u);pivot=(-5.9u,12.4u,0.8u);rotation=(-16deg,0deg,6deg);surface=skin.fletch;}
+cube fletch_b{origin=(-7.1u,14.5u,0.2u);size=(1u,2u,1u);pivot=(-5.9u,12.4u,0.8u);rotation=(-16deg,-10deg,6deg);surface=skin.fletch;}
+cube fletch_c{origin=(-6.3u,14.4u,1.0u);size=(1u,2u,1u);pivot=(-5.9u,12.4u,0.8u);rotation=(-16deg,12deg,6deg);surface=skin.fletch;}
+// belt pouch front-left + buckle tab
+cube belt_pouch{origin=(-4.2u,10.8u,-4.7u);size=(3u,3u,1u);surface=skin.pouch;}
+cube pouch_flap{origin=(-4.2u,12.6u,-4.9u);size=(3u,1u,2u);pivot=(-2.7u,13.0u,-3.6u);rotation=(-10deg,0deg,0deg);surface=skin.strap_pouch_flap;}
+cube belt_tab{origin=(-0.6u,10.9u,-3.5u);size=(1u,2u,1u);surface=skin.buckle;}
+bone spine{
+bone chest{
+// padded collar and baldric strap carrying the pavise
+taper padded_collar{origin=(-3.6u,22.6u,-3.0u);size=(7u,2u,6u);top_scale=(0.82,0.86);axis=y;surface=skin.collar;}
+cube baldric_front{origin=(-1.0u,14.6u,-3.6u);size=(2u,9u,1u);pivot=(0u,19u,-3.3u);rotation=(0deg,0deg,-38deg);surface=skin.strap_baldric_front;}
+cube baldric_back{origin=(-1.0u,14.6u,3.1u);size=(2u,9u,1u);pivot=(0u,19u,3.4u);rotation=(0deg,0deg,38deg);surface=skin.strap_baldric_back;}
+cube baldric_buckle{origin=(-0.8u,18.4u,-4.0u);size=(2u,2u,1u);pivot=(0u,19u,-3.3u);rotation=(0deg,0deg,-38deg);surface=skin.buckle_baldric_buckle;}
+}
+}
+}
+}
+}
+}
+export component Pavise{
+requires socket mount: biped.CapeMount;
+requires surface skin: PaviseSurface;
+bind socket mount to bone root{frame{origin=(0u,0u,-1u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}}
+geometry{
+bone root{
+cube board{origin=(-5.5u,-16.5u,1.2u);size=(9u,16u,1u);pivot=(-1u,-0.5u,1.2u);rotation=(6deg,0deg,0deg);surface=skin.board;}
+cube ridge_spine{origin=(-2u,-16u,2.1u);size=(2u,15u,1u);pivot=(-1u,-0.5u,1.2u);rotation=(6deg,0deg,0deg);surface=skin.rim;}
+cube rim_top{origin=(-6u,-1u,1.0u);size=(10u,1u,2u);pivot=(-1u,-0.5u,1.2u);rotation=(6deg,0deg,0deg);surface=skin.rim_rim_top;}
+cube rim_bottom{origin=(-6u,-17u,1.0u);size=(10u,1u,2u);pivot=(-1u,-0.5u,1.2u);rotation=(6deg,0deg,0deg);surface=skin.rim_rim_bottom;}
+cube rim_l{origin=(-6u,-16.5u,1.0u);size=(1u,16u,2u);pivot=(-1u,-0.5u,1.2u);rotation=(6deg,0deg,0deg);surface=skin.rim_rim_l;}
+cube rim_r{origin=(3u,-16.5u,1.0u);size=(1u,16u,2u);pivot=(-1u,-0.5u,1.2u);rotation=(6deg,0deg,0deg);surface=skin.rim_rim_l;}
+cube boss{origin=(-2.4u,-9.6u,2.6u);size=(3u,3u,1u);pivot=(-1u,-0.5u,1.2u);rotation=(6deg,0deg,0deg);surface=skin.boss;}
+}
+}
+}
+export component HeavyCrossbow{
+requires socket grip: biped.HandGrip;
+requires surface skin: HeavyCrossbowSurface;
+bind socket grip to bone root{frame{origin=(0u,0u,0u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}}
+geometry{
+bone root{
+// oak tiller, flared butt and trigger
+cube tiller{origin=(-1u,1u,-15u);size=(2u,2u,18u);surface=skin.tiller;}
+taper butt_stock{origin=(-1.5u,-1u,3u);size=(3u,4u,5u);top_scale=(0.9,1.15);axis=z;surface=skin.butt;}
+cube butt_plate{origin=(-1.5u,-1.5u,8u);size=(3u,5u,1u);surface=skin.butt_plate;}
+cube pistol_grip{origin=(-1u,-3u,-1u);size=(2u,4u,2u);pivot=(0u,1u,0u);rotation=(-14deg,0deg,0deg);surface=skin.grip;}
+cube trigger_lever{origin=(-0.5u,-2u,2u);size=(1u,3u,1u);pivot=(0u,1u,2.5u);rotation=(24deg,0deg,0deg);surface=skin.trigger;}
+cube nut{origin=(-1u,3u,-6u);size=(2u,1u,2u);surface=skin.nut;}
+// steel prod lashed to an iron block
+cube prod_block{origin=(-2u,0.5u,-18u);size=(4u,3u,3u);surface=skin.prod_block;}
+cube prod_l{origin=(-12u,1u,-17u);size=(10u,2u,1u);pivot=(-2u,2u,-16.5u);rotation=(0deg,12deg,0deg);mirror_x=prod_r;surface=skin.prod;}
+cube prod_tip_l{origin=(-12.8u,0.5u,-14.9u);size=(2u,3u,1u);pivot=(-11.8u,2u,-14.4u);rotation=(0deg,12deg,0deg);mirror_x=prod_tip_r;surface=skin.prod_tip;}
+// spanned string running back to the nut
+cube string_l{origin=(-11.4u,2.5u,-14.9u);size=(14u,1u,1u);pivot=(-11.4u,3u,-14.4u);rotation=(0deg,-36deg,0deg);mirror_x=string_r;surface=skin.string;}
+// foot stirrup for spanning
+cube stirrup_l{origin=(-2u,0u,-22u);size=(1u,1u,4u);mirror_x=stirrup_r;surface=skin.stirrup;}
+cube stirrup_front{origin=(-2u,0u,-23u);size=(4u,1u,1u);surface=skin.stirrup_front;}
+// loaded quarrel
+cube bolt_shaft{origin=(-0.5u,3u,-20u);size=(1u,1u,14u);surface=skin.bolt;}
+taper bolt_head{origin=(-1u,2.5u,-23u);size=(2u,2u,3u);top_scale=(0.15,0.15);axis=z;pivot=(0u,3.5u,-21.5u);rotation=(0deg,180deg,0deg);surface=skin.head;}
+cube bolt_vane_v{origin=(-0.5u,4u,-9u);size=(1u,1u,3u);surface=skin.vane;}
+cube bolt_vane_l{origin=(-1.5u,3u,-9u);size=(1u,1u,3u);mirror_x=bolt_vane_r;surface=skin.vane;}
+// windlass drum with a single right-hand crank
+cylinder windlass_drum{origin=(-1u,4u,1.5u);radius=1u;radius_top=1u;height=4u;sides=8;axis=x;surface=skin.crank;}
+cube crank_arm{origin=(3u,1u,1u);size=(1u,4u,1u);pivot=(3.5u,4u,1.5u);rotation=(-20deg,0deg,0deg);surface=skin.crank_arm;}
+cube crank_knob{origin=(4u,0.5u,0u);size=(2u,1u,2u);pivot=(3.5u,4u,1.5u);rotation=(-20deg,0deg,0deg);surface=skin.crank_knob;}
+}
+}
+}
+}

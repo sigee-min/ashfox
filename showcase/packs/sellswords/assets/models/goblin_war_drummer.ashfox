@@ -1,0 +1,57 @@
+ashfox 1
+// Goblin war drummer: horde morale unit. Stocky raider-family body under a horned helm with a hide
+// war drum slung on the belly, beaten with twin bone mallets; harness/motions from goblin_drummer_kit.
+model goblin_war_drummer {
+  import "std/model/rig/biped" as biped;
+  import "std/model/motion/gesture" as gesture;
+  import "std/model/motion/lifecycle" as life;
+  import "std/model/motion/locomotion" as loco;
+  import "std/core/hook/combat" as combat_hook;
+  import "std/core/hook/loot" as loot_hook;
+  import "std/core/hook/support" as support_hook;
+  import "shared_modules/goblin_kit" as kit;
+  import "shared_modules/goblin_drummer_kit" as dk;
+  import "shared_modules/goblin_drummer_skins" as ds;
+
+  settings { density=16; forward=north; profile=creature; crowd=true; crowd_fps=30; }
+  preview turn { sheet=turnaround; width=1024; height=512; }
+  preview hero { azimuth=30; elevation=12; width=640; height=640; zoom=1.3; clip="idle"; time=0.6; }
+  preview beat_hit { azimuth=50; elevation=10; width=640; height=640; zoom=1.25; clip="drum_beat"; time=0.25; }
+  preview beat_gif { kind=gif; clip="drum_beat"; azimuth=40; elevation=10; width=480; height=480; fps=15; duration=1.0; zoom=1.2; }
+  preview march { azimuth=80; elevation=8; width=640; height=640; zoom=1.2; clip="drum_march"; time=0.3; }
+  preview beat_side { azimuth=90; elevation=6; width=640; height=640; zoom=1.3; clip="drum_beat"; time=0.25; }
+  preview beat_left { azimuth=-60; elevation=14; width=640; height=640; zoom=1.3; clip="drum_beat"; time=0.75; }
+  preview march_hit { azimuth=60; elevation=10; width=640; height=640; zoom=1.2; clip="drum_march"; time=0.6; }
+  preview run { azimuth=60; elevation=10; width=640; height=640; zoom=1.2; clip="biped_run"; time=0.18; }
+  preview far { azimuth=30; elevation=30; width=200; height=200; zoom=0.7; clip="drum_beat"; time=0.25; }
+  preview bash_hit { azimuth=70; elevation=10; width=640; height=640; zoom=1.2; clip="mallet_bash"; time=0.44; }
+  skeleton=biped.BipedSkeleton;
+  motions=[
+    dk.idle,
+    dk.drum_march,
+    loco.biped_walk,
+    loco.biped_run,
+    dk.drum_beat,
+    gesture.biped_war_cry,
+    dk.mallet_bash,
+    life.biped_hit_light,
+    life.biped_hit_heavy,
+    life.biped_death_front
+  ];
+
+  use kit.GoblinBody(shoulder_scale=1.1) as body { skeleton=biped.BipedRig; skin=ds.drummer_skin; }
+  use dk.DrumHarness as harness { skeleton=biped.BipedRig; skin=ds.war_drum; }
+  use dk.DrumMallet(splay=-0.6) as mallet_r { skin=ds.bone_mallet; }
+  use dk.DrumMallet(splay=0.6) as mallet_l { skin=ds.bone_mallet; }
+  connect body.gear_hand -> mallet_r.grip;
+  connect body.off_hand_mount -> mallet_l.grip;
+
+  hitzone head { bone=head; shape=box; multiplier=2.0; tag=headshot; }
+  hitzone torso { bone=chest; shape=capsule; multiplier=1.0; tag=body; }
+  hitzone war_drum { bone=spine; shape=box; multiplier=0.4; tag=armor; }
+
+  cue bash_arc : combat_hook.HitboxArc { clip=mallet_bash; at=0.38s..0.5s; arc_deg=90deg; reach=14u; damage=10; knockback=1.4; damage_type=blunt; }
+  anchor drum_drop : loot_hook.ItemDrop { bone=spine; at=(0u,0u,-7u); item_id="ashfox:war_drum_hide"; chance=0.3; count=1; }
+  anchor tempo_aura : support_hook.AuraEmitter { bone=chest; at=(0u,2u,0u); effect_id="ashfox:goblin_war_tempo"; affects=allies; stat=move_speed; magnitude=0.15; radius=12.0; tick=0.5s; max_stacks=1; faction_tag="goblin"; requires_alive=true; vfx="rally_aura"; }
+  meta drummer_ai : combat_hook.CombatStateMeta { aggro_range=20.0; leash_range=44.0; attack_cooldown=2.6s; }
+}

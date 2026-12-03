@@ -1,0 +1,93 @@
+ashfox 1
+sound goblin_war_cry {
+  import "std/sound/ambient/battlefield" as battle_kit { shout_pitch = 260hz; clash_pitch = 1150hz; };
+  import "std/sound/creature/infected_adv" as screech_kit { sprinter_pitch = 300hz; };
+
+  preview inspect { sheet = inspect; }
+  profile = creature;
+  duration = 1.75s;
+  seed = 9317;
+  space { preset = courtyard; mix = 24%; }
+
+  // Lead goblin: nasal, raspy "WAAAGH" that rises then cracks downward
+  voice lead_cry : vocal {
+    pitch = log(0: 320hz -> 0.18: 470hz -> 0.62: 420hz -> 1: 260hz);
+    vowels = eh -> aa -> aa -> oh;
+    breath = 0.4;
+    jitter = 0.5;
+    roughness = 0.78;
+    growl = 0.62;
+    chest = 0.42;
+    nasal = 0.75;
+    rattle = 0.4;
+    highpass = 480hz;
+    filter : lowpass { cutoff = 5600hz; q = 0.8; }
+    eq { low = (160hz, 0db); mid = (1800hz, 5db, 0.7); high = (3200hz, 4db); }
+    drive : grit { amount = 1.6; }
+    pan = -0.08;
+    gain { env = adsr; attack = 18ms; decay = 140ms; sustain = 0.78; release = 260ms; peak = 0.95; }
+  }
+
+  // Answering pack: lower, chorused yelps
+  voice pack_yell : vocal {
+    pitch = log(0: 230hz -> 0.25: 330hz -> 0.7: 300hz -> 1: 200hz);
+    vowels = aa -> uh -> er;
+    breath = 0.46;
+    jitter = 0.56;
+    roughness = 0.7;
+    growl = 0.5;
+    chest = 0.5;
+    nasal = 0.4;
+    rattle = 0.35;
+    highpass = 320hz;
+    lowpass = 5000hz;
+    eq { low = (150hz, 1db); mid = (1500hz, 3db, 0.8); high = (2800hz, 3db); }
+    fx : chorus { mix = 40%; rate = 1.2hz; depth = 0.5; }
+    gain { env = adsr; attack = 26ms; decay = 140ms; sustain = 0.66; release = 220ms; peak = 0.78; }
+  }
+
+  // Chest body under the cry (sub/body band)
+  voice chest_rumble : noise {
+    color = brown;
+    filter : lowpass { cutoff = 240hz; q = 0.8; }
+    highpass = 45hz;
+    eq { low = (110hz, 6db); }
+    gain { env = adsr; attack = 40ms; decay = 200ms; sustain = 0.7; release = 260ms; peak = 1.0; }
+  }
+
+  // Throat rasp: controlled 2.5-6 kHz edge riding the cry
+  voice throat_rasp : noise {
+    color = pink;
+    filter : bandpass { cutoff = log(0: 2600hz -> 0.3: 3600hz -> 1: 2400hz); q = 1.1; }
+    highpass = 1200hz;
+    lowpass = 6500hz;
+    drift { target = gain; depth = 40%; rate = 14hz; }
+    gain { env = adsr; attack = 20ms; decay = 160ms; sustain = 0.6; release = 220ms; peak = 1.0; }
+  }
+
+  // Air: breathy spit hiss
+  voice spit_air : noise {
+    color = pink;
+    highpass = 5200hz;
+    lowpass = 10500hz;
+    gain { env = adsr; attack = 20ms; decay = 160ms; sustain = 0.35; release = 200ms; peak = 0.4; }
+  }
+
+  seq cry {
+    start = 20ms;
+    step lead { voice = lead_cry; at = 0s; duration = 1.15s; vary_pitch = -60cents..60cents; vary_gain = 94%..106%; vary_duration = 92%..108%; }
+    step body { voice = chest_rumble; at = 0s; duration = 1.2s; gain = 1.8; }
+    step rasp { voice = throat_rasp; at = 0.03s; duration = 1.05s; gain = 1.8; vary_gain = 88%..112%; }
+    step hiss { voice = spit_air; at = 0.05s; duration = 1.0s; }
+    step yell_a { voice = pack_yell; at = 0.22s; duration = 1.0s; pitch = -300cents; vary_pitch = -80cents..80cents; vary_timing = -30ms..30ms; }
+    step yell_b { voice = pack_yell; at = 0.36s; duration = 1.0s; pitch = 200cents; gain = 0.85; vary_pitch = -80cents..80cents; vary_timing = -30ms..30ms; }
+    step shriek { voice = screech_kit.sprinter_shriek; at = 0.5s; duration = 0.7s; gain = 1.0; vary_pitch = -60cents..60cents; }
+    step crowd { voice = battle_kit.crowd_shout; at = 0.3s; duration = 1.1s; gain = 0.7; vary_pitch = -40cents..40cents; }
+    step clash_a { voice = battle_kit.steel_clash; at = 0.62s; duration = 0.28s; gain = 0.7; vary_pitch = -90cents..90cents; }
+    step clash_b { voice = battle_kit.steel_clash; at = 0.9s; duration = 0.28s; gain = 0.55; pitch = 300cents; vary_pitch = -90cents..90cents; }
+  }
+
+  variants { base = 42; alternate = 43; }
+  playback = oneshot;
+  master { gain = 2db; target = -13lufs; peak = -1.5db; warmth = 10%; air = 14%; glue = 20%; width = 1.1; limit = true; }
+}

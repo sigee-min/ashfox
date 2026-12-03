@@ -1,0 +1,141 @@
+ashfox 1
+// Goblin Warlord 1.5x biped skeleton plus locomotion, roar and flinch clips.
+module warlord_rig {
+  import "std/model/rig/biped" as biped;
+
+  // 1.5x-scale goblin frame on the shared biped rig contract so every std biped clip still drives it.
+  export skeleton WarlordSkeleton implements biped.BipedRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind pelvis { parent_origin = (0u, 18u, 0u); }
+    bind spine { parent_origin = (0u, 3u, 0u); }
+    bind chest { parent_origin = (0u, 5.5u, 0u); }
+    bind neck { parent_origin = (0u, 9u, -2u); }
+    bind head { parent_origin = (0u, 3.5u, -2u); }
+    bind left_arm { parent_origin = (-12.5u, 7u, 0u); }
+    bind left_forearm { parent_origin = (0u, -11u, 0u); }
+    bind left_hand { parent_origin = (0u, -10u, 0u); }
+    bind right_arm { parent_origin = (12.5u, 7u, 0u); }
+    bind right_forearm { parent_origin = (0u, -11u, 0u); }
+    bind right_hand { parent_origin = (0u, -10u, 0u); }
+    bind weapon { parent_origin = (0u, -1.75u, 0u); }
+    bind left_leg { parent_origin = (-4.5u, 0u, 0u); }
+    bind left_shin { parent_origin = (0u, -9.5u, 0u); }
+    bind left_foot { parent_origin = (0u, -6u, 0u); }
+    bind right_leg { parent_origin = (4.5u, 0u, 0u); }
+    bind right_shin { parent_origin = (0u, -9.5u, 0u); }
+    bind right_foot { parent_origin = (0u, -6u, 0u); }
+  }
+
+  export motion idle for biped.BipedRig {
+    duration = 3s; fps = 24; loop = loop; rest_relative = true;
+    track pelvis.position { key 0s = (0u, -0.6u, 0u) smooth; key 1.5s = (0u, -1.2u, 0u) ease_in_out; key 3s = (0u, -0.6u, 0u) smooth; }
+    track spine.rotation { key 0s = (-4deg, 0deg, 0deg) smooth; key 1.5s = (-2deg, -3deg, 0deg) ease_in_out; key 3s = (-4deg, 0deg, 0deg) smooth; }
+    track chest.rotation { key 0s = (-4deg, 0deg, 0deg) smooth; key 1.5s = (-1deg, -2deg, 0deg) ease_in_out; key 3s = (-4deg, 0deg, 0deg) smooth; }
+    track neck.rotation { key 0s = (6deg, 0deg, 0deg) smooth; key 1.5s = (4deg, 6deg, 0deg) ease_in_out; key 3s = (6deg, 0deg, 0deg) smooth; }
+    track head.rotation { key 0s = (2deg, 0deg, 0deg) smooth; key 1.5s = (0deg, 8deg, 0deg) ease_in_out; key 3s = (2deg, 0deg, 0deg) smooth; }
+    track left_arm.rotation { key 0s = (10deg, 0deg, -10deg) smooth; key 1.5s = (13deg, 0deg, -13deg) ease_in_out; key 3s = (10deg, 0deg, -10deg) smooth; }
+    track left_forearm.rotation { key 0s = (22deg, 0deg, 0deg) smooth; key 1.5s = (26deg, 0deg, 0deg) ease_in_out; key 3s = (22deg, 0deg, 0deg) smooth; }
+    track right_arm.rotation { key 0s = (12deg, 0deg, 12deg) smooth; key 1.5s = (15deg, 0deg, 14deg) ease_in_out; key 3s = (12deg, 0deg, 12deg) smooth; }
+    track right_forearm.rotation { key 0s = (28deg, 0deg, 0deg) smooth; key 1.5s = (31deg, 0deg, 0deg) ease_in_out; key 3s = (28deg, 0deg, 0deg) smooth; }
+    track weapon.rotation { key 0s = (12deg, 0deg, 0deg) smooth; key 1.5s = (8deg, 0deg, 0deg) ease_in_out; key 3s = (12deg, 0deg, 0deg) smooth; }
+    track left_leg.rotation { key 0s = (6deg, 0deg, -6deg) smooth; key 3s = (6deg, 0deg, -6deg) smooth; }
+    track left_shin.rotation { key 0s = (-12deg, 0deg, 0deg) smooth; key 3s = (-12deg, 0deg, 0deg) smooth; }
+    track left_foot.rotation { key 0s = (6deg, 0deg, 0deg) smooth; key 3s = (6deg, 0deg, 0deg) smooth; }
+    track right_leg.rotation { key 0s = (2deg, 0deg, 6deg) smooth; key 3s = (2deg, 0deg, 6deg) smooth; }
+    track right_shin.rotation { key 0s = (-8deg, 0deg, 0deg) smooth; key 3s = (-8deg, 0deg, 0deg) smooth; }
+    track right_foot.rotation { key 0s = (6deg, 0deg, 0deg) smooth; key 3s = (6deg, 0deg, 0deg) smooth; }
+    expression face { at 0s = neutral; at 1.8s..1.92s = blink; }
+  }
+
+  export motion walk for biped.BipedRig {
+    duration = 1.3s; fps = 30; loop = loop; rest_relative = true;
+    track pelvis.position { key 0s = (0u, -1.2u, 0u) smooth; key 0.325s = (0u, 0.3u, 0u) smooth; key 0.65s = (0u, -1.2u, 0u) smooth; key 0.975s = (0u, 0.3u, 0u) smooth; key 1.3s = (0u, -1.2u, 0u) smooth; }
+    track pelvis.rotation { key 0s = (0deg, 5deg, 3deg) smooth; key 0.65s = (0deg, -5deg, -3deg) smooth; key 1.3s = (0deg, 5deg, 3deg) smooth; }
+    track spine.rotation { key 0s = (-6deg, -6deg, -2deg) smooth; key 0.65s = (-6deg, 6deg, 2deg) smooth; key 1.3s = (-6deg, -6deg, -2deg) smooth; }
+    track chest.rotation { key 0s = (-3deg, -3deg, 0deg) smooth; key 0.65s = (-3deg, 3deg, 0deg) smooth; key 1.3s = (-3deg, -3deg, 0deg) smooth; }
+    track neck.rotation { key 0s = (8deg, 6deg, 0deg) smooth; key 0.65s = (8deg, -6deg, 0deg) smooth; key 1.3s = (8deg, 6deg, 0deg) smooth; }
+    track left_leg.rotation { key 0s = (24deg, 0deg, -3deg) smooth; key 0.325s = (2deg, 0deg, -3deg) smooth; key 0.65s = (-18deg, 0deg, -3deg) smooth; key 0.975s = (6deg, 0deg, -3deg) smooth; key 1.3s = (24deg, 0deg, -3deg) smooth; }
+    track left_shin.rotation { key 0s = (-6deg, 0deg, 0deg) smooth; key 0.325s = (-8deg, 0deg, 0deg) smooth; key 0.65s = (-14deg, 0deg, 0deg) smooth; key 0.975s = (-40deg, 0deg, 0deg) smooth; key 1.3s = (-6deg, 0deg, 0deg) smooth; }
+    track left_foot.rotation { key 0s = (-10deg, 0deg, 0deg) smooth; key 0.325s = (6deg, 0deg, 0deg) smooth; key 0.65s = (20deg, 0deg, 0deg) smooth; key 0.975s = (10deg, 0deg, 0deg) smooth; key 1.3s = (-10deg, 0deg, 0deg) smooth; }
+    track right_leg.rotation { key 0s = (-18deg, 0deg, 3deg) smooth; key 0.325s = (6deg, 0deg, 3deg) smooth; key 0.65s = (24deg, 0deg, 3deg) smooth; key 0.975s = (2deg, 0deg, 3deg) smooth; key 1.3s = (-18deg, 0deg, 3deg) smooth; }
+    track right_shin.rotation { key 0s = (-14deg, 0deg, 0deg) smooth; key 0.325s = (-40deg, 0deg, 0deg) smooth; key 0.65s = (-6deg, 0deg, 0deg) smooth; key 0.975s = (-8deg, 0deg, 0deg) smooth; key 1.3s = (-14deg, 0deg, 0deg) smooth; }
+    track right_foot.rotation { key 0s = (20deg, 0deg, 0deg) smooth; key 0.325s = (10deg, 0deg, 0deg) smooth; key 0.65s = (-10deg, 0deg, 0deg) smooth; key 0.975s = (6deg, 0deg, 0deg) smooth; key 1.3s = (20deg, 0deg, 0deg) smooth; }
+    track left_arm.rotation { key 0s = (-14deg, 0deg, -10deg) smooth; key 0.65s = (22deg, 0deg, -10deg) smooth; key 1.3s = (-14deg, 0deg, -10deg) smooth; }
+    track left_forearm.rotation { key 0s = (14deg, 0deg, 0deg) smooth; key 0.65s = (30deg, 0deg, 0deg) smooth; key 1.3s = (14deg, 0deg, 0deg) smooth; }
+    track right_arm.rotation { key 0s = (18deg, 0deg, 12deg) smooth; key 0.65s = (8deg, 0deg, 12deg) smooth; key 1.3s = (18deg, 0deg, 12deg) smooth; }
+    track right_forearm.rotation { key 0s = (30deg, 0deg, 0deg) smooth; key 0.65s = (26deg, 0deg, 0deg) smooth; key 1.3s = (30deg, 0deg, 0deg) smooth; }
+    track weapon.rotation { key 0s = (8deg, 0deg, 0deg) smooth; key 0.65s = (14deg, 0deg, 0deg) smooth; key 1.3s = (8deg, 0deg, 0deg) smooth; }
+    expression face { at 0s = neutral; at 0.9s..1.0s = blink; }
+    cue 0.02s sound "footsteps" at foot_l;
+    cue 0.67s sound "footsteps" at foot_r;
+  }
+
+  export motion war_cry for biped.BipedRig {
+    duration = 2.2s; fps = 30; loop = once; rest_relative = true;
+    track pelvis.position { key 0s = (0u, -0.6u, 0u) smooth; key 0.5s = (0u, -2.6u, 0.6u) ease_in; key 0.72s = (0u, -1.4u, -1.4u) overshoot; key 1.7s = (0u, -1.6u, -1.2u) smooth; key 2.2s = (0u, -0.6u, 0u) smooth; }
+    track pelvis.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 2.2s = (0deg, 0deg, 0deg) smooth; }
+    track spine.rotation { key 0s = (-4deg, 0deg, 0deg) smooth; key 0.5s = (-18deg, 0deg, 0deg) ease_in; key 0.72s = (8deg, 0deg, 0deg) overshoot; key 1.7s = (7deg, 0deg, 0deg) smooth; key 2.2s = (-4deg, 0deg, 0deg) smooth; }
+    track chest.rotation { key 0s = (-4deg, 0deg, 0deg) smooth; key 0.5s = (-14deg, 0deg, 0deg) ease_in; key 0.72s = (12deg, 0deg, 0deg) overshoot; key 1.7s = (10deg, 0deg, 0deg) smooth; key 2.2s = (-4deg, 0deg, 0deg) smooth; }
+    track neck.rotation { key 0s = (6deg, 0deg, 0deg) smooth; key 0.5s = (-4deg, 0deg, 0deg) ease_in; key 0.72s = (-8deg, 0deg, 0deg) overshoot; key 1.7s = (-7deg, 0deg, 0deg) smooth; key 2.2s = (6deg, 0deg, 0deg) smooth; }
+    track head.rotation { key 0s = (2deg, 0deg, 0deg) smooth; key 0.5s = (-6deg, 0deg, 0deg) ease_in; key 0.72s = (4deg, 0deg, 0deg) overshoot; key 1.1s = (5deg, -8deg, 0deg) smooth; key 1.5s = (5deg, 8deg, 0deg) smooth; key 1.7s = (4deg, 0deg, 0deg) smooth; key 2.2s = (2deg, 0deg, 0deg) smooth; }
+    track right_arm.rotation { key 0s = (12deg, 0deg, 12deg) smooth; key 0.5s = (34deg, 0deg, -14deg) ease_in; key 0.72s = (-6deg, 0deg, 112deg) overshoot; key 1.7s = (-4deg, 0deg, 108deg) smooth; key 2.2s = (12deg, 0deg, 12deg) smooth; }
+    track right_forearm.rotation { key 0s = (28deg, 0deg, 0deg) smooth; key 0.5s = (70deg, 0deg, 0deg) ease_in; key 0.72s = (0deg, 0deg, 52deg) overshoot; key 1.7s = (0deg, 0deg, 48deg) smooth; key 2.2s = (28deg, 0deg, 0deg) smooth; }
+    track right_hand.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.5s = (0deg, 0deg, 0deg) ease_in; key 0.72s = (-96deg, 0deg, 0deg) overshoot; key 1.7s = (-92deg, 0deg, 0deg) smooth; key 2.2s = (0deg, 0deg, 0deg) smooth; }
+    track weapon.rotation { key 0s = (12deg, 0deg, 0deg) smooth; key 0.5s = (-30deg, 0deg, 0deg) ease_in; key 0.72s = (0deg, 0deg, 90deg) overshoot; key 1.7s = (0deg, 0deg, 90deg) smooth; key 2.2s = (12deg, 0deg, 0deg) smooth; }
+    track left_arm.rotation { key 0s = (10deg, 0deg, -10deg) smooth; key 0.5s = (34deg, 0deg, 16deg) ease_in; key 0.72s = (-6deg, 0deg, -112deg) overshoot; key 1.7s = (-4deg, 0deg, -108deg) smooth; key 2.2s = (10deg, 0deg, -10deg) smooth; }
+    track left_forearm.rotation { key 0s = (22deg, 0deg, 0deg) smooth; key 0.5s = (78deg, 0deg, 0deg) ease_in; key 0.72s = (0deg, 0deg, -52deg) overshoot; key 1.7s = (0deg, 0deg, -48deg) smooth; key 2.2s = (22deg, 0deg, 0deg) smooth; }
+    track left_leg.rotation { key 0s = (6deg, 0deg, -6deg) smooth; key 0.5s = (18deg, 0deg, -10deg) ease_in; key 0.72s = (4deg, 0deg, -14deg) overshoot; key 1.7s = (4deg, 0deg, -14deg) smooth; key 2.2s = (6deg, 0deg, -6deg) smooth; }
+    track left_shin.rotation { key 0s = (-12deg, 0deg, 0deg) smooth; key 0.5s = (-34deg, 0deg, 0deg) ease_in; key 0.72s = (-12deg, 0deg, 0deg) overshoot; key 1.7s = (-12deg, 0deg, 0deg) smooth; key 2.2s = (-12deg, 0deg, 0deg) smooth; }
+    track left_foot.rotation { key 0s = (6deg, 0deg, 0deg) smooth; key 0.5s = (16deg, 0deg, 0deg) ease_in; key 0.72s = (8deg, 0deg, 0deg) overshoot; key 1.7s = (8deg, 0deg, 0deg) smooth; key 2.2s = (6deg, 0deg, 0deg) smooth; }
+    track right_leg.rotation { key 0s = (2deg, 0deg, 6deg) smooth; key 0.5s = (16deg, 0deg, 10deg) ease_in; key 0.72s = (2deg, 0deg, 14deg) overshoot; key 1.7s = (2deg, 0deg, 14deg) smooth; key 2.2s = (2deg, 0deg, 6deg) smooth; }
+    track right_shin.rotation { key 0s = (-8deg, 0deg, 0deg) smooth; key 0.5s = (-32deg, 0deg, 0deg) ease_in; key 0.72s = (-10deg, 0deg, 0deg) overshoot; key 1.7s = (-10deg, 0deg, 0deg) smooth; key 2.2s = (-8deg, 0deg, 0deg) smooth; }
+    track right_foot.rotation { key 0s = (6deg, 0deg, 0deg) smooth; key 0.5s = (16deg, 0deg, 0deg) ease_in; key 0.72s = (8deg, 0deg, 0deg) overshoot; key 1.7s = (8deg, 0deg, 0deg) smooth; key 2.2s = (6deg, 0deg, 0deg) smooth; }
+    expression face { at 0s = neutral; at 0.45s..1.9s = fierce; at 1.9s = neutral; }
+    cue 0.62s sound "goblin_war_cry" at head;
+    cue 0.68s vfx "warlord_roar" at root;
+    cue 0.7s event "rally_horde" at head;
+  }
+
+  export motion hit for biped.BipedRig {
+    duration = 0.6s; fps = 30; loop = once; rest_relative = true;
+    track pelvis.position { key 0s = (0u, -0.6u, 0u) smooth; key 0.1s = (0u, -1.2u, 1.6u) snap; key 0.6s = (0u, -0.6u, 0u) smooth; }
+    track spine.rotation { key 0s = (-4deg, 0deg, 0deg) smooth; key 0.1s = (8deg, 6deg, 0deg) snap; key 0.6s = (-4deg, 0deg, 0deg) smooth; }
+    track chest.rotation { key 0s = (-4deg, 0deg, 0deg) smooth; key 0.1s = (10deg, 4deg, 3deg) snap; key 0.6s = (-4deg, 0deg, 0deg) smooth; }
+    track head.rotation { key 0s = (2deg, 0deg, 0deg) smooth; key 0.1s = (16deg, -8deg, 0deg) snap; key 0.6s = (2deg, 0deg, 0deg) smooth; }
+    track left_arm.rotation { key 0s = (10deg, 0deg, -10deg) smooth; key 0.1s = (-12deg, 0deg, -26deg) snap; key 0.6s = (10deg, 0deg, -10deg) smooth; }
+    track left_forearm.rotation { key 0s = (22deg, 0deg, 0deg) smooth; key 0.1s = (40deg, 0deg, 0deg) snap; key 0.6s = (22deg, 0deg, 0deg) smooth; }
+    track right_arm.rotation { key 0s = (12deg, 0deg, 12deg) smooth; key 0.1s = (-4deg, 0deg, 24deg) snap; key 0.6s = (12deg, 0deg, 12deg) smooth; }
+    track right_forearm.rotation { key 0s = (28deg, 0deg, 0deg) smooth; key 0.1s = (36deg, 0deg, 0deg) snap; key 0.6s = (28deg, 0deg, 0deg) smooth; }
+    track weapon.rotation { key 0s = (12deg, 0deg, 0deg) smooth; key 0.1s = (20deg, 0deg, 0deg) snap; key 0.6s = (12deg, 0deg, 0deg) smooth; }
+    track left_leg.rotation { key 0s = (6deg, 0deg, -6deg) smooth; key 0.1s = (-6deg, 0deg, -6deg) snap; key 0.6s = (6deg, 0deg, -6deg) smooth; }
+    track left_shin.rotation { key 0s = (-12deg, 0deg, 0deg) smooth; key 0.1s = (-16deg, 0deg, 0deg) snap; key 0.6s = (-12deg, 0deg, 0deg) smooth; }
+    track right_leg.rotation { key 0s = (2deg, 0deg, 6deg) smooth; key 0.1s = (12deg, 0deg, 6deg) snap; key 0.6s = (2deg, 0deg, 6deg) smooth; }
+    track right_shin.rotation { key 0s = (-8deg, 0deg, 0deg) smooth; key 0.1s = (-20deg, 0deg, 0deg) snap; key 0.6s = (-8deg, 0deg, 0deg) smooth; }
+    expression face { at 0s = hurt; at 0.45s = neutral; }
+  }
+
+  export motion command for biped.BipedRig {
+    duration = 1.4s; fps = 30; loop = once; rest_relative = true;
+    track pelvis.position { key 0s = (0u, -0.6u, 0u) smooth; key 0.35s = (0u, -1.2u, -0.8u) ease_out; key 0.9s = (0u, -1.3u, -0.9u) smooth; key 1.4s = (0u, -0.6u, 0u) smooth; }
+    track pelvis.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.4s = (0deg, 0deg, 0deg) smooth; }
+    track spine.rotation { key 0s = (-4deg, 0deg, 0deg) smooth; key 0.35s = (-8deg, -10deg, 0deg) ease_out; key 0.9s = (-9deg, -10deg, 0deg) smooth; key 1.4s = (-4deg, 0deg, 0deg) smooth; }
+    track chest.rotation { key 0s = (-4deg, 0deg, 0deg) smooth; key 0.35s = (-6deg, -8deg, 0deg) ease_out; key 0.9s = (-7deg, -8deg, 0deg) smooth; key 1.4s = (-4deg, 0deg, 0deg) smooth; }
+    track neck.rotation { key 0s = (6deg, 0deg, 0deg) smooth; key 0.35s = (6deg, 10deg, 0deg) ease_out; key 0.9s = (6deg, 10deg, 0deg) smooth; key 1.4s = (6deg, 0deg, 0deg) smooth; }
+    track head.rotation { key 0s = (2deg, 0deg, 0deg) smooth; key 0.35s = (2deg, 8deg, 0deg) ease_out; key 0.9s = (3deg, 8deg, 0deg) smooth; key 1.4s = (2deg, 0deg, 0deg) smooth; }
+    track right_arm.rotation { key 0s = (12deg, 0deg, 12deg) smooth; key 0.35s = (84deg, 0deg, 6deg) ease_out; key 0.9s = (82deg, 0deg, 6deg) smooth; key 1.4s = (12deg, 0deg, 12deg) smooth; }
+    track right_forearm.rotation { key 0s = (28deg, 0deg, 0deg) smooth; key 0.35s = (4deg, 0deg, 0deg) ease_out; key 0.9s = (6deg, 0deg, 0deg) smooth; key 1.4s = (28deg, 0deg, 0deg) smooth; }
+    track right_hand.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.4s = (0deg, 0deg, 0deg) smooth; }
+    track weapon.rotation { key 0s = (12deg, 0deg, 0deg) smooth; key 0.35s = (-56deg, 0deg, 0deg) ease_out; key 0.9s = (-58deg, 0deg, 0deg) smooth; key 1.4s = (12deg, 0deg, 0deg) smooth; }
+    track left_arm.rotation { key 0s = (10deg, 0deg, -10deg) smooth; key 0.35s = (-10deg, 0deg, -30deg) ease_out; key 0.9s = (-12deg, 0deg, -32deg) smooth; key 1.4s = (10deg, 0deg, -10deg) smooth; }
+    track left_forearm.rotation { key 0s = (22deg, 0deg, 0deg) smooth; key 0.35s = (40deg, 0deg, 0deg) ease_out; key 0.9s = (44deg, 0deg, 0deg) smooth; key 1.4s = (22deg, 0deg, 0deg) smooth; }
+    track left_leg.rotation { key 0s = (6deg, 0deg, -6deg) smooth; key 0.35s = (14deg, 0deg, -8deg) ease_out; key 0.9s = (14deg, 0deg, -8deg) smooth; key 1.4s = (6deg, 0deg, -6deg) smooth; }
+    track left_shin.rotation { key 0s = (-12deg, 0deg, 0deg) smooth; key 0.35s = (-20deg, 0deg, 0deg) ease_out; key 0.9s = (-20deg, 0deg, 0deg) smooth; key 1.4s = (-12deg, 0deg, 0deg) smooth; }
+    track left_foot.rotation { key 0s = (6deg, 0deg, 0deg) smooth; key 1.4s = (6deg, 0deg, 0deg) smooth; }
+    track right_leg.rotation { key 0s = (2deg, 0deg, 6deg) smooth; key 0.35s = (-6deg, 0deg, 6deg) ease_out; key 0.9s = (-6deg, 0deg, 6deg) smooth; key 1.4s = (2deg, 0deg, 6deg) smooth; }
+    track right_shin.rotation { key 0s = (-8deg, 0deg, 0deg) smooth; key 1.4s = (-8deg, 0deg, 0deg) smooth; }
+    track right_foot.rotation { key 0s = (6deg, 0deg, 0deg) smooth; key 1.4s = (6deg, 0deg, 0deg) smooth; }
+    expression face { at 0s = neutral; at 0.3s..1.1s = fierce; at 1.1s = neutral; }
+    cue 0.4s event "order_advance" at weapon;
+  }
+
+}

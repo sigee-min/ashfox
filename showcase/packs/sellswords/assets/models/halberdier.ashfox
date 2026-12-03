@@ -1,0 +1,148 @@
+ashfox 1
+// Halberdier (Thornhold: Sellswords line reach): landsknecht polearm man in a riveted burgundy
+// brigandine, slashed mustard sleeves and striped hose, plumed sallet, steel gorget and pauldrons.
+model halberdier {
+  import "std/model/rig/biped" as biped;
+  import "std/model/anatomy/human_body" as body_kit;
+  import "std/model/anatomy/limb" as limb;
+  import "std/model/motion/lifecycle" as life;
+  import "std/core/hook/combat" as combat_hook;
+  import "std/core/hook/npc" as npc_hook;
+  import "std/core/hook/loot" as loot_hook;
+  import "merc_melee/merc_gear" as gear;
+  import "merc_melee/merc_motion" as merc;
+  import "merc_melee/halberd_motion" as halb;
+  import "merc_melee/merc_react" as react;
+  import "merc_melee/merc_skins" as skins;
+
+  surface halberdier_body_skin: body_kit.HumanBodySurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        brig = (#5a1a28, #84283a, #b44c64); brig_deep = (#42141d, #5e1d2a, #7c2c3e);
+        mustard = (#7a5a18, #b08a2a, #d8b452); ochre = (#5e4012, #8a6420, #b48a3c);
+        brass = (#8a6a2c, #c09a4a, #e8cc84); hide = (#3a2416, #5e3b24, #865a3a); hide_dark = (#3a2618, #4f321e, #6a4a30);
+        skin = (#a46e55, #cf9878, #ebbd9c); ginger = (#5a2a12, #8a4520, #b86a38); linen = (#8a7d62, #b4a684, #d8cba6);
+      }
+      stamp rivet_grid { pixels = "r.r.r.r/......./r.r.r.r/......./r.r.r.r"; r = brass; }
+      stamp slash_puff { pixels = "lbl/lbl"; l = linen; b = brig; }
+      stamp garter_knot { pixels = "bb/b."; b = brig; }
+      chart pelvis box { fill = brig; roughness = 0.70; grain = clustered; pattern stripe { paint = mustard; axis = x; period = 3px; width = 1px; } pattern border { paint = hide_dark; width = 1px; edges = bottom; } pattern ao { strength = 0.34; radius = 0.6u; } }
+      chart belt box { fill = hide; roughness = 0.70; grain = clustered; pattern border { paint = brass; width = 1px; edges = bottom; } pattern ao { strength = 0.24; radius = 0.4u; } }
+      chart waist box { fill = brig_deep; roughness = 0.66; grain = clustered; pattern stripe { paint = brass; axis = y; period = 3px; width = 1px; } pattern ao { strength = 0.32; radius = 0.6u; } }
+      chart chest box { fill = brig; roughness = 0.62; grain = clustered; pattern gradient { to = brig_deep; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.36; radius = 0.8u; } face north { stamp rivet_grid { at = (4px, 2px); protect = true; } } }
+      chart chest_detail box { fill = brig_deep; roughness = 0.60; grain = clustered; pattern border { paint = brass; width = 1px; edges = all; } pattern ao { strength = 0.24; radius = 0.4u; } }
+      chart shoulder box { fill = mustard; roughness = 0.84; grain = cloth; pattern stripe { paint = brig; axis = y; period = 3px; width = 1px; } pattern ao { strength = 0.24; radius = 0.4u; } }
+      chart neck box { fill = skin; roughness = 0.74; grain = soft; pattern border { paint = ginger; width = 1px; edges = top; } pattern ao { strength = 0.3; radius = 0.4u; } }
+      chart head box { fill = skin; roughness = 0.74; grain = soft; pattern gradient { to = skin; axis = y; space = local; soft = 0.5; } pattern ao { strength = 0.28; radius = 0.7u; } }
+      chart jaw box { fill = skin; roughness = 0.76; grain = soft; pattern border { paint = ginger; width = 1px; edges = bottom; } pattern ao { strength = 0.24; radius = 0.4u; } }
+      chart brow box { fill = ginger; roughness = 0.82; grain = clustered; pattern border { paint = skin; width = 1px; edges = bottom; } pattern ao { strength = 0.24; radius = 0.4u; } }
+      chart ear box { fill = skin; roughness = 0.74; grain = soft; pattern border { paint = ginger; width = 1px; edges = top; } pattern ao { strength = 0.22; radius = 0.4u; } }
+      chart upper_arm box { fill = mustard; roughness = 0.84; grain = cloth; pattern stripe { paint = ochre; axis = x; period = 4px; width = 1px; } pattern ao { strength = 0.24; radius = 0.4u; } face north { stamp slash_puff { at = (1px, 2px); protect = true; } } face south { stamp slash_puff { at = (1px, 2px); protect = true; } } }
+      chart forearm box { fill = ochre; roughness = 0.82; grain = cloth; pattern stripe { paint = brig; axis = y; period = 4px; width = 1px; } pattern border { paint = linen; width = 1px; edges = bottom; } pattern ao { strength = 0.24; radius = 0.4u; } }
+      chart hand box { fill = hide; roughness = 0.76; grain = clustered; pattern gradient { to = hide_dark; axis = y; space = local; soft = 0.35; } pattern ao { strength = 0.24; radius = 0.4u; } }
+      chart thumb box { fill = hide; roughness = 0.76; grain = clustered; pattern border { paint = hide_dark; width = 1px; edges = bottom; } pattern ao { strength = 0.24; radius = 0.4u; } }
+      chart thigh box { fill = mustard; roughness = 0.86; grain = cloth; pattern stripe { paint = brig; axis = x; period = 2px; width = 1px; } pattern ao { strength = 0.34; radius = 0.7u; } face north { stamp garter_knot { at = (1px, 6px); protect = true; } } }
+      chart shin box { fill = brig; roughness = 0.84; grain = cloth; pattern stripe { paint = brig_deep; axis = y; period = 3px; width = 1px; } pattern ao { strength = 0.24; radius = 0.4u; } }
+      chart boot_cuff box { fill = hide; roughness = 0.72; grain = clustered; pattern border { paint = brass; width = 1px; edges = top; } pattern ao { strength = 0.24; radius = 0.4u; } }
+      chart boot box { fill = hide_dark; roughness = 0.76; grain = clustered; pattern gradient { to = hide; axis = y; space = local; soft = 0.35; } pattern ao { strength = 0.28; radius = 0.5u; } }
+      chart sole box { fill = hide_dark; roughness = 0.88; grain = soft; pattern border { paint = brass; width = 1px; edges = top; } pattern ao { strength = 0.24; radius = 0.4u; } }
+      tone painterly;
+    }
+  }
+
+  surface halberdier_face_skin: body_kit.HumanFaceSurface {
+    material = cutout;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette { void = #000000; skin = (#a46e55, #cf9878, #ebbd9c); brow = #7a3a18; tache = #93491f; lash = #2a1a10; iris = #5a7a52; white = #ece4d2; lips = #6e3428; tooth = #e8e0cc; }
+      stamp hb_eyes { pixels = "bbb....bbb/.iw....wi."; b = brow; w = white; i = iris; }
+      stamp hb_shut { pixels = "bbb....bbb/.kk....kk."; b = brow; k = lash; }
+      stamp hb_glare { pixels = "bb......bb/.bbi..ibb."; b = brow; i = iris; }
+      stamp hb_wince { pixels = "b........b/.bb....bb./..k....k.."; b = brow; k = lash; }
+      stamp hb_tache { pixels = "tt..tt/.tttt."; t = tache; }
+      stamp hb_lip { pixels = "nn"; n = lips; }
+      stamp hb_grin { pixels = "n..n/.nn."; n = lips; }
+      stamp hb_bark { pixels = "nddn"; n = lips; d = tooth; }
+      stamp hb_gasp { pixels = "n..n/nnnn"; n = lips; }
+      chart neutral flat { coverage = 000000000000011100001110001100001100000000000000000110011000000011110000000001100000000000000000; fill = skin; stamp hb_eyes { at = (1px, 1px); protect = true; } stamp hb_tache { at = (3px, 4px); protect = true; } stamp hb_lip { at = (5px, 6px); protect = true; } }
+      chart blink flat { coverage = 000000000000011100001110001100001100000000000000000110011000000011110000000001100000000000000000; fill = skin; stamp hb_shut { at = (1px, 1px); protect = true; } stamp hb_tache { at = (3px, 4px); protect = true; } stamp hb_lip { at = (5px, 6px); protect = true; } }
+      chart happy flat { coverage = 000000000000011100001110001100001100000000000000000110011000000011110000000010010000000001100000; fill = skin; stamp hb_eyes { at = (1px, 1px); protect = true; } stamp hb_tache { at = (3px, 4px); protect = true; } stamp hb_grin { at = (4px, 6px); protect = true; } }
+      chart angry flat { coverage = 000000000000011000000110001110011100000000000000000110011000000011110000000011110000000000000000; fill = skin; stamp hb_glare { at = (1px, 1px); protect = true; } stamp hb_tache { at = (3px, 4px); protect = true; } stamp hb_bark { at = (4px, 6px); protect = true; } }
+      chart hurt flat { coverage = 000000000000010000000010001100001100000100001000000110011000000011110000000010010000000011110000; fill = skin; stamp hb_wince { at = (1px, 1px); protect = true; } stamp hb_tache { at = (3px, 4px); protect = true; } stamp hb_gasp { at = (4px, 6px); protect = true; } }
+      grain soft { seed = 9203; }
+      tone painterly;
+    }
+  }
+
+  // Ready stance: halberd grounded upright by the right foot, both hands on the haft (IK-solved).
+  motion idle for biped.BipedRig {
+    duration = 2.8s; fps = 24; loop = loop; rest_relative = true;
+    track pelvis.position { key 0s = (0u, -0.4u, 0u) smooth; key 1.4s = (0u, -0.7u, 0u) ease_in_out; key 2.8s = (0u, -0.4u, 0u) smooth; }
+    track pelvis.rotation { key 0s = (0deg, -6deg, 0deg) smooth; key 1.4s = (0deg, -6deg, 0deg) ease_in_out; key 2.8s = (0deg, -6deg, 0deg) smooth; }
+    track spine.rotation { key 0s = (0deg, -4deg, 0deg) smooth; key 1.4s = (1deg, -4deg, 0deg) ease_in_out; key 2.8s = (0deg, -4deg, 0deg) smooth; }
+    track chest.rotation { key 0s = (2deg, -10deg, 0deg) smooth; key 1.4s = (3deg, -10deg, 0deg) ease_in_out; key 2.8s = (2deg, -10deg, 0deg) smooth; }
+    track neck.rotation { key 0s = (0deg, 10deg, 0deg) smooth; key 1.4s = (0deg, 10deg, 0deg) ease_in_out; key 2.8s = (0deg, 10deg, 0deg) smooth; }
+    track head.rotation { key 0s = (0deg, 8deg, 0deg) smooth; key 1.4s = (-2deg, 4deg, 0deg) ease_in_out; key 2.8s = (0deg, 8deg, 0deg) smooth; }
+    track left_arm.rotation { key 0s = (65.6deg, -6deg, 38.4deg) smooth; key 1.4s = (70.5deg, -9.1deg, 38.7deg) ease_in_out; key 2.8s = (65.6deg, -6deg, 38.4deg) smooth; }
+    track left_forearm.rotation { key 0s = (39.9deg, 1.3deg, 0deg) smooth; key 1.4s = (44.6deg, 3.8deg, 0deg) ease_in_out; key 2.8s = (39.9deg, 1.3deg, 0deg) smooth; }
+    track left_hand.rotation { key 0s = (-9.9deg, 0.1deg, 7.2deg) smooth; key 1.4s = (-16.9deg, 1.4deg, 11.3deg) ease_in_out; key 2.8s = (-9.9deg, 0.1deg, 7.2deg) smooth; }
+    track right_arm.rotation { key 0s = (20.2deg, 24.2deg, -11.7deg) smooth; key 1.4s = (25deg, 31.3deg, -13.3deg) ease_in_out; key 2.8s = (20.2deg, 24.2deg, -11.7deg) smooth; }
+    track right_forearm.rotation { key 0s = (45.5deg, 1.2deg, 0deg) smooth; key 1.4s = (37.8deg, -3.8deg, 0deg) ease_in_out; key 2.8s = (45.5deg, 1.2deg, 0deg) smooth; }
+    track right_hand.rotation { key 0s = (10.8deg, 4deg, 19.2deg) smooth; key 1.4s = (18.6deg, 3.8deg, 34.9deg) ease_in_out; key 2.8s = (10.8deg, 4deg, 19.2deg) smooth; }
+    track left_leg.rotation { key 0s = (4deg, 0deg, -8deg) smooth; key 1.4s = (4deg, 0deg, -8deg) ease_in_out; key 2.8s = (4deg, 0deg, -8deg) smooth; }
+    track left_shin.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.4s = (0deg, 0deg, 0deg) ease_in_out; key 2.8s = (0deg, 0deg, 0deg) smooth; }
+    track left_foot.rotation { key 0s = (-4deg, 0deg, 6deg) smooth; key 1.4s = (-4deg, 0deg, 6deg) ease_in_out; key 2.8s = (-4deg, 0deg, 6deg) smooth; }
+    track right_leg.rotation { key 0s = (-2deg, 0deg, 8deg) smooth; key 1.4s = (-2deg, 0deg, 8deg) ease_in_out; key 2.8s = (-2deg, 0deg, 8deg) smooth; }
+    track right_shin.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.4s = (0deg, 0deg, 0deg) ease_in_out; key 2.8s = (0deg, 0deg, 0deg) smooth; }
+    track right_foot.rotation { key 0s = (2deg, 0deg, -6deg) smooth; key 1.4s = (2deg, 0deg, -6deg) ease_in_out; key 2.8s = (2deg, 0deg, -6deg) smooth; }
+    expression face { at 0s = neutral; at 2.10s..2.22s = blink; }
+  }
+
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = biped.BipedSkeleton;
+  motions = [idle, merc.polearm_march, merc.polearm_run, merc.polearm_brace, halb.halberd_thrust, halb.halberd_sweep, halb.halberd_chop, react.biped_point_command, react.hit_light, react.hit_heavy, life.biped_death_front, life.biped_death_back];
+
+  use body_kit.HumanBody(build_width = 1.0, leg_ratio = 1.0, head_scale = 1.0) as body { skeleton = biped.BipedRig; skin = halberdier_body_skin; face_surf = halberdier_face_skin; }
+  use gear.PlumedSallet as sallet { skin = skins.landsknecht_sallet_skin; plume = skins.landsknecht_plume_skin; }
+  use gear.BrigandineHarness as harness { trim = skins.brigandine_trim_skin; }
+  use limb.SculptedPauldronLeft as paul_l { skin = skins.steel_pauldron_skin; }
+  use limb.SculptedPauldronRight as paul_r { skin = skins.steel_pauldron_skin; }
+  use gear.Halberd as halberd { skin = skins.ash_halberd_skin; }
+  connect body.head_wear -> sallet.mount;
+  connect body.back_cape -> harness.mount;
+  connect harness.paul_l -> paul_l.mount;
+  connect harness.paul_r -> paul_r.mount;
+  connect body.main_hand -> halberd.grip;
+
+  hitzone head { bone = head; shape = box; multiplier = 2.0; tag = headshot; }
+  hitzone torso { bone = chest; shape = capsule; multiplier = 0.85; tag = body; }
+  hitzone legs { bone = pelvis; shape = box; multiplier = 0.95; tag = body; }
+  hitzone gorget { bone = neck; shape = box; multiplier = 0.4; tag = armored; }
+  cue thrust_arc : combat_hook.HitboxArc { clip = halberd_thrust; at = 0.28s..0.46s; arc_deg = 30deg; reach = 36u; damage = 18; knockback = 0.6; damage_type = pierce; }
+  cue sweep_arc : combat_hook.HitboxArc { clip = halberd_sweep; at = 0.36s..0.62s; arc_deg = 160deg; reach = 32u; damage = 13; knockback = 1.4; damage_type = slash; }
+  cue chop_arc : combat_hook.HitboxArc { clip = halberd_chop; at = 0.48s..0.68s; arc_deg = 50deg; reach = 32u; damage = 26; knockback = 2.0; damage_type = slash; }
+  cue brace_arc : combat_hook.HitboxArc { clip = polearm_brace; at = 0.4s..1.4s; arc_deg = 24deg; reach = 38u; damage = 10; knockback = 2.4; damage_type = pierce; }
+  anchor bark_prompt : npc_hook.DialoguePrompt { bone = head; at = (0u, 11u, 0u); dialogue_id = "merc.halberdier.bark"; speaker_name = "Halberdier"; priority = 20; }
+  // Hired ally: a fallen halberdier leaves only a gear marker (permadeath), never gold.
+  anchor fallen_gear : loot_hook.ItemDrop { bone = pelvis; at = (0u, 1u, 0u); item_id = "thornhold:fallen_halberdier_kit"; chance = 0; count = 1; offset = (0, 0.4, 0); }
+  meta halberdier_ai : combat_hook.CombatStateMeta { aggro_range = 16.0; leash_range = 24.0; attack_cooldown = 1.6s; }
+
+  preview three_quarter { clip = "idle"; time = 0.1; azimuth = 35; elevation = 12; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
+  preview guard_pose { clip = "halberd_thrust"; time = 0.0; azimuth = 70; elevation = 8; width = 640; height = 640; }
+  preview thrust_pose { clip = "halberd_thrust"; time = 0.37; azimuth = 70; elevation = 8; width = 640; height = 640; }
+  preview sweep_pose { clip = "halberd_sweep"; time = 0.5; azimuth = 30; elevation = 14; width = 640; height = 640; }
+  preview chop_raise { clip = "halberd_chop"; time = 0.38; azimuth = 40; elevation = 8; width = 640; height = 640; }
+  preview chop_pose { clip = "halberd_chop"; time = 0.58; azimuth = 60; elevation = 8; width = 640; height = 640; }
+  preview brace_pose { clip = "polearm_brace"; time = 0.4; azimuth = 70; elevation = 8; width = 640; height = 640; }
+  preview run_pose { clip = "polearm_run"; time = 0.18; azimuth = 70; elevation = 8; width = 640; height = 640; }
+  preview front { clip = "idle"; time = 0.1; azimuth = 0; elevation = 5; width = 640; height = 640; }
+  preview sweep_gif { kind = gif; clip = "halberd_sweep"; duration = 1.0; fps = 12; azimuth = 30; elevation = 12; width = 480; height = 480; }
+  preview chop_raise_front { clip = "halberd_chop"; time = 0.38; azimuth = 0; elevation = 8; width = 560; height = 560; }
+  preview chop_raise_r { clip = "halberd_chop"; time = 0.38; azimuth = -70; elevation = 8; width = 560; height = 560; }
+  preview chop_gif { kind = gif; clip = "halberd_chop"; duration = 1.15; fps = 12; azimuth = 50; elevation = 10; width = 480; height = 480; }
+}

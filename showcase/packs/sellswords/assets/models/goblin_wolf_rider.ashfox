@@ -1,0 +1,64 @@
+ashfox 1
+model goblin_wolf_rider {
+  import "std/model/anatomy/head" as head_kit;
+  import "std/core/hook/combat" as combat_hook;
+  import "std/core/hook/loot" as loot_hook;
+  import "std/core/hook/world" as world_hook;
+  import "wolf_rider_modules/mount_rig" as mq;
+  import "wolf_rider_modules/mount_motion" as mount;
+  import "wolf_rider_modules/mount_action" as mact;
+  import "wolf_rider_modules/wolf_rig" as rig;
+  import "wolf_rider_modules/wolf_skins" as skins;
+  import "wolf_rider_modules/wolf_parts" as parts;
+
+  // Dire wolf + goblin lancer on the mounted-quadruped rig: the std quadruped clips with a rider layer
+  // (counter-pitch, lean, lance couch, javelin throw, slump-off death) so the rider animates and is its own target.
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.DireWolfSkeleton;
+  motions = [
+    mount.mounted_idle,
+    mount.mounted_walk,
+    mount.mounted_trot,
+    mount.mounted_run,
+    mount.mounted_gallop,
+    mact.mounted_charge,
+    mact.mounted_pounce,
+    mact.mounted_bite,
+    mact.mounted_throw,
+    mact.mounted_hit,
+    rig.wolf_howl,
+    mact.mounted_death
+  ];
+
+  use parts.DireWolfBody as dire { skeleton = mq.MountedQuadrupedRig; skin = skins.dire_coat; eyes = skins.dire_eyes; }
+  use parts.GoblinRider as rider { skeleton = mq.MountedQuadrupedRig; skin = skins.rider_gear; }
+  use head_kit.GoblinHead as rider_head { skin = skins.rider_head_skin; }
+  connect rider.head_mount -> rider_head.mount;
+
+  // Combat hooks: wolf pounce and bite, one lance strike per charge pass, javelin throws from the rider's right fist.
+  cue pounce_strike : combat_hook.HitboxArc { clip = mounted_pounce; at = 0.42s..0.6s; arc_deg = 70deg; reach = 20u; damage = 22; knockback = 2.5; damage_type = pierce; trigger_time = 0.48s; }
+  cue bite_arc : combat_hook.HitboxArc { clip = mounted_bite; at = 0.28s..0.4s; arc_deg = 80deg; reach = 16u; damage = 16; knockback = 0.8; damage_type = pierce; trigger_time = 0.34s; }
+  cue lance_charge : combat_hook.HitboxArc { clip = mounted_charge; at = 0.32s..0.38s; arc_deg = 30deg; reach = 40u; damage = 18; knockback = 3.0; damage_type = pierce; trigger_time = 0.35s; }
+  anchor javelin_hand : combat_hook.ProjectileMuzzle { bone = rider_arm_r; at = (2u, -3.5u, -8.5u); projectile_id = "ashfox:goblin_javelin"; speed = 22.0; spread_deg = 3deg; gravity = 0.6; sfx = "ashfox:javelin_throw"; }
+  anchor rider_spawn : world_hook.SpawnPoint { bone = root; kind = creature; radius = 10.0; tag = "goblin_wolf_rider"; }
+  anchor pelt_drop : loot_hook.ItemDrop { bone = pelvis; item_id = "ashfox:dire_wolf_pelt"; chance = 0.6; }
+  meta rider_ai : combat_hook.CombatStateMeta { aggro_range = 30.0; leash_range = 64.0; attack_cooldown = 1.6s; }
+  hitzone wolf_head { bone = head; shape = box; multiplier = 1.8; tag = headshot; }
+  hitzone wolf_chest { bone = chest; shape = capsule; multiplier = 1.0; tag = body; }
+  hitzone wolf_barrel { bone = spine; shape = capsule; multiplier = 1.0; tag = body; }
+  hitzone wolf_haunch { bone = pelvis; shape = capsule; multiplier = 0.9; tag = body; }
+  hitzone rider { bone = rider_chest; shape = box; multiplier = 1.5; tag = body; }
+  hitzone rider_head { bone = rider_head; shape = box; multiplier = 2.5; tag = headshot; }
+
+  preview default { clip = "mounted_idle"; time = 0.4; azimuth = 35; elevation = 12; width = 900; height = 900; environment = evening; }
+  preview turnaround { sheet = turnaround; width = 1400; height = 700; }
+  preview side { azimuth = 90; elevation = 4; width = 900; height = 700; }
+  preview pounce_pose { clip = "mounted_pounce"; time = 0.48; azimuth = 70; elevation = 8; width = 800; height = 800; }
+  preview bite_pose { clip = "mounted_bite"; time = 0.34; azimuth = 40; elevation = 8; width = 800; height = 800; }
+  preview howl_pose { clip = "wolf_howl"; time = 1.2; azimuth = 60; elevation = 8; width = 800; height = 800; }
+  preview death_end { clip = "mounted_death"; time = 1.0; azimuth = 60; elevation = 18; width = 800; height = 800; }
+  preview charge_pose { clip = "mounted_charge"; time = 0.35; azimuth = 70; elevation = 8; width = 800; height = 800; }
+  preview throw_pose { clip = "mounted_throw"; time = 0.3; azimuth = 120; elevation = 8; width = 800; height = 800; }
+  preview gallop_gif { kind = gif; clip = "mounted_gallop"; azimuth = 70; elevation = 8; width = 480; height = 480; fps = 12; duration = 0.68; }
+  preview pounce_gif { kind = gif; clip = "mounted_pounce"; azimuth = 70; elevation = 8; width = 480; height = 480; fps = 12; duration = 0.9; }
+}

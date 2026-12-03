@@ -1,0 +1,119 @@
+ashfox 1
+sound bell_toll {
+  import "std/sound/ui/chime" as chime_kit { shimmer_mix = 12%; };
+  import "std/sound/foley/door" as door_kit;
+
+  preview inspect { sheet = inspect; }
+  profile = impact;
+  duration = 3.8s;
+  seed = 9353;
+  space { preset = stone_hall; mix = 32%; decay = 3s; }
+
+  // Great bronze alarm bell: E4 strike tone with a long beating decay (material hum partial cut, replaced by a controlled hum voice)
+  voice great_bell : modal_plate {
+    material = bell;
+    pitch = 330hz;
+    size = 1.6;
+    hardness = 0.94;
+    damping = 0.09;
+    brightness = 0.9;
+    modes = 8;
+    strike = mallet;
+    twin_beat = 0.6;
+    splash = 0.3;
+    stereo_spread = 0.5;
+    filter : lowpass { cutoff = log(0: 10000hz -> 0.3: 5200hz -> 1: 2400hz); q = 0.8; }
+    highpass = 300hz;
+    eq { low = (220hz, -9db); mid = (1700hz, 6db, 0.7); high = (3500hz, 5db); }
+    drive : tape { amount = 1.2; }
+    gain { env = ad; attack = 2ms; peak = 0.3; curve = exp; }
+  }
+
+  // Hum tone an octave below, the slow-dying body of a big bell
+  voice hum_tone : osc {
+    waveform = sine;
+    pitch = 165hz;
+    unison = 2;
+    detune_cents = 4cents;
+    highpass = 40hz;
+    lowpass = 400hz;
+    gain { env = adsr; attack = 30ms; decay = 700ms; sustain = 0.4; release = 1100ms; peak = 0.13; }
+  }
+
+  // Iron clapper clank on the lip (controlled presence transient)
+  voice clapper_clank : modal_plate {
+    material = iron;
+    pitch = 2350hz;
+    size = 0.42;
+    hardness = 0.95;
+    damping = 0.66;
+    brightness = 0.88;
+    modes = 12;
+    strike = mallet;
+    stereo_spread = 0.3;
+    highpass = 300hz;
+    filter : lowpass { cutoff = 9000hz; q = 0.8; }
+    eq { mid = (3600hz, 4db, 0.9); }
+    gain { env = ad; attack = 2ms; peak = 1.0; curve = exp; }
+  }
+
+  // Strike ping: bright metallic edge of the first contact (presence band)
+  voice strike_ping : noise {
+    color = pink;
+    filter : bandpass { cutoff = log(0: 4600hz -> 1: 2800hz); q = 0.9; }
+    highpass = 2000hz;
+    lowpass = 7000hz;
+    gain { env = ad; attack = 2ms; peak = 1.0; curve = exp; }
+  }
+
+  // Inharmonic strike partials (~2.6x and ~5.3x E4): the clangorous, non-octave ring that makes a bell read as an alarm
+  voice clang_partial : osc {
+    waveform = triangle;
+    pitch = 858hz;
+    unison = 2;
+    detune_cents = 7cents;
+    highpass = 500hz;
+    lowpass = 6000hz;
+    pan = -0.12;
+    gain { env = ad; attack = 2ms; peak = 0.5; curve = exp; }
+  }
+
+  voice clang_upper : osc {
+    waveform = sine;
+    pitch = 1752hz;
+    unison = 2;
+    detune_cents = 9cents;
+    highpass = 900hz;
+    pan = 0.16;
+    gain { env = ad; attack = 2ms; peak = 0.4; curve = exp; }
+  }
+
+  // Air: shimmering high partial bloom
+  voice partial_air : noise {
+    color = pink;
+    filter : bandpass { cutoff = 7400hz; q = 0.9; }
+    highpass = 5600hz;
+    lowpass = 11000hz;
+    gain { env = ad; attack = 4ms; peak = 0.8; curve = exp; }
+  }
+
+  // One full toll; the game rings it repeatedly (alternating variants) to start the night
+  seq toll {
+    start = 10ms;
+    step bell { voice = great_bell; at = 0s; duration = 3.6s; vary_pitch = -40cents..40cents; vary_gain = 92%..108%; }
+    step hum { voice = hum_tone; at = 0s; duration = 3.4s; }
+    step nominal { voice = chime_kit.crystal_overtone; at = 0s; duration = 1.2s; gain = 0.6; pitch = 0cents; vary_pitch = -40cents..40cents; }
+    step upper { voice = chime_kit.crystal_overtone; at = 0s; duration = 1.4s; gain = 1.4; pitch = 1200cents; vary_pitch = -40cents..40cents; }
+    step clang { voice = clang_partial; at = 0s; duration = 2.6s; gain = 0.45; vary_pitch = -40cents..40cents; vary_gain = 92%..108%; }
+    step clang_hi { voice = clang_upper; at = 0s; duration = 1.8s; gain = 0.4; vary_pitch = -40cents..40cents; vary_gain = 90%..110%; }
+    step clank { voice = clapper_clank; at = 0s; duration = 160ms; gain = 2.0; vary_pitch = -80cents..80cents; vary_gain = 65%..135%; }
+    step ping { voice = strike_ping; at = 0s; duration = 60ms; gain = 1.6; vary_gain = 70%..130%; }
+    step ring { voice = strike_ping; at = 0s; duration = 600ms; gain = 0.7; vary_gain = 80%..120%; }
+    step air { voice = partial_air; at = 0s; duration = 2.2s; vary_gain = 85%..115%; }
+    step frame { voice = door_kit.hinge_creak; at = 0.55s; duration = 0.5s; gain = 0.22; vary_pitch = -80cents..80cents; }
+  }
+
+  variants { base = 42; alternate = 43; }
+  playback = oneshot;
+  master { gain = 3db; target = -13lufs; peak = -1.5db; punch = 20%; warmth = 10%; air = 22%; glue = 15%; width = 1.1; limit = true; }
+}

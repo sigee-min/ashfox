@@ -1,6 +1,7 @@
 import { initInspector } from './inspector.js';
 import { initStage2d } from './stage2d.js';
 import { initStageAudio } from './stageAudio.js';
+import { initGameBar } from './gameBar.js';
 import { is2dDomain, is3dDomain } from './state.js';
 import { initStdlibStage } from './stdlibStage.js';
 
@@ -69,8 +70,23 @@ export const initWorkbench = (
     onJumpAsset,
   });
   const inspector = initInspector(root, { lang, copy, onFilterTag });
+  // The bar's callbacks only fire after init, by which time the bindings below exist.
+  const gameBar = initGameBar(root, {
+    lang,
+    copy,
+    stage3d,
+    getController: () => controller,
+    onActiveChange: () => syncHudControls(),
+  });
+  // A running game owns the stage: its HUD, menus, pointer lock and keys.
+  const gameActive = () => gameBar.isActive() || Boolean(host3d?.hasAttribute('data-game-active'));
 
   let controller = null;
+  /** Leaving the 3D stage ends any running game (its keys and pointer lock go with it). */
+  const leaveGame = () => {
+    controller?.stopGame?.();
+    gameBar.setGames([]);
+  };
   let activeEntry = null;
   let loadSeq = 0;
   let wireframe = false;
@@ -112,7 +128,8 @@ export const initWorkbench = (
     for (const btn of camModeBtns) {
       btn.setAttribute('aria-pressed', String(btn.dataset.hudCamMode === cameraMode));
     }
-    if (spectatorHud) spectatorHud.hidden = cameraMode !== 'fly';
+    // A running game parks the studio camera in orbit, so the fly HUD hides itself.
+    if (spectatorHud) spectatorHud.hidden = cameraMode !== 'fly' || gameActive();
     if (spectatorLockHint) spectatorLockHint.hidden = pointerLocked;
     if (spectatorSpeedEl) spectatorSpeedEl.textContent = `${flySpeed.toFixed(1)}x`;
 
@@ -196,6 +213,7 @@ export const initWorkbench = (
     cameraMode = entry.domain === 'world' ? 'fly' : 'orbit';
     pointerLocked = false;
     rebuildMotionClips(clips);
+    gameBar.setGames(entry.domain === 'world' ? entry.games || [] : []);
     syncHudControls({
       lods: entry.meta?.lods || [],
       triangles: entry.meta?.triangles,
@@ -224,6 +242,7 @@ export const initWorkbench = (
         rebuildMotionClips(nextState.clips);
       }
       if (applyingLoad) {
+        gameBar.sync(nextState.game);
         syncHudControls({
           ...nextState,
           wireframe,
@@ -235,6 +254,7 @@ export const initWorkbench = (
         return;
       }
       syncHudControls(nextState);
+      gameBar.sync(nextState.game);
     };
 
     try {
@@ -248,6 +268,7 @@ export const initWorkbench = (
         backdrop,
         onProgress,
         onState,
+        structures: entry.domain === 'world' ? entry.structures : undefined,
       };
       if (!controller) {
         controller = await viewer.mount(host3d, entry.outputHref, mountOpts);
@@ -385,6 +406,7 @@ export const initWorkbench = (
     if (!isActiveMode) {
       loadSeq += 1;
       controller?.setPlaying?.(false);
+      leaveGame();
       stageAudio.hide();
       if (!isStdlib) stdlibStage.hide();
     }
@@ -415,12 +437,14 @@ export const initWorkbench = (
     } else if (is2dDomain(entry.domain)) {
       loadSeq += 1;
       controller?.setPlaying?.(false);
+      leaveGame();
       if (stage3d) stage3d.hidden = true;
       stageAudio.hide();
       stage2d.show(entry, lang);
     } else {
       loadSeq += 1;
       controller?.setPlaying?.(false);
+      leaveGame();
       if (stage3d) stage3d.hidden = true;
       stage2d.hide();
       stageAudio.show(entry);
@@ -434,6 +458,7 @@ export const initWorkbench = (
     if (!entry) return;
     loadSeq += 1;
     controller?.setPlaying?.(false);
+    leaveGame();
     if (stage3d) stage3d.hidden = true;
     stage2d.hide();
     stageAudio.hide();
@@ -451,6 +476,7 @@ export const initWorkbench = (
     }
     const key = e.key.toLowerCase();
     if (is3dDomain(activeEntry.domain)) {
+      if (gameActive()) return;
       if (cameraMode === 'fly' || document.pointerLockElement) {
         if (!document.pointerLockElement && key === 'f') fullscreenBtn?.click();
         return;
@@ -477,6 +503,6 @@ export const initWorkbench = (
     handleShortcut,
     isFlyMode: () =>
       Boolean(activeEntry && is3dDomain(activeEntry.domain)) &&
-      (cameraMode === 'fly' || Boolean(document.pointerLockElement)),
+      (cameraMode === 'fly' || Boolean(document.pointerLockElement) || gameActive()),
   };
 };

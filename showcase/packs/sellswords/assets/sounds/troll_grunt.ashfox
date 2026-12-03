@@ -1,0 +1,35 @@
+ashfox 1
+sound troll_grunt {
+  import "std/sound/creature/infected_adv" as beast_kit;
+
+  // Short effort grunt sharing the troll_roar voice recipe (same chest/growl), tight envelope; also used for the death groan.
+  profile = creature;
+  duration = 0.6s;
+  seed = 5304;
+  space { preset = small_chamber; mix = 14%; }
+
+  voice huff : vocal {
+    pitch = log(0: 110hz -> 0.3: 135hz -> 1: 78hz);
+    vowels = uh -> aw;
+    breath = 0.3;
+    jitter = 0.28;
+    roughness = 0.6;
+    growl = 0.65;
+    chest = 0.85;
+    rattle = 0.3;
+    highpass = 50hz;
+    lowpass = log(0: 4200hz -> 1: 1600hz);
+    eq { low = (140hz, 4db); mid = (1500hz, 2db, 1.2); }
+    drive : tube { amount = 1.9; }
+    gain { env = adsr; attack = 18ms; decay = 140ms; sustain = 0.45; release = 160ms; peak = 0.95; }
+  }
+
+  seq grunt {
+    start = 10ms;
+    step body { voice = huff; at = 0s; duration = 480ms; vary_pitch = -60cents..60cents; vary_duration = 90%..110%; }
+    step layer { voice = beast_kit.brute_bellow; at = 10ms; duration = 380ms; gain = 0.35; vary_pitch = -50cents..50cents; }
+  }
+
+  variants { base = 42; alternate = 43; }
+  master { gain = 4db; target = -14lufs; peak = -1.5db; punch = 35%; warmth = 35%; glue = 20%; limit = true; }
+}

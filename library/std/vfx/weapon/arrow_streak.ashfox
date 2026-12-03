@@ -1,0 +1,94 @@
+ashfox 1
+module arrow_streak {
+  // Projectile flight trail for arrows, bolts, and thrown spears: thin wake ribbon plus fletch glints
+  params {
+    length = 22u;
+    width = 0.9u;
+    duration = 0.36s;
+    seed = 389;
+  }
+
+  export palette FletchWhite {
+    core = #ffffff;
+    mid = #e8c878;
+    edge = #8f8778;
+    smoke = #3b3833;
+  }
+
+  export palette FireArrow {
+    core = #fff7d6;
+    mid = #ff9a2e;
+    edge = #b33a12;
+    smoke = #2e2420;
+  }
+
+  export palette ArcaneBolt {
+    core = #f4ecff;
+    mid = #a67dff;
+    edge = #4b2aa6;
+    smoke = #211a33;
+  }
+
+  export element wake_ribbon : ribbon {
+    at = 0s..(duration * 0.85);
+    blend = additive;
+    points = [(0u, 0u, 0u), (0u, 0.2u, length * 0.5), (0u, 0u, length)];
+    width_start = width;
+    width_end = width * 0.1;
+    profile = crossed;
+    color = mid;
+    texture slash_streak { bristles = 25%; seed = seed; posterize = 4; }
+    dissolve directional_wipe { frames = 6; edge_glow = core; seed = seed; }
+    scale = 0.9 -> 1.0 -> 0;
+    alpha = 0.55 -> 0.8 -> 0;
+  }
+
+  export emitter fletch_glints : voxel_burst {
+    at = 0s..(duration * 0.7);
+    seed = seed;
+    count = 10;
+    shape = cone(6deg, 0.4u);
+    particle = cross_card;
+    speed = 6u..12u;
+    life = 0.1s..0.2s;
+    gravity = -2u;
+    drag = 2.0;
+    size_over_life = 0.45u -> 0u;
+    color_over_life = core -> mid -> edge;
+    blend = additive;
+  }
+
+  export recipe ArrowStreak {
+    duration = duration;
+    fps = 30;
+    loop = once;
+    palette = FletchWhite;
+    element wake_ribbon : ribbon {
+      at = 0s..(duration * 0.85);
+      blend = additive;
+      points = [(0u, 0u, 0u), (0u, 0.2u, length * 0.5), (0u, 0u, length)];
+      width_start = width;
+      width_end = width * 0.1;
+      profile = crossed;
+      color = mid;
+      texture slash_streak { bristles = 25%; seed = seed; posterize = 4; }
+      dissolve directional_wipe { frames = 6; edge_glow = core; seed = seed; }
+      scale = 0.9 -> 1.0 -> 0;
+      alpha = 0.55 -> 0.8 -> 0;
+    }
+    emitter fletch_glints : voxel_burst {
+      at = 0s..(duration * 0.7);
+      seed = seed;
+      count = 10;
+      shape = cone(6deg, 0.4u);
+      particle = cross_card;
+      speed = 6u..12u;
+      life = 0.1s..0.2s;
+      gravity = -2u;
+      drag = 2.0;
+      size_over_life = 0.45u -> 0u;
+      color_over_life = core -> mid -> edge;
+      blend = additive;
+    }
+  }
+}
