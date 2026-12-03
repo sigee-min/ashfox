@@ -1,5 +1,5 @@
 /**
- * Thornhold Defence waves (kit WAVES, contract §7.5): four rushes from the warren exit,
+ * Thornhold Defence waves (kit WAVES): four rushes from the warren exit,
  * sappers trailing the goblin charge so they reach the palisade while it is busy.
  */
 

@@ -2,7 +2,7 @@ import { finite, flatDist } from '../util/math.js';
 import { enumOf, int, map, num, obj, opt, str, any } from '../schema.js';
 
 /**
- * Kit module `status` (contract §6.2, §7.4): timed statuses with stacking, cached modifiers
+ * Kit module `status`: timed statuses with stacking, cached modifiers
  * and auras. A status entry on an entity is `{ id, stacks, left, src, acc }`; `mods(e)`
  * multiplies every active status's `mods` (each stack adds `m - 1`, so 2 stacks of 1.2 give
  * 1.4) and is cached until the entity's statuses change. `dot` / `hot` tick every 0.5 s;

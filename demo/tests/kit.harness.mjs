@@ -1,5 +1,5 @@
 /**
- * Generic headless harness for viewer games (kit contract §11.1). It boots any registered
+ * Generic headless harness for viewer games. It boots any registered
  * game definition on a fixture world with real Rapier physics, fake assets, null graphics and
  * audio, scripted input, a real follow camera, a recording null HUD, null widgets and a null
  * sky, then drives it frame by frame the way `platform/session.js` does.
@@ -110,7 +110,7 @@ const progressOf = (H) => {
   };
 };
 
-/** Deterministic, rounded snapshot of a run (§11.1). */
+/** Deterministic, rounded snapshot of a run. */
 export const snapshotOf = (H) => {
   const { game } = H;
   const { phase, n, stats, gold } = progressOf(H);

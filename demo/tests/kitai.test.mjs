@@ -17,7 +17,7 @@ import {
 const { HERO } = M;
 
 /**
- * P5: kit `ai`, `hero` and `abilities` (contract §6.3) on a flat headless arena (no physics:
+ * P5: kit `ai`, `hero` and `abilities` on a flat headless arena (no physics:
  * rail mover; no anim tables: roles are raw clip names). Every built-in brain, the attack
  * tokens, the boss phase driver, the executors, the edge latch, the LOD think rate and the
  * hero FSM (ported from the siege player tests in game.test.mjs).

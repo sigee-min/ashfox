@@ -16,7 +16,7 @@ import { reactOf, staggerState } from './melee.js';
 import { homeOf } from './target.js';
 
 /**
- * Brain `support` (contract §6.3): stays `keepBack` metres away from the nearest foe near
+ * Brain `support`: stays `keepBack` metres away from the nearest foe near
  * its allies (or its home), and on its clocks casts a `heal` on the most hurt ally in
  * radius or a `buff` status on allies in radius; an `aura` status is registered once.
  * Every choice iterates id-ordered ally lists, so it is deterministic.

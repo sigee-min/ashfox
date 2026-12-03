@@ -2,7 +2,7 @@ import { flatDist } from '../util/math.js';
 import { foesOf, live } from './act.js';
 
 /**
- * Target choice and barrier-aware goals shared by the brains (contract §6.3 `ai/target`):
+ * Target choice and barrier-aware goals shared by the brains:
  * `pick` (distance-weighted, player preference, wrong-side penalty, priority tags, attack
  * tokens), the token ledger that keeps melee contacts fair, `leash`, the brain's home and
  * thin wrappers over the `portals` module's crossing goals (`breachGoal` for attackers,

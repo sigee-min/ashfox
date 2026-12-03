@@ -3,7 +3,7 @@ import { interest, nearestFoe, play, shake } from '../ai/act.js';
 import { groundY } from './aim.js';
 
 /**
- * Built-in ability executors (contract §6.3): `fn(K, caster, ability, ctx) → true | reason`.
+ * Built-in ability executors: `fn(K, caster, ability, ctx) → true | reason`.
  * `ctx = { id, target, at, by }`. Reasons are short strings (`'noTarget'`, `'noAlly'`,
  * `'range'`, `'state'`). Nothing here draws random numbers except through the owning
  * modules (`fx` rates on the `fx` stream).

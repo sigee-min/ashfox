@@ -16,10 +16,10 @@ import {
 import { HOOKS } from './fixtures/hooks.mjs';
 
 /**
- * Conformance for every registered demo game (kit contract §11.3): source lint over
+ * Conformance for every registered demo game: source lint over
  * platform/kit/games, per-game asset, string and layout checks, then headless runs (smoke,
  * determinism, replay, leaks, budgets, completion, golden). Every game must be built with
- * `defineGame` through `../../kit/index.js`; the §1 import rules apply to every file under
+ * `defineGame` through `../../kit/index.js`; the import rules apply to every file under
  * games/. `UPDATE_GOLDEN=1` rewrites the golden snapshots under fixtures/golden.
  */
 
@@ -79,7 +79,7 @@ const KIT_THREE = new Set([
   'kit/world/props.js',
 ]);
 
-/** Import rule of §1 for one specifier; returns an error string or null. */
+/** Import rule for one specifier; returns an error string or null. */
 const importError = (file, spec) => {
   const r = rel(file);
   const layer = r.split('/')[0];

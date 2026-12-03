@@ -1,7 +1,7 @@
 import { faceYaw } from '../../platform/actors.js';
 
 /**
- * Thin, siege-shaped wrappers over the body/anim/fx kit APIs (contract §5.3, §6.1) used by
+ * Thin, siege-shaped wrappers over the body/anim/fx kit APIs used by
  * every brain and the hero FSM, so the verbatim brain code reads like the siege original:
  * `move(K, e, vx, vz, dt)` → `K.body.drive` (inline: KCC now; deferred: `body.want`),
  * `start/tick/done/crossed` → the anim logic clock, `play` → visual only. Every call

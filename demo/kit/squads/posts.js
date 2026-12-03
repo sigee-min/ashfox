@@ -2,7 +2,7 @@ import { slots, facingTo } from './formation.js';
 import { finite } from '../util/math.js';
 
 /**
- * Posts (contract §6.4, §13.5): defensive stations built from layout point groups. A post is
+ * Posts: defensive stations built from layout point groups. A post is
  * `{ group, cap, formation, facing, allow, follow }`: `group` is a resolved layout group
  * (array of points, from `'layout.<name>'`), `cap` the number of companies it takes,
  * `allow` the unit kinds allowed (brain id, unit kind or tag), `follow: 'player'` a mobile

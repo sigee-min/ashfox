@@ -9,7 +9,7 @@ import * as roster from './roster.js';
 import * as summary from './summary.js';
 
 /**
- * Kit ui bindings (contract §6.6, §8). For each id in `spec.ui` (and each
+ * Kit ui bindings. For each id in `spec.ui` (and each
  * `plugins.widgets` factory) the module registers a view part (`view.widgets[id] =
  * model(K)`) and mounts `widget(K, cfg)` on `svc.widgets` (null widgets headless); the
  * `summary` id registers the `'summary'` HUD menu instead. Widget actions come back through

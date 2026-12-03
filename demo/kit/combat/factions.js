@@ -2,7 +2,7 @@ import { flatDist, offFacingDeg } from '../util/math.js';
 import { list, map, obj, opt, str } from '../schema.js';
 
 /**
- * Kit module `factions` (contract §6.2): a hostility matrix over faction names, `isFoe`,
+ * Kit module `factions`: a hostility matrix over faction names, `isFoe`,
  * id-ordered live foe lists (cached per step and store version) and siege `nearestFoe`
  * (same scoring and tie order: the later of equal distances wins, as siege did).
  *

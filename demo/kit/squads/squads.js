@@ -4,7 +4,7 @@ import { slots, facingTo } from './formation.js';
 import { allows, postSlots } from './posts.js';
 
 /**
- * Squads (contract §6.4): hired companies of units, posted on layout stations and ordered as
+ * Squads: hired companies of units, posted on layout stations and ordered as
  * groups. A company is `{ id, kind, unit, size, rank, post, order, members, lost, nameKey }`
  * (`kind` is the COMPANIES id, `unit` the archetype). Members carry the `member` component
  * `{ company, slot: {x, z, yaw}, order, index }`; brains read `e.member.slot` as home and

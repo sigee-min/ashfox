@@ -1,7 +1,7 @@
 import { int, list, num, obj, opt, str } from '../schema.js';
 
 /**
- * Wallet (contract §6.4 `econ`): gold, a capped ledger, earning and spending with reasons,
+ * Wallet: gold, a capped ledger, earning and spending with reasons,
  * the per-night bounty and company upkeep. When upkeep cannot be paid the newest companies
  * desert (`squads.lose(c, 'unpaid')`, which emits `squad:lost {reason:'unpaid'}`) until the
  * rest is affordable. Emits `econ:gold {delta, total, reason}` and `econ:denied {cost,

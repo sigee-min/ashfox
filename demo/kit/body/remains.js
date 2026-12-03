@@ -4,7 +4,7 @@ import { num, int, obj, opt } from '../schema.js';
 import { deathPush } from '../combat/health.js';
 
 /**
- * Kit module `remains` (contract §6.1), siege remains verbatim: corpses (a dynamic ball on
+ * Kit module `remains`, siege remains verbatim: corpses (a dynamic ball on
  * CORPSE that the dead unit's rig rides on, tipping over when no death clip played) and
  * debris (dynamic boxes carrying a visual object), each capped (oldest despawned first) and
  * aged out. Beyond `physicalCorpses` live physical corpses a new corpse is non-physical: its
@@ -221,7 +221,7 @@ export const createRemains = (K, cfg = {}) => {
   };
 };
 
-/** Kit module `remains`. Table `remains` (§6.1 config). */
+/** Kit module `remains`. Table `remains`. */
 export default {
   id: 'remains',
   needs: ['units'],

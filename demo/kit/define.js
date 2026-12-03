@@ -23,7 +23,7 @@ import { executorIds } from './hero/abilities.js';
 import { createKit } from './runtime.js';
 
 /**
- * `defineGame(spec)` (contract §4.7, §7.2): validates the spec at import time against closed
+ * `defineGame(spec)`: validates the spec at import time against closed
  * schemas, resolves archetypes and checks every table reference (`units`, `abilities`,
  * `shots`, `status`, `companies`, `posts`, `strings`, `layout`), and returns the exact
  * platform game definition `session.js` consumes, plus `input` and the resolved `spec`.

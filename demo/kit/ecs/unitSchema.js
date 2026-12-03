@@ -16,9 +16,9 @@ import {
 } from '../schema.js';
 
 /**
- * Closed schema of one raw `UNITS` entry (contract §7.3). Every key is optional at the raw
+ * Closed schema of one raw `UNITS` entry. Every key is optional at the raw
  * level because `extends` supplies the rest; `checkConcrete` enforces the merged minimum.
- * Brain configs are checked against the union of the built-in brain keys (§6.3); games
+ * Brain configs are checked against the union of the built-in brain keys; games
  * with custom brains list theirs in `plugins.brainKeys` (per game; `allowBrainKeys` widens
  * the global set and is meant for kit brains only).
  */

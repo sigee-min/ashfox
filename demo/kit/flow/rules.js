@@ -3,7 +3,7 @@ import { fmt } from '../util/text.js';
 import { scoped } from '../util/scope.js';
 
 /**
- * Win/lose rules (contract §6.4): `registerRule(name, (K, cfg) → { check(K) → null |
+ * Win/lose rules: `registerRule(name, (K, cfg) → { check(K) → null |
  * {result?, reason?}, progress?(K) → {n, max}, events? })`. `events` maps event names to
  * `true` or a filter `fn(payload) → bool`; a matching event re-evaluates the flow at once
  * (so a death or a raid ends the run in the same step, as siege does). The `rules` module
@@ -22,8 +22,6 @@ export const registerRule = (name, factory) => {
   RULES.set(name, factory);
   return factory;
 };
-
-export const ruleNames = () => [...RULES.keys()];
 
 /** Registers a rule for one kit instance; the off restores the previous entry. */
 export const scopeRule = (name, factory) => scoped(RULES, name, () => registerRule(name, factory));

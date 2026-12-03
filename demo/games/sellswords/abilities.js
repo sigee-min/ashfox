@@ -1,6 +1,6 @@
 /**
- * Thornhold: Sellswords abilities, shot kinds and statuses (kit ABILITIES / SHOTS / STATUS,
- * contract §7.4, §13.4). `sw_slam` and `sw_warcry` are executors registered by plugins.js (a
+ * Thornhold: Sellswords abilities, shot kinds and statuses (kit ABILITIES / SHOTS / STATUS).
+ * `sw_slam` and `sw_warcry` are executors registered by plugins.js (a
  * telegraphed ground slam and the warlord's retinue war cry).
  */
 

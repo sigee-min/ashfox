@@ -3,10 +3,8 @@ import { any, int, list, map, num, obj, oneOf, opt, ref, str } from '../schema.j
 import { fmt } from '../util/text.js';
 import { pickKey, runActions } from './verbs.js';
 
-export { registerAction, runActions, actionCtx, pickKey } from './verbs.js';
-
 /**
- * Flow (contract §6.4, §7.7): a phase-table machine on `platform/machine.js`. The implicit
+ * Flow: a phase-table machine on `platform/machine.js`. The implicit
  * `start_menu` state idles until `handle.start()`, then the first update enters `first`
  * (default: the first phase key) with `n = startN` (default 1). A phase ends after
  * `duration` seconds or when `until` holds (`'intent:<kind>'`, `'waves.cleared'`,

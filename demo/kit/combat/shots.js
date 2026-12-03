@@ -5,7 +5,7 @@ import { aimShot, gravityOf, solveStraight } from './ballistic.js';
 import { SHOTS_SCHEMA, segCapsule } from './shotdefs.js';
 
 /**
- * Kit module `shots` (contract §6.2): projectiles from the `T.shots` kinds table.
+ * Kit module `shots`: projectiles from the `T.shots` kinds table.
  * - `mode: 'body'`: siege `createShot` verbatim, a dynamic CCD ball with contact events that
  *   bursts on its first contact (unless `contact: false`) or at the end of its life / fuse.
  * - `mode: 'ray'`: no Rapier body; each step it integrates, raycasts TERRAIN|STATIC along the
@@ -352,7 +352,7 @@ export const createShots = (K, table = {}) => {
   return { fire, detonate, step, frame, table: T, live: () => K.store.with('shot').slice() };
 };
 
-/** Kit module `shots`. Table `shots` (§6.2 kinds). */
+/** Kit module `shots`. Table `shots`. */
 export default {
   id: 'shots',
   needs: ['units', 'factions', 'health', 'combat'],

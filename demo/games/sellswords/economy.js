@@ -1,5 +1,5 @@
 /**
- * Thornhold: Sellswords economy (kit ECONOMY / SHOP / PERKS / PROPS, contract §13.5): the
+ * Thornhold: Sellswords economy (kit ECONOMY / SHOP / PERKS / PROPS): the
  * war chest, the Sellsword Board (companies, fortifications, perks) and the buyable props.
  */
 

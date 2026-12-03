@@ -12,7 +12,7 @@ import { FLOW } from './flow.js';
 import plugins from './plugins.js';
 
 /**
- * "Thornhold: Sellswords" (contract §13): the player is the Captain of a sellsword band
+ * "Thornhold: Sellswords": the player is the Captain of a sellsword band
  * holding Thornhold for five nights. Days are for the Sellsword Board (hire companies,
  * fortify, buy perks) and posting companies on the palisade; nights bring the goblin host
  * with its archers, shamans, drummers, wolf riders, trolls, the siege ram and, on the last

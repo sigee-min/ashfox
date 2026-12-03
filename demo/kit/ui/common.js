@@ -1,5 +1,5 @@
 /**
- * Shared helpers for the kit widgets (contract §6.6). Widgets build only from `ui.kit`
+ * Shared helpers for the kit widgets. Widgets build only from `ui.kit`
  * primitives and the element the host hands them; they never reach `document`.
  */
 
@@ -10,11 +10,6 @@ export const label = (K, key, fallback = key) => (key && K.S?.[key] != null ? K.
 export const put = (host, prim) => {
   host.appendChild?.(prim.el);
   return prim;
-};
-
-/** Disposes every primitive in `list`. */
-export const disposeAll = (list) => {
-  for (const p of list) p?.dispose?.();
 };
 
 /** Display name of a company record. */

@@ -1,5 +1,5 @@
 /**
- * Thornhold: Sellswords companies and posts (kit COMPANIES / POSTS, contract §13.5). A
+ * Thornhold: Sellswords companies and posts (kit COMPANIES / POSTS). A
  * company is a hireable band of one unit kind; a post is a station on the palisade built from
  * a layout point group. The reserve follows the Captain.
  */

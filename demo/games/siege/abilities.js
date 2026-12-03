@@ -1,5 +1,5 @@
 /**
- * Thornhold Defence abilities and shot kinds (kit ABILITIES / SHOTS, contract §6.2–6.3).
+ * Thornhold Defence abilities and shot kinds (kit ABILITIES / SHOTS).
  * The player's "rally the mages" orders the nearest free battle-mage to channel a radiant
  * burst at the aim point; mages lob firebolts and sappers throw fused pipe bombs.
  */

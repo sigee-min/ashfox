@@ -1,7 +1,7 @@
 import { clamp } from '../util/math.js';
 
 /**
- * Kit module `feel` (contract §6.2): hitstop (siege `hitstopSystem` + `hitFeedback`
+ * Kit module `feel`: hitstop (siege `hitstopSystem` + `hitFeedback`
  * verbatim), a keyed time-scale stack (`push(key, scale)` / `pop(key)`; the radial menu's
  * slow-down) and presentation helpers (`shake`, `marker`, `flash`). `K.timeScale` is the
  * hitstop scale times the stack product; brains and abilities use `K.dt` (D13).

@@ -4,7 +4,7 @@ import { isFoeOf, reactOf, staggerState } from './melee.js';
 import { barrierOf, breachGoal, crossGoal, homeOf, isOutside, pick } from './target.js';
 
 /**
- * Brain `ranged` (contract §6.3): keep a firing distance inside `range: [min, max]`,
+ * Brain `ranged`: keep a firing distance inside `range: [min, max]`,
  * aim, loose a `volley` of `shot`s (ray bolts or lobbed shells, `high`/`over` passed to
  * `K.shots.fire`'s aim form), reload for `reloadSec`, and back off (`kite`) from foes that
  * close in. Units with a home (squad slot or post) hold it; others advance like `melee`.
