@@ -576,7 +576,6 @@ const main = async () => {
   const catalog = ASSET_CATALOG.map((entry) => buildEntryRecord(entry, compiled));
   attachGames(catalog, bundlePhysics());
   attachWorldStructures(catalog, compiled);
-  fs.copyFileSync(path.join(out, 'iron-sword.png'), path.join(out, 'sword.png'));
   fs.writeFileSync(path.join(out, 'catalog.json'), JSON.stringify(catalog, null, 2));
 
   bundleScript(path.join(root, 'scripts/landing/viewer.js'), path.join(out, 'viewer.js'));
