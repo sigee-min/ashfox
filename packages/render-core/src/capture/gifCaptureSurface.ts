@@ -30,7 +30,7 @@ export interface GifCaptureResult extends CaptureDimensions {
   fps: number;
 }
 
-export type GifFrameOverlay = (context: CanvasRenderingContext2D) => void;
+type GifFrameOverlay = (context: CanvasRenderingContext2D) => void;
 
 export const createGifCaptureSurface = (
   environmentId: ViewportEnvironmentId,

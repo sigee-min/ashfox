@@ -6,10 +6,10 @@ import { createObservationDiorama } from './diorama';
 import { appendBakedBatches } from './structureMaterials';
 import { appendCustomInstances, appendWarmPointLights } from './structureProps';
 
-export type BakedMesh = StructureProduct['bakedMesh'];
-export type PlayableMeta = StructureProduct['playableMeta'];
-export type FloorMeta = StructureProduct['grid']['floors'][number];
-export type RoomMeta = StructureProduct['grid']['rooms'][number];
+type BakedMesh = StructureProduct['bakedMesh'];
+type PlayableMeta = StructureProduct['playableMeta'];
+type FloorMeta = StructureProduct['grid']['floors'][number];
+type RoomMeta = StructureProduct['grid']['rooms'][number];
 
 export interface StructureObservationSlice {
   readonly label: string;
