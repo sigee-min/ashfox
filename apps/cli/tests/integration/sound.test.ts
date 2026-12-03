@@ -128,6 +128,7 @@ const main = async () => {
               volume: 1,
               pitch: 1,
               stream: false,
+              channels: 'mono',
               variants: 'all',
             },
           ],

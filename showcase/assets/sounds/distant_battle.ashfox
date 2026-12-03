@@ -24,5 +24,5 @@ sound distant_battle {
 
   variants { base = 42; alternate = 43; }
   loop { at = 0.3s..3.0s; xfade = 90ms; }
-  master { gain = 2db; target = -16lufs; peak = -1.5db; warmth = 28%; air = 6%; glue = 22%; limit = true; }
+  master { target = -16lufs; peak = -1.5db; warmth = 28%; air = 6%; glue = 22%; limit = true; }
 }

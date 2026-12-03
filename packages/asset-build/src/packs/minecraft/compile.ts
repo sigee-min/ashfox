@@ -1,3 +1,4 @@
+import { downmixWavToMono } from '@ashfox/audio-core';
 import {
   requiredJavaResourcePackFormat,
   type DirectoryExport,
@@ -70,6 +71,38 @@ const createPackWriter = (
   };
 };
 
+/** Minecraft Java positions only mono sounds: downmix unless the event asks for stereo. */
+const encodeEventOgg = async (
+  wav: Uint8Array,
+  filePath: string,
+  sound: JavaResourcePack['sounds'][number],
+  encoded: Map<string, Uint8Array>,
+  encoder: PackEncoder,
+): Promise<Uint8Array> => {
+  const stereo = sound.channels === 'stereo';
+  const cacheKey = `${filePath}#${stereo ? 'stereo' : 'mono'}`;
+  const cached = encoded.get(cacheKey);
+  if (cached) return cached;
+  let pcm = wav;
+  if (!stereo) {
+    try {
+      pcm = downmixWavToMono(wav);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new BuildFailure(
+        'pack.downmix',
+        `${sound.source}: mono downmix cannot keep the source loudness: ${detail}`,
+        1,
+        undefined,
+        'Lower the source `target`, or declare `"channels": "stereo"` for a non-positional event.',
+      );
+    }
+  }
+  const ogg = await encoder.encode(pcm);
+  encoded.set(cacheKey, ogg);
+  return ogg;
+};
+
 const appendSoundEventVariants = async (
   sound: JavaResourcePack['sounds'][number],
   writer: PackWriter,
@@ -98,11 +131,7 @@ const appendSoundEventVariants = async (
       throw new BuildFailure('pack.variant', `${sound.source}: ${variant.id}`);
     const filePath = writer.wav(sound.source, variant.id);
     if (!filePath) throw new BuildFailure('pack.source', sound.source + ': missing WAV');
-    let ogg = encoded.get(filePath);
-    if (!ogg) {
-      ogg = await encoder.encode(writer.bytes(filePath));
-      encoded.set(filePath, ogg);
-    }
+    const ogg = await encodeEventOgg(writer.bytes(filePath), filePath, sound, encoded, encoder);
     const resource = `${event}/${variant.id}`;
     writer.add(`assets/${namespace}/sounds/${resource}.ogg`, ogg);
     entries.push({

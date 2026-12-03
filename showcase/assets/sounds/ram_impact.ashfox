@@ -71,5 +71,5 @@ sound ram_impact {
 
   variants { base = 42; alternate = 43; }
   playback = oneshot;
-  master { gain = 3.5db; target = -12lufs; peak = -1.5db; punch = 45%; warmth = 28%; air = 6%; glue = 18%; limit = true; }
+  master { target = -12lufs; peak = -1.5db; punch = 45%; warmth = 28%; air = 6%; glue = 18%; limit = true; }
 }

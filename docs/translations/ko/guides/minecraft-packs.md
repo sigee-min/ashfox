@@ -29,8 +29,9 @@
 | `sounds[].replace` | 하위 팩 사운드 정의를 대체할지 여부 |
 | `sounds[].subtitle` | 기존 번역 키 또는 `null`. 번역을 추론하지 않음 |
 | `sounds[].volume`, `pitch`, `stream` | 선택된 사운드 객체의 재생 설정 |
+| `sounds[].channels` | `mono` 또는 `stereo`. Minecraft Java는 모노 사운드만 위치 재생합니다. `mono`는 스테레오 원본을 다운믹스한 뒤 원본 피크 이하에서 원본 라우드니스로 다시 맞추며, 1 LU를 넘게 어긋나면 빌드가 실패합니다. `stereo`는 UI나 음악용 비위치 스테레오 OGG를 유지합니다 |
 
-volume은 0 초과 1 이하, pitch는 0 초과 2 이하이며 weight는 양의 정수입니다. 원본 변형은 모두 컴파일되고 선택은 팩 전달만 제어합니다. 내장 WebAssembly Vorbis 인코더는 고정 quality-5와 결정적 스트림 시리얼을 사용하며 PCM 입력은 컴파일러의 48kHz 모노 WAV입니다.
+volume은 0 초과 1 이하, pitch는 0 초과 2 이하이며 weight는 양의 정수입니다. 원본 변형은 모두 컴파일되고 선택은 팩 전달만 제어합니다. 내장 WebAssembly Vorbis 인코더는 고정 quality-5와 결정적 스트림 시리얼을 사용하며 PCM 입력은 컴파일러의 48kHz WAV이며, `"channels": "mono"`이면 모노로 다운믹스됩니다.
 
 예제의 포맷 88.0은 [26.2 릴리스 노트](https://www.minecraft.net/en-us/article/minecraft-java-edition-26-2), 현대 메타데이터는 [1.21.9 변경](https://www.minecraft.net/en-us/article/minecraft-java-edition-1-21-9), 새 아이템 진입점은 [클라이언트 아이템 계약](https://docs.neoforged.net/docs/1.21.4/resources/client/models/items/), 이벤트 매핑은 [사운드 정의 계약](https://docs.neoforged.net/docs/1.21.8/resources/client/sounds/)을 따릅니다. 최신 버전 별칭이 아닌 예제값·명시적 스키마 선택입니다. 메타데이터 변경이 형상·애니메이션·게임 등록을 다른 버전으로 변환하지 않습니다. 모델 exporter는 기존 호환 프로필을 유지하며 넓은 포맷 범위 선언이 그 범위를 인증하지도 않습니다.
 

@@ -190,5 +190,5 @@ sound day_theme {
 
   variants { base = 42; }
   loop { at = 0s..24s; xfade = 300ms; }
-  master { gain = 2db; target = -18lufs; peak = -1.5db; warmth = 30%; air = 10%; glue = 20%; width = 1.15; limit = true; }
+  master { target = -18lufs; peak = -1.5db; warmth = 30%; air = 10%; glue = 20%; width = 1.15; limit = true; }
 }

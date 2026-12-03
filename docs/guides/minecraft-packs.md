@@ -47,6 +47,7 @@ It declares the sources and exports, then uses this pack declaration:
       "volume": 1,
       "pitch": 1,
       "stream": false,
+      "channels": "mono",
       "variants": "all"
     }
   ]
@@ -76,12 +77,14 @@ project-relative, and outside source paths and reserved directories.
 | `sounds[].replace` | Whether the event replaces lower-pack sound definitions |
 | `sounds[].subtitle` | Existing localization key, or `null`; translations are not inferred |
 | `sounds[].volume`, `pitch`, `stream` | Playback settings written to each selected sound object |
+| `sounds[].channels` | `mono` or `stereo`. Minecraft Java only positions mono sounds: `mono` downmixes a stereo source and levels it back to the source's loudness under its peak, failing the build if that misses by more than 1 LU; `stereo` keeps a non-positional stereo OGG for UI or music |
 
 Volume must be greater than 0 and at most 1, pitch greater than 0 and at most 2.
 Weights are positive integers. All source variants still compile; selection
 controls which ones are delivered in the pack. The built-in WebAssembly Vorbis
 encoder uses a fixed quality-5 profile with a deterministic stream serial, and
-PCM input is the source compiler's 48 kHz mono WAV.
+PCM input is the source compiler's 48 kHz WAV, downmixed to mono when the event
+declares `"channels": "mono"`.
 
 The example's format 88.0 comes from the
 [26.2 release notes](https://www.minecraft.net/en-us/article/minecraft-java-edition-26-2).

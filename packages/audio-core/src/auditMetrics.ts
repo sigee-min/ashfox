@@ -1,4 +1,5 @@
 import type { SoundProduct } from './contract';
+import { measureLufs } from './loudness';
 import {
   computeSpectrumFrame,
   FFT_SIZE,
@@ -147,34 +148,14 @@ const computeLoopPeriodicity = (envelope: readonly number[], isLoop: boolean): n
   return Math.max(0, Math.min(1, best));
 };
 
-const kWeightMeanSq = (samples: Float64Array): number => {
-  const s = new Float64Array(8);
-  let sumSq = 0;
-  for (let i = 0; i < samples.length; i += 1) {
-    const x = samples[i]!;
-    const y1 =
-      1.53512485958697 * x -
-      2.69169618940638 * s[0]! +
-      1.19839281085285 * s[1]! +
-      1.69065929318241 * s[2]! -
-      0.73248077421585 * s[3]!;
-    s[1] = s[0]!;
-    s[0] = x;
-    s[3] = s[2]!;
-    s[2] = y1;
-    const y2 = y1 - 2 * s[4]! + s[5]! + 1.99004745483395 * s[6]! - 0.99007225036621 * s[7]!;
-    s[5] = s[4]!;
-    s[4] = y1;
-    s[7] = s[6]!;
-    s[6] = y2;
-    sumSq += y2 * y2;
+const computeLufs = (left: Float64Array, right: Float64Array, channels: 1 | 2, rate: number) => {
+  if (channels === 1) return measureLufs(left, 1, rate);
+  const pcm = new Float64Array(left.length * 2);
+  for (let i = 0; i < left.length; i += 1) {
+    pcm[i * 2] = left[i]!;
+    pcm[i * 2 + 1] = right[i]!;
   }
-  return sumSq / Math.max(1, samples.length);
-};
-
-const computeKWeightedLufs = (left: Float64Array, right: Float64Array, channels: 1 | 2): number => {
-  const meanSq = channels === 1 ? kWeightMeanSq(left) : kWeightMeanSq(left) + kWeightMeanSq(right);
-  return -0.691 + 10 * Math.log10(Math.max(1e-12, meanSq));
+  return measureLufs(pcm, 2, rate);
 };
 
 const measureOnsetAttack = (
@@ -278,7 +259,7 @@ export const analyzeSingleProduct = (
   return {
     peakDb,
     rmsDb,
-    lufs: computeKWeightedLufs(left, right, product.channels),
+    lufs: computeLufs(left, right, product.channels, product.sample_rate),
     crestDb: peakDb - rmsDb,
     ...stereo,
     loopPeriodicity,

@@ -72,5 +72,5 @@ sound warlord_impact {
 
   variants { base = 42; alternate = 43; }
   playback = oneshot;
-  master { gain = 3.5db; target = -12lufs; peak = -1.5db; punch = 50%; warmth = 24%; air = 8%; glue = 16%; limit = true; }
+  master { target = -12lufs; peak = -1.5db; punch = 50%; warmth = 24%; air = 8%; glue = 16%; limit = true; }
 }

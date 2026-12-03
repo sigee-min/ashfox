@@ -93,5 +93,5 @@ sound crossbow_shot {
 
   variants { base = 42; alternate = 43; }
   playback = oneshot;
-  master { gain = 7db; target = -13lufs; peak = -1.2db; punch = 25%; warmth = 18%; air = 10%; glue = 15%; limit = true; }
+  master { target = -13lufs; peak = -1.2db; punch = 25%; warmth = 18%; air = 10%; glue = 15%; limit = true; }
 }

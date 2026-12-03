@@ -31,5 +31,5 @@ sound troll_grunt {
   }
 
   variants { base = 42; alternate = 43; }
-  master { gain = 4db; target = -14lufs; peak = -1.5db; punch = 35%; warmth = 35%; glue = 20%; limit = true; }
+  master { target = -14lufs; peak = -1.5db; punch = 35%; warmth = 35%; glue = 20%; limit = true; }
 }

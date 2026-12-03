@@ -33,6 +33,7 @@ const SOUND_KEYS = [
   'volume',
   'pitch',
   'stream',
+  'channels',
   'variants',
 ] as const;
 
@@ -135,6 +136,9 @@ const readPackSound = (
 ): void => {
   const pointer = `${packPointer}/sounds/${index}`;
   const sound = readClosedRecord(value, SOUND_KEYS, pointer);
+  if (sound.channels !== 'mono' && sound.channels !== 'stereo') {
+    failWorkspaceConfig(`${pointer}/channels`, 'mono|stereo', sound.channels);
+  }
   readExportSource(sound.source, exports, ['wav'], `${pointer}/source`);
   readResourceId(sound.id, `${pointer}/id`);
   if (soundIds.has(sound.id)) failWorkspaceConfig(`${pointer}/id`, 'unique sound event', sound.id);

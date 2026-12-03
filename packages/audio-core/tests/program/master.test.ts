@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { compileSoundRecipe } from '../../src';
-import { applyMasterBus } from '../../src/master';
+import { analyzeSingleProduct } from '../../src/auditMetrics';
+import { measureLufs } from '../../src/loudness';
+import { masterPcm } from '../../src/master';
 import { random } from '../../src/random';
 import { master, measure } from '../../src/render';
 import { fixture } from './fixture';
 
 const RATE = 48000;
+const base0 = fixture();
 
 const goertzelPower = (pcm: Float64Array, hz: number, stride = 1, chOffset = 0): number => {
   const omega = (2 * Math.PI * hz) / RATE;
@@ -27,7 +30,7 @@ const dcInput = Float64Array.from(
   { length: RATE },
   (_, i) => 0.35 + 0.25 * Math.sin((2 * Math.PI * 440 * i) / RATE),
 );
-const dcCleaned = applyMasterBus(dcInput, { gainDb: 0, peakDb: -0.5 }, 1, RATE);
+const dcCleaned = masterPcm(dcInput, { gainDb: 0, peakDb: -0.5 }, 1, RATE).pcm;
 assert.ok(Math.abs(measure(dcCleaned.subarray(4800)).dc) < 1e-4, 'DC offset should be stripped');
 
 // 2. Punch increases onset-to-body ratio.
@@ -36,8 +39,8 @@ for (let i = 0; i < transient.length; i++) {
   const amp = i < 2400 ? 0.45 : 0.15;
   transient[i] = amp * Math.sin((2 * Math.PI * 300 * i) / RATE);
 }
-const flatMaster = applyMasterBus(transient, { gainDb: 0, peakDb: -0.5, punch: 0 }, 1, RATE);
-const punchyMaster = applyMasterBus(transient, { gainDb: 0, peakDb: -0.5, punch: 0.9 }, 1, RATE);
+const flatMaster = masterPcm(transient, { gainDb: 0, peakDb: -0.5, punch: 0 }, 1, RATE).pcm;
+const punchyMaster = masterPcm(transient, { gainDb: 0, peakDb: -0.5, punch: 0.9 }, 1, RATE).pcm;
 const onsetBodyRatio = (pcm: Float64Array): number =>
   measure(pcm.subarray(200, 1800)).rms / measure(pcm.subarray(8000, 22000)).rms;
 assert.ok(onsetBodyRatio(punchyMaster) > onsetBodyRatio(flatMaster) * 1.15);
@@ -45,16 +48,16 @@ assert.ok(onsetBodyRatio(punchyMaster) > onsetBodyRatio(flatMaster) * 1.15);
 // 3. Warmth & Air tilt low and high spectrum accurately.
 const rng = random(808);
 const white = Float64Array.from({ length: RATE }, () => rng() * 2 - 1);
-const warmHi = applyMasterBus(white, { gainDb: 0, peakDb: -0.5, warmth: 1 }, 1, RATE);
-const warmLo = applyMasterBus(white, { gainDb: 0, peakDb: -0.5, warmth: -1 }, 1, RATE);
+const warmHi = masterPcm(white, { gainDb: 0, peakDb: -0.5, warmth: 1 }, 1, RATE).pcm;
+const warmLo = masterPcm(white, { gainDb: 0, peakDb: -0.5, warmth: -1 }, 1, RATE).pcm;
 assert.ok(goertzelPower(warmHi, 90) > goertzelPower(warmLo, 90) * 3);
 
-const airHi = applyMasterBus(white, { gainDb: 0, peakDb: -0.5, air: 1 }, 1, RATE);
-const airLo = applyMasterBus(white, { gainDb: 0, peakDb: -0.5, air: -1 }, 1, RATE);
+const airHi = masterPcm(white, { gainDb: 0, peakDb: -0.5, air: 1 }, 1, RATE).pcm;
+const airLo = masterPcm(white, { gainDb: 0, peakDb: -0.5, air: -1 }, 1, RATE).pcm;
 assert.ok(goertzelPower(airHi, 10000) > goertzelPower(airLo, 10000) * 3);
 
 // 4. Glue compresses loud dynamics smoothly.
-const glued = applyMasterBus(transient, { gainDb: 0, peakDb: -0.5, glue: 0.9 }, 1, RATE);
+const glued = masterPcm(transient, { gainDb: 0, peakDb: -0.5, glue: 0.9 }, 1, RATE).pcm;
 assert.ok(onsetBodyRatio(glued) < onsetBodyRatio(flatMaster));
 
 // 5. Width narrows (0) to mono and widens (1.3) highs while keeping <=150Hz bass mono.
@@ -66,11 +69,11 @@ for (let i = 0; i < RATE; i++) {
   stereoTest[i * 2] = bassMid + bassSide + highSide;
   stereoTest[i * 2 + 1] = bassMid - bassSide - highSide;
 }
-const monoOut = applyMasterBus(stereoTest, { gainDb: 0, peakDb: -0.5, width: 0 }, 2, RATE);
+const monoOut = masterPcm(stereoTest, { gainDb: 0, peakDb: -0.5, width: 0 }, 2, RATE).pcm;
 for (let i = 0; i < RATE; i++) assert.equal(monoOut[i * 2], monoOut[i * 2 + 1]);
 
-const unityOut = applyMasterBus(stereoTest, { gainDb: 0, peakDb: -0.5, width: 1 }, 2, RATE);
-const wideOut = applyMasterBus(stereoTest, { gainDb: 0, peakDb: -0.5, width: 1.3 }, 2, RATE);
+const unityOut = masterPcm(stereoTest, { gainDb: 0, peakDb: -0.5, width: 1 }, 2, RATE).pcm;
+const wideOut = masterPcm(stereoTest, { gainDb: 0, peakDb: -0.5, width: 1.3 }, 2, RATE).pcm;
 const sideBuf = (pcm: Float64Array): Float64Array =>
   Float64Array.from({ length: RATE }, (_, i) => 0.5 * (pcm[i * 2]! - pcm[i * 2 + 1]!));
 const rawSide = sideBuf(stereoTest);
@@ -96,8 +99,41 @@ const loudLufs = master(tone, { gainDb: 0, peakDb: -0.5, targetLufs: -14 }, 1, R
 const lufsRatioDb = 20 * Math.log10(measure(loudLufs).rms / measure(quietLufs).rms);
 assert.ok(Math.abs(lufsRatioDb - 10) < 0.25, `expected ~10 dB difference, got ${lufsRatioDb}`);
 
+// 6b. One BS.1770 authority. (i) A short one-shot in a long silent buffer: the
+// gated audit must read the same loudness the master leveled to, not a value
+// diluted by the silent tail. (ii) A dense, heavily limited signal: the
+// delivered post-limiter PCM, not the pre-limiter signal, lands on target.
+// (iii) An unreachable target or a gain/target mix fails instead of drifting.
+const blip = compileSoundRecipe({
+  ...base0,
+  duration: 2.5,
+  sequences: [
+    {
+      ...base0.sequences[0]!,
+      steps: [{ ...base0.sequences[0]!.steps[0]!, duration: 0.08 }],
+    },
+  ],
+  output: { gainDb: 0, peakDb: -1, targetLufs: -16, limit: true },
+});
+const blipAudit = analyzeSingleProduct(blip[0]!).lufs;
+assert.ok(Math.abs(blipAudit + 16) <= 1, `audit reads ${blipAudit} LUFS for a -16 LUFS blip`);
+const dense = new Float64Array(RATE * 2);
+const denseRng = random(4242);
+for (let i = 0; i < dense.length; i += 1) dense[i] = 0.5 * (denseRng() * 2 - 1);
+const denseOut = master(dense, { gainDb: 0, peakDb: -3, targetLufs: -7, limit: true }, 1, RATE);
+const denseLufs = measureLufs(denseOut, 1, RATE);
+assert.ok(Math.abs(denseLufs + 7) <= 1, `post-limiter loudness ${denseLufs} misses -7 LUFS`);
+assert.throws(
+  () => master(dense, { gainDb: 0, peakDb: -12, targetLufs: -3, limit: true }, 1, RATE),
+  /misses target -3 LUFS/,
+);
+assert.throws(
+  () => compileSoundRecipe({ ...base0, output: { gainDb: 3, peakDb: -1, targetLufs: -14 } }),
+  /gain cannot be combined with target/,
+);
+
 // 7. limit: true strictly holds decoded PCM16 peak <= ceiling even under gainDb = 18.
-const base = fixture();
+const base = base0;
 const hot = { ...base, output: { gainDb: 18, peakDb: -1, limit: true } };
 const ceiling = 10 ** (-1 / 20);
 const products = compileSoundRecipe(hot);

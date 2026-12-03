@@ -39,7 +39,7 @@ sound dsl_demo {
     step air { voice = wind; at = 15ms; duration = 350ms; }
   }
 
-  master { gain = 3db; target = -13lufs; peak = -1.5db; punch = 35%; limit = true; }
+  master { target = -13lufs; peak = -1.5db; punch = 35%; limit = true; }
 }`;
 
 const recipe = parseSoundSource(dsl, 'dsl_demo.ashfox');

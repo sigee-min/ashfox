@@ -34,6 +34,12 @@ export interface JavaResourcePack {
     volume: number;
     pitch: number;
     stream: boolean;
+    /**
+     * Delivered channel layout. Minecraft Java only spatializes mono sounds:
+     * `mono` downmixes stereo sources; `stereo` keeps a non-positional stereo
+     * OGG for UI or music events.
+     */
+    channels: 'mono' | 'stereo';
     variants: 'all' | readonly Readonly<{ id: string; weight: number }>[];
   }>[];
 }

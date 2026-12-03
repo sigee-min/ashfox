@@ -173,7 +173,7 @@ sound slash_sfx {
     step hit { voice = whoosh; at = 0s; duration = 200ms; }
   }
   variants { base = 42; alternate = 43; }
-  master { gain = 3db; target = -12lufs; peak = -1.5db; limit = true; }
+  master { target = -12lufs; peak = -1.5db; limit = true; }
   meta hearing : br.AiHearing {
     target = slash_sfx;
     radius = 28.0;

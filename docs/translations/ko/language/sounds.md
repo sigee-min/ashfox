@@ -18,7 +18,7 @@
 | `voice <id> : <type> { ... }` | 1–16개 보이스(최소 1개 `seq` 스텝 또는 `duck`에서 참조) |
 | `seq <id> { ... }` | 1–32개 시퀀스 (`start = ...;`, `repeat { count = ...; period = ...; }`, `step <id> { ... }`) |
 | `loop` | 선택 `loop { at = <start>..<end>; [xfade = <dur>;] }` (또는 `playback = oneshot;`, 기본값 `oneshot`) |
-| `master` | `master { [gain = <db>;] [target = <lufs>;] peak = <db>; [punch = ...;] [warmth = ...;] [air = ...;] [glue = ...;] [width = ...;] [limit = true;] }` |
+| `master` | `master { [gain = <db>; \| target = <lufs>;] peak = <db>; [punch = ...;] [warmth = ...;] [air = ...;] [glue = ...;] [width = ...;] [limit = true;] }`. `target`은 최종(리미터 이후) PCM의 BS.1770 게이트 라우드니스이며 1 LU 이내로 맞지 않으면 빌드가 실패합니다. `gain`과 함께 쓸 수 없습니다. |
 
 ## 단위, 곡선, 엔벨로프, 모듈
 
