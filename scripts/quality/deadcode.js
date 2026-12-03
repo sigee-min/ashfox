@@ -8,8 +8,6 @@ const { dependencyGraph, reachableFiles, sourceFiles } = require('./moduleGraph'
 
 const repoRoot = path.resolve(__dirname, '..', '..');
 
-const compatibilityExports = Object.freeze([]);
-
 const normalizePath = (value) => value.replace(/\\/g, '/').replace(/^\.\//, '');
 
 const compilerConfig = (name = 'tsconfig.json') => {
@@ -170,20 +168,12 @@ const parseTsPrune = (output) =>
 
 const exportKey = ({ file, symbol }) => `${file}:${symbol}`;
 
-const inspectUnusedExports = ({ output, publicExports, allowances = [], declaredExports }) => {
+const inspectUnusedExports = ({ output, publicExports, declaredExports }) => {
   const isDeclared = (entry) =>
     declaredExports === undefined || declaredExports.get(entry.file)?.has(entry.symbol) === true;
-  const unused = parseTsPrune(output).filter((entry) => !entry.usedInModule && isDeclared(entry));
-  const unusedKeys = new Set(unused.map(exportKey));
-  const allowedKeys = new Set(allowances.map(exportKey));
-  return {
-    findings: unused.filter(
-      (entry) => !publicExports.has(exportKey(entry)) && !allowedKeys.has(exportKey(entry)),
-    ),
-    staleAllowances: allowances.filter((entry) =>
-      declaredExports === undefined ? !unusedKeys.has(exportKey(entry)) : !isDeclared(entry),
-    ),
-  };
+  return parseTsPrune(output).filter(
+    (entry) => !entry.usedInModule && isDeclared(entry) && !publicExports.has(exportKey(entry)),
+  );
 };
 
 const runTsPrune = () => {
@@ -256,13 +246,11 @@ const main = () => {
   }
   const deadcodeConfig = compilerConfig('config/tsconfig.deadcode.json');
   const publicEntries = publicEntryFiles(repoRoot);
-  const report = inspectUnusedExports({
+  const findings = inspectUnusedExports({
     output,
     publicExports: publicExportGraph(deadcodeConfig, publicEntries),
-    allowances: compatibilityExports,
     declaredExports: moduleExportNames(deadcodeConfig),
-  });
-  const findings = report.findings.filter((entry) => isCheckedSource(entry.file));
+  }).filter((entry) => isCheckedSource(entry.file));
   const unreachable = reachabilityScopes(compilerConfig().options).flatMap((scope) =>
     unreachableModules(scope).map((file) => ({ ...scope, file })),
   );
@@ -276,13 +264,7 @@ const main = () => {
     console.error('ashfox deadcode gate failed (unused internal exports):');
     for (const finding of findings) console.error(`- ${finding.source}`);
   }
-  if (report.staleAllowances.length > 0) {
-    console.error('ashfox deadcode gate failed (stale compatibility exports):');
-    for (const allowance of report.staleAllowances) {
-      console.error(`- ${allowance.file} - ${allowance.symbol}`);
-    }
-  }
-  if (unreachable.length > 0 || findings.length > 0 || report.staleAllowances.length > 0) {
+  if (unreachable.length > 0 || findings.length > 0) {
     process.exitCode = 1;
     return;
   }
