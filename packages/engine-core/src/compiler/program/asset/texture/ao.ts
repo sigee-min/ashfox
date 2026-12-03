@@ -14,10 +14,6 @@ import {
 import { propertyIssue, type TextureReporter } from './report';
 import { texelSurfaceAndNormal } from './scene';
 
-export type { SceneObb } from './contract';
-export type { TextureSceneContext } from './raster';
-export { buildTextureSceneContext } from './scene';
-
 type PatternStatement = Extract<ProgramTextureChart['statements'][number], { kind: 'pattern' }>;
 
 const distanceToObb = (

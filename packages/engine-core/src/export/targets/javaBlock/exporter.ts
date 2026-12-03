@@ -9,16 +9,13 @@ import {
 import type { ExportAdaptedDocument } from '../../adapter';
 import type { AssetBuildIdentity } from '../../../project/asset';
 import { effectivelyVisibleSceneNodeIds } from '../../../sceneVisibility';
-import { exportCompatibilityFor, exportTargetDescriptorForPreset } from '../../compatibility';
+import { exportTargetDescriptorForPreset } from '../../compatibility';
 import { createCompactJsonExportFile } from '../../json';
 import { createTextureCopy, minecraftTextureBinding } from '../../minecraft';
 import { createExportBundle } from '../../pipeline/bundle';
 import { assertValidatedExportTargetDocument, validateExportTarget } from '../../pipeline/validate';
 import type { ExportBundle } from '../../contract';
 import { buildMinecraftJavaBlockState, buildMinecraftJavaPackMetadata } from './pack';
-
-const javaBlockSupportsMultiAxisRotation =
-  exportCompatibilityFor('java_block')?.supportsJavaBlockMultiAxisRotation ?? false;
 
 export interface MinecraftJavaFace {
   uv: [number, number, number, number];
@@ -82,7 +79,7 @@ const compileJavaRotation = (
   const primary = activeAxes[0] ?? { angle: 0, index: 1 };
   const canUseAxisRotation = activeAxes.length <= 1 && Math.abs(primary.angle) <= 45;
 
-  if (canUseAxisRotation || !javaBlockSupportsMultiAxisRotation) {
+  if (canUseAxisRotation) {
     const axes = ['x', 'y', 'z'] as const;
     return {
       origin,
@@ -165,7 +162,7 @@ const compileJavaPlaneRotation = (
   if (activeAxes.length === 0) return undefined;
   const origin = addPosition(plane.transform.pivot, plane.transform.position);
   const primary = activeAxes[0]!;
-  if (activeAxes.length <= 1 || !javaBlockSupportsMultiAxisRotation) {
+  if (activeAxes.length <= 1) {
     const axes = ['x', 'y', 'z'] as const;
     return { origin, axis: axes[primary.index]!, angle: primary.angle };
   }

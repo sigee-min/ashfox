@@ -4,7 +4,8 @@ import type { BatchDraft, MeshCtx } from './batch';
 import type { BlockDescriptor, BlockRenderLayer } from '../tiles/blocks';
 import { DIRS6, voxelAt } from '../gridQuery';
 import { FACE_BASIS } from './lighting';
-import { setVec3, tileForFace, type CachedBlockState, type LocalBoxSpec } from './shapes';
+import { setVec3, tileForFace, type CachedBlockState } from './shapes';
+import type { LocalBoxSpec } from './subvoxelBox';
 
 export interface TileTable {
   readonly stateDirTileIdx: Int32Array;

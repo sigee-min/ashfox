@@ -13,7 +13,7 @@ import type {
 } from '../contract';
 import { applyFacadeTarget } from './facade';
 import { emitRoof } from '../roof/roof';
-import type { RoofVoxelAccess } from '../roof/roofValley';
+import type { RoofVoxelAccess } from '../roof/roofTypes';
 import { emitStaircase } from './staircase';
 import { packVoxelKey } from '../tiles/voxelKey';
 import { failEval, pickWeightedState, type EvalState } from '../weather/weathering';

@@ -5,7 +5,8 @@ import type { TypedAssetHir, TypedSurface, TypedSurfaceContract } from './contra
 import { compareDiagnostics } from './diagnostics';
 import type { InstantiatedAssetIr, InstantiatedSurfaceBinding } from './ir';
 import type { AssetTexturePlan } from './texture/contract';
-import { buildTextureSceneContext, type TextureSceneContext } from './texture/ao';
+import { buildTextureSceneContext } from './texture/scene';
+import type { TextureSceneContext } from './texture/raster';
 import {
   addIssue,
   collectGeometryUsages,

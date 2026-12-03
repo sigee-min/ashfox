@@ -24,11 +24,8 @@ import {
   type LodEmitState,
   type QMesh,
 } from './lodState';
-import {
-  buildModelLod1Document,
-  buildModelLod2Mesh,
-  computeModelBoundsAndPartSizes,
-} from './modelLod';
+import { buildModelLod1Document, buildModelLod2Mesh } from './modelLod';
+import { computeModelBoundsAndPartSizes } from './modelLodShell';
 
 const buildLod1BaseMatMap = (materials: readonly GltfMaterial[]): Map<string, number> => {
   const mats = new Map<string, number>();

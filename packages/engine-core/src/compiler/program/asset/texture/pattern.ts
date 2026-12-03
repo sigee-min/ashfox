@@ -10,14 +10,19 @@ import {
   readTexelVector,
   type TextureExpressionContext,
 } from './expressions';
-import type { TextureSceneContext } from './ao';
 import { applyAoPattern } from './ao';
 import { applyBorderPattern, applyStripePattern } from './decor';
 import { applyEdgePattern } from './edge';
 import { applyGradientPattern } from './gradient';
 import { readRole } from './palette';
 import type { PreparedTexture } from './prepare';
-import { applyPattern, type PaintGrid, type PatternSettings, type TextureRegion } from './raster';
+import {
+  applyPattern,
+  type PaintGrid,
+  type PatternSettings,
+  type TextureRegion,
+  type TextureSceneContext,
+} from './raster';
 import { propertyIssue, type TextureReporter } from './report';
 
 type PatternStatement = Extract<ProgramTextureChart['statements'][number], { kind: 'pattern' }>;

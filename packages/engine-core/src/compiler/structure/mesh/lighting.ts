@@ -16,8 +16,6 @@ import {
   type VertexWeatherSample,
 } from '../weather/vertexWeather';
 
-export { isWindowInteriorFacing };
-
 export interface FaceBasis {
   readonly normal: IntVec3;
   readonly uAxis: IntVec3;

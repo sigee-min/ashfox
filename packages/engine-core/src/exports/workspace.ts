@@ -49,7 +49,7 @@ export type {
   AssetAuthoringTelemetry,
   ChartAuthoringTelemetry,
   TextureAuthoringTelemetry,
-} from '../compiler/program/asset/texture/telemetry';
+} from '../model/telemetry';
 export {
   applyWorkspaceChangeSet,
   type ApplyWorkspaceChangeSetResult,
@@ -96,8 +96,8 @@ export {
   type InvariantFinding,
   type ValidationReport,
 } from '../validation/contract';
+export { CANONICAL_IDLE_CLIP_NAME } from '../animation/idle/contract';
 export {
-  CANONICAL_IDLE_CLIP_NAME,
   evaluateProductionReadiness,
   type ProductionReadinessCode,
   type ProductionReadinessCounts,
@@ -114,11 +114,10 @@ export {
   defaultOutputsForKind,
   validateAssetDeclarations,
   type AssetDeclarations,
-  type DeclaredAssetKind,
   type DeclaredOutputFormat,
   type DeclaredOutputSpec,
-  type DeclaredPreviewSpec,
 } from '../project/directory/declarations';
+export type { DeclaredAssetKind, DeclaredPreviewSpec } from '../project/directory/previewDecl';
 export const compileDirectoryWorkspace = (
   configuration: string,
   files: readonly DirectoryFile[],
@@ -159,14 +158,5 @@ export {
   type VirtualModuleParam,
 } from '../project/stdlib';
 export type { SourceDiagnostic, SourcePosition, SourceSpan } from '../project/source/contract';
-export {
-  ASHFOX_UNITS,
-  damerauLevenshtein,
-  docsHint,
-  formatDidYouMean,
-  suggestClosest,
-  suggestUnit,
-  toSnakeCaseTrap,
-  withSuggestion,
-} from '../project/source/suggest';
+export { formatDidYouMean, withSuggestion } from '../project/source/suggest';
 export { collectInspectRefs, type SourceInspectRef } from '../project/source/inspect';

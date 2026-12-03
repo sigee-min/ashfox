@@ -1,17 +1,11 @@
 import type { HooksDocument, HookTransformContext } from '../../hooks/contract';
-import { checkWorkspaceModularity, normalizeWorkspacePath } from '../../hooks/modularityGuard';
+import { checkWorkspaceModularity } from '../../hooks/modularityGuard';
+import { normalizeWorkspacePath } from '../../hooks/modularityScan';
 import { compileHooksForWorkspaceFile, hasHooksContent } from '../../hooks/resolve';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { parseHooksSource } from '../../hooks/parse';
-import {
-  directoryPath,
-  isDirectorySource,
-  readDirectoryWorkspace,
-} from '../../project/directory/read';
 import { isVirtualLibrarySpecifier, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import type { WorkspaceEntrySelector } from '../../project/workspace';
-
-export { readDirectoryWorkspace, directoryPath, isDirectorySource };
 
 export const buildModuleAliasMap = (config: DirectoryWorkspace): ReadonlyMap<string, string> => {
   const aliases = new Map<string, string>();

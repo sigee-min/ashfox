@@ -1,5 +1,5 @@
 import { WORLD_BIOME_IDS, type WorldProduct } from '../../../../compiler/world/contract';
-import { clamp01 } from '../../../../math/scalar';
+import { clamp01 } from '@ashfox/internal-contracts';
 import { sampleAtlasTexel, type TerrainAtlasTile } from './worldAtlas';
 import { shadeWaterRgb } from './worldQaLight';
 import { BIOME_TILE_IDX, DEFAULT_BIOME_IDX, resolveTerrainOrRoadCell } from './worldSurfaceTable';

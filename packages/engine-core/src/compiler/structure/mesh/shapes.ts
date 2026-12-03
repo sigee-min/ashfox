@@ -10,14 +10,11 @@ import {
   doorBoxes,
   glassPaneBoxes,
   lanternBoxes,
-  rotateBox,
   stairBoxes,
   tableBoxes,
   torchBoxes,
-  type LocalBoxSpec,
 } from './subvoxel';
-
-export type { LocalBoxSpec };
+import { rotateBox, type LocalBoxSpec } from './subvoxelBox';
 
 export interface CachedBlockState {
   readonly parsed: ParsedBlockState;

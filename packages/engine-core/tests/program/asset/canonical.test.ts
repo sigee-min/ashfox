@@ -11,12 +11,11 @@ import {
   type AssetNumberValue,
 } from '../../../src/compiler/program/asset/value/contract';
 import type {
-  AssetExactFrame,
-  AssetSignedAxis,
   AssetSymbolId,
   AssetSymbolKind,
   AssetUnitVectorValue,
 } from '../../../src/compiler/program/asset/contract';
+import type { AssetExactFrame, AssetSignedAxis } from '../../../src/compiler/program/asset/frame';
 import { lowerAssetRigAndMotions } from '../../../src/compiler/program/asset/canonicalRig';
 import type {
   InstantiatedAssetIr,

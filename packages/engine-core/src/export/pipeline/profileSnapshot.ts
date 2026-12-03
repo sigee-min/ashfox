@@ -1,6 +1,6 @@
 import type { ExportAdaptedDocument } from '../adapter';
 import { sealCanonicalBoneFrame } from '../../model';
-import type { ExportFormatProfile, MinecraftBedrockExportProfile } from '../adapter/contract';
+import type { ExportFormatProfile, MinecraftBedrockExportProfile } from '../../model/exportFormat';
 import { ProjectExportError } from '../contract';
 import { snapshotExportData } from './dataSnapshot';
 

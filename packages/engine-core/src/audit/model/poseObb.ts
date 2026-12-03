@@ -11,8 +11,7 @@ import { add3, mul3, scale3, sub3 } from '../../math/vec3';
 import type { Vec3 } from '../../model/identity';
 import type { AnimationClip, TransformChannel } from '../../model/motion';
 import type { SceneNode } from '../../model/scene';
-import type { AuditObb } from './geometry';
-import { obbCornersAndBounds } from './primObb';
+import { obbCornersAndBounds, type AuditObb } from './primObb';
 
 export interface PosedTransform {
   readonly pos: Vec3;

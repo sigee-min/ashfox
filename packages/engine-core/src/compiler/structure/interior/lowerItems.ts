@@ -18,15 +18,7 @@ import {
   type RailingStyle,
   type TrussStyle,
 } from './contract';
-import {
-  ANCHOR_FACING,
-  convertPropAst,
-  expandDraperyForRoom,
-  placeWallLineProp,
-  resolvePropSize,
-  scopeGroupSubItem,
-  wallLineStep,
-} from './lowerProps';
+import { ANCHOR_FACING, convertPropAst, placeWallLineProp, scopeGroupSubItem } from './lowerProps';
 import {
   rectToFootprint,
   resolveMezzanineRect,
@@ -34,8 +26,6 @@ import {
   resolvePlatformRect,
   type ZoneFootprint,
 } from './zoneRect';
-
-export { convertPropAst, expandDraperyForRoom, resolvePropSize, scopeGroupSubItem, wallLineStep };
 
 const convertAlcoveAst = (
   v: Extract<InteriorVolumeAst, { kind: 'alcove' }>,

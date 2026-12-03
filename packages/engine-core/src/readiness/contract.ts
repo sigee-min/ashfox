@@ -10,34 +10,34 @@ export type ProductionReadinessCode =
   | 'production.animation_preview_unfaithful';
 
 export interface ProductionReadinessFinding {
-  code: ProductionReadinessCode;
-  severity: 'error';
-  message: string;
-  path: string;
-  entityIds?: readonly string[];
-  assetIds?: readonly string[];
-  clipIds?: readonly string[];
-  idsTruncated?: boolean;
-  fix: string;
+  readonly code: ProductionReadinessCode;
+  readonly severity: 'error';
+  readonly message: string;
+  readonly path: string;
+  readonly entityIds?: readonly string[];
+  readonly assetIds?: readonly string[];
+  readonly clipIds?: readonly string[];
+  readonly idsTruncated?: boolean;
+  readonly fix: string;
 }
 
 export interface ProductionReadinessCounts {
-  structuralErrors: number;
-  structuralWarnings: number;
-  visibleGeometry: number;
-  enabledVisibleFaces: number;
-  texturedVisibleFaces: number;
-  untexturedVisibleFaces: number;
-  idleClips: number;
-  idleChannels: number;
-  animationClips: number;
-  previewableAnimationClips: number;
+  readonly structuralErrors: number;
+  readonly structuralWarnings: number;
+  readonly visibleGeometry: number;
+  readonly enabledVisibleFaces: number;
+  readonly texturedVisibleFaces: number;
+  readonly untexturedVisibleFaces: number;
+  readonly idleClips: number;
+  readonly idleChannels: number;
+  readonly animationClips: number;
+  readonly previewableAnimationClips: number;
 }
 
 export interface ProductionReadinessReport {
-  structurallyValid: boolean;
-  mechanicallyReady: boolean;
-  counts: ProductionReadinessCounts;
-  findings: readonly ProductionReadinessFinding[];
-  firstBlockingFinding: InvariantFinding | ProductionReadinessFinding | null;
+  readonly structurallyValid: boolean;
+  readonly mechanicallyReady: boolean;
+  readonly counts: ProductionReadinessCounts;
+  readonly findings: readonly ProductionReadinessFinding[];
+  readonly firstBlockingFinding: InvariantFinding | ProductionReadinessFinding | null;
 }

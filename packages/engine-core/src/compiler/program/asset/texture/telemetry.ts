@@ -1,13 +1,6 @@
 import { freeze } from '../../../../immutable';
-import type {
-  AssetAuthoringTelemetry,
-  ChartAuthoringTelemetry,
-  GrainMode,
-  TextureAuthoringTelemetry,
-} from './contract';
+import type { ChartAuthoringTelemetry, GrainMode } from '../../../../model/telemetry';
 import type { FaceDirection, PaintGrid, TextureRegion } from './raster';
-
-export type { AssetAuthoringTelemetry, ChartAuthoringTelemetry, TextureAuthoringTelemetry };
 
 const faceSymmetryRatio = (grid: PaintGrid, region: TextureRegion): number => {
   if (region.width <= 1) return 1;

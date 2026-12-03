@@ -1,4 +1,5 @@
-import { clamp01, clampByte } from '../math/scalar';
+import { clampByte } from '../math/scalar';
+import { clamp01 } from '@ashfox/internal-contracts';
 import { encodeBase64Bytes } from './textureRecipe/base64';
 import { encodeCanonicalPng } from './textureRecipe/png';
 import { createCanonicalTextureRaster } from './textureRecipe/raster';

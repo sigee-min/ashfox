@@ -1,6 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../model/identity';
-import type { AuditObb } from './geometry';
+import type { AuditObb } from './primObb';
 
 export interface SilhouetteSummary {
   readonly avgFillRatio: number;

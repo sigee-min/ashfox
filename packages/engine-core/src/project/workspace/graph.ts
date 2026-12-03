@@ -38,14 +38,6 @@ import type {
   WorkspaceGraphNode,
 } from './graph/contract';
 
-export type {
-  WorkspaceEntryBuild,
-  WorkspaceEntrySelector,
-  WorkspaceGraphEdge,
-  WorkspaceGraphNode,
-} from './graph/contract';
-export type { WorkspaceEntryCompilation } from './graph/visit';
-
 export interface ResolveWorkspaceEntryOptions {
   readonly limits?: WorkspaceLimitsOverride;
 }

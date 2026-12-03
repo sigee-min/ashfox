@@ -2,7 +2,7 @@ import { exportCompatibilityFor } from '../compatibility/queries';
 import type { AssetProject } from '../../project/asset';
 import type { ExportAdapterInput } from '../../project/exportInput';
 import { evaluateProductionReadiness, type ProductionReadinessReport } from '../../readiness';
-import type { GltfResolvedExportOptions } from '../targets/gltf/exporter';
+import type { GltfResolvedExportOptions } from '../targets/gltf/material/textures';
 import type { ExportBundle } from '../contract';
 import { compileProjectBundle, compileProjectBundleResolved } from './compile';
 
@@ -21,7 +21,7 @@ export class ProductionExportError extends Error {
 }
 
 const assertProductionReady = (project: AssetProject, adapter: ExportAdapterInput): void => {
-  const report = evaluateProductionReadiness(project.document, undefined, {
+  const report = evaluateProductionReadiness(project.document, {
     requireIdle: exportCompatibilityFor(adapter.target)?.animationSupport === 'actor',
   });
   if (!report.mechanicallyReady) {

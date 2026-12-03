@@ -5,14 +5,11 @@ import path from 'node:path';
 import {
   compileDirectoryWorkspace,
   compileStructureUnits,
-  damerauLevenshtein,
-  docsHint,
-  suggestClosest,
-  suggestUnit,
-  toSnakeCaseTrap,
   virtualLibrarySpecifierFromPath,
   VfxInputError,
 } from '../../src';
+import { docsHint, suggestUnit } from '../../src/project/source/suggest';
+import { damerauLevenshtein, suggestClosest, toSnakeCaseTrap } from '@ashfox/internal-contracts';
 
 const loadStdLibs = (
   dir = path.resolve(__dirname, '../../../../library/std'),

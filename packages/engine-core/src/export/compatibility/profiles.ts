@@ -1,4 +1,4 @@
-import type { ExportFormatProfile } from '../adapter/contract';
+import type { ExportFormatProfile } from '../../model/exportFormat';
 import type { ExportAdapterInput } from '../../project/exportInput';
 import { exportCompatibilityFor } from './queries';
 

@@ -1,4 +1,5 @@
-import { clamp01, smoothstep } from '../math/scalar';
+import { smoothstep } from '../math/scalar';
+import { clamp01 } from '@ashfox/internal-contracts';
 import { hexToRgb01, lerpOklchHex } from '../textures/oklch';
 import type { VfxPalette, VfxTextureBuffer, VfxTextureSpec } from './contract';
 import { fbm2D, noise2D } from './noise';

@@ -33,8 +33,6 @@ import {
   resolveStructureImportPath as relativePath,
 } from './structureCustom';
 
-export { collectStructureOnlyCustomPaths } from './structureCustom';
-
 interface StructureGraphState {
   readonly filesByPath: ReadonlyMap<string, DirectoryFile>;
   readonly entryPath: string;

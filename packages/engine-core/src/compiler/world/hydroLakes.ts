@@ -1,4 +1,4 @@
-import { clamp01 } from '../../math/scalar';
+import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldLake } from './contract';
 import { gridWorldCoord } from './noise';
 

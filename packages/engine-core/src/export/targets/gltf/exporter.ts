@@ -19,9 +19,6 @@ import {
   type GltfResolvedExportOptions,
 } from './material/textures';
 
-export type { CompiledGltf, GltfBuildOptions } from './build';
-export type { GltfResolvedExportOptions } from './material/textures';
-
 const GLTF_UNIT_SCALE = 1 / 16;
 
 const collectNormalMaterialIndices = (

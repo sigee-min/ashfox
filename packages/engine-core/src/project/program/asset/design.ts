@@ -8,7 +8,8 @@ import type {
   AssetValueType,
 } from './contract';
 import { isSnakeCase, join, type AssetReader, type Token } from './parserSupport';
-import { docsHint, formatDidYouMean, toSnakeCaseTrap } from '../../source/suggest';
+import { docsHint, formatDidYouMean } from '../../source/suggest';
+import { toSnakeCaseTrap } from '@ashfox/internal-contracts';
 
 export interface AssetValueTypeReader {
   readonly id: (message?: string) => Token;

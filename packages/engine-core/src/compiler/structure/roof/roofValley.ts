@@ -7,8 +7,6 @@ import {
 import { withStairFacing } from '../ops/octagon';
 import type { RoofOpInput, RoofVoxelAccess, StateResolver, VoxelSetter } from './roofTypes';
 
-export type { RoofVoxelAccess } from './roofTypes';
-
 const TURN_LEFT: Readonly<Record<CardinalFacing, CardinalFacing>> = {
   north: 'west',
   west: 'south',

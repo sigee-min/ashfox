@@ -3,11 +3,8 @@ import { adaptProjectForExport, type ExportAdaptedDocument } from '../adapter';
 import type { ExportAdapterInput } from '../../project/exportInput';
 import { exportMinecraftBedrock } from '../targets/bedrock/exporter';
 import { exportGeckoLib5 } from '../targets/geckolib5/exporter';
-import {
-  exportGltf,
-  exportGltfResolved,
-  type GltfResolvedExportOptions,
-} from '../targets/gltf/exporter';
+import { exportGltf, exportGltfResolved } from '../targets/gltf/exporter';
+import type { GltfResolvedExportOptions } from '../targets/gltf/material/textures';
 import { exportMinecraftJavaBlock } from '../targets/javaBlock/exporter';
 import type { ExportBundle } from '../contract';
 import { verifyExportBundleLineage } from './bundle';

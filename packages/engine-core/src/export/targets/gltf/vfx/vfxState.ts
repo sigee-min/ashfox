@@ -1,4 +1,4 @@
-import { clamp01 } from '../../../../math/scalar';
+import { clamp01 } from '@ashfox/internal-contracts';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import type { VfxBlendMode } from '../../../../vfx/contract';

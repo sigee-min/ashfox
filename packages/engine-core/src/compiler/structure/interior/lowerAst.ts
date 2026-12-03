@@ -16,12 +16,8 @@ import {
   type StyleDna,
   type TrussStyle,
 } from './contract';
-import {
-  convertPropAst,
-  expandDraperyForRoom,
-  lowerGroupProps,
-  lowerVolumeAst,
-} from './lowerItems';
+import { lowerGroupProps, lowerVolumeAst } from './lowerItems';
+import { convertPropAst, expandDraperyForRoom } from './lowerProps';
 import { propSurfaceHeight16 } from './props';
 import { resolveInteriorArchitecture } from './shell';
 

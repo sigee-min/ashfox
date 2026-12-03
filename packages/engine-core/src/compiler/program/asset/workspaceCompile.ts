@@ -1,9 +1,7 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
-import type {
-  RawDeclaredOutput,
-  RawDeclaredPreview,
-} from '../../../project/directory/declarations';
+import type { RawDeclaredOutput } from '../../../project/directory/declarations';
+import type { RawDeclaredPreview } from '../../../project/directory/previewDecl';
 import type { AuthoredAssetWorkspace, Sha256Digest } from '../../../project/workspace/contract';
 import {
   errorDiagnostic,
@@ -15,9 +13,9 @@ import {
   resolveWorkspaceEntryCompilationFromSnapshot,
   validateCompilationSnapshot,
   type ResolveWorkspaceEntryOptions,
-  type WorkspaceEntryCompilation,
-  type WorkspaceEntrySelector,
 } from '../../../project/workspace/graph';
+import type { WorkspaceEntryCompilation } from '../../../project/workspace/graph/visit';
+import type { WorkspaceEntrySelector } from '../../../project/workspace/graph/contract';
 import { withWorkspaceLimits } from '../../../project/workspace/limits';
 import { joinLogicalPath } from '../../../project/workspace/path';
 import { computeWorkspaceHash } from '../../../project/workspace/hash';

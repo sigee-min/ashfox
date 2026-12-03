@@ -1,4 +1,5 @@
-import { clamp01, smoothstep } from '../../math/scalar';
+import { smoothstep } from '../../math/scalar';
+import { clamp01 } from '@ashfox/internal-contracts';
 import {
   WORLD_CLIMATES,
   type WorldClimate,

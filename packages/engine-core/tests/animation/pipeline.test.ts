@@ -12,7 +12,8 @@ import {
   slerpQuat,
 } from '../../src/animation/quat';
 import { bakeClip } from '../../src/animation/bake';
-import type { Quat, Vec3 } from '../../src/animation/contract';
+import type { Quat } from '../../src/animation/contract';
+import type { Vec3 } from '../../src/model/identity';
 import { buildModelLod1Document } from '../../src/export/targets/gltf/lod/modelLod';
 import { optimizeGltfAnimationSamples } from '../../src/export/targets/gltf/animation/samples';
 

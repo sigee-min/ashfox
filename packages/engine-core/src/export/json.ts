@@ -2,9 +2,6 @@ import { canonicalJsonString } from '../canonicalJson';
 import type { JsonValue } from '../model';
 import type { JsonExportFile, ExportFileRole } from './contract';
 
-export const stringifyCompactDeterministicJson = (value: JsonValue | object): string =>
-  canonicalJsonString(value);
-
 export const createCompactJsonExportFile = (
   role: ExportFileRole,
   path: string,
@@ -18,6 +15,6 @@ export const createCompactJsonExportFile = (
     path,
     contentType,
     data: jsonData,
-    text: stringifyCompactDeterministicJson(jsonData),
+    text: canonicalJsonString(jsonData),
   };
 };

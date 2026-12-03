@@ -1,7 +1,9 @@
 import type { CompiledModel } from '../../model/compiled';
-import { ramp, round2, type AuditSuggestedFix } from '../contract';
+import type { AuditSuggestedFix } from '../contract';
+import { ramp, round2 } from '@ashfox/internal-contracts';
 import { isRewardedAngledPart } from './craftFloor';
-import type { AuditObb, AuditSceneGeometry } from './geometry';
+import type { AuditSceneGeometry } from './geometry';
+import type { AuditObb } from './primObb';
 import { inverseObbOriginDelta, poseBonesAt, type PosedTransform } from './poseObb';
 
 export interface AuditAnatomyReport {

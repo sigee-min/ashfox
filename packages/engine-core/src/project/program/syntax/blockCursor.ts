@@ -1,5 +1,6 @@
 import { freeze } from '../../../immutable';
-import { docsHint, toSnakeCaseTrap } from '../../source/suggest';
+import { docsHint } from '../../source/suggest';
+import { toSnakeCaseTrap } from '@ashfox/internal-contracts';
 import type { SourceSpan } from '../../source/contract';
 import type { AshfoxParseDiagnostic } from './blockAst';
 import type { ProgramToken } from './lex';

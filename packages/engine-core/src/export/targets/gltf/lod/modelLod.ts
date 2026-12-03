@@ -33,19 +33,11 @@ import {
   xformPt,
   type ModelBoundsAnalysis,
   type ModelLod2Mesh,
-  type ModelPartSize,
   type Xf,
 } from './modelLodShell';
 import { compileGltfCustomPrimitiveData } from '../mesh/primMesh';
 import { isIdentityRotation, isIdentityScale } from '../../../../math/vec3';
 import { addVec3, rotateVec3ByQuaternion } from '../spatial';
-
-export {
-  computeModelBoundsAndPartSizes,
-  type ModelBoundsAnalysis,
-  type ModelLod2Mesh,
-  type ModelPartSize,
-};
 
 const BONE_DROP = 0.55;
 

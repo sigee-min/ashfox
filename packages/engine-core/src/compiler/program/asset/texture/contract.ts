@@ -1,20 +1,8 @@
 import type { AssetSymbolId } from '../contract';
 import type { SourceSpan } from '../../../../project/source/contract';
 import type { Vec3 } from '../../../../model/identity';
-import type {
-  AssetAuthoringTelemetry,
-  ChartAuthoringTelemetry,
-  GrainMode,
-  TextureAuthoringTelemetry,
-} from '../../../../model/telemetry';
+import type { TextureAuthoringTelemetry } from '../../../../model/telemetry';
 import type { TextureAsset } from '../../../../model/texture';
-
-export type {
-  AssetAuthoringTelemetry,
-  ChartAuthoringTelemetry,
-  GrainMode,
-  TextureAuthoringTelemetry,
-};
 
 export interface BoneTransform {
   readonly origin: Vec3;

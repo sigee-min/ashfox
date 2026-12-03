@@ -5,8 +5,8 @@ import type {
   GaitSpec,
   JointTrack,
   TransformKeyframe,
-  Vec3,
 } from './contract';
+import type { Vec3 } from '../model/identity';
 
 const TAU = Math.PI * 2;
 

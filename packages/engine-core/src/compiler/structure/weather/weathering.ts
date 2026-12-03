@@ -136,8 +136,6 @@ export const createEvalState = (
   };
 };
 
-export { seededNoise, type WeatheringContext };
-
 export const pickWeightedState = (
   entries: readonly { readonly state: string; readonly weight: number }[],
   seed: number,

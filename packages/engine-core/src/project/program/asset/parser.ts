@@ -37,7 +37,8 @@ import {
 } from './parserSupport';
 import { parseRigContract, parseSkeleton, parseSocketContract } from './rig';
 import { parseSurface, parseSurfaceContract } from './surface';
-import type { RawDeclaredOutput, RawDeclaredPreview } from '../../directory/declarations';
+import type { RawDeclaredOutput } from '../../directory/declarations';
+import type { RawDeclaredPreview } from '../../directory/previewDecl';
 
 export class Parser {
   private index = 0;

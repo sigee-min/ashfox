@@ -1,5 +1,5 @@
 import { mulQuat, quatFromAxisAngle, quatFromEulerXyzDeg } from '../../../../animation/quat';
-import { clamp01 } from '../../../../math/scalar';
+import { clamp01 } from '@ashfox/internal-contracts';
 import { parseSurfaceColor } from '../../../../textures/color';
 import type {
   CompiledVfx,

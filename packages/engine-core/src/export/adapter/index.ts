@@ -3,7 +3,8 @@ import type { AssetId, CubeNode, PlaneNode, ProjectDocument, TextureAsset } from
 import { cubeGeometryCorners } from '../../model';
 import { effectivelyVisibleSceneNodeIds } from '../../sceneVisibility';
 import { resourceToken } from '../../resourceToken';
-import type { ExportFormatProfile, MinecraftTextureBinding } from './contract';
+import type { ExportFormatProfile } from '../../model/exportFormat';
+import type { MinecraftTextureBinding } from './contract';
 import { type ExportPreset } from '../compatibility';
 import { exportProfileForAdapter } from '../compatibility/profiles';
 import { readExportAdapterInput, type ExportAdapterInput } from '../../project/exportInput';
