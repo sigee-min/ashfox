@@ -8,6 +8,7 @@ import { collectBlockAssigns } from '../../project/program/syntax/blockLowering'
 import type { VfxSourceUnit } from '../../project/vfx/contract';
 import { readVfxEmitter } from '../../project/vfx/emitters';
 import { failVfx, type VfxParamEnv } from '../../project/vfx/expr';
+import { assertUniqueVfxStatements, assertVfxKey, VFX_KEYS } from '../../project/vfx/keys';
 import { buildVfxRecipe, readPaletteBlockWithEnv, readVfxElement } from '../../project/vfx/source';
 import type { VfxElementSpec, VfxEmitterSpec, VfxPalette, VfxRecipe } from '../../vfx/contract';
 
@@ -32,8 +33,13 @@ export interface VfxModuleIndex {
   >;
 }
 
-const mergeBlocks = (base: AshfoxNamedBlock, override?: AshfoxNamedBlock): AshfoxNamedBlock => {
-  if (!override) return base;
+const mergeBlocks = (
+  base: AshfoxNamedBlock,
+  override: AshfoxNamedBlock,
+  file: string,
+): AshfoxNamedBlock => {
+  // Merging collapses repeats last-wins; reject them first, as direct blocks do.
+  assertUniqueVfxStatements(override.block, file);
   const mergedAssigns = new Map<string, AshfoxStatement>();
   const subBlocks = new Map<string, AshfoxNamedBlock>();
   const pushStmt = (stmt: AshfoxStatement) => {
@@ -163,13 +169,28 @@ const readUseOverrides = (
   stmt: AshfoxBareStmt,
   file: string,
   entryDesignEnv: ReadonlyMap<string, AshfoxExpr>,
-): Map<string, AshfoxExpr> =>
-  stmt.block
-    ? substituteOverridesDesigns(
-        collectBlockAssigns(stmt.block, file, failVfx, false),
-        entryDesignEnv,
-      )
-    : new Map();
+): Map<string, AshfoxExpr> => {
+  if (!stmt.block) return new Map();
+  assertUniqueVfxStatements(stmt.block, file);
+  return substituteOverridesDesigns(
+    collectBlockAssigns(stmt.block, file, failVfx, false),
+    entryDesignEnv,
+  );
+};
+
+const assertUseOverrideKeys = (
+  stmt: AshfoxBareStmt,
+  params: Readonly<Record<string, AshfoxExpr>>,
+  withRoot: boolean,
+  file: string,
+): void => {
+  const allowed = [...Object.keys(params), ...(withRoot ? VFX_KEYS.root : [])];
+  for (const child of stmt.block?.statements ?? []) {
+    if (child.kind === 'assign' && !allowed.includes(child.path)) {
+      failVfx(file, child.span, 'declared param or root key', child.path, allowed);
+    }
+  }
+};
 
 const inheritRecipeAssign = (
   stmt: Extract<AshfoxStatement, { readonly kind: 'assign' }>,
@@ -177,7 +198,9 @@ const inheritRecipeAssign = (
   env: VfxParamEnv,
   inheritedProps: Map<string, AshfoxExpr>,
   paletteOwnerRef: { owner: string },
+  file: string,
 ): void => {
+  assertVfxKey(stmt.path, 'root', file, stmt.span);
   if (stmt.path === 'palette') {
     if (!inheritedProps.has('palette')) {
       inheritedProps.set('palette', substituteExprDesigns(stmt.value, env));
@@ -201,12 +224,17 @@ const addRecipeStatement = (
   paletteOwnerRef: { owner: string },
 ): void => {
   if (stmt.kind === 'assign') {
-    inheritRecipeAssign(stmt, ownerPath, env, inheritedProps, paletteOwnerRef);
+    inheritRecipeAssign(stmt, ownerPath, env, inheritedProps, paletteOwnerRef, file);
     return;
   }
-  if (stmt.kind !== 'named-block') return;
-  if (stmt.blockKind === 'element') elementsOut.push(readVfxElement(stmt, file, env));
-  else if (stmt.blockKind === 'emitter') emittersOut.push(readVfxEmitter(stmt, file, env));
+  if (stmt.kind === 'named-block' && stmt.blockKind === 'element') {
+    elementsOut.push(readVfxElement(stmt, file, env));
+  } else if (stmt.kind === 'named-block' && stmt.blockKind === 'emitter') {
+    emittersOut.push(readVfxEmitter(stmt, file, env));
+  } else {
+    const actual = stmt.kind === 'named-block' ? stmt.blockKind : stmt.kind;
+    failVfx(file, stmt.span, 'recipe statement', actual, ['element', 'emitter']);
+  }
 };
 
 const expandRecipeUse = (
@@ -235,7 +263,7 @@ const expandRecipeUse = (
     );
   }
   for (const [k, v] of overrides) {
-    if (k === 'duration' || k === 'fps' || k === 'loop' || k === 'palette') {
+    if ((VFX_KEYS.root as readonly string[]).includes(k)) {
       inheritedProps.set(k, v);
       if (k === 'palette') paletteOwnerRef.owner = file;
     }
@@ -255,7 +283,7 @@ const resolveEntryElement = (
   if (!tpl) return failVfx(file, stmt.span, 'exported VFX element', stmt.typeRef);
   const resolvedStmt = substituteNamedBlockDesigns(stmt, entryDesignEnv);
   return readVfxElement(
-    mergeBlocks(tpl.block, resolvedStmt),
+    mergeBlocks(tpl.block, resolvedStmt, file),
     file,
     envForOwner(idx, tpl.alias, tpl.ownerPath, entryParams),
   );
@@ -274,7 +302,7 @@ const resolveEntryEmitter = (
   if (!tpl) return failVfx(file, stmt.span, 'exported VFX emitter', stmt.typeRef);
   const resolvedStmt = substituteNamedBlockDesigns(stmt, entryDesignEnv);
   return readVfxEmitter(
-    mergeBlocks(tpl.block, resolvedStmt),
+    mergeBlocks(tpl.block, resolvedStmt, file),
     file,
     envForOwner(idx, tpl.alias, tpl.ownerPath, entryParams),
   );
@@ -382,6 +410,10 @@ const applyUseStatement = (
   const target = useTargetName(useStmt, entryPath);
   const overrides = readUseOverrides(useStmt, entryPath, entryDesignEnv);
   const rec = idx.recipes.get(target);
+  const owner = rec ?? idx.elements.get(target) ?? idx.emitters.get(target);
+  if (owner) {
+    assertUseOverrideKeys(useStmt, idx.paramsByAlias.get(owner.alias) ?? {}, !!rec, entryPath);
+  }
   if (rec) {
     for (const [k, v] of envForOwner(idx, rec.alias, rec.ownerPath, overrides)) rootEnv.set(k, v);
     expandRecipeUse(

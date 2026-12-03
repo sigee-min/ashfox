@@ -3,7 +3,7 @@ import type { AshfoxExpr } from '../../project/program/syntax/blockAst';
 import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/designResolve';
 import { isVirtualLibrarySpecifier, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { VfxInputError, type VfxSourceUnit } from '../../project/vfx/contract';
-import { asName, type VfxParamEnv } from '../../project/vfx/expr';
+import { asName, VFX_HEX, type VfxParamEnv } from '../../project/vfx/expr';
 import { parseVfxSource } from '../../project/vfx/source';
 import { auditVfx } from '../../vfx/audit';
 import { compileVfxRecipe } from '../../vfx/compile';
@@ -248,6 +248,19 @@ const lookupPalette = (
       pointer: 'palette',
       expected: 'known or imported palette name',
       actual: paletteRef,
+    });
+  }
+  // Design-derived palettes may carry #rrggbbaa; VFX palettes are opaque (alpha curves own alpha).
+  const translucent = [resolved.core, resolved.mid, resolved.edge, resolved.smoke].find(
+    (hex) => !VFX_HEX.test(hex),
+  );
+  if (translucent) {
+    throw new VfxInputError({
+      code: 'vfx.palette',
+      file: entryPath,
+      pointer: 'palette',
+      expected: 'palette of opaque #rrggbb colors',
+      actual: `${paletteRef} has ${translucent}`,
     });
   }
   return resolved;

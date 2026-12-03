@@ -2,6 +2,8 @@
 
 네이티브 VFX 파일은 `ashfox 1` 헤더 뒤에 `vfx <name> { ... }` 또는 공유 팔레트 `module <name> { ... }`를 선언합니다.
 
+모든 VFX 블록의 키 집합은 닫혀 있습니다. 알 수 없거나 중복된 키, 알 수 없는 열거값(blend, loop, primitive, texture, dissolve, shape, particle, easing), 알파 `#rrggbbaa` 팔레트 색은 컴파일 진단입니다. 팔레트 색은 불투명 `#rrggbb`이며 투명도는 `alpha` 곡선으로 표현합니다. 곡선 이징은 `linear`, `ease_in`, `ease_out`, `ease_in_out`, `snap`입니다.
+
 ## 루트 계약
 
 | 선언 / 필드 | 계약 |
@@ -17,19 +19,19 @@
 
 ## 지오메트리 요소 (`element <id> : <primitive>`)
 
-`element` 공통 속성: `at = <start>..<end>;`, `blend = additive | blend | premul;`, `texture <kind> { ... }`, `dissolve <mode> { ... }`, `position`, `rotation`, `scale`, `alpha`, `color` / `color_over_life`.
+`element` 공통 속성: `at = <start>..<end>;`, `blend = additive | blend | premul;`, `texture <kind> { ... }`, `dissolve <mode> { ... }`, `position`, `rotation`, `spin`, `scale`, `alpha`, `color = core | mid | edge | smoke;`.
 
 - **프리미티브**:
   - `: slash_arc` — `radius = inner..outer;`, `arc = startDeg..endDeg;`, `pitch`, `segments`, `tip_taper`, `crossed`
-  - `: ribbon` — `points = [(x, y, z), ...];`, `width = start..end;`, `profile = crossed | tube;`
-  - `: ring` — `radius = inner..outer;`, `segments`, `bevel_height`, `ripple_amp`, `ripple_freq`
-  - `: beam` — `start = (x, y, z);`, `end = (x, y, z);`, `width`, `style = column | lightning;`, `jagged_amp`, `forks`, `fork_depth`, `seed`
+  - `: ribbon` — `points = [(x, y, z), ...];`, `width_start`, `width_end`, `profile = crossed | tube;`
+  - `: ring` — `radius = inner..outer;`, `segments`, `bevel`, `ripple_amp`, `ripple_freq`
+  - `: beam` — `start = (x, y, z);`, `end = (x, y, z);`, `width`, `style = column | lightning;`, `jagged`, `forks`, `fork_depth`, `seed`
   - `: dome` — `shape = hemisphere | sphere | cone | torus;`, `radius`, `inner_radius`, `height`, `subdiv = 1 | 2;`
 - **절차적 텍스처 (`texture <kind>`)**: `slash_streak`, `radial_flare`, `starburst`, `ring_wave`, `magic_circle`, `stylized_smoke` (`width`, `height`, `posterize`, `bristles`, `spikes`, `runes`, `rings`, `curl_scale`, `tint`, `seed`).
 - **디졸브 스트립 (`dissolve <mode>`)**: `voronoi`, `simplex`, `directional_wipe`, `radial_noise` (`frames`, `edge_width`, `edge_glow = core | mid | edge | smoke;`, `direction`, `seed`).
 
 ## 입자 방출기 (`emitter <id> : voxel_burst`)
 
-`emitter` 내부: `at = <start>..<end>;`, `seed`, `count`, `shape` (`point`, `cone(angle, radius)`, `sphere(radius)`, `ring(radius[, inner])`, `box(x, y, z)`, `arc(sweep, radius)`), `particle = voxel_cube | shard | puff | cross_card;`, `speed = min..max;`, `life = min..max;`, `gravity`, `drag`, `turbulence = curl(freq, amp);`, `vortex { axis; center; strength; radial_pull; }`, `ground { y; bounce; friction; }`, `size_over_life`, `color_over_life`, `velocity_stretch`, `blend`.
+`emitter` 내부: `at = <start>..<end>;`, `seed`, `count`, `shape` (`point`, `cone(angle, radius)`, `sphere(radius)`, `ring(radius[, inner])`, `box(x, y, z)`, `arc(sweep, radius)`), `particle = voxel_cube | shard | puff | cross_card;`, `speed = min..max;`, `life = min..max;`, `gravity`, `drag`, `turbulence = curl(freq, amp);`, `vortex { axis; center; strength; radial_pull; }`, `ground { y; bounce; friction; }`, `size_over_life`, `color_over_life`, `velocity_stretch`, `spin_speed`, `blend = additive | blend | premul;`.
 
 작성 워크플로·플립북 캡처·전달 규칙은 [스타일라이즈드 VFX 제작과 검토](../guides/vfx.md)를 참고하세요.

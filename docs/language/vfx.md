@@ -2,6 +2,8 @@
 
 Native VFX files use `ashfox 1` followed by `vfx <name> { ... }` or shared `module <name> { ... }` palette modules.
 
+Every VFX block has a closed key set: an unknown or repeated key, an unknown enum value (blend, loop, primitive, texture, dissolve, shape, particle, easing), or an alpha `#rrggbbaa` palette color is a compile diagnostic. Palette colors are opaque `#rrggbb`; fade with `alpha` curves. Curve easings are `linear`, `ease_in`, `ease_out`, `ease_in_out`, and `snap`.
+
 ## Root contract
 
 | Declaration / field | Contract |
@@ -17,19 +19,19 @@ Native VFX files use `ashfox 1` followed by `vfx <name> { ... }` or shared `modu
 
 ## Geometric elements (`element <id> : <primitive>`)
 
-Common properties inside `element`: `at = <start>..<end>;`, `blend = additive | blend | premul;`, `texture <kind> { ... }`, `dissolve <mode> { ... }`, `position`, `rotation`, `scale`, `alpha`, `color` / `color_over_life`.
+Common properties inside `element`: `at = <start>..<end>;`, `blend = additive | blend | premul;`, `texture <kind> { ... }`, `dissolve <mode> { ... }`, `position`, `rotation`, `spin`, `scale`, `alpha`, `color = core | mid | edge | smoke;`.
 
 - **Primitives**:
   - `: slash_arc` — `radius = inner..outer;`, `arc = startDeg..endDeg;`, `pitch`, `segments`, `tip_taper`, `crossed`
-  - `: ribbon` — `points = [(x, y, z), ...];`, `width = start..end;`, `profile = crossed | tube;`
-  - `: ring` — `radius = inner..outer;`, `segments`, `bevel_height`, `ripple_amp`, `ripple_freq`
-  - `: beam` — `start = (x, y, z);`, `end = (x, y, z);`, `width`, `style = column | lightning;`, `jagged_amp`, `forks`, `fork_depth`, `seed`
+  - `: ribbon` — `points = [(x, y, z), ...];`, `width_start`, `width_end`, `profile = crossed | tube;`
+  - `: ring` — `radius = inner..outer;`, `segments`, `bevel`, `ripple_amp`, `ripple_freq`
+  - `: beam` — `start = (x, y, z);`, `end = (x, y, z);`, `width`, `style = column | lightning;`, `jagged`, `forks`, `fork_depth`, `seed`
   - `: dome` — `shape = hemisphere | sphere | cone | torus;`, `radius`, `inner_radius`, `height`, `subdiv = 1 | 2;`
 - **Procedural textures (`texture <kind>`)**: `slash_streak`, `radial_flare`, `starburst`, `ring_wave`, `magic_circle`, `stylized_smoke` (`width`, `height`, `posterize`, `bristles`, `spikes`, `runes`, `rings`, `curl_scale`, `tint`, `seed`).
 - **Dissolve strips (`dissolve <mode>`)**: `voronoi`, `simplex`, `directional_wipe`, `radial_noise` (`frames`, `edge_width`, `edge_glow = core | mid | edge | smoke;`, `direction`, `seed`).
 
 ## Particle emitters (`emitter <id> : voxel_burst`)
 
-Inside `emitter`: `at = <start>..<end>;`, `seed`, `count`, `shape` (`point`, `cone(angle, radius)`, `sphere(radius)`, `ring(radius[, inner])`, `box(x, y, z)`, `arc(sweep, radius)`), `particle = voxel_cube | shard | puff | cross_card;`, `speed = min..max;`, `life = min..max;`, `gravity`, `drag`, `turbulence = curl(freq, amp);`, `vortex { axis; center; strength; radial_pull; }`, `ground { y; bounce; friction; }`, `size_over_life`, `color_over_life`, `velocity_stretch`, and `blend`.
+Inside `emitter`: `at = <start>..<end>;`, `seed`, `count`, `shape` (`point`, `cone(angle, radius)`, `sphere(radius)`, `ring(radius[, inner])`, `box(x, y, z)`, `arc(sweep, radius)`), `particle = voxel_cube | shard | puff | cross_card;`, `speed = min..max;`, `life = min..max;`, `gravity`, `drag`, `turbulence = curl(freq, amp);`, `vortex { axis; center; strength; radial_pull; }`, `ground { y; bounce; friction; }`, `size_over_life`, `color_over_life`, `velocity_stretch`, `spin_speed`, and `blend = additive | blend | premul;`.
 
 See [VFX creation and review](../guides/vfx.md) for authoring workflow, flipbook capture, and delivery details.
