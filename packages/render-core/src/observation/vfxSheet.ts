@@ -83,10 +83,7 @@ const setupVfxCamera = (
   }
 };
 
-export const captureVfxFlipbook = (
-  vfx: CompiledVfx,
-  v: ViewOptions,
-): { mime: string; data: string } => {
+const captureVfxFlipbook = (vfx: CompiledVfx, v: ViewOptions): { mime: string; data: string } => {
   const cols = Math.max(1, vfx.flipbookManifest.columns);
   const rows = Math.max(1, vfx.flipbookManifest.rows);
   const tileW = Math.max(16, Math.floor(v.width / cols));

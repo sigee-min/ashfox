@@ -3,7 +3,7 @@ import type { ProjectDocument } from '@ashfox/engine-core';
 import { projectToThreeScene } from '../projection';
 import type { ProjectSceneProjection } from '../sceneTypes';
 
-export interface CaptureProjectionOptions {
+interface CaptureProjectionOptions {
   showTextures?: boolean;
 }
 

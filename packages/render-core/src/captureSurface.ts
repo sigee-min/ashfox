@@ -29,7 +29,7 @@ interface CaptureSurfaceSharedOptions extends CaptureDimensions {
 export const requiredCaptureForward = (document: ProjectDocument): ProjectForwardDirection =>
   document.settings.forward;
 
-export type CaptureSurfaceOptions = Readonly<
+type CaptureSurfaceOptions = Readonly<
   CaptureSurfaceSharedOptions & {
     cameraMode: CameraMode;
   }

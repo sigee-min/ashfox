@@ -12,7 +12,7 @@ const UNDERSCORE_VARIANT_RE =
   /(?:^|_)(?:variant_group|expression)_([a-z0-9-]+?)(?:_(?:left|right))?$/iu;
 
 /** Resolved glTF expression-variant target tracked for canonical clip-switch reset. */
-export interface GltfExpressionVariantTarget {
+interface GltfExpressionVariantTarget {
   readonly object: THREE.Object3D;
   readonly isNeutral: boolean;
   readonly restScale: readonly [number, number, number];
