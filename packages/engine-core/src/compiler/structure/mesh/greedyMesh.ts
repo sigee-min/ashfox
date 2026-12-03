@@ -44,8 +44,8 @@ import {
   writeSpecBoxUv,
   type CachedBlockState,
   type EmitCulledQuadFn,
-  type LocalBoxSpec,
 } from './shapes';
+import type { LocalBoxSpec } from './subvoxelBox';
 import { DIRS6, voxelAt } from '../gridQuery';
 import { emitArchitecturalTrims } from '../trim/trim';
 import {

@@ -23,7 +23,8 @@ import {
   finalizeMeshBatchBuffers,
 } from './atlasDemote';
 import { synthesizeStructureAtlasPbr, type PackedTilePbrRegion } from '../tiles/tilePbr';
-import { isSeedInvariantTile, paintTileRects, type TileRect } from '../tiles/tiles';
+import { isSeedInvariantTile, paintTileRects } from '../tiles/tiles';
+import type { TileRect } from '../tiles/tilePalette';
 
 export type AtlasBatchLayer = StructureBakedBatch['layer'];
 export interface AtlasBatchDraft {

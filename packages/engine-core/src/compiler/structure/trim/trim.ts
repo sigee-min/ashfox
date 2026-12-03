@@ -3,9 +3,17 @@ import type { MeshCtx, NonFullScratch } from '../mesh/batch';
 import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
 import { emitRuns } from '../mesh/greedyMask';
 import { isInteriorRoomAirCell } from '../interior/shell';
-import type { LocalBoxSpec } from '../mesh/shapes';
+import type { LocalBoxSpec } from '../mesh/subvoxelBox';
 import { CARDINALS, OPPOSITE, voxelAt } from '../gridQuery';
-import * as sv from '../mesh/subvoxel';
+import {
+  OUTWARD,
+  collectBeltCourseLevels,
+  corbelStepSpecs,
+  isTimberRoom,
+  openingSpan,
+  pilasterSpecs,
+  windowMullionSpecs,
+} from '../mesh/subvoxelTrim';
 import {
   DIR_BIT,
   emitChimneyCaps,
@@ -76,7 +84,7 @@ const emitPilasterCol = (
   prof: TrimProfile,
 ): number => {
   const yEnd = Math.min(room.to[1], t.ctx.maxY - 1);
-  const specs = sv.pilasterSpecs(ox, oz, prof.primaryTile, prof.pilasterDepth);
+  const specs = pilasterSpecs(ox, oz, prof.primaryTile, prof.pilasterDepth);
   const skips = [
     DIR_BIT[ox < 0 ? 'east' : 'west'],
     DIR_BIT[oz < 0 ? 'south' : 'north'] | DIR_BIT[ox < 0 ? 'west' : 'east'],
@@ -109,7 +117,7 @@ const emitCornerPilasters = (t: TrimCtx): number => {
   for (const r of t.ctx.grid.rooms) {
     if (!r.enclosed) continue;
     const prof = resolveRoomTrimProfile(t.ctx.grid, r.name, t.profile);
-    if (!prof.alwaysCornerPilasters && !sv.isTimberRoom(t.ctx.grid, t.ctx.descriptors, r)) continue;
+    if (!prof.alwaysCornerPilasters && !isTimberRoom(t.ctx.grid, t.ctx.descriptors, r)) continue;
     const xs: readonly [number, -1 | 1][] = [
       [r.from[0], -1],
       [r.to[0], 1],
@@ -133,7 +141,7 @@ const emitBeltRun = (
   uMax: number,
   prof: TrimProfile,
 ) => {
-  const [ox, oz] = sv.OUTWARD[dir];
+  const [ox, oz] = OUTWARD[dir];
   const at = (u: number): V3 => [ax ? u : fixed, y, ax ? fixed : u];
   return emitRuns(
     0,
@@ -178,7 +186,7 @@ const emitBeltRun = (
 const emitFloorBeltCourses = (t: TrimCtx): number => {
   const [w, _h, d] = t.ctx.grid.size;
   let count = 0;
-  for (const y of sv.collectBeltCourseLevels(t.ctx.grid)) {
+  for (const y of collectBeltCourseLevels(t.ctx.grid)) {
     if (y <= 0 || y >= t.ctx.maxY) continue;
     const prof = resolveTrimProfileAt(
       t.ctx.grid,
@@ -196,10 +204,10 @@ const emitCorbelCell = (t: TrimCtx, x: number, y: number, z: number): number => 
   const vy = y - 1;
   if ((x + z) % 3 !== 0 || !trimSolid(t, x, y, z) || trimVox(t, x, vy, z) > 0) return 0;
   if (isInteriorRoomAirCell(t.ctx.grid.rooms, x, vy, z)) return 0;
-  const dir = CARDINALS.find((c) => trimSolid(t, x - sv.OUTWARD[c][0], vy, z - sv.OUTWARD[c][1]));
+  const dir = CARDINALS.find((c) => trimSolid(t, x - OUTWARD[c][0], vy, z - OUTWARD[c][1]));
   if (!dir) return 0;
   const prof = resolveTrimProfileAt(t.ctx.grid, x, y, z, t.profile);
-  const specs = sv.corbelStepSpecs(dir, prof.corbelTile, prof.bracketTile);
+  const specs = corbelStepSpecs(dir, prof.corbelTile, prof.bracketTile);
   return emitTrimSpecs(t, [x, vy, z], specs, DIR_BIT[OPPOSITE[dir]] | DIR_BIT.up);
 };
 
@@ -218,7 +226,7 @@ const emitJettyCorbels = (t: TrimCtx): number => {
 };
 
 const emitOpeningJambs = (t: TrimCtx, op: StructureOpeningMeta, tileId: string): number => {
-  const { tx, tz } = sv.openingSpan(op);
+  const { tx, tz } = openingSpan(op);
   const yMax = Math.min(op.to[1], t.ctx.maxY - 1);
   const jamb = (x: number, z: number, u0: number, u1: number) =>
     emitRuns(
@@ -251,7 +259,7 @@ const emitOpeningHeader = (
 ): number => {
   const hy = op.to[1] + 1;
   if (hy >= t.ctx.maxY) return 0;
-  const { tx, tz, len } = sv.openingSpan(op);
+  const { tx, tz, len } = openingSpan(op);
   const ok = (u: number) => trimSolid(t, op.from[0] + u * tx, hy, op.from[2] + u * tz);
   return emitRuns(-1, len + 1, ok, (u0, u1) => {
     const pos: V3 = [op.from[0] + u0 * tx, hy, op.from[2] + u0 * tz];
@@ -281,7 +289,7 @@ const emitWindowMullions = (
   len: number,
   mullionTile: string,
 ): number => {
-  const [vS, hS] = sv.windowMullionSpecs(ax, mullionTile);
+  const [vS, hS] = windowMullionSpecs(ax, mullionTile);
   const [y0, yMax] = [op.from[1], Math.min(op.to[1], t.ctx.maxY - 1)];
   const isM = (cx: number, y: number, cz: number) => {
     const v = voxelAt(t.ctx.grid, cx, y, cz);
@@ -338,7 +346,7 @@ const emitWindowFlowerBox = (
   len: number,
   primaryTile: string,
 ): number => {
-  const [ox, oz] = sv.OUTWARD[op.wall];
+  const [ox, oz] = OUTWARD[op.wall];
   return emitRuns(
     0,
     len,
@@ -410,7 +418,7 @@ const emitWindowSillExtras = (
 };
 
 const emitWindowExtras = (t: TrimCtx, op: StructureOpeningMeta, prof: TrimProfile): number => {
-  const { alongX, tx, tz, len } = sv.openingSpan(op);
+  const { alongX, tx, tz, len } = openingSpan(op);
   const sy = op.from[1] - 1;
   const sill = sy >= 0 && sy < t.ctx.maxY ? emitWindowSillExtras(t, op, sy, tx, tz, len, prof) : 0;
   return sill + emitWindowMullions(t, op, alongX, tx, tz, len, prof.mullionTile);

@@ -3,23 +3,6 @@ import type { ParsedBlockState } from '../../../project/structure/state';
 import type { BlockDescriptor, BlockRenderLayer } from '../tiles/blocks';
 import { bx, em, MASK_D, MASK_U, MASK_UD, rotateBox, type LocalBoxSpec } from './subvoxelBox';
 
-export { rotateBox, type LocalBoxSpec };
-export {
-  OUTWARD,
-  PERP_DIRS,
-  chimneyCapSpecs,
-  collectBeltCourseLevels,
-  corbelStepSpecs,
-  isChimneyBrickTile,
-  isSolidOpaqueAt,
-  isTimberRoom,
-  isTrueAirAt,
-  openingSpan,
-  pilasterSpecs,
-  windowMullionSpecs,
-  writeStripSpec,
-} from './subvoxelTrim';
-
 const stairStepBoxes = (
   shape: string,
   y0: number,

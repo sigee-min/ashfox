@@ -26,7 +26,7 @@ import {
   recordRoofMaxY,
   type FloorRoomEnvelope,
 } from './massing';
-import type { RoofVoxelAccess } from '../roof/roofValley';
+import type { RoofVoxelAccess } from '../roof/roofTypes';
 import { mirrorBlockState, rotateBlockState } from '../../../project/structure/state';
 
 const CW_FACING: readonly CardinalFacing[] = ['north', 'east', 'south', 'west'];

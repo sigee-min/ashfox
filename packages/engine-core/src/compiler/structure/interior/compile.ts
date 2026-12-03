@@ -22,8 +22,6 @@ import { generateInteriorSunShafts, generateTranslucentWindowPanes } from './sun
 import { buildSculptedVolumes } from './volume';
 import type { AlcoveCarveSpec } from './volumeOps';
 
-export type { CompiledInteriorRoom };
-
 const collectCorbelCandidates = (room: StructureRoomMeta): readonly IntVec3[] => {
   if (room.from[1] <= 0) return [];
   const y = room.from[1] - 1;

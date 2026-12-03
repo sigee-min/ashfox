@@ -5,7 +5,7 @@ import {
 } from '../../project/directory/declarations';
 import { buildStdPackageEntry, isStdLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { elaborateModelVariants } from '../../project/program/asset/variants';
-import { collectStructureOnlyCustomPaths } from './structure';
+import { collectStructureOnlyCustomPaths } from './structureCustom';
 import type { DirectoryWorkspaceCache } from './cache';
 import { sealWorkspaceCandidate } from '../../project/workspace/seal';
 import {

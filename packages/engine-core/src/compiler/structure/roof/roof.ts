@@ -23,14 +23,6 @@ import {
   type AbuttingGableEnds,
 } from './roofAbut';
 
-export type {
-  RoofEmitResult,
-  RoofOpInput,
-  StateResolver,
-  VoxelCarver,
-  VoxelSetter,
-} from './roofTypes';
-
 const fillGableSpan = (
   axis: 'x' | 'z',
   fixed: number,
