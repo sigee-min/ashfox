@@ -9,11 +9,11 @@ and a `.structure.json` (`PlayableStructureMeta`) runtime manifest for game engi
 
 Use the shared `ashfox 1` header with an entry `structure`, a `compound`, or a reusable `module`:
 
-| Unit                 | Role                               | Allowed declarations                                                                                              |
-| -------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `structure id { … }` | Buildable building entry           | `import`, `density`, `seed`, `size`, `data_version`, `params`, `outputs`, `preview`, `palette`, `prefab`, `floor`, `staircase`, `roof`, `furnish`, `weathering`, `anchor`, `volume`, `zone`, `mc_block`, voxel ops |
-| `compound id { … }`  | Multi-building layout entry        | Same as `structure`, importing child `structure` entries for `compound_place`                                     |
-| `module id { … }`    | Shared prefab, schema & furnishing library | `import`, `palette`, `export schema`, `export prefab`, `prefab`                                              |
+| Unit                 | Role                                       | Allowed declarations                                                                                                                                                                                               |
+| -------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `structure id { … }` | Buildable building entry                   | `import`, `density`, `seed`, `size`, `data_version`, `params`, `outputs`, `preview`, `palette`, `prefab`, `floor`, `staircase`, `roof`, `furnish`, `weathering`, `anchor`, `volume`, `zone`, `mc_block`, voxel ops |
+| `compound id { … }`  | Multi-building layout entry                | Same as `structure`, importing child `structure` entries for `compound_place`                                                                                                                                      |
+| `module id { … }`    | Shared prefab, schema & furnishing library | `import`, `palette`, `export schema`, `export prefab`, `prefab`                                                                                                                                                    |
 
 - `density = 1 | 2;`: procedural multi-tile texture resolution (`16px` at `1`, `32px` at `2`, defaults to `2`).
 - `seed = 101;`: deterministic PRNG seed for `mix(...)` palettes, weathering, and surface grain.
@@ -43,23 +43,23 @@ palette {
 
 Inside `prefab Name { … }` (or `export prefab Name { … }` in a `module`) and at the top level of `structure` / `compound`, compose buildings using `{ key = value; }` blocks:
 
-| Operation | Behavior |
-| --- | --- |
-| `floor name { y = 0b; height = 4b; [jetty = 1b;] … }` | Scope rooms and facades to one story (`height >= 3b`) with optional cantilevered `jetty` overhang (`0b..2b`) |
-| `room id { from = (x, z); size = (w, d); kind = …; floor = k; wall = k; … }` | Declare semantic room (open identifier such as `living`, `tavern`, `bedroom`, or custom game role) |
-| `facade <targets> { door { … } window { … } arch { … } bay_window { … } arcade { … } }` | Place doors (with `porch { … }`), shuttered windows, `bay_window` alcoves, `arcade` colonnades, and arches |
-| `staircase { in_room = r; style = straight\|l_turn\|u_turn\|spiral; at = (x, z); … }` | Generate stairs with protected `>= 2b` headroom and automatic upper-slab cuts |
-| `roof { on = r; style = gable\|hip\|pyramid\|spire\|flat_parapet\|cantilever\|armored_bulkhead; axis = x\|z; … }` | Build pitched stair roofs, `spire` turrets, or deck roofs (`flat_parapet`, `cantilever`, `armored_bulkhead`) with dormers and chimneys |
-| `interior [room] { dna { … } architecture { … } … }` | Author cross-genre 5-layer interior shells, sculpted volumes, props, drapery, tabletop stories, 2-bounce radiosity GI, and volumetric `sun_shaft` beams |
-| `furnish room { place_anchor { … } hang { … } }` | Anchor furniture prefabs to corners/walls/center and hang ceiling lights |
+| Operation                                                                                                                                                | Behavior                                                                                                                                                                    |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `floor name { y = 0b; height = 4b; [jetty = 1b;] … }`                                                                                                    | Scope rooms and facades to one story (`height >= 3b`) with optional cantilevered `jetty` overhang (`0b..2b`)                                                                |
+| `room id { from = (x, z); size = (w, d); kind = …; floor = k; wall = k; … }`                                                                             | Declare semantic room (open identifier such as `living`, `tavern`, `bedroom`, or custom game role)                                                                          |
+| `facade <targets> { door { … } window { … } arch { … } bay_window { … } arcade { … } }`                                                                  | Place doors (with `porch { … }`), shuttered windows, `bay_window` alcoves, `arcade` colonnades, and arches                                                                  |
+| `staircase { in_room = r; style = straight\|l_turn\|u_turn\|spiral; at = (x, z); … }`                                                                    | Generate stairs with protected `>= 2b` headroom and automatic upper-slab cuts                                                                                               |
+| `roof { on = r; style = gable\|hip\|pyramid\|spire\|flat_parapet\|cantilever\|armored_bulkhead; axis = x\|z; … }`                                        | Build pitched stair roofs, `spire` turrets, or deck roofs (`flat_parapet`, `cantilever`, `armored_bulkhead`) with dormers and chimneys                                      |
+| `interior [room] { dna { … } architecture { … } … }`                                                                                                     | Author cross-genre 5-layer interior shells, sculpted volumes, props, drapery, tabletop stories, contact ambient occlusion, and volumetric `sun_shaft` beams                 |
+| `furnish room { place_anchor { … } hang { … } }`                                                                                                         | Anchor furniture prefabs to corners/walls/center and hang ceiling lights                                                                                                    |
 | `weathering { ground_moss { … } corner_quoin { … } chimney_soot { … } rust_streak { … } wall_breach { … } shattered_glass { … } vine_overgrowth { … } }` | Apply deterministic ground moss, corner quoins, chimney soot, metal rust streaks, circulation-safe wall breaches with rubble, shattered glass, and exterior vine overgrowth |
-| `anchor id : std.entry\|std.road\|<schema> { room = r; wall = …; … }` | Record world-connection connectors and typed gameplay anchors in `.structure.json`, `.hooks.json`, glTF `anchor_*` Empty Nodes, and `.nbt` jigsaw/block entities |
-| `zone id [: std.courtyard] { … }` | Record semantic circulation or courtyard enclosure regions |
-| `compound_place alias { at = (x, y, z); rotate = 0\|90\|180\|270; }` | Place an imported child `structure` inside a `compound` unit |
-| `for i in start..end { … }` | Deterministic compile-time loop unrolling (`<= 128` iterations, depth `<= 3`) with `${i}` interpolation and `(expr)b` integer math |
-| `set`, `box`, `hollow`, `walls`, `frame`, `carve`, `layer`, `repeat`, `mirror`, `place` | Low-level voxel, ASCII floorplan (`layer { at = …; rows = […]; map { … } }`), repeat/mirror, and prefab placement ops |
+| `anchor id : std.entry\|std.road\|<schema> { room = r; wall = …; … }`                                                                                    | Record world-connection connectors and typed gameplay anchors in `.structure.json`, `.hooks.json`, glTF `anchor_*` Empty Nodes, and `.nbt` jigsaw/block entities            |
+| `zone id [: std.courtyard] { … }`                                                                                                                        | Record semantic circulation or courtyard enclosure regions                                                                                                                  |
+| `compound_place alias { at = (x, y, z); rotate = 0\|90\|180\|270; }`                                                                                     | Place an imported child `structure` inside a `compound` unit                                                                                                                |
+| `for i in start..end { … }`                                                                                                                              | Deterministic compile-time loop unrolling (`<= 128` iterations, depth `<= 3`) with `${i}` interpolation and `(expr)b` integer math                                          |
+| `set`, `box`, `hollow`, `walls`, `frame`, `carve`, `layer`, `repeat`, `mirror`, `place`                                                                  | Low-level voxel, ASCII floorplan (`layer { at = …; rows = […]; map { … } }`), repeat/mirror, and prefab placement ops                                                       |
 
-## Interior architecture, props, and radiosity
+## Interior architecture, props, and lighting
 
 Nest `interior { … }` directly inside a `room` block (or declare `interior room_id { … }` at `structure` top level) to compose genre-coherent interiors in `1/16` sub-voxel space without stair/slab furniture hacks:
 
@@ -79,15 +79,15 @@ interior {
     story tea_ceremony { on = chabudai; }
   }
   drapery noren { kind = noren; on = doors; split_panels = 3; color = "#243b55"; }
-  lighting { bounces = 2; ambient_floor = 0.16; stained_glass_boost = 1.25; }
+  lighting { contact_ao_strength = 0.35; }
   sun_shaft { enabled = true; sun_dir = (0.3, -0.75, 0.58); intensity = 0.5; shaft_length = 6.0; }
 }
 ```
 
-- `dna { arch = …; [furn = …;] [mood = …;] [organic = 0..1;] }`: select closed architectural style DNA (`rustic`, `japanese`, `modern`, `scifi`, `gothic`, `desert`, `industrial`, `nordic`) and radiosity mood (`warm_hearth`, `zen_daylight`, `minimal_bright`, `cyber_neon`, `arcane_dusk`, `sunbaked_ochre`).
+- `dna { arch = …; [furn = …;] [mood = …;] [organic = 0..1;] }`: select closed architectural style DNA (`rustic`, `japanese`, `modern`, `scifi`, `gothic`, `desert`, `industrial`, `nordic`) and lighting mood (`warm_hearth`, `zen_daylight`, `minimal_bright`, `cyber_neon`, `arcane_dusk`, `sunbaked_ochre`).
 - `architecture`: override the 5-layer shell (`floor_pattern`, `baseboard`, `wainscot`, `molding`, `ceiling`), including `open_truss`, `slatted`, `coffered`, `vault`, `led_strip`, and `neon_channel`.
 - Volumes & anchors: `platform` / `sunken`, `mezzanine`, `open_truss`, `alcove`, `partition`, `wall_line`, `centerpiece`, and `corner` support nested furniture (`dining_set`, `l_counter`, `low_table`, `cushion`, `sofa`, `shelving`, `terminal`, `console_terminal`, `holo_screen`, `barrel_rack`, `cabinet`), hanging `drapery` (`curtains`, `noren`, `banner`, `chains`, `cables`, `pipes`), and tabletop `story` vignettes (`tavern_meal`, `tea_ceremony`, `scholar_study`, `modern_workspace`, `scifi_diagnostics`, `hearth_prep`, `alchemy_brew`).
-- Radiosity, sun shafts, and stained glass: `facade` `window`/`bay_window` entries accept `stained_glass_color = "#hex"` to render double-sided translucent glass panes and tinted 2-bounce indirect GI + volumetric `sun_shaft` additive quads. The BFS solver enforces `>= 2b` Minecraft `.nbt` (`data_version = 3955`) headroom, zero floating blocks, and unobstructed openings.
+- Lighting, sun shafts, and stained glass: Ashfox bakes no light into vertex colors. Interior `COLOR_0` carries only albedo tint and view-independent contact ambient occlusion; `lighting { contact_ao_strength = 0..1; }` overrides the mood default (also accepted: `kind`, `along`, `color`). Light fixtures are exported as runtime light descriptors, so the target engine's lights, shadows and global illumination do the shading. `facade` `window`/`bay_window` entries accept `stained_glass_color = "#hex"` to render double-sided translucent glass panes, plus volumetric `sun_shaft` additive quads. The BFS solver enforces `>= 2b` Minecraft `.nbt` (`data_version = 3955`) headroom, zero floating blocks, and unobstructed openings.
 
 ## Complete canonical example
 

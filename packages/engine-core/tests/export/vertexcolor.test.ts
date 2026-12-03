@@ -7,7 +7,15 @@ import {
   type PropGeometry,
 } from '../../src/export/targets/gltf/world/worldPropVoxels';
 import { VOXEL_AO_CURVE, aoQuadFlip, voxelAoLevel } from '../../src/math/voxelAo';
-import { samplePropLightRgb } from '../../src/compiler/structure/mesh/lighting';
+import type { StructureGrid } from '../../src/compiler/structure/contract';
+import { DIRS6 } from '../../src/compiler/structure/gridQuery';
+import { bakeSubVoxelContactAo } from '../../src/compiler/structure/interior/contactAo';
+import {
+  FACE_BASIS,
+  computeFaceShade,
+  computeStructureLighting,
+} from '../../src/compiler/structure/mesh/lighting';
+import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { writeVertexShade } from '../../src/compiler/structure/weather/vertexWeather';
 import {
   linearChannelToSrgb,
@@ -120,22 +128,83 @@ for (let i = 0; i < oak.colors.values.length; i += 1) {
   assert.ok(value >= 0 && value <= 1, `channel ${i} in range`);
 }
 
-// 7. Structure light and shade stay linear: no transfer function on the way out.
+// 7. Structure vertex shade stays linear: no transfer function on the way out.
 const shadeOut = new Array<number>(3);
 writeVertexShade(shadeOut, 0, 1, 1, 1, 3);
 assert.deepEqual(shadeOut, [0.4, 0.4, 0.4]);
 writeVertexShade(shadeOut, 0, 0.5, 0.25, 0.125, 0);
 assert.deepEqual(shadeOut, [0.5, 0.25, 0.125]);
-const lightField = {
-  size: [1, 1, 1] as const,
-  sky: Uint8Array.of(255),
-  blockR: Uint8Array.of(0),
-  blockG: Uint8Array.of(0),
-  blockB: Uint8Array.of(0),
+
+// 8. Gate: lit structure COLOR_0 carries no direction-dependent factor. A lone block under an
+// open sky has the same occlusion on all six faces, so every face must carry the same color;
+// a per-direction shade, sun term or block/torch light would split them.
+assert.ok(
+  DIRS6.every((dir) => !('shade' in FACE_BASIS[dir])),
+  'FACE_BASIS must not carry a shade',
+);
+const [gw, gh, gd] = [5, 7, 5];
+const cells = gw * gh * gd;
+const voxels = new Int32Array(cells);
+const stoneIdx = (3 * gd + 2) * gw + 2;
+voxels[stoneIdx] = 1;
+voxels[(5 * gd + 0) * gw + 0] = 2;
+const loneGrid: StructureGrid = {
+  id: 'lone',
+  dataVersion: 3955,
+  density: 1,
+  seed: 1,
+  size: [gw, gh, gd],
+  states: ['minecraft:air', 'minecraft:stone', 'minecraft:lantern'],
+  voxels,
+  customTags: new Array(cells).fill(null),
+  customPlacements: [],
+  floors: [],
+  rooms: [],
+  openings: [],
+  sockets: [],
+  hasRoofTrim: false,
+  roofCount: 0,
+  dormerCount: 0,
+  chimneyCount: 0,
+  semanticStats: {
+    roomCount: 0,
+    facadeCount: 0,
+    stairCount: 0,
+    furnishCount: 0,
+    weatheringCount: 0,
+    rawSetCount: 2,
+  },
 };
-assert.deepEqual(samplePropLightRgb(lightField, 5, 0, 0), [1, 1, 1]);
-assert.deepEqual(samplePropLightRgb(lightField, 0, -1, 0), [0.35, 0.35, 0.38]);
-const skyLit = samplePropLightRgb(lightField, 0, 0, 0);
-close(skyLit[0], 0.99 * 0.92, 1e-9, 'sky-lit red is linear');
-close(skyLit[1], 0.99 * 0.95, 1e-9, 'sky-lit green is linear');
-assert.equal(skyLit[2], 1);
+const descs = loneGrid.states.map(describeBlockState);
+const built = computeStructureLighting(loneGrid, descs);
+assert.deepEqual(Object.keys(built.lighting).sort(), ['size', 'sky']);
+assert.equal(built.lights.length, 1, 'the lantern compiles to one runtime light descriptor');
+const openSky = { size: loneGrid.size, sky: new Uint8Array(cells).fill(255) };
+for (const lighting of [openSky, built.lighting]) {
+  const faces = DIRS6.map((dir) => [
+    ...computeFaceShade(loneGrid, descs, lighting, 2, 3, 2, dir, false, gh).colors,
+  ]);
+  for (const face of faces) {
+    for (const c of face) assert.ok(c >= 0 && c <= 1, 'COLOR_0 stays in linear range');
+  }
+  if (lighting === openSky) {
+    for (const [i, face] of faces.entries()) {
+      assert.deepEqual(face, faces[0], `${DIRS6[i]} face must match: no directional shade`);
+    }
+  }
+}
+
+// 9. Interior sub-voxel COLOR_0 is contact AO only: an unoccluded box is 1 on every corner.
+const contactAo = bakeSubVoxelContactAo(
+  {
+    room_id: 'r',
+    units_per_block: 16,
+    boxes: [
+      { id: 'crate', from_16: [0, 0, 0], to_16: [16, 16, 16], tile_id: 'oak', layer: 'opaque' },
+    ],
+    clear_path_cells: [],
+    corbel_blocked_cells: [],
+  },
+  0.45,
+);
+assert.deepEqual([...contactAo.get('crate')!], new Array(24).fill(1));

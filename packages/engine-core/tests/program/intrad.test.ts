@@ -10,12 +10,9 @@ import type {
   VanillaNbtLoweringIR,
 } from '../../src/compiler/structure/interior/contract';
 import {
-  bakeSubVoxelColors0,
-  computeInteriorRadiosity,
-  computeRadiosityColorContrast,
-  defaultRadiosityConfig,
-  sampleRadiosityAt16,
-} from '../../src/compiler/structure/interior/radiosity';
+  bakeSubVoxelContactAo,
+  resolveContactAoStrength,
+} from '../../src/compiler/structure/interior/contactAo';
 import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/metaHooks';
 import {
   buildSunShaftMeshPrimitives,
@@ -153,67 +150,25 @@ const makeTavernIr = (): InteriorSubVoxelIR => {
   };
 };
 
-const testTwoBounceRadiosityAndPerformance = (): void => {
+const testSubVoxelContactAoOnly = (): void => {
   const room = makeTavernRoom();
   const ir = makeTavernIr();
-  const b1 = computeInteriorRadiosity(room, ir, { bounces: 1 }, [0.2, -0.75, 0.63]);
-  const t0 = performance.now();
-  const b2 = computeInteriorRadiosity(room, ir, { bounces: 2 }, [0.2, -0.75, 0.63]);
-  const computeMs = performance.now() - t0;
-  const b2Repeat = computeInteriorRadiosity(room, ir, { bounces: 2 }, [0.2, -0.75, 0.63]);
-
-  // The 3ms budget holds on the quiet main-branch bench; shared PR runners get a regression guard.
-  const budgetMs = process.env.ASHFOX_FULL_BENCH === '1' ? 3 : 100;
-  assert.ok(computeMs < budgetMs, `Expected < ${budgetMs}ms radiosity compute, got ${computeMs}ms`);
-  for (const k of ['bounce_r', 'bounce_g', 'bounce_b', 'sun_patch_r', 'contact_ao'] as const)
-    assert.deepEqual(b2[k], b2Repeat[k]);
-
-  const [w, _h, d] = b2.size;
-  const wallIdx = (2 * d + 3) * w + 1;
-  assert.ok(b2.bounce_r[wallIdx]! > b2.bounce_b[wallIdx]!);
-  let [sumB1, sumB2] = [0, 0];
-  for (let i = 0; i < b2.bounce_r.length; i += 1) {
-    sumB1 += b1.bounce_r[i]! + b1.bounce_g[i]! + b1.bounce_b[i]!;
-    sumB2 += b2.bounce_r[i]! + b2.bounce_g[i]! + b2.bounce_b[i]!;
-  }
-  assert.ok(sumB2 > sumB1 && computeRadiosityColorContrast(b2) > 0.15);
-  const neonIr: InteriorSubVoxelIR = {
-    ...ir,
-    boxes: [
-      ...ir.boxes,
-      box('cyan_console', [32, 16, 112], [48, 32, 128], 'neon_panel', 'emissive', {
-        semantic_tag: 'neon',
-        color_tint: '#30ebff',
-      }),
-    ],
-  };
-  const neonField = computeInteriorRadiosity(room, neonIr, defaultRadiosityConfig('cyber_neon'));
-  const neonWall = sampleRadiosityAt16(neonField, room.bounds_from, 16, 24, 116);
-  assert.ok(neonWall[2] > neonWall[0]);
-  const colors0 = bakeSubVoxelColors0(room, ir, b2);
-  assert.ok(colors0.size === ir.boxes.length && colors0.get('floor_4_2')!.length === 72);
-  const rBox = (id: string, rotation_y_deg: number) =>
-    box(id, [24, 24, 88], [72, 32, 104], 'oak_planks', 'opaque', {
-      rotation_y_deg,
-      pivot_16: [48, 24, 96],
-    });
-  const yawCols = bakeSubVoxelColors0(
-    room,
-    { ...neonIr, boxes: [...neonIr.boxes, rBox('r_0', 0), rBox('r_90', 90)] },
-    neonField,
+  const strength = resolveContactAoStrength(room.style_dna.mood);
+  assert.equal(strength, 0.45);
+  assert.equal(resolveContactAoStrength(room.style_dna.mood, 0.8), 0.8);
+  const ao = bakeSubVoxelContactAo(ir, strength);
+  assert.ok(ao.size === ir.boxes.length && ao.get('floor_4_2')!.length === 24);
+  assert.deepEqual(
+    [...ao.get('hearth_fire')!],
+    new Array(24).fill(1),
+    'emissive is never occluded',
   );
-  assert.notDeepEqual(yawCols.get('r_0'), yawCols.get('r_90'));
-  const [u255, u0] = [new Uint8Array([255]), new Uint8Array([0])];
-  const cstF = {
-    size: [1, 1, 1] as const,
-    bounce_r: u255,
-    bounce_g: u255,
-    bounce_b: u255,
-    sun_patch_r: u0,
-    sun_patch_g: u0,
-    sun_patch_b: u0,
-    contact_ao: u255,
-  };
+  for (const values of ao.values()) {
+    for (const v of values) assert.ok(v > 0 && v <= 1, 'contact AO is an occlusion scalar');
+  }
+  // The floor tile under the table leg darkens only at the corner the leg touches (up face = 4).
+  const legFloorTop = ao.get('floor_4_4')!;
+  assert.ok(legFloorTop[4 * 4 + 3]! < legFloorTop[4 * 4 + 1]!);
   const fTile = box('fl', [24, 15, 48], [40, 16, 64], 'oak_planks', 'opaque', {
     semantic_tag: 'floor_plank',
   });
@@ -224,34 +179,10 @@ const testTwoBounceRadiosityAndPerformance = (): void => {
       pivot_16: [56, 16, 56],
     });
   const aoRot = (deg: number) =>
-    bakeSubVoxelColors0(room, { ...ir, boxes: [fTile, mkCst(deg)] }, cstF, {
-      contact_ao_strength: 0.8,
-    })
+    bakeSubVoxelContactAo({ ...ir, boxes: [fTile, mkCst(deg)] }, 0.8)
       .get('fl')!
       .reduce((a, b) => a + b, 0);
   assert.ok(aoRot(90) > aoRot(0));
-};
-
-const testStainedGlassAndSubVoxelContactAo = (): void => {
-  const room = makeTavernRoom(0.75, '#e82e4a');
-  const ir = makeTavernIr();
-  const field = computeInteriorRadiosity(
-    room,
-    ir,
-    { bounces: 2, stained_glass_boost: 1.3 },
-    [0, -0.7, 0.71],
-  );
-  let maxRedPatchDiff = 0;
-  for (let i = 0; i < field.sun_patch_r.length; i += 1) {
-    maxRedPatchDiff = Math.max(maxRedPatchDiff, field.sun_patch_r[i]! - field.sun_patch_b[i]!);
-  }
-  assert.ok(maxRedPatchDiff > 40);
-  const [w, _h, d] = field.size;
-  assert.ok(
-    field.contact_ao[(1 * d + 4) * w + 4]! < 230 && field.contact_ao[(1 * d + 6) * w + 6]! === 255,
-  );
-  const legFloorTop = bakeSubVoxelColors0(room, ir, field).get('floor_4_4')!;
-  assert.ok(legFloorTop[48 + 9]! < legFloorTop[48 + 3]!);
 };
 
 const testSunShaftsPanesAndPlayableHooks = (): void => {
@@ -332,10 +263,9 @@ const testSunShaftsPanesAndPlayableHooks = (): void => {
 const testInteriorAuditPassAndFailureGates = (): void => {
   const room = makeTavernRoom(0.75, '#f59e42');
   const ir = makeTavernIr();
-  const radiosity = computeInteriorRadiosity(room, ir);
   const sunShafts = generateInteriorSunShafts(room);
   const playableMeta = emitPlayableInteriorMeta(room, ir);
-  const passInput: InteriorAuditInput = { room, ir, radiosity, sunShafts, playableMeta };
+  const passInput: InteriorAuditInput = { room, ir, sunShafts, playableMeta };
   const passReport = evaluateInteriorAudit(passInput);
 
   assert.equal(passReport.passed, true, JSON.stringify(passReport));
@@ -473,10 +403,8 @@ const testContactAoPropagationAndOversizedPropRejection = (): void => {
       `holo_screen scr { at = (4, 1, 4); size = (3, 1); facing = north; rotation_deg = ${d}; }`,
     ),
   );
-  assert.notDeepEqual(
-    h0!.grid.interiors![0]!.radiosity.bounce_b,
-    h90!.grid.interiors![0]!.radiosity.bounce_b,
-  );
+  assert.notDeepEqual(h0!.grid.interiors![0]!.ir.boxes, h90!.grid.interiors![0]!.ir.boxes);
+  assert.ok(h0!.bakedMesh.instances.every((i) => !('lightRgb' in i)));
   const lids = new Set(h0!.playableMeta.lights.map((l) => l.id));
   const tids = h0!.grid
     .interiors![0]!.playable_meta.hooks.filter((h) => h.kind === 'toggle_light')
@@ -486,8 +414,7 @@ const testContactAoPropagationAndOversizedPropRejection = (): void => {
   );
 };
 
-testTwoBounceRadiosityAndPerformance();
-testStainedGlassAndSubVoxelContactAo();
+testSubVoxelContactAoOnly();
 testSunShaftsPanesAndPlayableHooks();
 testInteriorAuditPassAndFailureGates();
 testContactAoPropagationAndOversizedPropRejection();

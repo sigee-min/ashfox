@@ -5,11 +5,9 @@ import type { BlockDescriptor } from '../tiles/blocks';
 import type { PlayableLight, StructureGrid, StructureLightingField } from '../contract';
 import { DIR_OFFSETS6 } from '../gridQuery';
 import { aoQuadFlip } from '../../../math/voxelAo';
-import { applyInteriorRadiosityBounce } from '../interior/applyBounce';
 import { collectInteriorLights } from '../meta/playableMeta';
 import {
   faceAo4,
-  isWindowInteriorFacing,
   quantizeFaceTint,
   sampleVertexWeather,
   writeVertexShade,
@@ -20,27 +18,23 @@ interface FaceBasis {
   readonly normal: IntVec3;
   readonly uAxis: IntVec3;
   readonly vAxis: IntVec3;
-  readonly shade: number;
 }
 
+/**
+ * Face frames only. No per-direction shade lives here: COLOR_0 carries albedo tint and
+ * view-independent occlusion, and the engine lights each face from its normal.
+ */
 export const FACE_BASIS: Readonly<Record<CubeFaceDirection, FaceBasis>> = {
-  north: {
-    normal: [0, 0, -1],
-    uAxis: [-1, 0, 0],
-    vAxis: [0, 1, 0],
-    shade: 0.88,
-  },
-  south: { normal: [0, 0, 1], uAxis: [1, 0, 0], vAxis: [0, 1, 0], shade: 0.88 },
-  east: { normal: [1, 0, 0], uAxis: [0, 0, -1], vAxis: [0, 1, 0], shade: 0.8 },
-  west: { normal: [-1, 0, 0], uAxis: [0, 0, 1], vAxis: [0, 1, 0], shade: 0.8 },
-  up: { normal: [0, 1, 0], uAxis: [1, 0, 0], vAxis: [0, 0, -1], shade: 1.0 },
-  down: { normal: [0, -1, 0], uAxis: [1, 0, 0], vAxis: [0, 0, 1], shade: 0.64 },
+  north: { normal: [0, 0, -1], uAxis: [-1, 0, 0], vAxis: [0, 1, 0] },
+  south: { normal: [0, 0, 1], uAxis: [1, 0, 0], vAxis: [0, 1, 0] },
+  east: { normal: [1, 0, 0], uAxis: [0, 0, -1], vAxis: [0, 1, 0] },
+  west: { normal: [-1, 0, 0], uAxis: [0, 0, 1], vAxis: [0, 1, 0] },
+  up: { normal: [0, 1, 0], uAxis: [1, 0, 0], vAxis: [0, 0, -1] },
+  down: { normal: [0, -1, 0], uAxis: [1, 0, 0], vAxis: [0, 0, 1] },
 };
 
+/** Runtime light descriptor defaults for an emissive block or prop. */
 interface EmissiveProfile {
-  readonly r: number;
-  readonly g: number;
-  readonly b: number;
   readonly kind: PlayableLight['kind'];
   readonly color: string;
   readonly intensity: number;
@@ -48,22 +42,19 @@ interface EmissiveProfile {
 }
 
 const profile = (
-  r: number,
-  g: number,
-  b: number,
   kind: PlayableLight['kind'],
   color: string,
   intensity: number,
   radius: number,
-): EmissiveProfile => ({ r, g, b, kind, color, intensity, radius });
+): EmissiveProfile => ({ kind, color, intensity, radius });
 
 const PROFILES = {
-  soul: profile(120, 235, 255, 'soul_lantern', '#78ebff', 1.15, 7),
-  rune: profile(110, 230, 245, 'emissive_prop', '#6ee6f5', 0.95, 6),
-  lantern: profile(255, 208, 128, 'lantern', '#ffd080', 1.2, 8),
-  hearth: profile(255, 165, 85, 'hearth', '#ffa555', 1.35, 9),
-  furnace: profile(255, 150, 75, 'hearth', '#ff964b', 0.95, 6),
-  torch: profile(255, 195, 110, 'torch', '#ffc36e', 0.95, 6),
+  soul: profile('soul_lantern', '#78ebff', 1.15, 7),
+  rune: profile('emissive_prop', '#6ee6f5', 0.95, 6),
+  lantern: profile('lantern', '#ffd080', 1.2, 8),
+  hearth: profile('hearth', '#ffa555', 1.35, 9),
+  furnace: profile('hearth', '#ff964b', 0.95, 6),
+  torch: profile('torch', '#ffc36e', 0.95, 6),
 } as const satisfies Record<string, EmissiveProfile>;
 
 const emissiveProfileForTag = (tag: string, desc: BlockDescriptor): EmissiveProfile | null => {
@@ -195,48 +186,36 @@ const floodSkyLight = (
   while (ring.count > 0) stepSkyNeighbors(ctx, dequeueRing(ring));
 };
 
-interface RgbCtx {
-  readonly grid: StructureGrid;
-  readonly descs: readonly BlockDescriptor[];
-  readonly blockR: Uint8Array;
-  readonly blockG: Uint8Array;
-  readonly blockB: Uint8Array;
-  readonly ring: RingQueue;
-}
-
-const seedCellGlow = (ctx: RgbCtx, idx: number, r: number, g: number, b: number): void => {
-  ctx.blockR[idx] = Math.max(ctx.blockR[idx]!, r);
-  ctx.blockG[idx] = Math.max(ctx.blockG[idx]!, g);
-  ctx.blockB[idx] = Math.max(ctx.blockB[idx]!, b);
-  enqueueRing(ctx.ring, idx);
+const lightProfileAt = (
+  grid: StructureGrid,
+  descs: readonly BlockDescriptor[],
+  emissiveAliases: ReadonlySet<string>,
+  stateProfiles: readonly (EmissiveProfile | null)[],
+  idx: number,
+): EmissiveProfile | null => {
+  const v = grid.voxels[idx]!;
+  if (v <= 0) return null;
+  const tag = grid.customTags[idx]!;
+  if (!tag) return stateProfiles[v]!;
+  return emissiveProfileForTag(tag, descs[v]!) ?? (emissiveAliases.has(tag) ? PROFILES.rune : null);
 };
 
-const seedBlockLights = (
-  ctx: RgbCtx,
+/** Emits one runtime light descriptor per emissive block or prop; nothing is baked into COLOR_0. */
+const collectBlockLights = (
+  grid: StructureGrid,
+  descs: readonly BlockDescriptor[],
   customModels: Readonly<Record<string, CompiledModel>>,
 ): readonly PlayableLight[] => {
-  const [w, h, d] = ctx.grid.size;
+  const [w, h, d] = grid.size;
   const emissiveAliases = collectEmissiveAliases(customModels);
-  const stateProfiles = precomputeStateProfiles(ctx.descs);
+  const stateProfiles = precomputeStateProfiles(descs);
   const lights: PlayableLight[] = [];
   for (let idx = 0; idx < w * h * d; idx += 1) {
-    const v = ctx.grid.voxels[idx]!;
-    if (v <= 0) continue;
+    const active = lightProfileAt(grid, descs, emissiveAliases, stateProfiles, idx);
+    if (!active) continue;
     const x = idx % w;
     const z = Math.floor(idx / w) % d;
     const y = Math.floor(idx / (w * d));
-    const tag = ctx.grid.customTags[idx]!;
-    const active = tag
-      ? (emissiveProfileForTag(tag, ctx.descs[v]!) ??
-        (emissiveAliases.has(tag) ? PROFILES.rune : null))
-      : stateProfiles[v]!;
-    if (!active) {
-      if (!tag && ctx.descs[v]!.material === 'glass' && isWindowInteriorFacing(ctx.grid, x, y, z)) {
-        seedCellGlow(ctx, idx, 235, 175, 95);
-      }
-      continue;
-    }
-    seedCellGlow(ctx, idx, active.r, active.g, active.b);
     lights.push({
       id: `light_${lights.length}`,
       position: [x - w / 2 + 0.5, y + 0.5, z - d / 2 + 0.5],
@@ -249,30 +228,11 @@ const seedBlockLights = (
   return lights;
 };
 
-const stepRgbNeighbors = (ctx: RgbCtx, cur: number): void => {
-  const [w, _h, d] = ctx.grid.size;
-  const nr = Math.max(0, ctx.blockR[cur]! - 21);
-  const ng = Math.max(0, ctx.blockG[cur]! - 21);
-  const nb = Math.max(0, ctx.blockB[cur]! - 21);
-  if (nr === 0 && ng === 0 && nb === 0) return;
-  const x = cur % w;
-  const z = Math.floor(cur / w) % d;
-  const y = Math.floor(cur / (w * d));
-  for (const [dx, dy, dz] of DIR_OFFSETS6) {
-    const nx = x + dx;
-    const ny = y + dy;
-    const nz = z + dz;
-    if (!isPassableAt(ctx.grid, ctx.descs, nx, ny, nz)) continue;
-    const nIdx = (ny * d + nz) * w + nx;
-    if (nr > ctx.blockR[nIdx]! || ng > ctx.blockG[nIdx]! || nb > ctx.blockB[nIdx]!) {
-      ctx.blockR[nIdx] = Math.max(ctx.blockR[nIdx]!, nr);
-      ctx.blockG[nIdx] = Math.max(ctx.blockG[nIdx]!, ng);
-      ctx.blockB[nIdx] = Math.max(ctx.blockB[nIdx]!, nb);
-      enqueueRing(ctx.ring, nIdx);
-    }
-  }
-};
-
+/**
+ * Sky visibility (view-independent occlusion) plus the runtime light descriptors. Block,
+ * torch, window and interior bounce light are never baked: the engine lights the structure
+ * from the compiled light descriptors.
+ */
 export const computeStructureLighting = (
   grid: StructureGrid,
   descs: readonly BlockDescriptor[],
@@ -281,58 +241,31 @@ export const computeStructureLighting = (
   readonly lighting: StructureLightingField;
   readonly lights: readonly PlayableLight[];
 } => {
-  const vol = grid.size[0] * grid.size[1] * grid.size[2];
-  const sky = new Uint8Array(vol);
-  const blockR = new Uint8Array(vol);
-  const blockG = new Uint8Array(vol);
-  const blockB = new Uint8Array(vol);
-  const ring = createRingQueue(vol);
-  floodSkyLight(grid, descs, sky, ring);
-  ring.head = 0;
-  ring.tail = 0;
-  ring.count = 0;
-  const ctx: RgbCtx = { grid, descs, blockR, blockG, blockB, ring };
-  const lights = seedBlockLights(ctx, customModels);
-  while (ring.count > 0) stepRgbNeighbors(ctx, dequeueRing(ring));
-  applyInteriorRadiosityBounce(grid, blockR, blockG, blockB);
+  const sky = new Uint8Array(grid.size[0] * grid.size[1] * grid.size[2]);
+  floodSkyLight(grid, descs, sky, createRingQueue(sky.length));
   return {
-    lighting: { size: grid.size, sky, blockR, blockG, blockB },
-    lights: collectInteriorLights(grid, lights),
+    lighting: { size: grid.size, sky },
+    lights: collectInteriorLights(grid, collectBlockLights(grid, descs, customModels)),
   };
 };
 
-const LIGHT_RGB_SCRATCH: [number, number, number] = [1, 1, 1];
+/** Occlusion floor for cells the sky never reaches (closed rooms, below ground). */
+const SKY_OCCLUSION_FLOOR = 0.4;
 
-const sampleCellLightInto = (
+/** Linear sky-visibility occlusion in [SKY_OCCLUSION_FLOOR, 1]: a scalar, never a colour. */
+const sampleSkyVisibility = (
   lighting: StructureLightingField,
   x: number,
   y: number,
   z: number,
-  out: [number, number, number],
-): void => {
+): number => {
   const size = lighting.size;
   const w = size[0];
   const d = size[2];
-  if (x < 0 || x >= w || y >= size[1] || z < 0 || z >= d) {
-    out[0] = 1;
-    out[1] = 1;
-    out[2] = 1;
-    return;
-  }
-  if (y < 0) {
-    out[0] = 0.35;
-    out[1] = 0.35;
-    out[2] = 0.38;
-    return;
-  }
-  const idx = (y * d + z) * w + x;
-  const skyLin = (lighting.sky[idx]! / 255) * 0.85 + 0.14;
-  const r = skyLin * 0.92 + (lighting.blockR[idx]! / 255) * 1.1;
-  const g = skyLin * 0.95 + (lighting.blockG[idx]! / 255) * 1.02;
-  const b = skyLin * 1.02 + (lighting.blockB[idx]! / 255) * 0.92;
-  out[0] = r <= 0 ? 0 : r >= 1 ? 1 : r;
-  out[1] = g <= 0 ? 0 : g >= 1 ? 1 : g;
-  out[2] = b <= 0 ? 0 : b >= 1 ? 1 : b;
+  if (x < 0 || x >= w || y >= size[1] || z < 0 || z >= d) return 1;
+  if (y < 0) return SKY_OCCLUSION_FLOOR;
+  const open = lighting.sky[(y * d + z) * w + x]! / 255;
+  return SKY_OCCLUSION_FLOOR + (1 - SKY_OCCLUSION_FLOOR) * open;
 };
 
 interface FaceShadeInfo {
@@ -408,17 +341,13 @@ export const computeFaceShade = (
   const ao1 = (packedAo >> 8) & 3;
   const ao2 = (packedAo >> 4) & 3;
   const ao3 = packedAo & 3;
-  sampleCellLightInto(
-    lighting,
-    useSampleCell ? sx : x,
-    useSampleCell ? sy : y,
-    useSampleCell ? sz : z,
-    LIGHT_RGB_SCRATCH,
-  );
+  const sky = useSampleCell
+    ? sampleSkyVisibility(lighting, sx, sy, sz)
+    : sampleSkyVisibility(lighting, x, y, z);
   sampleVertexWeather(grid, descs, lighting, x, y, z, sx, sy, sz, dir, WEATHER_SCRATCH);
-  const fr = LIGHT_RGB_SCRATCH[0] * basis.shade * WEATHER_SCRATCH.r;
-  const fg = LIGHT_RGB_SCRATCH[1] * basis.shade * WEATHER_SCRATCH.g;
-  const fb = LIGHT_RGB_SCRATCH[2] * basis.shade * WEATHER_SCRATCH.b;
+  const fr = sky * WEATHER_SCRATCH.r;
+  const fg = sky * WEATHER_SCRATCH.g;
+  const fb = sky * WEATHER_SCRATCH.b;
   const colors = outColors ?? new Array<number>(12);
   writeVertexShade(colors, 0, fr, fg, fb, ao0);
   writeVertexShade(colors, 3, fr, fg, fb, ao1);
@@ -431,16 +360,6 @@ export const computeFaceShade = (
     colors,
     outShade,
   );
-};
-
-export const samplePropLightRgb = (
-  lighting: StructureLightingField,
-  x: number,
-  y: number,
-  z: number,
-): readonly [number, number, number] => {
-  sampleCellLightInto(lighting, x, y, z, LIGHT_RGB_SCRATCH);
-  return [LIGHT_RGB_SCRATCH[0], LIGHT_RGB_SCRATCH[1], LIGHT_RGB_SCRATCH[2]];
 };
 
 export const FACE_CORNER_TABLE: Readonly<Record<CubeFaceDirection, readonly number[]>> = {

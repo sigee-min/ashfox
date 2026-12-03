@@ -64,9 +64,6 @@ const emptyLighting = (size: readonly [number, number, number]): StructureLighti
   return {
     size,
     sky: new Uint8Array(vol),
-    blockR: new Uint8Array(vol),
-    blockG: new Uint8Array(vol),
-    blockB: new Uint8Array(vol),
   };
 };
 

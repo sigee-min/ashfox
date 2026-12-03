@@ -8,7 +8,6 @@ import {
 
 import { waitForProjectionTextures } from './captureSurface';
 import { projectToThreeScene } from './projection';
-import { applyInstanceTint } from './vertexColor';
 
 type BakedMesh = StructureProduct['bakedMesh'];
 type PropInstance = BakedMesh['instances'][number];
@@ -35,7 +34,6 @@ const populateInstancedMesh = (
   const quat = new THREE.Quaternion();
   const unitScale = new THREE.Vector3(1, 1, 1);
   const worldMat = new THREE.Matrix4();
-  const tint = new THREE.Color();
   const yAxis = new THREE.Vector3(0, 1, 0);
   for (let i = 0; i < instances.length; i += 1) {
     const inst = instances[i]!;
@@ -43,10 +41,8 @@ const populateInstancedMesh = (
     quat.setFromAxisAngle(yAxis, THREE.MathUtils.degToRad(inst.rotation));
     worldMat.compose(pos, quat, unitScale).multiply(scaleMat).multiply(templateMesh.matrixWorld);
     instanced.setMatrixAt(i, worldMat);
-    applyInstanceTint(instanced, i, inst.lightRgb, tint);
   }
   instanced.instanceMatrix.needsUpdate = true;
-  if (instanced.instanceColor) instanced.instanceColor.needsUpdate = true;
   instanced.castShadow = true;
   instanced.receiveShadow = true;
   return instanced;
@@ -91,11 +87,13 @@ export const appendCustomInstances = async (
   }
 };
 
-/** Appends bounded warm point lights and optional interior fill lighting for structures. */
+/**
+ * Adds one bounded point light per compiled light descriptor (the single light authority;
+ * nothing is baked into vertex colors) plus an optional interior fill.
+ */
 export const appendWarmPointLights = (
   root: THREE.Group,
   playableMeta: PlayableMeta,
-  bakedMesh: BakedMesh,
   options: {
     readonly twilight?: boolean;
     readonly interiorFill?: boolean;
@@ -103,25 +101,7 @@ export const appendWarmPointLights = (
   },
 ): void => {
   const scale = options.twilight ? 2.8 : options.interiorFill ? 1.65 : 1.15;
-  const sources =
-    playableMeta.lights.length > 0
-      ? playableMeta.lights
-      : bakedMesh.instances
-          .filter(
-            (i) =>
-              i.assetKey.includes('lantern') ||
-              i.assetKey.includes('torch') ||
-              i.assetKey.includes('rune'),
-          )
-          .map((i, idx) => ({
-            id: `inst_${idx}`,
-            position: [i.translation[0], i.translation[1] + 0.5, i.translation[2]] as const,
-            color: i.assetKey.includes('rune') ? '#74f0e8' : '#ffb454',
-            intensity: 3.5,
-            radius: 10,
-            kind: 'lantern' as const,
-          }));
-  const filtered = sources
+  const filtered = playableMeta.lights
     .filter((l) => options.clipY === undefined || l.position[1] < options.clipY + 0.5)
     .slice(0, MAX_POINT_LIGHTS);
   for (const light of filtered) {

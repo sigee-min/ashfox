@@ -20,11 +20,6 @@ import {
 } from '../../src/compiler/structure/tiles/tileSemantics';
 import { solidBlockForStair } from '../../src/compiler/structure/tiles/stairSolid';
 import type { StructureGrid } from '../../src/compiler/structure/contract';
-import type {
-  InteriorRoomInput,
-  SubVoxelBoxIR,
-} from '../../src/compiler/structure/interior/contract';
-import { computeInteriorRadiosity } from '../../src/compiler/structure/interior/radiosity';
 import { buildPlayableStructureMeta } from '../../src/compiler/structure/meta/playableMeta';
 import { PAINTED_TILE_IDS } from '../../src/compiler/structure/tiles/tiles';
 
@@ -114,7 +109,7 @@ assert.throws(() => describeBlockState('minecraft:bedrock'), /not in the structu
   assert.equal(describeBlockState('minecraft:oak_sign').passable, true);
 }
 
-// Bounce albedo comes from the painted tile: grey masonry stays grey, leaves are green.
+// Tile mean albedo (the LOD vertex tint) comes from the painted tile: grey masonry stays grey, leaves are green.
 {
   for (const id of ['stone_bricks', 'deepslate_bricks', 'stone']) {
     const [r, g, b] = tileMeanSrgb(id, 1)!;
@@ -122,75 +117,6 @@ assert.throws(() => describeBlockState('minecraft:bedrock'), /not in the structu
   }
   const [lr, lg, lb] = tileMeanSrgb('leaves', 1)!;
   assert.ok(lg > lr && lg > lb, 'leaves albedo must be green');
-}
-
-// Radiosity bounce from grey masonry stays as neutral as a grey-tinted control room.
-{
-  const room: InteriorRoomInput = {
-    room_id: 'cell',
-    kind: 'living',
-    style_dna: { arch: 'rustic', furn: 'rustic', mood: 'warm_hearth', organic: 0 },
-    architecture: {
-      floor_pattern: 'plank',
-      baseboard: 'stone_plinth',
-      wainscot: 'paneled',
-      molding: 'timber_cornice',
-      ceiling: 'flat',
-    },
-    bounds_from: [0, 0, 0],
-    bounds_to: [6, 4, 6],
-    openings: [{ id: 'w', kind: 'window', wall: 'north', from: [2, 2, 0], to: [3, 3, 0] }],
-    volumes: [],
-    props: [],
-    stories: [],
-    draperies: [],
-    seed: 1,
-  } as unknown as InteriorRoomInput;
-  const shell = (tile: string, tint?: string): SubVoxelBoxIR[] =>
-    (
-      [
-        ['floor', [0, 0, 0], [112, 16, 112]],
-        ['ceil', [0, 64, 0], [112, 80, 112]],
-        ['wn', [0, 16, 0], [112, 64, 16]],
-        ['ws', [0, 16, 96], [112, 64, 112]],
-        ['ww', [0, 16, 0], [16, 64, 112]],
-        ['we', [96, 16, 0], [112, 64, 112]],
-      ] as const
-    ).map(([id, from_16, to_16]) => ({
-      id,
-      from_16,
-      to_16,
-      tile_id: tile,
-      layer: 'opaque' as const,
-      ...(tint ? { color_tint: tint } : {}),
-    }));
-  const warmth = (tile: string, tint?: string): number => {
-    const ir = {
-      room_id: 'cell',
-      units_per_block: 16 as const,
-      boxes: shell(tile, tint),
-      clear_path_cells: [],
-      corbel_blocked_cells: [],
-    };
-    const f = computeInteriorRadiosity(room, ir, { bounces: 2 }, [0.2, -0.75, 0.63]);
-    let [rb, all] = [0, 0];
-    for (let i = 0; i < f.bounce_r.length; i += 1) {
-      rb += f.bounce_r[i]! - f.bounce_b[i]!;
-      all += f.bounce_r[i]! + f.bounce_g[i]! + f.bounce_b[i]!;
-    }
-    return all > 0 ? rb / all : 0;
-  };
-  const control = warmth('stone', '#808080');
-  const red = warmth('stone', '#a04030');
-  // Red clay bricks are the sensitivity check: they must read clearly warmer than grey.
-  assert.ok(Math.abs(warmth('bricks') - control) > (red - control) / 4, 'bricks must bleed warm');
-  for (const id of ['stone_bricks', 'deepslate_bricks']) {
-    const w = warmth(id);
-    assert.ok(
-      Math.abs(w - control) < (red - control) / 4,
-      `${id} bounce warmth ${w} vs ${control}`,
-    );
-  }
 }
 
 // Colliders and interactables read the descriptor, not the block name.

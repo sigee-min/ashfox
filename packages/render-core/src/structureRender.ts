@@ -72,7 +72,7 @@ export const buildStructureScene = async (
   const disposables: (() => void)[] = [];
   const activeMesh = options.bakedMesh ?? payload.bakedMesh;
   await appendStructureGeometry(root, payload, activeMesh, options, disposables);
-  appendWarmPointLights(root, payload.playableMeta, activeMesh, options);
+  appendWarmPointLights(root, payload.playableMeta, options);
   root.updateMatrixWorld(true);
   const [w, h, d] = payload.size;
   const bounds = new THREE.Box3().setFromObject(root);

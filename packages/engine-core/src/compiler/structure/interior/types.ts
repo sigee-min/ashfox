@@ -2,8 +2,6 @@ import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import type {
   InteriorAuditReport,
-  InteriorRadiosityConfig,
-  InteriorRadiosityField,
   InteriorRoomInput,
   InteriorSubVoxelIR,
   InteriorSunShaftQuad,
@@ -36,8 +34,8 @@ export interface CompiledInteriorRoom {
   readonly room_id: string;
   readonly input: InteriorRoomInput;
   readonly ir: InteriorSubVoxelIR;
-  readonly radiosity: InteriorRadiosityField;
-  readonly radiosity_config?: Partial<InteriorRadiosityConfig>;
+  /** Resolved contact AO strength (style mood default or `lighting { contact_ao_strength }`). */
+  readonly contact_ao_strength: number;
   readonly sun_shafts: readonly InteriorSunShaftQuad[];
   readonly window_panes: readonly TranslucentWindowPane[];
   readonly nbt_lowering: VanillaNbtLoweringIR;

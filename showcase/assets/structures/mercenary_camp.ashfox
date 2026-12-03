@@ -89,7 +89,6 @@ structure mercenary_camp {
           cabinet { size = (2, 1); }
         }
         drapery banner { kind = banner; on = ceiling_span; color = "#99323a"; }
-        lighting { bounces = 2; ambient_floor = 0.16; }
       }
     }
     room barracks_tent {
@@ -116,7 +115,6 @@ structure mercenary_camp {
           story tavern_meal { on = mess_table; }
         }
         drapery banner { kind = banner; on = ceiling_span; color = "#99323a"; }
-        lighting { bounces = 2; ambient_floor = 0.16; }
       }
     }
     room supply_tent {
@@ -138,7 +136,6 @@ structure mercenary_camp {
           chair { on = north; }
           story hearth_prep { on = ration_table; }
         }
-        lighting { bounces = 2; ambient_floor = 0.16; }
       }
     }
     facade tent_fronts {

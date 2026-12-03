@@ -475,7 +475,7 @@ export const buildStructureBakedMesh = (
   return {
     batches: packed.batches,
     textures: packed.textures,
-    instances: [...collectPropInstances(grid, lighting, customModels, maxY), ...interiorInstances],
+    instances: [...collectPropInstances(grid, customModels, maxY), ...interiorInstances],
     rawFaceCount: fullCounts.rawFaces + nonFullCount,
     mergedQuadCount: fullCounts.mergedQuads + nonFullCount,
     trimCount,

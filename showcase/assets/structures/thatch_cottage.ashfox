@@ -65,7 +65,6 @@ structure thatch_cottage {
           story hearth_prep { on = supper_table; }
         }
         drapery curtains { on = windows; tieback = true; color = "#b8864b"; }
-        lighting { bounces = 2; ambient_floor = 0.16; }
       }
     }
     facade hearth.south {

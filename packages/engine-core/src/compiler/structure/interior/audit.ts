@@ -17,7 +17,6 @@ import {
   type InteriorAuditMetrics,
   type InteriorAuditReport,
   type InteriorOpeningSpan,
-  type InteriorRadiosityField,
   type InteriorRoomInput,
   type InteriorSubVoxelIR,
   type InteriorSunShaftQuad,
@@ -25,12 +24,10 @@ import {
   type SubVoxelBoxIR,
   type VanillaNbtLoweringIR,
 } from './contract';
-import { computeRadiosityColorContrast } from './radiosity';
 
 export interface InteriorAuditInput {
   readonly room: InteriorRoomInput;
   readonly ir: InteriorSubVoxelIR;
-  readonly radiosity: InteriorRadiosityField;
   readonly sunShafts: readonly InteriorSunShaftQuad[];
   readonly playableMeta: PlayableInteriorMeta;
   readonly nbt?: VanillaNbtLoweringIR;
@@ -321,6 +318,7 @@ const buildGates = (
   ];
 };
 
+/** Lighting scores runtime sources only: fixtures plus daylight openings the engine sun reaches. */
 const buildSubmetrics = (
   m: InteriorAuditMetrics,
   hookDiv: number,
@@ -335,13 +333,14 @@ const buildSubmetrics = (
     `${m.volume_feature_count} volume feature(s), ${m.shell_layer_count}/5 shell layers`,
   ),
   auditSubmetric(
-    'interior.radiosity',
-    '2-Bounce Radiosity & Sun Shafts',
-    0.65 * ramp(m.bounce_color_contrast, 0.08, 0.45) + 0.35 * ramp(m.sun_shaft_count, 1, 3),
+    'interior.lighting',
+    'Runtime Light Fixtures & Sun Shafts',
+    0.65 * ramp(m.light_fixture_count + m.sun_shaft_count, 0, 2) +
+      0.35 * ramp(m.sun_shaft_count, 1, 3),
     20,
-    m.bounce_color_contrast,
-    0.35,
-    `contrast ${m.bounce_color_contrast.toFixed(2)}, ${m.sun_shaft_count} sun shaft(s)`,
+    m.light_fixture_count,
+    2,
+    `${m.light_fixture_count} light fixture(s), ${m.sun_shaft_count} sun shaft(s)`,
   ),
   auditSubmetric(
     'interior.organic',
@@ -381,15 +380,15 @@ const buildSubmetrics = (
   ),
 ];
 
-/** Evaluates interior quality audit across spatial volume, 2-bounce GI, organic DNA, BFS clear_path, and hooks. */
+/** Evaluates interior quality audit across spatial volume, runtime lights, organic DNA, BFS clear_path, and hooks. */
 export const evaluateInteriorAudit = (input: InteriorAuditInput): InteriorAuditReport => {
-  const { room, ir, radiosity, sunShafts, playableMeta, nbt } = input;
+  const { room, ir, sunShafts, playableMeta, nbt } = input;
   const clearStats = computeClearPathStats(room, ir);
   const irHeadroom = computeMinHeadroom(room, ir);
   const metrics: InteriorAuditMetrics = {
     volume_feature_count: room.volumes.length,
     shell_layer_count: countShellLayers(room),
-    bounce_color_contrast: computeRadiosityColorContrast(radiosity),
+    light_fixture_count: playableMeta.hooks.filter((h) => h.kind === 'toggle_light').length,
     sun_shaft_count: sunShafts.length,
     organic_calibration_delta: computeOrganicDelta(room),
     clear_path_ratio: clearStats.ratio,

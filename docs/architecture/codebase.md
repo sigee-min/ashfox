@@ -261,7 +261,7 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   (`ops/opContext.ts`), shared grid directions/queries (`gridQuery.ts`), and the closed `STRUCTURE_OP_HANDLERS` lookup table across
   `ops/opsVoxel.ts`, `ops/opsArch.ts`, and `ops/opsTransform.ts` with modular
   `roof/`, `trim/`, `weather/`, `mesh/`, `meta/`, `tiles/`, and `interior/` passes
-  (shell, trim, radiosity/bounce, sun shafts, path/enclosure solvers, NBT/item lowering).
+  (shell, trim, contact AO, sun shafts, path/enclosure solvers, NBT/item lowering).
 - **VFX**: parsed in `project/vfx/`, simulated and audited in pure `vfx/` (primitives,
   voxel burst particles, dissolve flipbooks, shared OKLCH math from `textures/oklch.ts`),
   emitted as unlit glTF/GLB via `export/targets/gltf/vfx/vfxGltf.ts` and `export/targets/gltf/vfx/vfxState.ts`,

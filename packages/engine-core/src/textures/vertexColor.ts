@@ -8,10 +8,9 @@ import type { LinearRgb } from './colorSpace';
  * meshes it is a linear multiplier on the base texture. Props, water, horizon, model LOD
  * and VFX never bake directional light: renderers light the surface from its normal.
  *
- * Known exception: structure meshes (`compiler/structure`) still bake a linear light
- * factor into the stream (voxel sky/block light, the `FACE_BASIS.shade` face tone and
- * interior radiosity) on top of AO. Those values are linear, but runtime lighting shades
- * the same faces again; removing that bake is a separate structure-lighting change.
+ * Structure meshes follow the same rule: their stream is weather albedo tint x sky
+ * visibility x voxel/contact AO, all view-independent. No sun, face shade, block light or
+ * bounce light is ever baked; the engine's runtime lights and shadows do that work.
  */
 declare const vertexColorBrand: unique symbol;
 

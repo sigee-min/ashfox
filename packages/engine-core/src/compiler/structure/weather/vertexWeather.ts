@@ -4,7 +4,6 @@ import type { CubeFaceDirection } from '../../../model/scene';
 import type { IntVec3 } from '../../../project/structure/contract';
 import type { BlockDescriptor } from '../tiles/blocks';
 import type { StructureGrid, StructureLightingField } from '../contract';
-import { DIR_OFFSETS6 } from '../gridQuery';
 
 export interface VertexWeatherSample {
   r: number;
@@ -167,35 +166,6 @@ export const isNearEnclosedRoom = (
   const d = size[2];
   if (x < 0 || x >= w || y < 0 || y >= size[1] || z < 0 || z >= d) return false;
   return (enclosedMaskFor(grid)[(y * d + z) * w + x]! & 2) !== 0;
-};
-
-const hasOverheadCover = (grid: StructureGrid, x: number, y: number, z: number): boolean => {
-  const [w, h, d] = grid.size;
-  for (let cy = y + 1; cy < h; cy += 1) {
-    if (grid.voxels[(cy * d + z) * w + x]! > 0) return true;
-  }
-  return false;
-};
-
-export const isWindowInteriorFacing = (
-  grid: StructureGrid,
-  x: number,
-  y: number,
-  z: number,
-): boolean => {
-  if (isInsideEnclosedRoom(grid, x, y, z)) return true;
-  const [w, h, d] = grid.size;
-  for (const [dx, dy, dz] of DIR_OFFSETS6) {
-    const nx = x + dx;
-    const ny = y + dy;
-    const nz = z + dz;
-    if (nx < 0 || nx >= w || ny < 0 || ny >= h || nz < 0 || nz >= d) continue;
-    const v = grid.voxels[(ny * d + nz) * w + nx]!;
-    if (v > 0) continue;
-    if (isInsideEnclosedRoom(grid, nx, ny, nz)) return true;
-    if (v === 0 && hasOverheadCover(grid, nx, ny, nz)) return true;
-  }
-  return false;
 };
 
 const isExteriorSample = (
@@ -372,7 +342,7 @@ export const faceAo4 = (
   return (ao0 << 12) | (ao1 << 8) | (ao2 << 4) | ao3;
 };
 
-/** Writes one linear vertex color: the face light factor times the corner AO factor. */
+/** Writes one linear vertex color: the face occlusion/tint factor times the corner AO factor. */
 export const writeVertexShade = (
   out: number[],
   offset: number,

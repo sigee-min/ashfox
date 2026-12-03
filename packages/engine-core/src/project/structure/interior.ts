@@ -1,7 +1,6 @@
 import type { AshfoxNamedBlock, AshfoxStatement } from '../program/syntax/blockAst';
 import type { SourceSpan } from '../source/contract';
 import {
-  asInt,
   asNum,
   asStr,
   assertAllowedAttrs,
@@ -127,39 +126,14 @@ const parseLighting = (stmt: AshfoxNamedBlock, file: string): InteriorLightingAs
     file,
     stmt.span,
     attrs,
-    new Set([
-      'kind',
-      'along',
-      'color',
-      'bounces',
-      'ambient_floor',
-      'stained_glass_boost',
-      'contact_ao_strength',
-    ]),
+    new Set(['kind', 'along', 'color', 'contact_ao_strength']),
   );
-  const bounces = attrs.bounces ? asInt(file, stmt.span, attrs.bounces, 'bounces') : undefined;
-  if (bounces !== undefined && bounces !== 1 && bounces !== 2)
-    failAst(file, stmt.span, 'bounces = 1|2', String(bounces));
   return {
     ...pickOptStrs(file, stmt.span, attrs, [
       ['kind', 'kind'],
       ['along', 'along'],
       ['color', 'color'],
     ]),
-    ...(bounces !== undefined ? { bounces: bounces as 1 | 2 } : {}),
-    ...(attrs.ambient_floor
-      ? { ambient_floor: asNum(file, stmt.span, attrs.ambient_floor, 'ambient_floor') }
-      : {}),
-    ...(attrs.stained_glass_boost
-      ? {
-          stained_glass_boost: asNum(
-            file,
-            stmt.span,
-            attrs.stained_glass_boost,
-            'stained_glass_boost',
-          ),
-        }
-      : {}),
     ...(attrs.contact_ao_strength
       ? {
           contact_ao_strength: asNum(

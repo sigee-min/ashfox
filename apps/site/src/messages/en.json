@@ -24,7 +24,7 @@
   "domainModelTitle": "3D Models",
   "domainModelSpecs": "Articulated rigs, PBR surfaces, LOD0-2 tiers, and baked motion clips.",
   "domainStructureTitle": "Structures & Interiors",
-  "domainStructureSpecs": "Multi-room architecture with 2-bounce GI, GLB meshes, and .nbt export.",
+  "domainStructureSpecs": "Multi-room architecture with runtime lights, GLB meshes, and .nbt export.",
   "domainSpriteTitle": "2D Sprites & Tiles",
   "domainSpriteSpecs": "Pixel-crisp 16-64px items, 9-slice frames, and seamless repeating tiles.",
   "domainVfxTitle": "VFX",

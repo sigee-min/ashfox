@@ -67,7 +67,7 @@ structure modern_gallery {
           chair { on = east; }
           story modern_workspace { on = curator_desk; }
         }
-        lighting { kind = strip_light; color = "#fff1d0"; bounces = 2; ambient_floor = 0.16; stained_glass_boost = 1.45; }
+        lighting { kind = strip_light; color = "#fff1d0"; }
         sun_shaft { enabled = true; sun_dir = (0.38, -0.7, 0.58); intensity = 0.52; shaft_length = 6.0; }
       }
     }
@@ -87,7 +87,7 @@ structure modern_gallery {
           display_case foyer_pedestal { size = (1, 1); }
           story modern_workspace { on = foyer_pedestal; }
         }
-        lighting { kind = strip_light; color = "#fff1d0"; bounces = 2; ambient_floor = 0.16; stained_glass_boost = 1.4; }
+        lighting { kind = strip_light; color = "#fff1d0"; }
         sun_shaft { enabled = true; sun_dir = (0.38, -0.7, -0.58); intensity = 0.50; shaft_length = 5.0; }
       }
     }
@@ -123,7 +123,7 @@ structure modern_gallery {
           table study_table { size = (2, 1); }
           story modern_workspace { on = study_table; }
         }
-        lighting { kind = strip_light; color = "#fff1d0"; bounces = 2; ambient_floor = 0.16; stained_glass_boost = 1.4; }
+        lighting { kind = strip_light; color = "#fff1d0"; }
         sun_shaft { enabled = true; sun_dir = (-0.38, -0.7, 0.58); intensity = 0.45; shaft_length = 5.0; }
       }
     }

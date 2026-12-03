@@ -11,10 +11,6 @@ import {
 } from '../../src/compiler/structure/interior/contract';
 import { emitInteriorBakedMeshes } from '../../src/compiler/structure/interior/mesh';
 import {
-  computeInteriorRadiosity,
-  defaultRadiosityConfig,
-} from '../../src/compiler/structure/interior/radiosity';
-import {
   compileDirectoryWorkspace,
   compileStructureUnits,
   parseStructureSource,
@@ -36,7 +32,6 @@ const makeRoomGrid = (
       for (let x = 0; x < w; x += 1) voxels[(y * d + z) * w + x] = fillCell(x, y, z);
     }
   }
-  const radiosity = computeInteriorRadiosity(room, ir);
   return {
     id: 'cull_room',
     dataVersion: 3955,
@@ -68,8 +63,7 @@ const makeRoomGrid = (
         room_id: room.room_id,
         input: room,
         ir,
-        radiosity,
-        radiosity_config: defaultRadiosityConfig(room.style_dna.mood),
+        contact_ao_strength: 0.45,
         sun_shafts: [],
         window_panes: [],
         nbt_lowering: {
@@ -102,7 +96,7 @@ const makeRoomGrid = (
           metrics: {
             volume_feature_count: 0,
             shell_layer_count: 5,
-            bounce_color_contrast: 0.2,
+            light_fixture_count: 0,
             sun_shaft_count: 0,
             organic_calibration_delta: 0,
             clear_path_ratio: 1,

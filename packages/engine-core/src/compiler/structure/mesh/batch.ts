@@ -11,7 +11,7 @@ import type {
   StructureLightingField,
   StructurePropInstance,
 } from '../contract';
-import { FACE_BASIS, FACE_CORNER_TABLE, samplePropLightRgb } from './lighting';
+import { FACE_BASIS, FACE_CORNER_TABLE } from './lighting';
 import type { CachedBlockState } from './shapes';
 
 type BakedBatchLayer = StructureBakedBatch['layer'];
@@ -165,7 +165,6 @@ export const sliceDimsFor = (
 
 export const collectPropInstances = (
   grid: StructureGrid,
-  lighting: StructureLightingField,
   customModels: Readonly<Record<string, CompiledModel>>,
   maxY: number,
 ): readonly StructurePropInstance[] => {
@@ -178,6 +177,5 @@ export const collectPropInstances = (
       assetKey: cp.assetAlias,
       translation: [cp.x - w / 2 + 0.5, cp.y, cp.z - d / 2 + 0.5] as const,
       rotation: rotY(cp.facing),
-      lightRgb: samplePropLightRgb(lighting, cp.x, cp.y, cp.z),
     }));
 };

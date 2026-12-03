@@ -286,25 +286,6 @@ export interface VanillaNbtLoweringIR {
   readonly clearance: VanillaNbtClearanceReport;
 }
 
-export interface InteriorRadiosityConfig {
-  readonly bounces: 1 | 2;
-  readonly mood: StyleDnaMood;
-  readonly ambient_floor: number;
-  readonly stained_glass_boost: number;
-  readonly contact_ao_strength: number;
-}
-
-export interface InteriorRadiosityField {
-  readonly size: IntVec3;
-  readonly bounce_r: Uint8Array;
-  readonly bounce_g: Uint8Array;
-  readonly bounce_b: Uint8Array;
-  readonly sun_patch_r: Uint8Array;
-  readonly sun_patch_g: Uint8Array;
-  readonly sun_patch_b: Uint8Array;
-  readonly contact_ao: Uint8Array;
-}
-
 export interface InteriorSunShaftConfig {
   readonly sun_dir: Vec3;
   readonly mood: StyleDnaMood;
@@ -380,7 +361,7 @@ export interface PlayableInteriorMeta {
 export interface InteriorAuditMetrics {
   readonly volume_feature_count: number;
   readonly shell_layer_count: number;
-  readonly bounce_color_contrast: number;
+  readonly light_fixture_count: number;
   readonly sun_shaft_count: number;
   readonly organic_calibration_delta: number;
   readonly clear_path_ratio: number;

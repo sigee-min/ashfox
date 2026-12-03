@@ -16,14 +16,6 @@ const LIGHT_DIRS: readonly [number, number, number][] = [
   [0, 0, -1],
 ];
 
-const hasPopulatedLighting = (lighting?: StructureLightingField): boolean => {
-  if (!lighting) return false;
-  for (let i = 0; i < lighting.blockR.length; i += 1) {
-    if (lighting.blockR[i]! > 0 || lighting.blockG[i]! > 0 || lighting.blockB[i]! > 0) return true;
-  }
-  return false;
-};
-
 const seedLightSources = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
@@ -82,26 +74,20 @@ const computeApproxLightDist = (
   return dist;
 };
 
-/** Computes fraction of interior cells receiving usable block or ambient light. */
+/** Computes fraction of interior cells within reach of a light source or open to the sky. */
 export const computeLitInteriorRatio = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
   interiorMask: Uint8Array,
   lighting?: StructureLightingField,
 ): number => {
-  const useField = hasPopulatedLighting(lighting);
-  const approxDist = useField ? null : computeApproxLightDist(grid, paletteMeta);
+  const lightDist = computeApproxLightDist(grid, paletteMeta);
   let interior = 0;
   let lit = 0;
   for (let i = 0; i < interiorMask.length; i += 1) {
     if (interiorMask[i] !== 1) continue;
     interior += 1;
-    if (useField && lighting) {
-      const lum = Math.max(lighting.blockR[i]!, lighting.blockG[i]!, lighting.blockB[i]!);
-      if (lum >= 40 || lighting.sky[i]! >= 120) lit += 1;
-    } else if (approxDist && approxDist[i]! <= 7) {
-      lit += 1;
-    }
+    if (lightDist[i]! <= 7 || (lighting !== undefined && lighting.sky[i]! >= 120)) lit += 1;
   }
   return interior > 0 ? round4(lit / interior) : 0;
 };

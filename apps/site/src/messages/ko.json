@@ -24,7 +24,7 @@
   "domainModelTitle": "3D 모델",
   "domainModelSpecs": "관절 리깅, PBR 재질, LOD0-2 단계, 베이크된 모션 클립.",
   "domainStructureTitle": "건축물 및 실내",
-  "domainStructureSpecs": "2-바운스 GI가 적용된 다층 실내, GLB 메시, .nbt 구조물 출력.",
+  "domainStructureSpecs": "런타임 조명을 갖춘 다층 실내, GLB 메시, .nbt 구조물 출력.",
   "domainSpriteTitle": "2D 스프라이트 및 타일",
   "domainSpriteSpecs": "16-64px 픽셀 아이템, 9-슬라이스 프레임, 심리스 반복 타일.",
   "domainVfxTitle": "VFX",
