@@ -1,11 +1,7 @@
 export { projectToThreeScene } from './projection';
 export { buildStandardMaterial, type TextureResource } from './sceneMaterials';
-export {
-  mountDevViewer,
-  type DevDiagnostic,
-  type DevInspectRef,
-  type DevViewerState,
-} from './devViewer';
+export { mountDevViewer } from './devViewer';
+export type { DevDiagnostic, DevInspectRef, DevViewerState } from './devViewer/contract';
 export { applyAnimationPose } from './animationPose';
 export {
   clipAnimatedScaleNodeNames,
