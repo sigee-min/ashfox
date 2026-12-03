@@ -40,6 +40,7 @@ export interface TargetOutput {
   readonly files: readonly Artifact[];
   readonly lineageTemplate?: Record<string, unknown>;
   readonly performance?: GlbPerformanceMetrics;
+  readonly diagnostics?: readonly FailureDiagnostic[];
 }
 
 export interface PackageInterfaceDigest {
@@ -219,6 +220,7 @@ const runBuildStructureTask = async (
       files: delivered.files,
       ...(delivered.lineageTemplate ? { lineageTemplate: delivered.lineageTemplate } : {}),
       ...(delivered.performance ? { performance: delivered.performance } : {}),
+      ...(delivered.diagnostics ? { diagnostics: delivered.diagnostics } : {}),
     });
   }
   return {
@@ -250,6 +252,7 @@ const runBuildModelTask = async (
       files: delivered.files,
       ...(delivered.lineageTemplate ? { lineageTemplate: delivered.lineageTemplate } : {}),
       ...(delivered.performance ? { performance: delivered.performance } : {}),
+      ...(delivered.diagnostics ? { diagnostics: delivered.diagnostics } : {}),
     });
   }
   return {

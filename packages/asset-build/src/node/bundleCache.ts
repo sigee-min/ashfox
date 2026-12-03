@@ -58,6 +58,7 @@ interface CachedBuildEntry {
     readonly files: readonly CachedFileMeta[];
     readonly lineageTemplate?: Record<string, unknown>;
     readonly performance?: GlbPerformanceMetrics;
+    readonly diagnostics?: readonly FailureDiagnostic[];
   }[];
 }
 
@@ -171,6 +172,7 @@ export const readCachedBuildEntry = (
     files: t.files.map((f) => ({ path: f.path, bytes: hit.blobs[offset++]!, sha256: f.sha256 })),
     lineageTemplate: t.lineageTemplate,
     ...(t.performance ? { performance: t.performance } : {}),
+    ...(t.diagnostics ? { diagnostics: t.diagnostics } : {}),
   }));
   return {
     entry,
@@ -216,6 +218,7 @@ export const writeCachedBuildEntry = (
     targetName: t.targetName,
     lineageTemplate: t.lineageTemplate,
     ...(t.performance ? { performance: t.performance } : {}),
+    ...(t.diagnostics ? { diagnostics: t.diagnostics } : {}),
     files: t.files.map((f) => {
       blobs.push(f.bytes);
       return { path: f.path, byteCount: f.bytes.byteLength, sha256: f.sha256 ?? digest(f.bytes) };

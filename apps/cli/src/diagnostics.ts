@@ -1,4 +1,4 @@
-import { BuildFailure } from '@ashfox/asset-build';
+import { BuildFailure, type FailureDiagnostic } from '@ashfox/asset-build';
 import { SpriteInputError, StructureInputError, VfxInputError } from '@ashfox/engine-core';
 import { formatCliResult, isOnboardingCommand } from './onboarding/cli';
 
@@ -18,6 +18,35 @@ export const writeCliResult = (
   diagnostics: readonly unknown[] = [],
 ): void => {
   process.stdout.write(formatCliResult(command, ok, value, diagnostics));
+};
+
+/**
+ * Writes a successful result whose warnings are also printed to stderr unless
+ * `--json` asked for the envelope alone.
+ */
+export const writeCliSuccess = (
+  command: string,
+  args: readonly string[],
+  value: unknown,
+  warnings: readonly DiagnosticLike[],
+): void => {
+  if (!args.includes('--json'))
+    warnings.forEach((w) => process.stderr.write(formatDiagnosticLine(w)));
+  writeCliResult(command, true, value, warnings);
+};
+
+/** `--strict` turns any build warning into a quality-gate failure (exit code 3). */
+export const assertNoStrictWarnings = (
+  warnings: readonly FailureDiagnostic[],
+  strict: boolean,
+): void => {
+  if (!strict || warnings.length === 0) return;
+  throw new BuildFailure(
+    'cli.strict',
+    `${warnings.length} warning(s) are errors under --strict`,
+    3,
+    warnings.map((w) => ({ ...w, severity: 'error' as const })),
+  );
 };
 
 const failureDiagnostics = (failure: BuildFailure): readonly DiagnosticLike[] =>

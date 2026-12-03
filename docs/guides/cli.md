@@ -10,7 +10,7 @@ After [installation](install.md), use `ashfox` in the consuming project. All exa
 | `doctor [--json]` | None | Runtime readiness and machine-readable contract |
 | `check <input> [options]` | `.ashfox` entry, `.ashfoxworkspace`, `.ashfoxworkspace.mjs`, or build folder | Source validation, inspection, quality audit, or build integrity check |
 | `render <input> [options]` | `.ashfox` source (`--stdin` / `--input-json` supported) | PNG still image or animated GIF rendered from declared `preview [name]` blocks |
-| `build <input> [--json] [--bindings ts\|cs\|gd]` | `.ashfox` entry, `.ashfoxworkspace`, or `.ashfoxworkspace.mjs` | Compiled outputs declared via `outputs { ... }` or workspace configuration, `<target>.hooks.json`, and optional hook bindings |
+| `build <input> [--json] [--strict] [--bindings ts\|cs\|gd]` | `.ashfox` entry, `.ashfoxworkspace`, or `.ashfoxworkspace.mjs` | Compiled outputs declared via `outputs { ... }` or workspace configuration, `<target>.hooks.json`, and optional hook bindings |
 | `dev <input> [--port 4173] [--no-open]` | `.ashfox` entry, `.ashfoxworkspace`, or `.ashfoxworkspace.mjs` | Live incremental watch server + Three.js viewer with SSE reload and click-to-inspect source refs |
 | `library <command> [args] [--json]` | `list`, `[ns] search <query> [--domain <d>] [--kind <k>] [--limit <n>]`, `<ns> list [prefix]`, `<ns> show <module>`, `<ns> eject <module> [--to dir] [--force]` | Browse, search, inspect, or eject embedded standard-library modules (`std/*`) into `assets/module/` |
 | `docs [topic] [--json]` | Optional topic (`agent`, `grammar`, `model`, `rig`, `surface`, `animation`, `vfx`, `sprite`, `sound`, `structure`, `world`, `hooks`, `sdk`) | List documentation topics or print offline single-source-of-truth Markdown |
@@ -86,6 +86,12 @@ Each envelope response has `format: ashfox-cli-result`, `version: 1`, `command`,
 A successful build result supplies `requestKey`, `bundleHash`, `bundlePath`,
 `catalogPath`, and `exports: [{id, directory}]`. Paths are actual absolute paths
 for this machine. The catalog's file paths are relative to `bundlePath`.
+
+A successful build may still carry `severity: "warning"` diagnostics, such as export
+validation findings (`cube.fully_occluded`, `format.texture_missing`) tagged with the
+export target, or cue-link warnings. Without `--json` they are also printed to stderr.
+Pass `--strict` to treat any warning as a quality-gate failure: the build exits with
+code 3 (`cli.strict`) before publishing outputs, and each warning is reported as an error.
 
 | Exit code | Meaning |
 | --- | --- |

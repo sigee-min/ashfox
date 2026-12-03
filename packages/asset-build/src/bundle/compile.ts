@@ -15,6 +15,7 @@ import {
   type AssetMetadata,
   type CatalogAsset,
   type CompiledBundle,
+  type FailureDiagnostic,
   type PackEncoder,
   type Snapshot,
 } from './contract';
@@ -66,6 +67,7 @@ const compileExportTarget = async (
   projects: Map<string, OpenedProject>,
   remaining: Map<string, number>,
   artifacts: Artifact[],
+  warnings: FailureDiagnostic[],
 ): Promise<CatalogAsset> => {
   const key = entryKey(target.entry);
   const product = products.get(key);
@@ -75,6 +77,7 @@ const compileExportTarget = async (
     resolveModelProject: (modelProduct) =>
       openTargetProject(modelProduct, compiled.buildKey, key, projects, remaining),
   });
+  if (delivered.diagnostics) warnings.push(...delivered.diagnostics);
   const uses = remaining.get(key)! - 1;
   remaining.set(key, uses);
   if (uses === 0) projects.delete(key);
@@ -184,9 +187,18 @@ export const compileBundle = async (
     remaining.set(key, (remaining.get(key) ?? 0) + 1);
   }
   const projects = new Map<string, OpenedProject>();
+  const warnings: FailureDiagnostic[] = [...(compiled.warnings ?? [])];
   for (const target of [...compiled.config.exports].sort((a, b) => compareText(a.name, b.name))) {
     assets.push(
-      await compileExportTarget(target, compiled, products, projects, remaining, artifacts),
+      await compileExportTarget(
+        target,
+        compiled,
+        products,
+        projects,
+        remaining,
+        artifacts,
+        warnings,
+      ),
     );
   }
   for (const pack of [...(compiled.config.packs ?? [])].sort((a, b) =>
@@ -211,6 +223,6 @@ export const compileBundle = async (
     artifacts,
     bundleHash: digest('ashfox-bundle:1\n' + json(receipt)),
     ...buildBundleExtras(snapshot, catalog, artifacts, bindingsTargets, sdkTargets),
-    ...(compiled.warnings && compiled.warnings.length > 0 ? { warnings: compiled.warnings } : {}),
+    ...(warnings.length > 0 ? { warnings } : {}),
   };
 };

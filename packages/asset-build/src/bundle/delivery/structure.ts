@@ -34,8 +34,8 @@ const compileStructureArtifacts = async (
     context.buildKey,
     { encoding: target.encoding ?? 'portable' },
   );
-  const { files, lineageTemplate } = collectBundleArtifacts(
-    bundle.files,
+  const { files, lineageTemplate, diagnostics } = collectBundleArtifacts(
+    bundle,
     Boolean(context.extractLineage),
     target.name,
   );
@@ -44,7 +44,7 @@ const compileStructureArtifacts = async (
     files.push({ path: metaPath, bytes: encodeUtf8(json(product.structure.playableMeta)) });
   }
   appendHooksArtifact(files, target.name, hooks);
-  return { files, lineageTemplate };
+  return { files, lineageTemplate, ...(diagnostics ? { diagnostics } : {}) };
 };
 
 export const structureDeliveryStrategy: ProductDeliveryStrategy<ProductByKind['structure']> = {

@@ -4,7 +4,7 @@ export { checkSnapshot, compileBundle } from './bundle/compile';
 export { verifyCurrent } from './node/verify';
 export { verifyWorkspaceCueLinks } from './node/verifyMeta';
 export { publishBundle, withOutputLocks } from './node/publish';
-export type { Snapshot, CompiledBundle } from './bundle/contract';
+export type { Snapshot, CompiledBundle, FailureDiagnostic } from './bundle/contract';
 
 export { checkNodeSnapshot, compileNodeBundle } from './node/compile';
 export { compileGamePack } from './packs/game/compile';
