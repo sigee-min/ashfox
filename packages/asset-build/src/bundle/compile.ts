@@ -99,9 +99,10 @@ const compilePackTarget = async (
   pack: PackConfig,
   assets: CatalogAsset[],
   artifacts: Artifact[],
+  exports: CheckedWorkspace['config']['exports'],
   encoder?: PackEncoder,
 ): Promise<CatalogAsset> => {
-  const files = await compilePack(pack, assets, artifacts, encoder);
+  const files = await compilePack(pack, assets, artifacts, exports, encoder);
   const records = files
     .map((file) => {
       const relative = `assets/${pack.name}/${file.path}`;
@@ -191,7 +192,7 @@ export const compileBundle = async (
   for (const pack of [...(compiled.config.packs ?? [])].sort((a, b) =>
     compareText(a.name, b.name),
   )) {
-    assets.push(await compilePackTarget(pack, assets, artifacts, encoder));
+    assets.push(await compilePackTarget(pack, assets, artifacts, compiled.config.exports, encoder));
   }
   const effectiveToolchain = encoder
     ? json({ compiler: toolchain, vorbis: encoder.fingerprint })

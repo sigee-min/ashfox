@@ -1,4 +1,4 @@
-import type { DirectoryPack } from '@ashfox/engine-core';
+import type { DirectoryExport, DirectoryPack } from '@ashfox/engine-core';
 import { compareText } from '@ashfox/internal-contracts';
 import type { Artifact, CatalogAsset, LoopAudioMetadata, PackEncoder } from '../bundle/contract';
 import { compilePack } from '../packs/compile';
@@ -59,6 +59,7 @@ export const compileNodePackWithCache = async (
   pack: DirectoryPack,
   assets: readonly CatalogAsset[],
   artifacts: readonly Artifact[],
+  exports: readonly DirectoryExport[],
   cache: DiskCacheContext,
   getEncoder: () => Promise<PackEncoder>,
   allowWavTranscode = false,
@@ -75,7 +76,7 @@ export const compileNodePackWithCache = async (
     }));
   }
   const encoder = usesVorbis ? wrapEncoderWithCache(await getEncoder(), cache) : undefined;
-  const compiled = await compilePack(pack, assets, artifacts, encoder);
+  const compiled = await compilePack(pack, assets, artifacts, exports, encoder);
   const withHashes: PackArtifactWithHash[] = compiled.map((file) => ({
     path: file.path,
     bytes: file.bytes,

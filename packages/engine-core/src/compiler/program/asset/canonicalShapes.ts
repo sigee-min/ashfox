@@ -289,6 +289,50 @@ const readCubeCanonical = (
   return { originNumbers, toNumbers, sizeNumbers, transform, inflate, mirror, surface };
 };
 
+type CubeUvs = Readonly<Record<(typeof CUBE_FACES)[number], UvRect>>;
+
+const mapCubeFaces = (make: (direction: (typeof CUBE_FACES)[number]) => CubeFace): CubeFaces => ({
+  north: make('north'),
+  south: make('south'),
+  east: make('east'),
+  west: make('west'),
+  up: make('up'),
+  down: make('down'),
+});
+
+/** Box UV is the one face-state authority only when it is exact for every
+ * consumer: unit density, no mirror, every face enabled and unrotated.
+ * Anything else (mirror included) is baked into explicit per-face UVs. */
+const resolveCubeFaces = (
+  node: InstantiatedGeometryNode,
+  surface: SurfacePlan,
+  baseUv: CubeUvs,
+  mirror: boolean,
+  context: Context,
+): { readonly useBoxUv: boolean; readonly faces: CubeFaces } => {
+  const uvMirrorX = node.uvMirrorX === true;
+  const faceByDirection = collectCubeFaces(node, context);
+  const plainFaces = mapCubeFaces((direction) =>
+    buildCubeFace(direction, faceByDirection, surface, baseUv, false, context),
+  );
+  const exactFaces = CUBE_FACES.every(
+    (direction) => plainFaces[direction].enabled && (plainFaces[direction].rotation ?? 0) === 0,
+  );
+  const useBoxUv = !uvMirrorX && !mirror && surface.chart.density === 1 && exactFaces;
+  if (useBoxUv || uvMirrorX === mirror) return { useBoxUv, faces: plainFaces };
+  const mirroredUv = mirroredCubeUvs(baseUv);
+  return {
+    useBoxUv,
+    faces: mapCubeFaces((direction) =>
+      freeze({
+        ...plainFaces[direction],
+        uv: mirroredUv[direction],
+        rotation: mirrorFaceRotation(plainFaces[direction].rotation ?? 0),
+      }),
+    ),
+  };
+};
+
 export const lowerCube = (
   record: GeometryRecord,
   parentId: string,
@@ -309,19 +353,7 @@ export const lowerCube = (
     sizeNumbers[1] * d,
     sizeNumbers[2] * d,
   ]);
-  const uvMirrorX = node.uvMirrorX === true;
-  const useBoxUv = !uvMirrorX && d === 1;
-  const bakedMirror = useBoxUv ? false : uvMirrorX !== mirror;
-  const uv = bakedMirror ? mirroredCubeUvs(baseUv) : baseUv;
-  const faceByDirection = collectCubeFaces(node, context);
-  const faces: CubeFaces = {
-    north: buildCubeFace('north', faceByDirection, surface, uv, bakedMirror, context),
-    south: buildCubeFace('south', faceByDirection, surface, uv, bakedMirror, context),
-    east: buildCubeFace('east', faceByDirection, surface, uv, bakedMirror, context),
-    west: buildCubeFace('west', faceByDirection, surface, uv, bakedMirror, context),
-    up: buildCubeFace('up', faceByDirection, surface, uv, bakedMirror, context),
-    down: buildCubeFace('down', faceByDirection, surface, uv, bakedMirror, context),
-  };
+  const { useBoxUv, faces } = resolveCubeFaces(node, surface, baseUv, mirror, context);
   return {
     id: node.id,
     kind: 'cube',
@@ -332,7 +364,7 @@ export const lowerCube = (
     transform,
     visible: visibleFor(inputs.properties, context, node),
     inflate,
-    mirror: useBoxUv ? mirror : false,
+    mirror: false,
     boxUv: useBoxUv,
     ...(useBoxUv ? { uvOffset: freeze([surface.chart.origin[0], surface.chart.origin[1]]) } : {}),
     faces,

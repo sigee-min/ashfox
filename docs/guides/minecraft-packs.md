@@ -63,12 +63,12 @@ project-relative, and outside source paths and reserved directories.
 | --- | --- |
 | `minecraftVersion` | Informational project label recorded in the catalog; never controls hidden branching |
 | `metadata.format: range` | Emit `min_format` and `max_format` from explicit `[major, minor]` tuples |
-| `metadata.format: legacy` | Use `packFormat` instead of the two range fields; emit `pack_format` |
+| `metadata.format: legacy` | Use `packFormat` (below 65) instead of the two range fields; emit `pack_format` |
 | `itemDefinitions: modern` | Emit both `items/<id>.json` and `models/item/<id>.json` |
 | `itemDefinitions: legacy` | Emit the item model without the newer `items/` entry point |
 | `archive` | Also produce a ZIP with `pack.mcmeta` at the archive root |
 | `icon` | Named PNG export to use as `pack.png` |
-| `models` | Named `java_block` or `geckolib5` exports to merge at their existing resource paths |
+| `models` | Named `java_block` or `geckolib5` exports to merge at their existing resource paths; the declared format must include each `java_block` model's pack format (88); `geckolib5` files carry their own `format_version` and require none |
 | `items[].id` | Resource ID, including namespace; determines the item definition, model and texture paths |
 | `items[].parent` | `generated` or `handheld`, selecting the vanilla item-model parent |
 | `sounds[].id` | Sound-event resource ID; determines the namespace's `sounds.json` entry |

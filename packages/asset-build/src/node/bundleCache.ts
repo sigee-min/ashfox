@@ -377,6 +377,7 @@ const compileNodePacks = async (
       pack,
       assets,
       artifacts,
+      plan.config.exports,
       cache,
       getEncoder,
       hasVorbis,

@@ -9,6 +9,7 @@ export {
   exportCompatibilityOptions,
   exportPresetForBundle,
   exportTargetDescriptorForPreset,
+  requiredJavaResourcePackFormat,
 } from '../export/compatibility';
 export { exportProductionProjectResolved } from '../export/pipeline/production';
 export {

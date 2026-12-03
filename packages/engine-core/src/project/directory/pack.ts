@@ -1,3 +1,6 @@
+/** Java pack format from which only min_format/max_format metadata is read. */
+export const MODERN_RESOURCE_PACK_FORMAT_MINIMUM = 65;
+
 /** Delivery declarations reference named exports, never generated disk paths. */
 export interface JavaResourcePack {
   readonly name: string;

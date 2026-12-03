@@ -1,5 +1,5 @@
 import { readGamePack } from './gameRead';
-import type { DirectoryPack } from './pack';
+import { MODERN_RESOURCE_PACK_FORMAT_MINIMUM, type DirectoryPack } from './pack';
 import type { DirectoryExport } from './contract';
 import {
   failWorkspaceConfig,
@@ -62,6 +62,10 @@ const readPackMetadata = (value: unknown, pointer: string): void => {
   if (!modern) {
     if (meta.format !== 'legacy' || !isPackInteger(meta.packFormat)) {
       failWorkspaceConfig(pointer, 'legacy packFormat integer', meta);
+    }
+    // Pack format 65 and later is only readable through min_format/max_format.
+    if ((meta.packFormat as number) >= MODERN_RESOURCE_PACK_FORMAT_MINIMUM) {
+      failWorkspaceConfig(`${pointer}/packFormat`, 'legacy packFormat below 65', meta.packFormat);
     }
     return;
   }

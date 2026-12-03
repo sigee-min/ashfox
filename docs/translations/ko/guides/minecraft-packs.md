@@ -16,12 +16,12 @@
 | --- | --- |
 | `minecraftVersion` | 카탈로그 정보용 라벨. 숨은 분기를 제어하지 않음 |
 | `metadata.format: range` | 명시적 `[major, minor]`에서 `min_format`, `max_format` 생성 |
-| `metadata.format: legacy` | 범위 대신 `packFormat`을 받아 `pack_format` 생성 |
+| `metadata.format: legacy` | 범위 대신 `packFormat`(65 미만)을 받아 `pack_format` 생성 |
 | `itemDefinitions: modern` | `items/<id>.json`, `models/item/<id>.json` 모두 생성 |
 | `itemDefinitions: legacy` | 새로운 `items/` 진입점 없이 아이템 모델 생성 |
 | `archive` | 루트에 `pack.mcmeta`가 있는 ZIP도 생성 |
 | `icon` | `pack.png`로 사용할 PNG export 이름 |
-| `models` | 기존 리소스 경로로 합칠 `java_block`·`geckolib5` export 이름 |
+| `models` | 기존 리소스 경로로 합칠 `java_block`·`geckolib5` export 이름. 선언한 포맷은 각 `java_block` 모델의 팩 포맷(88)을 포함해야 함. `geckolib5` 파일은 자체 `format_version`을 가지므로 팩 포맷 요구가 없음 |
 | `items[].id` | namespace 포함 리소스 ID. 정의·모델·텍스처 경로 결정 |
 | `items[].parent` | 바닐라 모델 부모 `generated` 또는 `handheld` |
 | `sounds[].id` | 해당 namespace의 `sounds.json` 항목을 정하는 이벤트 ID |

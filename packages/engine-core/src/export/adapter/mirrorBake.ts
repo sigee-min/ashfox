@@ -101,17 +101,23 @@ const reflectBone = (bone: BoneNode, r: Reflector): BoneNode => {
   return out;
 };
 
+/**
+ * Box UV is exact only unmirrored, so a reflected box-UV cube leaves box UV and carries its
+ * mirror baked into the explicit per-face rects, as the compiler lowers any mirrored cube.
+ */
 const reflectCube = (cube: Extract<CubeNode, { geometryMode: 'axis-box' }>, r: Reflector) => {
   const from = r.point(cube.bounds.to);
   const to = r.point(cube.bounds.from);
+  const { uvOffset: _boxOrigin, ...rest } = cube;
   return {
-    ...cube,
+    ...rest,
     transform: reflectTransform(cube, r, true),
     bounds: {
       from: [from[0], cube.bounds.from[1], cube.bounds.from[2]] as Vec3,
       to: [to[0], cube.bounds.to[1], cube.bounds.to[2]] as Vec3,
     },
-    mirror: cube.boxUv ? !cube.mirror : cube.mirror,
+    mirror: false,
+    boxUv: false,
     faces: mirrorFaces(cube.faces),
   } as CubeNode;
 };

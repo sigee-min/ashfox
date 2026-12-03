@@ -1,4 +1,8 @@
-import type { JavaResourcePack } from '@ashfox/engine-core';
+import {
+  requiredJavaResourcePackFormat,
+  type DirectoryExport,
+  type JavaResourcePack,
+} from '@ashfox/engine-core';
 import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
 import { archivePack } from '../archive';
 import {
@@ -112,7 +116,41 @@ const appendSoundEventVariants = async (
   return { namespace: namespace!, event: event!, entries };
 };
 
-const appendPackAssets = (pack: JavaResourcePack, writer: PackWriter): void => {
+type PackVersion = readonly [number, number];
+
+const compareVersion = (left: PackVersion, right: PackVersion): number =>
+  left[0] !== right[0] ? left[0] - right[0] : left[1] - right[1];
+
+/** The model's export profile is the one authority for the pack format it
+ * requires (see requiredJavaResourcePackFormat); the declaration must cover it. */
+const assertPackCoversModel = (
+  pack: JavaResourcePack,
+  source: string,
+  exports: readonly DirectoryExport[],
+): void => {
+  const target = exports.find((entry) => entry.name === source);
+  if (target?.format !== 'java_block' && target?.format !== 'geckolib5')
+    throw new BuildFailure('pack.source', `${pack.name}: ${source} is not a pack model export`);
+  const required = requiredJavaResourcePackFormat(target.format);
+  if (required === null) return;
+  const metadata = pack.metadata;
+  const covered =
+    metadata.format === 'legacy'
+      ? metadata.packFormat === required[0]
+      : compareVersion(metadata.minFormat, required) <= 0 &&
+        compareVersion(required, metadata.maxFormat) <= 0;
+  if (!covered)
+    throw new BuildFailure(
+      'pack.format',
+      `${pack.name}: declared pack format does not include ${required.join('.')} required by model ${source}`,
+    );
+};
+
+const appendPackAssets = (
+  pack: JavaResourcePack,
+  writer: PackWriter,
+  exports: readonly DirectoryExport[],
+): void => {
   const metadata = pack.metadata;
   writer.addJson('pack.mcmeta', {
     pack:
@@ -126,6 +164,7 @@ const appendPackAssets = (pack: JavaResourcePack, writer: PackWriter): void => {
   });
   if (pack.icon !== null) writer.add('pack.png', writer.png(pack.icon));
   for (const source of [...pack.models].sort(compareText)) {
+    assertPackCoversModel(pack, source, exports);
     for (const file of writer.asset(source).files) {
       const relative = file.path.slice(`assets/${source}/`.length);
       // Pack metadata is owned by this declaration, not by individual block exports.
@@ -150,10 +189,11 @@ export const compileJavaPack = async (
   pack: JavaResourcePack,
   assets: readonly CatalogAsset[],
   artifacts: readonly Artifact[],
+  exports: readonly DirectoryExport[],
   encoder?: PackEncoder,
 ): Promise<readonly Artifact[]> => {
   const writer = createPackWriter(pack.name, assets, artifacts);
-  appendPackAssets(pack, writer);
+  appendPackAssets(pack, writer, exports);
   const sounds = new Map<string, Map<string, unknown>>(),
     encoded = new Map<string, Uint8Array>();
   for (const sound of [...pack.sounds].sort((a, b) => compareText(a.id, b.id))) {

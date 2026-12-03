@@ -10,6 +10,8 @@ import {
 import { isIdentityPosition, isIdentityScale } from '../../math/vec3';
 import { isFiniteNumber, validateVec } from '../../validation/shared/value';
 import type { FindingSink } from '../../validation/contract';
+import { validateActorCubeUv } from './actorCubeUv';
+import { validateSingleTextureSpace } from './textureSpace';
 
 const BEDROCK_GEOMETRY_IDENTIFIER_PATTERN = /^geometry\.[a-z0-9_.-]+$/;
 
@@ -126,29 +128,7 @@ const validateActorCube = (
       entityIds: [nodeId],
     });
   }
-  if (node.boxUv && !node.uvOffset) {
-    add({
-      code: 'format.uv_missing',
-      severity: 'error',
-      message: `${targetName} box-UV cubes require uvOffset.`,
-      path: `${path}.uvOffset`,
-      entityIds: [nodeId],
-    });
-  }
-  if (!node.boxUv) {
-    for (const direction of CUBE_FACE_DIRECTIONS) {
-      const face = node.faces[direction];
-      if (face.enabled && !face.uv) {
-        add({
-          code: 'format.uv_missing',
-          severity: 'error',
-          message: `Enabled ${targetName} per-face UVs require an explicit rectangle.`,
-          path: `${path}.faces.${direction}.uv`,
-          entityIds: [nodeId],
-        });
-      }
-    }
-  }
+  validateActorCubeUv(node, nodeId, path, targetName, add);
   const hasTexturedFace = CUBE_FACE_DIRECTIONS.some((direction) => {
     const face = node.faces[direction];
     return face.enabled && face.textureId !== null;
@@ -464,6 +444,7 @@ export const validateMinecraftActorProfile = (
     });
   }
   validateScene(document, profile, textureCount, add);
+  validateSingleTextureSpace(document, targetNameFor(profile), add);
   validateTextures(document, profile, add);
   validateAnimationChannels(document, profile, add);
 };
