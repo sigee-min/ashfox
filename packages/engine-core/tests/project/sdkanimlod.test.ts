@@ -40,6 +40,8 @@ const runAnimLodChecks = async (): Promise<void> => {
         opts?: Record<string, unknown>,
       ): Promise<{
         root: THREE.Object3D;
+        lod?: THREE.LOD;
+        stop(): void;
         play(clip: string, opts?: Record<string, unknown>): THREE.AnimationAction | null;
         onCue(name: string, cb: (ev: { time: number }) => void): () => void;
       }>;
@@ -130,6 +132,56 @@ const runAnimLodChecks = async (): Promise<void> => {
     runtime.dispose();
   }
   await verifyLateTemplateDisposal(createAshfoxRuntime);
+  await verifyPosedLodHold(createAshfoxRuntime);
+};
+
+// A clamped one-shot pose (death) must never switch to the unskinned LOD2 proxy, which can only
+// show the bind pose; looping clips and stop() restore the authored LOD2 distance.
+const verifyPosedLodHold = async (
+  createAshfoxRuntime: (opts: Record<string, unknown>) => {
+    spawn(id: string): Promise<{
+      lod?: THREE.LOD;
+      play(clip: string, opts?: Record<string, unknown>): unknown;
+      stop(): void;
+    }>;
+    dispose(): void;
+  },
+): Promise<void> => {
+  const skinnedTier = (name: string) => {
+    const tier = new THREE.Group();
+    tier.name = name;
+    const mesh = new THREE.SkinnedMesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
+    mesh.bind(new THREE.Skeleton([]));
+    tier.add(mesh);
+    return tier;
+  };
+  const makeTemplate = () => {
+    const scene = new THREE.Group();
+    const proxy = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
+    proxy.name = 'knight_LOD2';
+    scene.add(skinnedTier('knight_LOD0'), skinnedTier('knight_LOD1'), proxy);
+    const clips = [new THREE.AnimationClip('walk', 1, []), new THREE.AnimationClip('die', 1, [])];
+    return { scene, animations: clips };
+  };
+  const loader = { setMeshoptDecoder: () => loader, loadAsync: async () => makeTemplate() };
+  const runtime = createAshfoxRuntime({ scene: new THREE.Scene(), manifest: MANIFEST, loader });
+  try {
+    const actor = await runtime.spawn('mob.knight');
+    const levels = actor.lod?.levels ?? [];
+    assert.equal(levels.length, 3, 'actor groups LOD0..LOD2');
+    const lod2 = () => levels[2]!.distance;
+    assert.equal(lod2(), 45);
+    actor.play('die', { loop: false });
+    assert.equal(lod2(), Infinity, 'clamped one-shot pose must not reach the LOD2 proxy');
+    assert.equal(levels[1]!.distance, 18, 'skinned LOD1 stays reachable');
+    actor.play('walk', { loop: true });
+    assert.equal(lod2(), 45, 'looping clip restores LOD2');
+    actor.play('die', { loop: false });
+    actor.stop();
+    assert.equal(lod2(), 45, 'stop() restores LOD2');
+  } finally {
+    runtime.dispose();
+  }
 };
 
 const verifyLateTemplateDisposal = async (

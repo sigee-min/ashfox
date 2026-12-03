@@ -49,6 +49,23 @@ module earth {
     ramp { mode = auto; base = #7d422d; preset = warm; }
   }
 
+  // Ground ramps: the auto ramps pulled 45% toward their base, so walkable tiles stay low-contrast.
+  export material ground_meadow {
+    ramp { mode = explicit; colors = [#3b893f, #509a43, #65ab46, #79b852, #8cc65e]; }
+  }
+  export material ground_lush {
+    ramp { mode = explicit; colors = [#4c9e48, #64ae4d, #7bbf52, #8ecc5e, #a2da6b]; }
+  }
+  export material ground_loam {
+    ramp { mode = explicit; colors = [#694124, #774e30, #855b3c, #916848, #9d7556]; }
+  }
+  export material ground_pebble {
+    ramp { mode = explicit; colors = [#614c40, #6e5b4e, #7a6b5d, #857768, #908473]; }
+  }
+  export material ground_path {
+    ramp { mode = explicit; colors = [#885933, #976941, #a67a50, #b3885f, #c0966d]; }
+  }
+
   export mask grass_fringe_left {
     rows = [
       "11111111111111111111111111111111",
@@ -106,80 +123,86 @@ module earth {
   }
 
   export tile grass_top {
+    // Ground tile: low tonal range and a soft normal so a field of it reads as turf, not carpet.
     roughness = 0.88;
     metallic = 0.0;
-    normal_strength = 1.25;
+    normal_strength = 0.5;
     fill turf_base {
-      material = grass_meadow;
-      pattern blotch { scale = 12px; density = 0.56; seed = 17; to_material = grass_lush; }
-      grain clustered { amount = 1; seed = 29; }
+      material = ground_meadow;
+      pattern blotch { scale = 14px; density = 0.42; seed = 17; to_material = ground_lush; }
+      grain soft { amount = 1; seed = 29; }
     }
     pattern turf_depth {
-      material = grass_meadow;
-      pattern blotch { scale = 8px; density = 0.34; seed = 43; to_material = grass_deep; }
+      material = ground_meadow;
+      pattern blotch { scale = 10px; density = 0.26; seed = 43; to_material = grass_deep; }
       clip = canvas;
+      alpha = 0.4;
     }
     pattern grass_tufts {
-      material = grass_lush;
-      pattern dither { mode = cluster; density = 0.14; seed = 73; to_material = grass_lush; }
+      material = ground_lush;
+      pattern dither { mode = cluster; density = 0.1; seed = 73; to_material = ground_lush; }
       clip = canvas;
+      alpha = 0.7;
     }
     pattern soil_flecks {
-      material = dirt_loam;
-      pattern dither { mode = cluster; density = 0.04; seed = 91; to_material = dirt_loam; }
+      material = ground_loam;
+      pattern dither { mode = cluster; density = 0.02; seed = 91; to_material = ground_loam; }
       clip = canvas;
+      alpha = 0.5;
     }
   }
 
   export tile dirt {
+    // Ground tile: soft loam variation without crack lines (cracks read as broken concrete).
     roughness = 0.92;
     metallic = 0.0;
-    normal_strength = 1.45;
+    normal_strength = 0.55;
     fill loam_base {
-      material = dirt_loam;
-      pattern blotch { scale = 10px; density = 0.48; seed = 31; to_material = dirt_shadow; }
-      grain clustered { amount = 2; seed = 19; }
+      material = ground_loam;
+      pattern blotch { scale = 12px; density = 0.36; seed = 31; to_material = ground_pebble; }
+      grain clustered { amount = 1; seed = 19; }
+    }
+    pattern damp_hollows {
+      material = ground_loam;
+      pattern blotch { scale = 9px; density = 0.24; seed = 53; to_material = dirt_shadow; }
+      clip = canvas;
+      alpha = 0.35;
     }
     pattern warm_clods {
-      material = dirt_loam;
-      pattern blotch { scale = 7px; density = 0.32; seed = 53; to_material = dirt_path; }
+      material = ground_loam;
+      pattern blotch { scale = 7px; density = 0.22; seed = 61; to_material = ground_path; }
       clip = canvas;
+      alpha = 0.45;
     }
     pattern pebble_grit {
-      material = dirt_pebble;
-      pattern dither { mode = cluster; density = 0.16; seed = 79; to_material = dirt_pebble; }
+      material = ground_pebble;
+      pattern dither { mode = cluster; density = 0.08; seed = 79; to_material = ground_pebble; }
       clip = canvas;
-    }
-    pattern root_cracks {
-      material = dirt_shadow;
-      pattern crack { count = 5; seed = 103; crack_material = dirt_shadow; }
-      clip = canvas;
+      alpha = 0.6;
     }
   }
 
   export tile dirt_path {
+    // Trodden path: lighter and smoother than loam, fine gravel instead of dry fissures.
     roughness = 0.88;
     metallic = 0.0;
-    normal_strength = 1.35;
+    normal_strength = 0.45;
     fill path_base {
-      material = dirt_path;
-      pattern blotch { scale = 11px; density = 0.42; seed = 41; to_material = dirt_loam; }
-      grain clustered { amount = 1; seed = 23; }
+      material = ground_path;
+      pattern blotch { scale = 13px; density = 0.3; seed = 41; to_material = ground_loam; }
+      grain soft { amount = 1; seed = 23; }
     }
     pattern tamped_tread {
-      material = dirt_path;
-      pattern blotch { scale = 6px; density = 0.28; seed = 67; to_material = dirt_shadow; }
+      material = ground_path;
+      pattern blotch { scale = 8px; density = 0.22; seed = 67; to_material = ground_loam; }
       clip = canvas;
+      alpha = 0.4;
     }
     pattern fine_gravel {
-      material = dirt_pebble;
-      pattern dither { mode = cluster; density = 0.2; seed = 89; to_material = dirt_pebble; }
+      material = ground_pebble;
+      pattern dither { mode = cluster; density = 0.12; seed = 89; to_material = ground_pebble; }
       clip = canvas;
-    }
-    pattern dry_fissures {
-      material = dirt_shadow;
-      pattern crack { count = 4; seed = 117; crack_material = dirt_shadow; }
-      clip = canvas;
+      alpha = 0.6;
     }
   }
 

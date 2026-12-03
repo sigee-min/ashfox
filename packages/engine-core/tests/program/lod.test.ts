@@ -138,6 +138,13 @@ const testStructureThreeTierLod = async (): Promise<void> => {
     const rootIdx = withLod.document.scenes[0]?.nodes?.[0] ?? 0;
     const wrap = withLod.document.nodes[rootIdx]!;
     assert.equal(wrap.name, s.id);
+    const tierIdx = (t: string) =>
+      withLod.document.nodes.findIndex((n) => n.name === `${s.id}_${t}`);
+    assert.ok(wrap.children?.includes(tierIdx('LOD0')), `${s.id} wrapper must parent LOD0`);
+    assert.ok(
+      !wrap.children?.includes(tierIdx('LOD1')) && !wrap.children?.includes(tierIdx('LOD2')),
+      `${s.id} wrapper must not parent LOD1/LOD2 (MSFT_lod ids only)`,
+    );
     assert.deepEqual(wrap.extras?.ashfox?.lod?.distances, DEFAULT_STRUCTURE_LOD_DISTANCES);
     assert.equal(wrap.extras?.ashfox?.lod?.hysteresis, DEFAULT_LOD_HYSTERESIS);
 
@@ -263,7 +270,13 @@ const testCreatureModelsThreeTierLod = async (): Promise<void> => {
     assert.deepEqual(lod0.extras?.ashfox?.lod?.distances, DEFAULT_MODEL_LOD_DISTANCES);
     const lod1Idx = withLod.document.nodes.findIndex((n) => n.name === `${doc.id}_LOD1`);
     const lod2Idx = withLod.document.nodes.findIndex((n) => n.name === `${doc.id}_LOD2`);
-    assert.ok(sceneNodes.includes(lod1Idx) && sceneNodes.includes(lod2Idx));
+    // MSFT_lod: lower tiers hang off LOD0.ids only; scene roots must not stack them.
+    assert.ok(sceneNodes.includes(withLod.document.nodes.indexOf(lod0)));
+    assert.ok(
+      !sceneNodes.includes(lod1Idx) && !sceneNodes.includes(lod2Idx),
+      `${doc.id} scene lists LOD1/LOD2`,
+    );
+    assert.deepEqual(lod0.extensions?.MSFT_lod?.ids, [lod1Idx, lod2Idx]);
 
     const texByName = new Map<string, Uint8Array>();
     for (const tf of compiled.textureFiles) {

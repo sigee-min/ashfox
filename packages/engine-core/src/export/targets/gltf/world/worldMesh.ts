@@ -3,7 +3,7 @@ import { GltfBinaryWriter } from '../mesh/binary';
 import type { GltfDocument } from '../contract';
 import { buildGlb } from '../mesh/glb';
 import { compileGltfPrimitive } from '../mesh/primitive';
-import { ATLAS_TILE_UV_RECTS, atlasTileColorAtUv } from './worldAtlas';
+import { ATLAS_TILE_ROTATABLE, ATLAS_TILE_UV_RECTS, atlasTileColorAtUv } from './worldAtlas';
 import {
   ensureChunkColumnScratch,
   fillChunkColumnScratch,
@@ -89,10 +89,7 @@ const emitTopSubQuad = (
   originX: number,
   originZ: number,
   stepM: number,
-  u0: number,
-  v0: number,
-  uEnd: number,
-  vEnd: number,
+  uv: readonly number[],
   r: number,
   g: number,
   b: number,
@@ -119,14 +116,14 @@ const emitTopSubQuad = (
     0,
     1,
     0,
-    u0,
-    v0,
-    u0,
-    vEnd,
-    uEnd,
-    vEnd,
-    uEnd,
-    v0,
+    uv[0]!,
+    uv[1]!,
+    uv[2]!,
+    uv[3]!,
+    uv[4]!,
+    uv[5]!,
+    uv[6]!,
+    uv[7]!,
     columnAoAtCorner(scratch.heights, n, sx, sz, h),
     columnAoAtCorner(scratch.heights, n, sx, sz + sd, h),
     columnAoAtCorner(scratch.heights, n, sx + sw, sz + sd, h),
@@ -137,6 +134,42 @@ const emitTopSubQuad = (
   );
 };
 
+// Deterministic quarter-turn per world tile: breaks the 1-tile repeat of isotropic ground tiles.
+const tileQuarterTurn = (tx: number, tz: number): number => {
+  let v = (Math.imul(tx, 73856093) ^ Math.imul(tz, 19349663)) >>> 0;
+  v = Math.imul(v ^ (v >>> 15), 0x2c1b3c6d) >>> 0;
+  return (v ^ (v >>> 12)) & 3;
+};
+
+// Tile-local (a, b) in [0, 1]^2 rotated by `turn` quarter turns about the tile centre.
+const rotateTileLocal = (a: number, b: number, turn: number): readonly [number, number] =>
+  turn === 1 ? [b, 1 - a] : turn === 2 ? [1 - a, 1 - b] : turn === 3 ? [1 - b, a] : [a, b];
+
+// Atlas UVs for a sub-quad's corners (x0z0, x0z1, x1z1, x1z0) given tile-local [a0, b0, a1, b1].
+const fillTileUv = (
+  uv: number[],
+  tile: number,
+  [a0, b0, a1, b1]: readonly [number, number, number, number],
+  turn: number,
+): void => {
+  const off = tile * 4;
+  const u0 = ATLAS_TILE_UV_RECTS[off]!;
+  const v0 = ATLAS_TILE_UV_RECTS[off + 1]!;
+  const du = ATLAS_TILE_UV_RECTS[off + 2]! - u0;
+  const dv = ATLAS_TILE_UV_RECTS[off + 3]! - v0;
+  const corners = [a0, b0, a0, b1, a1, b1, a1, b0];
+  for (let c = 0; c < 8; c += 2) {
+    const [ra, rb] = rotateTileLocal(corners[c]!, corners[c + 1]!, turn);
+    uv[c] = u0 + du * ra;
+    uv[c + 1] = v0 + dv * rb;
+  }
+};
+
+/**
+ * Top faces map one atlas tile per `tileM` world metres, anchored to the world grid: sub-quads split
+ * at world tile boundaries and continue the tile where the neighbouring cell left off, so greedy
+ * rects never restart the texture mid-tile. Isotropic tiles get a hashed 0/90/180/270 turn.
+ */
 const emitTopRectQuad = (
   scratch: ChunkColumnScratch,
   n: number,
@@ -151,21 +184,28 @@ const emitTopRectQuad = (
 ): void => {
   const idx = z * n + x;
   const h = scratch.heights[idx]!;
-  const uvOff = scratch.tiles[idx]! * 4;
-  const u0 = ATLAS_TILE_UV_RECTS[uvOff]!;
-  const v0 = ATLAS_TILE_UV_RECTS[uvOff + 1]!;
-  const du = ATLAS_TILE_UV_RECTS[uvOff + 2]! - u0;
-  const dv = ATLAS_TILE_UV_RECTS[uvOff + 3]! - v0;
+  const tile = scratch.tiles[idx]!;
+  const rotatable = ATLAS_TILE_ROTATABLE[tile] === 1;
   const cOff = idx * 3;
   const [r, g, b] = [scratch.rgb[cOff]!, scratch.rgb[cOff + 1]!, scratch.rgb[cOff + 2]!];
   const tileM = Math.max(2, stepM);
-  const maxCells = Math.max(1, Math.round(tileM / stepM));
-  for (let dz = 0; dz < d; dz += maxCells) {
-    const sd = Math.min(maxCells, d - dz);
-    const vEnd = v0 + dv * ((sd * stepM) / tileM);
-    for (let dx = 0; dx < w; dx += maxCells) {
-      const sw = Math.min(maxCells, w - dx);
-      const uEnd = u0 + du * ((sw * stepM) / tileM);
+  const cells = Math.max(1, Math.round(tileM / stepM));
+  const [ax0, az0] = [Math.round(originX / stepM) + x, Math.round(originZ / stepM) + z];
+  const uv = new Array<number>(8);
+  for (let dz = 0; dz < d;) {
+    const inZ = (((az0 + dz) % cells) + cells) % cells;
+    const sd = Math.min(cells - inZ, d - dz);
+    const tz = Math.floor((az0 + dz) / cells);
+    for (let dx = 0; dx < w;) {
+      const inX = (((ax0 + dx) % cells) + cells) % cells;
+      const sw = Math.min(cells - inX, w - dx);
+      const turn = rotatable ? tileQuarterTurn(Math.floor((ax0 + dx) / cells), tz) : 0;
+      fillTileUv(
+        uv,
+        tile,
+        [inX / cells, inZ / cells, (inX + sw) / cells, (inZ + sd) / cells],
+        turn,
+      );
       emitTopSubQuad(
         scratch,
         n,
@@ -177,16 +217,15 @@ const emitTopRectQuad = (
         originX,
         originZ,
         stepM,
-        u0,
-        v0,
-        uEnd,
-        vEnd,
+        uv,
         r,
         g,
         b,
         buf,
       );
+      dx += sw;
     }
+    dz += sd;
   }
 };
 

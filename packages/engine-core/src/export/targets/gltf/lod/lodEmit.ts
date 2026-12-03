@@ -173,7 +173,7 @@ export const attachStructureLods = (
   const wrapIdx =
     st.nodes.push({
       name: product.id,
-      children: [l0Idx, l1Idx, l2Idx],
+      children: [l0Idx],
       extras: { ashfox: { lod: meta } },
     }) - 1;
   return finalizeLodGltf(compiled, st, [wrapIdx]);
@@ -255,7 +255,11 @@ const pushLod1ModelNode = (st: LodEmitState, id: string, meshes: GltfLodNode[]):
   return st.nodes.push({ name: `${id}_LOD1`, children }) - 1;
 };
 
-/** Attach LOD1 and LOD2 nodes to a compiled model glTF using MSFT_lod. */
+/**
+ * Attach LOD1 and LOD2 nodes to a compiled model glTF using MSFT_lod. Lower tiers are reachable
+ * only through `LOD0.extensions.MSFT_lod.ids`, never from the scene, so loaders without the
+ * extension render LOD0 alone instead of stacking every tier.
+ */
 export const attachModelLods = (
   compiled: CompiledGltf,
   sourceDocument: ProjectDocument,
@@ -314,5 +318,5 @@ export const attachModelLods = (
       ashfox: { lod: meta },
     },
   };
-  return finalizeLodGltf(compiled, st, [...boneRoots, l0Idx, l1Idx, l2Idx]);
+  return finalizeLodGltf(compiled, st, [...boneRoots, l0Idx]);
 };
