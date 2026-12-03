@@ -11,7 +11,7 @@
 | `check <input> [options]` | `.ashfox` 진입점, `.ashfoxworkspace`, `.ashfoxworkspace.mjs` 또는 빌드 디렉터리 | 원본 검증·선언 검사·품질 감사 또는 빌드 무결성 검사 |
 | `render <input> [options]` | `.ashfox` 원본 (`--stdin` / `--input-json` 지원) | 선언된 `preview [name]` 블록에서 렌더링한 PNG 또는 GIF |
 | `build <input> [--json] [--strict] [--bindings ts\|cs\|gd]` | `.ashfox` 진입점, `.ashfoxworkspace` 또는 `.ashfoxworkspace.mjs` | `outputs { ... }` 선언 또는 워크스페이스 출력, `<target>.hooks.json` 및 선택적 훅 바인딩 빌드 |
-| `dev <input> [--port 4173] [--no-open]` | `.ashfox` 진입점, `.ashfoxworkspace` 또는 `.ashfoxworkspace.mjs` | 증분 감시 서버와 SSE 자동 새로고침·클릭 검사 기능이 있는 Three.js 뷰어 실행 |
+| `dev <input> [--port 4173] [--no-open]` | `.ashfox` 진입점, `.ashfoxworkspace` 또는 `.ashfoxworkspace.mjs` | 감시 서버와 Three.js 뷰어 실행: 워크스페이스의 모든 진입점 선택(`?entry=package/entry`), 모델 클립·VFX·사운드 변형 재생, SSE 자동 새로고침과 클릭 검사. 저장할 때마다 바뀐 진입점만 서버 스레드 밖에서 다시 컴파일 |
 | `library <command> [args] [--json]` | `list`, `[ns] search <query> [--domain <d>] [--kind <k>] [--limit <n>]`, `<ns> list [prefix]`, `<ns> show <module>`, `<ns> eject <module> [--to dir] [--force]` | 내장 표준 라이브러리(`std/*`) 검색·목록 조회·원문 확인·`assets/module/`로 꺼내기(eject) |
 | `docs [topic] [--json]` | 선택적 토픽(`agent`, `grammar`, `model`, `rig`, `surface`, `animation`, `vfx`, `sprite`, `sound`, `structure`, `world`, `hooks`, `sdk`) | 오프라인 문서 토픽 목록 또는 단일 원본 Markdown 출력 |
 

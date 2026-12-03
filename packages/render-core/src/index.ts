@@ -1,6 +1,7 @@
 export { buildStandardMaterial } from './sceneMaterials';
 export { mountDevViewer } from './devViewer';
-export type { DevDiagnostic, DevViewerState } from './devViewer/contract';
+export { createEntryIntent } from './devViewer/intent';
+export type { DevDiagnostic, DevEntryRef, DevViewerState } from './devViewer/contract';
 export {
   clipAnimatedScaleNodeNames,
   collectGltfExpressionVariants,

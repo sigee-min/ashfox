@@ -1,6 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { BuildFailure, compileNodeBundle, type Snapshot } from '@ashfox/asset-build';
 import type { HookBindingTarget, SdkTarget } from '@ashfox/engine-core';
+import { buildDevView } from './dev/viewerState';
 import { prepare } from './observe/prepare';
 
 const postWorkerFailure = (error: unknown, defaultCode: string, defaultExit: number): void => {
@@ -20,6 +21,14 @@ const runObserveWorker = (observe: Parameters<typeof prepare>[0]): void => {
     parentPort!.postMessage({ ok: true, value: prepare(observe) });
   } catch (error) {
     postWorkerFailure(error, 'observe.compile', 1);
+  }
+};
+
+const runDevViewWorker = (job: { readonly input: string; readonly snapshot: Snapshot }): void => {
+  try {
+    parentPort!.postMessage({ ok: true, value: buildDevView(job.input, job.snapshot) });
+  } catch (error) {
+    postWorkerFailure(error, 'dev.compile', 1);
   }
 };
 
@@ -54,10 +63,14 @@ export const isPoolWorker = (): boolean =>
     (workerData as { ashfoxPoolWorker?: unknown }).ashfoxPoolWorker === true,
   );
 
-/** Dispatches a single-shot worker thread task for observation or build. */
+/** Dispatches a single-shot worker thread task for observation, dev preview or build. */
 export const executeWorker = async (signal: AbortSignal): Promise<void> => {
   if (workerData.observe) {
     runObserveWorker(workerData.observe);
+    return;
+  }
+  if (workerData.devView) {
+    runDevViewWorker(workerData.devView);
     return;
   }
   await runBuildWorker(
