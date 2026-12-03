@@ -7,12 +7,8 @@ import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure, type Snapshot } from '../bundle/contract';
 import { writeCachedBuildEntry, type ResolvedBuildEntry } from './bundleCache';
 import { writeCacheJson, type DiskCacheContext } from './diskCache';
-import {
-  joinPackagePath,
-  entrySelectorKey,
-  type PlannedEntry,
-  type WorkspaceExecutionPlan,
-} from './entryPlan';
+import type { PlannedEntry, WorkspaceExecutionPlan } from './entryPlan';
+import { entrySelectorKey, joinPackagePath } from './planLayout';
 import { collectExactModelPackageInterfaces, computeModelWorkspaceHash } from './modelHash';
 import type { WorkerPoolHandle } from './workerPool';
 import {

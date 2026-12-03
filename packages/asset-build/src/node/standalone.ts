@@ -13,7 +13,8 @@ import {
 } from '@ashfox/engine-core';
 import { BuildFailure, type Snapshot } from '../bundle/contract';
 import { digest, json } from '../shared/digest';
-import { contained, safeRelative } from './paths';
+import { contained } from './paths';
+import { safeRelative } from '../shared/path';
 import { resolveEffectiveStdLibraries } from './stdlib';
 
 const CANONICAL_BUCKETS = new Set(['models', 'sprites', 'sounds', 'structures', 'vfx', 'worlds']);
