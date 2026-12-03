@@ -4,7 +4,8 @@ import { pcmStatistics, verifyPcm } from '../bundle/audio';
 import type { AssetMetadata, CatalogAsset, FileRecord } from '../bundle/contract';
 import { readGameAssetManifest } from '../packs/game/read';
 import { digest } from '../shared/digest';
-import { contained, listFiles, noLinks, safeRelative } from './paths';
+import { contained, listFiles, noLinks } from './paths';
+import { safeRelative } from '../shared/path';
 import {
   fail,
   isHash,

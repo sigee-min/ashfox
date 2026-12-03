@@ -2,16 +2,9 @@ import { encodeUtf8 } from '@ashfox/internal-contracts';
 import type { SoundRecipe } from './contract';
 import { readRecipe } from './read';
 import { soundDidYouMean } from './validate';
-import { applySoundDefaults, parseParamBlock, resolveParamValue } from './soundParams';
-import {
-  SoundCursor,
-  parseEnumIdent,
-  parseKeyedBlock,
-  parseUnitScalar,
-  readNumberAndUnit,
-  type ParamEntry,
-  type UnitDim,
-} from './sourceBlock';
+import { applySoundDefaults, parseParamBlock } from './soundParams';
+import { SoundCursor, parseEnumIdent, parseKeyedBlock } from './sourceBlock';
+import { parseUnitScalar, readNumberAndUnit, type ParamEntry, type UnitDim } from './soundUnits';
 import {
   SOUND_DESIGN_TYPE_UNITS,
   resolvePendingSoundDesigns,
@@ -354,9 +347,6 @@ const parseUnitStatement = (
     cursor.fail('module allows only import, params, and export voice/seq/design/schema');
   else parseSoundBodyStmt(cursor, first, keyOffset, draft);
 };
-
-export { applySoundDefaults };
-export const resolveSoundParams = resolveParamValue;
 
 export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSourceUnit => {
   if (encodeUtf8(source).length > 262144) throw new Error(`${file}: sound source exceeds 256 KiB`);

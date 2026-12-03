@@ -7,11 +7,10 @@ import { bakeLoop } from './loop';
 import { frame } from './curve';
 import { readRecipe, readRecipeWithBudget } from './read';
 import type { SoundProduct, SoundRecipe } from './contract';
+export { applySoundDefaults, resolveParamValue } from './soundParams';
 export {
-  applySoundDefaults,
   parseSoundSource,
   parseSoundUnit,
-  resolveSoundParams,
   type SoundImportDecl,
   type SoundNamedDecl,
   type SoundOutputRaw,
@@ -25,19 +24,20 @@ export { encodeWav } from './wav';
 export { AUDIO_POLICY } from './random';
 export { SOUND_PROFILES, MATERIAL_PRESETS, GRANULAR_TEXTURES, SPACE_PRESETS } from './contract';
 export {
-  DEFAULT_SOUND_THRESHOLD,
   evaluateSoundQuality,
   formatSoundGateFailure,
-  type SoundAuditDeduction,
   type SoundAuditGateResult,
   type SoundAuditOptions,
-  type SoundAuditPillarId,
-  type SoundAuditPillarReport,
   type SoundAuditReport,
-  type SoundAuditSubmetric,
   type SoundGateId,
   type SoundQualityGrade,
 } from './audit';
+export type {
+  SoundAuditDeduction,
+  SoundAuditPillarId,
+  SoundAuditPillarReport,
+  SoundAuditSubmetric,
+} from './auditScoring';
 export { renderSoundInspectSheet } from './sheet';
 export type { SoundBudget } from './plan';
 export const soundBudget = (recipe: SoundRecipe) => readRecipeWithBudget(recipe).budget;

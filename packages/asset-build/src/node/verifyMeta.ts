@@ -6,7 +6,7 @@ import {
 import { isClosedContractRecord } from '@ashfox/internal-contracts';
 import { readPlayback } from '../bundle/audio';
 import { BuildFailure, type AssetMetadata, type FailureDiagnostic } from '../bundle/contract';
-import { safeRelative } from './paths';
+import { safeRelative } from '../shared/path';
 import { verifyPerformanceMetrics } from './perfRead';
 import { fail, record } from './verifyIo';
 

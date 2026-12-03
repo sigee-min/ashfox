@@ -1,11 +1,5 @@
 import { parentPort, workerData } from 'node:worker_threads';
-import {
-  BuildFailure,
-  checkNodeSnapshot,
-  compileNodeBundle,
-  type CompiledBundle,
-  type Snapshot,
-} from '@ashfox/asset-build';
+import { BuildFailure, compileNodeBundle, type Snapshot } from '@ashfox/asset-build';
 import type { HookBindingTarget, SdkTarget } from '@ashfox/engine-core';
 import { prepare } from './observe/prepare';
 
@@ -33,7 +27,6 @@ const runBuildWorker = async (
   input: {
     snapshot: Snapshot;
     toolchain: string;
-    command: string;
     noCache?: boolean;
     bindings?: readonly HookBindingTarget[];
     sdk?: readonly SdkTarget[];
@@ -41,18 +34,11 @@ const runBuildWorker = async (
   signal: AbortSignal,
 ): Promise<void> => {
   try {
-    let value: CompiledBundle | { sourceHash: string; products: readonly unknown[] };
-    if (input.command === 'check') {
-      value = await checkNodeSnapshot(input.snapshot, signal, {
-        noCache: input.noCache,
-      });
-    } else {
-      value = await compileNodeBundle(input.snapshot, input.toolchain, signal, {
-        noCache: input.noCache,
-        bindings: input.bindings,
-        sdk: input.sdk,
-      });
-    }
+    const value = await compileNodeBundle(input.snapshot, input.toolchain, signal, {
+      noCache: input.noCache,
+      bindings: input.bindings,
+      sdk: input.sdk,
+    });
     parentPort!.postMessage({ ok: true, value });
   } catch (error) {
     postWorkerFailure(error, 'build.failure', 3);
@@ -68,7 +54,7 @@ export const isPoolWorker = (): boolean =>
     (workerData as { ashfoxPoolWorker?: unknown }).ashfoxPoolWorker === true,
   );
 
-/** Dispatches a single-shot worker thread task for observation or build/check. */
+/** Dispatches a single-shot worker thread task for observation or build. */
 export const executeWorker = async (signal: AbortSignal): Promise<void> => {
   if (workerData.observe) {
     runObserveWorker(workerData.observe);
@@ -78,7 +64,6 @@ export const executeWorker = async (signal: AbortSignal): Promise<void> => {
     workerData as {
       snapshot: Snapshot;
       toolchain: string;
-      command: string;
       noCache?: boolean;
       bindings?: readonly HookBindingTarget[];
       sdk?: readonly SdkTarget[];

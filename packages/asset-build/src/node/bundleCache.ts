@@ -16,7 +16,8 @@ import {
 import { digest, json } from '../shared/digest';
 import { safeRelative } from '../shared/path';
 import { readCacheBinary, writeCacheBinary, type DiskCacheContext } from './diskCache';
-import { entrySelectorKey, type PlannedEntry, type WorkspaceExecutionPlan } from './entryPlan';
+import type { PlannedEntry, WorkspaceExecutionPlan } from './entryPlan';
+import { entrySelectorKey } from './planLayout';
 import { compileNodePackWithCache, createLazyVorbisGetter } from './packCache';
 import { VORBIS_FINGERPRINT } from './vorbis';
 import type { PackageInterfaceDigest, TargetExportSpec, TargetOutput } from './workerTask';
