@@ -86,12 +86,15 @@ const writeOrthonormalTangent = (
   out[v4] = utx;
   out[v4 + 1] = uty;
   out[v4 + 2] = utz;
-  out[v4 + 3] = cx * bx + cy * by + cz * bz < 0 ? -1 : 1;
+  // b accumulates dP/dv with glTF UVs (v grows toward image-down); glTF normal
+  // maps are Y-up, so the bitangent must point toward image-up (-dP/dv).
+  out[v4 + 3] = cx * bx + cy * by + cz * bz > 0 ? -1 : 1;
 };
 
 /**
  * Compute deterministic MikkTSpace-compatible orthogonal VEC4 tangents
- * `(tx, ty, tz, w)` where `bitangent = cross(N, T) * w`.
+ * `(tx, ty, tz, w)` where `bitangent = cross(N, T) * w` points toward image-up
+ * (decreasing glTF v), matching the Y-up normal maps from normalMap.ts.
  */
 export const computeOrthogonalTangents = (
   positions: ArrayLike<number>,

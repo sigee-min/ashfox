@@ -7,6 +7,7 @@ import type { SpritePixelEvidence } from '../../../../compiler/sprite/contract';
 import type { DirectoryFile } from '../../../../project/directory/contract';
 import type { SpriteSourceUnit } from '../../../../project/sprite/source';
 import { clamp01 } from '@ashfox/internal-contracts';
+import { tangentNormalFromHeightGradient } from '../../../../textures/normalMap';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { WORLD_STD_TILE_SOURCES } from './stdTileSources';
@@ -116,6 +117,26 @@ const extractTileHeights = (compiled: CompiledModuleTile): Float32Array => {
   return heights;
 };
 
+/** Encodes one wrapped 64px tile texel's glTF Y-up tangent normal from its height field. */
+export const writeTileNormalTexel = (
+  normRgba: Uint8Array,
+  dst: number,
+  heights: Float32Array,
+  lx: number,
+  ly: number,
+  strength: number,
+): void => {
+  const hl = heights[ly * TILE_PX + ((lx + TILE_PX - 1) % TILE_PX)]!;
+  const hr = heights[ly * TILE_PX + ((lx + 1) % TILE_PX)]!;
+  const hu = heights[((ly + TILE_PX - 1) % TILE_PX) * TILE_PX + lx]!;
+  const hd = heights[((ly + 1) % TILE_PX) * TILE_PX + lx]!;
+  const [nx, ny, nz] = tangentNormalFromHeightGradient(hr - hl, hd - hu, strength);
+  normRgba[dst] = Math.round((nx * 0.5 + 0.5) * 255);
+  normRgba[dst + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+  normRgba[dst + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+  normRgba[dst + 3] = 255;
+};
+
 const writeTileTexelPbr = (
   dst: number,
   lx: number,
@@ -132,17 +153,7 @@ const writeTileTexelPbr = (
   mrRgba[dst + 2] = Math.round(clamp01(compiled.metallic) * 255);
   mrRgba[dst + 3] = 255;
 
-  const hl = heights[ly * TILE_PX + ((lx + TILE_PX - 1) % TILE_PX)]!;
-  const hr = heights[ly * TILE_PX + ((lx + 1) % TILE_PX)]!;
-  const hu = heights[((ly + TILE_PX - 1) % TILE_PX) * TILE_PX + lx]!;
-  const hd = heights[((ly + 1) % TILE_PX) * TILE_PX + lx]!;
-  const nx = (hl - hr) * compiled.normalStrength;
-  const ny = (hu - hd) * compiled.normalStrength;
-  const len = Math.hypot(nx, ny, 1) || 1;
-  normRgba[dst] = Math.round(((nx / len) * 0.5 + 0.5) * 255);
-  normRgba[dst + 1] = Math.round(((ny / len) * 0.5 + 0.5) * 255);
-  normRgba[dst + 2] = Math.round(((1 / len) * 0.5 + 0.5) * 255);
-  normRgba[dst + 3] = 255;
+  writeTileNormalTexel(normRgba, dst, heights, lx, ly, compiled.normalStrength);
 };
 
 const writeCompiledTileToAtlas = (
