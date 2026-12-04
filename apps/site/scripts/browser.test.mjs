@@ -15,7 +15,7 @@ const resolveConcurrency = () => {
     }
     return Math.min(BROWSER_CASES.length, parsed);
   }
-  return Math.min(3, Math.max(2, availableParallelism() - 1), BROWSER_CASES.length);
+  return Math.min(2, availableParallelism(), BROWSER_CASES.length);
 };
 
 const runWorker = async (nextCase) => {

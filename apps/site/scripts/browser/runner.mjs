@@ -6,8 +6,16 @@ import path from 'node:path';
 
 export const BROWSER_CASES = [
   ['studio', 1440, false, false, '/assets/'],
+  ['landing', 1440, false, false],
   ['studio', 390, false, false, '/ko/assets/'],
   ['studio', 320, false, false, '/assets/'],
+  ['landing', 390, false, false],
+  ['landing', 320, false, false],
+  ['landing', 390, true, false],
+  ['landing', 390, true, true],
+  ['landing', 1440, false, false, '/ko/'],
+  ['landing', 390, false, false, '/ko/'],
+  ['landing', 320, true, true, '/ko/'],
   ['studio-deeplink', 1440, false, false, '/assets/?asset=griffin'],
   [
     'studio-stdlib-deeplink',
@@ -16,21 +24,13 @@ export const BROWSER_CASES = [
     false,
     '/assets/?source=stdlib&std=std/model/nature/tree',
   ],
-  ['landing', 1440, false, false],
-  ['landing', 390, false, false],
-  ['landing', 320, false, false],
-  ['landing', 390, true, false],
-  ['landing', 390, true, true],
-  ['landing', 1440, false, false, '/ko/'],
-  ['landing', 390, false, false, '/ko/'],
-  ['landing', 320, true, true, '/ko/'],
   ['docs', 1440, false, false, '/ko/docs/guides/install/'],
   ['docs', 390, false, false, '/docs/guides/install/'],
 ];
 
 const CHROME_PATH =
   process.env.ASHFOX_CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const CASE_TIMEOUT_MS = Number(process.env.ASHFOX_BROWSER_CASE_TIMEOUT_MS) || 90000;
+const CASE_TIMEOUT_MS = Number(process.env.ASHFOX_BROWSER_CASE_TIMEOUT_MS) || 150000;
 
 const launchCaseBrowser = ({ port, width, reduced, profile, state }) =>
   new Promise((resolve, reject) => {
@@ -42,6 +42,7 @@ const launchCaseBrowser = ({ port, width, reduced, profile, state }) =>
         '--no-first-run',
         '--no-default-browser-check',
         '--disable-background-networking',
+        '--disable-dev-shm-usage',
         `--user-data-dir=${profile}`,
         `--window-size=${width},1000`,
         ...(reduced ? ['--force-prefers-reduced-motion'] : []),

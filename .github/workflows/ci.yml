@@ -193,7 +193,7 @@ jobs:
         if: needs.changes.outputs.site == 'true'
       - name: Cache showcase build outputs
         if: needs.changes.outputs.site == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@v6.1.0
         with:
           path: |
             showcase/.ashfox-cache
