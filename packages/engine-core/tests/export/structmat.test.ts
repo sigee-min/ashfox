@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { resolveStructureLayerMaterial } from '../../src/compiler/structure/layerMaterial';
 import type { StructureBakedBatch } from '../../src/compiler/structure/contract';
 import type { TextureAsset } from '../../src/model/texture';
+import { PBR_OCCLUSION_STRENGTH } from '../../src/model';
 import { buildPackedStructureAtlases } from '../../src/compiler/structure/mesh/atlas';
 import {
   readGltfTextureFilter,
@@ -176,6 +177,55 @@ assert.equal(readGltfTextureFilter(9729, 9985), null);
   assert.notEqual(st.materials[lod1]!.alphaMode, 'BLEND');
   assert.equal(resolveLodMaterial(st, tex, 'translucent', mats), blendIdx);
   assert.equal(st.materials.length, 2, 'no duplicate materials for reused tiers');
+}
+
+// 8. An atlas ORM texture (contact AO in R) ships the same way on every tier: it replaces the
+// scalar factors and is the occlusion map at PBR_OCCLUSION_STRENGTH. The render-core preview
+// asserts the matching projection (apps/cli tests/integration/structmat.test.ts).
+{
+  const tex = makeTexture('orm', {
+    pbr: {
+      roughness: 0.7,
+      metallic: 0,
+      metallicRoughnessPngBase64: 'AAAA',
+      normalPngBase64: 'AAAA',
+    },
+  });
+  for (const layer of LAYERS) {
+    const reg = createMaterialRegistry(
+      new Map([[tex.id, 0]]),
+      new Map([[tex.id, 1]]),
+      new Map([[tex.id, 2]]),
+    );
+    const lod0 = reg.materials[getLayerMaterialIndex(reg, tex, layer)]!;
+    const st = {
+      textures: [],
+      images: [],
+      samplers: [],
+      materials: [] as GltfMaterial[],
+      bvOff: 0,
+      writer: new GltfBinaryWriter(false),
+      usesTextureTransform: false,
+    };
+    const lod1 = st.materials[resolveLodMaterial(st, tex, layer, new Map())!]!;
+    for (const [tier, mat] of [
+      ['LOD0', lod0],
+      ['LOD1', lod1],
+    ] as const) {
+      const label = `${tier} ${layer}`;
+      assert.ok(mat.pbrMetallicRoughness.metallicRoughnessTexture, `${label} ORM`);
+      assert.equal(mat.pbrMetallicRoughness.roughnessFactor, 1, `${label} roughness factor`);
+      assert.equal(mat.pbrMetallicRoughness.metallicFactor, 1, `${label} metallic factor`);
+      assert.equal(mat.occlusionTexture?.strength, PBR_OCCLUSION_STRENGTH, `${label} occlusion`);
+      assert.equal(
+        mat.occlusionTexture?.index,
+        mat.pbrMetallicRoughness.metallicRoughnessTexture?.index,
+        `${label} occlusion reads ORM.R`,
+      );
+      const unlit = resolveStructureLayerMaterial(layer, tex).unlit;
+      assert.equal(mat.normalTexture === undefined, unlit, `${label} normal map`);
+    }
+  }
 }
 
 console.log('structure layer materials match across LOD tiers and descriptor; samplers mip');

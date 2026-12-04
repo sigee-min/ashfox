@@ -2,6 +2,7 @@ import * as THREE from 'three';
 
 import {
   PBR_OCCLUSION_STRENGTH,
+  decodePngBase64Rgba,
   rasterizeCanonicalTexture,
   resolveAssetTextureFilter,
   resolveMaterialPolicy,
@@ -322,6 +323,33 @@ export const disposeMaterial = (material: THREE.Material): void => {
   material.dispose();
 };
 
+/** Applies the structure atlas sampling (shared filter, repeat wrap, glTF UV origin). */
+const configureStructureMap = (map: THREE.Texture, texture: TextureAsset): void => {
+  applyTextureFilter(map, resolveAssetTextureFilter(texture));
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.flipY = false;
+  map.needsUpdate = true;
+};
+
+/**
+ * Decodes one structure atlas PBR data PNG (ORM or normal) into a linear texture sampled like
+ * the atlas, so the preview reads the same maps the exporter ships for the batch.
+ */
+export const createStructurePbrMap = (
+  texture: TextureAsset,
+  base64: string,
+  label: string,
+): THREE.Texture => {
+  const decoded = decodePngBase64Rgba(base64);
+  if (!decoded)
+    throw new Error(`Structure texture "${texture.name}" ${label} could not be decoded.`);
+  const map = new THREE.DataTexture(decoded.rgba, decoded.width, decoded.height);
+  map.colorSpace = THREE.NoColorSpace;
+  configureStructureMap(map, texture);
+  return map;
+};
+
 /** Materializes a repeatable nearest-filtered CanvasTexture for StructureBakedMesh batches. */
 export const createStructureTextureMap = (texture: TextureAsset): THREE.Texture => {
   const canvas = window.document.createElement('canvas');
@@ -344,11 +372,7 @@ export const createStructureTextureMap = (texture: TextureAsset): THREE.Texture 
     context.fillRect(0, 0, canvas.width, canvas.height);
   }
   const map = new THREE.CanvasTexture(canvas);
-  applyTextureFilter(map, resolveAssetTextureFilter(texture));
-  map.wrapS = THREE.RepeatWrapping;
-  map.wrapT = THREE.RepeatWrapping;
-  map.flipY = false;
   map.colorSpace = texture.colorSpace === 'srgb' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  map.needsUpdate = true;
+  configureStructureMap(map, texture);
   return map;
 };

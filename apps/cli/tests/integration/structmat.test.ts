@@ -3,8 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
 import {
+  PBR_OCCLUSION_STRENGTH,
   buildStructureGlbBytes,
   compileDirectoryWorkspace,
+  encodeCanonicalPng,
+  rasterizeCanonicalTexture,
   resolveStructureLayerMaterial,
   virtualLibrarySpecifierFromPath,
   type StructureBakedMesh,
@@ -40,12 +43,33 @@ const makeTexture = (id: string, overrides: Partial<TextureAsset> = {}): Texture
   ...overrides,
 });
 
+// Linear data PNG for the PBR maps (ORM: AO 228 in R, roughness in G, metalness in B).
+const dataPng = (background: string): string =>
+  Buffer.from(
+    encodeCanonicalPng(
+      rasterizeCanonicalTexture(4, 4, {
+        background,
+        backgroundAlpha: 255,
+        canvasDetails: [],
+        alphaMasks: [],
+      }),
+    ),
+  ).toString('base64');
+
 const TEXTURES = [
   makeTexture('plain'),
   makeTexture('double', { renderSides: 'double' }),
   makeTexture('glow', { renderMode: 'emissive' }),
   makeTexture('beam', { renderMode: 'additive' }),
   makeTexture('pbr', { pbr: { roughness: 0.2, metallic: 0.1 } }),
+  makeTexture('orm', {
+    pbr: {
+      roughness: 0.7,
+      metallic: 0,
+      metallicRoughnessPngBase64: dataPng('#e4b200'),
+      normalPngBase64: dataPng('#8080ff'),
+    },
+  }),
 ];
 
 // Headless canvas stub: the preview rasterizes structure tiles through a 2D canvas.
@@ -100,8 +124,27 @@ synthetic.batches.forEach((batch, i) => {
     `${label} blending`,
   );
   if (mat instanceof THREE.MeshStandardMaterial) {
-    assert.equal(mat.roughness, policy.roughness, `${label} roughness`);
-    assert.equal(mat.metalness, policy.metallic, `${label} metalness`);
+    // An ORM texture replaces the scalar factors (1/1) and is the occlusion map, as exported.
+    const orm = tex.pbr?.metallicRoughnessPngBase64 !== undefined;
+    assert.equal(mat.roughness, orm ? 1 : policy.roughness, `${label} roughness`);
+    assert.equal(mat.metalness, orm ? 1 : policy.metallic, `${label} metalness`);
+    assert.equal(mat.roughnessMap !== null, orm, `${label} roughnessMap`);
+    assert.equal(mat.metalnessMap, mat.roughnessMap, `${label} metalnessMap`);
+    assert.equal(mat.aoMap, mat.roughnessMap, `${label} aoMap is ORM.R`);
+    if (orm) {
+      assert.equal(mat.aoMapIntensity, PBR_OCCLUSION_STRENGTH, `${label} aoMapIntensity`);
+      assert.equal(mat.roughnessMap!.colorSpace, THREE.NoColorSpace, `${label} ORM linear`);
+      assert.equal(mat.roughnessMap!.flipY, false, `${label} ORM glTF UV origin`);
+    }
+    const normal = tex.pbr?.normalPngBase64 !== undefined;
+    assert.equal(mat.normalMap !== null, normal, `${label} normalMap`);
+    if (normal) {
+      assert.deepEqual(
+        mat.normalScale.toArray(),
+        [policy.normalScale, -policy.normalScale],
+        `${label} normalScale`,
+      );
+    }
     const e = policy.emissiveFactor ?? [0, 0, 0];
     assert.deepEqual(mat.emissive.toArray(), [...e], `${label} emissive color`);
     assert.equal(mat.emissiveIntensity, 1, `${label} emissive intensity`);
@@ -181,7 +224,9 @@ const gltf = JSON.parse(Buffer.from(glb.subarray(20, 20 + jsonLen)).toString('ut
     name?: string;
     alphaMode?: string;
     doubleSided?: boolean;
-    pbrMetallicRoughness?: { baseColorFactor?: number[] };
+    pbrMetallicRoughness?: { baseColorFactor?: number[]; metallicRoughnessTexture?: unknown };
+    occlusionTexture?: { strength?: number };
+    normalTexture?: { scale?: number };
   }[];
 };
 const THREE_MIN: Readonly<Record<number, THREE.TextureFilter>> = {
@@ -208,7 +253,16 @@ batches.forEach((batch, i) => {
     (m) =>
       (m.alphaMode === 'BLEND') === mat.transparent &&
       (m.pbrMetallicRoughness?.baseColorFactor?.[3] ?? 1) === mat.opacity &&
-      (m.doubleSided === true) === (mat.side === THREE.DoubleSide),
+      (m.doubleSided === true) === (mat.side === THREE.DoubleSide) &&
+      // Shipped ORM occlusion (contact AO in R) and normals are previewed on lit layers; the
+      // unlit extension tells runtimes to ignore them, as the basic preview material does.
+      (!(mat instanceof THREE.MeshStandardMaterial) ||
+        ((m.occlusionTexture === undefined
+          ? mat.aoMap === null
+          : mat.aoMap !== null &&
+            mat.roughnessMap !== null &&
+            mat.aoMapIntensity === m.occlusionTexture.strength) &&
+          (m.normalTexture === undefined) === (mat.normalMap === null))),
   );
   assert.ok(match, `${batch.layer}/${name} preview matches shipped material`);
   const shippedTex = gltf.textures.find((t) => t.name === name);
