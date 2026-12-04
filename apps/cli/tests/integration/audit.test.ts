@@ -213,7 +213,9 @@ function verifyDeliveryGates() {
     assert.notEqual(expUnprofiled.status, 0);
     assert.match(expUnprofiled.stdout + expUnprofiled.stderr, /quality\.profile-required/);
 
-    const lowCraft = path.join(dir, 'lowcraft.ashfox');
+    const lowCraftDir = path.join(dir, 'lowcraft');
+    fs.mkdirSync(lowCraftDir, { recursive: true });
+    const lowCraft = path.join(lowCraftDir, 'lowcraft.ashfox');
     fs.writeFileSync(lowCraft, bareBoxSource('profile = prop;'));
     const expLowCraft = run(['build', lowCraft, '--json']);
     assert.notEqual(expLowCraft.status, 0);

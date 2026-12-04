@@ -13,16 +13,24 @@ interface AshfoxMaterialExtras {
   readonly KHR_materials_unlit?: unknown;
 }
 
+const VFX_BLENDING: Readonly<Record<string, THREE.Blending>> = {
+  additive: THREE.AdditiveBlending,
+  blend: THREE.NormalBlending,
+  premul: THREE.NormalBlending,
+};
+
 const prepareMaterial = (mat: THREE.Material): void => {
   const ud = mat.userData as AshfoxMaterialExtras | undefined;
-  if (ud?.ashfoxBlendMode === 'additive') {
-    mat.blending = THREE.AdditiveBlending;
+  const mode = ud?.ashfoxBlendMode;
+  if (mode !== undefined) {
+    const blending = VFX_BLENDING[mode];
+    if (blending === undefined) {
+      throw new Error(`ashfox: unknown ashfoxBlendMode "${mode}" on material "${mat.name}"`);
+    }
+    mat.blending = blending;
+    mat.premultipliedAlpha = false;
     mat.transparent = true;
     mat.depthWrite = false;
-    mat.needsUpdate = true;
-  } else if (ud?.ashfoxBlendMode === 'premul') {
-    mat.premultipliedAlpha = true;
-    mat.transparent = true;
     mat.needsUpdate = true;
   }
   if (ud?.KHR_materials_unlit !== undefined || mat.type === 'MeshBasicMaterial') {

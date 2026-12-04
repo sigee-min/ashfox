@@ -91,7 +91,8 @@ try {
     assert.deepEqual(state, snapshot(shipped), 'preview and SDK material state differ');
     assert.equal(state[0].blending, THREE.AdditiveBlending);
     assert.equal(state[0].depthWrite, false);
-    assert.equal(state[1].premultipliedAlpha, true);
+    assert.equal(state[1].premultipliedAlpha, false);
+    assert.equal(state[1].depthWrite, false);
     assert.equal(state[0].toneMapped, false, 'unlit VFX bypass tone mapping');
     assert.equal(state[3].toneMapped, false, 'KHR_materials_unlit bypasses tone mapping');
     assert.equal(state[4].toneMapped, true, 'lit materials stay tone-mapped');

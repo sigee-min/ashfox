@@ -32,8 +32,14 @@ const main = async () => {
   const directBuilt = success('build', input, '--json').result;
   const output = path.join(directBuilt.exports[0].directory, 'fire_loop/base.wav');
   verifyPcm(fs.readFileSync(output), 111360, 2);
+  const baseConfig = readSnapshot(input).config;
   const config = {
-    ...readSnapshot(input).config,
+    ...baseConfig,
+    build: { ...baseConfig.build, directory: 'dist/workspace-build' },
+    exports: baseConfig.exports.map((entry) => ({
+      ...entry,
+      directory: 'dist/workspace-exports',
+    })),
     packs: [
       {
         name: 'game',

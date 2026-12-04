@@ -106,6 +106,43 @@ const addScaled = (
   );
 };
 
+const shiftPlaneAnchor = (
+  reflected: AssetVectorValue,
+  u: AssetVectorValue,
+  width: AssetNumberValue,
+): AssetVectorValue =>
+  assetVectorValue(
+    reflected.values.map((entry, index) => {
+      const axis = u.values[index]!;
+      return addScaled(entry, index === 0 ? negateNumber(axis) : axis, width);
+    }),
+    reflected.type,
+  );
+
+const mirrorPlanePropertyValue = (
+  property: InstantiatedGeometryProperty,
+  anchor: 'position' | 'origin',
+  u: AssetVectorValue | undefined,
+  size: AssetVectorValue | undefined,
+): AssetValue => {
+  const value = property.value;
+  if (value.kind !== 'vector') return value;
+  if (property.name === 'u_axis' || property.name === 'rotation') {
+    return negateVectorAxis(value, [false, true, true]);
+  }
+  if (property.name === 'v_axis' || property.name === 'pivot') {
+    return negateVectorAxis(value, [true, false, false]);
+  }
+  if (property.name === 'origin' || property.name === 'position') {
+    const reflected = negateVectorAxis(value, [true, false, false]);
+    if (property.name === anchor && u !== undefined && size !== undefined) {
+      return shiftPlaneAnchor(reflected, u, size.values[0]!);
+    }
+    return reflected;
+  }
+  return value;
+};
+
 /**
  * A plane is single-sided, so the reflection of its chart is the reflected quad seen from
  * behind. Lowering it as the right-handed frame `u' = -R(u)`, `v' = R(v)` keeps the front
@@ -119,30 +156,13 @@ const mirrorPlaneProperties = (
   const size = vectorValue(properties, 'size');
   const anchor = properties.some((entry) => entry.name === 'position') ? 'position' : 'origin';
   return freeze(
-    properties.map((property) => {
-      const value = property.value;
-      if (value.kind !== 'vector') return property;
-      let mapped: AssetValue;
-      if (property.name === 'u_axis') mapped = negateVectorAxis(value, [false, true, true]);
-      else if (property.name === 'v_axis' || property.name === 'pivot') {
-        mapped = negateVectorAxis(value, [true, false, false]);
-      } else if (property.name === 'rotation') {
-        mapped = negateVectorAxis(value, [false, true, true]);
-      } else if (property.name === 'origin' || property.name === 'position') {
-        const reflected = negateVectorAxis(value, [true, false, false]);
-        mapped =
-          property.name !== anchor || u === undefined || size === undefined
-            ? reflected
-            : assetVectorValue(
-                reflected.values.map((entry, index) => {
-                  const axis = u.values[index]!;
-                  return addScaled(entry, index === 0 ? negateNumber(axis) : axis, size.values[0]!);
-                }),
-                reflected.type,
-              );
-      } else mapped = value;
-      return freeze({ name: property.name, value: mapped, span: property.span });
-    }),
+    properties.map((property) =>
+      freeze({
+        name: property.name,
+        value: mirrorPlanePropertyValue(property, anchor, u, size),
+        span: property.span,
+      }),
+    ),
   );
 };
 
