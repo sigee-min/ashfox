@@ -1,31 +1,24 @@
-import type { ProgramExpr } from '../syntax/contract';
-import { parseProgramExpression } from '../syntax/expression';
-import { PROGRAM_PARSE_NESTING_LIMIT } from '../syntax/limits';
 import type { SourceSpan } from '../../source/contract';
 import { buildAssemblyDecl, createAssemblyState, readAssemblyEntry } from './assembly';
 import { parseMotion } from './motion';
 import { parseComponent } from './component';
-import {
-  type AssetDeclaration,
-  type AssetDiagnostic,
-  type AssetImportDecl,
-  type AssetQualifiedName,
-  type AssetSourceParseResult,
-  type AssetSourceUnit,
-  type AssetValueType,
+import type {
+  AssetDeclaration,
+  AssetImportDecl,
+  AssetSourceParseResult,
+  AssetSourceUnit,
+  AssetValueType,
 } from './contract';
 import { parseAssetValueType, readAssetDesignDecl } from './design';
 import { docsHint } from '../../source/suggest';
+import { ParserCursor } from './parserCursor';
 import {
   HOOK_DECL_KINDS,
   ParserAbort,
   applyUnitDeclarationTokens,
-  badName,
   buildParseResult,
   consumeAssetHeader,
   freezeUnitDecl,
-  isAssignmentTokens,
-  isKebabAssignmentTokens,
   join,
   kebabKeyErrorMessage,
   readImportDecl,
@@ -33,226 +26,13 @@ import {
   skipHookDeclaration,
   unitScopeErrorMessage,
   type AssetReader,
-  type Token,
 } from './parserSupport';
 import { parseRigContract, parseSkeleton, parseSocketContract } from './rig';
 import { parseSurface, parseSurfaceContract } from './surface';
 import type { RawDeclaredOutput } from '../../directory/declarations';
 import type { RawDeclaredPreview } from '../../directory/previewDecl';
 
-export class Parser {
-  private index = 0;
-  private depth = 0;
-  private declarations = 0;
-  private lastBlockEnd: SourceSpan | null = null;
-  private readonly diagnostics: AssetDiagnostic[] = [];
-
-  constructor(
-    private readonly tokens: readonly Token[],
-    private readonly source: string,
-    private readonly path: string,
-  ) {}
-
-  private current(): Token {
-    return this.tokens[this.index] ?? this.tokens[this.tokens.length - 1]!;
-  }
-
-  private end(): boolean {
-    return this.current().kind === 'eof';
-  }
-
-  private take(): Token {
-    const token = this.current();
-    if (!this.end()) this.index += 1;
-    return token;
-  }
-
-  private prevSpan(): SourceSpan {
-    return this.tokens[Math.max(0, this.index - 1)]!.span;
-  }
-
-  private nextIsWord(value: string): boolean {
-    const next = this.tokens[this.index + 1];
-    return next?.kind === 'identifier' && next.value === value;
-  }
-
-  private check(value: string): boolean {
-    return !this.end() && this.current().kind === 'symbol' && this.current().value === value;
-  }
-
-  private match(value: string): boolean {
-    if (!this.check(value)) return false;
-    this.take();
-    return true;
-  }
-
-  private checkWord(value: string): boolean {
-    return !this.end() && this.current().kind === 'identifier' && this.current().value === value;
-  }
-
-  private matchWord(value: string): boolean {
-    if (!this.checkWord(value)) return false;
-    this.take();
-    return true;
-  }
-
-  private fail(code: string, message: string, token = this.current(), hint?: string): void {
-    this.failSpan(code, message, token.span, hint);
-  }
-
-  private failSpan(code: string, message: string, span: SourceSpan, hint?: string): void {
-    this.diagnostics.push(
-      Object.freeze({
-        severity: 'error',
-        code,
-        message,
-        path: this.path,
-        span,
-        ...(hint !== undefined ? { hint } : {}),
-      }),
-    );
-  }
-
-  private expect(value: string, message: string): Token {
-    if (this.check(value)) return this.take();
-    this.fail('asset.expected-token', message);
-    return this.current();
-  }
-
-  private expectWord(value: string, message: string): Token {
-    if (this.checkWord(value)) return this.take();
-    this.fail('asset.expected-token', message);
-    return this.current();
-  }
-
-  private enter(token = this.current()): void {
-    this.depth += 1;
-    if (this.depth > PROGRAM_PARSE_NESTING_LIMIT) {
-      this.fail('asset.nesting-limit', 'Asset source nesting exceeds the parser limit.', token);
-      throw new ParserAbort();
-    }
-  }
-
-  private leave(): void {
-    this.depth -= 1;
-  }
-
-  private count(): void {
-    this.declarations += 1;
-    if (this.declarations > 4096) {
-      this.fail('asset.declaration-limit', 'Asset source declares too many entries.');
-      throw new ParserAbort();
-    }
-  }
-
-  private recover(): void {
-    let braces = 0;
-    while (!this.end()) {
-      const symbol = this.current().kind === 'symbol' ? this.current().value : '';
-      if (braces === 0 && symbol === '}') return;
-      this.take();
-      if (symbol === '{') braces += 1;
-      else if (symbol === '}') braces -= 1;
-      if ((symbol === '}' || symbol === ';') && braces === 0) return;
-    }
-  }
-
-  private scopeError(scope: string): void {
-    this.fail(
-      'asset.invalid-scope',
-      'Statement "' + this.current().value + '" is not allowed in ' + scope + ' scope.',
-    );
-    this.recover();
-  }
-
-  private id(message = 'Expected an identifier.'): Token {
-    const token = this.current();
-    if (!badName(token)) {
-      this.take();
-      return token;
-    }
-    this.fail('asset.expected-identifier', message, token);
-    return token;
-  }
-
-  private qualified(message = 'Expected a qualified name.'): AssetQualifiedName {
-    const first = this.id(message);
-    const segments = [first.value];
-    while (this.match('.')) {
-      const next = this.id('Expected a name after the qualified-name dot.');
-      segments.push(next.value);
-      if (segments.length > 2) {
-        this.fail(
-          'asset.invalid-qualified-name',
-          'Qualified names contain one local name and at most one module alias.',
-          next,
-        );
-      }
-    }
-    return Object.freeze({
-      kind: 'qualified-name',
-      segments: Object.freeze(segments),
-      span: join(first.span, this.prevSpan()),
-    });
-  }
-
-  private expression(): ProgramExpr {
-    return parseProgramExpression({
-      qualifiedNames: true,
-      current: () => this.current(),
-      take: () => this.take(),
-      check: (value) => this.check(value),
-      match: (value) => this.match(value),
-      fail: (code, message, token, hint) =>
-        this.fail(code.replace(/^(?:model|program)\./, 'asset.'), message, token, hint),
-      enterDepth: () => this.enter(),
-      leaveDepth: () => this.leave(),
-    });
-  }
-
-  private assignment(): boolean {
-    return isAssignmentTokens(this.tokens, this.index);
-  }
-
-  private kebabAssignment(): boolean {
-    return isKebabAssignmentTokens(this.tokens, this.index);
-  }
-
-  private finish(): void {
-    if (this.match(';')) {
-      this.lastBlockEnd = this.prevSpan();
-      return;
-    }
-    if (this.check('}') || this.end()) {
-      this.lastBlockEnd = this.current().span;
-      return;
-    }
-    this.fail('asset.expected-terminator', 'Statements must end with ;.');
-    this.recover();
-  }
-
-  private finishEnd(): SourceSpan {
-    return this.lastBlockEnd ?? this.current().span;
-  }
-
-  private word(message: string): string {
-    const token = this.current();
-    if (token.kind === 'identifier') {
-      this.take();
-      return token.value;
-    }
-    this.fail('asset.expected-identifier', message, token);
-    return '';
-  }
-
-  private name(message = 'Expected a name.'): string {
-    return this.id(message).value;
-  }
-
-  private abort(): never {
-    throw new ParserAbort();
-  }
-
+export class Parser extends ParserCursor {
   private block<T>(read: () => T): T[] {
     this.expect('{', 'Expected { to begin a block.');
     this.enter();

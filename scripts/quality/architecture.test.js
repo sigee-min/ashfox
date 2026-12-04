@@ -8,8 +8,11 @@ const {
   dependencyCycles,
   dependencyDirectionViolations,
   dependencyGraph,
+  disableDirectiveViolations,
+  scriptAndSiteLineViolations,
   sourceSizeHistoryViolations,
   sourceSizeRatchetViolations,
+  topLevelLetViolations,
 } = require('./architecture');
 const {
   codeFileStemViolations,
@@ -414,5 +417,50 @@ assert.deepEqual(
   ],
   'the project parser cannot depend on compiler planning',
 );
+
+const compilerLetFile = path.join(repoRoot, 'packages/engine-core/src/compiler/fixture.ts');
+const exportLetFile = path.join(repoRoot, 'packages/engine-core/src/export/fixture.ts');
+const okProjectLetFile = path.join(repoRoot, 'packages/engine-core/src/project/fixture.ts');
+assert.deepEqual(
+  topLevelLetViolations(
+    [compilerLetFile, exportLetFile, okProjectLetFile],
+    new Map([
+      [
+        compilerLetFile,
+        'let cache = null;\nexport const fn = () => { let inner = 1; return inner; };\n',
+      ],
+      [exportLetFile, 'export const a = () => { let x = 2; return x; };\n'],
+      [okProjectLetFile, 'let okInProject = 1;\n'],
+    ]),
+    repoRoot,
+  ),
+  [{ file: 'packages/engine-core/src/compiler/fixture.ts', line: 1, name: 'cache' }],
+  'top-level let gate rejects compiler/export module globals while allowing local let',
+);
+
+const fitnessFixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-fitness-'));
+try {
+  const scriptFile = path.join(fitnessFixtureRoot, 'scripts/tooLong.js');
+  const okSiteFile = path.join(fitnessFixtureRoot, 'apps/site/src/ok.js');
+  const badDisableFile = path.join(fitnessFixtureRoot, 'packages/demo/bad.ts');
+  fs.mkdirSync(path.dirname(scriptFile), { recursive: true });
+  fs.mkdirSync(path.dirname(okSiteFile), { recursive: true });
+  fs.mkdirSync(path.dirname(badDisableFile), { recursive: true });
+  fs.writeFileSync(scriptFile, 'const a = 1;\n'.repeat(501));
+  fs.writeFileSync(okSiteFile, 'const b = 2;\n'.repeat(10));
+  fs.writeFileSync(badDisableFile, `/* ${'eslint-' + 'disable'} no-console */\nconst c = 3;\n`);
+  assert.deepEqual(
+    scriptAndSiteLineViolations(fitnessFixtureRoot, 500),
+    [{ file: 'scripts/tooLong.js', lines: 501, maxLines: 500 }],
+    'script and site size gate enforces 500-line cap',
+  );
+  assert.deepEqual(
+    disableDirectiveViolations(fitnessFixtureRoot),
+    [{ file: 'packages/demo/bad.ts', line: 1 }],
+    'disable directive gate catches lint suppression comments',
+  );
+} finally {
+  fs.rmSync(fitnessFixtureRoot, { recursive: true, force: true });
+}
 
 console.log('ashfox architecture fixture tests ok');

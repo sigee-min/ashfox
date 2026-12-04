@@ -1,3 +1,4 @@
+import type { TextureAsset } from '../../../model/texture';
 import { compareText } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../../model/compiled';
 import type { BlockRotation, CardinalFacing } from '../../../project/structure/contract';
@@ -54,6 +55,7 @@ const buildTier = (
   ext: Uint8Array,
   models: Readonly<Record<string, CompiledModel>>,
   horizon: boolean,
+  tileTextureCache?: Map<string, TextureAsset>,
 ): StructureBakedMesh => {
   const ctx: LodCtx = {
     grid,
@@ -90,7 +92,7 @@ const buildTier = (
           .map(finalizeBatchDraft),
         textures: {},
       }
-    : packStructureBatches(ctx.full.batches, ctx.rep, ctx.nonRep.batches, grid);
+    : packStructureBatches(ctx.full.batches, ctx.rep, ctx.nonRep.batches, grid, tileTextureCache);
   return {
     batches: [...packed.batches].sort(
       (a, b) => compareText(a.layer, b.layer) || compareText(a.textureId, b.textureId),
@@ -107,13 +109,34 @@ export const buildStructureLodLevels = (
   grid: StructureGrid,
   lighting: StructureLightingField,
   customModels: Readonly<Record<string, CompiledModel>>,
-  options?: { readonly descriptors?: readonly BlockDescriptor[] },
+  options?: {
+    readonly descriptors?: readonly BlockDescriptor[];
+    readonly tileTextureCache?: Map<string, TextureAsset>;
+  },
 ): StructureLodLevels => {
   const descs = options?.descriptors ?? grid.states.map(describeBlockState);
   const states: CachedBlockState[] = grid.states.map(cacheBlockState);
   const ext = buildExtMask(grid, lighting);
   return {
-    lod1: buildTier(grid, descs, states, lighting, ext, customModels, false),
-    lod2: buildTier(grid, descs, states, lighting, ext, customModels, true),
+    lod1: buildTier(
+      grid,
+      descs,
+      states,
+      lighting,
+      ext,
+      customModels,
+      false,
+      options?.tileTextureCache,
+    ),
+    lod2: buildTier(
+      grid,
+      descs,
+      states,
+      lighting,
+      ext,
+      customModels,
+      true,
+      options?.tileTextureCache,
+    ),
   };
 };

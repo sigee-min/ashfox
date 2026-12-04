@@ -1,0 +1,86 @@
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import path from 'node:path';
+import { docsHarness } from './docs.mjs';
+import { landingHarness } from './landing.mjs';
+import { studioDeeplinkHarness, studioHarness, studioStdlibDeeplinkHarness } from './studio.mjs';
+
+const HARNESS_BY_MODE = {
+  landing: landingHarness,
+  studio: studioHarness,
+  'studio-deeplink': studioDeeplinkHarness,
+  'studio-stdlib-deeplink': studioStdlibDeeplinkHarness,
+  docs: docsHarness,
+};
+
+const MIME_BY_EXT = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.png': 'image/png',
+  '.mp4': 'video/mp4',
+  '.gif': 'image/gif',
+  '.svg': 'image/svg+xml',
+  '.glb': 'model/gltf-binary',
+  '.wav': 'audio/wav',
+  '.json': 'application/json',
+  '.ashfox': 'text/plain; charset=utf-8',
+};
+
+export const createTestServer = (root) => {
+  const state = {
+    testMode: 'landing',
+    missingModel: false,
+    localePath: '/',
+    hold: undefined,
+    onDone: undefined,
+  };
+
+  const server = createServer(async (request, response) => {
+    try {
+      const url = new URL(request.url, 'http://localhost');
+      if (state.missingModel && /^\/static\/griffin-[a-f0-9]+\.glb$/.test(url.pathname)) {
+        response.writeHead(404).end();
+        return;
+      }
+      if (url.pathname === '/hold') {
+        state.hold = response;
+        return;
+      }
+      if (url.pathname === '/done') {
+        let body = '';
+        for await (const chunk of request) body += chunk;
+        state.hold?.end();
+        state.hold = undefined;
+        response.end('done');
+        state.onDone?.(body ? JSON.parse(body) : null);
+        return;
+      }
+      if (url.pathname === '/test') {
+        response.setHeader('Content-Type', 'text/html');
+        const template = HARNESS_BY_MODE[state.testMode] || landingHarness;
+        response.end(
+          template
+            .replace('data-missing="false"', `data-missing="${state.missingModel}"`)
+            .replace(/iframe src="[^"]+"/, `iframe src="${state.localePath}"`),
+        );
+        return;
+      }
+      const relative = url.pathname.endsWith('/') ? `${url.pathname}index.html` : url.pathname;
+      const target = path.resolve(root, `.${relative}`);
+      if (!target.startsWith(root + path.sep)) {
+        response.writeHead(403).end();
+        return;
+      }
+      response.setHeader(
+        'Content-Type',
+        MIME_BY_EXT[path.extname(target)] || 'application/octet-stream',
+      );
+      response.end(await readFile(target));
+    } catch {
+      response.writeHead(404).end();
+    }
+  });
+
+  return { server, state };
+};

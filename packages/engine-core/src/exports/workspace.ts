@@ -1,8 +1,5 @@
 import { evaluateStructureQuality } from '../audit/structure/evaluate';
-import {
-  compileDirectoryWorkspace as compileDir,
-  type DirectoryCompilation,
-} from '../compiler/directory/compile';
+import { exportDirectoryWorkspace, type DirectoryCompilation } from '../export/directory';
 export { computeDirectoryBuildIdentity } from '../compiler/directory/compile';
 import type { DirectoryFile } from '../project/directory/contract';
 
@@ -84,13 +81,13 @@ export const compileDirectoryWorkspace = (
   files: readonly DirectoryFile[],
   virtualLibraries?: ReadonlyMap<string, string>,
 ): DirectoryCompilation =>
-  compileDir(configuration, files, evaluateStructureQuality, true, virtualLibraries);
+  exportDirectoryWorkspace(configuration, files, evaluateStructureQuality, true, virtualLibraries);
 export type {
   DirectoryExport,
   DirectoryWorkspace,
   DirectoryFile,
 } from '../project/directory/contract';
-export type { DirectoryProduct } from '../compiler/directory/compile';
+export type { DirectoryProduct } from '../export/directory';
 export { prepareDirectorySound } from '../compiler/directory/sound';
 export type { JavaResourcePack, GameAssetPack, DirectoryPack } from '../project/directory/pack';
 export {

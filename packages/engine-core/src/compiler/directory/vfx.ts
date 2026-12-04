@@ -8,22 +8,20 @@ import { parseVfxSource } from '../../project/vfx/source';
 import { auditVfx } from '../../vfx/audit';
 import { compileVfxRecipe, findVfxEmitterTimingIssue } from '../../vfx/compile';
 import type { CompiledVfx, VfxPalette, VfxRecipe } from '../../vfx/contract';
-import { emitVfxGlb } from '../../export/targets/gltf/vfx/vfxGltf';
 import { VFX_PALETTES } from '../../vfx/presets';
 import { lowerBedrockParticles, type BedrockParticlePack } from '../../vfx/bedrock';
 import { emitVfxRuntimeSpec, type VfxRuntimeSpec } from '../../vfx/specEmit';
 import {
-  assembleVfxRecipeFromGraph,
   buildDesignPalette,
   indexUnitExports,
   resolveVfxDeferredPalettes,
   type VfxModuleIndex,
-} from './vfxResolve';
+} from './vfxIndex';
+import { assembleVfxRecipeFromGraph } from './vfxResolve';
 
 interface CompiledVfxBundle {
   readonly recipe: VfxRecipe;
   readonly compiled: CompiledVfx;
-  readonly glb: Uint8Array;
   readonly spec: VfxRuntimeSpec;
   readonly bedrock: BedrockParticlePack;
   readonly paths: ReadonlySet<string>;
@@ -335,10 +333,9 @@ export const compileDirectoryVfx = (
       actual: audit.hardGateFailures.join('; ') || `score ${audit.score}`,
     });
   }
-  const glb = emitVfxGlb(compiled);
   const spec = emitVfxRuntimeSpec(compiled);
   const bedrock = lowerBedrockParticles(recipe);
-  return { recipe, compiled, glb, spec, bedrock, paths };
+  return { recipe, compiled, spec, bedrock, paths };
 };
 
 /**

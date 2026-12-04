@@ -179,8 +179,16 @@ under `architecture.forbiddenDependencies`:
   Structure, and VFX via `exporter.ts`, `structure/structureGltf.ts`, and `vfx/vfxGltf.ts`; shared `compiledModelToProjectDocument` lives in `project/create.ts`).
 - `hooks/` cannot import `compiler/` or `export/`; target language emission uses
   the closed `BINDING_EMITTERS` Strategy table in `hooks/bindings/{shared,ts,cs,gd,index}.ts`.
-- `project/` and `compiler/` cannot import `commands/` or `validation/`.
+- `compiler/` cannot import `commands/`, `validation/`, `export/`, or `sdk/` (the directory compiler produces pure `CompiledDirectoryProduct` data; `export/directory.ts` attaches runtime `emitVfxGlb` and `buildWorldGltfBundle`/`evaluateWorldAudit`).
+- `model/` cannot import `compiler/` or `export/`.
+- `project/` cannot import `commands/`, `compiler/`, or `validation/`.
 - `render-core/` cannot import `apps/cli/src/`.
+
+Additional permanent architecture fitness gates enforced by `scripts/quality/architecture.js` (`scripts/quality/fitness.js`):
+
+- Zero top-level `let` declarations in `packages/engine-core/src/{compiler,export}/` (use explicit context threading or `createLazyValue` in `packages/engine-core/src/lazy.ts`).
+- `<= 500` lines across all `.js/.mjs/.cjs/.ts/.tsx` files in `apps/site/{src,scripts}/` and `scripts/`.
+- Zero `eslint-disable` suppression comments across `packages/`, `apps/`, and `scripts/`.
 
 Design elaboration consumes the sealed parsed closure and substitutes exact
 values before HIR; it does not parse again or create another durable source.

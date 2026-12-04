@@ -1,5 +1,3 @@
-/* eslint-disable no-console */
-
 const fs = require('fs');
 const path = require('path');
 const ts = require('typescript');
@@ -23,6 +21,11 @@ const {
   importSpecifiers,
   sourceFiles,
 } = require('./moduleGraph');
+const {
+  disableDirectiveViolations,
+  scriptAndSiteLineViolations,
+  topLevelLetViolations,
+} = require('./fitness');
 
 const repoRoot = path.resolve(__dirname, '..', '..');
 const developmentManifest = readDevelopmentManifest(repoRoot);
@@ -298,6 +301,9 @@ const collectSourceAndGraphFindings = (files, sources) => {
     directionViolations: dependencyDirectionViolations(graph),
     undeclaredDependencies: undeclaredWorkspaceDependencies(files, sources),
     retiredOwnerPaths: retiredOwnerPathViolations(files, sources),
+    topLevelLets: topLevelLetViolations(files, sources, repoRoot),
+    oversizedScriptSiteFiles: scriptAndSiteLineViolations(repoRoot, sourceSizeRatchetLines),
+    disableDirectives: disableDirectiveViolations(repoRoot),
   };
 };
 
@@ -366,6 +372,19 @@ const reportArchitectureFindings = (findings) => {
     findings.retiredOwnerPaths,
     (f) => `architecture: retired design owner path remains in ${f.file}`,
   );
+  printFindings(
+    findings.topLevelLets,
+    (f) =>
+      `architecture: forbidden top-level mutable let "${f.name}" in ${f.file}:${f.line} (use explicit context or createLazyValue)`,
+  );
+  printFindings(
+    findings.oversizedScriptSiteFiles,
+    (f) => `architecture: script/site file ${f.file} has ${f.lines} lines (max ${f.maxLines})`,
+  );
+  printFindings(
+    findings.disableDirectives,
+    (f) => `architecture: forbidden disable directive in ${f.file}:${f.line}`,
+  );
 };
 
 const main = () => {
@@ -392,6 +411,9 @@ module.exports = {
   dependencyCycles,
   dependencyDirectionViolations,
   dependencyGraph,
+  disableDirectiveViolations,
+  scriptAndSiteLineViolations,
   sourceSizeHistoryViolations,
   sourceSizeRatchetViolations,
+  topLevelLetViolations,
 };

@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+export const BROWSER_CASES = [
+  ['landing', 1440, false, false],
+  ['landing', 390, false, false],
+  ['landing', 320, false, false],
+  ['landing', 390, true, false],
+  ['landing', 390, true, true],
+  ['landing', 1440, false, false, '/ko/'],
+  ['landing', 390, false, false, '/ko/'],
+  ['landing', 320, true, true, '/ko/'],
+  ['studio', 1440, false, false, '/assets/'],
+  ['studio', 390, false, false, '/ko/assets/'],
+  ['studio', 320, false, false, '/assets/'],
+  ['studio-deeplink', 1440, false, false, '/assets/?asset=griffin'],
+  [
+    'studio-stdlib-deeplink',
+    1440,
+    false,
+    false,
+    '/assets/?source=stdlib&std=std/model/nature/tree',
+  ],
+  ['docs', 1440, false, false, '/ko/docs/guides/install/'],
+  ['docs', 390, false, false, '/docs/guides/install/'],
+];
+
+const CHROME_PATH =
+  process.env.ASHFOX_CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const CASE_TIMEOUT_MS = Number(process.env.ASHFOX_BROWSER_CASE_TIMEOUT_MS) || 90000;
+
+const launchCaseBrowser = ({ port, width, reduced, profile, state }) =>
+  new Promise((resolve, reject) => {
+    const browser = spawn(
+      CHROME_PATH,
+      [
+        '--headless=new',
+        '--autoplay-policy=no-user-gesture-required',
+        '--no-first-run',
+        '--no-default-browser-check',
+        '--disable-background-networking',
+        `--user-data-dir=${profile}`,
+        `--window-size=${width},1000`,
+        ...(reduced ? ['--force-prefers-reduced-motion'] : []),
+        `http://127.0.0.1:${port}/test`,
+      ],
+      { stdio: 'ignore' },
+    );
+    let verdict = null;
+    const timeout = setTimeout(() => browser.kill('SIGTERM'), CASE_TIMEOUT_MS);
+    state.onDone = (value) => {
+      verdict = value;
+      browser.kill('SIGTERM');
+    };
+    browser.on('error', reject);
+    browser.on('close', () => {
+      clearTimeout(timeout);
+      state.onDone = undefined;
+      resolve(verdict);
+    });
+  });
+
+export const runBrowserCase = async ({ server, state }, testCase) => {
+  const [mode, width, reduced, missing, locale = '/'] = testCase;
+  state.testMode = mode;
+  state.localePath = locale;
+  state.missingModel = missing;
+  const profile = await mkdtemp(path.join(tmpdir(), 'ashfox-site-test-'));
+  try {
+    const report = await launchCaseBrowser({
+      port: server.address().port,
+      width,
+      reduced,
+      profile,
+      state,
+    });
+    await writeFile(
+      path.join(tmpdir(), 'ashfox-landing-browser-last.json'),
+      JSON.stringify(report, null, 2),
+    );
+    assert.equal(
+      report?.result,
+      'passed',
+      report?.status || `no verdict within ${CASE_TIMEOUT_MS}ms`,
+    );
+    console.log(`Browser verified [${mode}]: ${locale} ${width}px, reduced motion ${reduced}`);
+  } finally {
+    await rm(profile, {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+      retryDelay: 200,
+    });
+  }
+};

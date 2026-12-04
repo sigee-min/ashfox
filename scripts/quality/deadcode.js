@@ -1,5 +1,3 @@
-/* eslint-disable no-console */
-
 const { spawn, spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');

@@ -26,7 +26,7 @@ import {
   multiplyMat4,
   trsMat4,
   type Mat4,
-} from '../mesh/rigid';
+} from '../mesh/transform';
 import { buildRestMaps, computeWorldMatrices } from '../scene';
 
 const GLTF_UNIT_SCALE = 1 / 16;

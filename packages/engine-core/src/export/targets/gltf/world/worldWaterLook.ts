@@ -1,3 +1,4 @@
+import { createLazyValue } from '../../../../lazy';
 import { tangentNormalFromHeightGradient } from '../../../../textures/normalMap';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
@@ -28,11 +29,8 @@ const rippleHeight = (x: number, y: number): number => {
   );
 };
 
-let ripplePng: Uint8Array | null = null;
-
 /** Seamless 32px glTF tangent-space (+Y up) ripple normal map shared by every water material. */
-const waterRippleNormalPng = (): Uint8Array => {
-  if (ripplePng) return ripplePng;
+const waterRippleNormalPng = createLazyValue<Uint8Array>(() => {
   const rgba = new Uint8Array(RIPPLE_PX * RIPPLE_PX * 4);
   for (let y = 0; y < RIPPLE_PX; y += 1) {
     for (let x = 0; x < RIPPLE_PX; x += 1) {
@@ -46,9 +44,8 @@ const waterRippleNormalPng = (): Uint8Array => {
       rgba[o + 3] = 255;
     }
   }
-  ripplePng = encodeCanonicalPng(createCanonicalTextureRaster(RIPPLE_PX, RIPPLE_PX, rgba));
-  return ripplePng;
-};
+  return encodeCanonicalPng(createCanonicalTextureRaster(RIPPLE_PX, RIPPLE_PX, rgba));
+});
 
 /**
  * World-space planar UVs (metres / WATER_UV_METRES) projected along each face's dominant normal

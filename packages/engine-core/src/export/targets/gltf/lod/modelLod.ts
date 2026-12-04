@@ -36,7 +36,7 @@ import {
   type ModelLod2Mesh,
 } from './modelLodShell';
 import { compileGltfCustomPrimitiveData } from '../mesh/primMesh';
-import { transformPrimitiveByWorldMat4, type Mat4 } from '../mesh/rigid';
+import { transformPrimitiveByWorldMat4, type Mat4 } from '../mesh/transform';
 import { isIdentityRotation, isIdentityScale } from '../../../../math/vec3';
 
 const BONE_DROP = 0.55;
