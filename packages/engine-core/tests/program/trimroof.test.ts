@@ -16,6 +16,7 @@ import {
   inferArchFromGridStates,
   resolveTrimProfile,
 } from '../../src/compiler/structure/trim/trimProfile';
+import { testStructureSource } from '../support/structureSource';
 
 const validator = require('gltf-validator');
 
@@ -241,7 +242,7 @@ structure ${id} {
 }`;
 
 const validateGlb = async (product: ReturnType<typeof compileOne>, name: string): Promise<void> => {
-  const bundle = await exportStructureGltfResolved(product, name, 'trimroof-key', {
+  const bundle = await exportStructureGltfResolved(product, name, testStructureSource(name), {
     encoding: 'portable',
   });
   const glb = bundle.files.find((f) => f.path === `${name}.glb`);

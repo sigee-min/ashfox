@@ -31,7 +31,12 @@ const compileStructureArtifacts = async (
   const bundle = await exportStructureGltfResolved(
     product.structure,
     target.name,
-    context.buildKey,
+    {
+      packageName: product.entry.packageName,
+      entryName: product.entry.entryName,
+      path: product.sourcePath,
+      closureHash: product.closureHash,
+    },
     { encoding: target.encoding ?? 'portable' },
   );
   const { files, lineageTemplate, diagnostics } = collectBundleArtifacts(

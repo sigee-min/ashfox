@@ -48,11 +48,11 @@ const isolateCreatureWorkspace = (workspace, specs) => {
   ).workspace;
 };
 
-const exportCreature = async (workspace, spec) => {
+const exportCreature = async (workspace, spec, outputs) => {
   const isolated = isolateCreatureWorkspace(workspace, [spec]);
-  fs.writeFileSync(
-    path.join(root, `assets/workspaces/${spec.slug}.ashfoxworkspace`),
-    checked(engine.writeWorkspaceFile(isolated)).source,
+  outputs.set(
+    `assets/workspaces/${spec.slug}.ashfoxworkspace`,
+    Buffer.from(checked(engine.writeWorkspaceFile(isolated)).source),
   );
   const project = checked(
     engine.openAssetProject({
@@ -79,30 +79,74 @@ const exportCreature = async (workspace, spec) => {
     { target: 'glb', modelPath: spec.slug },
     { resolveBlob: async (ref) => textures.get(ref.key) || null },
   );
-  const output = path.join(root, 'assets/exports', spec.slug);
-  fs.rmSync(output, { recursive: true, force: true });
-  fs.mkdirSync(output, { recursive: true });
   for (const file of bundle.files)
-    fs.writeFileSync(
-      path.join(output, file.path),
-      file.kind === 'binary' ? file.data : JSON.stringify(file.data, null, 2) + '\n',
+    outputs.set(
+      `assets/exports/${spec.slug}/${file.path}`,
+      Buffer.from(file.kind === 'binary' ? file.data : JSON.stringify(file.data, null, 2) + '\n'),
     );
   for (const texture of textures.values())
-    fs.writeFileSync(path.join(output, `${spec.slug}-texture.png`), texture.bytes);
-  console.log(`${spec.slug} (${spec.entryName}): workspace, GLB, texture, lineage`);
+    outputs.set(`assets/exports/${spec.slug}/${spec.slug}-texture.png`, Buffer.from(texture.bytes));
+};
+
+const OWNED_DIRECTORIES = Object.freeze([
+  'assets/workspaces',
+  ...CREATURES.map((spec) => `assets/exports/${spec.slug}`),
+]);
+
+const listCommitted = () =>
+  OWNED_DIRECTORIES.flatMap((directory) =>
+    fs.existsSync(path.join(root, directory))
+      ? fs.readdirSync(path.join(root, directory)).map((name) => `${directory}/${name}`)
+      : [],
+  );
+
+/** Committed creature exports must equal what the current source and compiler emit. */
+const staleExports = (outputs) => {
+  const stale = [];
+  for (const [file, bytes] of outputs) {
+    const target = path.join(root, file);
+    if (!fs.existsSync(target)) stale.push(`${file}: missing`);
+    else if (!fs.readFileSync(target).equals(bytes)) stale.push(`${file}: differs`);
+  }
+  for (const file of listCommitted()) if (!outputs.has(file)) stale.push(`${file}: not emitted`);
+  return stale;
+};
+
+const writeExports = (outputs) => {
+  for (const directory of OWNED_DIRECTORIES) {
+    if (directory !== 'assets/workspaces')
+      fs.rmSync(path.join(root, directory), { recursive: true, force: true });
+    fs.mkdirSync(path.join(root, directory), { recursive: true });
+  }
+  for (const [file, bytes] of outputs) fs.writeFileSync(path.join(root, file), bytes);
 };
 
 const main = async () => {
   const { readSnapshot, checkSnapshot } = require('@ashfox/asset-build');
   const compiled = checkSnapshot(readSnapshot(path.join(root, 'showcase/.ashfoxworkspace')));
   const fullWorkspace = compiled.products.find((product) => product.kind === 'model').workspace;
-  const sharedCreatures = isolateCreatureWorkspace(fullWorkspace, CREATURES);
-  fs.mkdirSync(path.join(root, 'assets/workspaces'), { recursive: true });
-  fs.writeFileSync(
-    path.join(root, 'assets/workspaces/shared-creatures.ashfoxworkspace'),
-    checked(engine.writeWorkspaceFile(sharedCreatures)).source,
+  const outputs = new Map();
+  outputs.set(
+    'assets/workspaces/shared-creatures.ashfoxworkspace',
+    Buffer.from(
+      checked(engine.writeWorkspaceFile(isolateCreatureWorkspace(fullWorkspace, CREATURES))).source,
+    ),
   );
-  for (const spec of CREATURES) await exportCreature(fullWorkspace, spec);
+  for (const spec of CREATURES) await exportCreature(fullWorkspace, spec, outputs);
+  if (process.argv.includes('--check')) {
+    const stale = staleExports(outputs);
+    if (stale.length > 0) {
+      console.error('showcase exports are stale; run node scripts/showcase/export.js');
+      for (const line of stale) console.error(`- ${line}`);
+      process.exitCode = 1;
+      return;
+    }
+    console.log(`showcase exports current: ${outputs.size} files`);
+    return;
+  }
+  writeExports(outputs);
+  for (const spec of CREATURES)
+    console.log(`${spec.slug} (${spec.entryName}): workspace, GLB, texture, lineage`);
 };
 
 void main().catch((error) => {

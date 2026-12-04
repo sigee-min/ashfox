@@ -7,6 +7,7 @@ import {
   parseStructureSource,
   type StructureSourceUnit,
 } from '../../src/index';
+import { testStructureSource } from '../support/structureSource';
 
 const validator = require('gltf-validator');
 const rel = (owner: string, spec: string): string =>
@@ -174,7 +175,11 @@ const run = async (): Promise<void> => {
   assert.ok(layers.has('translucent'), 'Expected translucent stained-glass batch');
   assert.ok(!layers.has('sun_shaft' as never), 'sun shafts are never baked into the mesh');
 
-  const bundle = await exportStructureGltfResolved(product, 'test_hall', 'test-key');
+  const bundle = await exportStructureGltfResolved(
+    product,
+    'test_hall',
+    testStructureSource('test_hall'),
+  );
   const glbFile = bundle.files.find((f) => f.path === 'test_hall.glb');
   assert.ok(glbFile?.kind === 'binary');
   const glb = glbFile.data;

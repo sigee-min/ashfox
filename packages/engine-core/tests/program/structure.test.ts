@@ -14,6 +14,7 @@ import {
   type DirectoryFile,
   type StructureSourceUnit,
 } from '../../src/index';
+import { testStructureSource } from '../support/structureSource';
 
 const validator = require('gltf-validator');
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
@@ -285,7 +286,9 @@ structure s {
     ['portable', []],
     ['optimized', ['KHR_mesh_quantization', 'EXT_meshopt_compression']],
   ] as const) {
-    const bundle = await exportStructureGltfResolved(built, 's', 'test-key', { encoding: enc });
+    const bundle = await exportStructureGltfResolved(built, 's', testStructureSource('s'), {
+      encoding: enc,
+    });
     const glbFile = bundle.files.find((f) => f.path === 's.glb');
     const metaFile = bundle.files.find((f) => f.path === 's.structure.json');
     assert.ok(glbFile?.kind === 'binary' && metaFile?.kind === 'json');

@@ -3,7 +3,10 @@ import { encodeCanonicalPng } from '../../textures/textureRecipe/png';
 import { rasterizeTexture } from '../../textures/textureRecipe/raster';
 import { sealCanonicalBoneFrame, type ProjectDocument } from '../../model';
 import { createProjectDocument } from '../../project/create';
-import { sha256Digest } from '../../provenance/digest';
+import { canonicalJsonString } from '../../canonicalJson';
+import { sha256ByteDigest, sha256Digest } from '../../provenance/digest';
+import { ASHFOX_WORKSPACE_COMPILER_FINGERPRINT, type Sha256Digest } from '../../project/workspace';
+import { computeEntryBuildKey } from '../../project/workspace/hash';
 import type { AssetBuildIdentity } from '../../project/asset';
 import { adaptProjectForExport } from '../adapter';
 import type { BinaryExportFile, ExportBundle } from '../contract';
@@ -35,29 +38,37 @@ export const buildStructureGlbBytes = (
 const isStructureProduct = (value: StructureProduct | ProjectDocument): value is StructureProduct =>
   'bakedMesh' in value && 'playableMeta' in value;
 
+/** Source identity of one structure entry; the engine derives the rest of its lineage. */
+export interface StructureBuildSource {
+  readonly packageName: string;
+  readonly entryName: string;
+  readonly path: string;
+  readonly closureHash: Sha256Digest;
+}
+
 const structureBuildIdentity = (
-  name: string,
-  modelPath: string,
-  buildKey: string,
+  source: StructureBuildSource,
+  productHash: Sha256Digest,
 ): AssetBuildIdentity => {
-  const digestHex = sha256Digest(`structure:${modelPath}:${buildKey}`).replace(/^sha256:/u, '');
-  const digest = `sha256:${digestHex}` as const;
+  if (!/^sha256:[0-9a-f]{64}$/u.test(source.closureHash)) {
+    throw new Error(`Structure closureHash must be a sha256 digest: ${source.closureHash}`);
+  }
   return {
-    packageName: 'structure',
-    entryName: name,
-    path: name,
-    workspaceHash: digest,
-    closureHash: digest,
-    buildKey: digest,
-    compilerFingerprint: buildKey,
-    productHash: digest,
+    packageName: source.packageName,
+    entryName: source.entryName,
+    path: source.path,
+    workspaceHash: source.closureHash,
+    closureHash: source.closureHash,
+    buildKey: computeEntryBuildKey(source.closureHash),
+    compilerFingerprint: ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
+    productHash,
   };
 };
 
 const exportBakedStructureBundle = async (
   product: StructureProduct,
   modelPath: string,
-  buildKey: string,
+  source: StructureBuildSource,
   encoding: 'portable' | 'optimized',
   includeLods?: boolean,
 ): Promise<ExportBundle> => {
@@ -78,14 +89,15 @@ const exportBakedStructureBundle = async (
     'Structure document snapshot failed.',
   );
   const adapted = adaptProjectForExport(snapshot, { target: 'glb', modelPath });
-  const build = structureBuildIdentity(snapshot.name, modelPath, buildKey);
   const glbPath = `${modelPath}.glb`;
+  const glbBytes = buildGlb(finalGltf.document, finalGltf.binary);
+  const build = structureBuildIdentity(source, sha256ByteDigest(glbBytes) as Sha256Digest);
   const glbFile: BinaryExportFile = {
     kind: 'binary',
     role: 'model',
     path: glbPath,
     contentType: 'model/gltf-binary',
-    data: buildGlb(finalGltf.document, finalGltf.binary),
+    data: glbBytes,
   };
   const metaFile = createCompactJsonExportFile(
     'manifest',
@@ -103,12 +115,12 @@ const exportBakedStructureBundle = async (
 export async function exportStructureGltfResolved(
   input: StructureProduct | ProjectDocument,
   modelPath: string,
-  buildKey: string,
+  source: StructureBuildSource,
   options: StructureGltfOptions = {},
 ): Promise<ExportBundle> {
   const encoding = options.encoding ?? 'optimized';
   if (isStructureProduct(input)) {
-    return exportBakedStructureBundle(input, modelPath, buildKey, encoding, options.includeLods);
+    return exportBakedStructureBundle(input, modelPath, source, encoding, options.includeLods);
   }
   const snapshot = snapshotExportData(
     input,
@@ -119,7 +131,10 @@ export async function exportStructureGltfResolved(
     if (node.kind === 'bone') sealCanonicalBoneFrame(node);
   }
   const adapted = adaptProjectForExport(snapshot, { target: 'glb', modelPath });
-  const build = structureBuildIdentity(snapshot.name, modelPath, buildKey);
+  const build = structureBuildIdentity(
+    source,
+    sha256Digest(canonicalJsonString(snapshot)) as Sha256Digest,
+  );
   const textures = new Map(Object.values(snapshot.textures).map((t) => [t.source.key, t]));
   return exportGltfResolved(adapted, build, {
     encoding,

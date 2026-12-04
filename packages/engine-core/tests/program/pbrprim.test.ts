@@ -15,6 +15,7 @@ import {
 } from '../../src';
 
 import { classifyStructureTilePbr } from '../../src/compiler/structure/tiles/tilePbr';
+import { testStructureSource } from '../support/structureSource';
 
 const loadStdLibs = (): Map<string, string> => {
   const stdDir = path.resolve(__dirname, '../../../../library/std');
@@ -379,9 +380,14 @@ const testStructureTilePbr = async (): Promise<void> => {
     (t) => t.pbr?.metallicRoughnessPngBase64 !== undefined,
   );
   assert.ok(texWithPbr.length > 0);
-  const bundle = await exportStructureGltfResolved(prod.structure, 'structure', 'key', {
-    encoding: 'portable',
-  });
+  const bundle = await exportStructureGltfResolved(
+    prod.structure,
+    'structure',
+    testStructureSource('structure'),
+    {
+      encoding: 'portable',
+    },
+  );
   const glbFile = bundle.files.find((f) => f.path.endsWith('.glb'));
   assert.ok(glbFile && glbFile.kind === 'binary');
   const rep = await validator.validateBytes(glbFile.data);
