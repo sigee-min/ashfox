@@ -323,6 +323,7 @@ export const createStudioStage = (scene, renderer, host) => {
       post.setEnabled(atmosphere.isActive() && !wireframeEnabled);
       return post.render(camera);
     },
+    getWaterEnv: () => atmosphere.getWaterEnv(),
     resize: (w, h) => post.setSize(w, h),
     getState: () => ({
       backdrop: activeBackdrop,

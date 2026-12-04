@@ -2,6 +2,7 @@ import type { HooksDocument } from '../../../hooks/contract';
 import type { BoneNode, MotionCue } from '../../../model';
 import type { Gltf2ExportProfile } from '../../../model/exportFormat';
 import type { TextureMagFilter, TextureMinFilter } from '../../../model/textureFilter';
+import type { AshfoxWaterSettings } from '../../../settings';
 
 export type GltfExtensionName =
   | 'EXT_meshopt_compression'
@@ -60,6 +61,8 @@ export interface GltfPrimitive {
     NORMAL?: number;
     TANGENT?: number;
     TEXCOORD_0?: number;
+    TEXCOORD_1?: number;
+    _WATER_DEPTH?: number;
     COLOR_0?: number;
     JOINTS_0?: number;
     WEIGHTS_0?: number;
@@ -216,7 +219,8 @@ export interface GltfMaterial {
   };
   extras?: {
     ashfoxBlendMode?: 'additive' | 'blend' | 'premul';
-  };
+    readonly ashfoxWater?: AshfoxWaterSettings;
+  } & Readonly<Record<string, unknown>>;
 }
 
 interface GltfAnimationSampler {

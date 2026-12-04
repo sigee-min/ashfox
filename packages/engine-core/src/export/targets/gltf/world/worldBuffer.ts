@@ -9,6 +9,8 @@ export interface TerrainMeshBuffers {
 /** Untextured surfaces (water, canopy) that still carry a COLOR_0 stream. */
 export interface GreedyMeshBuffers extends TerrainMeshBuffers {
   readonly colors: number[];
+  readonly uv1?: number[];
+  readonly depth?: number[];
 }
 
 export const createTerrainMeshBuffers = (): TerrainMeshBuffers => ({
@@ -89,4 +91,20 @@ export const pushQuadFlat = (
     alpha,
   );
   buf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+};
+
+/** Appends one uniform VEC2 attribute tuple for the four vertices of a quad. */
+export const pushQuadUv1 = (buf: GreedyMeshBuffers, u: number, v: number): void => {
+  buf.uv1?.push(u, v, u, v, u, v, u, v);
+};
+
+/** Appends four scalar water depth values (in metres) matching quad corner order. */
+export const pushQuadDepth = (
+  buf: GreedyMeshBuffers,
+  d0: number,
+  d1: number,
+  d2: number,
+  d3: number,
+): void => {
+  buf.depth?.push(d0, d1, d2, d3);
 };

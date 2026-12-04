@@ -60,6 +60,14 @@ export const bindHudEvents = (els, stage3d, hud, syncHud) => {
       syncHud(controller()?.getState?.() || {});
     });
   }
+  for (const btn of els.waterBtns || []) {
+    btn.addEventListener('click', () => {
+      hud.waterStyle =
+        btn.dataset.hudWater === 'voxel_block' ? 'voxel_block' : 'realistic_stylized';
+      controller()?.setWaterStyle?.(hud.waterStyle);
+      syncHud(controller()?.getState?.() || {});
+    });
+  }
   els.fullscreenBtn?.addEventListener('click', () => {
     if (typeof controller()?.toggleFullscreen === 'function') {
       controller().toggleFullscreen();

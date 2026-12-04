@@ -1,3 +1,8 @@
+import {
+  DEFAULT_ASHFOX_SETTINGS,
+  resolveSettingsValue,
+  type AshfoxBlockSettings,
+} from '../../settings';
 import type { AshfoxNamedBlock, AshfoxStatement } from '../program/syntax/blockAst';
 import type { SourceSpan } from '../source/contract';
 import { SpriteInputError } from './contract';
@@ -43,6 +48,7 @@ export const lowerSpriteTileDecl = (
   file: string,
   decl: AshfoxNamedBlock,
   lowerStmt: (stmt: AshfoxStatement, target: Record<string, unknown>) => void,
+  blocks: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
 ): SpriteTileDecl => {
   const item: Record<string, unknown> = {
     id: decl.name!,
@@ -51,13 +57,17 @@ export const lowerSpriteTileDecl = (
     layers: [],
   };
   for (const stmt of decl.block.statements) lowerStmt(stmt, item);
+  const explicitNormalStrength =
+    item.normal_strength === undefined
+      ? undefined
+      : lowerTileScalar(item.normal_strength, blocks.normalStrength, 0, 4, file, decl.span);
   return {
     id: decl.name!,
     profile: 'tile',
     canvas: item.canvas as readonly [number, number],
     roughness: lowerTileScalar(item.roughness, 0.85, 0, 1, file, decl.span),
     metallic: lowerTileScalar(item.metallic, 0, 0, 1, file, decl.span),
-    normalStrength: lowerTileScalar(item.normal_strength, 1.4, 0, 4, file, decl.span),
+    normalStrength: resolveSettingsValue(explicitNormalStrength, blocks.normalStrength),
     palette: (item.palette ?? {}) as Readonly<Record<string, string>>,
     layers: item.layers as readonly Record<string, unknown>[],
   };

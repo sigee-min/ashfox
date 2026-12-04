@@ -5,7 +5,7 @@ module gravel {
     canvas = (32px, 32px);
     roughness = 0.60;
     metallic = 0.0;
-    palette { c0 = #5a5449; c1 = #665f53; c2 = #787a79; c3 = #888a88; c4 = #81776a; c5 = #918777; c6 = #866a58; }
+    palette { c0 = #5f594e; c1 = #6a6357; c2 = #787a79; c3 = #868886; c4 = #81776a; c5 = #8d8374; }
     paint surface {
       at = (0px, 0px);
       rows = [
@@ -42,7 +42,7 @@ module gravel {
         "eeabbbcddffffccdddeffffbaaabbbee",
         "feebbbaaeffffcddddeffffeaaabbeef"
       ];
-      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c5; g = c6; }
+      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c5; g = c5; }
       heights = [
         "wsi55533mtwwtltwwtmtwwtm33355isw",
         "sp3335335qttq3qttq3qttqklg3555ps",
@@ -119,7 +119,7 @@ module gravel {
     canvas = (32px, 32px);
     roughness = 0.97;
     metallic = 0.0;
-    palette { c0 = #3e3b3a; c1 = #464241; c2 = #4e4a48; c3 = #56524f; c4 = #5e5956; c5 = #5d4339; c6 = #6a645f; }
+    palette { c0 = #444140; c1 = #4c4847; c2 = #534f4d; c3 = #5a5653; c4 = #615c59; c5 = #68625d; }
     paint surface {
       at = (0px, 0px);
       rows = [
@@ -156,7 +156,7 @@ module gravel {
         "ccaaabbbbbbcccdddddbbccbbbbaaacc",
         "ccaabbbbbbbbbccccccbbbbbbbbbaacc"
       ];
-      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c5; g = c6; }
+      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c5; g = c5; }
       heights = [
         "cc3338aaa8888deeeee8888aaaa333cc",
         "cc399dalhcccddddeeec888aaeee444c",

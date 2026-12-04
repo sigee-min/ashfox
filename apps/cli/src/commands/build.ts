@@ -4,6 +4,12 @@ import * as os from 'node:os';
 import { BuildFailure, publishBundle, readSnapshot, withOutputLocks } from '@ashfox/asset-build';
 import { SDK_TARGETS, type HookBindingTarget, type SdkTarget } from '@ashfox/engine-core';
 import { assertNoStrictWarnings, writeCliSuccess } from '../diagnostics';
+import {
+  hasSettingsOverride,
+  parseEnvSettings,
+  parseSetOverrides,
+  resolveCliSettings,
+} from '../settings/env';
 import { runWorker } from '../worker';
 import { CLI_USAGE } from './usage';
 
@@ -51,6 +57,43 @@ const parseTargetListFlag = <T extends string>(
   return [...out];
 };
 
+const parseSetFlags = (args: readonly string[]): readonly string[] => {
+  const out: string[] = [];
+  for (let i = 1; i < args.length; i += 1) {
+    const arg = args[i]!;
+    if (arg === '--set') {
+      const next = args[i + 1];
+      if (!next || next.startsWith('--')) {
+        throw new BuildFailure('cli.arguments', 'Missing key=value after --set', 2);
+      }
+      out.push(next);
+      i += 1;
+    } else if (arg.startsWith('--set=')) {
+      out.push(arg.slice('--set='.length));
+    }
+  }
+  return out;
+};
+
+const collectBuildPositionals = (args: readonly string[]): readonly string[] => {
+  const positional: string[] = [];
+  for (let i = 1; i < args.length; i += 1) {
+    const a = args[i]!;
+    if (a === '--json' || a === '--no-cache' || a === '--strict' || a.startsWith('--set=')) {
+      continue;
+    }
+    if (a === '--bindings' || a === '--sdk' || a === '--set') {
+      i += 1;
+      continue;
+    }
+    if (a.startsWith('--')) {
+      throw new BuildFailure('cli.arguments', `Unknown option "${a}". ${BUILD_USAGE}`, 2);
+    }
+    positional.push(a);
+  }
+  return positional;
+};
+
 const parseBuildArgs = (
   args: readonly string[],
 ): {
@@ -59,6 +102,7 @@ const parseBuildArgs = (
   readonly strict: boolean;
   readonly bindings: readonly HookBindingTarget[];
   readonly sdk: readonly SdkTarget[];
+  readonly setValues: readonly string[];
 } => {
   const jsonCount = args.filter((a) => a === '--json').length;
   const noCacheCount = args.filter((a) => a === '--no-cache').length;
@@ -70,19 +114,8 @@ const parseBuildArgs = (
     'ts|cs|gd',
   );
   const sdk = parseTargetListFlag<SdkTarget>(args, '--sdk', VALID_SDK_TARGETS, 'three|unity|godot');
-  const positional: string[] = [];
-  for (let i = 1; i < args.length; i += 1) {
-    const a = args[i]!;
-    if (a === '--json' || a === '--no-cache' || a === '--strict') continue;
-    if (a === '--bindings' || a === '--sdk') {
-      i += 1;
-      continue;
-    }
-    if (a.startsWith('--')) {
-      throw new BuildFailure('cli.arguments', `Unknown option "${a}". ${BUILD_USAGE}`, 2);
-    }
-    positional.push(a);
-  }
+  const setValues = parseSetFlags(args);
+  const positional = collectBuildPositionals(args);
   if (jsonCount > 1) throw new BuildFailure('cli.arguments', 'Duplicate --json', 2);
   if (noCacheCount > 1) throw new BuildFailure('cli.arguments', 'Duplicate --no-cache', 2);
   if (strictCount > 1) throw new BuildFailure('cli.arguments', 'Duplicate --strict', 2);
@@ -102,6 +135,7 @@ const parseBuildArgs = (
     strict: strictCount === 1,
     bindings,
     sdk,
+    setValues,
   };
 };
 
@@ -120,11 +154,24 @@ export const runBuildCommand = async (
   executable: string,
   signal: AbortSignal,
 ): Promise<void> => {
-  const { input, noCache, strict, bindings, sdk } = parseBuildArgs(args);
+  const { input, noCache, strict, bindings, sdk, setValues } = parseBuildArgs(args);
+  parseEnvSettings(process.env);
+  parseSetOverrides(setValues);
   const snapshot = readSnapshot(input);
+  const resolvedSettings = resolveCliSettings(process.env, setValues, snapshot.config.settings);
+  const settings = hasSettingsOverride(resolvedSettings) ? resolvedSettings : undefined;
   const toolchain = buildToolchainFingerprint(executable);
   const { warnings, ...bundleRest } = await withOutputLocks(snapshot, async () => {
-    const bundle = await runWorker(executable, snapshot, toolchain, signal, noCache, bindings, sdk);
+    const bundle = await runWorker(
+      executable,
+      snapshot,
+      toolchain,
+      signal,
+      noCache,
+      bindings,
+      sdk,
+      settings,
+    );
     if (!('bundleHash' in bundle)) throw new BuildFailure('build.worker', 'Missing bundle', 3);
     if (signal.aborted) throw new BuildFailure('build.cancelled', 'Build cancelled', 130);
     const { warnings: bundleWarnings, ...cleanBundle } = bundle;

@@ -5,7 +5,7 @@ module snow {
     canvas = (32px, 32px);
     roughness = 0.75;
     metallic = 0.0;
-    palette { c0 = #c4cfdc; c1 = #cfd8e3; c2 = #d9e1ea; c3 = #e3e9f0; c4 = #ecf1f6; c5 = #f5f8fb; }
+    palette { c0 = #cfd9e4; c1 = #d7e0ea; c2 = #dfe7ef; c3 = #e7edf4; c4 = #eef3f8; }
     paint surface {
       at = (0px, 0px);
       rows = [
@@ -42,7 +42,7 @@ module snow {
         "ccdddacdccccccddddddccccccccddcc",
         "ccddddcddcccccdddddccccddccdddcc"
       ];
-      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c5; }
+      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c4; }
       heights = [
         "88aaaaggjgggpurrrrrpgggjgg8aaa88",
         "88dajjjjjrppuuurrwwupggjg85aa558",
@@ -119,7 +119,7 @@ module snow {
     canvas = (32px, 32px);
     roughness = 0.89;
     metallic = 0.0;
-    palette { c0 = #d9e1ea; c1 = #e3e9f0; c2 = #ecf1f6; c3 = #6f5b4d; c4 = #7a6556; c5 = #857060; c6 = #907b6a; c7 = #8f8780; }
+    palette { c0 = #d9e1ea; c1 = #eaf0f6; c2 = #705c4e; c3 = #7e6959; c4 = #8c7665; c5 = #8f8780; }
     paint soil {
       at = (0px, 0px);
       rows = [
@@ -156,7 +156,7 @@ module snow {
         "ddddddccdddddeeecccceeccccdddddd",
         "ddddddccceeeeeccccceeeeccccddddd"
       ];
-      colors { a = c0; b = c3; c = c4; d = c5; e = c6; f = c7; }
+      colors { a = c0; b = c2; c = c3; d = c4; e = c4; f = c5; }
       heights = [
         "................................",
         "................................",
@@ -262,7 +262,7 @@ module snow {
         "................................",
         "................................"
       ];
-      colors { a = c0; b = c1; c = c2; d = c5; }
+      colors { a = c0; b = c0; c = c1; d = c4; }
       heights = [
         "uuuuuuuuuuuuuwuuuuuuuuuuuuuuuuuu",
         "uuusssuuuuwwwwssssuuuuuuuwuusssu",

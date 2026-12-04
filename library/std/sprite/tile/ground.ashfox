@@ -5,7 +5,7 @@ module ground {
     canvas = (32px, 32px);
     roughness = 0.90;
     metallic = 0.0;
-    palette { c0 = #7b5f40; c1 = #866947; c2 = #91734f; c3 = #9b7d57; c4 = #a5875f; c5 = #8a8172; c6 = #998f7f; }
+    palette { c0 = #806445; c1 = #896d4d; c2 = #927655; c3 = #9b7f5d; c4 = #8d8475; }
     paint surface {
       at = (0px, 0px);
       rows = [
@@ -42,7 +42,7 @@ module ground {
         "ccbaabcbbbddddcccdeddbbccccbbbcc",
         "ccbbbbcccdddddcccceddddccccbbbcc"
       ];
-      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c5; g = c6; }
+      colors { a = c0; b = c1; c = c2; d = c3; e = c3; f = c4; g = c4; }
       heights = [
         "bb7777bbbfffffbbbbfffffbbbb777bb",
         "b77777b77b77bbbbbffff777bbbbb7bb",
@@ -119,7 +119,7 @@ module ground {
     canvas = (32px, 32px);
     roughness = 0.92;
     metallic = 0.0;
-    palette { c0 = #bea575; c1 = #c9b07f; c2 = #d2b988; c3 = #dac291; c4 = #e2ca9a; c5 = #e9d2a4; }
+    palette { c0 = #c9b07f; c1 = #d0b786; c2 = #d7be8d; c3 = #dec595; c4 = #e4cc9d; }
     paint surface {
       at = (0px, 0px);
       rows = [
@@ -156,7 +156,7 @@ module ground {
         "eeeddccccccddddeedfeedddcccdeffe",
         "eeedddccccdddeddddddddcdcccddeee"
       ];
-      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c5; }
+      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c4; }
       heights = [
         "sssoffbbbbfoosoffoooofbbbbbfosss",
         "swwsffbbbffsssooffffjjffbbboswws",
@@ -233,7 +233,7 @@ module ground {
     canvas = (32px, 32px);
     roughness = 0.84;
     metallic = 0.0;
-    palette { c0 = #9a553d; c1 = #a35c42; c2 = #ab6447; c3 = #b26b4d; c4 = #b97353; }
+    palette { c0 = #9b5840; c1 = #a25f46; c2 = #a9664c; c3 = #b06d52; c4 = #b77458; }
     paint surface {
       at = (0px, 0px);
       rows = [

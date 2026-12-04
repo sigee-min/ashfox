@@ -56,6 +56,25 @@ const createDebouncedRunner = (signal: AbortSignal, onRebuild: () => Promise<voi
   return runNext;
 };
 
+const attachDirWatcher = (
+  dir: string,
+  watchers: Map<string, fs.FSWatcher>,
+  onFsEvent: (filename: string | null) => void,
+): void => {
+  try {
+    const watcher = fs.watch(dir, (_event, filename) => onFsEvent(filename));
+    watcher.on('error', (error: NodeJS.ErrnoException) => {
+      watchers.delete(dir);
+      watcher.close();
+      if (error.code !== 'ENOENT' && error.code !== 'EPERM') onFsEvent(null);
+    });
+    watchers.set(dir, watcher);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== 'ENOENT' && code !== 'ENOTDIR' && code !== 'EMFILE') throw error;
+  }
+};
+
 const syncDirectoryWatchers = (
   watchRoot: string,
   watchers: Map<string, fs.FSWatcher>,
@@ -68,12 +87,7 @@ const syncDirectoryWatchers = (
     watchers.delete(dir);
   }
   for (const dir of activeDirs) {
-    if (!watchers.has(dir)) {
-      watchers.set(
-        dir,
-        fs.watch(dir, (_event, filename) => onFsEvent(filename)),
-      );
-    }
+    if (!watchers.has(dir)) attachDirWatcher(dir, watchers, onFsEvent);
   }
 };
 

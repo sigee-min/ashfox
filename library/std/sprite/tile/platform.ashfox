@@ -93,7 +93,7 @@ module platform {
   export tile hazard_deck {
     roughness = 0.56;
     metallic = 0.42;
-    normal_strength = 1.4;
+    normal_strength = 0.6;
     fill brick_wall {
       material = clay_brick;
       pattern brick { width = 32px; height = 16px; mortar = 2px; stagger = 16px; seed = 29; mortar_material = brick_mortar; }

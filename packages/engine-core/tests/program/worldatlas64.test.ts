@@ -159,35 +159,35 @@ const digest16 = (bytes: Uint8Array): string =>
 // Tile content lock: base, metallic-roughness and normal texels of every albedo slot equal the
 // S1 atlas byte for byte. A layout change keeps these; any tile retune must update them on purpose.
 const ALBEDO_TEXEL_DIGESTS = [
-  '2af7bb8996ab85e5 7fd726f4ef3ad225 96f79f1727ac4070',
-  'a00497cb16c90718 631674be5f07c739 059643e0ba127957',
-  '6260cb78524f4928 22a39b9c4faabe43 c9fd88392c622349',
-  '6369e8624095bb93 2a64a4579a5b5fa0 d01b53d283171dd5',
-  '9d5d4c69f8b2fdd8 dd21ff2c0fba8bc0 5dd0614624c56b6c',
-  'd5ed88f40d4c6e4a 3d2bfee651dad61f 8b69d41293692546',
-  '1df98d880cb0fb81 17fec1135894e2ef 8955422df4b2e76e',
-  'ae406254e813af9a 1ce45f740c45800d 371b137592598d30',
-  '699c2a5430aadad9 28ec50dccdd4c846 b744ab164a9b76e3',
-  '022fcff5aca8aa84 1e4024180cf7197a 88cd707871f3b820',
-  '62d8468c2419a85f 97249bd3df1e1c1c 4fbcef512ce5afd4',
-  '9458ec50edbe796c 482c50198f360040 8d273e9637d1651f',
-  'c0e28e663cb8a675 8637335b0b6da26e 2bf25d34cf6a38ff',
-  '2b947b8f6f0acfaf 062c4153607644da 140a8b048708067f',
-  '90b6db081e7adb18 7b04de837e8ce802 6a71bd64452fb862',
-  '6473846b1208ab67 c54843f8a7d228d6 cfead869acbf8fa2',
-  '8ce897d43edd62a5 e54eb9d1f819b00c ddde5f29eb36d027',
-  '3a34b4f60118d4a5 789d5a7432d9d370 8d3c18968885d7cd',
-  '2d789e9a5ee52c31 856f05a89a66d0be adaf09a3175e8f57',
-  'f8aefdec0d20c204 4416c785e6d38882 5c6d11c4926aca92',
-  '905759442019b8db 2f2a3df8d7bae48a d9555e823dab80d1',
-  '92a60f98cf29d0b1 87440067d19d6cd9 fda4001b56d1ab70',
-  '2b39b9fe31b1cc94 c3ec48fa71bdb205 4feb1f76e67bd597',
-  'e908f96dcbe1ecd2 5e2d660009132d46 58310f98fd8a1f31',
-  '511fd9a6db716b66 764040bdb0f7da54 0b06807b0defce92',
-  '63f5d15c9e5a32ee e4b97fc0c80162ae b9e828e87842bbbd',
-  'c07835ff0f8bba18 5af9fed1eac37300 4747c0c8fb053316',
-  'fa4d598b613ab6d7 13c0abc2b7fc24cd 0c8a5175afa2e2d4',
-  '39b8a3ee8731050d 7fd726f4ef3ad225 96f79f1727ac4070',
+  '5b594aa8f405e0f8 7fd726f4ef3ad225 95532b626469c466',
+  'd6f36fe7ce47266a 631674be5f07c739 a79ff8872cea1183',
+  'a95fa7c68f49aa1c 22a39b9c4faabe43 f3f39a19bd0c199a',
+  '6226c4cf03356a08 2a64a4579a5b5fa0 6ef39e0617019527',
+  '48c0ef22313ec119 dd21ff2c0fba8bc0 b416d5fec9b204cb',
+  '682ffcacb48afee0 3d2bfee651dad61f 824c71858bf4e304',
+  '1df98d880cb0fb81 17fec1135894e2ef 679f153b29b1f9ff',
+  'b976d483fa6ed8b7 1ce45f740c45800d 8d3a9bd994b61877',
+  '4f8e8128de3f5211 28ec50dccdd4c846 21e75415bb8eeaf8',
+  '022fcff5aca8aa84 1e4024180cf7197a ddb84b6c23c65d87',
+  'eb583cb6e96d9b35 97249bd3df1e1c1c 44e4809a5cf16bfd',
+  'f33d594fb10e58ae 482c50198f360040 95b2b012274321e8',
+  '9d245de39dccf608 8637335b0b6da26e 73c71b8537f075a9',
+  '2b947b8f6f0acfaf 062c4153607644da 4cfedb0cdaed306a',
+  '90b6db081e7adb18 7b04de837e8ce802 26c4db6c3ed9ec08',
+  '7ccb6a99e6579fda c54843f8a7d228d6 073ab938ca1d41a6',
+  '46eda13f15361168 e54eb9d1f819b00c 42ec3a6d71cea975',
+  'a84547bb95bd9b67 789d5a7432d9d370 357e6cfcb4f8fae3',
+  '218b539afb650d37 856f05a89a66d0be bf9a2a68772a42f6',
+  'f8aefdec0d20c204 4416c785e6d38882 e57b68dc9b8452a4',
+  'ca2c8fb30c4900e1 2f2a3df8d7bae48a 78f358f274dcfe3e',
+  '205c2ac9d2744c07 87440067d19d6cd9 b2c5ccd9c63f3af3',
+  '2b39b9fe31b1cc94 c3ec48fa71bdb205 74cc4343f260af66',
+  'e908f96dcbe1ecd2 5e2d660009132d46 c3a16b1d45a09360',
+  '511fd9a6db716b66 764040bdb0f7da54 7b1137127961efbc',
+  '63f5d15c9e5a32ee e4b97fc0c80162ae 0797534d27c376fa',
+  'c07835ff0f8bba18 5af9fed1eac37300 660cf41abdf69ef7',
+  'fa4d598b613ab6d7 13c0abc2b7fc24cd d9b0740d50d11e2d',
+  'b8210990a3f90889 7fd726f4ef3ad225 95532b626469c466',
 ];
 const slotDigest = (slot: number, dx = 0, dy = 0): string =>
   [images.base, images.mr, images.normal]
@@ -317,6 +317,20 @@ for (const [i, share] of [0.7, 0.2, 0.1].entries()) {
   assert.ok(Math.abs(variantCounts[i]! / draws - share) < 0.01, `variant ${i} share`);
 }
 assert.equal(ATLAS_TILE_ORIENTABLE[TERRAIN_ATLAS_TILES.indexOf('grass_top')], 1);
+for (const groundTile of [
+  'grass_top',
+  'dirt',
+  'dirt_path',
+  'beach_sand',
+  'snow_top',
+  'moss',
+] as const) {
+  assert.equal(
+    ATLAS_TILE_ORIENTABLE[TERRAIN_ATLAS_TILES.indexOf(groundTile)],
+    1,
+    `${groundTile} must be orientable to prevent flat terrain repetition`,
+  );
+}
 assert.equal(ATLAS_TILE_ORIENTABLE[TERRAIN_ATLAS_TILES.indexOf('bridge_timber')], 0);
 assert.equal(ATLAS_TILE_ORIENTABLE[TERRAIN_ATLAS_TILES.indexOf('dark_basalt')], 0);
 for (const n of orientCounts) assert.ok(Math.abs(n / draws - 0.125) < 0.01, 'orientation share');

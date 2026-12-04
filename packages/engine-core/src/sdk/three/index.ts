@@ -5,6 +5,7 @@ import { THREE_CROWD } from './crowd';
 import { THREE_RUNTIME_SECTION, THREE_SERVICES } from './runtime';
 import { THREE_SPRITE_HELPERS, THREE_SPRITE_TYPES } from './sprite';
 import { THREE_WORLD_HELPERS, THREE_WORLD_TYPES } from './world';
+import { THREE_WORLD_WATER_HELPERS, THREE_WORLD_WATER_TYPES } from './worldWater';
 
 const THREE_MOD = 'three';
 
@@ -59,17 +60,22 @@ const THREE_HEADER = [
   '  setTransform(index: number, position: readonly [number, number, number], rotation?: readonly [number, number, number], scale?: readonly [number, number, number]): void;',
   '  play(index: number, clipName: string, opts?: AshfoxCrowdPlayOptions): boolean; setCount(count: number): void; update(dt: number): void; commit(): void; dispose(): void;',
   '}',
+  "export type AshfoxActorLifecycleState = 'alive' | 'dying' | 'dead' | 'despawning' | 'disposed';",
+  'export interface AshfoxDeathOptions { readonly holdSeconds?: number; readonly fadeSeconds?: number; readonly sinkMeters?: number; readonly autoDispose?: boolean; readonly onDespawn?: () => void; }',
   'export interface AshfoxSpawnOptions { readonly position?: readonly [number, number, number] | THREE.Vector3; readonly rotation?: readonly [number, number, number] | THREE.Euler; readonly parent?: THREE.Object3D; }',
   'export type AshfoxCameraTarget = THREE.Object3D | THREE.Vector3 | readonly [number, number, number];',
   'export interface AshfoxActor {',
   '  readonly id: string; readonly root: THREE.Object3D; readonly anchors: Readonly<Record<string, THREE.Object3D>>;',
   '  readonly colliders?: AshfoxColliderSet; readonly hooks?: AshfoxHooksDoc; readonly lod?: THREE.LOD;',
   '  readonly damageState: AshfoxDamageStateKind;',
+  '  readonly lifecycleState: AshfoxActorLifecycleState;',
+  '  readonly isDead: boolean;',
   '  getAnchor(id: string): THREE.Object3D | undefined;',
   '  getHitZone(collider: unknown): AshfoxHitZone | undefined;',
   '  setDamageState(state: AshfoxDamageStateKind): Promise<void>;',
   '  equip(socket: string, assetId: string | null): Promise<AshfoxActor | null>;',
   '  play(clipName: string, opts?: { readonly loop?: boolean; readonly timeScale?: number }): THREE.AnimationAction | null;',
+  '  die(clipName?: string, opts?: AshfoxDeathOptions): THREE.AnimationAction | null;',
   '  stop(): void; update(dt: number, cameraOrPos?: AshfoxCameraTarget): void; onCue(name: string, cb: AshfoxCueCallback): () => void; dispose(): void;',
   '}',
   'export interface AshfoxAssetUpdateEvent { readonly type: "asset_updated"; readonly assetId: string; readonly kind: string; readonly url: string; readonly hash: string; readonly timestamp: number; }',
@@ -95,9 +101,11 @@ const emitThreeSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     : '';
   const content = [
     THREE_HEADER,
+    THREE_WORLD_WATER_TYPES,
     THREE_WORLD_TYPES,
     THREE_SPRITE_TYPES,
     manifestBanner + THREE_HELPERS,
+    THREE_WORLD_WATER_HELPERS,
     THREE_SPRITE_HELPERS,
     THREE_TEMPLATE_CACHE,
     THREE_SOUND_POOL,

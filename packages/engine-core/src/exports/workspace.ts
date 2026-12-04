@@ -87,6 +87,21 @@ export type {
   DirectoryWorkspace,
   DirectoryFile,
 } from '../project/directory/contract';
+export {
+  DEFAULT_ASHFOX_SETTINGS,
+  SettingsInputError,
+  resolveSettings,
+  resolveSettingsValue,
+  validateSettingsLayer,
+  type AshfoxAuditSettings,
+  type AshfoxBlockSettings,
+  type AshfoxSettings,
+  type AshfoxSettingsOverride,
+  type AshfoxWaterSettings,
+  type BlockTilePx,
+  type DeepPartial,
+  type WaterStyleMode,
+} from '../settings';
 export type { DirectoryProduct } from '../export/directory';
 export { prepareDirectorySound } from '../compiler/directory/sound';
 export type { JavaResourcePack, GameAssetPack, DirectoryPack } from '../project/directory/pack';

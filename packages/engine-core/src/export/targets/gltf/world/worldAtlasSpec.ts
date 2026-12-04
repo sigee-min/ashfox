@@ -8,12 +8,14 @@
  * any level up to the slot size averages texels of one slot only: no colour crosses slots.
  */
 
-export type TerrainTilePx = 16 | 32 | 64;
+import { DEFAULT_ASHFOX_SETTINGS, type BlockTilePx } from '../../../../settings';
+
+export type TerrainTilePx = BlockTilePx;
 
 /** Owner of the terrain block texture resolution (texels per block face edge). */
-export const TERRAIN_TILE_PX: TerrainTilePx = 32;
+export const TERRAIN_TILE_PX: TerrainTilePx = DEFAULT_ASHFOX_SETTINGS.blocks.tilePx;
 
-interface TerrainAtlasSpec {
+export interface TerrainAtlasSpec {
   readonly tilePx: TerrainTilePx;
   readonly gutterPx: number;
   readonly slotPx: number;

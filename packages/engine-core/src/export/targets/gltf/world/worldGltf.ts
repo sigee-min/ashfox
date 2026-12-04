@@ -1,6 +1,12 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { encodeChunkNavBin } from '../../../../compiler/world/navGraph';
 import { canonicalJsonString } from '../../../../canonicalJson';
+import {
+  DEFAULT_ASHFOX_SETTINGS,
+  resolveSettings,
+  type AshfoxSettingsOverride,
+  type AshfoxWaterSettings,
+} from '../../../../settings';
 import { GltfBinaryWriter } from '../mesh/binary';
 import type { GltfMesh, GltfNode } from '../contract';
 import { buildGlb } from '../mesh/glb';
@@ -211,6 +217,7 @@ const buildChunkLods = (
   originX: number,
   originZ: number,
   scratch?: ChunkColumnScratch,
+  settings?: AshfoxSettingsOverride,
 ) => {
   const hf = product.heightfield;
   const blocks = chunkLodBlockSizes(hf);
@@ -226,11 +233,12 @@ const buildChunkLods = (
       hf.chunkSize,
       step,
       k === 0
-        ? { scratch: colScratch }
+        ? { scratch: colScratch, settings }
         : {
             downsample: { mode: 'ceilMax', layerM: blocks[k]!, baseStepM: blocks[0]! },
             macroTops: macro.frame,
             scratch: colScratch,
+            settings,
           },
     ),
   ) as [VoxelRegionMesh, VoxelRegionMesh, VoxelRegionMesh];
@@ -244,11 +252,12 @@ const encodeChunkGlbBytes = (
   boundsMin: readonly [number, number, number],
   boundsMax: readonly [number, number, number],
   props: readonly InstancedWorldProp[],
+  waterSettings?: AshfoxWaterSettings,
 ): { readonly glbBytes: Uint8Array; readonly lodVertices: readonly [number, number, number] } => {
   const { lod0, lod1, lod2, macro } = lods;
   const writer = new GltfBinaryWriter(false);
   const hasWater = lod0.water !== null || lod1.water !== null || lod2.water !== null;
-  const slots = buildChunkMaterials(writer, hasWater, macro.roughness);
+  const slots = buildChunkMaterials(writer, hasWater, macro.roughness, waterSettings);
   const { materials, waterMatIdx, macroMatIdx } = slots;
   const scatterMatIdx = props.length > 0 ? materials.push(buildScatterMaterial()) - 1 : -1;
   const meshes: GltfMesh[] = [];
@@ -295,6 +304,7 @@ const buildSingleChunkGlb = (
   heightMax: number,
   props: readonly InstancedWorldProp[],
   scratch?: ChunkColumnScratch,
+  settings?: AshfoxSettingsOverride,
 ): {
   readonly glbBytes: Uint8Array;
   readonly lodVertices: readonly [number, number, number];
@@ -303,14 +313,23 @@ const buildSingleChunkGlb = (
   readonly boundsMax: readonly [number, number, number];
 } => {
   const chunkSize = product.heightfield.chunkSize;
-  const lods = buildChunkLods(product, originX, originZ, scratch);
+  const lods = buildChunkLods(product, originX, originZ, scratch, settings);
   const { boundsMin, boundsMax } = measureChunkGeometryBounds(
     [lods.lod0, lods.lod1, lods.lod2],
     props,
     [originX, heightMin, originZ],
     [originX + chunkSize, heightMax, originZ + chunkSize],
   );
-  const { glbBytes, lodVertices } = encodeChunkGlbBytes(cx, cz, lods, boundsMin, boundsMax, props);
+  const waterSettings = settings ? resolveSettings(settings).water : DEFAULT_ASHFOX_SETTINGS.water;
+  const { glbBytes, lodVertices } = encodeChunkGlbBytes(
+    cx,
+    cz,
+    lods,
+    boundsMin,
+    boundsMax,
+    props,
+    waterSettings,
+  );
   const drawCallsLod0 = (lods.lod0.water ? 2 : 1) + new Set(props.map((s) => s.asset)).size;
   return { glbBytes, lodVertices, drawCallsLod0, boundsMin, boundsMax };
 };
@@ -321,6 +340,7 @@ export const buildWorldChunkArtifact = (
   cx: number,
   cz: number,
   scratch?: ChunkColumnScratch,
+  settings?: AshfoxSettingsOverride,
 ): WorldChunkArtifact => {
   const hf = product.heightfield;
   const [originX, originZ] = [
@@ -340,6 +360,7 @@ export const buildWorldChunkArtifact = (
     hBin.max,
     props.allProps,
     scratch,
+    settings,
   );
   const meta = collectChunkMeta(
     product,
@@ -386,6 +407,7 @@ export const assembleWorldGltfBundle = (
   rawChunks: readonly WorldChunkArtifact[],
   prebuiltHorizon?: Uint8Array,
   prebuiltCanopy?: Uint8Array,
+  settings?: AshfoxSettingsOverride,
 ): WorldGltfBundle => {
   const chunks = [...rawChunks].sort((a, b) => a.cz - b.cz || a.cx - b.cx);
   // The manifest lists every POI; each must be drawn by exactly one chunk.
@@ -398,7 +420,7 @@ export const assembleWorldGltfBundle = (
   const horizonGlbBytes = prebuiltHorizon ?? buildWorldHorizonGlb(product);
   const canopyGlbBytes =
     prebuiltCanopy !== undefined ? prebuiltCanopy : buildDeclaredCanopyGlb(product);
-  const textures = buildWorldTerrainTextures();
+  const textures = buildWorldTerrainTextures(settings);
   return {
     chunks,
     horizonGlbPath: 'world_horizon.glb',
@@ -417,14 +439,17 @@ export const assembleWorldGltfBundle = (
 };
 
 /** Compiles chunked greedy-meshed PBR voxel GLBs, height/nav bins, metadata, and the horizon GLB. */
-export const buildWorldGltfBundle = (product: WorldProduct): WorldGltfBundle => {
+export const buildWorldGltfBundle = (
+  product: WorldProduct,
+  settings?: AshfoxSettingsOverride,
+): WorldGltfBundle => {
   const hf = product.heightfield;
   const n = Math.max(1, Math.round(hf.chunkSize / chunkLodSteps(hf)[0]!));
   const scratch = ensureChunkColumnScratch(null, n * n);
   const chunks: WorldChunkArtifact[] = [];
   for (let cz = 0; cz < hf.chunksPerAxis; cz += 1) {
     for (let cx = 0; cx < hf.chunksPerAxis; cx += 1)
-      chunks.push(buildWorldChunkArtifact(product, cx, cz, scratch));
+      chunks.push(buildWorldChunkArtifact(product, cx, cz, scratch, settings));
   }
-  return assembleWorldGltfBundle(product, chunks);
+  return assembleWorldGltfBundle(product, chunks, undefined, undefined, settings);
 };

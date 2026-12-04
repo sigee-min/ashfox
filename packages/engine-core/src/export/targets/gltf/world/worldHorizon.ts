@@ -82,6 +82,43 @@ const appendIndexed = (
   return base;
 };
 
+const appendHorizonWater = (
+  dst: GreedyMeshBuffers,
+  src: GreedyMeshBuffers | null | undefined,
+): void => {
+  if (!src || src.indices.length === 0) return;
+  appendIndexed(dst.positions, dst.normals, dst.indices, src.positions, src.normals, src.indices);
+  for (const v of src.uv1 ?? []) dst.uv1!.push(v);
+  for (const v of src.depth ?? []) dst.depth!.push(v);
+};
+
+const appendHorizonChunk = (
+  product: WorldProduct,
+  ox: number,
+  oz: number,
+  chunkSize: number,
+  stepM: number,
+  downsample: { readonly mode: 'min'; readonly layerM: number; readonly baseStepM: number },
+  scratch: ReturnType<typeof ensureChunkColumnScratch>,
+  dst: HorizonMesh,
+): void => {
+  const reg = buildVoxelRegionMesh(product, ox, oz, chunkSize, stepM, { downsample, scratch });
+  appendIndexed(
+    dst.positions,
+    dst.normals,
+    dst.indices,
+    reg.terrain.positions,
+    reg.terrain.normals,
+    reg.terrain.indices,
+  );
+  for (let i = 0; i < reg.terrain.uvs.length; i += 2) {
+    dst.entries.push(
+      ATLAS_SLOT_ALBEDO[atlasSlotAtUv(reg.terrain.uvs[i]!, reg.terrain.uvs[i + 1]!)]!,
+    );
+  }
+  appendHorizonWater(dst.water, reg.water);
+};
+
 /**
  * Meshes the horizon one chunk footprint at a time so no horizon triangle crosses a chunk border
  * (streamed-in chunks drop overlapping horizon footprints cleanly). Water stays separate on its own
@@ -98,47 +135,28 @@ const buildHorizonMesh = (product: WorldProduct): HorizonMesh => {
     layerM: hf.size / Math.max(1, Math.round(hf.size / stepM)),
     baseStepM: chunkLodBlockSizes(hf)[0]!,
   };
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const entries: number[] = [];
-  const indices: number[] = [];
-  const water: GreedyMeshBuffers = { positions: [], normals: [], uvs: [], colors: [], indices: [] };
+  const out: HorizonMesh = {
+    positions: [],
+    normals: [],
+    entries: [],
+    indices: [],
+    water: { positions: [], normals: [], uvs: [], uv1: [], depth: [], colors: [], indices: [] },
+  };
   for (let cz = 0; cz < hf.chunksPerAxis; cz += 1) {
     for (let cx = 0; cx < hf.chunksPerAxis; cx += 1) {
-      const reg = buildVoxelRegionMesh(
+      appendHorizonChunk(
         product,
         half + cx * hf.chunkSize,
         half + cz * hf.chunkSize,
         hf.chunkSize,
         stepM,
-        { downsample, scratch },
+        downsample,
+        scratch,
+        out,
       );
-      appendIndexed(
-        positions,
-        normals,
-        indices,
-        reg.terrain.positions,
-        reg.terrain.normals,
-        reg.terrain.indices,
-      );
-      for (let i = 0; i < reg.terrain.uvs.length; i += 2) {
-        entries.push(
-          ATLAS_SLOT_ALBEDO[atlasSlotAtUv(reg.terrain.uvs[i]!, reg.terrain.uvs[i + 1]!)]!,
-        );
-      }
-      if (reg.water && reg.water.indices.length > 0) {
-        appendIndexed(
-          water.positions,
-          water.normals,
-          water.indices,
-          reg.water.positions,
-          reg.water.normals,
-          reg.water.indices,
-        );
-      }
     }
   }
-  return { positions, normals, entries, indices, water };
+  return out;
 };
 
 const buildHorizonGltfDoc = (

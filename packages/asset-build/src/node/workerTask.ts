@@ -4,6 +4,7 @@ import {
   collectModelCueTarget,
   readDirectoryWorkspace,
   vfxExportWarnings,
+  type AshfoxSettingsOverride,
   type DirectoryFile,
   type GlbPerformanceMetrics,
   type StructureAuditReport,
@@ -71,6 +72,7 @@ export type WorkerTaskInput =
       readonly configuration: string;
       readonly files: readonly DirectoryFile[];
       readonly targetNames: readonly string[];
+      readonly settings?: AshfoxSettingsOverride;
     }
   | {
       readonly kind: 'build-structure';
@@ -95,6 +97,7 @@ export type WorkerTaskInput =
       readonly configuration: string;
       readonly files: readonly DirectoryFile[];
       readonly targets: readonly TargetExportSpec[];
+      readonly settings?: AshfoxSettingsOverride;
     }
   | BuildWorldChunkInput;
 
@@ -198,6 +201,7 @@ const runBuildSpriteTask = async (
   for (const targetName of task.targetNames) {
     const delivered = await deliverProductTarget({ name: targetName, format: 'png' }, product, {
       buildKey: LINEAGE_PLACEHOLDER_KEY,
+      ...(task.settings ? { settings: task.settings } : {}),
     });
     targets.push({ targetName, files: delivered.files });
   }

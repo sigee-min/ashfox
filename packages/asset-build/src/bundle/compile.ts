@@ -66,6 +66,7 @@ const compileExportTarget = async (
   if (!product) throw new BuildFailure('export.entry', target.name);
   const delivered = await deliverProductTarget(target, product, {
     buildKey: compiled.buildKey,
+    ...(compiled.config.settings ? { settings: compiled.config.settings } : {}),
     resolveModelProject: (modelProduct) =>
       openTargetProject(modelProduct, compiled.buildKey, key, projects, remaining),
   });

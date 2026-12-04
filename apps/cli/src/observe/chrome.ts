@@ -93,13 +93,19 @@ export class ChromeRenderer {
     for (const data of frames) this.handleFrame(data);
   }
   private handleFrame(data: string): void {
-    let reply: Reply;
+    let parsed: unknown;
     try {
-      reply = JSON.parse(data);
+      parsed = JSON.parse(data);
     } catch (error) {
-      this.fail(error instanceof Error ? error : new Error(String(error)));
+      const detail = error instanceof Error ? error.message : String(error);
+      this.fail(new Error(`Malformed renderer CDP frame: ${detail}`));
       return;
     }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      this.fail(new Error('Malformed renderer CDP frame: expected JSON object'));
+      return;
+    }
+    const reply = parsed as Reply;
     if (reply.id === undefined) return;
     const pending = this.pending.get(reply.id);
     if (!pending) return;

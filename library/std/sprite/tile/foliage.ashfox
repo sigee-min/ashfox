@@ -41,7 +41,7 @@ module foliage {
   export tile meadow_canopy {
     roughness = 0.88;
     metallic = 0.0;
-    normal_strength = 1.25;
+    normal_strength = 0.35;
     fill canopy_base {
       material = deep_fern;
       pattern blotch { scale = 11px; density = 0.62; seed = 19; to_material = canopy_green; }
@@ -72,7 +72,7 @@ module foliage {
     canvas = (32px, 32px);
     roughness = 0.91;
     metallic = 0.0;
-    palette { c0 = #4a6a2d; c1 = #527432; c2 = #5a7d37; c3 = #62863c; c4 = #6b8f42; c5 = #7d9a4c; }
+    palette { c0 = #4e6f30; c1 = #557735; c2 = #5c7f3a; c3 = #64883f; c4 = #6d9045; }
     paint surface {
       at = (0px, 0px);
       rows = [
@@ -109,7 +109,7 @@ module foliage {
         "dcbbccccbddbbdccdddcccbccddbccdd",
         "ddbbcccceeecbddddddccddedddccddd"
       ];
-      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c5; }
+      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c4; }
       heights = [
         "nnn7cccjsnsc7gnnnjcccgnsnngccnnn",
         "njc7gccjnnnccgnnnccccccsnngccnnn",
@@ -186,7 +186,7 @@ module foliage {
     canvas = (32px, 32px);
     roughness = 0.86;
     metallic = 0.0;
-    palette { c0 = #67665b; c1 = #717064; c2 = #7b7a6d; c3 = #8a937a; c4 = #98a186; c5 = #9a8d63; }
+    palette { c0 = #6b6a5f; c1 = #737266; c2 = #7c7b6e; c3 = #868e77; c4 = #909880; c5 = #918560; }
     paint surface {
       at = (0px, 0px);
       rows = [

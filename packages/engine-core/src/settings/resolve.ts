@@ -1,0 +1,156 @@
+import { deepFreeze } from '../immutable';
+import {
+  DEFAULT_ASHFOX_SETTINGS,
+  SettingsInputError,
+  type AshfoxAuditSettings,
+  type AshfoxBlockSettings,
+  type AshfoxSettings,
+  type AshfoxSettingsOverride,
+  type AshfoxWaterSettings,
+  type BlockTilePx,
+  type WaterStyleMode,
+} from './contract';
+
+type FieldValidator<T> = (val: unknown, sourceLabel: string, pointer: string) => T;
+
+const fail = (sourceLabel: string, pointer: string, expected: string, actual: unknown): never => {
+  throw new SettingsInputError(sourceLabel, pointer, expected, actual);
+};
+
+const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+const numberField =
+  (min: number, max: number, integer = false): FieldValidator<number> =>
+  (val, src, ptr) => {
+    const ok =
+      typeof val === 'number' &&
+      Number.isFinite(val) &&
+      (!integer || Number.isInteger(val)) &&
+      val >= min &&
+      val <= max;
+    return ok
+      ? (val as number)
+      : fail(src, ptr, `${integer ? 'integer' : 'number'} in [${min}, ${max}]`, val);
+  };
+
+const boolField: FieldValidator<boolean> = (val, src, ptr) =>
+  typeof val === 'boolean' ? val : fail(src, ptr, 'boolean', val);
+
+const enumField =
+  <T extends string | number>(allowed: readonly T[], label: string): FieldValidator<T> =>
+  (val, src, ptr) =>
+    allowed.includes(val as T) ? (val as T) : fail(src, ptr, label, val);
+
+type SectionSchema<T extends object> = {
+  readonly [K in keyof T]: FieldValidator<T[K]>;
+};
+
+const BLOCKS_SCHEMA: SectionSchema<AshfoxBlockSettings> = {
+  tilePx: enumField<BlockTilePx>([16, 32, 64], '16 | 32 | 64'),
+  maxColors: numberField(2, 32, true),
+  noiseStrength: numberField(0, 1),
+  groundContrastMax: numberField(0.02, 0.5),
+  normalStrength: numberField(0, 4),
+  seamNormalStrength: numberField(0, 4),
+  uvRotateGround: boolField,
+};
+
+const WATER_SCHEMA: SectionSchema<AshfoxWaterSettings> = {
+  style: enumField<WaterStyleMode>(
+    ['realistic_stylized', 'voxel_block'],
+    'realistic_stylized | voxel_block',
+  ),
+  flowSpeed: numberField(0, 10),
+  clarity: numberField(0, 1),
+  foamStrength: numberField(0, 2),
+  causticsStrength: numberField(0, 2),
+};
+
+const AUDIT_SCHEMA: SectionSchema<AshfoxAuditSettings> = {
+  maxBlockColors: numberField(2, 32, true),
+  maxConfettiRatio: numberField(0, 1),
+  maxGroundLuminanceSpread: numberField(1.0, 5.0),
+  maxTileNoiseRate: numberField(0, 1),
+};
+
+const validateSection = <T extends object>(
+  raw: unknown,
+  schema: SectionSchema<T>,
+  sourceLabel: string,
+  sectionPtr: string,
+): Partial<T> | undefined => {
+  if (raw === undefined) return undefined;
+  if (!isPlainRecord(raw)) return fail(sourceLabel, sectionPtr, 'settings object', raw);
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(raw)) {
+    if (!Object.hasOwn(schema, key)) {
+      return fail(
+        sourceLabel,
+        `${sectionPtr}/${key}`,
+        `known key (${Object.keys(schema).join(', ')})`,
+        key,
+      );
+    }
+    const val = raw[key];
+    if (val === undefined) continue;
+    const validator = schema[key as keyof T];
+    out[key] = validator(val, sourceLabel, `${sectionPtr}/${key}`);
+  }
+  return out as Partial<T>;
+};
+
+/** Validates a partial `AshfoxSettings` layer against the closed settings schema. */
+export const validateSettingsLayer = (
+  raw: unknown,
+  sourceLabel = 'settings',
+): AshfoxSettingsOverride => {
+  if (raw === undefined) return {};
+  if (!isPlainRecord(raw)) return fail(sourceLabel, '', 'settings object', raw);
+  const allowed = ['blocks', 'water', 'audit'] as const;
+  for (const key of Object.keys(raw)) {
+    if (!allowed.includes(key as (typeof allowed)[number])) {
+      return fail(sourceLabel, `/${key}`, `one of (${allowed.join(', ')})`, key);
+    }
+  }
+  const blocks = validateSection(raw.blocks, BLOCKS_SCHEMA, sourceLabel, '/blocks');
+  const water = validateSection(raw.water, WATER_SCHEMA, sourceLabel, '/water');
+  const audit = validateSection(raw.audit, AUDIT_SCHEMA, sourceLabel, '/audit');
+  return deepFreeze({
+    ...(blocks ? { blocks } : {}),
+    ...(water ? { water } : {}),
+    ...(audit ? { audit } : {}),
+  });
+};
+
+const pickDefined = <T extends object>(base: T, layer: Partial<T> | undefined): T => {
+  if (!layer) return base;
+  const next: Record<string, unknown> = { ...(base as Record<string, unknown>) };
+  for (const key of Object.keys(layer)) {
+    const value = layer[key as keyof T];
+    if (value !== undefined) next[key] = value;
+  }
+  return next as T;
+};
+
+/** Resolves `DEFAULT_ASHFOX_SETTINGS` overridden by validated layers from lowest to highest precedence. */
+export const resolveSettings = (
+  ...layers: readonly (AshfoxSettingsOverride | undefined)[]
+): AshfoxSettings => {
+  let blocks = DEFAULT_ASHFOX_SETTINGS.blocks;
+  let water = DEFAULT_ASHFOX_SETTINGS.water;
+  let audit = DEFAULT_ASHFOX_SETTINGS.audit;
+  for (let i = 0; i < layers.length; i += 1) {
+    const raw = layers[i];
+    if (!raw) continue;
+    const layer = validateSettingsLayer(raw, `settings[${i}]`);
+    blocks = pickDefined(blocks, layer.blocks);
+    water = pickDefined(water, layer.water);
+    audit = pickDefined(audit, layer.audit);
+  }
+  return deepFreeze({ blocks, water, audit });
+};
+
+/** Resolves a scalar where an explicit per-asset value wins over injected settings. */
+export const resolveSettingsValue = <T>(explicitAssetValue: T | undefined, settingValue: T): T =>
+  explicitAssetValue !== undefined ? explicitAssetValue : settingValue;

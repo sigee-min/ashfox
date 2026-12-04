@@ -7,6 +7,7 @@ import {
   round2,
 } from '@ashfox/internal-contracts';
 import type { SpriteProfile } from '../../project/sprite/contract';
+import { resolveSettings } from '../../settings';
 import type { AuditSubmetric } from '../contract';
 import {
   type SpriteAuditDeduction,
@@ -20,60 +21,69 @@ import {
 import { analyzeSpriteRaster, type SpriteRasterStats } from './stats';
 import { evaluateProfileGates, isCoverageValid, specialSilhouetteMetrics } from './profiles';
 
+const spriteGate = (
+  id: SpriteAuditGateResult['id'],
+  passed: boolean,
+  message: string,
+  fix: string,
+): SpriteAuditGateResult => ({ id, passed, message, fix });
+
 const evaluateGates = (
   profile: SpriteProfile,
   sprite: SpriteAuditInput,
   s: SpriteRasterStats,
+  options?: SpriteAuditOptions,
 ): readonly SpriteAuditGateResult[] => {
   const isTile = profile === 'tile';
+  const tileNoiseMax = resolveSettings(options?.settings).audit.maxTileNoiseRate;
   const coverageOk = isCoverageValid(profile, s.opaqueRatio);
   const crushOk = s.darkCrushRate <= 0.14;
   const strayOk = isTile || s.strayPixelCount <= (profile === 'decal' ? 4 : 2);
   const seamOk = !isTile || s.wrapSeamJump <= 0.08;
-  const noiseOk = s.isolatedNoiseRate <= 0.28 && s.checkerRate <= 0.22;
+  const noiseOk = isTile
+    ? s.isolatedNoiseRate <= tileNoiseMax && s.checkerRate <= tileNoiseMax
+    : s.isolatedNoiseRate <= 0.28 && s.checkerRate <= 0.22;
   return [
-    {
-      id: 'non_empty_canvas',
-      passed: coverageOk,
-      message: coverageOk
+    spriteGate(
+      'non_empty_canvas',
+      coverageOk,
+      coverageOk
         ? `Canvas coverage ${(s.opaqueRatio * 100).toFixed(1)}% fits ${profile}.`
         : `Canvas coverage ${(s.opaqueRatio * 100).toFixed(1)}% outside ${profile} bounds.`,
-      fix: isTile
-        ? 'Fill 100% of tile canvas.'
-        : `Keep silhouette within ${profile} canvas bounds.`,
-    },
-    {
-      id: 'no_crushed_blacks',
-      passed: crushOk,
-      message: crushOk
+      isTile ? 'Fill 100% of tile canvas.' : `Keep silhouette within ${profile} canvas bounds.`,
+    ),
+    spriteGate(
+      'no_crushed_blacks',
+      crushOk,
+      crushOk
         ? `Crushed dark rate ${(s.darkCrushRate * 100).toFixed(1)}% <= 14%.`
         : `${(s.darkCrushRate * 100).toFixed(1)}% pixels fall below luminance 0.14.`,
-      fix: 'Lift shadow stops and outlines above relative luminance 0.14.',
-    },
-    {
-      id: 'no_stray_pixels',
-      passed: strayOk,
-      message: strayOk
+      'Lift shadow stops and outlines above relative luminance 0.14.',
+    ),
+    spriteGate(
+      'no_stray_pixels',
+      strayOk,
+      strayOk
         ? `${s.strayPixelCount} stray 1px pixels.`
         : `${s.strayPixelCount} disconnected 1px stray pixels.`,
-      fix: 'Remove isolated 1px orphan pixels outside the main silhouette.',
-    },
-    {
-      id: 'tile_seamless_wrap',
-      passed: seamOk,
-      message: seamOk
+      'Remove isolated 1px orphan pixels outside the main silhouette.',
+    ),
+    spriteGate(
+      'tile_seamless_wrap',
+      seamOk,
+      seamOk
         ? `Wrap seam jump ${s.wrapSeamJump.toFixed(3)} <= 0.080.`
         : `Tile wrap seam jump ${s.wrapSeamJump.toFixed(3)} exceeds 0.080.`,
-      fix: 'Use wrapping tile patterns (brick, plank, voronoi, blotch) under profile = tile.',
-    },
-    {
-      id: 'anti_raw_noise',
-      passed: noiseOk,
-      message: noiseOk
+      'Use wrapping tile patterns (brick, plank, voronoi, blotch) under profile = tile.',
+    ),
+    spriteGate(
+      'anti_raw_noise',
+      noiseOk,
+      noiseOk
         ? `Noise ${(s.isolatedNoiseRate * 100).toFixed(1)}% / checker ${(s.checkerRate * 100).toFixed(1)}% clean.`
         : `Excessive 1px noise (${(s.isolatedNoiseRate * 100).toFixed(1)}%) or checker (${(s.checkerRate * 100).toFixed(1)}%).`,
-      fix: 'Replace single-pixel confetti with clustered/directional grain and coherent shading.',
-    },
+      'Replace single-pixel confetti with clustered/directional grain and coherent shading.',
+    ),
     ...evaluateProfileGates(profile, sprite, s),
   ];
 };
@@ -324,7 +334,7 @@ export const evaluateSpriteQuality = (
   const profileSource = options.profile !== undefined ? 'override' : 'authored';
   const threshold = options.threshold ?? DEFAULT_AUDIT_THRESHOLD;
   const stats = analyzeSpriteRaster(sprite.raster);
-  const hardGates = evaluateGates(profile, sprite, stats);
+  const hardGates = evaluateGates(profile, sprite, stats, options);
   const sil = evaluateSilhouettePillar(profile, sprite, stats);
   const col = evaluateColorPillar(sprite, stats);
   const surf = evaluateSurfacePillar(sprite, stats);

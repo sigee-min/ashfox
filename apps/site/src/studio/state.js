@@ -159,3 +159,19 @@ export const flashButtonLabel = (btn, label, fallback) => {
   }, 1400);
   btn.dataset.flashTimer = String(timer);
 };
+
+export const copyTextSafe = async (text) => {
+  try {
+    await copyText(text);
+    return true;
+  } catch (err) {
+    console.warn('Clipboard copy failed:', err);
+    return false;
+  }
+};
+
+export const copyAndFlash = async (btn, text, copiedLabel, fallbackLabel) => {
+  if (!(await copyTextSafe(text))) return false;
+  flashButtonLabel(btn, copiedLabel, fallbackLabel);
+  return true;
+};

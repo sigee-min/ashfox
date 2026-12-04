@@ -2,6 +2,7 @@ import type { CompiledAnchor, HooksDocument } from '../../../hooks/contract';
 import type { ModelHitZone } from '../../../model/hitzone';
 import type { GltfDocument, GltfNode } from './contract';
 import { isIdentityRotation } from '../../../math/vec3';
+import { quatFromMat4 } from '../../../animation/quat';
 import { identityMat4, invertAffineMat4, multiplyMat4, trsMat4, type Mat4 } from './mesh/transform';
 import { quaternionFromEuler } from './spatial';
 
@@ -43,32 +44,6 @@ const computeWorldMatrices = (nodes: readonly GltfNode[], roots: readonly number
   return world;
 };
 
-const normCol = (x: number, y: number, z: number): [number, number, number] => {
-  const len = Math.hypot(x, y, z) || 1;
-  return [x / len, y / len, z / len];
-};
-
-const quatFromMat4 = (m: Mat4): [number, number, number, number] => {
-  const [m00, m10, m20] = normCol(m[0]!, m[1]!, m[2]!);
-  const [m01, m11, m21] = normCol(m[4]!, m[5]!, m[6]!);
-  const [m02, m12, m22] = normCol(m[8]!, m[9]!, m[10]!);
-  const trace = m00 + m11 + m22;
-  if (trace > 0) {
-    const s = 0.5 / Math.sqrt(trace + 1);
-    return [(m21 - m12) * s, (m02 - m20) * s, (m10 - m01) * s, 0.25 / s];
-  }
-  if (m00 > m11 && m00 > m22) {
-    const s = 2 * Math.sqrt(1 + m00 - m11 - m22);
-    return [0.25 * s, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s];
-  }
-  if (m11 > m22) {
-    const s = 2 * Math.sqrt(1 + m11 - m00 - m22);
-    return [(m01 + m10) / s, 0.25 * s, (m12 + m21) / s, (m02 - m20) / s];
-  }
-  const s = 2 * Math.sqrt(1 + m22 - m00 - m11);
-  return [(m02 + m20) / s, (m12 + m21) / s, 0.25 * s, (m10 - m01) / s];
-};
-
 interface BoneLocalPose {
   readonly translation: [number, number, number];
   readonly rotation?: [number, number, number, number];
@@ -97,7 +72,7 @@ const localPoseUnderBone = (
   const hasRot = Math.abs(quat[0]) + Math.abs(quat[1]) + Math.abs(quat[2]) > 1e-6;
   return {
     translation: [localMat[12]!, localMat[13]!, localMat[14]!],
-    ...(hasRot ? { rotation: quat } : {}),
+    ...(hasRot ? { rotation: [quat[0], quat[1], quat[2], quat[3]] } : {}),
   };
 };
 

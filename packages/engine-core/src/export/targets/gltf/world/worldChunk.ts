@@ -1,6 +1,11 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { WORLD_LIGHT_PRESETS } from '../../../../compiler/world/atmoLook';
 import { canonicalJsonString } from '../../../../canonicalJson';
+import {
+  DEFAULT_ASHFOX_SETTINGS,
+  type AshfoxSettingsOverride,
+  type AshfoxWaterSettings,
+} from '../../../../settings';
 import type {
   GltfDocument,
   GltfExtensionName,
@@ -226,8 +231,10 @@ const TERRAIN_TEXTURE_URIS = [
 ] as const;
 
 /** The shared terrain atlas images at their bundle paths, in chunk image order. */
-export const buildWorldTerrainTextures = (): readonly WorldTextureArtifact[] => {
-  const atlas = buildTerrainPbrAtlas();
+export const buildWorldTerrainTextures = (
+  settings?: AshfoxSettingsOverride,
+): readonly WorldTextureArtifact[] => {
+  const atlas = buildTerrainPbrAtlas(settings);
   const bytes = [atlas.baseColorPng, atlas.metallicRoughnessPng, atlas.normalPng];
   return TERRAIN_TEXTURE_URIS.map(([, uri], i) => ({ path: `chunks/${uri}`, bytes: bytes[i]! }));
 };
@@ -241,6 +248,7 @@ export const buildChunkMaterials = (
   writer: GltfBinaryWriter,
   hasWater: boolean,
   macroRoughness: number,
+  waterSettings: AshfoxWaterSettings = DEFAULT_ASHFOX_SETTINGS.water,
 ) => {
   const materials: GltfMaterial[] = [
     {
@@ -266,7 +274,9 @@ export const buildChunkMaterials = (
   const macroMatIdx = 1;
   // Water owns image/texture 4 and sampler 2 after the 3 shared terrain maps + chunk macro map.
   const waterIdx = TERRAIN_TEXTURE_URIS.length + 1;
-  const water = hasWater ? buildWaterMaterialSlots(writer, waterIdx, 2, waterIdx) : null;
+  const water = hasWater
+    ? buildWaterMaterialSlots(writer, waterIdx, 2, waterIdx, waterSettings)
+    : null;
   const waterMatIdx = water ? materials.push(water.material) - 1 : -1;
   return { materials, waterMatIdx, macroMatIdx, water };
 };

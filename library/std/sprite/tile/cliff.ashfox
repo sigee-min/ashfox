@@ -5,7 +5,7 @@ module cliff {
     canvas = (32px, 32px);
     roughness = 0.77;
     metallic = 0.0;
-    palette { c0 = #62666c; c1 = #6e7278; c2 = #7a7e83; c3 = #868a8e; c4 = #929599; c5 = #9ea1a4; c6 = #aaacae; }
+    palette { c0 = #62666c; c1 = #6e7278; c2 = #7a7e83; c3 = #868a8e; c4 = #929599; c5 = #9ea1a4; }
     paint surface {
       at = (0px, 0px);
       rows = [
@@ -42,7 +42,7 @@ module cliff {
         "aaaeffddeefddgggggggcccbbdcccddd",
         "aaaefffdeeddddgggggggccbbdccccdd"
       ];
-      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c5; g = c6; }
+      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c5; g = c5; }
       heights = [
         "vvsqlbjnprpprrtspqppprqooonmjhdj",
         "vvtpkbkopqppqpppoopoopnooommljhd",
@@ -119,7 +119,7 @@ module cliff {
     canvas = (32px, 32px);
     roughness = 0.79;
     metallic = 0.0;
-    palette { c0 = #62666c; c1 = #6e7278; c2 = #7a7e83; c3 = #868a8e; c4 = #929599; c5 = #9ea1a4; c6 = #aaacae; }
+    palette { c0 = #62666c; c1 = #6e7278; c2 = #7a7e83; c3 = #868a8e; c4 = #929599; c5 = #9ea1a4; }
     paint surface {
       at = (0px, 0px);
       rows = [
@@ -233,7 +233,7 @@ module cliff {
     canvas = (32px, 32px);
     roughness = 0.78;
     metallic = 0.0;
-    palette { c0 = #62666c; c1 = #6e7278; c2 = #7a7e83; c3 = #868a8e; c4 = #929599; c5 = #9ea1a4; c6 = #aaacae; }
+    palette { c0 = #62666c; c1 = #6e7278; c2 = #7a7e83; c3 = #868a8e; c4 = #929599; c5 = #9ea1a4; }
     paint surface {
       at = (0px, 0px);
       rows = [
@@ -270,7 +270,7 @@ module cliff {
         "ebccabddddeeeegggeeegggddddcfffd",
         "eeccedddddeeeegggedeggfddddcccee"
       ];
-      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c5; g = c6; }
+      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c5; g = c5; }
       heights = [
         "lkdemoqlstsssrsrstsqojhbhjmnoprs",
         "qomiadgqrsslmmrrqrqojiccilnpqqsq",
@@ -347,7 +347,7 @@ module cliff {
     canvas = (32px, 32px);
     roughness = 0.78;
     metallic = 0.0;
-    palette { c0 = #62666c; c1 = #6e7278; c2 = #7a7e83; c3 = #868a8e; c4 = #929599; c5 = #9ea1a4; c6 = #aaacae; }
+    palette { c0 = #62666c; c1 = #6e7278; c2 = #7a7e83; c3 = #868a8e; c4 = #929599; c5 = #9ea1a4; }
     paint surface {
       at = (0px, 0px);
       rows = [
@@ -384,7 +384,7 @@ module cliff {
         "ddddddeedbbbbbccddbbccbcddddccbc",
         "eeddddccbabbbbccddcccebcddddccba"
       ];
-      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c5; g = c6; }
+      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c5; g = c5; }
       heights = [
         "snmjb9efghllmnnmkbefgnnooopqrruv",
         "rqonkha8efgjkkhbffknnoopoppqrssu",

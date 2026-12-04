@@ -94,9 +94,11 @@ const main = (): void => {
     assert.deepEqual(filesA, [
       'AshfoxAssetActor.cs',
       'AshfoxRuntime.cs',
+      'AshfoxWorldWater.shader',
       'ashfox-three.ts',
       'ashfox_actor.gd',
       'ashfox_runtime.gd',
+      'ashfox_world_water.gdshader',
     ]);
     const threeTextA = fs.readFileSync(path.join(sdkDir, 'ashfox-three.ts'), 'utf8');
     assert.match(threeTextA, /createAshfoxRuntime/);
@@ -125,6 +127,7 @@ const main = (): void => {
       'ashfox-three.ts',
       'ashfox_actor.gd',
       'ashfox_runtime.gd',
+      'ashfox_world_water.gdshader',
     ]);
 
     // 5. Invalid --sdk target fails with exit code 2.

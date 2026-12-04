@@ -1,6 +1,7 @@
 import {
   evaluateWorldAudit,
   prepareWorldWorkspaceEntry,
+  type AshfoxSettingsOverride,
   type DirectoryFile,
 } from '@ashfox/engine-core';
 import { failureFromDiagnostics } from '../bundle/failure';
@@ -12,10 +13,14 @@ import { compileWorldBundleParallel } from './worldChunkPool';
 const buildWorldEntryProduct = async (
   configuration: string,
   files: readonly DirectoryFile[],
+  settings?: AshfoxSettingsOverride,
 ): Promise<ProductByKind['world']> => {
   const prepared = prepareWorldWorkspaceEntry(configuration, files);
   if (!prepared.ok) throw failureFromDiagnostics(prepared.diagnostics);
-  const bundle = await compileWorldBundleParallel(prepared.world);
+  const bundle = await compileWorldBundleParallel(
+    prepared.world,
+    settings ? { settings } : undefined,
+  );
   const audit = evaluateWorldAudit(prepared.world, bundle);
   return {
     kind: 'world',
@@ -32,13 +37,14 @@ export const runBuildWorldTask = async (task: {
   readonly configuration: string;
   readonly files: readonly DirectoryFile[];
   readonly targets: readonly { readonly name: string }[];
+  readonly settings?: AshfoxSettingsOverride;
 }): Promise<{
   readonly kind: 'build-entry';
   readonly productKind: 'world';
   readonly metadata: AssetMetadata;
   readonly targets: readonly { readonly targetName: string; readonly files: readonly Artifact[] }[];
 }> => {
-  const product = await buildWorldEntryProduct(task.configuration, task.files);
+  const product = await buildWorldEntryProduct(task.configuration, task.files, task.settings);
   const targets = await Promise.all(
     task.targets.map(async (target) => ({
       targetName: target.name,

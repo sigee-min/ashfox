@@ -70,6 +70,7 @@ export const createWorldPost = (renderer, scene) => {
   let composer = null;
   let renderPass = null;
   let gtao = null;
+  let disposables = [];
   let enabled = false;
   const size = new THREE.Vector2();
 
@@ -111,9 +112,12 @@ export const createWorldPost = (renderer, scene) => {
     composer.addPass(gtao);
 
     const bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.16, 0.4, 1.35);
+    const grade = new ShaderPass(GradeShader);
+    const output = new OutputPass();
     composer.addPass(bloom);
-    composer.addPass(new ShaderPass(GradeShader));
-    composer.addPass(new OutputPass());
+    composer.addPass(grade);
+    composer.addPass(output);
+    disposables = [target, renderPass, gtao, bloom, grade, output];
   };
 
   /** Renders through the post chain; returns false when the plain renderer should draw. */
@@ -135,7 +139,8 @@ export const createWorldPost = (renderer, scene) => {
 
   const dispose = () => {
     composer?.dispose();
-    gtao?.dispose();
+    for (const item of disposables) item?.dispose?.();
+    disposables = [];
     composer = null;
     renderPass = null;
     gtao = null;

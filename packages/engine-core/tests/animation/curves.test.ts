@@ -7,6 +7,7 @@ import {
   mulQuat,
   quatAngleDeg,
   quatFromEulerXyzDeg,
+  quatFromMat4,
   rotateVec3ByQuat,
   sampleQuatKeys,
   slerpQuat,
@@ -136,3 +137,23 @@ const flapEnd = evaluateFlap(1, 1, 0.38, 1.5);
 const flapStart = evaluateFlap(0, 1, 0.38, 1.5);
 assert.ok(Math.abs(flapEnd.wing - flapStart.wing) < 1e-6);
 assert.ok(flapDown.comLift > 0, 'downstroke must produce positive CoM lift');
+
+// 6. quatFromMat4: exact rotations + finite unit fallback on 180deg, reflection, zero-scale, and NaN
+{
+  const qId = quatFromMat4([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, -3, 2, 1]);
+  assert.ok(quatAngleDeg(qId, IDENTITY_QUAT) < 1e-6);
+
+  const qZ180 = quatFromMat4([-1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  assert.ok(qZ180.every(Number.isFinite));
+  assert.ok(Math.abs(Math.hypot(...qZ180) - 1) < 1e-6);
+
+  const qZeroScale = quatFromMat4([0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1]);
+  assert.deepEqual(qZeroScale, IDENTITY_QUAT);
+
+  const qNaN = quatFromMat4([Number.NaN, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  assert.deepEqual(qNaN, IDENTITY_QUAT);
+
+  const qReflect = quatFromMat4([-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  assert.ok(qReflect.every(Number.isFinite));
+  assert.ok(Math.abs(Math.hypot(...qReflect) - 1) < 1e-6);
+}

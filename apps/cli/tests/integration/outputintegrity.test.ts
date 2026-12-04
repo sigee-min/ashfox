@@ -65,6 +65,7 @@ try {
   assert.deepEqual(listing(path.join(build, 'sdk')), [
     'AshfoxAssetActor.cs',
     'AshfoxRuntime.cs',
+    'AshfoxWorldWater.shader',
     'ashfox-three.ts',
   ]);
   assert.ok(listing(path.join(build, 'bindings')).length > 0);

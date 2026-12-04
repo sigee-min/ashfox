@@ -1,4 +1,4 @@
-import { copyText, flashButtonLabel } from './state.js';
+import { copyAndFlash } from './state.js';
 import { formatStdlibCount, stdlibDomainLabel } from './stdlibState.js';
 
 const clearWithMuted = (container, text) => {
@@ -201,13 +201,10 @@ const syncSelectedStdlibRow = (railRows, listEl, specifier) => {
 };
 
 const bindCopyButton = (btn, getSnippet, copy) => {
-  btn?.addEventListener('click', async () => {
+  btn?.addEventListener('click', () => {
     const snippet = getSnippet();
     if (!snippet) return;
-    try {
-      await copyText(snippet);
-      flashButtonLabel(btn, copy.copied || 'Copied', copy.copy || 'Copy');
-    } catch {}
+    void copyAndFlash(btn, snippet, copy.copied || 'Copied', copy.copy || 'Copy');
   });
 };
 
