@@ -63,6 +63,36 @@ try {
     /No sharded tests selected for shard 2\/4/,
     'rejects empty shard selection',
   );
+  const weightMap = new Map([
+    ['heavy1.test.ts', 70],
+    ['heavy2.test.ts', 60],
+    ['heavy3.test.ts', 50],
+    ['heavy4.test.ts', 40],
+    ['med1.test.ts', 20],
+    ['med2.test.ts', 15],
+    ['light1.test.ts', 1],
+    ['light2.test.ts', 1],
+  ]);
+  const weightedFixtures = [...weightMap.keys()].sort();
+  const weightedShards = [1, 2, 3, 4].map((index) =>
+    selectTests(weightedFixtures, {
+      shard: { index, total: 4 },
+      weight: (file) => weightMap.get(file) ?? 1,
+      label: 'weighted sharded tests',
+    }),
+  );
+  assert.deepEqual(
+    weightedShards.flat().sort(),
+    weightedFixtures.slice().sort(),
+    'weighted LPT shards partition full test set without gaps or duplicates',
+  );
+  const loads = weightedShards.map((files) =>
+    files.reduce((sum, file) => sum + (weightMap.get(file) ?? 1), 0),
+  );
+  assert.ok(
+    Math.max(...loads) - Math.min(...loads) <= 25,
+    `weighted LPT shards must balance load cleanly: ${loads.join(', ')}`,
+  );
   globalThis.__ashfoxDiscoverySentinel = [];
   requireTests(selectTests(discovered, { label: 'contract tests' }));
   assert.deepEqual(

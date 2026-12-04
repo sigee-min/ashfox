@@ -6,7 +6,34 @@ const { spawn } = require('node:child_process');
 const { discoverTests, parseShardSpec, selectTests } = require('../../scripts/tests/discovery');
 
 // Tests run as isolated processes in a bounded pool; `npm run typecheck` owns type checking.
-const HEAVY_TEST_PATTERN = /structure|world|docs|configuration|sound|packaudio|onboarding/;
+const CLI_TEST_WEIGHTS = {
+  'structure.test.ts': 63,
+  'world.test.ts': 33,
+  'librarysearch.test.ts': 30,
+  'worldparallel.test.ts': 23,
+  'docs.test.ts': 21,
+  'configuration.test.ts': 18,
+  'exports.test.ts': 16,
+  'cuelinker.test.ts': 13,
+  'sound.test.ts': 12,
+  'devloop.test.ts': 12,
+  'build.test.ts': 11,
+  'libdocs.test.ts': 10,
+  'packaudio.test.ts': 10,
+  'vfxcurve.test.ts': 10,
+  'onboarding.test.ts': 9,
+  'standalone.test.ts': 9,
+  'vfxblend.test.ts': 9,
+  'dxdev.test.ts': 9,
+  'audit.test.ts': 9,
+  'sdkrealworld.test.ts': 7,
+  'game.test.ts': 7,
+  'sourcediag.test.ts': 7,
+  'minecraft.test.ts': 7,
+  'devmemo.test.ts': 6,
+  'packs.test.ts': 6,
+};
+const cliTestWeight = (file) => CLI_TEST_WEIGHTS[path.basename(file)] ?? 4;
 const TIMEOUT_MS = 900_000;
 
 const profiles = {
@@ -25,7 +52,9 @@ const parseArgs = (argv) => {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--shard') shard = argv[++i] ?? '';
+    else if (arg.startsWith('--shard=')) shard = arg.slice('--shard='.length);
     else if (arg === '--jobs') jobs = argv[++i] ?? '';
+    else if (arg.startsWith('--jobs=')) jobs = arg.slice('--jobs='.length);
     else if (Object.hasOwn(profiles, arg)) profile = arg;
     else if (arg !== '--') {
       throw new Error(
@@ -65,13 +94,10 @@ const main = async () => {
   const options = parseArgs(process.argv.slice(2));
   const tests = selectTests(
     discoverTests(path.join(__dirname, 'tests')).filter(profiles[options.profile]),
-    { shard: options.shard, label: `CLI ${options.profile} tests` },
+    { shard: options.shard, weight: cliTestWeight, label: `CLI ${options.profile} tests` },
   );
   require('./build');
-  const queue = [
-    ...tests.filter((file) => HEAVY_TEST_PATTERN.test(path.basename(file))),
-    ...tests.filter((file) => !HEAVY_TEST_PATTERN.test(path.basename(file))),
-  ];
+  const queue = [...tests].sort((left, right) => cliTestWeight(right) - cliTestWeight(left));
   const failures = [];
   const worker = async () => {
     while (queue.length > 0 && failures.length === 0) {
