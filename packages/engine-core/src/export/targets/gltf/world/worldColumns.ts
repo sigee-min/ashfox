@@ -14,11 +14,14 @@ export interface ChunkColumnScratch {
   heights: Float32Array;
   biomes: Uint8Array;
   tiles: Uint8Array;
+  slots: Uint8Array;
   flags: Uint8Array;
   keys: Uint32Array;
   waterTops: Float32Array;
-  rgb: Float64Array;
   visited: Uint8Array;
+  waterBands: Int8Array;
+  /** World seed of the last fill: the block hash input next to integer world coordinates. */
+  seed: number;
 }
 
 export const ensureChunkColumnScratch = (
@@ -31,11 +34,13 @@ export const ensureChunkColumnScratch = (
     heights: new Float32Array(cellCount),
     biomes: new Uint8Array(cellCount),
     tiles: new Uint8Array(cellCount),
+    slots: new Uint8Array(cellCount),
     flags: new Uint8Array(cellCount),
     keys: new Uint32Array(cellCount),
     waterTops: new Float32Array(cellCount),
-    rgb: new Float64Array(cellCount * 3),
     visited: new Uint8Array(cellCount),
+    waterBands: new Int8Array(cellCount),
+    seed: 0,
   };
 };
 
@@ -60,28 +65,6 @@ export const isWetColumn = (height: number, waterLevel: number): boolean =>
 
 const clampGridCoord = (val: number, maxGrid: number): number =>
   val < 0 ? 0 : val > maxGrid ? maxGrid : val;
-
-const gridIndexAt = (hf: WorldProduct['heightfield'], wx: number, wz: number): number => {
-  const half = hf.size * 0.5;
-  const invCell = 1 / hf.cellSize;
-  const maxGrid = hf.gridSize - 1;
-  const gx = clampGridCoord(Math.round((wx + half) * invCell), maxGrid);
-  const gz = clampGridCoord(Math.round((wz + half) * invCell), maxGrid);
-  return gz * hf.gridSize + gx;
-};
-
-/** The single authority for a voxel column's quantized terrain top at a grid cell. */
-const resolveColumnHeight = (
-  hf: WorldProduct['heightfield'],
-  idx: number,
-  wx: number,
-  wz: number,
-): number => {
-  const rawH = Math.round(sampleGridBilinear(hf.heights, hf.gridSize, hf.size, wx, wz));
-  const bedTop = Math.round(hf.heights[idx]!);
-  const isWettedRiver = hf.riverMask[idx]! >= 0.22 && hasStandingWater(hf.waterLevel[idx]!, bedTop);
-  return isWettedRiver ? Math.min(rawH, bedTop) : rawH;
-};
 
 /**
  * The single authority for a column's water level: `hasStandingWater` decides wetness and the
@@ -127,10 +110,27 @@ export const worldLod0ColumnGrid = (
   return { baseStep, n, step: hf.chunkSize / n };
 };
 
+/**
+ * Top block height of the voxel column at (wx, wz) whose nearest heightfield cell is `idx`:
+ * the bilinear 1m elevation, pulled down to the cell floor where a river wets the column.
+ * The mesh and the QA preview both feed `h - 1` to the block hash, so both call this.
+ */
+export const columnTopHeight = (
+  hf: WorldProduct['heightfield'],
+  idx: number,
+  wx: number,
+  wz: number,
+): number => {
+  const rawH = Math.round(sampleGridBilinear(hf.heights, hf.gridSize, hf.size, wx, wz));
+  const bedTop = Math.round(hf.heights[idx]!);
+  const isWettedRiver = hf.riverMask[idx]! >= 0.22 && hasStandingWater(hf.waterLevel[idx]!, bedTop);
+  return isWettedRiver ? Math.min(rawH, bedTop) : rawH;
+};
+
 /** Samples the quantized terrain top of the voxel column at a world position. */
 export const sampleVoxelColumnHeight = (product: WorldProduct, wx: number, wz: number): number => {
   const hf = product.heightfield;
-  return resolveColumnHeight(hf, gridIndexAt(hf, wx, wz), wx, wz);
+  return columnTopHeight(hf, columnGridIndex(hf, wx, wz), wx, wz);
 };
 
 interface VoxelColumnSample {
@@ -151,65 +151,105 @@ export const sampleVoxelColumnWater = (
   wz: number,
 ): VoxelColumnSample => {
   const hf = product.heightfield;
-  const idx = gridIndexAt(hf, wx, wz);
-  const height = resolveColumnHeight(hf, idx, wx, wz);
+  const idx = columnGridIndex(hf, wx, wz);
+  const height = columnTopHeight(hf, idx, wx, wz);
   const waterLevel = resolveColumnWaterLevel(hf, idx, height);
   return { idx, height, waterLevel, band: resolveColumnWaterBand(hf, idx, height, waterLevel) };
 };
 
-const CELL_TINT_SCRATCH = new Float64Array(3);
-
-/** Occlusion floor for terrain cells the sky barely reaches (deep valleys, gorges). */
-const TERRAIN_OCCLUSION_FLOOR = 0.68;
+/** Nearest heightfield cell of world (wx, wz): the cell a voxel column centred there reads. */
+const columnGridIndex = (hf: WorldProduct['heightfield'], wx: number, wz: number): number => {
+  const half = hf.size * 0.5;
+  const invCell = 1 / hf.cellSize;
+  const maxGrid = hf.gridSize - 1;
+  const gx = clampGridCoord(Math.round((wx + half) * invCell), maxGrid);
+  const gz = clampGridCoord(Math.round((wz + half) * invCell), maxGrid);
+  return gz * hf.gridSize + gx;
+};
 
 /**
- * Grey, view-independent sky occlusion in [TERRAIN_OCCLUSION_FLOOR, 1]. It only darkens and
- * carries no hue: sun, sky colour and valley/ridge light are the engine's job.
+ * Centre, along one axis, of the column that a chunk meshed at `stepM` shows at world coordinate
+ * `w`. The column grid is anchored at the origin of the chunk that owns `w`, with the same
+ * arithmetic as `fillChunkColumnScratch`, so the centre equals the one that chunk meshes.
+ * `stepM` must be a real mesh step (`chunkSize / n`, see `chunkLodSteps`).
  */
-export const terrainSkyOcclusion = (skyVis: number): number =>
-  TERRAIN_OCCLUSION_FLOOR + (1 - TERRAIN_OCCLUSION_FLOOR) * Math.max(0, Math.min(1, skyVis));
+export const lodColumnCentre = (
+  hf: WorldProduct['heightfield'],
+  w: number,
+  stepM: number,
+): number => {
+  const half = hf.size * 0.5;
+  const chunk = Math.max(0, Math.min(hf.chunksPerAxis - 1, Math.floor((w + half) / hf.chunkSize)));
+  const origin = -half + chunk * hf.chunkSize;
+  const n = Math.max(1, Math.round(hf.chunkSize / stepM));
+  const i = Math.max(0, Math.min(n - 1, Math.floor((w - origin) / stepM + 1e-9)));
+  return origin + (i + 0.5) * stepM;
+};
+
+/**
+ * Top block height of the `stepM`-wide column that contains (wx, wz): the height the chunk LOD
+ * meshed at `stepM` that owns the point shows there. It equals `fillChunkColumnScratch`.
+ */
+export const lodColumnHeight = (
+  hf: WorldProduct['heightfield'],
+  wx: number,
+  wz: number,
+  stepM: number,
+): number => {
+  const cx = lodColumnCentre(hf, wx, stepM);
+  const cz = lodColumnCentre(hf, wz, stepM);
+  return columnTopHeight(hf, columnGridIndex(hf, cx, cz), cx, cz);
+};
+
+/**
+ * Fills cell `cellIdx` of `scratch` with the voxel column centred at world (wx, wz): the same
+ * column `fillChunkColumnScratch` writes for a mesh cell centred there.
+ */
+export const writeColumnSample = (
+  product: WorldProduct,
+  scratch: ChunkColumnScratch,
+  cellIdx: number,
+  wx: number,
+  wz: number,
+): void => {
+  const hf = product.heightfield;
+  const seed = product.source?.terrain.seed ?? 0;
+  scratch.seed = seed;
+  writeSingleColumnScratch(hf, seed, scratch, cellIdx, columnGridIndex(hf, wx, wz), wx, wz);
+};
 
 const writeSingleColumnScratch = (
   hf: WorldProduct['heightfield'],
+  seed: number,
   scratch: ChunkColumnScratch,
   cellIdx: number,
   idx: number,
   wx: number,
   wz: number,
 ): void => {
-  const h = resolveColumnHeight(hf, idx, wx, wz);
+  const h = columnTopHeight(hf, idx, wx, wz);
   const rawBiome = hf.biomes[idx]!;
   const biomeIdx = rawBiome < BIOME_TILE_IDX.length ? rawBiome : DEFAULT_BIOME_IDX;
-  const { tileIdx, isRoad } = resolveTerrainOrRoadCell(
+  const { tileIdx, slotIdx } = resolveTerrainOrRoadCell(
     biomeIdx,
     hf.roadMask[idx]!,
     hf.roadSurface[idx]!,
-    wx,
-    wz,
-    CELL_TINT_SCRATCH,
+    { wx, wz, y: h - 1, seed },
   );
-  const occ = terrainSkyOcclusion(hf.skylight[idx]!);
-  const moistTint = isRoad ? 1 : 0.92 + hf.moisture[idx]! * 0.1;
-  const r = Math.min(1, CELL_TINT_SCRATCH[0]! * moistTint * occ);
-  const g = Math.min(1, CELL_TINT_SCRATCH[1]! * moistTint * occ);
-  const b = Math.min(1, CELL_TINT_SCRATCH[2]! * occ);
-  const qr = Math.round(r * 16);
-  const qg = Math.round(g * 16);
-  const qb = Math.round(b * 16);
   scratch.heights[cellIdx] = h;
   scratch.biomes[cellIdx] = biomeIdx;
   scratch.tiles[cellIdx] = tileIdx;
+  scratch.slots[cellIdx] = slotIdx;
   scratch.flags[cellIdx] = hf.cavePortalMask[idx] === 1 ? 1 : 0;
-  scratch.keys[cellIdx] =
-    (((tileIdx & 0xf) << 15) | ((qr & 0x1f) << 10) | ((qg & 0x1f) << 5) | (qb & 0x1f)) >>> 0;
-  scratch.waterTops[cellIdx] = resolveColumnWaterLevel(hf, idx, h);
-  const cOff = cellIdx * 3;
-  scratch.rgb[cOff] = r;
-  scratch.rgb[cOff + 1] = g;
-  scratch.rgb[cOff + 2] = b;
+  // Cells merge only when they render the same atlas slot: no light or tint is baked per vertex,
+  // so the slot (which carries the tile index) is the whole surface identity.
+  scratch.keys[cellIdx] = slotIdx;
+  const waterLevel = resolveColumnWaterLevel(hf, idx, h);
+  scratch.waterTops[cellIdx] = waterLevel;
+  scratch.waterBands[cellIdx] = resolveColumnWaterBand(hf, idx, h, waterLevel);
 };
 
-/** Fills parallel typed column arrays and packed 32-bit material keys for a voxel chunk. */
+/** Fills parallel typed column arrays and atlas-slot merge keys for a voxel chunk. */
 export const fillChunkColumnScratch = (
   product: WorldProduct,
   originX: number,
@@ -219,12 +259,22 @@ export const fillChunkColumnScratch = (
   scratch: ChunkColumnScratch,
 ): void => {
   const hf = product.heightfield;
+  const seed = product.source?.terrain.seed ?? 0;
+  scratch.seed = seed;
   for (let lz = 0; lz < n; lz += 1) {
     const wz = originZ + (lz + 0.5) * stepM;
     const cellRow = lz * n;
     for (let lx = 0; lx < n; lx += 1) {
       const wx = originX + (lx + 0.5) * stepM;
-      writeSingleColumnScratch(hf, scratch, cellRow + lx, gridIndexAt(hf, wx, wz), wx, wz);
+      writeSingleColumnScratch(
+        hf,
+        seed,
+        scratch,
+        cellRow + lx,
+        columnGridIndex(hf, wx, wz),
+        wx,
+        wz,
+      );
     }
   }
 };

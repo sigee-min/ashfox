@@ -16,6 +16,7 @@ type WorldAuditGateId =
   | 'scatter_avoidance'
   | 'height_integrity'
   | 'chunk_draw_budget'
+  | 'chunk_vertex_budget'
   | 'relief_contrast'
   | 'slope_material_contrast'
   | 'landmark_sightline'
@@ -51,6 +52,7 @@ export interface WorldAuditReport {
     readonly nonFiniteHeights: number;
     readonly spikeCount: number;
     readonly maxChunkDrawCalls: number;
+    readonly maxChunkLod0Vertices: number;
     readonly horizonDrawCalls: number;
     readonly reliefRangeM: number;
     readonly unbridgedCrossings: number;
@@ -65,6 +67,8 @@ const PAD_TOLERANCE_M = 0.05;
 const MAX_CHUNK_DRAW_CALLS = 16;
 /** Horizon: one opaque terrain draw plus one separate water draw. */
 const MAX_HORIZON_DRAW_CALLS = 2;
+/** One terrain primitive per chunk LOD must stay addressable by 16-bit indices. */
+const MAX_CHUNK_PRIMITIVE_VERTICES = 65535;
 
 const placementClearanceDelta = (p: WorldCompiledPlacement, product: WorldProduct): number => {
   const hf = product.heightfield;
@@ -259,6 +263,28 @@ const checkChunkDrawBudget = (bundle: WorldGltfBundle | undefined) => {
   };
 };
 
+const checkChunkVertexBudget = (bundle: WorldGltfBundle | undefined) => {
+  let maxLod0 = 0;
+  const bad: string[] = [];
+  for (const c of bundle?.chunks ?? []) {
+    maxLod0 = Math.max(maxLod0, c.lodVertices[0]);
+    if (c.lodVertices.some((v) => v > MAX_CHUNK_PRIMITIVE_VERTICES)) bad.push(c.glbPath);
+  }
+  return {
+    maxLod0,
+    gate: {
+      id: 'chunk_vertex_budget' as const,
+      passed: bad.length === 0,
+      message: !bundle
+        ? 'Chunk vertex budget not evaluated (no GLTF bundle supplied).'
+        : bad.length === 0
+          ? `All chunk terrain primitives within <= ${MAX_CHUNK_PRIMITIVE_VERTICES} vertices (LOD0 peak ${maxLod0}).`
+          : `Terrain primitive exceeds ${MAX_CHUNK_PRIMITIVE_VERTICES} vertices on ${bad.join(', ')}.`,
+      targets: bad,
+    },
+  };
+};
+
 const checkReliefContrast = (product: WorldProduct) => {
   const hf = product.heightfield;
   const range = round2(hf.heightMax - hf.seaLevel);
@@ -386,6 +412,7 @@ export const evaluateWorldAudit = (
   const scatter = checkScatterAvoidance(product);
   const integrity = checkHeightIntegrity(product);
   const budget = checkChunkDrawBudget(bundle);
+  const vertexBudget = checkChunkVertexBudget(bundle);
   const relief = checkReliefContrast(product);
   const matContrast = checkSlopeMaterialContrast(product);
   const los = checkLandmarkSightlines(product);
@@ -397,6 +424,7 @@ export const evaluateWorldAudit = (
     scatter.gate,
     integrity.gate,
     budget.gate,
+    vertexBudget.gate,
     relief.gate,
     matContrast,
     los.gate,
@@ -421,6 +449,7 @@ export const evaluateWorldAudit = (
       nonFiniteHeights: integrity.nonFinite,
       spikeCount: integrity.spikes,
       maxChunkDrawCalls: budget.maxChunkDrawCalls,
+      maxChunkLod0Vertices: vertexBudget.maxLod0,
       horizonDrawCalls: budget.horizonDrawCalls,
       reliefRangeM: relief.range,
       unbridgedCrossings: crossing.unbridged,

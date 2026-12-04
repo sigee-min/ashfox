@@ -128,6 +128,11 @@ const assertBundlesBitIdentical = (
     expected.canopyGlbBytes ? sha256(expected.canopyGlbBytes) : '',
     `${label}: canopy sha256`,
   );
+  assert.deepEqual(
+    actual.textures.map((t) => [t.path, sha256(t.bytes)]),
+    expected.textures.map((t) => [t.path, sha256(t.bytes)]),
+    `${label}: shared terrain textures`,
+  );
   for (let i = 0; i < expected.chunks.length; i += 1) {
     const a = expected.chunks[i]!;
     const b = actual.chunks[i]!;

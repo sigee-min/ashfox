@@ -11,10 +11,12 @@ import {
   buildDeclaredCanopyGlb,
   buildDeclaredCanopyMesh,
 } from '../../src/export/targets/gltf/world/worldCanopy';
+import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
+import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import {
-  buildGreedyVoxelRegionMesh,
-  buildWorldHorizonGlb,
-} from '../../src/export/targets/gltf/world/worldMesh';
+  atlasSlotAlbedoSrgb,
+  atlasSlotIndex,
+} from '../../src/export/targets/gltf/world/worldAtlas';
 import { emitWaterSurfaceFromArrays } from '../../src/export/targets/gltf/world/worldWater';
 import {
   renderWorldPerspectivePng,
@@ -201,36 +203,21 @@ const runMeshAndHorizonChecks = (): void => {
   const ghDoc = JSON.parse(
     Buffer.from(grassHorizon.buffer, grassHorizon.byteOffset + 20, ghJsonLen).toString('utf8'),
   ) as {
-    meshes: { primitives: { attributes: { COLOR_0: number } }[] }[];
-    accessors: { bufferView: number }[];
-    bufferViews: { byteOffset: number; byteLength: number }[];
+    meshes: { primitives: { attributes: Record<string, number> }[] }[];
+    materials: { pbrMetallicRoughness: { baseColorTexture?: { index: number } } }[];
   };
-  const colBv =
-    ghDoc.bufferViews[
-      ghDoc.accessors[ghDoc.meshes[0]!.primitives[0]!.attributes.COLOR_0]!.bufferView
-    ]!;
-  const cols = new Float32Array(
-    grassHorizon.buffer,
-    grassHorizon.byteOffset + 20 + ghJsonLen + 8 + colBv.byteOffset,
-    colBv.byteLength / 4,
-  );
-  let hasGreenGrass = false;
-  for (let i = 0; i < cols.length; i += 4) {
-    if (cols[i + 1]! > cols[i]! + 0.1 && cols[i + 1]! > cols[i + 2]! + 0.1 && cols[i]! < 0.5) {
-      hasGreenGrass = true;
-      break;
-    }
-  }
-  assert.ok(
-    hasGreenGrass,
-    'horizon vertex colors must bake green biome color instead of white tint',
-  );
+  const ghAttrs = ghDoc.meshes[0]!.primitives[0]!.attributes;
+  assert.equal(ghAttrs.COLOR_0, undefined, 'horizon carries no vertex colour (no baked light)');
+  assert.ok(ghAttrs.TEXCOORD_0 !== undefined, 'horizon samples the albedo palette by UV');
+  assert.ok(ghDoc.materials[0]!.pbrMetallicRoughness.baseColorTexture, 'horizon albedo palette');
+  const [gr, gg, gb] = atlasSlotAlbedoSrgb(atlasSlotIndex('grass_top'));
+  assert.ok(gg > gr + 20 && gg > gb + 20, 'grass slot albedo on the horizon palette is green');
 
   const caveWorld = quickWorld(
     'open_cave',
     'terrain { size = 64u; chunk_size = 64u; seed = 6; hydrology { rivers = 0; lakes = false; } } region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 20; climate = temperate; blend = 0; } cave grotto { entrance = (0, 10, 0); path = [(20, 10, 0)]; radius = 3; kind = cavern; }',
   );
-  const caveMesh = buildGreedyVoxelRegionMesh(caveWorld, -32, -32, 64, 1, 4).terrain;
+  const caveMesh = buildVoxelRegionMesh(caveWorld, -32, -32, 64, 1).terrain;
   for (let i = 0; i < caveMesh.indices.length; i += 3) {
     const ia = caveMesh.indices[i]! * 3;
     const ib = caveMesh.indices[i + 1]! * 3;
@@ -304,18 +291,24 @@ const runSkylightCheck = (): void => {
     'sky_flat',
     'terrain { size = 64u; chunk_size = 64u; seed = 4; hydrology { rivers = 0; lakes = false; } } region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 14; climate = temperate; blend = 0; }',
   );
-  const baseSkyMesh = buildGreedyVoxelRegionMesh(flatWorld, -32, -32, 64, 1, 4).terrain;
+  const baseSkyMesh = buildVoxelRegionMesh(flatWorld, -32, -32, 64, 1).terrain;
   const darkSky = new Float32Array(flatWorld.heightfield.skylight);
   for (let i = 0; i < Math.floor(darkSky.length / 2); i += 1) darkSky[i] = 0.25;
   const shadedWorld = {
     ...flatWorld,
     heightfield: { ...flatWorld.heightfield, skylight: darkSky },
   };
-  const shadedSkyMesh = buildGreedyVoxelRegionMesh(shadedWorld, -32, -32, 64, 1, 4).terrain;
-  assert.notEqual(
-    sha256(new Uint8Array(new Float32Array(baseSkyMesh.colors).buffer)),
-    sha256(new Uint8Array(new Float32Array(shadedSkyMesh.colors).buffer)),
-    'skylight variation must split flat merges and preserve shaded vertex colors',
+  const shadedSkyMesh = buildVoxelRegionMesh(shadedWorld, -32, -32, 64, 1).terrain;
+  const meshHash = (m: typeof baseSkyMesh): string =>
+    sha256(
+      new Uint8Array(
+        new Float64Array([...m.positions, ...m.normals, ...m.uvs, ...m.indices]).buffer,
+      ),
+    );
+  assert.equal(
+    meshHash(baseSkyMesh),
+    meshHash(shadedSkyMesh),
+    'sky visibility is lighting: it must not reach terrain geometry, UVs or merges',
   );
 
   // Verify two stacked disjoint caves preserve solid rock between Y=8..14 on an intersecting riser
@@ -323,7 +316,7 @@ const runSkylightCheck = (): void => {
     'stacked_caves',
     'terrain { size = 64u; chunk_size = 64u; seed = 6; hydrology { rivers = 0; lakes = false; } } region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 20; climate = temperate; blend = 0; } cave low_tunnel { entrance = (0, 6, 0); path = [(18, 6, 0)]; radius = 3; } cave high_tunnel { entrance = (0, 15, 0); path = [(18, 15, 0)]; radius = 3; }',
   );
-  const stackedMesh = buildGreedyVoxelRegionMesh(stackedWorld, -32, -32, 64, 1, 4).terrain;
+  const stackedMesh = buildVoxelRegionMesh(stackedWorld, -32, -32, 64, 1).terrain;
   let hasMidRockWall = false;
   for (let i = 0; i < stackedMesh.indices.length; i += 3) {
     const ia = stackedMesh.indices[i]! * 3;

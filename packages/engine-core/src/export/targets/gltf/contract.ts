@@ -173,9 +173,11 @@ export interface GltfTexture {
 
 export interface GltfSampler {
   magFilter: TextureMagFilter;
-  minFilter: TextureMinFilter;
-  wrapS: 10497;
-  wrapT: 10497;
+  /** 9728/9729 NEAREST/LINEAR; 9986 NEAREST_MIPMAP_LINEAR (crisp texels, blended mip levels). */
+  minFilter: TextureMinFilter | 9986;
+  /** 10497 REPEAT; 33071 CLAMP_TO_EDGE (a texture covering exactly one mesh, such as a chunk macro). */
+  wrapS: 10497 | 33071;
+  wrapT: 10497 | 33071;
 }
 
 interface GltfKhrTextureTransform {

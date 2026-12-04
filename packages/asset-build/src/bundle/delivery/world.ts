@@ -16,6 +16,7 @@ const compileWorldArtifacts = (
   const files: Artifact[] = [
     { path: `${target.name}.world.json`, bytes: encodeUtf8(bundle.manifestJson) },
     { path: bundle.horizonGlbPath, bytes: bundle.horizonGlbBytes },
+    ...bundle.textures.map((t) => ({ path: t.path, bytes: t.bytes })),
   ];
   if (bundle.canopyGlbPath && bundle.canopyGlbBytes) {
     files.push({ path: bundle.canopyGlbPath, bytes: bundle.canopyGlbBytes });

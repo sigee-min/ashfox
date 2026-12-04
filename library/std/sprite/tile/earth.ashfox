@@ -225,13 +225,6 @@ module earth {
       pattern dither { mode = cluster; density = 0.18; seed = 83; to_material = dirt_pebble; }
       clip = canvas;
     }
-    rect lip_cast_shadow {
-      x = 0px; y = 9px; width = 64px; height = 10px;
-      material = dirt_shadow;
-      shade { form = flat; light = top; contrast = 2; }
-      pattern gradient { axis = y; dither = true; }
-      alpha = 0.72;
-    }
     rect turf_crown {
       x = 0px; y = 0px; width = 64px; height = 10px;
       material = grass_meadow;
@@ -243,7 +236,7 @@ module earth {
       mask = grass_fringe_left;
       material = grass_lush;
       at = (0px, 9px);
-      shade { form = round; light = top; contrast = 2; }
+      shade { form = flat; light = top; contrast = 0; }
       grain clustered { amount = 1; seed = 19; }
       patches = [];
     }
@@ -251,7 +244,7 @@ module earth {
       mask = grass_fringe_right;
       material = grass_lush;
       at = (32px, 9px);
-      shade { form = round; light = top; contrast = 2; }
+      shade { form = flat; light = top; contrast = 0; }
       grain clustered { amount = 1; seed = 29; }
       patches = [];
     }
@@ -310,13 +303,6 @@ module earth {
       pattern blotch { scale = 9px; density = 0.45; seed = 43; to_material = dirt_pebble; }
       grain clustered { amount = 2; seed = 23; }
     }
-    rect frost_shadow {
-      x = 0px; y = 9px; width = 64px; height = 9px;
-      material = snow_ice;
-      shade { form = flat; light = top; contrast = 1; }
-      pattern gradient { axis = y; dither = true; }
-      alpha = 0.68;
-    }
     rect snow_cap {
       x = 0px; y = 0px; width = 64px; height = 10px;
       material = snow_fresh;
@@ -328,7 +314,7 @@ module earth {
       mask = snow_drape_left;
       material = snow_fresh;
       at = (0px, 8px);
-      shade { form = round; light = top; contrast = 2; }
+      shade { form = flat; light = top; contrast = 0; }
       grain soft { amount = 1; seed = 13; }
       patches = [];
     }
@@ -336,7 +322,7 @@ module earth {
       mask = snow_drape_right;
       material = snow_fresh;
       at = (32px, 8px);
-      shade { form = round; light = top; contrast = 2; }
+      shade { form = flat; light = top; contrast = 0; }
       grain soft { amount = 1; seed = 17; }
       patches = [];
     }

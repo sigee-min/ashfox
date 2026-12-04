@@ -1,7 +1,6 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { WORLD_LIGHT_PRESETS } from '../../../../compiler/world/atmoLook';
 import { canonicalJsonString } from '../../../../canonicalJson';
-import { resolvePackedAtlasFilter } from '../../../../model/textureFilter';
 import type {
   GltfDocument,
   GltfExtensionName,
@@ -20,8 +19,7 @@ import {
   fillChunkColumnScratch,
   worldLod0ColumnGrid,
 } from './worldColumns';
-
-export const WORLD_LOD_DISTANCES: readonly [number, number, number] = [0, 96, 240];
+import { worldLodDistances } from './worldLodRing';
 
 export interface WorldChunkMeta {
   readonly cx: number;
@@ -141,7 +139,7 @@ export const collectChunkMeta = (
     heightMax: hBin.max,
     worldHeightMin: hf.heightMin,
     worldHeightMax: hf.heightMax,
-    lodDistances: WORLD_LOD_DISTANCES,
+    lodDistances: worldLodDistances(hf),
     drawCallsLod0,
     scatterCount,
     poiCount,
@@ -159,6 +157,7 @@ export const buildWorldManifestJson = (
   product: WorldProduct,
   chunkMetas: readonly unknown[],
   hasCanopy: boolean,
+  textureFiles: readonly string[],
 ): string => {
   const hf = product.heightfield;
   const atmo = product.source.atmosphere;
@@ -207,17 +206,42 @@ export const buildWorldManifestJson = (
     navGraph: product.navGraph,
     horizonFile: 'world_horizon.glb',
     heightBin: worldHeightBinFormat(hf),
+    textureFiles,
     ...(hasCanopy ? { canopyFile: 'world_canopy.glb' } : {}),
     chunks: chunkMetas,
   });
 };
 
-/** Encodes terrain and water PBR material slots into a chunk glTF binary writer. */
-export const buildChunkMaterials = (writer: GltfBinaryWriter, hasWater: boolean) => {
+export interface WorldTextureArtifact {
+  readonly path: string;
+  readonly bytes: Uint8Array;
+}
+
+// One shared terrain atlas per world bundle, referenced by every chunk GLB through a relative URI
+// (chunks/ is the GLB directory), so no chunk embeds a copy.
+const TERRAIN_TEXTURE_URIS = [
+  ['terrain_base', 'textures/terrain_base.png'],
+  ['terrain_mr', 'textures/terrain_mr.png'],
+  ['terrain_normal', 'textures/terrain_normal.png'],
+] as const;
+
+/** The shared terrain atlas images at their bundle paths, in chunk image order. */
+export const buildWorldTerrainTextures = (): readonly WorldTextureArtifact[] => {
   const atlas = buildTerrainPbrAtlas();
-  const baseBv = writer.addBufferView(atlas.baseColorPng);
-  const mrBv = writer.addBufferView(atlas.metallicRoughnessPng);
-  const normBv = writer.addBufferView(atlas.normalPng);
+  const bytes = [atlas.baseColorPng, atlas.metallicRoughnessPng, atlas.normalPng];
+  return TERRAIN_TEXTURE_URIS.map(([, uri], i) => ({ path: `chunks/${uri}`, bytes: bytes[i]! }));
+};
+
+/**
+ * Terrain and water PBR materials of a chunk GLB. The terrain samples the shared atlas; the
+ * coarse-LOD tops sample the chunk's own macro texture (base colour only, its tiles' mean
+ * roughness).
+ */
+export const buildChunkMaterials = (
+  writer: GltfBinaryWriter,
+  hasWater: boolean,
+  macroRoughness: number,
+) => {
   const materials: GltfMaterial[] = [
     {
       name: 'world_voxel_terrain_pbr',
@@ -229,16 +253,21 @@ export const buildChunkMaterials = (writer: GltfBinaryWriter, hasWater: boolean)
       },
       normalTexture: { index: 2, scale: 0.75 },
     },
+    {
+      name: 'world_voxel_terrain_macro',
+      pbrMetallicRoughness: {
+        baseColorTexture: { index: TERRAIN_TEXTURE_URIS.length },
+        metallicFactor: 0,
+        roughnessFactor: Math.round(macroRoughness * 1000) / 1000,
+      },
+    },
   ];
-  // Water owns texture/image 3 and sampler 1 after the three nearest-filtered terrain maps.
-  const water = hasWater ? buildWaterMaterialSlots(writer, 3, 1, 3) : null;
+  const macroMatIdx = 1;
+  // Water owns image/texture 4 and sampler 2 after the 3 shared terrain maps + chunk macro map.
+  const waterIdx = TERRAIN_TEXTURE_URIS.length + 1;
+  const water = hasWater ? buildWaterMaterialSlots(writer, waterIdx, 2, waterIdx) : null;
   const waterMatIdx = water ? materials.push(water.material) - 1 : -1;
-  return {
-    imgBvs: [baseBv, mrBv, normBv] as const,
-    materials,
-    waterMatIdx,
-    water,
-  };
+  return { materials, waterMatIdx, macroMatIdx, water };
 };
 
 /** Assembles a complete `GltfDocument` header for a terrain chunk GLB. */
@@ -250,25 +279,27 @@ export const buildChunkGltfDoc = (
   meshes: GltfMesh[],
   slots: ReturnType<typeof buildChunkMaterials>,
   materials: GltfMaterial[],
-  usesInstancing: boolean,
+  opts: { readonly usesInstancing: boolean; readonly macroImageView: number },
 ): GltfDocument => {
-  const { imgBvs, water } = slots;
-  const used: GltfExtensionName[] = usesInstancing
+  const { water } = slots;
+  const used: GltfExtensionName[] = opts.usesInstancing
     ? ['MSFT_lod', 'EXT_mesh_gpu_instancing']
     : ['MSFT_lod'];
   if (water) used.push('KHR_materials_ior');
   const images: GltfImage[] = [
-    { bufferView: imgBvs[0], mimeType: 'image/png', name: 'terrain_base' },
-    { bufferView: imgBvs[1], mimeType: 'image/png', name: 'terrain_mr' },
-    { bufferView: imgBvs[2], mimeType: 'image/png', name: 'terrain_normal' },
+    ...TERRAIN_TEXTURE_URIS.map(([name, uri]) => ({ uri, mimeType: 'image/png' as const, name })),
+    { bufferView: opts.macroImageView, mimeType: 'image/png', name: `c_${cx}_${cz}_macro` },
   ];
   const textures: GltfTexture[] = [
-    { sampler: 0, source: 0, name: 'terrain_base' },
-    { sampler: 0, source: 1, name: 'terrain_mr' },
-    { sampler: 0, source: 2, name: 'terrain_normal' },
+    ...TERRAIN_TEXTURE_URIS.map(([name], source) => ({ sampler: 0, source, name })),
+    { sampler: 1, source: TERRAIN_TEXTURE_URIS.length, name: `c_${cx}_${cz}_macro` },
   ];
+  // Point-sampled texels up close, trilinear-blended mips far away; the power-of-two atlas with
+  // half-tile wrapped gutters keeps every mip level inside its own slot.
+  // The macro texture covers exactly one chunk: same filtering, clamped at its edges.
   const samplers: GltfSampler[] = [
-    { ...resolvePackedAtlasFilter('nearest'), wrapS: 10497, wrapT: 10497 },
+    { magFilter: 9728, minFilter: 9986, wrapS: 10497, wrapT: 10497 },
+    { magFilter: 9728, minFilter: 9986, wrapS: 33071, wrapT: 33071 },
   ];
   if (water) {
     images.push(water.image);

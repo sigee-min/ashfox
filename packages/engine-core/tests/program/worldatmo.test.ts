@@ -5,7 +5,7 @@ import { WORLD_LIGHT_PRESETS } from '../../src/compiler/world/atmoLook';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { classifyPropAsset } from '../../src/export/targets/gltf/world/worldPropVoxels';
 import { shadeWaterRgb } from '../../src/export/targets/gltf/world/worldQaLight';
-import { buildGreedyVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
+import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { sampleVoxelColumnWater } from '../../src/export/targets/gltf/world/worldColumns';
 import { WATER_BANDS } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 
@@ -106,7 +106,7 @@ for (const step of [hf.cellSize * 2, hf.cellSize * 4]) {
     for (let cx = 0; cx < hf.chunksPerAxis; cx += 1) {
       const ox = -hf.size * 0.5 + cx * hf.chunkSize;
       const oz = -hf.size * 0.5 + cz * hf.chunkSize;
-      const water = buildGreedyVoxelRegionMesh(dryProduct, ox, oz, hf.chunkSize, step, 2).water;
+      const water = buildVoxelRegionMesh(dryProduct, ox, oz, hf.chunkSize, step).water;
       const n = Math.round(hf.chunkSize / step);
       const covered = new Int8Array(n * n).fill(-1);
       for (let v = 0; water && v < water.positions.length / 3; v += 4) {

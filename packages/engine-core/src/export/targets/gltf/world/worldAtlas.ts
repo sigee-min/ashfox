@@ -16,6 +16,8 @@ import {
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { WORLD_STD_TILE_SOURCES } from './stdTileSources';
+import { TERRAIN_TILE_PX, slotTileOrigin, terrainAtlasSpec } from './worldAtlasSpec';
+import { orientTileLocal } from './worldBlockHash';
 
 export const TERRAIN_ATLAS_TILES = [
   'grass_top',
@@ -40,6 +42,76 @@ export const TERRAIN_ATLAS_TILES = [
 
 export type TerrainAtlasTile = (typeof TERRAIN_ATLAS_TILES)[number];
 
+// Albedo slots repeat a base tile with a different baked albedo; their indices continue after the
+// base tiles, so a base tile's albedo slot index equals its tile index.
+const TERRAIN_ALBEDO_VARIANTS = [{ slot: 'grass_top_tropical', tile: 'grass_top' }] as const;
+
+export type TerrainAtlasSlot = TerrainAtlasTile | (typeof TERRAIN_ALBEDO_VARIANTS)[number]['slot'];
+
+const TERRAIN_ALBEDO_SLOTS: readonly TerrainAtlasSlot[] = [
+  ...TERRAIN_ATLAS_TILES,
+  ...TERRAIN_ALBEDO_VARIANTS.map((v) => v.slot),
+];
+
+// Broad ground tiles carry three hashed variants (base 70%, accents 20/10%). Until accent art is
+// authored the accents are the same periodic tile at a different phase, so every texel of every
+// slot is a texel of the authored tile: the atlas adds layout, never new tile content.
+const VARIANT_TILES: ReadonlySet<TerrainAtlasTile> = new Set<TerrainAtlasTile>([
+  'grass_top',
+  'dirt',
+  'beach_sand',
+  'snow_top',
+  'alpine_rock',
+  'moss',
+]);
+const VARIANT_PHASES: readonly (readonly [number, number])[] = [
+  [0, 0],
+  [0.5, 0.5],
+  [0.25, 0.75],
+];
+export const BLOCK_VARIANT_COUNT = VARIANT_PHASES.length;
+
+interface AtlasSlotEntry {
+  readonly albedo: number;
+  readonly tile: TerrainAtlasTile;
+  readonly phase: readonly [number, number];
+}
+
+const albedoTile = (slot: TerrainAtlasSlot): TerrainAtlasTile =>
+  TERRAIN_ALBEDO_VARIANTS.find((v) => v.slot === slot)?.tile ?? (slot as TerrainAtlasTile);
+
+const ATLAS_SLOTS: readonly AtlasSlotEntry[] = (() => {
+  const slots: AtlasSlotEntry[] = TERRAIN_ALBEDO_SLOTS.map((s, albedo) => ({
+    albedo,
+    tile: albedoTile(s),
+    phase: VARIANT_PHASES[0]!,
+  }));
+  TERRAIN_ALBEDO_SLOTS.forEach((s, albedo) => {
+    if (!VARIANT_TILES.has(albedoTile(s))) return;
+    for (const phase of VARIANT_PHASES.slice(1)) slots.push({ albedo, tile: albedoTile(s), phase });
+  });
+  return slots;
+})();
+
+type Rgb = readonly [number, number, number];
+
+// Biome and road albedo tints (linear multipliers) baked into each slot's base colour. Terrain
+// carries no vertex colour, so a slot is exactly the albedo the engine lights.
+const SLOT_ALBEDO_TINTS: Readonly<Partial<Record<TerrainAtlasSlot, Rgb>>> = {
+  grass_top: [0.96, 1, 0.94],
+  grass_top_tropical: [0.86, 0.98, 0.84],
+  moss: [0.88, 0.96, 0.88],
+  alpine_rock: [0.98, 0.98, 1],
+  terracotta: [1, 0.96, 0.9],
+  beach_sand: [1, 0.98, 0.94],
+  tundra_lichen: [0.95, 0.97, 0.93],
+  volcanic_ash: [0.92, 0.9, 0.94],
+  riverbed_pebble: [0.9, 0.95, 0.98],
+  cobble_road: [0.98, 0.96, 0.94],
+  dirt: [0.96, 0.94, 0.91],
+  dirt_path: [1, 0.98, 0.94],
+};
+
 const TILE_STD_MODULE: Readonly<Record<TerrainAtlasTile, 'earth' | 'foliage' | 'stone' | 'wood'>> =
   {
     grass_top: 'earth',
@@ -62,16 +134,11 @@ const TILE_STD_MODULE: Readonly<Record<TerrainAtlasTile, 'earth' | 'foliage' | '
     bridge_timber: 'wood',
   };
 
-const TILE_PX = 64;
-// Each 64px tile sits in a slot with a wrapped gutter: tiles are periodic, so UV rects cover all
-// 64 texels (no inset cropping the wrap seam) while sampling error lands on wrapped texels.
-const TILE_GUTTER = 2;
-const TILE_SLOT = TILE_PX + TILE_GUTTER * 2;
-const ATLAS_COLS = 8;
-const ATLAS_ROWS = 4;
-const ATLAS_W = TILE_SLOT * ATLAS_COLS;
-const ATLAS_H = TILE_SLOT * ATLAS_ROWS;
-const TILE_INDEX = new Map<TerrainAtlasTile, number>(TERRAIN_ATLAS_TILES.map((t, i) => [t, i]));
+export const ATLAS_SLOT_COUNT = ATLAS_SLOTS.length;
+export const TERRAIN_ATLAS_SPEC = terrainAtlasSpec(TERRAIN_TILE_PX, ATLAS_SLOT_COUNT);
+const { tilePx: TILE_PX, gutterPx: TILE_GUTTER, slotPx: TILE_SLOT } = TERRAIN_ATLAS_SPEC;
+const { cols: ATLAS_COLS, rows: ATLAS_ROWS, width: ATLAS_W, height: ATLAS_H } = TERRAIN_ATLAS_SPEC;
+const SLOT_INDEX = new Map<TerrainAtlasSlot, number>(TERRAIN_ALBEDO_SLOTS.map((t, i) => [t, i]));
 
 interface TerrainPbrAtlas {
   readonly baseColorPng: Uint8Array;
@@ -83,8 +150,8 @@ interface TerrainAtlasRaw {
   readonly baseRgba: Uint8Array;
   readonly mrRgba: Uint8Array;
   readonly normRgba: Uint8Array;
-  /** Per-tile mean albedo, averaged in linear light. */
-  readonly avgColors: readonly LinearRgb[];
+  /** Per slot: mean albedo, averaged in linear light and encoded back to sRGB bytes. */
+  readonly albedoSrgb: readonly Rgb[];
 }
 
 let cachedRaw: TerrainAtlasRaw | null = null;
@@ -162,43 +229,81 @@ const writeTileTexelPbr = (
   writeTileNormalTexel(normRgba, dst, heights, lx, ly, compiled.normalStrength);
 };
 
+const srgbByteToLinear = (c: number): number => {
+  const v = c / 255;
+  return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+};
+
+/** Encodes a linear [0, 1] channel as an sRGB byte. */
+export const linearToSrgbByte = (c: number): number => {
+  const v = clamp01(c);
+  return Math.round((v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055) * 255);
+};
+
+// The slot's albedo: the tile texel scaled by the slot tint in linear light.
+const tintTileRgba = (src: Uint8Array, tint: Rgb, sum: number[]): Uint8Array => {
+  const out = new Uint8Array(src.length);
+  for (let i = 0; i < src.length; i += 4) {
+    for (let c = 0; c < 3; c += 1) {
+      const lin = srgbByteToLinear(src[i + c]!) * tint[c]!;
+      out[i + c] = linearToSrgbByte(lin);
+      sum[c] = sum[c]! + lin;
+    }
+    out[i + 3] = 255;
+  }
+  return out;
+};
+
+/** Tile texel shown at slot pixel offset `s` (gutter included), for a variant phase in texels. */
+const wrapTexel = (s: number, phase: number): number =>
+  (((s - TILE_GUTTER + phase) % TILE_PX) + TILE_PX) % TILE_PX;
+
 const writeCompiledTileToAtlas = (
-  tileIdx: number,
+  slotIdx: number,
   compiled: CompiledModuleTile,
   baseRgba: Uint8Array,
   mrRgba: Uint8Array,
   normRgba: Uint8Array,
-): LinearRgb => {
-  const tx = (tileIdx % ATLAS_COLS) * TILE_SLOT;
-  const ty = Math.floor(tileIdx / ATLAS_COLS) * TILE_SLOT;
-  const srcRgba = compiled.product.raster.rgba.copy();
+): Rgb => {
+  const tx = (slotIdx % ATLAS_COLS) * TILE_SLOT;
+  const ty = Math.floor(slotIdx / ATLAS_COLS) * TILE_SLOT;
+  const entry = ATLAS_SLOTS[slotIdx]!;
+  const [px, py] = [Math.round(entry.phase[0] * TILE_PX), Math.round(entry.phase[1] * TILE_PX)];
+  const sum = [0, 0, 0];
+  const tint = SLOT_ALBEDO_TINTS[TERRAIN_ALBEDO_SLOTS[entry.albedo]!] ?? [1, 1, 1];
+  const srcRgba = tintTileRgba(compiled.product.raster.rgba.copy(), tint, sum);
   const heights = extractTileHeights(compiled);
-  const average = createSrgbTexelAverage();
   for (let sy = 0; sy < TILE_SLOT; sy += 1) {
+    const ly = wrapTexel(sy, py);
     for (let sx = 0; sx < TILE_SLOT; sx += 1) {
-      const lx = (sx - TILE_GUTTER + TILE_PX) % TILE_PX;
-      const ly = (sy - TILE_GUTTER + TILE_PX) % TILE_PX;
+      const lx = wrapTexel(sx, px);
       const src = (ly * TILE_PX + lx) * 4;
       const dst = ((ty + sy) * ATLAS_W + (tx + sx)) * 4;
-      const r = srcRgba[src]!;
-      const g = srcRgba[src + 1]!;
-      const b = srcRgba[src + 2]!;
-      baseRgba[dst] = r;
-      baseRgba[dst + 1] = g;
-      baseRgba[dst + 2] = b;
-      baseRgba[dst + 3] = 255;
+      baseRgba.set(srcRgba.subarray(src, src + 4), dst);
       writeTileTexelPbr(dst, lx, ly, heights, compiled, mrRgba, normRgba);
-      if (
-        sx < TILE_GUTTER ||
-        sy < TILE_GUTTER ||
-        sx >= TILE_GUTTER + TILE_PX ||
-        sy >= TILE_GUTTER + TILE_PX
-      )
-        continue;
-      average.add(r, g, b);
     }
   }
-  return average.result(linearFactor(1, 1, 1));
+  const n = TILE_PX * TILE_PX;
+  return [
+    linearToSrgbByte(sum[0]! / n),
+    linearToSrgbByte(sum[1]! / n),
+    linearToSrgbByte(sum[2]! / n),
+  ];
+};
+
+const compileAtlasTile = (
+  tile: TerrainAtlasTile,
+  files: ReadonlyMap<string, DirectoryFile>,
+  parsed: Map<string, SpriteSourceUnit>,
+  cache: SpriteLookupCache,
+): CompiledModuleTile => {
+  const modPath = `library/std/sprite/tile/${TILE_STD_MODULE[tile]}.ashfox`;
+  const compiled = compileExportedModuleTile(files, modPath, tile, parsed, cache);
+  const { width, height } = compiled.product.raster;
+  if (width !== TILE_PX || height !== TILE_PX) {
+    throw new Error(`Terrain tile ${tile} is ${width}x${height}; the atlas takes ${TILE_PX} px.`);
+  }
+  return compiled;
 };
 
 const getAtlasRaw = (): TerrainAtlasRaw => {
@@ -213,18 +318,19 @@ const getAtlasRaw = (): TerrainAtlasRaw => {
     spriteLookups: new Map(),
     spriteSymbols: new Map(),
   };
-  const avgColors: LinearRgb[] = [];
-  for (let i = 0; i < TERRAIN_ATLAS_TILES.length; i += 1) {
-    const tile = TERRAIN_ATLAS_TILES[i]!;
-    const modPath = `library/std/sprite/tile/${TILE_STD_MODULE[tile]}.ashfox`;
-    const compiled = compileExportedModuleTile(files, modPath, tile, parsed, cache);
-    avgColors.push(writeCompiledTileToAtlas(i, compiled, baseRgba, mrRgba, normRgba));
+  const albedoSrgb: Rgb[] = [];
+  const compiledTiles = new Map<TerrainAtlasTile, CompiledModuleTile>();
+  for (let i = 0; i < ATLAS_SLOT_COUNT; i += 1) {
+    const { tile } = ATLAS_SLOTS[i]!;
+    const compiled = compiledTiles.get(tile) ?? compileAtlasTile(tile, files, parsed, cache);
+    compiledTiles.set(tile, compiled);
+    albedoSrgb.push(writeCompiledTileToAtlas(i, compiled, baseRgba, mrRgba, normRgba));
   }
-  cachedRaw = { baseRgba, mrRgba, normRgba, avgColors };
+  cachedRaw = { baseRgba, mrRgba, normRgba, albedoSrgb };
   return cachedRaw;
 };
 
-/** Encodes and caches the 544x272 (64px tiles + 2px wrapped gutter) PBR voxel terrain atlas compiled from `std/sprite/tile/*.ashfox`. */
+/** Encodes and caches the power-of-two PBR terrain atlas compiled from `std/sprite/tile/*.ashfox`. */
 export const buildTerrainPbrAtlas = (): TerrainPbrAtlas => {
   if (cachedAtlas) return cachedAtlas;
   const { baseRgba, mrRgba, normRgba } = getAtlasRaw();
@@ -238,7 +344,7 @@ export const buildTerrainPbrAtlas = (): TerrainPbrAtlas => {
   return cachedAtlas;
 };
 
-/** Samples BaseColor RGB and tangent-space normal tilt from the gutter-padded 64px-tile PBR atlas. */
+/** Samples BaseColor RGB and tangent-space normal tilt of a tile's base slot. */
 export const sampleAtlasTexel = (
   tile: TerrainAtlasTile,
   uLocal: number,
@@ -248,9 +354,7 @@ export const sampleAtlasTexel = (
   readonly normalZ: number;
 } => {
   const { baseRgba, normRgba } = getAtlasRaw();
-  const idx = TILE_INDEX.get(tile) ?? 0;
-  const tx = (idx % ATLAS_COLS) * TILE_SLOT + TILE_GUTTER;
-  const ty = Math.floor(idx / ATLAS_COLS) * TILE_SLOT + TILE_GUTTER;
+  const [tx, ty] = slotTileOrigin(TERRAIN_ATLAS_SPEC, SLOT_INDEX.get(tile) ?? 0);
   const lx = ((Math.floor(uLocal * TILE_PX) % TILE_PX) + TILE_PX) % TILE_PX;
   const ly = ((Math.floor(vLocal * TILE_PX) % TILE_PX) + TILE_PX) % TILE_PX;
   const off = ((ty + ly) * ATLAS_W + (tx + lx)) * 4;
@@ -260,12 +364,24 @@ export const sampleAtlasTexel = (
   };
 };
 
-/** Returns clamped sub-tile UV bounds inside [0, 1] for a terrain atlas tile. */
+/** Inner UV rect `[u0, v0, u1, v1]` of every atlas slot, indexed by slot. */
+export const ATLAS_TILE_UV_RECTS = (() => {
+  const rects = new Float64Array(ATLAS_SLOT_COUNT * 4);
+  for (let idx = 0; idx < ATLAS_SLOT_COUNT; idx += 1) {
+    const [x0, y0] = slotTileOrigin(TERRAIN_ATLAS_SPEC, idx);
+    rects.set(
+      [x0 / ATLAS_W, y0 / ATLAS_H, (x0 + TILE_PX) / ATLAS_W, (y0 + TILE_PX) / ATLAS_H],
+      idx * 4,
+    );
+  }
+  return rects;
+})();
+
+/** Returns the inner UV rect `[u0, v0, u1, v1]` of a tile's base slot. */
 export const atlasTileUvRect = (
   tile: TerrainAtlasTile,
 ): readonly [number, number, number, number] => {
-  const idx = TILE_INDEX.get(tile) ?? 0;
-  const off = idx * 4;
+  const off = (SLOT_INDEX.get(tile) ?? 0) * 4;
   return [
     ATLAS_TILE_UV_RECTS[off]!,
     ATLAS_TILE_UV_RECTS[off + 1]!,
@@ -274,33 +390,46 @@ export const atlasTileUvRect = (
   ];
 };
 
-export const ATLAS_TILE_UV_RECTS = (() => {
-  const rects = new Float64Array(TERRAIN_ATLAS_TILES.length * 4);
-  for (let idx = 0; idx < TERRAIN_ATLAS_TILES.length; idx += 1) {
-    const cx = idx % ATLAS_COLS;
-    const cy = Math.floor(idx / ATLAS_COLS);
-    const off = idx * 4;
-    rects[off] = (cx * TILE_SLOT + TILE_GUTTER) / ATLAS_W;
-    rects[off + 1] = (cy * TILE_SLOT + TILE_GUTTER) / ATLAS_H;
-    rects[off + 2] = (cx * TILE_SLOT + TILE_GUTTER + TILE_PX) / ATLAS_W;
-    rects[off + 3] = (cy * TILE_SLOT + TILE_GUTTER + TILE_PX) / ATLAS_H;
+export const atlasTileIndex = (tile: TerrainAtlasTile): number => SLOT_INDEX.get(tile) ?? 0;
+
+export const atlasSlotIndex = (slot: TerrainAtlasSlot): number => SLOT_INDEX.get(slot) ?? 0;
+
+/** Albedo slots (base tiles, then biome albedo variants) come first in the atlas. */
+export const ATLAS_ALBEDO_SLOT_COUNT = TERRAIN_ALBEDO_SLOTS.length;
+
+/** Albedo slot (base tile or biome albedo variant) every atlas slot draws its texels from. */
+export const ATLAS_SLOT_ALBEDO: Uint8Array = Uint8Array.from(ATLAS_SLOTS, (e) => e.albedo);
+
+/** Per albedo slot, the atlas slot of each hashed block variant (all equal without variants). */
+const VARIANT_SLOT_TABLE: Uint8Array = (() => {
+  const table = new Uint8Array(TERRAIN_ALBEDO_SLOTS.length * BLOCK_VARIANT_COUNT);
+  for (let albedo = 0; albedo < TERRAIN_ALBEDO_SLOTS.length; albedo += 1) {
+    const slots = ATLAS_SLOTS.flatMap((e, i) => (e.albedo === albedo ? [i] : []));
+    for (let v = 0; v < BLOCK_VARIANT_COUNT; v += 1) {
+      table[albedo * BLOCK_VARIANT_COUNT + v] = slots[v] ?? albedo;
+    }
   }
-  return rects;
+  return table;
 })();
 
-export const atlasTileIndex = (tile: TerrainAtlasTile): number => TILE_INDEX.get(tile) ?? 0;
+/** Atlas slot that renders `variant` (0..2) of an albedo slot. */
+export const atlasVariantSlot = (albedoSlot: number, variant: number): number =>
+  VARIANT_SLOT_TABLE[albedoSlot * BLOCK_VARIANT_COUNT + variant] ?? albedoSlot;
 
-/** Returns representative normalized mid-tone RGB `[0..1]` for an atlas `(u, v)` coordinate. */
-export const atlasTileColorAtUv = (u: number, v: number): LinearRgb => {
+/** Atlas slot index under an atlas `(u, v)` coordinate. */
+export const atlasSlotAtUv = (u: number, v: number): number => {
   const cx = Math.max(0, Math.min(ATLAS_COLS - 1, Math.floor(u * ATLAS_COLS)));
   const cy = Math.max(0, Math.min(ATLAS_ROWS - 1, Math.floor(v * ATLAS_ROWS)));
-  const idx = cy * ATLAS_COLS + cx;
-  return getAtlasRaw().avgColors[idx] ?? getAtlasRaw().avgColors[0]!;
+  return Math.min(ATLAS_SLOT_COUNT - 1, cy * ATLAS_COLS + cx);
 };
 
-// Ground tiles without a dominant direction (no planks, strata, stripes or lips) may be laid with
-// a hashed quarter turn per world tile; directional tiles keep their authored orientation.
-const ROTATABLE_TILES: ReadonlySet<TerrainAtlasTile> = new Set<TerrainAtlasTile>([
+/** Mean albedo of an atlas slot as sRGB bytes (averaged in linear light). */
+export const atlasSlotAlbedoSrgb = (slotIdx: number): Rgb =>
+  getAtlasRaw().albedoSrgb[slotIdx] ?? getAtlasRaw().albedoSrgb[0]!;
+
+// Ground tiles without a dominant direction (no planks, strata, stripes or lips) are laid in any
+// of the 8 hashed square orientations; directional tiles keep their authored orientation.
+const ORIENTABLE_TILES: ReadonlySet<TerrainAtlasTile> = new Set<TerrainAtlasTile>([
   'grass_top',
   'moss',
   'snow_top',
@@ -314,7 +443,50 @@ const ROTATABLE_TILES: ReadonlySet<TerrainAtlasTile> = new Set<TerrainAtlasTile>
   'dirt_path',
 ]);
 
-/** Per atlas tile index: 1 when the tile may be rotated by quarter turns on top faces. */
-export const ATLAS_TILE_ROTATABLE: Uint8Array = Uint8Array.from(TERRAIN_ATLAS_TILES, (t) =>
-  ROTATABLE_TILES.has(t) ? 1 : 0,
+/** Per atlas slot index: 1 when top faces may take any of the 8 hashed orientations. */
+export const ATLAS_TILE_ORIENTABLE: Uint8Array = Uint8Array.from(ATLAS_SLOTS, (e) =>
+  ORIENTABLE_TILES.has(e.tile) ? 1 : 0,
 );
+
+const topFootprints = new Map<string, Uint8Array>();
+
+/**
+ * Top face of one block of `slot` under `orientation`, box-filtered in linear light down to
+ * `texels x texels` sRGB RGB bytes (row-major from the face's min corner, rows along +z): what the
+ * block shows from afar, for the coarse-LOD macro texture.
+ */
+export const atlasTopFootprint = (slot: number, orientation: number, texels: number): Uint8Array => {
+  const key = `${slot}|${orientation}|${texels}`;
+  const hit = topFootprints.get(key);
+  if (hit) return hit;
+  const { baseRgba } = getAtlasRaw();
+  const [ox, oy] = slotTileOrigin(TERRAIN_ATLAS_SPEC, slot);
+  const sum = new Float64Array(texels * texels * 3);
+  for (let t = 0; t < TILE_PX; t += 1) {
+    for (let s = 0; s < TILE_PX; s += 1) {
+      const [a, b] = orientTileLocal((s + 0.5) / TILE_PX, (t + 0.5) / TILE_PX, orientation);
+      const px = Math.min(TILE_PX - 1, Math.floor(a * TILE_PX));
+      const py = Math.min(TILE_PX - 1, Math.floor(b * TILE_PX));
+      const src = ((oy + py) * ATLAS_W + ox + px) * 4;
+      const cell = Math.floor((t * texels) / TILE_PX) * texels + Math.floor((s * texels) / TILE_PX);
+      for (let c = 0; c < 3; c += 1) {
+        sum[cell * 3 + c] = sum[cell * 3 + c]! + srgbByteToLinear(baseRgba[src + c]!);
+      }
+    }
+  }
+  const per = (TILE_PX / texels) ** 2;
+  const out = Uint8Array.from(sum, (v) => linearToSrgbByte(v / per));
+  topFootprints.set(key, out);
+  return out;
+};
+
+/** Mean roughness of an atlas slot's tile (the green channel of the metallic-roughness atlas). */
+export const atlasSlotRoughness = (slot: number): number => {
+  const { mrRgba } = getAtlasRaw();
+  const [ox, oy] = slotTileOrigin(TERRAIN_ATLAS_SPEC, slot);
+  let sum = 0;
+  for (let y = 0; y < TILE_PX; y += 1) {
+    for (let x = 0; x < TILE_PX; x += 1) sum += mrRgba[((oy + y) * ATLAS_W + ox + x) * 4 + 1]!;
+  }
+  return sum / (TILE_PX * TILE_PX * 255);
+};

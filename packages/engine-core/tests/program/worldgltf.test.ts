@@ -3,17 +3,56 @@ import crypto from 'node:crypto';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import {
-  buildGreedyVoxelRegionMesh,
-  buildWorldHorizonGlb,
-} from '../../src/export/targets/gltf/world/worldMesh';
+import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
+import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
 import { evaluateWorldAudit } from '../../src/audit/world';
 
 const validator = require('gltf-validator') as {
-  validateBytes: (bytes: Uint8Array) => Promise<{
-    issues: { numErrors: number; numWarnings: number; messages: unknown[] };
+  validateBytes: (
+    bytes: Uint8Array,
+    options?: { externalResourceFunction: (uri: string) => Promise<Uint8Array> },
+  ) => Promise<{
+    issues: { numErrors: number; numWarnings: number; messages: { code: string }[] };
   }>;
+};
+
+const parseGlbJson = (glb: Uint8Array) => {
+  const dv = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
+  return JSON.parse(
+    Buffer.from(glb.buffer, glb.byteOffset + 20, dv.getUint32(12, true)).toString('utf8'),
+  );
+};
+
+type Bundle = ReturnType<typeof buildWorldGltfBundle>;
+
+/**
+ * Validates a chunk GLB with the shared atlas it references: no embedded atlas copy (only the
+ * chunk's own macro texture is embedded, sampled clamped), mip-blended point sampling, and no
+ * NPOT notice once the validator has loaded the external images.
+ */
+const validateChunk = async (bundle: Bundle, chunk: Bundle['chunks'][number]) => {
+  const files = new Map(bundle.textures.map((t) => [t.path, t.bytes]));
+  const rep = await validator.validateBytes(chunk.glbBytes, {
+    externalResourceFunction: async (uri) => files.get(`chunks/${uri}`) ?? new Uint8Array(),
+  });
+  const doc = parseGlbJson(chunk.glbBytes) as {
+    images: { uri?: string; bufferView?: number }[];
+    samplers: { magFilter: number; minFilter: number }[];
+  };
+  assert.deepEqual(
+    doc.images.slice(0, -1).map((i) => [i.uri, i.bufferView]),
+    bundle.textures.map((t) => [t.path.replace(/^chunks\//u, ''), undefined]),
+  );
+  const macro = doc.images[doc.images.length - 1]!;
+  assert.ok(macro.uri === undefined && macro.bufferView !== undefined, 'embedded macro texture');
+  assert.deepEqual(doc.samplers, [
+    { magFilter: 9728, minFilter: 9986, wrapS: 10497, wrapT: 10497 },
+    { magFilter: 9728, minFilter: 9986, wrapS: 33071, wrapT: 33071 },
+  ]);
+  const codes = rep.issues.messages.map((m) => m.code);
+  assert.ok(!codes.includes('IO_ERROR') && !codes.includes('IMAGE_NPOT_DIMENSIONS'), `${codes}`);
+  return rep;
 };
 
 const sha256 = (data: Uint8Array | string): string =>
@@ -228,6 +267,7 @@ const runTests = async (): Promise<void> => {
   assert.equal(canopyRep.issues.numErrors, 0, JSON.stringify(canopyRep.issues.messages));
   assert.equal(canopyRep.issues.numWarnings, 0, JSON.stringify(canopyRep.issues.messages));
   const manifestObj = JSON.parse(frostBundleA.manifestJson) as {
+    textureFiles: string[];
     atmosphere: {
       alpenglow: number;
       mieHalo: number;
@@ -235,6 +275,10 @@ const runTests = async (): Promise<void> => {
       valleyMist?: unknown;
     };
   };
+  assert.deepEqual(
+    manifestObj.textureFiles,
+    frostBundleA.textures.map((t) => t.path),
+  );
   assert.ok(manifestObj.atmosphere.alpenglow >= 0.8);
   assert.ok(manifestObj.atmosphere.mieHalo >= 0.7);
   assert.ok(manifestObj.atmosphere.valleyMist);
@@ -251,7 +295,7 @@ const runTests = async (): Promise<void> => {
     assert.equal(sha256(c.glbBytes), sha256(cb.glbBytes));
     assert.equal(sha256(c.heightBinBytes), sha256(cb.heightBinBytes));
     assert.equal(c.metaJson, cb.metaJson);
-    const rep = await validator.validateBytes(c.glbBytes);
+    const rep = await validateChunk(frostBundleA, c);
     assert.equal(rep.issues.numErrors, 0, `${c.glbPath}: ${JSON.stringify(rep.issues.messages)}`);
     assert.equal(rep.issues.numWarnings, 0, `${c.glbPath}: ${JSON.stringify(rep.issues.messages)}`);
     if (c.meta.scatterCount > 0 || c.meta.poiCount > 0) instancedChunks += 1;
@@ -266,7 +310,7 @@ const runTests = async (): Promise<void> => {
   const archBundle = buildWorldGltfBundle(archProd);
   assert.equal(archBundle.chunks.length, 16);
   assert.equal(archBundle.canopyGlbBytes, undefined);
-  const archChunkRep = await validator.validateBytes(archBundle.chunks[0]!.glbBytes);
+  const archChunkRep = await validateChunk(archBundle, archBundle.chunks[0]!);
   assert.equal(archChunkRep.issues.numErrors, 0, JSON.stringify(archChunkRep.issues.messages));
   assert.equal(archChunkRep.issues.numWarnings, 0, JSON.stringify(archChunkRep.issues.messages));
   const archAudit = evaluateWorldAudit(archProd, archBundle);
@@ -282,7 +326,7 @@ world odd_extent {
     'odd.ashfox',
   );
   const oddProd = compileTestWorld(oddUnit);
-  const oddLod2 = buildGreedyVoxelRegionMesh(oddProd, -130, -130, 130, 4, 4);
+  const oddLod2 = buildVoxelRegionMesh(oddProd, -130, -130, 130, 4);
   for (let i = 0; i < oddLod2.terrain.positions.length; i += 3) {
     const px = oddLod2.terrain.positions[i]!;
     const pz = oddLod2.terrain.positions[i + 2]!;
@@ -327,10 +371,11 @@ world wide_hills {
   const wideBundle = buildWorldGltfBundle(wideProd);
   const scatterChunk = wideBundle.chunks.find((c) => c.meta.scatterCount >= 4);
   assert.ok(scatterChunk, 'expected chunk with multiple scatter instances');
-  const glbText = new TextDecoder().decode(scatterChunk.glbBytes);
-  const chunkJson = JSON.parse(
-    glbText.slice(20, 20 + new DataView(scatterChunk.glbBytes.buffer, 12, 4).getUint32(0, true)),
-  ) as {
+  // Decode only the JSON chunk bytes: decoding the binary header as UTF-8 can merge bytes into
+  // one character and shift every later character index.
+  const glb = scatterChunk.glbBytes;
+  const jsonLength = new DataView(glb.buffer, glb.byteOffset + 12, 4).getUint32(0, true);
+  const chunkJson = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + jsonLength))) as {
     nodes: {
       extensions?: {
         EXT_mesh_gpu_instancing?: { attributes: { ROTATION: number } };
@@ -344,11 +389,10 @@ world wide_hills {
     ?.EXT_mesh_gpu_instancing?.attributes.ROTATION;
   assert.ok(rotAccIdx !== undefined);
   const rotBv = chunkJson.bufferViews[chunkJson.accessors[rotAccIdx]!.bufferView]!;
-  const jsonLen = new DataView(scatterChunk.glbBytes.buffer, 12, 4).getUint32(0, true);
-  const binStart = 20 + jsonLen + 8;
+  const binStart = 20 + jsonLength + 8;
   const quats = new Float32Array(
-    scatterChunk.glbBytes.buffer,
-    scatterChunk.glbBytes.byteOffset + binStart + rotBv.byteOffset,
+    glb.buffer,
+    glb.byteOffset + binStart + rotBv.byteOffset,
     rotBv.byteLength / 4,
   );
   const minW = Math.min(
@@ -356,7 +400,8 @@ world wide_hills {
   );
   assert.ok(minW < 0.9, `expected full 360deg yaw distribution (min |w|=${minW})`);
 
-  // Verify flat chunk bounds still include terrain skirts below ground and scatter meshes above ground
+  // Flat chunk bounds cover the terrain (no buried skirts; the world rim wall reaches four blocks
+  // below the edge tops) and scatter meshes above ground
   const flatScatterProd = compileTestWorld(
     parseWorldSource(
       `ashfox 1
@@ -371,7 +416,7 @@ world flat_bounds {
   const flatBundle = buildWorldGltfBundle(flatScatterProd);
   const flatMeta = flatBundle.chunks[0]!.meta;
   assert.ok(flatMeta.scatterCount >= 1);
-  assert.ok(flatMeta.boundsMin[1] < flatMeta.heightMin, 'boundsMin.y must cover chunk skirts');
+  assert.ok(flatMeta.boundsMin[1] < flatMeta.heightMin, 'boundsMin.y must cover the world rim');
   assert.ok(
     flatMeta.boundsMax[1] > flatMeta.heightMax + 3,
     'boundsMax.y must cover scatter height',
@@ -409,12 +454,6 @@ world road_${surface} {
   const horizonReport = await validator.validateBytes(oceanBundle.horizonGlbBytes);
   assert.equal(horizonReport.issues.numErrors, 0);
   assert.equal(horizonReport.issues.numWarnings, 0);
-  const parseGlbJson = (glb: Uint8Array) => {
-    const dv = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
-    return JSON.parse(
-      Buffer.from(glb.buffer, glb.byteOffset + 20, dv.getUint32(12, true)).toString('utf8'),
-    );
-  };
   const hDoc = parseGlbJson(oceanBundle.horizonGlbBytes) as {
     meshes: { primitives: { attributes: { POSITION: number } }[] }[];
     accessors: { max?: number[] }[];

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { compileWorld } from '../../src/compiler/world';
-import { buildGreedyVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
+import { chunkLodBlockSizes } from '../../src/export/targets/gltf/world/worldBorder';
+import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { WORLD_TERRAIN_SIZE_MAX, worldHorizonStep } from '../../src/project/world/limits';
 
@@ -44,24 +45,22 @@ rejects(
   /landmark elevation in \[-512, 512\]/,
 );
 
-// The untextured horizon emits one riser quad per run and band, so a tall world's horizon
-// geometry is bounded by its column count rather than by its height.
+// The horizon downsamples with `layerM = step`, so tall worlds cut risers at the horizon step
+// rather than per 1 m block layer and geometry stays bounded by column count.
 const tall = compileWorld(parseWorldSource(world('size = 512u;', region('512')), 'tall.ashfox'));
 const step = worldHorizonStep(tall.heightfield.size);
 const cols = tall.heightfield.size / step;
 const half = -tall.heightfield.size * 0.5;
-const perRun = buildGreedyVoxelRegionMesh(
-  tall,
-  half,
-  half,
-  tall.heightfield.size,
-  step,
-  4,
-  Infinity,
-);
-const perTile = buildGreedyVoxelRegionMesh(tall, half, half, tall.heightfield.size, step, 4);
-const quads = (mesh: typeof perRun): number => mesh.terrain.indices.length / 6;
-// One top quad plus at most two riser bands (lip, cliff) in four directions per column.
-assert.ok(quads(perRun) <= cols * cols * 9, `horizon quads ${quads(perRun)} exceed column bound`);
-assert.ok(quads(perRun) < quads(perTile), 'per-run risers must not split per atlas tile');
+const horizon = buildVoxelRegionMesh(tall, half, half, tall.heightfield.size, step, {
+  downsample: {
+    mode: 'min',
+    layerM: tall.heightfield.size / cols,
+    baseStepM: chunkLodBlockSizes(tall.heightfield)[0]!,
+  },
+});
+const fullDetail = buildVoxelRegionMesh(tall, half, half, tall.heightfield.size, step);
+const quads = (mesh: typeof horizon): number => mesh.terrain.indices.length / 6;
+// One top quad plus at most eight horizon-step riser quads in four directions per column.
+assert.ok(quads(horizon) <= cols * cols * 9, `horizon quads ${quads(horizon)} exceed column bound`);
+assert.ok(quads(horizon) <= quads(fullDetail), 'downsampled horizon must not exceed un-downsampled risers');
 console.log('world limits: size/grid/column/height budgets and per-run horizon risers ok');

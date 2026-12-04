@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { parseWorldSource } from '../../src/project/world';
 import { compileWorld } from '../../src/compiler/world';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import { buildGreedyVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
+import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { worldLod0ColumnGrid } from '../../src/export/targets/gltf/world/worldColumns';
 
 // Streaming contracts of world exports: horizon meshed per chunk footprint (#R6-18), manifest chunk LOD
@@ -120,7 +120,7 @@ for (const c of manifest.chunks) assert.equal(c.lodDistances.length, 3);
     const view = new DataView(chunk.heightBinBytes.buffer, chunk.heightBinBytes.byteOffset);
     const ox = -manifest.size / 2 + chunk.cx * manifest.chunkSize;
     const oz = -manifest.size / 2 + chunk.cz * manifest.chunkSize;
-    const lod0 = buildGreedyVoxelRegionMesh(product, ox, oz, manifest.chunkSize, grid.baseStep, 2);
+    const lod0 = buildVoxelRegionMesh(product, ox, oz, manifest.chunkSize, grid.baseStep);
     const { positions: p, normals: nrm, indices: idx } = lod0.terrain;
     const topY = (x: number, z: number): number[] => {
       const ys: number[] = [];

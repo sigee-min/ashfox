@@ -3,7 +3,7 @@ import { parseWorldSource } from '../../src/project/world';
 import { compileWorld } from '../../src/compiler/world';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import { buildGreedyVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
+import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import {
   sampleVoxelColumnHeight,
   sampleVoxelColumnWater,
@@ -64,7 +64,7 @@ const runQuantizationChecks = (): void => {
   assert.equal(sample(5, 5.3).waterLevel, 5.5, 'quantized upward, never below the raw level');
   assert.ok(sample(5, 5.04).waterLevel < 5, 'raw water within 0.05 of the top is dry');
   const shallow = uniformWorld(5, 5.06);
-  const mesh = buildGreedyVoxelRegionMesh(shallow, -32, -32, 64, 1, 4);
+  const mesh = buildVoxelRegionMesh(shallow, -32, -32, 64, 1);
   const water = quadsOf(mesh.water!);
   assert.ok(water.length > 0);
   for (const q of water.filter((w) => w.normal[1] > 0.5)) {
@@ -195,7 +195,7 @@ const assertWaterAboveTerrain = (world: WorldProduct, span: number, step: number
   let checked = 0;
   for (let oz = -half; oz < half; oz += span) {
     for (let ox = -half; ox < half; ox += span) {
-      const water = buildGreedyVoxelRegionMesh(world, ox, oz, span, step, 4).water;
+      const water = buildVoxelRegionMesh(world, ox, oz, span, step).water;
       if (!water) continue;
       for (let v = 0; v < water.positions.length / 3; v += 4) {
         if (water.normals[v * 3 + 1]! <= 0.5) continue;

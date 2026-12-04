@@ -88,7 +88,8 @@ export {
   type WorldGltfBundle,
 } from '../export/targets/gltf/world/worldGltf';
 export { buildDeclaredCanopyGlb } from '../export/targets/gltf/world/worldCanopy';
-export { buildWorldHorizonGlb } from '../export/targets/gltf/world/worldMesh';
+export { buildWorldHorizonGlb } from '../export/targets/gltf/world/worldHorizon';
+export type { WorldChunkMeta } from '../export/targets/gltf/world/worldChunk';
 export {
   renderWorldPerspectivePng,
   renderWorldTopMapPng,
