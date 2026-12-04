@@ -57,7 +57,7 @@ interface DirectoryWarning {
   readonly hint?: string;
 }
 
-export type DirectoryCompilation =
+type DirectoryCompilation =
   | {
       readonly ok: true;
       readonly config: DirectoryWorkspace;
