@@ -1,5 +1,8 @@
+import { compareText } from '@ashfox/internal-contracts';
 import type { SoundProduct } from '@ashfox/audio-core';
+import { canonicalJsonString } from '../../canonicalJson';
 import type { HooksDocument } from '../../hooks/contract';
+import { sha256Digest } from '../../provenance/digest';
 import type { CompiledModel } from '../../model/compiled';
 import {
   validateAssetDeclarations,
@@ -11,7 +14,11 @@ import type { DirectoryFile } from '../../project/directory/contract';
 import type { SpriteSourceUnit } from '../../project/sprite/source';
 import { inputFailure, sourceFailures, type SourceFailure } from '../../project/source/failure';
 import { parseVfxSource } from '../../project/vfx/source';
-import type { AuthoredAssetWorkspace, WorkspaceEntrySelector } from '../../project/workspace';
+import type {
+  AuthoredAssetWorkspace,
+  Sha256Digest,
+  WorkspaceEntrySelector,
+} from '../../project/workspace';
 import type { CompiledVfx, VfxRecipe } from '../../vfx/contract';
 import type { BedrockParticlePack } from '../../vfx/bedrock';
 import type { VfxRuntimeSpec } from '../../vfx/specEmit';
@@ -47,7 +54,12 @@ export type DirectoryProduct = EntryProductBase &
         readonly telemetry?: AssetAuthoringTelemetry;
       }
     | { readonly kind: 'sound'; readonly sounds: readonly SoundProduct[] }
-    | { readonly kind: 'structure'; readonly structure: StructureProduct }
+    | {
+        readonly kind: 'structure';
+        readonly structure: StructureProduct;
+        /** Content identity of the structure's own source closure (entry, imports, hooks, custom models). */
+        readonly closureHash: Sha256Digest;
+      }
     | {
         readonly kind: 'vfx';
         readonly vfx: CompiledVfx;
@@ -205,6 +217,21 @@ const compileSoundDomain = (
   };
 };
 
+const structureClosureHash = (
+  filesByPath: ReadonlyMap<string, DirectoryFile>,
+  entryPath: string,
+  paths: readonly string[],
+): Sha256Digest => {
+  const files = [...new Set([entryPath, ...paths])].sort(compareText).map((path) => {
+    const file = filesByPath.get(path);
+    if (!file) throw new Error(`Structure closure file is undeclared: ${path}`);
+    return { path, source: file.source };
+  });
+  return sha256Digest(
+    canonicalJsonString({ format: 'ashfox-structure-closure', files }),
+  ) as Sha256Digest;
+};
+
 const compileStructureDomain = (
   entry: DirectoryEntry,
   ctx: DomainCompileContext,
@@ -215,6 +242,10 @@ const compileStructureDomain = (
     ctx.evaluateStructureAudit,
     ctx.cache,
   );
+  const closureHash = structureClosureHash(ctx.filesByPath, entry.path, [
+    ...result.structurePaths,
+    ...result.customPaths,
+  ]);
   return {
     ok: true,
     id: result.structure.id,
@@ -227,6 +258,7 @@ const compileStructureDomain = (
       entry: selector,
       sourcePath,
       structure: result.structure,
+      closureHash,
       declarations,
     }),
   };

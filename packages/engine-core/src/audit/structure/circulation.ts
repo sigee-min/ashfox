@@ -1,5 +1,13 @@
 import { round2, round4 } from '@ashfox/internal-contracts';
 import type { StructureGrid } from '../../compiler/structure/contract';
+import {
+  isStandCell,
+  MAX_STEP_HEIGHT,
+  physicsStates,
+  stepRise,
+  type PhysicsState,
+} from '../../compiler/structure/meta/blockPhysics';
+import type { BlockDescriptor } from '../../compiler/structure/tiles/blocks';
 import type { PaletteStateMeta } from './paletteMeta';
 
 export interface CirculationResult {
@@ -31,28 +39,32 @@ const isPassableAt = (
   return st <= 0 || paletteMeta[st]!.isPassable;
 };
 
+const PHYSICS_CACHE = new WeakMap<
+  readonly PaletteStateMeta[],
+  { readonly descs: readonly BlockDescriptor[]; readonly states: readonly PhysicsState[] }
+>();
+
+const physicsOf = (grid: StructureGrid, paletteMeta: readonly PaletteStateMeta[]) => {
+  let hit = PHYSICS_CACHE.get(paletteMeta);
+  if (!hit) {
+    hit = { descs: paletteMeta.map((m) => m.descriptor), states: physicsStates(grid.states) };
+    PHYSICS_CACHE.set(paletteMeta, hit);
+  }
+  return hit;
+};
+
 const canStandAt = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
   x: number,
   y: number,
   z: number,
-): boolean => {
-  const w = grid.size[0];
-  const h = grid.size[1];
-  const d = grid.size[2];
-  if (x < 0 || x >= w || y < 1 || y + 1 >= h || z < 0 || z >= d) return false;
-  const rowBase = (y * d + z) * w + x;
-  const atFeet = grid.voxels[rowBase]!;
-  if (atFeet > 0 && !paletteMeta[atFeet]!.isPassable) return false;
-  const atHead = grid.voxels[rowBase + w * d]!;
-  if (atHead > 0 && !paletteMeta[atHead]!.isPassable) return false;
-  const below = grid.voxels[rowBase - w * d]!;
-  return (
-    (below > 0 && paletteMeta[below]!.canStandOn) || (atFeet > 0 && paletteMeta[atFeet]!.isLadder)
-  );
-};
+): boolean => isStandCell(grid, physicsOf(grid, paletteMeta).descs, x, y, z);
 
+/**
+ * Climbing a ladder needs no step and outdoor ground may take a one-block hop; inside the
+ * envelope every rise must stay within the walking step of the collider surfaces.
+ */
 const isStepUpAllowed = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
@@ -66,11 +78,11 @@ const isStepUpAllowed = (
   const w = grid.size[0];
   const d = grid.size[2];
   if (!isPassableAt(grid, paletteMeta, cx, cy + 2, cz)) return false;
-  const idx = (cy * d + cz) * w + cx;
   const st = grid.voxels[(cy * d + nz) * w + nx]!;
   if (st <= 0) return false;
-  const meta = paletteMeta[st]!;
-  return meta.isStair || meta.isSlab || meta.isLadder || interiorMask[idx] === 0;
+  if (paletteMeta[st]!.isLadder || interiorMask[(cy * d + cz) * w + cx] === 0) return true;
+  const { descs, states } = physicsOf(grid, paletteMeta);
+  return stepRise(grid, descs, states, [cx, cy, cz], nx, nz, 1) <= MAX_STEP_HEIGHT;
 };
 
 const enqueueNeighbor = (

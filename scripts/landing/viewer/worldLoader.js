@@ -32,10 +32,17 @@ const collectWorldFiles = (manifest, manifestUrl) => {
 };
 
 /**
- * Loads a compiled Ashfox `.world.json` manifest together with its horizon, canopy,
- * and terrain chunk GLBs into a unified `THREE.Group` ready for Studio rendering,
- * plus the chunk height bins keyed `cx_cz`.
+ * The compiled `.structure.json` beside a structure GLB (`<name>.glb` -> `<name>.structure.json`):
+ * colliders, zones and navigation for runtimes. Null when the build shipped no meta.
  */
+const loadPlayableMeta = async (glbUrl, signal) => {
+  const u = new URL(glbUrl);
+  if (!u.pathname.endsWith('.glb')) return null;
+  u.pathname = `${u.pathname.slice(0, -'.glb'.length)}.structure.json`;
+  const res = await fetch(u.href, { signal });
+  return res.ok ? res.json() : null;
+};
+
 /**
  * Stands each settlement placement's structure GLB on its flattened pad. The world
  * export carries terrain only; placements name a structure, a pad position and a
@@ -52,15 +59,19 @@ const placeSettlementStructures = async (manifest, structures, signal) => {
     await Promise.all(
       ids.map(async (id) => {
         const url = new URL(structures[id], window.location.href).href;
-        const gltf = await loadGlbFromCache(url, { signal });
-        return [id, gltf.scene];
+        const [gltf, playable] = await Promise.all([
+          loadGlbFromCache(url, { signal }),
+          loadPlayableMeta(url, signal),
+        ]);
+        return [id, { scene: gltf.scene, playable }];
       }),
     ),
   );
   for (const p of placements) {
     const template = templates.get(p.structure);
     if (!template) continue;
-    const building = template.clone(true);
+    const building = template.scene.clone(true);
+    if (template.playable) building.userData.playable = template.playable;
     building.name = `structure_${p.alias}`;
     building.position.set(p.position[0], p.padElevation ?? p.position[1], p.position[2]);
     building.rotation.y = THREE.MathUtils.degToRad(p.facingDeg || 0);
@@ -70,6 +81,11 @@ const placeSettlementStructures = async (manifest, structures, signal) => {
   return group;
 };
 
+/**
+ * Loads a compiled Ashfox `.world.json` manifest together with its horizon, canopy,
+ * and terrain chunk GLBs into a unified `THREE.Group` ready for Studio rendering,
+ * plus the chunk height bins keyed `cx_cz`.
+ */
 export const loadWorldFromManifestUrl = async (
   manifestUrl,
   { onProgress, signal, structures } = {},

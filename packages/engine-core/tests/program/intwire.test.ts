@@ -7,6 +7,7 @@ import {
   parseStructureSource,
   type StructureSourceUnit,
 } from '../../src/index';
+import { testStructureSource } from '../support/structuresource';
 
 const validator = require('gltf-validator');
 const rel = (owner: string, spec: string): string =>
@@ -174,7 +175,11 @@ const run = async (): Promise<void> => {
   assert.ok(layers.has('translucent'), 'Expected translucent stained-glass batch');
   assert.ok(!layers.has('sun_shaft' as never), 'sun shafts are never baked into the mesh');
 
-  const bundle = await exportStructureGltfResolved(product, 'test_hall', 'test-key');
+  const bundle = await exportStructureGltfResolved(
+    product,
+    'test_hall',
+    testStructureSource('test_hall'),
+  );
   const glbFile = bundle.files.find((f) => f.path === 'test_hall.glb');
   assert.ok(glbFile?.kind === 'binary');
   const glb = glbFile.data;
@@ -487,7 +492,7 @@ structure yaw_col {
   console.log('ashfox interior wiring integration tests ok');
 };
 
-void run().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+const pending = run();
+(
+  globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }
+).__ashfoxEngineTestPromises?.push(pending);

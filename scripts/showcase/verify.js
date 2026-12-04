@@ -6,6 +6,7 @@ const { createHash } = require('node:crypto');
 const { register } = require('ts-node');
 const { unzlibSync } = require('fflate');
 const { compareText, sha256: sha256Hex } = require('../shared');
+const { assertMediaFresh, assertWorkspaceDerived } = require('./freshness');
 
 register({
   transpileOnly: true,
@@ -460,6 +461,10 @@ const readValidatedWorkspace = () => {
   if (!written.ok || !Buffer.from(written.source, 'utf8').equals(workspaceBytes)) {
     fail('workspace bytes are not canonical');
   }
+  assertWorkspaceDerived(read.workspace.files, (repoPath) => {
+    const file = path.join(ROOT, repoPath);
+    return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+  });
   assertExactSelectors(read.workspace);
   assertMediaInventory(read.workspace);
   return { workspace: read.workspace, workspaceBytes };
@@ -531,8 +536,14 @@ const buildEntryDescriptor = (workspace, selector, floors) => {
   };
 };
 
-const createDescriptor = () => {
+// acceptFloorDrop names entries whose recapture the author reviewed and accepted
+// below the committed detail floor (capture.js --accept-floor-drop=<entry,...>).
+const createDescriptor = ({ acceptFloorDrop = [] } = {}) => {
   const floors = loadCommittedFloors();
+  for (const entryName of acceptFloorDrop) {
+    if (!floors.delete(entryName)) fail(`--accept-floor-drop names unknown entry ${entryName}`);
+    console.warn(`showcase: ${entryName} visual floor reset by --accept-floor-drop`);
+  }
   const { workspace, workspaceBytes } = readValidatedWorkspace();
   const entries = EXPECTED_SELECTORS.map((selector) =>
     buildEntryDescriptor(workspace, selector, floors),
@@ -644,6 +655,18 @@ const runCompare = (args) => {
   console.log(`showcase comparison written (${sourceDirs.length}-way): ${relativePath(outDir)}`);
 };
 
+const readCommittedDescriptor = () =>
+  fs.existsSync(DESCRIPTOR_PATH) ? JSON.parse(fs.readFileSync(DESCRIPTOR_PATH, 'utf8')) : null;
+
+// Only capture.js passes recaptured: true, right after it rewrote every media file.
+const sealDescriptor = ({ recaptured, acceptFloorDrop = [] }) => {
+  if (!recaptured && acceptFloorDrop.length > 0) fail('only a recapture may reset visual floors');
+  const descriptor = createDescriptor({ acceptFloorDrop });
+  if (!recaptured) assertMediaFresh(readCommittedDescriptor(), descriptor);
+  atomicWrite(DESCRIPTOR_PATH, `${JSON.stringify(descriptor, null, 2)}\n`);
+  console.log(`showcase descriptor sealed: ${relativePath(DESCRIPTOR_PATH)}`);
+};
+
 const main = () => {
   const argv = process.argv.slice(2);
   if (argv[0] === '--compare') {
@@ -656,14 +679,14 @@ const main = () => {
       'usage: node scripts/showcase/verify.js [--write] | --compare <beforeDir> [<midDir> ...] <outDir>',
     );
   }
-  const source = `${JSON.stringify(createDescriptor(), null, 2)}\n`;
   if (argv.includes('--write')) {
-    atomicWrite(DESCRIPTOR_PATH, source);
-    console.log(`showcase descriptor sealed: ${relativePath(DESCRIPTOR_PATH)}`);
+    sealDescriptor({ recaptured: false });
     return;
   }
+  const descriptor = createDescriptor();
   const current = requireBytes(DESCRIPTOR_PATH, 'descriptor');
-  if (!current.equals(Buffer.from(source, 'utf8'))) {
+  assertMediaFresh(JSON.parse(current.toString('utf8')), descriptor);
+  if (!current.equals(Buffer.from(`${JSON.stringify(descriptor, null, 2)}\n`, 'utf8'))) {
     fail('descriptor is stale; run node scripts/showcase/verify.js --write');
   }
   console.log(`showcase descriptor current: ${EXPECTED_SELECTORS.length} entries`);
@@ -682,4 +705,5 @@ module.exports = Object.freeze({
   assertVisualMetricsFloor,
   decodePngRgba,
   measurePosterMetrics,
+  sealDescriptor,
 });

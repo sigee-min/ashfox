@@ -5,7 +5,7 @@ import type { BlockDescriptor } from '../tiles/blocks';
 import type { PlayableLight, StructureGrid, StructureLightingField } from '../contract';
 import { DIR_OFFSETS6 } from '../gridQuery';
 import { aoQuadFlip } from '../../../math/voxelAo';
-import { collectInteriorLights } from '../meta/playableMeta';
+import { collectInteriorLights } from '../meta/interiorLights';
 import {
   faceAo4,
   quantizeFaceTint,

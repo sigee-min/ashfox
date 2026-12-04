@@ -336,7 +336,7 @@ world bounded_canyon {
     parseWorldSource(
       `ashfox 1
 world short_road_world {
-  terrain { size = 4096u; chunk_size = 128u; sea_level = 0; ocean_floor = -24; seed = 9; }
+  terrain { size = 2048u; chunk_size = 128u; sea_level = 0; ocean_floor = -24; seed = 9; }
   region plateau { landform = continent; at = (0, 0); radius = 800; elevation = 24; climate = temperate; }
   road lane { from = (0, 0); to = (6, 0); width = 4; max_slope = 0.35; surface = cobble; }
   road bend { from = (-320, 0); through = [(0, 320)]; to = (320, 0); width = 1; max_slope = 0.35; surface = cobble; }

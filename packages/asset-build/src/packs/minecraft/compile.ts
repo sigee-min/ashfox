@@ -175,6 +175,18 @@ const assertPackCoversModel = (
     );
 };
 
+/**
+ * A model export is a standalone resource pack plus delivery metadata. The pack
+ * owns pack.mcmeta, and lineage/hooks files are not game resources, so only
+ * `assets/` files merge; legacy item definitions drop the 1.21.4+ `items/` folder.
+ */
+const isPackModelResource = (
+  relative: string,
+  itemDefinitions: JavaResourcePack['itemDefinitions'],
+): boolean =>
+  relative.startsWith('assets/') &&
+  !(itemDefinitions === 'legacy' && /^assets\/[^/]+\/items\//.test(relative));
+
 const appendPackAssets = (
   pack: JavaResourcePack,
   writer: PackWriter,
@@ -196,8 +208,8 @@ const appendPackAssets = (
     assertPackCoversModel(pack, source, exports);
     for (const file of writer.asset(source).files) {
       const relative = file.path.slice(`assets/${source}/`.length);
-      // Pack metadata is owned by this declaration, not by individual block exports.
-      if (relative !== 'pack.mcmeta') writer.add(relative, writer.bytes(file.path));
+      if (isPackModelResource(relative, pack.itemDefinitions))
+        writer.add(relative, writer.bytes(file.path));
     }
   }
   for (const item of [...pack.items].sort((a, b) => compareText(a.id, b.id))) {

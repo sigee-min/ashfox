@@ -1,5 +1,5 @@
 import { readResourcePacks } from './packRead';
-import { readExportAdapterInput } from '../exportInput';
+import { JAVA_BLOCK_MODEL_OPTION_KEYS, readExportAdapterInput } from '../exportInput';
 import { parseDirectoryJson } from './json';
 import { readWorkspaceManifest, type WorkspacePackage } from '../workspace';
 import { isStdLibraryLogicalPath } from '../stdlib/resolve';
@@ -86,12 +86,18 @@ const isGltfExport = (value: unknown): boolean =>
   'format' in value &&
   (value.format === 'glb' || value.format === 'gltf');
 
+const javaBlockOptionsOf = (entry: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(
+    JAVA_BLOCK_MODEL_OPTION_KEYS.filter((k) => k in entry).map((k) => [k, entry[k]]),
+  );
+
 const validateExportAdapter = (entry: Record<string, unknown>, pointer: string): void => {
   try {
     readExportAdapterInput({
       target: entry.format,
       namespace: entry.namespace,
       modelPath: entry.modelPath,
+      ...(entry.format === 'java_block' ? javaBlockOptionsOf(entry) : {}),
     });
   } catch (error) {
     failWorkspaceConfig(
@@ -107,7 +113,11 @@ const hasGltfField = (value: unknown, field: 'encoding' | 'modelPath'): boolean 
 
 const exportKeysFor = (value: unknown): readonly string[] => {
   if (isMinecraftExport(value)) {
-    return ['name', 'entry', 'format', 'directory', 'namespace', 'modelPath'];
+    const base = ['name', 'entry', 'format', 'directory', 'namespace', 'modelPath'];
+    const isJavaBlock = (value as { format?: unknown }).format === 'java_block';
+    return isJavaBlock
+      ? [...base, ...JAVA_BLOCK_MODEL_OPTION_KEYS.filter((key) => key in (value as object))]
+      : base;
   }
   return [
     'name',

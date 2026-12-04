@@ -82,6 +82,15 @@ const original: Record<string, any> = {
       directory: 'dist/block',
     },
     {
+      name: 'marker_slab',
+      entry: { packageName: 'models', entryName: 'rune_bricks' },
+      format: 'java_block',
+      namespace: 'minecraft',
+      modelPath: 'stone_slab',
+      parent: 'minecraft:block/cube',
+      directory: 'dist/block_slab',
+    },
+    {
       name: 'claw_hit',
       entry: { packageName: 'sounds', entryName: 'claw_hit' },
       format: 'wav',
@@ -103,7 +112,7 @@ const original: Record<string, any> = {
       itemDefinitions: 'modern',
       archive: true,
       icon: 'iron_sword',
-      models: ['marker'],
+      models: ['marker', 'marker_slab'],
       items: [{ source: 'iron_sword', id: 'minecraft:iron_sword', parent: 'handheld' }],
       sounds: [],
     },
@@ -147,6 +156,30 @@ try {
   assert.equal(model.textures.layer0, 'minecraft:item/iron_sword');
   assert.ok(files['assets/minecraft/textures/item/iron_sword.png']);
   assert.ok(files['assets/minecraft/blockstates/stone.json']);
+  // Two distinct block models merge; only assets/ files reach the pack (no lineage/hooks).
+  assert.ok(files['assets/minecraft/blockstates/stone_slab.json']);
+  assert.deepEqual(
+    Object.keys(files).filter(
+      (f) => f !== 'pack.mcmeta' && f !== 'pack.png' && !f.startsWith('assets/'),
+    ),
+    [],
+  );
+  const blockItem = (name: string) => JSON.parse(String(Buffer.from(files[name]!).toString()));
+  assert.equal(blockItem('assets/minecraft/items/stone.json').model.model, 'minecraft:block/stone');
+  assert.equal(
+    blockItem('assets/minecraft/models/item/stone.json').parent,
+    'minecraft:block/stone',
+  );
+  const stoneModel = blockItem('assets/minecraft/models/block/stone.json');
+  assert.equal(stoneModel.parent, 'minecraft:block/block');
+  assert.equal(
+    blockItem('assets/minecraft/models/block/stone_slab.json').parent,
+    'minecraft:block/cube',
+  );
+  // Generated textures never replace the shared vanilla block/stone texture.
+  assert.equal(stoneModel.textures.base, 'minecraft:block/ashfox/stone');
+  assert.ok(files['assets/minecraft/textures/block/ashfox/stone.png']);
+  assert.equal(files['assets/minecraft/textures/block/stone.png'], undefined);
   assert.ok(!Object.keys(files).some((f) => f.startsWith('resource-pack/')));
   for (const [name, bytes] of Object.entries(files))
     assert.deepEqual(
@@ -203,12 +236,31 @@ try {
   legacy.packs[0].models = [];
   legacy.packs[0].minecraftVersion = 'user-defined';
   legacy.packs.push({ ...original.packs[0], name: 'second_pack', directory: 'dist/second-pack' });
+  legacy.packs.push({
+    ...original.packs[0],
+    name: 'legacy_items_88',
+    directory: 'dist/legacy-items-88',
+    itemDefinitions: 'legacy',
+    models: ['marker'],
+  });
   write(legacy);
   const combined = success(run('build'));
   const other = combined.exports.find((e: { id: string }) => e.id === 'second_pack').directory;
   assert.ok(fs.existsSync(path.join(other, 'second_pack.zip')));
   assert.ok(
     fs.existsSync(path.join(other, 'resource-pack/assets/minecraft/items/iron_sword.json')),
+  );
+  const legacyItems88 = combined.exports.find(
+    (e: { id: string }) => e.id === 'legacy_items_88',
+  ).directory;
+  assert.equal(
+    fs.existsSync(path.join(legacyItems88, 'resource-pack/assets/minecraft/items')),
+    false,
+  );
+  assert.ok(
+    fs.existsSync(
+      path.join(legacyItems88, 'resource-pack/assets/minecraft/models/item/stone.json'),
+    ),
   );
   const old = combined.exports.find((e: { id: string }) => e.id === 'game_pack').directory;
   assert.equal(fs.existsSync(path.join(old, 'game_pack.zip')), false);

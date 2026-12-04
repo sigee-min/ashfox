@@ -5,13 +5,11 @@ const formatClock = (seconds) => {
   return `${mins}:${String(secs).padStart(2, '0')}`;
 };
 
-const fallbackPeaks = () =>
-  Array.from({ length: 96 }, (_, i) => {
-    const t = i / 95;
-    return Number(
-      (Math.sin(t * Math.PI) * (0.25 + 0.55 * Math.abs(Math.sin(i * 0.45)))).toFixed(3),
-    );
-  });
+/** Peaks for the variant actually playing; the build emits both arrays for alternate sounds. */
+export const variantPeaks = (entry, variant) => {
+  const peaks = variant === 'alternate' ? entry?.alternatePeaks : entry?.peaks;
+  return Array.isArray(peaks) ? peaks : [];
+};
 
 export const initStageAudio = (root, copy) => {
   const stage = root.querySelector('[data-stage-audio]');
@@ -54,10 +52,8 @@ export const initStageAudio = (root, copy) => {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
-    const peaks =
-      Array.isArray(activeEntry.peaks) && activeEntry.peaks.length
-        ? activeEntry.peaks
-        : fallbackPeaks();
+    const peaks = variantPeaks(activeEntry, variant);
+    if (!peaks.length) return;
     const maxPeak = Math.max(...peaks, 0.01);
     const progress = currentProgress();
     const barSlot = width / peaks.length;

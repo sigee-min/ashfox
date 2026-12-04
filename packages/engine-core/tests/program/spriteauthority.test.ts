@@ -179,7 +179,10 @@ const run = async (): Promise<void> => {
   console.log('sprite authority ok: 9-slice gate, RGB bleed, RGBA preview, SDK sprite hints');
 };
 
-run().catch((err) => {
+const pending = run().catch((err) => {
   console.error(err);
-  process.exitCode = 1;
+  process.exit(1);
 });
+const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
+  .__ashfoxEngineTestPromises;
+if (Array.isArray(bucket)) bucket.push(pending);

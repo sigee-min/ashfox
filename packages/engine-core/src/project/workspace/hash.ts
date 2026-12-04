@@ -2,26 +2,40 @@ import { encodeUtf8 } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../../canonicalJson';
 import { sha256ByteDigest, sha256Digest } from '../../provenance/digest';
 
-import type {
-  AssetEntry,
-  AuthoredAssetWorkspace,
-  LockedDependency,
-  LockedFile,
-  LockedPackage,
-  ModuleDeclaration,
-  PackageDependency,
-  PackageManifest,
-  Sha256Digest,
-  WorkspaceAbiExport,
-  WorkspaceFile,
-  WorkspaceLock,
-  WorkspaceManifest,
-  WorkspaceModuleAbi,
-  WorkspacePackage,
+import {
+  ASHFOX_MODEL_GRAMMAR,
+  ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
+  type AssetEntry,
+  type AuthoredAssetWorkspace,
+  type LockedDependency,
+  type LockedFile,
+  type LockedPackage,
+  type ModuleDeclaration,
+  type PackageDependency,
+  type PackageManifest,
+  type Sha256Digest,
+  type WorkspaceAbiExport,
+  type WorkspaceFile,
+  type WorkspaceLock,
+  type WorkspaceManifest,
+  type WorkspaceModuleAbi,
+  type WorkspacePackage,
 } from './contract';
 import { assertWellFormedSourceText, sourceByteLength } from './path';
 
 const digest = (value: string): Sha256Digest => sha256Digest(value) as Sha256Digest;
+
+/** The one build-key formula: an entry closure under the current compiler fingerprint. */
+export const computeEntryBuildKey = (closureHash: Sha256Digest): Sha256Digest =>
+  digest(
+    canonicalJsonString({
+      format: 'ashfox-build-key',
+      version: 1,
+      grammar: ASHFOX_MODEL_GRAMMAR,
+      compilerFingerprint: ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
+      closureHash,
+    }),
+  );
 
 const compareBy = <T>(left: T, right: T, key: (value: T) => string): number => {
   const leftKey = key(left);

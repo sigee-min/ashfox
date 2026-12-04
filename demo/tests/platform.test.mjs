@@ -283,6 +283,66 @@ test('physics: structure colliders from placements block rays', () => {
   }
 });
 
+test('physics: compiled .structure.json colliders let a capsule walk in and climb', () => {
+  const physics = P.createPhysics(RAPIER);
+  try {
+    // Pad-local compiled colliders: a floor, a wall with a 1-block door gap, then a flight of
+    // quarter-block treads (the stepped stair geometry the compiler emits).
+    const colliders = [
+      { from: [-4, -1, -4], to: [4, 0, 14], material: 'stone' },
+      { from: [-4, 0, 3], to: [-0.5, 3, 3.5], material: 'stone' },
+      { from: [0.5, 0, 3], to: [4, 3, 3.5], material: 'stone' },
+    ];
+    for (let k = 0; k < 8; k++) {
+      colliders.push({
+        from: [-1, 0, 6 + k * 0.25],
+        to: [1, 0.25 * (k + 1), 14],
+        material: 'wood',
+      });
+    }
+    const placement = { alias: 'house', structure: 'house', position: [0, 0, 0], facingDeg: 0 };
+    const manifest = { settlements: [{ name: 's', padElevation: 0, placements: [placement] }] };
+    const built = P.buildStructureColliders(
+      physics,
+      manifest,
+      { house: { min: [-4, 0, -4], max: [4, 6, 14] } },
+      { house: { unitsPerBlock: 1, colliders } },
+    );
+    assert.equal(built.length, colliders.length, 'one static box per compiled collider');
+    assert.deepEqual(built.boundsOnly, [], 'no placement fell back to a bounds box');
+    physics.updateQueries();
+    const handle = physics.addKinematicCapsule({
+      position: [0, 0.05, 0],
+      radius: 0.3,
+      height: 1.8,
+      collidesWith: BODY_MASK(),
+      data: { kind: 'probe' },
+    });
+    for (let i = 0; i < 240; i++) {
+      physics.moveCharacter(handle, { x: 0, y: -0.05, z: 0.08 });
+      physics.step(1 / 60);
+    }
+    const t = handle.body.translation();
+    assert.ok(t.z > 9, `capsule should pass the door and climb the treads, z=${t.z}`);
+    assert.ok(t.y > 1.5, `capsule should climb the treads, y=${t.y}`);
+    physics.remove(handle);
+  } finally {
+    physics.dispose();
+  }
+});
+
+test('physics: a placement without compiled colliders is reported, not silent', () => {
+  const physics = P.createPhysics(RAPIER);
+  try {
+    const placement = { alias: 'hut', structure: 'hut', position: [0, 0, 0], footprint: [4, 4] };
+    const manifest = { settlements: [{ name: 's', placements: [placement] }] };
+    const built = P.buildStructureColliders(physics, manifest, {}, {});
+    assert.deepEqual(built.boundsOnly, ['hut']);
+  } finally {
+    physics.dispose();
+  }
+});
+
 test('physics: a kinematic capsule walks into a wall and stops', () => {
   const physics = P.createPhysics(RAPIER);
   try {

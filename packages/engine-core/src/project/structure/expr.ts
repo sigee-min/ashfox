@@ -66,8 +66,10 @@ const parseCallArgs = (cursor: Cursor, depth: number): ExprNode[] => {
   return args;
 };
 
+const MAX_EXPR_DEPTH = 24;
+
 const parsePrimary = (cursor: Cursor, depth: number): ExprNode => {
-  if (depth > 24) failExprSyntax(cursor, 'expression depth <= 24');
+  if (depth > MAX_EXPR_DEPTH) failExprSyntax(cursor, `expression depth <= ${MAX_EXPR_DEPTH}`);
   const tok = peek(cursor);
   if (tok.value === '(') {
     take(cursor, '(');
@@ -92,11 +94,22 @@ const parsePrimary = (cursor: Cursor, depth: number): ExprNode => {
   return failExprSyntax(cursor, 'scalar expression');
 };
 
-const parseBinary = (cursor: Cursor, depth: number): ExprNode =>
-  parseBinaryExpr<ExprNode>(
+const parseBinary = (cursor: Cursor, depth: number): ExprNode => {
+  let nested = depth;
+  return parseBinaryExpr<ExprNode>(
     {
       current: () => peek(cursor),
       take: () => take(cursor),
+      withDepth: (_op, parse) => {
+        nested += 1;
+        if (nested > MAX_EXPR_DEPTH)
+          failExprSyntax(cursor, `expression depth <= ${MAX_EXPR_DEPTH}`);
+        try {
+          return parse();
+        } finally {
+          nested -= 1;
+        }
+      },
       primary: (nextDepth) => parsePrimary(cursor, nextDepth),
       unary: (op, inner) => ({ kind: 'unary', op: op.value as '+' | '-', inner }),
       binary: (op, left, right) => ({ kind: 'binary', op: op.value, left, right }),
@@ -104,6 +117,7 @@ const parseBinary = (cursor: Cursor, depth: number): ExprNode =>
     0,
     depth,
   );
+};
 
 const failExpr = (file: string, pointer: string, message: string): never => {
   throw new StructureInputError({

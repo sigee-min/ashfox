@@ -1,9 +1,5 @@
 import type { SoundProduct } from '@ashfox/audio-core';
-import {
-  sha256Digest,
-  type GlbPerformanceMetrics,
-  type WorkspaceCueModelTarget,
-} from '@ashfox/engine-core';
+import { type GlbPerformanceMetrics, type WorkspaceCueModelTarget } from '@ashfox/engine-core';
 import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
 import {
   BuildFailure,
@@ -240,35 +236,20 @@ export const writeCachedBuildEntry = (
   );
 };
 
-const patchLineageBytes = (
+/** Model lineage is cached per entry and re-keyed to the workspace build; structure lineage is final. */
+const finalizeLineageBytes = (
   template: Record<string, unknown>,
   kind: 'model' | 'structure',
-  targetName: string,
   buildKey: string,
   modelWorkspaceHash: string,
-): Uint8Array => {
-  if (kind === 'structure') {
-    const digestHex = sha256Digest(`structure:${targetName}:${buildKey}`).replace(/^sha256:/u, '');
-    const structureId = `sha256:${digestHex}`;
-    return encodeUtf8(
-      json({
-        ...template,
-        workspaceHash: structureId,
-        closureHash: structureId,
-        buildKey: structureId,
-        compilerFingerprint: buildKey,
-        productHash: structureId,
-      }),
-    );
-  }
-  return encodeUtf8(
-    json({
-      ...template,
-      revision: buildKey,
-      workspaceHash: modelWorkspaceHash,
-    }),
+): Uint8Array =>
+  encodeUtf8(
+    json(
+      kind === 'structure'
+        ? template
+        : { ...template, revision: buildKey, workspaceHash: modelWorkspaceHash },
+    ),
   );
-};
 
 const assembleCatalogAndArtifacts = (
   plan: WorkspaceExecutionPlan,
@@ -289,10 +270,9 @@ const assembleCatalogAndArtifacts = (
     if (out.lineageTemplate && (item.productKind === 'model' || item.productKind === 'structure')) {
       files.push({
         path: 'ashfox-lineage.json',
-        bytes: patchLineageBytes(
+        bytes: finalizeLineageBytes(
           out.lineageTemplate,
           item.productKind,
-          target.name,
           plan.buildKey,
           modelWorkspaceHash,
         ),

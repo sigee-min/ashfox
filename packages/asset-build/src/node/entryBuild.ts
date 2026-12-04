@@ -1,7 +1,8 @@
-import type {
-  StructureAuditReport,
-  WorkspaceCueModelTarget,
-  WorkspaceEntrySelector,
+import {
+  javaBlockModelOptions,
+  type StructureAuditReport,
+  type WorkspaceCueModelTarget,
+  type WorkspaceEntrySelector,
 } from '@ashfox/engine-core';
 import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure, type FailureDiagnostic, type Snapshot } from '../bundle/contract';
@@ -106,6 +107,7 @@ export const toTargetSpecs = (
       ...('encoding' in target && target.encoding ? { encoding: target.encoding } : {}),
       ...('namespace' in target && target.namespace ? { namespace: target.namespace } : {}),
       ...('modelPath' in target && target.modelPath ? { modelPath: target.modelPath } : {}),
+      ...(target.format === 'java_block' ? javaBlockModelOptions(target) : {}),
     });
     byEntry.set(key, list);
   }

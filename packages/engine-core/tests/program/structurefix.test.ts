@@ -10,6 +10,7 @@ import {
   type CompiledModel,
   type DirectoryFile,
 } from '../../src/index';
+import { testStructureSource } from '../support/structuresource';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -255,7 +256,11 @@ structure mirror_test {
   );
   assert.equal(built.bakedMesh.instances.length, 1);
   assert.equal(built.bakedMesh.instances[0]?.assetKey, 'root.ashfox#rp');
-  const glb = await exportStructureGltfResolved(built, 'mirror_test', 'fix-key');
+  const glb = await exportStructureGltfResolved(
+    built,
+    'mirror_test',
+    testStructureSource('mirror_test'),
+  );
   assert.ok(glb.files.some((f) => f.path.endsWith('.glb')));
   assert.ok(glb.files.some((f) => f.path.endsWith('.structure.json')));
 };

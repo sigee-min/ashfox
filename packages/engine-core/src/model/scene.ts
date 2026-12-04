@@ -1,5 +1,4 @@
 import type { AssetId, EntityId, UvRect, Vec2, Vec3 } from './identity';
-import { canonicalRotatePoint } from './transform';
 
 export interface Transform {
   position: Vec3;
@@ -192,29 +191,6 @@ export const cubeGeometryRotation = (cube: CubeNode): Vec3 => {
     : cube.orientedBox.rotation.axis === 'y'
       ? [0, degrees, 0]
       : [0, 0, degrees];
-};
-
-/** Eight exact scene-space corners under the cube's sole geometry mode.  Bone
- * hierarchy is intentionally excluded; callers that need model space compose
- * the parent chain separately. */
-export const cubeGeometryCorners = (cube: CubeNode): readonly Vec3[] => {
-  const bounds = cubeUnrotatedBounds(cube);
-  const pivot = cubeGeometryPivot(cube);
-  const rotation = cubeGeometryRotation(cube);
-  const corners: Vec3[] = [];
-  for (const x of [bounds.from[0], bounds.to[0]]) {
-    for (const y of [bounds.from[1], bounds.to[1]]) {
-      for (const z of [bounds.from[2], bounds.to[2]]) {
-        const rotated = canonicalRotatePoint([x - pivot[0], y - pivot[1], z - pivot[2]], rotation);
-        corners.push([
-          rotated[0] + pivot[0] + cube.transform.position[0],
-          rotated[1] + pivot[1] + cube.transform.position[1],
-          rotated[2] + pivot[2] + cube.transform.position[2],
-        ]);
-      }
-    }
-  }
-  return Object.freeze(corners);
 };
 
 /** Scene projection of one canonical charted plane. */

@@ -43,9 +43,15 @@ const assertTypedEqual = (
 const assertStructureBitExact = async (
   left: Extract<DirectoryProduct, { readonly kind: 'structure' }>,
   right: Extract<DirectoryProduct, { readonly kind: 'structure' }>,
-  buildKey: string,
 ): Promise<void> => {
   const id = left.entry.entryName;
+  assert.equal(left.closureHash, right.closureHash, `${id}.closureHash`);
+  const source = (product: typeof left) => ({
+    packageName: product.entry.packageName,
+    entryName: product.entry.entryName,
+    path: product.sourcePath,
+    closureHash: product.closureHash,
+  });
   assertTypedEqual(left.structure.nbt, right.structure.nbt, `${id}.nbt`);
   assertTypedEqual(left.structure.grid.voxels, right.structure.grid.voxels, `${id}.voxels`);
   assertTypedEqual(left.structure.lighting.sky, right.structure.lighting.sky, `${id}.sky`);
@@ -74,10 +80,10 @@ const assertStructureBitExact = async (
     canonicalJsonString(right.structure.customModels),
     `${id}.customModels`,
   );
-  const glbA = await exportStructureGltfResolved(left.structure, id, buildKey, {
+  const glbA = await exportStructureGltfResolved(left.structure, id, source(left), {
     encoding: 'portable',
   });
-  const glbB = await exportStructureGltfResolved(right.structure, id, buildKey, {
+  const glbB = await exportStructureGltfResolved(right.structure, id, source(right), {
     encoding: 'portable',
   });
   assert.equal(glbA.files.length, glbB.files.length, `${id}.glbFileCount`);
@@ -148,7 +154,7 @@ const verifyShowcaseBitExact = async (): Promise<void> => {
     assert.equal(canonicalJsonString(a.entry), canonicalJsonString(b.entry));
     assert.equal(canonicalJsonString(a.declarations), canonicalJsonString(b.declarations));
     if (a.kind === 'structure' && b.kind === 'structure') {
-      await assertStructureBitExact(a, b, cached.buildKey);
+      await assertStructureBitExact(a, b);
     } else if (a.kind === 'sprite' && b.kind === 'sprite') {
       assertSpriteBitExact(a, b);
     } else if (a.kind === 'model' && b.kind === 'model') {

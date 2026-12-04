@@ -7,12 +7,17 @@ import {
   openAssetProject,
   parseStructureSource,
   type DirectoryFile,
+  type DirectoryProduct,
 } from '../../src/index';
+import { ASHFOX_WORKSPACE_COMPILER_FINGERPRINT } from '../../src/project/workspace';
+import { computeEntryBuildKey } from '../../src/project/workspace/hash';
+import { sha256ByteDigest } from '../../src/provenance/digest';
 import { adaptProjectForExport } from '../../src/export/adapter';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
 import { buildGltf } from '../../src/export/targets/gltf/exporter';
 import { appendHooksToGltfDocument } from '../../src/export/targets/gltf/hooksEmit';
 import { workspaceFixture } from '../project/workspace/fixtures';
+import { testStructureSource } from '../support/structuresource';
 
 const validator = require('gltf-validator') as {
   validateBytes: (
@@ -182,67 +187,40 @@ sound slash_sfx {
 }
 `;
 
+const brPkg = (
+  name: string,
+  root: string,
+  entries: readonly { name: string; path: string }[],
+  modules: readonly { subpath: string; path: string }[] = [],
+  dependencies: readonly { name: string }[] = [],
+) => ({
+  name,
+  root,
+  manifest: { format: 'ashfox-package', version: 1, entries, modules, dependencies },
+});
+
 const makeBrWorkspace = (): string =>
   JSON.stringify({
     format: 'ashfox-workspace',
     version: 2,
     name: 'br-cross-domain',
     packages: [
-      {
-        name: 'shared_modules',
-        root: 'assets/module',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          entries: [],
-          modules: [{ subpath: './br_rules', path: 'br_rules.ashfox' }],
-          dependencies: [],
-        },
-      },
-      {
-        name: 'models',
-        root: 'assets/models',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          entries: [{ name: 'sword_actor', path: 'sword_actor.ashfox' }],
-          modules: [],
-          dependencies: [{ name: 'shared_modules' }],
-        },
-      },
-      {
-        name: 'structures',
-        root: 'assets/structures',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          entries: [{ name: 'outpost', path: 'outpost.ashfox' }],
-          modules: [],
-          dependencies: [],
-        },
-      },
-      {
-        name: 'sprites',
-        root: 'assets/sprites',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          entries: [{ name: 'medkit', path: 'medkit.ashfox' }],
-          modules: [],
-          dependencies: [],
-        },
-      },
-      {
-        name: 'sounds',
-        root: 'assets/sounds',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          entries: [{ name: 'slash_sfx', path: 'slash_sfx.ashfox' }],
-          modules: [],
-          dependencies: [],
-        },
-      },
+      brPkg(
+        'shared_modules',
+        'assets/module',
+        [],
+        [{ subpath: './br_rules', path: 'br_rules.ashfox' }],
+      ),
+      brPkg(
+        'models',
+        'assets/models',
+        [{ name: 'sword_actor', path: 'sword_actor.ashfox' }],
+        [],
+        [{ name: 'shared_modules' }],
+      ),
+      brPkg('structures', 'assets/structures', [{ name: 'outpost', path: 'outpost.ashfox' }]),
+      brPkg('sprites', 'assets/sprites', [{ name: 'medkit', path: 'medkit.ashfox' }]),
+      brPkg('sounds', 'assets/sounds', [{ name: 'slash_sfx', path: 'slash_sfx.ashfox' }]),
     ],
     include: ['assets/**/*.ashfox'],
     ignore: [],
@@ -280,6 +258,43 @@ const parseGlbJson = (bytes: Uint8Array) => {
 
 const countMeshDraws = (gltf: ReturnType<typeof parseGlbJson>): number =>
   (gltf.meshes ?? []).reduce((sum, m) => sum + m.primitives.length, 0);
+
+type StructureDirectoryProduct = Extract<DirectoryProduct, { readonly kind: 'structure' }>;
+
+const compileStructureProduct = (files: readonly DirectoryFile[]): StructureDirectoryProduct => {
+  const ws = compileDirectoryWorkspace(makeBrWorkspace(), files);
+  if (!ws.ok) assert.fail(JSON.stringify(ws.diagnostics));
+  const product = ws.products.find((p) => p.kind === 'structure');
+  assert.ok(product?.kind === 'structure');
+  return product;
+};
+
+/** Structure lineage carries content identity: own closure, real compiler fingerprint, GLB digest. */
+const assertStructureLineage = async (
+  files: readonly DirectoryFile[],
+  product: StructureDirectoryProduct,
+): Promise<void> => {
+  const withEdit = (path: string) =>
+    files.map((f) => (f.path === path ? { ...f, source: `${f.source}\n` } : f));
+  const unrelated = compileStructureProduct(withEdit('assets/sprites/medkit.ashfox'));
+  assert.equal(unrelated.closureHash, product.closureHash, 'unrelated edits keep the closure');
+  const own = compileStructureProduct(withEdit('assets/structures/outpost.ashfox'));
+  assert.notEqual(own.closureHash, product.closureHash, 'structure source edits move the closure');
+  const source = {
+    packageName: product.entry.packageName,
+    entryName: product.entry.entryName,
+    path: product.sourcePath,
+    closureHash: product.closureHash,
+  };
+  const bundle = await exportStructureGltfResolved(product.structure, 'outpost', source);
+  const glb = bundle.files.find((f) => f.path === 'outpost.glb');
+  assert.ok(glb?.kind === 'binary');
+  assert.equal(bundle.lineage.closureHash, product.closureHash);
+  assert.equal(bundle.lineage.compilerFingerprint, ASHFOX_WORKSPACE_COMPILER_FINGERPRINT);
+  assert.equal(bundle.lineage.buildKey, computeEntryBuildKey(product.closureHash));
+  assert.equal(bundle.lineage.productHash, sha256ByteDigest(glb.data));
+  assert.equal(bundle.lineage.entryName, 'outpost');
+};
 
 const main = async (): Promise<void> => {
   // 1. Cross-genre BR workspace compilation resolves hooks on model, structure, sprite, sound.
@@ -371,7 +386,7 @@ const main = async (): Promise<void> => {
   const structBundle = await exportStructureGltfResolved(
     structProd.structure,
     'outpost',
-    'test-key',
+    testStructureSource('outpost'),
     { encoding: 'portable' },
   );
   const structGlbFile = structBundle.files.find((f) => f.path === 'outpost.glb');
@@ -385,6 +400,7 @@ const main = async (): Promise<void> => {
     },
   });
   assert.equal(structReport.issues.numErrors, 0, JSON.stringify(structReport.issues));
+  await assertStructureLineage(files, structProd);
 
   // 4. Directory modularity guard rejects inline schema and cross-file duplicate palette.
   const inlineBad = compileDirectoryWorkspace(
@@ -411,25 +427,16 @@ const main = async (): Promise<void> => {
     JSON.stringify(inlineBad.diagnostics),
   );
 
-  const dupPkg = {
-    name: 'dup',
-    root: 'assets',
-    manifest: {
-      format: 'ashfox-package',
-      version: 1,
-      entries: [
-        { name: 'a', path: 'structures/a.ashfox' },
-        { name: 'b', path: 'structures/b.ashfox' },
-      ],
-      modules: [],
-      dependencies: [],
-    },
-  };
   const dupWs = JSON.stringify({
     format: 'ashfox-workspace',
     version: 2,
     name: 'dup-check',
-    packages: [dupPkg],
+    packages: [
+      brPkg('dup', 'assets', [
+        { name: 'a', path: 'structures/a.ashfox' },
+        { name: 'b', path: 'structures/b.ashfox' },
+      ]),
+    ],
     include: ['assets/**/*.ashfox'],
     ignore: [],
     build: { directory: 'dist/build' },

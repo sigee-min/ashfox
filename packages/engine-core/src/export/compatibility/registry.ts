@@ -22,6 +22,8 @@ const EXPORT_COMPATIBILITY_ENTRIES = deepFreeze([
       minecraftVersion: '26.2',
       resourcePackFormat: 88,
       modelKind: 'block',
+      // Vanilla block/block supplies the gui/hand/ground/fixed display transforms.
+      parent: 'minecraft:block/block',
     },
   },
   {

@@ -10,8 +10,11 @@ import type {
   StructureSocketMeta,
 } from '../contract';
 import { describeBlockState, type BlockDescriptor } from '../tiles/blocks';
+import { doorHingeCorner } from '../mesh/subvoxel';
+import { isStandCell } from './blockPhysics';
 import { socketFramePoint } from './frame';
 import { collectInteriorColliders, mergeColliders } from './colliders';
+import { collectInteriorLights } from './interiorLights';
 
 const buildZones = (grid: StructureGrid): readonly PlayableZone[] => {
   const [w, _h, d] = grid.size;
@@ -27,6 +30,7 @@ const buildZones = (grid: StructureGrid): readonly PlayableZone[] => {
   }));
 };
 
+/** Hinge post of the door leaf, from the same box frame the mesher draws the leaf in. */
 const hingePivotForDoor = (
   wx: number,
   wy: number,
@@ -34,11 +38,8 @@ const hingePivotForDoor = (
   facing: CardinalFacing,
   hinge: string | undefined,
 ): Vec3 => {
-  const left = hinge !== 'right';
-  if (facing === 'north') return [wx + (left ? -0.5 : 0.5), wy, wz - 0.5];
-  if (facing === 'south') return [wx + (left ? 0.5 : -0.5), wy, wz + 0.5];
-  if (facing === 'east') return [wx + 0.5, wy, wz + (left ? -0.5 : 0.5)];
-  return [wx - 0.5, wy, wz + (left ? 0.5 : -0.5)];
+  const [cx, _cy, cz] = doorHingeCorner(facing, hinge);
+  return [wx + cx / 16 - 0.5, wy, wz + cz / 16 - 0.5];
 };
 
 const interactableKindFor = (
@@ -122,42 +123,6 @@ const buildInteractables = (
   return out;
 };
 
-const isPassableVoxel = (
-  grid: StructureGrid,
-  descriptors: readonly BlockDescriptor[],
-  x: number,
-  y: number,
-  z: number,
-): boolean => {
-  const [w, h, d] = grid.size;
-  if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return false;
-  const v = grid.voxels[(y * d + z) * w + x]!;
-  if (v <= 0) return true;
-  const desc = descriptors[v]!;
-  return (
-    desc.shape === 'door' ||
-    desc.shape === 'carpet' ||
-    desc.shape === 'torch' ||
-    desc.shape === 'lantern'
-  );
-};
-
-const isWalkableNavCell = (
-  grid: StructureGrid,
-  descriptors: readonly BlockDescriptor[],
-  x: number,
-  y: number,
-  z: number,
-): boolean => {
-  const [w, _h, d] = grid.size;
-  const below = grid.voxels[((y - 1) * d + z) * w + x]!;
-  return (
-    below > 0 &&
-    isPassableVoxel(grid, descriptors, x, y, z) &&
-    isPassableVoxel(grid, descriptors, x, y + 1, z)
-  );
-};
-
 const buildNavigation = (
   grid: StructureGrid,
   descriptors: readonly BlockDescriptor[],
@@ -174,7 +139,7 @@ const buildNavigation = (
     if (v > 0 && descriptors[v]!.shape === 'door' && !grid.states[v]!.includes('half=upper')) {
       entryCells.push([x, y, z]);
     }
-    if (isWalkableNavCell(grid, descriptors, x, y, z)) {
+    if (isStandCell(grid, descriptors, x, y, z)) {
       walkableCellCount += 1;
       if (grid.floors.length === 0) floorSet.add(y - 1);
     }
@@ -189,34 +154,6 @@ const buildNavigation = (
 
 const transformSockets = (grid: StructureGrid): readonly StructureSocketMeta[] =>
   grid.sockets.map((s) => ({ ...s, position: socketFramePoint(grid, s) }));
-
-export const collectInteriorLights = (
-  grid: StructureGrid,
-  existing: readonly PlayableLight[],
-): readonly PlayableLight[] => {
-  const [w, , d] = grid.size;
-  const [hw, hd] = [w / 2, d / 2];
-  const seen = new Set(existing.map((l) => l.id));
-  const out: PlayableLight[] = [...existing];
-  for (const room of grid.interiors ?? []) {
-    for (const hook of room.playable_meta.hooks) {
-      if (hook.kind !== 'toggle_light' || seen.has(hook.light_id)) continue;
-      seen.add(hook.light_id);
-      out.push({
-        id: hook.light_id,
-        position: [hook.position[0] - hw, hook.position[1], hook.position[2] - hd],
-        color: hook.color,
-        intensity: 1.5,
-        radius: 6,
-        kind:
-          hook.light_id.includes('hearth') || hook.light_id.includes('flame')
-            ? 'hearth'
-            : 'emissive_prop',
-      });
-    }
-  }
-  return out;
-};
 
 export const buildPlayableStructureMeta = (
   grid: StructureGrid,

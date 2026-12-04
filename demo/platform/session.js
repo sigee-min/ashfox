@@ -1,7 +1,12 @@
 import * as THREE from 'three';
 import { loadRapier, createPhysics } from './physics.js';
 import { createHeightSampler, createWorldAnchors } from './terrain.js';
-import { buildTerrainColliders, buildStructureColliders } from './colliders.js';
+import {
+  buildTerrainColliders,
+  buildStructureColliders,
+  collectStructurePlayable,
+  measureStructureBounds,
+} from './colliders.js';
 import { createAssetLibrary } from './assets.js';
 import { createGraphics, createNullGraphics } from './graphics.js';
 import { createAudio, createNullAudio } from './audio.js';
@@ -21,7 +26,6 @@ import { bindPlayerShell, projectTo } from './shell.js';
  * and the fallen player. Flow: start menu → running ⇄ paused → spectate → end menu.
  */
 
-const LOD0_RE = /(?:^|_)LOD0$/i;
 const SPECTATE_SEC = 3;
 
 const abortError = () => new DOMException('Aborted', 'AbortError');
@@ -30,60 +34,6 @@ const throwIfAborted = (signal) => {
 };
 const hasDom = () => typeof window !== 'undefined' && typeof document !== 'undefined';
 const nowMs = () => globalThis.performance?.now?.() ?? Date.now();
-
-const findLod0 = (root) => {
-  let found = null;
-  root.traverse((o) => {
-    if (!found && LOD0_RE.test(o.name || '')) found = o;
-  });
-  return found;
-};
-
-/** Mesh bounds expressed in `frame`'s local space (frame transform excluded). */
-const localBounds = (subject, frame) => {
-  const inv = new THREE.Matrix4().copy(frame.matrixWorld).invert();
-  const rel = new THREE.Matrix4();
-  const part = new THREE.Box3();
-  const box = new THREE.Box3();
-  subject.traverse((o) => {
-    if (!o.isMesh || !o.geometry) return;
-    let local = null;
-    if (o.isInstancedMesh) {
-      if (!o.boundingBox) o.computeBoundingBox?.();
-      local = o.boundingBox;
-    } else {
-      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
-      local = o.geometry.boundingBox;
-    }
-    if (!local || local.isEmpty()) return;
-    rel.multiplyMatrices(inv, o.matrixWorld);
-    box.union(part.copy(local).applyMatrix4(rel));
-  });
-  return box;
-};
-
-/**
- * Local (south-facing, pad-origin) AABB per structure id, measured from the world root's
- * placed clones (`settlement_structures/structure_<alias>`), LOD0 subtree when present.
- */
-export const measureStructureBounds = (root, manifest) => {
-  const out = {};
-  const group = root?.getObjectByName?.('settlement_structures');
-  if (!group) return out;
-  const byAlias = new Map();
-  for (const s of manifest?.settlements || []) {
-    for (const p of s.placements || []) byAlias.set(p.alias, p.structure);
-  }
-  group.updateMatrixWorld(true);
-  for (const clone of group.children) {
-    const alias = clone.userData?.placement ?? String(clone.name).replace(/^structure_/, '');
-    const id = byAlias.get(alias);
-    if (!id || out[id]) continue;
-    const box = localBounds(findLod0(clone) || clone, clone);
-    if (!box.isEmpty()) out[id] = { min: box.min.toArray(), max: box.max.toArray() };
-  }
-  return out;
-};
 
 /** Localised strings that still expose `en`/`ko` tables for consumers that index by lang. */
 const localStrings = (strings, lang) => ({
@@ -113,10 +63,16 @@ export const resultKind = (result) => {
   return raw === 'victory' || raw === 'player' || raw === 'defenders' ? 'victory' : 'defeat';
 };
 
-const createWorldPhysics = (RAPIER, manifest, heightBins, bounds) => {
+const createWorldPhysics = (RAPIER, manifest, heightBins, bounds, playable) => {
   const physics = createPhysics(RAPIER);
   buildTerrainColliders(physics, manifest, heightBins);
-  buildStructureColliders(physics, manifest, bounds);
+  const structures = buildStructureColliders(physics, manifest, bounds, playable);
+  if (structures.boundsOnly.length > 0) {
+    console.warn(
+      `[ashfox demo] no compiled .structure.json for ${structures.boundsOnly.join(', ')}; ` +
+        'those placements collide as one bounds box.',
+    );
+  }
   physics.updateQueries();
   return physics;
 };
@@ -147,6 +103,7 @@ const loadServices = async (opts) => {
     manifest,
     heightBins,
     bounds: { ...measureStructureBounds(root, manifest), ...(record?.structureBounds || {}) },
+    playable: collectStructurePlayable(root, manifest),
     sampleHeight: createHeightSampler(manifest, heightBins),
     anchors: createWorldAnchors(manifest),
     assets,
@@ -206,8 +163,8 @@ const createRunner = (svc, opts) => {
   const boot = async () => {
     teardown();
     const gen = ++st.generation;
-    const { RAPIER, manifest, heightBins, bounds } = svc;
-    const physics = createWorldPhysics(RAPIER, manifest, heightBins, bounds);
+    const { RAPIER, manifest, heightBins, bounds, playable } = svc;
+    const physics = createWorldPhysics(RAPIER, manifest, heightBins, bounds, playable);
     const game = createGame({ physics, graphics: svc.graphics, audio: svc.audio, seed: st.seed });
     const follow = createFollowCamera({
       camera: svc.followCamera,

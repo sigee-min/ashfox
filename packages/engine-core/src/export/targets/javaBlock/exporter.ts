@@ -60,6 +60,27 @@ interface MinecraftJavaModel {
   elements: MinecraftJavaElement[];
 }
 
+/** Full block light: Java's only per-element stand-in for an emissive surface. */
+const EMISSIVE_LIGHT_EMISSION = 15;
+
+const usesEmissiveTexture = (
+  document: ExportAdaptedDocument,
+  faces: readonly { enabled: boolean; textureId: string | null }[],
+): boolean =>
+  faces.some(
+    (face) =>
+      face.enabled &&
+      face.textureId !== null &&
+      document.textures[face.textureId]?.renderMode === 'emissive',
+  );
+
+const elementLightEmission = (
+  document: ExportAdaptedDocument,
+  authored: number | undefined,
+  faces: readonly { enabled: boolean; textureId: string | null }[],
+): number | undefined =>
+  authored ? authored : usesEmissiveTexture(document, faces) ? EMISSIVE_LIGHT_EMISSION : undefined;
+
 const addPosition = (value: Vec3, position: Vec3): [number, number, number] => [
   value[0] + position[0],
   value[1] + position[1],
@@ -141,6 +162,11 @@ const compileJavaElement = (
     if (compiled !== undefined) faces[direction] = compiled;
   }
   const rotation = compileJavaRotation(cube);
+  const lightEmission = elementLightEmission(
+    document,
+    cube.lightEmission,
+    CUBE_FACE_DIRECTIONS.map((direction) => cube.faces[direction]),
+  );
 
   return {
     ...(cube.name !== 'cube' ? { name: cube.name } : {}),
@@ -148,7 +174,7 @@ const compileJavaElement = (
     to,
     ...(rotation ? { rotation } : {}),
     ...(cube.shade === false ? { shade: false } : {}),
-    ...(cube.lightEmission ? { light_emission: cube.lightEmission } : {}),
+    ...(lightEmission ? { light_emission: lightEmission } : {}),
     faces,
   };
 };
@@ -203,11 +229,16 @@ const compileJavaPlaneElement = (
   // A basis-carrying plane is already in model space; its transform rotation
   // is a basis-less hint that must not be applied twice (same rule as glTF).
   const rotation = plane.basis === undefined ? compileJavaPlaneRotation(plane) : undefined;
+  const lightEmission = elementLightEmission(document, undefined, [
+    plane.faces.front,
+    plane.faces.back,
+  ]);
   return {
     ...(plane.name !== 'plane' ? { name: plane.name } : {}),
     from: box.from,
     to: box.to,
     ...(rotation ? { rotation } : {}),
+    ...(lightEmission ? { light_emission: lightEmission } : {}),
     faces,
   };
 };
@@ -276,6 +307,9 @@ export const exportMinecraftJavaBlock = (
   const packMetadataPath = 'pack.mcmeta';
   const modelPath = `assets/${profile.namespace}/models/block/${profile.modelPath}.json`;
   const blockstatePath = `assets/${profile.namespace}/blockstates/${profile.modelPath}.json`;
+  const itemModelPath = `assets/${profile.namespace}/models/item/${profile.modelPath}.json`;
+  const itemDefinitionPath = `assets/${profile.namespace}/items/${profile.modelPath}.json`;
+  const blockModelId = `${profile.namespace}:block/${profile.modelPath}`;
   const model = buildMinecraftJavaModel(validatedDocument);
   const textureFiles = Object.values(validatedDocument.textures)
     .sort((left, right) => compareText(left.id, right.id))
@@ -284,7 +318,7 @@ export const exportMinecraftJavaBlock = (
   return createExportBundle(validatedDocument, build, validation.findings, {
     target: exportTargetDescriptorForPreset('java_block').target,
     rootPath: 'resource-pack',
-    entrypoints: [packMetadataPath, blockstatePath, modelPath],
+    entrypoints: [packMetadataPath, blockstatePath, modelPath, itemDefinitionPath],
     files: [
       createCompactJsonExportFile(
         'manifest',
@@ -297,6 +331,12 @@ export const exportMinecraftJavaBlock = (
         buildMinecraftJavaBlockState(validatedDocument),
       ),
       createCompactJsonExportFile('model', modelPath, model),
+      // The block item (pointer files, so the block model stays the one primary model):
+      // legacy packs read models/item, 1.21.4+ packs read items/.
+      createCompactJsonExportFile('manifest', itemModelPath, { parent: blockModelId }),
+      createCompactJsonExportFile('manifest', itemDefinitionPath, {
+        model: { type: 'minecraft:model', model: blockModelId },
+      }),
       ...textureFiles,
     ],
   });

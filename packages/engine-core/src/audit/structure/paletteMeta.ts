@@ -14,9 +14,6 @@ export interface PaletteStateMeta {
   readonly isOpening: boolean;
 }
 
-const isPassableBlock = (desc: BlockDescriptor, isLadder: boolean): boolean =>
-  isLadder || desc.passable;
-
 const isRoofCapable = (desc: BlockDescriptor): boolean => {
   if (desc.solidOpaque || desc.shape === 'stair' || desc.shape === 'slab') return true;
   if (desc.shape === 'trapdoor' || desc.shape === 'door') return true;
@@ -60,10 +57,9 @@ export const buildPaletteMeta = (states: readonly string[]): readonly PaletteSta
     const isDoor = descriptor.shape === 'door';
     const isStair = descriptor.shape === 'stair';
     const isSlab = descriptor.shape === 'slab';
-    const isLadder = descriptor.shape === 'ladder';
-    const isPassable = isPassableBlock(descriptor, isLadder);
-    const canStandOn =
-      !descriptor.furniture && (descriptor.solidOpaque || isStair || isSlab || isLadder);
+    const isLadder = descriptor.climbable;
+    const isPassable = descriptor.passable;
+    const canStandOn = descriptor.standable;
     const isRoofCover = isRoofCapable(descriptor);
     const isWallBarrier = isBarrierBlock(index, descriptor, isPassable, isDoor);
     const isOpening = isDoor || descriptor.shape === 'pane' || descriptor.material === 'glass';

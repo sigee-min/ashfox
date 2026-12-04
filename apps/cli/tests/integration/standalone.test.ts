@@ -49,6 +49,21 @@ try {
     fs.readFileSync(path.join(temp, 'sprite/assets/dist/iron_sword/build/current.json')),
     pointer,
   );
+  // A missing relative import is the importer's source error (exit 1), not a host crash.
+  fs.writeFileSync(sword, original.replace('"std/sprite/item/weapon"', '"./missing_blade.ashfox"'));
+  const missing = spawnSync(
+    process.execPath,
+    [path.join(__dirname, '../../dist/ashfox.cjs'), 'check', sword, '--json'],
+    { encoding: 'utf8', timeout: 120000 },
+  );
+  assert.equal(missing.status, 1, missing.stdout);
+  const missingDiag = JSON.parse(String(missing.stdout)).diagnostics[0];
+  assert.equal(missingDiag.code, 'source.import', missing.stdout);
+  assert.match(
+    missingDiag.message,
+    /sprites\/iron_sword\.ashfox: import "\.\/missing_blade\.ashfox" not found/,
+  );
+  assert.equal(missingDiag.message.includes(temp), false, 'host paths must not leak');
   fs.writeFileSync(sword, '\uFEFF' + original);
   assert.equal(run('check', sword).ok, false, 'BOM must not be silently removed by the host');
   fs.writeFileSync(sword, original);

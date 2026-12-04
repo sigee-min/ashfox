@@ -4,6 +4,7 @@ import {
   collectGenres,
   filterCatalog,
   formatCountLabel,
+  isCodePaneScrollKey,
   readInitialState,
   syncUrl,
 } from './state.js';
@@ -390,7 +391,7 @@ const initStudio = () => {
       }
       return;
     }
-    if (isInputTarget(e.target)) return;
+    if (isInputTarget(e.target) || isCodePaneScrollKey(e)) return;
     if (state.mode !== 'workbench') return;
 
     if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !workbenchApi.isFlyMode?.()) {
