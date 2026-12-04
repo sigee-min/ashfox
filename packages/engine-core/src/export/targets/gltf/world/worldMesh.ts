@@ -19,8 +19,6 @@ import { emitWaterSurfaceFromArrays } from './worldWater';
 import { fillDownsampledColumnScratch, type RegionDownsample } from './worldPyramid';
 import { pushMacroTopQuad, type MacroUvFrame } from './worldMacro';
 
-let chunkScratch: ChunkColumnScratch | null = null;
-
 // Atlas UVs of one whole tile at the top-quad corners (x0z0, x0z1, x1z1, x1z0) under an orientation.
 const TOP_CORNERS = [0, 0, 0, 1, 1, 1, 1, 0] as const;
 
@@ -111,6 +109,7 @@ export interface VoxelRegionMesh {
 interface VoxelRegionOptions {
   readonly downsample?: RegionDownsample;
   readonly macroTops?: MacroUvFrame;
+  readonly scratch?: ChunkColumnScratch;
 }
 
 /**
@@ -132,7 +131,7 @@ export const buildVoxelRegionMesh = (
   const { downsample, macroTops } = options;
   const n = Math.max(1, Math.round(spanM / stepM));
   const actualStep = spanM / n;
-  const scratch = (chunkScratch = ensureChunkColumnScratch(chunkScratch, n * n));
+  const scratch = ensureChunkColumnScratch(options.scratch ?? null, n * n);
   if (downsample) {
     fillDownsampledColumnScratch(product, originX, originZ, actualStep, n, downsample, scratch);
   } else {

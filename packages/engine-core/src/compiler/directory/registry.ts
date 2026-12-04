@@ -25,8 +25,6 @@ import type { VfxRuntimeSpec } from '../../vfx/specEmit';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import type { SpriteProduct } from '../sprite/contract';
 import type { StructureAuditEvaluator, StructureProduct } from '../structure/contract';
-import type { WorldAuditReport } from '../../audit/world';
-import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf';
 import type { WorldProduct } from '../world';
 import type { DirectoryWorkspaceCache } from './cache';
 import type { DirectoryEntry } from './checks';
@@ -35,7 +33,7 @@ import { compilePreparedSound, prepareDirectorySound } from './sound';
 import { compileDirectorySprite } from './sprite';
 import { compileDirectoryStructure } from './structure';
 import { compileDirectoryVfx } from './vfx';
-import { compileDirectoryWorld } from './world';
+import { prepareDirectoryWorld } from './world';
 
 interface EntryProductBase {
   readonly entry: WorkspaceEntrySelector;
@@ -64,15 +62,12 @@ export type DirectoryProduct = EntryProductBase &
         readonly kind: 'vfx';
         readonly vfx: CompiledVfx;
         readonly recipe: VfxRecipe;
-        readonly glb: Uint8Array;
         readonly spec: VfxRuntimeSpec;
         readonly bedrock: BedrockParticlePack;
       }
     | {
         readonly kind: 'world';
         readonly world: WorldProduct;
-        readonly bundle: WorldGltfBundle;
-        readonly audit: WorldAuditReport;
       }
   );
 
@@ -282,7 +277,6 @@ const compileVfxDomain = (
       sourcePath,
       vfx: bundle.compiled,
       recipe: bundle.recipe,
-      glb: bundle.glb,
       spec: bundle.spec,
       bedrock: bundle.bedrock,
       declarations,
@@ -294,7 +288,7 @@ const compileWorldDomain = (
   entry: DirectoryEntry,
   ctx: DomainCompileContext,
 ): DomainCompiledOutcome => {
-  const compiled = compileDirectoryWorld(ctx.filesByPath, entry.path);
+  const compiled = prepareDirectoryWorld(ctx.filesByPath, entry.path);
   return {
     ok: true,
     id: compiled.world.id,
@@ -306,8 +300,6 @@ const compileWorldDomain = (
       entry: selector,
       sourcePath,
       world: compiled.world,
-      bundle: compiled.bundle,
-      audit: compiled.audit,
       declarations,
     }),
   };

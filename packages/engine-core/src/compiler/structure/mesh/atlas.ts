@@ -252,22 +252,6 @@ const buildMultiTileTexture = (
   return cloneTex(asset);
 };
 
-let activeTileTextureCache: Map<string, TextureAsset> | null = null;
-
-/** Scopes a shared tile texture cache across structure entries in one workspace compile. */
-export const withStructureTileTextureCache = <T>(
-  cache: Map<string, TextureAsset>,
-  fn: () => T,
-): T => {
-  const prev = activeTileTextureCache;
-  activeTileTextureCache = cache;
-  try {
-    return fn();
-  } finally {
-    activeTileTextureCache = prev;
-  }
-};
-
 export const buildStructureTileTextures = (
   requests: readonly {
     readonly layer: AtlasBatchLayer;
@@ -275,7 +259,7 @@ export const buildStructureTileTextures = (
   }[],
   density: StructureDensity,
   seed: number,
-  cache: Map<string, TextureAsset> | undefined = activeTileTextureCache ?? undefined,
+  cache?: Map<string, TextureAsset>,
 ): Readonly<Record<string, TextureAsset>> => {
   const unique = new Map<string, { readonly layer: AtlasBatchLayer; readonly tileId: string }>();
   for (const req of requests) {
@@ -386,6 +370,7 @@ const buildAtlasBatches = (
   activeNonRep: readonly AtlasBatchDraft[],
   grid: StructureGrid,
   repeatingReqs: { readonly layer: AtlasBatchLayer; readonly tileId: string }[],
+  tileTextureCache?: Map<string, TextureAsset>,
 ) => {
   const atlas = buildPackedStructureAtlases(
     activeNonRep.map((b) => ({ layer: b.layer as BlockRenderLayer, tileId: b.tileId })),
@@ -400,7 +385,12 @@ const buildAtlasBatches = (
     atlasByLayer.set(bl, dst);
     appendBatch(dst, src, rect);
   }
-  const tileTextures = buildStructureTileTextures(repeatingReqs, grid.density, grid.seed);
+  const tileTextures = buildStructureTileTextures(
+    repeatingReqs,
+    grid.density,
+    grid.seed,
+    tileTextureCache,
+  );
   return {
     atlasBatches: [...atlasByLayer.values()],
     textures: { ...atlas.textures, ...tileTextures },
@@ -413,6 +403,7 @@ export const packStructureBatches = (
   repeatingKeys: Set<string>,
   nonRepeatingBatches: Map<string, AtlasBatchDraft>,
   grid: StructureGrid,
+  tileTextureCache?: Map<string, TextureAsset>,
 ): {
   readonly batches: readonly StructureBakedBatch[];
   readonly textures: Readonly<Record<string, TextureAsset>>;
@@ -428,7 +419,12 @@ export const packStructureBatches = (
     repeatingReqs,
   );
   const { activeSpecial, activeNonRep } = partitionBatches(nonRepeatingBatches, repeatingReqs);
-  const { atlasBatches, textures } = buildAtlasBatches(activeNonRep, grid, repeatingReqs);
+  const { atlasBatches, textures } = buildAtlasBatches(
+    activeNonRep,
+    grid,
+    repeatingReqs,
+    tileTextureCache,
+  );
   const batches = [...atlasBatches, ...repeatingBatches, ...activeSpecial]
     .map((batch): StructureBakedBatch => ({
       layer: batch.layer,

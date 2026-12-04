@@ -21,7 +21,7 @@ import type { GltfSceneCompileOptions } from '../graph';
 import { GltfBinaryWriter } from '../mesh/binary';
 import { compileGltfPlanePrimitiveData } from '../mesh/plane';
 import { measureCustomPrimMetrics } from '../mesh/primMesh';
-import type { Mat4 } from '../mesh/rigid';
+import type { Mat4 } from '../mesh/transform';
 import { buildRestMaps, computeWorldMatrices } from '../scene';
 import { subtractVec3 } from '../spatial';
 

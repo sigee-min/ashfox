@@ -1,4 +1,5 @@
 import type { CompiledModel } from '../../../model/compiled';
+import type { TextureAsset } from '../../../model/texture';
 import type { CubeFaceDirection } from '../../../model/scene';
 import { packStructureBatches } from './atlas';
 import {
@@ -452,6 +453,7 @@ export const buildStructureBakedMesh = (
     readonly cutawayY?: number;
     readonly descriptors?: readonly BlockDescriptor[];
     readonly trimTile?: string;
+    readonly tileTextureCache?: Map<string, TextureAsset>;
   },
 ): StructureBakedMesh => {
   const maxY = Math.min(grid.size[1], options?.cutawayY ?? grid.size[1]);
@@ -467,6 +469,7 @@ export const buildStructureBakedMesh = (
     g.repeatingKeys,
     g.ctx.batches.batches,
     grid,
+    options?.tileTextureCache,
   );
   return {
     batches: packed.batches,

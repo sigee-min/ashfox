@@ -8,7 +8,7 @@
       "playback": {
         "kind": "oneshot"
       },
-      "sha256": "6cb6ebe9e9899f2dee435fec63c1d28772867d05e38971409cf3b7b6e7b21221"
+      "sha256": "ee37885ff50379c4cf99a02a791174e624b147b1265e5ba3b632839228075d79"
     },
     {
       "name": "sword_slash",
@@ -17,7 +17,7 @@
       "playback": {
         "kind": "oneshot"
       },
-      "sha256": "ce03679066984ed9bc02cb4c1133524eaeade10359ef2d6d759fceb7163d0e59"
+      "sha256": "830c36f5f9c09da55745dc83caf571484f00f2e360001c989f48c1d5fbc93e01"
     },
     {
       "name": "claw_hit",
@@ -26,7 +26,7 @@
       "playback": {
         "kind": "oneshot"
       },
-      "sha256": "892e6573bd0ce34bc96fec12811f2759c917ae2f99a206d008f20120405b6469"
+      "sha256": "f48a999121f3a9e151371b92f39fe4f0c1e16549d3f85e983c82e35633046979"
     },
     {
       "name": "claw_hit",
@@ -35,7 +35,7 @@
       "playback": {
         "kind": "oneshot"
       },
-      "sha256": "2b8682fe1ff0368114c198397d9e8e951575533f2db7d397dc1fa61cc60235a4"
+      "sha256": "3e236552c4c0dc4f6e1cb0fb24c97e3fedeeaad1a2c54acbf526129f253acfd8"
     },
     {
       "name": "footsteps",
@@ -44,7 +44,7 @@
       "playback": {
         "kind": "oneshot"
       },
-      "sha256": "00e96bf7a2320820b05e0f8fc246a5b328de94b34711a92061ab5660724cd6b5"
+      "sha256": "a6c6ce0df6e240586f960e9d88ae010e0d7ae9d1c187992f7f6c9a10ef536342"
     },
     {
       "name": "footsteps",
@@ -53,7 +53,7 @@
       "playback": {
         "kind": "oneshot"
       },
-      "sha256": "0928ca994f4cf645b90a90a36fd289325f371833ae53540fcbbe703e4859ae3d"
+      "sha256": "4f1b881e29c5b4a07a4e8c541448ee5b0e9120459a0f0f0e7b43658693946d8d"
     },
     {
       "name": "fire_loop",
@@ -64,7 +64,7 @@
         "startFrame": 0,
         "endFrame": 111360
       },
-      "sha256": "7f9b98c6300605173b0aab80e9c9e57c5ee5e31e122989278e7b66ab3c161962"
+      "sha256": "f246cd13402e473ba38cef9459c45df4498a62b99173e9955e10aa918ca2fb88"
     },
     {
       "name": "fire_loop",
@@ -75,7 +75,7 @@
         "startFrame": 0,
         "endFrame": 111360
       },
-      "sha256": "bba44f5d33e57786eedefb7324bfadfa5e66d914c84581b802b875031cb9bb2f"
+      "sha256": "19f1ae2ef47ad04ed58442f23652c2ceac20545fd1cc0da480021652e048d628"
     },
     {
       "name": "griffin_call",
@@ -84,7 +84,7 @@
       "playback": {
         "kind": "oneshot"
       },
-      "sha256": "919788765f78dc1138f6abbe17210bae211e7793ff9d00d38d177661b0163822"
+      "sha256": "157cde9823dbb76299d92501a0ba75dc7eff95263dc435e3a593bd8bf2e0c86c"
     },
     {
       "name": "griffin_call",
@@ -93,7 +93,7 @@
       "playback": {
         "kind": "oneshot"
       },
-      "sha256": "e753644bbe65e787d032a2a943936c30f8d2bda32ac0ec2ce2bc11091fcf4f53"
+      "sha256": "a306ec402937ebe15be4a5e6f073831c845d29dad99559b2fe38413c5f7ce160"
     }
   ]
 }

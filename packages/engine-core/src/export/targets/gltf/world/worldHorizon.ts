@@ -14,6 +14,7 @@ import {
 } from './worldAtlas';
 import { chunkLodBlockSizes } from './worldBorder';
 import type { GreedyMeshBuffers } from './worldBuffer';
+import { ensureChunkColumnScratch } from './worldColumns';
 import { buildVoxelRegionMesh } from './worldMesh';
 import { buildWaterMaterialSlots, compileWaterPrimitive } from './worldWaterLook';
 
@@ -89,6 +90,8 @@ const appendIndexed = (
 const buildHorizonMesh = (product: WorldProduct): HorizonMesh => {
   const hf = product.heightfield;
   const stepM = Math.min(hf.chunkSize, worldHorizonStep(hf.size));
+  const n = Math.max(1, Math.round(hf.chunkSize / stepM));
+  const scratch = ensureChunkColumnScratch(null, n * n);
   const half = -hf.size * 0.5;
   const downsample = {
     mode: 'min' as const,
@@ -108,9 +111,7 @@ const buildHorizonMesh = (product: WorldProduct): HorizonMesh => {
         half + cz * hf.chunkSize,
         hf.chunkSize,
         stepM,
-        {
-          downsample,
-        },
+        { downsample, scratch },
       );
       appendIndexed(
         positions,

@@ -15,7 +15,6 @@ import { safeRelative } from '../shared/path';
 
 declare global {
   // Optional compile-time or test-time embedded standard library map keyed by "std/..." or "library/std/...".
-  // eslint-disable-next-line no-var
   var ASHFOX_STD_LIBRARY: Readonly<Record<string, string>> | undefined;
 }
 

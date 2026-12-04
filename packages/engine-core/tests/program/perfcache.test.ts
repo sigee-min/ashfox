@@ -12,7 +12,7 @@ import {
   type DirectoryProduct,
   type StructureSourceUnit,
 } from '../../src/index';
-import { compileDirectoryWorkspace as compileDirectoryWithMode } from '../../src/compiler/directory/compile';
+import { exportDirectoryWorkspace as compileDirectoryWithMode } from '../../src/export/directory';
 import { buildStructureTileTextures } from '../../src/compiler/structure/mesh/atlas';
 import type { EvaluatedStructureResult } from '../../src/compiler/structure/contract';
 import { evaluateStructure } from '../../src/compiler/structure/eval';

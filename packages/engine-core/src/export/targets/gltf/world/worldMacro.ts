@@ -9,7 +9,11 @@ import {
 } from './worldAtlas';
 import { blockOrientation, blockVariant, worldBlockHash } from './worldBlockHash';
 import { chunkLodSteps } from './worldBorder';
-import { ensureChunkColumnScratch, fillChunkColumnScratch } from './worldColumns';
+import {
+  ensureChunkColumnScratch,
+  fillChunkColumnScratch,
+  type ChunkColumnScratch,
+} from './worldColumns';
 import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
 
 /**
@@ -38,11 +42,9 @@ const nextPow2 = (v: number): number => {
   return p;
 };
 
-let scratch: ReturnType<typeof ensureChunkColumnScratch> | null = null;
-
 /** Footprint slot the LOD0 top block of cell `idx` shows: its hashed variant and orientation. */
 const blockTopFootprint = (
-  cells: NonNullable<typeof scratch>,
+  cells: ChunkColumnScratch,
   idx: number,
   wx: number,
   wz: number,
@@ -86,13 +88,14 @@ export const bakeChunkMacroTexture = (
   product: WorldProduct,
   originX: number,
   originZ: number,
+  scratch?: ChunkColumnScratch,
 ): ChunkMacroTexture => {
   const hf = product.heightfield;
   const step = chunkLodSteps(hf)[0]!;
   const n = Math.max(1, Math.round(hf.chunkSize / step));
   const used = n * MACRO_TEXELS_PER_BLOCK;
   const size = nextPow2(used);
-  const cells = (scratch = ensureChunkColumnScratch(scratch, n * n));
+  const cells = ensureChunkColumnScratch(scratch ?? null, n * n);
   fillChunkColumnScratch(product, originX, originZ, step, n, cells);
   const rgba = new Uint8Array(size * size * 4);
   let roughness = 0;

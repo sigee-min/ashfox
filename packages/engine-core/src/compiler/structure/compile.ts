@@ -85,6 +85,23 @@ const buildStubStructureDocument = (
   return doc;
 };
 
+const requireStructureEntry = (
+  rootPath: string,
+  units: ReadonlyMap<string, StructureSourceUnit>,
+): StructureSourceUnit => {
+  const root = units.get(rootPath);
+  if (!root || root.kind !== 'structure' || root.size === null) {
+    throw new StructureInputError({
+      code: 'structure.entry',
+      file: rootPath,
+      pointer: 'structure',
+      expected: 'structure entry with size and operations',
+      actual: root?.kind ?? 'missing',
+    });
+  }
+  return root;
+};
+
 export const compileStructureUnits = (
   rootPath: string,
   units: ReadonlyMap<string, StructureSourceUnit>,
@@ -96,17 +113,9 @@ export const compileStructureUnits = (
     grid: StructureGrid,
     compoundChildren?: readonly CompoundChildPlacement[],
   ) => HooksDocument | undefined,
+  tileTextureCache?: Map<string, TextureAsset>,
 ): StructureProduct => {
-  const root = units.get(rootPath);
-  if (!root || root.kind !== 'structure' || root.size === null) {
-    throw new StructureInputError({
-      code: 'structure.entry',
-      file: rootPath,
-      pointer: 'structure',
-      expected: 'structure entry with size and operations',
-      actual: root?.kind ?? 'missing',
-    });
-  }
+  const root = requireStructureEntry(rootPath, units);
   const { grid, prefabUses, compoundChildren } = evaluateStructure(
     rootPath,
     units,
@@ -121,8 +130,14 @@ export const compileStructureUnits = (
   for (const state of grid.states) assertCatalogBlock(rootPath, state);
   const descriptors = grid.states.map(describeBlockState);
   const { lighting, lights } = computeStructureLighting(grid, descriptors, customModels);
-  const bakedMesh = buildStructureBakedMesh(grid, lighting, customModels, { descriptors });
-  const lodLevels = buildStructureLodLevels(grid, lighting, customModels, { descriptors });
+  const bakedMesh = buildStructureBakedMesh(grid, lighting, customModels, {
+    descriptors,
+    tileTextureCache,
+  });
+  const lodLevels = buildStructureLodLevels(grid, lighting, customModels, {
+    descriptors,
+    tileTextureCache,
+  });
   const playableMeta = buildPlayableStructureMeta(grid, lights, descriptors);
   const nbt = encodeStructureNbt(grid, gridHooks);
   const document = buildStubStructureDocument(grid, customModels);

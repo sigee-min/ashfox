@@ -33,14 +33,16 @@ import type {
 import {
   ATMOSPHERE_DEFAULTS,
   parseAtmosphereBlock,
+  parseTerrainBlock,
+  type ParsedTerrainBlock,
+} from './parseBlocks';
+import {
   parseRegionBlock,
   parseRoadBlock,
   parseRouteBlock,
   parseScatterBlock,
   parseSettlementBlock,
-  parseTerrainBlock,
-  type ParsedTerrainBlock,
-} from './parseBlocks';
+} from './parseLayout';
 import { parseBridgeBlock, parseCaveBlock, parsePoiBlock, parseTopPlaceStmt } from './parseExtra';
 import { parseLandmarkBlock, parseZoneBlock } from './parsePlay';
 import { failWorld, readClimate, readLandform, readWorldHeight } from './parseSpec';

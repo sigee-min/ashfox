@@ -1,22 +1,9 @@
-import { evaluateWorldAudit, type WorldAuditReport } from '../../audit/world';
-import {
-  buildWorldGltfBundle,
-  type WorldGltfBundle,
-} from '../../export/targets/gltf/world/worldGltf';
 import type { DirectoryFile } from '../../project/directory/contract';
 import { parseStructureSource } from '../../project/structure';
 import { parseWorldSource, type WorldSourceUnit } from '../../project/world';
 import { failWorldImport } from '../../project/world/parseSpec';
 import { compileWorld, type WorldProduct, type WorldStructureCatalog } from '../world';
 import { resolveStructureImportPath } from './structureCustom';
-
-interface DirectoryWorldCompiled {
-  readonly unit: WorldSourceUnit;
-  readonly world: WorldProduct;
-  readonly bundle: WorldGltfBundle;
-  readonly audit: WorldAuditReport;
-  readonly paths: ReadonlySet<string>;
-}
 
 interface DirectoryWorldPrepared {
   readonly unit: WorldSourceUnit;
@@ -68,21 +55,4 @@ export const prepareDirectoryWorld = (
   const paths: ReadonlySet<string> = new Set([entryPath, ...resolved.paths]);
   const world = compileWorld(unit, { structures: resolved.structures, file: entryPath });
   return { unit, world, paths };
-};
-
-/** Compiles a directory-workspace `world` entry into its voxel terrain product, GLB bundle, and audit. */
-export const compileDirectoryWorld = (
-  filesByPath: ReadonlyMap<string, DirectoryFile>,
-  entryPath: string,
-): DirectoryWorldCompiled => {
-  const { unit, world, paths } = prepareDirectoryWorld(filesByPath, entryPath);
-  const bundle = buildWorldGltfBundle(world);
-  const audit = evaluateWorldAudit(world, bundle);
-  return {
-    unit,
-    world,
-    bundle,
-    audit,
-    paths,
-  };
 };

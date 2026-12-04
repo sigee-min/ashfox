@@ -1,4 +1,3 @@
-/* eslint-disable no-console */
 // ashfox release gate: dependency vulnerability gate.
 // We keep this separate from static checks so teams can run/triage it independently.
 

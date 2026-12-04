@@ -229,6 +229,23 @@ const resolveDirectoryStructureHooks = (
   return doc;
 };
 
+const assertModularStructureEntry = (
+  entryPath: string,
+  source: string,
+  rootUnit: StructureSourceUnit,
+): void => {
+  const nonEmpty = source.split(/\r?\n/u).filter((l) => l.trim().length > 0).length;
+  if (nonEmpty > 140 && rootUnit.imports.length === 0 && rootUnit.prefabs.length >= 3) {
+    throw new StructureInputError({
+      code: 'structure.monolithic-entry',
+      file: entryPath,
+      pointer: 'build',
+      expected: 'modular imports or fewer inline prefabs',
+      actual: `${rootUnit.prefabs.length} inline prefabs across ${nonEmpty} non-empty lines`,
+    });
+  }
+};
+
 export const compileDirectoryStructure = (
   filesByPath: ReadonlyMap<string, DirectoryFile>,
   entryPath: string,
@@ -255,19 +272,7 @@ export const compileDirectoryStructure = (
   };
   visitStructureUnit(state, entryPath);
   const rootUnit = state.units.get(entryPath)!;
-  const nonEmpty = filesByPath
-    .get(entryPath)!
-    .source.split(/\r?\n/u)
-    .filter((l) => l.trim().length > 0).length;
-  if (nonEmpty > 140 && rootUnit.imports.length === 0 && rootUnit.prefabs.length >= 3) {
-    throw new StructureInputError({
-      code: 'structure.monolithic-entry',
-      file: entryPath,
-      pointer: 'build',
-      expected: 'modular imports or fewer inline prefabs',
-      actual: `${rootUnit.prefabs.length} inline prefabs across ${nonEmpty} non-empty lines`,
-    });
-  }
+  assertModularStructureEntry(entryPath, filesByPath.get(entryPath)!.source, rootUnit);
   let hookPaths: readonly string[] = [];
   const structure = compileStructureUnits(
     entryPath,
@@ -280,6 +285,7 @@ export const compileDirectoryStructure = (
       resolveDirectoryStructureHooks(entryPath, filesByPath, grid, compoundChildren, (paths) => {
         hookPaths = paths;
       }),
+    cache?.tileTextures,
   );
   const hookSet = hookPaths.filter((p) => !state.customModelPaths.has(p));
   return {

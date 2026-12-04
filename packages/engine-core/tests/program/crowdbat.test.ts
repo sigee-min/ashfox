@@ -24,7 +24,7 @@ import {
   multiplyMat4,
   trsMat4,
   type Mat4,
-} from '../../src/export/targets/gltf/mesh/rigid';
+} from '../../src/export/targets/gltf/mesh/transform';
 import { buildRestMaps, computeWorldMatrices } from '../../src/export/targets/gltf/scene';
 import { sampleComposedNumericTransformChannel } from '../../src/animation/numericChannel';
 import { alignQuatHemisphere, mulQuat, slerpQuat } from '../../src/animation/quat';

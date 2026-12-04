@@ -5,6 +5,7 @@ import {
 import type { DirectoryFile } from '../../../../project/directory/contract';
 import type { SpriteSourceUnit } from '../../../../project/sprite/source';
 import { clamp01 } from '@ashfox/internal-contracts';
+import { createLazyValue } from '../../../../lazy';
 import { linearChannelToSrgb, srgbChannelToLinear } from '../../../../textures/colorSpace';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
@@ -147,12 +148,8 @@ interface TerrainAtlasRaw {
   readonly albedoSrgb: readonly Rgb[];
 }
 
-let cachedRaw: TerrainAtlasRaw | null = null;
-let cachedAtlas: TerrainPbrAtlas | null = null;
-
 declare global {
   // Optional runtime bundled stdlib injected by CLI build.
-  // eslint-disable-next-line no-var
   var ASHFOX_STD_LIBRARY: Readonly<Record<string, string>> | undefined;
 }
 
@@ -283,8 +280,7 @@ const compileTerrainTiles = (): CompiledTerrainTiles => {
 export const compileTerrainTileSurfaces = (): ReadonlyMap<string, TileSurface> =>
   compileTerrainTiles().surfaces;
 
-const getAtlasRaw = (): TerrainAtlasRaw => {
-  if (cachedRaw) return cachedRaw;
+const getAtlasRaw = createLazyValue<TerrainAtlasRaw>(() => {
   const byteLen = ATLAS_W * ATLAS_H * 4;
   const raw = {
     baseRgba: new Uint8Array(byteLen),
@@ -300,23 +296,20 @@ const getAtlasRaw = (): TerrainAtlasRaw => {
     });
   }
   const albedoSrgb = ATLAS_SLOTS.map((_, i) => writeTileSlot(i, surfaces, sources, raw));
-  cachedRaw = { ...raw, albedoSrgb };
-  return cachedRaw;
-};
+  return { ...raw, albedoSrgb };
+});
 
 /** Encodes and caches the power-of-two PBR terrain atlas compiled from `std/sprite/tile/*.ashfox`. */
-export const buildTerrainPbrAtlas = (): TerrainPbrAtlas => {
-  if (cachedAtlas) return cachedAtlas;
+export const buildTerrainPbrAtlas = createLazyValue<TerrainPbrAtlas>(() => {
   const { baseRgba, mrRgba, normRgba } = getAtlasRaw();
-  cachedAtlas = {
+  return {
     baseColorPng: encodeCanonicalPng(createCanonicalTextureRaster(ATLAS_W, ATLAS_H, baseRgba)),
     metallicRoughnessPng: encodeCanonicalPng(
       createCanonicalTextureRaster(ATLAS_W, ATLAS_H, mrRgba),
     ),
     normalPng: encodeCanonicalPng(createCanonicalTextureRaster(ATLAS_W, ATLAS_H, normRgba)),
   };
-  return cachedAtlas;
-};
+});
 
 /** Samples BaseColor RGB and tangent-space normal tilt of a tile's base slot. */
 export const sampleAtlasTexel = (

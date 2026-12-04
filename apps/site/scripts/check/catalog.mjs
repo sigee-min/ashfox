@@ -1,0 +1,132 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { exists, walk } from './fs.mjs';
+
+const EXPECTED_DOMAIN_COUNTS = {
+  model: 64,
+  structure: 15,
+  world: 3,
+  vfx: 35,
+  sprite: 16,
+  tile: 5,
+  sound: 41,
+};
+
+const VALID_STD_DOMAINS = new Set(['core', 'model', 'structure', 'vfx', 'sprite', 'sound']);
+const VERSION_QUERY_PATTERN = /\?v=[a-f0-9]{12}$/;
+
+const verifyCatalogHref = async (outputRoot, failures, href, label, requireVersion = true) => {
+  if (requireVersion && !VERSION_QUERY_PATTERN.test(href)) {
+    failures.push(`Missing ?v=<hash> query on catalog ${label}: ${href}`);
+  }
+  if (!(await exists(path.join(outputRoot, href.split('?')[0])))) {
+    failures.push(`Missing compiled catalog ${label}: ${href}`);
+  }
+};
+
+const checkCatalogEntry = async (entry, outputRoot, actualDomainCounts, failures) => {
+  actualDomainCounts[entry.domain] = (actualDomainCounts[entry.domain] || 0) + 1;
+  await verifyCatalogHref(outputRoot, failures, entry.outputHref, 'output');
+  if (!(await exists(path.join(outputRoot, entry.sourceHref)))) {
+    failures.push(`Missing catalog source: ${entry.sourceHref}`);
+  }
+  if (entry.thumbHref) await verifyCatalogHref(outputRoot, failures, entry.thumbHref, 'thumbnail');
+  if (entry.previewHref)
+    await verifyCatalogHref(outputRoot, failures, entry.previewHref, 'preview');
+  if (entry.alternateHref !== null) {
+    await verifyCatalogHref(outputRoot, failures, entry.alternateHref, 'alternate');
+  }
+  if (entry.alternateWaveHref !== null) {
+    await verifyCatalogHref(outputRoot, failures, entry.alternateWaveHref, 'alternateWave');
+  }
+  if (['model', 'structure', 'vfx', 'world'].includes(entry.domain) && !entry.thumbHref) {
+    failures.push(`Missing thumbHref for 3D/Structure/World/VFX catalog entry: ${entry.id}`);
+  }
+};
+
+const checkStdlibEntry = (item, stdSpecifiers, catalogIds, failures) => {
+  if (!VALID_STD_DOMAINS.has(item.domain)) {
+    failures.push(`Invalid stdlib domain ${item.domain} for ${item.specifier}`);
+  }
+  if (!item.specifier?.startsWith('std/') || !item.category || !item.module || !item.source) {
+    failures.push(`Incomplete stdlib entry: ${item.specifier}`);
+  }
+  if (!Array.isArray(item.exports) || !Array.isArray(item.params)) {
+    failures.push(`Missing exports/params arrays for ${item.specifier}`);
+  }
+  for (const imp of item.imports || []) {
+    if (!stdSpecifiers.has(imp)) {
+      failures.push(`Broken stdlib import ${imp} in ${item.specifier}`);
+    }
+  }
+  for (const usedId of item.usedBy || []) {
+    if (!catalogIds.has(usedId)) {
+      failures.push(`Broken stdlib usedBy id ${usedId} in ${item.specifier}`);
+    }
+  }
+  if (!Array.isArray(item.usedBy) || item.usedBy.length < 1) {
+    failures.push(`Uncovered stdlib module (usedBy.length === 0): ${item.specifier}`);
+  }
+};
+
+const checkStdlibCatalog = async (outputRoot, repositoryRoot, catalogEntries, failures) => {
+  const stdlibPath = path.join(outputRoot, 'media/catalog/stdlib-catalog.json');
+  if (!(await exists(stdlibPath))) {
+    failures.push('Missing media/catalog/stdlib-catalog.json');
+    return;
+  }
+  const stdlibEntries = JSON.parse(await readFile(stdlibPath, 'utf8'));
+  const stdSourceFiles = (await walk(path.join(repositoryRoot, 'library/std'))).filter((file) =>
+    file.endsWith('.ashfox'),
+  );
+  if (stdlibEntries.length !== stdSourceFiles.length) {
+    failures.push(`Expected ${stdSourceFiles.length} stdlib entries, got ${stdlibEntries.length}`);
+  }
+  const stdSpecifiers = new Set(stdlibEntries.map((item) => item.specifier));
+  const catalogIds = new Set(catalogEntries.map((item) => item.id));
+  for (const item of stdlibEntries) {
+    checkStdlibEntry(item, stdSpecifiers, catalogIds, failures);
+  }
+};
+
+export const checkCatalogAndStdlib = async (outputRoot, repositoryRoot, failures) => {
+  const catalogPath = path.join(outputRoot, 'media/catalog/catalog.json');
+  if (!(await exists(catalogPath))) {
+    failures.push('Missing media/catalog/catalog.json');
+    return;
+  }
+  const catalogEntries = JSON.parse(await readFile(catalogPath, 'utf8'));
+  if (catalogEntries.length !== 179) {
+    failures.push(`Expected 179 catalog entries, got ${catalogEntries.length}`);
+  }
+  const actualDomainCounts = {};
+  for (const entry of catalogEntries) {
+    await checkCatalogEntry(entry, outputRoot, actualDomainCounts, failures);
+  }
+  for (const [domain, expectedCount] of Object.entries(EXPECTED_DOMAIN_COUNTS)) {
+    if ((actualDomainCounts[domain] || 0) !== expectedCount) {
+      failures.push(
+        `Expected ${expectedCount} ${domain} catalog entries, got ${actualDomainCounts[domain] || 0}`,
+      );
+    }
+  }
+  await checkStdlibCatalog(outputRoot, repositoryRoot, catalogEntries, failures);
+};
+
+export const checkStudioRoutesAndSkills = async (outputRoot, failures) => {
+  for (const route of ['assets/index.html', 'ko/assets/index.html']) {
+    if (!(await exists(path.join(outputRoot, route)))) {
+      failures.push(`Missing Asset Studio page: ${route}`);
+    }
+  }
+  for (const skillFile of [
+    'skills/ashfox/latest.json',
+    'skills/ashfox/ashfox.skill',
+    'skills/ashfox/ashfox.zip',
+    'skills/ashfox/files/SKILL.md',
+  ]) {
+    if (!(await exists(path.join(outputRoot, skillFile)))) {
+      failures.push(`Missing published skill artifact: ${skillFile}`);
+    }
+  }
+};

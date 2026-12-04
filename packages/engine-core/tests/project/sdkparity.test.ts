@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { emptyHooksDocument, generateRuntimeSdk, type HooksDocument } from '../../src';
 import type { GltfDocument, GltfNode } from '../../src/export/targets/gltf/contract';
 import { appendHooksToGltfDocument } from '../../src/export/targets/gltf/hooksEmit';
-import { multiplyMat4, trsMat4, type Mat4 } from '../../src/export/targets/gltf/mesh/rigid';
+import { multiplyMat4, trsMat4, type Mat4 } from '../../src/export/targets/gltf/mesh/transform';
 
 /**
  * Cross-engine SDK parity: the GLB hook nodes are the one authority for anchor and
