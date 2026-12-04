@@ -86,7 +86,7 @@ const checkChairFacingWall = (ctx: AuditCtx): SemanticAuditGateResult => {
     }
     if (!SEAT_PROP_KINDS.has(p.kind)) continue;
     const f = effectivePropFacing(p);
-    const front = frontCellsOfRect(propCellRect(p, f), f);
+    const front = frontCellsOfRect(propCellRect(p), f);
     if (front.some(([x, z]) => isWallOrPartitionCell(ctx.env, x, z, p.at[1], p.zone_id))) {
       targets.push(p.id);
       details.push(`${p.id} (facing ${f} at ${p.at.join(',')})`);
@@ -113,7 +113,7 @@ const checkBackwardsWallFurniture = (ctx: AuditCtx): SemanticAuditGateResult => 
   for (const p of ctx.props) {
     if (!WALL_BACKED_KINDS.has(p.kind)) continue;
     const f = effectivePropFacing(p);
-    const rect = propCellRect(p, f);
+    const rect = propCellRect(p);
     const front = frontCellsOfRect(rect, f);
     const back = backCellsOfRect(rect, f);
     const frontHitsWall = front.some(([x, z]) =>
@@ -173,7 +173,7 @@ const checkSeatEntry = (ctx: AuditCtx): SemanticAuditGateResult => {
     }
     if (!SEAT_PROP_KINDS.has(p.kind)) continue;
     const f = effectivePropFacing(p);
-    const rect = propCellRect(p, f);
+    const rect = propCellRect(p);
     const front = frontCellsOfRect(rect, f);
     const focal = findFocalAlongRay(rect, f, p.at[1], p.id, ctx.env, ctx.props, 1);
     const checkCells =
@@ -199,7 +199,7 @@ const checkSeatEntry = (ctx: AuditCtx): SemanticAuditGateResult => {
 
 const stationHasAccess = (ctx: AuditCtx, p: InteriorPropSpec): boolean => {
   const f = effectivePropFacing(p);
-  const rect = propCellRect(p, f);
+  const rect = propCellRect(p);
   const front = frontCellsOfRect(rect, f);
   if (FRONT_ACCESS_KINDS.has(p.kind)) {
     if (front.some(([x, z]) => isWalkableForAudit(ctx, x, z, p.at[1], p.id, p.zone_id))) {
@@ -287,7 +287,7 @@ const checkSeatAlignment = (ctx: AuditCtx): SemanticAuditGateResult => {
   for (const p of ctx.props) {
     if (!SEAT_PROP_KINDS.has(p.kind)) continue;
     const f = effectivePropFacing(p);
-    const rect = propCellRect(p, f);
+    const rect = propCellRect(p);
     if (findFocalAlongRay(rect, f, p.at[1], p.id, ctx.env, ctx.props, 2)) continue;
     const adj = findAdjacentFocal(rect, p.at[1], p.id, ctx.props);
     const groupFocal = p.group_id
@@ -297,10 +297,7 @@ const checkSeatAlignment = (ctx: AuditCtx): SemanticAuditGateResult => {
       : undefined;
     const expectedTarget = adj ?? groupFocal;
     if (!expectedTarget) continue;
-    const wantFacing = directionTowardTarget(
-      rect,
-      propCellRect(expectedTarget, effectivePropFacing(expectedTarget)),
-    );
+    const wantFacing = directionTowardTarget(rect, propCellRect(expectedTarget));
     targets.push(p.id);
     hints.push(`set ${p.id} facing=${wantFacing} toward ${expectedTarget.id}`);
   }

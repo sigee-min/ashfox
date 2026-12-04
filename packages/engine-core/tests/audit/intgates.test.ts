@@ -180,6 +180,35 @@ structure bad_int_struct {
   assert.ok(structGate && !structGate.passed);
   assert.ok(structGate.targets.includes('r:c_wall'));
   assert.ok(prod.audit.score <= 45);
+
+  // 7. Non-square rotated sofa uses single-applied rotation_deg footprint (catches partition in front).
+  const rotSofaRep = makeRoomAndAudit(
+    [
+      {
+        id: 'rot_sofa',
+        kind: 'sofa',
+        at: [1, 1, 3],
+        size: [2, 1],
+        facing: 'north',
+        rotation_deg: 90,
+        facing_explicit: true,
+      },
+    ],
+    [
+      {
+        kind: 'partition',
+        id: 'part_front',
+        style: 'screen',
+        axis: 'z',
+        at_pos: 3,
+        span_from: 1,
+        span_to: 4,
+      },
+    ],
+  );
+  const rotWallGate = gate(rotSofaRep, 'chair_facing_wall');
+  assert.equal(rotWallGate.passed, false);
+  assert.ok(rotWallGate.message.includes('rot_sofa'));
 };
 
 testSemanticHardGates();

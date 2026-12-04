@@ -110,10 +110,11 @@ export const FRONT_ACCESS_KINDS: ReadonlySet<InteriorPropKind> = new Set([
   'nightstand',
 ]);
 
+const effectiveFacingFor = (facing: CardinalFacing, rotationDeg?: number): CardinalFacing =>
+  rotationDeg !== undefined ? snapRotateFacing(facing, rotationDeg).facing : facing;
+
 export const effectivePropFacing = (spec: InteriorPropSpec): CardinalFacing =>
-  spec.rotation_deg !== undefined
-    ? snapRotateFacing(spec.facing, spec.rotation_deg).facing
-    : spec.facing;
+  effectiveFacingFor(spec.facing, spec.rotation_deg);
 
 export const propCellRect = (
   spec: InteriorPropSpec,
@@ -254,7 +255,7 @@ export const findPropAtCell = (
     if (other.id === selfId || other.kind === 'rug' || other.kind === 'wall_shelf') return false;
     if (other.mount_on === 'ceiling') return false;
     if (Math.abs(other.at[1] - y) > 0.85) return false;
-    const r = propCellRect(other, effectivePropFacing(other));
+    const r = propCellRect(other);
     return x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1;
   });
 
@@ -379,13 +380,15 @@ const scoreSeatFacing = (
   env: InteriorEnv,
   props: readonly InteriorPropSpec[],
 ): number => {
+  const effFacing = effectiveFacingFor(facing, spec.rotation_deg);
   const rect = propCellRect(spec, facing);
-  const front = frontCellsOfRect(rect, facing);
+  const front = frontCellsOfRect(rect, effFacing);
   const wallHits = wallHitCount(front, env, spec);
   if (wallHits > 0) return -1000 * wallHits;
-  const base = (roomCenterDot(rect, facing, env) > 0 ? 10 : 0) + (facing === spec.facing ? 4 : 0);
-  const focal = findFocalAlongRay(rect, facing, spec.at[1], spec.id, env, props, 2);
-  const access = seatAccessScore(spec, rect, facing, front, focal?.dist === 1, env, props);
+  const base =
+    (roomCenterDot(rect, effFacing, env) > 0 ? 10 : 0) + (facing === spec.facing ? 4 : 0);
+  const focal = findFocalAlongRay(rect, effFacing, spec.at[1], spec.id, env, props, 2);
+  const access = seatAccessScore(spec, rect, effFacing, front, focal?.dist === 1, env, props);
   return base + focalAlignmentScore(spec, focal) + access;
 };
 
@@ -397,12 +400,13 @@ const scoreAnchoredFacing = (
   wallBackWeight: number,
   allowSeatInFront: boolean,
 ): number => {
+  const effFacing = effectiveFacingFor(facing, spec.rotation_deg);
   const rect = propCellRect(spec, facing);
-  const front = frontCellsOfRect(rect, facing);
-  const back = backCellsOfRect(rect, facing);
+  const front = frontCellsOfRect(rect, effFacing);
+  const back = backCellsOfRect(rect, effFacing);
   const wallHits = wallHitCount(front, env, spec);
   if (wallHits > 0) return -1000 * wallHits;
-  let score = (roomCenterDot(rect, facing, env) > 0 ? 10 : 0) + (facing === spec.facing ? 4 : 0);
+  let score = (roomCenterDot(rect, effFacing, env) > 0 ? 10 : 0) + (facing === spec.facing ? 4 : 0);
   if (back.some(([x, z]) => isWallOrPartitionCell(env, x, z, spec.at[1], spec.zone_id))) {
     score += wallBackWeight;
   }

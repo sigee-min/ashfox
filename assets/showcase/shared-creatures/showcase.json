@@ -3,8 +3,8 @@
   "version": 1,
   "workspace": {
     "path": "assets/workspaces/shared-creatures.ashfoxworkspace",
-    "sha256": "sha256:9b4e32186472248e34401086ef49ac5eea3fd76a68c043de0e7e4ddf654beae6",
-    "workspaceHash": "sha256:421437e13169d2b51753544be4e76057165f1853b75b4ed90725c538d57a0aae"
+    "sha256": "sha256:0906d100553c640756c33ed0247f9df905f0a393dab03b47ddc235a995f9c9d3",
+    "workspaceHash": "sha256:0fc64a841d9b8b227a8ff0be56d31c4fce502dcb45138a081d86f77f948e3a28"
   },
   "capture": {
     "fingerprint": "sha256:befdd7bda2b51a5acec617f8090f2d550b9b4b4624a6e90a863062fe68c8f941",
@@ -18,7 +18,7 @@
     {
       "video": {
         "artifact": "griffin-build-replay.mp4",
-        "sha256": "sha256:91420acc00c1753952658ad25d41b921c33de3b4c64b448e478ac21cebbf629c",
+        "sha256": "sha256:04c0812a323e8e0ec4f8b52f31a486a717a059367895b02ca2132041748b2e7b",
         "byteLength": 591900
       },
       "motions": [
@@ -26,28 +26,28 @@
           "name": "wing_flap",
           "duration": 0.8,
           "artifact": "griffin-wing_flap.mp4",
-          "sha256": "sha256:d0179072791bd49974ca4fce7112d8b4893bb7831051b755b417db51da2d39c1",
+          "sha256": "sha256:4c866eb6812d8ee91421d783ebbc5c220f89bc68a988dd8c3aa2c2ee657ceb52",
           "byteLength": 72544
         },
         {
           "name": "idle",
           "duration": 3,
           "artifact": "griffin-idle.mp4",
-          "sha256": "sha256:611963174297d5db740b67796efd9d4dc8853a2af4eba68bba3ab83b6f196d19",
+          "sha256": "sha256:a2e0fe7141a59cca4f47853a13c020024db95eb4beaaa013f55d702abc08138d",
           "byteLength": 235032
         },
         {
           "name": "wing_display",
           "duration": 2.4,
           "artifact": "griffin-wing_display.mp4",
-          "sha256": "sha256:ae83173126e08991362b502232a5da5216654ef25b63d2a2fe41eeb10240d976",
+          "sha256": "sha256:eb0864bd285d8c705a8776a259f2091fdad96a2747b84b2dae620a5d82ff5a48",
           "byteLength": 151132
         }
       ],
       "packageName": "models",
       "entryName": "griffin_boss",
       "closureHash": "sha256:da84694898ec3668b394f33f8e401beb7b654188921d83ab016cc00ac27873ef",
-      "buildKey": "sha256:5fd6a9508e7f7480d643d7b4b6c931031e593b0ee623302954959a3b5fb4705a",
+      "buildKey": "sha256:1b71e38d81c8336f9de911abfe67cf615ce35d24955f51becf894ccfa4fdd63d",
       "productHash": "sha256:b11fbb91b3a3aef1d7379ef197adbecffdfc44a6905c1e43b7a4ea8c51930ba6",
       "artifact": "griffin-build-replay.gif",
       "poster": "griffin-poster.png",
@@ -62,7 +62,7 @@
     {
       "video": {
         "artifact": "fox-build-replay.mp4",
-        "sha256": "sha256:5414b2f04e1ddb8525cbfe2baf1067b27e39b62689029c801e01b14762e3d692",
+        "sha256": "sha256:40657f1465a6de667dca86ab755fcaa4684e5ec85fe0b27fda819b53f3436e87",
         "byteLength": 216465
       },
       "motions": [
@@ -70,49 +70,49 @@
           "name": "tail_wag",
           "duration": 2.4,
           "artifact": "fox-tail_wag.mp4",
-          "sha256": "sha256:4e13435e0984f3b05015e45df17e47e72aa7c70b06c710ce50bfdb9f2cc97bbd",
+          "sha256": "sha256:20cc0f9547268532561aafdb74fb25e188f8533153b6449c329bf5fbdddcdcdc",
           "byteLength": 152631
         },
         {
           "name": "quad_idle",
           "duration": 2.4,
           "artifact": "fox-quad_idle.mp4",
-          "sha256": "sha256:66de7559a78e7e90bcd4b0ccdead53519acb09bb5f75f1239e8d43047316f99b",
+          "sha256": "sha256:5067958b4c7944142bce9d9863c834a9420f0ff988097c59536d54cc4be91610",
           "byteLength": 162239
         },
         {
           "name": "quad_walk",
           "duration": 1.2,
           "artifact": "fox-quad_walk.mp4",
-          "sha256": "sha256:0a4891587a3f37320dee36a5a6e44024ba17a4a8af07ce7f1d27a90e8cd04dd9",
+          "sha256": "sha256:be9fb76bd4014d4c227ec9ef91cbae274202145d3c112daeda7584843b7d3af6",
           "byteLength": 90637
         },
         {
           "name": "quad_bite",
           "duration": 0.72,
           "artifact": "fox-quad_bite.mp4",
-          "sha256": "sha256:861e1167e6941571d0086cbfd203ea4272abc2c1dc2c8ccddb81d27602298fe8",
+          "sha256": "sha256:67132279a2539fa447c59d1349ffed556217588a2a021ecb7d3a254ec633b1a6",
           "byteLength": 73931
         },
         {
           "name": "quad_trot",
           "duration": 0.88,
           "artifact": "fox-quad_trot.mp4",
-          "sha256": "sha256:11ff9859dfd43d5db82113109a333c5d81b5f385b9a6a53cfb596c579aeebda4",
+          "sha256": "sha256:660238dd5a04eedf50d394cc70347d66d5cc2cccd953d48167d3d03eaea653d7",
           "byteLength": 69983
         },
         {
           "name": "quad_gallop",
           "duration": 0.68,
           "artifact": "fox-quad_gallop.mp4",
-          "sha256": "sha256:44a163a665f501e1bfa661c44426113ffead697f8e58c7adcd0cae10adee369a",
+          "sha256": "sha256:58623efb5782da09af86a009347d413f9064d4717a902d2a0492b0f4a30ac076",
           "byteLength": 61340
         }
       ],
       "packageName": "models",
       "entryName": "red_fox",
       "closureHash": "sha256:3754a18436e8667d8148bfe0198205932de296890cc7a68ee40eb200f6300bb1",
-      "buildKey": "sha256:d7c62c4f0a16750eacd1416701c2489e24009ec6a71fe7d03f39e92822b0f252",
+      "buildKey": "sha256:5dd24ebf6262366bdb4e4b4d1795b8396df4c8c737b788640e1a8cebe9f92ce2",
       "productHash": "sha256:2045715aeef88fd9593064e5cf99101ea19f36f1517880b0b428a183c242a8f6",
       "artifact": "fox-build-replay.gif",
       "poster": "fox-poster.png",
@@ -127,7 +127,7 @@
     {
       "video": {
         "artifact": "goblin-build-replay.mp4",
-        "sha256": "sha256:382d94c56f47152da0dbfc1854151ef43bbdbc2fe0ac4a4b8b8dacda5a6f9a81",
+        "sha256": "sha256:ebf208ad193f08bb149976db6a42c5ab5fe959b5e2e5a724181ba32c60b41d30",
         "byteLength": 210433
       },
       "motions": [
@@ -135,56 +135,56 @@
           "name": "goblin_idle",
           "duration": 2.4,
           "artifact": "goblin-goblin_idle.mp4",
-          "sha256": "sha256:59ec9605ec7c18909d3319f33b66a80558923c995542ea9784943a280ba7283f",
+          "sha256": "sha256:51b7d1cf066f69f965daf334cb295dc955f17d0a11fe1e3b4c88e55d4ef4d78d",
           "byteLength": 161610
         },
         {
           "name": "barricade_bash",
           "duration": 1.3,
           "artifact": "goblin-barricade_bash.mp4",
-          "sha256": "sha256:bf662d33da88065b0c7755cc15bc28572f755f22753678d4e28d9bd2bc12c56a",
+          "sha256": "sha256:25a775ce3c41e90a9e7e7930fa569e163072e1ec1ff788baab6b62152c1b14fe",
           "byteLength": 106596
         },
         {
           "name": "goblin_challenge",
           "duration": 2,
           "artifact": "goblin-goblin_challenge.mp4",
-          "sha256": "sha256:37accc7e6952eda037773682f8ea0154a049ac776193b1d3fcd890031543fdde",
+          "sha256": "sha256:c179778e047af6295f5d197d158b1dd204df91ed65ad999c0446ae830e033695",
           "byteLength": 142584
         },
         {
           "name": "slash",
           "duration": 0.7,
           "artifact": "goblin-slash.mp4",
-          "sha256": "sha256:4069f8356211e7b613f0c001016bcff67cd26a13de637525a6a0d42cf15110e4",
+          "sha256": "sha256:775c6219014af224129b62a6c5bc71e68170c6e1dd9b0883f8fab0c5fe8a7c20",
           "byteLength": 45204
         },
         {
           "name": "biped_walk",
           "duration": 1.1,
           "artifact": "goblin-biped_walk.mp4",
-          "sha256": "sha256:8a7f555fad4bf700e5cdd13ab8cce4b0b5e2a4c34df143266c8a4f471af0bedc",
+          "sha256": "sha256:04b79b729ca44f1ea815da66626e9743633415338f2b6d5b2de12ba6079d2f25",
           "byteLength": 86539
         },
         {
           "name": "biped_death_front",
           "duration": 1,
           "artifact": "goblin-biped_death_front.mp4",
-          "sha256": "sha256:c6c70a07a668e4ace7907111ff1c0cb99b67a5ec48bf1bd7362a556646a1b74d",
+          "sha256": "sha256:9de5514852aff4f28c2859a30ab1511d950e8fb5b7cd741bc944f07ea6591178",
           "byteLength": 56118
         },
         {
           "name": "biped_hit_light",
           "duration": 0.4,
           "artifact": "goblin-biped_hit_light.mp4",
-          "sha256": "sha256:aebfcfd78d07fae7eef9fb9e2f2ca5ef742f63b869f6562508fd57545d44628e",
+          "sha256": "sha256:b174af1fe11c50c23c359ad0477b3d2ef0868a8791108685bc150acf738b0437",
           "byteLength": 40186
         }
       ],
       "packageName": "models",
       "entryName": "goblin_raider",
       "closureHash": "sha256:4535e631faf591a83333c490bd6f0ff465699b5ea583d35331cdf94da157fffd",
-      "buildKey": "sha256:3c965047804dfcdecbc80fc53e3a0b55ad0024c845303e2dee61025c06a1c318",
+      "buildKey": "sha256:b7e21360ecfb3bcd91672670dc330d01f45dfb7a4f845777e5372f1ef360cbee",
       "productHash": "sha256:1221ea9e411e89457cdeefb96ff4b71ef88515caff601ce06d1b3b674597812a",
       "artifact": "goblin-build-replay.gif",
       "poster": "goblin-poster.png",

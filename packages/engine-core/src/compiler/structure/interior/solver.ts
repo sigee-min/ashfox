@@ -10,6 +10,7 @@ import {
 import { compileAllDraperies } from './drapery';
 import {
   WALL_BACKED_KINDS,
+  effectivePropFacing,
   frontCellsOfRect,
   propCellRect,
   solvePropFacings,
@@ -232,7 +233,10 @@ const resolvePropSpecs = (
       for (const [cx, cz] of propFootprintCoords(placedSpec, rx, rz, bounds)) {
         addOccupied(occupied, cellKey(cx, cz), y0, y1);
       }
-      for (const [fx, fz] of frontCellsOfRect(propCellRect(placedSpec), placedSpec.facing)) {
+      for (const [fx, fz] of frontCellsOfRect(
+        propCellRect(placedSpec),
+        effectivePropFacing(placedSpec),
+      )) {
         addOccupied(reservedFront, cellKey(fx, fz), y0, y1);
       }
     }

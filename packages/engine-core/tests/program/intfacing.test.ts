@@ -236,6 +236,26 @@ structure cp_test {
   );
   assert.equal(rugSolved.placed_props.find((p) => p.id === 'lt')?.nudged, false);
   assert.ok(rugSolved.clearance.clear_path_cells.some((c) => c[0] === 3 && c[2] === 3));
+
+  // Verify solver scores effective rotated orientation when rotation_deg is authored and facing is omitted.
+  const rotRoom = makeRoom([
+    {
+      id: 'rot_chair',
+      kind: 'chair',
+      at: [1, 1, 1],
+      facing: 'south',
+      rotation_deg: 90,
+      facing_explicit: false,
+    },
+  ]);
+  const rotSolved = solvePropFacings(rotRoom, rotRoom.props!);
+  const rotChair = rotSolved.find((p) => p.id === 'rot_chair')!;
+  const rotFacing = rotChair.facing;
+  assert.notEqual(
+    rotFacing,
+    'south',
+    'Base south + 90deg faces west into wall at (1,1,1) and must be avoided',
+  );
 };
 
 testFacingSolverAndExplicitPreservation();
