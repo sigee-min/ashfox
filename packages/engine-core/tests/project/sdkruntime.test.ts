@@ -458,14 +458,17 @@ const runRuntimeChecks = async (): Promise<void> => {
   assert.deepEqual(runtime.getStats().vfx, { active: 0, pooled: 3 });
 
   // 8. Instanced crowds: one draw per template mesh, shared resources, LOD tiers > 0 skipped.
+  // Skinned meshes are instanced in their bind pose so animated models render whole.
   const crowd = await runtime.spawnInstanced('crowd.knight', 500);
-  assert.equal(crowd.drawCalls, 1, 'skinned meshes and secondary LOD tiers are not instanced');
-  assert.equal(crowd.meshes[0]!.geometry, knight.shield.geometry);
-  assert.equal(crowd.meshes[0]!.count, 500);
+  assert.equal(crowd.drawCalls, 2, 'skinned body and static shield; secondary LOD tiers skipped');
+  assert.equal(crowd.meshes[0]!.geometry, knight.skinned.geometry);
+  assert.equal((crowd.meshes[0] as unknown as THREE.SkinnedMesh).isSkinnedMesh, undefined);
+  assert.equal(crowd.meshes[1]!.geometry, knight.shield.geometry);
+  assert.equal(crowd.meshes[1]!.count, 500);
   crowd.setTransform(7, [3, 0, 4], [0, Math.PI, 0]);
   crowd.commit();
   const m = new THREE.Matrix4();
-  crowd.meshes[0]!.getMatrixAt(7, m);
+  crowd.meshes[1]!.getMatrixAt(7, m);
   const pos = new THREE.Vector3().setFromMatrixPosition(m);
   assert.ok(
     Math.abs(pos.x - 2.5) < 1e-6 && Math.abs(pos.y - 1) < 1e-6 && Math.abs(pos.z - 4) < 1e-6,

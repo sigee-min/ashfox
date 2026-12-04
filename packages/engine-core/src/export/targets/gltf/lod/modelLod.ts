@@ -7,6 +7,7 @@ import {
   type CubeFaceDirection,
   type CubeNode,
   type CylinderNode,
+  type PlaneNode,
   type ProjectDocument,
   type SceneNode,
   type TaperNode,
@@ -16,17 +17,19 @@ import { effectivelyVisibleSceneNodeIds } from '../../../../sceneVisibility';
 import type { CanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { compileOpaqueCubeFaceOcclusion } from '../../../occlusion/cube';
 import { compileGltfCubePrimitiveData } from '../mesh/cube';
+import { compileGltfPlanePrimitiveData } from '../mesh/plane';
+import type { GltfPrimitiveData } from '../data';
 import type { GltfSceneCompileOptions } from '../graph';
 import type { LinearRgb } from '../../../../textures/colorSpace';
 import { resolveLod2FaceColor } from './lodMat';
 import {
   LOD1_TRIS,
   LOD2_MAX_TRIS,
-  SCALE,
   childrenOf,
   collectLodTextures,
   computeModelBoundsAndPartSizes,
   filterLodAnims,
+  lodGeometryOptions,
   modelRestFrames,
   selectCubes,
   type ModelBoundsAnalysis,
@@ -35,7 +38,6 @@ import {
 import { compileGltfCustomPrimitiveData } from '../mesh/primMesh';
 import { transformPrimitiveByWorldMat4, type Mat4 } from '../mesh/rigid';
 import { isIdentityRotation, isIdentityScale } from '../../../../math/vec3';
-import { addVec3 } from '../spatial';
 
 const BONE_DROP = 0.55;
 
@@ -53,6 +55,15 @@ interface Lod2Ctx {
   indices: number[];
   partCount: number;
 }
+
+type LodPartNode = CubeNode | TaperNode | WedgeNode | CylinderNode | PlaneNode;
+
+const isLodPart = (node: SceneNode): node is LodPartNode =>
+  node.kind === 'cube' ||
+  node.kind === 'taper' ||
+  node.kind === 'wedge' ||
+  node.kind === 'cylinder' ||
+  node.kind === 'plane';
 
 const boneDepth = (id: string, nodes: Readonly<Record<string, SceneNode>>) => {
   let d = 0;
@@ -117,20 +128,10 @@ const pickFlatBones = (
 
 const remapNode = (
   node: SceneNode,
-  doc: ProjectDocument,
   kept: ReadonlySet<string>,
   flat: ReadonlyMap<string, string>,
 ): SceneNode | null => {
-  if (
-    node.kind === 'plane' ||
-    ((node.kind === 'cube' ||
-      node.kind === 'taper' ||
-      node.kind === 'wedge' ||
-      node.kind === 'cylinder') &&
-      !kept.has(node.id))
-  ) {
-    return null;
-  }
+  if (isLodPart(node) && !kept.has(node.id)) return null;
   if (node.kind === 'bone') {
     if (flat.has(node.id)) return null;
     const t = node.transform;
@@ -146,14 +147,11 @@ const remapNode = (
     sealCanonicalBoneFrame(copy);
     return copy;
   }
+  // A flattened bone is a pure translation (isLeafBone), and child translations are
+  // origin - parentOrigin with absolute origins, so composing the rest matrices
+  // (grandparent * bone * child) leaves the child's position unchanged: only re-parent.
   const fp = node.parentId ? flat.get(node.parentId) : undefined;
-  const pn = fp && node.parentId ? doc.scene.nodes[node.parentId] : undefined;
-  const pos = addVec3(node.transform.position, pn?.transform.position ?? [0, 0, 0]);
-  return {
-    ...node,
-    parentId: fp ?? node.parentId,
-    transform: { ...node.transform, position: pos },
-  };
+  return fp ? { ...node, parentId: fp } : node;
 };
 
 /** Produces a simplified LOD1 ProjectDocument by pruning small parts and flattening leaf bones. */
@@ -165,7 +163,7 @@ export const buildModelLod1Document = (document: ProjectDocument): ProjectDocume
   const flat = pickFlatBones(document.scene.nodes, vis, kept, analysis, protectedBones);
   const nodes: Record<string, SceneNode> = {};
   for (const node of Object.values(document.scene.nodes)) {
-    const out = vis.has(node.id) ? remapNode(node, document, kept, flat) : null;
+    const out = vis.has(node.id) ? remapNode(node, kept, flat) : null;
     if (out) nodes[node.id] = out;
   }
   return {
@@ -182,11 +180,22 @@ const faceColor = (
   uv?: readonly [number, number, number, number],
 ) => resolveLod2FaceColor(ctx.doc, ctx.rasters, ctx.colorsCache, tid, uv);
 
-const appendLod2Prims = (
+const lod2PartPrims = (
   ctx: Lod2Ctx,
-  node: CubeNode | TaperNode | WedgeNode | CylinderNode,
-  world: Mat4,
-): void => {
+  node: LodPartNode,
+): { prims: GltfPrimitiveData[]; rgbs: LinearRgb[] } => {
+  if (node.kind === 'plane') {
+    const prims = compileGltfPlanePrimitiveData(ctx.doc, node, ctx.opts);
+    const faces = (['front', 'back'] as const).filter(
+      (d) => d === 'front' || node.sidedness === 'double',
+    );
+    const enabled = faces.filter((d) => node.faces[d].enabled);
+    const rgbs = enabled.map((d) => {
+      const face = node.faces[d];
+      return faceColor(ctx, face.textureId, face.uv);
+    });
+    return { prims, rgbs };
+  }
   const prims =
     node.kind === 'cube'
       ? compileGltfCubePrimitiveData(ctx.doc, node, ctx.opts)
@@ -199,10 +208,15 @@ const appendLod2Prims = (
       : buildPrimitivePolygons(node)
           .filter((p) => node.faces[p.direction].enabled && p.vertices.length >= 3)
           .map((p) => p.direction);
+  const rgbs = dirs.map((d) => faceColor(ctx, node.faces[d].textureId, node.faces[d].uv));
+  return { prims, rgbs };
+};
+
+const appendLod2Prims = (ctx: Lod2Ctx, node: LodPartNode, world: Mat4): void => {
+  const { prims, rgbs } = lod2PartPrims(ctx, node);
   for (let pIdx = 0; pIdx < prims.length; pIdx += 1) {
-    const dir = dirs[pIdx]!;
     const prim = transformPrimitiveByWorldMat4(prims[pIdx]!, world, null);
-    const rgb = faceColor(ctx, node.faces[dir].textureId, node.faces[dir].uv);
+    const rgb = rgbs[pIdx]!;
     const base = ctx.positions.length / 3;
     for (let i = 0; i < prim.positions.length; i += 3) {
       ctx.positions.push(prim.positions[i]!, prim.positions[i + 1]!, prim.positions[i + 2]!);
@@ -214,35 +228,37 @@ const appendLod2Prims = (
 };
 
 const walkLod2 = (ctx: Lod2Ctx, node: SceneNode): void => {
-  if (
-    (node.kind === 'cube' ||
-      node.kind === 'taper' ||
-      node.kind === 'wedge' ||
-      node.kind === 'cylinder') &&
-    ctx.kept.has(node.id)
-  ) {
+  if (isLodPart(node) && ctx.kept.has(node.id)) {
     appendLod2Prims(ctx, node, ctx.worlds.get(node.id)!);
     ctx.partCount += 1;
   }
   for (const ch of ctx.kids.get(node.id) ?? []) walkLod2(ctx, ch);
 };
 
+const retainedPartsDocument = (
+  document: ProjectDocument,
+  kept: ReadonlySet<string>,
+): ProjectDocument => {
+  const nodes: Record<string, SceneNode> = {};
+  for (const node of Object.values(document.scene.nodes))
+    if (!isLodPart(node) || kept.has(node.id)) nodes[node.id] = node;
+  return { ...document, scene: { ...document.scene, nodes } };
+};
+
 /** Builds a baked vertex-colored LOD2 silhouette mesh for a ProjectDocument. */
 export const buildModelLod2Mesh = (document: ProjectDocument): ModelLod2Mesh => {
   const vis = effectivelyVisibleSceneNodeIds(document);
   const a = computeModelBoundsAndPartSizes(document);
-  const opts: GltfSceneCompileOptions = {
-    writer: undefined as never,
-    materialByTextureId: new Map(),
-    singleSidedMaterialByTextureId: new Map(),
-    unitScale: SCALE,
-    cubeFaceOcclusion: compileOpaqueCubeFaceOcclusion(document),
-  };
+  const kept = selectCubes(a, Math.min(a.lod0TriCount * LOD1_TRIS, LOD2_MAX_TRIS), true);
+  // Occlusion runs on the retained part set: a face hidden only by a pruned part stays.
+  const opts = lodGeometryOptions(
+    compileOpaqueCubeFaceOcclusion(retainedPartsDocument(document, kept)),
+  );
   const ctx: Lod2Ctx = {
     doc: document,
     kids: childrenOf(document, vis),
     worlds: modelRestFrames(document, vis).worlds,
-    kept: selectCubes(a, Math.min(a.lod0TriCount * LOD1_TRIS, LOD2_MAX_TRIS)),
+    kept,
     opts,
     rasters: new Map(),
     colorsCache: new Map(),

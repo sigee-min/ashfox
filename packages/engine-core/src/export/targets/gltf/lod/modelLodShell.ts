@@ -1,10 +1,13 @@
 import { compareText } from '@ashfox/internal-contracts';
 import {
   CUBE_FACE_DIRECTIONS,
+  PLANE_FACE_DIRECTIONS,
   cubeGeometryPivot,
+  isExpressionVariantNode,
   cubeUnrotatedBounds,
   type CubeNode,
   type CylinderNode,
+  type PlaneNode,
   type ProjectDocument,
   type SceneNode,
   type TaperNode,
@@ -14,11 +17,16 @@ import {
 } from '../../../../model';
 import { effectivelyVisibleSceneNodeIds } from '../../../../sceneVisibility';
 import { compileOpaqueCubeFaceOcclusion, type CubeFaceOcclusion } from '../../../occlusion/cube';
+import type { GltfSceneCompileOptions } from '../graph';
+import { GltfBinaryWriter } from '../mesh/binary';
+import { compileGltfPlanePrimitiveData } from '../mesh/plane';
 import { measureCustomPrimMetrics } from '../mesh/primMesh';
 import type { Mat4 } from '../mesh/rigid';
 import { buildRestMaps, computeWorldMatrices } from '../scene';
+import { subtractVec3 } from '../spatial';
 
-export const [SCALE, LOD1_TRIS, LOD2_MAX_TRIS] = [1 / 16, 0.55, 60];
+const SCALE = 1 / 16;
+export const [LOD1_TRIS, LOD2_MAX_TRIS] = [0.55, 60];
 const SMALL_VOL = 0.015;
 
 interface ModelPartSize {
@@ -26,6 +34,10 @@ interface ModelPartSize {
   readonly kind: 'cube' | 'plane' | 'taper' | 'wedge' | 'cylinder';
   readonly volume: number;
   readonly triCount: number;
+  /** Expression variant planes: always retained, their scale channels drive the face. */
+  readonly pinned?: boolean;
+  /** Collapsed to zero scale at rest, so a static (unskinned) proxy never shows it. */
+  readonly restHidden?: boolean;
 }
 export interface ModelBoundsAnalysis {
   readonly totalPartVolume: number;
@@ -160,16 +172,58 @@ const measureCustomPrimNode = (
   ctx.tris += triCount;
 };
 
+/** Geometry-only compile options for LOD measurement and the untextured LOD2 proxy. */
+export const lodGeometryOptions = (
+  cubeFaceOcclusion?: CubeFaceOcclusion,
+): GltfSceneCompileOptions => ({
+  writer: new GltfBinaryWriter(),
+  materialByTextureId: new Map(),
+  singleSidedMaterialByTextureId: new Map(),
+  unitScale: SCALE,
+  ...(cubeFaceOcclusion ? { cubeFaceOcclusion } : {}),
+});
+
+/**
+ * Planes are first-class LOD parts. Their importance is the volume of the cube
+ * whose face has the plane's world area (area^1.5, source units), so faces,
+ * tufts, wings and plane-only props compete with volumetric parts instead of
+ * scoring zero.
+ */
+const measurePlaneNode = (ctx: BoundsCtx, node: PlaneNode, world: Mat4): void => {
+  const prims = compileGltfPlanePrimitiveData(ctx.doc, node, lodGeometryOptions());
+  const triCount = prims.reduce((sum, prim) => sum + prim.indices.length / 3, 0);
+  const restHidden = (ctx.volumeScales.get(node.id) ?? 1) === 0;
+  let area = 0;
+  const front = prims[0];
+  if (front && !restHidden) {
+    const w = [0, 1, 2, 3].map((i) =>
+      transformPointMat4(world, [
+        front.positions[i * 3]!,
+        front.positions[i * 3 + 1]!,
+        front.positions[i * 3 + 2]!,
+      ]),
+    );
+    for (const p of w)
+      for (let i = 0; i < 3; i += 1)
+        [ctx.min[i], ctx.max[i]] = [Math.min(ctx.min[i]!, p[i]!), Math.max(ctx.max[i]!, p[i]!)];
+    const [u, v] = [subtractVec3(w[1]!, w[0]!), subtractVec3(w[3]!, w[0]!)];
+    area =
+      Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) /
+      SCALE ** 2;
+  }
+  const volume = area ** 1.5;
+  const pinned = isExpressionVariantNode(node);
+  ctx.parts.set(node.id, { id: node.id, kind: 'plane', volume, triCount, pinned, restHidden });
+  ctx.vol += volume;
+  ctx.tris += triCount;
+};
+
 const walkBounds = (ctx: BoundsCtx, node: SceneNode): void => {
   const world = ctx.worlds.get(node.id)!;
   if (node.kind === 'cube') measureCubeNode(ctx, node, world);
   else if (node.kind === 'taper' || node.kind === 'wedge' || node.kind === 'cylinder') {
     measureCustomPrimNode(ctx, node, world);
-  } else if (node.kind === 'plane') {
-    const triCount = node.sidedness === 'double' ? 4 : 2;
-    ctx.parts.set(node.id, { id: node.id, kind: 'plane', volume: 0, triCount });
-    ctx.tris += triCount;
-  }
+  } else if (node.kind === 'plane') measurePlaneNode(ctx, node, world);
   for (const ch of ctx.kids.get(node.id) ?? []) walkBounds(ctx, ch);
 };
 
@@ -215,32 +269,49 @@ export const computeModelBoundsAndPartSizes = (document: ProjectDocument): Model
   };
 };
 
-/** Selects retained volumetric parts up to a target triangle budget for LOD simplification. */
+/**
+ * Selects retained LOD parts (volumetric and plane) up to a triangle budget. Pinned
+ * expression planes are always kept. `staticPose` (the unskinned LOD2 proxy) drops
+ * parts collapsed to zero scale at rest, such as inactive expression variants.
+ */
 export const selectCubes = (
   a: ModelBoundsAnalysis,
   maxTris = a.lod0TriCount * LOD1_TRIS,
+  staticPose = false,
 ): ReadonlySet<string> => {
-  const cubes = [...a.parts.values()].filter((p) => p.kind !== 'plane');
-  const kept = cubes.filter((p) => p.volume >= a.totalPartVolume * SMALL_VOL);
-  const work = kept.length > 0 ? kept : cubes;
-  let tris = work.reduce((s, p) => s + p.triCount, 0);
-  if (tris <= maxTris || work.length <= 2) return new Set(work.map((p) => p.id));
+  const parts = [...a.parts.values()].filter((p) => !(staticPose && p.restHidden));
+  const pinned = parts.filter((p) => p.pinned);
+  const free = parts.filter((p) => !p.pinned);
+  const kept = free.filter((p) => p.volume >= a.totalPartVolume * SMALL_VOL);
+  const work = kept.length > 0 ? kept : free;
+  const retained = new Set(pinned.map((p) => p.id));
+  let tris = [...pinned, ...work].reduce((s, p) => s + p.triCount, 0);
+  if (tris <= maxTris || work.length <= 2) {
+    for (const p of work) retained.add(p.id);
+    return retained;
+  }
   const sorted = [...work].sort((x, y) => x.volume - y.volume || compareText(x.id, y.id));
   let head = 0;
   while (tris > maxTris && sorted.length - head > 2) tris -= sorted[head++]!.triCount;
-  const retained = new Set<string>();
   for (let i = head; i < sorted.length; i += 1) retained.add(sorted[i]!.id);
   return retained;
 };
 
-/** Collects textures referenced by retained LOD1 scene nodes. */
+/** Collects textures referenced by retained LOD1 scene nodes, planes included. */
 export const collectLodTextures = (
   doc: ProjectDocument,
   nodes: Readonly<Record<string, SceneNode>>,
 ): Record<string, TextureAsset> => {
   const textures: Record<string, TextureAsset> = {};
   for (const out of Object.values(nodes)) {
-    if (out.kind === 'bone' || out.kind === 'locator' || out.kind === 'plane') continue;
+    if (out.kind === 'bone' || out.kind === 'locator') continue;
+    if (out.kind === 'plane') {
+      for (const d of PLANE_FACE_DIRECTIONS) {
+        const tid = out.faces[d].textureId;
+        if (tid && doc.textures[tid]) textures[tid] = doc.textures[tid]!;
+      }
+      continue;
+    }
     for (const d of CUBE_FACE_DIRECTIONS) {
       const tid = out.faces[d].textureId;
       if (tid && doc.textures[tid]) textures[tid] = doc.textures[tid]!;
