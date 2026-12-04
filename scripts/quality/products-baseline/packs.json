@@ -7,12 +7,12 @@
     {
       "input": "showcase/.ashfoxworkspace",
       "ok": true,
-      "sourceHash": "sha256:2c757ad4e306a15bcd3e089c97db95db17cbf98f7a6429dbf9082570f111d880",
+      "sourceHash": "sha256:8dc96d5564d552fd35d7aefc1ee7e9d6f4c22c2d5bbf854926bd58b68185ea72",
       "products": [],
       "files": [
         {
           "path": "assets/showcase_pack/resource-pack/ashfox-lineage.json",
-          "sha256": "4e67b20f391ca0fea7a1dbe70737cb63adaa311136b3d3936f7d195331c82456"
+          "sha256": "3bf750a4ee5e33dde4203dc499abafe718390fa538e647a98983b3ff535489f5"
         },
         {
           "path": "assets/showcase_pack/resource-pack/assets/ashfox/blockstates/block/rune_bricks.json",
@@ -84,7 +84,7 @@
         },
         {
           "path": "assets/showcase_pack/showcase_pack.zip",
-          "sha256": "97fd00e67e7e3eece577b6833acac52520ceb0cf1a6ea684f441c67769f52fa9"
+          "sha256": "4c1e9005b807a2eb16cba6d47cc3e758c58c672c8ac36700c14e67f07c94f8c3"
         },
         {
           "path": "assets/survival_ogg/game-assets/assets.json",
