@@ -24,6 +24,7 @@ import type {
   WorldScatterSpec,
   WorldSettlementSpec,
   WorldSourceUnit,
+  WorldStructureImport,
   WorldTerrainEdge,
   WorldTerrainSpec,
   WorldWaypointRef,
@@ -42,18 +43,14 @@ import {
 } from './parseBlocks';
 import { parseBridgeBlock, parseCaveBlock, parsePoiBlock, parseTopPlaceStmt } from './parseExtra';
 import { parseLandmarkBlock, parseZoneBlock } from './parsePlay';
-import {
-  failWorld,
-  failWorldImport,
-  readClimate,
-  readLandform,
-  readWorldHeight,
-} from './parseSpec';
+import { failWorld, readClimate, readLandform, readWorldHeight } from './parseSpec';
+import { validateStructureImports, validateWorldBounds } from './validate';
 
 interface WorldDraft {
   readonly file: string;
   readonly outputs: RawDeclaredOutput[];
   readonly previews: RawDeclaredPreview[];
+  readonly structureImports: WorldStructureImport[];
   terrain: ParsedTerrainBlock | null;
   atmosphere: WorldSourceUnit['atmosphere'] | null;
   landform: WorldLandform | null;
@@ -83,6 +80,9 @@ interface WorldDraft {
   };
 }
 
+/** Declaration span of each parsed world item, for diagnostics raised after the walk. */
+const ITEM_SPANS = new WeakMap<object, SourceSpan>();
+
 const addUniqueItem = <T extends { readonly name: string }>(
   list: T[],
   names: Set<string>,
@@ -93,6 +93,7 @@ const addUniqueItem = <T extends { readonly name: string }>(
 ): void => {
   if (names.has(item.name)) failWorld(file, span, `unique ${kind} name`, item.name);
   names.add(item.name);
+  ITEM_SPANS.set(item, span);
   list.push(item);
 };
 
@@ -292,6 +293,7 @@ const createEmptyDraft = (file: string): WorldDraft => ({
   file,
   outputs: [],
   previews: [],
+  structureImports: [],
   terrain: null,
   atmosphere: null,
   landform: null,
@@ -399,9 +401,9 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
   const top = parseTopWorldDecl(source, file);
   const draft = createEmptyDraft(file);
   for (const stmt of top.block.statements) {
-    // No world construct consumes an imported declaration, so an import would be a silent no-op.
+    // Imports name structure sources consumed by settlement `place`; validated after the walk.
     if (stmt.kind === 'import')
-      failWorldImport(file, stmt.span, 'world statement (worlds take no imports)', stmt.alias);
+      draft.structureImports.push({ alias: stmt.alias, path: stmt.path, span: stmt.span });
     else if (stmt.kind === 'assign') handleTopAssign(stmt, draft);
     else if (stmt.kind === 'named-block') handleNamedBlock(stmt, draft);
     else if (stmt.kind === 'bare' && stmt.stmtKind === 'place')
@@ -422,11 +424,19 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
     edge: resolveWorldEdge(baseTerrain.edge, regions),
   };
   validateAllRoutes(draft, regions);
+  validateStructureImports(draft.structureImports, draft.settlements, file);
+  const fallbackSpan = top.span;
+  validateWorldBounds(
+    { ...draft, terrain, regions, atmosphere: draft.atmosphere ?? ATMOSPHERE_DEFAULTS.clear_day },
+    file,
+    (item) => ITEM_SPANS.get(item) ?? fallbackSpan,
+  );
   return deepFreeze({
     kind: 'world',
     id: top.name,
     outputs: draft.outputs,
     previews: draft.previews,
+    structureImports: draft.structureImports,
     terrain,
     atmosphere: draft.atmosphere ?? ATMOSPHERE_DEFAULTS.clear_day,
     regions,

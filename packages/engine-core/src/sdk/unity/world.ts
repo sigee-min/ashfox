@@ -5,6 +5,10 @@
  * Queries take and return Unity-space positions; `.world.json` stays in glTF space and
  * every read crosses `AshfoxGltfSpace`.
  */
+import { ENCOUNTER_SEED_MIX, ENCOUNTER_XORSHIFT } from '../encounterRoll';
+
+const [XA, XB, XC] = ENCOUNTER_XORSHIFT;
+
 export const CS_WORLD_TYPES: readonly string[] = [
   '    [Serializable] public sealed class AshfoxWorldTimeStage { public string stage = "golden_hour"; public float sunElevationDeg; public float sunAzimuthDeg; public string skyColor = ""; public string horizonColor = ""; public string fogColor = ""; public float fogDensity; public float[] ambientRgb = Array.Empty<float>(); }',
   '    [Serializable] public sealed class AshfoxWorldWeatherPreset { public string preset = "clear"; public string[] climates = Array.Empty<string>(); public float fogMultiplier = 1f; public float windSpeed; public float precipIntensity; }',
@@ -15,7 +19,7 @@ export const CS_WORLD_TYPES: readonly string[] = [
   '    [Serializable] public sealed class AshfoxWorldNavEdge { public string from = ""; public string to = ""; public float cost; public string kind = ""; }',
   '    [Serializable] public sealed class AshfoxWorldNavGraph { public AshfoxWorldNavNode[] nodes = Array.Empty<AshfoxWorldNavNode>(); public AshfoxWorldNavEdge[] edges = Array.Empty<AshfoxWorldNavEdge>(); }',
   '    [Serializable] public sealed class AshfoxWorldZoneBounds { public float minX; public float minZ; public float maxX; public float maxZ; }',
-  '    [Serializable] public sealed class AshfoxWorldEncounterEntry { public string model = ""; public float weight = 1f; public int countMin = 1; public int countMax = 1; public string time = "any"; public int crowd; }',
+  '    [Serializable] public sealed class AshfoxWorldEncounterEntry { public string model = ""; public double weight = 1.0; public int countMin = 1; public int countMax = 1; public string time = "any"; public int crowd; }',
   '    [Serializable] public sealed class AshfoxWorldEncounterSpec { public float cooldown = 30f; public int maxActive = 4; public AshfoxWorldEncounterEntry[] entries = Array.Empty<AshfoxWorldEncounterEntry>(); }',
   '    [Serializable] public sealed class AshfoxWorldZone { public string name = ""; public string kind = ""; public AshfoxWorldZoneBounds bounds = new AshfoxWorldZoneBounds(); public float danger; public AshfoxWorldEncounterSpec encounter; [NonSerialized] public readonly List<Vector3> spawnPoints = new List<Vector3>(); }',
   '    [Serializable] public sealed class AshfoxWorldManifest',
@@ -123,20 +127,23 @@ export const CS_WORLD_TYPES: readonly string[] = [
   '            if (Manifest.zones != null) foreach (var z in Manifest.zones) if (wx >= z.bounds.minX && wx <= z.bounds.maxX && wz >= z.bounds.minZ && wz <= z.bounds.maxZ) hits.Add(z);',
   '            return hits;',
   '        }',
+  `        private static uint EncounterNext(uint s) { s ^= s << ${XA}; s ^= s >> ${XB}; s ^= s << ${XC}; return s; }`,
   '        public AshfoxWorldEncounterRoll RollEncounter(string zoneName, int seed, string timeOfDay = "any")',
   '        {',
   '            AshfoxWorldZone zone = null; if (Manifest.zones != null) foreach (var z in Manifest.zones) if (z.name == zoneName) { zone = z; break; }',
   '            if (zone?.encounter?.entries == null || zone.spawnPoints.Count == 0) return null;',
   '            var pool = new List<AshfoxWorldEncounterEntry>(); foreach (var e in zone.encounter.entries) if (timeOfDay == "any" || e.time == "any" || e.time == timeOfDay) pool.Add(e);',
   '            if (pool.Count == 0) return null;',
-  '            float total = 0f; foreach (var e in pool) total += e.weight;',
-  '            var rng = new System.Random(seed); double r = rng.NextDouble() * total; AshfoxWorldEncounterEntry chosen = pool[pool.Count - 1];',
-  '            foreach (var e in pool) { r -= e.weight; if (r <= 0.0) { chosen = e; break; } }',
-  '            int raw = chosen.countMin + (chosen.countMax > chosen.countMin ? rng.Next(0, chosen.countMax - chosen.countMin + 1) : 0);',
+  `            uint s = unchecked((uint)seed ^ ${ENCOUNTER_SEED_MIX}u); if (s == 0u) s = ${ENCOUNTER_SEED_MIX}u;`,
+  '            double total = 0.0; foreach (var e in pool) total += e.weight;',
+  '            s = EncounterNext(s); double pick = (s / 4294967296.0) * total; AshfoxWorldEncounterEntry chosen = pool[pool.Count - 1];',
+  '            foreach (var e in pool) { if (pick < e.weight) { chosen = e; break; } pick -= e.weight; }',
+  '            int span = Math.Max(0, chosen.countMax - chosen.countMin);',
+  '            s = EncounterNext(s); int raw = chosen.countMin + (int)Math.Floor((s / 4294967296.0) * (span + 1));',
   '            int desired = chosen.crowd > 0 ? chosen.crowd : raw;',
-  '            int maxAct = zone.encounter.maxActive > 0 ? zone.encounter.maxActive : desired;',
-  '            int count = Math.Max(1, Math.Min(maxAct, desired));',
-  '            var pos = zone.spawnPoints[rng.Next(0, zone.spawnPoints.Count)];',
+  '            int maxAct = zone.encounter.maxActive;',
+  '            int count = Math.Max(1, maxAct > 0 ? Math.Min(maxAct, desired) : desired);',
+  '            s = EncounterNext(s); var pos = zone.spawnPoints[(int)Math.Floor((s / 4294967296.0) * zone.spawnPoints.Count)];',
   '            return new AshfoxWorldEncounterRoll { model = chosen.model, count = count, position = pos };',
   '        }',
   '        public void Dispose()',

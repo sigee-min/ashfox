@@ -160,7 +160,7 @@ const isOtherAssetGrammar = (source) =>
     source.trim(),
   ) ||
   (/^ashfox 1\s+module\b/u.test(source.trim()) &&
-    /\bexport\s+(?:mask|material|stamp|prefab|voice|seq|palette|element|emitter|recipe)\b/u.test(
+    /\bexport\s+(?:mask|material|tile|stamp|prefab|voice|seq|palette|element|emitter|recipe)\b/u.test(
       source,
     ));
 const isOtherAssetGrammarFile = (file, source) =>

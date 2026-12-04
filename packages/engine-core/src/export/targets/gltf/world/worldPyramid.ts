@@ -1,0 +1,194 @@
+import type { WorldProduct } from '../../../../compiler/world/contract';
+import {
+  ensureChunkColumnScratch,
+  writeColumnSample,
+  type ChunkColumnScratch,
+} from './worldColumns';
+
+/**
+ * How a coarse region derives its columns from the LOD0 block grid instead of sampling the
+ * heightfield again:
+ * - `ceilMax` (chunk LOD1+): a cell shows the highest LOD0 block it overlaps, rounded up to a
+ *   multiple of `layerM`, so a coarse top is never below the LOD0 top anywhere under it.
+ * - `min` (horizon): a cell shows the lowest LOD0 block it overlaps, so the horizon never pokes
+ *   above the streamed terrain.
+ * The cell's tile is the tile of the chosen (highest or lowest) blocks: the most frequent atlas
+ * slot among them, then the lowest slot index.
+ */
+export interface RegionDownsample {
+  readonly mode: 'ceilMax' | 'min';
+  /** Height quantum of `ceilMax` tops and the vertical wall layer of the region. */
+  readonly layerM: number;
+  /** Nominal LOD0 block step of the world (`computeWorldBaseStep`). */
+  readonly baseStepM: number;
+}
+
+/** LOD0 column partition of one world axis: every chunk fits whole columns, as LOD0 meshes. */
+interface AxisColumns {
+  readonly n0: number;
+  readonly w0: number;
+  readonly count: number;
+}
+
+const axisColumns = (hf: WorldProduct['heightfield'], baseStepM: number): AxisColumns => {
+  const n0 = Math.max(1, Math.round(hf.chunkSize / baseStepM));
+  return { n0, w0: hf.chunkSize / n0, count: hf.chunksPerAxis * n0 };
+};
+
+/** Global LOD0 column index containing world coordinate `w` (clamped to the world). */
+const columnIndexAt = (hf: WorldProduct['heightfield'], a: AxisColumns, w: number): number => {
+  const half = hf.size * 0.5;
+  const chunk = Math.max(0, Math.min(hf.chunksPerAxis - 1, Math.floor((w + half) / hf.chunkSize)));
+  const local = Math.floor((w + half - chunk * hf.chunkSize) / a.w0 + 1e-9);
+  return chunk * a.n0 + Math.max(0, Math.min(a.n0 - 1, local));
+};
+
+const columnCentre = (hf: WorldProduct['heightfield'], a: AxisColumns, g: number): number => {
+  const chunk = Math.floor(g / a.n0);
+  return -hf.size * 0.5 + chunk * hf.chunkSize + ((g % a.n0) + 0.5) * a.w0;
+};
+
+/** Per cell, the first and last global LOD0 column its interval overlaps. */
+const cellColumnRanges = (
+  hf: WorldProduct['heightfield'],
+  a: AxisColumns,
+  origin: number,
+  stepM: number,
+  n: number,
+): Int32Array => {
+  const eps = 1e-6;
+  const out = new Int32Array(n * 2);
+  for (let j = 0; j < n; j += 1) {
+    out[j * 2] = columnIndexAt(hf, a, origin + j * stepM + eps);
+    out[j * 2 + 1] = columnIndexAt(hf, a, origin + (j + 1) * stepM - eps);
+  }
+  return out;
+};
+
+interface BaseSamples {
+  readonly key: string;
+  readonly gx0: number;
+  readonly gz0: number;
+  readonly width: number;
+  readonly scratch: ChunkColumnScratch;
+}
+
+// LOD1 and LOD2 of one chunk overlap the same LOD0 columns: the second fill reuses the first.
+const lastBase = new WeakMap<WorldProduct, BaseSamples>();
+
+const sampleBaseColumns = (
+  product: WorldProduct,
+  a: AxisColumns,
+  xr: Int32Array,
+  zr: Int32Array,
+): BaseSamples => {
+  const hf = product.heightfield;
+  const [gx0, gx1, gz0, gz1] = [xr[0]!, xr[xr.length - 1]!, zr[0]!, zr[zr.length - 1]!];
+  const key = `${a.n0}|${gx0}|${gx1}|${gz0}|${gz1}`;
+  const hit = lastBase.get(product);
+  if (hit?.key === key) return hit;
+  const width = gx1 - gx0 + 1;
+  const height = gz1 - gz0 + 1;
+  const scratch = ensureChunkColumnScratch(null, width * height);
+  for (let z = 0; z < height; z += 1) {
+    const wz = columnCentre(hf, a, gz0 + z);
+    for (let x = 0; x < width; x += 1) {
+      writeColumnSample(product, scratch, z * width + x, columnCentre(hf, a, gx0 + x), wz);
+    }
+  }
+  const base = { key, gx0, gz0, width, scratch };
+  lastBase.set(product, base);
+  return base;
+};
+
+const SLOT_COUNT_MAX = 256;
+const slotCounts = new Uint16Array(SLOT_COUNT_MAX);
+
+type CellRange = readonly [number, number, number, number];
+
+/** Calls `visit` with the base-scratch index of every LOD0 column in `range`. */
+const forEachColumn = (base: BaseSamples, range: CellRange, visit: (i: number) => void): void => {
+  const [x0, x1, z0, z1] = range;
+  for (let z = z0; z <= z1; z += 1) {
+    for (let x = x0; x <= x1; x += 1) visit((z - base.gz0) * base.width + (x - base.gx0));
+  }
+};
+
+/**
+ * Among the columns of `range` whose height is `best`, the one whose slot is the most frequent
+ * there, then the lowest slot index.
+ */
+const pickTileColumn = (base: BaseSamples, range: CellRange, best: number): number => {
+  const src = base.scratch;
+  const chosen: number[] = [];
+  forEachColumn(base, range, (i) => {
+    if (src.heights[i] !== best) return;
+    chosen.push(i);
+    slotCounts[src.slots[i]!] = slotCounts[src.slots[i]!]! + 1;
+  });
+  let pick = chosen[0]!;
+  for (const i of chosen) {
+    const [s, p] = [src.slots[i]!, src.slots[pick]!];
+    if (slotCounts[s]! > slotCounts[p]! || (slotCounts[s] === slotCounts[p] && s < p)) pick = i;
+  }
+  for (const i of chosen) slotCounts[src.slots[i]!] = 0;
+  return pick;
+};
+
+/** Reduces one cell's LOD0 columns into `out[cellIdx]` (see `RegionDownsample`). */
+const reduceCell = (
+  base: BaseSamples,
+  range: CellRange,
+  ds: RegionDownsample,
+  out: ChunkColumnScratch,
+  cellIdx: number,
+): void => {
+  const src = base.scratch;
+  const sign = ds.mode === 'ceilMax' ? 1 : -1;
+  let best = NaN;
+  let water = -1e6;
+  let flag = 0;
+  forEachColumn(base, range, (i) => {
+    const h = src.heights[i]!;
+    if (Number.isNaN(best) || sign * (h - best) > 0) best = h;
+    water = Math.max(water, src.waterTops[i]!);
+    flag |= src.flags[i]!;
+  });
+  const pick = pickTileColumn(base, range, best);
+  const h = ds.mode === 'ceilMax' ? Math.ceil(best / ds.layerM - 1e-9) * ds.layerM : best;
+  out.heights[cellIdx] = h;
+  out.biomes[cellIdx] = src.biomes[pick]!;
+  out.tiles[cellIdx] = src.tiles[pick]!;
+  out.slots[cellIdx] = src.slots[pick]!;
+  out.keys[cellIdx] = src.slots[pick]!;
+  out.flags[cellIdx] = flag;
+  out.waterTops[cellIdx] = water > h + 0.05 ? water : -1e6;
+};
+
+/**
+ * Fills the `n x n` cells of `stepM` starting at (originX, originZ) from the LOD0 block grid,
+ * per `ds`. Every cell reduces the LOD0 columns its interval overlaps, on the column grid each
+ * owning chunk meshes LOD0 with, so a coarse cell and the LOD0 blocks under it always agree.
+ */
+export const fillDownsampledColumnScratch = (
+  product: WorldProduct,
+  originX: number,
+  originZ: number,
+  stepM: number,
+  n: number,
+  ds: RegionDownsample,
+  scratch: ChunkColumnScratch,
+): void => {
+  const hf = product.heightfield;
+  const a = axisColumns(hf, ds.baseStepM);
+  const xr = cellColumnRanges(hf, a, originX, stepM, n);
+  const zr = cellColumnRanges(hf, a, originZ, stepM, n);
+  const base = sampleBaseColumns(product, a, xr, zr);
+  scratch.seed = base.scratch.seed;
+  for (let z = 0; z < n; z += 1) {
+    for (let x = 0; x < n; x += 1) {
+      const range = [xr[x * 2]!, xr[x * 2 + 1]!, zr[z * 2]!, zr[z * 2 + 1]!] as const;
+      reduceCell(base, range, ds, scratch, z * n + x);
+    }
+  }
+};

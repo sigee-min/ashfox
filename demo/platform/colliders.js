@@ -11,45 +11,55 @@ const MOVE_RADIUS_MIN = 0.28;
 const MOVE_RADIUS_MAX = 0.4;
 const STRUCTURE_WALL_HEIGHT = 6;
 
-/** Converts a row-major (z outer) `n x n` u16 bin into Rapier column-major heights in metres. */
-const binToHeights = (bin, n, hMin, span) => {
-  const heights = new Float32Array(n * n);
-  for (let z = 0; z < n; z++) {
-    for (let x = 0; x < n; x++) {
-      heights[x * n + z] = hMin + (bin[z * n + x] / 65535) * span;
-    }
-  }
-  return heights;
-};
-
 /**
- * One heightfield per chunk from its `(q+1)^2` u16 height bin (keys `"cx_cz"`). Returns the
- * created colliders.
+ * One static box per greedy rectangle of equal column tops in each chunk `.height.bin` (keys
+ * `"cx_cz"`), decoded with the manifest `heightBin` contract, so the collision surface is the
+ * rendered voxel steps. Each box runs from the column top down to the decode floor.
  */
 export const buildTerrainColliders = (physics, manifest, heightBins) => {
   const out = [];
   if (!manifest || !heightBins) return out;
-  const size = manifest.size || 256;
-  const chunkSize = manifest.chunkSize || 64;
-  const origin = -size / 2;
-  const hMin = manifest.heightMin ?? 0;
-  const span = Math.max(1e-3, (manifest.heightMax ?? 1) - hMin);
+  const fmt = manifest.heightBin;
+  if (!fmt || fmt.layout !== 'column_top_u16') {
+    throw new Error('world manifest has no column_top_u16 heightBin contract; recompile the world');
+  }
+  const n = fmt.samplesPerAxis;
+  const step = fmt.spacing;
+  const origin = -manifest.size / 2;
+  const span = fmt.decodeMax - fmt.decodeMin;
+  const floor = fmt.decodeMin - 1;
   for (const [key, bin] of heightBins) {
     const [cx, cz] = String(key).split('_').map(Number);
-    const n = Math.round(Math.sqrt(bin.length));
-    if (!Number.isFinite(cx) || !Number.isFinite(cz) || n < 2 || n * n !== bin.length) continue;
-    const originX = origin + cx * chunkSize;
-    const originZ = origin + cz * chunkSize;
-    out.push(
-      physics.addHeightfield({
-        nrows: n - 1,
-        ncols: n - 1,
-        heights: binToHeights(bin, n, hMin, span),
-        scale: { x: chunkSize, y: 1, z: chunkSize },
-        center: [originX + chunkSize / 2, 0, originZ + chunkSize / 2],
-        data: { kind: 'terrain', chunk: key },
-      }),
-    );
+    if (bin.length !== n * n)
+      throw new Error(`height bin ${key} has ${bin.length} samples, expected ${n * n}`);
+    const ox = origin + cx * manifest.chunkSize;
+    const oz = origin + cz * manifest.chunkSize;
+    const used = new Uint8Array(n * n);
+    for (let z = 0; z < n; z++) {
+      for (let x = 0; x < n; x++) {
+        if (used[z * n + x]) continue;
+        const v = bin[z * n + x];
+        let w = 1;
+        while (x + w < n && !used[z * n + x + w] && bin[z * n + x + w] === v) w++;
+        let d = 1;
+        const rowMatches = (r) => {
+          for (let i = 0; i < w; i++)
+            if (used[r * n + x + i] || bin[r * n + x + i] !== v) return false;
+          return true;
+        };
+        while (z + d < n && rowMatches(z + d)) d++;
+        for (let r = z; r < z + d; r++) used.fill(1, r * n + x, r * n + x + w);
+        const top = fmt.decodeMin + (v / 65535) * span;
+        out.push(
+          physics.addStaticBox({
+            center: [ox + (x + w / 2) * step, (top + floor) / 2, oz + (z + d / 2) * step],
+            half: [(w * step) / 2, (top - floor) / 2, (d * step) / 2],
+            layer: LAYER.TERRAIN,
+            data: { kind: 'terrain', chunk: key },
+          }),
+        );
+      }
+    }
   }
   return out;
 };

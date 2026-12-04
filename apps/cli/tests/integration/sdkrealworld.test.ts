@@ -23,22 +23,33 @@ const SOURCES = [
   ['worlds', 'frostspire_basin'],
 ] as const;
 
+const WORLD_DEPS = [
+  ['structures', 'tavern'],
+  ['structures', 'blacksmith'],
+  ['structures', 'storybook_cottage'],
+  ['models', 'wall_lantern'],
+  ['models', 'pastel_lantern'],
+] as const;
+
 const writeWorkspace = (wsDir: string): string => {
-  const packages = ['models', 'vfx', 'worlds'].map((name) => ({
+  const all = [...SOURCES, ...WORLD_DEPS];
+  const packages = ['models', 'structures', 'vfx', 'worlds'].map((name) => ({
     name,
     root: `assets/${name}`,
     manifest: {
       format: 'ashfox-package',
       version: 1,
-      entries: SOURCES.filter(([d]) => d === name).map(([, n]) => ({
-        name: n,
-        path: `${n}.ashfox`,
-      })),
+      entries: all
+        .filter(([d]) => d === name)
+        .map(([, n]) => ({
+          name: n,
+          path: `${n}.ashfox`,
+        })),
       modules: [],
       dependencies: [],
     },
   }));
-  for (const [dir, name] of SOURCES) {
+  for (const [dir, name] of all) {
     fs.mkdirSync(path.join(wsDir, 'assets', dir), { recursive: true });
     fs.copyFileSync(
       path.join(REPO_ROOT, 'showcase/assets', dir, `${name}.ashfox`),

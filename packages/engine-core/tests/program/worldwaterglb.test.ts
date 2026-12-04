@@ -2,20 +2,22 @@ import assert from 'node:assert/strict';
 import { parseWorldSource } from '../../src/project/world';
 import { compileWorld } from '../../src/compiler/world';
 import type { WorldProduct } from '../../src/compiler/world/contract';
-import { computeWorldBaseStep, worldHorizonStep } from '../../src/project/world/limits';
-import {
-  CHUNK_LOD_PLAN,
-  buildWorldGltfBundle,
-} from '../../src/export/targets/gltf/world/worldGltf';
-import {
-  HORIZON_WATER_BIAS,
-  buildGreedyVoxelRegionMesh,
-} from '../../src/export/targets/gltf/world/worldMesh';
-import type { GreedyMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
+import { worldHorizonStep } from '../../src/project/world/limits';
+import { chunkLodSteps } from '../../src/export/targets/gltf/world/worldBorder';
+import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
+import { HORIZON_WATER_BIAS } from '../../src/export/targets/gltf/world/worldHorizon';
+import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
+import type {
+  GreedyMeshBuffers,
+  TerrainMeshBuffers,
+} from '../../src/export/targets/gltf/world/worldBuffer';
 import { assertGlbWindingMatchesNormals } from '../support/winding';
 
 const validator = require('gltf-validator') as {
-  validateBytes: (bytes: Uint8Array) => Promise<{
+  validateBytes: (
+    bytes: Uint8Array,
+    options?: { externalResourceFunction: (uri: string) => Promise<Uint8Array> },
+  ) => Promise<{
     issues: { numErrors: number; numWarnings: number; messages: unknown[] };
   }>;
 };
@@ -141,13 +143,16 @@ const assertLodWaterChildren = (glb: Uint8Array, label: string): number => {
 
 const runGlbChecks = async (): Promise<void> => {
   const bundle = buildWorldGltfBundle(world);
+  const extFiles = new Map(bundle.textures.map((t) => [t.path, t.bytes]));
   let waterMeshes = 0;
   let wetLodTargets = 0;
   for (const chunk of bundle.chunks) {
     waterMeshes += assertWaterPrimitives(chunk.glbBytes, chunk.glbPath);
     wetLodTargets += assertLodWaterChildren(chunk.glbBytes, chunk.glbPath);
     assertGlbWindingMatchesNormals(chunk.glbBytes, chunk.glbPath);
-    const rep = await validator.validateBytes(chunk.glbBytes);
+    const rep = await validator.validateBytes(chunk.glbBytes, {
+      externalResourceFunction: async (uri) => extFiles.get(`chunks/${uri}`) ?? new Uint8Array(),
+    });
     assert.equal(rep.issues.numErrors, 0, `${chunk.glbPath}: ${JSON.stringify(rep.issues)}`);
     assert.equal(rep.issues.numWarnings, 0, `${chunk.glbPath}: ${JSON.stringify(rep.issues)}`);
   }
@@ -195,7 +200,7 @@ interface PlaneRect {
 }
 
 /** Axis-aligned quad -> its plane key and rect in the two in-plane axes; null for sloped quads. */
-const planeRect = (buf: GreedyMeshBuffers, v: number): PlaneRect | null => {
+const planeRect = (buf: TerrainMeshBuffers, v: number): PlaneRect | null => {
   const n = [0, 1, 2].map((k) => buf.normals[v * 3 + k]!);
   const axis = n.findIndex((c) => Math.abs(c) > 0.999);
   if (axis < 0) return null;
@@ -214,7 +219,7 @@ const planeRect = (buf: GreedyMeshBuffers, v: number): PlaneRect | null => {
 
 /** Counts water quads coplanar with, and overlapping by positive area, a terrain quad. */
 const countCoplanarWaterTerrain = (
-  terrain: GreedyMeshBuffers,
+  terrain: TerrainMeshBuffers,
   water: GreedyMeshBuffers,
 ): number => {
   const byPlane = new Map<string, PlaneRect[]>();
@@ -240,40 +245,32 @@ const assertNoCoplanar = (
   origin: readonly [number, number],
   span: number,
   step: number,
-  skirt: number,
 ): number => {
-  const reg = buildGreedyVoxelRegionMesh(product, origin[0], origin[1], span, step, skirt);
+  const reg = buildVoxelRegionMesh(product, origin[0], origin[1], span, step);
   if (!reg.water) return 0;
   assert.equal(
     countCoplanarWaterTerrain(reg.terrain, reg.water),
     0,
-    `coplanar water/terrain faces at step ${step}, skirt ${skirt}, origin ${origin}`,
+    `coplanar water/terrain faces at step ${step}, origin ${origin}`,
   );
   return reg.water.positions.length / 12;
 };
 
-/** Drives the coplanar check from the exporter's own chunk LOD plan and horizon step. */
+/** Drives the coplanar check from the exporter's own chunk LOD steps and horizon step. */
 const runCoplanarChecks = (product: WorldProduct, chunkLods: boolean): number => {
   const hf = product.heightfield;
   const half = hf.size * 0.5;
   let waterQuads = 0;
   if (chunkLods) {
-    const baseStep = computeWorldBaseStep(hf.size, hf.chunkSize, hf.gridSize);
-    for (const { stepFactor, skirt } of CHUNK_LOD_PLAN) {
+    for (const step of chunkLodSteps(hf)) {
       for (let oz = -half; oz < half; oz += hf.chunkSize) {
         for (let ox = -half; ox < half; ox += hf.chunkSize) {
-          waterQuads += assertNoCoplanar(
-            product,
-            [ox, oz],
-            hf.chunkSize,
-            baseStep * stepFactor,
-            skirt,
-          );
+          waterQuads += assertNoCoplanar(product, [ox, oz], hf.chunkSize, step);
         }
       }
     }
   }
-  waterQuads += assertNoCoplanar(product, [-half, -half], hf.size, worldHorizonStep(hf.size), 4);
+  waterQuads += assertNoCoplanar(product, [-half, -half], hf.size, worldHorizonStep(hf.size));
   return waterQuads;
 };
 

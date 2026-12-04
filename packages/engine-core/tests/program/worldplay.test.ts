@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { parseWorldSource } from '../../src/project/world';
-import { compileWorld } from '../../src/compiler/world';
+import { compileTestWorld } from '../support/world';
 import { findWorldPath } from '../support/navpath';
 import { compileNavGraph, encodeChunkNavBin } from '../../src/compiler/world/navGraph';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
@@ -13,6 +13,8 @@ const sha256 = (data: Uint8Array | string): string =>
 
 const PLAYABLE_WORLD = `ashfox 1
 world eldermere {
+  import "./inn.ashfox" as inn;
+  import "./tower.ashfox" as tower;
   terrain {
     size = 256u;
     chunk_size = 64u;
@@ -39,14 +41,14 @@ world eldermere {
     radius = 18;
     safe_zone = 22;
     flatten { blend = 12; }
-    place inn as watch_inn { offset = (0, 0, 0); facing = east; footprint = (8, 8); }
+    place inn as watch_inn { offset = (0, 0, 0); facing = east; }
   }
   settlement north_keep {
     at = (46, -34);
     radius = 16;
     safe_zone = 20;
     flatten { blend = 10; }
-    place tower as keep_tower { offset = (0, 0, 0); facing = south; footprint = (6, 6); }
+    place tower as keep_tower { offset = (0, 0, 0); facing = south; }
   }
   road high_road {
     from = dawnwatch;
@@ -58,7 +60,7 @@ world eldermere {
   }
   bridge river_arch {
     on = high_road;
-    at = (-8, 12);
+    at = (-26.4, 26.4);
     span = 14;
     style = arch;
   }
@@ -94,6 +96,7 @@ world eldermere {
 
 const OCCLUDED_WORLD = `ashfox 1
 world ridge_block {
+  import "./hut.ashfox" as hut;
   terrain {
     size = 128u;
     chunk_size = 64u;
@@ -116,7 +119,7 @@ world ridge_block {
     radius = 12;
     safe_zone = 16;
     flatten { blend = 8; }
-    place hut as west_hut { offset = (0, 0, 0); facing = east; footprint = (6, 6); }
+    place hut as west_hut { offset = (0, 0, 0); facing = east; }
   }
   landmark hidden_obelisk {
     kind = monolith;
@@ -148,7 +151,7 @@ const runTests = (): void => {
   assert.equal(unit.zones.length, 1);
   assert.equal(unit.zones[0]!.encounter?.entries.length, 2);
 
-  const prod = compileWorld(unit);
+  const prod = compileTestWorld(unit);
   const bundleA = buildWorldGltfBundle(prod);
   const bundleB = buildWorldGltfBundle(prod);
   assert.equal(bundleA.chunks.length, 16);
@@ -215,7 +218,7 @@ const runTests = (): void => {
   const audit = evaluateWorldAudit(prod, bundleA);
   assert.equal(audit.passed, true, JSON.stringify(audit.hardGates));
 
-  const badProd = compileWorld(parseWorldSource(OCCLUDED_WORLD, 'bad.ashfox'));
+  const badProd = compileTestWorld(parseWorldSource(OCCLUDED_WORLD, 'bad.ashfox'));
   assert.equal(badProd.landmarks[0]!.sightlines[0]!.visible, false);
   const badAudit = evaluateWorldAudit(badProd);
   assert.equal(badAudit.passed, false);
@@ -227,13 +230,13 @@ const runTests = (): void => {
   const zoneGate = badAudit.hardGates.find((g) => g.id === 'zone_safety');
   assert.equal(zoneGate?.passed, false);
 
-  const barren = compileWorld(parseWorldSource(BARREN_WORLD, 'bare.ashfox'));
+  const barren = compileTestWorld(parseWorldSource(BARREN_WORLD, 'bare.ashfox'));
   assert.equal(barren.worldState.nightLights.length, 0);
   assert.equal(barren.landmarks.length, 0);
   assert.equal(barren.zones.length, 0);
 
   // Narrow bridge deck over water must not mark flanking open-water cells walkable
-  const bridgeWaterWorld = compileWorld(
+  const bridgeWaterWorld = compileTestWorld(
     parseWorldSource(
       `ashfox 1
 world bridge_nav {
@@ -256,15 +259,16 @@ world bridge_nav {
   assert.equal(sampleWalkable(0, 8.5), false, 'open water beside bridge must not be walkable');
 
   // Proximity edges must not pass directly through building footprints
-  const blockedLinkWorld = compileWorld(
+  const blockedLinkWorld = compileTestWorld(
     parseWorldSource(
       `ashfox 1
 world blocked_nav {
+  import "./tavern.ashfox" as tavern;
   terrain { size = 64u; chunk_size = 64u; sea_level = 0; ocean_floor = -12; seed = 4; hydrology { rivers = 0; lakes = false; } }
   region plateau { landform = continent; at = (0, 0); radius = 80; elevation = 24; climate = temperate; blend = 0; }
   settlement center {
     at = (0, 0); radius = 12; safe_zone = 16; flatten { blend = 6; }
-    place tavern as center_hall { offset = (0, 0, 0); facing = south; footprint = (8, 8); }
+    place tavern as center_hall { offset = (0, 0, 0); facing = south; }
   }
   landmark west_post { kind = monolith; at = (-10, 0); elevation = 12; }
   landmark east_post { kind = monolith; at = (10, 0); elevation = 12; }
@@ -280,7 +284,7 @@ world blocked_nav {
   assert.equal(hasDirectEdge, false, 'proximity link must not cross through center_hall footprint');
 
   // Bent cave must preserve intermediate corner waypoint and clipped caves must not crash
-  const bentCaveWorld = compileWorld(
+  const bentCaveWorld = compileTestWorld(
     parseWorldSource(
       `ashfox 1
 world cave_nav {
@@ -291,12 +295,6 @@ world cave_nav {
     path = [(0, 40), (40, 40)];
     radius = 3.5;
     kind = cavern;
-  }
-  cave clipped_far {
-    entrance = (1000, 1000);
-    path = [(1010, 1000)];
-    radius = 3;
-    kind = mine;
   }
 }`,
       'cave_nav.ashfox',
@@ -309,10 +307,18 @@ world cave_nav {
     cavePath.waypoints.some((w) => Math.abs(w[0]) < 1 && Math.abs(w[2] - 40) < 1),
     'bent cave waypoints must include corner near (0, 40)',
   );
-  assert.equal(
-    bentCaveWorld.navGraph.nodes.some((n) => n.id.startsWith('cave:clipped_far:')),
-    false,
-    'clipped cave with empty segments must be omitted safely',
+  // An off-map cave is a bounds diagnostic, not a cave silently clipped from the graph.
+  assert.throws(
+    () =>
+      parseWorldSource(
+        `ashfox 1
+world cave_far {
+  terrain { size = 128u; chunk_size = 64u; seed = 7; hydrology { rivers = 0; lakes = false; } }
+  cave clipped_far { entrance = (1000, 1000); path = [(1010, 1000)]; radius = 3; kind = mine; }
+}`,
+        'cave_far.ashfox',
+      ),
+    /world\.bounds|terrain square/,
   );
 
   // Bent road must preserve intermediate bend waypoints instead of cutting diagonally

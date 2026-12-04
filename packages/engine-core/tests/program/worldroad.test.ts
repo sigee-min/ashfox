@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { compileWorld } from '../../src/compiler/world';
+import { compileTestWorld } from '../support/world';
 import { createRoadProfile, resolveRoadProfileKind } from '../../src/compiler/world/roadGrade';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import { buildGreedyVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
+import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { resolveTerrainOrRoadCell } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 import { renderWorldPerspectivePng } from '../../src/export/targets/gltf/world/worldQa';
 import { parseWorldSource } from '../../src/project/world';
@@ -16,16 +16,18 @@ const testSplineRoadsAndThreeBandGrading = (): void => {
   const unit = parseWorldSource(
     `ashfox 1
 world spline_probe {
+  import "./keep.ashfox" as keep;
+  import "./tower.ashfox" as tower;
   terrain { size = 128u; chunk_size = 64u; seed = 14; hydrology { rivers = 0; lakes = false; } }
   region ridge { landform = continent; at = (0, 0); radius = 60; elevation = 36; climate = temperate; blend = 16; }
-  settlement alpha { at = (-40, 32); radius = 12; flatten { blend = 8; } place keep as k1 { offset = (0, 0, 0); facing = south; footprint = (6, 6); } }
-  settlement beta { at = (38, -28); radius = 12; flatten { blend = 8; } place tower as t1 { offset = (0, 0, 0); facing = west; footprint = (6, 6); } }
+  settlement alpha { at = (-40, 32); radius = 12; flatten { blend = 8; } place keep as k1 { offset = (0, 0, 0); facing = south; } }
+  settlement beta { at = (38, -28); radius = 12; flatten { blend = 8; } place tower as t1 { offset = (0, 0, 0); facing = west; } }
   road paved_way { from = alpha; through = [(0, 12)]; to = beta; width = 5; max_slope = 0.25; surface = cobble; }
   route forest_path { kind = trail; from = alpha; to = (24, 38); width = 3; max_slope = 0.3; surface = dirt; }
 }`,
     'spline_probe.ashfox',
   );
-  const prod = compileWorld(unit);
+  const prod = compileTestWorld(unit);
   const road = prod.roads.find((r) => r.name === 'paved_way')!;
   assert.ok(road.points.length >= 25, 'spline road must be densely arc-length resampled');
   const segLens: number[] = [];
@@ -75,7 +77,7 @@ world voxel_road_probe {
 }`,
     'voxel_road_probe.ashfox',
   );
-  const prod = compileWorld(unit);
+  const prod = compileTestWorld(unit);
   const bundle = buildWorldGltfBundle(prod);
   for (const chunk of bundle.chunks) {
     const dv = new DataView(
@@ -92,26 +94,28 @@ world voxel_road_probe {
       false,
       'retired world_road_pbr must be absent',
     );
+    // The macro material textures LOD1/LOD2 tops only; LOD0 draws terrain (+water).
+    const lod0Mats = matNames.filter((n) => n !== 'world_voxel_terrain_macro');
     assert.equal(
       chunk.meta.drawCallsLod0,
-      matNames.length,
+      lod0Mats.length,
       `chunk (${chunk.cx},${chunk.cz}) LOD0 drawCalls must match terrain(+water) materials (${matNames})`,
     );
     // Terrain is one primitive; water (when present) is its own LOD0 mesh on a child node.
     assert.equal(glbJson.meshes[0]!.primitives.length, 1);
     const lod0Water = glbJson.meshes.filter((m) => m.name === `${glbJson.meshes[0]!.name}_water`);
-    assert.equal(1 + lod0Water.length, matNames.length);
+    assert.equal(1 + lod0Water.length, lod0Mats.length);
   }
 
-  const tintScratch = new Float64Array(3);
   const cobbleTiles = new Set<string>();
   const cobbleVergeTiles = new Set<string>();
   const dirtTiles = new Set<string>();
   for (let z = -8; z < 8; z += 1) {
     for (let x = -8; x < 8; x += 1) {
-      cobbleTiles.add(resolveTerrainOrRoadCell(2, 1.0, 0, x, z, tintScratch).tile);
-      cobbleVergeTiles.add(resolveTerrainOrRoadCell(2, 0.45, 0, x, z, tintScratch).tile);
-      dirtTiles.add(resolveTerrainOrRoadCell(2, 0.85, 1, x, z, tintScratch).tile);
+      const block = { wx: x, wz: z, y: 4, seed: 1 };
+      cobbleTiles.add(resolveTerrainOrRoadCell(2, 1.0, 0, block).tile);
+      cobbleVergeTiles.add(resolveTerrainOrRoadCell(2, 0.45, 0, block).tile);
+      dirtTiles.add(resolveTerrainOrRoadCell(2, 0.85, 1, block).tile);
     }
   }
   assert.ok(
@@ -134,7 +138,7 @@ const testHydrologyContinuityAndLakeTermination = (): void => {
   const showcaseDir = path.resolve(__dirname, '../../../../showcase/assets/worlds');
   for (const file of ['frostspire_basin.ashfox', 'aethelgard_openworld.ashfox']) {
     const src = fs.readFileSync(path.join(showcaseDir, file), 'utf8');
-    const prod = compileWorld(parseWorldSource(src, file));
+    const prod = compileTestWorld(parseWorldSource(src, file));
     const hf = prod.heightfield;
     for (let i = 0; i < hf.heights.length; i += 1) {
       if (hf.riverMask[i]! >= 0.22) {
@@ -195,8 +199,8 @@ world texel_probe {
 }`,
     'texel_probe.ashfox',
   );
-  const prod = compileWorld(unit);
-  const mesh = buildGreedyVoxelRegionMesh(prod, -32, -32, 64, 1, 4).terrain;
+  const prod = compileTestWorld(unit);
+  const mesh = buildVoxelRegionMesh(prod, -32, -32, 64, 1).terrain;
   for (let i = 0; i < mesh.indices.length; i += 3) {
     const ia = mesh.indices[i]! * 3;
     const ib = mesh.indices[i + 1]! * 3;

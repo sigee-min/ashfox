@@ -1,19 +1,62 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { parseWorldSource } from '../../src/project/world';
-import { compileWorld } from '../../src/compiler/world';
+import { compileTestWorld } from '../support/world';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import {
-  buildGreedyVoxelRegionMesh,
-  buildWorldHorizonGlb,
-} from '../../src/export/targets/gltf/world/worldMesh';
+import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
+import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
 import { evaluateWorldAudit } from '../../src/audit/world';
 
 const validator = require('gltf-validator') as {
-  validateBytes: (bytes: Uint8Array) => Promise<{
-    issues: { numErrors: number; numWarnings: number; messages: unknown[] };
+  validateBytes: (
+    bytes: Uint8Array,
+    options?: { externalResourceFunction: (uri: string) => Promise<Uint8Array> },
+  ) => Promise<{
+    issues: { numErrors: number; numWarnings: number; messages: { code: string }[] };
   }>;
+};
+
+const parseGlbJson = (glb: Uint8Array) => {
+  const dv = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
+  return JSON.parse(
+    Buffer.from(glb.buffer, glb.byteOffset + 20, dv.getUint32(12, true)).toString('utf8'),
+  );
+};
+
+type Bundle = ReturnType<typeof buildWorldGltfBundle>;
+
+/**
+ * Validates a chunk GLB with the shared atlas it references: no embedded atlas copy (only the
+ * chunk's own macro texture is embedded, sampled clamped), mip-blended point sampling, and no
+ * NPOT notice once the validator has loaded the external images.
+ */
+const validateChunk = async (bundle: Bundle, chunk: Bundle['chunks'][number]) => {
+  const files = new Map(bundle.textures.map((t) => [t.path, t.bytes]));
+  const rep = await validator.validateBytes(chunk.glbBytes, {
+    externalResourceFunction: async (uri) => files.get(`chunks/${uri}`) ?? new Uint8Array(),
+  });
+  const doc = parseGlbJson(chunk.glbBytes) as {
+    images: { name?: string; uri?: string; bufferView?: number }[];
+    samplers: { magFilter: number; minFilter: number; wrapS: number; wrapT: number }[];
+  };
+  const n = bundle.textures.length;
+  assert.deepEqual(
+    doc.images.slice(0, n).map((i) => [i.uri, i.bufferView]),
+    bundle.textures.map((t) => [t.path.replace(/^chunks\//u, ''), undefined]),
+  );
+  assert.ok(doc.images[n]!.uri === undefined && doc.images[n]!.bufferView !== undefined);
+  const extra = doc.images.slice(n + 1);
+  assert.ok(extra.every((i) => i.name === 'water_ripple_normal' && i.bufferView !== undefined));
+  const waterSampler = { magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 };
+  assert.deepEqual(doc.samplers, [
+    { magFilter: 9728, minFilter: 9986, wrapS: 10497, wrapT: 10497 },
+    { magFilter: 9728, minFilter: 9986, wrapS: 33071, wrapT: 33071 },
+    ...(extra.length > 0 ? [waterSampler] : []),
+  ]);
+  const codes = rep.issues.messages.map((m) => m.code);
+  assert.ok(!codes.includes('IO_ERROR') && !codes.includes('IMAGE_NPOT_DIMENSIONS'), `${codes}`);
+  return rep;
 };
 
 const sha256 = (data: Uint8Array | string): string =>
@@ -21,6 +64,9 @@ const sha256 = (data: Uint8Array | string): string =>
 
 const FROSTSPIRE_WORLD = `ashfox 1
 world frostspire_basin {
+  import "./tavern.ashfox" as tavern;
+  import "./guild_hall.ashfox" as guild_hall;
+  import "./watchtower.ashfox" as watchtower;
   terrain {
     size = 256u;
     chunk_size = 64u;
@@ -59,15 +105,15 @@ world frostspire_basin {
     radius = 22;
     safe_zone = 26;
     flatten { blend = 14; }
-    place tavern as north_tavern { offset = (-4, 0, -4); facing = south; footprint = (8, 8); }
-    place guild_hall as hall { offset = (8, 0, 6); facing = west; footprint = (10, 8); }
+    place tavern as north_tavern { offset = (-4, 0, -4); facing = south; }
+    place guild_hall as hall { offset = (8, 0, 6); facing = west; }
   }
   settlement spire_outpost {
     at = (64, -44);
     radius = 16;
     safe_zone = 20;
     flatten { blend = 10; }
-    place watchtower as gate_tower { offset = (0, 0, 0); facing = south; footprint = (6, 6); }
+    place watchtower as gate_tower { offset = (0, 0, 0); facing = south; }
   }
   road king_road {
     from = greenvale;
@@ -85,8 +131,9 @@ world frostspire_basin {
   }
   bridge east_arch {
     on = king_road;
-    at = (36, -6);
-    span = 14;
+    at = (46.9, -23.0);
+    span = 20;
+    width = 8;
     style = arch;
   }
   cave frost_grotto {
@@ -120,6 +167,8 @@ world frostspire_basin {
 
 const ARCHIPELAGO_WORLD = `ashfox 1
 world shattered_realms {
+  import "./harbor_inn.ashfox" as harbor_inn;
+  import "./outpost.ashfox" as outpost;
   terrain {
     size = 512u;
     chunk_size = 128u;
@@ -170,18 +219,18 @@ world shattered_realms {
     radius = 22;
     safe_zone = 26;
     flatten { blend = 14; }
-    place harbor_inn as harbor { offset = (0, 0, 0); facing = east; footprint = (8, 8); }
+    place harbor_inn as harbor { offset = (0, 0, 0); facing = east; }
   }
   settlement mesa_camp {
     at = (-112, 84);
     radius = 18;
     safe_zone = 22;
     flatten { blend = 12; }
-    place outpost as mesa_gate { offset = (0, 0, 0); facing = north; footprint = (6, 6); }
+    place outpost as mesa_gate { offset = (0, 0, 0); facing = north; }
   }
   road west_tradeway {
     from = port_haven;
-    through = [(-125, 10)];
+    through = [(-95, 10)];
     to = mesa_camp;
     width = 6;
     max_slope = 0.25;
@@ -211,7 +260,7 @@ world shattered_realms {
 
 const runTests = async (): Promise<void> => {
   const frostUnit = parseWorldSource(FROSTSPIRE_WORLD, 'frostspire.ashfox');
-  const frostProd = compileWorld(frostUnit);
+  const frostProd = compileTestWorld(frostUnit);
   const frostBundleA = buildWorldGltfBundle(frostProd);
   const frostBundleB = buildWorldGltfBundle(frostProd);
 
@@ -222,6 +271,7 @@ const runTests = async (): Promise<void> => {
   assert.equal(canopyRep.issues.numErrors, 0, JSON.stringify(canopyRep.issues.messages));
   assert.equal(canopyRep.issues.numWarnings, 0, JSON.stringify(canopyRep.issues.messages));
   const manifestObj = JSON.parse(frostBundleA.manifestJson) as {
+    textureFiles: string[];
     atmosphere: {
       alpenglow: number;
       mieHalo: number;
@@ -229,6 +279,10 @@ const runTests = async (): Promise<void> => {
       valleyMist?: unknown;
     };
   };
+  assert.deepEqual(
+    manifestObj.textureFiles,
+    frostBundleA.textures.map((t) => t.path),
+  );
   assert.ok(manifestObj.atmosphere.alpenglow >= 0.8);
   assert.ok(manifestObj.atmosphere.mieHalo >= 0.7);
   assert.ok(manifestObj.atmosphere.valleyMist);
@@ -245,7 +299,7 @@ const runTests = async (): Promise<void> => {
     assert.equal(sha256(c.glbBytes), sha256(cb.glbBytes));
     assert.equal(sha256(c.heightBinBytes), sha256(cb.heightBinBytes));
     assert.equal(c.metaJson, cb.metaJson);
-    const rep = await validator.validateBytes(c.glbBytes);
+    const rep = await validateChunk(frostBundleA, c);
     assert.equal(rep.issues.numErrors, 0, `${c.glbPath}: ${JSON.stringify(rep.issues.messages)}`);
     assert.equal(rep.issues.numWarnings, 0, `${c.glbPath}: ${JSON.stringify(rep.issues.messages)}`);
     if (c.meta.scatterCount > 0 || c.meta.poiCount > 0) instancedChunks += 1;
@@ -256,11 +310,11 @@ const runTests = async (): Promise<void> => {
   assert.equal(frostAudit.passed, true, JSON.stringify(frostAudit.hardGates));
 
   const archUnit = parseWorldSource(ARCHIPELAGO_WORLD, 'archipelago.ashfox');
-  const archProd = compileWorld(archUnit);
+  const archProd = compileTestWorld(archUnit);
   const archBundle = buildWorldGltfBundle(archProd);
   assert.equal(archBundle.chunks.length, 16);
   assert.equal(archBundle.canopyGlbBytes, undefined);
-  const archChunkRep = await validator.validateBytes(archBundle.chunks[0]!.glbBytes);
+  const archChunkRep = await validateChunk(archBundle, archBundle.chunks[0]!);
   assert.equal(archChunkRep.issues.numErrors, 0, JSON.stringify(archChunkRep.issues.messages));
   assert.equal(archChunkRep.issues.numWarnings, 0, JSON.stringify(archChunkRep.issues.messages));
   const archAudit = evaluateWorldAudit(archProd, archBundle);
@@ -275,8 +329,8 @@ world odd_extent {
 }`,
     'odd.ashfox',
   );
-  const oddProd = compileWorld(oddUnit);
-  const oddLod2 = buildGreedyVoxelRegionMesh(oddProd, -130, -130, 130, 4, 4);
+  const oddProd = compileTestWorld(oddUnit);
+  const oddLod2 = buildVoxelRegionMesh(oddProd, -130, -130, 130, 4);
   for (let i = 0; i < oddLod2.terrain.positions.length; i += 3) {
     const px = oddLod2.terrain.positions[i]!;
     const pz = oddLod2.terrain.positions[i + 2]!;
@@ -305,7 +359,7 @@ world wide_hills {
 }`,
     'wide.ashfox',
   );
-  const wideProd = compileWorld(wideUnit);
+  const wideProd = compileTestWorld(wideUnit);
   assert.ok(wideProd.scatters.length >= 20, 'wide world should place scatter props');
   for (const inst of wideProd.scatters) {
     const colY = sampleVoxelColumnElevation(
@@ -321,10 +375,11 @@ world wide_hills {
   const wideBundle = buildWorldGltfBundle(wideProd);
   const scatterChunk = wideBundle.chunks.find((c) => c.meta.scatterCount >= 4);
   assert.ok(scatterChunk, 'expected chunk with multiple scatter instances');
-  const glbText = new TextDecoder().decode(scatterChunk.glbBytes);
-  const chunkJson = JSON.parse(
-    glbText.slice(20, 20 + new DataView(scatterChunk.glbBytes.buffer, 12, 4).getUint32(0, true)),
-  ) as {
+  // Decode only the JSON chunk bytes: decoding the binary header as UTF-8 can merge bytes into
+  // one character and shift every later character index.
+  const glb = scatterChunk.glbBytes;
+  const jsonLength = new DataView(glb.buffer, glb.byteOffset + 12, 4).getUint32(0, true);
+  const chunkJson = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + jsonLength))) as {
     nodes: {
       extensions?: {
         EXT_mesh_gpu_instancing?: { attributes: { ROTATION: number } };
@@ -338,11 +393,10 @@ world wide_hills {
     ?.EXT_mesh_gpu_instancing?.attributes.ROTATION;
   assert.ok(rotAccIdx !== undefined);
   const rotBv = chunkJson.bufferViews[chunkJson.accessors[rotAccIdx]!.bufferView]!;
-  const jsonLen = new DataView(scatterChunk.glbBytes.buffer, 12, 4).getUint32(0, true);
-  const binStart = 20 + jsonLen + 8;
+  const binStart = 20 + jsonLength + 8;
   const quats = new Float32Array(
-    scatterChunk.glbBytes.buffer,
-    scatterChunk.glbBytes.byteOffset + binStart + rotBv.byteOffset,
+    glb.buffer,
+    glb.byteOffset + binStart + rotBv.byteOffset,
     rotBv.byteLength / 4,
   );
   const minW = Math.min(
@@ -350,8 +404,9 @@ world wide_hills {
   );
   assert.ok(minW < 0.9, `expected full 360deg yaw distribution (min |w|=${minW})`);
 
-  // Verify flat chunk bounds still include terrain skirts below ground and scatter meshes above ground
-  const flatScatterProd = compileWorld(
+  // Flat chunk bounds cover the terrain (no buried skirts; the world rim wall reaches four blocks
+  // below the edge tops) and scatter meshes above ground
+  const flatScatterProd = compileTestWorld(
     parseWorldSource(
       `ashfox 1
 world flat_bounds {
@@ -365,7 +420,7 @@ world flat_bounds {
   const flatBundle = buildWorldGltfBundle(flatScatterProd);
   const flatMeta = flatBundle.chunks[0]!.meta;
   assert.ok(flatMeta.scatterCount >= 1);
-  assert.ok(flatMeta.boundsMin[1] < flatMeta.heightMin, 'boundsMin.y must cover chunk skirts');
+  assert.ok(flatMeta.boundsMin[1] < flatMeta.heightMin, 'boundsMin.y must cover the world rim');
   assert.ok(
     flatMeta.boundsMax[1] > flatMeta.heightMax + 3,
     'boundsMax.y must cover scatter height',
@@ -373,7 +428,7 @@ world flat_bounds {
 
   const makeSurfaceWorld = (surface: string) =>
     buildWorldGltfBundle(
-      compileWorld(
+      compileTestWorld(
         parseWorldSource(
           `ashfox 1
 world road_${surface} {
@@ -394,7 +449,7 @@ world road_${surface} {
   );
 
   const quickWorld = (id: string, body: string) =>
-    compileWorld(parseWorldSource(`ashfox 1\nworld ${id} { ${body} }`, `${id}.ashfox`));
+    compileTestWorld(parseWorldSource(`ashfox 1\nworld ${id} { ${body} }`, `${id}.ashfox`));
   const oceanWorld = quickWorld(
     'deep_sea',
     'terrain { size = 64u; chunk_size = 64u; sea_level = 0; ocean_floor = -24; seed = 3; } region shoal { landform = basin; at = (0, 0); radius = 12; elevation = -16; climate = temperate; }',
@@ -403,12 +458,6 @@ world road_${surface} {
   const horizonReport = await validator.validateBytes(oceanBundle.horizonGlbBytes);
   assert.equal(horizonReport.issues.numErrors, 0);
   assert.equal(horizonReport.issues.numWarnings, 0);
-  const parseGlbJson = (glb: Uint8Array) => {
-    const dv = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
-    return JSON.parse(
-      Buffer.from(glb.buffer, glb.byteOffset + 20, dv.getUint32(12, true)).toString('utf8'),
-    );
-  };
   const hDoc = parseGlbJson(oceanBundle.horizonGlbBytes) as {
     meshes: { primitives: { attributes: { POSITION: number } }[] }[];
     accessors: { max?: number[] }[];

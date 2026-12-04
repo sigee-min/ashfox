@@ -1,30 +1,29 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { encodeChunkNavBin } from '../../../../compiler/world/navGraph';
-import { computeWorldBaseStep } from '../../../../project/world/limits';
 import { canonicalJsonString } from '../../../../canonicalJson';
 import { GltfBinaryWriter } from '../mesh/binary';
 import type { GltfMesh, GltfNode } from '../contract';
 import { buildGlb } from '../mesh/glb';
 import { compileGltfPrimitive } from '../mesh/primitive';
-import { linearVertexColors } from '../../../../textures/vertexColor';
 import { computeOrthogonalTangents } from '../mesh/tangent';
 import { buildLodDocumentMetadata, DEFAULT_LOD_HYSTERESIS } from '../lod/lodState';
 import { buildDeclaredCanopyGlb } from './worldCanopy';
 import {
-  WORLD_LOD_DISTANCES,
   buildChunkGltfDoc,
   buildChunkMaterials,
   buildWorldManifestJson,
+  buildWorldTerrainTextures,
   collectChunkMeta,
   encodeChunkHeightBin,
   type WorldChunkMeta,
+  type WorldTextureArtifact,
 } from './worldChunk';
-import {
-  buildGreedyVoxelRegionMesh,
-  buildWorldHorizonGlb,
-  type GreedyVoxelRegion,
-} from './worldMesh';
-import type { GreedyMeshBuffers } from './worldBuffer';
+import { buildWorldHorizonGlb } from './worldHorizon';
+import { chunkLodBlockSizes, chunkLodSteps } from './worldBorder';
+import { worldLodDistances, worldLodScreenCoverage } from './worldLodRing';
+import { bakeChunkMacroTexture } from './worldMacro';
+import { buildVoxelRegionMesh, type VoxelRegionMesh } from './worldMesh';
+import type { TerrainMeshBuffers } from './worldBuffer';
 import { compileWaterPrimitive } from './worldWaterLook';
 import {
   appendChunkScatterNodes,
@@ -46,6 +45,8 @@ export interface WorldChunkArtifact {
   readonly metaPath: string;
   readonly metaJson: string;
   readonly meta: WorldChunkMeta;
+  /** Shipped terrain-primitive vertex count of each LOD (finest first), for budget gates. */
+  readonly lodVertices: readonly [number, number, number];
 }
 
 export interface WorldGltfBundle {
@@ -53,6 +54,8 @@ export interface WorldGltfBundle {
   readonly horizonGlbPath: string;
   readonly horizonGlbBytes: Uint8Array;
   readonly horizonDrawCalls: number;
+  /** Shared terrain atlas images every chunk GLB references by relative URI. */
+  readonly textures: readonly WorldTextureArtifact[];
   readonly canopyGlbPath?: string;
   readonly canopyGlbBytes?: Uint8Array;
   readonly manifestPath: string;
@@ -71,7 +74,8 @@ const chunkPropsInBounds = (product: WorldProduct, x0: number, z0: number, chunk
   };
 };
 
-const compileTexturedPrim = (writer: GltfBinaryWriter, buf: GreedyMeshBuffers, matIdx: number) =>
+// Terrain albedo is the atlas slot alone: no COLOR_0, so no light can be baked per vertex.
+const compileTexturedPrim = (writer: GltfBinaryWriter, buf: TerrainMeshBuffers, matIdx: number) =>
   compileGltfPrimitive(
     writer,
     buf.positions,
@@ -80,9 +84,13 @@ const compileTexturedPrim = (writer: GltfBinaryWriter, buf: GreedyMeshBuffers, m
     undefined,
     matIdx,
     buf.indices,
-    linearVertexColors(buf.colors, 4),
+    undefined,
     computeOrthogonalTangents(buf.positions, buf.normals, buf.uvs, buf.indices),
   );
+
+// Macro tops sample a base colour texture only (no normal map), so they carry no tangents.
+const compileMacroPrim = (writer: GltfBinaryWriter, buf: TerrainMeshBuffers, matIdx: number) =>
+  compileGltfPrimitive(writer, buf.positions, buf.normals, buf.uvs, undefined, matIdx, buf.indices);
 
 interface ChunkLodMeshes {
   readonly terrain: number;
@@ -94,11 +102,13 @@ const pushChunkLodMesh = (
   writer: GltfBinaryWriter,
   meshes: GltfMesh[],
   name: string,
-  reg: GreedyVoxelRegion,
+  reg: VoxelRegionMesh,
   waterMatIdx: number,
+  macroMatIdx: number,
 ): ChunkLodMeshes => {
-  const terrain =
-    meshes.push({ name, primitives: [compileTexturedPrim(writer, reg.terrain, 0)] }) - 1;
+  const prims = [compileTexturedPrim(writer, reg.terrain, 0)];
+  if (reg.tops) prims.push(compileMacroPrim(writer, reg.tops, macroMatIdx));
+  const terrain = meshes.push({ name, primitives: prims }) - 1;
   const water =
     reg.water && waterMatIdx >= 0
       ? meshes.push({
@@ -148,7 +158,7 @@ const expandPositionsBounds = (
 };
 
 const measureChunkGeometryBounds = (
-  lods: readonly GreedyVoxelRegion[],
+  lods: readonly VoxelRegionMesh[],
   props: readonly InstancedWorldProp[],
   fallbackMin: readonly [number, number, number],
   fallbackMax: readonly [number, number, number],
@@ -160,59 +170,61 @@ const measureChunkGeometryBounds = (
   const max: [number, number, number] = [fallbackMax[0], fallbackMax[1], fallbackMax[2]];
   for (const reg of lods) {
     expandPositionsBounds(reg.terrain.positions, min, max);
+    expandPositionsBounds(reg.tops?.positions, min, max);
     expandPositionsBounds(reg.water?.positions, min, max);
   }
   expandScatterBounds(props, min, max);
   return { boundsMin: min, boundsMax: max };
 };
 
+/**
+ * LOD0 is the root's child; LOD1 and LOD2 hang off it through `MSFT_lod`. Ring distances and
+ * `MSFT_screencoverage` come from one formula (`worldLodRing.ts`) on the chunk's bounding sphere.
+ */
 const attachChunkLodHierarchy = (
   nodes: GltfNode[],
-  cx: number,
-  cz: number,
-  lods: readonly [ChunkLodMeshes, ChunkLodMeshes, ChunkLodMeshes],
-  boundsMin: readonly [number, number, number],
-  boundsMax: readonly [number, number, number],
+  name: string,
+  meshes: readonly [ChunkLodMeshes, ChunkLodMeshes, ChunkLodMeshes],
+  distances: readonly [number, number, number],
+  sphere: readonly [number, number, number, number],
 ): number[] => {
-  const lod2Node = nodes.push(pushLodNode(nodes, `c_${cx}_${cz}_LOD2`, lods[2])) - 1;
-  const lod1Node = nodes.push(pushLodNode(nodes, `c_${cx}_${cz}_LOD1`, lods[1])) - 1;
-  const lod0 = pushLodNode(nodes, `c_${cx}_${cz}_LOD0`, lods[0]);
+  const lod2Node = nodes.push(pushLodNode(nodes, `${name}_LOD2`, meshes[2])) - 1;
+  const lod1Node = nodes.push(pushLodNode(nodes, `${name}_LOD1`, meshes[1])) - 1;
+  const lod0 = pushLodNode(nodes, `${name}_LOD0`, meshes[0]);
   lod0.extensions = { MSFT_lod: { ids: [lod1Node, lod2Node] } };
-  lod0.extras = { MSFT_screencoverage: [0.55, 0.22, 0.05] };
+  lod0.extras = { MSFT_screencoverage: [...worldLodScreenCoverage(distances, sphere[3])] };
   const lod0Node = nodes.push(lod0) - 1;
   nodes[0]!.extras = {
-    ashfox: {
-      lod: buildLodDocumentMetadata(
-        WORLD_LOD_DISTANCES,
-        chunkBoundingSphere(boundsMin, boundsMax),
-        DEFAULT_LOD_HYSTERESIS,
-      ),
-    },
+    ashfox: { lod: buildLodDocumentMetadata(distances, sphere, DEFAULT_LOD_HYSTERESIS) },
   };
   return [lod0Node];
 };
 
-/** Chunk LOD0..2 sampling: step multiple of the world base step and skirt depth per level. */
-export const CHUNK_LOD_PLAN = [
-  { stepFactor: 1, skirt: 2 },
-  { stepFactor: 2, skirt: 3 },
-  { stepFactor: 4, skirt: 4 },
-] as const;
-
+/**
+ * LOD0 samples every block column. LOD1 and LOD2 are 2x and 4x super-voxels of that block grid
+ * (ceil-max), so they never dip below LOD0 and their tops sit on their own 2^k height lattice;
+ * their tops sample the chunk macro texture baked from the LOD0 blocks (`worldMacro.ts`).
+ */
 const buildChunkLods = (product: WorldProduct, originX: number, originZ: number) => {
   const hf = product.heightfield;
-  const baseStep = computeWorldBaseStep(hf.size, hf.chunkSize, hf.gridSize);
-  const [lod0, lod1, lod2] = CHUNK_LOD_PLAN.map(({ stepFactor, skirt }) =>
-    buildGreedyVoxelRegionMesh(
+  const blocks = chunkLodBlockSizes(hf);
+  const macro = bakeChunkMacroTexture(product, originX, originZ);
+  const [lod0, lod1, lod2] = chunkLodSteps(hf).map((step, k) =>
+    buildVoxelRegionMesh(
       product,
       originX,
       originZ,
       hf.chunkSize,
-      baseStep * stepFactor,
-      skirt,
+      step,
+      k === 0
+        ? {}
+        : {
+            downsample: { mode: 'ceilMax', layerM: blocks[k]!, baseStepM: blocks[0]! },
+            macroTops: macro.frame,
+          },
     ),
-  ) as [GreedyVoxelRegion, GreedyVoxelRegion, GreedyVoxelRegion];
-  return { lod0, lod1, lod2 };
+  ) as [VoxelRegionMesh, VoxelRegionMesh, VoxelRegionMesh];
+  return { lod0, lod1, lod2, macro, distances: worldLodDistances(hf) };
 };
 
 const encodeChunkGlbBytes = (
@@ -222,26 +234,45 @@ const encodeChunkGlbBytes = (
   boundsMin: readonly [number, number, number],
   boundsMax: readonly [number, number, number],
   props: readonly InstancedWorldProp[],
-): Uint8Array => {
-  const { lod0, lod1, lod2 } = lods;
+): { readonly glbBytes: Uint8Array; readonly lodVertices: readonly [number, number, number] } => {
+  const { lod0, lod1, lod2, macro } = lods;
   const writer = new GltfBinaryWriter(false);
   const hasWater = lod0.water !== null || lod1.water !== null || lod2.water !== null;
-  const slots = buildChunkMaterials(writer, hasWater);
-  const { materials, waterMatIdx } = slots;
+  const slots = buildChunkMaterials(writer, hasWater, macro.roughness);
+  const { materials, waterMatIdx, macroMatIdx } = slots;
   const scatterMatIdx = props.length > 0 ? materials.push(buildScatterMaterial()) - 1 : -1;
   const meshes: GltfMesh[] = [];
-  const m0 = pushChunkLodMesh(writer, meshes, `c_${cx}_${cz}_lod0`, lod0, waterMatIdx);
-  const m1 = pushChunkLodMesh(writer, meshes, `c_${cx}_${cz}_lod1`, lod1, waterMatIdx);
-  const m2 = pushChunkLodMesh(writer, meshes, `c_${cx}_${cz}_lod2`, lod2, waterMatIdx);
-  const nodes: GltfNode[] = [{ name: `c_${cx}_${cz}` }];
-  const children = attachChunkLodHierarchy(nodes, cx, cz, [m0, m1, m2], boundsMin, boundsMax);
+  const name = `c_${cx}_${cz}`;
+  const push = (lod: number, reg: VoxelRegionMesh): ChunkLodMeshes =>
+    pushChunkLodMesh(writer, meshes, `${name}_lod${lod}`, reg, waterMatIdx, macroMatIdx);
+  const lodMeshes = [push(0, lod0), push(1, lod1), push(2, lod2)] as const;
+  const macroImageView = writer.addBufferView(macro.png);
+  const nodes: GltfNode[] = [{ name }];
+  const sphere = chunkBoundingSphere(boundsMin, boundsMax);
+  const children = attachChunkLodHierarchy(nodes, name, lodMeshes, lods.distances, sphere);
   const usesInstancing =
     scatterMatIdx >= 0
       ? appendChunkScatterNodes(props, writer, meshes, nodes, children, scatterMatIdx)
       : false;
   nodes[0]!.children = children;
-  const doc = buildChunkGltfDoc(cx, cz, writer, nodes, meshes, slots, materials, usesInstancing);
-  return buildGlb(doc, writer.toUint8Array());
+  const doc = buildChunkGltfDoc(cx, cz, writer, nodes, meshes, slots, materials, {
+    usesInstancing,
+    macroImageView,
+  });
+  // Every terrain primitive of the LOD (atlas faces and macro tops), never water.
+  const terrainVertices = (m: ChunkLodMeshes): number =>
+    meshes[m.terrain]!.primitives.reduce(
+      (sum, p) => sum + writer.state.accessors[p.attributes.POSITION!]!.count,
+      0,
+    );
+  return {
+    glbBytes: buildGlb(doc, writer.toUint8Array()),
+    lodVertices: [
+      terrainVertices(lodMeshes[0]),
+      terrainVertices(lodMeshes[1]),
+      terrainVertices(lodMeshes[2]),
+    ],
+  };
 };
 
 const buildSingleChunkGlb = (
@@ -255,6 +286,7 @@ const buildSingleChunkGlb = (
   props: readonly InstancedWorldProp[],
 ): {
   readonly glbBytes: Uint8Array;
+  readonly lodVertices: readonly [number, number, number];
   readonly drawCallsLod0: number;
   readonly boundsMin: readonly [number, number, number];
   readonly boundsMax: readonly [number, number, number];
@@ -267,9 +299,9 @@ const buildSingleChunkGlb = (
     [originX, heightMin, originZ],
     [originX + chunkSize, heightMax, originZ + chunkSize],
   );
-  const glbBytes = encodeChunkGlbBytes(cx, cz, lods, boundsMin, boundsMax, props);
+  const { glbBytes, lodVertices } = encodeChunkGlbBytes(cx, cz, lods, boundsMin, boundsMax, props);
   const drawCallsLod0 = (lods.lod0.water ? 2 : 1) + new Set(props.map((s) => s.asset)).size;
-  return { glbBytes, drawCallsLod0, boundsMin, boundsMax };
+  return { glbBytes, lodVertices, drawCallsLod0, boundsMin, boundsMax };
 };
 
 /** Compiles one terrain chunk's GLB, height bin, nav bin, and metadata. */
@@ -286,7 +318,7 @@ export const buildWorldChunkArtifact = (
   const hBin = encodeChunkHeightBin(product, originX, originZ);
   const nav = encodeChunkNavBin(product, originX, originZ);
   const props = chunkPropsInBounds(product, originX, originZ, hf.chunkSize);
-  const { glbBytes, drawCallsLod0, boundsMin, boundsMax } = buildSingleChunkGlb(
+  const { glbBytes, lodVertices, drawCallsLod0, boundsMin, boundsMax } = buildSingleChunkGlb(
     product,
     cx,
     cz,
@@ -322,6 +354,7 @@ export const buildWorldChunkArtifact = (
     metaPath: `chunks/c_${cx}_${cz}.meta.json`,
     metaJson: canonicalJsonString(meta),
     meta,
+    lodVertices,
   };
 };
 
@@ -342,20 +375,30 @@ export const assembleWorldGltfBundle = (
   prebuiltCanopy?: Uint8Array,
 ): WorldGltfBundle => {
   const chunks = [...rawChunks].sort((a, b) => a.cz - b.cz || a.cx - b.cx);
+  // The manifest lists every POI; each must be drawn by exactly one chunk.
+  const chunkPois = chunks.reduce((sum, c) => sum + c.meta.poiCount, 0);
+  if (chunkPois !== product.pois.length) {
+    throw new Error(
+      `World ${product.id}: ${product.pois.length} manifest POIs but ${chunkPois} chunk POIs`,
+    );
+  }
   const horizonGlbBytes = prebuiltHorizon ?? buildWorldHorizonGlb(product);
   const canopyGlbBytes =
     prebuiltCanopy !== undefined ? prebuiltCanopy : buildDeclaredCanopyGlb(product);
+  const textures = buildWorldTerrainTextures();
   return {
     chunks,
     horizonGlbPath: 'world_horizon.glb',
     horizonGlbBytes,
     horizonDrawCalls: countGlbPrimitives(horizonGlbBytes),
+    textures,
     ...(canopyGlbBytes ? { canopyGlbPath: 'world_canopy.glb', canopyGlbBytes } : {}),
     manifestPath: `${product.id}.world.json`,
     manifestJson: buildWorldManifestJson(
       product,
       chunks.map((c) => c.meta),
       canopyGlbBytes !== undefined,
+      textures.map((t) => t.path),
     ),
   };
 };

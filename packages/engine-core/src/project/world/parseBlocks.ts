@@ -423,6 +423,7 @@ export const parseRoadBlock = (stmt: AshfoxNamedBlock, file: string): WorldRoadS
     width: exprs.has('width') ? readPositiveNum(exprs.get('width')!, file, 'road width') : 5,
     maxSlope: exprs.has('max_slope') ? readSlopeLimit(exprs.get('max_slope')!, file) : 0.22,
     surface: exprs.has('surface') ? readSurface(exprs.get('surface')!, file) : 'cobble',
+    span: stmt.span,
   };
 };
 
@@ -447,6 +448,7 @@ export const parseRouteBlock = (stmt: AshfoxNamedBlock, file: string): WorldRout
       : kind === 'trail'
         ? 'dirt'
         : 'gravel',
+    span: stmt.span,
   };
 };
 

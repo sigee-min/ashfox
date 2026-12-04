@@ -14,6 +14,10 @@ export interface SpritePixelEvidence {
   readonly grainDelta: number;
   readonly protected: boolean;
   readonly patch: string | null;
+  /** Authored surface height `0..1` (paint `heights`), independent of the albedo. */
+  readonly height?: number;
+  /** Authored surface roughness `0..1` (paint `roughness`). */
+  readonly roughness?: number;
 }
 
 export interface SpriteAuthoringTelemetry {

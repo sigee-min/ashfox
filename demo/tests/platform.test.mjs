@@ -190,8 +190,15 @@ test('lifecycle: valid path, restart, dispose and invalid transitions', () => {
 
 const SLOPE = (x, z) => 20 + 0.1 * x + 0.05 * z;
 
-test('physics: heightfield orientation matches the bilinear sampler', () => {
+test('physics: terrain colliders match the voxel column sampler', () => {
   const manifest = { id: 'slope', size: 128, chunkSize: 64, heightMin: 0, heightMax: 40 };
+  manifest.heightBin = {
+    layout: 'column_top_u16',
+    samplesPerAxis: 32,
+    spacing: 2,
+    decodeMin: 0,
+    decodeMax: 40,
+  };
   manifest.chunksPerAxis = 2;
   manifest.chunks = chunkList(manifest);
   const bins = makeBins(manifest, SLOPE);
@@ -201,19 +208,21 @@ test('physics: heightfield orientation matches the bilinear sampler', () => {
     P.buildTerrainColliders(physics, manifest, bins);
     physics.updateQueries();
     const points = [
-      [-50, -40],
+      [-50.5, -40.5],
       [-10.5, 30.25],
       [0.5, 0.5],
-      [12, -55],
+      [12.5, -55.5],
       [40.75, 22.5],
-      [60, 60],
+      [60.5, 60.5],
     ];
     for (const [x, z] of points) {
       const expected = sample(x, z);
-      assert.ok(Math.abs(expected - SLOPE(x, z)) < 0.01, `sampler at ${x},${z}`);
+      const cx = Math.floor(x / 2) * 2 + 1;
+      const cz = Math.floor(z / 2) * 2 + 1;
+      assert.ok(Math.abs(expected - SLOPE(cx, cz)) < 0.01, `sampler at ${x},${z}`);
       const got = physics.groundHeight(x, z);
       assert.ok(finite(got), `groundHeight at ${x},${z} returned ${got}`);
-      assert.ok(Math.abs(got - expected) < 0.05, `heightfield ${got} vs sampler ${expected}`);
+      assert.ok(Math.abs(got - expected) < 0.05, `collider ${got} vs sampler ${expected}`);
     }
   } finally {
     physics.dispose();

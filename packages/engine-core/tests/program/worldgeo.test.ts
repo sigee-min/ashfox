@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { WORLD_CLIMATES, WORLD_LANDFORMS } from '../../src/project/world/contract';
-import { compileWorld } from '../../src/compiler/world';
+import { compileTestWorld } from '../support/world';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
 import { evaluateWorldAudit } from '../../src/audit/world';
 
@@ -11,6 +11,9 @@ const sha256 = (data: Uint8Array | string): string =>
 
 const FROSTSPIRE_SOURCE = `ashfox 1
 world frostspire_basin {
+  import "./keep.ashfox" as keep;
+  import "./smithy.ashfox" as smithy;
+  import "./tower.ashfox" as tower;
   terrain {
     size = 256u;
     chunk_size = 64u;
@@ -47,15 +50,15 @@ world frostspire_basin {
     radius = 22;
     safe_zone = 28;
     flatten { blend = 14; }
-    place keep as frost_keep { offset = (0, 0, 0); facing = south; footprint = (10, 10); }
-    place smithy as east_smithy { offset = (9, 0, 4); facing = west; footprint = (6, 6); }
+    place keep as frost_keep { offset = (0, 0, 0); facing = south; }
+    place smithy as east_smithy { offset = (9, 0, 4); facing = west; }
   }
   settlement watchpost {
     at = (66, -42);
     radius = 16;
     safe_zone = 22;
     flatten { blend = 10; }
-    place tower as north_tower { offset = (0, 0, 0); facing = north; footprint = (6, 6); }
+    place tower as north_tower { offset = (0, 0, 0); facing = north; }
   }
   road king_road {
     from = frosthold;
@@ -67,7 +70,7 @@ world frostspire_basin {
   }
   bridge river_arch {
     on = king_road;
-    at = (32, -8);
+    at = (-20.7, 35.4);
     span = 14;
     style = arch;
   }
@@ -171,7 +174,7 @@ world clean_slate {
 }`,
     'clean.ashfox',
   );
-  const prod = compileWorld(minimal);
+  const prod = compileTestWorld(minimal);
   assert.equal(prod.bridges.length, 0, 'zero unsolicited bridges when bridge {} is omitted');
   assert.equal(prod.pois.length, 0, 'zero unsolicited POIs when place/poi is omitted');
   assert.equal(prod.scatters.length, 0, 'zero unsolicited undergrowth when scatter {} is omitted');
@@ -191,7 +194,7 @@ world lf_${lf} {
 }`,
       `${lf}.ashfox`,
     );
-    const product = compileWorld(unit);
+    const product = compileTestWorld(unit);
     assert.equal(product.heightfield.gridSize, 129);
     const report = evaluateWorldAudit(product);
     assert.equal(report.passed, true, `${lf} failed audit: ${JSON.stringify(report.hardGates)}`);
@@ -200,8 +203,8 @@ world lf_${lf} {
 
 const testDeterminismAndInvariants = (): void => {
   const unit = parseWorldSource(FROSTSPIRE_SOURCE, 'frostspire.ashfox');
-  const a = compileWorld(unit);
-  const b = compileWorld(unit);
+  const a = compileTestWorld(unit);
+  const b = compileTestWorld(unit);
 
   assert.equal(
     sha256(new Uint8Array(a.heightfield.heights.buffer)),
@@ -246,11 +249,11 @@ world single_chunk {
   );
   assert.equal(singleChunkUnit.terrain.chunkQuads, 128);
 
-  const domeWorld = compileWorld(
+  const domeWorld = compileTestWorld(
     parseWorldSource(
       `ashfox 1
 world dome_road {
-  terrain { size = 128u; chunk_size = 64u; seed = 5; }
+  terrain { size = 128u; chunk_size = 64u; seed = 5; hydrology { rivers = 0; lakes = false; } }
   region core { landform = continent; at = (0, 0); radius = 70; elevation = 40; climate = temperate; }
   road cross { from = (-30, 0); to = (30, 0); width = 4; max_slope = 0.28; surface = cobble; }
 }`,
@@ -260,7 +263,7 @@ world dome_road {
   const domeAudit = evaluateWorldAudit(domeWorld);
   assert.equal(domeAudit.passed, true, JSON.stringify(domeAudit.hardGates));
 
-  const cliffRoute = compileWorld(
+  const cliffRoute = compileTestWorld(
     parseWorldSource(
       `ashfox 1
 world steep_route {
@@ -274,7 +277,7 @@ world steep_route {
   const cliffAudit = evaluateWorldAudit(cliffRoute);
   assert.equal(cliffAudit.hardGates.find((g) => g.id === 'road_slope')?.passed, false);
 
-  const sparseTrees = compileWorld(
+  const sparseTrees = compileTestWorld(
     parseWorldSource(
       `ashfox 1
 world sparse_128 {
@@ -285,7 +288,7 @@ world sparse_128 {
       'sparse.ashfox',
     ),
   );
-  const denseTrees = compileWorld(
+  const denseTrees = compileTestWorld(
     parseWorldSource(
       `ashfox 1
 world dense_128 {
@@ -302,7 +305,7 @@ world dense_128 {
   );
 
   // Verify sparse spatial index handles tiny min_spacing without quadratic typed-array RangeError
-  const microSpacing = compileWorld(
+  const microSpacing = compileTestWorld(
     parseWorldSource(
       `ashfox 1
 world micro_spacing {
@@ -316,7 +319,7 @@ world micro_spacing {
   assert.ok(microSpacing.scatters.length >= 1);
 
   // Verify canyon relief does not leak outside its declared footprint across distant oceans
-  const tinyCanyon = compileWorld(
+  const tinyCanyon = compileTestWorld(
     parseWorldSource(
       `ashfox 1
 world bounded_canyon {
@@ -332,7 +335,7 @@ world bounded_canyon {
   );
 
   // Verify sub-cell roads and explicit through-waypoints are both preserved exactly
-  const shortRoadWorld = compileWorld(
+  const shortRoadWorld = compileTestWorld(
     parseWorldSource(
       `ashfox 1
 world short_road_world {
@@ -356,7 +359,7 @@ world short_road_world {
 };
 
 const testPoiVoxelGroundingAndClusterSpacing = (): void => {
-  const slopeWorld = compileWorld(
+  const slopeWorld = compileTestWorld(
     parseWorldSource(
       `ashfox 1
 world poi_slope {
@@ -383,7 +386,7 @@ world poi_slope {
   );
   assert.equal(pinnedPoi.position[1], 42);
 
-  const clusterSeedWorld = compileWorld(
+  const clusterSeedWorld = compileTestWorld(
     parseWorldSource(
       `ashfox 1
 world cluster_seed_spacing {
@@ -413,7 +416,7 @@ world cluster_seed_spacing {
 
   // Verify tiny cluster.spacing << min_spacing remains O(1) bounded without bucket blowup
   const t0 = Date.now();
-  const tinyClusterWorld = compileWorld(
+  const tinyClusterWorld = compileTestWorld(
     parseWorldSource(
       `ashfox 1
 world tiny_cluster_spacing {
@@ -435,7 +438,7 @@ world tiny_cluster_spacing {
   assert.ok(tinyClusterWorld.scatters.length >= 4);
 
   // Verify cluster.count cannot exceed remaining scatter density budget or maxAttempts
-  const budgetWorld = compileWorld(
+  const budgetWorld = compileTestWorld(
     parseWorldSource(
       `ashfox 1
 world cluster_budget {

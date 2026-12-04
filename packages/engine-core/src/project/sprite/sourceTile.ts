@@ -48,7 +48,6 @@ export const lowerSpriteTileDecl = (
     id: decl.name!,
     profile: 'tile',
     canvas: [64, 64],
-    palette: {},
     layers: [],
   };
   for (const stmt of decl.block.statements) lowerStmt(stmt, item);

@@ -1,6 +1,7 @@
 import { smoothstep } from '../../math/scalar';
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldRouteKind } from '../../project/world/contract';
+import { isPointOnBridgeDeck, type BridgeDeckFootprint } from './bridgeDeck';
 import { gridWorldCoord } from './noise';
 
 type RoadProfileKind = 'road' | 'trail';
@@ -15,11 +16,12 @@ interface RoadProfile {
   readonly vergeSurfaceIndex: number;
 }
 
+/** Authored bridge on the road being graded; its deck axis follows the routed polyline. */
 export interface RoadBridgeZone {
   readonly x: number;
   readonly z: number;
-  readonly halfSpan: number;
-  readonly halfWidth: number;
+  readonly span: number;
+  readonly width: number;
 }
 
 export interface RoadStampContext {
@@ -33,7 +35,7 @@ export interface RoadStampContext {
   readonly roadDist: Float32Array;
   readonly riverMask: Float32Array;
   readonly lockedPads: Uint8Array;
-  readonly bridges: readonly RoadBridgeZone[];
+  readonly bridges: readonly BridgeDeckFootprint[];
   readonly gridSize: number;
   readonly size: number;
   readonly cellSize: number;
@@ -124,14 +126,6 @@ const evaluateBandSample = (
   };
 };
 
-const isInBridgeZone = (wx: number, wz: number, bridges: readonly RoadBridgeZone[]): boolean => {
-  for (let i = 0; i < bridges.length; i += 1) {
-    const b = bridges[i]!;
-    if (Math.hypot(wx - b.x, wz - b.z) <= b.halfSpan) return true;
-  }
-  return false;
-};
-
 const stampBandCell = (
   nIdx: number,
   wx: number,
@@ -143,7 +137,7 @@ const stampBandCell = (
   if (!ctx.gradeTerrain || ctx.riverMask[nIdx]! >= 0.22) return;
   const sample = evaluateBandSample(dist, py, ctx.profile, ctx.surfaceIndex);
   if (!sample) return;
-  const inBridge = ctx.bridges.length > 0 && isInBridgeZone(wx, wz, ctx.bridges);
+  const inBridge = ctx.bridges.some((b) => isPointOnBridgeDeck(b, wx, wz));
   if (!inBridge && sample.mask >= ctx.roadMask[nIdx]!) {
     ctx.roadMask[nIdx] = sample.mask;
     ctx.roadSurface[nIdx] = sample.surface;

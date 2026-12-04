@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
 import { WORLD_BIOME_IDS } from '../../src/compiler/world/contract';
-import { compileWorld } from '../../src/compiler/world';
+import { compileTestWorld } from '../support/world';
 import { computeSoilDepth } from '../../src/compiler/world/soilDepth';
 import {
   CONTINENTALNESS_SPLINE,
@@ -153,7 +153,7 @@ world coast_probe {
 }`,
       'coast_probe.ashfox',
     );
-    const prod = compileWorld(unit);
+    const prod = compileTestWorld(unit);
     const radii = measureCoastRadii(
       prod.heightfield.heights,
       prod.heightfield.gridSize,
@@ -195,7 +195,7 @@ world massif_probe {
 }`,
     'massif_probe.ashfox',
   );
-  const prod = compileWorld(unit);
+  const prod = compileTestWorld(unit);
   const hf = prod.heightfield;
   const peakCount = countLocalPeaks(hf.heights, hf.gridSize, hf.heightMax * 0.55);
   assert.ok(peakCount >= 2, `expected multi-peak tectonic massif (>= 2 peaks), got ${peakCount}`);
@@ -212,7 +212,7 @@ world alpine_probe {
 }`,
     'alpine_probe.ashfox',
   );
-  const prod = compileWorld(unit);
+  const prod = compileTestWorld(unit);
   const { biomes, splatmap } = prod.heightfield;
   const snowIdx = WORLD_BIOME_IDS.indexOf('snow_peak');
   const rockIdx = WORLD_BIOME_IDS.indexOf('alpine_rock');
@@ -248,7 +248,7 @@ world light_probe {
 }`,
       `light_${preset}.ashfox`,
     );
-    return renderWorldPerspectivePng(compileWorld(unit), 160, 100);
+    return renderWorldPerspectivePng(compileTestWorld(unit), 160, 100);
   };
 
   const golden = decodePngRgbaMeanDiff(mkPng('golden_hour'));
@@ -275,7 +275,7 @@ world knobs_default {
   assert.equal(defaultUnit.regions[0]!.ruggedness, 0.5);
 
   const compilePlain = (plain: number): Float32Array =>
-    compileWorld(
+    compileTestWorld(
       parseWorldSource(
         `ashfox 1
 world plain_probe {
@@ -363,7 +363,7 @@ world def_${lf} {
     assert.equal(unit.terrain.edge, 'ocean');
   }
 
-  const landlockedWorld = compileWorld(
+  const landlockedWorld = compileTestWorld(
     parseWorldSource(
       `ashfox 1
 world rim_probe {
@@ -373,7 +373,7 @@ world rim_probe {
       'rim_probe.ashfox',
     ),
   );
-  const oceanWorld = compileWorld(
+  const oceanWorld = compileTestWorld(
     parseWorldSource(
       `ashfox 1
 world sea_probe {
@@ -430,7 +430,7 @@ world meadow_probe {
 }`,
     'meadow_probe.ashfox',
   );
-  const hf = compileWorld(unit).heightfield;
+  const hf = compileTestWorld(unit).heightfield;
   let lowland = 0;
   let flatStep0 = 0;
   for (let z = 1; z < hf.gridSize - 1; z += 1) {

@@ -1,11 +1,12 @@
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { prepareAshfoxScene } from '../../../packages/render-core/src/glbPrepare.ts';
 import { registerMsftLod } from './msftLod.js';
+import { registerSharedTextures } from './sharedTextures.js';
 
 const MAX_CACHE_ENTRIES = 6;
 const bufferCache = new Map();
 const inflightFetches = new Map();
-const sharedLoader = registerMsftLod(new GLTFLoader());
+const sharedLoader = registerSharedTextures(registerMsftLod(new GLTFLoader()));
 
 const touchLru = (key, value) => {
   if (bufferCache.has(key)) bufferCache.delete(key);

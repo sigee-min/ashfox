@@ -1,7 +1,9 @@
 import { WORLD_BIOME_IDS, type WorldProduct } from '../../../../compiler/world/contract';
+import { bridgeDeckHeightAt } from '../../../../compiler/world/bridgeDeck';
+import { placementLocalOffset } from '../../../../compiler/world/footprint';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { sampleAtlasTexel, type TerrainAtlasTile } from './worldAtlas';
-import { sampleVoxelColumnWater } from './worldColumns';
+import { columnTopHeight, sampleVoxelColumnWater } from './worldColumns';
 import { shadeWaterRgb } from './worldQaLight';
 import {
   BIOME_TILE_IDX,
@@ -56,8 +58,9 @@ const samplePlacementCottage = (
 } => {
   for (const s of product.settlements) {
     for (const p of s.placements) {
-      const dx = Math.abs(wx - p.position[0]);
-      const dz = Math.abs(wz - p.position[2]);
+      const [lx, lz] = placementLocalOffset(p, wx, wz);
+      const dx = Math.abs(lx);
+      const dz = Math.abs(lz);
       const [hw, hd] = [p.footprint[0] * 0.5, p.footprint[1] * 0.5];
       if (dx > hw || dz > hd) continue;
       const gable = Math.max(0, 1 - dx / Math.max(1, hw)) * 2.5;
@@ -82,9 +85,8 @@ const sampleQaBridgeOrPoi = (
     const along = Math.abs(dx * b.direction[0] + dz * b.direction[1]);
     const across = Math.abs(-dx * b.direction[1] + dz * b.direction[0]);
     if (along > b.span * 0.5 || across > b.width * 0.5) continue;
-    const arch = Math.cos((along / (b.span * 0.5)) * Math.PI * 0.5) * 1.4;
     const rail = across >= b.width * 0.5 - 0.55 ? 0.9 : 0;
-    return { h: Math.max(baseH, b.position[1] + 0.8 + arch + rail), col: [154, 148, 144] };
+    return { h: Math.max(baseH, bridgeDeckHeightAt(b, wx, wz) + rail), col: [154, 148, 144] };
   }
   for (const poi of product.pois) {
     const dist = Math.hypot(wx - poi.position[0], wz - poi.position[2]);
@@ -144,8 +146,6 @@ const sampleHorizonOcean = (
   };
 };
 
-const QA_TINT_SCRATCH = new Float64Array(3);
-
 const resolveLipTile = (topTile: TerrainAtlasTile, wetBank: boolean): TerrainAtlasTile | null => {
   if (wetBank) return 'riverbed_pebble';
   if (topTile === 'snow_top') return 'snow_lip';
@@ -156,18 +156,10 @@ const shadeTerrainCellRgb = (
   topTile: TerrainAtlasTile,
   wx: number,
   wz: number,
-  isRoad: boolean,
   wetBank: boolean,
   riverMaskVal: number,
 ): readonly [number, number, number] => {
   const texRgb = sampleAtlasTexel(topTile, wx * 0.14, wz * 0.14).rgb;
-  if (isRoad && !wetBank) {
-    return [
-      texRgb[0] * QA_TINT_SCRATCH[0]!,
-      texRgb[1] * QA_TINT_SCRATCH[1]!,
-      texRgb[2] * QA_TINT_SCRATCH[2]!,
-    ];
-  }
   if (!wetBank) return texRgb;
   const wet = clamp01(riverMaskVal * 0.9) * 0.38;
   return [
@@ -196,14 +188,13 @@ const resolveRaySurface = (
   const rawBiome = hf.biomes[idx]!;
   const biomeIdx = rawBiome < BIOME_TILE_IDX.length ? rawBiome : DEFAULT_BIOME_IDX;
   const biome = WORLD_BIOME_IDS[biomeIdx] ?? 'temperate_grass';
-  const cell = resolveTerrainOrRoadCell(
-    biomeIdx,
-    hf.roadMask[idx]!,
-    hf.roadSurface[idx]!,
+  const cell = resolveTerrainOrRoadCell(biomeIdx, hf.roadMask[idx]!, hf.roadSurface[idx]!, {
     wx,
     wz,
-    QA_TINT_SCRATCH,
-  );
+    // The mesh hashes the block column through its centre: match it so roads draw the same tile.
+    y: columnTopHeight(hf, idx, Math.floor(wx) + 0.5, Math.floor(wz) + 0.5) - 1,
+    seed: product.source.terrain.seed,
+  });
   const wetBank = !isWater && !cell.isRoad && hf.riverMask[idx]! > 0.14;
   const topTile: TerrainAtlasTile = wetBank ? 'riverbed_pebble' : cell.tile;
   const lipTile = resolveLipTile(topTile, wetBank);
@@ -214,7 +205,7 @@ const resolveRaySurface = (
     return { topTile, lipTile, topRgb, isVolcanic };
   }
   if (hf.cavePortalMask[idx] === 1) return { topTile, lipTile, topRgb: [24, 24, 30], isVolcanic };
-  const topRgb = shadeTerrainCellRgb(topTile, wx, wz, cell.isRoad, wetBank, hf.riverMask[idx]!);
+  const topRgb = shadeTerrainCellRgb(topTile, wx, wz, wetBank, hf.riverMask[idx]!);
   return { topTile, lipTile, topRgb, isVolcanic };
 };
 

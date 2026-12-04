@@ -111,7 +111,7 @@ const drawColumnRiserSpan = (
 ): void => {
   const riserTile: TerrainAtlasTile = hit.isVolcanic
     ? 'dark_basalt'
-    : (hit.lipTile ?? 'alpine_rock');
+    : (hit.lipTile ?? 'alpine_cliff');
   for (let y = split; y < yBot; y += 1) {
     const tile = y - split <= 2 && hit.lipTile ? hit.lipTile : riserTile;
     const tex = sampleAtlasTexel(tile, (hit.wx + hit.wz) * 0.15, (y - split) * 0.14);

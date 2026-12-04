@@ -3,6 +3,7 @@ import { compileDirectoryWorkspace } from '../../src';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 
 // Regression: world imports were accepted and tracked, but no world construct ever consumed the alias.
+// Imports now name structure sources for settlement `place`; any other import still fails closed.
 const wsCfg = JSON.stringify({
   format: 'ashfox-workspace',
   version: 2,
@@ -47,7 +48,7 @@ world mod_world {
 }`,
   },
 ]);
-// No world construct consumes an imported declaration: imports fail closed instead of being silent no-ops.
+// A module import no `place` consumes fails closed instead of being a silent no-op.
 assert.equal(modCompiled.ok, false);
 assert.match(JSON.stringify(modCompiled.diagnostics), /world\.import/);
 assert.throws(
