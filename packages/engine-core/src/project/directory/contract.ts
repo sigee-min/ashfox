@@ -1,6 +1,7 @@
 import type { DirectoryPack } from './pack';
 import type { JavaBlockModelOptions } from '../exportInput';
 import type { SdkTarget } from '../../sdk/contract';
+import type { AshfoxSettingsOverride } from '../../settings/contract';
 import type { WorkspacePackage, WorkspaceEntrySelector } from '../workspace';
 export type DirectoryExport = Readonly<{
   name: string;
@@ -35,6 +36,7 @@ export interface DirectoryWorkspace {
   readonly packs?: readonly DirectoryPack[];
   readonly sdk?: readonly SdkTarget[];
   readonly strictCues?: boolean;
+  readonly settings?: AshfoxSettingsOverride;
 }
 export interface DirectoryFile {
   readonly path: string;

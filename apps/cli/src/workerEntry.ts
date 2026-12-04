@@ -1,6 +1,6 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { compileNodeBundle, failureMessage, type Snapshot } from '@ashfox/asset-build';
-import type { HookBindingTarget, SdkTarget } from '@ashfox/engine-core';
+import type { AshfoxSettingsOverride, HookBindingTarget, SdkTarget } from '@ashfox/engine-core';
 import { buildDevView } from './dev/viewerState';
 import { prepare } from './observe/prepare';
 
@@ -31,6 +31,7 @@ const runBuildWorker = async (
     noCache?: boolean;
     bindings?: readonly HookBindingTarget[];
     sdk?: readonly SdkTarget[];
+    settings?: AshfoxSettingsOverride;
   },
   signal: AbortSignal,
 ): Promise<void> => {
@@ -39,6 +40,7 @@ const runBuildWorker = async (
       noCache: input.noCache,
       bindings: input.bindings,
       sdk: input.sdk,
+      ...(input.settings ? { settings: input.settings } : {}),
     });
     parentPort!.postMessage({ ok: true, value });
   } catch (error) {
@@ -72,6 +74,7 @@ export const executeWorker = async (signal: AbortSignal): Promise<void> => {
       noCache?: boolean;
       bindings?: readonly HookBindingTarget[];
       sdk?: readonly SdkTarget[];
+      settings?: AshfoxSettingsOverride;
     },
     signal,
   );

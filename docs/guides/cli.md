@@ -11,7 +11,7 @@ After [installation](install.md), use `ashfox` in the consuming project. All exa
 | `doctor [--json]` | None | Runtime readiness and machine-readable contract |
 | `check <input> [--json] [--no-cache] [--stdin] [--input-json] [--name <name>]` | `.ashfox` entry, `.ashfoxworkspace`, `.ashfoxworkspace.mjs`, or build folder | Source validation, inspection, quality audit, or build integrity check |
 | `render <input> [--view <name>] [--output <file>] [--stdin] [--input-json] [--name <name>]` | `.ashfox` source (`--stdin` / `--input-json` supported) | PNG still image or animated GIF rendered from declared `preview [name]` blocks |
-| `build <input> [--json] [--no-cache] [--strict] [--bindings ts\|cs\|gd] [--sdk three\|unity\|godot]` | `.ashfox` entry, `.ashfoxworkspace`, `.ashfoxworkspace.mjs` | Compiled outputs declared via `outputs { ... }` or workspace configuration, `<target>.hooks.json`, and optional hook bindings |
+| `build <input> [--json] [--no-cache] [--strict] [--bindings ts\|cs\|gd] [--sdk three\|unity\|godot] [--set <key=value>]` | `.ashfox` entry, `.ashfoxworkspace`, `.ashfoxworkspace.mjs` | Compiled outputs declared via `outputs { ... }` or workspace configuration, `<target>.hooks.json`, and optional hook bindings |
 | `dev <input> [--port 4173] [--no-open]` | `.ashfox` entry, `.ashfoxworkspace`, or `.ashfoxworkspace.mjs` | Live watch server + Three.js viewer: pick any workspace entry (`?entry=package/entry`), play model clips, VFX and sound variants, SSE reload and click-to-inspect source refs; each save recompiles only changed entries, off the server thread |
 | `library <command> [args] [--json]` | `list`, `[ns] search <query> [--domain <d>] [--kind <k>] [--limit <n>]`, `<ns> list [prefix]`, `<ns> show <module>`, `<ns> eject <module> [--to dir] [--force]` | Browse, search, inspect, or eject embedded standard-library modules (`std/*`) into `assets/module/` |
 | `docs [topic] [--json]` | Optional topic (`agent`, `grammar`, `model`, `rig`, `surface`, `animation`, `vfx`, `sprite`, `sound`, `structure`, `world`, `hooks`, `sdk`) | List documentation topics or print offline single-source-of-truth Markdown |
@@ -146,3 +146,17 @@ workspace contract. `init <new-folder>` creates canonical `assets/{models,sprite
 this configuration, a game adapter, a `.gitignore` for root `build/`, and a `.gitattributes`.
 See the [complete convention](repository-layout.md), including evaluation limits,
 output identities, and migration from existing JSON workspaces.
+
+## Settings overrides (`--set` and `ASHFOX_*`)
+
+`build` accepts repeatable `--set <section.key=value>` overrides and `ASHFOX_BLOCKS_*`, `ASHFOX_WATER_*`, and `ASHFOX_AUDIT_*` environment variables (validated fail-fast with exit code `2`). Precedence is `defaults < .ashfoxworkspace settings < ASHFOX_* env < --set` (and explicit per-asset source declarations win over injected settings).
+
+| Section | Environment prefix | Keys |
+| --- | --- | --- |
+| `blocks` | `ASHFOX_BLOCKS_*` | `TILE_PX` (`16\|32\|64`), `MAX_COLORS` (`2..32`), `NOISE_STRENGTH` (`0..1`), `GROUND_CONTRAST_MAX` (`0.02..0.5`), `NORMAL_STRENGTH` (`0..4`), `SEAM_NORMAL_STRENGTH` (`0..4`), `UV_ROTATE_GROUND` (`true\|false`) |
+| `water` | `ASHFOX_WATER_*` | `STYLE` (`realistic_stylized\|voxel_block`), `FLOW_SPEED` (`0..10`), `CLARITY` (`0..1`), `FOAM_STRENGTH` (`0..2`), `CAUSTICS_STRENGTH` (`0..2`) |
+| `audit` | `ASHFOX_AUDIT_*` | `MAX_BLOCK_COLORS` (`2..32`), `MAX_CONFETTI_RATIO` (`0..1`), `MAX_GROUND_LUMINANCE_SPREAD` (`1..5`), `MAX_TILE_NOISE_RATE` (`0..1`) |
+
+```sh
+ASHFOX_WATER_STYLE=voxel_block npx --no-install ashfox build .ashfoxworkspace --set blocks.tilePx=64 --set blocks.uvRotateGround=false
+```

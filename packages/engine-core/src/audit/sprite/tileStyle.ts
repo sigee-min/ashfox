@@ -4,6 +4,8 @@
  * relief and roughness must come from authored per-pixel channels rather than the colour.
  */
 
+import { resolveSettings, type AshfoxSettingsOverride } from '../../settings';
+
 /** One tile at its authored source resolution. */
 export interface TileStyleSurface {
   readonly size: number;
@@ -35,6 +37,8 @@ type TileStyleGateId =
   | 'palette_tones'
   | 'luminance_spread'
   | 'isolated_pixels'
+  | 'adjacent_contrast'
+  | 'laplacian_energy'
   | 'outline_lines'
   | 'edge_seams'
   | 'edge_line_bias'
@@ -56,11 +60,12 @@ interface TileStyleReport {
 }
 
 const TILE_STYLE_LIMITS = {
-  minTones: 5,
-  maxTones: 8,
-  looseLuminanceRatio: 1.8,
-  hardLuminanceRatio: 2.6,
-  maxIsolatedShare: 0.05,
+  minTones: 4,
+  hardLuminanceRatio: 2.0,
+  looseMaxAdjDelta: 0.035,
+  hardMaxAdjDelta: 0.06,
+  looseMaxLaplacian: 0.035,
+  hardMaxLaplacian: 0.06,
   maxOutlineRun: 10,
   maxSeamRatio: 1.35,
   maxEdgeBias: 1.35,
@@ -307,15 +312,46 @@ const bakedLighting = (s: TileStyleSurface, luma: Float32Array): number => {
 const distinctCount = (values: Float32Array | null): number =>
   values ? new Set(Array.from(values, (v) => Math.round(v * 35))).size : 0;
 
-/** Evaluates one terrain tile against the block-scale style gates. */
-export const evaluateTileStyle = (input: TileStyleInput): TileStyleReport => {
+const tileFrequencyMetrics = (
+  n: number,
+  luma: Float32Array,
+): { readonly adjDelta: number; readonly laplacian: number } => {
+  let sumAdj = 0;
+  let sumLap = 0;
+  for (let y = 0; y < n; y += 1) {
+    const up = ((y + n - 1) % n) * n;
+    const mid = y * n;
+    const dn = ((y + 1) % n) * n;
+    for (let x = 0; x < n; x += 1) {
+      const xr = (x + 1) % n;
+      const xl = (x + n - 1) % n;
+      const c = luma[mid + x]!;
+      const rx = luma[mid + xr]!;
+      const dy = luma[dn + x]!;
+      sumAdj += (Math.abs(c - rx) + Math.abs(c - dy)) / 510;
+      sumLap += Math.abs(4 * c - rx - luma[mid + xl]! - dy - luma[up + x]!) / 1020;
+    }
+  }
+  const area = n * n;
+  return { adjDelta: sumAdj / area, laplacian: sumLap / area };
+};
+
+/** Evaluates one terrain tile against the block-scale style & eye-comfort gates. */
+export const evaluateTileStyle = (
+  input: TileStyleInput,
+  settings?: AshfoxSettingsOverride,
+): TileStyleReport => {
   const s = input.surface;
   const L = TILE_STYLE_LIMITS;
+  const audit = resolveSettings(settings).audit;
   const luma = lumas(s);
   const tones = new Set(Array.from({ length: s.size * s.size }, (_, i) => colorKey(s, i))).size;
-  const spreadLimit = input.hard ? L.hardLuminanceRatio : L.looseLuminanceRatio;
+  const spreadLimit = input.hard ? L.hardLuminanceRatio : audit.maxGroundLuminanceSpread;
+  const adjLimit = input.hard ? L.hardMaxAdjDelta : L.looseMaxAdjDelta;
+  const lapLimit = input.hard ? L.hardMaxLaplacian : L.looseMaxLaplacian;
   const spread = luminanceSpread(s, luma);
   const isolated = isolatedShare(s);
+  const { adjDelta, laplacian } = tileFrequencyMetrics(s.size, luma);
   const outline = longestOutline(s.size, luma);
   const seam = seamRatio(input);
   const bias = edgeLineBias(input, luma);
@@ -323,9 +359,16 @@ export const evaluateTileStyle = (input: TileStyleInput): TileStyleReport => {
   const heights = distinctCount(s.height);
   const roughness = distinctCount(s.roughness);
   const gates: TileStyleGate[] = [
-    gate('palette_tones', tones, L.maxTones, tones >= L.minTones && tones <= L.maxTones),
+    gate(
+      'palette_tones',
+      tones,
+      audit.maxBlockColors,
+      tones >= L.minTones && tones <= audit.maxBlockColors,
+    ),
     gate('luminance_spread', spread, spreadLimit, spread <= spreadLimit),
-    gate('isolated_pixels', isolated, L.maxIsolatedShare, isolated < L.maxIsolatedShare),
+    gate('isolated_pixels', isolated, audit.maxConfettiRatio, isolated < audit.maxConfettiRatio),
+    gate('adjacent_contrast', adjDelta, adjLimit, adjDelta <= adjLimit),
+    gate('laplacian_energy', laplacian, lapLimit, laplacian <= lapLimit),
     gate('outline_lines', outline, L.maxOutlineRun, outline < L.maxOutlineRun),
     gate('edge_seams', seam, L.maxSeamRatio, seam <= L.maxSeamRatio),
     gate('edge_line_bias', bias, L.maxEdgeBias, bias <= L.maxEdgeBias),

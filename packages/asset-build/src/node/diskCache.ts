@@ -6,6 +6,7 @@ import { AUDIO_POLICY } from '@ashfox/audio-core';
 import {
   ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
   SPRITE_POLICY,
+  type AshfoxSettingsOverride,
   type HookBindingTarget,
   type SdkTarget,
 } from '@ashfox/engine-core';
@@ -29,7 +30,16 @@ export interface NodeBuildOptions {
   readonly compilerInvalidator?: string;
   readonly bindings?: readonly HookBindingTarget[];
   readonly sdk?: readonly SdkTarget[];
+  readonly settings?: AshfoxSettingsOverride;
 }
+
+export const hasSettingsOverride = (settings: AshfoxSettingsOverride | undefined): boolean =>
+  Boolean(
+    settings &&
+    [settings.blocks, settings.water, settings.audit].some(
+      (section) => section !== undefined && Object.keys(section).length > 0,
+    ),
+  );
 
 export interface DiskCacheContext {
   readonly enabled: boolean;
@@ -83,7 +93,11 @@ const computeCompilerDigest = (): string => {
   return memoizedCompilerDigest;
 };
 
-const computeCompilerFingerprint = (toolchain: string, invalidator?: string): string => {
+const computeCompilerFingerprint = (
+  toolchain: string,
+  invalidator?: string,
+  settings?: AshfoxSettingsOverride,
+): string => {
   const envInvalidator = process.env.ASHFOX_CACHE_INVALIDATOR ?? '';
   return digest(
     json({
@@ -95,6 +109,7 @@ const computeCompilerFingerprint = (toolchain: string, invalidator?: string): st
       node: process.version,
       toolchain,
       invalidator: invalidator ?? envInvalidator,
+      ...(hasSettingsOverride(settings) ? { settings } : {}),
     }),
   );
 };
@@ -113,7 +128,11 @@ export const createDiskCache = (
   return {
     enabled,
     directory,
-    fingerprint: computeCompilerFingerprint(toolchain, options?.compilerInvalidator),
+    fingerprint: computeCompilerFingerprint(
+      toolchain,
+      options?.compilerInvalidator,
+      options?.settings,
+    ),
   };
 };
 

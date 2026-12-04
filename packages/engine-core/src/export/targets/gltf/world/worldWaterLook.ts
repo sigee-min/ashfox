@@ -1,4 +1,6 @@
+import { clamp01 } from '@ashfox/internal-contracts';
 import { createLazyValue } from '../../../../lazy';
+import { DEFAULT_ASHFOX_SETTINGS, type AshfoxWaterSettings } from '../../../../settings';
 import { tangentNormalFromHeightGradient } from '../../../../textures/normalMap';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
@@ -66,13 +68,15 @@ const waterPlanarUvs = (positions: readonly number[], normals: readonly number[]
   return uvs;
 };
 
-/** Compiles a water primitive: POSITION, NORMAL, TEXCOORD_0 and TANGENT, never COLOR_0. */
+/** Compiles a water primitive: POSITION, NORMAL, TEXCOORD_0, optional TEXCOORD_1 flow, and TANGENT, never COLOR_0. */
 export const compileWaterPrimitive = (
   writer: GltfBinaryWriter,
   buf: GreedyMeshBuffers,
   material: number,
 ): GltfPrimitive => {
   const uvs = waterPlanarUvs(buf.positions, buf.normals);
+  const uv1 = buf.uv1 && buf.uv1.length > 0 ? buf.uv1 : undefined;
+  const depth = buf.depth && buf.depth.length > 0 ? buf.depth : undefined;
   return compileGltfPrimitive(
     writer,
     buf.positions,
@@ -83,14 +87,24 @@ export const compileWaterPrimitive = (
     buf.indices,
     undefined,
     computeOrthogonalTangents(buf.positions, buf.normals, uvs, buf.indices),
+    uv1,
+    depth,
   );
 };
 
 /** The water material: dielectric (metallic 0, IOR 1.33), blended, ripple-normal mapped. */
-const buildWaterMaterial = (normalTexture: number): GltfMaterial => ({
+const buildWaterMaterial = (
+  normalTexture: number,
+  water: AshfoxWaterSettings = DEFAULT_ASHFOX_SETTINGS.water,
+): GltfMaterial => ({
   name: 'world_water',
   pbrMetallicRoughness: {
-    baseColorFactor: [...WATER_BASE_COLOR],
+    baseColorFactor: [
+      WATER_BASE_COLOR[0],
+      WATER_BASE_COLOR[1],
+      WATER_BASE_COLOR[2],
+      Math.round(clamp01(0.99 - water.clarity * 0.3) * 1000) / 1000,
+    ],
     metallicFactor: 0,
     roughnessFactor: 0.08,
   },
@@ -98,6 +112,15 @@ const buildWaterMaterial = (normalTexture: number): GltfMaterial => ({
   alphaMode: 'BLEND',
   doubleSided: true,
   extensions: { KHR_materials_ior: { ior: WATER_IOR } },
+  extras: {
+    ashfoxWater: {
+      style: water.style,
+      flowSpeed: water.flowSpeed,
+      clarity: water.clarity,
+      foamStrength: water.foamStrength,
+      causticsStrength: water.causticsStrength,
+    },
+  },
 });
 
 /** Glb document slots for the water material, appended after a document's own slots. */
@@ -114,8 +137,9 @@ export const buildWaterMaterialSlots = (
   textureIndex: number,
   samplerIndex: number,
   imageIndex: number,
+  water: AshfoxWaterSettings = DEFAULT_ASHFOX_SETTINGS.water,
 ): WaterMaterialSlots => ({
-  material: buildWaterMaterial(textureIndex),
+  material: buildWaterMaterial(textureIndex, water),
   image: {
     bufferView: writer.addBufferView(waterRippleNormalPng()),
     mimeType: 'image/png',

@@ -1,3 +1,4 @@
+import { DEFAULT_ASHFOX_SETTINGS, type AshfoxBlockSettings } from '../../../settings';
 import { clampByte } from '../../../math/scalar';
 import type { TexturePbrMaterial } from '../../../model/texture';
 import { srgbLuma } from '../../../textures/color';
@@ -131,10 +132,12 @@ const fillTileHeightRegion = (
   region: PackedTilePbrRegion,
   spec: TilePbrSpec,
   seedIdx: number,
+  blocks: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
 ): void => {
   const meanL = regionMeanLuma(albedoRgba, atlasWidth, region);
   const pattern = tileSemantics(region.tileId).normal;
   const grain = tileNormalGrain(spec.materialClass);
+  const noiseScale = blocks.noiseStrength / DEFAULT_ASHFOX_SETTINGS.blocks.noiseStrength;
   for (let ly = 0; ly < region.size; ly += 1) {
     for (let lx = 0; lx < region.size; lx += 1) {
       const off = ((region.y + ly) * atlasWidth + (region.x + lx)) * 4;
@@ -142,10 +145,11 @@ const fillTileHeightRegion = (
         (albedoRgba[off + 3] ?? 0) === 0
           ? meanL
           : srgbLuma(albedoRgba[off]!, albedoRgba[off + 1]!, albedoRgba[off + 2]!);
-      const lumaDelta = (luma - meanL) * 0.85;
+      const lumaDelta = (luma - meanL) * 0.55;
       const patOffset = patternHeightOffset(lx, ly, region.size, region.size, pattern);
       const classOffset = classHeightOffset(spec.materialClass, lx, ly, region.size);
-      const grainOff = grainHeightOffset([lx, ly, seedIdx], 1337, grain, lx, ly) * 0.5;
+      const grainOff =
+        grainHeightOffset([lx, ly, seedIdx], 1337, grain, lx, ly) * 0.22 * noiseScale;
       heights[(region.y + ly) * atlasWidth + (region.x + lx)] = Math.max(
         0,
         Math.min(1, 0.5 + lumaDelta + patOffset + classOffset + grainOff),
@@ -159,20 +163,25 @@ const synthesizeStructureNormalPng = (
   height: number,
   specs: readonly { readonly region: PackedTilePbrRegion; readonly spec: TilePbrSpec }[],
   albedoRgba: Uint8Array | undefined,
+  blocks: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
 ): string | undefined => {
-  if (!albedoRgba || specs.every(({ spec }) => spec.normalStrength <= 0)) return undefined;
+  const normalScale = blocks.normalStrength / DEFAULT_ASHFOX_SETTINGS.blocks.normalStrength;
+  if (!albedoRgba || specs.every(({ spec }) => spec.normalStrength * normalScale <= 0)) {
+    return undefined;
+  }
   const heights = new Float32Array(width * height).fill(0.5);
   const bounds: NormalRegionBounds[] = [];
   specs.forEach(({ region, spec }, idx) => {
-    if (spec.normalStrength > 0) {
-      fillTileHeightRegion(heights, width, albedoRgba, region, spec, idx);
+    const strength = spec.normalStrength * normalScale;
+    if (strength > 0) {
+      fillTileHeightRegion(heights, width, albedoRgba, region, spec, idx, blocks);
     }
     bounds.push({
       x: region.x,
       y: region.y,
       width: region.size,
       height: region.size,
-      strength: spec.normalStrength,
+      strength,
     });
   });
   return synthesizeNormalMapPngBase64(width, height, heights, bounds);
@@ -184,6 +193,7 @@ export const synthesizeStructureAtlasPbr = (
   height: number,
   regions: readonly PackedTilePbrRegion[],
   albedoRgba?: Uint8Array,
+  blocks: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
 ): TexturePbrMaterial => {
   if (regions.length === 0) return Object.freeze({ roughness: 0.86, metallic: 0.0 });
   const specs = regions.map((region) => ({
@@ -191,7 +201,7 @@ export const synthesizeStructureAtlasPbr = (
     spec: classifyStructureTilePbr(region.tileId),
   }));
   const first = specs[0]!.spec;
-  const normalPng = synthesizeStructureNormalPng(width, height, specs, albedoRgba);
+  const normalPng = synthesizeStructureNormalPng(width, height, specs, albedoRgba, blocks);
   const uniform = specs.every(
     ({ spec }) =>
       spec.roughnessVariation === 0 &&
@@ -213,7 +223,7 @@ export const synthesizeStructureAtlasPbr = (
     rgba[i + 3] = 255;
   }
   for (const { region, spec } of specs) {
-    paintStructureTilePbr(rgba, width, height, region, spec);
+    paintStructureTilePbr(rgba, width, height, region, spec, blocks);
   }
   return Object.freeze({
     roughness: first.roughness,
@@ -229,6 +239,7 @@ const paintStructureTilePbr = (
   atlasHeight: number,
   region: PackedTilePbrRegion,
   spec: TilePbrSpec,
+  _blocks: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
 ): void => {
   const metallicByte = clampByte(spec.metallic * 255);
   const xStart = Math.max(0, region.x - 1);
@@ -240,9 +251,9 @@ const paintStructureTilePbr = (
       const lx = Math.max(0, Math.min(region.size - 1, x - region.x));
       const ly = Math.max(0, Math.min(region.size - 1, y - region.y));
       const border = lx === 0 || ly === 0 || lx === region.size - 1 || ly === region.size - 1;
-      const checker = ((lx + ly) & 1) === 0 ? -0.5 : 0.5;
+      const cluster = (((lx >> 1) + (ly >> 1)) & 1) === 0 ? -0.35 : 0.35;
       const ao = border ? 228 : 255;
-      const roughness = spec.roughness + checker * spec.roughnessVariation * 0.6;
+      const roughness = spec.roughness + cluster * spec.roughnessVariation * 0.35;
       const dst = (y * atlasWidth + x) * 4;
       rgba[dst] = ao;
       rgba[dst + 1] = clampByte(roughness * 255);

@@ -416,6 +416,14 @@ export const createWorldAtmosphere = (scene, renderer) => {
       bakeEnvironment();
       applyEnabled();
     },
+    getWaterEnv: () => ({
+      sunDir,
+      sunColor: sun.color,
+      skyColor: skyMaterial.uniforms.uZenith.value,
+      horizonColor: skyMaterial.uniforms.uHorizon.value,
+      fogColor: fog?.color ?? skyMaterial.uniforms.uHorizon.value,
+      fogDensity: attached && enabled && fog ? fog.density : 0,
+    }),
     dispose,
   };
 };

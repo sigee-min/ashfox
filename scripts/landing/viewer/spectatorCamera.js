@@ -113,8 +113,8 @@ const createInputHandlers = (s, reset, setSpeedMultiplier, notify) => {
     if (s.locked)
       return applyLookDelta(s, event.movementX || 0, event.movementY || 0, MOUSE_SENSITIVITY);
     if (!s.dragging) return;
-    const dx = event.movementX || event.clientX - s.lastX;
-    const dy = event.movementY || event.clientY - s.lastY;
+    const dx = event.clientX - s.lastX;
+    const dy = event.clientY - s.lastY;
     s.lastX = event.clientX;
     s.lastY = event.clientY;
     applyLookDelta(s, dx, dy, DRAG_SENSITIVITY);

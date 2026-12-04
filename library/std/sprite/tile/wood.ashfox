@@ -28,7 +28,7 @@ module wood {
   export tile oak_planks {
     roughness = 0.78;
     metallic = 0.0;
-    normal_strength = 1.3;
+    normal_strength = 0.55;
     fill timber_base {
       material = oak_timber;
       pattern plank { height = 16px; joint = 1px; seed = 23; mortar_material = oak_joint; }

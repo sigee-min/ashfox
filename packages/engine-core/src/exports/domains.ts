@@ -95,6 +95,7 @@ export {
 export { buildDeclaredCanopyGlb } from '../export/targets/gltf/world/worldCanopy';
 export { buildWorldHorizonGlb } from '../export/targets/gltf/world/worldHorizon';
 export {
+  buildTerrainPbrAtlas,
   compileTerrainTileSurfaces,
   terrainTileModule,
 } from '../export/targets/gltf/world/worldAtlas';
@@ -103,4 +104,5 @@ export {
   renderWorldPerspectivePng,
   renderWorldTopMapPng,
 } from '../export/targets/gltf/world/worldQa';
+export { WORLD_WATER_FRAGMENT_GLSL, WORLD_WATER_VERTEX_GLSL } from '../sdk/three/worldWater';
 export { evaluateWorldAudit } from '../audit/world';

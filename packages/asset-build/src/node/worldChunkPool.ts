@@ -4,6 +4,7 @@ import {
   buildDeclaredCanopyGlb,
   buildWorldGltfBundle,
   buildWorldHorizonGlb,
+  type AshfoxSettingsOverride,
   type WorldChunkArtifact,
   type WorldGltfBundle,
   type WorldProduct,
@@ -20,6 +21,7 @@ interface WorldParallelOptions {
   readonly signal?: AbortSignal;
   readonly useSharedArrayBuffer?: boolean;
   readonly singleThreaded?: boolean;
+  readonly settings?: AshfoxSettingsOverride;
 }
 
 const MIN_PARALLEL_CHUNKS = 4;
@@ -34,6 +36,7 @@ const isNestedPoolWorker = (): boolean =>
 const createChunkTasks = (
   product: WorldProduct,
   useShared: boolean,
+  settings?: AshfoxSettingsOverride,
 ): readonly BuildWorldChunkInput[] => {
   const worldKey = `${process.pid}-${++nextWorldKeyId}-${product.id}`;
   const { buffer, layout } = packWorldBuffer(product, useShared);
@@ -48,6 +51,7 @@ const createChunkTasks = (
         layout,
         cx,
         cz,
+        ...(settings ? { settings } : {}),
       });
     }
   }
@@ -74,10 +78,10 @@ export const compileWorldBundleParallel = async (
     workerCount <= 1 ||
     isNestedPoolWorker()
   ) {
-    return buildWorldGltfBundle(product);
+    return buildWorldGltfBundle(product, options?.settings);
   }
   const useShared = options?.useSharedArrayBuffer ?? typeof SharedArrayBuffer !== 'undefined';
-  const tasks = createChunkTasks(product, useShared);
+  const tasks = createChunkTasks(product, useShared, options?.settings);
   const poolWorkers = Math.min(workerCount, Math.max(2, Math.ceil(chunkCount / 16)));
   const pool = createWorkerPool(getPoolWorkerPath(), poolWorkers, options?.signal);
   try {
@@ -91,7 +95,7 @@ export const compileWorldBundleParallel = async (
     const canopy = buildDeclaredCanopyGlb(product);
     const replies = await chunksPromise;
     const chunks: WorldChunkArtifact[] = replies.map((r) => r.chunk);
-    return assembleWorldGltfBundle(product, chunks, horizon, canopy);
+    return assembleWorldGltfBundle(product, chunks, horizon, canopy, options?.settings);
   } finally {
     await pool.close();
   }

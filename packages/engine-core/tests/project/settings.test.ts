@@ -1,0 +1,240 @@
+import assert from 'node:assert/strict';
+import {
+  DEFAULT_ASHFOX_SETTINGS,
+  SettingsInputError,
+  SpriteInputError,
+  compileSpriteDocument,
+  evaluateSpriteQuality,
+  evaluateTileStyle,
+  parseSpriteSource,
+  readDirectoryWorkspace,
+  resolveSettings,
+  resolveSettingsValue,
+  validateSettingsLayer,
+  type AshfoxSettingsOverride,
+  type TileStyleSurface,
+} from '../../src';
+
+// 1. Defaults & deep immutability.
+assert.equal(DEFAULT_ASHFOX_SETTINGS.blocks.tilePx, 32);
+assert.equal(DEFAULT_ASHFOX_SETTINGS.blocks.maxColors, 6);
+assert.equal(DEFAULT_ASHFOX_SETTINGS.blocks.normalStrength, 0.35);
+assert.equal(DEFAULT_ASHFOX_SETTINGS.water.style, 'realistic_stylized');
+assert.deepEqual(DEFAULT_ASHFOX_SETTINGS.audit, {
+  maxBlockColors: 6,
+  maxConfettiRatio: 0.04,
+  maxGroundLuminanceSpread: 1.55,
+  maxTileNoiseRate: 0.14,
+});
+assert.ok(
+  Object.isFrozen(DEFAULT_ASHFOX_SETTINGS) && Object.isFrozen(DEFAULT_ASHFOX_SETTINGS.blocks),
+);
+assert.ok(
+  Object.isFrozen(DEFAULT_ASHFOX_SETTINGS.water) && Object.isFrozen(DEFAULT_ASHFOX_SETTINGS.audit),
+);
+assert.deepEqual(resolveSettings(), DEFAULT_ASHFOX_SETTINGS);
+assert.deepEqual(validateSettingsLayer(undefined), {});
+
+// 2. Layer precedence & scalar resolution (defaults < workspace < caller).
+const wsLayer: AshfoxSettingsOverride = {
+  blocks: { tilePx: 64, normalStrength: 0.7 },
+  water: { style: 'voxel_block', clarity: 0.9 },
+  audit: { maxBlockColors: 10 },
+};
+const callerLayer: AshfoxSettingsOverride = {
+  blocks: { normalStrength: 0.9, uvRotateGround: false },
+  audit: { maxTileNoiseRate: 0.35 },
+};
+const merged = resolveSettings(undefined, wsLayer, callerLayer);
+assert.equal(merged.blocks.tilePx, 64);
+assert.equal(merged.blocks.normalStrength, 0.9);
+assert.equal(merged.blocks.uvRotateGround, false);
+assert.equal(merged.blocks.maxColors, 6);
+assert.equal(merged.water.style, 'voxel_block');
+assert.equal(merged.water.clarity, 0.9);
+assert.equal(merged.audit.maxBlockColors, 10);
+assert.equal(merged.audit.maxTileNoiseRate, 0.35);
+assert.equal(resolveSettingsValue(undefined, merged.blocks.normalStrength), 0.9);
+assert.equal(resolveSettingsValue(0, merged.blocks.normalStrength), 0);
+assert.equal(resolveSettingsValue(false, true), false);
+
+// 3. Closed SettingsInputError validation for unknown keys, bad types, non-integers & ranges.
+const invalidLayers: readonly [unknown, string][] = [
+  ['bad', ''],
+  [[], ''],
+  [{ unknownSection: {} }, '/unknownSection'],
+  [{ blocks: 'bad' }, '/blocks'],
+  [{ blocks: { extraKey: 1 } }, '/blocks/extraKey'],
+  [{ blocks: { tilePx: 24 } }, '/blocks/tilePx'],
+  [{ blocks: { maxColors: 6.5 } }, '/blocks/maxColors'],
+  [{ blocks: { maxColors: 1 } }, '/blocks/maxColors'],
+  [{ blocks: { maxColors: 33 } }, '/blocks/maxColors'],
+  [{ blocks: { noiseStrength: -0.1 } }, '/blocks/noiseStrength'],
+  [{ blocks: { noiseStrength: Number.NaN } }, '/blocks/noiseStrength'],
+  [{ blocks: { groundContrastMax: 0.01 } }, '/blocks/groundContrastMax'],
+  [{ blocks: { normalStrength: 4.1 } }, '/blocks/normalStrength'],
+  [{ blocks: { seamNormalStrength: -1 } }, '/blocks/seamNormalStrength'],
+  [{ blocks: { uvRotateGround: 'yes' } }, '/blocks/uvRotateGround'],
+  [{ water: [] }, '/water'],
+  [{ water: { unknown: 1 } }, '/water/unknown'],
+  [{ water: { style: 'toon' } }, '/water/style'],
+  [{ water: { flowSpeed: 10.5 } }, '/water/flowSpeed'],
+  [{ water: { clarity: 1.2 } }, '/water/clarity'],
+  [{ water: { foamStrength: 2.5 } }, '/water/foamStrength'],
+  [{ water: { causticsStrength: -0.1 } }, '/water/causticsStrength'],
+  [{ audit: null }, '/audit'],
+  [{ audit: { badKey: 1 } }, '/audit/badKey'],
+  [{ audit: { maxBlockColors: 4.5 } }, '/audit/maxBlockColors'],
+  [{ audit: { maxBlockColors: 1 } }, '/audit/maxBlockColors'],
+  [{ audit: { maxConfettiRatio: 1.1 } }, '/audit/maxConfettiRatio'],
+  [{ audit: { maxGroundLuminanceSpread: 0.9 } }, '/audit/maxGroundLuminanceSpread'],
+  [{ audit: { maxGroundLuminanceSpread: 5.5 } }, '/audit/maxGroundLuminanceSpread'],
+  [{ audit: { maxTileNoiseRate: -0.05 } }, '/audit/maxTileNoiseRate'],
+];
+for (const [layer, ptr] of invalidLayers) {
+  assert.throws(
+    () => validateSettingsLayer(layer, 'test'),
+    (e: unknown) =>
+      e instanceof SettingsInputError && e.code === 'settings.invalid' && e.pointer === ptr,
+    `expected SettingsInputError at ${ptr}`,
+  );
+}
+
+// 4. Workspace .ashfoxworkspace settings parsing & /settings/... pointer error wrapping.
+const makeWorkspaceJson = (settings: unknown): string =>
+  JSON.stringify({
+    format: 'ashfox-workspace',
+    version: 2,
+    name: 'settings-test',
+    packages: [
+      {
+        name: 'app',
+        root: 'assets',
+        manifest: {
+          format: 'ashfox-package',
+          version: 1,
+          dependencies: [],
+          entries: [{ name: 'tile', path: 'tile.ashfox' }],
+          modules: [],
+        },
+      },
+    ],
+    include: ['assets/**/*.ashfox'],
+    ignore: [],
+    build: { directory: 'build' },
+    exports: [],
+    ...(settings !== undefined ? { settings } : {}),
+  });
+
+const parsedWs = readDirectoryWorkspace(makeWorkspaceJson(wsLayer));
+assert.equal(parsedWs.settings?.blocks?.tilePx, 64);
+assert.equal(parsedWs.settings?.water?.style, 'voxel_block');
+assert.ok(Object.isFrozen(parsedWs.settings));
+
+for (const [badSettings, ptr] of [
+  [{ blocks: { badKey: true } }, '/settings/blocks/badKey'],
+  [{ water: { style: 'invalid' } }, '/settings/water/style'],
+  [{ audit: { maxTileNoiseRate: 2 } }, '/settings/audit/maxTileNoiseRate'],
+] as const) {
+  assert.throws(
+    () => readDirectoryWorkspace(makeWorkspaceJson(badSettings)),
+    (e: unknown) =>
+      e instanceof SpriteInputError &&
+      e.detail.code === 'workspace.config' &&
+      e.detail.pointer === ptr,
+    `expected workspace.config at ${ptr}`,
+  );
+}
+
+// 5. Eye-comfort tile style audit gates honor injected settings overrides.
+const makeSurface = (
+  colorAt: (x: number, y: number) => readonly [number, number, number],
+): TileStyleSurface => {
+  const n = 32;
+  const rgba = new Uint8Array(n * n * 4);
+  const height = new Float32Array(n * n);
+  const roughness = new Float32Array(n * n);
+  for (let y = 0; y < n; y += 1) {
+    for (let x = 0; x < n; x += 1) {
+      const i = y * n + x;
+      rgba.set([...colorAt(x, y), 255], i * 4);
+      height[i] = 0.3 + 0.4 * (y / (n - 1));
+      roughness[i] = 0.6 + 0.2 * (x / (n - 1));
+    }
+  }
+  return { size: n, rgba, height, roughness, regions: Array.from({ length: n * n }, () => 'g') };
+};
+const tileGate = (surface: TileStyleSurface, gateId: string, settings?: AshfoxSettingsOverride) =>
+  evaluateTileStyle(
+    {
+      id: gateId,
+      surface,
+      hard: false,
+      left: surface,
+      right: surface,
+      above: surface,
+      below: surface,
+      rotatable: false,
+    },
+    settings,
+  ).gates.find((g) => g.id === gateId)?.passed;
+
+const ninePalette = Array.from({ length: 9 }, (_, i): readonly [number, number, number] => [
+  95 + i * 3,
+  130 + i * 3,
+  85 + i * 2,
+]);
+const nineTone = makeSurface((_x, y) => ninePalette[Math.floor((y * 9) / 32)]!);
+assert.equal(tileGate(nineTone, 'palette_tones'), false);
+assert.equal(tileGate(nineTone, 'palette_tones', { audit: { maxBlockColors: 12 } }), true);
+
+const wideSpread = makeSurface((_x, y) => (y < 16 ? [80, 100, 75] : [135, 165, 125]));
+assert.equal(tileGate(wideSpread, 'luminance_spread'), false);
+assert.equal(
+  tileGate(wideSpread, 'luminance_spread', { audit: { maxGroundLuminanceSpread: 2.5 } }),
+  true,
+);
+
+const confettiTile = makeSurface((x, y) =>
+  x % 2 === 0 && y % 2 === 0 && y < 8 ? [115, 145, 105] : [118, 148, 108],
+);
+assert.equal(tileGate(confettiTile, 'isolated_pixels'), false);
+assert.equal(tileGate(confettiTile, 'isolated_pixels', { audit: { maxConfettiRatio: 0.1 } }), true);
+
+// 6. Sprite audit anti_raw_noise honors settings.audit.maxTileNoiseRate.
+const rows = Array.from({ length: 32 }, (_, y) =>
+  y < 9 ? (y % 2 === 0 ? 'ab'.repeat(16) : 'ba'.repeat(16)) : 'a'.repeat(32),
+);
+const noisyUnit = parseSpriteSource(
+  `ashfox 1\nsprite noisy_tile {\n  profile = tile;\n  canvas = (32px, 32px);\n  palette { a = #68707a; b = #7d8692; }\n  paint patch { at = (0px, 0px); rows = [${rows.map((r) => `"${r}"`).join(', ')}]; colors { a = a; b = b; } }\n}`,
+  'noisy_tile.ashfox',
+);
+const { masks, materials, stamps, item } = noisyUnit;
+const compiled = compileSpriteDocument(
+  { masks, materials, stamps, item: item! },
+  'noisy_tile.ashfox',
+);
+assert.equal(compiled.ok, true);
+if (compiled.ok) {
+  const tileProduct = compiled.products[0]!;
+  const gate = (opts?: Parameters<typeof evaluateSpriteQuality>[1]) =>
+    evaluateSpriteQuality(tileProduct, opts).hardGates.find((g) => g.id === 'anti_raw_noise')
+      ?.passed;
+  assert.equal(gate(), false);
+  assert.equal(gate({ settings: { audit: { maxTileNoiseRate: 0.35 } } }), true);
+}
+
+// 7. Layer-4 precedence on sprite tile declarations (explicit source value wins over settings).
+const tileMod = parseSpriteSource(
+  `ashfox 1\nmodule tiles {\n  export tile explicit_tile {\n    canvas = (32px, 32px);\n    normal_strength = 1.25;\n    palette { s = #6a6e74; }\n    paint base { at = (0px, 0px); rows = ["s"]; colors { s = s; } }\n  }\n  export tile inherited_tile {\n    canvas = (32px, 32px);\n    palette { s = #6a6e74; }\n    paint base { at = (0px, 0px); rows = ["s"]; colors { s = s; } }\n  }\n}`,
+  'tiles.ashfox',
+);
+const explicitTile = tileMod.tiles?.find((t) => t.id === 'explicit_tile');
+const inheritedTile = tileMod.tiles?.find((t) => t.id === 'inherited_tile');
+assert.ok(explicitTile && inheritedTile);
+assert.equal(explicitTile.normalStrength, 1.25);
+assert.ok(Number.isFinite(inheritedTile.normalStrength) && inheritedTile.normalStrength > 0);
+assert.equal(resolveSettingsValue(explicitTile.normalStrength, merged.blocks.normalStrength), 1.25);
+assert.equal(resolveSettingsValue(undefined, merged.blocks.normalStrength), 0.9);
+
+console.log('settings tests ok');

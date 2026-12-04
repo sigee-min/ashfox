@@ -1,4 +1,4 @@
-import type { WorkspaceCueModelTarget } from '@ashfox/engine-core';
+import { resolveSettings, type WorkspaceCueModelTarget } from '@ashfox/engine-core';
 import { compareText } from '@ashfox/internal-contracts';
 import { checkSnapshot, compileBundle } from '../bundle/compile';
 import { generateWorkspaceHookBindings } from '../bundle/bindings';
@@ -13,6 +13,7 @@ import {
 } from './bundleCache';
 import {
   createDiskCache,
+  hasSettingsOverride,
   pruneDiskCache,
   readCacheJson,
   writeCacheJson,
@@ -105,12 +106,29 @@ const resolveUncachedCheckSounds = async (
   }
 };
 
+const resolveBuildOptions = (
+  snapshot: Snapshot,
+  options?: NodeBuildOptions,
+): NodeBuildOptions | undefined => {
+  const hasOverride =
+    hasSettingsOverride(snapshot.config.settings) || hasSettingsOverride(options?.settings);
+  if (!hasOverride) return options;
+  return {
+    ...(options ?? {}),
+    settings: resolveSettings(snapshot.config.settings, options?.settings),
+  };
+};
+
 export const checkNodeSnapshot = async (
   snapshot: Snapshot,
   signal?: AbortSignal,
   options?: NodeBuildOptions,
 ): Promise<NodeCheckResult> => {
-  const cache = createDiskCache(snapshot.root, 'node-check', options);
+  const cache = createDiskCache(
+    snapshot.root,
+    'node-check',
+    resolveBuildOptions(snapshot, options),
+  );
   const plan = planWorkspaceExecution(snapshot, cache);
   if (!plan) {
     const checked = checkSnapshot(snapshot);
@@ -210,22 +228,13 @@ const attachNodeBundleExtras = (
   };
 };
 
-export const compileNodeBundle = async (
-  snapshot: Snapshot,
-  toolchain: string,
+const resolvePlannedEntryBuilds = async (
+  plan: NonNullable<ReturnType<typeof planWorkspaceExecution>>,
+  targetsByEntry: ReadonlyMap<string, readonly TargetExportSpec[]>,
+  cache: DiskCacheContext,
   signal?: AbortSignal,
   options?: NodeBuildOptions,
-): Promise<CompiledBundle> => {
-  const cache = createDiskCache(snapshot.root, toolchain, options);
-  const plan = planWorkspaceExecution(snapshot, cache);
-  if (!plan) {
-    const checked = checkSnapshot(snapshot);
-    const encoder = requiresVorbisEncoder(snapshot)
-      ? await createLazyVorbisGetter(signal)()
-      : undefined;
-    return compileBundle(snapshot, toolchain, encoder, checked, options?.bindings, options?.sdk);
-  }
-  const targetsByEntry = toTargetSpecs(plan);
+): Promise<Map<string, ResolvedBuildEntry>> => {
   const { resolved, uncachedSounds, uncachedOther } = partitionBuildEntries(
     plan.entries,
     targetsByEntry,
@@ -238,10 +247,44 @@ export const compileNodeBundle = async (
   );
   try {
     await resolveUncachedSoundBuilds(uncachedSounds, targetsByEntry, cache, resolved, pool, signal);
-    await resolveUncachedOtherBuilds(uncachedOther, targetsByEntry, cache, resolved, pool, signal);
+    await resolveUncachedOtherBuilds(
+      uncachedOther,
+      targetsByEntry,
+      cache,
+      resolved,
+      pool,
+      signal,
+      options?.settings,
+    );
   } finally {
     await pool.close();
   }
+  return resolved;
+};
+
+export const compileNodeBundle = async (
+  snapshot: Snapshot,
+  toolchain: string,
+  signal?: AbortSignal,
+  options?: NodeBuildOptions,
+): Promise<CompiledBundle> => {
+  const effectiveOptions = resolveBuildOptions(snapshot, options);
+  const cache = createDiskCache(snapshot.root, toolchain, effectiveOptions);
+  const plan = planWorkspaceExecution(snapshot, cache);
+  if (!plan) {
+    const checked = checkSnapshot(snapshot);
+    const encoder = requiresVorbisEncoder(snapshot)
+      ? await createLazyVorbisGetter(signal)()
+      : undefined;
+    return compileBundle(snapshot, toolchain, encoder, checked, options?.bindings, options?.sdk);
+  }
+  const resolved = await resolvePlannedEntryBuilds(
+    plan,
+    toTargetSpecs(plan),
+    cache,
+    signal,
+    effectiveOptions,
+  );
   assertNoLoopPackBindings(plan.config, resolved);
   const warnings = collectPlanWarnings(plan, [...resolved.values()]);
   const modelWorkspaceHash = resolveModelWorkspaceHashIfNeeded(

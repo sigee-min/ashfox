@@ -1,0 +1,235 @@
+'use strict';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { BuildFailure } from '@ashfox/asset-build';
+import { DEFAULT_ASHFOX_SETTINGS, resolveSettings } from '@ashfox/engine-core';
+import { createDiskCache } from '../../../../packages/asset-build/src/node/diskCache';
+import { parseEnvSettings, parseSetOverrides, resolveCliSettings } from '../../src/settings/env';
+
+const root = path.resolve(__dirname, '../../../..');
+const cli = path.join(__dirname, '../../dist/ashfox.cjs');
+const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-settings-cli-'));
+
+const runCli = (args: readonly string[], extraEnv: Record<string, string> = {}) =>
+  spawnSync(process.execPath, [cli, ...args], {
+    encoding: 'utf8',
+    timeout: 120000,
+    env: { ...process.env, ...extraEnv },
+  });
+
+const assertSettingsFailure = (fn: () => unknown, pattern: RegExp): void => {
+  assert.throws(
+    fn,
+    (error: unknown) =>
+      error instanceof BuildFailure &&
+      error.code === 'cli.settings' &&
+      error.exitCode === 2 &&
+      pattern.test(error.message),
+  );
+};
+
+try {
+  // 1. Env parsing covers all mapped prefixes and ignores unrelated ASHFOX_* variables.
+  const parsedEnv = parseEnvSettings({
+    ASHFOX_BLOCKS_TILE_PX: '64',
+    ASHFOX_BLOCKS_MAX_COLORS: '8',
+    ASHFOX_BLOCKS_NOISE_STRENGTH: '0.1',
+    ASHFOX_BLOCKS_GROUND_CONTRAST_MAX: '0.2',
+    ASHFOX_BLOCKS_NORMAL_STRENGTH: '0.5',
+    ASHFOX_BLOCKS_SEAM_NORMAL_STRENGTH: '0.8',
+    ASHFOX_BLOCKS_UV_ROTATE_GROUND: 'false',
+    ASHFOX_WATER_STYLE: 'voxel_block',
+    ASHFOX_WATER_FLOW_SPEED: '1.5',
+    ASHFOX_WATER_CLARITY: '0.4',
+    ASHFOX_WATER_FOAM_STRENGTH: '0.9',
+    ASHFOX_WATER_CAUSTICS_STRENGTH: '0.2',
+    ASHFOX_AUDIT_MAX_BLOCK_COLORS: '10',
+    ASHFOX_AUDIT_MAX_CONFETTI_RATIO: '0.08',
+    ASHFOX_AUDIT_MAX_GROUND_LUMINANCE_SPREAD: '2.0',
+    ASHFOX_AUDIT_MAX_TILE_NOISE_RATE: '0.25',
+    ASHFOX_TEST_SHARD: '1/4',
+    ASHFOX_STD_LIBRARY: '/tmp/std',
+    ASHFOX_DOCS: '/tmp/docs',
+    ASHFOX_TEST_JOBS: '2',
+    ASHFOX_UNSET: undefined,
+  });
+  assert.deepEqual(parsedEnv, {
+    blocks: {
+      tilePx: 64,
+      maxColors: 8,
+      noiseStrength: 0.1,
+      groundContrastMax: 0.2,
+      normalStrength: 0.5,
+      seamNormalStrength: 0.8,
+      uvRotateGround: false,
+    },
+    water: {
+      style: 'voxel_block',
+      flowSpeed: 1.5,
+      clarity: 0.4,
+      foamStrength: 0.9,
+      causticsStrength: 0.2,
+    },
+    audit: {
+      maxBlockColors: 10,
+      maxConfettiRatio: 0.08,
+      maxGroundLuminanceSpread: 2.0,
+      maxTileNoiseRate: 0.25,
+    },
+  });
+
+  // 2. Unknown prefixed env vars and invalid values fail fast with exit 2.
+  assertSettingsFailure(() => parseEnvSettings({ ASHFOX_BLOCKS_TILE_PX: '24' }), /tilePx/);
+  assertSettingsFailure(() => parseEnvSettings({ ASHFOX_WATER_BOGUS: '1' }), /ASHFOX_WATER_BOGUS/);
+  assertSettingsFailure(
+    () => parseEnvSettings({ ASHFOX_BLOCKS_BOGUS: '1' }),
+    /ASHFOX_BLOCKS_BOGUS/,
+  );
+  assertSettingsFailure(() => parseEnvSettings({ ASHFOX_AUDIT_BOGUS: '1' }), /ASHFOX_AUDIT_BOGUS/);
+
+  // 3. --set parsing & fail-fast validation.
+  const parsedSet = parseSetOverrides([
+    'water.style=voxel_block',
+    'blocks.normalStrength=0.2',
+    'blocks.uvRotateGround=false',
+    'audit.maxBlockColors=12',
+  ]);
+  assert.deepEqual(parsedSet, {
+    water: { style: 'voxel_block' },
+    blocks: { normalStrength: 0.2, uvRotateGround: false },
+    audit: { maxBlockColors: 12 },
+  });
+  assertSettingsFailure(() => parseSetOverrides(['blocks.maxColors=99']), /maxColors/);
+  assertSettingsFailure(() => parseSetOverrides(['badformat']), /section\.key=value/);
+  assertSettingsFailure(() => parseSetOverrides(['foo=bar']), /section\.key/);
+  assertSettingsFailure(() => parseSetOverrides(['a.b.c=1']), /section\.key/);
+
+  // 4. Precedence: --set > ASHFOX_* env > workspace settings > defaults.
+  const merged = resolveCliSettings(
+    { ASHFOX_BLOCKS_TILE_PX: '64', ASHFOX_WATER_STYLE: 'voxel_block' },
+    ['blocks.tilePx=16', 'blocks.uvRotateGround=false'],
+    { blocks: { tilePx: 32, maxColors: 12 }, water: { clarity: 0.5 } },
+  );
+  const effective = resolveSettings(merged);
+  assert.equal(effective.blocks.tilePx, 16);
+  assert.equal(effective.blocks.maxColors, 12);
+  assert.equal(effective.blocks.uvRotateGround, false);
+  assert.equal(effective.water.style, 'voxel_block');
+  assert.equal(effective.water.clarity, 0.5);
+  assert.equal(effective.audit.maxBlockColors, DEFAULT_ASHFOX_SETTINGS.audit.maxBlockColors);
+
+  // 5. Disk cache fingerprint stays invariant when empty and changes when settings are set.
+  const cacheDir = path.join(temp, 'cache');
+  const fpDefault = createDiskCache(temp, 'tc', { cacheDir }).fingerprint;
+  const fpEmpty = createDiskCache(temp, 'tc', { cacheDir, settings: {} }).fingerprint;
+  const fpVoxel = createDiskCache(temp, 'tc', {
+    cacheDir,
+    settings: { water: { style: 'voxel_block' } },
+  }).fingerprint;
+  assert.equal(fpDefault, fpEmpty);
+  assert.notEqual(fpDefault, fpVoxel);
+
+  // 6. CLI `check` & `build` integration tests against compiled dist/ashfox.cjs.
+  const project = path.join(temp, 'project');
+  fs.mkdirSync(path.join(project, 'assets/sprites'), { recursive: true });
+  fs.copyFileSync(
+    path.join(root, 'showcase/assets/sprites/iron_sword.ashfox'),
+    path.join(project, 'assets/sprites/iron_sword.ashfox'),
+  );
+  const sprite = path.join(project, 'assets/sprites/iron_sword.ashfox');
+
+  const checkOk = runCli(['check', sprite, '--json'], {
+    ASHFOX_BLOCKS_TILE_PX: '64',
+    ASHFOX_TEST_SHARD: '1/2',
+    ASHFOX_TEST_JOBS: '1',
+  });
+  assert.equal(checkOk.status, 0, checkOk.stdout + checkOk.stderr);
+
+  const checkBadVal = runCli(['check', sprite, '--json'], { ASHFOX_BLOCKS_TILE_PX: '24' });
+  assert.equal(checkBadVal.status, 2);
+  assert.equal(JSON.parse(checkBadVal.stdout).diagnostics[0].code, 'cli.settings');
+
+  const checkBadKey = runCli(['check', sprite, '--json'], { ASHFOX_WATER_BOGUS: '1' });
+  assert.equal(checkBadKey.status, 2);
+  assert.equal(JSON.parse(checkBadKey.stdout).diagnostics[0].code, 'cli.settings');
+
+  const buildOk = runCli(
+    [
+      'build',
+      sprite,
+      '--json',
+      '--set',
+      'water.style=voxel_block',
+      '--set',
+      'blocks.normalStrength=0.2',
+      '--set',
+      'blocks.uvRotateGround=false',
+    ],
+    { ASHFOX_BLOCKS_TILE_PX: '64' },
+  );
+  assert.equal(buildOk.status, 0, buildOk.stdout + buildOk.stderr);
+  assert.equal(JSON.parse(buildOk.stdout).ok, true);
+
+  const buildBadEnv = runCli(['build', sprite, '--json'], { ASHFOX_BLOCKS_TILE_PX: '24' });
+  assert.equal(buildBadEnv.status, 2);
+  assert.equal(JSON.parse(buildBadEnv.stdout).diagnostics[0].code, 'cli.settings');
+
+  const buildBadEnvKey = runCli(['build', sprite, '--json'], { ASHFOX_WATER_BOGUS: '1' });
+  assert.equal(buildBadEnvKey.status, 2);
+  assert.equal(JSON.parse(buildBadEnvKey.stdout).diagnostics[0].code, 'cli.settings');
+
+  const buildBadSet = runCli(['build', sprite, '--json', '--set', 'blocks.maxColors=99']);
+  assert.equal(buildBadSet.status, 2);
+  assert.equal(JSON.parse(buildBadSet.stdout).diagnostics[0].code, 'cli.settings');
+
+  const buildMissingSet = runCli(['build', sprite, '--json', '--set']);
+  assert.equal(buildMissingSet.status, 2);
+  assert.equal(JSON.parse(buildMissingSet.stdout).diagnostics[0].code, 'cli.arguments');
+
+  // 7. Forwarded audit overrides take effect at sprite delivery gate.
+  const noiseRows = Array.from({ length: 7 }, (_, y) =>
+    y % 2 === 0 ? 'ab'.repeat(16) : 'ba'.repeat(16),
+  );
+  const noisyTile = path.join(project, 'assets/sprites/noisy_tile.ashfox');
+  fs.writeFileSync(
+    noisyTile,
+    `ashfox 1
+sprite noisy_tile {
+  export material stone { ramp { mode = auto; base = #727982; preset = stone; } }
+  export material mortar { ramp { mode = auto; base = #50565f; preset = stone; } }
+  export material moss { ramp { mode = auto; base = #5c8a47; preset = organic; } }
+  profile = tile;
+  canvas = (32px, 32px);
+  palette { a = #68707a; b = #7d8692; }
+  fill blocks {
+    material = stone;
+    pattern brick { width = 16px; height = 8px; mortar = 1px; stagger = 8px; seed = 42; mortar_material = mortar; }
+    grain clustered { amount = 1; seed = 19; }
+  }
+  pattern lichen {
+    material = stone;
+    pattern blotch { scale = 4px; density = 0.25; seed = 88; to_material = moss; }
+    clip = canvas;
+  }
+  paint patch { at = (0px, 8px); rows = [${noiseRows.map((r) => `"${r}"`).join(', ')}]; colors { a = a; b = b; } }
+}
+`,
+  );
+  const noisyDefaultFail = runCli(['build', noisyTile, '--json']);
+  assert.notEqual(noisyDefaultFail.status, 0);
+  const noisyAllowed = runCli([
+    'build',
+    noisyTile,
+    '--json',
+    '--set',
+    'audit.maxTileNoiseRate=0.55',
+  ]);
+  assert.equal(noisyAllowed.status, 0, noisyAllowed.stdout + noisyAllowed.stderr);
+
+  console.log('CLI settings integration tests ok');
+} finally {
+  fs.rmSync(temp, { recursive: true, force: true });
+}

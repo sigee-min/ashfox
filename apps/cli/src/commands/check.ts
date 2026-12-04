@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import { BuildFailure, checkNodeSnapshot, readSnapshot, verifyCurrent } from '@ashfox/asset-build';
 import { writeCliResult } from '../diagnostics';
 import { inspectCheckArgs, runAssetCheck } from '../observe/cli';
+import { hasSettingsOverride, parseEnvSettings } from '../settings/env';
 
 const hasAncestorWorkspace = (file: string): boolean => {
   let directory = path.dirname(fs.realpathSync(file));
@@ -27,6 +28,7 @@ export const runCheckCommand = async (
   executable: string,
   signal: AbortSignal,
 ): Promise<void> => {
+  const envSettings = parseEnvSettings(process.env);
   const checkArgs = inspectCheckArgs(args);
   const { target, singleAsset, nonJsonFlags } = checkArgs;
   if (target?.endsWith('.png')) {
@@ -59,7 +61,10 @@ export const runCheckCommand = async (
     return;
   }
   const snapshot = readSnapshot(target);
-  const checked = await checkNodeSnapshot(snapshot, signal, { noCache: checkArgs.noCache });
+  const checked = await checkNodeSnapshot(snapshot, signal, {
+    noCache: checkArgs.noCache,
+    ...(hasSettingsOverride(envSettings) ? { settings: envSettings } : {}),
+  });
   const { warnings, ...result } = checked;
   writeCliResult('check', true, result, warnings ?? []);
 };

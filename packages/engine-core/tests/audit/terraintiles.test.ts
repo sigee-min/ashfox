@@ -1,4 +1,12 @@
 import assert from 'node:assert/strict';
+import {
+  paintArchitecturalConcrete,
+  paintCobble,
+  paintLogSide,
+  paintMasonry,
+  paintPlanks,
+  paintSlate,
+} from '../../src/compiler/structure/tiles/tilePalette';
 import { evaluateTileStyle, type TileStyleSurface } from '../../src/audit/sprite';
 import {
   ATLAS_TILE_ORIENTABLE,
@@ -91,6 +99,47 @@ for (const id of ['palette_tones', 'outline_lines', 'authored_height', 'pixel_ro
   assert.ok(failedIds.includes(id as never), `outlined flat tile must fail ${id}`);
 }
 
+// High-frequency 9-color 1px confetti fails palette cap, isolated pixels, and eye-comfort energy.
+const confettiRgba = new Uint8Array(32 * 32 * 4);
+const confettiPalette: readonly [number, number, number][] = [
+  [30, 30, 30],
+  [230, 230, 230],
+  [60, 180, 75],
+  [240, 200, 40],
+  [70, 120, 230],
+  [220, 60, 60],
+  [160, 70, 210],
+  [50, 190, 200],
+  [140, 95, 55],
+];
+for (let i = 0; i < 32 * 32; i += 1) {
+  const [r, g, b] = confettiPalette[(i * 7 + Math.floor(i / 32) * 3) % confettiPalette.length]!;
+  confettiRgba.set([r, g, b, 255], i * 4);
+}
+const confettiSurface: TileStyleSurface = {
+  size: 32,
+  rgba: confettiRgba,
+  height: null,
+  roughness: null,
+  regions: Array.from({ length: 32 * 32 }, () => 'surface'),
+};
+const noisy = evaluateTileStyle({
+  id: 'confetti',
+  surface: confettiSurface,
+  hard: false,
+  left: confettiSurface,
+  right: confettiSurface,
+  above: confettiSurface,
+  below: confettiSurface,
+  rotatable: false,
+});
+for (const id of ['palette_tones', 'isolated_pixels', 'adjacent_contrast', 'laplacian_energy']) {
+  assert.ok(
+    noisy.gates.some((g) => g.id === id && !g.passed),
+    `confetti tile must fail ${id}`,
+  );
+}
+
 // 3. Normals come from the height field (OpenGL +Y, 0.05 m depth), never from the albedo.
 const n = 32;
 const wave = Float32Array.from({ length: n * n }, (_, i) =>
@@ -128,6 +177,27 @@ for (const dir of [1, -1] as const) {
       assert.equal(familyWindow(dir, col, row - 1), (w + 2) % 4, 'row below is v - 2');
     }
   }
+}
+
+assert.ok(
+  noisy.gates.some((g) => g.id === 'laplacian_energy' && !g.passed),
+  'confetti tile must fail laplacian_energy',
+);
+
+// 5. Procedural structure tile builders adhere to <= 6 unique tones for eye comfort.
+for (const [label, rects] of [
+  ['planks', paintPlanks('#9c6e44', 7, 0)],
+  ['masonry', paintMasonry('#7d7c78', 'stone', '#4c4b48', 4, 11, 0)],
+  ['cobble', paintCobble('#77746e', 13, 0)],
+  ['slate', paintSlate('#565b66', 17, 0)],
+  ['concrete', paintArchitecturalConcrete('#8e9194', 19, 0)],
+  ['log_side', paintLogSide('#704d30', 23, 0)],
+] as const) {
+  const uniqueColors = new Set(rects.filter((r) => r.alpha > 0).map((r) => r.color));
+  assert.ok(
+    uniqueColors.size <= 6,
+    `${label} procedural tile uses ${uniqueColors.size} colors (> 6 cap)`,
+  );
 }
 
 console.log(`terraintiles: ${TERRAIN_ATLAS_TILES.length} tiles pass the block-scale style gates`);

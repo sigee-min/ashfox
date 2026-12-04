@@ -278,3 +278,49 @@ export const sampleQuatKeys = (
   if (a.curve?.kind === 'smooth') return sampleSquadSegment(aligned, idx, u, loop);
   return slerpQuat(aligned[idx]!, aligned[idx + 1]!, evalCurve(a.curve, u));
 };
+
+const normMatrixCol = (
+  x: number,
+  y: number,
+  z: number,
+): readonly [number, number, number] | null => {
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return null;
+  const len = Math.hypot(x, y, z);
+  if (len <= EPS) return null;
+  return [x / len, y / len, z / len];
+};
+
+const finishMatrixQuat = (x: number, y: number, z: number, w: number): Quat =>
+  Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z) && Number.isFinite(w)
+    ? normalizeQuat([x, y, z, w])
+    : IDENTITY_QUAT;
+
+/**
+ * Extract a finite unit rotation quaternion from the upper-left 3x3 of a column-major 4x4 matrix.
+ * Falls back to IDENTITY_QUAT on zero-scale or non-finite basis columns and clamps sqrt radicands
+ * so near-180-degree rotations or reflection matrices never produce NaN.
+ */
+export const quatFromMat4 = (m: readonly number[]): Quat => {
+  const c0 = normMatrixCol(m[0] ?? 0, m[1] ?? 0, m[2] ?? 0);
+  const c1 = normMatrixCol(m[4] ?? 0, m[5] ?? 0, m[6] ?? 0);
+  const c2 = normMatrixCol(m[8] ?? 0, m[9] ?? 0, m[10] ?? 0);
+  if (!c0 || !c1 || !c2) return IDENTITY_QUAT;
+  const [m00, m10, m20] = c0;
+  const [m01, m11, m21] = c1;
+  const [m02, m12, m22] = c2;
+  const trace = m00 + m11 + m22;
+  if (trace > 0) {
+    const s = 2 * Math.sqrt(Math.max(1e-12, trace + 1));
+    return finishMatrixQuat((m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s, 0.25 * s);
+  }
+  if (m00 > m11 && m00 > m22) {
+    const s = 2 * Math.sqrt(Math.max(1e-12, 1 + m00 - m11 - m22));
+    return finishMatrixQuat(0.25 * s, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s);
+  }
+  if (m11 > m22) {
+    const s = 2 * Math.sqrt(Math.max(1e-12, 1 + m11 - m00 - m22));
+    return finishMatrixQuat((m01 + m10) / s, 0.25 * s, (m12 + m21) / s, (m02 - m20) / s);
+  }
+  const s = 2 * Math.sqrt(Math.max(1e-12, 1 + m22 - m00 - m11));
+  return finishMatrixQuat((m02 + m20) / s, (m12 + m21) / s, 0.25 * s, (m10 - m01) / s);
+};

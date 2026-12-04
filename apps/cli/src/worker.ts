@@ -1,5 +1,5 @@
 import { runJob, type Snapshot, type CompiledBundle } from '@ashfox/asset-build';
-import type { HookBindingTarget, SdkTarget } from '@ashfox/engine-core';
+import type { AshfoxSettingsOverride, HookBindingTarget, SdkTarget } from '@ashfox/engine-core';
 export const runWorker = (
   file: string,
   snapshot: Snapshot,
@@ -8,4 +8,10 @@ export const runWorker = (
   noCache = false,
   bindings?: readonly HookBindingTarget[],
   sdk?: readonly SdkTarget[],
-): Promise<CompiledBundle> => runJob(file, { snapshot, toolchain, noCache, bindings, sdk }, signal);
+  settings?: AshfoxSettingsOverride,
+): Promise<CompiledBundle> =>
+  runJob(
+    file,
+    { snapshot, toolchain, noCache, bindings, sdk, ...(settings ? { settings } : {}) },
+    signal,
+  );

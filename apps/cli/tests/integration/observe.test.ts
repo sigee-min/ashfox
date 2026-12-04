@@ -63,6 +63,9 @@ async function main() {
   assert.equal(retiredPngInput.status, 2);
   const retiredInputFormat = run(['check', '--stdin', '--input-format', 'png'], 'abc');
   assert.equal(retiredInputFormat.status, 2);
+  const badJsonInput = run(['check', '--input-json'], '{bad json');
+  assert.equal(badJsonInput.status, 2);
+  assert.match(badJsonInput.stderr.toString(), /Invalid JSON passed to --input-json/);
   const bad = run(['render', '--stdin'], 'invalid');
   assert.notEqual(bad.status, 0);
   assert.equal(bad.stdout.length, 0);

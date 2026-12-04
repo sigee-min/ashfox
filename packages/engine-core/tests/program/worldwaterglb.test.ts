@@ -69,6 +69,34 @@ const readVec3 = (glb: Uint8Array, doc: GlbJson, accessor: number): number[] => 
   return out;
 };
 
+const readVec2 = (glb: Uint8Array, doc: GlbJson, accessor: number): number[] => {
+  const dv = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
+  const binStart = 20 + dv.getUint32(12, true) + 8;
+  const acc = doc.accessors[accessor]!;
+  const view = doc.bufferViews[acc.bufferView]!;
+  const stride = view.byteStride ?? 8;
+  const base = binStart + (view.byteOffset ?? 0) + (acc.byteOffset ?? 0);
+  const out: number[] = [];
+  for (let i = 0; i < acc.count; i += 1) {
+    for (let k = 0; k < 2; k += 1) out.push(dv.getFloat32(base + i * stride + k * 4, true));
+  }
+  return out;
+};
+
+const readScalar = (glb: Uint8Array, doc: GlbJson, accessor: number): number[] => {
+  const dv = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
+  const binStart = 20 + dv.getUint32(12, true) + 8;
+  const acc = doc.accessors[accessor]!;
+  const view = doc.bufferViews[acc.bufferView]!;
+  const stride = view.byteStride ?? 4;
+  const base = binStart + (view.byteOffset ?? 0) + (acc.byteOffset ?? 0);
+  const out: number[] = [];
+  for (let i = 0; i < acc.count; i += 1) {
+    out.push(dv.getFloat32(base + i * stride, true));
+  }
+  return out;
+};
+
 const BODY = (size: number) =>
   `terrain { size = ${size}u; chunk_size = 64u; sea_level = 0; ocean_floor = -18; seed = 77; erosion { hydraulic = 0.7; thermal = 0.45; } hydrology { rivers = 3; lakes = true; } } region basin { landform = basin; at = (0, 0); radius = 60; elevation = 40; climate = temperate; blend = 20; } region spire { landform = ridged_spire; at = (10, -10); radius = 30; elevation = 90; climate = tundra; blend = 12; } region coast { landform = basin; at = (50, 50); radius = 20; elevation = -10; climate = temperate; blend = 8; }`;
 
@@ -189,6 +217,40 @@ const runGlbChecks = async (): Promise<void> => {
     surfaces += 1;
   }
   assert.ok(surfaces > 0, 'horizon water surfaces checked');
+
+  // Chunk water primitives carry valid VEC2 TEXCOORD_1 flow attributes (0 for still, unit for flowing/risers).
+  let checkedChunkFlow = 0;
+  for (const chunk of bundle.chunks) {
+    const cDoc = glbJson(chunk.glbBytes);
+    for (const mesh of cDoc.meshes) {
+      if (!mesh.name?.endsWith('_water')) continue;
+      for (const prim of mesh.primitives) {
+        assert.notEqual(
+          prim.attributes.TEXCOORD_1,
+          undefined,
+          `${chunk.glbPath} water needs TEXCOORD_1`,
+        );
+        assert.notEqual(
+          prim.attributes._WATER_DEPTH,
+          undefined,
+          `${chunk.glbPath} water needs _WATER_DEPTH`,
+        );
+        const flows = readVec2(chunk.glbBytes, cDoc, prim.attributes.TEXCOORD_1!);
+        const depths = readScalar(chunk.glbBytes, cDoc, prim.attributes._WATER_DEPTH!);
+        assert.equal(flows.length, cDoc.accessors[prim.attributes.POSITION!]!.count * 2);
+        assert.equal(depths.length, cDoc.accessors[prim.attributes.POSITION!]!.count);
+        for (let i = 0; i < depths.length; i += 1) {
+          assert.ok(Number.isFinite(depths[i]!) && depths[i]! >= 0, `invalid depth ${depths[i]}`);
+        }
+        for (let i = 0; i < flows.length; i += 2) {
+          const mag = Math.hypot(flows[i]!, flows[i + 1]!);
+          assert.ok(mag < 1e-5 || Math.abs(mag - 1) < 1e-4, `invalid flow magnitude ${mag}`);
+        }
+        checkedChunkFlow += 1;
+      }
+    }
+  }
+  assert.ok(checkedChunkFlow > 0, 'checked at least one chunk water primitive TEXCOORD_1');
 };
 
 interface PlaneRect {
