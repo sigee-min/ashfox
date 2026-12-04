@@ -370,10 +370,10 @@ const buildMarker = (rng: () => number): VoxelGrid => {
   return grid;
 };
 
-export type PropSpecies = 'rock' | 'conifer' | 'palm' | 'shrub' | 'broadleaf' | 'marker';
+type PropSpecies = 'rock' | 'conifer' | 'palm' | 'shrub' | 'broadleaf' | 'marker';
 
 /** Proxy class of a scatter/POI asset: the one table the glTF proxies and the world QA read. */
-export interface PropClass {
+interface PropClass {
   readonly species: PropSpecies;
   /** Base and highlight colours, authored sRGB; a rock's highlight is its moss. */
   readonly colors: readonly [Rgb, Rgb];

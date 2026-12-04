@@ -4,10 +4,8 @@ import { compileTestWorld } from '../support/world';
 import { WORLD_LIGHT_PRESETS } from '../../src/compiler/world/atmoLook';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { classifyPropAsset } from '../../src/export/targets/gltf/world/worldPropVoxels';
-import { shadeWaterRgb } from '../../src/export/targets/gltf/world/worldQaLight';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { sampleVoxelColumnWater } from '../../src/export/targets/gltf/world/worldColumns';
-import { WATER_BANDS } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 
 const worldSource = (atmosphere: string, climate = 'temperate'): string => `ashfox 1
 world atmo_probe {
@@ -139,12 +137,6 @@ for (const step of [hf.cellSize * 2, hf.cellSize * 4]) {
   }
 }
 assert.ok(wetColumns > 0 && edgeColumns > 0, 'probe world has water at chunk edges');
-WATER_BANDS.forEach((band, i) => {
-  assert.deepEqual(
-    shadeWaterRgb('clear_day', i, 0.5),
-    band.map((c) => c * 255),
-  );
-});
 
 // Scatter proxies: QA and glTF share one classification table.
 const species = (asset: string) => classifyPropAsset(asset).species;

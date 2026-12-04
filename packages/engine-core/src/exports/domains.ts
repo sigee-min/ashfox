@@ -100,9 +100,10 @@ export {
   terrainTileModule,
 } from '../export/targets/gltf/world/worldAtlas';
 export type { WorldChunkMeta } from '../export/targets/gltf/world/worldChunk';
+export { renderWorldTopMapPng } from '../export/targets/gltf/world/worldQa';
 export {
-  renderWorldPerspectivePng,
-  renderWorldTopMapPng,
-} from '../export/targets/gltf/world/worldQa';
+  resolveWorldCameraFraming,
+  type WorldCameraOptions,
+} from '../export/targets/gltf/world/worldQaCam';
 export { WORLD_WATER_FRAGMENT_GLSL, WORLD_WATER_VERTEX_GLSL } from '../sdk/three/worldWater';
 export { evaluateWorldAudit } from '../audit/world';

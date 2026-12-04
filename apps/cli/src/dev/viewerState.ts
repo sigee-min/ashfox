@@ -8,7 +8,7 @@ import {
 } from '@ashfox/engine-core';
 import type { DevViewerState } from '@ashfox/render-core';
 import { DEFAULT_VIEW } from '@ashfox/render-core/observation/contract';
-import { renderWorldMedia, soundWaveBins } from '../observe/operations';
+import { renderWorldTopMedia, soundWaveBins } from '../observe/operations';
 import { prepare } from '../observe/prepare';
 
 const WAVE_BINS = 128;
@@ -92,7 +92,7 @@ const attachViewerPayload = (
   if (product?.kind === 'world') {
     return {
       ...base,
-      png: Buffer.from(renderWorldMedia(product.world, DEFAULT_VIEW)).toString('base64'),
+      png: Buffer.from(renderWorldTopMedia(product.world, DEFAULT_VIEW)).toString('base64'),
     };
   }
   return base;

@@ -7,6 +7,7 @@ const { spawn } = require('node:child_process');
 const { buildSync } = require('esbuild');
 const { ASSET_CATALOG } = require('./catalog.js');
 const { listShowcaseWorkspaces, collectExportDirectories } = require('./workspaces.js');
+const { prepareWorldThumbAssets } = require('./thumbsWorld.js');
 
 const root = path.resolve(__dirname, '../..');
 const outDir = path.join(root, 'assets/catalog/thumbs');
@@ -33,42 +34,7 @@ const WORLD_TARGETS = ASSET_CATALOG.filter(
   (entry) => entry.domain === 'world' && (!ONLY_SLUGS || ONLY_SLUGS.has(entry.slug)),
 );
 
-const renderWorldThumbs = (temp) => {
-  if (WORLD_TARGETS.length === 0) return;
-  const bundlePath = path.join(temp, 'world-render.cjs');
-  buildSync({
-    stdin: {
-      contents: `export { parseWorldSource, compileWorld, resolveWorldStructures, renderWorldPerspectivePng } from './packages/engine-core/src/index';`,
-      resolveDir: root,
-      loader: 'js',
-    },
-    outfile: bundlePath,
-    bundle: true,
-    platform: 'node',
-    format: 'cjs',
-    target: 'node22',
-  });
-  const engine = require(bundlePath);
-  for (const entry of WORLD_TARGETS) {
-    const src = fs.readFileSync(path.join(root, entry.sourcePath), 'utf8');
-    const sourcePath = entry.sourcePath.split(path.sep).join('/');
-    const unit = engine.parseWorldSource(src, sourcePath);
-    const { structures } = engine.resolveWorldStructures(unit, sourcePath, (p) => {
-      const abs = path.join(root, p);
-      return fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : undefined;
-    });
-    const compiled = engine.compileWorld(unit, { structures, file: sourcePath });
-    const vista = unit.previews?.find((p) => p.camera === 'perspective');
-    const png = engine.renderWorldPerspectivePng(compiled, WIDTH, HEIGHT, {
-      ...(vista?.azimuth !== undefined ? { azimuth: vista.azimuth } : {}),
-      ...(vista?.elevation !== undefined ? { elevation: vista.elevation } : {}),
-      ...(vista?.zoom !== undefined ? { zoom: vista.zoom } : {}),
-    });
-    fs.writeFileSync(path.join(outDir, `${entry.slug}.png`), png);
-  }
-};
-
-const compileGlbs = async (temp) => {
+const compileAssets = async (temp) => {
   fs.cpSync(path.join(root, 'showcase'), path.join(temp, 'showcase'), {
     recursive: true,
   });
@@ -81,7 +47,8 @@ const compileGlbs = async (temp) => {
     if (!dir) throw new Error(`Missing export ${expId} for ${entry.id}`);
     glbs.set(entry.slug, fs.readFileSync(path.join(dir, `${expId}.glb`)));
   }
-  return glbs;
+  const world = prepareWorldThumbAssets(root, temp, WORLD_TARGETS, byId);
+  return { glbs, ...world };
 };
 
 const bundleThreeRuntime = () => {
@@ -96,8 +63,10 @@ const bundleThreeRuntime = () => {
           applyStudioEnvironment,
         } from './packages/render-core/src/viewportEnvironment.ts';
         import { prepareAshfoxScene } from './packages/render-core/src/glbPrepare.ts';
+        import { renderWorldObservation } from './packages/render-core/src/worldRender.ts';
         window.__THREE_THUMBS__ = {
           prepareAshfoxScene,
+          renderWorldObservation,
           THREE,
           GLTFLoader,
           addViewportLighting,
@@ -117,7 +86,7 @@ const bundleThreeRuntime = () => {
   return result.outputFiles[0].text;
 };
 
-const renderHtml = (items) => `<!doctype html>
+const renderHtml = (items, worldItems) => `<!doctype html>
 <html>
 <head><meta charset="utf-8"><style>body{margin:0;background:#0d1014}</style></head>
 <body>
@@ -132,6 +101,7 @@ const renderHtml = (items) => `<!doctype html>
     applyStudioEnvironment,
     STUDIO_RENDERER_CONFIG,
     prepareAshfoxScene,
+    renderWorldObservation,
   } = window.__THREE_THUMBS__;
   const canvas = document.getElementById('c');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, alpha: false });
@@ -279,6 +249,25 @@ const renderHtml = (items) => `<!doctype html>
         }
       });
     }
+    const worldItems = ${JSON.stringify(worldItems)};
+    for (const w of worldItems) {
+      const origin = window.location.origin;
+      const structures = {};
+      for (const [id, rel] of Object.entries(w.structures || {})) {
+        structures[id] = origin + rel;
+      }
+      const res = await renderWorldObservation(
+        {
+          manifestUrl: origin + '/world/' + w.slug + '/' + w.manifestFile,
+          structures,
+          camPos: w.camPos,
+          lookAt: w.lookAt,
+        },
+        ${WIDTH},
+        ${HEIGHT},
+      );
+      await fetch('/save/' + w.slug, { method: 'POST', body: 'data:image/png;base64,' + res.data });
+    }
     await fetch('/done', { method: 'POST' });
   } catch (err) {
     await fetch('/error', { method: 'POST', body: String(err && err.stack ? err.stack : err) });
@@ -295,14 +284,9 @@ const main = async () => {
   let chromeProc;
 
   try {
-    renderWorldThumbs(temp);
-    if (TARGETS.length === 0) {
-      console.log(
-        `Rendered ${WORLD_TARGETS.length} world studio thumbnails (${WIDTH}x${HEIGHT}) -> ${outDir}`,
-      );
-      return;
-    }
-    const glbs = await compileGlbs(temp);
+    const totalExpected = TARGETS.length + WORLD_TARGETS.length;
+    if (totalExpected === 0) return;
+    const { glbs, worldDirs, structureGlbs, worldItems } = await compileAssets(temp);
     const threeBundle = bundleThreeRuntime();
     const items = TARGETS.map((t) => ({
       slug: t.slug,
@@ -318,10 +302,17 @@ const main = async () => {
     });
     const saved = new Set();
 
+    const contentTypeFor = (filePath) => {
+      if (filePath.endsWith('.glb')) return 'model/gltf-binary';
+      if (filePath.endsWith('.json')) return 'application/json; charset=utf-8';
+      if (filePath.endsWith('.png')) return 'image/png';
+      return 'application/octet-stream';
+    };
+
     server = http.createServer((req, res) => {
       if (req.url === '/render.html') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end(renderHtml(items));
+        res.end(renderHtml(items, worldItems));
         return;
       }
       if (req.url === '/three.js') {
@@ -341,6 +332,38 @@ const main = async () => {
         }
         res.writeHead(200, { 'Content-Type': 'model/gltf-binary' });
         res.end(bytes);
+        return;
+      }
+      if (req.url?.startsWith('/structure/')) {
+        const id = req.url.slice('/structure/'.length).replace(/\.glb$/, '');
+        const bytes = structureGlbs.get(id);
+        if (!bytes) {
+          res.writeHead(404);
+          res.end();
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'model/gltf-binary' });
+        res.end(bytes);
+        return;
+      }
+      if (req.url?.startsWith('/world/')) {
+        const rest = req.url.slice('/world/'.length);
+        const slash = rest.indexOf('/');
+        if (slash > 0) {
+          const slug = rest.slice(0, slash);
+          const rel = rest.slice(slash + 1);
+          const baseDir = worldDirs.get(slug);
+          if (baseDir && !rel.includes('..')) {
+            const fullPath = path.join(baseDir, rel);
+            if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
+              res.writeHead(200, { 'Content-Type': contentTypeFor(fullPath) });
+              res.end(fs.readFileSync(fullPath));
+              return;
+            }
+          }
+        }
+        res.writeHead(404);
+        res.end();
         return;
       }
       if (req.url?.startsWith('/save/') && req.method === 'POST') {
@@ -399,15 +422,15 @@ const main = async () => {
       { stdio: 'ignore' },
     );
 
-    const timeout = setTimeout(() => rejectBatch(new Error('Thumbnail render timed out')), 90000);
+    const timeout = setTimeout(() => rejectBatch(new Error('Thumbnail render timed out')), 180000);
     try {
       await finished;
     } finally {
       clearTimeout(timeout);
     }
 
-    if (saved.size !== TARGETS.length) {
-      throw new Error(`Expected ${TARGETS.length} thumbnails, saved ${saved.size}`);
+    if (saved.size !== totalExpected) {
+      throw new Error(`Expected ${totalExpected} thumbnails, saved ${saved.size}`);
     }
     console.log(`Rendered ${saved.size} studio thumbnails (${WIDTH}x${HEIGHT}) -> ${outDir}`);
   } finally {
