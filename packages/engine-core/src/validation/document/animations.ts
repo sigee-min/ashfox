@@ -10,6 +10,7 @@ import {
   reject,
   validateRecordMap,
   type ContractContext,
+  type ContractRecord,
 } from './shared';
 
 const validateMolang = (value: unknown, path: string, context: ContractContext): void => {
@@ -167,7 +168,26 @@ const validateTriggerTrack = (value: unknown, path: string, context: ContractCon
   });
 };
 
-const validateCue = (value: unknown, path: string, context: ContractContext): void => {
+const checkCueWindow = (
+  record: ContractRecord,
+  duration: unknown,
+  path: string,
+  context: ContractContext,
+): void => {
+  const { time, endTime } = record;
+  if (typeof time !== 'number' || typeof duration !== 'number') return;
+  const end = typeof endTime === 'number' ? endTime : time;
+  if (time < 0 || end < time || end > duration) {
+    reject(context, path, `${path} must satisfy 0 <= time <= endTime <= durationSeconds.`);
+  }
+};
+
+const validateCue = (
+  value: unknown,
+  path: string,
+  duration: unknown,
+  context: ContractContext,
+): void => {
   const record = closedRecord(
     value,
     path,
@@ -181,6 +201,7 @@ const validateCue = (value: unknown, path: string, context: ContractContext): vo
   expectString(record.name, `${path}.name`, context);
   if (hasOwn(record, 'endTime')) expectFiniteNumber(record.endTime, `${path}.endTime`, context);
   if (hasOwn(record, 'anchor')) expectString(record.anchor, `${path}.anchor`, context);
+  checkCueWindow(record, duration, path, context);
   if (hasOwn(record, 'payload')) {
     validateRecordMap(record.payload, `${path}.payload`, context, (entry, entryPath) => {
       if (typeof entry !== 'string' && typeof entry !== 'boolean') {
@@ -230,7 +251,9 @@ const validateAnimationClip = (value: unknown, path: string, context: ContractCo
   );
   if (hasOwn(record, 'cues')) {
     const cues = expectArray(record.cues, `${path}.cues`, context);
-    cues?.forEach((entry, index) => validateCue(entry, `${path}.cues[${index}]`, context));
+    cues?.forEach((entry, index) =>
+      validateCue(entry, `${path}.cues[${index}]`, record.durationSeconds, context),
+    );
   }
 };
 

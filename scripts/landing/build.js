@@ -247,7 +247,7 @@ const formatPngSpecs = (entry, meta) => {
     return { en: `${dims} · 3x3 seamless`, ko: `${dims} · 3x3 심리스 타일` };
   }
   if (meta.spriteProfile === 'ui_9slice' && meta.nineSlice) {
-    const inset = meta.nineSlice.top ?? 6;
+    const inset = meta.nineSlice.top;
     return {
       en: `${dims} · 9-slice (${inset}px)`,
       ko: `${dims} · 9-슬라이스 (${inset}px)`,

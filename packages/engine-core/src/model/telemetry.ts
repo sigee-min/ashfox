@@ -36,7 +36,9 @@ interface RigSocketAuthoringTelemetry {
   readonly contract: string;
   readonly jointId: string;
   readonly origin: readonly [number, number, number];
+  readonly xAxis?: readonly [number, number, number];
   readonly upAxis?: readonly [number, number, number];
+  readonly zAxis?: readonly [number, number, number];
 }
 
 interface BoneRoleAuthoringTelemetry {

@@ -194,7 +194,9 @@ const collectRigSockets = (rig: NonNullable<TypedAssetHir['rigs'][string]>) =>
             exactUnit(s.frame.origin[1]),
             exactUnit(s.frame.origin[2]),
           ] as const),
+          xAxis: freeze([s.frame.xAxis[0], s.frame.xAxis[1], s.frame.xAxis[2]] as const),
           upAxis: freeze([s.frame.yAxis[0], s.frame.yAxis[1], s.frame.yAxis[2]] as const),
+          zAxis: freeze([s.frame.zAxis[0], s.frame.zAxis[1], s.frame.zAxis[2]] as const),
         }),
       ),
   );

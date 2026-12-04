@@ -421,11 +421,7 @@ const runRuntimeChecks = async (): Promise<void> => {
   await flush();
   assert.equal(audio.elements.length, 1);
   assert.equal(audio.counters.media, 1);
-  assert.equal(
-    audio.counters.decodes,
-    decodesBeforeStream,
-    'streamed tracks are never decoded eagerly',
-  );
+  assert.equal(audio.counters.decodes, decodesBeforeStream, 'streamed never decoded');
   assert.equal(audio.elements[0]!.loop, true);
   assert.equal(audio.elements[0]!.paused, false);
 
@@ -444,8 +440,7 @@ const runRuntimeChecks = async (): Promise<void> => {
   await flush();
   assert.equal(loads.get('vfx/burst.glb'), 1, '3 concurrent VFX spawns share 1 load');
   assert.equal(runtime.getStats().vfx.active, 3);
-  let culled = 0;
-  let skinnedVfx = 0;
+  let [culled, skinnedVfx] = [0, 0];
   scene.traverse((o) => {
     const kind = o.userData.ashfoxKind;
     if (!(o as THREE.SkinnedMesh).isSkinnedMesh || !String(kind).startsWith('vfx_')) return;
@@ -458,14 +453,17 @@ const runRuntimeChecks = async (): Promise<void> => {
   assert.deepEqual(runtime.getStats().vfx, { active: 0, pooled: 3 });
 
   // 8. Instanced crowds: one draw per template mesh, shared resources, LOD tiers > 0 skipped.
+  // Skinned meshes are instanced in their bind pose so animated models render whole.
   const crowd = await runtime.spawnInstanced('crowd.knight', 500);
-  assert.equal(crowd.drawCalls, 1, 'skinned meshes and secondary LOD tiers are not instanced');
-  assert.equal(crowd.meshes[0]!.geometry, knight.shield.geometry);
-  assert.equal(crowd.meshes[0]!.count, 500);
+  assert.equal(crowd.drawCalls, 2, 'skinned body and static shield; secondary LOD tiers skipped');
+  assert.equal(crowd.meshes[0]!.geometry, knight.skinned.geometry);
+  assert.equal((crowd.meshes[0] as unknown as THREE.SkinnedMesh).isSkinnedMesh, undefined);
+  assert.equal(crowd.meshes[1]!.geometry, knight.shield.geometry);
+  assert.equal(crowd.meshes[1]!.count, 500);
   crowd.setTransform(7, [3, 0, 4], [0, Math.PI, 0]);
   crowd.commit();
   const m = new THREE.Matrix4();
-  crowd.meshes[0]!.getMatrixAt(7, m);
+  crowd.meshes[1]!.getMatrixAt(7, m);
   const pos = new THREE.Vector3().setFromMatrixPosition(m);
   assert.ok(
     Math.abs(pos.x - 2.5) < 1e-6 && Math.abs(pos.y - 1) < 1e-6 && Math.abs(pos.z - 4) < 1e-6,
@@ -488,7 +486,7 @@ const runRuntimeChecks = async (): Promise<void> => {
   assert.equal(audio.elements[0]!.src, '');
   assert.ok(
     audio.gains.every((g) => g.links.size === 0),
-    'every audio node is detached from the listener',
+    'audio detached',
   );
   assert.equal(disposedGeometries, 1);
 };

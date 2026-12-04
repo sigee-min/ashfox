@@ -22,6 +22,7 @@ export type InvariantCode =
   | 'value.not_finite'
   | 'value.invalid_scale'
   | 'cube.invalid_bounds'
+  | 'cube.invalid_inflate'
   | 'cube.invalid_face'
   | 'cube.texture_missing'
   | 'cube.fully_occluded'

@@ -1,4 +1,5 @@
 import { compareText } from '@ashfox/internal-contracts';
+import { minecraftCueTracks } from '../../animation/capability/minecraftCues';
 import { assertProjectAnimationsExportable } from '../../animation/capability/project';
 import type { AnimationClip } from '../../model';
 import { assertValidatedExportTargetDocument } from '../pipeline/validate';
@@ -91,7 +92,10 @@ const compileClip = (
     ...(Object.keys(bones).length > 0 ? { bones } : {}),
     ...compileMinecraftAnimationTriggers(
       document,
-      Object.values(clip.triggers).sort((left, right) => compareText(left.id, right.id)),
+      [
+        ...Object.values(clip.triggers).sort((left, right) => compareText(left.id, right.id)),
+        ...minecraftCueTracks(clip),
+      ],
       options,
       visibleNodeIds,
     ),

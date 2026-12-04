@@ -125,17 +125,37 @@ export motion stride for CreatureRig {
   duration = 0.8s;
   fps = 30;
   loop = loop;
-  wave torso.position.y { amp = 0.6u; freq = 2; shape = cos; }
-  ik foot_lock leg_l { ground_y = 0u; lock_phase = 0.1..0.5; step_height = 2.5u; }
+  wave torso.position.y = breath(0.8s, inhale = 0.5) * 0.6u;
+  ik leg_l { foot_lock = 0.08s..0.4s; }
   secondary chain tail { stiffness = 140; damping = 0.25; gravity = -12; }
-  cue sound at 0.25s = "footstep";
+  layer look {
+    mode = additive;
+    weight = 0.5;
+    mask = [head];
+    track head.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 0.4s = (0deg, 12deg, 0deg) linear;
+      key 0.8s = (0deg, 0deg, 0deg) linear;
+    }
+  }
+  cue 0.25s sound "footstep" at foot_l;
 }
 ```
 
-Use `layer` blocks (`mode = override | additive;`, `weight`, `mask = [...]`),
+`ik <limb>` opts one rig `ik_limb` into the solve: `foot_lock` windows are clip
+seconds inside `0s..duration`, and outside them the authored leg rotation is
+kept. A `layer` takes only `mode = base | override | additive;`, `weight`
+(`0..1`), `mask = [joint, ...]` (rig joints), and `mirror = antiphase | sync;`;
+`base` and `override` layers replace only the joint channels they animate.
+A `gait` layer maps its roles to rig joints with `pelvis`, `torso`, `thigh_l`,
+`shin_l`, `thigh_r`, `shin_r`, `arm_l`, `arm_r` (`= none` disables one) and its
+feet to rig `ik_limb`s with `foot_l` / `foot_r`. Cue times must lie within the
+clip, with `start..end` ranges in order. Use `layer` blocks,
 named `pose` / `at <t> pose <name>` keys, facial `expression <slot> { at 0.00s = neutral; at 1.45s..1.58s = blink; }` swaps (backed by `expression_slot` in geometry, zero extra draw calls), combat timing ops (`squash`, `smear`,
 `hitstop`, `recoil`), and timeline `cue` events (`sound`, `vfx`, `event`) baked
-into `gltf.animations[i].extras.ashfoxCues`.
+into `gltf.animations[i].extras.ashfoxCues`. Bedrock and GeckoLib exports lower
+`sound` and `vfx` cues to `sound_effects` and `particle_effects`; `event` cues
+and cue anchors they cannot carry are reported as export adaptations.
 
 ## Set loop and duration behavior
 

@@ -3,6 +3,7 @@
  * Emitted verbatim into the generated `ashfox-three.ts` module.
  */
 import { THREE_HOT_RELOAD_HELPER, THREE_HOT_RELOAD_METHOD } from './hotReload';
+import { THREE_SPRITE_METHOD } from './sprite';
 import { THREE_WORLD_METHOD } from './world';
 
 export const THREE_SERVICES = [
@@ -141,6 +142,7 @@ export const THREE_RUNTIME_SECTION = [
   '  };',
   THREE_HOT_RELOAD_METHOD,
   THREE_WORLD_METHOD,
+  THREE_SPRITE_METHOD,
   '  const createCrowd = async (id: string, maxCount: number, crowdOpts?: AshfoxCrowdOptions): Promise<AshfoxCrowdHandle> => {',
   '    const { asset, base, url } = await findModel(id);',
   '    if (!asset.crowd) throw new Error(`Ashfox asset "${id}" has no baked crowd BAT (add settings { crowd = true; })`);',
@@ -158,7 +160,7 @@ export const THREE_RUNTIME_SECTION = [
   '    } catch (err) { templates.release(template); throw err; }',
   '  };',
   '  return {',
-  '    spawn, spawnInstanced, createCrowd, loadWorld, spawnVfx: (id, anchor) => services.spawnVfx(id, anchor),',
+  '    spawn, spawnInstanced, createCrowd, loadWorld, spawnVfx: (id, anchor) => services.spawnVfx(id, anchor), loadSprite, loadSpriteAtlas,',
   '    update(dt, cameraOrPos) {',
   '      const camPos = cameraOrPos ? resolveWorldPos(cameraOrPos, CAM_SCRATCH) : undefined;',
   '      for (const actor of actors) actor.update(dt, camPos);',

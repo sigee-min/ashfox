@@ -1,5 +1,6 @@
 import { deepFreeze } from '../immutable';
 import {
+  DEFAULT_VFX_SCALE_CURVE,
   VFX_KIND,
   VFX_SCHEMA_VERSION,
   type CompiledVfx,
@@ -225,7 +226,7 @@ const compileElement = (el: VfxElementSpec, palette: VfxPalette): CompiledVfxEle
     ...(el.position ? { position: el.position } : {}),
     ...(el.rotationDeg ? { rotationDeg: el.rotationDeg } : {}),
     ...(el.spinDeg !== undefined ? { spinDeg: el.spinDeg } : {}),
-    scaleCurve: el.scaleCurve,
+    scaleCurve: el.scaleCurve.length > 0 ? el.scaleCurve : DEFAULT_VFX_SCALE_CURVE,
     alphaCurve: el.alphaCurve ?? DEFAULT_ALPHA_CURVE,
     drawCalls: 1,
   });

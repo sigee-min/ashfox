@@ -13,7 +13,7 @@ import {
   type GlbTextureInfo,
   type GlbTextureTransform,
 } from './glbCodec';
-import { decodePngRgba, isOpaqueRgba, type DecodedPng } from './pngCodec';
+import { decodePackPng, isOpaqueRgba, type DecodedPng } from './raster';
 import type { PropRewriteTarget } from './worldRewrite';
 
 export interface EligibleMaterial {
@@ -50,15 +50,13 @@ const readEmbeddedPng = (
   if (!bv || (bv.buffer ?? 0) !== 0 || bv.extensions?.EXT_meshopt_compression) return null;
   const start = bv.byteOffset ?? 0;
   const bytes = binChunk.subarray(start, start + bv.byteLength);
-  try {
-    return {
-      png: decodePngRgba(bytes),
-      bytes,
-      sampler: tex.sampler !== undefined ? gltf.samplers?.[tex.sampler] : undefined,
-    };
-  } catch {
-    return null;
-  }
+  const png = decodePackPng(bytes);
+  if (!png) return null;
+  return {
+    png,
+    bytes,
+    sampler: tex.sampler !== undefined ? gltf.samplers?.[tex.sampler] : undefined,
+  };
 };
 
 const sameUvTransform = (a?: GlbTextureTransform, b?: GlbTextureTransform): boolean => {

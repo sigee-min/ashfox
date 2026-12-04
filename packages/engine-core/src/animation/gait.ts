@@ -1,10 +1,14 @@
-import type {
-  CueEvent,
-  FootLockWindow,
-  GaitKind,
-  GaitSpec,
-  JointTrack,
-  TransformKeyframe,
+import {
+  GAIT_DEFAULT_FOOT_ANCHORS,
+  GAIT_DEFAULT_IDS,
+  type CueEvent,
+  type FootLockWindow,
+  type GaitFootRole,
+  type GaitJointRole,
+  type GaitKind,
+  type GaitSpec,
+  type JointTrack,
+  type TransformKeyframe,
 } from './contract';
 import type { Vec3 } from '../model/identity';
 
@@ -176,11 +180,29 @@ const legAnglesDeg = (
   return [thighX, kneeBend];
 };
 
+interface GaitRoleTrack {
+  readonly role: GaitJointRole;
+  readonly property: JointTrack['property'];
+  readonly keys: readonly TransformKeyframe[];
+}
+
 const buildTrack = (
-  jointId: string,
+  role: GaitJointRole,
   property: JointTrack['property'],
   keys: readonly TransformKeyframe[],
-): JointTrack => ({ jointId, property, keys });
+): GaitRoleTrack => ({ role, property, keys });
+
+/** Resolve a gait role to its rig joint: explicit mapping, else the conventional id; `null` disables. */
+const gaitJointId = (spec: GaitSpec, role: GaitJointRole): string | null => {
+  const mapped = spec.joints?.[role];
+  return mapped === undefined ? GAIT_DEFAULT_IDS[role] : mapped;
+};
+
+/** Resolve a gait foot side to its rig ik_limb: explicit mapping, else the conventional id. */
+export const gaitFootLimbId = (spec: GaitSpec, side: GaitFootRole): string | null => {
+  const mapped = spec.feet?.[side];
+  return mapped === undefined ? GAIT_DEFAULT_IDS[side] : mapped;
+};
 
 const sampleGaitFrame = (
   p: GaitPreset,
@@ -249,8 +271,8 @@ const buildFootstepCues = (
 ): readonly CueEvent[] => {
   if (p.avian) return [];
   const sound = spec.footstepSound ?? 'footstep_default';
-  const leftAnchor = spec.leftFootAnchor ?? 'foot_l';
-  const rightAnchor = spec.rightFootAnchor ?? 'foot_r';
+  const leftAnchor = spec.leftFootAnchor ?? GAIT_DEFAULT_FOOT_ANCHORS.left;
+  const rightAnchor = spec.rightFootAnchor ?? GAIT_DEFAULT_FOOT_ANCHORS.right;
   if (p.hop) {
     return [{ kind: 'sound', time: 0, name: sound, anchor: leftAnchor }];
   }
@@ -265,7 +287,7 @@ const buildGaitBuffers = (
   safeDur: number,
   steps: number,
 ): {
-  readonly tracks: readonly JointTrack[];
+  readonly tracks: readonly GaitRoleTrack[];
   readonly leftTargets: readonly FootTargetSample[];
   readonly rightTargets: readonly FootTargetSample[];
 } => {
@@ -312,8 +334,8 @@ const buildGaitBuffers = (
       buildTrack('shin_l', 'rotation', shinLKeys),
       buildTrack('thigh_r', 'rotation', thighRKeys),
       buildTrack('shin_r', 'rotation', shinRKeys),
-      buildTrack('shoulder_l', 'rotation', shoulderLKeys),
-      buildTrack('shoulder_r', 'rotation', shoulderRKeys),
+      buildTrack('arm_l', 'rotation', shoulderLKeys),
+      buildTrack('arm_r', 'rotation', shoulderRKeys),
     ],
     leftTargets,
     rightTargets,
@@ -326,16 +348,21 @@ export const compileGait = (spec: GaitSpec, duration: number, fps = 30): GaitSyn
   const safeDur = Math.max(0.1, duration);
   const steps = Math.max(12, Math.round(safeDur * Math.max(12, fps)));
   const buffers = buildGaitBuffers(p, safeDur, steps);
-  return {
-    tracks: buffers.tracks,
-    footContacts: {
-      left_leg: createContactWindows(p.stanceDuty, 0),
-      right_leg: createContactWindows(p.stanceDuty, p.hop || p.avian ? 0 : 0.5),
-    },
-    footTargets: {
-      left_leg: buffers.leftTargets,
-      right_leg: buffers.rightTargets,
-    },
-    cues: buildFootstepCues(spec, p, safeDur),
-  };
+  const tracks = buffers.tracks.flatMap((track): JointTrack[] => {
+    const jointId = gaitJointId(spec, track.role);
+    return jointId === null ? [] : [{ jointId, property: track.property, keys: track.keys }];
+  });
+  const left = gaitFootLimbId(spec, 'foot_l');
+  const right = gaitFootLimbId(spec, 'foot_r');
+  const footContacts: Record<string, readonly FootLockWindow[]> = {};
+  const footTargets: Record<string, readonly FootTargetSample[]> = {};
+  if (left !== null) {
+    footContacts[left] = createContactWindows(p.stanceDuty, 0);
+    footTargets[left] = buffers.leftTargets;
+  }
+  if (right !== null) {
+    footContacts[right] = createContactWindows(p.stanceDuty, p.hop || p.avian ? 0 : 0.5);
+    footTargets[right] = buffers.rightTargets;
+  }
+  return { tracks, footContacts, footTargets, cues: buildFootstepCues(spec, p, safeDur) };
 };

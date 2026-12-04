@@ -7,198 +7,198 @@
     {
       "input": "showcase/.ashfoxworkspace",
       "ok": true,
-      "sourceHash": "sha256:8dc96d5564d552fd35d7aefc1ee7e9d6f4c22c2d5bbf854926bd58b68185ea72",
+      "sourceHash": "sha256:165063a4ebb365ceb340554582f5486e0f0e9a61391d28dc14f73f1fd524f6ae",
       "products": [
         {
           "entry": "sprites/acid_splatter",
           "kind": "sprite",
-          "sha256": "1af1856979451159a23619de425dc2aa6bb2a2f19e6cfa31d9fa1ae66e60a675"
+          "sha256": "05d55b58a5d941d1be5bfbf1c79a905fa507c8b9c8bfd983b283d65837e8e4b6"
         },
         {
           "entry": "sprites/arcane_ingot",
           "kind": "sprite",
-          "sha256": "25611bbb1897b92ea18c0787803ac461cb26c4f6c82a996be54dda78ba2fe569"
+          "sha256": "7f144025d6df8fd136058be688761b5a2b4e4e88574daf6a4ef3baf92dc806ef"
         },
         {
           "entry": "sprites/asphalt_road",
           "kind": "sprite",
-          "sha256": "7b654206a4acdd7dcd11ed2c13dc10467abe826d81d9537684c5d16b49c7e5d7"
+          "sha256": "41bd7d75b6c87c200ce2a0ab866596e313d7c4503acf8ab9836f6b9b411281cb"
         },
         {
           "entry": "sprites/blast_scorch",
           "kind": "sprite",
-          "sha256": "a643df9a4b6af97146be26cd4726dd0004cc0edeacdaca1df4d1656af38a51fb"
+          "sha256": "607022a86dca7d5f8b9d8d15c6b5d6d822dc9a9b578af9a0417668bd57b8105c"
         },
         {
           "entry": "sprites/crit_callout",
           "kind": "sprite",
-          "sha256": "bac87790a8293d5887971a07411f9dfae5106d1892269f918d7f3b713e5098b8"
+          "sha256": "730069036938d515ce924492a5d5c3140b72446e0a9d186ab8e3592b8df434cc"
         },
         {
           "entry": "sprites/crosshair",
           "kind": "sprite",
-          "sha256": "a9132d5ab350974508102fa55654d8395839c711b4d9461caa346ce99aab9485"
+          "sha256": "1c3c8a6df34ef3656c8f303c865c0e13e8d628c3017a794b80c219971f41a222"
         },
         {
           "entry": "sprites/emote_bubble",
           "kind": "sprite",
-          "sha256": "07bacc2c4a05f13254e037fb587a7841d83dc26e63218304fac02ef61d12a7af"
+          "sha256": "c5c1aa0622b474ff96c64309381e8d1d5cbd6277272e412f7c3c0b7e4abb8ec1"
         },
         {
           "entry": "sprites/frost_puddle",
           "kind": "sprite",
-          "sha256": "227ea1dcf1bca7477371f63ae333b819e10413a34f8c2f53b8b15393da97f5a8"
+          "sha256": "a2d296600a646e9fb943b19a79b671b02540f67a5639d281cf0a2f014350f295"
         },
         {
           "entry": "sprites/hazard_deck",
           "kind": "sprite",
-          "sha256": "0dc7dd3e011621567f750885c752197ebc1a7a9a71a2f5ae92b67cb544a1177c"
+          "sha256": "7dca02b1c83c172427fcd6f04a3e50a7b607ba685b087e663fc2e47a83b777ac"
         },
         {
           "entry": "sprites/hazard_stencil",
           "kind": "sprite",
-          "sha256": "ae308ca13e56aab228dd70f95ca925eb4e33c9747ea3cb30615c8d878b3bb301"
+          "sha256": "166023c6f5345d0bfaaa996eee06d331bd71fdc790b32f6b367a6a17f251e1a9"
         },
         {
           "entry": "sprites/heater_shield",
           "kind": "sprite",
-          "sha256": "aea8d0f8cb92ff93c4e46e4805301d36ce4727864656138ef184900407feb75d"
+          "sha256": "f05581ff966513b8eefbf39d420866014958ef5f0bca24d26d03ea955e21ae18"
         },
         {
           "entry": "sprites/iron_sword",
           "kind": "sprite",
-          "sha256": "4238bb8db8dc4b8e87ce73aacde3be03d33dc19d0dff3256f18f2ee0b3f27736"
+          "sha256": "8ceef01f0e9a99366266755c1e110de5f9a0f4c2b2df4da1697195f8bc1ac541"
         },
         {
           "entry": "sprites/meadow_canopy",
           "kind": "sprite",
-          "sha256": "3336d45db4e5b373a2e152e63931550ac50f50e766d2cc342c14a1155c7cb56d"
+          "sha256": "7656a00c61f6a828f579879dfdb918e05e3cd3ac0593e62577e901e4563e524d"
         },
         {
           "entry": "sprites/mossy_cobble",
           "kind": "sprite",
-          "sha256": "d428d158154cdbb100051ba8bff5555e6d0d58604edbc7afe245bb4c9b7c18c3"
+          "sha256": "34705764b0d3a9ebc919e7d987d8ff6a45c322dd548f5299742c8a8a7def0943"
         },
         {
           "entry": "sprites/oak_planks",
           "kind": "sprite",
-          "sha256": "f326df2bf30dac755cfca9b17eaf52a4b80348d48d4c47ed7376911d6e64c8c8"
+          "sha256": "afd0780d7b0833b62dab0d7a805c007eaec2be3606df3fe41abe2ad9b8d3ac50"
         },
         {
           "entry": "sprites/quest_minimap",
           "kind": "sprite",
-          "sha256": "3e7cef2d3a29a332905bb6858126bf43adb3939f77d729cbf7b50937a932756b"
+          "sha256": "55fa05714747bfff8f480a77a4b4fc8f6f1730dcd16343ed73d7987e645d1afd"
         },
         {
           "entry": "sprites/ruby_potion",
           "kind": "sprite",
-          "sha256": "3c2a218be962248504f507cec2e9bca1aba2b7090313ec24ae388e8ce8815079"
+          "sha256": "7140224d4b312a89001e647bc83c174c1393ed6228f561cae564b908b63de44c"
         },
         {
           "entry": "sprites/skill_hotkey",
           "kind": "sprite",
-          "sha256": "74843f1dd9385e46d1e5177909fc18fca6fb1fdffad88f022279ae5fbe723bf1"
+          "sha256": "3ae0f079d110a4e061d799825d7d687f4a9ba1641a25c314cd5362549ebc4373"
         },
         {
           "entry": "sprites/squad_hud_bar",
           "kind": "sprite",
-          "sha256": "daf2fe29e6f084b13be8da51bdc069e57f5707146d833d5d07cbf9d2d68b55fa"
+          "sha256": "580d082f507a496781ce288c53aba5be162cb8a0501cad1335e17c9c6fb16e52"
         },
         {
           "entry": "sprites/sun_crest_coin",
           "kind": "sprite",
-          "sha256": "84d0dba7474e77e49e286bbe8933d9ef027ae934ad1f499dafe07987d6fad57e"
+          "sha256": "e004d46a02e72a3d91d10e5e9aae6eb9d7ac346b6e46a6c4d37f974701ff2684"
         },
         {
           "entry": "sprites/ui_inventory_panel",
           "kind": "sprite",
-          "sha256": "1a20eb41da33b2ebe4a8ac418cd549af6b27219a20158180cfb5175a4eca2610"
+          "sha256": "93edb98e9a74bee46cfb1402acc758e83378ca07f1323eea532ffe615dcf1f7b"
         }
       ],
       "files": [
         {
           "path": "assets/acid_splatter/acid_splatter.png",
-          "sha256": "1af1856979451159a23619de425dc2aa6bb2a2f19e6cfa31d9fa1ae66e60a675"
+          "sha256": "05d55b58a5d941d1be5bfbf1c79a905fa507c8b9c8bfd983b283d65837e8e4b6"
         },
         {
           "path": "assets/arcane_ingot/arcane_ingot.png",
-          "sha256": "25611bbb1897b92ea18c0787803ac461cb26c4f6c82a996be54dda78ba2fe569"
+          "sha256": "7f144025d6df8fd136058be688761b5a2b4e4e88574daf6a4ef3baf92dc806ef"
         },
         {
           "path": "assets/asphalt_road/asphalt_road.png",
-          "sha256": "7b654206a4acdd7dcd11ed2c13dc10467abe826d81d9537684c5d16b49c7e5d7"
+          "sha256": "41bd7d75b6c87c200ce2a0ab866596e313d7c4503acf8ab9836f6b9b411281cb"
         },
         {
           "path": "assets/blast_scorch/blast_scorch.png",
-          "sha256": "a643df9a4b6af97146be26cd4726dd0004cc0edeacdaca1df4d1656af38a51fb"
+          "sha256": "607022a86dca7d5f8b9d8d15c6b5d6d822dc9a9b578af9a0417668bd57b8105c"
         },
         {
           "path": "assets/crit_callout/crit_callout.png",
-          "sha256": "bac87790a8293d5887971a07411f9dfae5106d1892269f918d7f3b713e5098b8"
+          "sha256": "730069036938d515ce924492a5d5c3140b72446e0a9d186ab8e3592b8df434cc"
         },
         {
           "path": "assets/crosshair/crosshair.png",
-          "sha256": "a9132d5ab350974508102fa55654d8395839c711b4d9461caa346ce99aab9485"
+          "sha256": "1c3c8a6df34ef3656c8f303c865c0e13e8d628c3017a794b80c219971f41a222"
         },
         {
           "path": "assets/emote_bubble/emote_bubble.png",
-          "sha256": "07bacc2c4a05f13254e037fb587a7841d83dc26e63218304fac02ef61d12a7af"
+          "sha256": "c5c1aa0622b474ff96c64309381e8d1d5cbd6277272e412f7c3c0b7e4abb8ec1"
         },
         {
           "path": "assets/frost_puddle/frost_puddle.png",
-          "sha256": "227ea1dcf1bca7477371f63ae333b819e10413a34f8c2f53b8b15393da97f5a8"
+          "sha256": "a2d296600a646e9fb943b19a79b671b02540f67a5639d281cf0a2f014350f295"
         },
         {
           "path": "assets/hazard_deck/hazard_deck.png",
-          "sha256": "0dc7dd3e011621567f750885c752197ebc1a7a9a71a2f5ae92b67cb544a1177c"
+          "sha256": "7dca02b1c83c172427fcd6f04a3e50a7b607ba685b087e663fc2e47a83b777ac"
         },
         {
           "path": "assets/hazard_stencil/hazard_stencil.png",
-          "sha256": "ae308ca13e56aab228dd70f95ca925eb4e33c9747ea3cb30615c8d878b3bb301"
+          "sha256": "166023c6f5345d0bfaaa996eee06d331bd71fdc790b32f6b367a6a17f251e1a9"
         },
         {
           "path": "assets/heater_shield/heater_shield.png",
-          "sha256": "aea8d0f8cb92ff93c4e46e4805301d36ce4727864656138ef184900407feb75d"
+          "sha256": "f05581ff966513b8eefbf39d420866014958ef5f0bca24d26d03ea955e21ae18"
         },
         {
           "path": "assets/iron_sword/iron_sword.png",
-          "sha256": "4238bb8db8dc4b8e87ce73aacde3be03d33dc19d0dff3256f18f2ee0b3f27736"
+          "sha256": "8ceef01f0e9a99366266755c1e110de5f9a0f4c2b2df4da1697195f8bc1ac541"
         },
         {
           "path": "assets/meadow_canopy/meadow_canopy.png",
-          "sha256": "3336d45db4e5b373a2e152e63931550ac50f50e766d2cc342c14a1155c7cb56d"
+          "sha256": "7656a00c61f6a828f579879dfdb918e05e3cd3ac0593e62577e901e4563e524d"
         },
         {
           "path": "assets/mossy_cobble/mossy_cobble.png",
-          "sha256": "d428d158154cdbb100051ba8bff5555e6d0d58604edbc7afe245bb4c9b7c18c3"
+          "sha256": "34705764b0d3a9ebc919e7d987d8ff6a45c322dd548f5299742c8a8a7def0943"
         },
         {
           "path": "assets/oak_planks/oak_planks.png",
-          "sha256": "f326df2bf30dac755cfca9b17eaf52a4b80348d48d4c47ed7376911d6e64c8c8"
+          "sha256": "afd0780d7b0833b62dab0d7a805c007eaec2be3606df3fe41abe2ad9b8d3ac50"
         },
         {
           "path": "assets/quest_minimap/quest_minimap.png",
-          "sha256": "3e7cef2d3a29a332905bb6858126bf43adb3939f77d729cbf7b50937a932756b"
+          "sha256": "55fa05714747bfff8f480a77a4b4fc8f6f1730dcd16343ed73d7987e645d1afd"
         },
         {
           "path": "assets/ruby_potion/ruby_potion.png",
-          "sha256": "3c2a218be962248504f507cec2e9bca1aba2b7090313ec24ae388e8ce8815079"
+          "sha256": "7140224d4b312a89001e647bc83c174c1393ed6228f561cae564b908b63de44c"
         },
         {
           "path": "assets/skill_hotkey/skill_hotkey.png",
-          "sha256": "74843f1dd9385e46d1e5177909fc18fca6fb1fdffad88f022279ae5fbe723bf1"
+          "sha256": "3ae0f079d110a4e061d799825d7d687f4a9ba1641a25c314cd5362549ebc4373"
         },
         {
           "path": "assets/squad_hud_bar/squad_hud_bar.png",
-          "sha256": "daf2fe29e6f084b13be8da51bdc069e57f5707146d833d5d07cbf9d2d68b55fa"
+          "sha256": "580d082f507a496781ce288c53aba5be162cb8a0501cad1335e17c9c6fb16e52"
         },
         {
           "path": "assets/sun_crest_coin/sun_crest_coin.png",
-          "sha256": "84d0dba7474e77e49e286bbe8933d9ef027ae934ad1f499dafe07987d6fad57e"
+          "sha256": "e004d46a02e72a3d91d10e5e9aae6eb9d7ac346b6e46a6c4d37f974701ff2684"
         },
         {
           "path": "assets/ui_inventory_panel/ui_inventory_panel.png",
-          "sha256": "1a20eb41da33b2ebe4a8ac418cd549af6b27219a20158180cfb5175a4eca2610"
+          "sha256": "93edb98e9a74bee46cfb1402acc758e83378ca07f1323eea532ffe615dcf1f7b"
         },
         {
           "path": "assets/ui_inventory_panel/ui_inventory_panel.sprite.json",

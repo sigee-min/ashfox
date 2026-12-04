@@ -27,12 +27,9 @@ const computeNineSliceCenterStats = (
 ): { readonly valid: boolean; readonly uniformity: number } => {
   const w = raster.width;
   const h = raster.height;
-  const s = slice ?? {
-    left: Math.max(2, Math.floor(w / 6)),
-    right: Math.max(2, Math.floor(w / 6)),
-    top: Math.max(2, Math.floor(h / 6)),
-    bottom: Math.max(2, Math.floor(h / 6)),
-  };
+  // The compiled nineSlice is the only margin authority; a missing slice fails the gate.
+  const s = slice;
+  if (!s) return { valid: false, uniformity: 0 };
   if (s.left + s.right >= w || s.top + s.bottom >= h) return { valid: false, uniformity: 0 };
   const rgba = canonicalRgbaBackingBuffer(raster.rgba) ?? raster.rgba.copy();
   const colors = new Set<number>();

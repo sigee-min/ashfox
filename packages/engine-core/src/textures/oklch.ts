@@ -103,20 +103,40 @@ export const oklchToHex = (color: OklchColor): string => {
   );
 };
 
-const shortestHueDelta = (from: number, to: number): number => {
-  const diff = ((to - from + 540) % 360) - 180;
-  return diff;
+const shortestHueDelta = (from: number, to: number): number => ((to - from + 540) % 360) - 180;
+
+/**
+ * Rotate `hue` toward `target` along the shortest arc. The rotation is
+ * `amount * sin(delta)` degrees-scaled, so it fades to zero at the antipode
+ * (target + 180) instead of flipping direction there: a 1-degree hue sweep
+ * always yields a continuous result.
+ */
+export const shiftHueToward = (hue: number, target: number, amount: number): number => {
+  const delta = (shortestHueDelta(hue, target) * Math.PI) / 180;
+  return (hue + (amount * Math.sin(delta) * 180) / Math.PI + 360) % 360;
 };
 
-export const shiftHueToward = (hue: number, target: number, amount: number): number =>
-  (hue + shortestHueDelta(hue, target) * amount + 360) % 360;
+const toOklab = (hex: string): readonly [number, number, number] => {
+  const { l, c, h } = hexToOklch(hex);
+  const rad = (h * Math.PI) / 180;
+  return [l, c * Math.cos(rad), c * Math.sin(rad)];
+};
 
-export const lerpOklchHex = (leftHex: string, rightHex: string, t: number): string => {
-  const a = hexToOklch(leftHex);
-  const b = hexToOklch(rightHex);
+/**
+ * The one colour-blend authority: linear interpolation in OKLab (L, a, b), then the
+ * shared chroma-reducing gamut map. Unlike polar LCh it cannot invent hues that
+ * appear in neither endpoint, and a near-neutral endpoint carries no stray hue.
+ */
+export const mixOklabHex = (leftHex: string, rightHex: string, t: number): string => {
+  const a = toOklab(leftHex);
+  const b = toOklab(rightHex);
   const w = clamp01(t);
-  const hue = a.c < 1e-4 ? b.h : b.c < 1e-4 ? a.h : shiftHueToward(a.h, b.h, w);
-  return oklchToHex({ l: a.l + (b.l - a.l) * w, c: a.c + (b.c - a.c) * w, h: hue });
+  const l = a[0] + (b[0] - a[0]) * w;
+  const ca = a[1] + (b[1] - a[1]) * w;
+  const cb = a[2] + (b[2] - a[2]) * w;
+  const c = Math.hypot(ca, cb);
+  const h = c < 1e-6 ? 0 : ((Math.atan2(cb, ca) * 180) / Math.PI + 360) % 360;
+  return oklchToHex({ l, c, h });
 };
 
 interface PresetProfile {
@@ -233,64 +253,60 @@ const PRESET_PROFILES: Readonly<Record<RampPreset, PresetProfile>> = {
   },
 };
 
-const enforceSafeShadowFloor = (hex: string, color: OklchColor): string => {
-  if (relativeLuminance(hex) >= 0.145) return hex;
-  let l = color.l;
-  for (let i = 0; i < 12; i += 1) {
-    l = Math.min(0.95, l + 0.03);
-    const candidate = oklchToHex({ l, c: color.c, h: color.h });
-    if (relativeLuminance(candidate) >= 0.145) return candidate;
+/** Gamma relative-luminance floor the sprite audit checks (`no_crushed_blacks`). */
+const SAFE_SHADOW_LUMA = 0.145;
+
+/**
+ * Lift a derived shadow toward the safe-dark floor, but never to or past the base
+ * lightness: a base that is itself near the floor yields a compressed ramp the audit
+ * reports, never a rewritten base.
+ */
+const liftDerivedShadow = (color: OklchColor, baseL: number): string => {
+  let hex = oklchToHex(color);
+  const ceiling = baseL - 0.04;
+  for (let l = color.l; relativeLuminance(hex) < SAFE_SHADOW_LUMA && l < ceiling;) {
+    l = Math.min(ceiling, l + 0.01);
+    hex = oklchToHex({ l, c: color.c, h: color.h });
   }
-  return oklchToHex({ l: 0.34, c: color.c, h: color.h });
+  return hex;
 };
 
-const liftAboveLuminance = (color: OklchColor, minLum: number): string => {
-  let l = color.l;
-  for (let i = 0; i < 16; i += 1) {
-    const candidate = oklchToHex({ l, c: color.c, h: color.h });
-    if (relativeLuminance(candidate) >= minLum) return candidate;
-    l = Math.min(0.98, l + 0.035);
-  }
-  return oklchToHex({ l: 0.96, c: color.c * 0.5, h: color.h });
-};
-
-/** Generate a hue-shifted 3-stop [shadow, base, light] ramp in OKLCH space. */
+/**
+ * Generate a hue-shifted 3-stop [shadow, base, light] ramp in OKLCH space. The authored
+ * base is the ramp anchor and is returned unchanged; shadow and light are derived from
+ * its own lightness, never from a clamped or contrast-lifted copy.
+ */
 export const generateHueShiftedRamp = (
   baseHex: string,
   preset: RampPreset,
 ): readonly [string, string, string] => {
   const p = PRESET_PROFILES[preset];
   const raw = hexToOklch(baseHex);
-  const clampedL = Math.max(
-    0.4,
-    Math.min(0.84, preset === 'emissive' ? Math.max(0.56, raw.l) : raw.l),
+  const neutral = raw.c < 0.02;
+  const shadow = liftDerivedShadow(
+    {
+      l: Math.max(0, raw.l - p.shadowDrop),
+      c: Math.min(0.32, raw.c * p.shadowChromaScale + (raw.c < 0.03 ? 0.012 : 0)),
+      h: neutral ? p.shadowHueTarget : shiftHueToward(raw.h, p.shadowHueTarget, p.shadowHuePull),
+    },
+    raw.l,
   );
-  const shadowColor: OklchColor = {
-    l: Math.max(0.24, Math.min(clampedL - p.shadowDrop, clampedL - 0.11)),
-    c: Math.min(0.32, raw.c * p.shadowChromaScale + (raw.c < 0.03 ? 0.012 : 0)),
-    h: raw.c < 0.02 ? p.shadowHueTarget : shiftHueToward(raw.h, p.shadowHueTarget, p.shadowHuePull),
-  };
-  const shadow = enforceSafeShadowFloor(oklchToHex(shadowColor), shadowColor);
-  const shadowLum = relativeLuminance(shadow);
-  const safeBase = liftAboveLuminance({ l: clampedL, c: raw.c, h: raw.h }, shadowLum + 0.09);
-  const baseLum = relativeLuminance(safeBase);
-  const lightColor: OklchColor = {
-    l: Math.min(0.97, Math.max(clampedL + p.lightLift, hexToOklch(safeBase).l + 0.11)),
+  const light = oklchToHex({
+    l: Math.min(1, raw.l + p.lightLift),
     c: Math.min(0.32, raw.c * p.lightChromaScale + (raw.c < 0.03 ? 0.008 : 0)),
-    h: raw.c < 0.02 ? p.lightHueTarget : shiftHueToward(raw.h, p.lightHueTarget, p.lightHuePull),
-  };
-  const light = liftAboveLuminance(lightColor, Math.min(0.95, baseLum + 0.11));
-  return Object.freeze([shadow, safeBase, light]);
+    h: neutral ? p.lightHueTarget : shiftHueToward(raw.h, p.lightHueTarget, p.lightHuePull),
+  });
+  return Object.freeze([shadow, baseHex.toLowerCase(), light]);
 };
 
-/** Expand a 3-stop ramp into a smooth 5-stop perceptual ramp in OKLCH space. */
+/** The one 5-tone expansion: OKLab midpoints between [shadow, base, light]. */
 export const expandRampFive = (
   stops: readonly [string, string, string],
 ): readonly [string, string, string, string, string] =>
   Object.freeze([
     stops[0],
-    lerpOklchHex(stops[0], stops[1], 0.5),
+    mixOklabHex(stops[0], stops[1], 0.5),
     stops[1],
-    lerpOklchHex(stops[1], stops[2], 0.5),
+    mixOklabHex(stops[1], stops[2], 0.5),
     stops[2],
   ]);

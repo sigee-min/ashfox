@@ -23,6 +23,7 @@ import { compileWorkspaceCandidate } from '../program/asset/workspaceCompile';
 import { computeModelColliders } from '../../model/collider';
 import { buildHooksBoneContext, emptyHooksDocument } from '../../hooks/resolve';
 import { buildModuleAliasMap, collectHookModuleClosure, resolveDirectoryHooks } from './hooks';
+import { mergeRigFrames } from './rigFrames';
 
 interface ModelCompileFailure {
   readonly ok: false;
@@ -115,15 +116,29 @@ const pushModelProducts = (
   for (const result of checkedProducts.products) {
     const virtualPath = modelSources.get(entryKey(result.entry))!;
     const sourcePath = originPaths?.get(entryKey(result.entry)) ?? virtualPath;
+    const boneContext = buildHooksBoneContext(result.model.scene.nodes);
     const resolvedHooks = resolveDirectoryHooks(
       virtualPath,
       filesByPath,
       undefined,
-      buildHooksBoneContext(result.model.scene.nodes),
+      boneContext,
       moduleAliases,
     );
     if (resolvedHooks.failure) return resolvedHooks.failure;
-    const hooks = mergeModelHooks(result.model, resolvedHooks.hooks, result.telemetry);
+    const framed = mergeRigFrames(
+      result.model.name,
+      resolvedHooks.hooks,
+      result.telemetry,
+      boneContext,
+    );
+    if (framed.duplicate !== undefined) {
+      const message = `Hook anchor "${framed.duplicate}" reuses a rig anchor/socket id; rename the hook anchor.`;
+      return {
+        ok: false,
+        diagnostics: [{ code: 'hooks.duplicate-rig-frame', file: sourcePath, message }],
+      };
+    }
+    const hooks = mergeModelHooks(result.model, framed.hooks, result.telemetry);
     output.products.push({
       kind: 'model',
       entry: result.entry,

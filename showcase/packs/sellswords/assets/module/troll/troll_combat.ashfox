@@ -25,9 +25,7 @@ module troll_combat {
     at 2.0s pose ready ease_in_out;
     track pelvis.position { key 0s = (0u, -0.6u, 0u) smooth; key 0.75s = (0u, 0.8u, 1.5u) ease_out; key 0.95s = (0u, -3u, -2u) snap; key 1.35s = (0u, -2.8u, -2u) smooth; key 2.0s = (0u, -0.6u, 0u) ease_in_out; }
     expression face { at 0s = neutral; at 0.3s..1.6s = rage; }
-    smear weapon { at = 0.8s..0.95s; stretch = 1.5; axis = z; }
     hitstop { at = 0.95s; hold = 0.08s; shake = 0.9u; }
-    squash pelvis { at = 0.95s; amount = 0.08; }
     cue 0.30s sound "troll_grunt" at head;
     cue 0.82s sound "heavy_mace" at weapon;
     cue 0.95s sound "heavy_mace" at weapon;
@@ -55,7 +53,6 @@ module troll_combat {
     at 1.5s pose ready ease_in_out;
     track pelvis.position { key 0s = (0u, -0.6u, 0u) smooth; key 0.5s = (0u, -2u, 1u) ease_out; key 0.78s = (0u, -2.5u, -1.5u) snap; key 1.5s = (0u, -0.6u, 0u) ease_in_out; }
     expression face { at 0s = neutral; at 0.25s..1.2s = rage; }
-    smear weapon { at = 0.55s..0.78s; stretch = 1.4; axis = z; }
     hitstop { at = 0.7s; hold = 0.05s; shake = 0.5u; }
     cue 0.56s sound "heavy_mace" at weapon;
   }
@@ -104,7 +101,6 @@ module troll_combat {
     track pelvis.position { key 0s = (0u, -0.6u, 0u) smooth; key 0.1s = (0u, -0.2u, 2.2u) snap; key 0.42s = (0u, -1.6u, 1.4u) ease_out; key 0.9s = (0u, -0.6u, 0u) ease_in_out; }
     expression face { at 0s = neutral; at 0.08s..0.6s = hurt; }
     hitstop { at = 0.1s; hold = 0.06s; shake = 0.7u; }
-    squash chest { at = 0.1s; amount = 0.06; }
     cue 0.08s sound "troll_grunt" at head;
     cue 0.44s sound "footsteps" at foot_r;
     cue 0.44s event "footfall_shake" at foot_r;

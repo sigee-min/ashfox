@@ -1,5 +1,6 @@
 import type { AnimationClip } from '../../model';
 import { analyzeGltfClip, analyzeGltfClipAdaptations } from './gltfExport';
+import { minecraftCueAdaptations } from './minecraftCues';
 import { analyzeMinecraftClip } from './minecraftExport';
 import { exportAdaptation } from './shared';
 import type {
@@ -30,7 +31,7 @@ export const analyzeAnimationExportAdaptations = (
   switch (targetId) {
     case 'minecraft.bedrock':
     case 'minecraft.java.geckolib5':
-      return [];
+      return minecraftCueAdaptations(clip, targetId);
     case 'minecraft.java_block':
       return [
         exportAdaptation(

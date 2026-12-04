@@ -281,13 +281,20 @@ const runThreeRuntimeExecutionTest = async (): Promise<void> => {
     new THREE.MeshStandardMaterial(),
   );
   headHitNode.name = 'hitzone_head';
-  headBone.add(headHitNode);
-  goblinGroup.add(lod0, lod1, anchorTip, headBone);
+  const headHelm = new THREE.Object3D();
+  headHelm.name = 'anchor_head_helm';
+  headBone.add(headHitNode, headHelm);
+  const backSlot = new THREE.Object3D();
+  backSlot.name = 'anchor_back_slot';
+  goblinGroup.add(lod0, lod1, anchorTip, headBone, backSlot);
 
   const helmGroup = new THREE.Group();
   helmGroup.name = 'iron_helm';
   const damagedGoblinGroup = new THREE.Group();
   damagedGoblinGroup.name = 'goblin_damaged';
+  const damagedBackSlot = new THREE.Object3D();
+  damagedBackSlot.name = 'anchor_back_slot';
+  damagedGoblinGroup.add(damagedBackSlot);
 
   const clip = new THREE.AnimationClip('flame_cleave', 1.0, []);
   clip.userData = {
@@ -322,22 +329,23 @@ const runThreeRuntimeExecutionTest = async (): Promise<void> => {
   const vfxEvents: Array<{ id: string; anchor?: string }> = [];
   const soundEvents: Array<{ id: string; loop: boolean; loopStart: number; loopEnd: number }> = [];
 
+  const hooksAnchors = [
+    {
+      id: 'back_slot',
+      schema: 'std.slot',
+      position: [16, 32, 0],
+      normal: [0, 1, 0],
+      rotation: [0, 0, 0],
+      props: {},
+    },
+  ];
   const mockFetch = async (url: string) => {
     if (url.endsWith('goblin.hooks.json')) {
       return new Response(
         JSON.stringify({
           schemaVersion: 1,
           assetId: 'goblin',
-          anchors: [
-            {
-              id: 'back_slot',
-              schema: 'std.slot',
-              position: [16, 32, 0],
-              normal: [0, 1, 0],
-              rotation: [0, 0, 0],
-              props: {},
-            },
-          ],
+          anchors: hooksAnchors,
           colliders: SAMPLE_MANIFEST.assets[0]!.colliders,
         }),
         { status: 200, headers: { 'content-type': 'application/json' } },
@@ -367,7 +375,7 @@ const runThreeRuntimeExecutionTest = async (): Promise<void> => {
   const lod0Clone = actor.root.getObjectByName('goblin_LOD0') as THREE.Mesh;
   assert.equal(lod0Clone.geometry, lod0.geometry, 'clones share template geometry');
   assert.equal(lod0Clone.material, lod0.material, 'clones share template materials');
-  assert.ok(actor.getAnchor('back_slot'));
+  assert.equal(actor.getAnchor('back_slot')?.name, 'anchor_back_slot');
   assert.equal(actor.colliders?.profile, 'creature');
   const headHitClone = actor.root.getObjectByName('hitzone_head')!;
   assert.equal(actor.getHitZone({ object: headHitClone })?.multiplier, 2.0);
@@ -404,6 +412,20 @@ const runThreeRuntimeExecutionTest = async (): Promise<void> => {
   assert.equal(actor.damageState, 'damaged');
 
   runtime.dispose();
+
+  // A hooks.json anchor without its GLB anchor_ node fails the spawn, never synthesized.
+  hooksAnchors.push({ ...hooksAnchors[0]!, id: 'missing_slot' });
+  const strict = sdkMod.createAshfoxRuntime({
+    scene: new THREE.Scene(),
+    manifest: SAMPLE_MANIFEST,
+    loader: mockLoader,
+    fetchFn: mockFetch,
+  });
+  await assert.rejects(
+    strict.spawn('creature.goblin', { position: [4, 0, -2] }),
+    /has no GLB node "anchor_missing_slot"/,
+  );
+  strict.dispose();
 };
 
 // 5. Unity C# & Godot 4 GDScript syntax sanity.
@@ -417,7 +439,7 @@ const runThreeRuntimeExecutionTest = async (): Promise<void> => {
     assert.equal(opens, closes);
   }
   assert.match(csActor, /CapsuleCollider/);
-  assert.match(csActor, /OnAshfoxEventCue/);
+  assert.match(csActor, /DispatchCue/);
   assert.match(csActor, /GetHitZone/);
   assert.match(csActor, /SetDamageState/);
   assert.match(csActor, /Equip\(/);
@@ -429,7 +451,6 @@ const runThreeRuntimeExecutionTest = async (): Promise<void> => {
   assert.match(gdRuntime, /LOOPSTART/);
   assert.match(gdRuntime, /LOOPLENGTH/);
   assert.match(gdActor, /signal cue_triggered/);
-  assert.match(gdActor, /Marker3D/);
   assert.match(gdActor, /CollisionShape3D/);
   assert.match(gdActor, /func get_hit_zone/);
   assert.match(gdActor, /func set_damage_state/);

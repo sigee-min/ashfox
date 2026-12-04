@@ -17,7 +17,8 @@ import { digest, json } from '../../shared/digest';
 import { archivePack } from '../archive';
 import { deduplicateSharedGlbTextures } from './sharedTextures';
 import { packSharedWorldPropAtlas } from './worldAtlas';
-import { packGameSpriteAtlas, type SpriteAtlasInput } from './spriteAtlas';
+import { packGameSpriteAtlas, SPRITE_ATLAS_CAPACITY, type SpriteAtlasInput } from './spriteAtlas';
+import { parseSpriteNineSlice } from '../../bundle/delivery/sprite';
 import { indexCatalogAssetFiles, type IndexedCatalogAssetFiles } from '../sourceIndex';
 import {
   compileVfxGameAsset,
@@ -254,6 +255,9 @@ const compileSpriteGameAsset = (
 ): RuntimeAssetDetail => {
   const filePath = sourceFiles.pngPath;
   if (!filePath) throw new BuildFailure('pack.source', source.id);
+  const nineSlice = sourceFiles.spriteMetaPath
+    ? parseSpriteNineSlice(readArtifactBytes(artifactMap, sourceFiles.spriteMetaPath))
+    : undefined;
   return {
     id: bindingId,
     kind: 'sprite',
@@ -262,6 +266,7 @@ const compileSpriteGameAsset = (
     height: meta.height,
     pixelsPerUnit: pack.pixelsPerUnit,
     filter: pack.spriteFilter,
+    ...(nineSlice ? { nineSlice } : {}),
   };
 };
 
@@ -349,11 +354,16 @@ const tryBuildSpriteAtlas = (
   occupiedLower: ReadonlySet<string>,
 ) => {
   if (spriteInputs.length < 2) return null;
-  const paths = resolveSpriteAtlasPaths(occupiedLower);
+  // Defects (unreadable PNG, bad 9-slice margins, duplicate ids) fail the build. Only an atlas
+  // over its edge limit is skipped: every sprite record already carries its own image and slice.
   try {
-    return packGameSpriteAtlas(spriteInputs, { padding: 2, ...paths });
-  } catch {
-    return null;
+    return packGameSpriteAtlas(spriteInputs, {
+      padding: 2,
+      ...resolveSpriteAtlasPaths(occupiedLower),
+    });
+  } catch (error) {
+    if (error instanceof BuildFailure && error.code === SPRITE_ATLAS_CAPACITY) return null;
+    throw error;
   }
 };
 

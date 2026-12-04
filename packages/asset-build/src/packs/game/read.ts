@@ -1,4 +1,5 @@
 import { readPlayback } from '../../bundle/audio';
+import { nineSliceFits, readNineSliceMargins } from '../../bundle/delivery/sprite';
 import { STREAM_MIN_SECONDS, type GameAssetManifest } from './contract';
 import {
   VFX_ASSET_FIELDS,
@@ -349,19 +350,14 @@ const validateSoundAsset = (
   }
 };
 
-const fieldsForAssetKind = (
-  kind: unknown,
-  hasColliders = false,
-  hasDamageState = false,
-  hasCrowd = false,
-): readonly string[] => {
-  if (kind === 'model') {
-    const base = ['model', 'coordinateSystem', 'unitsPerMeter', 'clips', 'requiredExtensions'];
-    if (hasColliders) base.push('colliders');
-    if (hasDamageState) base.push('damageState');
-    if (hasCrowd) base.push('crowd');
-    return base;
-  }
+const fieldsForAssetKind = (raw: Readonly<Record<string, unknown>>): readonly string[] => {
+  const { kind } = raw;
+  const present = (keys: readonly string[]): string[] => keys.filter((key) => key in raw);
+  if (kind === 'model')
+    return [
+      ...['model', 'coordinateSystem', 'unitsPerMeter', 'clips', 'requiredExtensions'],
+      ...present(['colliders', 'damageState', 'crowd']),
+    ];
   if (kind === 'structure')
     return [
       'model',
@@ -374,7 +370,8 @@ const fieldsForAssetKind = (
       'lightCount',
       'interactableCount',
     ];
-  if (kind === 'sprite') return ['image', 'width', 'height', 'pixelsPerUnit', 'filter'];
+  if (kind === 'sprite')
+    return ['image', 'width', 'height', 'pixelsPerUnit', 'filter', ...present(['nineSlice'])];
   if (kind === 'sound') return ['codec', 'variants'];
   if (kind === 'vfx') return VFX_ASSET_FIELDS;
   if (kind === 'world') return WORLD_ASSET_FIELDS;
@@ -395,16 +392,15 @@ const validateSpriteAsset = (
     !['nearest', 'linear'].includes(String(a.filter))
   )
     fail('Invalid sprite metadata');
+  if (a.nineSlice === undefined) return;
+  const margins = readNineSliceMargins(a.nineSlice);
+  if (!margins || !nineSliceFits(margins, Number(a.width), Number(a.height)))
+    fail('Invalid sprite nineSlice margins');
 };
 
 const validateManifestAsset = (raw: unknown, ids: Set<string>, allPaths: Set<string>): void => {
   if (!isClosedContractRecord(raw) || !('kind' in raw)) return fail('Invalid kind');
-  const a = record(raw, [
-    'id',
-    'kind',
-    'files',
-    ...fieldsForAssetKind(raw.kind, 'colliders' in raw, 'damageState' in raw, 'crowd' in raw),
-  ]);
+  const a = record(raw, ['id', 'kind', 'files', ...fieldsForAssetKind(raw)]);
   if (typeof a.id !== 'string' || !/^[a-z][a-z0-9_.:/-]{0,127}$/.test(a.id) || ids.has(a.id))
     return fail('Invalid or duplicate ID');
   ids.add(a.id);

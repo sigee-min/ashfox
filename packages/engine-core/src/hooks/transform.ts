@@ -251,7 +251,7 @@ const buildTotalAffine = (
   return composeAffine(composeSteps(context.postTransforms), base);
 };
 
-const extractEulerDegrees = (cols: readonly [Vec3, Vec3, Vec3]): Vec3 => {
+export const extractEulerDegrees = (cols: readonly [Vec3, Vec3, Vec3]): Vec3 => {
   const [c0, c1, c2] = cols;
   const sy = Math.max(-1, Math.min(1, c2[0]));
   const ry = Math.asin(sy);

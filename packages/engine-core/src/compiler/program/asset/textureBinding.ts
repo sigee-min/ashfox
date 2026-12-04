@@ -273,7 +273,9 @@ export const lowerAssetTextures = (
   const diagnostics: AssetDiagnostic[] = [];
   const seen = new Set<string>();
   const usages = collectGeometryUsages(ir.instances, diagnostics, seen);
-  if (diagnostics.length >= MAX_DIAGNOSTICS) {
+  // A usage dropped for invalid geometry would cascade into false chart verdicts
+  // (unused chart, size mismatch); report the geometry cause alone.
+  if (diagnostics.length > 0) {
     return deepFreeze({ ok: false, diagnostics: [...diagnostics].sort(compareDiagnostics) });
   }
   const bySurface = groupUsagesBySurface(usages);

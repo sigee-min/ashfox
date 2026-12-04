@@ -1,5 +1,6 @@
 import type { AnimationClip, AnimationTriggerTrack, TransformChannel } from '../../model';
 import { rotationValueKinds, targetRotationChannel } from '../minecraftRotation';
+import { minecraftCueTracks } from './minecraftCues';
 import { exportIssue, sortedById, timestampCollisionIndexes } from './shared';
 import type { AnimationExportIssue } from './types';
 
@@ -135,7 +136,8 @@ const triggerIssues = (
 ): readonly AnimationExportIssue[] => {
   const issues: AnimationExportIssue[] = [];
   const triggerTimesByType = new Map<AnimationTriggerTrack['type'], TriggerKeyRef[]>();
-  for (const trigger of sortedById(Object.values(clip.triggers))) {
+  const tracks = [...sortedById(Object.values(clip.triggers)), ...minecraftCueTracks(clip)];
+  for (const trigger of tracks) {
     const entries = triggerTimesByType.get(trigger.type) ?? [];
     entries.push(...trigger.keys.map((_, keyIndex) => ({ trigger, keyIndex })));
     triggerTimesByType.set(trigger.type, entries);

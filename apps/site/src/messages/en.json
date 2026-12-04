@@ -8,7 +8,7 @@
   "enginesArtifactsLabel": "Emitted files",
   "enginesSnippetLabel": "Integration",
   "engineDescThree": "Single-import WebGL and WebAudio wrapper with MeshoptDecoder, THREE.LOD, additive VFX blending, and world-space cue callbacks.",
-  "engineDescUnity": "MonoBehaviour manifest loader with Capsule and Box colliders, VFX object pool, 3D AudioSource playback, and AnimationEvent cues.",
+  "engineDescUnity": "MonoBehaviour manifest loader with Capsule and Box colliders, VFX object pool, 3D AudioSource playback, and GLB clip cues.",
   "engineDescGodot": "Godot 4 Node3D wrapper mapping Marker3D anchors, CollisionShape3D, AudioStreamPlayer3D loop samples, and cue_triggered signals.",
   "engineDescUnreal": "Standard glTF 2.0 and GLB (1u = 1/16m) with MSFT_lod tiers, mesh quantization, Meshopt compression, anchor nodes, and JSON manifests.",
   "engineDescMinecraft": "Atomic Java resource packs (pack.mcmeta, items, sounds.json with Vorbis .ogg), .nbt structures, and java_block, geckolib5, or bedrock models.",

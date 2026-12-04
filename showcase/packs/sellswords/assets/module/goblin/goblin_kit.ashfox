@@ -229,7 +229,6 @@ module goblin_kit {
     at 1.6s pose windup ease_out;
     at 2.0s pose windup smooth;
     expression face { at 0s = neutral; at 0.55s..1.45s = snarl; }
-    smear weapon { at = 0.92s..1.04s; stretch = 1.35; axis = z; }
     hitstop { at = 1.0s; hold = 0.04s; shake = 0.25u; }
     cue 0.98s sound "sword_slash" at weapon;
   }

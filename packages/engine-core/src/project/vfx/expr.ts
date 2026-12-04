@@ -1,5 +1,10 @@
 import type { Vec3 } from '../../model/identity';
-import type { AshfoxExpr, AshfoxTransitionStep } from '../program/syntax/blockAst';
+import type {
+  AshfoxExpr,
+  AshfoxNumberExpr,
+  AshfoxTransitionStep,
+  AshfoxUnit,
+} from '../program/syntax/blockAst';
 import {
   assertClosedChoice,
   createDomainFail,
@@ -59,6 +64,40 @@ export const asNumber = (expr: AshfoxExpr, file: string, env?: VfxParamEnv, dept
   const decoded = decodeSignedNumber(resolved, 'any');
   if (decoded.ok) return decoded.value;
   return failVfx(file, decoded.span, 'number', decoded.actual);
+};
+
+const collectUnits = (
+  expr: AshfoxExpr,
+  env: VfxParamEnv | undefined,
+  out: AshfoxNumberExpr[],
+  depth = 0,
+): void => {
+  if (depth > 16) return;
+  const resolved = resolveExprRef(expr, env, depth);
+  if (resolved.kind === 'number') out.push(resolved);
+  else if (resolved.kind === 'unary') collectUnits(resolved.operand, env, out, depth + 1);
+  else if (resolved.kind === 'binary') {
+    collectUnits(resolved.left, env, out, depth + 1);
+    collectUnits(resolved.right, env, out, depth + 1);
+  }
+};
+
+/**
+ * A number whose literals carry only `units` (or no unit), so an argument in
+ * the wrong slot (`arc(4u, 90deg)`) is a diagnostic instead of a silent swap.
+ */
+export const asNumberIn = (
+  expr: AshfoxExpr,
+  units: ReadonlySet<AshfoxUnit>,
+  expected: string,
+  file: string,
+  env?: VfxParamEnv,
+): number => {
+  const leaves: AshfoxNumberExpr[] = [];
+  collectUnits(expr, env, leaves);
+  const bad = leaves.find((leaf) => leaf.unit !== 'plain' && !units.has(leaf.unit));
+  if (bad) return failVfx(file, bad.span, expected, `${bad.text}${bad.rawUnit}`);
+  return asNumber(expr, file, env);
 };
 
 export const asName = (expr: AshfoxExpr, file: string, env?: VfxParamEnv): string => {

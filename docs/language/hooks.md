@@ -47,6 +47,7 @@ module gameplay_rules {
 ## Hook Declarations on Assets
 
 - **`anchor <id> : <schema> { ... }`**: point marker in 3D (`u`, `b`) or 2D sprite coordinates (`px`), optionally parented with `bone = <id>;`, `room = <id>;`, or `floor = <id>;`, plus `at = (...);` and `facing = north|south|east|west|up|down;`.
+- **Vector units**: a vector carries one unit (plain components adopt it); mixing units is `hooks.mixed-unit`. Models take `u` or `b` (1b = 16u), structures and compounds take `b`, sprites take `px`; any other unit is `hooks.invalid-unit`.
 - **`volume <id> : <schema> { ... }`**: spatial bounds via `from`/`to` or `from`/`size`, with optional `bone`/`room`/`floor` parenting and `enclosure = enclosed|semi_open|open;`.
 - **`cue <id> : <schema> { ... }`**: timeline marker or span via `clip = <name>;` and `at = <time>` or `at = <from>..<to>`.
 - **`meta <id> : <schema> { ... }`**: arbitrary typed metadata bound via `target = <asset|sound>;` or global parameters.
@@ -157,5 +158,7 @@ structure shrine_outpost {
 ## Outputs and Engine Bindings
 
 - **Sidecar JSON**: builds emit `<target>.hooks.json` alongside asset outputs whenever an asset declares hooks.
-- **glTF**: 3D models and structures append `anchor_<id>` Empty Nodes (parented to the referenced bone node when `bone` is specified) with zero added draw calls, plus normalized hook payloads in `extras.ashfox.hooks`.
+- **Structure frame**: `.hooks.json`, glTF anchor nodes, `extras.ashfox.hooks` and `.structure.json` share one frame: X/Z centred on the footprint, Y from the ground (`.nbt` stays in grid cells). A socket anchor such as `std.entry` takes its point from the solved structure socket, so `room = cell; wall = south;` without `at` is the floor cell at the centre of the south wall.
+- **Rig frames**: rig `anchor` and `socket` frames are exported as joint-parented hook anchors (schemas `rig.anchor` and `rig.socket`, the socket contract in `props.contract`); `equip(socket, …)` mounts only on these and fails on an unknown socket. A hook anchor may not reuse a rig frame id (`hooks.duplicate-rig-frame`).
+- **glTF**: 3D models and structures append `anchor_<id>` Empty Nodes (parented to the referenced bone node when `bone` is specified) with zero added draw calls, plus normalized hook payloads in `extras.ashfox.hooks`. Anchor and `hitzone_<id>` nodes carry the bone-local pose `inverse(boneWorld) * modelSpacePose`; these GLB nodes are the only placement authority for the runtime SDKs, and `.hooks.json` positions are model-space metadata, never a fallback ([engine contract](../guides/sdk.md#engine-contract)).
 - **Typed codegen**: pass `--bindings ts|cs|gd` (for example `ashfox build --bindings ts,cs,gd`) to emit TypeScript (`.d.ts`), Unity C# (`.cs`), and Godot GDScript (`.gd`) interfaces under `<build>/bindings/`.

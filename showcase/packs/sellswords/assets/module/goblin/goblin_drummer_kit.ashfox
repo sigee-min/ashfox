@@ -153,7 +153,6 @@ module goblin_drummer_kit {
     at 0.44s pose smash snap;
     at 0.85s pose raise smooth;
     expression face { at 0s=neutral; at 0.25s..0.7s=snarl; }
-    smear weapon { at=0.36s..0.46s; stretch=1.35; axis=y; }
     hitstop { at=0.44s; hold=0.04s; shake=0.3u; }
     cue 0.42s sound "claw_hit" at right_hand;
   }

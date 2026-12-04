@@ -8,9 +8,10 @@ import type {
   VfxQuat,
 } from './contract';
 import { createSeededRng, curlNoise3D } from './noise';
-import { samplePaletteRampHex } from './oklch';
-import { buildSharedParticleMesh, evalScalarLifeCurve, orientationQuat } from './particleGeo';
+import { paletteRampStops } from './oklch';
+import { buildSharedParticleMesh, evalScalarLifeCurve, particleOrientation } from './particleGeo';
 import { vfxClipSpans, type VfxParticleClip } from './particleLife';
+import { resolveEmitterShape, type ResolvedEmitterShape } from './emitterShape';
 import { rdpSimplifyQuat, rdpSimplifyVec3 } from './rdp';
 
 const SIM_HZ = 120;
@@ -29,11 +30,10 @@ const randomUnitVec3 = (rng: () => number): Vec3 => {
   return [r * Math.cos(theta), z, r * Math.sin(theta)];
 };
 
-const spawnCone = (spec: VfxEmitterSpec, speed: number, rng: () => number): SpawnState => {
-  const p = spec.shapeParams;
-  const radius = (p?.radius ?? 1) * Math.sqrt(rng());
+const spawnCone = (p: ResolvedEmitterShape, speed: number, rng: () => number): SpawnState => {
+  const radius = p.radius * Math.sqrt(rng());
   const phi = rng() * Math.PI * 2;
-  const maxTilt = ((p?.angleDeg ?? 35) * Math.PI) / 180;
+  const maxTilt = (p.angleDeg * Math.PI) / 180;
   const tilt = maxTilt * Math.sqrt(rng());
   const dir: Vec3 = [
     Math.sin(tilt) * Math.cos(phi),
@@ -47,16 +47,13 @@ const spawnCone = (spec: VfxEmitterSpec, speed: number, rng: () => number): Spaw
 };
 
 const spawnRingOrArc = (
-  spec: VfxEmitterSpec,
+  p: ResolvedEmitterShape,
   speed: number,
   rng: () => number,
   isArc: boolean,
 ): SpawnState => {
-  const p = spec.shapeParams;
-  const rIn = p?.innerRadius ?? (p?.radius ?? 4) * 0.85;
-  const rOut = p?.radius ?? 4;
-  const r = rIn + (rOut - rIn) * rng();
-  const sweep = isArc ? ((p?.sweepDeg ?? 120) * Math.PI) / 180 : Math.PI * 2;
+  const r = p.innerRadius + (p.radius - p.innerRadius) * rng();
+  const sweep = isArc ? (p.sweepDeg * Math.PI) / 180 : Math.PI * 2;
   const theta = (rng() - (isArc ? 0.5 : 0)) * sweep;
   const radial: Vec3 = [Math.cos(theta), 0.15 + rng() * 0.35, Math.sin(theta)];
   return {
@@ -67,17 +64,17 @@ const spawnRingOrArc = (
 
 const sampleSpawn = (spec: VfxEmitterSpec, rng: () => number): SpawnState => {
   const speed = spec.speedMin + (spec.speedMax - spec.speedMin) * rng();
-  const off = spec.shapeParams?.offset ?? [0, 0, 0];
+  const shape = resolveEmitterShape(spec.shape, spec.shapeParams);
   let raw: SpawnState;
-  if (spec.shape === 'cone') raw = spawnCone(spec, speed, rng);
+  if (spec.shape === 'cone') raw = spawnCone(shape, speed, rng);
   else if (spec.shape === 'sphere') {
     const dir = randomUnitVec3(rng);
-    const r = (spec.shapeParams?.radius ?? 1) * Math.cbrt(rng());
+    const r = shape.radius * Math.cbrt(rng());
     raw = { pos: scale3(dir, r), vel: scale3(dir, speed) };
-  } else if (spec.shape === 'ring') raw = spawnRingOrArc(spec, speed, rng, false);
-  else if (spec.shape === 'arc') raw = spawnRingOrArc(spec, speed, rng, true);
+  } else if (spec.shape === 'ring') raw = spawnRingOrArc(shape, speed, rng, false);
+  else if (spec.shape === 'arc') raw = spawnRingOrArc(shape, speed, rng, true);
   else if (spec.shape === 'box') {
-    const sz = spec.shapeParams?.size ?? [2, 2, 2];
+    const sz = shape.size;
     raw = {
       pos: [(rng() - 0.5) * sz[0], (rng() - 0.5) * sz[1], (rng() - 0.5) * sz[2]],
       vel: scale3(randomUnitVec3(rng), speed),
@@ -85,7 +82,7 @@ const sampleSpawn = (spec: VfxEmitterSpec, rng: () => number): SpawnState => {
   } else {
     raw = { pos: [0, 0, 0], vel: scale3(randomUnitVec3(rng), speed) };
   }
-  return { pos: add3(raw.pos, off), vel: raw.vel };
+  return { pos: add3(raw.pos, shape.offset), vel: raw.vel };
 };
 
 const stepVelocityForces = (
@@ -223,9 +220,13 @@ const segmentKeys = (
   const birthTime = samples[0]!.t;
   const stretch = spec.velocityStretch ?? 0;
   const times = cut.map((s) => s.t - shift);
+  let heading: Vec3 = [0, 1, 0];
+  let rollNormal: Vec3 | undefined;
   const rot = cut.map((s) => {
-    const dir: Vec3 = length3(s.vel) > 1e-4 ? s.vel : [0, 1, 0];
-    return orientationQuat(dir, spinVel * (s.t - birthTime));
+    if (length3(s.vel) > 1e-4) heading = s.vel;
+    const orient = particleOrientation(heading, spinVel * (s.t - birthTime), rollNormal);
+    rollNormal = orient.normal;
+    return orient.quat;
   });
   const scl = cut.map((s) =>
     buildScaleVec(evalScalarLifeCurve(spec.sizeOverLife, s.u), length3(s.vel), stretch),
@@ -433,11 +434,7 @@ export const simulateVoxelBurst = (
   for (let i = 0; i < count; i += 1) {
     tracks.push(simulateOneParticle(i, count, spec, clip, rng));
   }
-  const rampColors: string[] = [];
-  const stops = Math.max(2, spec.colorOverLife.length * 2);
-  for (let i = 0; i < stops; i += 1) {
-    rampColors.push(samplePaletteRampHex(palette, spec.colorOverLife, i / (stops - 1)));
-  }
+  const rampColors = paletteRampStops(palette, spec.colorOverLife).map((stop) => stop.hex);
   const bounds = computeBurstBounds(tracks);
   return Object.freeze({
     id: spec.id,

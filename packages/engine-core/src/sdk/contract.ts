@@ -68,6 +68,16 @@ export interface SdkManifestAsset {
   readonly colliders?: unknown;
   readonly damageState?: ModelDamageStateMeta;
   readonly crowd?: SdkManifestCrowd;
+  readonly width?: number;
+  readonly height?: number;
+  readonly pixelsPerUnit?: number;
+  readonly filter?: 'nearest' | 'linear';
+  readonly nineSlice?: {
+    readonly left: number;
+    readonly right: number;
+    readonly top: number;
+    readonly bottom: number;
+  };
 }
 
 export interface SdkManifestInput {

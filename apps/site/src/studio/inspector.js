@@ -37,9 +37,7 @@ const specRowsForEntry = (entry, copy) => {
       rows.push([copy.specResolution || 'Resolution', `${m.width} × ${m.height}`]);
     if (m.spriteProfile) rows.push([copy.specProfile || 'Profile', m.spriteProfile]);
     if (m.nineSlice) {
-      const ns = Array.isArray(m.nineSlice)
-        ? m.nineSlice.join(' / ')
-        : `${m.nineSlice.top ?? 6} / ${m.nineSlice.right ?? 6} / ${m.nineSlice.bottom ?? 6} / ${m.nineSlice.left ?? 6}`;
+      const ns = `${m.nineSlice.top} / ${m.nineSlice.right} / ${m.nineSlice.bottom} / ${m.nineSlice.left}`;
       rows.push([copy.specNineSlice || '9-Slice Insets', `${ns} px`]);
     }
   } else if (entry.domain === 'sound') {

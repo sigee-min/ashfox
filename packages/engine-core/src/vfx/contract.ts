@@ -260,6 +260,13 @@ export interface VfxElementSpec {
   readonly alphaCurve?: readonly VfxLifeStop<number>[];
 }
 
+/** The one element scale curve used when `scale` is not authored (source, preview, export). */
+export const DEFAULT_VFX_SCALE_CURVE: readonly VfxLifeStop<number>[] = Object.freeze([
+  Object.freeze({ t: 0, value: 0.7 }),
+  Object.freeze({ t: 0.35, value: 1 }),
+  Object.freeze({ t: 1, value: 1.15 }),
+]);
+
 export interface VfxBudget {
   readonly maxDrawCalls: number;
   readonly maxTriangles: number;

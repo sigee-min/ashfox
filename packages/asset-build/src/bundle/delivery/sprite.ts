@@ -19,29 +19,37 @@ export interface SpriteNineSliceMargins {
 const isNonNegativeInt = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
+/** Closed `{ left, right, top, bottom }` non-negative integer margins, or `null`. */
+export const readNineSliceMargins = (value: unknown): SpriteNineSliceMargins | null => {
+  if (
+    !isClosedContractRecord(value) ||
+    !hasExactContractKeys(value, new Set(['left', 'right', 'top', 'bottom']))
+  )
+    return null;
+  const { left, right, top, bottom } = value;
+  return isNonNegativeInt(left) &&
+    isNonNegativeInt(right) &&
+    isNonNegativeInt(top) &&
+    isNonNegativeInt(bottom)
+    ? { left, right, top, bottom }
+    : null;
+};
+
+/** The one 9-slice bounds rule: margins leave a non-empty centre on both axes. */
+export const nineSliceFits = (m: SpriteNineSliceMargins, width: number, height: number): boolean =>
+  m.left + m.right < width && m.top + m.bottom < height;
+
 /** Parse and validate a `.sprite.json` sidecar emitted by `spriteDeliveryStrategy`. */
 export const parseSpriteNineSlice = (bytes: Uint8Array): SpriteNineSliceMargins => {
   const parsed: unknown = JSON.parse(decodeUtf8(bytes));
   if (!isClosedContractRecord(parsed) || !hasExactContractKeys(parsed, new Set(['nineSlice']))) {
     throw new BuildFailure('pack.source', 'Invalid sprite sidecar record');
   }
-  const slice = parsed.nineSlice;
-  if (
-    !isClosedContractRecord(slice) ||
-    !hasExactContractKeys(slice, new Set(['left', 'right', 'top', 'bottom']))
-  ) {
-    throw new BuildFailure('pack.source', 'Invalid sprite nineSlice margins');
-  }
-  const { left, right, top, bottom } = slice;
-  if (
-    !isNonNegativeInt(left) ||
-    !isNonNegativeInt(right) ||
-    !isNonNegativeInt(top) ||
-    !isNonNegativeInt(bottom)
-  ) {
+  const margins = readNineSliceMargins(parsed.nineSlice);
+  if (!margins) {
     throw new BuildFailure('pack.source', 'Sprite nineSlice margins must be non-negative integers');
   }
-  return { left, right, top, bottom };
+  return margins;
 };
 
 export const spriteDeliveryStrategy: ProductDeliveryStrategy<ProductByKind['sprite']> = {

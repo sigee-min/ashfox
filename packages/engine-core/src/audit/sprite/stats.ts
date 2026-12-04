@@ -235,8 +235,18 @@ const collectPixelAccum = (rgba: Uint8Array, w: number, h: number, midY: number)
   return acc;
 };
 
-const meanOf = (vals: readonly number[], fallback = 0): number =>
-  vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : fallback;
+/** Circular mean of hue angles in degrees: 350 and 10 average to 0, not 180. */
+const circularMeanDeg = (degrees: readonly number[]): number => {
+  let sin = 0;
+  let cos = 0;
+  for (const d of degrees) {
+    const r = (d * Math.PI) / 180;
+    sin += Math.sin(r);
+    cos += Math.cos(r);
+  }
+  const mean = (Math.atan2(sin, cos) * 180) / Math.PI;
+  return mean < 0 ? mean + 360 : mean;
+};
 
 const opaquePixelBounds = (
   rgba: Uint8Array,
@@ -329,8 +339,8 @@ export const analyzeSpriteRaster = (raster: CanonicalTextureRaster): SpriteRaste
   const acc = collectPixelAccum(rgba, w, h, (by0 + by1) * 0.5);
   const n = acc.lums.length;
   acc.lums.sort((a, b) => a - b);
-  const avgDarkHue = meanOf(acc.darkHues);
-  const avgLightHue = meanOf(acc.lightHues, avgDarkHue);
+  const avgDarkHue = circularMeanDeg(acc.darkHues);
+  const avgLightHue = circularMeanDeg(acc.lightHues);
   const cx = n > 0 ? acc.sumX / n : w / 2,
     cy = n > 0 ? acc.sumY / n : h / 2;
   const { isolatedNoiseRate, checkerRate } = computeNoiseAndChecker(rgba, w, h);

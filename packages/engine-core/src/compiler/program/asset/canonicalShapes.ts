@@ -1,4 +1,5 @@
 import { freeze } from '../../../immutable';
+import { INFLATED_BOX_MESSAGE, isInflatedBoxValid } from '../../../model/boxExtent';
 import type { UvRect } from '../../../model/identity';
 import type { CubeFace, CubeFaces, SceneNode } from '../../../model/scene';
 import type { InstantiatedGeometryNode, InstantiatedSocketConnection } from './ir';
@@ -17,6 +18,7 @@ import {
   exactNumber,
   exactToVector3,
   exactVector,
+  geometrySizeMessage,
   mirroredCubeUvs,
   positiveIntegral,
   propertyMap,
@@ -97,15 +99,20 @@ const cubeToExact = (
 
 const cubeInflate = (
   properties: ReadonlyMap<string, PropertyEntry>,
+  size: readonly number[] | null,
   node: InstantiatedGeometryNode,
   context: Context,
 ): number | null => {
   if (!properties.has('inflate')) return 0;
   const entry = properties.get('inflate')!;
   const inflateExact = exactNumber(entry, 'unit', context, node.sourcePath, node.span);
-  return inflateExact === null
-    ? null
-    : canonical(inflateExact, NUMBER_BOUNDARY, context, node.sourcePath, entry.span);
+  const inflate =
+    inflateExact === null
+      ? null
+      : canonical(inflateExact, NUMBER_BOUNDARY, context, node.sourcePath, entry.span);
+  if (inflate === null || size === null || isInflatedBoxValid(size, inflate)) return inflate;
+  report(context, node.sourcePath, entry.span, 'asset.geometry-inflate', INFLATED_BOX_MESSAGE);
+  return null;
 };
 
 const verifyBoxChart = (
@@ -230,7 +237,7 @@ const readCubeInputs = (node: InstantiatedGeometryNode, context: Context) => {
         node.sourcePath,
         properties.get('size')?.span ?? node.span,
         'asset.geometry-size',
-        'Cube size must contain positive integral unit components.',
+        geometrySizeMessage(node.kind),
       );
     }
     return null;
@@ -259,7 +266,7 @@ const readCubeCanonical = (
   const toNumbers = exactToVector3(to, NUMBER_BOUNDARY, context, node.sourcePath, sizeSpan);
   const sizeNumbers = exactToVector3(size, INTEGER_BOUNDARY, context, node.sourcePath, sizeSpan);
   const transform = transformFor(properties, context, node.sourcePath, node.span, true);
-  const inflate = cubeInflate(properties, node, context);
+  const inflate = cubeInflate(properties, sizeNumbers, node, context);
   const mirror = boolean(properties.get('mirror'), false, context, node.sourcePath);
   const surface = surfacePlan(node, surfaces, plans, context, 'box');
   if (

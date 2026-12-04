@@ -169,13 +169,10 @@ const finalizeBuiltStructureGltf = (
           propTextures,
         })
       : base;
-  const [w, _h, d] = product.grid.size;
   return {
     ...withLod,
-    document: appendHooksToGltfDocument(withLod.document, product.hooks, {
-      unitScale: 1,
-      offset: [-w / 2, 0, -d / 2],
-    }),
+    // Structure hooks are already in the centred structure frame (compiler/structure/meta/frame).
+    document: appendHooksToGltfDocument(withLod.document, product.hooks, { unitScale: 1 }),
   };
 };
 
