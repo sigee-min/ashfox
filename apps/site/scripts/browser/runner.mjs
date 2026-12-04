@@ -78,7 +78,7 @@ export const runBrowserCase = async ({ server, state }, testCase) => {
       state,
     });
     await writeFile(
-      path.join(tmpdir(), 'ashfox-landing-browser-last.json'),
+      path.join(tmpdir(), `ashfox-landing-browser-${mode}-${width}.json`),
       JSON.stringify(report, null, 2),
     );
     assert.equal(
