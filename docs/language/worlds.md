@@ -1,6 +1,6 @@
 # World syntax reference
 
-Native world files use `ashfox 1` followed by `world <name> { ... }` under `assets/worlds/` and compile into deterministic chunked greedy-meshed voxel GLB terrain, 16-bit normalized `.height.bin` heightfields, `.nav.bin` walkability masks, a `world_horizon.glb` (one terrain draw, plus one water draw when the world has water), an optional `world_canopy.glb`, and a `<name>.world.json` manifest. Water is exported as a `<lod>_water` child node with its own mesh under each terrain LOD node (so `MSFT_lod` swaps terrain and water together) and under the horizon node, where it sits 0.125 below its level so it never shares a plane with chunk water: no vertex colour, `TEXCOORD_0` world-space UVs, `TANGENT`, and a `world_water` material with metallic 0, `KHR_materials_ior` 1.33, alpha blending and a ripple normal map, so engines shade depth themselves.
+Native world files use `ashfox 1` followed by `world <name> { ... }` under `assets/worlds/` and compile into deterministic chunked greedy-meshed voxel GLB terrain, per-column `.height.bin` ground heights, `.nav.bin` walkability masks, a `world_horizon.glb` (one terrain draw, plus one water draw when the world has water), an optional `world_canopy.glb`, and a `<name>.world.json` manifest. Water is exported as a `<lod>_water` child node with its own mesh under each terrain LOD node (so `MSFT_lod` swaps terrain and water together) and under the horizon node, where it sits 0.125 below its level so it never shares a plane with chunk water: no vertex colour, `TEXCOORD_0` world-space UVs, `TANGENT`, and a `world_water` material with metallic 0, `KHR_materials_ior` 1.33, alpha blending and a ripple normal map, so engines shade depth themselves.
 
 ## Root contract
 
@@ -25,7 +25,16 @@ Build budgets are closed ranges checked at parse time with `world.syntax`: `terr
 
 World `import` statements name relative structure sources (`import "../structures/tavern.ashfox" as tavern;`) and are consumed only by settlement `place`; a non-relative, unresolved, size-less or unused import, or a `place` naming no import, fails with `world.import`. A placement's footprint is the imported structure's declared `size` (width x depth, rotated by `facing`); it is never authored. Overlapping placements fail with `world.layout`, roads enter a settlement at its pad edge and route around structure footprints, and every authored coordinate must lie inside the terrain square `[-size/2, size/2)` or the source fails with `world.bounds`. Zone `rollEncounter` helpers in every runtime SDK share one xorshift32 roll.
 
-## Example
+## Streaming outputs
+
+The `<name>.world.json` manifest is the contract runtimes stream from:
+
+| Field | Contract |
+| --- | --- |
+| `heightBin` | Decode contract of every `chunks/c_<cx>_<cz>.height.bin`: `layout = "column_top_u16"`, `samplesPerAxis`, `spacing`, `decodeMin`, `decodeMax`. Each file holds `samplesPerAxis^2` little-endian u16 values, row-major with `z` outer, one per LOD0 voxel column at `chunkOrigin + (i + 0.5) * spacing`. A value `v` decodes to the rendered column top `decodeMin + v / 65535 * (decodeMax - decodeMin)`, river carving included, so ground snapping and physics stand on the visible voxel steps. Decode only with `heightBin.decodeMin`/`decodeMax`. The world and chunk `heightMin`/`heightMax` fields are elevation ranges, not decode ranges. |
+| `horizonFile` | `world_horizon.glb`, one draw call, meshed one chunk footprint at a time so no horizon triangle crosses a chunk border. A runtime drops the horizon triangles inside every streamed-in chunk footprint, so the coarse horizon never draws under loaded chunk terrain. |
+| `chunks[].lodDistances` | The chunk's `[LOD0, LOD1, LOD2]` switch distances in metres, the same values the chunk GLB declares in its LOD metadata. Measure them from the camera to the chunk bounds (`boundsMin`/`boundsMax`), not to the chunk centre, so the chunk under the camera stays at LOD0 for any `chunk_size`. |
+
 
 ```ashfox
 ashfox 1

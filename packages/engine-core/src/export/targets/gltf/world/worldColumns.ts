@@ -1,5 +1,6 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { sampleGridBilinear } from '../../../../compiler/world/noise';
+import { computeWorldBaseStep } from '../../../../project/world/limits';
 import {
   BIOME_TILE_IDX,
   DEFAULT_BIOME_IDX,
@@ -112,6 +113,18 @@ const resolveColumnWaterBand = (
   if (!isWetColumn(height, waterLevel)) return -1;
   const band = worldWaterBands(hf)[idx]!;
   return band >= 0 ? band : classifyWaterBand(waterLevel - height, true);
+};
+
+/**
+ * The LOD0 voxel column grid of every chunk: `n x n` columns of `step` metres. It is the one
+ * authority shared by the LOD0 mesher and the chunk `.height.bin` sidecar.
+ */
+export const worldLod0ColumnGrid = (
+  hf: WorldProduct['heightfield'],
+): { readonly baseStep: number; readonly n: number; readonly step: number } => {
+  const baseStep = computeWorldBaseStep(hf.size, hf.chunkSize, hf.gridSize);
+  const n = Math.max(1, Math.round(hf.chunkSize / baseStep));
+  return { baseStep, n, step: hf.chunkSize / n };
 };
 
 /** Samples the quantized terrain top of the voxel column at a world position. */

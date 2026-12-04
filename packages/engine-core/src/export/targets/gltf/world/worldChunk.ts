@@ -1,5 +1,4 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { sampleGridBilinear } from '../../../../compiler/world/noise';
 import { WORLD_LIGHT_PRESETS } from '../../../../compiler/world/atmoLook';
 import { canonicalJsonString } from '../../../../canonicalJson';
 import { resolvePackedAtlasFilter } from '../../../../model/textureFilter';
@@ -16,6 +15,11 @@ import type {
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { buildTerrainPbrAtlas } from './worldAtlas';
 import { buildWaterMaterialSlots } from './worldWaterLook';
+import {
+  ensureChunkColumnScratch,
+  fillChunkColumnScratch,
+  worldLod0ColumnGrid,
+} from './worldColumns';
 
 export const WORLD_LOD_DISTANCES: readonly [number, number, number] = [0, 96, 240];
 
@@ -40,33 +44,55 @@ export interface WorldChunkMeta {
   readonly landmarkCount: number;
 }
 
-/** Encodes a normalized 16-bit little-endian height bin for one world chunk. */
+/**
+ * Decode contract of every chunk `.height.bin`, written to the manifest as `heightBin`: one
+ * little-endian u16 per LOD0 voxel column (`samplesPerAxis^2`, row-major, z outer), sampled at
+ * column centres `origin + (i + 0.5) * spacing`, holding the rendered column top
+ * `decodeMin + v / 65535 * (decodeMax - decodeMin)`.
+ */
+export interface WorldHeightBinFormat {
+  readonly layout: 'column_top_u16';
+  readonly samplesPerAxis: number;
+  readonly spacing: number;
+  readonly decodeMin: number;
+  readonly decodeMax: number;
+}
+
+export const worldHeightBinFormat = (hf: WorldProduct['heightfield']): WorldHeightBinFormat => {
+  const { n, step } = worldLod0ColumnGrid(hf);
+  const decodeMin = Math.floor(hf.heightMin);
+  return {
+    layout: 'column_top_u16',
+    samplesPerAxis: n,
+    spacing: step,
+    decodeMin,
+    decodeMax: Math.max(decodeMin + 1, Math.ceil(hf.heightMax)),
+  };
+};
+
+/** Encodes one chunk's rendered LOD0 column tops (the mesher's own heights) as a `.height.bin`. */
 export const encodeChunkHeightBin = (
   product: WorldProduct,
   originX: number,
   originZ: number,
 ): { readonly bytes: Uint8Array; readonly min: number; readonly max: number } => {
   const hf = product.heightfield;
-  const samples = hf.chunkQuads + 1;
-  const arr = new Uint16Array(samples * samples);
-  const span = Math.max(1e-3, hf.heightMax - hf.heightMin);
+  const fmt = worldHeightBinFormat(hf);
+  const n = fmt.samplesPerAxis;
+  const scratch = ensureChunkColumnScratch(null, n * n);
+  fillChunkColumnScratch(product, originX, originZ, fmt.spacing, n, scratch);
+  const span = fmt.decodeMax - fmt.decodeMin;
+  const bytes = new Uint8Array(n * n * 2);
+  const view = new DataView(bytes.buffer);
   let min = Infinity;
   let max = -Infinity;
-  for (let z = 0; z < samples; z += 1) {
-    const wz = originZ + (z / hf.chunkQuads) * hf.chunkSize;
-    for (let x = 0; x < samples; x += 1) {
-      const wx = originX + (x / hf.chunkQuads) * hf.chunkSize;
-      const h = sampleGridBilinear(hf.heights, hf.gridSize, hf.size, wx, wz);
-      min = Math.min(min, h);
-      max = Math.max(max, h);
-      arr[z * samples + x] = Math.round(
-        Math.max(0, Math.min(1, (h - hf.heightMin) / span)) * 65535,
-      );
-    }
+  for (let i = 0; i < n * n; i += 1) {
+    const h = scratch.heights[i]!;
+    min = Math.min(min, h);
+    max = Math.max(max, h);
+    const u = Math.round(Math.max(0, Math.min(1, (h - fmt.decodeMin) / span)) * 65535);
+    view.setUint16(i * 2, u, true);
   }
-  const bytes = new Uint8Array(arr.byteLength);
-  const view = new DataView(bytes.buffer);
-  for (let i = 0; i < arr.length; i += 1) view.setUint16(i * 2, arr[i]!, true);
   return { bytes, min, max };
 };
 
@@ -180,6 +206,7 @@ export const buildWorldManifestJson = (
     zones: product.zones,
     navGraph: product.navGraph,
     horizonFile: 'world_horizon.glb',
+    heightBin: worldHeightBinFormat(hf),
     ...(hasCanopy ? { canopyFile: 'world_canopy.glb' } : {}),
     chunks: chunkMetas,
   });

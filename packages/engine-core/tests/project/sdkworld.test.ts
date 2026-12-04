@@ -224,6 +224,31 @@ const runThreeWorldRuntimeTest = async (
         m.name = `${path.basename(url, '.glb')}_${suffix}`;
         return m;
       };
+      if (url.endsWith('world_horizon.glb')) {
+        // One quad per 64 m chunk footprint of the 128 m world, as the exporter tiles it.
+        const pos: number[] = [];
+        const idx: number[] = [];
+        for (const [x0, z0] of [
+          [-64, -64],
+          [0, -64],
+          [-64, 0],
+          [0, 0],
+        ] as const) {
+          const b = pos.length / 3;
+          pos.push(x0 + 1, 0, z0 + 1, x0 + 63, 0, z0 + 1, x0 + 63, 0, z0 + 63, x0 + 1, 0, z0 + 63);
+          idx.push(b, b + 2, b + 1, b, b + 3, b + 2);
+        }
+        const geom = new THREE.BufferGeometry();
+        geom.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        geom.setIndex(idx);
+        const origDispose = geom.dispose.bind(geom);
+        geom.dispose = () => {
+          disposedGeoms += 1;
+          origDispose();
+        };
+        g.add(new THREE.Mesh(geom, new THREE.MeshBasicMaterial()));
+        return { scene: g, animations: [] };
+      }
       // Chunk GLBs declare LOD distances on the owning node (node 0), not on the scene.
       const owner = new THREE.Group();
       owner.userData = { ashfox: { lod: { distances: [0, 96, 240] } } };
@@ -246,6 +271,8 @@ const runThreeWorldRuntimeTest = async (
   assert.ok(world.canopy, 'expected world_canopy to attach');
   assert.ok(scene.children.includes(world.root));
 
+  const horizonMesh = world.root.getObjectByName('world_horizon')!.children[0] as THREE.Mesh;
+  assert.equal(horizonMesh.geometry.drawRange.count, 24, 'no chunk loaded: full horizon draws');
   const streamed = await world.streamAround([-26, 10, 20], 48);
   assert.ok(streamed.length >= 1, 'expected nearby chunks streamed');
   assert.ok(world.getLoadedChunks().length >= 1);
@@ -263,11 +290,40 @@ const runThreeWorldRuntimeTest = async (
   sidecarFailChunk.lod.levels[0]!.object.getWorldPosition(levelWorldPos);
   const expectedCenterX =
     (sidecarFailChunk.meta.boundsMin[0] + sidecarFailChunk.meta.boundsMax[0]) * 0.5;
+  const expectedCenterY =
+    (sidecarFailChunk.meta.boundsMin[1] + sidecarFailChunk.meta.boundsMax[1]) * 0.5;
   const expectedCenterZ =
     (sidecarFailChunk.meta.boundsMin[2] + sidecarFailChunk.meta.boundsMax[2]) * 0.5;
   assert.ok(Math.abs(lodWorldPos.x - expectedCenterX) < 1e-3);
   assert.ok(Math.abs(lodWorldPos.z - expectedCenterZ) < 1e-3);
   assert.ok(levelWorldPos.length() < 1e-3, 'LOD level mesh must keep world origin');
+  // #R6-18: the horizon never draws under a streamed chunk, and comes back when it unloads.
+  const drawnHorizonCells = (): Set<string> => {
+    const idx = horizonMesh.geometry.index!;
+    const p = horizonMesh.geometry.getAttribute('position');
+    const cells = new Set<string>();
+    for (let i = 0; i < horizonMesh.geometry.drawRange.count; i += 1) {
+      const v = idx.getX(i);
+      cells.add(`${Math.floor((p.getX(v) + 64) / 64)}_${Math.floor((p.getZ(v) + 64) / 64)}`);
+    }
+    return cells;
+  };
+  for (const c of world.getLoadedChunks()) {
+    assert.ok(!drawnHorizonCells().has(`${c.cx}_${c.cz}`), `horizon drawn under ${c.cx}_${c.cz}`);
+  }
+  assert.equal(drawnHorizonCells().size, 4 - world.getLoadedChunks().length);
+  // #R6-19: LOD switches on the distance to the chunk bounds, not to its centre. 70 m outside the
+  // +x edge is 102 m from the centre (past the 96 m LOD1 switch) but only 70 m from the bounds.
+  const lodCam = new THREE.PerspectiveCamera();
+  lodCam.position.set(sidecarFailChunk.meta.boundsMax[0] + 70, expectedCenterY, expectedCenterZ);
+  lodCam.updateMatrixWorld(true);
+  sidecarFailChunk.lod.update(lodCam);
+  assert.equal(sidecarFailChunk.lod.levels[0]!.object.visible, true, 'LOD0 within 96 m of bounds');
+  assert.equal(sidecarFailChunk.lod.levels[1]!.object.visible, false);
+  lodCam.position.x += 30;
+  lodCam.updateMatrixWorld(true);
+  sidecarFailChunk.lod.update(lodCam);
+  assert.equal(sidecarFailChunk.lod.levels[1]!.object.visible, true, 'LOD1 past 96 m of bounds');
   assert.deepEqual(
     sidecarFailChunk.lod.levels.map((lv) => lv.distance),
     [0, 96],
@@ -312,6 +368,10 @@ const runThreeWorldRuntimeTest = async (
   const beforeDispose = disposedGeoms;
   const firstChunk = world.getLoadedChunks()[0]!;
   assert.equal(world.unloadChunk(firstChunk.cx, firstChunk.cz), true);
+  assert.ok(
+    drawnHorizonCells().has(`${firstChunk.cx}_${firstChunk.cz}`),
+    'horizon returns on unload',
+  );
   await new Promise((r) => setTimeout(r, 0));
   assert.ok(
     disposedGeoms > beforeDispose,

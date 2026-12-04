@@ -1,6 +1,5 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { encodeChunkNavBin } from '../../../../compiler/world/navGraph';
-import { computeWorldBaseStep } from '../../../../project/world/limits';
 import { canonicalJsonString } from '../../../../canonicalJson';
 import { GltfBinaryWriter } from '../mesh/binary';
 import type { GltfMesh, GltfNode } from '../contract';
@@ -19,6 +18,7 @@ import {
   encodeChunkHeightBin,
   type WorldChunkMeta,
 } from './worldChunk';
+import { worldLod0ColumnGrid } from './worldColumns';
 import {
   buildGreedyVoxelRegionMesh,
   buildWorldHorizonGlb,
@@ -201,7 +201,7 @@ export const CHUNK_LOD_PLAN = [
 
 const buildChunkLods = (product: WorldProduct, originX: number, originZ: number) => {
   const hf = product.heightfield;
-  const baseStep = computeWorldBaseStep(hf.size, hf.chunkSize, hf.gridSize);
+  const { baseStep } = worldLod0ColumnGrid(hf);
   const [lod0, lod1, lod2] = CHUNK_LOD_PLAN.map(({ stepFactor, skirt }) =>
     buildGreedyVoxelRegionMesh(
       product,

@@ -11,9 +11,9 @@
     "phase": "wave",
     "n": 2,
     "stats": {
-      "kills": 24,
-      "slain": 24,
-      "dealt": 1112.47,
+      "kills": 22,
+      "slain": 22,
+      "dealt": 1097.0139,
       "taken": 260,
       "spawned": 26,
       "raided": 0,
@@ -30,15 +30,17 @@
       "defenders": 6,
       "ally": 5,
       "ranger": 3,
-      "actor": 8,
+      "actor": 10,
       "mage": 2,
       "player": 1,
-      "horde": 2,
+      "horde": 4,
       "sapper": 2,
-      "corpse": 11,
-      "projectile": 2,
+      "goblin": 2,
+      "corpse": 9,
+      "projectile": 3,
+      "bolt": 1,
       "bomb": 2
     },
-    "hash": "d6cd9f97"
+    "hash": "f83570bd"
   }
 }

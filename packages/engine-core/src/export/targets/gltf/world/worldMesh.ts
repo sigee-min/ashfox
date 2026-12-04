@@ -366,19 +366,18 @@ const biasWaterHeight = (water: GreedyMeshBuffers): GreedyMeshBuffers => {
   return { ...water, positions };
 };
 
-/**
- * Builds the macro voxel horizon (`world_horizon.glb`): one opaque terrain draw and, when the
- * world has water, one separate water node/mesh with the shared water material. It carries
- * vertex colours only (no UVs), so risers are one quad per run instead of one per atlas tile.
- */
-export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
-  const hf = product.heightfield;
+const buildHorizonTileMesh = (
+  product: WorldProduct,
+  originX: number,
+  originZ: number,
+  stepM: number,
+): GreedyVoxelRegion => {
   const reg = buildGreedyVoxelRegionMesh(
     product,
-    -hf.size * 0.5,
-    -hf.size * 0.5,
-    hf.size,
-    worldHorizonStep(hf.size),
+    originX,
+    originZ,
+    product.heightfield.chunkSize,
+    stepM,
     4,
     Number.POSITIVE_INFINITY,
   );
@@ -389,8 +388,56 @@ export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
     reg.terrain.colors[i * 4 + 1] = reg.terrain.colors[i * 4 + 1]! * tg;
     reg.terrain.colors[i * 4 + 2] = reg.terrain.colors[i * 4 + 2]! * tb;
   }
+  return reg;
+};
+
+const emptyHorizonBuffer = (): GreedyMeshBuffers => ({
+  positions: [],
+  normals: [],
+  uvs: [],
+  colors: [],
+  indices: [],
+});
+
+const appendHorizonPart = (
+  dst: GreedyMeshBuffers,
+  src: GreedyMeshBuffers,
+  includeUvs: boolean,
+): void => {
+  const base = dst.positions.length / 3;
+  for (const v of src.positions) dst.positions.push(v);
+  for (const v of src.normals) dst.normals.push(v);
+  if (includeUvs) {
+    for (const v of src.uvs) dst.uvs.push(v);
+  }
+  for (const v of src.colors) dst.colors.push(v);
+  for (const i of src.indices) dst.indices.push(i + base);
+};
+
+/**
+ * Builds the macro voxel horizon (`world_horizon.glb`): one opaque terrain draw and, when the
+ * world has water, one separate water node/mesh with the shared water material. It is meshed
+ * one chunk footprint at a time so no horizon triangle crosses a chunk border and a runtime can
+ * drop loaded chunk footprints cleanly.
+ */
+export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
+  const hf = product.heightfield;
+  const stepM = Math.min(hf.chunkSize, worldHorizonStep(hf.size));
+  const terrain = emptyHorizonBuffer();
+  const waterBuf = emptyHorizonBuffer();
+  for (let cz = 0; cz < hf.chunksPerAxis; cz += 1) {
+    for (let cx = 0; cx < hf.chunksPerAxis; cx += 1) {
+      const tile = buildHorizonTileMesh(
+        product,
+        -hf.size * 0.5 + cx * hf.chunkSize,
+        -hf.size * 0.5 + cz * hf.chunkSize,
+        stepM,
+      );
+      appendHorizonPart(terrain, tile.terrain, false);
+      if (tile.water) appendHorizonPart(waterBuf, tile.water, true);
+    }
+  }
   const writer = new GltfBinaryWriter(false);
-  const terrain = reg.terrain;
   const prim = compileGltfPrimitive(
     writer,
     terrain.positions,
@@ -401,8 +448,11 @@ export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
     terrain.indices,
     linearVertexColors(terrain.colors, 4),
   );
-  const water = reg.water ? buildWaterMaterialSlots(writer, 0, 0, 0) : null;
-  const waterPrim = reg.water ? compileWaterPrimitive(writer, biasWaterHeight(reg.water), 1) : null;
+  const hasWater = waterBuf.positions.length > 0;
+  const water = hasWater ? buildWaterMaterialSlots(writer, 0, 0, 0) : null;
+  const waterPrim = hasWater
+    ? compileWaterPrimitive(writer, biasWaterHeight(waterBuf), 1)
+    : null;
   const bin = writer.toUint8Array();
   const name = `${product.id}_horizon`;
   const doc: GltfDocument = {

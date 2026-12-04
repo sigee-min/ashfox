@@ -79,6 +79,13 @@ export const siegeManifest = ({ pois = false } = {}) => {
     chunksPerAxis: 4,
     heightMin: 0,
     heightMax: PAD * 2,
+    heightBin: {
+      layout: 'column_top_u16',
+      samplesPerAxis: 64,
+      spacing: 1,
+      decodeMin: 0,
+      decodeMax: PAD * 2,
+    },
     seaLevel: 0,
     oceanFloor: -20,
     pois: pois
@@ -128,7 +135,8 @@ export const siegeManifest = ({ pois = false } = {}) => {
 export const flatBins = (manifest) => {
   const bins = new Map();
   for (const { cx, cz } of manifest.chunks) {
-    bins.set(`${cx}_${cz}`, new Uint16Array(65 * 65).fill(32768));
+    const n = manifest.heightBin.samplesPerAxis;
+    bins.set(`${cx}_${cz}`, new Uint16Array(n * n).fill(32768));
   }
   return bins;
 };
