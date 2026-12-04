@@ -140,6 +140,51 @@ const readMask = (
   return freeze(mask);
 };
 
+const readLayerMode = (
+  context: AssemblyContext,
+  state: AssemblyState,
+  layer: AssetMotionLayerDecl,
+  prop: AssetPropertyDecl,
+  fallback: LayerProps['mode'],
+): LayerProps['mode'] => {
+  const value = nameValue(prop.value);
+  if (value === null || !(LAYER_MODES as readonly string[]).includes(value)) {
+    context.issue(
+      state.path,
+      prop.span,
+      'asset.invalid-property',
+      'Layer mode must be base, override, or additive.',
+    );
+    return fallback;
+  }
+  if (layer.mode !== 'base' && layer.mode !== value) {
+    context.issue(
+      state.path,
+      prop.span,
+      'asset.invalid-property',
+      `Layer "${layer.id}" header mode ${layer.mode} conflicts with mode = ${value}.`,
+    );
+    return fallback;
+  }
+  return value as LayerProps['mode'];
+};
+
+const readLayerMirror = (
+  context: AssemblyContext,
+  state: AssemblyState,
+  prop: AssetPropertyDecl,
+): LayerProps['mirrorMode'] => {
+  const value = nameValue(prop.value);
+  if (value === 'antiphase' || value === 'sync') return value;
+  context.issue(
+    state.path,
+    prop.span,
+    'asset.invalid-property',
+    'Layer mirror must be antiphase or sync.',
+  );
+  return null;
+};
+
 /** Closed layer properties: `mode`, `weight`, `mask`, `mirror`; unknown names are rejected. */
 export const readLayerProps = (
   context: AssemblyContext,
@@ -158,36 +203,11 @@ export const readLayerProps = (
         'asset.invalid-property',
         `Unknown layer property "${prop.name}".${formatDidYouMean(prop.name, LAYER_PROPS)}`,
       );
-    } else if (prop.name === 'mode') {
-      const value = nameValue(prop.value);
-      if (value === null || !(LAYER_MODES as readonly string[]).includes(value)) {
-        context.issue(
-          state.path,
-          prop.span,
-          'asset.invalid-property',
-          'Layer mode must be base, override, or additive.',
-        );
-      } else if (layer.mode !== 'base' && layer.mode !== value) {
-        context.issue(
-          state.path,
-          prop.span,
-          'asset.invalid-property',
-          `Layer "${layer.id}" header mode ${layer.mode} conflicts with mode = ${value}.`,
-        );
-      } else mode = value as LayerProps['mode'];
-    } else if (prop.name === 'mask') mask = readMask(context, state, rig, prop);
-    else if (prop.name === 'mirror') {
-      const value = nameValue(prop.value);
-      if (value === 'antiphase' || value === 'sync') mirrorMode = value;
-      else {
-        context.issue(
-          state.path,
-          prop.span,
-          'asset.invalid-property',
-          'Layer mirror must be antiphase or sync.',
-        );
-      }
+      continue;
     }
+    if (prop.name === 'mode') mode = readLayerMode(context, state, layer, prop, mode);
+    else if (prop.name === 'mask') mask = readMask(context, state, rig, prop);
+    else if (prop.name === 'mirror') mirrorMode = readLayerMirror(context, state, prop);
   }
   return { mode, mask, mirrorMode };
 };

@@ -96,7 +96,10 @@ for (let target = 0; target < 360; target += 15) {
         'minecraft:particle_appearance_tinting'
       ] as { readonly color: { readonly gradient: Record<string, string> } } | undefined;
       if (tint === undefined) return;
-      const baked = simulateVoxelBurst(emitter, recipe.palette, 1).paletteColors;
+      const baked = simulateVoxelBurst(emitter, recipe.palette, {
+        durationSeconds: recipe.durationSeconds,
+        loop: recipe.loop,
+      }).paletteColors;
       assert.deepEqual(
         Object.values(tint.color.gradient),
         [...baked],

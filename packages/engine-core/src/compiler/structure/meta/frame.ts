@@ -11,7 +11,7 @@ import type { StructureGrid, StructureSocketMeta } from '../contract';
  * The one structure output frame: X/Z centred on the footprint, Y from the ground. `.structure.json`,
  * glTF anchor nodes, `extras.ashfox.hooks` and `.hooks.json` all use it; NBT stays in grid cells.
  */
-export const structureFrameOffset = (grid: StructureGrid): Vec3 =>
+const structureFrameOffset = (grid: StructureGrid): Vec3 =>
   Object.freeze([-grid.size[0] / 2, 0, -grid.size[2] / 2]);
 
 /** A socket names a grid cell; its point is the cell's floor centre in the grid frame. */

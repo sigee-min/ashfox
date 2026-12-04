@@ -25,7 +25,7 @@ import type { Mat4 } from '../mesh/rigid';
 import { buildRestMaps, computeWorldMatrices } from '../scene';
 import { subtractVec3 } from '../spatial';
 
-const SCALE = 1 / 16;
+export const SCALE = 1 / 16;
 export const [LOD1_TRIS, LOD2_MAX_TRIS] = [0.55, 60];
 const SMALL_VOL = 0.015;
 
@@ -297,6 +297,15 @@ export const selectCubes = (
   return retained;
 };
 
+const nodeTextureIds = (node: SceneNode): readonly string[] => {
+  if (node.kind === 'bone' || node.kind === 'locator') return [];
+  const faces = node.kind === 'plane' ? PLANE_FACE_DIRECTIONS : CUBE_FACE_DIRECTIONS;
+  return faces.flatMap((d) => {
+    const tid = (node.faces as Record<string, { readonly textureId: string | null }>)[d]?.textureId;
+    return tid ? [tid] : [];
+  });
+};
+
 /** Collects textures referenced by retained LOD1 scene nodes, planes included. */
 export const collectLodTextures = (
   doc: ProjectDocument,
@@ -304,17 +313,8 @@ export const collectLodTextures = (
 ): Record<string, TextureAsset> => {
   const textures: Record<string, TextureAsset> = {};
   for (const out of Object.values(nodes)) {
-    if (out.kind === 'bone' || out.kind === 'locator') continue;
-    if (out.kind === 'plane') {
-      for (const d of PLANE_FACE_DIRECTIONS) {
-        const tid = out.faces[d].textureId;
-        if (tid && doc.textures[tid]) textures[tid] = doc.textures[tid]!;
-      }
-      continue;
-    }
-    for (const d of CUBE_FACE_DIRECTIONS) {
-      const tid = out.faces[d].textureId;
-      if (tid && doc.textures[tid]) textures[tid] = doc.textures[tid]!;
+    for (const tid of nodeTextureIds(out)) {
+      if (doc.textures[tid]) textures[tid] = doc.textures[tid]!;
     }
   }
   return textures;

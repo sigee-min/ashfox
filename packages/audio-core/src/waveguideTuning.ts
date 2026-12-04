@@ -19,7 +19,7 @@ export interface LoopFilters {
 }
 
 /** Phase delay in samples that the allpass, lowpass and DC blocker add at `w` rad/sample. */
-export const loopFilterDelay = (filters: LoopFilters, w: number): number => {
+const loopFilterDelay = (filters: LoopFilters, w: number): number => {
   const c = filters.allpass;
   const ap = c === undefined ? 0 : firstOrderPhase(c, 1, c, w);
   const lp = firstOrderPhase(filters.lowpass, 0, filters.lowpass - 1, w);

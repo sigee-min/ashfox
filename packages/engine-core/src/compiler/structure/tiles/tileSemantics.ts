@@ -185,11 +185,7 @@ export const tileMeanSrgb = (tileId: string, seed: number): Vec3 | null => {
   }
   const out: Vec3 | null =
     w > 0
-      ? [
-          linearChannelToSrgb(lr / w),
-          linearChannelToSrgb(lg / w),
-          linearChannelToSrgb(lb / w),
-        ]
+      ? [linearChannelToSrgb(lr / w), linearChannelToSrgb(lg / w), linearChannelToSrgb(lb / w)]
       : null;
   ALBEDO_CACHE.set(key, out);
   return out;

@@ -186,6 +186,25 @@ interface CombatBuckets {
   readonly recoils: RecoilOp[];
 }
 
+const buildHitstopOp = (
+  context: AssemblyContext,
+  state: AssemblyState,
+  rig: TypedRigContract,
+  joint: string | null,
+  op: AssetCombatOpDecl,
+  map: Map<string, AssetPropertyDecl>,
+): HitstopOp => {
+  const hitstop: HitstopOp = freeze({
+    kind: 'hitstop',
+    at: evalOptional(context, state, map.get('at'), ['second']) ?? 0,
+    hold: evalOptional(context, state, map.get('hold'), ['second']) ?? 0.06,
+    shake: evalOptional(context, state, map.get('shake'), ['unit']) ?? 0.25,
+    ...(joint ? { jointId: joint } : {}),
+  });
+  if (hitstop.shake !== 0) checkShakeLanding(context, state, rig, joint, op);
+  return hitstop;
+};
+
 const appendCombatOp = (
   op: AssetCombatOpDecl,
   context: AssemblyContext,
@@ -200,21 +219,19 @@ const appendCombatOp = (
     context.issue(state.path, op.span, 'asset.motion-target', `Unknown rig joint "${joint}".`);
   }
   if (op.kind === 'hitstop') {
-    const hitstop: HitstopOp = freeze({
-      kind: 'hitstop',
-      at: evalOptional(context, state, map.get('at'), ['second']) ?? 0,
-      hold: evalOptional(context, state, map.get('hold'), ['second']) ?? 0.06,
-      shake: evalOptional(context, state, map.get('shake'), ['unit']) ?? 0.25,
-      ...(joint ? { jointId: joint } : {}),
-    });
-    if (hitstop.shake !== 0) checkShakeLanding(context, state, rig, joint, op);
-    buckets.hitstops.push(hitstop);
+    buckets.hitstops.push(buildHitstopOp(context, state, rig, joint, op, map));
     return;
   }
   if (!joint) return;
   if (knownJoint) {
-    const channel = op.kind === 'recoil' ? 'rotation' : 'scale';
-    checkJointChannel(context, state, rig, joint, channel, op.span);
+    checkJointChannel(
+      context,
+      state,
+      rig,
+      joint,
+      op.kind === 'recoil' ? 'rotation' : 'scale',
+      op.span,
+    );
   }
   if (op.kind === 'squash') buckets.squashes.push(buildSquashOp(context, state, joint, map));
   else if (op.kind === 'smear') buckets.smears.push(buildSmearOp(context, state, joint, op, map));
@@ -338,6 +355,23 @@ const GAIT_PROPS: readonly string[] = [
   ...GAIT_FOOT_ROLES,
 ];
 
+const readGaitFields = (
+  context: AssemblyContext,
+  state: AssemblyState,
+  map: Map<string, AssetPropertyDecl>,
+): Record<string, string | number> => {
+  const fields: Record<string, string | number> = {};
+  for (const [propKey, outKey, types] of GAIT_SCALARS) {
+    const val = evalOptional(context, state, map.get(propKey), types);
+    if (val !== undefined) fields[outKey] = val;
+  }
+  for (const [propKey, outKey] of GAIT_STRINGS) {
+    const val = map.get(propKey)?.value;
+    if (val?.kind === 'name' || val?.kind === 'string') fields[outKey] = val.value;
+  }
+  return fields;
+};
+
 export const buildGaitSpec = (
   context: AssemblyContext,
   state: AssemblyState,
@@ -364,15 +398,7 @@ export const buildGaitSpec = (
   }
   const map = new Map(gait.properties.map((p) => [p.name, p]));
   const mapping = resolveGaitMapping(context, state, rig, map, gait.span);
-  const fields: Record<string, string | number> = {};
-  for (const [propKey, outKey, types] of GAIT_SCALARS) {
-    const val = evalOptional(context, state, map.get(propKey), types);
-    if (val !== undefined) fields[outKey] = val;
-  }
-  for (const [propKey, outKey] of GAIT_STRINGS) {
-    const val = map.get(propKey)?.value;
-    if (val?.kind === 'name' || val?.kind === 'string') fields[outKey] = val.value;
-  }
+  const fields = readGaitFields(context, state, map);
   if (gait.kind !== 'avian_glide') {
     const anchors = {
       ...(typeof fields.leftFootAnchor === 'string' ? { left: fields.leftFootAnchor } : {}),

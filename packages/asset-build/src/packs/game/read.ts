@@ -1,5 +1,4 @@
 import { readPlayback } from '../../bundle/audio';
-import { BuildFailure } from '../../bundle/contract';
 import { nineSliceFits, readNineSliceMargins } from '../../bundle/delivery/sprite';
 import { STREAM_MIN_SECONDS, type GameAssetManifest } from './contract';
 import {

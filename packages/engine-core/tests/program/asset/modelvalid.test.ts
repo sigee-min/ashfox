@@ -19,9 +19,11 @@ const codesAt = (replacement: string, token: string) => {
   if (result.ok) return [];
   const offset = source.indexOf(token);
   for (const item of result.diagnostics) {
-    assert.equal(item.source.path, 'wolf/main.ashfox');
+    assert.equal(item.source?.path, 'wolf/main.ashfox');
     assert.ok(
-      item.source.start.offset <= offset && item.source.end.offset >= offset + token.length,
+      item.source &&
+        item.source.start.offset <= offset &&
+        item.source.end.offset >= offset + token.length,
       `${replacement}: ${item.code} must cover ${token}`,
     );
   }

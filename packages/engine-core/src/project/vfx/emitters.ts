@@ -194,6 +194,28 @@ const SHAPE_ARGS: Readonly<Record<VfxEmitterShape, readonly ShapeArgKind[]>> = {
   arc: ['angle', 'length'],
 };
 
+const ringParams = (
+  args: readonly number[],
+  span: AshfoxExpr['span'],
+  file: string,
+): VfxEmitterShapeParams => {
+  const inner = args[1];
+  if (inner !== undefined && (inner < 0 || inner > args[0]!)) {
+    failVfx(file, span, 'ring(radius, inner) with 0 <= inner <= radius', String(inner));
+  }
+  return { radius: args[0]!, ...(inner !== undefined ? { innerRadius: inner } : {}) };
+};
+
+const boxParams = (
+  args: readonly number[],
+  span: AshfoxExpr['span'],
+  file: string,
+): VfxEmitterShapeParams => {
+  const flat = args.find((v) => v <= 0);
+  if (flat !== undefined) failVfx(file, span, 'box(x, y, z) with positive sizes', String(flat));
+  return { size: [args[0]!, args[1]!, args[2]!] };
+};
+
 /** Map authored arguments in documented order; omitted ones resolve in `resolveEmitterShape`. */
 const shapeParams = (
   shape: VfxEmitterShape,
@@ -206,19 +228,11 @@ const shapeParams = (
     return { angleDeg: args[0]!, ...(args[1] !== undefined ? { radius: args[1] } : {}) };
   }
   if (shape === 'sphere') return { radius: args[0]! };
-  if (shape === 'ring') {
-    const inner = args[1];
-    if (inner !== undefined && (inner < 0 || inner > args[0]!)) {
-      failVfx(file, span, 'ring(radius, inner) with 0 <= inner <= radius', String(inner));
-    }
-    return { radius: args[0]!, ...(inner !== undefined ? { innerRadius: inner } : {}) };
-  }
+  if (shape === 'ring') return ringParams(args, span, file);
   if (shape === 'arc') {
     return { sweepDeg: args[0]!, ...(args[1] !== undefined ? { radius: args[1] } : {}) };
   }
-  const flat = args.find((v) => v <= 0);
-  if (flat !== undefined) failVfx(file, span, 'box(x, y, z) with positive sizes', String(flat));
-  return { size: [args[0]!, args[1]!, args[2]!] };
+  return boxParams(args, span, file);
 };
 
 const readEmitterShape = (

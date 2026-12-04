@@ -77,7 +77,7 @@ for (const bare of ['cone', 'sphere', 'ring', 'arc']) {
 const shapeRejects = (shape: string, actual: RegExp): void => {
   assert.throws(
     () => parseVfxSource(fx(shape), 'shape_fx.ashfox'),
-    (err: unknown) => err instanceof VfxInputError && actual.test(err.diagnostic.actual),
+    (err: unknown) => err instanceof VfxInputError && actual.test(err.detail.actual),
     `${shape} must be rejected`,
   );
 };
