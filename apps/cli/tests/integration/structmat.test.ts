@@ -19,7 +19,6 @@ const LAYERS: readonly StructureBakedMesh['batches'][number]['layer'][] = [
   'cutout',
   'emissive',
   'translucent',
-  'sun_shaft',
 ];
 
 const makeTexture = (id: string, overrides: Partial<TextureAsset> = {}): TextureAsset => ({
@@ -214,7 +213,7 @@ batches.forEach((batch, i) => {
   assert.ok(match, `${batch.layer}/${name} preview matches shipped material`);
   const shippedTex = gltf.textures.find((t) => t.name === name);
   const map = (mat as THREE.MeshStandardMaterial).map;
-  if (batch.layer !== 'sun_shaft' && shippedTex?.sampler !== undefined && map) {
+  if (shippedTex?.sampler !== undefined && map) {
     const min = gltf.samplers[shippedTex.sampler]!.minFilter!;
     assert.equal(map.minFilter, THREE_MIN[min], `${batch.layer}/${name} minFilter`);
   }

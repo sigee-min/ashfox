@@ -184,7 +184,7 @@ const collectSolidMeshes = (root: THREE.Group): THREE.Object3D[] => {
   root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
     const layer = obj.userData?.ashfoxLayer;
-    if (layer === 'sun_shaft' || layer === 'translucent') return;
+    if (layer === 'translucent') return;
     meshes.push(obj);
   });
   return meshes;

@@ -138,9 +138,6 @@ export interface InteriorLightingAst {
   readonly kind?: string;
   readonly along?: string;
   readonly color?: string;
-  readonly bounces?: 1 | 2;
-  readonly ambient_floor?: number;
-  readonly stained_glass_boost?: number;
   readonly contact_ao_strength?: number;
 }
 

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { compileVfxRecipe, emitVfxGlb } from '../../src';
 import { createVfxGlbState } from '../../src/export/targets/gltf/vfx/vfxState';
+import { linearFactor } from '../../src/textures/colorSpace';
 import {
   MAX_VFX_SKIN_JOINTS,
   emitVfxSkinnedChunks,
@@ -166,7 +167,7 @@ const tri = weldVfxPositions([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0], [0, 1, 2, 2, 
 assert.equal(tri.positions.length, 9, 'duplicate positions weld');
 const copies = Array.from({ length: 64 * 3 }, (_, i) => ({
   joint: i,
-  rgba: [i % 3, 0, 0, 255] as const,
+  color: linearFactor((i % 3) / 255, 0, 0),
 }));
 const chunkNodes = emitVfxSkinnedChunks(chunkState, tri, copies, {
   name: 'stress',

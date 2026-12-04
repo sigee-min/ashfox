@@ -1,7 +1,12 @@
 import type { StructureBakedBatch } from '../../../../compiler/structure/contract';
 import { resolveStructureLayerMaterial } from '../../../../compiler/structure/layerMaterial';
 import type { ProjectDocument } from '../../../../model';
-import type { CubeFaceDirection } from '../../../../model/scene';
+import {
+  createSrgbTexelAverage,
+  srgb,
+  toLinear,
+  type LinearRgb,
+} from '../../../../textures/colorSpace';
 import { decodeBase64Bytes } from '../../../../textures/textureRecipe/base64';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import {
@@ -9,7 +14,6 @@ import {
   rasterizeTextureSpec,
   type CanonicalTextureRaster,
 } from '../../../../textures/textureRecipe/raster';
-import type { Vec3 } from '../../../../model/identity';
 import type { TextureAsset } from '../../../../model/texture';
 import { resolveAssetTextureFilter } from '../../../../model/textureFilter';
 import type { GltfImage, GltfMaterial, GltfSampler, GltfTexture } from '../contract';
@@ -127,11 +131,13 @@ export const resolveLodMaterial = (
   return mid;
 };
 
-/** Compute mean opaque RGB across a UV rectangle inside a rasterized texture. */
-const averageUvRgb = (
+const LOD2_FALLBACK_ALBEDO = toLinear(srgb(0.65, 0.65, 0.65));
+
+/** Mean opaque albedo across a UV rectangle of an sRGB texture, averaged in linear light. */
+const averageUvAlbedo = (
   r: CanonicalTextureRaster,
   uv: readonly [number, number, number, number],
-): Vec3 => {
+): LinearRgb => {
   const [u0, v0] = [
     Math.max(0, Math.min(r.width - 1, Math.floor(Math.min(uv[0], uv[2])))),
     Math.max(0, Math.min(r.height - 1, Math.floor(Math.min(uv[1], uv[3])))),
@@ -140,42 +146,29 @@ const averageUvRgb = (
     Math.max(u0 + 1, Math.min(r.width, Math.ceil(Math.max(uv[0], uv[2])))),
     Math.max(v0 + 1, Math.min(r.height, Math.ceil(Math.max(uv[1], uv[3])))),
   ];
-  let [sr, sg, sb, n] = [0, 0, 0, 0];
+  const average = createSrgbTexelAverage();
   for (let v = v0; v < v1; v += 1) {
     for (let u = u0; u < u1; u += 1) {
       const off = (v * r.width + u) * 4;
       if ((r.rgba.at(off + 3) ?? 0) === 0) continue;
-      [sr, sg, sb, n] = [
-        sr + (r.rgba.at(off) ?? 0),
-        sg + (r.rgba.at(off + 1) ?? 0),
-        sb + (r.rgba.at(off + 2) ?? 0),
-        n + 1,
-      ];
+      average.add(r.rgba.at(off) ?? 0, r.rgba.at(off + 1) ?? 0, r.rgba.at(off + 2) ?? 0);
     }
   }
-  return n === 0 ? [0.65, 0.65, 0.65] : [sr / (n * 255), sg / (n * 255), sb / (n * 255)];
+  return average.result(LOD2_FALLBACK_ALBEDO);
 };
 
-const SHADE: Readonly<Record<CubeFaceDirection, number>> = {
-  up: 1.0,
-  north: 0.9,
-  south: 0.9,
-  east: 0.82,
-  west: 0.82,
-  down: 0.68,
-};
-
-/** Resolve directional shaded face color for model LOD2 vertex coloring. */
+/**
+ * Linear albedo for one model LOD2 face (vertex color). No directional tone is baked: the
+ * LOD2 proxy is lit at runtime like every other mesh.
+ */
 export const resolveLod2FaceColor = (
   doc: ProjectDocument,
   rasters: Map<string, CanonicalTextureRaster | null>,
-  colorsCache: Map<string, Vec3>,
-  dir: CubeFaceDirection,
+  colorsCache: Map<string, LinearRgb>,
   tid: string | null,
   uv?: readonly [number, number, number, number],
-): readonly [number, number, number] => {
-  const sh = SHADE[dir];
-  if (!tid || !uv) return [0.65 * sh, 0.65 * sh, 0.65 * sh];
+): LinearRgb => {
+  if (!tid || !uv) return LOD2_FALLBACK_ALBEDO;
   const key = `${tid}:${uv.join(',')}`;
   let base = colorsCache.get(key);
   if (!base) {
@@ -184,9 +177,9 @@ export const resolveLod2FaceColor = (
       const tex = doc.textures[tid];
       rasters.set(tid, (ras = tex?.raster ? rasterizeTexture(doc, tex) : null));
     }
-    colorsCache.set(key, (base = ras ? averageUvRgb(ras, uv) : [0.65, 0.65, 0.65]));
+    colorsCache.set(key, (base = ras ? averageUvAlbedo(ras, uv) : LOD2_FALLBACK_ALBEDO));
   }
-  return [base[0] * sh, base[1] * sh, base[2] * sh];
+  return base;
 };
 
 /** Encode ordered canonical textures + metallicRoughness + normal maps into GLB buffers. */

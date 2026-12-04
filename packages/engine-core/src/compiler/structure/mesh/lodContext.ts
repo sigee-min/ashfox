@@ -7,7 +7,8 @@ import { computeFaceShade, FACE_BASIS } from './lighting';
 import type { CachedBlockState } from './shapes';
 import { tileMeanSrgb } from '../tiles/tileSemantics';
 import { DIRS6 } from '../gridQuery';
-import { isInsideEnclosedRoom, linearToSrgb } from '../weather/vertexWeather';
+import { srgbChannelToLinear } from '../../../textures/colorSpace';
+import { isInsideEnclosedRoom } from '../weather/vertexWeather';
 
 export type P3 = readonly [number, number, number];
 export type Box = { from: P3; to: P3 };
@@ -43,13 +44,13 @@ export const shOf = (c: LodCtx, p: P3, d: CubeFaceDirection, em: boolean, ao: bo
 export const faceAxes = (d: CubeFaceDirection): readonly [0 | 1 | 2, 0 | 1 | 2, 0 | 1 | 2] =>
   d === 'up' || d === 'down' ? [1, 0, 2] : d === 'east' || d === 'west' ? [0, 2, 1] : [2, 0, 1];
 
-const srgbLin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-
 const tileAlbedo = (ctx: LodCtx, tile: string): P3 => {
   const hit = ctx.albedo.get(tile);
   if (hit) return hit;
   const srgb = tileMeanSrgb(tile, ctx.grid.seed);
-  const res: P3 = srgb ? [srgbLin(srgb[0]), srgbLin(srgb[1]), srgbLin(srgb[2])] : [0.5, 0.5, 0.5];
+  const res: P3 = srgb
+    ? [srgbChannelToLinear(srgb[0]), srgbChannelToLinear(srgb[1]), srgbChannelToLinear(srgb[2])]
+    : [0.5, 0.5, 0.5];
   ctx.albedo.set(tile, res);
   return res;
 };
@@ -116,9 +117,9 @@ export const fillCols = (ctx: LodCtx, tile: string, src: readonly number[]) => {
   }
   const alb = tileAlbedo(ctx, tile);
   for (let i = 0; i < 12; i += 3) {
-    ctx.cols[i] = linearToSrgb(clamp01(alb[0] * srgbLin(src[i]!)));
-    ctx.cols[i + 1] = linearToSrgb(clamp01(alb[1] * srgbLin(src[i + 1]!)));
-    ctx.cols[i + 2] = linearToSrgb(clamp01(alb[2] * srgbLin(src[i + 2]!)));
+    ctx.cols[i] = clamp01(alb[0] * src[i]!);
+    ctx.cols[i + 1] = clamp01(alb[1] * src[i + 1]!);
+    ctx.cols[i + 2] = clamp01(alb[2] * src[i + 2]!);
   }
 };
 

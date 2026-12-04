@@ -175,7 +175,7 @@ export const readPbrProperties = (
   });
 };
 
-const hasCurvatureOrAo = (entry: ChartPbrGridEntry): boolean => {
+const hasCurvature = (entry: ChartPbrGridEntry): boolean => {
   if (entry.pbr.edgeWear <= 0 || entry.curvature === undefined) return false;
   for (let i = 0; i < entry.curvature.convex.length; i += 1) {
     if (entry.curvature.convex[i]! > 0 || entry.curvature.concave[i]! > 0) return true;
@@ -183,9 +183,18 @@ const hasCurvatureOrAo = (entry: ChartPbrGridEntry): boolean => {
   return false;
 };
 
+/**
+ * Lit (default render mode) textures keep contact AO only in the ORM map's R channel, so any
+ * AO texel forces that map; emissive textures carry AO in the base color instead.
+ */
+const carriesOrmAo = (renderMode: 'default' | 'emissive'): boolean => renderMode === 'default';
+
+const hasOrmAo = (entry: ChartPbrGridEntry): boolean => entry.grid.ao.some((step) => step > 0);
+
 const isUniformPbr = (
   entries: readonly ChartPbrGridEntry[],
   defaults: ChartPbrSettings,
+  renderMode: 'default' | 'emissive',
 ): boolean => {
   if (entries.length === 0) return defaults.roughnessVariation === 0 && defaults.edgeWear === 0;
   const first = entries[0]!.pbr;
@@ -194,7 +203,8 @@ const isUniformPbr = (
       entry.pbr.roughnessVariation === 0 &&
       entry.pbr.roughness === first.roughness &&
       entry.pbr.metallic === first.metallic &&
-      !hasCurvatureOrAo(entry),
+      !hasCurvature(entry) &&
+      !(carriesOrmAo(renderMode) && hasOrmAo(entry)),
   );
 };
 
@@ -242,7 +252,9 @@ const paintChartPbrPixels = (
   atlasWidth: number,
   atlasHeight: number,
   entry: ChartPbrGridEntry,
+  renderMode: 'default' | 'emissive',
 ): void => {
+  const ormAo = carriesOrmAo(renderMode);
   const [ox, oy] = entry.origin;
   const { roughness, metallic, roughnessVariation, edgeWear } = entry.pbr;
   const metallicByte = clampByte(metallic * 255);
@@ -258,7 +270,8 @@ const paintChartPbrPixels = (
       const varied = roughness + mod;
       const convex = entry.curvature?.convex[src] ?? 0;
       const concave = entry.curvature?.concave[src] ?? 0;
-      const curved = applyCurvaturePbr(varied, aoChannelByte(aoStep), convex, concave, edgeWear);
+      const aoByte = aoChannelByte(ormAo ? aoStep : 0);
+      const curved = applyCurvaturePbr(varied, aoByte, convex, concave, edgeWear);
       rgba[dst] = curved.aoByte;
       rgba[dst + 1] = clampByte(curved.roughness * 255);
       rgba[dst + 2] = metallicByte;
@@ -329,7 +342,6 @@ const fillRegionHeights = (
       const tone = Math.max(0, Math.min(4, entry.grid.tones[src] ?? 0));
       const lumaDelta = role === 0 ? 0 : (lumaTable[role * 5 + tone] ?? 0.5) - baseLuma;
       const stampGain = entry.grid.fixed[src] !== 0 ? 1.35 : 0.85;
-      const aoDrop = (entry.grid.ao[src] ?? 0) * 0.12;
       const grainOffset = grainHeightOffset(
         region.pointAt(lx, ly),
         entry.seed,
@@ -337,7 +349,7 @@ const fillRegionHeights = (
         lx,
         ly,
       );
-      const h = Math.max(0, Math.min(1, 0.5 + lumaDelta * stampGain - aoDrop + grainOffset));
+      const h = Math.max(0, Math.min(1, 0.5 + lumaDelta * stampGain + grainOffset));
       heights[(oy + gy) * atlasWidth + (ox + gx)] = h;
     }
   }
@@ -380,8 +392,9 @@ const synthesizeMetallicRoughness = (
   height: number,
   entries: readonly ChartPbrGridEntry[],
   defaults: ChartPbrSettings,
+  renderMode: 'default' | 'emissive',
 ): string | undefined => {
-  if (isUniformPbr(entries, defaults)) return undefined;
+  if (isUniformPbr(entries, defaults, renderMode)) return undefined;
   const rgba = new Uint8Array(width * height * 4);
   const bgR = clampByte(defaults.roughness * 255);
   const bgM = clampByte(defaults.metallic * 255);
@@ -391,7 +404,7 @@ const synthesizeMetallicRoughness = (
     rgba[i + 2] = bgM;
     rgba[i + 3] = 255;
   }
-  for (const entry of entries) paintChartPbrPixels(rgba, width, height, entry);
+  for (const entry of entries) paintChartPbrPixels(rgba, width, height, entry, renderMode);
   return encodeLinearRgbaPngBase64(width, height, rgba);
 };
 
@@ -404,7 +417,7 @@ export const synthesizeAtlasPbr = (
   renderMode: 'default' | 'emissive' = 'default',
 ): TexturePbrMaterial | undefined => {
   const sample = entries[0]?.pbr ?? defaults;
-  const mrPng = synthesizeMetallicRoughness(width, height, entries, defaults);
+  const mrPng = synthesizeMetallicRoughness(width, height, entries, defaults, renderMode);
   const normalPng = synthesizeAtlasNormal(width, height, entries, renderMode);
   const roughness = mrPng ? defaults.roughness : sample.roughness;
   const metallic = mrPng ? defaults.metallic : sample.metallic;

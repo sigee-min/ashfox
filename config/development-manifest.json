@@ -322,6 +322,19 @@
           "packages/"
         ],
         "allowedPaths": []
+      },
+      {
+        "id": "vertex-color-owner",
+        "scope": [
+          "packages/engine-core/src/",
+          "packages/render-core/src/"
+        ],
+        "allowedPaths": [
+          "packages/engine-core/src/export/targets/gltf/mesh/primitive.ts",
+          "packages/engine-core/src/textures/colorSpace.ts",
+          "packages/engine-core/src/textures/vertexColor.ts",
+          "packages/render-core/src/vertexColor.ts"
+        ]
       }
     ]
   },

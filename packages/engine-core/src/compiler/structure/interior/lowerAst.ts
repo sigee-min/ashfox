@@ -7,7 +7,6 @@ import {
   type InteriorArchitectureSpec,
   type InteriorOpeningSpan,
   type InteriorPropSpec,
-  type InteriorRadiosityConfig,
   type InteriorRoomInput,
   type InteriorStoryKind,
   type InteriorStorySpec,
@@ -23,7 +22,7 @@ import { resolveInteriorArchitecture } from './shell';
 
 interface LoweredInteriorContext {
   readonly roomInput: InteriorRoomInput;
-  readonly radiosityConfig: Partial<InteriorRadiosityConfig>;
+  readonly contactAoStrength?: number;
   readonly sunShaftConfig: Partial<InteriorSunShaftConfig> & { readonly enabled?: boolean };
 }
 
@@ -67,17 +66,6 @@ const lowerArchitecture = (dna: StyleDna, op: InteriorRoomOp): InteriorArchitect
     ...(a?.accent_color ? { accent_color: a.accent_color } : {}),
     ...(stripColor ? { strip_light_color: stripColor } : {}),
   });
-};
-
-const extractRadConfig = (op: InteriorRoomOp): Partial<InteriorRadiosityConfig> => {
-  const l = op.lighting;
-  if (!l) return {};
-  return {
-    ...(l.bounces ? { bounces: l.bounces } : {}),
-    ...(l.ambient_floor !== undefined ? { ambient_floor: l.ambient_floor } : {}),
-    ...(l.stained_glass_boost !== undefined ? { stained_glass_boost: l.stained_glass_boost } : {}),
-    ...(l.contact_ao_strength !== undefined ? { contact_ao_strength: l.contact_ao_strength } : {}),
-  };
 };
 
 const extractShaftConfig = (op: InteriorRoomOp) => {
@@ -177,7 +165,9 @@ export const lowerInteriorAstToInput = (
       draperies: op.draperies.flatMap((d) => expandDraperyForRoom(d, room, openings)),
       seed,
     },
-    radiosityConfig: extractRadConfig(op),
+    ...(op.lighting?.contact_ao_strength !== undefined
+      ? { contactAoStrength: op.lighting.contact_ao_strength }
+      : {}),
     sunShaftConfig: extractShaftConfig(op),
   };
 };

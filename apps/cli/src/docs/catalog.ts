@@ -72,7 +72,7 @@ export const DOCS_TOPICS: readonly DocsTopicEntry[] = Object.freeze([
     topic: 'structure',
     title: 'Structure Syntax',
     description:
-      'Buildings, furnished interiors, radiosity GI, roofs, Minecraft .nbt, and GLB export',
+      'Buildings, furnished interiors, runtime lights, roofs, Minecraft .nbt, and GLB export',
     source: 'language/structures.md',
   },
   {

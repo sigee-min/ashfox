@@ -13,7 +13,6 @@ import type {
   StructurePropInstance,
 } from '../contract';
 import { DIRS6 } from '../gridQuery';
-import { samplePropLightRgb } from './lighting';
 import { buildExtMask, faceAxes, type LodCell, type LodCtx } from './lodContext';
 import { emitNonFull, emitSlice } from './lodMesh';
 import type { CachedBlockState } from './shapes';
@@ -43,7 +42,6 @@ const buildInstances = (
       assetKey: cp.assetAlias,
       translation,
       rotation: faceRot(cp.facing),
-      lightRgb: samplePropLightRgb(l, cp.x, cp.y, cp.z),
     });
   }
   return out;

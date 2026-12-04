@@ -14,7 +14,6 @@ export interface MaterialRegistry {
   readonly normalTexIndexById: ReadonlyMap<string, number>;
   readonly cache: Map<string, number>;
   usesTextureTransform: boolean;
-  usesUnlit: boolean;
 }
 
 /** Creates a deduplicated glTF material registry backed by encoded texture indices. */
@@ -29,7 +28,6 @@ export const createMaterialRegistry = (
   normalTexIndexById,
   cache: new Map(),
   usesTextureTransform: false,
-  usesUnlit: false,
 });
 
 type StructureLayer = StructureProduct['bakedMesh']['batches'][number]['layer'];
@@ -50,7 +48,6 @@ const registerMaterial = (
   const hit = reg.cache.get(key);
   if (hit !== undefined) return hit;
   if (uvTransform) reg.usesTextureTransform = true;
-  if (policy.unlit) reg.usesUnlit = true;
   const idx = reg.materials.push(mat) - 1;
   reg.cache.set(key, idx);
   return idx;

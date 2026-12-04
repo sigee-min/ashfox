@@ -9,6 +9,7 @@ import type {
 } from '../contract';
 import { GltfBinaryWriter } from '../mesh/binary';
 import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
+import { optionalLinearVertexColors } from '../../../../textures/vertexColor';
 import { computePositionsBounds, type PositionBounds } from '../mesh/vertexLayout';
 import type { BakedStaticPropPrimitive } from '../structure/atlasSlice';
 
@@ -147,7 +148,7 @@ export const buildColorLodMesh = (
     idx,
     bounds,
     () => mid,
-    col?.length ? col : undefined,
+    optionalLinearVertexColors(col, 3),
   );
   return { meshIdx: st.meshes.push({ name, primitives: [prim] }) - 1, bounds };
 };

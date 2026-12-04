@@ -82,9 +82,13 @@ const applyToneAndGrain = (
   compose: ComposeContext,
   owner: string,
 ): number | null => {
-  if (compose.prepared.tone === 'voxel') applyVoxelTone(grid, chart.regions);
-  else if (compose.prepared.tone === 'painterly') applyPainterlyTone(grid, chart.regions);
-  applyAoToGrid(grid);
+  // Directional tone and contact AO are baked into base colour only for unlit (emissive)
+  // targets. Lit textures leave face shading to the engine and keep AO in the ORM map.
+  if (compose.prepared.renderMode === 'emissive') {
+    if (compose.prepared.tone === 'voxel') applyVoxelTone(grid, chart.regions);
+    else if (compose.prepared.tone === 'painterly') applyPainterlyTone(grid, chart.regions);
+    applyAoToGrid(grid);
+  }
   const seed = readGrainSeed(compose.prepared, compose.context, compose.report);
   if (seed === null) return null;
   const ok = applyGrainModes(

@@ -76,7 +76,7 @@ structure test_hall {
         }
         drapery curtains { on = windows; tieback = true; color = "#8b2d2d"; }
         drapery banner { kind = banner; on = ceiling_span; color = "#c8963e"; }
-        lighting { bounces = 2; ambient_floor = 0.14; stained_glass_boost = 1.4; }
+        lighting { contact_ao_strength = 0.5; }
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.5; shaft_length = 6.0; }
       }
     }
@@ -109,7 +109,7 @@ const run = async (): Promise<void> => {
   const nestedRoom = roomOp.ops.find((o) => o.op === 'room');
   assert.ok(nestedRoom && nestedRoom.op === 'room' && nestedRoom.interior);
   assert.equal(nestedRoom.interior.dna?.arch, 'rustic');
-  assert.equal(nestedRoom.interior.lighting?.bounces, 2);
+  assert.equal(nestedRoom.interior.lighting?.contact_ao_strength, 0.5);
   assert.equal(nestedRoom.interior.sunShaft?.enabled, true);
 
   const units = new Map<string, StructureSourceUnit>([['test_hall.ashfox', unit]]);
@@ -125,16 +125,17 @@ const run = async (): Promise<void> => {
   );
   assert.ok(compiled.nbt_lowering.clearance.min_headroom_b >= 2);
   assert.ok(compiled.window_panes.some((p) => p.color === '#e8a84a' && p.double_sided));
-  assert.ok(compiled.sun_shafts.length > 0, 'Expected sun_shaft quads from sunlit south window');
+  assert.ok(compiled.sun_shafts.length > 0, 'Expected sunlit-opening hints for the south window');
 
-  const rad = compiled.radiosity;
-  let maxWarmDiff = 0;
-  for (let i = 0; i < rad.bounce_r.length; i += 1) {
-    maxWarmDiff = Math.max(maxWarmDiff, Math.abs(rad.bounce_r[i]! - rad.bounce_b[i]!));
-  }
-  assert.ok(
-    maxWarmDiff >= 10,
-    `Expected non-uniform bounce radiosity contrast, got ${maxWarmDiff}`,
+  assert.equal(compiled.contact_ao_strength, 0.5);
+  assert.throws(
+    () =>
+      parseStructureSource(
+        INTERIOR_TEST_SRC.replace('contact_ao_strength = 0.5;', 'bounces = 2;'),
+        'test_hall.ashfox',
+      ),
+    /bounces/,
+    'baked-light radiosity attributes are no longer part of the lighting block',
   );
 
   assert.ok(product.interiorAudits && product.interiorAudits.length === 1);
@@ -171,7 +172,7 @@ const run = async (): Promise<void> => {
 
   const layers = new Set(product.bakedMesh.batches.map((b) => b.layer));
   assert.ok(layers.has('translucent'), 'Expected translucent stained-glass batch');
-  assert.ok(layers.has('sun_shaft'), 'Expected sun_shaft additive batch');
+  assert.ok(!layers.has('sun_shaft' as never), 'sun shafts are never baked into the mesh');
 
   const bundle = await exportStructureGltfResolved(product, 'test_hall', 'test-key');
   const glbFile = bundle.files.find((f) => f.path === 'test_hall.glb');
@@ -199,13 +200,8 @@ const run = async (): Promise<void> => {
     'Expected spatial audio hook in glTF extras.ashfox.hooks',
   );
   assert.ok(
-    gltf.materials?.some(
-      (m) =>
-        m.alphaMode === 'BLEND' &&
-        m.extensions?.KHR_materials_unlit &&
-        m.extras?.ashfoxBlendMode === 'additive',
-    ),
-    'Expected additive unlit BLEND material for sun_shaft',
+    !gltf.materials?.some((m) => m.extras?.ashfoxBlendMode === 'additive'),
+    'Expected no additive god-ray material: daylight is the engine sun',
   );
   assert.ok(
     gltf.materials?.some(
@@ -228,7 +224,7 @@ const run = async (): Promise<void> => {
     `Expected lowered interior partition/platform states in .nbt palette: ${[...paletteNames].join(',')}`,
   );
 
-  // Verify compound_place preserves and rotates child interiors + hooks + radiosity.
+  // Verify compound_place preserves and rotates child interiors + hooks.
   const compoundSrc = `ashfox 1
 structure test_compound {
   import "./test_hall.ashfox" as hall_a;

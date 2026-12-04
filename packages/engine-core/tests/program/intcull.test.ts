@@ -11,10 +11,6 @@ import {
 } from '../../src/compiler/structure/interior/contract';
 import { emitInteriorBakedMeshes } from '../../src/compiler/structure/interior/mesh';
 import {
-  computeInteriorRadiosity,
-  defaultRadiosityConfig,
-} from '../../src/compiler/structure/interior/radiosity';
-import {
   compileDirectoryWorkspace,
   compileStructureUnits,
   parseStructureSource,
@@ -36,7 +32,6 @@ const makeRoomGrid = (
       for (let x = 0; x < w; x += 1) voxels[(y * d + z) * w + x] = fillCell(x, y, z);
     }
   }
-  const radiosity = computeInteriorRadiosity(room, ir);
   return {
     id: 'cull_room',
     dataVersion: 3955,
@@ -68,8 +63,7 @@ const makeRoomGrid = (
         room_id: room.room_id,
         input: room,
         ir,
-        radiosity,
-        radiosity_config: defaultRadiosityConfig(room.style_dna.mood),
+        contact_ao_strength: 0.45,
         sun_shafts: [],
         window_panes: [],
         nbt_lowering: {
@@ -102,8 +96,8 @@ const makeRoomGrid = (
           metrics: {
             volume_feature_count: 0,
             shell_layer_count: 5,
-            bounce_color_contrast: 0.2,
-            sun_shaft_count: 0,
+            light_fixture_count: 0,
+            sunlit_opening_count: 0,
             organic_calibration_delta: 0,
             clear_path_ratio: 1,
             min_headroom_b: 4,
@@ -400,11 +394,11 @@ const testShowcaseInteriorReductionBand = (): void => {
     tavern.structure.grid.size[1],
   );
   const culledTris = countBatchTris(batches);
-  // Baseline unculled tavern interior triangles = 19,840.
-  const reductionPct = ((19840 - culledTris) / 19840) * 100;
+  // Baseline unculled tavern interior triangles = 19,808 (no baked sun-shaft quads).
+  const reductionPct = ((19808 - culledTris) / 19808) * 100;
   assert.ok(
     reductionPct >= 15 && reductionPct <= 25,
-    `Expected tavern interior reduction in [15%, 25%], got ${reductionPct.toFixed(2)}% (${19840} -> ${culledTris})`,
+    `Expected tavern interior reduction in [15%, 25%], got ${reductionPct.toFixed(2)}% (${19808} -> ${culledTris})`,
   );
 
   // Also check inline multi-room structure with doorway/window does not over-cull.

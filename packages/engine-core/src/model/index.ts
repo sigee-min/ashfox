@@ -39,6 +39,7 @@ export {
 export { buildPrimitivePolygons, evalPolygonFaceUvs, primitiveLocalVertices } from './primitives';
 export { expressionSlotPlacement, isExpressionVariantNode } from './expression';
 export {
+  PBR_OCCLUSION_STRENGTH,
   type BlobRef,
   type TextureAsset,
   type TextureCanvasDetail,

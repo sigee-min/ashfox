@@ -57,7 +57,7 @@ structure scifi_airlock {
           swivel_chair { on = west; }
         }
         drapery cables { kind = cables; on = ceiling_span; }
-        lighting { kind = led_strip; color = "#4ce8ff"; bounces = 2; ambient_floor = 0.16; stained_glass_boost = 1.45; }
+        lighting { kind = led_strip; color = "#4ce8ff"; }
       }
     }
     room airlock_vestibule {
@@ -69,7 +69,7 @@ structure scifi_airlock {
           on = west;
           terminal { size = (2, 1); }
         }
-        lighting { kind = led_strip; color = "#4ce8ff"; bounces = 2; ambient_floor = 0.16; }
+        lighting { kind = led_strip; color = "#4ce8ff"; }
       }
     }
     facade airlock_vestibule.south {
@@ -114,7 +114,7 @@ structure scifi_airlock {
           swivel_chair { on = west; }
         }
         drapery cables { kind = cables; on = ceiling_span; }
-        lighting { kind = led_strip; color = "#4ce8ff"; bounces = 2; ambient_floor = 0.16; }
+        lighting { kind = led_strip; color = "#4ce8ff"; }
       }
     }
     facade obs_ns {

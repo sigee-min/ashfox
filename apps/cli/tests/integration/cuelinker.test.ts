@@ -58,7 +58,7 @@ model hero {
     geometry {
       bone root {
         cube blade { origin = (-2u, 4u, -2u); size = (4u, 8u, 4u); surface = u.blade; }
-        cube guard { origin = (-4u, 3u, -2u); size = (8u, 1u, 4u); surface = u.guard; }
+        cube guard { origin = (-4u, 3u, -2u); size = (8u, 1u, 4u); pivot = (0u, 3.5u, 0u); rotation = (0deg, 22.5deg, 0deg); surface = u.guard; }
         cube grip { origin = (-1u, 0u, -1u); size = (2u, 3u, 2u); surface = u.grip; }
       }
     }

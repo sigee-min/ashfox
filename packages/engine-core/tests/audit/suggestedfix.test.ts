@@ -330,9 +330,6 @@ const testWatertightSuggestedFixes = (): void => {
   const lighting: StructureLightingField = {
     size: [w, h, d],
     sky: new Uint8Array(w * h * d),
-    blockR: new Uint8Array(w * h * d),
-    blockG: new Uint8Array(w * h * d),
-    blockB: new Uint8Array(w * h * d),
   };
   const mesh: StructureBakedMesh = {
     batches: [],

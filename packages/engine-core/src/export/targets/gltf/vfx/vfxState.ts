@@ -5,6 +5,7 @@ import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { VFX_UNIT_SCALE, type VfxBlendMode } from '../../../../vfx/contract';
 import { GltfBinaryWriter } from '../mesh/binary';
+import type { VertexColorAttribute } from '../mesh/primitive';
 import type {
   GltfAnimation,
   GltfImage,
@@ -236,7 +237,7 @@ export const addStaticElementMesh = (
   uvAcc: number | undefined,
   indices: number,
   matIndex: number,
-  colorAcc?: number,
+  colorAttr?: VertexColorAttribute,
 ): number => {
   const meshIndex = state.meshes.length;
   state.meshes.push({
@@ -247,7 +248,7 @@ export const addStaticElementMesh = (
           POSITION: posAcc,
           NORMAL: normAcc,
           ...(uvAcc !== undefined ? { TEXCOORD_0: uvAcc } : {}),
-          ...(colorAcc !== undefined ? { COLOR_0: colorAcc } : {}),
+          ...colorAttr,
         },
         indices,
         material: matIndex,

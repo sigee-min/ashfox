@@ -23,7 +23,6 @@ const LAYERS: readonly StructureBakedBatch['layer'][] = [
   'cutout',
   'emissive',
   'translucent',
-  'sun_shaft',
 ];
 
 const makeTexture = (id: string, overrides: Partial<TextureAsset> = {}): TextureAsset => ({
@@ -99,10 +98,6 @@ for (const tex of TEXTURES) {
 const glass = resolveStructureLayerMaterial('translucent', TEXTURES[0]!);
 assert.equal(glass.alphaMode, 'BLEND');
 assert.equal(glass.opacity, 0.45);
-const shaft = resolveStructureLayerMaterial('sun_shaft', TEXTURES[3]!);
-assert.equal(shaft.unlit, true);
-assert.equal(shaft.blendMode, 'additive');
-assert.equal(shaft.emissiveFactor, undefined);
 assert.equal(resolveStructureLayerMaterial('emissive', TEXTURES[1]!).alphaMode, 'MASK');
 
 // 4. Samplers carry mipmapped minification except for binary cutouts.

@@ -7,13 +7,12 @@ type StructureMaterialLayer = StructureBakedBatch['layer'];
 /** Base-color alpha factor of the blended structure layers. */
 const BLENDED_LAYER_OPACITY: Readonly<Partial<Record<StructureMaterialLayer, number>>> = {
   translucent: 0.45,
-  sun_shaft: 0.35,
 };
 
 /**
  * Single per-layer structure material descriptor. The glTF exporter (every LOD tier) and the
  * render-core structure preview both read it, so layer opacity, masking, sidedness, emission
- * and the unlit/additive policy cannot drift between preview and export.
+ * and the unlit/blend policy cannot drift between preview and export.
  */
 export const resolveStructureLayerMaterial = (
   layer: StructureMaterialLayer,
@@ -27,15 +26,5 @@ export const resolveStructureLayerMaterial = (
     emissive: layer === 'emissive' || texture.renderMode === 'emissive',
   });
   if (opacity === undefined) return base;
-  if (layer !== 'sun_shaft') return { ...base, alphaMode: 'BLEND', opacity };
-  return {
-    alphaMode: 'BLEND',
-    opacity,
-    doubleSided: base.doubleSided,
-    unlit: true,
-    blendMode: 'additive',
-    metallic: base.metallic,
-    roughness: base.roughness,
-    normalScale: base.normalScale,
-  };
+  return { ...base, alphaMode: 'BLEND', opacity };
 };

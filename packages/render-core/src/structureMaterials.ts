@@ -9,31 +9,10 @@ import {
 } from '@ashfox/engine-core';
 
 import { createStructureTextureMap } from './sceneMaterials';
+import { applyVertexColors } from './vertexColor';
 
 type BakedMesh = StructureProduct['bakedMesh'];
 type BakedBatch = BakedMesh['batches'][number];
-
-const createSunShaftGradientTexture = (): THREE.DataTexture => {
-  const [width, height] = [32, 32];
-  const data = new Uint8Array(width * height * 4);
-  for (let y = 0; y < height; y += 1) {
-    const vFalloff = Math.pow(1 - y / (height - 1), 1.65);
-    for (let x = 0; x < width; x += 1) {
-      const uFalloff = Math.pow(Math.sin((Math.PI * (x + 0.5)) / width), 1.35);
-      const alpha = Math.round(255 * vFalloff * uFalloff * 0.85);
-      const off = (y * width + x) * 4;
-      data[off] = 255;
-      data[off + 1] = 255;
-      data[off + 2] = 255;
-      data[off + 3] = alpha;
-    }
-  }
-  const tex = new THREE.DataTexture(data, width, height, THREE.RGBAFormat);
-  tex.magFilter = THREE.LinearFilter;
-  tex.minFilter = THREE.LinearFilter;
-  tex.needsUpdate = true;
-  return tex;
-};
 
 /**
  * Twilight renders boost emission to read against the dusk sky. It is a lighting-scene view
@@ -88,14 +67,14 @@ const createBatchMesh = (
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(batch.positions, 3));
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(batch.normals, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(batch.uvs, 2));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(batch.colors, 3));
+  applyVertexColors(geometry, batch.colors);
   geometry.setIndex(batch.indices as number[]);
   geometry.computeBoundingSphere();
   const mesh = new THREE.Mesh(geometry, material);
   mesh.userData = { ashfoxLayer: batch.layer };
   mesh.castShadow = batch.layer === 'opaque' || batch.layer === 'cutout';
-  mesh.receiveShadow = batch.layer !== 'sun_shaft';
-  if (batch.layer === 'sun_shaft' || batch.layer === 'translucent') mesh.renderOrder = 2;
+  mesh.receiveShadow = true;
+  if (batch.layer === 'translucent') mesh.renderOrder = 2;
   disposables.push(() => geometry.dispose());
   return mesh;
 };
@@ -107,11 +86,6 @@ const resolveBatchTex = (
 ): THREE.Texture => {
   const hit = texCache.get(batch.textureId);
   if (hit) return hit;
-  if (batch.layer === 'sun_shaft') {
-    const tex = createSunShaftGradientTexture();
-    texCache.set(batch.textureId, tex);
-    return tex;
-  }
   const tex = createStructureTextureMap(asset);
   texCache.set(batch.textureId, tex);
   return tex;

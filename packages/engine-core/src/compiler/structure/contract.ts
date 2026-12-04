@@ -138,21 +138,22 @@ export interface DecodedStructureNbt {
   readonly blocks: readonly { readonly pos: IntVec3; readonly state: number }[];
 }
 
+/** Per-cell sky visibility (0..255); block and interior light are runtime light descriptors. */
 export interface StructureLightingField {
   readonly size: IntVec3;
   readonly sky: Uint8Array;
-  readonly blockR: Uint8Array;
-  readonly blockG: Uint8Array;
-  readonly blockB: Uint8Array;
 }
 
 export interface StructureBakedBatch {
-  readonly layer: 'opaque' | 'cutout' | 'emissive' | 'translucent' | 'sun_shaft';
+  readonly layer: 'opaque' | 'cutout' | 'emissive' | 'translucent';
   readonly textureId: string;
   readonly positions: readonly number[];
   readonly normals: readonly number[];
   readonly uvs: readonly number[];
-  /** Normalized 0..1 RGB vertex colors (3 components per vertex) encoding Voxel AO * lightmap. */
+  /**
+   * Linear 0..1 RGB vertex colors (3 components per vertex): weather albedo tint x sky
+   * visibility x voxel AO, multiplied onto the base texture in linear space. Never light.
+   */
   readonly colors: readonly number[];
   readonly indices: readonly number[];
 }
@@ -161,7 +162,6 @@ export interface StructurePropInstance {
   readonly assetKey: string;
   readonly translation: Vec3;
   readonly rotation: BlockRotation;
-  readonly lightRgb: readonly [number, number, number];
 }
 
 export interface StructureBakedMesh {

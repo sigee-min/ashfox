@@ -8,6 +8,11 @@ import type { DirectoryFile } from '../../../../project/directory/contract';
 import type { SpriteSourceUnit } from '../../../../project/sprite/source';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { tangentNormalFromHeightGradient } from '../../../../textures/normalMap';
+import {
+  createSrgbTexelAverage,
+  linearFactor,
+  type LinearRgb,
+} from '../../../../textures/colorSpace';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { WORLD_STD_TILE_SOURCES } from './stdTileSources';
@@ -78,7 +83,8 @@ interface TerrainAtlasRaw {
   readonly baseRgba: Uint8Array;
   readonly mrRgba: Uint8Array;
   readonly normRgba: Uint8Array;
-  readonly avgColors: readonly (readonly [number, number, number])[];
+  /** Per-tile mean albedo, averaged in linear light. */
+  readonly avgColors: readonly LinearRgb[];
 }
 
 let cachedRaw: TerrainAtlasRaw | null = null;
@@ -162,14 +168,12 @@ const writeCompiledTileToAtlas = (
   baseRgba: Uint8Array,
   mrRgba: Uint8Array,
   normRgba: Uint8Array,
-): readonly [number, number, number] => {
+): LinearRgb => {
   const tx = (tileIdx % ATLAS_COLS) * TILE_SLOT;
   const ty = Math.floor(tileIdx / ATLAS_COLS) * TILE_SLOT;
   const srcRgba = compiled.product.raster.rgba.copy();
   const heights = extractTileHeights(compiled);
-  let sumR = 0;
-  let sumG = 0;
-  let sumB = 0;
+  const average = createSrgbTexelAverage();
   for (let sy = 0; sy < TILE_SLOT; sy += 1) {
     for (let sx = 0; sx < TILE_SLOT; sx += 1) {
       const lx = (sx - TILE_GUTTER + TILE_PX) % TILE_PX;
@@ -191,13 +195,10 @@ const writeCompiledTileToAtlas = (
         sy >= TILE_GUTTER + TILE_PX
       )
         continue;
-      sumR += r;
-      sumG += g;
-      sumB += b;
+      average.add(r, g, b);
     }
   }
-  const denom = TILE_PX * TILE_PX * 255;
-  return [sumR / denom, sumG / denom, sumB / denom];
+  return average.result(linearFactor(1, 1, 1));
 };
 
 const getAtlasRaw = (): TerrainAtlasRaw => {
@@ -212,7 +213,7 @@ const getAtlasRaw = (): TerrainAtlasRaw => {
     spriteLookups: new Map(),
     spriteSymbols: new Map(),
   };
-  const avgColors: Array<readonly [number, number, number]> = [];
+  const avgColors: LinearRgb[] = [];
   for (let i = 0; i < TERRAIN_ATLAS_TILES.length; i += 1) {
     const tile = TERRAIN_ATLAS_TILES[i]!;
     const modPath = `library/std/sprite/tile/${TILE_STD_MODULE[tile]}.ashfox`;
@@ -290,7 +291,7 @@ export const ATLAS_TILE_UV_RECTS = (() => {
 export const atlasTileIndex = (tile: TerrainAtlasTile): number => TILE_INDEX.get(tile) ?? 0;
 
 /** Returns representative normalized mid-tone RGB `[0..1]` for an atlas `(u, v)` coordinate. */
-export const atlasTileColorAtUv = (u: number, v: number): readonly [number, number, number] => {
+export const atlasTileColorAtUv = (u: number, v: number): LinearRgb => {
   const cx = Math.max(0, Math.min(ATLAS_COLS - 1, Math.floor(u * ATLAS_COLS)));
   const cy = Math.max(0, Math.min(ATLAS_ROWS - 1, Math.floor(v * ATLAS_ROWS)));
   const idx = cy * ATLAS_COLS + cx;

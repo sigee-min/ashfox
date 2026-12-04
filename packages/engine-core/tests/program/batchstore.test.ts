@@ -18,9 +18,9 @@ const testLayerIndexAndPrimaryMap = (): void => {
   assert.equal(emissiveOak.layer, 'emissive');
   assert.equal(emissiveOak.textureId, 'struct_emissive_oak_planks');
 
-  const shaft = store.get('sun_shaft', 'sun_shaft_beam');
-  assert.equal(shaft.textureId, 'struct_sun_shaft_beam');
-  assert.equal(store.batches.get('sun_shaft:struct_sun_shaft_beam'), shaft);
+  const glass = store.get('translucent', 'stained_glass');
+  assert.equal(glass.textureId, 'struct_translucent_stained_glass');
+  assert.equal(store.batches.get('translucent:struct_translucent_stained_glass'), glass);
   assert.equal(store.batches.size, 3);
 };
 

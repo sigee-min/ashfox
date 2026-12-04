@@ -17,7 +17,7 @@ import type { CompiledInteriorRoom, CustomPropMount } from './types';
 import { transformInteriorOpByFrame } from './frameOp';
 import { lowerInteriorAstToInput } from './lowerAst';
 import { lowerInteriorToVanillaNbt } from './nbtLower';
-import { computeInteriorRadiosity } from './radiosity';
+import { resolveContactAoStrength } from './contactAo';
 import { buildInteriorShell } from './shell';
 import { solveInteriorLayout } from './solver';
 import { emitPlayableInteriorMeta } from './metaHooks';
@@ -286,12 +286,6 @@ const compileSingleInterior = (
     corbel_blocked_cells: shell.corbel_blocked_cells,
   };
   for (const box of ir.boxes) assertCatalogTile(ownerPath, box.tile_id);
-  const radiosity = computeInteriorRadiosity(
-    solved.resolved_room,
-    ir,
-    ctx.radiosityConfig,
-    ctx.sunShaftConfig.sun_dir,
-  );
   const sunShafts =
     ctx.sunShaftConfig.enabled === false
       ? []
@@ -301,7 +295,6 @@ const compileSingleInterior = (
   const audit = evaluateInteriorAudit({
     room: ctx.roomInput,
     ir,
-    radiosity,
     sunShafts,
     playableMeta,
     nbt: nbtLowering,
@@ -310,8 +303,10 @@ const compileSingleInterior = (
     room_id: ctx.roomInput.room_id,
     input: ctx.roomInput,
     ir,
-    radiosity,
-    radiosity_config: ctx.radiosityConfig,
+    contact_ao_strength: resolveContactAoStrength(
+      ctx.roomInput.style_dna.mood,
+      ctx.contactAoStrength,
+    ),
     sun_shafts: sunShafts,
     window_panes: windowPanes,
     nbt_lowering: nbtLowering,

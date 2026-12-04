@@ -61,7 +61,7 @@ structure bunker_saferoom {
           story scholar_study { on = map_table; }
         }
         drapery pipes { kind = pipes; on = ceiling_span; }
-        lighting { kind = led_strip; color = "#ffb84d"; bounces = 2; ambient_floor = 0.16; stained_glass_boost = 1.3; }
+        lighting { kind = led_strip; color = "#ffb84d"; }
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.42; shaft_length = 4.5; }
       }
     }
@@ -80,7 +80,7 @@ structure bunker_saferoom {
           cabinet { size = (2, 1); }
         }
         drapery pipes { kind = pipes; on = ceiling_span; }
-        lighting { kind = led_strip; color = "#ffb84d"; bounces = 2; ambient_floor = 0.16; stained_glass_boost = 1.3; }
+        lighting { kind = led_strip; color = "#ffb84d"; }
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.42; shaft_length = 4.5; }
       }
     }
@@ -121,7 +121,7 @@ structure bunker_saferoom {
           chair { on = west; }
           story scholar_study { on = spotter_desk; }
         }
-        lighting { kind = led_strip; color = "#ffb84d"; bounces = 2; ambient_floor = 0.16; }
+        lighting { kind = led_strip; color = "#ffb84d"; }
       }
     }
     facade watch_ports {
