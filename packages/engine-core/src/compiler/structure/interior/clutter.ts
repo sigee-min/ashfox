@@ -265,7 +265,12 @@ const fullTop = (w16: number, d16: number): readonly SurfaceRect[] => [
   { x0: 1.5, x1: w16 - 1.5, z0: 1.5, z1: d16 - 1.5, allowEmissive: true },
 ];
 
-const shelvingRegions: RegionBuilder = (w16, _d16, organic) => {
+const shelvingRegions = (
+  w16: number,
+  organic: number,
+  isWallMount: boolean,
+): readonly SurfaceRect[] => {
+  if (isWallMount) return [{ x0: 1.5, x1: w16 - 1.5, z0: 9.6, z1: 14.8, allowEmissive: false }];
   if (w16 >= 20) return [{ x0: 9.0, x1: w16 - 1.5, z0: 9.6, z1: 14.8, allowEmissive: false }];
   return organic >= 0.35
     ? [{ x0: 1.2, x1: 3.8, z0: 9.6, z1: 14.8, allowEmissive: false }]
@@ -296,7 +301,6 @@ const SURFACE_REGION_MAP: Partial<Record<InteriorPropKind, RegionBuilder>> = {
     { x0: 10.4, x1: 15.0, z0: 2.0, z1: 14.5, allowEmissive: false },
   ],
   cabinet: (w16) => [{ x0: 1.5, x1: w16 - 1.5, z0: 2.5, z1: 14.0, allowEmissive: true }],
-  shelving: shelvingRegions,
   fireplace: (w16) => [{ x0: 1.2, x1: w16 - 1.2, z0: 2.0, z1: 5.6, allowEmissive: false }],
   terminal: terminalRegions,
   terminals: terminalRegions,
@@ -304,11 +308,14 @@ const SURFACE_REGION_MAP: Partial<Record<InteriorPropKind, RegionBuilder>> = {
 };
 
 const surfaceRegionsForProp = (
-  kind: InteriorPropKind,
+  spec: InteriorPropSpec,
   w16: number,
   d16: number,
   organic: number,
-): readonly SurfaceRect[] => SURFACE_REGION_MAP[kind]?.(w16, d16, organic) ?? [];
+): readonly SurfaceRect[] =>
+  spec.kind === 'shelving'
+    ? shelvingRegions(w16, organic, spec.mount_on === 'wall')
+    : (SURFACE_REGION_MAP[spec.kind]?.(w16, d16, organic) ?? []);
 
 const overlapsAny = (r: PlacedRect, placed: readonly PlacedRect[]): boolean =>
   placed.some(
@@ -428,7 +435,7 @@ const emitPropClutter = (
   const arch = spec.style_override ?? styleDna.furn;
   const organic = clamp01(spec.organic_jitter ?? styleDna.organic);
   const [wB, dB] = spec.size ?? [1, 1];
-  const regions = surfaceRegionsForProp(spec.kind, wB * 16, dB * 16, organic);
+  const regions = surfaceRegionsForProp(spec, wB * 16, dB * 16, organic);
   if (regions.length === 0) return;
 
   const mat = materialsForStyle(arch, styleDna.mood);

@@ -149,6 +149,14 @@ const testClutterSeatingAndStoryNonOverlap = (): void => {
       facing: 'south',
     },
     {
+      id: 'ws_wall',
+      kind: 'shelving',
+      mount_on: 'wall',
+      at: [7, 2, 1],
+      size: [2, 1],
+      facing: 'south',
+    },
+    {
       id: 'bare_fp',
       kind: 'fireplace',
       at: [9, 1, 1],
@@ -183,6 +191,7 @@ const testClutterSeatingAndStoryNonOverlap = (): void => {
   const storyClutter = ir.boxes.filter((b) => b.id.startsWith('story_tbl:clutter_'));
   assert.equal(storyClutter.length, 0, 'explicit story target must not receive auto-clutter');
 
+  assert.equal(solved.placed_props.find((p) => p.id === 'ws_wall')?.surface_y_16, 33.5);
   for (const bareId of [
     'bare_tbl',
     'bare_low',
@@ -191,6 +200,7 @@ const testClutterSeatingAndStoryNonOverlap = (): void => {
     'bare_ns',
     'bare_cab',
     'bare_shf',
+    'ws_wall',
     'bare_fp',
     'bare_term',
   ]) {

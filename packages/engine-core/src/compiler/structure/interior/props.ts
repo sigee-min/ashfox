@@ -70,8 +70,8 @@ const SURFACE_HEIGHT_MAP: ReadonlyMap<string, number> = new Map(
     }),
 );
 
-export const propSurfaceHeight16 = (kind: InteriorPropKind): number =>
-  SURFACE_HEIGHT_MAP.get(kind) ?? 8;
+export const propSurfaceHeight16 = (kind: InteriorPropKind, mountOn?: MountSurface): number =>
+  mountOn === 'wall' && kind === 'shelving' ? 1.5 : (SURFACE_HEIGHT_MAP.get(kind) ?? 8);
 
 const SEAT_KINDS: ReadonlySet<string> = new Set(
   'chair,swivel_chair,stool,sofa,sofas,cushion,cushions,dining_set'.split(','),
@@ -232,7 +232,7 @@ const buildOrganicDetailBoxes = (
       spec.zone_id,
     );
   }
-  if (spec.kind === 'shelving') {
+  if (spec.kind === 'shelving' && spec.mount_on !== 'wall') {
     const yaw = Math.round(7 * organic * 10) / 10;
     const stack = [box16('skew_books', 4, 28, 10, 8, 30.5, 14, mat.fabric)];
     return finalizeLocalBoxes(
@@ -447,7 +447,7 @@ export const compileInteriorProp = (
     boxes,
     custom_mounts: buildCustomMounts(spec, origin16, w16, d16, tr.rotation_y_deg),
     hooks,
-    surface_y_16: origin16[1] + propSurfaceHeight16(spec.kind),
+    surface_y_16: origin16[1] + propSurfaceHeight16(spec.kind, spec.mount_on),
   };
 };
 
