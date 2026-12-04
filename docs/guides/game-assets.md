@@ -116,10 +116,27 @@ inside the game folder. Build receipts remain in the canonical build bundle.
 | --- | --- |
 | `model` | `model` file path, glTF coordinate convention, `unitsPerMeter`, required extensions, clip names and durations, fitted physics `colliders` (`capsule` / `box` + root `aabb`), and optional `crowd` (`settings { crowd = true; }` `.bat.bin`/`.bat.json` paths + clip row metadata) |
 | `structure` | `model` file path, `meta` (`.structure.json`), `unitsPerBlock`, required extensions, `size`, zone/light/interactable counts |
-| `sprite` | `image` file path, width, height, pixels per unit and filter |
+| `sprite` | `image` file path, width, height, pixels per unit, filter and, for `ui_9slice` sprites, `nineSlice` margins (`left`, `right`, `top`, `bottom` in texels) |
 | `sound` | codec and named variants with file paths, intended durations, `sampleRate`, `channels`, `playback`, gapless OGG loop bounds (`loopStartSample`, `loopEndSample`), and `stream` (loops and variants of 6 s or longer stream; short one-shots preload into memory). In a `wav` pack built with a Vorbis encoder available, streamed variants are transcoded to `.ogg` and carry a variant-level `codec: "ogg"` |
 | `vfx` | `model` file path, `vfxSpec` (`.vfx.json`), required extensions, `loop` (`once` or `loop`) and `durationSeconds` copied from the compiled spec, so runtimes retire `once` effects at their end and keep `loop` effects until stopped |
 | `world` | `meta` (`.world.json`), `size`, `chunkSize` and `chunkCount`; the horizon, canopy and chunk sidecars ship beside it at the relative paths the `.world.json` names |
+
+### Sprite atlas
+
+When a pack holds two or more sprites and `packAtlases` is not `false`, the pack also
+writes `sprites/atlas.png` and `sprites/atlas.json`, recorded as `spriteAtlas` in
+`assets.json`. An unreadable sprite PNG or 9-slice margins that do not fit fail
+the build. When the sprites do not fit one 2048 x 2048 atlas, the pack writes no
+atlas; each sprite record still carries its own image and `nineSlice`.
+`atlas.json` has `format: ashfox-sprite-atlas`, `version: 1`, `uvOrigin: top-left`,
+`image`, `width`, `height`, `padding` and `sprites` keyed by ID. Each sprite has a
+pixel `frame` (`x`, `y`, `w`, `h`), a `uv` rectangle `[u0, v0, u1, v1]`, and
+`nineSlice` when the sprite declares one. Both `frame` and `uv` are measured from
+the top-left texel with V growing downward. Engines with a bottom-left texture
+origin (three.js with `flipY`, Unity) use `1 - v`; the generated SDKs do this
+conversion. Every frame is surrounded by `padding` texels copied from its edge, and
+fully transparent texels carry the nearest visible colour, so linear filtering
+does not darken sprite edges.
 
 ## Runtime budgets and LOD tiers
 

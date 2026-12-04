@@ -1,4 +1,10 @@
-import { RAMP_PRESETS, generateHueShiftedRamp, type RampPreset } from '../../../../textures/oklch';
+import {
+  RAMP_PRESETS,
+  expandRampFive,
+  generateHueShiftedRamp,
+  relativeLuminance,
+  type RampPreset,
+} from '../../../../textures/oklch';
 import type {
   ProgramExpr,
   ProgramProperty,
@@ -15,6 +21,8 @@ export type PaletteRole =
       readonly shadow: string;
       readonly base: string;
       readonly light: string;
+      /** The five paint tones from the shared OKLab expansion: shadow..light. */
+      readonly tones: readonly [string, string, string, string, string];
     }>;
 
 const colorLiteral = /^#[0-9a-f]{6}$/iu;
@@ -41,13 +49,18 @@ const colorValues = (
     : null;
 };
 
-const luma = (value: string): number =>
-  Number.parseInt(value.slice(1, 3), 16) * 2126 +
-  Number.parseInt(value.slice(3, 5), 16) * 7152 +
-  Number.parseInt(value.slice(5, 7), 16) * 722;
-
 const isIncreasingRamp = (colors: readonly string[]): boolean =>
-  luma(colors[0]!) < luma(colors[1]!) && luma(colors[1]!) < luma(colors[2]!);
+  relativeLuminance(colors[0]!) < relativeLuminance(colors[1]!) &&
+  relativeLuminance(colors[1]!) < relativeLuminance(colors[2]!);
+
+const rampRole = (shadow: string, base: string, light: string): PaletteRole =>
+  Object.freeze({
+    kind: 'ramp',
+    shadow,
+    base,
+    light,
+    tones: expandRampFive([shadow, base, light]),
+  });
 
 const readRampCall = (
   expression: ProgramExpr,
@@ -89,7 +102,7 @@ const readRampCall = (
     baseVal.value.toLowerCase(),
     presetExpr.value as RampPreset,
   );
-  return Object.freeze({ kind: 'ramp', shadow, base, light });
+  return rampRole(shadow, base, light);
 };
 
 /** One palette role's accent or ramp, or null after reporting an invalid color set. */
@@ -114,7 +127,7 @@ const readPaletteRole = (
   }
   if (colors.length === 1) return Object.freeze({ kind: 'accent', color: colors[0]! });
   if (isIncreasingRamp(colors)) {
-    return Object.freeze({ kind: 'ramp', shadow: colors[0]!, base: colors[1]!, light: colors[2]! });
+    return rampRole(colors[0]!, colors[1]!, colors[2]!);
   }
   issue(
     path,

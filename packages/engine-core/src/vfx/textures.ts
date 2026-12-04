@@ -1,6 +1,6 @@
 import { smoothstep } from '../math/scalar';
 import { clamp01 } from '@ashfox/internal-contracts';
-import { hexToRgb01, lerpOklchHex } from '../textures/oklch';
+import { hexToRgb01, mixOklabHex } from '../textures/oklch';
 import type { VfxPalette, VfxTextureBuffer, VfxTextureSpec } from './contract';
 import { fbm2D, noise2D } from './noise';
 import { encodeVfxCoverageAlpha, writeVfxRgbaPixel } from './oklch';
@@ -22,9 +22,9 @@ const samplePaletteGradient = (
 ): readonly [number, number, number] => {
   const e = clamp01(energy);
   if (e >= 0.55) {
-    return hexToRgb01(lerpOklchHex(palette.mid, palette.core, (e - 0.55) / 0.45));
+    return hexToRgb01(mixOklabHex(palette.mid, palette.core, (e - 0.55) / 0.45));
   }
-  return hexToRgb01(lerpOklchHex(palette.edge, palette.mid, e / 0.55));
+  return hexToRgb01(mixOklabHex(palette.edge, palette.mid, e / 0.55));
 };
 
 const evalSlashStreak = (
@@ -69,8 +69,8 @@ const evalRadialFlare = (
   const noiseBreak = 0.85 + 0.15 * noise2D(dx * 5, dy * 5, spec.seed);
   const rawEnergy = clamp01((halo * 0.75 + radialFalloff * 0.55 * spikeWave) * noiseBreak);
   const energy = posterizeValue(rawEnergy, spec.posterize);
-  const baseHex = lerpOklchHex(palette.mid, palette.core, smoothstep(0.35, 0.9, energy));
-  const rimHex = lerpOklchHex(baseHex, palette.edge, rimBand * 0.85);
+  const baseHex = mixOklabHex(palette.mid, palette.core, smoothstep(0.35, 0.9, energy));
+  const rimHex = mixOklabHex(baseHex, palette.edge, rimBand * 0.85);
   const alpha = clamp01(energy + halo * 0.4) * (1 - smoothstep(0.88, 1.0, r));
   return { rgb: hexToRgb01(rimHex), alpha };
 };
@@ -119,8 +119,8 @@ const evalStylizedSmoke = (
   const rimHighlight = smoothstep(0.32, 0.56, lobeDist) * contour;
   const celLit = dx * -0.45 + dy * -0.65 + 0.5 > 0.42 ? 1 : 0;
   const toneHex = celLit
-    ? lerpOklchHex(palette.edge, palette.mid, 0.48 + rimHighlight * 0.35)
-    : lerpOklchHex(palette.smoke, palette.edge, 0.55);
+    ? mixOklabHex(palette.edge, palette.mid, 0.48 + rimHighlight * 0.35)
+    : mixOklabHex(palette.smoke, palette.edge, 0.55);
   return { rgb: hexToRgb01(toneHex), alpha: contour };
 };
 

@@ -8,7 +8,7 @@
   "enginesArtifactsLabel": "출력 파일",
   "enginesSnippetLabel": "연동 코드",
   "engineDescThree": "MeshoptDecoder, THREE.LOD, 가산 혼합 VFX, 월드 좌표 기반 큐 콜백을 제공하는 단일 임포트 WebGL 및 WebAudio 래퍼.",
-  "engineDescUnity": "Capsule/Box 콜라이더, VFX 오브젝트 풀, 3D AudioSource 재생, AnimationEvent 큐 브리지를 포함한 MonoBehaviour 로더.",
+  "engineDescUnity": "Capsule/Box 콜라이더, VFX 오브젝트 풀, 3D AudioSource 재생, GLB 클립 큐 재생을 포함한 MonoBehaviour 로더.",
   "engineDescGodot": "Marker3D 앵커, CollisionShape3D, AudioStreamPlayer3D 루프 샘플, cue_triggered 시그널을 매핑하는 Godot 4 Node3D 래퍼.",
   "engineDescUnreal": "MSFT_lod 티어, 메시 양자화, Meshopt 압축, 앵커 노드, JSON 매니페스트를 포함한 표준 glTF 2.0 및 GLB (1u = 1/16m).",
   "engineDescMinecraft": "원자적 Java 리소스팩(pack.mcmeta, items, sounds.json + Vorbis .ogg), .nbt 구조물, java_block, geckolib5, bedrock 모델.",

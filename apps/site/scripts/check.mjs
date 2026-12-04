@@ -107,7 +107,8 @@ const retiredAuthoredStatementSyntax = [
   /\buv-origin\s*=(?!=)/iu,
   /(^|\n)[ \t]*uv\s*=(?!=)/iu,
   /(^|\n)[ \t]*alpha\s*=(?!=)/iu,
-  /(^|\n)[ \t]*mask(?:[ \t]+[A-Za-z_$][A-Za-z0-9_$-]*|[ \t]*=)/u,
+  // Animation `layer` blocks own joint `mask = [...]`; reject only retired mask forms.
+  /(^|\n)[ \t]*mask(?:[ \t]+[A-Za-z_$][A-Za-z0-9_$-]*|[ \t]*=(?![ \t]*\[))/u,
   /(^|\n)[ \t]*shade\s*\{/iu,
   /(^|\n)[ \t]*grain\s+clustered\s*\{[^}]*\b(?:scale|density|phase)\s*=(?!=)/isu,
   /(^|\n)[ \t]*amount\s*=(?!=)/iu,

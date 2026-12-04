@@ -160,7 +160,6 @@ module goblin_shaman_kit {
     at 0.42s pose chop snap;
     at 0.9s pose windup smooth;
     expression face { at 0s=neutral; at 0.2s..0.7s=snarl; }
-    smear weapon { at=0.34s..0.44s; stretch=1.4; axis=y; }
     hitstop { at=0.42s; hold=0.04s; shake=0.3u; }
     cue 0.4s sound "heavy_mace" at right_hand;
     cue 0.42s vfx "battle_smoke" at weapon;

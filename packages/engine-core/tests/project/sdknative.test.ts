@@ -102,18 +102,16 @@ assert.match(
 );
 assert.match(
   bodyOf(csActor, 'public void Initialize('),
-  /IndexHierarchy\(\); IndexAnchors\(hooks\);/,
+  /IndexHierarchy\(\); ValidateAnchors\(hooks\);/,
 );
 assert.doesNotMatch(csActor, /transform\.Find\(|\.Find\(/);
 assert.match(
   bodyOf(csActor, 'private Transform FindBoneTransform('),
   /_bones\.TryGetValue\(leaf, out var tr\)/,
 );
-assert.match(
-  bodyOf(csActor, 'private void IndexAnchors('),
-  /SetParent\(FindBoneTransform\(decl\.bone\), false\)/,
-);
-assert.match(bodyOf(csActor, 'public AshfoxAssetActor Equip('), /FindBoneTransform\(socket\)/);
+const equipBody = bodyOf(csActor, 'public AshfoxAssetActor Equip(');
+assert.match(equipBody, /_anchors\.TryGetValue\(socket, out var mount\)/);
+assert.doesNotMatch(equipBody, /FindBoneTransform\(socket\)/);
 const setDamage = bodyOf(csActor, 'public void SetDamageState(');
 assert.match(setDamage, /foreach \(var tr in _damageNodes\)/);
 assert.ok(setDamage.indexOf('Destroy(_damageInstance)') < setDamage.indexOf('Instantiate(prefab'));
@@ -171,6 +169,7 @@ assert.match(cachedShape, /_shape_cache\[key\] = shape/);
 const hitzones = bodyOf(gdActor, 'func _attach_hitzones(');
 assert.match(hitzones, /var area := Area3D\.new\(\)/);
 assert.match(hitzones, /area\.add_child\(shape_node\)/);
+assert.match(hitzones, /node\.add_child\(area\)/);
 assert.doesNotMatch(hitzones, /StaticBody3D|body\./);
 
 // 8. GDScript GPU instancing through a MultiMesh handle.
@@ -196,15 +195,9 @@ assert.match(
 const csTick = bodyOf(csActor, 'public bool TickAnimation(');
 assert.ok(csTick.indexOf('TickCues(dt);') < csTick.indexOf('AnimCullDistance'));
 assert.ok(csTick.indexOf('_animator.enabled = false') < csTick.indexOf('AnimCullDistance'));
-assert.match(csTick, /AdvanceClipCues\(totalDt\)/);
-assert.match(csTick, /SyncAnimatorState\(\)/);
-assert.match(csActor, /GetCurrentAnimatorClipInfo\(0\)/);
-assert.match(csActor, /OnAshfoxVfxCue\(ev\.stringParameter\)/);
-assert.match(csActor, /OnAshfoxSoundCue\(ev\.stringParameter\)/);
-assert.match(csActor, /OnAshfoxEventCue\(ev\.stringParameter\)/);
-assert.match(csActor, /_animator\.Play\(_activeStateHash, 0, norm\)/);
-assert.match(csActor, /_animator\.speed \* _stateSpeed/);
-assert.match(csTick, /_animator\.Update\(step\)/);
+assert.ok(csTick.indexOf('AdvanceClip(dt);') < csTick.indexOf('AnimCullDistance'));
+assert.match(csTick, /EvaluatePose\(\);/);
+assert.match(bodyOf(csActor, 'private void EvaluatePose('), /_animator\.Update\(0f\)/);
 assert.match(csTick, /frameIndex % stride/);
 
 assert.match(gdRuntime, /const LOD1_DISTANCE := 18\.0/);
@@ -216,11 +209,9 @@ assert.ok(gdTick.indexOf('_tick_cues(dt)') < gdTick.indexOf('ANIM_CULL_DISTANCE'
 assert.ok(
   gdTick.indexOf('ANIMATION_CALLBACK_MODE_PROCESS_MANUAL') < gdTick.indexOf('ANIM_CULL_DISTANCE'),
 );
-assert.match(gdTick, /_advance_culled_clip_cues\(total_dt\)/);
-assert.match(gdTick, /_anim_player\.seek\(_culled_pos, false, false\)/);
-assert.match(gdActor, /Animation\.TYPE_METHOD/);
-assert.match(gdActor, /anim\.track_is_enabled\(t\)/);
-assert.match(gdTick, /_anim_player\.advance\(step\)/);
+assert.ok(gdTick.indexOf('_advance_clip(dt)') < gdTick.indexOf('ANIM_CULL_DISTANCE'));
+assert.match(gdTick, /_evaluate_pose\(\)/);
+assert.match(bodyOf(gdActor, 'func _evaluate_pose('), /_anim_player\.seek\(_clip_time, true\)/);
 assert.match(gdTick, /frame_index % stride/);
 
 // Verify 60-frame update counts and accumulated dt per LOD tier.

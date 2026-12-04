@@ -1,15 +1,8 @@
+// The compiled sprite sidecar is the only 9-slice authority; no invented margins.
 const normalizeNineSlice = (ns) => {
-  if (!ns) return { top: 6, right: 6, bottom: 6, left: 6 };
-  if (Array.isArray(ns)) {
-    const [top = 6, right = top, bottom = top, left = right] = ns;
-    return { top, right, bottom, left };
-  }
-  return {
-    top: ns.top ?? 6,
-    right: ns.right ?? 6,
-    bottom: ns.bottom ?? 6,
-    left: ns.left ?? 6,
-  };
+  if (!ns || typeof ns !== 'object' || Array.isArray(ns)) return null;
+  const { top, right, bottom, left } = ns;
+  return [top, right, bottom, left].every(Number.isInteger) ? { top, right, bottom, left } : null;
 };
 
 export const initStage2d = (root) => {
@@ -72,6 +65,7 @@ export const initStage2d = (root) => {
   const applyNineSlice = () => {
     if (!nineSliceBox || !activeEntry) return;
     const ns = normalizeNineSlice(activeEntry.meta?.nineSlice);
+    if (!ns) return;
     nineSliceBox.style.width = `${nsW}px`;
     nineSliceBox.style.height = `${nsH}px`;
     nineSliceBox.style.borderStyle = 'solid';
@@ -153,7 +147,9 @@ export const initStage2d = (root) => {
     if (!stage) return;
     stage.hidden = false;
     const isTile = entry.domain === 'tile';
-    const isNineSlice = entry.meta?.spriteProfile === 'ui_9slice';
+    const isNineSlice =
+      entry.meta?.spriteProfile === 'ui_9slice' &&
+      normalizeNineSlice(entry.meta?.nineSlice) !== null;
     const isCrosshair = entry.meta?.spriteProfile === 'crosshair';
     const label = entry.name?.[lang] || entry.name?.en || entry.id;
 

@@ -40,8 +40,12 @@ GLB는 기존 glTF exporter와 같이 원본 `u` 하나를 1/16미터로 인코�
 | --- | --- |
 | `model` | `model` 경로, glTF 좌표 규칙, `unitsPerMeter`, 필수 확장, 클립 이름·길이, 자동 피팅 물리 `colliders` (`capsule`/`box` + 루트 `aabb`), 선택적 `crowd` (`settings { crowd = true; }` 시 `.bat.bin`·`.bat.json` 경로 및 클립 행 메타데이터) |
 | `structure` | `model` 경로, `meta` (`.structure.json`), `unitsPerBlock`, 필수 확장, `size`, 구역·조명·상호작용 수 |
-| `sprite` | `image` 경로, 너비·높이, 단위당 픽셀, 필터 |
+| `sprite` | `image` 경로, 너비·높이, 단위당 픽셀, 필터, `ui_9slice` 스프라이트의 `nineSlice` 여백(`left`, `right`, `top`, `bottom`, 텍셀 단위) |
 | `sound` | 코덱, 파일 경로·의도 길이·`sampleRate`·채널 수·`playback` 및 갭리스 OGG 루프 구간(`loopStartSample`, `loopEndSample`), `stream`(루프와 6초 이상 변형은 스트리밍, 짧은 원샷은 메모리에 미리 로드)을 가진 변형. Vorbis 인코더를 사용할 수 있는 `wav` 팩에서는 스트리밍 변형을 `.ogg`로 변환하고 변형 단위 `codec: "ogg"`를 표기 |
+
+### 스프라이트 아틀라스
+
+팩에 스프라이트가 두 개 이상이고 `packAtlases`가 `false`가 아니면 `sprites/atlas.png`와 `sprites/atlas.json`도 생성하고 `assets.json`의 `spriteAtlas`에 기록합니다. 읽을 수 없는 스프라이트 PNG나 맞지 않는 9-슬라이스 여백은 빌드를 실패시킵니다. 스프라이트가 2048 x 2048 아틀라스 하나에 들어가지 않으면 아틀라스를 만들지 않으며, 각 스프라이트 레코드는 여전히 자체 이미지와 `nineSlice`를 가집니다. `atlas.json`은 `format: ashfox-sprite-atlas`, `version: 1`, `uvOrigin: top-left`, `image`, `width`, `height`, `padding`, ID별 `sprites`를 가집니다. 각 스프라이트에는 픽셀 `frame`(`x`, `y`, `w`, `h`), `uv` 사각형 `[u0, v0, u1, v1]`, 선언한 경우 `nineSlice`가 있습니다. `frame`과 `uv`는 모두 왼쪽 위 텍셀 기준이며 V는 아래로 커집니다. 텍스처 원점이 왼쪽 아래인 엔진(`flipY`를 쓰는 three.js, Unity)은 `1 - v`를 사용하며 생성된 SDK가 이 변환을 처리합니다. 각 프레임은 가장자리에서 복사한 `padding` 텍셀로 둘러싸이고 완전히 투명한 텍셀은 가장 가까운 보이는 색을 가지므로 선형 필터링에서도 스프라이트 가장자리가 어두워지지 않습니다.
 
 ## 런타임 예산과 LOD 계층
 

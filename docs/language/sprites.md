@@ -4,7 +4,7 @@ A native sprite source produces a deterministic square PNG (`16×16`, `32×32`, 
 
 ## Root and literal syntax
 
-Write `ashfox 1` followed by `sprite name { … }`. Required root properties are `profile`, `canvas`, and `palette`; layers are named declarations in source order. Do not write generated `id`, `op`, `format`, or `layers` properties by hand. Optional `slice = (left, right, top, bottom);` (for `ui_9slice`, in `px`) emits a companion `<target>.sprite.json` with `{ nineSlice: { left, right, top, bottom } }`. Layer opacity `alpha` (`0..1`), shape edge `feather` (in `px`), and 8-digit hex `#rrggbbaa` palette colors enable soft compositing for `decal` sprites.
+Write `ashfox 1` followed by `sprite name { … }`. Required root properties are `profile`, `canvas`, and `palette`; layers are named declarations in source order. Do not write generated `id`, `op`, `format`, or `layers` properties by hand. `ui_9slice` requires `slice = (left, right, top, bottom);` (in `px`; other profiles reject it), which emits a companion `<target>.sprite.json` with `{ nineSlice: { left, right, top, bottom } }`. Layer opacity `alpha` (`0..1`), shape edge `feather` (in `px`), and 8-digit hex `#rrggbbaa` palette colors enable soft compositing for `decal` sprites.
 
 | Form | Example |
 | --- | --- |
@@ -35,7 +35,7 @@ Layer IDs are unique (`[a-z][a-z0-9_]{0,47}`) and render in source order:
 
 Inside a sprite or imported sprite `module`, declare `export mask`, `export stamp`, or `export material`. Import relative modules with `import "./shared.ashfox" as shared;`.
 
-- `mode = auto; base = #rrggbb; preset = <preset>;` generates a 5-stop OKLCH hue-shifted ramp (`warm`, `cool`, `metal`, `gem`, `wood`, `stone`, `organic`, `cloth`, `emissive`, `vivid`).
+- `mode = auto; base = #rrggbb; preset = <preset>;` generates a 5-stop OKLCH hue-shifted ramp whose middle stop is exactly `base` (`warm`, `cool`, `metal`, `gem`, `wood`, `stone`, `organic`, `cloth`, `emissive`, `vivid`).
 - `mode = explicit; colors = [#c0, #c1, #c2];` (or 5 colors) requires non-decreasing sRGB luminance and distinct endpoints. Keep shadow stops above relative luminance `0.14` to avoid crushed blacks.
 
 ## Shading and grain

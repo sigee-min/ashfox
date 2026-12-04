@@ -4,12 +4,13 @@ import {
   VFX_UNIT_SCALE,
   type VfxBlendMode,
   type VfxCurveEasing,
-  type VfxEmitterShapeParams,
   type VfxEmitterSpec,
   type VfxLifeStop,
   type VfxParticleShape,
   type VfxRecipe,
 } from './contract';
+import { resolveEmitterShape, type ResolvedEmitterShape } from './emitterShape';
+import { paletteRampStops } from './oklch';
 import { bakedParticleCount, emitterBirthWindow } from './particles';
 
 /**
@@ -189,10 +190,10 @@ const customShape = (
 });
 
 /** Cone: disc position and a circular tilt up to the authored angle (`spawnCone`). */
-const coneShape = (offset: readonly number[], p: VfxEmitterShapeParams | undefined) => {
-  const radius = `${num(px(p?.radius ?? 1))} * math.sqrt(${R1})`;
+const coneShape = (offset: readonly number[], p: ResolvedEmitterShape) => {
+  const radius = `${num(px(p.radius))} * math.sqrt(${R1})`;
   const phi = `${R2} * 360`;
-  const tilt = `${num(p?.angleDeg ?? 35)} * math.sqrt(${R3})`;
+  const tilt = `${num(p.angleDeg)} * math.sqrt(${R3})`;
   return customShape(
     offset,
     [`${radius} * math.cos(${phi})`, '0', `${radius} * math.sin(${phi})`],
@@ -205,15 +206,11 @@ const coneShape = (offset: readonly number[], p: VfxEmitterShapeParams | undefin
 };
 
 /** Ring/arc: radius band, sweep and upward lift (`spawnRingOrArc`). */
-const ringShape = (
-  offset: readonly number[],
-  p: VfxEmitterShapeParams | undefined,
-  isArc: boolean,
-) => {
-  const outer = p?.radius ?? 4;
-  const inner = p?.innerRadius ?? outer * 0.85;
+const ringShape = (offset: readonly number[], p: ResolvedEmitterShape, isArc: boolean) => {
+  const outer = p.radius;
+  const inner = p.innerRadius;
   const r = `(${num(px(inner))} + ${num(px(outer - inner))} * ${R1})`;
-  const sweep = isArc ? (p?.sweepDeg ?? 120) : 360;
+  const sweep = isArc ? p.sweepDeg : 360;
   const theta = isArc ? `((${R2} - 0.5) * ${num(sweep)})` : `(${R2} * ${num(sweep)})`;
   const lift = `(0.15 + 0.35 * ${R3})`;
   const norm = `math.sqrt(1 + ${lift} * ${lift})`;
@@ -225,11 +222,11 @@ const ringShape = (
 };
 
 const shapeComponent = (emitter: VfxEmitterSpec): Readonly<Record<string, unknown>> => {
-  const p = emitter.shapeParams;
-  const offset = pxVec(p?.offset ?? [0, 0, 0]);
+  const p = resolveEmitterShape(emitter.shape, emitter.shapeParams);
+  const offset = pxVec(p.offset);
   if (emitter.shape === 'sphere') {
     // Uniform-volume radius along the outward unit direction.
-    const r = `${num(px(p?.radius ?? 1))} * math.pow(${R3}, ${num(1 / 3)})`;
+    const r = `${num(px(p.radius))} * math.pow(${R3}, ${num(1 / 3)})`;
     return customShape(
       offset,
       [`${r} * ${unitDirection[0]}`, `${r} * ${unitDirection[1]}`, `${r} * ${unitDirection[2]}`],
@@ -241,7 +238,7 @@ const shapeComponent = (emitter: VfxEmitterSpec): Readonly<Record<string, unknow
     return ringShape(offset, p, emitter.shape === 'arc');
   }
   if (emitter.shape === 'box') {
-    const s = p?.size ?? [2, 2, 2];
+    const s = p.size;
     return {
       'minecraft:emitter_shape_box': {
         offset,
@@ -254,13 +251,11 @@ const shapeComponent = (emitter: VfxEmitterSpec): Readonly<Record<string, unknow
   return { 'minecraft:emitter_shape_point': { offset, direction: unitDirection } };
 };
 
+/** Pre-sampled OKLab stops from the same sampler as the baked GLB colours. */
 const colorGradient = (emitter: VfxEmitterSpec, recipe: VfxRecipe): Record<string, string> => {
-  const roles =
-    emitter.colorOverLife.length > 0 ? emitter.colorOverLife : (['core', 'mid', 'edge'] as const);
   const gradient: Record<string, string> = {};
-  for (let i = 0; i < roles.length; i += 1) {
-    const stop = roles.length === 1 ? '0.0' : (i / (roles.length - 1)).toFixed(2);
-    gradient[stop] = recipe.palette[roles[i]!];
+  for (const stop of paletteRampStops(recipe.palette, emitter.colorOverLife)) {
+    gradient[stop.t.toFixed(3)] = stop.hex;
   }
   return gradient;
 };

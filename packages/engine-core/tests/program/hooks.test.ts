@@ -148,7 +148,7 @@ const goblinAndSound = `ashfox 1
 export schema custom.Tag : anchor | meta {
   field rank : int(1..5) = 2;
 }
-anchor muzzle : custom.Tag { bone = hand_right; at = (4px, 8px); }
+anchor muzzle : custom.Tag { bone = hand_right; at = (4, 8); }
 cue swing_window : game.MeleeHitbox {
   clip = attack;
   at = 180ms..0.34s;
@@ -203,42 +203,59 @@ for (const id of [
 ]) {
   assert.ok(getStdSchema(id), `Missing std schema ${id}`);
 }
-const stdUsage = validateHooksUnit(
+const stdStructUsage = validateHooksUnit(
   parseHooksSource(
     `ashfox 1
-    anchor front_door : std.entry { at = (0b, 0b, 0b); facing = north; }
-    anchor east_road : std.road { at = (5b, 0b, 0b); facing = east; }
-    anchor seam : std.wall_join { at = (0b, 0b, 5b); }
-    anchor seat_1 : std.sit { at = (2b, 0b, 2b); pose = bench; }
-    anchor hinge_1 : std.door_hinge { at = (0b, 0b, 0b); side = right; swing_deg = 110deg; }
-    volume body_box : std.hitbox { from = (-1u, 0u, -1u); to = (1u, 2u, 1u); role = hurtbox; }
-    cue footstep : std.sfx { clip = walk; at = 0.2s; sound = "stone_step"; }
+    structure std_struct {
+      anchor front_door : std.entry { at = (0b, 0b, 0b); facing = north; }
+      anchor east_road : std.road { at = (5b, 0b, 0b); facing = east; }
+      anchor seam : std.wall_join { at = (0b, 0b, 5b); }
+      anchor seat_1 : std.sit { at = (2b, 0b, 2b); pose = bench; }
+      anchor hinge_1 : std.door_hinge { at = (0b, 0b, 0b); side = right; swing_deg = 110deg; }
+    }
   `,
-    'std_use.ashfox',
+    'std_struct.ashfox',
   ).unit,
 );
-assert.equal(stdUsage.ok, true, JSON.stringify(stdUsage.diagnostics));
-assert.equal(stdUsage.document.anchors.find((a) => a.id === 'seat_1')?.props.height_offset, 0.5);
+assert.equal(stdStructUsage.ok, true, JSON.stringify(stdStructUsage.diagnostics));
+assert.equal(
+  stdStructUsage.document.anchors.find((a) => a.id === 'seat_1')?.props.height_offset,
+  0.5,
+);
+const stdModelUsage = validateHooksUnit(
+  parseHooksSource(
+    `ashfox 1
+    model std_model {
+      volume body_box : std.hitbox { from = (-1u, 0u, -1u); to = (1u, 2u, 1u); role = hurtbox; }
+      cue footstep : std.sfx { clip = walk; at = 0.2s; sound = "stone_step"; }
+    }
+  `,
+    'std_model.ashfox',
+  ).unit,
+);
+assert.equal(stdModelUsage.ok, true, JSON.stringify(stdModelUsage.diagnostics));
 
 // Closed validation failures with source-owned diagnostics (including quoted enum rejection).
 const badSource = `ashfox 1
-import "../modules/game_world.ashfox" as game;
-import "../modules/game_world.ashfox" as game;
-anchor bad_1 : game.LootSpawn {
-  room = missing_room;
-  at = (0b, 0b, 0b);
-  tier = mythic;
-  chance = 1.5;
-  count = 1.5;
-  respawn = 12deg;
-  unknown_key = 123;
-  prefab = "has spaces";
-}
-anchor bad_1 : game.StormShelter { at = (0b, 0b, 0b); label = "wrong target"; }
-anchor bad_enum : game.LootSpawn { tier = "epic"; table = "t"; }
-volume bad_vol : game.StormShelter { from = (5b, 0b, 0b); to = (1b, 2b, 2b); }
-cue bad_cue : game.MeleeHitbox { at = 0.1s; from = 0.2s; to = 0.1s; frame = 1.5; sfx = "hit"; }
-mc_block missing_target = "BAD_STATE";`;
+structure bad_struct {
+  import "../modules/game_world.ashfox" as game;
+  import "../modules/game_world.ashfox" as game;
+  anchor bad_1 : game.LootSpawn {
+    room = missing_room;
+    at = (0b, 0b, 0b);
+    tier = mythic;
+    chance = 1.5;
+    count = 1.5;
+    respawn = 12deg;
+    unknown_key = 123;
+    prefab = "has spaces";
+  }
+  anchor bad_1 : game.StormShelter { at = (0b, 0b, 0b); label = "wrong target"; }
+  anchor bad_enum : game.LootSpawn { tier = "epic"; table = "t"; }
+  volume bad_vol : game.StormShelter { from = (5b, 0b, 0b); to = (1b, 2b, 2b); }
+  cue bad_cue : game.MeleeHitbox { at = 0.1s; from = 0.2s; to = 0.1s; frame = 1.5; sfx = "hit"; }
+  mc_block missing_target = "BAD_STATE";
+}`;
 const badParsed = parseHooksSource(badSource, 'bad.ashfox');
 assert.equal(badParsed.ok, true, JSON.stringify(badParsed.diagnostics));
 const badVal = validateHooksUnit(badParsed.unit, {
@@ -286,10 +303,10 @@ assert.equal(synErr.diagnostics[0]?.line, 2);
 // Transform propagation: bone hierarchy, room/floor, compound_place 90 deg, rotate 45 deg, mirror.
 const xformUnit = parseHooksSource(
   `ashfox 1
-  anchor hand_tip : std.entry { bone = hand; at = (1u, 0u, 0u); facing = north; }
-  anchor room_loot : std.sit { room = hall; at = (2b, 1b, 3b); facing = north; }
-  volume hit : std.hitbox { bone = hand; from = (0u, 0u, 0u); to = (2u, 2u, 4u); }
-  zone hall_zone { enclosure = enclosed; from = (0b, 0b, 0b); to = (4b, 3b, 6b); }
+  anchor hand_tip : std.entry { bone = hand; at = (1, 0, 0); facing = north; }
+  anchor room_loot : std.sit { room = hall; at = (2, 1, 3); facing = north; }
+  volume hit : std.hitbox { bone = hand; from = (0, 0, 0); to = (2, 2, 4); }
+  zone hall_zone { enclosure = enclosed; from = (0, 0, 0); to = (4, 3, 6); }
 `,
   'xform.ashfox',
 ).unit;

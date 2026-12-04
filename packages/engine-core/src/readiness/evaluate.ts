@@ -21,7 +21,7 @@ export const evaluateProductionReadiness = (
   const geometry = evaluateGeometryReadiness(document);
   const animation = evaluateAnimationReadiness(
     document,
-    geometry.visibleNodeIds,
+    geometry.geometryCarrierIds,
     options.requireIdle,
   );
   const findings = [...geometry.findings, ...animation.findings];

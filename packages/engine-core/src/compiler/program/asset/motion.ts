@@ -432,10 +432,16 @@ export const buildMotion = (
     waves: buildWaves(context, state, rig, declaration.waves),
     poses,
     poseKeys: buildPoseKeys(context, state, poseIds, header.duration, declaration.poseKeys),
-    iks: buildMotionIks(context, state, rig, declaration.iks),
+    iks: buildMotionIks(context, state, rig, header.duration, declaration.iks),
     secondaries: buildSecondaries(context, state, rig, declaration.secondaries),
     combat: buildCombatOps(context, state, rig, declaration.combatOps),
-    cues: buildCues(context, state, rig, declaration.cues),
+    cues: buildCues(
+      context,
+      state,
+      rig,
+      Number(header.duration.value.numerator) / Number(header.duration.value.denominator),
+      declaration.cues,
+    ),
     ...(expressions.length > 0 ? { expressions } : {}),
     span: declaration.span,
   });

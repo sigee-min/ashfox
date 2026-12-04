@@ -240,6 +240,9 @@ const parsePngChunks = (bytes: Uint8Array) => {
   return { width, height, colorType, bitDepth, plte, trns, idatParts };
 };
 
+const rgbColorKeyAlpha = (r: number, g: number, b: number, trns: Uint8Array | null): number =>
+  trns && trns.byteLength >= 6 && r === trns[1] && g === trns[3] && b === trns[5] ? 0 : 255;
+
 const expandPixelsToRgba = (
   unfiltered: Uint8Array,
   width: number,
@@ -253,10 +256,13 @@ const expandPixelsToRgba = (
   const rgba = new Uint8Array(total * 4);
   if (colorType === 2) {
     for (let i = 0; i < total; i += 1) {
-      rgba[i * 4] = unfiltered[i * 3]!;
-      rgba[i * 4 + 1] = unfiltered[i * 3 + 1]!;
-      rgba[i * 4 + 2] = unfiltered[i * 3 + 2]!;
-      rgba[i * 4 + 3] = 255;
+      const r = unfiltered[i * 3]!;
+      const g = unfiltered[i * 3 + 1]!;
+      const b = unfiltered[i * 3 + 2]!;
+      rgba[i * 4] = r;
+      rgba[i * 4 + 1] = g;
+      rgba[i * 4 + 2] = b;
+      rgba[i * 4 + 3] = rgbColorKeyAlpha(r, g, b, trns);
     }
     return rgba;
   }

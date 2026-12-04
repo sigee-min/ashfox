@@ -2,7 +2,10 @@ import type { GeneratedSdkFile, SdkGenerationOptions, SdkTargetStrategy } from '
 import { CS_HOT_RELOAD_FIELDS, CS_HOT_RELOAD_METHODS, CS_HOT_RELOAD_TYPES } from '../hotReload';
 import { UNITY_ACTOR_BODY_LINES } from './actor';
 import { CS_CROWD_METHODS, CS_CROWD_TYPES } from './crowd';
+import { CS_CLIP_FIELDS, CS_CLIP_METHODS, CS_CLIP_TYPES } from './clips';
 import { CS_INSTANCING_METHODS, CS_INSTANCING_TYPES } from './instancing';
+import { CS_SPRITE_METHODS, CS_SPRITE_TYPES } from './sprite';
+import { CS_VFX_FIELDS, CS_VFX_METHODS } from './vfx';
 import { CS_VFX_BLEND_METHODS, CS_VFX_BLEND_TYPES } from './vfxBlend';
 import { CS_WORLD_FIELDS, CS_WORLD_METHODS, CS_WORLD_TYPES } from './world';
 
@@ -15,13 +18,14 @@ const UNITY_RUNTIME_TYPES: readonly string[] = [
   '    [Serializable] public sealed class AshfoxColliderSet { public string profile = "prop"; public AshfoxColliderEntry[] colliders = Array.Empty<AshfoxColliderEntry>(); public AshfoxHitZoneEntry[] hitzones = Array.Empty<AshfoxHitZoneEntry>(); }',
   '    [Serializable] public sealed class AshfoxCrowdClipMeta { public int id; public int startRow; public int frameCount; public float durationSeconds; public string loop = "loop"; }',
   '    [Serializable] public sealed class AshfoxCrowdMeta { public string texture = ""; public string meta = ""; public int boneCount; public int texelsPerBone = 3; public int width; public int height; public int fps = 30; public string format = "rgba16f"; public float[] normalScale = Array.Empty<float>(); }',
-  '    [Serializable] public sealed class AshfoxAssetEntry { public string id = ""; public string kind = "model"; public string path = ""; public string meta = ""; public string model = ""; public string vfxSpec = ""; public string loop = ""; public float durationSeconds; public string hooks = ""; public string codec = ""; public AshfoxSoundVariant[] variants = Array.Empty<AshfoxSoundVariant>(); public AshfoxColliderSet colliders; public AshfoxDamageStateMeta damageState; public AshfoxCrowdMeta crowd; }',
+  '    [Serializable] public sealed class AshfoxAssetEntry { public string id = ""; public string kind = "model"; public string path = ""; public string meta = ""; public string model = ""; public string vfxSpec = ""; public string loop = ""; public float durationSeconds; public string hooks = ""; public string codec = ""; public AshfoxSoundVariant[] variants = Array.Empty<AshfoxSoundVariant>(); public AshfoxColliderSet colliders; public AshfoxDamageStateMeta damageState; public AshfoxCrowdMeta crowd; public string image = ""; public int width; public int height; public float pixelsPerUnit; public string filter = ""; public AshfoxNineSlice nineSlice; }',
   '    [Serializable] public sealed class AshfoxManifest { public string format = "ashfox-game-assets"; public int version = 1; public AshfoxAssetEntry[] assets = Array.Empty<AshfoxAssetEntry>(); }',
   '    [Serializable] public sealed class AshfoxHookAnchor { public string id = ""; public string schema = ""; public string bone = ""; public float[] position = Array.Empty<float>(); public float[] rotation = Array.Empty<float>(); }',
   '    [Serializable] public sealed class AshfoxHooksDocument { public int schemaVersion = 1; public string assetId = ""; public AshfoxHookAnchor[] anchors = Array.Empty<AshfoxHookAnchor>(); public AshfoxColliderSet colliders; public AshfoxDamageStateMeta damageState; }',
   '    [Serializable] public sealed class AshfoxVfxSpec { public string name = ""; public float durationSeconds = 0.5f; public int fps = 30; public string loop = "once"; public AshfoxVfxLayer[] elements = Array.Empty<AshfoxVfxLayer>(); public AshfoxVfxLayer[] bursts = Array.Empty<AshfoxVfxLayer>(); }',
   ...CS_VFX_BLEND_TYPES,
   ...CS_HOT_RELOAD_TYPES,
+  ...CS_CLIP_TYPES,
 ];
 
 const UNITY_RUNTIME_HEADER: readonly string[] = [
@@ -40,6 +44,8 @@ const UNITY_RUNTIME_HEADER: readonly string[] = [
   '        private int _frameIndex;',
   ...CS_HOT_RELOAD_FIELDS,
   ...CS_WORLD_FIELDS,
+  ...CS_CLIP_FIELDS,
+  ...CS_VFX_FIELDS,
   '        public AshfoxManifest Manifest { get; private set; }',
   '',
   '        public AshfoxManifest LoadManifestFromJson(string json)',
@@ -58,6 +64,7 @@ const UNITY_RUNTIME_HEADER: readonly string[] = [
   '        public static AshfoxHooksDocument LoadHooksFromJson(string json) => JsonUtility.FromJson<AshfoxHooksDocument>(json);',
   '        public static AshfoxVfxSpec LoadVfxSpecFromJson(string json) => JsonUtility.FromJson<AshfoxVfxSpec>(json);',
   ...CS_VFX_BLEND_METHODS,
+  ...CS_VFX_METHODS,
 ];
 
 const UNITY_RUNTIME_AUDIO: readonly string[] = [
@@ -129,35 +136,8 @@ const UNITY_RUNTIME_AUDIO: readonly string[] = [
 ];
 
 const UNITY_RUNTIME_METHODS: readonly string[] = [
-  '        public void PrewarmVfxPool(string id, GameObject prefab, int count)',
-  '        {',
-  '            if (_disposed) return;',
-  '            RegisterVfxPrefab(id, prefab);',
-  '            if (!_vfxPools.TryGetValue(id, out var pool)) { pool = new Queue<GameObject>(); _vfxPools[id] = pool; }',
-  '            for (int i = 0; i < count; i++) { var go = Instantiate(prefab, transform); go.SetActive(false); pool.Enqueue(go); }',
-  '        }',
-  '',
-  '        public GameObject SpawnVfx(string id, Transform anchor)',
-  '        {',
-  '            if (_disposed) return null;',
-  '            GameObject instance = null;',
-  '            if (_vfxPools.TryGetValue(id, out var pool) && pool.Count > 0) instance = pool.Dequeue();',
-  '            else if (_vfxPrefabs.TryGetValue(id, out var prefab)) instance = Instantiate(prefab);',
-  '            if (instance == null) return null;',
-  '            instance.transform.SetParent(anchor != null ? anchor : transform, false);',
-  '            instance.transform.localPosition = Vector3.zero; instance.transform.localRotation = Quaternion.identity;',
-  '            instance.SetActive(true); return instance;',
-  '        }',
-  '',
-  '        public void ReturnVfx(string id, GameObject instance)',
-  '        {',
-  '            if (instance == null) return;',
-  '            if (_disposed) { Destroy(instance); return; }',
-  '            instance.SetActive(false); instance.transform.SetParent(transform, false);',
-  '            if (!_vfxPools.TryGetValue(id, out var pool)) { pool = new Queue<GameObject>(); _vfxPools[id] = pool; }',
-  '            pool.Enqueue(instance);',
-  '        }',
-  '',
+  ...CS_VFX_METHODS,
+  ...CS_CLIP_METHODS,
   '        public AshfoxAssetActor Spawn(string assetId, GameObject prefab, Vector3 position, Quaternion rotation, string hooksJson = null)',
   '        {',
   '            var go = Instantiate(prefab, position, rotation);',
@@ -184,10 +164,12 @@ const UNITY_RUNTIME_METHODS: readonly string[] = [
   '                actor.TickAnimation(dt, distSq, _frameIndex);',
   '            }',
   '            _frameIndex++;',
+  '            TickVfx(dt);',
   '            foreach (var c in _crowds) { c.Update(dt); c.Render(); }',
   '        }',
   '',
   ...CS_HOT_RELOAD_METHODS,
+  ...CS_SPRITE_METHODS,
   ...CS_INSTANCING_METHODS,
   ...CS_CROWD_METHODS,
   ...CS_WORLD_METHODS,
@@ -228,12 +210,14 @@ const emitUnitySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
             'using System.Collections.Generic;',
             'using System.Globalization;',
             'using System.IO;',
+            'using System.Text;',
             'using UnityEngine;',
             'using UnityEngine.Networking;',
           ],
           [
             ...UNITY_RUNTIME_TYPES,
             ...CS_INSTANCING_TYPES,
+            ...CS_SPRITE_TYPES,
             ...CS_CROWD_TYPES,
             ...CS_WORLD_TYPES,
             ...UNITY_RUNTIME_HEADER,

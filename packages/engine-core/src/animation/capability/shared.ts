@@ -30,7 +30,7 @@ export const channelUsesMolang = (channel: TransformChannel): boolean =>
     ].some((value) => !isNumericAnimationScalar(value)),
   );
 
-const minecraftTimestampKey = (timeSeconds: number): string =>
+export const minecraftTimestampKey = (timeSeconds: number): string =>
   String(Number(timeSeconds.toFixed(4)));
 
 export const timestampCollisionIndexes = (times: readonly number[]): readonly number[] => {

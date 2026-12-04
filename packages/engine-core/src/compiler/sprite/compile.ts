@@ -17,7 +17,7 @@ import {
 import type { SpriteBuild, SpriteProduct } from './contract';
 import { buildMaterialRamps } from './ramp';
 import { paintSprite } from './paint';
-import { createCanonicalRaster } from './raster';
+import { bleedTransparentRgb, createCanonicalRaster } from './raster';
 
 const normalizeHexColors = (v: unknown): unknown => {
   if (typeof v === 'string' && /^#[0-9a-f]{6}$/iu.test(v)) return v.toUpperCase();
@@ -78,7 +78,9 @@ export const compileSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): Spr
     const [width, height] = doc.item.canvas;
     const sourceHash = digest(doc);
     const ramps = buildMaterialRamps(doc.materials);
-    const final = paintSprite(doc, 'final', ramps);
+    const painted = paintSprite(doc, 'final', ramps);
+    // Shipped texels carry bleed RGB under alpha 0 so filtered edges never darken.
+    const final = { ...painted, raster: bleedTransparentRgb(painted.raster) };
     const bytes = final.raster.rgba.copy();
     const { positions, colors } = coverage(bytes, width * height);
     if (!positions.length) {
@@ -126,29 +128,7 @@ export const compileSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): Spr
   }
 };
 
-const fillPreviewPixel = (
-  out: Uint8Array,
-  outWidth: number,
-  ox: number,
-  oy: number,
-  scale: number,
-  r: number,
-  g: number,
-  b: number,
-): void => {
-  for (let dy = 0; dy < scale; dy += 1) {
-    let rowOffset = ((oy + dy) * outWidth + ox) * 4;
-    for (let dx = 0; dx < scale; dx += 1) {
-      out[rowOffset] = r;
-      out[rowOffset + 1] = g;
-      out[rowOffset + 2] = b;
-      out[rowOffset + 3] = 255;
-      rowOffset += 4;
-    }
-  }
-};
-
-/** Presentation scaling only. Pixels are copied without interpolation. */
+/** Presentation scaling only. RGBA texels are copied without interpolation. */
 export const spritePreviewPng = (raster: CanonicalTextureRaster, scale = 16): Uint8Array => {
   if (!Number.isInteger(scale) || scale < 1 || scale > 32)
     throw new RangeError('Scale must be 1..32.');
@@ -158,20 +138,12 @@ export const spritePreviewPng = (raster: CanonicalTextureRaster, scale = 16): Ui
   assertTextureDimensions(outWidth, outHeight, 'Canonical texture');
   const src = raster.rgba.copy();
   const out = new Uint8Array(outWidth * outHeight * 4);
-  for (let y = 0; y < raster.height; y += 1) {
-    for (let x = 0; x < raster.width; x += 1) {
-      const i = (y * raster.width + x) * 4;
-      if (src[i + 3] !== 255) continue;
-      fillPreviewPixel(
-        out,
-        outWidth,
-        x * scale,
-        y * scale,
-        scale,
-        src[i]!,
-        src[i + 1]!,
-        src[i + 2]!,
-      );
+  // Nearest-neighbour copy of all four channels: translucent texels keep their alpha.
+  for (let oy = 0; oy < outHeight; oy += 1) {
+    const rowBase = Math.floor(oy / scale) * raster.width;
+    for (let ox = 0; ox < outWidth; ox += 1) {
+      const i = (rowBase + Math.floor(ox / scale)) * 4;
+      out.set(src.subarray(i, i + 4), (oy * outWidth + ox) * 4);
     }
   }
   return encodeCanonicalPng(createCanonicalRaster(outWidth, outHeight, out));

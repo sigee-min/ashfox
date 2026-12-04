@@ -8,7 +8,7 @@ sprite oak_planks {
   fill timber_base {
     material = wood.oak_timber;
     pattern plank { height = 16px; joint = 1px; seed = 23; mortar_material = wood.oak_joint; }
-    grain soft { amount = 1; seed = 41; }
+    grain soft { amount = 1; seed = 43; }
   }
   pattern grain_variation {
     material = wood.oak_timber;

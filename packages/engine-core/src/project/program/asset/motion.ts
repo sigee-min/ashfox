@@ -361,6 +361,8 @@ const GAIT_PROP_NAMES = new Set([
   'head',
 ]);
 
+const LAYER_OWN_PROPS = new Set(['mode', 'mask', 'weight', 'mirror']);
+
 const classifyLayerProp = (
   prop: AssetPropertyDecl,
   state: LayerBodyState,
@@ -372,7 +374,7 @@ const classifyLayerProp = (
     return;
   }
   const isGaitScoped = GAIT_PROP_NAMES.has(prop.name) || state.gaitKind !== null;
-  if (!isGaitScoped || prop.name === 'mask' || prop.name === 'weight' || prop.name === 'mirror') {
+  if (!isGaitScoped || LAYER_OWN_PROPS.has(prop.name)) {
     layerProps.push(prop);
     return;
   }

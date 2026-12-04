@@ -69,32 +69,29 @@ const quatFromMat4 = (m: Mat4): [number, number, number, number] => {
   return [(m02 + m20) / s, (m12 + m21) / s, 0.25 * s, (m10 - m01) / s];
 };
 
-const localPoseForAnchor = (
-  anchor: CompiledAnchor,
-  unitScale: number,
-  offset: readonly [number, number, number],
-  boneWorldMat: Mat4 | undefined,
-): {
+interface BoneLocalPose {
   readonly translation: [number, number, number];
   readonly rotation?: [number, number, number, number];
-} => {
-  const worldPos: [number, number, number] = [
-    anchor.position[0] * unitScale + (boneWorldMat ? 0 : offset[0]),
-    anchor.position[1] * unitScale + (boneWorldMat ? 0 : offset[1]),
-    anchor.position[2] * unitScale + (boneWorldMat ? 0 : offset[2]),
-  ];
-  const worldRot: [number, number, number] = [
-    anchor.rotation[0],
-    anchor.rotation[1],
-    anchor.rotation[2],
-  ];
+}
+
+/**
+ * The one bone-local pose rule for hook nodes (anchors and hitzones): a model-space
+ * meter pose is re-expressed as `inverse(boneWorld) * world`. Without a bone the pose
+ * is placed at the scene root with the export offset.
+ */
+const localPoseUnderBone = (
+  worldPos: readonly [number, number, number],
+  worldRot: [number, number, number, number] | undefined,
+  offset: readonly [number, number, number],
+  boneWorldMat: Mat4 | undefined,
+): BoneLocalPose => {
   if (!boneWorldMat) {
     return {
-      translation: worldPos,
-      ...(!isIdentityRotation(worldRot) ? { rotation: quaternionFromEuler(worldRot) } : {}),
+      translation: [worldPos[0] + offset[0], worldPos[1] + offset[1], worldPos[2] + offset[2]],
+      ...(worldRot ? { rotation: worldRot } : {}),
     };
   }
-  const worldMat = trsMat4(worldPos, quaternionFromEuler(worldRot), [1, 1, 1]);
+  const worldMat = trsMat4(worldPos, worldRot ?? [0, 0, 0, 1], [1, 1, 1]);
   const localMat = multiplyMat4(invertAffineMat4(boneWorldMat), worldMat);
   const quat = quatFromMat4(localMat);
   const hasRot = Math.abs(quat[0]) + Math.abs(quat[1]) + Math.abs(quat[2]) > 1e-6;
@@ -102,6 +99,29 @@ const localPoseForAnchor = (
     translation: [localMat[12]!, localMat[13]!, localMat[14]!],
     ...(hasRot ? { rotation: quat } : {}),
   };
+};
+
+const localPoseForAnchor = (
+  anchor: CompiledAnchor,
+  unitScale: number,
+  offset: readonly [number, number, number],
+  boneWorldMat: Mat4 | undefined,
+): BoneLocalPose => {
+  const worldRot: [number, number, number] = [
+    anchor.rotation[0],
+    anchor.rotation[1],
+    anchor.rotation[2],
+  ];
+  return localPoseUnderBone(
+    [
+      anchor.position[0] * unitScale,
+      anchor.position[1] * unitScale,
+      anchor.position[2] * unitScale,
+    ],
+    isIdentityRotation(worldRot) ? undefined : quaternionFromEuler(worldRot),
+    offset,
+    boneWorldMat,
+  );
 };
 
 const createAnchorEmptyNode = (
@@ -168,11 +188,22 @@ const attachRootHooksExtras = (
   };
 };
 
-const createHitZoneEmptyNode = (hz: ModelHitZone): GltfNode => {
-  const hasPos = hz.localCenter.some((v) => Math.abs(v) > 1e-6);
+/**
+ * Hitzone nodes carry the zone pose under their bone: the model-space center becomes
+ * a bone-local translation and the rotation keeps the zone axis-aligned in model space
+ * at rest, so `size` stays in model axes on rest-rotated bone chains.
+ */
+const createHitZoneEmptyNode = (
+  hz: ModelHitZone,
+  offset: readonly [number, number, number],
+  boneWorldMat: Mat4 | undefined,
+): GltfNode => {
+  const pose = localPoseUnderBone(hz.center, undefined, offset, boneWorldMat);
+  const hasPos = pose.translation.some((v) => Math.abs(v) > 1e-6);
   return {
     name: `hitzone_${hz.id}`,
-    ...(hasPos ? { translation: [...hz.localCenter] as [number, number, number] } : {}),
+    ...(hasPos ? { translation: pose.translation } : {}),
+    ...(pose.rotation ? { rotation: pose.rotation } : {}),
     extras: {
       ashfox: {
         hitzone: {
@@ -221,17 +252,17 @@ export const appendHooksToGltfDocument = <T extends GltfDocument>(
   const boneMap = buildBoneIndexMap(nodes);
   const worldMats = computeWorldMatrices(nodes, scenes[0]?.nodes ?? []);
   const offset = options.offset ?? [0, 0, 0];
+  const boneWorldOf = (boneIdx: number | undefined): Mat4 | undefined =>
+    boneIdx === undefined ? undefined : worldMats[boneIdx];
   for (const anchor of hooks.anchors) {
     const boneIdx = anchor.bone ? boneMap.get(anchor.bone) : undefined;
-    const boneWorld = boneIdx !== undefined ? worldMats[boneIdx] : undefined;
-    const emptyIdx =
-      nodes.push(createAnchorEmptyNode(anchor, options.unitScale, offset, boneWorld)) - 1;
-    attachNodeChild(nodes, scenes, boneIdx, emptyIdx);
+    const node = createAnchorEmptyNode(anchor, options.unitScale, offset, boneWorldOf(boneIdx));
+    attachNodeChild(nodes, scenes, boneIdx, nodes.push(node) - 1);
   }
   for (const hz of hooks.colliders?.hitzones ?? []) {
     const boneIdx = boneMap.get(hz.bone);
-    const emptyIdx = nodes.push(createHitZoneEmptyNode(hz)) - 1;
-    attachNodeChild(nodes, scenes, boneIdx, emptyIdx);
+    const node = createHitZoneEmptyNode(hz, offset, boneWorldOf(boneIdx));
+    attachNodeChild(nodes, scenes, boneIdx, nodes.push(node) - 1);
   }
   attachRootHooksExtras(nodes, scenes, hooks);
   return {

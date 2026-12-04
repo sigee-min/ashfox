@@ -3,6 +3,7 @@ import { THREE_ACTOR_SECTION, THREE_HELPERS } from './actor';
 import { THREE_INSTANCING, THREE_SOUND_POOL, THREE_TEMPLATE_CACHE } from './assets';
 import { THREE_CROWD } from './crowd';
 import { THREE_RUNTIME_SECTION, THREE_SERVICES } from './runtime';
+import { THREE_SPRITE_HELPERS, THREE_SPRITE_TYPES } from './sprite';
 import { THREE_WORLD_HELPERS, THREE_WORLD_TYPES } from './world';
 
 const THREE_MOD = 'three';
@@ -28,8 +29,8 @@ const THREE_HEADER = [
   `export interface AshfoxSoundVariant { readonly id: string; readonly file: string; readonly durationSeconds?: number; readonly sampleRate?: number; readonly channels?: number; readonly playback?: { readonly kind: string; readonly startFrame?: number; readonly endFrame?: number }; readonly loopStartSample?: number; readonly loopEndSample?: number; readonly stream?: boolean; readonly codec?: 'wav' | 'ogg'; }`,
   `export interface AshfoxCrowdClipMeta { readonly id: number; readonly startRow: number; readonly frameCount: number; readonly durationSeconds: number; readonly loop: 'once' | 'loop' | 'hold_on_last_frame'; }`,
   `export interface AshfoxCrowdMeta { readonly texture: string; readonly meta?: string; readonly boneCount: number; readonly texelsPerBone: 3; readonly width: number; readonly height: number; readonly fps: number; readonly format: 'rgba16f'; readonly normalScale?: readonly [number, number, number]; readonly clips: Readonly<Record<string, AshfoxCrowdClipMeta>>; }`,
-  `export interface AshfoxManifestAsset { readonly id: string; readonly kind: 'model' | 'structure' | 'sprite' | 'sound' | 'vfx' | 'world'; readonly path?: string; readonly meta?: string; readonly model?: string; readonly image?: string; readonly hooks?: string; readonly vfxSpec?: string; readonly loop?: 'once' | 'loop'; readonly durationSeconds?: number; readonly codec?: 'wav' | 'ogg'; readonly variants?: readonly AshfoxSoundVariant[]; readonly colliders?: AshfoxColliderSet; readonly damageState?: AshfoxDamageStateMeta; readonly crowd?: AshfoxCrowdMeta; }`,
-  'export interface AshfoxManifest { readonly format?: string; readonly version?: number; readonly baseUrl?: string; readonly assets: readonly AshfoxManifestAsset[]; }',
+  `export interface AshfoxManifestAsset { readonly id: string; readonly kind: 'model' | 'structure' | 'sprite' | 'sound' | 'vfx' | 'world'; readonly path?: string; readonly meta?: string; readonly model?: string; readonly image?: string; readonly hooks?: string; readonly vfxSpec?: string; readonly loop?: 'once' | 'loop'; readonly durationSeconds?: number; readonly codec?: 'wav' | 'ogg'; readonly variants?: readonly AshfoxSoundVariant[]; readonly colliders?: AshfoxColliderSet; readonly damageState?: AshfoxDamageStateMeta; readonly crowd?: AshfoxCrowdMeta; readonly width?: number; readonly height?: number; readonly pixelsPerUnit?: number; readonly filter?: AshfoxSpriteFilter; readonly nineSlice?: AshfoxNineSlice; }`,
+  'export interface AshfoxManifest { readonly format?: string; readonly version?: number; readonly baseUrl?: string; readonly assets: readonly AshfoxManifestAsset[]; readonly spriteAtlas?: { readonly image: { readonly path: string }; readonly manifest: { readonly path: string } }; }',
   'export interface AshfoxGltfLoaderLike { loadAsync(url: string): Promise<GLTF>; setMeshoptDecoder?(decoder: unknown): unknown; register?(plugin: (parser: GLTFParser) => GLTFLoaderPlugin): unknown; }',
   'export interface AshfoxVfxSpawnEvent { readonly id: string; readonly anchor?: string; readonly object: THREE.Object3D; readonly loop: boolean; }',
   'export interface AshfoxVfxHandle { readonly id: string; readonly object: THREE.Object3D; readonly loop: boolean; stop(): void; }',
@@ -41,7 +42,7 @@ const THREE_HEADER = [
   '  readonly onVfxSpawn?: (ev: AshfoxVfxSpawnEvent) => void; readonly onSoundPlay?: (ev: AshfoxSoundPlayEvent) => void;',
   '  /** Unresolvable or unloadable runtime assets are reported here (an uncaught error when absent), never drawn as empty placeholders. */',
   '  readonly onDiagnostic?: (diagnostic: AshfoxRuntimeDiagnostic) => void;',
-  '  readonly createMediaElement?: (url: string) => HTMLMediaElement;',
+  '  readonly createMediaElement?: (url: string) => HTMLMediaElement; readonly textureLoader?: AshfoxTextureLoaderLike;',
   '}',
   'export interface AshfoxRuntimeStats { readonly templates: number; readonly sounds: { readonly created: number; readonly active: number; readonly pooled: number }; readonly vfx: { readonly active: number; readonly pooled: number }; }',
   'export interface AshfoxInstancedGroup {',
@@ -80,6 +81,7 @@ const THREE_HEADER = [
   '  createCrowd(id: string, maxCount: number, opts?: AshfoxCrowdOptions): Promise<AshfoxCrowdHandle>;',
   '  loadWorld(idOrUrl: string, opts?: AshfoxWorldLoadOptions): Promise<AshfoxWorldHandle>;',
   '  spawnVfx(id: string, anchor: THREE.Object3D): Promise<AshfoxVfxHandle | null>;',
+  '  loadSprite(id: string): Promise<AshfoxSprite>; loadSpriteAtlas(): Promise<AshfoxSpriteAtlas>;',
   '  update(dt: number, cameraOrPos?: AshfoxCameraTarget): void; getManifest(): Promise<AshfoxManifest>; getStats(): AshfoxRuntimeStats;',
   '  enableHotReload(opts?: AshfoxHotReloadOptions): AshfoxHotReloadHandle; dispose(): void;',
   '}',
@@ -94,7 +96,9 @@ const emitThreeSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
   const content = [
     THREE_HEADER,
     THREE_WORLD_TYPES,
+    THREE_SPRITE_TYPES,
     manifestBanner + THREE_HELPERS,
+    THREE_SPRITE_HELPERS,
     THREE_TEMPLATE_CACHE,
     THREE_SOUND_POOL,
     THREE_INSTANCING,

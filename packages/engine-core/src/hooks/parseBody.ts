@@ -5,8 +5,10 @@ import type {
   HookEnclosure,
   HookEnclosureKind,
   HookFacing,
+  HookNumberUnit,
   HookParentRef,
   HookPropAssignment,
+  HookUnitKind,
   HookZoneShape,
 } from './contract';
 import type { HookToken } from './lex';
@@ -49,14 +51,84 @@ const FACING_KINDS = new Set<string>(['north', 'south', 'east', 'west', 'up', 'd
 const ENCLOSURE_KINDS = new Set<string>(['enclosed', 'semi_open', 'open', 'outdoor']);
 const ZONE_SHAPES = new Set<string>(['rect', 'octagon', 'box']);
 
+/** Model distances are 1/16 block, matching the 1 block = 16u model frame. */
+const MODEL_UNITS_PER_BLOCK = 16;
+
+/**
+ * The single authority for hook length units: each framed host accepts its canonical unit
+ * (plus plain numbers) and converts the rest; anything else is a diagnostic, never a guess.
+ */
+const HOST_LENGTH_SCALE: Partial<
+  Record<HookUnitKind, Readonly<Partial<Record<HookNumberUnit, number>>>>
+> = {
+  model: { plain: 1, unit: 1, block: MODEL_UNITS_PER_BLOCK },
+  structure: { plain: 1, block: 1 },
+  compound: { plain: 1, block: 1 },
+  sprite: { plain: 1, texel: 1 },
+};
+
+const SUFFIX: Readonly<Partial<Record<HookNumberUnit, string>>> = {
+  plain: 'plain',
+  unit: 'u',
+  block: 'b',
+  texel: 'px',
+};
+
+const lengthScale = (state: ParseState, unit: HookNumberUnit, label: string): number => {
+  const table = HOST_LENGTH_SCALE[state.unitKind];
+  // Hosts without a spatial frame (module, vfx, sound, bare hooks) accept unitless vectors only.
+  const scale = table ? table[unit] : unit === 'plain' ? 1 : undefined;
+  if (scale !== undefined) return scale;
+  const accepted = Object.keys(table ?? { plain: 1 })
+    .map((u) => SUFFIX[u as HookNumberUnit] ?? u)
+    .join(', ');
+  const where = `a ${state.unitKind} hook accepts ${accepted}`;
+  return fail(
+    state,
+    'hooks.invalid-unit',
+    `Hook "${label}" uses unit "${unit}", but ${where}.`,
+    peek(state, -1),
+    docsHint('hooks'),
+  );
+};
+
 const toVec3 = (
   val: HookAstValue,
   state: ParseState,
+  label: string,
 ): { readonly vec: Vec3; readonly space: '2d' | '3d' } => {
-  if (val.kind === 'vec3') return { vec: val.value, space: '3d' };
-  if (val.kind === 'vec2')
-    return { vec: Object.freeze([val.value[0], val.value[1], 0]), space: '2d' };
-  return fail(state, 'hooks.syntax', 'Expected 2D or 3D vector.', peek(state, -1));
+  if (val.kind !== 'vec3' && val.kind !== 'vec2') {
+    return fail(state, 'hooks.syntax', 'Expected 2D or 3D vector.', peek(state, -1));
+  }
+  const k = lengthScale(state, val.unit, label);
+  const at = (v: number): number => (v * k === 0 ? 0 : v * k);
+  if (val.kind === 'vec3') {
+    return {
+      vec: Object.freeze([at(val.value[0]), at(val.value[1]), at(val.value[2])]),
+      space: '3d',
+    };
+  }
+  return { vec: Object.freeze([at(val.value[0]), at(val.value[1]), 0]), space: '2d' };
+};
+
+const requireUnit = (
+  val: HookAstValue,
+  state: ParseState,
+  label: string,
+  allowed: readonly HookNumberUnit[],
+): void => {
+  if (
+    (val.kind === 'vec3' || val.kind === 'vec2' || val.kind === 'number') &&
+    !allowed.includes(val.unit)
+  ) {
+    fail(
+      state,
+      'hooks.invalid-unit',
+      `Hook "${label}" uses unit "${val.unit}"; expected ${allowed.join(' or ')}.`,
+      peek(state, -1),
+      docsHint('hooks'),
+    );
+  }
 };
 
 const asText = (val: HookAstValue, state: ParseState, label: string): string => {
@@ -96,9 +168,11 @@ const BODY_ATTRS: Readonly<
       if (!b.facing) b.facing = v.value as HookFacing;
       return;
     }
-    b.normal = toVec3(v, s).vec;
+    requireUnit(v, s, 'normal', ['plain']);
+    b.normal = toVec3(v, s, 'normal').vec;
   },
   rotate: (s, b, v) => {
+    requireUnit(v, s, 'rotate', ['plain', 'degree']);
     b.rotate = v.kind === 'vec3' ? v.value : Object.freeze([0, asNumber(v, s, 'rotate'), 0]);
   },
   mc_block: (s, b, v) => {
@@ -140,14 +214,14 @@ const BODY_ATTRS: Readonly<
     b.frame = asNumber(v, s, 'frame');
   },
   size: (s, b, v) => {
-    const vec = toVec3(v, s);
+    const vec = toVec3(v, s, 'size');
     b.sizeVec = vec.vec;
     b.space = vec.space;
   },
   from: (s, b, v) => {
     if (v.kind === 'number') b.fromNum = toSeconds(v);
     else {
-      const vec = toVec3(v, s);
+      const vec = toVec3(v, s, 'from');
       b.fromVec = vec.vec;
       b.space = vec.space;
     }
@@ -155,7 +229,7 @@ const BODY_ATTRS: Readonly<
   to: (s, b, v) => {
     if (v.kind === 'number') b.toNum = toSeconds(v);
     else {
-      const vec = toVec3(v, s);
+      const vec = toVec3(v, s, 'to');
       b.toVec = vec.vec;
       b.space = vec.space;
     }
@@ -164,7 +238,7 @@ const BODY_ATTRS: Readonly<
 
 const readAtAttr = (state: ParseState, body: HookBodyData, val: HookAstValue): void => {
   if (val.kind !== 'number') {
-    const vec = toVec3(val, state);
+    const vec = toVec3(val, state, 'at');
     body.atVec = vec.vec;
     body.space = vec.space;
     return;

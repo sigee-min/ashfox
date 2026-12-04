@@ -216,7 +216,11 @@ const testCreatureModelsThreeTierLod = async (): Promise<void> => {
     const b0 = Object.values(doc.scene.nodes).filter((n) => n.kind === 'bone').length;
     const b1 = Object.values(doc1.scene.nodes).filter((n) => n.kind === 'bone').length;
 
-    assert.equal(Object.values(doc1.scene.nodes).filter((n) => n.kind === 'plane').length, 0);
+    // Planes are LOD parts: expression variants always survive LOD1 with their channels.
+    for (const n of Object.values(doc.scene.nodes))
+      if (n.kind === 'plane' && n.tags?.includes('expression-variant'))
+        assert.ok(doc1.scene.nodes[n.id], `${entryName} LOD1 dropped expression plane ${n.id}`);
+    assert.ok(a1.parts.size > 0 && mesh2.partCount > 0, `${entryName} empty LOD tier`);
     assert.ok(a1.lod0TriCount <= a0.lod0TriCount * 0.55, `${entryName} LOD1 tris > 55%`);
     assert.ok(b1 <= b0, `${entryName} bones ${b0} -> ${b1}`);
     for (const clip of Object.values(doc.animations)) {

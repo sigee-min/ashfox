@@ -35,13 +35,13 @@ const workspaceConfig = (): string =>
 const compileSingle = (source: string) =>
   compileDirectoryWorkspace(workspaceConfig(), [{ path: 'assets/models/main.ashfox', source }]);
 
-// 1. Verify OKLCH ramp presets keep luma >= 0.14, monotonic luminance, and 5-stop expansion.
+// 1. Verify OKLCH ramp presets keep the authored base, monotonic luminance, and 5-stop expansion.
 for (const preset of RAMP_PRESETS) {
   const ramp3 = generateHueShiftedRamp('#9a4e32', preset);
   const ramp5 = expandRampFive(ramp3);
   assert.equal(ramp3.length, 3);
   assert.equal(ramp5.length, 5);
-  assert.ok(relativeLuminance(ramp3[0]) >= 0.14, `${preset} shadow luma >= 0.14`);
+  assert.equal(ramp3[1], '#9a4e32', `${preset} keeps the authored base`);
   assert.ok(relativeLuminance(ramp3[0]) < relativeLuminance(ramp3[1]));
   assert.ok(relativeLuminance(ramp3[1]) < relativeLuminance(ramp3[2]));
   const shadowH = hexToOklch(ramp3[0]).h;

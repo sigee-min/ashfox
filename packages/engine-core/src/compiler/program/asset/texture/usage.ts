@@ -3,6 +3,7 @@ import { cylinderChartBox } from '../../../../model/cylinderLayout';
 import type { AssetDiagnostic } from '../../../../project/program/asset/contract';
 import type { SourceSpan } from '../../../../project/source/contract';
 import { compareText } from '@ashfox/internal-contracts';
+import { geometrySizeMessage, positiveIntegral } from '../geometrySupport';
 import { visitGeometry } from '../geometryVisit';
 import type { InstantiatedComponentInstance, InstantiatedGeometryNode } from '../ir';
 import { isAssetNumberValueShape, type AssetNumberValue, type AssetValue } from '../value/contract';
@@ -243,6 +244,16 @@ const geometryUsage = (
       { path: node.sourcePath, span: size.span },
       'asset.texture.geometry-size',
       `A ${node.kind} size has the wrong exact type.`,
+    );
+    return null;
+  }
+  if (!positiveIntegral(values.map((value) => value.value))) {
+    addIssue(
+      diagnostics,
+      seen,
+      { path: node.sourcePath, span: size.span },
+      'asset.geometry-size',
+      geometrySizeMessage(node.kind),
     );
     return null;
   }

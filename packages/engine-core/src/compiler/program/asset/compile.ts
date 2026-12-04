@@ -93,7 +93,9 @@ const collectAuthoringTelemetry = (
     contract: s.contract,
     jointId: s.joint,
     origin: s.origin,
+    xAxis: s.xAxis,
     upAxis: s.upAxis,
+    zAxis: s.zAxis,
   }));
   const boneRoles = ir.bones
     .filter((b): b is typeof b & { readonly role: string } => typeof b.role === 'string')

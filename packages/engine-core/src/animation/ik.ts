@@ -7,6 +7,7 @@ import {
   mulQuat,
   quatBetweenVectors,
   rotateVec3ByQuat,
+  slerpQuat,
 } from './quat';
 
 const EPS = 1e-6;
@@ -122,6 +123,8 @@ interface FootLockFrameResult {
   readonly time: number;
   readonly footWorldPos: Vec3;
   readonly grounded: boolean;
+  /** Foot-lock window influence at this frame (0 outside every window). */
+  readonly weight: number;
   readonly ik: TwoBoneIkResult;
 }
 
@@ -201,6 +204,7 @@ export const solveFootLock = (input: FootLockInput): readonly FootLockFrameResul
       time: sample.time,
       footWorldPos: [ik.endPos[0], Math.max(input.groundY, ik.endPos[1]), ik.endPos[2]],
       grounded: active.weight > 0.5 || target[1] <= input.groundY + 0.05,
+      weight: active.weight,
       ik,
     };
   });
@@ -251,15 +255,15 @@ export const computeWorldTransforms = (
 const buildIkSamples = (
   frames: readonly IkSampledFrame[],
   clip: ClipSpec,
-  upperJoint: RigJoint,
+  geo: ResolvedLimbGeo,
   limb: IkLimbSpec,
-  upperLen: number,
-  lowerLen: number,
   targets: readonly { readonly time: number; readonly offset: Vec3 }[] | undefined,
 ) =>
   frames.map((frame, i) => {
+    const upperJoint = geo.upperJoint;
     const world = computeWorldTransforms(clip.rig.joints, frame.pose);
-    const hipPos = world.get(upperJoint.id)?.pos ?? [0, upperLen + lowerLen, 0];
+    const hipPos = world.get(upperJoint.id)?.pos ?? [0, geo.upperLen + geo.lowerLen, 0];
+    const authoredFoot = world.get(geo.endJoint.id)?.pos ?? hipPos;
     const parentWorldQuat = upperJoint.parentId
       ? (world.get(upperJoint.parentId)?.quat ?? IDENTITY_QUAT)
       : IDENTITY_QUAT;
@@ -276,11 +280,7 @@ const buildIkSamples = (
           (limb.ground ?? 0) + sample.offset[1],
           hipPos[2] + sample.offset[2],
         ]
-      : [
-          hipPos[0],
-          Math.max(limb.ground ?? 0, hipPos[1] - (upperLen + lowerLen) * 0.92),
-          hipPos[2],
-        ];
+      : authoredFoot;
     return {
       time: frame.time,
       phase: clip.duration > EPS ? frame.time / clip.duration : 0,
@@ -316,53 +316,45 @@ const writeIkFrame = (
   };
 };
 
+/** The limb's end joint: its declared end effector, else the lower joint's only child. */
+const resolveEndJoint = (clip: ClipSpec, limb: IkLimbSpec): RigJoint | undefined => {
+  if (limb.endEffectorId) return clip.rig.joints.find((j) => j.id === limb.endEffectorId);
+  const children = clip.rig.joints.filter((j) => j.parentId === limb.chain[1]);
+  return children.length === 1 ? children[0] : undefined;
+};
+
 const resolveLimbAxes = (clip: ClipSpec, limb: IkLimbSpec) => {
   const upperJoint = clip.rig.joints.find((j) => j.id === limb.chain[0]);
   const lowerJoint = clip.rig.joints.find((j) => j.id === limb.chain[1]);
-  if (!upperJoint || !lowerJoint) return null;
-  const endJoint = limb.endEffectorId
-    ? clip.rig.joints.find((j) => j.id === limb.endEffectorId)
-    : undefined;
-  const upperLen = Math.max(0.5, length3(lowerJoint.restPosition));
-  const hasEnd = endJoint !== undefined && length3(endJoint.restPosition) > EPS;
-  const lowerLen = Math.max(0.5, hasEnd ? length3(endJoint.restPosition) : upperLen);
-  const localUpperAxis: Vec3 =
-    length3(lowerJoint.restPosition) > EPS ? normalize3(lowerJoint.restPosition) : [0, -1, 0];
-  const localLowerAxis: Vec3 = hasEnd ? normalize3(endJoint.restPosition) : localUpperAxis;
-  return { upperJoint, lowerJoint, upperLen, lowerLen, localUpperAxis, localLowerAxis };
+  const endJoint = resolveEndJoint(clip, limb);
+  if (!upperJoint || !lowerJoint || !endJoint) return null;
+  if (length3(lowerJoint.restPosition) <= EPS || length3(endJoint.restPosition) <= EPS) return null;
+  const upperLen = length3(lowerJoint.restPosition);
+  const lowerLen = length3(endJoint.restPosition);
+  const localUpperAxis = normalize3(lowerJoint.restPosition);
+  const localLowerAxis = normalize3(endJoint.restPosition);
+  return { upperJoint, lowerJoint, endJoint, upperLen, lowerLen, localUpperAxis, localLowerAxis };
 };
 
 type ResolvedLimbGeo = NonNullable<ReturnType<typeof resolveLimbAxes>>;
-type IkSampleList = ReturnType<typeof buildIkSamples>;
 
-const applyFreeIkFrames = (
-  frames: IkSampledFrame[],
-  samples: IkSampleList,
-  poleDir: Vec3,
-  geo: ResolvedLimbGeo,
+const blendFrameRotations = (
+  frame: IkSampledFrame,
+  ids: readonly string[],
+  authored: readonly Quat[],
+  weight: number,
 ): void => {
-  for (let i = 0; i < frames.length; i += 1) {
-    const s = samples[i]!;
-    const ik = solveTwoBoneIk({
-      rootPos: s.hipWorldPos,
-      targetPos: s.desiredFootWorldPos,
-      poleDir,
-      upperLen: geo.upperLen,
-      lowerLen: geo.lowerLen,
-    });
-    writeIkFrame(
-      frames[i]!,
-      geo.upperJoint,
-      geo.lowerJoint,
-      s.parentWorldQuat,
-      ik.upperDir,
-      ik.lowerDir,
-      geo.localUpperAxis,
-      geo.localLowerAxis,
-    );
-  }
+  ids.forEach((id, k) => {
+    const solved = frame.pose[id]!.rotation;
+    frame.pose[id] = { ...frame.pose[id]!, rotation: slerpQuat(authored[k]!, solved, weight) };
+  });
 };
 
+/**
+ * Solve one opted-in IK limb. Gait-driven limbs follow the synthesized foot path; motion `ik`
+ * limbs keep their authored rotation and blend toward the solve only inside `foot_lock`
+ * windows (normalized clip phase) or while the authored foot would sink below the ground.
+ */
 export const applyIkLimbPass = (
   frames: IkSampledFrame[],
   clip: ClipSpec,
@@ -376,31 +368,24 @@ export const applyIkLimbPass = (
 ): void => {
   const geo = resolveLimbAxes(clip, limb);
   if (!geo) return;
+  const targets = gaitTargets[limb.id];
   const windows = limb.footLockWindows ?? gaitContacts[limb.id] ?? [];
-  const samples = buildIkSamples(
-    frames,
-    clip,
-    geo.upperJoint,
-    limb,
-    geo.upperLen,
-    geo.lowerLen,
-    gaitTargets[limb.id],
-  );
-  if (windows.length === 0) {
-    applyFreeIkFrames(frames, samples, limb.pole, geo);
-    return;
-  }
+  const samples = buildIkSamples(frames, clip, geo, limb, targets);
+  const groundY = limb.ground ?? 0;
   const solved = solveFootLock({
     samples,
     windows,
-    groundY: limb.ground ?? 0,
+    groundY,
     poleDir: limb.pole,
     upperLen: geo.upperLen,
     lowerLen: geo.lowerLen,
   });
+  const ids = [geo.upperJoint.id, geo.lowerJoint.id];
   for (let i = 0; i < frames.length; i += 1) {
+    const frame = frames[i]!;
+    const authored = ids.map((id) => frame.pose[id]!.rotation);
     writeIkFrame(
-      frames[i]!,
+      frame,
       geo.upperJoint,
       geo.lowerJoint,
       samples[i]!.parentWorldQuat,
@@ -409,5 +394,8 @@ export const applyIkLimbPass = (
       geo.localUpperAxis,
       geo.localLowerAxis,
     );
+    const sinks = samples[i]!.desiredFootWorldPos[1] < groundY - EPS;
+    const weight = targets ? 1 : Math.max(solved[i]!.weight, sinks ? 1 : 0);
+    blendFrameRotations(frame, ids, authored, weight);
   }
 };

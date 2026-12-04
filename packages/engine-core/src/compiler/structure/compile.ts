@@ -21,6 +21,7 @@ import { buildStructureBakedMesh } from './mesh/greedyMesh';
 import { computeStructureLighting } from './mesh/lighting';
 import { buildStructureLodLevels } from './mesh/lod';
 import { encodeStructureNbt } from './meta/nbt';
+import { resolveSocketAnchors, toStructureFrame } from './meta/frame';
 import { buildPlayableStructureMeta } from './meta/playableMeta';
 import { mergeInteriorHooks } from './interior/hooksBridge';
 
@@ -112,14 +113,18 @@ export const compileStructureUnits = (
     relative,
     evaluatedGridCache,
   );
-  const hooks = mergeInteriorHooks(grid, resolveHooks?.(grid, compoundChildren));
+  const gridHooks = resolveSocketAnchors(
+    grid,
+    mergeInteriorHooks(grid, resolveHooks?.(grid, compoundChildren)),
+  );
+  const hooks = toStructureFrame(grid, gridHooks);
   for (const state of grid.states) assertCatalogBlock(rootPath, state);
   const descriptors = grid.states.map(describeBlockState);
   const { lighting, lights } = computeStructureLighting(grid, descriptors, customModels);
   const bakedMesh = buildStructureBakedMesh(grid, lighting, customModels, { descriptors });
   const lodLevels = buildStructureLodLevels(grid, lighting, customModels, { descriptors });
   const playableMeta = buildPlayableStructureMeta(grid, lights, descriptors);
-  const nbt = encodeStructureNbt(grid, hooks);
+  const nbt = encodeStructureNbt(grid, gridHooks);
   const document = buildStubStructureDocument(grid, customModels);
   const audit = evaluateAudit(grid, prefabUses, lighting, bakedMesh);
   return {

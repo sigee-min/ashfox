@@ -37,6 +37,8 @@ interface PreparedLayer {
   readonly spec: LayerSpec;
   readonly tracksByKey: ReadonlyMap<string, JointTrack>;
   readonly maskSet: ReadonlySet<string> | null;
+  /** `joint:property` pairs this layer animates; replacing blends touch nothing else. */
+  readonly touched: ReadonlySet<string>;
 }
 
 interface PreparedClipEvaluator {
@@ -57,6 +59,63 @@ const buildTrackMap = (tracks: readonly JointTrack[]): Map<string, JointTrack> =
     map.set(trackKey(t.jointId, t.property), t);
   }
   return map;
+};
+
+const POSE_PROPS = [
+  ['position', 'position'],
+  ['rotationDeg', 'rotation'],
+  ['scale', 'scale'],
+] as const;
+
+const addMirroredTouched = (
+  tracks: ReadonlyMap<string, JointTrack>,
+  joints: readonly RigJoint[],
+  touched: Set<string>,
+): void => {
+  for (const joint of joints) {
+    if (!joint.mirror) continue;
+    const own = (['position', 'rotation', 'scale'] as const).some((p) =>
+      tracks.has(trackKey(joint.id, p)),
+    );
+    if (own) continue;
+    for (const p of ['position', 'rotation', 'scale'] as const) {
+      if (tracks.has(trackKey(joint.mirror, p))) touched.add(trackKey(joint.id, p));
+    }
+  }
+};
+
+const addPoseTouched = (
+  poseKeys: readonly PoseKeyframe[],
+  posesById: ReadonlyMap<string, MotionPose>,
+  touched: Set<string>,
+): void => {
+  for (const key of poseKeys) {
+    const joints = posesById.get(key.poseId)?.joints ?? {};
+    for (const [jointId, entry] of Object.entries(joints)) {
+      for (const [field, prop] of POSE_PROPS) {
+        if (entry[field]) touched.add(trackKey(jointId, prop));
+      }
+    }
+  }
+};
+
+const collectTouched = (
+  layer: LayerSpec,
+  tracks: ReadonlyMap<string, JointTrack>,
+  joints: readonly RigJoint[],
+  posesById: ReadonlyMap<string, MotionPose>,
+): ReadonlySet<string> => {
+  const touched = new Set(tracks.keys());
+  if (layer.mirrorMode) addMirroredTouched(tracks, joints, touched);
+  for (const wave of layer.waves ?? []) {
+    touched.add(trackKey(wave.jointId, wave.property));
+    if (wave.spec.kind === 'flap') {
+      touched.add(trackKey('pelvis', 'position'));
+      touched.add(trackKey('root', 'position'));
+    }
+  }
+  addPoseTouched(layer.poseKeys ?? [], posesById, touched);
+  return touched;
 };
 
 /** Pre-compile gait tracks, pose lookup, and layer track indexes once for fast 120Hz sampling. */
@@ -83,6 +142,7 @@ export const prepareLayerEvaluator = (clip: ClipSpec): PreparedClipEvaluator => 
       spec: layer,
       tracksByKey: map,
       maskSet: layer.mask ? new Set(layer.mask) : null,
+      touched: collectTouched(layer, map, clip.rig.joints, posesById),
     };
   });
 
@@ -208,15 +268,8 @@ export const hasLargeEulerStep = (
   keys: readonly Pick<JointTrack['keys'][number], 'value'>[],
 ): boolean => {
   for (let i = 0; i < keys.length - 1; i += 1) {
-    const a = keys[i]!.value;
-    const b = keys[i + 1]!.value;
-    if (
-      Math.abs(b[0] - a[0]) >= 120 ||
-      Math.abs(b[1] - a[1]) >= 120 ||
-      Math.abs(b[2] - a[2]) >= 120
-    ) {
-      return true;
-    }
+    const [a, b] = [keys[i]!.value, keys[i + 1]!.value];
+    if ([0, 1, 2].some((k) => Math.abs(b[k]! - a[k]!) >= 120)) return true;
   }
   return false;
 };
@@ -373,6 +426,50 @@ const sampleLayerJointRaw = (
   return applyLayerWaves(layer.spec.waves, joint.id, time, dur, acc);
 };
 
+const lerpVec3 = (a: Vec3, b: Vec3, w: number): Vec3 => [
+  a[0] + (b[0] - a[0]) * w,
+  a[1] + (b[1] - a[1]) * w,
+  a[2] + (b[2] - a[2]) * w,
+];
+
+interface JointAcc {
+  basePos: Vec3;
+  baseRot: Quat;
+  baseScale: Vec3;
+  addPos: Vec3;
+  addRot: Quat;
+  addScale: Vec3;
+}
+
+const accumulateJointLayer = (
+  ctx: PreparedClipEvaluator,
+  layer: PreparedLayer,
+  joint: RigJoint,
+  time: number,
+  acc: JointAcc,
+): void => {
+  if (layer.maskSet && !layer.maskSet.has(joint.id)) return;
+  const w = Math.max(0, Math.min(1, layer.spec.weight ?? 1));
+  const s = sampleLayerJointRaw(ctx, layer, joint, time);
+  if (layer.spec.mode === 'additive') {
+    acc.addPos = add3(acc.addPos, [s.position[0] * w, s.position[1] * w, s.position[2] * w]);
+    acc.addRot = mulQuat(acc.addRot, scaleQuatPower(s.rotation, w));
+    acc.addScale = mul3(acc.addScale, [
+      1 + (s.scale[0] - 1) * w,
+      1 + (s.scale[1] - 1) * w,
+      1 + (s.scale[2] - 1) * w,
+    ]);
+    return;
+  }
+  // Replacing layers only own the channels they animate; untracked joints keep the stack.
+  if (layer.touched.has(trackKey(joint.id, 'position')))
+    acc.basePos = lerpVec3(acc.basePos, s.position, w);
+  if (layer.touched.has(trackKey(joint.id, 'rotation')))
+    acc.baseRot = slerpQuat(acc.baseRot, s.rotation, w);
+  if (layer.touched.has(trackKey(joint.id, 'scale')))
+    acc.baseScale = lerpVec3(acc.baseScale, s.scale, w);
+};
+
 /** Evaluate the full layer stack (`base`, masked `override`, `additive`) for all joints at `time`. */
 export const evaluateLayerStack = (
   ctx: PreparedClipEvaluator,
@@ -380,52 +477,19 @@ export const evaluateLayerStack = (
 ): Readonly<Record<string, EvaluatedJointTransform>> => {
   const result: Record<string, EvaluatedJointTransform> = {};
   for (const joint of ctx.clip.rig.joints) {
-    let basePos: Vec3 = [0, 0, 0];
-    let baseRot: Quat = IDENTITY_QUAT;
-    let baseScale: Vec3 = [1, 1, 1];
-    let addPos: Vec3 = [0, 0, 0];
-    let addRot: Quat = IDENTITY_QUAT;
-    let addScale: Vec3 = [1, 1, 1];
-
-    for (const layer of ctx.layers) {
-      if (layer.maskSet && !layer.maskSet.has(joint.id)) continue;
-      const weight = Math.max(0, Math.min(1, layer.spec.weight ?? 1));
-      const sampled = sampleLayerJointRaw(ctx, layer, joint, time);
-      if (layer.spec.mode === 'base') {
-        basePos = sampled.position;
-        baseRot = sampled.rotation;
-        baseScale = sampled.scale;
-      } else if (layer.spec.mode === 'override') {
-        basePos = [
-          basePos[0] + (sampled.position[0] - basePos[0]) * weight,
-          basePos[1] + (sampled.position[1] - basePos[1]) * weight,
-          basePos[2] + (sampled.position[2] - basePos[2]) * weight,
-        ];
-        baseRot = slerpQuat(baseRot, sampled.rotation, weight);
-        baseScale = [
-          baseScale[0] + (sampled.scale[0] - baseScale[0]) * weight,
-          baseScale[1] + (sampled.scale[1] - baseScale[1]) * weight,
-          baseScale[2] + (sampled.scale[2] - baseScale[2]) * weight,
-        ];
-      } else {
-        addPos = add3(addPos, [
-          sampled.position[0] * weight,
-          sampled.position[1] * weight,
-          sampled.position[2] * weight,
-        ]);
-        addRot = mulQuat(addRot, scaleQuatPower(sampled.rotation, weight));
-        addScale = mul3(addScale, [
-          1 + (sampled.scale[0] - 1) * weight,
-          1 + (sampled.scale[1] - 1) * weight,
-          1 + (sampled.scale[2] - 1) * weight,
-        ]);
-      }
-    }
-
+    const acc: JointAcc = {
+      basePos: [0, 0, 0],
+      baseRot: IDENTITY_QUAT,
+      baseScale: [1, 1, 1],
+      addPos: [0, 0, 0],
+      addRot: IDENTITY_QUAT,
+      addScale: [1, 1, 1],
+    };
+    for (const layer of ctx.layers) accumulateJointLayer(ctx, layer, joint, time, acc);
     result[joint.id] = {
-      position: add3(joint.restPosition, add3(basePos, addPos)),
-      rotation: composeJointQuat(joint.restRotation, baseRot, undefined, 0, addRot),
-      scale: mul3(joint.restScale, mul3(baseScale, addScale)),
+      position: add3(joint.restPosition, add3(acc.basePos, acc.addPos)),
+      rotation: composeJointQuat(joint.restRotation, acc.baseRot, undefined, 0, acc.addRot),
+      scale: mul3(joint.restScale, mul3(acc.baseScale, acc.addScale)),
     };
   }
   return result;

@@ -1,3 +1,4 @@
+import { INFLATED_BOX_MESSAGE, isInflatedBoxValid } from '../../model/boxExtent';
 import type { CylinderNode, ProjectDocument, TaperNode, WedgeNode } from '../../model';
 import type { FindingSink } from '../contract';
 import { EPSILON, isFiniteNumber, validateVec } from '../shared/value';
@@ -21,6 +22,20 @@ const validateBoxPrimitive = (
       severity: 'error',
       message: `${node.kind} bounds must have positive dimensions.`,
       path: `${path}.bounds`,
+      entityIds: [node.id],
+    });
+  } else if (
+    isFiniteNumber(node.inflate) &&
+    !isInflatedBoxValid(
+      node.bounds.from.map((from, index) => node.bounds.to[index]! - from),
+      node.inflate,
+    )
+  ) {
+    add({
+      code: 'cube.invalid_inflate',
+      severity: 'error',
+      message: INFLATED_BOX_MESSAGE,
+      path: `${path}.inflate`,
       entityIds: [node.id],
     });
   }

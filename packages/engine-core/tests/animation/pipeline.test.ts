@@ -52,6 +52,8 @@ model creature {
     joint shin_l { parent = thigh_l; role = leg; channels = rotation; mirror = shin_r; }
     joint thigh_r { parent = pelvis; role = leg; channels = rotation; mirror = thigh_l; }
     joint shin_r { parent = thigh_r; role = leg; channels = rotation; mirror = shin_l; }
+    joint foot_l { parent = shin_l; role = leg; channels = rotation; mirror = foot_r; }
+    joint foot_r { parent = shin_r; role = leg; channels = rotation; mirror = foot_l; }
     joint tail_1 { parent = pelvis; role = tail; channels = rotation; }
     joint tail_2 { parent = tail_1; role = tail; channels = rotation; }
 
@@ -70,6 +72,8 @@ model creature {
     bind shin_l { parent_origin = (0u, -4u, 0u); }
     bind thigh_r { parent_origin = (2u, 0u, 0u); }
     bind shin_r { parent_origin = (0u, -4u, 0u); }
+    bind foot_l { parent_origin = (0u, -4u, 0u); }
+    bind foot_r { parent_origin = (0u, -4u, 0u); }
     bind tail_1 { parent_origin = (0u, 1u, 3u); }
     bind tail_2 { parent_origin = (0u, 0u, 4u); }
   }
@@ -104,6 +108,8 @@ model creature {
     bind bone shin_l to rig_port.shin_l;
     bind bone thigh_r to rig_port.thigh_r;
     bind bone shin_r to rig_port.shin_r;
+    bind bone foot_l to rig_port.foot_l;
+    bind bone foot_r to rig_port.foot_r;
     bind bone tail_1 to rig_port.tail_1;
     bind bone tail_2 to rig_port.tail_2;
     geometry {
@@ -113,9 +119,15 @@ model creature {
           bone torso { cube chest { origin = (-2u, 10u, -2u); size = (4u, 4u, 4u); surface = skin_port.body; } }
           bone head { cube skull { origin = (-2u, 14u, -2u); size = (4u, 4u, 4u); surface = skin_port.body; } }
           bone thigh_l { cube ul { origin = (-3u, 4u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } }
-          bone shin_l { cube ll { origin = (-3u, 0u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } }
+          bone shin_l {
+            cube ll { origin = (-3u, 0u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; }
+            bone foot_l { cube fl { origin = (-3u, 0u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } }
+          }
           bone thigh_r { cube ur { origin = (1u, 4u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } }
-          bone shin_r { cube lr { origin = (1u, 0u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } }
+          bone shin_r {
+            cube lr { origin = (1u, 0u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; }
+            bone foot_r { cube fr { origin = (1u, 0u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } }
+          }
           bone tail_1 { cube t1 { origin = (-1u, 7u, 2u); size = (2u, 4u, 2u); surface = skin_port.limb; } }
           bone tail_2 { cube t2 { origin = (-1u, 7u, 6u); size = (2u, 4u, 2u); surface = skin_port.limb; } }
         }

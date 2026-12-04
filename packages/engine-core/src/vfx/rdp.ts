@@ -1,10 +1,18 @@
 import type { Vec3 } from '../model/identity';
 import type { VfxQuat } from './contract';
 
+/** Squared distance from `p` to the lerp of `a`..`b` at `frac`: what LINEAR playback shows. */
+const lerpErrorSqVec3 = (p: Vec3, a: Vec3, b: Vec3, frac: number): number => {
+  const dx = p[0] - (a[0] + (b[0] - a[0]) * frac);
+  const dy = p[1] - (a[1] + (b[1] - a[1]) * frac);
+  const dz = p[2] - (a[2] + (b[2] - a[2]) * frac);
+  return dx * dx + dy * dy + dz * dz;
+};
+
 /**
- * Ramer-Douglas-Peucker over a time-sampled track. The error of dropping a key is measured
- * against what a LINEAR sampler would play at that key's time (interpolation by time, not the
- * closest point of the value-space segment), so timing such as a size-over-life ease survives.
+ * Ramer-Douglas-Peucker over a time-sampled track. Error of dropping a key is measured against
+ * what playback plays at that sample's time (time-interpolated LINEAR or held STEP), so timing and
+ * speed changes (ease curves, drag braking) survive.
  */
 const rdpIndices = <T>(
   times: readonly number[],
@@ -20,9 +28,11 @@ const rdpIndices = <T>(
   let splitIndex = -1;
   const a = items[start]!;
   const b = items[end]!;
-  const span = Math.max(1e-12, times[end]! - times[start]!);
+  const t0 = times[start]!;
+  const span = times[end]! - t0;
   for (let i = start + 1; i < end; i += 1) {
-    const d = dist(items[i]!, a, b, (times[i]! - times[start]!) / span);
+    const frac = span > 1e-12 ? (times[i]! - t0) / span : 0;
+    const d = dist(items[i]!, a, b, frac);
     if (d > maxDist) {
       maxDist = d;
       splitIndex = i;
@@ -35,17 +45,11 @@ const rdpIndices = <T>(
   }
 };
 
-const simplify = <T>(
+const pickKept = <T>(
   times: readonly number[],
   values: readonly T[],
-  epsilon: number,
-  dist: (mid: T, a: T, b: T, frac: number) => number,
+  keep: Uint8Array,
 ): { readonly times: readonly number[]; readonly values: readonly T[] } => {
-  if (times.length <= 2) return { times, values };
-  const keep = new Uint8Array(times.length);
-  keep[0] = 1;
-  keep[times.length - 1] = 1;
-  rdpIndices(times, values, 0, values.length - 1, epsilon, dist, keep);
   const outTimes: number[] = [];
   const outValues: T[] = [];
   for (let i = 0; i < times.length; i += 1) {
@@ -57,19 +61,34 @@ const simplify = <T>(
   return { times: outTimes, values: outValues };
 };
 
-/** Simplify a sampled Vec3 track within `epsilon` of its LINEAR playback. */
+/**
+ * Simplify a sampled Vec3 track within `epsilon` of the samples under the
+ * track's own playback: LINEAR compares against the time lerp of the kept
+ * keys, STEP against the held previous key.
+ */
 export const rdpSimplifyVec3 = (
   times: readonly number[],
   values: readonly Vec3[],
   epsilon: number,
-): { readonly times: readonly number[]; readonly values: readonly Vec3[] } =>
-  simplify(times, values, epsilon, (p, a, b, k) =>
-    Math.hypot(
-      p[0] - (a[0] + (b[0] - a[0]) * k),
-      p[1] - (a[1] + (b[1] - a[1]) * k),
-      p[2] - (a[2] + (b[2] - a[2]) * k),
-    ),
-  );
+  interpolation: 'LINEAR' | 'STEP' = 'LINEAR',
+): { readonly times: readonly number[]; readonly values: readonly Vec3[] } => {
+  if (times.length <= 2) return { times, values };
+  const keep = new Uint8Array(times.length);
+  keep[0] = 1;
+  keep[times.length - 1] = 1;
+  if (interpolation === 'STEP') {
+    let held = values[0]!;
+    for (let i = 1; i < values.length - 1; i += 1) {
+      if (lerpErrorSqVec3(values[i]!, held, held, 0) > epsilon * epsilon) {
+        keep[i] = 1;
+        held = values[i]!;
+      }
+    }
+    return pickKept(times, values, keep);
+  }
+  rdpIndices(times, values, 0, values.length - 1, epsilon * epsilon, lerpErrorSqVec3, keep);
+  return pickKept(times, values, keep);
+};
 
 const nlerpQuat = (a: VfxQuat, b: VfxQuat, t: number): VfxQuat => {
   const dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
@@ -92,7 +111,19 @@ export const rdpSimplifyQuat = (
   times: readonly number[],
   values: readonly VfxQuat[],
   epsilonDeg: number,
-): { readonly times: readonly number[]; readonly values: readonly VfxQuat[] } =>
-  simplify(times, values, epsilonDeg, (mid, a, b, frac) =>
-    quatAngularErrorDeg(mid, nlerpQuat(a, b, frac)),
+): { readonly times: readonly number[]; readonly values: readonly VfxQuat[] } => {
+  if (times.length <= 2) return { times, values };
+  const keep = new Uint8Array(times.length);
+  keep[0] = 1;
+  keep[times.length - 1] = 1;
+  rdpIndices(
+    times,
+    values,
+    0,
+    values.length - 1,
+    epsilonDeg,
+    (mid, a, b, frac) => quatAngularErrorDeg(mid, nlerpQuat(a, b, frac)),
+    keep,
   );
+  return pickKept(times, values, keep);
+};

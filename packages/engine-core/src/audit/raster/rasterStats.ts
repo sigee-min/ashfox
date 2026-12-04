@@ -93,6 +93,10 @@ const classifyIsolatedAt = (
   return packed >>> 8 === neighbors ? 2 : 1;
 };
 
+/**
+ * Isolated-noise counts over texels a visible face samples (`usedPixels`, filled
+ * by sampleFacePixels). Unused atlas space and background never dilute the rate.
+ */
 const measureBufferNoise = (
   buf: RasterBuffer,
 ): { readonly eligible: number; readonly isolated: number } => {
@@ -100,6 +104,7 @@ const measureBufferNoise = (
   let isolated = 0;
   for (let y = 0; y < buf.height; y += 1) {
     for (let x = 0; x < buf.width; x += 1) {
+      if (buf.usedPixels[y * buf.width + x] !== 1) continue;
       const code = classifyIsolatedAt(buf.rgba, buf.lumas, buf.width, buf.height, x, y);
       if (code === 0) continue;
       eligible += 1;

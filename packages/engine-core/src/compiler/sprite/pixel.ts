@@ -1,5 +1,5 @@
 import type { SpriteGrain, SpritePatternSpec, SpriteShade } from '../../project/sprite/contract';
-import { lerpOklchHex } from '../../textures/oklch';
+import { mixOklabHex } from '../../textures/oklch';
 import type { SpritePixelEvidence } from './contract';
 import { evaluatePattern, type PatternSample } from './patterns';
 import type { FiveToneRamp } from './ramp';
@@ -47,7 +47,7 @@ const resolvePixelHex = (
   blend: number | undefined,
 ): string =>
   blend !== undefined && blend > 0 && blend < 1
-    ? lerpOklchHex(baseRamp[tone]!, patRamp[tone]!, blend)
+    ? mixOklabHex(baseRamp[tone]!, patRamp[tone]!, blend)
     : patRamp[tone]!;
 
 const evalPixelPattern = (ctx: PixelPaintContext, input: ShadedPixelInput): PatternSample =>
