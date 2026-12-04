@@ -61,6 +61,7 @@ export { validateProjectDocument } from '../validation/project/validate';
 export { type InvariantFinding } from '../validation/contract';
 export { CANONICAL_IDLE_CLIP_NAME } from '../animation/idle/contract';
 export { inspectNativeSource } from '../project/directory/source';
+export { canonicalSourceNewlines } from '../project/workspace/path';
 export {
   readDirectoryWorkspace,
   isDirectorySource,

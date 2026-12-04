@@ -1,3 +1,5 @@
 *.ashfox text eol=lf
+.ashfoxworkspace text eol=lf
+.ashfoxworkspace.mjs text eol=lf
 
 scripts/release/project/* text eol=lf

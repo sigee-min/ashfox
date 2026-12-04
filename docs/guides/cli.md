@@ -35,8 +35,11 @@ npx --no-install ashfox build assets/assets/sprites/sword.ashfox --json
 
 Run from the repository where you installed the CLI. `init` creates a new folder
 with grouped `assets/{models,sprites,sounds,structures,module}/` sources,
-`.ashfoxworkspace.mjs`, the `assets.mjs` game adapter, and a `.gitignore` for root `build/`
-from that compiler's bundled starter.
+`.ashfoxworkspace.mjs`, the `assets.mjs` game adapter, a `.gitignore` for root `build/`,
+and a `.gitattributes` that keeps sources LF from that compiler's bundled starter.
+The compiler reads CRLF and CR line endings as LF before hashing and parsing, so Windows and
+Unix checkouts build identical hashes. Relative imports must match the on-disk file name
+case exactly on every OS.
 Its parent must exist. Existing folders (even empty ones), files, and symlinks are
 refused; no existing project is merged or rewritten. It does not install npm
 packages or contact the network. A write failure
@@ -136,6 +139,6 @@ See [Render and check one asset](observe.md) for preview block declarations, mem
 `check` and `build` accept `.ashfoxworkspace.mjs`, including ancestor discovery
 for source builds. This is trusted Node ESM, evaluated to the existing version-2
 workspace contract. `init <new-folder>` creates canonical `assets/{models,sprites,sounds,structures,module}/` sources,
-this configuration, a game adapter, and a `.gitignore` for root `build/`.
+this configuration, a game adapter, a `.gitignore` for root `build/`, and a `.gitattributes`.
 See the [complete convention](repository-layout.md), including evaluation limits,
 output identities, and migration from existing JSON workspaces.

@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
+  canonicalSourceNewlines,
   isStdLibraryLogicalPath,
   mergeVirtualLibraryFiles,
   virtualLibraryLogicalPath,
@@ -32,7 +33,7 @@ const normalizeStdEntries = (
     const spec = isStdLibraryLogicalPath(key)
       ? virtualLibrarySpecifierFromPath(key)
       : virtualLibrarySpecifierFromPath(`library/${key}.ashfox`);
-    if (spec) sorted.push([spec, source]);
+    if (spec) sorted.push([spec, canonicalSourceNewlines(source)]);
   }
   sorted.sort((a, b) => compareText(a[0], b[0]));
   return new Map(sorted);
@@ -83,7 +84,9 @@ const recordStdFile = (state: StdWalkState, relative: string): void => {
   const logicalPath = `library/std/${relative}`;
   const spec = virtualLibrarySpecifierFromPath(logicalPath);
   if (!spec) return;
-  const source = fs.readFileSync(contained(state.baseDir, relative), 'utf8');
+  const source = canonicalSourceNewlines(
+    fs.readFileSync(contained(state.baseDir, relative), 'utf8'),
+  );
   state.bytes += Buffer.byteLength(source);
   if (state.entries.length >= MAX_STD_FILES || state.bytes > MAX_STD_BYTES) {
     throw new BuildFailure('source.budget', logicalPath);

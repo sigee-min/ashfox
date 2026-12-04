@@ -2,6 +2,7 @@ import { compareText } from '@ashfox/internal-contracts';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
+  canonicalSourceNewlines,
   isDirectorySource,
   readDirectoryWorkspace,
   matchDirectoryPattern,
@@ -32,7 +33,7 @@ const readText = (file: string, limit: number): string => {
     ) {
       throw new BuildFailure('source.changed', file);
     }
-    return STRICT_UTF8_DECODER.decode(bytes);
+    return canonicalSourceNewlines(STRICT_UTF8_DECODER.decode(bytes));
   } finally {
     fs.closeSync(descriptor);
   }
