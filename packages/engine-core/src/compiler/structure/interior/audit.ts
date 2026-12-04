@@ -25,6 +25,7 @@ import {
   type VanillaNbtLoweringIR,
 } from './contract';
 
+import { evaluateInteriorSemanticGates } from './facingAudit';
 export interface InteriorAuditInput {
   readonly room: InteriorRoomInput;
   readonly ir: InteriorSubVoxelIR;
@@ -272,7 +273,8 @@ const makeGate = (
   passed: boolean,
   message: string,
   fix: string,
-): InteriorAuditGate => ({ id, passed, message, fix });
+  targets?: readonly string[],
+): InteriorAuditGate => ({ id, passed, message, fix, ...(targets ? { targets } : {}) });
 
 const buildGates = (
   metrics: InteriorAuditMetrics,
@@ -280,6 +282,9 @@ const buildGates = (
   doorsConnected: boolean,
 ): readonly InteriorAuditGate[] => {
   const nbtOk = input.nbt ? input.nbt.clearance.passed : true;
+  const semanticGates = evaluateInteriorSemanticGates(input.room, input.ir).map((g) =>
+    makeGate(g.id, g.passed, g.message, g.fix, g.targets),
+  );
   return [
     makeGate(
       'vanilla_headroom',
@@ -315,6 +320,7 @@ const buildGates = (
       `Emitted ${metrics.playable_hook_count} playable/audio interior hook(s).`,
       'Emit sit, hinge/slide, toggle_light, station, and spatial audio emitter hooks.',
     ),
+    ...semanticGates,
   ];
 };
 

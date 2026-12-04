@@ -25,10 +25,14 @@ import {
   type StyleMaterials,
 } from './propsGeo';
 import {
+  buildBedBoxes,
   buildChairBoxes,
   buildCushionBoxes,
   buildFireplaceBoxes,
+  buildNightstandBoxes,
+  buildRugBoxes,
   buildShelvingBoxes,
+  buildStoolBoxes,
   buildStorageBoxes,
   buildTerminalBoxes,
 } from './propsUnits';
@@ -58,7 +62,7 @@ interface CompiledPropsBundle {
 }
 
 const SURFACE_HEIGHT_MAP: ReadonlyMap<string, number> = new Map(
-  'table:16,tables:16,dining_set:16,low_table:8,counter:14,l_counter:14,terminal:12,terminals:12,console_terminal:12,fireplace:25,cabinet:24,display_case:25.5,shelving:28,wall_shelf:1.5,barrel_rack:14,sofa:8.5,sofas:8.5,chair:8.5,swivel_chair:9,cushion:2.8,cushions:2.8,holo_screen:3,custom_prop:8'
+  'table:16,tables:16,dining_set:16,low_table:8,counter:14,l_counter:14,terminal:12,terminals:12,console_terminal:12,fireplace:25,cabinet:24,wardrobe:30.5,nightstand:12.4,bed:9.4,display_case:25.5,shelving:28,wall_shelf:1.5,barrel_rack:14,sofa:8.5,sofas:8.5,chair:8.5,swivel_chair:9,stool:11.4,cushion:2.8,cushions:2.8,rug:0.75,holo_screen:3,custom_prop:8'
     .split(',')
     .map((row) => {
       const [k, v] = row.split(':');
@@ -70,10 +74,10 @@ export const propSurfaceHeight16 = (kind: InteriorPropKind): number =>
   SURFACE_HEIGHT_MAP.get(kind) ?? 8;
 
 const SEAT_KINDS: ReadonlySet<string> = new Set(
-  'chair,swivel_chair,sofa,sofas,cushion,cushions,dining_set'.split(','),
+  'chair,swivel_chair,stool,sofa,sofas,cushion,cushions,dining_set'.split(','),
 );
 const STATION_KINDS: ReadonlySet<string> = new Set(
-  'table,tables,low_table,counter,l_counter,terminal,terminals,console_terminal,dining_set'.split(
+  'table,tables,low_table,counter,l_counter,terminal,terminals,console_terminal,dining_set,bed,nightstand'.split(
     ',',
   ),
 );
@@ -170,8 +174,12 @@ const PROP_DRAFT_BUILDERS: Readonly<
   sofas: (c) => buildSofaBoxes(c.w16, c.mat, c.joins),
   chair: (c) => buildChairBoxes(c.mat, false),
   swivel_chair: (c) => buildChairBoxes(c.mat, true),
+  stool: (c) => buildStoolBoxes(c.mat),
   cushion: (c) => buildCushionBoxes(c.mat),
   cushions: (c) => buildCushionBoxes(c.mat),
+  rug: (c) => buildRugBoxes(c.w16, c.d16, c.mat),
+  bed: (c) => buildBedBoxes(c.w16, c.d16, c.mat),
+  nightstand: (c) => buildNightstandBoxes(c.mat),
   shelving: (c) => buildShelvingBoxes(c.w16, c.mat, c.spec.mount_on === 'wall', c.seed),
   wall_shelf: (c) => buildShelvingBoxes(c.w16, c.mat, true, c.seed),
   terminal: (c) => buildTerminalBoxes(c.w16, c.mat, c.joins),
@@ -181,7 +189,12 @@ const PROP_DRAFT_BUILDERS: Readonly<
   barrel_rack: (c) => buildStorageBoxes('barrel_rack', c.w16, c.mat),
   display_case: (c) => buildStorageBoxes('display_case', c.w16, c.mat),
   cabinet: (c) => buildStorageBoxes('cabinet', c.w16, c.mat),
+  wardrobe: (c) => buildStorageBoxes('wardrobe', c.w16, c.mat),
   holo_screen: (c) => buildStorageBoxes('holo_screen', c.w16, c.mat),
+  hearth_lounge: (c) => [box16('hearth_base', 0, 0, 0, c.w16, 1, c.d16, c.mat.fabric)],
+  study_nook: (c) => [box16('nook_base', 0, 0, 0, c.w16, 1, c.d16, c.mat.wood)],
+  tavern_bar: (c) => [box16('bar_base', 0, 0, 0, c.w16, 1, c.d16, c.mat.wood)],
+  bedroom_suite: (c) => [box16('suite_base', 0, 0, 0, c.w16, 1, c.d16, c.mat.wood)],
   custom_prop: (c) => [box16('mount_base', 4, 0, 4, 12, 8, 12, c.mat.accent)],
 };
 
@@ -347,7 +360,7 @@ const collectPropHooks = (
       station_kind: spec.kind,
     });
   }
-  if (spec.kind === 'cabinet' || spec.kind === 'display_case') {
+  if (spec.kind === 'cabinet' || spec.kind === 'wardrobe' || spec.kind === 'display_case') {
     hooks.push({
       kind: 'hinge',
       id: `hinge_${spec.id}`,
@@ -397,7 +410,10 @@ export const compileInteriorProp = (
   const [wB, dB] = spec.size ?? [1, 1];
   const [w16, d16] = [wB * SUBVOXEL_UNITS_PER_BLOCK, dB * SUBVOXEL_UNITS_PER_BLOCK];
   const isMovableSeat =
-    spec.kind === 'chair' || spec.kind === 'swivel_chair' || spec.kind === 'cushion';
+    spec.kind === 'chair' ||
+    spec.kind === 'swivel_chair' ||
+    spec.kind === 'stool' ||
+    spec.kind === 'cushion';
   const tr = computeOrganicTransform(seed, spec.id, organic, spec.rotation_deg, isMovableSeat);
   const origin16: Vec3 = [
     spec.at[0] * SUBVOXEL_UNITS_PER_BLOCK + tr.offset_x_16,

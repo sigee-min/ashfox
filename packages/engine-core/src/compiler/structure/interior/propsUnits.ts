@@ -42,6 +42,63 @@ const diningChairRows = (mat: StyleMaterials): BoxRow[] => [
 export const buildChairBoxes = (mat: StyleMaterials, isSwivel: boolean): readonly LocalBoxDraft[] =>
   toBoxes(isSwivel ? swivelChairRows(mat) : diningChairRows(mat));
 
+export const buildStoolBoxes = (mat: StyleMaterials): readonly LocalBoxDraft[] =>
+  toBoxes([
+    ['leg_fl', 4.4, 0, 4.4, 5.6, 9.8, 5.6, mat.darkWood],
+    ['leg_fr', 10.4, 0, 4.4, 11.6, 9.8, 5.6, mat.darkWood],
+    ['leg_bl', 4.4, 0, 10.4, 5.6, 9.8, 11.6, mat.darkWood],
+    ['leg_br', 10.4, 0, 10.4, 11.6, 9.8, 11.6, mat.darkWood],
+    ['ring_n', 5.2, 3.2, 4.6, 10.8, 4.0, 5.4, mat.metal],
+    ['ring_s', 5.2, 3.2, 10.6, 10.8, 4.0, 11.4, mat.metal],
+    ['ring_w', 4.6, 3.2, 5.4, 5.4, 4.0, 10.6, mat.metal],
+    ['ring_e', 10.6, 3.2, 5.4, 11.4, 4.0, 10.6, mat.metal],
+    ['seat_rim', 3.4, 9.6, 3.4, 12.6, 10.6, 12.6, mat.wood],
+    ['seat_pad', 4.0, 10.6, 4.0, 12.0, 11.4, 12.0, mat.fabric],
+  ]);
+
+export const buildRugBoxes = (
+  w16: number,
+  d16: number,
+  mat: StyleMaterials,
+): readonly LocalBoxDraft[] => {
+  const [mw, md] = [Math.min(4, w16 * 0.2), Math.min(4, d16 * 0.2)];
+  return toBoxes([
+    ['fringe_n', 1, 0, 0.2, w16 - 1, 0.3, 1.0, mat.trim],
+    ['fringe_s', 1, 0, d16 - 1.0, w16 - 1, 0.3, d16 - 0.2, mat.trim],
+    ['border', 0.8, 0, 1.0, w16 - 0.8, 0.45, d16 - 1.0, mat.darkWood],
+    ['field', 2.4, 0.15, 2.4, w16 - 2.4, 0.55, d16 - 2.4, mat.fabric],
+    ['medallion', w16 / 2 - mw, 0.35, d16 / 2 - md, w16 / 2 + mw, 0.65, d16 / 2 + md, mat.accent],
+  ]);
+};
+
+export const buildBedBoxes = (
+  w16: number,
+  d16: number,
+  mat: StyleMaterials,
+): readonly LocalBoxDraft[] =>
+  toBoxes([
+    ...cornerRows('leg', 1.2, w16 - 1.2, 1.2, d16 - 1.2, 1.8, 0, 3.0, mat.darkWood),
+    ['frame', 1.0, 3.0, 1.0, w16 - 1.0, 6.2, d16 - 1.0, mat.wood],
+    ['headboard', 0.6, 2.5, d16 - 3.2, w16 - 0.6, 17.5, d16 - 0.4, mat.darkWood],
+    ['head_cap', 0.2, 17.5, d16 - 3.6, w16 - 0.2, 19.0, d16, mat.trim],
+    ['footboard', 0.8, 3.0, 0.6, w16 - 0.8, 8.6, 2.2, mat.darkWood],
+    ['mattress', 1.6, 6.2, 2.2, w16 - 1.6, 8.8, d16 - 3.2, 'plaster_cream'],
+    ['blanket', 1.4, 6.4, 2.0, w16 - 1.4, 9.4, d16 - 9.5, mat.fabric],
+    ['pillow', 3.0, 8.8, d16 - 8.2, w16 - 3.0, 11.2, d16 - 3.6, 'plaster_white'],
+  ]);
+
+export const buildNightstandBoxes = (mat: StyleMaterials): readonly LocalBoxDraft[] =>
+  toBoxes([
+    ...cornerRows('foot', 1.4, 14.6, 2.0, 15.0, 1.4, 0, 2.0, mat.metal),
+    ['carcass', 1.0, 2.0, 2.0, 15.0, 11.2, 15.5, mat.darkWood],
+    ['drawer', 1.8, 5.6, 1.3, 14.2, 10.2, 2.0, mat.wood],
+    ['knob', 6.8, 7.4, 0.7, 9.2, 8.4, 1.3, mat.metal],
+    ['top', 0.4, 11.2, 1.2, 15.6, 12.4, 16.0, mat.trim],
+    ['lamp_base', 6.0, 12.4, 6.5, 10.0, 13.2, 10.5, mat.metal],
+    ['lamp_stem', 7.4, 13.2, 7.9, 8.6, 15.0, 9.1, mat.metal],
+    ['lamp_glow', 6.4, 15.0, 6.9, 9.6, 17.0, 10.1, mat.accent, 'emissive', mat.emissiveColor],
+  ]);
+
 export const buildCushionBoxes = (mat: StyleMaterials): readonly LocalBoxDraft[] =>
   toBoxes([
     ['pad', 2, 0, 2, 14, 2, 14, mat.fabric],
@@ -187,13 +244,25 @@ const cabinetBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[
     ['crown', 0, 22, 1, w16, 24, 16, mat.trim],
   ]);
 
+const wardrobeBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] =>
+  toBoxes([
+    ...cornerRows('foot', 1.0, w16 - 1.0, 2.0, 15.0, 1.6, 0, 2.0, mat.darkWood),
+    ['carcass', 0.6, 2.0, 2.0, w16 - 0.6, 28.5, 15.6, mat.darkWood],
+    ['door_l', 1.4, 3.0, 1.2, w16 / 2 - 0.3, 27.5, 2.0, mat.wood],
+    ['door_r', w16 / 2 + 0.3, 3.0, 1.2, w16 - 1.4, 27.5, 2.0, mat.wood],
+    ['handle_l', w16 / 2 - 1.8, 13.5, 0.6, w16 / 2 - 1.0, 16.5, 1.2, mat.metal],
+    ['handle_r', w16 / 2 + 1.0, 13.5, 0.6, w16 / 2 + 1.8, 16.5, 1.2, mat.metal],
+    ['crown', 0, 28.5, 0.8, w16, 30.5, 16.0, mat.trim],
+  ]);
+
 export const buildStorageBoxes = (
-  kind: 'barrel_rack' | 'display_case' | 'cabinet' | 'holo_screen',
+  kind: 'barrel_rack' | 'display_case' | 'cabinet' | 'wardrobe' | 'holo_screen',
   w16: number,
   mat: StyleMaterials,
 ): readonly LocalBoxDraft[] => {
   if (kind === 'barrel_rack') return barrelRackBoxes(w16, mat);
   if (kind === 'display_case') return displayCaseBoxes(w16, mat);
   if (kind === 'holo_screen') return holoScreenBoxes(w16, mat);
+  if (kind === 'wardrobe') return wardrobeBoxes(w16, mat);
   return cabinetBoxes(w16, mat);
 };

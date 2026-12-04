@@ -8,6 +8,12 @@ import {
   type SubVoxelBoxIR,
 } from './contract';
 import { compileAllDraperies } from './drapery';
+import {
+  WALL_BACKED_KINDS,
+  frontCellsOfRect,
+  propCellRect,
+  solvePropFacings,
+} from './facingSolver';
 import { compileInteriorProps, type CustomPropMount } from './props';
 import { hashSeed01 } from './propsGeo';
 import {
@@ -65,24 +71,69 @@ const canPlacePropAt = (
   if (!propFitsBounds(spec, x, z, bounds)) return false;
   const coords = propFootprintCoords(spec, x, z, bounds);
   const allowWindow = !TALL_WALL_PROPS.has(spec.kind);
-  const highMount = spec.mount_on === 'wall' || spec.mount_on === 'ceiling';
+  const highMount =
+    (spec.mount_on === 'wall' && spec.kind !== 'holo_screen') || spec.mount_on === 'ceiling';
+  const isRug = spec.kind === 'rug';
   const span = propSpanY(spec);
   return coords.every(([cx, cz]) => {
     if (cx < bounds.x0 || cx > bounds.x1 || cz < bounds.z0 || cz > bounds.z1) return false;
     const c = cellKey(cx, cz);
+    if (isCellBlockedAt(stairCells, c, span)) return false;
+    if (highMount) return true;
+    if (isRug) return !isCellBlockedAt(doorClear, c, span);
     return (
-      !isCellBlockedAt(stairCells, c, span) &&
-      (highMount ||
-        (!isCellBlockedAt(occupied, c, span) && !isCellBlockedAt(doorClear, c, span))) &&
+      !isCellBlockedAt(occupied, c, span) &&
+      !isCellBlockedAt(doorClear, c, span) &&
       (allowWindow || !isCellBlockedAt(winClear, c, span))
     );
   });
+};
+
+const hasAdjacentOpenCell = (
+  x: number,
+  z: number,
+  bounds: ZoneFootprint,
+  occupied: OccupiedMap,
+  span: { readonly y0: number; readonly y1: number },
+): boolean => {
+  for (const [dx, dz] of [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ] as const) {
+    const [nx, nz] = [x + dx, z + dz];
+    if (nx < bounds.x0 || nx > bounds.x1 || nz < bounds.z0 || nz > bounds.z1) continue;
+    if (!isCellBlockedAt(occupied, cellKey(nx, nz), span)) return true;
+  }
+  return false;
+};
+
+const candidatePenalty = (
+  spec: InteriorPropSpec,
+  x: number,
+  z: number,
+  bounds: ZoneFootprint,
+  occupied: OccupiedMap,
+  reservedFront: OccupiedMap,
+  span: { readonly y0: number; readonly y1: number },
+): number => {
+  let pen = hasAdjacentOpenCell(x, z, bounds, occupied, span) ? 0 : 25;
+  for (const [cx, cz] of propFootprintCoords(spec, x, z, bounds)) {
+    if (isCellBlockedAt(reservedFront, cellKey(cx, cz), span)) pen += 18;
+  }
+  if (WALL_BACKED_KINDS.has(spec.kind)) {
+    const hugsWall = x === bounds.x0 || x === bounds.x1 || z === bounds.z0 || z === bounds.z1;
+    if (!hugsWall) pen += 6;
+  }
+  return pen;
 };
 
 const findCandidatePlacement = (
   spec: InteriorPropSpec,
   room: InteriorRoomInput,
   occupied: OccupiedMap,
+  reservedFront: OccupiedMap,
   doorClear: OccupiedMap,
   winClear: OccupiedMap,
   stairCells: OccupiedMap,
@@ -93,12 +144,17 @@ const findCandidatePlacement = (
     return [ax, az];
   }
   const [sx, sz] = [Math.round(ax), Math.round(az)];
+  const span = propSpanY(spec);
   const candidates: [number, number, number][] = [];
   for (let z = bounds.z0; z <= bounds.z1; z += 1) {
     for (let x = bounds.x0; x <= bounds.x1; x += 1) {
       if (canPlacePropAt(spec, x, z, bounds, occupied, doorClear, winClear, stairCells)) {
+        const pen = candidatePenalty(spec, x, z, bounds, occupied, reservedFront, span);
         const dist =
-          Math.abs(x - sx) + Math.abs(z - sz) + hashSeed01(room.seed, `${spec.id}:${x},${z}`) * 0.1;
+          Math.abs(x - sx) +
+          Math.abs(z - sz) +
+          pen +
+          hashSeed01(room.seed, `${spec.id}:${x},${z}`) * 0.1;
         candidates.push([dist, x, z]);
       }
     }
@@ -147,22 +203,40 @@ const resolvePropSpecs = (
   placements: Omit<ResolvedPropPlacement, 'surface_y_16'>[];
 } => {
   const occupied = collectStructuralOccupied(room, structuralBoxes);
+  const reservedFront: OccupiedMap = new Map();
   const doorClear = collectDoorClearZones(room.openings);
   const winClear = collectWindowZones(room.openings);
   const stairCells = collectStairCells(room);
   const resolvedSpecs: InteriorPropSpec[] = [];
   const placements: Omit<ResolvedPropPlacement, 'surface_y_16'>[] = [];
   for (const spec of room.props ?? []) {
-    const [rx, rz] = findCandidatePlacement(spec, room, occupied, doorClear, winClear, stairCells);
+    const [rx, rz] = findCandidatePlacement(
+      spec,
+      room,
+      occupied,
+      reservedFront,
+      doorClear,
+      winClear,
+      stairCells,
+    );
     const nudged = rx !== spec.at[0] || rz !== spec.at[2];
     const nextAt: Vec3 = nudged ? [rx, spec.at[1], rz] : spec.at;
-    if (spec.mount_on !== 'wall' && spec.mount_on !== 'ceiling') {
+    const placedSpec: InteriorPropSpec = { ...spec, at: nextAt };
+    if (
+      !(spec.mount_on === 'wall' && spec.kind !== 'holo_screen') &&
+      spec.mount_on !== 'ceiling' &&
+      spec.kind !== 'rug'
+    ) {
       const bounds = resolveZoneRect(room, spec.zone_id);
-      const { y0, y1 } = propSpanY(spec);
-      for (const [cx, cz] of propFootprintCoords(spec, rx, rz, bounds))
+      const { y0, y1 } = propSpanY(placedSpec);
+      for (const [cx, cz] of propFootprintCoords(placedSpec, rx, rz, bounds)) {
         addOccupied(occupied, cellKey(cx, cz), y0, y1);
+      }
+      for (const [fx, fz] of frontCellsOfRect(propCellRect(placedSpec), placedSpec.facing)) {
+        addOccupied(reservedFront, cellKey(fx, fz), y0, y1);
+      }
     }
-    resolvedSpecs.push({ ...spec, at: nextAt });
+    resolvedSpecs.push(placedSpec);
     placements.push({ id: spec.id, original_at: spec.at, resolved_at: nextAt, nudged });
   }
   return { resolvedSpecs, placements };
@@ -190,7 +264,8 @@ export const solveInteriorLayout = (
   structuralBoxes: readonly SubVoxelBoxIR[] = [],
 ): SolvedRoomLayout => {
   const { resolvedSpecs, placements } = resolvePropSpecs(room, structuralBoxes);
-  const compiledProps = compileInteriorProps(resolvedSpecs, room.style_dna, room.seed);
+  const facingSpecs = solvePropFacings(room, resolvedSpecs, structuralBoxes);
+  const compiledProps = compileInteriorProps(facingSpecs, room.style_dna, room.seed);
   const placed_props: ResolvedPropPlacement[] = placements.map((p) => ({
     ...p,
     surface_y_16: compiledProps.surface_y_map.get(p.id) ?? 0,
@@ -214,6 +289,6 @@ export const solveInteriorLayout = (
     hooks,
     clearance,
     placed_props,
-    resolved_room: { ...room, props: resolvedSpecs, stories: resolvedStories },
+    resolved_room: { ...room, props: facingSpecs, stories: resolvedStories },
   };
 };

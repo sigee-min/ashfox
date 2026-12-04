@@ -52,9 +52,9 @@ structure scifi_airlock {
           cabinet { size = (2, 1); }
         }
         centerpiece {
-          on = se;
+          on = sw;
           holo_screen holo_map { size = (2, 1); }
-          swivel_chair { on = west; }
+          swivel_chair { on = east; }
         }
         drapery cables { kind = cables; on = ceiling_span; }
         lighting { kind = led_strip; color = "#4ce8ff"; }

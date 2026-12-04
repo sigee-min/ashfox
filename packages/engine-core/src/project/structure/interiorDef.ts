@@ -98,6 +98,7 @@ export interface InteriorPropAst {
   readonly size?: IntVec2;
   readonly length?: number;
   readonly facing?: CardinalFacing;
+  readonly facing_explicit?: boolean;
   readonly style_override?: InteriorArchKind;
   readonly seat_count?: number;
   readonly auto_join?: boolean;
