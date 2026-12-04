@@ -10,4 +10,9 @@ export {
   type DeepPartial,
   type WaterStyleMode,
 } from './contract';
-export { resolveSettings, resolveSettingsValue, validateSettingsLayer } from './resolve';
+export {
+  hasSettingsOverride,
+  resolveSettings,
+  resolveSettingsValue,
+  validateSettingsLayer,
+} from './resolve';

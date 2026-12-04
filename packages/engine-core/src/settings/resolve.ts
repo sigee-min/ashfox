@@ -208,3 +208,21 @@ export const resolveSettings = (
 /** Resolves a scalar where an explicit per-asset value wins over injected settings. */
 export const resolveSettingsValue = <T>(explicitAssetValue: T | undefined, settingValue: T): T =>
   explicitAssetValue !== undefined ? explicitAssetValue : settingValue;
+
+const hasWorldOverride = (world: AshfoxSettingsOverride['world']): boolean =>
+  Boolean(
+    world &&
+    (world.floraDensity !== undefined ||
+      world.aoStrength !== undefined ||
+      (world.village && Object.keys(world.village).length > 0)),
+  );
+
+/** Returns true when an override layer sets at least one settings field. */
+export const hasSettingsOverride = (settings: AshfoxSettingsOverride | undefined): boolean =>
+  Boolean(
+    settings &&
+    ([settings.blocks, settings.water, settings.audit].some(
+      (section) => section !== undefined && Object.keys(section).length > 0,
+    ) ||
+      hasWorldOverride(settings.world)),
+  );
