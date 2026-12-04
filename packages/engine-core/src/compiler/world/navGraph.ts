@@ -13,39 +13,17 @@ import type {
   WorldProduct,
 } from './contract';
 import { sampleVoxelColumnElevation } from './noise';
-import { isPointOnBridgeDeck } from './poi';
+import {
+  isPointInOpenWater,
+  isPointWalkable,
+  isWalkableLink,
+  navSurfaceY,
+  snapToWalkable,
+  type WorldWalkContext,
+} from './walkability';
 
-const isCellBlockedByBuilding = (
-  wx: number,
-  wz: number,
-  settlements: readonly WorldCompiledSettlement[],
-): boolean => {
-  for (const s of settlements) {
-    for (const p of s.placements) {
-      if (
-        Math.abs(wx - p.position[0]) <= p.footprint[0] * 0.5 &&
-        Math.abs(wz - p.position[2]) <= p.footprint[1] * 0.5
-      ) {
-        return true;
-      }
-    }
-  }
-  return false;
-};
-
-const isPointWalkable = (product: WorldProduct, wx: number, wz: number): boolean => {
-  if (isCellBlockedByBuilding(wx, wz, product.settlements)) return false;
-  const hf = product.heightfield;
-  const half = hf.size * 0.5;
-  const gx = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wx + half) / hf.cellSize)));
-  const gz = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wz + half) / hf.cellSize)));
-  const idx = gz * hf.gridSize + gx;
-  if (hf.roadMask[idx]! > 0.45 || hf.cavePortalMask[idx] === 1) return true;
-  if (product.bridges.some((b) => isPointOnBridgeDeck(b, wx, wz))) return true;
-  if (hf.waterLevel[idx]! >= hf.heights[idx]! + 0.05 || hf.heights[idx]! <= hf.seaLevel)
-    return false;
-  return hf.normals[idx * 3 + 1]! >= 0.72;
-};
+/** Landmarks off walkable ground get their nav node at the nearest walkable cell within this radius. */
+const LANDMARK_NAV_SNAP_M = 8;
 
 /** Encodes a bit-packed 2.5D chunk walkability mask (`chunks/c_<cx>_<cz>.nav.bin`). */
 export const encodeChunkNavBin = (
@@ -56,50 +34,18 @@ export const encodeChunkNavBin = (
   const navRes = Math.min(64, Math.max(8, product.heightfield.chunkQuads));
   const step = product.heightfield.chunkSize / navRes;
   const bits = navRes * navRes;
+  const ctx: WorldWalkContext = product;
   const bytes = new Uint8Array(Math.ceil(bits / 8));
   for (let z = 0; z < navRes; z += 1) {
     const wz = originZ + (z + 0.5) * step;
     for (let x = 0; x < navRes; x += 1) {
-      if (isPointWalkable(product, originX + (x + 0.5) * step, wz)) {
+      if (isPointWalkable(ctx, originX + (x + 0.5) * step, wz)) {
         const bitIdx = z * navRes + x;
         bytes[bitIdx >> 3]! |= 1 << (bitIdx & 7);
       }
     }
   }
   return { navRes, bytes };
-};
-
-const isWalkableLink = (
-  hf: WorldHeightfield,
-  settlements: readonly WorldCompiledSettlement[],
-  bridges: readonly WorldCompiledBridge[],
-  ax: number,
-  az: number,
-  bx: number,
-  bz: number,
-): boolean => {
-  const span = Math.hypot(bx - ax, bz - az);
-  if (span <= 1e-3) return true;
-  const steps = Math.max(2, Math.ceil(span / Math.max(1, hf.cellSize)));
-  const half = hf.size * 0.5;
-  for (let i = 1; i < steps; i += 1) {
-    const t = i / steps;
-    const wx = ax + (bx - ax) * t;
-    const wz = az + (bz - az) * t;
-    if (isCellBlockedByBuilding(wx, wz, settlements)) return false;
-    const gx = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wx + half) / hf.cellSize)));
-    const gz = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wz + half) / hf.cellSize)));
-    const idx = gz * hf.gridSize + gx;
-    if (
-      hf.roadMask[idx]! > 0.35 ||
-      hf.cavePortalMask[idx] === 1 ||
-      bridges.some((b) => isPointOnBridgeDeck(b, wx, wz))
-    )
-      continue;
-    if (hf.waterLevel[idx]! >= hf.heights[idx]! + 0.05 || hf.normals[idx * 3 + 1]! < 0.72)
-      return false;
-  }
-  return true;
 };
 
 const isNavBend = (
@@ -119,32 +65,58 @@ const isNavBend = (
   return (ax * bx + ay * by + az * bz) / (la * lb) < 0.995;
 };
 
+const groundedNavPoint = (
+  ctx: WorldWalkContext,
+  x: number,
+  z: number,
+): readonly [number, number, number] => [round2(x), round2(navSurfaceY(ctx, x, z)), round2(z)];
+
+/**
+ * Chains road polyline points into junction nodes. Points in open water (no deck) never become
+ * nodes and break the chain, so road edges exist only where walkable geometry exists. Ferry
+ * routes are boat links by design and stay continuous.
+ */
 const appendRoadChain = (
+  ctx: WorldWalkContext,
   r: WorldCompiledRoad,
   nodes: WorldNavNode[],
   edges: WorldNavEdge[],
 ): void => {
   const lastIdx = r.points.length - 1;
+  const ferry = r.routeKind === 'ferry';
+  const wet = r.points.map((p) => !ferry && isPointInOpenWater(ctx, p[0], p[2]));
   let prevId: string | null = null;
   let prevPos: readonly [number, number, number] | null = null;
+  let prevPt: readonly [number, number, number] | null = null;
+  let broken = false;
   for (let i = 0; i <= lastIdx; i += 1) {
     const pt = r.points[i]!;
+    if (wet[i]) {
+      broken = prevId !== null;
+      continue;
+    }
     const distFromPrev = prevPos ? Math.hypot(pt[0] - prevPos[0], pt[2] - prevPos[2]) : 0;
     const keep =
-      i === 0 ||
+      prevPt === null ||
+      broken ||
       i === lastIdx ||
+      wet[i + 1] === true ||
       distFromPrev >= 32 ||
-      (prevPos !== null && isNavBend(prevPos, pt, r.points[i + 1]!));
+      isNavBend(prevPt, pt, r.points[i + 1]!);
     if (!keep) continue;
     const id = `road:${r.name}:${i}`;
-    const pos: readonly [number, number, number] = [round2(pt[0]), round2(pt[1]), round2(pt[2])];
+    const pos = ferry
+      ? ([round2(pt[0]), round2(pt[1]), round2(pt[2])] as const)
+      : groundedNavPoint(ctx, pt[0], pt[2]);
     nodes.push({ id, kind: 'junction', position: pos });
-    if (prevId && prevPos) {
+    if (prevId && prevPos && !broken) {
       const cost = round2(Math.hypot(pos[0] - prevPos[0], pos[2] - prevPos[2]));
       edges.push({ from: prevId, to: id, cost, kind: 'road' });
     }
+    broken = false;
     prevId = id;
     prevPos = pos;
+    prevPt = pt;
   }
 };
 
@@ -187,14 +159,14 @@ const appendCaveChain = (
 };
 
 const appendRoadAndCaveGraph = (
+  ctx: WorldWalkContext,
   roads: readonly WorldCompiledRoad[],
-  bridges: readonly WorldCompiledBridge[],
   caves: readonly WorldCompiledCave[],
   nodes: WorldNavNode[],
   edges: WorldNavEdge[],
 ): void => {
-  for (const r of roads) appendRoadChain(r, nodes, edges);
-  for (const b of bridges) {
+  for (const r of roads) appendRoadChain(ctx, r, nodes, edges);
+  for (const b of ctx.bridges) {
     nodes.push({ id: `bridge:${b.name}`, kind: 'bridge', position: b.position });
   }
   for (const c of caves) appendCaveChain(c, nodes, edges);
@@ -217,13 +189,12 @@ const isSurfaceAccessibleNode = (hf: WorldHeightfield, n: WorldNavNode): boolean
 };
 
 const tryConnectNavPair = (
-  hf: WorldHeightfield,
-  settlements: readonly WorldCompiledSettlement[],
-  bridges: readonly WorldCompiledBridge[],
+  ctx: WorldWalkContext,
   a: WorldNavNode,
   b: WorldNavNode,
   edges: WorldNavEdge[],
 ): void => {
+  const hf = ctx.heightfield;
   if (isSameCave(a, b) || !isSurfaceAccessibleNode(hf, a) || !isSurfaceAccessibleNode(hf, b)) {
     return;
   }
@@ -231,15 +202,7 @@ const tryConnectNavPair = (
   const limit = a.kind === 'bridge' || b.kind === 'bridge' ? 72 : 48;
   if (
     dist > limit ||
-    !isWalkableLink(
-      hf,
-      settlements,
-      bridges,
-      a.position[0],
-      a.position[2],
-      b.position[0],
-      b.position[2],
-    )
+    !isWalkableLink(ctx, a.position[0], a.position[2], b.position[0], b.position[2])
   )
     return;
   edges.push({
@@ -251,20 +214,23 @@ const tryConnectNavPair = (
 };
 
 const appendProximityEdges = (
-  hf: WorldHeightfield,
-  settlements: readonly WorldCompiledSettlement[],
-  bridges: readonly WorldCompiledBridge[],
+  ctx: WorldWalkContext,
   nodes: readonly WorldNavNode[],
   edges: WorldNavEdge[],
 ): void => {
   for (let i = 0; i < nodes.length; i += 1) {
     for (let j = i + 1; j < nodes.length; j += 1) {
-      tryConnectNavPair(hf, settlements, bridges, nodes[i]!, nodes[j]!, edges);
+      tryConnectNavPair(ctx, nodes[i]!, nodes[j]!, edges);
     }
   }
 };
 
-/** Builds hierarchical navigation waypoint graph connecting settlements, roads, bridges, caves, landmarks, and zones. */
+/**
+ * Builds the hierarchical navigation waypoint graph. Every surface node is grounded on the nav
+ * surface (deck profile or voxel column top); landmarks snap to walkable ground within
+ * 8 m, and zones without spawn points or unreachable landmarks get no node
+ * (the world audit reports them through the `nav_grounding` gate).
+ */
 export const compileNavGraph = (
   hf: WorldHeightfield,
   settlements: readonly WorldCompiledSettlement[],
@@ -274,25 +240,29 @@ export const compileNavGraph = (
   landmarks: readonly WorldCompiledLandmark[],
   zones: readonly WorldCompiledZone[],
 ): WorldNavGraph => {
-  const nodes: WorldNavNode[] = [
-    ...settlements.map((s) => ({
-      id: `settlement:${s.name}`,
-      kind: 'settlement' as const,
-      position: [s.at[0], s.padElevation, s.at[1]] as const,
-    })),
-    ...landmarks.map((lm) => ({
-      id: `landmark:${lm.name}`,
-      kind: 'landmark' as const,
-      position: lm.position,
-    })),
-    ...zones.map((z) => ({
+  const ctx: WorldWalkContext = { heightfield: hf, settlements, bridges };
+  const nodes: WorldNavNode[] = settlements.map((s) => ({
+    id: `settlement:${s.name}`,
+    kind: 'settlement' as const,
+    position: groundedNavPoint(ctx, s.at[0], s.at[1]),
+  }));
+  for (const lm of landmarks) {
+    const at = snapToWalkable(ctx, lm.position[0], lm.position[2], LANDMARK_NAV_SNAP_M);
+    if (!at) continue;
+    const position = [round2(at[0]), round2(at[1]), round2(at[2])] as const;
+    nodes.push({ id: `landmark:${lm.name}`, kind: 'landmark', position });
+  }
+  for (const z of zones) {
+    const spawn = z.spawnPoints[0];
+    if (!spawn) continue;
+    nodes.push({
       id: `zone:${z.name}`,
-      kind: 'zone' as const,
-      position: z.spawnPoints[0] ?? ([z.bounds.centerX, hf.seaLevel, z.bounds.centerZ] as const),
-    })),
-  ];
+      kind: 'zone',
+      position: groundedNavPoint(ctx, spawn[0], spawn[2]),
+    });
+  }
   const edges: WorldNavEdge[] = [];
-  appendRoadAndCaveGraph(roads, bridges, caves, nodes, edges);
-  appendProximityEdges(hf, settlements, bridges, nodes, edges);
+  appendRoadAndCaveGraph(ctx, roads, caves, nodes, edges);
+  appendProximityEdges(ctx, nodes, edges);
   return { nodes, edges };
 };

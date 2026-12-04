@@ -281,11 +281,7 @@ const appendRegionFeatures = (
   terrain: GreedyMeshBuffers,
 ): void => {
   for (const b of product.bridges) {
-    const bx = b.position[0];
-    const bz = b.position[2];
-    if (bx >= originX && bx < originX + spanM && bz >= originZ && bz < originZ + spanM) {
-      emitExplicitBridgeGeometry(b, terrain);
-    }
+    emitExplicitBridgeGeometry(b, terrain, originX, originZ, spanM);
   }
   for (const cave of product.caves) {
     emitCaveInteriorQuads(cave, terrain, originX, originZ, spanM);

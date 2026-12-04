@@ -85,8 +85,9 @@ world frostspire_basin {
   }
   bridge east_arch {
     on = king_road;
-    at = (36, -6);
-    span = 14;
+    at = (51.5, -57.5);
+    span = 20;
+    width = 8;
     style = arch;
   }
   cave frost_grotto {

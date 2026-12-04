@@ -7,6 +7,7 @@ import {
 import { measureRoadTerrainSlope, sampleGridBilinear } from '../../compiler/world/noise';
 import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf';
 import type { WorldScatterSpec } from '../../project/world/contract';
+import { checkNavGrounding, checkRoadCrossings } from './navigation';
 
 type WorldAuditGateId =
   | 'pad_clearance'
@@ -17,7 +18,9 @@ type WorldAuditGateId =
   | 'relief_contrast'
   | 'slope_material_contrast'
   | 'landmark_sightline'
-  | 'zone_safety';
+  | 'zone_safety'
+  | 'road_crossing'
+  | 'nav_grounding';
 
 interface WorldAuditSuggestedFix {
   readonly target: string;
@@ -391,6 +394,7 @@ export const evaluateWorldAudit = (
   const matContrast = checkSlopeMaterialContrast(product);
   const los = checkLandmarkSightlines(product);
   const zoneSafe = checkZoneSafety(product);
+  const crossing = checkRoadCrossings(product);
   const hardGates = [
     pad.gate,
     road.gate,
@@ -401,6 +405,8 @@ export const evaluateWorldAudit = (
     matContrast,
     los.gate,
     zoneSafe.gate,
+    crossing.gate,
+    checkNavGrounding(product),
   ];
   const passedCount = hardGates.filter((g) => g.passed).length;
   const score = Math.round((passedCount / hardGates.length) * 100);
@@ -421,7 +427,7 @@ export const evaluateWorldAudit = (
       maxChunkDrawCalls: budget.maxChunkDrawCalls,
       horizonDrawCalls: budget.horizonDrawCalls,
       reliefRangeM: relief.range,
-      unbridgedCrossings: product.crossings.filter((c) => !c.bridged).length,
+      unbridgedCrossings: crossing.unbridged,
       landmarkOcclusions: los.occlusions,
       nightLightCount: product.worldState.nightLights.length,
       navNodeCount: product.navGraph.nodes.length,

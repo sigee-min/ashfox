@@ -2,6 +2,7 @@ import { round2 } from '@ashfox/internal-contracts';
 import type { WorldSourceUnit } from '../../project/world/contract';
 import type { WorldCompiledSettlement, WorldCompiledZone } from './contract';
 import { sampleVoxelColumnElevation } from './noise';
+import { isWaterCell } from './walkability';
 
 const isSafeSpawnCoord = (
   wx: number,
@@ -20,7 +21,7 @@ const isSafeSpawnCoord = (
   const gx = Math.max(0, Math.min(gridSize - 1, Math.round(((wx + half) / size) * (gridSize - 1))));
   const gz = Math.max(0, Math.min(gridSize - 1, Math.round(((wz + half) / size) * (gridSize - 1))));
   const idx = gz * gridSize + gx;
-  if (heights[idx]! <= seaLevel || waterLevel[idx]! >= heights[idx]! + 0.05) return false;
+  if (isWaterCell(heights, waterLevel, seaLevel, idx)) return false;
   if (normals[idx * 3 + 1]! < 0.72) return false;
   for (const s of settlements) {
     if (danger > 0 && Math.hypot(wx - s.at[0], wz - s.at[1]) <= s.safeZone) return false;

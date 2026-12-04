@@ -67,7 +67,7 @@ world frostspire_basin {
   }
   bridge river_arch {
     on = king_road;
-    at = (32, -8);
+    at = (-36, 12.6);
     span = 14;
     style = arch;
   }
@@ -250,7 +250,7 @@ world single_chunk {
     parseWorldSource(
       `ashfox 1
 world dome_road {
-  terrain { size = 128u; chunk_size = 64u; seed = 5; }
+  terrain { size = 128u; chunk_size = 64u; seed = 5; hydrology { rivers = 0; lakes = false; } }
   region core { landform = continent; at = (0, 0); radius = 70; elevation = 40; climate = temperate; }
   road cross { from = (-30, 0); to = (30, 0); width = 4; max_slope = 0.28; surface = cobble; }
 }`,

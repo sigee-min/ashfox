@@ -4,6 +4,8 @@ import { compileCaves, detectWaterfalls } from './carve';
 import type { WorldProduct } from './contract';
 import { compileWorldZones } from './encounters';
 import { applyTerrainErosion, computeHorizonSkylight } from './erosion';
+import { alignRoadsToBridgeDecks } from './bridgeDeck';
+import { detectRoadCrossings } from './crossings';
 import { compileHydrology } from './hydrology';
 import { compileLandmarks } from './landmark';
 import { compileRoadNetwork, flattenSettlements } from './layout';
@@ -83,15 +85,21 @@ const compileWorldFeatures = (
   const { caves, cavePortalMask } = compileCaves(source, heights, gridSize, size, cellSize);
   quantizeVoxelHeights(heights);
   const skylight = computeHorizonSkylight(heights, gridSize, cellSize);
-  const roads = refreshRoadSlopes(layout.roads, heights, hydro.riverMask, gridSize, size);
+  const graded = refreshRoadSlopes(layout.roads, heights, hydro.riverMask, gridSize, size);
   const waterfalls = detectWaterfalls(hydro.rivers);
-  const { bridges, crossings } = compileExplicitBridges(
-    source,
+  const bridges = compileExplicitBridges(source, heights, graded, gridSize);
+  const roads = alignRoadsToBridgeDecks(graded, bridges);
+  const crossings = detectRoadCrossings(roads, bridges, {
     heights,
-    roads,
-    layout.crossings,
+    waterLevel: hydro.waterLevel,
+    riverMask: hydro.riverMask,
+    seaLevel: source.terrain.seaLevel,
     gridSize,
-  );
+    size,
+    cellSize,
+    rivers: hydro.rivers,
+    lakes: hydro.lakes,
+  });
   const pois = compileExplicitPois(source, heights, gridSize);
   const landmarks = compileLandmarks(source, heights, gridSize, size);
   return {
@@ -210,8 +218,7 @@ const compileTerrainLayout = (
     heights,
     roadMask,
     roadSurface,
-    hydro.riverMask,
-    hydro.rivers,
+    hydro,
     gridSize,
     cellSize,
   );

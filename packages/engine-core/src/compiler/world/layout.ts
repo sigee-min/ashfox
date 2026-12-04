@@ -6,13 +6,14 @@ import {
   type WorldWaypointRef,
 } from '../../project/world/contract';
 import { routeAndGradePath } from './astar';
-import type {
-  WorldCompiledRoad,
-  WorldCompiledSettlement,
-  WorldRiver,
-  WorldRoadCrossing,
-} from './contract';
+import type { WorldCompiledRoad, WorldCompiledSettlement } from './contract';
 import { gridWorldCoord, sampleGridBilinear } from './noise';
+
+/** Hydrology water state road routing reads: river channels plus the lake/sea `waterLevel`. */
+interface RoadWater {
+  readonly riverMask: Float32Array;
+  readonly waterLevel: Float32Array;
+}
 
 const resolveWaypointPos = (
   ref: WorldWaypointRef,
@@ -111,8 +112,7 @@ const compilePathEntry = (
   heights: Float32Array,
   roadMask: Float32Array,
   roadSurface: Uint8Array,
-  riverMask: Float32Array,
-  rivers: readonly WorldRiver[],
+  water: RoadWater,
   lockedPads: Uint8Array,
   gridSize: number,
   cellSize: number,
@@ -127,8 +127,8 @@ const compilePathEntry = (
     .map((b) => ({
       x: b.at[0],
       z: b.at[1],
-      halfSpan: b.span * 0.5,
-      halfWidth: (b.width ?? item.width) * 0.5,
+      span: b.span,
+      width: b.width ?? item.width,
     }));
   const routed = routeAndGradePath({
     name: item.name,
@@ -143,8 +143,8 @@ const compilePathEntry = (
     roadMask,
     roadSurface,
     surfaceIndex,
-    riverMask,
-    rivers,
+    riverMask: water.riverMask,
+    waterLevel: water.waterLevel,
     bridges,
     lockedPads,
     gridSize,
@@ -161,7 +161,7 @@ const compilePathEntry = (
     actualMaxSlope: routed.actualMaxSlope,
     points: routed.points,
   };
-  return { road, crossings: routed.crossings };
+  return road;
 };
 
 /** Flattens settlement pads and returns compiled settlements plus locked pad grid mask. */
@@ -187,7 +187,7 @@ export const flattenSettlements = (
   return { settlements, lockedPads };
 };
 
-/** Routes and 3-band grades all roads and routes with river-crossing metadata. */
+/** Routes and 3-band grades all roads and routes around river, lake and sea water. */
 export const compileRoadNetwork = (
   source: WorldSourceUnit,
   settlements: readonly WorldCompiledSettlement[],
@@ -195,26 +195,21 @@ export const compileRoadNetwork = (
   heights: Float32Array,
   roadMask: Float32Array,
   roadSurface: Uint8Array,
-  riverMask: Float32Array,
-  rivers: readonly WorldRiver[],
+  water: RoadWater,
   gridSize: number,
   cellSize: number,
-): {
-  readonly roads: readonly WorldCompiledRoad[];
-  readonly crossings: readonly WorldRoadCrossing[];
-} => {
+): { readonly roads: readonly WorldCompiledRoad[] } => {
   const anchors = new Map<string, readonly [number, number]>();
   for (const r of source.regions) anchors.set(r.name, r.at);
   for (const s of settlements) anchors.set(s.name, s.at);
 
   const roads: WorldCompiledRoad[] = [];
-  const crossings: WorldRoadCrossing[] = [];
   const entries = [
     ...source.roads.map((item) => ({ item, kind: 'road' as const })),
     ...source.routes.map((item) => ({ item, kind: 'route' as const })),
   ];
   for (const { item, kind } of entries) {
-    const res = compilePathEntry(
+    const road = compilePathEntry(
       item,
       kind,
       anchors,
@@ -222,14 +217,12 @@ export const compileRoadNetwork = (
       heights,
       roadMask,
       roadSurface,
-      riverMask,
-      rivers,
+      water,
       lockedPads,
       gridSize,
       cellSize,
     );
-    roads.push(res.road);
-    crossings.push(...res.crossings);
+    roads.push(road);
   }
-  return { roads, crossings };
+  return { roads };
 };

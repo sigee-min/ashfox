@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseWorldSource } from '../../src/project/world';
 import { compileWorld } from '../../src/compiler/world';
-import { compileExplicitBridges } from '../../src/compiler/world/poi';
+import { isPointOnBridgeDeck } from '../../src/compiler/world/bridgeDeck';
 import {
   buildDeclaredCanopyGlb,
   buildDeclaredCanopyMesh,
@@ -419,34 +419,9 @@ const runCaveAndMistChecks = (): void => {
     'deck.ashfox',
   );
   const deckProd = compileWorld(deckSrc);
-  const bridgeCheck = compileExplicitBridges(
-    deckSrc,
-    deckProd.heightfield.heights,
-    deckProd.roads,
-    [
-      {
-        id: 'outside',
-        roadName: 'main',
-        riverId: 'r1',
-        position: [10, 10, 0],
-        direction: [1, 0],
-        spanWidth: 4,
-        bridged: false,
-      },
-      {
-        id: 'inside',
-        roadName: 'main',
-        riverId: 'r1',
-        position: [5, 10, 1],
-        direction: [1, 0],
-        spanWidth: 4,
-        bridged: false,
-      },
-    ],
-    deckProd.heightfield.gridSize,
-  );
-  assert.equal(bridgeCheck.crossings[0]!.bridged, false, 'crossing at x=10 outside half-span 6');
-  assert.equal(bridgeCheck.crossings[1]!.bridged, true, 'crossing at (5,1) inside 12x4 deck');
+  const deck = deckProd.bridges[0]!;
+  assert.equal(isPointOnBridgeDeck(deck, 10, 0), false, 'x=10 lies outside half-span 6');
+  assert.equal(isPointOnBridgeDeck(deck, 5, 1), true, '(5,1) lies inside the 12x4 deck');
 
   // Verify cave exiting and re-entering the world preserves disconnected runs with no cross-bridge tunnel
   const loopCaveWorld = quickWorld(

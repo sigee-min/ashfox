@@ -68,6 +68,7 @@ export interface WorldWaterfall {
 export interface WorldRoadCrossing {
   readonly id: string;
   readonly roadName: string;
+  /** Crossed water body: a river id, a lake id, or `sea`. */
   readonly riverId: string;
   readonly position: readonly [number, number, number];
   readonly direction: readonly [number, number];
@@ -78,7 +79,10 @@ export interface WorldRoadCrossing {
 export interface WorldCompiledBridge {
   readonly name: string;
   readonly roadName: string;
+  /** Deck centre; `position[1]` is the mid-span deck surface height. */
   readonly position: readonly [number, number, number];
+  /** Deck surface heights where the deck meets the `-direction` and `+direction` banks. */
+  readonly deckEnds: readonly [number, number];
   readonly direction: readonly [number, number];
   readonly span: number;
   readonly width: number;

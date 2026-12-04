@@ -1,4 +1,5 @@
 import { WORLD_BIOME_IDS, type WorldProduct } from '../../../../compiler/world/contract';
+import { bridgeDeckHeightAt } from '../../../../compiler/world/bridgeDeck';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { sampleAtlasTexel, type TerrainAtlasTile } from './worldAtlas';
 import { sampleVoxelColumnWater } from './worldColumns';
@@ -82,9 +83,8 @@ const sampleQaBridgeOrPoi = (
     const along = Math.abs(dx * b.direction[0] + dz * b.direction[1]);
     const across = Math.abs(-dx * b.direction[1] + dz * b.direction[0]);
     if (along > b.span * 0.5 || across > b.width * 0.5) continue;
-    const arch = Math.cos((along / (b.span * 0.5)) * Math.PI * 0.5) * 1.4;
     const rail = across >= b.width * 0.5 - 0.55 ? 0.9 : 0;
-    return { h: Math.max(baseH, b.position[1] + 0.8 + arch + rail), col: [154, 148, 144] };
+    return { h: Math.max(baseH, bridgeDeckHeightAt(b, wx, wz) + rail), col: [154, 148, 144] };
   }
   for (const poi of product.pois) {
     const dist = Math.hypot(wx - poi.position[0], wz - poi.position[2]);
