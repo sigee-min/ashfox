@@ -34,8 +34,9 @@ const idleClipFindings = (
         code: 'production.idle_channels_missing',
         severity: 'error',
         message:
-          `Idle clip "${clip.name}" has no transform channel targeting ` +
-          'effectively visible scene geometry and cannot demonstrate a reviewed pose.',
+          `Idle clip "${clip.name}" has no transform channel targeting a node ` +
+          'whose subtree carries effectively visible geometry, so it cannot ' +
+          'demonstrate a reviewed pose.',
         path: `animations.${clip.id}.channels`,
         clipIds: [clip.id],
         fix: RECOMPILE_FIX,
@@ -105,14 +106,15 @@ const canonicalPreviewFindings = (
 
 export const evaluateAnimationReadiness = (
   document: ProjectDocument,
-  visibleNodeIds: ReadonlySet<string>,
+  /** Nodes that are, or parent, visible geometry with enabled faces. */
+  geometryCarrierIds: ReadonlySet<string>,
   requireIdle = true,
 ): AnimationReadiness => {
   const idleClips = Object.values(document.animations).filter(
     (clip) => clip.name === CANONICAL_IDLE_CLIP_NAME,
   );
   const visibleIdleChannels = idleClips.map((clip) =>
-    Object.values(clip.channels).filter((channel) => visibleNodeIds.has(channel.targetNodeId)),
+    Object.values(clip.channels).filter((channel) => geometryCarrierIds.has(channel.targetNodeId)),
   );
   const clips = Object.values(document.animations);
   const previewableClips = clips.filter(

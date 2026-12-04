@@ -4,6 +4,12 @@ import type { BoneNode } from '../../model/scene';
 import type { AuditDeduction } from '../contract';
 import { findBadPbrHeadroomCharts } from './craftPbr';
 import type { AuditSceneGeometry } from './geometry';
+import {
+  isAppropriateWedgeName,
+  isCylinderSafeName,
+  isForbiddenWedgeName,
+  isFurryTailBodyName,
+} from './partRoles';
 import type { AuditObb } from './primObb';
 
 type CraftCheckId =
@@ -32,14 +38,6 @@ export interface CraftFloorReport {
   readonly deductions: readonly AuditDeduction[];
 }
 
-const APPROPRIATE_WEDGE_RE =
-  /(?:weapon|blade|sword|axe|dagger|spear|staff|armor|pauldron|shoulder_pad|helmet|visor|shield|horn|antler|spike|fang|tusk|claw|talon|crest|mohawk|roof|fin|ridge|beak|keel|spur)/i;
-const FORBIDDEN_WEDGE_RE =
-  /(?:head|skull|muzzle|snout|jaw|chin|face|cheek|torso|chest|breast|belly|ruff|abdomen|pelvis|haunch|foot|feet|boot|shoe|toe|paw|hoof|leg|thigh|shin|calf|arm|hand)/i;
-const FURRY_TAIL_BODY_RE = /(?:tail|body|torso|chest|haunch|pelvis|ruff|mane)/i;
-const CYL_SAFE_RE =
-  /(?:buckle|belt|collar|button|gem|stud|orb|barrel|bottle|pillar|column|wheel|staff|pole|handle|hilt|guard|boss|leg|thigh|shin|arm|forearm)/i;
-
 const leafName = (id: string): string => {
   const idx = id.lastIndexOf('/');
   return idx >= 0 ? id.slice(idx + 1) : id;
@@ -48,7 +46,7 @@ const leafName = (id: string): string => {
 /** True when a wedge belongs on an edged/armored silhouette part rather than soft anatomy. */
 const isAppropriateWedge = (obb: AuditObb): boolean => {
   const leaf = leafName(obb.nodeId);
-  return APPROPRIATE_WEDGE_RE.test(leaf) && !FORBIDDEN_WEDGE_RE.test(leaf);
+  return isAppropriateWedgeName(leaf);
 };
 
 /** True when an OBB contributes valid angled sculpting (filtering inappropriate wedges). */
@@ -93,14 +91,14 @@ const isBadPrimitive = (o: AuditObb, totalVol: number): boolean => {
   const parent = leafName(o.parentId ?? '');
   if (o.primKind === 'wedge' && !isAppropriateWedge(o)) {
     return (
-      (FORBIDDEN_WEDGE_RE.test(leaf) && share > 0.005) ||
-      (FORBIDDEN_WEDGE_RE.test(parent) && share > 0.03)
+      (isForbiddenWedgeName(leaf) && share > 0.005) ||
+      (isForbiddenWedgeName(parent) && share > 0.03)
     );
   }
   return (
     o.primKind === 'cylinder' &&
-    !CYL_SAFE_RE.test(leaf) &&
-    (FURRY_TAIL_BODY_RE.test(leaf) || FURRY_TAIL_BODY_RE.test(parent)) &&
+    !isCylinderSafeName(leaf) &&
+    (isFurryTailBodyName(leaf) || isFurryTailBodyName(parent)) &&
     share > 0.015
   );
 };

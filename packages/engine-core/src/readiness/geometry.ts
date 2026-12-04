@@ -4,7 +4,8 @@ import type { ProductionReadinessFinding } from './contract';
 
 interface GeometryReadiness {
   readonly findings: readonly ProductionReadinessFinding[];
-  readonly visibleNodeIds: ReadonlySet<string>;
+  /** Visible nodes that are, or have a descendant that is, visible geometry with enabled faces. */
+  readonly geometryCarrierIds: ReadonlySet<string>;
   readonly counts: {
     readonly visibleGeometry: number;
     readonly enabledVisibleFaces: number;
@@ -35,6 +36,21 @@ const visibleGeometry = (
     textureIds.push(...enabledFaces.map((face) => face.textureId));
   }
   return { geometryIds, textureIds };
+};
+
+const geometryCarriers = (
+  document: ProjectDocument,
+  geometryIds: readonly string[],
+): ReadonlySet<string> => {
+  const carriers = new Set<string>();
+  for (const id of geometryIds) {
+    let current: string | null = id;
+    while (current !== null && !carriers.has(current)) {
+      carriers.add(current);
+      current = document.scene.nodes[current]?.parentId ?? null;
+    }
+  }
+  return carriers;
 };
 
 const geometryFindings = (
@@ -79,7 +95,7 @@ export const evaluateGeometryReadiness = (document: ProjectDocument): GeometryRe
   const untexturedVisibleFaces = textureIds.length - texturedVisibleFaces;
   return {
     findings: geometryFindings(geometryIds, textureIds.length, untexturedVisibleFaces),
-    visibleNodeIds,
+    geometryCarrierIds: geometryCarriers(document, geometryIds),
     counts: {
       visibleGeometry: geometryIds.length,
       enabledVisibleFaces: textureIds.length,
