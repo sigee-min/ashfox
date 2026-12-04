@@ -20,7 +20,7 @@
     "build:public": "npm --workspace @ashfox/site run build && node scripts/public/build.js && node scripts/public/test.js",
     "preview:public": "node scripts/public/serve.js",
     "showcase:capture": "node scripts/showcase/capture.js",
-    "showcase:check": "node scripts/showcase/verify.js",
+    "showcase:check": "node scripts/showcase/freshness.test.js && node scripts/showcase/verify.js",
     "test": "npm run typecheck && node scripts/tests/test.js && npm run test:skill && npm run test:site && npm run test:demo && npm run test:engine-core && npm run test:audio-core && npm run test:cli",
     "test:engine-core": "npm --workspace @ashfox/engine-core run test",
     "test:audio-core": "npm --workspace @ashfox/audio-core run test",
@@ -34,7 +34,7 @@
     "quality:products": "node scripts/quality/products.test.js && node scripts/quality/products.js && node scripts/showcase/export.js --check",
     "quality:products:seal": "node scripts/quality/products.js --write",
     "release:validate": "node scripts/release/validate.test.js && node scripts/release/publish.test.js && node scripts/release/stable.test.js && node scripts/release/validate.js",
-    "quality": "npm run test:audio-core && npm run test:cli && npm run test:site && npm run test:demo && npm run test:engine-core && node scripts/public/build.js && node scripts/public/test.js && npm run build:cli && npm run quality:check && node scripts/quality/deadcode.test.js && node scripts/quality/deadcode.js && npm run quality:products && node scripts/quality/audit.js && npm run release:validate"
+    "quality": "npm run test:skill && npm run test:audio-core && npm run test:cli && npm run test:site && npm run test:demo && npm run test:engine-core && node scripts/public/build.js && node scripts/public/test.js && npm run build:cli && npm run quality:check && node scripts/quality/deadcode.test.js && node scripts/quality/deadcode.js && npm run quality:products && node scripts/quality/audit.js && npm run release:validate"
   },
   "devDependencies": {
     "@dimforge/rapier3d-compat": "0.12.0",

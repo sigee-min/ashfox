@@ -76,3 +76,4 @@ try {
 }
 
 console.log('test discovery contract ok');
+require('./runner.test');

@@ -448,7 +448,7 @@ const run = async (): Promise<void> => {
   console.log('normalMap, 3D curvature, and glTF TANGENT tests ok');
 };
 
-void run().catch((error: unknown) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+const pending = run();
+(
+  globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }
+).__ashfoxEngineTestPromises?.push(pending);

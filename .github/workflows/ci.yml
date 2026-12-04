@@ -195,6 +195,8 @@ jobs:
         if: needs.changes.outputs.site == 'true'
       - run: npm run test:site
         if: needs.changes.outputs.site == 'true'
+      - run: npm run test:skill
+        if: needs.changes.outputs.site == 'true'
       - run: npm run test:demo
         if: needs.changes.outputs.site == 'true'
       # test:site already built the site; package and browse that build instead of rebuilding it.

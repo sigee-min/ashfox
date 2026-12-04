@@ -19,22 +19,66 @@ const checked = (result) => {
   return result;
 };
 
+const IMPORT_PATTERN = /\bimport\s+"([^"]+)"/g;
+const joinRoot = (root, file) => (root ? `${root}/${file}` : file);
+
+// Keep only the package modules the kept entries import (transitively): a
+// shared package may also carry modules for other showcase entries, and the
+// workspace rejects declared modules no entry reaches.
+const reachableModulePaths = (workspace, packages, entryPaths) => {
+  const sources = new Map(workspace.files.map((file) => [file.path, file.source]));
+  const modules = new Map(
+    packages.flatMap((pkg) =>
+      pkg.manifest.modules.map((item) => [
+        `${pkg.name}/${item.subpath.replace(/^\.\//, '')}`,
+        joinRoot(pkg.root, item.path),
+      ]),
+    ),
+  );
+  const reached = new Set();
+  const pending = [...entryPaths];
+  while (pending.length > 0) {
+    const file = pending.pop();
+    if (reached.has(file)) continue;
+    reached.add(file);
+    for (const [, spec] of (sources.get(file) ?? '').matchAll(IMPORT_PATTERN)) {
+      const target = spec.startsWith('.')
+        ? path.posix.normalize(path.posix.join(path.posix.dirname(file), spec))
+        : modules.get(spec);
+      if (target) pending.push(target);
+    }
+  }
+  return reached;
+};
+
 const isolateCreatureWorkspace = (workspace, specs) => {
   const wantedEntries = new Set(specs.map((spec) => spec.entryName));
   const wantedPkgs = new Set(['models', 'std', ...specs.flatMap((spec) => spec.deps)]);
+  const packages = workspace.manifest.packages.filter((pkg) => wantedPkgs.has(pkg.name));
+  const entryPaths = packages.flatMap((pkg) =>
+    pkg.name === 'models'
+      ? pkg.manifest.entries
+          .filter((entry) => wantedEntries.has(entry.name))
+          .map((entry) => joinRoot(pkg.root, entry.path))
+      : [],
+  );
+  const reached = reachableModulePaths(workspace, packages, entryPaths);
   const nextPackages = [];
   const keepPaths = new Set();
-  for (const pkg of workspace.manifest.packages) {
-    if (!wantedPkgs.has(pkg.name)) continue;
+  for (const pkg of packages) {
     const entries =
       pkg.name === 'models'
         ? pkg.manifest.entries.filter((entry) => wantedEntries.has(entry.name))
         : [];
+    const modules = pkg.manifest.modules.filter(
+      (item) => pkg.name === 'std' || reached.has(joinRoot(pkg.root, item.path)),
+    );
     const deps = pkg.manifest.dependencies.filter((dep) => wantedPkgs.has(dep.name));
-    nextPackages.push({ ...pkg, manifest: { ...pkg.manifest, entries, dependencies: deps } });
-    for (const item of [...entries, ...pkg.manifest.modules]) {
-      keepPaths.add(pkg.root ? `${pkg.root}/${item.path}` : item.path);
-    }
+    nextPackages.push({
+      ...pkg,
+      manifest: { ...pkg.manifest, entries, modules, dependencies: deps },
+    });
+    for (const item of [...entries, ...modules]) keepPaths.add(joinRoot(pkg.root, item.path));
   }
   return checked(
     engine.applyWorkspaceChangeSet(workspace, {
@@ -121,10 +165,24 @@ const writeExports = (outputs) => {
   for (const [file, bytes] of outputs) fs.writeFileSync(path.join(root, file), bytes);
 };
 
-const main = async () => {
+// The shared-creatures workspace is derived from the showcase sources; capture.js
+// rewrites it before recapturing so media, workspace and sources share one input.
+const deriveSharedCreaturesWorkspace = () => {
   const { readSnapshot, checkSnapshot } = require('@ashfox/asset-build');
   const compiled = checkSnapshot(readSnapshot(path.join(root, 'showcase/.ashfoxworkspace')));
-  const fullWorkspace = compiled.products.find((product) => product.kind === 'model').workspace;
+  return compiled.products.find((product) => product.kind === 'model').workspace;
+};
+
+const writeSharedCreaturesWorkspace = (fullWorkspace = deriveSharedCreaturesWorkspace()) => {
+  fs.mkdirSync(path.join(root, 'assets/workspaces'), { recursive: true });
+  fs.writeFileSync(
+    path.join(root, 'assets/workspaces/shared-creatures.ashfoxworkspace'),
+    checked(engine.writeWorkspaceFile(isolateCreatureWorkspace(fullWorkspace, CREATURES))).source,
+  );
+};
+
+const main = async () => {
+  const fullWorkspace = deriveSharedCreaturesWorkspace();
   const outputs = new Map();
   outputs.set(
     'assets/workspaces/shared-creatures.ashfoxworkspace',
@@ -149,7 +207,11 @@ const main = async () => {
     console.log(`${spec.slug} (${spec.entryName}): workspace, GLB, texture, lineage`);
 };
 
-void main().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  void main().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}
+
+module.exports = Object.freeze({ writeSharedCreaturesWorkspace });

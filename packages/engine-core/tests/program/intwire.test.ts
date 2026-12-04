@@ -492,7 +492,7 @@ structure yaw_col {
   console.log('ashfox interior wiring integration tests ok');
 };
 
-void run().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+const pending = run();
+(
+  globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }
+).__ashfoxEngineTestPromises?.push(pending);
