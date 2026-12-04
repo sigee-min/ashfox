@@ -49,32 +49,6 @@ const softKneeGainDb = (over: number, ratio: number, knee: number): number => {
   return (slope * t * t) / (2 * knee);
 };
 
-const kWeightStages = (rate: number): readonly [BiquadCoeffs, BiquadCoeffs] => {
-  const kShelf = Math.tan((Math.PI * 1681.974450955533) / rate);
-  const vh = 10 ** (3.999843853973347 / 20);
-  const vb = vh ** 0.4996667741545416;
-  const qShelf = 0.7071752369554196;
-  const a0S = 1 + kShelf / qShelf + kShelf * kShelf;
-  const shelf: BiquadCoeffs = {
-    b0: (vh + (vb * kShelf) / qShelf + kShelf * kShelf) / a0S,
-    b1: (2 * (kShelf * kShelf - vh)) / a0S,
-    b2: (vh - (vb * kShelf) / qShelf + kShelf * kShelf) / a0S,
-    a1: (2 * (kShelf * kShelf - 1)) / a0S,
-    a2: (1 - kShelf / qShelf + kShelf * kShelf) / a0S,
-  };
-  const kRlb = Math.tan((Math.PI * 38.13547087602444) / rate);
-  const qRlb = 0.5003270373238773;
-  const a0R = 1 + kRlb / qRlb + kRlb * kRlb;
-  const rlb: BiquadCoeffs = {
-    b0: 1 / a0R,
-    b1: -2 / a0R,
-    b2: 1 / a0R,
-    a1: (2 * (kRlb * kRlb - 1)) / a0R,
-    a2: (1 - kRlb / qRlb + kRlb * kRlb) / a0R,
-  };
-  return [shelf, rlb];
-};
-
 interface StereoBiquad {
   readonly c: BiquadCoeffs;
   readonly s0: Float64Array;
@@ -115,8 +89,6 @@ interface Conditioner {
   readonly width: number;
   readonly lpAlpha: number;
   bassSide: number;
-  readonly kShelf: StereoBiquad;
-  readonly kRlb: StereoBiquad;
 }
 
 /** Initialize the 7-stage conditioning filter bank and envelope followers. */
@@ -124,7 +96,6 @@ export const initConditioner = (policy: MasterSpec, rate: number): Conditioner =
   const warmth = clamp(policy.warmth ?? 0, -1, 1);
   const air = clamp(policy.air ?? 0, -1, 1);
   const glue = clamp(policy.glue ?? 0, 0, 1);
-  const [kShelfC, kRlbC] = kWeightStages(rate);
   return {
     hpf: mkBiquad(butterworthCoeffs('high', 20, rate)),
     punch: clamp(policy.punch ?? 0, -1, 1),
@@ -153,8 +124,6 @@ export const initConditioner = (policy: MasterSpec, rate: number): Conditioner =
     width: clamp(policy.width ?? 1, 0, 1.5),
     lpAlpha: 1 - Math.exp((-2 * Math.PI * 150) / rate),
     bassSide: 0,
-    kShelf: mkBiquad(kShelfC),
-    kRlb: mkBiquad(kRlbC),
   };
 };
 
@@ -189,12 +158,8 @@ const stepPunchAndGlue = (st: Conditioner, peak: number, rms: number): number =>
   return gain;
 };
 
-/** Run fused conditioning and optional K-weighted power accumulation on mono PCM. */
-export const runMonoConditioning = (
-  work: Float64Array,
-  st: Conditioner,
-  power: Float64Array | null,
-): void => {
+/** Run fused conditioning on mono PCM. */
+export const runMonoConditioning = (work: Float64Array, st: Conditioner): void => {
   for (let i = 0; i < work.length; i += 1) {
     let x = stepBiquad(st.hpf.s0, st.hpf.c, work[i]!);
     const mag = Math.abs(x);
@@ -205,19 +170,11 @@ export const runMonoConditioning = (
     if (st.air) x = stepBiquad(st.air.s0, st.air.c, x);
     x = stepBiquad(st.ultra.s0, st.ultra.c, x);
     work[i] = x;
-    if (power) {
-      const k0 = stepBiquad(st.kRlb.s0, st.kRlb.c, stepBiquad(st.kShelf.s0, st.kShelf.c, x));
-      power[i] = k0 * k0;
-    }
   }
 };
 
-/** Run fused conditioning, bass-mono width, and K-weighted power accumulation on stereo PCM. */
-export const runStereoConditioning = (
-  work: Float64Array,
-  st: Conditioner,
-  power: Float64Array | null,
-): void => {
+/** Run fused conditioning and bass-mono width on stereo PCM. */
+export const runStereoConditioning = (work: Float64Array, st: Conditioner): void => {
   const frames = work.length / 2;
   for (let i = 0; i < frames; i += 1) {
     let l = stepBiquad(st.hpf.s0, st.hpf.c, work[i * 2]!);
@@ -256,10 +213,5 @@ export const runStereoConditioning = (
     const outR = mid - highSide;
     work[i * 2] = outL;
     work[i * 2 + 1] = outR;
-    if (power) {
-      const k0 = stepBiquad(st.kRlb.s0, st.kRlb.c, stepBiquad(st.kShelf.s0, st.kShelf.c, outL));
-      const k1 = stepBiquad(st.kRlb.s1, st.kRlb.c, stepBiquad(st.kShelf.s1, st.kShelf.c, outR));
-      power[i] = k0 * k0 + k1 * k1;
-    }
   }
 };

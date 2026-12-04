@@ -136,6 +136,18 @@ const testScharrNormalSynthesis = (): void => {
   );
   assert.equal(decoded.rgba[stepOff + 1], 128, 'pure horizontal step has neutral G=128');
   assert.ok(decoded.rgba[stepOff + 2]! > 128, 'tangent normal Z stays positive');
+  // glTF/OpenGL Y-up: height rising toward image-up (lower rows) tilts the
+  // normal toward image-down, so green must drop below 128.
+  const rampUp = new Float32Array(16 * 16);
+  for (let y = 0; y < 16; y += 1) rampUp.fill(1 - y / 15, y * 16, y * 16 + 16);
+  const rampB64 = synthesizeNormalMapPngBase64(16, 16, rampUp, [
+    { x: 0, y: 0, width: 16, height: 16, strength: 0.6 },
+  ]);
+  const ramp = rampB64 ? decodePngBase64Rgba(rampB64) : null;
+  assert.ok(ramp !== null, 'ramp normal PNG must decode');
+  const rampOff = (8 * 16 + 8) * 4;
+  assert.ok(ramp.rgba[rampOff + 1]! < 120, 'height rising toward image-up gives G < 128 (Y-up)');
+  assert.equal(ramp.rgba[rampOff], 128, 'pure vertical ramp has neutral R=128');
   const flatOff = (8 * 16 + 2) * 4;
   assert.deepEqual(
     [decoded.rgba[flatOff], decoded.rgba[flatOff + 1], decoded.rgba[flatOff + 2]],
@@ -197,6 +209,8 @@ const testOrthogonalTangents = (): void => {
     assert.ok(Math.abs(Math.hypot(tx, ty, tz) - 1) < 1e-5);
     assert.ok(Math.abs(tx * 0 + ty * 0 + tz * 1) < 1e-5);
     assert.ok(tw === 1 || tw === -1);
+    // glTF UVs: v=0 is image-top at world +Y; bitangent cross(N,T)*w must point there.
+    assert.equal(tw, 1, 'bitangent points toward image-up for Y-up normal maps');
   }
 };
 

@@ -167,7 +167,7 @@ const doctorPayload = (capture: boolean, chrome: string | null) => ({
   packs: PACK_CAPABILITIES,
   sdk: { targets: [...SDK_TARGETS], outputDirectory: 'sdk' },
   usage:
-    'ashfox init <dir>; ashfox doctor; ashfox check <input> [options]; ashfox render <source> [--view <name>] [--output <file>]; ashfox build <source|workspace> [--bindings ts|cs|gd] [--sdk three|unity|godot]; ashfox dev <source|workspace> [--port 4173] [--no-open]; ashfox library list | [ns] search <query> | <ns> list|show|eject; ashfox docs [topic]',
+    'ashfox init <dir>; ashfox doctor; ashfox check <input> [options]; ashfox render <source> [--view <name>] [--output <file>]; ashfox build <source|workspace> [--strict] [--bindings ts|cs|gd] [--sdk three|unity|godot]; ashfox dev <source|workspace> [--port 4173] [--no-open]; ashfox library list | [ns] search <query> | <ns> list|show|eject; ashfox docs [topic]',
 });
 
 const doctor = (json: boolean): void => {

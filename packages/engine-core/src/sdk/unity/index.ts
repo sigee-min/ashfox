@@ -3,6 +3,7 @@ import { CS_HOT_RELOAD_FIELDS, CS_HOT_RELOAD_METHODS, CS_HOT_RELOAD_TYPES } from
 import { UNITY_ACTOR_BODY_LINES } from './actor';
 import { CS_CROWD_METHODS, CS_CROWD_TYPES } from './crowd';
 import { CS_INSTANCING_METHODS, CS_INSTANCING_TYPES } from './instancing';
+import { CS_VFX_BLEND_METHODS, CS_VFX_BLEND_TYPES } from './vfxBlend';
 import { CS_WORLD_FIELDS, CS_WORLD_METHODS, CS_WORLD_TYPES } from './world';
 
 const UNITY_RUNTIME_TYPES: readonly string[] = [
@@ -18,7 +19,8 @@ const UNITY_RUNTIME_TYPES: readonly string[] = [
   '    [Serializable] public sealed class AshfoxManifest { public string format = "ashfox-game-assets"; public int version = 1; public AshfoxAssetEntry[] assets = Array.Empty<AshfoxAssetEntry>(); }',
   '    [Serializable] public sealed class AshfoxHookAnchor { public string id = ""; public string schema = ""; public string bone = ""; public float[] position = Array.Empty<float>(); public float[] rotation = Array.Empty<float>(); }',
   '    [Serializable] public sealed class AshfoxHooksDocument { public int schemaVersion = 1; public string assetId = ""; public AshfoxHookAnchor[] anchors = Array.Empty<AshfoxHookAnchor>(); public AshfoxColliderSet colliders; public AshfoxDamageStateMeta damageState; }',
-  '    [Serializable] public sealed class AshfoxVfxSpec { public string name = ""; public float durationSeconds = 0.5f; public int fps = 30; public string loop = "once"; }',
+  '    [Serializable] public sealed class AshfoxVfxSpec { public string name = ""; public float durationSeconds = 0.5f; public int fps = 30; public string loop = "once"; public AshfoxVfxLayer[] elements = Array.Empty<AshfoxVfxLayer>(); public AshfoxVfxLayer[] bursts = Array.Empty<AshfoxVfxLayer>(); }',
+  ...CS_VFX_BLEND_TYPES,
   ...CS_HOT_RELOAD_TYPES,
 ];
 
@@ -50,11 +52,12 @@ const UNITY_RUNTIME_HEADER: readonly string[] = [
   '        public AshfoxManifest LoadManifestFromStreamingAssets(string relativePath = "assets.json")',
   '        {',
   '            string full = Path.Combine(Application.streamingAssetsPath, relativePath);',
+  '            _manifestDir = Path.GetDirectoryName(full) ?? "";',
   '            return LoadManifestFromJson(File.ReadAllText(full));',
   '        }',
   '        public static AshfoxHooksDocument LoadHooksFromJson(string json) => JsonUtility.FromJson<AshfoxHooksDocument>(json);',
   '        public static AshfoxVfxSpec LoadVfxSpecFromJson(string json) => JsonUtility.FromJson<AshfoxVfxSpec>(json);',
-  '        public void RegisterVfxPrefab(string id, GameObject prefab) => _vfxPrefabs[id] = prefab;',
+  ...CS_VFX_BLEND_METHODS,
 ];
 
 const UNITY_RUNTIME_AUDIO: readonly string[] = [

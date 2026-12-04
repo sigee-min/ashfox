@@ -16,6 +16,7 @@ import { cubeGeometryPivot, cubeGeometryRotation, cubeUnrotatedBounds } from '..
 import { effectivelyVisibleSceneNodeIds } from '../../sceneVisibility';
 import { compileOpaqueCubeFaceOcclusion, type CubeFaceOcclusion } from '../occlusion/cube';
 import { canonicalPlaneTextureUvTransform, lowerCanonicalPlane } from './plane';
+import { computeMinecraftVisibleBounds } from './visibleBounds';
 
 interface MinecraftGeometryFaceUv {
   uv: [number, number];
@@ -31,7 +32,6 @@ interface MinecraftGeometryCube {
   pivot?: [number, number, number];
   rotation?: [number, number, number];
   uv: [number, number] | Partial<Record<CubeFaceDirection, MinecraftGeometryFaceUv>>;
-  mirror?: boolean;
 }
 
 interface MinecraftGeometryLocatorTransform {
@@ -47,7 +47,6 @@ interface MinecraftGeometryBone {
   parent?: string;
   pivot?: [number, number, number];
   rotation?: [number, number, number];
-  mirror?: boolean;
   inflate?: number;
   cubes?: MinecraftGeometryCube[];
   locators?: Record<string, MinecraftGeometryLocator>;
@@ -88,6 +87,20 @@ const addPosition = (value: Vec3, position: Vec3): [number, number, number] => [
 
 const negate = (value: number): number => (Math.abs(value) <= 0.000001 ? 0 : -value);
 
+/**
+ * Geometry space is the X mirror of canonical space, so a canonical east (+X) face is the
+ * Minecraft west face and vice versa; this is the same assignment the box-UV layout makes
+ * from uvOffset, so per-face and box-UV cubes agree texel for texel.
+ */
+const MINECRAFT_FACE_KEY: Readonly<Record<CubeFaceDirection, CubeFaceDirection>> = {
+  north: 'north',
+  south: 'south',
+  east: 'west',
+  west: 'east',
+  up: 'up',
+  down: 'down',
+};
+
 const compileFaceUv = (
   cube: CubeNode,
   occluded: ReadonlySet<CubeFaceDirection>,
@@ -102,13 +115,7 @@ const compileFaceUv = (
       ...(face.rotation ? { uv_rotation: face.rotation } : {}),
       ...(face.materialInstance ? { material_instance: face.materialInstance } : {}),
     };
-    if (direction === 'up' || direction === 'down') {
-      entry.uv[0] += entry.uv_size[0];
-      entry.uv[1] += entry.uv_size[1];
-      entry.uv_size[0] *= -1;
-      entry.uv_size[1] *= -1;
-    }
-    uv[direction] = entry;
+    uv[MINECRAFT_FACE_KEY[direction]] = entry;
   }
   return uv;
 };
@@ -139,7 +146,6 @@ const compileCube = (cube: CubeNode, occlusion: CubeFaceOcclusion): MinecraftGeo
     uv: cube.boxUv
       ? [cube.uvOffset?.[0] ?? 0, cube.uvOffset?.[1] ?? 0]
       : compileFaceUv(cube, occlusion.get(cube.id) ?? NO_OCCLUDED_FACES),
-    ...(cube.boxUv && cube.mirror ? { mirror: true } : {}),
   };
 };
 
@@ -215,21 +221,17 @@ const factorCubeDefaults = (
   cubes: readonly MinecraftGeometryCube[],
 ): {
   cubes: MinecraftGeometryCube[];
-  mirror?: boolean;
   inflate?: number;
 } => {
-  const factorMirror = cubes.length > 1 && cubes.every((cube) => cube.mirror === true);
   const inflate = cubes[0]?.inflate ?? 0;
   const factorInflate =
     cubes.length > 1 && inflate !== 0 && cubes.every((cube) => (cube.inflate ?? 0) === inflate);
   return {
     cubes: cubes.map((cube) => {
       const compact = { ...cube };
-      if (factorMirror) delete compact.mirror;
       if (factorInflate) delete compact.inflate;
       return compact;
     }),
-    ...(factorMirror ? { mirror: true } : {}),
     ...(factorInflate ? { inflate } : {}),
   };
 };
@@ -308,7 +310,6 @@ const compileBone = (
     name: bone.name,
     ...(parent?.kind === 'bone' ? { parent: parent.name } : {}),
     ...compileBoneTransform(bone),
-    ...(factored.mirror ? { mirror: factored.mirror } : {}),
     ...(factored.inflate !== undefined ? { inflate: factored.inflate } : {}),
     ...(factored.cubes.length > 0 ? { cubes: factored.cubes } : {}),
     ...(locatorEntries.length > 0 ? { locators: Object.fromEntries(locatorEntries) } : {}),
@@ -324,7 +325,6 @@ const createLooseBone = (
   if (factored.cubes.length === 0) return null;
   return {
     name: 'ashfox_root',
-    ...(factored.mirror ? { mirror: factored.mirror } : {}),
     ...(factored.inflate !== undefined ? { inflate: factored.inflate } : {}),
     cubes: factored.cubes,
   };
@@ -344,6 +344,8 @@ export const buildMinecraftGeometry = (
     .map((bone) => compileBone(document, bone, visibleNodeIds, occlusion));
   const looseBone = createLooseBone(document, visibleNodeIds, occlusion);
   if (looseBone) bones.unshift(looseBone);
+  // An explicit profile override wins; otherwise derive from emitted geometry.
+  const visibleBounds = options.visibleBounds ?? computeMinecraftVisibleBounds(bones);
 
   return {
     format_version: options.formatVersion,
@@ -353,17 +355,13 @@ export const buildMinecraftGeometry = (
           identifier: options.identifier,
           texture_width: document.settings.textureResolution.width,
           texture_height: document.settings.textureResolution.height,
-          ...(options.visibleBounds
-            ? {
-                visible_bounds_width: options.visibleBounds.width,
-                visible_bounds_height: options.visibleBounds.height,
-                visible_bounds_offset: [
-                  options.visibleBounds.offset[0],
-                  options.visibleBounds.offset[1],
-                  options.visibleBounds.offset[2],
-                ],
-              }
-            : {}),
+          visible_bounds_width: visibleBounds.width,
+          visible_bounds_height: visibleBounds.height,
+          visible_bounds_offset: [
+            visibleBounds.offset[0],
+            visibleBounds.offset[1],
+            visibleBounds.offset[2],
+          ],
         },
         bones,
       },

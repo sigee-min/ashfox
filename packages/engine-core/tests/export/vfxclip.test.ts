@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { emitVfxGlb } from '../../src/export/targets/gltf/vfx/vfxGltf';
 import { clipTrackToClipStart } from '../../src/export/targets/gltf/vfx/vfxState';
 import { compileVfxRecipe } from '../../src/vfx/compile';
+import { vfxClipSpans, vfxParticleLifeAt } from '../../src/vfx/particleLife';
 import { VFX_UNIT_SCALE, type VfxEmitterSpec, type VfxRecipe } from '../../src/vfx/contract';
 import { VFX_SHOWCASE_PRESETS } from '../../src/vfx/presets';
 
-// Loop pre-warm emitters (negative `at`) bake particles born before the clip starts. The GLB
-// must still keep every sampler input >= 0 (glTF ACCESSOR_ANIMATION_INPUT_NEGATIVE) while
-// showing the pose the preview evaluator shows at t = 0.
+// A looping clip wraps lives that run past its end back to t = 0 (`vfxClipSpans`). The GLB
+// must keep every sampler input >= 0 (glTF ACCESSOR_ANIMATION_INPUT_NEGATIVE) while showing
+// the pose the preview evaluator shows at t = 0.
 
 const near = (a: number, b: number, what: string): void =>
   assert.ok(Math.abs(a - b) < 1e-5, `${what}: ${a} vs ${b}`);
@@ -33,12 +34,25 @@ const near = (a: number, b: number, what: string): void =>
   assert.equal(clipTrackToClipStart(kept, [1, 1, 1, 2, 2, 2], 3, 'STEP', false).times, kept);
 }
 
-// 2. A pre-warmed loop exports non-negative sampler inputs and the evaluator's t = 0 pose.
+// 1b. A life sub-interval that starts past the loop seam wraps whole, not from t = 0.
+{
+  const loop = { durationSeconds: 1, loop: 'loop' } as const;
+  const late = vfxClipSpans(1.2, 1.4, loop);
+  assert.equal(late.length, 1);
+  near(late[0]![0], 0.2, 'late stage wraps from 0.2');
+  near(late[0]![1], 0.4, 'late stage wraps to 0.4');
+  const seam = vfxClipSpans(0.8, 1.3, loop);
+  assert.equal(seam.length, 2);
+  near(seam[0]![0], 0, 'seam span wraps from 0');
+  near(seam[0]![1], 0.3, 'seam span wraps to 0.3');
+}
+
+// 2. A wrapping loop exports non-negative sampler inputs and the evaluator's t = 0 pose.
 const base = Object.values(VFX_SHOWCASE_PRESETS).find((r) => r.emitters.length > 0)!;
 const emitter: VfxEmitterSpec = {
   ...base.emitters[0]!,
-  startTime: -0.6,
-  endTime: 1.4,
+  startTime: 0.3,
+  endTime: 1,
   lifeMin: 0.5,
   lifeMax: 0.9,
   speedMin: 12,
@@ -48,8 +62,9 @@ const emitter: VfxEmitterSpec = {
 const recipe: VfxRecipe = { ...base, loop: 'loop', durationSeconds: 1, emitters: [emitter] };
 const compiled = compileVfxRecipe(recipe);
 const burst = compiled.particleBursts[0]!;
-const early = burst.tracks.filter((t) => t.birthTime < 0);
-assert.ok(early.length > 0, 'the fixture pre-warms particles before the clip');
+const clip = { durationSeconds: recipe.durationSeconds, loop: recipe.loop };
+const early = burst.tracks.filter((t) => vfxParticleLifeAt(t, 0, clip) !== undefined);
+assert.ok(early.length > 0, 'the fixture wraps particle lives over the loop seam');
 
 const glb = emitVfxGlb(compiled);
 const view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
@@ -105,19 +120,15 @@ for (const track of early) {
   );
 
   // Colour stages: exactly the stage alive at t = 0 is visible at the clip start.
-  const life = Math.max(1e-4, track.deathTime - track.birthTime);
   const stages = gltf.nodes.filter((n: { name?: string }) =>
     n.name?.startsWith(`burst_${burst.id}_${track.particleIndex}_c`),
   ).length;
-  const alive = Math.min(stages - 1, Math.floor(((0 - track.birthTime) / life) * stages));
+  const u = vfxParticleLifeAt(track, 0, clip)!;
+  const alive = Math.min(stages - 1, Math.floor(u * stages));
   for (let k = 0; k < stages; k += 1) {
     const stage = channelOf(`burst_${burst.id}_${track.particleIndex}_c${k}`, 'scale');
     const visible = floats(stage.output)[0]! > 0.5;
-    const boundary =
-      Math.abs(
-        ((0 - track.birthTime) / life) * stages -
-          Math.round(((0 - track.birthTime) / life) * stages),
-      ) < 0.05;
+    const boundary = Math.abs(u * stages - Math.round(u * stages)) < 0.05;
     if (!boundary) assert.equal(visible, k === alive, `particle ${track.particleIndex} stage ${k}`);
   }
 }

@@ -12,6 +12,7 @@ import { effectivelyVisibleSceneNodeIds } from '../../../sceneVisibility';
 import { exportTargetDescriptorForPreset } from '../../compatibility';
 import { createCompactJsonExportFile } from '../../json';
 import { createTextureCopy, minecraftTextureBinding } from '../../minecraft';
+import { javaPlaneBox, lowerJavaPlaneFace } from '../../minecraft/javaPlane';
 import { createExportBundle } from '../../pipeline/bundle';
 import { assertValidatedExportTargetDocument, validateExportTarget } from '../../pipeline/validate';
 import type { ExportBundle } from '../../contract';
@@ -178,34 +179,34 @@ const compileJavaPlaneElement = (
   document: ExportAdaptedDocument,
   plane: PlaneNode,
 ): MinecraftJavaElement => {
-  const from = [...plane.transform.position] as [number, number, number];
-  const to: [number, number, number] = [from[0] + plane.size[0], from[1] + plane.size[1], from[2]];
+  const box = javaPlaneBox(plane);
   const faces: Partial<Record<CubeFaceDirection, MinecraftJavaFace>> = {};
-  const entries = [
-    ['south', plane.faces.front],
-    ['north', plane.faces.back],
-  ] as const;
-  for (const [direction, face] of entries) {
-    if (!face.enabled || face.textureId === null || !face.uv) continue;
+  for (const side of ['front', 'back'] as const) {
+    const face = plane.faces[side];
+    if (face.textureId === null) continue;
+    const lowered = lowerJavaPlaneFace(plane, box, side);
+    if (lowered === undefined) continue;
     const binding = minecraftTextureBinding(document.textures[face.textureId]);
     const resolution = document.settings.textureResolution;
-    faces[direction] = {
+    faces[lowered.direction] = {
       uv: [
-        (face.uv[0] * 16) / resolution.width,
-        (face.uv[1] * 16) / resolution.height,
-        (face.uv[2] * 16) / resolution.width,
-        (face.uv[3] * 16) / resolution.height,
+        (lowered.uv[0] * 16) / resolution.width,
+        (lowered.uv[1] * 16) / resolution.height,
+        (lowered.uv[2] * 16) / resolution.width,
+        (lowered.uv[3] * 16) / resolution.height,
       ],
       texture: `#${binding.key}`,
-      ...(face.rotation ? { rotation: face.rotation } : {}),
+      ...(lowered.rotation ? { rotation: lowered.rotation } : {}),
       ...(face.tintIndex !== undefined ? { tintindex: face.tintIndex } : {}),
     };
   }
-  const rotation = compileJavaPlaneRotation(plane);
+  // A basis-carrying plane is already in model space; its transform rotation
+  // is a basis-less hint that must not be applied twice (same rule as glTF).
+  const rotation = plane.basis === undefined ? compileJavaPlaneRotation(plane) : undefined;
   return {
     ...(plane.name !== 'plane' ? { name: plane.name } : {}),
-    from,
-    to,
+    from: box.from,
+    to: box.to,
     ...(rotation ? { rotation } : {}),
     faces,
   };

@@ -69,12 +69,12 @@ const blitDissolveCell = (
       const baseAlpha = base.rgba[srcOffset + 3]! / 255;
       const m = mask[idx]!;
       if (m < threshold || baseAlpha <= 0) {
-        atlas[dstOffset] = 0;
-        atlas[dstOffset + 1] = 0;
-        atlas[dstOffset + 2] = 0;
+        atlas[dstOffset] = base.rgba[srcOffset]!;
+        atlas[dstOffset + 1] = base.rgba[srcOffset + 1]!;
+        atlas[dstOffset + 2] = base.rgba[srcOffset + 2]!;
         atlas[dstOffset + 3] = 0;
       } else if (m < threshold + edgeWidth) {
-        writeVfxRgbaPixel(atlas, dstOffset, edgeRgb, baseAlpha, base.blendMode);
+        writeVfxRgbaPixel(atlas, dstOffset, edgeRgb, baseAlpha);
       } else {
         atlas[dstOffset] = base.rgba[srcOffset]!;
         atlas[dstOffset + 1] = base.rgba[srcOffset + 1]!;

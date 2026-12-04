@@ -9,6 +9,7 @@ export type GltfExtensionName =
   | 'EXT_mesh_gpu_instancing'
   | 'KHR_texture_transform'
   | 'KHR_materials_unlit'
+  | 'KHR_materials_ior'
   | 'MSFT_lod'
   | 'MSFT_screencoverage';
 
@@ -208,6 +209,7 @@ export interface GltfMaterial {
   doubleSided?: boolean;
   extensions?: {
     KHR_materials_unlit?: Record<string, never>;
+    KHR_materials_ior?: { ior: number };
   };
   extras?: {
     ashfoxBlendMode?: 'additive' | 'blend' | 'premul';

@@ -547,7 +547,7 @@
         "format": "range",
         "minFormat": [88, 0],
         "maxFormat": [88, 0],
-        "description": "Ashfox showcase items, blocks and stereo sounds"
+        "description": "Ashfox showcase items, blocks and positional sounds"
       },
       "itemDefinitions": "modern",
       "archive": true,
@@ -558,8 +558,8 @@
         { "source": "ruby_potion", "id": "ashfox:ruby_potion", "parent": "generated" }
       ],
       "sounds": [
-        { "source": "sword_slash", "id": "ashfox:combat.sword_slash", "replace": true, "subtitle": null, "volume": 1, "pitch": 1, "stream": false, "variants": "all" },
-        { "source": "claw_hit", "id": "ashfox:combat.claw_hit", "replace": true, "subtitle": null, "volume": 1, "pitch": 1, "stream": false, "variants": "all" }
+        { "source": "sword_slash", "id": "ashfox:combat.sword_slash", "replace": true, "subtitle": null, "volume": 1, "pitch": 1, "stream": false, "channels": "mono", "variants": "all" },
+        { "source": "claw_hit", "id": "ashfox:combat.claw_hit", "replace": true, "subtitle": null, "volume": 1, "pitch": 1, "stream": false, "channels": "mono", "variants": "all" }
       ]
     },
     {

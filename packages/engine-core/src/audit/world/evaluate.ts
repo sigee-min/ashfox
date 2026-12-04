@@ -59,6 +59,8 @@ export interface WorldAuditReport {
 
 const PAD_TOLERANCE_M = 0.05;
 const MAX_CHUNK_DRAW_CALLS = 16;
+/** Horizon: one opaque terrain draw plus one separate water draw. */
+const MAX_HORIZON_DRAW_CALLS = 2;
 
 const placementClearanceDelta = (p: WorldCompiledPlacement, product: WorldProduct): number => {
   const hf = product.heightfield;
@@ -222,6 +224,8 @@ const checkChunkDrawBudget = (bundle: WorldGltfBundle | undefined) => {
   if (!bundle) {
     return {
       maxChunkDrawCalls: 0,
+      // Without a bundle the report keeps the minimal horizon (one terrain draw); the gate is
+      // reported as not evaluated rather than failed.
       horizonDrawCalls: 1,
       gate: {
         id: 'chunk_draw_budget' as const,
@@ -237,7 +241,10 @@ const checkChunkDrawBudget = (bundle: WorldGltfBundle | undefined) => {
     maxChunkDrawCalls = Math.max(maxChunkDrawCalls, c.meta.drawCallsLod0);
     if (c.meta.drawCallsLod0 > MAX_CHUNK_DRAW_CALLS) bad.push(c.glbPath);
   }
-  if (bundle.horizonDrawCalls !== 1) bad.push(bundle.horizonGlbPath);
+  // The horizon is one terrain draw plus at most one water draw: zero is a missing backdrop.
+  if (bundle.horizonDrawCalls < 1 || bundle.horizonDrawCalls > MAX_HORIZON_DRAW_CALLS) {
+    bad.push(bundle.horizonGlbPath);
+  }
   return {
     maxChunkDrawCalls,
     horizonDrawCalls: bundle.horizonDrawCalls,
@@ -246,7 +253,7 @@ const checkChunkDrawBudget = (bundle: WorldGltfBundle | undefined) => {
       passed: bad.length === 0,
       message:
         bad.length === 0
-          ? `All chunks within <= ${MAX_CHUNK_DRAW_CALLS} LOD0 draw calls (peak ${maxChunkDrawCalls}) and 1-draw-call horizon.`
+          ? `All chunks within <= ${MAX_CHUNK_DRAW_CALLS} LOD0 draw calls (peak ${maxChunkDrawCalls}) and a <= ${MAX_HORIZON_DRAW_CALLS}-draw-call horizon.`
           : `Draw-call budget exceeded on ${bad.join(', ')}.`,
       targets: bad,
     },

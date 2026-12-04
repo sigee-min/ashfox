@@ -1,4 +1,5 @@
 import type { AnimationClip, AnimationTriggerTrack, TransformChannel } from '../../model';
+import { rotationValueKinds, targetRotationChannel } from '../minecraftRotation';
 import { exportIssue, sortedById, timestampCollisionIndexes } from './shared';
 import type { AnimationExportIssue } from './types';
 
@@ -17,17 +18,54 @@ const bedrockEasingIssues = (
 ): readonly AnimationExportIssue[] => {
   if (targetId !== 'minecraft.bedrock') return [];
   return channel.keys
-    .filter((keyframe) => keyframe.interpolation === 'step' || keyframe.easing !== undefined)
+    .filter((keyframe) => keyframe.easing !== undefined)
     .map((keyframe) =>
       exportIssue(
         targetId,
         clip,
         'easing',
         `${channelPath}.keys.${keyframe.id}`,
-        'Bedrock animation 1.8.0 supports linear or Catmull-Rom keys, not STEP or GeckoLib easing.',
+        'Bedrock animation 1.8.0 encodes linear, step and Catmull-Rom keys, not GeckoLib easing.',
         { channelId: channel.id, keyframeId: keyframe.id },
       ),
     );
+};
+
+/**
+ * Minecraft rotation keys have one numeric authority (minecraftRotation).  A
+ * channel mixing numeric and Molang triples has no single Euler vocabulary,
+ * and a linear segment the target blend cannot follow is not exported inexactly.
+ */
+const rotationIssues = (
+  clip: AnimationClip,
+  targetId: MinecraftTarget,
+  channel: TransformChannel,
+  channelPath: string,
+): readonly AnimationExportIssue[] => {
+  if (channel.property !== 'rotation') return [];
+  const kinds = rotationValueKinds(channel);
+  if (kinds.numeric && kinds.symbolic) {
+    return [
+      exportIssue(
+        targetId,
+        clip,
+        'mixed_rotation_value',
+        channelPath,
+        'Minecraft rotation channels must be all numeric or all Molang; split the channel.',
+        { channelId: channel.id },
+      ),
+    ];
+  }
+  return (targetRotationChannel(channel)?.impreciseKeyIds ?? []).map((keyframeId) =>
+    exportIssue(
+      targetId,
+      clip,
+      'rotation_precision',
+      `${channelPath}.keys.${keyframeId}`,
+      'Minecraft Euler keys cannot follow this rotation segment within 0.5 degrees; add keys.',
+      { channelId: channel.id, keyframeId },
+    ),
+  );
 };
 
 const channelCollisionIssues = (
@@ -119,6 +157,7 @@ export const analyzeMinecraftClip = (
     return [
       ...bedrockEasingIssues(clip, targetId, channel, channelPath),
       ...channelCollisionIssues(clip, targetId, channel, channelPath),
+      ...rotationIssues(clip, targetId, channel, channelPath),
     ];
   });
   return [...channelIssues, ...triggerIssues(clip, targetId, clipPath)];

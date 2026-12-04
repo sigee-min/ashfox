@@ -86,6 +86,15 @@ example `smooth(...)` or `overshoot(strength = 1.4)`). The interpolation curve
 belongs after the value, before the semicolon; rotation channels bake with
 quaternion-native SLERP interpolation.
 
+Every export target reads the same keys. Before a track's first key the joint
+holds that key's value. A rotation track with a per-axis step of `120deg` or
+more, or a track that mixes interpolation modes, is sampled frame by frame so
+glTF, Bedrock, GeckoLib and the preview follow the declared Euler winding.
+A track whose keys are all `step` is never resampled. Bedrock encodes `step`
+keys exactly with `pre`/`post` values. Minecraft export rejects a rotation
+track that mixes numeric and Molang keys, and a linear rotation segment too
+short to follow within `0.5deg`.
+
 #### Rotation sign convention (right-handed, `forward = north (-Z)`)
 
 Ashfox uses a right-handed coordinate frame with **`+X` right**, **`+Y` up**,

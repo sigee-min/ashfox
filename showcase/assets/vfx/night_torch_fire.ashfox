@@ -26,13 +26,12 @@ vfx night_torch_fire {
     alpha = 0.85 -> 1.0 -> 0.85;
   }
 
-  // seamless loop: the compiler places births over the first 45% of (window - min life), so each window is
-  // [-maxLife .. end] with end chosen so births cover ~[-maxLife, 1.00s]: particles pre-rolled before t=0 are already
-  // mid-flight on the first frame, matching the density at the clip end (no pulse at the wrap)
+  // seamless loop: births cover the whole clip and lives that cross the seam wrap to t = 0, so
+  // particles are already mid-flight on the first frame, matching the clip end (no pulse at the wrap)
   emitter flame_tongues : voxel_burst {
-    at = -0.40s..2.97s;
+    at = 0s..1.0s;
     seed = 887;
-    count = 20;
+    count = 14;
     shape = cone(20deg, 1.4u);
     particle = puff;
     speed = 12u..20u;
@@ -46,8 +45,8 @@ vfx night_torch_fire {
   }
 
   emitter torch_sparks : emb.embers {
-    at = -0.70s..3.53s;
-    count = 12;
+    at = 0s..1.0s;
+    count = 7;
     shape = cone(30deg, 1.2u);
     speed = 14u..24u;
     life = 0.45s..0.70s;
@@ -59,8 +58,8 @@ vfx night_torch_fire {
 
   // soot is invisible (size 0) while it clears the flame, then thickens ~5-6u above the core, so it never sits on top of the fire
   emitter soot_wisps : smoke.rising_column {
-    at = -0.80s..3.70s;
-    count = 10;
+    at = 0s..1.0s;
+    count = 6;
     shape = cone(15deg, 1u);
     speed = 12u..18u;
     life = 0.50s..0.80s;

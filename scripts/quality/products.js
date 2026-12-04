@@ -3,8 +3,10 @@
 /**
  * Product oracle: compiles the repository showcase workspace and standard library
  * in memory, comparing domain-split digests against committed baselines under
- * scripts/quality/products-baseline/{models,sprites,vfx,sounds,structures,std}.json.
- * Every built GLB must pass the glTF validator gate before digests are compared or sealed.
+ * scripts/quality/products-baseline/{models,sprites,vfx,sounds,structures,worlds,packs,std}.json.
+ * Every product kind and every receipt file maps to exactly one domain; anything
+ * unclassified throws instead of being filed under another domain. Every built GLB must pass
+ * the glTF validator gate before digests are compared or sealed.
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -15,14 +17,34 @@ const { formatGateReport, gateIssues, listGlbPaths, validateGlbArtifacts } = req
 const ROOT = path.resolve(__dirname, '..', '..');
 const BASELINE_DIR = path.join(__dirname, 'products-baseline');
 const TOOLCHAIN = 'ashfox-product-oracle:2';
-const DOMAINS = Object.freeze(['models', 'sprites', 'vfx', 'sounds', 'structures', 'std']);
+const DOMAINS = Object.freeze([
+  'models',
+  'sprites',
+  'vfx',
+  'sounds',
+  'structures',
+  'worlds',
+  'packs',
+  'std',
+]);
+const SHOWCASE_DOMAINS = Object.freeze(DOMAINS.filter((domain) => domain !== 'std'));
 const KIND_TO_DOMAIN = Object.freeze({
   model: 'models',
   sprite: 'sprites',
   vfx: 'vfx',
   sound: 'sounds',
   structure: 'structures',
+  world: 'worlds',
 });
+/** The bundle catalog keeps its historical home beside `catalogHash`. */
+const CATALOG_PATH = 'catalog.json';
+const CATALOG_DOMAIN = 'structures';
+
+const domainForKind = (kind) => {
+  const domain = KIND_TO_DOMAIN[kind];
+  if (!domain) throw new Error(`Product oracle has no domain for product kind "${kind}"`);
+  return domain;
+};
 
 const canonical = (value) => {
   if (value instanceof Uint8Array) return { bytes: sha256(value) };
@@ -38,6 +60,22 @@ const canonical = (value) => {
 };
 
 const digestValue = (value) => sha256(JSON.stringify(canonical(value)));
+
+/** World state holds typed-array fields (heightfield); digest their bytes, not per-index keys. */
+const viewBytes = (value) => new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+const canonicalWithViews = (value) => {
+  if (ArrayBuffer.isView(value)) return { bytes: sha256(viewBytes(value)) };
+  if (Array.isArray(value)) return value.map(canonicalWithViews);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((key) => [key, canonicalWithViews(value[key])]),
+    );
+  }
+  return value;
+};
+const digestWorldValue = (value) => sha256(JSON.stringify(canonicalWithViews(value)));
 
 /** Deterministic stand-in for WASM Vorbis encoding so pack assembly is covered without encoder overhead. */
 const identityEncoder = Object.freeze({
@@ -87,27 +125,42 @@ const productDigest = (product) => {
   if (product.kind === 'vfx') {
     return { entry, kind: product.kind, glb: sha256(product.glb), spec: digestValue(product.spec) };
   }
-  return { entry, kind: product.kind, sha256: digestValue(product.model) };
+  if (product.kind === 'world') {
+    return {
+      entry,
+      kind: product.kind,
+      world: digestWorldValue(product.world),
+      bundle: digestWorldValue(product.bundle),
+      audit: digestWorldValue(product.audit),
+    };
+  }
+  if (product.kind === 'model') {
+    return { entry, kind: product.kind, sha256: digestValue(product.model) };
+  }
+  throw new Error(`Product oracle cannot digest product kind "${product.kind}"`);
 };
 
-const exportDomainMap = (config, products) => {
+const receiptDomainMap = (config, products) => {
   const entryKind = new Map(
-    products.map((p) => [`${p.entry.packageName}/${p.entry.entryName}`, KIND_TO_DOMAIN[p.kind]]),
+    products.map((p) => [`${p.entry.packageName}/${p.entry.entryName}`, domainForKind(p.kind)]),
   );
   const map = new Map();
   for (const exp of config.exports || []) {
     const key = `${exp.entry.packageName}/${exp.entry.entryName}`;
     const domain = entryKind.get(key);
-    if (domain) map.set(`assets/${exp.name}/`, domain);
+    if (!domain) throw new Error(`Product oracle: export "${exp.name}" has no compiled product`);
+    map.set(`assets/${exp.name}/`, domain);
   }
+  for (const pack of config.packs || []) map.set(`assets/${pack.name}/`, 'packs');
   return map;
 };
 
-const classifyReceiptFile = (filePath, exportMap) => {
-  for (const [prefix, domain] of exportMap) {
+const classifyReceiptFile = (filePath, domainMap) => {
+  if (filePath === CATALOG_PATH) return CATALOG_DOMAIN;
+  for (const [prefix, domain] of domainMap) {
     if (filePath.startsWith(prefix)) return domain;
   }
-  return 'structures';
+  throw new Error(`Product oracle cannot classify receipt file "${filePath}"`);
 };
 
 const buildShowcaseDomainReports = async (build) => {
@@ -115,19 +168,15 @@ const buildShowcaseDomainReports = async (build) => {
   const snapshot = build.readSnapshot(path.join(ROOT, input));
   const checked = build.checkSnapshot(snapshot);
   const bundle = await build.compileBundle(snapshot, TOOLCHAIN, identityEncoder, checked);
-  const exportMap = exportDomainMap(snapshot.config, checked.products);
+  const domainMap = receiptDomainMap(snapshot.config, checked.products);
   const byDomain = Object.fromEntries(
-    ['models', 'sprites', 'vfx', 'sounds', 'structures'].map((d) => [
-      d,
-      { products: [], files: [] },
-    ]),
+    SHOWCASE_DOMAINS.map((d) => [d, { products: [], files: [] }]),
   );
   for (const product of checked.products) {
-    const domain = KIND_TO_DOMAIN[product.kind];
-    if (domain) byDomain[domain].products.push(productDigest(product));
+    byDomain[domainForKind(product.kind)].products.push(productDigest(product));
   }
   for (const file of bundle.receipt.files) {
-    const domain = classifyReceiptFile(file.path, exportMap);
+    const domain = classifyReceiptFile(file.path, domainMap);
     byDomain[domain].files.push({ path: file.path, sha256: file.sha256 });
   }
   const reports = Object.fromEntries(
@@ -143,7 +192,7 @@ const buildShowcaseDomainReports = async (build) => {
             input,
             ok: true,
             sourceHash: checked.sourceHash,
-            ...(domain === 'structures' ? { catalogHash: bundle.receipt.catalogHash } : {}),
+            ...(domain === CATALOG_DOMAIN ? { catalogHash: bundle.receipt.catalogHash } : {}),
             products: bucket.products.sort((a, b) => compareText(a.entry, b.entry)),
             files: bucket.files.sort((a, b) => compareText(a.path, b.path)),
           },
@@ -280,7 +329,9 @@ if (require.main === module) {
 module.exports = Object.freeze({
   DOMAINS,
   canonical,
+  classifyReceiptFile,
   compareReports,
   domainBaselinePath,
+  productDigest,
   showcaseInputs,
 });

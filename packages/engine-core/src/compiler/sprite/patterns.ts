@@ -104,6 +104,20 @@ const gradientMaterialSample = (
   return { active: true, material: targetMat, toneDelta: 0, blend };
 };
 
+const GRADIENT_LIGHT_EDGE = 0.28;
+const GRADIENT_DARK_EDGE = 0.72;
+
+/**
+ * Ordered dither across the base band: the light tone fades out over its lower
+ * half and the dark tone fades in over its upper half, so tone density is
+ * continuous with the solid bands on either side and monotone along the axis.
+ */
+const ditheredTone = (t: number, bayer: number): number => {
+  const u = (t - GRADIENT_LIGHT_EDGE) / (GRADIENT_DARK_EDGE - GRADIENT_LIGHT_EDGE);
+  if (u < 0.5) return 1 - 2 * u > bayer ? 1 : 0;
+  return 2 * u - 1 > bayer ? -1 : 0;
+};
+
 const evalGradient = (
   p: Extract<SpritePatternSpec, { kind: 'gradient' }>,
   x: number,
@@ -117,8 +131,14 @@ const evalGradient = (
   const t = gradientProgress(p.axis, lx, ly, bw, bh);
   const bayer = (BAYER_4X4[y & 3]![x & 3]! + 0.5) / 16;
   if (p.to_material) return gradientMaterialSample(p.to_material, p.dither, t, bayer, baseMaterial);
-  const ditherDark = p.dither && t > bayer ? -1 : 0;
-  const toneDelta = t < 0.28 ? 1 : t > 0.72 ? -1 : ditherDark;
+  const toneDelta =
+    t < GRADIENT_LIGHT_EDGE
+      ? 1
+      : t > GRADIENT_DARK_EDGE
+        ? -1
+        : p.dither
+          ? ditheredTone(t, bayer)
+          : 0;
   return { active: toneDelta !== 0, material: baseMaterial, toneDelta };
 };
 

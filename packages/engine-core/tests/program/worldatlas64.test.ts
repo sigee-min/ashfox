@@ -10,6 +10,7 @@ import {
   atlasTileUvRect,
   buildTerrainPbrAtlas,
   sampleAtlasTexel,
+  writeTileNormalTexel,
 } from '../../src/export/targets/gltf/world/worldAtlas';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
@@ -64,6 +65,15 @@ for (const tile of TERRAIN_ATLAS_TILES) {
   assert.ok(Math.abs((u1 - u0) * 544 - 64) < 1e-9, `${tile} rect must span 64 texels`);
 }
 assert.equal(ATLAS_TILE_ROTATABLE[TERRAIN_ATLAS_TILES.indexOf('grass_top')], 1);
+
+// glTF/OpenGL Y-up: tile height rising toward image-up (lower rows) tilts the normal toward
+// image-down, so the terrain atlas green must drop below 128 like the chart normal path.
+const rampUp = new Float32Array(64 * 64);
+for (let y = 0; y < 64; y += 1) rampUp.fill(1 - y / 63, y * 64, y * 64 + 64);
+const rampTexel = new Uint8Array(4);
+writeTileNormalTexel(rampTexel, 0, rampUp, 32, 32, 4);
+assert.ok(rampTexel[1]! < 120, `terrain ramp toward image-up gives G < 128, got ${rampTexel[1]}`);
+assert.equal(rampTexel[0], 128, 'pure vertical terrain ramp has neutral R=128');
 assert.equal(ATLAS_TILE_ROTATABLE[TERRAIN_ATLAS_TILES.indexOf('bridge_timber')], 0);
 
 // Walkable ground tiles stay low-contrast (luma CV) and crack-free so fields read as turf and soil.

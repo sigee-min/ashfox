@@ -152,6 +152,15 @@ export const checkNodeSnapshot = async (
   };
 };
 
+const collectExportWarnings = (
+  entries: readonly PlannedEntry[],
+  resolved: ReadonlyMap<string, ResolvedBuildEntry>,
+): readonly FailureDiagnostic[] =>
+  entries
+    .flatMap((entry) => resolved.get(entrySelectorKey(entry.entry))?.targets ?? [])
+    .sort((a, b) => compareText(a.targetName, b.targetName))
+    .flatMap((target) => target.diagnostics ?? []);
+
 const partitionBuildEntries = (
   entries: readonly PlannedEntry[],
   targetsByEntry: ReadonlyMap<string, readonly TargetExportSpec[]>,
@@ -249,5 +258,6 @@ export const compileNodeBundle = async (
     signal,
   );
   const finalized = attachNodeBundleExtras(snapshot, bundle, options);
-  return warnings.length > 0 ? { ...finalized, warnings } : finalized;
+  const allWarnings = [...warnings, ...collectExportWarnings(plan.entries, resolved)];
+  return allWarnings.length > 0 ? { ...finalized, warnings: allWarnings } : finalized;
 };

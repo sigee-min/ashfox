@@ -33,6 +33,7 @@ for (const metadata of [
   { format: 'range', description: 'test', minFormat: [89, 0], maxFormat: [88, 0] },
   { format: 'range', description: 'test', minFormat: [-1, 0], maxFormat: [88, 0] },
   { format: 'legacy', description: 'test', packFormat: 1.5 },
+  { format: 'legacy', description: 'test', packFormat: 65 },
 ]) {
   const config = structuredClone(original);
   config.packs[javaPackIndex].metadata = metadata;

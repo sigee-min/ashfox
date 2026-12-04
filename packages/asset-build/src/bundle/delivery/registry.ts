@@ -1,5 +1,5 @@
 import type { GlbPerformanceMetrics } from '@ashfox/engine-core';
-import type { Artifact, AssetMetadata } from '../contract';
+import type { Artifact, AssetMetadata, FailureDiagnostic } from '../contract';
 import {
   evaluateGlbBudget,
   type CompiledProduct,
@@ -33,6 +33,7 @@ interface DeliveredTargetResult {
   readonly files: readonly Artifact[];
   readonly lineageTemplate?: Record<string, unknown>;
   readonly performance?: GlbPerformanceMetrics;
+  readonly diagnostics?: readonly FailureDiagnostic[];
 }
 
 const deliverWithStrategy = async <TProduct extends CompiledProduct>(
@@ -42,12 +43,17 @@ const deliverWithStrategy = async <TProduct extends CompiledProduct>(
   context: DeliveryCompileContext,
 ): Promise<DeliveredTargetResult> => {
   strategy.assertGate(target.name, product);
-  const { files, lineageTemplate } = await strategy.compileArtifacts(target, product, context);
+  const { files, lineageTemplate, diagnostics } = await strategy.compileArtifacts(
+    target,
+    product,
+    context,
+  );
   const performance = evaluateGlbBudget(target, strategy.performanceKind?.(product), files);
   return {
     files,
     ...(lineageTemplate ? { lineageTemplate } : {}),
     ...(performance ? { performance } : {}),
+    ...(diagnostics && diagnostics.length > 0 ? { diagnostics } : {}),
   };
 };
 

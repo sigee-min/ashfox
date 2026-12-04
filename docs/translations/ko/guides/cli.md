@@ -10,7 +10,7 @@
 | `doctor [--json]` | 없음 | 실행 환경 준비 상태·기계 판독 계약 |
 | `check <input> [options]` | `.ashfox` 진입점, `.ashfoxworkspace`, `.ashfoxworkspace.mjs` 또는 빌드 디렉터리 | 원본 검증·선언 검사·품질 감사 또는 빌드 무결성 검사 |
 | `render <input> [options]` | `.ashfox` 원본 (`--stdin` / `--input-json` 지원) | 선언된 `preview [name]` 블록에서 렌더링한 PNG 또는 GIF |
-| `build <input> [--json] [--bindings ts\|cs\|gd]` | `.ashfox` 진입점, `.ashfoxworkspace` 또는 `.ashfoxworkspace.mjs` | `outputs { ... }` 선언 또는 워크스페이스 출력, `<target>.hooks.json` 및 선택적 훅 바인딩 빌드 |
+| `build <input> [--json] [--strict] [--bindings ts\|cs\|gd]` | `.ashfox` 진입점, `.ashfoxworkspace` 또는 `.ashfoxworkspace.mjs` | `outputs { ... }` 선언 또는 워크스페이스 출력, `<target>.hooks.json` 및 선택적 훅 바인딩 빌드 |
 | `dev <input> [--port 4173] [--no-open]` | `.ashfox` 진입점, `.ashfoxworkspace` 또는 `.ashfoxworkspace.mjs` | 증분 감시 서버와 SSE 자동 새로고침·클릭 검사 기능이 있는 Three.js 뷰어 실행 |
 | `library <command> [args] [--json]` | `list`, `[ns] search <query> [--domain <d>] [--kind <k>] [--limit <n>]`, `<ns> list [prefix]`, `<ns> show <module>`, `<ns> eject <module> [--to dir] [--force]` | 내장 표준 라이브러리(`std/*`) 검색·목록 조회·원문 확인·`assets/module/`로 꺼내기(eject) |
 | `docs [topic] [--json]` | 선택적 토픽(`agent`, `grammar`, `model`, `rig`, `surface`, `animation`, `vfx`, `sprite`, `sound`, `structure`, `world`, `hooks`, `sdk`) | 오프라인 문서 토픽 목록 또는 단일 원본 Markdown 출력 |
@@ -37,13 +37,15 @@ CLI를 설치한 저장소에서 실행합니다. `init`은 새 폴더에 표준
 
 {{source-code:2}}
 
-`check <build-dir>`에는 export 디렉터리가 아닌 실제 `build.directory`를 사용합니다. 워크스페이스 `check`는 선언된 소스와 표준 디렉터리 배치(`assets/{models,sprites,sounds,structures,module}/`)를 함께 검증합니다. `check`는 OGG 인코딩을 실행하거나 대상 전달을 인증하지 않습니다. 출력 제약·파일 충돌·인코딩은 `build`로 확인하세요.
+`check <build-dir>`에는 export 디렉터리가 아닌 실제 `build.directory`를 사용합니다. 워크스페이스 `check`는 선언된 소스와 표준 디렉터리 배치(`assets/{models,sprites,sounds,structures,vfx,worlds,module}/`)를 함께 검증합니다. `check`는 OGG 인코딩을 실행하거나 대상 전달을 인증하지 않습니다. 출력 제약·파일 충돌·인코딩은 `build`로 확인하세요.
 
 ## 응답 읽기
 
 프로젝트 응답에는 `format: ashfox-cli-result`, `version: 1`, `command`, `ok`, `diagnostics`, `result`가 있습니다. 실패 시 `result`는 `null`이며 진단의 `code`와 `message`를 읽습니다. 일부만 쓰였거나 비어 있는 stdout 파일을 성공으로 취급하지 마세요.
 
 성공한 빌드는 `requestKey`, `bundleHash`, `bundlePath`, `catalogPath`, `exports: [{id, directory}]`를 제공합니다. 경로는 현재 머신의 실제 절대 경로이며 카탈로그 파일 경로는 `bundlePath` 기준 상대 경로입니다.
+
+성공한 빌드에도 `severity: "warning"` 진단이 있을 수 있습니다. 예를 들어 export 대상이 표시된 출력 검증 결과(`cube.fully_occluded`, `format.texture_missing`)나 큐 연결 경고입니다. `--json` 없이 실행하면 stderr에도 출력됩니다. `--strict`를 주면 경고를 품질 게이트 실패로 취급해 출력을 게시하기 전에 종료 코드 3(`cli.strict`)으로 끝나며, 각 경고는 오류로 보고됩니다.
 
 | 종료 코드 | 의미 |
 | --- | --- |

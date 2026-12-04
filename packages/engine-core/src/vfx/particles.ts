@@ -10,10 +10,12 @@ import type {
 import { createSeededRng, curlNoise3D } from './noise';
 import { samplePaletteRampHex } from './oklch';
 import { buildSharedParticleMesh, evalScalarLifeCurve, orientationQuat } from './particleGeo';
+import { vfxClipSpans, type VfxParticleClip } from './particleLife';
 import { rdpSimplifyQuat, rdpSimplifyVec3 } from './rdp';
 
 const SIM_HZ = 120;
-const SIM_DT = 1 / SIM_HZ;
+/** Gap between a hidden (zero-scale) key and the first/last live key; well above float32 ulp. */
+const PAD_EPS = 1e-3;
 
 interface SpawnState {
   readonly pos: Vec3;
@@ -140,11 +142,23 @@ const stepParticleKinematics = (
   return { pos: nextPos, vel: nextVel };
 };
 
-interface SampleBuffers {
+/** One simulated instant of a particle life; `u` is the fraction of the authored life. */
+interface LifeSample {
+  readonly t: number;
+  readonly u: number;
+  readonly pos: Vec3;
+  readonly vel: Vec3;
+}
+
+interface Keys<T> {
   readonly times: number[];
-  readonly pos: Vec3[];
-  readonly rot: VfxQuat[];
-  readonly scl: Vec3[];
+  readonly values: T[];
+}
+
+interface SegmentKeys {
+  readonly pos: Keys<Vec3>;
+  readonly rot: Keys<VfxQuat>;
+  readonly scl: Keys<Vec3>;
 }
 
 const buildScaleVec = (baseSize: number, speed: number, stretch: number): Vec3 => {
@@ -153,111 +167,207 @@ const buildScaleVec = (baseSize: number, speed: number, stretch: number): Vec3 =
   return [s, longScale, s];
 };
 
-const padScalarStepBounds = (
-  times: readonly number[],
-  values: readonly Vec3[],
-  birthTime: number,
-  deathTime: number,
-  duration: number,
-): { readonly times: readonly number[]; readonly values: readonly Vec3[] } => {
-  const outTimes = [...times];
-  const outValues = [...values];
-  if (birthTime > 1e-4) {
-    const preBirth = Math.fround(Math.max(0, birthTime - 1e-4));
-    if (preBirth > 0 && Math.fround(outTimes[0] ?? birthTime) > preBirth) {
-      outTimes.unshift(0, preBirth);
-      outValues.unshift([0, 0, 0], [0, 0, 0]);
-    } else if (Math.fround(outTimes[0] ?? birthTime) > 0) {
-      outTimes.unshift(0);
-      outValues.unshift([0, 0, 0]);
-    }
-  }
-  const endT = Math.min(duration, deathTime);
-  const lastT = outTimes[outTimes.length - 1] ?? 0;
-  if (Math.fround(endT) <= Math.fround(lastT)) {
-    outValues[outValues.length - 1] = [0, 0, 0];
-  } else {
-    outTimes.push(endT);
-    outValues.push([0, 0, 0]);
-  }
-  const tailT = outTimes[outTimes.length - 1] ?? 0;
-  if (Math.fround(tailT) < Math.fround(duration)) {
-    outTimes.push(duration);
-    outValues.push([0, 0, 0]);
-  }
-  return { times: outTimes, values: outValues };
-};
-
-const padVec3HoldBounds = <T>(
-  times: readonly number[],
-  values: readonly T[],
-  birthTime: number,
-  deathTime: number,
-  duration: number,
-): { readonly times: readonly number[]; readonly values: readonly T[] } => {
-  const outTimes = [...times];
-  const outValues = [...values];
-  if (birthTime > 1e-4 && Math.fround(outTimes[0] ?? birthTime) > 0) {
-    outTimes.unshift(0);
-    outValues.unshift(outValues[0]!);
-  }
-  const lastT = outTimes[outTimes.length - 1] ?? 0;
-  if (deathTime < duration - 1e-4 && Math.fround(duration) > Math.fround(lastT)) {
-    outTimes.push(duration);
-    outValues.push(outValues[outValues.length - 1]!);
-  }
-  return { times: outTimes, values: outValues };
-};
-
-const sampleParticleActiveLife = (
+/** Simulate the whole authored life at <= 1/120 s steps; time and `u` share one parameter. */
+const simulateLife = (
   particleIndex: number,
   spec: VfxEmitterSpec,
+  spawn: SpawnState,
   birthTime: number,
-  deathTime: number,
-  rng: () => number,
-): SampleBuffers => {
-  const spawn = sampleSpawn(spec, rng);
-  let pos = spawn.pos;
-  let vel = spawn.vel;
-  const buffers: SampleBuffers = { times: [], pos: [], rot: [], scl: [] };
-  const spinVel = ((spec.spinSpeedDeg ?? 0) * (rng() > 0.5 ? 1 : -1) * Math.PI) / 180;
-  const stretch = spec.velocityStretch ?? 0;
-  const steps = Math.max(2, Math.ceil((deathTime - birthTime) * SIM_HZ));
+  life: number,
+): LifeSample[] => {
+  const steps = Math.max(2, Math.ceil(life * SIM_HZ));
+  const dt = life / steps;
+  const samples: LifeSample[] = [];
+  let { pos, vel } = spawn;
   for (let s = 0; s <= steps; s += 1) {
     const u = s / steps;
-    const t = birthTime + (deathTime - birthTime) * u;
-    const size = evalScalarLifeCurve(spec.sizeOverLife, u);
-    const speed = length3(vel);
-    buffers.times.push(t);
-    buffers.pos.push(pos);
-    buffers.rot.push(orientationQuat(speed > 1e-4 ? vel : [0, 1, 0], spinVel * (t - birthTime)));
-    buffers.scl.push(buildScaleVec(size, speed, stretch));
+    samples.push({ t: birthTime + life * u, u, pos, vel });
     if (s < steps) {
-      const next = stepParticleKinematics(pos, vel, spec, SIM_DT, spec.seed + particleIndex * 17);
-      pos = next.pos;
-      vel = next.vel;
+      ({ pos, vel } = stepParticleKinematics(pos, vel, spec, dt, spec.seed + particleIndex * 17));
     }
   }
-  return buffers;
+  return samples;
 };
 
+const lerp3 = (a: Vec3, b: Vec3, k: number): Vec3 => [
+  a[0] + (b[0] - a[0]) * k,
+  a[1] + (b[1] - a[1]) * k,
+  a[2] + (b[2] - a[2]) * k,
+];
+
+/** The life sample exactly at absolute time `t` (linear between the neighbouring steps). */
+const sampleAt = (samples: readonly LifeSample[], t: number): LifeSample => {
+  const i = samples.findIndex((s) => s.t >= t);
+  if (i < 0) return { ...samples[samples.length - 1]!, t };
+  if (i === 0) return { ...samples[0]!, t };
+  const a = samples[i - 1]!;
+  const b = samples[i]!;
+  const k = (t - a.t) / Math.max(1e-12, b.t - a.t);
+  return { t, u: a.u + (b.u - a.u) * k, pos: lerp3(a.pos, b.pos, k), vel: lerp3(a.vel, b.vel, k) };
+};
+
+/**
+ * Keys for the part of the life in absolute `[from, to]`, placed on the clip at `[from, to] -
+ * shift`. Size reads the authored life fraction, so a cut or wrapped life keeps its curve.
+ */
+const segmentKeys = (
+  samples: readonly LifeSample[],
+  spec: VfxEmitterSpec,
+  spinVel: number,
+  from: number,
+  to: number,
+  shift: number,
+): SegmentKeys => {
+  const inside = samples.filter((s) => s.t > from + 1e-9 && s.t < to - 1e-9);
+  const cut = [sampleAt(samples, from), ...inside, sampleAt(samples, to)];
+  const birthTime = samples[0]!.t;
+  const stretch = spec.velocityStretch ?? 0;
+  const times = cut.map((s) => s.t - shift);
+  const rot = cut.map((s) => {
+    const dir: Vec3 = length3(s.vel) > 1e-4 ? s.vel : [0, 1, 0];
+    return orientationQuat(dir, spinVel * (s.t - birthTime));
+  });
+  const scl = cut.map((s) =>
+    buildScaleVec(evalScalarLifeCurve(spec.sizeOverLife, s.u), length3(s.vel), stretch),
+  );
+  const p = rdpSimplifyVec3(
+    times,
+    cut.map((s) => s.pos),
+    0.015,
+  );
+  const r = rdpSimplifyQuat(times, rot, 1.5);
+  const sc = rdpSimplifyVec3(times, scl, 0.01);
+  return {
+    pos: { times: [...p.times], values: [...p.values] },
+    rot: { times: [...r.times], values: [...r.values] },
+    scl: { times: [...sc.times], values: [...sc.values] },
+  };
+};
+
+/** Append `part` after `out`, dropping trailing keys of `out` that would not precede it. */
+const appendKeys = <T>(out: Keys<T>, part: Keys<T>): void => {
+  while (out.times.length > 0 && out.times[out.times.length - 1]! >= part.times[0]! - 1e-6) {
+    out.times.pop();
+    out.values.pop();
+  }
+  out.times.push(...part.times);
+  out.values.push(...part.values);
+};
+
+/** Position/rotation: concatenate the live parts and hold the edge values to the clip bounds. */
+const holdKeys = <T>(parts: readonly Keys<T>[], fallback: T, duration: number): Keys<T> => {
+  const out: Keys<T> = { times: [], values: [] };
+  for (const part of parts) appendKeys(out, part);
+  if (out.times.length === 0) return { times: [0, duration], values: [fallback, fallback] };
+  if (Math.fround(out.times[0]!) > 0) {
+    out.times.unshift(0);
+    out.values.unshift(out.values[0]!);
+  }
+  if (Math.fround(duration) > Math.fround(out.times[out.times.length - 1]!)) {
+    out.times.push(duration);
+    out.values.push(out.values[out.values.length - 1]!);
+  }
+  return out;
+};
+
+/**
+ * LINEAR scale keys that are zero outside the live parts. A `once` life cut by the clip end holds
+ * its size until just before the end and vanishes at it; a looping life wrapped over the seam
+ * keeps the same size at t = duration and t = 0.
+ */
+const scaleKeys = (
+  parts: readonly Keys<Vec3>[],
+  duration: number,
+  cutAtEnd: boolean,
+): Keys<Vec3> => {
+  const zero: Vec3 = [0, 0, 0];
+  const out: Keys<Vec3> = { times: [], values: [] };
+  const pushZero = (t: number): void => {
+    const last = out.times[out.times.length - 1];
+    if (last !== undefined && t <= last + 1e-6) return;
+    out.times.push(t);
+    out.values.push(zero);
+  };
+  for (const part of parts) {
+    const start = part.times[0]!;
+    if (start > PAD_EPS) {
+      pushZero(0);
+      pushZero(start - PAD_EPS);
+    }
+    appendKeys(out, part);
+    if (part.times[part.times.length - 1]! < duration - PAD_EPS)
+      pushZero(part.times.at(-1)! + PAD_EPS);
+  }
+  if (out.times.length === 0) pushZero(0);
+  if (out.times[out.times.length - 1]! < duration - PAD_EPS) pushZero(duration);
+  if (cutAtEnd) {
+    const last = out.values.length - 1;
+    if (last > 0 && out.times[last - 1]! < duration - PAD_EPS) {
+      out.times.splice(last, 0, duration - PAD_EPS);
+      out.values.splice(last, 0, out.values[last]!);
+    }
+    out.values[out.values.length - 1] = zero;
+  }
+  return out;
+};
+
+/** Length of the emitter's birth window `at = start..end`; every backend reads this. */
+export const emitterBirthWindow = (spec: Pick<VfxEmitterSpec, 'startTime' | 'endTime'>): number =>
+  Math.max(0, spec.endTime - spec.startTime);
+
+/**
+ * The emitter birth schedule: `at = start..end` is the emission window, and particle `i` of
+ * `count` is born in the i-th equal slice of it (jittered), so emission is continuous across the
+ * whole window. A zero-length window is a single burst at `start`.
+ */
+const emitterBirthTime = (
+  spec: Pick<VfxEmitterSpec, 'startTime' | 'endTime'>,
+  particleIndex: number,
+  count: number,
+  jitter01: number,
+): number =>
+  spec.startTime + (emitterBirthWindow(spec) * (particleIndex + jitter01)) / Math.max(1, count);
+
+/**
+ * Bake one particle over its full authored life. `deathTime` is `birthTime + life` and may pass
+ * the clip end: `once` cuts the life there, `loop` wraps the overflow to t = 0 (`vfxClipSpans`).
+ */
 const simulateOneParticle = (
   particleIndex: number,
+  count: number,
   spec: VfxEmitterSpec,
-  duration: number,
+  clip: VfxParticleClip,
   rng: () => number,
 ): VfxParticleTrack => {
-  const spawnWindow = Math.max(0, spec.endTime - spec.startTime - spec.lifeMin);
-  const birthTime = Math.min(duration, spec.startTime + rng() * Math.max(0, spawnWindow * 0.45));
+  const duration = clip.durationSeconds;
+  const birthTime = Math.min(duration, emitterBirthTime(spec, particleIndex, count, rng()));
   const life = spec.lifeMin + (spec.lifeMax - spec.lifeMin) * rng();
-  const deathTime = Math.min(duration, birthTime + life);
-  const buffers = sampleParticleActiveLife(particleIndex, spec, birthTime, deathTime, rng);
-  const pRdp = rdpSimplifyVec3(buffers.times, buffers.pos, 0.015);
-  const rRdp = rdpSimplifyQuat(buffers.times, buffers.rot, 1.5);
-  const sRdp = rdpSimplifyVec3(buffers.times, buffers.scl, 0.01);
-  const posTrack = padVec3HoldBounds(pRdp.times, pRdp.values, birthTime, deathTime, duration);
-  const rotTrack = padVec3HoldBounds(rRdp.times, rRdp.values, birthTime, deathTime, duration);
-  const sclTrack = padScalarStepBounds(sRdp.times, sRdp.values, birthTime, deathTime, duration);
+  const deathTime = birthTime + life;
+  const spawn = sampleSpawn(spec, rng);
+  const spinVel = ((spec.spinSpeedDeg ?? 0) * (rng() > 0.5 ? 1 : -1) * Math.PI) / 180;
+  const samples = simulateLife(particleIndex, spec, spawn, birthTime, life);
+  const parts = vfxClipSpans(birthTime, deathTime, clip)
+    .filter(([start, end]) => end - start > PAD_EPS)
+    .map(([start, end]) => {
+      const shift = start < birthTime ? duration : 0;
+      return segmentKeys(samples, spec, spinVel, start + shift, end + shift, shift);
+    });
+  const cutAtEnd = clip.loop === 'once' && deathTime >= duration - PAD_EPS;
+  const posTrack = holdKeys(
+    parts.map((p) => p.pos),
+    spawn.pos,
+    duration,
+  );
+  const rotTrack = holdKeys(
+    parts.map((p) => p.rot),
+    [0, 0, 0, 1] as VfxQuat,
+    duration,
+  );
+  const sclTrack = scaleKeys(
+    parts.map((p) => p.scl),
+    duration,
+    cutAtEnd,
+  );
   return Object.freeze({
     particleIndex,
     birthTime,
@@ -275,7 +385,7 @@ const simulateOneParticle = (
     scale: Object.freeze({
       times: sclTrack.times,
       values: sclTrack.values,
-      interpolation: 'STEP' as const,
+      interpolation: 'LINEAR' as const,
     }),
   });
 };
@@ -314,14 +424,14 @@ export const bakedParticleCount = (spec: Pick<VfxEmitterSpec, 'count'>): number 
 export const simulateVoxelBurst = (
   spec: VfxEmitterSpec,
   palette: VfxPalette,
-  durationSeconds: number,
+  clip: VfxParticleClip,
 ): VfxBakedBurst => {
   const rng = createSeededRng(spec.seed);
   const count = bakedParticleCount(spec);
   const sharedMesh = buildSharedParticleMesh(spec.particle);
   const tracks: VfxParticleTrack[] = [];
   for (let i = 0; i < count; i += 1) {
-    tracks.push(simulateOneParticle(i, spec, durationSeconds, rng));
+    tracks.push(simulateOneParticle(i, count, spec, clip, rng));
   }
   const rampColors: string[] = [];
   const stops = Math.max(2, spec.colorOverLife.length * 2);

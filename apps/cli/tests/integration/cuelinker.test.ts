@@ -184,6 +184,34 @@ try {
   const warnBuild = runCli(['build', warnCfg, '--json', '--no-cache']);
   assert.equal(warnBuild.status, 0, warnBuild.stdout + warnBuild.stderr);
   assert.equal(JSON.parse(warnBuild.stdout).diagnostics.length, 3);
+  const warnHuman = runCli(['build', warnCfg]);
+  assert.equal(warnHuman.status, 0, warnHuman.stdout + warnHuman.stderr);
+  assert.match(warnHuman.stderr, /ashfox \[workspace\.cue\.missing_sound\]/);
+
+  // 2b. build --strict turns warnings into a quality-gate failure before publishing.
+  const strictBuildCfg = writeWorkspace(path.join(temp, 'strict-build'), {
+    cueLine: 'cue 0.1s sound "slash_swng" at weapon_tip;',
+  });
+  const strictBuild = runCli(['build', strictBuildCfg, '--json', '--no-cache', '--strict']);
+  assert.equal(strictBuild.status, 3, strictBuild.stdout + strictBuild.stderr);
+  const strictBuildOut = JSON.parse(strictBuild.stdout);
+  assert.equal(strictBuildOut.ok, false);
+  assert.deepEqual(
+    strictBuildOut.diagnostics.map((d: { severity: string; code: string }) => [d.severity, d.code]),
+    [
+      ['error', 'workspace.cue.missing_sound'],
+      ['error', 'vfx.bedrock.unsupported'],
+    ],
+  );
+  for (const dir of ['dist/build', 'dist/models']) {
+    const published = path.join(temp, 'strict-build', dir);
+    const names = fs.existsSync(published) ? fs.readdirSync(published) : [];
+    assert.deepEqual(
+      names.filter((name) => name !== 'owner.json'),
+      [],
+      `${dir} must stay empty`,
+    );
+  }
 
   // 3. strictCues: true fails check with error and Levenshtein suggestion.
   const strictCfg = writeWorkspace(path.join(temp, 'strict'), {

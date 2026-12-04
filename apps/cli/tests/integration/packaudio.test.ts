@@ -92,6 +92,7 @@ const original: Record<string, any> = {
           volume: 1,
           pitch: 1,
           stream: false,
+          channels: 'mono',
           variants: 'all',
         },
       ],
@@ -128,6 +129,11 @@ const main = async () => {
     assert.equal(Buffer.from(ogg.subarray(0, 4)).toString(), 'OggS');
     const decoded = await decodeVorbis(ogg);
     assert.equal(decoded.sample_rate, 48000);
+    assert.equal(
+      decoded.channels,
+      1,
+      'Java sounds default to mono so Minecraft can spatialize them',
+    );
     assert.ok(decoded.samples.length > 0);
     for (const sample of decoded.samples) assert.ok(Math.abs(sample) < 1);
   }
@@ -170,8 +176,19 @@ const main = async () => {
   selected.packs[0].sounds[0].pitch = 1.2;
   selected.packs[0].sounds[0].stream = true;
   selected.packs[0].sounds[0].subtitle = 'demo.subtitle.hit';
+  delete selected.packs[0].sounds[0].channels;
+  write(selected);
+  assert.equal(run('check').ok, false, 'pack sound channel layout is required');
+  selected.packs[0].sounds[0].channels = 'surround';
+  write(selected);
+  assert.equal(run('check').ok, false, 'unknown pack sound channel layout must fail');
+  selected.packs[0].sounds[0].channels = 'stereo';
   write(selected);
   const second = success(run('build')).exports.find((e: { id: string }) => e.id === 'game_pack');
+  const stereoOgg = fs.readFileSync(
+    path.join(second.directory, `resource-pack/assets/demo/sounds/combat.claw_hit/${variant}.ogg`),
+  );
+  assert.equal((await decodeVorbis(stereoOgg)).channels, 2, 'explicit stereo keeps both channels');
   const settings = JSON.parse(
     String(fs.readFileSync(path.join(second.directory, 'resource-pack/assets/demo/sounds.json'))),
   )['combat.claw_hit'];

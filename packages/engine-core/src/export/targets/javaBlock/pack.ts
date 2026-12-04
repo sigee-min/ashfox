@@ -1,8 +1,7 @@
 import type { ExportAdaptedDocument } from '../../adapter';
 import type { MinecraftJavaBlockExportProfile } from '../../../model/exportFormat';
 import { assertValidatedExportTargetDocument } from '../../pipeline/validate';
-
-const MODERN_RESOURCE_PACK_FORMAT_MINIMUM = 65;
+import { MODERN_RESOURCE_PACK_FORMAT_MINIMUM } from '../../../project/directory/pack';
 
 interface MinecraftJavaBlockState {
   variants: {

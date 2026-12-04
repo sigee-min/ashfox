@@ -1,0 +1,83 @@
+import type { DeclaredAssetKind } from './previewDecl';
+import { isStdLibraryLogicalPath } from '../stdlib/resolve';
+
+/**
+ * Single authority for the canonical multi-asset workspace layout. The compiler
+ * enforces it with diagnostics; the asset-build planner uses the same rules to
+ * decide whether a workspace may take the planned (parallel, cached) path.
+ */
+const CANONICAL_ENTRY_BUCKETS: Readonly<Record<DeclaredAssetKind, string>> = Object.freeze({
+  model: 'assets/models/',
+  sprite: 'assets/sprites/',
+  sound: 'assets/sounds/',
+  structure: 'assets/structures/',
+  vfx: 'assets/vfx/',
+  world: 'assets/worlds/',
+});
+
+const MODULE_PREFIX = 'assets/module/';
+
+const CANONICAL_PREFIXES: readonly string[] = Object.freeze([
+  ...Object.values(CANONICAL_ENTRY_BUCKETS),
+  MODULE_PREFIX,
+]);
+
+const CANONICAL_ROOT_LABEL = `assets/{${CANONICAL_PREFIXES.map((prefix) =>
+  prefix.slice('assets/'.length, -1),
+).join(',')}}/`;
+
+export interface CanonicalLayoutViolation {
+  readonly code:
+    'layout.root' | 'layout.module-only' | 'layout.kind-mismatch' | 'layout.shared-in-module';
+  readonly path: string;
+  readonly message: string;
+}
+
+const violation = (
+  code: CanonicalLayoutViolation['code'],
+  path: string,
+  message: string,
+): CanonicalLayoutViolation => ({ code, path, message });
+
+/** A source file outside every canonical bucket (std library modules excepted). */
+export const sourceRootViolation = (filePath: string): CanonicalLayoutViolation | null =>
+  isStdLibraryLogicalPath(filePath) || CANONICAL_PREFIXES.some((p) => filePath.startsWith(p))
+    ? null
+    : violation('layout.root', filePath, `Source files must live under ${CANONICAL_ROOT_LABEL}`);
+
+/** A non-module unit inside assets/module/ or the std library. */
+export const moduleOnlyViolation = (
+  filePath: string,
+  kind: DeclaredAssetKind | 'module',
+): CanonicalLayoutViolation | null =>
+  (filePath.startsWith(MODULE_PREFIX) || isStdLibraryLogicalPath(filePath)) && kind !== 'module'
+    ? violation(
+        'layout.module-only',
+        filePath,
+        `Only module units are allowed under ${MODULE_PREFIX} or library/std/`,
+      )
+    : null;
+
+/** An entry outside the bucket of its declared asset kind. */
+export const entryBucketViolation = (
+  entryPath: string,
+  kind: DeclaredAssetKind,
+): CanonicalLayoutViolation | null => {
+  const bucket = CANONICAL_ENTRY_BUCKETS[kind];
+  return entryPath.startsWith(bucket)
+    ? null
+    : violation('layout.kind-mismatch', entryPath, `${kind} entry must live under ${bucket}`);
+};
+
+/** A module shared by two or more entries that is not under assets/module/ or the std library. */
+export const sharedModuleViolation = (
+  modulePath: string,
+  ownerCount: number,
+): CanonicalLayoutViolation | null =>
+  ownerCount < 2 || modulePath.startsWith(MODULE_PREFIX) || isStdLibraryLogicalPath(modulePath)
+    ? null
+    : violation(
+        'layout.shared-in-module',
+        modulePath,
+        `Shared module imported by ${ownerCount} entries must live under ${MODULE_PREFIX}`,
+      );

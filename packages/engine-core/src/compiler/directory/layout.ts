@@ -1,37 +1,22 @@
 import { parseSoundUnit } from '@ashfox/audio-core';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { type NativeSourceMetadata } from '../../project/directory/source';
-import type { DeclaredAssetKind } from '../../project/directory/previewDecl';
+import {
+  entryBucketViolation,
+  moduleOnlyViolation,
+  sharedModuleViolation,
+  sourceRootViolation,
+  type CanonicalLayoutViolation,
+} from '../../project/directory/canonicalLayout';
 import { parseAssetSource } from '../../project/program/asset/parse';
 import { lexProgramSource } from '../../project/program/syntax/lex';
 import { parseSpriteSource } from '../../project/sprite/source';
-import { isStdLibraryLogicalPath, resolveImportPath } from '../../project/stdlib/resolve';
+import { resolveImportPath } from '../../project/stdlib/resolve';
 import { parseStructureSource } from '../../project/structure';
 import { parseVfxSource } from '../../project/vfx/source';
 import { parseWorldSource } from '../../project/world';
 import { assertWellFormedSourceText } from '../../project/workspace/path';
 import type { DirectoryWorkspaceCache } from './cache';
-
-const CANONICAL_PREFIXES = [
-  'assets/models/',
-  'assets/sprites/',
-  'assets/sounds/',
-  'assets/structures/',
-  'assets/vfx/',
-  'assets/worlds/',
-  'assets/module/',
-] as const;
-
-const BUCKET_BY_KIND: Readonly<Record<DeclaredAssetKind, string>> = {
-  model: 'assets/models/',
-  sprite: 'assets/sprites/',
-  sound: 'assets/sounds/',
-  structure: 'assets/structures/',
-  vfx: 'assets/vfx/',
-  world: 'assets/worlds/',
-};
-
-const isUnder = (filePath: string, prefix: string): boolean => filePath.startsWith(prefix);
 
 type InspectedMap = ReadonlyMap<string, NativeSourceMetadata>;
 
@@ -204,25 +189,20 @@ const collectEntryModuleDeps = (
   }
 };
 
+const throwLayoutViolation = (violation: CanonicalLayoutViolation | null): void => {
+  if (violation) throw new Error(`${violation.path}: ${violation.code}: ${violation.message}`);
+};
+
 const inspectWorkspaceFiles = (
   filesByPath: ReadonlyMap<string, DirectoryFile>,
   cache?: DirectoryWorkspaceCache,
 ): InspectedMap => {
   const inspected = new Map<string, NativeSourceMetadata>();
   for (const [filePath, file] of filesByPath) {
-    const isStd = isStdLibraryLogicalPath(filePath);
-    if (!isStd && !CANONICAL_PREFIXES.some((prefix) => isUnder(filePath, prefix))) {
-      throw new Error(
-        `${filePath}: layout.root: Source files must live under assets/{models,sprites,sounds,structures,module}/`,
-      );
-    }
+    throwLayoutViolation(sourceRootViolation(filePath));
     const meta = inspectCachedSource(file.source, filePath, cache);
     inspected.set(filePath, meta);
-    if ((isUnder(filePath, 'assets/module/') || isStd) && meta.kind !== 'module') {
-      throw new Error(
-        `${filePath}: layout.module-only: Only module units are allowed under assets/module/ or library/std/`,
-      );
-    }
+    throwLayoutViolation(moduleOnlyViolation(filePath, meta.kind));
   }
   return inspected;
 };
@@ -240,23 +220,10 @@ export const validateCanonicalLayout = (
   for (const entryPath of new Set(entryPaths)) {
     const meta = inspected.get(entryPath);
     if (!meta || meta.kind === 'module') continue;
-    const expectedBucket = BUCKET_BY_KIND[meta.kind];
-    if (!isUnder(entryPath, expectedBucket)) {
-      throw new Error(
-        `${entryPath}: layout.kind-mismatch: ${meta.kind} entry must live under ${expectedBucket}`,
-      );
-    }
+    throwLayoutViolation(entryBucketViolation(entryPath, meta.kind));
     collectEntryModuleDeps(entryPath, inspected, importersByModule);
   }
   for (const [modPath, owners] of importersByModule) {
-    if (
-      owners.size >= 2 &&
-      !isUnder(modPath, 'assets/module/') &&
-      !isStdLibraryLogicalPath(modPath)
-    ) {
-      throw new Error(
-        `${modPath}: layout.shared-in-module: Shared module imported by ${owners.size} entries must live under assets/module/`,
-      );
-    }
+    throwLayoutViolation(sharedModuleViolation(modPath, owners.size));
   }
 };

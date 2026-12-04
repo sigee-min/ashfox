@@ -39,12 +39,12 @@ vfx mortar_shell {
     alpha = 0.45 -> 0.5 -> 0.45;
   }
 
-  // seamless loop: windows start one max-life before t=0 (pre-roll) and end so births cover ~[-life, 0.8s]
-  // (the compiler places births in the first 45% of window - min life). The strong lateral vortex far off-axis
+  // seamless loop: births cover the whole clip and lives that cross the seam wrap to t = 0, so the
+  // first frame matches the clip end (no pulse at the wrap). The strong lateral vortex far off-axis
   // sweeps every puff back along +Z so they stream down the ribbon instead of stacking at the head.
   emitter trail_puffs : smoke.rising_column {
-    at = -0.80s..3.31s;
-    count = 30;
+    at = 0s..0.80s;
+    count = 15;
     shape = sphere(1.5u);
     speed = 2u..5u;
     life = 0.55s..0.80s;
@@ -56,8 +56,8 @@ vfx mortar_shell {
   }
 
   emitter fuse_sparks : fire.flame_sparks {
-    at = -0.22s..2.15s;
-    count = 20;
+    at = 0s..0.80s;
+    count = 16;
     shape = sphere(1u);
     speed = 12u..24u;
     life = 0.10s..0.22s;

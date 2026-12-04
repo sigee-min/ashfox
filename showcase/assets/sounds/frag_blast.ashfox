@@ -19,5 +19,5 @@ sound frag_blast {
 
   variants { base = 42; alternate = 43; }
   playback = oneshot;
-  master { gain = 2.5db; target = -12lufs; peak = -1.5db; punch = 45%; warmth = 18%; air = 10%; glue = 18%; limit = true; }
+  master { target = -12lufs; peak = -1.5db; punch = 45%; warmth = 18%; air = 10%; glue = 18%; limit = true; }
 }

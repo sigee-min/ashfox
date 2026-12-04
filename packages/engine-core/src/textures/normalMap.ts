@@ -150,6 +150,23 @@ const quantizeNormalComponent = (value: number): number => {
   return Math.sign(unit) * unit * unit;
 };
 
+/**
+ * The single authority for Ashfox's normal-map convention: glTF/OpenGL
+ * tangent space, +X = image right, +Y = image up (green up), +Z = out.
+ * `du`/`dv` are height gradients along image columns and rows (rows grow
+ * downward), so the image-up gradient is `-dv` and the normal's Y is `+dv`.
+ */
+export const tangentNormalFromHeightGradient = (
+  du: number,
+  dv: number,
+  scale: number,
+): readonly [number, number, number] => {
+  const tx = -scale * du;
+  const ty = scale * dv;
+  const invLen = 1 / Math.hypot(tx, ty, 1);
+  return [tx * invLen, ty * invLen, invLen];
+};
+
 const encodeNormalPixel = (
   rgba: Uint8Array,
   offset: number,
@@ -157,12 +174,10 @@ const encodeNormalPixel = (
   dv: number,
   scale: number,
 ): boolean => {
-  const tx = -scale * du;
-  const ty = -scale * dv;
-  const rawInvLen = 1 / Math.hypot(tx, ty, 1);
+  const [nx, ny] = tangentNormalFromHeightGradient(du, dv, scale);
   // Quantize to <= 15x15 = 225 unit pairs so encodeCanonicalPng emits indexed PLTE PNGs.
-  const qx = quantizeNormalComponent(tx * rawInvLen);
-  const qy = quantizeNormalComponent(ty * rawInvLen);
+  const qx = quantizeNormalComponent(nx);
+  const qy = quantizeNormalComponent(ny);
   const qz = Math.sqrt(Math.max(0.04, 1 - qx * qx - qy * qy));
   const invLen = 1 / Math.hypot(qx, qy, qz);
   const r = clampByte(qx * invLen * 127 + 128);

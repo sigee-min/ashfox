@@ -1,0 +1,300 @@
+import assert from 'node:assert/strict';
+import { parseWorldSource } from '../../src/project/world';
+import { compileWorld } from '../../src/compiler/world';
+import type { WorldProduct } from '../../src/compiler/world/contract';
+import { computeWorldBaseStep } from '../../src/compiler/world/noise';
+import {
+  CHUNK_LOD_PLAN,
+  buildWorldGltfBundle,
+} from '../../src/export/targets/gltf/world/worldGltf';
+import {
+  HORIZON_WATER_BIAS,
+  buildGreedyVoxelRegionMesh,
+  worldHorizonStep,
+} from '../../src/export/targets/gltf/world/worldMesh';
+import type { GreedyMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
+import { assertGlbWindingMatchesNormals } from '../support/winding';
+
+const validator = require('gltf-validator') as {
+  validateBytes: (bytes: Uint8Array) => Promise<{
+    issues: { numErrors: number; numWarnings: number; messages: unknown[] };
+  }>;
+};
+
+interface GlbJson {
+  extensionsUsed?: string[];
+  nodes: {
+    name?: string;
+    mesh?: number;
+    children?: number[];
+    extensions?: { MSFT_lod?: { ids: number[] } };
+  }[];
+  meshes: {
+    name?: string;
+    primitives: { attributes: Record<string, number>; material?: number }[];
+  }[];
+  materials: {
+    name?: string;
+    pbrMetallicRoughness: { metallicFactor: number };
+    normalTexture?: { index: number };
+    alphaMode?: string;
+    extensions?: { KHR_materials_ior?: { ior: number } };
+  }[];
+  samplers?: { magFilter?: number; minFilter?: number }[];
+  textures?: { sampler?: number }[];
+  accessors: { bufferView: number; byteOffset?: number; count: number }[];
+  bufferViews: { byteOffset?: number; byteStride?: number }[];
+}
+
+const glbJson = (glb: Uint8Array): GlbJson => {
+  const dv = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
+  return JSON.parse(
+    Buffer.from(glb.buffer, glb.byteOffset + 20, dv.getUint32(12, true)).toString('utf8'),
+  ) as GlbJson;
+};
+
+/** Reads a float32 VEC3 accessor of a GLB as flat numbers. */
+const readVec3 = (glb: Uint8Array, doc: GlbJson, accessor: number): number[] => {
+  const dv = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
+  const binStart = 20 + dv.getUint32(12, true) + 8;
+  const acc = doc.accessors[accessor]!;
+  const view = doc.bufferViews[acc.bufferView]!;
+  const stride = view.byteStride ?? 12;
+  const base = binStart + (view.byteOffset ?? 0) + (acc.byteOffset ?? 0);
+  const out: number[] = [];
+  for (let i = 0; i < acc.count; i += 1) {
+    for (let k = 0; k < 3; k += 1) out.push(dv.getFloat32(base + i * stride + k * 4, true));
+  }
+  return out;
+};
+
+const BODY = (size: number) =>
+  `terrain { size = ${size}u; chunk_size = 64u; sea_level = 0; ocean_floor = -18; seed = 77; erosion { hydraulic = 0.7; thermal = 0.45; } hydrology { rivers = 3; lakes = true; } } region basin { landform = basin; at = (0, 0); radius = 60; elevation = 40; climate = temperate; blend = 20; } region spire { landform = ridged_spire; at = (10, -10); radius = 30; elevation = 90; climate = tundra; blend = 12; } region coast { landform = basin; at = (50, 50); radius = 20; elevation = -10; climate = temperate; blend = 8; }`;
+
+const worldOfSize = (size: number): WorldProduct =>
+  compileWorld(parseWorldSource(`ashfox 1\nworld water_glb { ${BODY(size)} }`, 'water_glb.ashfox'));
+
+const world: WorldProduct = worldOfSize(128);
+
+const LOD_NODE = /_LOD[0-2]$/;
+
+/** Water is its own node/mesh, has no COLOR_0, carries UV + tangent, and is a dielectric IOR 1.33. */
+const assertWaterPrimitives = (glb: Uint8Array, label: string): number => {
+  const doc = glbJson(glb);
+  const waterMat = doc.materials.findIndex((m) => m.name === 'world_water');
+  const parentOf = (idx: number) => doc.nodes.find((n) => n.children?.includes(idx));
+  let waterMeshes = 0;
+  doc.meshes.forEach((mesh, meshIdx) => {
+    const wet = mesh.primitives.filter((p) => p.material === waterMat);
+    if (wet.length === 0) return;
+    assert.equal(wet.length, mesh.primitives.length, `${label}: water shares no mesh with terrain`);
+    const nodeIdx = doc.nodes.findIndex((n) => n.mesh === meshIdx);
+    const node = doc.nodes[nodeIdx];
+    assert.ok(node?.name?.endsWith('_water'), `${label}: water mesh sits on its own _water node`);
+    // The water node hangs under the terrain LOD node it belongs to, or the horizon root.
+    const parent = parentOf(nodeIdx);
+    const underLod = parent?.mesh !== undefined && LOD_NODE.test(parent.name ?? '');
+    const underHorizon = parent === doc.nodes[0] && /_horizon$/.test(parent?.name ?? '');
+    assert.ok(underLod || underHorizon, `${label}: ${node?.name} parent ${parent?.name}`);
+    assert.equal(node?.name, `${parent?.name}_water`, `${label}: water node named after parent`);
+    for (const prim of wet) {
+      assert.equal(prim.attributes.COLOR_0, undefined, `${label}: water has no vertex colour`);
+      assert.notEqual(prim.attributes.TEXCOORD_0, undefined, `${label}: water TEXCOORD_0`);
+      assert.notEqual(prim.attributes.TANGENT, undefined, `${label}: water TANGENT`);
+    }
+    waterMeshes += 1;
+  });
+  if (waterMeshes > 0) {
+    const mat = doc.materials[waterMat]!;
+    assert.equal(mat.pbrMetallicRoughness.metallicFactor, 0, `${label}: water is a dielectric`);
+    assert.equal(mat.extensions?.KHR_materials_ior?.ior, 1.33, `${label}: water IOR`);
+    assert.equal(mat.alphaMode, 'BLEND');
+    assert.notEqual(mat.normalTexture, undefined, `${label}: ripple normal map`);
+    assert.ok(doc.extensionsUsed?.includes('KHR_materials_ior'), `${label}: extension declared`);
+    // The 8 m ripple tile is minified far away: trilinear mipmaps, never a plain LINEAR min.
+    const sampler = doc.samplers?.[doc.textures?.[mat.normalTexture!.index]?.sampler ?? -1];
+    assert.equal(sampler?.magFilter, 9729, `${label}: ripple magFilter LINEAR`);
+    assert.equal(sampler?.minFilter, 9987, `${label}: ripple minFilter LINEAR_MIPMAP_LINEAR`);
+  }
+  return waterMeshes;
+};
+
+/** MSFT_lod swaps whole LOD nodes: every target is a LOD node and carries its own water child. */
+const assertLodWaterChildren = (glb: Uint8Array, label: string): number => {
+  const doc = glbJson(glb);
+  let wetTargets = 0;
+  for (const lod0 of doc.nodes) {
+    const ids = lod0.extensions?.MSFT_lod?.ids;
+    if (!ids) continue;
+    for (const id of ids) {
+      const target = doc.nodes[id]!;
+      assert.match(target.name ?? '', /_LOD[12]$/, `${label}: MSFT_lod target ${id}`);
+      const kids = (target.children ?? []).map((c) => doc.nodes[c]!.name);
+      assert.ok(
+        kids.every((name) => name === `${target.name}_water`),
+        `${label}: ${kids}`,
+      );
+      if (kids.length > 0) wetTargets += 1;
+    }
+  }
+  return wetTargets;
+};
+
+const runGlbChecks = async (): Promise<void> => {
+  const bundle = buildWorldGltfBundle(world);
+  let waterMeshes = 0;
+  let wetLodTargets = 0;
+  for (const chunk of bundle.chunks) {
+    waterMeshes += assertWaterPrimitives(chunk.glbBytes, chunk.glbPath);
+    wetLodTargets += assertLodWaterChildren(chunk.glbBytes, chunk.glbPath);
+    assertGlbWindingMatchesNormals(chunk.glbBytes, chunk.glbPath);
+    const rep = await validator.validateBytes(chunk.glbBytes);
+    assert.equal(rep.issues.numErrors, 0, `${chunk.glbPath}: ${JSON.stringify(rep.issues)}`);
+    assert.equal(rep.issues.numWarnings, 0, `${chunk.glbPath}: ${JSON.stringify(rep.issues)}`);
+  }
+  assert.ok(waterMeshes > 0, 'basin world exports water meshes');
+  assert.ok(wetLodTargets > 0, 'MSFT_lod targets carry their own water children');
+
+  // Horizon (far LOD): opaque terrain draw and a separate water node/mesh/material.
+  const horizon = glbJson(bundle.horizonGlbBytes);
+  assert.equal(horizon.meshes.length, 2);
+  assert.equal(horizon.meshes[0]!.primitives.length, 1);
+  assert.equal(
+    horizon.materials[horizon.meshes[0]!.primitives[0]!.material!]!.name,
+    'world_horizon',
+  );
+  assert.equal(assertWaterPrimitives(bundle.horizonGlbBytes, 'world_horizon.glb'), 1);
+  assert.equal(bundle.horizonDrawCalls, 2);
+  assertGlbWindingMatchesNormals(bundle.horizonGlbBytes, 'world_horizon.glb');
+  const horizonRep = await validator.validateBytes(bundle.horizonGlbBytes);
+  assert.equal(horizonRep.issues.numErrors, 0, JSON.stringify(horizonRep.issues));
+  assert.equal(horizonRep.issues.numWarnings, 0, JSON.stringify(horizonRep.issues));
+
+  // Horizon water sits half a quantum under its level: never coplanar with chunk water (0.25 grid)
+  // or integer terrain tops when the backdrop draws beneath loaded chunks.
+  const waterMesh = horizon.meshes.findIndex((m) => m.name?.endsWith('_water'));
+  const attrs = horizon.meshes[waterMesh]!.primitives[0]!.attributes;
+  const positions = readVec3(bundle.horizonGlbBytes, horizon, attrs.POSITION!);
+  const normals = readVec3(bundle.horizonGlbBytes, horizon, attrs.NORMAL!);
+  let surfaces = 0;
+  for (let i = 0; i < positions.length; i += 3) {
+    if (normals[i + 1]! < 0.999) continue;
+    const frac = ((positions[i + 1]! % 0.25) + 0.25) % 0.25;
+    const expected = 0.25 + HORIZON_WATER_BIAS;
+    assert.ok(Math.abs(frac - expected) < 1e-4, `horizon water y ${positions[i + 1]}`);
+    surfaces += 1;
+  }
+  assert.ok(surfaces > 0, 'horizon water surfaces checked');
+};
+
+interface PlaneRect {
+  readonly key: string;
+  readonly a0: number;
+  readonly a1: number;
+  readonly b0: number;
+  readonly b1: number;
+}
+
+/** Axis-aligned quad -> its plane key and rect in the two in-plane axes; null for sloped quads. */
+const planeRect = (buf: GreedyMeshBuffers, v: number): PlaneRect | null => {
+  const n = [0, 1, 2].map((k) => buf.normals[v * 3 + k]!);
+  const axis = n.findIndex((c) => Math.abs(c) > 0.999);
+  if (axis < 0) return null;
+  const [ia, ib] = [0, 1, 2].filter((k) => k !== axis) as [number, number];
+  const at = (k: number, c: number) => buf.positions[(v + k) * 3 + c]!;
+  const as = [0, 1, 2, 3].map((k) => at(k, ia));
+  const bs = [0, 1, 2, 3].map((k) => at(k, ib));
+  return {
+    key: `${axis}:${at(0, axis).toFixed(4)}`,
+    a0: Math.min(...as),
+    a1: Math.max(...as),
+    b0: Math.min(...bs),
+    b1: Math.max(...bs),
+  };
+};
+
+/** Counts water quads coplanar with, and overlapping by positive area, a terrain quad. */
+const countCoplanarWaterTerrain = (
+  terrain: GreedyMeshBuffers,
+  water: GreedyMeshBuffers,
+): number => {
+  const byPlane = new Map<string, PlaneRect[]>();
+  for (let v = 0; v < terrain.positions.length / 3; v += 4) {
+    const r = planeRect(terrain, v);
+    if (r) byPlane.set(r.key, [...(byPlane.get(r.key) ?? []), r]);
+  }
+  let hits = 0;
+  for (let v = 0; v < water.positions.length / 3; v += 4) {
+    const w = planeRect(water, v);
+    if (!w) continue;
+    for (const t of byPlane.get(w.key) ?? []) {
+      const da = Math.min(w.a1, t.a1) - Math.max(w.a0, t.a0);
+      const db = Math.min(w.b1, t.b1) - Math.max(w.b0, t.b0);
+      if (da > 1e-4 && db > 1e-4) hits += 1;
+    }
+  }
+  return hits;
+};
+
+const assertNoCoplanar = (
+  product: WorldProduct,
+  origin: readonly [number, number],
+  span: number,
+  step: number,
+  skirt: number,
+): number => {
+  const reg = buildGreedyVoxelRegionMesh(product, origin[0], origin[1], span, step, skirt);
+  if (!reg.water) return 0;
+  assert.equal(
+    countCoplanarWaterTerrain(reg.terrain, reg.water),
+    0,
+    `coplanar water/terrain faces at step ${step}, skirt ${skirt}, origin ${origin}`,
+  );
+  return reg.water.positions.length / 12;
+};
+
+/** Drives the coplanar check from the exporter's own chunk LOD plan and horizon step. */
+const runCoplanarChecks = (product: WorldProduct, chunkLods: boolean): number => {
+  const hf = product.heightfield;
+  const half = hf.size * 0.5;
+  let waterQuads = 0;
+  if (chunkLods) {
+    const baseStep = computeWorldBaseStep(hf.size, hf.chunkSize, hf.gridSize);
+    for (const { stepFactor, skirt } of CHUNK_LOD_PLAN) {
+      for (let oz = -half; oz < half; oz += hf.chunkSize) {
+        for (let ox = -half; ox < half; ox += hf.chunkSize) {
+          waterQuads += assertNoCoplanar(
+            product,
+            [ox, oz],
+            hf.chunkSize,
+            baseStep * stepFactor,
+            skirt,
+          );
+        }
+      }
+    }
+  }
+  waterQuads += assertNoCoplanar(product, [-half, -half], hf.size, worldHorizonStep(hf.size), 4);
+  return waterQuads;
+};
+
+assert.ok(runCoplanarChecks(world, true) > 0, 'coplanar check saw water');
+// Larger worlds reach the horizon's 12 m and 16 m steps.
+for (const [size, step] of [
+  [384, 12],
+  [512, 16],
+] as const) {
+  assert.equal(worldHorizonStep(size), step);
+  assert.ok(runCoplanarChecks(worldOfSize(size), false) > 0, `horizon step ${step} saw water`);
+}
+const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
+  .__ashfoxEngineTestPromises;
+const pending = runGlbChecks();
+if (Array.isArray(bucket)) {
+  bucket.push(pending);
+} else {
+  pending.catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  });
+}

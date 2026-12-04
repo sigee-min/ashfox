@@ -1,6 +1,7 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
 import { bakeClip } from '../../../animation/bake';
+import { hasLargeEulerStep } from '../../../animation/layers';
 import {
   conjugateQuat,
   mulQuat,
@@ -292,27 +293,62 @@ const lowerBakedChannel = (
   });
 };
 
-export const shouldUseMotionBake = (motion: InstantiatedMotion): boolean => {
-  if (
-    (motion.layers?.length ?? 0) > 0 ||
-    (motion.waves?.length ?? 0) > 0 ||
-    (motion.poseKeys?.length ?? 0) > 0 ||
-    (motion.iks?.length ?? 0) > 0 ||
-    (motion.secondaries?.length ?? 0) > 0 ||
-    (motion.combat?.squashes?.length ?? 0) > 0 ||
-    (motion.combat?.smears?.length ?? 0) > 0 ||
-    (motion.combat?.hitstops?.length ?? 0) > 0 ||
-    (motion.combat?.recoils?.length ?? 0) > 0
-  ) {
-    return true;
-  }
-  return motion.channels.some(
-    (ch) =>
-      ch.property === 'position' ||
-      ch.keys.some(
-        (k) => k.curve !== undefined && k.curve.kind !== 'linear' && k.curve.kind !== 'step',
-      ),
+/**
+ * A static channel must lower to one interpolation mode with quaternion SLERP
+ * semantics.  Channels that mix modes, or rotation channels that wind through
+ * large Euler steps, are sampled by the bake instead so every target (glTF,
+ * Minecraft, preview) reads the same keys regardless of unrelated tracks.  A
+ * step segment holds its key, so Euler winding never matters for it.
+ */
+const isStepOnly = (channel: InstantiatedMotionChannel): boolean =>
+  channel.keys.every((key) => key.interpolation === 'step');
+
+const needsBakedSampling = (channel: InstantiatedMotionChannel): boolean => {
+  if (new Set(channel.keys.map((key) => key.interpolation)).size > 1) return true;
+  if (channel.property !== 'rotation' || isStepOnly(channel)) return false;
+  const scratch: AssetDiagnostic[] = [];
+  const location: Location = { path: '', span: channel.span };
+  return hasLargeEulerStep(
+    channel.keys.map((key) => ({ value: toVec3(key.value, 'degree', location, scratch) })),
   );
+};
+
+const channelNeedsBake = (channel: InstantiatedMotionChannel): boolean =>
+  channel.property === 'position' ||
+  needsBakedSampling(channel) ||
+  channel.keys.some(
+    (k) => k.curve !== undefined && k.curve.kind !== 'linear' && k.curve.kind !== 'step',
+  );
+
+/** Operators that blend or post-process joints, so no authored track stays independent. */
+const hasMotionOperators = (motion: InstantiatedMotion): boolean =>
+  (motion.layers?.length ?? 0) > 0 ||
+  (motion.waves?.length ?? 0) > 0 ||
+  (motion.poseKeys?.length ?? 0) > 0 ||
+  (motion.iks?.length ?? 0) > 0 ||
+  (motion.secondaries?.length ?? 0) > 0 ||
+  (motion.combat?.squashes?.length ?? 0) > 0 ||
+  (motion.combat?.smears?.length ?? 0) > 0 ||
+  (motion.combat?.hitstops?.length ?? 0) > 0 ||
+  (motion.combat?.recoils?.length ?? 0) > 0;
+
+export const shouldUseMotionBake = (motion: InstantiatedMotion): boolean =>
+  hasMotionOperators(motion) || motion.channels.some(channelNeedsBake);
+
+/**
+ * Step-only channels a channel-triggered bake must not resample: 120Hz samples
+ * would turn each held jump into a one-frame ramp.  Without motion operators
+ * every authored track is independent, so they lower statically beside the bake.
+ */
+const staticStepChannels = (motion: InstantiatedMotion): readonly InstantiatedMotionChannel[] =>
+  hasMotionOperators(motion)
+    ? []
+    : motion.channels.filter((channel) => isStepOnly(channel) && !channelNeedsBake(channel));
+
+/** Channels lowered statically beside a bake; the bake skips their joint/property. */
+type StaticBesideBake = {
+  readonly keys: ReadonlySet<string>;
+  readonly channels: TransformChannel[];
 };
 
 const buildBakeLayers = (
@@ -377,6 +413,7 @@ const collectBakedChannels = (
   seenIds: Map<string, string>,
   location: Location,
   diagnostics: AssetDiagnostic[],
+  besideBake: StaticBesideBake,
 ): TransformChannel[] => {
   const jointById = new Map(rigSpec.joints.map((j) => [j.id, j]));
   const authored = new Set(motion.channels.map((c) => `${c.targetBoneId}:${c.property}`));
@@ -384,6 +421,7 @@ const collectBakedChannels = (
     const joint = jointById.get(ch.jointId);
     if (
       !joint ||
+      besideBake.keys.has(`${ch.jointId}:${ch.property}`) ||
       (!authored.has(`${ch.jointId}:${ch.property}`) && !hasChannelDeviation(ch, joint))
     )
       return [];
@@ -398,7 +436,7 @@ const collectBakedChannels = (
     );
     return lowered ? [lowered] : [];
   });
-  return channels.sort((a, b) => compareText(a.id, b.id));
+  return [...channels, ...besideBake.channels].sort((a, b) => compareText(a.id, b.id));
 };
 
 export const bakeInstantiatedMotion = (
@@ -412,8 +450,14 @@ export const bakeInstantiatedMotion = (
   semanticToId: ReadonlyMap<string, string>,
   seenIds: Map<string, string>,
   diagnostics: AssetDiagnostic[],
+  lowerStatic: (channel: InstantiatedMotionChannel) => TransformChannel | null,
 ): AnimationClip | null => {
   const location: Location = { path: motion.sourcePath, span: motion.span };
+  const steps = staticStepChannels(motion);
+  const besideBake: StaticBesideBake = {
+    keys: new Set(steps.map((channel) => `${channel.targetBoneId}:${channel.property}`)),
+    channels: steps.flatMap((channel) => lowerStatic(channel) ?? []),
+  };
   const rigSpec = buildRigSpec(ir, bones, semanticToId, motion);
   const clipSpec: ClipSpec = {
     id: clipId,
@@ -437,6 +481,7 @@ export const bakeInstantiatedMotion = (
     seenIds,
     location,
     diagnostics,
+    besideBake,
   );
   const cues: readonly MotionCue[] = baked.cues.map((c) => freeze({ ...c }));
   return freeze({

@@ -21,6 +21,7 @@ export { resolveCrossModuleSoundDesigns } from './soundDesignCross';
 export { readRecipe } from './read';
 export { render, master, measure } from './render';
 export { encodeWav } from './wav';
+export { downmixWavToMono } from './downmix';
 export { AUDIO_POLICY } from './random';
 export { SOUND_PROFILES, MATERIAL_PRESETS, GRANULAR_TEXTURES, SPACE_PRESETS } from './contract';
 export { evaluateSoundQuality, formatSoundGateFailure } from './audit';

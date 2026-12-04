@@ -1,13 +1,6 @@
 import type { AnimationScalar, AnimationVec3, TransformChannel } from '../model';
 import type { CurveSpec, Quat } from './contract';
-import {
-  IDENTITY_QUAT,
-  mulQuat,
-  normalizeQuat,
-  quatFromEulerXyzDeg,
-  sampleQuatKeys,
-  type QuatKey,
-} from './quat';
+import { mulQuat, normalizeQuat, quatFromEulerXyzDeg, sampleQuatKeys, type QuatKey } from './quat';
 
 const EPSILON = 0.000001;
 
@@ -68,19 +61,18 @@ const interpolateCatmullRom = (
   catmullRomScalar(previous[2], start[2], end[2], next[2], progress),
 ];
 
-const defaultRestValue = (channel: TransformChannel): NumericAnimationVec3 =>
-  channel.property === 'scale' ? [1, 1, 1] : [0, 0, 0];
-
 interface NumericKey {
   timeSeconds: number;
   value: NumericAnimationVec3;
   interpolation: TransformChannel['keys'][number]['interpolation'];
 }
 
-const numericKeys = (
-  channel: TransformChannel,
-  restValue: NumericAnimationVec3,
-): readonly NumericKey[] | null => {
+/**
+ * Lowered keys are sampled as authored: before the first key every target
+ * holds the first key's value (the bake, Minecraft and glTF agree), so no
+ * implicit rest key is inserted at t=0.
+ */
+const numericKeys = (channel: TransformChannel): readonly NumericKey[] | null => {
   const keys: NumericKey[] = [];
   for (const key of [...channel.keys].sort((left, right) => left.timeSeconds - right.timeSeconds)) {
     const value = numericVector(key.value);
@@ -91,26 +83,15 @@ const numericKeys = (
       interpolation: key.interpolation,
     });
   }
-  if (keys.length === 0) return [];
-  return keys[0].timeSeconds > EPSILON
-    ? [
-        {
-          timeSeconds: 0,
-          value: restValue,
-          interpolation: keys[0].interpolation,
-        },
-        ...keys,
-      ]
-    : keys;
+  return keys;
 };
 
 export const sampleNumericTransformChannel = (
   channel: TransformChannel,
   timeSeconds: number,
-  restValue: NumericAnimationVec3 = defaultRestValue(channel),
 ): NumericAnimationVec3 | null => {
   if (!Number.isFinite(timeSeconds)) return null;
-  const keys = numericKeys(channel, restValue);
+  const keys = numericKeys(channel);
   if (!keys || keys.length === 0) return null;
   if (timeSeconds <= keys[0].timeSeconds + EPSILON) {
     return keys[0].value;
@@ -249,10 +230,6 @@ const buildRotationQuatKeys = (channel: TransformChannel): readonly QuatKey[] | 
       q = quatFromEulerXyzDeg(euler);
     }
     out.push({ time: key.timeSeconds, quat: q, curve: toQuatCurve(key.interpolation) });
-  }
-  if (out.length === 0) return [];
-  if (out[0]!.time > EPSILON) {
-    out.unshift({ time: 0, quat: IDENTITY_QUAT, curve: out[0]!.curve });
   }
   return out;
 };

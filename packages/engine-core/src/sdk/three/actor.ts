@@ -3,7 +3,17 @@
  * Emitted verbatim into the generated `ashfox-three.ts` module.
  */
 
+import { VFX_RUNTIME_BLEND } from '../../vfx/blendRuntime';
+
+/** Straight-alpha VFX texels: each blend mode maps to one three blending, alpha applied once. */
+const THREE_VFX_BLENDING_LINE = `const ASHFOX_VFX_BLENDING: Readonly<Record<string, THREE.Blending>> = { ${Object.entries(
+  VFX_RUNTIME_BLEND,
+)
+  .map(([mode, blend]) => `${mode}: THREE.${blend.three}`)
+  .join(', ')} };`;
+
 export const THREE_HELPERS = [
+  THREE_VFX_BLENDING_LINE,
   'function resolveRelUrl(rel: string, base?: string): string {',
   '  if (!base || /^[a-z]+:/i.test(rel) || rel.startsWith("/")) return rel;',
   '  const idx = base.lastIndexOf("/");',
@@ -16,8 +26,12 @@ export const THREE_HELPERS = [
   '    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];',
   '    for (const mat of mats) {',
   '      const ud = mat.userData as { ashfoxBlendMode?: string; KHR_materials_unlit?: unknown } | undefined;',
-  '      if (ud?.ashfoxBlendMode === "additive") { mat.blending = THREE.AdditiveBlending; mat.transparent = true; mat.depthWrite = false; mat.needsUpdate = true; }',
-  '      else if (ud?.ashfoxBlendMode === "premul") { mat.premultipliedAlpha = true; mat.transparent = true; mat.needsUpdate = true; }',
+  '      const mode = ud?.ashfoxBlendMode;',
+  '      if (mode !== undefined) {',
+  '        const blending = ASHFOX_VFX_BLENDING[mode];',
+  '        if (blending === undefined) throw new Error(`ashfox: unknown ashfoxBlendMode "${mode}" on material "${mat.name}"; regenerate the SDK for this asset build`);',
+  '        mat.blending = blending; mat.premultipliedAlpha = false; mat.transparent = true; mat.depthWrite = false; mat.needsUpdate = true;',
+  '      }',
   '      if (ud?.KHR_materials_unlit !== undefined || mat.type === "MeshBasicMaterial") mat.toneMapped = false;',
   '    }',
   '  });',

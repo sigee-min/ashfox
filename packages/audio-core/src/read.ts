@@ -396,6 +396,13 @@ const readRecipeOutput = (raw: unknown, channels: 1 | 2): MasterSpec => {
   const gainDb = number(output.gainDb, -48, 24, 'recipe.output.gainDb');
   const peakDb = number(output.peakDb, -12, -0.5, 'recipe.output.peakDb');
   const targetLufs = readOptNum(output, 'targetLufs', -30, -6, 'recipe.output');
+  if (targetLufs !== undefined && gainDb !== 0) {
+    fail(
+      'recipe.output.gainDb',
+      'gain cannot be combined with target: target sets the delivered loudness after the limiter',
+      'Remove `gain` from `master { ... }` or drop `target` to use a fixed gain.',
+    );
+  }
   const punch = readOptNum(output, 'punch', -1, 1, 'recipe.output');
   const warmth = readOptNum(output, 'warmth', -1, 1, 'recipe.output');
   const air = readOptNum(output, 'air', -1, 1, 'recipe.output');

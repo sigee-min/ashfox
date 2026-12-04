@@ -20,7 +20,7 @@ const subPivot = (v: Vec3, pivot: Vec3, scale: number): Vec3 =>
 export const measureCustomPrimMetrics = (
   node: TaperNode | WedgeNode | CylinderNode,
   unitScale: number,
-  xfScale: Vec3,
+  volumeScale: number,
   xformPt: (local: Vec3) => Vec3,
 ): { readonly worldPts: Vec3[]; readonly volume: number; readonly triCount: number } => {
   const piv = node.transform.pivot;
@@ -44,12 +44,7 @@ export const measureCustomPrimMetrics = (
     0,
   );
   const volume =
-    ((pMax[0] - pMin[0]) *
-      Math.abs(xfScale[0]) *
-      (pMax[1] - pMin[1]) *
-      Math.abs(xfScale[1]) *
-      (pMax[2] - pMin[2]) *
-      Math.abs(xfScale[2])) /
+    ((pMax[0] - pMin[0]) * (pMax[1] - pMin[1]) * (pMax[2] - pMin[2]) * volumeScale) /
     unitScale ** 3;
   return { worldPts, volume: Math.max(0, volume), triCount };
 };

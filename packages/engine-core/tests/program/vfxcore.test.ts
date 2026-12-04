@@ -21,7 +21,7 @@ const countSoftAlphaLevels = (rgba: Uint8Array): { midAlpha: number; nonZero: nu
   return { midAlpha, nonZero };
 };
 
-// 1. 8-bit soft alpha (0..255) + premultiplied luminous glow across all 6 texture kinds.
+// 1. 8-bit soft straight alpha (0..255) across all 6 texture kinds.
 const kinds: readonly VfxTextureKind[] = [
   'slash_streak',
   'radial_flare',
@@ -48,16 +48,8 @@ for (const kind of kinds) {
   assert.ok(nonZero > 200, `${kind} should render visible pixels`);
   assert.ok(midAlpha > 20, `${kind} should have soft 8-bit intermediate alpha (0 < a < 255)`);
   if (kind !== 'stylized_smoke') {
-    assert.equal(tex.premultiplied, true);
     assert.equal(tex.extras.ashfoxBlendMode, 'additive');
     assert.equal(tex.extras.ashfoxUnlit, true);
-    for (let i = 0; i < tex.rgba.length; i += 4) {
-      if (tex.rgba[i + 3] === 0) {
-        assert.equal(tex.rgba[i], 0);
-        assert.equal(tex.rgba[i + 1], 0);
-        assert.equal(tex.rgba[i + 2], 0);
-      }
-    }
   }
 }
 

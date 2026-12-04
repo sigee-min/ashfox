@@ -22,5 +22,5 @@ sound quest_reward {
 
   variants { base = 42; alternate = 43; }
   playback = oneshot;
-  master { gain = 3db; target = -13lufs; peak = -1.5db; punch = 28%; warmth = 18%; air = 10%; glue = 18%; limit = true; }
+  master { target = -13lufs; peak = -1.5db; punch = 28%; warmth = 18%; air = 10%; glue = 18%; limit = true; }
 }

@@ -35,5 +35,5 @@ sound claw_hit {
   }
 
   variants { base = 42; alternate = 43; }
-  master { gain = 4.5db; target = -12lufs; peak = -1.5db; punch = 45%; warmth = 15%; air = 12%; glue = 15%; limit = true; }
+  master { target = -12lufs; peak = -1.5db; punch = 45%; warmth = 15%; air = 12%; glue = 15%; limit = true; }
 }

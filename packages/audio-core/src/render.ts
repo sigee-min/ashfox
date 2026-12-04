@@ -4,7 +4,7 @@ import { clamp } from './dsp';
 import { evaluateGain } from './envelope';
 import { createStereoFilterBank, updateFilterCoeffs, type StereoFilterBank } from './filter';
 import { createVoiceFxRack } from './fx';
-import { applyMasterBus } from './master';
+import { masterPcm } from './master';
 import {
   applyDuckEnvelope,
   computeDuckEnvelope,
@@ -289,7 +289,7 @@ export const master = (
   rate = 48000,
   loop = false,
 ): Float64Array => {
-  const result = applyMasterBus(pcm, policy, channels, rate, loop);
+  const result = masterPcm(pcm, policy, channels, rate, loop).pcm;
   const ceiling = 10 ** (policy.peakDb / 20);
   const stats = measure(result, channels);
   if (stats.rms < 1e-8)

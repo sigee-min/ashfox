@@ -115,5 +115,5 @@ sound bell_toll {
 
   variants { base = 42; alternate = 43; }
   playback = oneshot;
-  master { gain = 3db; target = -13lufs; peak = -1.5db; punch = 20%; warmth = 10%; air = 22%; glue = 15%; width = 1.1; limit = true; }
+  master { target = -13lufs; peak = -1.5db; punch = 20%; warmth = 10%; air = 22%; glue = 15%; width = 1.1; limit = true; }
 }

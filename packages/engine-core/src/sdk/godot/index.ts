@@ -3,6 +3,7 @@ import { GD_HOT_RELOAD_LINES } from '../hotReload';
 import { GODOT_ACTOR_CONTENT_LINES } from './actor';
 import { GD_CROWD_LINES } from './crowd';
 import { GD_INSTANCING_LINES } from './instancing';
+import { GD_VFX_BLEND_FIELDS, GD_VFX_BLEND_LINES } from './vfxBlend';
 import { GD_WORLD_FIELDS, GD_WORLD_LINES } from './world';
 
 const GODOT_RUNTIME_LINES: readonly string[] = [
@@ -24,6 +25,7 @@ const GODOT_RUNTIME_LINES: readonly string[] = [
   'var _actors: Array = []',
   'var _crowds: Array = []',
   ...GD_WORLD_FIELDS,
+  ...GD_VFX_BLEND_FIELDS,
   'var _frame_index: int = 0',
   'var _hot_reload_enabled: bool = false',
   'var _hot_reload_url: String = ""',
@@ -42,6 +44,8 @@ const GODOT_RUNTIME_LINES: readonly string[] = [
   '\tvar parsed = JSON.parse_string(text)',
   '\tif typeof(parsed) == TYPE_DICTIONARY:',
   '\t\tmanifest = parsed',
+  '\t\t_manifest_dir = path.get_base_dir()',
+  '\t\t_vfx_blend_applied.clear()',
   '\t\t_assets_by_id.clear()',
   '\t\tfor entry in manifest.get("assets", []):',
   '\t\t\t_assets_by_id[entry.get("id", "")] = entry',
@@ -53,6 +57,7 @@ const GODOT_RUNTIME_LINES: readonly string[] = [
   '',
   'func register_vfx_scene(vfx_id: String, scene_res: PackedScene) -> void:',
   '\t_vfx_scenes[vfx_id] = scene_res',
+  '\t_vfx_blend_applied.erase(vfx_id)',
   '',
   'func register_audio_stream(sound_id: String, stream: AudioStream) -> void:',
   '\t_audio_streams[sound_id] = stream',
@@ -93,7 +98,7 @@ const GODOT_RUNTIME_LINES: readonly string[] = [
   '\tregister_vfx_scene(vfx_id, scene_res)',
   '\tvar pool: Array = _vfx_pools.get(vfx_id, [])',
   '\tfor i in range(count):',
-  '\t\tvar node := scene_res.instantiate()',
+  '\t\tvar node := _instantiate_vfx(vfx_id, scene_res)',
   '\t\tnode.visible = false',
   '\t\tadd_child(node)',
   '\t\tpool.append(node)',
@@ -107,13 +112,15 @@ const GODOT_RUNTIME_LINES: readonly string[] = [
   '\t\tif instance.get_parent():',
   '\t\t\tinstance.get_parent().remove_child(instance)',
   '\telif _vfx_scenes.has(vfx_id):',
-  '\t\tinstance = (_vfx_scenes[vfx_id] as PackedScene).instantiate()',
+  '\t\tinstance = _instantiate_vfx(vfx_id, _vfx_scenes[vfx_id] as PackedScene)',
   '\tif instance == null:',
   '\t\treturn null',
   '\t(anchor if anchor != null else self).add_child(instance)',
   '\tinstance.position = Vector3.ZERO',
   '\tinstance.visible = true',
   '\treturn instance',
+  '',
+  ...GD_VFX_BLEND_LINES,
   '',
   'func recycle_vfx(vfx_id: String, instance: Node3D) -> void:',
   '\tif instance == null:',

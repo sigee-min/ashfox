@@ -3,6 +3,7 @@ import { sampleGridBilinear } from '../../../../compiler/world/noise';
 import {
   BIOME_TILE_IDX,
   DEFAULT_BIOME_IDX,
+  classifyWaterBand,
   resolveTerrainOrRoadCell,
   worldWaterBands,
 } from './worldSurfaceTable';
@@ -17,7 +18,6 @@ export interface ChunkColumnScratch {
   waterTops: Float32Array;
   rgb: Float64Array;
   visited: Uint8Array;
-  waterBands: Int8Array;
 }
 
 export const ensureChunkColumnScratch = (
@@ -35,36 +35,126 @@ export const ensureChunkColumnScratch = (
     waterTops: new Float32Array(cellCount),
     rgb: new Float64Array(cellCount * 3),
     visited: new Uint8Array(cellCount),
-    waterBands: new Int8Array(cellCount),
   };
 };
 
-/** Samples only the quantized 1m elevation of a voxel column without material/key allocation. */
-export const sampleVoxelColumnHeight = (product: WorldProduct, wx: number, wz: number): number => {
-  const hf = product.heightfield;
-  return Math.round(sampleGridBilinear(hf.heights, hf.gridSize, hf.size, wx, wz));
-};
+/** Water surfaces sit on this vertical grid, a refinement of the 1m terrain height grid. */
+const WATER_LEVEL_QUANTUM = 0.25;
+/** Raw water must clear the quantized terrain top by more than this to count as standing water. */
+const WET_CLEARANCE = 0.05;
+/** Sentinel water level for a dry column. */
+const DRY_WATER_LEVEL = -1e6;
+
+/**
+ * The single wet rule: raw water stands on a column when it clears the column's quantized terrain
+ * top by more than `WET_CLEARANCE`. Its surface is then lifted to the next `WATER_LEVEL_QUANTUM`
+ * step, so a wet column's resolved level is always at least one quantum above that top.
+ */
+const hasStandingWater = (rawLevel: number, quantizedTop: number): boolean =>
+  rawLevel > quantizedTop + WET_CLEARANCE;
+
+/** Whether a resolved column (quantized top, resolved water level) carries a water surface. */
+export const isWetColumn = (height: number, waterLevel: number): boolean =>
+  waterLevel >= height + WATER_LEVEL_QUANTUM;
 
 const clampGridCoord = (val: number, maxGrid: number): number =>
   val < 0 ? 0 : val > maxGrid ? maxGrid : val;
+
+const gridIndexAt = (hf: WorldProduct['heightfield'], wx: number, wz: number): number => {
+  const half = hf.size * 0.5;
+  const invCell = 1 / hf.cellSize;
+  const maxGrid = hf.gridSize - 1;
+  const gx = clampGridCoord(Math.round((wx + half) * invCell), maxGrid);
+  const gz = clampGridCoord(Math.round((wz + half) * invCell), maxGrid);
+  return gz * hf.gridSize + gx;
+};
+
+/** The single authority for a voxel column's quantized terrain top at a grid cell. */
+const resolveColumnHeight = (
+  hf: WorldProduct['heightfield'],
+  idx: number,
+  wx: number,
+  wz: number,
+): number => {
+  const rawH = Math.round(sampleGridBilinear(hf.heights, hf.gridSize, hf.size, wx, wz));
+  const bedTop = Math.round(hf.heights[idx]!);
+  const isWettedRiver = hf.riverMask[idx]! >= 0.22 && hasStandingWater(hf.waterLevel[idx]!, bedTop);
+  return isWettedRiver ? Math.min(rawH, bedTop) : rawH;
+};
+
+/**
+ * The single authority for a column's water level: `hasStandingWater` decides wetness and the
+ * surface is lifted onto the water grid, so it is never coplanar with or below the terrain top it
+ * covers. Dry columns resolve to `DRY_WATER_LEVEL`.
+ */
+const resolveColumnWaterLevel = (
+  hf: WorldProduct['heightfield'],
+  idx: number,
+  height: number,
+): number => {
+  const raw = hf.waterLevel[idx]!;
+  if (!hasStandingWater(raw, height)) return DRY_WATER_LEVEL;
+  return Math.ceil(raw / WATER_LEVEL_QUANTUM) * WATER_LEVEL_QUANTUM;
+};
+
+/**
+ * QA colour band of a resolved column (-1 = dry). Wetness is the column rule above; the band
+ * comes from the full-resolution `worldWaterBands` grid, so the QA map agrees across chunks. A
+ * column the quantized top leaves wet where the raw grid is dry is a shallow margin. The GLB
+ * water mesh carries no band: engines shade depth.
+ */
+const resolveColumnWaterBand = (
+  hf: WorldProduct['heightfield'],
+  idx: number,
+  height: number,
+  waterLevel: number,
+): number => {
+  if (!isWetColumn(height, waterLevel)) return -1;
+  const band = worldWaterBands(hf)[idx]!;
+  return band >= 0 ? band : classifyWaterBand(waterLevel - height, true);
+};
+
+/** Samples the quantized terrain top of the voxel column at a world position. */
+export const sampleVoxelColumnHeight = (product: WorldProduct, wx: number, wz: number): number => {
+  const hf = product.heightfield;
+  return resolveColumnHeight(hf, gridIndexAt(hf, wx, wz), wx, wz);
+};
+
+interface VoxelColumnSample {
+  /** Heightfield grid index of the column. */
+  readonly idx: number;
+  /** Quantized terrain top. */
+  readonly height: number;
+  /** Resolved water surface, or the dry sentinel; test with `isWetColumn`. */
+  readonly waterLevel: number;
+  /** Water colour band, or -1 when the column is dry. */
+  readonly band: number;
+}
+
+/** Samples the grid cell, quantized terrain top and water level of the column at a world position. */
+export const sampleVoxelColumnWater = (
+  product: WorldProduct,
+  wx: number,
+  wz: number,
+): VoxelColumnSample => {
+  const hf = product.heightfield;
+  const idx = gridIndexAt(hf, wx, wz);
+  const height = resolveColumnHeight(hf, idx, wx, wz);
+  const waterLevel = resolveColumnWaterLevel(hf, idx, height);
+  return { idx, height, waterLevel, band: resolveColumnWaterBand(hf, idx, height, waterLevel) };
+};
 
 const CELL_TINT_SCRATCH = new Float64Array(3);
 
 const writeSingleColumnScratch = (
   hf: WorldProduct['heightfield'],
-  waterBands: Int8Array,
   scratch: ChunkColumnScratch,
   cellIdx: number,
   idx: number,
   wx: number,
   wz: number,
 ): void => {
-  const rawH = Math.round(sampleGridBilinear(hf.heights, hf.gridSize, hf.size, wx, wz));
-  const cellH = hf.heights[idx]!;
-  const waterRaw = hf.waterLevel[idx]!;
-  const band = waterBands[idx]!;
-  const isWettedRiver = hf.riverMask[idx]! >= 0.22 && band >= 0;
-  const h = isWettedRiver ? Math.min(rawH, Math.round(cellH)) : rawH;
+  const h = resolveColumnHeight(hf, idx, wx, wz);
   const rawBiome = hf.biomes[idx]!;
   const biomeIdx = rawBiome < BIOME_TILE_IDX.length ? rawBiome : DEFAULT_BIOME_IDX;
   const { tileIdx, isRoad } = resolveTerrainOrRoadCell(
@@ -98,8 +188,7 @@ const writeSingleColumnScratch = (
   scratch.flags[cellIdx] = hf.cavePortalMask[idx] === 1 ? 1 : 0;
   scratch.keys[cellIdx] =
     (((tileIdx & 0xf) << 15) | ((qr & 0x1f) << 10) | ((qg & 0x1f) << 5) | (qb & 0x1f)) >>> 0;
-  scratch.waterTops[cellIdx] = band >= 0 ? waterRaw : -1e6;
-  scratch.waterBands[cellIdx] = band;
+  scratch.waterTops[cellIdx] = resolveColumnWaterLevel(hf, idx, h);
   const cOff = cellIdx * 3;
   scratch.rgb[cOff] = r;
   scratch.rgb[cOff + 1] = g;
@@ -116,19 +205,12 @@ export const fillChunkColumnScratch = (
   scratch: ChunkColumnScratch,
 ): void => {
   const hf = product.heightfield;
-  const half = hf.size * 0.5;
-  const invCell = 1 / hf.cellSize;
-  const maxGrid = hf.gridSize - 1;
-  const waterBands = worldWaterBands(hf);
   for (let lz = 0; lz < n; lz += 1) {
     const wz = originZ + (lz + 0.5) * stepM;
-    const gz = clampGridCoord(Math.round((wz + half) * invCell), maxGrid);
-    const gridRow = gz * hf.gridSize;
     const cellRow = lz * n;
     for (let lx = 0; lx < n; lx += 1) {
       const wx = originX + (lx + 0.5) * stepM;
-      const gx = clampGridCoord(Math.round((wx + half) * invCell), maxGrid);
-      writeSingleColumnScratch(hf, waterBands, scratch, cellRow + lx, gridRow + gx, wx, wz);
+      writeSingleColumnScratch(hf, scratch, cellRow + lx, gridIndexAt(hf, wx, wz), wx, wz);
     }
   }
 };

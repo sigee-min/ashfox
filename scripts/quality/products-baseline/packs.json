@@ -1,0 +1,1152 @@
+{
+  "format": "ashfox-product-oracle",
+  "version": 1,
+  "domain": "packs",
+  "toolchain": "ashfox-product-oracle:2",
+  "inputs": [
+    {
+      "input": "showcase/.ashfoxworkspace",
+      "ok": true,
+      "sourceHash": "sha256:3d4ce726594d869c36b5edc38f506ae665c450995fd890379f72a5c47aab9579",
+      "products": [],
+      "files": [
+        {
+          "path": "assets/showcase_pack/resource-pack/ashfox-lineage.json",
+          "sha256": "ecb82b1540f81cc33aec66f6c69c655231d1bb5193e09766a32aca4908365e76"
+        },
+        {
+          "path": "assets/showcase_pack/resource-pack/assets/ashfox/blockstates/block/rune_bricks.json",
+          "sha256": "59903d40421006b6869d56d2e114942ccf05701ab607e5726a373bb0bbb89489"
+        },
+        {
+          "path": "assets/showcase_pack/resource-pack/assets/ashfox/items/iron_sword.json",
+          "sha256": "d99f874503786f65b6ebe99e0173496d1366d525162d925be2d5a14a35dc02c1"
+        },
+        {
+          "path": "assets/showcase_pack/resource-pack/assets/ashfox/items/ruby_potion.json",
+          "sha256": "fe32033cae2c160e27540bff2423caf25e649a1b40fe5b0d78210dae5605a50b"
+        },
+        {
+          "path": "assets/showcase_pack/resource-pack/assets/ashfox/models/block/block/rune_bricks.json",
+          "sha256": "f4aa2ed8e2e5f762c05022a4f993b79f144b3b612650d8ec1fda2eaaf1fbdeae"
+        },
+        {
+          "path": "assets/showcase_pack/resource-pack/assets/ashfox/models/item/iron_sword.json",
+          "sha256": "1639f9d5aaac79940d79be1f2933fd94c8b85ec3f6a3d0e1960c675c4f4ee3da"
+        },
+        {
+          "path": "assets/showcase_pack/resource-pack/assets/ashfox/models/item/ruby_potion.json",
+          "sha256": "985bf27899181c393aea85a518507dfff068514317397515e98e0929f9c0db7f"
+        },
+        {
+          "path": "assets/showcase_pack/resource-pack/assets/ashfox/sounds.json",
+          "sha256": "c82055bfc64f982e533645837ca5b8372677719f9535afac3268c2df6024baf1"
+        },
+        {
+          "path": "assets/showcase_pack/resource-pack/assets/ashfox/sounds/combat.claw_hit/alternate.ogg",
+          "sha256": "e84f0dd9af7b1220617d478329dd0b49bd82fc23d3b02234f49d4c59215438e2"
+        },
+        {
+          "path": "assets/showcase_pack/resource-pack/assets/ashfox/sounds/combat.claw_hit/base.ogg",
+          "sha256": "c808c32d17ac7be29f0fc5685d52d363a985f23848538db0af92f46ead75b9fe"
+        },
+        {
+          "path": "assets/showcase_pack/resource-pack/assets/ashfox/sounds/combat.sword_slash/alternate.ogg",
+          "sha256": "a1293d04d85191cedadd3001b78824a8c8f955e49ab962cee3412f63a446aa34"
+        },
+        {
+          "path": "assets/showcase_pack/resource-pack/assets/ashfox/sounds/combat.sword_slash/base.ogg",
+          "sha256": "d8362f01d08aa0110629dcd7164df988adb5372d27a90fda0a3a3f1519d9c4a2"
+        },
+        {
+          "path": "assets/showcase_pack/resource-pack/assets/ashfox/textures/block/block/rune_bricks.png",
+          "sha256": "23cdcbe8c777596171e179a1ac6cfd380a0f0ae67aec2ca93f0a5f1c2845ce73"
+        },
+        {
+          "path": "assets/showcase_pack/resource-pack/assets/ashfox/textures/item/iron_sword.png",
+          "sha256": "4238bb8db8dc4b8e87ce73aacde3be03d33dc19d0dff3256f18f2ee0b3f27736"
+        },
+        {
+          "path": "assets/showcase_pack/resource-pack/assets/ashfox/textures/item/ruby_potion.png",
+          "sha256": "3c2a218be962248504f507cec2e9bca1aba2b7090313ec24ae388e8ce8815079"
+        },
+        {
+          "path": "assets/showcase_pack/resource-pack/pack.mcmeta",
+          "sha256": "c56b8ccc67400496930e1ca1ca3dcc97c0f9e57ced5f6465275dcb3ff357405c"
+        },
+        {
+          "path": "assets/showcase_pack/resource-pack/pack.png",
+          "sha256": "4238bb8db8dc4b8e87ce73aacde3be03d33dc19d0dff3256f18f2ee0b3f27736"
+        },
+        {
+          "path": "assets/showcase_pack/resource-pack/rune_bricks_java_block.hooks.json",
+          "sha256": "66c38083810738a5d4ae755050d91402a06ec480f26ad2a0999e2b048b3d1f3d"
+        },
+        {
+          "path": "assets/showcase_pack/showcase_pack.zip",
+          "sha256": "8f6568b59d2354c648249e6d7df4919f66e54dc6b5e86ab6aeb25ac25c780e49"
+        },
+        {
+          "path": "assets/survival_ogg/game-assets/assets.json",
+          "sha256": "dd419e26f81bef14e5c5090b32f1017540c1ad56c539c9392e233a7e52c8bfb4"
+        },
+        {
+          "path": "assets/survival_ogg/game-assets/audio/storm/alternate.ogg",
+          "sha256": "80272df38ce832e1a0af8ada0587f53c189c923677d475a5cbbc66459ec5ba59"
+        },
+        {
+          "path": "assets/survival_ogg/game-assets/audio/storm/base.ogg",
+          "sha256": "f9aa68c61df543bab88ea23f085f7c7c2de8d552bd2ab40d3690b7f8af6e47db"
+        },
+        {
+          "path": "assets/survival_ogg/survival_ogg.zip",
+          "sha256": "0fe6b71f7ade9411dc0c323c7792ab967d8036e6537879adadf43028dfc1b5dc"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/assets.json",
+          "sha256": "364b494f306713a5eaee1b923aaba3b49aa7de67c2443625c4ec585773fa7ca1"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/audio/claw_hit/alternate.wav",
+          "sha256": "9b783d4793659f2f4d8585c18ec4efefb71bf096c7205e21c2cc2affd8ee024d"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/audio/claw_hit/base.wav",
+          "sha256": "a29690bd620fed1507501452723b85c865a9ddfa42548c8655e0dc137d5cddbd"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/audio/energy/alternate.wav",
+          "sha256": "c35ada08cdfd515721ca24a06c89fead6ad4d9c1a9b386c15bb4356eb1791328"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/audio/energy/base.wav",
+          "sha256": "4a8c46d90bf92ce755e260b2ca3198fad12d2446348e1a485287d60cfc01c29c"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/audio/fire_loop/alternate.ogg",
+          "sha256": "c412c5e4d01a0188b2c6233bb58d8d113a24359060852caa807b6b1e8250ad81"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/audio/fire_loop/base.ogg",
+          "sha256": "889640415e8922415dc245e4f27d5b3e01a907b39ddf4370e8fd08e3c8101d8b"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/audio/footsteps/alternate.wav",
+          "sha256": "1e7bec54415afcb819ad7b2057930bb9f6ce1ee58f66596372c3780dbb5298fd"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/audio/footsteps/base.wav",
+          "sha256": "d2525fb93df712c8f6537ce250785c04426dad3c8c645bc2056fe629e47b252e"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/audio/griffin_call/alternate.wav",
+          "sha256": "1db4c83bc9d9021b8aac4807d5c6fd939b1a1aa8180dc45be9a8fb862b2cd040"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/audio/griffin_call/base.wav",
+          "sha256": "ca212762d054cf5c7fe93d634668f99130f3523b45e77ed83f4b6af806afecea"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/audio/storm/alternate.ogg",
+          "sha256": "80272df38ce832e1a0af8ada0587f53c189c923677d475a5cbbc66459ec5ba59"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/audio/storm/base.ogg",
+          "sha256": "f9aa68c61df543bab88ea23f085f7c7c2de8d552bd2ab40d3690b7f8af6e47db"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/audio/sword_slash/alternate.wav",
+          "sha256": "1b04547ad611669012cfcfa7c5191f9f89b100cf8dfcb75f5abb4a6a4c105a8c"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/audio/sword_slash/base.wav",
+          "sha256": "bd9f0392cbb6cc58c972325e4ef874d62ba99ea22efca6d477228fc7c7eb6b21"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/models/goblin_frost/goblin_frost.glb",
+          "sha256": "8a7413f73f1ddfcf017bf0680e815d549919a4c7de8f761b96c579e7211fc58a"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/models/goblin_pyromancer/goblin_pyromancer.glb",
+          "sha256": "33e2eccaf772cadc69e59de3adeabce87a05903027322970b884cd8b0935bf9d"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/models/goblin_raider/goblin_raider.glb",
+          "sha256": "09335abf5bc847f88b49955e0704606e82626337ca8bcda52a11997e7bae4e89"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/models/griffin_boss/griffin_boss.glb",
+          "sha256": "aaeb3ec7915496eb53f0194e7af759cbda96702fbb61cf1e7c2faa66b8b2c7b5"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/models/iron_helm/iron_helm.glb",
+          "sha256": "fca1a16dcacb83ed55ccc1c25e39d47c3ba84da7f9606d8e1a16e1699624c391"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/models/oak_tree/oak_tree.glb",
+          "sha256": "83ae63586a87851847a7ada6c51f4f1a282b0f865fb04d22926720e5f1d29c34"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/models/red_fox/red_fox.glb",
+          "sha256": "06b91f638dac24eabc1354717939dffa45a4ac96fa9902545a639fd17fefe4fc"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/models/rune_bricks/rune_bricks.glb",
+          "sha256": "9e1c3fe52d913f93531137f5da149e7cdf5fcf7b294762e2c684a1ea541e9f11"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/models/scifi_drone/scifi_drone.glb",
+          "sha256": "a4bc6771cf5f8acdb50eff8f306b21ece90e79e450bcf90a30f91d67db1fff94"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/models/treasure_chest/treasure_chest.glb",
+          "sha256": "c26a511ecc367545513b5bf07cadb00cabfcc0bbb421aeb853af9defea72122a"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/models/wall_lantern/wall_lantern.glb",
+          "sha256": "e17b09c7c99272363eac9d07c626cdefcfc18d0e48faae78b0e8aa153eab915e"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/models/zombie_walker/zombie_walker.bat.bin",
+          "sha256": "cf9b8fd1d625f3577bf8b4f381aeed75b36458097d00978658567befed2bcb7f"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/models/zombie_walker/zombie_walker.bat.json",
+          "sha256": "e3a84b5c4ad65786b3515568188bc870c4718737f6527c944a8b37b96b5fa206"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/models/zombie_walker/zombie_walker.glb",
+          "sha256": "b79582fa3a184620f4ddec37d7f11c5f29a5b627f481f332ab4615c4b254aed0"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/shared/world_props_atlas.png",
+          "sha256": "02d5a2651874f542e1e8e77343261c4e0ab041abdb7600a2ca8eec5501247704"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/shared/world_props_mr_atlas.png",
+          "sha256": "64599e38df2ba824d690ae11d5d07775df859ac4930194a208e846c1ab7522ba"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/shared/world_props_normal_atlas.png",
+          "sha256": "7d5d125e07a0b7336fff26bae97cd212911e7bca2527a5e00b174c5a906a69b4"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/sprites/atlas.json",
+          "sha256": "72663bd946333b1606304b6b4c2c516cff6ab9d57d018395f6843e5f4aad0ab6"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/sprites/atlas.png",
+          "sha256": "8ce3292dfea07a87fffa77f31161bccb2d97d909fd63bed6c9efd21286ce9dd2"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/sprites/items/iron_sword.png",
+          "sha256": "4238bb8db8dc4b8e87ce73aacde3be03d33dc19d0dff3256f18f2ee0b3f27736"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/sprites/items/ruby_potion.png",
+          "sha256": "3c2a218be962248504f507cec2e9bca1aba2b7090313ec24ae388e8ce8815079"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/sprites/tiles/oak_planks.png",
+          "sha256": "f326df2bf30dac755cfca9b17eaf52a4b80348d48d4c47ed7376911d6e64c8c8"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/sprites/ui/crosshair.png",
+          "sha256": "a9132d5ab350974508102fa55654d8395839c711b4d9461caa346ce99aab9485"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/sprites/ui/ui_inventory_panel.png",
+          "sha256": "1a20eb41da33b2ebe4a8ac418cd549af6b27219a20158180cfb5175a4eca2610"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/structures/blacksmith/blacksmith.glb",
+          "sha256": "5ad473a44e572ae0a474b8248e120d08922b4c3fe825c632d7e576571b7effc0"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/structures/blacksmith/blacksmith.structure.json",
+          "sha256": "21a01b3502bef5c20d1df475ec9bc2c69ca43e73e8c765e0888fbdb8905b3864"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/structures/dungeon_gate/dungeon_gate.glb",
+          "sha256": "61963cdfe3ec6086075584142a675b8b23fff043c4dfd8ddcdf86dd20160c634"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/structures/dungeon_gate/dungeon_gate.structure.json",
+          "sha256": "17e7340589bb6c87484c43570736a085d10d3332482e8d892a27895d2b4569a6"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/structures/modern_gallery/modern_gallery.glb",
+          "sha256": "8c837112aae5c79666f8d1f5dc7d17123ec23249ed77dfe6f4d28ed0634d035e"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/structures/modern_gallery/modern_gallery.structure.json",
+          "sha256": "65be4fb77f9a466b04e2e1732b7d3cdebb1b9daf780079a3c0a635ee7e75b461"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/structures/scifi_airlock/scifi_airlock.glb",
+          "sha256": "6c09b9be739ddf6be2f8b27bb767cfa106c5565f2e8bf0b2834cef64a522d4cc"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/structures/scifi_airlock/scifi_airlock.structure.json",
+          "sha256": "0b3cec26a2786f5ea07bde1d27df0c8d005da002a54d19f5afa6840df5f5a40e"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/structures/survival_outpost/survival_outpost.glb",
+          "sha256": "5488d41c1d5f74401908f3eb4b4a6313ed37510c2c0e7db8438bdd101e13d10b"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/structures/survival_outpost/survival_outpost.structure.json",
+          "sha256": "f9672c05a10541ba65bf9aa33fcd69b0fd2f573386c51277e269546ab413511f"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/structures/tavern/tavern.glb",
+          "sha256": "7fb64b5c9464a50f43e21129ae849d3284861530d43dd9db307c3f405f050101"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/structures/tavern/tavern.structure.json",
+          "sha256": "6ac7777f82ca5bdb0a9a2545d2c837dcfb8d861511349947c33a2aa317a56cd3"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/0182bccb9d07.png",
+          "sha256": "0182bccb9d07e43c9d7080454150be2508865ffeefd2a6161f187655f3e2080c"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/01c5c2a26dbd.png",
+          "sha256": "01c5c2a26dbd92ce78c20ef155481f93b415c5c46e92768385b191cebbd20254"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/01d11c90690b.png",
+          "sha256": "01d11c90690bb80ef9a1544a25e4480b19a7befecfedf195b29df5060e9cf338"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/04637ffab378.png",
+          "sha256": "04637ffab378aa0919b059a504aea844cf3afe01bc895268cd1180ee007a0bf3"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/0784a443c5f6.png",
+          "sha256": "0784a443c5f657ac600a633958aa77edac2a2cd654670dba1a69284e652e4c6e"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/07dd601d1e98.png",
+          "sha256": "07dd601d1e98989b99e75c7b90ae14c0638dac5564ba60fb88f8140f5f8125d9"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/0a656ec57ee5.png",
+          "sha256": "0a656ec57ee5993c92de901056c27b1939730c26350964b7b0daefa98b5ca5b8"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/0d21a6336f48.png",
+          "sha256": "0d21a6336f4842119001968623d8c81ded3d7e03555c0a47d157d30c83f94b46"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/0f1af5516664.png",
+          "sha256": "0f1af5516664dd61f7a01612ae20f18d2d995ad528b09166b8820b9109b90b58"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/0f91f437b367.png",
+          "sha256": "0f91f437b3676f06cfc2430f6c5931c649e7f7dbd8c6dc14c2d14ef82e28da7c"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/101b0621caa7.png",
+          "sha256": "101b0621caa7d55a069233c403d43e9fc69bf2995c8aa153a522fc0e37f50730"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/123ab1f47fa8.png",
+          "sha256": "123ab1f47fa82b7320b73f4ff4d1f2f535c5e5065463cf22f3c6074d4ef58638"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/12edbd123df2.png",
+          "sha256": "12edbd123df2c2258a3dbd62f811c1befd2f87a30f3d8d7598344659dc163b45"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/13b80ad9e248.png",
+          "sha256": "13b80ad9e2482db2fd5d3434a5798e4519809e0eff2b801cfc0964dfa50371b8"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/13bd11fc64b3.png",
+          "sha256": "13bd11fc64b390ef3a238d86e6e72eb56ce904fad82ea44c5d9bdc91ee44f7a4"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/13d0dd13d128.png",
+          "sha256": "13d0dd13d12831c7d3b098fbc5757c57e5b53f6ada8610f6d94b442f8d9532f1"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/144cf7484a5b.png",
+          "sha256": "144cf7484a5b17732dc307d92435013dba3f5de6c43ca857a4ef195ada6a1682"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/1540cf5f4824.png",
+          "sha256": "1540cf5f4824c90637bc8acc8899b92e61b088a67cd8c1b21a1c1ed61444d75d"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/15929da8a92f.png",
+          "sha256": "15929da8a92ff4695f7c2f3391b5e2c72bbc246c9910f2e7e72b37e92b4b0e8b"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/16788e23f796.png",
+          "sha256": "16788e23f796a0df14978b0d4a72ccc601f4941adf01078deefbb904c33618fc"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/1740a34edb3b.png",
+          "sha256": "1740a34edb3b12348708c503ca863cb823e8fb901361e7a9a749c349c3deadef"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/1807788693ac.png",
+          "sha256": "1807788693acc2d4d3e140d97fdb1aee7ef1cdce66fcf8d11bf9dec5e0a02f1c"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/18d7bf6c459f.png",
+          "sha256": "18d7bf6c459fa6644bc42a715e11ab572c04020a96117cdc4c00abe9cfef7203"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/1a11ab03fcf4.png",
+          "sha256": "1a11ab03fcf456613621605706bd210ec3e6cedd4d7208f6a65514584536702c"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/1d99a7056f08.png",
+          "sha256": "1d99a7056f088bbfa8b2e703b533dd8913061cdd6acb83748c7be0bcaaeb333f"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/1f5e1453a772.png",
+          "sha256": "1f5e1453a77276472a5ff336813a9cd3f8aef4d7d5daf4ac1793d7bc660659b2"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/1fc6de5dbcbf.png",
+          "sha256": "1fc6de5dbcbf37ac92be8f265eeec14d1c7c737cd794b9571ade13020a6e1c49"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/209f58ca7a29.png",
+          "sha256": "209f58ca7a297243b26bfad30cba35065b5194e3f394115e303df525db4f0bf8"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/21b77c8cfcb7.png",
+          "sha256": "21b77c8cfcb745e0ea7f27b61de59c9b928ef93a158fca21941c86239eea061f"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/21e8b8ddb2e5.png",
+          "sha256": "21e8b8ddb2e5e9a88f98a337af15b1ede73ef76cac3dee7f46c2bbb2f8bad9e4"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/220cfb1df963.png",
+          "sha256": "220cfb1df963f569cf75c4546e80e94dfd3e1dbf8a3c907160f628718219bc85"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/22bc79319217.png",
+          "sha256": "22bc79319217ca04c758b7343fb478c1cd682bcad085d19b60fcc2f3abfb9014"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/232c1e69a6cd.png",
+          "sha256": "232c1e69a6cd3a03d20e35e23de659dee3f3478359f2765b77a3c9360450cef3"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/25460f474c13.png",
+          "sha256": "25460f474c132f136968035378107b8e35a2bbbbe1913042ef02c73701da7d45"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/275d13e012ec.png",
+          "sha256": "275d13e012ec6bf22bb1f7f90ab232024788c7faf63beaa34dbd12c1e48ae5c7"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/27984b4f5829.png",
+          "sha256": "27984b4f58298ade90db2af986ce760e74f9fd742c4b66a931c4131bb6e502ff"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/27cb49b8092a.png",
+          "sha256": "27cb49b8092a184b36b963c67fd01920cabd6f7e07f142e391dad1e98fbffde0"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/283e37a46699.png",
+          "sha256": "283e37a466994c1a1be957b3e0a784f76f7401e393c76a1adf0b32ebe7cf7fdc"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/28f5aaedcfae.png",
+          "sha256": "28f5aaedcfaed3d944fae73b0db7c2c84ba52171747bac4876f9abbe5ae5606e"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/2aaca295e8c7.png",
+          "sha256": "2aaca295e8c7efdf8415764460ff5497680533d49bc309627d137ffdb2de0045"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/2b72b81d683e.png",
+          "sha256": "2b72b81d683e125e16ad1c087699e8a2f38445f0a561036d8d2e3da80d0ef7b0"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/2c9e8b6d0c3d.png",
+          "sha256": "2c9e8b6d0c3d4c27f0e5033e956d9defb019d0f6a36d1d05940cdfed84bb638a"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/2e3b4b294cf9.png",
+          "sha256": "2e3b4b294cf920f130116edfe2960465c174f5c83c7c45f5043f69309fa670ab"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/2eeb65a0fff7.png",
+          "sha256": "2eeb65a0fff7b9c13a2a640348e3e8e96637ea7c0fd6254e7f702823ced4f79a"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/2f815327ab48.png",
+          "sha256": "2f815327ab4858ddf56e66239d522de3653809a66fcbeb568b8a3aa36a98f886"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/31c1f1c3cb99.png",
+          "sha256": "31c1f1c3cb993fa33fa7fbf4b1130be8efa25f638cf2adf2ad7cf4c1be5c3e51"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/33405d68eb49.png",
+          "sha256": "33405d68eb49e9c411b671a0b6a896d465442ae1b844f754c716173ca914d68b"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/33b39470539d.png",
+          "sha256": "33b39470539da186409e9f839e724396a5623a92671791e42ab5419470350597"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/33bd482969f5.png",
+          "sha256": "33bd482969f52db8f8f3d85fdf274419626916f02fd051715e2d86681c00e9e4"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/343614ce4de0.png",
+          "sha256": "343614ce4de093caad1ad62380ea75be3299c1b1b9d9cdf21dd729487fcb075f"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/34ef7d8879ab.png",
+          "sha256": "34ef7d8879ab9d67dd228341d868f40c30f11d9cac43b5baa809af1199ed0d2d"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/36d62e8ebe38.png",
+          "sha256": "36d62e8ebe38d5afe5c9ba4aa24a002b035d5b285ca95691b0e0c310742d9f5d"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/37e9cb775305.png",
+          "sha256": "37e9cb775305c151ba257b9c07c0745b3b754d9c3972a306767b84f157f58213"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/3a7cfda86067.png",
+          "sha256": "3a7cfda86067fb2bee987ddc9b5f7e054fe05705c0631de6ae3e6e85f80aee33"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/3a82a16ca7da.png",
+          "sha256": "3a82a16ca7da71c0c4c14cb7a1dc4e6160ade79240fd205ffb338f3b0b6e09ff"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/3bbb7b97005f.png",
+          "sha256": "3bbb7b97005f3f87b005f25ae37f29a671a01b397b13a4f3ac3c05e0f89600a1"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/3bf66130b5f7.png",
+          "sha256": "3bf66130b5f7cf94301d8944b5b5f4746d281c2cdce452e9526e88d57cff0ed7"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/3d15fd40b946.png",
+          "sha256": "3d15fd40b946c596ba9693cb8b5315e478def5df4d8e5c0b618b94517e30b75d"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/3d3d4cbaf43e.png",
+          "sha256": "3d3d4cbaf43eeeeb1e18bd8d4600a7f44d4b52eae6f4d9d0c4a2610a2c54d908"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/3ea5361be9c9.png",
+          "sha256": "3ea5361be9c93d14f18709af6f666c6b9525dec5a08e28f1145654590f55389d"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/3ed79d49afe4.png",
+          "sha256": "3ed79d49afe410ddaa63fdbc5dfc8d117fe90f274d48d5419ed0c1ad3d1f4c47"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/3ee799c3b587.png",
+          "sha256": "3ee799c3b58741196ddbda7443fbbcde73f0225f091f7067e7e4943bf9d5d3a6"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/3f7e57936960.png",
+          "sha256": "3f7e579369607d96d457eade4f06f9c5b2473744858417aaee8bc247dfe6f7a1"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/4267f94a9a1b.png",
+          "sha256": "4267f94a9a1b19b2307abf51af511378e4542c164fe07746261dc1e2bda05709"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/42dcefd47ac1.png",
+          "sha256": "42dcefd47ac1c1e9e1c25b38f96fd924396ad60a02e2f34c6a08389c8c316eef"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/438f7bea1ad4.png",
+          "sha256": "438f7bea1ad42ecc69dfa887cdb444d5ec2a4be051506885a83dbb954296d822"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/443333ebed64.png",
+          "sha256": "443333ebed64a0b0732de84bb7662af1838a43a8c0dcd69f8473fa07dbef7d27"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/4483f04b5498.png",
+          "sha256": "4483f04b5498a6256d760c298c562f711c193888c784a6c4d2493b6ebc95cbea"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/44a8a63b915d.png",
+          "sha256": "44a8a63b915df1ab2469806cce6dafec1aa104d76323094c17da993cc4cc179d"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/48e20844595d.png",
+          "sha256": "48e20844595d4bf91685a91f6d140e4dcb588562adf2c8f0a3dd37ae01dc0fe9"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/49935c83d9a6.png",
+          "sha256": "49935c83d9a68259be45ab459f33b288fc225d6f764d68b018ffaf598850f5b4"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/499d194bda89.png",
+          "sha256": "499d194bda89579c51e34dcfcbda26d77576e3df898226be4f19b8c200fd2495"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/4b6a19f2ef5c.png",
+          "sha256": "4b6a19f2ef5c3c1b4369d3dbc81245372bccafd5d29ecbc387af6c8ef573d832"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/4c4491ec9d17.png",
+          "sha256": "4c4491ec9d17d299ece4c3bf4f57184b39fcd2de0c6f3fb1f4c2c5739465add1"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/4f0b4fc5abc6.png",
+          "sha256": "4f0b4fc5abc6707d6ba9c17264a797af173d62c70111248c7af5631a370873ef"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/4f2b2b19e160.png",
+          "sha256": "4f2b2b19e16015941e610cdae91615faff80e810b41b3bf5dc0379e8648c29f0"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/5006b905bc0a.png",
+          "sha256": "5006b905bc0a11c154211fb99a21ca23c3f8ac2893357eddc9d2fef91a54593b"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/5349bb9976bb.png",
+          "sha256": "5349bb9976bb9c4970d2cc90f051ef6aa027d4a7f7eb884473fe95448ea6f9cd"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/542bb66834a0.png",
+          "sha256": "542bb66834a0576671c9af016db7e1e9f73d29cf703a96ee72c6bb50380a11e3"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/54e8712da585.png",
+          "sha256": "54e8712da585b169fe28e8e6e683de502d109d66040a0effff5dd169d9ace01b"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/56feae16fe20.png",
+          "sha256": "56feae16fe20b9d283a3fb54328aaa09e7b017405194875451a5eb1842a58003"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/5b4fa3735d7b.png",
+          "sha256": "5b4fa3735d7bf61a82a527b745da0f798b5cfad16072b35664901761877ff4c8"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/5d31fafb3e7b.png",
+          "sha256": "5d31fafb3e7bb749370daa53e5ce0926e383ec7b2f07418ecd6f28c7189123f1"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/5e25516a6772.png",
+          "sha256": "5e25516a677221b3847a148676d21b801f03c6264cd63b46376aac53027e6727"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/5f8bf4aa775e.png",
+          "sha256": "5f8bf4aa775ec78268118b27b968d92bf5926fd2d106aa9d0ddf58d54da22fd9"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/5f931d5d65a2.png",
+          "sha256": "5f931d5d65a200079b7bad69b6483b7eb7be38c9e24c95166248d8c594ddbc26"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/61e3f8a6ffc5.png",
+          "sha256": "61e3f8a6ffc5f36b536c49349ea46a1e4c56cfb3b0a8754da5c93097de0fa015"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/621e8b01a43b.png",
+          "sha256": "621e8b01a43be0ca8fe7520c4c9797368084a610993de0a17241af355d17c7dd"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/64485d28f4b7.png",
+          "sha256": "64485d28f4b76e14c6aee9f36b19eeb6f5fce18a3eb99f3a7a4fbeb1433b1ddc"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/6492de470005.png",
+          "sha256": "6492de470005391b6dfa589829ed236ed69c33d97b9882184efd2f653db235ca"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/650d2c3f2bba.png",
+          "sha256": "650d2c3f2bbaab6eac1b388d94dc0a87c7ef845ee34f4d4300922e772036fd64"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/6575c413faf1.png",
+          "sha256": "6575c413faf1d1d2b23e42a3d67e75c35879e4ba2a427f961778f960fe243f92"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/659300b05284.png",
+          "sha256": "659300b05284164ea719cda1ac2e018e55a5b8fa73235b9b37a75bfbc11d78a2"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/679f1a3733c7.png",
+          "sha256": "679f1a3733c713ad534af3a742d9c603bb632a718968de57bbd270ee8b75e384"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/67b75218d2cd.png",
+          "sha256": "67b75218d2cdb46c8e5860fee17e79fb7070afa9f19242bf6f723ee1827addd1"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/67d9b3700d32.png",
+          "sha256": "67d9b3700d320f6d58bafa0353136e4eccd87f3d2c9ca7936cb447e50b3d69af"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/67e5487ba725.png",
+          "sha256": "67e5487ba725231d08d8b78c23da1fcf115ad4b0d2ee75fe5c62a9a47db8d40e"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/69c7180bd51b.png",
+          "sha256": "69c7180bd51b78c34cc291ff68308c6a305095b5e4b490720c35008eea783091"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/6a220cd89926.png",
+          "sha256": "6a220cd899260da11a7e20b44c87cf143f0c34bc037a13bfaa96cc378255f4a9"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/6b32c770953e.png",
+          "sha256": "6b32c770953e48190ef6c1bcb24bde25ce65d0b5877495018657778d790c9519"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/6ba2403fab66.png",
+          "sha256": "6ba2403fab66b30d256be5ac2fa401e4eab95b7b32570949502bfd66223f1688"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/6f36052118c1.png",
+          "sha256": "6f36052118c11b749b21d1d5c34427a84988140bbd454d5ea6e9e98635905ac2"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/7073f2da04c4.png",
+          "sha256": "7073f2da04c4645db36e70564addb5ca0f3761e3753427198232daa629581746"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/70b8d4d9d078.png",
+          "sha256": "70b8d4d9d0788ad52a4dfba1d771e0825d9a0d2171a8680ef32286d0f83f0bd4"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/721da0aa0ef4.png",
+          "sha256": "721da0aa0ef490b2576e687bc60d4fbe43963e748a97676124753dc2f39afd72"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/753a26b80d22.png",
+          "sha256": "753a26b80d22a1eba0f095c53f7b6aef7e14ae8ad97dd2eba35c4d48b2ad6014"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/75f2882d64b1.png",
+          "sha256": "75f2882d64b155fe7b808b65a2aac5ace52ede7d065616c4e3a7f0fb0f8bafb2"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/774a48c44318.png",
+          "sha256": "774a48c4431843562dd67c7e5b70ec75e3078fbe3354dae6641fa9d1bc299938"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/78493e81d443.png",
+          "sha256": "78493e81d4433ee8111e3dd4b5efcd8a163964fdd7b0cf932dcca98dbd89fd8b"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/7a427111d3c4.png",
+          "sha256": "7a427111d3c48fb7525a6fed78c0d10187ae36aeeffefd015517b2c6ee0b63a4"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/7b195c0e4cb3.png",
+          "sha256": "7b195c0e4cb357fc3789272febdce418cd54e990259002203c7e690678d6030f"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/7bf38b6ed315.png",
+          "sha256": "7bf38b6ed3155d2eba2e632e2124839548a31940e2beed8655f2eaac9e7bd9d4"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/80c04fcd1ba2.png",
+          "sha256": "80c04fcd1ba2ecbccd54d6662d7f1ce53bd78b0c8367c9df780acc76233850ad"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/80de4d33a777.png",
+          "sha256": "80de4d33a7774f09e88fc3a0990b31a0c9bfa14f7b9dc1265c5a81cb60b284f4"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/823131018e9f.png",
+          "sha256": "823131018e9f79650e244971eff7cf566abad8c98b7f8104e233235016d5bdba"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/83312e33fb80.png",
+          "sha256": "83312e33fb80bd9834bd897786216ebb99466a891c3bb0f828a4fa1a462a9f3d"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/837a9a4df47c.png",
+          "sha256": "837a9a4df47ccc568732425cc00e1f894a865223cd2d47c56f5cab2a08f82744"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/83ffa4b9ed1e.png",
+          "sha256": "83ffa4b9ed1e3b0157f879d347554b70ca5d53814ab38d04f81082ea96fbbc53"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/8669716f0d96.png",
+          "sha256": "8669716f0d96809bdf73b8656200a5b669bde8ed8de89bf41a3574fb23d73622"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/86ef61bf0887.png",
+          "sha256": "86ef61bf088788d2bbcff566787ead800c857a949df409ef1fd5f323c7273c8b"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/87cf85d07e33.png",
+          "sha256": "87cf85d07e33b0ae0e3028640780e973ff7109f43b2bf05e338b439cd1caec0b"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/8ae8f04f619e.png",
+          "sha256": "8ae8f04f619e2085373ff192c709c67f05f14c503a949516b9b4eae2a0c815c4"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/8b54fe78d8ea.png",
+          "sha256": "8b54fe78d8ea5c22adbf732617019f765152b9c7cbf3f02b076f829377b68f22"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/8b6e785c2a77.png",
+          "sha256": "8b6e785c2a772b272190fb5caba8b37ca23b78b473345f16a053276f634c23c0"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/8bc05d830970.png",
+          "sha256": "8bc05d830970835b5b2bb23cacb9f2d1465154971a8a36bb72f57050d1a15968"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/90b367958bc3.png",
+          "sha256": "90b367958bc3806e032db090f0400ce277aa1fd67727e7e4117d509e33e32fad"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/91fe96d18943.png",
+          "sha256": "91fe96d189430bbfe26f3e0340a684a385630c3bdbde4602add1ed221e76a700"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/9230293ca345.png",
+          "sha256": "9230293ca345fa407addb31f8e7717db99f46aea1b103ac4713bd03b1b212445"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/92376c030194.png",
+          "sha256": "92376c03019453a52cdc3ce3f3859cdb6f30cddbe53ada19426ba7f91d3715de"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/94813faf364e.png",
+          "sha256": "94813faf364e6ba80be975396ecf7b69c1459ab330c2d12d07371fbbecdf008d"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/94e1c0bc5e70.png",
+          "sha256": "94e1c0bc5e70f27c6777677613539a53339255abef513298f1425598caefd655"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/957f0c587862.png",
+          "sha256": "957f0c587862ca1af6b43d910ccecf9018051f67af636f9a6db65f5f6601d363"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/95e48a9c1d21.png",
+          "sha256": "95e48a9c1d211e5e8135cca44fdf9a5ef2c4b3b3d2ad305b11b4b4744ace7cc5"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/974548f801f8.png",
+          "sha256": "974548f801f88c49901946a801fd444f439d2865e300db5b53cb79972d72d9ab"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/97d67ed070e1.png",
+          "sha256": "97d67ed070e1404c26f44b60befdf265751725c906772d94a05e968f14c1d770"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/997549a7264d.png",
+          "sha256": "997549a7264d8da821a311cdb3b267dbddf0f4ba87c9a2b748c2e4cb58cae746"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/99d6064a0c6a.png",
+          "sha256": "99d6064a0c6a187c99c3ff47bf1319ad7997f5fed681669ddacc34adeb4e7447"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/9b2a3b9be26f.png",
+          "sha256": "9b2a3b9be26f66481fb3586884136e61ef88facc796c004b107dcb5de602534b"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/9bd066955634.png",
+          "sha256": "9bd066955634ddc60700fe21794ceb43f41d35c86d62a1022ac5f57ae921ef3b"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/9c4e539998ae.png",
+          "sha256": "9c4e539998ae9bd36b95bdf4b39918116df6851083ef5e74f89d099272c57787"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/9d057e93906d.png",
+          "sha256": "9d057e93906d10c6ac11d2b7f876558a6f74f544e4ebea3e8d2a05a1e86cb6fa"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/9ee535232a15.png",
+          "sha256": "9ee535232a151e4f6b8c9c68477c63dc3ca6fcb8c378137ef4c358514d3553e6"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/9eee74a27501.png",
+          "sha256": "9eee74a275017c42ab19699d714201574d055e7790a6ba280c6023997f81de1c"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/a025eaa71523.png",
+          "sha256": "a025eaa715239e4111394b73982d41f1ba8697a2e01efc0c381e6ab5521b6608"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/a274fd54a6ca.png",
+          "sha256": "a274fd54a6ca8cd472521ba31a30f9b356985d127220c61ac46f85540a3610dd"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/a37cffebbec4.png",
+          "sha256": "a37cffebbec4c1f10f01e24e77f7b7b72af0ccf871c7a918878ab882465ad4c0"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/a6d3b48df7cb.png",
+          "sha256": "a6d3b48df7cb14f13304f27fc6b4e3bb0da8bad540fbf6735fc0895c1d7157ea"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/a6e2749ed419.png",
+          "sha256": "a6e2749ed4198ce7c8c973d8df6fc01516598341b6aa24ff98ca6feccefbe7e9"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/a7042060f05e.png",
+          "sha256": "a7042060f05ece07ba2859752d274fade2b3e4ce21db147981411eb48a02375e"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/a85b12ad07ff.png",
+          "sha256": "a85b12ad07ff62ba0279c34a920a6b7ac9917ce9528023af3e681fbede7c7340"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/a97c792749ed.png",
+          "sha256": "a97c792749ed5d940b3052ea938c61333d7620cb97032d9e0ea4c2c394c4f57b"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/ab6eafe7f266.png",
+          "sha256": "ab6eafe7f266082a66871cd56f9bd000966d0c7f1b3a82f17ebafd553ac30c7a"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/abce1a6d2104.png",
+          "sha256": "abce1a6d21045f1f9b05c48f65a03f66637818b316faceee52dcf84c12e7dd09"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/ac419f21a3fd.png",
+          "sha256": "ac419f21a3fd58f9ca3e57328d109a8fdfa6a248823628405436bdbd0947b793"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/ac47a22f2765.png",
+          "sha256": "ac47a22f2765c90c964ccd0c1647ffd265ec9f9a49687844a96274b56bddfdef"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/acbcd0d7e84d.png",
+          "sha256": "acbcd0d7e84d9a6fe1c5f8cb974dbe22c113a677315280d23e420ffdcd8702d9"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/acd3552770ab.png",
+          "sha256": "acd3552770ab5f087b73fecdac00a560c7a1c24b0ff22fdac3d5f4bdb098fbf4"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/ad03f89fc339.png",
+          "sha256": "ad03f89fc339ec015a620642d7f91f9e35e9dd4fc48be61c943ac734a4243eee"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/ad4f11378f11.png",
+          "sha256": "ad4f11378f11986e1eeb6aec01a8496d398389950ff0d8c73ed31941437c4696"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/b0230e7e98cc.png",
+          "sha256": "b0230e7e98cc29b855d37ed582ef28a401ba9a1e9c58275a458b084ba900d86e"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/b30b6417066b.png",
+          "sha256": "b30b6417066b107d4cfa91c0ce2b22ff1c440760d6e5c168c3b7643ad28c8d2c"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/b33e6e92cc47.png",
+          "sha256": "b33e6e92cc479075ba31958ce7b4903a9618477c3130733e01598900e84c6029"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/b4379f310c3b.png",
+          "sha256": "b4379f310c3bd6201cbc06ea319a49b6e7e50ba3f4fc42d00bcfd2d7383caf18"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/b51692d985b4.png",
+          "sha256": "b51692d985b49ad825743fb52f007acf098bf8916369413437748ca0516d3367"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/b9cde6c23a32.png",
+          "sha256": "b9cde6c23a32d7c1d3ebc05acf5b34379262e6f48d8dd006cab9996e3f1b179c"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/ba8b7d9ca509.png",
+          "sha256": "ba8b7d9ca5091dde104c1d7f73ad6c792d38b8b1e4d84d4161efa9b1c919ba8f"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/be545c4e565b.png",
+          "sha256": "be545c4e565b317635eb1e1c55a07c861e9b7176869e6766d3312db754643a3d"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/c0e0d9c8f33c.png",
+          "sha256": "c0e0d9c8f33ce223936729422c42591516ea95092f0e78187136de20da424a54"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/c3c0a6e525c6.png",
+          "sha256": "c3c0a6e525c6e7c6a8937c872ce3caaeb373141935388d1ef70c113e3a50488a"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/c41f3b3635f4.png",
+          "sha256": "c41f3b3635f4d4b6fa5160204191bd383bb65beab85a5aa9e01a00690c11a2bf"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/c51f5e7aacf6.png",
+          "sha256": "c51f5e7aacf63eafffeb9d843fee3629ef5a002605f0fe69ecd289450e5099c6"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/c9681a1ce2a0.png",
+          "sha256": "c9681a1ce2a0fcdb520bd90cb3fb46ab9cf75d5d6ea3c2bd50dc8bb37cbc861c"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/c9bfe454900c.png",
+          "sha256": "c9bfe454900cac2ab22f6fa079e80293e509cfe989b0ae8018fafacbb5d8000b"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/cae5196a48ea.png",
+          "sha256": "cae5196a48ea13cdd7097a6eb29bfbf60619560c0d7c354652c1db68b74f96c4"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/d0a509269210.png",
+          "sha256": "d0a509269210eea36fc4306c10e2943342bb293cb74b31836b1f8e1ec0aa9e0f"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/d24f2937265c.png",
+          "sha256": "d24f2937265c899ef5508b66595c654da1ee73926617c965e019851dd081cf28"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/d267db4ac0e3.png",
+          "sha256": "d267db4ac0e3906be239543b98d7dd0dddeea7f7883cbf12824efdc44c0a15e5"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/d28ceb9791e1.png",
+          "sha256": "d28ceb9791e17fe82ea05be1ee532b9189353baab178dd43f9705c132f85e01f"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/d32ce5ad0c51.png",
+          "sha256": "d32ce5ad0c51cd82e828b1257fc40971adc5c2f12a647fcaf726540b64707bb3"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/d5209557597c.png",
+          "sha256": "d5209557597cb1062c6365a7fa55c886c3eef204e08467c7ccad53ad469cb0fa"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/d67653e12dc2.png",
+          "sha256": "d67653e12dc2dfd01b02cb597122f3dc284080cce74361968d9fa3185cde8fa1"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/d747ebe46bc0.png",
+          "sha256": "d747ebe46bc07849ffb6b9684318884eeb110a44f8b43d71183c20038de9000d"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/d875711df073.png",
+          "sha256": "d875711df073115234f9ec75a5c3549bad134a66b0347c3eb39891adbed02af9"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/d991fd86b8f2.png",
+          "sha256": "d991fd86b8f2e81912d489aa7c11a43515b637defc65ba8964ea6daa36d78fe7"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/d9ce90039e48.png",
+          "sha256": "d9ce90039e48b85c4988cc214aa36763eb44044e1da1c24f0975e19bdd104955"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/dd5f6889748e.png",
+          "sha256": "dd5f6889748e80d824492c130364b23dc17e20125f06380392a9c185bb980625"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/de2548ee76f1.png",
+          "sha256": "de2548ee76f1f7589800a7dce7e6dbb3abda9d355446cf7efd51c5b6ae72f2f6"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/e163b45e75bb.png",
+          "sha256": "e163b45e75bbf77b1a736fd4f995516ca7a41c21fb2ea6a210720575ff4680b1"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/e2e26e10acf7.png",
+          "sha256": "e2e26e10acf735521756d121f8d36c0b723253d42c2b11697f04f179649b89e6"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/e43cebd2d6a2.png",
+          "sha256": "e43cebd2d6a2dc48b6b148af5727053a6aec0f252d8008387c8d22979acdeb17"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/e4e4db986ce6.png",
+          "sha256": "e4e4db986ce6b97c9cd7d507d547b4c7f2a618d1e56d61cea3ae5e574c3f30ee"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/e5d2fcfcbd0c.png",
+          "sha256": "e5d2fcfcbd0ccd663376e856ae2a48b014e85eb682b63ea9cd3a4d04b349a559"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/e62b1bd9bffd.png",
+          "sha256": "e62b1bd9bffdebb7f3893728f259e294be367dbc22ea376c8cfe6fd5326052c3"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/e9dc8623f962.png",
+          "sha256": "e9dc8623f9628a01d6ff902b95c2ffed2deee6406595558eda60db18864c8aee"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/ea03fea24ceb.png",
+          "sha256": "ea03fea24cebd451af1aac2765f4c0e804e0915b220dec4cb3537879e82cab9a"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/eb077123413c.png",
+          "sha256": "eb077123413c3cdf3d62c8f11aa5d72f95cfa0839174e90409923c5351b1ecba"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/ed1ed876d8af.png",
+          "sha256": "ed1ed876d8af559abcb89232ff5e41c759208a0b8aee60c9e55a9bf9d4360008"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/f16155af4979.png",
+          "sha256": "f16155af49797631578aa06f4a967abc9e4e25a9e94bd030519faba9fcbf322d"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/f1a059fe3dfc.png",
+          "sha256": "f1a059fe3dfc31a1462134ac18125320e089e4d7b81f16119bfe32c036b2a7e6"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/f20cd00953dc.png",
+          "sha256": "f20cd00953dcc84457b0f5e4d6555e953ef561e79dc2c5747d135c29214144fa"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/f2a237573368.png",
+          "sha256": "f2a237573368827b4af7e47d01b6fa499f799f84b7d39ea94e4d21468b909f29"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/f56196723791.png",
+          "sha256": "f5619672379197590872705b273de4c9a65510d833bde1d4a718859eca538fe0"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/f625308249fa.png",
+          "sha256": "f625308249fa757a47ef692330f4fe0d66bbda7f9edd881571d13b0dde0f2d16"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/f83f6b277683.png",
+          "sha256": "f83f6b277683c35db213e667c022352dd8d63a1e516c5e3962a8a94d085f55c4"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/fad98f07dde3.png",
+          "sha256": "fad98f07dde343f87ef5777bd4b7bbbed3cf76933717718ab3171a8c12d5ef4e"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/fb7015deb751.png",
+          "sha256": "fb7015deb751df145c1725732d83ab32ea65d91b1d9ce63790f926b9b35bde2a"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/fb7c483d856b.png",
+          "sha256": "fb7c483d856b3a18e16a8ac2075da520b9645e66c5845118a3179bd57795594a"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/fd62b9d494e9.png",
+          "sha256": "fd62b9d494e97ae19582e2368367e35e4f4867e54ee4333880f42ac8a7997217"
+        },
+        {
+          "path": "assets/voxel_game/game-assets/textures/fd79585e1b2b.png",
+          "sha256": "fd79585e1b2b05ae4e73a51a9eb9b1a747977015b10c96179970665a7c9f0bff"
+        },
+        {
+          "path": "assets/voxel_game/voxel_game.zip",
+          "sha256": "16812bd1a973c9db69f6cbf63be48b76b6d3fd5f45a06b95ba326161c10a7afc"
+        }
+      ]
+    }
+  ]
+}

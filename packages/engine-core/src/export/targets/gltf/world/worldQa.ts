@@ -6,10 +6,11 @@ import {
 import { clamp01 } from '@ashfox/internal-contracts';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
+import { sampleVoxelColumnWater } from './worldColumns';
 import { computeSurfaceLightRgb, computeWorldSunDir } from './worldQaLight';
 import { resolveWorldCameraFraming } from './worldQaCam';
 import { renderWorldCameraPng, type WorldCameraOptions } from './worldQaView';
-import { WATER_BANDS, worldWaterBands } from './worldSurfaceTable';
+import { WATER_BANDS } from './worldSurfaceTable';
 
 const MAP_BIOME_RGB: Readonly<Record<WorldBiomeId, readonly [number, number, number]>> = {
   ocean_floor: [32, 74, 118],
@@ -136,18 +137,15 @@ const shadeTopDownPixel = (
   sunDir: readonly [number, number, number],
 ): readonly [number, number, number] => {
   const hf = product.heightfield;
-  const half = hf.size * 0.5;
-  const gx = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wx + half) / hf.cellSize)));
-  const gz = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wz + half) / hf.cellSize)));
-  const idx = gz * hf.gridSize + gx;
+  const column = sampleVoxelColumnWater(product, wx, wz);
+  const idx = column.idx;
   const h = hf.heights[idx]!;
   const nx = hf.normals[idx * 3]!;
   const ny = hf.normals[idx * 3 + 1]!;
   const nz = hf.normals[idx * 3 + 2]!;
   const sunDot = clamp01(nx * sunDir[0] + ny * sunDir[1] + nz * sunDir[2]);
-  const waterBand = worldWaterBands(hf)[idx]!;
-  if (waterBand >= 0) {
-    const rgb = WATER_BANDS[waterBand]!;
+  if (column.band >= 0) {
+    const rgb = WATER_BANDS[column.band]!;
     return [rgb[0] * 255, rgb[1] * 255, rgb[2] * 255];
   }
   const biome = WORLD_BIOME_IDS[hf.biomes[idx]!] ?? 'temperate_grass';

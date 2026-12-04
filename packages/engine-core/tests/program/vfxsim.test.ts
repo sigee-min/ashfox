@@ -32,7 +32,7 @@ assert.ok(
   `curl field should be nearly divergence-free, got ${dCx + dCy + dCz}`,
 );
 
-// 2. Particle simulation determinism, curl + vortex + ground bounce, STEP birth/death scaling.
+// 2. Particle simulation determinism, curl + vortex + ground bounce, hidden outside its life.
 const bounceSpec = {
   id: 'bounce_test',
   startTime: 0.1,
@@ -61,9 +61,10 @@ const bounceSpec = {
   spinSpeedDeg: 180,
 };
 
-const burst1 = simulateVoxelBurst(bounceSpec, VFX_PALETTES.EmberSolar, 1.0);
-const burst2 = simulateVoxelBurst(bounceSpec, VFX_PALETTES.EmberSolar, 1.0);
-const burstAlt = simulateVoxelBurst({ ...bounceSpec, seed: 778 }, VFX_PALETTES.EmberSolar, 1.0);
+const ONCE_1S = { durationSeconds: 1.0, loop: 'once' } as const;
+const burst1 = simulateVoxelBurst(bounceSpec, VFX_PALETTES.EmberSolar, ONCE_1S);
+const burst2 = simulateVoxelBurst(bounceSpec, VFX_PALETTES.EmberSolar, ONCE_1S);
+const burstAlt = simulateVoxelBurst({ ...bounceSpec, seed: 778 }, VFX_PALETTES.EmberSolar, ONCE_1S);
 assert.deepEqual(burst1, burst2);
 assert.notDeepEqual(burst1.tracks[0]!.position, burstAlt.tracks[0]!.position);
 assert.equal(burst1.drawCalls, 1);
@@ -71,12 +72,12 @@ assert.equal(burst1.particleCount, 16);
 
 let sawGroundRebound = false;
 for (const tr of burst1.tracks) {
-  assert.equal(tr.scale.interpolation, 'STEP');
-  if (tr.birthTime > 1e-4) {
-    assert.deepEqual(tr.scale.values[0], [0, 0, 0], 'pre-birth STEP scale must be (0,0,0)');
+  assert.equal(tr.scale.interpolation, 'LINEAR');
+  if (tr.birthTime > 1e-3) {
+    assert.deepEqual(tr.scale.values[0], [0, 0, 0], 'pre-birth scale must be (0,0,0)');
   }
   const lastScale = tr.scale.values[tr.scale.values.length - 1];
-  assert.deepEqual(lastScale, [0, 0, 0], 'death STEP scale must be (0,0,0)');
+  assert.deepEqual(lastScale, [0, 0, 0], 'post-death and clip-end scale must be (0,0,0)');
   assert.ok(
     tr.position.times.length < 70,
     `RDP should compress 120Hz track, got ${tr.position.times.length}`,
@@ -103,7 +104,7 @@ for (let i = 0; i < emitterShapes.length; i += 1) {
       count: 6,
     },
     VFX_PALETTES.StormCyan,
-    1.0,
+    ONCE_1S,
   );
   assert.equal(b.particleCount, 6);
   assert.ok(b.sharedMesh.triangleCount >= 4);

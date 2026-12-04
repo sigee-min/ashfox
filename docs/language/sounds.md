@@ -18,7 +18,7 @@ All IDs follow `[a-z][a-z0-9_]{0,31}` and are unique within their owner. Unknown
 | `voice <id> : <type> { ... }` | 1–16 voices, each referenced by at least one `seq` step or `duck` |
 | `seq <id> { ... }` | 1–32 sequences (`start = ...;`, `repeat { count = ...; period = ...; }`, `step <id> { ... }`) |
 | `loop` | Optional `loop { at = <start>..<end>; [xfade = <dur>;] }` (or `playback = oneshot;`, default `oneshot`) |
-| `master` | `master { [gain = <db>;] [target = <lufs>;] peak = <db>; [punch = ...;] [warmth = ...;] [air = ...;] [glue = ...;] [width = ...;] [limit = true;] }` |
+| `master` | `master { [gain = <db>; \| target = <lufs>;] peak = <db>; [punch = ...;] [warmth = ...;] [air = ...;] [glue = ...;] [width = ...;] [limit = true;] }`. `target` is the BS.1770 gated loudness of the delivered (post-limiter) PCM, held within 1 LU or the build fails; it cannot be combined with `gain`. |
 
 ## Units, curves, envelopes, and modules
 
@@ -126,7 +126,7 @@ sound bell_pattern {
 
   variants { base = 42; alternate = 43; }
   loop { at = 0s..2.1s; xfade = 80ms; }
-  master { gain = 5db; target = -12lufs; peak = -1.5db; punch = 25%; air = 20%; glue = 20%; width = 1.1; limit = true; }
+  master { target = -12lufs; peak = -1.5db; punch = 25%; air = 20%; glue = 20%; width = 1.1; limit = true; }
 }
 ```
 

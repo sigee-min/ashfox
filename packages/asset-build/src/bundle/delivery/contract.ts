@@ -3,13 +3,18 @@ import {
   evaluateGlbPerformance,
   hasHooksContent,
   openAssetProject,
-  type ExportFile,
+  type ExportBundle,
   type GlbPerformanceMetrics,
   type HooksDocument,
 } from '@ashfox/engine-core';
 import { encodeUtf8 } from '@ashfox/internal-contracts';
 import { json } from '../../shared/digest';
-import { BuildFailure, type Artifact, type AssetMetadata } from '../contract';
+import {
+  BuildFailure,
+  type Artifact,
+  type AssetMetadata,
+  type FailureDiagnostic,
+} from '../contract';
 
 type CompiledWorkspace = Extract<
   ReturnType<typeof compileDirectoryWorkspace>,
@@ -41,6 +46,7 @@ export interface DeliveryCompileContext {
 export interface DeliveryArtifacts {
   readonly files: readonly Artifact[];
   readonly lineageTemplate?: Record<string, unknown>;
+  readonly diagnostics?: readonly FailureDiagnostic[];
 }
 
 export interface ProductDeliveryStrategy<TProduct extends CompiledProduct> {
@@ -88,15 +94,37 @@ export const appendHooksArtifact = (
 const isJsonRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/**
+ * Non-error export validation findings (an error finding already aborts the
+ * export) become build warnings tagged with the delivery target, so the CLI
+ * reports them and `--strict` can fail on them.
+ */
+const exportFindingDiagnostics = (
+  targetName: string,
+  findings: ExportBundle['findings'],
+): FailureDiagnostic[] =>
+  findings
+    .filter((finding) => finding.severity !== 'error')
+    .map((finding) => ({
+      severity: 'warning' as const,
+      code: finding.code,
+      message: `Export "${targetName}" (${finding.path}): ${finding.message}`,
+      ...(finding.fix !== undefined ? { hint: finding.fix } : {}),
+    }));
+
 export const collectBundleArtifacts = (
-  bundleFiles: readonly ExportFile[],
+  bundle: Pick<ExportBundle, 'files' | 'findings'>,
   extractLineage: boolean,
   targetName: string,
   hooks?: HooksDocument,
-): { readonly files: Artifact[]; readonly lineageTemplate?: Record<string, unknown> } => {
+): {
+  readonly files: Artifact[];
+  readonly lineageTemplate?: Record<string, unknown>;
+  readonly diagnostics?: readonly FailureDiagnostic[];
+} => {
   const files: Artifact[] = [];
   let lineageTemplate: Record<string, unknown> | undefined;
-  for (const file of bundleFiles) {
+  for (const file of bundle.files) {
     if (file.kind === 'blob-copy') throw new BuildFailure('export.unresolved', file.path);
     if (
       extractLineage &&
@@ -113,5 +141,6 @@ export const collectBundleArtifacts = (
     });
   }
   appendHooksArtifact(files, targetName, hooks);
-  return { files, lineageTemplate };
+  const diagnostics = exportFindingDiagnostics(targetName, bundle.findings);
+  return { files, lineageTemplate, ...(diagnostics.length > 0 ? { diagnostics } : {}) };
 };

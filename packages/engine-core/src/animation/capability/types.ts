@@ -41,6 +41,8 @@ export type AnimationExportIssueCode =
   | 'particle_trigger'
   | 'timeline_trigger'
   | 'mixed_interpolation'
+  | 'mixed_rotation_value'
+  | 'rotation_precision'
   | 'timestamp_collision'
   | 'geckolib_multi_value';
 

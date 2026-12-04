@@ -15,15 +15,8 @@ import {
 import { effectivelyVisibleSceneNodeIds } from '../../../../sceneVisibility';
 import { compileOpaqueCubeFaceOcclusion, type CubeFaceOcclusion } from '../../../occlusion/cube';
 import { measureCustomPrimMetrics } from '../mesh/primMesh';
-import { gltfNodeGeometryRotation } from '../mesh/rigid';
-import { isIdentityRotation } from '../../../../math/vec3';
-import {
-  addVec3,
-  multiplyVec3,
-  quaternionFromEuler,
-  rotateVec3ByQuaternion,
-  subtractVec3,
-} from '../spatial';
+import type { Mat4 } from '../mesh/rigid';
+import { buildRestMaps, computeWorldMatrices } from '../scene';
 
 export const [SCALE, LOD1_TRIS, LOD2_MAX_TRIS] = [1 / 16, 0.55, 60];
 const SMALL_VOL = 0.015;
@@ -50,14 +43,11 @@ export interface ModelLod2Mesh {
   readonly partCount: number;
   readonly boundingSphere: readonly [number, number, number, number];
 }
-export interface Xf {
-  pos: Vec3;
-  rot: readonly [number, number, number, number];
-  scale: Vec3;
-}
 interface BoundsCtx {
   doc: ProjectDocument;
   kids: ReadonlyMap<string | null, readonly SceneNode[]>;
+  worlds: ReadonlyMap<string, Mat4>;
+  volumeScales: ReadonlyMap<string, number>;
   occ: CubeFaceOcclusion;
   parts: Map<string, ModelPartSize>;
   min: [number, number, number];
@@ -66,47 +56,50 @@ interface BoundsCtx {
   tris: number;
 }
 
-export const ID_XF: Xf = { pos: [0, 0, 0], rot: [0, 0, 0, 1], scale: [1, 1, 1] };
-
-/** Transforms a local-space point by an accumulated world transform. */
-export const xformPt = (pt: Vec3, xf: Xf): Vec3 =>
-  addVec3(
-    rotateVec3ByQuaternion([pt[0] * xf.scale[0], pt[1] * xf.scale[1], pt[2] * xf.scale[2]], xf.rot),
-    xf.pos,
-  );
-
-const mulQuat = (
-  a: readonly [number, number, number, number],
-  b: readonly [number, number, number, number],
-): readonly [number, number, number, number] => [
-  a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
-  a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
-  a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
-  a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+/** Transforms one point by an affine world matrix. */
+const transformPointMat4 = (m: Mat4, p: Vec3): Vec3 => [
+  m[0]! * p[0] + m[4]! * p[1] + m[8]! * p[2] + m[12]!,
+  m[1]! * p[0] + m[5]! * p[1] + m[9]! * p[2] + m[13]!,
+  m[2]! * p[0] + m[6]! * p[1] + m[10]! * p[2] + m[14]!,
 ];
 
-/** Composes a scene node's local transform onto its parent transform. */
-export const composeXf = (p: Xf, doc: ProjectDocument, n: SceneNode): Xf => {
-  const pn = n.parentId ? doc.scene.nodes[n.parentId] : undefined;
-  const pOrg: Vec3 =
-    pn?.kind === 'bone' ? addVec3(pn.transform.pivot, pn.transform.position) : [0, 0, 0];
-  const piv = n.kind === 'cube' ? cubeGeometryPivot(n) : n.transform.pivot;
-  const raw =
-    n.kind === 'locator'
-      ? n.transform.position
-      : subtractVec3(addVec3(piv, n.transform.position), pOrg);
-  const loc = multiplyVec3(raw, SCALE);
-  const rotT = rotateVec3ByQuaternion(
-    [loc[0] * p.scale[0], loc[1] * p.scale[1], loc[2] * p.scale[2]],
-    p.rot,
-  );
-  const rv = gltfNodeGeometryRotation(n);
-  const s = n.transform.scale;
-  return {
-    pos: addVec3(p.pos, rotT),
-    rot: isIdentityRotation(rv) ? p.rot : mulQuat(p.rot, quaternionFromEuler(rv)),
-    scale: [p.scale[0] * s[0], p.scale[1] * s[1], p.scale[2] * s[2]],
+/**
+ * World matrices for visible nodes via the same rest maps and composition as
+ * LOD0, plus each node's world volume scale. The volume scale is the product
+ * of |rest scale| along the ancestor chain: exactly |det(world)| without the
+ * float noise a rotated matrix carries, so equal parts keep equal volumes and
+ * the selectCubes tie-break stays rotation independent.
+ */
+export const modelRestFrames = (
+  doc: ProjectDocument,
+  vis: ReadonlySet<string>,
+): {
+  readonly worlds: ReadonlyMap<string, Mat4>;
+  readonly volumeScales: ReadonlyMap<string, number>;
+} => {
+  const ordered = Object.values(doc.scene.nodes)
+    .filter((n) => vis.has(n.id))
+    .sort((a, b) => compareText(a.id, b.id));
+  const rest = buildRestMaps(ordered, doc, SCALE);
+  const volumeScales = new Map<string, number>();
+  const volumeScaleOf = (id: string): number => {
+    const known = volumeScales.get(id);
+    if (known !== undefined) return known;
+    const s = rest.restScaleById.get(id) ?? [1, 1, 1];
+    const parentId = doc.scene.nodes[id]?.parentId;
+    const parent = parentId && rest.restScaleById.has(parentId) ? volumeScaleOf(parentId) : 1;
+    const value = parent * Math.abs(s[0] * s[1] * s[2]);
+    volumeScales.set(id, value);
+    return value;
   };
+  for (const n of ordered) volumeScaleOf(n.id);
+  const worlds = computeWorldMatrices(
+    ordered,
+    rest.restTranslationById,
+    rest.restRotationById,
+    rest.restScaleById,
+  );
+  return { worlds, volumeScales };
 };
 
 /** Groups visible scene nodes by parentId in deterministic sorted order. */
@@ -122,15 +115,16 @@ export const childrenOf = (doc: ProjectDocument, vis: ReadonlySet<string>) => {
   return map;
 };
 
-const measureCubeNode = (ctx: BoundsCtx, node: CubeNode, xf: Xf): void => {
+const measureCubeNode = (ctx: BoundsCtx, node: CubeNode, world: Mat4): void => {
   const [b, p] = [cubeUnrotatedBounds(node), cubeGeometryPivot(node)];
   const lo = [0, 1, 2].map((i) => (b.from[i]! - p[i]! - node.inflate) * SCALE);
   const hi = [0, 1, 2].map((i) => (b.to[i]! - p[i]! + node.inflate) * SCALE);
   for (let m = 0; m < 8; m += 1) {
-    const w = xformPt(
-      [m & 1 ? hi[0]! : lo[0]!, m & 2 ? hi[1]! : lo[1]!, m & 4 ? hi[2]! : lo[2]!],
-      xf,
-    );
+    const w = transformPointMat4(world, [
+      m & 1 ? hi[0]! : lo[0]!,
+      m & 2 ? hi[1]! : lo[1]!,
+      m & 4 ? hi[2]! : lo[2]!,
+    ]);
     for (let i = 0; i < 3; i += 1)
       [ctx.min[i], ctx.max[i]] = [Math.min(ctx.min[i]!, w[i]!), Math.max(ctx.max[i]!, w[i]!)];
   }
@@ -138,12 +132,7 @@ const measureCubeNode = (ctx: BoundsCtx, node: CubeNode, xf: Xf): void => {
     (d) => node.faces[d].enabled && !ctx.occ.get(node.id)?.has(d),
   ).length;
   const vol =
-    ((hi[0]! - lo[0]!) *
-      Math.abs(xf.scale[0]) *
-      (hi[1]! - lo[1]!) *
-      Math.abs(xf.scale[1]) *
-      (hi[2]! - lo[2]!) *
-      Math.abs(xf.scale[2])) /
+    ((hi[0]! - lo[0]!) * (hi[1]! - lo[1]!) * (hi[2]! - lo[2]!) * ctx.volumeScales.get(node.id)!) /
     SCALE ** 3;
   ctx.parts.set(node.id, { id: node.id, kind: 'cube', volume: vol, triCount: faces * 2 });
   ctx.vol += vol;
@@ -153,10 +142,13 @@ const measureCubeNode = (ctx: BoundsCtx, node: CubeNode, xf: Xf): void => {
 const measureCustomPrimNode = (
   ctx: BoundsCtx,
   node: TaperNode | WedgeNode | CylinderNode,
-  xf: Xf,
+  world: Mat4,
 ): void => {
-  const { worldPts, volume, triCount } = measureCustomPrimMetrics(node, SCALE, xf.scale, (l) =>
-    xformPt(l, xf),
+  const { worldPts, volume, triCount } = measureCustomPrimMetrics(
+    node,
+    SCALE,
+    ctx.volumeScales.get(node.id)!,
+    (l) => transformPointMat4(world, l),
   );
   for (const w of worldPts) {
     for (let i = 0; i < 3; i += 1) {
@@ -168,25 +160,28 @@ const measureCustomPrimNode = (
   ctx.tris += triCount;
 };
 
-const walkBounds = (ctx: BoundsCtx, node: SceneNode, pXf: Xf): void => {
-  const xf = composeXf(pXf, ctx.doc, node);
-  if (node.kind === 'cube') measureCubeNode(ctx, node, xf);
+const walkBounds = (ctx: BoundsCtx, node: SceneNode): void => {
+  const world = ctx.worlds.get(node.id)!;
+  if (node.kind === 'cube') measureCubeNode(ctx, node, world);
   else if (node.kind === 'taper' || node.kind === 'wedge' || node.kind === 'cylinder') {
-    measureCustomPrimNode(ctx, node, xf);
+    measureCustomPrimNode(ctx, node, world);
   } else if (node.kind === 'plane') {
     const triCount = node.sidedness === 'double' ? 4 : 2;
     ctx.parts.set(node.id, { id: node.id, kind: 'plane', volume: 0, triCount });
     ctx.tris += triCount;
   }
-  for (const ch of ctx.kids.get(node.id) ?? []) walkBounds(ctx, ch, xf);
+  for (const ch of ctx.kids.get(node.id) ?? []) walkBounds(ctx, ch);
 };
 
 /** Computes bounding box/sphere, part volumes, and LOD0 triangle counts for a ProjectDocument. */
 export const computeModelBoundsAndPartSizes = (document: ProjectDocument): ModelBoundsAnalysis => {
   const vis = effectivelyVisibleSceneNodeIds(document);
+  const frames = modelRestFrames(document, vis);
   const ctx: BoundsCtx = {
     doc: document,
     kids: childrenOf(document, vis),
+    worlds: frames.worlds,
+    volumeScales: frames.volumeScales,
     occ: compileOpaqueCubeFaceOcclusion(document),
     parts: new Map(),
     min: [Infinity, Infinity, Infinity],
@@ -195,8 +190,7 @@ export const computeModelBoundsAndPartSizes = (document: ProjectDocument): Model
     tris: 0,
   };
   for (const rid of document.scene.roots)
-    if (document.scene.nodes[rid] && vis.has(rid))
-      walkBounds(ctx, document.scene.nodes[rid]!, ID_XF);
+    if (document.scene.nodes[rid] && vis.has(rid)) walkBounds(ctx, document.scene.nodes[rid]!);
   const ok = Number.isFinite(ctx.min[0]);
   const [min, max]: [Vec3, Vec3] = ok
     ? [[...ctx.min], [...ctx.max]]

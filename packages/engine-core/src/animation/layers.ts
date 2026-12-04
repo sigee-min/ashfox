@@ -197,7 +197,16 @@ const mirrorTime = (layer: LayerSpec, time: number, duration: number, loop: bool
   return Math.min(duration, shifted);
 };
 
-const hasLargeEulerStep = (keys: readonly JointTrack['keys'][number][]): boolean => {
+/**
+ * The one rule deciding how authored rotation keys interpolate: a track with
+ * any per-axis step of 120 degrees or more follows its declared Euler winding
+ * (continuous Euler), otherwise keys blend by quaternion SLERP/Squad.  The
+ * compiler routes such tracks through the bake so every target reads the same
+ * sampled path.
+ */
+export const hasLargeEulerStep = (
+  keys: readonly Pick<JointTrack['keys'][number], 'value'>[],
+): boolean => {
   for (let i = 0; i < keys.length - 1; i += 1) {
     const a = keys[i]!.value;
     const b = keys[i + 1]!.value;

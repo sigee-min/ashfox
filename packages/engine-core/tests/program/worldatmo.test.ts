@@ -6,10 +6,8 @@ import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldG
 import { classifyPropAsset } from '../../src/export/targets/gltf/world/worldPropVoxels';
 import { shadeWaterRgb } from '../../src/export/targets/gltf/world/worldQaLight';
 import { buildGreedyVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
-import {
-  WATER_BANDS,
-  worldWaterBands,
-} from '../../src/export/targets/gltf/world/worldSurfaceTable';
+import { sampleVoxelColumnWater } from '../../src/export/targets/gltf/world/worldColumns';
+import { WATER_BANDS } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 
 const worldSource = (atmosphere: string, climate = 'temperate'): string => `ashfox 1
 world atmo_probe {
@@ -94,17 +92,12 @@ assert.deepEqual(
   ['clear', 'snowstorm'],
 );
 
-// Water: one band grid decides wetness and colour; every GLB water quad (chunk edges included)
-// carries the band the QA map and perspective view read for the cells it covers.
+// Water: one column rule decides wetness for the GLB and the QA map; every GLB water quad (chunk
+// edges included) covers exactly the cells the QA map draws as water. The GLB water carries no
+// band colour (engines shade depth); the bands live only in the QA renders.
 const hf = golden.heightfield;
-const gridBands = worldWaterBands(hf);
-const bandOfCell = (wx: number, wz: number): number => {
-  const half = hf.size * 0.5;
-  const clampG = (v: number) => Math.max(0, Math.min(hf.gridSize - 1, Math.round(v)));
-  const gx = clampG((wx + half) / hf.cellSize);
-  const gz = clampG((wz + half) / hf.cellSize);
-  return gridBands[gz * hf.gridSize + gx]!;
-};
+// The QA map shades a column from the same sampler (band -1 = dry).
+const bandOfCell = (wx: number, wz: number): number => sampleVoxelColumnWater(golden, wx, wz).band;
 const dryProduct = { ...golden, waterfalls: [] };
 let wetColumns = 0;
 let edgeColumns = 0;
@@ -117,9 +110,11 @@ for (const step of [hf.cellSize * 2, hf.cellSize * 4]) {
       const n = Math.round(hf.chunkSize / step);
       const covered = new Int8Array(n * n).fill(-1);
       for (let v = 0; water && v < water.positions.length / 3; v += 4) {
-        const rgb = water.colors.slice(v * 4, v * 4 + 3).join(',');
-        const band = WATER_BANDS.findIndex((b) => b.join(',') === rgb);
-        assert.ok(band >= 0, 'water COLOR_0 is a WATER_BANDS entry');
+        if (water.normals[v * 3 + 1]! < 0.5) continue;
+        assert.ok(
+          water.colors.slice(v * 4, v * 4 + 16).every((c) => c === 1),
+          'water carries no baked band colour',
+        );
         const xs = [water.positions[v * 3]!, water.positions[v * 3 + 6]!];
         const zs = [water.positions[v * 3 + 2]!, water.positions[v * 3 + 8]!];
         const lx0 = Math.round((Math.min(...xs) - ox) / step);
@@ -127,13 +122,13 @@ for (const step of [hf.cellSize * 2, hf.cellSize * 4]) {
         const lz0 = Math.round((Math.min(...zs) - oz) / step);
         const lz1 = Math.round((Math.max(...zs) - oz) / step);
         for (let lz = lz0; lz < lz1; lz += 1) {
-          for (let lx = lx0; lx < lx1; lx += 1) covered[lz * n + lx] = band;
+          for (let lx = lx0; lx < lx1; lx += 1) covered[lz * n + lx] = 1;
         }
       }
       for (let lz = 0; lz < n; lz += 1) {
         for (let lx = 0; lx < n; lx += 1) {
           const qaBand = bandOfCell(ox + (lx + 0.5) * step, oz + (lz + 0.5) * step);
-          assert.equal(covered[lz * n + lx], qaBand, `GLB/QA water band at chunk ${cx},${cz}`);
+          assert.equal(covered[lz * n + lx] >= 0, qaBand >= 0, `GLB/QA water at chunk ${cx},${cz}`);
           if (qaBand >= 0) {
             wetColumns += 1;
             if (lx === 0 || lz === 0 || lx === n - 1 || lz === n - 1) edgeColumns += 1;

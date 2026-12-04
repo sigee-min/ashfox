@@ -6,6 +6,7 @@ import {
   type StructureSourceUnit,
 } from '../../src/index';
 import { stairBoxes } from '../../src/compiler/structure/mesh/subvoxel';
+import { assertGlbWindingMatchesNormals } from '../support/winding';
 
 const validator = require('gltf-validator');
 const relPosix = (_owner: string, spec: string): string => spec;
@@ -115,6 +116,7 @@ const testIntersectingValleysAndRakeSoffits = async (): Promise<void> => {
       },
     });
     assert.equal(rep.issues.numErrors, 0, JSON.stringify(rep.issues));
+    assert.ok(assertGlbWindingMatchesNormals(glb.data, glb.path) > 0);
   }
 };
 

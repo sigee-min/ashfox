@@ -6,7 +6,7 @@ export const VFX_KIND = 'vfx' as const;
 export const VFX_UNIT_SCALE = 1 / 16;
 
 export type VfxBlendMode = 'additive' | 'blend' | 'premul';
-type VfxLoopMode = 'once' | 'loop';
+export type VfxLoopMode = 'once' | 'loop';
 export type VfxPaletteRole = 'core' | 'mid' | 'edge' | 'smoke';
 
 export interface VfxPalette {
@@ -39,10 +39,10 @@ export interface VfxTextureBuffer {
   readonly kind: VfxTextureKind;
   readonly width: number;
   readonly height: number;
+  /** Straight (non-premultiplied) alpha for every blend mode; see `encodeVfxCoverageAlpha`. */
   readonly rgba: Uint8Array;
   readonly alphaMode: 'soft';
   readonly blendMode: VfxBlendMode;
-  readonly premultiplied: boolean;
   readonly extras: {
     readonly ashfoxBlendMode: VfxBlendMode;
     readonly ashfoxUnlit: true;
@@ -224,6 +224,7 @@ interface VfxQuatTrack {
 export interface VfxParticleTrack {
   readonly particleIndex: number;
   readonly birthTime: number;
+  /** Authored death (`birthTime + life`); may pass the clip end. See `vfxClipSpans`. */
   readonly deathTime: number;
   readonly position: VfxVec3Track;
   readonly rotation: VfxQuatTrack;

@@ -18,5 +18,5 @@ sound mech_servo {
 
   variants { base = 42; alternate = 43; }
   loop { at = 0.25s..1.35s; xfade = 70ms; }
-  master { gain = 2.5db; target = -14lufs; peak = -1.5db; warmth = 20%; air = 8%; glue = 20%; limit = true; }
+  master { target = -14lufs; peak = -1.5db; warmth = 20%; air = 8%; glue = 20%; limit = true; }
 }

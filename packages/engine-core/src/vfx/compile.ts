@@ -6,6 +6,7 @@ import {
   type CompiledVfxElement,
   type VfxBakedBurst,
   type VfxElementSpec,
+  type VfxEmitterSpec,
   type VfxLifeStop,
   type VfxPalette,
   type VfxRecipe,
@@ -126,6 +127,36 @@ const isEmitterArray = (value: unknown): value is readonly VfxRecipe['emitters']
   return true;
 };
 
+/**
+ * Emitter births must fall inside the clip, and a looping life must not outlast the clip, so the
+ * part wrapped over the seam ends by the time the same particle is born again. Returns the first
+ * violation (pointer + expectation + actual) so the directory compiler reports it as a diagnostic.
+ */
+export const findVfxEmitterTimingIssue = (
+  emitters: readonly Pick<VfxEmitterSpec, 'startTime' | 'endTime' | 'lifeMax'>[],
+  duration: number,
+  loop: VfxRecipe['loop'],
+): { readonly pointer: string; readonly expected: string; readonly actual: string } | undefined => {
+  for (let i = 0; i < emitters.length; i += 1) {
+    const em = emitters[i]!;
+    if (!(em.startTime >= 0 && em.startTime <= em.endTime && em.endTime <= duration)) {
+      return {
+        pointer: `emitters[${i}].at`,
+        expected: `an emission window start..end within 0..${duration}`,
+        actual: `${em.startTime}..${em.endTime}`,
+      };
+    }
+    if (loop === 'loop' && !(em.lifeMax <= duration)) {
+      return {
+        pointer: `emitters[${i}].life`,
+        expected: `a max life no longer than the looping clip (${duration}s)`,
+        actual: String(em.lifeMax),
+      };
+    }
+  }
+  return undefined;
+};
+
 /** Closed reader/validator for an `ashfox 1` VFX recipe; rejects unknown keys. */
 export const readVfxRecipe = (input: unknown): VfxRecipe => {
   if (!isRecord(input)) throw new TypeError('VFX recipe must be an object.');
@@ -151,6 +182,10 @@ export const readVfxRecipe = (input: unknown): VfxRecipe => {
   const palette = validatePalette(input.palette);
   if (!isElementArray(input.elements) || !isEmitterArray(input.emitters)) {
     throw new TypeError('VFX elements and emitters must be arrays.');
+  }
+  const timing = findVfxEmitterTimingIssue(input.emitters, input.durationSeconds, input.loop);
+  if (timing) {
+    throw new RangeError(`VFX ${timing.pointer} must be ${timing.expected}, got ${timing.actual}.`);
   }
   const recipe: VfxRecipe = {
     schema: VFX_SCHEMA_VERSION,
@@ -237,7 +272,7 @@ export const compileVfxRecipe = (recipeInput: VfxRecipe): CompiledVfx => {
   const recipe = readVfxRecipe(recipeInput);
   const elements = Object.freeze(recipe.elements.map((el) => compileElement(el, recipe.palette)));
   const particleBursts = Object.freeze(
-    recipe.emitters.map((em) => simulateVoxelBurst(em, recipe.palette, recipe.durationSeconds)),
+    recipe.emitters.map((em) => simulateVoxelBurst(em, recipe.palette, recipe)),
   );
   const stats = computeStats(elements, particleBursts);
   const frameCount = Math.max(4, Math.min(36, Math.round(recipe.durationSeconds * recipe.fps)));
