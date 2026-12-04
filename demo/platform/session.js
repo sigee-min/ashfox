@@ -85,6 +85,23 @@ export const measureStructureBounds = (root, manifest) => {
   return out;
 };
 
+/** Compiled `.structure.json` per structure id, from the placed clones' `userData.playable`. */
+export const collectStructurePlayable = (root, manifest) => {
+  const out = {};
+  const group = root?.getObjectByName?.('settlement_structures');
+  if (!group) return out;
+  const byAlias = new Map();
+  for (const s of manifest?.settlements || []) {
+    for (const p of s.placements || []) byAlias.set(p.alias, p.structure);
+  }
+  for (const clone of group.children) {
+    const alias = clone.userData?.placement ?? String(clone.name).replace(/^structure_/, '');
+    const id = byAlias.get(alias);
+    if (id && !out[id] && clone.userData?.playable) out[id] = clone.userData.playable;
+  }
+  return out;
+};
+
 /** Localised strings that still expose `en`/`ko` tables for consumers that index by lang. */
 const localStrings = (strings, lang) => ({
   ...(strings || {}),
@@ -113,10 +130,16 @@ export const resultKind = (result) => {
   return raw === 'victory' || raw === 'player' || raw === 'defenders' ? 'victory' : 'defeat';
 };
 
-const createWorldPhysics = (RAPIER, manifest, heightBins, bounds) => {
+const createWorldPhysics = (RAPIER, manifest, heightBins, bounds, playable) => {
   const physics = createPhysics(RAPIER);
   buildTerrainColliders(physics, manifest, heightBins);
-  buildStructureColliders(physics, manifest, bounds);
+  const structures = buildStructureColliders(physics, manifest, bounds, playable);
+  if (structures.boundsOnly.length > 0) {
+    console.warn(
+      `[ashfox demo] no compiled .structure.json for ${structures.boundsOnly.join(', ')}; ` +
+        'those placements collide as one bounds box.',
+    );
+  }
   physics.updateQueries();
   return physics;
 };
@@ -147,6 +170,7 @@ const loadServices = async (opts) => {
     manifest,
     heightBins,
     bounds: { ...measureStructureBounds(root, manifest), ...(record?.structureBounds || {}) },
+    playable: collectStructurePlayable(root, manifest),
     sampleHeight: createHeightSampler(manifest, heightBins),
     anchors: createWorldAnchors(manifest),
     assets,
@@ -206,8 +230,8 @@ const createRunner = (svc, opts) => {
   const boot = async () => {
     teardown();
     const gen = ++st.generation;
-    const { RAPIER, manifest, heightBins, bounds } = svc;
-    const physics = createWorldPhysics(RAPIER, manifest, heightBins, bounds);
+    const { RAPIER, manifest, heightBins, bounds, playable } = svc;
+    const physics = createWorldPhysics(RAPIER, manifest, heightBins, bounds, playable);
     const game = createGame({ physics, graphics: svc.graphics, audio: svc.audio, seed: st.seed });
     const follow = createFollowCamera({
       camera: svc.followCamera,

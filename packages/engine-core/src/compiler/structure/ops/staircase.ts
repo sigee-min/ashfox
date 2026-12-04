@@ -178,6 +178,7 @@ const emitRun = (
   yStart: number,
   steps: number,
   facing: CardinalFacing,
+  innerRail = true,
 ): readonly [number, number] => {
   const [fx, fz] = DIR[facing];
   const [rx, rz] = DIR[RIGHT_DIR[facing]];
@@ -191,6 +192,7 @@ const emitRun = (
     }
     tryPlaceRail(ctx, input, sx + fx * i - rx, y, sz + fz * i - rz);
     tryPlaceRail(ctx, input, sx + fx * i - rx, y + 1, sz + fz * i - rz);
+    if (!innerRail) continue;
     tryPlaceRail(ctx, input, sx + fx * i + rx * input.width, y, sz + fz * i + rz * input.width);
     tryPlaceRail(ctx, input, sx + fx * i + rx * input.width, y + 1, sz + fz * i + rz * input.width);
   }
@@ -222,8 +224,10 @@ const emitSpiral = (ctx: StairEvalContext, input: StaircaseInput, rise: number):
     const [dx, dz, dir] = ring[(startOffset + i) % ring.length]!;
     if (dir) placeStep(ctx, input, cx + dx, y, cz + dz, dir);
     else {
-      placeLanding(ctx, input, cx + dx, y, cz + dz);
-      placeStringerSupport(ctx, input, cx + dx, y, cz + dz, input.facing);
+      // A corner is a tread facing the next side, never a full block: every rise stays a step.
+      const turn = ring[(startOffset + i + 1) % ring.length]![2]!;
+      placeStep(ctx, input, cx + dx, y, cz + dz, turn);
+      placeStringerSupport(ctx, input, cx + dx, y, cz + dz, turn);
     }
   }
 };
@@ -243,6 +247,8 @@ export const emitStaircase = (ctx: StairEvalContext, input: StaircaseInput): voi
   }
   const firstSteps = Math.max(1, Math.floor(rise / 2));
   const secondSteps = rise - firstSteps;
+  // A u_turn's flights share a side: no rail there, or it fills the lower flight's headroom.
+  const uTurn = input.style === 'u_turn';
   const [lx, lz] = emitRun(
     ctx,
     input,
@@ -251,6 +257,7 @@ export const emitStaircase = (ctx: StairEvalContext, input: StaircaseInput): voi
     input.yFrom + 1,
     firstSteps,
     input.facing,
+    !uTurn,
   );
   const landY = input.yFrom + firstSteps;
   const turn = RIGHT_DIR[input.facing];
@@ -261,8 +268,19 @@ export const emitStaircase = (ctx: StairEvalContext, input: StaircaseInput): voi
       placeLanding(ctx, input, lx + fx * u + tx * v, landY, lz + fz * u + tz * v);
     }
   }
+  // emitRun lays width along RIGHT_DIR of its facing; both second flights run their width
+  // backwards along the landing, so they start at the landing's far cell to cover it exactly.
+  const far = input.width - 1;
   if (input.style === 'l_turn') {
-    emitRun(ctx, input, lx + tx * input.width, lz + tz * input.width, landY + 1, secondSteps, turn);
+    emitRun(
+      ctx,
+      input,
+      lx + fx * far + tx * input.width,
+      lz + fz * far + tz * input.width,
+      landY + 1,
+      secondSteps,
+      turn,
+    );
     return;
   }
   for (let u = 0; u < input.width; u += 1) {
@@ -275,11 +293,12 @@ export const emitStaircase = (ctx: StairEvalContext, input: StaircaseInput): voi
   emitRun(
     ctx,
     input,
-    lx + tx * input.width + bx,
-    lz + tz * input.width + bz,
+    lx + tx * (input.width + far) + bx,
+    lz + tz * (input.width + far) + bz,
     landY + 1,
     secondSteps,
     back,
+    false,
   );
 };
 

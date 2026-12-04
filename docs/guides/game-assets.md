@@ -138,6 +138,16 @@ conversion. Every frame is surrounded by `padding` texels copied from its edge, 
 fully transparent texels carry the nearest visible colour, so linear filtering
 does not darken sprite edges.
 
+A structure's `.structure.json` `colliders` are the structure's collision: local
+axis-aligned boxes in blocks (x and z centred on the footprint, y up from the pad),
+derived per block shape. Stairs are stepped treads no taller than `0.5` block per
+step, slabs are half blocks, fences and walls stand `1.5` blocks tall, and doors,
+ladders, carpets, torches, lanterns, pots and vines have no collider. A runtime
+places them with the placement transform (translate to the pad, then rotate about
+Y by the placement facing) and reads `navigation` for entry cells and floor
+levels. Do not
+replace them with one footprint box: that seals doors and interiors.
+
 ## Runtime budgets and LOD tiers
 
 Exported GLB assets target strict runtime budgets across draw calls, triangles,

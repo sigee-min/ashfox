@@ -1,5 +1,6 @@
 import { parseBlockState } from '../../../project/structure/state';
 import type { PlayableInteractable } from '../contract';
+import { derivePhysicsFlags, type BlockPhysicsFlags } from './passability';
 import { tileSemantics, type SurfaceMaterial } from './tileSemantics';
 
 export type BlockShapeKind =
@@ -30,7 +31,7 @@ type BlockZoneKind = 'exterior' | 'interior';
 type BlockEmissiveKind = 'soul' | 'lantern' | 'hearth' | 'furnace' | 'torch';
 
 /** Closed block semantics: the single authority every structure consumer reads. */
-export interface BlockDescriptor {
+export interface BlockDescriptor extends BlockPhysicsFlags {
   readonly shape: BlockShapeKind;
   readonly layer: BlockRenderLayer;
   readonly zone: BlockZoneKind;
@@ -41,7 +42,6 @@ export interface BlockDescriptor {
   readonly emissive: BlockEmissiveKind | null;
   readonly material: SurfaceMaterial;
   readonly interact: PlayableInteractable['kind'] | null;
-  readonly passable: boolean;
   /** Visible structural framing (logs, fences) for facade scoring. */
   readonly framing: boolean;
   /** Glass pane: glazed panes take window mullions and the interior window glow; bars do not. */
@@ -54,24 +54,12 @@ export interface BlockDescriptor {
   readonly front: string;
 }
 
-type BlockExtra = Partial<Omit<BlockDescriptor, 'light' | 'shape'>>;
+type BlockExtra = Partial<Omit<BlockDescriptor, 'light' | 'shape' | 'standable'>>;
 
-/** Walk-through shapes (sub-block fixtures included): no collider, no headroom loss. */
-const PASSABLE_SHAPES = new Set<BlockShapeKind>([
-  'air',
-  'door',
-  'carpet',
-  'torch',
-  'lantern',
-  'pot',
-  'vine',
-]);
+type Derived = keyof BlockPhysicsFlags | 'light' | 'material' | 'interact' | 'emissive';
 
 const seal = (
-  base: Omit<
-    BlockDescriptor,
-    'light' | 'material' | 'interact' | 'emissive' | 'passable' | 'framing' | 'glazed' | 'pillar'
-  >,
+  base: Omit<BlockDescriptor, Derived | 'framing' | 'glazed' | 'pillar'>,
   extra: BlockExtra | undefined,
   emissive: BlockEmissiveKind | null,
   interact: PlayableInteractable['kind'] | null,
@@ -85,7 +73,7 @@ const seal = (
     light: resolved !== null,
     material: extra?.material ?? tileSemantics(side).material,
     interact: extra?.interact ?? interact,
-    passable: extra?.passable ?? PASSABLE_SHAPES.has(base.shape),
+    ...derivePhysicsFlags(base.shape, { ...base, ...extra }, extra),
     framing: extra?.framing ?? base.shape === 'fence',
     glazed: extra?.glazed ?? base.shape === 'pane',
     pillar: extra?.pillar ?? false,

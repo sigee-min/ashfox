@@ -71,27 +71,70 @@ const localBox = (placement, bounds) => {
   return { cx: 0, cz: 0, hx: w / 2, hz: d / 2, y0: 0, height: STRUCTURE_WALL_HEIGHT };
 };
 
+/** World centre of local (x, z) under the viewer's `rotation.y = yaw` about the placement. */
+const placeXZ = (px, pz, x, z, cos, sin) => [px + x * cos + z * sin, pz - x * sin + z * cos];
+
 /**
- * Static yawed wall-mass box per settlement placement (roofs are not colliders). Yaw follows
- * the viewer's `rotation.y = degToRad(facingDeg)`.
+ * The compiled `.structure.json` colliders (`PlayableStructureMeta.colliders`: local AABBs in
+ * blocks, x/z centred, y from the pad) as static yawed boxes at one placement.
  */
-export const buildStructureColliders = (physics, manifest, boundsById = {}) => {
+const addCompiledColliders = (physics, placement, base, meta, out) => {
+  const yaw = ((placement.facingDeg || 0) * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(yaw), Math.sin(yaw)];
+  const unit = meta.unitsPerBlock || 1;
+  for (const c of meta.colliders || []) {
+    const [cx, cz] = placeXZ(
+      placement.position[0],
+      placement.position[2],
+      ((c.from[0] + c.to[0]) / 2) * unit,
+      ((c.from[2] + c.to[2]) / 2) * unit,
+      cos,
+      sin,
+    );
+    const half = [0, 1, 2].map((a) => ((c.to[a] - c.from[a]) / 2) * unit);
+    if (!(half[0] > 0 && half[1] > 0 && half[2] > 0)) continue;
+    out.push(
+      physics.addStaticBox({
+        center: [cx, base + ((c.from[1] + c.to[1]) / 2) * unit, cz],
+        half,
+        yaw,
+        layer: LAYER.STATIC,
+        data: {
+          kind: 'structure',
+          alias: placement.alias,
+          structure: placement.structure,
+          material: c.material,
+        },
+      }),
+    );
+  }
+};
+
+/**
+ * Static colliders per settlement placement. A structure whose compiled `.structure.json` is
+ * known (`playableById`) collides exactly as compiled: walls, stairs, floors and roofs, with
+ * doors and interiors open. Without it the placement gets one yawed wall-mass box from its
+ * bounds; those structure ids are reported on the result's `boundsOnly` list, never silently.
+ */
+export const buildStructureColliders = (physics, manifest, boundsById = {}, playableById = {}) => {
   const out = [];
+  const boundsOnly = new Set();
   for (const settlement of manifest?.settlements || []) {
     for (const placement of settlement.placements || []) {
-      const box = localBox(placement, boundsById?.[placement.structure]);
-      if (!box || !(box.height > 0)) continue;
-      const yaw = ((placement.facingDeg || 0) * Math.PI) / 180;
       const [px, py, pz] = placement.position;
       const base = placement.padElevation ?? settlement.padElevation ?? py;
-      const cos = Math.cos(yaw);
-      const sin = Math.sin(yaw);
+      const meta = playableById?.[placement.structure];
+      if (meta?.colliders) {
+        addCompiledColliders(physics, placement, base, meta, out);
+        continue;
+      }
+      const box = localBox(placement, boundsById?.[placement.structure]);
+      if (!box || !(box.height > 0)) continue;
+      boundsOnly.add(placement.structure);
+      const yaw = ((placement.facingDeg || 0) * Math.PI) / 180;
+      const [cx, cz] = placeXZ(px, pz, box.cx, box.cz, Math.cos(yaw), Math.sin(yaw));
       const collider = physics.addStaticBox({
-        center: [
-          px + box.cx * cos + box.cz * sin,
-          base + box.y0 + box.height / 2,
-          pz - box.cx * sin + box.cz * cos,
-        ],
+        center: [cx, base + box.y0 + box.height / 2, cz],
         half: [box.hx, box.height / 2, box.hz],
         yaw,
         layer: LAYER.STATIC,
@@ -100,6 +143,7 @@ export const buildStructureColliders = (physics, manifest, boundsById = {}) => {
       out.push(collider);
     }
   }
+  out.boundsOnly = [...boundsOnly];
   return out;
 };
 

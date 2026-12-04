@@ -42,7 +42,13 @@ import {
   writeSpecBoxUv,
   type CachedBlockState,
 } from './faceTexture';
-import { emitCulledGridShape, setVec3, shapeBoxSpecs, type EmitCulledQuadFn } from './shapes';
+import {
+  connectsShape,
+  emitCulledGridShape,
+  setVec3,
+  shapeBoxSpecs,
+  type EmitCulledQuadFn,
+} from './shapes';
 import type { LocalBoxSpec } from './subvoxelBox';
 import { DIRS6, voxelAt } from '../gridQuery';
 import { emitArchitecturalTrims } from '../trim/trim';
@@ -246,7 +252,7 @@ const connectsNeighbor = (
 ): boolean => {
   if (y < 0 || y >= ctx.maxY) return false;
   const v = voxelAt(ctx.grid, x, y, z);
-  return v > 0 && (ctx.descriptors[v]!.solidOpaque || ctx.descriptors[v]!.shape === shape);
+  return v > 0 && connectsShape(ctx.descriptors[v], shape);
 };
 
 const emitBoxSpecFaces = (

@@ -3,6 +3,7 @@ import type { PlayableCollider, StructureGrid } from '../contract';
 import { rotatedBoxBounds16 } from '../interior/zoneRect';
 import type { BlockDescriptor } from '../tiles/blocks';
 import { tileSemantics } from '../tiles/tileSemantics';
+import { cellCollisionBoxes, physicsStates } from './blockPhysics';
 import {
   clearCellsToWorld,
   mergeCoplanarColliders,
@@ -134,6 +135,66 @@ const expandColliderBox = (
   return best;
 };
 
+const EPS = 1e-6;
+
+/** One linear merge pass along `ax`: boxes sharing material and cross-section join end to end. */
+const sweepAxis = (boxes: readonly PlayableCollider[], ax: 0 | 1 | 2): PlayableCollider[] => {
+  const [o1, o2] = [(ax + 1) % 3, (ax + 2) % 3] as const;
+  const keyOf = (b: PlayableCollider) =>
+    `${b.material}|${b.from[o1]}|${b.to[o1]}|${b.from[o2]}|${b.to[o2]}`;
+  const sorted = boxes
+    .map((b) => ({ key: keyOf(b), b }))
+    .sort((p, q) => (p.key < q.key ? -1 : p.key > q.key ? 1 : p.b.from[ax]! - q.b.from[ax]!));
+  const out: PlayableCollider[] = [];
+  let prevKey = '';
+  for (const { key, b } of sorted) {
+    const last = out[out.length - 1];
+    if (last && key === prevKey && b.from[ax]! <= last.to[ax]! + EPS) {
+      const to: [number, number, number] = [last.to[0], last.to[1], last.to[2]];
+      to[ax] = Math.max(to[ax]!, b.to[ax]!);
+      out[out.length - 1] = { from: last.from, to, material: last.material };
+      continue;
+    }
+    out.push(b);
+    prevKey = key;
+  }
+  return out;
+};
+
+const sweepMerge = (boxes: readonly PlayableCollider[]): readonly PlayableCollider[] => {
+  let work = [...boxes];
+  for (let pass = 0; pass < 2; pass += 1) {
+    for (const ax of [0, 2, 1] as const) work = sweepAxis(work, ax);
+  }
+  return work;
+};
+
+/** Collision boxes of every non-cube colliding block, from the physics authority. */
+const shapedColliders = (
+  grid: StructureGrid,
+  descriptors: readonly BlockDescriptor[],
+): PlayableCollider[] => {
+  const [w, h, d] = grid.size;
+  const [hw, hd] = [w / 2, d / 2];
+  const states = physicsStates(grid.states);
+  const out: PlayableCollider[] = [];
+  for (let idx = 0; idx < w * h * d; idx += 1) {
+    const v = grid.voxels[idx]!;
+    if (v <= 0 || descriptors[v]!.shape === 'full') continue;
+    const x = idx % w;
+    const z = Math.floor(idx / w) % d;
+    const y = Math.floor(idx / (w * d));
+    for (const box of cellCollisionBoxes(grid, descriptors, states, x, y, z)) {
+      out.push({
+        from: [x + box.from[0] / 16 - hw, y + box.from[1] / 16, z + box.from[2] / 16 - hd],
+        to: [x + box.to[0] / 16 - hw, y + box.to[1] / 16, z + box.to[2] / 16 - hd],
+        material: descriptors[v]!.material,
+      });
+    }
+  }
+  return out;
+};
+
 export const mergeColliders = (
   grid: StructureGrid,
   descriptors: readonly BlockDescriptor[],
@@ -142,7 +203,7 @@ export const mergeColliders = (
   const hw = w / 2;
   const hd = d / 2;
   const mats: (ColliderMaterial | null)[] = descriptors.map((desc, idx) =>
-    idx === 0 || desc.passable ? null : desc.material,
+    idx === 0 || desc.passable || desc.shape !== 'full' ? null : desc.material,
   );
   const visited = new Uint8Array(w * h * d);
   const colliders: PlayableCollider[] = [];
@@ -162,7 +223,7 @@ export const mergeColliders = (
       material: mat,
     });
   }
-  return mergeCoplanarColliders(colliders);
+  return [...mergeCoplanarColliders(colliders), ...sweepMerge(shapedColliders(grid, descriptors))];
 };
 
 const NON_COLLIDING_INTERIOR_TAGS =

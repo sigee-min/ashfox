@@ -87,7 +87,13 @@ const armBox = (i: number, armR: number, inner: number, h: number, skip: boolean
 const armOn = (pVal: string | undefined, conn: boolean | undefined): boolean =>
   pVal !== undefined ? pVal !== 'none' && pVal !== 'false' : Boolean(conn);
 
-const ironBarsBoxes = (
+/** Fence, wall and pane arm rule: an arm reaches a solid block or a block of the same shape. */
+export const connectsShape = (
+  neighbor: BlockDescriptor | undefined,
+  shape: BlockDescriptor['shape'],
+): boolean => neighbor !== undefined && (neighbor.solidOpaque || neighbor.shape === shape);
+
+export const ironBarsBoxes = (
   props: Readonly<Record<string, string>>,
   conns: readonly boolean[],
 ): readonly LocalBoxSpec[] => {
