@@ -75,16 +75,23 @@ const checkTrim = (trimDb: number, target: number): number => {
   return trimDb;
 };
 
-/** Stage 7: trim (plus `gain` when there is no target) and the true-peak limiter, on a copy. */
+/** Stage 7: trim (plus `gain` when there is no target) and the true-peak limiter, optionally reusing scratch. */
 const finishMaster = (
   conditioned: ConditionedPcm,
   policy: MasterSpec,
   channels: 1 | 2,
   rate: number,
   trimDb: number,
+  targetBuf?: Float64Array,
 ): Float64Array => {
   const { padded } = conditioned;
-  const work = new Float64Array(conditioned.work);
+  const work = targetBuf
+    ? (() => {
+        const view = targetBuf.subarray(0, conditioned.work.length);
+        view.set(conditioned.work);
+        return view;
+      })()
+    : conditioned.work;
   const outputDb = policy.targetLufs !== undefined ? trimDb : policy.gainDb + trimDb;
   applyOutputAndLimiter(work, policy, channels, rate, outputDb);
   return padded
@@ -97,13 +104,20 @@ const TARGET_TOLERANCE_LU = 1;
 const TRIM_PASSES = 6;
 const TRIM_SETTLED_LU = 0.1;
 
+const failTargetMiss = (scope: string, measured: number, target: number, miss: number): never =>
+  fail(
+    scope,
+    `mastered loudness ${measured.toFixed(1)} LUFS misses target ${target} LUFS by ${Math.abs(miss).toFixed(1)} LU after the limiter`,
+    'Lower `target` or reduce transient peaks.',
+  );
+
 /**
  * Stage 7 for a whole variant set, with `target` as the one loudness authority.
  * One shared trim moves the energy mean of the variants onto `targetLufs`, so
  * authored level differences between round-robin variants (`vary_gain`)
- * survive. The limiter output is re-measured and the trim corrected; a set
- * that still misses `target` by more than 1 LU, or needs a trim beyond
- * -12..+18 dB, fails instead of shipping at the wrong loudness.
+ * survive. The limiter output is re-measured and the trim corrected inside
+ * -12..+18 dB; a set whose initial trim exceeds -12..+18 dB, or that still
+ * misses `target` by more than 1 LU, fails instead of shipping at the wrong loudness.
  */
 export const masterVariants = (
   conditioned: readonly ConditionedPcm[],
@@ -113,32 +127,33 @@ export const masterVariants = (
   scope = 'recipe.output.targetLufs',
 ): Float64Array[] => {
   const target = policy.targetLufs;
-  const finish = (trimDb: number): Float64Array[] =>
+  const finishAll = (trimDb: number): Float64Array[] =>
     conditioned.map((c) => finishMaster(c, policy, channels, rate, trimDb));
   const start = energyMeanLufs(conditioned.map((c) => c.lufs));
-  if (target === undefined || !Number.isFinite(start)) return finish(0);
+  if (target === undefined || !Number.isFinite(start)) return finishAll(0);
   let trimDb = checkTrim(target - start, target);
-  let outputs = finish(trimDb);
+  const maxLen = conditioned.reduce((m, c) => Math.max(m, c.work.length), 0);
+  const scratch = new Float64Array(maxLen);
   let previous: { readonly trimDb: number; readonly measured: number } | null = null;
   for (let pass = 0; ; pass += 1) {
-    const measured = energyMeanLufs(outputs.map((pcm) => measureLufs(pcm, channels, rate)));
+    const measured = energyMeanLufs(
+      conditioned.map((c) =>
+        measureLufs(finishMaster(c, policy, channels, rate, trimDb, scratch), channels, rate),
+      ),
+    );
     const miss = target - measured;
-    if (!Number.isFinite(miss) || Math.abs(miss) <= TRIM_SETTLED_LU) return outputs;
-    if (pass === TRIM_PASSES - 1) {
-      if (Math.abs(miss) <= TARGET_TOLERANCE_LU) return outputs;
-      fail(
-        scope,
-        `mastered loudness ${measured.toFixed(1)} LUFS misses target ${target} LUFS by ${Math.abs(miss).toFixed(1)} LU after the limiter`,
-        'Lower `target` or reduce transient peaks.',
-      );
-    }
-    // Secant step: the limiter flattens the loudness response to trim.
+    if (!Number.isFinite(miss) || Math.abs(miss) <= TRIM_SETTLED_LU) return finishAll(trimDb);
+    // Secant step: the limiter flattens the loudness response to trim; clamp to valid trim bounds.
     const slope = previous
       ? Math.min(1, Math.max(0.15, (measured - previous.measured) / (trimDb - previous.trimDb)))
       : 1;
+    const nextTrim = Math.max(TRIM_MIN_DB, Math.min(TRIM_MAX_DB, trimDb + miss / slope));
+    if (pass === TRIM_PASSES - 1 || nextTrim === trimDb) {
+      if (Math.abs(miss) <= TARGET_TOLERANCE_LU) return finishAll(trimDb);
+      failTargetMiss(scope, measured, target, miss);
+    }
     previous = { trimDb, measured };
-    trimDb = checkTrim(trimDb + miss / slope, target);
-    outputs = finish(trimDb);
+    trimDb = nextTrim;
   }
 };
 

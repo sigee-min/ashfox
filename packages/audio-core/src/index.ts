@@ -2,12 +2,12 @@ import { compareText } from '@ashfox/internal-contracts';
 import { parseSoundDocument } from './source';
 import { SoundError, fail } from './validate';
 import { checkMastered, renderValidatedRecipe, measure } from './render';
-import { conditionMaster, masterVariants } from './master';
+import { applyMasterBus, conditionMaster, masterVariants } from './master';
 import { encodeWav } from './wav';
 import { bakeLoop, releaseOneshot } from './loop';
 import { frame } from './curve';
 import { readRecipe, readRecipeWithBudget } from './read';
-import type { SoundProduct, SoundRecipe } from './contract';
+import type { SoundProduct, SoundRecipe, SoundVariant } from './contract';
 export { applySoundDefaults, resolveParamValue } from './soundParams';
 export {
   parseSoundSource,
@@ -98,6 +98,23 @@ const productFromPcm = (
   });
 };
 
+const renderSingleProduct = (
+  recipe: SoundRecipe,
+  variant: SoundVariant,
+  channels: 1 | 2,
+  rate: number,
+  loop: boolean,
+): SoundProduct =>
+  tagVariant(variant, () => {
+    const rendered = bakeLoop(renderValidatedRecipe(recipe, variant.id), recipe.playback, channels);
+    const pcm = checkMastered(
+      applyMasterBus(rendered, recipe.output, channels, rate, loop),
+      recipe.output,
+      channels,
+    );
+    return productFromPcm(recipe, variant, loop ? pcm : releaseOneshot(pcm, channels, rate));
+  });
+
 /**
  * Renders every variant, masters them with one shared loudness trim, and
  * releases one-shots with a bounded fade tail.
@@ -107,6 +124,9 @@ const renderProducts = (recipe: SoundRecipe): readonly SoundProduct[] => {
   const rate = recipe.sample_rate;
   const loop = recipe.playback.kind === 'loop';
   const sorted = [...recipe.variants].sort((a, b) => compareText(a.id, b.id));
+  if (recipe.output.targetLufs === undefined) {
+    return Object.freeze(sorted.map((v) => renderSingleProduct(recipe, v, channels, rate, loop)));
+  }
   const conditioned = sorted.map((variant) =>
     tagVariant(variant, () =>
       conditionMaster(
