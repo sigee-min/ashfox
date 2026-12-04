@@ -1,19 +1,7 @@
 import type { BlockRenderLayer } from '../tiles/blocks';
 import type { StructureGrid } from '../contract';
-
-type TrimArchKind =
-  | 'medieval'
-  | 'fantasy'
-  | 'rustic'
-  | 'japanese'
-  | 'nordic'
-  | 'desert'
-  | 'scifi'
-  | 'modern'
-  | 'dungeon'
-  | 'gothic'
-  | 'industrial'
-  | 'postapoc';
+import { type FacadeCraftSlots, type TrimArchKind } from './trimSlotPresets';
+import { SLOTS_BY_ARCH, applySlotOverrides } from './trimSlots';
 
 type TrimFamily = 'medieval' | 'scifi' | 'modern' | 'industrial';
 
@@ -34,6 +22,7 @@ export interface TrimProfile {
   readonly beltHeight: number;
   readonly showFlowerBox: boolean;
   readonly alwaysCornerPilasters: boolean;
+  readonly slots: FacadeCraftSlots;
 }
 
 const MEDIEVAL_PROFILE: TrimProfile = Object.freeze({
@@ -53,6 +42,7 @@ const MEDIEVAL_PROFILE: TrimProfile = Object.freeze({
   beltHeight: 3.5,
   showFlowerBox: true,
   alwaysCornerPilasters: false,
+  slots: SLOTS_BY_ARCH.medieval,
 });
 
 const SCIFI_PROFILE: TrimProfile = Object.freeze({
@@ -72,6 +62,7 @@ const SCIFI_PROFILE: TrimProfile = Object.freeze({
   beltHeight: 3.5,
   showFlowerBox: false,
   alwaysCornerPilasters: true,
+  slots: SLOTS_BY_ARCH.scifi,
 });
 
 const MODERN_PROFILE: TrimProfile = Object.freeze({
@@ -91,6 +82,7 @@ const MODERN_PROFILE: TrimProfile = Object.freeze({
   beltHeight: 2.5,
   showFlowerBox: false,
   alwaysCornerPilasters: true,
+  slots: SLOTS_BY_ARCH.modern,
 });
 
 const INDUSTRIAL_PROFILE: TrimProfile = Object.freeze({
@@ -110,41 +102,42 @@ const INDUSTRIAL_PROFILE: TrimProfile = Object.freeze({
   beltHeight: 3.5,
   showFlowerBox: false,
   alwaysCornerPilasters: true,
+  slots: SLOTS_BY_ARCH.industrial,
 });
+
+const withSlots = (arch: TrimArchKind, base: TrimProfile): TrimProfile =>
+  Object.freeze({ ...base, arch, slots: SLOTS_BY_ARCH[arch] });
 
 const PROFILE_BY_ARCH: Readonly<Record<TrimArchKind, TrimProfile>> = {
   medieval: MEDIEVAL_PROFILE,
-  fantasy: { ...MEDIEVAL_PROFILE, arch: 'fantasy' },
-  rustic: { ...MEDIEVAL_PROFILE, arch: 'rustic' },
-  japanese: { ...MEDIEVAL_PROFILE, arch: 'japanese', eaveTile: 'spruce_planks' },
-  nordic: { ...MEDIEVAL_PROFILE, arch: 'nordic', eaveTile: 'spruce_planks' },
-  desert: { ...MEDIEVAL_PROFILE, arch: 'desert', archTile: 'terracotta' },
+  fantasy: withSlots('fantasy', MEDIEVAL_PROFILE),
+  rustic: withSlots('rustic', MEDIEVAL_PROFILE),
+  japanese: withSlots('japanese', { ...MEDIEVAL_PROFILE, eaveTile: 'spruce_planks' }),
+  nordic: withSlots('nordic', { ...MEDIEVAL_PROFILE, eaveTile: 'spruce_planks' }),
+  desert: withSlots('desert', { ...MEDIEVAL_PROFILE, archTile: 'terracotta' }),
   scifi: SCIFI_PROFILE,
   modern: MODERN_PROFILE,
-  dungeon: {
+  dungeon: withSlots('dungeon', {
     ...INDUSTRIAL_PROFILE,
-    arch: 'dungeon',
     primaryTile: 'weathered_stone',
     bracketTile: 'riveted_iron',
     mullionTile: 'riveted_iron',
-  },
-  gothic: {
+  }),
+  gothic: withSlots('gothic', {
     ...INDUSTRIAL_PROFILE,
-    arch: 'gothic',
     primaryTile: 'weathered_stone',
     bracketTile: 'riveted_iron',
     mullionTile: 'riveted_iron',
-  },
+  }),
   industrial: INDUSTRIAL_PROFILE,
-  postapoc: {
+  postapoc: withSlots('postapoc', {
     ...INDUSTRIAL_PROFILE,
-    arch: 'postapoc',
     primaryTile: 'rusted_iron',
     bracketTile: 'rusted_iron',
     eaveTile: 'rusted_iron',
     beltTile: 'rusted_iron',
     mullionTile: 'rusted_iron',
-  },
+  }),
 };
 
 const isAmberHex = (hex: string | undefined): boolean => {
@@ -178,6 +171,7 @@ export const resolveTrimProfile = (
         }
       : {}),
     accentTile: ledOverride,
+    slots: applySlotOverrides(base.slots, explicit, ledOverride, base.family === 'scifi'),
   });
 };
 

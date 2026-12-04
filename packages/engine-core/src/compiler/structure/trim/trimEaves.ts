@@ -18,6 +18,7 @@ import {
   isChimneyBrickTile,
   isSolidOpaqueAt,
   isTrueAirAt,
+  writeOutwardBoxSpec,
   writeStripSpec,
 } from '../mesh/subvoxelTrim';
 import { resolveTrimProfileAt, type TrimProfile } from './trimProfile';
@@ -115,6 +116,42 @@ export const emitTrimSpecs = (
     ? 0
     : specs.reduce((n, s) => n + emitTrimBox(t, p, smp, s, skip), 0);
 
+type OutBoxSpec = readonly [
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  string,
+  number?,
+  BlockRenderLayer?,
+];
+
+export const emitOutwardBox = (
+  t: TrimCtx,
+  pos: V3,
+  dir: CardinalFacing,
+  s: OutBoxSpec,
+  smp?: V3,
+): number => {
+  const [ox, oz] = OUTWARD[dir];
+  writeOutwardBoxSpec(
+    STRIP_SCRATCH,
+    dir,
+    s[0],
+    s[1],
+    s[2],
+    s[3],
+    s[4],
+    s[5],
+    s[6],
+    s[8] ?? 'opaque',
+  );
+  const sPos = smp ?? ([pos[0] + ox, pos[1], pos[2] + oz] as const);
+  return emitTrimBox(t, pos, sPos, STRIP_SCRATCH, s[7] ?? 0);
+};
+
 export const emitTrimStrip = (
   t: TrimCtx,
   pos: V3,
@@ -156,6 +193,48 @@ const isBottomEaveStair = (
   return trimVox(t, x + ox, y, z + oz) <= 0 && trimVox(t, x + ox, y - 1, z + oz) <= 0;
 };
 
+const emitEaveRunDetail = (
+  t: TrimCtx,
+  dir: CardinalFacing,
+  at: (u: number) => V3,
+  u0: number,
+  u1: number,
+  prof: TrimProfile,
+): number => {
+  const c = prof.slots.crown;
+  const span = (u1 - u0 + 1) * 16;
+  if (c.eaveStyle === 'sleek_fascia') {
+    return (
+      emitTrimStrip(t, at(u0), dir, [1.2, 0, span, 1.5, 3.0, c.bracketTile]) +
+      emitTrimStrip(t, at(u0), dir, [2.2, 0, span, 3.0, 5.8, c.eaveTile])
+    );
+  }
+  if (c.eaveStyle === 'dentil_course') {
+    let sub = emitTrimStrip(t, at(u0), dir, [2.0, 0, span, 3.5, 6.0, c.eaveTile]);
+    for (let k = u0; k <= u1; k += 1) {
+      sub +=
+        emitTrimStrip(t, at(k), dir, [1.6, 2, 6, 0, 3.5, c.bracketTile, DIR_BIT.up]) +
+        emitTrimStrip(t, at(k), dir, [1.6, 10, 14, 0, 3.5, c.bracketTile, DIR_BIT.up]);
+    }
+    return sub;
+  }
+  const step = c.eaveStyle === 'armored_eave' ? 3 : 2;
+  const [yLo, yHi, dTail, uA, uB] =
+    c.eaveStyle === 'armored_eave' ? [2.8, 5.5, 2.5, 5, 11] : [3.5, 5.5, 2.8, 6, 10];
+  let sub = emitTrimStrip(t, at(u0), dir, [
+    c.eaveStyle === 'armored_eave' ? 2.0 : 1.6,
+    0,
+    span,
+    yLo,
+    yHi,
+    c.eaveTile,
+  ]);
+  for (let k = u0; k <= u1; k += step) {
+    sub += emitTrimStrip(t, at(k), dir, [dTail, uA, uB, 0, yLo, c.bracketTile, DIR_BIT.up]);
+  }
+  return sub;
+};
+
 const emitEaveRow = (
   t: TrimCtx,
   dir: CardinalFacing,
@@ -179,10 +258,7 @@ const emitEaveRow = (
     (u0, u1) => {
       const mid = at(Math.floor((u0 + u1) / 2));
       const prof = resolveTrimProfileAt(t.ctx.grid, mid[0], y, mid[2], t.profile);
-      let sub = emitTrimStrip(t, at(u0), dir, [1.5, 0, (u1 - u0 + 1) * 16, 2, 4, prof.eaveTile]);
-      for (let k = u0; k <= u1; k += 3)
-        sub += emitTrimStrip(t, at(k), dir, [2.5, 6, 10, 0, 3.5, prof.eaveTile, DIR_BIT.up]);
-      return sub;
+      return emitEaveRunDetail(t, dir, at, u0, u1, prof);
     },
   );
 };

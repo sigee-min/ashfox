@@ -1,0 +1,365 @@
+import assert from 'node:assert/strict';
+import {
+  buildStructureBakedMesh,
+  compileStructureUnits,
+  exportStructureGltfResolved,
+  parseStructureSource,
+  type StructureSourceUnit,
+} from '../../src/index';
+import {
+  BatchStore,
+  type MeshCtx,
+  type NonFullScratch,
+} from '../../src/compiler/structure/mesh/batch';
+import { cacheBlockState } from '../../src/compiler/structure/mesh/faceTexture';
+import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
+import { isKnownTile } from '../../src/compiler/structure/tiles/tileSemantics';
+import { emitArchitecturalTrims } from '../../src/compiler/structure/trim/trim';
+import { resolveTrimProfile } from '../../src/compiler/structure/trim/trimProfile';
+import type { TrimArchKind } from '../../src/compiler/structure/trim/trimSlotPresets';
+import { testStructureSource } from '../support/structuresource';
+
+const validator = require('gltf-validator');
+
+const relPosix = (_owner: string, spec: string): string => spec;
+
+const compileOne = (src: string, file = 'test.ashfox') => {
+  const units = new Map<string, StructureSourceUnit>([[file, parseStructureSource(src, file)]]);
+  return compileStructureUnits(file, units, {}, relPosix);
+};
+
+const ALL_ARCHES: readonly TrimArchKind[] = [
+  'medieval',
+  'fantasy',
+  'rustic',
+  'japanese',
+  'nordic',
+  'desert',
+  'scifi',
+  'modern',
+  'dungeon',
+  'gothic',
+  'industrial',
+  'postapoc',
+];
+
+const collectSlotTiles = (arch: TrimArchKind): readonly string[] => {
+  const s = resolveTrimProfile(arch).slots;
+  return [
+    s.plinth.tile,
+    s.plinth.capTile,
+    ...(s.plinth.revealTile ? [s.plinth.revealTile] : []),
+    s.frame.primaryTile,
+    s.frame.shoeTile,
+    s.frame.capitalTile,
+    s.frame.beltTile,
+    ...(s.frame.accentTile ? [s.frame.accentTile] : []),
+    s.opening.jambTile,
+    s.opening.headerTile,
+    s.opening.keystoneTile,
+    s.opening.sillTile,
+    s.opening.mullionTile,
+    s.opening.archTile,
+    s.canopy.roofTile,
+    s.canopy.trimTile,
+    s.canopy.bracketTile,
+    ...(s.canopy.accentTile ? [s.canopy.accentTile] : []),
+    s.crown.ridgeBeamTile,
+    s.crown.finialTile,
+    s.crown.eaveTile,
+    s.crown.bracketTile,
+    s.crown.copingTile,
+    s.crown.copingAccentTile,
+    s.accent.pipeTile,
+    s.accent.pipeBracketTile,
+    s.accent.sconceFrameTile,
+    s.accent.sconceGlowTile,
+    s.accent.ventFrameTile,
+    s.accent.ventGrilleTile,
+  ];
+};
+
+const testAllTwelveCraftSlotProfiles = (): void => {
+  for (const arch of ALL_ARCHES) {
+    const prof = resolveTrimProfile(arch);
+    for (const tile of collectSlotTiles(arch)) {
+      assert.ok(isKnownTile(tile), `${arch} uses unknown tile "${tile}"`);
+    }
+    assert.ok(prof.slots.plinth.depth > 0 && prof.slots.plinth.height > 0);
+    assert.ok(prof.slots.opening.recessDepth > 0 && prof.slots.opening.sillDepth > 0);
+    assert.ok(prof.slots.canopy.projection >= 10 && prof.slots.canopy.projection <= 14);
+  }
+  assert.equal(resolveTrimProfile('rustic').slots.plinth.style, 'stepped_masonry');
+  assert.equal(resolveTrimProfile('modern').slots.plinth.style, 'shadow_reveal');
+  assert.equal(resolveTrimProfile('scifi').slots.plinth.style, 'armored_skirt');
+  assert.equal(resolveTrimProfile('modern').slots.opening.windowAccent, 'brise_soleil');
+  assert.equal(resolveTrimProfile('scifi').slots.opening.windowAccent, 'diagnostic_trim');
+  assert.equal(resolveTrimProfile('gothic').slots.opening.headerStyle, 'keystone_arch');
+  assert.equal(resolveTrimProfile('desert').slots.crown.parapetStyle, 'stepped_coping');
+  assert.equal(
+    resolveTrimProfile('scifi', { accentHex: '#ffaa38' }).slots.accent.sconceGlowTile,
+    'scifi_led_amber',
+  );
+};
+
+const makeBuildingSource = (
+  id: string,
+  arch: 'rustic' | 'modern' | 'scifi' | 'desert' | 'gothic',
+  roofStyle: 'gable' | 'flat_parapet' | 'armored_bulkhead',
+  wall: string,
+  trimBlock: string,
+  blockedDoor = false,
+): string => `ashfox 1
+structure ${id} {
+  density = 2;
+  seed = 42;
+  size = (15b, 14b, 15b);
+  palette {
+    wall = "${wall}";
+    frame = "${trimBlock}";
+    floor = "minecraft:smooth_stone";
+    glass = "minecraft:glass_pane";
+    stair = "minecraft:deepslate_tile_stairs";
+    ridge = "minecraft:deepslate_tile_slab[type=bottom]";
+    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    lamp = "minecraft:lantern[hanging=true]";
+  }
+  floor f0 {
+    y = 0b; height = 5b;
+    room hall {
+      from = (2b, 2b); size = (11b, 9b); kind = living;
+      plinth = frame; floor = floor; wall = wall; frame = frame; ceiling = frame;
+      interior { dna { arch = ${arch}; } }
+    }
+    facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
+    facade hall.east { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } }
+    facade hall.west { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } }
+  }
+  roof {
+    on = hall;
+    style = ${roofStyle};
+    axis = x;
+    overhang = 1b;
+    stair = stair;
+    trim = frame;
+    ridge = ridge;
+    gable = wall;
+  }
+  ${blockedDoor ? 'box { from = (6b, 1b, 11b); to = (8b, 4b, 12b); block = frame; }' : ''}
+  furnish hall { hang { block = lamp; at = ceiling_center; drop = 1b; } }
+}`;
+
+const emittedTrimTileKeys = (product: ReturnType<typeof compileOne>): ReadonlySet<string> => {
+  const descriptors = product.grid.states.map(describeBlockState);
+  const parsedStates = product.grid.states.map(cacheBlockState);
+  const ctx: MeshCtx = {
+    grid: product.grid,
+    descriptors,
+    parsedStates,
+    lighting: product.lighting,
+    maxY: product.grid.size[1],
+    batches: new BatchStore(),
+  };
+  const scratch: NonFullScratch = {
+    from: [0, 0, 0],
+    to: [0, 0, 0],
+    uvs: new Array(8),
+    colors: new Array(12).fill(1),
+  };
+  emitArchitecturalTrims(ctx, scratch);
+  return new Set([...ctx.batches.batches.values()].map((b) => `${b.layer}:${b.tileId}`));
+};
+
+const validateGlb = async (product: ReturnType<typeof compileOne>, name: string): Promise<void> => {
+  const bundle = await exportStructureGltfResolved(product, name, testStructureSource(name), {
+    encoding: 'portable',
+  });
+  const glb = bundle.files.find((f) => f.path === `${name}.glb`);
+  assert.ok(glb?.kind === 'binary');
+  const rep = await validator.validateBytes(glb.data, {
+    externalResourceFunction: async () => {
+      throw new Error('GLB must be self-contained');
+    },
+  });
+  assert.equal(rep.issues.numErrors, 0, JSON.stringify(rep.issues));
+};
+
+const maxMeshY = (mesh: ReturnType<typeof buildStructureBakedMesh>): number => {
+  let peak = -Infinity;
+  for (const batch of mesh.batches) {
+    for (let i = 1; i < batch.positions.length; i += 3) {
+      if (batch.positions[i]! > peak) peak = batch.positions[i]!;
+    }
+  }
+  return peak;
+};
+
+const testDiverseStyleTrimEmissionAndGlb = async (): Promise<void> => {
+  const rustic = compileOne(
+    makeBuildingSource(
+      'rustic_craft',
+      'rustic',
+      'gable',
+      'minecraft:white_terracotta',
+      'minecraft:oak_log[axis=y]',
+    ),
+    'rustic_craft.ashfox',
+  );
+  assert.ok((rustic.bakedMesh.trimCount ?? 0) > 80);
+  const rusticTiles = emittedTrimTileKeys(rustic);
+  assert.ok(rusticTiles.has('opaque:flower_box'), 'rustic should emit flower_box window accent');
+  assert.ok(rusticTiles.has('opaque:cobblestone'), 'rustic should emit cobblestone plinth');
+  assert.ok(
+    rusticTiles.has('opaque:timber_trim'),
+    'rustic should emit timber_trim pilasters/ridge',
+  );
+  assert.ok(rusticTiles.has('emissive:lantern'), 'rustic door sconces expected');
+  await validateGlb(rustic, 'rustic_craft');
+
+  const modern = compileOne(
+    makeBuildingSource(
+      'modern_craft',
+      'modern',
+      'flat_parapet',
+      'minecraft:smooth_quartz',
+      'minecraft:gray_concrete',
+    ),
+    'modern_craft.ashfox',
+  );
+  assert.ok((modern.bakedMesh.trimCount ?? 0) > 80);
+  const modernTiles = emittedTrimTileKeys(modern);
+  assert.ok(modernTiles.has('opaque:concrete_coping'));
+  assert.ok(modernTiles.has('opaque:anodized_mullion'));
+  assert.ok(modernTiles.has('emissive:window_glow'));
+  await validateGlb(modern, 'modern_craft');
+
+  const scifi = compileOne(
+    makeBuildingSource(
+      'scifi_craft',
+      'scifi',
+      'armored_bulkhead',
+      'minecraft:light_gray_concrete',
+      'minecraft:gray_concrete',
+    ),
+    'scifi_craft.ashfox',
+  );
+  assert.ok((scifi.bakedMesh.trimCount ?? 0) > 80);
+  const scifiTiles = emittedTrimTileKeys(scifi);
+  assert.ok(scifiTiles.has('opaque:scifi_rib'));
+  assert.ok(scifiTiles.has('emissive:scifi_led_cyan'));
+  await validateGlb(scifi, 'scifi_craft');
+
+  const desert = compileOne(
+    makeBuildingSource(
+      'desert_craft',
+      'desert',
+      'flat_parapet',
+      'minecraft:terracotta',
+      'minecraft:smooth_stone',
+    ),
+    'desert_craft.ashfox',
+  );
+  assert.ok((desert.bakedMesh.trimCount ?? 0) > 60);
+  const desertTiles = emittedTrimTileKeys(desert);
+  assert.ok(desertTiles.has('opaque:terracotta'));
+  assert.ok(desertTiles.has('opaque:smooth_stone'));
+  await validateGlb(desert, 'desert_craft');
+
+  const gothic = compileOne(
+    makeBuildingSource(
+      'gothic_craft',
+      'gothic',
+      'gable',
+      'minecraft:stone_bricks',
+      'minecraft:chiseled_stone_bricks',
+    ),
+    'gothic_craft.ashfox',
+  );
+  assert.ok((gothic.bakedMesh.trimCount ?? 0) > 80);
+  const gothicTiles = emittedTrimTileKeys(gothic);
+  assert.ok(gothicTiles.has('opaque:weathered_stone'));
+  assert.ok(gothicTiles.has('opaque:chiseled_stone_bricks'));
+  assert.ok(gothicTiles.has('emissive:soul_lantern'));
+  await validateGlb(gothic, 'gothic_craft');
+};
+
+const hasBatchVertexInside = (
+  mesh: ReturnType<typeof buildStructureBakedMesh>,
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+  z0: number,
+  z1: number,
+): boolean => {
+  for (const b of mesh.batches) {
+    for (let i = 0; i < b.positions.length; i += 3) {
+      const [x, y, z] = [b.positions[i]!, b.positions[i + 1]!, b.positions[i + 2]!];
+      if (x > x0 && x < x1 && y > y0 && y < y1 && z > z0 && z < z1) return true;
+    }
+  }
+  return false;
+};
+
+const testCanopyClearanceAndCutawaySafety = (): void => {
+  const clearDoor = compileOne(
+    makeBuildingSource(
+      'clear_canopy',
+      'modern',
+      'flat_parapet',
+      'minecraft:smooth_quartz',
+      'minecraft:gray_concrete',
+      false,
+    ),
+    'clear_canopy.ashfox',
+  );
+  const blockedDoor = compileOne(
+    makeBuildingSource(
+      'blocked_canopy',
+      'modern',
+      'flat_parapet',
+      'minecraft:smooth_quartz',
+      'minecraft:gray_concrete',
+      true,
+    ),
+    'blocked_canopy.ashfox',
+  );
+  assert.ok(
+    (clearDoor.bakedMesh.trimCount ?? 0) > (blockedDoor.bakedMesh.trimCount ?? 0),
+    'clear door emits canopy and sconces that blocked door skips safely',
+  );
+  const [w, _h, d] = blockedDoor.grid.size;
+  assert.equal(
+    hasBatchVertexInside(
+      blockedDoor.bakedMesh,
+      6 - w / 2 + 0.05,
+      9 - w / 2 - 0.05,
+      1.05,
+      4.95,
+      11 - d / 2 + 0.05,
+      13 - d / 2 - 0.05,
+    ),
+    false,
+    'blocked door canopy/trims must never clip inside blocking solid obstacle',
+  );
+  // Cutaway at y=4 must never emit trim geometry above y=4.0
+  const cutaway = buildStructureBakedMesh(clearDoor.grid, clearDoor.lighting, {}, { cutawayY: 4 });
+  assert.ok(maxMeshY(cutaway) <= 4.0001, `cutaway trim exceeded maxY=4: ${maxMeshY(cutaway)}`);
+  const rebuilt = buildStructureBakedMesh(clearDoor.grid, clearDoor.lighting, {});
+  assert.equal(rebuilt.trimCount, clearDoor.bakedMesh.trimCount);
+};
+
+const main = async (): Promise<void> => {
+  testAllTwelveCraftSlotProfiles();
+  await testDiverseStyleTrimEmissionAndGlb();
+  testCanopyClearanceAndCutawaySafety();
+  console.log('ashfox facade craft slots and trim tests ok');
+};
+
+const pending = main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
+  .__ashfoxEngineTestPromises;
+if (Array.isArray(bucket)) bucket.push(pending);
