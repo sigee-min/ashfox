@@ -14,6 +14,7 @@ import {
   exactToVector2,
   exactToVector3,
   exactVector,
+  geometrySizeMessage,
   positiveIntegral,
   propertyMap,
   report,
@@ -125,7 +126,7 @@ const readPlaneInputs = (node: InstantiatedGeometryNode, context: Context): Plan
         node.sourcePath,
         properties.get('size')?.span ?? node.span,
         'asset.geometry-size',
-        'Plane size must contain positive integral unit components.',
+        geometrySizeMessage(node.kind),
       );
     }
     return null;

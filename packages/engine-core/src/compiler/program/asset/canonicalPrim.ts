@@ -1,4 +1,5 @@
 import { freeze } from '../../../immutable';
+import { INFLATED_BOX_MESSAGE, isInflatedBoxValid } from '../../../model/boxExtent';
 import { cylinderChartBox } from '../../../model/cylinderLayout';
 import type { UvRect, Vec2 } from '../../../model/identity';
 import type { CubeFaces, SceneNode, TaperNode, WedgeNode } from '../../../model/scene';
@@ -15,6 +16,7 @@ import {
   exactToVector2,
   exactToVector3,
   exactVector,
+  geometrySizeMessage,
   mirroredCubeUvs,
   positiveIntegral,
   propertyMap,
@@ -80,6 +82,7 @@ const buildPrimitiveFaces = (
 
 const readBoxInflate = (
   entry: ReturnType<ReturnType<typeof propertyMap>['get']>,
+  size: readonly number[] | null,
   context: Context,
   sourcePath: string,
   nodeSpan: InstantiatedGeometryNode['span'],
@@ -87,7 +90,10 @@ const readBoxInflate = (
   if (entry === undefined) return 0;
   const inflateExact = exactNumber(entry, 'unit', context, sourcePath, nodeSpan);
   if (inflateExact === null) return null;
-  return canonical(inflateExact, NUMBER_BOUNDARY, context, sourcePath, entry.span);
+  const inflate = canonical(inflateExact, NUMBER_BOUNDARY, context, sourcePath, entry.span);
+  if (inflate === null || size === null || isInflatedBoxValid(size, inflate)) return inflate;
+  report(context, sourcePath, entry.span, 'asset.geometry-inflate', INFLATED_BOX_MESSAGE);
+  return null;
 };
 
 const readBoxExtents = (
@@ -116,7 +122,7 @@ const readBoxExtents = (
         node.sourcePath,
         properties.get('size')?.span ?? node.span,
         'asset.geometry-size',
-        `${node.kind} size must contain positive integral unit components.`,
+        geometrySizeMessage(node.kind),
       );
     }
     return null;
@@ -143,7 +149,13 @@ const readBoxBounds = (
   const properties = propertyMap(node, allowed, required, context);
   const extents = readBoxExtents(node, properties, context);
   const transform = transformFor(properties, context, node.sourcePath, node.span, true);
-  const inflate = readBoxInflate(properties.get('inflate'), context, node.sourcePath, node.span);
+  const inflate = readBoxInflate(
+    properties.get('inflate'),
+    extents?.size ?? null,
+    context,
+    node.sourcePath,
+    node.span,
+  );
   const mirror = boolean(properties.get('mirror'), false, context, node.sourcePath);
   const surface = surfacePlan(node, surfaces, plans, context, 'box');
   if (!extents || !transform || inflate === null || mirror === null || !surface) return null;

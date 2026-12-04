@@ -7,6 +7,7 @@ import {
   type SceneNode,
 } from '../../model';
 import { cubeUnrotatedBounds } from '../../model';
+import { INFLATED_BOX_MESSAGE, isInflatedBoxValid } from '../../model/boxExtent';
 import { EPSILON, isFiniteNumber, isNonEmptyString, validateVec } from '../shared/value';
 import type { FindingSink, InvariantFinding } from '../contract';
 import { validateOrientedCubeAuthority } from './orientedCube';
@@ -66,6 +67,17 @@ const validateCubeBounds = (cube: CubeNode, path: string, add: FindingSink): voi
       path: boundsPath,
       entityIds: [cube.id],
     });
+  } else if (isFiniteNumber(cube.inflate)) {
+    const extent = bounds.from.map((from, index) => bounds.to[index] - from);
+    if (!isInflatedBoxValid(extent, cube.inflate)) {
+      add({
+        code: 'cube.invalid_inflate',
+        severity: 'error',
+        message: INFLATED_BOX_MESSAGE,
+        path: `${path}.inflate`,
+        entityIds: [cube.id],
+      });
+    }
   }
 };
 

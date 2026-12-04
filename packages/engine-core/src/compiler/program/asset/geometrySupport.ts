@@ -319,6 +319,10 @@ export const positiveIntegral = (entries: readonly AssetExactNumber[]): boolean 
     (entry) => entry.denominator === 1n && entry.numerator > 0n && entry.unit !== 'plain',
   );
 
+/** The one `asset.geometry-size` message for box and plane sizes. */
+export const geometrySizeMessage = (kind: string): string =>
+  `${kind.charAt(0).toUpperCase()}${kind.slice(1)} size must contain positive integral unit components.`;
+
 export const cubeUv = (
   origin: readonly [number, number],
   size: readonly [number, number, number],
