@@ -22,7 +22,8 @@ export type BlockShapeKind =
   | 'pot'
   | 'campfire'
   | 'anvil'
-  | 'table';
+  | 'table'
+  | 'vine';
 
 export type BlockRenderLayer = 'opaque' | 'cutout' | 'emissive';
 type BlockZoneKind = 'exterior' | 'interior';
@@ -43,6 +44,10 @@ export interface BlockDescriptor {
   readonly passable: boolean;
   /** Visible structural framing (logs, fences) for facade scoring. */
   readonly framing: boolean;
+  /** Glass pane: glazed panes take window mullions and the interior window glow; bars do not. */
+  readonly glazed: boolean;
+  /** Pillar block: the `axis` state property orients its end (`top`/`bottom`) faces. */
+  readonly pillar: boolean;
   readonly top: string;
   readonly bottom: string;
   readonly side: string;
@@ -59,12 +64,13 @@ const PASSABLE_SHAPES = new Set<BlockShapeKind>([
   'torch',
   'lantern',
   'pot',
+  'vine',
 ]);
 
 const seal = (
   base: Omit<
     BlockDescriptor,
-    'light' | 'material' | 'interact' | 'emissive' | 'passable' | 'framing'
+    'light' | 'material' | 'interact' | 'emissive' | 'passable' | 'framing' | 'glazed' | 'pillar'
   >,
   extra: BlockExtra | undefined,
   emissive: BlockEmissiveKind | null,
@@ -81,6 +87,8 @@ const seal = (
     interact: extra?.interact ?? interact,
     passable: extra?.passable ?? PASSABLE_SHAPES.has(base.shape),
     framing: extra?.framing ?? base.shape === 'fence',
+    glazed: extra?.glazed ?? base.shape === 'pane',
+    pillar: extra?.pillar ?? false,
   });
 };
 
@@ -119,6 +127,7 @@ const CUTOUT_SHAPES = new Set<BlockShapeKind>([
   'torch',
   'campfire',
   'pot',
+  'vine',
 ]);
 const INTERIOR_SHAPES = new Set<BlockShapeKind>([
   'bed',
@@ -169,7 +178,7 @@ const shapeBlock = (shape: BlockShapeKind, tile: string, extra?: BlockExtra): Bl
     SHAPE_INTERACT[shape] ?? null,
   );
 
-const LOG: BlockExtra = { framing: true };
+const LOG: BlockExtra = { framing: true, pillar: true };
 const FURNITURE: BlockExtra = { layer: 'opaque', zone: 'interior', furniture: true };
 
 const WOOD_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
@@ -273,7 +282,7 @@ const STONE_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
 const INTERIOR_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
   'minecraft:glass': shapeBlock('full', 'glass', { layer: 'cutout', solidOpaque: false }),
   'minecraft:glass_pane': shapeBlock('pane', 'glass', { layer: 'cutout' }),
-  'minecraft:iron_bars': shapeBlock('pane', 'iron_bars', { layer: 'cutout' }),
+  'minecraft:iron_bars': shapeBlock('pane', 'iron_bars', { layer: 'cutout', glazed: false }),
   'minecraft:iron_block': full('iron_block'),
   'minecraft:gold_block': full('gold_block'),
   'minecraft:copper_block': full('copper_block'),
@@ -284,7 +293,7 @@ const INTERIOR_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
   'minecraft:cyan_concrete': full('cyan_concrete'),
   'minecraft:sand': full('sand'),
   'minecraft:gravel': full('gravel'),
-  'minecraft:vine': shapeBlock('pane', 'leaves', { layer: 'cutout', zone: 'exterior' }),
+  'minecraft:vine': shapeBlock('vine', 'leaves', { zone: 'exterior' }),
   'minecraft:stone_pressure_plate': shapeBlock('carpet', 'smooth_stone', {
     layer: 'opaque',
     zone: 'interior',
@@ -397,7 +406,7 @@ const INTERIOR_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
     layer: 'cutout',
     solidOpaque: false,
   }),
-  'minecraft:hay_block': full('hay_side'),
+  'minecraft:hay_block': full('hay_side', undefined, undefined, undefined, { pillar: true }),
 };
 
 const EXTENDED_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
@@ -436,23 +445,7 @@ const EXTENDED_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
 
 const AIR = 'minecraft:air';
 /** Air has no surface: its tiles are never sampled (every consumer skips palette index 0). */
-const AIR_DESCRIPTOR: BlockDescriptor = Object.freeze({
-  shape: 'air',
-  layer: 'opaque',
-  zone: 'exterior',
-  solidOpaque: false,
-  furniture: false,
-  light: false,
-  emissive: null,
-  material: 'stone',
-  interact: null,
-  passable: true,
-  framing: false,
-  top: 'stone',
-  bottom: 'stone',
-  side: 'stone',
-  front: 'stone',
-});
+const AIR_DESCRIPTOR: BlockDescriptor = shapeBlock('air', 'stone');
 
 const ALL_BLOCKS: ReadonlyMap<string, BlockDescriptor> = new Map(
   Object.entries({

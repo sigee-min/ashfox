@@ -4,7 +4,8 @@ import type { BatchDraft, MeshCtx } from './batch';
 import type { BlockDescriptor, BlockRenderLayer } from '../tiles/blocks';
 import { DIRS6, voxelAt } from '../gridQuery';
 import { FACE_BASIS } from './lighting';
-import { setVec3, tileForFace, type CachedBlockState } from './shapes';
+import { isPillarSideRotated, tileForFace, type CachedBlockState } from './faceTexture';
+import { setVec3 } from './shapes';
 import type { LocalBoxSpec } from './subvoxelBox';
 
 export interface TileTable {
@@ -14,6 +15,8 @@ export interface TileTable {
   readonly layers: BlockRenderLayer[];
   readonly tileIds: string[];
   readonly repeatKeys: string[];
+  /** 1 where the tile turns a quarter (horizontal pillar sides). */
+  readonly rotated: number[];
   readonly batches: (BatchDraft | undefined)[];
 }
 
@@ -49,22 +52,26 @@ export const buildTileTable = (ctx: MeshCtx): TileTable => {
   const layers: BlockRenderLayer[] = ['opaque'];
   const tileIds: string[] = [''];
   const repeatKeys: string[] = [''];
+  const rotated: number[] = [0];
   for (let v = 1; v < count; v += 1) {
     const desc = ctx.descriptors[v]!;
     if (desc.solidOpaque) isOpaque[v] = 1;
     if (desc.shape !== 'full') continue;
     isFull[v] = 1;
-    const facing = ctx.parsedStates[v]!.facing;
+    const state = ctx.parsedStates[v]!;
     for (let d = 0; d < 6; d += 1) {
-      const tileId = tileForFace(desc, DIRS6[d]!, facing);
+      const tileId = tileForFace(desc, DIRS6[d]!, state);
       const key = `${desc.layer}:${structureTileTextureId(desc.layer, tileId)}`;
-      let tileIdx = byKey.get(key);
+      const rot = isPillarSideRotated(desc, DIRS6[d]!, state.axis) ? 1 : 0;
+      const slotKey = rot ? `${key}:r` : key;
+      let tileIdx = byKey.get(slotKey);
       if (tileIdx === undefined) {
         tileIdx = layers.length;
-        byKey.set(key, tileIdx);
+        byKey.set(slotKey, tileIdx);
         layers.push(desc.layer);
         tileIds.push(tileId);
         repeatKeys.push(key);
+        rotated.push(rot);
       }
       stateDirTileIdx[v * 6 + d] = tileIdx;
     }
@@ -76,6 +83,7 @@ export const buildTileTable = (ctx: MeshCtx): TileTable => {
     layers,
     tileIds,
     repeatKeys,
+    rotated,
     batches: new Array<BatchDraft | undefined>(layers.length),
   };
 };

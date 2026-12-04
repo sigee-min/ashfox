@@ -11,8 +11,8 @@ import type {
   StructureLightingField,
   StructurePropInstance,
 } from '../contract';
-import { FACE_BASIS, FACE_CORNER_TABLE } from './lighting';
-import type { CachedBlockState } from './shapes';
+import { FACE_BASIS, FACE_CORNER_TABLE, samplePropLightRgb } from './lighting';
+import type { CachedBlockState } from './faceTexture';
 
 type BakedBatchLayer = StructureBakedBatch['layer'];
 

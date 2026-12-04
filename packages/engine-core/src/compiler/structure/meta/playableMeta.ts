@@ -10,6 +10,7 @@ import type {
   StructureSocketMeta,
 } from '../contract';
 import { describeBlockState, type BlockDescriptor } from '../tiles/blocks';
+import { doorHingeCorner } from '../mesh/subvoxel';
 import { socketFramePoint } from './frame';
 import { collectInteriorColliders, mergeColliders } from './colliders';
 
@@ -27,6 +28,7 @@ const buildZones = (grid: StructureGrid): readonly PlayableZone[] => {
   }));
 };
 
+/** Hinge post of the door leaf, from the same box frame the mesher draws the leaf in. */
 const hingePivotForDoor = (
   wx: number,
   wy: number,
@@ -34,11 +36,8 @@ const hingePivotForDoor = (
   facing: CardinalFacing,
   hinge: string | undefined,
 ): Vec3 => {
-  const left = hinge !== 'right';
-  if (facing === 'north') return [wx + (left ? -0.5 : 0.5), wy, wz - 0.5];
-  if (facing === 'south') return [wx + (left ? 0.5 : -0.5), wy, wz + 0.5];
-  if (facing === 'east') return [wx + 0.5, wy, wz + (left ? -0.5 : 0.5)];
-  return [wx - 0.5, wy, wz + (left ? 0.5 : -0.5)];
+  const [cx, _cy, cz] = doorHingeCorner(facing, hinge);
+  return [wx + cx / 16 - 0.5, wy, wz + cz / 16 - 0.5];
 };
 
 const interactableKindFor = (

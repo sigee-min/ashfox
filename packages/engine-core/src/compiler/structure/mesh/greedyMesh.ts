@@ -1,6 +1,5 @@
 import type { CompiledModel } from '../../../model/compiled';
 import type { CubeFaceDirection } from '../../../model/scene';
-import { parseBlockState } from '../../../project/structure/state';
 import { packStructureBatches } from './atlas';
 import {
   BatchStore,
@@ -36,15 +35,14 @@ import {
   type MutableFaceShadeInfo,
 } from './lighting';
 import {
-  emitCulledGridShape,
-  setVec3,
-  shapeBoxSpecs,
+  cacheBlockState,
   tileForBoxFace,
   writeQuadUv,
+  writeQuadUvRotated,
   writeSpecBoxUv,
   type CachedBlockState,
-  type EmitCulledQuadFn,
-} from './shapes';
+} from './faceTexture';
+import { emitCulledGridShape, setVec3, shapeBoxSpecs, type EmitCulledQuadFn } from './shapes';
 import type { LocalBoxSpec } from './subvoxelBox';
 import { DIRS6, voxelAt } from '../gridQuery';
 import { emitArchitecturalTrims } from '../trim/trim';
@@ -208,7 +206,8 @@ const emitMergedSliceQuads = (
       copySpanColors(slice.colors, cellIdx, g.scratch.colors);
       clearSpanMeta(meta, uLen, u, v, mw, mh);
       writeSliceBounds(dims.axis, s, u, v, mw, mh, hw, hd, g.scratch.from, g.scratch.to);
-      writeQuadUv(g.scratch.uvs, (u & 1) * 0.5, (v & 1) * 0.5, mw * 0.5, mh * 0.5);
+      const writeUv = g.tiles.rotated[tileIdx] === 1 ? writeQuadUvRotated : writeQuadUv;
+      writeUv(g.scratch.uvs, (u & 1) * 0.5, (v & 1) * 0.5, mw * 0.5, mh * 0.5);
       const batch = batchForTile(g, tileIdx);
       if (mw > 1 || mh > 1) g.repeatingKeys.add(g.tiles.repeatKeys[tileIdx]!);
       pushQuad(batch, dir, g.scratch.from, g.scratch.to, g.scratch.uvs, g.scratch.colors, flip);
@@ -279,7 +278,7 @@ const emitBoxSpecFaces = (
   for (let i = 0; i < 6; i += 1) {
     const dir = DIRS6[i]!;
     if (isBoxBoundaryOccluded(ctx, desc.shape, spec, x, y, z, i, dir)) continue;
-    const tileId = tileForBoxFace(desc, spec, dir, cached.facing);
+    const tileId = tileForBoxFace(desc, spec, dir, cached);
     const shade = computeFaceShade(
       grid,
       descriptors,
@@ -367,15 +366,10 @@ const emitSingleNonFullVoxel = (
   conns[1] = connectsNeighbor(ctx, x, y, z + 1, desc.shape);
   conns[2] = connectsNeighbor(ctx, x + 1, y, z, desc.shape);
   conns[3] = connectsNeighbor(ctx, x - 1, y, z, desc.shape);
-  if (
-    desc.shape === 'pane' &&
-    desc.top !== 'iron_bars' &&
-    isCoveredByTranslucentWindow(ctx.grid, x, y, z)
-  ) {
+  if (desc.glazed && isCoveredByTranslucentWindow(ctx.grid, x, y, z)) {
     return 0;
   }
-  const glow =
-    desc.shape === 'pane' && desc.top !== 'iron_bars' && isNearEnclosedRoom(ctx.grid, x, y, z);
+  const glow = desc.glazed && isNearEnclosedRoom(ctx.grid, x, y, z);
   const trimTile = resolveTrimProfileAt(ctx.grid, x, y, z, baseProfile).mullionTile;
   let count = 0;
   for (const spec of shapeBoxSpecs(desc, cached.parsed, cached.facing, conns, glow, trimTile)) {
@@ -424,11 +418,7 @@ const initGreedyState = (
   descriptors: readonly BlockDescriptor[],
   maxY: number,
 ): GreedyState => {
-  const parsedStates: CachedBlockState[] = grid.states.map((s) => {
-    const parsed = parseBlockState(s);
-    const f = parsed.properties.facing;
-    return { parsed, facing: f === 'south' || f === 'east' || f === 'west' ? f : 'north' };
-  });
+  const parsedStates: CachedBlockState[] = grid.states.map(cacheBlockState);
   const ctx: MeshCtx = {
     grid,
     descriptors,

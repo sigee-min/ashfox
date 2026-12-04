@@ -102,6 +102,10 @@ export const mirrorBlockState = (state: string, axis: MirrorAxis): string => {
   const next: Record<string, string> = { ...parsed.properties };
   if ('facing' in next) next.facing = mirrorCardinal(next.facing!, axis);
   if ('hinge' in next) next.hinge = next.hinge === 'left' ? 'right' : 'left';
+  // A mirror flips corner chirality: stair `inner_left` <-> `inner_right`, `outer_left` <-> `outer_right`.
+  const shape = next.shape;
+  if (shape?.endsWith('_left')) next.shape = `${shape.slice(0, -5)}_right`;
+  else if (shape?.endsWith('_right')) next.shape = `${shape.slice(0, -6)}_left`;
   const [first, second] = axis === 'x' ? ['east', 'west'] : ['north', 'south'];
   const firstVal = next[first!];
   const secondVal = next[second!];

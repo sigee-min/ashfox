@@ -3,6 +3,7 @@ import type { CardinalFacing } from '../../../project/structure/contract';
 import type { ParsedBlockState } from '../../../project/structure/state';
 import type { BlockDescriptor, BlockRenderLayer } from '../tiles/blocks';
 import type { StructureGrid, StructureLightingField } from '../contract';
+import { faceUvOrigin, tileForFace, writeQuadUv, type CachedBlockState } from './faceTexture';
 import { computeFaceShade, FACE_BASIS } from './lighting';
 import {
   bedBoxes,
@@ -13,13 +14,10 @@ import {
   stairBoxes,
   tableBoxes,
   torchBoxes,
+  trapdoorBoxes,
+  vineBoxes,
 } from './subvoxel';
 import { rotateBox, type LocalBoxSpec } from './subvoxelBox';
-
-export interface CachedBlockState {
-  readonly parsed: ParsedBlockState;
-  readonly facing: CardinalFacing;
-}
 
 const NO_CONNS: readonly boolean[] = [false, false, false, false];
 
@@ -45,54 +43,10 @@ const NB_OCC_SCRATCH = new Uint8Array(64);
 const NB_FACE_SCRATCH = new Uint8Array(16);
 const SLICE_MASK_SCRATCH = new Uint8Array(16);
 
-export const tileForFace = (d: BlockDescriptor, dir: CubeFaceDirection, facing: CardinalFacing) =>
-  dir === 'up' ? d.top : dir === 'down' ? d.bottom : dir === facing ? d.front : d.side;
-
-export const tileForBoxFace = (
-  d: BlockDescriptor,
-  s: LocalBoxSpec,
-  dir: CubeFaceDirection,
-  facing: CardinalFacing,
-): string => s.tileOverride ?? (s.role ? d[s.role] : tileForFace(d, dir, facing));
-
 export const setVec3 = (out: [number, number, number], x: number, y: number, z: number): void => {
   out[0] = x;
   out[1] = y;
   out[2] = z;
-};
-
-export const writeQuadUv = (
-  uvs: number[],
-  pu: number,
-  pv: number,
-  uSpan: number,
-  vSpan: number,
-): void => {
-  uvs[0] = pu;
-  uvs[1] = pv + vSpan;
-  uvs[2] = pu + uSpan;
-  uvs[3] = pv + vSpan;
-  uvs[4] = pu + uSpan;
-  uvs[5] = pv;
-  uvs[6] = pu;
-  uvs[7] = pv;
-};
-
-/** Writes local [0..1] UVs for non-repeating sub-voxel and trim boxes. */
-export const writeSpecBoxUv = (dir: CubeFaceDirection, spec: LocalBoxSpec, uvs: number[]): void => {
-  const ew = dir === 'east' || dir === 'west';
-  const ud = dir === 'up' || dir === 'down';
-  const rawU = ew ? spec.to[2] - spec.from[2] : spec.to[0] - spec.from[0];
-  const rawV = ud ? spec.to[2] - spec.from[2] : spec.to[1] - spec.from[1];
-  const fx = ew ? spec.from[2] : spec.from[0];
-  const fy = ud ? spec.from[2] : 16 - spec.to[1];
-  writeQuadUv(
-    uvs,
-    fx >= 0 && fx + rawU <= 16 ? fx / 16 : 0,
-    fy >= 0 && fy + rawV <= 16 ? fy / 16 : 0,
-    Math.min(1, Math.max(0, rawU / 16)),
-    Math.min(1, Math.max(0, rawV / 16)),
-  );
 };
 
 const fenceBoxes = (
@@ -116,24 +70,50 @@ const fenceBoxes = (
   return boxes;
 };
 
-const wallOrPaneBoxes = (
-  shape: 'wall' | 'pane',
+const ARM_SPECS: readonly (readonly [CardinalFacing, number, number])[] = [
+  ['north', 0, 2],
+  ['south', 1, 1],
+  ['east', 2, 8],
+  ['west', 3, 4],
+];
+
+/** Arm of a cross post, half-width `armR`, from the cell edge to `inner` px from the centre. */
+const armBox = (i: number, armR: number, inner: number, h: number, skip: boolean): LocalBoxSpec => {
+  const [facing, , mask] = ARM_SPECS[i]!;
+  const box = rotateBox({ from: [8 - armR, 0, 0], to: [8 + armR, h, 8 - inner] }, facing);
+  return skip ? { ...box, skipMask: mask } : box;
+};
+
+const armOn = (pVal: string | undefined, conn: boolean | undefined): boolean =>
+  pVal !== undefined ? pVal !== 'none' && pVal !== 'false' : Boolean(conn);
+
+const ironBarsBoxes = (
   props: Readonly<Record<string, string>>,
   conns: readonly boolean[],
 ): readonly LocalBoxSpec[] => {
-  const [r, armR, armH] = shape === 'pane' ? [1, 1, 16] : [4, 3, 14];
-  const boxes: LocalBoxSpec[] = [{ from: [8 - r, 0, 8 - r], to: [8 + r, 16, 8 + r] }];
-  const specs: readonly [string, number, number, number, number, number][] = [
-    ['north', 8 - armR, 0, 8 + armR, 8 - r, 2],
-    ['south', 8 - armR, 8 + r, 8 + armR, 16, 1],
-    ['east', 8 + r, 8 - armR, 16, 8 + armR, 8],
-    ['west', 0, 8 - armR, 8 - r, 8 + armR, 4],
-  ];
-  for (let i = 0; i < 4; i += 1) {
-    const [d, x0, z0, x1, z1, skipMask] = specs[i]!;
-    const pVal = props[d];
-    if (pVal !== undefined ? pVal === 'none' || pVal === 'false' : !conns[i]) continue;
-    boxes.push({ from: [x0, 0, z0], to: [x1, armH, z1], skipMask });
+  const boxes: LocalBoxSpec[] = [{ from: [7, 0, 7], to: [9, 16, 9] }];
+  for (const [d, i] of ARM_SPECS)
+    if (armOn(props[d], conns[i])) boxes.push(armBox(i, 1, 1, 16, true));
+  return boxes;
+};
+
+/**
+ * Minecraft wall: the 8px post only when `up` (absent `up`: unless the arms run straight through),
+ * arms 6px wide reaching the centre, 14px high (`low`) or 16px (`tall`).
+ */
+const wallBoxes = (
+  props: Readonly<Record<string, string>>,
+  conns: readonly boolean[],
+): readonly LocalBoxSpec[] => {
+  const on = ARM_SPECS.map(([d, i]) => armOn(props[d], conns[i]));
+  const straight = on[0] === on[1] && on[2] === on[3] && on[0] !== on[2];
+  const post = props.up !== undefined ? props.up === 'true' : !straight;
+  const boxes: LocalBoxSpec[] = post ? [{ from: [4, 0, 4], to: [12, 16, 12] }] : [];
+  for (const [d, i] of ARM_SPECS) {
+    if (!on[i]) continue;
+    const h = props[d] === 'tall' ? 16 : 14;
+    const opposite = on[i ^ 1]! && (props[ARM_SPECS[i ^ 1]![0]] === 'tall' ? 16 : 14) >= h;
+    boxes.push(armBox(i, 3, post ? 4 : 0, h, post || opposite));
   }
   return boxes;
 };
@@ -153,17 +133,6 @@ const STATIC_SHAPES: Partial<Record<BlockDescriptor['shape'], readonly LocalBoxS
 const slabBoxes = (p: Readonly<Record<string, string>>): readonly LocalBoxSpec[] => [
   { from: [0, p.type === 'top' ? 8 : 0, 0], to: [16, p.type === 'bottom' ? 8 : 16, 16] },
 ];
-const trapdoorBoxes = (
-  p: Readonly<Record<string, string>>,
-  f: CardinalFacing,
-): readonly LocalBoxSpec[] => [
-  rotateBox(
-    p.open === 'true'
-      ? { from: [0, 0, 0], to: [16, 16, 3] }
-      : { from: [0, p.half === 'top' ? 13 : 0, 0], to: [16, p.half === 'top' ? 16 : 3, 16] },
-    f,
-  ),
-];
 type ShapeBuilder = (
   d: BlockDescriptor,
   p: ParsedBlockState,
@@ -176,11 +145,10 @@ const DYNAMIC_SHAPES: Partial<Record<BlockDescriptor['shape'], ShapeBuilder>> = 
   stair: (_d, p, f) => stairBoxes(p.properties, f),
   slab: (_d, p) => slabBoxes(p.properties),
   fence: (_d, p, _f, c) => fenceBoxes(p.properties, c),
-  wall: (_d, p, _f, c) => wallOrPaneBoxes('wall', p.properties, c),
+  wall: (_d, p, _f, c) => wallBoxes(p.properties, c),
   pane: (d, p, _f, c, glow, t) =>
-    d.top === 'iron_bars'
-      ? wallOrPaneBoxes('pane', p.properties, c)
-      : glassPaneBoxes(p, c, glow, t),
+    d.glazed ? glassPaneBoxes(p, c, glow, t) : ironBarsBoxes(p.properties, c),
+  vine: (_d, p) => vineBoxes(p.properties),
   door: (d, p, f, _c, _g, t) => doorBoxes(d, p.properties, f, t),
   lantern: (_d, p) => lanternBoxes(p.properties),
   torch: (_d, p, f) => torchBoxes(p.name, f),
@@ -196,6 +164,10 @@ const DYNAMIC_SHAPES: Partial<Record<BlockDescriptor['shape'], ShapeBuilder>> = 
   trapdoor: (_d, p, f) => trapdoorBoxes(p.properties, f),
 };
 
+const missingShape = (shape: BlockDescriptor['shape']): never => {
+  throw new Error(`Block shape "${shape}" has no sub-block box builder.`);
+};
+
 export const shapeBoxSpecs = (
   desc: BlockDescriptor,
   parsed: ParsedBlockState,
@@ -206,7 +178,7 @@ export const shapeBoxSpecs = (
 ): readonly LocalBoxSpec[] =>
   STATIC_SHAPES[desc.shape] ??
   DYNAMIC_SHAPES[desc.shape]?.(desc, parsed, facing, conns, interiorGlow, trimTile) ??
-  trapdoorBoxes(parsed.properties, facing);
+  missingShape(desc.shape);
 
 const occAt = (occ: Uint8Array, axis: 0 | 1 | 2, s: number, u: number, v: number): number =>
   axis === 2
@@ -353,17 +325,17 @@ const writeGridCellUv = (
   run: GridRunSpan | undefined,
   uvs: number[],
 ): void => {
-  const rawPv = cfg.ud ? v * 0.25 : 1 - (v + mh) * 0.25;
+  const [pu, rawPv] = faceUvOrigin(cfg.dir, u * 0.25, (u + mw) * 0.25, v * 0.25, (v + mh) * 0.25);
   if (!run || run.len <= 1 || cfg.axis === run.axis) {
-    writeQuadUv(uvs, u * 0.25, rawPv, mw * 0.25, mh * 0.25);
+    writeQuadUv(uvs, pu, rawPv, mw * 0.25, mh * 0.25);
     return;
   }
   const vs = run.axis === 2 && cfg.axis === 1;
-  const [pu, pv] = [
-    vs ? u * 0.125 : (run.uCoord & 1) * 0.5,
+  const [ru, rv] = [
+    vs ? pu * 0.5 : (run.uCoord & 1) * 0.5,
     vs ? (run.uCoord & 1) * 0.5 : rawPv * 0.5,
   ];
-  writeQuadUv(uvs, pu, pv, vs ? mw * 0.125 : run.len * 0.5, vs ? run.len * 0.5 : mh * 0.125);
+  writeQuadUv(uvs, ru, rv, vs ? mw * 0.125 : run.len * 0.5, vs ? run.len * 0.5 : mh * 0.125);
 };
 
 interface AxisEmitJob {
@@ -439,7 +411,7 @@ const emitGridAxisSlices = (
     cfg,
     origin: [ox, pos[1], oz],
     layer: desc.layer,
-    tileId: tileForFace(desc, cfg.dir, cached.facing),
+    tileId: tileForFace(desc, cfg.dir, cached),
     scratch,
     run,
   };

@@ -1,7 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../../model/compiled';
 import type { BlockRotation, CardinalFacing } from '../../../project/structure/contract';
-import { parseBlockState } from '../../../project/structure/state';
 import { packStructureBatches } from './atlas';
 import { BatchStore, finalizeBatchDraft } from './batch';
 import { describeBlockState, type BlockDescriptor } from '../tiles/blocks';
@@ -15,7 +14,7 @@ import type {
 import { DIRS6 } from '../gridQuery';
 import { buildExtMask, faceAxes, type LodCell, type LodCtx } from './lodContext';
 import { emitNonFull, emitSlice } from './lodMesh';
-import type { CachedBlockState } from './shapes';
+import { cacheBlockState, type CachedBlockState } from './faceTexture';
 import { isInsideEnclosedRoom } from '../weather/vertexWeather';
 
 const faceRot = (f: CardinalFacing): BlockRotation =>
@@ -111,11 +110,7 @@ export const buildStructureLodLevels = (
   options?: { readonly descriptors?: readonly BlockDescriptor[] },
 ): StructureLodLevels => {
   const descs = options?.descriptors ?? grid.states.map(describeBlockState);
-  const states: CachedBlockState[] = grid.states.map((s) => {
-    const parsed = parseBlockState(s);
-    const f = parsed.properties.facing;
-    return { parsed, facing: f === 'south' || f === 'east' || f === 'west' ? f : 'north' };
-  });
+  const states: CachedBlockState[] = grid.states.map(cacheBlockState);
   const ext = buildExtMask(grid, lighting);
   return {
     lod1: buildTier(grid, descs, states, lighting, ext, customModels, false),
