@@ -67,7 +67,7 @@ chart horn box{fill=horn;roughness=0.6;grain=soft;pattern gradient{from=leather;
 chart horn_mid box{fill=horn;roughness=0.6;grain=soft;pattern stripe{paint=leather;axis=x;period=3px;width=1px;}}
 chart horn_tip box{fill=horn;roughness=0.55;grain=soft;pattern border{paint=leather;width=1px;edges=bottom;}}
 chart nasal box{fill=steel;roughness=0.34;metallic=0.82;grain=brushed;pattern border{paint=brass;width=1px;edges=all;}}
-chart goggle box{fill=brass;roughness=0.32;metallic=0.84;grain=brushed;pattern border{paint=leather;width=1px;edges=all;}}
+chart goggle box{fill=brass;roughness=0.32;metallic=0.84;grain=brushed;pattern border{paint=leather;width=1px;edges=bottom;}}
 chart lens box{fill=glass;roughness=0.1;grain=soft;pattern gradient{to=brass;axis=y;space=local;soft=0.3;}}
 chart rivet box{fill=brass;roughness=0.3;metallic=0.86;grain=none;pattern border{paint=soot;width=1px;edges=bottom;}}
 tone painterly;
@@ -109,7 +109,7 @@ chart keg_strap box{fill=leather_dark;roughness=0.76;grain=clustered;pattern bor
 chart hair_back box{fill=copper;roughness=0.9;grain=soft;pattern stripe{paint=copper_dark;axis=x;period=3px;width=1px;}pattern ao{strength=0.3;radius=0.4u;}}
 chart hair_side box{fill=copper;roughness=0.9;grain=soft;pattern stripe{paint=copper_dark;axis=z;period=3px;width=1px;}pattern ao{strength=0.3;radius=0.4u;}}
 chart sideburn box{fill=copper;roughness=0.9;grain=soft;pattern gradient{from=copper;to=copper_dark;axis=y;space=local;soft=0.5;}}
-chart knee_pad box{fill=steel;roughness=0.4;metallic=0.74;grain=brushed;pattern border{paint=leather;width=1px;edges=all;}}
+chart knee_pad box{fill=steel;roughness=0.4;metallic=0.74;grain=brushed;pattern border{paint=leather;width=1px;edges=bottom;}}
 tone painterly;
 }
 }
