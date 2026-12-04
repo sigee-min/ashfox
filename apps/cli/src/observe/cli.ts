@@ -151,7 +151,15 @@ const parseArgs = (args: readonly string[], mode: 'check' | 'render'): ParsedCom
 const resolveMemoryInput = async (parsed: ParsedCommon): Promise<SourceInput> => {
   const bytes = await inputBytes();
   const source = FATAL_UTF8_DECODER.decode(bytes);
-  if (parsed.inputJson) return readInput(JSON.parse(source));
+  if (parsed.inputJson) {
+    let payload: unknown;
+    try {
+      payload = JSON.parse(source);
+    } catch {
+      throw new BuildFailure('observe.arguments', 'Invalid JSON passed to --input-json', 2);
+    }
+    return readInput(payload);
+  }
   return readInput({ source, ...(parsed.name ? { name: parsed.name } : {}) });
 };
 

@@ -152,6 +152,10 @@ const render3dStage = (t) => `
               <button type="button" data-hud-lod="LOD1" aria-pressed="false">1</button>
               <button type="button" data-hud-lod="LOD2" aria-pressed="false">2</button>
             </div>
+            <div class="segmented-strip" data-hud-water-wrap hidden aria-label="${t('hudWaterStyle')}">
+              <button type="button" data-hud-water="realistic_stylized" aria-pressed="true">${t('waterStylized')}</button>
+              <button type="button" data-hud-water="voxel_block" aria-pressed="false">${t('waterVoxel')}</button>
+            </div>
             <span class="hud-tris" data-hud-tris hidden></span>
             <button type="button" class="hud-btn" data-hud-fullscreen title="F">${t('hudFullscreen')} <kbd>F</kbd></button>
           </div>

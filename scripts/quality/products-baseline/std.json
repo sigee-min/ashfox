@@ -7,7 +7,7 @@
     {
       "input": "library/std",
       "ok": true,
-      "sourceHash": "191307c99234151f37bfc8869b9fee4eed927bce01f8797ecf5a00ea007b053c",
+      "sourceHash": "367c4c30f3f2f07ee22f9df214d08bdd09292704dc95f409602f75ca7e646c9f",
       "modules": [
         {
           "path": "library/std/core/hook/combat.ashfox",
@@ -2633,7 +2633,7 @@
         {
           "path": "library/std/sprite/tile/cliff.ashfox",
           "specifier": "std/sprite/tile/cliff",
-          "sha256": "412305bfbd7e93716f45b03fec43136a95903b98c119a5b3e69602fc57811e09",
+          "sha256": "c95c8f7de2a87d3d35dc9c7a18513bd7f28889d997c2ae8247881c55e8f1dfdf",
           "exports": [
             "alpine_cliff",
             "alpine_cliff_b",
@@ -2646,7 +2646,7 @@
         {
           "path": "library/std/sprite/tile/earth.ashfox",
           "specifier": "std/sprite/tile/earth",
-          "sha256": "b6f15664bea7bb1bcbdbf5b8549daa3d3ffe8817264efadca90f240690cf9d1b",
+          "sha256": "cf8676332315e530014f291c363446743a07bc1f22cfbb99970d3a267733fd95",
           "exports": [
             "beach_sand",
             "dirt",
@@ -2682,7 +2682,7 @@
         {
           "path": "library/std/sprite/tile/foliage.ashfox",
           "specifier": "std/sprite/tile/foliage",
-          "sha256": "49727ebae8c329cf84a6593527c138f217bc6b98d3ecb9a8ddbca6bea05e8f3c",
+          "sha256": "1aac4b28835b0a178f96b33f26e91687ab465ec8bafaf7874b616a169dd2883a",
           "exports": [
             "autumn_amber",
             "blossom_pink",
@@ -2703,7 +2703,7 @@
         {
           "path": "library/std/sprite/tile/gravel.ashfox",
           "specifier": "std/sprite/tile/gravel",
-          "sha256": "28c92c6ee0540d86b10a0cbc4476cb7e2fa9a31535ce4af68289ba59cce5813b",
+          "sha256": "5259343e0f1856b262c1be73f705f381e6c44f6b1fcfd4e2649f2f33aadee3d1",
           "exports": [
             "riverbed_pebble",
             "volcanic_ash"
@@ -2714,7 +2714,7 @@
         {
           "path": "library/std/sprite/tile/ground.ashfox",
           "specifier": "std/sprite/tile/ground",
-          "sha256": "a7bd6841cc87841611a32c8c2468e1b2b7696f35b0d9fa6b5c524bbaf2786378",
+          "sha256": "2d18a2fc3c063efdf3259287332c086fb6a607f030f4d52f6e4c828e9b565862",
           "exports": [
             "beach_sand",
             "dirt_path",
@@ -2726,7 +2726,7 @@
         {
           "path": "library/std/sprite/tile/platform.ashfox",
           "specifier": "std/sprite/tile/platform",
-          "sha256": "b36e892691925c1f6d53e0951435974b7bd52beb6ce1161f1955f8fe37edb171",
+          "sha256": "50ff28208d1d0028b589bc0c28cba5425408c3f47c5dce858f68aa30cba1cd21",
           "exports": [
             "arrow_chevron",
             "brick_mortar",
@@ -2751,7 +2751,7 @@
         {
           "path": "library/std/sprite/tile/snow.ashfox",
           "specifier": "std/sprite/tile/snow",
-          "sha256": "7a93057c385bdb85119bd42d7b96881840830cb43b9f711b97f1ea6550c23c1e",
+          "sha256": "d0398fbe6b80c1d55a2c11aac550ba10de40ac242a877dfb5762cea9a6f6d7d7",
           "exports": [
             "snow_lip",
             "snow_top"
@@ -2762,7 +2762,7 @@
         {
           "path": "library/std/sprite/tile/stone.ashfox",
           "specifier": "std/sprite/tile/stone",
-          "sha256": "0486351608e8932e4cf0abbb9994d02198cd1c74f2ce81bcfd5fd1137f81ac1c",
+          "sha256": "4a17650fa21af73a05de343458634caccd4afb39171b919859aec71ab0ea179a",
           "exports": [
             "alpine_granite",
             "alpine_rock",
@@ -2790,7 +2790,7 @@
         {
           "path": "library/std/sprite/tile/turf.ashfox",
           "specifier": "std/sprite/tile/turf",
-          "sha256": "68220172c79dcbf3d024df8f44cdc5b51119d95d7d7b3709acf80ebcf8ee960e",
+          "sha256": "db98cfc5fc7986f98bba64b795609f29809b8b3a410b9fcb230001aa1b9c13f8",
           "exports": [
             "grass_lip"
           ],
@@ -2800,7 +2800,7 @@
         {
           "path": "library/std/sprite/tile/urban.ashfox",
           "specifier": "std/sprite/tile/urban",
-          "sha256": "b688220f46135e8334573088bd508bf609edb9ca28fc90087485d89ee28333be",
+          "sha256": "ada389508ac66e8858c8d45773913ee17cfcf9f952a3cd60cc26619ce380a54f",
           "exports": [
             "asphalt",
             "asphalt_road",
@@ -2822,7 +2822,7 @@
         {
           "path": "library/std/sprite/tile/wood.ashfox",
           "specifier": "std/sprite/tile/wood",
-          "sha256": "b9bed75a7d116b7347e6fb2f902df487034ff4bbb54c4a7503f1420c1db16120",
+          "sha256": "31057650ad199df04abe3222f99675e9655e0b1cc0f6cb84021d47e085a81359",
           "exports": [
             "bark_dark",
             "birch_timber",

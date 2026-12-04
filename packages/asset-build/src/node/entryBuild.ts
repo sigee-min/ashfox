@@ -1,5 +1,6 @@
 import {
   javaBlockModelOptions,
+  type AshfoxSettingsOverride,
   type StructureAuditReport,
   type WorkspaceCueModelTarget,
   type WorkspaceEntrySelector,
@@ -117,6 +118,7 @@ export const toTargetSpecs = (
 const buildEntryTask = (
   entry: PlannedEntry,
   targets: readonly TargetExportSpec[],
+  settings?: AshfoxSettingsOverride,
 ): WorkerTaskInput => {
   if (targets.length === 0) {
     return { kind: 'check-entry', configuration: entry.subConfigJson, files: entry.files };
@@ -141,7 +143,13 @@ const buildEntryTask = (
     return { kind: 'build-vfx', configuration: entry.subConfigJson, files: entry.files, targets };
   }
   if (entry.kind === 'world') {
-    return { kind: 'build-world', configuration: entry.subConfigJson, files: entry.files, targets };
+    return {
+      kind: 'build-world',
+      configuration: entry.subConfigJson,
+      files: entry.files,
+      targets,
+      ...(settings ? { settings } : {}),
+    };
   }
   return { kind: 'build-model', configuration: entry.subConfigJson, files: entry.files, targets };
 };
@@ -153,10 +161,11 @@ export const resolveUncachedOtherBuilds = async (
   resolved: Map<string, ResolvedBuildEntry>,
   pool: WorkerPoolHandle,
   signal?: AbortSignal,
+  settings?: AshfoxSettingsOverride,
 ): Promise<void> => {
   if (uncachedOther.length === 0) return;
   const tasks = uncachedOther.map((e) =>
-    buildEntryTask(e, targetsByEntry.get(entrySelectorKey(e.entry)) ?? []),
+    buildEntryTask(e, targetsByEntry.get(entrySelectorKey(e.entry)) ?? [], settings),
   );
   const replies = await runLightweightOrPooledTasks(
     tasks,

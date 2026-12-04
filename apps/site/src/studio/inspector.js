@@ -1,6 +1,6 @@
 import { highlightAshfox } from './highlight.js';
 import { buildAgentPrompt, buildUseSnippets } from './snippets.js';
-import { copyText, flashButtonLabel, is2dDomain, is3dDomain } from './state.js';
+import { copyAndFlash, is2dDomain, is3dDomain } from './state.js';
 import { stdlibDomainLabel } from './stdlibState.js';
 
 const formatBytes = (byteLength) => {
@@ -143,11 +143,8 @@ const renderUsePanel = (els, entry, lang, copy) => {
     btn.className = 'button button-ghost use-copy-btn';
     btn.dataset.copySnippet = snippet.id;
     btn.textContent = copy.copy || 'Copy';
-    btn.addEventListener('click', async () => {
-      try {
-        await copyText(snippet.code);
-        flashButtonLabel(btn, copy.copied || 'Copied', copy.copy || 'Copy');
-      } catch {}
+    btn.addEventListener('click', () => {
+      void copyAndFlash(btn, snippet.code, copy.copied || 'Copied', copy.copy || 'Copy');
     });
     head.append(title, btn);
     const pre = document.createElement('pre');
@@ -240,23 +237,23 @@ const bindInspectorEvents = (els, state, lang, copy, setTab) => {
     state.rawMode = !state.rawMode;
     renderSourceView(els, state, copy);
   });
-  els.copyPromptBtn?.addEventListener('click', async () => {
+  els.copyPromptBtn?.addEventListener('click', () => {
     if (!state.activeEntry) return;
-    try {
-      await copyText(buildAgentPrompt(state.activeEntry, lang));
-      flashButtonLabel(
-        els.copyPromptBtn,
-        copy.copied || 'Copied',
-        copy.studioCopyPrompt || 'Copy Prompt',
-      );
-    } catch {}
+    void copyAndFlash(
+      els.copyPromptBtn,
+      buildAgentPrompt(state.activeEntry, lang),
+      copy.copied || 'Copied',
+      copy.studioCopyPrompt || 'Copy Prompt',
+    );
   });
-  els.copySourceBtn?.addEventListener('click', async () => {
+  els.copySourceBtn?.addEventListener('click', () => {
     if (!state.activeSourceText) return;
-    try {
-      await copyText(state.activeSourceText);
-      flashButtonLabel(els.copySourceBtn, copy.copied || 'Copied', copy.copy || 'Copy');
-    } catch {}
+    void copyAndFlash(
+      els.copySourceBtn,
+      state.activeSourceText,
+      copy.copied || 'Copied',
+      copy.copy || 'Copy',
+    );
   });
 };
 

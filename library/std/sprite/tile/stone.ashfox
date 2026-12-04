@@ -64,7 +64,7 @@ module stone {
     canvas = (32px, 32px);
     roughness = 0.75;
     metallic = 0.0;
-    palette { c0 = #62666c; c1 = #6e7278; c2 = #7a7e83; c3 = #868a8e; c4 = #929599; c5 = #9ea1a4; c6 = #aaacae; }
+    palette { c0 = #62666c; c1 = #6e7278; c2 = #7a7e83; c3 = #868a8e; c4 = #929599; c5 = #9ea1a4; }
     paint surface {
       at = (0px, 0px);
       rows = [
@@ -101,7 +101,7 @@ module stone {
         "deeedecaaddddcceeedddddccaceegdd",
         "eeeedecccccddcceeeeddddccacedeee"
       ];
-      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c5; g = c6; }
+      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c5; g = c5; }
       heights = [
         "utumumspmkahi8jnqtuttttpk9mqrtuu",
         "uutlskpoonle7hlqsuuuttsojbpqqstu",
@@ -178,7 +178,7 @@ module stone {
     canvas = (32px, 32px);
     roughness = 0.83;
     metallic = 0.0;
-    palette { c0 = #4f4c48; c1 = #5b5853; c2 = #6c6a66; c3 = #797773; c4 = #868480; c5 = #93918c; c6 = #a09e99; }
+    palette { c0 = #4f4c48; c1 = #5b5853; c2 = #6c6a66; c3 = #797773; c4 = #868480; c5 = #93918c; }
     paint surface {
       at = (0px, 0px);
       rows = [
@@ -292,7 +292,7 @@ module stone {
     canvas = (32px, 32px);
     roughness = 0.86;
     metallic = 0.0;
-    palette { c0 = #56524d; c1 = #605c56; c2 = #716d67; c3 = #7d7973; c4 = #89857f; c5 = #95918b; c6 = #a19d97; }
+    palette { c0 = #56524d; c1 = #605c56; c2 = #716d67; c3 = #7d7973; c4 = #89857f; c5 = #95918b; }
     paint surface {
       at = (0px, 0px);
       rows = [
@@ -329,7 +329,7 @@ module stone {
         "eddeeedbbddddddeeedddccaadddddee",
         "bbbbbbaaaaaaaabbbbbaaaaaaaabbbbb"
       ];
-      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c5; g = c6; }
+      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c5; g = c5; }
       heights = [
         "33333333333333333333333333333333",
         "3kkkiiiiiiigkkk33kkiigiiiiiikkk3",

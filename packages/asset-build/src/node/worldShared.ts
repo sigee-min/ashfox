@@ -1,5 +1,6 @@
 import {
   buildWorldChunkArtifact,
+  type AshfoxSettingsOverride,
   type WorldChunkArtifact,
   type WorldProduct,
 } from '@ashfox/engine-core';
@@ -35,6 +36,7 @@ export interface BuildWorldChunkInput {
   readonly layout: WorldSharedLayout;
   readonly cx: number;
   readonly cz: number;
+  readonly settings?: AshfoxSettingsOverride;
 }
 
 export interface BuildWorldChunkOutput {
@@ -199,6 +201,6 @@ export const runBuildWorldChunkTask = (task: BuildWorldChunkInput): BuildWorldCh
   const product = unpackWorldFromBuffer(task.worldKey, task.buffer, task.layout);
   return {
     kind: 'build-world-chunk',
-    chunk: buildWorldChunkArtifact(product, task.cx, task.cz),
+    chunk: buildWorldChunkArtifact(product, task.cx, task.cz, undefined, task.settings),
   };
 };

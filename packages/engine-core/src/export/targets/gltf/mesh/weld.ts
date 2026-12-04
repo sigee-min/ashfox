@@ -4,6 +4,8 @@ export interface WeldMeshInput {
   readonly positions: ArrayLike<number>;
   readonly normals: ArrayLike<number>;
   readonly uvs?: ArrayLike<number>;
+  readonly uv1?: ArrayLike<number>;
+  readonly waterDepth?: ArrayLike<number>;
   readonly colors?: ArrayLike<number>;
   readonly tangents?: ArrayLike<number>;
   readonly joints?: ArrayLike<number>;
@@ -20,6 +22,8 @@ interface WeldedMeshResult {
   readonly positions: Float64Array;
   readonly normals: Float64Array;
   readonly uvs?: Float64Array;
+  readonly uv1?: Float64Array;
+  readonly waterDepth?: Float64Array;
   readonly colors?: Float64Array;
   readonly tangents?: Float64Array;
   readonly joints?: Uint32Array;
@@ -103,6 +107,12 @@ const resolveAttributeLayout = (input: WeldMeshInput): AttributeLayout => {
   if (input.uvs !== undefined && input.uvs.length !== vertexCount * 2) {
     throw new Error('WeldMeshInput uvs must match VEC2 vertex count.');
   }
+  if (input.uv1 !== undefined && input.uv1.length !== vertexCount * 2) {
+    throw new Error('WeldMeshInput uv1 must match VEC2 vertex count.');
+  }
+  if (input.waterDepth !== undefined && input.waterDepth.length !== vertexCount) {
+    throw new Error('WeldMeshInput waterDepth must match SCALAR vertex count.');
+  }
   if (input.tangents !== undefined && input.tangents.length !== vertexCount * 4) {
     throw new Error('WeldMeshInput tangents must match VEC4 vertex count.');
   }
@@ -124,6 +134,8 @@ const hashVertex = (input: WeldMeshInput, layout: AttributeLayout, v: number): n
   h = hashSlice(h, input.positions, v * 3, 3);
   h = hashSlice(h, input.normals, v * 3, 3);
   if (input.uvs) h = hashSlice(h, input.uvs, v * 2, 2);
+  if (input.uv1) h = hashSlice(h, input.uv1, v * 2, 2);
+  if (input.waterDepth) h = hashFloat(h, input.waterDepth[v]!);
   if (input.colors && layout.colorStride > 0) {
     h = hashSlice(h, input.colors, v * layout.colorStride, layout.colorStride);
   }
@@ -177,6 +189,8 @@ const verticesEqual = (
   if (!sliceEq(input.positions, a * 3, b * 3, 3)) return false;
   if (!sliceEq(input.normals, a * 3, b * 3, 3)) return false;
   if (input.uvs && !sliceEq(input.uvs, a * 2, b * 2, 2)) return false;
+  if (input.uv1 && !sliceEq(input.uv1, a * 2, b * 2, 2)) return false;
+  if (input.waterDepth && !floatEq(input.waterDepth[a]!, input.waterDepth[b]!)) return false;
   if (input.colors && layout.colorStride > 0) {
     const cs = layout.colorStride;
     if (!sliceEq(input.colors, a * cs, b * cs, cs)) return false;
@@ -302,6 +316,10 @@ export const weldIndexedMesh = (input: WeldMeshInput): WeldedMeshResult => {
     positions: copyStridedFloat64(input.positions, order, outVerts, 3),
     normals: copyStridedFloat64(input.normals, order, outVerts, 3),
     ...(input.uvs ? { uvs: copyStridedFloat64(input.uvs, order, outVerts, 2) } : {}),
+    ...(input.uv1 ? { uv1: copyStridedFloat64(input.uv1, order, outVerts, 2) } : {}),
+    ...(input.waterDepth
+      ? { waterDepth: copyStridedFloat64(input.waterDepth, order, outVerts, 1) }
+      : {}),
     ...(input.colors && layout.colorStride > 0
       ? { colors: copyStridedFloat64(input.colors, order, outVerts, layout.colorStride) }
       : {}),

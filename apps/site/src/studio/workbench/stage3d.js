@@ -20,6 +20,7 @@ const applyMountedOptions = (controller, hud, syncHud) => {
   controller.setGrid?.(hud.grid);
   controller.setAutoRotate?.(hud.autoRotate);
   controller.setBackdrop?.(hud.backdrop);
+  controller.setWaterStyle?.(hud.waterStyle);
   controller.setSpeed?.(hud.speed);
   if (controller.getState) syncHud(controller.getState());
 };
@@ -105,6 +106,7 @@ const loadStage3dEntry = async (ctx, entry) => {
       grid: hud.grid,
       autoRotate: hud.autoRotate,
       backdrop: hud.backdrop,
+      waterStyle: hud.waterStyle,
       onProgress,
       onState,
       structures: entry.domain === 'world' ? entry.structures : undefined,

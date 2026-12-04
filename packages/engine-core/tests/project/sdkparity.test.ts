@@ -135,7 +135,10 @@ assert.match(csRuntime, /public void RegisterModelGlb\(string assetId, byte\[\] 
 assert.match(gdRuntime, /func register_model_glb\(asset_id: String, glb_path: String\) -> void:/);
 assert.match(csActor, /_runtime\.FindClipMeta\(AssetId, clipName\)/);
 assert.match(gdActor, /_runtime\.find_clip_meta\(asset_id, clip_name\)/);
-assert.match(gdActor, /Animation\.LOOP_LINEAR if bool\(_clip_meta\.get\("loop", false\)\)/);
+assert.match(
+  gdActor,
+  /Animation\.LOOP_LINEAR if \(allow_loop and bool\(_clip_meta\.get\("loop", false\)\)\)/,
+);
 assert.doesNotMatch(csActor, /clip\.events|OnAshfoxVfxCue/);
 assert.doesNotMatch(gdActor, /TYPE_METHOD/);
 for (const kind of ['"vfx"', '"sound"']) {

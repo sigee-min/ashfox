@@ -110,6 +110,7 @@ const readDynamicTables = (r: BitReader): { readonly lit: HuffTable; readonly di
     }
     const repeat =
       sym === 16 ? 3 + readBits(r, 2) : sym === 17 ? 3 + readBits(r, 3) : 11 + readBits(r, 7);
+    if (sym === 16 && i === 0) throw new Error('Invalid DEFLATE repeat code.');
     const val = sym === 16 ? combined[i - 1]! : 0;
     combined.fill(val, i, Math.min(combined.length, i + repeat));
     i += repeat;
@@ -117,47 +118,76 @@ const readDynamicTables = (r: BitReader): { readonly lit: HuffTable; readonly di
   return { lit: buildHuff(combined.subarray(0, hlit)), dist: buildHuff(combined.subarray(hlit)) };
 };
 
-const appendByte = (buf: { data: Uint8Array; len: number }, byte: number): void => {
+interface InflateOut {
+  data: Uint8Array;
+  len: number;
+  readonly maxBytes: number;
+}
+
+const appendByte = (buf: InflateOut, byte: number): void => {
+  if (buf.len >= buf.maxBytes) throw new Error('DEFLATE stream exceeds expected image size.');
   if (buf.len >= buf.data.length) {
-    const next = new Uint8Array(buf.data.length * 2);
+    const nextCap = Math.min(buf.maxBytes, Math.max(buf.len + 1, buf.data.length * 2));
+    const next = new Uint8Array(nextCap);
     next.set(buf.data);
     buf.data = next;
   }
   buf.data[buf.len++] = byte;
 };
 
+const decodeBackRef = (r: BitReader, dist: HuffTable, out: InflateOut, sym: number): void => {
+  const lenIdx = sym - 257;
+  if (lenIdx < 0 || lenIdx >= LEN_BASE.length) throw new Error('Invalid DEFLATE length code.');
+  const length = LEN_BASE[lenIdx]! + readBits(r, LEN_EXTRA[lenIdx]!);
+  const dSym = decodeSym(r, dist);
+  if (dSym >= DIST_BASE.length) throw new Error('Invalid DEFLATE distance code.');
+  const distance = DIST_BASE[dSym]! + readBits(r, DIST_EXTRA[dSym]!);
+  if (distance <= 0 || distance > out.len) {
+    throw new Error('Invalid DEFLATE back-reference distance.');
+  }
+  if (out.len + length > out.maxBytes) {
+    throw new Error('DEFLATE stream exceeds expected image size.');
+  }
+  for (let k = 0; k < length; k += 1) appendByte(out, out.data[out.len - distance]!);
+};
+
 const inflateHuffmanBlock = (
   r: BitReader,
   lit: HuffTable,
   dist: HuffTable,
-  out: { data: Uint8Array; len: number },
+  out: InflateOut,
 ): void => {
   while (true) {
     const sym = decodeSym(r, lit);
     if (sym === 256) break;
-    if (sym < 256) {
-      appendByte(out, sym);
-      continue;
-    }
-    const lenIdx = sym - 257;
-    const length = LEN_BASE[lenIdx]! + readBits(r, LEN_EXTRA[lenIdx]!);
-    const dSym = decodeSym(r, dist);
-    const distance = DIST_BASE[dSym]! + readBits(r, DIST_EXTRA[dSym]!);
-    for (let k = 0; k < length; k += 1) appendByte(out, out.data[out.len - distance]!);
+    if (sym < 256) appendByte(out, sym);
+    else decodeBackRef(r, dist, out, sym);
   }
 };
 
-const inflateStoredBlock = (r: BitReader, out: { data: Uint8Array; len: number }): void => {
+const inflateStoredBlock = (r: BitReader, out: InflateOut): void => {
   r.bitBuf = 0;
   r.bitCount = 0;
+  if (r.pos + 4 > r.data.length) throw new Error('Truncated DEFLATE stored block header.');
   const len = r.data[r.pos]! | (r.data[r.pos + 1]! << 8);
+  const nlen = r.data[r.pos + 2]! | (r.data[r.pos + 3]! << 8);
+  if ((len ^ nlen) !== 0xffff) throw new Error('Corrupted DEFLATE stored block length.');
   r.pos += 4;
+  if (r.pos + len > r.data.length) throw new Error('Truncated DEFLATE stored block payload.');
+  if (out.len + len > out.maxBytes) {
+    throw new Error('DEFLATE stream exceeds expected image size.');
+  }
   for (let i = 0; i < len; i += 1) appendByte(out, r.data[r.pos++]!);
 };
 
-const inflateZlib = (zlib: Uint8Array): Uint8Array => {
+const inflateZlib = (zlib: Uint8Array, maxBytes: number): Uint8Array => {
+  if (zlib.length < 6) throw new Error('Truncated zlib stream.');
   const reader: BitReader = { data: zlib, pos: 2, bitBuf: 0, bitCount: 0 };
-  const out = { data: new Uint8Array(1024), len: 0 };
+  const out: InflateOut = {
+    data: new Uint8Array(Math.min(1024, Math.max(1, maxBytes))),
+    len: 0,
+    maxBytes,
+  };
   let final = 0;
   while (final === 0) {
     final = readBit(reader);
@@ -331,8 +361,16 @@ export const decodePngBytesRgba = (bytes: Uint8Array): DecodedPngRgba | null => 
       idat.set(part, pos);
       pos += part.length;
     }
-    const raw = inflateZlib(idat);
-    if (raw.length < (rowBytes + 1) * parsed.height) return null;
+    const expectedBytes = (rowBytes + 1) * parsed.height;
+    if (
+      !Number.isSafeInteger(expectedBytes) ||
+      expectedBytes <= 0 ||
+      expectedBytes > 128 * 1024 * 1024
+    ) {
+      return null;
+    }
+    const raw = inflateZlib(idat, expectedBytes);
+    if (raw.length < expectedBytes) return null;
     const unfiltered = new Uint8Array(rowBytes * parsed.height);
     for (let y = 0; y < parsed.height; y += 1) {
       unfilterRow(

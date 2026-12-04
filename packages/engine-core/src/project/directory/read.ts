@@ -7,6 +7,11 @@ import { deepFreeze } from '../../immutable';
 import type { DirectoryWorkspace } from './contract';
 import type { DirectoryPack } from './pack';
 import { SDK_TARGETS, type SdkTarget } from '../../sdk/contract';
+import {
+  SettingsInputError,
+  validateSettingsLayer,
+  type AshfoxSettingsOverride,
+} from '../../settings';
 import { failWorkspaceConfig, readClosedRecord } from './validate';
 
 const EXPORT_FORMATS = [
@@ -276,7 +281,7 @@ const readSdkTargets = (raw: unknown): readonly SdkTarget[] => {
 const readWorkspaceRecord = (source: string) => {
   const parsed = parseDirectoryJson(source, '.ashfoxworkspace');
   const isObj = parsed !== null && typeof parsed === 'object';
-  const optKeys = ['packs', 'sdk', 'strictCues'].filter((k) => isObj && k in parsed);
+  const optKeys = ['packs', 'sdk', 'strictCues', 'settings'].filter((k) => isObj && k in parsed);
   const rootKeys = [
     'format',
     'version',
@@ -313,6 +318,17 @@ const readValidatedBuildAndExports = (
   return { buildDir: build.directory as string, packs };
 };
 
+const readWorkspaceSettings = (raw: unknown): AshfoxSettingsOverride => {
+  try {
+    return validateSettingsLayer(raw, '.ashfoxworkspace');
+  } catch (error) {
+    if (error instanceof SettingsInputError) {
+      failWorkspaceConfig(`/settings${error.pointer}`, error.expected, error.actual);
+    }
+    throw error;
+  }
+};
+
 /** Validates and freezes a `.ashfoxworkspace` configuration document. */
 export const readDirectoryWorkspace = (source: string): DirectoryWorkspace => {
   const { record, optKeys } = readWorkspaceRecord(source);
@@ -335,6 +351,7 @@ export const readDirectoryWorkspace = (source: string): DirectoryWorkspace => {
   if (optKeys.has('strictCues') && typeof record.strictCues !== 'boolean') {
     failWorkspaceConfig('/strictCues', 'boolean', record.strictCues);
   }
+  const settings = optKeys.has('settings') ? readWorkspaceSettings(record.settings) : undefined;
   const result: DirectoryWorkspace = deepFreeze({
     format: 'ashfox-workspace',
     version: 2,
@@ -347,6 +364,7 @@ export const readDirectoryWorkspace = (source: string): DirectoryWorkspace => {
     ...(optKeys.has('packs') ? { packs } : {}),
     ...(optKeys.has('sdk') ? { sdk } : {}),
     ...(optKeys.has('strictCues') ? { strictCues: record.strictCues as boolean } : {}),
+    ...(settings ? { settings } : {}),
   });
   validateDeclaredSources(result, packages);
   return result;

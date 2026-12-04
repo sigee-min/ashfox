@@ -57,7 +57,7 @@ export const CLI_USAGE: Readonly<Record<CliVerb, VerbUsage>> = Object.freeze({
   },
   build: {
     synopsis:
-      'build <input> [--json] [--no-cache] [--strict] [--bindings ts|cs|gd] [--sdk three|unity|godot]',
+      'build <input> [--json] [--no-cache] [--strict] [--bindings ts|cs|gd] [--sdk three|unity|godot] [--set <key=value>]',
     summary: 'Build source/workspace outputs declared in source or config',
     options: [
       JSON_OPTION,
@@ -65,6 +65,10 @@ export const CLI_USAGE: Readonly<Record<CliVerb, VerbUsage>> = Object.freeze({
       { flag: '--strict', description: 'Turn build warnings into quality-gate errors' },
       { flag: '--bindings ts|cs|gd', description: 'Generate typed hook bindings' },
       { flag: '--sdk three|unity|godot', description: 'Generate runtime SDK adapters' },
+      {
+        flag: '--set <key=value>',
+        description: 'Override settings (section.key=value, repeatable)',
+      },
     ],
   },
   dev: {

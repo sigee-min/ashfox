@@ -4,6 +4,7 @@ import {
   collectModelCueTarget,
   readDirectoryWorkspace,
   vfxExportWarnings,
+  type AshfoxSettingsOverride,
   type DirectoryFile,
   type GlbPerformanceMetrics,
   type StructureAuditReport,
@@ -95,6 +96,7 @@ export type WorkerTaskInput =
       readonly configuration: string;
       readonly files: readonly DirectoryFile[];
       readonly targets: readonly TargetExportSpec[];
+      readonly settings?: AshfoxSettingsOverride;
     }
   | BuildWorldChunkInput;
 

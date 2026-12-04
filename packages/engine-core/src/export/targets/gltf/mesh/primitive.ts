@@ -16,6 +16,8 @@ interface PrimitiveStreams {
   readonly positions: ArrayLike<number>;
   readonly normals: ArrayLike<number>;
   readonly uvs: ArrayLike<number> | undefined;
+  readonly uv1?: ArrayLike<number> | undefined;
+  readonly waterDepth?: ArrayLike<number> | undefined;
   readonly joints: ArrayLike<number> | undefined;
   readonly colors: ArrayLike<number> | undefined;
   readonly tangents: ArrayLike<number> | undefined;
@@ -46,6 +48,8 @@ const cacheOrderedStreams = (streams: PrimitiveStreams): PrimitiveStreams => {
     positions: remapVertexAttribute(streams.positions, 3, remap),
     normals: remapVertexAttribute(streams.normals, 3, remap),
     uvs: remapOptional(streams.uvs, vertexCount, remap),
+    uv1: remapOptional(streams.uv1, vertexCount, remap),
+    waterDepth: remapOptional(streams.waterDepth, vertexCount, remap),
     joints: remapOptional(streams.joints, vertexCount, remap),
     colors: remapOptional(streams.colors, vertexCount, remap),
     tangents: remapOptional(streams.tangents, vertexCount, remap),
@@ -60,6 +64,8 @@ const preparePrimitiveStreams = (streams: PrimitiveStreams): PrimitiveStreams =>
           positions: streams.positions,
           normals: streams.normals,
           uvs: streams.uvs,
+          uv1: streams.uv1,
+          waterDepth: streams.waterDepth,
           joints: streams.joints,
           colors: streams.colors,
           tangents: streams.tangents,
@@ -72,6 +78,8 @@ const preparePrimitiveStreams = (streams: PrimitiveStreams): PrimitiveStreams =>
           positions: welded.positions,
           normals: welded.normals,
           uvs: welded.uvs,
+          uv1: welded.uv1,
+          waterDepth: welded.waterDepth,
           joints: welded.joints,
           colors: welded.colors,
           tangents: welded.tangents,
@@ -115,6 +123,26 @@ export const addVertexColorAttribute = (
   return vertexColorAttribute(writer.state.accessors.length - 1);
 };
 
+const addFloatAttribute = (
+  writer: GltfBinaryWriter,
+  values: ArrayLike<number>,
+  type: 'VEC2' | 'SCALAR',
+): number => {
+  const f32 = new Float32Array(values.length);
+  for (let i = 0; i < values.length; i += 1) f32[i] = values[i]!;
+  const bufferView = writer.addBufferView(
+    new Uint8Array(f32.buffer, f32.byteOffset, f32.byteLength),
+  );
+  writer.state.bufferViews[bufferView]!.target = 34962;
+  writer.state.accessors.push({
+    bufferView,
+    componentType: 5126,
+    count: type === 'VEC2' ? f32.length / 2 : f32.length,
+    type,
+  });
+  return writer.state.accessors.length - 1;
+};
+
 export const compileGltfPrimitive = (
   writer: GltfBinaryWriter,
   positions: ArrayLike<number>,
@@ -125,11 +153,15 @@ export const compileGltfPrimitive = (
   indices: ArrayLike<number>,
   colors?: LinearVertexColors,
   tangents?: ArrayLike<number>,
+  uv1?: ArrayLike<number>,
+  waterDepth?: ArrayLike<number>,
 ): GltfPrimitive => {
   const streams = preparePrimitiveStreams({
     positions,
     normals,
     uvs,
+    uv1,
+    waterDepth,
     joints,
     colors: colors?.values,
     tangents,
@@ -143,12 +175,20 @@ export const compileGltfPrimitive = (
     streams.colors,
     streams.tangents,
   );
+  const texcoord1 =
+    streams.uv1 !== undefined ? addFloatAttribute(writer, streams.uv1, 'VEC2') : undefined;
+  const depthAcc =
+    streams.waterDepth !== undefined
+      ? addFloatAttribute(writer, streams.waterDepth, 'SCALAR')
+      : undefined;
   return {
     attributes: {
       POSITION: attributes.position,
       NORMAL: attributes.normal,
       ...(attributes.tangent === undefined ? {} : { TANGENT: attributes.tangent }),
       ...(attributes.uv === undefined ? {} : { TEXCOORD_0: attributes.uv }),
+      ...(texcoord1 === undefined ? {} : { TEXCOORD_1: texcoord1 }),
+      ...(depthAcc === undefined ? {} : { _WATER_DEPTH: depthAcc }),
       ...vertexColorAttribute(attributes.color),
       ...(attributes.joints === undefined || attributes.weights === undefined
         ? {}

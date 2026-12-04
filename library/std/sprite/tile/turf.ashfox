@@ -5,7 +5,7 @@ module turf {
     canvas = (32px, 32px);
     roughness = 0.92;
     metallic = 0.0;
-    palette { c0 = #659e3e; c1 = #70aa45; c2 = #7bb54c; c3 = #6f4c35; c4 = #7b563c; c5 = #876143; c6 = #946c4b; c7 = #8d8376; }
+    palette { c0 = #659e3e; c1 = #72ad47; c2 = #725038; c3 = #7e5a40; c4 = #8a6548; c5 = #8d8376; }
     paint soil {
       at = (0px, 0px);
       rows = [
@@ -42,7 +42,7 @@ module turf {
         "dddddddeedddddcdddddcceddddddddd",
         "ddddddeeecccccdddddcccceeedddddd"
       ];
-      colors { a = c0; b = c3; c = c4; d = c5; e = c6; f = c7; }
+      colors { a = c0; b = c2; c = c3; d = c4; e = c4; f = c5; }
       heights = [
         "................................",
         "................................",
@@ -148,7 +148,7 @@ module turf {
         "................................",
         "................................"
       ];
-      colors { a = c0; b = c1; c = c2; d = c4; e = c6; }
+      colors { a = c0; b = c0; c = c1; d = c3; e = c4; }
       heights = [
         "wwwwwwuuuuuuuuuuuuuuuuuuuuuwwwww",
         "wssssuuuuuusussssuuuuuuuussswuww",

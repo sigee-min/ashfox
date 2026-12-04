@@ -1,5 +1,6 @@
 import type { SpriteAuthoringTelemetry } from '../../compiler/sprite/contract';
 import type { SpriteNineSlice, SpriteProfile } from '../../project/sprite/contract';
+import type { AshfoxSettingsOverride } from '../../settings';
 import type { CanonicalTextureRaster } from '../../textures/textureRecipe/raster';
 import type { AuditProfileSource, AuditSubmetric, QualityGrade } from '../contract';
 
@@ -50,6 +51,7 @@ export interface SpriteAuditInput {
 export interface SpriteAuditOptions {
   readonly profile?: SpriteProfile;
   readonly threshold?: number;
+  readonly settings?: AshfoxSettingsOverride;
 }
 
 export interface SpriteAuditReport {

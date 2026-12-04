@@ -204,6 +204,16 @@ const main = async (): Promise<void> => {
     assert.equal(state.selected, 'vfx/arcane_shockwave');
     await new Promise((resolve) => setTimeout(resolve, 300));
     assert.equal((await readState(session.url)).revision, state.revision);
+
+    // Removing a watched subdirectory mid-session must not crash fs.watch; subsequent edits still rebuild.
+    const ephemeralDir = path.join(temp, 'assets', 'ephemeral');
+    fs.mkdirSync(ephemeralDir, { recursive: true });
+    edit(files.sprite, 'spark_cyan = #c8fbff;', 'spark_cyan = #c7fbff;');
+    state = await waitForRevision(session.url, state.revision);
+    fs.rmSync(ephemeralDir, { recursive: true, force: true });
+    edit(files.sprite, 'spark_cyan = #c7fbff;', 'spark_cyan = #c6fbff;');
+    state = await waitForRevision(session.url, state.revision);
+    assert.equal(state.ok, true);
   } finally {
     await session.close();
     controller.abort();

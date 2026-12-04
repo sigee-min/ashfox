@@ -1,0 +1,97 @@
+import * as THREE from 'three';
+import {
+  WORLD_WATER_FRAGMENT_GLSL,
+  WORLD_WATER_VERTEX_GLSL,
+} from '../../../packages/engine-core/src/index.ts';
+
+const isWaterMesh = (obj) => {
+  if (!obj.isMesh) return false;
+  if (obj.name.endsWith('_water')) return true;
+  const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+  return mats.some((m) => m?.name === 'world_water');
+};
+
+/**
+ * Mounts the shared AAA 6-layer WorldWaterShader onto every `*_water` mesh under `root`
+ * with runtime toggle between `'realistic_stylized'` and `'voxel_block'` and clean disposal.
+ */
+export const mountWorldWater = (root, initialStyle = 'realistic_stylized') => {
+  const meshes = new Set();
+  let rippleMap = null;
+  let hasDepth = false;
+  if (root) {
+    root.traverse((obj) => {
+      if (!isWaterMesh(obj)) return;
+      meshes.add(obj);
+      if (obj.geometry?.getAttribute('_water_depth')) hasDepth = true;
+      if (!rippleMap) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          if (m?.normalMap) {
+            rippleMap = m.normalMap;
+            break;
+          }
+        }
+      }
+    });
+  }
+
+  let style = initialStyle === 'voxel_block' ? 'voxel_block' : 'realistic_stylized';
+  let elapsed = 0;
+  let disposed = false;
+
+  const shaderMat =
+    meshes.size > 0
+      ? new THREE.ShaderMaterial({
+          vertexShader: WORLD_WATER_VERTEX_GLSL,
+          fragmentShader: WORLD_WATER_FRAGMENT_GLSL,
+          transparent: true,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+          uniforms: {
+            uTime: { value: 0 },
+            uMode: { value: style === 'voxel_block' ? 1 : 0 },
+            uHasRippleMap: { value: rippleMap ? 1 : 0 },
+            uRippleMap: { value: rippleMap },
+            uHasDepth: { value: hasDepth ? 1 : 0 },
+            uSunDir: { value: new THREE.Vector3(0.45, 0.78, -0.42).normalize() },
+            uSunColor: { value: new THREE.Color(1.0, 0.96, 0.88) },
+            uSkyColor: { value: new THREE.Color('#5c93d4') },
+            uHorizonColor: { value: new THREE.Color('#c6dff4') },
+            uFogColor: { value: new THREE.Color('#cfe4f7') },
+            uFogDensity: { value: 0.0012 },
+          },
+        })
+      : null;
+
+  if (shaderMat) {
+    for (const mesh of meshes) mesh.material = shaderMat;
+  }
+
+  return {
+    setStyle: (next) => {
+      style = next === 'voxel_block' ? 'voxel_block' : 'realistic_stylized';
+      if (shaderMat) shaderMat.uniforms.uMode.value = style === 'voxel_block' ? 1 : 0;
+    },
+    getStyle: () => style,
+    update: (dt, env) => {
+      if (disposed || !shaderMat || !(dt >= 0)) return;
+      elapsed += dt;
+      const u = shaderMat.uniforms;
+      u.uTime.value = elapsed;
+      if (!env) return;
+      if (env.sunDir) u.uSunDir.value.copy(env.sunDir);
+      if (env.sunColor) u.uSunColor.value.copy(env.sunColor);
+      if (env.skyColor) u.uSkyColor.value.copy(env.skyColor);
+      if (env.horizonColor) u.uHorizonColor.value.copy(env.horizonColor);
+      if (env.fogColor) u.uFogColor.value.copy(env.fogColor);
+      if (typeof env.fogDensity === 'number') u.uFogDensity.value = env.fogDensity;
+    },
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      meshes.clear();
+      shaderMat?.dispose();
+    },
+  };
+};

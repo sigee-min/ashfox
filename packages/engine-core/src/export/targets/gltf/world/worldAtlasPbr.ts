@@ -1,7 +1,14 @@
 import type { SpritePixelEvidence } from '../../../../compiler/sprite/contract';
+import { DEFAULT_ASHFOX_SETTINGS, type AshfoxBlockSettings } from '../../../../settings';
 
 /** Relief of an authored height of 1 over a tile that spans one metre of texture. */
-export const TILE_NORMAL_DEPTH_M = 0.05;
+export const TILE_NORMAL_DEPTH_M = 0.025;
+
+/** Normal relief depth in metres scaled by `blocks.normalStrength`. */
+export const tileNormalDepthM = (
+  blocks: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
+): number =>
+  TILE_NORMAL_DEPTH_M * (blocks.normalStrength / DEFAULT_ASHFOX_SETTINGS.blocks.normalStrength);
 
 const FAMILY_WINDOWS = 4;
 
@@ -139,6 +146,7 @@ export const resolveTileTexel = (
 export const tileSurfaceNormals = (
   tile: string,
   surfaces: ReadonlyMap<string, TileSurface>,
+  normalDepthM = TILE_NORMAL_DEPTH_M,
 ): Float32Array => {
   const n = surfaces.get(tile)!.size;
   const h = (x: number, y: number): number => {
@@ -146,7 +154,7 @@ export const tileSurfaceNormals = (
     const s = surfaces.get(t)!;
     return s.height[sy * s.size + sx]!;
   };
-  const scale = TILE_NORMAL_DEPTH_M * n;
+  const scale = normalDepthM * n;
   const out = new Float32Array(n * n * 3);
   for (let y = 0; y < n; y += 1) {
     for (let x = 0; x < n; x += 1) {

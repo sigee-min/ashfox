@@ -127,7 +127,7 @@ module earth {
     canvas = (32px, 32px);
     roughness = 0.85;
     metallic = 0.0;
-    palette { c0 = #4f8630; c1 = #5a9237; c2 = #659e3e; c3 = #70aa45; c4 = #7bb54c; c5 = #88c056; }
+    palette { c0 = #5a9238; c1 = #61993e; c2 = #67a043; c3 = #6ea749; c4 = #74ad4e; }
     paint surface {
       at = (0px, 0px);
       rows = [
@@ -164,7 +164,7 @@ module earth {
         "bbbceeeddccdcdccbcbbdccdeeddbbbb",
         "bbcbddddedddcdccccdcdddeddddbcbb"
       ];
-      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c5; }
+      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c4; }
       heights = [
         "aadaggggigggdgddddgdgggiggggadaa",
         "aaadgiiiigdddgggddgdggggggddaaaa",
@@ -241,7 +241,7 @@ module earth {
     canvas = (32px, 32px);
     roughness = 0.93;
     metallic = 0.0;
-    palette { c0 = #634430; c1 = #6f4c35; c2 = #7b563c; c3 = #876143; c4 = #946c4b; c5 = #7a7064; c6 = #8d8376; }
+    palette { c0 = #6b4c36; c1 = #73533b; c2 = #7b5a41; c3 = #836247; c4 = #7f766a; }
     paint surface {
       at = (0px, 0px);
       rows = [
@@ -278,7 +278,7 @@ module earth {
         "ddeedddddcccddbbcccccbbccccceedd",
         "ddeeeecccbbbbbcddccbbbbcccceeedd"
       ];
-      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c5; g = c6; }
+      colors { a = c0; b = c1; c = c2; d = c3; e = c3; f = c4; g = c4; }
       heights = [
         "llqqqqfff99999gmmgg9999ffffqqfll",
         "llkkkrrlmmaaabbbggaaaa333ffffffl",

@@ -1,4 +1,9 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
+import {
+  DEFAULT_ASHFOX_SETTINGS,
+  resolveSettings,
+  type AshfoxSettingsOverride,
+} from '../../../../settings';
 import { ATLAS_TILE_ORIENTABLE, ATLAS_TILE_UV_RECTS, atlasVariantSlot } from './worldAtlas';
 import { blockOrientation, blockVariant, orientTileLocal, worldBlockHash } from './worldBlockHash';
 import {
@@ -47,6 +52,7 @@ const emitCellTopFaces = (
   originZ: number,
   stepM: number,
   buf: TerrainMeshBuffers,
+  uvRotateGround = true,
 ): void => {
   const uv = new Array<number>(8);
   for (let z = 0; z < n; z += 1) {
@@ -56,7 +62,8 @@ const emitCellTopFaces = (
       const albedoSlot = scratch.slots[idx]!;
       const [bx, bz] = [originX + x * stepM, originZ + z * stepM];
       const hash = worldBlockHash(bx, h - 1, bz, scratch.seed);
-      const orientation = ATLAS_TILE_ORIENTABLE[albedoSlot] === 1 ? blockOrientation(hash) : 0;
+      const orientation =
+        uvRotateGround && ATLAS_TILE_ORIENTABLE[albedoSlot] === 1 ? blockOrientation(hash) : 0;
       fillTileUv(uv, atlasVariantSlot(albedoSlot, blockVariant(hash)), orientation);
       const [x1, z1] = [bx + stepM, bz + stepM];
       pushTerrainQuad(buf, [bx, h, bz, bx, h, z1, x1, h, z1, x1, h, bz], [0, 1, 0], uv);
@@ -110,6 +117,7 @@ interface VoxelRegionOptions {
   readonly downsample?: RegionDownsample;
   readonly macroTops?: MacroUvFrame;
   readonly scratch?: ChunkColumnScratch;
+  readonly settings?: AshfoxSettingsOverride;
 }
 
 /**
@@ -137,12 +145,15 @@ export const buildVoxelRegionMesh = (
   } else {
     fillChunkColumnScratch(product, originX, originZ, actualStep, n, scratch);
   }
+  const uvRotateGround = options.settings
+    ? resolveSettings(options.settings).blocks.uvRotateGround
+    : DEFAULT_ASHFOX_SETTINGS.blocks.uvRotateGround;
   const terrain = createTerrainMeshBuffers();
   const tops = macroTops ? createTerrainMeshBuffers() : null;
   if (tops && macroTops) {
     emitMacroTopFaces(scratch, n, originX, originZ, actualStep, macroTops, tops);
   } else {
-    emitCellTopFaces(scratch, n, originX, originZ, actualStep, terrain);
+    emitCellTopFaces(scratch, n, originX, originZ, actualStep, terrain, uvRotateGround);
   }
   const grid: RiserGrid = {
     product,

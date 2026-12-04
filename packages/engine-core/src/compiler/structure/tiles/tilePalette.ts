@@ -1,3 +1,4 @@
+import { DEFAULT_ASHFOX_SETTINGS, type AshfoxBlockSettings } from '../../../settings';
 import {
   expandRampFive,
   generateHueShiftedRamp,
@@ -55,19 +56,23 @@ const calmTone = (base: string, target: string, weight: number, maxRelDelta = 0.
   return mixOklabHex(base, blended, maxRelDelta / diff);
 };
 
+const contrastScale = (blocks: AshfoxBlockSettings): number =>
+  blocks.groundContrastMax / DEFAULT_ASHFOX_SETTINGS.blocks.groundContrastMax;
+
 export const paintPlanks = (
   baseHex: string,
   seed: number,
   variant: number,
   darkBias = false,
+  blocks: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
 ): readonly TileRect[] => {
   const [t0, t1, t2, t3] = ramp(baseHex, 'wood');
   const mid = darkBias ? mixOklabHex(t1, t2, 0.45) : t2;
-  const alt = calmTone(mid, t1, 0.35, 0.08);
-  const lift = calmTone(mid, t3, 0.28, 0.08);
-  const joint = calmTone(mid, t0, 0.55, 0.11);
-  const grain = calmTone(mid, t1, 0.25, 0.07);
-  const peg = calmTone(joint, t0, 0.35, 0.11);
+  const scale = contrastScale(blocks);
+  const alt = calmTone(mid, t1, 0.35, 0.08 * scale);
+  const lift = calmTone(mid, t3, 0.28, 0.08 * scale);
+  const joint = calmTone(mid, t0, 0.55, 0.11 * scale);
+  const grain = calmTone(mid, t1, 0.25, 0.07 * scale);
   const out: TileRect[] = [r(0, 0, 16, 16, mid)];
   const vSeed = seed + variant * 31;
   for (let row = 0; row < 2; row += 1) {
@@ -75,8 +80,8 @@ export const paintPlanks = (
     const tone = (hash3(row, variant, seed) & 1) === 0 ? mid : alt;
     out.push(r(0, y, 16, 8, tone), r(0, y, 16, 1, lift), r(0, y + 7, 16, 1, joint));
     const jx = (hash3(row + 7, vSeed, 3) % 10) + 3;
-    out.push(r(jx, y, 1, 8, joint), r((jx + 1) % 16, y + 2, 1, 1, peg));
-    out.push(r((jx + 14) % 16, y + 5, 1, 1, peg));
+    out.push(r(jx, y, 1, 8, joint), r((jx + 1) % 16, y + 2, 1, 1, joint));
+    out.push(r((jx + 14) % 16, y + 5, 1, 1, joint));
     const gx = (hash3(row + 13, vSeed, 5) % 8) + 1;
     out.push(r(gx, y + 3, 5, 1, grain), r((gx + 7) % 10, y + 5, 4, 1, lift));
   }
@@ -105,17 +110,21 @@ export const paintLogSide = (
   baseHex: string,
   seed: number,
   variant: number,
+  blocks: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
 ): readonly TileRect[] => {
   const [t0, t1, t2, t3] = ramp(baseHex, 'wood');
-  const furrow = deepTone(t0, 0.34);
+  const scale = contrastScale(blocks);
+  const furrow = calmTone(t1, t0, 0.45, 0.11 * scale);
+  const band = calmTone(t1, t2, 0.4, 0.09 * scale);
+  const lift = calmTone(t1, t3, 0.25, 0.09 * scale);
   const out: TileRect[] = [r(0, 0, 16, 16, t1)];
   for (let x = 0; x < 16; x += 2) {
     const h = hash3(x, variant, seed) % 3;
-    out.push(r(x, 0, 1, 16, h === 0 ? furrow : h === 1 ? t2 : t0));
+    out.push(r(x, 0, 2, 16, h === 0 ? furrow : h === 1 ? band : t1));
   }
   const ky = (hash3(variant, seed, 19) % 10) + 2;
   const kx = (hash3(seed, variant, 23) % 10) + 3;
-  out.push(r(kx, ky, 2, 3, furrow), r(kx + 1, ky + 1, 1, 1, t3));
+  out.push(r(kx, ky, 2, 3, furrow), r(kx + 1, ky + 1, 1, 1, lift));
   return out;
 };
 
@@ -169,9 +178,15 @@ export const paintMasonry = (
   seed: number,
   variant: number,
   moss = false,
+  blocks: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
 ): readonly TileRect[] => {
   const [t0, t1, t2, t3] = ramp(baseHex, preset);
-  const tones = [mixOklabHex(t2, t1, 0.35), t2, t2, mixOklabHex(t2, t3, 0.28)];
+  const scale = contrastScale(blocks);
+  const altA = calmTone(t2, t1, 0.35, 0.09 * scale);
+  const altB = calmTone(t2, t3, 0.28, 0.09 * scale);
+  const hi = calmTone(t2, t3, 0.42, 0.11 * scale);
+  const lo = calmTone(t2, t0, 0.35, 0.11 * scale);
+  const tones = [altA, t2, t2, altB];
   const out: TileRect[] = [r(0, 0, 16, 16, mortarHex)];
   for (let row = 0; row < rows; row += 1) {
     const y0 = Math.floor((row * 16) / rows);
@@ -181,7 +196,7 @@ export const paintMasonry = (
     for (let col = 0; col < 2; col += 1) {
       const bx = (shift + col * 8) % 16;
       const tone = tones[hash3(row * 3 + col, variant, seed) % tones.length]!;
-      pushBrick(out, bx, y0, h, tone, mixOklabHex(tone, t3, 0.24), mixOklabHex(tone, t0, 0.2));
+      pushBrick(out, bx, y0, h, tone, hi, lo);
     }
   }
   if (moss) paintMossOverlay(out, seed, variant);
@@ -203,10 +218,16 @@ export const paintCobble = (
   seed: number,
   variant: number,
   moss = false,
+  blocks: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
 ): readonly TileRect[] => {
   const [t0, t1, t2, t3] = ramp(baseHex, 'stone');
   const mortar = deepTone(t0, 0.28);
-  const fills = [mixOklabHex(t2, t1, 0.35), t2, mixOklabHex(t2, t3, 0.25), t2];
+  const scale = contrastScale(blocks);
+  const altA = calmTone(t2, t1, 0.35, 0.09 * scale);
+  const altB = calmTone(t2, t3, 0.25, 0.09 * scale);
+  const hi = calmTone(t2, t3, 0.42, 0.11 * scale);
+  const lo = calmTone(t2, t0, 0.35, 0.11 * scale);
+  const fills = [altA, t2, altB, t2];
   const out: TileRect[] = [r(0, 0, 16, 16, mortar)];
   for (let i = 0; i < COBBLE_STONES.length; i += 1) {
     const [sx, sy, sw, sh] = COBBLE_STONES[i]!;
@@ -216,18 +237,27 @@ export const paintCobble = (
     const fill = fills[hash3(i + 9, variant, seed) % fills.length]!;
     out.push(
       r(x, sy, w, sh, fill),
-      r(x, sy, Math.max(1, w - 1), 1, mixOklabHex(fill, t3, 0.24)),
-      r(x, sy + sh - 1, w, 1, mixOklabHex(fill, t0, 0.24)),
+      r(x, sy, Math.max(1, w - 1), 1, hi),
+      r(x, sy + sh - 1, w, 1, lo),
     );
   }
   if (moss) paintMossOverlay(out, seed, variant);
   return out;
 };
 
-export const paintSlate = (baseHex: string, seed: number, variant: number): readonly TileRect[] => {
+export const paintSlate = (
+  baseHex: string,
+  seed: number,
+  variant: number,
+  blocks: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
+): readonly TileRect[] => {
   const [t0, t1, t2, t3] = ramp(baseHex, 'stone');
   const edge = deepTone(t0, 0.24);
-  const tones = [mixOklabHex(t2, t1, 0.35), t2, mixOklabHex(t2, t3, 0.22)];
+  const scale = contrastScale(blocks);
+  const altA = calmTone(t2, t1, 0.35, 0.09 * scale);
+  const altB = calmTone(t2, t3, 0.22, 0.09 * scale);
+  const hi = calmTone(t2, t3, 0.38, 0.11 * scale);
+  const tones = [altA, t2, altB];
   const out: TileRect[] = [r(0, 0, 16, 16, edge)];
   for (let row = 0; row < 4; row += 1) {
     const y = row * 4;
@@ -236,11 +266,7 @@ export const paintSlate = (baseHex: string, seed: number, variant: number): read
       const x = (col * 5 + off) % 16;
       const w = Math.min(4, 16 - x);
       const tone = tones[hash3(row * 4 + col, variant, seed) % tones.length]!;
-      out.push(
-        r(x, y, w, 3, tone),
-        r(x, y + 2, w, 1, mixOklabHex(tone, t3, 0.16)),
-        r(x, y + 3, w, 1, edge),
-      );
+      out.push(r(x, y, w, 3, tone), r(x, y + 2, w, 1, hi), r(x, y + 3, w, 1, edge));
     }
   }
   return out;

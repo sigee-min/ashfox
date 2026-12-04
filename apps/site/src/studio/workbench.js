@@ -38,6 +38,8 @@ const queryWorkbenchElements = (root) => ({
   spectatorSpeedEl: root.querySelector('[data-spectator-speed]'),
   lodWrap: root.querySelector('[data-hud-lod-wrap]'),
   lodBtns: [...root.querySelectorAll('[data-hud-lod]')],
+  waterWrap: root.querySelector('[data-hud-water-wrap]'),
+  waterBtns: [...root.querySelectorAll('[data-hud-water]')],
   trisBadge: root.querySelector('[data-hud-tris]'),
   fullscreenBtn: root.querySelector('[data-hud-fullscreen]'),
   motionBar: root.querySelector('[data-motion-bar]'),
