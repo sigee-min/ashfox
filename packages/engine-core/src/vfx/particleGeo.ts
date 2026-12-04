@@ -241,36 +241,67 @@ const matrixToQuat = (
   return [qx / len, qy / len, qz / len, qw / len];
 };
 
-/** Clean axis-aligned +Y to `dir` quaternion with axial spin around `dir`. */
-export const orientationQuat = (dir: Vec3, spinRad: number): VfxQuat => {
+/**
+ * Rotation taking the particle mesh +Y onto `dir`, with axial spin around it.
+ * Columns X = r, Y = dir, Z = r x dir form a right-handed frame (det +1), so
+ * the result is a proper rotation. `prevNormal` parallel-transports the roll
+ * frame from the previous sample so the roll stays continuous in flight.
+ */
+export const particleOrientation = (
+  dir: Vec3,
+  spinRad: number,
+  prevNormal?: Vec3,
+): { readonly quat: VfxQuat; readonly normal: Vec3 } => {
   const up = normalize3(dir);
-  const frame = buildFrameFromTangent(up);
+  const frame = buildFrameFromTangent(up, prevNormal);
   const c = Math.cos(spinRad);
   const s = Math.sin(spinRad);
   const rx = frame.normal[0] * c + frame.binormal[0] * s;
   const ry = frame.normal[1] * c + frame.binormal[1] * s;
   const rz = frame.normal[2] * c + frame.binormal[2] * s;
-  const bx = up[1] * rz - up[2] * ry;
-  const by = up[2] * rx - up[0] * rz;
-  const bz = up[0] * ry - up[1] * rx;
-  return matrixToQuat(rx, up[0], bx, ry, up[1], by, rz, up[2], bz);
+  const bx = ry * up[2] - rz * up[1];
+  const by = rz * up[0] - rx * up[2];
+  const bz = rx * up[1] - ry * up[0];
+  return {
+    quat: matrixToQuat(rx, up[0], bx, ry, up[1], by, rz, up[2], bz),
+    normal: frame.normal,
+  };
 };
 
-/** Keys per eased scale segment; linear glTF interpolation between them. */
-const EASED_SCALE_SAMPLES = 8;
+/** Max scale error of LINEAR glTF playback against the eased evaluator. */
+const SCALE_TRACK_TOLERANCE = 0.004;
+const SCALE_TRACK_MAX_DEPTH = 7;
+
+/**
+ * Split [u0, u1] until LINEAR playback between the ends stays within
+ * tolerance of `evalScalarLifeCurve` at the interior probes, so the exported
+ * track follows the same evaluator the preview uses.
+ */
+const pushEasedSegment = (
+  stops: readonly VfxLifeStop<number>[],
+  u0: number,
+  u1: number,
+  depth: number,
+  push: (u: number, value: number) => void,
+): void => {
+  const v0 = evalScalarLifeCurve(stops, u0);
+  const v1 = evalScalarLifeCurve(stops, u1);
+  const fits = [0.25, 0.5, 0.75].every((f) => {
+    const u = u0 + (u1 - u0) * f;
+    return Math.abs(evalScalarLifeCurve(stops, u) - (v0 + (v1 - v0) * f)) <= SCALE_TRACK_TOLERANCE;
+  });
+  if (fits || depth >= SCALE_TRACK_MAX_DEPTH) return;
+  const mid = (u0 + u1) * 0.5;
+  pushEasedSegment(stops, u0, mid, depth + 1, push);
+  push(mid, evalScalarLifeCurve(stops, mid));
+  pushEasedSegment(stops, mid, u1, depth + 1, push);
+};
 
 export const scaleStopsToTrack = (
   el: CompiledVfxElement,
   duration: number,
 ): { readonly times: number[]; readonly values: number[] } => {
-  const stops: readonly VfxLifeStop<number>[] =
-    el.scaleCurve.length > 0
-      ? el.scaleCurve
-      : [
-          { t: 0, value: 0.7 },
-          { t: 0.4, value: 1 },
-          { t: 1, value: 1.15 },
-        ];
+  const stops = el.scaleCurve;
   const times: number[] = [];
   const values: number[] = [];
   const span = Math.max(0.01, el.endTime - el.startTime);
@@ -285,16 +316,16 @@ export const scaleStopsToTrack = (
     const s = Math.max(0.0001, value);
     values.push(s, s, s);
   };
-  // glTF scale is LINEAR between keys; eased segments are sampled from the
-  // same evaluator preview uses so export and preview agree mid-segment.
+  if (stops.length === 0) {
+    // The evaluator's empty-curve value, held over the element window.
+    push(0, evalScalarLifeCurve(stops, 0));
+    push(1, evalScalarLifeCurve(stops, 1));
+  }
   stops.forEach((stop, i) => {
     const prev = stops[i - 1];
     const easing = prev ? (stop.easing ?? prev.easing) : undefined;
     if (prev && easing && easing !== 'linear') {
-      for (let k = 1; k < EASED_SCALE_SAMPLES; k += 1) {
-        const u = prev.t + ((stop.t - prev.t) * k) / EASED_SCALE_SAMPLES;
-        push(u, evalScalarLifeCurve(stops, u));
-      }
+      pushEasedSegment(stops, prev.t, stop.t, 0, push);
     }
     push(stop.t, stop.value);
   });

@@ -7,13 +7,14 @@ import type {
   VfxParticleShape,
   VfxPrimitiveSpec,
 } from '../../vfx/contract';
-import type { AshfoxExpr, AshfoxNamedBlock } from '../program/syntax/blockAst';
+import type { AshfoxExpr, AshfoxNamedBlock, AshfoxUnit } from '../program/syntax/blockAst';
 import { assertClosedChoice } from '../program/syntax/blockLowering';
 import {
   asChoice,
   asColorRoleList,
   asNumber,
   asNumberCurve,
+  asNumberIn,
   asPointList,
   asRange,
   asVec3,
@@ -180,13 +181,43 @@ const SHAPE_ARITY: Readonly<Record<VfxEmitterShape, readonly [number, number]>> 
   arc: [0, 2],
 };
 
-const shapeParams = (shape: VfxEmitterShape, args: readonly number[]): VfxEmitterShapeParams => {
-  if (shape === 'cone') return { angleDeg: args[0] ?? 45, radius: args[1] ?? 2 };
-  if (shape === 'sphere') return { radius: args[0] ?? 4 };
-  if (shape === 'ring') {
-    return { radius: args[0] ?? 4, ...(args[1] !== undefined ? { innerRadius: args[1] } : {}) };
+const ANGLE_UNITS: ReadonlySet<AshfoxUnit> = new Set(['degree']);
+const LENGTH_UNITS: ReadonlySet<AshfoxUnit> = new Set(['unit']);
+type ShapeArgKind = 'angle' | 'length';
+/** Documented argument order per shape: cone(angle, radius), arc(sweep, radius), ... */
+const SHAPE_ARGS: Readonly<Record<VfxEmitterShape, readonly ShapeArgKind[]>> = {
+  point: [],
+  cone: ['angle', 'length'],
+  sphere: ['length'],
+  ring: ['length', 'length'],
+  box: ['length', 'length', 'length'],
+  arc: ['angle', 'length'],
+};
+
+/** Map authored arguments in documented order; omitted ones resolve in `resolveEmitterShape`. */
+const shapeParams = (
+  shape: VfxEmitterShape,
+  args: readonly number[],
+  span: AshfoxExpr['span'],
+  file: string,
+): VfxEmitterShapeParams | undefined => {
+  if (args.length === 0) return undefined;
+  if (shape === 'cone') {
+    return { angleDeg: args[0]!, ...(args[1] !== undefined ? { radius: args[1] } : {}) };
   }
-  if (shape === 'arc') return { sweepDeg: args[0] ?? 180, radius: args[1] ?? 4 };
+  if (shape === 'sphere') return { radius: args[0]! };
+  if (shape === 'ring') {
+    const inner = args[1];
+    if (inner !== undefined && (inner < 0 || inner > args[0]!)) {
+      failVfx(file, span, 'ring(radius, inner) with 0 <= inner <= radius', String(inner));
+    }
+    return { radius: args[0]!, ...(inner !== undefined ? { innerRadius: inner } : {}) };
+  }
+  if (shape === 'arc') {
+    return { sweepDeg: args[0]!, ...(args[1] !== undefined ? { radius: args[1] } : {}) };
+  }
+  const flat = args.find((v) => v <= 0);
+  if (flat !== undefined) failVfx(file, span, 'box(x, y, z) with positive sizes', String(flat));
   return { size: [args[0]!, args[1]!, args[2]!] };
 };
 
@@ -214,14 +245,13 @@ const readEmitterShape = (
   if (expr.args.length < min || expr.args.length > max) {
     failVfx(file, expr.span, `${shape} with ${min}..${max} arguments`, String(expr.args.length));
   }
-  if (shape === 'point') return { shape };
-  return {
-    shape,
-    params: shapeParams(
-      shape,
-      expr.args.map((a) => asNumber(a, file, env)),
-    ),
-  };
+  const args = expr.args.map((a, i) =>
+    SHAPE_ARGS[shape][i] === 'angle'
+      ? asNumberIn(a, ANGLE_UNITS, `${shape} angle in deg`, file, env)
+      : asNumberIn(a, LENGTH_UNITS, `${shape} length in u`, file, env),
+  );
+  const params = shapeParams(shape, args, expr.span, file);
+  return params ? { shape, params } : { shape };
 };
 
 const readTurbulence = (expr: AshfoxExpr | undefined, file: string, env?: VfxParamEnv) => {

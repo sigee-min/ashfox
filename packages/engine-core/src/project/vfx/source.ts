@@ -1,5 +1,6 @@
 import { deepFreeze } from '../../immutable';
 import {
+  DEFAULT_VFX_SCALE_CURVE,
   VFX_KIND,
   VFX_SCHEMA_VERSION,
   type VfxBlendMode,
@@ -196,13 +197,7 @@ export const readVfxElement = (
     ...(props.has('position') ? { position: asVec3(props.get('position')!, file, env) } : {}),
     ...(props.has('rotation') ? { rotationDeg: asVec3(props.get('rotation')!, file, env) } : {}),
     ...(props.has('spin') ? { spinDeg: asNumber(props.get('spin')!, file, env) } : {}),
-    scaleCurve: scaleExpr
-      ? asNumberCurve(scaleExpr, file, env)
-      : [
-          { t: 0, value: 0.7 },
-          { t: 0.35, value: 1 },
-          { t: 1, value: 1.15 },
-        ],
+    scaleCurve: scaleExpr ? asNumberCurve(scaleExpr, file, env) : DEFAULT_VFX_SCALE_CURVE,
     ...(alphaExpr ? { alphaCurve: asNumberCurve(alphaExpr, file, env) } : {}),
   };
 };
