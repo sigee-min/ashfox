@@ -456,7 +456,7 @@ const flat = surfaceFixture('flat', 'flat', 16, 8, 4, 4);
     irFor([box], [instance('body', [node('cube', 'fractional', fractional, box.surface.symbol)])]),
   );
   assert.equal(result.ok, false);
-  assert.ok(codes(result).includes('asset.value.unsafe-number'));
+  assert.ok(codes(result).includes('asset.geometry-size'));
 }
 
 {
