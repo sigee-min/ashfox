@@ -75,6 +75,21 @@ export type WorldLandmarkKind = (typeof WORLD_LANDMARK_KINDS)[number];
 export const WORLD_ENCOUNTER_TIMES = ['day', 'night', 'any'] as const;
 export type WorldEncounterTime = (typeof WORLD_ENCOUNTER_TIMES)[number];
 
+export const WORLD_VILLAGE_PLANS = ['plaza_ring', 'crossroads', 'main_street', 'hillside'] as const;
+export type WorldVillagePlan = (typeof WORLD_VILLAGE_PLANS)[number];
+
+export const WORLD_VILLAGE_CENTERS = [
+  'well',
+  'fountain',
+  'hearth',
+  'market_square',
+  'none',
+] as const;
+export type WorldVillageCenter = (typeof WORLD_VILLAGE_CENTERS)[number];
+
+export const WORLD_VILLAGE_DRESSINGS = ['low', 'medium', 'high'] as const;
+export type WorldVillageDressing = (typeof WORLD_VILLAGE_DRESSINGS)[number];
+
 export class WorldInputError extends SourceInputError {
   constructor(detail: SourceInputDetail) {
     super(detail);
@@ -162,6 +177,22 @@ interface WorldFlattenSpec {
   readonly elevation?: number;
 }
 
+export interface WorldVillageBuildingSpec {
+  readonly structure: string;
+  readonly alias: string;
+  readonly at?: readonly [number, number];
+  readonly offset?: readonly [number, number, number];
+  readonly facingDeg?: number;
+  readonly span: SourceSpan;
+}
+
+export interface WorldVillageSpec {
+  readonly plan: WorldVillagePlan;
+  readonly center: WorldVillageCenter;
+  readonly dressing?: WorldVillageDressing;
+  readonly buildings: readonly WorldVillageBuildingSpec[];
+}
+
 export interface WorldSettlementSpec {
   readonly name: string;
   readonly at: readonly [number, number];
@@ -169,6 +200,7 @@ export interface WorldSettlementSpec {
   readonly safeZone: number;
   readonly flatten: WorldFlattenSpec;
   readonly places: readonly WorldPlacementSpec[];
+  readonly village?: WorldVillageSpec;
 }
 
 export type WorldWaypointRef =

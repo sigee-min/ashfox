@@ -185,6 +185,33 @@ const drawRoadOverlays = (
   }
 };
 
+const drawSingleSettlementOverlay = (
+  s: WorldProduct['settlements'][number],
+  worldSize: number,
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  span: number,
+  toPx: (wx: number, wz: number) => [number, number],
+): void => {
+  for (const lane of s.village?.lanes ?? []) {
+    drawPolyline(rgba, width, height, lane.points, toPx, [214, 194, 152], 1.0);
+  }
+  const [sx, sy] = toPx(s.at[0], s.at[1]);
+  drawRing(rgba, width, height, sx, sy, Math.max(4, (s.radius / worldSize) * span), [250, 210, 92]);
+  for (const p of s.placements) {
+    const [px, py] = toPx(p.position[0], p.position[2]);
+    drawDisc(rgba, width, height, px, py, 2.2, [232, 92, 68]);
+  }
+  for (const prop of s.village?.props ?? []) {
+    const [px, py] = toPx(prop.position[0], prop.position[2]);
+    const col: readonly [number, number, number] = prop.emitsLight
+      ? [255, 224, 102]
+      : [168, 206, 132];
+    drawDisc(rgba, width, height, px, py, prop.emitsLight ? 1.5 : 1.2, col);
+  }
+};
+
 const drawSettlementAndMarkerOverlays = (
   product: WorldProduct,
   rgba: Uint8Array,
@@ -195,20 +222,7 @@ const drawSettlementAndMarkerOverlays = (
 ): void => {
   const worldSize = product.heightfield.size;
   for (const s of product.settlements) {
-    const [sx, sy] = toPx(s.at[0], s.at[1]);
-    drawRing(
-      rgba,
-      width,
-      height,
-      sx,
-      sy,
-      Math.max(4, (s.radius / worldSize) * span),
-      [250, 210, 92],
-    );
-    for (const p of s.placements) {
-      const [px, py] = toPx(p.position[0], p.position[2]);
-      drawDisc(rgba, width, height, px, py, 2.2, [232, 92, 68]);
-    }
+    drawSingleSettlementOverlay(s, worldSize, rgba, width, height, span, toPx);
   }
   for (const b of product.bridges) {
     const [bx, by] = toPx(b.position[0], b.position[2]);

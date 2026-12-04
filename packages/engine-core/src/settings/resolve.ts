@@ -6,8 +6,11 @@ import {
   type AshfoxBlockSettings,
   type AshfoxSettings,
   type AshfoxSettingsOverride,
+  type AshfoxVillageSettings,
   type AshfoxWaterSettings,
+  type AshfoxWorldSettings,
   type BlockTilePx,
+  type VillageDressingLevel,
   type WaterStyleMode,
 } from './contract';
 
@@ -74,6 +77,25 @@ const AUDIT_SCHEMA: SectionSchema<AshfoxAuditSettings> = {
   maxTileNoiseRate: numberField(0, 1),
 };
 
+const VILLAGE_SCHEMA: SectionSchema<AshfoxVillageSettings> = {
+  dressing: enumField<VillageDressingLevel>(['low', 'medium', 'high'], 'low | medium | high'),
+};
+
+const validateWorldSection = (
+  raw: unknown,
+  sourceLabel: string,
+): AshfoxSettingsOverride['world'] => {
+  if (raw === undefined) return undefined;
+  if (!isPlainRecord(raw)) return fail(sourceLabel, '/world', 'settings object', raw);
+  for (const key of Object.keys(raw)) {
+    if (key !== 'village') {
+      return fail(sourceLabel, `/world/${key}`, 'known key (village)', key);
+    }
+  }
+  const village = validateSection(raw.village, VILLAGE_SCHEMA, sourceLabel, '/world/village');
+  return village ? { village } : {};
+};
+
 const validateSection = <T extends object>(
   raw: unknown,
   schema: SectionSchema<T>,
@@ -107,7 +129,7 @@ export const validateSettingsLayer = (
 ): AshfoxSettingsOverride => {
   if (raw === undefined) return {};
   if (!isPlainRecord(raw)) return fail(sourceLabel, '', 'settings object', raw);
-  const allowed = ['blocks', 'water', 'audit'] as const;
+  const allowed = ['blocks', 'water', 'audit', 'world'] as const;
   for (const key of Object.keys(raw)) {
     if (!allowed.includes(key as (typeof allowed)[number])) {
       return fail(sourceLabel, `/${key}`, `one of (${allowed.join(', ')})`, key);
@@ -116,10 +138,12 @@ export const validateSettingsLayer = (
   const blocks = validateSection(raw.blocks, BLOCKS_SCHEMA, sourceLabel, '/blocks');
   const water = validateSection(raw.water, WATER_SCHEMA, sourceLabel, '/water');
   const audit = validateSection(raw.audit, AUDIT_SCHEMA, sourceLabel, '/audit');
+  const world = validateWorldSection(raw.world, sourceLabel);
   return deepFreeze({
     ...(blocks ? { blocks } : {}),
     ...(water ? { water } : {}),
     ...(audit ? { audit } : {}),
+    ...(world ? { world } : {}),
   });
 };
 
@@ -140,6 +164,7 @@ export const resolveSettings = (
   let blocks = DEFAULT_ASHFOX_SETTINGS.blocks;
   let water = DEFAULT_ASHFOX_SETTINGS.water;
   let audit = DEFAULT_ASHFOX_SETTINGS.audit;
+  let world: AshfoxWorldSettings = DEFAULT_ASHFOX_SETTINGS.world;
   for (let i = 0; i < layers.length; i += 1) {
     const raw = layers[i];
     if (!raw) continue;
@@ -147,8 +172,11 @@ export const resolveSettings = (
     blocks = pickDefined(blocks, layer.blocks);
     water = pickDefined(water, layer.water);
     audit = pickDefined(audit, layer.audit);
+    if (layer.world?.village) {
+      world = { village: pickDefined(world.village, layer.world.village) };
+    }
   }
-  return deepFreeze({ blocks, water, audit });
+  return deepFreeze({ blocks, water, audit, world });
 };
 
 /** Resolves a scalar where an explicit per-asset value wins over injected settings. */

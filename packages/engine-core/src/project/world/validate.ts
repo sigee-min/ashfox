@@ -14,6 +14,29 @@ interface AuthoredCoord {
 const waypointCoords = (refs: readonly WorldWaypointRef[]): Xz[] =>
   refs.flatMap((r) => (r.kind === 'point' ? [r.at] : []));
 
+const pushSettlementCoords = (
+  s: WorldSourceUnit['settlements'][number],
+  spanOf: (item: object) => SourceSpan,
+  out: AuthoredCoord[],
+): void => {
+  out.push({ label: `settlement ${s.name}`, at: s.at, span: spanOf(s) });
+  for (const p of s.places) {
+    out.push({
+      label: `place ${p.alias}`,
+      at: [s.at[0] + p.offset[0], s.at[1] + p.offset[2]],
+      span: p.span,
+    });
+  }
+  for (const b of s.village?.buildings ?? []) {
+    const at: Xz | null = b.at
+      ? b.at
+      : b.offset
+        ? [s.at[0] + b.offset[0], s.at[1] + b.offset[2]]
+        : null;
+    if (at) out.push({ label: `building ${b.alias}`, at, span: b.span });
+  }
+};
+
 const collectAuthoredCoords = (
   unit: Omit<WorldSourceUnit, 'kind' | 'id' | 'outputs' | 'previews' | 'structureImports'>,
   spanOf: (item: object) => SourceSpan,
@@ -23,16 +46,7 @@ const collectAuthoredCoords = (
     for (const at of points) out.push({ label, at, span: spanOf(item) });
   };
   for (const r of unit.regions) add(`region ${r.name}`, r, [r.at]);
-  for (const s of unit.settlements) {
-    add(`settlement ${s.name}`, s, [s.at]);
-    for (const p of s.places) {
-      out.push({
-        label: `place ${p.alias}`,
-        at: [s.at[0] + p.offset[0], s.at[1] + p.offset[2]],
-        span: p.span,
-      });
-    }
-  }
+  for (const s of unit.settlements) pushSettlementCoords(s, spanOf, out);
   for (const r of [...unit.roads, ...unit.routes])
     add(`road ${r.name}`, r, waypointCoords([r.from, ...r.through, r.to]));
   for (const c of unit.caves)
@@ -83,6 +97,21 @@ export const validateWorldBounds = (
   }
 };
 
+const collectImportAliases = (
+  imports: readonly WorldStructureImport[],
+  file: string,
+): ReadonlySet<string> => {
+  const aliases = new Set<string>();
+  for (const imp of imports) {
+    if (!imp.path.startsWith('./') && !imp.path.startsWith('../')) {
+      failWorldImport(file, imp.span, 'relative structure source path', imp.path);
+    }
+    if (aliases.has(imp.alias)) failWorldImport(file, imp.span, 'unique import alias', imp.alias);
+    aliases.add(imp.alias);
+  }
+  return aliases;
+};
+
 /**
  * World imports name structure sources only: each must be a relative `.ashfox` path and be
  * consumed by at least one settlement `place`; every `place` must name an imported alias.
@@ -92,17 +121,10 @@ export const validateStructureImports = (
   settlements: WorldSourceUnit['settlements'],
   file: string,
 ): void => {
-  const aliases = new Set<string>();
-  for (const imp of imports) {
-    if (!imp.path.startsWith('./') && !imp.path.startsWith('../')) {
-      failWorldImport(file, imp.span, 'relative structure source path', imp.path);
-    }
-    if (aliases.has(imp.alias)) failWorldImport(file, imp.span, 'unique import alias', imp.alias);
-    aliases.add(imp.alias);
-  }
+  const aliases = collectImportAliases(imports, file);
   const used = new Set<string>();
   for (const s of settlements) {
-    for (const p of s.places) {
+    for (const p of [...s.places, ...(s.village?.buildings ?? [])]) {
       if (!aliases.has(p.structure)) {
         failWorldImport(file, p.span, 'imported structure alias', p.structure, [...aliases]);
       }

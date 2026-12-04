@@ -14,6 +14,7 @@ import {
   type LinearVertexColors,
   type VertexColorWriter,
 } from '../../../../textures/vertexColor';
+import { buildVillagePropGrid } from './worldVillageProps';
 
 export interface PropGeometry {
   readonly positions: readonly number[];
@@ -465,7 +466,8 @@ const geometryCache = new Map<string, PropGeometry>();
 export const buildProceduralPropGeometry = (asset: string): PropGeometry => {
   const cached = geometryCache.get(asset);
   if (cached) return cached;
-  const geom = meshVoxelGrid(speciesGrid(asset, createRng(hashString(asset))));
+  const grid = buildVillagePropGrid(asset) ?? speciesGrid(asset, createRng(hashString(asset)));
+  const geom = meshVoxelGrid(grid);
   geometryCache.set(asset, geom);
   return geom;
 };

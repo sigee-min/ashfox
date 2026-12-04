@@ -2,6 +2,8 @@ ashfox 1
 world aethelgard_openworld {
   import "../structures/tavern.ashfox" as tavern;
   import "../structures/blacksmith.ashfox" as blacksmith;
+  import "../structures/timber_house.ashfox" as timber_house;
+  import "../structures/thatch_cottage.ashfox" as thatch_cottage;
   import "../structures/dungeon_gate.ashfox" as dungeon_gate;
   outputs = [glb];
 
@@ -63,25 +65,34 @@ world aethelgard_openworld {
   }
 
   settlement crown_market {
-    at = (-52, 34);
-    radius = 22;
-    safe_zone = 26;
-    flatten { blend = 14; }
-    place tavern as golden_flagon { offset = (-10, 0, -4); facing = south; }
-    place blacksmith as royal_anvil { offset = (8, 0, 4); facing = west; }
+    at = (-70, 22);
+    safe_zone = 36;
+    plan = plaza_ring;
+    center = well;
+    dressing = high;
+    buildings {
+      tavern as golden_flagon;
+      blacksmith as royal_anvil;
+      timber_house as guild_hall;
+      thatch_cottage as baker_cottage;
+    }
   }
 
   settlement harbor_keep {
     at = (40, 42);
-    radius = 16;
-    safe_zone = 20;
-    flatten { blend = 12; }
-    place dungeon_gate as east_arch { offset = (0, 0, 0); facing = west; }
+    safe_zone = 34;
+    plan = main_street;
+    center = hearth;
+    dressing = medium;
+    buildings {
+      dungeon_gate as east_arch { facing = west; }
+      thatch_cottage as harbor_watch;
+    }
   }
 
   road king_highway {
     from = crown_market;
-    through = [(-8, 30), (14, 36)];
+    through = [(-44, 34), (-8, 30), (14, 36)];
     to = harbor_keep;
     width = 6;
     max_slope = 0.28;
@@ -95,6 +106,14 @@ world aethelgard_openworld {
     width = 4;
     max_slope = 0.4;
     surface = sand;
+  }
+
+  bridge market_river_bridge {
+    on = king_highway;
+    at = (-44, 34);
+    span = 16;
+    width = 6;
+    style = arch;
   }
 
   bridge limestone_arch {
@@ -122,7 +141,7 @@ world aethelgard_openworld {
 
   poi hearth_lantern {
     asset = wall_lantern;
-    at = (-34, 32);
+    at = (-56, 28);
     facing = east;
     scale = 1.2;
   }
@@ -136,8 +155,8 @@ world aethelgard_openworld {
   landmark citadel_spire {
     kind = citadel;
     at = (-14, -46);
-    elevation = 72;
-    visibility_from = [(-52, 34), (40, 42)];
+    elevation = 108;
+    visibility_from = [(-70, 22), (40, 42)];
   }
 
   zone thornwood_edge {

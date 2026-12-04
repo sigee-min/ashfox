@@ -7,7 +7,7 @@
     {
       "input": "showcase/.ashfoxworkspace",
       "ok": true,
-      "sourceHash": "sha256:b83b2730e401e74aafe1c64d38f08a43390bfb0a9fc16a60161d0e624107f75d",
+      "sourceHash": "sha256:c86bbafb2feae6cb10be140c7b7a72b58280d1aec682d043e28e79f1896ec42c",
       "products": [
         {
           "entry": "sprites/acid_splatter",

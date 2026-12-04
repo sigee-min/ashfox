@@ -12,6 +12,7 @@ import {
   type ChunkColumnScratch,
 } from './worldColumns';
 import { emitCaveInteriorQuads, emitExplicitBridgeGeometry } from './worldFeatures';
+import { emitVillagePlinthGeometry } from './worldPlinth';
 import { chunkLodSteps } from './worldBorder';
 import { RISER_DIRS, emitRiserLine, type RiserGrid } from './worldRisers';
 import {
@@ -101,6 +102,11 @@ const appendRegionFeatures = (
   }
   for (const cave of product.caves) {
     emitCaveInteriorQuads(cave, terrain, originX, originZ, spanM);
+  }
+  for (const s of product.settlements) {
+    for (const plinth of s.village?.plinths ?? []) {
+      emitVillagePlinthGeometry(plinth, terrain, originX, originZ, spanM);
+    }
   }
 };
 

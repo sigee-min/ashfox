@@ -36,9 +36,10 @@ export interface NodeBuildOptions {
 export const hasSettingsOverride = (settings: AshfoxSettingsOverride | undefined): boolean =>
   Boolean(
     settings &&
-    [settings.blocks, settings.water, settings.audit].some(
+    ([settings.blocks, settings.water, settings.audit].some(
       (section) => section !== undefined && Object.keys(section).length > 0,
-    ),
+    ) ||
+      Boolean(settings.world?.village && Object.keys(settings.world.village).length > 0)),
   );
 
 export interface DiskCacheContext {
