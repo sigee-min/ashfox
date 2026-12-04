@@ -7,6 +7,7 @@ import { parseStructureSource } from '../structure';
 import { parseVfxSource } from '../vfx/source';
 import { parseWorldSource } from '../world';
 import { assertWellFormedSourceText } from '../workspace/path';
+import { parseFailureError } from '../source/failure';
 
 export interface NativeSourceMetadata {
   readonly kind: 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world' | 'module';
@@ -88,5 +89,5 @@ export const inspectNativeSource = (source: string, file: string): NativeSourceM
     const mod = parseAnyModule(source, file);
     if (mod) return mod;
   }
-  throw new Error(JSON.stringify(model.diagnostics));
+  throw parseFailureError(file, model.diagnostics);
 };

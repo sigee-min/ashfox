@@ -17,8 +17,8 @@
 | `space` | 선택 FDN-8 트루 스테레오 잔향: `space { [preset = <preset>;] [mix = ...;] [decay = ...;] [damping = ...;] [size = ...;] [pre_delay_ms = ...;] [width = ...;] }` |
 | `voice <id> : <type> { ... }` | 1–16개 보이스(최소 1개 `seq` 스텝 또는 `duck`에서 참조) |
 | `seq <id> { ... }` | 1–32개 시퀀스 (`start = ...;`, `repeat { count = ...; period = ...; }`, `step <id> { ... }`) |
-| `loop` | 선택 `loop { at = <start>..<end>; [xfade = <dur>;] }` (또는 `playback = oneshot;`, 기본값 `oneshot`) |
-| `master` | `master { [gain = <db>; \| target = <lufs>;] peak = <db>; [punch = ...;] [warmth = ...;] [air = ...;] [glue = ...;] [width = ...;] [limit = true;] }`. `target`은 최종(리미터 이후) PCM의 BS.1770 게이트 라우드니스이며 1 LU 이내로 맞지 않으면 빌드가 실패합니다. `gain`과 함께 쓸 수 없습니다. |
+| `loop` | 선택 `loop { at = <start>..<end>; [xfade = <dur>;] }` (또는 `playback = oneshot;`, 기본값 `oneshot`). 모든 원샷은 `duration`에 잘리는 리버브나 FX 꼬리가 클릭을 일으키지 않도록 끝에 20 ms 페이드 아웃이 적용됩니다. |
+| `master` | `master { [gain = <db>; \| target = <lufs>;] peak = <db>; [punch = ...;] [warmth = ...;] [air = ...;] [glue = ...;] [width = ...;] [limit = true;] }`. `gain`과 `target`은 함께 사용할 수 없습니다. `target`이 유일한 라우드니스 기준이며, 모든 변형에 공유되는 단일 트림이 에너지 평균을 목표치로 이동시켜(리미터 이후 재측정) 변형 간 `vary_gain` 차이가 유지됩니다. 트림이 -12..+18 dB를 벗어나거나 오차가 1 LU를 초과하면 빌드가 실패합니다. `target`이 없으면 `gain`이 출력 레벨을 결정합니다. |
 
 ## 단위, 곡선, 엔벨로프, 모듈
 
@@ -39,7 +39,7 @@
   - `: fm` — `pitch = <ctrl>; ratio = <0.25..8>; index = <ctrl>; [vibrato_hz] [vibrato_cents]`.
   - `: vocal` — `pitch = <ctrl>; [vowels = oo -> aa -> uh;] [formants = [...];] [bandwidths = [...];] [breath] [jitter] [roughness] [growl] [chest] [nasal] [rattle]` (LF 성문 파형 + 직렬 4포먼트 필터).
   - `: chirp` — `pitch = <ctrl>; brightness = <ctrl>; [trill_hz] [trill_cents] [trill_depth] [breath] [jitter_cents]`.
-  - `: whoosh` / `: aero_whoosh` — `[velocity = <ctrl>;] [thickness] [doppler] [sweep_pan] [noise_tone]` (속도 세제곱 음압, 스트루할 와류 휘슬, 도플러 변이, 스테레오 패닝; `aero_whoosh` 기본값 `velocity = 1.2`).
+  - `: whoosh` / `: aero_whoosh` — `velocity = <ctrl>; [thickness] [doppler] [sweep_pan] [noise_tone]` (속도 세제곱 음압, 스트루할 와류 휘슬, 도플러 변이, 스테레오 패닝; `whoosh`는 `velocity`가 필수이며 `aero_whoosh`만 생략할 수 있고 이때 `velocity = 1.2`를 씁니다).
   - `: waveguide` — `model = string|blade|creak|pipe; pitch = <ctrl>; [damping] [stiffness] [bow_pressure] [brightness]` (분산형 소수 지연 물리 도파관).
 - **필터 및 EQ**: `highpass = <ctrl>;`, `lowpass = <ctrl>;`, `filter : <lowpass|highpass|bandpass|notch> { cutoff = <ctrl>; [q = <ctrl>;] }` (bandpass는 인라인 `cutoff = <ctrl>; [q = <ctrl>;]` 가능), `eq { [low = (hz, db);] [mid = (hz, db, q);] [high = (hz, db);] }`.
 - **드라이브 및 FX**: `drive : <tape|tube|grit|fold> { amount = <0..10>; }` (또는 `drive = <0..10>;`), 반복 가능한 `fx : <chorus|phaser|delay|shimmer> { ... }` (`time_ms`, `ping_pong`, `shift_semitones`, `damping = <hz>`), `pan = <ctrl>;` (`-1..1`), `duck { by = <voice>; amount = <0..1>; release_ms = <5..2000ms>; }`, `drift { target = <gain|cutoff|pitch|pan>; depth = <0..1>; [rate = <0.05..20hz>;] [seed = <int>;] }`.

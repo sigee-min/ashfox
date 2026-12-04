@@ -40,6 +40,8 @@ try {
     const markdown = fs.readFileSync(path.join(root, 'docs/language', file), 'utf8');
     const examples = [...markdown.matchAll(/```ashfox\n([\s\S]*?)```/g)];
     for (const [index, match] of examples.entries()) {
+      // Module snippets are verified by doctest inside a probe workspace, not standalone CLI build.
+      if (/^\s*module\s+\w+\s*\{/m.test(match[1])) continue;
       const folder = path.join(temp, file + '-' + index);
       fs.mkdirSync(folder);
       const entry = path.join(folder, 'example.ashfox');

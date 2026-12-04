@@ -1,4 +1,5 @@
 import { BuildFailure } from '@ashfox/asset-build';
+import { formatDidYouMean } from '@ashfox/engine-core';
 import { runDevCommand } from '../dev/cli';
 import { runDocsCommand } from '../docs/cli';
 import { runLibraryCommand } from '../library/cli';
@@ -6,8 +7,7 @@ import { runMediaCommand } from '../observe/cli';
 import { runOnboarding } from '../onboarding/cli';
 import { runBuildCommand } from './build';
 import { runCheckCommand } from './check';
-
-type CliVerb = 'init' | 'doctor' | 'check' | 'render' | 'build' | 'dev' | 'library' | 'docs';
+import { CLI_VERBS, formatVerbHelp, isCliVerb, type CliVerb } from './usage';
 
 interface CliCommandContext {
   readonly command: string;
@@ -45,12 +45,16 @@ export const dispatchCliCommand = async (context: CliCommandContext): Promise<vo
     runOnboarding(context.args);
     return;
   }
-  if (!Object.hasOwn(CLI_COMMANDS, context.command)) {
+  if (!isCliVerb(context.command)) {
     throw new BuildFailure(
       'cli.arguments',
-      'Unknown or invalid command. Expected init, doctor, check, render, build, dev, library, or docs.',
+      `Unknown command "${context.command}".${formatDidYouMean(context.command, CLI_VERBS)} Expected ${CLI_VERBS.join(', ')}.`,
       2,
     );
   }
-  await CLI_COMMANDS[context.command as CliVerb](context);
+  if (context.args.slice(1).includes('--help')) {
+    process.stdout.write(formatVerbHelp(context.command));
+    return;
+  }
+  await CLI_COMMANDS[context.command](context);
 };

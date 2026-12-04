@@ -1,0 +1,3 @@
+*.ashfox text eol=lf
+.ashfoxworkspace text eol=lf
+*.mjs text eol=lf

@@ -1,4 +1,5 @@
 import {
+  assertSoundWorkspaceBudget,
   checkWorkspaceModularity,
   computeDirectoryBuildIdentity,
   elaborateModelVariants,
@@ -22,7 +23,7 @@ import {
   type AssetEntryKind,
   type NativeSourceMetadata,
 } from './planLayout';
-import { assertWorkspaceSoundBudget, prepareNodeSound, type PreparedNodeSound } from './soundPlan';
+import { prepareNodeSound, type PreparedNodeSound } from './soundPlan';
 import { resolveStdLibraryFiles } from './stdlib';
 
 export interface PlannedEntry {
@@ -144,7 +145,7 @@ const resolvePlannedEntry = (
     soundBudget.totals.outputFrames += preparedSound.budget.outputFrames;
     soundBudget.totals.eventFrames += preparedSound.budget.eventFrames;
     soundBudget.totals.weightedFrames += preparedSound.budget.weightedFrames;
-    assertWorkspaceSoundBudget(item.path, soundBudget.sources, soundBudget.totals);
+    assertSoundWorkspaceBudget(item.path, soundBudget.sources, soundBudget.totals);
   }
   return {
     kind: meta.kind,

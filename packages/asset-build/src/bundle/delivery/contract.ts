@@ -4,6 +4,7 @@ import {
   hasHooksContent,
   openAssetProject,
   type ExportBundle,
+  type GlbPerformanceKind,
   type GlbPerformanceMetrics,
   type HooksDocument,
 } from '@ashfox/engine-core';
@@ -26,7 +27,6 @@ export type ProductByKind = {
   readonly [K in ProductKind]: Extract<CompiledProduct, { readonly kind: K }>;
 };
 export type OpenedProject = Extract<ReturnType<typeof openAssetProject>, { readonly ok: true }>;
-type GlbPerformanceKind = 'creature' | 'prop' | 'structure' | 'compound';
 
 export interface DeliveryTarget {
   readonly name: string;
@@ -61,23 +61,42 @@ export interface ProductDeliveryStrategy<TProduct extends CompiledProduct> {
   readonly performanceKind?: (product: TProduct) => GlbPerformanceKind | undefined;
 }
 
+interface GlbBudgetResult {
+  readonly metrics?: GlbPerformanceMetrics;
+  readonly warnings: readonly FailureDiagnostic[];
+}
+
+/**
+ * The one budget gate for delivered GLBs, whatever their encoding: an `optimized` target that
+ * misses its budget fails the build, and any other encoding reports a `quality.performance`
+ * warning with the audit's suggested fixes, so default output never ships over budget silently.
+ */
 export const evaluateGlbBudget = (
   target: Pick<DeliveryTarget, 'name' | 'format' | 'encoding'>,
   perfKind: GlbPerformanceKind | undefined,
   files: readonly Artifact[],
-): GlbPerformanceMetrics | undefined => {
-  if (!perfKind || target.format !== 'glb') return undefined;
+  sourcePath?: string,
+): GlbBudgetResult => {
+  if (!perfKind || target.format !== 'glb') return { warnings: [] };
   const glb = files.find((file) => file.path.endsWith('.glb'));
-  if (!glb) return undefined;
+  if (!glb) return { warnings: [] };
   const report = evaluateGlbPerformance(glb.bytes, perfKind);
-  if (target.encoding === 'optimized' && !report.passed) {
-    throw new BuildFailure(
-      'quality.gate',
-      `GLB "${target.name}" exceeded ${perfKind} performance budget: ${report.violations.map((v) => v.message).join(' ')}`,
-      3,
-    );
-  }
-  return report.metrics;
+  if (report.passed) return { metrics: report.metrics, warnings: [] };
+  const message = `GLB "${target.name}" exceeded ${perfKind} performance budget: ${report.violations.map((v) => v.message).join(' ')}`;
+  if (target.encoding === 'optimized') throw new BuildFailure('quality.gate', message, 3);
+  const fixes = report.violations.flatMap((v) => (v.suggestedFix ? [v.suggestedFix.hint] : []));
+  return {
+    metrics: report.metrics,
+    warnings: [
+      {
+        severity: 'warning',
+        code: 'quality.performance',
+        ...(sourcePath ? { file: sourcePath } : {}),
+        message,
+        hint: fixes.join(' '),
+      },
+    ],
+  };
 };
 
 export const appendHooksArtifact = (

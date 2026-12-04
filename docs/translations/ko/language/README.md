@@ -1,6 +1,6 @@
 # Ashfox DSL 레퍼런스
 
-Ashfox DSL은 모델·픽셀 텍스처·사운드·구조물의 원본 형식입니다. 이 레퍼런스는 통합 `ashfox 1` 언어를 설명합니다. 원본은 UTF-8 `.ashfox` 파일로 저장하세요. GLB·PNG·WAV·NBT·JSON은 출력물이므로 에셋을 바꾸려면 원본을 편집하고 버전 관리합니다.
+Ashfox DSL은 모델·픽셀 스프라이트·사운드·VFX·구조물·월드의 원본 형식입니다. 이 레퍼런스는 통합 `ashfox 1` 언어를 설명합니다. 원본은 UTF-8 `.ashfox` 파일로 저장하세요. GLB·PNG·WAV·NBT·JSON은 출력물이므로 에셋을 바꾸려면 원본을 편집하고 버전 관리합니다.
 
 ## 스펙 찾아보기
 
@@ -14,13 +14,14 @@ Ashfox DSL은 모델·픽셀 텍스처·사운드·구조물의 원본 형식입
 | [사운드 문법](sounds.md) | 리터럴 레코드, 소스 변형, 필드 범위, 합성 동작 |
 | [VFX 문법](vfx.md) | 기하 VFX 프리미티브, 절차적 텍스처, 디졸브 스트립, 파티클 이미터 |
 | [구조물 문법](structures.md) | Minecraft `.nbt`·Unity GLB 건축물, 팔레트, 프리팹, 지붕, 단면 보기 |
+| [월드 문법](worlds.md) | 청크 복셀 지형, 지역, 정착지, 도로, 배치 규칙, 바이옴 id |
 | [훅과 스키마](hooks.md) | 모듈화된 `schema`, `anchor`, `volume`, `cue`, `meta`, `zone`, `.hooks.json`, 엔진 바인딩 |
 
 여러 에셋을 다루는 프로젝트는 [워크스페이스 설정](../guides/workspace.md)을 참고하세요. 별도의 JSON 계약이며 모든 원본을 감싸야 하는 래퍼는 아닙니다. 내장 표준 라이브러리(`import "std/..."`, 목록 조회 `ashfox library std list`)를 직접 가져오거나 `ashfox docs <topic>`으로 오프라인 문법 가이드를 열람할 수 있습니다. 완전한 제작 과정은 [모델](../guides/models.md), [스프라이트](../guides/sprites.md), [VFX](../guides/vfx.md), [사운드](../guides/sounds.md)에 있습니다.
 
 ## 소스 형태
 
-모든 파일은 `ashfox 1` 헤더로 시작하고 최상위 단위 하나를 포함합니다. 헤더는 다섯 종류 에셋 모두의 통합 언어 버전을 식별합니다.
+모든 파일은 `ashfox 1` 헤더로 시작하고 최상위 단위 하나를 포함합니다. 헤더는 여섯 종류 에셋(`model`, `sprite`, `sound`, `vfx`, `structure`, `world`) 모두의 통합 언어 버전을 식별합니다.
 
 | 최상위 단위 | 의미 | 허용 내용 |
 | --- | --- | --- |
@@ -32,6 +33,7 @@ Ashfox DSL은 모델·픽셀 텍스처·사운드·구조물의 원본 형식입
 | `sound name { … }` | 효과음 하나 | 오디오 속성, 공간, 보이스, 시퀀스, 변형, 루프·마스터링 설정 |
 | `structure id { … }` | Minecraft·GLB 건축물 | 블록 상태 팔레트, 커스텀 `.ashfox` 소품, 프리팹, 지붕, 단면·실내 연산 |
 | 구조물에서 쓰는 `module id { … }` | 재사용 실내 가구 | 선택적 팔레트와 `export prefab` 모듈 |
+| `world name { … }` | 청크 복셀 월드 하나 | 지형, 대기, 지역, 정착지, 도로, 경로, 동굴, 랜드마크, 구역, 배치 규칙. import 없음 |
 
 모델 진입점의 `model Name { … }` 블록은 선언과 함께 최상위 조립(`settings`, `skeleton`, `motions`, `use`, `connect`)을 직접 담습니다. 스프라이트·사운드·구조물도 바깥 단위 안에 속성을 직접 둡니다. 공용 `module` 선언은 도메인 문맥을 따르며 import가 모듈을 다른 종류의 에셋으로 변환하지 않습니다.
 

@@ -117,7 +117,7 @@ model mercenary_weapon_rack {
   export motion rack_rattle for siege.SiegePropRig {
     duration = 0.5s; fps = 30; loop = once;
     track root.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.08s = (0deg, 0deg, 1.5deg) ease_out; key 0.2s = (0deg, 0deg, -1deg) ease_in_out; key 0.5s = (0deg, 0deg, 0deg) smooth; }
-    cue 0.05s sound "armor_clank" at root;
+    cue 0.05s sound "sword_slash" at root;
   }
 
   settings { density = 16; forward = north; profile = prop; }

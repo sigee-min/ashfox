@@ -7,7 +7,7 @@ import {
   encodeCanonicalPng,
   rasterizeCanonicalTexture,
 } from '../../src';
-import { assertGlbWindingMatchesNormals } from '../support/winding';
+import { assertGlbWindingMatchesNormals, assertWindingMatchesNormals } from '../support/winding';
 import { linearChannelToSrgb } from '../../src/textures/colorSpace';
 
 // 1. Verify 8-bit soft-alpha raster + PNG roundtrip
@@ -118,7 +118,8 @@ if (compiled.ok) {
     const audit = auditVfx(product.vfx);
     assert.equal(audit.passed, true, JSON.stringify(audit.hardGateFailures));
     assert.ok(product.glb.byteLength > 200 && product.glb.byteLength <= 150 * 1024);
-    assert.ok(assertGlbWindingMatchesNormals(product.glb, 'vfx product') > 0);
+    assertWindingMatchesNormals(product.vfx.elements[0]!.mesh, 'vfx element mesh');
+    assert.equal(assertGlbWindingMatchesNormals(product.glb, 'vfx product'), 0);
     assert.equal(product.spec.kind, 'vfx');
     assert.equal(product.bedrock.particles.length, 1);
     assert.equal(product.bedrock.textures.length, 1);
@@ -213,5 +214,6 @@ assert.notEqual(Buffer.compare(glbFade, glbZero), 0);
 const zeroLen = new DataView(glbZero.buffer, glbZero.byteOffset, 16).getUint32(12, true);
 const zeroGltf = JSON.parse(new TextDecoder().decode(glbZero.subarray(20, 20 + zeroLen)));
 assert.equal(zeroGltf.materials[0].pbrMetallicRoughness.baseColorFactor[3], 0);
+assert.ok(assertGlbWindingMatchesNormals(glbZero, 'vfx static glb') > 0);
 
 console.log('vfx end-to-end pipeline ok');

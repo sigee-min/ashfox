@@ -206,6 +206,9 @@ const makeBurst = () => {
   chunk.bind(new THREE.Skeleton([bone]));
   chunk.userData = { ashfoxKind: 'vfx_burst_skin' };
   scene.add(chunk);
+  const frames = chunk.clone();
+  frames.userData = { ashfoxKind: 'vfx_frame_skin' };
+  scene.add(frames);
   return { scene, animations: [new THREE.AnimationClip('burst', 0.3, [])] };
 };
 
@@ -442,14 +445,14 @@ const runRuntimeChecks = async (): Promise<void> => {
   assert.equal(loads.get('vfx/burst.glb'), 1, '3 concurrent VFX spawns share 1 load');
   assert.equal(runtime.getStats().vfx.active, 3);
   let culled = 0;
+  let skinnedVfx = 0;
   scene.traverse((o) => {
-    if (
-      (o as THREE.SkinnedMesh).isSkinnedMesh &&
-      o.userData.ashfoxKind === 'vfx_burst_skin' &&
-      o.frustumCulled
-    )
-      culled += 1;
+    const kind = o.userData.ashfoxKind;
+    if (!(o as THREE.SkinnedMesh).isSkinnedMesh || !String(kind).startsWith('vfx_')) return;
+    skinnedVfx += 1;
+    if (o.frustumCulled) culled += 1;
   });
+  assert.equal(skinnedVfx, 6, 'burst and frame skins of 3 spawns are present');
   assert.equal(culled, 0);
   runtime.update(0.5);
   assert.deepEqual(runtime.getStats().vfx, { active: 0, pooled: 3 });

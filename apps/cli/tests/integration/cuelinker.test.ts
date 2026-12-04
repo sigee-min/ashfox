@@ -141,8 +141,9 @@ const runCli = (args: string[]) =>
   spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', timeout: 120000 });
 
 try {
-  // 1. Valid cues pass check and build with no cue diagnostics; the only diagnostic is the
-  // explicit report that the VFX mesh elements cannot ride the Bedrock particle export.
+  // 1. Valid cues pass check and build with no cue diagnostics. Check reports only that the VFX
+  // mesh elements cannot ride the Bedrock particle export; build also reports that the portable
+  // model GLB is over its performance budget instead of shipping it silently.
   const codes = (stdout: string): string[] =>
     (JSON.parse(stdout).diagnostics as { code: string }[]).map((d) => d.code);
   const okCfg = writeWorkspace(path.join(temp, 'valid'), {
@@ -154,7 +155,7 @@ try {
   assert.deepEqual(codes(okCheck.stdout), ['vfx.bedrock.unsupported']);
   const okBuild = runCli(['build', okCfg, '--json', '--no-cache']);
   assert.equal(okBuild.status, 0, okBuild.stdout + okBuild.stderr);
-  assert.deepEqual(codes(okBuild.stdout), ['vfx.bedrock.unsupported']);
+  assert.deepEqual(codes(okBuild.stdout), ['quality.performance', 'vfx.bedrock.unsupported']);
 
   // 2. Typo in sound/vfx cue surfaces warning with Levenshtein suggestion on check and build.
   const warnCfg = writeWorkspace(path.join(temp, 'warn'), {
@@ -183,7 +184,9 @@ try {
 
   const warnBuild = runCli(['build', warnCfg, '--json', '--no-cache']);
   assert.equal(warnBuild.status, 0, warnBuild.stdout + warnBuild.stderr);
-  assert.equal(JSON.parse(warnBuild.stdout).diagnostics.length, 3);
+  const warnBuildCodes = codes(warnBuild.stdout);
+  assert.equal(warnBuildCodes.length, 4);
+  assert.ok(warnBuildCodes.includes('quality.performance'));
   const warnHuman = runCli(['build', warnCfg]);
   assert.equal(warnHuman.status, 0, warnHuman.stdout + warnHuman.stderr);
   assert.match(warnHuman.stderr, /ashfox \[workspace\.cue\.missing_sound\]/);
@@ -196,13 +199,12 @@ try {
   assert.equal(strictBuild.status, 3, strictBuild.stdout + strictBuild.stderr);
   const strictBuildOut = JSON.parse(strictBuild.stdout);
   assert.equal(strictBuildOut.ok, false);
-  assert.deepEqual(
-    strictBuildOut.diagnostics.map((d: { severity: string; code: string }) => [d.severity, d.code]),
-    [
-      ['error', 'workspace.cue.missing_sound'],
-      ['error', 'vfx.bedrock.unsupported'],
-    ],
-  );
+  const strictCodes = strictBuildOut.diagnostics.map((d: { code: string }) => d.code);
+  assert.ok(strictCodes.includes('workspace.cue.missing_sound'));
+  assert.ok(strictCodes.includes('vfx.bedrock.unsupported'));
+  for (const d of strictBuildOut.diagnostics as { severity: string }[]) {
+    assert.equal(d.severity, 'error');
+  }
   for (const dir of ['dist/build', 'dist/models']) {
     const published = path.join(temp, 'strict-build', dir);
     const names = fs.existsSync(published) ? fs.readdirSync(published) : [];

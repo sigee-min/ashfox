@@ -1,5 +1,5 @@
 import type * as THREE from 'three';
-import type { CompiledVfx, ProjectDocument } from '@ashfox/engine-core';
+import type { CompiledVfx, ProjectDocument, SourceLocation } from '@ashfox/engine-core';
 import type { StructureObservationPayload } from '../structureRender';
 
 export interface DevInspectRef {
@@ -20,6 +20,7 @@ export interface DevDiagnostic {
   readonly file?: string;
   readonly message: string;
   readonly hint?: string;
+  readonly location?: SourceLocation;
 }
 
 /** One declared workspace entry the dev viewer can preview, addressed as `package/entry`. */

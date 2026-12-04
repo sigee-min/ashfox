@@ -4,32 +4,27 @@ import { spawnSync } from 'node:child_process';
 import { AUDIO_POLICY, SOUND_PROFILES } from '@ashfox/audio-core';
 import { BuildFailure } from '@ashfox/asset-build';
 import { SDK_TARGETS, SPRITE_PROFILES } from '@ashfox/engine-core';
+import { CLI_VERBS, commandList, formatVerbHelp, isCliVerb, usageSummary } from '../commands/usage';
 import { renderCapabilities } from '../observe/operations';
 import { findChrome } from './browser';
 
 declare const ASHFOX_VERSION: string;
 declare const ASHFOX_STARTER: Readonly<Record<string, string>>;
-const cliVersion = ASHFOX_VERSION;
+const cliVersion = typeof ASHFOX_VERSION === 'string' ? ASHFOX_VERSION : 'dev';
 export const isOnboardingCommand = (command: string): boolean =>
   ['help', '--help', '--version', 'doctor', 'init'].includes(command);
-const help = `Ashfox ${ASHFOX_VERSION} — game assets from code
+const help = `Ashfox ${cliVersion} — game assets from code
 
 Start in your project folder:
   ashfox init my-game
   ashfox build my-game/.ashfoxworkspace.mjs --json
 
 Commands:
-  init <new-folder>        Create a grouped asset project offline
-  doctor                  Check runtime readiness and machine-readable contract
-  check <input>            Validate sources/builds, inspect structure, and run quality audit
-  render <source>          Render declared PNG/GIF views (--view <name>)
-  build <source|workspace> Build source/workspace outputs declared in source or config
-  dev <source|workspace>   Start live incremental watch server + Three.js viewer
-  library <command>        Browse, search, inspect, or eject built-in std library modules
-  docs [topic]             List documentation topics or print offline Markdown reference
+${commandList()}
 
 --output <file> saves media; existing files are refused.
 --version prints the installed product version. doctor/init/library/docs accept --json.
+ashfox <command> --help (or ashfox help <command>) prints that command's options.
 Full options: https://ashfox.io/docs/guides/cli/
 `;
 export const formatCliResult = (
@@ -149,7 +144,7 @@ const doctorPayload = (capture: boolean, chrome: string | null) => ({
   node: process.version,
   platform: process.platform,
   arch: process.arch,
-  commands: ['init', 'doctor', 'check', 'render', 'build', 'dev', 'library', 'docs'],
+  commands: [...CLI_VERBS],
   exports: { glb: true, gltf: true, png: true, wav: true, ogg: true, java_structure: true },
   capture: { available: capture, executable: chrome },
   ogg: { available: true, builtin: true },
@@ -166,8 +161,7 @@ const doctorPayload = (capture: boolean, chrome: string | null) => ({
   outputs: ['glb', 'gltf', 'png', 'wav', 'java_structure', 'java_block', 'geckolib5', 'bedrock'],
   packs: PACK_CAPABILITIES,
   sdk: { targets: [...SDK_TARGETS], outputDirectory: 'sdk' },
-  usage:
-    'ashfox init <dir>; ashfox doctor; ashfox check <input> [options]; ashfox render <source> [--view <name>] [--output <file>]; ashfox build <source|workspace> [--strict] [--bindings ts|cs|gd] [--sdk three|unity|godot]; ashfox dev <source|workspace> [--port 4173] [--no-open]; ashfox library list | [ns] search <query> | <ns> list|show|eject; ashfox docs [topic]',
+  usage: usageSummary(),
 });
 
 const doctor = (json: boolean): void => {
@@ -202,12 +196,25 @@ const parseJsonCommandArgs = (
   return { positional, json: jsonCount > 0 };
 };
 
+const helpOrVersion = (command: string, args: readonly string[]): string => {
+  const topic = args[1];
+  if (command !== '--version' && args.length === 2 && isCliVerb(topic))
+    return formatVerbHelp(topic);
+  if (args.length > 1) {
+    throw new BuildFailure(
+      'cli.arguments',
+      `Unexpected argument "${topic}"; expected a command name`,
+      2,
+    );
+  }
+  return command === '--version' ? cliVersion + '\n' : help;
+};
+
 export const runOnboarding = (args: readonly string[]): boolean => {
   const command = args[0] ?? 'help';
   if (!isOnboardingCommand(command)) return false;
   if (['help', '--help', '--version'].includes(command)) {
-    if (args.length > 1) throw new BuildFailure('cli.arguments', 'Unexpected argument', 2);
-    process.stdout.write(command === '--version' ? cliVersion + '\n' : help);
+    process.stdout.write(helpOrVersion(command, args));
     return true;
   }
   const { positional, json } = parseJsonCommandArgs(command, args.slice(1));

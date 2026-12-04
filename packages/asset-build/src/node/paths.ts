@@ -11,6 +11,27 @@ export const contained = (root: string, relative: string): string => {
     throw new BuildFailure('path.escape', relative, 2);
   return target;
 };
+/**
+ * Require each existing component of `relative` below `root` to match its directory entry exactly,
+ * so case-insensitive hosts (macOS, Windows) reject the spellings a case-sensitive host cannot open.
+ * A missing component is left to the reader, which reports it.
+ */
+export const assertExactPathCase = (root: string, relative: string, code: string): void => {
+  let current = root;
+  for (const part of relative.split('/')) {
+    const next = path.join(current, part);
+    if (!fs.existsSync(next)) return;
+    const names = fs.readdirSync(current);
+    if (!names.includes(part)) {
+      const found = names.find((name) => name.toLowerCase() === part.toLowerCase()) ?? part;
+      throw new BuildFailure(
+        code,
+        `Path case does not match the file on disk: ${relative} (${found})`,
+      );
+    }
+    current = next;
+  }
+};
 /** Inspect every existing component, including ancestors of the project root. */
 export const noLinks = (target: string): void => {
   const absolute = path.resolve(target),

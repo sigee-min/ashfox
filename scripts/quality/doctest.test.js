@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const { register } = require('ts-node');
-const { extractAshfoxBlocks, verifyBlocks } = require('./doctest');
+const { extractAshfoxBlocks, loadStdFilesFromDisk, verifyBlocks } = require('./doctest');
 
 register({
   transpileOnly: true,
@@ -59,5 +59,36 @@ const unexpectedFail = extractAshfoxBlocks(
   'docs/fail.md',
 );
 assert.equal(verifyBlocks(unexpectedFail, engine, []).length, 1);
+
+// Module blocks compile through the workspace parser, so the documented optional
+// hook field (`field name? : type;`) must parse and a malformed field must fail.
+const moduleBlock = (field) =>
+  [
+    '```ashfox',
+    'ashfox 1',
+    'module rules {',
+    '  export schema Loot : anchor {',
+    `    ${field}`,
+    '  }',
+    '}',
+    '```',
+  ].join('\n');
+const stdFiles = loadStdFilesFromDisk();
+assert.deepEqual(
+  verifyBlocks(
+    extractAshfoxBlocks(moduleBlock('field prefab? : asset;'), 'docs/m.md'),
+    engine,
+    stdFiles,
+  ),
+  [],
+);
+assert.equal(
+  verifyBlocks(
+    extractAshfoxBlocks(moduleBlock('field prefab ! : asset;'), 'docs/m.md'),
+    engine,
+    stdFiles,
+  ).length,
+  1,
+);
 
 console.log('ashfox doctest unit tests ok');

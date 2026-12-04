@@ -51,6 +51,7 @@ const perlin2d = (x: number, y: number, seed: number): number => {
 
 /**
  * Circular 2D Perlin seamless loop modulator.
+ * `seed` is the voice's resolved drift seed (`resolveDriftSeed`).
  * When `loopFrames` is set, snaps cycle count to an integer across `loopFrames`
  * so start and end share exact C^2-continuous phase on the 2D gradient lattice.
  */
@@ -59,11 +60,11 @@ export const sampleCircularDrift = (
   progress: number,
   totalFrames: number,
   spec: VoiceDriftSpec,
+  seed: number,
   loopFrames?: number,
 ): number => {
   const driftRate = Math.max(0.01, spec.rate ?? 0.35);
   const spanFrames = Math.max(1, totalFrames - 1);
-  const seed = (spec.seed ?? 0) >>> 0;
   const hasLoop = loopFrames !== undefined && loopFrames > 0;
   const cycles = hasLoop ? Math.max(1, Math.round(driftRate * (loopFrames / rate))) : 0;
   const theta = hasLoop
@@ -75,6 +76,8 @@ export const sampleCircularDrift = (
 };
 
 interface PitchDriftNode {
+  /** Centre delay in frames; feed the source this far ahead so output frame i reads source frame i. */
+  readonly latency: number;
   readonly process: (inL: number, inR: number, driftVal: number, outLR: Float64Array) => void;
 }
 
@@ -106,6 +109,7 @@ export const createPitchDrift = (rate: number, spec: VoiceDriftSpec): PitchDrift
   );
   let writeIdx = 0;
   return {
+    latency: center,
     process: (inL: number, inR: number, driftVal: number, outLR: Float64Array): void => {
       bufL[writeIdx] = inL;
       bufR[writeIdx] = inR;

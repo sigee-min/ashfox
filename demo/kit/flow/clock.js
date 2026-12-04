@@ -3,14 +3,17 @@ import { finite, clamp } from '../util/math.js';
 /**
  * Clock: time of day as a sim value `tod` in 0..1, read from the current
  * flow phase's `tod` (a number, or `[from, to]` interpolated over the phase `duration`) or a
- * `sky` verb override (`to(t | [from, to], { blend })`, which lasts until the next phase).
- * Frame side only (`sky` order 320) it calls `svc.sky.setTime(tod, { blend })` when tod
- * moved. `music(id | null)` switches the `'music'` audio loop channel; a phase's `music`
+ * `sky` verb override (`to(t | [from, to], { ease })`, which lasts until the next phase).
+ * Frame side only (`sky` order 320) it calls `svc.sky.setTime(tod, { ease })` when tod moved
+ * (`ease` = easing time constant in seconds; the override's, else `cfg.ease`) and
+ * `svc.sky.tick(dt)` every frame, so the sky owns the easing and converges after a jump. `music(id | null)` switches the `'music'` audio loop channel; a phase's `music`
  * key is applied when the phase starts. Phases without a `tod` keep the tod the previous
  * phase ended on.
  */
 
 const EPS = 1e-4;
+/** Seconds the sky takes to cover ~63% of a time-of-day change (exponential easing). */
+const DEFAULT_EASE = 0.6;
 
 const wrap01 = (t) => (t >= 0 && t < 1 ? t : ((t % 1) + 1) % 1);
 
@@ -29,7 +32,7 @@ export const createClock = (K, cfg = {}) => {
   let override = null;
   let music = undefined;
   let shown = null;
-  const blend = cfg.blend ?? 0.85;
+  const ease = cfg.ease ?? DEFAULT_EASE;
   const gain = cfg.musicGain ?? 0.35;
 
   const phaseFraction = () => {
@@ -72,12 +75,15 @@ export const createClock = (K, cfg = {}) => {
     if (def && def.music !== undefined) setMusic(def.music);
   };
 
-  const frame = () => {
+  const frame = (dt) => {
     const t = tod();
-    if (shown !== null && Math.abs(t - shown) < EPS) return;
-    const first = shown === null;
-    shown = t;
-    K.svc.sky.setTime?.(t, { blend: first || K.svc.reducedMotion ? 0 : blend });
+    if (shown === null || Math.abs(t - shown) >= EPS) {
+      const first = shown === null;
+      shown = t;
+      const e = finite(override?.ease) ? override.ease : ease;
+      K.svc.sky.setTime?.(t, { ease: first || K.svc.reducedMotion ? 0 : e });
+    }
+    K.svc.sky.tick?.(dt);
   };
 
   const off = K.on('flow:phase', onPhase);
@@ -85,8 +91,8 @@ export const createClock = (K, cfg = {}) => {
     get tod() {
       return tod();
     },
-    to: (spec, { blend: b } = {}) => {
-      override = { spec, blend: b };
+    to: (spec, { ease: e } = {}) => {
+      override = { spec, ease: e };
       return true;
     },
     music: setMusic,
@@ -107,7 +113,7 @@ export default {
   after: ['flow'],
   install(K) {
     const api = createClock(K, {});
-    K.systems.add({ id: 'clock_sky', phase: 'sky', frame: () => api.frame() });
+    K.systems.add({ id: 'clock_sky', phase: 'sky', frame: (_K, _list, dt) => api.frame(dt) });
     return api;
   },
   dispose: (K) => K.clock?.dispose?.(),

@@ -88,7 +88,7 @@ model gold_coin_pile {
     duration = 0.4s; fps = 30; loop = once;
     track root.scale { key 0s = (1, 1, 1) ease_out; key 0.12s = (1.3, 1.35, 1.3) overshoot; key 0.4s = (0.05, 0.05, 0.05) ease_in; }
     track root.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.4s = (0deg, 180deg, 0deg) ease_in; }
-    cue 0.05s sound "coin_pickup" at root;
+    cue 0.05s sound "loot_pickup" at root;
     cue 0.08s vfx "gold_burst" at root;
   }
 

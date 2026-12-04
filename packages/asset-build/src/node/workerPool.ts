@@ -2,14 +2,12 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { Worker, type Transferable } from 'node:worker_threads';
 import { BuildFailure } from '../bundle/contract';
+import { fromFailureMessage, type FailureMessage } from '../bundle/failure';
 
-interface PoolReply<O> {
+interface PoolReply<O> extends Partial<FailureMessage> {
   readonly id: number;
   readonly ok: boolean;
   readonly value?: O;
-  readonly code?: string;
-  readonly message?: string;
-  readonly exitCode?: number;
 }
 
 interface PoolMessage<I> {
@@ -168,13 +166,7 @@ const handlePoolReply = (ctx: PoolContext, worker: Worker, reply: PoolReply<unkn
   const batch = ctx.activeBatch;
   if (!batch || batch.settled) return;
   if (!reply.ok) {
-    batch.finish(
-      new BuildFailure(
-        reply.code ?? 'build.failure',
-        reply.message ?? 'Worker task failed',
-        reply.exitCode ?? 3,
-      ),
-    );
+    batch.finish(fromFailureMessage(reply, 'Worker task failed'));
     return;
   }
   batch.results[reply.id - batch.offset] = reply.value;

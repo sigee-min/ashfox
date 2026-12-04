@@ -360,9 +360,9 @@ test('sky resolves stages over the day and drives atmosphere.setStage', () => {
   assert.equal(calls[1][1].bake, false, 'small steps do not re-bake');
   sky.setTime(0.56);
   assert.equal(calls[2][1].bake, true);
-  sky.setTime(0.1, { blend: 0.9 });
+  sky.setTime(0.1, { ease: 0.5 });
   const eased = sky.getState().stage;
-  assert.ok(eased.sunElevationDeg > 0, 'blend keeps most of the previous stage');
+  assert.ok(eased.sunElevationDeg > 0, 'ease keeps the previous stage until ticked');
   assert.equal(sky.preset('dusk'), true);
   assert.equal(sky.getState().preset, 'dusk');
   assert.equal(sky.preset('bogus'), false);
@@ -370,10 +370,10 @@ test('sky resolves stages over the day and drives atmosphere.setStage', () => {
   assert.equal(P.createSky({}).setTime(0.3), false, 'no atmosphere is fine');
 
   const nul = P.createNullSky();
-  nul.setTime(0.75, { blend: 0.5 });
+  nul.setTime(0.75, { ease: 0.5 });
   nul.preset('night');
   assert.deepEqual(nul.calls, [
-    { op: 'setTime', t: 0.75, blend: 0.5 },
+    { op: 'setTime', t: 0.75, ease: 0.5 },
     { op: 'preset', name: 'night' },
   ]);
   assert.equal(nul.getState().preset, 'night');

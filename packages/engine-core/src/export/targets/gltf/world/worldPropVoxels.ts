@@ -208,14 +208,14 @@ const fillBlob = (
   grid: VoxelGrid,
   b: Blob,
   rng: () => number,
-  paint: (x: number, y: number, z: number, depth: number) => Rgb,
+  paint: (x: number, y: number, z: number) => Rgb,
   roughness: number,
 ): void => {
   for (let y = Math.max(0, Math.floor(b.cy - b.ry)); y <= Math.ceil(b.cy + b.ry); y += 1) {
     for (let x = Math.floor(b.cx - b.rx); x <= Math.ceil(b.cx + b.rx); x += 1) {
       for (let z = Math.floor(b.cz - b.rz); z <= Math.ceil(b.cz + b.rz); z += 1) {
         const d = Math.hypot((x - b.cx) / b.rx, (y - b.cy) / b.ry, (z - b.cz) / b.rz);
-        if (d <= 1 - rng() * roughness) grid.cells.set(key(x, y, z), paint(x, y, z, d));
+        if (d <= 1 - rng() * roughness) grid.cells.set(key(x, y, z), paint(x, y, z));
       }
     }
   }
@@ -225,21 +225,21 @@ const fillBlobs = (
   grid: VoxelGrid,
   blobs: readonly Blob[],
   rng: () => number,
-  paint: (x: number, y: number, z: number, depth: number) => Rgb,
+  paint: (x: number, y: number, z: number) => Rgb,
   roughness = 0.22,
 ): void => {
   for (const b of blobs) fillBlob(grid, b, rng, paint, roughness);
 };
 
-const foliagePaint =
-  (rng: () => number, base: Rgb, tip: Rgb, top: number, bottom: number) =>
-  (_x: number, y: number, _z: number, depth: number): Rgb => {
-    const h = Math.min(1, Math.max(0, (y - bottom) / Math.max(1, top - bottom)));
-    let rgb = mixRgb(shade(base, 0.72), tip, h * 0.75);
-    rgb = shade(rgb, 0.86 + rng() * 0.26 - depth * 0.08);
-    if (rng() < 0.07) rgb = mixRgb(rgb, tip, 0.6);
-    return rgb;
-  };
+/**
+ * Per-voxel foliage albedo: base hue with brightness jitter and occasional new-growth tips.
+ * Nothing depends on height or depth inside the canopy; that would be baked sky light, and the
+ * only occlusion is the corner AO of `meshVoxelGrid`.
+ */
+const foliagePaint = (rng: () => number, base: Rgb, tip: Rgb) => (): Rgb => {
+  const rgb = shade(base, 0.86 + rng() * 0.26);
+  return rng() < 0.07 ? mixRgb(rgb, tip, 0.6) : rgb;
+};
 
 const addTrunk = (grid: VoxelGrid, height: number, bark: Rgb, rng: () => number, w = 1) => {
   for (let y = 0; y < height; y += 1) {
@@ -277,14 +277,14 @@ const buildBroadleaf = (rng: () => number, leaf: Rgb, tip: Rgb): VoxelGrid => {
       rz: 2.2 + rng(),
     });
   }
-  fillBlobs(grid, blobs, rng, foliagePaint(rng, leaf, tip, 12.5, 5.5));
+  fillBlobs(grid, blobs, rng, foliagePaint(rng, leaf, tip));
   return grid;
 };
 
 const buildConifer = (rng: () => number, leaf: Rgb, tip: Rgb): VoxelGrid => {
   const grid: VoxelGrid = { size: TREE_VOXEL, cells: new Map() };
   addTrunk(grid, 13, BARK, rng);
-  const paint = foliagePaint(rng, leaf, tip, 15, 3);
+  const paint = foliagePaint(rng, leaf, tip);
   const tiers = 5;
   for (let t = 0; t < tiers; t += 1) {
     const y0 = 3 + t * 2.3;
@@ -297,7 +297,7 @@ const buildConifer = (rng: () => number, leaf: Rgb, tip: Rgb): VoxelGrid => {
       0.3,
     );
   }
-  for (let y = 14; y < 16; y += 1) grid.cells.set(key(0, y, 0), paint(0, y, 0, 0));
+  for (let y = 14; y < 16; y += 1) grid.cells.set(key(0, y, 0), paint());
   return grid;
 };
 
@@ -309,7 +309,7 @@ const buildPalm = (rng: () => number, leaf: Rgb, tip: Rgb): VoxelGrid => {
     if (y > 4 && y % 3 === 0) lean += 1;
     grid.cells.set(key(lean, y, 0), shade(bark, y % 2 ? 0.86 : 1.02));
   }
-  const paint = foliagePaint(rng, leaf, tip, 14, 9);
+  const paint = foliagePaint(rng, leaf, tip);
   const fronds = 6;
   for (let f = 0; f < fronds; f += 1) {
     const a = (f / fronds) * Math.PI * 2 + rng() * 0.4;
@@ -317,7 +317,7 @@ const buildPalm = (rng: () => number, leaf: Rgb, tip: Rgb): VoxelGrid => {
       const x = Math.round(lean + Math.cos(a) * s);
       const z = Math.round(Math.sin(a) * s);
       const y = 13 - Math.floor((s * s) / 9);
-      grid.cells.set(key(x, y, z), paint(x, y, z, 0));
+      grid.cells.set(key(x, y, z), paint());
     }
   }
   return grid;
@@ -329,10 +329,8 @@ const buildShrub = (rng: () => number, leaf: Rgb, tip: Rgb, berries: boolean): V
     { cx: 0, cy: 1.6, cz: 0, rx: 2.8, ry: 1.9, rz: 2.6 },
     { cx: 1.4, cy: 1.2, cz: -0.8, rx: 1.8, ry: 1.4, rz: 1.8 },
   ];
-  const paint = foliagePaint(rng, leaf, tip, 3.5, 0);
-  fillBlobs(grid, blobs, rng, (x, y, z, d) =>
-    berries && rng() < 0.08 ? srgb(0.62, 0.12, 0.2) : paint(x, y, z, d),
-  );
+  const paint = foliagePaint(rng, leaf, tip);
+  fillBlobs(grid, blobs, rng, () => (berries && rng() < 0.08 ? srgb(0.62, 0.12, 0.2) : paint()));
   return grid;
 };
 

@@ -84,7 +84,7 @@ export const createSystems = (K) => {
     if (!sys?.id) throw new Error('kit system needs an id');
     const order = Number.isFinite(sys.order) ? sys.order : orderOf(sys.phase, flowOrder);
     const state = { ...sys, cursor: 0, scratch: [] };
-    const platform = { name: sys.id, order };
+    const platform = { name: sys.id, order, realtime: Boolean(sys.realtime) };
     if (sys.run) {
       platform.fixedUpdate = (g, dt) => {
         const all = listFor(state);

@@ -73,9 +73,7 @@ const matchesBiomeOrClimate = (
   biome: WorldBiomeId,
   climateIdx: number,
 ): boolean => {
-  const biomeOk =
-    rule.biomes.includes('any') ||
-    rule.biomes.some((b) => biome === b || biome.includes(b) || b.includes(biome));
+  const biomeOk = rule.biomes.includes('any') || rule.biomes.includes(biome);
   const climate = climateAt(climateIdx);
   return biomeOk && (rule.climates.length === 0 || rule.climates.includes(climate));
 };

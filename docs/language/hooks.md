@@ -10,7 +10,7 @@ Ashfox assets share typed gameplay semantics across `model`, `structure`, `sprit
 
 ## Declaring Schemas in Modules
 
-```text
+```ashfox
 ashfox 1
 module gameplay_rules {
   export schema LootSpawn : anchor {

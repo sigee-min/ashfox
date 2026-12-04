@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
 import {
+  PBR_OCCLUSION_STRENGTH,
   resolveStructureLayerMaterial,
   VFX_RUNTIME_BLEND,
   type MaterialPolicy,
@@ -8,7 +9,7 @@ import {
   type TextureAsset,
 } from '@ashfox/engine-core';
 
-import { createStructureTextureMap } from './sceneMaterials';
+import { createStructurePbrMap, createStructureTextureMap } from './sceneMaterials';
 import { applyVertexColors } from './vertexColor';
 
 type BakedMesh = StructureProduct['bakedMesh'];
@@ -20,13 +21,48 @@ type BakedBatch = BakedMesh['batches'][number];
  */
 const TWILIGHT_EMISSIVE_BOOST = 2.75;
 
+/** Atlas maps of one batch texture: base color plus the PBR data maps the exporter ships. */
+interface StructureBatchMaps {
+  readonly map: THREE.Texture;
+  /** Linear ORM: contact AO in R, roughness in G, metalness in B. */
+  readonly orm: THREE.Texture | null;
+  readonly normal: THREE.Texture | null;
+}
+
+/**
+ * The same PBR projection the glTF material writes: an ORM texture replaces the scalar factors
+ * (1/1) and doubles as the occlusion map at PBR_OCCLUSION_STRENGTH; normals scale by (s, -s).
+ */
+const structurePbrProps = (
+  policy: MaterialPolicy,
+  maps: StructureBatchMaps,
+): THREE.MeshStandardMaterialParameters => ({
+  roughness: maps.orm ? 1 : policy.roughness,
+  metalness: maps.orm ? 1 : policy.metallic,
+  ...(maps.orm
+    ? {
+        roughnessMap: maps.orm,
+        metalnessMap: maps.orm,
+        aoMap: maps.orm,
+        aoMapIntensity: PBR_OCCLUSION_STRENGTH,
+      }
+    : {}),
+  ...(maps.normal
+    ? {
+        normalMap: maps.normal,
+        normalScale: new THREE.Vector2(policy.normalScale, -policy.normalScale),
+      }
+    : {}),
+});
+
 /** Projects the engine structure layer descriptor onto a Three.js material. */
 const buildStructureLayerMaterial = (
   policy: MaterialPolicy,
-  map: THREE.Texture | null,
+  maps: StructureBatchMaps,
   twilight: boolean,
   clipPlanes: THREE.Plane[] | null,
 ): THREE.Material => {
+  const { map } = maps;
   const blended = policy.alphaMode === 'BLEND';
   const shared = {
     map,
@@ -46,8 +82,7 @@ const buildStructureLayerMaterial = (
   const emissive = policy.emissiveFactor;
   return new THREE.MeshStandardMaterial({
     ...shared,
-    roughness: policy.roughness,
-    metalness: policy.metallic,
+    ...structurePbrProps(policy, maps),
     ...(emissive
       ? {
           emissive: new THREE.Color(emissive[0], emissive[1], emissive[2]),
@@ -79,16 +114,22 @@ const createBatchMesh = (
   return mesh;
 };
 
-const resolveBatchTex = (
+const resolveBatchMaps = (
   batch: BakedBatch,
   asset: TextureAsset,
-  texCache: Map<string, THREE.Texture>,
-): THREE.Texture => {
+  texCache: Map<string, StructureBatchMaps>,
+): StructureBatchMaps => {
   const hit = texCache.get(batch.textureId);
   if (hit) return hit;
-  const tex = createStructureTextureMap(asset);
-  texCache.set(batch.textureId, tex);
-  return tex;
+  const mr = asset.pbr?.metallicRoughnessPngBase64;
+  const normal = asset.pbr?.normalPngBase64;
+  const maps: StructureBatchMaps = {
+    map: createStructureTextureMap(asset),
+    orm: mr ? createStructurePbrMap(asset, mr, 'metallic-roughness map') : null,
+    normal: normal ? createStructurePbrMap(asset, normal, 'normal map') : null,
+  };
+  texCache.set(batch.textureId, maps);
+  return maps;
 };
 
 /** Materializes layered structure baked batches and registers textures/materials for disposal. */
@@ -99,19 +140,19 @@ export const appendBakedBatches = (
   clipPlanes: THREE.Plane[] | null,
   disposables: (() => void)[],
 ): void => {
-  const texCache = new Map<string, THREE.Texture>();
+  const texCache = new Map<string, StructureBatchMaps>();
   const matCache = new Map<string, THREE.Material>();
   for (const batch of bakedMesh.batches) {
     if (batch.positions.length === 0 || batch.indices.length === 0) continue;
     const asset = bakedMesh.textures[batch.textureId];
     if (!asset) throw new Error(`Structure batch texture "${batch.textureId}" is missing.`);
-    const map = resolveBatchTex(batch, asset, texCache);
+    const maps = resolveBatchMaps(batch, asset, texCache);
     const matKey = `${batch.layer}:${batch.textureId}:${twilight ? 1 : 0}`;
     const material =
       matCache.get(matKey) ??
       buildStructureLayerMaterial(
         resolveStructureLayerMaterial(batch.layer, asset),
-        map,
+        maps,
         twilight,
         clipPlanes,
       );
@@ -120,6 +161,10 @@ export const appendBakedBatches = (
   }
   disposables.push(() => {
     for (const mat of matCache.values()) mat.dispose();
-    for (const tex of texCache.values()) tex.dispose();
+    for (const { map, orm, normal } of texCache.values()) {
+      map.dispose();
+      orm?.dispose();
+      normal?.dispose();
+    }
   });
 };

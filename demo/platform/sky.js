@@ -66,6 +66,8 @@ export const SKY_PRESETS = Object.freeze({
 });
 
 const BAKE_STEP = 0.03;
+/** Circular tod distance below which easing snaps to the target. */
+const SETTLED = 1e-4;
 
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -167,36 +169,55 @@ export const createSky = ({ atmosphere = null, manifest = null } = {}) => {
   let applied = null;
   let live = false;
   let bakedAt = null;
+  let shown = null;
+  let ease = 0;
 
-  const push = (target, blend, forceBake) => {
-    const keep = finite(blend) ? Math.min(0.999, Math.max(0, blend)) : 0;
-    applied = applied && keep > 0 ? mixStage(applied, target, 1 - keep) : target;
-    const bake = forceBake || bakedAt == null || circDist(bakedAt, t) >= BAKE_STEP;
+  const apply = (forceBake) => {
+    applied = resolveSkyStage(stages, shown);
+    const bake = forceBake || bakedAt == null || circDist(bakedAt, shown) >= BAKE_STEP;
     live = Boolean(atmosphere?.setStage?.(applied, { bake }));
     if (!live) bakedAt = null;
-    else if (bake) bakedAt = t;
+    else if (bake) bakedAt = shown;
     return live;
   };
 
+  /** Eases the shown time toward `t` over `dt` seconds along the shorter way round the day. */
+  const advance = (dt) => {
+    const k = shown !== null && ease > 0 ? Math.exp(-Math.max(0, dt) / ease) : 0;
+    const d = shown === null ? 0 : ((((t - shown) % 1) + 1.5) % 1) - 0.5;
+    shown = k > 0 && Math.abs(d) * k >= SETTLED ? wrap01(shown + d * (1 - k)) : t;
+  };
+  const easing = () => shown !== null && circDist(shown, t) > 0;
+
   return {
     /**
-     * Applies time `t01`. `blend` in [0, 1) is the share of the previously applied stage kept
-     * this call (0 snaps; e.g. 0.9 eases toward the target over successive frames).
+     * Targets time `t01`. `ease` is the time constant in seconds the applied stage eases toward
+     * the target with (0 snaps); `tick(dt)` advances the easing until it converges, so a
+     * time-of-day jump resolves fully whether or not `setTime` is called again.
      */
-    setTime: (t01, { blend = 0 } = {}) => {
+    setTime: (t01, { ease: e = 0 } = {}) => {
       if (!finite(t01)) return false;
       t = wrap01(t01);
-      return push(resolveSkyStage(stages, t), blend, false);
+      ease = finite(e) && e > 0 ? e : 0;
+      advance(0);
+      return apply(false);
+    },
+    /** Advances easing by `dt` seconds; true while the applied stage still moves. */
+    tick: (dt) => {
+      if (!easing()) return false;
+      advance(finite(dt) ? dt : 0);
+      apply(false);
+      return true;
     },
     /** Jumps to a named time ('day', 'dusk', 'night', 'dawn'); unknown names are ignored. */
     preset: (name) => {
       const at = presetTime(name);
       if (at == null) return false;
       t = at;
-      applied = null;
-      return push(resolveSkyStage(stages, t), 0, true);
+      shown = t;
+      return apply(true);
     },
-    getState: () => ({ t, preset: presetAt(t), stage: applied, live }),
+    getState: () => ({ t, preset: presetAt(t), stage: applied, live, easing: easing() }),
   };
 };
 
@@ -209,13 +230,14 @@ export const createNullSky = ({ manifest = null } = {}) => {
   return {
     isNull: true,
     calls,
-    setTime: (t01, { blend = 0 } = {}) => {
-      calls.push({ op: 'setTime', t: t01, blend });
+    setTime: (t01, { ease = 0 } = {}) => {
+      calls.push({ op: 'setTime', t: t01, ease });
       if (!finite(t01)) return false;
       t = wrap01(t01);
       stage = resolveSkyStage(stages, t);
       return false;
     },
+    tick: () => false,
     preset: (name) => {
       calls.push({ op: 'preset', name });
       const at = presetTime(name);
@@ -224,6 +246,6 @@ export const createNullSky = ({ manifest = null } = {}) => {
       stage = resolveSkyStage(stages, t);
       return false;
     },
-    getState: () => ({ t, preset: presetAt(t), stage, live: false }),
+    getState: () => ({ t, preset: presetAt(t), stage, live: false, easing: false }),
   };
 };

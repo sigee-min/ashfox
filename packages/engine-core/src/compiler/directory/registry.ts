@@ -8,10 +8,8 @@ import {
 } from '../../project/directory/declarations';
 import type { RawDeclaredPreview } from '../../project/directory/previewDecl';
 import type { DirectoryFile } from '../../project/directory/contract';
-import { SpriteInputError } from '../../project/sprite/contract';
 import type { SpriteSourceUnit } from '../../project/sprite/source';
-import { StructureInputError } from '../../project/structure';
-import { VfxInputError } from '../../project/vfx/contract';
+import { inputFailure, sourceFailures, type SourceFailure } from '../../project/source/failure';
 import { parseVfxSource } from '../../project/vfx/source';
 import type { AuthoredAssetWorkspace, WorkspaceEntrySelector } from '../../project/workspace';
 import type { CompiledVfx, VfxRecipe } from '../../vfx/contract';
@@ -20,7 +18,6 @@ import type { VfxRuntimeSpec } from '../../vfx/specEmit';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import type { SpriteProduct } from '../sprite/contract';
 import type { StructureAuditEvaluator, StructureProduct } from '../structure/contract';
-import { WorldInputError } from '../../project/world';
 import type { WorldAuditReport } from '../../audit/world';
 import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf';
 import type { WorldProduct } from '../world';
@@ -67,12 +64,7 @@ export type DirectoryProduct = EntryProductBase &
       }
   );
 
-export interface DirectoryDiagnostic {
-  readonly code: string;
-  readonly file: string;
-  readonly message: string;
-  readonly hint?: string;
-}
+export type DirectoryDiagnostic = SourceFailure;
 
 export interface EntryOutput {
   readonly products: DirectoryProduct[];
@@ -167,12 +159,7 @@ const compileSpriteDomain = (
   if (!compiled.result.ok) {
     return {
       ok: false,
-      diagnostics: compiled.result.diagnostics.map((d) => ({
-        code: d.code,
-        file: d.file,
-        message: d.pointer + ': ' + d.expected + '; ' + d.actual,
-        ...(d.hint !== undefined ? { hint: d.hint } : {}),
-      })),
+      diagnostics: compiled.result.diagnostics.map(inputFailure),
     };
   }
   const sprite = compiled.result.products[0]!;
@@ -335,32 +322,20 @@ export const runDomainEntry = (
   return null;
 };
 
-const formatFailureDetail = (error: unknown): { code: string; file: string; hint?: string } => {
-  if (error instanceof SpriteInputError) return error.diagnostic;
-  if (error instanceof StructureInputError) return error.detail;
-  if (error instanceof VfxInputError) return error.diagnostic;
-  if (error instanceof WorldInputError) return error.diagnostic;
+/** Normalizes domain and workspace compile exceptions into closed directory diagnostics. */
+export const compileFailure = (error: unknown): DirectoryFailure => {
+  const carried = sourceFailures(error);
+  if (carried) return { ok: false, diagnostics: carried };
   const hint =
     error instanceof Error && 'hint' in error && typeof error.hint === 'string'
       ? error.hint
       : undefined;
   return {
-    code: 'workspace.compile',
-    file: '.ashfoxworkspace',
-    ...(hint !== undefined ? { hint } : {}),
-  };
-};
-
-/** Normalizes domain and workspace compile exceptions into closed directory diagnostics. */
-export const compileFailure = (error: unknown): DirectoryFailure => {
-  const detail = formatFailureDetail(error);
-  const hint = detail.hint;
-  return {
     ok: false,
     diagnostics: [
       {
-        code: detail.code,
-        file: detail.file,
+        code: 'workspace.compile',
+        file: '.ashfoxworkspace',
         message: error instanceof Error ? error.message : String(error),
         ...(hint !== undefined ? { hint } : {}),
       },

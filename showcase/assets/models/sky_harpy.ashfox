@@ -166,7 +166,7 @@ model sky_harpy {
     track right_wing.rotation { key 0s = (0deg, 0deg, 8deg) smooth; key 1.2s = (0deg, 0deg, 18deg) ease_in_out; key 2.4s = (0deg, 0deg, 8deg) smooth; }
     track tail.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.2s = (4deg, 8deg, 0deg) ease_in_out; key 2.4s = (0deg, 0deg, 0deg) smooth; }
     expression face { at 0s = neutral; at 1.40s..1.52s = blink; }
-    cue 0.8s sound "wing_rustle" at torso;
+    cue 0.8s sound "sword_slash" at torso;
   }
 
   motion wing_flap for winged.WingedRig {
@@ -174,7 +174,7 @@ model sky_harpy {
     wave left_wing.rotation.z = flap(0.8s, down_ratio = 0.38, com_lift = 1.2u) * -24deg;
     wave right_wing.rotation.z = flap(0.8s, down_ratio = 0.38) * 24deg;
     wave head.rotation.x = breath(0.8s, inhale = 0.38) * -4deg;
-    cue 0.3s sound "wing_whoosh" at torso;
+    cue 0.3s sound "sword_slash" at torso;
   }
 
   settings { density = 16; forward = north; profile = creature; }

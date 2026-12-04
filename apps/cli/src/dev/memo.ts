@@ -1,4 +1,4 @@
-import { BuildFailure, type Snapshot } from '@ashfox/asset-build';
+import { BuildFailure, toBuildFailure, type Snapshot } from '@ashfox/asset-build';
 import type { DevDiagnostic } from '@ashfox/render-core';
 
 export type Outcome<T> =
@@ -6,22 +6,14 @@ export type Outcome<T> =
   | { readonly ok: false; readonly diagnostics: readonly DevDiagnostic[] };
 
 export const toViewerDiagnostics = (error: unknown): readonly DevDiagnostic[] => {
-  if (error instanceof BuildFailure) {
-    if (error.diagnostics && error.diagnostics.length > 0) return error.diagnostics;
-    return [
-      {
-        severity: 'error',
-        code: error.code,
-        message: error.message,
-        ...(error.hint !== undefined ? { hint: error.hint } : {}),
-      },
-    ];
-  }
+  const failure = toBuildFailure(error, 'dev.compile', 1);
+  if (failure.diagnostics && failure.diagnostics.length > 0) return failure.diagnostics;
   return [
     {
       severity: 'error',
-      code: 'dev.compile',
-      message: error instanceof Error ? error.message : String(error),
+      code: failure.code,
+      message: failure.message,
+      ...(failure.hint !== undefined ? { hint: failure.hint } : {}),
     },
   ];
 };

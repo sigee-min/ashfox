@@ -92,7 +92,7 @@ model coin_pouch {
     duration = 0.45s; fps = 30; loop = once;
     track root.scale { key 0s = (1, 1, 1) ease_out; key 0.1s = (0.85, 1.25, 0.85) overshoot; key 0.2s = (1.25, 0.9, 1.25) ease_out; key 0.45s = (0.05, 0.05, 0.05) ease_in; }
     track root.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.45s = (0deg, -220deg, 0deg) ease_in; }
-    cue 0.06s sound "coin_pickup" at root;
+    cue 0.06s sound "loot_pickup" at root;
     cue 0.1s vfx "gold_burst" at root;
   }
 

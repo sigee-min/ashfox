@@ -13,19 +13,19 @@
     "stats": {
       "kills": 24,
       "slain": 24,
-      "dealt": 1143.1924,
-      "taken": 286,
+      "dealt": 1112.47,
+      "taken": 260,
       "spawned": 26,
       "raided": 0,
-      "wallsLost": 1,
+      "wallsLost": 0,
       "alliesLost": 0,
       "time": 0
     },
     "byTag": {
-      "wall": 11,
-      "structure": 11,
-      "defence": 11,
-      "static": 17,
+      "wall": 12,
+      "structure": 12,
+      "defence": 12,
+      "static": 18,
       "prop": 6,
       "defenders": 6,
       "ally": 5,
@@ -35,12 +35,10 @@
       "player": 1,
       "horde": 2,
       "sapper": 2,
-      "corpse": 9,
+      "corpse": 11,
       "projectile": 2,
-      "bomb": 1,
-      "debris": 4,
-      "bolt": 1
+      "bomb": 2
     },
-    "hash": "0540ec57"
+    "hash": "d6cd9f97"
   }
 }

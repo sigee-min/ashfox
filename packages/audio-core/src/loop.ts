@@ -55,3 +55,23 @@ export const bakeLoop = (
   }
   return result;
 };
+
+/** Length of the release fade every one-shot ends with. */
+const ONESHOT_RELEASE_SECONDS = 0.02;
+
+/**
+ * One-shot release: a raised-cosine fade over the last 20 ms that reaches
+ * exactly zero on the final frame, so a tail cut by `duration` (reverb, FX
+ * feedback, a sustained layer) ends without a click. Applied after mastering
+ * so no later filter can lift the final frames off zero.
+ */
+export const releaseOneshot = (pcm: Float64Array, channels: 1 | 2, rate: number): Float64Array => {
+  const frames = pcm.length / channels;
+  const fade = Math.min(frames, Math.max(2, Math.round(ONESHOT_RELEASE_SECONDS * rate)));
+  for (let k = 0; k < fade; k += 1) {
+    const w = 0.5 * (1 + Math.cos((Math.PI * (k + 1)) / fade));
+    const at = (frames - fade + k) * channels;
+    for (let ch = 0; ch < channels; ch += 1) pcm[at + ch] = pcm[at + ch]! * w;
+  }
+  return pcm;
+};

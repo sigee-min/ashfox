@@ -1,3 +1,4 @@
+import { SourceInputError, type SourceInputDetail } from '../source/failure';
 import type { AshfoxExpr } from '../program/syntax/blockAst';
 import type { DesignCheck } from '../program/syntax/designExtract';
 import type { ProgramToken } from '../program/syntax/lex';
@@ -295,21 +296,9 @@ export interface StructureSourceUnit {
   readonly ops: readonly StructureOp[];
 }
 
-interface StructureDiagnosticDetail {
-  readonly code: string;
-  readonly file: string;
-  readonly pointer: string;
-  readonly expected: string;
-  readonly actual: string;
-  readonly hint?: string;
-}
-
-export class StructureInputError extends Error {
-  constructor(readonly detail: StructureDiagnosticDetail) {
-    super(
-      `${detail.pointer}: expected ${detail.expected}; got ${detail.actual}` +
-        (detail.hint ? ` ${detail.hint}` : ''),
-    );
+export class StructureInputError extends SourceInputError {
+  constructor(detail: SourceInputDetail) {
+    super(detail);
     this.name = 'StructureInputError';
   }
 }

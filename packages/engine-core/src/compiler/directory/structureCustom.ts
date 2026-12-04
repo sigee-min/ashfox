@@ -3,6 +3,11 @@ import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/
 import type { AssetSourceParseResult } from '../../project/program/asset/contract';
 import { parseAssetSource } from '../../project/program/asset/parse';
 import {
+  parseFailureError,
+  SourceFailureError,
+  workspaceFailures,
+} from '../../project/source/failure';
+import {
   buildStdPackageEntry,
   isStdLibraryLogicalPath,
   isVirtualLibrarySpecifier,
@@ -127,9 +132,7 @@ const collectModelClosure = (
   visiting.add(entryPath);
   const parsed = parseAssetCached(entryPath, file.source, assetUnits);
   if (!parsed.unit || parsed.diagnostics.length > 0) {
-    throw new Error(
-      `Custom model parse failed (${entryPath}): ${JSON.stringify(parsed.diagnostics)}`,
-    );
+    throw parseFailureError(entryPath, parsed.diagnostics);
   }
   collected.set(entryPath, file);
   for (const imp of parsed.unit.imports) {
@@ -204,18 +207,13 @@ export const compileImportedModel = (
     },
   };
   const sealed = sealWorkspaceCandidate(base, files, manifest, DEFAULT_WORKSPACE_LIMITS);
-  if (!sealed.ok)
-    throw new Error(
-      `Custom model seal failed (${modelPath}): ${JSON.stringify(sealed.diagnostics)}`,
-    );
+  if (!sealed.ok) throw new SourceFailureError(workspaceFailures(sealed.diagnostics, modelPath));
   const compiled = compileAssetWorkspaceEntry(sealed.value, {
     packageName: 'custom',
     entryName: entryUnit.id,
   });
   if (!compiled.ok)
-    throw new Error(
-      `Custom model compile failed (${modelPath}): ${JSON.stringify(compiled.diagnostics)}`,
-    );
+    throw new SourceFailureError(workspaceFailures(compiled.diagnostics, modelPath));
   cache.set(modelPath, Object.freeze({ model: compiled.model, closurePaths }));
   return compiled.model;
 };

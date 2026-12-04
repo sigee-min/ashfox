@@ -11,6 +11,8 @@ import {
 } from '@ashfox/asset-build';
 import {
   openAssetProject,
+  SourceFailureError,
+  workspaceFailures,
   encodeCanonicalPng,
   inspectNativeSource,
   isStdLibraryLogicalPath,
@@ -253,7 +255,8 @@ export const prepare = (snapshot: Snapshot): Prepared => {
     entry: product.entry,
     identity: { id: 'observe', revision: compiled.buildKey, createdAt: '2000-01-01T00:00:00.000Z' },
   });
-  if (!opened.ok) throw new BuildFailure('observe.model', JSON.stringify(opened));
+  if (!opened.ok)
+    throw new SourceFailureError(workspaceFailures(opened.diagnostics, product.sourcePath));
   return {
     kind: 'model',
     revision: compiled.sourceHash,

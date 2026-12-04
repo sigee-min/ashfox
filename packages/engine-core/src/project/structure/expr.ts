@@ -17,7 +17,7 @@ const failExprSyntax = (cursor: Cursor, expected: string): never => {
   throw new StructureInputError({
     code: 'structure.syntax',
     file: cursor.file,
-    pointer: `line:${token.span.start.line}:${token.span.start.column}`,
+    span: token.span,
     expected,
     actual: token.value || 'EOF',
   });

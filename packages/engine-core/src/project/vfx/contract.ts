@@ -1,23 +1,13 @@
+import { SourceInputError, type SourceInputDetail } from '../source/failure';
 import type { RawDeclaredOutput } from '../directory/declarations';
 import type { RawDeclaredPreview } from '../directory/previewDecl';
 import type { AshfoxBareStmt, AshfoxExpr, AshfoxNamedBlock } from '../program/syntax/blockAst';
 import type { DesignCheck } from '../program/syntax/designExtract';
 import type { VfxPalette, VfxRecipe } from '../../vfx/contract';
 
-interface VfxInputDiagnostic {
-  readonly code: string;
-  readonly file: string;
-  readonly pointer: string;
-  readonly expected: string;
-  readonly actual: string;
-  readonly hint?: string;
-}
-
-export class VfxInputError extends Error {
-  constructor(readonly diagnostic: VfxInputDiagnostic) {
-    super(
-      `${diagnostic.file}:${diagnostic.pointer}: expected ${diagnostic.expected}, got ${diagnostic.actual}`,
-    );
+export class VfxInputError extends SourceInputError {
+  constructor(detail: SourceInputDetail) {
+    super(detail);
     this.name = 'VfxInputError';
   }
 }

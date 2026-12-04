@@ -204,7 +204,7 @@ model goblin_sapper {
     track left_shin.rotation { key 0s = (0deg, 0deg, 0deg) ease_in; key 0.55s = (-42deg, 0deg, 0deg) snap; key 1.0s = (0deg, 0deg, 0deg) smooth; }
     track left_foot.rotation { key 0s = (0deg, 0deg, 0deg) ease_in; key 0.55s = (16deg, 0deg, 0deg) snap; key 1.0s = (0deg, 0deg, 0deg) smooth; }
     expression face { at 0s = neutral; at 0.25s..0.75s = fierce; }
-    cue 0.55s sound "fuse_throw" at weapon_tip;
+    cue 0.55s sound "sword_slash" at weapon_tip;
   }
 
   settings { density = 16; forward = north; profile = creature; }

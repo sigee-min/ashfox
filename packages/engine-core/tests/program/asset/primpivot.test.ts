@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 
 import {
   compileDirectoryWorkspace,
@@ -124,6 +126,42 @@ const validator = require('gltf-validator') as {
   }>;
 };
 
+// `axis`, `slope` and `sides` are optional with compiler defaults; the model reference table
+// must say so instead of listing them as required.
+const checkDocumentedDefaults = (): void => {
+  const bare = source
+    .replace('top_scale = (0.4, 0.4); axis = y;', 'top_scale = (0.4, 0.4);')
+    .replace('slope = north; ', '')
+    .replace('sides = 8; axis = y; ', '');
+  const compiled = compileDirectoryWorkspace(wsConfig, [
+    { path: 'assets/models/main.ashfox', source: bare },
+  ]);
+  assert.equal(compiled.ok, true, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
+  const prod = compiled.ok ? compiled.products[0]! : null;
+  const nodes = prod?.kind === 'model' ? prod.model.scene.nodes : {};
+  const taper = nodes['prop/root/t_rot'];
+  const wedge = nodes['prop/root/w_rot'];
+  const cyl = nodes['prop/root/cyl_rot'];
+  assert.ok(taper?.kind === 'taper' && taper.axis === 'y');
+  assert.ok(wedge?.kind === 'wedge' && wedge.slope === 'north');
+  assert.ok(cyl?.kind === 'cylinder' && cyl.axis === 'y' && cyl.sides === 8);
+  const doc = fs.readFileSync(
+    path.resolve(__dirname, '../../../../../docs/language/model.md'),
+    'utf8',
+  );
+  for (const [kind, option, fallback] of [
+    ['taper', 'axis', 'y'],
+    ['wedge', 'slope', 'north'],
+    ['cylinder', 'axis', 'y'],
+    ['cylinder', 'sides', '8'],
+  ] as const) {
+    const row = doc.split('\n').find((line) => line.startsWith(`| \`${kind}\` |`));
+    const [, , required = '', optional = ''] = row?.split(/(?<!\\)\|/) ?? [];
+    assert.ok(!required.includes(`\`${option}\``), `${kind}.${option} is not required`);
+    assert.match(optional, new RegExp(`\`${option}\` \\([^)]*default \`${fallback}\``));
+  }
+};
+
 const run = async (): Promise<void> => {
   const compiled = compileDirectoryWorkspace(wsConfig, [
     { path: 'assets/models/main.ashfox', source },
@@ -216,6 +254,7 @@ const run = async (): Promise<void> => {
     posAcc.max[0]! <= 0.55 && posAcc.min[0]! >= -0.2,
     `expected co-located X bounds, got [${posAcc.min[0]}, ${posAcc.max[0]}]`,
   );
+  checkDocumentedDefaults();
   console.log('custom primitive pivot shift regression tests ok');
 };
 

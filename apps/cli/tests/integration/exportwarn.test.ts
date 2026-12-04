@@ -161,8 +161,19 @@ const expectedWarnings = ['crate', 'hut'].map((name) => ({
   hint: 'Delete the hidden cube.',
 }));
 
-const assertWarnings = (label: string, bundle: CompiledBundle): void =>
-  assert.deepEqual(bundle.warnings, expectedWarnings, label);
+const assertWarnings = (label: string, bundle: CompiledBundle): void => {
+  const warnings = bundle.warnings ?? [];
+  assert.deepEqual(
+    warnings.filter((w) => w.code === 'cube.fully_occluded'),
+    expectedWarnings,
+    label,
+  );
+  assert.equal(
+    warnings.filter((w) => w.code === 'quality.performance').length,
+    2,
+    `${label}: expected quality.performance warnings from crate and hut`,
+  );
+};
 
 const runEndToEnd = async (): Promise<void> => {
   const cfg = writeWorkspace(path.join(temp, 'workspace'));

@@ -64,4 +64,5 @@ export {
   type CanonicalTextureRaster,
 } from '../textures/textureRecipe/raster';
 export { canonicalRgbaDigest, encodeCanonicalPng } from '../textures/textureRecipe/png';
+export { decodePngBase64Rgba } from '../audit/raster/pngDecode';
 export type { TextureComposition } from '../textures/textureRecipe/types';

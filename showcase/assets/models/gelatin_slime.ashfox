@@ -66,7 +66,7 @@ model gelatin_slime {
     track core.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.0s = (6deg, 10deg, 0deg) ease_in_out; key 2.0s = (0deg, 0deg, 0deg) smooth; }
     track crest.rotation { key 0s = (0deg, 0deg, -4deg) smooth; key 1.0s = (0deg, 0deg, 4deg) ease_in_out; key 2.0s = (0deg, 0deg, -4deg) smooth; }
     expression face { at 0s = neutral; at 1.30s..1.42s = blink; }
-    cue 0.5s sound "slime_jiggle" at body;
+    cue 0.5s sound "slime_bounce" at body;
   }
 
   motion bounce_hop for slime.SlimeRig {
@@ -76,7 +76,7 @@ model gelatin_slime {
     track core.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.4s = (-14deg, 0deg, 0deg) ease_out; key 0.8s = (0deg, 0deg, 0deg) smooth; }
     track crest.rotation { key 0s = (6deg, 0deg, 0deg) smooth; key 0.45s = (-14deg, 0deg, 0deg) ease_out; key 0.8s = (6deg, 0deg, 0deg) smooth; }
     expression face { at 0s = neutral; at 0.2s..0.6s = fierce; }
-    cue 0.16s sound "slime_boing" at root;
+    cue 0.16s sound "slime_bounce" at root;
   }
 
   settings { density = 16; forward = north; profile = creature; }

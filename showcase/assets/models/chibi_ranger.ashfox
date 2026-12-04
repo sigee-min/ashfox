@@ -160,7 +160,7 @@ model chibi_ranger {
     track right_arm.rotation { key 0s = (34deg, -12deg, -10deg) smooth; key 1.0s = (40deg, -14deg, -12deg) ease_in_out; key 2.0s = (34deg, -12deg, -10deg) smooth; }
     expression face_eyes { at 0s = neutral; at 1.20s..1.32s = blink; }
     expression face_mouth { at 0s = neutral; }
-    cue 0.5s sound "footstep_light" at foot_l;
+    cue 0.5s sound "footsteps" at foot_l;
   }
 
   motion jump_rise for chibi.ChibiRig {

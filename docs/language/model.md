@@ -125,9 +125,9 @@ Geometry nodes may be nested as follows:
 | `bone` | none | `position`, `rotation`, `pivot`, `visible` |
 | `cube` | `origin`, `size`, one surface chart | `position`, `rotation`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x` |
 | `plane` | `origin`, `size`, `u_axis`, `v_axis`, one surface chart | `position`, `rotation`, `pivot`, `visible`, `mirror_x` |
-| `taper` | `origin`, `size`, `top_scale`, `axis`, one surface chart | `position`, `rotation`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x` |
-| `wedge` | `origin`, `size`, `slope`, one surface chart | `position`, `rotation`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x` |
-| `cylinder` | `origin`, `radius`, `height`, `sides` (`6\|8\|12`), `axis`, one surface chart | `radius_top`, `position`, `rotation`, `pivot`, `visible`, `mirror_x` |
+| `taper` | `origin`, `size`, `top_scale`, one surface chart | `axis` (`x\|y\|z`, default `y`), `position`, `rotation`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x` |
+| `wedge` | `origin`, `size`, one surface chart | `slope` (`north\|south\|east\|west`, default `north`), `position`, `rotation`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x` |
+| `cylinder` | `origin`, `radius`, `height`, one surface chart | `sides` (`6\|8\|12`, default `8`), `axis` (`x\|y\|z`, default `y`), `radius_top` (default `radius`), `position`, `rotation`, `pivot`, `visible`, `mirror_x` |
 | `expression_slot` | `origin`, `size`, `u_axis`, `v_axis`, `neutral` + named variant flat charts | `position`, `rotation`, `pivot`, `visible` |
 | `locator` | none | `position`, `rotation`, `visible` |
 | `face` inside a cube | none | `enabled`, `rotation` |

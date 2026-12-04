@@ -80,6 +80,13 @@ export const assertWellFormedSourceText = (value: unknown): string => {
   return value;
 };
 
+/**
+ * The one canonical newline form of authored source text. Every host reader applies it once,
+ * before hashing or parsing, so CRLF (Windows autocrlf) and LF checkouts compile identically.
+ */
+export const canonicalSourceNewlines = (text: string): string =>
+  text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text;
+
 /** Decode bytes once at the source boundary and reject lossy UTF-8 recovery. */
 export const decodeUtf8Source = (input: ArrayLike<number>): string => {
   const bytes = input instanceof Uint8Array ? input : Uint8Array.from(input);

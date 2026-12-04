@@ -397,7 +397,10 @@ const staticBiped = fs
   .readFileSync(path.join(repoRoot, 'showcase/assets/models/coop_medic.ashfox'), 'utf8')
   .replace('  import "std/model/motion/firearm" as fm;\n', '')
   .replace('  import "std/model/motion/survivor_coop" as coop;\n', '')
-  .replace(/  motion field_triage[\s\S]*?sound "medkit_zip" at (?:torso|chest);\n  \}\n/, '')
+  .replace(
+    /  motion field_triage[\s\S]*?sound "medkit_(?:zip|use)" at (?:torso|chest);\n  \}\n/,
+    '',
+  )
   .replace(
     '  motions = [fm.biped_rifle_idle, fm.biped_rifle_walk, fm.biped_rifle_aim, coop.incap_crawl, coop.revive_help, field_triage];\n',
     '',

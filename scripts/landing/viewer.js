@@ -227,7 +227,8 @@ const createStudioController = (host, initialOptions = {}) => {
       emitState();
       return gameState();
     } catch (err) {
-      if (err?.name === 'AbortError' || ctrl.signal.aborted) return null;
+      // Silent only when this start was itself cancelled; any other failure clears loading.
+      if (ctrl.signal.aborted) return null;
       console.warn('[game] failed to start', err);
       gameAbort = null;
       gameLoading = null;
@@ -321,7 +322,8 @@ const createStudioController = (host, initialOptions = {}) => {
       draw(activeCamera());
       return getState();
     } catch (err) {
-      if (err?.name === 'AbortError' || disposed || seq !== loadSeq) return null;
+      // Silent only when this load was superseded or disposed (its own signal aborted).
+      if (disposed || seq !== loadSeq) return null;
       loading = false;
       ready = false;
       errorMsg = err?.message || 'Failed to load 3D asset';

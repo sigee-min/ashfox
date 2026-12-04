@@ -71,9 +71,9 @@ component는 재사용 형상 트리를 소유합니다. 보통 rig contract·su
 | `bone` | 없음 | `position`, `rotation`, `pivot`, `visible` |
 | `cube` | `origin`, `size`, surface chart 하나 | `position`, `rotation`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x` |
 | `plane` | `origin`, `size`, `u_axis`, `v_axis`, surface chart 하나 | `position`, `rotation`, `pivot`, `visible`, `mirror_x` |
-| `taper` | `origin`, `size`, `top_scale`, `axis`, surface chart 하나 | `position`, `rotation`, `pivot`, `visible`, `mirror_x` |
-| `wedge` | `origin`, `size`, `slope`, surface chart 하나 | `position`, `rotation`, `pivot`, `visible`, `mirror_x` |
-| `cylinder` | `origin`, `radius`, `height`, `sides` (`6\|8\|12`), `axis`, surface chart 하나 | `radius_top`, `position`, `rotation`, `pivot`, `visible`, `mirror_x` |
+| `taper` | `origin`, `size`, `top_scale`, surface chart 하나 | `axis` (`x\|y\|z`, 기본값 `y`), `position`, `rotation`, `pivot`, `visible`, `mirror_x` |
+| `wedge` | `origin`, `size`, surface chart 하나 | `slope` (`north\|south\|east\|west`, 기본값 `north`), `position`, `rotation`, `pivot`, `visible`, `mirror_x` |
+| `cylinder` | `origin`, `radius`, `height`, surface chart 하나 | `sides` (`6\|8\|12`, 기본값 `8`), `axis` (`x\|y\|z`, 기본값 `y`), `radius_top` (기본값 `radius`), `position`, `rotation`, `pivot`, `visible`, `mirror_x` |
 | `expression_slot` | `origin`, `size`, `u_axis`, `v_axis`, `neutral` 및 변형 flat 차트 | `position`, `rotation`, `pivot`, `visible` |
 | `locator` | 없음 | `position`, `rotation`, `visible` |
 | cube 안 `face` | 없음 | `enabled`, `rotation` |

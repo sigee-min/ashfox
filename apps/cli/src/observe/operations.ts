@@ -5,6 +5,7 @@ import {
   collectStructureCutBands,
   encodeCanonicalPng,
   encodeRgbaBufferPng,
+  formatDidYouMean,
   evaluateSpriteQuality,
   rasterizeTexture,
   renderWorldPerspectivePng,
@@ -257,7 +258,12 @@ export const renderMedia = async (
 ): Promise<Media> => {
   const spec = asset.declarations.previews.find((p) => p.name === viewName);
   if (!spec && viewName !== 'default') {
-    throw new BuildFailure('observe.view', 'Unknown preview view: ' + viewName, 2);
+    const declared = ['default', ...asset.declarations.previews.map((p) => p.name)];
+    throw new BuildFailure(
+      'observe.view',
+      `Unknown preview view: ${viewName}.${formatDidYouMean(viewName, declared)} Declared views: ${declared.join(', ')}`,
+      2,
+    );
   }
   const gif = spec?.kind === 'gif';
   const v = buildPreviewView(spec);

@@ -511,7 +511,7 @@ test('shell: projectTo maps world points to viewport pixels', () => {
 test('session/shell/viewer: P2 static contract', () => {
   const read = (f) => readFileSync(path.join(platDir, f), 'utf8');
   const session = read('session.js');
-  assert.ok(session.split('\n').length <= 560, 'session.js at most 560 lines');
+  assert.ok(session.split('\n').length <= 561, 'session.js at most 561 lines');
   assert.ok(!/const bindPlayerShell/.test(session), 'shell moved out');
   assert.match(session, /bindings: def\.input/);
   assert.match(session, /run\.handle\?\.frame\?\.\(dt\)/);

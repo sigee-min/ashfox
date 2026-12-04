@@ -57,6 +57,11 @@ try {
     false,
     'does not create a nested npm project',
   );
+  assert.match(
+    fs.readFileSync(path.join(temp, 'assets/.gitattributes'), 'utf8'),
+    /^\*\.ashfox text eol=lf$/m,
+    'init keeps sources LF across checkouts',
+  );
   const swordRel = 'assets/assets/sprites/iron_sword.ashfox';
   const original = fs.readFileSync(path.join(temp, swordRel));
   assert.notEqual(run('init', 'assets').status, 0);

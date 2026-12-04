@@ -8,6 +8,8 @@ import { elaborateModelVariants } from '../../project/program/asset/variants';
 import { collectStructureOnlyCustomPaths } from './structureCustom';
 import type { DirectoryWorkspaceCache } from './cache';
 import { sealWorkspaceCandidate } from '../../project/workspace/seal';
+import type { WorkspaceDiagnostic } from '../../project/workspace/diagnostic';
+import { workspaceFailures, type SourceFailure } from '../../project/source/failure';
 import {
   DEFAULT_WORKSPACE_LIMITS,
   ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
@@ -24,12 +26,7 @@ import { buildModuleAliasMap, collectHookModuleClosure, resolveDirectoryHooks } 
 
 interface ModelCompileFailure {
   readonly ok: false;
-  readonly diagnostics: readonly {
-    readonly code: string;
-    readonly file: string;
-    readonly message: string;
-    readonly hint?: string;
-  }[];
+  readonly diagnostics: readonly SourceFailure[];
 }
 
 interface ModelCompileEntry {
@@ -242,21 +239,9 @@ const expandVariantModels = (
   return applyVariantEntries(config, filesByPath, modelEntries, expandedByOrigin);
 };
 
-const mapModelDiagnostics = (
-  diagnostics: readonly {
-    readonly code: string;
-    readonly message: string;
-    readonly hint?: string;
-    readonly source?: { readonly path: string };
-  }[],
-): ModelCompileFailure => ({
+const mapModelDiagnostics = (diagnostics: readonly WorkspaceDiagnostic[]): ModelCompileFailure => ({
   ok: false,
-  diagnostics: diagnostics.map((d) => ({
-    code: d.code,
-    file: d.source?.path ?? '.ashfoxworkspace',
-    message: d.message,
-    ...(d.hint !== undefined ? { hint: d.hint } : {}),
-  })),
+  diagnostics: workspaceFailures(diagnostics),
 });
 
 const buildModelWorkspace = (

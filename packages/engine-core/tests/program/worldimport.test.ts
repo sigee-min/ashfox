@@ -58,6 +58,7 @@ assert.throws(
     ),
   (error: unknown) =>
     error instanceof WorldInputError &&
-    error.diagnostic.code === 'world.import' &&
-    error.diagnostic.pointer === 'line:3:3',
+    error.detail.code === 'world.import' &&
+    error.diagnostics[0]?.location?.line === 3 &&
+    error.diagnostics[0]?.location?.column === 3,
 );

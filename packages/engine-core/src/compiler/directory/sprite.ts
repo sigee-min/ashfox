@@ -1,5 +1,7 @@
 import { parseSpriteSource, type SpriteSourceUnit } from '../../project/sprite/source';
 import { SpriteInputError } from '../../project/sprite/contract';
+import { inputFailure, SourceFailureError } from '../../project/source/failure';
+import { copySourceSpans } from '../../project/source/spans';
 import type { DirectoryFile } from '../../project/directory/contract';
 import { lowerDesignValue } from '../../project/program/syntax/designBuiltins';
 import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/designResolve';
@@ -232,7 +234,7 @@ const resolveSpriteDesignValue = (
     return value.map((item) => resolveSpriteDesignValue(item, graph, unitPath, designs));
   }
   if (!value || typeof value !== 'object') return value;
-  const out: Record<string, unknown> = {};
+  const out: Record<string, unknown> = copySourceSpans(value, {});
   for (const [k, v] of Object.entries(value)) {
     out[k] = resolveSpriteDesignValue(v, graph, unitPath, designs);
   }
@@ -315,11 +317,10 @@ const documentOf = (graph: SpriteGraph, entry: string) => {
 
 const resolveFailure = (entry: string, error: unknown) =>
   error instanceof SpriteInputError
-    ? error.diagnostic
+    ? error.detail
     : {
         code: 'sprite.resolve',
         file: entry,
-        pointer: '',
         expected: 'closed sprite source graph',
         actual: error instanceof Error ? error.message : String(error),
       };
@@ -409,8 +410,7 @@ export const compileExportedModuleTile = (
     modulePath,
   );
   if (!built.ok) {
-    const msg = built.diagnostics.map((d) => `${d.code}:${d.pointer}:${d.actual}`).join('; ');
-    throw new Error(`Failed compiling exported tile ${modulePath}#${tileId}: ${msg}`);
+    throw new SourceFailureError(built.diagnostics.map(inputFailure));
   }
   return {
     product: built.products[0]!,

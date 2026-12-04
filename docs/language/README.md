@@ -1,6 +1,6 @@
 # Ashfox DSL reference
 
-The Ashfox DSL is the source format for models, pixel textures, sounds, and structures.
+The Ashfox DSL is the source format for models, pixel sprites, sounds, VFX, structures, and worlds.
 This reference describes the unified `ashfox 1` language. Save source as UTF-8
 `.ashfox` files. Generated GLB, PNG, WAV, NBT, and JSON files are outputs; edit
 and version the source to change the asset.
@@ -17,6 +17,7 @@ and version the source to change the asset.
 | [Sound syntax](sounds.md) | Literal records, source variants, field ranges and synthesis behavior |
 | [VFX syntax](vfx.md) | Geometric VFX primitives, procedural textures, dissolve strips and particle emitters |
 | [Structure syntax](structures.md) | Minecraft `.nbt` & Unity GLB buildings, palettes, prefabs, roofs and cutaway views |
+| [World syntax](worlds.md) | Chunked voxel terrain, regions, settlements, roads, scatter rules and biome ids |
 | [Hooks and schemas](hooks.md) | Modular `schema`, `anchor`, `volume`, `cue`, `meta`, `zone`, `.hooks.json` and engine bindings |
 
 For projects with multiple assets, see [workspace configuration](../guides/workspace.md).
@@ -28,7 +29,8 @@ For complete creation walkthroughs, see [models](../guides/models.md),
 ## Source shapes
 
 Every file starts with the header `ashfox 1` and contains one outer unit.
-The header identifies the unified language version across all five asset kinds.
+The header identifies the unified language version across all six asset kinds
+(`model`, `sprite`, `sound`, `vfx`, `structure`, `world`).
 
 | Outer unit | Meaning | Allowed content |
 | --- | --- | --- |
@@ -40,6 +42,7 @@ The header identifies the unified language version across all five asset kinds.
 | `sound name { … }` | One sound effect | Audio properties, space, voices, sequences, variants, loop and mastering settings |
 | `structure id { … }` | One Minecraft / GLB building | Block-state palette, custom `.ashfox` props, prefabs, roofs, cutaway & interior ops |
 | `module id { … }` used by a structure | Reusable building interiors | Optional palette and `export prefab` interior modules |
+| `world name { … }` | One chunked voxel world | Terrain, atmosphere, regions, settlements, roads, routes, caves, landmarks, zones and scatter rules; no imports |
 
 A model entry's `model Name { … }` block holds declarations alongside the top-level
 assembly (`settings`, `skeleton`, `motions`, `use`, `connect`). Sprites, sounds, and structures

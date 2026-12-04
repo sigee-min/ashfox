@@ -17,7 +17,7 @@ const syntaxFail = (file: string, span: SourceSpan, expected: string, actual: st
   throw new SpriteInputError({
     code: 'sprite.syntax',
     file,
-    pointer: `line:${span.start.line}:${span.start.column}`,
+    span,
     expected,
     actual,
   });

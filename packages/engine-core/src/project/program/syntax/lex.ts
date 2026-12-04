@@ -39,7 +39,7 @@ const hex = (value: string): boolean => {
 };
 
 const TWO_CHARACTER_SYMBOLS: ReadonlySet<string> = new Set(['==', '!=', '<=', '>=', '..', '->']);
-const ONE_CHARACTER_SYMBOLS = '{}[](),;=:+-*/%<>.';
+const ONE_CHARACTER_SYMBOLS = '{}[](),;=:+-*/%<>.?';
 
 export const ALLOWED_NUMBER_UNITS: ReadonlySet<string> = new Set([
   '',

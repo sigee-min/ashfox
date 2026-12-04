@@ -53,6 +53,24 @@ try {
   assert.equal(run('check', sword).ok, false, 'BOM must not be silently removed by the host');
   fs.writeFileSync(sword, original);
   assert.equal(run('check', path.join(temp, 'sprite/assets/module/fox/fox_fur.ashfox')).ok, false);
+  // One canonical newline form: a CRLF checkout builds the same bytes as an LF checkout.
+  const lfHash = run('build', sword).result.bundleHash;
+  fs.writeFileSync(sword, original.replace(/\n/g, '\r\n'));
+  const crlf = run('build', sword);
+  assert.equal(crlf.ok, true, JSON.stringify(crlf));
+  assert.equal(crlf.result.bundleHash, lfHash, 'CRLF and LF sources must hash identically');
+  fs.writeFileSync(sword, original);
+  // Relative imports resolve by exact name on every OS, not by the host's case folding.
+  const gateDir = path.join(temp, 'gate/assets');
+  fs.cpSync(path.join(root, 'showcase/assets'), gateDir, { recursive: true });
+  const gate = path.join(gateDir, 'structures/dungeon_gate.ashfox');
+  const gateSource = fs.readFileSync(gate, 'utf8');
+  fs.writeFileSync(gate, gateSource.replace('../models/wall_lantern', '../models/Wall_Lantern'));
+  const mismatched = run('check', gate);
+  assert.equal(mismatched.ok, false, 'case-mismatched import must be rejected');
+  assert.match(JSON.stringify(mismatched), /source\.import/);
+  fs.writeFileSync(gate, gateSource);
+  assert.equal(run('check', gate).ok, true);
   fs.writeFileSync(path.join(temp, '.ashfoxworkspace'), '{}');
   assert.equal(
     run('check', sword).ok,
