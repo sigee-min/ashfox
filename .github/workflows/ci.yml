@@ -189,14 +189,29 @@ jobs:
           cache: npm
       - run: npm ci
         if: needs.changes.outputs.site == 'true'
-      - run: npm --workspace @ashfox/site run test
-        if: needs.changes.outputs.site == 'true'
-      - run: node scripts/public/build.js && node scripts/public/test.js
+      - run: npm --workspace @ashfox/site run build
         if: needs.changes.outputs.site == 'true'
       - run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
         if: needs.changes.outputs.site == 'true'
-      - run: node apps/site/scripts/browser.test.mjs
+      - name: Run site post-build checks and headless browser suite
         if: needs.changes.outputs.site == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          (
+            node apps/site/scripts/docs.test.mjs
+            node apps/site/scripts/locales.test.mjs
+            node apps/site/scripts/viewer.test.mjs
+            node apps/site/scripts/studio.test.mjs
+            node apps/site/scripts/check.mjs
+            node scripts/public/build.js
+            node scripts/public/test.js
+          ) &
+          checks_pid=$!
+          node apps/site/scripts/browser.test.mjs &
+          browser_pid=$!
+          wait "$checks_pid"
+          wait "$browser_pid"
 
   site-docs-demo:
     needs: [changes]
