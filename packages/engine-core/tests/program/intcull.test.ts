@@ -115,7 +115,12 @@ const makeRoomGrid = (
 const baseRoom = (): InteriorRoomInput => ({
   room_id: 'cull_room',
   kind: 'tavern',
-  style_dna: { arch: 'rustic', furn: 'rustic', mood: 'warm_hearth', organic: 0 },
+  style_dna: {
+    arch: 'rustic',
+    furn: 'rustic',
+    mood: 'warm_hearth',
+    organic: 0,
+  },
   architecture: {
     floor_pattern: 'plank',
     baseboard: 'trim',
@@ -393,12 +398,23 @@ const testShowcaseInteriorReductionBand = (): void => {
     tavern.structure.customModels,
     tavern.structure.grid.size[1],
   );
+  const unculledBatches = new BatchStore();
+  const emptyGrid = {
+    ...tavern.structure.grid,
+    voxels: new Int32Array(tavern.structure.grid.voxels.length),
+  };
+  emitInteriorBakedMeshes(
+    emptyGrid,
+    unculledBatches,
+    tavern.structure.customModels,
+    tavern.structure.grid.size[1],
+  );
+  const unculledTris = countBatchTris(unculledBatches);
   const culledTris = countBatchTris(batches);
-  // Baseline unculled tavern interior triangles = 19,808 (no baked sun-shaft quads).
-  const reductionPct = ((19808 - culledTris) / 19808) * 100;
+  const reductionPct = ((unculledTris - culledTris) / unculledTris) * 100;
   assert.ok(
     reductionPct >= 15 && reductionPct <= 25,
-    `Expected tavern interior reduction in [15%, 25%], got ${reductionPct.toFixed(2)}% (${19808} -> ${culledTris})`,
+    `Expected tavern interior reduction in [15%, 25%], got ${reductionPct.toFixed(2)}% (${unculledTris} -> ${culledTris})`,
   );
 
   // Also check inline multi-room structure with doorway/window does not over-cull.

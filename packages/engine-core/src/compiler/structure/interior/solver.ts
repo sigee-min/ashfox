@@ -7,6 +7,7 @@ import {
   type PlayableInteriorHook,
   type SubVoxelBoxIR,
 } from './contract';
+import { compileRoomSurfaceClutter } from './clutter';
 import { compileAllDraperies } from './drapery';
 import {
   WALL_BACKED_KINDS,
@@ -241,7 +242,12 @@ const resolvePropSpecs = (
       }
     }
     resolvedSpecs.push(placedSpec);
-    placements.push({ id: spec.id, original_at: spec.at, resolved_at: nextAt, nudged });
+    placements.push({
+      id: spec.id,
+      original_at: spec.at,
+      resolved_at: nextAt,
+      nudged,
+    });
   }
   return { resolvedSpecs, placements };
 };
@@ -285,6 +291,15 @@ export const solveInteriorLayout = (
     boxes.push(...res.boxes);
     hooks.push(...res.hooks);
   }
+  boxes.push(
+    ...compileRoomSurfaceClutter(
+      facingSpecs,
+      compiledProps.surface_y_map,
+      resolvedStories,
+      room.style_dna,
+      room.seed,
+    ),
+  );
   boxes.push(...compileAllDraperies(room.draperies ?? []));
   const clearance = validateClearPath(room, [...structuralBoxes, ...boxes], hooks);
   return {

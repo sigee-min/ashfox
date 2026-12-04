@@ -25,8 +25,19 @@ const buildTavernMeal = (mat: StyleMaterials): readonly LocalBoxDraft[] => [
   box16('mug_handle', 13.5, 1, 5.8, 14.3, 3, 6.7, mat.metal),
   box16('candlestick', 3.6, 0, 11.6, 5.9, 0.7, 13.9, mat.metal),
   box16('candle', 4.1, 0.7, 12.1, 5.4, 3.6, 13.4, 'plaster_cream'),
-  box16('flame_halo', 4.2, 3.6, 12.2, 5.3, 4.9, 13.3, 'hearth_ember', 'emissive', '#ff9426'),
-  box16('flame_core', 4.5, 3.8, 12.5, 5.0, 5.3, 13.0, 'hearth_ember', 'emissive', '#ffe885'),
+  box16('flame_halo', 4.2, 3.6, 12.2, 5.3, 4.9, 13.3, 'hearth_ember', 'emissive', mat.emberColor),
+  box16(
+    'flame_core',
+    4.5,
+    3.8,
+    12.5,
+    5.0,
+    5.3,
+    13.0,
+    'hearth_ember',
+    'emissive',
+    mat.emberCoreColor,
+  ),
 ];
 
 const buildTeaCeremony = (mat: StyleMaterials): readonly LocalBoxDraft[] => [
@@ -54,7 +65,18 @@ const buildScholarStudy = (mat: StyleMaterials): readonly LocalBoxDraft[] => [
   box16('quill', 3.5, 1.8, 12.5, 4.2, 4.2, 13.2, 'plaster_cream'),
   box16('lamp_base', 11.4, 0, 10.8, 14.2, 0.8, 13.6, mat.metal),
   box16('lamp_stem', 12.4, 0.8, 11.8, 13.2, 3.6, 12.6, mat.metal),
-  box16('lamp_glow', 11.8, 3.6, 11.2, 13.8, 5.2, 13.2, mat.accent, 'emissive', '#ffd87a'),
+  box16(
+    'lamp_glow',
+    11.8,
+    3.6,
+    11.2,
+    13.8,
+    5.2,
+    13.2,
+    'stained_glass',
+    'emissive',
+    mat.emissiveColor,
+  ),
   box16('lamp_cap', 11.4, 5.0, 10.8, 14.2, 5.9, 13.6, mat.metal),
 ];
 
@@ -63,7 +85,18 @@ const buildModernWorkspace = (mat: StyleMaterials): readonly LocalBoxDraft[] => 
   box16('laptop_base', 4, 0.25, 6, 11.8, 0.8, 11, mat.metal),
   box16('laptop_keys', 4.6, 0.8, 6.5, 11.2, 0.95, 9.8, mat.darkWood),
   box16('laptop_bezel', 3.9, 0.8, 10.7, 11.9, 5.9, 11.3, mat.metal),
-  box16('laptop_screen', 4.2, 1.1, 10.5, 11.6, 5.6, 10.8, mat.accent, 'emissive', '#86e6ff'),
+  box16(
+    'laptop_screen',
+    4.2,
+    1.1,
+    10.5,
+    11.6,
+    5.6,
+    10.8,
+    'stained_glass',
+    'emissive',
+    mat.emissiveColor,
+  ),
   box16('mouse', 12.1, 0.25, 6.5, 13.2, 0.9, 8.2, mat.metal),
   box16('mug', 12.6, 0, 3.6, 14.6, 2.8, 5.6, 'plaster_white'),
   box16('mug_handle', 14.6, 0.7, 4.3, 15.2, 2.2, 4.9, mat.metal),
@@ -74,14 +107,25 @@ const buildModernWorkspace = (mat: StyleMaterials): readonly LocalBoxDraft[] => 
 const buildScifiDiagnostics = (mat: StyleMaterials): readonly LocalBoxDraft[] => [
   box16('pad', 2.8, 0, 4, 9.2, 0.8, 9, mat.metal),
   box16('pad_rim', 2.8, 0.8, 4, 9.2, 1.1, 4.5, mat.darkWood),
-  box16('pad_glow', 3.4, 0.8, 4.6, 8.6, 1.15, 8.5, mat.accent, 'emissive', '#2de2ff'),
+  box16('pad_glow', 3.4, 0.8, 4.6, 8.6, 1.15, 8.5, 'stained_glass', 'emissive', mat.emissiveColor),
   box16('holo_ring', 9.5, 0, 6, 13.5, 1.2, 10, mat.metal),
-  box16('holo_core', 10.5, 1.2, 7, 12.5, 2.0, 9, mat.accent, 'emissive', '#2de2ff'),
-  box16('holo_proj', 10, 2.0, 6.5, 13, 6.2, 9.5, mat.accent, 'translucent', '#4ce8ff'),
-  box16('holo_band', 9.8, 4.2, 6.3, 13.2, 4.9, 9.7, mat.accent, 'emissive', '#9ef5ff'),
+  box16('holo_core', 10.5, 1.2, 7, 12.5, 2.0, 9, 'stained_glass', 'emissive', mat.emissiveColor),
+  box16('holo_proj', 10, 2.0, 6.5, 13, 6.2, 9.5, 'stained_glass', 'translucent', mat.emissiveColor),
+  box16(
+    'holo_band',
+    9.8,
+    4.2,
+    6.3,
+    13.2,
+    4.9,
+    9.7,
+    'stained_glass',
+    'emissive',
+    mat.emberCoreColor,
+  ),
   box16('vial_rack', 3.4, 0, 10.2, 7.6, 1.2, 12.8, mat.metal),
-  box16('vial_a', 3.8, 1.2, 10.7, 5.2, 4.2, 12.1, mat.accent, 'emissive', '#2de2ff'),
-  box16('vial_b', 5.8, 1.2, 10.7, 7.2, 3.8, 12.1, 'hearth_ember', 'emissive', '#ff9234'),
+  box16('vial_a', 3.8, 1.2, 10.7, 5.2, 4.2, 12.1, 'stained_glass', 'emissive', mat.emissiveColor),
+  box16('vial_b', 5.8, 1.2, 10.7, 7.2, 3.8, 12.1, 'hearth_ember', 'emissive', mat.emberColor),
 ];
 
 const buildHearthPrep = (mat: StyleMaterials): readonly LocalBoxDraft[] => [
@@ -91,14 +135,25 @@ const buildHearthPrep = (mat: StyleMaterials): readonly LocalBoxDraft[] => [
   box16('knife_handle', 7.7, 1.1, 8.4, 8.3, 1.5, 10.2, mat.darkWood),
   box16('cauldron', 10, 0, 6, 14.5, 4.2, 10.5, mat.metal),
   box16('cauldron_rim', 9.7, 4.0, 5.7, 14.8, 4.6, 10.8, mat.metal),
-  box16('cauldron_glow', 10.6, 4.1, 6.6, 13.9, 4.5, 9.9, 'hearth_ember', 'emissive', '#ff8428'),
+  box16(
+    'cauldron_glow',
+    10.6,
+    4.1,
+    6.6,
+    13.9,
+    4.5,
+    9.9,
+    'hearth_ember',
+    'emissive',
+    mat.emberColor,
+  ),
   box16('herbs', 3, 0, 12, 7, 2.2, 14, 'leaves'),
 ];
 
 const buildAlchemyBrew = (mat: StyleMaterials): readonly LocalBoxDraft[] => [
   box16('stand_base', 2.8, 0, 4.8, 7.2, 0.7, 9.2, mat.metal),
   box16('stand_post', 2.8, 0.7, 6.6, 3.6, 5.6, 7.4, mat.metal),
-  box16('burner', 4.3, 0.7, 6.3, 5.7, 1.3, 7.7, 'hearth_ember', 'emissive', '#ff8c2b'),
+  box16('burner', 4.3, 0.7, 6.3, 5.7, 1.3, 7.7, 'hearth_ember', 'emissive', mat.emberColor),
   box16('flask', 3.7, 1.5, 5.7, 6.3, 4.8, 8.3, 'window_glow', 'translucent', '#82ff6b'),
   box16('core', 4.2, 1.8, 6.2, 5.8, 3.5, 7.8, 'window_glow', 'emissive', '#82ff6b'),
   box16('mortar', 9, 0, 5, 12, 2.5, 8, mat.stone),
@@ -139,7 +194,7 @@ export const compileStoryVignette = (
   styleDna: StyleDna,
   roomSeed: number,
 ): StoryCompileResult => {
-  const mat = materialsForStyle(styleDna.furn);
+  const mat = materialsForStyle(styleDna.furn, styleDna.mood);
   const seed = spec.seed ?? roomSeed;
   const rotDeg = signedSeed(seed, `story:${spec.id}`) * 10 * styleDna.organic;
   const origin16: Vec3 = [spec.center_xz_16[0] - 8, spec.surface_y_16, spec.center_xz_16[1] - 8];
