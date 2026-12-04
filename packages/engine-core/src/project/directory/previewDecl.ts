@@ -1,6 +1,10 @@
 import type { ProgramToken } from '../program/syntax/lex';
 import type { AshfoxNamedBlock } from '../program/syntax/blockAst';
 import { ashfoxScalarExprValue } from '../program/syntax/blockLowering';
+import type { SourceSpan } from '../source/contract';
+import { SourceFailureError, sourceLocation } from '../source/failure';
+import { keySourceSpan, noteSourceSpan } from '../source/spans';
+import { formatDidYouMean } from '../source/suggest';
 
 export type DeclaredAssetKind = 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
 
@@ -100,9 +104,12 @@ const KNOWN_PREVIEW_KEYS = new Set([
   'cutaway',
 ]);
 
-/** Throws a file-attributed declaration parse/validation error. */
-export function failDecl(file: string, message: string): never {
-  throw new Error(`${file}: ${message}`);
+/** Throws a located `declaration.contract` source failure for an outputs/preview declaration. */
+export function failDecl(file: string, message: string, span?: SourceSpan): never {
+  const location = sourceLocation(file, span);
+  throw new SourceFailureError([
+    { code: 'declaration.contract', file, message, ...(location ? { location } : {}) },
+  ]);
 }
 
 /** Reads a signed numeric, string, boolean, or identifier scalar token from a declaration block. */
@@ -171,11 +178,16 @@ export const parsePreviewTokens = (
   return { preview: { name, properties }, nextIndex: i };
 };
 
-const validatePreviewValue = (key: string, val: unknown, file: string): unknown => {
+const validatePreviewValue = (
+  key: string,
+  val: unknown,
+  file: string,
+  span?: SourceSpan,
+): unknown => {
   if (key in PREVIEW_ENUMS) {
     const allowed = PREVIEW_ENUMS[key as keyof typeof PREVIEW_ENUMS] as readonly string[];
     if (typeof val !== 'string' || !allowed.includes(val)) {
-      failDecl(file, `Invalid ${key} "${String(val)}"`);
+      failDecl(file, `Invalid ${key} "${String(val)}"`, span);
     }
     return val;
   }
@@ -187,15 +199,15 @@ const validatePreviewValue = (key: string, val: unknown, file: string): unknown 
       val >= min &&
       val <= max &&
       (!isInt || Number.isInteger(val));
-    if (!ok) failDecl(file, `Preview field ${key} out of range`);
+    if (!ok) failDecl(file, `Preview field ${key} out of range`, span);
     return val;
   }
   if (['wireframe', 'skeleton', 'textures'].includes(key)) {
-    if (typeof val !== 'boolean') failDecl(file, `Preview field ${key} must be boolean`);
+    if (typeof val !== 'boolean') failDecl(file, `Preview field ${key} must be boolean`, span);
     return val;
   }
   if (typeof val !== 'string' || !val.length) {
-    failDecl(file, `Preview field ${key} must be nonempty string`);
+    failDecl(file, `Preview field ${key} must be nonempty string`, span);
   }
   return val;
 };
@@ -213,19 +225,26 @@ const validatePreviewField = (
   key: string,
   val: unknown,
   file: string,
+  span?: SourceSpan,
 ): unknown => {
-  if (!KNOWN_PREVIEW_KEYS.has(key)) failDecl(file, `Unknown preview field "${key}"`);
-  if (key === 'cutaway' && kind !== 'structure') failDecl(file, 'cutaway requires structure asset');
-  if ((key === 'stage' || key === 'scale') && kind !== 'sprite') {
-    failDecl(file, `${key} requires sprite asset`);
+  if (!KNOWN_PREVIEW_KEYS.has(key)) {
+    failDecl(
+      file,
+      `Unknown preview field "${key}"${formatDidYouMean(key, [...KNOWN_PREVIEW_KEYS])}`,
+      span,
+    );
   }
-  if (key === 'variant' && kind !== 'sound') failDecl(file, 'variant requires sound asset');
+  if (key === 'cutaway' && kind !== 'structure') failDecl(file, 'cutaway requires structure asset', span);
+  if ((key === 'stage' || key === 'scale') && kind !== 'sprite') {
+    failDecl(file, `${key} requires sprite asset`, span);
+  }
+  if (key === 'variant' && kind !== 'sound') failDecl(file, 'variant requires sound asset', span);
   if (MODEL_STRUCTURE_PREVIEW_KEYS.has(key) && kind !== 'model' && kind !== 'structure') {
     if (!isAuxiliaryPreviewAllowed(kind, key)) {
-      failDecl(file, `${key} requires model or structure asset`);
+      failDecl(file, `${key} requires model or structure asset`, span);
     }
   }
-  return validatePreviewValue(key, val, file);
+  return validatePreviewValue(key, val, file, span);
 };
 
 type MutablePreview = { -readonly [K in keyof DeclaredPreviewSpec]: DeclaredPreviewSpec[K] };
@@ -262,7 +281,8 @@ export const validateSinglePreview = (
   seen.add(raw.name);
   const out: MutablePreview = { name: raw.name };
   for (const [key, val] of Object.entries(raw.properties)) {
-    Reflect.set(out, key, validatePreviewField(kind, key, val, file));
+    const span = keySourceSpan(raw.properties, key)?.span;
+    Reflect.set(out, key, validatePreviewField(kind, key, val, file, span));
   }
   if (out.kind === 'gif' && out.sheet !== undefined) {
     failDecl(file, 'preview with kind = "gif" cannot specify sheet');
@@ -286,6 +306,7 @@ export const lowerPreviewFromBlock = (stmt: AshfoxNamedBlock, file: string): Raw
     failDecl(file, 'Unexpected preview header clause');
   }
   const properties: Record<string, unknown> = {};
+  noteSourceSpan(properties, '', file, stmt.span);
   for (const entry of stmt.block.statements) {
     if (entry.kind !== 'assign' || entry.easing !== null) {
       failDecl(file, 'Expected preview field assignment');
@@ -296,6 +317,7 @@ export const lowerPreviewFromBlock = (stmt: AshfoxNamedBlock, file: string): Raw
     const decoded = ashfoxScalarExprValue(entry.value);
     if (!decoded.ok) failDecl(file, `Unexpected declaration expression "${decoded.kind}"`);
     properties[entry.path] = decoded.value;
+    noteSourceSpan(properties, entry.path, file, entry.span);
   }
   return { name: stmt.name ?? 'default', properties };
 };

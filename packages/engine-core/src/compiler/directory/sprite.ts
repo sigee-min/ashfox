@@ -1,6 +1,7 @@
 import { parseSpriteSource, type SpriteSourceUnit } from '../../project/sprite/source';
 import { SpriteInputError } from '../../project/sprite/contract';
 import { inputFailure, SourceFailureError } from '../../project/source/failure';
+import { copySourceSpans } from '../../project/source/spans';
 import type { DirectoryFile } from '../../project/directory/contract';
 import { lowerDesignValue } from '../../project/program/syntax/designBuiltins';
 import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/designResolve';
@@ -233,7 +234,7 @@ const resolveSpriteDesignValue = (
     return value.map((item) => resolveSpriteDesignValue(item, graph, unitPath, designs));
   }
   if (!value || typeof value !== 'object') return value;
-  const out: Record<string, unknown> = {};
+  const out: Record<string, unknown> = copySourceSpans(value, {});
   for (const [k, v] of Object.entries(value)) {
     out[k] = resolveSpriteDesignValue(v, graph, unitPath, designs);
   }

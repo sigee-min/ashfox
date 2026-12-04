@@ -26,6 +26,7 @@ import { extractExportedDesignData, type DesignCheck } from '../program/syntax/d
 import { lowerDesignValue } from '../program/syntax/designBuiltins';
 import { parseHooksSource } from '../../hooks/parse';
 import { collectUsedHookAliases } from '../../hooks/resolve';
+import { copySourceSpans, noteSourceSpan } from '../source/spans';
 import { ASHFOX_UNITS } from '../source/suggest';
 import { SpriteInputError } from './contract';
 import {
@@ -175,6 +176,7 @@ const addSubblockField = (
         ? { mode: stmt.name, ...inner }
         : inner;
   record[key] = tagged;
+  noteSourceSpan(record, key, file, stmt.span);
 };
 
 const lowerNamedSubblock = (
@@ -194,19 +196,23 @@ const lowerNamedSubblock = (
   if (stmt.blockKind === 'patch') {
     if (!stmt.name) failSyntax(file, stmt.span, 'patch <id> { ... }', 'unnamed patch');
     const patches = Array.isArray(record.patches) ? (record.patches as unknown[]) : [];
-    patches.push({ id: stmt.name, ...inner });
+    const patch = { id: stmt.name, ...inner };
+    noteSourceSpan(patch, '', file, stmt.span);
+    patches.push(patch);
     record.patches = patches;
     return;
   }
   if (SHAPE_KINDS.has(stmt.blockKind) && stmt.name === null) {
     if ('shape' in record) failSyntax(file, stmt.span, 'unique shape', 'duplicate shape');
     record.shape = normalizeShapeBlock(stmt.blockKind, inner, file, stmt.span);
+    noteSourceSpan(record, 'shape', file, stmt.span);
     return;
   }
   if (stmt.name !== null || Object.hasOwn(record, stmt.blockKind)) {
     failSyntax(file, stmt.span, 'unique unnamed property block', stmt.blockKind);
   }
   record[stmt.blockKind] = inner;
+  noteSourceSpan(record, stmt.blockKind, file, stmt.span);
 };
 
 const lowerAssign = (
@@ -219,11 +225,13 @@ const lowerAssign = (
     failSyntax(file, stmt.span, 'unique property ' + stmt.path, stmt.path);
   }
   record[stmt.path] = exprToValue(stmt.value, file, PIXEL_KEYS.has(stmt.path));
+  noteSourceSpan(record, stmt.path, file, stmt.span);
 };
 
 const lowerBlock = (block: AshfoxBlock, file: string, depth = 0): Record<string, unknown> => {
   if (depth > 16) failSyntax(file, block.span, 'nesting <= 16', 'deep block');
   const record: Record<string, unknown> = {};
+  noteSourceSpan(record, '', file, block.span);
   for (const stmt of block.statements) {
     if (stmt.kind === 'assign') lowerAssign(stmt, record, file);
     else if (stmt.kind === 'named-block') lowerNamedSubblock(stmt, record, file, depth);
@@ -240,6 +248,7 @@ const lowerTileStmt = (
   if (stmt.kind === 'assign') {
     assertSimpleAssign(stmt, members.file, failSyntax);
     target[stmt.path] = exprToValue(stmt.value, members.file, PIXEL_KEYS.has(stmt.path));
+    noteSourceSpan(target, stmt.path, members.file, stmt.span);
     return;
   }
   if (stmt.kind === 'named-block') {
@@ -273,6 +282,7 @@ const addExportedDecl = (members: ParsedMembers, decl: AshfoxNamedBlock): void =
     failSyntax(members.file, decl.span, 'declaration-owned id', 'id');
   }
   const entry = { id: decl.name!, ...record };
+  noteSourceSpan(entry, '', members.file, decl.span);
   if (decl.blockKind === 'mask') members.masks.push(entry);
   else if (decl.blockKind === 'material') members.materials.push(entry);
   else members.stamps.push(entry);
@@ -293,7 +303,10 @@ const addShapeLayer = (members: ParsedMembers, stmt: AshfoxNamedBlock): void => 
   }
   const shape = normalizeShapeBlock(stmt.blockKind, shapeInput, members.file, stmt.span);
   deriveCylinderAxis(shape, layerBody);
-  (members.item.layers as unknown[]).push({ id: stmt.name, op: 'shape', shape, ...layerBody });
+  const layer = copySourceSpans(body, { id: stmt.name, op: 'shape', shape, ...layerBody });
+  noteSourceSpan(layer, '', members.file, stmt.span);
+  noteSourceSpan(layer, 'shape', members.file, stmt.span);
+  (members.item.layers as unknown[]).push(layer);
 };
 
 const addLayerBlock = (members: ParsedMembers, stmt: AshfoxNamedBlock): void => {
@@ -302,7 +315,9 @@ const addLayerBlock = (members: ParsedMembers, stmt: AshfoxNamedBlock): void => 
   if ('id' in body || 'op' in body) {
     failSyntax(members.file, stmt.span, 'declaration-owned layer id and op', 'id/op');
   }
-  (members.item.layers as unknown[]).push({ id: stmt.name, op: stmt.blockKind, ...body });
+  const layer = { id: stmt.name, op: stmt.blockKind, ...body };
+  noteSourceSpan(layer, '', members.file, stmt.span);
+  (members.item.layers as unknown[]).push(layer);
 };
 
 const isStampLayerBlock = (stmt: AshfoxNamedBlock): boolean =>
@@ -348,6 +363,7 @@ const handleTopNamedBlock = (members: ParsedMembers, stmt: AshfoxNamedBlock): vo
     ]);
   }
   members.item[stmt.blockKind] = lowerBlock(stmt.block, members.file);
+  noteSourceSpan(members.item, stmt.blockKind, members.file, stmt.span);
 };
 
 const handleTopStatement = (members: ParsedMembers, stmt: AshfoxStatement): void => {
@@ -434,6 +450,7 @@ export const parseSpriteSource = (source: string, file: string): SpriteSourceUni
     rawDesigns: {},
     item: { id: top.name, layers: [] },
   };
+  noteSourceSpan(members.item, '', file, top.span);
   for (const stmt of top.block.statements) handleTopStatement(members, stmt);
   const designChecks = collectSpriteDesigns(top.block.statements, file, members);
   const hookAliases = [
