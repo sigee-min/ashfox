@@ -18,6 +18,9 @@ import {
   WORLD_SCATTER_AVOIDS,
   WORLD_SCATTER_BIOMES,
   WORLD_TERRAIN_EDGES,
+  WORLD_VILLAGE_CENTERS,
+  WORLD_VILLAGE_DRESSINGS,
+  WORLD_VILLAGE_PLANS,
   WorldInputError,
   type WorldAtmospherePreset,
   type WorldBridgeStyle,
@@ -29,6 +32,9 @@ import {
   type WorldScatterAvoid,
   type WorldScatterBiome,
   type WorldTerrainEdge,
+  type WorldVillageCenter,
+  type WorldVillageDressing,
+  type WorldVillagePlan,
   type WorldWaypointRef,
 } from './contract';
 import { WORLD_HEIGHT_LIMIT } from './limits';
@@ -331,6 +337,36 @@ export const readBridgeStyle = (expr: AshfoxExpr, file: string): WorldBridgeStyl
     file,
     expr.span,
     'bridge style',
+    failWorld,
+  );
+
+export const readVillagePlan = (expr: AshfoxExpr, file: string): WorldVillagePlan =>
+  assertClosedChoice(
+    readIdent(expr, file, 'village plan'),
+    WORLD_VILLAGE_PLANS,
+    file,
+    expr.span,
+    'village plan',
+    failWorld,
+  );
+
+export const readVillageCenter = (expr: AshfoxExpr, file: string): WorldVillageCenter =>
+  assertClosedChoice(
+    readIdent(expr, file, 'village center'),
+    WORLD_VILLAGE_CENTERS,
+    file,
+    expr.span,
+    'village center',
+    failWorld,
+  );
+
+export const readVillageDressing = (expr: AshfoxExpr, file: string): WorldVillageDressing =>
+  assertClosedChoice(
+    readIdent(expr, file, 'village dressing'),
+    WORLD_VILLAGE_DRESSINGS,
+    file,
+    expr.span,
+    'village dressing',
     failWorld,
   );
 

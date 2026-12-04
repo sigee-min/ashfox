@@ -2,6 +2,7 @@ import { deepFreeze } from '../immutable';
 
 export type BlockTilePx = 16 | 32 | 64;
 export type WaterStyleMode = 'realistic_stylized' | 'voxel_block';
+export type VillageDressingLevel = 'low' | 'medium' | 'high';
 
 export interface AshfoxBlockSettings {
   readonly tilePx: BlockTilePx;
@@ -28,10 +29,19 @@ export interface AshfoxAuditSettings {
   readonly maxTileNoiseRate: number;
 }
 
+export interface AshfoxVillageSettings {
+  readonly dressing: VillageDressingLevel;
+}
+
+export interface AshfoxWorldSettings {
+  readonly village: AshfoxVillageSettings;
+}
+
 export interface AshfoxSettings {
   readonly blocks: AshfoxBlockSettings;
   readonly water: AshfoxWaterSettings;
   readonly audit: AshfoxAuditSettings;
+  readonly world: AshfoxWorldSettings;
 }
 
 export type DeepPartial<T> = {
@@ -79,5 +89,10 @@ export const DEFAULT_ASHFOX_SETTINGS: AshfoxSettings = deepFreeze({
     maxConfettiRatio: 0.04,
     maxGroundLuminanceSpread: 1.55,
     maxTileNoiseRate: 0.14,
+  },
+  world: {
+    village: {
+      dressing: 'medium',
+    },
   },
 });

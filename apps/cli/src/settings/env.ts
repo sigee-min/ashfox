@@ -5,9 +5,9 @@ import {
   type AshfoxSettingsOverride,
 } from '@ashfox/engine-core';
 
-type SettingsSectionName = 'blocks' | 'water' | 'audit';
+type SettingsSectionName = 'blocks' | 'water' | 'audit' | 'world';
 
-const ENV_PREFIXES = ['ASHFOX_BLOCKS_', 'ASHFOX_WATER_', 'ASHFOX_AUDIT_'] as const;
+const ENV_PREFIXES = ['ASHFOX_BLOCKS_', 'ASHFOX_WATER_', 'ASHFOX_AUDIT_', 'ASHFOX_WORLD_'] as const;
 
 const ENV_SETTINGS_MAP: Readonly<Record<string, readonly [SettingsSectionName, string]>> = {
   ASHFOX_BLOCKS_TILE_PX: ['blocks', 'tilePx'],
@@ -26,6 +26,7 @@ const ENV_SETTINGS_MAP: Readonly<Record<string, readonly [SettingsSectionName, s
   ASHFOX_AUDIT_MAX_CONFETTI_RATIO: ['audit', 'maxConfettiRatio'],
   ASHFOX_AUDIT_MAX_GROUND_LUMINANCE_SPREAD: ['audit', 'maxGroundLuminanceSpread'],
   ASHFOX_AUDIT_MAX_TILE_NOISE_RATE: ['audit', 'maxTileNoiseRate'],
+  ASHFOX_WORLD_VILLAGE_DRESSING: ['world', 'village.dressing'],
 };
 
 const NUMBER_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/u;
@@ -48,21 +49,43 @@ const validateDraft = (draft: unknown, sourceLabel: string): AshfoxSettingsOverr
   }
 };
 
+const ensureDraftRecord = (
+  parent: Record<string, Record<string, unknown>>,
+  key: string,
+): Record<string, unknown> => {
+  let target = Object.hasOwn(parent, key) ? parent[key] : undefined;
+  if (!target) {
+    target = Object.create(null) as Record<string, unknown>;
+    Object.defineProperty(parent, key, {
+      value: target,
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+  }
+  return target;
+};
+
 const assignDraftField = (
   draft: Record<string, Record<string, unknown>>,
   section: string,
   key: string,
   value: unknown,
 ): void => {
-  let target = Object.hasOwn(draft, section) ? draft[section] : undefined;
-  if (!target) {
-    target = Object.create(null) as Record<string, unknown>;
-    Object.defineProperty(draft, section, {
-      value: target,
+  const target = ensureDraftRecord(draft, section);
+  if (section === 'world' && key.includes('.')) {
+    const dot = key.indexOf('.');
+    const sub = ensureDraftRecord(
+      target as Record<string, Record<string, unknown>>,
+      key.slice(0, dot),
+    );
+    Object.defineProperty(sub, key.slice(dot + 1), {
+      value,
       enumerable: true,
       configurable: true,
       writable: true,
     });
+    return;
   }
   Object.defineProperty(target, key, {
     value,
@@ -84,6 +107,13 @@ const parseSetEntry = (
     );
   }
   const lhs = entry.slice(0, eq);
+  if (lhs === 'world.village.dressing') {
+    return {
+      section: 'world',
+      key: 'village.dressing',
+      value: parseScalarValue(entry.slice(eq + 1)),
+    };
+  }
   const dot = lhs.indexOf('.');
   if (dot <= 0 || dot === lhs.length - 1 || lhs.indexOf('.', dot + 1) !== -1) {
     throw new BuildFailure('cli.settings', `Invalid --set key "${lhs}"; expected section.key`, 2);
@@ -110,16 +140,19 @@ const mergeLayers = (
   let blocks: AshfoxSettingsOverride['blocks'];
   let water: AshfoxSettingsOverride['water'];
   let audit: AshfoxSettingsOverride['audit'];
+  let village: NonNullable<AshfoxSettingsOverride['world']>['village'];
   for (const layer of layers) {
     if (!layer) continue;
     blocks = mergeSection(blocks, layer.blocks);
     water = mergeSection(water, layer.water);
     audit = mergeSection(audit, layer.audit);
+    village = mergeSection(village, layer.world?.village);
   }
   return {
     ...(blocks ? { blocks } : {}),
     ...(water ? { water } : {}),
     ...(audit ? { audit } : {}),
+    ...(village ? { world: { village } } : {}),
   };
 };
 
@@ -155,9 +188,10 @@ export const parseSetOverrides = (entries: readonly string[]): AshfoxSettingsOve
 export const hasSettingsOverride = (settings: AshfoxSettingsOverride | undefined): boolean =>
   Boolean(
     settings &&
-    [settings.blocks, settings.water, settings.audit].some(
+    ([settings.blocks, settings.water, settings.audit].some(
       (section) => section !== undefined && Object.keys(section).length > 0,
-    ),
+    ) ||
+      Boolean(settings.world?.village && Object.keys(settings.world.village).length > 0)),
   );
 
 /** Resolves effective settings overrides in precedence order: workspace < `ASHFOX_*` env < `--set`. */

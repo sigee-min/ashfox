@@ -47,6 +47,35 @@ interface FeatureSample {
   readonly tile?: TerrainAtlasTile;
 }
 
+const sampleOnePlacement = (
+  hasVillage: boolean,
+  p: WorldProduct['settlements'][number]['placements'][number],
+  wx: number,
+  wz: number,
+  h: number,
+): FeatureSample | null => {
+  const [lx, lz] = placementLocalOffset(p, wx, wz);
+  const [dx, dz] = [Math.abs(lx), Math.abs(lz)];
+  const [hw, hd] = [p.footprint[0] * 0.5, p.footprint[1] * 0.5];
+  if (dx <= hw && dz <= hd) {
+    const gable = Math.max(0, 1 - dx / Math.max(1, hw)) * 2.5;
+    const stoneBase = dx >= hw - 0.8 || dz >= hd - 0.8;
+    const doorFace = hasVillage && lz >= hd - 0.85 && dx <= 0.9;
+    const col: readonly [number, number, number] = doorFace
+      ? [116, 78, 44]
+      : gable > 0.6
+        ? [164, 78, 56]
+        : stoneBase
+          ? [136, 132, 124]
+          : [198, 176, 142];
+    return { h: Math.max(h, p.padElevation + 2.8 + gable), col };
+  }
+  if (hasVillage && dx <= hw + 0.35 && dz <= hd + 0.35) {
+    return { h: Math.max(h, p.padElevation + 0.14), col: [118, 114, 108] };
+  }
+  return null;
+};
+
 const samplePlacementCottage = (
   product: WorldProduct,
   wx: number,
@@ -57,18 +86,10 @@ const samplePlacementCottage = (
   readonly col: readonly [number, number, number] | null;
 } => {
   for (const s of product.settlements) {
+    const hasVillage = s.village !== undefined;
     for (const p of s.placements) {
-      const [lx, lz] = placementLocalOffset(p, wx, wz);
-      const dx = Math.abs(lx);
-      const dz = Math.abs(lz);
-      const [hw, hd] = [p.footprint[0] * 0.5, p.footprint[1] * 0.5];
-      if (dx > hw || dz > hd) continue;
-      const gable = Math.max(0, 1 - dx / Math.max(1, hw)) * 2.5;
-      const stoneBase = dx >= hw - 0.8 || dz >= hd - 0.8;
-      return {
-        h: Math.max(h, p.padElevation + 2.8 + gable),
-        col: gable > 0.6 ? [164, 78, 56] : stoneBase ? [146, 142, 134] : [198, 176, 142],
-      };
+      const hit = sampleOnePlacement(hasVillage, p, wx, wz, h);
+      if (hit) return hit;
     }
   }
   return { h, col: null };

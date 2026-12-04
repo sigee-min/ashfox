@@ -8,6 +8,9 @@ import type {
   WorldRoadSurface,
   WorldRouteKind,
   WorldSourceUnit,
+  WorldVillageCenter,
+  WorldVillageDressing,
+  WorldVillagePlan,
   WorldZoneBounds,
 } from '../../project/world/contract';
 
@@ -135,6 +138,54 @@ export interface WorldCompiledPlacement {
   readonly footprint: readonly [number, number];
   readonly padElevation: number;
   readonly maxClearanceDelta: number;
+  readonly doorThreshold?: readonly [number, number];
+}
+
+export interface WorldCompiledPlinth {
+  readonly alias: string;
+  readonly center: readonly [number, number];
+  readonly facingDeg: number;
+  readonly footprint: readonly [number, number];
+  readonly topY: number;
+  readonly bottomY: number;
+  readonly cornerBottoms: readonly [number, number, number, number];
+}
+
+export interface WorldCompiledLane {
+  readonly id: string;
+  readonly targetAlias?: string;
+  readonly width: number;
+  readonly points: readonly (readonly [number, number, number])[];
+}
+
+export interface WorldVillageProp {
+  readonly id: string;
+  readonly kind: string;
+  readonly asset: string;
+  readonly position: readonly [number, number, number];
+  readonly facingDeg: number;
+  readonly scale: number;
+  readonly emitsLight?: boolean;
+}
+
+export interface WorldVillageExclusionMask {
+  readonly kind: 'parcel' | 'plaza' | 'lane' | 'garden';
+  readonly center: readonly [number, number];
+  readonly halfSize: readonly [number, number];
+  readonly rotationDeg: number;
+}
+
+interface WorldCompiledVillage {
+  readonly plan: WorldVillagePlan;
+  readonly center: WorldVillageCenter;
+  readonly dressing: WorldVillageDressing;
+  readonly plazaCenter: readonly [number, number];
+  readonly plazaRadius: number;
+  readonly plazaElevation: number;
+  readonly lanes: readonly WorldCompiledLane[];
+  readonly plinths: readonly WorldCompiledPlinth[];
+  readonly props: readonly WorldVillageProp[];
+  readonly exclusionMasks: readonly WorldVillageExclusionMask[];
 }
 
 export interface WorldCompiledSettlement {
@@ -144,6 +195,7 @@ export interface WorldCompiledSettlement {
   readonly safeZone: number;
   readonly padElevation: number;
   readonly placements: readonly WorldCompiledPlacement[];
+  readonly village?: WorldCompiledVillage;
 }
 
 export interface WorldCompiledRoad {

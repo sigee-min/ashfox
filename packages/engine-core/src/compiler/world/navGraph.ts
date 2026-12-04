@@ -69,14 +69,23 @@ const groundedNavPoint = (
   ctx: WorldWalkContext,
   x: number,
   z: number,
-): readonly [number, number, number] => [round2(x), round2(navSurfaceY(ctx, x, z)), round2(z)];
+): readonly [number, number, number] => {
+  const rx = round2(x);
+  const rz = round2(z);
+  return [rx, round2(navSurfaceY(ctx, rx, rz)), rz];
+};
 
-/** The settlement whose pad-edge road entry is `pt`, if any (roads enter settlements there). */
+/** The settlement whose pad-edge road entry or declarative plaza is `pt`, if any. */
 const settlementEntryOf = (
   settlements: readonly WorldCompiledSettlement[],
   pt: readonly [number, number, number],
 ): WorldCompiledSettlement | undefined =>
-  settlements.find((s) => Math.abs(Math.hypot(pt[0] - s.at[0], pt[2] - s.at[1]) - s.radius) < 1e-3);
+  settlements.find((s) =>
+    s.village
+      ? Math.hypot(pt[0] - s.village.plazaCenter[0], pt[2] - s.village.plazaCenter[1]) <=
+        s.village.plazaRadius + 2.0
+      : Math.abs(Math.hypot(pt[0] - s.at[0], pt[2] - s.at[1]) - s.radius) < 1e-3,
+  );
 
 const shouldKeepRoadNode = (
   points: WorldCompiledRoad['points'],
@@ -246,6 +255,61 @@ const appendProximityEdges = (
   }
 };
 
+const appendVillageNav = (
+  ctx: WorldWalkContext,
+  s: WorldCompiledSettlement,
+  nodes: WorldNavNode[],
+  edges: WorldNavEdge[],
+): void => {
+  if (!s.village) return;
+  const hubId = `settlement:${s.name}`;
+  const hubPos =
+    snapToWalkable(ctx, s.village.plazaCenter[0], s.village.plazaCenter[1], 4) ??
+    groundedNavPoint(ctx, s.village.plazaCenter[0], s.village.plazaCenter[1]);
+  const lanesByAlias = new Map(
+    s.village.lanes.filter((l) => l.targetAlias).map((l) => [l.targetAlias!, l]),
+  );
+  for (const p of s.placements) {
+    const door = p.doorThreshold ?? [p.position[0], p.position[2]];
+    const entId = `entrance:${s.name}:${p.alias}`;
+    const entPos =
+      snapToWalkable(ctx, door[0], door[1], 3) ?? groundedNavPoint(ctx, door[0], door[1]);
+    nodes.push({ id: entId, kind: 'junction', position: entPos });
+    const lane = lanesByAlias.get(p.alias);
+    if (!lane || lane.points.length < 5) {
+      const cost = round2(Math.hypot(entPos[0] - hubPos[0], entPos[2] - hubPos[2]));
+      edges.push({ from: hubId, to: entId, cost, kind: 'road' });
+      continue;
+    }
+    const m = lane.points[Math.floor(lane.points.length * 0.5)]!;
+    const midSnap = snapToWalkable(ctx, m[0], m[2], 2.5);
+    if (!midSnap) {
+      const cost = round2(Math.hypot(entPos[0] - hubPos[0], entPos[2] - hubPos[2]));
+      edges.push({ from: hubId, to: entId, cost, kind: 'road' });
+      continue;
+    }
+    const midId = `lane:${s.name}:${p.alias}:mid`;
+    const midPos: readonly [number, number, number] = [
+      round2(midSnap[0]),
+      round2(midSnap[1]),
+      round2(midSnap[2]),
+    ];
+    nodes.push({ id: midId, kind: 'junction', position: midPos });
+    edges.push({
+      from: hubId,
+      to: midId,
+      cost: round2(Math.hypot(midPos[0] - hubPos[0], midPos[2] - hubPos[2])),
+      kind: 'road',
+    });
+    edges.push({
+      from: midId,
+      to: entId,
+      cost: round2(Math.hypot(entPos[0] - midPos[0], entPos[2] - midPos[2])),
+      kind: 'road',
+    });
+  }
+};
+
 /**
  * Builds the hierarchical navigation waypoint graph. Every surface node is grounded on the nav
  * surface (deck profile or voxel column top); landmarks snap to walkable ground within
@@ -262,11 +326,15 @@ export const compileNavGraph = (
   zones: readonly WorldCompiledZone[],
 ): WorldNavGraph => {
   const ctx: WorldWalkContext = { heightfield: hf, settlements, bridges };
-  const nodes: WorldNavNode[] = settlements.map((s) => ({
-    id: `settlement:${s.name}`,
-    kind: 'settlement' as const,
-    position: groundedNavPoint(ctx, s.at[0], s.at[1]),
-  }));
+  const nodes: WorldNavNode[] = settlements.map((s) => {
+    const cx = s.village ? s.village.plazaCenter[0] : s.at[0];
+    const cz = s.village ? s.village.plazaCenter[1] : s.at[1];
+    return {
+      id: `settlement:${s.name}`,
+      kind: 'settlement' as const,
+      position: groundedNavPoint(ctx, cx, cz),
+    };
+  });
   for (const lm of landmarks) {
     const at = snapToWalkable(ctx, lm.position[0], lm.position[2], LANDMARK_NAV_SNAP_M);
     if (!at) continue;
@@ -283,6 +351,7 @@ export const compileNavGraph = (
     });
   }
   const edges: WorldNavEdge[] = [];
+  for (const s of settlements) appendVillageNav(ctx, s, nodes, edges);
   appendRoadAndCaveGraph(ctx, roads, caves, nodes, edges);
   appendProximityEdges(ctx, nodes, edges);
   return { nodes, edges };

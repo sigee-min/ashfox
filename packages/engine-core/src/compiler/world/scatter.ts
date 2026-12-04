@@ -48,11 +48,36 @@ const hitsAvoidedPath = (
   );
 };
 
+const isPointInExclusionMask = (
+  wx: number,
+  wz: number,
+  mask: NonNullable<WorldCompiledSettlement['village']>['exclusionMasks'][number],
+  margin: number,
+): boolean => {
+  const rad = (mask.rotationDeg * Math.PI) / 180;
+  const [c, s] = [Math.cos(rad), Math.sin(rad)];
+  const dx = wx - mask.center[0];
+  const dz = wz - mask.center[1];
+  const lx = c * dx - s * dz;
+  const lz = s * dx + c * dz;
+  return Math.abs(lx) <= mask.halfSize[0] + margin && Math.abs(lz) <= mask.halfSize[1] + margin;
+};
+
+const hitsSettlementExclusion = (
+  wx: number,
+  wz: number,
+  settlements: readonly WorldCompiledSettlement[],
+): boolean =>
+  settlements.some(
+    (s) =>
+      Math.hypot(wx - s.at[0], wz - s.at[1]) <= s.safeZone + 1.5 ||
+      Boolean(s.village?.exclusionMasks.some((m) => isPointInExclusionMask(wx, wz, m, 1.0))),
+  );
+
 const isAvoided = (ctx: ScatterCtx, wx: number, wz: number, hIdx: number): boolean => {
   const { avoid } = ctx.rule;
-  if (avoid.includes('settlements')) {
-    if (ctx.settlements.some((s) => Math.hypot(wx - s.at[0], wz - s.at[1]) <= s.safeZone + 1.5))
-      return true;
+  if (avoid.includes('settlements') && hitsSettlementExclusion(wx, wz, ctx.settlements)) {
+    return true;
   }
   if (hitsAvoidedPath(wx, wz, avoid, ctx.roads)) return true;
   if (avoid.includes('water')) {

@@ -42,24 +42,40 @@ const WEATHER_PRESETS: readonly WorldWeatherPresetSpec[] = [
   },
 ];
 
-const collectDeclaredNightLights = (
-  settlements: readonly WorldCompiledSettlement[],
+const appendSettlementLights = (s: WorldCompiledSettlement, lights: WorldNightLight[]): void => {
+  for (const p of s.placements) {
+    lights.push({
+      id: `light_${s.name}_${p.alias}`,
+      sourceKind: 'building',
+      position: [round2(p.position[0]), round2(p.padElevation + 2.5), round2(p.position[2])],
+      color: '#ffbe6b',
+      radius: 14,
+      intensity: 1.4,
+    });
+  }
+  for (const prop of s.village?.props ?? []) {
+    if (!prop.emitsLight) continue;
+    const isHearth = prop.kind === 'hearth';
+    lights.push({
+      id: `light_${s.name}_${prop.id}`,
+      sourceKind: 'poi',
+      position: [
+        round2(prop.position[0]),
+        round2(prop.position[1] + 2.2),
+        round2(prop.position[2]),
+      ],
+      color: isHearth ? '#ff9d47' : '#ffd28a',
+      radius: isHearth ? 16 : 11,
+      intensity: isHearth ? 1.6 : 1.2,
+    });
+  }
+};
+
+const appendLandmarkAndPoiLights = (
   pois: readonly WorldCompiledPoi[],
   landmarks: readonly WorldCompiledLandmark[],
-): readonly WorldNightLight[] => {
-  const lights: WorldNightLight[] = [];
-  for (const s of settlements) {
-    for (const p of s.placements) {
-      lights.push({
-        id: `light_${s.name}_${p.alias}`,
-        sourceKind: 'building',
-        position: [round2(p.position[0]), round2(p.padElevation + 2.5), round2(p.position[2])],
-        color: '#ffbe6b',
-        radius: 14,
-        intensity: 1.4,
-      });
-    }
-  }
+  lights: WorldNightLight[],
+): void => {
   for (const poi of pois) {
     lights.push({
       id: `light_poi_${poi.name}`,
@@ -81,6 +97,16 @@ const collectDeclaredNightLights = (
       intensity: 2.8,
     });
   }
+};
+
+const collectDeclaredNightLights = (
+  settlements: readonly WorldCompiledSettlement[],
+  pois: readonly WorldCompiledPoi[],
+  landmarks: readonly WorldCompiledLandmark[],
+): readonly WorldNightLight[] => {
+  const lights: WorldNightLight[] = [];
+  for (const s of settlements) appendSettlementLights(s, lights);
+  appendLandmarkAndPoiLights(pois, landmarks, lights);
   return lights;
 };
 
