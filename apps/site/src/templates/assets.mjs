@@ -294,7 +294,8 @@ const renderStdlibStage = (t) => `
       </div>`;
 
 const renderInspector = (t, initial, locale) => `
-      <aside class="wb-inspector" aria-live="polite" data-studio-inspector>
+      <aside class="wb-inspector" data-studio-inspector>
+        <p class="wb-announce" role="status" aria-live="polite" data-inspector-announce></p>
         <div class="inspector-head">
           <div class="inspector-title-row">
             <div>

@@ -7,8 +7,24 @@ export const buildAgentPrompt = (entry, lang) =>
     ? `https://ashfox.io/agent.md 를 읽고 https://ashfox.io${entry.sourceHref} 예제를 참고해 비슷한 에셋을 만들어 줘.`
     : `Read https://ashfox.io/agent.md and use https://ashfox.io${entry.sourceHref} as reference to build a matching ${entry.domain} asset.`;
 
-const buildCliSnippet = (entry) =>
-  `npx @ashfox/cli check ${entry.sourcePath}\nnpx @ashfox/cli build ${entry.sourcePath} --out ./dist`;
+/** CLI lines mirror the CLI argument contract: one source positional plus --json. */
+export const buildCliSnippet = (entry) =>
+  `npx --no-install ashfox check ${entry.sourcePath} --json\nnpx --no-install ashfox build ${entry.sourcePath} --json`;
+
+/**
+ * Path of the downloaded artifact relative to the catalog root. The Download button serves
+ * `outputHref`, so engine snippets name exactly that file (worlds keep their chunk folder).
+ */
+export const catalogFilePath = (entry) => {
+  const pathname = String(entry.outputHref || '').split(/[?#]/u)[0];
+  const prefix = '/media/catalog/';
+  if (!pathname.startsWith(prefix)) {
+    throw new Error(`Catalog entry ${entry.id} has no /media/catalog/ output: ${pathname}`);
+  }
+  return pathname.slice(prefix.length);
+};
+
+const fileStem = (file) => file.slice(file.lastIndexOf('/') + 1).replace(/\.[^.]+$/u, '');
 
 const buildThreeSnippet = (entry) => {
   if (entry.domain === 'world') {
@@ -49,28 +65,42 @@ tex.colorSpace = THREE.SRGBColorSpace;`;
 };
 
 const buildUnitySnippet = (entry) => {
+  const file = catalogFilePath(entry);
+  if (entry.domain === 'world') {
+    return `// Ashfox Unity SDK (ashfox build --sdk unity); copy the world folder into StreamingAssets
+// runtime is the scene's AshfoxRuntime component
+var world = runtime.LoadWorldFromStreamingAssets("${file}");
+var chunks = world.ChunksInRadius(transform.position);`;
+  }
   if (is3dDomain(entry.domain)) {
-    return `// Using glTFast (com.unity.cloud.gltfast)
+    return `// Using glTFast (com.unity.cloud.gltfast); copy the .glb into StreamingAssets
 var gltf = new GLTFast.GltfImport();
-await gltf.Load("${entry.outputHref}");
+await gltf.Load(System.IO.Path.Combine(Application.streamingAssetsPath, "${file}"));
 await gltf.InstantiateMainSceneAsync(transform);`;
   }
   if (entry.domain === 'sound') {
     const loopLine = entry.meta?.loop ? '\nsource.loop = true;' : '';
     return `AudioSource source = gameObject.AddComponent<AudioSource>();
-source.clip = Resources.Load<AudioClip>("${entry.id}");${loopLine}
+source.clip = Resources.Load<AudioClip>("${fileStem(file)}");${loopLine}
 source.Play();`;
   }
-  return `Texture2D tex = Resources.Load<Texture2D>("${entry.id}");
+  return `Texture2D tex = Resources.Load<Texture2D>("${fileStem(file)}");
 tex.filterMode = FilterMode.Point;
 var sprite = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 16f);`;
 };
 
 const buildGodotSnippet = (entry) => {
+  const file = catalogFilePath(entry);
+  if (entry.domain === 'world') {
+    return `# Ashfox Godot SDK (ashfox build --sdk godot); AshfoxRuntime node added as $AshfoxRuntime
+func _ready() -> void:
+\tvar world = $AshfoxRuntime.load_world("res://assets/${file}")
+\tvar chunks = world.chunks_in_radius(Vector3.ZERO)`;
+  }
   if (is3dDomain(entry.domain)) {
     const clip = entry.motions?.[0] || entry.meta?.clips?.[0];
     const animLine = clip ? `\n\t$AnimationPlayer.play("${clip}")` : '';
-    return `var scene := preload("res://assets/${entry.id}.glb")
+    return `var scene := preload("res://assets/${file}")
 func _ready() -> void:
 \tvar instance := scene.instantiate()
 \tadd_child(instance)${animLine}`;
@@ -79,16 +109,16 @@ func _ready() -> void:
     return `@onready var sfx := AudioStreamPlayer.new()
 func _ready() -> void:
 \tadd_child(sfx)
-\tsfx.stream = preload("res://assets/${entry.id}.wav")
+\tsfx.stream = preload("res://assets/${file}")
 \tsfx.play()`;
   }
   if (entry.meta?.spriteProfile === 'ui_9slice') {
     return `var panel := NinePatchRect.new()
-panel.texture = preload("res://assets/${entry.id}.png")
+panel.texture = preload("res://assets/${file}")
 panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST`;
   }
   return `var sprite := Sprite2D.new()
-sprite.texture = preload("res://assets/${entry.id}.png")
+sprite.texture = preload("res://assets/${file}")
 sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST`;
 };
 

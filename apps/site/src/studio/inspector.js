@@ -58,6 +58,8 @@ const specRowsForEntry = (entry, copy) => {
 export const initInspector = (root, { lang, copy, onFilterTag }) => {
   const dock = root.querySelector('[data-studio-inspector]');
   const titleEl = root.querySelector('[data-inspector-title]');
+  // The live region announces only the selected title, never the source or snippets.
+  const announceEl = root.querySelector('[data-inspector-announce]');
   const specsEl = root.querySelector('[data-inspector-specs]');
   const summaryEl = root.querySelector('[data-inspector-summary]');
   const downloadEl = root.querySelector('[data-inspector-download]');
@@ -208,6 +210,7 @@ export const initInspector = (root, { lang, copy, onFilterTag }) => {
     setStdlibChrome(true);
     setTab('source');
     if (titleEl) titleEl.textContent = entry.specifier;
+    if (announceEl) announceEl.textContent = entry.specifier;
     if (specsEl) {
       specsEl.textContent = String(
         copy.stdlibSpecSummary || '{domain} · {category} · {exports} exports · {params} params',
@@ -227,7 +230,9 @@ export const initInspector = (root, { lang, copy, onFilterTag }) => {
     activeEntry = entry;
     if (!dock || !entry) return;
     setStdlibChrome(false);
-    if (titleEl) titleEl.textContent = entry.name?.[lang] || entry.name?.en || entry.id;
+    const title = entry.name?.[lang] || entry.name?.en || entry.id;
+    if (titleEl) titleEl.textContent = title;
+    if (announceEl) announceEl.textContent = title;
     if (specsEl) specsEl.textContent = entry.specs?.[lang] || entry.specs?.en || '';
     if (summaryEl) summaryEl.textContent = entry.summary?.[lang] || entry.summary?.en || '';
     if (downloadEl) downloadEl.href = entry.outputHref;

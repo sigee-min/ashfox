@@ -162,9 +162,18 @@ for (const menu of document.querySelectorAll('[data-language-menu]')) {
     link,
     link.getAttribute('href'),
   ]);
+  // The studio keeps its selection in the query (pushState/replaceState fire no event), so
+  // the target is recomputed whenever the menu opens or a link is used, not only on hashchange.
   const syncSection = () => {
-    for (const [link, route] of links) link.href = `${route}${window.location.hash}`;
+    const query = window.location.search;
+    for (const [link, route] of links) {
+      const keepQuery = /\/assets\/$/u.test(route) ? query : '';
+      link.href = `${route}${keepQuery}${window.location.hash}`;
+    }
   };
   syncSection();
+  menu.addEventListener('toggle', syncSection);
+  for (const [link] of links) link.addEventListener('click', syncSection);
   window.addEventListener('hashchange', syncSection);
+  window.addEventListener('popstate', syncSection);
 }
