@@ -31,18 +31,37 @@ const runWorker = async (nextCase) => {
   }
 };
 
-const main = async () => {
+const isHeavyCase = (testCase) => testCase[0] === 'studio';
+
+const createQueue = (items, isAborted) => {
   let cursor = 0;
-  let failed = false;
-  const nextCase = () => {
-    if (failed || cursor >= BROWSER_CASES.length) return null;
-    const index = cursor;
+  return () => {
+    if (isAborted() || cursor >= items.length) return null;
+    const item = items[cursor];
     cursor += 1;
-    return { index, testCase: BROWSER_CASES[index] };
+    return item;
   };
-  const concurrency = resolveConcurrency();
+};
+
+const buildWorkerQueues = (indexed, concurrency, isAborted) => {
+  if (concurrency === 1) return [createQueue(indexed, isAborted)];
+  const heavyQueue = createQueue(
+    indexed.filter((item) => isHeavyCase(item.testCase)),
+    isAborted,
+  );
+  const lightQueue = createQueue(
+    indexed.filter((item) => !isHeavyCase(item.testCase)),
+    isAborted,
+  );
+  return [heavyQueue, ...Array.from({ length: concurrency - 1 }, () => lightQueue)];
+};
+
+const main = async () => {
+  let failed = false;
+  const indexed = BROWSER_CASES.map((testCase, index) => ({ index, testCase }));
+  const queues = buildWorkerQueues(indexed, resolveConcurrency(), () => failed);
   const settled = await Promise.allSettled(
-    Array.from({ length: concurrency }, () =>
+    queues.map((nextCase) =>
       runWorker(nextCase).catch((error) => {
         failed = true;
         throw error;
