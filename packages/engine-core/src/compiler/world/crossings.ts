@@ -9,7 +9,7 @@ import { findBridgeDeckAt } from './bridgeDeck';
 import { isWaterCell, worldGridIndex } from './walkability';
 
 /** Final water state the crossing pass reads (the same arrays the nav and water mesh read). */
-export interface WorldCrossingWater {
+interface WorldCrossingWater {
   readonly heights: Float32Array;
   readonly waterLevel: Float32Array;
   readonly riverMask: Float32Array;

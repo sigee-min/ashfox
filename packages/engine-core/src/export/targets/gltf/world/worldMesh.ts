@@ -108,7 +108,7 @@ export interface VoxelRegionMesh {
 }
 
 /** How a region derives its cells and textures its tops; all optional (LOD0 by default). */
-export interface VoxelRegionOptions {
+interface VoxelRegionOptions {
   readonly downsample?: RegionDownsample;
   readonly macroTops?: MacroUvFrame;
 }

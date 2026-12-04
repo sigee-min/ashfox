@@ -102,20 +102,88 @@ const buildHorizonMesh = (product: WorldProduct): HorizonMesh => {
   const water: GreedyMeshBuffers = { positions: [], normals: [], uvs: [], colors: [], indices: [] };
   for (let cz = 0; cz < hf.chunksPerAxis; cz += 1) {
     for (let cx = 0; cx < hf.chunksPerAxis; cx += 1) {
-      const reg = buildVoxelRegionMesh(product, half + cx * hf.chunkSize, half + cz * hf.chunkSize, hf.chunkSize, stepM, {
-        downsample,
-      });
-      appendIndexed(positions, normals, indices, reg.terrain.positions, reg.terrain.normals, reg.terrain.indices);
+      const reg = buildVoxelRegionMesh(
+        product,
+        half + cx * hf.chunkSize,
+        half + cz * hf.chunkSize,
+        hf.chunkSize,
+        stepM,
+        {
+          downsample,
+        },
+      );
+      appendIndexed(
+        positions,
+        normals,
+        indices,
+        reg.terrain.positions,
+        reg.terrain.normals,
+        reg.terrain.indices,
+      );
       for (let i = 0; i < reg.terrain.uvs.length; i += 2) {
-        entries.push(ATLAS_SLOT_ALBEDO[atlasSlotAtUv(reg.terrain.uvs[i]!, reg.terrain.uvs[i + 1]!)]!);
+        entries.push(
+          ATLAS_SLOT_ALBEDO[atlasSlotAtUv(reg.terrain.uvs[i]!, reg.terrain.uvs[i + 1]!)]!,
+        );
       }
       if (reg.water && reg.water.indices.length > 0) {
-        appendIndexed(water.positions, water.normals, water.indices, reg.water.positions, reg.water.normals, reg.water.indices);
+        appendIndexed(
+          water.positions,
+          water.normals,
+          water.indices,
+          reg.water.positions,
+          reg.water.normals,
+          reg.water.indices,
+        );
       }
     }
   }
   return { positions, normals, entries, indices, water };
 };
+
+const buildHorizonGltfDoc = (
+  name: string,
+  writer: GltfBinaryWriter,
+  prim: ReturnType<typeof compileGltfPrimitive>,
+  imgBv: number,
+  water: ReturnType<typeof buildWaterMaterialSlots> | null,
+  waterPrim: ReturnType<typeof compileWaterPrimitive> | null,
+): GltfDocument => ({
+  asset: { version: '2.0', generator: 'ashfox engine core' },
+  ...(water ? { extensionsUsed: ['KHR_materials_ior' as const] } : {}),
+  scene: 0,
+  scenes: [{ name, nodes: [0] }],
+  nodes: [
+    { name, mesh: 0, ...(waterPrim ? { children: [1] } : {}) },
+    ...(waterPrim ? [{ name: `${name}_water`, mesh: 1 }] : []),
+  ],
+  buffers: [{ byteLength: writer.byteLength }],
+  bufferViews: writer.state.bufferViews,
+  accessors: writer.state.accessors,
+  meshes: [
+    { name, primitives: [prim] },
+    ...(waterPrim ? [{ name: `${name}_water`, primitives: [waterPrim] }] : []),
+  ],
+  images: [
+    { bufferView: imgBv, mimeType: 'image/png', name: 'horizon_albedo' },
+    ...(water ? [water.image] : []),
+  ],
+  samplers: [
+    { magFilter: 9728, minFilter: 9728, wrapS: 10497, wrapT: 10497 },
+    ...(water ? [water.sampler] : []),
+  ],
+  textures: [{ sampler: 0, source: 0, name: 'horizon_albedo' }, ...(water ? [water.texture] : [])],
+  materials: [
+    {
+      name: 'world_horizon',
+      pbrMetallicRoughness: {
+        baseColorTexture: { index: 0 },
+        metallicFactor: 0,
+        roughnessFactor: 0.94,
+      },
+    },
+    ...(water ? [water.material] : []),
+  ],
+});
 
 /**
  * Builds the macro voxel horizon (`world_horizon.glb`): one opaque terrain draw sampling the
@@ -128,52 +196,22 @@ export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
   const uvs: number[] = [];
   for (const e of mesh.entries) uvs.push((e + 0.5) / width, 0.5);
   const writer = new GltfBinaryWriter(false);
-  const prim = compileGltfPrimitive(writer, mesh.positions, mesh.normals, uvs, undefined, 0, mesh.indices);
+  const prim = compileGltfPrimitive(
+    writer,
+    mesh.positions,
+    mesh.normals,
+    uvs,
+    undefined,
+    0,
+    mesh.indices,
+  );
   const imgBv = writer.addBufferView(palette.encodePng());
   const hasWater = mesh.water.indices.length > 0;
   const water = hasWater ? buildWaterMaterialSlots(writer, 1, 1, 1) : null;
   const waterPrim = water ? compileWaterPrimitive(writer, biasWaterHeight(mesh.water), 1) : null;
   const bin = writer.toUint8Array();
-  const name = `${product.id}_horizon`;
-  const doc: GltfDocument = {
-    asset: { version: '2.0', generator: 'ashfox engine core' },
-    ...(water ? { extensionsUsed: ['KHR_materials_ior' as const] } : {}),
-    scene: 0,
-    scenes: [{ name, nodes: [0] }],
-    nodes: [
-      { name, mesh: 0, ...(waterPrim ? { children: [1] } : {}) },
-      ...(waterPrim ? [{ name: `${name}_water`, mesh: 1 }] : []),
-    ],
-    buffers: [{ byteLength: bin.byteLength }],
-    bufferViews: writer.state.bufferViews,
-    accessors: writer.state.accessors,
-    meshes: [
-      { name, primitives: [prim] },
-      ...(waterPrim ? [{ name: `${name}_water`, primitives: [waterPrim] }] : []),
-    ],
-    images: [
-      { bufferView: imgBv, mimeType: 'image/png', name: 'horizon_albedo' },
-      ...(water ? [water.image] : []),
-    ],
-    samplers: [
-      { magFilter: 9728, minFilter: 9728, wrapS: 10497, wrapT: 10497 },
-      ...(water ? [water.sampler] : []),
-    ],
-    textures: [
-      { sampler: 0, source: 0, name: 'horizon_albedo' },
-      ...(water ? [water.texture] : []),
-    ],
-    materials: [
-      {
-        name: 'world_horizon',
-        pbrMetallicRoughness: {
-          baseColorTexture: { index: 0 },
-          metallicFactor: 0,
-          roughnessFactor: 0.94,
-        },
-      },
-      ...(water ? [water.material] : []),
-    ],
-  };
-  return buildGlb(doc, bin);
+  return buildGlb(
+    buildHorizonGltfDoc(`${product.id}_horizon`, writer, prim, imgBv, water, waterPrim),
+    bin,
+  );
 };

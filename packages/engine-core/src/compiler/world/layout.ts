@@ -203,6 +203,16 @@ const flattenSingleSettlement = (
   };
 };
 
+const roadBridgesFor = (source: WorldSourceUnit, roadName: string, roadWidth: number) =>
+  source.bridges
+    .filter((b) => b.onRoad === roadName)
+    .map((b) => ({
+      x: b.at[0],
+      z: b.at[1],
+      span: b.span,
+      width: b.width ?? roadWidth,
+    }));
+
 const compilePathEntry = (
   item: WorldSourceUnit['roads'][number] | WorldSourceUnit['routes'][number],
   kind: 'road' | 'route',
@@ -229,14 +239,7 @@ const compilePathEntry = (
   );
   assertWaypointsClearOfBuildings(item, waypoints, anchors.settlements, anchors.file);
   const surfaceIndex = Math.max(0, WORLD_ROAD_SURFACES.indexOf(item.surface));
-  const bridges = source.bridges
-    .filter((b) => b.onRoad === item.name)
-    .map((b) => ({
-      x: b.at[0],
-      z: b.at[1],
-      span: b.span,
-      width: b.width ?? item.width,
-    }));
+  const bridges = roadBridgesFor(source, item.name, item.width);
   const routed = routeAndGradePath({
     name: item.name,
     kind,
@@ -259,7 +262,7 @@ const compilePathEntry = (
     size: source.terrain.size,
     cellSize,
   });
-  const road: WorldCompiledRoad = {
+  return {
     name: item.name,
     kind,
     ...(routeKind ? { routeKind } : {}),
@@ -269,7 +272,6 @@ const compilePathEntry = (
     actualMaxSlope: routed.actualMaxSlope,
     points: routed.points,
   };
-  return road;
 };
 
 /** Flattens settlement pads and returns compiled settlements plus locked pad grid mask. */
@@ -329,6 +331,24 @@ const assertWaypointsClearOfBuildings = (
   }
 };
 
+const markPlacementCells = (
+  out: Uint8Array,
+  p: WorldCompiledPlacement,
+  gridSize: number,
+  size: number,
+  margin: number,
+): void => {
+  const reach = Math.hypot(p.footprint[0], p.footprint[1]) * 0.5 + margin;
+  for (let gz = 0; gz < gridSize; gz += 1) {
+    const wz = gridWorldCoord(gz, gridSize, size);
+    if (Math.abs(wz - p.position[2]) > reach) continue;
+    for (let gx = 0; gx < gridSize; gx += 1) {
+      const wx = gridWorldCoord(gx, gridSize, size);
+      if (isPointInPlacement(p, wx, wz, margin)) out[gz * gridSize + gx] = 1;
+    }
+  }
+};
+
 /** Grid cells covered by any oriented structure footprint plus `margin`: impassable to road A*. */
 const markBuildingCells = (
   settlements: readonly WorldCompiledSettlement[],
@@ -338,17 +358,7 @@ const markBuildingCells = (
 ): Uint8Array => {
   const out = new Uint8Array(gridSize * gridSize);
   for (const s of settlements) {
-    for (const p of s.placements) {
-      const reach = Math.hypot(p.footprint[0], p.footprint[1]) * 0.5 + margin;
-      for (let gz = 0; gz < gridSize; gz += 1) {
-        const wz = gridWorldCoord(gz, gridSize, size);
-        if (Math.abs(wz - p.position[2]) > reach) continue;
-        for (let gx = 0; gx < gridSize; gx += 1) {
-          const wx = gridWorldCoord(gx, gridSize, size);
-          if (isPointInPlacement(p, wx, wz, margin)) out[gz * gridSize + gx] = 1;
-        }
-      }
-    }
+    for (const p of s.placements) markPlacementCells(out, p, gridSize, size, margin);
   }
   return out;
 };

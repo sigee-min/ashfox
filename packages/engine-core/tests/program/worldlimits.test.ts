@@ -62,5 +62,8 @@ const fullDetail = buildVoxelRegionMesh(tall, half, half, tall.heightfield.size,
 const quads = (mesh: typeof horizon): number => mesh.terrain.indices.length / 6;
 // One top quad plus at most eight horizon-step riser quads in four directions per column.
 assert.ok(quads(horizon) <= cols * cols * 9, `horizon quads ${quads(horizon)} exceed column bound`);
-assert.ok(quads(horizon) <= quads(fullDetail), 'downsampled horizon must not exceed un-downsampled risers');
+assert.ok(
+  quads(horizon) <= quads(fullDetail),
+  'downsampled horizon must not exceed un-downsampled risers',
+);
 console.log('world limits: size/grid/column/height budgets and per-run horizon risers ok');

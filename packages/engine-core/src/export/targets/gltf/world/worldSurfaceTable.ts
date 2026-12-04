@@ -100,10 +100,7 @@ export const classifyWaterBand = (depth: number, shore: boolean): number => {
   return 3;
 };
 
-export type RoadBlockPaletteStrategy = (
-  roadMaskVal: number,
-  h01: number,
-) => TerrainAtlasTile | null;
+type RoadBlockPaletteStrategy = (roadMaskVal: number, h01: number) => TerrainAtlasTile | null;
 
 const COBBLE_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, h01) => {
   if (roadMaskVal >= 0.72) {
@@ -169,7 +166,7 @@ const ROAD_BLOCK_PALETTES: readonly RoadBlockPaletteStrategy[] = [
 ];
 
 /** The surface block a column resolves: its world x/z, the integer top block y and the seed. */
-export interface SurfaceBlock {
+interface SurfaceBlock {
   readonly wx: number;
   readonly wz: number;
   readonly y: number;

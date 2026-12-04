@@ -28,7 +28,7 @@ export const worldLodDistances = (
  * Fraction of the reference viewport height covered by a sphere of `radius` whose nearest point
  * is `distance` away.
  */
-export const sphereScreenCoverage = (radius: number, distance: number): number =>
+const sphereScreenCoverage = (radius: number, distance: number): number =>
   Math.min(1, radius / ((distance + radius) * Math.tan(REFERENCE_VFOV_RAD / 2)));
 
 /**

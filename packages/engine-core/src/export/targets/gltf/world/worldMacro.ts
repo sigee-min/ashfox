@@ -16,7 +16,7 @@ import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
  * Texels per LOD0 block edge in a chunk's macro texture. LOD1 shows a block at about 10 px or
  * less, so 4 texels keep every block's own colour without carrying tile detail no one sees.
  */
-export const MACRO_TEXELS_PER_BLOCK = 4;
+const MACRO_TEXELS_PER_BLOCK = 4;
 
 /** World-linear UV frame of a chunk's macro texture: u, v = (x, z) minus origin, times scale. */
 export interface MacroUvFrame {
@@ -25,7 +25,7 @@ export interface MacroUvFrame {
   readonly uvPerM: number;
 }
 
-export interface ChunkMacroTexture {
+interface ChunkMacroTexture {
   readonly png: Uint8Array;
   readonly frame: MacroUvFrame;
   /** Mean roughness of the tiles the chunk's tops show. */

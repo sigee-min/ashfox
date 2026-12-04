@@ -17,7 +17,7 @@ export interface TileStyleSurface {
   readonly regions: readonly string[];
 }
 
-export interface TileStyleInput {
+interface TileStyleInput {
   readonly id: string;
   readonly surface: TileStyleSurface;
   /** Hard surfaces (stone, timber) get the wider luminance budget. */
@@ -31,7 +31,7 @@ export interface TileStyleInput {
   readonly rotatable: boolean;
 }
 
-export type TileStyleGateId =
+type TileStyleGateId =
   | 'palette_tones'
   | 'luminance_spread'
   | 'isolated_pixels'
@@ -42,14 +42,14 @@ export type TileStyleGateId =
   | 'authored_height'
   | 'pixel_roughness';
 
-export interface TileStyleGate {
+interface TileStyleGate {
   readonly id: TileStyleGateId;
   readonly passed: boolean;
   readonly value: number;
   readonly limit: number;
 }
 
-export interface TileStyleReport {
+interface TileStyleReport {
   readonly id: string;
   readonly passed: boolean;
   readonly gates: readonly TileStyleGate[];

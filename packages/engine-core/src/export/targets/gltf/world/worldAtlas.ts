@@ -5,14 +5,17 @@ import {
 import type { DirectoryFile } from '../../../../project/directory/contract';
 import type { SpriteSourceUnit } from '../../../../project/sprite/source';
 import { clamp01 } from '@ashfox/internal-contracts';
+import { linearChannelToSrgb, srgbChannelToLinear } from '../../../../textures/colorSpace';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { WORLD_STD_TILE_SOURCES } from './stdTileSources';
 import { TERRAIN_TILE_PX, slotTileOrigin, terrainAtlasSpec } from './worldAtlasSpec';
 import {
+  TILE_STD_MODULE,
   readTileSurface,
   resolveTileTexel,
   tileSurfaceNormals,
+  type TerrainTileModule,
   type TileSurface,
 } from './worldAtlasPbr';
 import { orientTileLocal } from './worldBlockHash';
@@ -77,7 +80,7 @@ const VARIANT_PHASES: readonly (readonly [number, number])[] = [
   [0.5, 0.5],
   [0.25, 0.75],
 ];
-export const BLOCK_VARIANT_COUNT = VARIANT_PHASES.length;
+const BLOCK_VARIANT_COUNT = VARIANT_PHASES.length;
 
 interface AtlasSlotEntry {
   readonly albedo: number;
@@ -120,54 +123,9 @@ const SLOT_ALBEDO_TINTS: Readonly<Partial<Record<TerrainAtlasSlot, Rgb>>> = {
   dirt_path: [1, 0.98, 0.94],
 };
 
-type TerrainTileModule =
-  | 'earth'
-  | 'ground'
-  | 'turf'
-  | 'snow'
-  | 'foliage'
-  | 'stone'
-  | 'gravel'
-  | 'cliff'
-  | 'basalt'
-  | 'cave'
-  | 'wood';
-
-// Block tiles carry three 32x32 channels each, so modules stay small enough for the source bound.
-const TILE_STD_MODULE: Readonly<Record<TerrainAtlasTile, TerrainTileModule>> = {
-  grass_top: 'earth',
-  dirt: 'earth',
-  dirt_path: 'ground',
-  beach_sand: 'ground',
-  terracotta: 'ground',
-  grass_lip: 'turf',
-  snow_top: 'snow',
-  snow_lip: 'snow',
-  moss: 'foliage',
-  tundra_lichen: 'foliage',
-  alpine_rock: 'stone',
-  cobble_road: 'stone',
-  bridge_arch: 'stone',
-  riverbed_pebble: 'gravel',
-  volcanic_ash: 'gravel',
-  alpine_cliff: 'cliff',
-  alpine_cliff_b: 'cliff',
-  alpine_cliff_c: 'cliff',
-  alpine_cliff_d: 'cliff',
-  dark_basalt: 'basalt',
-  dark_basalt_b: 'basalt',
-  dark_basalt_c: 'basalt',
-  dark_basalt_d: 'basalt',
-  cave_stone: 'cave',
-  cave_stone_b: 'cave',
-  cave_stone_c: 'cave',
-  cave_stone_d: 'cave',
-  bridge_timber: 'wood',
-};
-
 /** The std tile module that authors a terrain atlas tile. */
 export const terrainTileModule = (tile: TerrainAtlasTile): TerrainTileModule =>
-  TILE_STD_MODULE[tile];
+  TILE_STD_MODULE[tile]!;
 
 export const ATLAS_SLOT_COUNT = ATLAS_SLOTS.length;
 export const TERRAIN_ATLAS_SPEC = terrainAtlasSpec(TERRAIN_TILE_PX, ATLAS_SLOT_COUNT);
@@ -175,7 +133,7 @@ const { tilePx: TILE_PX, gutterPx: TILE_GUTTER, slotPx: TILE_SLOT } = TERRAIN_AT
 const { cols: ATLAS_COLS, rows: ATLAS_ROWS, width: ATLAS_W, height: ATLAS_H } = TERRAIN_ATLAS_SPEC;
 const SLOT_INDEX = new Map<TerrainAtlasSlot, number>(TERRAIN_ALBEDO_SLOTS.map((t, i) => [t, i]));
 
-export interface TerrainPbrAtlas {
+interface TerrainPbrAtlas {
   readonly baseColorPng: Uint8Array;
   readonly metallicRoughnessPng: Uint8Array;
   readonly normalPng: Uint8Array;
@@ -219,16 +177,10 @@ const packUnit = (v: number): number => Math.round((v * 0.5 + 0.5) * 255);
 
 type AtlasPixels = Omit<TerrainAtlasRaw, 'albedoSrgb'>;
 
-const srgbByteToLinear = (c: number): number => {
-  const v = c / 255;
-  return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-};
+const srgbByteToLinear = (c: number): number => srgbChannelToLinear(c / 255);
 
 /** Encodes a linear [0, 1] channel as an sRGB byte. */
-export const linearToSrgbByte = (c: number): number => {
-  const v = clamp01(c);
-  return Math.round((v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055) * 255);
-};
+const linearToSrgbByte = (c: number): number => Math.round(linearChannelToSrgb(c) * 255);
 
 // Copies one source texel (linear-tinted albedo, roughness/metallic, normal) to atlas offset `dst`.
 const writeAtlasTexel = (
@@ -273,7 +225,10 @@ const writeTileSlot = (
   const n = surfaces.get(tile)!.size;
   const tx = (slotIdx % ATLAS_COLS) * TILE_SLOT;
   const ty = Math.floor(slotIdx / ATLAS_COLS) * TILE_SLOT;
-  const [pxOff, pyOff] = [Math.round(entry.phase[0] * TILE_PX), Math.round(entry.phase[1] * TILE_PX)];
+  const [pxOff, pyOff] = [
+    Math.round(entry.phase[0] * TILE_PX),
+    Math.round(entry.phase[1] * TILE_PX),
+  ];
   const tint = SLOT_ALBEDO_TINTS[TERRAIN_ALBEDO_SLOTS[entry.albedo]!] ?? [1, 1, 1];
   const sum = [0, 0, 0];
   for (let sy = 0; sy < TILE_SLOT; sy += 1) {
@@ -473,7 +428,11 @@ const topFootprints = new Map<string, Uint8Array>();
  * `texels x texels` sRGB RGB bytes (row-major from the face's min corner, rows along +z): what the
  * block shows from afar, for the coarse-LOD macro texture.
  */
-export const atlasTopFootprint = (slot: number, orientation: number, texels: number): Uint8Array => {
+export const atlasTopFootprint = (
+  slot: number,
+  orientation: number,
+  texels: number,
+): Uint8Array => {
   const key = `${slot}|${orientation}|${texels}`;
   const hit = topFootprints.get(key);
   if (hit) return hit;

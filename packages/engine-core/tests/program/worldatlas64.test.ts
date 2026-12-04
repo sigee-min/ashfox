@@ -5,7 +5,8 @@ import * as path from 'node:path';
 import { describeVirtualModule, virtualLibraryLogicalPath, type DirectoryFile } from '../../src';
 import { compileExportedModuleTile } from '../../src/compiler/directory/sprite';
 import { WORLD_STD_TILE_SOURCES } from '../../src/export/targets/gltf/world/stdTileSources';
-import { decodePngBytesRgba, type DecodedPngRgba } from '../../src/audit/raster/pngDecode';
+import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
+type DecodedPngRgba = NonNullable<ReturnType<typeof decodePngBytesRgba>>;
 import {
   ATLAS_SLOT_ALBEDO,
   ATLAS_SLOT_COUNT,
@@ -255,7 +256,10 @@ for (let slot = 0; slot < ATLAS_SLOT_COUNT; slot += 1) {
   const tile = TERRAIN_ATLAS_TILES[ATLAS_SLOT_ALBEDO[slot]!];
   if (tile && CONTINUING_TILES.has(tile)) {
     const [nt, lx, ly] = resolveTileTexel(tile, T, 0, T);
-    assert.ok(TERRAIN_ATLAS_TILES.includes(nt as never), `${tile} resolves right edge (${lx},${ly})`);
+    assert.ok(
+      TERRAIN_ATLAS_TILES.includes(nt as never),
+      `${tile} resolves right edge (${lx},${ly})`,
+    );
     continue;
   }
   const own = slotLevels[slot]!;

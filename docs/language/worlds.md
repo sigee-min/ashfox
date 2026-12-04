@@ -39,7 +39,6 @@ The `<name>.world.json` manifest is the contract runtimes stream from:
 ```ashfox
 ashfox 1
 world greenvale {
-  import "../structures/tavern.ashfox" as tavern;
   terrain {
     size = 256u;
     chunk_size = 64u;
@@ -63,7 +62,6 @@ world greenvale {
     radius = 18;
     safe_zone = 22;
     flatten { blend = 12; }
-    place tavern as north_inn { offset = (0, 0, 0); facing = south; }
   }
   road king_road {
     from = town;

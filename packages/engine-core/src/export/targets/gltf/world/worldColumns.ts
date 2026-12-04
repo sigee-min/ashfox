@@ -127,12 +127,6 @@ export const columnTopHeight = (
   return isWettedRiver ? Math.min(rawH, bedTop) : rawH;
 };
 
-/** Samples the quantized terrain top of the voxel column at a world position. */
-export const sampleVoxelColumnHeight = (product: WorldProduct, wx: number, wz: number): number => {
-  const hf = product.heightfield;
-  return columnTopHeight(hf, columnGridIndex(hf, wx, wz), wx, wz);
-};
-
 interface VoxelColumnSample {
   /** Heightfield grid index of the column. */
   readonly idx: number;

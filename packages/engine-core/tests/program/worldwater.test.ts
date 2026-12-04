@@ -4,10 +4,7 @@ import { compileWorld } from '../../src/compiler/world';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
-import {
-  sampleVoxelColumnHeight,
-  sampleVoxelColumnWater,
-} from '../../src/export/targets/gltf/world/worldColumns';
+import { sampleVoxelColumnWater } from '../../src/export/targets/gltf/world/worldColumns';
 import { emitWaterSurfaceFromArrays } from '../../src/export/targets/gltf/world/worldWater';
 import type { GreedyMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
 import {
@@ -204,7 +201,7 @@ const assertWaterAboveTerrain = (world: WorldProduct, span: number, step: number
         const y = water.positions[v * 3 + 1]!;
         for (let cz = Math.min(...zs) + step / 2; cz < Math.max(...zs); cz += step) {
           for (let cx = Math.min(...xs) + step / 2; cx < Math.max(...xs); cx += step) {
-            const top = sampleVoxelColumnHeight(world, cx, cz);
+            const top = sampleVoxelColumnWater(world, cx, cz).height;
             assert.ok(y >= top + WATER_QUANTUM, `water y=${y} over terrain ${top} at ${cx},${cz}`);
             checked += 1;
           }

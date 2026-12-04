@@ -13,7 +13,12 @@ export type { SpriteProfile } from '../project/sprite/contract';
 export type { SpriteProduct } from '../compiler/sprite/contract';
 export { encodeRgbaBufferPng, spriteInspectSheetPng } from '../audit/sprite/sheet';
 export { parseSpriteSource } from '../project/sprite/source';
-export { evaluateSpriteQuality, formatSpriteGateFailure } from '../audit/sprite';
+export {
+  evaluateSpriteQuality,
+  evaluateTileStyle,
+  formatSpriteGateFailure,
+  type TileStyleSurface,
+} from '../audit/sprite';
 export {
   evaluateAssetQuality,
   evaluateCraftFloor,
@@ -89,6 +94,10 @@ export {
 } from '../export/targets/gltf/world/worldGltf';
 export { buildDeclaredCanopyGlb } from '../export/targets/gltf/world/worldCanopy';
 export { buildWorldHorizonGlb } from '../export/targets/gltf/world/worldHorizon';
+export {
+  compileTerrainTileSurfaces,
+  terrainTileModule,
+} from '../export/targets/gltf/world/worldAtlas';
 export type { WorldChunkMeta } from '../export/targets/gltf/world/worldChunk';
 export {
   renderWorldPerspectivePng,

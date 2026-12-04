@@ -37,7 +37,7 @@ const SOIL_TOPS: ReadonlySet<number> = new Set([
  * `depth` whole blocks below the column top: soil and snow show a lip on the top layer and dirt
  * for the next SOIL_DEPTH layers, then alpine cliff.
  */
-export const riserLayerTile = (topTileIdx: number, depth: number): number => {
+const riserLayerTile = (topTileIdx: number, depth: number): number => {
   if (topTileIdx === TERRACOTTA_IDX || topTileIdx === DARK_BASALT_IDX) return topTileIdx;
   if (!SOIL_TOPS.has(topTileIdx) || depth > SOIL_DEPTH) return ALPINE_CLIFF_IDX;
   if (depth > 0 || topTileIdx === DIRT_IDX || topTileIdx === DIRT_PATH_IDX) return DIRT_IDX;
@@ -151,7 +151,7 @@ export const emitRiserSpanByTile = (
     emitRiserBand(buf, face, startCoord, spanLen, yTop - 1, yTop, lip, true);
     top = yTop - 1;
   }
-  for (let cy = yBot; cy < top - 1e-5; ) {
+  for (let cy = yBot; cy < top - 1e-5;) {
     const cy1 = Math.min(top, (Math.floor(cy / face.layerM + 1e-6) + 1) * face.layerM);
     const tile = riserLayerTile(topTileIdx, Math.max(0, Math.round(columnTop - cy1)));
     emitRiserBand(buf, face, startCoord, spanLen, cy, cy1, tile, false);

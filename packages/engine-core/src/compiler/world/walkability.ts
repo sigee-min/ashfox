@@ -101,6 +101,21 @@ export const navSurfaceY = (ctx: WorldWalkContext, wx: number, wz: number): numb
   return sampleVoxelColumnElevation(hf.heights, hf.gridSize, hf.size, hf.chunkSize, wx, wz);
 };
 
+const isWalkableCandidate = (
+  ctx: WorldWalkContext,
+  px: number,
+  pz: number,
+  half: number,
+  dist: number,
+  radius: number,
+  bestDist: number,
+): boolean =>
+  dist <= radius &&
+  dist < bestDist &&
+  Math.abs(px) <= half &&
+  Math.abs(pz) <= half &&
+  isPointWalkable(ctx, px, pz);
+
 /**
  * Nearest fully walkable cell centre within `radius` metres of `(wx, wz)`, grounded on the nav
  * surface, or `null` when none exists.
@@ -112,18 +127,15 @@ export const snapToWalkable = (
   radius: number,
 ): readonly [number, number, number] | null => {
   if (isPointWalkable(ctx, wx, wz)) return [wx, navSurfaceY(ctx, wx, wz), wz];
-  const hf = ctx.heightfield;
-  const rad = Math.ceil(radius / hf.cellSize);
+  const { cellSize, size } = ctx.heightfield;
+  const rad = Math.ceil(radius / cellSize);
   let best: readonly [number, number] | null = null;
   let bestDist = Infinity;
   for (let dz = -rad; dz <= rad; dz += 1) {
     for (let dx = -rad; dx <= rad; dx += 1) {
-      const dist = Math.hypot(dx, dz) * hf.cellSize;
-      if (dist > radius || dist >= bestDist) continue;
-      const px = wx + dx * hf.cellSize;
-      const pz = wz + dz * hf.cellSize;
-      if (Math.abs(px) > hf.size * 0.5 || Math.abs(pz) > hf.size * 0.5) continue;
-      if (!isPointWalkable(ctx, px, pz)) continue;
+      const [px, pz] = [wx + dx * cellSize, wz + dz * cellSize];
+      const dist = Math.hypot(dx, dz) * cellSize;
+      if (!isWalkableCandidate(ctx, px, pz, size * 0.5, dist, radius, bestDist)) continue;
       best = [px, pz];
       bestDist = dist;
     }

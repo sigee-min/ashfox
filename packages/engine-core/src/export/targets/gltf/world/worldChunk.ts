@@ -48,7 +48,7 @@ export interface WorldChunkMeta {
  * column centres `origin + (i + 0.5) * spacing`, holding the rendered column top
  * `decodeMin + v / 65535 * (decodeMax - decodeMin)`.
  */
-export interface WorldHeightBinFormat {
+interface WorldHeightBinFormat {
   readonly layout: 'column_top_u16';
   readonly samplesPerAxis: number;
   readonly spacing: number;
@@ -56,7 +56,7 @@ export interface WorldHeightBinFormat {
   readonly decodeMax: number;
 }
 
-export const worldHeightBinFormat = (hf: WorldProduct['heightfield']): WorldHeightBinFormat => {
+const worldHeightBinFormat = (hf: WorldProduct['heightfield']): WorldHeightBinFormat => {
   const { n, step } = worldLod0ColumnGrid(hf);
   const decodeMin = Math.floor(hf.heightMin);
   return {

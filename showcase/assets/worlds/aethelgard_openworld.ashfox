@@ -105,6 +105,14 @@ world aethelgard_openworld {
     style = arch;
   }
 
+  bridge river_crossing_arch {
+    on = king_highway;
+    at = (20, 4);
+    span = 14;
+    width = 6;
+    style = arch;
+  }
+
   cave smuggler_delve {
     entrance = (34, -22);
     path = [(44, -28), (52, -36)];
@@ -136,7 +144,7 @@ world aethelgard_openworld {
     kind = wild;
     bounds = ((-16, -24), (16, 12));
     danger = 2;
-    patrol_routes = [(-6, -20), (0, -14), (6, -14)];
+    patrol_routes = [(-6, -20), (0, -16), (6, -14)];
     encounter {
       cooldown = 40;
       max_active = 4;

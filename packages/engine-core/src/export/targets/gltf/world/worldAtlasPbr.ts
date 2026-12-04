@@ -19,6 +19,51 @@ export const TERRAIN_TILE_FAMILIES = {
 /** Tiles whose top band is a cap: they wrap horizontally and never vertically. */
 const LIP_TILES: ReadonlySet<string> = new Set(['grass_lip', 'snow_lip']);
 
+export type TerrainTileModule =
+  | 'earth'
+  | 'ground'
+  | 'turf'
+  | 'snow'
+  | 'foliage'
+  | 'stone'
+  | 'gravel'
+  | 'cliff'
+  | 'basalt'
+  | 'cave'
+  | 'wood';
+
+// Block tiles carry three 32x32 channels each, so modules stay small enough for the source bound.
+export const TILE_STD_MODULE: Readonly<Record<string, TerrainTileModule>> = {
+  grass_top: 'earth',
+  dirt: 'earth',
+  dirt_path: 'ground',
+  beach_sand: 'ground',
+  terracotta: 'ground',
+  grass_lip: 'turf',
+  snow_top: 'snow',
+  snow_lip: 'snow',
+  moss: 'foliage',
+  tundra_lichen: 'foliage',
+  alpine_rock: 'stone',
+  cobble_road: 'stone',
+  bridge_arch: 'stone',
+  riverbed_pebble: 'gravel',
+  volcanic_ash: 'gravel',
+  alpine_cliff: 'cliff',
+  alpine_cliff_b: 'cliff',
+  alpine_cliff_c: 'cliff',
+  alpine_cliff_d: 'cliff',
+  dark_basalt: 'basalt',
+  dark_basalt_b: 'basalt',
+  dark_basalt_c: 'basalt',
+  dark_basalt_d: 'basalt',
+  cave_stone: 'cave',
+  cave_stone_b: 'cave',
+  cave_stone_c: 'cave',
+  cave_stone_d: 'cave',
+  bridge_timber: 'wood',
+};
+
 /**
  * Family window for a face cell. `dir` is +1 when texture u grows with the world coordinate, `col`
  * counts cells along that coordinate and `rowUp` counts cells upward.

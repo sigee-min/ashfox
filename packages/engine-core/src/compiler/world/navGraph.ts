@@ -12,7 +12,6 @@ import type {
   WorldNavNode,
   WorldProduct,
 } from './contract';
-import { isPointInPlacement } from './footprint';
 import { sampleVoxelColumnElevation } from './noise';
 import {
   isPointInOpenWater,
@@ -79,6 +78,21 @@ const settlementEntryOf = (
 ): WorldCompiledSettlement | undefined =>
   settlements.find((s) => Math.abs(Math.hypot(pt[0] - s.at[0], pt[2] - s.at[1]) - s.radius) < 1e-3);
 
+const shouldKeepRoadNode = (
+  points: WorldCompiledRoad['points'],
+  wet: readonly boolean[],
+  i: number,
+  prevPos: readonly [number, number, number] | null,
+  prevPt: readonly [number, number, number] | null,
+  broken: boolean,
+  hasEntry: boolean,
+): boolean => {
+  if (hasEntry || prevPt === null || broken || i === points.length - 1 || wet[i + 1]) return true;
+  const pt = points[i]!;
+  const distFromPrev = prevPos ? Math.hypot(pt[0] - prevPos[0], pt[2] - prevPos[2]) : 0;
+  return distFromPrev >= 32 || isNavBend(prevPt, pt, points[i + 1]!);
+};
+
 /**
  * Chains road polyline points into junction nodes. Points in open water (no deck) never become
  * nodes and break the chain, so road edges exist only where walkable geometry exists. Ferry
@@ -91,30 +105,22 @@ const appendRoadChain = (
   nodes: WorldNavNode[],
   edges: WorldNavEdge[],
 ): void => {
-  const lastIdx = r.points.length - 1;
   const ferry = r.routeKind === 'ferry';
   const wet = r.points.map((p) => !ferry && isPointInOpenWater(ctx, p[0], p[2]));
   let prevId: string | null = null;
   let prevPos: readonly [number, number, number] | null = null;
   let prevPt: readonly [number, number, number] | null = null;
   let broken = false;
-  for (let i = 0; i <= lastIdx; i += 1) {
+  for (let i = 0; i < r.points.length; i += 1) {
     const pt = r.points[i]!;
     if (wet[i]) {
       broken = prevId !== null;
       continue;
     }
-    const distFromPrev = prevPos ? Math.hypot(pt[0] - prevPos[0], pt[2] - prevPos[2]) : 0;
     const entry = settlementEntryOf(settlements, pt);
-    const keep =
-      entry !== undefined ||
-      prevPt === null ||
-      broken ||
-      i === lastIdx ||
-      wet[i + 1] === true ||
-      distFromPrev >= 32 ||
-      isNavBend(prevPt, pt, r.points[i + 1]!);
-    if (!keep) continue;
+    if (!shouldKeepRoadNode(r.points, wet, i, prevPos, prevPt, broken, entry !== undefined)) {
+      continue;
+    }
     const id = `road:${r.name}:${i}`;
     const pos = ferry
       ? ([round2(pt[0]), round2(pt[1]), round2(pt[2])] as const)

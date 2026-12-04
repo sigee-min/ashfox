@@ -46,7 +46,13 @@ const ALPINE_CLIFF = TERRAIN_TILE_FAMILIES.alpine_cliff.map(T);
 const DARK_BASALT = TERRAIN_TILE_FAMILIES.dark_basalt.map(T);
 
 /** Terrain design 2-2: lip on the top layer, dirt for 3 layers under soil or snow, then stone. */
-const expectedSideTile = (top: number, depth: number, dir: 1 | -1, col: number, rowUp: number): number => {
+const expectedSideTile = (
+  top: number,
+  depth: number,
+  dir: 1 | -1,
+  col: number,
+  rowUp: number,
+): number => {
   if (top === T('terracotta')) return top;
   if (top === DARK_BASALT[0]) return DARK_BASALT[familyWindow(dir, col, rowUp)]!;
   const soil = [T('grass_top'), T('moss'), T('dirt'), T('dirt_path'), T('snow_top')];

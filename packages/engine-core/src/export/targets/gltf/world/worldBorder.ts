@@ -3,7 +3,7 @@ import { computeWorldBaseStep } from '../../../../project/world/limits';
 import { lodColumnCentre, lodColumnHeight } from './worldColumns';
 
 /** Block layers the wall on the outer edge of the world reaches below its column top. */
-export const WORLD_RIM_DEPTH = 4;
+const WORLD_RIM_DEPTH = 4;
 
 /** Nominal block size of every exported chunk LOD, finest first: the base step doubled per level. */
 export const chunkLodBlockSizes = (hf: WorldProduct['heightfield']): readonly number[] => {

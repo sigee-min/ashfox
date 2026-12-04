@@ -51,7 +51,7 @@ export const isPointOnBridgeDeck = (b: BridgeDeckFootprint, wx: number, wz: numb
 };
 
 /** Normalized deck parameter: 0 at the `-direction` bank, 1 at the `+direction` bank. */
-export const bridgeDeckParam = (b: BridgeDeckFootprint, wx: number, wz: number): number =>
+const bridgeDeckParam = (b: BridgeDeckFootprint, wx: number, wz: number): number =>
   clamp01(
     ((wx - b.position[0]) * b.direction[0] + (wz - b.position[2]) * b.direction[1]) / b.span + 0.5,
   );

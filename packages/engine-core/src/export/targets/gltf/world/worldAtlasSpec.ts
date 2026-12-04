@@ -13,7 +13,7 @@ export type TerrainTilePx = 16 | 32 | 64;
 /** Owner of the terrain block texture resolution (texels per block face edge). */
 export const TERRAIN_TILE_PX: TerrainTilePx = 32;
 
-export interface TerrainAtlasSpec {
+interface TerrainAtlasSpec {
   readonly tilePx: TerrainTilePx;
   readonly gutterPx: number;
   readonly slotPx: number;
