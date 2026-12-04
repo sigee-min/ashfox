@@ -2,6 +2,7 @@ import type { WaveguideSource } from './contract';
 import { evaluate } from './curve';
 import { clamp } from './dsp';
 import { createSvf } from './filter';
+import { DC_BLOCK_POLE, tunedLoopDelay, type LoopFilters } from './waveguideTuning';
 
 const BUF_SIZE = 8192;
 const BUF_MASK = BUF_SIZE - 1;
@@ -51,10 +52,28 @@ const stepDispersion = (loop: DelayLoop, x: number, coeff: number): number => {
 };
 
 const stepDcBlock = (loop: DelayLoop, x: number): number => {
-  const y = x - loop.dcX + 0.996 * loop.dcY;
+  const y = x - loop.dcX + DC_BLOCK_POLE * loop.dcY;
   loop.dcX = x;
   loop.dcY = y;
   return y;
+};
+
+/** Tuned loop delay, recomputed only when the pitch changes between samples. */
+const tunedDelay = (
+  filters: LoopFilters,
+  rate: number,
+  inverted = false,
+  extraPhase: (w: number) => number = () => 0,
+): ((hz: number) => number) => {
+  let lastHz = Number.NaN;
+  let lastDelay = 0;
+  return (hz: number): number => {
+    if (hz !== lastHz) {
+      lastHz = hz;
+      lastDelay = tunedLoopDelay(filters, rate, hz, inverted, extraPhase((2 * Math.PI * hz) / rate));
+    }
+    return lastDelay;
+  };
 };
 
 const writeLoop = (loop: DelayLoop, value: number): void => {
@@ -76,13 +95,14 @@ const createStringSampler = (
   const apCoeff = stiffness * 0.52;
   const lpAlpha = 0.18 + 0.72 * brightness;
   const fbGain = 0.9965 - damping * 0.032;
+  const loopDelay = tunedDelay({ allpass: apCoeff, lowpass: lpAlpha }, rate);
   const burstFrames = Math.max(12, Math.round(rate * 0.0035));
   const invLen = 1 / Math.max(1, length - 1);
   let excLp = 0;
 
   return (i: number, outLR: Float64Array): void => {
     const hz = clamp(evaluate(source.pitch, i * invLen) * pitchShift, 20, rate * 0.35);
-    const delay = rate / hz - 0.5;
+    const delay = loopDelay(hz);
     let exc = 0;
     if (i < burstFrames) {
       const win = Math.sin((Math.PI * (i + 0.5)) / burstFrames);
@@ -94,13 +114,16 @@ const createStringSampler = (
     const bridge = readFractional(loop.buf, loop.writeIdx, Math.max(2, delay * 0.18));
     const disp = stepDispersion(loop, main, apCoeff);
     loop.lp += lpAlpha * (disp - loop.lp);
-    const next = stepDcBlock(loop, Math.tanh((exc + loop.lp * fbGain) * 1.05));
+    const next = stepDcBlock(loop, Math.tanh((exc + loop.lp * fbGain) * 1.05) / 1.05);
     writeLoop(loop, next);
     const body = main - 0.35 * bridge;
     outLR[0] = body * 0.85 + main * 0.2;
     outLR[1] = body * 0.85 + bridge * 0.35;
   };
 };
+
+// The blade's cross-coupling is a rotation; normalising it keeps the struck loops passive.
+const BLADE_COUPLING_NORM = 1 / Math.hypot(1, 0.18);
 
 const createBladeSampler = (
   source: WaveguideSource,
@@ -118,20 +141,22 @@ const createBladeSampler = (
   const apB = 0.32 + stiffness * 0.48;
   const lpAlpha = 0.28 + 0.65 * brightness;
   const fbGain = 0.997 - damping * 0.028;
+  const loopDelayA = tunedDelay({ allpass: apA, lowpass: lpAlpha }, rate);
+  const loopDelayB = tunedDelay({ allpass: apB, lowpass: lpAlpha }, rate);
   const burstFrames = Math.max(8, Math.round(rate * 0.0025));
   const invLen = 1 / Math.max(1, length - 1);
 
   return (i: number, outLR: Float64Array): void => {
     const hz = clamp(evaluate(source.pitch, i * invLen) * pitchShift, 30, rate * 0.32);
-    const delayA = rate / hz;
-    const delayB = rate / (hz * (1.41 + 0.32 * stiffness));
+    const delayA = loopDelayA(hz);
+    const delayB = loopDelayB(hz * (1.41 + 0.32 * stiffness));
     const exc =
       i < burstFrames ? (exRand() * 2 - 1) * (1 - i / burstFrames) * (0.7 + 0.3 * brightness) : 0;
 
     const aOut = readFractional(loopA.buf, loopA.writeIdx, delayA);
     const bOut = readFractional(loopB.buf, loopB.writeIdx, delayB);
-    const dispA = stepDispersion(loopA, aOut + 0.18 * bOut, apA);
-    const dispB = stepDispersion(loopB, bOut - 0.18 * aOut, apB);
+    const dispA = stepDispersion(loopA, (aOut + 0.18 * bOut) * BLADE_COUPLING_NORM, apA);
+    const dispB = stepDispersion(loopB, (bOut - 0.18 * aOut) * BLADE_COUPLING_NORM, apB);
     loopA.lp += lpAlpha * (dispA - loopA.lp);
     loopB.lp += lpAlpha * (dispB - loopB.lp);
 
@@ -159,6 +184,7 @@ const createCreakSampler = (
   const fbGain = 0.96 - damping * 0.1;
   const lpAlpha = 0.16 + 0.55 * brightness;
   const apCoeff = stiffness * 0.4;
+  const loopDelay = tunedDelay({ allpass: apCoeff, lowpass: lpAlpha }, rate);
   const invLen = 1 / Math.max(1, length - 1);
   let bowModPhase = exRand() * TAU;
   let bowJitter = 0;
@@ -166,7 +192,7 @@ const createCreakSampler = (
   return (i: number, outLR: Float64Array): void => {
     const u = i * invLen;
     const hz = clamp(evaluate(source.pitch, u) * pitchShift, 25, rate * 0.28);
-    const delay = rate / hz;
+    const delay = loopDelay(hz);
     bowModPhase = (bowModPhase + (TAU * (3.2 + 5.5 * bowPressure)) / rate) % TAU;
     bowJitter += 0.02 * (exRand() * 2 - 1 - bowJitter);
     const vBow =
@@ -203,13 +229,22 @@ const createPipeSampler = (
   const breathBp = createSvf('bandpass', rate);
   const lpAlpha = 0.22 + 0.68 * brightness;
   const fbGain = 0.985 - damping * 0.05;
+  // Small-signal jet gain at the breath operating point: the jet feeds the bore -(fb + g z^-J).
+  const jetBias = bowPressure * 0.42;
+  const jetGain = Number(process.env.JK ?? 1) *
+    0.34 * 0.85 * (2.4 * (1 - Math.tanh(2.4 * jetBias) ** 2) - 0.36 * jetBias * jetBias);
+  const jetFrames = (hz: number): number => Math.max(2, (rate / (2 * hz)) * 0.45);
+  const loopDelay = tunedDelay({ lowpass: lpAlpha }, rate, true, (w) => {
+    const jw = w * jetFrames((w * rate) / (2 * Math.PI));
+    return Math.atan2(-jetGain * Math.sin(jw), fbGain + jetGain * Math.cos(jw));
+  });
   const invLen = 1 / Math.max(1, length - 1);
 
   return (i: number, outLR: Float64Array): void => {
     const u = i * invLen;
     const hz = clamp(evaluate(source.pitch, u) * pitchShift, 40, rate * 0.32);
-    const delay = rate / (2 * hz);
-    const jetDelay = Math.max(2, delay * 0.45);
+    const delay = loopDelay(hz);
+    const jetDelay = jetFrames(hz);
     const attack = Math.min(1, i / Math.max(1, Math.round(rate * 0.025)));
     const breathNoise = breathBp(exRand() * 2 - 1, clamp(hz * 2.4, 300, 5000), 1.4);
     const boreOut = readFractional(loop.buf, loop.writeIdx, delay);
