@@ -48,11 +48,11 @@ const validateChunk = async (bundle: Bundle, chunk: Bundle['chunks'][number]) =>
   assert.ok(doc.images[n]!.uri === undefined && doc.images[n]!.bufferView !== undefined);
   const extra = doc.images.slice(n + 1);
   assert.ok(extra.every((i) => i.name === 'water_ripple_normal' && i.bufferView !== undefined));
-  const waterSampler = { magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 };
   assert.deepEqual(doc.samplers, [
     { magFilter: 9728, minFilter: 9986, wrapS: 10497, wrapT: 10497 },
     { magFilter: 9728, minFilter: 9986, wrapS: 33071, wrapT: 33071 },
-    ...(extra.length > 0 ? [waterSampler] : []),
+    { magFilter: 9729, minFilter: 9729, wrapS: 33071, wrapT: 33071 },
+    ...(extra.length > 0 ? [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }] : []),
   ]);
   const codes = rep.issues.messages.map((m) => m.code);
   assert.ok(!codes.includes('IO_ERROR') && !codes.includes('IMAGE_NPOT_DIMENSIONS'), `${codes}`);

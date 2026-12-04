@@ -35,6 +35,8 @@ export interface AshfoxVillageSettings {
 
 export interface AshfoxWorldSettings {
   readonly village: AshfoxVillageSettings;
+  readonly floraDensity: number;
+  readonly aoStrength: number;
 }
 
 export interface AshfoxSettings {
@@ -94,5 +96,7 @@ export const DEFAULT_ASHFOX_SETTINGS: AshfoxSettings = deepFreeze({
     village: {
       dressing: 'medium',
     },
+    floraDensity: 1.0,
+    aoStrength: 0.65,
   },
 });

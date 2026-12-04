@@ -210,6 +210,7 @@ export const emitRiserLine = (g: RiserGrid, d: RiserDir, u: number, buf: Terrain
     layerM: g.layerM,
     stretchLip: !g.quantized && g.stepM > 1,
     seed: g.scratch.seed,
+    ...(g.quantized || g.stepM <= g.lod0Step ? { product: g.product } : {}),
   };
   let v = 0;
   while (v < g.n) {

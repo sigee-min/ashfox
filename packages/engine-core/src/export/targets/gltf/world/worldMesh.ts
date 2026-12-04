@@ -24,6 +24,8 @@ import {
 import { emitWaterSurfaceFromArrays } from './worldWater';
 import { fillDownsampledColumnScratch, type RegionDownsample } from './worldPyramid';
 import { pushMacroTopQuad, type MacroUvFrame } from './worldMacro';
+import { computeTopCornerAo } from './worldTerrainAo';
+import { buildChunkFloraMesh, type FloraMeshBuffer } from './worldFlora';
 
 // Atlas UVs of one whole tile at the top-quad corners (x0z0, x0z1, x1z1, x1z0) under an orientation.
 const TOP_CORNERS = [0, 0, 0, 1, 1, 1, 1, 0] as const;
@@ -47,6 +49,7 @@ const fillTileUv = (uv: number[], slot: number, orientation: number): void => {
  * `h - 1`, so a block looks the same whichever chunk or LOD grid emits it.
  */
 const emitCellTopFaces = (
+  product: WorldProduct,
   scratch: ChunkColumnScratch,
   n: number,
   originX: number,
@@ -54,6 +57,7 @@ const emitCellTopFaces = (
   stepM: number,
   buf: TerrainMeshBuffers,
   uvRotateGround = true,
+  computeAo = true,
 ): void => {
   const uv = new Array<number>(8);
   for (let z = 0; z < n; z += 1) {
@@ -67,7 +71,17 @@ const emitCellTopFaces = (
         uvRotateGround && ATLAS_TILE_ORIENTABLE[albedoSlot] === 1 ? blockOrientation(hash) : 0;
       fillTileUv(uv, atlasVariantSlot(albedoSlot, blockVariant(hash)), orientation);
       const [x1, z1] = [bx + stepM, bz + stepM];
-      pushTerrainQuad(buf, [bx, h, bz, bx, h, z1, x1, h, z1, x1, h, bz], [0, 1, 0], uv);
+      const ao = computeAo
+        ? computeTopCornerAo(product, scratch, n, originX, originZ, stepM, x, z)
+        : undefined;
+      pushTerrainQuad(
+        buf,
+        [bx, h, bz, bx, h, z1, x1, h, z1, x1, h, bz],
+        [0, 1, 0],
+        uv,
+        ao?.uv1,
+        ao?.flip,
+      );
     }
   }
 };
@@ -116,6 +130,7 @@ export interface VoxelRegionMesh {
   /** Macro-textured tops of a coarse chunk LOD, or null when the atlas tops sit in `terrain`. */
   readonly tops: TerrainMeshBuffers | null;
   readonly water: GreedyMeshBuffers | null;
+  readonly flora: FloraMeshBuffer | null;
 }
 
 /** How a region derives its cells and textures its tops; all optional (LOD0 by default). */
@@ -140,15 +155,71 @@ const emitRegionTerrain = (
   tops: TerrainMeshBuffers | null,
   terrain: TerrainMeshBuffers,
   uvRotateGround: boolean,
+  computeAo: boolean,
 ): void => {
   const { product, scratch, n, originX, originZ, stepM } = grid;
   if (tops && macroTops) emitMacroTopFaces(scratch, n, originX, originZ, stepM, macroTops, tops);
-  else emitCellTopFaces(scratch, n, originX, originZ, stepM, terrain, uvRotateGround);
+  else
+    emitCellTopFaces(
+      product,
+      scratch,
+      n,
+      originX,
+      originZ,
+      stepM,
+      terrain,
+      uvRotateGround,
+      computeAo,
+    );
   for (const d of RISER_DIRS) {
     for (let u = 0; u < n; u += 1) emitRiserLine(grid, d, u, terrain);
   }
   appendRegionFeatures(product, originX, originZ, n * stepM, terrain);
 };
+
+const fillRegionScratch = (
+  product: WorldProduct,
+  originX: number,
+  originZ: number,
+  actualStep: number,
+  n: number,
+  options: VoxelRegionOptions,
+): ChunkColumnScratch => {
+  const scratch = ensureChunkColumnScratch(options.scratch ?? null, n * n);
+  if (options.downsample) {
+    fillDownsampledColumnScratch(
+      product,
+      originX,
+      originZ,
+      actualStep,
+      n,
+      options.downsample,
+      scratch,
+    );
+  } else {
+    fillChunkColumnScratch(product, originX, originZ, actualStep, n, scratch);
+  }
+  return scratch;
+};
+
+const buildRegionWater = (
+  grid: RiserGrid,
+  waterStyle: ReturnType<typeof resolveSettings>['water']['style'],
+  downsample: RegionDownsample | undefined,
+): GreedyMeshBuffers | null =>
+  emitWaterSurfaceFromArrays(
+    grid.product,
+    grid.scratch.heights,
+    grid.scratch.waterTops,
+    grid.n,
+    grid.originX,
+    grid.originZ,
+    grid.stepM,
+    grid.scratch.visited,
+    waterStyle,
+    waterStyle !== 'voxel_block' && downsample?.mode !== 'min',
+    downsample,
+  );
 
 export const buildVoxelRegionMesh = (
   product: WorldProduct,
@@ -161,12 +232,7 @@ export const buildVoxelRegionMesh = (
   const { downsample, macroTops } = options;
   const n = Math.max(1, Math.round(spanM / stepM));
   const actualStep = spanM / n;
-  const scratch = ensureChunkColumnScratch(options.scratch ?? null, n * n);
-  if (downsample) {
-    fillDownsampledColumnScratch(product, originX, originZ, actualStep, n, downsample, scratch);
-  } else {
-    fillChunkColumnScratch(product, originX, originZ, actualStep, n, scratch);
-  }
+  const scratch = fillRegionScratch(product, originX, originZ, actualStep, n, options);
   const resolved = options.settings ? resolveSettings(options.settings) : DEFAULT_ASHFOX_SETTINGS;
   const terrain = createTerrainMeshBuffers();
   const tops = macroTops ? createTerrainMeshBuffers() : null;
@@ -181,23 +247,28 @@ export const buildVoxelRegionMesh = (
     layerM: downsample?.layerM ?? actualStep,
     quantized: downsample?.mode === 'ceilMax',
   };
-  emitRegionTerrain(grid, macroTops, tops, terrain, resolved.blocks.uvRotateGround);
-  const waterStyle = resolved.water.style;
+  emitRegionTerrain(
+    grid,
+    macroTops,
+    tops,
+    terrain,
+    resolved.blocks.uvRotateGround,
+    downsample?.mode !== 'min',
+  );
   return {
     terrain,
     tops,
-    water: emitWaterSurfaceFromArrays(
-      product,
-      scratch.heights,
-      scratch.waterTops,
-      n,
-      originX,
-      originZ,
-      actualStep,
-      scratch.visited,
-      waterStyle,
-      waterStyle !== 'voxel_block' && downsample?.mode !== 'min',
-      downsample,
-    ),
+    water: buildRegionWater(grid, resolved.water.style, downsample),
+    flora: downsample
+      ? null
+      : buildChunkFloraMesh(
+          product,
+          scratch,
+          originX,
+          originZ,
+          actualStep,
+          n,
+          resolved.world.floraDensity,
+        ),
   };
 };

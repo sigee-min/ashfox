@@ -18,6 +18,8 @@ import type {
 } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { buildTerrainPbrAtlas } from './worldAtlas';
+import { buildFloraAtlasPng } from './worldFloraTex';
+import { buildTerrainAoLutPng } from './worldTerrainAo';
 import { buildWaterMaterialSlots } from './worldWaterLook';
 import {
   ensureChunkColumnScratch,
@@ -228,6 +230,8 @@ const TERRAIN_TEXTURE_URIS = [
   ['terrain_base', 'textures/terrain_base.png'],
   ['terrain_mr', 'textures/terrain_mr.png'],
   ['terrain_normal', 'textures/terrain_normal.png'],
+  ['terrain_ao_lut', 'textures/terrain_ao_lut.png'],
+  ['flora_base', 'textures/flora_base.png'],
 ] as const;
 
 /** The shared terrain atlas images at their bundle paths, in chunk image order. */
@@ -235,7 +239,13 @@ export const buildWorldTerrainTextures = (
   settings?: AshfoxSettingsOverride,
 ): readonly WorldTextureArtifact[] => {
   const atlas = buildTerrainPbrAtlas(settings);
-  const bytes = [atlas.baseColorPng, atlas.metallicRoughnessPng, atlas.normalPng];
+  const bytes = [
+    atlas.baseColorPng,
+    atlas.metallicRoughnessPng,
+    atlas.normalPng,
+    buildTerrainAoLutPng(),
+    buildFloraAtlasPng(),
+  ];
   return TERRAIN_TEXTURE_URIS.map(([, uri], i) => ({ path: `chunks/${uri}`, bytes: bytes[i]! }));
 };
 
@@ -251,9 +261,12 @@ export const CHUNK_ATLAS_TEXTURE_INDICES: ChunkAtlasTextureIndices = {
   normal: 2,
 };
 
+const AO_LUT_TEXTURE_INDEX = 3;
+export const FLORA_BASE_TEXTURE_INDEX = 4;
+
 /**
- * Terrain and water PBR materials of a chunk GLB. The terrain samples the shared atlas; the
- * coarse-LOD tops sample the chunk's own macro texture (base colour only, its tiles' mean
+ * Terrain and water PBR materials of a chunk GLB. The terrain samples the shared atlas and AO LUT;
+ * the coarse-LOD tops sample the chunk's own macro texture (base colour only, its tiles' mean
  * roughness).
  */
 export const buildChunkMaterials = (
@@ -261,6 +274,7 @@ export const buildChunkMaterials = (
   hasWater: boolean,
   macroRoughness: number,
   waterSettings: AshfoxWaterSettings = DEFAULT_ASHFOX_SETTINGS.water,
+  aoStrength: number = DEFAULT_ASHFOX_SETTINGS.world.aoStrength,
 ) => {
   const materials: GltfMaterial[] = [
     {
@@ -273,6 +287,7 @@ export const buildChunkMaterials = (
       },
       // Atlas normals already encode the authored 0.05 m relief; do not rescale them.
       normalTexture: { index: CHUNK_ATLAS_TEXTURE_INDICES.normal, scale: 1 },
+      occlusionTexture: { index: AO_LUT_TEXTURE_INDEX, texCoord: 1, strength: aoStrength },
     },
     {
       name: 'world_voxel_terrain_macro',
@@ -284,10 +299,10 @@ export const buildChunkMaterials = (
     },
   ];
   const macroMatIdx = 1;
-  // Water owns image/texture 4 and sampler 2 after the 3 shared terrain maps + chunk macro map.
+  // Water owns image/texture after shared terrain maps + chunk macro map, and sampler 3.
   const waterIdx = TERRAIN_TEXTURE_URIS.length + 1;
   const water = hasWater
-    ? buildWaterMaterialSlots(writer, waterIdx, 2, waterIdx, waterSettings)
+    ? buildWaterMaterialSlots(writer, waterIdx, 3, waterIdx, waterSettings)
     : null;
   const waterMatIdx = water ? materials.push(water.material) - 1 : -1;
   return { materials, waterMatIdx, macroMatIdx, water };
@@ -314,15 +329,21 @@ export const buildChunkGltfDoc = (
     { bufferView: opts.macroImageView, mimeType: 'image/png', name: `c_${cx}_${cz}_macro` },
   ];
   const textures: GltfTexture[] = [
-    ...TERRAIN_TEXTURE_URIS.map(([name], source) => ({ sampler: 0, source, name })),
+    ...TERRAIN_TEXTURE_URIS.map(([name], source) => ({
+      sampler: source === AO_LUT_TEXTURE_INDEX ? 2 : source === FLORA_BASE_TEXTURE_INDEX ? 1 : 0,
+      source,
+      name,
+    })),
     { sampler: 1, source: TERRAIN_TEXTURE_URIS.length, name: `c_${cx}_${cz}_macro` },
   ];
   // Point-sampled texels up close, trilinear-blended mips far away; the power-of-two atlas with
   // half-tile wrapped gutters keeps every mip level inside its own slot.
   // The macro texture covers exactly one chunk: same filtering, clamped at its edges.
+  // The AO LUT uses linear filtering + CLAMP_TO_EDGE for smooth corner interpolation.
   const samplers: GltfSampler[] = [
     { magFilter: 9728, minFilter: 9986, wrapS: 10497, wrapT: 10497 },
     { magFilter: 9728, minFilter: 9986, wrapS: 33071, wrapT: 33071 },
+    { magFilter: 9729, minFilter: 9729, wrapS: 33071, wrapT: 33071 },
   ];
   if (water) {
     images.push(water.image);
