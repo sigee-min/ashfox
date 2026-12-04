@@ -1,7 +1,12 @@
 import { WORLD_CLIMATES, type WorldSourceUnit } from '../../project/world/contract';
+import {
+  DEFAULT_ASHFOX_SETTINGS,
+  resolveSettings,
+  type AshfoxSettingsOverride,
+} from '../../settings';
 import { compileBiomesAndSplatmap, quantizeVoxelHeights } from './biome';
 import { compileCaves, detectWaterfalls } from './carve';
-import type { WorldProduct, WorldStructureCatalog } from './contract';
+import type { WorldCompiledSettlement, WorldProduct, WorldStructureCatalog } from './contract';
 import { compileWorldZones } from './encounters';
 import { applyTerrainErosion, computeHorizonSkylight } from './erosion';
 import { alignRoadsToBridgeDecks } from './bridgeDeck';
@@ -14,6 +19,13 @@ import { generateMacroTerrain } from './macro';
 import { compileNavGraph } from './navGraph';
 import { measureRoadTerrainSlope } from './noise';
 import { compileExplicitBridges, compileExplicitPois } from './poi';
+import {
+  compilePlannedVillages,
+  compileVillagePlinths,
+  finalizeDeclarativeVillages,
+  reseatVillageProps,
+  type VillageTerrainEnv,
+} from './village';
 import { compileLivingWorldState } from './worldState';
 
 const buildHeightfield = (
@@ -73,6 +85,27 @@ const refreshRoadSlopes = (
           ),
   }));
 
+const finalizeVillageColumns = (
+  settlements: readonly WorldCompiledSettlement[],
+  heights: Float32Array,
+  gridSize: number,
+  size: number,
+  chunkSize: number,
+): readonly WorldCompiledSettlement[] => {
+  const reseated = reseatVillageProps(settlements, heights, gridSize, size, chunkSize);
+  return reseated.map((s) =>
+    s.village
+      ? {
+          ...s,
+          village: {
+            ...s.village,
+            plinths: compileVillagePlinths(s.placements, heights, gridSize, size, chunkSize),
+          },
+        }
+      : s,
+  );
+};
+
 const compileWorldFeatures = (
   source: WorldSourceUnit,
   heights: Float32Array,
@@ -80,10 +113,21 @@ const compileWorldFeatures = (
   size: number,
   cellSize: number,
   hydro: ReturnType<typeof compileHydrology>,
-  layout: ReturnType<typeof flattenSettlements> & ReturnType<typeof compileRoadNetwork>,
+  layout: {
+    readonly settlements: readonly WorldCompiledSettlement[];
+    readonly roads: ReturnType<typeof compileRoadNetwork>['roads'];
+    readonly lockedPads: Uint8Array;
+  },
 ) => {
   const { caves, cavePortalMask } = compileCaves(source, heights, gridSize, size, cellSize);
   quantizeVoxelHeights(heights);
+  const settlements = finalizeVillageColumns(
+    layout.settlements,
+    heights,
+    gridSize,
+    size,
+    source.terrain.chunkSize,
+  );
   const skylight = computeHorizonSkylight(heights, gridSize, cellSize);
   const graded = refreshRoadSlopes(layout.roads, heights, hydro.riverMask, gridSize, size);
   const waterfalls = detectWaterfalls(hydro.rivers);
@@ -103,6 +147,7 @@ const compileWorldFeatures = (
   const pois = compileExplicitPois(source, heights, gridSize);
   const landmarks = compileLandmarks(source, heights, gridSize, size);
   return {
+    settlements,
     roads,
     caves,
     cavePortalMask,
@@ -120,7 +165,7 @@ const compileBiomesAndScatter = (
   macro: ReturnType<typeof generateMacroTerrain>,
   hydro: ReturnType<typeof compileHydrology>,
   sediment: Float32Array,
-  settlements: ReturnType<typeof flattenSettlements>['settlements'],
+  settlements: readonly WorldCompiledSettlement[],
   roads: ReturnType<typeof compileRoadNetwork>['roads'],
 ) => {
   const bio = compileBiomesAndSplatmap(
@@ -158,7 +203,7 @@ const compileWorldPlayLayer = (
   hydro: ReturnType<typeof compileHydrology>,
   bio: ReturnType<typeof compileBiomesAndSplatmap>,
   feat: ReturnType<typeof compileWorldFeatures>,
-  layout: ReturnType<typeof flattenSettlements>,
+  settlements: readonly WorldCompiledSettlement[],
 ) => {
   const heightfield = buildHeightfield(
     source,
@@ -175,12 +220,12 @@ const compileWorldPlayLayer = (
     macro.heights,
     bio.normals,
     hydro.waterLevel,
-    layout.settlements,
+    settlements,
     macro.gridSize,
   );
   const navGraph = compileNavGraph(
     heightfield,
-    layout.settlements,
+    settlements,
     feat.roads,
     feat.bridges,
     feat.caves,
@@ -188,6 +233,61 @@ const compileWorldPlayLayer = (
     zones,
   );
   return { heightfield, zones, navGraph };
+};
+
+const compileSettlementAndRoadPass = (
+  source: WorldSourceUnit,
+  macro: ReturnType<typeof generateMacroTerrain>,
+  hydro: ReturnType<typeof compileHydrology>,
+  legacy: ReturnType<typeof flattenSettlements>,
+  inputs: WorldCompileInputs,
+) => {
+  const { gridSize, cellSize, heights } = macro;
+  const roadMask = new Float32Array(gridSize * gridSize);
+  const roadSurface = new Uint8Array(gridSize * gridSize);
+  const env: VillageTerrainEnv = {
+    heights,
+    baseHeights: Float32Array.from(heights),
+    riverMask: hydro.riverMask,
+    waterLevel: hydro.waterLevel,
+    lockedPads: legacy.lockedPads,
+    roadMask,
+    roadSurface,
+    gridSize,
+    size: source.terrain.size,
+    cellSize,
+    seaLevel: source.terrain.seaLevel,
+  };
+  const defaultDressing = inputs.settings
+    ? resolveSettings(inputs.settings).world.village.dressing
+    : DEFAULT_ASHFOX_SETTINGS.world.village.dressing;
+  const villages = compilePlannedVillages(
+    source,
+    legacy.settlements,
+    env,
+    inputs.structures,
+    defaultDressing,
+    inputs.file,
+  );
+  const roadNet = compileRoadNetwork(
+    source,
+    villages.settlements,
+    legacy.lockedPads,
+    heights,
+    roadMask,
+    roadSurface,
+    hydro,
+    gridSize,
+    cellSize,
+    inputs.file,
+  );
+  const settlements = finalizeDeclarativeVillages(
+    villages.settlements,
+    villages.planned,
+    env,
+    roadNet.roads,
+  );
+  return { settlements, roadMask, roadSurface, roadNet };
 };
 
 const compileTerrainLayout = (
@@ -198,13 +298,7 @@ const compileTerrainLayout = (
 ) => {
   const { gridSize, cellSize, heights, moisture } = macro;
   const { size, seaLevel, hydrology, edge } = source.terrain;
-  const { settlements, lockedPads } = flattenSettlements(
-    source,
-    heights,
-    gridSize,
-    inputs.structures,
-    inputs.file,
-  );
+  const legacy = flattenSettlements(source, heights, gridSize, inputs.structures, inputs.file);
   const hydro = compileHydrology(
     heights,
     moisture,
@@ -214,36 +308,30 @@ const compileTerrainLayout = (
     seaLevel,
     hydrology,
     edge,
-    lockedPads,
+    legacy.lockedPads,
   );
-  const roadMask = new Float32Array(gridSize * gridSize);
-  const roadSurface = new Uint8Array(gridSize * gridSize);
-  const roadNet = compileRoadNetwork(
-    source,
-    settlements,
-    lockedPads,
-    heights,
-    roadMask,
-    roadSurface,
-    hydro,
-    gridSize,
-    cellSize,
-    inputs.file,
-  );
+  const pass = compileSettlementAndRoadPass(source, macro, hydro, legacy, inputs);
   const feat = compileWorldFeatures(source, heights, gridSize, size, cellSize, hydro, {
-    settlements,
-    ...roadNet,
-    lockedPads,
+    settlements: pass.settlements,
+    ...pass.roadNet,
+    lockedPads: legacy.lockedPads,
   });
   const bioScatter = compileBiomesAndScatter(
     source,
     macro,
     hydro,
     sediment,
-    settlements,
+    feat.settlements,
     feat.roads,
   );
-  return { settlements, hydro, roadMask, roadSurface, feat, ...bioScatter };
+  return {
+    settlements: feat.settlements,
+    hydro,
+    roadMask: pass.roadMask,
+    roadSurface: pass.roadSurface,
+    feat,
+    ...bioScatter,
+  };
 };
 
 /** What a world compiles against besides its own source. */
@@ -252,6 +340,8 @@ interface WorldCompileInputs {
   readonly structures: WorldStructureCatalog;
   /** Source path, for diagnostics. */
   readonly file: string;
+  /** Optional settings override (e.g., `world.village.dressing` default). */
+  readonly settings?: AshfoxSettingsOverride;
 }
 
 /** Compiles a parsed `WorldSourceUnit` into a deterministic 1m-quantized voxel `WorldProduct`. */
@@ -276,7 +366,7 @@ export const compileWorld = (
     compiled.hydro,
     compiled.bio,
     compiled.feat,
-    { settlements: compiled.settlements, lockedPads: new Uint8Array(0) },
+    compiled.settlements,
   );
   return {
     kind: 'world',

@@ -2,6 +2,7 @@ import { evaluateStructureQuality } from '../audit/structure/evaluate';
 import { exportDirectoryWorkspace, type DirectoryCompilation } from '../export/directory';
 export { computeDirectoryBuildIdentity } from '../compiler/directory/compile';
 import type { DirectoryFile } from '../project/directory/contract';
+import type { AshfoxSettingsOverride } from '../settings';
 
 export {
   ASHFOX_LOCK_FORMAT,
@@ -80,8 +81,16 @@ export const compileDirectoryWorkspace = (
   configuration: string,
   files: readonly DirectoryFile[],
   virtualLibraries?: ReadonlyMap<string, string>,
+  settings?: AshfoxSettingsOverride,
 ): DirectoryCompilation =>
-  exportDirectoryWorkspace(configuration, files, evaluateStructureQuality, true, virtualLibraries);
+  exportDirectoryWorkspace(
+    configuration,
+    files,
+    evaluateStructureQuality,
+    true,
+    virtualLibraries,
+    settings,
+  );
 export type {
   DirectoryExport,
   DirectoryWorkspace,

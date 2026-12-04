@@ -62,12 +62,14 @@ export const resolveUncachedCheckOthers = async (
   results: Map<string, NodeCheckProduct>,
   pool: WorkerPoolHandle,
   signal?: AbortSignal,
+  settings?: AshfoxSettingsOverride,
 ): Promise<void> => {
   if (uncachedOther.length === 0) return;
   const tasks: WorkerTaskInput[] = uncachedOther.map((e) => ({
     kind: 'check-entry',
     configuration: e.subConfigJson,
     files: e.files,
+    ...(settings ? { settings } : {}),
   }));
   const replies = await runLightweightOrPooledTasks(
     tasks,
@@ -121,7 +123,12 @@ const buildEntryTask = (
   settings?: AshfoxSettingsOverride,
 ): WorkerTaskInput => {
   if (targets.length === 0) {
-    return { kind: 'check-entry', configuration: entry.subConfigJson, files: entry.files };
+    return {
+      kind: 'check-entry',
+      configuration: entry.subConfigJson,
+      files: entry.files,
+      ...(settings ? { settings } : {}),
+    };
   }
   if (entry.kind === 'sprite') {
     return {

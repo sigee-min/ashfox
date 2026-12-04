@@ -4,8 +4,9 @@ import {
   type WorldCompiledPlacement,
   type WorldProduct,
 } from '../../compiler/world/contract';
-import { placementCorners } from '../../compiler/world/footprint';
+import { placementCorners, placementLocalOffset } from '../../compiler/world/footprint';
 import { measureRoadTerrainSlope, sampleGridBilinear } from '../../compiler/world/noise';
+import { auditVillageSettlements } from '../../compiler/world/village';
 import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf';
 import type { WorldScatterSpec } from '../../project/world/contract';
 import { checkNavGrounding, checkRoadCrossings } from './navigation';
@@ -22,7 +23,8 @@ type WorldAuditGateId =
   | 'landmark_sightline'
   | 'zone_safety'
   | 'road_crossing'
-  | 'nav_grounding';
+  | 'nav_grounding'
+  | 'village_walkability';
 
 interface WorldAuditSuggestedFix {
   readonly target: string;
@@ -139,15 +141,33 @@ const checkRoadSlopes = (product: WorldProduct) => {
   };
 };
 
+const isInVillageMask = (x: number, z: number, product: WorldProduct): boolean => {
+  for (const s of product.settlements) {
+    if (Math.hypot(x - s.at[0], z - s.at[1]) <= s.safeZone) return true;
+    for (const m of s.village?.exclusionMasks ?? []) {
+      const [lx, lz] = placementLocalOffset(
+        {
+          position: [m.center[0], 0, m.center[1]],
+          facingDeg: m.rotationDeg,
+          footprint: [m.halfSize[0] * 2, m.halfSize[1] * 2],
+        },
+        x,
+        z,
+      );
+      if (Math.abs(lx) <= m.halfSize[0] && Math.abs(lz) <= m.halfSize[1]) return true;
+    }
+  }
+  return false;
+};
+
 const isScatterViolation = (
   x: number,
   z: number,
   rule: WorldScatterSpec,
   product: WorldProduct,
 ): boolean => {
-  if (rule.avoid.includes('settlements')) {
-    if (product.settlements.some((s) => Math.hypot(x - s.at[0], z - s.at[1]) <= s.safeZone))
-      return true;
+  if (rule.avoid.includes('settlements') && isInVillageMask(x, z, product)) {
+    return true;
   }
   if (!rule.avoid.includes('water')) return false;
   const hf = product.heightfield;
@@ -402,35 +422,49 @@ const checkZoneSafety = (product: WorldProduct) => {
   };
 };
 
+const checkVillageWalkability = (product: WorldProduct): WorldAuditGateResult => {
+  const res = auditVillageSettlements(product);
+  const count = product.settlements.filter((s) => s.village !== undefined).length;
+  const msg = res.passed
+    ? `All ${count} declarative village(s) pass contour terrace, plinth, dressing, and entrance walkability checks.`
+    : `Detected ${res.issues.length} village integrity/walkability issue(s): ${res.issues.join(', ')}.`;
+  return { id: 'village_walkability', passed: res.passed, message: msg, targets: res.issues };
+};
+
+const collectAuditChecks = (product: WorldProduct, bundle?: WorldGltfBundle) => ({
+  pad: checkPadClearance(product),
+  road: checkRoadSlopes(product),
+  scatter: checkScatterAvoidance(product),
+  integrity: checkHeightIntegrity(product),
+  budget: checkChunkDrawBudget(bundle),
+  vertexBudget: checkChunkVertexBudget(bundle),
+  relief: checkReliefContrast(product),
+  matContrast: checkSlopeMaterialContrast(product),
+  los: checkLandmarkSightlines(product),
+  zoneSafe: checkZoneSafety(product),
+  crossing: checkRoadCrossings(product),
+});
+
 /** Evaluates compiled world geometry, visual craft contrast, landmarks, zones, settlements, roads, and budgets. */
 export const evaluateWorldAudit = (
   product: WorldProduct,
   bundle?: WorldGltfBundle,
 ): WorldAuditReport => {
-  const pad = checkPadClearance(product);
-  const road = checkRoadSlopes(product);
-  const scatter = checkScatterAvoidance(product);
-  const integrity = checkHeightIntegrity(product);
-  const budget = checkChunkDrawBudget(bundle);
-  const vertexBudget = checkChunkVertexBudget(bundle);
-  const relief = checkReliefContrast(product);
-  const matContrast = checkSlopeMaterialContrast(product);
-  const los = checkLandmarkSightlines(product);
-  const zoneSafe = checkZoneSafety(product);
-  const crossing = checkRoadCrossings(product);
+  const c = collectAuditChecks(product, bundle);
   const hardGates = [
-    pad.gate,
-    road.gate,
-    scatter.gate,
-    integrity.gate,
-    budget.gate,
-    vertexBudget.gate,
-    relief.gate,
-    matContrast,
-    los.gate,
-    zoneSafe.gate,
-    crossing.gate,
+    c.pad.gate,
+    c.road.gate,
+    c.scatter.gate,
+    c.integrity.gate,
+    c.budget.gate,
+    c.vertexBudget.gate,
+    c.relief.gate,
+    c.matContrast,
+    c.los.gate,
+    c.zoneSafe.gate,
+    c.crossing.gate,
     checkNavGrounding(product),
+    checkVillageWalkability(product),
   ];
   const passedCount = hardGates.filter((g) => g.passed).length;
   const score = Math.round((passedCount / hardGates.length) * 100);
@@ -443,20 +477,20 @@ export const evaluateWorldAudit = (
     grade: gradeForAudit(passed, score, passed),
     hardGates,
     metrics: {
-      maxPadClearanceDelta: pad.maxDelta,
-      maxRoadSlopeRatio: road.maxRatio,
-      scatterViolations: scatter.violations,
-      nonFiniteHeights: integrity.nonFinite,
-      spikeCount: integrity.spikes,
-      maxChunkDrawCalls: budget.maxChunkDrawCalls,
-      maxChunkLod0Vertices: vertexBudget.maxLod0,
-      horizonDrawCalls: budget.horizonDrawCalls,
-      reliefRangeM: relief.range,
-      unbridgedCrossings: crossing.unbridged,
-      landmarkOcclusions: los.occlusions,
+      maxPadClearanceDelta: c.pad.maxDelta,
+      maxRoadSlopeRatio: c.road.maxRatio,
+      scatterViolations: c.scatter.violations,
+      nonFiniteHeights: c.integrity.nonFinite,
+      spikeCount: c.integrity.spikes,
+      maxChunkDrawCalls: c.budget.maxChunkDrawCalls,
+      maxChunkLod0Vertices: c.vertexBudget.maxLod0,
+      horizonDrawCalls: c.budget.horizonDrawCalls,
+      reliefRangeM: c.relief.range,
+      unbridgedCrossings: c.crossing.unbridged,
+      landmarkOcclusions: c.los.occlusions,
       nightLightCount: product.worldState.nightLights.length,
       navNodeCount: product.navGraph.nodes.length,
-      zoneSafetyIssues: zoneSafe.issues,
+      zoneSafetyIssues: c.zoneSafe.issues,
     },
   };
 };

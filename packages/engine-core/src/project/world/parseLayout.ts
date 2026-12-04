@@ -8,8 +8,10 @@ import type {
   WorldRouteSpec,
   WorldScatterSpec,
   WorldSettlementSpec,
+  WorldVillageSpec,
 } from './contract';
 import { parseClusterBlock, parsePlacementStmt, splitBlockSubBlocks } from './parseExtra';
+import { parseBuildingsBlock } from './parseVillage';
 import {
   collectWorldProps,
   failWorld,
@@ -26,6 +28,9 @@ import {
   readSurface,
   readUnitInterval,
   readVec2,
+  readVillageCenter,
+  readVillageDressing,
+  readVillagePlan,
   readWaypoint,
   readWaypointList,
   readWorldHeight,
@@ -42,7 +47,15 @@ const REGION_KEYS = new Set([
   'coast_warp',
   'ruggedness',
 ]);
-const SETTLEMENT_KEYS = new Set(['at', 'radius', 'safe_zone', 'elevation']);
+const SETTLEMENT_KEYS = new Set([
+  'at',
+  'radius',
+  'safe_zone',
+  'elevation',
+  'plan',
+  'center',
+  'dressing',
+]);
 const FLATTEN_KEYS = new Set(['blend', 'elevation']);
 const ROAD_KEYS = new Set(['from', 'through', 'to', 'width', 'max_slope', 'surface']);
 const ROUTE_KEYS = new Set(['kind', 'from', 'through', 'to', 'width', 'max_slope', 'surface']);
@@ -94,45 +107,92 @@ export const parseRegionBlock = (stmt: AshfoxNamedBlock, file: string): WorldReg
   };
 };
 
-const collectSettlementParts = (stmt: AshfoxNamedBlock, file: string) => {
-  const exprs = new Map<string, AshfoxExpr>();
-  const spans = new Map<string, SourceSpan>();
-  const places: WorldPlacementSpec[] = [];
-  let flattenBlock: AshfoxBlock | null = null;
-  for (const child of stmt.block.statements) {
-    if (child.kind === 'assign') {
-      assertSimpleAssign(child, file, failWorld);
-      exprs.set(child.path, child.value);
-      spans.set(child.path, child.span);
-    } else if (child.kind === 'named-block' && child.blockKind === 'flatten') {
-      flattenBlock = child.block;
-    } else if (child.kind === 'bare' && child.stmtKind === 'place') {
-      places.push(parsePlacementStmt(child, file));
-    } else {
-      failWorld(file, child.span, 'settlement property, flatten, or place', child.kind);
-    }
+const applySettlementStmt = (
+  child: AshfoxNamedBlock['block']['statements'][number],
+  state: {
+    exprs: Map<string, AshfoxExpr>;
+    spans: Map<string, SourceSpan>;
+    places: WorldPlacementSpec[];
+    flattenBlock: AshfoxBlock | null;
+    buildingsBlock: AshfoxBlock | null;
+  },
+  file: string,
+): void => {
+  if (child.kind === 'assign') {
+    assertSimpleAssign(child, file, failWorld);
+    state.exprs.set(child.path, child.value);
+    state.spans.set(child.path, child.span);
+    return;
   }
+  if (child.kind === 'named-block' && child.blockKind === 'flatten') {
+    if (state.flattenBlock) failWorld(file, child.span, 'single flatten block', 'duplicate');
+    state.flattenBlock = child.block;
+    return;
+  }
+  if (child.kind === 'named-block' && child.blockKind === 'buildings') {
+    if (state.buildingsBlock) failWorld(file, child.span, 'single buildings block', 'duplicate');
+    state.buildingsBlock = child.block;
+    return;
+  }
+  if (child.kind === 'bare' && child.stmtKind === 'place') {
+    state.places.push(parsePlacementStmt(child, file));
+    return;
+  }
+  failWorld(file, child.span, 'settlement property, flatten, buildings, or place', child.kind);
+};
+
+const collectSettlementParts = (stmt: AshfoxNamedBlock, file: string) => {
+  const state = {
+    exprs: new Map<string, AshfoxExpr>(),
+    spans: new Map<string, SourceSpan>(),
+    places: [] as WorldPlacementSpec[],
+    flattenBlock: null as AshfoxBlock | null,
+    buildingsBlock: null as AshfoxBlock | null,
+  };
+  for (const child of stmt.block.statements) applySettlementStmt(child, state, file);
   assertClosedProps(
-    exprs.keys(),
+    state.exprs.keys(),
     SETTLEMENT_KEYS,
     stmt.block.span,
-    (k) => spans.get(k)!,
+    (k) => state.spans.get(k)!,
     file,
     failWorld,
   );
-  return { exprs, places, flattenBlock };
+  return state;
 };
 
-/** Parses a named `settlement` block with grading pad and placed structures. */
+const parseSettlementVillage = (
+  exprs: ReadonlyMap<string, AshfoxExpr>,
+  buildingsBlock: AshfoxBlock | null,
+  places: readonly WorldPlacementSpec[],
+  file: string,
+): WorldVillageSpec | undefined => {
+  const hasVillageKey = exprs.has('plan') || exprs.has('center') || exprs.has('dressing');
+  if (!hasVillageKey && buildingsBlock === null) return undefined;
+  const usedAliases = new Set<string>(places.map((p) => p.alias));
+  const buildings = parseBuildingsBlock(buildingsBlock, usedAliases, file);
+  return {
+    plan: exprs.has('plan') ? readVillagePlan(exprs.get('plan')!, file) : 'plaza_ring',
+    center: exprs.has('center') ? readVillageCenter(exprs.get('center')!, file) : 'well',
+    ...(exprs.has('dressing')
+      ? { dressing: readVillageDressing(exprs.get('dressing')!, file) }
+      : {}),
+    buildings,
+  };
+};
+
+/** Parses a named `settlement` block with grading pad or declarative village configuration. */
 export const parseSettlementBlock = (stmt: AshfoxNamedBlock, file: string): WorldSettlementSpec => {
   const name = stmt.name ?? failWorld(file, stmt.span, 'settlement <name>', 'anonymous');
-  const { exprs, places, flattenBlock } = collectSettlementParts(stmt, file);
+  const { exprs, places, flattenBlock, buildingsBlock } = collectSettlementParts(stmt, file);
   const at = exprs.has('at')
     ? readVec2(exprs.get('at')!, file)
     : failWorld(file, stmt.span, 'settlement at = (x, z);', 'missing');
+  const village = parseSettlementVillage(exprs, buildingsBlock, places, file);
+  const defaultRadius = village ? Math.max(22, 16 + village.buildings.length * 3) : 48;
   const radius = exprs.has('radius')
     ? readPositiveNum(exprs.get('radius')!, file, 'settlement radius')
-    : 48;
+    : defaultRadius;
   const flatProps = flattenBlock
     ? collectWorldProps(flattenBlock, file, FLATTEN_KEYS).exprs
     : new Map<string, AshfoxExpr>();
@@ -151,6 +211,7 @@ export const parseSettlementBlock = (stmt: AshfoxNamedBlock, file: string): Worl
       ...(elevExpr ? { elevation: readWorldHeight(elevExpr, file, 'settlement elevation') } : {}),
     },
     places,
+    ...(village ? { village } : {}),
   };
 };
 

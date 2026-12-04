@@ -1,4 +1,4 @@
-import type { WorldProduct, WorldScatterInstance } from '../../../../compiler/world/contract';
+import type { WorldProduct } from '../../../../compiler/world/contract';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { blendFogRgb, computeSurfaceLightRgb, computeWorldFogMix } from './worldQaLight';
 import { classifyPropAsset, type PropClass, type PropSpecies } from './worldPropVoxels';
@@ -27,7 +27,9 @@ interface VoxelLayer {
 }
 
 interface VisibleProp {
-  readonly inst: WorldScatterInstance;
+  readonly asset: string;
+  readonly position: readonly [number, number, number];
+  readonly scale: number;
   readonly dist: number;
   readonly u: number;
 }
@@ -229,13 +231,67 @@ const SCATTER_RENDER_STRATEGY: Readonly<
   marker: (cls, scale) => buildMarkerLayers(cls, scale),
 };
 
-const buildPropLayers = (inst: WorldScatterInstance): readonly VoxelLayer[] => {
-  const h = propHash(inst.position[0], inst.position[2]);
+const VILLAGE_QA_LAYERS: Readonly<Record<string, readonly VoxelLayer[]>> = {
+  village_well: [
+    { y0: 0, y1: 0.9, hwBot: 0.85, hwTop: 0.85, rgb: [132, 128, 122] },
+    { y0: 0.9, y1: 2.2, hwBot: 0.16, hwTop: 0.16, rgb: [112, 76, 46] },
+    { y0: 2.2, y1: 3.0, hwBot: 1.05, hwTop: 0.3, rgb: [158, 72, 52], trimCorners: true },
+  ],
+  village_fountain: [
+    { y0: 0, y1: 0.7, hwBot: 1.2, hwTop: 1.1, rgb: [138, 136, 132] },
+    { y0: 0.7, y1: 1.9, hwBot: 0.28, hwTop: 0.22, rgb: [98, 146, 178] },
+  ],
+  village_hearth: [
+    { y0: 0, y1: 0.55, hwBot: 0.9, hwTop: 0.8, rgb: [96, 92, 90] },
+    { y0: 0.55, y1: 1.0, hwBot: 0.45, hwTop: 0.18, rgb: [248, 174, 62] },
+  ],
+  market_stall: [
+    { y0: 0, y1: 0.9, hwBot: 1.0, hwTop: 1.0, rgb: [122, 84, 48] },
+    { y0: 0.9, y1: 2.2, hwBot: 0.14, hwTop: 0.14, rgb: [88, 60, 34] },
+    { y0: 2.2, y1: 2.6, hwBot: 1.1, hwTop: 0.95, rgb: [198, 74, 58] },
+  ],
+  village_lantern: [
+    { y0: 0, y1: 2.0, hwBot: 0.14, hwTop: 0.12, rgb: [84, 58, 38] },
+    { y0: 2.0, y1: 2.4, hwBot: 0.28, hwTop: 0.22, rgb: [252, 206, 94] },
+  ],
+  village_bench: [{ y0: 0, y1: 0.7, hwBot: 0.75, hwTop: 0.7, rgb: [126, 86, 52] }],
+  village_crates: [{ y0: 0, y1: 0.85, hwBot: 0.65, hwTop: 0.6, rgb: [118, 82, 48] }],
+  village_cart: [
+    { y0: 0, y1: 0.45, hwBot: 0.85, hwTop: 0.85, rgb: [84, 58, 38] },
+    { y0: 0.45, y1: 1.1, hwBot: 0.75, hwTop: 0.7, rgb: [132, 92, 54] },
+  ],
+  village_garden: [
+    { y0: 0, y1: 0.35, hwBot: 0.95, hwTop: 0.95, rgb: [96, 68, 42] },
+    { y0: 0.35, y1: 0.75, hwBot: 0.7, hwTop: 0.45, rgb: [64, 134, 56] },
+  ],
+  village_fence: [{ y0: 0, y1: 0.85, hwBot: 0.85, hwTop: 0.8, rgb: [108, 74, 44] }],
+  village_signpost: [
+    { y0: 0, y1: 1.9, hwBot: 0.12, hwTop: 0.12, rgb: [88, 60, 36] },
+    { y0: 1.6, y1: 2.0, hwBot: 0.55, hwTop: 0.55, rgb: [222, 206, 174] },
+  ],
+};
+
+const buildPropLayers = (
+  asset: string,
+  pos: readonly [number, number, number],
+  scale: number,
+): readonly VoxelLayer[] => {
+  const villageLayers = VILLAGE_QA_LAYERS[asset];
+  if (villageLayers) {
+    return villageLayers.map((l) => ({
+      ...l,
+      y0: l.y0 * scale,
+      y1: l.y1 * scale,
+      hwBot: l.hwBot * scale,
+      hwTop: l.hwTop * scale,
+    }));
+  }
+  const h = propHash(pos[0], pos[2]);
   const tint = 0.9 + h * 0.2;
   const warm = (h - 0.5) * 14;
   const scaleJitter = 0.9 + h * 0.22;
-  const cls = classifyPropAsset(inst.asset);
-  return SCATTER_RENDER_STRATEGY[cls.species](cls, inst.scale * scaleJitter, tint, warm);
+  const cls = classifyPropAsset(asset);
+  return SCATTER_RENDER_STRATEGY[cls.species](cls, scale * scaleJitter, tint, warm);
 };
 
 const projectPointY = (
@@ -348,7 +404,7 @@ const paintVoxelLayer = (
   }
 };
 
-/** Renders depth-buffered voxel scatter props, classed by the glTF proxy table, with atmospheric fog. */
+/** Renders depth-buffered voxel scatter & village props with atmospheric fog. */
 export const renderQaScatterProps = (
   product: WorldProduct,
   cam: QaPropCam,
@@ -357,11 +413,21 @@ export const renderQaScatterProps = (
   width: number,
   height: number,
 ): void => {
-  if (product.scatters.length === 0) return;
+  const allProps = [
+    ...product.scatters.map((s) => ({ asset: s.asset, position: s.position, scale: s.scale })),
+    ...product.settlements.flatMap((s) =>
+      (s.village?.props ?? []).map((p) => ({
+        asset: p.asset,
+        position: p.position,
+        scale: p.scale,
+      })),
+    ),
+  ];
+  if (allProps.length === 0) return;
   const fwdHoriz = Math.hypot(cam.fwd[0], cam.fwd[2]) || 1e-6;
   const aspect = width / Math.max(1, height);
   const visible: VisibleProp[] = [];
-  for (const inst of product.scatters) {
+  for (const inst of allProps) {
     const dx = inst.position[0] - cam.camX;
     const dz = inst.position[2] - cam.camZ;
     const dFwdH = (dx * cam.fwd[0] + dz * cam.fwd[2]) / fwdHoriz;
@@ -370,13 +436,13 @@ export const renderQaScatterProps = (
     if (dFwdH <= 1.5 || dist < cam.distStart || dist > cam.maxDist) continue;
     const u = (dRight / dFwdH) * fwdHoriz;
     if (Math.abs(u) > 0.95 * aspect) continue;
-    visible.push({ inst, dist, u });
+    visible.push({ asset: inst.asset, position: inst.position, scale: inst.scale, dist, u });
   }
   visible.sort((a, b) => b.dist - a.dist);
   const sunRightDot = cam.sunDir[0] * cam.right[0] + cam.sunDir[2] * cam.right[2];
   for (const item of visible) {
     const pxCenter = Math.round((item.u / (0.85 * aspect) + 1) * 0.5 * (width - 1));
-    const layers = buildPropLayers(item.inst);
+    const layers = buildPropLayers(item.asset, item.position, item.scale);
     for (const layer of layers) {
       paintVoxelLayer(
         product,
@@ -387,7 +453,7 @@ export const renderQaScatterProps = (
         height,
         pxCenter,
         item.dist,
-        item.inst.position[1],
+        item.position[1],
         fwdHoriz,
         sunRightDot,
         layer,

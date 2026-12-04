@@ -66,6 +66,7 @@ export type WorkerTaskInput =
       readonly kind: 'check-entry';
       readonly configuration: string;
       readonly files: readonly DirectoryFile[];
+      readonly settings?: AshfoxSettingsOverride;
     }
   | {
       readonly kind: 'build-sprite';
@@ -167,7 +168,8 @@ const runSoundAuditTask = (
 const runCheckEntryTask = (
   task: Extract<WorkerTaskInput, { readonly kind: 'check-entry' }>,
 ): WorkerTaskResult => {
-  const product = checkSnapshot(makeSubSnapshot(task.configuration, task.files)).products[0]!;
+  const product = checkSnapshot(makeSubSnapshot(task.configuration, task.files), task.settings)
+    .products[0]!;
   return {
     kind: 'check-entry',
     productKind: product.kind,

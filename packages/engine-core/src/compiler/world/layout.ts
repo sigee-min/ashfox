@@ -67,6 +67,10 @@ const resolveRoadWaypoints = (
       out.push(centers[i]!);
       return;
     }
+    if (settlement.village) {
+      out.push(settlement.village.plazaCenter);
+      return;
+    }
     if (i > 0) out.push(settlementEntry(settlement, centers[i - 1]!));
     if (i < refs.length - 1) out.push(settlementEntry(settlement, centers[i + 1]!));
   });
@@ -125,8 +129,8 @@ const resolvePlacement = (
 };
 
 /** Fails when two oriented structure footprints overlap or one leaves the terrain square. */
-const assertPlacementLayout = (
-  all: readonly { readonly placement: WorldCompiledPlacement; readonly spec: WorldPlacementSpec }[],
+export const assertPlacementLayout = (
+  all: readonly { readonly placement: WorldCompiledPlacement; readonly span: SourceSpan }[],
   size: number,
   file: string,
 ): void => {
@@ -138,7 +142,7 @@ const assertPlacementLayout = (
     if (outside) {
       failWorldBounds(
         file,
-        a.spec.span,
+        a.span,
         `place ${a.placement.alias} footprint inside the ${size}m terrain square`,
         `corner (${outside[0].toFixed(2)}, ${outside[1].toFixed(2)})`,
       );
@@ -148,7 +152,7 @@ const assertPlacementLayout = (
       if (!placementsOverlap(a.placement, b.placement)) continue;
       failWorldLayout(
         file,
-        a.spec.span,
+        a.span,
         `place ${a.placement.alias} clear of ${b.placement.settlement}.${b.placement.alias}`,
         `overlapping ${a.placement.footprint[0]}x${a.placement.footprint[1]} and ${b.placement.footprint[0]}x${b.placement.footprint[1]} footprints`,
       );
@@ -274,7 +278,7 @@ const compilePathEntry = (
   };
 };
 
-/** Flattens settlement pads and returns compiled settlements plus locked pad grid mask. */
+/** Flattens legacy (non-declarative) settlement pads before hydrology runs. */
 export const flattenSettlements = (
   source: WorldSourceUnit,
   heights: Float32Array,
@@ -282,32 +286,33 @@ export const flattenSettlements = (
   structures: WorldStructureCatalog,
   file: string,
 ): {
-  readonly settlements: readonly WorldCompiledSettlement[];
+  readonly settlements: readonly (WorldCompiledSettlement | null)[];
   readonly lockedPads: Uint8Array;
 } => {
   const lockedPads = new Uint8Array(gridSize * gridSize);
   const settlements = source.settlements.map((s) =>
-    flattenSingleSettlement(
-      s,
-      heights,
-      lockedPads,
-      gridSize,
-      source.terrain.size,
-      source.terrain.seaLevel,
-      structures,
-      file,
-    ),
+    s.village
+      ? null
+      : flattenSingleSettlement(
+          s,
+          heights,
+          lockedPads,
+          gridSize,
+          source.terrain.size,
+          source.terrain.seaLevel,
+          structures,
+          file,
+        ),
   );
-  assertPlacementLayout(
-    settlements.flatMap((s, si) =>
-      s.placements.map((placement, pi) => ({
-        placement,
-        spec: source.settlements[si]!.places[pi]!,
-      })),
-    ),
-    source.terrain.size,
-    file,
+  const legacyItems = settlements.flatMap((s, si) =>
+    s
+      ? s.placements.map((placement, pi) => ({
+          placement,
+          span: source.settlements[si]!.places[pi]!.span,
+        }))
+      : [],
   );
+  assertPlacementLayout(legacyItems, source.terrain.size, file);
   return { settlements, lockedPads };
 };
 

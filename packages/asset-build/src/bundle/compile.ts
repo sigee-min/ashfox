@@ -1,6 +1,7 @@
 import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
 import {
   compileDirectoryWorkspace,
+  type AshfoxSettingsOverride,
   type HookBindingTarget,
   type SdkTarget,
 } from '@ashfox/engine-core';
@@ -24,8 +25,13 @@ import type { OpenedProject, ProductByKind } from './delivery/contract';
 import { openModelProject } from './delivery/model';
 import { buildProductMetadata, deliverProductTarget } from './delivery/registry';
 
-export const checkSnapshot = (snapshot: Snapshot) => {
-  const compiled = compileDirectoryWorkspace(snapshot.configuration, snapshot.files);
+export const checkSnapshot = (snapshot: Snapshot, settings?: AshfoxSettingsOverride) => {
+  const compiled = compileDirectoryWorkspace(
+    snapshot.configuration,
+    snapshot.files,
+    undefined,
+    settings,
+  );
   if (!compiled.ok) throw failureFromDiagnostics(compiled.diagnostics);
   return compiled;
 };

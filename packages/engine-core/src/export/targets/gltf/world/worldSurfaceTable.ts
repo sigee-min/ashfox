@@ -153,6 +153,18 @@ const SAND_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, h01) => {
   return h01 <= keep * 0.85 ? 'beach_sand' : null;
 };
 
+const STONE_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, h01) => {
+  if (roadMaskVal >= 0.72) {
+    if (h01 < 0.52) return 'alpine_rock';
+    if (h01 < 0.84) return 'cobble_road';
+    return 'riverbed_pebble';
+  }
+  if (roadMaskVal < 0.25) return null;
+  const keep = smoothstep(0.22, 0.72, roadMaskVal);
+  if (h01 > keep * 0.92) return null;
+  return h01 < keep * 0.55 ? 'cobble_road' : 'riverbed_pebble';
+};
+
 /**
  * Authoritative Minecraft-style road block palette strategies keyed by encoded roadSurface:
  * `0 = cobble`, `1 = dirt`, `2 = stone`, `3 = gravel`, `4 = sand`.
@@ -160,7 +172,7 @@ const SAND_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, h01) => {
 const ROAD_BLOCK_PALETTES: readonly RoadBlockPaletteStrategy[] = [
   COBBLE_PALETTE,
   DIRT_PALETTE,
-  COBBLE_PALETTE,
+  STONE_PALETTE,
   GRAVEL_PALETTE,
   SAND_PALETTE,
 ];

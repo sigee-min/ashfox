@@ -1,4 +1,8 @@
-import type { WorldCompiledPoi, WorldScatterInstance } from '../../../../compiler/world/contract';
+import type {
+  WorldCompiledPoi,
+  WorldCompiledSettlement,
+  WorldScatterInstance,
+} from '../../../../compiler/world/contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import type { GltfMaterial, GltfMesh, GltfNode } from '../contract';
 import { compileGltfPrimitive } from '../mesh/primitive';
@@ -17,6 +21,25 @@ export const poiToInstancedProps = (pois: readonly WorldCompiledPoi[]): Instance
     rotationY: (p.facingDeg * Math.PI) / 180,
     scale: p.scale,
   }));
+
+export const villagePropsToInstancedProps = (
+  settlements: readonly WorldCompiledSettlement[],
+  inBox: (x: number, z: number) => boolean,
+): InstancedWorldProp[] => {
+  const out: InstancedWorldProp[] = [];
+  for (const s of settlements) {
+    for (const prop of s.village?.props ?? []) {
+      if (!inBox(prop.position[0], prop.position[2])) continue;
+      out.push({
+        asset: prop.asset,
+        position: prop.position,
+        rotationY: (prop.facingDeg * Math.PI) / 180,
+        scale: prop.scale,
+      });
+    }
+  }
+  return out;
+};
 
 /** Appends GPU-instanced scatter & explicit POI nodes (`EXT_mesh_gpu_instancing`) for a chunk. */
 export const appendChunkScatterNodes = (

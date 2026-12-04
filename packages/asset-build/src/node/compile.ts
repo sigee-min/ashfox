@@ -124,14 +124,11 @@ export const checkNodeSnapshot = async (
   signal?: AbortSignal,
   options?: NodeBuildOptions,
 ): Promise<NodeCheckResult> => {
-  const cache = createDiskCache(
-    snapshot.root,
-    'node-check',
-    resolveBuildOptions(snapshot, options),
-  );
+  const effectiveOptions = resolveBuildOptions(snapshot, options);
+  const cache = createDiskCache(snapshot.root, 'node-check', effectiveOptions);
   const plan = planWorkspaceExecution(snapshot, cache);
   if (!plan) {
-    const checked = checkSnapshot(snapshot);
+    const checked = checkSnapshot(snapshot, effectiveOptions?.settings);
     const warnings = checked.warnings?.length ? formatCheckWarnings(checked.warnings) : [];
     return {
       sourceHash: checked.sourceHash,
@@ -151,7 +148,14 @@ export const checkNodeSnapshot = async (
   );
   try {
     await resolveUncachedCheckSounds(uncachedSounds, cache, results, pool, signal);
-    await resolveUncachedCheckOthers(uncachedOther, cache, results, pool, signal);
+    await resolveUncachedCheckOthers(
+      uncachedOther,
+      cache,
+      results,
+      pool,
+      signal,
+      effectiveOptions?.settings,
+    );
   } finally {
     await pool.close();
   }
@@ -272,7 +276,7 @@ export const compileNodeBundle = async (
   const cache = createDiskCache(snapshot.root, toolchain, effectiveOptions);
   const plan = planWorkspaceExecution(snapshot, cache);
   if (!plan) {
-    const checked = checkSnapshot(snapshot);
+    const checked = checkSnapshot(snapshot, effectiveOptions?.settings);
     const encoder = requiresVorbisEncoder(snapshot)
       ? await createLazyVorbisGetter(signal)()
       : undefined;
