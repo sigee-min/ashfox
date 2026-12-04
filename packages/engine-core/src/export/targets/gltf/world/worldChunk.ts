@@ -239,6 +239,18 @@ export const buildWorldTerrainTextures = (
   return TERRAIN_TEXTURE_URIS.map(([, uri], i) => ({ path: `chunks/${uri}`, bytes: bytes[i]! }));
 };
 
+export interface ChunkAtlasTextureIndices {
+  readonly baseColor: number;
+  readonly metallicRoughness: number;
+  readonly normal: number;
+}
+
+export const CHUNK_ATLAS_TEXTURE_INDICES: ChunkAtlasTextureIndices = {
+  baseColor: 0,
+  metallicRoughness: 1,
+  normal: 2,
+};
+
 /**
  * Terrain and water PBR materials of a chunk GLB. The terrain samples the shared atlas; the
  * coarse-LOD tops sample the chunk's own macro texture (base colour only, its tiles' mean
@@ -254,13 +266,13 @@ export const buildChunkMaterials = (
     {
       name: 'world_voxel_terrain_pbr',
       pbrMetallicRoughness: {
-        baseColorTexture: { index: 0 },
-        metallicRoughnessTexture: { index: 1 },
+        baseColorTexture: { index: CHUNK_ATLAS_TEXTURE_INDICES.baseColor },
+        metallicRoughnessTexture: { index: CHUNK_ATLAS_TEXTURE_INDICES.metallicRoughness },
         metallicFactor: 1,
         roughnessFactor: 1,
       },
       // Atlas normals already encode the authored 0.05 m relief; do not rescale them.
-      normalTexture: { index: 2, scale: 1 },
+      normalTexture: { index: CHUNK_ATLAS_TEXTURE_INDICES.normal, scale: 1 },
     },
     {
       name: 'world_voxel_terrain_macro',

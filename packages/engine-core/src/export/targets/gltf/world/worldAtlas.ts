@@ -13,10 +13,13 @@ import {
 import { WORLD_STD_TILE_SOURCES } from './stdTileSources';
 import { TERRAIN_TILE_PX, slotTileOrigin, terrainAtlasSpec } from './worldAtlasSpec';
 import {
+  PROP_SURFACE_ROLES,
   TILE_NORMAL_DEPTH_M,
   TILE_STD_MODULE,
+  appendPropTileSurfaces,
   readTileSurface,
   tileNormalDepthM,
+  type PropSurfaceRole,
   type TerrainTileModule,
   type TileSurface,
 } from './worldAtlasPbr';
@@ -95,7 +98,7 @@ const BLOCK_VARIANT_COUNT = VARIANT_PHASES.length;
 
 interface AtlasSlotEntry {
   readonly albedo: number;
-  readonly tile: TerrainAtlasTile;
+  readonly tile: TerrainAtlasTile | PropSurfaceRole;
   readonly phase: readonly [number, number];
 }
 
@@ -112,8 +115,21 @@ const ATLAS_SLOTS: readonly AtlasSlotEntry[] = (() => {
     if (!VARIANT_TILES.has(albedoTile(s))) return;
     for (const phase of VARIANT_PHASES.slice(1)) slots.push({ albedo, tile: albedoTile(s), phase });
   });
+  PROP_SURFACE_ROLES.forEach((role, idx) => {
+    slots.push({
+      albedo: TERRAIN_ALBEDO_SLOTS.length + idx,
+      tile: role,
+      phase: VARIANT_PHASES[0]!,
+    });
+  });
   return slots;
 })();
+
+const PROP_SLOT_START = ATLAS_SLOTS.length - PROP_SURFACE_ROLES.length;
+const PROP_ROLE_SLOT = new Map<PropSurfaceRole, number>(
+  PROP_SURFACE_ROLES.map((role, idx) => [role, PROP_SLOT_START + idx]),
+);
+const ALL_ATLAS_TILES: readonly string[] = [...TERRAIN_ATLAS_TILES, ...PROP_SURFACE_ROLES];
 
 type Rgb = readonly [number, number, number];
 
@@ -144,9 +160,10 @@ const { tilePx: TILE_PX } = TERRAIN_ATLAS_SPEC;
 const { cols: ATLAS_COLS, rows: ATLAS_ROWS, width: ATLAS_W, height: ATLAS_H } = TERRAIN_ATLAS_SPEC;
 const SLOT_INDEX = new Map<TerrainAtlasSlot, number>(TERRAIN_ALBEDO_SLOTS.map((t, i) => [t, i]));
 
-const SLOT_TINTS_BY_ALBEDO: readonly AtlasRgb[] = TERRAIN_ALBEDO_SLOTS.map(
-  (slot) => SLOT_ALBEDO_TINTS[slot] ?? [1, 1, 1],
-);
+const SLOT_TINTS_BY_ALBEDO: readonly AtlasRgb[] = [
+  ...TERRAIN_ALBEDO_SLOTS.map((slot): AtlasRgb => SLOT_ALBEDO_TINTS[slot] ?? [1, 1, 1]),
+  ...PROP_SURFACE_ROLES.map((): AtlasRgb => [1, 1, 1]),
+];
 
 declare global {
   // Optional runtime bundled stdlib injected by CLI build.
@@ -190,6 +207,7 @@ const compileTerrainTiles = (): CompiledTerrainTiles => {
       readTileSurface(raster.rgba.copy(), raster.width, evidence, compiled.roughness),
     );
   }
+  appendPropTileSurfaces(surfaces, metallic);
   return { surfaces, metallic };
 };
 
@@ -203,7 +221,7 @@ const getAtlasRaw = createLazyValue<TerrainAtlasRaw>(() => {
     TERRAIN_ATLAS_SPEC,
     ATLAS_SLOTS,
     SLOT_TINTS_BY_ALBEDO,
-    TERRAIN_ATLAS_TILES,
+    ALL_ATLAS_TILES,
     surfaces,
     metallic,
     TILE_NORMAL_DEPTH_M,
@@ -230,7 +248,7 @@ export const buildTerrainPbrAtlas = (settings?: AshfoxSettingsOverride): Terrain
     spec,
     ATLAS_SLOTS,
     SLOT_TINTS_BY_ALBEDO,
-    TERRAIN_ATLAS_TILES,
+    ALL_ATLAS_TILES,
     surfaces,
     metallic,
     tileNormalDepthM(blocks),
@@ -265,6 +283,22 @@ export const atlasTileUvRect = (
 };
 
 export const atlasTileIndex = (tile: TerrainAtlasTile): number => SLOT_INDEX.get(tile) ?? 0;
+
+export const propRoleSlotIndex = (role: PropSurfaceRole): number =>
+  PROP_ROLE_SLOT.get(role) ?? PROP_SLOT_START;
+
+/** Returns the inner UV rect `[u0, v0, u1, v1]` of a prop surface role slot. */
+export const propRoleUvRect = (
+  role: PropSurfaceRole,
+): readonly [number, number, number, number] => {
+  const off = propRoleSlotIndex(role) * 4;
+  return [
+    ATLAS_TILE_UV_RECTS[off]!,
+    ATLAS_TILE_UV_RECTS[off + 1]!,
+    ATLAS_TILE_UV_RECTS[off + 2]!,
+    ATLAS_TILE_UV_RECTS[off + 3]!,
+  ];
+};
 
 export const atlasSlotIndex = (slot: TerrainAtlasSlot): number => SLOT_INDEX.get(slot) ?? 0;
 
@@ -319,7 +353,7 @@ const ORIENTABLE_TILES: ReadonlySet<TerrainAtlasTile> = new Set<TerrainAtlasTile
 
 /** Per atlas slot index: 1 when top faces may take any of the 8 hashed orientations. */
 export const ATLAS_TILE_ORIENTABLE: Uint8Array = Uint8Array.from(ATLAS_SLOTS, (e) =>
-  ORIENTABLE_TILES.has(e.tile) ? 1 : 0,
+  ORIENTABLE_TILES.has(e.tile as TerrainAtlasTile) ? 1 : 0,
 );
 
 const topFootprints = new Map<string, Uint8Array>();
