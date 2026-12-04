@@ -123,6 +123,9 @@ const run = async (): Promise<void> => {
   assert.match(csWaterShader, /rSparkle.*0\.035/);
   assert.match(csWaterShader, /sampleFlowNormals/);
   assert.match(csWaterShader, /rapidsFoam/);
+  assert.match(csWaterShader, /_ShallowColor\.rgb/);
+  assert.match(csWaterShader, /_DeepColor\.rgb/);
+  assert.match(csWaterShader, /lerp\(cA,\s*cB,\s*pBlend\)/);
 
   const godotFiles = generateRuntimeSdk('godot', MANIFEST);
   const gdActor = godotFiles.find((f) => f.fileName === 'ashfox_actor.gd')!.content;
@@ -140,6 +143,7 @@ const run = async (): Promise<void> => {
   assert.match(gdWaterShader, /r_sparkle.*0\.035/);
   assert.match(gdWaterShader, /sample_flow_normals/);
   assert.match(gdWaterShader, /rapids_foam/);
+  assert.match(gdWaterShader, /mix\(c_a,\s*c_b,\s*p_blend\)/);
   assert.match(gdWaterShader, /void vertex\(\)/);
 
   const { mod, cleanup } = await compileThreeSdk();

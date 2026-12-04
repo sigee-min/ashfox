@@ -134,6 +134,22 @@ interface VoxelRegionOptions {
  * LOD0 block grid (the coarse chunk LODs and the horizon). `macroTops` moves the tops into their
  * own buffer, mapped onto the chunk macro texture instead of one atlas tile per cell.
  */
+const emitRegionTerrain = (
+  grid: RiserGrid,
+  macroTops: VoxelRegionOptions['macroTops'],
+  tops: TerrainMeshBuffers | null,
+  terrain: TerrainMeshBuffers,
+  uvRotateGround: boolean,
+): void => {
+  const { product, scratch, n, originX, originZ, stepM } = grid;
+  if (tops && macroTops) emitMacroTopFaces(scratch, n, originX, originZ, stepM, macroTops, tops);
+  else emitCellTopFaces(scratch, n, originX, originZ, stepM, terrain, uvRotateGround);
+  for (const d of RISER_DIRS) {
+    for (let u = 0; u < n; u += 1) emitRiserLine(grid, d, u, terrain);
+  }
+  appendRegionFeatures(product, originX, originZ, n * stepM, terrain);
+};
+
 export const buildVoxelRegionMesh = (
   product: WorldProduct,
   originX: number,
@@ -152,16 +168,8 @@ export const buildVoxelRegionMesh = (
     fillChunkColumnScratch(product, originX, originZ, actualStep, n, scratch);
   }
   const resolved = options.settings ? resolveSettings(options.settings) : DEFAULT_ASHFOX_SETTINGS;
-  const uvRotateGround = resolved.blocks.uvRotateGround;
-  const waterStyle = resolved.water.style;
-  const smoothRivers = waterStyle !== 'voxel_block' && options.downsample?.mode !== 'min';
   const terrain = createTerrainMeshBuffers();
   const tops = macroTops ? createTerrainMeshBuffers() : null;
-  if (tops && macroTops) {
-    emitMacroTopFaces(scratch, n, originX, originZ, actualStep, macroTops, tops);
-  } else {
-    emitCellTopFaces(scratch, n, originX, originZ, actualStep, terrain, uvRotateGround);
-  }
   const grid: RiserGrid = {
     product,
     scratch,
@@ -173,10 +181,8 @@ export const buildVoxelRegionMesh = (
     layerM: downsample?.layerM ?? actualStep,
     quantized: downsample?.mode === 'ceilMax',
   };
-  for (const d of RISER_DIRS) {
-    for (let u = 0; u < n; u += 1) emitRiserLine(grid, d, u, terrain);
-  }
-  appendRegionFeatures(product, originX, originZ, spanM, terrain);
+  emitRegionTerrain(grid, macroTops, tops, terrain, resolved.blocks.uvRotateGround);
+  const waterStyle = resolved.water.style;
   return {
     terrain,
     tops,
@@ -190,7 +196,8 @@ export const buildVoxelRegionMesh = (
       actualStep,
       scratch.visited,
       waterStyle,
-      smoothRivers,
+      waterStyle !== 'voxel_block' && downsample?.mode !== 'min',
+      downsample,
     ),
   };
 };

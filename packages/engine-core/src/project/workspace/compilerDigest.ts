@@ -3,4 +3,4 @@
  * Content digest of every engine-core source file except this one.
  */
 export const ASHFOX_COMPILER_SOURCE_DIGEST =
-  'sha256:1b5cd9f1a708c358b92c9fa6fb4ca8c8bac10fc0b26243f9fa6bcfe88b71f27f' as const;
+  'sha256:23bf21a8d887763c5d707b3e4ed7ee45ed34d08248a209b8d85b8edd8f1bea0c' as const;

@@ -132,6 +132,14 @@ export const CS_WORLD_WATER_SHADER = `Shader "Ashfox/WorldWater"
                 return o;
             }
 
+            float causticPattern(float2 p, float t)
+            {
+                float2 q = float2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8);
+                float n1 = valueNoise(q * 2.6 + float2(t * 0.55, -t * 0.42));
+                float n2 = valueNoise(p * 3.1 - float2(t * 0.48, t * 0.61) + n1 * 0.9);
+                return pow(1.0 - saturate(abs(n1 - n2) * 2.4), 3.0);
+            }
+
             void sampleFlowNormals(float2 uvCoord, float2 worldXZ, float2 flowVec, float t, out float3 outSurfN, out float3 outSparkleN)
             {
                 float speed = length(flowVec);
@@ -179,19 +187,17 @@ export const CS_WORLD_WATER_SHADER = `Shader "Ashfox/WorldWater"
                 }
 
                 float3 absorption = exp(-depth * float3(0.52, 0.16, 0.08));
-                float3 shallowCol = lerp(float3(0.012, 0.135, 0.13), float3(0.032, 0.23, 0.185), saturate(1.0 - depth * 0.6));
-                float3 deepCol = float3(0.004, 0.024, 0.072);
+                float3 shallowCol = lerp(_ShallowColor.rgb * 0.72, _ShallowColor.rgb, saturate(1.0 - depth * 0.6));
+                float3 deepCol = _DeepColor.rgb;
                 float3 body = lerp(deepCol, shallowCol, absorption);
 
                 float flowSpd = length(i.flow);
                 float p0 = frac(t * 0.42);
                 float p1 = frac(p0 + 0.5);
                 float pBlend = abs(2.0 * p0 - 1.0);
-                float2 cPos = (worldXZ - i.flow * (p0 * 1.4)) * 0.45;
-                float2 cq = float2(cPos.x * 0.8 - cPos.y * 0.6, cPos.x * 0.6 + cPos.y * 0.8);
-                float cn1 = valueNoise(cq * 2.6 + float2(t * 0.55, -t * 0.42));
-                float cn2 = valueNoise(cPos * 3.1 - float2(t * 0.48, t * 0.61) + cn1 * 0.9);
-                float caustics = pow(1.0 - saturate(abs(cn1 - cn2) * 2.4), 3.0);
+                float cA = causticPattern((worldXZ - i.flow * (p0 * 1.4)) * 0.45, t);
+                float cB = causticPattern((worldXZ - i.flow * (p1 * 1.4) + float2(3.1, 4.7)) * 0.45, t);
+                float caustics = lerp(cA, cB, pBlend);
                 body += float3(0.055, 0.14, 0.12) * caustics * smoothstep(3.2, 0.12, depth) * (1.0 - isVert) * (max(_CausticsStrength, 0.0) / 0.45);
 
                 float3 V = normalize(_WorldSpaceCameraPos - i.worldPos);

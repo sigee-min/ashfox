@@ -74,6 +74,13 @@ void vertex() {
 \tv_world_norm = wn;
 }
 
+float caustic_pattern(vec2 p, float t) {
+\tvec2 q = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * p;
+\tfloat n1 = value_noise(q * 2.6 + vec2(t * 0.55, -t * 0.42));
+\tfloat n2 = value_noise(p * 3.1 - vec2(t * 0.48, t * 0.61) + n1 * 0.9);
+\treturn pow(1.0 - clamp(abs(n1 - n2) * 2.4, 0.0, 1.0), 3.0);
+}
+
 void sample_flow_normals(vec2 uv_coord, vec2 world_xz, vec2 flow_vec, float t, out vec3 out_surf_n, out vec3 out_sparkle_n) {
 \tfloat speed = length(flow_vec);
 \tfloat flow_mix = smoothstep(0.02, 0.35, speed);
@@ -127,11 +134,9 @@ void fragment() {
 \tfloat p0 = fract(t * 0.42);
 \tfloat p1 = fract(p0 + 0.5);
 \tfloat p_blend = abs(2.0 * p0 - 1.0);
-\tvec2 c_pos = (world_xz - UV2 * (p0 * 1.4)) * 0.45;
-\tvec2 cq = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * c_pos;
-\tfloat cn1 = value_noise(cq * 2.6 + vec2(t * 0.55, -t * 0.42));
-\tfloat cn2 = value_noise(c_pos * 3.1 - vec2(t * 0.48, t * 0.61) + cn1 * 0.9);
-\tfloat caustic = pow(1.0 - clamp(abs(cn1 - cn2) * 2.4, 0.0, 1.0), 3.0);
+\tfloat c_a = caustic_pattern((world_xz - UV2 * (p0 * 1.4)) * 0.45, t);
+\tfloat c_b = caustic_pattern((world_xz - UV2 * (p1 * 1.4) + vec2(3.1, 4.7)) * 0.45, t);
+\tfloat caustic = mix(c_a, c_b, p_blend);
 \tbody += vec3(0.055, 0.14, 0.12) * caustic * smoothstep(3.2, 0.12, depth) * (1.0 - is_vert) * (max(caustics_strength, 0.0) / 0.45);
 
 \tvec3 view_dir = normalize(CAMERA_POSITION_WORLD - v_world_pos);

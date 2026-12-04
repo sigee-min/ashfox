@@ -2,6 +2,7 @@ import type { WorldProduct } from '../../../../compiler/world/contract';
 import { DEFAULT_ASHFOX_SETTINGS, type WaterStyleMode } from '../../../../settings';
 import { pushQuadDepth, pushQuadFlat, pushQuadUv1, type GreedyMeshBuffers } from './worldBuffer';
 import { isWetColumn, sampleVoxelColumnWater } from './worldColumns';
+import { sampleDownsampledWaterColumn, type RegionDownsample } from './worldPyramid';
 import { RISER_DIRS, type RiserDir } from './worldRisers';
 import {
   WATER_DROP_THRESHOLD,
@@ -40,6 +41,7 @@ interface WaterGrid {
   readonly isRiver: Uint8Array;
   readonly sampler: WaterFlowSampler;
   readonly smoothRivers: boolean;
+  readonly downsample?: RegionDownsample;
 }
 
 const cellSampleAt = (grid: WaterGrid, x: number, z: number): WaterCellSample => {
@@ -59,7 +61,15 @@ const cellSampleAt = (grid: WaterGrid, x: number, z: number): WaterCellSample =>
   }
   const wx = originX + (x + 0.5) * stepM;
   const wz = originZ + (z + 0.5) * stepM;
-  const col = sampleVoxelColumnWater(grid.product, wx, wz);
+  const col = grid.downsample
+    ? sampleDownsampledWaterColumn(
+        grid.product,
+        originX + x * stepM,
+        originZ + z * stepM,
+        stepM,
+        grid.downsample,
+      )
+    : sampleVoxelColumnWater(grid.product, wx, wz);
   if (!isWetColumn(col.height, col.waterLevel)) {
     return {
       height: col.height,
@@ -400,6 +410,7 @@ export const emitWaterSurfaceFromArrays = (
   visitedScratch?: Uint8Array,
   style: WaterStyleMode = DEFAULT_ASHFOX_SETTINGS.water.style,
   smoothRivers = style !== 'voxel_block',
+  downsample?: RegionDownsample,
 ): GreedyMeshBuffers | null => {
   const count = n * n;
   const buf: GreedyMeshBuffers = {
@@ -439,6 +450,7 @@ export const emitWaterSurfaceFromArrays = (
     isRiver,
     sampler,
     smoothRivers: style !== 'voxel_block' && smoothRivers,
+    downsample,
   };
   emitAllWaterQuads(grid, buf);
   emitWaterfallSheets(product, originX, originZ, n * stepM, buf);

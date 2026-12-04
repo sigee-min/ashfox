@@ -55,48 +55,25 @@ const glbJson = (glb: Uint8Array): GlbJson => {
   ) as GlbJson;
 };
 
-/** Reads a float32 VEC3 accessor of a GLB as flat numbers. */
-const readVec3 = (glb: Uint8Array, doc: GlbJson, accessor: number): number[] => {
+const readFloatAttr = (glb: Uint8Array, doc: GlbJson, accIdx: number, comps: number): number[] => {
   const dv = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
   const binStart = 20 + dv.getUint32(12, true) + 8;
-  const acc = doc.accessors[accessor]!;
+  const acc = doc.accessors[accIdx]!;
   const view = doc.bufferViews[acc.bufferView]!;
-  const stride = view.byteStride ?? 12;
+  const stride = view.byteStride ?? comps * 4;
   const base = binStart + (view.byteOffset ?? 0) + (acc.byteOffset ?? 0);
   const out: number[] = [];
   for (let i = 0; i < acc.count; i += 1) {
-    for (let k = 0; k < 3; k += 1) out.push(dv.getFloat32(base + i * stride + k * 4, true));
+    for (let k = 0; k < comps; k += 1) out.push(dv.getFloat32(base + i * stride + k * 4, true));
   }
   return out;
 };
-
-const readVec2 = (glb: Uint8Array, doc: GlbJson, accessor: number): number[] => {
-  const dv = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
-  const binStart = 20 + dv.getUint32(12, true) + 8;
-  const acc = doc.accessors[accessor]!;
-  const view = doc.bufferViews[acc.bufferView]!;
-  const stride = view.byteStride ?? 8;
-  const base = binStart + (view.byteOffset ?? 0) + (acc.byteOffset ?? 0);
-  const out: number[] = [];
-  for (let i = 0; i < acc.count; i += 1) {
-    for (let k = 0; k < 2; k += 1) out.push(dv.getFloat32(base + i * stride + k * 4, true));
-  }
-  return out;
-};
-
-const readScalar = (glb: Uint8Array, doc: GlbJson, accessor: number): number[] => {
-  const dv = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
-  const binStart = 20 + dv.getUint32(12, true) + 8;
-  const acc = doc.accessors[accessor]!;
-  const view = doc.bufferViews[acc.bufferView]!;
-  const stride = view.byteStride ?? 4;
-  const base = binStart + (view.byteOffset ?? 0) + (acc.byteOffset ?? 0);
-  const out: number[] = [];
-  for (let i = 0; i < acc.count; i += 1) {
-    out.push(dv.getFloat32(base + i * stride, true));
-  }
-  return out;
-};
+const readVec3 = (glb: Uint8Array, doc: GlbJson, accessor: number) =>
+  readFloatAttr(glb, doc, accessor, 3);
+const readVec2 = (glb: Uint8Array, doc: GlbJson, accessor: number) =>
+  readFloatAttr(glb, doc, accessor, 2);
+const readScalar = (glb: Uint8Array, doc: GlbJson, accessor: number) =>
+  readFloatAttr(glb, doc, accessor, 1);
 
 const BODY = (size: number) =>
   `terrain { size = ${size}u; chunk_size = 64u; sea_level = 0; ocean_floor = -18; seed = 77; erosion { hydraulic = 0.7; thermal = 0.45; } hydrology { rivers = 3; lakes = true; } } region basin { landform = basin; at = (0, 0); radius = 60; elevation = 40; climate = temperate; blend = 20; } region spire { landform = ridged_spire; at = (10, -10); radius = 30; elevation = 90; climate = tundra; blend = 12; } region coast { landform = basin; at = (50, 50); radius = 20; elevation = -10; climate = temperate; blend = 8; }`;
@@ -439,6 +416,52 @@ const runSlopedRiverGate = (): void => {
     }
   }
   assert.ok(cliffDropRisers > 0, 'cliff drops >= 1.5m emit vertical drop risers');
+
+  // Coarse LOD (ceilMax) rivers crossing a chunk boundary solve identical boundary vertex heights.
+  const ds = { mode: 'ceilMax' as const, layerM: 2, baseStepM: 1 };
+  const hf = world.heightfield;
+  const seamX = -hf.size * 0.5 + hf.chunkSize;
+  const chunkLeft = buildVoxelRegionMesh(
+    world,
+    seamX - hf.chunkSize,
+    -hf.size * 0.5,
+    hf.chunkSize,
+    2,
+    {
+      downsample: ds,
+    },
+  );
+  const chunkRight = buildVoxelRegionMesh(world, seamX, -hf.size * 0.5, hf.chunkSize, 2, {
+    downsample: ds,
+  });
+  if (chunkLeft.water && chunkRight.water) {
+    const boundaryHeights = (water: NonNullable<typeof chunkLeft.water>) => {
+      const byZ = new Map<number, number[]>();
+      for (let i = 0; i < water.positions.length; i += 3) {
+        if (Math.abs(water.positions[i]! - seamX) > 1e-4 || water.normals[i + 1]! < 0.25) continue;
+        const zKey = Math.round(water.positions[i + 2]! * 100);
+        const list = byZ.get(zKey) ?? [];
+        list.push(water.positions[i + 1]!);
+        byZ.set(zKey, list);
+      }
+      return byZ;
+    };
+    const leftZ = boundaryHeights(chunkLeft.water);
+    const rightZ = boundaryHeights(chunkRight.water);
+    let sharedChecked = 0;
+    for (const [zKey, lys] of leftZ) {
+      const rys = rightZ.get(zKey);
+      if (!rys) continue;
+      for (const ly of lys) {
+        assert.ok(
+          rys.some((ry) => Math.abs(ly - ry) < 1e-4),
+          `LOD1 water seam crack at x=${seamX}, z=${zKey / 100}: left=${ly}, right=${rys}`,
+        );
+        sharedChecked += 1;
+      }
+    }
+    assert.ok(sharedChecked > 0, 'verified LOD1 chunk boundary shared river vertices');
+  }
 };
 
 runSlopedRiverGate();
