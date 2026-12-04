@@ -5,7 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import ts from 'typescript';
 import * as THREE from 'three';
-import { generateRuntimeSdk, type SdkManifestInput } from '../../src';
+import {
+  WORLD_WATER_FRAGMENT_GLSL,
+  WORLD_WATER_VERTEX_GLSL,
+  generateRuntimeSdk,
+  type SdkManifestInput,
+} from '../../src';
 
 const MANIFEST: SdkManifestInput = {
   name: 'lifecycle_water_demo',
@@ -94,7 +99,16 @@ const makeActorGroup = (
 };
 
 const run = async (): Promise<void> => {
-  // Unity + Godot codegen & AAA shader contract assertions
+  // Three.js GLSL + Unity + Godot AAA shader parity & color-space gates
+  assert.match(WORLD_WATER_FRAGMENT_GLSL, /#include <tonemapping_fragment>/);
+  assert.match(WORLD_WATER_FRAGMENT_GLSL, /#include <colorspace_fragment>/);
+  assert.match(WORLD_WATER_FRAGMENT_GLSL, /rSparkle.*0\.035/);
+  assert.match(WORLD_WATER_FRAGMENT_GLSL, /sampleFlowNormals/);
+  assert.match(WORLD_WATER_FRAGMENT_GLSL, /rapidsFoam/);
+  assert.match(WORLD_WATER_FRAGMENT_GLSL, /uHasEnvMap/);
+  assert.match(WORLD_WATER_VERTEX_GLSL, /shoreDamp/);
+  assert.match(WORLD_WATER_VERTEX_GLSL, /_water_depth/);
+
   const unityFiles = generateRuntimeSdk('unity', MANIFEST);
   const csActor = unityFiles.find((f) => f.fileName === 'AshfoxAssetActor.cs')!.content;
   const csWorld = unityFiles.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
@@ -106,6 +120,12 @@ const run = async (): Promise<void> => {
   assert.match(csWorld, /UpdateWater/);
   assert.match(csWaterShader, /_WaterMode/);
   assert.match(csWaterShader, /TEXCOORD1/);
+  assert.match(csWaterShader, /rSparkle.*0\.035/);
+  assert.match(csWaterShader, /sampleFlowNormals/);
+  assert.match(csWaterShader, /rapidsFoam/);
+  assert.match(csWaterShader, /_ShallowColor\.rgb/);
+  assert.match(csWaterShader, /_DeepColor\.rgb/);
+  assert.match(csWaterShader, /lerp\(cA,\s*cB,\s*pBlend\)/);
 
   const godotFiles = generateRuntimeSdk('godot', MANIFEST);
   const gdActor = godotFiles.find((f) => f.fileName === 'ashfox_actor.gd')!.content;
@@ -120,6 +140,11 @@ const run = async (): Promise<void> => {
   assert.match(gdRuntime, /func update_water\(/);
   assert.match(gdWaterShader, /water_mode/);
   assert.match(gdWaterShader, /hint_depth_texture/);
+  assert.match(gdWaterShader, /r_sparkle.*0\.035/);
+  assert.match(gdWaterShader, /sample_flow_normals/);
+  assert.match(gdWaterShader, /rapids_foam/);
+  assert.match(gdWaterShader, /mix\(c_a,\s*c_b,\s*p_blend\)/);
+  assert.match(gdWaterShader, /void vertex\(\)/);
 
   const { mod, cleanup } = await compileThreeSdk();
   try {

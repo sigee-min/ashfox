@@ -13,10 +13,10 @@
   "packageName": "models",
   "entryName": "griffin_boss",
   "entryPath": "assets/models/griffin_boss.ashfox",
-  "workspaceHash": "sha256:fb2302be48131c6766a79f23634df725c9926a1db346d6363ee3081b633c89ef",
+  "workspaceHash": "sha256:f14bfafd4b3d2c596cf9ab56433432ce7ea1323d81b2225ecef28df642890ce4",
   "closureHash": "sha256:da84694898ec3668b394f33f8e401beb7b654188921d83ab016cc00ac27873ef",
-  "buildKey": "sha256:2d5abbcefd74c93590907ed9b3e92d571a01fe069520bc8c71eca35ed52291d7",
-  "compilerFingerprint": "ashfox-asset-compiler:sha256:c1b7a0be02def940d04203db79b8838354245233cf238ab61851df644851cb60",
+  "buildKey": "sha256:969f02c0df332bea0db7190d9bd86320df5b60ba5f078690749a3743de2ab6f1",
+  "compilerFingerprint": "ashfox-asset-compiler:sha256:23bf21a8d887763c5d707b3e4ed7ee45ed34d08248a209b8d85b8edd8f1bea0c",
   "productHash": "sha256:b11fbb91b3a3aef1d7379ef197adbecffdfc44a6905c1e43b7a4ea8c51930ba6",
   "textures": [
     {

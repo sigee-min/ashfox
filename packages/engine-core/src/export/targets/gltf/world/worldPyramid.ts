@@ -1,6 +1,7 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import {
   ensureChunkColumnScratch,
+  sampleVoxelColumnWater,
   writeColumnSample,
   type ChunkColumnScratch,
 } from './worldColumns';
@@ -191,4 +192,34 @@ export const fillDownsampledColumnScratch = (
       reduceCell(base, range, ds, scratch, z * n + x);
     }
   }
+};
+
+/** Reduces a single coarse cell's overlapping LOD0 water columns identically to `reduceCell`. */
+export const sampleDownsampledWaterColumn = (
+  product: WorldProduct,
+  cellOriginX: number,
+  cellOriginZ: number,
+  stepM: number,
+  ds: RegionDownsample,
+): { readonly height: number; readonly waterLevel: number } => {
+  const hf = product.heightfield;
+  const a = axisColumns(hf, ds.baseStepM);
+  const eps = 1e-6;
+  const x0 = columnIndexAt(hf, a, cellOriginX + eps);
+  const x1 = columnIndexAt(hf, a, cellOriginX + stepM - eps);
+  const z0 = columnIndexAt(hf, a, cellOriginZ + eps);
+  const z1 = columnIndexAt(hf, a, cellOriginZ + stepM - eps);
+  const sign = ds.mode === 'ceilMax' ? 1 : -1;
+  let best = NaN;
+  let water = -1e6;
+  for (let z = z0; z <= z1; z += 1) {
+    const wz = columnCentre(hf, a, z);
+    for (let x = x0; x <= x1; x += 1) {
+      const col = sampleVoxelColumnWater(product, columnCentre(hf, a, x), wz);
+      if (Number.isNaN(best) || sign * (col.height - best) > 0) best = col.height;
+      water = Math.max(water, col.waterLevel);
+    }
+  }
+  const h = ds.mode === 'ceilMax' ? Math.ceil(best / ds.layerM - 1e-9) * ds.layerM : best;
+  return { height: h, waterLevel: water > h + 0.05 ? water : -1e6 };
 };
