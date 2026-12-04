@@ -1,6 +1,6 @@
 /// <reference path="../gifenc.d.ts" />
 import * as THREE from 'three';
-import { GIFEncoder, applyPalette, quantize } from 'gifenc';
+import { GIFEncoder } from 'gifenc';
 
 import { collectStructureCutBands } from '@ashfox/engine-core';
 import { applyEyeLevelCamera, frameBoxAtAngles } from '../cameraPresets';
@@ -20,7 +20,8 @@ import {
 } from '../structureRender';
 import { createViewportEnvironment } from '../viewportEnvironment';
 import type { ViewOptions } from './contract';
-import { base64Bytes, createCanvas2d, fillBackground } from './modelRender';
+import { planReplayFrames, type ReplayFramePlan } from '../capture/replayTiming';
+import { base64Bytes, createCanvas2d, fillBackground, writeGifFrame } from './modelRender';
 import {
   computeInteriorCameras,
   detectFrontAzimuth,
@@ -329,26 +330,6 @@ export const captureStructureObservation = async (
   return renderConfiguredSheet(plan.cols, plan.rows, plan.tiles, payload, v, plan.sheetBg);
 };
 
-const writeStructGifFrame = (
-  encoder: ReturnType<typeof GIFEncoder>,
-  output: ReturnType<typeof createCanvas2d>,
-  v: ViewOptions,
-  index: number,
-): void => {
-  const rgba = output.context.getImageData(0, 0, v.width, v.height).data;
-  const palette = quantize(rgba, 128, { format: 'rgba4444' });
-  const transparentIndex = palette.findIndex((color) => color.length === 4 && color[3] === 0);
-  encoder.writeFrame(applyPalette(rgba, palette, 'rgba4444'), v.width, v.height, {
-    palette,
-    delay: 1000 / v.fps,
-    repeat: index === 0 ? 0 : undefined,
-    transparent: transparentIndex >= 0,
-    transparentIndex: transparentIndex >= 0 ? transparentIndex : undefined,
-    dispose: 2,
-  });
-  if (encoder.bytesView().length > 32 * 1024 * 1024) throw new Error('GIF exceeds 32 MiB');
-};
-
 const attachBuildClipPlane = (root: THREE.Group, plane: THREE.Plane): void => {
   root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
@@ -378,9 +359,10 @@ const renderStructureGifFrames = (
   output: ReturnType<typeof createCanvas2d>,
   handle: StructureSceneHandle,
   v: ViewOptions,
-  frames: number,
+  plan: ReplayFramePlan,
   clipPlane: THREE.Plane | null,
 ): Uint8Array => {
+  const { frames } = plan;
   const baseAz = resolveSingleAzimuth(payload, v);
   const el = v.elevation ?? (v.camera === 'top' ? 88 : v.camera === 'bottom' ? -88 : 22);
   const bg = v.background === 'environment' ? 'transparent' : v.background;
@@ -391,7 +373,7 @@ const renderStructureGifFrames = (
     surface.renderer.render(surface.scene, surface.camera);
     fillBackground(output.context, v.width, v.height, bg);
     output.context.drawImage(surface.renderCanvas, 0, 0);
-    writeStructGifFrame(encoder, output, v, i);
+    writeGifFrame(encoder, output, v, i, plan.delaysMs[i]!);
   }
   encoder.finish();
   return encoder.bytes();
@@ -402,8 +384,8 @@ export const captureStructureGif = async (
   payload: StructureObservationPayload,
   v: ViewOptions,
 ): Promise<{ mime: string; data: string }> => {
-  const frames = Math.ceil((v.duration ?? 3) * v.fps);
-  if (frames > 300 || frames * v.width * v.height > 100000000)
+  const plan = planReplayFrames(v.duration ?? 3, v.fps);
+  if (plan.frames > 300 || plan.frames * v.width * v.height > 100000000)
     throw new Error('Replay exceeds 300 frames or 100 million pixels');
   const twilight = v.environment === 'evening' || v.environment === 'night';
   const handle = await buildStructureScene(payload, { clipY: v.cutaway, twilight });
@@ -420,7 +402,7 @@ export const captureStructureGif = async (
     surface.scene.add(handle.root);
     frameStructureShadows(surface.scene, handle.bounds, twilight);
     const clipPlane = prepareBuildClip(surface, handle.root, v);
-    const bytes = renderStructureGifFrames(payload, surface, output, handle, v, frames, clipPlane);
+    const bytes = renderStructureGifFrames(payload, surface, output, handle, v, plan, clipPlane);
     return { mime: 'image/gif', data: base64Bytes(bytes) };
   } finally {
     disposeBackdrop?.();

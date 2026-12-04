@@ -299,6 +299,11 @@ export const createMotionController = (reducedQuery) => {
   let activeClipScaleNames = new Set();
   const trackedActions = new Set();
 
+  const isFinished = () =>
+    Boolean(action) &&
+    action.loop !== THREE.LoopRepeat &&
+    action.time >= (action.getClip().duration || 0);
+
   const hasAnimatedExpressions = (scaleNames) =>
     expressionVariants.some((entry) => entry.matchNames.some((name) => scaleNames.has(name)));
 
@@ -371,7 +376,10 @@ export const createMotionController = (reducedQuery) => {
     select,
     setPlaying: (next) => {
       playing = Boolean(next) && clips.length > 0;
-      if (action) action.paused = !playing;
+      if (!action) return;
+      // Playing a finished one-shot clip starts it over, as the engine would.
+      if (playing && isFinished()) action.time = 0;
+      action.paused = !playing;
     },
     setSpeed: (rate) => {
       const val = Number(rate);
@@ -389,6 +397,8 @@ export const createMotionController = (reducedQuery) => {
         Math.min(1, Math.max(0, Number(norm01) || 0)) * (action.getClip().duration || 0);
       const prev = mixer.timeScale;
       mixer.timeScale = 1;
+      // A finished one-shot clip is paused by three.js; scrubbing resumes it if playing.
+      action.paused = !playing;
       mixer.update(0);
       mixer.timeScale = prev;
       resetUnanimatedExpressionVariants(expressionVariants, activeClipScaleNames);
@@ -413,6 +423,8 @@ export const createMotionController = (reducedQuery) => {
       if (!mixer || !playing) return;
       mixer.update(delta);
       resetUnanimatedExpressionVariants(expressionVariants, activeClipScaleNames);
+      // A one-shot clip that reached its end holds the last frame and stops playing.
+      if (isFinished()) playing = false;
     },
     getExpressionVariantScales: () =>
       expressionVariants.map(({ object, isNeutral }) => ({
@@ -422,7 +434,12 @@ export const createMotionController = (reducedQuery) => {
       })),
     getState: () => {
       const duration = action ? action.getClip().duration || 0 : 0;
-      const time = action && duration > 0 ? action.time % duration : 0;
+      const time =
+        !action || !(duration > 0)
+          ? 0
+          : action.loop === THREE.LoopRepeat
+            ? action.time % duration
+            : Math.min(action.time, duration);
       return {
         clips: clips.map((c) => c.name),
         activeClip,
