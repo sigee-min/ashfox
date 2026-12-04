@@ -54,7 +54,7 @@ export type WorkerTaskInput =
       readonly kind: 'sound-variant';
       readonly entryPath: string;
       readonly resolvedRecipe: Readonly<Record<string, unknown>>;
-      readonly variantId: string;
+      readonly variantId?: string;
     }
   | {
       readonly kind: 'sound-audit';
@@ -99,7 +99,7 @@ export type WorkerTaskInput =
   | BuildWorldChunkInput;
 
 export type WorkerTaskResult =
-  | { readonly kind: 'sound-variant'; readonly sound: SoundProduct }
+  | { readonly kind: 'sound-variant'; readonly sounds: readonly SoundProduct[] }
   | { readonly kind: 'sound-audit' }
   | {
       readonly kind: 'check-entry';
@@ -136,6 +136,12 @@ const makeSubSnapshot = (configuration: string, files: readonly DirectoryFile[])
 const runSoundVariantTask = (
   task: Extract<WorkerTaskInput, { readonly kind: 'sound-variant' }>,
 ): WorkerTaskResult => {
+  if (task.variantId === undefined) {
+    return {
+      kind: 'sound-variant',
+      sounds: compileSoundRecipe(task.resolvedRecipe, task.entryPath),
+    };
+  }
   const rawVariants = Array.isArray(task.resolvedRecipe.variants)
     ? (task.resolvedRecipe.variants as readonly Record<string, unknown>[])
     : [];
@@ -145,7 +151,7 @@ const runSoundVariantTask = (
     { ...task.resolvedRecipe, variants: [variant] },
     task.entryPath,
   );
-  return { kind: 'sound-variant', sound: products[0]! };
+  return { kind: 'sound-variant', sounds: [products[0]!] };
 };
 
 const runSoundAuditTask = (

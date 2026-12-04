@@ -10,6 +10,15 @@ import { resolveSoundEntryHooksJson } from './soundPlan';
 import type { WorkerPoolHandle } from './workerPool';
 import { executeWorkerTask, type TargetExportSpec, type WorkerTaskInput } from './workerTask';
 
+const hasSharedTarget = (recipe: Readonly<Record<string, unknown>>): boolean => {
+  const output = recipe.output;
+  return (
+    typeof output === 'object' &&
+    output !== null &&
+    (output as Readonly<Record<string, unknown>>).targetLufs !== undefined
+  );
+};
+
 const collectSoundVariantTasks = (entries: readonly PlannedEntry[]) => {
   const jobs: {
     readonly entryKey: string;
@@ -18,11 +27,20 @@ const collectSoundVariantTasks = (entries: readonly PlannedEntry[]) => {
   }[] = [];
   for (const entry of entries) {
     if (entry.kind !== 'sound' || !entry.preparedSound) continue;
-    const rawVariants = entry.preparedSound.resolvedRecipe.variants;
+    const { resolvedRecipe, budget } = entry.preparedSound;
+    const rawVariants = resolvedRecipe.variants;
     const variants = Array.isArray(rawVariants)
       ? (rawVariants as readonly { readonly id: string }[])
       : [];
-    const perVarWeight = entry.preparedSound.budget.weightedFrames / Math.max(1, variants.length);
+    if (hasSharedTarget(resolvedRecipe) || variants.length <= 1) {
+      jobs.push({
+        entryKey: entrySelectorKey(entry.entry),
+        weight: budget.weightedFrames,
+        task: { kind: 'sound-variant', entryPath: entry.sourcePath, resolvedRecipe },
+      });
+      continue;
+    }
+    const perVarWeight = budget.weightedFrames / variants.length;
     for (const v of variants) {
       jobs.push({
         entryKey: entrySelectorKey(entry.entry),
@@ -30,7 +48,7 @@ const collectSoundVariantTasks = (entries: readonly PlannedEntry[]) => {
         task: {
           kind: 'sound-variant',
           entryPath: entry.sourcePath,
-          resolvedRecipe: entry.preparedSound.resolvedRecipe,
+          resolvedRecipe,
           variantId: v.id,
         },
       });
@@ -74,7 +92,7 @@ export const compileUncachedSounds = async (
       throw new BuildFailure('build.worker', 'Invalid sound reply', 3);
     }
     const list = byEntry.get(job.entryKey) ?? [];
-    list.push(reply.sound);
+    list.push(...reply.sounds);
     byEntry.set(job.entryKey, list);
   });
   for (const list of byEntry.values()) list.sort((a, b) => compareText(a.variant, b.variant));
