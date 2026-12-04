@@ -20,30 +20,29 @@ import { compileGltfCubePrimitiveData } from '../mesh/cube';
 import type { GltfSceneCompileOptions } from '../graph';
 import { resolveLod2FaceColor } from './lodMat';
 import {
-  ID_XF,
   LOD1_TRIS,
   LOD2_MAX_TRIS,
   SCALE,
   childrenOf,
   collectLodTextures,
-  composeXf,
   computeModelBoundsAndPartSizes,
   filterLodAnims,
+  modelRestFrames,
   selectCubes,
-  xformPt,
   type ModelBoundsAnalysis,
   type ModelLod2Mesh,
-  type Xf,
 } from './modelLodShell';
 import { compileGltfCustomPrimitiveData } from '../mesh/primMesh';
+import { transformPrimitiveByWorldMat4, type Mat4 } from '../mesh/rigid';
 import { isIdentityRotation, isIdentityScale } from '../../../../math/vec3';
-import { addVec3, rotateVec3ByQuaternion } from '../spatial';
+import { addVec3 } from '../spatial';
 
 const BONE_DROP = 0.55;
 
 interface Lod2Ctx {
   doc: ProjectDocument;
   kids: ReadonlyMap<string | null, readonly SceneNode[]>;
+  worlds: ReadonlyMap<string, Mat4>;
   kept: ReadonlySet<string>;
   opts: GltfSceneCompileOptions;
   rasters: Map<string, CanonicalTextureRaster | null>;
@@ -187,7 +186,7 @@ const faceColor = (
 const appendLod2Prims = (
   ctx: Lod2Ctx,
   node: CubeNode | TaperNode | WedgeNode | CylinderNode,
-  xf: Xf,
+  world: Mat4,
 ): void => {
   const prims =
     node.kind === 'cube'
@@ -201,33 +200,21 @@ const appendLod2Prims = (
       : buildPrimitivePolygons(node)
           .filter((p) => node.faces[p.direction].enabled && p.vertices.length >= 3)
           .map((p) => p.direction);
-  const mirror = xf.scale[0] * xf.scale[1] * xf.scale[2] < 0;
   for (let pIdx = 0; pIdx < prims.length; pIdx += 1) {
-    const [prim, dir] = [prims[pIdx]!, dirs[pIdx]!];
+    const dir = dirs[pIdx]!;
+    const prim = transformPrimitiveByWorldMat4(prims[pIdx]!, world, null);
     const rgb = faceColor(ctx, dir, node.faces[dir].textureId, node.faces[dir].uv);
     const base = ctx.positions.length / 3;
     for (let i = 0; i < prim.positions.length; i += 3) {
-      const p = xformPt([prim.positions[i]!, prim.positions[i + 1]!, prim.positions[i + 2]!], xf);
-      const n = rotateVec3ByQuaternion(
-        [prim.normals[i]!, prim.normals[i + 1]!, prim.normals[i + 2]!],
-        xf.rot,
-      );
-      const len = Math.hypot(n[0], n[1], n[2]) || 1;
-      ctx.positions.push(p[0], p[1], p[2]);
-      ctx.normals.push(n[0] / len, n[1] / len, n[2] / len);
+      ctx.positions.push(prim.positions[i]!, prim.positions[i + 1]!, prim.positions[i + 2]!);
+      ctx.normals.push(prim.normals[i]!, prim.normals[i + 1]!, prim.normals[i + 2]!);
       ctx.colors.push(rgb[0]!, rgb[1]!, rgb[2]!);
     }
-    for (let i = 0; i + 2 < prim.indices.length; i += 3) {
-      const [b1, b2] = mirror
-        ? [prim.indices[i + 2]!, prim.indices[i + 1]!]
-        : [prim.indices[i + 1]!, prim.indices[i + 2]!];
-      ctx.indices.push(base + prim.indices[i]!, base + b1, base + b2);
-    }
+    for (let i = 0; i < prim.indices.length; i += 1) ctx.indices.push(base + prim.indices[i]!);
   }
 };
 
-const walkLod2 = (ctx: Lod2Ctx, node: SceneNode, pXf: Xf): void => {
-  const xf = composeXf(pXf, ctx.doc, node);
+const walkLod2 = (ctx: Lod2Ctx, node: SceneNode): void => {
   if (
     (node.kind === 'cube' ||
       node.kind === 'taper' ||
@@ -235,10 +222,10 @@ const walkLod2 = (ctx: Lod2Ctx, node: SceneNode, pXf: Xf): void => {
       node.kind === 'cylinder') &&
     ctx.kept.has(node.id)
   ) {
-    appendLod2Prims(ctx, node, xf);
+    appendLod2Prims(ctx, node, ctx.worlds.get(node.id)!);
     ctx.partCount += 1;
   }
-  for (const ch of ctx.kids.get(node.id) ?? []) walkLod2(ctx, ch, xf);
+  for (const ch of ctx.kids.get(node.id) ?? []) walkLod2(ctx, ch);
 };
 
 /** Builds a baked vertex-colored LOD2 silhouette mesh for a ProjectDocument. */
@@ -255,6 +242,7 @@ export const buildModelLod2Mesh = (document: ProjectDocument): ModelLod2Mesh => 
   const ctx: Lod2Ctx = {
     doc: document,
     kids: childrenOf(document, vis),
+    worlds: modelRestFrames(document, vis).worlds,
     kept: selectCubes(a, Math.min(a.lod0TriCount * LOD1_TRIS, LOD2_MAX_TRIS)),
     opts,
     rasters: new Map(),
@@ -266,7 +254,7 @@ export const buildModelLod2Mesh = (document: ProjectDocument): ModelLod2Mesh => 
     partCount: 0,
   };
   for (const rid of document.scene.roots)
-    if (document.scene.nodes[rid] && vis.has(rid)) walkLod2(ctx, document.scene.nodes[rid]!, ID_XF);
+    if (document.scene.nodes[rid] && vis.has(rid)) walkLod2(ctx, document.scene.nodes[rid]!);
   return {
     positions: ctx.positions,
     normals: ctx.normals,

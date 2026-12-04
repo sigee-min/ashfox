@@ -1,13 +1,13 @@
 import { WORLD_BIOME_IDS, type WorldProduct } from '../../../../compiler/world/contract';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { sampleAtlasTexel, type TerrainAtlasTile } from './worldAtlas';
+import { sampleVoxelColumnWater } from './worldColumns';
 import { shadeWaterRgb } from './worldQaLight';
 import {
   BIOME_TILE_IDX,
   classifyWaterBand,
   DEFAULT_BIOME_IDX,
   resolveTerrainOrRoadCell,
-  worldWaterBands,
 } from './worldSurfaceTable';
 
 export interface PerspectiveCam {
@@ -247,11 +247,11 @@ export const sampleTerrainRay = (
       ? null
       : sampleHorizonOcean(product, hf.seaLevel, cam, wx, wz, dist, fwdHoriz, height);
   }
-  const gx = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wx + half) / hf.cellSize)));
-  const gz = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wz + half) / hf.cellSize)));
-  const idx = gz * hf.gridSize + gx;
-  const [rawH, waterH] = [hf.heights[idx]!, hf.waterLevel[idx]!];
-  const waterBand = worldWaterBands(hf)[idx]!;
+  const column = sampleVoxelColumnWater(product, wx, wz);
+  const idx = column.idx;
+  const rawH = hf.heights[idx]!;
+  const waterH = column.waterLevel;
+  const waterBand = column.band;
   const isWater = waterBand >= 0;
   const feat = sampleCottageOrBridge(product, wx, wz, isWater ? waterH : rawH);
   const relY = feat.h - cam.camY;

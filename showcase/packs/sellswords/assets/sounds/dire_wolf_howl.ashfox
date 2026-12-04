@@ -64,5 +64,5 @@ sound dire_wolf_howl {
   }
 
   variants { base = 42; alternate = 43; }
-  master { gain = 3db; target = -14lufs; peak = -1.5db; warmth = 20%; air = 14%; glue = 20%; limit = true; }
+  master { target = -14lufs; peak = -1.5db; warmth = 20%; air = 14%; glue = 20%; limit = true; }
 }

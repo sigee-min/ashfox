@@ -20,5 +20,5 @@ sound shelter_wind {
 
   variants { base = 42; alternate = 43; }
   loop { at = 0.35s..2.75s; xfade = 80ms; }
-  master { gain = 2.5db; target = -14lufs; peak = -1.5db; warmth = 25%; air = 8%; glue = 20%; limit = true; }
+  master { target = -14lufs; peak = -1.5db; warmth = 25%; air = 8%; glue = 20%; limit = true; }
 }

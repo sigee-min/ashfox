@@ -36,6 +36,8 @@ skeleton 바인딩은 **부모 관절 좌표계의 `parent_origin`**을 사용�
 
 키마다 보간(`linear`, `step`, `smooth`, `ease_in`, `ease_out`, `ease_in_out`, `cubic`, `snap`, `anticipate`, `overshoot`, `bounce`, `elastic`, `catmullrom`)과 선택적 매개변수(예: `overshoot(strength = 1.4)`)를 명시합니다. 보간 단어는 값 뒤, 세미콜론 앞에 놓이며 회전 트랙은 쿼터니언 네이티브 SLERP로 베이크됩니다.
 
+모든 내보내기 대상은 같은 키를 읽습니다. 트랙의 첫 키 이전에는 관절이 그 키의 값을 유지합니다. 축별 변화가 `120deg` 이상인 회전 트랙이나 보간 방식이 섞인 트랙은 프레임 단위로 샘플링되어 glTF, Bedrock, GeckoLib, 미리보기가 모두 선언한 오일러 회전 방향을 따릅니다. 모든 키가 `step`인 트랙은 다시 샘플링하지 않습니다. Bedrock은 `step` 키를 `pre`/`post` 값으로 정확히 인코딩합니다. Minecraft 내보내기는 숫자 키와 Molang 키가 섞인 회전 트랙, 그리고 너무 짧아 `0.5deg` 이내로 따라갈 수 없는 선형 회전 구간을 거부합니다.
+
 #### 회전 부호 규칙 (오른손 좌표계, `forward = north (-Z)`)
 
 Ashfox는 **`+X` 오른쪽**, **`+Y` 위**, **`-Z` 북쪽(앞)**(`+Z` 뒤)의 오른손 좌표계를 사용합니다. 오른손 엄지를 양의 축 방향으로 향하게 하면 양의 회전 방향을 알 수 있습니다.

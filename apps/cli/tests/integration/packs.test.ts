@@ -178,6 +178,20 @@ try {
   assert.equal(run('build').ok, false);
   assert.deepEqual(fs.readFileSync(current), pointer);
   fs.rmdirSync(path.join(project, 'dist/pack/.writer'));
+  // A pack range that excludes the bundled model's required format must fail closed.
+  const stale = structuredClone(original);
+  stale.packs[0].metadata = {
+    format: 'range',
+    minFormat: [34, 0],
+    maxFormat: [46, 0],
+    description: 'Stale range',
+  };
+  write(stale);
+  const staleRun = run('build');
+  assert.equal(staleRun.ok, false);
+  assert.match(JSON.stringify(staleRun), /pack\.format/);
+  assert.deepEqual(fs.readFileSync(current), pointer);
+  write(original);
   const legacy = structuredClone(original);
   legacy.packs[0].metadata = {
     format: 'legacy',

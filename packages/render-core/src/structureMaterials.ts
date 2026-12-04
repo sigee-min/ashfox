@@ -2,6 +2,7 @@ import * as THREE from 'three';
 
 import {
   resolveStructureLayerMaterial,
+  VFX_RUNTIME_BLEND,
   type MaterialPolicy,
   type StructureProduct,
   type TextureAsset,
@@ -40,12 +41,6 @@ const createSunShaftGradientTexture = (): THREE.DataTexture => {
  */
 const TWILIGHT_EMISSIVE_BOOST = 2.75;
 
-const THREE_BLENDING: Readonly<Record<NonNullable<MaterialPolicy['blendMode']>, THREE.Blending>> = {
-  additive: THREE.AdditiveBlending,
-  blend: THREE.NormalBlending,
-  premul: THREE.NormalBlending,
-};
-
 /** Projects the engine structure layer descriptor onto a Three.js material. */
 const buildStructureLayerMaterial = (
   policy: MaterialPolicy,
@@ -62,8 +57,10 @@ const buildStructureLayerMaterial = (
     depthWrite: !blended,
     alphaTest: policy.alphaCutoff ?? 0,
     side: policy.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
-    blending: policy.blendMode ? THREE_BLENDING[policy.blendMode] : THREE.NormalBlending,
-    premultipliedAlpha: policy.blendMode === 'premul',
+    // Straight-alpha texels for every blend mode: the shared table, alpha applied once.
+    blending: policy.blendMode
+      ? THREE[VFX_RUNTIME_BLEND[policy.blendMode].three]
+      : THREE.NormalBlending,
     ...(clipPlanes ? { clippingPlanes: clipPlanes } : {}),
   };
   if (policy.unlit) return new THREE.MeshBasicMaterial(shared);

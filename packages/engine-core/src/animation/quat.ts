@@ -231,9 +231,11 @@ const wrapQuatTime = (
   return ((time % total) + total) % total;
 };
 
+// A key time starts its own segment (as in the scalar sampler), so a step
+// key takes its new value at its timestamp on every path.
 const findQuatSegment = (keys: readonly QuatKey[], t: number): number => {
   for (let i = 0; i < keys.length - 1; i += 1) {
-    if (keys[i + 1]!.time >= t) return i;
+    if (keys[i + 1]!.time > t) return i;
   }
   return keys.length - 2;
 };

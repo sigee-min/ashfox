@@ -72,5 +72,5 @@ sound troll_bellow {
 
   variants { base = 42; alternate = 43; }
   playback = oneshot;
-  master { gain = 2db; target = -12lufs; peak = -1.2db; warmth = 30%; air = 6%; glue = 24%; width = 1.1; limit = true; }
+  master { target = -12lufs; peak = -1.2db; warmth = 30%; air = 6%; glue = 24%; width = 1.1; limit = true; }
 }

@@ -27,5 +27,5 @@ sound storm {
 
   variants { base = 42; alternate = 43; }
   loop { at = 0.35s..2.75s; xfade = 80ms; }
-  master { gain = 2db; target = -14lufs; peak = -1.5db; warmth = 25%; air = 18%; glue = 20%; limit = true; }
+  master { target = -14lufs; peak = -1.5db; warmth = 25%; air = 18%; glue = 20%; limit = true; }
 }

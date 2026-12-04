@@ -117,27 +117,3 @@ export const pushGreedyQuad = (
     alpha,
   );
 };
-
-const appendNumbers = (dst: number[], src: readonly number[]): void => {
-  for (let i = 0; i < src.length; i += 1) dst.push(src[i]!);
-};
-
-/** Merges secondary greedy mesh buffers (such as water) into primary terrain buffers. */
-export const mergeGreedyMeshBuffers = (
-  primary: GreedyMeshBuffers,
-  extra: GreedyMeshBuffers | null,
-): GreedyMeshBuffers => {
-  if (!extra || extra.indices.length === 0) return primary;
-  const positions = primary.positions.slice();
-  const normals = primary.normals.slice();
-  const uvs = primary.uvs.slice();
-  const colors = primary.colors.slice();
-  const indices = primary.indices.slice();
-  const base = positions.length / 3;
-  appendNumbers(positions, extra.positions);
-  appendNumbers(normals, extra.normals);
-  appendNumbers(uvs, extra.uvs);
-  appendNumbers(colors, extra.colors);
-  for (let i = 0; i < extra.indices.length; i += 1) indices.push(extra.indices[i]! + base);
-  return { positions, normals, uvs, colors, indices };
-};

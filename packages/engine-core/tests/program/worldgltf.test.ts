@@ -216,7 +216,7 @@ const runTests = async (): Promise<void> => {
   const frostBundleB = buildWorldGltfBundle(frostProd);
 
   assert.equal(frostBundleA.chunks.length, 16);
-  assert.equal(frostBundleA.horizonDrawCalls, 1);
+  assert.equal(frostBundleA.horizonDrawCalls, 2, 'horizon terrain and separate water draw');
   assert.ok(frostBundleA.canopyGlbBytes && frostBundleA.canopyGlbBytes.byteLength > 0);
   const canopyRep = await validator.validateBytes(frostBundleA.canopyGlbBytes);
   assert.equal(canopyRep.issues.numErrors, 0, JSON.stringify(canopyRep.issues.messages));

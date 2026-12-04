@@ -7,6 +7,7 @@ import {
 } from './contract';
 import { measurePaletteContrast } from './oklch';
 import { evalScalarLifeCurve } from './particleGeo';
+import { vfxParticleLifeAt } from './particleLife';
 
 type VfxAuditMetricId =
   | 'vfx.timingReadability'
@@ -48,7 +49,9 @@ const evaluateTimingReadability = (compiled: CompiledVfx): VfxAuditMetric => {
     let total = 0;
     for (const el of compiled.elements) total += sampleElementEnergy(el, t);
     for (const burst of compiled.particleBursts) {
-      const active = burst.tracks.filter((tr) => t >= tr.birthTime && t <= tr.deathTime).length;
+      const active = burst.tracks.filter(
+        (tr) => vfxParticleLifeAt(tr, t, compiled) !== undefined,
+      ).length;
       total += active / Math.max(1, burst.particleCount);
     }
     energies.push(total);

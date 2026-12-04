@@ -27,6 +27,7 @@ const loadStdLibs = (
   return out;
 };
 import { adaptProjectForExport } from '../../src/export/adapter';
+import { sealCanonicalBoneFrame } from '../../src/model';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
 import { buildGltf, exportGltf } from '../../src/export/targets/gltf/exporter';
 import { attachModelLods, attachStructureLods } from '../../src/export/targets/gltf/lod/lodEmit';
@@ -254,6 +255,9 @@ const testCreatureModelsThreeTierLod = async (): Promise<void> => {
         },
       },
     };
+    // Cloned bones must be resealed: baked geometry shares LOD0's frame check.
+    for (const n of Object.values(withStaticLeaf.scene.nodes))
+      if (n.kind === 'bone') sealCanonicalBoneFrame(n);
     const lod1WithStaticLeaf = buildModelLod1Document(withStaticLeaf);
     assert.equal(
       lod1WithStaticLeaf.scene.nodes.__static_leaf_test,

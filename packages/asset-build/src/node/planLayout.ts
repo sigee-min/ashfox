@@ -1,10 +1,14 @@
 import {
   buildStdPackageEntry,
+  entryBucketViolation,
   inspectNativeSource,
   isDirectorySource,
   isStdLibraryLogicalPath,
   isVirtualLibrarySpecifier,
+  moduleOnlyViolation,
   resolveImportPath,
+  sharedModuleViolation,
+  sourceRootViolation,
   virtualLibraryLogicalPath,
   type DirectoryFile,
   type DirectoryWorkspace,
@@ -16,25 +20,6 @@ import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCach
 
 export type AssetEntryKind = 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
 export type NativeSourceMetadata = ReturnType<typeof inspectNativeSource>;
-
-const CANONICAL_PREFIXES = [
-  'assets/models/',
-  'assets/sprites/',
-  'assets/sounds/',
-  'assets/structures/',
-  'assets/vfx/',
-  'assets/worlds/',
-  'assets/module/',
-] as const;
-
-const BUCKET_BY_KIND: Readonly<Record<AssetEntryKind, string>> = {
-  model: 'assets/models/',
-  sprite: 'assets/sprites/',
-  sound: 'assets/sounds/',
-  structure: 'assets/structures/',
-  vfx: 'assets/vfx/',
-  world: 'assets/worlds/',
-};
 
 export const joinPackagePath = (root: string, rel: string): string =>
   [root, rel].filter(Boolean).join('/');
@@ -164,17 +149,12 @@ const collectEntryModuleImporters = (
   }
 };
 
-const hasInvalidLayoutFile = (metaByPath: ReadonlyMap<string, NativeSourceMetadata>): boolean => {
-  for (const [filePath, meta] of metaByPath) {
-    if (isStdLibraryLogicalPath(filePath)) {
-      if (meta.kind !== 'module') return true;
-      continue;
-    }
-    if (!CANONICAL_PREFIXES.some((prefix) => filePath.startsWith(prefix))) return true;
-    if (filePath.startsWith('assets/module/') && meta.kind !== 'module') return true;
-  }
-  return false;
-};
+/** Mirrors the compiler's canonical layout rules (one owner in engine-core) as a planning predicate. */
+const hasInvalidLayoutFile = (metaByPath: ReadonlyMap<string, NativeSourceMetadata>): boolean =>
+  [...metaByPath].some(
+    ([filePath, meta]) =>
+      sourceRootViolation(filePath) !== null || moduleOnlyViolation(filePath, meta.kind) !== null,
+  );
 
 export const checkLayout = (
   config: DirectoryWorkspace,
@@ -187,12 +167,11 @@ export const checkLayout = (
   for (const entryPath of new Set(entryPaths)) {
     const meta = metaByPath.get(entryPath);
     if (!meta || meta.kind === 'module') continue;
-    if (!entryPath.startsWith(BUCKET_BY_KIND[meta.kind])) return false;
+    if (entryBucketViolation(entryPath, meta.kind)) return false;
     collectEntryModuleImporters(entryPath, metaByPath, importers);
   }
   return [...importers.entries()].every(
-    ([modPath, owners]) =>
-      owners.size < 2 || modPath.startsWith('assets/module/') || isStdLibraryLogicalPath(modPath),
+    ([modPath, owners]) => sharedModuleViolation(modPath, owners.size) === null,
   );
 };
 

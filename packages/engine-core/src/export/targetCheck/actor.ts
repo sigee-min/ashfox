@@ -1,5 +1,6 @@
 import { CUBE_FACE_DIRECTIONS, PLANE_FACE_DIRECTIONS, type ProjectDocument } from '../../model';
 import type { ExportAdaptedDocument } from '../adapter';
+import { isMirrorScale } from '../adapter/mirrorBake';
 import { isSceneNodeEffectivelyVisible } from '../../sceneVisibility';
 import {
   RESOURCE_NAMESPACE_PATTERN,
@@ -9,6 +10,8 @@ import {
 import { isIdentityPosition, isIdentityScale } from '../../math/vec3';
 import { isFiniteNumber, validateVec } from '../../validation/shared/value';
 import type { FindingSink } from '../../validation/contract';
+import { validateActorCubeUv } from './actorCubeUv';
+import { validateSingleTextureSpace } from './textureSpace';
 
 const BEDROCK_GEOMETRY_IDENTIFIER_PATTERN = /^geometry\.[a-z0-9_.-]+$/;
 
@@ -125,29 +128,7 @@ const validateActorCube = (
       entityIds: [nodeId],
     });
   }
-  if (node.boxUv && !node.uvOffset) {
-    add({
-      code: 'format.uv_missing',
-      severity: 'error',
-      message: `${targetName} box-UV cubes require uvOffset.`,
-      path: `${path}.uvOffset`,
-      entityIds: [nodeId],
-    });
-  }
-  if (!node.boxUv) {
-    for (const direction of CUBE_FACE_DIRECTIONS) {
-      const face = node.faces[direction];
-      if (face.enabled && !face.uv) {
-        add({
-          code: 'format.uv_missing',
-          severity: 'error',
-          message: `Enabled ${targetName} per-face UVs require an explicit rectangle.`,
-          path: `${path}.faces.${direction}.uv`,
-          entityIds: [nodeId],
-        });
-      }
-    }
-  }
+  validateActorCubeUv(node, nodeId, path, targetName, add);
   const hasTexturedFace = CUBE_FACE_DIRECTIONS.some((direction) => {
     const face = node.faces[direction];
     return face.enabled && face.textureId !== null;
@@ -236,11 +217,15 @@ const validateActorBone = (
     });
   }
   boneNames.set(node.name, nodeId);
+  const mirrored =
+    isIdentityPosition(node.transform.position) && isMirrorScale(node.transform.scale);
   if (!isIdentityPosition(node.transform.position) || !isIdentityScale(node.transform.scale)) {
     add({
       code: 'format.unbaked_transform',
       severity: 'error',
-      message: `${targetName} bone position and scale must be baked; pivot and rotation remain supported.`,
+      message: mirrored
+        ? `${targetName} cannot fold this left-handed (mirrored) bone frame into its descendants: they hold planes, oriented cubes, custom primitives or entity-space rotation channels. Mount that geometry through a right-handed socket.`
+        : `${targetName} bone position and scale must be baked; pivot and rotation remain supported.`,
       path: `${path}.transform`,
       entityIds: [nodeId],
     });
@@ -459,6 +444,7 @@ export const validateMinecraftActorProfile = (
     });
   }
   validateScene(document, profile, textureCount, add);
+  validateSingleTextureSpace(document, targetNameFor(profile), add);
   validateTextures(document, profile, add);
   validateAnimationChannels(document, profile, add);
 };

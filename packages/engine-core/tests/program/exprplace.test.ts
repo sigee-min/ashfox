@@ -9,6 +9,7 @@ import {
   rasterizeTexture,
   type PlaneNode,
 } from '../../src';
+import { assertGlbWindingMatchesNormals, windingDecoderReady } from '../support/winding';
 
 const validator = require('gltf-validator') as {
   validateBytes: (bytes: Uint8Array) => Promise<{
@@ -241,6 +242,8 @@ async function main() {
     assert.ok(glb && glb.kind === 'binary');
     const rep = await validator.validateBytes(glb.data);
     assert.equal(rep.issues.numErrors, 0, JSON.stringify(rep.issues.messages));
+    await windingDecoderReady;
+    assert.ok(assertGlbWindingMatchesNormals(glb.data, glb.path) > 0);
   }
 
   // 5. Transformed skull (position + inflate + rotation) updates auto-placed lateral_pair bounds.

@@ -4,6 +4,7 @@ import {
   rasterizeCanonicalTexture,
   resolveAssetTextureFilter,
   resolveMaterialPolicy,
+  VFX_RUNTIME_BLEND,
   type MaterialPolicy,
   type ProjectDocument,
   type TextureAsset,
@@ -170,28 +171,30 @@ const collectTextureResources = (
 const buildUnlitMaterial = (
   baseColor: string,
   map: THREE.Texture | null,
-  additive: boolean,
-  premul: boolean,
+  blending: THREE.Blending,
   side: THREE.Side,
 ): THREE.MeshBasicMaterial =>
   new THREE.MeshBasicMaterial({
     color: baseColor,
     map,
     transparent: true,
-    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-    premultipliedAlpha: premul,
+    blending,
     depthWrite: false,
     side,
     toneMapped: false,
   });
 
+/** Blend state from the shared VFX table; textures without a VFX blend mode blend normally. */
 const materialFlags = (texture: TextureAsset, policy: MaterialPolicy) => {
-  const additive = policy.blendMode === 'additive';
+  const blending = policy.blendMode
+    ? THREE[VFX_RUNTIME_BLEND[policy.blendMode].three]
+    : THREE.NormalBlending;
+  const additive = blending === THREE.AdditiveBlending;
   const unlit = policy.unlit;
   const softAlpha = texture.raster?.alphaMode === 'soft';
   const binaryCutout = !additive && !softAlpha && texture.raster?.backgroundAlpha === 0;
   return {
-    additive,
+    blending,
     unlit,
     transparent: additive || softAlpha,
     depthWrite: !additive && !softAlpha,
@@ -236,20 +239,14 @@ export const buildStandardMaterial = (
   const flags = materialFlags(resource.texture, policy);
   const baseColor = resource.map ? '#ffffff' : previewColor(resource.texture);
   if (flags.unlit) {
-    return buildUnlitMaterial(
-      baseColor,
-      resource.map,
-      flags.additive,
-      policy.blendMode === 'premul',
-      flags.side,
-    );
+    return buildUnlitMaterial(baseColor, resource.map, flags.blending, flags.side);
   }
   return new THREE.MeshStandardMaterial({
     color: baseColor,
     map: resource.map,
     alphaTest: flags.alphaTest,
     transparent: flags.transparent,
-    blending: flags.additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+    blending: flags.blending,
     depthWrite: flags.depthWrite,
     side: flags.side,
     ...standardPbrOptions(resource, policy, baseColor, emission),

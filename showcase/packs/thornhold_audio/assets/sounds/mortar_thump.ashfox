@@ -76,5 +76,5 @@ sound mortar_thump {
 
   variants { base = 42; alternate = 43; }
   playback = oneshot;
-  master { gain = 4db; target = -12lufs; peak = -1.2db; punch = 35%; warmth = 25%; air = 8%; glue = 18%; limit = true; }
+  master { target = -12lufs; peak = -1.2db; punch = 35%; warmth = 25%; air = 8%; glue = 18%; limit = true; }
 }

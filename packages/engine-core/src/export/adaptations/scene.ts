@@ -20,11 +20,18 @@ export const sceneExportAdaptations = (
 export const sceneExportConversions = (
   document: ExportAdaptedDocument,
 ): readonly ExportAdaptation[] => {
+  const mirrored = (document.deliveryAdaptation?.mirroredBoneIds ?? []).map((id) => ({
+    code: 'scene.mirror_baked_for_actor',
+    path: `scene.nodes.${id}`,
+    message:
+      "Minecraft actor bones cannot carry a mirror scale, so this export reflects the bone's descendants instead; world geometry is unchanged.",
+  }));
   const translation = document.deliveryAdaptation?.sceneTranslation;
   if (!translation || translation.every((value) => Math.abs(value) < 1e-9)) {
-    return [];
+    return mirrored;
   }
   return [
+    ...mirrored,
     {
       code: 'scene.recentered_for_java_block',
       path: 'scene',

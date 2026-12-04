@@ -1,0 +1,270 @@
+'use strict';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  checkSnapshot,
+  compileBundle,
+  compileNodeBundle,
+  readSnapshot,
+  type CompiledBundle,
+} from '@ashfox/asset-build';
+import * as deliveryContract from '../../../../packages/asset-build/src/bundle/delivery/contract';
+import { structureDeliveryStrategy } from '../../../../packages/asset-build/src/bundle/delivery/structure';
+import {
+  readCachedBuildEntry,
+  writeCachedBuildEntry,
+  type ResolvedBuildEntry,
+} from '../../../../packages/asset-build/src/node/bundleCache';
+import { createDiskCache } from '../../../../packages/asset-build/src/node/diskCache';
+import type { PlannedEntry } from '../../../../packages/asset-build/src/node/entryPlan';
+
+// Regression (#R2-21): export validation findings become build warnings and survive the disk cache.
+// Sequential builds keep the planned path in-process, so the delivery hook below reaches it.
+process.env.ASHFOX_JOBS = '1';
+const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-exportwarn-')));
+
+const CRATE_SOURCE = `ashfox 1
+model crate {
+  settings { density = 16; forward = north; profile = prop; }
+  rig contract R {
+    joint root { parent = none; role = root; channels = rotation; }
+    anchor weapon_tip { joint = root; offset = (0u, 8u, 0u); }
+  }
+  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
+  skeleton = S;
+  motions = [];
+  surface contract SC {
+    chart blade box { coverage = opaque; }
+    chart guard box { coverage = opaque; }
+    chart grip box { coverage = opaque; }
+    material = opaque;
+  }
+  surface surf: SC {
+    material = opaque;
+    texture atlas {
+      density = 2; background = void; background_alpha = 255;
+      palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); trim = (#7d6535, #bfa15a, #e8cc84); }
+      chart blade box { fill = tone; grain = brushed; pattern border { paint = trim; width = 1px; edges = all; } pattern ao { strength = 0.22; radius = 0.5u; } }
+      chart guard box { fill = trim; grain = brushed; pattern border { paint = tone; width = 1px; edges = all; } pattern ao { strength = 0.22; radius = 0.5u; } }
+      chart grip box { fill = tone; grain = brushed; pattern border { paint = trim; width = 1px; edges = all; } pattern ao { strength = 0.22; radius = 0.5u; } }
+      grain soft { seed = 11; }
+      tone painterly;
+    }
+  }
+  component Body {
+    requires rig s: R; requires surface u: SC;
+    bind bone root to s.root;
+    geometry {
+      bone root {
+        cube blade { origin = (-2u, 4u, -2u); size = (4u, 8u, 4u); surface = u.blade; }
+        cube guard { origin = (-4u, 3u, -2u); size = (8u, 1u, 4u); surface = u.guard; }
+        cube grip { origin = (-1u, 0u, -1u); size = (2u, 3u, 2u); surface = u.grip; }
+      }
+    }
+  }
+  use Body as main { s = R; u = surf; }
+}`;
+
+const HUT_SOURCE = `ashfox 1
+structure hut {
+  density = 2; seed = 1; size = (3b, 2b, 3b); data_version = 3955;
+  palette { stone = "minecraft:stone"; }
+  layer { y = 0b; origin = (0b, 0b); rows = ["sss", "sss", "sss"]; map { s = stone; } }
+}`;
+
+const writeWorkspace = (dir: string): string => {
+  fs.mkdirSync(path.join(dir, 'assets/models'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'assets/structures'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'assets/models/crate.ashfox'), CRATE_SOURCE);
+  fs.writeFileSync(path.join(dir, 'assets/structures/hut.ashfox'), HUT_SOURCE);
+  const entries = [
+    { name: 'crate', path: 'models/crate.ashfox' },
+    { name: 'hut', path: 'structures/hut.ashfox' },
+  ];
+  const cfg = path.join(dir, '.ashfoxworkspace');
+  fs.writeFileSync(
+    cfg,
+    JSON.stringify({
+      format: 'ashfox-workspace',
+      version: 2,
+      name: 'exportwarn',
+      packages: [
+        {
+          name: 'app',
+          root: 'assets',
+          manifest: {
+            format: 'ashfox-package',
+            version: 1,
+            entries,
+            modules: [],
+            dependencies: [],
+          },
+        },
+      ],
+      include: ['assets/**/*.ashfox'],
+      ignore: [],
+      build: { directory: 'dist/build' },
+      exports: entries.map(({ name }) => ({
+        name,
+        entry: { packageName: 'app', entryName: name },
+        format: 'glb',
+        directory: `dist/${name}`,
+      })),
+    }),
+  );
+  return cfg;
+};
+
+// Real sources cannot pass the quality gates while carrying a non-error export finding, so the
+// delivery seam injects one into every export bundle; everything above it runs unmodified.
+const injectExportWarning = (): { readonly calls: () => number; readonly restore: () => void } => {
+  const mutable = deliveryContract as {
+    collectBundleArtifacts: typeof deliveryContract.collectBundleArtifacts;
+  };
+  const original = mutable.collectBundleArtifacts;
+  const structureGate = structureDeliveryStrategy.assertGate;
+  let calls = 0;
+  mutable.collectBundleArtifacts = (bundle, extractLineage, targetName, hooks) => {
+    calls += 1;
+    const finding = {
+      code: 'cube.fully_occluded',
+      severity: 'warning',
+      message: 'injected',
+      path: 'scene.nodes.core.bounds',
+      fix: 'Delete the hidden cube.',
+    } as (typeof bundle.findings)[number];
+    return original(
+      { ...bundle, findings: [...bundle.findings, finding] },
+      extractLineage,
+      targetName,
+      hooks,
+    );
+  };
+  // The minimal structure fixture is below the structure quality floor; this test is about warnings.
+  (structureDeliveryStrategy as { assertGate: typeof structureGate }).assertGate = () => undefined;
+  return {
+    calls: () => calls,
+    restore: () => {
+      mutable.collectBundleArtifacts = original;
+      (structureDeliveryStrategy as { assertGate: typeof structureGate }).assertGate =
+        structureGate;
+    },
+  };
+};
+
+const expectedWarnings = ['crate', 'hut'].map((name) => ({
+  severity: 'warning',
+  code: 'cube.fully_occluded',
+  message: `Export "${name}" (scene.nodes.core.bounds): injected`,
+  hint: 'Delete the hidden cube.',
+}));
+
+const assertWarnings = (label: string, bundle: CompiledBundle): void =>
+  assert.deepEqual(bundle.warnings, expectedWarnings, label);
+
+const runEndToEnd = async (): Promise<void> => {
+  const cfg = writeWorkspace(path.join(temp, 'workspace'));
+  const snapshot = readSnapshot(cfg);
+  const hook = injectExportWarning();
+  try {
+    // Unplanned path: compileBundle merges delivered diagnostics into CompiledBundle.warnings.
+    assertWarnings(
+      'compileBundle',
+      await compileBundle(snapshot, 'exportwarn-e2e', undefined, checkSnapshot(snapshot)),
+    );
+    assert.equal(hook.calls(), 2, 'compileBundle must deliver both targets');
+
+    // Planned path, cold: model and structure worker tasks carry diagnostics into the cache.
+    const cacheDir = path.join(temp, 'cache');
+    assertWarnings(
+      'cold compileNodeBundle',
+      await compileNodeBundle(snapshot, 'exportwarn-e2e', undefined, { cacheDir }),
+    );
+    assert.equal(hook.calls(), 4, 'cold build must deliver both targets');
+
+    // Planned path, warm: no delivery runs, warnings come back from the disk cache.
+    assertWarnings(
+      'warm compileNodeBundle',
+      await compileNodeBundle(snapshot, 'exportwarn-e2e', undefined, { cacheDir }),
+    );
+    assert.equal(hook.calls(), 4, 'warm build must be served from the cache');
+  } finally {
+    hook.restore();
+  }
+};
+
+const run = async (): Promise<void> => {
+  const finding = (severity: 'error' | 'warning' | 'info', code: string, fix?: string) => ({
+    code,
+    severity,
+    message: `${code} message`,
+    path: 'scene.nodes.core.bounds',
+    ...(fix ? { fix } : {}),
+  });
+  const collected = deliveryContract.collectBundleArtifacts(
+    {
+      files: [],
+      findings: [
+        finding('warning', 'cube.fully_occluded', 'Delete the hidden cube.'),
+        finding('info', 'format.texture_missing'),
+        finding('error', 'cube.invalid_bounds'),
+      ],
+    } as unknown as Parameters<typeof deliveryContract.collectBundleArtifacts>[0],
+    false,
+    'crate',
+  );
+  assert.deepEqual(collected.diagnostics, [
+    {
+      severity: 'warning',
+      code: 'cube.fully_occluded',
+      message: 'Export "crate" (scene.nodes.core.bounds): cube.fully_occluded message',
+      hint: 'Delete the hidden cube.',
+    },
+    {
+      severity: 'warning',
+      code: 'format.texture_missing',
+      message: 'Export "crate" (scene.nodes.core.bounds): format.texture_missing message',
+    },
+  ]);
+  const clean = deliveryContract.collectBundleArtifacts(
+    { files: [], findings: [] } as unknown as Parameters<
+      typeof deliveryContract.collectBundleArtifacts
+    >[0],
+    false,
+    'crate',
+  );
+  assert.equal(clean.diagnostics, undefined);
+
+  // A warm cache hit must report the same warnings as the cold build that wrote it.
+  const cache = createDiskCache(temp, 'exportwarn-test');
+  const entry = { kind: 'model', closureHash: 'abc123' } as unknown as PlannedEntry;
+  const targets = [{ name: 'crate', format: 'glb' as const, directory: 'dist/models' }];
+  const resolved: ResolvedBuildEntry = {
+    entry,
+    productKind: 'model',
+    metadata: { clips: [] },
+    targets: [
+      {
+        targetName: 'crate',
+        files: [{ path: 'crate.glb', bytes: new Uint8Array([1, 2, 3]) }],
+        diagnostics: collected.diagnostics,
+      },
+    ],
+  };
+  writeCachedBuildEntry(resolved, targets, cache);
+  const hit = readCachedBuildEntry(entry, targets, cache);
+  assert.ok(hit, 'cache hit expected');
+  assert.deepEqual(hit.targets[0]!.diagnostics, collected.diagnostics);
+
+  await runEndToEnd();
+  console.log('exportwarn tests passed');
+};
+
+run()
+  .finally(() => fs.rmSync(temp, { recursive: true, force: true }))
+  .catch((error: unknown) => {
+    console.error(error);
+    process.exit(1);
+  });

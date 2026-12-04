@@ -101,9 +101,10 @@ export const optimizeMinecraftAnimationChannel = (
   const optimizedKeys = retained.map((index) => keys[index]);
   const first = keys[0].value as readonly number[];
   const constant = keys.every((key) => equalNumericVectors(first, key.value as readonly number[]));
-  const startsAtZero = Math.abs(keys[0].timeSeconds) <= 0.000001;
+  // Every target holds the first key before its time, so a channel whose keys
+  // all share one value is constant over the whole clip.
   return {
     keys: optimizedKeys,
-    ...(constant && startsAtZero ? { constant: keys[0].value } : {}),
+    ...(constant ? { constant: keys[0].value } : {}),
   };
 };

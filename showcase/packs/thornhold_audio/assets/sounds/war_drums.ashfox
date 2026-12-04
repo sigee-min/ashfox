@@ -72,5 +72,5 @@ sound war_drums {
 
   variants { base = 42; }
   loop { at = 0s..4.8s; xfade = 60ms; }
-  master { gain = 4db; target = -12lufs; peak = -1.2db; punch = 45%; warmth = 15%; air = 20%; glue = 22%; width = 1.05; limit = true; }
+  master { target = -12lufs; peak = -1.2db; punch = 45%; warmth = 15%; air = 20%; glue = 22%; width = 1.05; limit = true; }
 }

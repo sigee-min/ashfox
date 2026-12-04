@@ -19,5 +19,5 @@ sound pump_shotgun {
 
   variants { base = 42; alternate = 43; }
   playback = oneshot;
-  master { gain = 3db; target = -12lufs; peak = -1.5db; punch = 44%; warmth = 18%; air = 10%; glue = 16%; limit = true; }
+  master { target = -12lufs; peak = -1.5db; punch = 44%; warmth = 18%; air = 10%; glue = 16%; limit = true; }
 }

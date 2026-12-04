@@ -31,5 +31,5 @@ sound sword_slash {
   }
 
   variants { base = 42; alternate = 43; }
-  master { gain = 4db; target = -13lufs; peak = -1.5db; punch = 40%; warmth = 10%; air = 16%; glue = 15%; limit = true; }
+  master { target = -13lufs; peak = -1.5db; punch = 40%; warmth = 10%; air = 16%; glue = 15%; limit = true; }
 }

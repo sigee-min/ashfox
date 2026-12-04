@@ -85,7 +85,7 @@ world voxel_road_probe {
     );
     const glbJson = JSON.parse(
       new TextDecoder().decode(chunk.glbBytes.subarray(20, 20 + dv.getUint32(12, true))),
-    ) as { materials: { name?: string }[]; meshes: { primitives: unknown[] }[] };
+    ) as { materials: { name?: string }[]; meshes: { name?: string; primitives: unknown[] }[] };
     const matNames = glbJson.materials.map((m) => m.name ?? '');
     assert.equal(
       matNames.includes('world_road_pbr'),
@@ -97,7 +97,10 @@ world voxel_road_probe {
       matNames.length,
       `chunk (${chunk.cx},${chunk.cz}) LOD0 drawCalls must match terrain(+water) materials (${matNames})`,
     );
-    assert.equal(glbJson.meshes[0]!.primitives.length, matNames.length);
+    // Terrain is one primitive; water (when present) is its own LOD0 mesh on a child node.
+    assert.equal(glbJson.meshes[0]!.primitives.length, 1);
+    const lod0Water = glbJson.meshes.filter((m) => m.name === `${glbJson.meshes[0]!.name}_water`);
+    assert.equal(1 + lod0Water.length, matNames.length);
   }
 
   const tintScratch = new Float64Array(3);

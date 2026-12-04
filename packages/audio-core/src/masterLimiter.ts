@@ -1,48 +1,6 @@
 import type { MasterSpec } from './contract';
 import { clamp } from './dsp';
 
-const collectAbsBlocks = (power: Float64Array, blockLen: number, hop: number): number[] => {
-  const absGate = 10 ** ((-70 + 0.691) / 10);
-  const blocks: number[] = [];
-  for (let start = 0; start + blockLen <= power.length; start += hop) {
-    let sum = 0;
-    for (let j = 0; j < blockLen; j += 1) sum += power[start + j]!;
-    const ms = sum / blockLen;
-    if (ms > absGate) blocks.push(ms);
-  }
-  return blocks;
-};
-
-const gatedMeanSquare = (blocks: readonly number[]): number => {
-  let absMean = 0;
-  for (let i = 0; i < blocks.length; i += 1) absMean += blocks[i]!;
-  absMean /= blocks.length;
-  const relGate = absMean * 0.1;
-  let gatedSum = 0;
-  let gatedCount = 0;
-  for (let i = 0; i < blocks.length; i += 1) {
-    if (blocks[i]! <= relGate) continue;
-    gatedSum += blocks[i]!;
-    gatedCount += 1;
-  }
-  return gatedCount > 0 ? gatedSum / gatedCount : absMean;
-};
-
-/** Compute ITU-R BS.1770 gated loudness (LUFS) from pre-filtered K-weighted power. */
-export const measurePowerLufs = (power: Float64Array, rate: number): number => {
-  const blockLen = Math.max(1, Math.round(0.4 * rate));
-  if (power.length < blockLen) {
-    let total = 0;
-    for (let i = 0; i < power.length; i += 1) total += power[i]!;
-    const mean = total / Math.max(1, power.length);
-    return mean > 1e-16 ? -0.691 + 10 * Math.log10(mean) : -Infinity;
-  }
-  const blocks = collectAbsBlocks(power, blockLen, Math.max(1, Math.round(0.1 * rate)));
-  if (blocks.length === 0) return -Infinity;
-  const finalMs = gatedMeanSquare(blocks);
-  return finalMs > 1e-16 ? -0.691 + 10 * Math.log10(finalMs) : -Infinity;
-};
-
 const buildSincPhase = (frac: number): Float64Array => {
   const kernel = new Float64Array(12);
   let sum = 0;

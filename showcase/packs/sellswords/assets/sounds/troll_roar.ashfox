@@ -40,5 +40,5 @@ sound troll_roar {
   }
 
   variants { base = 42; alternate = 43; }
-  master { gain = 4db; target = -13lufs; peak = -1.5db; punch = 30%; warmth = 35%; air = 6%; glue = 25%; limit = true; }
+  master { target = -13lufs; peak = -1.5db; punch = 30%; warmth = 35%; air = 6%; glue = 25%; limit = true; }
 }

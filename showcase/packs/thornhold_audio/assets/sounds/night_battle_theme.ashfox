@@ -158,5 +158,5 @@ sound night_battle_theme {
 
   variants { base = 42; }
   loop { at = 0s..16s; xfade = 120ms; }
-  master { gain = 2db; target = -18lufs; peak = -1.2db; punch = 40%; warmth = 15%; air = 20%; glue = 25%; width = 1.1; limit = true; }
+  master { target = -18lufs; peak = -1.2db; punch = 40%; warmth = 15%; air = 20%; glue = 25%; width = 1.1; limit = true; }
 }

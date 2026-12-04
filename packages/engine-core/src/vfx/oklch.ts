@@ -23,37 +23,27 @@ export const samplePaletteRampHex = (
 };
 
 /**
- * Encode one RGBA pixel into an 8-bit Uint8Array with luminous premultiplied glow
- * for `additive` / `premul` blend modes (prevents dark fringes in vanilla glTF viewers).
+ * Straight-alpha coverage encoding, the single VFX texel alpha authority. Every VFX texture is
+ * stored with straight (non-premultiplied) alpha, as glTF requires; runtimes multiply by alpha
+ * exactly once in their blend state. `additive` shapes its glow through alpha (contribution
+ * `rgb * coverage^0.72`) so soft edges stay luminous under `SRC_ALPHA, ONE` blending.
  */
+export const encodeVfxCoverageAlpha = (coverage01: number, blendMode: VfxBlendMode): number => {
+  const a = clamp01(coverage01);
+  return blendMode === 'additive' ? Math.pow(a, 0.72) : a;
+};
+
+/** Write one straight-alpha RGBA texel; color is kept under zero alpha so filtering never fringes. */
 export const writeVfxRgbaPixel = (
   rgba: Uint8Array,
   offset: number,
   rgb01: readonly [number, number, number],
   alpha01: number,
-  blendMode: VfxBlendMode,
 ): void => {
-  const a = clamp01(alpha01);
-  const alphaByte = toByte(a);
-  if (blendMode === 'blend') {
-    rgba[offset] = toByte(rgb01[0]);
-    rgba[offset + 1] = toByte(rgb01[1]);
-    rgba[offset + 2] = toByte(rgb01[2]);
-    rgba[offset + 3] = alphaByte;
-    return;
-  }
-  if (alphaByte === 0) {
-    rgba[offset] = 0;
-    rgba[offset + 1] = 0;
-    rgba[offset + 2] = 0;
-    rgba[offset + 3] = 0;
-    return;
-  }
-  const glowBoost = blendMode === 'additive' ? Math.pow(a, 0.72) : a;
-  rgba[offset] = toByte(rgb01[0] * glowBoost);
-  rgba[offset + 1] = toByte(rgb01[1] * glowBoost);
-  rgba[offset + 2] = toByte(rgb01[2] * glowBoost);
-  rgba[offset + 3] = alphaByte;
+  rgba[offset] = toByte(rgb01[0]);
+  rgba[offset + 1] = toByte(rgb01[1]);
+  rgba[offset + 2] = toByte(rgb01[2]);
+  rgba[offset + 3] = toByte(alpha01);
 };
 
 interface PaletteContrastMetrics {

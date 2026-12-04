@@ -3,7 +3,7 @@ import { clamp01 } from '@ashfox/internal-contracts';
 import { hexToRgb01, lerpOklchHex } from '../textures/oklch';
 import type { VfxPalette, VfxTextureBuffer, VfxTextureSpec } from './contract';
 import { fbm2D, noise2D } from './noise';
-import { writeVfxRgbaPixel } from './oklch';
+import { encodeVfxCoverageAlpha, writeVfxRgbaPixel } from './oklch';
 
 const posterizeValue = (v: number, bands: number | undefined): number => {
   if (bands === undefined || bands < 2) return clamp01(v);
@@ -148,7 +148,7 @@ const sampleTexturePixel = (
 
 /**
  * Synthesize a deterministic 8-bit soft-alpha (0..255) painterly VFX RGBA buffer
- * with premultiplied luminous glow encoding compatible with vanilla glTF viewers.
+ * with straight alpha (see `encodeVfxCoverageAlpha`), as vanilla glTF viewers expect.
  */
 export const synthesizeVfxTexture = (
   spec: VfxTextureSpec,
@@ -162,7 +162,12 @@ export const synthesizeVfxTexture = (
     for (let x = 0; x < width; x += 1) {
       const u = (x + 0.5) / width;
       const sample = sampleTexturePixel(u, v, spec, palette);
-      writeVfxRgbaPixel(rgba, (y * width + x) * 4, sample.rgb, sample.alpha, spec.blendMode);
+      writeVfxRgbaPixel(
+        rgba,
+        (y * width + x) * 4,
+        sample.rgb,
+        encodeVfxCoverageAlpha(sample.alpha, spec.blendMode),
+      );
     }
   }
   return Object.freeze({
@@ -172,7 +177,6 @@ export const synthesizeVfxTexture = (
     rgba,
     alphaMode: 'soft',
     blendMode: spec.blendMode,
-    premultiplied: spec.blendMode !== 'blend',
     extras: Object.freeze({
       ashfoxBlendMode: spec.blendMode,
       ashfoxUnlit: true as const,

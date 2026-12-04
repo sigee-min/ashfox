@@ -14,6 +14,11 @@ import {
   scaleStopsToTrack,
   selectStageColorIndices,
 } from '../../../../vfx/particleGeo';
+import {
+  VFX_BURST_MATERIAL_PREFIX,
+  VFX_ELEMENT_MATERIAL_PREFIX,
+} from '../../../../vfx/blendRuntime';
+import { vfxClipSpans, type VfxParticleClip } from '../../../../vfx/particleLife';
 import type { GltfAnimation, GltfDocument, GltfNode } from '../contract';
 import { buildGlb } from '../mesh/glb';
 import {
@@ -39,12 +44,14 @@ const createAlphaMaterialResolver = (
     const q = Math.round(clamp01(alpha) * 1000);
     const existing = cache.get(q);
     if (existing !== undefined) return existing;
-    const matIndex = addUnlitMaterial(state, `vfx_${el.id}`, imageIndex, el.blendMode, true, [
-      1,
-      1,
-      1,
-      q / 1000,
-    ]);
+    const matIndex = addUnlitMaterial(
+      state,
+      `${VFX_ELEMENT_MATERIAL_PREFIX}${el.id}`,
+      imageIndex,
+      el.blendMode,
+      true,
+      [1, 1, 1, q / 1000],
+    );
     cache.set(q, matIndex);
     return matIndex;
   };
@@ -272,29 +279,50 @@ const emitElement = (
   }
 };
 
+/** STEP scale keys (1 = shown) for a color stage occupying the given clip spans. */
+const stageSwitchKeys = (
+  spans: readonly (readonly [number, number])[],
+  duration: number,
+): { readonly times: number[]; readonly vals: number[] } => {
+  const times: number[] = [];
+  const vals: number[] = [];
+  const key = (t: number, on: number): void => {
+    const at = Number(Math.min(duration, Math.max(0, t)).toFixed(2));
+    if (times.length > 0 && at <= times[times.length - 1]!) {
+      vals.splice(-3, 3, on, on, on);
+      return;
+    }
+    times.push(at);
+    vals.push(on, on, on);
+  };
+  key(0, 0);
+  for (const [start, end] of spans) {
+    key(start, 1);
+    if (end < duration) key(end, 0);
+  }
+  return { times, vals };
+};
+
 const emitBurstStageJoints = (
   state: VfxGlbState,
   anim: GltfAnimation,
   burstId: string,
   track: VfxParticleTrack,
   stageCount: number,
+  clip: VfxParticleClip,
 ): readonly number[] => {
   const life = Math.max(1e-4, track.deathTime - track.birthTime);
   const joints: number[] = [];
   for (let k = 0; k < stageCount; k += 1) {
     const cNode = state.nodes.length;
+    const start = track.birthTime + (k / stageCount) * life;
+    const end = track.birthTime + ((k + 1) / stageCount) * life;
+    const { times, vals } = stageSwitchKeys(vfxClipSpans(start, end, clip), clip.durationSeconds);
     state.nodes.push({
       name: `burst_${burstId}_${track.particleIndex}_c${k}`,
-      scale: k === 0 ? [1, 1, 1] : [0, 0, 0],
+      scale: [vals[0]!, vals[0]!, vals[0]!],
     });
     joints.push(cNode);
-    const tStart = Number((track.birthTime + (k / stageCount) * life).toFixed(2));
-    const tEnd = Number((track.birthTime + ((k + 1) / stageCount) * life).toFixed(2));
-    const last = stageCount - 1;
-    const switches = k === 0 ? [tEnd] : k === last ? [tStart] : [tStart, tEnd];
-    const times = [visibilityTrackStart(switches[0]!), ...switches];
-    const vals =
-      k === 0 ? [1, 1, 1, 0, 0, 0] : k === last ? [0, 0, 0, 1, 1, 1] : [0, 0, 0, 1, 1, 1, 0, 0, 0];
     addAnimatedChannel(state, anim, cNode, 'scale', times, vals, 3, 'STEP');
   }
   return joints;
@@ -347,12 +375,13 @@ const emitParticleJoints = (
   burstId: string,
   track: VfxParticleTrack,
   stageCount: number,
+  clip: VfxParticleClip,
 ): { readonly node: number; readonly bound: readonly number[] } => {
   const pNode = state.nodes.length;
   const particle: GltfNode = { name: `burst_${burstId}_${track.particleIndex}`, scale: [0, 0, 0] };
   state.nodes.push(particle);
   const stages =
-    stageCount > 1 ? emitBurstStageJoints(state, anim, burstId, track, stageCount) : [];
+    stageCount > 1 ? emitBurstStageJoints(state, anim, burstId, track, stageCount, clip) : [];
   if (stages.length > 0) particle.children = [...stages];
   emitParticleTrackChannels(state, anim, pNode, track);
   return { node: pNode, bound: stages.length > 0 ? stages : [pNode] };
@@ -369,7 +398,12 @@ const stageRgba = (burst: VfxBakedBurst): readonly (readonly [number, number, nu
  * child joint per color stage) and one draw call per chunk of at most 64 joints, sharing a single
  * unlit material whose stage tint lives in COLOR_0.
  */
-const emitParticleBurst = (state: VfxGlbState, anim: GltfAnimation, burst: VfxBakedBurst): void => {
+const emitParticleBurst = (
+  state: VfxGlbState,
+  anim: GltfAnimation,
+  burst: VfxBakedBurst,
+  clip: VfxParticleClip,
+): void => {
   if (burst.tracks.length === 0) return;
   const colors = stageRgba(burst);
   const burstRoot = state.nodes.length;
@@ -382,14 +416,14 @@ const emitParticleBurst = (state: VfxGlbState, anim: GltfAnimation, burst: VfxBa
   const particleNodes: number[] = [];
   const copies: VfxSkinCopy[] = [];
   for (const track of burst.tracks) {
-    const joints = emitParticleJoints(state, anim, burst.id, track, colors.length);
+    const joints = emitParticleJoints(state, anim, burst.id, track, colors.length, clip);
     particleNodes.push(joints.node);
     joints.bound.forEach((joint, k) => copies.push({ joint, rgba: colors[k]! }));
   }
   rootNode.children = particleNodes;
   const material = addUnlitMaterial(
     state,
-    `vfx_burst_${burst.id}`,
+    `${VFX_BURST_MATERIAL_PREFIX}${burst.id}`,
     undefined,
     burst.blendMode,
     true,
@@ -418,7 +452,7 @@ export const emitVfxGlb = (compiled: CompiledVfx): Uint8Array => {
     },
   };
   for (const el of compiled.elements) emitElement(state, anim, el, compiled.durationSeconds);
-  for (const burst of compiled.particleBursts) emitParticleBurst(state, anim, burst);
+  for (const burst of compiled.particleBursts) emitParticleBurst(state, anim, burst, compiled);
   if (anim.channels.length > 0) state.animations.push(anim);
   const binary = writer.toUint8Array();
   const gltf: GltfDocument = {

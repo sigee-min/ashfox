@@ -89,5 +89,5 @@ sound goblin_war_cry {
 
   variants { base = 42; alternate = 43; }
   playback = oneshot;
-  master { gain = 2db; target = -13lufs; peak = -1.5db; warmth = 10%; air = 14%; glue = 20%; width = 1.1; limit = true; }
+  master { target = -13lufs; peak = -1.5db; warmth = 10%; air = 14%; glue = 20%; width = 1.1; limit = true; }
 }

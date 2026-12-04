@@ -313,7 +313,7 @@ sound slash_sfx {
     step swing { voice = hit; at = 0s; duration = 180ms; vary_gain = 92%..108%; }
   }
   variants { base = 42; alternate = 43; }
-  master { gain = 3db; target = -12lufs; peak = -1.5db; limit = true; }
+  master { target = -12lufs; peak = -1.5db; limit = true; }
   meta radius_meta : br.AiHearing { target = slash_sfx; radius = 32; }
 }
 `,

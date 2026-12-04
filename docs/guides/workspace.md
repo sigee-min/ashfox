@@ -1,7 +1,7 @@
 # Configure your project
 
 The [repository convention](repository-layout.md) defines the recommended
-`assets/` → root `build/` layout (`assets/{models,sprites,sounds,structures,module}/`). Current source also supports executable
+`assets/` → root `build/` layout (`assets/{models,sprites,sounds,structures,vfx,worlds,module}/`). Current source also supports executable
 `.ashfoxworkspace.mjs` configuration exporting the same version-2 object; this
 ships with the next CLI release. Keep one configuration form per root.
 

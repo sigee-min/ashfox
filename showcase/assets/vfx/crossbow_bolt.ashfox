@@ -52,11 +52,11 @@ vfx crossbow_bolt {
     alpha = 0.55 -> 0.65 -> 0.55;
   }
 
-  // pre-rolled window (births cover ~[-0.26s, 0.40s]) so glints are shed continuously across the wrap;
-  // the far off-axis vortex sweeps them back along +Z
+  // births cover the whole loop and lives that cross the seam wrap to t = 0, so glints are shed
+  // continuously across the wrap; the far off-axis vortex sweeps them back along +Z
   emitter fletch_glints : arrow.fletch_glints {
-    at = -0.26s..1.35s;
-    count = 18;
+    at = 0s..0.40s;
+    count = 11;
     shape = sphere(1u);
     speed = 1u..3u;
     life = 0.14s..0.26s;

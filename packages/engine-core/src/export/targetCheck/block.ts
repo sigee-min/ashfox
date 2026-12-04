@@ -7,6 +7,7 @@ import {
 } from '../../validation/shared/location';
 import { isIdentityPosition, isIdentityRotation, isIdentityScale } from '../../math/vec3';
 import type { FindingSink } from '../../validation/contract';
+import { javaPlaneBox, lowerJavaPlaneFace } from '../minecraft/javaPlane';
 
 const TEXTURE_KEY_PATTERN = /^[a-z0-9_.-]+$/;
 const JAVA_MODEL_PATH_PATTERN = /^[a-z0-9_./-]+$/;
@@ -279,6 +280,15 @@ const validateJavaCube = (
       entityIds: [nodeId],
     });
   }
+  if (node.mirror) {
+    add({
+      code: 'format.unsupported_data',
+      severity: 'error',
+      message: 'Java block export requires mirrored UVs to be baked into explicit face UVs.',
+      path: `${path}.mirror`,
+      entityIds: [nodeId],
+    });
+  }
   validateJavaCubeBounds(node, nodeId, path, add);
   validateJavaFaces(node.faces, CUBE_FACE_DIRECTIONS, 'Java faces', path, nodeId, add);
 };
@@ -300,12 +310,8 @@ const validateJavaPlane = (
       path: `${path}.transform.scale`,
       entityIds: [nodeId],
     });
-  const maximum: readonly [number, number, number] = [
-    node.transform.position[0] + node.size[0],
-    node.transform.position[1] + node.size[1],
-    node.transform.position[2],
-  ];
-  if ([...node.transform.position, ...maximum].some((value) => value < -16 || value > 32))
+  const box = javaPlaneBox(node);
+  if ([...box.from, ...box.to].some((value) => value < -16 || value > 32))
     add({
       code: 'format.coordinate_overflow',
       severity: 'error',
@@ -313,6 +319,19 @@ const validateJavaPlane = (
       path: `${path}.size`,
       entityIds: [nodeId],
     });
+  for (const side of PLANE_FACE_DIRECTIONS) {
+    try {
+      lowerJavaPlaneFace(node, box, side);
+    } catch (error) {
+      add({
+        code: 'format.unsupported_data',
+        severity: 'error',
+        message: error instanceof Error ? error.message : String(error),
+        path: `${path}.faces.${side}`,
+        entityIds: [nodeId],
+      });
+    }
+  }
   validateJavaFaces(node.faces, PLANE_FACE_DIRECTIONS, 'Java plane faces', path, nodeId, add);
 };
 

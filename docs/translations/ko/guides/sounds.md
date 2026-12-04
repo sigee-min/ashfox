@@ -10,7 +10,7 @@
 
 ## 품질 기준과 전달 게이트
 
-1. **`profile` 선택**: `impact`, `foley`, `creature`, `magic`, `ui`, `ambient` 중 선택합니다. `check`는 다이내믹스/어택 펀치/어택, 프로필별 6밴드 스펙트럼 적합도·거칠기·풍부함·변화, 지각 음량(`master { gain = ...; target = ...; limit = true; }`로 `-18..-12` LUFS 권장), 스테레오 위상 및 IACC 비상관도, 루프 경계·반복 주기성, 변형 차별성을 채점합니다(`build` 통과 기준 `score >= 75`).
+1. **`profile` 선택**: `impact`, `foley`, `creature`, `magic`, `ui`, `ambient` 중 선택합니다. `check`는 다이내믹스/어택 펀치/어택, 프로필별 6밴드 스펙트럼 적합도·거칠기·풍부함·변화, 지각 음량(`master { target = ...; limit = true; }`로 `-18..-12` LUFS 권장), 스테레오 위상 및 IACC 비상관도, 루프 경계·반복 주기성, 변형 차별성을 채점합니다(`build` 통과 기준 `score >= 75`).
 2. **음색과 다이내믹스 레이어링**: `material`/`modal_plate`(`twin_beat`/`splash`/`stereo_spread`), `granular`(`stereo_width`/`itd_ms`), `whoosh`/`aero_whoosh`, `waveguide`(`string`/`blade`/`creak`/`pipe`), `vocal`(LF 성문 + 직렬 포먼트/모음 + `rattle`), PolyBLEP 스테레오 `osc`, `fm`, `chirp` 코어에 `eq`, `drive`(`tape`/`tube`/`grit`/`fold`), `fx`(`chorus`/`phaser`/`delay`/`shimmer`), `duck`, 순환 펄린 `drift`, 동적 `pan`, 트루 스테레오 `space`를 조합하세요.
 3. **시트 점검과 청취**: `preview inspect { sheet = inspect; }`를 선언하고 `ashfox render <file> --view inspect --output sheet.png`를 실행해 4분할 시트(`Waveform & Envelope`, `Spectrogram`, `6-Band Spectrum + Audit`, `Variant Overlap`)를 확인한 뒤 빌드된 WAV/OGG 변형을 직접 들어보세요.
 

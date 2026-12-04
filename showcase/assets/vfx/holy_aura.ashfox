@@ -36,10 +36,9 @@ vfx holy_aura {
     alpha = 0.6 -> 0.7 -> 0;
   }
 
-  // emitter windows run past the clip so births (placed in the first 45% of window - min life) spread over ~0.05-1.4s;
-  // particles are clamped at the clip end
+  // births spread over the emitter windows (~0.05-1.35s), so every life ends before the clip does
   emitter light_motes : holy.light_motes {
-    at = 0.05s..3.44s;
+    at = 0.05s..1.35s;
     count = 18;
     shape = sphere(3u);
     speed = 3u..7u;
@@ -51,7 +50,7 @@ vfx holy_aura {
   }
 
   emitter halo_wisps : aura.rising_wisps {
-    at = 0.20s..3.02s;
+    at = 0.20s..1.20s;
     count = 10;
     shape = ring(4u);
     speed = 2u..5u;

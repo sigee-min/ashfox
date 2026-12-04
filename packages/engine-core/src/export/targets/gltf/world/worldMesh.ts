@@ -11,8 +11,9 @@ import {
 } from './worldColumns';
 import { emitCaveInteriorQuads, emitExplicitBridgeGeometry } from './worldFeatures';
 import { RISER_DIRS, emitRiserLine } from './worldRisers';
-import { mergeGreedyMeshBuffers, pushQuadFlat, type GreedyMeshBuffers } from './worldBuffer';
+import { pushQuadFlat, type GreedyMeshBuffers } from './worldBuffer';
 import { emitWaterSurfaceFromArrays } from './worldWater';
+import { buildWaterMaterialSlots, compileWaterPrimitive } from './worldWaterLook';
 
 let chunkScratch: ChunkColumnScratch | null = null;
 
@@ -289,6 +290,12 @@ const appendRegionFeatures = (
   }
 };
 
+/** One region's terrain mesh and its separate water mesh (null when dry). */
+export interface GreedyVoxelRegion {
+  readonly terrain: GreedyMeshBuffers;
+  readonly water: GreedyMeshBuffers | null;
+}
+
 /** Builds a greedy-meshed PBR voxel terrain mesh (with strata, lips, caves, and explicit bridges). */
 export const buildGreedyVoxelRegionMesh = (
   product: WorldProduct,
@@ -297,10 +304,7 @@ export const buildGreedyVoxelRegionMesh = (
   spanM: number,
   stepM: number,
   skirtDepth: number,
-): {
-  readonly terrain: GreedyMeshBuffers;
-  readonly water: GreedyMeshBuffers | null;
-} => {
+): GreedyVoxelRegion => {
   const n = Math.max(1, Math.round(spanM / stepM));
   const actualStep = spanM / n;
   const scratch = (chunkScratch = ensureChunkColumnScratch(chunkScratch, n * n));
@@ -323,8 +327,8 @@ export const buildGreedyVoxelRegionMesh = (
     terrain,
     water: emitWaterSurfaceFromArrays(
       product,
+      scratch.heights,
       scratch.waterTops,
-      scratch.waterBands,
       n,
       originX,
       originZ,
@@ -334,10 +338,34 @@ export const buildGreedyVoxelRegionMesh = (
   };
 };
 
-/** Builds a single 1-draw-call macro voxel horizon mesh (`world_horizon.glb`). */
+const HORIZON_TERRAIN_MATERIAL = {
+  name: 'world_horizon',
+  pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 0.94 },
+};
+
+/** Horizon sampling step in metres: one cell per size/32, clamped to 8..16. */
+export const worldHorizonStep = (size: number): number =>
+  Math.max(8, Math.min(16, Math.round(size / 32)));
+
+/**
+ * Horizon water sits half a water quantum (0.25) below its level, so it never shares a plane with
+ * chunk water (0.25 grid) or quantized terrain tops when the backdrop draws beneath loaded chunks.
+ */
+export const HORIZON_WATER_BIAS = -0.125;
+
+const biasWaterHeight = (water: GreedyMeshBuffers): GreedyMeshBuffers => {
+  const positions = water.positions.slice();
+  for (let i = 1; i < positions.length; i += 3) positions[i] = positions[i]! + HORIZON_WATER_BIAS;
+  return { ...water, positions };
+};
+
+/**
+ * Builds the macro voxel horizon (`world_horizon.glb`): one opaque terrain draw and, when the
+ * world has water, one separate water node/mesh with the shared water material.
+ */
 export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
   const hf = product.heightfield;
-  const stepM = Math.max(8, Math.min(16, Math.round(hf.size / 32)));
+  const stepM = worldHorizonStep(hf.size);
   const reg = buildGreedyVoxelRegionMesh(
     product,
     -hf.size * 0.5,
@@ -353,34 +381,42 @@ export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
     reg.terrain.colors[i * 4 + 1] = reg.terrain.colors[i * 4 + 1]! * tg;
     reg.terrain.colors[i * 4 + 2] = reg.terrain.colors[i * 4 + 2]! * tb;
   }
-  const merged = mergeGreedyMeshBuffers(reg.terrain, reg.water);
   const writer = new GltfBinaryWriter(false);
+  const terrain = reg.terrain;
   const prim = compileGltfPrimitive(
     writer,
-    merged.positions,
-    merged.normals,
+    terrain.positions,
+    terrain.normals,
     undefined,
     undefined,
     0,
-    merged.indices,
-    merged.colors,
+    terrain.indices,
+    terrain.colors,
   );
+  const water = reg.water ? buildWaterMaterialSlots(writer, 0, 0, 0) : null;
+  const waterPrim = reg.water ? compileWaterPrimitive(writer, biasWaterHeight(reg.water), 1) : null;
   const bin = writer.toUint8Array();
+  const name = `${product.id}_horizon`;
   const doc: GltfDocument = {
     asset: { version: '2.0', generator: 'ashfox engine core' },
+    ...(water ? { extensionsUsed: ['KHR_materials_ior' as const] } : {}),
     scene: 0,
-    scenes: [{ name: `${product.id}_horizon`, nodes: [0] }],
-    nodes: [{ name: `${product.id}_horizon`, mesh: 0 }],
+    scenes: [{ name, nodes: [0] }],
+    nodes: [
+      { name, mesh: 0, ...(waterPrim ? { children: [1] } : {}) },
+      ...(waterPrim ? [{ name: `${name}_water`, mesh: 1 }] : []),
+    ],
     buffers: [{ byteLength: bin.byteLength }],
     bufferViews: writer.state.bufferViews,
     accessors: writer.state.accessors,
-    meshes: [{ name: `${product.id}_horizon`, primitives: [prim] }],
-    materials: [
-      {
-        name: 'world_horizon',
-        pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 0.94 },
-      },
+    meshes: [
+      { name, primitives: [prim] },
+      ...(waterPrim ? [{ name: `${name}_water`, primitives: [waterPrim] }] : []),
     ],
+    materials: [HORIZON_TERRAIN_MATERIAL, ...(water ? [water.material] : [])],
+    ...(water
+      ? { images: [water.image], textures: [water.texture], samplers: [water.sampler] }
+      : {}),
   };
   return buildGlb(doc, bin);
 };

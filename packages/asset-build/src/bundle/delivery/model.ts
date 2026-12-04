@@ -87,7 +87,7 @@ const compileModelArtifacts = async (
     },
   );
   return collectBundleArtifacts(
-    bundle.files,
+    bundle,
     Boolean(context.extractLineage),
     target.name,
     product.hooks,

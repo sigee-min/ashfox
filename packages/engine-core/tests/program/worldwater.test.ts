@@ -1,0 +1,222 @@
+import assert from 'node:assert/strict';
+import { parseWorldSource } from '../../src/project/world';
+import { compileWorld } from '../../src/compiler/world';
+import type { WorldProduct } from '../../src/compiler/world/contract';
+import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
+import { buildGreedyVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
+import {
+  sampleVoxelColumnHeight,
+  sampleVoxelColumnWater,
+} from '../../src/export/targets/gltf/world/worldColumns';
+import { emitWaterSurfaceFromArrays } from '../../src/export/targets/gltf/world/worldWater';
+import type { GreedyMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
+import {
+  assertGlbWindingMatchesNormals,
+  assertWindingMatchesNormals,
+  findWindingConflicts,
+} from '../support/winding';
+
+const quickWorld = (id: string, body: string): WorldProduct =>
+  compileWorld(parseWorldSource(`ashfox 1\nworld ${id} { ${body} }`, `${id}.ashfox`));
+
+const FLAT =
+  'terrain { size = 64u; chunk_size = 64u; seed = 4; hydrology { rivers = 0; lakes = false; } } region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 14; climate = temperate; blend = 0; }';
+
+/** A flat world whose every column has terrain `height` and raw water level `water`. */
+const uniformWorld = (height: number, water: number): WorldProduct => {
+  const base = quickWorld('water_flat', FLAT);
+  const hf = base.heightfield;
+  return {
+    ...base,
+    heightfield: {
+      ...hf,
+      heights: new Float32Array(hf.heights.length).fill(height),
+      waterLevel: new Float32Array(hf.waterLevel.length).fill(water),
+      riverMask: new Float32Array(hf.riverMask.length),
+    },
+  };
+};
+
+interface Quad {
+  readonly normal: readonly [number, number, number];
+  readonly ys: readonly number[];
+}
+
+const quadsOf = (buf: GreedyMeshBuffers): Quad[] => {
+  const quads: Quad[] = [];
+  for (let v = 0; v < buf.positions.length / 3; v += 4) {
+    quads.push({
+      normal: [buf.normals[v * 3]!, buf.normals[v * 3 + 1]!, buf.normals[v * 3 + 2]!],
+      ys: [0, 1, 2, 3].map((k) => buf.positions[(v + k) * 3 + 1]!),
+    });
+  }
+  return quads;
+};
+
+// #R2-2: one wet rule -- raw water more than 0.05 above the quantized top is wet, and its surface
+// is lifted to the next 0.25 step, so it always clears the terrain top by one water quantum.
+const runQuantizationChecks = (): void => {
+  const sample = (h: number, w: number) => {
+    const { height, waterLevel } = sampleVoxelColumnWater(uniformWorld(h, w), 0, 0);
+    return { height, waterLevel };
+  };
+  assert.deepEqual(sample(5, 5.06), { height: 5, waterLevel: 5.25 }, 'film lifted off terrain');
+  assert.equal(sample(5, 5.3).waterLevel, 5.5, 'quantized upward, never below the raw level');
+  assert.ok(sample(5, 5.04).waterLevel < 5, 'raw water within 0.05 of the top is dry');
+  const shallow = uniformWorld(5, 5.06);
+  const mesh = buildGreedyVoxelRegionMesh(shallow, -32, -32, 64, 1, 4);
+  const water = quadsOf(mesh.water!);
+  assert.ok(water.length > 0);
+  for (const q of water.filter((w) => w.normal[1] > 0.5)) {
+    for (const y of q.ys) assert.equal(y, 5.25, 'water surface sits above terrain top y=5');
+  }
+};
+
+// #R2-2: no greedy merge across a level step; the step gets a riser.
+const runStepChecks = (): void => {
+  const highDry = uniformWorld(3, 0);
+  const levels = new Float32Array([1, 1.25, 1, 1.25]);
+  const buf = emitWaterSurfaceFromArrays(highDry, new Float32Array(4), levels, 2, -1, -1, 1)!;
+  const quads = quadsOf(buf);
+  const tops = quads.filter((q) => q.normal[1] > 0.5);
+  assert.equal(tops.length, 2, 'levels 1 and 1.25 must not merge');
+  const risers = quads.filter((q) => q.normal[1] === 0);
+  assert.equal(risers.length, 2, 'one riser per row where the level steps down');
+  for (const r of risers) {
+    assert.deepEqual(r.normal, [-1, 0, 0]);
+    assert.deepEqual([...r.ys].sort(), [1, 1, 1.25, 1.25]);
+  }
+  assertWindingMatchesNormals(buf, 'stepped water');
+
+  // A dry neighbour whose terrain sits below the level closes the water side down to own terrain.
+  const lowDry = uniformWorld(-5, -10);
+  const pool = emitWaterSurfaceFromArrays(
+    lowDry,
+    new Float32Array([0]),
+    new Float32Array([2]),
+    1,
+    0,
+    0,
+    1,
+  )!;
+  const walls = quadsOf(pool).filter((q) => q.normal[1] === 0);
+  assert.equal(walls.length, 4);
+  for (const w of walls) assert.deepEqual([...w.ys].sort(), [0, 0, 2, 2]);
+  assertWindingMatchesNormals(pool, 'pool walls');
+};
+
+// Water carries no depth/foam vertex colour, so a uniform level merges into one rect even where
+// its edge columns border dry columns of the next chunk.
+const runChunkShoreChecks = (): void => {
+  const dryAround = uniformWorld(3, 0);
+  const n = 4;
+  const buf = emitWaterSurfaceFromArrays(
+    dryAround,
+    new Float32Array(n * n),
+    new Float32Array(n * n).fill(2),
+    n,
+    -2,
+    -2,
+    1,
+  )!;
+  const tops = quadsOf(buf).filter((q) => q.normal[1] > 0.5);
+  assert.equal(tops.length, 1, 'one merged surface rect, no shore band split');
+  assert.ok(
+    buf.colors.every((c) => c === 1),
+    'no baked shade',
+  );
+};
+
+// #R2-3: waterfall sheets wind with their declared downstream normal, in every direction.
+const runWaterfallWindingChecks = (): void => {
+  const base = uniformWorld(-5, -10);
+  for (const direction of [
+    [1, 0],
+    [0, 1],
+    [-1, 0],
+    [0, -1],
+    [Math.SQRT1_2, Math.SQRT1_2],
+  ] as const) {
+    const product: WorldProduct = {
+      ...base,
+      waterfalls: [
+        {
+          id: 'wf',
+          riverId: 'r',
+          top: [0.5, 10, 0.5],
+          bottom: [0.5 + direction[0] * 2, 0, 0.5 + direction[1] * 2],
+          width: 2,
+          drop: 10,
+          direction,
+        },
+      ],
+    };
+    const buf = emitWaterSurfaceFromArrays(
+      product,
+      new Float32Array([0]),
+      new Float32Array([-1e6]),
+      1,
+      0,
+      0,
+      1,
+    )!;
+    assert.equal(buf.indices.length, 6);
+    assert.deepEqual(findWindingConflicts(buf), [], `waterfall ${direction.join(',')}`);
+  }
+};
+
+// Generic self-check over every primitive kind a world bundle emits (terrain, water, risers,
+// features, scatter instances, horizon, canopy).
+const runBundleWindingChecks = (): void => {
+  const world = quickWorld(
+    'water_basin',
+    'terrain { size = 128u; chunk_size = 64u; seed = 77; erosion { hydraulic = 0.7; thermal = 0.45; } hydrology { rivers = 3; lakes = true; } } region basin { landform = basin; at = (0, 0); radius = 60; elevation = 40; climate = temperate; blend = 20; } region spire { landform = ridged_spire; at = (10, -10); radius = 30; elevation = 90; climate = tundra; blend = 12; }',
+  );
+  const bundle = buildWorldGltfBundle(world);
+  let primitives = 0;
+  for (const chunk of bundle.chunks) {
+    primitives += assertGlbWindingMatchesNormals(chunk.glbBytes, chunk.glbPath);
+  }
+  primitives += assertGlbWindingMatchesNormals(bundle.horizonGlbBytes, 'world_horizon.glb');
+  if (bundle.canopyGlbBytes) {
+    primitives += assertGlbWindingMatchesNormals(bundle.canopyGlbBytes, 'world_canopy.glb');
+  }
+  assert.ok(primitives >= bundle.chunks.length, 'self-check must see every chunk primitive');
+  for (const step of [1, 2, 4]) {
+    assert.ok(assertWaterAboveTerrain(world, 64, step) > 0, `basin water covered at step ${step}`);
+  }
+};
+
+const WATER_QUANTUM = 0.25;
+
+/** Every upward water quad sits at least one quantum above each terrain column it covers. */
+const assertWaterAboveTerrain = (world: WorldProduct, span: number, step: number): number => {
+  const half = world.heightfield.size * 0.5;
+  let checked = 0;
+  for (let oz = -half; oz < half; oz += span) {
+    for (let ox = -half; ox < half; ox += span) {
+      const water = buildGreedyVoxelRegionMesh(world, ox, oz, span, step, 4).water;
+      if (!water) continue;
+      for (let v = 0; v < water.positions.length / 3; v += 4) {
+        if (water.normals[v * 3 + 1]! <= 0.5) continue;
+        const xs = [0, 1, 2, 3].map((k) => water.positions[(v + k) * 3]!);
+        const zs = [0, 1, 2, 3].map((k) => water.positions[(v + k) * 3 + 2]!);
+        const y = water.positions[v * 3 + 1]!;
+        for (let cz = Math.min(...zs) + step / 2; cz < Math.max(...zs); cz += step) {
+          for (let cx = Math.min(...xs) + step / 2; cx < Math.max(...xs); cx += step) {
+            const top = sampleVoxelColumnHeight(world, cx, cz);
+            assert.ok(y >= top + WATER_QUANTUM, `water y=${y} over terrain ${top} at ${cx},${cz}`);
+            checked += 1;
+          }
+        }
+      }
+    }
+  }
+  return checked;
+};
+
+runQuantizationChecks();
+runStepChecks();
+runChunkShoreChecks();
+runWaterfallWindingChecks();
+runBundleWindingChecks();

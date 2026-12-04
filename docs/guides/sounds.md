@@ -76,7 +76,7 @@ sound bell_pattern {
 
   variants { base = 42; alternate = 43; }
   loop { at = 0s..2.1s; xfade = 80ms; }
-  master { gain = 5db; target = -12lufs; peak = -1.5db; punch = 25%; air = 20%; glue = 20%; width = 1.1; limit = true; }
+  master { target = -12lufs; peak = -1.5db; punch = 25%; air = 20%; glue = 20%; width = 1.1; limit = true; }
 }
 ```
 
@@ -88,7 +88,7 @@ npx --no-install ashfox build bell_pattern.ashfox --json
 
 ## Craft quality and delivery gate
 
-1. **Choose `profile`**: `impact`, `foley`, `creature`, `magic`, `ui`, or `ambient`. `check` scores dynamics/onset punch/attack, profile-specific 6-band spectral fit/harshness/richness/motion, perceptual loudness (`-18..-12` LUFS recommended via `master { gain = ...; target = ...; limit = true; }`), stereo phase & IACC decorrelation, loop seam/periodicity, and variant distinctness (`score >= 75` required for `build`).
+1. **Choose `profile`**: `impact`, `foley`, `creature`, `magic`, `ui`, or `ambient`. `check` scores dynamics/onset punch/attack, profile-specific 6-band spectral fit/harshness/richness/motion, perceptual loudness (`-18..-12` LUFS recommended via `master { target = ...; limit = true; }`), stereo phase & IACC decorrelation, loop seam/periodicity, and variant distinctness (`score >= 75` required for `build`).
 2. **Layer timbres & dynamics**: Pair `material`/`modal_plate` (with `twin_beat`/`splash`/`stereo_spread`), `granular` (`stereo_width`/`itd_ms`), `whoosh`/`aero_whoosh`, `waveguide` (`string`/`blade`/`creak`/`pipe`), `vocal` (LF glottal + cascade formants/vowels + `rattle`), PolyBLEP stereo `osc`, `fm`, or `chirp` with `eq`, `drive` (`tape`/`tube`/`grit`/`fold`), `fx` (`chorus`/`phaser`/`delay`/`shimmer`), `duck`, circular Perlin `drift`, dynamic `pan`, and true-stereo `space`.
 3. **Inspect & listen**: Declare `preview inspect { sheet = inspect; }` and run `ashfox render <file> --view inspect --output sheet.png` for the 4-panel sheet (`Waveform & Envelope`, `Spectrogram`, `6-Band Spectrum + Audit`, `Variant Overlap`), then audition the built WAV/OGG variants directly.
 

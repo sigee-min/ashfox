@@ -131,12 +131,9 @@ const within = (actual: number, expected: number, rel: number, what: string): vo
   assert.equal(c['minecraft:emitter_rate_steady'].max_particles, burst.particleCount);
 }
 
-// 5. Loop pre-warm: births authored before t = 0 wrap into the loop phase, so an emitter whose
-// whole window lies before 0 still emits on the previous iteration's tail.
+// 5. Loop phase: a looping emitter re-activates over the same birth window every iteration.
 {
-  const emitter = emitterOf({ startTime: -0.6, endTime: 0.6, lifeMin: 0.2, lifeMax: 0.2 });
-  const window = bedrockSpawnWindow(emitter);
-  assert.ok(emitter.startTime + window < 0, 'fixture window lies wholly before the clip');
+  const emitter = emitterOf({ startTime: 1, endTime: 2, lifeMin: 0.2, lifeMax: 0.2 });
   const { burst, c } = both(emitter, 'loop');
   const activation = c['minecraft:emitter_lifetime_expression'].activation_expression as string;
   const activeAt = (age: number): boolean =>
@@ -147,13 +144,13 @@ const within = (actual: number, expected: number, rel: number, what: string): vo
         .replaceAll('variable.emitter_age', String(age))};`,
     )((x: number, m: number) => ((x % m) + m) % m) as boolean;
   assert.ok(burst.tracks.length > 0);
-  const center = emitter.startTime + window / 2;
+  const center = emitter.startTime + bedrockSpawnWindow(emitter) / 2;
   for (const track of burst.tracks) {
     const birth = track.birthTime + (center - track.birthTime) * 1e-3;
-    assert.ok(activeAt(birth + 3), `baked birth ${track.birthTime} is outside ${activation}`);
-    assert.ok(activeAt(birth + 6), `second loop misses birth ${track.birthTime}`);
+    assert.ok(activeAt(birth), `baked birth ${track.birthTime} is outside ${activation}`);
+    assert.ok(activeAt(birth + 3), `second loop misses birth ${track.birthTime}`);
   }
-  assert.ok(!activeAt(1.5), `${activation} is active outside the birth phase`);
+  assert.ok(!activeAt(0.5) && !activeAt(2.5), `${activation} is active outside the birth phase`);
 }
 
 console.log('vfx unit parity tests passed');

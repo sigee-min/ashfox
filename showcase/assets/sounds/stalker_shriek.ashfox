@@ -19,5 +19,5 @@ sound stalker_shriek {
 
   variants { base = 42; alternate = 43; }
   playback = oneshot;
-  master { gain = 2.5db; target = -13lufs; peak = -1.5db; punch = 30%; warmth = 22%; air = 8%; glue = 20%; limit = true; }
+  master { target = -13lufs; peak = -1.5db; punch = 30%; warmth = 22%; air = 8%; glue = 20%; limit = true; }
 }

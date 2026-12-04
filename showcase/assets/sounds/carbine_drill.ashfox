@@ -22,5 +22,5 @@ sound carbine_drill {
 
   variants { base = 42; alternate = 43; }
   playback = oneshot;
-  master { gain = 3db; target = -12lufs; peak = -1.5db; punch = 42%; warmth = 16%; air = 10%; glue = 15%; limit = true; }
+  master { target = -12lufs; peak = -1.5db; punch = 42%; warmth = 16%; air = 10%; glue = 15%; limit = true; }
 }

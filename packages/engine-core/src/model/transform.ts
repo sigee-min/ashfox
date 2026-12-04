@@ -53,8 +53,14 @@ const canonicalRotationMatrix = (
  * the same intrinsic-XYZ Euler vocabulary consumed by the target schema.
  * This is a target-coordinate adapter, not a second authored transform.
  */
-export const canonicalMinecraftRotation = (rotation: Vec3): [number, number, number] => {
-  const source = canonicalRotationMatrix(canonicalQuaternionFromEuler(rotation));
+export const canonicalMinecraftRotation = (rotation: Vec3): [number, number, number] =>
+  minecraftRotationFromQuaternion(canonicalQuaternionFromEuler(rotation));
+
+/** The same target conversion for a canonical rotation already held as a quaternion. */
+export const minecraftRotationFromQuaternion = (
+  quaternion: CanonicalQuaternion,
+): [number, number, number] => {
+  const source = canonicalRotationMatrix(quaternion);
   const reflection = [-1, 1, 1] as const;
   const mirrored = source.map((row, rowIndex) =>
     row.map((value, columnIndex) => reflection[rowIndex]! * value * reflection[columnIndex]!),

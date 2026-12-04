@@ -1,3 +1,6 @@
+/** Java pack format from which only min_format/max_format metadata is read. */
+export const MODERN_RESOURCE_PACK_FORMAT_MINIMUM = 65;
+
 /** Delivery declarations reference named exports, never generated disk paths. */
 export interface JavaResourcePack {
   readonly name: string;
@@ -31,6 +34,12 @@ export interface JavaResourcePack {
     volume: number;
     pitch: number;
     stream: boolean;
+    /**
+     * Delivered channel layout. Minecraft Java only spatializes mono sounds:
+     * `mono` downmixes stereo sources; `stereo` keeps a non-positional stereo
+     * OGG for UI or music events.
+     */
+    channels: 'mono' | 'stereo';
     variants: 'all' | readonly Readonly<{ id: string; weight: number }>[];
   }>[];
 }
