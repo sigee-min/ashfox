@@ -2,6 +2,8 @@
  * Unity C# runtime SDK world support (`LoadWorldFromJson`, `AshfoxWorldHandle`):
  * chunk streaming registration/unloading, time-of-day & weather state, navGraph
  * pathfinding + `.nav.bin` sampling, encounter zone rolling, and deterministic disposal.
+ * Queries take and return Unity-space positions; `.world.json` stays in glTF space and
+ * every read crosses `AshfoxGltfSpace`.
  */
 export const CS_WORLD_TYPES: readonly string[] = [
   '    [Serializable] public sealed class AshfoxWorldTimeStage { public string stage = "golden_hour"; public float sunElevationDeg; public float sunAzimuthDeg; public string skyColor = ""; public string horizonColor = ""; public string fogColor = ""; public float fogDensity; public float[] ambientRgb = Array.Empty<float>(); }',
@@ -55,11 +57,11 @@ export const CS_WORLD_TYPES: readonly string[] = [
   '        }',
   '        public List<AshfoxWorldChunkMeta> ChunksInRadius(Vector3 pos, float viewRadius = 160f)',
   '        {',
-  '            var list = new List<AshfoxWorldChunkMeta>(); float rSq = viewRadius * viewRadius;',
+  '            var list = new List<AshfoxWorldChunkMeta>(); float rSq = viewRadius * viewRadius; float gx = AshfoxGltfSpace.ToGltfX(pos.x);',
   '            if (Manifest.chunks == null) return list;',
   '            foreach (var c in Manifest.chunks) {',
   '                if (c.boundsMin == null || c.boundsMax == null || c.boundsMin.Length < 3 || c.boundsMax.Length < 3) continue;',
-  '                float dx = Mathf.Max(c.boundsMin[0] - pos.x, 0f, pos.x - c.boundsMax[0]);',
+  '                float dx = Mathf.Max(c.boundsMin[0] - gx, 0f, gx - c.boundsMax[0]);',
   '                float dz = Mathf.Max(c.boundsMin[2] - pos.z, 0f, pos.z - c.boundsMax[2]);',
   '                if (dx * dx + dz * dz <= rSq) list.Add(c);',
   '            }',
@@ -80,6 +82,7 @@ export const CS_WORLD_TYPES: readonly string[] = [
   '        public AshfoxWorldNightLight[] GetActiveNightLights() => ActiveTimeStage == "night" ? (Manifest.worldState?.nightLights ?? Array.Empty<AshfoxWorldNightLight>()) : Array.Empty<AshfoxWorldNightLight>();',
   '        public bool? IsWalkableAt(float wx, float wz)',
   '        {',
+  '            wx = AshfoxGltfSpace.ToGltfX(wx);',
   '            float half = Manifest.size * 0.5f; int cx = Mathf.FloorToInt((wx + half) / Manifest.chunkSize); int cz = Mathf.FloorToInt((wz + half) / Manifest.chunkSize);',
   '            if (!_chunks.TryGetValue((cx, cz), out var entry) || entry.nav == null) return null;',
   '            int navRes = 0; foreach (var cm in Manifest.chunks) if (cm.cx == cx && cm.cz == cz) { navRes = cm.navRes; break; }',
@@ -95,8 +98,8 @@ export const CS_WORLD_TYPES: readonly string[] = [
   '            if (nodes == null || nodes.Length == 0) return res;',
   '            AshfoxWorldNavNode start = nodes[0], goal = nodes[0]; float sd = float.MaxValue, gd = float.MaxValue;',
   '            foreach (var n in nodes) {',
-  '                float d0 = Vector2.Distance(new Vector2(n.position[0], n.position[2]), fromXz); if (d0 < sd) { sd = d0; start = n; }',
-  '                float d1 = Vector2.Distance(new Vector2(n.position[0], n.position[2]), toXz); if (d1 < gd) { gd = d1; goal = n; }',
+  '                float d0 = Vector2.Distance(new Vector2(AshfoxGltfSpace.ToUnityX(n.position[0]), n.position[2]), fromXz); if (d0 < sd) { sd = d0; start = n; }',
+  '                float d1 = Vector2.Distance(new Vector2(AshfoxGltfSpace.ToUnityX(n.position[0]), n.position[2]), toXz); if (d1 < gd) { gd = d1; goal = n; }',
   '            }',
   '            var byId = new Dictionary<string, AshfoxWorldNavNode>(); var adj = new Dictionary<string, List<(string to, float cost)>>();',
   '            foreach (var n in nodes) { byId[n.id] = n; adj[n.id] = new List<(string, float)>(); }',
@@ -110,12 +113,13 @@ export const CS_WORLD_TYPES: readonly string[] = [
   '            if (!dist.TryGetValue(goal.id, out float total)) return res;',
   '            res.found = true; res.totalCost = total;',
   '            for (string s = goal.id; s != null; s = prev.TryGetValue(s, out var p) ? p : null) res.nodeIds.Add(s);',
-  '            res.nodeIds.Reverse(); foreach (var id in res.nodeIds) { var p = byId[id].position; res.waypoints.Add(new Vector3(p[0], p[1], p[2])); }',
+  '            res.nodeIds.Reverse(); foreach (var id in res.nodeIds) { res.waypoints.Add(AshfoxGltfSpace.ToUnity(byId[id].position)); }',
   '            return res;',
   '        }',
   '        public List<AshfoxWorldZone> ZonesAt(float wx, float wz)',
   '        {',
   '            var hits = new List<AshfoxWorldZone>();',
+  '            wx = AshfoxGltfSpace.ToGltfX(wx);',
   '            if (Manifest.zones != null) foreach (var z in Manifest.zones) if (wx >= z.bounds.minX && wx <= z.bounds.maxX && wz >= z.bounds.minZ && wz <= z.bounds.maxZ) hits.Add(z);',
   '            return hits;',
   '        }',
@@ -164,7 +168,7 @@ export const CS_WORLD_METHODS: readonly string[] = [
   '                while (p < block.Length) {',
   "                    int s = block.IndexOf('[', p); int e = s >= 0 ? block.IndexOf(']', s + 1) : -1; if (e < 0) break;",
   "                    string[] parts = block.Substring(s + 1, e - s - 1).Split(',');",
-  '                    if (parts.Length >= 3 && float.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out float x) && float.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float y) && float.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float zz)) z.spawnPoints.Add(new Vector3(x, y, zz));',
+  '                    if (parts.Length >= 3 && float.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out float x) && float.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float y) && float.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float zz)) z.spawnPoints.Add(AshfoxGltfSpace.ToUnity(new Vector3(x, y, zz)));',
   '                    p = e + 1;',
   '                }',
   '            }',
