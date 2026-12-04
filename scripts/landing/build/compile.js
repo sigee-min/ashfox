@@ -68,6 +68,18 @@ const collectWorldPackage = (dir, expId, outputRelDir) => {
   };
 };
 
+const syncWorkspaceCaches = (root, temp, workspaces) => {
+  if (process.env.ASHFOX_NO_CACHE === '1') return;
+  for (const rel of workspaces) {
+    const wsDir = path.dirname(rel);
+    const srcCache = path.join(temp, wsDir, '.ashfox-cache');
+    if (!fs.existsSync(srcCache)) continue;
+    const dstCache = path.join(root, wsDir, '.ashfox-cache');
+    fs.rmSync(dstCache, { recursive: true, force: true });
+    fs.cpSync(srcCache, dstCache, { recursive: true });
+  }
+};
+
 const compileAllAssets = async (root, temp) => {
   const showcaseRoot = path.join(root, 'showcase');
   fs.cpSync(showcaseRoot, path.join(temp, 'showcase'), {
@@ -81,7 +93,9 @@ const compileAllAssets = async (root, temp) => {
     },
   });
   // Main showcase plus every per-game pack workspace under showcase/packs/*.
-  const byId = await collectExportDirectories(listShowcaseWorkspaces(root), temp);
+  const workspaces = listShowcaseWorkspaces(root);
+  const byId = await collectExportDirectories(workspaces, temp);
+  syncWorkspaceCaches(root, temp, workspaces);
   const compiled = new Map();
   for (const entry of ASSET_CATALOG) {
     const expId = entry.exportId || entry.id;

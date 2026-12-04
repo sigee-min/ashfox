@@ -5,14 +5,6 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 export const BROWSER_CASES = [
-  ['landing', 1440, false, false],
-  ['landing', 390, false, false],
-  ['landing', 320, false, false],
-  ['landing', 390, true, false],
-  ['landing', 390, true, true],
-  ['landing', 1440, false, false, '/ko/'],
-  ['landing', 390, false, false, '/ko/'],
-  ['landing', 320, true, true, '/ko/'],
   ['studio', 1440, false, false, '/assets/'],
   ['studio', 390, false, false, '/ko/assets/'],
   ['studio', 320, false, false, '/assets/'],
@@ -24,6 +16,14 @@ export const BROWSER_CASES = [
     false,
     '/assets/?source=stdlib&std=std/model/nature/tree',
   ],
+  ['landing', 1440, false, false],
+  ['landing', 390, false, false],
+  ['landing', 320, false, false],
+  ['landing', 390, true, false],
+  ['landing', 390, true, true],
+  ['landing', 1440, false, false, '/ko/'],
+  ['landing', 390, false, false, '/ko/'],
+  ['landing', 320, true, true, '/ko/'],
   ['docs', 1440, false, false, '/ko/docs/guides/install/'],
   ['docs', 390, false, false, '/docs/guides/install/'],
 ];
@@ -63,7 +63,7 @@ const launchCaseBrowser = ({ port, width, reduced, profile, state }) =>
     });
   });
 
-export const runBrowserCase = async ({ server, state }, testCase) => {
+export const runBrowserCase = async ({ server, state }, testCase, caseIndex = 0) => {
   const [mode, width, reduced, missing, locale = '/'] = testCase;
   state.testMode = mode;
   state.localePath = locale;
@@ -78,7 +78,7 @@ export const runBrowserCase = async ({ server, state }, testCase) => {
       state,
     });
     await writeFile(
-      path.join(tmpdir(), `ashfox-landing-browser-${mode}-${width}.json`),
+      path.join(tmpdir(), `ashfox-landing-browser-${mode}-${width}-${caseIndex}.json`),
       JSON.stringify(report, null, 2),
     );
     assert.equal(
