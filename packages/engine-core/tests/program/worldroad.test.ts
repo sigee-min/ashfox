@@ -101,10 +101,11 @@ world voxel_road_probe {
       lod0Mats.length,
       `chunk (${chunk.cx},${chunk.cz}) LOD0 drawCalls must match terrain(+water) materials (${matNames})`,
     );
-    // Terrain is one primitive; water (when present) is its own LOD0 mesh on a child node.
+    // Terrain is one primitive; water and flora (when present) are separate LOD0 meshes on child nodes.
     assert.equal(glbJson.meshes[0]!.primitives.length, 1);
     const lod0Water = glbJson.meshes.filter((m) => m.name === `${glbJson.meshes[0]!.name}_water`);
-    assert.equal(1 + lod0Water.length, lod0Mats.length);
+    const lod0Flora = glbJson.meshes.filter((m) => m.name === `${glbJson.meshes[0]!.name}_flora`);
+    assert.equal(1 + lod0Water.length + lod0Flora.length, lod0Mats.length);
   }
 
   const cobbleTiles = new Set<string>();

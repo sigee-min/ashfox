@@ -99,6 +99,7 @@ export type {
 export {
   DEFAULT_ASHFOX_SETTINGS,
   SettingsInputError,
+  hasSettingsOverride,
   resolveSettings,
   resolveSettingsValue,
   validateSettingsLayer,
