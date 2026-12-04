@@ -40,7 +40,7 @@
   "proof2Title": "오디오 스펙트럼 및 픽셀 감사",
   "proof2Desc": "12kHz 초과 초고역 에너지, 협대역 치찰음, 스테레오 IACC, 루프 이음새, 픽셀 외곽선 무결성을 전달 전 채점합니다.",
   "proof3Title": "바이트 동일 SHA-256 기준선",
-  "proof3Desc": "동일한 .ashfox 소스와 워크스페이스 락은 198개 내장 std/ 모듈 전반에서 바이트 단위 동일 출력을 보장합니다.",
+  "proof3Desc": "동일한 .ashfox 소스와 워크스페이스 락은 218개 내장 std/ 모듈 전반에서 바이트 단위 동일 출력을 보장합니다.",
   "workflowLinkRef": "DSL 문법 레퍼런스",
   "workflowLinkObserve": "렌더 및 check 가이드",
   "workflowLinkSdk": "런타임 SDK 및 훅",

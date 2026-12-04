@@ -5,21 +5,21 @@ const checkStdlibDomainsAndSearch = async ({ w, q, qa, until, check }) => {
   q('[data-studio-mode-btn="gallery"]').click();
   q('[data-source-tab="stdlib"]').click();
   await until(
-    () => qa('[data-stdlib-card]').length === 211 && w.location.search.includes('source=stdlib'),
-    'Stdlib catalog did not load 211 cards',
+    () => qa('[data-stdlib-card]').length === 218 && w.location.search.includes('source=stdlib'),
+    'Stdlib catalog did not load 218 cards',
   );
   const visibleStd = () =>
     qa('[data-stdlib-card]').filter((c) => !c.hidden && w.getComputedStyle(c).display !== 'none')
       .length;
-  check(visibleStd() === 211, 'Expected 211 visible stdlib cards');
+  check(visibleStd() === 218, 'Expected 218 visible stdlib cards');
   for (const [domain, expected] of [
     ['core', 24],
     ['model', 67],
     ['structure', 22],
     ['vfx', 41],
-    ['sprite', 25],
+    ['sprite', 32],
     ['sound', 32],
-    ['all', 211],
+    ['all', 218],
   ]) {
     q(`[data-stdlib-domain-tab="${domain}"]`).click();
     check(
@@ -100,7 +100,7 @@ const runStudioChecks = async (ctx) => {
   );
   document.documentElement.dataset.result = 'passed';
   document.querySelector('#status').textContent =
-    `passed: studio ${total} catalog + 211 stdlib + gallery/workbench + 3d/2d/audio + tabs`;
+    `passed: studio ${total} catalog + 218 stdlib + gallery/workbench + 3d/2d/audio + tabs`;
 };
 
 const runStudioDeeplinkChecks = async ({ w, d, q, until, check }) => {

@@ -487,11 +487,20 @@
         "source": "packages/engine-core/src/compiler/",
         "targets": [
           "packages/engine-core/src/commands/",
+          "packages/engine-core/src/export/",
+          "packages/engine-core/src/sdk/",
           "packages/engine-core/src/validation/"
         ]
       },
       {
         "source": "packages/engine-core/src/hooks/",
+        "targets": [
+          "packages/engine-core/src/compiler/",
+          "packages/engine-core/src/export/"
+        ]
+      },
+      {
+        "source": "packages/engine-core/src/model/",
         "targets": [
           "packages/engine-core/src/compiler/",
           "packages/engine-core/src/export/"
