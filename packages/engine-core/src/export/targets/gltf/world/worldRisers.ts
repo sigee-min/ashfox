@@ -230,7 +230,11 @@ const measureRiserSpan = (
   return span;
 };
 
-/** Emits greedy riser spans along one grid row/column in `d` direction. */
+/**
+ * Emits greedy riser spans along one grid row/column in `d` direction. Textured meshes split
+ * each span per atlas tile (`riserTileM`, at least 2 m, since atlas tiles cannot wrap); an
+ * untextured mesh passes `Infinity` and gets one quad per run and band.
+ */
 export const emitRiserLine = (
   product: WorldProduct,
   scratch: ChunkColumnScratch,
@@ -242,6 +246,7 @@ export const emitRiserLine = (
   d: RiserDir,
   u: number,
   buf: GreedyMeshBuffers,
+  riserTileM = Math.max(2, stepM),
 ): void => {
   const { heights, keys, tiles } = scratch;
   const fixed = (d.axis === 'x' ? originX : originZ) + (u + (d.sign > 0 ? 1 : 0)) * stepM;
@@ -285,7 +290,7 @@ export const emitRiserLine = (
       h,
       tiles[idx]!,
       cuts,
-      Math.max(2, stepM),
+      riserTileM,
     );
     v += span;
   }

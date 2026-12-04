@@ -36,6 +36,7 @@ import {
   readLandform,
   readNum,
   readPositiveNum,
+  readWorldHeight,
   readRouteKind,
   readSlopeLimit,
   readBiomeList,
@@ -46,6 +47,7 @@ import {
   readWaypoint,
   readWaypointList,
 } from './parseSpec';
+import { assertTerrainMeshBudget, assertTerrainSize } from './terrainBudget';
 
 const TERRAIN_KEYS = new Set([
   'size',
@@ -263,9 +265,7 @@ const readTerrainChunkQuads = (
 export const parseTerrainBlock = (stmt: AshfoxNamedBlock, file: string): ParsedTerrainBlock => {
   const { exprs, erosionBlock, hydrologyBlock } = splitTerrainSubBlocks(stmt, file);
   const size = exprs.has('size') ? readPositiveNum(exprs.get('size')!, file, 'terrain size') : 512;
-  if (size < 64 || size > 16384) {
-    return failWorld(file, stmt.span, 'terrain size in [64, 16384]', String(size));
-  }
+  assertTerrainSize(size, exprs.get('size')?.span ?? stmt.span, file);
   const chunkSize = exprs.has('chunk_size')
     ? readPositiveNum(exprs.get('chunk_size')!, file, 'chunk_size')
     : Math.min(128, size);
@@ -279,9 +279,21 @@ export const parseTerrainBlock = (stmt: AshfoxNamedBlock, file: string): ParsedT
     );
   }
   const chunkQuads = readTerrainChunkQuads(exprs, size, chunkSize, chunksPerAxis, stmt, file);
-  const seaLevel = exprs.has('sea_level') ? readNum(exprs.get('sea_level')!, file) : 0;
+  assertTerrainMeshBudget(
+    { size, chunkSize, chunksPerAxis, chunkQuads },
+    {
+      size: exprs.get('size')?.span,
+      chunkSize: exprs.get('chunk_size')?.span,
+      chunkQuads: exprs.get('chunk_quads')?.span,
+      block: stmt.span,
+    },
+    file,
+  );
+  const seaLevel = exprs.has('sea_level')
+    ? readWorldHeight(exprs.get('sea_level')!, file, 'sea_level')
+    : 0;
   const oceanFloor = exprs.has('ocean_floor')
-    ? readNum(exprs.get('ocean_floor')!, file)
+    ? readWorldHeight(exprs.get('ocean_floor')!, file, 'ocean_floor')
     : seaLevel - 24;
   if (oceanFloor >= seaLevel) {
     return failWorld(file, stmt.span, 'ocean_floor < sea_level', `${oceanFloor} >= ${seaLevel}`);
@@ -326,7 +338,9 @@ export const parseRegionBlock = (stmt: AshfoxNamedBlock, file: string): WorldReg
     landform,
     at: exprs.has('at') ? readVec2(exprs.get('at')!, file) : ([0, 0] as const),
     radius,
-    elevation: exprs.has('elevation') ? readNum(exprs.get('elevation')!, file) : 85,
+    elevation: exprs.has('elevation')
+      ? readWorldHeight(exprs.get('elevation')!, file, 'region elevation')
+      : 85,
     climate: exprs.has('climate') ? readClimate(exprs.get('climate')!, file) : 'temperate',
     blend,
     coastalPlain,
@@ -388,7 +402,7 @@ export const parseSettlementBlock = (stmt: AshfoxNamedBlock, file: string): Worl
       blend: flatProps.has('blend')
         ? readPositiveNum(flatProps.get('blend')!, file, 'flatten.blend')
         : radius * 0.35,
-      ...(elevExpr ? { elevation: readNum(elevExpr, file) } : {}),
+      ...(elevExpr ? { elevation: readWorldHeight(elevExpr, file, 'settlement elevation') } : {}),
     },
     places,
   };

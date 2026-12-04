@@ -1,4 +1,7 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
+import { worldHorizonStep } from '../../../../project/world/limits';
+
+export { worldHorizonStep };
 import { GltfBinaryWriter } from '../mesh/binary';
 import type { GltfDocument } from '../contract';
 import { buildGlb } from '../mesh/glb';
@@ -305,6 +308,7 @@ export const buildGreedyVoxelRegionMesh = (
   spanM: number,
   stepM: number,
   skirtDepth: number,
+  riserTileM?: number,
 ): GreedyVoxelRegion => {
   const n = Math.max(1, Math.round(spanM / stepM));
   const actualStep = spanM / n;
@@ -320,7 +324,19 @@ export const buildGreedyVoxelRegionMesh = (
   greedyTopFaces(scratch, n, originX, originZ, actualStep, terrain);
   for (const d of RISER_DIRS) {
     for (let u = 0; u < n; u += 1) {
-      emitRiserLine(product, scratch, n, originX, originZ, actualStep, skirtDepth, d, u, terrain);
+      emitRiserLine(
+        product,
+        scratch,
+        n,
+        originX,
+        originZ,
+        actualStep,
+        skirtDepth,
+        d,
+        u,
+        terrain,
+        riserTileM,
+      );
     }
   }
   appendRegionFeatures(product, originX, originZ, spanM, terrain);
@@ -344,10 +360,6 @@ const HORIZON_TERRAIN_MATERIAL = {
   pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 0.94 },
 };
 
-/** Horizon sampling step in metres: one cell per size/32, clamped to 8..16. */
-export const worldHorizonStep = (size: number): number =>
-  Math.max(8, Math.min(16, Math.round(size / 32)));
-
 /**
  * Horizon water sits half a water quantum (0.25) below its level, so it never shares a plane with
  * chunk water (0.25 grid) or quantized terrain tops when the backdrop draws beneath loaded chunks.
@@ -362,18 +374,19 @@ const biasWaterHeight = (water: GreedyMeshBuffers): GreedyMeshBuffers => {
 
 /**
  * Builds the macro voxel horizon (`world_horizon.glb`): one opaque terrain draw and, when the
- * world has water, one separate water node/mesh with the shared water material.
+ * world has water, one separate water node/mesh with the shared water material. It carries
+ * vertex colours only (no UVs), so risers are one quad per run instead of one per atlas tile.
  */
 export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
   const hf = product.heightfield;
-  const stepM = worldHorizonStep(hf.size);
   const reg = buildGreedyVoxelRegionMesh(
     product,
     -hf.size * 0.5,
     -hf.size * 0.5,
     hf.size,
-    stepM,
+    worldHorizonStep(hf.size),
     4,
+    Number.POSITIVE_INFINITY,
   );
   const vertCount = reg.terrain.positions.length / 3;
   for (let i = 0; i < vertCount; i += 1) {

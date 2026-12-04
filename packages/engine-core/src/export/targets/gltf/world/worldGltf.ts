@@ -1,6 +1,6 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { encodeChunkNavBin } from '../../../../compiler/world/navGraph';
-import { computeWorldBaseStep } from '../../../../compiler/world/noise';
+import { computeWorldBaseStep } from '../../../../project/world/limits';
 import { canonicalJsonString } from '../../../../canonicalJson';
 import { GltfBinaryWriter } from '../mesh/binary';
 import type { GltfMesh, GltfNode } from '../contract';

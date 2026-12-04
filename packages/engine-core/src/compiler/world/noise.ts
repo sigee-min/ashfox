@@ -1,4 +1,5 @@
 import { clamp01 } from '@ashfox/internal-contracts';
+import { computeWorldBaseStep } from '../../project/world/limits';
 
 const smin = (a: number, b: number, k: number): number => {
   if (k <= 1e-5) return Math.min(a, b);
@@ -86,11 +87,6 @@ export const sampleGridBilinear = (
 
 export const gridWorldCoord = (index: number, gridSize: number, size: number): number =>
   -size * 0.5 + (index / (gridSize - 1)) * size;
-
-export const computeWorldBaseStep = (size: number, chunkSize: number, gridSize: number): number => {
-  const cellSize = size / Math.max(1, gridSize - 1);
-  return chunkSize <= 64 || cellSize === 1 ? 1 : Math.max(1, Math.round(cellSize));
-};
 
 export const sampleVoxelColumnElevation = (
   heights: Float32Array,

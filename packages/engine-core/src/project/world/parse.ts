@@ -42,7 +42,13 @@ import {
 } from './parseBlocks';
 import { parseBridgeBlock, parseCaveBlock, parsePoiBlock, parseTopPlaceStmt } from './parseExtra';
 import { parseLandmarkBlock, parseZoneBlock } from './parsePlay';
-import { failWorld, failWorldImport, readClimate, readLandform, readNum } from './parseSpec';
+import {
+  failWorld,
+  failWorldImport,
+  readClimate,
+  readLandform,
+  readWorldHeight,
+} from './parseSpec';
 
 interface WorldDraft {
   readonly file: string;
@@ -101,7 +107,8 @@ const handleTopAssign = (
   assertSimpleAssign(stmt, draft.file, failWorld);
   if (stmt.path === 'landform') draft.landform = readLandform(stmt.value, draft.file);
   else if (stmt.path === 'climate') draft.climate = readClimate(stmt.value, draft.file);
-  else if (stmt.path === 'elevation') draft.elevation = readNum(stmt.value, draft.file);
+  else if (stmt.path === 'elevation')
+    draft.elevation = readWorldHeight(stmt.value, draft.file, 'elevation');
   else {
     failWorld(draft.file, stmt.span, 'landform, climate, elevation, or outputs', stmt.path, [
       'landform',

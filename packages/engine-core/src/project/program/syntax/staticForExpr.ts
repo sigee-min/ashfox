@@ -1,6 +1,7 @@
 import type { SourceDiagnostic, SourceSpan } from '../../source/contract';
 import { ARITHMETIC_PRECEDENCE, tryParseBinaryExpr } from './exprCore';
 import { ALLOWED_NUMBER_UNITS, type ProgramToken } from './lex';
+import { PROGRAM_PARSE_NESTING_LIMIT } from './limits';
 
 export const MAX_STATIC_FOR_ITERS = 128;
 export const MAX_STATIC_FOR_DEPTH = 3;
@@ -24,6 +25,7 @@ interface EvalContext {
   readonly touched: WeakSet<ProgramToken>;
   readonly diagnostics: SourceDiagnostic[];
   readonly strict: boolean;
+  readonly nesting: { depth: number };
 }
 
 const NUMBER_RE = /^(-?(?:\d+(?:\.\d*)?|\.\d+))([A-Za-z%]*)$/;
@@ -209,8 +211,28 @@ const parseIdentPrimary = (
   );
 };
 
+const NESTING_CODE = 'program.nesting-limit';
+
+/** Same depth budget as the block parser; the folder runs first, so it must stop on its own. */
+const withNesting = <R>(ctx: EvalContext, span: SourceSpan, parse: () => R | null): R | null => {
+  if (ctx.nesting.depth >= PROGRAM_PARSE_NESTING_LIMIT) {
+    if (!ctx.diagnostics.some((entry) => entry.code === NESTING_CODE)) {
+      ctx.diagnostics.push(
+        staticForError(NESTING_CODE, 'Source nesting exceeds the parser limit.', span),
+      );
+    }
+    return null;
+  }
+  ctx.nesting.depth += 1;
+  try {
+    return parse();
+  } finally {
+    ctx.nesting.depth -= 1;
+  }
+};
+
 const parseParenPrimary = (ctx: EvalContext, index: number): EvalOutcome | null => {
-  const inner = parseArithmetic(ctx, index + 1);
+  const inner = withNesting(ctx, ctx.tokens[index]!.span, () => parseArithmetic(ctx, index + 1));
   if (!inner) return null;
   const close = ctx.tokens[inner.nextIndex];
   if (!close || close.kind !== 'symbol' || close.value !== ')') return null;
@@ -239,6 +261,7 @@ const parseArithmetic = (ctx: EvalContext, index: number): EvalOutcome | null =>
     current: () => ctx.tokens[pos],
     take: () => ctx.tokens[pos++]!,
     precedence: ARITHMETIC_PRECEDENCE,
+    withDepth: <R>(op: ProgramToken, parse: () => R): R => withNesting(ctx, op.span, parse) as R,
     primary: () => {
       const outcome = parsePrimary(ctx, pos);
       if (outcome) pos = outcome.nextIndex;
@@ -267,7 +290,14 @@ export const evalStaticIntBound = (
   env: ReadonlyMap<string, number>,
   diagnostics: SourceDiagnostic[],
 ): { readonly value: number; readonly nextIndex: number } | null => {
-  const ctx: EvalContext = { tokens, env, touched: new WeakSet(), diagnostics, strict: true };
+  const ctx: EvalContext = {
+    tokens,
+    env,
+    touched: new WeakSet(),
+    diagnostics,
+    strict: true,
+    nesting: { depth: 0 },
+  };
   const result = parseArithmetic(ctx, start);
   if (!result) return null;
   const span = tokens[start]?.span ?? tokens[tokens.length - 1]!.span;
@@ -298,11 +328,18 @@ export const tryFoldLoopExpression = (
   const first = tokens[start];
   const prev = tokens[start - 1];
   if (!first || (first.value === '(' && prev?.kind === 'identifier')) return null;
-  const ctx: EvalContext = { tokens, env, touched, diagnostics, strict: false };
+  const ctx: EvalContext = {
+    tokens,
+    env,
+    touched,
+    diagnostics,
+    strict: false,
+    nesting: { depth: 0 },
+  };
   const outcome = parseArithmetic(ctx, start);
   if (!outcome) {
     if (first.value === '(' && env.size > 0 && findUnitSuffixParenClose(tokens, start) !== null) {
-      parseArithmetic({ tokens, env, touched, diagnostics, strict: true }, start);
+      parseArithmetic({ ...ctx, strict: true }, start);
     }
     return null;
   }

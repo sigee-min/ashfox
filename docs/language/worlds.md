@@ -21,6 +21,8 @@ Native world files use `ashfox 1` followed by `world <name> { ... }` under `asse
 
 Scatter `biome` ids are closed and matched exactly: `ocean_floor`, `beach_sand`, `temperate_grass`, `temperate_forest`, `alpine_rock`, `snow_peak`, `tundra`, `desert_sand`, `savanna`, `tropical_rainforest`, `volcanic_basalt`, `riverbed`, or `any`. Any other name (for example `forest` or `grassland`) fails with `world.syntax` and lists the valid ids.
 
+Build budgets are closed ranges checked at parse time with `world.syntax`: `terrain size` is `64u`..`2048u` (the horizon keeps at most 128 columns per axis), the heightfield is at most 1025 samples per axis (`size / chunk_size * chunk_quads + 1`), LOD0 terrain is at most 1024 columns per axis (a `chunk_size` of 64 or less meshes 1 m columns), and every authored height (`sea_level`, `ocean_floor`, region, world, settlement and landmark `elevation`) is within `[-512, 512]`.
+
 Worlds take no `import` statements: no world block consumes an imported declaration, so an `import` fails with `world.import` instead of compiling as a silent no-op.
 
 ## Example

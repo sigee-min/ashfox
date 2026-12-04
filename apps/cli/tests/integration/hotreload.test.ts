@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,6 +15,19 @@ const runCli = (args: string[]) =>
   spawnSync(process.execPath, [cli, ...args], {
     encoding: 'utf8',
     timeout: 120000,
+  });
+
+const rawGet = (
+  url: string,
+  headers: Readonly<Record<string, string>>,
+): Promise<{ readonly status: number; readonly acao: string | undefined }> =>
+  new Promise((resolve, reject) => {
+    const req = http.get(url, { headers }, (res) => {
+      res.resume();
+      const acao = res.headers['access-control-allow-origin'];
+      resolve({ status: res.statusCode ?? 0, acao: Array.isArray(acao) ? acao[0] : acao });
+    });
+    req.on('error', reject);
   });
 
 const waitForUrl = (child: ReturnType<typeof spawn>): Promise<string> =>
@@ -190,7 +204,19 @@ const testDevHotReloadDistAndLatest = async (temp: string): Promise<void> => {
 
     const latestBeforeRes = await fetch(`${baseUrl}/events/latest.json`);
     assert.equal(latestBeforeRes.status, 200);
-    assert.equal(latestBeforeRes.headers.get('access-control-allow-origin'), '*');
+    assert.equal(latestBeforeRes.headers.get('access-control-allow-origin'), null);
+    // Security: only the server's own loopback authority, and CORS only for loopback pages.
+    const port = new URL(baseUrl).port;
+    const latestUrl = `${baseUrl}/events/latest.json`;
+    const gamePage = 'http://localhost:5173';
+    assert.deepEqual(await rawGet(latestUrl, { origin: gamePage }), {
+      status: 200,
+      acao: gamePage,
+    });
+    assert.equal((await rawGet(latestUrl, { origin: 'https://evil.example' })).status, 403);
+    assert.equal((await rawGet(latestUrl, { host: `evil.example:${port}` })).status, 403);
+    assert.equal((await rawGet(latestUrl, { host: `localhost:${port}` })).status, 200);
+    assert.equal((await rawGet(latestUrl, { host: 'localhost:1' })).status, 403);
     const latestBefore = (await latestBeforeRes.json()) as {
       type: string;
       assetId: string;
@@ -208,7 +234,6 @@ const testDevHotReloadDistAndLatest = async (temp: string): Promise<void> => {
 
     const manifestRes = await fetch(`${baseUrl}/dist/game/assets.json`);
     assert.equal(manifestRes.status, 200);
-    assert.equal(manifestRes.headers.get('access-control-allow-origin'), '*');
     assert.match(manifestRes.headers.get('content-type') ?? '', /application\/json/);
     const manifestJson = (await manifestRes.json()) as {
       assets: readonly { id: string; model?: string }[];
@@ -218,22 +243,22 @@ const testDevHotReloadDistAndLatest = async (temp: string): Promise<void> => {
 
     const glbRes = await fetch(`${baseUrl}/dist/game/${glbRel}`);
     assert.equal(glbRes.status, 200);
-    assert.equal(glbRes.headers.get('access-control-allow-origin'), '*');
     assert.equal(glbRes.headers.get('content-type'), 'model/gltf-binary');
     assert.ok((await glbRes.arrayBuffer()).byteLength > 0);
 
-    const preflight = await fetch(`${baseUrl}/dist/game/assets.json`, { method: 'OPTIONS' });
+    const preflight = await fetch(`${baseUrl}/dist/game/assets.json`, {
+      method: 'OPTIONS',
+      headers: { origin: 'http://127.0.0.1:5173' },
+    });
     assert.equal(preflight.status, 204);
-    assert.equal(preflight.headers.get('access-control-allow-origin'), '*');
+    assert.equal(preflight.headers.get('access-control-allow-origin'), 'http://127.0.0.1:5173');
 
     const traversal = await fetch(`${baseUrl}/dist/../.ashfoxworkspace`);
     assert.equal(traversal.status, 404);
-    assert.equal(traversal.headers.get('access-control-allow-origin'), '*');
 
     const sseAbort = new AbortController();
     const sseRes = await fetch(`${baseUrl}/events`, { signal: sseAbort.signal });
     assert.equal(sseRes.status, 200);
-    assert.equal(sseRes.headers.get('access-control-allow-origin'), '*');
     const reader = sseRes.body!.getReader();
     const decoder = new TextDecoder();
     const first = await reader.read();

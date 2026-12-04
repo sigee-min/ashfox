@@ -24,6 +24,7 @@ import {
   readIdent,
   readNum,
   readPositiveNum,
+  readWorldHeight,
   readVec2,
 } from './parseSpec';
 
@@ -60,8 +61,9 @@ export const parseLandmarkBlock = (stmt: AshfoxNamedBlock, file: string): WorldL
   const visExpr = exprs.get('visibility_from');
   const visItems = !visExpr ? [] : visExpr.kind === 'list' ? visExpr.elements : [visExpr];
   const elevExpr = exprs.get('elevation') ?? exprs.get('height');
+  if (elevExpr) readPositiveNum(elevExpr, file, 'landmark elevation');
   const elevation = elevExpr
-    ? readPositiveNum(elevExpr, file, 'landmark elevation')
+    ? readWorldHeight(elevExpr, file, 'landmark elevation')
     : LANDMARK_HEIGHTS[kind];
   return {
     name,

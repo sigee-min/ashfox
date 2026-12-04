@@ -26,10 +26,33 @@ export interface DevServerHandle {
   readonly close: () => Promise<void>;
 }
 
-const CORS_HEADERS: Readonly<Record<string, string>> = {
-  'access-control-allow-origin': '*',
-  'access-control-allow-methods': 'GET, HEAD, POST, OPTIONS',
-  'access-control-allow-headers': 'Content-Type',
+type Headers = Readonly<Record<string, string>>;
+
+const LOOPBACK_HOSTNAMES: ReadonlySet<string> = new Set(['127.0.0.1', 'localhost', '[::1]']);
+const LOOPBACK_ORIGIN_RE = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?$/;
+
+/**
+ * The dev server only answers its own loopback authority (DNS-rebinding guard) and only
+ * grants CORS to loopback pages, such as a local game using the hot-reload SDK; any other
+ * website is refused instead of reading unreleased outputs.
+ */
+const isOwnHost = (host: string | undefined, port: number): boolean => {
+  if (!host) return false;
+  const sep = host.lastIndexOf(':');
+  return (
+    sep > 0 && host.slice(sep + 1) === String(port) && LOOPBACK_HOSTNAMES.has(host.slice(0, sep))
+  );
+};
+
+const corsHeadersFor = (origin: string | undefined): Headers | null => {
+  if (origin === undefined) return {};
+  if (!LOOPBACK_ORIGIN_RE.test(origin)) return null;
+  return {
+    'access-control-allow-origin': origin,
+    'access-control-allow-methods': 'GET, HEAD, POST, OPTIONS',
+    'access-control-allow-headers': 'Content-Type',
+    vary: 'Origin',
+  };
 };
 
 const MIME_BY_EXT: Readonly<Record<string, string>> = {
@@ -53,10 +76,13 @@ const MIME_BY_EXT: Readonly<Record<string, string>> = {
 const mimeTypeForPath = (filePath: string): string =>
   MIME_BY_EXT[path.extname(filePath).toLowerCase()] ?? 'application/octet-stream';
 
+const responseCors = new WeakMap<http.ServerResponse, Headers>();
+const corsOf = (res: http.ServerResponse): Headers => responseCors.get(res) ?? {};
+
 const sendJson = (res: http.ServerResponse, status: number, body: unknown): void => {
   const payload = JSON.stringify(body);
   res.writeHead(status, {
-    ...CORS_HEADERS,
+    ...corsOf(res),
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
   });
@@ -136,7 +162,7 @@ const handleDistRequest = (
     return;
   }
   res.writeHead(200, {
-    ...CORS_HEADERS,
+    ...corsOf(res),
     'content-type': mimeTypeForPath(relPath),
     'content-length': String(bytes.byteLength),
     'cache-control': 'no-store',
@@ -182,7 +208,7 @@ const handleEventsRequest = (
   sseClients: Set<http.ServerResponse>,
 ): void => {
   res.writeHead(200, {
-    ...CORS_HEADERS,
+    ...corsOf(res),
     'content-type': 'text/event-stream; charset=utf-8',
     'cache-control': 'no-cache',
     connection: 'keep-alive',
@@ -201,12 +227,20 @@ const createRequestHandler =
       readonly latestEvent: DevAssetUpdateEvent | null;
     },
     sseClients: Set<http.ServerResponse>,
+    getPort: () => number,
     distRoot?: string,
     onSelect?: DevSelectHandler,
   ): http.RequestListener =>
   (req, res) => {
+    const cors = corsHeadersFor(req.headers.origin);
+    if (!isOwnHost(req.headers.host, getPort()) || cors === null) {
+      res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('Forbidden');
+      return;
+    }
+    responseCors.set(res, cors);
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, CORS_HEADERS);
+      res.writeHead(204, cors);
       res.end();
       return;
     }
@@ -231,7 +265,7 @@ const createRequestHandler =
       handleDistRequest(req, res, reqUrl.pathname, distFiles, distRoot);
       return;
     }
-    res.writeHead(404, CORS_HEADERS);
+    res.writeHead(404, cors);
     res.end('Not found');
   };
 
@@ -255,11 +289,13 @@ export const startDevServer = async (
   let latestEvent: DevAssetUpdateEvent | null =
     initial.assetUpdate ?? (initial.state.ok ? fallbackAssetEvent(initial.state) : null);
   const sseClients = new Set<http.ServerResponse>();
+  let boundPort = requestedPort;
   const server = http.createServer(
     createRequestHandler(
       renderDevViewerHtml(),
       () => ({ state, distFiles, latestEvent }),
       sseClients,
+      () => boundPort,
       distRoot,
       onSelect,
     ),
@@ -273,6 +309,7 @@ export const startDevServer = async (
   });
   const addr = server.address();
   const port = typeof addr === 'object' && addr ? addr.port : requestedPort;
+  boundPort = port;
   return {
     port,
     url: `http://127.0.0.1:${port}`,
