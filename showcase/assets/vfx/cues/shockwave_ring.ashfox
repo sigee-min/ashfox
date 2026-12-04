@@ -1,0 +1,6 @@
+ashfox 1
+// Declares cue id "shockwave_ring" for showcase motions, instantiated from std/vfx/impact/shockwave.
+vfx shockwave_ring {
+  import "std/vfx/impact/shockwave" as k;
+  use k.ShockwaveRing;
+}

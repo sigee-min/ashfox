@@ -190,7 +190,7 @@ model goblin_war_totem {
     track charm_l.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.25s = (28deg, 0deg, -20deg) ease_out; key 0.7s = (-12deg, 0deg, 8deg) ease_in_out; key 1.2s = (0deg, 0deg, 0deg) smooth; }
     track charm_r.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.25s = (28deg, 0deg, 20deg) ease_out; key 0.7s = (-12deg, 0deg, -8deg) ease_in_out; key 1.2s = (0deg, 0deg, 0deg) smooth; }
     cue 0.2s vfx "shaman_frenzy" at crown;
-    cue 0.22s sound "goblin_war_cry" at crown;
+    cue 0.22s sound "rally_horn" at crown;
   }
 
   motion topple for TotemRig {

@@ -118,7 +118,7 @@ model abyssal_colossus {
     track chest_core.scale { key 0s = (1, 1, 1) smooth; key 1.4s = (1.14, 1.14, 1.14) ease_in_out; key 2.8s = (1, 1, 1) smooth; }
     track arm_upper_l.rotation { key 0s = (8deg, 0deg, -8deg) smooth; key 1.4s = (14deg, 0deg, -12deg) ease_in_out; key 2.8s = (8deg, 0deg, -8deg) smooth; }
     track arm_upper_r.rotation { key 0s = (8deg, 0deg, 8deg) smooth; key 1.4s = (14deg, 0deg, 12deg) ease_in_out; key 2.8s = (8deg, 0deg, 8deg) smooth; }
-    cue 0.7s vfx "crystal_pulse" at core_aura;
+    cue 0.7s vfx "arcane_pulse" at core_aura;
   }
 
   motion colossus_slam for boss.BossMultiRig {
@@ -129,7 +129,7 @@ model abyssal_colossus {
     track arm_upper_r.rotation { key 0s = (0deg, 0deg, 8deg) ease_in; key 0.35s = (148deg, 0deg, 14deg) ease_out; key 0.65s = (36deg, 0deg, 8deg) snap; key 1.2s = (0deg, 0deg, 8deg) smooth; }
     track arm_lower_l.rotation { key 0s = (0deg, 0deg, 0deg) ease_in; key 0.35s = (-20deg, 0deg, 0deg) ease_out; key 0.65s = (22deg, 0deg, 0deg) snap; key 1.2s = (0deg, 0deg, 0deg) smooth; }
     track arm_lower_r.rotation { key 0s = (0deg, 0deg, 0deg) ease_in; key 0.35s = (-20deg, 0deg, 0deg) ease_out; key 0.65s = (22deg, 0deg, 0deg) snap; key 1.2s = (0deg, 0deg, 0deg) smooth; }
-    cue 0.65s sound "colossus_slam" at slam_origin;
+    cue 0.65s sound "warlord_impact" at slam_origin;
   }
 
   settings { density = 16; forward = north; profile = creature; }

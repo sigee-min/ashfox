@@ -189,7 +189,7 @@ model coop_medic {
     track right_leg.rotation { key 0s = (-12deg, 0deg, 6deg) smooth; key 1.6s = (-12deg, 0deg, 6deg) smooth; }
     track right_shin.rotation { key 0s = (-76deg, 0deg, 0deg) smooth; key 1.6s = (-76deg, 0deg, 0deg) smooth; }
     track right_foot.rotation { key 0s = (-48deg, 0deg, 0deg) smooth; key 1.6s = (-48deg, 0deg, 0deg) smooth; }
-    cue 0.4s sound "medkit_zip" at chest;
+    cue 0.4s sound "medkit_use" at chest;
   }
 
   settings { density = 16; forward = north; profile = creature; }

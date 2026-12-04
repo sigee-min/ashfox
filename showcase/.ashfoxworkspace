@@ -148,7 +148,12 @@
           { "name": "crossbow_bolt", "path": "crossbow_bolt.ashfox" },
           { "name": "gold_burst", "path": "gold_burst.ashfox" },
           { "name": "holy_aura", "path": "holy_aura.ashfox" },
-          { "name": "troll_roar_breath", "path": "troll_roar_breath.ashfox" }
+          { "name": "troll_roar_breath", "path": "troll_roar_breath.ashfox" },
+          { "name": "arcane_pulse", "path": "cues/arcane_pulse.ashfox" },
+          { "name": "arrow_streak", "path": "cues/arrow_streak.ashfox" },
+          { "name": "muzzle_flash", "path": "cues/muzzle_flash.ashfox" },
+          { "name": "shell_eject", "path": "cues/shell_eject.ashfox" },
+          { "name": "shockwave_ring", "path": "cues/shockwave_ring.ashfox" }
         ],
         "modules": [],
         "dependencies": []

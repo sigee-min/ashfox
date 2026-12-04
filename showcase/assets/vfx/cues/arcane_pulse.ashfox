@@ -1,0 +1,6 @@
+ashfox 1
+// Declares cue id "arcane_pulse" for showcase motions, instantiated from std/vfx/element/arcane.
+vfx arcane_pulse {
+  import "std/vfx/element/arcane" as k;
+  use k.ArcanePulse;
+}

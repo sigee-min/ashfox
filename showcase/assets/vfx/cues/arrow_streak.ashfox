@@ -1,0 +1,6 @@
+ashfox 1
+// Declares cue id "arrow_streak" for showcase motions, instantiated from std/vfx/weapon/arrow_streak.
+vfx arrow_streak {
+  import "std/vfx/weapon/arrow_streak" as k;
+  use k.ArrowStreak;
+}
