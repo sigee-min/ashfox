@@ -16,7 +16,7 @@ import {
   inferArchFromGridStates,
   resolveTrimProfile,
 } from '../../src/compiler/structure/trim/trimProfile';
-import { testStructureSource } from '../support/structureSource';
+import { testStructureSource } from '../support/structuresource';
 
 const validator = require('gltf-validator');
 

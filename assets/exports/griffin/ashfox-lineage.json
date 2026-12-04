@@ -13,11 +13,11 @@
   "packageName": "models",
   "entryName": "griffin_boss",
   "entryPath": "assets/models/griffin_boss.ashfox",
-  "workspaceHash": "sha256:17a0355ba7806789d9ea02b3dbf4d9c5e321b70a394142642674d211d0609d7c",
-  "closureHash": "sha256:3582c338b12663c6fa0b2badc14203f51ee5a9228cc5b42d6b89257ae8288dbc",
-  "buildKey": "sha256:1091b5bd5d509e551c80b8e24064292c8dcea1d5a94e1dc0f0b38c8da6d39d84",
-  "compilerFingerprint": "ashfox-asset-compiler:workspace+design+anchored-pixels+parent-space-rig+typed-hir+instantiation+canonical:v1",
-  "productHash": "sha256:f5508fc4db4dd119d50faab2f65c06f931ee0e54411af1c0da37dbd2e4b1cf97",
+  "workspaceHash": "sha256:17ca78629768d7c121b043c643a2fa8a31b68284695ad2c55b2a28bd76a768a9",
+  "closureHash": "sha256:da84694898ec3668b394f33f8e401beb7b654188921d83ab016cc00ac27873ef",
+  "buildKey": "sha256:e717423ea80e6cad8aa2861f15dd6bbc22a2849bc56870aecddd839ff6870565",
+  "compilerFingerprint": "ashfox-asset-compiler:sha256:d66dff6fc9c4ef9f2fa87796a615b15edbdc5b3890c49d81f4b569ce8094daaf",
+  "productHash": "sha256:b11fbb91b3a3aef1d7379ef197adbecffdfc44a6905c1e43b7a4ea8c51930ba6",
   "textures": [
     {
       "id": "boss_plumage_a92bbcc1d3d6",
@@ -28,9 +28,9 @@
         "boss_plumage_a92bbcc1d3d6\u0000face_neutral",
         "boss_plumage_a92bbcc1d3d6\u0000face_screech"
       ],
-      "embeddedSha256": "sha256:7237ffcaa9fa78d4571efc9b20a9e56a1bb8e99dcc296e4dc5694b8c90fef8c6",
-      "pngSha256": "sha256:7237ffcaa9fa78d4571efc9b20a9e56a1bb8e99dcc296e4dc5694b8c90fef8c6",
-      "byteLength": 4039
+      "embeddedSha256": "sha256:7c1bad9db8b1a6487c14c506221a3c1e6bad08e289a3d45b7a434e675262bee5",
+      "pngSha256": "sha256:7c1bad9db8b1a6487c14c506221a3c1e6bad08e289a3d45b7a434e675262bee5",
+      "byteLength": 2920
     }
   ],
   "files": [
@@ -39,8 +39,8 @@
       "role": "model",
       "path": "griffin.glb",
       "contentType": "model/gltf-binary",
-      "sha256": "sha256:797c6e62efb1a0178fe89b6c87027104e30ecf5496e2f0ba9771628dfd64e992",
-      "byteLength": 48340
+      "sha256": "sha256:75cf05fcaf4d45163eb7e0e4ed91eb1fd8505827deeae4e221800d9b97062717",
+      "byteLength": 44228
     }
   ]
 }

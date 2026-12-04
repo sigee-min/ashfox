@@ -15,7 +15,7 @@ import {
 } from '../../src';
 
 import { classifyStructureTilePbr } from '../../src/compiler/structure/tiles/tilePbr';
-import { testStructureSource } from '../support/structureSource';
+import { testStructureSource } from '../support/structuresource';
 
 const loadStdLibs = (): Map<string, string> => {
   const stdDir = path.resolve(__dirname, '../../../../library/std');
@@ -443,46 +443,38 @@ const testEdgeCasesFromReview = (): void => {
   }`;
   const slotDecl = `cube head { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.head; }
     expression_slot face { origin = (-2u, 0u, -2u); size = (4u, 4u); u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u); neutral = skin.neutral; }`;
-  const badSlot = compileOne(
-    baseRigAndSettings(
-      slotDecl,
-      exprSurface,
-      `motion idle for R { duration = 1.0s; fps = 24; loop = loop; rest_relative = true; expression missing { at 0s = neutral; } }
-       motion attack for R { duration = 0.5s; fps = 24; loop = once; rest_relative = true; track root.rotation { key 0s = (0deg, 0deg, 0deg) step; } }`,
-    ),
-  );
-  assert.equal(badSlot.ok, false);
-  if (!badSlot.ok) {
-    assert.equal(
-      badSlot.diagnostics.some(
-        (d) =>
-          d.code === 'asset.invalid-expression-slot' ||
-          d.message.includes('asset.invalid-expression-slot'),
+  const assertHasCode = (res: ReturnType<typeof compileOne>, code: string): void => {
+    assert.equal(res.ok, false);
+    if (!res.ok) {
+      assert.equal(
+        res.diagnostics.some((d) => d.code === code || d.message.includes(code)),
+        true,
+        JSON.stringify(res.diagnostics),
+      );
+    }
+  };
+  assertHasCode(
+    compileOne(
+      baseRigAndSettings(
+        slotDecl,
+        exprSurface,
+        `motion idle for R { duration = 1.0s; fps = 24; loop = loop; rest_relative = true; expression missing { at 0s = neutral; } }
+         motion attack for R { duration = 0.5s; fps = 24; loop = once; rest_relative = true; track root.rotation { key 0s = (0deg, 0deg, 0deg) step; } }`,
       ),
-      true,
-      JSON.stringify(badSlot.diagnostics),
-    );
-  }
-  const badVar = compileOne(
-    baseRigAndSettings(
-      slotDecl,
-      exprSurface,
-      `motion idle for R { duration = 1.0s; fps = 24; loop = loop; rest_relative = true; expression face { at 0s = typo; } }
-       motion attack for R { duration = 0.5s; fps = 24; loop = once; rest_relative = true; track root.rotation { key 0s = (0deg, 0deg, 0deg) step; } }`,
     ),
+    'asset.invalid-expression-slot',
   );
-  assert.equal(badVar.ok, false);
-  if (!badVar.ok) {
-    assert.equal(
-      badVar.diagnostics.some(
-        (d) =>
-          d.code === 'asset.invalid-expression-variant' ||
-          d.message.includes('asset.invalid-expression-variant'),
+  assertHasCode(
+    compileOne(
+      baseRigAndSettings(
+        slotDecl,
+        exprSurface,
+        `motion idle for R { duration = 1.0s; fps = 24; loop = loop; rest_relative = true; expression face { at 0s = typo; } }
+         motion attack for R { duration = 0.5s; fps = 24; loop = once; rest_relative = true; track root.rotation { key 0s = (0deg, 0deg, 0deg) step; } }`,
       ),
-      true,
-      JSON.stringify(badVar.diagnostics),
-    );
-  }
+    ),
+    'asset.invalid-expression-variant',
+  );
 };
 
 const main = async (): Promise<void> => {
@@ -493,7 +485,6 @@ const main = async (): Promise<void> => {
   testEdgeCasesFromReview();
   console.log('pbr, extended primitives, and facial expressions tests ok');
 };
-
 const pending = main().catch((err) => {
   console.error(err);
   process.exit(1);

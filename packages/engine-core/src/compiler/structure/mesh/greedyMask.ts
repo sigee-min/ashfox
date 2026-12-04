@@ -43,6 +43,31 @@ export const ensureSliceScratch = (area: number): SliceScratch => {
   return SLICE_SCRATCH;
 };
 
+const registerTileSlot = (
+  byKey: Map<string, number>,
+  desc: BlockDescriptor,
+  dir: CubeFaceDirection,
+  axis: CachedBlockState['axis'],
+  tileIds: string[],
+  layers: BlockRenderLayer[],
+  repeatKeys: string[],
+  rotated: number[],
+): number => {
+  const tileId = tileForFace(desc, dir, { axis } as CachedBlockState);
+  const key = `${desc.layer}:${structureTileTextureId(desc.layer, tileId)}`;
+  const rot = isPillarSideRotated(desc, dir, axis) ? 1 : 0;
+  const slotKey = rot ? `${key}:r` : key;
+  const existing = byKey.get(slotKey);
+  if (existing !== undefined) return existing;
+  const tileIdx = layers.length;
+  byKey.set(slotKey, tileIdx);
+  layers.push(desc.layer);
+  tileIds.push(tileId);
+  repeatKeys.push(key);
+  rotated.push(rot);
+  return tileIdx;
+};
+
 export const buildTileTable = (ctx: MeshCtx): TileTable => {
   const count = ctx.grid.states.length;
   const stateDirTileIdx = new Int32Array(count * 6);
@@ -58,22 +83,18 @@ export const buildTileTable = (ctx: MeshCtx): TileTable => {
     if (desc.solidOpaque) isOpaque[v] = 1;
     if (desc.shape !== 'full') continue;
     isFull[v] = 1;
-    const state = ctx.parsedStates[v]!;
+    const axis = ctx.parsedStates[v]!.axis;
     for (let d = 0; d < 6; d += 1) {
-      const tileId = tileForFace(desc, DIRS6[d]!, state);
-      const key = `${desc.layer}:${structureTileTextureId(desc.layer, tileId)}`;
-      const rot = isPillarSideRotated(desc, DIRS6[d]!, state.axis) ? 1 : 0;
-      const slotKey = rot ? `${key}:r` : key;
-      let tileIdx = byKey.get(slotKey);
-      if (tileIdx === undefined) {
-        tileIdx = layers.length;
-        byKey.set(slotKey, tileIdx);
-        layers.push(desc.layer);
-        tileIds.push(tileId);
-        repeatKeys.push(key);
-        rotated.push(rot);
-      }
-      stateDirTileIdx[v * 6 + d] = tileIdx;
+      stateDirTileIdx[v * 6 + d] = registerTileSlot(
+        byKey,
+        desc,
+        DIRS6[d]!,
+        axis,
+        tileIds,
+        layers,
+        repeatKeys,
+        rotated,
+      );
     }
   }
   return {

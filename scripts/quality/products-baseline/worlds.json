@@ -7,27 +7,27 @@
     {
       "input": "showcase/.ashfoxworkspace",
       "ok": true,
-      "sourceHash": "sha256:165063a4ebb365ceb340554582f5486e0f0e9a61391d28dc14f73f1fd524f6ae",
+      "sourceHash": "sha256:a0c5c8a5fb5961b5153a0c448838667a28bbdf1ce9cc6ab36f5e79fcb736e3e3",
       "products": [
         {
           "entry": "worlds/aethelgard_openworld",
           "kind": "world",
           "world": "41493f8e7b4635b1cf6d8ad6a0535a479f59adeb4299a96d91a9fe9355f8b392",
-          "bundle": "10127ddb385a4ebaf4de036c176d3cafa8ea109d3852562d5ca3c2db01cbe24a",
+          "bundle": "a865e6e908a936497cabf63f7754c1584b8ab3e136405928163edd3d5dbd8070",
           "audit": "ba5479305dde068fccdf584b7cef05ec4667d5338a6a530aef6d4167262ae39a"
         },
         {
           "entry": "worlds/frostspire_basin",
           "kind": "world",
           "world": "1f31bf919f3a089c5766e7864da9fd254d9599a59e4c163a585075b41232b8e5",
-          "bundle": "26f692695c6ffc8bd3e10657ec34f3a9cfa781b75b72d1f03559b66846a903d0",
+          "bundle": "d8ad4812520f3eb0ce5041e713259215de6a089b83fc90edf54d8041e4d5cb5e",
           "audit": "8e00bb42c03b9f67fc14468acda58cc717aeab1a8e5b141bf50efa8445eb4235"
         },
         {
           "entry": "worlds/thornhold_basin",
           "kind": "world",
           "world": "b33cc4791c9ae85ef5e6e4c36503ad84be38896965f6d4a1e2ef224e2fcdfa83",
-          "bundle": "6c6f0bcb9ad464a87445f6b50c6f57891aa16f9be710060a20032d2f51ed52ad",
+          "bundle": "0c9eb65b11c639dd8806d18512422358cc16d650d63c077db91ab6d968a61c20",
           "audit": "09bba98fd19964463f92aa7895b9d4c500b4d85080ab00bb54f79bfe92981a7e"
         }
       ],
@@ -298,7 +298,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/world_horizon.glb",
-          "sha256": "46b42d7518ee8221f5489f1ca94e17261a8c2d4c2923d338682c5f4f15a8e453"
+          "sha256": "00f8c542740c18180457e068598d619e166712160fc9f288d674c1a9fca72617"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_0_0.glb",
@@ -566,7 +566,7 @@
         },
         {
           "path": "assets/frostspire_basin/world_horizon.glb",
-          "sha256": "deea76e91e97b2c80640537d82d9b472d89b321fb2cdf1d037786b65aa5ec219"
+          "sha256": "6ecc01ecd862da2c5b6843d0ca91b63f369a86497f0a90740368d158fffe1f65"
         },
         {
           "path": "assets/thornhold_basin/chunks/c_0_0.glb",
@@ -834,7 +834,7 @@
         },
         {
           "path": "assets/thornhold_basin/world_horizon.glb",
-          "sha256": "2d0d931a638577ee747396532f0814b379b1932b408d2065b679a761b73a7c64"
+          "sha256": "c3127fb6b01bbc0975ce719e3b75c6f3d468e69bc4b76439b2e7e4eb63cbe618"
         }
       ]
     }

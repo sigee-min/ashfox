@@ -23,7 +23,7 @@ import {
   synthesizeNormalMapPngBase64,
 } from '../../src/textures/normalMap';
 import { hexToOklch } from '../../src/textures/oklch';
-import { testStructureSource } from '../support/structureSource';
+import { testStructureSource } from '../support/structuresource';
 
 const validator = require('gltf-validator') as {
   validateBytes: (data: Uint8Array) => Promise<{

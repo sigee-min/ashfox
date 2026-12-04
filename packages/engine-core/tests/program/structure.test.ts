@@ -14,7 +14,7 @@ import {
   type DirectoryFile,
   type StructureSourceUnit,
 } from '../../src/index';
-import { testStructureSource } from '../support/structureSource';
+import { testStructureSource } from '../support/structuresource';
 
 const validator = require('gltf-validator');
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
@@ -202,16 +202,11 @@ structure s {
   palette { a = "minecraft:stone"; b = "minecraft:cobblestone"; }
   box { from = (0b, 0b, 0b); to = (2b, 0b, 2b); block = a; }
 }`;
+  const unusedUnits = new Map([['u.ashfox', parseStructureSource(unusedPalette, 'u.ashfox')]]);
   assert.throws(
-    () =>
-      compileStructureUnits(
-        'u.ashfox',
-        new Map([['u.ashfox', parseStructureSource(unusedPalette, 'u.ashfox')]]),
-        {},
-        relativePosix,
-      ),
-    (err: unknown) =>
-      err instanceof StructureInputError && err.detail.code === 'structure.unused-palette',
+    () => compileStructureUnits('u.ashfox', unusedUnits, {}, relativePosix),
+    (e: unknown) =>
+      e instanceof StructureInputError && e.detail.code === 'structure.unused-palette',
   );
 
   const pillarModel = compileWallLanternFixture();

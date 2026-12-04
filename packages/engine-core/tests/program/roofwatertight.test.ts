@@ -7,7 +7,7 @@ import {
 } from '../../src/index';
 import { stairBoxes } from '../../src/compiler/structure/mesh/subvoxel';
 import { assertGlbWindingMatchesNormals } from '../support/winding';
-import { testStructureSource } from '../support/structureSource';
+import { testStructureSource } from '../support/structuresource';
 
 const validator = require('gltf-validator');
 const relPosix = (_owner: string, spec: string): string => spec;

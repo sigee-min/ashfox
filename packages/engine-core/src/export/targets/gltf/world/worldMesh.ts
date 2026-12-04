@@ -1,7 +1,5 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { worldHorizonStep } from '../../../../project/world/limits';
-
-export { worldHorizonStep };
 import { GltfBinaryWriter } from '../mesh/binary';
 import type { GltfDocument } from '../contract';
 import { buildGlb } from '../mesh/glb';

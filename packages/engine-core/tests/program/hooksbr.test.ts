@@ -17,7 +17,7 @@ import { validateExportTarget } from '../../src/export/pipeline/validate';
 import { buildGltf } from '../../src/export/targets/gltf/exporter';
 import { appendHooksToGltfDocument } from '../../src/export/targets/gltf/hooksEmit';
 import { workspaceFixture } from '../project/workspace/fixtures';
-import { testStructureSource } from '../support/structureSource';
+import { testStructureSource } from '../support/structuresource';
 
 const validator = require('gltf-validator') as {
   validateBytes: (
@@ -187,67 +187,40 @@ sound slash_sfx {
 }
 `;
 
+const brPkg = (
+  name: string,
+  root: string,
+  entries: readonly { name: string; path: string }[],
+  modules: readonly { subpath: string; path: string }[] = [],
+  dependencies: readonly { name: string }[] = [],
+) => ({
+  name,
+  root,
+  manifest: { format: 'ashfox-package', version: 1, entries, modules, dependencies },
+});
+
 const makeBrWorkspace = (): string =>
   JSON.stringify({
     format: 'ashfox-workspace',
     version: 2,
     name: 'br-cross-domain',
     packages: [
-      {
-        name: 'shared_modules',
-        root: 'assets/module',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          entries: [],
-          modules: [{ subpath: './br_rules', path: 'br_rules.ashfox' }],
-          dependencies: [],
-        },
-      },
-      {
-        name: 'models',
-        root: 'assets/models',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          entries: [{ name: 'sword_actor', path: 'sword_actor.ashfox' }],
-          modules: [],
-          dependencies: [{ name: 'shared_modules' }],
-        },
-      },
-      {
-        name: 'structures',
-        root: 'assets/structures',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          entries: [{ name: 'outpost', path: 'outpost.ashfox' }],
-          modules: [],
-          dependencies: [],
-        },
-      },
-      {
-        name: 'sprites',
-        root: 'assets/sprites',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          entries: [{ name: 'medkit', path: 'medkit.ashfox' }],
-          modules: [],
-          dependencies: [],
-        },
-      },
-      {
-        name: 'sounds',
-        root: 'assets/sounds',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          entries: [{ name: 'slash_sfx', path: 'slash_sfx.ashfox' }],
-          modules: [],
-          dependencies: [],
-        },
-      },
+      brPkg(
+        'shared_modules',
+        'assets/module',
+        [],
+        [{ subpath: './br_rules', path: 'br_rules.ashfox' }],
+      ),
+      brPkg(
+        'models',
+        'assets/models',
+        [{ name: 'sword_actor', path: 'sword_actor.ashfox' }],
+        [],
+        [{ name: 'shared_modules' }],
+      ),
+      brPkg('structures', 'assets/structures', [{ name: 'outpost', path: 'outpost.ashfox' }]),
+      brPkg('sprites', 'assets/sprites', [{ name: 'medkit', path: 'medkit.ashfox' }]),
+      brPkg('sounds', 'assets/sounds', [{ name: 'slash_sfx', path: 'slash_sfx.ashfox' }]),
     ],
     include: ['assets/**/*.ashfox'],
     ignore: [],
@@ -454,25 +427,16 @@ const main = async (): Promise<void> => {
     JSON.stringify(inlineBad.diagnostics),
   );
 
-  const dupPkg = {
-    name: 'dup',
-    root: 'assets',
-    manifest: {
-      format: 'ashfox-package',
-      version: 1,
-      entries: [
-        { name: 'a', path: 'structures/a.ashfox' },
-        { name: 'b', path: 'structures/b.ashfox' },
-      ],
-      modules: [],
-      dependencies: [],
-    },
-  };
   const dupWs = JSON.stringify({
     format: 'ashfox-workspace',
     version: 2,
     name: 'dup-check',
-    packages: [dupPkg],
+    packages: [
+      brPkg('dup', 'assets', [
+        { name: 'a', path: 'structures/a.ashfox' },
+        { name: 'b', path: 'structures/b.ashfox' },
+      ]),
+    ],
     include: ['assets/**/*.ashfox'],
     ignore: [],
     build: { directory: 'dist/build' },

@@ -10,7 +10,7 @@ import {
   type CompiledModel,
   type DirectoryFile,
 } from '../../src/index';
-import { testStructureSource } from '../support/structureSource';
+import { testStructureSource } from '../support/structuresource';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 

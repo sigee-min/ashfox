@@ -7,7 +7,7 @@ import {
   parseStructureSource,
   type StructureSourceUnit,
 } from '../../src/index';
-import { testStructureSource } from '../support/structureSource';
+import { testStructureSource } from '../support/structuresource';
 
 const validator = require('gltf-validator');
 const rel = (owner: string, spec: string): string =>

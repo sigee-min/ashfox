@@ -13,11 +13,11 @@
   "packageName": "models",
   "entryName": "red_fox",
   "entryPath": "assets/models/red_fox.ashfox",
-  "workspaceHash": "sha256:7b876461c4af3a5b75645e646b10a47e71d1cc8a39ee29c0895dbacf5171423d",
-  "closureHash": "sha256:e9fb51903efc512580ab3ed7e189a9c283154b3c1a5ef540f2fa7d1dcc54e172",
-  "buildKey": "sha256:14aa42f3fa125df9d57d530951d0a96c12c98cbde8d36872fc56352e6d051950",
-  "compilerFingerprint": "ashfox-asset-compiler:workspace+design+anchored-pixels+parent-space-rig+typed-hir+instantiation+canonical:v1",
-  "productHash": "sha256:5c6107c48a0ad3a9465ed3add1b1a1b2bb30245c7b26809f3967c15269a5ef2d",
+  "workspaceHash": "sha256:96ec9c2f674b7050913c71ba43a5ada6030dae2c0a1dfe9fd099270256a156ef",
+  "closureHash": "sha256:3754a18436e8667d8148bfe0198205932de296890cc7a68ee40eb200f6300bb1",
+  "buildKey": "sha256:ea5dbe81eaba76c1239bcf5bae3cf2d1a6da49288005640d76ede5d59ef724c7",
+  "compilerFingerprint": "ashfox-asset-compiler:sha256:d66dff6fc9c4ef9f2fa87796a615b15edbdc5b3890c49d81f4b569ce8094daaf",
+  "productHash": "sha256:2045715aeef88fd9593064e5cf99101ea19f36f1517880b0b428a183c242a8f6",
   "textures": [
     {
       "id": "fox_coat_6ca51fed9fad",
@@ -29,9 +29,9 @@
         "fox_coat_6ca51fed9fad\u0000face_neutral",
         "fox_coat_6ca51fed9fad\u0000tail_plume"
       ],
-      "embeddedSha256": "sha256:a8f3fe2cbb81a62d86c7a1c0c68cd076f8e447ad292d75d0ef242abfa9a9328e",
-      "pngSha256": "sha256:a8f3fe2cbb81a62d86c7a1c0c68cd076f8e447ad292d75d0ef242abfa9a9328e",
-      "byteLength": 2515
+      "embeddedSha256": "sha256:8c266da06b52c0c7c9258e8265a17f1defd04a35f4bd2364f596fa7a70a9094d",
+      "pngSha256": "sha256:8c266da06b52c0c7c9258e8265a17f1defd04a35f4bd2364f596fa7a70a9094d",
+      "byteLength": 2234
     }
   ],
   "files": [
@@ -40,8 +40,8 @@
       "role": "model",
       "path": "fox.glb",
       "contentType": "model/gltf-binary",
-      "sha256": "sha256:135acf45048dd9470443acd832168e762be38c40f24f06ee64bef6321e562c54",
-      "byteLength": 34196
+      "sha256": "sha256:195559ac8e5f4309ea34ad97f6786d0192f615dd915beb0ece02b1333accd38c",
+      "byteLength": 79136
     }
   ]
 }

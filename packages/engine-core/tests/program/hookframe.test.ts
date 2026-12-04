@@ -6,6 +6,7 @@ import {
 } from '../../src/index';
 import { parseHooksSource } from '../../src/hooks/index';
 import { THREE_HELPERS } from '../../src/sdk/three/actor';
+import { testStructureSource } from '../support/structuresource';
 
 // #R6-1: vector literals keep their unit; one host table converts, mixed units are rejected.
 const modelAt = (vec: string) =>
@@ -142,7 +143,7 @@ const main = async (): Promise<void> => {
     'main_door at the south wall centre',
   );
 
-  const bundle = await exportStructureGltfResolved(product, 'hut', 'test-key', {
+  const bundle = await exportStructureGltfResolved(product, 'hut', testStructureSource('hut'), {
     encoding: 'portable',
   });
   const glb = bundle.files.find((f) => f.path === 'hut.glb');

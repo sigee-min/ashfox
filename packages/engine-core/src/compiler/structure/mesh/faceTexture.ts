@@ -5,7 +5,7 @@ import type { BlockDescriptor } from '../tiles/blocks';
 import { FACE_BASIS } from './lighting';
 import type { LocalBoxSpec } from './subvoxelBox';
 
-export type PillarAxis = 'x' | 'y' | 'z';
+type PillarAxis = 'x' | 'y' | 'z';
 
 export interface CachedBlockState {
   readonly parsed: ParsedBlockState;

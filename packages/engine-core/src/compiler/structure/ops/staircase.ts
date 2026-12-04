@@ -232,19 +232,7 @@ const emitSpiral = (ctx: StairEvalContext, input: StaircaseInput, rise: number):
   }
 };
 
-export const emitStaircase = (ctx: StairEvalContext, input: StaircaseInput): void => {
-  if (input.headroom < 2 || input.yTo <= input.yFrom) {
-    ctx.fail('structure.invalid-stair', 'Staircase requires headroom >= 2 and yTo > yFrom');
-  }
-  const rise = input.yTo - input.yFrom;
-  if (input.style === 'spiral') {
-    emitSpiral(ctx, input, rise);
-    return;
-  }
-  if (input.style === 'straight') {
-    emitRun(ctx, input, input.at[0], input.at[1], input.yFrom + 1, rise, input.facing);
-    return;
-  }
+const emitTurnedStaircase = (ctx: StairEvalContext, input: StaircaseInput, rise: number): void => {
   const firstSteps = Math.max(1, Math.floor(rise / 2));
   const secondSteps = rise - firstSteps;
   // A u_turn's flights share a side: no rail there, or it fills the lower flight's headroom.
@@ -300,6 +288,22 @@ export const emitStaircase = (ctx: StairEvalContext, input: StaircaseInput): voi
     back,
     false,
   );
+};
+
+export const emitStaircase = (ctx: StairEvalContext, input: StaircaseInput): void => {
+  if (input.headroom < 2 || input.yTo <= input.yFrom) {
+    ctx.fail('structure.invalid-stair', 'Staircase requires headroom >= 2 and yTo > yFrom');
+  }
+  const rise = input.yTo - input.yFrom;
+  if (input.style === 'spiral') {
+    emitSpiral(ctx, input, rise);
+    return;
+  }
+  if (input.style === 'straight') {
+    emitRun(ctx, input, input.at[0], input.at[1], input.yFrom + 1, rise, input.facing);
+    return;
+  }
+  emitTurnedStaircase(ctx, input, rise);
 };
 
 const computePtsBounds = (

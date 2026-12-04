@@ -14,8 +14,8 @@ const rejects = (source: string, expected: RegExp): void => {
     () => parseWorldSource(source, 'probe.ashfox'),
     (error: unknown) =>
       error instanceof WorldInputError &&
-      error.diagnostic.code === 'world.syntax' &&
-      expected.test(error.diagnostic.expected),
+      error.detail.code === 'world.syntax' &&
+      expected.test(error.detail.expected),
     expected.source,
   );
 };
