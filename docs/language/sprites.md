@@ -4,7 +4,7 @@ A native sprite source produces a deterministic square PNG (`16×16`, `32×32`, 
 
 ## Root and literal syntax
 
-Write `ashfox 1` followed by `sprite name { … }`. Required root properties are `profile`, `canvas`, and `palette`; layers are named declarations in source order. Do not write generated `id`, `op`, `format`, or `layers` properties by hand. Optional `slice = (left, right, top, bottom);` (for `ui_9slice`, in `px`) emits a companion `<target>.sprite.json` with `{ nineSlice: { left, right, top, bottom } }`. Layer opacity `alpha` (`0..1`), shape edge `feather` (in `px`), and 8-digit hex `#rrggbbaa` palette colors enable soft compositing for `decal` sprites.
+Write `ashfox 1` followed by `sprite name { … }`. Required root properties are `profile`, `canvas`, and `palette`; layers are named declarations in source order. Do not write generated `id`, `op`, `format`, or `layers` properties by hand. `ui_9slice` requires `slice = (left, right, top, bottom);` (in `px`; other profiles reject it), which emits a companion `<target>.sprite.json` with `{ nineSlice: { left, right, top, bottom } }`. Layer opacity `alpha` (`0..1`), shape edge `feather` (in `px`), and 8-digit hex `#rrggbbaa` palette colors enable soft compositing for `decal` sprites.
 
 | Form | Example |
 | --- | --- |

@@ -388,7 +388,17 @@ export const readNineSlice = (
   width: number,
   height: number,
 ): SpriteNineSlice | undefined => {
-  if (raw === undefined) return undefined;
+  if (raw === undefined) {
+    if (profile === 'ui_9slice') {
+      failSprite(
+        file,
+        '/item/slice',
+        'slice = (left, right, top, bottom) for profile = ui_9slice',
+        'missing',
+      );
+    }
+    return undefined;
+  }
   if (profile !== 'ui_9slice') {
     failSprite(file, '/item/slice', 'slice only allowed when profile = ui_9slice', profile);
   }

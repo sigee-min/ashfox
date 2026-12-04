@@ -15,7 +15,7 @@ import {
   type GlbTextureInfo,
   type GlbTextureTransform,
 } from './glbCodec';
-import type { PackedRect } from './rectPacker';
+import type { PackedRect } from './raster';
 
 export interface BuiltWorldAtlas {
   readonly filter: 'nearest' | 'linear';

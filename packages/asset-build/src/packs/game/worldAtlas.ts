@@ -1,8 +1,8 @@
+import { blitAtlasAuxChannel, blitPaddedRgba } from '@ashfox/engine-core';
 import { clamp01, compareText } from '@ashfox/internal-contracts';
 import type { Artifact } from '../../bundle/contract';
 import { parseGlb, type GlbJson, type GlbPrimitive } from './glbCodec';
-import { blitWithEdgeBleed, encodePngRgba, fillSolidWithBleed, type DecodedPng } from './pngCodec';
-import { packRectangles, type PackedRect } from './rectPacker';
+import { encodePackPng, packPaddedRects, type DecodedPng, type PackedRect } from './raster';
 import { inspectPropMaterial, type EligibleMaterial } from './worldInspect';
 import {
   rewritePropGlb,
@@ -112,30 +112,15 @@ const blitSlotAuxLayers = (
   normalRgba: Uint8Array | null,
 ): void => {
   if (mrRgba) {
-    if (data.mr) blitWithEdgeBleed(data.mr, mrRgba, width, rect.x, rect.y, pad);
-    else {
-      fillSolidWithBleed(mrRgba, width, rect.x, rect.y, rect.width, rect.height, pad, [
-        255,
-        Math.round(clamp01(data.roughnessFactor) * 255),
-        Math.round(clamp01(data.metallicFactor) * 255),
-        255,
-      ]);
-    }
+    blitAtlasAuxChannel(mrRgba, width, data.mr?.rgba, rect, pad, [
+      255,
+      Math.round(clamp01(data.roughnessFactor) * 255),
+      Math.round(clamp01(data.metallicFactor) * 255),
+      255,
+    ]);
   }
   if (normalRgba) {
-    if (data.normal) blitWithEdgeBleed(data.normal, normalRgba, width, rect.x, rect.y, pad);
-    else {
-      fillSolidWithBleed(
-        normalRgba,
-        width,
-        rect.x,
-        rect.y,
-        rect.width,
-        rect.height,
-        pad,
-        [128, 128, 255, 255],
-      );
-    }
+    blitAtlasAuxChannel(normalRgba, width, data.normal?.rgba, rect, pad, [128, 128, 255, 255]);
   }
 };
 
@@ -183,16 +168,12 @@ const resolveAtlasPaths = (
   };
 };
 
-const tryPackSlotList = (list: readonly AtlasSlotData[], padding: number, maxAtlasSize: number) => {
-  try {
-    return packRectangles(
-      list.map((s) => ({ id: s.slotKey, width: s.base.width, height: s.base.height })),
-      { padding, maxWidth: maxAtlasSize, maxHeight: maxAtlasSize, powerOfTwo: true },
-    );
-  } catch {
-    return null;
-  }
-};
+const tryPackSlotList = (list: readonly AtlasSlotData[], padding: number, maxAtlasSize: number) =>
+  packPaddedRects(
+    list.map((s) => ({ id: s.slotKey, width: s.base.width, height: s.base.height })),
+    padding,
+    maxAtlasSize,
+  );
 
 const packFittingSlots = (
   slotList: readonly AtlasSlotData[],
@@ -238,23 +219,34 @@ const buildSingleFilterAtlas = (
   for (const rect of packed.slots) {
     slotByKey.set(rect.id, rect);
     const data = slotMap.get(rect.id)!;
-    blitWithEdgeBleed(data.base, baseRgba, packed.width, rect.x, rect.y, padding);
+    const { base } = data;
+    blitPaddedRgba(
+      baseRgba,
+      packed.width,
+      base.rgba,
+      base.width,
+      base.height,
+      rect.x,
+      rect.y,
+      padding,
+      false,
+    );
     blitSlotAuxLayers(data, rect, packed.width, padding, mrRgba, normalRgba);
   }
   const paths = resolveAtlasPaths(filter, idx, hasMr, hasNormal, options, occupiedLower);
   const artifacts: Artifact[] = [
-    { path: paths.basePath, bytes: encodePngRgba(packed.width, packed.height, baseRgba) },
+    { path: paths.basePath, bytes: encodePackPng(packed.width, packed.height, baseRgba) },
   ];
   if (mrRgba && paths.mrPath) {
     artifacts.push({
       path: paths.mrPath,
-      bytes: encodePngRgba(packed.width, packed.height, mrRgba),
+      bytes: encodePackPng(packed.width, packed.height, mrRgba),
     });
   }
   if (normalRgba && paths.normalPath) {
     artifacts.push({
       path: paths.normalPath,
-      bytes: encodePngRgba(packed.width, packed.height, normalRgba),
+      bytes: encodePackPng(packed.width, packed.height, normalRgba),
     });
   }
   return {

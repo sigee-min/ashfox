@@ -4,6 +4,7 @@ import { GODOT_ACTOR_CONTENT_LINES } from './actor';
 import { GD_CLIP_FIELDS, GD_CLIP_RUNTIME_LINES } from './clips';
 import { GD_CROWD_LINES } from './crowd';
 import { GD_INSTANCING_LINES } from './instancing';
+import { GD_SPRITE_LINES } from './sprite';
 import { GD_VFX_BLEND_FIELDS, GD_VFX_BLEND_LINES } from './vfxBlend';
 import { GD_WORLD_FIELDS, GD_WORLD_LINES } from './world';
 
@@ -93,6 +94,8 @@ const GODOT_RUNTIME_LINES: readonly string[] = [
   ...GD_VFX_BLEND_LINES,
   '',
   ...GD_CLIP_RUNTIME_LINES,
+  '',
+  ...GD_SPRITE_LINES,
   '',
   'func configure_audio_player(sound_id: String, player: AudioStreamPlayer3D) -> bool:',
   '\tif player == null or not _audio_streams.has(sound_id):',

@@ -50,6 +50,8 @@ export type RuntimeAsset = RuntimeAssetBase &
         height: number;
         pixelsPerUnit: number;
         filter: 'nearest' | 'linear';
+        /** 9-slice margins in texels, present exactly when the sprite is `ui_9slice`. */
+        nineSlice?: Readonly<{ left: number; right: number; top: number; bottom: number }>;
       }>
     | Readonly<{
         kind: 'vfx';

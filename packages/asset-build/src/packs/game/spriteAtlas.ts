@@ -1,9 +1,22 @@
+import { blitPaddedRgba } from '@ashfox/engine-core';
 import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
 import { BuildFailure, type Artifact } from '../../bundle/contract';
-import { parseSpriteNineSlice, type SpriteNineSliceMargins } from '../../bundle/delivery/sprite';
+import {
+  nineSliceFits,
+  parseSpriteNineSlice,
+  type SpriteNineSliceMargins,
+} from '../../bundle/delivery/sprite';
 import { json } from '../../shared/digest';
-import { blitWithEdgeBleed, decodePngRgba, encodePngRgba, type DecodedPng } from './pngCodec';
-import { packRectangles } from './rectPacker';
+import {
+  decodePackPng,
+  encodePackPng,
+  packPaddedRects,
+  type DecodedPng,
+  type PackedRect,
+} from './raster';
+
+/** Failure code for an atlas that exceeds its edge limit (a capacity outcome, not a defect). */
+export const SPRITE_ATLAS_CAPACITY = 'pack.atlas_capacity';
 
 export interface SpriteAtlasInput {
   readonly id: string;
@@ -15,9 +28,8 @@ export interface SpriteAtlasInput {
 
 interface SpriteAtlasOptions {
   readonly padding?: number;
-  readonly maxWidth?: number;
-  readonly maxHeight?: number;
-  readonly powerOfTwo?: boolean;
+  /** Power-of-two edge limit for the packed atlas (default 2048). */
+  readonly maxSize?: number;
   readonly atlasImagePath?: string;
   readonly atlasManifestPath?: string;
   readonly preserveIndividualFiles?: boolean;
@@ -37,6 +49,8 @@ interface SpriteAtlasFrame {
 interface SpriteAtlasManifest {
   readonly format: 'ashfox-sprite-atlas';
   readonly version: 1;
+  /** `uv` and `frame` are measured from the image's top-left texel (V grows downward). */
+  readonly uvOrigin: 'top-left';
   readonly image: string;
   readonly width: number;
   readonly height: number;
@@ -64,7 +78,7 @@ const resolveNineSlice = (input: SpriteAtlasInput, width: number, height: number
     input.nineSlice ??
     (input.spriteMetaBytes ? parseSpriteNineSlice(input.spriteMetaBytes) : undefined);
   if (!margins) return undefined;
-  if (margins.left + margins.right > width || margins.top + margins.bottom > height) {
+  if (!nineSliceFits(margins, width, height)) {
     throw new BuildFailure(
       'pack.source',
       `Sprite "${input.id}" nineSlice margins exceed ${width}x${height} bounds`,
@@ -81,7 +95,8 @@ const resolveEntries = (sprites: readonly SpriteAtlasInput[]): ResolvedSpriteEnt
       throw new BuildFailure('pack.collision', `Duplicate or empty sprite id "${input.id}"`);
     }
     seen.add(input.id);
-    const decoded = decodePngRgba(input.png);
+    const decoded = decodePackPng(input.png);
+    if (!decoded) throw new BuildFailure('pack.source', `Sprite "${input.id}" PNG is unreadable`);
     const nineSlice = resolveNineSlice(input, decoded.width, decoded.height);
     resolved.push({
       id: input.id,
@@ -111,13 +126,7 @@ const buildIndividualArtifacts = (entries: readonly ResolvedSpriteEntry[]): Arti
 
 const renderAtlasFrameMap = (
   entries: readonly ResolvedSpriteEntry[],
-  slots: readonly {
-    readonly id: string;
-    readonly x: number;
-    readonly y: number;
-    readonly width: number;
-    readonly height: number;
-  }[],
+  slots: readonly PackedRect[],
   atlasWidth: number,
   atlasHeight: number,
   padding: number,
@@ -127,7 +136,8 @@ const renderAtlasFrameMap = (
   const frameMap: Record<string, SpriteAtlasFrame> = {};
   for (const slot of slots) {
     const entry = byId.get(slot.id)!;
-    blitWithEdgeBleed(entry.decoded, atlasRgba, atlasWidth, slot.x, slot.y, padding);
+    const { rgba, width, height } = entry.decoded;
+    blitPaddedRgba(atlasRgba, atlasWidth, rgba, width, height, slot.x, slot.y, padding, false);
     frameMap[slot.id] = {
       frame: { x: slot.x, y: slot.y, w: slot.width, h: slot.height },
       uv: [
@@ -157,15 +167,21 @@ export const packGameSpriteAtlas = (
   const atlasImagePath = options.atlasImagePath ?? 'sprites/atlas.png';
   const atlasManifestPath = options.atlasManifestPath ?? 'sprites/atlas.json';
   const entries = resolveEntries(sprites);
-  const packed = packRectangles(
+  if (!Number.isSafeInteger(padding) || padding < 0 || padding > 16) {
+    throw new BuildFailure('pack.source', 'Sprite atlas padding must be an integer 0..16');
+  }
+  const maxSize = options.maxSize ?? 2048;
+  const packed = packPaddedRects(
     entries.map((e) => ({ id: e.id, width: e.decoded.width, height: e.decoded.height })),
-    {
-      padding,
-      maxWidth: options.maxWidth,
-      maxHeight: options.maxHeight,
-      powerOfTwo: options.powerOfTwo ?? true,
-    },
+    padding,
+    maxSize,
   );
+  if (!packed) {
+    throw new BuildFailure(
+      SPRITE_ATLAS_CAPACITY,
+      `Sprites do not fit a ${maxSize}x${maxSize} atlas`,
+    );
+  }
   const { atlasRgba, frameMap } = renderAtlasFrameMap(
     entries,
     packed.slots,
@@ -175,11 +191,12 @@ export const packGameSpriteAtlas = (
   );
   const imageArtifact: Artifact = {
     path: atlasImagePath,
-    bytes: encodePngRgba(packed.width, packed.height, atlasRgba),
+    bytes: encodePackPng(packed.width, packed.height, atlasRgba),
   };
   const manifest: SpriteAtlasManifest = {
     format: 'ashfox-sprite-atlas',
     version: 1,
+    uvOrigin: 'top-left',
     image: atlasImagePath,
     width: packed.width,
     height: packed.height,

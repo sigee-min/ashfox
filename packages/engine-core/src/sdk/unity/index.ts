@@ -4,6 +4,7 @@ import { UNITY_ACTOR_BODY_LINES } from './actor';
 import { CS_CROWD_METHODS, CS_CROWD_TYPES } from './crowd';
 import { CS_CLIP_FIELDS, CS_CLIP_METHODS, CS_CLIP_TYPES } from './clips';
 import { CS_INSTANCING_METHODS, CS_INSTANCING_TYPES } from './instancing';
+import { CS_SPRITE_METHODS, CS_SPRITE_TYPES } from './sprite';
 import { CS_VFX_FIELDS, CS_VFX_METHODS } from './vfx';
 import { CS_VFX_BLEND_METHODS, CS_VFX_BLEND_TYPES } from './vfxBlend';
 import { CS_WORLD_FIELDS, CS_WORLD_METHODS, CS_WORLD_TYPES } from './world';
@@ -17,7 +18,7 @@ const UNITY_RUNTIME_TYPES: readonly string[] = [
   '    [Serializable] public sealed class AshfoxColliderSet { public string profile = "prop"; public AshfoxColliderEntry[] colliders = Array.Empty<AshfoxColliderEntry>(); public AshfoxHitZoneEntry[] hitzones = Array.Empty<AshfoxHitZoneEntry>(); }',
   '    [Serializable] public sealed class AshfoxCrowdClipMeta { public int id; public int startRow; public int frameCount; public float durationSeconds; public string loop = "loop"; }',
   '    [Serializable] public sealed class AshfoxCrowdMeta { public string texture = ""; public string meta = ""; public int boneCount; public int texelsPerBone = 3; public int width; public int height; public int fps = 30; public string format = "rgba16f"; public float[] normalScale = Array.Empty<float>(); }',
-  '    [Serializable] public sealed class AshfoxAssetEntry { public string id = ""; public string kind = "model"; public string path = ""; public string meta = ""; public string model = ""; public string vfxSpec = ""; public string loop = ""; public float durationSeconds; public string hooks = ""; public string codec = ""; public AshfoxSoundVariant[] variants = Array.Empty<AshfoxSoundVariant>(); public AshfoxColliderSet colliders; public AshfoxDamageStateMeta damageState; public AshfoxCrowdMeta crowd; }',
+  '    [Serializable] public sealed class AshfoxAssetEntry { public string id = ""; public string kind = "model"; public string path = ""; public string meta = ""; public string model = ""; public string vfxSpec = ""; public string loop = ""; public float durationSeconds; public string hooks = ""; public string codec = ""; public AshfoxSoundVariant[] variants = Array.Empty<AshfoxSoundVariant>(); public AshfoxColliderSet colliders; public AshfoxDamageStateMeta damageState; public AshfoxCrowdMeta crowd; public string image = ""; public int width; public int height; public float pixelsPerUnit; public string filter = ""; public AshfoxNineSlice nineSlice; }',
   '    [Serializable] public sealed class AshfoxManifest { public string format = "ashfox-game-assets"; public int version = 1; public AshfoxAssetEntry[] assets = Array.Empty<AshfoxAssetEntry>(); }',
   '    [Serializable] public sealed class AshfoxHookAnchor { public string id = ""; public string schema = ""; public string bone = ""; public float[] position = Array.Empty<float>(); public float[] rotation = Array.Empty<float>(); }',
   '    [Serializable] public sealed class AshfoxHooksDocument { public int schemaVersion = 1; public string assetId = ""; public AshfoxHookAnchor[] anchors = Array.Empty<AshfoxHookAnchor>(); public AshfoxColliderSet colliders; public AshfoxDamageStateMeta damageState; }',
@@ -168,6 +169,7 @@ const UNITY_RUNTIME_METHODS: readonly string[] = [
   '        }',
   '',
   ...CS_HOT_RELOAD_METHODS,
+  ...CS_SPRITE_METHODS,
   ...CS_INSTANCING_METHODS,
   ...CS_CROWD_METHODS,
   ...CS_WORLD_METHODS,
@@ -215,6 +217,7 @@ const emitUnitySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
           [
             ...UNITY_RUNTIME_TYPES,
             ...CS_INSTANCING_TYPES,
+            ...CS_SPRITE_TYPES,
             ...CS_CROWD_TYPES,
             ...CS_WORLD_TYPES,
             ...UNITY_RUNTIME_HEADER,
