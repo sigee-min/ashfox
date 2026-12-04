@@ -1,19 +1,15 @@
 import { srgb, type SrgbRgb } from '../../../../textures/colorSpace';
 import type { PropSurfaceRole } from './worldAtlasPbr';
 
-type Rgb = SrgbRgb;
-
 export interface PropCell {
   readonly role: PropSurfaceRole;
-  readonly tint: Rgb;
+  readonly tint: SrgbRgb;
 }
-
-export type VoxelCell = PropCell | Rgb;
 
 /** Voxel edge length in metres and the authored cell (role + sRGB tint) of each `x,y,z` cell. */
 export interface VoxelGrid {
   readonly size: number;
-  readonly cells: ReadonlyMap<string, VoxelCell>;
+  readonly cells: ReadonlyMap<string, PropCell | SrgbRgb>;
 }
 
 export type PropSpecies = 'rock' | 'conifer' | 'palm' | 'shrub' | 'broadleaf' | 'marker';
@@ -24,7 +20,7 @@ export interface PropClass {
   readonly species: PropSpecies;
   readonly variant: PropVariant;
   /** Base and highlight colours, authored sRGB; a rock's highlight is its moss. */
-  readonly colors: readonly [Rgb, Rgb];
+  readonly colors: readonly [SrgbRgb, SrgbRgb];
   readonly berries: boolean;
 }
 
@@ -50,10 +46,10 @@ export const createRng = (seed: number): (() => number) => {
   };
 };
 
-const shade = (rgb: Rgb, k: number): Rgb =>
+const shade = (rgb: SrgbRgb, k: number): SrgbRgb =>
   srgb(Math.min(1, rgb[0] * k), Math.min(1, rgb[1] * k), Math.min(1, rgb[2] * k));
 
-const mixRgb = (a: Rgb, b: Rgb, t: number): Rgb =>
+const mixRgb = (a: SrgbRgb, b: SrgbRgb, t: number): SrgbRgb =>
   srgb(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t);
 
 const setCell = (
@@ -62,7 +58,7 @@ const setCell = (
   y: number,
   z: number,
   role: PropSurfaceRole,
-  tint: Rgb,
+  tint: SrgbRgb,
 ): void => {
   cells.set(voxelKey(x, y, z), { role, tint });
 };
@@ -106,8 +102,8 @@ const fillBlobs = (
 const foliagePaint = (
   rng: () => number,
   role: PropSurfaceRole,
-  base: Rgb,
-  tip: Rgb,
+  base: SrgbRgb,
+  tip: SrgbRgb,
 ): (() => PropCell) => {
   return () => {
     const rgb = shade(base, 0.88 + rng() * 0.24);
@@ -119,7 +115,7 @@ const foliagePaint = (
 const addRootFlare = (
   cells: Map<string, PropCell>,
   role: PropSurfaceRole,
-  bark: Rgb,
+  bark: SrgbRgb,
   rng: () => number,
   spurs: number,
 ): void => {
@@ -145,7 +141,7 @@ const addLimb = (
   from: readonly [number, number, number],
   to: readonly [number, number, number],
   role: PropSurfaceRole,
-  bark: Rgb,
+  bark: SrgbRgb,
   rng: () => number,
 ): void => {
   const steps = Math.max(
@@ -171,16 +167,16 @@ const addLimb = (
   }
 };
 
-const OAK_BARK: Rgb = srgb(0.42, 0.29, 0.19);
-const BIRCH_BARK: Rgb = srgb(0.86, 0.84, 0.78);
-const PALM_BARK: Rgb = srgb(0.56, 0.43, 0.28);
-const DEAD_BARK: Rgb = srgb(0.45, 0.4, 0.35);
-const ROCK_MOSS: Rgb = srgb(0.34, 0.47, 0.23);
-const MARKER_WOOD: Rgb = srgb(0.48, 0.35, 0.22);
+const OAK_BARK: SrgbRgb = srgb(0.42, 0.29, 0.19);
+const BIRCH_BARK: SrgbRgb = srgb(0.86, 0.84, 0.78);
+const PALM_BARK: SrgbRgb = srgb(0.56, 0.43, 0.28);
+const DEAD_BARK: SrgbRgb = srgb(0.45, 0.4, 0.35);
+const ROCK_MOSS: SrgbRgb = srgb(0.34, 0.47, 0.23);
+const MARKER_WOOD: SrgbRgb = srgb(0.48, 0.35, 0.22);
 
 const TREE_VOXEL = 0.6;
 
-const buildOakTree = (rng: () => number, leaf: Rgb, tip: Rgb): VoxelGrid => {
+const buildOakTree = (rng: () => number, leaf: SrgbRgb, tip: SrgbRgb): VoxelGrid => {
   const cells = new Map<string, PropCell>();
   addRootFlare(cells, 'prop_bark', OAK_BARK, rng, 4);
   for (let y = 1; y <= 8; y += 1) {
@@ -218,7 +214,7 @@ const buildOakTree = (rng: () => number, leaf: Rgb, tip: Rgb): VoxelGrid => {
   return { size: TREE_VOXEL, cells };
 };
 
-const buildBirchTree = (rng: () => number, leaf: Rgb, tip: Rgb): VoxelGrid => {
+const buildBirchTree = (rng: () => number, leaf: SrgbRgb, tip: SrgbRgb): VoxelGrid => {
   const cells = new Map<string, PropCell>();
   addRootFlare(cells, 'prop_bark_pale', BIRCH_BARK, rng, 3);
   let cx = 0;
@@ -283,7 +279,7 @@ const buildDeadTree = (rng: () => number): VoxelGrid => {
   return { size: TREE_VOXEL, cells };
 };
 
-const buildConifer = (rng: () => number, leaf: Rgb, tip: Rgb): VoxelGrid => {
+const buildConifer = (rng: () => number, leaf: SrgbRgb, tip: SrgbRgb): VoxelGrid => {
   const cells = new Map<string, PropCell>();
   addRootFlare(cells, 'prop_bark', OAK_BARK, rng, 4);
   for (let y = 1; y <= 19; y += 1) {
@@ -345,7 +341,7 @@ const addPalmFrond = (
   }
 };
 
-const buildPalm = (rng: () => number, leaf: Rgb, tip: Rgb): VoxelGrid => {
+const buildPalm = (rng: () => number, leaf: SrgbRgb, tip: SrgbRgb): VoxelGrid => {
   const cells = new Map<string, PropCell>();
   addRootFlare(cells, 'prop_bark', PALM_BARK, rng, 3);
   let lean = 0;
@@ -362,7 +358,12 @@ const buildPalm = (rng: () => number, leaf: Rgb, tip: Rgb): VoxelGrid => {
   return { size: 0.55, cells };
 };
 
-const buildShrub = (rng: () => number, leaf: Rgb, tip: Rgb, berries: boolean): VoxelGrid => {
+const buildShrub = (
+  rng: () => number,
+  leaf: SrgbRgb,
+  tip: SrgbRgb,
+  berries: boolean,
+): VoxelGrid => {
   const cells = new Map<string, PropCell>();
   setCell(cells, 0, 0, 0, 'prop_bark', OAK_BARK);
   setCell(cells, 0, 1, 0, 'prop_bark', OAK_BARK);
@@ -390,7 +391,7 @@ const isRockVoxel = (x: number, y: number, z: number, rng: () => number): boolea
   return oct <= 3.6 - rng() * 0.45 || shoulder <= 1 - rng() * 0.25 || spur <= 1 - rng() * 0.25;
 };
 
-const buildRock = (rng: () => number, stone: Rgb): VoxelGrid => {
+const buildRock = (rng: () => number, stone: SrgbRgb): VoxelGrid => {
   const cells = new Map<string, PropCell>();
   for (let y = 0; y <= 5; y += 1) {
     for (let x = -4; x <= 4; x += 1) {
@@ -423,8 +424,8 @@ const buildMarker = (rng: () => number): VoxelGrid => {
 const propCls = (
   species: PropSpecies,
   variant: PropVariant,
-  base: Rgb,
-  tip: Rgb,
+  base: SrgbRgb,
+  tip: SrgbRgb,
   berries = false,
 ): PropClass => ({ species, variant, colors: [base, tip], berries });
 

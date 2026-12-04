@@ -5,7 +5,7 @@
  * sRGB tint, emitting atlas-mapped TEXCOORD_0 UVs and linear albedo * corner AO.
  */
 import { voxelAoLevel, aoQuadFlip, VOXEL_AO_CURVE } from '../../../../math/voxelAo';
-import { toLinear, type LinearRgb } from '../../../../textures/colorSpace';
+import { toLinear, type LinearRgb, type SrgbRgb } from '../../../../textures/colorSpace';
 import {
   createVertexColorWriter,
   type LinearVertexColors,
@@ -23,7 +23,6 @@ import {
   type PropCell,
   type PropClass,
   type PropSpecies,
-  type VoxelCell,
   type VoxelGrid,
 } from './worldPropShapes';
 import { buildVillagePropGrid } from './worldVillageProps';
@@ -139,7 +138,7 @@ const FACES = [
   },
 ] as const;
 
-const isPropCell = (cell: VoxelCell): cell is PropCell => !Array.isArray(cell);
+const isPropCell = (cell: PropCell | SrgbRgb): cell is PropCell => !Array.isArray(cell);
 
 const occupied = (grid: VoxelGrid, x: number, y: number, z: number): 0 | 1 =>
   grid.cells.has(voxelKey(x, y, z)) ? 1 : 0;
@@ -223,7 +222,7 @@ const emitCellFaces = (
   draft: PropMeshDraft,
   grid: VoxelGrid,
   cell: readonly [number, number, number],
-  rawCell: VoxelCell,
+  rawCell: PropCell | SrgbRgb,
 ): void => {
   const role: PropSurfaceRole = isPropCell(rawCell) ? rawCell.role : 'prop_stone_cut';
   const albedo = toLinear(isPropCell(rawCell) ? rawCell.tint : rawCell);

@@ -3,8 +3,8 @@
   "version": 1,
   "workspace": {
     "path": "assets/workspaces/shared-creatures.ashfoxworkspace",
-    "sha256": "sha256:e61ee9b8a741fb8675f2abc044fa891741b7787db5621cfc0cbbcfc0652e63a8",
-    "workspaceHash": "sha256:17bbe78ac0c6abeeaf84ae6467cec57e4be06e8a1524ba0df61c1e13848a3f7a"
+    "sha256": "sha256:4c603c83d5378334de2c3f1fbbb840fe6ab542ce1c750425fb50d9449a883617",
+    "workspaceHash": "sha256:ac55ecdb3ce895d4ae30575c08e591fce093636e16b501dedec91d5577b6ce0f"
   },
   "capture": {
     "fingerprint": "sha256:befdd7bda2b51a5acec617f8090f2d550b9b4b4624a6e90a863062fe68c8f941",
@@ -47,7 +47,7 @@
       "packageName": "models",
       "entryName": "griffin_boss",
       "closureHash": "sha256:da84694898ec3668b394f33f8e401beb7b654188921d83ab016cc00ac27873ef",
-      "buildKey": "sha256:0a5debad7696c3126d65997ba3a6cf66709aba734a9086a33178db563d423143",
+      "buildKey": "sha256:2d5abbcefd74c93590907ed9b3e92d571a01fe069520bc8c71eca35ed52291d7",
       "productHash": "sha256:b11fbb91b3a3aef1d7379ef197adbecffdfc44a6905c1e43b7a4ea8c51930ba6",
       "artifact": "griffin-build-replay.gif",
       "poster": "griffin-poster.png",
@@ -112,7 +112,7 @@
       "packageName": "models",
       "entryName": "red_fox",
       "closureHash": "sha256:3754a18436e8667d8148bfe0198205932de296890cc7a68ee40eb200f6300bb1",
-      "buildKey": "sha256:fdbd2f8b812d450242b8c23819658a043935a41926e79012cf1076c5963e5f2a",
+      "buildKey": "sha256:a76e8a0762498786e3d5a2d8bd183c002ba057b8cb5f673528c4b3db99b3491b",
       "productHash": "sha256:2045715aeef88fd9593064e5cf99101ea19f36f1517880b0b428a183c242a8f6",
       "artifact": "fox-build-replay.gif",
       "poster": "fox-poster.png",
@@ -184,7 +184,7 @@
       "packageName": "models",
       "entryName": "goblin_raider",
       "closureHash": "sha256:4535e631faf591a83333c490bd6f0ff465699b5ea583d35331cdf94da157fffd",
-      "buildKey": "sha256:91dacdc0e1fa65f3d8ac80466153c09db9ac5b42ec1e1aec143d7070faf281aa",
+      "buildKey": "sha256:87291a04b2386485ec7113b81e4993908903b4ccbca595d9025e1270a986cb47",
       "productHash": "sha256:1221ea9e411e89457cdeefb96ff4b71ef88515caff601ce06d1b3b674597812a",
       "artifact": "goblin-build-replay.gif",
       "poster": "goblin-poster.png",
