@@ -12,7 +12,7 @@ const isWaterMesh = (obj) => {
 };
 
 /**
- * Mounts the shared AAA 6-layer WorldWaterShader onto every `*_water` mesh under `root`
+ * Mounts the shared AAA WorldWaterShader onto every `*_water` mesh under `root`
  * with runtime toggle between `'realistic_stylized'` and `'voxel_block'` and clean disposal.
  */
 export const mountWorldWater = (root, initialStyle = 'realistic_stylized') => {
@@ -71,6 +71,8 @@ export const mountWorldWater = (root, initialStyle = 'realistic_stylized') => {
             },
             uHasRippleMap: { value: rippleMap ? 1 : 0 },
             uRippleMap: { value: rippleMap },
+            uHasEnvMap: { value: 0 },
+            uEnvMap: { value: null },
             uHasDepth: { value: hasDepth ? 1 : 0 },
             uSunDir: { value: new THREE.Vector3(0.45, 0.78, -0.42).normalize() },
             uSunColor: { value: new THREE.Color(1.0, 0.96, 0.88) },
@@ -104,6 +106,10 @@ export const mountWorldWater = (root, initialStyle = 'realistic_stylized') => {
       if (env.horizonColor) u.uHorizonColor.value.copy(env.horizonColor);
       if (env.fogColor) u.uFogColor.value.copy(env.fogColor);
       if (typeof env.fogDensity === 'number') u.uFogDensity.value = env.fogDensity;
+      if ('envMap' in env) {
+        u.uEnvMap.value = env.envMap ?? null;
+        u.uHasEnvMap.value = env.envMap ? 1 : 0;
+      }
     },
     dispose: () => {
       if (disposed) return;
