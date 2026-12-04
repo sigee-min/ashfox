@@ -12,12 +12,12 @@ import { VFX_PALETTES } from '../../vfx/presets';
 import { lowerBedrockParticles, type BedrockParticlePack } from '../../vfx/bedrock';
 import { emitVfxRuntimeSpec, type VfxRuntimeSpec } from '../../vfx/specEmit';
 import {
-  assembleVfxRecipeFromGraph,
   buildDesignPalette,
   indexUnitExports,
   resolveVfxDeferredPalettes,
   type VfxModuleIndex,
-} from './vfxResolve';
+} from './vfxIndex';
+import { assembleVfxRecipeFromGraph } from './vfxResolve';
 
 interface CompiledVfxBundle {
   readonly recipe: VfxRecipe;

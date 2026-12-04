@@ -18,7 +18,7 @@ import {
   primitiveDataForGltfNode,
   transformPrimitiveByWorldMat4,
   trsMat4,
-} from '../mesh/rigid';
+} from '../mesh/transform';
 import { computeWorldMatrices, restTranslation } from '../scene';
 import { quaternionFromEuler } from '../spatial';
 import type { BakedStaticPropPrimitive } from './atlasSlice';

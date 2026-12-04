@@ -7,15 +7,15 @@ import {
 } from '../../../model';
 import { effectivelyVisibleSceneNodeIds } from '../../../sceneVisibility';
 import { compileOpaqueCubeFaceOcclusion } from '../../occlusion/cube';
+import { compileMergedModelGltf } from './mesh/rigid';
 import {
   animatedNodeIds,
-  compileMergedModelGltf,
   gltfNodeGeometryRotation,
   identityMat4,
   multiplyMat4,
   trsMat4,
   type Mat4,
-} from './mesh/rigid';
+} from './mesh/transform';
 import { isIdentityRotation, isIdentityScale } from '../../../math/vec3';
 import { addVec3, multiplyVec3, quaternionFromEuler, subtractVec3 } from './spatial';
 import type { GltfCompiledScene, GltfSceneCompileOptions } from './graph';
