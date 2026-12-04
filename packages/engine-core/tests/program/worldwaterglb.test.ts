@@ -7,11 +7,12 @@ import { chunkLodSteps } from '../../src/export/targets/gltf/world/worldBorder';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { HORIZON_WATER_BIAS } from '../../src/export/targets/gltf/world/worldHorizon';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
+import { emitWaterSurfaceFromArrays } from '../../src/export/targets/gltf/world/worldWater';
 import type {
   GreedyMeshBuffers,
   TerrainMeshBuffers,
 } from '../../src/export/targets/gltf/world/worldBuffer';
-import { assertGlbWindingMatchesNormals } from '../support/winding';
+import { assertGlbWindingMatchesNormals, assertWindingMatchesNormals } from '../support/winding';
 
 const validator = require('gltf-validator') as {
   validateBytes: (
@@ -218,8 +219,10 @@ const runGlbChecks = async (): Promise<void> => {
   }
   assert.ok(surfaces > 0, 'horizon water surfaces checked');
 
-  // Chunk water primitives carry valid VEC2 TEXCOORD_1 flow attributes (0 for still, unit for flowing/risers).
+  // Chunk water primitives carry valid VEC2 TEXCOORD_1 flow attributes (0 for still, speed-scaled downstream vector for rivers/falls).
   let checkedChunkFlow = 0;
+  let sawSpeedScaledFlow = false;
+  let sawSlopedRiverQuad = false;
   for (const chunk of bundle.chunks) {
     const cDoc = glbJson(chunk.glbBytes);
     for (const mesh of cDoc.meshes) {
@@ -235,6 +238,11 @@ const runGlbChecks = async (): Promise<void> => {
           undefined,
           `${chunk.glbPath} water needs _WATER_DEPTH`,
         );
+        const normals = readVec3(chunk.glbBytes, cDoc, prim.attributes.NORMAL!);
+        for (let i = 0; i < normals.length; i += 3) {
+          const ny = normals[i + 1]!;
+          if (ny > 0.35 && ny < 0.999) sawSlopedRiverQuad = true;
+        }
         const flows = readVec2(chunk.glbBytes, cDoc, prim.attributes.TEXCOORD_1!);
         const depths = readScalar(chunk.glbBytes, cDoc, prim.attributes._WATER_DEPTH!);
         assert.equal(flows.length, cDoc.accessors[prim.attributes.POSITION!]!.count * 2);
@@ -244,13 +252,19 @@ const runGlbChecks = async (): Promise<void> => {
         }
         for (let i = 0; i < flows.length; i += 2) {
           const mag = Math.hypot(flows[i]!, flows[i + 1]!);
-          assert.ok(mag < 1e-5 || Math.abs(mag - 1) < 1e-4, `invalid flow magnitude ${mag}`);
+          assert.ok(
+            Number.isFinite(mag) && (mag < 1e-5 || (mag >= 0.8 && mag <= 3.5)),
+            `invalid flow magnitude ${mag}`,
+          );
+          if (mag > 1.05) sawSpeedScaledFlow = true;
         }
         checkedChunkFlow += 1;
       }
     }
   }
   assert.ok(checkedChunkFlow > 0, 'checked at least one chunk water primitive TEXCOORD_1');
+  assert.ok(sawSlopedRiverQuad, 'continuous river reach emits sloped surface quads');
+  assert.ok(sawSpeedScaledFlow, 'river flow encodes slope speed magnitude > 1.0');
 };
 
 interface PlaneRect {
@@ -336,6 +350,98 @@ const runCoplanarChecks = (product: WorldProduct, chunkLods: boolean): number =>
   return waterQuads;
 };
 
+const runSlopedRiverGate = (): void => {
+  const riverProduct: WorldProduct = {
+    ...world,
+    rivers: [
+      {
+        id: 'gentle_r',
+        width: 4,
+        maxFlow: 10,
+        points: [
+          [-2, 6, 0.5],
+          [4, 3, 0.5],
+        ],
+      },
+    ],
+  };
+  const n = 4;
+  const heights = new Float32Array([5, 4, 3, 2, 5, 4, 3, 2, 5, 4, 3, 2, 5, 4, 3, 2]);
+  const gentleLevels = new Float32Array([
+    6.0, 5.25, 4.5, 3.75, 6.0, 5.25, 4.5, 3.75, 6.0, 5.25, 4.5, 3.75, 6.0, 5.25, 4.5, 3.75,
+  ]);
+  const smooth = emitWaterSurfaceFromArrays(
+    riverProduct,
+    heights,
+    gentleLevels,
+    n,
+    0,
+    0,
+    1,
+    undefined,
+    'realistic_stylized',
+  )!;
+  assertWindingMatchesNormals(smooth, 'sloped gentle river');
+  let internalRisers = 0;
+  let slopedQuads = 0;
+  for (let v = 0; v < smooth.positions.length / 3; v += 4) {
+    const ny = smooth.normals[v * 3 + 1]!;
+    if (ny > 0.35 && ny < 0.999) slopedQuads += 1;
+    if (Math.abs(ny) < 1e-4) {
+      const x = smooth.positions[v * 3]!;
+      const z = smooth.positions[v * 3 + 2]!;
+      if (x > 0.01 && x < n - 0.01 && z > 0.01 && z < n - 0.01) internalRisers += 1;
+    }
+  }
+  assert.ok(slopedQuads > 0, 'realistic_stylized emits sloped river surface quads');
+  assert.equal(internalRisers, 0, 'zero internal stair-step risers on gentle river drops (< 1.5m)');
+
+  // Voxel block mode preserves discrete stepped slabs and internal risers.
+  const voxel = emitWaterSurfaceFromArrays(
+    riverProduct,
+    heights,
+    gentleLevels,
+    n,
+    0,
+    0,
+    1,
+    undefined,
+    'voxel_block',
+  )!;
+  let voxelRisers = 0;
+  for (let v = 0; v < voxel.positions.length / 3; v += 4) {
+    if (Math.abs(voxel.normals[v * 3 + 1]!) < 1e-4) voxelRisers += 1;
+  }
+  assert.ok(voxelRisers > 0, 'voxel_block preserves discrete stepped risers');
+
+  // Cliff drop >= 1.5m still emits vertical drop riser even in realistic_stylized.
+  const cliffLevels = new Float32Array([
+    6.5, 6.5, 3.0, 3.0, 6.5, 6.5, 3.0, 3.0, 6.5, 6.5, 3.0, 3.0, 6.5, 6.5, 3.0, 3.0,
+  ]);
+  const cliff = emitWaterSurfaceFromArrays(
+    riverProduct,
+    new Float32Array(n * n).fill(2),
+    cliffLevels,
+    n,
+    0,
+    0,
+    1,
+    undefined,
+    'realistic_stylized',
+  )!;
+  let cliffDropRisers = 0;
+  for (let v = 0; v < cliff.positions.length / 3; v += 4) {
+    if (
+      Math.abs(cliff.normals[v * 3 + 1]!) < 1e-4 &&
+      Math.abs(cliff.positions[v * 3]! - 2) < 1e-4
+    ) {
+      cliffDropRisers += 1;
+    }
+  }
+  assert.ok(cliffDropRisers > 0, 'cliff drops >= 1.5m emit vertical drop risers');
+};
+
+runSlopedRiverGate();
 assert.ok(runCoplanarChecks(world, true) > 0, 'coplanar check saw water');
 // Larger worlds reach the horizon's 12 m and 16 m steps.
 for (const [size, step] of [

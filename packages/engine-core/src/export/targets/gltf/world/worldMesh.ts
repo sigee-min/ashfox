@@ -151,9 +151,10 @@ export const buildVoxelRegionMesh = (
   } else {
     fillChunkColumnScratch(product, originX, originZ, actualStep, n, scratch);
   }
-  const uvRotateGround = options.settings
-    ? resolveSettings(options.settings).blocks.uvRotateGround
-    : DEFAULT_ASHFOX_SETTINGS.blocks.uvRotateGround;
+  const resolved = options.settings ? resolveSettings(options.settings) : DEFAULT_ASHFOX_SETTINGS;
+  const uvRotateGround = resolved.blocks.uvRotateGround;
+  const waterStyle = resolved.water.style;
+  const smoothRivers = waterStyle !== 'voxel_block' && options.downsample?.mode !== 'min';
   const terrain = createTerrainMeshBuffers();
   const tops = macroTops ? createTerrainMeshBuffers() : null;
   if (tops && macroTops) {
@@ -188,6 +189,8 @@ export const buildVoxelRegionMesh = (
       originZ,
       actualStep,
       scratch.visited,
+      waterStyle,
+      smoothRivers,
     ),
   };
 };
