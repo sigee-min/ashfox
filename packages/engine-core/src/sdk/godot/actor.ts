@@ -81,6 +81,8 @@ const GODOT_ACTOR_LINES: readonly string[] = [
   '\tif scene_res == null:',
   '\t\treturn null',
   '\tvar mount := _resolve_socket_mount(socket)',
+  '\tif mount == null:',
+  '\t\treturn null',
   '\tvar child := AshfoxActor.new()',
   '\tchild.name = equip_id if not equip_id.is_empty() else socket',
   '\tchild.add_child(scene_res.instantiate())',
@@ -265,10 +267,8 @@ const GODOT_ACTOR_LINES: readonly string[] = [
   'func _resolve_socket_mount(socket: String) -> Node3D:',
   '\tif anchors.has(socket):',
   '\t\treturn anchors[socket]',
-  '\tvar found := find_child(socket, true, false)',
-  '\tif found is Node3D:',
-  '\t\treturn found',
-  '\treturn self',
+  '\tpush_error("Unknown socket %s: the rig declares no anchor or socket with that id." % socket)',
+  '\treturn null',
 ];
 
 export const GODOT_ACTOR_CONTENT_LINES: readonly string[] =

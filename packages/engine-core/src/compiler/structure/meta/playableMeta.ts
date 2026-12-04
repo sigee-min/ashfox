@@ -10,6 +10,7 @@ import type {
   StructureSocketMeta,
 } from '../contract';
 import { describeBlockState, type BlockDescriptor } from '../tiles/blocks';
+import { socketFramePoint } from './frame';
 import { collectInteriorColliders, mergeColliders } from './colliders';
 
 const buildZones = (grid: StructureGrid): readonly PlayableZone[] => {
@@ -186,15 +187,8 @@ const buildNavigation = (
   };
 };
 
-const transformSockets = (grid: StructureGrid): readonly StructureSocketMeta[] => {
-  const [w, _h, d] = grid.size;
-  const hw = w / 2;
-  const hd = d / 2;
-  return grid.sockets.map((s) => ({
-    ...s,
-    position: [s.position[0] - hw + 0.5, s.position[1], s.position[2] - hd + 0.5],
-  }));
-};
+const transformSockets = (grid: StructureGrid): readonly StructureSocketMeta[] =>
+  grid.sockets.map((s) => ({ ...s, position: socketFramePoint(grid, s) }));
 
 export const collectInteriorLights = (
   grid: StructureGrid,

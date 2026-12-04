@@ -187,21 +187,45 @@ const readNumberValue = (
   };
 };
 
+/** One explicit unit per vector: plain components adopt it, two distinct units are rejected. */
+const vectorUnit = (
+  state: ParseState,
+  parts: readonly { readonly unit: HookNumberUnit; readonly token: HookToken }[],
+): HookNumberUnit => {
+  let unit: HookNumberUnit = 'plain';
+  for (const part of parts) {
+    if (part.unit === 'plain' || part.unit === unit) continue;
+    if (unit !== 'plain') {
+      return fail(
+        state,
+        'hooks.mixed-unit',
+        `Vector mixes units "${unit}" and "${part.unit}"; write every component in one unit.`,
+        part.token,
+      );
+    }
+    unit = part.unit;
+  }
+  return unit;
+};
+
 const readParenVec = (state: ParseState): HookAstValue => {
   const start = take(state, '(');
-  const first = readNumberValue(state).value;
+  const parts = [readNumberValue(state)];
   take(state, ',');
-  const second = readNumberValue(state).value;
+  parts.push(readNumberValue(state));
   if (peek(state).value === ',') {
     take(state, ',');
-    const third = readNumberValue(state).value;
-    const end = take(state, ')');
-    const value: Vec3 = Object.freeze([first, second, third]);
-    return Object.freeze({ kind: 'vec3', value, span: spanFrom(start, end) });
+    parts.push(readNumberValue(state));
   }
   const end = take(state, ')');
-  const value: Vec2 = Object.freeze([first, second]);
-  return Object.freeze({ kind: 'vec2', value, span: spanFrom(start, end) });
+  const unit = vectorUnit(state, parts);
+  const span = spanFrom(start, end);
+  if (parts.length === 3) {
+    const value: Vec3 = Object.freeze([parts[0]!.value, parts[1]!.value, parts[2]!.value]);
+    return Object.freeze({ kind: 'vec3', value, unit, span });
+  }
+  const value: Vec2 = Object.freeze([parts[0]!.value, parts[1]!.value]);
+  return Object.freeze({ kind: 'vec2', value, unit, span });
 };
 
 export const readAstValue = (state: ParseState): HookAstValue => {

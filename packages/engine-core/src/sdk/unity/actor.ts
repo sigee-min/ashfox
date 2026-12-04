@@ -166,7 +166,7 @@ const UNITY_ACTOR_STATE: readonly string[] = [
   '        {',
   '            if (_equipped.TryGetValue(socket, out var prev) && prev != null) { Destroy(prev.gameObject); _equipped.Remove(socket); }',
   '            if (prefab == null) return null;',
-  '            var mount = _anchors.TryGetValue(socket, out var tr) ? tr : FindBoneTransform(socket);',
+  '            if (!_anchors.TryGetValue(socket, out var mount)) throw new System.ArgumentException($"Unknown socket {socket}: the rig declares no anchor or socket with that id.", nameof(socket));',
   '            var go = Instantiate(prefab, mount, false);',
   '            var child = go.GetComponent<AshfoxAssetActor>() ?? go.AddComponent<AshfoxAssetActor>();',
   '            var hooks = string.IsNullOrEmpty(hooksJson) ? null : AshfoxRuntime.LoadHooksFromJson(hooksJson);',
