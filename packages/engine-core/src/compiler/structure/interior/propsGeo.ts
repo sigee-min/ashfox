@@ -1,6 +1,38 @@
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
-import type { InteriorRenderLayer, StyleDnaArch, SubVoxelBoxIR } from './contract';
+import {
+  DEFAULT_MOOD_BY_ARCH,
+  type InteriorRenderLayer,
+  type StyleDnaArch,
+  type StyleDnaMood,
+  type SubVoxelBoxIR,
+} from './contract';
+
+interface MoodEmissivePalette {
+  readonly lamp: string;
+  readonly strip: string;
+  readonly ember: string;
+  readonly emberCore: string;
+}
+
+const MOOD_EMISSIVE_PACKED: Readonly<Record<StyleDnaMood, string>> = {
+  warm_hearth: '#ff9d3b|#ffbe6b|#ff5a14|#ffe680',
+  zen_daylight: '#ffe194|#fff0c2|#ff6e24|#ffeb99',
+  minimal_bright: '#fff1d0|#e8f4ff|#ff7b29|#fff0a8',
+  cyber_neon: '#2de2ff|#4ce8ff|#28c7ff|#a6f6ff',
+  arcane_dusk: '#b97aff|#9b5eff|#d94eff|#f0b8ff',
+  sunbaked_ochre: '#ffa834|#ffd070|#ff6518|#ffe07d',
+};
+
+const MOOD_PALETTES = Object.fromEntries(
+  (Object.entries(MOOD_EMISSIVE_PACKED) as [StyleDnaMood, string][]).map(([k, v]) => {
+    const [lamp = '', strip = '', ember = '', emberCore = ''] = v.split('|');
+    return [k, { lamp, strip, ember, emberCore }];
+  }),
+) as Readonly<Record<StyleDnaMood, MoodEmissivePalette>>;
+
+/** Resolves calibrated emissive accent colors for sconces, lamps, strip lights, and hearth embers. */
+export const moodEmissivePalette = (mood: StyleDnaMood): MoodEmissivePalette => MOOD_PALETTES[mood];
 
 export interface StyleMaterials {
   readonly wood: string;
@@ -11,6 +43,8 @@ export interface StyleMaterials {
   readonly fabric: string;
   readonly accent: string;
   readonly emissiveColor: string;
+  readonly emberColor: string;
+  readonly emberCoreColor: string;
 }
 
 export interface JoinEdges {
@@ -20,7 +54,12 @@ export interface JoinEdges {
   readonly back: boolean;
 }
 
-export const NO_JOINS: JoinEdges = { left: false, right: false, front: false, back: false };
+export const NO_JOINS: JoinEdges = {
+  left: false,
+  right: false,
+  front: false,
+  back: false,
+};
 
 const STYLE_PACKED: Readonly<Record<StyleDnaArch, string>> = {
   rustic:
@@ -30,7 +69,7 @@ const STYLE_PACKED: Readonly<Record<StyleDnaArch, string>> = {
   modern:
     'birch_planks|dark_oak_planks|plaster_white|iron_flue|smooth_stone|carpet_blue|iron_block|#7ae4ff',
   scifi:
-    'iron_block|deepslate_tiles|iron_flue|iron_flue|deepslate_bricks|carpet_blue|window_glow|#2de2ff',
+    'iron_block|deepslate_tiles|iron_flue|iron_flue|deepslate_bricks|carpet_blue|stained_glass|#2de2ff',
   gothic:
     'dark_oak_planks|spruce_planks|timber_trim|iron_flue|deepslate_bricks|carpet_red|gold_block|#b566ff',
   desert: 'terracotta|oak_planks|plaster_cream|gold_block|terracotta|carpet_red|gold_block|#ffa834',
@@ -40,8 +79,9 @@ const STYLE_PACKED: Readonly<Record<StyleDnaArch, string>> = {
     'birch_planks|oak_planks|plaster_white|iron_flue|stone_bricks|carpet_blue|plaster_cream|#ffe09e',
 };
 
-const parseStyle = (packed: string): StyleMaterials => {
+const parseStyle = (packed: string, arch: StyleDnaArch): StyleMaterials => {
   const [w, d, t, m, s, f, a, e] = packed.split('|');
+  const moodPal = MOOD_PALETTES[DEFAULT_MOOD_BY_ARCH[arch]];
   return {
     wood: w!,
     darkWood: d!,
@@ -51,14 +91,27 @@ const parseStyle = (packed: string): StyleMaterials => {
     fabric: f!,
     accent: a!,
     emissiveColor: e!,
+    emberColor: moodPal.ember,
+    emberCoreColor: moodPal.emberCore,
   };
 };
 
 const STYLE_MATERIALS = Object.fromEntries(
-  (Object.entries(STYLE_PACKED) as [StyleDnaArch, string][]).map(([k, v]) => [k, parseStyle(v)]),
+  (Object.entries(STYLE_PACKED) as [StyleDnaArch, string][]).map(([k, v]) => [k, parseStyle(v, k)]),
 ) as Readonly<Record<StyleDnaArch, StyleMaterials>>;
 
-export const materialsForStyle = (arch: StyleDnaArch): StyleMaterials => STYLE_MATERIALS[arch];
+/** Resolves theme materials with optional mood-driven emissive colors. */
+export const materialsForStyle = (arch: StyleDnaArch, mood?: StyleDnaMood): StyleMaterials => {
+  const base = STYLE_MATERIALS[arch];
+  if (!mood) return base;
+  const mp = MOOD_PALETTES[mood];
+  return {
+    ...base,
+    emissiveColor: mp.lamp,
+    emberColor: mp.ember,
+    emberCoreColor: mp.emberCore,
+  };
+};
 
 /** Deterministic 32-bit FNV-1a hash normalized to [0, 1). */
 export const hashSeed01 = (seed: number, salt: string): number => {
@@ -179,14 +232,45 @@ const tableCornerRows = (
     [!joins.left && !joins.back, inset, d16 - inset - legW],
     [!joins.right && !joins.back, w16 - inset - legW, d16 - inset - legW],
   ];
+  const taperY = Math.min(legTop - 1, Math.max(2.5, legTop * 0.62));
   const rows: BoxRow[] = [];
   for (const [place, lx, lz] of corners) {
     if (!place) continue;
     rows.push(
-      ['foot', lx - 0.1, 0, lz - 0.1, lx + legW + 0.1, 1.1, lz + legW + 0.1, metal],
-      ['leg', lx, 1.1, lz, lx + legW, legTop, lz + legW, legTile],
+      ['foot', lx + 0.15, 0, lz + 0.15, lx + legW - 0.15, 1.1, lz + legW - 0.15, metal],
+      ['leg', lx + 0.1, 1.1, lz + 0.1, lx + legW - 0.1, taperY, lz + legW - 0.1, legTile],
+      [
+        'leg_taper',
+        lx - 0.15,
+        taperY,
+        lz - 0.15,
+        lx + legW + 0.15,
+        legTop,
+        lz + legW + 0.15,
+        legTile,
+      ],
     );
   }
+  return rows;
+};
+
+const tableApronRows = (
+  w16: number,
+  d16: number,
+  joins: JoinEdges,
+  apronY0: number,
+  apronY1: number,
+  tile: string,
+): BoxRow[] => {
+  const [ax0, ax1] = [joins.left ? 0 : 1.4, joins.right ? w16 : w16 - 1.4];
+  const [az0, az1] = [joins.front ? 0 : 1.4, joins.back ? d16 : d16 - 1.4];
+  const rows: BoxRow[] = [
+    ['apron', ax0 + 0.4, apronY0 + 0.4, az0 + 0.4, ax1 - 0.4, apronY1, az1 - 0.4, tile],
+  ];
+  if (!joins.front) rows.push(['apron_n', ax0, apronY0, az0, ax1, apronY1, az0 + 0.7, tile]);
+  if (!joins.back) rows.push(['apron_s', ax0, apronY0, az1 - 0.7, ax1, apronY1, az1, tile]);
+  if (!joins.left) rows.push(['apron_w', ax0, apronY0, az0, ax0 + 0.7, apronY1, az1, tile]);
+  if (!joins.right) rows.push(['apron_e', ax1 - 0.7, apronY0, az0, ax1, apronY1, az1, tile]);
   return rows;
 };
 
@@ -217,19 +301,18 @@ export const buildTableBoxes = (
   const { h, topThick, legTile, legW, inset } = tableStyleDims(isLow, style, mat);
   const [lx0, lx1] = [joins.left ? 0 : 0.6, joins.right ? w16 : w16 - 0.6];
   const [lz0, lz1] = [joins.front ? 0 : 0.6, joins.back ? d16 : d16 - 0.6];
-  const [ax0, ax1] = [joins.left ? 0 : 1.5, joins.right ? w16 : w16 - 1.5];
-  const [az0, az1] = [joins.front ? 0 : 1.5, joins.back ? d16 : d16 - 1.5];
+  const apronY0 = h - topThick - 1.9;
+  const apronY1 = h - topThick - 0.3;
   const rows: BoxRow[] = [
     ['top', 0, h - topThick + 0.6, 0, w16, h, d16, mat.wood],
     ['sub_top', lx0, h - topThick - 0.3, lz0, lx1, h - topThick + 0.6, lz1, mat.darkWood],
-    ['apron', ax0, h - topThick - 1.7, az0, ax1, h - topThick - 0.3, az1, mat.darkWood],
-    ...tableCornerRows(w16, d16, joins, inset, legW, h - topThick - 1.7, legTile, mat.metal),
+    ...tableApronRows(w16, d16, joins, apronY0, apronY1, mat.darkWood),
+    ...tableCornerRows(w16, d16, joins, inset, legW, apronY0, legTile, mat.metal),
   ];
   if (!isLow && !joins.left && !joins.right) {
     rows.push(...tableStretcherRows(w16, d16, inset, legW, mat.darkWood));
   }
   if (!isLow && style === 'scifi') {
-    const g = mat.emissiveColor;
     rows.push([
       'trim_glow',
       1,
@@ -238,9 +321,9 @@ export const buildTableBoxes = (
       w16 - 1,
       h - topThick + 0.5,
       0.5,
-      mat.accent,
+      'stained_glass',
       'emissive',
-      g,
+      mat.emissiveColor,
     ]);
   }
   return toBoxes(rows);
@@ -272,8 +355,18 @@ export const buildCounterBoxes = (
   if (style === 'rustic' || style === 'industrial') {
     rows.push(['footrail', 0, 2.5, 0.2, w16, 3.5, 1.1, mat.metal]);
   } else if (style === 'scifi' || style === 'modern' || style === 'nordic') {
-    const ledColor = style === 'scifi' ? mat.emissiveColor : '#ffd68a';
-    rows.push(['under_led', 1, 11.4, 0.3, w16 - 1, 12.1, 0.9, mat.accent, 'emissive', ledColor]);
+    rows.push([
+      'under_led',
+      1,
+      11.4,
+      0.3,
+      w16 - 1,
+      12.1,
+      0.9,
+      'stained_glass',
+      'emissive',
+      mat.emissiveColor,
+    ]);
   }
   return toBoxes(rows);
 };
@@ -281,12 +374,15 @@ export const buildCounterBoxes = (
 const sofaSideRows = (side: 'l' | 'r', w16: number, mat: StyleMaterials): BoxRow[] => {
   const [fx0, fx1] = side === 'l' ? [0.6, 2.2] : [w16 - 2.2, w16 - 0.6];
   const [ax0, ax1] = side === 'l' ? [0.2, 2.5] : [w16 - 2.5, w16 - 0.2];
-  const [cx0, cx1] = side === 'l' ? [0, 2.7] : [w16 - 2.7, w16];
+  const [cx0, cx1] = side === 'l' ? [0, 2.8] : [w16 - 2.8, w16];
+  const [px0, px1] = side === 'l' ? [2.6, 5.2] : [w16 - 5.2, w16 - 2.6];
   return [
     [`foot_f${side}`, fx0, 0, 2.4, fx1, 2, 4.0, mat.metal],
     [`foot_b${side}`, fx0, 0, 13.4, fx1, 2, 15.0, mat.metal],
-    [`arm_${side}`, ax0, 2, 2.2, ax1, 10.6, 15.6, mat.darkWood],
-    [`arm_cap_${side}`, cx0, 10.6, 1.8, cx1, 11.8, 16.0, mat.wood],
+    [`arm_${side}`, ax0, 2, 2.2, ax1, 9.8, 15.6, mat.darkWood],
+    [`arm_pad_${side}`, ax0 + 0.1, 9.8, 2.0, ax1 - 0.1, 10.8, 15.8, mat.fabric],
+    [`arm_cap_${side}`, cx0, 10.8, 1.8, cx1, 11.9, 16.0, mat.wood],
+    [`throw_pillow_${side}`, px0, 8.5, 9.8, px1, 12.2, 12.4, mat.accent],
   ];
 };
 
@@ -296,11 +392,16 @@ export const buildSofaBoxes = (
   joins: JoinEdges,
 ): readonly LocalBoxDraft[] => {
   const [x0, x1] = [joins.left ? 0 : 2.5, joins.right ? w16 : w16 - 2.5];
+  const mid = (x0 + x1) * 0.5;
   const rows: BoxRow[] = [
     ['base', x0, 2, 2, x1, 5.5, 15.5, mat.darkWood],
-    ['cushion', x0, 5.5, 2.2, x1, 8.5, 12.5, mat.fabric],
-    ['back_pad', x0, 8.5, 12.0, x1, 14.3, 14.5, mat.fabric],
+    ['base_trim', x0, 5.0, 1.8, x1, 5.6, 2.3, mat.trim],
+    ['cushion_l', x0, 5.5, 2.1, mid - 0.15, 8.5, 12.4, mat.fabric],
+    ['cushion_r', mid + 0.15, 5.5, 2.1, x1, 8.5, 12.4, mat.fabric],
+    ['back_pad', x0 + 0.2, 8.5, 12.0, mid - 0.2, 14.3, 14.5, mat.fabric],
+    ['back_pad_r', mid + 0.2, 8.5, 12.0, x1 - 0.2, 14.3, 14.5, mat.fabric],
     ['back', x0, 5.5, 14.5, x1, 15.5, 16.0, mat.darkWood],
+    ['back_crest', x0, 15.5, 14.3, x1, 16.4, 16.0, mat.trim],
   ];
   if (!joins.left) rows.push(...sofaSideRows('l', w16, mat));
   if (!joins.right) rows.push(...sofaSideRows('r', w16, mat));

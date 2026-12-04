@@ -139,7 +139,7 @@ const computeClearPathStats = (
 };
 
 const NON_OVERHEAD_TAGS =
-  'floor,carpet,rug,drapery,baseboard,wainscot,molding,railing,volume_platform,volume_step,volume_sunken,partition_door'.split(
+  'floor,carpet,rug,drapery,baseboard,wainscot,molding,railing,wall_sconce,wall_frame,wall_shelf,corner_post,volume_platform,volume_step,volume_sunken,partition_door'.split(
     ',',
   );
 
@@ -181,6 +181,10 @@ const computeMinHeadroom = (room: InteriorRoomInput, ir: InteriorSubVoxelIR): nu
 const EXEMPT_TAGS = [
   'floor',
   'wall',
+  'wall_sconce',
+  'wall_frame',
+  'wall_shelf',
+  'corner_post',
   'ceiling',
   'truss',
   'beam',
@@ -274,7 +278,13 @@ const makeGate = (
   message: string,
   fix: string,
   targets?: readonly string[],
-): InteriorAuditGate => ({ id, passed, message, fix, ...(targets ? { targets } : {}) });
+): InteriorAuditGate => ({
+  id,
+  passed,
+  message,
+  fix,
+  ...(targets ? { targets } : {}),
+});
 
 const buildGates = (
   metrics: InteriorAuditMetrics,

@@ -400,7 +400,13 @@ export interface InteriorAuditReport {
 }
 
 export class InteriorContractError extends Error {
-  constructor(readonly detail: Readonly<{ pointer: string; expected: string; actual: string }>) {
+  constructor(
+    readonly detail: Readonly<{
+      pointer: string;
+      expected: string;
+      actual: string;
+    }>,
+  ) {
     super(`${detail.pointer}: expected ${detail.expected}; got ${detail.actual}`);
     this.name = 'InteriorContractError';
   }
@@ -417,7 +423,7 @@ export const DEFAULT_ORGANIC_BY_ARCH: Readonly<Record<StyleDnaArch, number>> = {
   nordic: 0.25,
 };
 
-const DEFAULT_MOOD_BY_ARCH: Readonly<Record<StyleDnaArch, StyleDnaMood>> = {
+export const DEFAULT_MOOD_BY_ARCH: Readonly<Record<StyleDnaArch, StyleDnaMood>> = {
   rustic: 'warm_hearth',
   japanese: 'zen_daylight',
   modern: 'minimal_bright',
@@ -429,7 +435,11 @@ const DEFAULT_MOOD_BY_ARCH: Readonly<Record<StyleDnaArch, StyleDnaMood>> = {
 };
 
 const failContract = (pointer: string, expected: string, actual: unknown): never => {
-  throw new InteriorContractError({ pointer, expected, actual: String(actual) });
+  throw new InteriorContractError({
+    pointer,
+    expected,
+    actual: String(actual),
+  });
 };
 
 const isClosedEnum = <T extends string>(value: unknown, allowed: readonly T[]): value is T =>
