@@ -43,7 +43,7 @@ const deliverWithStrategy = async <TProduct extends CompiledProduct>(
   product: TProduct,
   context: DeliveryCompileContext,
 ): Promise<DeliveredTargetResult> => {
-  strategy.assertGate(target.name, product);
+  strategy.assertGate(target.name, product, context.settings);
   const { files, lineageTemplate, diagnostics } = await strategy.compileArtifacts(
     target,
     product,

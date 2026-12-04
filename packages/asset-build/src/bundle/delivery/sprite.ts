@@ -54,8 +54,8 @@ export const parseSpriteNineSlice = (bytes: Uint8Array): SpriteNineSliceMargins 
 
 export const spriteDeliveryStrategy: ProductDeliveryStrategy<ProductByKind['sprite']> = {
   kind: 'sprite',
-  assertGate: (targetName, product) => {
-    const audit = evaluateSpriteQuality(product.sprite);
+  assertGate: (targetName, product, settings) => {
+    const audit = evaluateSpriteQuality(product.sprite, settings ? { settings } : undefined);
     if (!audit.passed) {
       throw new BuildFailure('quality.gate', formatSpriteGateFailure(targetName, audit), 3);
     }

@@ -189,6 +189,46 @@ try {
   assert.equal(buildMissingSet.status, 2);
   assert.equal(JSON.parse(buildMissingSet.stdout).diagnostics[0].code, 'cli.arguments');
 
+  // 7. Forwarded audit overrides take effect at sprite delivery gate.
+  const noiseRows = Array.from({ length: 7 }, (_, y) =>
+    y % 2 === 0 ? 'ab'.repeat(16) : 'ba'.repeat(16),
+  );
+  const noisyTile = path.join(project, 'assets/sprites/noisy_tile.ashfox');
+  fs.writeFileSync(
+    noisyTile,
+    `ashfox 1
+sprite noisy_tile {
+  export material stone { ramp { mode = auto; base = #727982; preset = stone; } }
+  export material mortar { ramp { mode = auto; base = #50565f; preset = stone; } }
+  export material moss { ramp { mode = auto; base = #5c8a47; preset = organic; } }
+  profile = tile;
+  canvas = (32px, 32px);
+  palette { a = #68707a; b = #7d8692; }
+  fill blocks {
+    material = stone;
+    pattern brick { width = 16px; height = 8px; mortar = 1px; stagger = 8px; seed = 42; mortar_material = mortar; }
+    grain clustered { amount = 1; seed = 19; }
+  }
+  pattern lichen {
+    material = stone;
+    pattern blotch { scale = 4px; density = 0.25; seed = 88; to_material = moss; }
+    clip = canvas;
+  }
+  paint patch { at = (0px, 8px); rows = [${noiseRows.map((r) => `"${r}"`).join(', ')}]; colors { a = a; b = b; } }
+}
+`,
+  );
+  const noisyDefaultFail = runCli(['build', noisyTile, '--json']);
+  assert.notEqual(noisyDefaultFail.status, 0);
+  const noisyAllowed = runCli([
+    'build',
+    noisyTile,
+    '--json',
+    '--set',
+    'audit.maxTileNoiseRate=0.55',
+  ]);
+  assert.equal(noisyAllowed.status, 0, noisyAllowed.stdout + noisyAllowed.stderr);
+
   console.log('CLI settings integration tests ok');
 } finally {
   fs.rmSync(temp, { recursive: true, force: true });

@@ -129,6 +129,7 @@ const buildEntryTask = (
       configuration: entry.subConfigJson,
       files: entry.files,
       targetNames: targets.map((t) => t.name),
+      ...(settings ? { settings } : {}),
     };
   }
   if (entry.kind === 'structure') {

@@ -19,24 +19,26 @@ export const mountWorldWater = (root, initialStyle = 'realistic_stylized') => {
   const meshes = new Set();
   let rippleMap = null;
   let hasDepth = false;
+  let exportedWater = null;
   if (root) {
     root.traverse((obj) => {
       if (!isWaterMesh(obj)) return;
       meshes.add(obj);
       if (obj.geometry?.getAttribute('_water_depth')) hasDepth = true;
-      if (!rippleMap) {
-        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-        for (const m of mats) {
-          if (m?.normalMap) {
-            rippleMap = m.normalMap;
-            break;
-          }
-        }
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if (!exportedWater && m?.userData?.ashfoxWater) exportedWater = m.userData.ashfoxWater;
+        if (!rippleMap && m?.normalMap) rippleMap = m.normalMap;
       }
     });
   }
 
-  let style = initialStyle === 'voxel_block' ? 'voxel_block' : 'realistic_stylized';
+  let style =
+    (exportedWater?.style === 'voxel_block' || exportedWater?.style === 'realistic_stylized'
+      ? exportedWater.style
+      : initialStyle) === 'voxel_block'
+      ? 'voxel_block'
+      : 'realistic_stylized';
   let elapsed = 0;
   let disposed = false;
 
@@ -51,6 +53,22 @@ export const mountWorldWater = (root, initialStyle = 'realistic_stylized') => {
           uniforms: {
             uTime: { value: 0 },
             uMode: { value: style === 'voxel_block' ? 1 : 0 },
+            uFlowSpeed: {
+              value: typeof exportedWater?.flowSpeed === 'number' ? exportedWater.flowSpeed : 1.0,
+            },
+            uClarity: {
+              value: typeof exportedWater?.clarity === 'number' ? exportedWater.clarity : 0.7,
+            },
+            uFoamStrength: {
+              value:
+                typeof exportedWater?.foamStrength === 'number' ? exportedWater.foamStrength : 0.65,
+            },
+            uCausticsStrength: {
+              value:
+                typeof exportedWater?.causticsStrength === 'number'
+                  ? exportedWater.causticsStrength
+                  : 0.45,
+            },
             uHasRippleMap: { value: rippleMap ? 1 : 0 },
             uRippleMap: { value: rippleMap },
             uHasDepth: { value: hasDepth ? 1 : 0 },

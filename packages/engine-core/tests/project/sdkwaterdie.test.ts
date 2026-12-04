@@ -204,6 +204,47 @@ const run = async (): Promise<void> => {
     world.updateWater(0.5);
     assert.ok(customMat.uniforms.uTime.value > 1.4);
 
+    // 1b. Exported water settings in userData.ashfoxWater bind all shader uniforms
+    const exportedHorizon = new THREE.Group();
+    const expMat = new THREE.MeshStandardMaterial({
+      name: 'world_water',
+      userData: {
+        ashfoxWater: {
+          style: 'voxel_block',
+          flowSpeed: 0,
+          clarity: 0.4,
+          foamStrength: 0,
+          causticsStrength: 0.9,
+        },
+      },
+    });
+    const expWaterMesh = new THREE.Mesh(waterGeo, expMat);
+    expWaterMesh.name = 'horizon_water';
+    exportedHorizon.add(expWaterMesh);
+    const expWorld = await mod
+      .createAshfoxRuntime({
+        scene: new THREE.Scene(),
+        manifest: MANIFEST,
+        loader: {
+          setMeshoptDecoder: function () {
+            return this;
+          },
+          loadAsync: async () => ({ scene: exportedHorizon, animations: [] }),
+        },
+      })
+      .loadWorld('world.valley', { manifest: worldManifest, streamSidecars: false });
+    assert.equal(expWorld.waterStyle, 'voxel_block');
+    const boundUniforms = (
+      (expWorld.horizon.getObjectByName('horizon_water') as THREE.Mesh)
+        .material as THREE.ShaderMaterial
+    ).uniforms;
+    assert.equal(boundUniforms.uMode!.value, 1);
+    assert.equal(boundUniforms.uFlowSpeed!.value, 0);
+    assert.equal(boundUniforms.uClarity!.value, 0.4);
+    assert.equal(boundUniforms.uFoamStrength!.value, 0);
+    assert.equal(boundUniforms.uCausticsStrength!.value, 0.9);
+    expWorld.dispose();
+
     // 2. setDamageState() rebuilds actor.lod cleanly
     const actor = await runtime.spawn('creature.scout', { position: [0, 2, 0] });
     const oldLod = actor.lod;

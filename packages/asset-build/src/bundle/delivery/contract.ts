@@ -3,6 +3,7 @@ import {
   evaluateGlbPerformance,
   hasHooksContent,
   openAssetProject,
+  type AshfoxSettingsOverride,
   type ExportBundle,
   type GlbPerformanceKind,
   type GlbPerformanceMetrics,
@@ -43,6 +44,7 @@ export interface DeliveryTarget {
 export interface DeliveryCompileContext {
   readonly buildKey: string;
   readonly extractLineage?: boolean;
+  readonly settings?: AshfoxSettingsOverride;
   readonly resolveModelProject?: (product: ProductByKind['model']) => OpenedProject;
 }
 
@@ -54,7 +56,11 @@ export interface DeliveryArtifacts {
 
 export interface ProductDeliveryStrategy<TProduct extends CompiledProduct> {
   readonly kind: TProduct['kind'];
-  readonly assertGate: (targetName: string, product: TProduct) => void;
+  readonly assertGate: (
+    targetName: string,
+    product: TProduct,
+    settings?: AshfoxSettingsOverride,
+  ) => void;
   readonly compileArtifacts: (
     target: DeliveryTarget,
     product: TProduct,
