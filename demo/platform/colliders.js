@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { LAYER } from './physics.js';
 
 /**
@@ -211,4 +212,79 @@ export const readHooks = (gltf) => {
     };
   }
   return result;
+};
+
+const LOD0_RE = /(?:^|_)LOD0$/i;
+
+const findLod0 = (root) => {
+  let found = null;
+  root.traverse((o) => {
+    if (!found && LOD0_RE.test(o.name || '')) found = o;
+  });
+  return found;
+};
+
+/** Mesh bounds expressed in `frame`'s local space (frame transform excluded). */
+const localBounds = (subject, frame) => {
+  const inv = new THREE.Matrix4().copy(frame.matrixWorld).invert();
+  const rel = new THREE.Matrix4();
+  const part = new THREE.Box3();
+  const box = new THREE.Box3();
+  subject.traverse((o) => {
+    if (!o.isMesh || !o.geometry) return;
+    let local = null;
+    if (o.isInstancedMesh) {
+      if (!o.boundingBox) o.computeBoundingBox?.();
+      local = o.boundingBox;
+    } else {
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      local = o.geometry.boundingBox;
+    }
+    if (!local || local.isEmpty()) return;
+    rel.multiplyMatrices(inv, o.matrixWorld);
+    box.union(part.copy(local).applyMatrix4(rel));
+  });
+  return box;
+};
+
+const structureByAlias = (manifest) => {
+  const byAlias = new Map();
+  for (const s of manifest?.settlements || []) {
+    for (const p of s.placements || []) byAlias.set(p.alias, p.structure);
+  }
+  return byAlias;
+};
+
+/**
+ * Local (south-facing, pad-origin) AABB per structure id, measured from the world root's
+ * placed clones (`settlement_structures/structure_<alias>`), LOD0 subtree when present.
+ */
+export const measureStructureBounds = (root, manifest) => {
+  const out = {};
+  const group = root?.getObjectByName?.('settlement_structures');
+  if (!group) return out;
+  const byAlias = structureByAlias(manifest);
+  group.updateMatrixWorld(true);
+  for (const clone of group.children) {
+    const alias = clone.userData?.placement ?? String(clone.name).replace(/^structure_/, '');
+    const id = byAlias.get(alias);
+    if (!id || out[id]) continue;
+    const box = localBounds(findLod0(clone) || clone, clone);
+    if (!box.isEmpty()) out[id] = { min: box.min.toArray(), max: box.max.toArray() };
+  }
+  return out;
+};
+
+/** Compiled `.structure.json` per structure id, from the placed clones' `userData.playable`. */
+export const collectStructurePlayable = (root, manifest) => {
+  const out = {};
+  const group = root?.getObjectByName?.('settlement_structures');
+  if (!group) return out;
+  const byAlias = structureByAlias(manifest);
+  for (const clone of group.children) {
+    const alias = clone.userData?.placement ?? String(clone.name).replace(/^structure_/, '');
+    const id = byAlias.get(alias);
+    if (id && !out[id] && clone.userData?.playable) out[id] = clone.userData.playable;
+  }
+  return out;
 };
