@@ -121,6 +121,17 @@ try {
   assert.equal(effective.water.clarity, 0.5);
   assert.equal(effective.audit.maxBlockColors, DEFAULT_ASHFOX_SETTINGS.audit.maxBlockColors);
 
+  const worldCliMerged = resolveCliSettings(
+    { ASHFOX_WORLD_FLORA_DENSITY: '1.5', ASHFOX_WORLD_AO_STRENGTH: '0.4' },
+    ['world.floraDensity=0', 'world.village.dressing=low'],
+    { world: { aoStrength: 0.8 } },
+  );
+  assert.deepEqual(worldCliMerged.world, {
+    village: { dressing: 'low' },
+    floraDensity: 0,
+    aoStrength: 0.4,
+  });
+
   // 5. Disk cache fingerprint stays invariant when empty and changes when settings are set.
   const cacheDir = path.join(temp, 'cache');
   const fpDefault = createDiskCache(temp, 'tc', { cacheDir }).fingerprint;
@@ -129,8 +140,19 @@ try {
     cacheDir,
     settings: { water: { style: 'voxel_block' } },
   }).fingerprint;
+  const fpFlora = createDiskCache(temp, 'tc', {
+    cacheDir,
+    settings: { world: { floraDensity: 0 } },
+  }).fingerprint;
+  const fpAo = createDiskCache(temp, 'tc', {
+    cacheDir,
+    settings: { world: { aoStrength: 0 } },
+  }).fingerprint;
   assert.equal(fpDefault, fpEmpty);
   assert.notEqual(fpDefault, fpVoxel);
+  assert.notEqual(fpDefault, fpFlora);
+  assert.notEqual(fpDefault, fpAo);
+  assert.notEqual(fpFlora, fpAo);
 
   // 6. CLI `check` & `build` integration tests against compiled dist/ashfox.cjs.
   const project = path.join(temp, 'project');

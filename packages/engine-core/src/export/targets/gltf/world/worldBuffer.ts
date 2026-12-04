@@ -3,13 +3,13 @@ export interface TerrainMeshBuffers {
   readonly positions: number[];
   readonly normals: number[];
   readonly uvs: number[];
+  readonly uv1?: number[];
   readonly indices: number[];
 }
 
 /** Untextured surfaces (water, canopy) that still carry a COLOR_0 stream. */
 export interface GreedyMeshBuffers extends TerrainMeshBuffers {
   readonly colors: number[];
-  readonly uv1?: number[];
   readonly depth?: number[];
 }
 
@@ -17,21 +17,35 @@ export const createTerrainMeshBuffers = (): TerrainMeshBuffers => ({
   positions: [],
   normals: [],
   uvs: [],
+  uv1: [],
   indices: [],
 });
 
-/** Appends one terrain quad: 4 corners (12 coords), one flat normal and 4 UV pairs (8 values). */
+/** Appends one terrain quad: 4 corners (12 coords), one flat normal, 4 UV0 pairs, optional UV1 AO and diagonal flip. */
 export const pushTerrainQuad = (
   buf: TerrainMeshBuffers,
   corners: ArrayLike<number>,
   normal: readonly [number, number, number],
   uvs: ArrayLike<number>,
+  uv1?: ArrayLike<number>,
+  flipDiag = false,
 ): void => {
   const base = buf.positions.length / 3;
   for (let i = 0; i < 12; i += 1) buf.positions.push(corners[i]!);
   for (let v = 0; v < 4; v += 1) buf.normals.push(normal[0], normal[1], normal[2]);
   for (let i = 0; i < 8; i += 1) buf.uvs.push(uvs[i]!);
-  buf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  if (buf.uv1) {
+    if (uv1) {
+      for (let i = 0; i < 8; i += 1) buf.uv1.push(uv1[i]!);
+    } else {
+      buf.uv1.push(1, 0.5, 1, 0.5, 1, 0.5, 1, 0.5);
+    }
+  }
+  if (flipDiag) {
+    buf.indices.push(base + 1, base + 2, base + 3, base + 1, base + 3, base);
+  } else {
+    buf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
 };
 
 export const pushQuadFlat = (

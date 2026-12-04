@@ -6,6 +6,7 @@ import { AUDIO_POLICY } from '@ashfox/audio-core';
 import {
   ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
   SPRITE_POLICY,
+  hasSettingsOverride,
   type AshfoxSettingsOverride,
   type HookBindingTarget,
   type SdkTarget,
@@ -33,14 +34,7 @@ export interface NodeBuildOptions {
   readonly settings?: AshfoxSettingsOverride;
 }
 
-export const hasSettingsOverride = (settings: AshfoxSettingsOverride | undefined): boolean =>
-  Boolean(
-    settings &&
-    ([settings.blocks, settings.water, settings.audit].some(
-      (section) => section !== undefined && Object.keys(section).length > 0,
-    ) ||
-      Boolean(settings.world?.village && Object.keys(settings.world.village).length > 0)),
-  );
+export { hasSettingsOverride };
 
 export interface DiskCacheContext {
   readonly enabled: boolean;

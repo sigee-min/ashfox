@@ -81,6 +81,35 @@ const placeSettlementStructures = async (manifest, structures, signal) => {
   return group;
 };
 
+const attachFloraWindHook = (root, timeUniform) => {
+  root.traverse((obj) => {
+    if (!obj.isMesh) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const mat of mats) {
+      if (!mat || mat.name !== 'world_flora_mask') continue;
+      const cfg = mat.userData?.ashfoxFlora;
+      if (!cfg?.windSway || mat.userData.__ashfoxFloraBound) continue;
+      mat.userData.__ashfoxFloraBound = true;
+      const amp = typeof cfg.swayAmplitude === 'number' ? cfg.swayAmplitude : 0.08;
+      const freq = typeof cfg.swayFrequency === 'number' ? cfg.swayFrequency : 1.6;
+      mat.customProgramCacheKey = () => 'ashfox_flora_sway';
+      mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uFloraTime = timeUniform;
+        shader.uniforms.uFloraAmp = { value: amp };
+        shader.uniforms.uFloraFreq = { value: freq };
+        shader.vertexShader =
+          '#ifndef USE_UV1\nattribute vec2 uv1;\n#endif\nuniform float uFloraTime;\nuniform float uFloraAmp;\nuniform float uFloraFreq;\n' +
+          shader.vertexShader;
+        shader.vertexShader = shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          '#include <begin_vertex>\nfloat swayW = uv1.y * uv1.y;\nfloat swayP = position.x * 0.7 + position.z * 0.5 + uFloraTime * uFloraFreq;\ntransformed.x += sin(swayP) * uFloraAmp * swayW;\ntransformed.z += cos(swayP * 0.85) * uFloraAmp * 0.7 * swayW;',
+        );
+      };
+      mat.needsUpdate = true;
+    }
+  });
+};
+
 /**
  * Loads a compiled Ashfox `.world.json` manifest together with its horizon, canopy,
  * and terrain chunk GLBs into a unified `THREE.Group` ready for Studio rendering,
@@ -144,10 +173,15 @@ export const loadWorldFromManifestUrl = async (
     heightMax: manifest.heightMax ?? 90,
     worldState: manifest.worldState || null,
   };
+  const floraTime = { value: 0 };
   for (const part of loaded) {
     part.scene.name = part.name;
+    attachFloraWindHook(part.scene, floraTime);
     root.add(part.scene);
   }
+  root.userData.updateFlora = (dt) => {
+    if (dt > 0) floraTime.value += dt;
+  };
   root.add(await structuresPromise);
   await heightsPromise;
   onProgress?.(1);
