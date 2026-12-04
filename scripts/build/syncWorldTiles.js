@@ -7,7 +7,19 @@ const prettier = require('prettier');
 const ROOT = path.resolve(__dirname, '../..');
 const OUT_FILE = path.join(ROOT, 'packages/engine-core/src/export/targets/gltf/world/stdTileSources.ts');
 const PRETTIER_CFG = require(path.join(ROOT, 'config/prettier.config.js'));
-const MODULES = Object.freeze(['earth', 'foliage', 'stone', 'wood']);
+const MODULES = Object.freeze([
+  'earth',
+  'ground',
+  'turf',
+  'snow',
+  'foliage',
+  'stone',
+  'gravel',
+  'cliff',
+  'basalt',
+  'cave',
+  'wood',
+]);
 
 const buildSourceText = async () => {
   const entries = MODULES.map((name) => {

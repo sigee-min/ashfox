@@ -12,6 +12,10 @@ import {
   atlasVariantSlot,
 } from '../../src/export/targets/gltf/world/worldAtlas';
 import {
+  familyWindow,
+  TERRAIN_TILE_FAMILIES,
+} from '../../src/export/targets/gltf/world/worldAtlasPbr';
+import {
   blockOrientation,
   blockVariant,
   worldBlockHash,
@@ -38,11 +42,15 @@ const topBaseTileAt = (product: WorldProduct, wx: number, wz: number, y: number)
   return resolveTerrainOrRoadCell(biome, hf.roadMask[idx]!, hf.roadSurface[idx]!, block).tileIdx;
 };
 
+const ALPINE_CLIFF = TERRAIN_TILE_FAMILIES.alpine_cliff.map(T);
+const DARK_BASALT = TERRAIN_TILE_FAMILIES.dark_basalt.map(T);
+
 /** Terrain design 2-2: lip on the top layer, dirt for 3 layers under soil or snow, then stone. */
-const expectedSideTile = (top: number, depth: number): number => {
-  if (top === T('terracotta') || top === T('dark_basalt')) return top;
+const expectedSideTile = (top: number, depth: number, dir: 1 | -1, col: number, rowUp: number): number => {
+  if (top === T('terracotta')) return top;
+  if (top === DARK_BASALT[0]) return DARK_BASALT[familyWindow(dir, col, rowUp)]!;
   const soil = [T('grass_top'), T('moss'), T('dirt'), T('dirt_path'), T('snow_top')];
-  if (!soil.includes(top) || depth >= 4) return T('alpine_rock');
+  if (!soil.includes(top) || depth >= 4) return ALPINE_CLIFF[familyWindow(dir, col, rowUp)]!;
   if (depth >= 1 || top === T('dirt') || top === T('dirt_path')) return T('dirt');
   return top === T('snow_top') ? T('snow_lip') : T('grass_lip');
 };
@@ -77,7 +85,8 @@ export const sideQuadMismatch = (
   const h = topOf(x, z);
   if (h === undefined) return { tile: 0, hash: 0 };
   const top = topBaseTileAt(product, x + 0.5, z + 0.5, h - 1);
-  const tile = expectedSideTile(top, h - 1 - y);
+  const dir: 1 | -1 = (a === 0) === sign > 0 ? -1 : 1;
+  const tile = expectedSideTile(top, h - 1 - y, dir, s0, y);
   const hash = worldBlockHash(x, y, z, product.source.terrain.seed);
   if (ATLAS_SLOT_ALBEDO[renderedSlot] !== tile) return { tile: 1, hash: 0 };
   const slot = atlasVariantSlot(tile, blockVariant(hash));

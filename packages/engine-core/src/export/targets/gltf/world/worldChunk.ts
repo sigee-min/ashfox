@@ -251,7 +251,8 @@ export const buildChunkMaterials = (
         metallicFactor: 1,
         roughnessFactor: 1,
       },
-      normalTexture: { index: 2, scale: 0.75 },
+      // Atlas normals already encode the authored 0.05 m relief; do not rescale them.
+      normalTexture: { index: 2, scale: 1 },
     },
     {
       name: 'world_voxel_terrain_macro',

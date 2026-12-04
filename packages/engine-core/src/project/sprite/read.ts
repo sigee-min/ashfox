@@ -83,6 +83,24 @@ const readBindings = (
   return Object.freeze(result);
 };
 
+// Surface channel rows: one base-36 digit per painted pixel, `.` exactly where `rows` is `.`.
+const readSurfaceRows = (
+  file: string,
+  value: unknown,
+  rows: readonly string[],
+  pointer: string,
+): readonly string[] | undefined => {
+  if (value === undefined) return undefined;
+  const grid = readRows(file, value, pointer, /^[.0-9a-z]+$/u);
+  const aligned = (row: string, y: number) =>
+    row.length === rows[y]?.length &&
+    [...row].every((c, x) => (c === '.') === (rows[y]![x] === '.'));
+  if (grid.length !== rows.length || !grid.every(aligned)) {
+    failSprite(file, pointer, 'base-36 digits exactly where paint rows paint', grid);
+  }
+  return Object.freeze(grid);
+};
+
 const checkBounds = (
   file: string,
   grid: readonly string[],
@@ -363,13 +381,16 @@ const readPaintStampOrErase = (
     };
   }
   const req = op === 'paint' ? ['id', 'op', 'at', 'rows', 'colors'] : ['id', 'op', 'at', 'rows'];
-  readRecord(ctx.file, layer, pointer, req, op === 'erase' ? [] : ['alpha']);
+  const opt = op === 'erase' ? [] : ['alpha', 'heights', 'roughness'];
+  readRecord(ctx.file, layer, pointer, req, opt);
   const at = readPoint(ctx.file, layer.at, `${pointer}/at`, 0, 63);
   const rowPat = op === 'erase' ? /^[.1]+$/u : /^[.a-zA-Z]+$/u;
   const rows = readRows(ctx.file, layer.rows, `${pointer}/rows`, rowPat);
   checkBounds(ctx.file, rows, at, ctx.width, ctx.height, pointer);
   if (op === 'erase') return { id, op: 'erase', at, rows };
   const alpha = readAlphaOpt(ctx.file, layer.alpha, `${pointer}/alpha`);
+  const heights = readSurfaceRows(ctx.file, layer.heights, rows, `${pointer}/heights`);
+  const roughness = readSurfaceRows(ctx.file, layer.roughness, rows, `${pointer}/roughness`);
   return {
     id,
     op: 'paint',
@@ -377,6 +398,8 @@ const readPaintStampOrErase = (
     rows,
     colors: readBindings(ctx.file, layer.colors, rows, ctx.palette, `${pointer}/colors`),
     ...(alpha !== undefined ? { alpha } : {}),
+    ...(heights ? { heights } : {}),
+    ...(roughness ? { roughness } : {}),
   };
 };
 

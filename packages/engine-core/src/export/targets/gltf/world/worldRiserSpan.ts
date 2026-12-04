@@ -4,6 +4,7 @@ import {
   atlasTileIndex,
   atlasVariantSlot,
 } from './worldAtlas';
+import { familyWindow, TERRAIN_TILE_FAMILIES } from './worldAtlasPbr';
 import { blockOrientation, blockVariant, worldBlockHash } from './worldBlockHash';
 import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
 
@@ -12,9 +13,11 @@ const GRASS_LIP_IDX = atlasTileIndex('grass_lip');
 const MOSS_IDX = atlasTileIndex('moss');
 const SNOW_TOP_IDX = atlasTileIndex('snow_top');
 const SNOW_LIP_IDX = atlasTileIndex('snow_lip');
-const DARK_BASALT_IDX = atlasTileIndex('dark_basalt');
+const DARK_BASALT = TERRAIN_TILE_FAMILIES.dark_basalt.map(atlasTileIndex);
+const ALPINE_CLIFF = TERRAIN_TILE_FAMILIES.alpine_cliff.map(atlasTileIndex);
+const DARK_BASALT_IDX = DARK_BASALT[0]!;
+const ALPINE_CLIFF_IDX = ALPINE_CLIFF[0]!;
 const TERRACOTTA_IDX = atlasTileIndex('terracotta');
-const ALPINE_ROCK_IDX = atlasTileIndex('alpine_rock');
 const DIRT_IDX = atlasTileIndex('dirt');
 const DIRT_PATH_IDX = atlasTileIndex('dirt_path');
 
@@ -30,13 +33,13 @@ const SOIL_TOPS: ReadonlySet<number> = new Set([
 ]);
 
 /**
- * Side tile of the block layer whose top lies `depth` whole blocks below the column top: soil and
- * snow show a lip on the top layer and dirt for the next SOIL_DEPTH layers, then stone. Strata
- * (terracotta) and basalt columns show their own tile; every other column is stone.
+ * Side tile (or family base index for cliff/basalt families) of the block layer whose top lies
+ * `depth` whole blocks below the column top: soil and snow show a lip on the top layer and dirt
+ * for the next SOIL_DEPTH layers, then alpine cliff.
  */
 export const riserLayerTile = (topTileIdx: number, depth: number): number => {
   if (topTileIdx === TERRACOTTA_IDX || topTileIdx === DARK_BASALT_IDX) return topTileIdx;
-  if (!SOIL_TOPS.has(topTileIdx) || depth > SOIL_DEPTH) return ALPINE_ROCK_IDX;
+  if (!SOIL_TOPS.has(topTileIdx) || depth > SOIL_DEPTH) return ALPINE_CLIFF_IDX;
   if (depth > 0 || topTileIdx === DIRT_IDX || topTileIdx === DIRT_PATH_IDX) return DIRT_IDX;
   return topTileIdx === SNOW_TOP_IDX ? SNOW_LIP_IDX : GRASS_LIP_IDX;
 };
@@ -63,12 +66,21 @@ const pushRiserTile = (
   s1: number,
   cy: number,
   cy1: number,
-  tile: number,
+  baseTile: number,
   bBot: number,
   bTop: number,
 ): void => {
   const isX = face.axis === 'x';
   const across = face.sign > 0 ? face.fixed - face.tileM : face.fixed;
+  const dir = isX === face.sign > 0 ? -1 : 1;
+  const col = Math.floor(s0 / face.tileM + 1e-6);
+  const rowUp = Math.floor(cy / face.layerM + 1e-6);
+  const tile =
+    baseTile === ALPINE_CLIFF_IDX
+      ? ALPINE_CLIFF[familyWindow(dir, col, rowUp)]!
+      : baseTile === DARK_BASALT_IDX
+        ? DARK_BASALT[familyWindow(dir, col, rowUp)]!
+        : baseTile;
   const hash = worldBlockHash(isX ? across : s0, Math.floor(cy), isX ? s0 : across, face.seed);
   const slot = atlasVariantSlot(tile, blockVariant(hash));
   const mirror = ATLAS_TILE_ORIENTABLE[tile] === 1 && (blockOrientation(hash) & 4) !== 0;
@@ -139,7 +151,7 @@ export const emitRiserSpanByTile = (
     emitRiserBand(buf, face, startCoord, spanLen, yTop - 1, yTop, lip, true);
     top = yTop - 1;
   }
-  for (let cy = yBot; cy < top - 1e-5;) {
+  for (let cy = yBot; cy < top - 1e-5; ) {
     const cy1 = Math.min(top, (Math.floor(cy / face.layerM + 1e-6) + 1) * face.layerM);
     const tile = riserLayerTile(topTileIdx, Math.max(0, Math.round(columnTop - cy1)));
     emitRiserBand(buf, face, startCoord, spanLen, cy, cy1, tile, false);

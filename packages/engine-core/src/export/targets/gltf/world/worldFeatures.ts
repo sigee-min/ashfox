@@ -1,6 +1,7 @@
 import type { WorldCompiledBridge, WorldCompiledCave } from '../../../../compiler/world/contract';
 import { bridgeDeckHeightAt } from '../../../../compiler/world/bridgeDeck';
 import { atlasTileUvRect } from './worldAtlas';
+import { TERRAIN_TILE_FAMILIES } from './worldAtlasPbr';
 import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
 
 /** Deck segment length; each segment belongs to the region holding its midpoint. */
@@ -133,12 +134,15 @@ export const emitCaveInteriorQuads = (
   originZ = -Infinity,
   spanM = Infinity,
 ): void => {
-  const [u0, v0, u1, v1] = atlasTileUvRect('cave_stone');
-  const uv: readonly number[] = [u0, v0, u0, v1, u1, v1, u1, v0];
   for (let i = 1; i < cave.segments.length; i += 1) {
     const a = cave.segments[i - 1]!;
     const b = cave.segments[i]!;
     if (b.breakBefore) continue;
+    // u runs along the segment, so consecutive segments step to the next family window.
+    const window =
+      TERRAIN_TILE_FAMILIES.cave_stone[(i - 1) % TERRAIN_TILE_FAMILIES.cave_stone.length]!;
+    const [u0, v0, u1, v1] = atlasTileUvRect(window);
+    const uv: readonly number[] = [u0, v0, u0, v1, u1, v1, u1, v0];
     const mx = (a.center[0] + b.center[0]) * 0.5;
     const mz = (a.center[2] + b.center[2]) * 0.5;
     if (mx < originX || mx >= originX + spanM || mz < originZ || mz >= originZ + spanM) continue;

@@ -6,13 +6,13 @@ A native sprite source produces a deterministic square PNG (`16×16`, `32×32`, 
 
 Write `ashfox 1` followed by `sprite name { … }`. Required root properties are `profile`, `canvas`, and `palette`; layers are named declarations in source order. Do not write generated `id`, `op`, `format`, or `layers` properties by hand. `ui_9slice` requires `slice = (left, right, top, bottom);` (in `px`; other profiles reject it), which emits a companion `<target>.sprite.json` with `{ nineSlice: { left, right, top, bottom } }`. Layer opacity `alpha` (`0..1`), shape edge `feather` (in `px`), and 8-digit hex `#rrggbbaa` palette colors enable soft compositing for `decal` sprites.
 
-| Form | Example |
-| --- | --- |
-| Assignment | `canvas = (32px, 32px);` |
-| Nested record | `palette { glint = #ffffff; }` |
-| List | `points = [(10px, 15px), (17px, 22px), (28px, 11px)];` |
-| Empty list | `patches = [];` |
-| Reference | `material = shared.steel;` |
+| Form          | Example                                                |
+| ------------- | ------------------------------------------------------ |
+| Assignment    | `canvas = (32px, 32px);`                               |
+| Nested record | `palette { glint = #ffffff; }`                         |
+| List          | `points = [(10px, 15px), (17px, 22px), (28px, 11px)];` |
+| Empty list    | `patches = [];`                                        |
+| Reference     | `material = shared.steel;`                             |
 
 Pixel coordinates and dimensions (`canvas`, `at`, `axis`, shape points/positions/radii/thickness) use `px` (integers or `0.5px`-stepped centers/radii on parametric shapes). Unitless controls (`contrast`, `specular`, `amount`, `density`, `jitter`, `seed`) forbid `px` (percent `%` is supported for fractional ratios). Unquoted `snake_case` enum names and identifiers are standard.
 
@@ -20,16 +20,44 @@ Pixel coordinates and dimensions (`canvas`, `at`, `axis`, shape points/positions
 
 Layer IDs are unique (`[a-z][a-z0-9_]{0,47}`) and render in source order:
 
-| Layer | Fields | Semantics |
-| --- | --- | --- |
-| `fill name` | `material`, `pattern`, optional `grain` | Fill entire canvas with wrapping seamless pattern (`tile` workflows) |
-| `rect`/`ellipse`/`capsule`/`polygon`/`line name` | geometry fields, `material`, `shade`, optional `grain`, `mirror`, `pattern`, `clip` | Rasterize shaded parametric shape directly (`points`, `cx`/`cy`/`rx`/`ry`, `from`/`to`/`radius`, etc.) |
-| `part name` | `mask`, `material`, `at`, `shade`, optional `grain`, `mirror`, `pattern`, `patches` | Shade a reusable mask with local protected patches |
-| `pattern name` | `material`, `pattern`, optional `clip` (`occupied` or `canvas`) | Overlay 2D surface pattern (`solid`, `gradient`, `blotch`, `stripe`, `brick`, `plank`, `voronoi`, `dither`, `crack`) |
-| `outline name` | `mode` (`sel_out`, `dark`, `colored`), optional `color`, `strength` (`1..3`), `inner_rim` | Silhouette-aware pixel outline and top-left interior rim highlight |
-| `paint name` | `at`, `rows`, `colors` | Paint palette-bound ASCII rows (`.` leaves pixel unchanged) |
-| `stamp name` | `stamp`, `at`, `flip`, `colors` | Place a reusable pixel stamp (`none`, `x`, `y`, `xy`) |
-| `erase name` | nested `shape` or (`at`, `rows`) | Cut out interior notches or holes cleanly |
+| Layer                                            | Fields                                                                                    | Semantics                                                                                                            |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `fill name`                                      | `material`, `pattern`, optional `grain`                                                   | Fill entire canvas with wrapping seamless pattern (`tile` workflows)                                                 |
+| `rect`/`ellipse`/`capsule`/`polygon`/`line name` | geometry fields, `material`, `shade`, optional `grain`, `mirror`, `pattern`, `clip`       | Rasterize shaded parametric shape directly (`points`, `cx`/`cy`/`rx`/`ry`, `from`/`to`/`radius`, etc.)               |
+| `part name`                                      | `mask`, `material`, `at`, `shade`, optional `grain`, `mirror`, `pattern`, `patches`       | Shade a reusable mask with local protected patches                                                                   |
+| `pattern name`                                   | `material`, `pattern`, optional `clip` (`occupied` or `canvas`)                           | Overlay 2D surface pattern (`solid`, `gradient`, `blotch`, `stripe`, `brick`, `plank`, `voronoi`, `dither`, `crack`) |
+| `outline name`                                   | `mode` (`sel_out`, `dark`, `colored`), optional `color`, `strength` (`1..3`), `inner_rim` | Silhouette-aware pixel outline and top-left interior rim highlight                                                   |
+| `paint name`                                     | `at`, `rows`, `colors`, optional `heights`, `roughness`                                   | Paint palette-bound ASCII rows (`.` leaves pixel unchanged)                                                          |
+| `stamp name`                                     | `stamp`, `at`, `flip`, `colors`                                                           | Place a reusable pixel stamp (`none`, `x`, `y`, `xy`)                                                                |
+| `erase name`                                     | nested `shape` or (`at`, `rows`)                                                          | Cut out interior notches or holes cleanly                                                                            |
+
+### Surface channels
+
+A `paint` layer may author relief and roughness per pixel next to its colours. `heights` and `roughness` are rows of base-36 digits (`0`..`9`, `a`..`z`, value = digit / 35, so `0` is 0 and `z` is 1). They match `rows` exactly: the same size, and a `.` where `rows` has one. Height feeds tangent-space normals (OpenGL +Y) and never comes from the colour; roughness is the per-pixel PBR roughness. Without the channels the surface is flat and uses the tile's scalar `roughness`.
+
+```ashfox
+ashfox 1
+sprite slab {
+  export material slate { ramp { mode = auto; base = #6a7078; preset = stone; } }
+  profile = tile;
+  canvas = (16px, 16px);
+  palette { shadow_tone = #5a6068; base_tone = #767c84; }
+  fill base {
+    material = slate;
+    pattern voronoi { cells = 5; jitter = 0.6; edge_width = 1px; seed = 7; edge_material = slate; }
+    grain clustered { amount = 1; seed = 3; }
+  }
+  paint surface {
+    at = (4px, 4px);
+    rows = ["ab", "b."];
+    colors { a = shadow_tone; b = base_tone; }
+    heights = ["4k", "k."];
+    roughness = ["tq", "q."];
+  }
+}
+```
+
+An `export tile` inside a sprite `module` takes `canvas` (default `64×64`), its own `palette`, and scalar `roughness`, `metallic` and `normal_strength`. The block terrain tiles in `std/sprite/tile/` are `32×32` and author both channels.
 
 ## Reusable declarations and OKLCH ramps
 

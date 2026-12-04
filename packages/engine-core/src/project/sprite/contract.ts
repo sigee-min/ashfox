@@ -220,6 +220,9 @@ export type SpriteLayer =
       readonly rows: readonly string[];
       readonly colors: Readonly<Record<string, string>>;
       readonly alpha?: number;
+      /** Authored surface channels: base-36 digit rows (`0..z` = 0..1) aligned with `rows`. */
+      readonly heights?: readonly string[];
+      readonly roughness?: readonly string[];
     }
   | {
       readonly id: string;

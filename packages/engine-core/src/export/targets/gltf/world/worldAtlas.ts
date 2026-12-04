@@ -1,22 +1,20 @@
 import {
   compileExportedModuleTile,
-  type CompiledModuleTile,
   type SpriteLookupCache,
 } from '../../../../compiler/directory/sprite';
-import type { SpritePixelEvidence } from '../../../../compiler/sprite/contract';
 import type { DirectoryFile } from '../../../../project/directory/contract';
 import type { SpriteSourceUnit } from '../../../../project/sprite/source';
 import { clamp01 } from '@ashfox/internal-contracts';
-import { tangentNormalFromHeightGradient } from '../../../../textures/normalMap';
-import {
-  createSrgbTexelAverage,
-  linearFactor,
-  type LinearRgb,
-} from '../../../../textures/colorSpace';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { WORLD_STD_TILE_SOURCES } from './stdTileSources';
 import { TERRAIN_TILE_PX, slotTileOrigin, terrainAtlasSpec } from './worldAtlasSpec';
+import {
+  readTileSurface,
+  resolveTileTexel,
+  tileSurfaceNormals,
+  type TileSurface,
+} from './worldAtlasPbr';
 import { orientTileLocal } from './worldBlockHash';
 
 export const TERRAIN_ATLAS_TILES = [
@@ -38,6 +36,16 @@ export const TERRAIN_ATLAS_TILES = [
   'bridge_arch',
   'dirt',
   'dirt_path',
+  'alpine_cliff',
+  'alpine_cliff_b',
+  'alpine_cliff_c',
+  'alpine_cliff_d',
+  'dark_basalt_b',
+  'dark_basalt_c',
+  'dark_basalt_d',
+  'cave_stone_b',
+  'cave_stone_c',
+  'cave_stone_d',
 ] as const;
 
 export type TerrainAtlasTile = (typeof TERRAIN_ATLAS_TILES)[number];
@@ -112,27 +120,54 @@ const SLOT_ALBEDO_TINTS: Readonly<Partial<Record<TerrainAtlasSlot, Rgb>>> = {
   dirt_path: [1, 0.98, 0.94],
 };
 
-const TILE_STD_MODULE: Readonly<Record<TerrainAtlasTile, 'earth' | 'foliage' | 'stone' | 'wood'>> =
-  {
-    grass_top: 'earth',
-    grass_lip: 'earth',
-    dirt: 'earth',
-    dirt_path: 'earth',
-    beach_sand: 'earth',
-    snow_top: 'earth',
-    snow_lip: 'earth',
-    terracotta: 'earth',
-    moss: 'foliage',
-    tundra_lichen: 'foliage',
-    alpine_rock: 'stone',
-    dark_basalt: 'stone',
-    cobble_road: 'stone',
-    riverbed_pebble: 'stone',
-    volcanic_ash: 'stone',
-    cave_stone: 'stone',
-    bridge_arch: 'stone',
-    bridge_timber: 'wood',
-  };
+type TerrainTileModule =
+  | 'earth'
+  | 'ground'
+  | 'turf'
+  | 'snow'
+  | 'foliage'
+  | 'stone'
+  | 'gravel'
+  | 'cliff'
+  | 'basalt'
+  | 'cave'
+  | 'wood';
+
+// Block tiles carry three 32x32 channels each, so modules stay small enough for the source bound.
+const TILE_STD_MODULE: Readonly<Record<TerrainAtlasTile, TerrainTileModule>> = {
+  grass_top: 'earth',
+  dirt: 'earth',
+  dirt_path: 'ground',
+  beach_sand: 'ground',
+  terracotta: 'ground',
+  grass_lip: 'turf',
+  snow_top: 'snow',
+  snow_lip: 'snow',
+  moss: 'foliage',
+  tundra_lichen: 'foliage',
+  alpine_rock: 'stone',
+  cobble_road: 'stone',
+  bridge_arch: 'stone',
+  riverbed_pebble: 'gravel',
+  volcanic_ash: 'gravel',
+  alpine_cliff: 'cliff',
+  alpine_cliff_b: 'cliff',
+  alpine_cliff_c: 'cliff',
+  alpine_cliff_d: 'cliff',
+  dark_basalt: 'basalt',
+  dark_basalt_b: 'basalt',
+  dark_basalt_c: 'basalt',
+  dark_basalt_d: 'basalt',
+  cave_stone: 'cave',
+  cave_stone_b: 'cave',
+  cave_stone_c: 'cave',
+  cave_stone_d: 'cave',
+  bridge_timber: 'wood',
+};
+
+/** The std tile module that authors a terrain atlas tile. */
+export const terrainTileModule = (tile: TerrainAtlasTile): TerrainTileModule =>
+  TILE_STD_MODULE[tile];
 
 export const ATLAS_SLOT_COUNT = ATLAS_SLOTS.length;
 export const TERRAIN_ATLAS_SPEC = terrainAtlasSpec(TERRAIN_TILE_PX, ATLAS_SLOT_COUNT);
@@ -140,7 +175,7 @@ const { tilePx: TILE_PX, gutterPx: TILE_GUTTER, slotPx: TILE_SLOT } = TERRAIN_AT
 const { cols: ATLAS_COLS, rows: ATLAS_ROWS, width: ATLAS_W, height: ATLAS_H } = TERRAIN_ATLAS_SPEC;
 const SLOT_INDEX = new Map<TerrainAtlasSlot, number>(TERRAIN_ALBEDO_SLOTS.map((t, i) => [t, i]));
 
-interface TerrainPbrAtlas {
+export interface TerrainPbrAtlas {
   readonly baseColorPng: Uint8Array;
   readonly metallicRoughnessPng: Uint8Array;
   readonly normalPng: Uint8Array;
@@ -175,59 +210,14 @@ const buildStdTileFiles = (): ReadonlyMap<string, DirectoryFile> => {
   return files;
 };
 
-const derivePixelHeight = (ev: SpritePixelEvidence | null): number => {
-  if (!ev) return 0.5;
-  const tone = ev.baseTone ?? 2;
-  return Math.max(0.12, Math.min(0.95, 0.18 + tone * 0.16 + ev.grainDelta * 0.06));
-};
+interface AtlasSource {
+  readonly metallic: number;
+  readonly normals: Float32Array;
+}
 
-const extractTileHeights = (compiled: CompiledModuleTile): Float32Array => {
-  const heights = new Float32Array(TILE_PX * TILE_PX);
-  const { evidence } = compiled.product;
-  for (let i = 0; i < heights.length; i += 1) {
-    heights[i] = derivePixelHeight(evidence[i] ?? null);
-  }
-  return heights;
-};
+const packUnit = (v: number): number => Math.round((v * 0.5 + 0.5) * 255);
 
-/** Encodes one wrapped 64px tile texel's glTF Y-up tangent normal from its height field. */
-export const writeTileNormalTexel = (
-  normRgba: Uint8Array,
-  dst: number,
-  heights: Float32Array,
-  lx: number,
-  ly: number,
-  strength: number,
-): void => {
-  const hl = heights[ly * TILE_PX + ((lx + TILE_PX - 1) % TILE_PX)]!;
-  const hr = heights[ly * TILE_PX + ((lx + 1) % TILE_PX)]!;
-  const hu = heights[((ly + TILE_PX - 1) % TILE_PX) * TILE_PX + lx]!;
-  const hd = heights[((ly + 1) % TILE_PX) * TILE_PX + lx]!;
-  const [nx, ny, nz] = tangentNormalFromHeightGradient(hr - hl, hd - hu, strength);
-  normRgba[dst] = Math.round((nx * 0.5 + 0.5) * 255);
-  normRgba[dst + 1] = Math.round((ny * 0.5 + 0.5) * 255);
-  normRgba[dst + 2] = Math.round((nz * 0.5 + 0.5) * 255);
-  normRgba[dst + 3] = 255;
-};
-
-const writeTileTexelPbr = (
-  dst: number,
-  lx: number,
-  ly: number,
-  heights: Float32Array,
-  compiled: CompiledModuleTile,
-  mrRgba: Uint8Array,
-  normRgba: Uint8Array,
-): void => {
-  const hVal = heights[ly * TILE_PX + lx]!;
-  const rough = Math.max(0.08, Math.min(0.98, compiled.roughness + (0.5 - hVal) * 0.14));
-  mrRgba[dst] = Math.round((0.82 + hVal * 0.18) * 255);
-  mrRgba[dst + 1] = Math.round(rough * 255);
-  mrRgba[dst + 2] = Math.round(clamp01(compiled.metallic) * 255);
-  mrRgba[dst + 3] = 255;
-
-  writeTileNormalTexel(normRgba, dst, heights, lx, ly, compiled.normalStrength);
-};
+type AtlasPixels = Omit<TerrainAtlasRaw, 'albedoSrgb'>;
 
 const srgbByteToLinear = (c: number): number => {
   const v = c / 255;
@@ -240,93 +230,122 @@ export const linearToSrgbByte = (c: number): number => {
   return Math.round((v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055) * 255);
 };
 
-// The slot's albedo: the tile texel scaled by the slot tint in linear light.
-const tintTileRgba = (src: Uint8Array, tint: Rgb, sum: number[]): Uint8Array => {
-  const out = new Uint8Array(src.length);
-  for (let i = 0; i < src.length; i += 4) {
-    for (let c = 0; c < 3; c += 1) {
-      const lin = srgbByteToLinear(src[i + c]!) * tint[c]!;
-      out[i + c] = linearToSrgbByte(lin);
-      sum[c] = sum[c]! + lin;
-    }
-    out[i + 3] = 255;
-  }
-  return out;
+// Copies one source texel (linear-tinted albedo, roughness/metallic, normal) to atlas offset `dst`.
+const writeAtlasTexel = (
+  raw: AtlasPixels,
+  dst: number,
+  surface: TileSurface,
+  source: AtlasSource,
+  p: number,
+  tint: Rgb,
+): readonly [number, number, number] => {
+  const l0 = srgbByteToLinear(surface.rgba[p * 4]!) * tint[0]!;
+  const l1 = srgbByteToLinear(surface.rgba[p * 4 + 1]!) * tint[1]!;
+  const l2 = srgbByteToLinear(surface.rgba[p * 4 + 2]!) * tint[2]!;
+  raw.baseRgba[dst] = linearToSrgbByte(l0);
+  raw.baseRgba[dst + 1] = linearToSrgbByte(l1);
+  raw.baseRgba[dst + 2] = linearToSrgbByte(l2);
+  raw.baseRgba[dst + 3] = 255;
+  raw.mrRgba[dst] = 255;
+  raw.mrRgba[dst + 1] = Math.round(Math.max(0.04, Math.min(1, surface.roughness[p]!)) * 255);
+  raw.mrRgba[dst + 2] = Math.round(clamp01(source.metallic) * 255);
+  raw.mrRgba[dst + 3] = 255;
+  for (let c = 0; c < 3; c += 1) raw.normRgba[dst + c] = packUnit(source.normals[p * 3 + c]!);
+  raw.normRgba[dst + 3] = 255;
+  return [l0, l1, l2];
 };
 
-/** Tile texel shown at slot pixel offset `s` (gutter included), for a variant phase in texels. */
-const wrapTexel = (s: number, phase: number): number =>
-  (((s - TILE_GUTTER + phase) % TILE_PX) + TILE_PX) % TILE_PX;
+const isSlotInterior = (sx: number, sy: number): boolean =>
+  sx >= TILE_GUTTER &&
+  sy >= TILE_GUTTER &&
+  sx < TILE_GUTTER + TILE_PX &&
+  sy < TILE_GUTTER + TILE_PX;
 
-const writeCompiledTileToAtlas = (
+// Writes one atlas slot (tile interior plus continuing half-tile gutter with optional phase/tint).
+const writeTileSlot = (
   slotIdx: number,
-  compiled: CompiledModuleTile,
-  baseRgba: Uint8Array,
-  mrRgba: Uint8Array,
-  normRgba: Uint8Array,
+  surfaces: ReadonlyMap<string, TileSurface>,
+  sources: ReadonlyMap<string, AtlasSource>,
+  raw: AtlasPixels,
 ): Rgb => {
+  const entry = ATLAS_SLOTS[slotIdx]!;
+  const { tile } = entry;
+  const n = surfaces.get(tile)!.size;
   const tx = (slotIdx % ATLAS_COLS) * TILE_SLOT;
   const ty = Math.floor(slotIdx / ATLAS_COLS) * TILE_SLOT;
-  const entry = ATLAS_SLOTS[slotIdx]!;
-  const [px, py] = [Math.round(entry.phase[0] * TILE_PX), Math.round(entry.phase[1] * TILE_PX)];
-  const sum = [0, 0, 0];
+  const [pxOff, pyOff] = [Math.round(entry.phase[0] * TILE_PX), Math.round(entry.phase[1] * TILE_PX)];
   const tint = SLOT_ALBEDO_TINTS[TERRAIN_ALBEDO_SLOTS[entry.albedo]!] ?? [1, 1, 1];
-  const srcRgba = tintTileRgba(compiled.product.raster.rgba.copy(), tint, sum);
-  const heights = extractTileHeights(compiled);
+  const sum = [0, 0, 0];
   for (let sy = 0; sy < TILE_SLOT; sy += 1) {
-    const ly = wrapTexel(sy, py);
     for (let sx = 0; sx < TILE_SLOT; sx += 1) {
-      const lx = wrapTexel(sx, px);
-      const src = (ly * TILE_PX + lx) * 4;
+      const px = Math.floor(((sx - TILE_GUTTER + pxOff) * n) / TILE_PX);
+      const py = Math.floor(((sy - TILE_GUTTER + pyOff) * n) / TILE_PX);
+      const [t, lx, ly] = resolveTileTexel(tile, px, py, n);
+      const surface = surfaces.get(t)!;
       const dst = ((ty + sy) * ATLAS_W + (tx + sx)) * 4;
-      baseRgba.set(srcRgba.subarray(src, src + 4), dst);
-      writeTileTexelPbr(dst, lx, ly, heights, compiled, mrRgba, normRgba);
+      const lin = writeAtlasTexel(raw, dst, surface, sources.get(t)!, ly * surface.size + lx, tint);
+      if (!isSlotInterior(sx, sy)) continue;
+      for (let c = 0; c < 3; c += 1) sum[c] = sum[c]! + lin[c]!;
     }
   }
-  const n = TILE_PX * TILE_PX;
+  const area = TILE_PX * TILE_PX;
   return [
-    linearToSrgbByte(sum[0]! / n),
-    linearToSrgbByte(sum[1]! / n),
-    linearToSrgbByte(sum[2]! / n),
+    linearToSrgbByte(sum[0]! / area),
+    linearToSrgbByte(sum[1]! / area),
+    linearToSrgbByte(sum[2]! / area),
   ];
 };
 
-const compileAtlasTile = (
-  tile: TerrainAtlasTile,
-  files: ReadonlyMap<string, DirectoryFile>,
-  parsed: Map<string, SpriteSourceUnit>,
-  cache: SpriteLookupCache,
-): CompiledModuleTile => {
-  const modPath = `library/std/sprite/tile/${TILE_STD_MODULE[tile]}.ashfox`;
-  const compiled = compileExportedModuleTile(files, modPath, tile, parsed, cache);
-  const { width, height } = compiled.product.raster;
-  if (width !== TILE_PX || height !== TILE_PX) {
-    throw new Error(`Terrain tile ${tile} is ${width}x${height}; the atlas takes ${TILE_PX} px.`);
-  }
-  return compiled;
-};
+interface CompiledTerrainTiles {
+  readonly surfaces: ReadonlyMap<string, TileSurface>;
+  readonly metallic: ReadonlyMap<string, number>;
+}
 
-const getAtlasRaw = (): TerrainAtlasRaw => {
-  if (cachedRaw) return cachedRaw;
-  const byteLen = ATLAS_W * ATLAS_H * 4;
-  const baseRgba = new Uint8Array(byteLen);
-  const mrRgba = new Uint8Array(byteLen);
-  const normRgba = new Uint8Array(byteLen);
+// Compiled tiles are transient: only the encoded atlas is cached, so worker heaps stay flat.
+const compileTerrainTiles = (): CompiledTerrainTiles => {
   const files = buildStdTileFiles();
   const parsed = new Map<string, SpriteSourceUnit>();
   const cache: SpriteLookupCache = {
     spriteLookups: new Map(),
     spriteSymbols: new Map(),
   };
-  const albedoSrgb: Rgb[] = [];
-  const compiledTiles = new Map<TerrainAtlasTile, CompiledModuleTile>();
-  for (let i = 0; i < ATLAS_SLOT_COUNT; i += 1) {
-    const { tile } = ATLAS_SLOTS[i]!;
-    const compiled = compiledTiles.get(tile) ?? compileAtlasTile(tile, files, parsed, cache);
-    compiledTiles.set(tile, compiled);
-    albedoSrgb.push(writeCompiledTileToAtlas(i, compiled, baseRgba, mrRgba, normRgba));
+  const surfaces = new Map<string, TileSurface>();
+  const metallic = new Map<string, number>();
+  for (const tile of TERRAIN_ATLAS_TILES) {
+    const modPath = `library/std/sprite/tile/${TILE_STD_MODULE[tile]}.ashfox`;
+    const compiled = compileExportedModuleTile(files, modPath, tile, parsed, cache);
+    const { raster, evidence } = compiled.product;
+    metallic.set(tile, compiled.metallic);
+    surfaces.set(
+      tile,
+      readTileSurface(raster.rgba.copy(), raster.width, evidence, compiled.roughness),
+    );
   }
-  cachedRaw = { baseRgba, mrRgba, normRgba, albedoSrgb };
+  return { surfaces, metallic };
+};
+
+/** Compiles every terrain atlas tile to its authored source-resolution surface. */
+export const compileTerrainTileSurfaces = (): ReadonlyMap<string, TileSurface> =>
+  compileTerrainTiles().surfaces;
+
+const getAtlasRaw = (): TerrainAtlasRaw => {
+  if (cachedRaw) return cachedRaw;
+  const byteLen = ATLAS_W * ATLAS_H * 4;
+  const raw = {
+    baseRgba: new Uint8Array(byteLen),
+    mrRgba: new Uint8Array(byteLen),
+    normRgba: new Uint8Array(byteLen),
+  };
+  const { surfaces, metallic } = compileTerrainTiles();
+  const sources = new Map<string, AtlasSource>();
+  for (const tile of TERRAIN_ATLAS_TILES) {
+    sources.set(tile, {
+      metallic: metallic.get(tile)!,
+      normals: tileSurfaceNormals(tile, surfaces),
+    });
+  }
+  const albedoSrgb = ATLAS_SLOTS.map((_, i) => writeTileSlot(i, surfaces, sources, raw));
+  cachedRaw = { ...raw, albedoSrgb };
   return cachedRaw;
 };
 
@@ -434,7 +453,6 @@ const ORIENTABLE_TILES: ReadonlySet<TerrainAtlasTile> = new Set<TerrainAtlasTile
   'moss',
   'snow_top',
   'alpine_rock',
-  'dark_basalt',
   'cobble_road',
   'riverbed_pebble',
   'tundra_lichen',

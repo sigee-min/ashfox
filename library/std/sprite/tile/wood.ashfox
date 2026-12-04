@@ -42,23 +42,116 @@ module wood {
   }
 
   export tile bridge_timber {
-    roughness = 0.8;
+    // Deck planks: four boards with two-row joints (directional).
+    canvas = (32px, 32px);
+    roughness = 0.82;
     metallic = 0.0;
-    normal_strength = 1.4;
-    fill deck_planks {
-      material = oak_timber;
-      pattern plank { height = 16px; joint = 2px; seed = 37; mortar_material = bark_dark; }
-      grain clustered { amount = 1; seed = 19; }
-    }
-    pattern weathered_knots {
-      material = oak_timber;
-      pattern blotch { scale = 9px; density = 0.28; seed = 73; to_material = spruce_timber; }
-      clip = canvas;
-    }
-    pattern wood_splits {
-      material = bark_dark;
-      pattern crack { count = 4; seed = 89; crack_material = bark_dark; }
-      clip = canvas;
+    palette { c0 = #5c4029; c1 = #6b4b30; c2 = #785537; c3 = #85603f; c4 = #926b47; c5 = #9e7650; }
+    paint surface {
+      at = (0px, 0px);
+      rows = [
+        "cccbbbbbbbbbccddddddeeeeeeeeeedd",
+        "ccbbbbbbbbbbcccdddeeeeeeeddeeedd",
+        "dccbbbbbbbbbcccddeeeeeeeeeeeeedd",
+        "cccbbbbbbbbbcccddeeeeeeeeddddedd",
+        "ccccbbbcdddddddddeeeeeedcbbbcccc",
+        "cccccbbcdddddddddddeeeedcbbbbccc",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "fffffffffffffeeeddcccbbddddeefff",
+        "ffffffffffffffeeddcccbbdddeeefff",
+        "ffffffffffffffffeeeefbbfffffffff",
+        "fffbbbeefffffffffffffbbfffffffff",
+        "ddcbbcccddeeeeeeeeeeebbeeeeeeedd",
+        "cccccccccddeeeeeeeeeebbeeedddddd",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "bbbbbcccdddddbbddcccbbbbbbbbbbbb",
+        "bbbbbcccdddddbbdccccbbbbbbbbbbbb",
+        "bbbbbbbbbccccbbbccbbbbbbbbbbbbbb",
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "bbbbbbbbbbbbbbbbcccccccccccbbbbb",
+        "bbbbccbbbbbbbbbbccccccccccccbbbb",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "edddeeeeeeddddddcccccdddeeeebbee",
+        "ddddddddddddddccccccdddeeeeebbee",
+        "ccccccccccccccccccccddddddddbbcc",
+        "cccccccccccbbbcccbcccddddddbbbcc",
+        "cddddddddddbbdccbbbbbbbbbbbbbbcc",
+        "dddddddddddddddcbbbbbbbbbbbbbbcc",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ];
+      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c5; }
+      heights = [
+        "oooll77llllloorrrrrruuuuuuuuuurr",
+        "qqnnn77nnnnnqqqtttwwwwwwwttwwwtt",
+        "tqqnn77nnnnnqqqttwwwwwwwwwwwwwtt",
+        "qqqnn77nnnnnqqqttwwwwwwwwttttwtt",
+        "qqqqn77qtttttttttwwwwwwtqnnnqqqq",
+        "qqqqq77qtttttttttttwwwwtqnnnnqqq",
+        "55555555555555555555555555555555",
+        "33333333333333333333333333333333",
+        "uuuuuuuuuuuuurrroolll77oooorruuu",
+        "wwwwwwwwwwwwwwttqqnnq77qqqtttwww",
+        "wwwwwwwwwwwwwwwwttttw77wwwwwwwww",
+        "wwwroottwwwwwwwwwwwww77wwwwwwwww",
+        "qqniinnnqqttttttttttt77tttttttqq",
+        "nnnnnnnnnqqtttttttttt77tttqqqqqq",
+        "55555555555555555555555555555555",
+        "33333333333333333333333333333333",
+        "ooooorrruuuuu77uurrroooooooooooo",
+        "qqqqqtttwwwww77wttttqnnqqqqqqqqq",
+        "nnnnnnnqqtttt77qttqqnnnnqqqqnnnn",
+        "nnnnnnnnqqqqq77qqqqqnnnnqqqqnnnn",
+        "qqqqqqqqnnnnn77qtttttttttttqqnnn",
+        "qqqqttqqqnnnn77qttwtttttttttqqqq",
+        "55555555555555555555555555555555",
+        "33333333333333333333333333333333",
+        "urrruuuuuurrrrrrooooorrruuuu77uu",
+        "ttttttttttttttqqqqqqtttwwwww77ww",
+        "qqqqqqqqqqqqqqqqqqqqtttttttt77tq",
+        "qqqqqqqqqqqlllqqqnqqqttttttq77qq",
+        "qttttttttttootqqnnnnnnnnnnnn77qq",
+        "ttttwttttttttttqnnnnnnnnnnnn77qq",
+        "55555555555555555555555555555555",
+        "33333333333333333333333333333333"
+      ];
+      roughness = [
+        "rrrrrvvrrrrrrrrrrrrrrrrrrrrrrrrr",
+        "rrrrrvvrrrrrrrrrrrrrrrrrrrrrrrrr",
+        "rrrrrvvrrrrrrrrrrrrrrrrrrrrrrrrr",
+        "rrrrrvvrrrrrrrrrrrrrrrrrrrrrrrrr",
+        "rrrrrvvrrrrrrrrrrrrrrrrrrrrrrrrr",
+        "rrrrrvvrrrrrrrrrrrrrrrrrrrrrrrrr",
+        "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+        "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+        "rrrrrrrrrrrrrrrrrrrrrvvrrrrrrrrr",
+        "rrrrrrrrrrrrrrrrrrrrrvvrrrrrrrrr",
+        "rrrrrrrrrrrrrrrrrrrrrvvrrrrrrrrr",
+        "rrrrrrrrrrrrrrrrrrrrrvvrrrrrrrrr",
+        "rrrrrrrrrrrrrrrrrrrrrvvrrrrrrrrr",
+        "rrrrrrrrrrrrrrrrrrrrrvvrrrrrrrrr",
+        "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+        "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+        "rrrrrrrrrrrrrvvrrrrrrrrrrrrrrrrr",
+        "rrrrrrrrrrrrrvvrrrrrrrrrrrrrrrrr",
+        "rrrrrrrrrrrrrvvrrrrrrrrrrrrrrrrr",
+        "rrrrrrrrrrrrrvvrrrrrrrrrrrrrrrrr",
+        "rrrrrrrrrrrrrvvrrrrrrrrrrrrrrrrr",
+        "rrrrrrrrrrrrrvvrrrrrrrrrrrrrrrrr",
+        "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+        "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+        "rrrrrrrrrrrrrrrrrrrrrrrrrrrrvvrr",
+        "rrrrrrrrrrrrrrrrrrrrrrrrrrrrvvrr",
+        "rrrrrrrrrrrrrrrrrrrrrrrrrrrrvvrr",
+        "rrrrrrrrrrrrrrrrrrrrrrrrrrrrvvrr",
+        "rrrrrrrrrrrrrrrrrrrrrrrrrrrrvvrr",
+        "rrrrrrrrrrrrrrrrrrrrrrrrrrrrvvrr",
+        "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+        "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv"
+      ];
     }
   }
 }
