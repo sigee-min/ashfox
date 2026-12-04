@@ -73,6 +73,37 @@ export const pilasterSpecs = (
   ];
 };
 
+export const writeOutwardBoxSpec = (
+  out: {
+    from: [number, number, number];
+    to: [number, number, number];
+    tileOverride?: string;
+    layer?: BlockRenderLayer;
+  },
+  dir: CardinalFacing,
+  d0: number,
+  d1: number,
+  u0: number,
+  u1: number,
+  y0: number,
+  y1: number,
+  tileId: string,
+  layer: BlockRenderLayer = 'opaque',
+): void => {
+  out.tileOverride = tileId;
+  out.layer = layer;
+  out.from[1] = y0;
+  out.to[1] = y1;
+  const n = dir === 'north' || dir === 'west';
+  const zAxis = dir === 'north' || dir === 'south';
+  const dn0 = n ? -d1 : 16 + d0;
+  const dn1 = n ? -d0 : 16 + d1;
+  out.from[0] = zAxis ? u0 : dn0;
+  out.to[0] = zAxis ? u1 : dn1;
+  out.from[2] = zAxis ? dn0 : u0;
+  out.to[2] = zAxis ? dn1 : u1;
+};
+
 export const writeStripSpec = (
   out: {
     from: [number, number, number];
@@ -88,20 +119,7 @@ export const writeStripSpec = (
   y1: number,
   tileId: string,
   layer: BlockRenderLayer = 'opaque',
-): void => {
-  out.tileOverride = tileId;
-  out.layer = layer;
-  out.from[1] = y0;
-  out.to[1] = y1;
-  const n = dir === 'north' || dir === 'west';
-  const zAxis = dir === 'north' || dir === 'south';
-  const d0 = n ? -depth : 16;
-  const d1 = n ? 0 : 16 + depth;
-  out.from[0] = zAxis ? u0 : d0;
-  out.to[0] = zAxis ? u1 : d1;
-  out.from[2] = zAxis ? d0 : u0;
-  out.to[2] = zAxis ? d1 : u1;
-};
+): void => writeOutwardBoxSpec(out, dir, 0, depth, u0, u1, y0, y1, tileId, layer);
 
 export const OUTWARD: Readonly<Record<CardinalFacing, readonly [number, number]>> = {
   north: [0, -1],
