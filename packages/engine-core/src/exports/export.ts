@@ -22,6 +22,7 @@ export { verifyExportBundleLineage } from '../export/pipeline/bundle';
 export { adaptProjectForExport, type ExportAdaptedDocument } from '../export/adapter';
 export {
   readExportAdapterInput,
+  javaBlockModelOptions,
   ExportAdapterInputError,
   type ExportAdapterInput,
 } from '../project/exportInput';

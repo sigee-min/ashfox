@@ -16,7 +16,6 @@ export {
   PLANE_FACE_DIRECTIONS,
   boneTransformMatchesCanonicalFrame,
   cubeGeometryPivot,
-  cubeGeometryCorners,
   cubeGeometryRotation,
   cubeUnrotatedBounds,
   isCanonicalBoneFrame,

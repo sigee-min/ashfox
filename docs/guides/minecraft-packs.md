@@ -70,6 +70,9 @@ project-relative, and outside source paths and reserved directories.
 | `archive` | Also produce a ZIP with `pack.mcmeta` at the archive root |
 | `icon` | Named PNG export to use as `pack.png` |
 | `models` | Named `java_block` or `geckolib5` exports to merge at their existing resource paths; the declared format must include each `java_block` model's pack format (88); `geckolib5` files carry their own `format_version` and require none |
+| `exports[].modelPath` (`java_block`) | Block ID: the blockstate name, without a `block/` or `item/` prefix |
+| `exports[].parent` (`java_block`) | Optional model parent; defaults to `minecraft:block/block` for GUI, hand and ground transforms |
+| `exports[].guiLight`, `ambientOcclusion` (`java_block`) | Optional `front`/`side` GUI lighting and ambient-occlusion switch |
 | `items[].id` | Resource ID, including namespace; determines the item definition, model and texture paths |
 | `items[].parent` | `generated` or `handheld`, selecting the vanilla item-model parent |
 | `sounds[].id` | Sound-event resource ID; determines the namespace's `sounds.json` entry |
@@ -125,7 +128,9 @@ resource-pack/
   assets/minecraft/textures/item/iron_sword.png
   assets/minecraft/models/block/stone.json
   assets/minecraft/blockstates/stone.json
-  assets/minecraft/textures/block/stone.png
+  assets/minecraft/items/stone.json
+  assets/minecraft/models/item/stone.json
+  assets/minecraft/textures/block/ashfox/stone.png
   assets/demo/sounds.json
   assets/demo/sounds/combat.claw_hit/<variant>.ogg
 game_pack.zip
@@ -137,9 +142,22 @@ files, with no extra wrapper folder, receipts or WAV originals. Catalog entries
 of `kind: pack` identify `resourceRoot`, optional archive name and project version.
 Original PNG/WAV/model exports remain available as ordinary catalog entries.
 
-Pack metadata is emitted once from `packs[].metadata`; individual block exporters'
-`pack.mcmeta` files are omitted while merging. All other duplicate paths fail,
-even if their bytes match. Namespaces have one merged `sounds.json` per pack.
+Pack metadata is emitted once from `packs[].metadata`. Only the `assets/` files of
+merged model exports enter the pack: their `pack.mcmeta`, lineage and hooks files
+stay with the individual export, and `itemDefinitions: legacy` drops their
+`items/` entry points. All other duplicate paths fail with `pack.collision`, even
+if their bytes match.
+
+A `java_block` export maps model space to block space with one fixed rule: x and z
+move by +8 and y stays, so a slab authored on the floor stays on the floor and a
+wall prop stays against its wall. Elements outside -16..32 fail with
+`format.coordinate_overflow`. Its textures live under `block/ashfox/<id>`, so a
+block that replaces `minecraft:stone` never overwrites the shared `block/stone`
+texture other vanilla models use. Each block export also writes its block item
+(`items/<id>.json` and `models/item/<id>.json`). Surfaces with
+`render_mode = emissive` become element `light_emission: 15`; Bedrock and
+GeckoLib report `format.render_mode_dropped` because their geometry has no
+emissive slot. Namespaces have one merged `sounds.json` per pack.
 Every selected sound file is encoded, independently decoded, checked for duration
 and clipping, and referenced by its actual emitted path.
 

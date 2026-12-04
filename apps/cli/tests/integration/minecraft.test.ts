@@ -116,6 +116,13 @@ try {
     (e: { modelPath: string }) => {
       e.modelPath = '../bad';
     },
+    // The block id must not repeat the models/block/ folder the exporter owns.
+    (e: { modelPath: string }) => {
+      e.modelPath = 'block/marker';
+    },
+    (e: { parent: string }) => {
+      e.parent = 'not a model id';
+    },
     (e: { extra: boolean }) => {
       e.extra = true;
     },

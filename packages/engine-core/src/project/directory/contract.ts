@@ -1,4 +1,5 @@
 import type { DirectoryPack } from './pack';
+import type { JavaBlockModelOptions } from '../exportInput';
 import type { SdkTarget } from '../../sdk/contract';
 import type { WorkspacePackage, WorkspaceEntrySelector } from '../workspace';
 export type DirectoryExport = Readonly<{
@@ -10,10 +11,16 @@ export type DirectoryExport = Readonly<{
     | Readonly<{ format: 'png' | 'wav' | 'java_structure' }>
     | Readonly<{ format: 'glb' | 'gltf'; encoding?: 'portable' | 'optimized'; modelPath?: string }>
     | Readonly<{
-        format: 'java_block' | 'geckolib5' | 'bedrock';
+        format: 'geckolib5' | 'bedrock';
         namespace: string;
         modelPath: string;
       }>
+    | (Readonly<{
+        format: 'java_block';
+        namespace: string;
+        modelPath: string;
+      }> &
+        JavaBlockModelOptions)
   );
 /** Root configuration only. Sources are sibling files; products are never input. */
 export interface DirectoryWorkspace {

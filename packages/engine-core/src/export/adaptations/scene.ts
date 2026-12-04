@@ -33,11 +33,11 @@ export const sceneExportConversions = (
   return [
     ...mirrored,
     {
-      code: 'scene.recentered_for_java_block',
+      code: 'scene.java_block_origin',
       path: 'scene',
-      message: `Java block delivery recenters the compiled scene by ${translation
+      message: `Java block delivery maps the model origin to the block corner by ${translation
         .map((value) => Number(value.toFixed(6)))
-        .join(', ')} without changing the canonical project.`,
+        .join(', ')} (x/z +8, y +0) without changing the canonical project.`,
     },
   ];
 };
