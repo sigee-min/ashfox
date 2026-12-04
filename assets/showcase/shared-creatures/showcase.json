@@ -7,7 +7,7 @@
     "workspaceHash": "sha256:7ce7e81298e49a79d1eb67a46059b471c68551491634db4e3a1cf15712b45e7c"
   },
   "capture": {
-    "fingerprint": "sha256:fb539f32d0cf521cc1acc67751a72fc6a01feda58b47437f1402384a19ad9087",
+    "fingerprint": "sha256:a08350ed9169fdf8766a67c9f9e0c54b27fc875d6a2809148f4fd0992808cdb3",
     "environment": "studio",
     "camera": "perspective",
     "width": 640,

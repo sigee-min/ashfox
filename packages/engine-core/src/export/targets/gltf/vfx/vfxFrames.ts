@@ -1,5 +1,8 @@
+import { linearFactor } from '../../../../textures/colorSpace';
+import { createVertexColorWriter, type LinearVertexColors } from '../../../../textures/vertexColor';
 import type { CompiledVfxElement } from '../../../../vfx/contract';
 import type { GltfAnimation, GltfNode } from '../contract';
+import { addVertexColorAttribute } from '../mesh/primitive';
 import { MAX_VFX_SKIN_JOINTS } from './vfxSkin';
 import {
   UNIT_SCALE,
@@ -18,35 +21,47 @@ export interface VfxFrame {
 interface FrameGeometry {
   readonly positions: number[];
   readonly uvs: number[];
-  readonly colors: number[];
+  readonly colors: LinearVertexColors | null;
   readonly joints: number[];
   readonly weights: number[];
   readonly indices: number[];
 }
 
+const WHITE_LINEAR = linearFactor(1, 1, 1);
+
 const buildFrameGeometry = (el: CompiledVfxElement, frames: readonly VfxFrame[]): FrameGeometry => {
-  const geometry: FrameGeometry = {
-    positions: [],
-    uvs: [],
-    colors: [],
-    joints: [],
-    weights: [],
-    indices: [],
-  };
-  const { positions, indices } = el.mesh;
-  const vertexCount = positions.length / 3;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const colorWriter = createVertexColorWriter(4);
+  let hasColors = false;
+  const joints: number[] = [];
+  const weights: number[] = [];
+  const indices: number[] = [];
+  const { positions: srcPositions, indices: srcIndices } = el.mesh;
+  const vertexCount = srcPositions.length / 3;
   frames.forEach((frame, f) => {
-    for (let i = 0; i < positions.length; i += 1)
-      geometry.positions.push(positions[i]! * UNIT_SCALE);
-    if (frame.uvs) for (let i = 0; i < frame.uvs.length; i += 1) geometry.uvs.push(frame.uvs[i]!);
-    for (let v = 0; v < vertexCount; v += 1) {
-      if (frame.alpha !== undefined) geometry.colors.push(255, 255, 255, frame.alpha);
-      geometry.joints.push(f, 0, 0, 0);
-      geometry.weights.push(255, 0, 0, 0);
+    for (let i = 0; i < srcPositions.length; i += 1) {
+      positions.push(srcPositions[i]! * UNIT_SCALE);
     }
-    for (const index of indices) geometry.indices.push(f * vertexCount + index);
+    if (frame.uvs) for (let i = 0; i < frame.uvs.length; i += 1) uvs.push(frame.uvs[i]!);
+    if (frame.alpha !== undefined) {
+      hasColors = true;
+      colorWriter.repeat(vertexCount, WHITE_LINEAR, 1, frame.alpha / 255);
+    }
+    for (let v = 0; v < vertexCount; v += 1) {
+      joints.push(f, 0, 0, 0);
+      weights.push(255, 0, 0, 0);
+    }
+    for (const index of srcIndices) indices.push(f * vertexCount + index);
   });
-  return geometry;
+  return {
+    positions,
+    uvs,
+    colors: hasColors ? colorWriter.finish() : null,
+    joints,
+    weights,
+    indices,
+  };
 };
 
 /** STEP-switched frame joints under the element root; frame `f` shows during its time slice. */
@@ -109,9 +124,7 @@ export const emitVfxFrameSkin = (
           ...(geometry.uvs.length > 0
             ? { TEXCOORD_0: writer.addFloatAccessor(geometry.uvs, 2, false, 34962) }
             : {}),
-          ...(geometry.colors.length > 0
-            ? { COLOR_0: addUnsignedByteVec4Accessor(writer, geometry.colors, true) }
-            : {}),
+          ...(geometry.colors ? addVertexColorAttribute(writer, geometry.colors) : {}),
           JOINTS_0: addUnsignedByteVec4Accessor(writer, geometry.joints, false),
           WEIGHTS_0: addUnsignedByteVec4Accessor(writer, geometry.weights, true),
         },

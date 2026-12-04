@@ -7,192 +7,222 @@
     {
       "input": "showcase/.ashfoxworkspace",
       "ok": true,
-      "sourceHash": "sha256:1792517f32d77b5503f23b077813310eb6bba21ebf1cef6a932ae9ccc7ae47b5",
+      "sourceHash": "sha256:2c757ad4e306a15bcd3e089c97db95db17cbf98f7a6429dbf9082570f111d880",
       "products": [
         {
           "entry": "vfx/aegis_shatter",
           "kind": "vfx",
-          "glb": "cda3d758d36b3af7ef45db87e845d867aeea4faef8ee241ec97fa7e4714a85e5",
+          "glb": "cb6a232fbe9bfb1833751dcb6213c3991597d433c11aa2b62d8dbce36709710c",
           "spec": "c66f870833bdce801b31ebe17cfd593728f291da16ccd4f6cc770f17e8875ee7"
+        },
+        {
+          "entry": "vfx/arcane_pulse",
+          "kind": "vfx",
+          "glb": "09651c7a6c71b40522db8bfb385d0d34bbb7e73329cc2e733896e0e2f7108107",
+          "spec": "caca12a65ad49178df65cedf0178bd0a258a0f53847ad49f97c6395e6c0891ae"
         },
         {
           "entry": "vfx/arcane_shockwave",
           "kind": "vfx",
-          "glb": "2c953b0e7a3544eae55d16bdfccd9124e546b203e304543bd07e284375ad531c",
+          "glb": "826a79c365cd2cb521418bd3938061d88be77ea99467feb1560d785960e2b1d4",
           "spec": "c53ee13b8d8da75725799cafb452575a9ce1a419968728864c6aef295f08477f"
+        },
+        {
+          "entry": "vfx/arrow_streak",
+          "kind": "vfx",
+          "glb": "84a7634718d00c0891ef78ad3e1cc47506b13e66a2b95a3527600b94ab77a8b5",
+          "spec": "a6a5e88287f7c598214155403f3129c7a318ff10e18e9717838996206101e55d"
         },
         {
           "entry": "vfx/battle_smoke",
           "kind": "vfx",
-          "glb": "b1b8e035e810916d102ab1af8d4670e19ef1e814a4bd2a37ceec3482c050aac3",
+          "glb": "44cf46732b13f76998685fd86cc6350377f28aba4790d328587c67239b00ca44",
           "spec": "8c7f957df2c94e6194e9edf72e1fe304472c6ce28d1b96c46213d64b2c2a731f"
         },
         {
           "entry": "vfx/blast_wave",
           "kind": "vfx",
-          "glb": "0f437e2c2604e87ce49431e53dced89988f9289cd12e9d68b25af0f2eb8f5e0e",
+          "glb": "495006cf601f29d3cca7d5f412e5cc4b062791fe9a8b949c3e9131aa661f5266",
           "spec": "cf6061d204e155ace94e3adc1fcb9eafef97f55706a3821a00d8b822d44b7819"
         },
         {
           "entry": "vfx/breach_shotgun",
           "kind": "vfx",
-          "glb": "fb44b1ab2533ae30bb3f75d212dd63f6016e434fd6d1b18ba2998af6cd678eeb",
+          "glb": "b460665ecd72ce6206e1218cbf8d9abf1b58b7debe99022ed0021fbd3e23ed8c",
           "spec": "69e2bac9e8fd6c351821a74615891da7c29381e23484468f17d4edb7b8e992c2"
         },
         {
           "entry": "vfx/carbine_volley",
           "kind": "vfx",
-          "glb": "4856c394971d2b299cf6d1e3c768f9668f6bd0035b18e71074061595d0239e2d",
+          "glb": "7a177d3e219b1d3857839b52f2adf95935077e15fb9aa60a2698d976b47aaa00",
           "spec": "3447d6b41e0bd32d7334869ffe60e8b6093e406a526155c6e12a7729e752c4f9"
         },
         {
           "entry": "vfx/caustic_rupture",
           "kind": "vfx",
-          "glb": "6053a02a45158e54b9c53cb50c4a98d60fb4d16b4d1dd1d4fc5ad72d997a343a",
+          "glb": "1cea21de18a59e0d3a592dabb946aed42cb8f9d2c6fbbedd9dcb0cef2de88a37",
           "spec": "e42eac6fefb2b986f5bf45c307e53500cf588abcff05fa08af9f83bc9b0657e1"
         },
         {
           "entry": "vfx/crossbow_bolt",
           "kind": "vfx",
-          "glb": "3286a474bdf4f21bcd00bc79a0d9dfbc690b14faa24ad80e377d8c31477a5451",
+          "glb": "d914e07db7acf3e1cb27b7860ac2879ec8ff11c7b92ece82f5e866f727a5e833",
           "spec": "1e987e5ac94aa6ddb923f05f65b6674b62c7f7247e095d029cfe89dbdc231258"
         },
         {
           "entry": "vfx/fire_arrow",
           "kind": "vfx",
-          "glb": "a00925f1d02f278f9f6214a6b90d491dffcff1e4bfdb868953e097596e740704",
+          "glb": "e373fc5c87fd86231b441192834feed17b6a7af2bd74026a77b5036c19418f1c",
           "spec": "03d836378cda7c48c490e25ca34d386424784d377509af2bf794ab8e9baad844"
         },
         {
           "entry": "vfx/flame_cleave",
           "kind": "vfx",
-          "glb": "5e1ac4c2ab6868ec77cec101b788573fa0bed51168178d528e280075414a00ce",
+          "glb": "7d520015a25294579b1c6dad99614fed8429b23c9557307133abb1790684ffa1",
           "spec": "56cc00de23851983cdcf9cb56ef13070828197fa2d93f5ee021d5fdc21d3cd28"
         },
         {
           "entry": "vfx/glacial_squall",
           "kind": "vfx",
-          "glb": "b112ebd08cdd370a80e2201bfc6b078fb59d760cced5c12ac1cf6809d409dd28",
+          "glb": "e556bc98fa3163e163c5a391019edd8cdbea7367977e0d9c0e3f630c7b5dc47b",
           "spec": "017a608075808978109261a6315a74995b58785c3b36f70f76a0b6e23755f859"
         },
         {
           "entry": "vfx/gold_burst",
           "kind": "vfx",
-          "glb": "9e37c779cfbd56eee876d458e75aed4f4b89db9f076faae3819c65b329d7e59d",
+          "glb": "e381be104e0b3ed38fef837160482580b0b905d87bac3f9e5aecbc9d7c1ff4c5",
           "spec": "ee656cfab2844954c9fbd467de74a8f4f274ea08d3ed169b04d09ab7941ba195"
         },
         {
           "entry": "vfx/heal_pulse",
           "kind": "vfx",
-          "glb": "8a4823a63d98547135d1e382ebe733d955b8092bd2c19b90fee0bf9c56ac3d75",
+          "glb": "90b84be4caf64d7e486a1e6b7c23d51a673795e179f0174ac0626d85f60d54e0",
           "spec": "936ad6b24b06e6637e37f397072f61ba9826b9b393b8bca1833a36cdcd34fa12"
         },
         {
           "entry": "vfx/healing_conduit",
           "kind": "vfx",
-          "glb": "6cbe4b9305abcd68d9bde6ade674209d1300a412ca09a6700abb29cc67e78b6a",
+          "glb": "fdb1a672c5875133d285a2bd8f65381379fd6b243c3fa5816f4eaaca4726f3ff",
           "spec": "78bf318c09fe2dfb5261cec7a8853fe9f704a44ca5935d8679507cead42fdb44"
         },
         {
           "entry": "vfx/hearth_embers",
           "kind": "vfx",
-          "glb": "b1ee804abe9aa7cf1b172b543f7cdcc83533aaa14124d9f7e63060ee01e2ab7f",
+          "glb": "847d78e3f97d89b60b26f8624f3c86a7cf592f6c1a97d0428ea6f1a61843fd08",
           "spec": "4ffb109a07fc1a24d52d9a949a8129278b6ba64ab602e28f288a8a7659e44f54"
         },
         {
           "entry": "vfx/holy_aura",
           "kind": "vfx",
-          "glb": "f61015f1cc7b2522f13cbf64f4ce573844520263490ce2833af56f8814d891da",
+          "glb": "0ecfe835c3085f4ff68f43b739118636ea2cf830b30e11f3113e00afdeb91221",
           "spec": "bc6d91a3d6e4da1e17fcf8651ab4d2bdc0f7c1183a8d776ec714fae063ef2a99"
         },
         {
           "entry": "vfx/lightning_strike",
           "kind": "vfx",
-          "glb": "d2e540c59fdd6b5c08d269486530b38128688edb975f328d366230ae4295dbaa",
+          "glb": "d2baabe134fbea16c518dd066b9d3e6225362f5f26e8a7f8e10fffd87e62664c",
           "spec": "a8287a606cc6803746d2baec29bb756e5a6a8d0f0f11467cc6f441b079cfa555"
         },
         {
           "entry": "vfx/meteor_inferno",
           "kind": "vfx",
-          "glb": "01148c102fa93f21f9f6504d5da5434cfde42944e9f8adb31599db5b9512b545",
+          "glb": "f58d695d13a9b9d232c35ed1af9b3b98949c1037419eab7ee4b7c72f6802886b",
           "spec": "f13d8f3bb8b8ed94852b3896cc14294af205d102476856ce73e3e840565f6c99"
         },
         {
           "entry": "vfx/mire_miasma",
           "kind": "vfx",
-          "glb": "954883f4308653561def125182ea74263f1ed84ac24d4de845fc413faed3628a",
+          "glb": "8717df25676ff777c744d0264b8132f1f54094f40d64a232dd130a30361cd5df",
           "spec": "d7efce878b38583e87ac8a9918c33a7e8fa6874ccc0b2acb08f0168cf9c6c090"
         },
         {
           "entry": "vfx/mortar_shell",
           "kind": "vfx",
-          "glb": "2ded69b4b2dfe6c72383eff7e073f602c434959af21556c7dc7da74d57367784",
+          "glb": "dca1336ea6020ff21b04806c236398912ed683617ce097191983bbe9c2d8535d",
           "spec": "8fa80247b3b875b2afa6036d4a06afafcbbf7d28bd4b179d70afafb57f43ca23"
+        },
+        {
+          "entry": "vfx/muzzle_flash",
+          "kind": "vfx",
+          "glb": "80c19322cf22da9bb3b8b34c36eb23a5652c4cd2cb646b571219195396f5f2ab",
+          "spec": "bb4ccabe24eea3bd20d27c5efb333b584f5a0c9dedd8f61ca4c66815dfaffbf5"
         },
         {
           "entry": "vfx/night_torch_fire",
           "kind": "vfx",
-          "glb": "6dc41076eaea0aadca57f62c9f37480417c16af001d6137e4b47fd6b99f9d51e",
+          "glb": "7ad957c49e5925f655473ad89c022c493700411110d537394435e6248b6c90d4",
           "spec": "26e344ce3a024f9abe9859d02034061ec858fc4e7ba34f719ce3591857fa09cf"
         },
         {
           "entry": "vfx/plasma_bolt",
           "kind": "vfx",
-          "glb": "bfe0d831d314d841496e15f30c7b3f9c9ec595eba1433da6729c9b8b12b0d4fb",
+          "glb": "f2bf9baed31c94c09f2a689ad1d6fc3ccb240da2b2e0861fa50f85c02e584d42",
           "spec": "2ca4dfef2cd0ead181765196a054bbd5bcde3416ba3ebe5e2f3d1a8eec536cc1"
         },
         {
           "entry": "vfx/radiant_smite",
           "kind": "vfx",
-          "glb": "e1c646568ff543c296a1fdc1065fcc2fd08f622c573e0d5b24ca7e85c21ddc67",
+          "glb": "3d3ef1ee3e8612c3a282611f6ff459da5a780793023e1e8765c20450a338f730",
           "spec": "19a0a6966eaf0b3365a9eded00ae4f61a39381a91a644003ff9c0c7939749081"
         },
         {
           "entry": "vfx/rally_aura",
           "kind": "vfx",
-          "glb": "1116b127d96a3c2208ff81f23c44ccefece2dbb657876f38f52c1051de8447c3",
+          "glb": "651ea85e70d1bd8e860cc16b93ec08ded2e16d76e20661296af1e94cf501107c",
           "spec": "a60fb1b711673936ee6324b9c266a116b0343592cdb4df3f5ecc1e9fd5b4196b"
         },
         {
           "entry": "vfx/rifle_impact",
           "kind": "vfx",
-          "glb": "6cae9c56a95a0d0a3ab3866801955600606fe51724de7235a6530cc767bb8308",
+          "glb": "de77cc721880a1abc1dc9c5a51107f7ec74a13bd04cabcc3c6fa20a157b4d5e1",
           "spec": "e9a6984340691aa8d6df349d4fb2828467071f4fbfe047cfdd864202553eede3"
         },
         {
           "entry": "vfx/rift_summon",
           "kind": "vfx",
-          "glb": "9359a1c55b935b26a0722b53cb5db057da100699d4c150953cf13510c81caf30",
+          "glb": "20c12205fa67aa8573c25cc6bfc19cee0b74a5564bc28efee341289cc45fdc4b",
           "spec": "a1faa8dcc96e1921f404f50fa7de094c448c29ee7090016a4ca48a56aaa18414"
         },
         {
           "entry": "vfx/shaman_frenzy",
           "kind": "vfx",
-          "glb": "5f1e2f7f6ab3042476ee8b25d0f072ea2a0305e215599fc0d3689c7b744dc61c",
+          "glb": "308649054db017d435788caf35f7853758e1115643a2fee9858f2a5e7c52f559",
           "spec": "53e429f3e7daf6bc7c65fa864180f2b6116582a956a8f13b26736b937f056ecc"
+        },
+        {
+          "entry": "vfx/shell_eject",
+          "kind": "vfx",
+          "glb": "e358d391dba88fc99c89315a572ed05693d0c7848a6ce51f51a31bd9bfed0d08",
+          "spec": "1fae49b852402f571a28b77994c9b916efdf9bdc84f73c4e397e01838d7d5d1c"
+        },
+        {
+          "entry": "vfx/shockwave_ring",
+          "kind": "vfx",
+          "glb": "7e19134fd62fa73bac02e513655d0565249b76262b8d8215693b85836bfb1470",
+          "spec": "b3d415995acb321e212f27b558814da22f737c59c396241234a2ca9ca7f0000c"
         },
         {
           "entry": "vfx/spark_cleave",
           "kind": "vfx",
-          "glb": "a9d99f2276e82c06395d2c603fce1288db40c0daad93c55f65b82c9fe683e697",
+          "glb": "752089c14ac7e6bd7f77d2b2202b868b57f31e4208c76dca9ae5849beb88641f",
           "spec": "9f0fa6f9b8429b3ad9c776f22960c02139e0c5451026a3cc613a2b9896d1eded"
         },
         {
           "entry": "vfx/splinter_lunge",
           "kind": "vfx",
-          "glb": "c21c5248dbbead542b2c9cda02d6b72bc7cb053edce1df21bfe420b5df3fb679",
+          "glb": "045f44da4f89cc076a8cb7a8cf6fa7b0d5ecf63fdef9c96f0c7a9ac5be3860bb",
           "spec": "7f96a03c994077e66e14d38e3d3df03b0d599aa09a59c363beab4848eb3232f6"
         },
         {
           "entry": "vfx/storm_beacon",
           "kind": "vfx",
-          "glb": "22aa923144a1f83a7fdd12c08ad99404361f53b97179c13f2d2b12005f3d9862",
+          "glb": "c8ff452e677629aa9bb6f60cfbcbc888ca1465f604ff9dd79c427f3f7c2d1056",
           "spec": "cc5a2523901395753b55016eee5085ea3ec3499565416d466278166ab6e43899"
         },
         {
           "entry": "vfx/supply_beacon",
           "kind": "vfx",
-          "glb": "d2756563858a851d31d099a26698497b590c6f5c0bf7e37a6f240deefd405902",
+          "glb": "284187fdb8f0c9c67eccf7d3cdddc842b14f499ba30757407b809973bc4e3241",
           "spec": "b687dc783d6ba9f334e0c44e97c6c5174e7bd2bb30321ff3fc920eae1fcbb60e"
         },
         {
@@ -204,19 +234,19 @@
         {
           "entry": "vfx/troll_slam",
           "kind": "vfx",
-          "glb": "48eece5a9190725909e897ec3e195ec404711c96358faa20d6e6f666e695d659",
+          "glb": "755cfe4d2d8eb087080fcc08aaa00fdd906705986f882fe928e0ca57923a69dd",
           "spec": "42a4605c8b49341545f06b40b9c76664d893fa02ad688f42fc4e877dd6a2d679"
         },
         {
           "entry": "vfx/valor_ascend",
           "kind": "vfx",
-          "glb": "c0913718c3d0f8ef7959da2457758bde491ba584d817196bab7491a39fc27e9f",
+          "glb": "17ace0eb7a548f534e7be5360e60d284c10cf64f43a6ced032cb81a8eee03a07",
           "spec": "10dde0dcc1bda9ecdc6bcfd4cec82a3950e660e37d77355bf32f458b1ad364f6"
         },
         {
           "entry": "vfx/warlord_roar",
           "kind": "vfx",
-          "glb": "cc6024ff7d6cfc4e0afec6ef5790290af4ffd15480250ab660046dd2bf5e1a46",
+          "glb": "d1697fd029c8559ad5a09f3d1fb6749b5570f487a39573bfd2f1bb1561ada962",
           "spec": "9882ca19b0332692f23a708c2681fcd42eb8078fe045d625ed8b84ca9d86ee16"
         }
       ],
@@ -235,7 +265,7 @@
         },
         {
           "path": "assets/aegis_shatter/aegis_shatter.glb",
-          "sha256": "cda3d758d36b3af7ef45db87e845d867aeea4faef8ee241ec97fa7e4714a85e5"
+          "sha256": "cb6a232fbe9bfb1833751dcb6213c3991597d433c11aa2b62d8dbce36709710c"
         },
         {
           "path": "assets/aegis_shatter/aegis_shatter.vfx.json",
@@ -255,7 +285,7 @@
         },
         {
           "path": "assets/arcane_shockwave/arcane_shockwave.glb",
-          "sha256": "2c953b0e7a3544eae55d16bdfccd9124e546b203e304543bd07e284375ad531c"
+          "sha256": "826a79c365cd2cb521418bd3938061d88be77ea99467feb1560d785960e2b1d4"
         },
         {
           "path": "assets/arcane_shockwave/arcane_shockwave.vfx.json",
@@ -275,7 +305,7 @@
         },
         {
           "path": "assets/battle_smoke/battle_smoke.glb",
-          "sha256": "b1b8e035e810916d102ab1af8d4670e19ef1e814a4bd2a37ceec3482c050aac3"
+          "sha256": "44cf46732b13f76998685fd86cc6350377f28aba4790d328587c67239b00ca44"
         },
         {
           "path": "assets/battle_smoke/battle_smoke.vfx.json",
@@ -303,7 +333,7 @@
         },
         {
           "path": "assets/blast_wave/blast_wave.glb",
-          "sha256": "0f437e2c2604e87ce49431e53dced89988f9289cd12e9d68b25af0f2eb8f5e0e"
+          "sha256": "495006cf601f29d3cca7d5f412e5cc4b062791fe9a8b949c3e9131aa661f5266"
         },
         {
           "path": "assets/blast_wave/blast_wave.vfx.json",
@@ -331,7 +361,7 @@
         },
         {
           "path": "assets/breach_shotgun/breach_shotgun.glb",
-          "sha256": "fb44b1ab2533ae30bb3f75d212dd63f6016e434fd6d1b18ba2998af6cd678eeb"
+          "sha256": "b460665ecd72ce6206e1218cbf8d9abf1b58b7debe99022ed0021fbd3e23ed8c"
         },
         {
           "path": "assets/breach_shotgun/breach_shotgun.vfx.json",
@@ -351,7 +381,7 @@
         },
         {
           "path": "assets/carbine_volley/carbine_volley.glb",
-          "sha256": "4856c394971d2b299cf6d1e3c768f9668f6bd0035b18e71074061595d0239e2d"
+          "sha256": "7a177d3e219b1d3857839b52f2adf95935077e15fb9aa60a2698d976b47aaa00"
         },
         {
           "path": "assets/carbine_volley/carbine_volley.vfx.json",
@@ -379,7 +409,7 @@
         },
         {
           "path": "assets/caustic_rupture/caustic_rupture.glb",
-          "sha256": "6053a02a45158e54b9c53cb50c4a98d60fb4d16b4d1dd1d4fc5ad72d997a343a"
+          "sha256": "1cea21de18a59e0d3a592dabb946aed42cb8f9d2c6fbbedd9dcb0cef2de88a37"
         },
         {
           "path": "assets/caustic_rupture/caustic_rupture.vfx.json",
@@ -399,7 +429,7 @@
         },
         {
           "path": "assets/crossbow_bolt/crossbow_bolt.glb",
-          "sha256": "3286a474bdf4f21bcd00bc79a0d9dfbc690b14faa24ad80e377d8c31477a5451"
+          "sha256": "d914e07db7acf3e1cb27b7860ac2879ec8ff11c7b92ece82f5e866f727a5e833"
         },
         {
           "path": "assets/crossbow_bolt/crossbow_bolt.vfx.json",
@@ -419,7 +449,7 @@
         },
         {
           "path": "assets/fire_arrow/fire_arrow.glb",
-          "sha256": "a00925f1d02f278f9f6214a6b90d491dffcff1e4bfdb868953e097596e740704"
+          "sha256": "e373fc5c87fd86231b441192834feed17b6a7af2bd74026a77b5036c19418f1c"
         },
         {
           "path": "assets/fire_arrow/fire_arrow.vfx.json",
@@ -439,7 +469,7 @@
         },
         {
           "path": "assets/flame_cleave/flame_cleave.glb",
-          "sha256": "5e1ac4c2ab6868ec77cec101b788573fa0bed51168178d528e280075414a00ce"
+          "sha256": "7d520015a25294579b1c6dad99614fed8429b23c9557307133abb1790684ffa1"
         },
         {
           "path": "assets/flame_cleave/flame_cleave.vfx.json",
@@ -467,7 +497,7 @@
         },
         {
           "path": "assets/glacial_squall/glacial_squall.glb",
-          "sha256": "b112ebd08cdd370a80e2201bfc6b078fb59d760cced5c12ac1cf6809d409dd28"
+          "sha256": "e556bc98fa3163e163c5a391019edd8cdbea7367977e0d9c0e3f630c7b5dc47b"
         },
         {
           "path": "assets/glacial_squall/glacial_squall.vfx.json",
@@ -495,7 +525,7 @@
         },
         {
           "path": "assets/gold_burst/gold_burst.glb",
-          "sha256": "9e37c779cfbd56eee876d458e75aed4f4b89db9f076faae3819c65b329d7e59d"
+          "sha256": "e381be104e0b3ed38fef837160482580b0b905d87bac3f9e5aecbc9d7c1ff4c5"
         },
         {
           "path": "assets/gold_burst/gold_burst.vfx.json",
@@ -519,7 +549,7 @@
         },
         {
           "path": "assets/heal_pulse/heal_pulse.glb",
-          "sha256": "8a4823a63d98547135d1e382ebe733d955b8092bd2c19b90fee0bf9c56ac3d75"
+          "sha256": "90b84be4caf64d7e486a1e6b7c23d51a673795e179f0174ac0626d85f60d54e0"
         },
         {
           "path": "assets/heal_pulse/heal_pulse.vfx.json",
@@ -543,7 +573,7 @@
         },
         {
           "path": "assets/healing_conduit/healing_conduit.glb",
-          "sha256": "6cbe4b9305abcd68d9bde6ade674209d1300a412ca09a6700abb29cc67e78b6a"
+          "sha256": "fdb1a672c5875133d285a2bd8f65381379fd6b243c3fa5816f4eaaca4726f3ff"
         },
         {
           "path": "assets/healing_conduit/healing_conduit.vfx.json",
@@ -571,7 +601,7 @@
         },
         {
           "path": "assets/hearth_embers/hearth_embers.glb",
-          "sha256": "b1ee804abe9aa7cf1b172b543f7cdcc83533aaa14124d9f7e63060ee01e2ab7f"
+          "sha256": "847d78e3f97d89b60b26f8624f3c86a7cf592f6c1a97d0428ea6f1a61843fd08"
         },
         {
           "path": "assets/hearth_embers/hearth_embers.vfx.json",
@@ -595,7 +625,7 @@
         },
         {
           "path": "assets/holy_aura/holy_aura.glb",
-          "sha256": "f61015f1cc7b2522f13cbf64f4ce573844520263490ce2833af56f8814d891da"
+          "sha256": "0ecfe835c3085f4ff68f43b739118636ea2cf830b30e11f3113e00afdeb91221"
         },
         {
           "path": "assets/holy_aura/holy_aura.vfx.json",
@@ -615,7 +645,7 @@
         },
         {
           "path": "assets/lightning_strike/lightning_strike.glb",
-          "sha256": "d2e540c59fdd6b5c08d269486530b38128688edb975f328d366230ae4295dbaa"
+          "sha256": "d2baabe134fbea16c518dd066b9d3e6225362f5f26e8a7f8e10fffd87e62664c"
         },
         {
           "path": "assets/lightning_strike/lightning_strike.vfx.json",
@@ -639,7 +669,7 @@
         },
         {
           "path": "assets/meteor_inferno/meteor_inferno.glb",
-          "sha256": "01148c102fa93f21f9f6504d5da5434cfde42944e9f8adb31599db5b9512b545"
+          "sha256": "f58d695d13a9b9d232c35ed1af9b3b98949c1037419eab7ee4b7c72f6802886b"
         },
         {
           "path": "assets/meteor_inferno/meteor_inferno.vfx.json",
@@ -663,7 +693,7 @@
         },
         {
           "path": "assets/mire_miasma/mire_miasma.glb",
-          "sha256": "954883f4308653561def125182ea74263f1ed84ac24d4de845fc413faed3628a"
+          "sha256": "8717df25676ff777c744d0264b8132f1f54094f40d64a232dd130a30361cd5df"
         },
         {
           "path": "assets/mire_miasma/mire_miasma.vfx.json",
@@ -691,7 +721,7 @@
         },
         {
           "path": "assets/mortar_shell/mortar_shell.glb",
-          "sha256": "2ded69b4b2dfe6c72383eff7e073f602c434959af21556c7dc7da74d57367784"
+          "sha256": "dca1336ea6020ff21b04806c236398912ed683617ce097191983bbe9c2d8535d"
         },
         {
           "path": "assets/mortar_shell/mortar_shell.vfx.json",
@@ -723,7 +753,7 @@
         },
         {
           "path": "assets/night_torch_fire/night_torch_fire.glb",
-          "sha256": "6dc41076eaea0aadca57f62c9f37480417c16af001d6137e4b47fd6b99f9d51e"
+          "sha256": "7ad957c49e5925f655473ad89c022c493700411110d537394435e6248b6c90d4"
         },
         {
           "path": "assets/night_torch_fire/night_torch_fire.vfx.json",
@@ -743,7 +773,7 @@
         },
         {
           "path": "assets/plasma_bolt/plasma_bolt.glb",
-          "sha256": "bfe0d831d314d841496e15f30c7b3f9c9ec595eba1433da6729c9b8b12b0d4fb"
+          "sha256": "f2bf9baed31c94c09f2a689ad1d6fc3ccb240da2b2e0861fa50f85c02e584d42"
         },
         {
           "path": "assets/plasma_bolt/plasma_bolt.vfx.json",
@@ -763,7 +793,7 @@
         },
         {
           "path": "assets/radiant_smite/radiant_smite.glb",
-          "sha256": "e1c646568ff543c296a1fdc1065fcc2fd08f622c573e0d5b24ca7e85c21ddc67"
+          "sha256": "3d3ef1ee3e8612c3a282611f6ff459da5a780793023e1e8765c20450a338f730"
         },
         {
           "path": "assets/radiant_smite/radiant_smite.vfx.json",
@@ -787,7 +817,7 @@
         },
         {
           "path": "assets/rally_aura/rally_aura.glb",
-          "sha256": "1116b127d96a3c2208ff81f23c44ccefece2dbb657876f38f52c1051de8447c3"
+          "sha256": "651ea85e70d1bd8e860cc16b93ec08ded2e16d76e20661296af1e94cf501107c"
         },
         {
           "path": "assets/rally_aura/rally_aura.vfx.json",
@@ -823,7 +853,7 @@
         },
         {
           "path": "assets/rifle_impact/rifle_impact.glb",
-          "sha256": "6cae9c56a95a0d0a3ab3866801955600606fe51724de7235a6530cc767bb8308"
+          "sha256": "de77cc721880a1abc1dc9c5a51107f7ec74a13bd04cabcc3c6fa20a157b4d5e1"
         },
         {
           "path": "assets/rifle_impact/rifle_impact.vfx.json",
@@ -843,7 +873,7 @@
         },
         {
           "path": "assets/rift_summon/rift_summon.glb",
-          "sha256": "9359a1c55b935b26a0722b53cb5db057da100699d4c150953cf13510c81caf30"
+          "sha256": "20c12205fa67aa8573c25cc6bfc19cee0b74a5564bc28efee341289cc45fdc4b"
         },
         {
           "path": "assets/rift_summon/rift_summon.vfx.json",
@@ -871,7 +901,7 @@
         },
         {
           "path": "assets/shaman_frenzy/shaman_frenzy.glb",
-          "sha256": "5f1e2f7f6ab3042476ee8b25d0f072ea2a0305e215599fc0d3689c7b744dc61c"
+          "sha256": "308649054db017d435788caf35f7853758e1115643a2fee9858f2a5e7c52f559"
         },
         {
           "path": "assets/shaman_frenzy/shaman_frenzy.vfx.json",
@@ -895,7 +925,7 @@
         },
         {
           "path": "assets/spark_cleave/spark_cleave.glb",
-          "sha256": "a9d99f2276e82c06395d2c603fce1288db40c0daad93c55f65b82c9fe683e697"
+          "sha256": "752089c14ac7e6bd7f77d2b2202b868b57f31e4208c76dca9ae5849beb88641f"
         },
         {
           "path": "assets/spark_cleave/spark_cleave.vfx.json",
@@ -919,7 +949,7 @@
         },
         {
           "path": "assets/splinter_lunge/splinter_lunge.glb",
-          "sha256": "c21c5248dbbead542b2c9cda02d6b72bc7cb053edce1df21bfe420b5df3fb679"
+          "sha256": "045f44da4f89cc076a8cb7a8cf6fa7b0d5ecf63fdef9c96f0c7a9ac5be3860bb"
         },
         {
           "path": "assets/splinter_lunge/splinter_lunge.vfx.json",
@@ -947,7 +977,7 @@
         },
         {
           "path": "assets/storm_beacon/storm_beacon.glb",
-          "sha256": "22aa923144a1f83a7fdd12c08ad99404361f53b97179c13f2d2b12005f3d9862"
+          "sha256": "c8ff452e677629aa9bb6f60cfbcbc888ca1465f604ff9dd79c427f3f7c2d1056"
         },
         {
           "path": "assets/storm_beacon/storm_beacon.vfx.json",
@@ -967,7 +997,7 @@
         },
         {
           "path": "assets/supply_beacon/supply_beacon.glb",
-          "sha256": "d2756563858a851d31d099a26698497b590c6f5c0bf7e37a6f240deefd405902"
+          "sha256": "284187fdb8f0c9c67eccf7d3cdddc842b14f499ba30757407b809973bc4e3241"
         },
         {
           "path": "assets/supply_beacon/supply_beacon.vfx.json",
@@ -1023,7 +1053,7 @@
         },
         {
           "path": "assets/troll_slam/troll_slam.glb",
-          "sha256": "48eece5a9190725909e897ec3e195ec404711c96358faa20d6e6f666e695d659"
+          "sha256": "755cfe4d2d8eb087080fcc08aaa00fdd906705986f882fe928e0ca57923a69dd"
         },
         {
           "path": "assets/troll_slam/troll_slam.vfx.json",
@@ -1047,7 +1077,7 @@
         },
         {
           "path": "assets/valor_ascend/valor_ascend.glb",
-          "sha256": "c0913718c3d0f8ef7959da2457758bde491ba584d817196bab7491a39fc27e9f"
+          "sha256": "17ace0eb7a548f534e7be5360e60d284c10cf64f43a6ced032cb81a8eee03a07"
         },
         {
           "path": "assets/valor_ascend/valor_ascend.vfx.json",
@@ -1075,7 +1105,7 @@
         },
         {
           "path": "assets/warlord_roar/warlord_roar.glb",
-          "sha256": "cc6024ff7d6cfc4e0afec6ef5790290af4ffd15480250ab660046dd2bf5e1a46"
+          "sha256": "d1697fd029c8559ad5a09f3d1fb6749b5570f487a39573bfd2f1bb1561ada962"
         },
         {
           "path": "assets/warlord_roar/warlord_roar.vfx.json",

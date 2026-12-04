@@ -16,5 +16,5 @@ sound footsteps {
   }
 
   variants { base = 42; alternate = 43; }
-  master { target = -13lufs; peak = -1.5db; punch = 35%; warmth = 15%; glue = 15%; limit = true; }
+  master { target = -16lufs; peak = -1.5db; punch = 35%; warmth = 15%; glue = 15%; limit = true; }
 }

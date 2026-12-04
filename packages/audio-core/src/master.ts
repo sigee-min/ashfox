@@ -1,11 +1,7 @@
 import type { MasterSpec } from './contract';
-import {
-  initConditioner,
-  kWeightedPower,
-  runMonoConditioning,
-  runStereoConditioning,
-} from './masterCondition';
-import { applyOutputAndLimiter, measurePowerLufs } from './masterLimiter';
+import { measureLufs } from './loudness';
+import { initConditioner, runMonoConditioning, runStereoConditioning } from './masterCondition';
+import { applyOutputAndLimiter } from './masterLimiter';
 import { fail } from './validate';
 
 const buildLoopWorkBuffer = (
@@ -47,24 +43,13 @@ export const conditionMaster = (
   const frames = pcm.length / channels;
   const padded = loop && frames > 0 ? buildLoopWorkBuffer(pcm, channels, rate) : null;
   const work = padded ? padded.work : new Float64Array(pcm);
-  // With a LUFS target, `gain` is a drive into the conditioning stages; the
-  // loudness trim alone sets the output level, so `gain` cannot fight `target`.
-  if (policy.targetLufs !== undefined && policy.gainDb !== 0) {
-    const drive = 10 ** (policy.gainDb / 20);
-    for (let i = 0; i < work.length; i += 1) work[i] = work[i]! * drive;
-  }
   const st = initConditioner(policy, rate);
-  const power = policy.targetLufs !== undefined ? new Float64Array(work.length / channels) : null;
-  if (channels === 1) {
-    runMonoConditioning(work, st, power);
-  } else {
-    runStereoConditioning(work, st, power);
-  }
-  if (!power) return { work, padded, lufs: Number.NaN };
-  const core = padded
-    ? power.subarray(padded.warmFrames, padded.warmFrames + padded.frames)
-    : power;
-  return { work, padded, lufs: measurePowerLufs(core, rate) };
+  if (channels === 1) runMonoConditioning(work, st);
+  else runStereoConditioning(work, st);
+  if (policy.targetLufs === undefined) return { work, padded, lufs: Number.NaN };
+  const from = padded ? padded.warmFrames : 0;
+  const to = padded ? padded.warmFrames + padded.frames : work.length / channels;
+  return { work, padded, lufs: measureLufs(work, channels, rate, from, to) };
 };
 
 const energyMeanLufs = (values: readonly number[]): number => {
@@ -125,6 +110,7 @@ export const masterVariants = (
   policy: MasterSpec,
   channels: 1 | 2,
   rate: number,
+  scope = 'recipe.output.targetLufs',
 ): Float64Array[] => {
   const target = policy.targetLufs;
   const finish = (trimDb: number): Float64Array[] =>
@@ -135,17 +121,15 @@ export const masterVariants = (
   let outputs = finish(trimDb);
   let previous: { readonly trimDb: number; readonly measured: number } | null = null;
   for (let pass = 0; ; pass += 1) {
-    const measured = energyMeanLufs(
-      outputs.map((pcm) => measurePowerLufs(kWeightedPower(pcm, channels, rate), rate)),
-    );
+    const measured = energyMeanLufs(outputs.map((pcm) => measureLufs(pcm, channels, rate)));
     const miss = target - measured;
     if (!Number.isFinite(miss) || Math.abs(miss) <= TRIM_SETTLED_LU) return outputs;
     if (pass === TRIM_PASSES - 1) {
       if (Math.abs(miss) <= TARGET_TOLERANCE_LU) return outputs;
       fail(
-        'recipe.output.targetLufs',
+        scope,
         `mastered loudness ${measured.toFixed(1)} LUFS misses target ${target} LUFS by ${Math.abs(miss).toFixed(1)} LU after the limiter`,
-        'Lower `target` or reduce transient peaks; `gain` does not change output loudness when `target` is set.',
+        'Lower `target` or reduce transient peaks.',
       );
     }
     // Secant step: the limiter flattens the loudness response to trim.
@@ -156,6 +140,27 @@ export const masterVariants = (
     trimDb = checkTrim(trimDb + miss / slope, target);
     outputs = finish(trimDb);
   }
+};
+
+/**
+ * Levels a pre-conditioned PCM buffer to `policy.targetLufs` (re-measured after the limiter),
+ * failing on `scope` if the trim or residual error exceeds bounds.
+ */
+export const levelToTarget = (
+  work: Float64Array,
+  policy: MasterSpec,
+  channels: 1 | 2,
+  rate: number,
+  scope: string,
+  from = 0,
+  to = work.length / channels,
+): { readonly pcm: Float64Array } => {
+  const lufs = measureLufs(work, channels, rate, from, to);
+  const sliced =
+    from === 0 && to === work.length / channels ? work : work.slice(from * channels, to * channels);
+  return {
+    pcm: masterVariants([{ work: sliced, padded: null, lufs }], policy, channels, rate, scope)[0]!,
+  };
 };
 
 /** 7-stage deterministic mastering bus for a single signal (its own loudness trim). */

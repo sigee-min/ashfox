@@ -234,7 +234,8 @@ const validatePreviewField = (
       span,
     );
   }
-  if (key === 'cutaway' && kind !== 'structure') failDecl(file, 'cutaway requires structure asset', span);
+  if (key === 'cutaway' && kind !== 'structure')
+    failDecl(file, 'cutaway requires structure asset', span);
   if ((key === 'stage' || key === 'scale') && kind !== 'sprite') {
     failDecl(file, `${key} requires sprite asset`, span);
   }

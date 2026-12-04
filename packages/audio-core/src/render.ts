@@ -4,7 +4,7 @@ import { clamp } from './dsp';
 import { evaluateGain } from './envelope';
 import { createStereoFilterBank, updateFilterCoeffs, type StereoFilterBank } from './filter';
 import { createVoiceFxRack } from './fx';
-import { masterPcm } from './master';
+import { applyMasterBus } from './master';
 import {
   applyDuckEnvelope,
   computeDuckEnvelope,

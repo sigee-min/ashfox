@@ -3,8 +3,7 @@ import { compileSoundRecipe, type SoundRecipe } from '../../src';
 import { measure, renderValidatedRecipe } from '../../src/render';
 import { resolveDriftSeed } from '../../src/random';
 import { sampleCircularDrift } from '../../src/mod';
-import { kWeightedPower } from '../../src/masterCondition';
-import { measurePowerLufs } from '../../src/masterLimiter';
+import { measureLufs } from '../../src/loudness';
 import { fixture } from './fixture';
 
 const decode = (wav: Uint8Array): Float64Array => {
@@ -56,20 +55,22 @@ assert.ok(
   `target must not cancel vary_gain: ${targeted} vs ${authored}`,
 );
 
-// #R5-24: with `target`, `gain` is a drive, not an offset: output loudness stays on target.
+// #R5-24: `gain` and `target` cannot be combined, and `target` hits within 1 LU.
 const loudness = (products: ReturnType<typeof compileSoundRecipe>): number[] =>
   products.map((p) => {
     const pcm = decode(p.wav).map((v) => v / 32767);
-    return measurePowerLufs(kWeightedPower(pcm, p.channels, p.sample_rate), p.sample_rate);
+    return measureLufs(pcm, p.channels, p.sample_rate);
   });
 const energyMean = (values: number[]): number =>
   10 * Math.log10(values.reduce((sum, v) => sum + 10 ** (v / 10), 0) / values.length);
-for (const gainDb of [-6, -3, 0]) {
-  const mean = energyMean(
-    loudness(compileSoundRecipe(varied({ gainDb, peakDb: -1, targetLufs: -14, limit: true }))),
-  );
-  assert.ok(Math.abs(mean + 14) <= 1, `gain ${gainDb} dB must not move loudness off -14 (${mean})`);
-}
+const targetMean = energyMean(
+  loudness(compileSoundRecipe(varied({ gainDb: 0, peakDb: -1, targetLufs: -14, limit: true }))),
+);
+assert.ok(Math.abs(targetMean + 14) <= 1, `target -14 must land within 1 LU (${targetMean})`);
+assert.throws(
+  () => compileSoundRecipe(varied({ gainDb: -3, peakDb: -1, targetLufs: -14, limit: true })),
+  /gain cannot be combined with target/,
+);
 
 // #R5-25: a trim outside -12..+18 dB fails instead of silently missing `target`.
 assert.throws(

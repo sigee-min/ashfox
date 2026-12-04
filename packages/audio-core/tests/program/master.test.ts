@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { compileSoundRecipe } from '../../src';
 import { analyzeSingleProduct } from '../../src/auditMetrics';
 import { measureLufs } from '../../src/loudness';
-import { masterPcm } from '../../src/master';
+import { applyMasterBus } from '../../src/master';
 import { random } from '../../src/random';
 import { master, measure } from '../../src/render';
 import { fixture } from './fixture';
@@ -30,7 +30,7 @@ const dcInput = Float64Array.from(
   { length: RATE },
   (_, i) => 0.35 + 0.25 * Math.sin((2 * Math.PI * 440 * i) / RATE),
 );
-const dcCleaned = masterPcm(dcInput, { gainDb: 0, peakDb: -0.5 }, 1, RATE).pcm;
+const dcCleaned = applyMasterBus(dcInput, { gainDb: 0, peakDb: -0.5 }, 1, RATE);
 assert.ok(Math.abs(measure(dcCleaned.subarray(4800)).dc) < 1e-4, 'DC offset should be stripped');
 
 // 2. Punch increases onset-to-body ratio.
@@ -39,8 +39,8 @@ for (let i = 0; i < transient.length; i++) {
   const amp = i < 2400 ? 0.45 : 0.15;
   transient[i] = amp * Math.sin((2 * Math.PI * 300 * i) / RATE);
 }
-const flatMaster = masterPcm(transient, { gainDb: 0, peakDb: -0.5, punch: 0 }, 1, RATE).pcm;
-const punchyMaster = masterPcm(transient, { gainDb: 0, peakDb: -0.5, punch: 0.9 }, 1, RATE).pcm;
+const flatMaster = applyMasterBus(transient, { gainDb: 0, peakDb: -0.5, punch: 0 }, 1, RATE);
+const punchyMaster = applyMasterBus(transient, { gainDb: 0, peakDb: -0.5, punch: 0.9 }, 1, RATE);
 const onsetBodyRatio = (pcm: Float64Array): number =>
   measure(pcm.subarray(200, 1800)).rms / measure(pcm.subarray(8000, 22000)).rms;
 assert.ok(onsetBodyRatio(punchyMaster) > onsetBodyRatio(flatMaster) * 1.15);
@@ -48,16 +48,16 @@ assert.ok(onsetBodyRatio(punchyMaster) > onsetBodyRatio(flatMaster) * 1.15);
 // 3. Warmth & Air tilt low and high spectrum accurately.
 const rng = random(808);
 const white = Float64Array.from({ length: RATE }, () => rng() * 2 - 1);
-const warmHi = masterPcm(white, { gainDb: 0, peakDb: -0.5, warmth: 1 }, 1, RATE).pcm;
-const warmLo = masterPcm(white, { gainDb: 0, peakDb: -0.5, warmth: -1 }, 1, RATE).pcm;
+const warmHi = applyMasterBus(white, { gainDb: 0, peakDb: -0.5, warmth: 1 }, 1, RATE);
+const warmLo = applyMasterBus(white, { gainDb: 0, peakDb: -0.5, warmth: -1 }, 1, RATE);
 assert.ok(goertzelPower(warmHi, 90) > goertzelPower(warmLo, 90) * 3);
 
-const airHi = masterPcm(white, { gainDb: 0, peakDb: -0.5, air: 1 }, 1, RATE).pcm;
-const airLo = masterPcm(white, { gainDb: 0, peakDb: -0.5, air: -1 }, 1, RATE).pcm;
+const airHi = applyMasterBus(white, { gainDb: 0, peakDb: -0.5, air: 1 }, 1, RATE);
+const airLo = applyMasterBus(white, { gainDb: 0, peakDb: -0.5, air: -1 }, 1, RATE);
 assert.ok(goertzelPower(airHi, 10000) > goertzelPower(airLo, 10000) * 3);
 
 // 4. Glue compresses loud dynamics smoothly.
-const glued = masterPcm(transient, { gainDb: 0, peakDb: -0.5, glue: 0.9 }, 1, RATE).pcm;
+const glued = applyMasterBus(transient, { gainDb: 0, peakDb: -0.5, glue: 0.9 }, 1, RATE);
 assert.ok(onsetBodyRatio(glued) < onsetBodyRatio(flatMaster));
 
 // 5. Width narrows (0) to mono and widens (1.3) highs while keeping <=150Hz bass mono.
@@ -69,11 +69,11 @@ for (let i = 0; i < RATE; i++) {
   stereoTest[i * 2] = bassMid + bassSide + highSide;
   stereoTest[i * 2 + 1] = bassMid - bassSide - highSide;
 }
-const monoOut = masterPcm(stereoTest, { gainDb: 0, peakDb: -0.5, width: 0 }, 2, RATE).pcm;
+const monoOut = applyMasterBus(stereoTest, { gainDb: 0, peakDb: -0.5, width: 0 }, 2, RATE);
 for (let i = 0; i < RATE; i++) assert.equal(monoOut[i * 2], monoOut[i * 2 + 1]);
 
-const unityOut = masterPcm(stereoTest, { gainDb: 0, peakDb: -0.5, width: 1 }, 2, RATE).pcm;
-const wideOut = masterPcm(stereoTest, { gainDb: 0, peakDb: -0.5, width: 1.3 }, 2, RATE).pcm;
+const unityOut = applyMasterBus(stereoTest, { gainDb: 0, peakDb: -0.5, width: 1 }, 2, RATE);
+const wideOut = applyMasterBus(stereoTest, { gainDb: 0, peakDb: -0.5, width: 1.3 }, 2, RATE);
 const sideBuf = (pcm: Float64Array): Float64Array =>
   Float64Array.from({ length: RATE }, (_, i) => 0.5 * (pcm[i * 2]! - pcm[i * 2 + 1]!));
 const rawSide = sideBuf(stereoTest);

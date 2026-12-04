@@ -4,7 +4,6 @@ import {
   hasHooksContent,
   openAssetProject,
   type ExportBundle,
-  type ExportFile,
   type GlbPerformanceKind,
   type GlbPerformanceMetrics,
   type HooksDocument,

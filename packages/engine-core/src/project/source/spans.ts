@@ -6,7 +6,7 @@ import type { SourceInputDetail } from './failure';
  * record spreads (`{ ...layer }`) carry it through resolution; JSON, digests and key-closed
  * readers (`Object.keys`) never see it. Key `''` is the record's own block.
  */
-export const SOURCE_SPANS: unique symbol = Symbol('ashfox.sourceSpans');
+const SOURCE_SPANS: unique symbol = Symbol('ashfox.sourceSpans');
 
 interface SpanEntry {
   readonly file: string;
@@ -36,7 +36,7 @@ export const keySourceSpan = (record: unknown, key: string): SpanEntry | undefin
   tableOf(record)?.[key] ?? tableOf(record)?.[''];
 
 /** Deepest recorded span along a JSON pointer into a lowered source document. */
-export const pointerSourceSpan = (root: unknown, pointer: string): SpanEntry | undefined => {
+const pointerSourceSpan = (root: unknown, pointer: string): SpanEntry | undefined => {
   let current = root;
   let found = tableOf(root)?.[''];
   for (const segment of pointer.split('/').slice(1)) {

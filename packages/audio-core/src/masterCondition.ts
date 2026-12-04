@@ -215,22 +215,3 @@ export const runStereoConditioning = (work: Float64Array, st: Conditioner): void
     work[i * 2 + 1] = outR;
   }
 };
-
-/** Per-frame K-weighted power (channel sum) of finished PCM, for the post-limiter loudness check. */
-export const kWeightedPower = (pcm: Float64Array, channels: 1 | 2, rate: number): Float64Array => {
-  const [shelfC, rlbC] = kWeightStages(rate);
-  const shelf = mkBiquad(shelfC);
-  const rlb = mkBiquad(rlbC);
-  const frames = pcm.length / channels;
-  const power = new Float64Array(frames);
-  for (let i = 0; i < frames; i += 1) {
-    const k0 = stepBiquad(rlb.s0, rlb.c, stepBiquad(shelf.s0, shelf.c, pcm[i * channels]!));
-    let p = k0 * k0;
-    if (channels === 2) {
-      const k1 = stepBiquad(rlb.s1, rlb.c, stepBiquad(shelf.s1, shelf.c, pcm[i * 2 + 1]!));
-      p += k1 * k1;
-    }
-    power[i] = p;
-  }
-  return power;
-};
