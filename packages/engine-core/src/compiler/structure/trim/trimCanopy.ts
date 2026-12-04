@@ -66,7 +66,7 @@ const emitBracketArm = (
       4.6,
       7.0,
       c.bracketTile,
-      backSkip | DIR_BIT.up | DIR_BIT.down,
+      backSkip | DIR_BIT.up,
     ]);
   }
   const [dLo, dHi, ySplit] =

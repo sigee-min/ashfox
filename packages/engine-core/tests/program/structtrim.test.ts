@@ -301,6 +301,18 @@ const hasBatchVertexInside = (
   return false;
 };
 
+const hasDownwardQuadAtY = (
+  mesh: ReturnType<typeof buildStructureBakedMesh>,
+  yTarget: number,
+): boolean => {
+  for (const b of mesh.batches) {
+    for (let i = 0; i < b.positions.length; i += 3) {
+      if (Math.abs(b.positions[i + 1]! - yTarget) < 1e-4 && b.normals[i + 1]! < -0.9) return true;
+    }
+  }
+  return false;
+};
+
 const testCanopyClearanceAndCutawaySafety = (): void => {
   const clearDoor = compileOne(
     makeBuildingSource(
@@ -341,6 +353,10 @@ const testCanopyClearanceAndCutawaySafety = (): void => {
     ),
     false,
     'blocked door canopy/trims must never clip inside blocking solid obstacle',
+  );
+  assert.ok(
+    hasDownwardQuadAtY(clearDoor.bakedMesh, 3 + 4.6 / 16),
+    'modern flat_cantilever canopy brackets must preserve exposed underside face',
   );
   // Cutaway at y=4 must never emit trim geometry above y=4.0
   const cutaway = buildStructureBakedMesh(clearDoor.grid, clearDoor.lighting, {}, { cutawayY: 4 });
