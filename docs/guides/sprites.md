@@ -49,7 +49,7 @@ Use the export directory from the response containing `gem.png`. Delivery (`buil
 ## Compose with OKLCH ramps, shapes, patterns, and outlines
 
 - **Direct shapes & `part`**: Compose silhouettes directly with `rect`, `ellipse`, `capsule`, `polygon`, and `line` blocks or reusable `part` masks, shaded with `flat`, `round`, `bevel`, `cylinder`, or `facet` light forms and specular highlights.
-- **OKLCH ramps**: `ramp { mode = auto; base = #...; preset = ...; }` automatically generates 5 hue-shifted stops (warmer highlights, cooler shadows) across 10 presets (`warm`, `cool`, `metal`, `gem`, `wood`, `stone`, `organic`, `cloth`, `emissive`, `vivid`).
+- **OKLCH ramps**: `ramp { mode = auto; base = #...; preset = ...; }` automatically generates 5 hue-shifted stops around the unchanged base (warmer highlights, cooler shadows) across 10 presets (`warm`, `cool`, `metal`, `gem`, `wood`, `stone`, `organic`, `cloth`, `emissive`, `vivid`).
 - **`sel_out` & `inner_rim`**: `outline` draws hue/value-modulated selective pixel outlines (`strength = 1..3`) and subtle top-left interior rim highlights without flat black borders.
 - **Seamless tiles (`profile = tile`)**: Use `fill` and `pattern` layers (`brick`, `plank`, `voronoi`, `blotch`, `stripe`, `gradient`, `dither`, `crack`) which wrap toroidally across canvas edges.
 

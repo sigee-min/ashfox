@@ -1,7 +1,7 @@
 import {
   expandRampFive,
   generateHueShiftedRamp,
-  lerpOklchHex,
+  mixOklabHex,
   relativeLuminance,
   type RampPreset,
 } from '../../../textures/oklch';
@@ -44,15 +44,15 @@ export const r = (
 ): TileRect => ({ x, y, w, h, color, alpha });
 
 export const deepTone = (tone: string, amount = 0.42): string =>
-  lerpOklchHex(tone, '#1b1d24', amount);
+  mixOklabHex(tone, '#1b1d24', amount);
 
 const calmTone = (base: string, target: string, weight: number, maxRelDelta = 0.11): string => {
-  const blended = lerpOklchHex(base, target, weight);
+  const blended = mixOklabHex(base, target, weight);
   const la = relativeLuminance(base);
   const lb = relativeLuminance(blended);
   const diff = Math.abs(la - lb) / Math.max(la, lb, 0.05);
   if (diff <= maxRelDelta) return blended;
-  return lerpOklchHex(base, blended, maxRelDelta / diff);
+  return mixOklabHex(base, blended, maxRelDelta / diff);
 };
 
 export const paintPlanks = (
@@ -62,7 +62,7 @@ export const paintPlanks = (
   darkBias = false,
 ): readonly TileRect[] => {
   const [t0, t1, t2, t3] = ramp(baseHex, 'wood');
-  const mid = darkBias ? lerpOklchHex(t1, t2, 0.45) : t2;
+  const mid = darkBias ? mixOklabHex(t1, t2, 0.45) : t2;
   const alt = calmTone(mid, t1, 0.35, 0.08);
   const lift = calmTone(mid, t3, 0.28, 0.08);
   const joint = calmTone(mid, t0, 0.55, 0.11);
@@ -171,7 +171,7 @@ export const paintMasonry = (
   moss = false,
 ): readonly TileRect[] => {
   const [t0, t1, t2, t3] = ramp(baseHex, preset);
-  const tones = [lerpOklchHex(t2, t1, 0.35), t2, t2, lerpOklchHex(t2, t3, 0.28)];
+  const tones = [mixOklabHex(t2, t1, 0.35), t2, t2, mixOklabHex(t2, t3, 0.28)];
   const out: TileRect[] = [r(0, 0, 16, 16, mortarHex)];
   for (let row = 0; row < rows; row += 1) {
     const y0 = Math.floor((row * 16) / rows);
@@ -181,7 +181,7 @@ export const paintMasonry = (
     for (let col = 0; col < 2; col += 1) {
       const bx = (shift + col * 8) % 16;
       const tone = tones[hash3(row * 3 + col, variant, seed) % tones.length]!;
-      pushBrick(out, bx, y0, h, tone, lerpOklchHex(tone, t3, 0.24), lerpOklchHex(tone, t0, 0.2));
+      pushBrick(out, bx, y0, h, tone, mixOklabHex(tone, t3, 0.24), mixOklabHex(tone, t0, 0.2));
     }
   }
   if (moss) paintMossOverlay(out, seed, variant);
@@ -206,7 +206,7 @@ export const paintCobble = (
 ): readonly TileRect[] => {
   const [t0, t1, t2, t3] = ramp(baseHex, 'stone');
   const mortar = deepTone(t0, 0.28);
-  const fills = [lerpOklchHex(t2, t1, 0.35), t2, lerpOklchHex(t2, t3, 0.25), t2];
+  const fills = [mixOklabHex(t2, t1, 0.35), t2, mixOklabHex(t2, t3, 0.25), t2];
   const out: TileRect[] = [r(0, 0, 16, 16, mortar)];
   for (let i = 0; i < COBBLE_STONES.length; i += 1) {
     const [sx, sy, sw, sh] = COBBLE_STONES[i]!;
@@ -216,8 +216,8 @@ export const paintCobble = (
     const fill = fills[hash3(i + 9, variant, seed) % fills.length]!;
     out.push(
       r(x, sy, w, sh, fill),
-      r(x, sy, Math.max(1, w - 1), 1, lerpOklchHex(fill, t3, 0.24)),
-      r(x, sy + sh - 1, w, 1, lerpOklchHex(fill, t0, 0.24)),
+      r(x, sy, Math.max(1, w - 1), 1, mixOklabHex(fill, t3, 0.24)),
+      r(x, sy + sh - 1, w, 1, mixOklabHex(fill, t0, 0.24)),
     );
   }
   if (moss) paintMossOverlay(out, seed, variant);
@@ -227,7 +227,7 @@ export const paintCobble = (
 export const paintSlate = (baseHex: string, seed: number, variant: number): readonly TileRect[] => {
   const [t0, t1, t2, t3] = ramp(baseHex, 'stone');
   const edge = deepTone(t0, 0.24);
-  const tones = [lerpOklchHex(t2, t1, 0.35), t2, lerpOklchHex(t2, t3, 0.22)];
+  const tones = [mixOklabHex(t2, t1, 0.35), t2, mixOklabHex(t2, t3, 0.22)];
   const out: TileRect[] = [r(0, 0, 16, 16, edge)];
   for (let row = 0; row < 4; row += 1) {
     const y = row * 4;
@@ -238,7 +238,7 @@ export const paintSlate = (baseHex: string, seed: number, variant: number): read
       const tone = tones[hash3(row * 4 + col, variant, seed) % tones.length]!;
       out.push(
         r(x, y, w, 3, tone),
-        r(x, y + 2, w, 1, lerpOklchHex(tone, t3, 0.16)),
+        r(x, y + 2, w, 1, mixOklabHex(tone, t3, 0.16)),
         r(x, y + 3, w, 1, edge),
       );
     }
@@ -389,7 +389,7 @@ export const paintAnodizedMetal = (baseHex: string, variant: number): readonly T
   const [m0, m1, m2, m3] = ramp(baseHex, 'metal');
   const base = deepTone(m1, 0.35);
   const edge = deepTone(m0, 0.55);
-  const glint = lerpOklchHex(m2, m3, 0.35);
+  const glint = mixOklabHex(m2, m3, 0.35);
   return [
     r(0, 0, 16, 16, base),
     r(0, 0, 16, 1, glint),

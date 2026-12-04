@@ -35,7 +35,7 @@ Layer IDs are unique (`[a-z][a-z0-9_]{0,47}`) and render in source order:
 
 Inside a sprite or imported sprite `module`, declare `export mask`, `export stamp`, or `export material`. Import relative modules with `import "./shared.ashfox" as shared;`.
 
-- `mode = auto; base = #rrggbb; preset = <preset>;` generates a 5-stop OKLCH hue-shifted ramp (`warm`, `cool`, `metal`, `gem`, `wood`, `stone`, `organic`, `cloth`, `emissive`, `vivid`).
+- `mode = auto; base = #rrggbb; preset = <preset>;` generates a 5-stop OKLCH hue-shifted ramp whose middle stop is exactly `base` (`warm`, `cool`, `metal`, `gem`, `wood`, `stone`, `organic`, `cloth`, `emissive`, `vivid`).
 - `mode = explicit; colors = [#c0, #c1, #c2];` (or 5 colors) requires non-decreasing sRGB luminance and distinct endpoints. Keep shadow stops above relative luminance `0.14` to avoid crushed blacks.
 
 ## Shading and grain

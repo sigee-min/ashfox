@@ -8,7 +8,7 @@ import type {
   VfxQuat,
 } from './contract';
 import { createSeededRng, curlNoise3D } from './noise';
-import { samplePaletteRampHex } from './oklch';
+import { paletteRampStops } from './oklch';
 import { buildSharedParticleMesh, evalScalarLifeCurve, orientationQuat } from './particleGeo';
 import { vfxClipSpans, type VfxParticleClip } from './particleLife';
 import { rdpSimplifyQuat, rdpSimplifyVec3 } from './rdp';
@@ -433,11 +433,7 @@ export const simulateVoxelBurst = (
   for (let i = 0; i < count; i += 1) {
     tracks.push(simulateOneParticle(i, count, spec, clip, rng));
   }
-  const rampColors: string[] = [];
-  const stops = Math.max(2, spec.colorOverLife.length * 2);
-  for (let i = 0; i < stops; i += 1) {
-    rampColors.push(samplePaletteRampHex(palette, spec.colorOverLife, i / (stops - 1)));
-  }
+  const rampColors = paletteRampStops(palette, spec.colorOverLife).map((stop) => stop.hex);
   const bounds = computeBurstBounds(tracks);
   return Object.freeze({
     id: spec.id,

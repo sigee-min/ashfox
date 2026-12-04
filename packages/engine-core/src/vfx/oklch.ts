@@ -1,5 +1,5 @@
 import { clamp01 } from '@ashfox/internal-contracts';
-import { hexToOklch, lerpOklchHex } from '../textures/oklch';
+import { hexToOklch, mixOklabHex } from '../textures/oklch';
 import type { VfxBlendMode, VfxPalette, VfxPaletteRole } from './contract';
 
 const toByte = (v: number): number => Math.max(0, Math.min(255, Math.round(clamp01(v) * 255)));
@@ -8,8 +8,8 @@ const toByte = (v: number): number => Math.max(0, Math.min(255, Math.round(clamp
 export const resolvePaletteHex = (palette: VfxPalette, role: VfxPaletteRole): string =>
   palette[role];
 
-/** Sample a multi-stop palette role ramp in perceptual OKLCH space at normalized t in [0..1]. */
-export const samplePaletteRampHex = (
+/** Sample a multi-stop palette role ramp (OKLab blend) at normalized t in [0..1]. */
+const samplePaletteRampHex = (
   palette: VfxPalette,
   roles: readonly VfxPaletteRole[],
   t: number,
@@ -19,7 +19,31 @@ export const samplePaletteRampHex = (
   const u = clamp01(t) * (roles.length - 1);
   const idx = Math.min(roles.length - 2, Math.floor(u));
   const localT = u - idx;
-  return lerpOklchHex(palette[roles[idx]!], palette[roles[idx + 1]!], localT);
+  return mixOklabHex(palette[roles[idx]!], palette[roles[idx + 1]!], localT);
+};
+
+/** One colour-over-life stop: normalized age and the sampled hex. */
+interface PaletteRampStop {
+  readonly t: number;
+  readonly hex: string;
+}
+
+/**
+ * The one colour-over-life sampling every VFX target ships: two stops per role, each
+ * sampled with `samplePaletteRampHex`. Targets that interpolate linearly between
+ * keys (Bedrock tinting, baked GLB colours) receive identical pre-sampled stops.
+ */
+export const paletteRampStops = (
+  palette: VfxPalette,
+  roles: readonly VfxPaletteRole[],
+): readonly PaletteRampStop[] => {
+  const count = Math.max(2, roles.length * 2);
+  const out: PaletteRampStop[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const t = i / (count - 1);
+    out.push(Object.freeze({ t, hex: samplePaletteRampHex(palette, roles, t) }));
+  }
+  return Object.freeze(out);
 };
 
 /**

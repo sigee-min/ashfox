@@ -3,7 +3,7 @@ import { expandRampFive, generateHueShiftedRamp } from '../../textures/oklch';
 
 export type FiveToneRamp = readonly [string, string, string, string, string];
 
-/** Build a 5-stop perceptual OKLCH ramp for a Sprite v2 material. */
+/** Build the 5-stop ramp (shared OKLab expansion) for a Sprite v2 material. */
 export const materialRamp = (material: SpriteMaterial): FiveToneRamp => {
   if (material.ramp.mode === 'explicit') {
     const c = material.ramp.colors;

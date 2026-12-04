@@ -55,26 +55,9 @@ export interface PatternSettings {
 
 const MAX_NOISE_SAMPLES = 4_000_000;
 
-const midpoint = (left: string, right: string): string =>
-  '#' +
-  [1, 3, 5]
-    .map((offset) => {
-      const value = Math.round(
-        (Number.parseInt(left.slice(offset, offset + 2), 16) +
-          Number.parseInt(right.slice(offset, offset + 2), 16)) /
-          2,
-      );
-      return value.toString(16).padStart(2, '0');
-    })
-    .join('');
-
 export const toneColor = (role: PaletteRole, tone: PaintTone): string => {
   if (role.kind === 'accent') return role.color;
-  if (tone === 0) return role.shadow;
-  if (tone === 1) return midpoint(role.shadow, role.base);
-  if (tone === 2) return role.base;
-  if (tone === 3) return midpoint(role.base, role.light);
-  return role.light;
+  return role.tones[tone];
 };
 
 export const createPaintGrid = (

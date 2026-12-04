@@ -10,7 +10,12 @@ import {
   type VfxParticleShape,
   type VfxRecipe,
 } from './contract';
+<<<<<<< ours
 import { bakedParticleCount, emitterBirthWindow } from './particles';
+=======
+import { paletteRampStops } from './oklch';
+import { bakedParticleCount } from './particles';
+>>>>>>> theirs
 
 /**
  * Minecraft Bedrock `.particle.json` lowering. This module is the single authority for
@@ -254,13 +259,11 @@ const shapeComponent = (emitter: VfxEmitterSpec): Readonly<Record<string, unknow
   return { 'minecraft:emitter_shape_point': { offset, direction: unitDirection } };
 };
 
+/** Pre-sampled OKLab stops from the same sampler as the baked GLB colours. */
 const colorGradient = (emitter: VfxEmitterSpec, recipe: VfxRecipe): Record<string, string> => {
-  const roles =
-    emitter.colorOverLife.length > 0 ? emitter.colorOverLife : (['core', 'mid', 'edge'] as const);
   const gradient: Record<string, string> = {};
-  for (let i = 0; i < roles.length; i += 1) {
-    const stop = roles.length === 1 ? '0.0' : (i / (roles.length - 1)).toFixed(2);
-    gradient[stop] = recipe.palette[roles[i]!];
+  for (const stop of paletteRampStops(recipe.palette, emitter.colorOverLife)) {
+    gradient[stop.t.toFixed(3)] = stop.hex;
   }
   return gradient;
 };

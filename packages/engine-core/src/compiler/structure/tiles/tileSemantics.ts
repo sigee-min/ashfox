@@ -1,6 +1,6 @@
 import type { Vec3 } from '../../../model/identity';
-import { parseSurfaceColor } from '../../../textures/color';
-import { hexToOklch, oklchToHex } from '../../../textures/oklch';
+import { linearToSrgb, srgbToLinear } from '../../../textures/oklch';
+import { rasterizeCanonicalTexture } from '../../../textures/textureRecipe/raster';
 import type { NormalPatternKind } from '../../../textures/normalMap';
 import type { PlayableCollider } from '../contract';
 import { PAINTED_TILE_IDS, paintTileRects } from './tiles';
@@ -148,33 +148,43 @@ export const tileSemantics = (tileId: string): TileSemantics => {
 
 const ALBEDO_CACHE = new Map<string, Vec3 | null>();
 
+const TILE_PX = 16;
+
 /**
- * The one per-tile albedo: area-weighted OKLab mean of the tile exactly as the atlas
- * paints it (density 1, the structure seed, variant 0), returned as sRGB [0..1].
+ * The one per-tile albedo: the tile rasterized exactly as the atlas paints it (density 1,
+ * the structure seed, variant 0, later rects over earlier ones), averaged over its covered
+ * texels in linear RGB the way GPU minification does, returned as sRGB [0..1].
  * Null when the tile has no opaque texel. Consumers convert space, never re-average.
  */
 export const tileMeanSrgb = (tileId: string, seed: number): Vec3 | null => {
   const key = `${tileId}|${seed}`;
   if (ALBEDO_CACHE.has(key)) return ALBEDO_CACHE.get(key)!;
   tileSemantics(tileId);
-  let [l, a, b, w] = [0, 0, 0, 0];
-  for (const r of paintTileRects(tileId, 1, seed, 0)) {
-    if (r.alpha === 0) continue;
-    const area = r.w * r.h;
-    const ok = hexToOklch(r.color);
-    const rad = (ok.h * Math.PI) / 180;
-    l += ok.l * area;
-    a += ok.c * Math.cos(rad) * area;
-    b += ok.c * Math.sin(rad) * area;
-    w += area;
+  const raster = rasterizeCanonicalTexture(TILE_PX, TILE_PX, {
+    background: '#000000',
+    backgroundAlpha: 0,
+    alphaMasks: [],
+    canvasDetails: paintTileRects(tileId, 1, seed, 0).map((r, i) => ({
+      id: `albedo_${i}`,
+      color: r.color,
+      alpha: r.alpha,
+      x: r.x,
+      y: r.y,
+      width: r.w,
+      height: r.h,
+    })),
+  });
+  const bytes = raster.rgba;
+  let [lr, lg, lb, w] = [0, 0, 0, 0];
+  for (let i = 0; i < TILE_PX * TILE_PX * 4; i += 4) {
+    if (bytes.at(i + 3) === 0) continue;
+    lr += srgbToLinear(bytes.at(i)! / 255);
+    lg += srgbToLinear(bytes.at(i + 1)! / 255);
+    lb += srgbToLinear(bytes.at(i + 2)! / 255);
+    w += 1;
   }
-  let out: Vec3 | null = null;
-  if (w > 0) {
-    const ch = Math.hypot(a / w, b / w);
-    const h = ch < 1e-6 ? 0 : ((Math.atan2(b / w, a / w) * 180) / Math.PI + 360) % 360;
-    const rgb = parseSurfaceColor(oklchToHex({ l: l / w, c: ch, h }));
-    out = [rgb.r / 255, rgb.g / 255, rgb.b / 255];
-  }
+  const out: Vec3 | null =
+    w > 0 ? [linearToSrgb(lr / w), linearToSrgb(lg / w), linearToSrgb(lb / w)] : null;
   ALBEDO_CACHE.set(key, out);
   return out;
 };

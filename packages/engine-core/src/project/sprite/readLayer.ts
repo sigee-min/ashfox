@@ -1,4 +1,4 @@
-import { RAMP_PRESETS, type RampPreset } from '../../textures/oklch';
+import { RAMP_PRESETS, relativeLuminance, type RampPreset } from '../../textures/oklch';
 import { docsHint, formatDidYouMean } from '../source/suggest';
 import {
   LIGHTS,
@@ -312,12 +312,6 @@ export const readFeatherOpt = (
   pointer: string,
 ): number | undefined => (value === undefined ? undefined : readNum(file, value, pointer, 0, 16));
 
-const hexLuminance = (hex: string): number =>
-  [2126, 7152, 722].reduce(
-    (sum, weight, index) => sum + weight * parseInt(hex.slice(1 + index * 2, 3 + index * 2), 16),
-    0,
-  );
-
 const readMaterialRamp = (file: string, raw: unknown, pointer: string): SpriteMaterial['ramp'] => {
   const ramp = readRecord(file, raw, pointer);
   const mode = readChoice(file, ramp.mode, `${pointer}/mode`, ['explicit', 'auto']);
@@ -336,7 +330,7 @@ const readMaterialRamp = (file: string, raw: unknown, pointer: string): SpriteMa
   if (colors.length !== 3 && colors.length !== 5) {
     failSprite(file, `${pointer}/colors`, '3 or 5 colors', colors.length);
   }
-  const lums = colors.map(hexLuminance);
+  const lums = colors.map(relativeLuminance);
   for (let i = 1; i < lums.length; i += 1) {
     if (lums[i]! < lums[i - 1]!) {
       failSprite(file, `${pointer}/colors`, 'nondecreasing luminance', colors);
