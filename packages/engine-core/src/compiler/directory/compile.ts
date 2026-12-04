@@ -20,7 +20,6 @@ import {
 import { sha256Digest } from '../../provenance/digest';
 import type { WorldSourceUnit } from '../../project/world';
 import type { WorldProduct } from '../world';
-import { withStructureTileTextureCache } from '../structure/mesh/atlas';
 import type { StructureAuditEvaluator } from '../structure/contract';
 import { createDirectoryWorkspaceCache, type DirectoryWorkspaceCache } from './cache';
 import {
@@ -124,11 +123,7 @@ const compileEntries = (
   cache?: DirectoryWorkspaceCache,
 ): EntryOutput | DirectoryFailure => {
   const kinds = new Map(entries.map((e) => [e.path, entryTopKind(e.path, filesByPath, cache)]));
-  return cache
-    ? withStructureTileTextureCache(cache.tileTextures, () =>
-        runEntryLoop(entries, kinds, filesByPath, evaluateStructureAudit, cache),
-      )
-    : runEntryLoop(entries, kinds, filesByPath, evaluateStructureAudit, undefined);
+  return runEntryLoop(entries, kinds, filesByPath, evaluateStructureAudit, cache);
 };
 
 const evaluateCueLinks = (

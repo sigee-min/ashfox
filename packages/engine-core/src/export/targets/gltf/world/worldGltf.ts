@@ -21,6 +21,7 @@ import {
 import { buildWorldHorizonGlb } from './worldHorizon';
 import { chunkLodBlockSizes, chunkLodSteps } from './worldBorder';
 import { worldLodDistances, worldLodScreenCoverage } from './worldLodRing';
+import { ensureChunkColumnScratch, type ChunkColumnScratch } from './worldColumns';
 import { bakeChunkMacroTexture } from './worldMacro';
 import { buildVoxelRegionMesh, type VoxelRegionMesh } from './worldMesh';
 import type { TerrainMeshBuffers } from './worldBuffer';
@@ -205,11 +206,19 @@ const attachChunkLodHierarchy = (
  * (ceil-max), so they never dip below LOD0 and their tops sit on their own 2^k height lattice;
  * their tops sample the chunk macro texture baked from the LOD0 blocks (`worldMacro.ts`).
  */
-const buildChunkLods = (product: WorldProduct, originX: number, originZ: number) => {
+const buildChunkLods = (
+  product: WorldProduct,
+  originX: number,
+  originZ: number,
+  scratch?: ChunkColumnScratch,
+) => {
   const hf = product.heightfield;
   const blocks = chunkLodBlockSizes(hf);
-  const macro = bakeChunkMacroTexture(product, originX, originZ);
-  const [lod0, lod1, lod2] = chunkLodSteps(hf).map((step, k) =>
+  const steps = chunkLodSteps(hf);
+  const baseN = Math.max(1, Math.round(hf.chunkSize / steps[0]!));
+  const colScratch = ensureChunkColumnScratch(scratch ?? null, baseN * baseN);
+  const macro = bakeChunkMacroTexture(product, originX, originZ, colScratch);
+  const [lod0, lod1, lod2] = steps.map((step, k) =>
     buildVoxelRegionMesh(
       product,
       originX,
@@ -217,10 +226,11 @@ const buildChunkLods = (product: WorldProduct, originX: number, originZ: number)
       hf.chunkSize,
       step,
       k === 0
-        ? {}
+        ? { scratch: colScratch }
         : {
             downsample: { mode: 'ceilMax', layerM: blocks[k]!, baseStepM: blocks[0]! },
             macroTops: macro.frame,
+            scratch: colScratch,
           },
     ),
   ) as [VoxelRegionMesh, VoxelRegionMesh, VoxelRegionMesh];
@@ -284,6 +294,7 @@ const buildSingleChunkGlb = (
   heightMin: number,
   heightMax: number,
   props: readonly InstancedWorldProp[],
+  scratch?: ChunkColumnScratch,
 ): {
   readonly glbBytes: Uint8Array;
   readonly lodVertices: readonly [number, number, number];
@@ -292,7 +303,7 @@ const buildSingleChunkGlb = (
   readonly boundsMax: readonly [number, number, number];
 } => {
   const chunkSize = product.heightfield.chunkSize;
-  const lods = buildChunkLods(product, originX, originZ);
+  const lods = buildChunkLods(product, originX, originZ, scratch);
   const { boundsMin, boundsMax } = measureChunkGeometryBounds(
     [lods.lod0, lods.lod1, lods.lod2],
     props,
@@ -309,6 +320,7 @@ export const buildWorldChunkArtifact = (
   product: WorldProduct,
   cx: number,
   cz: number,
+  scratch?: ChunkColumnScratch,
 ): WorldChunkArtifact => {
   const hf = product.heightfield;
   const [originX, originZ] = [
@@ -327,6 +339,7 @@ export const buildWorldChunkArtifact = (
     hBin.min,
     hBin.max,
     props.allProps,
+    scratch,
   );
   const meta = collectChunkMeta(
     product,
@@ -406,10 +419,12 @@ export const assembleWorldGltfBundle = (
 /** Compiles chunked greedy-meshed PBR voxel GLBs, height/nav bins, metadata, and the horizon GLB. */
 export const buildWorldGltfBundle = (product: WorldProduct): WorldGltfBundle => {
   const hf = product.heightfield;
+  const n = Math.max(1, Math.round(hf.chunkSize / chunkLodSteps(hf)[0]!));
+  const scratch = ensureChunkColumnScratch(null, n * n);
   const chunks: WorldChunkArtifact[] = [];
   for (let cz = 0; cz < hf.chunksPerAxis; cz += 1) {
     for (let cx = 0; cx < hf.chunksPerAxis; cx += 1)
-      chunks.push(buildWorldChunkArtifact(product, cx, cz));
+      chunks.push(buildWorldChunkArtifact(product, cx, cz, scratch));
   }
   return assembleWorldGltfBundle(product, chunks);
 };
