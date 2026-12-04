@@ -141,6 +141,7 @@ const collectEntryModuleImporters = (
     const cur = queue.pop()!;
     const curMeta = metaByPath.get(cur);
     if (!curMeta) continue;
+    if (curMeta.kind === 'world') continue;
     for (const spec of curMeta.imports) {
       recordModuleImport(
         entryPath,
@@ -180,6 +181,23 @@ export const checkLayout = (
   );
 };
 
+const enqueueClosureImports = (
+  cur: string,
+  imports: readonly string[],
+  allowPkg: boolean,
+  packages: DirectoryWorkspace['packages'],
+  metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
+  seen: ReadonlySet<string>,
+  queue: string[],
+): boolean => {
+  for (const spec of imports) {
+    const target = resolveImportTarget(packages, cur, spec, allowPkg);
+    if (!target || !metaByPath.has(target)) return false;
+    if (!seen.has(target)) queue.push(target);
+  }
+  return true;
+};
+
 export const collectEntryClosure = (
   entryPath: string,
   kind: AssetEntryKind,
@@ -195,11 +213,9 @@ export const collectEntryClosure = (
     seen.add(cur);
     const meta = metaByPath.get(cur);
     if (!meta) return null;
-    for (const spec of meta.imports) {
-      const target = resolveImportTarget(packages, cur, spec, allowPkg);
-      if (!target || !metaByPath.has(target)) return null;
-      if (!seen.has(target)) queue.push(target);
-    }
+    if (kind === 'world' && cur !== entryPath) continue;
+    if (!enqueueClosureImports(cur, meta.imports, allowPkg, packages, metaByPath, seen, queue))
+      return null;
   }
   return [...seen].sort(compareText);
 };

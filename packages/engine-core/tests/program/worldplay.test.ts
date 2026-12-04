@@ -60,7 +60,7 @@ world eldermere {
   }
   bridge river_arch {
     on = high_road;
-    at = (-27, 17.4);
+    at = (-26.4, 26.4);
     span = 14;
     style = arch;
   }

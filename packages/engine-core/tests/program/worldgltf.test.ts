@@ -37,18 +37,22 @@ const validateChunk = async (bundle: Bundle, chunk: Bundle['chunks'][number]) =>
     externalResourceFunction: async (uri) => files.get(`chunks/${uri}`) ?? new Uint8Array(),
   });
   const doc = parseGlbJson(chunk.glbBytes) as {
-    images: { uri?: string; bufferView?: number }[];
-    samplers: { magFilter: number; minFilter: number }[];
+    images: { name?: string; uri?: string; bufferView?: number }[];
+    samplers: { magFilter: number; minFilter: number; wrapS: number; wrapT: number }[];
   };
+  const n = bundle.textures.length;
   assert.deepEqual(
-    doc.images.slice(0, -1).map((i) => [i.uri, i.bufferView]),
+    doc.images.slice(0, n).map((i) => [i.uri, i.bufferView]),
     bundle.textures.map((t) => [t.path.replace(/^chunks\//u, ''), undefined]),
   );
-  const macro = doc.images[doc.images.length - 1]!;
-  assert.ok(macro.uri === undefined && macro.bufferView !== undefined, 'embedded macro texture');
+  assert.ok(doc.images[n]!.uri === undefined && doc.images[n]!.bufferView !== undefined);
+  const extra = doc.images.slice(n + 1);
+  assert.ok(extra.every((i) => i.name === 'water_ripple_normal' && i.bufferView !== undefined));
+  const waterSampler = { magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 };
   assert.deepEqual(doc.samplers, [
     { magFilter: 9728, minFilter: 9986, wrapS: 10497, wrapT: 10497 },
     { magFilter: 9728, minFilter: 9986, wrapS: 33071, wrapT: 33071 },
+    ...(extra.length > 0 ? [waterSampler] : []),
   ]);
   const codes = rep.issues.messages.map((m) => m.code);
   assert.ok(!codes.includes('IO_ERROR') && !codes.includes('IMAGE_NPOT_DIMENSIONS'), `${codes}`);
@@ -127,7 +131,7 @@ world frostspire_basin {
   }
   bridge east_arch {
     on = king_road;
-    at = (51.5, -57.5);
+    at = (46.9, -23.0);
     span = 20;
     width = 8;
     style = arch;
@@ -226,7 +230,7 @@ world shattered_realms {
   }
   road west_tradeway {
     from = port_haven;
-    through = [(-125, 10)];
+    through = [(-95, 10)];
     to = mesa_camp;
     width = 6;
     max_slope = 0.25;

@@ -92,6 +92,13 @@ world greenvale {
     max_slope = 0.28;
     surface = cobble;
   }
+  bridge valley_arch {
+    on = king_road;
+    at = (-35.4, -35.5);
+    span = 12;
+    width = 4;
+    style = arch;
+  }
   scatter pines {
     asset = pine_tree;
     biome = [temperate_forest, temperate_grass];

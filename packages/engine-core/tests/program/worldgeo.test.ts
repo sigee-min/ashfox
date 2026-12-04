@@ -70,7 +70,7 @@ world frostspire_basin {
   }
   bridge river_arch {
     on = king_road;
-    at = (-36, 12.6);
+    at = (-20.7, 35.4);
     span = 14;
     style = arch;
   }

@@ -67,7 +67,14 @@ const inspectFixedKind = (
   if (kind === 'sprite') return freezeMeta('sprite', parseSpriteSource(source, file));
   if (kind === 'structure') return freezeMeta('structure', parseStructureSource(source, file));
   if (kind === 'vfx') return freezeMeta('vfx', parseVfxSource(source, file));
-  if (kind === 'world') return freezeMeta('world', parseWorldSource(source, file));
+  if (kind === 'world') {
+    const world = parseWorldSource(source, file);
+    return freezeMeta('world', {
+      id: world.id,
+      imports: world.structureImports,
+      outputs: world.outputs,
+    });
+  }
   return null;
 };
 

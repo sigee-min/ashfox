@@ -65,10 +65,18 @@ world greenvale {
   }
   road king_road {
     from = town;
+    through = [(-10, -10)];
     to = (42, -28);
     width = 5;
     max_slope = 0.28;
     surface = cobble;
+  }
+  bridge valley_arch {
+    on = king_road;
+    at = (14.6, 5.3);
+    span = 14;
+    width = 5;
+    style = arch;
   }
   scatter pines {
     asset = pine_tree;
