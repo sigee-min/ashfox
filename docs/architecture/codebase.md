@@ -38,7 +38,7 @@ authority.
 | `packages/internal-contracts`                          | Closed shared contract guards and schema version authorities.                                                                                                                                                                                                                                                      |
 | `scripts/{public,skill,showcase,release,quality,docs}` | Repository build, publication, evidence, doctest, and verification automation.                                                                                                                                                                                                                                     |
 | `library/`, `showcase/`, `assets/`, `docs/`, `skills/` | Embedded standard library (`library/std/*`), deduplicated `showcase/` workspace, published media, documentation sources, and agent skill sources.                                                                                                                                                                  |
-| `demo/`                                                | Playable demo game runtime embedded by the landing viewer: `platform/` engine services, `kit/` data-driven gameplay modules, `games/<id>/` content, `tests/` (`npm run test:demo`).                                                                                                                                |
+| `showcase/demo/`                                       | Playable demo game runtime embedded by the landing viewer: `platform/` engine services, `kit/` data-driven gameplay modules, `games/<id>/` content, `tests/` (`npm run test:demo`).                                                                                                                                |
 
 Local review applications are not release automation. Their npm commands route to
 one owning workspace; the former `scripts/audio` and `scripts/items` paths have
@@ -66,7 +66,7 @@ readers cannot import the compiler, validators, or commands. The former
 
 ### Demo game runtime
 
-`demo/` holds the playable games the Asset Studio starts on top of a compiled world
+`showcase/demo/` holds the playable games the Asset Studio starts on top of a compiled world
 (for example `thornhold_basin`). Ashfox itself has no game, simulation or cinematic
 concept: the demo consumes compiled catalog products (GLB, hooks in
 `gltf.extras.ashfox.hooks`, world chunks, sounds) exactly as any engine would.
@@ -75,7 +75,7 @@ Dependencies point one way: `games/<id>/` imports only `kit/index.js`, `kit/` im
 `@dimforge/rapier3d-compat`). The host injects what the demo does not own, such as the
 site's GLB cache (`createGameSession({ loadGlb })`). `scripts/landing/viewer.js` and
 `scripts/landing/build.js` consume the demo; `scripts/landing/catalog/games.js` reads
-each `demo/games/<id>/meta.json`. Game assets live as ordinary `.ashfox` sources in
+each `showcase/demo/games/<id>/meta.json`. Game assets live as ordinary `.ashfox` sources in
 `showcase/` and the per-game pack workspaces `showcase/packs/<name>/`.
 
 ## Canonical build path

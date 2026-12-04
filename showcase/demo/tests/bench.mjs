@@ -4,7 +4,7 @@
  * `debug:phase` intent, runs a bot and prints wall time per frame next to the deterministic
  * counter peaks (and the game's `perf` budgets when it declares them).
  *
- *   node demo/tests/bench.mjs [gameId ...] [--seconds 60] [--bot brawler] [--seed 7]
+ *   node showcase/demo/tests/bench.mjs [gameId ...] [--seconds 60] [--bot brawler] [--seed 7]
  *                                  [--phase night --n 4]
  */
 

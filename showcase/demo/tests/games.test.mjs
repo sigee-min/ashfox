@@ -148,7 +148,7 @@ const metaOf = (id) => {
 
 const catalogIds = () => {
   const ids = (file, key) =>
-    new Set(require(`../../scripts/landing/catalog/${file}.js`)[key].map((e) => e.id));
+    new Set(require(`../../../scripts/landing/catalog/${file}.js`)[key].map((e) => e.id));
   return {
     models: ids('models', 'MODEL_ENTRIES'),
     vfx: ids('vfx', 'VFX_ENTRIES'),

@@ -7,8 +7,8 @@ import { createViewerMounts } from './viewer/mounts.js';
 import { loadGlbFromCache } from './viewer/cache.js';
 import { isWorldManifestUrl, loadWorldFromManifestUrl } from './viewer/worldLoader.js';
 import { mountWorldWater } from './viewer/worldWater.js';
-import { createGameSession } from '../../demo/platform/session.js';
-import * as gameRegistry from '../../demo/games/index.js';
+import { createGameSession } from '../../showcase/demo/platform/session.js';
+import * as gameRegistry from '../../showcase/demo/games/index.js';
 
 const siteCopy = (() => {
   try {

@@ -55,8 +55,10 @@ jobs:
             case "$file" in
               package.json|package-lock.json|tsconfig.json|tsconfig.*.json|config/*|.github/workflows/ci.yml|packages/internal-contracts/*|packages/audio-core/*|packages/asset-build/*|library/std/sound/*|showcase/assets/sounds/*|scripts/release/sound*|packages/engine-core/src/compiler/directory/sound.ts|packages/engine-core/src/project/sound/*)
                 engine=true; cli=true; site=true; sound=true ;;
-              packages/engine-core/*|library/*|showcase/*|examples/*)
+              packages/engine-core/*|library/*|showcase/assets/*|showcase/packs/*|showcase/.ashfoxworkspace|examples/*)
                 engine=true; cli=true; site=true ;;
+              showcase/demo/*)
+                site=true ;;
               apps/cli/*)
                 cli=true; site=true; sound=true ;;
               scripts/tests/*)
@@ -69,7 +71,7 @@ jobs:
                 cli=true; site=true ;;
               scripts/*)
                 engine=true; cli=true; site=true ;;
-              apps/site/*|assets/*|docs/*|demo/*)
+              apps/site/*|assets/*|docs/*)
                 site=true ;;
               README.md|LICENSE|CHANGELOG.md|AGENTS.md|.gitignore|.agents/*|.github/CONTRIBUTING.md|.github/PULL_REQUEST_TEMPLATE.md|.github/workflows/pr-check.yml|.github/workflows/nightly.yml)
                 ;;
