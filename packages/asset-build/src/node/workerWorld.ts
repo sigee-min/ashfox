@@ -3,7 +3,8 @@ import {
   prepareWorldWorkspaceEntry,
   type DirectoryFile,
 } from '@ashfox/engine-core';
-import { BuildFailure, type Artifact, type AssetMetadata } from '../bundle/contract';
+import { failureFromDiagnostics } from '../bundle/failure';
+import type { Artifact, AssetMetadata } from '../bundle/contract';
 import type { ProductByKind } from '../bundle/delivery/contract';
 import { PRODUCT_DELIVERY_REGISTRY, deliverProductTarget } from '../bundle/delivery/registry';
 import { compileWorldBundleParallel } from './worldChunkPool';
@@ -13,16 +14,7 @@ const buildWorldEntryProduct = async (
   files: readonly DirectoryFile[],
 ): Promise<ProductByKind['world']> => {
   const prepared = prepareWorldWorkspaceEntry(configuration, files);
-  if (!prepared.ok) {
-    const first = prepared.diagnostics[0];
-    throw new BuildFailure(
-      first?.code ?? 'workspace.compile',
-      first?.message ?? JSON.stringify(prepared.diagnostics),
-      1,
-      prepared.diagnostics.map((d) => ({ severity: 'error' as const, ...d })),
-      first?.hint,
-    );
-  }
+  if (!prepared.ok) throw failureFromDiagnostics(prepared.diagnostics);
   const bundle = await compileWorldBundleParallel(prepared.world);
   const audit = evaluateWorldAudit(prepared.world, bundle);
   return {

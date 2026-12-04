@@ -243,6 +243,7 @@ const createRunner = (svc, opts) => {
       hud,
       strings,
       camera: svc.followCamera,
+      renderCamera: () => svc.cams.active(),
       reducedMotion,
       widgets,
       sky,
@@ -311,7 +312,7 @@ export const createGameSession = async (opts) => {
   const strings = localStrings(def.strings, lang);
   const input = createInput({ host, enabled: false, bindings: def.input ?? null });
   const hud = createHud({ host, strings: def.strings, lang, reducedMotion });
-  const cams = {};
+  const cams = (svc.cams = {}); // `active()`: the render camera (kit LOD, culling, audio)
   const project = (pos) => projectTo(cams.active?.(), cams.dims?.(), pos);
   const widgets = host
     ? createWidgets({ hud, input, strings: def.strings, lang, reducedMotion, project })
@@ -345,7 +346,7 @@ export const createGameSession = async (opts) => {
 
   const useCamera = (director) => {
     ui.useDirector = director;
-    svc.audio.setListener?.(director ? svc.directorCamera : svc.followCamera);
+    svc.audio.setListener?.(cams.active());
   };
   const showMenu = (kind, data) => {
     ui.menu = kind;
@@ -480,7 +481,7 @@ export const createGameSession = async (opts) => {
       else if (!widgets.pausing()) {
         steps = run.game.advance(dt);
         run.handle?.frame?.(dt);
-        svc.graphics.frameUpdate?.(dt * run.game.speed);
+        svc.graphics.frameUpdate?.(dt * run.game.speed * run.game.timeScale);
       }
     } else if (ui.menu !== 'pause') svc.graphics.frameUpdate?.(dt);
     tickFlow(run, dt);

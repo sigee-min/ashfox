@@ -193,7 +193,7 @@ export interface AshfoxAssignStmt {
 
 export type AshfoxBareItem =
   | { readonly kind: 'expr'; readonly value: AshfoxExpr }
-  | { readonly kind: 'symbol'; readonly value: '=' | ':'; readonly span: SourceSpan };
+  | { readonly kind: 'symbol'; readonly value: '=' | ':' | '?'; readonly span: SourceSpan };
 
 export interface AshfoxBareStmt {
   readonly kind: 'bare';

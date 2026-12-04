@@ -13,7 +13,7 @@ import {
 } from '@ashfox/engine-core';
 import { BuildFailure, type Snapshot } from '../bundle/contract';
 import { digest, json } from '../shared/digest';
-import { contained } from './paths';
+import { assertExactPathCase, contained } from './paths';
 import { safeRelative } from '../shared/path';
 import { resolveEffectiveStdLibraries } from './stdlib';
 
@@ -64,7 +64,9 @@ const readStandaloneSource = (state: StandaloneVisitState, relative: string): st
     }
     return source;
   }
-  return state.readText(contained(state.root, relative), 262144);
+  const file = contained(state.root, relative);
+  assertExactPathCase(state.root, relative, 'source.import');
+  return state.readText(file, 262144);
 };
 
 const resolveStandaloneImport = (ownerPath: string, specifier: string): string => {

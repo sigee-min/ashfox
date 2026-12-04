@@ -38,7 +38,7 @@ import {
   readPositiveNum,
   readRouteKind,
   readSlopeLimit,
-  readStringList,
+  readBiomeList,
   readSurface,
   readTerrainEdge,
   readUnitInterval,
@@ -459,7 +459,7 @@ export const parseScatterBlock = (
     asset: exprs.has('asset')
       ? readIdent(exprs.get('asset')!, file, 'scatter asset')
       : failWorld(file, stmt.span, 'scatter asset', 'missing'),
-    biomes: exprs.has('biome') ? readStringList(exprs.get('biome')!, file) : ['any'],
+    biomes: exprs.has('biome') ? readBiomeList(exprs.get('biome')!, file) : ['any'],
     climates: exprs.has('climate') ? readClimateList(exprs.get('climate')!, file) : [],
     density,
     minSpacing: exprs.has('min_spacing')

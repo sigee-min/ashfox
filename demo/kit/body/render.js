@@ -86,7 +86,7 @@ export const createRender = (K, cfg = {}) => {
     return rig;
   };
 
-  const camera = () => K.svc.camera ?? null;
+  const camera = () => K.svc.renderCamera() ?? null;
 
   const frameUpdate = (list, frameDt, alpha) => {
     const cam = camera();

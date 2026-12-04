@@ -132,7 +132,7 @@ export const createShots = (K, table = {}) => {
           0,
           'YXZ',
         );
-        if (e.trail?.object) e.trail.object.rotation.copy(object.rotation);
+        e.trail?.setRotation?.(object.rotation);
       },
       dispose() {
         physics().remove?.(e.handle);

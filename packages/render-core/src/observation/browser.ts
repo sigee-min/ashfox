@@ -6,7 +6,7 @@ import {
   waitForProjectionTextures,
 } from '../captureSurface';
 import { renderBuildGif } from '../capture/renderBuildGif';
-import { planReplayFrames } from '../capture/replayTiming';
+import { planReplayFrames, STILL_FRAME_PLAN } from '../capture/replayTiming';
 import type { StructureObservationPayload } from '../structureRender';
 import type { ViewOptions } from './contract';
 import {
@@ -187,7 +187,18 @@ const renderSheetTile = async (
   try {
     await waitForProjectionTextures(projection);
     const { target, distance } = computeTargetFraming(model, projection, surface, tv, false, clip);
-    renderModelFrames(model, projection, surface, tileCanvas, tv, false, clip, 1, target, distance);
+    renderModelFrames(
+      model,
+      projection,
+      surface,
+      tileCanvas,
+      tv,
+      false,
+      clip,
+      STILL_FRAME_PLAN,
+      target,
+      distance,
+    );
   } finally {
     surface.scene.remove(projection.root);
     projection.dispose();
@@ -261,10 +272,10 @@ const captureModelMedia = async (
   const clip = resolveValidatedClip(model, v, replay);
   if (!replay && v.sheet === 'flipbook') return captureModelFlipbook(model, v, clip);
   if (!replay && v.sheet !== undefined) return captureSheet(model, v, clip);
-  const frames = replay
-    ? planReplayFrames(v.duration ?? clip?.durationSeconds ?? 3, v.fps).frames
-    : 1;
-  if (frames > 300 || frames * v.width * v.height > 100000000)
+  const plan = replay
+    ? planReplayFrames(v.duration ?? clip?.durationSeconds ?? 3, v.fps)
+    : STILL_FRAME_PLAN;
+  if (plan.frames > 300 || plan.frames * v.width * v.height > 100000000)
     throw new Error('Replay exceeds 300 frames or 100 million pixels');
   const projection = projectToThreeScene(model, {
     showSkeleton: v.skeleton,
@@ -291,7 +302,7 @@ const captureModelMedia = async (
       v,
       replay,
       clip,
-      frames,
+      plan,
       target,
       distance,
     );

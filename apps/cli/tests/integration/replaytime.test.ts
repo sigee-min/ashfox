@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import * as THREE from 'three';
 import {
   clipPlaybackTime,
   compileVfxRecipe,
@@ -12,6 +15,8 @@ import {
   createBuildCapturePlan,
 } from '../../../../packages/render-core/src/capture/buildCaptureTimeline';
 import { planReplayFrames } from '../../../../packages/render-core/src/capture/replayTiming';
+import { DEFAULT_VIEW } from '../../../../packages/render-core/src/observation/contract';
+import { renderModelFrames } from '../../../../packages/render-core/src/observation/modelRender';
 
 // Previews and captures play clips and flipbooks on the engine's time base (#R3-17..19).
 
@@ -22,15 +27,137 @@ assert.equal(clipPlaybackTime('once', 2, 2.5), 2);
 assert.equal(clipPlaybackTime('hold_on_last_frame', 2, 7), 2);
 assert.equal(clipPlaybackTime('once', 2, 1.25), 1.25);
 
-// 2. Replay GIFs sample real time; a frame cap raises the delay instead of compressing time.
+// 2. Replay GIFs sample real time on the GIF centisecond grid: encoded delays sum to the
+//    duration, a frame cap raises the delays instead of compressing time, and every frame's
+//    pose is sampled at the start of its own display interval.
 {
-  const plain = planReplayFrames(1, 30, 60);
-  assert.deepEqual([plain.frames, plain.stepSeconds], [30, 1 / 30]);
-  assert.equal(plain.delayMs, 1000 / 30);
-  const capped = planReplayFrames(4, 30, 60);
-  assert.equal(capped.frames, 60);
-  assert.ok(Math.abs(capped.frames * capped.delayMs - 4000) < 1e-6, 'capped replay spans 4 s');
+  const totalMs = (plan: { delaysMs: readonly number[] }) => plan.delaysMs.reduce((a, b) => a + b);
+  for (const [duration, fps, cap] of [
+    [1, 30, 60],
+    [4, 30, 60],
+    [2, 60, 60],
+    [3, 24, Infinity],
+    [1.05, 10, Infinity],
+    [0.05, 30, 60],
+  ] as const) {
+    const plan = planReplayFrames(duration, fps, cap);
+    const label = `${duration}s @ ${fps}fps cap ${cap}`;
+    assert.equal(plan.frames, Math.min(Math.ceil(duration * fps - 1e-9), cap), label);
+    assert.ok(
+      plan.delaysMs.every((d) => d % 10 === 0 && d >= 20),
+      `${label}: whole cs >= 2`,
+    );
+    assert.equal(totalMs(plan), Math.round(duration * 100) * 10, `${label}: encoded total`);
+    let elapsed = 0;
+    plan.delaysMs.forEach((delay, i) => {
+      assert.ok(Math.abs(plan.frameSeconds[i]! - elapsed / 1000) < 1e-9, `${label}: frame ${i}`);
+      elapsed += delay;
+    });
+  }
+  assert.equal(planReplayFrames(4, 30, 60).frames, 60);
   assert.equal(planReplayFrames(0.05, 30, 60).frames, 2, 'short clips are not padded to 4');
+}
+
+// 2b. Wiring: the model replay renderer poses each frame on the plan and writes its delays.
+{
+  const document = structuredClone(exportProject().document) as ProjectDocument;
+  const nodeId = Object.keys(document.scene.nodes)[0]!;
+  document.animations = {
+    die: {
+      id: 'die',
+      name: 'die',
+      durationSeconds: 1,
+      fps: 10,
+      loop: 'hold_on_last_frame',
+      channels: {
+        move: {
+          id: 'move',
+          targetNodeId: nodeId,
+          property: 'position',
+          keys: [
+            { id: 'a', timeSeconds: 0, value: [0, 0, 0], interpolation: 'linear' },
+            { id: 'b', timeSeconds: 1, value: [0, 10, 0], interpolation: 'linear' },
+          ],
+        },
+      },
+      triggers: {},
+    },
+  } as unknown as ProjectDocument['animations'];
+  const node = new THREE.Group();
+  const projection = {
+    root: new THREE.Group().add(node),
+    objectsByNodeId: new Map([[nodeId, node]]),
+  } as unknown as Parameters<typeof renderModelFrames>[1];
+  const poses: number[] = [];
+  const surface = {
+    scene: new THREE.Scene(),
+    camera: new THREE.PerspectiveCamera(),
+    renderCanvas: {},
+    renderer: { render: () => poses.push(node.position.y) },
+  } as unknown as Parameters<typeof renderModelFrames>[2];
+  const context = new Proxy(
+    {
+      getImageData: (_x: number, _y: number, w: number, h: number) => ({
+        data: new Uint8ClampedArray(w * h * 4),
+      }),
+    },
+    { get: (target, key) => (key in target ? target[key as 'getImageData'] : () => {}) },
+  );
+  const output = { canvas: {}, context } as unknown as Parameters<typeof renderModelFrames>[3];
+  const view = { ...DEFAULT_VIEW, width: 4, height: 4, wireframe: true, clip: 'die', duration: 2 };
+  const plan = planReplayFrames(2, view.fps);
+  const clip = document.animations.die!;
+  const gif = renderModelFrames(
+    document,
+    projection,
+    surface,
+    output,
+    view,
+    true,
+    clip,
+    plan,
+    new THREE.Vector3(),
+    5,
+  );
+  assert.equal(poses.length, plan.frames);
+  poses.forEach((y, i) => {
+    const expected = Math.min(1, plan.frameSeconds[i]!) * 10;
+    assert.ok(Math.abs(y - expected) < 1e-6, `model replay frame ${i}: y ${y} != ${expected}`);
+  });
+  assert.equal(poses.at(-1), 10, 'a hold clip stays on its last frame instead of looping');
+  const bytes = Buffer.from(gif.data, 'base64');
+  const delays: number[] = [];
+  for (let i = 0; i + 5 < bytes.length; i += 1) {
+    if (bytes[i] === 0x21 && bytes[i + 1] === 0xf9 && bytes[i + 2] === 4) {
+      delays.push((bytes[i + 4]! | (bytes[i + 5]! << 8)) * 10);
+    }
+  }
+  assert.deepEqual(delays, plan.delaysMs, 'model replay GIF delays come from the plan');
+}
+
+// 2c. Wiring: the VFX replay, structure turntable and build replay use the same time rules
+//     (their renderers need WebGL, so their sources are checked for the shared helpers).
+{
+  const source = (rel: string) =>
+    readFileSync(path.resolve(__dirname, '../../../../packages/render-core/src', rel), 'utf8');
+  const vfxSheet = source('observation/vfxSheet.ts');
+  assert.match(vfxSheet, /replayClipTime\(vfx, plan, i\)/, 'VFX replay poses on the plan');
+  assert.match(vfxSheet, /vfxFlipbookFrameTime\(vfx\.flipbookManifest, i\)/);
+  const structSheet = source('observation/structSheet.ts');
+  assert.match(structSheet, /planReplayFrames\(/, 'structure GIF uses the replay plan');
+  for (const [rel, text] of [
+    ['observation/vfxSheet.ts', vfxSheet],
+    ['observation/structSheet.ts', structSheet],
+    ['observation/modelRender.ts', source('observation/modelRender.ts')],
+  ] as const) {
+    assert.match(text, /plan\.delaysMs\[i\]/, `${rel} writes the planned GIF delays`);
+    assert.doesNotMatch(text, /1000 \/ v\.fps|% clip\.durationSeconds|frames - 1\)/, rel);
+  }
+  assert.match(
+    source('capture/renderBuildGif.ts'),
+    /clipPlaybackTime\(clip\.loop, clip\.durationSeconds, frame\.eventFrameIndex \/ BUILD_CAPTURE_FPS\)/,
+    'build replay motion plays the clip in real time with its loop mode',
+  );
 }
 
 // 3. The flipbook manifest's fps matches its frame count and duration, and cells sit on frame

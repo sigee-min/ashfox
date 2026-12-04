@@ -7,12 +7,16 @@ export const soundDidYouMean = (unknown: string, candidates: readonly string[]):
   return best === null ? '' : ` Did you mean "${best}"?`;
 };
 
+/** Sound source failure with a structured position; the message keeps `file:line:col: detail`. */
 export class SoundSyntaxError extends Error {
   constructor(
-    message: string,
+    readonly file: string,
+    readonly line: number,
+    readonly column: number,
+    readonly detail: string,
     readonly hint?: string,
   ) {
-    super(message);
+    super(`${file}:${line}:${column}: ${detail}`);
   }
 }
 

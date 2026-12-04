@@ -1,19 +1,14 @@
 /// <reference path="../gifenc.d.ts" />
 import * as THREE from 'three';
 import { GIFEncoder } from 'gifenc';
-import {
-  clipPlaybackTime,
-  vfxFlipbookFrameTime,
-  type CompiledVfx,
-  type ProjectDocument,
-} from '@ashfox/engine-core';
+import { vfxFlipbookFrameTime, type CompiledVfx, type ProjectDocument } from '@ashfox/engine-core';
 import { applyAnimationPose } from '../animationPose';
 import {
   createCaptureSurface,
   disposeCaptureSurface,
   waitForProjectionTextures,
 } from '../captureSurface';
-import { planReplayFrames } from '../capture/replayTiming';
+import { planReplayFrames, replayClipTime, STILL_FRAME_PLAN } from '../capture/replayTiming';
 import { projectToThreeScene } from '../projection';
 import { createVfxThreeGroup, evaluateVfxThreeGroup, type VfxSceneState } from '../vfxRender';
 import type { ViewOptions } from './contract';
@@ -143,14 +138,11 @@ const encodeVfxGifFrames = (
   const plan = planReplayFrames(v.duration ?? vfx.durationSeconds, v.fps, MAX_VFX_REPLAY_FRAMES);
   const encoder = GIFEncoder();
   for (let i = 0; i < plan.frames; i += 1) {
-    evaluateVfxThreeGroup(
-      state,
-      clipPlaybackTime(vfx.loop, vfx.durationSeconds, i * plan.stepSeconds),
-    );
+    evaluateVfxThreeGroup(state, replayClipTime(vfx, plan, i));
     surface.renderer.render(surface.scene, surface.camera);
     fillBackground(output.context, v.width, v.height, bg);
     output.context.drawImage(surface.renderCanvas, 0, 0);
-    writeGifFrame(encoder, output, v, i, plan.delayMs);
+    writeGifFrame(encoder, output, v, i, plan.delaysMs[i]!);
   }
   encoder.finish();
   return { mime: 'image/gif', data: base64Bytes(encoder.bytes()) };
@@ -216,7 +208,7 @@ const renderFlipbookTiles = (
       { ...tileView, time: t },
       false,
       clip,
-      1,
+      STILL_FRAME_PLAN,
       target,
       distance,
     );

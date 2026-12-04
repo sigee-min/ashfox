@@ -118,7 +118,8 @@ interface GltfNodeExtras {
     | 'locator'
     | 'vfx_element'
     | 'vfx_burst'
-    | 'vfx_burst_skin';
+    | 'vfx_burst_skin'
+    | 'vfx_frame_skin';
   visible?: boolean;
   ashfoxTags?: string[];
   ashfoxCanonicalFrame?: BoneNode['canonicalFrame'];

@@ -1,0 +1,6 @@
+ashfox 1
+// Declares cue id "muzzle_flash" for showcase motions, instantiated from std/vfx/weapon/muzzle_flash.
+vfx muzzle_flash {
+  import "std/vfx/weapon/muzzle_flash" as k;
+  use k.MuzzleFlash;
+}

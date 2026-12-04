@@ -195,6 +195,18 @@ module game_world {
   const moduleRes = parseAshfoxProgram(moduleSrc, 'game_world.ashfox');
   assert.equal(moduleRes.diagnostics.length, 0, JSON.stringify(moduleRes.diagnostics));
   assert.equal(moduleRes.file?.top.kind, 'module');
+
+  // Optional hook schema fields (`field name? : type;`) parse in the unified program grammar;
+  // `?` stays illegal anywhere else.
+  const optionalField = parseAshfoxProgram(
+    moduleSrc.replace('field respawn', 'field prefab? : asset;\n    field respawn'),
+    'game_world.ashfox',
+  );
+  assert.equal(optionalField.diagnostics.length, 0, JSON.stringify(optionalField.diagnostics));
+  for (const bad of ['size? = 2;', 'field ? : asset;', 'field a : asset?;']) {
+    const res = parseAshfoxProgram(moduleSrc.replace('mc_block', `${bad}\n    mc_block`));
+    assert.ok(res.diagnostics.length > 0, bad);
+  }
 }
 
 // 3. Strict rejection of legacy headers, kebab-case, camelCase, and double-wrapped asset

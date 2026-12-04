@@ -33,8 +33,8 @@ const rejects = (from: string, to: string, actual: string): void => {
     () => parseVfxSource(base.replace(from, to), 'keys_fx.ashfox'),
     (err: unknown) =>
       err instanceof VfxInputError &&
-      err.diagnostic.code === 'vfx.syntax' &&
-      err.diagnostic.actual.split(' ')[0] === actual,
+      err.detail.code === 'vfx.syntax' &&
+      err.detail.actual.split(' ')[0] === actual,
     `${to} must be rejected`,
   );
 };
@@ -88,9 +88,7 @@ const rejectsDir = (body: string, code: string, actual: RegExp): void => {
   assert.throws(
     () => compileWith(body),
     (err: unknown) =>
-      err instanceof VfxInputError &&
-      err.diagnostic.code === code &&
-      actual.test(err.diagnostic.actual),
+      err instanceof VfxInputError && err.detail.code === code && actual.test(err.detail.actual),
     `${body} must be rejected`,
   );
 };

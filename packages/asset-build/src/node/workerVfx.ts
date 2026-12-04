@@ -32,19 +32,19 @@ export const runBuildVfxTask = async (task: {
   const checked = checkSnapshot(makeVfxSnapshot(task.configuration, task.files));
   const product = checked.products[0];
   if (product?.kind !== 'vfx') throw new BuildFailure('export.kind', 'Expected vfx');
-  const targets = await Promise.all(
+  const delivered = await Promise.all(
     task.targets.map(async (target) => ({
       targetName: target.name,
-      files: (
-        await deliverProductTarget({ name: target.name, format: 'glb' }, product, { buildKey: '' })
-      ).files,
+      result: await deliverProductTarget({ name: target.name, format: 'glb' }, product, {
+        buildKey: '',
+      }),
     })),
   );
   return {
     kind: 'build-entry',
     productKind: 'vfx',
     metadata: PRODUCT_DELIVERY_REGISTRY.vfx.buildMetadata(product),
-    warnings: vfxExportWarnings(product),
-    targets,
+    warnings: [...vfxExportWarnings(product), ...delivered.flatMap((d) => d.result.warnings)],
+    targets: delivered.map((d) => ({ targetName: d.targetName, files: d.result.files })),
   };
 };

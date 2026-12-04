@@ -97,6 +97,25 @@ for (const factor of sideFactors) {
   );
 }
 
+// 4b. Foliage albedo carries no sky-from-above tone: open (+Y) leaf faces in the upper canopy
+// are about as bright as those lower down (only corner AO differs), not a height ramp.
+for (const asset of ['pine_tree', 'shrub']) {
+  const g = buildProceduralPropGeometry(asset);
+  const count = g.positions.length / 3;
+  const ys = Array.from({ length: count }, (_, v) => g.positions[v * 3 + 1]!);
+  const [minY, maxY] = [Math.min(...ys), Math.max(...ys)];
+  const bands: [number[], number[]] = [[], []];
+  for (let v = 0; v < count; v += 1) {
+    const [r, green] = vertexRgb(g, v);
+    if (g.normals[v * 3 + 1] !== 1 || green! <= r!) continue; // open leaf faces only
+    bands[(ys[v]! - minY) / (maxY - minY) < 0.6 ? 0 : 1].push(green!);
+  }
+  const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  assert.ok(bands[0].length > 0 && bands[1].length > 0, `${asset} has leaves in both bands`);
+  const ratio = mean(bands[1]) / mean(bands[0]);
+  assert.ok(ratio < 1.25, `${asset} canopy top/bottom albedo ratio ${ratio} is a height tone`);
+}
+
 // 5. COLOR_0 bytes are linear: sRGB 0.5 grey quantizes to 55, not 128.
 const writer = new GltfBinaryWriter(false);
 const prim = compileGltfPrimitive(

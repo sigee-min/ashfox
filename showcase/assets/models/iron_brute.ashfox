@@ -90,7 +90,7 @@ model iron_brute {
     track head.rotation { key 0s = (4deg, 0deg, 0deg) smooth; key 1.3s = (0deg, 6deg, 0deg) ease_in_out; key 2.6s = (4deg, 0deg, 0deg) smooth; }
     track left_arm.rotation { key 0s = (8deg, 0deg, -8deg) smooth; key 1.3s = (12deg, 0deg, -10deg) ease_in_out; key 2.6s = (8deg, 0deg, -8deg) smooth; }
     track right_arm.rotation { key 0s = (8deg, 0deg, 8deg) smooth; key 1.3s = (12deg, 0deg, 10deg) ease_in_out; key 2.6s = (8deg, 0deg, 8deg) smooth; }
-    cue 0.8s sound "brute_breath" at head;
+    cue 0.8s sound "undead_horde" at head;
   }
 
   settings { density = 16; forward = north; profile = creature; }

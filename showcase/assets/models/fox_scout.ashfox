@@ -139,7 +139,7 @@ model fox_scout {
     track tail_base.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.5s = (4deg, 22deg, 0deg) ease_in_out; key 1.5s = (4deg, -22deg, 0deg) ease_in_out; key 2.0s = (0deg, 0deg, 0deg) smooth; }
     secondary chain tail_chain { stiffness = 18; damping = 0.30; gravity = 0.18; }
     expression face { at 0s = neutral; at 1.48s..1.60s = blink; }
-    cue 0.4s sound "fox_chirp" at nose;
+    cue 0.4s sound "griffin_call" at nose;
   }
 
   settings { density = 16; forward = north; profile = creature; }

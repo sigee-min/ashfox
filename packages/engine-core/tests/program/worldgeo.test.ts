@@ -137,6 +137,26 @@ world bad_bridge {
       ),
     (err: unknown) => err instanceof WorldInputError && err.message.includes('ghost_road'),
   );
+  // Scatter biomes are closed ids matched exactly: a guessed or partial name is a diagnostic,
+  // never a silent zero-instance rule or a substring match into other climates.
+  for (const guess of ['forest', 'grassland', 'forest_temperate']) {
+    assert.throws(
+      () =>
+        parseWorldSource(
+          `ashfox 1
+world bad_biome {
+  terrain { size = 128u; chunk_size = 64u; seed = 9; }
+  scatter pines { asset = pine_tree; biome = [${guess}]; density = 0.1; }
+}`,
+          'bad_biome.ashfox',
+        ),
+      (err: unknown) =>
+        err instanceof WorldInputError &&
+        err.message.includes(guess) &&
+        err.message.includes('temperate_forest'),
+      guess,
+    );
+  }
 };
 
 const testNoUnsolicitedAutoPlacement = (): void => {

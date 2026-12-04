@@ -227,6 +227,12 @@ const readBareItem = (s: BlockParserState, kind: string, items: AshfoxBareItem[]
     items.push(freeze({ kind: 'symbol', value: sym.value as '=' | ':', span: sym.span }));
     return;
   }
+  // `field name? : type;` marks an optional hook schema field; `?` is legal only there.
+  if (kind === 'field' && items.length === 1 && checkSym(s, '?')) {
+    const sym = takeTok(s);
+    items.push(freeze({ kind: 'symbol', value: '?', span: sym.span }));
+    return;
+  }
   if (kind === 'use' && items.length === 0) {
     const path = readDottedPath(s, false, 'Expected component name.');
     items.push(freeze({ kind: 'expr', value: freeze({ kind: 'path', ...path }) }));

@@ -233,7 +233,7 @@ assert.equal(docsHint('model'), "Hint: run 'ashfox docs model'");
     (err: unknown) => {
       assert.ok(err instanceof VfxInputError);
       assert.match(err.message, /Did you mean "emitter"\?/);
-      assert.equal(err.diagnostic.hint, "Hint: run 'ashfox docs vfx'");
+      assert.equal(err.detail.hint, "Hint: run 'ashfox docs vfx'");
       return true;
     },
   );
@@ -246,7 +246,7 @@ assert.equal(docsHint('model'), "Hint: run 'ashfox docs model'");
     (err: unknown) => {
       assert.ok(err instanceof VfxInputError);
       assert.match(err.message, /Did you mean "core"\?/);
-      assert.equal(err.diagnostic.hint, "Hint: run 'ashfox docs vfx'");
+      assert.equal(err.detail.hint, "Hint: run 'ashfox docs vfx'");
       return true;
     },
   );

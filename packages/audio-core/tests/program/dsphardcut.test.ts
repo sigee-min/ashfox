@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createVoiceFxRack } from '../../src/fx';
-import { masterPcm } from '../../src/master';
+import { applyMasterBus } from '../../src/master';
 import { createMaterial } from '../../src/material';
 import { random } from '../../src/random';
 import { measure } from '../../src/render';
@@ -132,7 +132,7 @@ const bodyAndSpike = Float64Array.from({ length: RATE }, (_, i) => {
   const spike = i >= 12000 && i < 24000 ? 0.55 * Math.sin((2 * Math.PI * 6000 * i) / RATE) : 0;
   return body + spike;
 });
-const deHarshOut = masterPcm(bodyAndSpike, { gainDb: 0, peakDb: -0.5 }, 1, RATE).pcm;
+const deHarshOut = applyMasterBus(bodyAndSpike, { gainDb: 0, peakDb: -0.5 }, 1, RATE);
 const rawSpike6k = goertzelPower(bodyAndSpike, 6000, 14400, 23500);
 const masteredSpike6k = goertzelPower(deHarshOut, 6000, 14400, 23500);
 const rawBody330 = goertzelPower(bodyAndSpike, 330, 14400, 23500);
@@ -147,8 +147,8 @@ assert.ok(bodyShiftDb < 0.5, `de-harsh should preserve 330 Hz body, shifted ${bo
 
 const rng = random(903);
 const white = Float64Array.from({ length: RATE }, () => (rng() * 2 - 1) * 0.35);
-const airPos = masterPcm(white, { gainDb: 0, peakDb: -0.5, air: 1 }, 1, RATE).pcm;
-const airNeg = masterPcm(white, { gainDb: 0, peakDb: -0.5, air: -1 }, 1, RATE).pcm;
+const airPos = applyMasterBus(white, { gainDb: 0, peakDb: -0.5, air: 1 }, 1, RATE);
+const airNeg = applyMasterBus(white, { gainDb: 0, peakDb: -0.5, air: -1 }, 1, RATE);
 const airDiff4kDb = 10 * Math.log10(goertzelPower(airPos, 4000) / goertzelPower(airNeg, 4000));
 const airDiff10kDb = 10 * Math.log10(goertzelPower(airPos, 10000) / goertzelPower(airNeg, 10000));
 assert.ok(airDiff4kDb < 2.0, `air shelf should not boost 4 kHz harshness, diff ${airDiff4kDb} dB`);
@@ -158,7 +158,7 @@ const ultraTone = Float64Array.from(
   { length: 9600 },
   (_, i) => 0.4 * Math.sin((2 * Math.PI * 20500 * i) / RATE),
 );
-const ultraOut = masterPcm(ultraTone, { gainDb: 0, peakDb: -0.5, air: 1 }, 1, RATE).pcm;
+const ultraOut = applyMasterBus(ultraTone, { gainDb: 0, peakDb: -0.5, air: 1 }, 1, RATE);
 const ultraDropDb =
   10 * Math.log10(goertzelPower(ultraTone, 20500, 2400) / goertzelPower(ultraOut, 20500, 2400));
 assert.ok(

@@ -1,5 +1,5 @@
-import { BuildFailure, type FailureDiagnostic } from '@ashfox/asset-build';
-import { SpriteInputError, StructureInputError, VfxInputError } from '@ashfox/engine-core';
+import { BuildFailure, toBuildFailure, type FailureDiagnostic } from '@ashfox/asset-build';
+import type { SourceLocation } from '@ashfox/engine-core';
 import { formatCliResult, isOnboardingCommand } from './onboarding/cli';
 
 interface DiagnosticLike {
@@ -8,6 +8,7 @@ interface DiagnosticLike {
   readonly message: string;
   readonly file?: string;
   readonly hint?: string;
+  readonly location?: SourceLocation;
 }
 
 /** Writes the canonical JSON CLI envelope for one command result to stdout. */
@@ -61,46 +62,16 @@ const failureDiagnostics = (failure: BuildFailure): readonly DiagnosticLike[] =>
         },
       ];
 
-const formatDiagnosticLine = (d: DiagnosticLike): string => {
-  const loc = d.file && !d.message.startsWith(d.file) ? `${d.file}: ` : '';
-  const hint = d.hint ? `\n  ${d.hint}` : '';
-  return `ashfox [${d.code}]: ${loc}${d.message}${hint}\n`;
+/** `file:line:col` from the structured location; the message never carries a position. */
+const formatLocation = (d: DiagnosticLike): string => {
+  if (d.location) return `${d.location.file}:${d.location.line}:${d.location.column}: `;
+  return d.file && !d.message.startsWith(d.file) ? `${d.file}: ` : '';
 };
 
-const inputErrorFailure = (
-  code: string,
-  file: string,
-  message: string,
-  hint?: string,
-): BuildFailure =>
-  new BuildFailure(
-    code,
-    message,
-    1,
-    [{ severity: 'error', code, file, message, ...(hint ? { hint } : {}) }],
-    hint,
-  );
-
-const toBuildFailure = (error: unknown): BuildFailure => {
-  if (error instanceof BuildFailure) return error;
-  if (error instanceof SpriteInputError) {
-    const d = error.diagnostic;
-    return inputErrorFailure(d.code, d.file, error.message, d.hint);
-  }
-  if (error instanceof StructureInputError) {
-    const d = error.detail;
-    return inputErrorFailure(d.code, d.file, error.message, d.hint);
-  }
-  if (error instanceof VfxInputError) {
-    const d = error.diagnostic;
-    return inputErrorFailure(d.code, d.file, error.message, d.hint);
-  }
-  const msg = error instanceof Error ? error.message : String(error);
-  const hint =
-    error instanceof Error && 'hint' in error && typeof error.hint === 'string'
-      ? error.hint
-      : undefined;
-  return new BuildFailure('build.failure', msg, 3, undefined, hint);
+/** Human stderr line for one diagnostic; shared by every CLI verb and `ashfox dev`. */
+export const formatDiagnosticLine = (d: DiagnosticLike, prefix = 'ashfox'): string => {
+  const hint = d.hint ? `\n  ${d.hint}` : '';
+  return `${prefix} [${d.code}]: ${formatLocation(d)}${d.message}${hint}\n`;
 };
 
 /** Formats a thrown CLI error onto stderr/stdout and sets process.exitCode. */
@@ -120,10 +91,14 @@ export const handleCliFailure = (
     return;
   }
   if (command === 'render') {
+    const first = diagnostics[0];
     const err = {
       code: failure.code,
       message: failure.message,
+      ...(first?.file !== undefined ? { file: first.file } : {}),
+      ...(first?.location !== undefined ? { location: first.location } : {}),
       ...(failure.hint ? { hint: failure.hint } : {}),
+      diagnostics,
     };
     process.stderr.write(JSON.stringify({ ok: false, error: err }) + '\n');
     return;

@@ -1,19 +1,11 @@
 import { parentPort, workerData } from 'node:worker_threads';
-import { BuildFailure, compileNodeBundle, type Snapshot } from '@ashfox/asset-build';
+import { compileNodeBundle, failureMessage, type Snapshot } from '@ashfox/asset-build';
 import type { HookBindingTarget, SdkTarget } from '@ashfox/engine-core';
 import { buildDevView } from './dev/viewerState';
 import { prepare } from './observe/prepare';
 
 const postWorkerFailure = (error: unknown, defaultCode: string, defaultExit: number): void => {
-  const failure = error instanceof BuildFailure ? error : null;
-  parentPort!.postMessage({
-    ok: false,
-    message: error instanceof Error ? error.message : String(error),
-    code: failure ? failure.code : defaultCode,
-    exitCode: failure ? failure.exitCode : defaultExit,
-    ...(failure?.diagnostics ? { diagnostics: failure.diagnostics } : {}),
-    ...(failure?.hint !== undefined ? { hint: failure.hint } : {}),
-  });
+  parentPort!.postMessage({ ok: false, ...failureMessage(error, defaultCode, defaultExit) });
 };
 
 const runObserveWorker = (observe: Parameters<typeof prepare>[0]): void => {

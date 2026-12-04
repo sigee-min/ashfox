@@ -61,6 +61,7 @@ export { validateProjectDocument } from '../validation/project/validate';
 export { type InvariantFinding } from '../validation/contract';
 export { CANONICAL_IDLE_CLIP_NAME } from '../animation/idle/contract';
 export { inspectNativeSource } from '../project/directory/source';
+export { canonicalSourceNewlines } from '../project/workspace/path';
 export {
   readDirectoryWorkspace,
   isDirectorySource,
@@ -110,5 +111,13 @@ export {
   type VirtualModuleDescription,
 } from '../project/stdlib';
 export type { SourceSpan } from '../project/source/contract';
+export {
+  SourceFailureError,
+  sourceFailures,
+  workspaceFailures,
+  type SourceFailure,
+  type SourceLocation,
+} from '../project/source/failure';
+export { assertSoundWorkspaceBudget, hookSourceFailure } from '../compiler/directory/hooks';
 export { formatDidYouMean, withSuggestion } from '../project/source/suggest';
 export { collectInspectRefs } from '../project/source/inspect';

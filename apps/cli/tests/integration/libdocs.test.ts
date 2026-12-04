@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import type { inspectNativeSource } from '@ashfox/engine-core';
 
 const root = path.resolve(__dirname, '../../../..');
 const cli = path.join(root, 'apps/cli/dist/ashfox.cjs');
@@ -78,6 +79,23 @@ const testDocsCommand = (): void => {
   assert.equal(badParsed.diagnostics[0]?.code, 'docs.unknown-topic');
   assert.match(badParsed.diagnostics[0]?.message ?? '', /Did you mean "grammar"\?/);
   assert.equal(badParsed.diagnostics[0]?.hint, "Hint: run 'ashfox docs'");
+
+  // The grammar overview's outer-unit table covers every compiled asset kind; the Record
+  // makes typecheck fail when the compiler gains a kind this list (and the docs) lack.
+  type AssetKind = Exclude<ReturnType<typeof inspectNativeSource>['kind'], 'module'>;
+  const assetKinds: Record<AssetKind, true> = {
+    model: true,
+    sprite: true,
+    sound: true,
+    structure: true,
+    vfx: true,
+    world: true,
+  };
+  const grammar = runCli(['docs', 'grammar']).stdout;
+  for (const kind of Object.keys(assetKinds)) {
+    assert.match(grammar, new RegExp(`^\\| \`${kind} \\w+ \\{`, 'm'), `grammar lacks ${kind} unit`);
+  }
+  assert.ok(!/five asset kinds/.test(grammar), 'grammar must not undercount asset kinds');
 
   // Legacy alias must be rejected (no legacy aliases).
   const legacyMotion = runCli(['docs', 'motion']);

@@ -9,7 +9,13 @@ const projectFiles = (root) => {
     if (standaloneExtras.has(name)) continue;
     files[name] = source;
   }
-  for (const name of ['.ashfoxworkspace.mjs', 'assets.mjs', 'README.md', '.gitignore']) {
+  for (const name of [
+    '.ashfoxworkspace.mjs',
+    'assets.mjs',
+    'README.md',
+    '.gitignore',
+    '.gitattributes',
+  ]) {
     files[name] = fs.readFileSync(path.join(root, 'scripts/release/project', name), 'utf8');
   }
   return files;

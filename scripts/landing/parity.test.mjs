@@ -25,6 +25,9 @@ try {
         export * from ${src('packages/render-core/src/glbPrepare.ts')};
         export { THREE_HELPERS } from ${src('packages/engine-core/src/sdk/three/actor.ts')};
         export { createMotionController } from ${src('scripts/landing/viewer/controls.js')};
+        export { loadGlbFromCache } from ${src('scripts/landing/viewer/cache.js')};
+        export { createVfxThreeGroup } from ${src('packages/render-core/src/vfxRender.ts')};
+        export { compileVfxRecipe, VFX_SHOWCASE_PRESETS } from ${src('packages/engine-core/src/index.ts')};
       `,
       resolveDir: repoRoot,
       loader: 'js',
@@ -128,7 +131,92 @@ try {
     ctrl.attach(root, [once]);
     ctrl.update(1.5);
     assert.equal(node.position.y, 5, 'one-shot clip holds its last frame instead of looping');
+    let state = ctrl.getState();
+    assert.deepEqual([state.playing, state.time, state.progress], [false, 1, 1], 'ended clip');
+    ctrl.setPlaying(true);
+    ctrl.update(0.5);
+    assert.ok(Math.abs(node.position.y - 2.5) < 1e-9, 'playing an ended clip starts it over');
+    ctrl.seek(0.3);
+    ctrl.update(0.2);
+    state = ctrl.getState();
+    assert.ok(Math.abs(state.progress - 0.5) < 1e-9, 'playback resumes after a seek');
+    ctrl.update(1);
+    ctrl.seek(0.3);
+    ctrl.setPlaying(true);
+    ctrl.update(0.2);
+    assert.ok(Math.abs(node.position.y - 2.5) < 1e-9, 'a finished clip scrubs and plays on');
     ctrl.dispose();
+  }
+
+  // 4. The viewer cache (site viewer, thumbnails, demo pool) prepares every loaded scene.
+  {
+    // three's FileLoader reports progress for the embedded buffer with the DOM ProgressEvent.
+    globalThis.ProgressEvent ??= class extends Event {
+      constructor(type, init) {
+        super(type);
+        Object.assign(this, init);
+      }
+    };
+    const bytes = Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer);
+    const gltf = {
+      asset: { version: '2.0' },
+      buffers: [
+        {
+          byteLength: bytes.length,
+          uri: `data:application/octet-stream;base64,${bytes.toString('base64')}`,
+        },
+      ],
+      bufferViews: [{ buffer: 0, byteLength: bytes.length }],
+      accessors: [
+        {
+          bufferView: 0,
+          componentType: 5126,
+          count: 3,
+          type: 'VEC3',
+          min: [0, 0, 0],
+          max: [1, 1, 0],
+        },
+      ],
+      materials: [
+        { extras: { ashfoxBlendMode: 'additive' } },
+        { extensions: { KHR_materials_unlit: {} } },
+      ],
+      extensionsUsed: ['KHR_materials_unlit'],
+      meshes: [
+        { primitives: [{ attributes: { POSITION: 0 }, material: 0 }] },
+        { primitives: [{ attributes: { POSITION: 0 }, material: 1 }] },
+      ],
+      nodes: [{ mesh: 0 }, { mesh: 1 }],
+      scenes: [{ nodes: [0, 1] }],
+      scene: 0,
+    };
+    const url = `data:model/gltf+json;base64,${Buffer.from(JSON.stringify(gltf)).toString('base64')}`;
+    const loaded = await P.loadGlbFromCache(url);
+    const [additive, unlit] = snapshot(loaded.scene);
+    assert.equal(additive.blending, THREE.AdditiveBlending, 'cache applies additive blending');
+    assert.equal(additive.depthWrite, false);
+    assert.equal(unlit.toneMapped, false, 'cache leaves unlit materials untone-mapped');
+  }
+
+  // 5. The observe VFX renderer (sheets, replay GIFs) blends exactly like the shipped SDK.
+  for (const recipe of Object.values(P.VFX_SHOWCASE_PRESETS)) {
+    const vfx = P.compileVfxRecipe(recipe);
+    const state = P.createVfxThreeGroup(vfx);
+    const materials = [
+      ...state.elements.map((el) => [el.spec.blendMode, el.material]),
+      ...state.bursts.flatMap((b) => b.particles.map((p) => [b.spec.blendMode, p.material])),
+    ];
+    for (const [blendMode, material] of materials) {
+      const shipped = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+      shipped.material.userData = { ashfoxBlendMode: blendMode };
+      SDK.prepareAshfoxTemplate(shipped);
+      assert.deepEqual(
+        [material.blending, material.premultipliedAlpha],
+        [shipped.material.blending, shipped.material.premultipliedAlpha],
+        `${recipe.name}: ${blendMode} blend differs between observe and the SDK`,
+      );
+    }
+    state.dispose();
   }
   console.log('landing preview parity ok');
 } finally {

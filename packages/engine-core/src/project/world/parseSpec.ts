@@ -16,6 +16,7 @@ import {
   WORLD_ROAD_SURFACES,
   WORLD_ROUTE_KINDS,
   WORLD_SCATTER_AVOIDS,
+  WORLD_SCATTER_BIOMES,
   WORLD_TERRAIN_EDGES,
   WorldInputError,
   type WorldAtmospherePreset,
@@ -26,6 +27,7 @@ import {
   type WorldRoadSurface,
   type WorldRouteKind,
   type WorldScatterAvoid,
+  type WorldScatterBiome,
   type WorldTerrainEdge,
   type WorldWaypointRef,
 } from './contract';
@@ -254,9 +256,18 @@ export const readWaypointList = (expr: AshfoxExpr, file: string): readonly World
   return [readWaypoint(expr, file)];
 };
 
-export const readStringList = (expr: AshfoxExpr, file: string): readonly string[] => {
-  if (expr.kind === 'list') return expr.elements.map((el) => readIdent(el, file));
-  return [readIdent(expr, file)];
+export const readBiomeList = (expr: AshfoxExpr, file: string): readonly WorldScatterBiome[] => {
+  const items = expr.kind === 'list' ? expr.elements : [expr];
+  return items.map((el) =>
+    assertClosedChoice(
+      readIdent(el, file, 'scatter biome'),
+      WORLD_SCATTER_BIOMES,
+      file,
+      el.span,
+      `scatter biome (one of ${WORLD_SCATTER_BIOMES.join(', ')})`,
+      failWorld,
+    ),
+  );
 };
 
 export const readClimateList = (expr: AshfoxExpr, file: string): readonly WorldClimate[] => {

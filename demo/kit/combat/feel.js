@@ -4,7 +4,8 @@ import { clamp } from '../util/math.js';
  * Kit module `feel`: hitstop (siege `hitstopSystem` + `hitFeedback`
  * verbatim), a keyed time-scale stack (`push(key, scale)` / `pop(key)`; the radial menu's
  * slow-down) and presentation helpers (`shake`, `marker`, `flash`). `K.timeScale` is the
- * hitstop scale times the stack product; brains and abilities use `K.dt` (D13).
+ * hitstop scale times the stack product. It is stored on `game.timeScale`, so every fixed
+ * system's `dt`, `K.dt` and the physics step are scaled by it (D13).
  *
  * It listens to `combat:hit` from the player (hit feedback) and to `unit:damage` on the
  * player (flash + shake) unless the player defines its own `onHurt` hook (verbatim siege
@@ -82,6 +83,8 @@ export default {
       id: 'feel_hitstop',
       phase: 'clock',
       order: FEEL_ORDER,
+      // Hitstop decays in real step time; every other fixed system steps on `K.timeScale`.
+      realtime: true,
       run: (k, list, dt) => api.step(dt),
     });
     const offs = [

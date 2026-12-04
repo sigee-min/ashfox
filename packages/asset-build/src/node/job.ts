@@ -1,15 +1,11 @@
 import { Worker } from 'node:worker_threads';
-import { BuildFailure, type FailureDiagnostic } from '../bundle/contract';
+import { BuildFailure } from '../bundle/contract';
+import { fromFailureMessage, type FailureMessage } from '../bundle/failure';
 
-interface WorkerMessage<T> {
+interface WorkerMessage<T> extends Partial<FailureMessage> {
   phase?: string;
   ok?: boolean;
   value?: T;
-  message?: string;
-  code?: string;
-  exitCode?: number;
-  diagnostics?: readonly FailureDiagnostic[];
-  hint?: string;
 }
 
 interface JobState<T> {
@@ -75,15 +71,7 @@ const handleWorkerMessage = <T>(state: JobState<T>, message: WorkerMessage<T>): 
     state.finish(undefined, message.value);
     return;
   }
-  state.finish(
-    new BuildFailure(
-      message.code ?? 'build.failure',
-      message.message ?? 'Worker failed',
-      message.exitCode ?? 3,
-      message.diagnostics,
-      message.hint,
-    ),
-  );
+  state.finish(fromFailureMessage(message, 'Worker failed'));
 };
 
 const attachWorkerLifecycle = <T>(

@@ -1,4 +1,9 @@
-import type { HooksDocument, HookTransformContext } from '../../hooks/contract';
+import type { HookDiagnostic, HooksDocument, HookTransformContext } from '../../hooks/contract';
+import {
+  SourceFailureError,
+  sourceLocation,
+  type SourceFailure,
+} from '../../project/source/failure';
 import { checkWorkspaceModularity } from '../../hooks/modularityGuard';
 import { normalizeWorkspacePath } from '../../hooks/modularityScan';
 import { compileHooksForWorkspaceFile, hasHooksContent } from '../../hooks/resolve';
@@ -71,9 +76,13 @@ export const assertSoundWorkspaceBudget = (
     total.eventFrames > 24000000 ||
     total.weightedFrames > 192000000
   ) {
-    throw new Error(
-      `${path}: sound workspace budget exceeded: sources=${sources}/32, rawFrames=${total.outputFrames}/11520000, eventFrames=${total.eventFrames}/24000000, weightedFrames=${total.weightedFrames}/192000000`,
-    );
+    throw new SourceFailureError([
+      {
+        code: 'sound.budget',
+        file: path,
+        message: `sound workspace budget exceeded: sources=${sources}/32, rawFrames=${total.outputFrames}/11520000, eventFrames=${total.eventFrames}/24000000, weightedFrames=${total.weightedFrames}/192000000`,
+      },
+    ]);
   }
 };
 
@@ -127,13 +136,20 @@ export const directoryCompilationExportsCheck = (
 
 export interface DirectoryFailure {
   readonly ok: false;
-  readonly diagnostics: readonly {
-    readonly code: string;
-    readonly file: string;
-    readonly message: string;
-    readonly hint?: string;
-  }[];
+  readonly diagnostics: readonly SourceFailure[];
 }
+
+/** Maps a hook diagnostic to the closed source failure; position lives only in `location`. */
+export const hookSourceFailure = (d: HookDiagnostic): SourceFailure => {
+  const location = sourceLocation(d.file, d.span);
+  return {
+    code: d.code,
+    file: d.file,
+    message: d.message,
+    ...(d.hint !== undefined ? { hint: d.hint } : {}),
+    ...(location ? { location } : {}),
+  };
+};
 
 export const checkDirectoryModularity = (
   files: readonly DirectoryFile[],
@@ -142,14 +158,7 @@ export const checkDirectoryModularity = (
   if (res.ok) return null;
   return {
     ok: false,
-    diagnostics: res.diagnostics
-      .filter((d) => d.severity === 'error')
-      .map((d) => ({
-        code: d.code,
-        file: d.file,
-        message: `${d.line}:${d.column}: ${d.message}`,
-        ...(d.hint !== undefined ? { hint: d.hint } : {}),
-      })),
+    diagnostics: res.diagnostics.filter((d) => d.severity === 'error').map(hookSourceFailure),
   };
 };
 
@@ -166,12 +175,7 @@ export const resolveDirectoryHooks = (
     return {
       failure: {
         ok: false,
-        diagnostics: res.diagnostics.map((d) => ({
-          code: d.code,
-          file: d.file,
-          message: `${d.line}:${d.column}: ${d.message}`,
-          ...(d.hint !== undefined ? { hint: d.hint } : {}),
-        })),
+        diagnostics: res.diagnostics.map(hookSourceFailure),
       },
     };
   }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { compileVfxRecipe, emitVfxGlb } from '../../src';
+import { compileVfxRecipe, emitVfxGlb, inspectGlbPerformance } from '../../src';
 import { createVfxGlbState } from '../../src/export/targets/gltf/vfx/vfxState';
 import { linearFactor } from '../../src/textures/colorSpace';
 import {
@@ -112,15 +112,21 @@ for (const ch of doc.animations[0]!.channels) {
   animatedPaths.set(ch.target.node, set);
 }
 
-// 2. Dissolve frames share one material (alpha baked into atlas cells); alpha-only frames share
-//    one material and carry flat per-frame vertex alpha.
-const frameMaterials = (d: Doc, kind: RegExp): Set<number | undefined> =>
-  new Set(
-    d.nodes
-      .filter((n) => n.mesh !== undefined && kind.test(n.name ?? ''))
-      .map((n) => d.meshes[n.mesh!]!.primitives[0]!.material),
-  );
-assert.equal(frameMaterials(doc, /^vfx_el_main_slash_f\d+$/).size, 1);
+// 2. Dissolve and alpha-staged frames are one skinned primitive per element (one draw call and
+//    one material): each frame is a STEP-switched joint, never a separate mesh node.
+const frameSkin = (d: Doc, id: string): Node => {
+  const nodes = d.nodes.filter((n) => n.mesh !== undefined && n.name?.startsWith(`vfx_el_${id}`));
+  assert.equal(nodes.length, 1, `${id} must draw as one mesh node`);
+  assert.equal(nodes[0]!.extras?.ashfoxKind, 'vfx_frame_skin');
+  assert.equal(d.meshes[nodes[0]!.mesh!]!.primitives.length, 1);
+  assert.equal(d.meshes[nodes[0]!.mesh!]!.primitives[0]!.attributes.NORMAL, undefined);
+  return nodes[0]!;
+};
+const slashSkin = frameSkin(doc, 'main_slash');
+const slashJoints = doc.skins![slashSkin.skin!]!.joints;
+assert.ok(slashJoints.length >= 2, 'dissolve frames bind one joint each');
+assert.ok(slashJoints.every((j) => doc.nodes[j]!.mesh === undefined));
+assert.ok(doc.scenes[0]!.nodes.includes(doc.nodes.indexOf(slashSkin)), 'frame skin is a root');
 const fade = compileVfxRecipe({
   schema: 'ashfox 1',
   kind: 'vfx',
@@ -152,14 +158,21 @@ const fade = compileVfxRecipe({
 });
 const fadeGlb = readGlb(emitVfxGlb(fade));
 assert.equal(fadeGlb.doc.materials.length, 1, 'alpha frames must share one material');
-const frameAlphas = fadeGlb.doc.nodes
-  .filter((n) => /^vfx_el_ring_f\d+$/.test(n.name ?? ''))
-  .map((n) => {
-    const attr = fadeGlb.doc.meshes[n.mesh!]!.primitives[0]!.attributes.COLOR_0!;
-    return accessorBytes(fadeGlb.doc, fadeGlb.bin, attr, 4)[3]!;
-  });
-assert.ok(frameAlphas.length >= 4);
+const ringSkin = frameSkin(fadeGlb.doc, 'ring');
+const ringPrim = fadeGlb.doc.meshes[ringSkin.mesh!]!.primitives[0]!;
+const ringFrames = fadeGlb.doc.skins![ringSkin.skin!]!.joints.length;
+assert.ok(ringFrames >= 4);
+const ringColors = accessorBytes(fadeGlb.doc, fadeGlb.bin, ringPrim.attributes.COLOR_0!, 4);
+const ringJoints = accessorBytes(fadeGlb.doc, fadeGlb.bin, ringPrim.attributes.JOINTS_0!, 4);
+const perFrame = ringColors.length / 4 / ringFrames;
+const frameAlphas = Array.from({ length: ringFrames }, (_, f) => {
+  assert.equal(ringJoints[f * perFrame * 4], f, 'frame copy binds its own joint');
+  return ringColors[f * perFrame * 4 + 3]!;
+});
 assert.ok(frameAlphas[0]! > frameAlphas[frameAlphas.length - 1]!, 'vertex alpha fades out');
+assert.equal(inspectGlbPerformance(emitVfxGlb(fade)).drawCalls, 1, 'a fading element is 1 draw');
+const elementDraws = flame.elements.length + skinNodes.length;
+assert.equal(inspectGlbPerformance(flameGlb).drawCalls, elementDraws, 'one draw per element');
 
 // 3. Chunking keeps every particle's stages together and reuses equal chunk meshes.
 const chunkState = createVfxGlbState();

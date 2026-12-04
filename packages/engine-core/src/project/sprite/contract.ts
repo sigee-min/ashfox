@@ -1,3 +1,4 @@
+import { SourceInputError, type SourceInputDetail } from '../source/failure';
 import type { RampPreset } from '../../textures/oklch';
 
 export type Point = readonly [number, number];
@@ -269,21 +270,12 @@ export interface SpriteDocument {
   readonly item: SpriteItem;
 }
 
-export interface SpriteDiagnostic {
-  readonly code: string;
-  readonly file: string;
-  readonly pointer: string;
-  readonly expected: string;
-  readonly actual: string;
-  readonly hint?: string;
-}
+export type SpriteDiagnostic = SourceInputDetail;
 
-export class SpriteInputError extends Error {
-  constructor(readonly diagnostic: SpriteDiagnostic) {
-    super(
-      `${diagnostic.pointer}: expected ${diagnostic.expected}; got ${diagnostic.actual}` +
-        (diagnostic.hint ? ` ${diagnostic.hint}` : ''),
-    );
+export class SpriteInputError extends SourceInputError {
+  constructor(detail: SourceInputDetail) {
+    super(detail);
+    this.name = 'SpriteInputError';
   }
 }
 

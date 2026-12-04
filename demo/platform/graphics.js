@@ -41,6 +41,28 @@ const createVfxInstance = (template, root) => {
   return { object, mixer, action, duration: clip?.duration || 1, busy: false };
 };
 
+/** Inert handle for a VFX that did not spawn. */
+const DEAD_HANDLE = (id) => ({ id, alive: false, stop: () => {}, setRotation: () => false });
+
+/**
+ * Caller view of a pooled VFX: the pooled Object3D is never exposed, because a recycled
+ * instance belongs to its next owner. Every write is a no-op (false) once the handle released.
+ */
+const publicHandle = (rec) => ({
+  id: rec.id,
+  get alive() {
+    return rec.alive;
+  },
+  stop: () => rec.release(rec),
+  /** Copies an Euler (or `[x, y, z]` YXZ) rotation onto the effect while this handle owns it. */
+  setRotation: (r) => {
+    if (!rec.alive || !r) return false;
+    if (Array.isArray(r)) rec.object.rotation.set(r[0] ?? 0, r[1] ?? 0, r[2] ?? 0, 'YXZ');
+    else rec.object.rotation.copy(r);
+    return true;
+  },
+});
+
 const createVfxPools = (root, assets) => {
   const pools = new Map();
   const active = [];
@@ -82,7 +104,7 @@ const createVfxPools = (root, assets) => {
     { position, yaw = 0, pitch = 0, scale = 1, loop = false, follow, life } = {},
   ) => {
     const inst = acquire(id);
-    if (!inst) return { id, object: null, alive: false, stop: () => {} };
+    if (!inst) return DEAD_HANDLE(id);
     const { object, action, duration } = inst;
     setVec(object.position, position);
     object.rotation.set(pitch, yaw, 0, 'YXZ');
@@ -95,7 +117,7 @@ const createVfxPools = (root, assets) => {
       action.play();
       inst.mixer.update(0);
     }
-    const handle = {
+    const rec = {
       id,
       inst,
       object,
@@ -104,10 +126,10 @@ const createVfxPools = (root, assets) => {
       life: loop ? (life ?? Infinity) : (life ?? duration),
       follow: follow || null,
       followParented: Boolean(follow?.parent),
-      stop: () => release(handle),
+      release,
     };
-    active.push(handle);
-    return handle;
+    active.push(rec);
+    return publicHandle(rec);
   };
 
   const update = (dt) => {
@@ -285,7 +307,7 @@ export const createNullGraphics = () => {
     rigs: NULL_RIG_POOL,
     setShadow: () => {},
     crowd: () => NULL_CROWD_PROXY,
-    spawnVfx: (id) => ({ id, object: null, alive: false, stop: () => {} }),
+    spawnVfx: (id) => DEAD_HANDLE(id),
     tracer: () => {},
     frameUpdate: () => {},
     getStats: () => ({ vfx: 0, objects: 0 }),

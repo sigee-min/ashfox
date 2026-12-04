@@ -50,6 +50,8 @@ const buildServices = (game, ctx) => ({
   widgets: ctx.widgets ?? nullService('widgets'),
   sky: ctx.sky ?? nullService('sky'),
   camera: ctx.camera ?? null,
+  renderCamera:
+    typeof ctx.renderCamera === 'function' ? ctx.renderCamera : () => ctx.camera ?? null,
   project: typeof ctx.project === 'function' ? ctx.project : () => null,
   lang: ctx.lang ?? 'en',
   manifest: ctx.manifest ?? null,
@@ -189,8 +191,17 @@ export const createKit = (game, ctx = {}, spec = {}) => {
   const sim = { rng: 'streams', move: 'deferred', flowOrder: 'kit', ...spec.sim };
   const svc = buildServices(game, ctx);
   svc.lang = pickLang(spec.strings, svc.lang);
-  const K = { game, spec: { ...spec, sim }, svc, timeScale: 1, focus: { x: 0, z: 0 }, modules: [] };
-  Object.defineProperty(K, 'dt', { get: () => game.dt * K.timeScale, enumerable: true });
+  const K = { game, spec: { ...spec, sim }, svc, focus: { x: 0, z: 0 }, modules: [] };
+  // `game.timeScale` is the one sim clock scale: fixed systems and physics step on it.
+  game.timeScale = 1;
+  Object.defineProperty(K, 'timeScale', {
+    get: () => game.timeScale,
+    set: (v) => {
+      game.timeScale = Number.isFinite(v) && v >= 0 ? v : 1;
+    },
+    enumerable: true,
+  });
+  Object.defineProperty(K, 'dt', { get: () => game.dt * game.timeScale, enumerable: true });
   K.on = game.on;
   K.emit = game.emit;
   game.kit = K;

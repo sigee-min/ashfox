@@ -88,7 +88,7 @@ model tendril_stalker {
     track belly.scale { key 0s = (1, 1, 1) smooth; key 1.2s = (1.12, 1.08, 1.14) ease_in_out; key 2.4s = (1, 1, 1) smooth; }
     track tendril_base.rotation { key 0s = (-6deg, -8deg, 0deg) smooth; key 1.2s = (8deg, 8deg, 0deg) ease_in_out; key 2.4s = (-6deg, -8deg, 0deg) smooth; }
     secondary chain tendril { stiffness = 16; damping = 0.30; gravity = 0.15; }
-    cue 0.6s sound "tendril_hiss" at head;
+    cue 0.6s sound "stalker_shriek" at head;
   }
 
   motion tendril_lash for tendril.TendrilRig {
@@ -100,7 +100,7 @@ model tendril_stalker {
     track left_arm.rotation { key 0s = (0deg, 0deg, -8deg) ease_in; key 0.25s = (-24deg, 0deg, -20deg) ease_out; key 0.5s = (68deg, 0deg, -10deg) snap; key 0.9s = (0deg, 0deg, -8deg) smooth; }
     track right_arm.rotation { key 0s = (0deg, 0deg, 8deg) ease_in; key 0.25s = (-24deg, 0deg, 20deg) ease_out; key 0.5s = (68deg, 0deg, 10deg) snap; key 0.9s = (0deg, 0deg, 8deg) smooth; }
     secondary chain tendril { stiffness = 18; damping = 0.28; gravity = 0.12; }
-    cue 0.48s sound "whip_snap" at tendril_anchor;
+    cue 0.48s sound "claw_hit" at tendril_anchor;
   }
 
   settings { density = 16; forward = north; profile = creature; }
