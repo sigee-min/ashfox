@@ -12,8 +12,33 @@ const {
   selectTests,
 } = require('../../scripts/tests/discovery');
 
-const HEAVY_TEST_PATTERN =
-  /perfcache|perfhotloop|directory|portable|lod|structure|world|drawcall|collider|intcull/;
+const ENGINE_TEST_WEIGHTS = {
+  'export/drawcallopt.test.ts': 74,
+  'project/directory.test.ts': 60,
+  'program/lod.test.ts': 54,
+  'program/perfcache.test.ts': 39,
+  'program/perfhotloop.test.ts': 23,
+  'program/stdexport/compile.test.ts': 22,
+  'audit/jointintegrity.test.ts': 20,
+  'audit/calibration.test.ts': 20,
+  'program/collideropt.test.ts': 20,
+  'program/lodparts.test.ts': 18,
+  'program/pbrprim.test.ts': 18,
+  'program/structure.test.ts': 17,
+  'program/worldgltf.test.ts': 6,
+};
+
+const TESTS_DIR_SUFFIX = '/packages/engine-core/tests/';
+
+const testWeight = (file) => {
+  const normalized = file.replace(/\\/g, '/');
+  const idx = normalized.indexOf(TESTS_DIR_SUFFIX);
+  const rel =
+    idx >= 0 ? normalized.slice(idx + TESTS_DIR_SUFFIX.length) : path.basename(normalized);
+  if (Object.hasOwn(ENGINE_TEST_WEIGHTS, rel)) return ENGINE_TEST_WEIGHTS[rel];
+  if (rel.startsWith('animation/') || rel.includes('world')) return 3;
+  return 1;
+};
 
 const parseJobsValue = (raw) => {
   const value = Number(raw);
@@ -44,10 +69,8 @@ const parseRunnerArgs = (argv) => {
   };
 };
 
-const orderTestsForLpt = (files) => [
-  ...files.filter((file) => HEAVY_TEST_PATTERN.test(file)),
-  ...files.filter((file) => !HEAVY_TEST_PATTERN.test(file)),
-];
+const orderTestsForLpt = (files) =>
+  [...files].sort((left, right) => testWeight(right) - testWeight(left));
 
 // Async work is owned by one authority: a test file registers every promise in
 // globalThis.__ashfoxEngineTestPromises. A bare top-level `run().catch(...)`
@@ -199,7 +222,11 @@ const main = async () => {
   }
   const testsDir = process.env.ASHFOX_ENGINE_TEST_DIR || path.join(__dirname, 'tests');
   const tests = discoverTests(testsDir);
-  const options = { ...parseRunnerArgs(process.argv.slice(2)), label: 'engine-core tests' };
+  const options = {
+    ...parseRunnerArgs(process.argv.slice(2)),
+    label: 'engine-core tests',
+    weight: testWeight,
+  };
   const selected = selectTests(tests, options);
   assertRegisteredAsync(selected);
   const jobs = Math.min(options.jobs, selected.length);
