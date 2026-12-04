@@ -1,9 +1,11 @@
 import { auditSubmetric, ramp, round4, type AuditSubmetricShape } from '@ashfox/internal-contracts';
 import type {
   StructureAuditDeduction,
+  StructureAuditGate,
   StructureGrid,
   StructureLightingField,
 } from '../../compiler/structure/contract';
+import { SEMANTIC_INTERIOR_GATE_IDS } from '../../compiler/structure/interior/facingAudit';
 import type { CirculationResult } from './circulation';
 import type { PaletteStateMeta } from './paletteMeta';
 
@@ -152,6 +154,58 @@ const interiorRatios = (
   };
 };
 
+/** Aggregates per-room semantic interior gates into structure-level hard gates. */
+export const buildInteriorSemanticGates = (grid: StructureGrid): readonly StructureAuditGate[] => {
+  const interiors = grid.interiors ?? [];
+  if (interiors.length === 0) return [];
+  return SEMANTIC_INTERIOR_GATE_IDS.map((gateId) => {
+    const failed = interiors
+      .map((r) => ({ roomId: r.room_id, gate: r.audit.hard_gates.find((g) => g.id === gateId) }))
+      .filter((x): x is { roomId: string; gate: NonNullable<typeof x.gate> } =>
+        Boolean(x.gate && !x.gate.passed),
+      );
+    if (failed.length === 0) {
+      const sample = interiors[0]!.audit.hard_gates.find((g) => g.id === gateId);
+      return {
+        id: gateId,
+        passed: true,
+        message: sample?.message ?? `${gateId} passed.`,
+        targets: [],
+        fix: sample?.fix ?? 'Keep interior props oriented and accessible.',
+      };
+    }
+    const targets = failed.flatMap((f) => (f.gate.targets ?? []).map((t) => `${f.roomId}:${t}`));
+    const message = failed.map((f) => `[${f.roomId}] ${f.gate.message}`).join(' ');
+    const fix = failed.map((f) => `[${f.roomId}] ${f.gate.fix}`).join(' ');
+    return { id: gateId, passed: false, message, targets, fix };
+  });
+};
+
+const countInteriorSemanticFailures = (grid: StructureGrid): number =>
+  (grid.interiors ?? []).reduce(
+    (sum, r) =>
+      sum +
+      r.audit.hard_gates.filter(
+        (g) => !g.passed && (SEMANTIC_INTERIOR_GATE_IDS as readonly string[]).includes(g.id),
+      ).length,
+    0,
+  );
+
+const furnishingOverride = (
+  grid: StructureGrid,
+  baseRatio: number,
+  furnitureCount: number,
+  furnitureKinds: number,
+): { readonly ratio: number; readonly detail: string } => {
+  const fails = countInteriorSemanticFailures(grid);
+  const baseDetail = `${furnitureCount} furniture blocks across ${furnitureKinds} types`;
+  if (fails === 0) return { ratio: baseRatio, detail: baseDetail };
+  return {
+    ratio: Math.min(baseRatio, 0.35),
+    detail: `${baseDetail} (${fails} semantic gate failure(s))`,
+  };
+};
+
 /** Evaluates Pillar 3: Interior Circulation & Lighting (25 pts). */
 export const evaluateInteriorPillar = (
   grid: StructureGrid,
@@ -169,6 +223,7 @@ export const evaluateInteriorPillar = (
     furnitureCount,
     furnitureKinds,
   );
+  const furn = furnishingOverride(grid, r.furnish, furnitureCount, furnitureKinds);
   return scoreInteriorSpecs([
     interiorItem(
       'interior.space',
@@ -203,12 +258,12 @@ export const evaluateInteriorPillar = (
     interiorItem(
       'interior.furnishing',
       'Interior Furnishing & Props',
-      r.furnish,
+      furn.ratio,
       6,
       furnitureCount,
       8,
-      `${furnitureCount} furniture blocks across ${furnitureKinds} types`,
-      'Furnish rooms with beds, chests, hearths, tables, bookshelves, and rugs.',
+      furn.detail,
+      'Furnish rooms with properly oriented beds, chests, hearths, tables, bookshelves, and rugs.',
     ),
   ]);
 };

@@ -79,10 +79,12 @@ const xformPropAst = (
     p.facing !== undefined || (rotateYaw && (p.at !== undefined || effOn === 'center'));
   const nextFacing = needsFacing ? transformFacing(baseFacing, f) : undefined;
   const nextAt = xformPropAt(p, baseFacing, f);
+  const facingExplicit = p.facing_explicit ?? p.facing !== undefined;
   return {
     ...p,
     ...(p.on ? { on: transformAnchor(p.on, f) } : {}),
     ...(nextFacing ? { facing: nextFacing } : {}),
+    facing_explicit: facingExplicit,
     ...(nextAt ? { at: nextAt } : {}),
     ...(p.rotation_deg !== undefined && f.mirrorX ? { rotation_deg: -p.rotation_deg } : {}),
   };
@@ -289,7 +291,14 @@ const xformWallLineAnchor = (
     }
     const step = wallLineStep(sub.spec, localRoom, anchor, cursor, localRoom.from[1] + 1);
     cursor += step.advance;
-    out.props.push(xformPropAst({ ...sub.spec, at: step.at, facing: step.facing }, f, anchor));
+    const facingExplicit = sub.spec.facing_explicit ?? sub.spec.facing !== undefined;
+    out.props.push(
+      xformPropAst(
+        { ...sub.spec, at: step.at, facing: step.facing, facing_explicit: facingExplicit },
+        f,
+        anchor,
+      ),
+    );
   }
 };
 

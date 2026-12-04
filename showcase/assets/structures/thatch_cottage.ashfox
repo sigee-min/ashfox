@@ -16,6 +16,7 @@ structure thatch_cottage {
 
   preview exterior { sheet = exterior; }
   preview cutaway { sheet = cutaway; }
+  preview interior { sheet = interior; }
 
   palette {
     fieldstone = mix("minecraft:cobblestone" * 45%, "minecraft:stone" * 30%, "minecraft:tuff" * 25%);
@@ -47,24 +48,15 @@ structure thatch_cottage {
       interior {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
-        alcove hearth_niche { kind = fireplace; wall = north; at = 6; width = 2; height = 2; }
         alcove crock_niche { kind = display; wall = west; at = 1; width = 1; height = 2; }
         platform hearth_step {
           on = ne; size = (2, 2); height = 0.25; step_facing = south;
           barrel_rack { size = (1, 1); }
         }
-        wall_line {
-          on = east;
-          cabinet { size = (2, 1); }
-          shelving { size = (1, 1); }
-        }
-        centerpiece {
-          on = sw;
-          table supper_table { size = (2, 1); }
-          chair { on = east; }
-          story hearth_prep { on = supper_table; }
-        }
+        hearth_lounge cottage_hearth { on = nw; }
+        study_nook cottage_desk { on = se; }
         drapery curtains { on = windows; tieback = true; color = "#b8864b"; }
+        sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.5; }
       }
     }
     facade hearth.south {
@@ -86,8 +78,8 @@ structure thatch_cottage {
   }
 
   furnish hearth {
-    place_anchor { prefab = seat.HearthBench; on = nw; offset = (2b, 0b); rotate = 0; }
-    place_anchor { prefab = store.ChestRack; on = se; offset = (0b, 0b); rotate = 0; }
+    place_anchor { prefab = seat.HearthBench; on = south; offset = (0b, 0b); rotate = 0; }
+    place_anchor { prefab = store.ChestRack; on = sw; offset = (0b, 0b); rotate = 0; }
     hang { block = hang_lantern; at = ceiling_center; drop = 1b; }
   }
 

@@ -56,10 +56,13 @@ structure modern_gallery {
           story modern_workspace { on = center_relic; }
         }
         partition glass_divider { style = glass_wall; axis = x; at = 6; span_from = 2; span_to = 13; doorway_at = 7; doorway_width = 3; }
-        wall_line {
-          on = east;
-          cabinet { size = (2, 1); }
-          shelving { size = (2, 1); }
+        corner {
+          on = ne;
+          cabinet { size = (1, 1); }
+        }
+        corner {
+          on = se;
+          shelving { size = (1, 1); }
         }
         centerpiece {
           on = sw;

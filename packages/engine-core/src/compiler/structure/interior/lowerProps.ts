@@ -78,8 +78,8 @@ export const convertPropAst = (
   yB: number,
   zoneId?: string,
   zone?: ZoneFootprint,
+  groupId?: string,
 ): InteriorPropSpec | null => {
-  if (ast.kind === 'rug') return null;
   if ((ast.kind === 'chandelier' || ast.kind === 'pendant') && !ast.asset_alias) return null;
   const kind: InteriorPropKind = CUSTOM_PROP_AST_KINDS.has(ast.kind)
     ? 'custom_prop'
@@ -87,6 +87,7 @@ export const convertPropAst = (
   const size = resolvePropSize(ast);
   const on = ast.on ?? onFallback;
   const facing = ast.facing ?? ANCHOR_FACING[on];
+  const facingExplicit = ast.facing_explicit ?? ast.facing !== undefined;
   const mountOn = inferMountSurface(ast);
   const floorY = mountOn === 'ceiling' ? room.to[1] - (ast.drop ?? 1.5) : yB;
   return {
@@ -95,9 +96,11 @@ export const convertPropAst = (
     at: ast.at ?? anchorPos(room, on, facingSize(size, facing), floorY, zone),
     size,
     facing,
+    facing_explicit: facingExplicit,
     mount_on: mountOn,
     ...optFields<InteriorPropSpec>([
       ['zone_id', zoneId],
+      ['group_id', groupId],
       ['style_override', ast.style_override],
       ['seat_count', ast.seat_count],
       ['auto_join', ast.auto_join],
@@ -137,7 +140,16 @@ export const placeWallLineProp = (
   floorY: number,
 ): { readonly prop: InteriorPropSpec | null; readonly advance: number } => {
   const { at, facing, advance } = wallLineStep(pAst, room, anchor, cursor, floorY);
-  return { prop: convertPropAst({ ...pAst, at, facing }, room, anchor, floorY), advance };
+  const facingExplicit = pAst.facing_explicit ?? pAst.facing !== undefined;
+  return {
+    prop: convertPropAst(
+      { ...pAst, at, facing, facing_explicit: facingExplicit },
+      room,
+      anchor,
+      floorY,
+    ),
+    advance,
+  };
 };
 
 export const scopeGroupSubItem = (

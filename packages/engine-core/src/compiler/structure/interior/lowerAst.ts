@@ -15,6 +15,7 @@ import {
   type StyleDna,
   type TrussStyle,
 } from './contract';
+import { expandCompositeGrouping, isCompositeGroupingKind } from './groupings';
 import { lowerGroupProps, lowerVolumeAst } from './lowerItems';
 import { convertPropAst, expandDraperyForRoom } from './lowerProps';
 import { propSurfaceHeight16 } from './props';
@@ -136,9 +137,15 @@ export const lowerInteriorAstToInput = (
   const volumes: InteriorVolumeSpec[] = [];
   const props: InteriorPropSpec[] = [];
   const storyAsts: InteriorStoryAst[] = [...op.stories];
-  for (const v of op.volumes) lowerVolumeAst(v, room, volumes, props, storyAsts);
-  for (const g of op.groups) lowerGroupProps(g, room, volumes, props, storyAsts);
+  for (const v of op.volumes) lowerVolumeAst(v, room, volumes, props, storyAsts, dna.furn);
+  for (const g of op.groups) lowerGroupProps(g, room, volumes, props, storyAsts, dna.furn);
   for (const p of op.props) {
+    if (isCompositeGroupingKind(p.kind)) {
+      const exp = expandCompositeGrouping(p, room, p.on ?? 'center', room.from[1] + 1, dna.furn);
+      props.push(...exp.props);
+      storyAsts.push(...exp.stories);
+      continue;
+    }
     const conv = convertPropAst(p, room, p.on ?? 'center', room.from[1] + 1);
     if (conv) props.push(conv);
   }

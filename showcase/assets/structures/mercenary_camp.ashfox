@@ -109,7 +109,7 @@ structure mercenary_camp {
           shelving { size = (1, 1); }
         }
         centerpiece {
-          on = south;
+          on = center;
           table mess_table { size = (1, 1); }
           chair { on = west; }
           story tavern_meal { on = mess_table; }

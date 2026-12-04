@@ -293,7 +293,7 @@ const compileSingleInterior = (
   const nbtLowering = lowerInteriorToVanillaNbt(solved.resolved_room, ir);
   const playableMeta = emitPlayableInteriorMeta(solved.resolved_room, ir, solved.hooks);
   const audit = evaluateInteriorAudit({
-    room: ctx.roomInput,
+    room: solved.resolved_room,
     ir,
     sunShafts,
     playableMeta,

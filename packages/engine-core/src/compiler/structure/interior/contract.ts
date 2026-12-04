@@ -147,11 +147,19 @@ export type InteriorPropKind =
   | 'terminals'
   | 'console_terminal'
   | 'dining_set'
+  | 'hearth_lounge'
+  | 'study_nook'
+  | 'tavern_bar'
+  | 'bedroom_suite'
   | 'low_table'
   | 'cushion'
   | 'cushions'
   | 'chair'
   | 'swivel_chair'
+  | 'stool'
+  | 'bed'
+  | 'nightstand'
+  | 'wardrobe'
   | 'fireplace'
   | 'barrel_rack'
   | 'display_case'
@@ -159,6 +167,7 @@ export type InteriorPropKind =
   | 'holo_screen'
   | 'counter'
   | 'wall_shelf'
+  | 'rug'
   | 'custom_prop';
 export type MountSurface = 'floor' | 'wall' | 'ceiling' | 'counter_top' | 'alcove';
 
@@ -166,9 +175,11 @@ export interface InteriorPropSpec {
   readonly id: string;
   readonly kind: InteriorPropKind;
   readonly zone_id?: string;
+  readonly group_id?: string;
   readonly at: Vec3;
   readonly size?: IntVec2;
   readonly facing: CardinalFacing;
+  readonly facing_explicit?: boolean;
   readonly style_override?: StyleDnaArch;
   readonly seat_count?: number;
   readonly auto_join?: boolean;
@@ -375,6 +386,7 @@ export interface InteriorAuditGate {
   readonly passed: boolean;
   readonly message: string;
   readonly fix: string;
+  readonly targets?: readonly string[];
 }
 
 export interface InteriorAuditReport {
