@@ -13,7 +13,7 @@ import { META, STRINGS, LAYOUT, UNITS } from './kitcore.fixtures.mjs';
  * slow-motion clock for fixed systems, shots, physics and VFX.
  */
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const k = (f) => viewerModule('kit', f);
 const { P, cleanup } = await loadPlatform(
   'runtime',
@@ -187,9 +187,9 @@ test('kit: LOD reads the active render camera, not the follow camera', () => {
   useDirector = false;
   assert.equal(K.svc.renderCamera(), follow);
   assert.equal(K.svc.camera, follow, 'aim keeps the follow camera');
-  const render = readFileSync(path.join(repoRoot, 'demo/kit/body/render.js'), 'utf8');
+  const render = readFileSync(path.join(repoRoot, 'showcase/demo/kit/body/render.js'), 'utf8');
   assert.match(render, /K\.svc\.renderCamera\(\)/);
-  const session = readFileSync(path.join(repoRoot, 'demo/platform/session.js'), 'utf8');
+  const session = readFileSync(path.join(repoRoot, 'showcase/demo/platform/session.js'), 'utf8');
   assert.match(session, /renderCamera: \(\) => svc\.cams\.active\(\)/);
 });
 
@@ -242,6 +242,6 @@ test('timeScale: fixed systems, physics and shots all step on the one sim clock'
     'realtime systems keep the raw tick',
   );
   assert.equal(game.timeScale, 0.3, 'K.timeScale is stored on the game');
-  const session = readFileSync(path.join(repoRoot, 'demo/platform/session.js'), 'utf8');
+  const session = readFileSync(path.join(repoRoot, 'showcase/demo/platform/session.js'), 'utf8');
   assert.match(session, /frameUpdate\?\.\(dt \* run\.game\.speed \* run\.game\.timeScale\)/);
 });

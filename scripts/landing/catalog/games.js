@@ -5,8 +5,8 @@
  *
  * Ashfox has no game, simulation or cinematic concept: these rows only name which
  * compiled catalog assets a game pulls in. Game logic (physics, player controller, AI,
- * HUD) lives in the repository `demo/` tree (`demo/games/`). Each game folder's `meta.json` is the
- * single asset source: this module scans `demo/games/<dir>/meta.json` in directory
+ * HUD) lives in the repository `showcase/demo/` tree (`showcase/demo/games/`). Each game folder's `meta.json` is the
+ * single asset source: this module scans `showcase/demo/games/<dir>/meta.json` in directory
  * order, so adding a game needs no edit here. The landing build resolves every required
  * id to its catalog href and fails when one is missing; `assets.optional` ids are warned
  * about and omitted until they are authored.
@@ -14,7 +14,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const GAMES_DIR = path.join(__dirname, '../../../demo/games');
+const GAMES_DIR = path.join(__dirname, '../../../showcase/demo/games');
 const KINDS = ['models', 'vfx', 'sounds'];
 
 const idList = (value, where) => {

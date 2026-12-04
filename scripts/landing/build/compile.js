@@ -69,7 +69,17 @@ const collectWorldPackage = (dir, expId, outputRelDir) => {
 };
 
 const compileAllAssets = async (root, temp) => {
-  fs.cpSync(path.join(root, 'showcase'), path.join(temp, 'showcase'), { recursive: true });
+  const showcaseRoot = path.join(root, 'showcase');
+  fs.cpSync(showcaseRoot, path.join(temp, 'showcase'), {
+    recursive: true,
+    filter: (src) => {
+      const rel = path.relative(showcaseRoot, src).replace(/\\/g, '/');
+      return (
+        rel === '' ||
+        (rel !== 'demo' && !rel.startsWith('demo/') && rel !== 'dist' && !rel.startsWith('dist/'))
+      );
+    },
+  });
   // Main showcase plus every per-game pack workspace under showcase/packs/*.
   const byId = await collectExportDirectories(listShowcaseWorkspaces(root), temp);
   const compiled = new Map();
