@@ -7,6 +7,7 @@ import { compileFailure } from '../compiler/directory/registry';
 import type { StructureAuditEvaluator } from '../compiler/structure/contract';
 import type { DirectoryFile, DirectoryWorkspace } from '../project/directory/contract';
 import type { SourceFailure } from '../project/source/failure';
+import { resolveSettings, type AshfoxSettingsOverride } from '../settings';
 import { emitVfxGlb } from './targets/gltf/vfx/vfxGltf';
 import { buildWorldGltfBundle, type WorldGltfBundle } from './targets/gltf/world/worldGltf';
 
@@ -43,10 +44,13 @@ export type DirectoryCompilation =
     }
   | { readonly ok: false; readonly diagnostics: readonly SourceFailure[] };
 
-const attachProductExports = (product: CompiledDirectoryProduct): DirectoryProduct => {
+const attachProductExports = (
+  product: CompiledDirectoryProduct,
+  settings?: AshfoxSettingsOverride,
+): DirectoryProduct => {
   if (product.kind === 'vfx') return { ...product, glb: emitVfxGlb(product.vfx) };
   if (product.kind === 'world') {
-    const bundle = buildWorldGltfBundle(product.world);
+    const bundle = buildWorldGltfBundle(product.world, settings);
     return { ...product, bundle, audit: evaluateWorldAudit(product.world, bundle) };
   }
   return product;
@@ -59,6 +63,7 @@ export const exportDirectoryWorkspace = (
   evaluateStructureAudit: StructureAuditEvaluator,
   useCache = true,
   virtualLibraries?: ReadonlyMap<string, string>,
+  settings?: AshfoxSettingsOverride,
 ): DirectoryCompilation => {
   const compiled = compileDirectoryWorkspace(
     configuration,
@@ -66,12 +71,19 @@ export const exportDirectoryWorkspace = (
     evaluateStructureAudit,
     useCache,
     virtualLibraries,
+    settings,
   );
   if (!compiled.ok) return compiled;
+  const exportSettings =
+    compiled.config.settings || settings
+      ? resolveSettings(compiled.config.settings, settings)
+      : undefined;
   try {
     return {
       ...compiled,
-      products: Object.freeze(compiled.products.map(attachProductExports)),
+      products: Object.freeze(
+        compiled.products.map((p) => attachProductExports(p, exportSettings)),
+      ),
     };
   } catch (error) {
     return compileFailure(error);

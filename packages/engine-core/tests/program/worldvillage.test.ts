@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { compileDirectoryWorkspace, prepareWorldWorkspaceEntry } from '../../src';
 import { evaluateWorldAudit } from '../../src/audit/world';
 import { compileWorld } from '../../src/compiler/world';
 import { isPointInPlacement } from '../../src/compiler/world/footprint';
+import { compileNavGraph } from '../../src/compiler/world/navGraph';
+import { isWalkableLink } from '../../src/compiler/world/walkability';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import {
   renderWorldPerspectivePng,
@@ -181,6 +184,23 @@ for (const [plan, center] of [
     const pathToPlaza = findWorldPath(prod.navGraph, p.doorThreshold!, oakford.village.plazaCenter);
     assert.equal(pathToPlaza.found, true, `${plan}: entrance ${p.alias} must reach plaza`);
   }
+  const nodesById = new Map(prod.navGraph.nodes.map((n) => [n.id, n]));
+  for (const edge of prod.navGraph.edges) {
+    if (
+      !edge.from.startsWith('settlement:') &&
+      !edge.from.startsWith('lane:') &&
+      !edge.to.startsWith('entrance:')
+    ) {
+      continue;
+    }
+    const a = nodesById.get(edge.from)!;
+    const b = nodesById.get(edge.to)!;
+    assert.equal(
+      isWalkableLink(prod, a.position[0], a.position[2], b.position[0], b.position[2]),
+      true,
+      `${plan}: village nav edge ${edge.from} -> ${edge.to} must stay walkable`,
+    );
+  }
   // Dressing props never overlap building footprints.
   for (const prop of oakford.village.props) {
     assert.equal(
@@ -253,5 +273,144 @@ assert.equal(
 );
 assert.ok(renderWorldTopMapPng(highProd, 256).byteLength > 500);
 assert.ok(renderWorldPerspectivePng(highProd, 320, 200).byteLength > 500);
+
+// 5. Village nav graph preserves curved lane bends around buildings so edges never cut across unwalkable ground.
+const flatProd = compileTestWorld(
+  parseWorldSource(
+    `ashfox 1
+world flat_bend_probe {
+  terrain { size = 128u; chunk_size = 64u; seed = 7; sea_level = 0; ocean_floor = -8; hydrology { rivers = 0; lakes = false; } }
+  region meadow { landform = continent; at = (0, 0); radius = 90; elevation = 10; climate = temperate; blend = 0; ruggedness = 0; }
+}`,
+    'flat_bend_probe.ashfox',
+  ),
+  {},
+);
+const flatBase = highProd.settlements[0]!;
+const curveSettlement = {
+  ...flatBase,
+  name: 'bent_hamlet',
+  at: [0, 0] as const,
+  padElevation: 10,
+  placements: [
+    {
+      ...flatBase.placements[0]!,
+      alias: 'blocker',
+      position: [0, 10, 12] as const,
+      facingDeg: 0,
+      padElevation: 10,
+      footprint: [14, 12] as const,
+      doorThreshold: [0, 4] as const,
+    },
+    {
+      ...flatBase.placements[1]!,
+      alias: 'north_forge',
+      position: [0, 10, 34] as const,
+      facingDeg: 0,
+      padElevation: 10,
+      footprint: [12, 10] as const,
+      doorThreshold: [0, 26] as const,
+    },
+  ],
+  village: {
+    ...flatBase.village!,
+    plan: 'plaza_ring' as const,
+    plazaCenter: [0, 0] as const,
+    lanes: [
+      {
+        id: 'lane_north',
+        targetAlias: 'north_forge',
+        width: 3,
+        points: [
+          [0, 10, 0],
+          [12, 10, 4],
+          [14, 10, 14],
+          [12, 10, 22],
+          [0, 10, 26],
+        ] as const,
+      },
+    ],
+  },
+};
+const curvedNav = compileNavGraph(flatProd.heightfield, [curveSettlement], [], [], [], [], []);
+const curvedNodes = new Map(curvedNav.nodes.map((n) => [n.id, n]));
+const curvedWalkCtx = {
+  heightfield: flatProd.heightfield,
+  settlements: [curveSettlement],
+  bridges: [],
+};
+assert.ok(
+  curvedNav.nodes.some((n) => n.id.startsWith('lane:bent_hamlet:north_forge:')),
+  'blocked straight shot emits intermediate lane bend node(s)',
+);
+for (const edge of curvedNav.edges) {
+  const a = curvedNodes.get(edge.from)!;
+  const b = curvedNodes.get(edge.to)!;
+  assert.equal(
+    isWalkableLink(curvedWalkCtx, a.position[0], a.position[2], b.position[0], b.position[2]),
+    true,
+    `curved village edge ${edge.from} -> ${edge.to} must stay walkable`,
+  );
+}
+assert.equal(findWorldPath(curvedNav, [0, 26], [0, 0]).found, true);
+
+// 6. Production directory/entry world compilers honor workspace config.settings and runtime settings override.
+const dirConfig = JSON.stringify({
+  format: 'ashfox-workspace',
+  version: 2,
+  name: 'village-settings-dir',
+  packages: [
+    {
+      name: 'world_pkg',
+      root: 'assets/worlds',
+      manifest: {
+        format: 'ashfox-package',
+        version: 1,
+        dependencies: [],
+        entries: [{ name: 'village_dir', path: 'village_dir.ashfox' }],
+        modules: [],
+      },
+    },
+  ],
+  include: ['assets/**/*.ashfox'],
+  ignore: [],
+  build: { directory: 'build' },
+  exports: [],
+  settings: { world: { village: { dressing: 'low' } } },
+});
+const dirFiles = [
+  {
+    path: 'assets/worlds/village_dir.ashfox',
+    source: `ashfox 1
+world village_dir {
+  terrain { size = 128u; chunk_size = 64u; seed = 21; sea_level = 0; ocean_floor = -16; hydrology { rivers = 1; lakes = true; } }
+  region slope_hills { landform = continent; at = (0, 0); radius = 60; elevation = 42; climate = temperate; blend = 12; ruggedness = 0.5; }
+  settlement ridge_hamlet {
+    at = (-16, -16);
+    plan = hillside;
+    center = hearth;
+  }
+}`,
+  },
+];
+const dirLow = compileDirectoryWorkspace(dirConfig, dirFiles);
+assert.equal(dirLow.ok, true);
+const dirLowProd = dirLow.products.find((p) => p.kind === 'world')!;
+assert.equal(dirLowProd.world.settlements[0]!.village!.dressing, 'low');
+const dirHigh = compileDirectoryWorkspace(dirConfig, dirFiles, undefined, {
+  world: { village: { dressing: 'high' } },
+});
+assert.equal(dirHigh.ok, true);
+const dirHighProd = dirHigh.products.find((p) => p.kind === 'world')!;
+assert.equal(dirHighProd.world.settlements[0]!.village!.dressing, 'high');
+assert.ok(
+  dirHighProd.world.settlements[0]!.village!.props.length >
+    dirLowProd.world.settlements[0]!.village!.props.length,
+);
+const prepHigh = prepareWorldWorkspaceEntry(dirConfig, dirFiles, undefined, {
+  world: { village: { dressing: 'high' } },
+});
+assert.equal(prepHigh.ok, true);
+assert.equal(prepHigh.world.settlements[0]!.village!.dressing, 'high');
 
 console.log('worldvillage tests ok');

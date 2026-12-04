@@ -13,16 +13,37 @@ import {
 const STONE_SURFACE = 2;
 const COBBLE_SURFACE = 0;
 
+const isNearAnyDoor = (wx: number, wz: number, entries: PlannedVillage['entries']): boolean => {
+  for (const e of entries) {
+    if (Math.hypot(wx - e.doorThreshold[0], wz - e.doorThreshold[1]) <= 1.8) return true;
+  }
+  return false;
+};
+
+const isCellBlockedByVillageEntry = (
+  wx: number,
+  wz: number,
+  entry: PlannedVillage['entries'][number],
+  entries: PlannedVillage['entries'],
+  margin: number,
+): boolean => {
+  if (isPointInPlacement(entry.placement, wx, wz, 0)) return true;
+  return !isNearAnyDoor(wx, wz, entries) && isPointInPlacement(entry.placement, wx, wz, margin);
+};
+
 const buildVillageFootprintMask = (village: PlannedVillage, env: VillageTerrainEnv): Uint8Array => {
   const mask = new Uint8Array(env.gridSize * env.gridSize);
+  const margin = Math.max(0.75, env.cellSize * 0.5);
   for (const e of village.entries) {
-    const reach = Math.hypot(e.placement.footprint[0], e.placement.footprint[1]) * 0.5 + 1;
+    const reach = Math.hypot(e.placement.footprint[0], e.placement.footprint[1]) * 0.5 + margin + 1;
     for (let gz = 0; gz < env.gridSize; gz += 1) {
       const wz = gridWorldCoord(gz, env.gridSize, env.size);
       if (Math.abs(wz - e.placement.position[2]) > reach) continue;
       for (let gx = 0; gx < env.gridSize; gx += 1) {
         const wx = gridWorldCoord(gx, env.gridSize, env.size);
-        if (isPointInPlacement(e.placement, wx, wz, 0.35)) mask[gz * env.gridSize + gx] = 1;
+        if (isCellBlockedByVillageEntry(wx, wz, e, village.entries, margin)) {
+          mask[gz * env.gridSize + gx] = 1;
+        }
       }
     }
   }

@@ -15,7 +15,7 @@ const buildWorldEntryProduct = async (
   files: readonly DirectoryFile[],
   settings?: AshfoxSettingsOverride,
 ): Promise<ProductByKind['world']> => {
-  const prepared = prepareWorldWorkspaceEntry(configuration, files);
+  const prepared = prepareWorldWorkspaceEntry(configuration, files, undefined, settings);
   if (!prepared.ok) throw failureFromDiagnostics(prepared.diagnostics);
   const bundle = await compileWorldBundleParallel(
     prepared.world,

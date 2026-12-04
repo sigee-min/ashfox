@@ -25,6 +25,7 @@ import type { VfxRuntimeSpec } from '../../vfx/specEmit';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import type { SpriteProduct } from '../sprite/contract';
 import type { StructureAuditEvaluator, StructureProduct } from '../structure/contract';
+import type { AshfoxSettingsOverride } from '../../settings';
 import type { WorldProduct } from '../world';
 import type { DirectoryWorkspaceCache } from './cache';
 import type { DirectoryEntry } from './checks';
@@ -91,6 +92,7 @@ interface DomainCompileContext {
   readonly evaluateStructureAudit: StructureAuditEvaluator;
   readonly preparedSounds: ReadonlyMap<string, PreparedSound>;
   readonly nonModelPaths: Set<string>;
+  readonly settings?: AshfoxSettingsOverride;
 }
 
 type DomainCompiledOutcome =
@@ -149,12 +151,14 @@ export const createDomainCompileContext = (
   evaluateStructureAudit: StructureAuditEvaluator,
   nonModelPaths: Set<string>,
   cache?: DirectoryWorkspaceCache,
+  settings?: AshfoxSettingsOverride,
 ): DomainCompileContext => ({
   filesByPath,
   cache,
   evaluateStructureAudit,
   preparedSounds: prepareSoundEntries(entries, kinds, filesByPath),
   nonModelPaths,
+  settings,
 });
 
 const compileSpriteDomain = (
@@ -288,7 +292,7 @@ const compileWorldDomain = (
   entry: DirectoryEntry,
   ctx: DomainCompileContext,
 ): DomainCompiledOutcome => {
-  const compiled = prepareDirectoryWorld(ctx.filesByPath, entry.path);
+  const compiled = prepareDirectoryWorld(ctx.filesByPath, entry.path, ctx.settings);
   return {
     ok: true,
     id: compiled.world.id,

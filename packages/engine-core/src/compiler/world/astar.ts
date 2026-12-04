@@ -234,12 +234,20 @@ const sampleAndClampPolyline = (
 };
 
 const routeSplinePoints = (opts: RoadRouteOptions): [number, number][] => {
+  const buildings = opts.buildings;
+  const isBlocked = buildings
+    ? (x: number, z: number): boolean => {
+        const [gx, gz] = worldToCell(x, z, opts.gridSize, opts.size);
+        return Boolean(buildings[gz * opts.gridSize + gx]);
+      }
+    : undefined;
   const splinePts: [number, number][] = [];
   for (let i = 0; i < opts.waypoints.length - 1; i += 1) {
     const leg = smoothLegToSpline(
       runAStarLeg(opts.waypoints[i]!, opts.waypoints[i + 1]!, opts),
       opts.cellSize,
       opts.width,
+      isBlocked,
     );
     const prev = splinePts[splinePts.length - 1];
     if (prev && leg.length > 0 && Math.hypot(leg[0]![0] - prev[0], leg[0]![1] - prev[1]) <= 1e-4) {

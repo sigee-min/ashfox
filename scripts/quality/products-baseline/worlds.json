@@ -12,9 +12,9 @@
         {
           "entry": "worlds/aethelgard_openworld",
           "kind": "world",
-          "world": "381147d3f3937c72fe3db819c9cf55b37bcc2d50a3aee3a8898807c3bef728a1",
-          "bundle": "bf3ede7ddc03bf301d40a58535bb7b975557eab28ada9a20160a2c33b535bb84",
-          "audit": "12f5d0d9a2c09e408482defa360d57a132c584269dcbb539a950da2a27bb5d68"
+          "world": "bc233b160a63e1cf3822ee4673d0eac82c387433792e466f6cbf9cf4e71c04ac",
+          "bundle": "a4d1ac650b887e8e599760af944efd3bab781c2ef39928f43a2c37b14dc72577",
+          "audit": "d896f90d4a9a0ab6a8677320ba37926e3adc12c43b2c95045d8f3cb983c0d537"
         },
         {
           "entry": "worlds/frostspire_basin",
@@ -34,7 +34,7 @@
       "files": [
         {
           "path": "assets/aethelgard_openworld/aethelgard_openworld.world.json",
-          "sha256": "6bb510f28e8ee7937e96ec70ff0c57f4099bb3cceb94370d25f238af8fa45008"
+          "sha256": "04d17608d8909503e5cea264d3c977bed10999d0af0f8d3263b184070a26bcaf"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_0_0.glb",
@@ -70,11 +70,11 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_0_2.glb",
-          "sha256": "21e34a14f638eb984c79cca77f7c21ce7404c63df2a19e51c8c4ece02b1d23c2"
+          "sha256": "086050ed2fae2e25e7fa66e38948e18c402de05e21a6235df0aa6d0fe7aff09b"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_0_2.height.bin",
-          "sha256": "33e3b8f51a9629279c983c13e547b446ace8b271495fa2812b556220e65cd31a"
+          "sha256": "6648ccf35adb8f927e4d9e9fa87dc43fd20aa84cb247aaab9d09863d3a8f02e6"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_0_2.meta.json",
@@ -82,7 +82,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_0_2.nav.bin",
-          "sha256": "2c845c0ec66e2ced16cdf3f66c976074f40d8ed9035d34afd85dc55807343d7e"
+          "sha256": "1016b57ac19d773e574838649c164fc4cad7b79f0e1f223b279055bbdaf141bf"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_0_3.glb",
@@ -134,11 +134,11 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_2.glb",
-          "sha256": "b70d33547bbe7884e7a2a49c5889dfd71fc97557f1c5e7b7b5d1f95294db3a94"
+          "sha256": "bbe428ed4315c78619a0229fd4edfcf9206b677e694c7adc8ada83d1d7325319"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_2.height.bin",
-          "sha256": "e406eccb0633b3bc7dc8dbc07a46355a318a602d7354ce58ab35d8abe6b55cb5"
+          "sha256": "616da3b9d8cc2ab36dcd845dc5e6dd50ac9791a6e91d50104b6c125235deadc1"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_2.meta.json",
@@ -146,7 +146,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_2.nav.bin",
-          "sha256": "2653cf218233a2c560b6b0b50277d4a043741f061b8778f29cebf35faf349119"
+          "sha256": "4f423d51f07e1f54bd116aae08ad4b7c4fac905a35c91d3df23edf32a41d814e"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_1_3.glb",
@@ -198,11 +198,11 @@
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_2.glb",
-          "sha256": "9b7750a8fc2509b0f26128f48899cc006416e78fd360f3f581a95e5b19c34406"
+          "sha256": "eea38bf9b260d5ab45069821c9d3e72682e297de5cc72a8e7bac3def38df359c"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_2.height.bin",
-          "sha256": "11325650753113566e90e73511f4ac10395bb04b9d85f0946789e6bf83c50e78"
+          "sha256": "45a4e8ac893ae092aa2e8dc7756d68c053f76879bbbc19dfa34810fcb74f64b2"
         },
         {
           "path": "assets/aethelgard_openworld/chunks/c_2_2.meta.json",
@@ -310,7 +310,7 @@
         },
         {
           "path": "assets/aethelgard_openworld/world_horizon.glb",
-          "sha256": "923890951140206e94158fca33479abc92b6b0a9b75f74b7c212043eefb01108"
+          "sha256": "e30ce2c0c3b2e0a4337c8ea8fb9e860fb02060db7b93c390974bf246d31b89fc"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_0_0.glb",

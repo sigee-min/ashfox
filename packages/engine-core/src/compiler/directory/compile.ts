@@ -19,6 +19,7 @@ import {
 } from '../../project/workspace';
 import { sha256Digest } from '../../provenance/digest';
 import type { WorldSourceUnit } from '../../project/world';
+import { resolveSettings, type AshfoxSettingsOverride } from '../../settings';
 import type { WorldProduct } from '../world';
 import type { StructureAuditEvaluator } from '../structure/contract';
 import { createDirectoryWorkspaceCache, type DirectoryWorkspaceCache } from './cache';
@@ -88,6 +89,7 @@ const runEntryLoop = (
   filesByPath: Files,
   evaluateStructureAudit: StructureAuditEvaluator,
   cache: DirectoryWorkspaceCache | undefined,
+  settings?: AshfoxSettingsOverride,
 ): EntryOutput | DirectoryFailure => {
   const output: EntryOutput = {
     products: [],
@@ -102,6 +104,7 @@ const runEntryLoop = (
     evaluateStructureAudit,
     output.nonModelPaths,
     cache,
+    settings,
   );
   for (const e of entries) {
     const domainKind = resolveDomainKind(kinds.get(e.path));
@@ -121,9 +124,10 @@ const compileEntries = (
   filesByPath: Files,
   evaluateStructureAudit: StructureAuditEvaluator,
   cache?: DirectoryWorkspaceCache,
+  settings?: AshfoxSettingsOverride,
 ): EntryOutput | DirectoryFailure => {
   const kinds = new Map(entries.map((e) => [e.path, entryTopKind(e.path, filesByPath, cache)]));
-  return runEntryLoop(entries, kinds, filesByPath, evaluateStructureAudit, cache);
+  return runEntryLoop(entries, kinds, filesByPath, evaluateStructureAudit, cache, settings);
 };
 
 const evaluateCueLinks = (
@@ -194,14 +198,21 @@ export const computeDirectoryBuildIdentity = (
   return { sourceHash, buildKey };
 };
 
-const compileDirectory = (
+const resolveWorkspaceSettings = (
+  config: DirectoryWorkspace,
+  settings?: AshfoxSettingsOverride,
+): AshfoxSettingsOverride | undefined =>
+  config.settings || settings ? resolveSettings(config.settings, settings) : undefined;
+
+const prepareWorkspaceInputs = (
   configuration: string,
   files: readonly DirectoryFile[],
-  evaluateStructureAudit: StructureAuditEvaluator,
   useCache: boolean,
   virtualLibraries?: ReadonlyMap<string, string>,
-): DirectoryCompilation => {
+  settings?: AshfoxSettingsOverride,
+) => {
   const config = readDirectoryWorkspace(configuration);
+  const effectiveSettings = resolveWorkspaceSettings(config, settings);
   const effectiveFiles = mergeVirtualLibraryFiles(files, virtualLibraries, (path, source) => ({
     path,
     source,
@@ -216,15 +227,32 @@ const compileDirectory = (
     entries.map((e) => e.path),
     cache,
   );
-  const modFailure = checkDirectoryModularity(effectiveFiles);
-  if (modFailure) return modFailure;
-  const output = compileEntries(entries, filesByPath, evaluateStructureAudit, cache);
+  const failure = checkDirectoryModularity(effectiveFiles);
+  return { failure, config, effectiveSettings, effectiveFiles, filesByPath, entries, cache };
+};
+
+const compileDirectory = (
+  configuration: string,
+  files: readonly DirectoryFile[],
+  evaluateStructureAudit: StructureAuditEvaluator,
+  useCache: boolean,
+  virtualLibraries?: ReadonlyMap<string, string>,
+  settings?: AshfoxSettingsOverride,
+): DirectoryCompilation => {
+  const prep = prepareWorkspaceInputs(configuration, files, useCache, virtualLibraries, settings);
+  if (prep.failure) return prep.failure;
+  const { config, effectiveSettings, effectiveFiles, filesByPath, entries, cache } = prep;
+  const output = compileEntries(
+    entries,
+    filesByPath,
+    evaluateStructureAudit,
+    cache,
+    effectiveSettings,
+  );
   if ('ok' in output) return output;
   const modelFailure = compileModels(config, effectiveFiles, filesByPath, output, cache);
   if (modelFailure) return modelFailure;
-  const productsByEntry = new Map(
-    output.products.map((product) => [entryKey(product.entry), product]),
-  );
+  const productsByEntry = new Map(output.products.map((p) => [entryKey(p.entry), p]));
   directoryCompilationExportsCheck(
     config,
     productsByEntry,
@@ -268,28 +296,17 @@ export const prepareWorldWorkspaceEntry = (
   configuration: string,
   files: readonly DirectoryFile[],
   virtualLibraries?: ReadonlyMap<string, string>,
+  settings?: AshfoxSettingsOverride,
 ): PreparedWorldWorkspace => {
   try {
-    const config = readDirectoryWorkspace(configuration);
-    const effectiveFiles = mergeVirtualLibraryFiles(files, virtualLibraries, (path, source) => ({
-      path,
-      source,
-    }));
-    assertSourceBudget(effectiveFiles);
-    const filesByPath = declaredFiles(config, effectiveFiles);
-    const entries = declaredEntries(config);
-    validateCanonicalLayout(
-      config,
-      filesByPath,
-      entries.map((e) => e.path),
-    );
-    const modFailure = checkDirectoryModularity(effectiveFiles);
-    if (modFailure) return modFailure;
+    const prep = prepareWorkspaceInputs(configuration, files, false, virtualLibraries, settings);
+    if (prep.failure) return prep.failure;
+    const { config, effectiveSettings, filesByPath, entries } = prep;
     const target = entries[0]!;
     if (entries.length !== 1 || entryTopKind(target.path, filesByPath) !== 'world') {
       throw new Error('Expected single world workspace entry');
     }
-    const prepared = prepareDirectoryWorld(filesByPath, target.path);
+    const prepared = prepareDirectoryWorld(filesByPath, target.path, effectiveSettings);
     if (prepared.unit.id !== target.entry.entryName) {
       throw new Error(`Entry name must match world id: ${target.path}`);
     }
@@ -319,6 +336,7 @@ export const compileDirectoryWorkspace = (
   evaluateStructureAudit: StructureAuditEvaluator,
   useCache = true,
   virtualLibraries?: ReadonlyMap<string, string>,
+  settings?: AshfoxSettingsOverride,
 ): DirectoryCompilation => {
   try {
     return compileDirectory(
@@ -327,6 +345,7 @@ export const compileDirectoryWorkspace = (
       evaluateStructureAudit,
       useCache,
       virtualLibraries,
+      settings,
     );
   } catch (error) {
     return compileFailure(error);

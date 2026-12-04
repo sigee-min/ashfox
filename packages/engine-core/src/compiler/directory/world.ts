@@ -2,6 +2,7 @@ import type { DirectoryFile } from '../../project/directory/contract';
 import { parseStructureSource } from '../../project/structure';
 import { parseWorldSource, type WorldSourceUnit } from '../../project/world';
 import { failWorldImport } from '../../project/world/parseSpec';
+import type { AshfoxSettingsOverride } from '../../settings';
 import { compileWorld, type WorldProduct, type WorldStructureCatalog } from '../world';
 import { resolveStructureImportPath } from './structureCustom';
 
@@ -47,12 +48,17 @@ export const resolveWorldStructures = (
 export const prepareDirectoryWorld = (
   filesByPath: ReadonlyMap<string, DirectoryFile>,
   entryPath: string,
+  settings?: AshfoxSettingsOverride,
 ): DirectoryWorldPrepared => {
   const file = filesByPath.get(entryPath);
   if (!file) throw new Error(`Missing world entry file: ${entryPath}`);
   const unit = parseWorldSource(file.source, entryPath);
   const resolved = resolveWorldStructures(unit, entryPath, (path) => filesByPath.get(path)?.source);
   const paths: ReadonlySet<string> = new Set([entryPath, ...resolved.paths]);
-  const world = compileWorld(unit, { structures: resolved.structures, file: entryPath });
+  const world = compileWorld(unit, {
+    structures: resolved.structures,
+    file: entryPath,
+    ...(settings ? { settings } : {}),
+  });
   return { unit, world, paths };
 };

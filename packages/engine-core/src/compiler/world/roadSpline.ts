@@ -174,15 +174,53 @@ const relaxControlPoints2d = (pts: [number, number][], passes: number): [number,
   return out;
 };
 
+const isSegmentBlocked = (
+  a: readonly [number, number],
+  b: readonly [number, number],
+  isBlocked: (x: number, z: number) => boolean,
+  step: number,
+): boolean => {
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const n = Math.max(1, Math.ceil(len / step));
+  for (let s = 0; s <= n; s += 1) {
+    const t = s / n;
+    if (isBlocked(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)) return true;
+  }
+  return false;
+};
+
+const isPolylineBlocked = (
+  pts: readonly (readonly [number, number])[],
+  isBlocked: (x: number, z: number) => boolean,
+  cellSize: number,
+): boolean => {
+  const step = Math.max(0.5, cellSize * 0.5);
+  for (let i = 0; i < pts.length; i += 1) {
+    if (isBlocked(pts[i]![0], pts[i]![1])) return true;
+    if (i > 0 && isSegmentBlocked(pts[i - 1]!, pts[i]!, isBlocked, step)) return true;
+  }
+  return false;
+};
+
 /** Converts an 8-dir A* polyline into a Douglas-Peucker + Centripetal Catmull-Rom + arc-length resampled spline. */
 export const smoothLegToSpline = (
   raw: readonly (readonly [number, number])[],
   cellSize: number,
   width: number,
+  isBlocked?: (x: number, z: number) => boolean,
 ): [number, number][] => {
   const eps = Math.max(2.0, Math.min(cellSize * 2.8, width * 0.7));
   const maxCtrlSpan = Math.max(12, cellSize * 7);
   const ctrl = relaxControlPoints2d(simplifyAndSubdivide2d(raw, eps, maxCtrlSpan), 2);
-  const dense = sampleCatmullRomCurve(ctrl, cellSize);
-  return resampleByArcLength2d(dense, cellSize);
+  const smoothed = resampleByArcLength2d(sampleCatmullRomCurve(ctrl, cellSize), cellSize);
+  if (!isBlocked || !isPolylineBlocked(smoothed, isBlocked, cellSize)) return smoothed;
+  const tightCtrl = simplifyAndSubdivide2d(
+    raw,
+    Math.min(1.0, cellSize * 0.6),
+    Math.max(8, cellSize * 4),
+  );
+  const tight = resampleByArcLength2d(sampleCatmullRomCurve(tightCtrl, cellSize), cellSize);
+  return isPolylineBlocked(tight, isBlocked, cellSize)
+    ? resampleByArcLength2d(raw, cellSize)
+    : tight;
 };

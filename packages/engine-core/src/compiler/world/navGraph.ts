@@ -255,6 +255,79 @@ const appendProximityEdges = (
   }
 };
 
+type NavPoint = readonly [number, number, number];
+type VillageLane = NonNullable<WorldCompiledSettlement['village']>['lanes'][number];
+
+const roundNavPoint = (p: NavPoint): NavPoint => [round2(p[0]), round2(p[1]), round2(p[2])];
+
+const collectVillageLaneWaypoints = (
+  ctx: WorldWalkContext,
+  lane: VillageLane | undefined,
+  hubPos: NavPoint,
+  entPos: NavPoint,
+): readonly NavPoint[] => {
+  const candidates: NavPoint[] = [];
+  let last = hubPos;
+  for (const pt of lane?.points ?? []) {
+    const snapped = snapToWalkable(ctx, pt[0], pt[2], 2);
+    if (!snapped) continue;
+    const pos = roundNavPoint(snapped);
+    if (Math.hypot(pos[0] - last[0], pos[2] - last[2]) < 0.5) continue;
+    candidates.push(pos);
+    last = pos;
+  }
+  const entDist = candidates.length > 0 ? Math.hypot(entPos[0] - last[0], entPos[2] - last[2]) : 1;
+  if (entDist >= 0.5 || candidates.length === 0) {
+    candidates.push(entPos);
+  } else {
+    candidates[candidates.length - 1] = entPos;
+  }
+  return candidates;
+};
+
+const furthestWalkableIndex = (
+  ctx: WorldWalkContext,
+  from: NavPoint,
+  candidates: readonly NavPoint[],
+  startIdx: number,
+): number => {
+  for (let i = candidates.length - 1; i >= startIdx; i -= 1) {
+    const c = candidates[i]!;
+    if (isWalkableLink(ctx, from[0], from[2], c[0], c[2])) return i;
+  }
+  return -1;
+};
+
+const appendVillageLaneChain = (
+  ctx: WorldWalkContext,
+  lanePrefix: string,
+  hub: { readonly id: string; readonly position: NavPoint },
+  ent: { readonly id: string; readonly position: NavPoint },
+  candidates: readonly NavPoint[],
+  graph: { readonly nodes: WorldNavNode[]; readonly edges: WorldNavEdge[] },
+): void => {
+  let cur = hub;
+  let startIdx = 0;
+  let step = 0;
+  while (startIdx < candidates.length) {
+    const nextIdx = furthestWalkableIndex(ctx, cur.position, candidates, startIdx);
+    if (nextIdx < 0) return;
+    const isEnd = nextIdx === candidates.length - 1;
+    const nextPos = candidates[nextIdx]!;
+    const nextId = isEnd ? ent.id : `${lanePrefix}:${step}`;
+    if (!isEnd) graph.nodes.push({ id: nextId, kind: 'junction', position: nextPos });
+    graph.edges.push({
+      from: cur.id,
+      to: nextId,
+      cost: round2(Math.hypot(nextPos[0] - cur.position[0], nextPos[2] - cur.position[2])),
+      kind: 'road',
+    });
+    cur = { id: nextId, position: nextPos };
+    startIdx = nextIdx + 1;
+    step += 1;
+  }
+};
+
 const appendVillageNav = (
   ctx: WorldWalkContext,
   s: WorldCompiledSettlement,
@@ -264,49 +337,29 @@ const appendVillageNav = (
   if (!s.village) return;
   const hubId = `settlement:${s.name}`;
   const hubPos =
+    nodes.find((n) => n.id === hubId)?.position ??
     snapToWalkable(ctx, s.village.plazaCenter[0], s.village.plazaCenter[1], 4) ??
     groundedNavPoint(ctx, s.village.plazaCenter[0], s.village.plazaCenter[1]);
   const lanesByAlias = new Map(
     s.village.lanes.filter((l) => l.targetAlias).map((l) => [l.targetAlias!, l]),
   );
+  const graph = { nodes, edges };
   for (const p of s.placements) {
     const door = p.doorThreshold ?? [p.position[0], p.position[2]];
     const entId = `entrance:${s.name}:${p.alias}`;
-    const entPos =
-      snapToWalkable(ctx, door[0], door[1], 3) ?? groundedNavPoint(ctx, door[0], door[1]);
+    const entPos = roundNavPoint(
+      snapToWalkable(ctx, door[0], door[1], 3) ?? groundedNavPoint(ctx, door[0], door[1]),
+    );
     nodes.push({ id: entId, kind: 'junction', position: entPos });
-    const lane = lanesByAlias.get(p.alias);
-    if (!lane || lane.points.length < 5) {
-      const cost = round2(Math.hypot(entPos[0] - hubPos[0], entPos[2] - hubPos[2]));
-      edges.push({ from: hubId, to: entId, cost, kind: 'road' });
-      continue;
-    }
-    const m = lane.points[Math.floor(lane.points.length * 0.5)]!;
-    const midSnap = snapToWalkable(ctx, m[0], m[2], 2.5);
-    if (!midSnap) {
-      const cost = round2(Math.hypot(entPos[0] - hubPos[0], entPos[2] - hubPos[2]));
-      edges.push({ from: hubId, to: entId, cost, kind: 'road' });
-      continue;
-    }
-    const midId = `lane:${s.name}:${p.alias}:mid`;
-    const midPos: readonly [number, number, number] = [
-      round2(midSnap[0]),
-      round2(midSnap[1]),
-      round2(midSnap[2]),
-    ];
-    nodes.push({ id: midId, kind: 'junction', position: midPos });
-    edges.push({
-      from: hubId,
-      to: midId,
-      cost: round2(Math.hypot(midPos[0] - hubPos[0], midPos[2] - hubPos[2])),
-      kind: 'road',
-    });
-    edges.push({
-      from: midId,
-      to: entId,
-      cost: round2(Math.hypot(entPos[0] - midPos[0], entPos[2] - midPos[2])),
-      kind: 'road',
-    });
+    const candidates = collectVillageLaneWaypoints(ctx, lanesByAlias.get(p.alias), hubPos, entPos);
+    appendVillageLaneChain(
+      ctx,
+      `lane:${s.name}:${p.alias}`,
+      { id: hubId, position: hubPos },
+      { id: entId, position: entPos },
+      candidates,
+      graph,
+    );
   }
 };
 
