@@ -1,5 +1,5 @@
 import { encodeUtf8 } from '@ashfox/internal-contracts';
-import type { SoundRecipe, SoundVariant } from './contract';
+import type { SoundRecipe, SoundVariant, SoundVoice } from './contract';
 
 export const AUDIO_POLICY = 'sound:stereo-fx-whoosh-waveguide-cascade:pcm16';
 
@@ -61,3 +61,25 @@ export const streams =
         domain,
       ]),
     );
+
+/**
+ * The single drift-seed authority: an explicit `drift.seed` wins; otherwise each
+ * voice of each variant gets its own deterministic Perlin curve, so layered
+ * voices and round-robin variants never drift in lockstep.
+ */
+export const resolveDriftSeed = (
+  recipe: SoundRecipe,
+  variant: SoundVariant,
+  voice: SoundVoice,
+): number =>
+  voice.drift?.seed !== undefined
+    ? voice.drift.seed >>> 0
+    : randomSeed([
+        AUDIO_POLICY,
+        recipe.id,
+        recipe.seed,
+        variant.id,
+        variant.seed,
+        voice.id,
+        'drift',
+      ]);

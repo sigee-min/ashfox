@@ -12,12 +12,13 @@ const RATE = 48000;
 const spec = { target: 'cutoff' as const, depth: 0.4, rate: 0.8, seed: 42 };
 const loopFrames = 96000;
 const totalFrames = 120000;
-const startVal = sampleCircularDrift(RATE, 0, totalFrames, spec, loopFrames);
+const startVal = sampleCircularDrift(RATE, 0, totalFrames, spec, 42, loopFrames);
 const endVal = sampleCircularDrift(
   RATE,
   loopFrames / (totalFrames - 1),
   totalFrames,
   spec,
+  42,
   loopFrames,
 );
 assert.ok(
@@ -27,7 +28,8 @@ assert.ok(
 
 // Slope continuity across loop wrap.
 const eps = 1 / (totalFrames - 1);
-const slopeAfter = (sampleCircularDrift(RATE, eps, totalFrames, spec, loopFrames) - startVal) / eps;
+const slopeAfter =
+  (sampleCircularDrift(RATE, eps, totalFrames, spec, 42, loopFrames) - startVal) / eps;
 const slopeBefore =
   (endVal -
     sampleCircularDrift(
@@ -35,6 +37,7 @@ const slopeBefore =
       (loopFrames - 1) / (totalFrames - 1),
       totalFrames,
       spec,
+      42,
       loopFrames,
     )) /
   eps;
@@ -50,7 +53,7 @@ const lr = new Float64Array(2);
 let energy = 0;
 for (let i = 0; i < 4800; i++) {
   const s = Math.sin((2 * Math.PI * 330 * i) / RATE);
-  const d = sampleCircularDrift(RATE, i / 4799, 4800, pitchSpec);
+  const d = sampleCircularDrift(RATE, i / 4799, 4800, pitchSpec, 7);
   pd.process(s, s * 0.8, d, lr);
   assert.ok(Number.isFinite(lr[0]) && Number.isFinite(lr[1]));
   energy += lr[0]! * lr[0]!;

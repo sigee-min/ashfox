@@ -17,8 +17,8 @@ All IDs follow `[a-z][a-z0-9_]{0,31}` and are unique within their owner. Unknown
 | `space` | Optional FDN-8 true-stereo reverb: `space { [preset = <preset>;] [mix = ...;] [decay = ...;] [damping = ...;] [size = ...;] [pre_delay_ms = ...;] [width = ...;] }` |
 | `voice <id> : <type> { ... }` | 1–16 voices, each referenced by at least one `seq` step or `duck` |
 | `seq <id> { ... }` | 1–32 sequences (`start = ...;`, `repeat { count = ...; period = ...; }`, `step <id> { ... }`) |
-| `loop` | Optional `loop { at = <start>..<end>; [xfade = <dur>;] }` (or `playback = oneshot;`, default `oneshot`) |
-| `master` | `master { [gain = <db>; \| target = <lufs>;] peak = <db>; [punch = ...;] [warmth = ...;] [air = ...;] [glue = ...;] [width = ...;] [limit = true;] }`. `target` is the BS.1770 gated loudness of the delivered (post-limiter) PCM, held within 1 LU or the build fails; it cannot be combined with `gain`. |
+| `loop` | Optional `loop { at = <start>..<end>; [xfade = <dur>;] }` (or `playback = oneshot;`, default `oneshot`). Every one-shot ends with a 20 ms fade to zero, so a reverb or FX tail cut by `duration` never clicks. |
+| `master` | `master { [gain = <db>; \| target = <lufs>;] peak = <db>; [punch = ...;] [warmth = ...;] [air = ...;] [glue = ...;] [width = ...;] [limit = true;] }`. `target` is the one loudness authority: one shared trim moves the energy mean of all variants onto it (re-measured after the limiter), so `vary_gain` differences between variants survive; a trim outside -12..+18 dB or a miss above 1 LU fails the build. With `target`, `gain` is a drive into the conditioning stages and does not change output loudness; without `target`, `gain` is the output level. |
 
 ## Units, curves, envelopes, and modules
 
@@ -42,7 +42,7 @@ Inside `voice <id> : <type> { ... }`, declare source fields, a `gain` block or c
   - `: whoosh` / `: aero_whoosh` — `velocity = <ctrl>; [thickness] [doppler] [sweep_pan] [noise_tone]` (velocity-cubed aerodynamic pressure, Strouhal vortex whistle, Doppler shift, and stereo sweep; `velocity` is required for `whoosh`; only `aero_whoosh` may omit it and then uses `velocity = 1.2`).
   - `: waveguide` — `model = string|blade|creak|pipe; pitch = <ctrl>; [damping] [stiffness] [bow_pressure] [brightness]` (dispersive fractional-delay physical waveguide).
 - **Filters & EQ**: `highpass = <ctrl>;`, `lowpass = <ctrl>;`, `filter : <lowpass|highpass|bandpass|notch> { cutoff = <ctrl>; [q = <ctrl>;] }` (or inline `cutoff = <ctrl>; [q = <ctrl>;]` for bandpass), `eq { [low = (hz, db);] [mid = (hz, db, q);] [high = (hz, db);] }`.
-- **Drive & FX**: `drive : <tape|tube|grit|fold> { amount = <0..10>; }` (or `drive = <0..10>;`), repeatable `fx : <chorus|phaser|delay|shimmer> { ... }` (`time_ms`, `ping_pong`, `shift_semitones`, `damping = <hz>`), `pan = <ctrl>;` (`-1..1`), `duck { by = <voice>; amount = <0..1>; release_ms = <5..2000ms>; }`, `drift { target = <gain|cutoff|pitch|pan>; depth = <0..1>; [rate = <0.05..20hz>;] [seed = <int>;] }`.
+- **Drive & FX**: `drive : <tape|tube|grit|fold> { amount = <0..10>; }` (or `drive = <0..10>;`), repeatable `fx : <chorus|phaser|delay|shimmer> { ... }` (`time_ms`, `ping_pong`, `shift_semitones`, `damping = <hz>`), `pan = <ctrl>;` (`-1..1`), `duck { by = <voice>; amount = <0..1>; release_ms = <5..2000ms>; }`, `drift { target = <gain|cutoff|pitch|pan>; depth = <0..1>; [rate = <0.05..20hz>;] [seed = <int>;] }` (without `seed`, each voice of each variant gets its own deterministic drift curve).
 
 ## Sequences, space, loops, and audit
 

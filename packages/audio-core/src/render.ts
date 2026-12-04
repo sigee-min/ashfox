@@ -11,6 +11,7 @@ import {
   createPitchDrift,
   sampleCircularDrift,
 } from './mod';
+import { resolveDriftSeed } from './random';
 import { readRecipe } from './read';
 import { schedule, type Event } from './schedule';
 import { createSourceSampler } from './sourceFactory';
@@ -67,12 +68,13 @@ interface ControlCache {
   readonly hasDrift: boolean;
   readonly gainIsScalar: boolean;
   readonly scalarGain: number;
+  readonly driftSeed: number;
   driftVal: number;
   gainDrift: number;
   cutoffScale: number;
 }
 
-const createControlCache = (event: Event, channels: 1 | 2): ControlCache => {
+const createControlCache = (event: Event, channels: 1 | 2, driftSeed: number): ControlCache => {
   const { voice } = event;
   const panLR = new Float64Array([1, 1]);
   const panDynamic =
@@ -88,6 +90,7 @@ const createControlCache = (event: Event, channels: 1 | 2): ControlCache => {
     hasDrift: voice.drift !== undefined,
     gainIsScalar,
     scalarGain: gainIsScalar ? (voice.gain as number) * event.gain : event.gain,
+    driftSeed,
     driftVal: 0,
     gainDrift: 1,
     cutoffScale: 1,
@@ -113,6 +116,7 @@ const refreshControlBlock = (
       (start + i) / timelineSpan,
       totalFrames,
       voice.drift,
+      ctrl.driftSeed,
       loopFrames,
     );
     if (voice.drift.target === 'cutoff') ctrl.cutoffScale = 2 ** ctrl.driftVal;
@@ -163,6 +167,34 @@ const writeFrame = (
   }
 };
 
+/**
+ * Source sampler for one event. Pitch drift is a centred delay line, so the
+ * source runs `latency` frames ahead of it: output frame i reads source frame
+ * i (no fixed latency, the envelope attack stays on the transient).
+ */
+const createVoiceSampler = (
+  event: Event,
+  rate: number,
+  channels: 1 | 2,
+  ctrl: ControlCache,
+): ReturnType<typeof createSourceSampler> => {
+  const sampler = createSourceSampler(event, rate, channels);
+  const { voice, frames: length } = event;
+  if (voice.drift?.target !== 'pitch') return sampler;
+  const drift = createPitchDrift(rate, voice.drift);
+  const lead = Math.min(drift.latency, length);
+  const lr = new Float64Array(2);
+  for (let i = 0; i < lead; i++) {
+    sampler(i, lr);
+    drift.process(lr[0]!, lr[1]!, 0, lr);
+  }
+  return (i, out) => {
+    if (i + lead < length) sampler(i + lead, out);
+    else out.fill(0);
+    drift.process(out[0]!, out[1]!, ctrl.driftVal, out);
+  };
+};
+
 const renderEventIntoVoice = (
   event: Event,
   rate: number,
@@ -170,13 +202,13 @@ const renderEventIntoVoice = (
   totalFrames: number,
   loopFrames: number | undefined,
   voiceBuf: Float64Array,
+  driftSeed: number,
 ): void => {
   const { voice, frames: length, start } = event;
-  const sampler = createSourceSampler(event, rate, channels);
   const filters = createStereoFilterBank(voice, rate);
   const fxRack = createVoiceFxRack(voice, rate);
-  const pitchDrift = voice.drift?.target === 'pitch' ? createPitchDrift(rate, voice.drift) : null;
-  const ctrl = createControlCache(event, channels);
+  const ctrl = createControlCache(event, channels, driftSeed);
+  const sampler = createVoiceSampler(event, rate, channels, ctrl);
   const lr = new Float64Array(2);
   const invLen = 1 / Math.max(1, length - 1);
   const end = Math.min(length, totalFrames - start);
@@ -186,7 +218,6 @@ const renderEventIntoVoice = (
       refreshControlBlock(event, i, invLen, rate, totalFrames, loopFrames, filters, ctrl);
     }
     sampler(i, lr);
-    if (pitchDrift) pitchDrift.process(lr[0]!, lr[1]!, ctrl.driftVal, lr);
     applyFilterAndFxSample(lr, filters, fxRack, ctrl, channels);
     const gain =
       (ctrl.gainIsScalar
@@ -254,13 +285,24 @@ export const renderValidatedRecipe = (recipe: SoundRecipe, variantId?: string): 
       ? frame(recipe.playback.end) - frame(recipe.playback.start) - frame(recipe.playback.crossfade)
       : undefined;
   const voiceBuffers = new Map<string, Float64Array>();
+  const driftSeeds = new Map(
+    recipe.voices.map((v) => [v.id, resolveDriftSeed(recipe, variant, v)]),
+  );
   for (const event of schedule(recipe, variant)) {
     let voiceBuf = voiceBuffers.get(event.voice.id);
     if (!voiceBuf) {
       voiceBuf = new Float64Array(totalFrames * channels);
       voiceBuffers.set(event.voice.id, voiceBuf);
     }
-    renderEventIntoVoice(event, rate, channels, totalFrames, loopFrames, voiceBuf);
+    renderEventIntoVoice(
+      event,
+      rate,
+      channels,
+      totalFrames,
+      loopFrames,
+      voiceBuf,
+      driftSeeds.get(event.voice.id)!,
+    );
   }
   applyVoiceFxAndDucking(recipe.voices, voiceBuffers, channels, rate);
   const result = new Float64Array(totalFrames * channels);
@@ -282,14 +324,12 @@ export const render = (
   return renderValidatedRecipe(recipe, variant.id);
 };
 
-export const master = (
-  pcm: Float64Array,
+/** Fails a mastered PCM that is silent or above the `peak` ceiling. */
+export const checkMastered = (
+  result: Float64Array,
   policy: MasterSpec,
-  channels: 1 | 2 = 1,
-  rate = 48000,
-  loop = false,
+  channels: 1 | 2,
 ): Float64Array => {
-  const result = masterPcm(pcm, policy, channels, rate, loop).pcm;
   const ceiling = 10 ** (policy.peakDb / 20);
   const stats = measure(result, channels);
   if (stats.rms < 1e-8)
@@ -301,3 +341,12 @@ export const master = (
     );
   return result;
 };
+
+export const master = (
+  pcm: Float64Array,
+  policy: MasterSpec,
+  channels: 1 | 2 = 1,
+  rate = 48000,
+  loop = false,
+): Float64Array =>
+  checkMastered(applyMasterBus(pcm, policy, channels, rate, loop), policy, channels);

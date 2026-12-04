@@ -1,9 +1,10 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { parseSoundDocument } from './source';
 import { SoundError, fail } from './validate';
-import { renderValidatedRecipe, master, measure } from './render';
+import { checkMastered, renderValidatedRecipe, measure } from './render';
+import { conditionMaster, masterVariants } from './master';
 import { encodeWav } from './wav';
-import { bakeLoop } from './loop';
+import { bakeLoop, releaseOneshot } from './loop';
 import { frame } from './curve';
 import { readRecipe, readRecipeWithBudget } from './read';
 import type { SoundProduct, SoundRecipe } from './contract';
@@ -42,18 +43,25 @@ export type {
   GranularSource,
 } from './contract';
 
-const renderVariantProduct = (
+/** Final-frame ceiling for one-shots: anything louder is an audible end click. */
+const ONESHOT_END_CEILING = 10 ** (-48 / 20);
+
+const tagVariant = <T>(variant: SoundRecipe['variants'][number], run: () => T): T => {
+  try {
+    return run();
+  } catch (error) {
+    if (error instanceof SoundError)
+      throw new SoundError(error.path, `${error.detail}; variant ${variant.id}`, error.hint);
+    throw error;
+  }
+};
+
+const productFromPcm = (
   recipe: SoundRecipe,
   variant: SoundRecipe['variants'][number],
+  pcm: Float64Array,
 ): SoundProduct => {
   const channels = recipe.channels ?? 2;
-  const pcm = master(
-    bakeLoop(renderValidatedRecipe(recipe, variant.id), recipe.playback, channels),
-    recipe.output,
-    channels,
-    recipe.sample_rate,
-    recipe.playback.kind === 'loop',
-  );
   const wav = encodeWav(pcm, recipe.sample_rate, channels);
   const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
   for (let i = 0; i < pcm.length; i++) pcm[i] = view.getInt16(44 + i * 2, true) / 32767;
@@ -65,6 +73,12 @@ const renderVariantProduct = (
       `decoded PCM16 peak ${stats.peak} exceeds ceiling; lower gainDb below ${(recipe.output.gainDb + 20 * Math.log10(10 ** (recipe.output.peakDb / 20) / stats.peak)).toFixed(3)}`,
     );
   const frames = pcm.length / channels;
+  if (recipe.playback.kind === 'oneshot') {
+    for (let ch = 0; ch < channels; ch++) {
+      if (Math.abs(pcm[(frames - 1) * channels + ch]!) > ONESHOT_END_CEILING)
+        fail('recipe.playback', 'one-shot final frame exceeds -48 dBFS (end click)');
+    }
+  }
   const playback =
     recipe.playback.kind === 'oneshot'
       ? ({ kind: 'oneshot' } as const)
@@ -83,44 +97,56 @@ const renderVariantProduct = (
   });
 };
 
+/**
+ * Renders every variant, masters them with one shared loudness trim, and
+ * releases one-shots with a bounded fade tail.
+ */
+const renderProducts = (recipe: SoundRecipe): readonly SoundProduct[] => {
+  const channels = recipe.channels ?? 2;
+  const rate = recipe.sample_rate;
+  const loop = recipe.playback.kind === 'loop';
+  const sorted = [...recipe.variants].sort((a, b) => compareText(a.id, b.id));
+  const conditioned = sorted.map((variant) =>
+    tagVariant(variant, () =>
+      conditionMaster(
+        bakeLoop(renderValidatedRecipe(recipe, variant.id), recipe.playback, channels),
+        recipe.output,
+        channels,
+        rate,
+        loop,
+      ),
+    ),
+  );
+  const mastered = masterVariants(conditioned, recipe.output, channels, rate);
+  return Object.freeze(
+    sorted.map((variant, i) =>
+      tagVariant(variant, () => {
+        const pcm = checkMastered(mastered[i]!, recipe.output, channels);
+        return productFromPcm(recipe, variant, loop ? pcm : releaseOneshot(pcm, channels, rate));
+      }),
+    ),
+  );
+};
+
 export const compileSoundRecipe = (
   rawRecipe: unknown,
   file = 'sound.ashfox',
 ): readonly SoundProduct[] => {
   const recipe = readRecipe(rawRecipe);
-  const sorted = [...recipe.variants].sort((a, b) => compareText(a.id, b.id));
-  return Object.freeze(
-    sorted.map((variant) => {
-      try {
-        return renderVariantProduct(recipe, variant);
-      } catch (error) {
-        if (error instanceof SoundError) {
-          throw new SoundError(
-            error.path,
-            `${file}: ${error.detail}; variant ${variant.id}`,
-            error.hint,
-          );
-        }
-        throw error;
-      }
-    }),
-  );
+  try {
+    return renderProducts(recipe);
+  } catch (error) {
+    if (error instanceof SoundError)
+      throw new SoundError(error.path, `${file}: ${error.detail}`, error.hint);
+    throw error;
+  }
 };
 
 export const compileSoundSource = (source: string, file: string): readonly SoundProduct[] => {
   const { recipe, report } = parseSoundDocument(source, file);
-  const sorted = [...recipe.variants].sort((a, b) => compareText(a.id, b.id));
-  return Object.freeze(
-    sorted.map((variant) => {
-      try {
-        return renderVariantProduct(recipe, variant);
-      } catch (error) {
-        return report(
-          error instanceof SoundError
-            ? new SoundError(error.path, `${error.detail}; variant ${variant.id}`, error.hint)
-            : error,
-        );
-      }
-    }),
-  );
+  try {
+    return renderProducts(recipe);
+  } catch (error) {
+    return report(error);
+  }
 };
