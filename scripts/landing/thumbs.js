@@ -38,7 +38,7 @@ const renderWorldThumbs = (temp) => {
   const bundlePath = path.join(temp, 'world-render.cjs');
   buildSync({
     stdin: {
-      contents: `export { parseWorldSource, compileWorld, renderWorldPerspectivePng } from './packages/engine-core/src/index';`,
+      contents: `export { parseWorldSource, compileWorld, resolveWorldStructures, renderWorldPerspectivePng } from './packages/engine-core/src/index';`,
       resolveDir: root,
       loader: 'js',
     },
@@ -51,8 +51,13 @@ const renderWorldThumbs = (temp) => {
   const engine = require(bundlePath);
   for (const entry of WORLD_TARGETS) {
     const src = fs.readFileSync(path.join(root, entry.sourcePath), 'utf8');
-    const unit = engine.parseWorldSource(src, path.basename(entry.sourcePath));
-    const compiled = engine.compileWorld(unit);
+    const sourcePath = entry.sourcePath.split(path.sep).join('/');
+    const unit = engine.parseWorldSource(src, sourcePath);
+    const { structures } = engine.resolveWorldStructures(unit, sourcePath, (p) => {
+      const abs = path.join(root, p);
+      return fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : undefined;
+    });
+    const compiled = engine.compileWorld(unit, { structures, file: sourcePath });
     const vista = unit.previews?.find((p) => p.camera === 'perspective');
     const png = engine.renderWorldPerspectivePng(compiled, WIDTH, HEIGHT, {
       ...(vista?.azimuth !== undefined ? { azimuth: vista.azimuth } : {}),

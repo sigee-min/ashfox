@@ -162,17 +162,6 @@ export const createPhysics = (R, { gravity = -9.81 } = {}) => {
     return bind(world.createCollider(desc), data);
   };
 
-  /** `heights` is column-major: heights[col*(nrows+1)+row]; rows run along Z, cols along X. */
-  const addHeightfield = ({ nrows, ncols, heights, scale, center, data = null }) => {
-    if (heights.length !== (nrows + 1) * (ncols + 1)) {
-      throw new Error(`Heightfield expects ${(nrows + 1) * (ncols + 1)} heights`);
-    }
-    const desc = R.ColliderDesc.heightfield(nrows, ncols, heights, scale)
-      .setTranslation(center[0], center[1], center[2])
-      .setCollisionGroups(groups(LAYER.TERRAIN, ALL));
-    return bind(world.createCollider(desc), data ?? { kind: 'terrain' });
-  };
-
   const addDynamicBody = ({
     position,
     rotation = null,
@@ -426,7 +415,6 @@ export const createPhysics = (R, { gravity = -9.81 } = {}) => {
     bind,
     dataOf,
     addStaticBox,
-    addHeightfield,
     addDynamicBody,
     addKinematicCapsule,
     moveCharacter,

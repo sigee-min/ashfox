@@ -297,6 +297,12 @@ const collectWorldPackage = (dir, expId, outputRelDir) => {
 
   if (manifest.horizonFile) pushAssetFile(manifest.horizonFile, true);
   if (manifest.canopyFile) pushAssetFile(manifest.canopyFile, true);
+  // Chunk GLBs reference the shared terrain atlas by relative URI instead of embedding it.
+  for (const rel of manifest.textureFiles || []) {
+    pushAssetFile(rel, false);
+    const abs = path.join(dir, rel);
+    if (fs.existsSync(abs)) totalGlbBytes += fs.statSync(abs).size;
+  }
   for (const chunk of manifest.chunks || []) {
     pushAssetFile(`chunks/c_${chunk.cx}_${chunk.cz}.glb`, true);
     pushAssetFile(`chunks/c_${chunk.cx}_${chunk.cz}.meta.json`, false);

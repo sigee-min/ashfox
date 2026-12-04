@@ -37,8 +37,18 @@ export const failWorld = createDomainFail('world.syntax', 'world', (detail) => {
   throw new WorldInputError(detail);
 });
 
-/** Fails a world `import`: no world construct consumes an imported declaration. */
+/** Fails a world `import` that is not a relative structure source consumed by `place`. */
 export const failWorldImport = createDomainFail('world.import', 'world', (detail) => {
+  throw new WorldInputError(detail);
+});
+
+/** Fails an authored world coordinate that lies outside the terrain square. */
+export const failWorldBounds = createDomainFail('world.bounds', 'world', (detail) => {
+  throw new WorldInputError(detail);
+});
+
+/** Fails a settlement layout that the resolved structure footprints make impossible. */
+export const failWorldLayout = createDomainFail('world.layout', 'world', (detail) => {
   throw new WorldInputError(detail);
 });
 

@@ -45,9 +45,10 @@ const collectLodGroups = (root) => {
   return tiers;
 };
 
-// Authored world chunk tiers (chunk meta `lodDistances`) and a matching pair for the
-// settlement structures the viewer stands on their pads.
-const CHUNK_TIER_DISTANCES = [96, 240];
+// World chunks carry their rings in root extras (`ashfox.lod`: distances, bounding sphere,
+// hysteresis), measured to the sphere's nearest point; these are the 1 m block-world defaults.
+// Settlement structures the viewer stands on their pads keep their own pair.
+const CHUNK_TIER_DISTANCES = [96, 192];
 const STRUCTURE_TIER_DISTANCES = [80, 200];
 const CHUNK_NAME_RE = /^c_-?\d+_-?\d+$/;
 const GROUP_HYSTERESIS = 8;
@@ -72,10 +73,18 @@ const collectLodGroupSets = (root) => {
   const sets = [];
   for (const [parent, set] of byParent) {
     if (set.tiers.size === 0) continue;
-    set.box = new THREE.Box3().setFromObject(parent);
-    set.distances = CHUNK_NAME_RE.test(parent.name)
-      ? CHUNK_TIER_DISTANCES
-      : STRUCTURE_TIER_DISTANCES;
+    const lod = parent.userData?.ashfox?.lod;
+    if (CHUNK_NAME_RE.test(parent.name) && Array.isArray(lod?.boundingSphere)) {
+      const [x, y, z, r] = lod.boundingSphere;
+      set.sphere = new THREE.Sphere(parent.localToWorld(new THREE.Vector3(x, y, z)), r);
+      set.distances = lod.distances?.length >= 3 ? lod.distances.slice(1) : CHUNK_TIER_DISTANCES;
+      set.hysteresis = lod.hysteresis ?? GROUP_HYSTERESIS;
+    } else {
+      set.box = new THREE.Box3().setFromObject(parent);
+      set.distances = CHUNK_NAME_RE.test(parent.name)
+        ? CHUNK_TIER_DISTANCES
+        : STRUCTURE_TIER_DISTANCES;
+    }
     sets.push(set);
   }
   return sets;
@@ -85,7 +94,8 @@ const pickGroupTier = (set, distance) => {
   const [d1, d2] = set.distances;
   const has1 = set.tiers.has('LOD1');
   const has2 = set.tiers.has('LOD2');
-  const h = (tier) => (set.active === tier ? -GROUP_HYSTERESIS : GROUP_HYSTERESIS);
+  const band = set.hysteresis ?? GROUP_HYSTERESIS;
+  const h = (tier) => (set.active === tier ? -band : band);
   if (has2 && distance >= d2 + h('LOD2')) return 'LOD2';
   if (has1 && distance >= d1 + h('LOD1')) return 'LOD1';
   return set.tiers.has('LOD0') ? 'LOD0' : [...set.tiers.keys()].sort()[0];
@@ -124,7 +134,10 @@ export const createLodController = () => {
     let changed = false;
     let nearest = Infinity;
     for (const set of groupSets) {
-      const distance = set.box.distanceToPoint(cameraPos);
+      // Nearest point of the chunk's bounding sphere, as the exporter's rings are measured.
+      const distance = set.sphere
+        ? Math.max(0, set.sphere.distanceToPoint(cameraPos))
+        : set.box.distanceToPoint(cameraPos);
       const tier = forced && set.tiers.has(forced) ? forced : pickGroupTier(set, distance);
       if (showGroupTier(set, tier)) changed = true;
       if (distance < nearest) {

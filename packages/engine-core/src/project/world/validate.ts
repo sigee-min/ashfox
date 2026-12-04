@@ -1,0 +1,117 @@
+import type { SourceSpan } from '../source/contract';
+import type { WorldSourceUnit, WorldStructureImport, WorldWaypointRef } from './contract';
+import { failWorldBounds, failWorldImport } from './parseSpec';
+
+type Xz = readonly [number, number];
+
+/** One authored world position with the source span that owns it. */
+interface AuthoredCoord {
+  readonly label: string;
+  readonly at: Xz;
+  readonly span: SourceSpan;
+}
+
+const waypointCoords = (refs: readonly WorldWaypointRef[]): Xz[] =>
+  refs.flatMap((r) => (r.kind === 'point' ? [r.at] : []));
+
+const collectAuthoredCoords = (
+  unit: Omit<WorldSourceUnit, 'kind' | 'id' | 'outputs' | 'previews' | 'structureImports'>,
+  spanOf: (item: object) => SourceSpan,
+): AuthoredCoord[] => {
+  const out: AuthoredCoord[] = [];
+  const add = (label: string, item: object, points: readonly Xz[]) => {
+    for (const at of points) out.push({ label, at, span: spanOf(item) });
+  };
+  for (const r of unit.regions) add(`region ${r.name}`, r, [r.at]);
+  for (const s of unit.settlements) {
+    add(`settlement ${s.name}`, s, [s.at]);
+    for (const p of s.places) {
+      out.push({
+        label: `place ${p.alias}`,
+        at: [s.at[0] + p.offset[0], s.at[1] + p.offset[2]],
+        span: p.span,
+      });
+    }
+  }
+  for (const r of [...unit.roads, ...unit.routes])
+    add(`road ${r.name}`, r, waypointCoords([r.from, ...r.through, r.to]));
+  for (const c of unit.caves)
+    add(`cave ${c.name}`, c, [
+      [c.entrance[0], c.entrance[2]],
+      ...c.path.map((p) => [p.pos[0], p.pos[2]] as const),
+    ]);
+  for (const b of unit.bridges) add(`bridge ${b.name}`, b, [b.at]);
+  for (const p of unit.pois) add(`poi ${p.name}`, p, [[p.at[0], p.at[2]]]);
+  for (const l of unit.landmarks)
+    add(`landmark ${l.name}`, l, [
+      [l.at[0], l.at[2]],
+      ...l.visibilityFrom.map((v) => [v[0], v[2]] as const),
+    ]);
+  for (const z of unit.zones)
+    add(`zone ${z.name}`, z, [
+      [z.bounds.minX, z.bounds.minZ],
+      [z.bounds.maxX, z.bounds.maxZ],
+      ...z.patrolRoutes.flat(),
+    ]);
+  return out;
+};
+
+/** True when `(x, z)` lies on the half-open terrain square `[-size/2, size/2)` that the chunks tile. */
+export const isInsideWorldSquare = (x: number, z: number, size: number): boolean => {
+  const half = size * 0.5;
+  return x >= -half && x < half && z >= -half && z < half;
+};
+
+/**
+ * One bounds authority for every authored world position: an off-map coordinate is a
+ * `world.bounds` diagnostic instead of an edge-clamped height or a POI missing from the GLB.
+ */
+export const validateWorldBounds = (
+  unit: Omit<WorldSourceUnit, 'kind' | 'id' | 'outputs' | 'previews' | 'structureImports'>,
+  file: string,
+  spanOf: (item: object) => SourceSpan,
+): void => {
+  const { size } = unit.terrain;
+  for (const c of collectAuthoredCoords(unit, spanOf)) {
+    if (isInsideWorldSquare(c.at[0], c.at[1], size)) continue;
+    failWorldBounds(
+      file,
+      c.span,
+      `${c.label} inside the ${size}m terrain square [-${size / 2}, ${size / 2})`,
+      `(${c.at[0]}, ${c.at[1]})`,
+    );
+  }
+};
+
+/**
+ * World imports name structure sources only: each must be a relative `.ashfox` path and be
+ * consumed by at least one settlement `place`; every `place` must name an imported alias.
+ */
+export const validateStructureImports = (
+  imports: readonly WorldStructureImport[],
+  settlements: WorldSourceUnit['settlements'],
+  file: string,
+): void => {
+  const aliases = new Set<string>();
+  for (const imp of imports) {
+    if (!imp.path.startsWith('./') && !imp.path.startsWith('../')) {
+      failWorldImport(file, imp.span, 'relative structure source path', imp.path);
+    }
+    if (aliases.has(imp.alias)) failWorldImport(file, imp.span, 'unique import alias', imp.alias);
+    aliases.add(imp.alias);
+  }
+  const used = new Set<string>();
+  for (const s of settlements) {
+    for (const p of s.places) {
+      if (!aliases.has(p.structure)) {
+        failWorldImport(file, p.span, 'imported structure alias', p.structure, [...aliases]);
+      }
+      used.add(p.structure);
+    }
+  }
+  for (const imp of imports) {
+    if (!used.has(imp.alias)) {
+      failWorldImport(file, imp.span, 'structure import consumed by a settlement place', imp.alias);
+    }
+  }
+};

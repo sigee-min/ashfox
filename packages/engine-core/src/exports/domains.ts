@@ -13,7 +13,12 @@ export type { SpriteProfile } from '../project/sprite/contract';
 export type { SpriteProduct } from '../compiler/sprite/contract';
 export { encodeRgbaBufferPng, spriteInspectSheetPng } from '../audit/sprite/sheet';
 export { parseSpriteSource } from '../project/sprite/source';
-export { evaluateSpriteQuality, formatSpriteGateFailure } from '../audit/sprite';
+export {
+  evaluateSpriteQuality,
+  evaluateTileStyle,
+  formatSpriteGateFailure,
+  type TileStyleSurface,
+} from '../audit/sprite';
 export {
   evaluateAssetQuality,
   evaluateCraftFloor,
@@ -75,9 +80,11 @@ export { VFX_PALETTES, VFX_SHOWCASE_PRESETS } from '../vfx/presets';
 export { VfxInputError } from '../project/vfx/contract';
 export { parseVfxSource } from '../project/vfx/source';
 export { prepareWorldWorkspaceEntry } from '../compiler/directory/compile';
+export { resolveWorldStructures } from '../compiler/directory/world';
+export { rollWorldEncounter } from '../sdk/encounterRoll';
 export { vfxExportWarnings } from '../compiler/directory/vfx';
 export { parseWorldSource, WorldInputError } from '../project/world';
-export { compileWorld, type WorldProduct } from '../compiler/world';
+export { compileWorld, type WorldProduct, type WorldStructureCatalog } from '../compiler/world';
 export {
   assembleWorldGltfBundle,
   buildWorldChunkArtifact,
@@ -86,7 +93,12 @@ export {
   type WorldGltfBundle,
 } from '../export/targets/gltf/world/worldGltf';
 export { buildDeclaredCanopyGlb } from '../export/targets/gltf/world/worldCanopy';
-export { buildWorldHorizonGlb } from '../export/targets/gltf/world/worldMesh';
+export { buildWorldHorizonGlb } from '../export/targets/gltf/world/worldHorizon';
+export {
+  compileTerrainTileSurfaces,
+  terrainTileModule,
+} from '../export/targets/gltf/world/worldAtlas';
+export type { WorldChunkMeta } from '../export/targets/gltf/world/worldChunk';
 export {
   renderWorldPerspectivePng,
   renderWorldTopMapPng,

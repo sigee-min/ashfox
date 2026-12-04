@@ -80,12 +80,11 @@ export const loadPlatform = async (name, extra = '') => {
 
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 
-/** Synthetic chunk height bins (65x65 u16, row-major z outer) sampled from `fn(x, z)`. */
+/** Synthetic chunk height bins in the manifest `heightBin` layout, sampled from `fn(x, z)`. */
 export const makeBins = (manifest, fn) => {
   const bins = new Map();
-  const n = 65;
+  const { samplesPerAxis: n, spacing, decodeMin, decodeMax } = manifest.heightBin;
   const per = manifest.size / manifest.chunkSize;
-  const span = manifest.heightMax - manifest.heightMin;
   for (let cx = 0; cx < per; cx++) {
     for (let cz = 0; cz < per; cz++) {
       const bin = new Uint16Array(n * n);
@@ -93,9 +92,8 @@ export const makeBins = (manifest, fn) => {
       const oz = -manifest.size / 2 + cz * manifest.chunkSize;
       for (let z = 0; z < n; z++) {
         for (let x = 0; x < n; x++) {
-          const wx = ox + (x / (n - 1)) * manifest.chunkSize;
-          const wz = oz + (z / (n - 1)) * manifest.chunkSize;
-          const u = ((fn(wx, wz) - manifest.heightMin) / span) * 65535;
+          const h = fn(ox + (x + 0.5) * spacing, oz + (z + 0.5) * spacing);
+          const u = ((h - decodeMin) / (decodeMax - decodeMin)) * 65535;
           bin[z * n + x] = Math.max(0, Math.min(65535, Math.round(u)));
         }
       }

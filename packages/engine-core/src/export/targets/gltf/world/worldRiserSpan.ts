@@ -1,187 +1,160 @@
-import { ATLAS_TILE_UV_RECTS, atlasTileIndex } from './worldAtlas';
-import { pushGreedyQuad, type GreedyMeshBuffers } from './worldBuffer';
+import {
+  ATLAS_TILE_ORIENTABLE,
+  ATLAS_TILE_UV_RECTS,
+  atlasTileIndex,
+  atlasVariantSlot,
+} from './worldAtlas';
+import { familyWindow, TERRAIN_TILE_FAMILIES } from './worldAtlasPbr';
+import { blockOrientation, blockVariant, worldBlockHash } from './worldBlockHash';
+import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
 
 const GRASS_TOP_IDX = atlasTileIndex('grass_top');
 const GRASS_LIP_IDX = atlasTileIndex('grass_lip');
 const MOSS_IDX = atlasTileIndex('moss');
 const SNOW_TOP_IDX = atlasTileIndex('snow_top');
 const SNOW_LIP_IDX = atlasTileIndex('snow_lip');
-const DARK_BASALT_IDX = atlasTileIndex('dark_basalt');
+const DARK_BASALT = TERRAIN_TILE_FAMILIES.dark_basalt.map(atlasTileIndex);
+const ALPINE_CLIFF = TERRAIN_TILE_FAMILIES.alpine_cliff.map(atlasTileIndex);
+const DARK_BASALT_IDX = DARK_BASALT[0]!;
+const ALPINE_CLIFF_IDX = ALPINE_CLIFF[0]!;
 const TERRACOTTA_IDX = atlasTileIndex('terracotta');
-const ALPINE_ROCK_IDX = atlasTileIndex('alpine_rock');
 const DIRT_IDX = atlasTileIndex('dirt');
 const DIRT_PATH_IDX = atlasTileIndex('dirt_path');
 
-const emitRiserSubQuad = (
-  buf: GreedyMeshBuffers,
-  isX: boolean,
-  sign: 1 | -1,
-  fixedCoord: number,
-  a: number,
-  b: number,
+/** Deepest layer (blocks below the column's top layer) that soil and snow columns show as dirt. */
+const SOIL_DEPTH = 3;
+
+const SOIL_TOPS: ReadonlySet<number> = new Set([
+  GRASS_TOP_IDX,
+  MOSS_IDX,
+  DIRT_IDX,
+  DIRT_PATH_IDX,
+  SNOW_TOP_IDX,
+]);
+
+/**
+ * Side tile (or family base index for cliff/basalt families) of the block layer whose top lies
+ * `depth` whole blocks below the column top: soil and snow show a lip on the top layer and dirt
+ * for the next SOIL_DEPTH layers, then alpine cliff.
+ */
+const riserLayerTile = (topTileIdx: number, depth: number): number => {
+  if (topTileIdx === TERRACOTTA_IDX || topTileIdx === DARK_BASALT_IDX) return topTileIdx;
+  if (!SOIL_TOPS.has(topTileIdx) || depth > SOIL_DEPTH) return ALPINE_CLIFF_IDX;
+  if (depth > 0 || topTileIdx === DIRT_IDX || topTileIdx === DIRT_PATH_IDX) return DIRT_IDX;
+  return topTileIdx === SNOW_TOP_IDX ? SNOW_LIP_IDX : GRASS_LIP_IDX;
+};
+
+/**
+ * One wall plane: `fixed` on `axis`, facing `sign`, cut on the world grid into tiles `tileM` wide
+ * and `layerM` tall.
+ */
+export interface RiserFace {
+  readonly axis: 'x' | 'z';
+  readonly sign: 1 | -1;
+  readonly fixed: number;
+  readonly tileM: number;
+  readonly layerM: number;
+  /** Show the lip as a 1 m band on top of the wall instead of as the whole top layer. */
+  readonly stretchLip: boolean;
+  readonly seed: number;
+}
+
+const pushRiserTile = (
+  buf: TerrainMeshBuffers,
+  face: RiserFace,
+  s0: number,
+  s1: number,
   cy: number,
   cy1: number,
-  u0: number,
-  uEnd: number,
-  vTop: number,
-  v1: number,
-  shade: number,
+  baseTile: number,
+  bBot: number,
+  bTop: number,
 ): void => {
-  const [ax, az] = [isX ? fixedCoord : a, isX ? a : fixedCoord];
-  const [bx, bz] = [isX ? fixedCoord : b, isX ? b : fixedCoord];
-  pushGreedyQuad(
+  const isX = face.axis === 'x';
+  const across = face.sign > 0 ? face.fixed - face.tileM : face.fixed;
+  const dir = isX === face.sign > 0 ? -1 : 1;
+  const col = Math.floor(s0 / face.tileM + 1e-6);
+  const rowUp = Math.floor(cy / face.layerM + 1e-6);
+  const tile =
+    baseTile === ALPINE_CLIFF_IDX
+      ? ALPINE_CLIFF[familyWindow(dir, col, rowUp)]!
+      : baseTile === DARK_BASALT_IDX
+        ? DARK_BASALT[familyWindow(dir, col, rowUp)]!
+        : baseTile;
+  const hash = worldBlockHash(isX ? across : s0, Math.floor(cy), isX ? s0 : across, face.seed);
+  const slot = atlasVariantSlot(tile, blockVariant(hash));
+  const mirror = ATLAS_TILE_ORIENTABLE[tile] === 1 && (blockOrientation(hash) & 4) !== 0;
+  const off = slot * 4;
+  const u0 = ATLAS_TILE_UV_RECTS[off]!;
+  const v0 = ATLAS_TILE_UV_RECTS[off + 1]!;
+  const du = ATLAS_TILE_UV_RECTS[off + 2]! - u0;
+  const dv = ATLAS_TILE_UV_RECTS[off + 3]! - v0;
+  const len = (s1 - s0) / face.tileM;
+  const [ua, ub] = mirror ? [u0 + du * len, u0] : [u0, u0 + du * len];
+  const [vb, vt] = [v0 + dv * bBot, v0 + dv * bTop];
+  // Vertex `a` carries tile-local u = 0 (unmirrored): the end that keeps the quad front-facing.
+  const a = isX === face.sign > 0 ? s1 : s0;
+  const b = a === s1 ? s0 : s1;
+  const [ax, az, bx, bz] = isX ? [face.fixed, a, face.fixed, b] : [a, face.fixed, b, face.fixed];
+  pushTerrainQuad(
     buf,
-    [
-      [ax, cy, az],
-      [bx, cy, bz],
-      [bx, cy1, bz],
-      [ax, cy1, az],
-    ],
-    [isX ? sign : 0, 0, isX ? 0 : sign],
-    [
-      [u0, v1],
-      [uEnd, v1],
-      [uEnd, vTop],
-      [u0, vTop],
-    ],
-    [0.72, 0.72, 0.96, 0.96],
-    [shade, shade, shade],
+    [ax, cy, az, bx, cy, bz, bx, cy1, bz, ax, cy1, az],
+    [isX ? face.sign : 0, 0, isX ? 0 : face.sign],
+    [ua, vb, ub, vb, ub, vt, ua, vt],
   );
 };
 
-const emitRiserRow = (
-  buf: GreedyMeshBuffers,
-  isX: boolean,
-  sign: 1 | -1,
-  fixedCoord: number,
+/**
+ * One horizontal band of a wall, cut along into world-grid tiles. The band lies inside one tile
+ * layer, so its texture rows continue the layer's tile; `stretch` maps the whole tile onto the band
+ * instead (the 1 m lip of a coarse LOD).
+ */
+const emitRiserBand = (
+  buf: TerrainMeshBuffers,
+  face: RiserFace,
   startCoord: number,
   spanLen: number,
   cy: number,
   cy1: number,
-  u0: number,
-  du: number,
-  vTop: number,
-  v1: number,
-  shade: number,
-  tileM: number,
+  tile: number,
+  stretch: boolean,
 ): void => {
-  for (let off = 0; off < spanLen - 1e-5; off += tileM) {
-    const subLen = Math.min(tileM, spanLen - off);
+  const layer = Math.floor(cy / face.layerM + 1e-6) * face.layerM;
+  const bBot = stretch ? 1 : 1 - (cy - layer) / face.layerM;
+  const bTop = stretch ? 0 : 1 - (cy1 - layer) / face.layerM;
+  for (let off = 0; off < spanLen - 1e-5; off += face.tileM) {
     const s0 = startCoord + off;
-    const s1 = s0 + subLen;
-    const a = isX === sign > 0 ? s1 : s0;
-    const b = a === s1 ? s0 : s1;
-    const uEnd = u0 + du * (subLen / tileM);
-    emitRiserSubQuad(buf, isX, sign, fixedCoord, a, b, cy, cy1, u0, uEnd, vTop, v1, shade);
+    const s1 = s0 + Math.min(face.tileM, spanLen - off);
+    pushRiserTile(buf, face, s0, s1, cy, cy1, tile, bBot, bTop);
   }
 };
 
-const emitRiserBandByTileIdx = (
-  buf: GreedyMeshBuffers,
-  axis: 'x' | 'z',
-  sign: 1 | -1,
-  fixedCoord: number,
-  startCoord: number,
-  spanLen: number,
-  yBot: number,
-  yTop: number,
-  tileIdx: number,
-  shade: number,
-  tileM: number,
-  isLip: boolean,
-): void => {
-  const uvOff = tileIdx * 4;
-  const u0 = ATLAS_TILE_UV_RECTS[uvOff]!;
-  const v0 = ATLAS_TILE_UV_RECTS[uvOff + 1]!;
-  const du = ATLAS_TILE_UV_RECTS[uvOff + 2]! - u0;
-  const v1 = ATLAS_TILE_UV_RECTS[uvOff + 3]!;
-  const dv = v1 - v0;
-  const isX = axis === 'x';
-  const vStep = isLip ? yTop - yBot : tileM;
-  for (let cy = yBot; cy < yTop - 1e-5; cy += vStep) {
-    const cy1 = Math.min(yTop, cy + vStep);
-    const vTop = isLip ? v0 : v1 - dv * ((cy1 - cy) / tileM);
-    emitRiserRow(
-      buf,
-      isX,
-      sign,
-      fixedCoord,
-      startCoord,
-      spanLen,
-      cy,
-      cy1,
-      u0,
-      du,
-      vTop,
-      v1,
-      shade,
-      tileM,
-    );
-  }
-};
-
-const resolveRiserCliffTileIdx = (topTileIdx: number, depth: number): number => {
-  if (depth >= 3) return DARK_BASALT_IDX;
-  if (topTileIdx === TERRACOTTA_IDX) return TERRACOTTA_IDX;
-  const isSoil =
-    topTileIdx === GRASS_TOP_IDX ||
-    topTileIdx === MOSS_IDX ||
-    topTileIdx === DIRT_IDX ||
-    topTileIdx === DIRT_PATH_IDX;
-  return isSoil && depth < 2 ? DIRT_IDX : ALPINE_ROCK_IDX;
-};
-
-/** Emits texel-invariant terrain riser spans partitioned into lip and cliff strata bands. */
+/**
+ * Emits the wall from `yBot` to `yTop` of a column whose top is `columnTop`, cut vertically on
+ * world-grid layers of `layerM` (never from the span's own bottom), so walls that share a plane or
+ * an edge always meet at shared vertices. Each layer takes its tile from its depth below the top.
+ */
 export const emitRiserSpanByTile = (
-  buf: GreedyMeshBuffers,
-  axis: 'x' | 'z',
-  sign: 1 | -1,
-  fixedCoord: number,
+  buf: TerrainMeshBuffers,
+  face: RiserFace,
   startCoord: number,
   spanLen: number,
   yBot: number,
   yTop: number,
+  columnTop: number,
   topTileIdx: number,
-  tileM: number,
 ): void => {
-  const hasLip =
-    yTop - yBot >= 1 &&
-    (topTileIdx === GRASS_TOP_IDX || topTileIdx === MOSS_IDX || topTileIdx === SNOW_TOP_IDX);
-  const lowerTop = hasLip ? yTop - 1 : yTop;
-  if (hasLip) {
-    const lipIdx = topTileIdx === SNOW_TOP_IDX ? SNOW_LIP_IDX : GRASS_LIP_IDX;
-    emitRiserBandByTileIdx(
-      buf,
-      axis,
-      sign,
-      fixedCoord,
-      startCoord,
-      spanLen,
-      lowerTop,
-      yTop,
-      lipIdx,
-      1,
-      tileM,
-      true,
-    );
+  let top = yTop;
+  const lip = riserLayerTile(topTileIdx, 0);
+  const isLip = lip === GRASS_LIP_IDX || lip === SNOW_LIP_IDX;
+  if (face.stretchLip && isLip && yTop === columnTop && yTop - yBot >= 1) {
+    emitRiserBand(buf, face, startCoord, spanLen, yTop - 1, yTop, lip, true);
+    top = yTop - 1;
   }
-  if (lowerTop > yBot) {
-    const depth = lowerTop - yBot;
-    const strataBand = (Math.floor(lowerTop / 4) & 1) === 0 ? 0.98 : 0.88;
-    const cliffIdx = resolveRiserCliffTileIdx(topTileIdx, depth);
-    emitRiserBandByTileIdx(
-      buf,
-      axis,
-      sign,
-      fixedCoord,
-      startCoord,
-      spanLen,
-      yBot,
-      lowerTop,
-      cliffIdx,
-      strataBand,
-      tileM,
-      false,
-    );
+  for (let cy = yBot; cy < top - 1e-5;) {
+    const cy1 = Math.min(top, (Math.floor(cy / face.layerM + 1e-6) + 1) * face.layerM);
+    const tile = riserLayerTile(topTileIdx, Math.max(0, Math.round(columnTop - cy1)));
+    emitRiserBand(buf, face, startCoord, spanLen, cy, cy1, tile, false);
+    cy = cy1;
   }
 };

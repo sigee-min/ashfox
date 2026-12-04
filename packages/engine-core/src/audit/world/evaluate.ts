@@ -4,9 +4,11 @@ import {
   type WorldCompiledPlacement,
   type WorldProduct,
 } from '../../compiler/world/contract';
+import { placementCorners } from '../../compiler/world/footprint';
 import { measureRoadTerrainSlope, sampleGridBilinear } from '../../compiler/world/noise';
 import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf';
 import type { WorldScatterSpec } from '../../project/world/contract';
+import { checkNavGrounding, checkRoadCrossings } from './navigation';
 
 type WorldAuditGateId =
   | 'pad_clearance'
@@ -14,10 +16,13 @@ type WorldAuditGateId =
   | 'scatter_avoidance'
   | 'height_integrity'
   | 'chunk_draw_budget'
+  | 'chunk_vertex_budget'
   | 'relief_contrast'
   | 'slope_material_contrast'
   | 'landmark_sightline'
-  | 'zone_safety';
+  | 'zone_safety'
+  | 'road_crossing'
+  | 'nav_grounding';
 
 interface WorldAuditSuggestedFix {
   readonly target: string;
@@ -47,6 +52,7 @@ export interface WorldAuditReport {
     readonly nonFiniteHeights: number;
     readonly spikeCount: number;
     readonly maxChunkDrawCalls: number;
+    readonly maxChunkLod0Vertices: number;
     readonly horizonDrawCalls: number;
     readonly reliefRangeM: number;
     readonly unbridgedCrossings: number;
@@ -61,17 +67,14 @@ const PAD_TOLERANCE_M = 0.05;
 const MAX_CHUNK_DRAW_CALLS = 16;
 /** Horizon: one opaque terrain draw plus one separate water draw. */
 const MAX_HORIZON_DRAW_CALLS = 2;
+/** One terrain primitive per chunk LOD must stay addressable by 16-bit indices. */
+const MAX_CHUNK_PRIMITIVE_VERTICES = 65535;
 
 const placementClearanceDelta = (p: WorldCompiledPlacement, product: WorldProduct): number => {
   const hf = product.heightfield;
-  const hw = p.footprint[0] * 0.5;
-  const hd = p.footprint[1] * 0.5;
   const corners: readonly (readonly [number, number])[] = [
     [p.position[0], p.position[2]],
-    [p.position[0] - hw, p.position[2] - hd],
-    [p.position[0] + hw, p.position[2] - hd],
-    [p.position[0] - hw, p.position[2] + hd],
-    [p.position[0] + hw, p.position[2] + hd],
+    ...placementCorners(p),
   ];
   let maxDelta = 0;
   for (const [sx, sz] of corners) {
@@ -260,6 +263,28 @@ const checkChunkDrawBudget = (bundle: WorldGltfBundle | undefined) => {
   };
 };
 
+const checkChunkVertexBudget = (bundle: WorldGltfBundle | undefined) => {
+  let maxLod0 = 0;
+  const bad: string[] = [];
+  for (const c of bundle?.chunks ?? []) {
+    maxLod0 = Math.max(maxLod0, c.lodVertices[0]);
+    if (c.lodVertices.some((v) => v > MAX_CHUNK_PRIMITIVE_VERTICES)) bad.push(c.glbPath);
+  }
+  return {
+    maxLod0,
+    gate: {
+      id: 'chunk_vertex_budget' as const,
+      passed: bad.length === 0,
+      message: !bundle
+        ? 'Chunk vertex budget not evaluated (no GLTF bundle supplied).'
+        : bad.length === 0
+          ? `All chunk terrain primitives within <= ${MAX_CHUNK_PRIMITIVE_VERTICES} vertices (LOD0 peak ${maxLod0}).`
+          : `Terrain primitive exceeds ${MAX_CHUNK_PRIMITIVE_VERTICES} vertices on ${bad.join(', ')}.`,
+      targets: bad,
+    },
+  };
+};
+
 const checkReliefContrast = (product: WorldProduct) => {
   const hf = product.heightfield;
   const range = round2(hf.heightMax - hf.seaLevel);
@@ -387,20 +412,25 @@ export const evaluateWorldAudit = (
   const scatter = checkScatterAvoidance(product);
   const integrity = checkHeightIntegrity(product);
   const budget = checkChunkDrawBudget(bundle);
+  const vertexBudget = checkChunkVertexBudget(bundle);
   const relief = checkReliefContrast(product);
   const matContrast = checkSlopeMaterialContrast(product);
   const los = checkLandmarkSightlines(product);
   const zoneSafe = checkZoneSafety(product);
+  const crossing = checkRoadCrossings(product);
   const hardGates = [
     pad.gate,
     road.gate,
     scatter.gate,
     integrity.gate,
     budget.gate,
+    vertexBudget.gate,
     relief.gate,
     matContrast,
     los.gate,
     zoneSafe.gate,
+    crossing.gate,
+    checkNavGrounding(product),
   ];
   const passedCount = hardGates.filter((g) => g.passed).length;
   const score = Math.round((passedCount / hardGates.length) * 100);
@@ -419,9 +449,10 @@ export const evaluateWorldAudit = (
       nonFiniteHeights: integrity.nonFinite,
       spikeCount: integrity.spikes,
       maxChunkDrawCalls: budget.maxChunkDrawCalls,
+      maxChunkLod0Vertices: vertexBudget.maxLod0,
       horizonDrawCalls: budget.horizonDrawCalls,
       reliefRangeM: relief.range,
-      unbridgedCrossings: product.crossings.filter((c) => !c.bridged).length,
+      unbridgedCrossings: crossing.unbridged,
       landmarkOcclusions: los.occlusions,
       nightLightCount: product.worldState.nightLights.length,
       navNodeCount: product.navGraph.nodes.length,

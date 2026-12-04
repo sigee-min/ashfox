@@ -40,6 +40,25 @@ const resolveShowcaseImport = (ownerPath, specifier, pkgMap) => {
   return { file: path.posix.join('showcase', pkg.root, mod.path) };
 };
 
+const readWorldTileSpecifiers = async (repoRoot) => {
+  const file = path.join(
+    repoRoot,
+    'packages/engine-core/src/export/targets/gltf/world/stdTileSources.ts',
+  );
+  const text = existsSync(file) ? await readFile(file, 'utf8') : '';
+  return [...text.matchAll(/'library\/(std\/sprite\/tile\/[^']+)\.ashfox':/gu)].map((m) => m[1]);
+};
+
+const recordWorldTileUsage = (catalog, worldTileSpecs, usedBy) => {
+  for (const entry of catalog) {
+    if (entry.domain !== 'world') continue;
+    for (const spec of worldTileSpecs) {
+      if (!usedBy.has(spec)) usedBy.set(spec, new Set());
+      usedBy.get(spec).add(entry.id);
+    }
+  }
+};
+
 const buildUsedByMap = async (repoRoot, catalog) => {
   const pkgMap = await buildWorkspacePackageMap(repoRoot);
   const usedBy = new Map();
@@ -74,6 +93,7 @@ const buildUsedByMap = async (repoRoot, catalog) => {
     }
   }
 
+  recordWorldTileUsage(catalog, await readWorldTileSpecifiers(repoRoot), usedBy);
   return new Map([...usedBy.entries()].map(([spec, ids]) => [spec, [...ids].sort(compareText)]));
 };
 

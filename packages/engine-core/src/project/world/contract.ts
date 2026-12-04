@@ -1,6 +1,7 @@
 import { SourceInputError, type SourceInputDetail } from '../source/failure';
 import type { RawDeclaredOutput } from '../directory/declarations';
 import type { RawDeclaredPreview } from '../directory/previewDecl';
+import type { SourceSpan } from '../source/contract';
 
 export const WORLD_LANDFORMS = [
   'continent',
@@ -137,12 +138,23 @@ export interface WorldRegionSpec {
   readonly ruggedness: number;
 }
 
+/** A world `import "<relative structure path>" as <alias>;` consumed by settlement `place`. */
+export interface WorldStructureImport {
+  readonly alias: string;
+  readonly path: string;
+  readonly span: SourceSpan;
+}
+
+/**
+ * `place <import alias> as <name>`: the footprint is never authored; the compiler derives it
+ * from the imported structure's declared size.
+ */
 export interface WorldPlacementSpec {
   readonly structure: string;
   readonly alias: string;
   readonly offset: readonly [number, number, number];
   readonly facingDeg: number;
-  readonly footprint: readonly [number, number];
+  readonly span: SourceSpan;
 }
 
 interface WorldFlattenSpec {
@@ -171,6 +183,7 @@ export interface WorldRoadSpec {
   readonly width: number;
   readonly maxSlope: number;
   readonly surface: WorldRoadSurface;
+  readonly span: SourceSpan;
 }
 
 export interface WorldRouteSpec {
@@ -182,6 +195,7 @@ export interface WorldRouteSpec {
   readonly width: number;
   readonly maxSlope: number;
   readonly surface: WorldRoadSurface;
+  readonly span: SourceSpan;
 }
 
 export interface WorldScatterClusterSpec {
@@ -281,6 +295,7 @@ export interface WorldSourceUnit {
   readonly id: string;
   readonly outputs: readonly RawDeclaredOutput[];
   readonly previews: readonly RawDeclaredPreview[];
+  readonly structureImports: readonly WorldStructureImport[];
   readonly terrain: WorldTerrainSpec;
   readonly atmosphere: WorldAtmosphereSpec;
   readonly regions: readonly WorldRegionSpec[];

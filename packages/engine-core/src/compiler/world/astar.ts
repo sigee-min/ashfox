@@ -1,5 +1,5 @@
 import type { WorldRouteKind } from '../../project/world/contract';
-import type { WorldRiver, WorldRoadCrossing } from './contract';
+import { bridgeAxisNear, type BridgeDeckFootprint } from './bridgeDeck';
 import { MinHeap } from './hydroSort';
 import { gridWorldCoord, sampleGridBilinear } from './noise';
 import {
@@ -10,6 +10,7 @@ import {
   type RoadStampContext,
 } from './roadGrade';
 import { smoothLegToSpline } from './roadSpline';
+import { isWaterCell } from './walkability';
 
 interface RoadRouteOptions {
   readonly name: string;
@@ -25,9 +26,11 @@ interface RoadRouteOptions {
   readonly roadSurface: Uint8Array;
   readonly surfaceIndex: number;
   readonly riverMask: Float32Array;
-  readonly rivers: readonly WorldRiver[];
+  readonly waterLevel: Float32Array;
   readonly bridges: readonly RoadBridgeZone[];
   readonly lockedPads: Uint8Array;
+  /** Cells under a placed structure footprint: never entered by the route. */
+  readonly buildings?: Uint8Array;
   readonly gridSize: number;
   readonly size: number;
   readonly cellSize: number;
@@ -88,8 +91,9 @@ const edgeTraversalCost = (
   }
   const slope = Math.abs(opts.heights[next]! - opts.heights[cur]!) / distM;
   const slopePen = slope > opts.maxSlope ? 1 + (slope - opts.maxSlope) * 28 : 1 + slope * 1.15;
-  const isSea = opts.gradeTerrain && opts.heights[next]! <= opts.seaLevel;
-  const waterPen = isSea ? 25 : opts.riverMask[next]! > 0.2 ? 4.5 : 1;
+  const isRiver = opts.riverMask[next]! > 0.2;
+  const isStanding = !isRiver && isWaterCell(opts.heights, opts.waterLevel, opts.seaLevel, next);
+  const waterPen = isStanding ? 25 : isRiver ? 4.5 : 1;
   return distM * slopePen * waterPen;
 };
 
@@ -109,7 +113,7 @@ const relaxAStarNeighbors = (
     const nz = cz + dz;
     if (nx < 0 || nz < 0 || nx >= opts.gridSize || nz >= opts.gridSize) continue;
     const nIdx = nz * opts.gridSize + nx;
-    if (closed[nIdx]) continue;
+    if (closed[nIdx] || opts.buildings?.[nIdx]) continue;
     const turnPen = computeHeadingPenalty(opts, parent, cur, cx, cz, dx, dz, step);
     const tentative = gScore[cur]! + edgeTraversalCost(opts, cur, nIdx, step) + turnPen;
     if (tentative < gScore[nIdx]!) {
@@ -229,63 +233,7 @@ const sampleAndClampPolyline = (
   return out;
 };
 
-const findNearestRiverId = (rivers: readonly WorldRiver[], x: number, z: number): string => {
-  let bestId = 'river_1';
-  let bestDist = Infinity;
-  for (const r of rivers) {
-    for (const rp of r.points) {
-      const d = Math.hypot(rp[0] - x, rp[2] - z);
-      if (d < bestDist) {
-        bestDist = d;
-        bestId = r.id;
-      }
-    }
-  }
-  return bestId;
-};
-
-const detectCrossings = (
-  points: readonly (readonly [number, number, number])[],
-  opts: RoadRouteOptions,
-): WorldRoadCrossing[] => {
-  const markers: WorldRoadCrossing[] = [];
-  let inRiver = false;
-  let lastBridgeIdx = -10;
-  for (let i = 1; i < points.length; i += 1) {
-    const p = points[i]!;
-    const riverVal = sampleGridBilinear(opts.riverMask, opts.gridSize, opts.size, p[0], p[2]);
-    if (riverVal <= 0.15) {
-      inRiver = false;
-      continue;
-    }
-    if (riverVal <= 0.35 || inRiver || i - lastBridgeIdx <= 4) continue;
-    inRiver = true;
-    lastBridgeIdx = i;
-    const prev = points[i - 1]!;
-    const dx = p[0] - prev[0];
-    const dz = p[2] - prev[2];
-    const len = Math.max(1e-4, Math.hypot(dx, dz));
-    markers.push({
-      id: `${opts.name}_crossing_${markers.length + 1}`,
-      roadName: opts.name,
-      riverId: findNearestRiverId(opts.rivers, p[0], p[2]),
-      position: [p[0], p[1] + 0.5, p[2]],
-      direction: [dx / len, dz / len],
-      spanWidth: opts.width + 1.5,
-      bridged: false,
-    });
-  }
-  return markers;
-};
-
-/** Routes a road/route via shared MinHeap A* + Centripetal Catmull-Rom spline, 3-band grades terrain, and records river crossings. */
-export const routeAndGradePath = (
-  opts: RoadRouteOptions,
-): {
-  readonly points: readonly (readonly [number, number, number])[];
-  readonly actualMaxSlope: number;
-  readonly crossings: readonly WorldRoadCrossing[];
-} => {
+const routeSplinePoints = (opts: RoadRouteOptions): [number, number][] => {
   const splinePts: [number, number][] = [];
   for (let i = 0; i < opts.waypoints.length - 1; i += 1) {
     const leg = smoothLegToSpline(
@@ -299,7 +247,29 @@ export const routeAndGradePath = (
     }
     splinePts.push(...leg);
   }
-  const points = sampleAndClampPolyline(splinePts, opts);
+  return splinePts;
+};
+
+const routedDecks = (
+  opts: RoadRouteOptions,
+  points: readonly (readonly [number, number, number])[],
+): BridgeDeckFootprint[] =>
+  opts.bridges.map((b) => ({
+    position: [b.x, 0, b.z],
+    direction: bridgeAxisNear(points, b.x, b.z, b.span),
+    span: b.span,
+    width: b.width,
+  }));
+
+/** Routes a road/route via shared MinHeap A* (river, lake and sea water penalised) + Centripetal Catmull-Rom spline, then 3-band grades terrain. */
+export const routeAndGradePath = (
+  opts: RoadRouteOptions,
+): {
+  readonly points: readonly (readonly [number, number, number])[];
+  readonly actualMaxSlope: number;
+} => {
+  const points = sampleAndClampPolyline(routeSplinePoints(opts), opts);
+  const decks = routedDecks(opts, points);
   const stampCtx: RoadStampContext = {
     profile: createRoadProfile(
       resolveRoadProfileKind(opts.kind, opts.routeKind),
@@ -315,7 +285,7 @@ export const routeAndGradePath = (
     roadDist: new Float32Array(opts.gridSize * opts.gridSize).fill(Infinity),
     riverMask: opts.riverMask,
     lockedPads: opts.lockedPads,
-    bridges: opts.bridges,
+    bridges: decks,
     gridSize: opts.gridSize,
     size: opts.size,
     cellSize: opts.cellSize,
@@ -328,6 +298,5 @@ export const routeAndGradePath = (
     if (ds > 1e-4) actualMaxSlope = Math.max(actualMaxSlope, Math.abs(b[1] - a[1]) / ds);
     stampRoadProfileSegment(a, b, stampCtx);
   }
-  const crossings = opts.gradeTerrain ? detectCrossings(points, opts) : [];
-  return { points, actualMaxSlope, crossings };
+  return { points, actualMaxSlope };
 };

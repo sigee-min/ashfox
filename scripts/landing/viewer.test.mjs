@@ -38,6 +38,8 @@ try {
     applyAnimationPose,
     projectToThreeScene,
     createMotionController,
+    GLTFLoader,
+    sharedTexturePlugin,
   } = await bundleModule(
     tempDir,
     'harness',
@@ -52,6 +54,8 @@ try {
       export { applyAnimationPose } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/animationPose.ts'))};
       export { projectToThreeScene } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/projection.ts'))};
       export { createMotionController } from ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer/controls.js'))};
+      export { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+      export { sharedTexturePlugin } from ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer/sharedTextures.js'))};
     `,
   );
 
@@ -384,6 +388,41 @@ try {
       [false, true],
     );
     projection.dispose();
+  }
+
+  // World chunks reference one atlas PNG by URI: each parse must reuse the same texture
+  // until it is disposed, and keep the glTF sampler.
+  {
+    globalThis.self ??= globalThis; // GLTFLoader reads self.URL; node has no self.
+    const decoded = [];
+    const manager = new THREE.LoadingManager();
+    manager.addHandler(/\.png$/, {
+      load: (url, onLoad) => {
+        decoded.push(url);
+        onLoad(new THREE.Texture());
+      },
+    });
+    const loader = new GLTFLoader(manager).register(sharedTexturePlugin);
+    const doc = JSON.stringify({
+      asset: { version: '2.0' },
+      images: [{ uri: 'textures/terrain_base.png' }],
+      samplers: [{ magFilter: 9728, minFilter: 9986, wrapS: 10497, wrapT: 10497 }],
+      textures: [{ source: 0, sampler: 0 }],
+    });
+    const atlas = async (dir) =>
+      (await loader.parseAsync(doc, `https://example.test/${dir}/`)).parser.getDependency(
+        'texture',
+        0,
+      );
+    const first = await atlas('chunks');
+    assert.equal(await atlas('chunks'), first, 'same atlas URL must share one texture');
+    assert.equal(first.flipY, false);
+    assert.equal(first.magFilter, THREE.NearestFilter);
+    assert.equal(first.minFilter, THREE.NearestMipmapLinearFilter);
+    assert.notEqual(await atlas('other'), first, 'a different URL is a different texture');
+    first.dispose();
+    assert.notEqual(await atlas('chunks'), first, 'a disposed atlas leaves the cache');
+    assert.equal(decoded.length, 3);
   }
 
   console.log('viewer expression-variant clip-reset unit tests passed');

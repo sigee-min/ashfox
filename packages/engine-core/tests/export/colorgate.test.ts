@@ -17,7 +17,6 @@ import { buildModelLod2Mesh } from '../../src/export/targets/gltf/lod/modelLod';
 import {
   ensureChunkColumnScratch,
   fillChunkColumnScratch,
-  terrainSkyOcclusion,
 } from '../../src/export/targets/gltf/world/worldColumns';
 import { createSceneProject } from '../helpers';
 
@@ -143,39 +142,34 @@ for (let i = 0; i < lod2.colors.length; i += 3) {
   );
 }
 
-// 4. World terrain: sky occlusion is a grey factor in [floor, 1] that never brightens.
-close(terrainSkyOcclusion(1), 1, 1e-12, 'full sky');
-assert.ok(terrainSkyOcclusion(0) > 0 && terrainSkyOcclusion(0) < 1, 'occlusion floor');
-assert.ok(terrainSkyOcclusion(2) <= 1, 'occlusion never brightens');
+// 4. World terrain: skylight and moisture never bake shade or colour into terrain columns.
 const n = 4;
 const field = (v: number) => new Float32Array(n * n).fill(v);
 const skylight = new Float32Array(n * n);
 for (let gz = 0; gz < n; gz += 1) for (let gx = 0; gx < n; gx += 1) skylight[gz * n + gx] = gx / 3;
-const world = {
-  heightfield: {
-    size: n,
-    gridSize: n,
-    cellSize: 1,
-    heights: field(0),
-    waterLevel: field(-10),
-    riverMask: field(0),
-    roadMask: field(0),
-    roadSurface: new Uint8Array(n * n),
-    biomes: new Uint8Array(n * n),
-    moisture: field(0.5),
-    cavePortalMask: new Uint8Array(n * n),
-    skylight,
-  },
-} as unknown as WorldProduct;
-const scratch = ensureChunkColumnScratch(null, n * n);
-fillChunkColumnScratch(world, -n / 2, -n / 2, 1, n, scratch);
-const rgbAt = (cell: number) => [0, 1, 2].map((c) => scratch.rgb[cell * 3 + c]!);
-const [valley, open] = [rgbAt(0), rgbAt(2)];
-const factor = valley[0]! / open[0]!;
-assert.ok(factor < 1, 'a valley cell is occluded relative to an open cell');
-for (let c = 0; c < 3; c += 1) {
-  close(valley[c]! / open[c]!, factor, 1e-9, `terrain occlusion channel ${c} is grey`);
-}
+const mkWorld = (sky: Float32Array) =>
+  ({
+    heightfield: {
+      size: n,
+      gridSize: n,
+      cellSize: 1,
+      heights: field(0),
+      waterLevel: field(-10),
+      riverMask: field(0),
+      roadMask: field(0),
+      roadSurface: new Uint8Array(n * n),
+      biomes: new Uint8Array(n * n),
+      moisture: field(0.5),
+      cavePortalMask: new Uint8Array(n * n),
+      skylight: sky,
+    },
+  }) as unknown as WorldProduct;
+const scratchA = ensureChunkColumnScratch(null, n * n);
+const scratchB = ensureChunkColumnScratch(null, n * n);
+fillChunkColumnScratch(mkWorld(skylight), -n / 2, -n / 2, 1, n, scratchA);
+fillChunkColumnScratch(mkWorld(field(1)), -n / 2, -n / 2, 1, n, scratchB);
+assert.deepEqual(scratchA.slots, scratchB.slots, 'terrain column slots ignore skylight');
+assert.deepEqual(scratchA.keys, scratchB.keys, 'terrain column merge keys ignore skylight');
 
 // 5. Lit textures: no directional tone in base colour, and contact AO never tilts normals.
 const workspace = JSON.stringify({

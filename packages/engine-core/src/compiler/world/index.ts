@@ -1,2 +1,2 @@
-export type { WorldProduct } from './contract';
+export type { WorldProduct, WorldStructureCatalog } from './contract';
 export { compileWorld } from './compile';

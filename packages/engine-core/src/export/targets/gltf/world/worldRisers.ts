@@ -1,7 +1,8 @@
 import type { WorldCompiledCave, WorldProduct } from '../../../../compiler/world/contract';
-import { sampleVoxelColumnHeight, type ChunkColumnScratch } from './worldColumns';
-import { emitRiserSpanByTile } from './worldRiserSpan';
-import type { GreedyMeshBuffers } from './worldBuffer';
+import { borderWallBottom } from './worldBorder';
+import type { ChunkColumnScratch } from './worldColumns';
+import { emitRiserSpanByTile, type RiserFace } from './worldRiserSpan';
+import type { TerrainMeshBuffers } from './worldBuffer';
 
 export interface RiserDir {
   readonly dx: number;
@@ -17,25 +18,52 @@ export const RISER_DIRS: readonly RiserDir[] = [
   { dx: 0, dz: -1, axis: 'z', sign: -1 },
 ];
 
-const riserYBot = (
-  product: WorldProduct,
-  heights: Float32Array,
-  n: number,
-  originX: number,
-  originZ: number,
-  stepM: number,
-  skirtDepth: number,
-  lx: number,
-  lz: number,
-  d: RiserDir,
-): number => {
-  const nlx = lx + d.dx;
-  const nlz = lz + d.dz;
-  const onEdge = nlx < 0 || nlz < 0 || nlx >= n || nlz >= n;
-  const nbH = onEdge
-    ? sampleVoxelColumnHeight(product, originX + (nlx + 0.5) * stepM, originZ + (nlz + 0.5) * stepM)
-    : heights[nlz * n + nlx]!;
-  return onEdge ? Math.min(nbH, heights[lz * n + lx]! - skirtDepth) : nbH;
+/** One meshed region (a chunk LOD or the horizon) whose side walls are being emitted. */
+export interface RiserGrid {
+  readonly product: WorldProduct;
+  readonly scratch: ChunkColumnScratch;
+  readonly n: number;
+  readonly originX: number;
+  readonly originZ: number;
+  readonly stepM: number;
+  /** Real LOD0 mesh step: the column grid the min-wall rule reads the neighbour on. */
+  readonly lod0Step: number;
+  /** Vertical wall layer: walls are cut on world multiples of it. */
+  readonly layerM: number;
+  /**
+   * Set for a ceil-max pyramid level: every top is a multiple of `layerM`, and border-wall bottoms
+   * round down to one, so every wall vertex lies on the level's lattice.
+   */
+  readonly quantized: boolean;
+}
+
+const faceFixed = (g: RiserGrid, d: RiserDir, u: number): number =>
+  (d.axis === 'x' ? g.originX : g.originZ) + (u + (d.sign > 0 ? 1 : 0)) * g.stepM;
+
+const alongOrigin = (g: RiserGrid, d: RiserDir): number => (d.axis === 'x' ? g.originZ : g.originX);
+
+/**
+ * Bottom of the wall on cell (u, v)'s `d` face. Inside the region the neighbour column is the
+ * only owner candidate: the higher column owns the face. On the region border the min-wall rule
+ * takes the lowest top of every LOD the neighbour can show; the world edge closes a short rim. A
+ * pyramid level rounds that bottom down to its layer, so a coarse wall reaches at least as low.
+ */
+const riserYBot = (g: RiserGrid, d: RiserDir, u: number, v: number): number => {
+  const [lx, lz] = d.axis === 'x' ? [u, v] : [v, u];
+  const [nlx, nlz] = [lx + d.dx, lz + d.dz];
+  if (nlx >= 0 && nlz >= 0 && nlx < g.n && nlz < g.n) return g.scratch.heights[nlz * g.n + nlx]!;
+  const a0 = alongOrigin(g, d) + v * g.stepM;
+  const bottom = borderWallBottom(
+    g.product.heightfield,
+    g.lod0Step,
+    d.axis,
+    d.sign,
+    faceFixed(g, d, u),
+    a0,
+    a0 + g.stepM,
+    g.scratch.heights[lz * g.n + lx]!,
+  );
+  return g.quantized ? Math.floor(bottom / g.layerM + 1e-9) * g.layerM : bottom;
 };
 
 const segDistSq2d = (
@@ -96,50 +124,25 @@ const riserCutKey = (cuts: readonly (readonly [number, number])[]): string =>
   cuts.length === 0 ? '' : cuts.map(([a, b]) => `${a}:${b}`).join(',');
 
 const emitCarvedRiser = (
-  buf: GreedyMeshBuffers,
-  axis: 'x' | 'z',
-  sign: 1 | -1,
-  fixedCoord: number,
+  buf: TerrainMeshBuffers,
+  face: RiserFace,
   startCoord: number,
   spanLen: number,
   yBot: number,
   yTop: number,
   topTileIdx: number,
   cuts: readonly (readonly [number, number])[],
-  tileM: number,
 ): void => {
   let cursor = yBot;
   for (const [cutBot, cutTop] of cuts) {
     if (cutTop <= cursor || cutBot >= yTop) continue;
     if (cutBot > cursor) {
-      emitRiserSpanByTile(
-        buf,
-        axis,
-        sign,
-        fixedCoord,
-        startCoord,
-        spanLen,
-        cursor,
-        cutBot,
-        topTileIdx,
-        tileM,
-      );
+      emitRiserSpanByTile(buf, face, startCoord, spanLen, cursor, cutBot, yTop, topTileIdx);
     }
     cursor = Math.max(cursor, cutTop);
   }
   if (cursor < yTop) {
-    emitRiserSpanByTile(
-      buf,
-      axis,
-      sign,
-      fixedCoord,
-      startCoord,
-      spanLen,
-      cursor,
-      yTop,
-      topTileIdx,
-      tileM,
-    );
+    emitRiserSpanByTile(buf, face, startCoord, spanLen, cursor, yTop, yTop, topTileIdx);
   }
 };
 
@@ -158,13 +161,7 @@ const riserCutsAt = (
       );
 
 const matchesNextRiserCell = (
-  product: WorldProduct,
-  scratch: ChunkColumnScratch,
-  n: number,
-  originX: number,
-  originZ: number,
-  stepM: number,
-  skirtDepth: number,
+  g: RiserGrid,
   d: RiserDir,
   u: number,
   nextV: number,
@@ -173,30 +170,16 @@ const matchesNextRiserCell = (
   key: number,
   cutKey: string,
 ): boolean => {
-  const nlx = d.axis === 'x' ? u : nextV;
-  const nlz = d.axis === 'x' ? nextV : u;
-  const nIdx = nlz * n + nlx;
-  if (scratch.heights[nIdx] !== h || scratch.keys[nIdx] !== key) return false;
-  if (
-    riserYBot(product, scratch.heights, n, originX, originZ, stepM, skirtDepth, nlx, nlz, d) !==
-    yBot
-  )
-    return false;
-  if (product.caves.length === 0) return true;
-  const fixedCoord = (d.axis === 'x' ? originX : originZ) + (u + (d.sign > 0 ? 1 : 0)) * stepM;
-  const alongOrigin = d.axis === 'x' ? originZ : originX;
-  const cuts = riserCutsAt(product, d.axis, fixedCoord, alongOrigin + (nextV + 0.5) * stepM);
-  return riserCutKey(cuts) === cutKey;
+  const nIdx = d.axis === 'x' ? nextV * g.n + u : u * g.n + nextV;
+  if (g.scratch.heights[nIdx] !== h || g.scratch.keys[nIdx] !== key) return false;
+  if (riserYBot(g, d, u, nextV) !== yBot) return false;
+  if (g.product.caves.length === 0) return true;
+  const along = alongOrigin(g, d) + (nextV + 0.5) * g.stepM;
+  return riserCutKey(riserCutsAt(g.product, d.axis, faceFixed(g, d, u), along)) === cutKey;
 };
 
 const measureRiserSpan = (
-  product: WorldProduct,
-  scratch: ChunkColumnScratch,
-  n: number,
-  originX: number,
-  originZ: number,
-  stepM: number,
-  skirtDepth: number,
+  g: RiserGrid,
   d: RiserDir,
   u: number,
   v: number,
@@ -206,92 +189,42 @@ const measureRiserSpan = (
   cutKey: string,
 ): number => {
   let span = 1;
-  while (
-    v + span < n &&
-    matchesNextRiserCell(
-      product,
-      scratch,
-      n,
-      originX,
-      originZ,
-      stepM,
-      skirtDepth,
-      d,
-      u,
-      v + span,
-      h,
-      yBot,
-      key,
-      cutKey,
-    )
-  ) {
+  while (v + span < g.n && matchesNextRiserCell(g, d, u, v + span, h, yBot, key, cutKey)) {
     span += 1;
   }
   return span;
 };
 
 /**
- * Emits greedy riser spans along one grid row/column in `d` direction. Textured meshes split
- * each span per atlas tile (`riserTileM`, at least 2 m, since atlas tiles cannot wrap); an
- * untextured mesh passes `Infinity` and gets one quad per run and band.
+/**
+ * Emits the side walls along one grid row/column in `d` direction. Runs of equal cells share one
+ * pass, but the span emitter still cuts every wall into one tile per world-grid cell and layer.
  */
-export const emitRiserLine = (
-  product: WorldProduct,
-  scratch: ChunkColumnScratch,
-  n: number,
-  originX: number,
-  originZ: number,
-  stepM: number,
-  skirtDepth: number,
-  d: RiserDir,
-  u: number,
-  buf: GreedyMeshBuffers,
-  riserTileM = Math.max(2, stepM),
-): void => {
-  const { heights, keys, tiles } = scratch;
-  const fixed = (d.axis === 'x' ? originX : originZ) + (u + (d.sign > 0 ? 1 : 0)) * stepM;
-  const alongOrigin = d.axis === 'x' ? originZ : originX;
+export const emitRiserLine = (g: RiserGrid, d: RiserDir, u: number, buf: TerrainMeshBuffers) => {
+  const { heights, keys, tiles } = g.scratch;
+  const face: RiserFace = {
+    axis: d.axis,
+    sign: d.sign,
+    fixed: faceFixed(g, d, u),
+    tileM: g.stepM,
+    layerM: g.layerM,
+    stretchLip: !g.quantized && g.stepM > 1,
+    seed: g.scratch.seed,
+  };
   let v = 0;
-  while (v < n) {
-    const lx = d.axis === 'x' ? u : v;
-    const lz = d.axis === 'x' ? v : u;
-    const idx = lz * n + lx;
+  while (v < g.n) {
+    const idx = d.axis === 'x' ? v * g.n + u : u * g.n + v;
     const h = heights[idx]!;
-    const yBot = riserYBot(product, heights, n, originX, originZ, stepM, skirtDepth, lx, lz, d);
+    const yBot = riserYBot(g, d, u, v);
     if (h <= yBot) {
       v += 1;
       continue;
     }
-    const cuts = riserCutsAt(product, d.axis, fixed, alongOrigin + (v + 0.5) * stepM);
-    const span = measureRiserSpan(
-      product,
-      scratch,
-      n,
-      originX,
-      originZ,
-      stepM,
-      skirtDepth,
-      d,
-      u,
-      v,
-      h,
-      yBot,
-      keys[idx]!,
-      riserCutKey(cuts),
-    );
-    emitCarvedRiser(
-      buf,
-      d.axis,
-      d.sign,
-      fixed,
-      alongOrigin + v * stepM,
-      span * stepM,
-      yBot,
-      h,
-      tiles[idx]!,
-      cuts,
-      riserTileM,
-    );
+    const along = alongOrigin(g, d) + (v + 0.5) * g.stepM;
+    const cuts = riserCutsAt(g.product, d.axis, face.fixed, along);
+    const span = measureRiserSpan(g, d, u, v, h, yBot, keys[idx]!, riserCutKey(cuts));
+    const start = alongOrigin(g, d) + v * g.stepM;
+    emitCarvedRiser(buf, face, start, span * g.stepM, yBot, h, tiles[idx]!, cuts);
     v += span;
   }
 };

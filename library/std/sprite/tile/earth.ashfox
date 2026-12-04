@@ -123,244 +123,230 @@ module earth {
   }
 
   export tile grass_top {
-    // Ground tile: low tonal range and a soft normal so a field of it reads as turf, not carpet.
-    roughness = 0.88;
+    // Turf: clustered greens with 2-3px blade tufts raised above darker roots.
+    canvas = (32px, 32px);
+    roughness = 0.85;
     metallic = 0.0;
-    normal_strength = 0.5;
-    fill turf_base {
-      material = ground_meadow;
-      pattern blotch { scale = 14px; density = 0.42; seed = 17; to_material = ground_lush; }
-      grain soft { amount = 1; seed = 29; }
-    }
-    pattern turf_depth {
-      material = ground_meadow;
-      pattern blotch { scale = 10px; density = 0.26; seed = 43; to_material = grass_deep; }
-      clip = canvas;
-      alpha = 0.4;
-    }
-    pattern grass_tufts {
-      material = ground_lush;
-      pattern dither { mode = cluster; density = 0.1; seed = 73; to_material = ground_lush; }
-      clip = canvas;
-      alpha = 0.7;
-    }
-    pattern soil_flecks {
-      material = ground_loam;
-      pattern dither { mode = cluster; density = 0.02; seed = 91; to_material = ground_loam; }
-      clip = canvas;
-      alpha = 0.5;
+    palette { c0 = #4f8630; c1 = #5a9237; c2 = #659e3e; c3 = #70aa45; c4 = #7bb54c; c5 = #88c056; }
+    paint surface {
+      at = (0px, 0px);
+      rows = [
+        "bbcbddddedddcdccccdcdddeddddbcbb",
+        "bbbcdeeeedcccdddccdcddddddccbbbb",
+        "cbccdeccedcceeddddddccccbccbbbbc",
+        "bdeecccceeccccdeefffccccbccbbbbb",
+        "ddeeefccebbaccdeefffccceeccbbbdd",
+        "dcceeffcccbacccbfffcccceebbbebdd",
+        "deeeccfccccddcbbfffccacbbbceeedd",
+        "deecccfdccccccaaffeeaaeccbcfceed",
+        "eedcbbbdceedccbffbbeaaeccccfcede",
+        "dddbbbbbfeedbcbcaaaeeaecccbbeedd",
+        "dedccfeefffbbbdcaacecbbeebbbeedd",
+        "decccfcccddbbddcaacccbbeedcceeed",
+        "cccbbbccbcfbbaacaadcaabeddcceedc",
+        "dcccccccbcfcbbbcbbddaabdddfeeddd",
+        "ccddbbbbbbccebbbccebbbbdddfefddc",
+        "ccddbbffbbbeeebcccebbcaaaafefddc",
+        "ccdcccffffffaafcceebbcbbddddffcc",
+        "ccdcccffffffaafadeecccaaddddddcc",
+        "dcdcddbeeeefaafadeeccdaedbeeddcd",
+        "ccccdbbeeeeeeaaaddeddddecbaaaccc",
+        "ddcfeebeddddaaaccdcfddcccbaaaadd",
+        "dccffeeeddeeabbbbbcfcccaaaaaaccd",
+        "ddeffeeeeffdaafbbacfcccccaabbcdd",
+        "eeeccecceffdaafbbaaaccddcdddbcde",
+        "ddddfecfeffdedfeccaabdddccdbbbdd",
+        "ddddfeefccceeddecfbbbbddcdeebbdd",
+        "deeeffefcccffeeecfaccccbcdeedccd",
+        "ddeeeeffccffffffcaacbbcbcdedddcd",
+        "bdeeeeeebcffffffbaabbddeeecdbbbb",
+        "cbbcddeebccdcfccbcaadccddecdbbbc",
+        "bbbceeeddccdcdccbcbbdccdeeddbbbb",
+        "bbcbddddedddcdccccdcdddeddddbcbb"
+      ];
+      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c5; }
+      heights = [
+        "aadaggggigggdgddddgdgggiggggadaa",
+        "aaadgiiiigdddgggddgdggggggddaaaa",
+        "daddgigdigdgiiglgiggddadaddaadad",
+        "adgiddddiigdgdgilglliaddadd8aaaa",
+        "ggiiiuddlaa8ldgiilllagdiiagd8adg",
+        "gddupsldgid8addallgdidgidgaauagg",
+        "giisd3upd8agg8aawgldd8adaadisgdg",
+        "gii3ddsgddiddd88upgi88iadadu3iig",
+        "iigdaa3gli8g8daisaawa8iddidsdigi",
+        "ggdidaaadiagadad388up8gadgi3gigg",
+        "giagaupillidaagd88dsdaliiaaaiigg",
+        "gigddsaddggaidgd88d3daagldgdliig",
+        "dddaa3gdadupa88dg8gi88didgddgigd",
+        "gdgddadiadsagdadaagda8ialglwiggg",
+        "ddaga8adaa3daiaigdigdaagggluligd",
+        "ddggadgudaaiidiaddi8ad888alsldgd",
+        "ddgdgilsillla8wdilidadaagig3lidd",
+        "ddgdddl3llll88u8guwgda88gadgglgd",
+        "gdgdggdaiiildgs8gsuadg8updiilgdg",
+        "dddg8aawiiiii838a3sdggdsdad8didd",
+        "ggiupi8wgggg8a8ddg3lgia3da888agg",
+        "gddsliaupgii8daaaidupdda88888ddg",
+        "ggi3algsillg88wa8adsdidida8aadgg",
+        "iiiddid3lilg8auaa883ddggdgggdidi",
+        "gggilidgiliaupsudd88gaggddldaagg",
+        "ggggupilddlgsg3s8uaaagliligigagg",
+        "giiislildldiupi3ds8dgddadgiilddg",
+        "ggid3illgdgdsglld38daadadgigggdg",
+        "adgiiiiia8ll3llga88aaggiiidladaa",
+        "daadggiiadgdilgdad88gddggidgaaad",
+        "aaadiiiggddgdgddadaagddgiiggdaaa",
+        "aadaggggigggdgddddgdgggiggggadaa"
+      ];
+      roughness = [
+        "uuuuuuuutuuuuuuuuuuuuuutuuuuuuuu",
+        "uuuuuttttuuuuuuuuuuuuuuuuuuuuuuu",
+        "uuuuutuutuuuttuuuuuuuuuuuuuuuuuu",
+        "uuttuuuuttuuuuutttttuuuuuuuuuuuu",
+        "uuttttuutuuvuuutttttuuuttuuuuuuu",
+        "uuuttttuuuuvuuuutttuuuuttuuutuuu",
+        "utttuutuuuuuuuuutttuuvuuuuutttuu",
+        "uttuuutuuuuuuuvvttttvvtuuuututtu",
+        "ttuuuuuuuttuuuuttuutvvtuuuututut",
+        "uuuuuuuutttuuuuuvvvttvtuuuuuttuu",
+        "utuuuttttttuuuuuvvutuuuttuuuttuu",
+        "utuuutuuuuuuuuuuvvuuuuuttuuutttu",
+        "uuuuuuuuuutuuvvuvvuuvvutuuuuttuu",
+        "uuuuuuuuuutuuuuuuuuuvvuuuutttuuu",
+        "uuuuuuuuuuuutuuuuutuuuuuuutttuuu",
+        "uuuuuuttuuutttuuuutuuuvvvvtttuuu",
+        "uuuuuuttttttvvtuuttuuuuuuuuuttuu",
+        "uuuuuuttttttvvtvuttuuuvvuuuuuuuu",
+        "uuuuuuutttttvvtvuttuuuvtuuttuuuu",
+        "uuuuuuuttttttvvvuutuuuutuuvvvuuu",
+        "uuutttutuuuuvvvuuuutuuuuuuvvvvuu",
+        "uuutttttuuttvuuuuuutuuuvvvvvvuuu",
+        "uutttttttttuvvtuuvutuuuuuvvuuuuu",
+        "tttuutuutttuvvtuuvvvuuuuuuuuuuut",
+        "uuuuttuttttututtuuvvuuuuuuuuuuuu",
+        "uuuuttttuuuttuututuuuuuuuuttuuuu",
+        "utttttttuuutttttutvuuuuuuuttuuuu",
+        "uuttttttuuttttttuvvuuuuuuutuuuuu",
+        "uuttttttuuttttttuvvuuuutttuuuuuu",
+        "uuuuuuttuuuuutuuuuvvuuuuutuuuuuu",
+        "uuuutttuuuuuuuuuuuuuuuuuttuuuuuu",
+        "uuuuuuuutuuuuuuuuuuuuuutuuuuuuuu"
+      ];
     }
   }
 
   export tile dirt {
-    // Ground tile: soft loam variation without crack lines (cracks read as broken concrete).
-    roughness = 0.92;
+    // Loam: clustered soil tones, raised clods and two-tone pebbles.
+    canvas = (32px, 32px);
+    roughness = 0.93;
     metallic = 0.0;
-    normal_strength = 0.55;
-    fill loam_base {
-      material = ground_loam;
-      pattern blotch { scale = 12px; density = 0.36; seed = 31; to_material = ground_pebble; }
-      grain clustered { amount = 1; seed = 19; }
-    }
-    pattern damp_hollows {
-      material = ground_loam;
-      pattern blotch { scale = 9px; density = 0.24; seed = 53; to_material = dirt_shadow; }
-      clip = canvas;
-      alpha = 0.35;
-    }
-    pattern warm_clods {
-      material = ground_loam;
-      pattern blotch { scale = 7px; density = 0.22; seed = 61; to_material = ground_path; }
-      clip = canvas;
-      alpha = 0.45;
-    }
-    pattern pebble_grit {
-      material = ground_pebble;
-      pattern dither { mode = cluster; density = 0.08; seed = 79; to_material = ground_pebble; }
-      clip = canvas;
-      alpha = 0.6;
-    }
-  }
-
-  export tile dirt_path {
-    // Trodden path: lighter and smoother than loam, fine gravel instead of dry fissures.
-    roughness = 0.88;
-    metallic = 0.0;
-    normal_strength = 0.45;
-    fill path_base {
-      material = ground_path;
-      pattern blotch { scale = 13px; density = 0.3; seed = 41; to_material = ground_loam; }
-      grain soft { amount = 1; seed = 23; }
-    }
-    pattern tamped_tread {
-      material = ground_path;
-      pattern blotch { scale = 8px; density = 0.22; seed = 67; to_material = ground_loam; }
-      clip = canvas;
-      alpha = 0.4;
-    }
-    pattern fine_gravel {
-      material = ground_pebble;
-      pattern dither { mode = cluster; density = 0.12; seed = 89; to_material = ground_pebble; }
-      clip = canvas;
-      alpha = 0.6;
-    }
-  }
-
-  export tile grass_lip {
-    roughness = 0.88;
-    metallic = 0.0;
-    normal_strength = 1.4;
-    fill earth_under {
-      material = dirt_loam;
-      pattern blotch { scale = 9px; density = 0.46; seed = 47; to_material = dirt_shadow; }
-      grain clustered { amount = 2; seed = 17; }
-    }
-    pattern earth_warmth {
-      material = dirt_loam;
-      pattern blotch { scale = 6px; density = 0.28; seed = 61; to_material = dirt_path; }
-      clip = canvas;
-    }
-    pattern earth_pebbles {
-      material = dirt_pebble;
-      pattern dither { mode = cluster; density = 0.18; seed = 83; to_material = dirt_pebble; }
-      clip = canvas;
-    }
-    rect lip_cast_shadow {
-      x = 0px; y = 9px; width = 64px; height = 10px;
-      material = dirt_shadow;
-      shade { form = flat; light = top; contrast = 2; }
-      pattern gradient { axis = y; dither = true; }
-      alpha = 0.72;
-    }
-    rect turf_crown {
-      x = 0px; y = 0px; width = 64px; height = 10px;
-      material = grass_meadow;
-      shade { form = flat; light = top; contrast = 2; }
-      pattern blotch { scale = 6px; density = 0.45; seed = 37; to_material = grass_lush; }
-      grain soft { amount = 1; seed = 11; }
-    }
-    part fringe_l {
-      mask = grass_fringe_left;
-      material = grass_lush;
-      at = (0px, 9px);
-      shade { form = round; light = top; contrast = 2; }
-      grain clustered { amount = 1; seed = 19; }
-      patches = [];
-    }
-    part fringe_r {
-      mask = grass_fringe_right;
-      material = grass_lush;
-      at = (32px, 9px);
-      shade { form = round; light = top; contrast = 2; }
-      grain clustered { amount = 1; seed = 29; }
-      patches = [];
-    }
-  }
-
-  export tile beach_sand {
-    roughness = 0.84;
-    metallic = 0.0;
-    normal_strength = 1.1;
-    fill sand_base {
-      material = beach_sand;
-      pattern blotch { scale = 14px; density = 0.45; seed = 21; to_material = sand_ripple; }
-      grain soft { amount = 1; seed = 13; }
-    }
-    pattern wind_dunes {
-      material = sand_ripple;
-      pattern stripe { axis = diag_pos; period = 16px; width = 4px; offset = 2px; to_material = sand_ripple; }
-      clip = canvas;
-      alpha = 0.45;
-    }
-    pattern shell_flecks {
-      material = sand_shell;
-      pattern dither { mode = cluster; density = 0.1; seed = 97; to_material = sand_shell; }
-      clip = canvas;
-    }
-  }
-
-  export tile snow_top {
-    roughness = 0.62;
-    metallic = 0.0;
-    normal_strength = 1.05;
-    fill snow_base {
-      material = snow_fresh;
-      pattern blotch { scale = 16px; density = 0.42; seed = 19; to_material = snow_drift; }
-      grain soft { amount = 1; seed = 7; }
-    }
-    pattern drift_hollows {
-      material = snow_drift;
-      pattern blotch { scale = 8px; density = 0.25; seed = 53; to_material = snow_ice; }
-      clip = canvas;
-      alpha = 0.55;
-    }
-    pattern frost_sparkle {
-      material = snow_fresh;
-      pattern dither { mode = bayer; density = 0.14; seed = 71; to_material = snow_fresh; }
-      clip = canvas;
-    }
-  }
-
-  export tile snow_lip {
-    roughness = 0.72;
-    metallic = 0.0;
-    normal_strength = 1.3;
-    fill frozen_soil {
-      material = dirt_loam;
-      pattern blotch { scale = 9px; density = 0.45; seed = 43; to_material = dirt_pebble; }
-      grain clustered { amount = 2; seed = 23; }
-    }
-    rect frost_shadow {
-      x = 0px; y = 9px; width = 64px; height = 9px;
-      material = snow_ice;
-      shade { form = flat; light = top; contrast = 1; }
-      pattern gradient { axis = y; dither = true; }
-      alpha = 0.68;
-    }
-    rect snow_cap {
-      x = 0px; y = 0px; width = 64px; height = 10px;
-      material = snow_fresh;
-      shade { form = flat; light = top; contrast = 2; }
-      pattern blotch { scale = 8px; density = 0.35; seed = 31; to_material = snow_drift; }
-      grain soft { amount = 1; seed = 5; }
-    }
-    part drape_l {
-      mask = snow_drape_left;
-      material = snow_fresh;
-      at = (0px, 8px);
-      shade { form = round; light = top; contrast = 2; }
-      grain soft { amount = 1; seed = 13; }
-      patches = [];
-    }
-    part drape_r {
-      mask = snow_drape_right;
-      material = snow_fresh;
-      at = (32px, 8px);
-      shade { form = round; light = top; contrast = 2; }
-      grain soft { amount = 1; seed = 17; }
-      patches = [];
-    }
-  }
-
-  export tile terracotta {
-    roughness = 0.86;
-    metallic = 0.0;
-    normal_strength = 1.45;
-    fill clay_base {
-      material = terracotta_clay;
-      pattern blotch { scale = 14px; density = 0.44; seed = 37; to_material = terracotta_ochre; }
-      grain clustered { amount = 1; seed = 17; }
-    }
-    pattern strata_layers {
-      material = terracotta_ochre;
-      pattern stripe { axis = y; period = 16px; width = 5px; offset = 3px; to_material = terracotta_shadow; }
-      clip = canvas;
-      alpha = 0.52;
-    }
-    pattern clay_cracks {
-      material = terracotta_shadow;
-      pattern crack { count = 6; seed = 89; crack_material = terracotta_shadow; }
-      clip = canvas;
+    palette { c0 = #634430; c1 = #6f4c35; c2 = #7b563c; c3 = #876143; c4 = #946c4b; c5 = #7a7064; c6 = #8d8376; }
+    paint surface {
+      at = (0px, 0px);
+      rows = [
+        "ddeeeecccbbbbbcddccbbbbcccceecdd",
+        "dddddeedddbbbbbbccbbbbaaaccccccd",
+        "eedddeedddbbbbbbbbaabbaaaaccccce",
+        "eedgfgeeddbbbbbbbbaaaaaaacccccee",
+        "eccgfgeccbaabbbbccbbaaaaccccddde",
+        "eccceeeccbaaaaacccccbaaaccccddde",
+        "cceeecccbaaabbabcccbbaaaacdddddc",
+        "ccdegfcbbaaaccbbcccbbbaabcddbccc",
+        "cdddgfcbaaacccbbcbbbbaccbcddbbcc",
+        "bdddcccbaaadcdddbbbaaaacbbddbbcb",
+        "bdddcccbaaaddddddaabbaaaabbccbbb",
+        "bddcccccaaadddbdccbbbaaaabccccbb",
+        "bccccdccaaacccbcccbbbaabcccccddb",
+        "ccceededccccdcbccdccbaabcccddddd",
+        "ccceeeedcccddccdddddbaabccdddddc",
+        "ddeeeeedccdgggdddcccbbbbcccddbbd",
+        "ddbeeedeeedffdddcccbbabbccccbbbd",
+        "cdbbcddeeeddddbbbccbbabbcddcbbbc",
+        "cbbbcddeeeddccbccccbaaaccdddbbbb",
+        "bddbbccddeddcccccdccaaacccccbbbb",
+        "bddbaaddddeecccccdccaaabbcccccbb",
+        "bdddaaaddeeeedccddccccaaacccddbb",
+        "bdddaaaccceedddceeeddbaaaacddddb",
+        "cdddeaddccddddbceeedcbbaaadddddc",
+        "ccddeaddccccddbcceddcbbccccdddcc",
+        "cdddeeedccccccbceeddccdccceedddc",
+        "cdddccccccgfcbbbeeccdddccceeeedc",
+        "eddcccccccgfdbbbecccccbbggeeeeee",
+        "eecccccddcddddbbbddccbbbffceeeee",
+        "eecccddddccdddbbcddccbbbcccceeee",
+        "ddeedddddcccddbbcccccbbccccceedd",
+        "ddeeeecccbbbbbcddccbbbbcccceeedd"
+      ];
+      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c5; g = c6; }
+      heights = [
+        "llqqqqfff99999gmmgg9999ffffqqfll",
+        "llkkkrrlmmaaabbbggaaaa333ffffffl",
+        "qqkkkrrlmmaaabbbba45aa3333fffffq",
+        "qqlwwwrrmmaa99bbba4454433fffffqq",
+        "qffwwwrggb5599bbhgaa4444fffflllq",
+        "qfffrrrggb55rrrhhhhga433fffflllq",
+        "ffrrrggga4449a4ahhhaa3333flllllf",
+        "fflrwwgab444eeaahhhaaa339hmm9fff",
+        "flllwwgb554eeeaaf99aaree9hmm99ff",
+        "9mmmgggb555mekll999rrr3e99mm99f9",
+        "9mmmggfa555mmslll33aa333499hh999",
+        "9mmrlfff555mmmrlffaaar3349mhhh99",
+        "9ffrrlff555gggrfffaaarr9fffhhll9",
+        "ffflrlsmggggmgrgfmgg9339fffmllll",
+        "gffrrssmgggmmggllmmm9339gfmmmllg",
+        "mmrrrrsmggmwwwmllfff99bbgggmm99m",
+        "mm9rrrlrrrkwwmmmfff993bbgggg999m",
+        "gm99fllrrrkkkmaaagf993bbhmmgaaag",
+        "g999fllrrrkkeeagggm9344ffmmmaaaa",
+        "9kkaaffkkqkkeeeggmgg444ffgggaaa9",
+        "9kka44kkkkqqkehhhlff44499ggggg99",
+        "9kkk444kkqqqqmhhmlfggg555gggmm99",
+        "9lllrr4fffqqmmmhrrrmm95555gmmmm9",
+        "flllrrllfflmmmagrrrmf99555kkkmmf",
+        "ffllrrllffffmmaggrmmg99gggekkmff",
+        "fmmmrrrlgggfffagssmmgflgggqqmmmf",
+        "fmmmggggggwwf999ssfflllggmqqrrmf",
+        "qmmgggggggwwl999sfffffbmwwqqsrqq",
+        "qqgggggmmfllll999lkfgbbbwwgsssqq",
+        "qqgggmmmmfflll99fllggbbbmgggssqq",
+        "llqqlmmmmfffll99fffgg9bffgggqqll",
+        "llqqqqfff99999gmmff9999ffffqqqll"
+      ];
+      roughness = [
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxoooxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxoooxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxooxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxooxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxoooxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxooxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxooxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxooxxxxxxxxxxxxooxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxooxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      ];
     }
   }
 }

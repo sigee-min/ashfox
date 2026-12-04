@@ -1,10 +1,36 @@
-export interface GreedyMeshBuffers {
+/** Terrain geometry: albedo comes from the atlas slot alone, so there is no vertex colour. */
+export interface TerrainMeshBuffers {
   readonly positions: number[];
   readonly normals: number[];
   readonly uvs: number[];
-  readonly colors: number[];
   readonly indices: number[];
 }
+
+/** Untextured surfaces (water, canopy) that still carry a COLOR_0 stream. */
+export interface GreedyMeshBuffers extends TerrainMeshBuffers {
+  readonly colors: number[];
+}
+
+export const createTerrainMeshBuffers = (): TerrainMeshBuffers => ({
+  positions: [],
+  normals: [],
+  uvs: [],
+  indices: [],
+});
+
+/** Appends one terrain quad: 4 corners (12 coords), one flat normal and 4 UV pairs (8 values). */
+export const pushTerrainQuad = (
+  buf: TerrainMeshBuffers,
+  corners: ArrayLike<number>,
+  normal: readonly [number, number, number],
+  uvs: ArrayLike<number>,
+): void => {
+  const base = buf.positions.length / 3;
+  for (let i = 0; i < 12; i += 1) buf.positions.push(corners[i]!);
+  for (let v = 0; v < 4; v += 1) buf.normals.push(normal[0], normal[1], normal[2]);
+  for (let i = 0; i < 8; i += 1) buf.uvs.push(uvs[i]!);
+  buf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+};
 
 export const pushQuadFlat = (
   buf: GreedyMeshBuffers,
@@ -63,57 +89,4 @@ export const pushQuadFlat = (
     alpha,
   );
   buf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-};
-
-export const pushGreedyQuad = (
-  buf: GreedyMeshBuffers,
-  verts: readonly (readonly [number, number, number])[],
-  normal: readonly [number, number, number],
-  uvs: readonly (readonly [number, number])[],
-  ao: readonly [number, number, number, number],
-  rgb: readonly [number, number, number],
-  alpha = 1,
-): void => {
-  const v0 = verts[0]!;
-  const v1 = verts[1]!;
-  const v2 = verts[2]!;
-  const v3 = verts[3]!;
-  const uv0 = uvs[0]!;
-  const uv1 = uvs[1]!;
-  const uv2 = uvs[2]!;
-  const uv3 = uvs[3]!;
-  pushQuadFlat(
-    buf,
-    v0[0],
-    v0[1],
-    v0[2],
-    v1[0],
-    v1[1],
-    v1[2],
-    v2[0],
-    v2[1],
-    v2[2],
-    v3[0],
-    v3[1],
-    v3[2],
-    normal[0],
-    normal[1],
-    normal[2],
-    uv0[0],
-    uv0[1],
-    uv1[0],
-    uv1[1],
-    uv2[0],
-    uv2[1],
-    uv3[0],
-    uv3[1],
-    ao[0],
-    ao[1],
-    ao[2],
-    ao[3],
-    rgb[0],
-    rgb[1],
-    rgb[2],
-    alpha,
-  );
 };

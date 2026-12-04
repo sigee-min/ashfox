@@ -50,6 +50,7 @@ interface StandaloneVisitState {
 const assertChildKind = (childKind: string, rootKind: string, target: string): void => {
   const valid =
     childKind === 'module' ||
+    (rootKind === 'world' && childKind === 'structure') ||
     ((rootKind === 'structure' || rootKind === 'compound') &&
       (childKind === 'model' || childKind === 'structure'));
   if (!valid) throw new BuildFailure('source.import', 'Expected module: ' + target);
@@ -127,6 +128,10 @@ const visitStandaloneModule = (
   state.seen.add(relative);
   state.active.add(relative);
   const effectiveRootKind = rootKind ?? unit.kind;
+  if (effectiveRootKind === 'world' && depth > 0) {
+    state.active.delete(relative);
+    return unit;
+  }
   for (const specifier of unit.imports) {
     const target = resolveStandaloneImport(relative, specifier);
     const child = visitStandaloneModule(state, target, depth + 1, effectiveRootKind, {

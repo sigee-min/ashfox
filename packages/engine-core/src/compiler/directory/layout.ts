@@ -105,7 +105,14 @@ const inspectKnownUnit = (
     return freezeUnitMeta('structure', structure);
   }
   if (kind === 'vfx') return freezeUnitMeta('vfx', parseVfxSource(source, filePath));
-  if (kind === 'world') return freezeUnitMeta('world', parseWorldSource(source, filePath));
+  if (kind === 'world') {
+    const world = parseWorldSource(source, filePath);
+    return freezeUnitMeta('world', {
+      id: world.id,
+      imports: world.structureImports,
+      outputs: world.outputs,
+    });
+  }
   return null;
 };
 
@@ -177,6 +184,7 @@ const collectEntryModuleDeps = (
     const cur = queue.pop()!;
     const meta = inspected.get(cur);
     if (!meta) continue;
+    if (meta.kind === 'world') continue;
     for (const spec of meta.imports) {
       recordImportDep(
         entryPath,

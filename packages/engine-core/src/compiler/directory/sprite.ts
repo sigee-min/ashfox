@@ -357,7 +357,7 @@ export const compileDirectorySprite = (
   }
 };
 
-export interface CompiledModuleTile {
+interface CompiledModuleTile {
   readonly product: SpriteProduct;
   readonly roughness: number;
   readonly metallic: number;

@@ -1,9 +1,11 @@
 import { WORLD_CLIMATES, type WorldSourceUnit } from '../../project/world/contract';
 import { compileBiomesAndSplatmap, quantizeVoxelHeights } from './biome';
 import { compileCaves, detectWaterfalls } from './carve';
-import type { WorldProduct } from './contract';
+import type { WorldProduct, WorldStructureCatalog } from './contract';
 import { compileWorldZones } from './encounters';
 import { applyTerrainErosion, computeHorizonSkylight } from './erosion';
+import { alignRoadsToBridgeDecks } from './bridgeDeck';
+import { detectRoadCrossings } from './crossings';
 import { compileHydrology } from './hydrology';
 import { compileLandmarks } from './landmark';
 import { compileRoadNetwork, flattenSettlements } from './layout';
@@ -83,15 +85,21 @@ const compileWorldFeatures = (
   const { caves, cavePortalMask } = compileCaves(source, heights, gridSize, size, cellSize);
   quantizeVoxelHeights(heights);
   const skylight = computeHorizonSkylight(heights, gridSize, cellSize);
-  const roads = refreshRoadSlopes(layout.roads, heights, hydro.riverMask, gridSize, size);
+  const graded = refreshRoadSlopes(layout.roads, heights, hydro.riverMask, gridSize, size);
   const waterfalls = detectWaterfalls(hydro.rivers);
-  const { bridges, crossings } = compileExplicitBridges(
-    source,
+  const bridges = compileExplicitBridges(source, heights, graded, gridSize);
+  const roads = alignRoadsToBridgeDecks(graded, bridges);
+  const crossings = detectRoadCrossings(roads, bridges, {
     heights,
-    roads,
-    layout.crossings,
+    waterLevel: hydro.waterLevel,
+    riverMask: hydro.riverMask,
+    seaLevel: source.terrain.seaLevel,
     gridSize,
-  );
+    size,
+    cellSize,
+    rivers: hydro.rivers,
+    lakes: hydro.lakes,
+  });
   const pois = compileExplicitPois(source, heights, gridSize);
   const landmarks = compileLandmarks(source, heights, gridSize, size);
   return {
@@ -186,10 +194,17 @@ const compileTerrainLayout = (
   source: WorldSourceUnit,
   macro: ReturnType<typeof generateMacroTerrain>,
   sediment: Float32Array,
+  inputs: WorldCompileInputs,
 ) => {
   const { gridSize, cellSize, heights, moisture } = macro;
   const { size, seaLevel, hydrology, edge } = source.terrain;
-  const { settlements, lockedPads } = flattenSettlements(source, heights, gridSize);
+  const { settlements, lockedPads } = flattenSettlements(
+    source,
+    heights,
+    gridSize,
+    inputs.structures,
+    inputs.file,
+  );
   const hydro = compileHydrology(
     heights,
     moisture,
@@ -210,10 +225,10 @@ const compileTerrainLayout = (
     heights,
     roadMask,
     roadSurface,
-    hydro.riverMask,
-    hydro.rivers,
+    hydro,
     gridSize,
     cellSize,
+    inputs.file,
   );
   const feat = compileWorldFeatures(source, heights, gridSize, size, cellSize, hydro, {
     settlements,
@@ -231,8 +246,19 @@ const compileTerrainLayout = (
   return { settlements, hydro, roadMask, roadSurface, feat, ...bioScatter };
 };
 
+/** What a world compiles against besides its own source. */
+interface WorldCompileInputs {
+  /** Structures resolved from the world's `import` statements, keyed by alias. */
+  readonly structures: WorldStructureCatalog;
+  /** Source path, for diagnostics. */
+  readonly file: string;
+}
+
 /** Compiles a parsed `WorldSourceUnit` into a deterministic 1m-quantized voxel `WorldProduct`. */
-export const compileWorld = (source: WorldSourceUnit): WorldProduct => {
+export const compileWorld = (
+  source: WorldSourceUnit,
+  inputs: WorldCompileInputs = { structures: new Map(), file: `${source.id}.ashfox` },
+): WorldProduct => {
   const macro = generateMacroTerrain(source);
   const sediment = applyTerrainErosion(
     macro.heights,
@@ -241,7 +267,7 @@ export const compileWorld = (source: WorldSourceUnit): WorldProduct => {
     source.terrain.erosion,
     source.terrain.seed,
   );
-  const compiled = compileTerrainLayout(source, macro, sediment);
+  const compiled = compileTerrainLayout(source, macro, sediment, inputs);
   const play = compileWorldPlayLayer(
     source,
     macro,

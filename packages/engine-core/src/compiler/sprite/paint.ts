@@ -20,6 +20,7 @@ import { computeInnerRimCells, computeOutlineCells } from './outline';
 import { computeShadedPixel, type PixelPaintContext } from './pixel';
 import { type FiveToneRamp } from './ramp';
 import { maskBounds, rasterizeShapeMask } from './shapes';
+import { withSurfaceEvidence, type SurfaceRows } from './surface';
 
 type Stage = 'silhouette' | 'shade' | 'grain' | 'final';
 
@@ -242,6 +243,7 @@ const paintRowGrid = (
   colors: Readonly<Record<string, string>> | null,
   owner: SpritePixelEvidence,
   layerAlpha = 1,
+  surface: SurfaceRows = {},
 ): void => {
   const mx = flip === 'x' || flip === 'xy';
   const my = flip === 'y' || flip === 'xy';
@@ -258,10 +260,12 @@ const paintRowGrid = (
         px,
         py,
         canvas.stage === 'silhouette' && color ? SILHOUETTE : color,
-        {
-          ...owner,
-          pointer: `${owner.pointer}/rows/${y}/${x}`,
-        },
+        withSurfaceEvidence(
+          { ...owner, pointer: `${owner.pointer}/rows/${y}/${x}` },
+          surface,
+          x,
+          y,
+        ),
         layerAlpha,
       );
     }
@@ -418,6 +422,7 @@ const applyLayer = (canvas: Canvas, layer: SpriteLayer, index: number): void => 
       layer.colors,
       owner,
       layer.alpha ?? 1,
+      layer,
     );
   }
   if (layer.op === 'stamp') {

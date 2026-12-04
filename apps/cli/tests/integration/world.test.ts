@@ -22,6 +22,7 @@ const runJson = (...args: string[]) => {
 
 const WORLD_FIXTURE = `ashfox 1
 world greenvale {
+  import "../structures/tavern.ashfox" as tavern;
   terrain {
     size = 128u;
     chunk_size = 64u;
@@ -82,7 +83,7 @@ world greenvale {
     radius = 14;
     safe_zone = 18;
     flatten { blend = 8; }
-    place tavern as north_inn { offset = (0, 0, 0); facing = south; footprint = (6, 6); }
+    place tavern as north_inn { offset = (0, 0, 0); facing = south; }
   }
   road king_road {
     from = town;
@@ -90,6 +91,13 @@ world greenvale {
     width = 4;
     max_slope = 0.28;
     surface = cobble;
+  }
+  bridge valley_arch {
+    on = king_road;
+    at = (-35.4, -35.5);
+    span = 12;
+    width = 4;
+    style = arch;
   }
   scatter pines {
     asset = pine_tree;
@@ -117,6 +125,15 @@ const runTests = (): void => {
     const worldPath = path.join(temp, 'assets/worlds/greenvale.ashfox');
     fs.mkdirSync(path.dirname(worldPath), { recursive: true });
     fs.writeFileSync(worldPath, WORLD_FIXTURE, 'utf8');
+    const tavernPath = path.join(temp, 'assets/structures/tavern.ashfox');
+    fs.mkdirSync(path.dirname(tavernPath), { recursive: true });
+    fs.writeFileSync(
+      tavernPath,
+      'ashfox 1\nstructure tavern {\n  size = (9b, 4b, 7b);\n  data_version = 3955;\n' +
+        '  palette { stone = "minecraft:stone_bricks"; }\n' +
+        '  box { from = (0b, 0b, 0b); to = (8b, 0b, 6b); block = stone; }\n}\n',
+      'utf8',
+    );
 
     const checkRes = runJson('check', worldPath, '--json', '--no-cache');
     assert.equal(checkRes.ok, true);

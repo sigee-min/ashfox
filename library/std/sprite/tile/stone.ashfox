@@ -59,162 +59,345 @@ module stone {
     ];
   }
 
-  export tile cobble_road {
-    roughness = 0.76;
-    metallic = 0.0;
-    normal_strength = 1.6;
-    fill cobble_base {
-      material = cobblestone;
-      pattern voronoi { cells = 24; jitter = 0.72; edge_width = 1px; seed = 37; edge_material = mortar_dark; }
-      grain clustered { amount = 1; seed = 23; }
-    }
-    pattern slate_mix {
-      material = cobblestone;
-      pattern blotch { scale = 10px; density = 0.3; seed = 59; to_material = slate_tile; }
-      clip = canvas;
-    }
-    pattern warm_stone {
-      material = cobblestone;
-      pattern blotch { scale = 9px; density = 0.22; seed = 71; to_material = sandstone; }
-      clip = canvas;
-    }
-    pattern moss_joints {
-      material = cobblestone;
-      pattern blotch { scale = 6px; density = 0.16; seed = 97; to_material = moss_patch; }
-      clip = canvas;
-      alpha = 0.78;
-    }
-    pattern surface_cracks {
-      material = mortar_dark;
-      pattern crack { count = 5; seed = 113; crack_material = mortar_dark; }
-      clip = canvas;
-    }
-  }
-
-  export tile riverbed_pebble {
-    roughness = 0.22;
-    metallic = 0.04;
-    normal_strength = 1.45;
-    fill pebble_bed {
-      material = river_pebble;
-      pattern voronoi { cells = 28; jitter = 0.76; edge_width = 1px; seed = 43; edge_material = basalt_seam; }
-      grain soft { amount = 1; seed = 17; }
-    }
-    pattern slate_wash {
-      material = river_pebble;
-      pattern blotch { scale = 8px; density = 0.34; seed = 67; to_material = slate_tile; }
-      clip = canvas;
-    }
-    pattern wet_algae {
-      material = moss_patch;
-      pattern blotch { scale = 7px; density = 0.2; seed = 91; to_material = moss_patch; }
-      clip = canvas;
-      alpha = 0.55;
-    }
-  }
-
   export tile alpine_rock {
-    roughness = 0.86;
+    // Alpine rock top: few large asymmetric masses, torus-periodic so quarter turns stay seamless.
+    canvas = (32px, 32px);
+    roughness = 0.75;
     metallic = 0.0;
-    normal_strength = 1.55;
-    fill granite_mass {
-      material = alpine_granite;
-      pattern voronoi { cells = 12; jitter = 0.78; edge_width = 1px; seed = 29; edge_material = slate_tile; }
-      grain clustered { amount = 2; seed = 31; }
-    }
-    pattern mineral_facets {
-      material = granite_light;
-      pattern blotch { scale = 11px; density = 0.36; seed = 53; to_material = granite_light; }
-      clip = canvas;
-    }
-    pattern rock_fissures {
-      material = basalt_seam;
-      pattern crack { count = 7; seed = 83; crack_material = basalt_seam; }
-      clip = canvas;
+    palette { c0 = #62666c; c1 = #6e7278; c2 = #7a7e83; c3 = #868a8e; c4 = #929599; c5 = #9ea1a4; c6 = #aaacae; }
+    paint surface {
+      at = (0px, 0px);
+      rows = [
+        "eeeeeddccccddcceeeeddddccaeedeee",
+        "effeedccccccbcceeeeedddccceeddde",
+        "effeffccccccbcceeeefeeeeeeeeddde",
+        "efffffccccccbcceeeefeeeeeeeeddde",
+        "ddffffbbbbcbcddeeeeeeeeeeceedddd",
+        "ddfbbbaaaabbcdeeeeeeeeeccccddddd",
+        "ccbbbccbbbbbbbbeefeeeeeccccdddcc",
+        "cbaacccbbccbbbbeefeeeecccccdddcc",
+        "cbabcccccccccbbeefffffeedffffdcc",
+        "dbabcbbdddcccbbdefffffeedfgffddd",
+        "ddaccdddddcccdedcddffeeedfgfffdd",
+        "edaaadcccdddddedccddfeeeefgffffd",
+        "eaaaaaccccddddedcbdeeeeeefggfffe",
+        "eaaaaabcccdddbabcbddeeffffggggfe",
+        "eeffabbcccdddbabbdddeeffffggggee",
+        "efffbbbcccbbbaabbdddddddaaaggeee",
+        "efffbbbcccbbbbabddbdddddaaaddeee",
+        "eddddbbcccbbbbdddbbdddddaaacceee",
+        "cddddcccccbbbbdddbbbeddaaaccdddc",
+        "dddddddcccddddddbbbbeeeaaaccdddd",
+        "ddddeddddddddddbccbdeeeaaaaccddd",
+        "ddfdeedddccdddbbbbadeeeaaabcdddd",
+        "ddffffddddccbbbbbbaeeebbaabddddd",
+        "cfffffddddddaabbbaaccddbaabcccdc",
+        "ccfffeeeddddbaaaaaccddddbabbaacc",
+        "ccddeeeeddddbaaaaccccdddbbaaaaac",
+        "bbddddddcccccaaaacccdddbbbbbbaac",
+        "eedddedcccbbccaaabbbffebbbbgggee",
+        "eeeddedcccbbcccacccdffebbacgggdd",
+        "eeeeeeccccbccccacccdfffcbacgggde",
+        "deeedecaaddddcceeedddddccaceegdd",
+        "eeeedecccccddcceeeeddddccacedeee"
+      ];
+      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c5; g = c6; }
+      heights = [
+        "utumumspmkahi8jnqtuttttpk9mqrtuu",
+        "uutlskpoonle7hlqsuuuttsojbpqqstu",
+        "utskrqimmllkbloruuuvuutqlfpqqrsu",
+        "ssjqpo8jjiik9lruuuuvuuspkjqrqrsu",
+        "sppnmk8cbbdbbmpuuuuuuuspjhqrqrss",
+        "qonhc98aabeehiptuuuuutrlghnqqqqr",
+        "nlhachihiiilj9jqtuuuutqlfinqqqpp",
+        "njccjlmklmmlmibosutuusnkbiqrrrpo",
+        "njbglnojjpoppmfkpuuutspmdlrutrqo",
+        "ojbhmhjsttrrrpm9mruutrplcmqvutrq",
+        "olahmqttttrrqtqkdlputrolbmruvvtq",
+        "qmeajqsssttttttoggmpsqokamruvvur",
+        "rkg8imsssstttlupjakpsrrnfjrvvvvt",
+        "rlh8glqssstttrjplainrsrqleptwwvt",
+        "trpjglossstttrjqmihmqsuqngmrvwuu",
+        "utqm9jnrssrrrqirnkcloppolg8puuuu",
+        "uurochmqssrrrrcrrl8knonmigajmprt",
+        "pprnibkpssrrrrmtskcimmmkf8ag9eln",
+        "dikllajnrsrrrrttslfgmmjg8ajlljda",
+        "kjjijeimqsssssttplgbmmkb9glmnmlk",
+        "mmmmnmkcjorsssurqmfelnlaailooonn",
+        "poqoppomhckpssspnkcemonf9impqqpp",
+        "qqsrrrrqnkbhmponli9jmomj7gmppqqq",
+        "rtttttrrrpmi9imkibbjmppmgbkmmnpp",
+        "optuuuutssqni8gfaahlpqpolcfghilm",
+        "jmoqstuusstqmia4ahlnprqokhbb97ah",
+        "8dkmoqrssssrqlh5hlnpssrnlhflljjh",
+        "ojbdjnpqrsqqroa89ghjuvtolggrutrq",
+        "trojaiknpqqqqnj3inqsvvuomcjsvvtt",
+        "utsqmibjlonqpmi7inrsvvvqlbktvvuu",
+        "ttttloj9cknpokgcmqsttutql9krtvtt",
+        "uuuumtolgbimmh8koruttttpl7mrruuu"
+      ];
+      roughness = [
+        "pppppqqrrrrqqrrppppqqqqrrsppqppp",
+        "pooppqrrrrrrrrrpppppqqqrrrppqqqp",
+        "poopoorrrrrrrrrppppoppppppppqqqp",
+        "pooooorrrrrrrrrppppoppppppppqqqp",
+        "qqoooorrrrrrrqqpppppppppprppqqqq",
+        "qqorrrssssrrrqppppppppprrrrqqqqq",
+        "rrrrrrrrrrrrrrrppoppppprrrrqqqrr",
+        "rrssrrrrrrrrrrrppopppprrrrrqqqrr",
+        "rrsrrrrrrrrrrrrppoooooppqooooqrr",
+        "qrsrrrrqqqrrrrrqpoooooppqooooqqq",
+        "qqsrrqqqqqrrrqpqrqqoopppqoooooqq",
+        "pqsssqrrrqqqqqpqrrqqoppppooooooq",
+        "psssssrrrrqqqqpqrrqppppppoooooop",
+        "psssssrrrrqqqrsrrrqqppooooooooop",
+        "ppoosrrrrrqqqrsrrqqqppoooooooopp",
+        "pooorrrrrrrrrssrrqqqqqqqsssooppp",
+        "pooorrrrrrrrrrsrqqrqqqqqsssqqppp",
+        "pqqqqrrrrrrrrrqqqrrqqqqqsssrrppp",
+        "rqqqqrrrrrrrrrqqqrrrpqqsssrrqqqr",
+        "qqqqqqqrrrqqqqqqrrrrpppsssrrqqqq",
+        "qqqqpqqqqqqqqqqrrrrqpppssssrrqqq",
+        "qqoqppqqqrrqqqrrrrsqpppsssrrqqqq",
+        "qqooooqqqqrrrrrrrrsppprrssrqqqqq",
+        "roooooqqqqqqssrrrssrrqqrssrrrrqr",
+        "rrooopppqqqqrsssssrrqqqqrsrrssrr",
+        "rrqqppppqqqqrssssrrrrqqqrrsssssr",
+        "rrqqqqqqrrrrrssssrrrqqqrrrrrrssr",
+        "ppqqqpqrrrrrrrsssrrrooprrrrooopp",
+        "pppqqpqrrrrrrrrsrrrqooprrsroooqq",
+        "pppppprrrrrrrrrsrrrqooorrsroooqp",
+        "qpppqprssqqqqrrpppqqqqqrrsrppoqq",
+        "ppppqprrrrrqqrrppppqqqqrrsrpqppp"
+      ];
     }
   }
 
-  export tile dark_basalt {
-    roughness = 0.82;
-    metallic = 0.02;
-    normal_strength = 1.6;
-    fill basalt_mass {
-      material = dark_basalt;
-      pattern voronoi { cells = 16; jitter = 0.64; edge_width = 1px; seed = 19; edge_material = basalt_seam; }
-      grain clustered { amount = 2; seed = 41; }
-    }
-    pattern slate_vein {
-      material = dark_basalt;
-      pattern blotch { scale = 9px; density = 0.26; seed = 73; to_material = slate_tile; }
-      clip = canvas;
-    }
-    pattern sharp_fractures {
-      material = basalt_seam;
-      pattern crack { count = 6; seed = 109; crack_material = basalt_seam; }
-      clip = canvas;
-    }
-  }
-
-  export tile volcanic_ash {
-    roughness = 0.92;
-    metallic = 0.04;
-    normal_strength = 1.35;
-    fill ash_crust {
-      material = volcanic_soot;
-      pattern blotch { scale = 10px; density = 0.48; seed = 47; to_material = basalt_seam; }
-      grain clustered { amount = 2; seed = 13; }
-    }
-    pattern pumice_grit {
-      material = volcanic_ember;
-      pattern dither { mode = cluster; density = 0.16; seed = 61; to_material = volcanic_ember; }
-      clip = canvas;
-    }
-    pattern heat_cracks {
-      material = volcanic_ember;
-      pattern crack { count = 5; seed = 97; crack_material = basalt_seam; }
-      clip = canvas;
-    }
-  }
-
-  export tile cave_stone {
-    roughness = 0.74;
-    metallic = 0.03;
-    normal_strength = 1.5;
-    fill shale_wall {
-      material = cave_shale;
-      pattern brick { width = 20px; height = 12px; mortar = 1px; stagger = 10px; seed = 53; mortar_material = basalt_seam; }
-      grain clustered { amount = 1; seed = 37; }
-    }
-    pattern damp_slate {
-      material = cave_shale;
-      pattern blotch { scale = 11px; density = 0.34; seed = 79; to_material = slate_tile; }
-      clip = canvas;
-    }
-    pattern deep_veins {
-      material = basalt_seam;
-      pattern crack { count = 6; seed = 127; crack_material = basalt_seam; }
-      clip = canvas;
+  export tile cobble_road {
+    // Cobbles: varied rounded stones in broken two-tone mortar.
+    canvas = (32px, 32px);
+    roughness = 0.83;
+    metallic = 0.0;
+    palette { c0 = #4f4c48; c1 = #5b5853; c2 = #6c6a66; c3 = #797773; c4 = #868480; c5 = #93918c; c6 = #a09e99; }
+    paint surface {
+      at = (0px, 0px);
+      rows = [
+        "ccbbeefffeebccdccdccbeefffeebbcc",
+        "cbbbedddddabccdddcccbeeeeeeebbbc",
+        "bbbbbddddaaaaccccccaaaeeeeeaabbb",
+        "bbbbaaaaaaaaaacccaaaaaaaaaaabbbb",
+        "ebaaabaaaccccaaaaadeeaaaaccbbbbe",
+        "eeaaabbaccccccaaaddeeebaccccbbee",
+        "feebbbbbccdccccaaddeeebcccccaeef",
+        "feebbbbcccdccccabeeeeebcddccaeef",
+        "feebbbbccccccccabbeeebbbddccaeef",
+        "eeeaaabbccccccaabaaabbbbbddbbeee",
+        "eeeaabbbaabaaaabbbbaaeefbbbbaaee",
+        "baaaabbaabbbaabbbaddddfffebaaaab",
+        "ccccaaaaabbaabbbbaeedffffeeabacc",
+        "cccccaaddaaabbbbbaeefffffedabccc",
+        "dddccbbbbaaabbbaaaeefffffedaccdd",
+        "cddccbbbbaccbbcccabeeffffeebcccc",
+        "cdddccbbbdcddbccccbefffffdebccdc",
+        "ddccccbbddcddbccccbbffeedddbccdd",
+        "cdccccbaacccbbcccabbbbeeddaacccc",
+        "cddccaaaabbbbbaaaaaccbbbaaaabccc",
+        "bbbbaaaddcbbbeebbaccccaaaaaabbbb",
+        "effbaaaddccbeeeebaccccaaaabbbbee",
+        "eeeeaaaccccdddfeebccccaacccbaeee",
+        "ffeeaaaaccbddefeebbccbaacccbaeef",
+        "ffeebbaaaabddeffddabbbaacccbeeff",
+        "feebbbbbbbddeeefdcaabddaaabbeeff",
+        "eeebbbbbbbdddddddcaaaddaaaaaeeee",
+        "eebbbbbbbbbdddddaaaaaddbbaaaaeee",
+        "bbbbbbbeeebbbbaaaaaaaaabbeeaaabb",
+        "bbbbbeeeeeebbccccccaaaaeeeeeaaab",
+        "cbbbeeeffeebccccccccaaeeefeeaaac",
+        "ccbbeefffeebccdccdccbeefffeebbcc"
+      ];
+      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c5; }
+      heights = [
+        "li44kqvvsmk4iouuuuoi4kqvwvqk44il",
+        "i444klpplj34ilquqoli4kmqqqmk444i",
+        "44444jjjj3333ilolii333kkkkk33444",
+        "44443333333333iii333333333334444",
+        "k43334333iiii33333jkk3333ii4444k",
+        "mk333443ilooli333jlqmk43illi44km",
+        "smk44444ioutqli33jpvqk4ilqoi3kms",
+        "vqk4444ilqvutoi34kmqmk4ilqoi3kqv",
+        "wqk4444ilooooli344kkk444jlli3kqv",
+        "qqk33343iiiiii43433344444jj44kmq",
+        "kkk334443343333434433kkk444433jk",
+        "433434433444334443kjjlqnkk433334",
+        "iiii3333k443344443jqpsvsqmk343ii",
+        "oooli33jj333444443kqvwwwvqj34ilo",
+        "vvuoi444k333444333kmswwwwqj3ilqu",
+        "uvvoi44443ii44iii34kqwwwwqk4iotu",
+        "uvvqli344jllj4ioli4knqsvvpk4iovu",
+        "vvutoi44jlolj4illi44kkmqplj4iouv",
+        "opooli433iii434ii34444kkjj33iloo",
+        "ijjii33334444433333ii34433334iii",
+        "4444333jij444kj443illi3333334444",
+        "kkk4333jpli4kmmk43iooi33334444kk",
+        "qqmk333illi3jpsmk4illi33iii43kmq",
+        "wvqk3333ji4jlrvqk44ii433ioi43kqv",
+        "wsmk4433334jpvwslj344433iii4kmsw",
+        "vqk344i444jlrwvspi334jj33344kqvw",
+        "qmk4444444jlppplji333jj33333kmqq",
+        "kk444444443jkjjj33434jj443333kkk",
+        "4444443kkk444433333433344kj33344",
+        "44444kkmqmk44jiiiii3333kkmmk3334",
+        "i444kmqsvqk4jlooooli33kmqsqk333i",
+        "li44kqvwvqk4iouuuuoi4kmsvwqk44il"
+      ];
+      roughness = [
+        "rrxxppoooppxrrqrrqrrxppoooppxxrr",
+        "rxxxpqqqqqxxrrqqqrrrxpppppppxxxr",
+        "xxxxxqqqqxxxxrrrrrrxxxpppppxxxxx",
+        "xxxxxxxxxxxxxxrrrxxxxxxxxxxxxxxx",
+        "pxxxxxxxxrrrrxxxxxqppxxxxrrxxxxp",
+        "ppxxxxxxrrrrrrxxxqqpppxxrrrrxxpp",
+        "oppxxxxxrrqrrrrxxqqpppxrrrrrxppo",
+        "oppxxxxrrrqrrrrxxpppppxrqqrrxppo",
+        "oppxxxxrrrrrrrrxxxpppxxxqqrrxppo",
+        "pppxxxxxrrrrrrxxxxxxxxxxxqqxxppp",
+        "pppxxxxxxxxxxxxxxxxxxppoxxxxxxpp",
+        "xxxxxxxxxxxxxxxxxxqqqqooopxxxxxx",
+        "rrrrxxxxsxxxxxxxxxppqooooppxxxrr",
+        "rrrrrxxqqxxxxxxxxxppooooopqxxrrr",
+        "qqqrrxxxrxxxxxxxxxppooooopqxrrqq",
+        "rqqrrxxxxxrrxxrrrxxppooooppxrrrr",
+        "rqqqrrxxxqrqqxrrrrxpoooooqpxrrqr",
+        "qqrrrrxxqqrqqxrrrrxxooppqqqxrrqq",
+        "rqrrrrxxxrrrxxxrrxxxxxppqqxxrrrr",
+        "rqqrrxxxxxxxxxxxxxxrrxxxxxxxxrrr",
+        "xxxxxxxqqrxxxppxxxrrrrxxxxxxxxxx",
+        "pooxxxxqqrrxppppxxrrrrxxxxxxxxpp",
+        "ppppxxxrrrrxqqoppxrrrrxxrrrxxppp",
+        "ooppxxxxrrxqqpoppxxrrxxxrrrxxppo",
+        "ooppxxxxxxxqqpooqqxxxxxxrrrxppoo",
+        "oppxxxrxxxqqpppoqrxxxqqxxxxxppoo",
+        "pppxxxxxxxqqqqqqqrxxxqqxxxxxpppp",
+        "ppxxxxxxxxxqqqqqxxxxxqqxxxxxxppp",
+        "xxxxxxxpppxxxxxxxxxxxxxxxppxxxxx",
+        "xxxxxppppppxxrrrrrrxxxxpppppxxxx",
+        "rxxxpppooppxrrrrrrrrxxpppoppxxxr",
+        "rrxxppoooppxrrqrrqrrxppoooppxxrr"
+      ];
     }
   }
 
   export tile bridge_arch {
-    roughness = 0.82;
+    // Dressed arch stone in running bond.
+    canvas = (32px, 32px);
+    roughness = 0.86;
     metallic = 0.0;
-    normal_strength = 1.55;
-    fill ashlar_courses {
-      material = ashlar_limestone;
-      pattern brick { width = 16px; height = 10px; mortar = 1px; stagger = 8px; seed = 61; mortar_material = arch_mortar; }
-      grain clustered { amount = 1; seed = 29; }
-    }
-    pattern weathered_tint {
-      material = ashlar_limestone;
-      pattern blotch { scale = 9px; density = 0.24; seed = 83; to_material = sandstone; }
-      clip = canvas;
-    }
-    pattern hairline_wear {
-      material = arch_mortar;
-      pattern crack { count = 4; seed = 101; crack_material = arch_mortar; }
-      clip = canvas;
+    palette { c0 = #56524d; c1 = #605c56; c2 = #716d67; c3 = #7d7973; c4 = #89857f; c5 = #95918b; c6 = #a19d97; }
+    paint surface {
+      at = (0px, 0px);
+      rows = [
+        "bbbbbbaaaaaaabbbbbbaaaaaaaabbbbb",
+        "bgggffffffffgggbbeedddddddddeeeb",
+        "bggffggfffffgggbbeeddddddddeeeeb",
+        "bgggffffffffgggbaeedddddddddeddb",
+        "bffffffffffffggbaddeeedddddddddb",
+        "bffffffffffffggaaddededddddddddb",
+        "afffeeefffeefffaadddddddddddddda",
+        "abbaaaaaaaaaaaaabbbbbbaaaaaaaaaa",
+        "abbaaaaaaaaaaaaabbbbbaaaaaaaaaaa",
+        "effffffaadddeeeefffeeeeaaeeefffe",
+        "eefffefaaddeeeeefffeedeaaeeefffe",
+        "eeffeeeaadeeeeeeffeeedeaafegfffe",
+        "effffeeaadeeeffffffeeefbaffgggge",
+        "egffffgbadeeffffeeeeeefbbffggggg",
+        "ggggfggbaeeeeffeeeeeeefbbffggggg",
+        "bbbbbbbaaaaaaaaaaaaaabbbaaabbbbb",
+        "bbbbaaaaaaaaaaaaaaaabbbbaabbbbbb",
+        "bccccccdddcccddaaffgggfffffggggb",
+        "bccccccddddcdddaaffgggfffffggggb",
+        "acccddcddddddddaafffffffffffffea",
+        "acceeecccddddddaafffffffffffffea",
+        "accceecccddeeedaaffffffffffefffa",
+        "acccddccdddeeedbafffffffffeefffa",
+        "aaaaaaaaaaabbbbbbbbbbbbbbbaaaaaa",
+        "aaaaaaaaabbbbbbbbbbbbaaabbaaaaaa",
+        "dccdddcaaeeeeeeeeddddccabdcccccd",
+        "dcccddcaaeeeeeeeeddddccaaddccccd",
+        "dcccedcaaedddddeeeeedddaaddddddd",
+        "dddeeedbbdddddddeeeddddaaddddddd",
+        "dddeeedbbddddddddedddddaaddddddd",
+        "eddeeedbbddddddeeedddccaadddddee",
+        "bbbbbbaaaaaaaabbbbbaaaaaaaabbbbb"
+      ];
+      colors { a = c0; b = c1; c = c2; d = c3; e = c4; f = c5; g = c6; }
+      heights = [
+        "33333333333333333333333333333333",
+        "3kkkiiiiiiigkkk33kkiigiiiiiikkk3",
+        "3ksqqssqqqqqssk33ksqqqqqqqqsssk3",
+        "3kswvvvvvvvvwsk33ksvvvvvvvvvwqi3",
+        "3iqvvvvvvvvvvsk33iqwwwvvvwvvvqi3",
+        "3iqqqqqqqqqqqsk33iqsqsqqqqqsqqi3",
+        "3iiigggigiggiii33ikiiiiiiiiiiii3",
+        "33333333333333333333333333333333",
+        "33333333333333333333333333333333",
+        "giiiiii33gggiiiikkkikii33gggiiig",
+        "ppqqqpi33gpqqqqqsssqqpi33gppqqqp",
+        "ttvvtpg33gqvwvvvwwvvvpi33ipwvvvt",
+        "tvvvvpg33gqvvwwwwwwvvqk33iqwwwwt",
+        "psqqqqk33gqqssssqqqqqqk33iqsssss",
+        "kkkkikk33iiiikgiiiiiiik33iikkkkk",
+        "33333333333333333333333333333333",
+        "33333333333333333333333333333333",
+        "3kgggggiiigggii33igkkkiiiiikkkk3",
+        "3gpppppqqqqpqqi33iqsssqqqqqsqsk3",
+        "3gptvvtvvvvvvqi33iqvvvvvvvvvwqg3",
+        "3gpwwwtttvvvvqi33gqvvvvvvvvvvqg3",
+        "3gppsspppqqsssi33iqqqqqqqqqpqqi3",
+        "3gggiiggiiikkki33iikiiiiiiggiii3",
+        "33333333333333333333333333333333",
+        "33333333333333333333333333333333",
+        "iggiiig33kkkkikkkiiiigg33igggggi",
+        "qpppqqg33ksssssssqqqqpg33iqppppq",
+        "vtttwqg33kqvvvvwwwwwvqi33iqvvvvv",
+        "vvvwwsi33iqvvvvvwwwvvqi33iqvvvvv",
+        "qqqsssi33iqqqqqqqsqqqqi33iqqqqqq",
+        "kiikkki33iigiiikkkiiigg33iiiiikk",
+        "33333333333333333333333333333333"
+      ];
+      roughness = [
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xttttttttttttttxxttttttttttttttx",
+        "xttttttttttttttxxttttttttttttttx",
+        "xttttttttttttttxxttttttttttttttx",
+        "xttttttttttttttxxttttttttttttttx",
+        "xttttttttttttttxxttttttttttttttx",
+        "xttttttttttttttxxttttttttttttttx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "tttttttxxttttttttttttttxxttttttt",
+        "tttttttxxttttttttttttttxxttttttt",
+        "tttttttxxttttttttttttttxxttttttt",
+        "tttttttxxttttttttttttttxxttttttt",
+        "tttttttxxttttttttttttttxxttttttt",
+        "tttttttxxttttttttttttttxxttttttt",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xttttttttttttttxxttttttttttttttx",
+        "xttttttttttttttxxttttttttttttttx",
+        "xttttttttttttttxxttttttttttttttx",
+        "xttttttttttttttxxttttttttttttttx",
+        "xttttttttttttttxxttttttttttttttx",
+        "xttttttttttttttxxttttttttttttttx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "tttttttxxttttttttttttttxxttttttt",
+        "tttttttxxttttttttttttttxxttttttt",
+        "tttttttxxttttttttttttttxxttttttt",
+        "tttttttxxttttttttttttttxxttttttt",
+        "tttttttxxttttttttttttttxxttttttt",
+        "tttttttxxttttttttttttttxxttttttt",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      ];
     }
   }
 }

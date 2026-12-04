@@ -73,7 +73,7 @@ const placeSettlementStructures = async (manifest, structures, signal) => {
     const building = template.scene.clone(true);
     if (template.playable) building.userData.playable = template.playable;
     building.name = `structure_${p.alias}`;
-    building.position.set(p.position[0], p.padElevation ?? p.position[1], p.position[2]);
+    building.position.set(p.position[0], p.position[1], p.position[2]);
     building.rotation.y = THREE.MathUtils.degToRad(p.facingDeg || 0);
     building.userData.placement = p.alias;
     group.add(building);

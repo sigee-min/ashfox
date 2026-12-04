@@ -1,6 +1,6 @@
 # World syntax reference
 
-Native world files use `ashfox 1` followed by `world <name> { ... }` under `assets/worlds/` and compile into deterministic chunked greedy-meshed voxel GLB terrain, 16-bit normalized `.height.bin` heightfields, `.nav.bin` walkability masks, a `world_horizon.glb` (one terrain draw, plus one water draw when the world has water), an optional `world_canopy.glb`, and a `<name>.world.json` manifest. Water is exported as a `<lod>_water` child node with its own mesh under each terrain LOD node (so `MSFT_lod` swaps terrain and water together) and under the horizon node, where it sits 0.125 below its level so it never shares a plane with chunk water: no vertex colour, `TEXCOORD_0` world-space UVs, `TANGENT`, and a `world_water` material with metallic 0, `KHR_materials_ior` 1.33, alpha blending and a ripple normal map, so engines shade depth themselves.
+Native world files use `ashfox 1` followed by `world <name> { ... }` under `assets/worlds/` and compile into deterministic chunked voxel GLB terrain, per-column `.height.bin` ground heights, `.nav.bin` walkability masks, a `world_horizon.glb` (one terrain draw, plus one water draw when the world has water), an optional `world_canopy.glb`, and a `<name>.world.json` manifest. Terrain and horizon meshes carry no vertex colour or baked lighting: albedo comes from the terrain atlas (biome tints are baked into atlas tile variants), so shadows, ambient occlusion and global illumination are left to the rendering engine. Water is exported as a `<lod>_water` child node with its own mesh under each terrain LOD node (so `MSFT_lod` swaps terrain and water together) and under the horizon node, where it sits 0.125 below its level so it never shares a plane with chunk water: no vertex colour, `TEXCOORD_0` world-space UVs, `TANGENT`, and a `world_water` material with metallic 0, `KHR_materials_ior` 1.33, alpha blending and a ripple normal map, so engines shade depth themselves. Every chunk GLB references one shared power-of-two terrain atlas (`chunks/textures/terrain_base.png`, `terrain_mr.png`, `terrain_normal.png`, listed in the manifest's `textureFiles`) instead of embedding a copy; ship those files next to the chunks. Each block's atlas variant and orientation come from a hash of its integer world coordinates and the world seed, so they never depend on the chunk or on neighbouring blocks. At LOD0 every visible block face is its own quad showing one whole atlas tile: tops one per block, side walls one per block and per 1 m world layer (lip, then dirt, then stone with depth), so faces always meet at shared corners. LOD1 and LOD2 are 2 m and 4 m super-voxels of that same block grid: each cell takes the highest block under it, rounded up to its own height step, so a coarse level never dips below LOD0 and never shows terrain LOD0 does not have. Their tops sample a small per-chunk macro texture embedded in the chunk GLB (four texels per block, baked from the LOD0 blocks with the same variant and orientation), so each block keeps its colour across a LOD switch; their walls keep atlas tiles. A wall on a chunk border reaches down to the neighbouring chunk's LOD0 top, which is the lowest top any of its LODs can show, so neighbours at different LODs never open a gap; the outer edge of the world is closed by a wall four blocks deep. The horizon takes the lowest block under each of its cells, so it never rises above the streamed terrain. A chunk switches LOD by the camera's distance to the nearest point of its bounding sphere: the manifest's `lodDistances` (`[0, 96, 192]` for 1 m blocks, scaled with the block size) and the `MSFT_screencoverage` values on each chunk's LOD0 node express the same rings.
 
 ## Root contract
 
@@ -9,7 +9,7 @@ Native world files use `ashfox 1` followed by `world <name> { ... }` under `asse
 | `terrain { ... }`           | `size`, `chunk_size`, `streaming`, `sea_level`, `ocean_floor`, `seed`, `edge = landlocked \| ocean` (defaults to `landlocked` when any region uses `basin`/`alpine_valley`/`canyon`, else `ocean`), `erosion { hydraulic; thermal; }`, `hydrology { rivers; lakes; }`                                                           |
 | `atmosphere { ... }`        | `preset = golden_hour \| clear_day \| overcast \| twilight`, `sun_elevation`, `sun_azimuth`, `fog_color`, `fog_density`, optional `clouds { altitude; coverage; }`, optional `valley_mist { altitude; density; }`                                                                                                               |
 | `region <name> { ... }`     | `landform = continent \| island \| archipelago \| basin \| alpine_valley \| canyon \| caldera \| ridged_spire`, `at = (x, z)`, `radius`, `elevation`, `climate = tundra \| temperate \| arid \| tropical \| volcanic`, `blend`, optional `[0, 1]` knobs: `coastal_plain` (`0.45`), `coast_warp` (`0.30`), `ruggedness` (`0.50`) |
-| `settlement <name> { ... }` | `at`, `radius`, `safe_zone`, `flatten { blend; elevation?; }`, `place <structure> as <alias> { offset; facing; footprint; }`                                                                                                                                                                                                    |
+| `settlement <name> { ... }` | `at`, `radius`, `safe_zone`, `flatten { blend; elevation?; }`, `place <imported structure> as <alias> { offset; facing; }`                                                                                                                                                                                                      |
 | `road <name> { ... }`       | `from`, `through = [...]`, `to`, `width`, `max_slope`, `surface = cobble \| dirt \| stone \| gravel \| sand`                                                                                                                                                                                                                    |
 | `route <name> { ... }`      | `kind = trade \| patrol \| ferry \| trail \| caravan`, `from`, `through`, `to`, `width`, `max_slope`, `surface`                                                                                                                                                                                                                 |
 | `bridge <name> { ... }`     | `on = <road>`, `at = (x, z)`, `span`, `width?`, `style = arch \| timber`                                                                                                                                                                                                                                                        |
@@ -23,9 +23,18 @@ Scatter `biome` ids are closed and matched exactly: `ocean_floor`, `beach_sand`,
 
 Build budgets are closed ranges checked at parse time with `world.syntax`: `terrain size` is `64u`..`2048u` (the horizon keeps at most 128 columns per axis), the heightfield is at most 1025 samples per axis (`size / chunk_size * chunk_quads + 1`), LOD0 terrain is at most 1024 columns per axis (a `chunk_size` of 64 or less meshes 1 m columns), and every authored height (`sea_level`, `ocean_floor`, region, world, settlement and landmark `elevation`) is within `[-512, 512]`.
 
-Worlds take no `import` statements: no world block consumes an imported declaration, so an `import` fails with `world.import` instead of compiling as a silent no-op.
+World `import` statements name relative structure sources (`import "../structures/tavern.ashfox" as tavern;`) and are consumed only by settlement `place`; a non-relative, unresolved, size-less or unused import, or a `place` naming no import, fails with `world.import`. A placement's footprint is the imported structure's declared `size` (width x depth, rotated by `facing`); it is never authored. Overlapping placements fail with `world.layout`, roads enter a settlement at its pad edge and route around structure footprints, and every authored coordinate must lie inside the terrain square `[-size/2, size/2)` or the source fails with `world.bounds`. Zone `rollEncounter` helpers in every runtime SDK share one xorshift32 roll.
 
-## Example
+## Streaming outputs
+
+The `<name>.world.json` manifest is the contract runtimes stream from:
+
+| Field | Contract |
+| --- | --- |
+| `heightBin` | Decode contract of every `chunks/c_<cx>_<cz>.height.bin`: `layout = "column_top_u16"`, `samplesPerAxis`, `spacing`, `decodeMin`, `decodeMax`. Each file holds `samplesPerAxis^2` little-endian u16 values, row-major with `z` outer, one per LOD0 voxel column at `chunkOrigin + (i + 0.5) * spacing`. A value `v` decodes to the rendered column top `decodeMin + v / 65535 * (decodeMax - decodeMin)`, river carving included, so ground snapping and physics stand on the visible voxel steps. Decode only with `heightBin.decodeMin`/`decodeMax`. The world and chunk `heightMin`/`heightMax` fields are elevation ranges, not decode ranges. |
+| `horizonFile` | `world_horizon.glb`, one draw call, meshed one chunk footprint at a time so no horizon triangle crosses a chunk border. A runtime drops the horizon triangles inside every streamed-in chunk footprint, so the coarse horizon never draws under loaded chunk terrain. |
+| `chunks[].lodDistances` | The chunk's `[LOD0, LOD1, LOD2]` switch distances in metres, the same values the chunk GLB declares in its LOD metadata. Measure them from the camera to the chunk bounds (`boundsMin`/`boundsMax`), not to the chunk centre, so the chunk under the camera stays at LOD0 for any `chunk_size`. |
+
 
 ```ashfox
 ashfox 1
@@ -53,14 +62,21 @@ world greenvale {
     radius = 18;
     safe_zone = 22;
     flatten { blend = 12; }
-    place tavern as north_inn { offset = (0, 0, 0); facing = south; footprint = (8, 8); }
   }
   road king_road {
     from = town;
+    through = [(-10, -10)];
     to = (42, -28);
     width = 5;
     max_slope = 0.28;
     surface = cobble;
+  }
+  bridge valley_arch {
+    on = king_road;
+    at = (14.6, 5.3);
+    span = 14;
+    width = 5;
+    style = arch;
   }
   scatter pines {
     asset = pine_tree;

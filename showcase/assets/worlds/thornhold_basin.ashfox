@@ -2,6 +2,16 @@ ashfox 1
 // Enclosed temperate basin: a flattened hold on the floor, a ring of forested rim hills,
 // and a single southern outlet pass that funnels anything coming down into the valley.
 world thornhold_basin {
+  import "../structures/stone_chapel.ashfox" as stone_chapel;
+  import "../structures/tavern.ashfox" as tavern;
+  import "../structures/blacksmith.ashfox" as blacksmith;
+  import "../structures/timber_house.ashfox" as timber_house;
+  import "../structures/thatch_cottage.ashfox" as thatch_cottage;
+  import "../structures/hay_barn.ashfox" as hay_barn;
+  import "../structures/storybook_cottage.ashfox" as storybook_cottage;
+  import "../structures/watchtower.ashfox" as watchtower;
+  import "../structures/mercenary_camp.ashfox" as mercenary_camp;
+  import "../structures/dungeon_gate.ashfox" as dungeon_gate;
   outputs = [glb];
 
   preview vista { camera = perspective; azimuth = 200; elevation = 26; zoom = 1.0; width = 640; height = 400; }
@@ -47,19 +57,19 @@ world thornhold_basin {
     radius = 48;
     safe_zone = 52;
     flatten { blend = 16; }
-    place stone_chapel as chapel { offset = (4, 0, -32); facing = 0deg; footprint = (18, 11); }
-    place tavern as hold_inn { offset = (-15, 0, -4); facing = 90deg; footprint = (15, 19); }
-    place blacksmith as hold_forge { offset = (16, 0, 2); facing = 270deg; footprint = (14, 16); }
-    place timber_house as lane_house_west { offset = (-12, 0, 18); facing = 70deg; footprint = (13, 14); }
-    place timber_house as lane_house_east { offset = (15, 0, 20); facing = 290deg; footprint = (13, 14); }
-    place timber_house as chapel_house { offset = (-18, 0, -26); facing = 160deg; footprint = (14, 13); }
-    place thatch_cottage as meadow_cottage { offset = (-33, 0, 12); facing = 95deg; footprint = (11, 12); }
-    place thatch_cottage as orchard_cottage { offset = (30, 0, -16); facing = 235deg; footprint = (12, 11); }
-    place thatch_cottage as glebe_cottage { offset = (20, 0, -31); facing = 200deg; footprint = (12, 11); }
-    place hay_barn as tithe_barn { offset = (-36, 0, -12); facing = 75deg; footprint = (12, 16); }
-    place storybook_cottage as herbalist_cottage { offset = (35, 0, 8); facing = 265deg; footprint = (19, 21); }
-    place watchtower as gate_tower_west { offset = (-23, 0, 32); facing = 0deg; footprint = (11, 11); }
-    place watchtower as gate_tower_east { offset = (23, 0, 32); facing = 0deg; footprint = (11, 11); }
+    place stone_chapel as chapel { offset = (4, 0, -32); facing = 0deg; }
+    place tavern as hold_inn { offset = (-15, 0, -4); facing = 90deg; }
+    place blacksmith as hold_forge { offset = (16, 0, 2); facing = 270deg; }
+    place timber_house as lane_house_west { offset = (-12, 0, 18); facing = 70deg; }
+    place timber_house as lane_house_east { offset = (15, 0, 20); facing = 290deg; }
+    place timber_house as chapel_house { offset = (-18, 0, -26); facing = 160deg; }
+    place thatch_cottage as meadow_cottage { offset = (-33, 0, 12); facing = 95deg; }
+    place thatch_cottage as orchard_cottage { offset = (30, 0, -16); facing = 235deg; }
+    place thatch_cottage as glebe_cottage { offset = (22, 0, -32); facing = 200deg; }
+    place hay_barn as tithe_barn { offset = (-36, 0, -12); facing = 75deg; }
+    place storybook_cottage as herbalist_cottage { offset = (35, 0, 8); facing = 265deg; }
+    place watchtower as gate_tower_west { offset = (-23, 0, 34); facing = 0deg; }
+    place watchtower as gate_tower_east { offset = (23, 0, 34); facing = 0deg; }
   }
 
   // Cleared muster ground below the gate: kept free of scatter so the pass opens
@@ -78,7 +88,7 @@ world thornhold_basin {
     radius = 18;
     safe_zone = 20;
     flatten { blend = 10; elevation = 6; }
-    place mercenary_camp as mercenary_camp { offset = (0, 0, 0); facing = 0deg; footprint = (28, 24); }
+    place mercenary_camp as mercenary_camp { offset = (0, 0, 0); facing = 0deg; }
   }
 
   // Alarm bell and defence posts behind the palisade line (z = 12), plus horde spawn
@@ -97,7 +107,7 @@ world thornhold_basin {
     radius = 14;
     safe_zone = 16;
     flatten { blend = 12; }
-    place dungeon_gate as warren_gate { offset = (0, 0, 4); facing = north; footprint = (8, 6); }
+    place dungeon_gate as warren_gate { offset = (0, 0, 4); facing = north; }
   }
 
   scatter rim_pines {
