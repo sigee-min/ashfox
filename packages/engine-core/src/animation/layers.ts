@@ -37,6 +37,8 @@ interface PreparedLayer {
   readonly spec: LayerSpec;
   readonly tracksByKey: ReadonlyMap<string, JointTrack>;
   readonly maskSet: ReadonlySet<string> | null;
+  /** `joint:property` pairs this layer animates; replacing blends touch nothing else. */
+  readonly touched: ReadonlySet<string>;
 }
 
 interface PreparedClipEvaluator {
@@ -57,6 +59,47 @@ const buildTrackMap = (tracks: readonly JointTrack[]): Map<string, JointTrack> =
     map.set(trackKey(t.jointId, t.property), t);
   }
   return map;
+};
+
+const POSE_PROPS = [
+  ['position', 'position'],
+  ['rotationDeg', 'rotation'],
+  ['scale', 'scale'],
+] as const;
+
+const collectTouched = (
+  layer: LayerSpec,
+  tracks: ReadonlyMap<string, JointTrack>,
+  joints: readonly RigJoint[],
+  posesById: ReadonlyMap<string, MotionPose>,
+): ReadonlySet<string> => {
+  const touched = new Set(tracks.keys());
+  if (layer.mirrorMode) {
+    for (const joint of joints) {
+      if (!joint.mirror) continue;
+      const own = ['position', 'rotation', 'scale'].some((p) => tracks.has(`${joint.id}:${p}`));
+      if (own) continue;
+      for (const p of ['position', 'rotation', 'scale'] as const) {
+        if (tracks.has(trackKey(joint.mirror, p))) touched.add(trackKey(joint.id, p));
+      }
+    }
+  }
+  for (const wave of layer.waves ?? []) {
+    touched.add(trackKey(wave.jointId, wave.property));
+    if (wave.spec.kind === 'flap') {
+      touched.add(trackKey('pelvis', 'position'));
+      touched.add(trackKey('root', 'position'));
+    }
+  }
+  for (const key of layer.poseKeys ?? []) {
+    const pose = posesById.get(key.poseId);
+    for (const [jointId, entry] of Object.entries(pose?.joints ?? {})) {
+      for (const [field, prop] of POSE_PROPS) {
+        if (entry[field]) touched.add(trackKey(jointId, prop));
+      }
+    }
+  }
+  return touched;
 };
 
 /** Pre-compile gait tracks, pose lookup, and layer track indexes once for fast 120Hz sampling. */
@@ -83,6 +126,7 @@ export const prepareLayerEvaluator = (clip: ClipSpec): PreparedClipEvaluator => 
       spec: layer,
       tracksByKey: map,
       maskSet: layer.mask ? new Set(layer.mask) : null,
+      touched: collectTouched(layer, map, clip.rig.joints, posesById),
     };
   });
 
@@ -391,22 +435,25 @@ export const evaluateLayerStack = (
       if (layer.maskSet && !layer.maskSet.has(joint.id)) continue;
       const weight = Math.max(0, Math.min(1, layer.spec.weight ?? 1));
       const sampled = sampleLayerJointRaw(ctx, layer, joint, time);
-      if (layer.spec.mode === 'base') {
-        basePos = sampled.position;
-        baseRot = sampled.rotation;
-        baseScale = sampled.scale;
-      } else if (layer.spec.mode === 'override') {
-        basePos = [
-          basePos[0] + (sampled.position[0] - basePos[0]) * weight,
-          basePos[1] + (sampled.position[1] - basePos[1]) * weight,
-          basePos[2] + (sampled.position[2] - basePos[2]) * weight,
-        ];
-        baseRot = slerpQuat(baseRot, sampled.rotation, weight);
-        baseScale = [
-          baseScale[0] + (sampled.scale[0] - baseScale[0]) * weight,
-          baseScale[1] + (sampled.scale[1] - baseScale[1]) * weight,
-          baseScale[2] + (sampled.scale[2] - baseScale[2]) * weight,
-        ];
+      if (layer.spec.mode === 'base' || layer.spec.mode === 'override') {
+        // Replacing layers only own the channels they animate; untracked joints keep the stack.
+        if (layer.touched.has(trackKey(joint.id, 'position'))) {
+          basePos = [
+            basePos[0] + (sampled.position[0] - basePos[0]) * weight,
+            basePos[1] + (sampled.position[1] - basePos[1]) * weight,
+            basePos[2] + (sampled.position[2] - basePos[2]) * weight,
+          ];
+        }
+        if (layer.touched.has(trackKey(joint.id, 'rotation'))) {
+          baseRot = slerpQuat(baseRot, sampled.rotation, weight);
+        }
+        if (layer.touched.has(trackKey(joint.id, 'scale'))) {
+          baseScale = [
+            baseScale[0] + (sampled.scale[0] - baseScale[0]) * weight,
+            baseScale[1] + (sampled.scale[1] - baseScale[1]) * weight,
+            baseScale[2] + (sampled.scale[2] - baseScale[2]) * weight,
+          ];
+        }
       } else {
         addPos = add3(addPos, [
           sampled.position[0] * weight,

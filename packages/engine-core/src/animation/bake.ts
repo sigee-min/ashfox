@@ -272,7 +272,11 @@ const applyCombatPass = (frames: SampledFrame[], clip: ClipSpec): void => {
     for (const j of clip.rig.joints) {
       const mod = evaluateCombatForJoint(clip.combat, j.id, frame.time);
       const curr = frame.pose[j.id]!;
-      const applyShake = hit.frozen && (j.role === 'root' || j.role === 'pelvis');
+      const applyShake =
+        hit.frozen &&
+        (hit.shakeJointId !== undefined
+          ? hit.shakeJointId === j.id
+          : j.role === 'root' || j.role === 'pelvis');
       const shake: Vec3 = applyShake ? hit.shakeOffset : [0, 0, 0];
       frame.pose[j.id] = {
         position: add3(curr.position, add3(mod.positionOffset, shake)),

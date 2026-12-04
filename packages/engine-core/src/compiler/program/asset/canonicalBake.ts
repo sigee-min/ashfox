@@ -1,7 +1,11 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
 import { bakeClip } from '../../../animation/bake';
+<<<<<<< ours
 import { hasLargeEulerStep } from '../../../animation/layers';
+=======
+import { gaitFootLimbId } from '../../../animation/gait';
+>>>>>>> theirs
 import {
   conjugateQuat,
   mulQuat,
@@ -165,26 +169,56 @@ const buildJointSpec = (
   };
 };
 
+/** Limbs a motion opts into: its own `ik <limb>` blocks plus the feet its gait layers drive. */
+const optedInLimbs = (motion: InstantiatedMotion): ReadonlySet<string> => {
+  const ids = new Set((motion.iks ?? []).map((ik) => ik.limb));
+  for (const layer of motion.layers ?? []) {
+    if (!layer.gait) continue;
+    for (const side of ['foot_l', 'foot_r'] as const) {
+      const id = gaitFootLimbId(layer.gait, side);
+      if (id !== null) ids.add(id);
+    }
+  }
+  return ids;
+};
+
 const buildRigSpec = (
   ir: InstantiatedAssetIr,
   bones: readonly BoneNode[],
   semanticToId: ReadonlyMap<string, string>,
   motion: InstantiatedMotion,
+  duration: number,
 ): RigSpec => {
   const nodeById = new Map(bones.map((b) => [b.id as string, b]));
-  const footLockMap = new Map((motion.iks ?? []).map((ik) => [ik.limb, [...ik.footLocks]]));
+  // Authored foot_lock windows are seconds; the IK solver compares normalized clip phase.
+  const toPhase = (seconds: number): number => (duration > 0 ? seconds / duration : 0);
+  const footLockMap = new Map(
+    (motion.iks ?? []).map((ik) => [
+      ik.limb,
+      ik.footLocks.map((w) => ({ start: toPhase(w.start), end: toPhase(w.end) })),
+    ]),
+  );
+  const optedIn = optedInLimbs(motion);
   return {
     joints: ir.bones.map((bone) => buildJointSpec(bone, nodeById, semanticToId)),
     chains: Object.values(ir.chains ?? {}).map((c) => ({ id: c.id, joints: c.joints })),
-    ikLimbs: Object.values(ir.ikLimbs ?? {}).map((ik) => ({
-      id: ik.id,
-      chain: ik.chain,
-      ...(ik.endEffector ? { endEffectorId: ik.endEffector } : {}),
-      pole: ik.pole,
-      ...(ik.ground !== null ? { ground: ik.ground } : {}),
-      ...(ik.mirror ? { mirror: ik.mirror } : {}),
-      ...(footLockMap.has(ik.id) ? { footLockWindows: footLockMap.get(ik.id)! } : {}),
-    })),
+    ikLimbs: Object.values(ir.ikLimbs ?? {}).flatMap((ik) =>
+      !optedIn.has(ik.id)
+        ? []
+        : [
+            {
+              id: ik.id,
+              chain: ik.chain,
+              ...(ik.endEffector ? { endEffectorId: ik.endEffector } : {}),
+              pole: ik.pole,
+              ...(ik.ground !== null ? { ground: ik.ground } : {}),
+              ...(ik.mirror ? { mirror: ik.mirror } : {}),
+              ...((footLockMap.get(ik.id)?.length ?? 0) > 0
+                ? { footLockWindows: footLockMap.get(ik.id)! }
+                : {}),
+            },
+          ],
+    ),
   };
 };
 
@@ -453,12 +487,16 @@ export const bakeInstantiatedMotion = (
   lowerStatic: (channel: InstantiatedMotionChannel) => TransformChannel | null,
 ): AnimationClip | null => {
   const location: Location = { path: motion.sourcePath, span: motion.span };
+<<<<<<< ours
   const steps = staticStepChannels(motion);
   const besideBake: StaticBesideBake = {
     keys: new Set(steps.map((channel) => `${channel.targetBoneId}:${channel.property}`)),
     channels: steps.flatMap((channel) => lowerStatic(channel) ?? []),
   };
   const rigSpec = buildRigSpec(ir, bones, semanticToId, motion);
+=======
+  const rigSpec = buildRigSpec(ir, bones, semanticToId, motion, duration);
+>>>>>>> theirs
   const clipSpec: ClipSpec = {
     id: clipId,
     name: motion.symbol.name,

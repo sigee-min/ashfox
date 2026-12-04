@@ -39,6 +39,8 @@ interface HitstopTimeResult {
   readonly evalTime: number;
   readonly frozen: boolean;
   readonly shakeOffset: Vec3;
+  /** Joint the shake lands on; absent means the rig's root/pelvis-role joints. */
+  readonly shakeJointId?: string;
 }
 
 /** Remap clip time through hitstop freeze windows and compute deterministic micro-shake. */
@@ -56,7 +58,12 @@ export const evaluateHitstop = (
       const sign = tick % 2 === 0 ? 1 : -1;
       const amp = op.shake;
       const shakeOffset: Vec3 = [sign * amp, -sign * amp * 0.6, sign * amp * 0.4];
-      return { evalTime: op.at, frozen: true, shakeOffset };
+      return {
+        evalTime: op.at,
+        frozen: true,
+        shakeOffset,
+        ...(op.jointId ? { shakeJointId: op.jointId } : {}),
+      };
     }
   }
   return { evalTime: time, frozen: false, shakeOffset: [0, 0, 0] };

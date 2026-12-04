@@ -9,6 +9,13 @@ import {
   type WaveSpec,
 } from '../../../animation/contract';
 import { buildGaitSpec } from './motionCombat';
+import {
+  checkIkLimb,
+  checkJointChannel,
+  checkLayerWeight,
+  checkTimeWindow,
+  readLayerProps,
+} from './motionAuthoring';
 import type {
   AssetCurveDecl,
   AssetMotionChannel,
@@ -23,7 +30,6 @@ import type {
   AssetWaveBindingDecl,
 } from '../../../project/program/asset/contract';
 import type { ProgramExpr } from '../../../project/program/syntax/contract';
-import type { SourceSpan } from '../../../project/source/contract';
 import type { AssemblyContext, AssemblyState } from './assembly';
 import { compileAndEvaluateHirExpression } from './hirValues';
 import type { AssetNumberValue } from './value/contract';
@@ -111,30 +117,6 @@ export const lowerCurveSpec = (
     if (val !== null) params.push(val);
   }
   return params.length > 0 ? freeze({ kind, params: freeze(params) }) : freeze({ kind });
-};
-
-const checkJointChannel = (
-  context: AssemblyContext,
-  state: AssemblyState,
-  rig: TypedRigContract,
-  target: string,
-  property: AssetMotionChannel,
-  span: SourceSpan,
-): boolean => {
-  const joint = rig.joints[target];
-  if (joint === undefined) {
-    context.issue(state.path, span, 'asset.motion-target', `Unknown rig joint "${target}".`);
-    return false;
-  }
-  if (!joint.channels.includes(property)) {
-    context.issue(
-      state.path,
-      span,
-      'asset.motion-channel',
-      `Rig joint "${target}" does not expose ${property}.`,
-    );
-  }
-  return true;
 };
 
 const pickWaveArg = (
@@ -345,13 +327,6 @@ export const buildPoseKeys = (
   return freeze(result);
 };
 
-const readLayerMask = (expr: ProgramExpr | undefined): readonly string[] | null => {
-  if (expr?.kind === 'vector')
-    return freeze(expr.values.flatMap((v) => (v.kind === 'name' ? [v.value] : [])));
-  if (expr?.kind === 'name') return freeze([expr.value]);
-  return null;
-};
-
 export const buildLayers = (
   context: AssemblyContext,
   state: AssemblyState,
@@ -364,17 +339,17 @@ export const buildLayers = (
   freeze(
     layers.map((layer) => {
       const props = new Map(layer.properties.map((p) => [p.name, p]));
-      const mirrorExpr = props.get('mirror')?.value;
-      const mirrorRaw = mirrorExpr?.kind === 'name' ? mirrorExpr.value : null;
-      const mirrorMode = mirrorRaw === 'antiphase' || mirrorRaw === 'sync' ? mirrorRaw : null;
+      const { mode, mask, mirrorMode } = readLayerProps(context, state, rig, layer);
+      const weight = evalOptionalScalar(context, state, props.get('weight'), ['ratio']) ?? 1;
+      checkLayerWeight(context, state, layer, weight);
       const tracks = layer.tracks.flatMap((t) => buildTrackFn(t) ?? []);
       return freeze({
         id: layer.id,
-        mode: layer.mode,
-        weight: evalOptionalScalar(context, state, props.get('weight'), ['ratio']) ?? 1,
-        mask: readLayerMask(props.get('mask')?.value),
+        mode,
+        weight,
+        mask,
         mirrorMode,
-        gait: layer.gait ? buildGaitSpec(context, state, layer.gait) : null,
+        gait: layer.gait ? buildGaitSpec(context, state, rig, layer.gait) : null,
         tracks: freeze(tracks),
         waves: buildWaves(context, state, rig, layer.waves),
         poseKeys: buildPoseKeys(context, state, poseIds, duration, layer.poseKeys),
@@ -387,22 +362,19 @@ export const buildMotionIks = (
   context: AssemblyContext,
   state: AssemblyState,
   rig: TypedRigContract,
+  duration: AssetNumberValue,
   iks: readonly AssetMotionIkDecl[],
 ): readonly TypedMotionIk[] =>
   freeze(
     iks.map((ik) => {
-      if (rig.ikLimbs[ik.limb] === undefined) {
-        context.issue(
-          state.path,
-          ik.span,
-          'asset.invalid-property',
-          `Unknown ik_limb "${ik.limb}" on rig.`,
-        );
-      }
+      checkIkLimb(context, state, rig, ik.limb, ik.span);
       const footLocks = ik.footLocks.flatMap(([sExpr, eExpr]) => {
         const s = evalScalar(context, state, sExpr, 'second');
         const e = evalScalar(context, state, eExpr, 'second');
-        return s !== null && e !== null ? [freeze({ start: s, end: e })] : [];
+        if (s === null || e === null) return [];
+        const span = { ...sExpr.span, end: eExpr.span.end };
+        checkTimeWindow(context, state, span, 'foot_lock', s, e, toFloat(duration));
+        return [freeze({ start: s, end: e })];
       });
       return freeze({ limb: ik.limb, footLocks: freeze(footLocks), span: ik.span });
     }),

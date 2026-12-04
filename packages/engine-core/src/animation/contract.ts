@@ -114,8 +114,48 @@ export const GAIT_KINDS = [
 
 export type GaitKind = (typeof GAIT_KINDS)[number];
 
+/** Gait-synthesized joint roles; each resolves to one rig joint or is disabled (`null`). */
+export const GAIT_JOINT_ROLES = [
+  'pelvis',
+  'torso',
+  'thigh_l',
+  'shin_l',
+  'thigh_r',
+  'shin_r',
+  'arm_l',
+  'arm_r',
+] as const;
+
+export type GaitJointRole = (typeof GAIT_JOINT_ROLES)[number];
+
+/** Gait foot sides; each resolves to one rig `ik_limb` or is disabled (`null`). */
+export const GAIT_FOOT_ROLES = ['foot_l', 'foot_r'] as const;
+
+export type GaitFootRole = (typeof GAIT_FOOT_ROLES)[number];
+
+/** Single authority for the conventional ids a gait uses when the source names no mapping. */
+export const GAIT_DEFAULT_IDS: Readonly<Record<GaitJointRole | GaitFootRole, string>> = {
+  pelvis: 'pelvis',
+  torso: 'torso',
+  thigh_l: 'thigh_l',
+  shin_l: 'shin_l',
+  thigh_r: 'thigh_r',
+  shin_r: 'shin_r',
+  arm_l: 'shoulder_l',
+  arm_r: 'shoulder_r',
+  foot_l: 'left_leg',
+  foot_r: 'right_leg',
+};
+
+/** Conventional footstep cue anchors when the gait names none. */
+export const GAIT_DEFAULT_FOOT_ANCHORS = { left: 'foot_l', right: 'foot_r' } as const;
+
 export interface GaitSpec {
   readonly kind: GaitKind;
+  /** Resolved rig joint per gait role; omitted roles use `GAIT_DEFAULT_IDS`, `null` disables. */
+  readonly joints?: Readonly<Partial<Record<GaitJointRole, string | null>>>;
+  /** Resolved rig ik_limb per foot side; omitted sides use `GAIT_DEFAULT_IDS`, `null` disables. */
+  readonly feet?: Readonly<Partial<Record<GaitFootRole, string | null>>>;
   readonly stride?: number;
   readonly lift?: number;
   readonly bounce?: number;
