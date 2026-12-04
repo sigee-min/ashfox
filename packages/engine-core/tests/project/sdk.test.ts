@@ -281,7 +281,9 @@ const runThreeRuntimeExecutionTest = async (): Promise<void> => {
     new THREE.MeshStandardMaterial(),
   );
   headHitNode.name = 'hitzone_head';
-  headBone.add(headHitNode);
+  const headHelm = new THREE.Object3D();
+  headHelm.name = 'anchor_head_helm';
+  headBone.add(headHitNode, headHelm);
   const backSlot = new THREE.Object3D();
   backSlot.name = 'anchor_back_slot';
   goblinGroup.add(lod0, lod1, anchorTip, headBone, backSlot);
