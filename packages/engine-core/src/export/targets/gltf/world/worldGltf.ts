@@ -15,6 +15,7 @@ import { computeOrthogonalTangents } from '../mesh/tangent';
 import { buildLodDocumentMetadata, DEFAULT_LOD_HYSTERESIS } from '../lod/lodState';
 import { buildDeclaredCanopyGlb } from './worldCanopy';
 import {
+  CHUNK_ATLAS_TEXTURE_INDICES,
   buildChunkGltfDoc,
   buildChunkMaterials,
   buildWorldManifestJson,
@@ -261,7 +262,8 @@ const encodeChunkGlbBytes = (
   const hasWater = lod0.water !== null || lod1.water !== null || lod2.water !== null;
   const slots = buildChunkMaterials(writer, hasWater, macro.roughness, waterSettings);
   const { materials, waterMatIdx, macroMatIdx } = slots;
-  const scatterMatIdx = props.length > 0 ? materials.push(buildScatterMaterial()) - 1 : -1;
+  const scatterMatIdx =
+    props.length > 0 ? materials.push(buildScatterMaterial(CHUNK_ATLAS_TEXTURE_INDICES)) - 1 : -1;
   const meshes: GltfMesh[] = [];
   const name = `c_${cx}_${cz}`;
   const push = (lod: number, reg: VoxelRegionMesh): ChunkLodMeshes =>

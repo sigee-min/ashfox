@@ -1,0 +1,326 @@
+import assert from 'node:assert/strict';
+import {
+  buildWorldGltfBundle,
+  type WorldGltfBundle,
+} from '../../src/export/targets/gltf/world/worldGltf';
+import {
+  ATLAS_TILE_UV_RECTS,
+  propRoleSlotIndex,
+} from '../../src/export/targets/gltf/world/worldAtlas';
+import { PROP_SURFACE_ROLES } from '../../src/export/targets/gltf/world/worldAtlasPbr';
+import {
+  buildSpeciesGrid,
+  createRng,
+  hashString,
+  type VoxelGrid,
+} from '../../src/export/targets/gltf/world/worldPropShapes';
+import { buildProceduralPropGeometry } from '../../src/export/targets/gltf/world/worldPropVoxels';
+import { buildVillagePropGrid } from '../../src/export/targets/gltf/world/worldVillageProps';
+import { parseWorldSource } from '../../src/project/world';
+import { compileTestWorld } from '../support/world';
+
+const validator = require('gltf-validator') as {
+  validateBytes: (
+    bytes: Uint8Array,
+    options?: { externalResourceFunction: (uri: string) => Promise<Uint8Array> },
+  ) => Promise<{ issues: { numErrors: number; numWarnings: number; messages: unknown[] } }>;
+};
+
+interface GltfDoc {
+  meshes: {
+    name?: string;
+    primitives: { attributes: Record<string, number>; indices?: number; material?: number }[];
+  }[];
+  materials: {
+    name?: string;
+    pbrMetallicRoughness?: {
+      baseColorTexture?: { index: number };
+      metallicRoughnessTexture?: { index: number };
+    };
+    normalTexture?: { index: number };
+  }[];
+  images: { name?: string; uri?: string }[];
+  accessors: {
+    bufferView: number;
+    byteOffset?: number;
+    componentType: number;
+    count: number;
+    type: string;
+  }[];
+  bufferViews: { byteOffset?: number; byteLength: number; byteStride?: number }[];
+}
+
+const parseGlb = (glb: Uint8Array): { doc: GltfDoc; bin: Uint8Array } => {
+  const dv = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
+  const jsonLen = dv.getUint32(12, true);
+  const doc = JSON.parse(
+    Buffer.from(glb.buffer, glb.byteOffset + 20, jsonLen).toString('utf8'),
+  ) as GltfDoc;
+  const binStart = 20 + jsonLen + 8;
+  return { doc, bin: glb.subarray(binStart) };
+};
+
+const readFloatAttr = (
+  doc: GltfDoc,
+  bin: Uint8Array,
+  accIdx: number,
+  comps: number,
+): Float32Array => {
+  const acc = doc.accessors[accIdx]!;
+  const bv = doc.bufferViews[acc.bufferView]!;
+  const stride = bv.byteStride ?? comps * 4;
+  const base = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
+  const dv = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
+  const out = new Float32Array(acc.count * comps);
+  for (let i = 0; i < acc.count; i += 1) {
+    const off = base + i * stride;
+    for (let c = 0; c < comps; c += 1) out[i * comps + c] = dv.getFloat32(off + c * 4, true);
+  }
+  return out;
+};
+
+const readIndices = (doc: GltfDoc, bin: Uint8Array, accIdx: number): Uint32Array => {
+  const acc = doc.accessors[accIdx]!;
+  const bv = doc.bufferViews[acc.bufferView]!;
+  const base = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
+  const dv = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
+  const out = new Uint32Array(acc.count);
+  for (let i = 0; i < acc.count; i += 1) {
+    out[i] =
+      acc.componentType === 5123
+        ? dv.getUint16(base + i * 2, true)
+        : dv.getUint32(base + i * 4, true);
+  }
+  return out;
+};
+
+const PROP_UV_RECTS = PROP_SURFACE_ROLES.map((r) => {
+  const off = propRoleSlotIndex(r) * 4;
+  return [
+    ATLAS_TILE_UV_RECTS[off]!,
+    ATLAS_TILE_UV_RECTS[off + 1]!,
+    ATLAS_TILE_UV_RECTS[off + 2]!,
+    ATLAS_TILE_UV_RECTS[off + 3]!,
+  ] as const;
+});
+
+const inAnyPropSlot = (u: number, v: number): boolean =>
+  PROP_UV_RECTS.some(
+    ([u0, v0, u1, v1]) => u >= u0 - 1e-5 && u <= u1 + 1e-5 && v >= v0 - 1e-5 && v <= v1 + 1e-5,
+  );
+
+const verifyScatterChunk = (glb: Uint8Array, label: string, seen: Set<string>): void => {
+  const { doc, bin } = parseGlb(glb);
+  for (const mesh of doc.meshes) {
+    if (!mesh.name?.startsWith('scatter_')) continue;
+    seen.add(mesh.name);
+    for (const prim of mesh.primitives) {
+      const a = prim.attributes;
+      for (const req of ['POSITION', 'NORMAL', 'TEXCOORD_0', 'TANGENT', 'COLOR_0']) {
+        assert.ok(a[req] !== undefined, `${label} ${mesh.name} missing ${req}`);
+      }
+      assert.ok(prim.material !== undefined, `${label} ${mesh.name} missing material`);
+      const mat = doc.materials[prim.material]!;
+      assert.equal(mat.pbrMetallicRoughness?.baseColorTexture?.index, 0, `${mesh.name} baseColor`);
+      assert.equal(mat.pbrMetallicRoughness?.metallicRoughnessTexture?.index, 1, `${mesh.name} mr`);
+      assert.equal(mat.normalTexture?.index, 2, `${mesh.name} normalTexture`);
+      assert.equal(doc.images[0]?.uri, 'textures/terrain_base.png');
+      assert.equal(doc.images[2]?.uri, 'textures/terrain_normal.png');
+
+      const norm = readFloatAttr(doc, bin, a.NORMAL!, 3);
+      const uv = readFloatAttr(doc, bin, a.TEXCOORD_0!, 2);
+      const tan = readFloatAttr(doc, bin, a.TANGENT!, 4);
+      const idx = readIndices(doc, bin, prim.indices!);
+      const vCount = uv.length / 2;
+      for (let v = 0; v < vCount; v += 1) {
+        const [tu, tv] = [uv[v * 2]!, uv[v * 2 + 1]!];
+        assert.ok(Number.isFinite(tu) && Number.isFinite(tv), `${mesh.name} non-finite UV`);
+        assert.ok(tu >= 0 && tu <= 1 && tv >= 0 && tv <= 1, `${mesh.name} UV out of [0,1]`);
+        assert.ok(inAnyPropSlot(tu, tv), `${mesh.name} UV (${tu},${tv}) outside prop atlas slots`);
+        const [tx, ty, tz, tw] = [tan[v * 4]!, tan[v * 4 + 1]!, tan[v * 4 + 2]!, tan[v * 4 + 3]!];
+        const tLen = Math.hypot(tx, ty, tz);
+        assert.ok(
+          Math.abs(tLen - 1) < 1e-2 && Math.abs(Math.abs(tw) - 1) < 1e-3,
+          `${mesh.name} tangent`,
+        );
+        const dotNt = tx * norm[v * 3]! + ty * norm[v * 3 + 1]! + tz * norm[v * 3 + 2]!;
+        assert.ok(Math.abs(dotNt) < 1e-2, `${mesh.name} tangent not orthogonal (dot=${dotNt})`);
+      }
+      for (let t = 0; t + 2 < idx.length; t += 3) {
+        const [i0, i1, i2] = [idx[t]!, idx[t + 1]!, idx[t + 2]!];
+        const area = Math.abs(
+          (uv[i1 * 2]! - uv[i0 * 2]!) * (uv[i2 * 2 + 1]! - uv[i0 * 2 + 1]!) -
+            (uv[i2 * 2]! - uv[i0 * 2]!) * (uv[i1 * 2 + 1]! - uv[i0 * 2 + 1]!),
+        );
+        assert.ok(area > 1e-8, `${mesh.name} degenerate UV triangle`);
+      }
+    }
+  }
+};
+
+const FOREST_WORLD = `ashfox 1
+world scatter_tex_forest {
+  terrain { size = 128u; chunk_size = 64u; streaming = true; sea_level = -20; seed = 42; hydrology { rivers = 0; lakes = false; } }
+  region meadow { landform = continent; at = (0, 0); radius = 90; elevation = 18; climate = temperate; blend = 10; }
+  scatter oaks { asset = oak_tree; biome = any; density = 0.25; min_spacing = 6; }
+  scatter pines { asset = pine_tree; biome = any; density = 0.25; min_spacing = 6; }
+  scatter birches { asset = birch_tree; biome = any; density = 0.25; min_spacing = 6; }
+  scatter palms { asset = palm_tree; biome = any; density = 0.25; min_spacing = 6; }
+  scatter dead { asset = dead_tree; biome = any; density = 0.25; min_spacing = 6; }
+  scatter shrubs { asset = berry_shrub; biome = any; density = 0.35; min_spacing = 4; }
+  scatter boulders { asset = granite_boulder; biome = any; density = 0.35; min_spacing = 4; }
+}`;
+
+const VILLAGE_WORLD = `ashfox 1
+world scatter_tex_village {
+  import "../structures/tavern.ashfox" as tavern;
+  import "../structures/blacksmith.ashfox" as blacksmith;
+  import "../structures/timber_house.ashfox" as timber_house;
+  terrain { size = 192u; chunk_size = 64u; streaming = true; sea_level = -10; seed = 21; hydrology { rivers = 0; lakes = false; } }
+  region hill { landform = continent; at = (0, 0); radius = 96; elevation = 24; climate = temperate; blend = 12; }
+  settlement market_town {
+    at = (-36, 28);
+    radius = 38;
+    plan = crossroads;
+    center = market_square;
+    dressing = high;
+    buildings { tavern as inn; blacksmith as forge; timber_house as cottage; }
+  }
+  settlement well_hamlet {
+    at = (44, -32);
+    radius = 28;
+    plan = plaza_ring;
+    center = well;
+    dressing = high;
+    buildings { timber_house as hut; }
+  }
+}`;
+
+const VILLAGE_SIZES = {
+  tavern: [14, 16, 12] as const,
+  blacksmith: [12, 14, 10] as const,
+  timber_house: [10, 14, 10] as const,
+};
+
+const gridRoles = (grid: VoxelGrid): Set<string> => {
+  const out = new Set<string>();
+  for (const c of grid.cells.values()) if (!Array.isArray(c) && 'role' in c) out.add(c.role);
+  return out;
+};
+
+const run = async (): Promise<void> => {
+  const forestBundle = buildWorldGltfBundle(
+    compileTestWorld(parseWorldSource(FOREST_WORLD, 'forest.ashfox')),
+  );
+  const villageBundle = buildWorldGltfBundle(
+    compileTestWorld(parseWorldSource(VILLAGE_WORLD, 'village.ashfox'), VILLAGE_SIZES),
+  );
+  const checkBundle = async (
+    bundle: WorldGltfBundle,
+    label: string,
+    expected: readonly string[],
+  ) => {
+    const seen = new Set<string>();
+    const files = new Map(bundle.textures.map((t) => [t.path, t.bytes]));
+    for (const chunk of bundle.chunks) {
+      verifyScatterChunk(chunk.glbBytes, `${label}/${chunk.glbPath}`, seen);
+      const rep = await validator.validateBytes(chunk.glbBytes, {
+        externalResourceFunction: async (uri) => files.get(`chunks/${uri}`) ?? new Uint8Array(),
+      });
+      assert.equal(
+        rep.issues.numErrors,
+        0,
+        `${chunk.glbPath}: ${JSON.stringify(rep.issues.messages)}`,
+      );
+      assert.equal(
+        rep.issues.numWarnings,
+        0,
+        `${chunk.glbPath}: ${JSON.stringify(rep.issues.messages)}`,
+      );
+    }
+    for (const name of expected) assert.ok(seen.has(name), `${label} missing ${name}`);
+  };
+  await checkBundle(forestBundle, 'forest', [
+    'scatter_oak_tree',
+    'scatter_pine_tree',
+    'scatter_birch_tree',
+    'scatter_palm_tree',
+    'scatter_dead_tree',
+    'scatter_berry_shrub',
+    'scatter_granite_boulder',
+  ]);
+  await checkBundle(villageBundle, 'village', [
+    'scatter_market_stall',
+    'scatter_village_well',
+    'scatter_village_lantern',
+    'scatter_village_bench',
+    'scatter_village_signpost',
+  ]);
+  assert.ok(
+    villageBundle.chunks.some(
+      (c) =>
+        c.meta.poiCount >= 0 &&
+        /scatter_village_/u.test(Buffer.from(c.glbBytes).toString('latin1')),
+    ),
+    'village bundle must export scatter_village_* meshes',
+  );
+
+  // Verify role assignments & exposed root flares directly on voxel grids.
+  const oakGrid = buildSpeciesGrid('oak_tree', createRng(hashString('oak_tree')));
+  const birchGrid = buildSpeciesGrid('birch_tree', createRng(hashString('birch_tree')));
+  const deadGrid = buildSpeciesGrid('dead_tree', createRng(hashString('dead_tree')));
+  const pineGrid = buildSpeciesGrid('pine_tree', createRng(hashString('pine_tree')));
+  const palmGrid = buildSpeciesGrid('palm_tree', createRng(hashString('palm_tree')));
+  assert.ok(gridRoles(oakGrid).has('prop_bark') && gridRoles(oakGrid).has('prop_leaf_broad'));
+  assert.ok(
+    gridRoles(birchGrid).has('prop_bark_pale') && gridRoles(birchGrid).has('prop_leaf_broad'),
+  );
+  assert.deepEqual([...gridRoles(deadGrid)], ['prop_bark']);
+  assert.ok(gridRoles(pineGrid).has('prop_leaf_needle'));
+  assert.ok(gridRoles(palmGrid).has('prop_leaf_frond'));
+  const rootCells = [...oakGrid.cells.keys()].filter((k) => k.split(',')[1] === '0');
+  assert.ok(rootCells.length >= 4, 'oak_tree must have exposed root flare at y=0');
+
+  const wellRoles = gridRoles(buildVillagePropGrid('village_well')!);
+  assert.ok(
+    wellRoles.has('prop_stone_cut') && wellRoles.has('prop_water') && wellRoles.has('prop_thatch'),
+  );
+  const lanternRoles = gridRoles(buildVillagePropGrid('village_lantern')!);
+  assert.ok(lanternRoles.has('prop_metal') && lanternRoles.has('prop_glass_glow'));
+
+  for (const asset of [
+    'village_well',
+    'village_fountain',
+    'village_hearth',
+    'market_stall',
+    'village_lantern',
+    'village_bench',
+    'village_crates',
+    'village_cart',
+    'village_garden',
+    'village_fence',
+    'village_signpost',
+  ]) {
+    const geom = buildProceduralPropGeometry(asset);
+    assert.ok(
+      geom.positions.length > 0 && geom.uvs.length / 2 === geom.positions.length / 3,
+      asset,
+    );
+  }
+  const oakGeom = buildProceduralPropGeometry('oak_tree');
+  assert.equal(oakGeom.uvs.length / 2, oakGeom.positions.length / 3);
+  console.log(
+    'worldscattertex: all forest + village scatter GLBs carry valid UVs, tangents, and shared PBR atlas',
+  );
+};
+
+const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
+  .__ashfoxEngineTestPromises;
+const pending = run();
+if (Array.isArray(bucket)) bucket.push(pending);
+else {
+  pending.catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  });
+}

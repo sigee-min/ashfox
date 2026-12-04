@@ -6,7 +6,9 @@ import type {
 import type { GltfBinaryWriter } from '../mesh/binary';
 import type { GltfMaterial, GltfMesh, GltfNode } from '../contract';
 import { compileGltfPrimitive } from '../mesh/primitive';
+import { computeOrthogonalTangents } from '../mesh/tangent';
 import { quaternionFromEuler } from '../spatial';
+import { CHUNK_ATLAS_TEXTURE_INDICES, type ChunkAtlasTextureIndices } from './worldChunk';
 import { buildProceduralPropGeometry } from './worldPropVoxels';
 
 export type InstancedWorldProp = Pick<
@@ -60,15 +62,22 @@ export const appendChunkScatterNodes = (
   for (const asset of [...byAsset.keys()].sort()) {
     const group = byAsset.get(asset)!;
     const geom = buildProceduralPropGeometry(asset);
+    const tangents = computeOrthogonalTangents(
+      geom.positions,
+      geom.normals,
+      geom.uvs,
+      geom.indices,
+    );
     const prim = compileGltfPrimitive(
       writer,
       geom.positions,
       geom.normals,
-      undefined,
+      geom.uvs,
       undefined,
       materialIdx,
       geom.indices,
       geom.colors,
+      tangents,
     );
     const meshIdx = meshes.push({ name: `scatter_${asset}`, primitives: [prim] }) - 1;
     const [tr, ro, sc]: [number[], number[], number[]] = [[], [], []];
@@ -147,7 +156,15 @@ export const expandScatterBounds = (
   }
 };
 
-export const buildScatterMaterial = (): GltfMaterial => ({
+export const buildScatterMaterial = (
+  atlas: ChunkAtlasTextureIndices = CHUNK_ATLAS_TEXTURE_INDICES,
+): GltfMaterial => ({
   name: 'world_scatter',
-  pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 0.88 },
+  pbrMetallicRoughness: {
+    baseColorTexture: { index: atlas.baseColor },
+    metallicRoughnessTexture: { index: atlas.metallicRoughness },
+    metallicFactor: 1,
+    roughnessFactor: 1,
+  },
+  normalTexture: { index: atlas.normal, scale: 1 },
 });
