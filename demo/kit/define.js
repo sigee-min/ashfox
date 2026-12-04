@@ -128,6 +128,8 @@ const SYSTEM = obj({
   needs: opt(list(str())),
   every: opt(any()),
   budget: opt(num()),
+  // Steps on the raw tick instead of `game.timeScale` (hitstop-style timers).
+  realtime: opt(bool()),
   run: opt(fn()),
   frame: opt(fn()),
   dispose: opt(fn()),

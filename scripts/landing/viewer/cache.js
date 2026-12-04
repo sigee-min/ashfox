@@ -55,7 +55,7 @@ const resolveResourcePath = (src) => {
   }
 };
 
-const fetchGlbBuffer = async (src, { onProgress, signal } = {}) => {
+export const fetchGlbBuffer = async (src, { onProgress, signal } = {}) => {
   const cached = bufferCache.get(src);
   if (cached) {
     touchLru(src, cached);
@@ -63,10 +63,14 @@ const fetchGlbBuffer = async (src, { onProgress, signal } = {}) => {
     return cached;
   }
 
-  let promise = inflightFetches.get(src);
-  if (!promise) {
-    promise = (async () => {
-      const response = await fetch(src, { signal });
+  let entry = inflightFetches.get(src);
+  if (!entry) {
+    // The shared download owns its own controller: no single caller's signal can cancel it
+    // for the others. It aborts only once every waiting caller has aborted.
+    const controller = new AbortController();
+    entry = { controller, waiters: 0, promise: null };
+    entry.promise = (async () => {
+      const response = await fetch(src, { signal: controller.signal });
       if (!response.ok) {
         throw new Error(`Failed to fetch GLB (${response.status}): ${src}`);
       }
@@ -74,17 +78,46 @@ const fetchGlbBuffer = async (src, { onProgress, signal } = {}) => {
       touchLru(src, buffer);
       return buffer;
     })().finally(() => {
-      inflightFetches.delete(src);
+      if (inflightFetches.get(src) === entry) inflightFetches.delete(src);
     });
-    inflightFetches.set(src, promise);
+    inflightFetches.set(src, entry);
   } else {
     onProgress?.(0.25);
   }
 
-  const buffer = await promise;
-  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  const buffer = await waitShared(src, entry, signal);
   onProgress?.(1);
   return buffer;
+};
+
+/** Awaits a shared fetch under the caller's own `signal` (per-caller abort). */
+const waitShared = (src, entry, signal) => {
+  if (signal?.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
+  entry.waiters += 1;
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const leave = () => {
+      if (done) return false;
+      done = true;
+      entry.waiters -= 1;
+      signal?.removeEventListener('abort', onAbort);
+      return true;
+    };
+    const onAbort = () => {
+      if (!leave()) return;
+      if (entry.waiters === 0) {
+        // Nobody waits any more: drop the shared fetch so a later call starts afresh.
+        if (inflightFetches.get(src) === entry) inflightFetches.delete(src);
+        entry.controller.abort();
+      }
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    entry.promise.then(
+      (buffer) => leave() && resolve(buffer),
+      (err) => leave() && reject(err),
+    );
+  });
 };
 
 export const loadGlbFromCache = async (src, { onProgress, signal } = {}) => {

@@ -14,6 +14,7 @@ const SUITES = [
   'demo/tests/kitbody.test.mjs',
   'demo/tests/kitai.test.mjs',
   'demo/tests/kitmeta.test.mjs',
+  'demo/tests/runtime.test.mjs',
   'demo/tests/game.test.mjs',
   'demo/tests/games.test.mjs',
   'demo/games/sellswords/tables.test.mjs',

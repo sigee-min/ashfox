@@ -13,7 +13,7 @@ const MAX_STEPS = 8;
 const LATE_ORDER = 100;
 const EPS = 1e-9;
 
-const NULL_HANDLE = Object.freeze({ object: null, stop() {} });
+const NULL_HANDLE = Object.freeze({ alive: false, stop() {}, setRotation: () => false });
 const NULL_RIGS = Object.freeze({
   isNull: true,
   prewarm: () => 0,
@@ -225,10 +225,16 @@ const runHook = (state, system, hook, ...args) => {
   }
 };
 
+/**
+ * Sim step time: `game.dt` scaled by `game.timeScale` (the one slow-motion authority; hitstop
+ * and menu slow-down set it). Systems flagged `realtime` get the unscaled tick.
+ */
+const simDt = (game) => game.dt * game.timeScale;
+
 const runFixed = (game, state, late) => {
   for (const system of state.systems.all()) {
     if (!system.fixedUpdate || system.order >= LATE_ORDER !== late) continue;
-    runHook(state, system, 'fixedUpdate', game, game.dt);
+    runHook(state, system, 'fixedUpdate', game, system.realtime ? game.dt : simDt(game));
   }
 };
 
@@ -248,7 +254,7 @@ const buildLoop = (game, state) => {
     state.stepping = true;
     try {
       runFixed(game, state, false);
-      game.physics?.step(game.dt);
+      if (simDt(game) > 0) game.physics?.step(simDt(game));
       dispatchCollisions(game, game.physics);
       runFixed(game, state, true);
       state.flush();
@@ -367,6 +373,7 @@ export const createGame = ({
     time: 0,
     frame: 0,
     speed: 1,
+    timeScale: 1,
     result: null,
     errors: 0,
     rng: createRng(seed),

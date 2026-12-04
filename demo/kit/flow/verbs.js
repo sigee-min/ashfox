@@ -95,7 +95,7 @@ const BUILT_IN = {
   },
   progress: (K, op) => (op === 'promote' ? K.progress?.promote?.() : undefined),
   shop: (K, op) => (op === 'roll' ? K.shop?.roll?.(current.n ?? K.flow?.n) : undefined),
-  sky: (K, t, blend) => K.clock?.to?.(t, { blend }),
+  sky: (K, t, ease) => K.clock?.to?.(t, { ease }),
   music: (K, id) => K.clock?.music?.(id ?? null),
   ui: (K, op, widget) => (op === 'close' ? K.ui?.close?.(widget) : K.ui?.open?.(widget)),
   emit: (K, name, payload) => K.emit(name, payload ?? null),
