@@ -17,9 +17,12 @@ import {
   atlasTileUvRect,
   atlasVariantSlot,
   buildTerrainPbrAtlas,
+  propRoleSlotIndex,
+  propRoleUvRect,
   sampleAtlasTexel,
 } from '../../src/export/targets/gltf/world/worldAtlas';
 import {
+  PROP_SURFACE_ROLES,
   TERRAIN_TILE_FAMILIES,
   resolveTileTexel,
 } from '../../src/export/targets/gltf/world/worldAtlasPbr';
@@ -213,8 +216,49 @@ for (let albedo = 0; albedo < ALBEDO_TEXEL_DIGESTS.length; albedo += 1) {
     assert.equal(slotDigest(slot), slotDigest(albedo, dx, dy), `slot ${slot} is albedo ${albedo}`);
   }
 }
-assert.equal(ALBEDO_TEXEL_DIGESTS.length + variantSlots, ATLAS_SLOT_COUNT);
+assert.equal(
+  ALBEDO_TEXEL_DIGESTS.length + variantSlots + PROP_SURFACE_ROLES.length,
+  ATLAS_SLOT_COUNT,
+);
+assert.ok(ATLAS_SLOT_COUNT <= 64, `atlas slot count ${ATLAS_SLOT_COUNT} must stay <= 64 (512x512)`);
 assert.equal(variantSlots, 14, 'grass, tropical grass, dirt, sand, snow, rock and moss vary');
+
+// Prop role PBR slots: valid UV rects, calm neutral luminance for genre-agnostic tinting,
+// non-flat tangent-space normals, and proper metallic/roughness ranges.
+for (const role of PROP_SURFACE_ROLES) {
+  const slot = propRoleSlotIndex(role);
+  const [u0, v0, u1, v1] = propRoleUvRect(role);
+  assert.ok(Math.abs((u1 - u0) * SPEC.width - SPEC.tilePx) < 1e-9, `${role} rect width`);
+  assert.ok(Math.abs((v1 - v0) * SPEC.height - SPEC.tilePx) < 1e-9, `${role} rect height`);
+  const baseTile = innerTile(images.base, slot);
+  const mrTile = innerTile(images.mr, slot);
+  const normTile = innerTile(images.normal, slot);
+  let minLum = 255;
+  let maxLum = 0;
+  let maxSlope = 0;
+  let metalSum = 0;
+  let roughSum = 0;
+  for (let i = 0; i < baseTile.length; i += 4) {
+    const lum = baseTile[i]!;
+    minLum = Math.min(minLum, lum);
+    maxLum = Math.max(maxLum, lum);
+    roughSum += mrTile[i + 1]! / 255;
+    metalSum += mrTile[i + 2]! / 255;
+    const nx = normTile[i]! / 255 - 0.5;
+    const ny = normTile[i + 1]! / 255 - 0.5;
+    maxSlope = Math.max(maxSlope, Math.hypot(nx, ny));
+  }
+  const pxCount = baseTile.length / 4;
+  assert.ok(minLum >= 120 && maxLum <= 255, `${role} luminance [${minLum}, ${maxLum}] neutral`);
+  assert.ok(maxSlope > 0.015, `${role} normal map must have non-flat relief (slope=${maxSlope})`);
+  const meanMetal = metalSum / pxCount;
+  const meanRough = roughSum / pxCount;
+  if (role === 'prop_metal') {
+    assert.ok(meanMetal > 0.7 && meanRough < 0.55, `${role} metallic/roughness`);
+  } else {
+    assert.ok(meanMetal < 0.1, `${role} should be non-metallic (got ${meanMetal})`);
+  }
+}
 
 // Continuing gutter (wrapping, lip clamp, or family window), and mips stay inside their slot:
 // a box-filtered level of the whole sheet equals the same level of each slot on its own.
@@ -360,5 +404,5 @@ for (const tile of ['dirt', 'dirt_path']) {
 }
 
 console.log(
-  `worldatlas64: ${TERRAIN_ATLAS_TILES.length} tiles (${ATLAS_SLOT_COUNT} slots, ${SPEC.width}x${SPEC.height}) + ${TILE_MODULES.length} std/sprite/tile/*.ashfox sizes verified`,
+  `worldatlas64: ${TERRAIN_ATLAS_TILES.length} terrain + ${PROP_SURFACE_ROLES.length} prop roles (${ATLAS_SLOT_COUNT} slots, ${SPEC.width}x${SPEC.height}) + ${TILE_MODULES.length} std/sprite/tile/*.ashfox sizes verified`,
 );

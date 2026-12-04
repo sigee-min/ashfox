@@ -1,11 +1,29 @@
 import { srgb, type SrgbRgb } from '../../../../textures/colorSpace';
+import type { PropSurfaceRole } from './worldAtlasPbr';
+
+interface VillagePropCell {
+  readonly role: PropSurfaceRole;
+  readonly tint: SrgbRgb;
+}
 
 interface VillageVoxelGrid {
   readonly size: number;
-  readonly cells: Map<string, SrgbRgb>;
+  readonly cells: Map<string, VillagePropCell>;
 }
 
 const k = (x: number, y: number, z: number) => `${x},${y},${z}`;
+
+const put = (
+  g: VillageVoxelGrid,
+  x: number,
+  y: number,
+  z: number,
+  role: PropSurfaceRole,
+  tint: SrgbRgb,
+): void => {
+  g.cells.set(k(x, y, z), { role, tint });
+};
+
 const fillBox = (
   g: VillageVoxelGrid,
   x0: number,
@@ -14,133 +32,139 @@ const fillBox = (
   x1: number,
   y1: number,
   z1: number,
-  col: SrgbRgb,
+  role: PropSurfaceRole,
+  tint: SrgbRgb,
 ): void => {
   for (let y = y0; y <= y1; y += 1) {
     for (let x = x0; x <= x1; x += 1) {
-      for (let z = z0; z <= z1; z += 1) g.cells.set(k(x, y, z), col);
+      for (let z = z0; z <= z1; z += 1) put(g, x, y, z, role, tint);
     }
   }
 };
 
-const STONE = srgb(0.48, 0.47, 0.45);
-const DARK_STONE = srgb(0.36, 0.35, 0.34);
-const WOOD = srgb(0.44, 0.3, 0.18);
-const DARK_WOOD = srgb(0.3, 0.2, 0.12);
-const ROOF_TILE = srgb(0.62, 0.28, 0.2);
-const WATER_BLUE = srgb(0.24, 0.56, 0.72);
-const GLOW = srgb(0.98, 0.78, 0.32);
-const IRON = srgb(0.22, 0.22, 0.25);
-const LEAF = srgb(0.24, 0.5, 0.2);
-const SOIL = srgb(0.26, 0.19, 0.13);
-const CLOTH_A = srgb(0.76, 0.24, 0.2);
-const CLOTH_B = srgb(0.92, 0.86, 0.72);
+const STONE = srgb(0.54, 0.53, 0.51);
+const DARK_STONE = srgb(0.42, 0.41, 0.4);
+const WOOD = srgb(0.52, 0.36, 0.22);
+const DARK_WOOD = srgb(0.36, 0.24, 0.15);
+const THATCH = srgb(0.7, 0.56, 0.34);
+const WATER_BLUE = srgb(0.3, 0.62, 0.78);
+const GLOW = srgb(0.98, 0.8, 0.36);
+const IRON = srgb(0.32, 0.33, 0.36);
+const LEAF = srgb(0.28, 0.55, 0.23);
+const SOIL = srgb(0.32, 0.23, 0.16);
+const CLOTH_A = srgb(0.82, 0.28, 0.22);
+const CLOTH_B = srgb(0.94, 0.88, 0.74);
 
 const buildWellGrid = (): VillageVoxelGrid => {
   const g: VillageVoxelGrid = { size: 0.32, cells: new Map() };
-  fillBox(g, -2, 0, -2, 2, 2, 2, STONE);
-  fillBox(g, -1, 1, -1, 1, 2, 1, WATER_BLUE);
+  fillBox(g, -2, 0, -2, 2, 2, 2, 'prop_stone_cut', STONE);
+  fillBox(g, -1, 1, -1, 1, 2, 1, 'prop_water', WATER_BLUE);
   for (let y = 3; y <= 7; y += 1) {
-    g.cells.set(k(-2, y, 0), WOOD);
-    g.cells.set(k(2, y, 0), WOOD);
+    put(g, -2, y, 0, 'prop_wood_plank', WOOD);
+    put(g, 2, y, 0, 'prop_wood_plank', WOOD);
   }
-  fillBox(g, -3, 8, -2, 3, 8, 2, ROOF_TILE);
-  fillBox(g, -2, 9, -1, 2, 9, 1, ROOF_TILE);
+  fillBox(g, -1, 6, 0, 1, 6, 0, 'prop_metal', IRON);
+  fillBox(g, -3, 8, -2, 3, 8, 2, 'prop_thatch', THATCH);
+  fillBox(g, -2, 9, -1, 2, 9, 1, 'prop_thatch', THATCH);
   return g;
 };
 
 const buildFountainGrid = (): VillageVoxelGrid => {
   const g: VillageVoxelGrid = { size: 0.35, cells: new Map() };
-  fillBox(g, -3, 0, -3, 3, 1, 3, STONE);
-  fillBox(g, -2, 1, -2, 2, 1, 2, WATER_BLUE);
-  fillBox(g, 0, 1, 0, 0, 5, 0, DARK_STONE);
-  fillBox(g, -1, 4, -1, 1, 4, 1, STONE);
-  g.cells.set(k(0, 6, 0), WATER_BLUE);
+  fillBox(g, -3, 0, -3, 3, 1, 3, 'prop_stone_cut', STONE);
+  fillBox(g, -2, 1, -2, 2, 1, 2, 'prop_water', WATER_BLUE);
+  fillBox(g, 0, 1, 0, 0, 5, 0, 'prop_stone_cut', DARK_STONE);
+  fillBox(g, -1, 4, -1, 1, 4, 1, 'prop_stone_cut', STONE);
+  put(g, 0, 6, 0, 'prop_water', WATER_BLUE);
   return g;
 };
 
 const buildHearthGrid = (): VillageVoxelGrid => {
   const g: VillageVoxelGrid = { size: 0.35, cells: new Map() };
-  fillBox(g, -2, 0, -2, 2, 1, 2, DARK_STONE);
-  fillBox(g, -1, 1, -1, 1, 1, 1, GLOW);
-  g.cells.set(k(0, 2, 0), srgb(0.95, 0.5, 0.16));
+  fillBox(g, -2, 0, -2, 2, 1, 2, 'prop_stone_cut', DARK_STONE);
+  fillBox(g, -1, 1, -1, 1, 1, 1, 'prop_glass_glow', GLOW);
+  put(g, 0, 2, 0, 'prop_glass_glow', srgb(0.96, 0.54, 0.18));
   return g;
 };
 
 const buildMarketStallGrid = (): VillageVoxelGrid => {
   const g: VillageVoxelGrid = { size: 0.35, cells: new Map() };
-  fillBox(g, -2, 0, -1, 2, 1, 1, WOOD);
+  fillBox(g, -2, 0, -1, 2, 1, 1, 'prop_wood_plank', WOOD);
   for (let y = 2; y <= 5; y += 1) {
-    g.cells.set(k(-2, y, -1), DARK_WOOD);
-    g.cells.set(k(2, y, -1), DARK_WOOD);
-    g.cells.set(k(-2, y, 1), DARK_WOOD);
-    g.cells.set(k(2, y, 1), DARK_WOOD);
+    put(g, -2, y, -1, 'prop_wood_plank', DARK_WOOD);
+    put(g, 2, y, -1, 'prop_wood_plank', DARK_WOOD);
+    put(g, -2, y, 1, 'prop_wood_plank', DARK_WOOD);
+    put(g, 2, y, 1, 'prop_wood_plank', DARK_WOOD);
   }
   for (let x = -2; x <= 2; x += 1) {
-    fillBox(g, x, 6, -1, x, 6, 1, Math.abs(x) % 2 === 0 ? CLOTH_A : CLOTH_B);
+    fillBox(g, x, 6, -1, x, 6, 1, 'prop_cloth', Math.abs(x) % 2 === 0 ? CLOTH_A : CLOTH_B);
   }
   return g;
 };
 
 const buildLanternGrid = (): VillageVoxelGrid => {
   const g: VillageVoxelGrid = { size: 0.25, cells: new Map() };
-  fillBox(g, 0, 0, 0, 0, 8, 0, DARK_WOOD);
-  g.cells.set(k(1, 8, 0), IRON);
-  g.cells.set(k(1, 7, 0), GLOW);
+  fillBox(g, 0, 0, 0, 0, 8, 0, 'prop_wood_plank', DARK_WOOD);
+  put(g, 1, 8, 0, 'prop_metal', IRON);
+  put(g, 1, 7, 0, 'prop_glass_glow', GLOW);
+  put(g, 1, 6, 0, 'prop_metal', IRON);
   return g;
 };
 
 const buildBenchGrid = (): VillageVoxelGrid => {
   const g: VillageVoxelGrid = { size: 0.28, cells: new Map() };
-  fillBox(g, -2, 1, -1, 2, 1, 0, WOOD);
-  g.cells.set(k(-2, 0, 0), DARK_WOOD);
-  g.cells.set(k(2, 0, 0), DARK_WOOD);
-  fillBox(g, -2, 2, -1, 2, 3, -1, WOOD);
+  fillBox(g, -2, 1, -1, 2, 1, 0, 'prop_wood_plank', WOOD);
+  put(g, -2, 0, 0, 'prop_metal', IRON);
+  put(g, 2, 0, 0, 'prop_metal', IRON);
+  fillBox(g, -2, 2, -1, 2, 3, -1, 'prop_wood_plank', WOOD);
   return g;
 };
 
 const buildCratesGrid = (): VillageVoxelGrid => {
   const g: VillageVoxelGrid = { size: 0.3, cells: new Map() };
-  fillBox(g, -1, 0, -1, 0, 1, 0, WOOD);
-  fillBox(g, 1, 0, 0, 2, 2, 1, DARK_WOOD);
-  g.cells.set(k(0, 2, 0), CLOTH_B);
+  fillBox(g, -1, 0, -1, 0, 1, 0, 'prop_wood_plank', WOOD);
+  fillBox(g, 1, 0, 0, 2, 2, 1, 'prop_wood_plank', DARK_WOOD);
+  put(g, 0, 2, 0, 'prop_cloth', CLOTH_B);
+  put(g, 2, 2, 1, 'prop_metal', IRON);
   return g;
 };
 
 const buildCartGrid = (): VillageVoxelGrid => {
   const g: VillageVoxelGrid = { size: 0.32, cells: new Map() };
-  fillBox(g, -2, 1, -1, 2, 2, 1, WOOD);
+  fillBox(g, -2, 1, -1, 2, 2, 1, 'prop_wood_plank', WOOD);
   for (const wx of [-1, 1]) {
-    for (const wz of [-2, 2]) g.cells.set(k(wx, 0, wz), DARK_WOOD);
+    for (const wz of [-2, 2]) put(g, wx, 0, wz, 'prop_metal', IRON);
   }
-  g.cells.set(k(3, 1, -1), DARK_WOOD);
-  g.cells.set(k(3, 1, 1), DARK_WOOD);
+  put(g, 3, 1, -1, 'prop_wood_plank', DARK_WOOD);
+  put(g, 3, 1, 1, 'prop_wood_plank', DARK_WOOD);
+  put(g, 0, 3, 0, 'prop_thatch', THATCH);
   return g;
 };
 
 const buildGardenGrid = (): VillageVoxelGrid => {
   const g: VillageVoxelGrid = { size: 0.35, cells: new Map() };
-  fillBox(g, -2, 0, -1, 2, 0, 1, WOOD);
-  fillBox(g, -1, 0, 0, 1, 0, 0, SOIL);
-  g.cells.set(k(-1, 1, 0), LEAF);
-  g.cells.set(k(0, 1, 0), srgb(0.86, 0.34, 0.24));
-  g.cells.set(k(1, 1, 0), LEAF);
+  fillBox(g, -2, 0, -1, 2, 0, 1, 'prop_wood_plank', WOOD);
+  fillBox(g, -1, 0, 0, 1, 0, 0, 'prop_soil', SOIL);
+  put(g, -1, 1, 0, 'prop_leaf_broad', LEAF);
+  put(g, 0, 1, 0, 'prop_leaf_broad', srgb(0.88, 0.36, 0.24));
+  put(g, 1, 1, 0, 'prop_leaf_broad', LEAF);
   return g;
 };
 
 const buildFenceGrid = (): VillageVoxelGrid => {
   const g: VillageVoxelGrid = { size: 0.3, cells: new Map() };
-  fillBox(g, -2, 0, 0, -2, 2, 0, DARK_WOOD);
-  fillBox(g, 2, 0, 0, 2, 2, 0, DARK_WOOD);
-  fillBox(g, -2, 1, 0, 2, 1, 0, WOOD);
-  fillBox(g, -2, 2, 0, 2, 2, 0, WOOD);
+  fillBox(g, -2, 0, 0, -2, 2, 0, 'prop_wood_plank', DARK_WOOD);
+  fillBox(g, 2, 0, 0, 2, 2, 0, 'prop_wood_plank', DARK_WOOD);
+  fillBox(g, -2, 1, 0, 2, 1, 0, 'prop_wood_plank', WOOD);
+  fillBox(g, -2, 2, 0, 2, 2, 0, 'prop_wood_plank', WOOD);
   return g;
 };
 
 const buildSignpostGrid = (): VillageVoxelGrid => {
   const g: VillageVoxelGrid = { size: 0.28, cells: new Map() };
-  fillBox(g, 0, 0, 0, 0, 7, 0, DARK_WOOD);
-  fillBox(g, -1, 6, 0, 2, 6, 0, CLOTH_B);
+  fillBox(g, 0, 0, 0, 0, 7, 0, 'prop_wood_plank', DARK_WOOD);
+  fillBox(g, -1, 6, 0, 2, 6, 0, 'prop_cloth', CLOTH_B);
+  put(g, 0, 7, 0, 'prop_metal', IRON);
   return g;
 };
 
