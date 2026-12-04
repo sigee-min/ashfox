@@ -233,9 +233,16 @@ try {
   };
   legacy.packs[0].itemDefinitions = 'legacy';
   legacy.packs[0].archive = false;
-  legacy.packs[0].models = ['marker'];
+  legacy.packs[0].models = [];
   legacy.packs[0].minecraftVersion = 'user-defined';
   legacy.packs.push({ ...original.packs[0], name: 'second_pack', directory: 'dist/second-pack' });
+  legacy.packs.push({
+    ...original.packs[0],
+    name: 'legacy_items_88',
+    directory: 'dist/legacy-items-88',
+    itemDefinitions: 'legacy',
+    models: ['marker'],
+  });
   write(legacy);
   const combined = success(run('build'));
   const other = combined.exports.find((e: { id: string }) => e.id === 'second_pack').directory;
@@ -243,10 +250,21 @@ try {
   assert.ok(
     fs.existsSync(path.join(other, 'resource-pack/assets/minecraft/items/iron_sword.json')),
   );
+  const legacyItems88 = combined.exports.find(
+    (e: { id: string }) => e.id === 'legacy_items_88',
+  ).directory;
+  assert.equal(
+    fs.existsSync(path.join(legacyItems88, 'resource-pack/assets/minecraft/items')),
+    false,
+  );
+  assert.ok(
+    fs.existsSync(
+      path.join(legacyItems88, 'resource-pack/assets/minecraft/models/item/stone.json'),
+    ),
+  );
   const old = combined.exports.find((e: { id: string }) => e.id === 'game_pack').directory;
   assert.equal(fs.existsSync(path.join(old, 'game_pack.zip')), false);
   assert.equal(fs.existsSync(path.join(old, 'resource-pack/assets/minecraft/items')), false);
-  assert.ok(fs.existsSync(path.join(old, 'resource-pack/assets/minecraft/models/item/stone.json')));
   assert.equal(
     JSON.parse(String(fs.readFileSync(path.join(old, 'resource-pack/pack.mcmeta')))).pack
       .pack_format,
