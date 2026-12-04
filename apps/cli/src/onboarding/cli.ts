@@ -10,10 +10,10 @@ import { findChrome } from './browser';
 
 declare const ASHFOX_VERSION: string;
 declare const ASHFOX_STARTER: Readonly<Record<string, string>>;
-const cliVersion = ASHFOX_VERSION;
+const cliVersion = typeof ASHFOX_VERSION === 'string' ? ASHFOX_VERSION : 'dev';
 export const isOnboardingCommand = (command: string): boolean =>
   ['help', '--help', '--version', 'doctor', 'init'].includes(command);
-const help = `Ashfox ${ASHFOX_VERSION} — game assets from code
+const help = `Ashfox ${cliVersion} — game assets from code
 
 Start in your project folder:
   ashfox init my-game
