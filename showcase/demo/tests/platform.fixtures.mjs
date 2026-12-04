@@ -26,7 +26,7 @@ import { HOOKS, MODEL_BOUNDS } from './fixtures/hooks.mjs';
 const require = createRequire(import.meta.url);
 const { buildSync } = require('esbuild');
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 
 const firstExisting = (label, candidates) => {
   const hit = candidates.map((rel) => path.join(repoRoot, rel)).find((abs) => existsSync(abs));
@@ -34,9 +34,9 @@ const firstExisting = (label, candidates) => {
   return hit;
 };
 
-/** Absolute, JSON-quoted module path under `demo/<dir>`. */
+/** Absolute, JSON-quoted module path under `showcase/demo/<dir>`. */
 export const viewerModule = (dir, file) =>
-  JSON.stringify(path.join(firstExisting(dir, [`demo/${dir}`]), file));
+  JSON.stringify(path.join(firstExisting(dir, [`showcase/demo/${dir}`]), file));
 
 const platformExports = () => {
   const m = (file) => viewerModule('platform', file);

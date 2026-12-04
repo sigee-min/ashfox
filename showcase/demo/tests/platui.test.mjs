@@ -16,8 +16,8 @@ import { fakeDocument, fakeHost, fakeInput } from './platui.dom.mjs';
 
 const require = createRequire(import.meta.url);
 const { buildSync } = require('esbuild');
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const platDir = path.join(repoRoot, 'demo/platform');
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const platDir = path.join(repoRoot, 'showcase/demo/platform');
 const mod = (f) => JSON.stringify(path.join(platDir, f));
 
 const tempDir = mkdtempSync(path.join(tmpdir(), 'ashfox-platui-test-'));

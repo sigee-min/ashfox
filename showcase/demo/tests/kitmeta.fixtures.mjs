@@ -11,9 +11,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const { buildSync } = require('esbuild');
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const kit = (file) => JSON.stringify(path.join(repoRoot, 'demo/kit', file));
-const plat = (file) => JSON.stringify(path.join(repoRoot, 'demo/platform', file));
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const kit = (file) => JSON.stringify(path.join(repoRoot, 'showcase/demo/kit', file));
+const plat = (file) => JSON.stringify(path.join(repoRoot, 'showcase/demo/platform', file));
 
 const tempDir = await mkdtemp(path.join(tmpdir(), 'ashfox-kitmeta-test-'));
 export const cleanup = () => rm(tempDir, { recursive: true, force: true });

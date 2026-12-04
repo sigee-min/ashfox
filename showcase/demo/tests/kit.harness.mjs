@@ -25,7 +25,7 @@ import { resolveBot } from './kit.bots.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const demoDir = path.join(here, '..');
 
-/** Exports `names` from `demo/<rel>` only when the file exists and mentions each name. */
+/** Exports `names` from `showcase/demo/<rel>` only when the file exists and mentions each name. */
 const optionalExports = (rel, names) => {
   const abs = path.join(demoDir, rel);
   if (!existsSync(abs)) return '';

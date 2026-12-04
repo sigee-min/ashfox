@@ -37,7 +37,7 @@ const bundleScript = (entryFile, outfile) => {
  */
 const bundlePhysics = () => {
   const outfile = path.join(out, 'physics.js');
-  const entry = path.join(root, 'demo/platform/rapierEntry.js');
+  const entry = path.join(root, 'showcase/demo/platform/rapierEntry.js');
   if (!bundleScript(entry, outfile)) {
     throw new Error(`Physics entry missing: ${path.relative(root, entry)}`);
   }

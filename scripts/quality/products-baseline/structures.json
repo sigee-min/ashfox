@@ -7,8 +7,8 @@
     {
       "input": "showcase/.ashfoxworkspace",
       "ok": true,
-      "sourceHash": "sha256:3335567d12ea6afce4aa48e64b7b5e72a0bedb5a4699f83e0164a2a1f7e99090",
-      "catalogHash": "d76cfa7e5cc57e6c493ffcdfa91d1778dd845d650abefb06083bf77466f22768",
+      "sourceHash": "sha256:dbb486642824b67701cb3757a21f71b3ca14b8b383635f9f102fa10a05a36c11",
+      "catalogHash": "cbbc0f05d8137306763d0c53c1e8d98b31f58d6863ecc3295590ebd5e5ef4ba7",
       "products": [
         {
           "entry": "structures/blacksmith",
@@ -479,7 +479,7 @@
         },
         {
           "path": "catalog.json",
-          "sha256": "d76cfa7e5cc57e6c493ffcdfa91d1778dd845d650abefb06083bf77466f22768"
+          "sha256": "cbbc0f05d8137306763d0c53c1e8d98b31f58d6863ecc3295590ebd5e5ef4ba7"
         }
       ]
     }
