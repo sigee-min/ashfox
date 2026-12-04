@@ -1,4 +1,4 @@
-import type { DevDiagnostic, DevInspectRef, ViewerDom } from './contract';
+import type { DevDiagnostic, DevEntryRef, DevInspectRef, ViewerDom } from './contract';
 
 /** Create an HTML element with optional text content and inline style overrides. */
 export const el = <K extends keyof HTMLElementTagNameMap>(
@@ -76,10 +76,22 @@ export const createViewerDom = (): ViewerDom => {
   const auditEl = el('div', 'Audit: -', { color: '#9ab0c9' });
   const { card, inspectEl, copyBtn } = createInspectCard();
   const diagEl = el('div', undefined, { display: 'flex', flexDirection: 'column', gap: '8px' });
-  sidebar.append(titleEl, auditEl, card, diagEl);
+  const entrySelect = el('select', undefined, { width: '100%' });
+  const playback = el('div', undefined, { display: 'flex', flexDirection: 'column', gap: '4px' });
+  sidebar.append(entrySelect, titleEl, auditEl, playback, card, diagEl);
   shell.append(viewport, sidebar);
   document.body.appendChild(shell);
-  return { viewport, preview2d, titleEl, auditEl, inspectEl, copyBtn, diagEl };
+  return {
+    viewport,
+    preview2d,
+    titleEl,
+    auditEl,
+    inspectEl,
+    copyBtn,
+    diagEl,
+    entrySelect,
+    playback,
+  };
 };
 
 const formatVec = (vec: readonly number[] | undefined): string =>
@@ -104,6 +116,22 @@ export const renderInspectSelection = (dom: ViewerDom, ref: DevInspectRef | null
     void navigator.clipboard?.writeText(ref.sourceRef);
     dom.copyBtn.textContent = 'Copied!';
   };
+};
+
+/** Lists every declared workspace entry with the session's selection marked. */
+export const renderEntrySelect = (
+  dom: ViewerDom,
+  products: readonly DevEntryRef[],
+  selected: string,
+): void => {
+  dom.entrySelect.replaceChildren(
+    ...products.map((product) => {
+      const option = el('option', product.id);
+      option.value = product.id;
+      option.selected = product.id === selected;
+      return option;
+    }),
+  );
 };
 
 /** Render diagnostic cards into the dev viewer sidebar. */

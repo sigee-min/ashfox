@@ -7,51 +7,16 @@ import {
   type Vec2,
   type Vec3,
 } from '../../../../model';
-import { cubeGeometryPivot, cubeUnrotatedBounds } from '../../../../model';
+import {
+  FACE_UV_WEIGHTS,
+  cubeFaceCorners,
+  cubeGeometryPivot,
+  cubeUnrotatedBounds,
+} from '../../../../model';
 import type { GltfPrimitiveData } from '../data';
 import { insetChartUvs, remapUvsByRect, uvInsetTexelsFor } from '../material/atlasPack';
 import { multiplyVec3 } from '../spatial';
 import type { GltfSceneCompileOptions } from '../graph';
-
-const FACE_CORNERS: Record<CubeFaceDirection, (from: Vec3, to: Vec3) => [Vec3, Vec3, Vec3, Vec3]> =
-  {
-    north: (from, to) => [
-      [to[0], from[1], from[2]],
-      [from[0], from[1], from[2]],
-      [from[0], to[1], from[2]],
-      [to[0], to[1], from[2]],
-    ],
-    south: (from, to) => [
-      [from[0], from[1], to[2]],
-      [to[0], from[1], to[2]],
-      [to[0], to[1], to[2]],
-      [from[0], to[1], to[2]],
-    ],
-    east: (from, to) => [
-      [to[0], from[1], to[2]],
-      [to[0], from[1], from[2]],
-      [to[0], to[1], from[2]],
-      [to[0], to[1], to[2]],
-    ],
-    west: (from, to) => [
-      [from[0], from[1], from[2]],
-      [from[0], from[1], to[2]],
-      [from[0], to[1], to[2]],
-      [from[0], to[1], from[2]],
-    ],
-    up: (from, to) => [
-      [from[0], to[1], to[2]],
-      [to[0], to[1], to[2]],
-      [to[0], to[1], from[2]],
-      [from[0], to[1], from[2]],
-    ],
-    down: (from, to) => [
-      [from[0], from[1], from[2]],
-      [to[0], from[1], from[2]],
-      [to[0], from[1], to[2]],
-      [from[0], from[1], to[2]],
-    ],
-  };
 
 const FACE_NORMALS: Record<CubeFaceDirection, Vec3> = {
   north: [0, 0, -1],
@@ -77,12 +42,10 @@ const compileFaceUvs = (
 ): number[] | undefined => {
   if (!texture || !uv) return undefined;
   const values = rotateUvs(
-    [
-      [uv[0], uv[3]],
-      [uv[2], uv[3]],
-      [uv[2], uv[1]],
-      [uv[0], uv[1]],
-    ],
+    FACE_UV_WEIGHTS.map(([s, t]): Vec2 => [
+      uv[0] * (1 - s) + uv[2] * s,
+      uv[1] * (1 - t) + uv[3] * t,
+    ]) as [Vec2, Vec2, Vec2, Vec2],
     rotation,
   );
   const raw = values.flatMap(([u, v]) => [u / texture.width, v / texture.height]);
@@ -114,7 +77,7 @@ export const compileGltfCubePrimitiveData = (
       continue;
     }
     const texture = face.textureId === null ? undefined : document.textures[face.textureId];
-    const positions = FACE_CORNERS[direction](from, to).flatMap((position) =>
+    const positions = cubeFaceCorners(direction, from, to).flatMap((position) =>
       multiplyVec3(position, options.unitScale),
     );
     const normal = FACE_NORMALS[direction];

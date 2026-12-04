@@ -64,4 +64,19 @@ module reload {
     highpass = 320hz;
     gain { env = ad; attack = 2ms; peak = 0.78; curve = exp; }
   }
+
+  export seq mag_out {
+    start = 4ms;
+    step latch { voice = mag_eject; at = 0ms; duration = 260ms; vary_gain = 92%..108%; }
+  }
+
+  export seq mag_in {
+    start = 4ms;
+    step seat { voice = mag_insert; at = 0ms; duration = 320ms; vary_gain = 92%..108%; }
+  }
+
+  export seq bolt_rack {
+    start = 4ms;
+    step rack { voice = bolt_rack; at = 0ms; duration = 380ms; vary_gain = 92%..108%; }
+  }
 }

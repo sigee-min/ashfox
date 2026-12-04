@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   compileDirectoryWorkspace,
-  validateWorkspaceCueLinks,
+  validateDirectoryCueLinks,
   type DirectoryFile,
 } from '../../src';
 
@@ -129,6 +129,9 @@ if (typo.ok) {
   const soundWarn = typo.warnings?.find((w) => w.code === 'workspace.cue.missing_sound');
   const vfxWarn = typo.warnings?.find((w) => w.code === 'workspace.cue.missing_vfx');
   assert.match(soundWarn?.message ?? '', /Did you mean "slash_swing"\?/);
+  // Diagnostics name the authored motion, never the content-hash clip id.
+  assert.match(soundWarn?.message ?? '', /motion "attack" cue at 0\.1s/);
+  assert.doesNotMatch(soundWarn?.message ?? '', /sha256/);
   assert.match(vfxWarn?.message ?? '', /Did you mean "spark_burst"\?/);
 }
 
@@ -152,10 +155,27 @@ const singleModel = makeWorkspace(undefined, 'cue 0.1s sound "external_sfx" at w
 assert.equal(singleModel.ok, true);
 if (singleModel.ok) assert.equal(singleModel.warnings, undefined);
 
-// 6. Direct unit test of validateWorkspaceCueLinks anchor + sound + vfx checks.
-const directDiags = validateWorkspaceCueLinks({
-  isMultiAssetWorkspace: true,
-  strict: false,
+// 6. Direct unit test of validateDirectoryCueLinks anchor + sound + vfx checks.
+const twoEntries = {
+  strictCues: false,
+  packages: [
+    {
+      name: 'app',
+      root: 'assets',
+      manifest: {
+        format: 'ashfox-package' as const,
+        version: 1 as const,
+        entries: [
+          { name: 'hero', path: 'models/hero.ashfox' },
+          { name: 'sword_hit', path: 'sounds/sword_hit.ashfox' },
+        ],
+        modules: [],
+        dependencies: [],
+      },
+    },
+  ],
+};
+const directDiags = validateDirectoryCueLinks(twoEntries, {
   sounds: ['sword_hit'],
   vfx: ['hit_flash'],
   models: [
@@ -163,7 +183,7 @@ const directDiags = validateWorkspaceCueLinks({
       modelId: 'hero',
       filePath: 'assets/models/hero.ashfox',
       anchors: ['root', 'hand_r', 'weapon_tip'],
-      cues: [{ clip: 'swing', kind: 'sound', name: 'sword_ht', anchor: 'weapon_tp' }],
+      cues: [{ clip: 'swing', time: 0.2, kind: 'sound', name: 'sword_ht', anchor: 'weapon_tp' }],
     },
   ],
 });

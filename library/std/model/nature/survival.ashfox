@@ -1,7 +1,6 @@
 ashfox 1
 module survival {
   import "std/model/rig/vehicle" as veh;
-  import "std/model/rig/fps_arms" as fps;
 
   export rig contract PropRig {
     joint root { parent = none; role = root; channels = (rotation, scale); }
@@ -93,18 +92,6 @@ module survival {
     chart door box { coverage = opaque; }
     chart door_pillar box { coverage = opaque; }
     chart door_top box { coverage = opaque; }
-    material = double;
-  }
-
-  export surface contract RifleSurface {
-    chart receiver box { coverage = opaque; }
-    chart handguard box { coverage = opaque; }
-    chart barrel box { coverage = opaque; }
-    chart buttstock box { coverage = opaque; }
-    chart grip box { coverage = opaque; }
-    chart optic_rail box { coverage = opaque; }
-    chart mag box { coverage = opaque; }
-    chart bolt box { coverage = opaque; }
     material = double;
   }
 
@@ -276,30 +263,6 @@ module survival {
             cube mirror_stalk_r { origin = (10u, 13.5u, -7.5u); size = (1u, 1u, 1u); surface = skin.trim; }
             cube mirror_head_r { origin = (11u, 13.5u, -7.5u); size = (2u, 2u, 1u); surface = skin.mirror; }
           }
-        }
-      }
-    }
-  }
-
-  export component AssaultRifle {
-    requires rig skeleton: fps.FpsArmsRig;
-    requires surface skin: RifleSurface;
-    bind bone weapon_mount to skeleton.weapon_mount;
-    bind bone mag to skeleton.mag;
-    bind bone bolt to skeleton.bolt;
-    geometry {
-      bone weapon_mount {
-        cube receiver { origin = (-1u, -2u, -7u); size = (2u, 3u, 11u); surface = skin.receiver; }
-        cube handguard { origin = (-1u, -1u, -14u); size = (2u, 2u, 7u); surface = skin.handguard; }
-        cylinder barrel { origin = (0u, 0u, -19u); radius = 1u; radius_top = 1u; height = 6u; sides = 8; axis = z; surface = skin.barrel; }
-        wedge buttstock { origin = (-1u, -3u, 4u); size = (2u, 4u, 6u); slope = south; surface = skin.buttstock; }
-        cube grip { origin = (-1u, -5u, 1u); size = (2u, 4u, 2u); pivot = (0u, -2u, 2u); rotation = (-16deg, 0deg, 0deg); surface = skin.grip; }
-        cube optic_rail { origin = (-1u, 1u, -5u); size = (2u, 1u, 4u); surface = skin.optic_rail; }
-        bone mag {
-          cube mag_body { origin = (-1u, -5u, -2u); size = (2u, 5u, 3u); pivot = (0u, 0u, 0u); rotation = (12deg, 0deg, 0deg); surface = skin.mag; }
-        }
-        bone bolt {
-          cube bolt_carrier { origin = (1u, 0u, -2u); size = (1u, 1u, 3u); surface = skin.bolt; }
         }
       }
     }

@@ -61,10 +61,11 @@ const openBrowserUrl = (url: string): void => {
 
 export const runDevCommand = async (
   args: readonly string[],
+  executable: string,
   signal: AbortSignal,
 ): Promise<void> => {
   const { input, port, open } = parseDevArgs(args);
-  const session = await startDevSession(input, port, signal);
+  const session = await startDevSession(input, port, signal, executable);
   process.stdout.write(`Ashfox Dev listening at ${session.url}\n`);
   if (open) openBrowserUrl(session.url);
   await new Promise<void>((resolve) => {

@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+// The site viewer, its thumbnails and the demo pool interpret Ashfox glTF extras through
+// render-core `glbPrepare.ts`; the generated SDK ships its own emitted copy. Both run here on
+// the same fixture and must leave identical material and playback state (#R3-15, #R3-17).
+
+const require = createRequire(import.meta.url);
+const { buildSync, transformSync } = require('esbuild');
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const src = (rel) => JSON.stringify(path.join(repoRoot, rel));
+
+const tempDir = await mkdtemp(path.join(tmpdir(), 'ashfox-parity-test-'));
+try {
+  const outfile = path.join(tempDir, 'parity.bundle.mjs');
+  buildSync({
+    stdin: {
+      contents: `
+        import * as THREE from 'three';
+        export { THREE };
+        export * from ${src('packages/render-core/src/glbPrepare.ts')};
+        export { THREE_HELPERS } from ${src('packages/engine-core/src/sdk/three/actor.ts')};
+        export { createMotionController } from ${src('scripts/landing/viewer/controls.js')};
+      `,
+      resolveDir: repoRoot,
+      loader: 'js',
+    },
+    outfile,
+    bundle: true,
+    format: 'esm',
+    platform: 'node',
+    target: 'node24',
+    absWorkingDir: repoRoot,
+    logLevel: 'error',
+  });
+  const P = await import(pathToFileURL(outfile).href);
+  const { THREE } = P;
+
+  // The emitted SDK helpers, compiled the way a consumer's bundler compiles ashfox-three.ts.
+  const sdkJs = transformSync(
+    `${P.THREE_HELPERS}\nreturn { prepareAshfoxTemplate, isAshfoxLoopClip, applyAshfoxLoop };`,
+    { loader: 'ts', format: 'cjs' },
+  ).code;
+  const SDK = new Function('THREE', sdkJs)(THREE);
+
+  const fixture = () => {
+    const root = new THREE.Group();
+    const add = (mat, userData = {}) => {
+      mat.userData = userData;
+      root.add(new THREE.Mesh(new THREE.BoxGeometry(), mat));
+    };
+    add(new THREE.MeshBasicMaterial(), { ashfoxBlendMode: 'additive' });
+    add(new THREE.MeshBasicMaterial({ transparent: true }), { ashfoxBlendMode: 'premul' });
+    add(new THREE.MeshStandardMaterial(), { ashfoxBlendMode: 'blend' });
+    add(new THREE.MeshStandardMaterial(), { KHR_materials_unlit: {} });
+    add(new THREE.MeshStandardMaterial());
+    const burst = new THREE.Group();
+    burst.userData.ashfoxKind = 'vfx_burst_skin';
+    burst.add(new THREE.SkinnedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()));
+    root.add(burst);
+    return root;
+  };
+  const snapshot = (root) => {
+    const out = [];
+    root.traverse((obj) => {
+      if (!obj.isMesh) return;
+      const m = obj.material;
+      out.push({
+        blending: m.blending,
+        transparent: m.transparent,
+        depthWrite: m.depthWrite,
+        premultipliedAlpha: m.premultipliedAlpha,
+        toneMapped: m.toneMapped,
+        frustumCulled: obj.frustumCulled,
+      });
+    });
+    return out;
+  };
+
+  // 1. Material preparation: identical state, and the flags the engine relies on.
+  {
+    const preview = fixture();
+    const shipped = fixture();
+    P.prepareAshfoxScene(preview);
+    SDK.prepareAshfoxTemplate(shipped);
+    const state = snapshot(preview);
+    assert.deepEqual(state, snapshot(shipped), 'preview and SDK material state differ');
+    assert.equal(state[0].blending, THREE.AdditiveBlending);
+    assert.equal(state[0].depthWrite, false);
+    assert.equal(state[1].premultipliedAlpha, false);
+    assert.equal(state[1].depthWrite, false);
+    assert.equal(state[0].toneMapped, false, 'unlit VFX bypass tone mapping');
+    assert.equal(state[3].toneMapped, false, 'KHR_materials_unlit bypasses tone mapping');
+    assert.equal(state[4].toneMapped, true, 'lit materials stay tone-mapped');
+    assert.equal(state[5].frustumCulled, false, 'skinned bursts are never culled');
+  }
+
+  // 2. Clip loop mode: only "loop" repeats; once and hold clamp on the last frame.
+  for (const ashfoxLoop of ['loop', 'once', 'hold_on_last_frame', undefined]) {
+    const clip = new THREE.AnimationClip('c', 1, []);
+    if (ashfoxLoop) clip.userData.ashfoxLoop = ashfoxLoop;
+    const loop = P.isAshfoxLoopClip(clip);
+    assert.equal(loop, SDK.isAshfoxLoopClip(clip), `loop decision for ${ashfoxLoop}`);
+    const mixer = new THREE.AnimationMixer(new THREE.Group());
+    const a = mixer.clipAction(clip);
+    const b = mixer.clipAction(new THREE.AnimationClip('d', 1, []));
+    P.applyAshfoxLoop(a, loop);
+    SDK.applyAshfoxLoop(b, loop);
+    assert.deepEqual([a.loop, a.clampWhenFinished], [b.loop, b.clampWhenFinished]);
+    assert.equal(a.loop, ashfoxLoop === 'loop' ? THREE.LoopRepeat : THREE.LoopOnce);
+  }
+
+  // 3. The site viewer's motion controller holds the last frame of a one-shot clip.
+  {
+    const root = new THREE.Group();
+    const node = new THREE.Group();
+    node.name = 'arm';
+    root.add(node);
+    const once = new THREE.AnimationClip('death', 1, [
+      new THREE.VectorKeyframeTrack('arm.position', [0, 1], [0, 0, 0, 0, 5, 0]),
+    ]);
+    once.userData.ashfoxLoop = 'hold_on_last_frame';
+    const ctrl = P.createMotionController({ matches: false });
+    ctrl.attach(root, [once]);
+    ctrl.update(1.5);
+    assert.equal(node.position.y, 5, 'one-shot clip holds its last frame instead of looping');
+    ctrl.dispose();
+  }
+  console.log('landing preview parity ok');
+} finally {
+  await rm(tempDir, { recursive: true, force: true });
+}

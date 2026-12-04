@@ -6,6 +6,7 @@ import {
   waitForProjectionTextures,
 } from '../captureSurface';
 import { renderBuildGif } from '../capture/renderBuildGif';
+import { planReplayFrames } from '../capture/replayTiming';
 import type { StructureObservationPayload } from '../structureRender';
 import type { ViewOptions } from './contract';
 import {
@@ -260,7 +261,9 @@ const captureModelMedia = async (
   const clip = resolveValidatedClip(model, v, replay);
   if (!replay && v.sheet === 'flipbook') return captureModelFlipbook(model, v, clip);
   if (!replay && v.sheet !== undefined) return captureSheet(model, v, clip);
-  const frames = replay ? Math.ceil((v.duration ?? clip?.durationSeconds ?? 3) * v.fps) : 1;
+  const frames = replay
+    ? planReplayFrames(v.duration ?? clip?.durationSeconds ?? 3, v.fps).frames
+    : 1;
   if (frames > 300 || frames * v.width * v.height > 100000000)
     throw new Error('Replay exceeds 300 frames or 100 million pixels');
   const projection = projectToThreeScene(model, {

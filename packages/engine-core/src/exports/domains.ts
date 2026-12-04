@@ -64,6 +64,7 @@ export {
   type VfxBlendMode,
 } from '../vfx/contract';
 export { compileVfxRecipe, readVfxRecipe } from '../vfx/compile';
+export { vfxFlipbookFrameTime } from '../vfx/flipbook';
 export { auditVfx } from '../vfx/audit';
 export { evalScalarLifeCurve } from '../vfx/particleGeo';
 export { resolveVfxBlendMode, VFX_RUNTIME_BLEND, type VfxRuntimeBlend } from '../vfx/blendRuntime';

@@ -70,6 +70,8 @@ const SAMPLE_MANIFEST: SdkManifestInput = {
       kind: 'vfx',
       model: 'vfx/flame_arc.glb',
       vfxSpec: 'vfx/flame_arc.vfx.json',
+      loop: 'once',
+      durationSeconds: 0.4,
     },
     {
       id: 'sfx.fire_loop',

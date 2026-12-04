@@ -59,16 +59,22 @@ const selectSound = (asset: Prepared, variant?: string) => {
   return sound;
 };
 
-const soundWavePayload = (asset: Prepared, v: ViewOptions): { readonly wave: number[] } => {
-  const sound = selectSound(asset, v.variant);
+/** Peak-per-bin waveform of a 16-bit PCM sound; the one waveform authority for capture and dev. */
+export const soundWaveBins = (
+  sound: { readonly wav: Uint8Array; readonly frames: number; readonly channels: number },
+  bins: number,
+): number[] => {
   const bytes = Buffer.from(sound.wav);
-  const wave = Array.from({ length: v.width }, (_, x) => {
-    const start = Math.floor((x * sound.frames) / v.width);
-    const end = Math.floor(((x + 1) * sound.frames) / v.width);
+  return Array.from({ length: bins }, (_, x) => {
+    const start = Math.floor((x * sound.frames) / bins);
+    const end = Math.floor(((x + 1) * sound.frames) / bins);
     return binPeak(bytes, sound.channels, start, end);
   });
-  return { wave };
 };
+
+const soundWavePayload = (asset: Prepared, v: ViewOptions): { readonly wave: number[] } => ({
+  wave: soundWaveBins(selectSound(asset, v.variant), v.width),
+});
 
 const buildStructureCutSlices = (
   structure: Extract<NonNullable<Prepared['product']>, { kind: 'structure' }>['structure'],
@@ -227,7 +233,8 @@ const buildPreviewView = (spec?: DeclaredPreviewSpec): ViewOptions => {
   return { ...DEFAULT_VIEW, ...fields };
 };
 
-const renderWorldMedia = (
+/** World capture render; the dev viewer uses the same path. */
+export const renderWorldMedia = (
   world: Parameters<typeof renderWorldTopMapPng>[0],
   v: ViewOptions,
 ): Uint8Array => {

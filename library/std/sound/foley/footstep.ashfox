@@ -53,4 +53,21 @@ module footstep {
     eq { mid = (2200hz, 4db, 0.9); high = (6800hz, 3.5db); }
     gain { env = ad; attack = 3ms; peak = 0.92; curve = exp; }
   }
+
+  export seq pawstep {
+    start = 4ms;
+    step pad { voice = grit_scuff; at = 0ms; duration = 150ms; vary_gain = 92%..108%; }
+  }
+
+  export seq hoofbeat {
+    start = 4ms;
+    step strike { voice = stone_tap; at = 0ms; duration = 180ms; vary_gain = 92%..108%; }
+    step weight { voice = boot_thud; at = 8ms; duration = 220ms; vary_gain = 92%..108%; }
+  }
+
+  export seq pounce_leap {
+    start = 4ms;
+    step push { voice = grit_scuff; at = 0ms; duration = 200ms; vary_gain = 92%..108%; }
+    step land { voice = boot_thud; at = 360ms; duration = 240ms; vary_gain = 92%..108%; }
+  }
 }

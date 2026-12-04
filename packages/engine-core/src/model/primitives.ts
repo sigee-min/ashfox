@@ -1,4 +1,11 @@
 import { cross3, normalize3, sub3 } from '../math/vec3';
+import {
+  cylinderBarrelS,
+  cylinderCapWeight,
+  cylinderFrameToLocal,
+  cylinderSegmentDirection,
+} from './cylinderLayout';
+import { FACE_UV_WEIGHTS, cubeFaceCorners, faceLocalToWeight } from './faceTexel';
 import type { UvRect, Vec2, Vec3 } from './identity';
 import type { CubeFaceDirection, CylinderNode, TaperNode, WedgeNode } from './scene';
 
@@ -18,24 +25,46 @@ const polyNormal = (vertices: readonly Vec3[], fallback: Vec3): Vec3 => {
   );
 };
 
-const QUAD_WEIGHTS: readonly Vec2[] = Object.freeze([
-  [0, 1],
-  [1, 1],
-  [1, 0],
-  [0, 0],
-]);
-
 const scaleAxisPair = (min: number, max: number, scale: number): readonly [number, number] => {
   const mid = (min + max) * 0.5;
   const half = (max - min) * 0.5 * scale;
   return [mid - half, mid + half];
 };
 
-const taperCorners = (node: TaperNode): readonly Vec3[] => {
+const inflatedBounds = (node: TaperNode | WedgeNode): readonly [Vec3, Vec3] => {
   const inf = node.inflate;
-  const f: Vec3 = [node.bounds.from[0] - inf, node.bounds.from[1] - inf, node.bounds.from[2] - inf];
-  const t: Vec3 = [node.bounds.to[0] + inf, node.bounds.to[1] + inf, node.bounds.to[2] + inf];
-  const pts: Vec3[] = [
+  return [
+    [node.bounds.from[0] - inf, node.bounds.from[1] - inf, node.bounds.from[2] - inf],
+    [node.bounds.to[0] + inf, node.bounds.to[1] + inf, node.bounds.to[2] + inf],
+  ];
+};
+
+/** Taper axis index plus the two perpendicular axes scaled by `topScale[0]` / `topScale[1]`. */
+const TAPER_AXES: Readonly<Record<TaperNode['axis'], readonly [number, number, number]>> = {
+  y: [1, 0, 2],
+  x: [0, 1, 2],
+  z: [2, 0, 1],
+};
+
+/** Move a box corner of the taper's top end (`to`, or `from` when reversed) onto the scaled cap. */
+const taperPoint = (node: TaperNode, f: Vec3, t: Vec3, corner: Vec3): Vec3 => {
+  const [along, first, second] = TAPER_AXES[node.axis];
+  const topValue = node.reversed === true ? f[along] : t[along];
+  if (corner[along] !== topValue) return corner;
+  const out: [number, number, number] = [corner[0], corner[1], corner[2]];
+  for (const [axis, scale] of [
+    [first, node.topScale[0]],
+    [second, node.topScale[1]],
+  ] as const) {
+    const [lo, hi] = scaleAxisPair(f[axis], t[axis], scale);
+    out[axis] = corner[axis] === f[axis] ? lo : hi;
+  }
+  return out;
+};
+
+const taperCorners = (node: TaperNode): readonly Vec3[] => {
+  const [f, t] = inflatedBounds(node);
+  const box: readonly Vec3[] = [
     [f[0], f[1], f[2]],
     [t[0], f[1], f[2]],
     [t[0], t[1], f[2]],
@@ -45,63 +74,38 @@ const taperCorners = (node: TaperNode): readonly Vec3[] => {
     [t[0], t[1], t[2]],
     [f[0], t[1], t[2]],
   ];
-  const [sx, sz] = node.topScale;
-  if (node.axis === 'y') {
-    const [x0, x1] = scaleAxisPair(f[0], t[0], sx);
-    const [z0, z1] = scaleAxisPair(f[2], t[2], sz);
-    pts[2] = [x1, t[1], z0];
-    pts[3] = [x0, t[1], z0];
-    pts[6] = [x1, t[1], z1];
-    pts[7] = [x0, t[1], z1];
-  } else if (node.axis === 'x') {
-    const [y0, y1] = scaleAxisPair(f[1], t[1], sx);
-    const [z0, z1] = scaleAxisPair(f[2], t[2], sz);
-    pts[1] = [t[0], y0, z0];
-    pts[2] = [t[0], y1, z0];
-    pts[5] = [t[0], y0, z1];
-    pts[6] = [t[0], y1, z1];
-  } else {
-    const [x0, x1] = scaleAxisPair(f[0], t[0], sx);
-    const [y0, y1] = scaleAxisPair(f[1], t[1], sz);
-    pts[4] = [x0, y0, t[2]];
-    pts[5] = [x1, y0, t[2]];
-    pts[6] = [x1, y1, t[2]];
-    pts[7] = [x0, y1, t[2]];
-  }
-  return pts;
+  return box.map((corner) => taperPoint(node, f, t, corner));
 };
 
-/** Outward polygons for a TaperNode with UVs aligned to its box faces. */
+const FACE_FALLBACK_NORMALS: Readonly<Record<CubeFaceDirection, Vec3>> = {
+  north: [0, 0, -1],
+  south: [0, 0, 1],
+  east: [1, 0, 0],
+  west: [-1, 0, 0],
+  up: [0, 1, 0],
+  down: [0, -1, 0],
+};
+
+/** Outward polygons for a TaperNode: each box face's corners moved onto the taper, so the face
+ * keeps the cube face frame and its full face rect. */
 const buildTaperPolygons = (node: TaperNode): readonly PrimitivePolygon[] => {
-  const c = taperCorners(node);
-  const defs: readonly {
-    dir: CubeFaceDirection;
-    idx: readonly [number, number, number, number];
-    fb: Vec3;
-  }[] = [
-    { dir: 'north', idx: [1, 0, 3, 2], fb: [0, 0, -1] },
-    { dir: 'south', idx: [4, 5, 6, 7], fb: [0, 0, 1] },
-    { dir: 'east', idx: [5, 1, 2, 6], fb: [1, 0, 0] },
-    { dir: 'west', idx: [0, 4, 7, 3], fb: [-1, 0, 0] },
-    { dir: 'up', idx: [7, 6, 2, 3], fb: [0, 1, 0] },
-    { dir: 'down', idx: [0, 1, 5, 4], fb: [0, -1, 0] },
-  ];
-  return defs.map((def) => {
-    const vertices: Vec3[] = [c[def.idx[0]]!, c[def.idx[1]]!, c[def.idx[2]]!, c[def.idx[3]]!];
+  const [f, t] = inflatedBounds(node);
+  return (['north', 'south', 'east', 'west', 'up', 'down'] as const).map((direction) => {
+    const vertices = cubeFaceCorners(direction, f, t).map((corner) =>
+      taperPoint(node, f, t, corner),
+    );
     return {
-      direction: def.dir,
+      direction,
       vertices,
-      normal: polyNormal(vertices, def.fb),
-      uvWeights: QUAD_WEIGHTS,
+      normal: polyNormal(vertices, FACE_FALLBACK_NORMALS[direction]),
+      uvWeights: FACE_UV_WEIGHTS,
     };
   });
 };
 
 /** Six unique corners of a wedge in local unrotated coordinates. */
 const wedgeCornerSet = (node: WedgeNode): readonly Vec3[] => {
-  const inf = node.inflate;
-  const f: Vec3 = [node.bounds.from[0] - inf, node.bounds.from[1] - inf, node.bounds.from[2] - inf];
-  const t: Vec3 = [node.bounds.to[0] + inf, node.bounds.to[1] + inf, node.bounds.to[2] + inf];
+  const [f, t] = inflatedBounds(node);
   // First 4 are the rectangular base; last 2 are the top ridge corners.
   if (node.slope === 'north') {
     return [
@@ -155,149 +159,146 @@ const makePoly = (
   uvWeights,
 });
 
+/** A polygon on box face `direction` whose UV weights are its vertices projected onto that
+ * face of `[from, to]` (the cube face frame), so no per-shape weight tables exist. */
+const projectedPoly = (
+  direction: CubeFaceDirection,
+  vertices: readonly Vec3[],
+  fallback: Vec3,
+  from: Vec3,
+  to: Vec3,
+): PrimitivePolygon =>
+  makePoly(
+    direction,
+    vertices,
+    fallback,
+    vertices.map((vertex) => faceLocalToWeight(direction, from, to, vertex)),
+  );
+
 /** Outward polygons (3 quads + 2 triangles = 8 triangles, 6 unique vertices) for a WedgeNode. */
 const buildWedgePolygons = (node: WedgeNode): readonly PrimitivePolygon[] => {
   const c = wedgeCornerSet(node);
-  const down = makePoly('down', [c[0]!, c[1]!, c[2]!, c[3]!], [0, -1, 0], QUAD_WEIGHTS);
-  const triW: readonly Vec2[] = [
-    [0, 1],
-    [1, 1],
-    [0, 0],
-  ];
+  const [f, t] = inflatedBounds(node);
+  const poly = (direction: CubeFaceDirection, idx: readonly number[], fallback: Vec3) =>
+    projectedPoly(
+      direction,
+      idx.map((index) => c[index]!),
+      fallback,
+      f,
+      t,
+    );
+  const down = poly('down', [0, 1, 2, 3], [0, -1, 0]);
   if (node.slope === 'north') {
     return [
       down,
-      makePoly('south', [c[3]!, c[2]!, c[5]!, c[4]!], [0, 0, 1], QUAD_WEIGHTS),
-      makePoly('up', [c[4]!, c[5]!, c[1]!, c[0]!], [0, 1, -1], QUAD_WEIGHTS),
-      makePoly('east', [c[2]!, c[1]!, c[5]!], [1, 0, 0], triW),
-      makePoly('west', [c[0]!, c[3]!, c[4]!], [-1, 0, 0], triW),
+      poly('south', [3, 2, 5, 4], [0, 0, 1]),
+      poly('up', [4, 5, 1, 0], [0, 1, -1]),
+      poly('east', [2, 1, 5], [1, 0, 0]),
+      poly('west', [0, 3, 4], [-1, 0, 0]),
     ];
   }
   if (node.slope === 'south') {
     return [
       down,
-      makePoly('north', [c[1]!, c[0]!, c[4]!, c[5]!], [0, 0, -1], QUAD_WEIGHTS),
-      makePoly('up', [c[3]!, c[2]!, c[5]!, c[4]!], [0, 1, 1], QUAD_WEIGHTS),
-      makePoly('east', [c[2]!, c[1]!, c[5]!], [1, 0, 0], triW),
-      makePoly('west', [c[0]!, c[3]!, c[4]!], [-1, 0, 0], triW),
+      poly('north', [1, 0, 4, 5], [0, 0, -1]),
+      poly('up', [3, 2, 5, 4], [0, 1, 1]),
+      poly('east', [2, 1, 5], [1, 0, 0]),
+      poly('west', [0, 3, 4], [-1, 0, 0]),
     ];
   }
   if (node.slope === 'east') {
     return [
       down,
-      makePoly('west', [c[0]!, c[3]!, c[5]!, c[4]!], [-1, 0, 0], QUAD_WEIGHTS),
-      makePoly('up', [c[2]!, c[1]!, c[4]!, c[5]!], [1, 1, 0], QUAD_WEIGHTS),
-      makePoly('north', [c[1]!, c[0]!, c[4]!], [0, 0, -1], triW),
-      makePoly('south', [c[3]!, c[2]!, c[5]!], [0, 0, 1], triW),
+      poly('west', [0, 3, 5, 4], [-1, 0, 0]),
+      poly('up', [2, 1, 4, 5], [1, 1, 0]),
+      poly('north', [1, 0, 4], [0, 0, -1]),
+      poly('south', [3, 2, 5], [0, 0, 1]),
     ];
   }
   return [
     down,
-    makePoly('east', [c[2]!, c[1]!, c[4]!, c[5]!], [1, 0, 0], QUAD_WEIGHTS),
-    makePoly('up', [c[0]!, c[3]!, c[5]!, c[4]!], [-1, 1, 0], QUAD_WEIGHTS),
-    makePoly('north', [c[1]!, c[0]!, c[4]!], [0, 0, -1], triW),
-    makePoly('south', [c[3]!, c[2]!, c[5]!], [0, 0, 1], triW),
+    poly('east', [2, 1, 4, 5], [1, 0, 0]),
+    poly('up', [0, 3, 5, 4], [-1, 1, 0]),
+    poly('north', [1, 0, 4], [0, 0, -1]),
+    poly('south', [3, 2, 5], [0, 0, 1]),
   ];
 };
 
-const cylinderRingPoint = (
-  origin: Vec3,
-  axis: 'x' | 'y' | 'z',
-  along: number,
-  radius: number,
-  angle: number,
-): Vec3 => {
-  const ca = radius * Math.cos(angle);
-  const sa = radius * Math.sin(angle);
-  if (axis === 'y') return [origin[0] + ca, origin[1] + along, origin[2] + sa];
-  if (axis === 'x') return [origin[0] + along, origin[1] + sa, origin[2] + ca];
-  return [origin[0] + sa, origin[1] + ca, origin[2] + along];
+/** A ring vertex in the cylinder frame: `(r cos a, along, r sin a)`. */
+const ringFrame = (along: number, radius: number, angle: number): Vec3 => [
+  radius * Math.cos(angle),
+  along,
+  radius * Math.sin(angle),
+];
+
+const frameToNode = (node: CylinderNode, frame: Vec3): Vec3 => {
+  const local = cylinderFrameToLocal(node.axis, frame);
+  return [node.origin[0] + local[0], node.origin[1] + local[1], node.origin[2] + local[2]];
 };
 
-const cylinderCapWeights = (sides: number, top: boolean): readonly Vec2[] => {
-  const weights: Vec2[] = [];
-  for (let i = 0; i < sides; i += 1) {
-    const a = (i / sides) * Math.PI * 2;
-    const x = 0.5 + 0.5 * Math.cos(a);
-    const y = 0.5 + 0.5 * Math.sin(a);
-    weights.push(top ? [x, 1 - y] : [x, y]);
-  }
-  return weights;
-};
-
-const cylinderSideDir = (midAngle: number): CubeFaceDirection => {
-  const norm = ((midAngle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-  if (norm < Math.PI * 0.25 || norm >= Math.PI * 1.75) return 'east';
-  if (norm < Math.PI * 0.75) return 'south';
-  if (norm < Math.PI * 1.25) return 'west';
-  return 'north';
-};
-
-const pushCylinderSide = (
-  polys: PrimitivePolygon[],
-  node: CylinderNode,
-  bottomPts: readonly Vec3[],
-  topPts: readonly Vec3[],
-  i: number,
-): void => {
+const pushCylinderSide = (polys: PrimitivePolygon[], node: CylinderNode, i: number): void => {
   const next = (i + 1) % node.sides;
+  const angle = (index: number): number => (index / node.sides) * Math.PI * 2;
   const midA = ((i + 0.5) / node.sides) * Math.PI * 2;
-  const u0 = i / node.sides;
-  const u1 = (i + 1) / node.sides;
-  const fallback: Vec3 = [Math.cos(midA), 0, Math.sin(midA)];
-  const dir = cylinderSideDir(midA);
+  const dir = cylinderSegmentDirection(node.sides, i);
+  const s0 = cylinderBarrelS(node.sides, dir, angle(i));
+  const s1 = cylinderBarrelS(node.sides, dir, angle(i + 1));
+  const sMid = cylinderBarrelS(node.sides, dir, midA);
+  const bottom = (index: number): Vec3 =>
+    frameToNode(node, ringFrame(0, node.radius, angle(index)));
+  const top = (index: number): Vec3 =>
+    frameToNode(node, ringFrame(node.height, node.radiusTop, angle(index)));
+  const fallback = cylinderFrameToLocal(node.axis, [Math.cos(midA), 0, Math.sin(midA)]);
   if (node.radius <= 1e-6) {
     polys.push(
-      makePoly(dir, [bottomPts[i]!, topPts[i]!, topPts[next]!], fallback, [
-        [(u0 + u1) * 0.5, 1],
-        [u0, 0],
-        [u1, 0],
+      makePoly(dir, [bottom(i), top(i), top(next)], fallback, [
+        [sMid, 1],
+        [s0, 0],
+        [s1, 0],
       ]),
     );
     return;
   }
   if (node.radiusTop <= 1e-6) {
     polys.push(
-      makePoly(dir, [bottomPts[next]!, bottomPts[i]!, topPts[i]!], fallback, [
-        [u1, 1],
-        [u0, 1],
-        [(u0 + u1) * 0.5, 0],
+      makePoly(dir, [bottom(next), bottom(i), top(i)], fallback, [
+        [s1, 1],
+        [s0, 1],
+        [sMid, 0],
       ]),
     );
     return;
   }
   polys.push(
-    makePoly(dir, [bottomPts[next]!, bottomPts[i]!, topPts[i]!, topPts[next]!], fallback, [
-      [u1, 1],
-      [u0, 1],
-      [u0, 0],
-      [u1, 0],
+    makePoly(dir, [bottom(next), bottom(i), top(i), top(next)], fallback, [
+      [s1, 1],
+      [s0, 1],
+      [s0, 0],
+      [s1, 0],
     ]),
   );
 };
 
-/** Outward cap + barrel polygons for a CylinderNode. */
+/** Outward cap + barrel polygons for a CylinderNode, charted by the shared cylinder layout. */
 const buildCylinderPolygons = (node: CylinderNode): readonly PrimitivePolygon[] => {
   const polys: PrimitivePolygon[] = [];
-  const bottomPts: Vec3[] = [];
-  const topPts: Vec3[] = [];
+  const bottomFrame: Vec3[] = [];
+  const topFrame: Vec3[] = [];
   for (let i = 0; i < node.sides; i += 1) {
     const a = (i / node.sides) * Math.PI * 2;
-    bottomPts.push(cylinderRingPoint(node.origin, node.axis, 0, node.radius, a));
-    topPts.push(cylinderRingPoint(node.origin, node.axis, node.height, node.radiusTop, a));
+    bottomFrame.push(ringFrame(0, node.radius, a));
+    topFrame.push(ringFrame(node.height, node.radiusTop, a));
   }
-  const downFallback: Vec3 =
-    node.axis === 'y' ? [0, -1, 0] : node.axis === 'x' ? [-1, 0, 0] : [0, 0, -1];
-  const upFallback: Vec3 = [-downFallback[0], -downFallback[1], -downFallback[2]];
-  if (node.radius > 1e-6) {
-    polys.push(makePoly('down', bottomPts, downFallback, cylinderCapWeights(node.sides, false)));
-  }
-  if (node.radiusTop > 1e-6) {
-    polys.push(
-      makePoly('up', [...topPts].reverse(), upFallback, cylinderCapWeights(node.sides, true)),
+  const cap = (direction: 'up' | 'down', frames: readonly Vec3[]): PrimitivePolygon =>
+    makePoly(
+      direction,
+      frames.map((frame) => frameToNode(node, frame)),
+      cylinderFrameToLocal(node.axis, [0, direction === 'up' ? 1 : -1, 0]),
+      frames.map((frame) => cylinderCapWeight(node, direction, frame)),
     );
-  }
-  for (let i = 0; i < node.sides; i += 1) pushCylinderSide(polys, node, bottomPts, topPts, i);
+  if (node.radius > 1e-6) polys.push(cap('down', bottomFrame));
+  if (node.radiusTop > 1e-6) polys.push(cap('up', [...topFrame].reverse()));
+  for (let i = 0; i < node.sides; i += 1) pushCylinderSide(polys, node, i);
   return polys;
 };
 

@@ -7,7 +7,7 @@
     {
       "input": "library/std",
       "ok": true,
-      "sourceHash": "20d354e2c5e8da361745f3c31a44301804d01aa91dfa315481c0c1fb60e67771",
+      "sourceHash": "f123d82f43feeb41923a75ee13a6ad6a02874b519aee6dbdc62f87cfce487d6b",
       "modules": [
         {
           "path": "library/std/core/hook/combat.ashfox",
@@ -920,7 +920,7 @@
         {
           "path": "library/std/model/motion/archery.ashfox",
           "specifier": "std/model/motion/archery",
-          "sha256": "8376d8a7bca4c627a4298176634d0735043da76d3ad87cb11b515990a7d5c673",
+          "sha256": "54ac6c5b7927cf946cd49da18e71955af88eef4e9a2fe828329210dea5fc1ca6",
           "exports": [
             "biped_bow_aim_hold",
             "biped_bow_draw",
@@ -948,7 +948,7 @@
         {
           "path": "library/std/model/motion/caster.ashfox",
           "specifier": "std/model/motion/caster",
-          "sha256": "3c33a71f16b5b9bec3e46de2ad8d34b8dd368f674b5d88c8ee50bb6fe6e9f2f7",
+          "sha256": "7bd5555a5ae3d6312399cec87b7df03b3ff86200a8d83c69f4ccd534caeaeb94",
           "exports": [
             "area_burst",
             "channel_loop",
@@ -1332,9 +1332,8 @@
         {
           "path": "library/std/model/nature/survival.ashfox",
           "specifier": "std/model/nature/survival",
-          "sha256": "79c3c22b264357ec146429f1811ab3593f7c3b546925307c2973da95c571e99e",
+          "sha256": "8358c34ab11e0d54d2ebbfc8f2b0541e11f19628b1b8db3de255aaa311073fcf",
           "exports": [
-            "AssaultRifle",
             "Barricade",
             "BarricadeSurface",
             "Campfire",
@@ -1345,12 +1344,10 @@
             "PickupTruck",
             "PropRig",
             "PropSkeleton",
-            "RifleSurface",
             "SupplyCrate",
             "TruckSurface"
           ],
           "imports": [
-            "std/model/rig/fps_arms",
             "std/model/rig/vehicle"
           ],
           "params": [
@@ -1408,7 +1405,7 @@
         {
           "path": "library/std/model/prop/medical.ashfox",
           "specifier": "std/model/prop/medical",
-          "sha256": "d115b139c0e58c2f51d61cd7d7746713eb1742043649c9e02424630b4296e20c",
+          "sha256": "59f54929d8a63c0ab7008cabf7bc53e598830164d088950c3f4b9bd46b433349",
           "exports": [
             "AdrenalineShot",
             "AdrenalineShotSurface",
@@ -1462,7 +1459,7 @@
         {
           "path": "library/std/model/prop/town_rpg.ashfox",
           "specifier": "std/model/prop/town_rpg",
-          "sha256": "6c1f49ef97bfeff9c0db2e9d2dd812e1a1c7b1d764461685d4e8435ac7d642bb",
+          "sha256": "8ecd45d28fb4c0889a5005f68a82ee439f633c44cb9abfce91debfbe25f15bb2",
           "exports": [
             "MarketStall",
             "MarketStallSurface",
@@ -1922,11 +1919,14 @@
         {
           "path": "library/std/sound/combat/blade.ashfox",
           "specifier": "std/sound/combat/blade",
-          "sha256": "fa85c13c4ad41c537c50b79715304325d07cd2c965c4bda5f98400103544a7d3",
+          "sha256": "e8bc18cb89b9a63b931bf9831bbaf42b9e9d1cb9cbc1cb1855c970ba4813d6c9",
           "exports": [
             "air_slice",
+            "bow_release",
             "edge_ring",
-            "steel_sing"
+            "steel_sing",
+            "throw_whoosh",
+            "weapon_draw"
           ],
           "imports": [],
           "params": [
@@ -1937,11 +1937,14 @@
         {
           "path": "library/std/sound/combat/blunt.ashfox",
           "specifier": "std/sound/combat/blunt",
-          "sha256": "1cf9c63ed9fcacac6e771f89f2acf13c13e853a47c029ca17fd0318da8b66c67",
+          "sha256": "a6b56fb1b6e3a66b48bef0143b248b8a7bcef5101acfbeea0ef1ab19c1785307",
           "exports": [
+            "barricade_hit",
             "body_thump",
             "heavy_whoosh",
-            "oak_crush"
+            "melee_whoosh",
+            "oak_crush",
+            "shove_whoosh"
           ],
           "imports": [],
           "params": [
@@ -1952,11 +1955,12 @@
         {
           "path": "library/std/sound/combat/hit.ashfox",
           "specifier": "std/sound/combat/hit",
-          "sha256": "e724aa0d3e53eba142ea6b6a26e7007f7ea95cd2acd13e8f7c3aeeb288dcf3ba",
+          "sha256": "30ed31bc7d674db653e9fc226885452545f36f9cd0e3ef6abf65cd92abd6942f",
           "exports": [
             "armor_clink",
             "flesh_impact",
-            "impact_transient"
+            "impact_transient",
+            "shield_impact"
           ],
           "imports": [],
           "params": [
@@ -1967,11 +1971,13 @@
         {
           "path": "library/std/sound/combat/war_horn.ashfox",
           "specifier": "std/sound/combat/war_horn",
-          "sha256": "fad487d323e17a671fca43209b6e41f5a79b259fa13f6626b1df94d6903c5c53",
+          "sha256": "c69f48af68b5a2ea7c1b016e4dd284ae5c8febb312f661922c99680c0c1b3a65",
           "exports": [
+            "command_shout",
             "horn_blare",
             "horn_body",
             "rally_call",
+            "war_cry",
             "war_horn_call"
           ],
           "imports": [],
@@ -2004,16 +2010,18 @@
         {
           "path": "library/std/sound/creature/infected_adv.ashfox",
           "specifier": "std/sound/creature/infected_adv",
-          "sha256": "324f246aabfab81f7958a60172c195e8f7ed242d3428b0c0a00da1bb31cfbdea",
+          "sha256": "7431025b26cc27b95d63184d6e1585e717f8a7f582670d45a3c09936c37d8dc6",
           "exports": [
             "brute_bellow",
             "brute_impact",
-            "brute_slam_cue",
-            "pouncer_leap_cue",
+            "brute_slam",
+            "maul_swipe",
+            "pouncer_leap",
             "pouncer_lunge",
             "pouncer_screech",
+            "rock_hurl",
             "spore_rupture",
-            "sprinter_rush_cue",
+            "sprinter_rush",
             "sprinter_shriek"
           ],
           "imports": [],
@@ -2026,9 +2034,12 @@
         {
           "path": "library/std/sound/creature/zombie.ashfox",
           "specifier": "std/sound/creature/zombie",
-          "sha256": "8bcb8c431a92ebe4048cc4ea7b0c84401b79b5327077764097cf6565b779de6d",
+          "sha256": "f477942a1cad5dd809c83f1aa6c73f10d4a8eda5231f61ecacbe3bfa203550d1",
           "exports": [
+            "bite_snap",
+            "feed_tear",
             "horde_ambience",
+            "zombie_bite",
             "zombie_bite",
             "zombie_groan",
             "zombie_roar"
@@ -2043,10 +2054,12 @@
         {
           "path": "library/std/sound/foley/cloth.ashfox",
           "specifier": "std/sound/foley/cloth",
-          "sha256": "3a029c0a37b487365d4beea65ada77cc97789a9a2004988224dd19f6231b103d",
+          "sha256": "65a882006bec25edcb51c4718c9142b5980d0d14a374d9d4b37f5e9717dea656",
           "exports": [
+            "bow_draw",
             "fabric_rustle",
-            "leather_snap"
+            "leather_snap",
+            "weapon_swap"
           ],
           "imports": [],
           "params": [
@@ -2073,10 +2086,13 @@
         {
           "path": "library/std/sound/foley/footstep.ashfox",
           "specifier": "std/sound/foley/footstep",
-          "sha256": "ffa7eefd13999a872689c04f4817bed9c3e9fcc7f34f3e6830b8f1bdc174cb4f",
+          "sha256": "0db3398766750c38d48052418f4d9a0b19d17c6dd6ae23483c932da4cd81a682",
           "exports": [
             "boot_thud",
             "grit_scuff",
+            "hoofbeat",
+            "pawstep",
+            "pounce_leap",
             "stone_tap"
           ],
           "imports": [],
@@ -2089,9 +2105,10 @@
         {
           "path": "library/std/sound/foley/medical.ashfox",
           "specifier": "std/sound/foley/medical",
-          "sha256": "10837fe937120bc7de845f8854b1d0e23f6ab895fc43489dd2a862aa76199d29",
+          "sha256": "959830ba4b5ace4eae724e345369b7f4db1eae1d816be26297d654509c774aa1",
           "exports": [
             "ampoule_snap",
+            "bandage_wrap",
             "bandage_wrap",
             "defib_charge",
             "defib_shock",
@@ -2129,8 +2146,10 @@
         {
           "path": "library/std/sound/mech/servo.ashfox",
           "specifier": "std/sound/mech/servo",
-          "sha256": "e7b95c292a583187683ec5ce41bb4ff82a0a33e1b3488118d76cb3c876333f3e",
+          "sha256": "b48b68613fe65fcdb90a17883d88acf5adc006580c942b38053d10d4d1e18a72",
           "exports": [
+            "foot_stomp",
+            "mech_stomp",
             "rotor_chop",
             "servo_whir",
             "shield_hum",
@@ -2333,10 +2352,11 @@
         {
           "path": "library/std/sound/weapon/gunshot.ashfox",
           "specifier": "std/sound/weapon/gunshot",
-          "sha256": "cf0dfcacee16be2b6d90900b601ae5b8735ce26297ae0198bf16b23c49ac9075",
+          "sha256": "2c589ec6c3c7495ccd6282331ae4fbca62b7aedb042c16d41e9e46ff8dfbe1a0",
           "exports": [
             "blast_punch",
             "bolt_snap",
+            "gunshot",
             "muzzle_crack",
             "outdoor_tail"
           ],
@@ -2350,12 +2370,15 @@
         {
           "path": "library/std/sound/weapon/reload.ashfox",
           "specifier": "std/sound/weapon/reload",
-          "sha256": "7965fcd286c9d48be592093737d39bae4f030bacf3f438a77ff378dac4c02a8d",
+          "sha256": "49b6fe6cae5acc90d6838213ff21fc45bab0347a7152aa2e847cec134d23eb35",
           "exports": [
+            "bolt_rack",
             "bolt_rack",
             "casing_tink",
             "mag_eject",
-            "mag_insert"
+            "mag_in",
+            "mag_insert",
+            "mag_out"
           ],
           "imports": [],
           "params": [
@@ -2367,12 +2390,15 @@
         {
           "path": "library/std/sound/weapon/shotgun.ashfox",
           "specifier": "std/sound/weapon/shotgun",
-          "sha256": "46652a3d94629bddf76c956c7a814b6256038fa3f12e5e2e486582e172fc0e33",
+          "sha256": "7cb746c27be0121d426dbf3c4eb67572779923d6b85f272c91901e37c1d00b73",
           "exports": [
             "pellet_crack",
             "pump_back",
+            "pump_back",
+            "pump_forward",
             "pump_forward",
             "room_tail",
+            "shell_insert",
             "shell_load",
             "shotgun_boom",
             "shotgun_fire",

@@ -90,7 +90,9 @@ const bundleThreeRuntime = () => {
           addViewportLighting,
           applyStudioEnvironment,
         } from './packages/render-core/src/viewportEnvironment.ts';
+        import { prepareAshfoxScene } from './packages/render-core/src/glbPrepare.ts';
         window.__THREE_THUMBS__ = {
+          prepareAshfoxScene,
           THREE,
           GLTFLoader,
           addViewportLighting,
@@ -124,6 +126,7 @@ const renderHtml = (items) => `<!doctype html>
     addViewportLighting,
     applyStudioEnvironment,
     STUDIO_RENDERER_CONFIG,
+    prepareAshfoxScene,
   } = window.__THREE_THUMBS__;
   const canvas = document.getElementById('c');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, alpha: false });
@@ -239,6 +242,7 @@ const renderHtml = (items) => `<!doctype html>
   try {
     for (const item of items) {
       const gltf = await loader.loadAsync('/glb/' + item.slug + '.glb');
+      prepareAshfoxScene(gltf.scene);
       scene.add(gltf.scene);
       hideLowerLods(gltf.scene);
 

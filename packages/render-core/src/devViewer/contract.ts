@@ -22,11 +22,29 @@ export interface DevDiagnostic {
   readonly hint?: string;
 }
 
+/** One declared workspace entry the dev viewer can preview, addressed as `package/entry`. */
+export interface DevEntryRef {
+  readonly id: string;
+  readonly packageName: string;
+  readonly entryName: string;
+  readonly file: string;
+}
+
+/** One playable sound variant: capture waveform bins plus the WAV bytes as base64. */
+export interface DevSoundPreview {
+  readonly label: string;
+  readonly wave: readonly number[];
+  readonly wav: string;
+}
+
 export interface DevViewerState {
   readonly revision: number;
   readonly ok: boolean;
   readonly kind: 'model' | 'structure' | 'sprite' | 'sound' | 'vfx' | 'world' | 'error';
   readonly entry: string;
+  /** Selected entry id (`package/entry`); one of `products`. */
+  readonly selected: string;
+  readonly products: readonly DevEntryRef[];
   readonly auditScore: number | null;
   readonly auditDelta: number | null;
   readonly diagnostics: readonly DevDiagnostic[];
@@ -35,7 +53,7 @@ export interface DevViewerState {
   readonly structure?: StructureObservationPayload;
   readonly vfx?: CompiledVfx;
   readonly png?: string;
-  readonly wave?: readonly number[];
+  readonly sounds?: readonly DevSoundPreview[];
 }
 
 export interface ViewerDom {
@@ -46,6 +64,8 @@ export interface ViewerDom {
   readonly inspectEl: HTMLElement;
   readonly copyBtn: HTMLButtonElement;
   readonly diagEl: HTMLElement;
+  readonly entrySelect: HTMLSelectElement;
+  readonly playback: HTMLElement;
 }
 
 export interface OrbitState {
@@ -66,4 +86,6 @@ export interface ViewerContext {
   highlight: THREE.BoxHelper | null;
   activeScene: THREE.Scene;
   disposeActive: () => void;
+  /** Per-frame timeline callback for authored motion (clips, VFX); null for static content. */
+  tick: ((seconds: number) => void) | null;
 }

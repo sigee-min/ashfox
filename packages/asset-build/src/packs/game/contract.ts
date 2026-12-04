@@ -52,6 +52,25 @@ export type RuntimeAsset = RuntimeAssetBase &
         filter: 'nearest' | 'linear';
       }>
     | Readonly<{
+        kind: 'vfx';
+        model: string;
+        vfxSpec: string;
+        coordinateSystem: 'gltf2';
+        requiredExtensions: readonly string[];
+        /** Copied from the compiled `.vfx.json`: `loop` stays alive until stopped, `once` retires at durationSeconds. */
+        loop: 'once' | 'loop';
+        durationSeconds: number;
+      }>
+    | Readonly<{
+        kind: 'world';
+        /** The `.world.json`; every other file of the entry is a sidecar it references relative to its directory. */
+        meta: string;
+        coordinateSystem: 'gltf2';
+        size: number;
+        chunkSize: number;
+        chunkCount: number;
+      }>
+    | Readonly<{
         kind: 'sound';
         codec: 'wav' | 'ogg';
         variants: readonly Readonly<{

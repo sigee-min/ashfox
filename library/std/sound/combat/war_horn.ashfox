@@ -46,4 +46,14 @@ module war_horn {
     step body { voice = horn_body; at = 0ms; duration = 1400ms; }
     step rise { voice = rally_call; at = 1300ms; duration = 900ms; vary_pitch = -15cents..15cents; }
   }
+
+  export seq war_cry {
+    start = 4ms;
+    step cry { voice = rally_call; at = 0ms; duration = 900ms; vary_gain = 92%..108%; }
+  }
+
+  export seq command_shout {
+    start = 4ms;
+    step shout { voice = rally_call; at = 0ms; duration = 520ms; vary_gain = 92%..108%; }
+  }
 }

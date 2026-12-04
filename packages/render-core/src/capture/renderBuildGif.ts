@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import type { ProjectDocument } from '@ashfox/engine-core';
+import { clipPlaybackTime, type ProjectDocument } from '@ashfox/engine-core';
 
 import { applyAnimationPose } from '../animationPose';
 import type { CameraMode } from '../cameraPresets';
 import type { ProjectSceneProjection } from '../sceneTypes';
 import type { ViewportEnvironmentId } from '../viewportEnvironment';
-import { createBuildCapturePlan } from './buildCaptureTimeline';
+import { BUILD_CAPTURE_FPS, createBuildCapturePlan } from './buildCaptureTimeline';
 import { yieldCaptureFrame } from '../captureAbort';
 import {
   createGifCaptureSurface,
@@ -87,12 +87,11 @@ const applyBuildCaptureFrame = (
   if (frame.event.category !== 'motion') return;
   const clip = resolveBuildReviewClip(document);
   if (!clip) return;
-  const denominator = Math.max(1, frame.event.holdFrames - 1);
   applyAnimationPose(
     document,
     textured,
     clip.id,
-    (clip.durationSeconds * frame.eventFrameIndex) / denominator,
+    clipPlaybackTime(clip.loop, clip.durationSeconds, frame.eventFrameIndex / BUILD_CAPTURE_FPS),
   );
 };
 

@@ -1,13 +1,19 @@
 /// <reference path="../gifenc.d.ts" />
 import * as THREE from 'three';
-import { GIFEncoder, quantize, applyPalette } from 'gifenc';
-import type { CompiledVfx, ProjectDocument } from '@ashfox/engine-core';
+import { GIFEncoder } from 'gifenc';
+import {
+  clipPlaybackTime,
+  vfxFlipbookFrameTime,
+  type CompiledVfx,
+  type ProjectDocument,
+} from '@ashfox/engine-core';
 import { applyAnimationPose } from '../animationPose';
 import {
   createCaptureSurface,
   disposeCaptureSurface,
   waitForProjectionTextures,
 } from '../captureSurface';
+import { planReplayFrames } from '../capture/replayTiming';
 import { projectToThreeScene } from '../projection';
 import { createVfxThreeGroup, evaluateVfxThreeGroup, type VfxSceneState } from '../vfxRender';
 import type { ViewOptions } from './contract';
@@ -17,6 +23,7 @@ import {
   createCanvas2d,
   fillBackground,
   renderModelFrames,
+  writeGifFrame,
 } from './modelRender';
 
 const sampleVfxBounds = (
@@ -109,8 +116,7 @@ const captureVfxFlipbook = (vfx: CompiledVfx, v: ViewOptions): { mime: string; d
     setupVfxCamera(surface, bounds, v);
     const total = vfx.flipbookManifest.frameCount;
     for (let i = 0; i < total; i += 1) {
-      const t = (vfx.durationSeconds * i) / Math.max(1, total - 1);
-      evaluateVfxThreeGroup(state, t);
+      evaluateVfxThreeGroup(state, vfxFlipbookFrameTime(vfx.flipbookManifest, i));
       surface.renderer.render(surface.scene, surface.camera);
       const col = i % cols;
       const row = Math.floor(i / cols);
@@ -124,6 +130,8 @@ const captureVfxFlipbook = (vfx: CompiledVfx, v: ViewOptions): { mime: string; d
   }
 };
 
+const MAX_VFX_REPLAY_FRAMES = 60;
+
 const encodeVfxGifFrames = (
   vfx: CompiledVfx,
   state: VfxSceneState,
@@ -132,24 +140,17 @@ const encodeVfxGifFrames = (
   v: ViewOptions,
   bg: ViewOptions['background'],
 ): { mime: string; data: string } => {
-  const frames = Math.max(4, Math.min(60, Math.ceil((v.duration ?? vfx.durationSeconds) * v.fps)));
+  const plan = planReplayFrames(v.duration ?? vfx.durationSeconds, v.fps, MAX_VFX_REPLAY_FRAMES);
   const encoder = GIFEncoder();
-  for (let i = 0; i < frames; i += 1) {
-    evaluateVfxThreeGroup(state, (i / Math.max(1, frames - 1)) * vfx.durationSeconds);
+  for (let i = 0; i < plan.frames; i += 1) {
+    evaluateVfxThreeGroup(
+      state,
+      clipPlaybackTime(vfx.loop, vfx.durationSeconds, i * plan.stepSeconds),
+    );
     surface.renderer.render(surface.scene, surface.camera);
     fillBackground(output.context, v.width, v.height, bg);
     output.context.drawImage(surface.renderCanvas, 0, 0);
-    const rgba = output.context.getImageData(0, 0, v.width, v.height).data;
-    const palette = quantize(rgba, 128, { format: 'rgba4444' });
-    const idx = palette.findIndex((c) => c.length === 4 && c[3] === 0);
-    encoder.writeFrame(applyPalette(rgba, palette, 'rgba4444'), v.width, v.height, {
-      palette,
-      delay: 1000 / v.fps,
-      repeat: i === 0 ? 0 : undefined,
-      transparent: idx >= 0,
-      transparentIndex: idx >= 0 ? idx : undefined,
-      dispose: 2,
-    });
+    writeGifFrame(encoder, output, v, i, plan.delayMs);
   }
   encoder.finish();
   return { mime: 'image/gif', data: base64Bytes(encoder.bytes()) };

@@ -245,6 +245,9 @@ export interface TaperNode extends NodeBase {
   };
   topScale: Vec2;
   axis: 'x' | 'y' | 'z';
+  /** `topScale` applies at the `bounds.from` end of `axis` instead of `bounds.to` (set by the
+   * x-mirror of an `axis = x` taper). */
+  reversed?: true;
   inflate: number;
   mirror: boolean;
   faces: CubeFaces;

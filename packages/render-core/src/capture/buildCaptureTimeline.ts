@@ -2,6 +2,7 @@ import type { ProjectDocument, SceneNode } from '@ashfox/engine-core';
 import { effectivelyVisibleSceneNodeIds } from '@ashfox/engine-core';
 
 import { resolveBuildReviewClip } from './buildReviewClip';
+import { planReplayFrames } from './replayTiming';
 
 export const BUILD_CAPTURE_FPS = 10;
 const MAX_BUILD_CAPTURE_FRAMES = 300;
@@ -75,8 +76,13 @@ const buildEvents = (document: ProjectDocument): readonly BuildCaptureEvent[] =>
     if (!nodeHasTexture(node)) continue;
     events.push(event(`texture:${node.id}`, 'texture', `Apply texture · ${node.id}`, node.id, 1));
   }
-  if (resolveBuildReviewClip(document) !== null) {
-    events.push(event('motion', 'motion', 'Activate canonical authored idle motion', null, 12));
+  const clip = resolveBuildReviewClip(document);
+  if (clip !== null) {
+    // Real time: one clip duration at the capture rate (frame `i` shows `i / fps` seconds).
+    const holdFrames = planReplayFrames(clip.durationSeconds, BUILD_CAPTURE_FPS).frames;
+    events.push(
+      event('motion', 'motion', 'Activate canonical authored idle motion', null, holdFrames),
+    );
   }
   events.push(event('complete', 'complete', 'Build complete', null, 15));
   return Object.freeze(events);

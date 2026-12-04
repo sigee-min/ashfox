@@ -83,15 +83,87 @@ const mirrorPropertyValue = (
     return negateVectorAxis(value, [true, false, false]);
   }
   if (property.name === 'rotation') return negateVectorAxis(value, [false, true, true]);
-  if (
-    property.name === 'position' ||
-    property.name === 'pivot' ||
-    property.name === 'u_axis' ||
-    property.name === 'v_axis'
-  ) {
+  if (property.name === 'position' || property.name === 'pivot') {
     return negateVectorAxis(value, [true, false, false]);
   }
   return value;
+};
+
+const addScaled = (
+  value: AssetNumberValue,
+  factor: AssetNumberValue,
+  scale: AssetNumberValue,
+): AssetNumberValue => {
+  const v = value.value;
+  const f = factor.value;
+  const s = scale.value;
+  return assetNumberValue(
+    assetExactNumber(
+      v.numerator * f.denominator * s.denominator + f.numerator * s.numerator * v.denominator,
+      v.denominator * f.denominator * s.denominator,
+      v.unit,
+    ),
+  );
+};
+
+const shiftPlaneAnchor = (
+  reflected: AssetVectorValue,
+  u: AssetVectorValue,
+  width: AssetNumberValue,
+): AssetVectorValue =>
+  assetVectorValue(
+    reflected.values.map((entry, index) => {
+      const axis = u.values[index]!;
+      return addScaled(entry, index === 0 ? negateNumber(axis) : axis, width);
+    }),
+    reflected.type,
+  );
+
+const mirrorPlanePropertyValue = (
+  property: InstantiatedGeometryProperty,
+  anchor: 'position' | 'origin',
+  u: AssetVectorValue | undefined,
+  size: AssetVectorValue | undefined,
+): AssetValue => {
+  const value = property.value;
+  if (value.kind !== 'vector') return value;
+  if (property.name === 'u_axis' || property.name === 'rotation') {
+    return negateVectorAxis(value, [false, true, true]);
+  }
+  if (property.name === 'v_axis' || property.name === 'pivot') {
+    return negateVectorAxis(value, [true, false, false]);
+  }
+  if (property.name === 'origin' || property.name === 'position') {
+    const reflected = negateVectorAxis(value, [true, false, false]);
+    if (property.name === anchor && u !== undefined && size !== undefined) {
+      return shiftPlaneAnchor(reflected, u, size.values[0]!);
+    }
+    return reflected;
+  }
+  return value;
+};
+
+/**
+ * A plane is single-sided, so the reflection of its chart is the reflected quad seen from
+ * behind. Lowering it as the right-handed frame `u' = -R(u)`, `v' = R(v)` keeps the front
+ * normal equal to the reflected normal `R(u x v)`; the anchor moves by `R(u) * width` so the
+ * quad covers the reflected span, and the copy's chart reads mirrored (`uvMirrorX`).
+ */
+const mirrorPlaneProperties = (
+  properties: readonly InstantiatedGeometryProperty[],
+): readonly InstantiatedGeometryProperty[] => {
+  const u = vectorValue(properties, 'u_axis');
+  const size = vectorValue(properties, 'size');
+  const anchor = properties.some((entry) => entry.name === 'position') ? 'position' : 'origin';
+  return freeze(
+    properties.map((property) =>
+      freeze({
+        name: property.name,
+        value: mirrorPlanePropertyValue(property, anchor, u, size),
+        span: property.span,
+      }),
+    ),
+  );
 };
 
 const swapCylinderEndRadii = (
@@ -171,16 +243,19 @@ export const mirrorInstantiatedNode = (
   mirroredId: string,
   span: SourceSpan,
 ): InstantiatedGeometryNode => {
-  const hasBoxMirror = BOX_KINDS.has(node.kind);
+  const hasUvMirror = BOX_KINDS.has(node.kind) || node.kind === 'plane';
   const slope = mirroredSlope(node.slope);
   return freeze({
     kind: node.kind,
     id: mirroredId,
     attachmentBoneId: node.attachmentBoneId,
-    properties: mirrorCubeProperties(node.properties, node.kind, node.axis),
+    properties:
+      node.kind === 'plane'
+        ? mirrorPlaneProperties(node.properties)
+        : mirrorCubeProperties(node.properties, node.kind, node.axis),
     surface: node.surface,
     children: mirrorChildFaces(node.children, mirroredId),
-    ...(hasBoxMirror ? { uvMirrorX: !(node.uvMirrorX === true) } : {}),
+    ...(hasUvMirror ? { uvMirrorX: !(node.uvMirrorX === true) } : {}),
     ...(node.axis !== undefined ? { axis: node.axis } : {}),
     ...(slope !== undefined ? { slope } : {}),
     sourcePath: node.sourcePath,

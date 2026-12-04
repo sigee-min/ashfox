@@ -125,8 +125,8 @@ Geometry nodes may be nested as follows:
 | `bone` | none | `position`, `rotation`, `pivot`, `visible` |
 | `cube` | `origin`, `size`, one surface chart | `position`, `rotation`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x` |
 | `plane` | `origin`, `size`, `u_axis`, `v_axis`, one surface chart | `position`, `rotation`, `pivot`, `visible`, `mirror_x` |
-| `taper` | `origin`, `size`, `top_scale`, `axis`, one surface chart | `position`, `rotation`, `pivot`, `visible`, `mirror_x` |
-| `wedge` | `origin`, `size`, `slope`, one surface chart | `position`, `rotation`, `pivot`, `visible`, `mirror_x` |
+| `taper` | `origin`, `size`, `top_scale`, `axis`, one surface chart | `position`, `rotation`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x` |
+| `wedge` | `origin`, `size`, `slope`, one surface chart | `position`, `rotation`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x` |
 | `cylinder` | `origin`, `radius`, `height`, `sides` (`6\|8\|12`), `axis`, one surface chart | `radius_top`, `position`, `rotation`, `pivot`, `visible`, `mirror_x` |
 | `expression_slot` | `origin`, `size`, `u_axis`, `v_axis`, `neutral` + named variant flat charts | `position`, `rotation`, `pivot`, `visible` |
 | `locator` | none | `position`, `rotation`, `visible` |
@@ -136,7 +136,11 @@ Bones can contain bones, cubes, planes, tapers, wedges, cylinders, expression sl
 blocks named `north`, `south`, `east`, `west`, `up`, or `down`. A face rotation
 is one of `0`, `90`, `180`, or `270`. Giving a `cube`, `plane`, `taper`, `wedge`, or `cylinder` `mirror_x = <id>;`
 synthesizes a sibling mirrored across `x = 0` with flipped `rotation.y`/`rotation.z`,
-mirrored UV orientation, and swapped `east`/`west` face overrides.
+mirrored UV orientation, and swapped `east`/`west` face overrides. The copy is a true
+mirror: an `axis = x` taper narrows toward the reflected end, a wedge's `east`/`west`
+slope swaps, and a plane keeps its front face on the reflected side. A cylinder copy
+mirrors its geometry and reuses its chart unmirrored. `mirror = true` on a cube, taper,
+or wedge mirrors that node's face UVs in place.
 `taper`, `wedge`, and `cylinder` export cleanly to glTF/GLB (`LOD0`/`LOD1`/`LOD2`) and fail closed on Minecraft block/actor targets (`java_block`/`bedrock`/`geckolib5`).
 An `expression_slot` lowers variant quads at a `0.02u` surface offset sharing the single atlas (0 extra draw calls) and switches via `motion` `expression <slot> { at 0.00s = neutral; at 1.45s..1.58s = blink; }` tracks baked into glTF `STEP` `scale` keyframes.
 

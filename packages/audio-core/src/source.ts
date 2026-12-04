@@ -155,6 +155,17 @@ const parseSeqNamed = (cursor: SoundCursor, exported: boolean, draft: SoundUnitD
   checkExportScope(cursor, exported, draft);
   const id = cursor.name();
   if (draft.sequences.some((d) => d.id === id)) cursor.fail(`duplicate seq ${id}`);
+  if (cursor.tryTake('=')) {
+    // `seq <id> = alias.seq_id;` instantiates an exported module sequence in the owning unit.
+    if (exported) cursor.fail('sound.seq-reference: export seq requires a body');
+    const ref = cursor.dotted();
+    if (!/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u.test(ref)) {
+      cursor.fail(`sound.seq-reference: expected alias.seq_id, got "${ref}"`);
+    }
+    cursor.take(';');
+    draft.sequences.push({ exported, id, value: { $seq: ref } });
+    return;
+  }
   draft.sequences.push({ exported, id, value: parseSeqDecl(cursor, `sequence.${id}`) });
 };
 

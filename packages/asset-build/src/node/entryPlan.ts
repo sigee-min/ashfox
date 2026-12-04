@@ -1,18 +1,13 @@
-import { AUDIO_POLICY } from '@ashfox/audio-core';
 import {
-  ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
-  SPRITE_POLICY,
-  canonicalJsonString,
   checkWorkspaceModularity,
+  computeDirectoryBuildIdentity,
   elaborateModelVariants,
   readDirectoryWorkspace,
-  sha256Digest,
   type DirectoryFile,
   type DirectoryWorkspace,
   type ElaboratedVariantSource,
   type WorkspaceEntrySelector,
 } from '@ashfox/engine-core';
-import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure, type Snapshot } from '../bundle/contract';
 import { digest, json } from '../shared/digest';
 import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCache';
@@ -302,19 +297,7 @@ export const planWorkspaceExecution = (
     if (!resolved || files.some((f) => !resolved.reachable.has(f.path))) return null;
     const byEntry = new Map(resolved.planned.map((e) => [entrySelectorKey(e.entry), e]));
     if (!validatePlanExportsAndPacks(config, byEntry)) return null;
-    const sourceHash = sha256Digest(
-      canonicalJsonString({
-        config,
-        files: [...files].sort((a, b) => compareText(a.path, b.path)),
-      }),
-    );
-    const buildKey = sha256Digest(
-      sourceHash +
-        SPRITE_POLICY +
-        AUDIO_POLICY +
-        ASHFOX_WORKSPACE_COMPILER_FINGERPRINT +
-        ':directory-v2',
-    );
+    const { sourceHash, buildKey } = computeDirectoryBuildIdentity(config, files);
     return { ok: true, config, sourceHash, buildKey, entries: resolved.planned };
   } catch (error) {
     if (error instanceof BuildFailure) throw error;

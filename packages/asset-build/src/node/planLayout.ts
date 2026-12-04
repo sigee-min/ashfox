@@ -54,6 +54,10 @@ const resolveImportTarget = (
   return allowPackage ? resolvePackageImport(packages, specifier) : null;
 };
 
+/**
+ * Per-file source metadata, indexed by content key. The index is rebuilt from the current
+ * snapshot's keys only, so it stays bounded by the workspace instead of growing per edit.
+ */
 export const loadSourceMetadata = (
   files: readonly DirectoryFile[],
   cache: DiskCacheContext,
@@ -62,19 +66,20 @@ export const loadSourceMetadata = (
   const cached = cache.enabled
     ? (readCacheJson<Record<string, NativeSourceMetadata>>(cache, indexKey) ?? {})
     : {};
-  const nextIndex: Record<string, NativeSourceMetadata> = { ...cached };
+  const nextIndex: Record<string, NativeSourceMetadata> = {};
   const result = new Map<string, NativeSourceMetadata>();
   let dirty = false;
   for (const file of files) {
     const fileKey = digest(`${file.path}\u0000${file.source}`);
-    let meta = cached[fileKey];
+    let meta = Object.hasOwn(cached, fileKey) ? cached[fileKey] : undefined;
     if (!meta) {
       meta = inspectNativeSource(file.source, file.path);
-      nextIndex[fileKey] = meta;
       dirty = true;
     }
+    nextIndex[fileKey] = meta;
     result.set(file.path, meta);
   }
+  dirty ||= Object.keys(cached).length !== Object.keys(nextIndex).length;
   if (dirty && cache.enabled) writeCacheJson(cache, indexKey, nextIndex);
   return result;
 };

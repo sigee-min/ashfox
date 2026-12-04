@@ -13,6 +13,8 @@ export interface Snapshot {
   readonly config: DirectoryWorkspace;
   readonly files: readonly DirectoryFile[];
   readonly hash: string;
+  /** Source identity that owns the output directories (standalone entry path); absent for workspaces. */
+  readonly outputSource?: string;
 }
 export interface Artifact {
   readonly path: string;

@@ -28,7 +28,7 @@ export interface DevServerHandle {
 
 const CORS_HEADERS: Readonly<Record<string, string>> = {
   'access-control-allow-origin': '*',
-  'access-control-allow-methods': 'GET, HEAD, OPTIONS',
+  'access-control-allow-methods': 'GET, HEAD, POST, OPTIONS',
   'access-control-allow-headers': 'Content-Type',
 };
 
@@ -148,6 +148,22 @@ const handleDistRequest = (
   res.end(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
 };
 
+/** Selects the previewed entry; the session validates the id and rebuilds. */
+type DevSelectHandler = (entryId: string) => boolean;
+
+const handleSelectRequest = (
+  req: http.IncomingMessage,
+  url: URL,
+  res: http.ServerResponse,
+  onSelect: DevSelectHandler | undefined,
+): void => {
+  if (req.method !== 'POST') return sendJson(res, 405, { ok: false, message: 'POST required' });
+  const entry = url.searchParams.get('entry');
+  if (!entry || !onSelect || !onSelect(entry))
+    return sendJson(res, 404, { ok: false, message: `Unknown entry: ${entry ?? ''}` });
+  sendJson(res, 202, { ok: true, entry });
+};
+
 const handleLatestEventRequest = (
   res: http.ServerResponse,
   latestEvent: DevAssetUpdateEvent | null,
@@ -157,6 +173,23 @@ const handleLatestEventRequest = (
     return;
   }
   sendJson(res, 200, latestEvent);
+};
+
+const handleEventsRequest = (
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  revision: number,
+  sseClients: Set<http.ServerResponse>,
+): void => {
+  res.writeHead(200, {
+    ...CORS_HEADERS,
+    'content-type': 'text/event-stream; charset=utf-8',
+    'cache-control': 'no-cache',
+    connection: 'keep-alive',
+  });
+  res.write(`data: ${JSON.stringify({ kind: 'ready', revision })}\n\n`);
+  sseClients.add(res);
+  req.on('close', () => sseClients.delete(res));
 };
 
 const createRequestHandler =
@@ -169,6 +202,7 @@ const createRequestHandler =
     },
     sseClients: Set<http.ServerResponse>,
     distRoot?: string,
+    onSelect?: DevSelectHandler,
   ): http.RequestListener =>
   (req, res) => {
     if (req.method === 'OPTIONS') {
@@ -178,32 +212,21 @@ const createRequestHandler =
     }
     const reqUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
     const { state, distFiles, latestEvent } = getSnapshot();
-    if (reqUrl.pathname === '/') {
-      res.writeHead(200, {
-        'content-type': 'text/html; charset=utf-8',
-        'cache-control': 'no-store',
-      });
-      res.end(html);
-      return;
-    }
-    if (reqUrl.pathname === '/api/state') return sendJson(res, 200, state);
-    if (reqUrl.pathname === '/api/inspect') return handleInspectRequest(reqUrl, state, res);
-    if (reqUrl.pathname === '/events/latest.json') {
-      handleLatestEventRequest(res, latestEvent);
-      return;
-    }
-    if (reqUrl.pathname === '/events') {
-      res.writeHead(200, {
-        ...CORS_HEADERS,
-        'content-type': 'text/event-stream; charset=utf-8',
-        'cache-control': 'no-cache',
-        connection: 'keep-alive',
-      });
-      res.write(`data: ${JSON.stringify({ kind: 'ready', revision: state.revision })}\n\n`);
-      sseClients.add(res);
-      req.on('close', () => sseClients.delete(res));
-      return;
-    }
+    const routes: Readonly<Record<string, () => void>> = {
+      '/': () => {
+        res.writeHead(200, {
+          'content-type': 'text/html; charset=utf-8',
+          'cache-control': 'no-store',
+        });
+        res.end(html);
+      },
+      '/api/state': () => sendJson(res, 200, state),
+      '/api/inspect': () => handleInspectRequest(reqUrl, state, res),
+      '/api/select': () => handleSelectRequest(req, reqUrl, res, onSelect),
+      '/events/latest.json': () => handleLatestEventRequest(res, latestEvent),
+      '/events': () => handleEventsRequest(req, res, state.revision, sseClients),
+    };
+    if (Object.hasOwn(routes, reqUrl.pathname)) return routes[reqUrl.pathname]!();
     if (reqUrl.pathname.startsWith('/dist/')) {
       handleDistRequest(req, res, reqUrl.pathname, distFiles, distRoot);
       return;
@@ -225,6 +248,7 @@ export const startDevServer = async (
   requestedPort: number,
   initial: DevServerPayload,
   distRoot?: string,
+  onSelect?: DevSelectHandler,
 ): Promise<DevServerHandle> => {
   let state = initial.state;
   let distFiles = initial.distFiles;
@@ -237,6 +261,7 @@ export const startDevServer = async (
       () => ({ state, distFiles, latestEvent }),
       sseClients,
       distRoot,
+      onSelect,
     ),
   );
   await new Promise<void>((resolve, reject) => {

@@ -3,7 +3,6 @@ import type { CompiledVfx, ProjectDocument } from '@ashfox/engine-core';
 import { waitForProjectionTextures } from '../captureSurface';
 import { projectToThreeScene } from '../projection';
 import { buildStructureScene, type StructureObservationPayload } from '../structureRender';
-import { createVfxThreeGroup, evaluateVfxThreeGroup } from '../vfxRender';
 import {
   addViewportLighting,
   applyStudioEnvironmentTarget,
@@ -12,8 +11,9 @@ import {
   fitDirectionalShadowBounds,
 } from '../viewportEnvironment';
 import type { DevInspectRef, DevViewerState, ViewerContext } from './contract';
-import { el, renderInspectSelection, renderWaveCanvas } from './dom';
+import { el, renderInspectSelection } from './dom';
 import { frameOrbitToRoot, resizeViewport } from './orbit';
+import { mountClipPlayback, mountSoundPreviews, mountVfxPlayback } from './playback';
 
 const addStructurePickBoxes = (
   refs: readonly DevInspectRef[],
@@ -51,7 +51,7 @@ export const setupSceneLighting = (
   addViewportLighting(scene);
 };
 
-/** Mount a 2D sprite PNG or sound waveform preview in the overlay container. */
+/** Mount a 2D sprite/world PNG or the playable sound variants in the overlay container. */
 export const mount2dContent = (ctx: ViewerContext, state: DevViewerState): void => {
   ctx.dom.preview2d.style.display = 'flex';
   ctx.dom.preview2d.replaceChildren();
@@ -64,20 +64,17 @@ export const mount2dContent = (ctx: ViewerContext, state: DevViewerState): void 
     img.src = `data:image/png;base64,${state.png}`;
     img.onclick = () => renderInspectSelection(ctx.dom, ctx.activeRefs[0] ?? null);
     ctx.dom.preview2d.appendChild(img);
-  } else if (state.wave) {
-    const canvas = renderWaveCanvas(state.wave);
-    canvas.onclick = () => renderInspectSelection(ctx.dom, ctx.activeRefs[0] ?? null);
-    ctx.dom.preview2d.appendChild(canvas);
+  } else if (state.sounds) {
+    mountSoundPreviews(ctx, state.sounds);
   }
   ctx.disposeActive = () => {};
   resizeViewport(ctx);
 };
 
-/** Mount a compiled VFX group evaluated at a representative preview frame. */
+/** Mount a compiled VFX group playing on the capture evaluator's timeline. */
 export const mountVfxContent = (ctx: ViewerContext, vfx: CompiledVfx): void => {
   ctx.dom.preview2d.style.display = 'none';
-  const group = createVfxThreeGroup(vfx);
-  evaluateVfxThreeGroup(group, Math.max(0.05, vfx.durationSeconds * 0.35));
+  const group = mountVfxPlayback(ctx, vfx);
   ctx.activeScene.add(group.root);
   group.root.traverse((o) => {
     if (o instanceof THREE.Mesh) ctx.selectable.push(o);
@@ -105,6 +102,7 @@ export const mountModelContent = async (
   const groundShadow = createGroundContactShadow(bounds, { studioStage: true });
   ctx.activeScene.add(groundShadow.object, proj.root);
   ctx.selectable = [...proj.selectable];
+  mountClipPlayback(ctx, doc, proj);
   ctx.disposeActive = () => {
     groundShadow.dispose();
     proj.dispose();
