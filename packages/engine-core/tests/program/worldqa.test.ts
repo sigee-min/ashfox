@@ -6,6 +6,7 @@ import path from 'node:path';
 import { parseWorldSource } from '../../src/project/world';
 import { compileWorld } from '../../src/compiler/world';
 import { isPointOnBridgeDeck } from '../../src/compiler/world/bridgeDeck';
+import { compileTestWorld } from '../support/world';
 import {
   buildDeclaredCanopyGlb,
   buildDeclaredCanopyMesh,
@@ -28,17 +29,19 @@ const QA_DIR = process.env.ASHFOX_WORLD_QA_DIR ?? '';
 
 const FROSTSPIRE_WORLD = `ashfox 1
 world frostspire_basin {
+  import "./tavern.ashfox" as tavern;
+  import "./watchtower.ashfox" as watchtower;
   terrain { size = 256u; chunk_size = 64u; streaming = true; sea_level = 0; ocean_floor = -20; seed = 77; erosion { hydraulic = 0.7; thermal = 0.45; } hydrology { rivers = 4; lakes = true; } }
   atmosphere { preset = golden_hour; sun_elevation = 12deg; sun_azimuth = 235deg; clouds { altitude = 92; coverage = 0.42; } valley_mist { altitude = 18; density = 0.35; } }
   region valley_basin { landform = basin; at = (0, 0); radius = 124; elevation = 64; climate = temperate; blend = 24; }
   region frost_spire { landform = ridged_spire; at = (8, -14); radius = 60; elevation = 116; climate = tundra; blend = 18; }
   settlement greenvale {
     at = (-56, 46); radius = 22; safe_zone = 26; flatten { blend = 14; }
-    place tavern as north_tavern { offset = (-4, 0, -4); facing = south; footprint = (8, 8); }
+    place tavern as north_tavern { offset = (-4, 0, -4); facing = south; }
   }
   settlement spire_outpost {
     at = (64, -44); radius = 16; safe_zone = 20; flatten { blend = 10; }
-    place watchtower as gate_tower { offset = (0, 0, 0); facing = south; footprint = (6, 6); }
+    place watchtower as gate_tower { offset = (0, 0, 0); facing = south; }
   }
   road king_road { from = greenvale; through = [(-16, 30), (26, 8)]; to = spire_outpost; width = 5; max_slope = 0.24; surface = cobble; }
   bridge west_arch { on = king_road; at = (-38, 38); span = 12; style = arch; }
@@ -58,11 +61,11 @@ world shattered_realms {
 }`;
 
 const quickWorld = (id: string, body: string) =>
-  compileWorld(parseWorldSource(`ashfox 1\nworld ${id} { ${body} }`, `${id}.ashfox`));
+  compileTestWorld(parseWorldSource(`ashfox 1\nworld ${id} { ${body} }`, `${id}.ashfox`));
 
 const runQaTests = (): void => {
-  const frostProd = compileWorld(parseWorldSource(FROSTSPIRE_WORLD, 'frostspire.ashfox'));
-  const archProd = compileWorld(parseWorldSource(ARCHIPELAGO_WORLD, 'archipelago.ashfox'));
+  const frostProd = compileTestWorld(parseWorldSource(FROSTSPIRE_WORLD, 'frostspire.ashfox'));
+  const archProd = compileTestWorld(parseWorldSource(ARCHIPELAGO_WORLD, 'archipelago.ashfox'));
   const blackFogWorld = quickWorld(
     'night_fog',
     'terrain { size = 64u; chunk_size = 64u; seed = 2; } atmosphere { preset = twilight; fog_color = #000000; fog_density = 0.01; } region core { landform = continent; at = (0, 0); radius = 40; elevation = 18; climate = temperate; }',
@@ -403,52 +406,37 @@ const runCaveAndMistChecks = (): void => {
     'clouds must be hard-cut leaving only valley mist quad',
   );
 
-  // Verify extreme out-of-world cave waypoint clips to world bounds without O(dist) allocation
-  const farCaveUnit = parseWorldSource(
-    'ashfox 1\nworld far_cave { terrain { size = 64u; chunk_size = 64u; seed = 4; hydrology { rivers = 0; lakes = false; } } region plateau { landform = continent; at = (0, 0); radius = 64; elevation = 24; climate = temperate; } cave far { entrance = (0, 10, 0); path = [(1000000000, 10, 0)]; radius = 3; } }',
-    'far_cave.ashfox',
-  );
+  // An extreme out-of-world cave waypoint is a bounds diagnostic before any O(dist) work
   const farCaveStart = Date.now();
-  const farCaveWorld = compileWorld(farCaveUnit);
-  assert.ok(Date.now() - farCaveStart < 1500, 'far cave waypoint must clip to world bounds');
-  assert.ok(farCaveWorld.caves[0]!.segments.length < 100);
+  assert.throws(
+    () =>
+      parseWorldSource(
+        'ashfox 1\nworld far_cave { terrain { size = 64u; chunk_size = 64u; seed = 4; hydrology { rivers = 0; lakes = false; } } region plateau { landform = continent; at = (0, 0); radius = 64; elevation = 24; climate = temperate; } cave far { entrance = (0, 10, 0); path = [(1000000000, 10, 0)]; radius = 3; } }',
+        'far_cave.ashfox',
+      ),
+    /terrain square/,
+  );
+  assert.ok(Date.now() - farCaveStart < 1500, 'far cave waypoint must fail fast');
 
   // Verify crossing bridge check uses projected deck half-span/half-width rather than radial span
   const deckSrc = parseWorldSource(
     'ashfox 1\nworld deck_check { terrain { size = 64u; chunk_size = 64u; seed = 2; } region flat { landform = continent; at = (0, 0); radius = 64; elevation = 10; climate = temperate; } road main { from = (-20, 0); to = (20, 0); width = 4; max_slope = 0.3; surface = cobble; } bridge span12 { on = main; at = (0, 0); span = 12; width = 4; style = arch; } }',
     'deck.ashfox',
   );
-  const deckProd = compileWorld(deckSrc);
+  const deckProd = compileTestWorld(deckSrc);
   const deck = deckProd.bridges[0]!;
   assert.equal(isPointOnBridgeDeck(deck, 10, 0), false, 'x=10 lies outside half-span 6');
   assert.equal(isPointOnBridgeDeck(deck, 5, 1), true, '(5,1) lies inside the 12x4 deck');
 
-  // Verify cave exiting and re-entering the world preserves disconnected runs with no cross-bridge tunnel
-  const loopCaveWorld = quickWorld(
-    'loop_cave',
-    'terrain { size = 64u; chunk_size = 64u; seed = 4; hydrology { rivers = 0; lakes = false; } } region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 36; climate = temperate; blend = 0; } cave loop { entrance = (0, 6, 0); path = [(100, 6, 0), (100, 6, 100), (0, 6, 100), (0, 6, 0)]; radius = 3; }',
+  // A cave that leaves the world square is a bounds diagnostic, not a silently clipped tunnel
+  assert.throws(
+    () =>
+      quickWorld(
+        'loop_cave',
+        'terrain { size = 64u; chunk_size = 64u; seed = 4; hydrology { rivers = 0; lakes = false; } } region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 36; climate = temperate; blend = 0; } cave loop { entrance = (0, 6, 0); path = [(100, 6, 0), (100, 6, 100), (0, 6, 100), (0, 6, 0)]; radius = 3; }',
+      ),
+    /terrain square/,
   );
-  assert.ok(
-    loopCaveWorld.caves[0]!.segments.some((s) => s.breakBefore === true),
-    're-entering cave leg must be marked with breakBefore',
-  );
-  const loopMesh = buildGreedyVoxelRegionMesh(loopCaveWorld, -32, -32, 64, 1, 4).terrain;
-  for (let i = 0; i < loopMesh.indices.length; i += 3) {
-    const ia = loopMesh.indices[i]! * 3;
-    const ib = loopMesh.indices[i + 1]! * 3;
-    const ic = loopMesh.indices[i + 2]! * 3;
-    const mx = (loopMesh.positions[ia]! + loopMesh.positions[ib]! + loopMesh.positions[ic]!) / 3;
-    const my =
-      (loopMesh.positions[ia + 1]! + loopMesh.positions[ib + 1]! + loopMesh.positions[ic + 1]!) / 3;
-    const mz =
-      (loopMesh.positions[ia + 2]! + loopMesh.positions[ib + 2]! + loopMesh.positions[ic + 2]!) / 3;
-    if (mx > 10 && mx < 30 && mz > 10 && mz < 30) {
-      assert.ok(
-        my >= 12,
-        `disconnected clipped legs connected across interior at (${mx}, ${my}, ${mz})`,
-      );
-    }
-  }
 };
 
 runQaTests();

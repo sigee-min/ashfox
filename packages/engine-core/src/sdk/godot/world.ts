@@ -3,6 +3,10 @@
  * chunk streaming registration/unloading, time-of-day & weather state, navGraph
  * pathfinding + `.nav.bin` sampling, encounter rolling, and deterministic disposal.
  */
+import { ENCOUNTER_SEED_MIX, ENCOUNTER_XORSHIFT } from '../encounterRoll';
+
+const [XA, XB, XC] = ENCOUNTER_XORSHIFT;
+
 export const GD_WORLD_FIELDS: readonly string[] = ['var _worlds: Array = []'];
 
 export const GD_WORLD_LINES: readonly string[] = [
@@ -174,6 +178,11 @@ export const GD_WORLD_LINES: readonly string[] = [
   '\t\t\t\thits.append(z)',
   '\t\treturn hits',
   '',
+  '\tstatic func _encounter_next(s: int) -> int:',
+  `\t\ts = (s ^ (s << ${XA})) & 0xFFFFFFFF`,
+  `\t\ts = s ^ (s >> ${XB})`,
+  `\t\treturn (s ^ (s << ${XC})) & 0xFFFFFFFF`,
+  '',
   '\tfunc roll_encounter(zone_name: String, seed_val: int, time_of_day: String = "any") -> Dictionary:',
   '\t\tvar zone: Dictionary = {}',
   '\t\tfor z in manifest.get("zones", []):',
@@ -189,25 +198,31 @@ export const GD_WORLD_LINES: readonly string[] = [
   '\t\tvar spawns: Array = zone.get("spawnPoints", [])',
   '\t\tif pool.is_empty() or spawns.is_empty():',
   '\t\t\treturn {}',
+  `\t\tvar s: int = (int(seed_val) ^ ${ENCOUNTER_SEED_MIX}) & 0xFFFFFFFF`,
+  '\t\tif s == 0:',
+  `\t\t\ts = ${ENCOUNTER_SEED_MIX}`,
   '\t\tvar total := 0.0',
   '\t\tfor e in pool:',
   '\t\t\ttotal += float(e.get("weight", 1.0))',
-  '\t\tvar rng := RandomNumberGenerator.new()',
-  '\t\trng.seed = seed_val',
-  '\t\tvar pick := rng.randf() * total',
+  '\t\ts = _encounter_next(s)',
+  '\t\tvar pick: float = (float(s) / 4294967296.0) * total',
   '\t\tvar chosen: Dictionary = pool[-1]',
   '\t\tfor e in pool:',
-  '\t\t\tpick -= float(e.get("weight", 1.0))',
-  '\t\t\tif pick <= 0.0:',
+  '\t\t\tvar w: float = float(e.get("weight", 1.0))',
+  '\t\t\tif pick < w:',
   '\t\t\t\tchosen = e',
   '\t\t\t\tbreak',
+  '\t\t\tpick -= w',
   '\t\tvar cmin: int = int(chosen.get("countMin", 1))',
-  '\t\tvar cmax: int = int(chosen.get("countMax", cmin))',
-  '\t\tvar raw_cnt: int = rng.randi_range(cmin, max(cmin, cmax))',
-  '\t\tvar desired: int = int(chosen.get("crowd", raw_cnt)) if chosen.has("crowd") else raw_cnt',
-  '\t\tvar max_act: int = int(zone.get("encounter", {}).get("maxActive", desired))',
-  '\t\tvar cnt: int = mini(max(1, max_act), max(1, desired))',
-  '\t\tvar sp: Array = spawns[rng.randi_range(0, spawns.size() - 1)]',
+  '\t\tvar span: int = maxi(0, int(chosen.get("countMax", cmin)) - cmin)',
+  '\t\ts = _encounter_next(s)',
+  '\t\tvar raw_cnt: int = cmin + int(floor((float(s) / 4294967296.0) * float(span + 1)))',
+  '\t\tvar crowd: int = int(chosen.get("crowd", 0))',
+  '\t\tvar desired: int = crowd if crowd > 0 else raw_cnt',
+  '\t\tvar max_act: int = int(zone.get("encounter", {}).get("maxActive", 0))',
+  '\t\tvar cnt: int = maxi(1, mini(max_act, desired) if max_act > 0 else desired)',
+  '\t\ts = _encounter_next(s)',
+  '\t\tvar sp: Array = spawns[int(floor((float(s) / 4294967296.0) * float(spawns.size())))]',
   '\t\tvar pos := Vector3(float(sp[0]), float(sp[1]), float(sp[2]))',
   '\t\treturn {"model": str(chosen.get("model", "")), "count": cnt, "position": pos}',
   '',

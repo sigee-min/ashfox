@@ -1,5 +1,6 @@
 import { WORLD_BIOME_IDS, type WorldProduct } from '../../../../compiler/world/contract';
 import { bridgeDeckHeightAt } from '../../../../compiler/world/bridgeDeck';
+import { placementLocalOffset } from '../../../../compiler/world/footprint';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { sampleAtlasTexel, type TerrainAtlasTile } from './worldAtlas';
 import { sampleVoxelColumnWater } from './worldColumns';
@@ -57,8 +58,9 @@ const samplePlacementCottage = (
 } => {
   for (const s of product.settlements) {
     for (const p of s.placements) {
-      const dx = Math.abs(wx - p.position[0]);
-      const dz = Math.abs(wz - p.position[2]);
+      const [lx, lz] = placementLocalOffset(p, wx, wz);
+      const dx = Math.abs(lx);
+      const dz = Math.abs(lz);
       const [hw, hd] = [p.footprint[0] * 0.5, p.footprint[1] * 0.5];
       if (dx > hw || dz > hd) continue;
       const gable = Math.max(0, 1 - dx / Math.max(1, hw)) * 2.5;

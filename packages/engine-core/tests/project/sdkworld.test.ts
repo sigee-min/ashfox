@@ -6,18 +6,20 @@ import path from 'node:path';
 import ts from 'typescript';
 import * as THREE from 'three';
 import {
-  compileWorld,
   generateAllRuntimeSdks,
   generateRuntimeSdk,
   parseWorldSource,
   type SdkManifestInput,
 } from '../../src';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
+import { rollWorldEncounter } from '../../src/sdk/encounterRoll';
+import { compileTestWorld } from '../support/world';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
 const WORLD_SOURCE = `ashfox 1
 world skyward_vale {
+  import "./tavern.ashfox" as tavern;
   terrain {
     size = 128u;
     chunk_size = 64u;
@@ -46,7 +48,7 @@ world skyward_vale {
     radius = 12;
     safe_zone = 16;
     flatten { blend = 8; }
-    place tavern as inn { offset = (0, 0, 0); facing = south; footprint = (6, 6); }
+    place tavern as inn { offset = (0, 0, 0); facing = south; }
   }
   road high_road {
     from = haven;
@@ -122,7 +124,7 @@ const runThreeWorldRuntimeTest = async (
   jsCode: string,
   manifest: SdkManifestInput,
 ): Promise<void> => {
-  const product = compileWorld(parseWorldSource(WORLD_SOURCE, 'skyward.ashfox'));
+  const product = compileTestWorld(parseWorldSource(WORLD_SOURCE, 'skyward.ashfox'));
   const bundle = buildWorldGltfBundle(product);
   const mod = { exports: {} as Record<string, unknown> };
   const repoRequire = createRequire(path.join(REPO_ROOT, 'package.json'));
@@ -293,6 +295,19 @@ const runThreeWorldRuntimeTest = async (
   const dayRoll = world.rollEncounter('frost_hollow', 7, 'day');
   assert.equal(dayRoll?.model, 'brown_bear');
   assert.equal(dayRoll?.count, 4);
+  // The shipped Three.js roll is the reference roll, draw for draw.
+  const hollow = JSON.parse(bundle.manifestJson).zones.find(
+    (z: { name: string }) => z.name === 'frost_hollow',
+  );
+  for (let seed = -20; seed < 120; seed += 1) {
+    for (const time of ['any', 'day', 'night'] as const) {
+      assert.deepEqual(
+        world.rollEncounter('frost_hollow', seed, time),
+        rollWorldEncounter(hollow, seed, time),
+        `roll parity seed=${seed} time=${time}`,
+      );
+    }
+  }
 
   const beforeDispose = disposedGeoms;
   const firstChunk = world.getLoadedChunks()[0]!;

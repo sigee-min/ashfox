@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { parseWorldSource } from '../../src/project/world';
-import { compileWorld } from '../../src/compiler/world';
+import { compileTestWorld } from '../support/world';
 import { WORLD_LIGHT_PRESETS } from '../../src/compiler/world/atmoLook';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { classifyPropAsset } from '../../src/export/targets/gltf/world/worldPropVoxels';
@@ -31,7 +31,7 @@ world atmo_probe {
 }`;
 
 const compile = (atmosphere: string, climate?: string) =>
-  compileWorld(parseWorldSource(worldSource(atmosphere, climate), 'atmo_probe.ashfox'));
+  compileTestWorld(parseWorldSource(worldSource(atmosphere, climate), 'atmo_probe.ashfox'));
 
 const anchorOf = (prod: ReturnType<typeof compile>) =>
   prod.worldState.timeStages.find((s) => s.stage === prod.worldState.defaultStage)!;

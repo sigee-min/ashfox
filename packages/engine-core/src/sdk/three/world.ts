@@ -3,6 +3,10 @@
  * manages `.nav.bin` / `.height.bin` chunk sidecars, drives day/night & weather
  * state, queries `navGraph` paths & encounter zones, and releases GPU resources.
  */
+import { ENCOUNTER_SEED_MIX, ENCOUNTER_XORSHIFT } from '../encounterRoll';
+
+const [XA, XB, XC] = ENCOUNTER_XORSHIFT;
+
 export const THREE_WORLD_TYPES = [
   'export interface AshfoxWorldTimeStage { readonly stage: string; readonly sunElevationDeg: number; readonly sunAzimuthDeg: number; readonly skyColor: string; readonly horizonColor: string; readonly fogColor: string; readonly fogDensity: number; readonly ambientRgb: readonly [number, number, number]; }',
   'export interface AshfoxWorldWeatherPreset { readonly preset: string; readonly climates: readonly string[]; readonly fogMultiplier: number; readonly windSpeed: number; readonly precipIntensity: number; }',
@@ -67,15 +71,17 @@ export const THREE_WORLD_HELPERS = [
   'function rollWorldEncounterFromManifest(manifest: AshfoxWorldManifest, zoneName: string, seed: number, timeOfDay: "day" | "night" | "any"): AshfoxWorldEncounterRoll | null {',
   '  const zone = (manifest.zones ?? []).find((z) => z.name === zoneName);',
   '  const pool = (zone?.encounter?.entries ?? []).filter((e) => timeOfDay === "any" || e.time === "any" || e.time === timeOfDay);',
-  '  if (!zone || pool.length === 0 || !zone.spawnPoints || zone.spawnPoints.length === 0) return null;',
-  '  let s = (Math.floor(seed) ^ 0x9e3779b9) >>> 0;',
-  '  const next = (): number => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t ^= t + Math.imul(t ^ (t >>> 7), 61 | t); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };',
-  '  const total = pool.reduce((acc, e) => acc + e.weight, 0); let pick = next() * total; let chosen = pool[pool.length - 1]!;',
-  '  for (const e of pool) { pick -= e.weight; if (pick <= 0) { chosen = e; break; } }',
-  '  const span = Math.max(0, chosen.countMax - chosen.countMin); const rawCount = chosen.countMin + (span > 0 ? Math.floor(next() * (span + 1)) : 0);',
-  '  const maxAct = zone.encounter?.maxActive ?? rawCount; const count = Math.max(1, Math.min(maxAct, chosen.crowd ?? rawCount));',
-  '  const pt = zone.spawnPoints[Math.floor(next() * zone.spawnPoints.length) % zone.spawnPoints.length]!;',
-  '  return { model: chosen.model, count, position: pt };',
+  '  const spawns = zone?.spawnPoints ?? [];',
+  '  if (!zone || pool.length === 0 || spawns.length === 0) return null;',
+  `  let s = (Math.floor(seed) ^ ${ENCOUNTER_SEED_MIX}) >>> 0; if (s === 0) s = ${ENCOUNTER_SEED_MIX};`,
+  `  const next = (): number => { s = (s ^ (s << ${XA})) >>> 0; s = (s ^ (s >>> ${XB})) >>> 0; s = (s ^ (s << ${XC})) >>> 0; return s / 4294967296; };`,
+  '  let total = 0; for (const e of pool) total += e.weight;',
+  '  let pick = next() * total; let chosen = pool[pool.length - 1]!;',
+  '  for (const e of pool) { if (pick < e.weight) { chosen = e; break; } pick -= e.weight; }',
+  '  const span = Math.max(0, chosen.countMax - chosen.countMin); const raw = chosen.countMin + Math.floor(next() * (span + 1));',
+  '  const desired = (chosen.crowd ?? 0) > 0 ? chosen.crowd! : raw; const maxActive = zone.encounter?.maxActive ?? 0;',
+  '  const count = Math.max(1, maxActive > 0 ? Math.min(maxActive, desired) : desired);',
+  '  return { model: chosen.model, count, position: spawns[Math.floor(next() * spawns.length)]! };',
   '}',
   'function createWorldHandle(manifest: AshfoxWorldManifest, worldBaseUrl: string | undefined, templates: AshfoxTemplateCache, fetchFn: typeof fetch | undefined, scene: THREE.Scene, parent: THREE.Object3D, horizonTpl: AshfoxTemplate, horizonUrl: string, canopyTpl: AshfoxTemplate | undefined, canopyUrl: string | undefined, streamSidecars: boolean, onDispose: () => void): AshfoxWorldHandle {',
   '  const root = new THREE.Group(); root.name = `world_${manifest.id}`;',

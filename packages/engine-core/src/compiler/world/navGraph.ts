@@ -12,6 +12,7 @@ import type {
   WorldNavNode,
   WorldProduct,
 } from './contract';
+import { isPointInPlacement } from './footprint';
 import { sampleVoxelColumnElevation } from './noise';
 import {
   isPointInOpenWater,
@@ -71,6 +72,13 @@ const groundedNavPoint = (
   z: number,
 ): readonly [number, number, number] => [round2(x), round2(navSurfaceY(ctx, x, z)), round2(z)];
 
+/** The settlement whose pad-edge road entry is `pt`, if any (roads enter settlements there). */
+const settlementEntryOf = (
+  settlements: readonly WorldCompiledSettlement[],
+  pt: readonly [number, number, number],
+): WorldCompiledSettlement | undefined =>
+  settlements.find((s) => Math.abs(Math.hypot(pt[0] - s.at[0], pt[2] - s.at[1]) - s.radius) < 1e-3);
+
 /**
  * Chains road polyline points into junction nodes. Points in open water (no deck) never become
  * nodes and break the chain, so road edges exist only where walkable geometry exists. Ferry
@@ -79,6 +87,7 @@ const groundedNavPoint = (
 const appendRoadChain = (
   ctx: WorldWalkContext,
   r: WorldCompiledRoad,
+  settlements: readonly WorldCompiledSettlement[],
   nodes: WorldNavNode[],
   edges: WorldNavEdge[],
 ): void => {
@@ -96,7 +105,9 @@ const appendRoadChain = (
       continue;
     }
     const distFromPrev = prevPos ? Math.hypot(pt[0] - prevPos[0], pt[2] - prevPos[2]) : 0;
+    const entry = settlementEntryOf(settlements, pt);
     const keep =
+      entry !== undefined ||
       prevPt === null ||
       broken ||
       i === lastIdx ||
@@ -114,6 +125,10 @@ const appendRoadChain = (
       edges.push({ from: prevId, to: id, cost, kind: 'road' });
     }
     broken = false;
+    if (entry) {
+      const cost = round2(Math.hypot(pos[0] - entry.at[0], pos[2] - entry.at[1]));
+      edges.push({ from: `settlement:${entry.name}`, to: id, cost, kind: 'road' });
+    }
     prevId = id;
     prevPos = pos;
     prevPt = pt;
@@ -165,7 +180,7 @@ const appendRoadAndCaveGraph = (
   nodes: WorldNavNode[],
   edges: WorldNavEdge[],
 ): void => {
-  for (const r of roads) appendRoadChain(ctx, r, nodes, edges);
+  for (const r of roads) appendRoadChain(ctx, r, ctx.settlements, nodes, edges);
   for (const b of ctx.bridges) {
     nodes.push({ id: `bridge:${b.name}`, kind: 'bridge', position: b.position });
   }

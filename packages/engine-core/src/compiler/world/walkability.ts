@@ -1,5 +1,6 @@
 import type { WorldCompiledBridge, WorldCompiledSettlement, WorldHeightfield } from './contract';
 import { bridgeDeckHeightAt, findBridgeDeckAt } from './bridgeDeck';
+import { isPointInPlacement } from './footprint';
 import { sampleVoxelColumnElevation } from './noise';
 
 /** Water surface must exceed the ground by this much before a cell counts as submerged. */
@@ -43,12 +44,7 @@ const isCellBlockedByBuilding = (
 ): boolean => {
   for (const s of settlements) {
     for (const p of s.placements) {
-      if (
-        Math.abs(wx - p.position[0]) <= p.footprint[0] * 0.5 &&
-        Math.abs(wz - p.position[2]) <= p.footprint[1] * 0.5
-      ) {
-        return true;
-      }
+      if (isPointInPlacement(p, wx, wz)) return true;
     }
   }
   return false;

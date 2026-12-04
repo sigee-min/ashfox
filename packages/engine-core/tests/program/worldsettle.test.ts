@@ -1,0 +1,235 @@
+import assert from 'node:assert/strict';
+import { compileDirectoryWorkspace } from '../../src';
+import { isPointInPlacement } from '../../src/compiler/world/footprint';
+import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
+import { WorldInputError, parseWorldSource } from '../../src/project/world';
+import { rollWorldEncounter } from '../../src/sdk/encounterRoll';
+import { GD_WORLD_LINES } from '../../src/sdk/godot/world';
+import { CS_WORLD_TYPES } from '../../src/sdk/unity/world';
+import { compileTestWorld } from '../support/world';
+
+// Regression (#R4-12/#R4-19/#R4-13/#R4-20/#R4-21): settlement footprints were hand-typed boxes
+// never checked against the structure, rotated by facing, or tested for overlap; roads routed
+// to the settlement centre through buildings; off-map coordinates compiled silently; and each
+// runtime SDK rolled encounters with its own RNG and count rule.
+
+const failsWith = (code: string, pointer?: string) => (error: unknown) => {
+  if (!(error instanceof WorldInputError) || error.detail.code !== code) return false;
+  if (pointer === undefined) return true;
+  const loc = error.diagnostics[0]?.location;
+  return loc !== undefined && `line:${loc.line}:${loc.column}` === pointer;
+};
+
+const world = (body: string, imports = 'import "../structures/hall.ashfox" as hall;'): string =>
+  `ashfox 1
+world settle_probe {
+  ${imports}
+  terrain { size = 128u; chunk_size = 64u; seed = 3; hydrology { rivers = 0; lakes = false; } }
+  region core { landform = continent; at = (0, 0); radius = 60; elevation = 30; climate = temperate; blend = 12; }
+${body}
+}`;
+
+const HALL = { hall: [12, 6, 4] as const };
+
+// Imports are structure sources consumed by `place`; footprints are never authored.
+assert.throws(
+  () =>
+    parseWorldSource(
+      world('settlement s { at = (0, 0); radius = 10; place hal as a { offset = (0, 0, 0); } }'),
+      'w.ashfox',
+    ),
+  failsWith('world.import'),
+  'a place naming no import fails',
+);
+assert.throws(
+  () => parseWorldSource(world('settlement s { at = (0, 0); radius = 10; }'), 'w.ashfox'),
+  failsWith('world.import', 'line:3:3'),
+  'an import no place consumes fails',
+);
+assert.throws(
+  () =>
+    parseWorldSource(
+      world(
+        'settlement s { at = (0, 0); radius = 10; place hall as a { offset = (0, 0, 0); footprint = (8, 8); } }',
+      ),
+      'w.ashfox',
+    ),
+  failsWith('world.syntax'),
+  'a hand-typed footprint is rejected',
+);
+
+// The footprint is the structure size, oriented by facing, and every consumer shares the test.
+const eastHall = compileTestWorld(
+  parseWorldSource(
+    world(
+      'settlement s { at = (0, 0); radius = 10; place hall as a { offset = (0, 0, 0); facing = east; } }',
+    ),
+    'w.ashfox',
+  ),
+  HALL,
+);
+const placed = eastHall.settlements[0]!.placements[0]!;
+assert.deepEqual(placed.footprint, [12, 4]);
+assert.equal(placed.structure, 'hall');
+const [px, , pz] = placed.position;
+// Facing east turns the 12 m local width onto world z.
+assert.equal(isPointInPlacement(placed, px, pz + 5), true);
+assert.equal(isPointInPlacement(placed, px + 5, pz), false);
+assert.ok(
+  eastHall.zones.every((z) => z.spawnPoints.every((p) => !isPointInPlacement(placed, p[0], p[2]))),
+);
+
+// Overlapping placements are a layout diagnostic, not shared walls.
+assert.throws(
+  () =>
+    compileTestWorld(
+      parseWorldSource(
+        world(`settlement s {
+    at = (0, 0); radius = 14;
+    place hall as a { offset = (0, 0, 0); }
+    place hall as b { offset = (6, 0, 1); }
+  }`),
+        'w.ashfox',
+      ),
+      HALL,
+    ),
+  failsWith('world.layout', 'line:9:5'),
+);
+
+// Roads end at the settlement pad edge and never cross a structure footprint.
+const roadWorld = compileTestWorld(
+  parseWorldSource(
+    world(`settlement town {
+    at = (-30, 0); radius = 10; flatten { blend = 6; }
+    place hall as west { offset = (0, 0, -3); }
+    place hall as east { offset = (0, 0, 3); }
+  }
+  road high { from = town; to = (40, 0); width = 4; max_slope = 0.4; surface = dirt; }`),
+    'w.ashfox',
+  ),
+  HALL,
+);
+const town = roadWorld.settlements[0]!;
+const road = roadWorld.roads[0]!;
+const first = road.points[0]!;
+assert.ok(
+  Math.abs(Math.hypot(first[0] - town.at[0], first[2] - town.at[1]) - town.radius) < 1e-6,
+  'road starts on the settlement pad edge',
+);
+for (const p of road.points) {
+  for (const b of town.placements) {
+    assert.equal(isPointInPlacement(b, p[0], p[2]), false, `road point inside ${b.alias}`);
+  }
+}
+
+// Every authored coordinate is bounds-checked with its own span.
+assert.throws(
+  () => parseWorldSource(world('poi lost { asset = crate; at = (300, 0); }', ''), 'w.ashfox'),
+  failsWith('world.bounds', 'line:6:1'),
+);
+assert.throws(
+  () =>
+    compileTestWorld(
+      parseWorldSource(
+        world(
+          'settlement edge { at = (60, 0); radius = 6; place hall as a { offset = (2, 0, 0); facing = east; } }',
+        ),
+        'w.ashfox',
+      ),
+      HALL,
+    ),
+  failsWith('world.bounds'),
+  'a footprint corner past the map edge fails',
+);
+const inBounds = compileTestWorld(
+  parseWorldSource(world('poi crate_a { asset = crate; at = (63, -64); }', ''), 'w.ashfox'),
+);
+const poiChunks = buildWorldGltfBundle(inBounds).chunks.filter((c) => c.meta.poiCount > 0);
+assert.equal(poiChunks.length, 1, 'an in-bounds edge POI lands in exactly one chunk');
+
+// Directory compile resolves the import to the structure's id and declared size.
+const wsCfg = JSON.stringify({
+  format: 'ashfox-workspace',
+  version: 2,
+  name: 'settle_ws',
+  packages: [
+    {
+      name: 'settle_ws',
+      root: 'assets',
+      manifest: {
+        format: 'ashfox-package',
+        version: 1,
+        dependencies: [],
+        entries: [
+          { name: 'settle_probe', path: 'worlds/settle_probe.ashfox' },
+          { name: 'long_hall', path: 'structures/hall.ashfox' },
+        ],
+        modules: [],
+      },
+    },
+  ],
+  include: ['assets/**/*.ashfox'],
+  ignore: [],
+  build: { directory: 'dist/build' },
+  exports: [],
+});
+const compiled = compileDirectoryWorkspace(wsCfg, [
+  {
+    path: 'assets/structures/hall.ashfox',
+    source:
+      'ashfox 1\nstructure long_hall {\n  size = (12b, 6b, 4b);\n  data_version = 3955;\n' +
+      '  palette { stone = "minecraft:stone_bricks"; }\n' +
+      '  box { from = (0b, 0b, 0b); to = (11b, 0b, 3b); block = stone; }\n}\n',
+  },
+  {
+    path: 'assets/worlds/settle_probe.ashfox',
+    source: world(
+      'settlement s { at = (0, 0); radius = 10; place hall as a { offset = (0, 0, 0); facing = west; } }',
+    ),
+  },
+]);
+assert.equal(compiled.ok, true, JSON.stringify(compiled.ok ? '' : compiled.diagnostics));
+if (compiled.ok) {
+  const product = compiled.products.find((p) => p.kind === 'world');
+  assert.ok(product && product.kind === 'world');
+  const p = product.world.settlements[0]!.placements[0]!;
+  assert.equal(p.structure, 'long_hall', 'the runtime instantiates the compiled structure id');
+  assert.deepEqual(p.footprint, [12, 4]);
+}
+
+// One encounter roll: deterministic, bounded, and the Godot/Unity helpers use the same stream.
+const zone = {
+  name: 'z',
+  spawnPoints: [
+    [0, 1, 0],
+    [4, 1, 4],
+    [8, 1, 8],
+  ] as const,
+  encounter: {
+    maxActive: 3,
+    entries: [
+      { model: 'wolf', weight: 0.3, countMin: 1, countMax: 5, time: 'any' },
+      { model: 'bear', weight: 0.7, countMin: 2, countMax: 2, time: 'night', crowd: 6 },
+    ],
+  },
+};
+for (let seed = -50; seed < 200; seed += 1) {
+  const a = rollWorldEncounter(zone, seed, 'any');
+  assert.deepEqual(a, rollWorldEncounter(zone, seed, 'any'));
+  assert.ok(a && a.count >= 1 && a.count <= 3);
+  if (a?.model === 'bear') assert.equal(a.count, 3, 'crowd overrides count, capped by maxActive');
+}
+assert.equal(
+  rollWorldEncounter(zone, 1, 'day')?.model,
+  'wolf',
+  'time filter removes night entries',
+);
+const gd = GD_WORLD_LINES.join('\n');
+const cs = CS_WORLD_TYPES.join('\n');
+for (const text of [gd, cs]) {
+  assert.match(text, /2654435769/);
+  assert.match(text, /<< 13/);
+  assert.match(text, />> 17/);
+  assert.match(text, /<< 5/);
+  assert.doesNotMatch(text, /RandomNumberGenerator|System\.Random/);
+}

@@ -10,8 +10,25 @@ const sha256 = (data: Uint8Array | string): string =>
     .update(typeof data === 'string' ? Buffer.from(data, 'utf8') : data)
     .digest('hex');
 
+const structureSource = (id: string, w: number, d: number): string =>
+  `ashfox 1\nstructure ${id} {\n  size = (${w}b, 4b, ${d}b);\n  data_version = 3955;\n` +
+  '  palette { stone = "minecraft:stone_bricks"; }\n' +
+  `  box { from = (0b, 0b, 0b); to = (${w - 1}b, 0b, ${d - 1}b); block = stone; }\n}\n`;
+
+const STRUCTURES = [
+  { name: 'tavern', source: structureSource('tavern', 9, 7) },
+  { name: 'blacksmith', source: structureSource('blacksmith', 7, 6) },
+];
+
+const MULTI_CHUNK_STRUCTURES = new Map([
+  ['tavern', { id: 'tavern', size: [9, 4, 7] as const }],
+  ['blacksmith', { id: 'blacksmith', size: [7, 4, 6] as const }],
+]);
+
 const MULTI_CHUNK_WORLD = `ashfox 1
 world parallel_vale {
+  import "../structures/tavern.ashfox" as tavern;
+  import "../structures/blacksmith.ashfox" as blacksmith;
   terrain {
     size = 256u;
     chunk_size = 64u;
@@ -40,14 +57,14 @@ world parallel_vale {
     radius = 18;
     safe_zone = 22;
     flatten { blend = 10; }
-    place tavern as inn { offset = (0, 0, 0); facing = south; footprint = (6, 6); }
+    place tavern as inn { offset = (0, 0, 0); facing = south; }
   }
   settlement ridge_keep {
     at = (46, -34);
     radius = 16;
     safe_zone = 20;
     flatten { blend = 10; }
-    place blacksmith as forge { offset = (0, 0, 0); facing = west; footprint = (6, 6); }
+    place blacksmith as forge { offset = (0, 0, 0); facing = west; }
   }
   road king_way {
     from = haven;
@@ -144,6 +161,17 @@ const makeWorldSnapshot = (name: string, source: string): Snapshot => {
           dependencies: [],
         },
       },
+      {
+        name: 'structures',
+        root: 'assets/structures',
+        manifest: {
+          format: 'ashfox-package',
+          version: 1,
+          entries: STRUCTURES.map((s) => ({ name: s.name, path: `${s.name}.ashfox` })),
+          modules: [],
+          dependencies: [],
+        },
+      },
     ],
     include: ['assets/**/*.ashfox'],
     ignore: [],
@@ -162,13 +190,19 @@ const makeWorldSnapshot = (name: string, source: string): Snapshot => {
     root: os.tmpdir(),
     configuration,
     config: JSON.parse(configuration) as Snapshot['config'],
-    files: [{ path: `assets/worlds/${name}.ashfox`, source }],
+    files: [
+      { path: `assets/worlds/${name}.ashfox`, source },
+      ...STRUCTURES.map((s) => ({ path: `assets/structures/${s.name}.ashfox`, source: s.source })),
+    ],
     hash: '',
   };
 };
 
 const runTests = async (): Promise<void> => {
-  const product = compileWorld(parseWorldSource(MULTI_CHUNK_WORLD, 'parallel_vale.ashfox'));
+  const product = compileWorld(parseWorldSource(MULTI_CHUNK_WORLD, 'parallel_vale.ashfox'), {
+    structures: MULTI_CHUNK_STRUCTURES,
+    file: 'parallel_vale.ashfox',
+  });
   assert.equal(product.heightfield.chunksPerAxis, 4);
 
   const singleBundle = await compileWorldBundleParallel(product, { singleThreaded: true });
@@ -178,7 +212,10 @@ const runTests = async (): Promise<void> => {
   assertBundlesBitIdentical(singleBundle, sabBundle, 'SharedArrayBuffer');
   assertBundlesBitIdentical(singleBundle, transferBundle, 'Transferable fallback');
 
-  const smallProduct = compileWorld(parseWorldSource(SMALL_WORLD, 'tiny_isle.ashfox'));
+  const smallProduct = compileWorld(parseWorldSource(SMALL_WORLD, 'tiny_isle.ashfox'), {
+    structures: new Map(),
+    file: 'tiny_isle.ashfox',
+  });
   const smallSingle = await compileWorldBundleParallel(smallProduct, { singleThreaded: true });
   const smallAuto = await compileWorldBundleParallel(smallProduct, { useSharedArrayBuffer: true });
   assertBundlesBitIdentical(smallSingle, smallAuto, '1-chunk fallback');

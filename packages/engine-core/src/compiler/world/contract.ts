@@ -115,12 +115,23 @@ export interface WorldCompiledPoi {
   readonly scale: number;
 }
 
+/** A structure a world imports: its compiled id and declared block size (1 block = 1 m). */
+interface WorldStructureRef {
+  readonly id: string;
+  readonly size: readonly [number, number, number];
+}
+
+/** Resolved world structure imports keyed by import alias. */
+export type WorldStructureCatalog = ReadonlyMap<string, WorldStructureRef>;
+
 export interface WorldCompiledPlacement {
   readonly settlement: string;
+  /** Compiled structure id the runtime instantiates. */
   readonly structure: string;
   readonly alias: string;
   readonly position: readonly [number, number, number];
   readonly facingDeg: number;
+  /** Structure-local `[width, depth]` from the compiled structure size, rotated by `facingDeg`. */
   readonly footprint: readonly [number, number];
   readonly padElevation: number;
   readonly maxClearanceDelta: number;

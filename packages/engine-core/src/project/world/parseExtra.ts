@@ -30,7 +30,7 @@ import {
 } from './parseSpec';
 
 const CLUSTER_KEYS = new Set(['radius', 'count', 'spacing']);
-const PLACE_KEYS = new Set(['offset', 'facing', 'footprint']);
+const PLACE_KEYS = new Set(['offset', 'facing']);
 const CAVE_KEYS = new Set(['entrance', 'path', 'radius', 'kind']);
 const BRIDGE_KEYS = new Set(['on', 'at', 'span', 'width', 'style']);
 const POI_KEYS = new Set(['asset', 'at', 'facing', 'scale']);
@@ -54,7 +54,7 @@ export const parsePlacementStmt = (stmt: AshfoxBareStmt, file: string): WorldPla
     alias: readIdent(exprs[2]!, file, 'placement alias'),
     offset: props.has('offset') ? readOffsetVec3(props.get('offset')!, file) : ([0, 0, 0] as const),
     facingDeg: props.has('facing') ? readFacingDeg(props.get('facing')!, file) : 0,
-    footprint: props.has('footprint') ? readVec2(props.get('footprint')!, file) : ([8, 8] as const),
+    span: stmt.span,
   };
 };
 

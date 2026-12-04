@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { parseWorldSource } from '../../src/project/world';
-import { compileWorld } from '../../src/compiler/world';
+import { compileTestWorld } from '../support/world';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import {
   buildGreedyVoxelRegionMesh,
@@ -21,6 +21,9 @@ const sha256 = (data: Uint8Array | string): string =>
 
 const FROSTSPIRE_WORLD = `ashfox 1
 world frostspire_basin {
+  import "./tavern.ashfox" as tavern;
+  import "./guild_hall.ashfox" as guild_hall;
+  import "./watchtower.ashfox" as watchtower;
   terrain {
     size = 256u;
     chunk_size = 64u;
@@ -59,15 +62,15 @@ world frostspire_basin {
     radius = 22;
     safe_zone = 26;
     flatten { blend = 14; }
-    place tavern as north_tavern { offset = (-4, 0, -4); facing = south; footprint = (8, 8); }
-    place guild_hall as hall { offset = (8, 0, 6); facing = west; footprint = (10, 8); }
+    place tavern as north_tavern { offset = (-4, 0, -4); facing = south; }
+    place guild_hall as hall { offset = (8, 0, 6); facing = west; }
   }
   settlement spire_outpost {
     at = (64, -44);
     radius = 16;
     safe_zone = 20;
     flatten { blend = 10; }
-    place watchtower as gate_tower { offset = (0, 0, 0); facing = south; footprint = (6, 6); }
+    place watchtower as gate_tower { offset = (0, 0, 0); facing = south; }
   }
   road king_road {
     from = greenvale;
@@ -121,6 +124,8 @@ world frostspire_basin {
 
 const ARCHIPELAGO_WORLD = `ashfox 1
 world shattered_realms {
+  import "./harbor_inn.ashfox" as harbor_inn;
+  import "./outpost.ashfox" as outpost;
   terrain {
     size = 512u;
     chunk_size = 128u;
@@ -171,14 +176,14 @@ world shattered_realms {
     radius = 22;
     safe_zone = 26;
     flatten { blend = 14; }
-    place harbor_inn as harbor { offset = (0, 0, 0); facing = east; footprint = (8, 8); }
+    place harbor_inn as harbor { offset = (0, 0, 0); facing = east; }
   }
   settlement mesa_camp {
     at = (-112, 84);
     radius = 18;
     safe_zone = 22;
     flatten { blend = 12; }
-    place outpost as mesa_gate { offset = (0, 0, 0); facing = north; footprint = (6, 6); }
+    place outpost as mesa_gate { offset = (0, 0, 0); facing = north; }
   }
   road west_tradeway {
     from = port_haven;
@@ -212,7 +217,7 @@ world shattered_realms {
 
 const runTests = async (): Promise<void> => {
   const frostUnit = parseWorldSource(FROSTSPIRE_WORLD, 'frostspire.ashfox');
-  const frostProd = compileWorld(frostUnit);
+  const frostProd = compileTestWorld(frostUnit);
   const frostBundleA = buildWorldGltfBundle(frostProd);
   const frostBundleB = buildWorldGltfBundle(frostProd);
 
@@ -257,7 +262,7 @@ const runTests = async (): Promise<void> => {
   assert.equal(frostAudit.passed, true, JSON.stringify(frostAudit.hardGates));
 
   const archUnit = parseWorldSource(ARCHIPELAGO_WORLD, 'archipelago.ashfox');
-  const archProd = compileWorld(archUnit);
+  const archProd = compileTestWorld(archUnit);
   const archBundle = buildWorldGltfBundle(archProd);
   assert.equal(archBundle.chunks.length, 16);
   assert.equal(archBundle.canopyGlbBytes, undefined);
@@ -276,7 +281,7 @@ world odd_extent {
 }`,
     'odd.ashfox',
   );
-  const oddProd = compileWorld(oddUnit);
+  const oddProd = compileTestWorld(oddUnit);
   const oddLod2 = buildGreedyVoxelRegionMesh(oddProd, -130, -130, 130, 4, 4);
   for (let i = 0; i < oddLod2.terrain.positions.length; i += 3) {
     const px = oddLod2.terrain.positions[i]!;
@@ -306,7 +311,7 @@ world wide_hills {
 }`,
     'wide.ashfox',
   );
-  const wideProd = compileWorld(wideUnit);
+  const wideProd = compileTestWorld(wideUnit);
   assert.ok(wideProd.scatters.length >= 20, 'wide world should place scatter props');
   for (const inst of wideProd.scatters) {
     const colY = sampleVoxelColumnElevation(
@@ -352,7 +357,7 @@ world wide_hills {
   assert.ok(minW < 0.9, `expected full 360deg yaw distribution (min |w|=${minW})`);
 
   // Verify flat chunk bounds still include terrain skirts below ground and scatter meshes above ground
-  const flatScatterProd = compileWorld(
+  const flatScatterProd = compileTestWorld(
     parseWorldSource(
       `ashfox 1
 world flat_bounds {
@@ -374,7 +379,7 @@ world flat_bounds {
 
   const makeSurfaceWorld = (surface: string) =>
     buildWorldGltfBundle(
-      compileWorld(
+      compileTestWorld(
         parseWorldSource(
           `ashfox 1
 world road_${surface} {
@@ -395,7 +400,7 @@ world road_${surface} {
   );
 
   const quickWorld = (id: string, body: string) =>
-    compileWorld(parseWorldSource(`ashfox 1\nworld ${id} { ${body} }`, `${id}.ashfox`));
+    compileTestWorld(parseWorldSource(`ashfox 1\nworld ${id} { ${body} }`, `${id}.ashfox`));
   const oceanWorld = quickWorld(
     'deep_sea',
     'terrain { size = 64u; chunk_size = 64u; sea_level = 0; ocean_floor = -24; seed = 3; } region shoal { landform = basin; at = (0, 0); radius = 12; elevation = -16; climate = temperate; }',

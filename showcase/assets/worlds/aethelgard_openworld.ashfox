@@ -1,5 +1,8 @@
 ashfox 1
 world aethelgard_openworld {
+  import "../structures/tavern.ashfox" as tavern;
+  import "../structures/blacksmith.ashfox" as blacksmith;
+  import "../structures/dungeon_gate.ashfox" as dungeon_gate;
   outputs = [glb];
 
   preview vista { camera = perspective; azimuth = 38; elevation = 24; zoom = 1.05; width = 640; height = 400; }
@@ -64,8 +67,8 @@ world aethelgard_openworld {
     radius = 22;
     safe_zone = 26;
     flatten { blend = 14; }
-    place tavern as golden_flagon { offset = (-4, 0, -4); facing = south; footprint = (8, 8); }
-    place blacksmith as royal_anvil { offset = (8, 0, 4); facing = west; footprint = (7, 7); }
+    place tavern as golden_flagon { offset = (-10, 0, -4); facing = south; }
+    place blacksmith as royal_anvil { offset = (8, 0, 4); facing = west; }
   }
 
   settlement harbor_keep {
@@ -73,7 +76,7 @@ world aethelgard_openworld {
     radius = 16;
     safe_zone = 20;
     flatten { blend = 12; }
-    place dungeon_gate as east_arch { offset = (0, 0, 0); facing = west; footprint = (8, 6); }
+    place dungeon_gate as east_arch { offset = (0, 0, 0); facing = west; }
   }
 
   road king_highway {

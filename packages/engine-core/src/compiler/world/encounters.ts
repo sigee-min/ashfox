@@ -1,6 +1,7 @@
 import { round2 } from '@ashfox/internal-contracts';
 import type { WorldSourceUnit } from '../../project/world/contract';
 import type { WorldCompiledSettlement, WorldCompiledZone } from './contract';
+import { isPointInPlacement } from './footprint';
 import { sampleVoxelColumnElevation } from './noise';
 import { isWaterCell } from './walkability';
 
@@ -26,12 +27,7 @@ const isSafeSpawnCoord = (
   for (const s of settlements) {
     if (danger > 0 && Math.hypot(wx - s.at[0], wz - s.at[1]) <= s.safeZone) return false;
     for (const p of s.placements) {
-      if (
-        Math.abs(wx - p.position[0]) <= p.footprint[0] * 0.5 + 0.5 &&
-        Math.abs(wz - p.position[2]) <= p.footprint[1] * 0.5 + 0.5
-      ) {
-        return false;
-      }
+      if (isPointInPlacement(p, wx, wz, 0.5)) return false;
     }
   }
   return true;

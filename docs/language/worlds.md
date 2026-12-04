@@ -9,7 +9,7 @@ Native world files use `ashfox 1` followed by `world <name> { ... }` under `asse
 | `terrain { ... }`           | `size`, `chunk_size`, `streaming`, `sea_level`, `ocean_floor`, `seed`, `edge = landlocked \| ocean` (defaults to `landlocked` when any region uses `basin`/`alpine_valley`/`canyon`, else `ocean`), `erosion { hydraulic; thermal; }`, `hydrology { rivers; lakes; }`                                                           |
 | `atmosphere { ... }`        | `preset = golden_hour \| clear_day \| overcast \| twilight`, `sun_elevation`, `sun_azimuth`, `fog_color`, `fog_density`, optional `clouds { altitude; coverage; }`, optional `valley_mist { altitude; density; }`                                                                                                               |
 | `region <name> { ... }`     | `landform = continent \| island \| archipelago \| basin \| alpine_valley \| canyon \| caldera \| ridged_spire`, `at = (x, z)`, `radius`, `elevation`, `climate = tundra \| temperate \| arid \| tropical \| volcanic`, `blend`, optional `[0, 1]` knobs: `coastal_plain` (`0.45`), `coast_warp` (`0.30`), `ruggedness` (`0.50`) |
-| `settlement <name> { ... }` | `at`, `radius`, `safe_zone`, `flatten { blend; elevation?; }`, `place <structure> as <alias> { offset; facing; footprint; }`                                                                                                                                                                                                    |
+| `settlement <name> { ... }` | `at`, `radius`, `safe_zone`, `flatten { blend; elevation?; }`, `place <imported structure> as <alias> { offset; facing; }`                                                                                                                                                                                                      |
 | `road <name> { ... }`       | `from`, `through = [...]`, `to`, `width`, `max_slope`, `surface = cobble \| dirt \| stone \| gravel \| sand`                                                                                                                                                                                                                    |
 | `route <name> { ... }`      | `kind = trade \| patrol \| ferry \| trail \| caravan`, `from`, `through`, `to`, `width`, `max_slope`, `surface`                                                                                                                                                                                                                 |
 | `bridge <name> { ... }`     | `on = <road>`, `at = (x, z)`, `span`, `width?`, `style = arch \| timber`                                                                                                                                                                                                                                                        |
@@ -23,13 +23,14 @@ Scatter `biome` ids are closed and matched exactly: `ocean_floor`, `beach_sand`,
 
 Build budgets are closed ranges checked at parse time with `world.syntax`: `terrain size` is `64u`..`2048u` (the horizon keeps at most 128 columns per axis), the heightfield is at most 1025 samples per axis (`size / chunk_size * chunk_quads + 1`), LOD0 terrain is at most 1024 columns per axis (a `chunk_size` of 64 or less meshes 1 m columns), and every authored height (`sea_level`, `ocean_floor`, region, world, settlement and landmark `elevation`) is within `[-512, 512]`.
 
-Worlds take no `import` statements: no world block consumes an imported declaration, so an `import` fails with `world.import` instead of compiling as a silent no-op.
+World `import` statements name relative structure sources (`import "../structures/tavern.ashfox" as tavern;`) and are consumed only by settlement `place`; a non-relative, unresolved, size-less or unused import, or a `place` naming no import, fails with `world.import`. A placement's footprint is the imported structure's declared `size` (width x depth, rotated by `facing`); it is never authored. Overlapping placements fail with `world.layout`, roads enter a settlement at its pad edge and route around structure footprints, and every authored coordinate must lie inside the terrain square `[-size/2, size/2)` or the source fails with `world.bounds`. Zone `rollEncounter` helpers in every runtime SDK share one xorshift32 roll.
 
 ## Example
 
 ```ashfox
 ashfox 1
 world greenvale {
+  import "../structures/tavern.ashfox" as tavern;
   terrain {
     size = 256u;
     chunk_size = 64u;
@@ -53,7 +54,7 @@ world greenvale {
     radius = 18;
     safe_zone = 22;
     flatten { blend = 12; }
-    place tavern as north_inn { offset = (0, 0, 0); facing = south; footprint = (8, 8); }
+    place tavern as north_inn { offset = (0, 0, 0); facing = south; }
   }
   road king_road {
     from = town;

@@ -4,6 +4,7 @@ import {
   type WorldCompiledPlacement,
   type WorldProduct,
 } from '../../compiler/world/contract';
+import { placementCorners } from '../../compiler/world/footprint';
 import { measureRoadTerrainSlope, sampleGridBilinear } from '../../compiler/world/noise';
 import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf';
 import type { WorldScatterSpec } from '../../project/world/contract';
@@ -67,14 +68,9 @@ const MAX_HORIZON_DRAW_CALLS = 2;
 
 const placementClearanceDelta = (p: WorldCompiledPlacement, product: WorldProduct): number => {
   const hf = product.heightfield;
-  const hw = p.footprint[0] * 0.5;
-  const hd = p.footprint[1] * 0.5;
   const corners: readonly (readonly [number, number])[] = [
     [p.position[0], p.position[2]],
-    [p.position[0] - hw, p.position[2] - hd],
-    [p.position[0] + hw, p.position[2] - hd],
-    [p.position[0] - hw, p.position[2] + hd],
-    [p.position[0] + hw, p.position[2] + hd],
+    ...placementCorners(p),
   ];
   let maxDelta = 0;
   for (const [sx, sz] of corners) {

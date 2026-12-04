@@ -29,6 +29,8 @@ interface RoadRouteOptions {
   readonly waterLevel: Float32Array;
   readonly bridges: readonly RoadBridgeZone[];
   readonly lockedPads: Uint8Array;
+  /** Cells under a placed structure footprint: never entered by the route. */
+  readonly buildings?: Uint8Array;
   readonly gridSize: number;
   readonly size: number;
   readonly cellSize: number;
@@ -111,7 +113,7 @@ const relaxAStarNeighbors = (
     const nz = cz + dz;
     if (nx < 0 || nz < 0 || nx >= opts.gridSize || nz >= opts.gridSize) continue;
     const nIdx = nz * opts.gridSize + nx;
-    if (closed[nIdx]) continue;
+    if (closed[nIdx] || opts.buildings?.[nIdx]) continue;
     const turnPen = computeHeadingPenalty(opts, parent, cur, cx, cz, dx, dz, step);
     const tentative = gScore[cur]! + edgeTraversalCost(opts, cur, nIdx, step) + turnPen;
     if (tentative < gScore[nIdx]!) {

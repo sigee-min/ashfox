@@ -342,6 +342,13 @@ export const assembleWorldGltfBundle = (
   prebuiltCanopy?: Uint8Array,
 ): WorldGltfBundle => {
   const chunks = [...rawChunks].sort((a, b) => a.cz - b.cz || a.cx - b.cx);
+  // The manifest lists every POI; each must be drawn by exactly one chunk.
+  const chunkPois = chunks.reduce((sum, c) => sum + c.meta.poiCount, 0);
+  if (chunkPois !== product.pois.length) {
+    throw new Error(
+      `World ${product.id}: ${product.pois.length} manifest POIs but ${chunkPois} chunk POIs`,
+    );
+  }
   const horizonGlbBytes = prebuiltHorizon ?? buildWorldHorizonGlb(product);
   const canopyGlbBytes =
     prebuiltCanopy !== undefined ? prebuiltCanopy : buildDeclaredCanopyGlb(product);
