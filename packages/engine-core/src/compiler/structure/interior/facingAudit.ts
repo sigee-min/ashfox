@@ -46,7 +46,7 @@ interface AuditCtx {
 const buildAuditCtx = (room: InteriorRoomInput, ir: InteriorSubVoxelIR): AuditCtx => {
   const nonPropBoxes = ir.boxes.filter((b) => {
     const tag = b.semantic_tag ?? '';
-    return !tag.startsWith('prop:') && !tag.startsWith('story:');
+    return !tag.startsWith('prop:') && !tag.startsWith('story:') && !tag.startsWith('clutter:');
   });
   return {
     env: buildInteriorEnv(room, nonPropBoxes),

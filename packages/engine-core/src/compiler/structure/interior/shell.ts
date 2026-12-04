@@ -1,4 +1,4 @@
-import type { IntVec3 } from '../../../project/structure/contract';
+import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
 import type { StructureRoomMeta } from '../contract';
 import {
   type BaseboardStyle,
@@ -7,21 +7,28 @@ import {
   type InteriorArchitectureSpec,
   type InteriorOpeningSpan,
   type InteriorRoomInput,
+  type InteriorVolumeSpec,
   type MoldingStyle,
   type StyleDna,
   type StyleDnaArch,
   type SubVoxelBoxIR,
   type WainscotStyle,
 } from './contract';
+import { hashSeed01, moodEmissivePalette } from './propsGeo';
 import {
   U,
   bx,
+  cornerClear,
   emitBaseAndMold,
   emitCeiling,
   emitWainscot,
+  isOpeningAt,
+  roomCorners,
   roomWallCoords,
+  st,
   type B6,
   type TileTuple,
+  type WallSpan,
 } from './shellTrim';
 import { resolvePlatformRect } from './zoneRect';
 import { packCellKey } from '../tiles/voxelKey';
@@ -87,13 +94,23 @@ export const resolveInteriorArchitecture = (
   spec?: Partial<InteriorArchitectureSpec>,
 ): InteriorArchitectureSpec => {
   const base = DEFAULT_ARCHITECTURE_BY_ARCH[dna.arch];
-  const stripColor = spec?.strip_light_color ?? base.strip_light_color;
+  const baseboard = spec?.baseboard ?? base.baseboard;
+  const molding = spec?.molding ?? base.molding ?? 'none';
+  const ceiling = spec?.ceiling ?? base.ceiling;
+  const needsStrip =
+    baseboard === 'led_strip' ||
+    molding === 'strip_light' ||
+    molding === 'neon_channel' ||
+    (ceiling === 'coffered' && (dna.arch === 'modern' || dna.arch === 'scifi'));
+  const stripColor =
+    spec?.strip_light_color ??
+    (needsStrip ? moodEmissivePalette(dna.mood).strip : base.strip_light_color);
   return {
     floor_pattern: spec?.floor_pattern ?? base.floor_pattern,
-    baseboard: spec?.baseboard ?? base.baseboard,
+    baseboard,
     wainscot: spec?.wainscot ?? base.wainscot,
-    molding: spec?.molding ?? base.molding ?? 'none',
-    ceiling: spec?.ceiling ?? base.ceiling,
+    molding,
+    ceiling,
     ...(spec?.trim_tile ? { trim_tile: spec.trim_tile } : {}),
     ...(spec?.accent_color ? { accent_color: spec.accent_color } : {}),
     ...(stripColor ? { strip_light_color: stripColor } : {}),
@@ -208,6 +225,196 @@ const emitFloorPattern = (
   return out;
 };
 
+const emitCornerPosts = (
+  from: IntVec3,
+  to: IntVec3,
+  openings: readonly InteriorOpeningSpan[],
+  baseH: number,
+  arch: InteriorArchitectureSpec,
+  p: TileTuple,
+): readonly SubVoxelBoxIR[] => {
+  const [fy, cy] = [(from[1] + 1) * U, to[1] * U];
+  if (cy - fy < 32) return [];
+  const tl = arch.baseboard === 'stone_plinth' ? p[4] : p[2];
+  const out: SubVoxelBoxIR[] = [];
+  for (const c of roomCorners(from, to, 1.5)) {
+    if (!cornerClear(c, openings, from[1] + 1, to[1] - 1)) continue;
+    out.push(bx(`cp_${c.key}`, [c.x0, fy + baseH, c.z0, c.x1, cy - 0.5, c.z1], tl, 'corner_post'));
+    const [cx0, cx1] = [
+      c.x0 === (from[0] + 1) * U ? c.x0 : c.x0 - 0.35,
+      c.x1 === to[0] * U ? c.x1 : c.x1 + 0.35,
+    ];
+    const [cz0, cz1] = [
+      c.z0 === (from[2] + 1) * U ? c.z0 : c.z0 - 0.35,
+      c.z1 === to[2] * U ? c.z1 : c.z1 + 0.35,
+    ];
+    out.push(bx(`cp_cap_${c.key}`, [cx0, cy - 3.0, cz0, cx1, cy - 0.5, cz1], p[2], 'corner_post'));
+  }
+  return out;
+};
+
+const isVolumeBlockedWallCell = (
+  volumes: readonly InteriorVolumeSpec[],
+  from: IntVec3,
+  wall: CardinalFacing,
+  u: number,
+): boolean => {
+  const ax = wall === 'north' || wall === 'south';
+  const baseU = (ax ? from[0] : from[2]) + 1;
+  return volumes.some((v) => {
+    if (v.kind === 'alcove' && v.wall === wall) {
+      return u >= baseU + v.at_u && u < baseU + v.at_u + v.width_b;
+    }
+    return v.kind === 'mezzanine' && v.on === wall;
+  });
+};
+
+const sconceBoxes = (
+  wc: WallSpan,
+  u: number,
+  fy: number,
+  p: TileTuple,
+  dna: StyleDna,
+  out: SubVoxelBoxIR[],
+): void => {
+  const [u0, lampColor] = [u * U, moodEmissivePalette(dna.mood).lamp];
+  const id = `ws_${wc.wall}_${u}`;
+  out.push(
+    st(`${id}_bp`, wc, [u0 + 6.5, u0 + 9.5, fy + 33, fy + 40, 0.9], p[4], 'wall_sconce'),
+    st(
+      `${id}_arm`,
+      wc,
+      [u0 + 7.3, u0 + 8.7, fy + 35, fy + 36.2, 1.75, 0.85],
+      'iron_flue',
+      'wall_sconce',
+    ),
+    st(
+      `${id}_gl`,
+      wc,
+      [u0 + 6.7, u0 + 9.3, fy + 36.2, fy + 39.5, 1.95, 0.9],
+      'stained_glass',
+      'wall_sconce',
+      'emissive',
+      lampColor,
+    ),
+    st(
+      `${id}_cp`,
+      wc,
+      [u0 + 6.3, u0 + 9.7, fy + 39.5, fy + 40.5, 1.98, 0.75],
+      'iron_flue',
+      'wall_sconce',
+    ),
+  );
+};
+
+const frameBoxes = (
+  wc: WallSpan,
+  u: number,
+  fy: number,
+  p: TileTuple,
+  dna: StyleDna,
+  out: SubVoxelBoxIR[],
+): void => {
+  const u0 = u * U;
+  const art =
+    dna.arch === 'scifi'
+      ? 'anodized_metal'
+      : dna.arch === 'modern'
+        ? 'plaster_white'
+        : dna.arch === 'japanese'
+          ? 'plaster_cream'
+          : 'carpet_red';
+  const id = `wf_${wc.wall}_${u}`;
+  out.push(
+    st(`${id}_fr`, wc, [u0 + 3.5, u0 + 12.5, fy + 32.5, fy + 41.5, 1.1], p[2], 'wall_frame'),
+    st(`${id}_art`, wc, [u0 + 4.6, u0 + 11.4, fy + 33.6, fy + 40.4, 1.5, 1.1], art, 'wall_frame'),
+  );
+};
+
+const shelfBoxes = (
+  wc: WallSpan,
+  u: number,
+  sy: number,
+  p: TileTuple,
+  dna: StyleDna,
+  out: SubVoxelBoxIR[],
+): void => {
+  const u0 = u * U;
+  const id = `wsh_${wc.wall}_${u}`;
+  const itemTile =
+    dna.arch === 'scifi' ? 'iron_block' : dna.arch === 'modern' ? 'smooth_stone' : 'terracotta';
+  out.push(
+    st(`${id}_bl`, wc, [u0 + 2.6, u0 + 3.8, sy, sy + 1.8, 3.4], 'iron_flue', 'wall_shelf'),
+    st(`${id}_br`, wc, [u0 + 12.2, u0 + 13.4, sy, sy + 1.8, 3.4], 'iron_flue', 'wall_shelf'),
+    st(`${id}_pl`, wc, [u0 + 2.0, u0 + 14.0, sy + 1.8, sy + 3.2, 4.2], p[2], 'wall_shelf'),
+    st(`${id}_it`, wc, [u0 + 4.2, u0 + 6.6, sy + 3.2, sy + 6.4, 3.6, 1.0], itemTile, 'wall_shelf'),
+  );
+};
+
+const emitWallSpanDecor = (
+  wc: WallSpan,
+  openings: readonly InteriorOpeningSpan[],
+  volumes: readonly InteriorVolumeSpec[],
+  from: IntVec3,
+  to: IntVec3,
+  dna: StyleDna,
+  p: TileTuple,
+  seed: number,
+  shelfBudget: number,
+  out: SubVoxelBoxIR[],
+): number => {
+  const fy = (from[1] + 1) * U;
+  const tallForShelf = to[1] * U - fy >= 56;
+  const shelfY = to[1] * U - fy >= 64 ? fy + 44.0 : fy + 38.0;
+  let wallSconces = 0;
+  let shelves = 0;
+  for (let u = wc.uMin + 1; u <= wc.uMax - 1; u += 1) {
+    if (isOpeningAt(openings, wc.wall, u, from[1] + 1, to[1] - 1)) continue;
+    if (isVolumeBlockedWallCell(volumes, from, wc.wall, u)) continue;
+    const roll = Math.floor(hashSeed01(seed, `wd:${wc.wall}:${u}`) * 6);
+    if (u % 3 === (wc.uMin + 1) % 3 && wallSconces < 2) {
+      sconceBoxes(wc, u, fy, p, dna, out);
+      wallSconces += 1;
+    } else if (roll === 3 && tallForShelf && shelves < shelfBudget) {
+      shelfBoxes(wc, u, shelfY, p, dna, out);
+      shelves += 1;
+    } else if (roll <= 2) {
+      frameBoxes(wc, u, fy, p, dna, out);
+    }
+  }
+  return shelves;
+};
+
+const emitWallDecor = (
+  walls: readonly WallSpan[],
+  openings: readonly InteriorOpeningSpan[],
+  volumes: readonly InteriorVolumeSpec[],
+  from: IntVec3,
+  to: IntVec3,
+  dna: StyleDna,
+  p: TileTuple,
+  seed: number,
+): readonly SubVoxelBoxIR[] => {
+  if (to[1] * U - (from[1] + 1) * U < 48) return [];
+  const out: SubVoxelBoxIR[] = [];
+  let shelfBudget = 2;
+  for (const wc of walls) {
+    shelfBudget -= emitWallSpanDecor(
+      wc,
+      openings,
+      volumes,
+      from,
+      to,
+      dna,
+      p,
+      seed,
+      shelfBudget,
+      out,
+    );
+  }
+  return out;
+};
+
 /** Generates the 5-layer interior architectural shell and checks exterior corbel guard. */
 export const buildInteriorShell = (
   input: InteriorRoomInput,
@@ -220,9 +427,11 @@ export const buildInteriorShell = (
   const [from, to, ops] = [input.bounds_from, input.bounds_to, input.openings];
   const boxes: SubVoxelBoxIR[] = [
     ...emitFloorPattern(from, to, arch.floor_pattern, p, collectSunkenMask(input)),
-    ...emitBaseAndMold(walls, ops, from[1], to[1], arch, p),
+    ...emitBaseAndMold(walls, ops, from[1], to[1], arch, p, from, to),
     ...emitWainscot(walls, ops, from[1], to[1], baseH, arch.wainscot, p),
-    ...emitCeiling(from, to, arch.ceiling, p),
+    ...emitCornerPosts(from, to, ops, baseH, arch, p),
+    ...emitWallDecor(walls, ops, input.volumes, from, to, input.style_dna, p, input.seed),
+    ...emitCeiling(from, to, arch.ceiling, p, arch.strip_light_color),
   ];
   const guard = filterSafeExteriorCorbels(
     corbelCandidates,
