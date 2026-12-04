@@ -1,5 +1,5 @@
 import type { Vec3 } from '../../../model/identity';
-import { linearToSrgb, srgbToLinear } from '../../../textures/oklch';
+import { linearChannelToSrgb, srgbChannelToLinear } from '../../../textures/colorSpace';
 import { rasterizeCanonicalTexture } from '../../../textures/textureRecipe/raster';
 import type { NormalPatternKind } from '../../../textures/normalMap';
 import type { PlayableCollider } from '../contract';
@@ -178,13 +178,19 @@ export const tileMeanSrgb = (tileId: string, seed: number): Vec3 | null => {
   let [lr, lg, lb, w] = [0, 0, 0, 0];
   for (let i = 0; i < TILE_PX * TILE_PX * 4; i += 4) {
     if (bytes.at(i + 3) === 0) continue;
-    lr += srgbToLinear(bytes.at(i)! / 255);
-    lg += srgbToLinear(bytes.at(i + 1)! / 255);
-    lb += srgbToLinear(bytes.at(i + 2)! / 255);
+    lr += srgbChannelToLinear(bytes.at(i)! / 255);
+    lg += srgbChannelToLinear(bytes.at(i + 1)! / 255);
+    lb += srgbChannelToLinear(bytes.at(i + 2)! / 255);
     w += 1;
   }
   const out: Vec3 | null =
-    w > 0 ? [linearToSrgb(lr / w), linearToSrgb(lg / w), linearToSrgb(lb / w)] : null;
+    w > 0
+      ? [
+          linearChannelToSrgb(lr / w),
+          linearChannelToSrgb(lg / w),
+          linearChannelToSrgb(lb / w),
+        ]
+      : null;
   ALBEDO_CACHE.set(key, out);
   return out;
 };

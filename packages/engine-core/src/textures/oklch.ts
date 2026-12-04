@@ -24,17 +24,6 @@ export interface OklchColor {
   readonly h: number;
 }
 
-<<<<<<< ours
-=======
-/** sRGB transfer decode for one [0..1] channel. */
-export const srgbToLinear = (c: number): number =>
-  c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-
-/** sRGB transfer encode for one linear channel, clamped to [0..1]. */
-export const linearToSrgb = (c: number): number =>
-  c <= 0.0031308 ? c * 12.92 : 1.055 * clamp01(c) ** (1 / 2.4) - 0.055;
-
->>>>>>> theirs
 const HEX_DIGITS = '0123456789abcdef';
 
 /** Parse a #rrggbb hex string to normalized [0..1] RGB triple. */

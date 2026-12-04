@@ -1,11 +1,8 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
 import { bakeClip } from '../../../animation/bake';
-<<<<<<< ours
 import { hasLargeEulerStep } from '../../../animation/layers';
-=======
 import { gaitFootLimbId } from '../../../animation/gait';
->>>>>>> theirs
 import {
   conjugateQuat,
   mulQuat,
@@ -487,16 +484,12 @@ export const bakeInstantiatedMotion = (
   lowerStatic: (channel: InstantiatedMotionChannel) => TransformChannel | null,
 ): AnimationClip | null => {
   const location: Location = { path: motion.sourcePath, span: motion.span };
-<<<<<<< ours
   const steps = staticStepChannels(motion);
   const besideBake: StaticBesideBake = {
     keys: new Set(steps.map((channel) => `${channel.targetBoneId}:${channel.property}`)),
     channels: steps.flatMap((channel) => lowerStatic(channel) ?? []),
   };
-  const rigSpec = buildRigSpec(ir, bones, semanticToId, motion);
-=======
   const rigSpec = buildRigSpec(ir, bones, semanticToId, motion, duration);
->>>>>>> theirs
   const clipSpec: ClipSpec = {
     id: clipId,
     name: motion.symbol.name,

@@ -1,9 +1,6 @@
 import type { AnimationClip, AnimationTriggerTrack, TransformChannel } from '../../model';
-<<<<<<< ours
 import { rotationValueKinds, targetRotationChannel } from '../minecraftRotation';
-=======
 import { minecraftCueTracks } from './minecraftCues';
->>>>>>> theirs
 import { exportIssue, sortedById, timestampCollisionIndexes } from './shared';
 import type { AnimationExportIssue } from './types';
 

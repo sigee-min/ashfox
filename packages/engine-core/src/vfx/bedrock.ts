@@ -10,12 +10,8 @@ import {
   type VfxParticleShape,
   type VfxRecipe,
 } from './contract';
-<<<<<<< ours
-import { bakedParticleCount, emitterBirthWindow } from './particles';
-=======
 import { paletteRampStops } from './oklch';
-import { bakedParticleCount } from './particles';
->>>>>>> theirs
+import { bakedParticleCount, emitterBirthWindow } from './particles';
 
 /**
  * Minecraft Bedrock `.particle.json` lowering. This module is the single authority for
