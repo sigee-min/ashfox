@@ -52,15 +52,10 @@ structure storybook_cottage {
       interior {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { floor_pattern = herringbone; baseboard = trim; wainscot = paneled; ceiling = beamed; }
-        alcove hearth_niche { kind = fireplace; wall = north; at = 4; width = 3; height = 3; }
-        wall_line {
-          on = west;
-          shelving { size = (2, 1); }
-          cabinet { size = (2, 1); }
-        }
+        hearth_lounge parlor_hearth { on = nw; }
         centerpiece {
           on = sw;
-          dining_set tea_table { seats = 4; }
+          dining_set tea_table { size = (2, 1); seats = 2; facing = east; }
           story tea_ceremony { on = tea_table; }
         }
         drapery curtains { on = windows; tieback = true; color = "#c96f8b"; }
@@ -78,12 +73,7 @@ structure storybook_cottage {
           on = east;
           cabinet { size = (2, 1); }
         }
-        centerpiece {
-          on = west;
-          table herb_table { size = (2, 1); }
-          chair { on = south; }
-          story scholar_study { on = herb_table; }
-        }
+        study_nook herb_study { on = west; }
         drapery curtains { on = windows; tieback = true; color = "#99dec0"; }
         drapery vines { kind = vines; on = ceiling_span; }
         sun_shaft { enabled = true; sun_dir = (-0.32, -0.72, 0.58); intensity = 0.45; shaft_length = 4.5; }
@@ -127,12 +117,7 @@ structure storybook_cottage {
           on = east;
           cabinet { size = (2, 1); }
         }
-        centerpiece {
-          on = se;
-          table writing_desk { size = (2, 1); }
-          chair { on = west; }
-          story scholar_study { on = writing_desk; }
-        }
+        study_nook writing_nook { on = se; }
         drapery curtains { on = windows; tieback = true; color = "#c96f8b"; }
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, -0.55); intensity = 0.45; shaft_length = 4.5; }
       }

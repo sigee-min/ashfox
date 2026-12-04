@@ -7,7 +7,7 @@
     {
       "input": "showcase/.ashfoxworkspace",
       "ok": true,
-      "sourceHash": "sha256:dbb486642824b67701cb3757a21f71b3ca14b8b383635f9f102fa10a05a36c11",
+      "sourceHash": "sha256:b83b2730e401e74aafe1c64d38f08a43390bfb0a9fc16a60161d0e624107f75d",
       "products": [],
       "files": [
         {
@@ -104,7 +104,7 @@
         },
         {
           "path": "assets/voxel_game/game-assets/assets.json",
-          "sha256": "4a877715bfce7eb89a80afa41512a3d9bce0dabded0478b49b03cdeedce11b0a"
+          "sha256": "ccce8934fef42734a1975c72c193f8d0f760ddf8dca25b20db46e55f27608d77"
         },
         {
           "path": "assets/voxel_game/game-assets/audio/claw_hit/alternate.wav",
@@ -260,51 +260,51 @@
         },
         {
           "path": "assets/voxel_game/game-assets/structures/blacksmith/blacksmith.glb",
-          "sha256": "d2d94297dcbf9e8eddbfc8fc9669c9b87435aa263d8adbb0351cd412c4d9349e"
+          "sha256": "9df30f58de35119d7d5a27adc207122175a98f20530113f9a810610f7f046b99"
         },
         {
           "path": "assets/voxel_game/game-assets/structures/blacksmith/blacksmith.structure.json",
-          "sha256": "35bfc04cf2307b1612a180013f1f8fc96d2da4c4b06c562ca2883af99f505f0c"
+          "sha256": "c4aeefaf400b79018e170aee388e9212c2420e29a7518f28e9412ec4b5a5e943"
         },
         {
           "path": "assets/voxel_game/game-assets/structures/dungeon_gate/dungeon_gate.glb",
-          "sha256": "0dcb076a2f1f0761e5d1fa489464a46d0cae5365ececf0ebf8511f3090ccfdef"
+          "sha256": "9c90be48b49be1d925b6d19617c0f9ad1a90979cc211e3ef472cfbdbacd0bee1"
         },
         {
           "path": "assets/voxel_game/game-assets/structures/dungeon_gate/dungeon_gate.structure.json",
-          "sha256": "007332c0c309e7dab2c16d6b1c1d1722eb5f5d6c7a077896b83bcf035f44ce24"
+          "sha256": "5f97cc3397ac17a9385cde2fa4f8e69d683f6256f86a884745e50872479fa01b"
         },
         {
           "path": "assets/voxel_game/game-assets/structures/modern_gallery/modern_gallery.glb",
-          "sha256": "a1fd31e197e77e8480fa517228e16865f5fdc5a319cb29a6a6c16c8b526791ae"
+          "sha256": "cde81bcd85a2eab7d2033c3c7eb3c162c0805d34e9310e7d47fc6af3f76ce300"
         },
         {
           "path": "assets/voxel_game/game-assets/structures/modern_gallery/modern_gallery.structure.json",
-          "sha256": "e3c9c21248a84fb282d052f57881269f381d2375efe5acc4dac262474301eeba"
+          "sha256": "c94865c1b731f1bfce3d9737da65a21fd27370b86e1d09019c60985b099fda8d"
         },
         {
           "path": "assets/voxel_game/game-assets/structures/scifi_airlock/scifi_airlock.glb",
-          "sha256": "f90cf68c885f8b8b7ff9dd1fd94242587401eb6b3d5734d07e1cf788f67d6ea2"
+          "sha256": "309bc3516d95044d2e8fad3b432a46abb060256a8d21d1d5af1f0f1ae1a91f8d"
         },
         {
           "path": "assets/voxel_game/game-assets/structures/scifi_airlock/scifi_airlock.structure.json",
-          "sha256": "ad282eca040d609a50be0465e0c6a957c7d2081c6f1f5b1ac5f6af3a2aa3a9fd"
+          "sha256": "9a616fdc90a22872c4ac82d5b20192c39f4c94d07f1f2ce4db3a57993dd0c5fa"
         },
         {
           "path": "assets/voxel_game/game-assets/structures/survival_outpost/survival_outpost.glb",
-          "sha256": "3b3361b444e4f8b2d1d67410d919410c1d5b42efb2c248a1f3017de3a8d3b754"
+          "sha256": "df8af024470a7b5d7be4131540c1099f17fc976df1429fc3a23416b4974387e8"
         },
         {
           "path": "assets/voxel_game/game-assets/structures/survival_outpost/survival_outpost.structure.json",
-          "sha256": "a3330d97bcd6fbee3dc16f7e3022bdaf1b37bae303b6ac94f398dcc9a5d505e1"
+          "sha256": "eeaacbe6610d1c334d0c9a6f0ed40b47702238eb91c62688ba44b51dbba635e6"
         },
         {
           "path": "assets/voxel_game/game-assets/structures/tavern/tavern.glb",
-          "sha256": "ebb5dd08e2a2c49533765c6409fd3c10dad8b17e57c76cc91e4f92aacbc96447"
+          "sha256": "8871bc9d94217d7f3b6db508041139d8f9230f1b9d4c5ef47b23e9e9d8dc60aa"
         },
         {
           "path": "assets/voxel_game/game-assets/structures/tavern/tavern.structure.json",
-          "sha256": "4d4235bbf31c7a881fe85e273c8fd470ebaf2a33b7db93cb0ceb07e845853cf7"
+          "sha256": "060951ca4c7d7faeb6d3bcf1c2ea81af70a5d5535f8163960e6347ee812c1a4d"
         },
         {
           "path": "assets/voxel_game/game-assets/textures/02ab8a4a7ccf.png",
@@ -1132,7 +1132,7 @@
         },
         {
           "path": "assets/voxel_game/voxel_game.zip",
-          "sha256": "c59e4d73d39a6f9c0b87a8e96e076719aefebbbb6fffe1d21aa07defcb0b35b4"
+          "sha256": "d3b6ca5482387a7ede1ed5d92f421654f0f400af194bfe3d467b1e9d6d1856cc"
         }
       ]
     }

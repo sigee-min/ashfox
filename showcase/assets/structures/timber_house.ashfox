@@ -14,6 +14,7 @@ structure timber_house {
 
   preview exterior { sheet = exterior; }
   preview cutaway { sheet = cutaway; }
+  preview interior { sheet = interior; }
 
   palette {
     cobble = mix("minecraft:cobblestone" * 70%, "minecraft:andesite" * 30%);
@@ -44,6 +45,14 @@ structure timber_house {
     height = 5b;
     room kitchen {
       from = (1b, 2b); size = (11b, 8b); kind = living; plinth = cobble; floor = oak_floor; wall = plaster; frame = timber; ceiling = spruce_plank;
+      interior {
+        dna { arch = rustic; mood = warm_hearth; }
+        architecture { floor_pattern = herringbone; baseboard = trim; wainscot = paneled; ceiling = beamed; }
+        hearth_lounge kitchen_hearth { on = nw; }
+        study_nook ledger_desk { on = sw; }
+        drapery curtains { on = windows; tieback = true; color = "#8b2d2d"; }
+        sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.5; }
+      }
     }
     facade kitchen.south {
       door {
@@ -65,6 +74,14 @@ structure timber_house {
     jetty_n = 1b;
     room chamber {
       from = (1b, 2b); size = (11b, 8b); kind = bedroom; floor = oak_floor; wall = plaster; frame = timber; ceiling = spruce_plank;
+      interior {
+        dna { arch = rustic; mood = warm_hearth; }
+        architecture { floor_pattern = plank; baseboard = trim; wainscot = paneled; ceiling = open_truss; }
+        bedroom_suite master_suite { on = ne; }
+        study_nook chamber_desk { on = se; }
+        drapery curtains { on = windows; tieback = true; color = "#6b3a2e"; }
+        sun_shaft { enabled = true; sun_dir = (-0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.5; }
+      }
     }
     facade chamber_windows {
       on = [chamber.south, chamber.north];

@@ -28,7 +28,11 @@ import {
   type EnclosureResult,
 } from './enclosure';
 import { analyzeFacade, evaluateArchitecture, evaluateFacade } from './facadeScore';
-import { computeLitInteriorRatio, evaluateInteriorPillar } from './interiorScore';
+import {
+  buildInteriorSemanticGates,
+  computeLitInteriorRatio,
+  evaluateInteriorPillar,
+} from './interiorScore';
 import { buildPaletteMeta, type PaletteStateMeta } from './paletteMeta';
 import { analyzeRoofWatertightness, type WatertightResult } from './watertight';
 
@@ -198,6 +202,7 @@ const buildGates = (
     ),
     watertightGate(water),
     makeGate('valid_minecraft_ids', validIds, idMsg, [], 'Use valid minecraft:block_id states.'),
+    ...buildInteriorSemanticGates(grid),
   ];
 };
 
