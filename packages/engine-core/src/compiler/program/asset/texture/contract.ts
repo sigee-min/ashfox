@@ -1,5 +1,6 @@
 import type { AssetSymbolId } from '../contract';
 import type { SourceSpan } from '../../../../project/source/contract';
+import type { CylinderLayoutShape } from '../../../../model/cylinderLayout';
 import type { Vec3 } from '../../../../model/identity';
 import type { TextureAuthoringTelemetry } from '../../../../model/telemetry';
 import type { TextureAsset } from '../../../../model/texture';
@@ -26,6 +27,8 @@ export interface SceneObb {
   readonly ownerOrigin: Vec3;
   readonly ancestors: readonly BoneTransform[];
   readonly planeBasis?: PlaneBasisSpec;
+  /** Cylinder charts map texels through the shared cylinder layout, not the bounding box. */
+  readonly cylinder?: CylinderLayoutShape;
   readonly center: Vec3;
   readonly half: Vec3;
   readonly ax: Vec3;

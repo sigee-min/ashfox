@@ -136,8 +136,13 @@ if (compiled.ok) {
     const tuftRight = nodes['body/root/tuft_right'];
     assert.ok(tuftRight && tuftRight.kind === 'plane');
     if (tuftRight && tuftRight.kind === 'plane') {
-      assert.deepEqual(tuftRight.transform.position, [4, 7, 0]);
-      assert.deepEqual(tuftRight.basis?.uAxis, [-1, 0, 0]);
+      // The reflected quad spans x = 2..4 with u running back toward -x reflected, so its
+      // front normal is the reflected normal and its chart reads mirrored.
+      assert.deepEqual(tuftRight.transform.position, [2, 7, 0]);
+      assert.deepEqual(tuftRight.basis?.uAxis, [1, 0, 0]);
+      assert.deepEqual(tuftRight.basis?.vAxis, [0, 1, 0]);
+      assert.deepEqual(tuftRight.basis?.normal, [0, 0, 1]);
+      assert.equal(tuftRight.basis?.orientation, 'mirror-u');
     }
     // Baked UVs on mirrored cubes pass glTF/GLB validation and export cleanly.
     const opened = openAssetProject({

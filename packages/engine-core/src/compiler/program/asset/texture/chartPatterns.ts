@@ -157,7 +157,8 @@ const chartCoverage = (
     report.report(
       entries[0]?.span ?? chart.span,
       'asset.texture.coverage-mismatch',
-      'Coverage must be binary and contain exactly one bit per flat chart texel.',
+      `Coverage must be binary and contain exactly one bit per flat chart texel ` +
+        `(chart "${chart.id}" is ${width}x${height} = ${width * height} bits, got ${bits.length}).`,
     );
     return null;
   }

@@ -94,20 +94,31 @@ module infected_adv {
     gain { env = ad; attack = 4ms; peak = 0.88; curve = exp; }
   }
 
-  export seq sprinter_rush_cue {
+  export seq sprinter_rush {
     start = 8ms;
     step shriek { voice = sprinter_shriek; at = 0ms; duration = 520ms; vary_pitch = -45cents..45cents; vary_gain = 90%..110%; }
   }
 
-  export seq pouncer_leap_cue {
+  export seq pouncer_leap {
     start = 8ms;
     step whoosh { voice = pouncer_lunge; at = 0ms; duration = 260ms; vary_gain = 92%..108%; }
     step screech { voice = pouncer_screech; at = 20ms; duration = 480ms; vary_pitch = -40cents..40cents; }
   }
 
-  export seq brute_slam_cue {
+  export seq brute_slam {
     start = 8ms;
     step impact { voice = brute_impact; at = 0ms; duration = 420ms; vary_pitch = -35cents..35cents; }
     step bellow { voice = brute_bellow; at = 25ms; duration = 640ms; vary_pitch = -30cents..30cents; }
+  }
+
+  export seq maul_swipe {
+    start = 8ms;
+    step swipe { voice = pouncer_lunge; at = 0ms; duration = 260ms; vary_gain = 92%..108%; }
+  }
+
+  export seq rock_hurl {
+    start = 8ms;
+    step heave { voice = brute_bellow; at = 0ms; duration = 520ms; vary_gain = 92%..108%; }
+    step throw { voice = pouncer_lunge; at = 140ms; duration = 260ms; vary_gain = 92%..108%; }
   }
 }

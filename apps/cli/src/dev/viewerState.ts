@@ -5,27 +5,16 @@ import {
   collectInspectRefs,
   evaluateAssetQuality,
   evaluateSpriteQuality,
-  renderWorldPerspectivePng,
 } from '@ashfox/engine-core';
 import type { DevViewerState } from '@ashfox/render-core';
+import { DEFAULT_VIEW } from '@ashfox/render-core/observation/contract';
+import { renderWorldMedia, soundWaveBins } from '../observe/operations';
 import { prepare } from '../observe/prepare';
 
 const WAVE_BINS = 128;
 
-const soundWaveBins = (wav: Uint8Array, frames: number, channels: number): number[] => {
-  const buf = Buffer.from(wav.buffer, wav.byteOffset, wav.byteLength);
-  return Array.from({ length: WAVE_BINS }, (_, x) => {
-    const start = Math.floor((x * frames) / WAVE_BINS);
-    const end = Math.floor(((x + 1) * frames) / WAVE_BINS);
-    let peak = 0;
-    for (let i = start; i < end; i++) {
-      for (let ch = 0; ch < channels; ch++) {
-        peak = Math.max(peak, Math.abs(buf.readInt16LE(44 + (i * channels + ch) * 2) / 32768));
-      }
-    }
-    return peak;
-  });
-};
+/** Viewer payload one compile produces; the session adds revision, delta and selection. */
+export type DevView = Omit<DevViewerState, 'revision' | 'auditDelta' | 'selected' | 'products'>;
 
 const computeAuditScore = (prepared: ReturnType<typeof prepare>): number | null => {
   const product = prepared.product;
@@ -60,12 +49,10 @@ const computeAuditScore = (prepared: ReturnType<typeof prepare>): number | null 
 };
 
 type ViewerBaseState = {
-  revision: number;
   ok: true;
   kind: DevViewerState['kind'];
   entry: string;
   auditScore: number | null;
-  auditDelta: number | null;
   diagnostics: [];
   inspectRefs: DevViewerState['inspectRefs'];
 };
@@ -73,7 +60,7 @@ type ViewerBaseState = {
 const attachViewerPayload = (
   base: ViewerBaseState,
   prepared: ReturnType<typeof prepare>,
-): DevViewerState => {
+): DevView => {
   const product = prepared.product;
   if (prepared.kind === 'model' && prepared.document)
     return { ...base, document: prepared.document };
@@ -93,46 +80,39 @@ const attachViewerPayload = (
     };
   }
   if (prepared.sprite) return { ...base, png: Buffer.from(prepared.sprite.png).toString('base64') };
-  if (product?.kind === 'sound' && product.sounds[0]) {
-    const s = product.sounds[0];
-    return { ...base, wave: soundWaveBins(s.wav, s.frames, s.channels) };
+  if (product?.kind === 'sound') {
+    const sounds = product.sounds.map((s) => ({
+      label: s.variant,
+      wave: soundWaveBins(s, WAVE_BINS),
+      wav: Buffer.from(s.wav).toString('base64'),
+    }));
+    return { ...base, sounds };
   }
   if (product?.kind === 'vfx') return { ...base, vfx: product.vfx };
   if (product?.kind === 'world') {
     return {
       ...base,
-      png: Buffer.from(renderWorldPerspectivePng(product.world)).toString('base64'),
+      png: Buffer.from(renderWorldMedia(product.world, DEFAULT_VIEW)).toString('base64'),
     };
   }
   return base;
 };
 
-/** Builds the serialized dev-viewer state snapshot for the current workspace evaluation. */
-export const toViewerState = (
-  input: string,
-  snapshot: Snapshot,
-  prepared: ReturnType<typeof prepare>,
-  revision: number,
-  prevScore: number | null,
-): DevViewerState => {
-  const auditScore = computeAuditScore(prepared);
-  const auditDelta =
-    auditScore !== null && prevScore !== null ? Number((auditScore - prevScore).toFixed(2)) : null;
+/** Compiles one narrowed single-entry snapshot into its viewer payload (runs in a worker). */
+export const buildDevView = (input: string, snapshot: Snapshot): DevView => {
+  const prepared = prepare(snapshot);
   const product = prepared.product;
   const inspectRefs = collectInspectRefs(snapshot.files, {
     document: prepared.document,
     structure: product?.kind === 'structure' ? product.structure : undefined,
   });
-  const entryName =
-    product?.entry.entryName ?? prepared.products?.[0]?.entry.entryName ?? path.basename(input);
   return attachViewerPayload(
     {
-      revision,
       ok: true as const,
       kind: prepared.kind,
-      entry: entryName,
-      auditScore,
-      auditDelta,
+      entry:
+        product?.entry.entryName ?? prepared.products?.[0]?.entry.entryName ?? path.basename(input),
+      auditScore: computeAuditScore(prepared),
       diagnostics: [],
       inspectRefs,
     },

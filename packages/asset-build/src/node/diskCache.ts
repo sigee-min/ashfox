@@ -17,6 +17,9 @@ const CACHE_SCHEMA_VERSION = 'ashfox-disk-cache:v1';
 const BINARY_MAGIC = Buffer.from('ASHFCAC1', 'ascii');
 const CACHE_KEY_RE = /^[a-z0-9][a-z0-9._-]{0,127}$/u;
 
+/** Default size budget for one `.ashfox-cache` directory; least recently used entries go first. */
+const DEFAULT_CACHE_BUDGET_MB = 1024;
+
 let memoizedCompilerDigest: string | null = null;
 let tempSequence = 0;
 
@@ -137,13 +140,57 @@ const writeFileAtomic = (directory: string, target: string, payload: Buffer | st
   }
 };
 
+/** Cache hits refresh mtime so pruning evicts least recently used entries. */
+const markUsed = (target: string): void => {
+  try {
+    const now = new Date();
+    fs.utimesSync(target, now, now);
+  } catch {
+    // A read-only cache still serves hits; it only loses recency information.
+  }
+};
+
+const cacheBudgetBytes = (): number => {
+  const configured = Number(process.env.ASHFOX_CACHE_BUDGET_MB);
+  const megabytes =
+    Number.isFinite(configured) && configured >= 0 ? configured : DEFAULT_CACHE_BUDGET_MB;
+  return megabytes * 1024 * 1024;
+};
+
+/** Bounds the cache directory: evicts least recently used entries until it fits its budget. */
+export const pruneDiskCache = (cache: DiskCacheContext): void => {
+  if (!cache.enabled) return;
+  try {
+    const entries = fs
+      .readdirSync(cache.directory, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && /\.(json|bin)$/u.test(entry.name))
+      .map((entry) => {
+        const file = path.join(cache.directory, entry.name);
+        const stat = fs.statSync(file);
+        return { file, size: stat.size, used: stat.mtimeMs };
+      })
+      .sort((a, b) => a.used - b.used || compareText(a.file, b.file));
+    let total = entries.reduce((sum, entry) => sum + entry.size, 0);
+    const budget = cacheBudgetBytes();
+    for (const entry of entries) {
+      if (total <= budget) break;
+      fs.rmSync(entry.file, { force: true });
+      total -= entry.size;
+    }
+  } catch {
+    // A concurrently pruned or read-only cache stays valid; eviction resumes on the next run.
+  }
+};
+
 export const readCacheJson = <T>(cache: DiskCacheContext, key: string): T | null => {
   if (!cache.enabled) return null;
   const target = cacheFilePath(cache, key, 'json');
   try {
     if (!fs.existsSync(target)) return null;
     if (fs.lstatSync(target).isSymbolicLink()) return null;
-    return JSON.parse(fs.readFileSync(target, 'utf8')) as T;
+    const value = JSON.parse(fs.readFileSync(target, 'utf8')) as T;
+    markUsed(target);
+    return value;
   } catch {
     return null;
   }
@@ -213,7 +260,9 @@ export const readCacheBinary = <M>(
   try {
     if (!fs.existsSync(target)) return null;
     if (fs.lstatSync(target).isSymbolicLink()) return null;
-    return decodeBinaryEnvelope<M>(fs.readFileSync(target));
+    const decoded = decodeBinaryEnvelope<M>(fs.readFileSync(target));
+    if (decoded) markUsed(target);
+    return decoded;
   } catch {
     return null;
   }

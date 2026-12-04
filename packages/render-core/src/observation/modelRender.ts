@@ -1,7 +1,7 @@
 /// <reference path="../gifenc.d.ts" />
 import * as THREE from 'three';
 import { GIFEncoder, quantize, applyPalette } from 'gifenc';
-import type { ProjectDocument } from '@ashfox/engine-core';
+import { clipPlaybackTime, type ProjectDocument } from '@ashfox/engine-core';
 import { projectToThreeScene } from '../projection';
 import { applyAnimationPose } from '../animationPose';
 import { type createCaptureSurface } from '../captureSurface';
@@ -123,18 +123,19 @@ const positionFrameCamera = (
   camera.lookAt(target);
 };
 
-const writeGifFrame = (
+export const writeGifFrame = (
   encoder: ReturnType<typeof GIFEncoder>,
   output: ReturnType<typeof createCanvas2d>,
   v: ViewOptions,
   index: number,
+  delayMs: number,
 ): void => {
   const rgba = output.context.getImageData(0, 0, v.width, v.height).data;
   const palette = quantize(rgba, 128, { format: 'rgba4444' });
   const transparentIndex = palette.findIndex((color) => color.length === 4 && color[3] === 0);
   encoder.writeFrame(applyPalette(rgba, palette, 'rgba4444'), v.width, v.height, {
     palette,
-    delay: 1000 / v.fps,
+    delay: delayMs,
     repeat: index === 0 ? 0 : undefined,
     transparent: transparentIndex >= 0,
     transparentIndex: transparentIndex >= 0 ? transparentIndex : undefined,
@@ -171,7 +172,10 @@ export const renderModelFrames = (
   }
   try {
     for (let i = 0; i < frames; i++) {
-      const time = replay && clip ? (v.time + i / v.fps) % clip.durationSeconds : v.time;
+      const time =
+        replay && clip
+          ? clipPlaybackTime(clip.loop, clip.durationSeconds, v.time + i / v.fps)
+          : v.time;
       applyAnimationPose(model, projection, clip?.id ?? null, time);
       positionFrameCamera(surface.camera, v, replay, i, frames, target, distance);
       surface.renderer.render(surface.scene, surface.camera);
@@ -180,7 +184,7 @@ export const renderModelFrames = (
       if (!replay) {
         return { mime: 'image/png', data: output.canvas.toDataURL('image/png').split(',')[1] };
       }
-      writeGifFrame(encoder, output, v, i);
+      writeGifFrame(encoder, output, v, i, 1000 / v.fps);
     }
     encoder.finish();
     return { mime: 'image/gif', data: base64Bytes(encoder.bytes()) };

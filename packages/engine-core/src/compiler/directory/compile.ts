@@ -13,7 +13,7 @@ import { mergeVirtualLibraryFiles } from '../../project/stdlib/resolve';
 import {
   ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
   collectModelCueTarget,
-  validateWorkspaceCueLinks,
+  validateDirectoryCueLinks,
   type WorkspaceCueModelTarget,
   type WorkspaceEntrySelector,
 } from '../../project/workspace';
@@ -133,7 +133,6 @@ const compileEntries = (
 
 const evaluateCueLinks = (
   config: DirectoryWorkspace,
-  entriesCount: number,
   products: readonly DirectoryProduct[],
 ): { readonly ok: true; readonly warnings: readonly DirectoryWarning[] } | DirectoryFailure => {
   const sounds: string[] = [];
@@ -154,13 +153,7 @@ const evaluateCueLinks = (
       );
     }
   }
-  const diagnostics = validateWorkspaceCueLinks({
-    isMultiAssetWorkspace: entriesCount > 1 || Boolean(config.strictCues),
-    strict: config.strictCues,
-    sounds,
-    vfx,
-    models,
-  });
+  const diagnostics = validateDirectoryCueLinks(config, { sounds, vfx, models });
   const errors = diagnostics.filter((d) => d.severity === 'error');
   if (errors.length > 0) {
     return {
@@ -185,7 +178,8 @@ const evaluateCueLinks = (
   };
 };
 
-const computeDirectoryHashes = (
+/** The one source-hash and build-key authority for directory workspaces (engine and node planner). */
+export const computeDirectoryBuildIdentity = (
   config: DirectoryWorkspace,
   effectiveFiles: readonly DirectoryFile[],
 ): { readonly sourceHash: string; readonly buildKey: string } => {
@@ -246,9 +240,9 @@ const compileDirectory = (
     entryKey,
   );
   const products = sortDirectoryProducts(output.products);
-  const cueCheck = evaluateCueLinks(config, entries.length, products);
+  const cueCheck = evaluateCueLinks(config, products);
   if (!cueCheck.ok) return cueCheck;
-  const { sourceHash, buildKey } = computeDirectoryHashes(config, effectiveFiles);
+  const { sourceHash, buildKey } = computeDirectoryBuildIdentity(config, effectiveFiles);
   const warnings = [
     ...cueCheck.warnings,
     ...products.flatMap((p) => (p.kind === 'vfx' ? vfxExportWarnings(p) : [])),

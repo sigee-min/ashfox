@@ -55,4 +55,24 @@ module servo {
     fx : shimmer { mix = 22%; feedback = 24%; shift_semitones = 7st; }
     gain { env = ad; attack = 2ms; peak = 0.9; curve = exp; }
   }
+
+  export voice foot_stomp : modal_plate {
+    material = steel;
+    pitch = 72hz;
+    size = 1.4;
+    hardness = 0.72;
+    damping = 0.8;
+    modes = 8;
+    strike = mallet;
+    splash = 0.4;
+    stereo_spread = 0.22;
+    highpass = 34hz;
+    gain { env = ad; attack = 3ms; peak = 0.84; curve = exp; }
+  }
+
+  export seq mech_stomp {
+    start = 4ms;
+    step servo { voice = servo_whir; at = 0ms; duration = 260ms; vary_gain = 92%..108%; }
+    step stomp { voice = foot_stomp; at = 60ms; duration = 300ms; vary_gain = 92%..108%; }
+  }
 }

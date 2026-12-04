@@ -1,4 +1,5 @@
 import { freeze } from '../../../immutable';
+import { cylinderChartBox } from '../../../model/cylinderLayout';
 import type { UvRect, Vec2 } from '../../../model/identity';
 import type { CubeFaces, SceneNode, TaperNode, WedgeNode } from '../../../model/scene';
 import type { InstantiatedGeometryNode } from './ir';
@@ -14,6 +15,7 @@ import {
   exactToVector2,
   exactToVector3,
   exactVector,
+  mirroredCubeUvs,
   positiveIntegral,
   propertyMap,
   report,
@@ -146,19 +148,22 @@ const readBoxBounds = (
   const surface = surfacePlan(node, surfaces, plans, context, 'box');
   if (!extents || !transform || inflate === null || mirror === null || !surface) return null;
   const d = surface.chart.density;
-  const uv = cubeUv(surface.chart.origin, [
+  const baseUv = cubeUv(surface.chart.origin, [
     extents.size[0] * d,
     extents.size[1] * d,
     extents.size[2] * d,
   ]);
+  // `mirror` and the mirror_x copy both bake into mirrored face UVs (as for non-box-UV cubes);
+  // the lowered node never carries an unapplied mirror flag.
+  const bakedMirror = (node.uvMirrorX === true) !== mirror;
   return {
     properties,
     from: extents.from,
     to: extents.to,
     transform,
     inflate,
-    mirror,
-    faces: buildPrimitiveFaces(surface, uv),
+    mirror: false,
+    faces: buildPrimitiveFaces(surface, bakedMirror ? mirroredCubeUvs(baseUv) : baseUv),
   };
 };
 
@@ -191,6 +196,7 @@ const lowerTaper = (
       ? null
       : exactToVector2(scaleExact, RATIO_BOUNDARY, context, node.sourcePath, node.span);
   if (topScale === null) return null;
+  const axis = node.axis ?? 'y';
   const res: TaperNode = {
     id: node.id,
     kind: 'taper',
@@ -198,7 +204,9 @@ const lowerTaper = (
     parentId,
     bounds: { from: base.from, to: base.to },
     topScale,
-    axis: node.axis ?? 'y',
+    axis,
+    // Only an x-taper is asymmetric under the x mirror; its cap moves to the other end.
+    ...(axis === 'x' && node.uvMirrorX === true ? { reversed: true as const } : {}),
     transform: base.transform,
     visible: visibleFor(base.properties, context, node),
     inflate: base.inflate,
@@ -329,9 +337,8 @@ const lowerCylinder = (
   if (!dims || !transform || !surface) return null;
   const { origin, radius, height, radiusTop, sides } = dims;
   const d = surface.chart.density;
-  const boxW = Math.max(1, Math.ceil(Math.max(radius, radiusTop) * 2));
-  const boxH = Math.max(1, Math.ceil(height));
-  const uv = cubeUv(surface.chart.origin, [boxW * d, boxH * d, boxW * d]);
+  const [boxW, boxH, boxD] = cylinderChartBox(radius, radiusTop, height);
+  const uv = cubeUv(surface.chart.origin, [boxW * d, boxH * d, boxD * d]);
   return {
     id: node.id,
     kind: 'cylinder',

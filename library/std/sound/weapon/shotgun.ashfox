@@ -97,4 +97,19 @@ module shotgun {
     step rack_back { voice = pump_back; at = 0ms; duration = 140ms; vary_pitch = -30cents..30cents; }
     step rack_fwd { voice = pump_forward; at = 160ms; duration = 150ms; vary_pitch = -25cents..25cents; }
   }
+
+  export seq pump_back {
+    start = 4ms;
+    step back { voice = pump_back; at = 0ms; duration = 220ms; vary_gain = 92%..108%; }
+  }
+
+  export seq pump_forward {
+    start = 4ms;
+    step forward { voice = pump_forward; at = 0ms; duration = 220ms; vary_gain = 92%..108%; }
+  }
+
+  export seq shell_insert {
+    start = 4ms;
+    step load { voice = shell_load; at = 0ms; duration = 240ms; vary_gain = 92%..108%; }
+  }
 }

@@ -116,13 +116,18 @@ const collectUsedModuleClosure = (
   return { usedPaths, usedPkgs };
 };
 
-const narrowWorkspaceSnapshot = (snapshot: Snapshot, resolvedFile: string): Snapshot => {
+/** Workspace-relative POSIX path of a resolved source file. */
+export const workspaceRelativePath = (snapshot: Snapshot, resolvedFile: string): string => {
   const realRoot = fs.existsSync(snapshot.root) ? fs.realpathSync(snapshot.root) : snapshot.root;
-  const rel = path.relative(realRoot, resolvedFile).split(path.sep).join('/');
+  return path.relative(realRoot, resolvedFile).split(path.sep).join('/');
+};
+
+/** Narrows a workspace snapshot to one declared entry and its import closure; null when `rel` is not an entry. */
+export const narrowSnapshotToEntry = (snapshot: Snapshot, rel: string): Snapshot | null => {
   const owner = snapshot.config.packages.find((p) =>
     p.manifest.entries.some((e) => joinPkgPath(p.root, e.path) === rel),
   );
-  if (!owner) return snapshot;
+  if (!owner) return null;
   const entry = owner.manifest.entries.find((e) => joinPkgPath(owner.root, e.path) === rel)!;
   const { usedPaths, usedPkgs } = collectUsedModuleClosure(
     rel,
@@ -168,10 +173,13 @@ export const readObservationFileSnapshot = (file: string): Snapshot => {
   } catch (error) {
     if (!(error instanceof BuildFailure) || error.code !== 'source.import') throw error;
     try {
-      return narrowWorkspaceSnapshot(readSnapshot(resolved), resolved);
+      const workspace = readSnapshot(resolved);
+      const narrowed = narrowSnapshotToEntry(workspace, workspaceRelativePath(workspace, resolved));
+      if (narrowed) return narrowed;
     } catch {
       throw error;
     }
+    throw error;
   }
 };
 
@@ -209,32 +217,17 @@ const prepareSprite = (
   },
 });
 
-const selectPreparedProduct = (
-  compiled: ReturnType<typeof checkSnapshot>,
-  snapshot: Snapshot,
-  selectedFile?: string,
-) => {
-  if (!selectedFile) return compiled.products[0];
-  const realRoot = fs.existsSync(snapshot.root) ? fs.realpathSync(snapshot.root) : snapshot.root;
-  const realSelected = fs.existsSync(selectedFile) ? fs.realpathSync(selectedFile) : selectedFile;
-  const rel = path.relative(realRoot, realSelected).split(path.sep).join('/');
-  for (const pkg of snapshot.config.packages) {
-    const hit = pkg.manifest.entries.find(
-      (e) => [pkg.root, e.path].filter(Boolean).join('/') === rel,
-    );
-    if (!hit) continue;
-    const match = compiled.products.find(
-      (p) => p.entry.packageName === pkg.name && p.entry.entryName === hit.name,
-    );
-    if (match) return match;
-  }
-  return compiled.products[0];
-};
+const entryId = (entry: { readonly packageName: string; readonly entryName: string }): string =>
+  `${entry.packageName}/${entry.entryName}`;
 
-export const prepare = (snapshot: Snapshot, selectedFile?: string): Prepared => {
+/** Compiles a single-entry observation snapshot; callers narrow the snapshot, never select here. */
+export const prepare = (snapshot: Snapshot): Prepared => {
   const compiled = checkSnapshot(snapshot),
-    product = selectPreparedProduct(compiled, snapshot, selectedFile),
+    product = compiled.products[0],
     products = compiled.products.map((entry) => ({ kind: entry.kind, entry: entry.entry }));
+  if (!product) throw new BuildFailure('observe.entry', 'The snapshot declares no entry', 2);
+  if (new Set(compiled.products.map((p) => entryId(p.entry))).size > 1)
+    throw new BuildFailure('observe.entry', 'Observation snapshots must declare one entry', 2);
   if (product.kind === 'sprite') return prepareSprite(compiled, product, products, snapshot.files);
   if (product.kind === 'structure')
     return {

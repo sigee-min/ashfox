@@ -47,6 +47,7 @@ export {
 } from '../model';
 export { measureSceneGeometry } from '../model/measurement/geometry';
 export { inspectNodeSurface } from '../model/measurement/surface';
+export { clipPlaybackTime } from '../animation/playback';
 export { analyzeAnimationPreview, animationPreviewIssues } from '../animation/capability/preview';
 export {
   sampleComposedNumericTransformChannel,

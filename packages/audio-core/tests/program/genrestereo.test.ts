@@ -40,6 +40,8 @@ const renderModuleRecipe = (
       `ashfox 1\nsound test_${mod.id} {\n  profile = ${profile};\n  duration = ${duration};\n  channels = 2;\n  seed = 77;\n  space { preset = courtyard; mix = 20%; }`,
     )
     .replace(/\bexport\s+voice\b/g, 'voice')
+    // Module sequences are exercised by the engine std export gate; this test renders voices.
+    .replace(/\n {2}export seq \w+ \{[\s\S]*?\n {2}\}\n/g, '\n')
     .replace(
       /\}$/,
       `  seq play { start = 10ms; ${steps
@@ -87,6 +89,7 @@ renderModuleRecipe(
     { id: 'chop', voice: 'rotor_chop', at: '0ms', dur: '1.35s' },
     { id: 'hum', voice: 'shield_hum', at: '0ms', dur: '1.35s' },
     { id: 'brk', voice: 'shield_shatter', at: '200ms', dur: '600ms' },
+    { id: 'stomp', voice: 'foot_stomp', at: '300ms', dur: '300ms' },
   ],
   'loop { at = 0.2s..1.15s; xfade = 80ms; }',
 );

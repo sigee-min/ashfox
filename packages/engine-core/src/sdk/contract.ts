@@ -58,6 +58,9 @@ export interface SdkManifestAsset {
   readonly image?: string;
   readonly meta?: string;
   readonly vfxSpec?: string;
+  /** VFX timing from the compiled `.vfx.json`; runtimes keep `loop` alive and retire `once` at durationSeconds. */
+  readonly loop?: 'once' | 'loop';
+  readonly durationSeconds?: number;
   readonly hooks?: string;
   readonly codec?: 'wav' | 'ogg';
   readonly clips?: readonly { readonly name: string; readonly durationSeconds: number }[];

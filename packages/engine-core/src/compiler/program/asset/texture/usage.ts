@@ -1,4 +1,5 @@
 import { freeze } from '../../../../immutable';
+import { cylinderChartBox } from '../../../../model/cylinderLayout';
 import type { AssetDiagnostic } from '../../../../project/program/asset/contract';
 import type { SourceSpan } from '../../../../project/source/contract';
 import { compareText } from '@ashfox/internal-contracts';
@@ -192,11 +193,20 @@ const cylinderUsage = (
     );
     return null;
   }
-  const d = Math.max(1, Math.min(MAX_SIZE, Math.ceil(maxR * 2)));
-  const h = Math.max(1, Math.min(MAX_SIZE, Math.ceil(height)));
+  const size = cylinderChartBox(radius, radiusTop, height);
+  if (size.some((value) => value > MAX_SIZE)) {
+    addIssue(
+      diagnostics,
+      seen,
+      location,
+      'asset.texture.geometry-size',
+      `Cylinder chart box exceeds ${MAX_SIZE} units.`,
+    );
+    return null;
+  }
   return freeze({
     chart: node.surface!.chart,
-    shape: freeze({ kind: 'box' as const, size: freeze([d, h, d]) }),
+    shape: freeze({ kind: 'box' as const, size: freeze([size[0], size[1], size[2]]) }),
     span: node.span,
   });
 };

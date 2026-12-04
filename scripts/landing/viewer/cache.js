@@ -1,4 +1,5 @@
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { prepareAshfoxScene } from '../../../packages/render-core/src/glbPrepare.ts';
 import { registerMsftLod } from './msftLod.js';
 
 const MAX_CACHE_ENTRIES = 6;
@@ -89,5 +90,8 @@ const fetchGlbBuffer = async (src, { onProgress, signal } = {}) => {
 export const loadGlbFromCache = async (src, { onProgress, signal } = {}) => {
   const buffer = await fetchGlbBuffer(src, { onProgress, signal });
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-  return sharedLoader.parseAsync(buffer.slice(0), resolveResourcePath(src));
+  const gltf = await sharedLoader.parseAsync(buffer.slice(0), resolveResourcePath(src));
+  // Every viewer and demo GLB gets the SDK's material interpretation (additive/premul, unlit).
+  prepareAshfoxScene(gltf.scene);
+  return gltf;
 };

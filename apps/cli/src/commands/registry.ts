@@ -28,7 +28,7 @@ const CLI_COMMANDS: Readonly<Record<CliVerb, CliCommandHandler>> = Object.freeze
   check: ({ args, executable, signal }) => runCheckCommand(args, executable, signal),
   render: ({ args, executable, signal }) => runMediaCommand(args, executable, signal),
   build: ({ args, executable, signal }) => runBuildCommand(args, executable, signal),
-  dev: ({ args, signal }) => runDevCommand(args, signal),
+  dev: ({ args, executable, signal }) => runDevCommand(args, executable, signal),
   library: ({ args }) => {
     runLibraryCommand(args);
   },

@@ -13,6 +13,7 @@ import {
   type VfxRuntimeStats,
 } from './contract';
 import { bakeDissolveFlipbook } from './dissolve';
+import { planVfxFlipbook } from './flipbook';
 import { resolvePaletteHex } from './oklch';
 import { simulateVoxelBurst } from './particles';
 import { buildVfxPrimitive } from './primitives';
@@ -275,9 +276,6 @@ export const compileVfxRecipe = (recipeInput: VfxRecipe): CompiledVfx => {
     recipe.emitters.map((em) => simulateVoxelBurst(em, recipe.palette, recipe)),
   );
   const stats = computeStats(elements, particleBursts);
-  const frameCount = Math.max(4, Math.min(36, Math.round(recipe.durationSeconds * recipe.fps)));
-  const columns = Math.ceil(Math.sqrt(frameCount));
-  const rows = Math.ceil(frameCount / columns);
   return Object.freeze({
     schema: recipe.schema,
     kind: recipe.kind,
@@ -289,12 +287,6 @@ export const compileVfxRecipe = (recipeInput: VfxRecipe): CompiledVfx => {
     elements,
     particleBursts,
     stats,
-    flipbookManifest: Object.freeze({
-      columns,
-      rows,
-      frameCount,
-      fps: recipe.fps,
-      durationSeconds: recipe.durationSeconds,
-    }),
+    flipbookManifest: planVfxFlipbook(recipe.durationSeconds, recipe.fps),
   });
 };

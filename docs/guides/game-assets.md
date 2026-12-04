@@ -113,6 +113,8 @@ inside the game folder. Build receipts remain in the canonical build bundle.
 | `structure` | `model` file path, `meta` (`.structure.json`), `unitsPerBlock`, required extensions, `size`, zone/light/interactable counts |
 | `sprite` | `image` file path, width, height, pixels per unit and filter |
 | `sound` | codec and named variants with file paths, intended durations, `sampleRate`, `channels`, `playback`, gapless OGG loop bounds (`loopStartSample`, `loopEndSample`), and `stream` (loops and variants of 6 s or longer stream; short one-shots preload into memory). In a `wav` pack built with a Vorbis encoder available, streamed variants are transcoded to `.ogg` and carry a variant-level `codec: "ogg"` |
+| `vfx` | `model` file path, `vfxSpec` (`.vfx.json`), required extensions, `loop` (`once` or `loop`) and `durationSeconds` copied from the compiled spec, so runtimes retire `once` effects at their end and keep `loop` effects until stopped |
+| `world` | `meta` (`.world.json`), `size`, `chunkSize` and `chunkCount`; the horizon, canopy and chunk sidecars ship beside it at the relative paths the `.world.json` names |
 
 ## Runtime budgets and LOD tiers
 

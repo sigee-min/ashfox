@@ -78,7 +78,8 @@ export interface InstantiatedGeometryNode {
   readonly properties: readonly InstantiatedGeometryProperty[];
   readonly surface: InstantiatedGeometrySurface | null;
   readonly children: readonly InstantiatedGeometryNode[];
-  /** Internal flag set by mirror = x expansion so canonical lowering bakes mirrored UVs. */
+  /** Internal flag set by mirror_x expansion on the reflected copy: canonical lowering bakes
+   * mirrored UVs (box kinds, planes) and moves an x-taper's cap to the reflected end. */
   readonly uvMirrorX?: boolean;
   readonly axis?: 'x' | 'y' | 'z';
   readonly slope?: 'north' | 'south' | 'east' | 'west';

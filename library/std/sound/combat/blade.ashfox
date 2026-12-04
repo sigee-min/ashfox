@@ -48,4 +48,20 @@ module blade {
     eq { low = (280hz, 2.5db); mid = (3400hz, -4db, 1.0); }
     gain { env = ad; attack = 2ms; peak = 0.74; curve = exp; }
   }
+
+  export seq throw_whoosh {
+    start = 4ms;
+    step toss { voice = air_slice; at = 0ms; duration = 300ms; vary_gain = 92%..108%; }
+  }
+
+  export seq weapon_draw {
+    start = 4ms;
+    step draw { voice = steel_sing; at = 0ms; duration = 420ms; vary_gain = 92%..108%; }
+  }
+
+  export seq bow_release {
+    start = 4ms;
+    step string { voice = edge_ring; at = 0ms; duration = 260ms; vary_gain = 92%..108%; }
+    step flight { voice = air_slice; at = 10ms; duration = 240ms; vary_gain = 92%..108%; }
+  }
 }

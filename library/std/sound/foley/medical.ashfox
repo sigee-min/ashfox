@@ -83,12 +83,17 @@ module medical {
     start = 8ms;
     step unlatch { voice = medkit_latch; at = 0ms; duration = 120ms; vary_pitch = -25cents..25cents; }
     step wrap_a { voice = bandage_wrap; at = 90ms; duration = 260ms; vary_gain = 90%..110%; }
-    step wrap_b { voice = bandage_wrap; at = 280ms; duration = 240ms; vary_pitch = -40cents..40cents; }
+    step wrap_b { voice = bandage_wrap; at = 280ms; duration = 240ms; vary_gain = 88%..108%; }
   }
 
   export seq injector_use {
     start = 6ms;
     step snap { voice = ampoule_snap; at = 0ms; duration = 120ms; vary_pitch = -30cents..30cents; }
     step hiss { voice = injector_hiss; at = 50ms; duration = 240ms; vary_gain = 90%..110%; }
+  }
+
+  export seq bandage_wrap {
+    start = 4ms;
+    step wrap { voice = bandage_wrap; at = 0ms; duration = 640ms; vary_gain = 92%..108%; }
   }
 }

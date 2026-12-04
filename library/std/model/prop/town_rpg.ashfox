@@ -66,6 +66,7 @@ module town_rpg {
     chart basin box { coverage = opaque; }
     chart rune box { coverage = opaque; }
     chart crystal box { coverage = opaque; }
+    chart crystal_base box { coverage = opaque; }
     material = double;
   }
 
@@ -151,11 +152,11 @@ module town_rpg {
         taper dais_base { origin = (-9u * scale_factor, 0u, -9u * scale_factor); size = (18u * scale_factor, 3u, 18u * scale_factor); top_scale = (0.82, 0.82); axis = y; surface = skin.plinth; }
         cylinder column { origin = (0u, 3u, 0u); radius = 5u * scale_factor; radius_top = 4u * scale_factor; height = 7u; sides = 8; axis = y; surface = skin.pillar; }
         taper basin { origin = (-6u * scale_factor, 10u, -6u * scale_factor); size = (12u * scale_factor, 3u, 12u * scale_factor); top_scale = (1.18, 1.18); axis = y; surface = skin.basin; }
-        cube rune_n { origin = (-2u, 11u, -7.2u * scale_factor); size = (4u, 2u, 1u); surface = skin.rune; }
-        cube rune_s { origin = (-2u, 11u, 6.2u * scale_factor); size = (4u, 2u, 1u); surface = skin.rune; }
+        cube rune_n { origin = (-2u, 11u, -7.25u * scale_factor); size = (4u, 2u, 1u); surface = skin.rune; }
+        cube rune_s { origin = (-2u, 11u, 6.25u * scale_factor); size = (4u, 2u, 1u); surface = skin.rune; }
         bone orb {
           taper crystal_top { origin = (-2.5u, 15u, -2.5u); size = (5u, 5u, 5u); top_scale = (0.15, 0.15); axis = y; surface = skin.crystal; }
-          taper crystal_bot { origin = (-2.5u, 12.9u, -2.5u); size = (5u, 2.2u, 5u); top_scale = (0.15, 0.15); axis = y; pivot = (0u, 14.0u, 0u); rotation = (180deg, 0deg, 0deg); surface = skin.crystal; }
+          taper crystal_bot { origin = (-2.5u, 13u, -2.5u); size = (5u, 2u, 5u); top_scale = (0.15, 0.15); axis = y; pivot = (0u, 14.0u, 0u); rotation = (180deg, 0deg, 0deg); surface = skin.crystal_base; }
         }
       }
     }

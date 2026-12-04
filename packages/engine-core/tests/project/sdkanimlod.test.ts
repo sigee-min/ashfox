@@ -214,7 +214,7 @@ const verifyLateTemplateDisposal = async (
     manifest: {
       assets: [
         { id: 'mob.late', kind: 'model', model: 'm.glb' },
-        { id: 'vfx.late', kind: 'vfx', model: 'v.glb' },
+        { id: 'vfx.late', kind: 'vfx', model: 'v.glb', loop: 'once', durationSeconds: 0.5 },
       ],
     },
     loader: {

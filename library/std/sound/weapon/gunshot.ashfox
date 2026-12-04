@@ -54,4 +54,11 @@ module gunshot {
     fx : delay { mix = 28%; time_ms = 42ms; feedback = 32%; damping = 3200hz; ping_pong = true; }
     gain { env = adsr; attack = 8ms; decay = 220ms; sustain = 0.24; release = 240ms; peak = 0.76; }
   }
+
+  export seq gunshot {
+    start = 2ms;
+    step crack { voice = muzzle_crack; at = 0ms; duration = 160ms; vary_gain = 92%..108%; }
+    step punch { voice = blast_punch; at = 0ms; duration = 260ms; vary_gain = 92%..108%; }
+    step tail { voice = outdoor_tail; at = 20ms; duration = 640ms; vary_gain = 92%..108%; }
+  }
 }

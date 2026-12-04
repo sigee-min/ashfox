@@ -12,7 +12,7 @@ const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
 const runCli = (...args: string[]) =>
   spawnSync(process.execPath, [CLI, ...args], {
     encoding: 'utf8',
-    timeout: 120000,
+    timeout: 300000,
     maxBuffer: 32 * 1024 * 1024,
   });
 

@@ -50,4 +50,10 @@ module hit {
     eq { low = (220hz, 2db); }
     gain { env = ad; attack = 2ms; peak = 0.56; curve = exp; }
   }
+
+  export seq shield_impact {
+    start = 4ms;
+    step hit { voice = impact_transient; at = 0ms; duration = 180ms; vary_gain = 92%..108%; }
+    step ring { voice = armor_clink; at = 0ms; duration = 320ms; vary_gain = 92%..108%; }
+  }
 }

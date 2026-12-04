@@ -6,6 +6,7 @@ import {
   resetGltfExpressionVariants,
   resetUnanimatedExpressionVariants,
 } from '../../../packages/render-core/src/expressionPose.ts';
+import { applyAshfoxLoop, isAshfoxLoopClip } from '../../../packages/render-core/src/glbPrepare.ts';
 import { createSpectatorCameraController } from './spectatorCamera.js';
 
 const DEFAULT_AZIMUTH = Math.PI + 0.65;
@@ -341,6 +342,7 @@ export const createMotionController = (reducedQuery) => {
     activeClipScaleNames = nextScaleNames;
     resetGltfExpressionVariants(expressionVariants);
     action = next;
+    applyAshfoxLoop(action, isAshfoxLoopClip(clip));
     action.reset();
     action.paused = !playing;
     action.play();

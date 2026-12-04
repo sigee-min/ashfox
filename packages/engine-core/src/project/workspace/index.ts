@@ -17,7 +17,7 @@ export { type WorkspaceDiagnostic } from './diagnostic';
 
 export {
   collectModelCueTarget,
-  validateWorkspaceCueLinks,
+  validateDirectoryCueLinks,
   type WorkspaceCueModelTarget,
 } from './cueLinker';
 

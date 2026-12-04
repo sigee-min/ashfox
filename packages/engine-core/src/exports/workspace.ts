@@ -3,6 +3,7 @@ import {
   compileDirectoryWorkspace as compileDir,
   type DirectoryCompilation,
 } from '../compiler/directory/compile';
+export { computeDirectoryBuildIdentity } from '../compiler/directory/compile';
 import type { DirectoryFile } from '../project/directory/contract';
 
 export {
@@ -31,7 +32,7 @@ export {
 } from '../project/workspace';
 export {
   collectModelCueTarget,
-  validateWorkspaceCueLinks,
+  validateDirectoryCueLinks,
   type WorkspaceCueModelTarget,
 } from '../project/workspace';
 export { compileAssetWorkspaceEntry } from '../compiler/program/asset/compile';
