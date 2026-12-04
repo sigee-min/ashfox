@@ -9,7 +9,7 @@ import {
   layerHasMaskMatch,
 } from '../mesh/greedyMask';
 import { computeFaceShade, SHARED_FACE_SHADE } from '../mesh/lighting';
-import { writeSpecBoxUv } from '../mesh/shapes';
+import { writeSpecBoxUv } from '../mesh/faceTexture';
 import type { LocalBoxSpec } from '../mesh/subvoxelBox';
 import {
   OUTWARD,

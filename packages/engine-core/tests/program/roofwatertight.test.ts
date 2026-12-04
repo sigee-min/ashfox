@@ -7,6 +7,7 @@ import {
 } from '../../src/index';
 import { stairBoxes } from '../../src/compiler/structure/mesh/subvoxel';
 import { assertGlbWindingMatchesNormals } from '../support/winding';
+import { testStructureSource } from '../support/structuresource';
 
 const validator = require('gltf-validator');
 const relPosix = (_owner: string, spec: string): string => spec;
@@ -105,9 +106,14 @@ const testIntersectingValleysAndRakeSoffits = async (): Promise<void> => {
       `expected half=top rake soffit at west overhang (1,6,3), got ${rakeSoffitState}`,
     );
 
-    const bundle = await exportStructureGltfResolved(built, `lwing_${reverse}`, 'key', {
-      encoding: 'portable',
-    });
+    const bundle = await exportStructureGltfResolved(
+      built,
+      `lwing_${reverse}`,
+      testStructureSource('lwing'),
+      {
+        encoding: 'portable',
+      },
+    );
     const glb = bundle.files.find((f) => f.path.endsWith('.glb'));
     assert.ok(glb?.kind === 'binary');
     const rep = await validator.validateBytes(glb.data, {

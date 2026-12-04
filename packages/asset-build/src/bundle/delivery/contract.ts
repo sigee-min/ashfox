@@ -35,6 +35,9 @@ export interface DeliveryTarget {
   readonly encoding?: 'portable' | 'optimized';
   readonly namespace?: string;
   readonly modelPath?: string;
+  readonly parent?: string;
+  readonly guiLight?: 'front' | 'side';
+  readonly ambientOcclusion?: boolean;
 }
 
 export interface DeliveryCompileContext {

@@ -13,19 +13,19 @@
   "packageName": "models",
   "entryName": "goblin_raider",
   "entryPath": "assets/models/goblin_raider.ashfox",
-  "workspaceHash": "sha256:bcab65970f89faf549188cd0d83ae285df9fc2746ced9d9ebd54def87076fe6f",
-  "closureHash": "sha256:147b5350cfaea9e8a25dbaee305814fa192034746d998e0c5105b9044fa35d5c",
-  "buildKey": "sha256:e5785e79cdb0836251c8deb9d5fbd8439cd830fad9a39833f86f6f4664c47923",
-  "compilerFingerprint": "ashfox-asset-compiler:workspace+design+anchored-pixels+parent-space-rig+typed-hir+instantiation+canonical:v1",
-  "productHash": "sha256:e18e9add5d089f50a65f0fd20b7929da5cc983aef1f051f5bb37d4a7ccb4e1d3",
+  "workspaceHash": "sha256:ce974d0e6be002911617a82e9b141594eba63b4cec407aabed3fe0339050a503",
+  "closureHash": "sha256:4535e631faf591a83333c490bd6f0ff465699b5ea583d35331cdf94da157fffd",
+  "buildKey": "sha256:a9626d3e5d528eb88dcade6b70509c11e434b33271063381d418aff65a3684d2",
+  "compilerFingerprint": "ashfox-asset-compiler:sha256:d66dff6fc9c4ef9f2fa87796a615b15edbdc5b3890c49d81f4b569ce8094daaf",
+  "productHash": "sha256:1221ea9e411e89457cdeefb96ff4b71ef88515caff601ce06d1b3b674597812a",
   "textures": [
     {
       "id": "raider_shield_9a3c843d9efe",
       "path": null,
       "coverageIds": [],
-      "embeddedSha256": "sha256:6a76fde2d5335ecac93ee64f228af10384a5062fd581aca2766537b5f9b23090",
-      "pngSha256": "sha256:6a76fde2d5335ecac93ee64f228af10384a5062fd581aca2766537b5f9b23090",
-      "byteLength": 839
+      "embeddedSha256": "sha256:edd120e6de07e520711a96c4e806224cf09a970d53737f726c9949d793c42480",
+      "pngSha256": "sha256:1075a89ce1d93d1e054b1099d37f9830762a121b187cb986b807fb996ce60c24",
+      "byteLength": 817
     },
     {
       "id": "raider_skin_4590fcad60ba",
@@ -36,17 +36,17 @@
         "raider_skin_4590fcad60ba\u0000face_snarl",
         "raider_skin_4590fcad60ba\u0000loincloth"
       ],
-      "embeddedSha256": "sha256:b60c88e2288cf14618c74de91c1e067b8d0e48a63aef77029211d94dfd450a4c",
-      "pngSha256": "sha256:b60c88e2288cf14618c74de91c1e067b8d0e48a63aef77029211d94dfd450a4c",
-      "byteLength": 2626
+      "embeddedSha256": null,
+      "pngSha256": "sha256:6a57b8d3727921447bc3a6f41986f4b2380ebd616d60421f39ea8bb272c2467f",
+      "byteLength": 2389
     },
     {
       "id": "raider_weapon_c2c899704213",
       "path": null,
       "coverageIds": [],
-      "embeddedSha256": "sha256:fbabb5ad7a3b6c3f90acb02396e5ecdad3ef0d94b8ac810e428acc3364f05755",
-      "pngSha256": "sha256:fbabb5ad7a3b6c3f90acb02396e5ecdad3ef0d94b8ac810e428acc3364f05755",
-      "byteLength": 706
+      "embeddedSha256": null,
+      "pngSha256": "sha256:b2755792a7438561618fced43e5d9d675fe0e976067113749da5d0c6290b12ef",
+      "byteLength": 617
     }
   ],
   "files": [
@@ -55,8 +55,8 @@
       "role": "model",
       "path": "goblin.glb",
       "contentType": "model/gltf-binary",
-      "sha256": "sha256:61403b7a99bc5556b9eb1aac3cded97b45870972435f899b060c64371e6b6029",
-      "byteLength": 55364
+      "sha256": "sha256:43d98cdd09849e4d16f75cd85e15af9c54d5e06f5295bb31f2b0eca2198e5a72",
+      "byteLength": 90552
     }
   ]
 }

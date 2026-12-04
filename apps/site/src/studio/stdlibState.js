@@ -71,10 +71,16 @@ export const filterStdlib = (entries, index, state) => {
 export const loadStdlibCatalog = async (url) => {
   if (!url) return [];
   if (!stdlibCachePromise) {
-    stdlibCachePromise = fetch(url).then((resp) => {
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      return resp.json();
-    });
+    // Only a successful load is cached; a failure clears the slot so the next call refetches.
+    stdlibCachePromise = fetch(url)
+      .then((resp) => {
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        return resp.json();
+      })
+      .catch((err) => {
+        stdlibCachePromise = null;
+        throw err;
+      });
   }
   return stdlibCachePromise;
 };

@@ -14,6 +14,9 @@ const MINECRAFT_NAMESPACE = /^[a-z0-9_.-]+$/;
 const MINECRAFT_MODEL_PATH = /^[a-z0-9_./-]+$/;
 const GLTF_MODEL_PATH = /^[A-Za-z0-9_./-]+$/;
 
+/** Java block ids name the blockstate; the exporter owns the models/block/ folder. */
+const JAVA_BLOCK_RESERVED_PREFIX = /^(?:block|item)\//;
+
 const isMinecraftExportPreset = (target: ExportPreset): boolean =>
   target === 'bedrock' || target === 'geckolib5' || target === 'java_block';
 
@@ -27,6 +30,7 @@ export const isExportModelPathValid = (target: ExportPreset, value: string): boo
     !value.startsWith('/') &&
     !value.endsWith('/') &&
     !value.includes('..') &&
+    !(target === 'java_block' && JAVA_BLOCK_RESERVED_PREFIX.test(value)) &&
     (target === 'gltf' || target === 'glb'
       ? !/\.(?:gltf|glb|bin)$/i.test(value)
       : !value.endsWith('.json'))

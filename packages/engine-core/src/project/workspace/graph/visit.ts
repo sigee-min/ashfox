@@ -3,7 +3,6 @@ import { canonicalJsonString } from '../../../canonicalJson';
 import { sha256Digest } from '../../../provenance/digest';
 
 import {
-  ASHFOX_MODEL_GRAMMAR,
   ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
   type AuthoredAssetWorkspace,
   type LockedPackage,
@@ -18,7 +17,11 @@ import {
   type WorkspaceDiagnostic,
   type WorkspaceReadResult,
 } from '../diagnostic';
-import { computeModuleInterfaceHash, computeSourceContentHash } from '../hash';
+import {
+  computeEntryBuildKey,
+  computeModuleInterfaceHash,
+  computeSourceContentHash,
+} from '../hash';
 import {
   addDiagnostic,
   keyFor,
@@ -312,15 +315,7 @@ export const finalizeEntryCompilation = (
   const closureHash = sha256Digest(
     canonicalJsonString(closureProjection(root, nodes, importEdges, lockByName)),
   ) as Sha256Digest;
-  const buildKey = sha256Digest(
-    canonicalJsonString({
-      format: 'ashfox-build-key',
-      version: 1,
-      grammar: ASHFOX_MODEL_GRAMMAR,
-      compilerFingerprint: ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
-      closureHash,
-    }),
-  ) as Sha256Digest;
+  const buildKey = computeEntryBuildKey(closureHash);
   const build = Object.freeze({
     packageName: selector.packageName,
     entryName: selector.entryName,

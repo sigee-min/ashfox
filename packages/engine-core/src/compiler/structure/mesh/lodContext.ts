@@ -4,7 +4,7 @@ import { BatchStore, createBatchDraft, pushQuad, type BatchDraft } from './batch
 import type { BlockDescriptor, BlockRenderLayer } from '../tiles/blocks';
 import type { StructureGrid, StructureLightingField } from '../contract';
 import { computeFaceShade, FACE_BASIS } from './lighting';
-import type { CachedBlockState } from './shapes';
+import type { CachedBlockState } from './faceTexture';
 import { tileMeanSrgb } from '../tiles/tileSemantics';
 import { DIRS6 } from '../gridQuery';
 import { srgbChannelToLinear } from '../../../textures/colorSpace';
@@ -35,6 +35,8 @@ export interface LodCell {
   layer: BlockRenderLayer;
   tile: string;
   flip: boolean;
+  /** Quarter-turned tile (horizontal pillar side). */
+  rotated: boolean;
   cols: readonly number[];
 }
 

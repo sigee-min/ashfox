@@ -338,7 +338,7 @@
     { "name": "treasure_chest", "entry": { "packageName": "models", "entryName": "treasure_chest" }, "format": "glb", "directory": "dist/models/treasure_chest" },
     { "name": "wall_lantern", "entry": { "packageName": "models", "entryName": "wall_lantern" }, "format": "glb", "directory": "dist/models/wall_lantern" },
     { "name": "rune_bricks", "entry": { "packageName": "models", "entryName": "rune_bricks" }, "format": "glb", "directory": "dist/models/rune_bricks" },
-    { "name": "rune_bricks_java_block", "entry": { "packageName": "models", "entryName": "rune_bricks" }, "format": "java_block", "namespace": "ashfox", "modelPath": "block/rune_bricks", "directory": "dist/blocks/rune_bricks" },
+    { "name": "rune_bricks_java_block", "entry": { "packageName": "models", "entryName": "rune_bricks" }, "format": "java_block", "namespace": "ashfox", "modelPath": "rune_bricks", "directory": "dist/blocks/rune_bricks" },
     { "name": "iron_sword", "entry": { "packageName": "sprites", "entryName": "iron_sword" }, "format": "png", "directory": "dist/sprites/iron_sword" },
     { "name": "ruby_potion", "entry": { "packageName": "sprites", "entryName": "ruby_potion" }, "format": "png", "directory": "dist/sprites/ruby_potion" },
     { "name": "oak_planks", "entry": { "packageName": "sprites", "entryName": "oak_planks" }, "format": "png", "directory": "dist/sprites/oak_planks" },

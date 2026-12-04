@@ -1,0 +1,44 @@
+/**
+ * One authority for world build budgets. The parser rejects sources beyond them with a
+ * `world.syntax` diagnostic, and the exporters size their meshes from the same formulas,
+ * so a world that validates always fits the 512 MB build worker.
+ */
+
+/** Horizon macro mesh: one voxel column every `worldHorizonStep(size)` metres per axis. */
+export const worldHorizonStep = (size: number): number =>
+  Math.max(8, Math.min(16, Math.round(size / 32)));
+
+/**
+ * Horizon columns per axis that fit the build worker (measured: 128 per axis builds;
+ * 256 per axis, a 31 MB horizon GLB, exhausts the 512 MB worker heap).
+ */
+export const WORLD_HORIZON_MAX_COLUMNS = 128;
+
+export const WORLD_TERRAIN_SIZE_MIN = 64;
+
+/** Largest `terrain size` whose horizon stays within `WORLD_HORIZON_MAX_COLUMNS` per axis. */
+export const WORLD_TERRAIN_SIZE_MAX = WORLD_HORIZON_MAX_COLUMNS * worldHorizonStep(Infinity);
+
+/**
+ * Heightfield samples per axis (`chunksPerAxis * chunk_quads + 1`). Every compile pass keeps
+ * several per-sample arrays; 1025 per axis builds well inside the worker budget, 2049 does not.
+ */
+export const WORLD_GRID_MAX_SAMPLES = 1025;
+
+/**
+ * Bound for every authored world height (elevations, sea level, ocean floor, landmarks).
+ * Riser geometry grows with height, so the bound also caps riser quads per column.
+ */
+export const WORLD_HEIGHT_LIMIT = 512;
+
+/** LOD0 chunk column step: one voxel column per this many metres (owned here, used by meshing). */
+export const computeWorldBaseStep = (size: number, chunkSize: number, gridSize: number): number => {
+  const cellSize = size / Math.max(1, gridSize - 1);
+  return chunkSize <= 64 || cellSize === 1 ? 1 : Math.max(1, Math.round(cellSize));
+};
+
+/**
+ * LOD0 terrain columns per axis (`size / computeWorldBaseStep`). Each chunk is meshed at three
+ * LODs; 1024 columns per axis builds within the build timeout, 2048 does not.
+ */
+export const WORLD_MAX_TERRAIN_COLUMNS = 1024;

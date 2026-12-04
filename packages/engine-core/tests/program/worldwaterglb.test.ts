@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { parseWorldSource } from '../../src/project/world';
 import { compileWorld } from '../../src/compiler/world';
 import type { WorldProduct } from '../../src/compiler/world/contract';
-import { computeWorldBaseStep } from '../../src/compiler/world/noise';
+import { computeWorldBaseStep, worldHorizonStep } from '../../src/project/world/limits';
 import {
   CHUNK_LOD_PLAN,
   buildWorldGltfBundle,
@@ -10,7 +10,6 @@ import {
 import {
   HORIZON_WATER_BIAS,
   buildGreedyVoxelRegionMesh,
-  worldHorizonStep,
 } from '../../src/export/targets/gltf/world/worldMesh';
 import type { GreedyMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
 import { assertGlbWindingMatchesNormals } from '../support/winding';

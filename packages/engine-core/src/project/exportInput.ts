@@ -5,14 +5,42 @@ import {
   type ExportPreset,
 } from '../model/exportFormat';
 
-type MinecraftExportPreset = Exclude<ExportPreset, 'glb' | 'gltf'>;
+type MinecraftActorPreset = Exclude<ExportPreset, 'glb' | 'gltf' | 'java_block'>;
+
+/** Optional Java block model fields; absent values take the registry defaults. */
+export type JavaBlockModelOptions = Readonly<{
+  parent?: string;
+  guiLight?: 'front' | 'side';
+  ambientOcclusion?: boolean;
+}>;
+
+export const JAVA_BLOCK_MODEL_OPTION_KEYS = Object.freeze([
+  'parent',
+  'guiLight',
+  'ambientOcclusion',
+] as const);
+
+/** The single picker for Java block model options: copies only the defined fields. */
+export const javaBlockModelOptions = (source: JavaBlockModelOptions): JavaBlockModelOptions => ({
+  ...(source.parent !== undefined ? { parent: source.parent } : {}),
+  ...(source.guiLight !== undefined ? { guiLight: source.guiLight } : {}),
+  ...(source.ambientOcclusion !== undefined ? { ambientOcclusion: source.ambientOcclusion } : {}),
+});
+
+const JAVA_MODEL_PARENT = /^[a-z0-9_.-]+:[a-z0-9_./-]+$/;
 
 export type ExportAdapterInput =
   | Readonly<{
-      target: MinecraftExportPreset;
+      target: MinecraftActorPreset;
       namespace: string;
       modelPath: string;
     }>
+  | (Readonly<{
+      target: 'java_block';
+      namespace: string;
+      modelPath: string;
+    }> &
+      JavaBlockModelOptions)
   | Readonly<{
       target: 'glb' | 'gltf';
       modelPath: string;
@@ -48,14 +76,18 @@ const dataValue = (value: object, key: string): unknown => {
   return descriptor.value;
 };
 
-const exactKeys = (value: object, expected: readonly string[]): void => {
+const exactKeys = (
+  value: object,
+  expected: readonly string[],
+  optional: readonly string[] = [],
+): void => {
   let keys: readonly PropertyKey[];
   try {
     keys = Reflect.ownKeys(value);
   } catch {
     return fail('exportAdapter', 'Input own keys could not be read.');
   }
-  const expectedSet = new Set(expected);
+  const expectedSet = new Set([...expected, ...optional]);
   for (const key of keys) {
     if (typeof key !== 'string') return fail('exportAdapter', 'Symbol fields are not allowed.');
     if (!expectedSet.has(key))
@@ -94,15 +126,44 @@ export function readExportAdapterInput(value: unknown): ExportAdapterInput {
     return fail('exportAdapter.target', 'Unknown export target.');
   const preset = target as ExportPreset;
   const minecraft = preset !== 'glb' && preset !== 'gltf';
-  exactKeys(value, minecraft ? ['target', 'namespace', 'modelPath'] : ['target', 'modelPath']);
+  exactKeys(
+    value,
+    minecraft ? ['target', 'namespace', 'modelPath'] : ['target', 'modelPath'],
+    preset === 'java_block' ? JAVA_BLOCK_MODEL_OPTION_KEYS : [],
+  );
 
   const modelPath = canonicalText(dataValue(value, 'modelPath'), 'exportAdapter.modelPath');
   if (!isExportModelPathValid(preset, modelPath))
-    return fail('exportAdapter.modelPath', 'Value must be a safe extensionless relative path.');
+    return fail('exportAdapter.modelPath', modelPathRule(preset));
   if (!minecraft) return Object.freeze({ target: preset, modelPath }) as ExportAdapterInput;
 
   const namespace = canonicalText(dataValue(value, 'namespace'), 'exportAdapter.namespace');
   if (!isExportNamespaceValid(preset, namespace))
     return fail('exportAdapter.namespace', 'Value is not a valid Minecraft namespace.');
-  return Object.freeze({ target: preset, namespace, modelPath }) as ExportAdapterInput;
+  const options = preset === 'java_block' ? readJavaBlockModelOptions(value) : {};
+  return Object.freeze({ target: preset, namespace, modelPath, ...options }) as ExportAdapterInput;
 }
+
+const modelPathRule = (preset: ExportPreset): string =>
+  preset === 'java_block'
+    ? 'Value must be a block id path without a block/ or item/ prefix; the exporter adds the model folder.'
+    : 'Value must be a safe extensionless relative path.';
+
+const optionalDataValue = (value: object, key: string): unknown =>
+  Object.prototype.hasOwnProperty.call(value, key) ? dataValue(value, key) : undefined;
+
+const readJavaBlockModelOptions = (value: object): JavaBlockModelOptions => {
+  const parent = optionalDataValue(value, 'parent');
+  const guiLight = optionalDataValue(value, 'guiLight');
+  const ambientOcclusion = optionalDataValue(value, 'ambientOcclusion');
+  if (parent !== undefined && (typeof parent !== 'string' || !JAVA_MODEL_PARENT.test(parent)))
+    fail(
+      'exportAdapter.parent',
+      'Value must be a namespaced model id such as minecraft:block/block.',
+    );
+  if (guiLight !== undefined && guiLight !== 'front' && guiLight !== 'side')
+    fail('exportAdapter.guiLight', 'Value must be front or side.');
+  if (ambientOcclusion !== undefined && typeof ambientOcclusion !== 'boolean')
+    fail('exportAdapter.ambientOcclusion', 'Value must be a boolean.');
+  return javaBlockModelOptions({ parent, guiLight, ambientOcclusion } as JavaBlockModelOptions);
+};

@@ -123,8 +123,8 @@ const model = buildMinecraftJavaModel(
 assert.deepEqual(model.elements, [
   {
     name: 'floor',
-    from: [6, 7, 8],
-    to: [8, 7, 12],
+    from: [10, 3, 13],
+    to: [12, 3, 17],
     faces: {
       up: { uv: [0, 0, 4, 4], texture: '#base', rotation: 90 },
       down: { uv: [12, 0, 8, 4], texture: '#base', rotation: 90 },
@@ -132,8 +132,8 @@ assert.deepEqual(model.elements, [
   },
   {
     name: 'wall',
-    from: [6, 7, 8],
-    to: [6, 11, 10],
+    from: [10, 3, 13],
+    to: [10, 7, 15],
     faces: {
       east: { uv: [4, 4, 0, 0], texture: '#base', rotation: 90 },
       // The back face reads the chart mirrored in U, exactly as Bedrock and glTF do.
@@ -144,11 +144,11 @@ assert.deepEqual(model.elements, [
 
 // Only the lowered box overflows: the basis-less XY rectangle of the same
 // plane stays inside the Java [-16, 32] element range.
-const long = { ...plane(), size: [26, 2] as [number, number] };
+const long = { ...plane(), size: [22, 2] as [number, number] };
 validateJava(withPlanes([textured(long, 'flat')]));
 const deep = {
   ...plane({ normal: [-1, 0, 0], uAxis: [0, 0, 1], vAxis: [0, 1, 0] }),
-  size: [26, 2] as [number, number],
+  size: [22, 2] as [number, number],
 };
 assert.throws(
   () => validateJava(withPlanes([textured(deep, 'deep')])),

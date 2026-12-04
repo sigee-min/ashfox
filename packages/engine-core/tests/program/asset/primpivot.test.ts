@@ -258,7 +258,7 @@ const run = async (): Promise<void> => {
   console.log('custom primitive pivot shift regression tests ok');
 };
 
-run().catch((err) => {
-  console.error(err);
-  process.exitCode = 1;
-});
+const pending = run();
+(
+  globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }
+).__ashfoxEngineTestPromises?.push(pending);

@@ -1,3 +1,4 @@
+import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import type { ParsedBlockState } from '../../../project/structure/state';
 import type { BlockDescriptor, BlockRenderLayer } from '../tiles/blocks';
@@ -133,21 +134,32 @@ export const torchBoxes = (name: string, facing: CardinalFacing): readonly Local
         em(6.5, 8.8, 6.5, 9.5, 12, 9.5, undefined, MASK_D),
       ];
 
-const orientDoorBox = (
-  spec: LocalBoxSpec,
-  isOpen: boolean,
-  hingeLeft: boolean,
-  facing: CardinalFacing,
-): LocalBoxSpec => {
+/**
+ * Open door leaf: a quarter turn about the hinge post. In the north frame the closed leaf lies
+ * along x at z 13..16 (Minecraft: the side opposite `facing`); the hinge is at x = 0 (left) or
+ * x = 16 (right), and the open leaf runs along z on that side, x 0..3 or 13..16.
+ */
+const openDoorLeaf = (spec: LocalBoxSpec, hingeLeft: boolean): LocalBoxSpec => {
   const [x0, y0, z0] = spec.from;
   const [x1, y1, z1] = spec.to;
-  const leaf: LocalBoxSpec = !isOpen
-    ? spec
-    : hingeLeft
-      ? { ...spec, from: [z0, y0, x0], to: [z1, y1, x1] }
-      : { ...spec, from: [16 - z1, y0, x0], to: [16 - z0, y1, x1] };
-  return rotateBox(leaf, facing);
+  return hingeLeft
+    ? { ...spec, from: [z0 - 13, y0, 16 - x1], to: [z1 - 13, y1, 16 - x0] }
+    : { ...spec, from: [29 - z1, y0, x0], to: [29 - z0, y1, x1] };
 };
+
+/** Shifts a door box authored against z = 0 to the Minecraft leaf slot z 13..16. */
+const toLeafSlot = (spec: LocalBoxSpec): LocalBoxSpec => ({
+  ...spec,
+  from: [spec.from[0], spec.from[1], spec.from[2] + 13],
+  to: [spec.to[0], spec.to[1], spec.to[2] + 13],
+});
+
+/** Grid-local [0..16] corner of the hinge post of a door, Minecraft `facing`/`hinge`. */
+export const doorHingeCorner = (facing: CardinalFacing, hinge: string | undefined): Vec3 =>
+  rotateBox(
+    { from: [hinge === 'right' ? 16 : 0, 0, 16], to: [hinge === 'right' ? 16 : 0, 0, 16] },
+    facing,
+  ).from;
 
 export const doorBoxes = (
   desc: BlockDescriptor,
@@ -183,7 +195,41 @@ export const doorBoxes = (
       bx(hx, 12, -0.4, hx + 1.5, 14, 3.4, isIron ? 'iron_flue' : 'gold_block'),
     );
   }
-  return raw.map((b) => orientDoorBox(b, props.open === 'true', hingeLeft, facing));
+  const open = props.open === 'true';
+  return raw.map((b) => {
+    const leaf = toLeafSlot(b);
+    return rotateBox(open ? openDoorLeaf(leaf, hingeLeft) : leaf, facing);
+  });
+};
+
+/** Minecraft trapdoor: closed on the `half` floor/ceiling, open against the side opposite `facing`. */
+export const trapdoorBoxes = (
+  p: Readonly<Record<string, string>>,
+  f: CardinalFacing,
+): readonly LocalBoxSpec[] => [
+  rotateBox(
+    p.open === 'true'
+      ? { from: [0, 0, 13], to: [16, 16, 16] }
+      : { from: [0, p.half === 'top' ? 13 : 0, 0], to: [16, p.half === 'top' ? 16 : 3, 16] },
+    f,
+  ),
+];
+
+const VINE_FACES: readonly (readonly [string, LocalBoxSpec])[] = [
+  ['north', { from: [0, 0, 0], to: [16, 16, 0.8] }],
+  ['south', { from: [0, 0, 15.2], to: [16, 16, 16] }],
+  ['east', { from: [15.2, 0, 0], to: [16, 16, 16] }],
+  ['west', { from: [0, 0, 0], to: [0.8, 16, 16] }],
+  ['up', { from: [0, 15.2, 0], to: [16, 16, 16] }],
+];
+
+/**
+ * Minecraft vine: one thin leafy plane on each attached face (`north`..`up` = true). A vine with
+ * no attached face draws all four sides, as Minecraft's vine blockstate does.
+ */
+export const vineBoxes = (props: Readonly<Record<string, string>>): readonly LocalBoxSpec[] => {
+  const on = VINE_FACES.filter(([k]) => props[k] === 'true').map(([, b]) => b);
+  return on.length > 0 ? on : VINE_FACES.slice(0, 4).map(([, b]) => b);
 };
 
 const paneConns = (

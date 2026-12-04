@@ -128,7 +128,12 @@ npm run showcase:check
 The capture command renders all three creatures into staged PNG/GIF/MP4 files,
 then publishes them and their descriptor. Build replay is reconstructed from the
 finished model; it does not represent source editing history or agent reasoning.
-Review regenerated media visually before committing it.
+Review regenerated media visually before committing it. The capture first
+re-derives `assets/workspaces/shared-creatures.ashfoxworkspace` from the
+showcase sources. When a change edits those sources or moves a showcase
+`productHash` or the capture renderer fingerprint, `showcase:check` fails as
+stale media and `verify.js --write` refuses to reseal: only `showcase:capture`
+may record new media.
 
 ## Documentation and releases
 

@@ -392,6 +392,7 @@ const buildEntryRecord = (entry, compiled) => {
   let meta;
   let specs;
   let peaks;
+  let alternatePeaks;
   const outputHref = withVersion(entry.outputHref, asset.bytes);
   let thumbHref = withVersion(entry.thumbHref, asset.bytes);
   let previewHref = thumbHref;
@@ -414,6 +415,7 @@ const buildEntryRecord = (entry, compiled) => {
     if (hasAlternate) {
       fs.writeFileSync(path.join(out, entry.alternateFile), asset.altBytes);
       const altWav = parseWavInfo(asset.altBytes);
+      alternatePeaks = altWav.peaks;
       const altWaveBytes = writeWaveSvg(altWav.peaks, entry.alternateWaveFile, '#e69a43');
       alternateHref = withVersion(`/media/catalog/${entry.alternateFile}`, asset.altBytes);
       alternateWaveHref = withVersion(`/media/catalog/${entry.alternateWaveFile}`, altWaveBytes);
@@ -452,6 +454,7 @@ const buildEntryRecord = (entry, compiled) => {
     specs,
     meta,
     ...(peaks ? { peaks } : {}),
+    ...(alternatePeaks ? { alternatePeaks } : {}),
     sourcePath: entry.sourcePath,
     sourceHref: entry.sourceHref,
     outputHref,

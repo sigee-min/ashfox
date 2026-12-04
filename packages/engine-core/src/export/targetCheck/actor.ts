@@ -323,6 +323,24 @@ const validateScene = (
   }
 };
 
+/** Actor geometry has no material slot, so any non-default render mode is diagnosed. */
+const validateRenderMode = (
+  assetId: string,
+  renderMode: ExportAdaptedDocument['textures'][string]['renderMode'],
+  targetName: string,
+  add: FindingSink,
+): void => {
+  if (renderMode === 'default') return;
+  add({
+    code: 'format.render_mode_dropped',
+    severity: 'warning',
+    message: `${targetName} geometry has no ${renderMode} material slot; this texture renders as an ordinary lit surface.`,
+    path: `textures.${assetId}.renderMode`,
+    fix: 'Pair the asset with an emissive entity material or glow layer in the runtime.',
+    assetIds: [assetId],
+  });
+};
+
 const validateTextures = (
   document: ExportAdaptedDocument,
   profile: ActorProfile,
@@ -331,6 +349,7 @@ const validateTextures = (
   const targetName = targetNameFor(profile);
   const texturePaths = new Map<string, string>();
   for (const [assetId, texture] of Object.entries(document.textures)) {
+    validateRenderMode(assetId, texture.renderMode, targetName, add);
     if (!texture.minecraft) {
       add({
         code: 'format.texture_binding_missing',

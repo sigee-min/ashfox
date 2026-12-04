@@ -23,6 +23,7 @@ import {
   synthesizeNormalMapPngBase64,
 } from '../../src/textures/normalMap';
 import { hexToOklch } from '../../src/textures/oklch';
+import { testStructureSource } from '../support/structuresource';
 
 const validator = require('gltf-validator') as {
   validateBytes: (data: Uint8Array) => Promise<{
@@ -414,9 +415,14 @@ model main {
   if (sc.ok) {
     const prod = sc.products.find((p) => p.kind === 'structure');
     if (prod?.kind === 'structure') {
-      const bundle = await exportStructureGltfResolved(prod.structure, 'tavern', 'key', {
-        encoding: 'optimized',
-      });
+      const bundle = await exportStructureGltfResolved(
+        prod.structure,
+        'tavern',
+        testStructureSource('tavern'),
+        {
+          encoding: 'optimized',
+        },
+      );
       const glbFile = bundle.files.find((f) => f.path.endsWith('.glb'));
       assert.ok(glbFile && glbFile.kind === 'binary');
       const parsed = parseGlb(glbFile.data);
@@ -442,7 +448,7 @@ const run = async (): Promise<void> => {
   console.log('normalMap, 3D curvature, and glTF TANGENT tests ok');
 };
 
-void run().catch((error: unknown) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+const pending = run();
+(
+  globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }
+).__ashfoxEngineTestPromises?.push(pending);

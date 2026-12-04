@@ -4,6 +4,7 @@ import {
   exportProductionProjectResolved,
   formatDeliveryGateFailure,
   hasHooksContent,
+  javaBlockModelOptions,
   openAssetProject,
   rasterizeTexture,
   type ExportAdapterInput,
@@ -33,11 +34,15 @@ export const openModelProject = (
 };
 
 const modelAdapterForTarget = (target: DeliveryTarget): ExportAdapterInput => {
-  if (
-    target.format === 'java_block' ||
-    target.format === 'geckolib5' ||
-    target.format === 'bedrock'
-  ) {
+  if (target.format === 'java_block') {
+    return {
+      target: 'java_block',
+      namespace: target.namespace ?? 'ashfox',
+      modelPath: target.modelPath ?? target.name,
+      ...javaBlockModelOptions(target),
+    };
+  }
+  if (target.format === 'geckolib5' || target.format === 'bedrock') {
     return {
       target: target.format,
       namespace: target.namespace ?? 'ashfox',

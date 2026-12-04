@@ -1,6 +1,7 @@
 process.env.DISABLE_V8_COMPILE_CACHE = process.env.DISABLE_V8_COMPILE_CACHE || '1';
 
 const { fork } = require('node:child_process');
+const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { register } = require('ts-node');
@@ -48,20 +49,47 @@ const orderTestsForLpt = (files) => [
   ...files.filter((file) => !HEAVY_TEST_PATTERN.test(file)),
 ];
 
+// Async work is owned by one authority: a test file registers every promise in
+// globalThis.__ashfoxEngineTestPromises. A bare top-level `run().catch(...)`
+// escapes that registry, so the runner rejects it before running anything.
+const UNREGISTERED_ASYNC_PATTERN = /^(?:void\s+)?[A-Za-z_$][\w$]*\(\)\s*\.(?:catch|then)\(/m;
+
+const assertRegisteredAsync = (files) => {
+  const offenders = files.filter((file) =>
+    UNREGISTERED_ASYNC_PATTERN.test(fs.readFileSync(file, 'utf8')),
+  );
+  if (offenders.length > 0) {
+    throw new Error(
+      `Test files run async work outside globalThis.__ashfoxEngineTestPromises:\n${offenders.join('\n')}\n` +
+        'Register the promise (`const pending = run(); globalThis.__ashfoxEngineTestPromises?.push(pending);`).',
+    );
+  }
+};
+
+const failedExitCode = () =>
+  process.exitCode === undefined || process.exitCode === 0 ? null : process.exitCode;
+
 const runChildWorker = () => {
   register({ transpileOnly: true, compilerOptions: { module: 'CommonJS' } });
   process.on('message', async (msg) => {
-    if (!msg || msg.type === 'exit') process.exit(0);
+    // Never force exit(0): disconnect and let pending work drain, so a late
+    // failure still decides this worker's exit code.
+    if (!msg || msg.type === 'exit') {
+      process.disconnect();
+      return;
+    }
     if (msg.type !== 'run') return;
     globalThis.__ashfoxEngineTestPromises = [];
     try {
       require(msg.file);
       await Promise.all(globalThis.__ashfoxEngineTestPromises);
+      const code = failedExitCode();
+      if (code !== null) throw new Error(`test set process.exitCode=${code}`);
       process.send({ type: 'done', file: msg.file, ok: true });
     } catch (error) {
       const detail = error && error.stack ? error.stack : String(error);
-      process.send({ type: 'done', file: msg.file, ok: false, error: detail });
       process.exitCode = 1;
+      process.send({ type: 'done', file: msg.file, ok: false, error: detail });
     }
   });
 };
@@ -71,6 +99,8 @@ const runInProcess = async (selected) => {
   globalThis.__ashfoxEngineTestPromises = [];
   requireTests(selected);
   await Promise.all(globalThis.__ashfoxEngineTestPromises);
+  const code = failedExitCode();
+  if (code !== null) throw new Error(`engine-core tests set process.exitCode=${code}`);
 };
 
 const createPoolWorker = (state) => {
@@ -78,9 +108,16 @@ const createPoolWorker = (state) => {
     env: { ...process.env, ASHFOX_ENGINE_WORKER: '1' },
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   });
+  const ran = [];
   let current = null;
   let out = '';
   let err = '';
+  const flush = () => {
+    if (out) process.stdout.write(out);
+    if (err) process.stderr.write(err);
+    out = '';
+    err = '';
+  };
   child.stdout.on('data', (chunk) => {
     out += String(chunk);
   });
@@ -90,32 +127,38 @@ const createPoolWorker = (state) => {
   const dispatchNext = () => {
     if (state.failed || state.queue.length === 0) {
       current = null;
-      child.send({ type: 'exit' });
+      if (child.connected) child.send({ type: 'exit' });
       return;
     }
     current = state.queue.shift();
-    out = '';
-    err = '';
+    ran.push(current);
+    flush();
     child.send({ type: 'run', file: current });
   };
   child.on('message', (msg) => {
     if (!msg || msg.type !== 'done') return;
     current = null;
-    if (out) process.stdout.write(out);
-    if (err) process.stderr.write(err);
+    flush();
     if (!msg.ok) {
       state.fail(new Error(`Test failed (${msg.file}):\n${msg.error}`));
       return;
     }
     state.completed += 1;
-    if (state.completed === state.total) state.succeed();
-    else dispatchNext();
+    dispatchNext();
   });
-  child.on('exit', (code) => {
-    if (!current || state.failed) return;
-    if (out) process.stdout.write(out);
-    if (err) process.stderr.write(err);
-    state.fail(new Error(`Test worker exited unexpectedly (${code}) during ${current}`));
+  child.on('close', (code, signal) => {
+    flush();
+    if (state.failed) return;
+    if (current) {
+      state.fail(new Error(`Test worker exited unexpectedly (${code}) during ${current}`));
+    } else if (code !== 0) {
+      state.fail(
+        new Error(
+          `Test worker exited with ${code ?? signal} after its files finished; ` +
+            `a late async failure escaped the promise registry in one of:\n${ran.join('\n')}`,
+        ),
+      );
+    } else state.workerClosed();
   });
   return { child, dispatchNext };
 };
@@ -124,16 +167,18 @@ const runParallelPool = (selected, workerCount) =>
   new Promise((resolve, reject) => {
     const queue = orderTestsForLpt(selected);
     const workers = [];
+    let closed = 0;
     const state = {
       queue,
       total: queue.length,
       completed: 0,
       failed: false,
-      succeed: () => {
-        for (const w of workers) {
-          if (w.child.connected) w.child.send({ type: 'exit' });
-        }
-        resolve();
+      // Success needs every file done AND every worker drained with exit code 0.
+      workerClosed: () => {
+        closed += 1;
+        if (closed < workers.length) return;
+        if (state.completed === state.total) resolve();
+        else state.fail(new Error(`Only ${state.completed}/${state.total} test files completed.`));
       },
       fail: (error) => {
         if (state.failed) return;
@@ -143,11 +188,8 @@ const runParallelPool = (selected, workerCount) =>
       },
     };
     const count = Math.min(workerCount, queue.length);
-    for (let i = 0; i < count; i += 1) {
-      const worker = createPoolWorker(state);
-      workers.push(worker);
-      worker.dispatchNext();
-    }
+    for (let i = 0; i < count; i += 1) workers.push(createPoolWorker(state));
+    for (const worker of workers) worker.dispatchNext();
   });
 
 const main = async () => {
@@ -155,10 +197,11 @@ const main = async () => {
     runChildWorker();
     return;
   }
-  const testsDir = path.join(__dirname, 'tests');
+  const testsDir = process.env.ASHFOX_ENGINE_TEST_DIR || path.join(__dirname, 'tests');
   const tests = discoverTests(testsDir);
   const options = { ...parseRunnerArgs(process.argv.slice(2)), label: 'engine-core tests' };
   const selected = selectTests(tests, options);
+  assertRegisteredAsync(selected);
   const jobs = Math.min(options.jobs, selected.length);
   if (jobs <= 1) await runInProcess(selected);
   else await runParallelPool(selected, jobs);

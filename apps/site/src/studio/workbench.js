@@ -270,13 +270,10 @@ export const initWorkbench = (
         onState,
         structures: entry.domain === 'world' ? entry.structures : undefined,
       };
-      if (!controller) {
-        controller = await viewer.mount(host3d, entry.outputHref, mountOpts);
-      } else if (typeof controller.load === 'function') {
-        await controller.load(entry.outputHref, mountOpts);
-      } else {
-        controller = await viewer.mount(host3d, entry.outputHref, mountOpts);
-      }
+      // The viewer owns the controller; mount reuses it for this host, and a superseded mount
+      // resolves null without replacing the controller a newer selection already received.
+      const mounted = await viewer.mount(host3d, entry.outputHref, mountOpts);
+      if (mounted) controller = mounted;
     } finally {
       applyingLoad = false;
       if (seq === loadSeq) setLoading(false);

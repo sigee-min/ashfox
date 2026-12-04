@@ -32,11 +32,12 @@ interface PrecedenceExprSpec<T> {
   readonly unary: (operator: ProgramToken, operand: T) => T;
   readonly binary: (operator: ProgramToken, left: T, right: T) => T | null;
   readonly precedence?: Readonly<Partial<Record<string, number>>>;
-  readonly withDepth?: <R>(operator: ProgramToken, parse: () => R) => R;
+  /** Required nesting guard: every recursive descent goes through it, so no caller can omit it. */
+  readonly withDepth: <R>(operator: ProgramToken, parse: () => R) => R;
 }
 
 const wrapDepth = <T, R>(spec: PrecedenceExprSpec<T>, operator: ProgramToken, parse: () => R): R =>
-  spec.withDepth ? spec.withDepth(operator, parse) : parse();
+  spec.withDepth(operator, parse);
 
 const parseUnaryExpr = <T>(spec: PrecedenceExprSpec<T>, depth: number): T | null => {
   const token = spec.current();

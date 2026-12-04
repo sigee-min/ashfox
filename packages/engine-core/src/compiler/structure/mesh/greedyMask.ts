@@ -4,7 +4,8 @@ import type { BatchDraft, MeshCtx } from './batch';
 import type { BlockDescriptor, BlockRenderLayer } from '../tiles/blocks';
 import { DIRS6, voxelAt } from '../gridQuery';
 import { FACE_BASIS } from './lighting';
-import { setVec3, tileForFace, type CachedBlockState } from './shapes';
+import { isPillarSideRotated, tileForFace, type CachedBlockState } from './faceTexture';
+import { setVec3 } from './shapes';
 import type { LocalBoxSpec } from './subvoxelBox';
 
 export interface TileTable {
@@ -14,6 +15,8 @@ export interface TileTable {
   readonly layers: BlockRenderLayer[];
   readonly tileIds: string[];
   readonly repeatKeys: string[];
+  /** 1 where the tile turns a quarter (horizontal pillar sides). */
+  readonly rotated: number[];
   readonly batches: (BatchDraft | undefined)[];
 }
 
@@ -40,6 +43,31 @@ export const ensureSliceScratch = (area: number): SliceScratch => {
   return SLICE_SCRATCH;
 };
 
+const registerTileSlot = (
+  byKey: Map<string, number>,
+  desc: BlockDescriptor,
+  dir: CubeFaceDirection,
+  axis: CachedBlockState['axis'],
+  tileIds: string[],
+  layers: BlockRenderLayer[],
+  repeatKeys: string[],
+  rotated: number[],
+): number => {
+  const tileId = tileForFace(desc, dir, { axis } as CachedBlockState);
+  const key = `${desc.layer}:${structureTileTextureId(desc.layer, tileId)}`;
+  const rot = isPillarSideRotated(desc, dir, axis) ? 1 : 0;
+  const slotKey = rot ? `${key}:r` : key;
+  const existing = byKey.get(slotKey);
+  if (existing !== undefined) return existing;
+  const tileIdx = layers.length;
+  byKey.set(slotKey, tileIdx);
+  layers.push(desc.layer);
+  tileIds.push(tileId);
+  repeatKeys.push(key);
+  rotated.push(rot);
+  return tileIdx;
+};
+
 export const buildTileTable = (ctx: MeshCtx): TileTable => {
   const count = ctx.grid.states.length;
   const stateDirTileIdx = new Int32Array(count * 6);
@@ -49,24 +77,24 @@ export const buildTileTable = (ctx: MeshCtx): TileTable => {
   const layers: BlockRenderLayer[] = ['opaque'];
   const tileIds: string[] = [''];
   const repeatKeys: string[] = [''];
+  const rotated: number[] = [0];
   for (let v = 1; v < count; v += 1) {
     const desc = ctx.descriptors[v]!;
     if (desc.solidOpaque) isOpaque[v] = 1;
     if (desc.shape !== 'full') continue;
     isFull[v] = 1;
-    const facing = ctx.parsedStates[v]!.facing;
+    const axis = ctx.parsedStates[v]!.axis;
     for (let d = 0; d < 6; d += 1) {
-      const tileId = tileForFace(desc, DIRS6[d]!, facing);
-      const key = `${desc.layer}:${structureTileTextureId(desc.layer, tileId)}`;
-      let tileIdx = byKey.get(key);
-      if (tileIdx === undefined) {
-        tileIdx = layers.length;
-        byKey.set(key, tileIdx);
-        layers.push(desc.layer);
-        tileIds.push(tileId);
-        repeatKeys.push(key);
-      }
-      stateDirTileIdx[v * 6 + d] = tileIdx;
+      stateDirTileIdx[v * 6 + d] = registerTileSlot(
+        byKey,
+        desc,
+        DIRS6[d]!,
+        axis,
+        tileIds,
+        layers,
+        repeatKeys,
+        rotated,
+      );
     }
   }
   return {
@@ -76,6 +104,7 @@ export const buildTileTable = (ctx: MeshCtx): TileTable => {
     layers,
     tileIds,
     repeatKeys,
+    rotated,
     batches: new Array<BatchDraft | undefined>(layers.length),
   };
 };

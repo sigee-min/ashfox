@@ -31,6 +31,7 @@ import {
   type WorldTerrainEdge,
   type WorldWaypointRef,
 } from './contract';
+import { WORLD_HEIGHT_LIMIT } from './limits';
 
 export const failWorld = createDomainFail('world.syntax', 'world', (detail) => {
   throw new WorldInputError(detail);
@@ -104,6 +105,20 @@ export const readPositiveNum = (expr: AshfoxExpr, file: string, label: string): 
   const value = readNum(expr, file);
   if (!Number.isFinite(value) || value <= 0) {
     return failWorld(file, expr.span, `positive ${label}`, String(value));
+  }
+  return value;
+};
+
+/** Every authored world height shares one closed range, so no typo-scale value reaches meshing. */
+export const readWorldHeight = (expr: AshfoxExpr, file: string, label: string): number => {
+  const value = readNum(expr, file);
+  if (value < -WORLD_HEIGHT_LIMIT || value > WORLD_HEIGHT_LIMIT) {
+    return failWorld(
+      file,
+      expr.span,
+      `${label} in [-${WORLD_HEIGHT_LIMIT}, ${WORLD_HEIGHT_LIMIT}]`,
+      String(value),
+    );
   }
   return value;
 };

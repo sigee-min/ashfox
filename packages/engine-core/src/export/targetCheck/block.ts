@@ -375,6 +375,20 @@ const validateSceneNodes = (document: ExportAdaptedDocument, add: FindingSink): 
   }
 };
 
+/** Java lowers emissive to element light_emission; other render modes have no slot. */
+const validateRenderModes = (document: ExportAdaptedDocument, add: FindingSink): void => {
+  for (const [assetId, texture] of Object.entries(document.textures)) {
+    if (texture.renderMode !== 'additive' && texture.renderMode !== 'layered') continue;
+    add({
+      code: 'format.render_mode_dropped',
+      severity: 'warning',
+      message: `Java block models cannot preserve the ${texture.renderMode} render mode; this texture renders as an ordinary lit surface.`,
+      path: `textures.${assetId}.renderMode`,
+      assetIds: [assetId],
+    });
+  }
+};
+
 export const validateJavaBlockProfile = (
   document: ExportAdaptedDocument,
   add: FindingSink,
@@ -382,5 +396,6 @@ export const validateJavaBlockProfile = (
   if (document.formatProfile.id !== 'minecraft.java_block') return;
   validateProfileIdentity(document, add);
   validateTextureBindings(document, add);
+  validateRenderModes(document, add);
   validateSceneNodes(document, add);
 };

@@ -1,7 +1,5 @@
 import { compareText } from '@ashfox/internal-contracts';
-import type { AssetId, CubeNode, PlaneNode, ProjectDocument, TextureAsset } from '../../model';
-import { cubeGeometryCorners } from '../../model';
-import { effectivelyVisibleSceneNodeIds } from '../../sceneVisibility';
+import type { AssetId, ProjectDocument, TextureAsset } from '../../model';
 import { resourceToken } from '../../resourceToken';
 import type { ExportFormatProfile } from '../../model/exportFormat';
 import type { MinecraftTextureBinding } from './contract';
@@ -139,53 +137,14 @@ const canonicalProjectFromDeliveryShape = (document: DeliveryShapedProject): Pro
     : unmirrored;
 };
 
-const primitiveBounds = (
-  node: CubeNode | PlaneNode,
-): readonly [readonly number[], readonly number[]] => {
-  if (node.kind === 'cube') {
-    const corners = cubeGeometryCorners(node);
-    return [
-      [0, 1, 2].map((axis) => Math.min(...corners.map((corner) => corner[axis]!)) - node.inflate),
-      [0, 1, 2].map((axis) => Math.max(...corners.map((corner) => corner[axis]!)) + node.inflate),
-    ];
-  }
-  return [
-    node.transform.position,
-    [
-      node.transform.position[0] + node.size[0],
-      node.transform.position[1] + node.size[1],
-      node.transform.position[2],
-    ],
-  ];
-};
-
-const javaBlockSceneTranslation = (
-  document: ProjectDocument,
-): readonly [number, number, number] | null => {
-  const visible = effectivelyVisibleSceneNodeIds(document);
-  const primitives = Object.values(document.scene.nodes).filter(
-    (node): node is CubeNode | PlaneNode =>
-      (node.kind === 'cube' || node.kind === 'plane') && visible.has(node.id),
-  );
-  if (primitives.length === 0) return null;
-  const minimum = [Infinity, Infinity, Infinity];
-  const maximum = [-Infinity, -Infinity, -Infinity];
-  for (const primitive of primitives) {
-    const [from, to] = primitiveBounds(primitive);
-    for (let axis = 0; axis < 3; axis += 1) {
-      minimum[axis] = Math.min(minimum[axis]!, from[axis]!);
-      maximum[axis] = Math.max(maximum[axis]!, to[axis]!);
-    }
-  }
-  if (minimum.some((value, axis) => maximum[axis]! - value > 48)) {
-    return null;
-  }
-  return [0, 1, 2].map((axis) => 8 - (minimum[axis]! + maximum[axis]!) / 2) as [
-    number,
-    number,
-    number,
-  ];
-};
+/**
+ * Canonical model space puts the floor at y=0 with x/z centred on the origin
+ * (the glTF and Bedrock anchor). Java block space spans 0..16 from the block
+ * corner, so delivery applies one fixed rule: x/z +8, y +0. Authored vertical
+ * and off-centre placement is preserved; anything leaving -16..32 is reported
+ * by the target check as format.coordinate_overflow instead of being moved.
+ */
+const JAVA_BLOCK_SCENE_TRANSLATION = Object.freeze([8, 0, 8] as const);
 
 const translatedScene = (
   scene: ProjectDocument['scene'],
@@ -292,11 +251,14 @@ const createMinecraftTextureBinding = (
 ): MinecraftTextureBinding => {
   const token = resourceToken(id, 'texture');
   const suffix = ordinal === 0 ? '' : `_${token}`;
+  // Block textures live under an ashfox-owned folder so a block id that matches a
+  // vanilla one (minecraft:stone) never replaces the shared block/stone texture.
+  const folder = location.kind === 'block' ? 'block/ashfox' : location.kind;
   return {
     key: ordinal === 0 ? 'base' : `${token}_${ordinal}`,
     resource: {
       namespace: location.namespace,
-      path: `${location.kind}/${location.modelPath}${suffix}`,
+      path: `${folder}/${location.modelPath}${suffix}`,
     },
     extension: 'png',
     particle: ordinal === 0,
@@ -313,7 +275,7 @@ export function adaptProjectForExport(
   const canonical = canonicalProjectFromDeliveryShape(document as DeliveryShapedProject);
   const adapter = resolveExportAdapter(input);
   const sceneTranslation =
-    adapter.profile.id === 'minecraft.java_block' ? javaBlockSceneTranslation(canonical) : null;
+    adapter.profile.id === 'minecraft.java_block' ? JAVA_BLOCK_SCENE_TRANSLATION : null;
   const actor =
     adapter.profile.id === 'minecraft.bedrock' || adapter.profile.id === 'minecraft.java.geckolib5';
   const mirror = actor ? bakeMirroredBoneFrames(canonical) : null;

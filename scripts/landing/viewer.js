@@ -3,6 +3,7 @@ import { createStudioIbl, configureStudioRenderer } from './viewer/ibl.js';
 import { createStudioStage } from './viewer/scene.js';
 import { createStudioControls, createMotionController } from './viewer/controls.js';
 import { createLodController } from './viewer/lod.js';
+import { createViewerMounts } from './viewer/mounts.js';
 import { loadGlbFromCache } from './viewer/cache.js';
 import { isWorldManifestUrl, loadWorldFromManifestUrl } from './viewer/worldLoader.js';
 import { createGameSession } from '../../demo/platform/session.js';
@@ -448,30 +449,11 @@ const createStudioController = (host, initialOptions = {}) => {
   };
 };
 
-let activeInstance = null;
-let mountSeq = 0;
+const mounts = createViewerMounts(createStudioController);
 
 window.ashfoxViewer = {
-  getExpressionVariantScales: () => activeInstance?.getExpressionVariantScales() ?? [],
-  mount: async (host, modelSrc, options = {}) => {
-    if (!host) return null;
-    const seq = ++mountSeq;
-    if (activeInstance && activeInstance.host === host) {
-      const state = await activeInstance.load(modelSrc, options);
-      return seq === mountSeq && state ? activeInstance : null;
-    }
-    activeInstance?.dispose();
-    activeInstance = null;
-    const next = createStudioController(host, options);
-    activeInstance = next;
-    const state = await next.load(modelSrc, options);
-    if (seq !== mountSeq) {
-      if (activeInstance === next) activeInstance = null;
-      next.dispose();
-      return null;
-    }
-    return state ? activeInstance : null;
-  },
+  getExpressionVariantScales: () => mounts.active?.getExpressionVariantScales() ?? [],
+  mount: mounts.mount,
 };
 
 const initialHost = document.querySelector('[data-live-model]');

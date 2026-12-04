@@ -42,12 +42,18 @@ const CREATURES = Object.freeze({
   },
 });
 
+const ACCEPT_FLOOR_DROP = '--accept-floor-drop=';
+const acceptFloorDrop = process.argv
+  .slice(2)
+  .filter((arg) => arg.startsWith(ACCEPT_FLOOR_DROP))
+  .flatMap((arg) => arg.slice(ACCEPT_FLOOR_DROP.length).split(','))
+  .filter(Boolean);
 const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-showcase-'));
 const run = (args) =>
   execFileSync(process.execPath, [cli, ...args], {
     cwd: root,
     maxBuffer: 32 * 1024 * 1024,
-    timeout: 120_000,
+    timeout: 1_800_000,
   });
 
 const stageEntry = (name, spec, previewBody) => {
@@ -113,6 +119,7 @@ const gifToMp4 = async (gifPath, mp4Path) => {
 
 const main = async () => {
   try {
+    require('./export').writeSharedCreaturesWorkspace();
     const published = [];
     for (const [name, spec] of Object.entries(CREATURES)) {
       const baseFields = '    width = 640;\n    height = 360;\n    environment = studio;';
@@ -148,10 +155,7 @@ const main = async () => {
       if (/\.(?:gif|png|mp4)$/iu.test(oldFile)) fs.rmSync(path.join(output, oldFile));
     }
     for (const file of published) fs.copyFileSync(path.join(stage, file), path.join(output, file));
-    execFileSync(process.execPath, [path.join(__dirname, 'verify.js'), '--write'], {
-      cwd: root,
-      stdio: 'inherit',
-    });
+    require('./verify').sealDescriptor({ recaptured: true, acceptFloorDrop });
   } finally {
     fs.rmSync(stage, { recursive: true, force: true });
   }

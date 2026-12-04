@@ -15,7 +15,15 @@ import {
   type LodCtx,
   type P3,
 } from './lodContext';
-import { setVec3, tileForFace, writeQuadUv, writeSpecBoxUv, type CachedBlockState } from './shapes';
+import {
+  isPillarSideRotated,
+  tileForFace,
+  writeQuadUv,
+  writeQuadUvRotated,
+  writeSpecBoxUv,
+  type CachedBlockState,
+} from './faceTexture';
+import { setVec3 } from './shapes';
 import { isInsideEnclosedRoom, isNearEnclosedRoom } from '../weather/vertexWeather';
 
 const S45 = Math.SQRT1_2;
@@ -30,14 +38,17 @@ const makeCell = (ctx: LodCtx, dir: CubeFaceDirection, p: P3): LodCell | null =>
   if (desc.shape !== 'full' || desc.furniture || desc.zone === 'interior') return null;
   const n = FACE_BASIS[dir].normal;
   if (!isExt(ctx, vox, desc, x + n[0], y + n[1], z + n[2])) return null;
-  const tile = tileForFace(desc, dir, ctx.states[vox]!.facing);
+  const state = ctx.states[vox]!;
+  const tile = tileForFace(desc, dir, state);
+  const rotated = isPillarSideRotated(desc, dir, state.axis);
   const sh = shOf(ctx, p, dir, desc.layer === 'emissive', true);
   fillCols(ctx, tile, sh.colors);
   return {
-    key: ctx.horizon ? tile : `${desc.layer}|${tile}`,
+    key: ctx.horizon ? tile : `${desc.layer}|${tile}${rotated ? '|r' : ''}`,
     layer: desc.layer,
     tile,
     flip: sh.flip,
+    rotated: rotated && !ctx.horizon,
     cols: [...ctx.cols],
   };
 };
@@ -87,7 +98,13 @@ export const emitSlice = (
     [ctx.from[ax], ctx.to[ax]] = [s + off[ax]!, s + 1 + off[ax]!];
     [ctx.from[uAx], ctx.to[uAx]] = [u + off[uAx]!, u + mw + off[uAx]!];
     [ctx.from[vAx], ctx.to[vAx]] = [v + off[vAx]!, v + mh + off[vAx]!];
-    writeQuadUv(ctx.uvs, (u & 1) * 0.5, (v & 1) * 0.5, mw * 0.5, mh * 0.5);
+    (c.rotated ? writeQuadUvRotated : writeQuadUv)(
+      ctx.uvs,
+      (u & 1) * 0.5,
+      (v & 1) * 0.5,
+      mw * 0.5,
+      mh * 0.5,
+    );
     const b = batchFor(ctx, c.layer, c.tile, true);
     if (!ctx.horizon && (mw > 1 || mh > 1)) ctx.rep.add(`${c.layer}:${b.textureId}`);
     pushLodQuad(ctx, b, dir, c.cols, c.flip);
@@ -193,7 +210,7 @@ const emitStair = (ctx: LodCtx, vis: Uint8Array, idx: number, pos: P3) => {
 
 const nonFullSpec = (ctx: LodCtx, pos: P3, desc: BlockDescriptor, st: CachedBlockState) => {
   if (desc.shape === 'pane') {
-    const glow = desc.top !== 'iron_bars' && isNearEnclosedRoom(ctx.grid, pos[0], pos[1], pos[2]);
+    const glow = desc.glazed && isNearEnclosedRoom(ctx.grid, pos[0], pos[1], pos[2]);
     return {
       layer: (glow ? 'emissive' : desc.layer) as BlockRenderLayer,
       tile: glow ? 'window_glow' : desc.front,

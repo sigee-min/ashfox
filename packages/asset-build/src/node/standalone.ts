@@ -69,6 +69,33 @@ const readStandaloneSource = (state: StandaloneVisitState, relative: string): st
   return state.readText(file, 262144);
 };
 
+interface StandaloneImporter {
+  readonly owner: string;
+  readonly specifier: string;
+}
+
+const isMissingFileError = (error: unknown): boolean => {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === 'ENOENT' || code === 'ENOTDIR';
+};
+
+/** A missing import target is a source error owned by the importer, not a host crash. */
+const readImportedSource = (
+  state: StandaloneVisitState,
+  relative: string,
+  importer: StandaloneImporter | undefined,
+): string => {
+  try {
+    return readStandaloneSource(state, relative);
+  } catch (error) {
+    if (!importer || !isMissingFileError(error)) throw error;
+    const message = `${importer.owner}: import "${importer.specifier}" not found`;
+    throw new BuildFailure('source.import', message, 1, [
+      { severity: 'error', code: 'source.import', file: importer.owner, message },
+    ]);
+  }
+};
+
 const resolveStandaloneImport = (ownerPath: string, specifier: string): string => {
   if (isVirtualLibrarySpecifier(specifier)) return virtualLibraryLogicalPath(specifier);
   if (!specifier.startsWith('./') && !specifier.startsWith('../')) {
@@ -85,11 +112,12 @@ const visitStandaloneModule = (
   relative: string,
   depth: number,
   rootKind?: string,
+  importer?: StandaloneImporter,
 ): ReturnType<typeof inspectNativeSource> => {
   if (depth > 32 || state.active.has(relative)) throw new BuildFailure('source.cycle', relative);
   if (!safeRelative(relative) || !relative.endsWith('.ashfox'))
     throw new BuildFailure('source.path', relative);
-  const source = readStandaloneSource(state, relative);
+  const source = readImportedSource(state, relative, importer);
   const unit = inspectNativeSource(source, relative);
   if (state.seen.has(relative)) return unit;
   state.total += Buffer.byteLength(source);
@@ -101,7 +129,10 @@ const visitStandaloneModule = (
   const effectiveRootKind = rootKind ?? unit.kind;
   for (const specifier of unit.imports) {
     const target = resolveStandaloneImport(relative, specifier);
-    const child = visitStandaloneModule(state, target, depth + 1, effectiveRootKind);
+    const child = visitStandaloneModule(state, target, depth + 1, effectiveRootKind, {
+      owner: relative,
+      specifier,
+    });
     assertChildKind(child.kind, effectiveRootKind, target);
   }
   state.active.delete(relative);

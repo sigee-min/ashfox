@@ -1,0 +1,218 @@
+import assert from 'node:assert/strict';
+import type { StructureGrid } from '../../src';
+import type { IntVec3, StairStyle } from '../../src/project/structure/contract';
+import { buildPaletteMeta } from '../../src/audit/structure/paletteMeta';
+import {
+  blockCollisionBoxes,
+  MAX_STEP_HEIGHT,
+  physicsStates,
+  stepRise,
+} from '../../src/compiler/structure/meta/blockPhysics';
+import { buildPlayableStructureMeta } from '../../src/compiler/structure/meta/playableMeta';
+import { emitStaircase } from '../../src/compiler/structure/ops/staircase';
+import { describeBlockState, knownBlockNames } from '../../src/compiler/structure/tiles/blocks';
+
+const STAIR = 'minecraft:oak_stairs';
+
+const makeGrid = (size: IntVec3) => {
+  const [w, h, d] = size;
+  const states = ['minecraft:air'];
+  const voxels = new Int32Array(w * h * d);
+  const index = (x: number, y: number, z: number) => (y * d + z) * w + x;
+  const put = (x: number, y: number, z: number, state: string) => {
+    let v = states.indexOf(state);
+    if (v < 0) v = states.push(state) - 1;
+    voxels[index(x, y, z)] = v;
+  };
+  const at = (x: number, y: number, z: number) => states[voxels[index(x, y, z)]!]!;
+  const grid = (): StructureGrid => ({
+    id: 'phys',
+    dataVersion: 3955,
+    density: 1,
+    seed: 1,
+    size,
+    states,
+    voxels,
+    customTags: new Array(w * h * d).fill(null),
+    customPlacements: [],
+    floors: [],
+    rooms: [],
+    openings: [],
+    sockets: [],
+    hasRoofTrim: false,
+    roofCount: 0,
+    dormerCount: 0,
+    chimneyCount: 0,
+    semanticStats: {
+      roomCount: 0,
+      facadeCount: 0,
+      stairCount: 0,
+      furnishCount: 0,
+      weatheringCount: 0,
+      rawSetCount: 0,
+    },
+  });
+  return { put, at, grid, index };
+};
+
+const stairCase = (style: StairStyle, width: number, rise: number) => {
+  const size: IntVec3 = [24, rise + 6, 24];
+  const g = makeGrid(size);
+  emitStaircase(
+    {
+      ownerPath: 'test',
+      size,
+      room: null,
+      openings: [],
+      isEmpty: (x, y, z) => g.at(x, y, z) === 'minecraft:air',
+      put: (x, y, z, state) => g.put(x, y, z, state),
+      carve: (x, y, z) => g.put(x, y, z, 'minecraft:air'),
+      resolve: (key) => ({ state: key, assetAlias: null }),
+      fail: (code, message) => {
+        throw new Error(`${code}: ${message}`);
+      },
+    },
+    {
+      style,
+      at: [12, 12],
+      yFrom: 0,
+      yTo: rise,
+      facing: 'north',
+      width,
+      stair: STAIR,
+      landing: 'minecraft:oak_planks',
+      rail: 'minecraft:oak_fence',
+      headroom: 3,
+    },
+  );
+  return g;
+};
+
+// R4-9: one passability table. The descriptor flags, the collider geometry and the audit
+// palette read the same answer for every catalog block.
+{
+  const names = knownBlockNames();
+  const metas = buildPaletteMeta(['minecraft:air', ...names]);
+  names.forEach((name, i) => {
+    const desc = describeBlockState(name);
+    const [state] = physicsStates([name]);
+    const boxes = blockCollisionBoxes(desc, state!, [false, false, false, false]);
+    assert.equal(boxes.length === 0, desc.passable, `${name}: collider vs passable`);
+    if (desc.climbable) assert.ok(desc.passable, `${name}: climbable must be passable`);
+    if (desc.standable) assert.ok(!desc.passable, `${name}: standable must collide`);
+    const meta = metas[i + 1]!;
+    assert.equal(meta.isPassable, desc.passable, `${name}: audit passability`);
+    assert.equal(meta.canStandOn, desc.standable, `${name}: audit standability`);
+    assert.equal(meta.isLadder, desc.climbable, `${name}: audit climbability`);
+  });
+}
+
+// R4-8: colliders follow block shape, not one unit cube per block.
+{
+  const shapeTop = (state: string) => {
+    const desc = describeBlockState(state);
+    const boxes = blockCollisionBoxes(desc, physicsStates([state])[0]!, [
+      false,
+      false,
+      false,
+      false,
+    ]);
+    return { boxes, top: Math.max(0, ...boxes.map((b) => b.to[1])) / 16 };
+  };
+  assert.equal(shapeTop('minecraft:oak_slab[type=bottom]').top, 0.5);
+  assert.equal(shapeTop('minecraft:ladder[facing=north]').boxes.length, 0);
+  assert.equal(shapeTop('minecraft:vine').boxes.length, 0);
+  assert.equal(shapeTop('minecraft:lantern[hanging=true]').boxes.length, 0);
+  assert.equal(shapeTop('minecraft:oak_fence').top, 1.5, 'fence posts block jumping');
+  const stair = shapeTop(`${STAIR}[facing=north,half=bottom]`).boxes;
+  assert.ok(stair.length > 1, 'a stair is stepped, not one cube');
+  assert.ok(
+    stair.every((b) => !(b.to[1] - b.from[1] >= 16 && b.to[2] - b.from[2] >= 16)),
+    'no stair box fills the whole cell',
+  );
+  // A compiled straight flight: every collider rise between adjacent treads is a step.
+  const g = stairCase('straight', 1, 6);
+  const grid = g.grid();
+  const meta = buildPlayableStructureMeta(grid, []);
+  const descs = grid.states.map(describeBlockState);
+  const states = physicsStates(grid.states);
+  for (let i = 0; i < 5; i += 1) {
+    const rise = stepRise(grid, descs, states, [12, 2 + i, 12 - i], 12, 11 - i, 1);
+    assert.ok(rise <= MAX_STEP_HEIGHT, `tread ${i} -> ${i + 1} rises ${rise}`);
+  }
+  const unitCubes = meta.colliders.filter(
+    (c) =>
+      c.to[1] - c.from[1] === 1 &&
+      c.to[0] - c.from[0] === 1 &&
+      c.to[2] - c.from[2] === 1 &&
+      c.material === 'wood' &&
+      c.from[1] >= 1,
+  );
+  assert.equal(unitCubes.length, 0, 'stair treads are not unit-cube colliders');
+}
+
+// R4-10: spiral corners are treads, so every ring step is a walkable rise.
+{
+  const rise = 10;
+  const g = stairCase('spiral', 1, rise);
+  const grid = g.grid();
+  const ring: readonly (readonly [number, number])[] = [
+    [0, -1],
+    [1, -1],
+    [1, 0],
+    [1, 1],
+    [0, 1],
+    [-1, 1],
+    [-1, 0],
+    [-1, -1],
+  ];
+  const descs = grid.states.map(describeBlockState);
+  const states = physicsStates(grid.states);
+  for (let i = 0; i < rise - 1; i += 1) {
+    const [dx, dz] = ring[(6 + i) % 8]!;
+    const [nx, nz] = ring[(7 + i) % 8]!;
+    assert.ok(g.at(12 + dx, 1 + i, 12 + dz).startsWith(STAIR), `ring cell ${i} is a tread`);
+    const r = stepRise(grid, descs, states, [12 + dx, 2 + i, 12 + dz], 12 + nx, 12 + nz, 1);
+    assert.ok(r <= MAX_STEP_HEIGHT, `spiral step ${i} rises ${r}`);
+  }
+  // The audit rule rejects the old full-block corner one block above the tread.
+  const old = makeGrid([5, 5, 5]);
+  old.put(1, 0, 1, 'minecraft:oak_planks');
+  old.put(2, 0, 1, 'minecraft:oak_planks');
+  old.put(1, 1, 1, `${STAIR}[facing=east,half=bottom]`);
+  old.put(2, 2, 1, 'minecraft:oak_planks');
+  const og = old.grid();
+  const r = stepRise(
+    og,
+    og.states.map(describeBlockState),
+    physicsStates(og.states),
+    [1, 2, 1],
+    2,
+    1,
+    1,
+  );
+  assert.ok(r > MAX_STEP_HEIGHT, `a full block above a tread rises ${r}`);
+}
+
+// R4-11: turned flights with width > 1 keep every tread's headroom clear.
+for (const style of ['l_turn', 'u_turn'] as const) {
+  for (let width = 1; width <= 3; width += 1) {
+    const g = stairCase(style, width, 8);
+    const grid = g.grid();
+    const [w, h, d] = grid.size;
+    let treads = 0;
+    for (let y = 0; y < h; y += 1) {
+      for (let z = 0; z < d; z += 1) {
+        for (let x = 0; x < w; x += 1) {
+          const s = g.at(x, y, z);
+          if (!s.startsWith(STAIR) || !s.includes('half=bottom')) continue;
+          treads += 1;
+          for (let hy = y + 1; hy <= Math.min(h - 1, y + 2); hy += 1) {
+            assert.equal(g.at(x, hy, z), 'minecraft:air', `${style} w${width} (${x},${hy},${z})`);
+          }
+        }
+      }
+    }
+    assert.equal(treads, 8 * width, `${style} w${width} places every tread`);
+  }
+}

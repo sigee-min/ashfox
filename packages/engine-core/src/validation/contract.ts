@@ -48,6 +48,7 @@ export type InvariantCode =
   | 'format.invalid_resource_path'
   | 'format.invalid_identifier'
   | 'format.unsupported_data'
+  | 'format.render_mode_dropped'
   | 'format.unbaked_transform'
   | 'format.coordinate_overflow'
   | 'format.texture_missing'
