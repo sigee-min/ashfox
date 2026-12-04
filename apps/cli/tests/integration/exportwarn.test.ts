@@ -46,9 +46,9 @@ model crate {
     texture atlas {
       density = 2; background = void; background_alpha = 255;
       palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); trim = (#7d6535, #bfa15a, #e8cc84); }
-      chart blade box { fill = tone; grain = brushed; pattern border { paint = trim; width = 1px; edges = all; } pattern ao { strength = 0.22; radius = 0.5u; } }
-      chart guard box { fill = trim; grain = brushed; pattern border { paint = tone; width = 1px; edges = all; } pattern ao { strength = 0.22; radius = 0.5u; } }
-      chart grip box { fill = tone; grain = brushed; pattern border { paint = trim; width = 1px; edges = all; } pattern ao { strength = 0.22; radius = 0.5u; } }
+      chart blade box { fill = tone; grain = brushed; pattern gradient { to = trim; axis = y; space = model; soft = 0.4; } pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.22; radius = 0.5u; } }
+      chart guard box { fill = trim; grain = brushed; pattern border { paint = tone; width = 1px; edges = bottom; } pattern ao { strength = 0.22; radius = 0.5u; } }
+      chart grip box { fill = tone; grain = brushed; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.22; radius = 0.5u; } }
       grain soft { seed = 11; }
       tone painterly;
     }
@@ -59,7 +59,7 @@ model crate {
     geometry {
       bone root {
         cube blade { origin = (-2u, 4u, -2u); size = (4u, 8u, 4u); surface = u.blade; }
-        cube guard { origin = (-4u, 3u, -2u); size = (8u, 1u, 4u); surface = u.guard; }
+        cube guard { origin = (-4u, 3u, -2u); size = (8u, 1u, 4u); rotation = (0deg, 22.5deg, 0deg); surface = u.guard; }
         cube grip { origin = (-1u, 0u, -1u); size = (2u, 3u, 2u); surface = u.grip; }
       }
     }
