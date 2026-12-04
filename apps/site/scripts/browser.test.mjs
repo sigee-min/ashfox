@@ -1,4 +1,3 @@
-import { availableParallelism } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BROWSER_CASES, runBrowserCase } from './browser/runner.mjs';
@@ -15,7 +14,7 @@ const resolveConcurrency = () => {
     }
     return Math.min(BROWSER_CASES.length, parsed);
   }
-  return Math.min(2, availableParallelism(), BROWSER_CASES.length);
+  return 1;
 };
 
 const runWorker = async (nextCase) => {
