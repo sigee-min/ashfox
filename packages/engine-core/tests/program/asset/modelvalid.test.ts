@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 
-import { compileAssetWorkspaceEntry, validateProjectDocument } from '../../../src';
+import {
+  compileAssetWorkspaceEntry,
+  openAssetProject,
+  validateProjectDocument,
+} from '../../../src';
 import { VALID_ASSET_SOURCE, validAssetWorkspace } from './fixture';
 
 const selector = Object.freeze({ packageName: 'wolf', entryName: 'wolf' });
@@ -42,21 +46,29 @@ for (const inflate of ['-2u', '-3u']) {
     'asset.geometry-inflate',
   ]);
 }
-const shrunk = compile(`${CUBE} inflate = -1.5u;`).result;
+const shrunkSource = VALID_ASSET_SOURCE.replace(CUBE, `${CUBE} inflate = -1.5u;`);
+const shrunk = compileAssetWorkspaceEntry(validAssetWorkspace(shrunkSource), selector);
 assert.equal(shrunk.ok, true, 'inflate below half the extent stays a valid box');
 
 // The scene validator applies the same inflated-extent rule to canonical documents.
-if (shrunk.ok) {
-  assert.equal(validateProjectDocument(shrunk.model).valid, true);
-  const cubeId = Object.keys(shrunk.model.scene.nodes).find(
-    (id) => shrunk.model.scene.nodes[id]!.kind === 'cube',
+const opened = openAssetProject({
+  workspace: validAssetWorkspace(shrunkSource),
+  entry: selector,
+  identity: { id: 'wolf', revision: 'revision-1', createdAt: '2026-01-01T00:00:00.000Z' },
+});
+assert.equal(opened.ok, true, 'openAssetProject succeeds for valid shrunk box');
+if (opened.ok) {
+  const document = opened.project.document;
+  assert.equal(validateProjectDocument(document).valid, true);
+  const cubeId = Object.keys(document.scene.nodes).find(
+    (id) => document.scene.nodes[id]!.kind === 'cube',
   )!;
-  const cube = shrunk.model.scene.nodes[cubeId]!;
+  const cube = document.scene.nodes[cubeId]!;
   const inverted = {
-    ...shrunk.model,
+    ...document,
     scene: {
-      ...shrunk.model.scene,
-      nodes: { ...shrunk.model.scene.nodes, [cubeId]: { ...cube, inflate: -2.5 } },
+      ...document.scene,
+      nodes: { ...document.scene.nodes, [cubeId]: { ...cube, inflate: -2.5 } },
     },
   };
   const verdict = validateProjectDocument(inverted);
