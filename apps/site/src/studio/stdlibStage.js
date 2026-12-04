@@ -144,64 +144,129 @@ const renderUsedBySection = (el, usedByIds, catalogIndex, lang, copy, onJumpAsse
   }
 };
 
-export const initStdlibStage = (root, { lang, copy, catalogIndex, onSelectStd, onJumpAsset }) => {
-  const stageEl = root.querySelector('[data-stage-stdlib]');
-  const listEl = root.querySelector('[data-stdlib-list]');
-  const domainBadge = root.querySelector('[data-stdlib-domain-badge]');
-  const catBadge = root.querySelector('[data-stdlib-cat-badge]');
-  const specEl = root.querySelector('[data-stdlib-specifier]');
-  const pathEl = root.querySelector('[data-stdlib-path]');
-  const importCodeEl = root.querySelector('[data-stdlib-import-code]');
-  const cliCodeEl = root.querySelector('[data-stdlib-cli-code]');
-  const copyImportBtn = root.querySelector('[data-stdlib-copy-import]');
-  const copyCliBtn = root.querySelector('[data-stdlib-copy-cli]');
-  const exportsEl = root.querySelector('[data-stdlib-exports]');
-  const paramsEl = root.querySelector('[data-stdlib-params]');
-  const importsEl = root.querySelector('[data-stdlib-imports]');
-  const usedByEl = root.querySelector('[data-stdlib-usedby]');
+const queryStdlibElements = (root) => ({
+  stageEl: root.querySelector('[data-stage-stdlib]'),
+  listEl: root.querySelector('[data-stdlib-list]'),
+  domainBadge: root.querySelector('[data-stdlib-domain-badge]'),
+  catBadge: root.querySelector('[data-stdlib-cat-badge]'),
+  specEl: root.querySelector('[data-stdlib-specifier]'),
+  pathEl: root.querySelector('[data-stdlib-path]'),
+  importCodeEl: root.querySelector('[data-stdlib-import-code]'),
+  cliCodeEl: root.querySelector('[data-stdlib-cli-code]'),
+  copyImportBtn: root.querySelector('[data-stdlib-copy-import]'),
+  copyCliBtn: root.querySelector('[data-stdlib-copy-cli]'),
+  exportsEl: root.querySelector('[data-stdlib-exports]'),
+  paramsEl: root.querySelector('[data-stdlib-params]'),
+  importsEl: root.querySelector('[data-stdlib-imports]'),
+  usedByEl: root.querySelector('[data-stdlib-usedby]'),
+});
 
-  let railRows = [];
-  let populated = false;
-  let activeImportSnippet = '';
-  let activeCliSnippet = '';
+const createStdlibRailRow = (entry, copy, onSelectStd) => {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'studio-row stdlib-row';
+  btn.setAttribute('role', 'option');
+  btn.dataset.stdlibRow = entry.specifier;
+  btn.dataset.domain = entry.domain;
+  btn.setAttribute('aria-selected', 'false');
+
+  const meta = document.createElement('span');
+  meta.className = 'studio-row-meta';
+  const strong = document.createElement('strong');
+  strong.textContent = entry.id;
+  const sub = document.createElement('span');
+  sub.textContent = formatStdlibCount(
+    copy.stdlibExportCount || '{count} exports',
+    (entry.exports || []).length,
+  );
+  meta.append(strong, sub);
+  btn.append(meta);
+  btn.addEventListener('click', () => onSelectStd(entry.specifier));
+  return btn;
+};
+
+const syncSelectedStdlibRow = (railRows, listEl, specifier) => {
+  for (const row of railRows) {
+    const selected = row.dataset.stdlibRow === specifier;
+    row.setAttribute('aria-selected', String(selected));
+    if (!selected || row.hidden || !listEl) continue;
+    const rowTop = row.offsetTop - listEl.offsetTop;
+    const rowBottom = rowTop + row.offsetHeight;
+    if (rowTop < listEl.scrollTop) {
+      listEl.scrollTop = Math.max(0, rowTop - 6);
+    } else if (rowBottom > listEl.scrollTop + listEl.clientHeight) {
+      listEl.scrollTop = rowBottom - listEl.clientHeight + 6;
+    }
+  }
+};
+
+const bindCopyButton = (btn, getSnippet, copy) => {
+  btn?.addEventListener('click', async () => {
+    const snippet = getSnippet();
+    if (!snippet) return;
+    try {
+      await copyText(snippet);
+      flashButtonLabel(btn, copy.copied || 'Copied', copy.copy || 'Copy');
+    } catch {}
+  });
+};
+
+const showStdlibEntry = (els, state, entry, ctx) => {
+  if (!els.stageEl || !entry) return;
+  els.stageEl.hidden = false;
+  syncSelectedStdlibRow(state.railRows, els.listEl, entry.specifier);
+
+  if (els.domainBadge) els.domainBadge.textContent = stdlibDomainLabel(entry.domain, ctx.copy);
+  if (els.catBadge) els.catBadge.textContent = entry.category;
+  if (els.specEl) els.specEl.textContent = entry.specifier;
+  if (els.pathEl) els.pathEl.textContent = entry.logicalPath;
+
+  state.activeImportSnippet = `import "${entry.specifier}" as ${entry.module};`;
+  state.activeCliSnippet = `ashfox library std show ${entry.id}`;
+  if (els.importCodeEl) els.importCodeEl.textContent = state.activeImportSnippet;
+  if (els.cliCodeEl) els.cliCodeEl.textContent = state.activeCliSnippet;
+
+  renderExportsSection(els.exportsEl, entry.exports || [], ctx.copy);
+  renderParamsSection(els.paramsEl, entry.params || [], ctx.copy);
+  renderImportsSection(els.importsEl, entry.imports || [], ctx.copy, ctx.onSelectStd);
+  renderUsedBySection(
+    els.usedByEl,
+    entry.usedBy || [],
+    ctx.catalogIndex,
+    ctx.lang,
+    ctx.copy,
+    ctx.onJumpAsset,
+  );
+};
+
+export const initStdlibStage = (root, { lang, copy, catalogIndex, onSelectStd, onJumpAsset }) => {
+  const els = queryStdlibElements(root);
+  const state = {
+    railRows: [],
+    populated: false,
+    activeImportSnippet: '',
+    activeCliSnippet: '',
+  };
+  const ctx = { lang, copy, catalogIndex, onSelectStd, onJumpAsset };
 
   const populateRail = (entries) => {
-    if (!listEl || populated) return;
-    populated = true;
+    if (!els.listEl || state.populated) return;
+    state.populated = true;
     const frag = document.createDocumentFragment();
-    railRows = entries.map((entry) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'studio-row stdlib-row';
-      btn.setAttribute('role', 'option');
-      btn.dataset.stdlibRow = entry.specifier;
-      btn.dataset.domain = entry.domain;
-      btn.setAttribute('aria-selected', 'false');
-
-      const meta = document.createElement('span');
-      meta.className = 'studio-row-meta';
-      const strong = document.createElement('strong');
-      strong.textContent = entry.id;
-      const sub = document.createElement('span');
-      sub.textContent = formatStdlibCount(
-        copy.stdlibExportCount || '{count} exports',
-        (entry.exports || []).length,
-      );
-      meta.append(strong, sub);
-      btn.append(meta);
-      btn.addEventListener('click', () => onSelectStd(entry.specifier));
-      frag.append(btn);
-      return btn;
+    state.railRows = entries.map((entry) => {
+      const row = createStdlibRailRow(entry, copy, onSelectStd);
+      frag.append(row);
+      return row;
     });
-    listEl.append(frag);
+    els.listEl.append(frag);
   };
 
   const updateRail = (visibleSpecifiers, isStdlibWorkbench) => {
-    if (!listEl) return 0;
-    listEl.hidden = !isStdlibWorkbench;
+    if (!els.listEl) return 0;
+    els.listEl.hidden = !isStdlibWorkbench;
     if (!isStdlibWorkbench) return 0;
     let visibleCount = 0;
-    for (const row of railRows) {
+    for (const row of state.railRows) {
       const show = visibleSpecifiers.has(row.dataset.stdlibRow);
       row.hidden = !show;
       if (show) visibleCount += 1;
@@ -209,58 +274,15 @@ export const initStdlibStage = (root, { lang, copy, catalogIndex, onSelectStd, o
     return visibleCount;
   };
 
-  const show = (entry) => {
-    if (!stageEl || !entry) return;
-    stageEl.hidden = false;
-    for (const row of railRows) {
-      const selected = row.dataset.stdlibRow === entry.specifier;
-      row.setAttribute('aria-selected', String(selected));
-      if (selected && !row.hidden && listEl) {
-        const rowTop = row.offsetTop - listEl.offsetTop;
-        const rowBottom = rowTop + row.offsetHeight;
-        if (rowTop < listEl.scrollTop) {
-          listEl.scrollTop = Math.max(0, rowTop - 6);
-        } else if (rowBottom > listEl.scrollTop + listEl.clientHeight) {
-          listEl.scrollTop = rowBottom - listEl.clientHeight + 6;
-        }
-      }
-    }
+  bindCopyButton(els.copyImportBtn, () => state.activeImportSnippet, copy);
+  bindCopyButton(els.copyCliBtn, () => state.activeCliSnippet, copy);
 
-    if (domainBadge) domainBadge.textContent = stdlibDomainLabel(entry.domain, copy);
-    if (catBadge) catBadge.textContent = entry.category;
-    if (specEl) specEl.textContent = entry.specifier;
-    if (pathEl) pathEl.textContent = entry.logicalPath;
-
-    activeImportSnippet = `import "${entry.specifier}" as ${entry.module};`;
-    activeCliSnippet = `ashfox library std show ${entry.id}`;
-    if (importCodeEl) importCodeEl.textContent = activeImportSnippet;
-    if (cliCodeEl) cliCodeEl.textContent = activeCliSnippet;
-
-    renderExportsSection(exportsEl, entry.exports || [], copy);
-    renderParamsSection(paramsEl, entry.params || [], copy);
-    renderImportsSection(importsEl, entry.imports || [], copy, onSelectStd);
-    renderUsedBySection(usedByEl, entry.usedBy || [], catalogIndex, lang, copy, onJumpAsset);
+  return {
+    populateRail,
+    updateRail,
+    show: (entry) => showStdlibEntry(els, state, entry, ctx),
+    hide: () => {
+      if (els.stageEl) els.stageEl.hidden = true;
+    },
   };
-
-  const hide = () => {
-    if (stageEl) stageEl.hidden = true;
-  };
-
-  copyImportBtn?.addEventListener('click', async () => {
-    if (!activeImportSnippet) return;
-    try {
-      await copyText(activeImportSnippet);
-      flashButtonLabel(copyImportBtn, copy.copied || 'Copied', copy.copy || 'Copy');
-    } catch {}
-  });
-
-  copyCliBtn?.addEventListener('click', async () => {
-    if (!activeCliSnippet) return;
-    try {
-      await copyText(activeCliSnippet);
-      flashButtonLabel(copyCliBtn, copy.copied || 'Copied', copy.copy || 'Copy');
-    } catch {}
-  });
-
-  return { populateRail, updateRail, show, hide };
 };

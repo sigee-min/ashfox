@@ -1,505 +1,181 @@
+import { initGameBar } from './gameBar.js';
 import { initInspector } from './inspector.js';
 import { initStage2d } from './stage2d.js';
 import { initStageAudio } from './stageAudio.js';
-import { initGameBar } from './gameBar.js';
 import { is2dDomain, is3dDomain } from './state.js';
 import { initStdlibStage } from './stdlibStage.js';
+import {
+  bindHudEvents,
+  bindMotionEvents,
+  bindRailEvents,
+  handleWorkbenchShortcut,
+} from './workbench/events.js';
+import { createHudState, syncHudControls } from './workbench/hud.js';
+import { createStage3dController } from './workbench/stage3d.js';
 
-const waitForViewer = async () => {
-  for (let i = 0; i < 60; i += 1) {
-    if (window.ashfoxViewer) return window.ashfoxViewer;
-    await new Promise((resolve) => window.setTimeout(resolve, 50));
+const queryWorkbenchElements = (root) => ({
+  workbenchEl: root.querySelector('[data-studio-workbench]'),
+  listEl: root.querySelector('[data-studio-list]'),
+  railTitleEl: root.querySelector('[data-rail-title]'),
+  railRows: [...root.querySelectorAll('[data-catalog-row]')],
+  railEmptyEl: root.querySelector('[data-rail-empty]'),
+  railEmptyTitleEl: root.querySelector('[data-rail-empty-title]'),
+  railResetBtn: root.querySelector('[data-reset-filters]'),
+  railToggleBtn: root.querySelector('[data-rail-toggle]'),
+  inspectorToggleBtn: root.querySelector('[data-inspector-toggle]'),
+  stage3d: root.querySelector('[data-stage-3d]'),
+  host3d: root.querySelector('[data-inspector-3d]'),
+  loadingEl: root.querySelector('[data-stage-loading]'),
+  progressBarEl: root.querySelector('[data-stage-progress]'),
+  wireframeBtn: root.querySelector('[data-hud-wireframe]'),
+  gridBtn: root.querySelector('[data-hud-grid]'),
+  rotateBtn: root.querySelector('[data-hud-rotate]'),
+  backdropBtns: [...root.querySelectorAll('[data-hud-backdrop]')],
+  camModeBtns: [...root.querySelectorAll('[data-hud-cam-mode]')],
+  camBtns: [...root.querySelectorAll('[data-hud-cam]')],
+  spectatorHud: root.querySelector('[data-spectator-hud]'),
+  spectatorLockHint: root.querySelector('[data-spectator-lock-hint]'),
+  spectatorSpeedEl: root.querySelector('[data-spectator-speed]'),
+  lodWrap: root.querySelector('[data-hud-lod-wrap]'),
+  lodBtns: [...root.querySelectorAll('[data-hud-lod]')],
+  trisBadge: root.querySelector('[data-hud-tris]'),
+  fullscreenBtn: root.querySelector('[data-hud-fullscreen]'),
+  motionBar: root.querySelector('[data-motion-bar]'),
+  motionClipsEl: root.querySelector('[data-motion-clips]'),
+  motionPlayBtn: root.querySelector('[data-motion-play]'),
+  speedBtns: [...root.querySelectorAll('[data-motion-speed]')],
+  scrubInput: root.querySelector('[data-motion-scrub]'),
+  vfxReplayBtn: root.querySelector('[data-vfx-replay]'),
+});
+
+const syncSelectedRailRow = (railRows, listEl, entryId) => {
+  for (const row of railRows) {
+    const selected = row.dataset.catalogRow === entryId;
+    row.setAttribute('aria-selected', String(selected));
+    if (!selected || row.hidden || !listEl) continue;
+    const rowTop = row.offsetTop - listEl.offsetTop;
+    const rowBottom = rowTop + row.offsetHeight;
+    if (rowTop < listEl.scrollTop) listEl.scrollTop = Math.max(0, rowTop - 6);
+    else if (rowBottom > listEl.scrollTop + listEl.clientHeight) {
+      listEl.scrollTop = rowBottom - listEl.clientHeight + 6;
+    }
   }
-  return null;
 };
 
-export const initWorkbench = (
-  root,
-  {
-    lang,
-    copy,
-    catalogIndex,
-    onSelectAsset,
-    onSelectStd,
-    onJumpAsset,
-    onResetFilters,
-    onFilterTag,
-  },
-) => {
-  const workbenchEl = root.querySelector('[data-studio-workbench]');
-  const listEl = root.querySelector('[data-studio-list]');
-  const railTitleEl = root.querySelector('[data-rail-title]');
-  const railRows = [...root.querySelectorAll('[data-catalog-row]')];
-  const railEmptyEl = root.querySelector('[data-rail-empty]');
-  const railEmptyTitleEl = root.querySelector('[data-rail-empty-title]');
-  const railResetBtn = root.querySelector('[data-reset-filters]');
-  const railToggleBtn = root.querySelector('[data-rail-toggle]');
-  const inspectorToggleBtn = root.querySelector('[data-inspector-toggle]');
+const updateWorkbenchList = (els, stages, visibleIds, isActiveMode, source, copy) => {
+  if (els.workbenchEl) els.workbenchEl.hidden = !isActiveMode;
+  const isStdlib = source === 'stdlib';
+  if (els.railTitleEl) {
+    els.railTitleEl.textContent = isStdlib
+      ? copy.studioSourceStdlib || 'std/ Library'
+      : copy.studioListLabel || 'Asset list';
+  }
+  if (els.railEmptyTitleEl) {
+    els.railEmptyTitleEl.textContent = isStdlib
+      ? copy.stdlibEmptyTitle || 'No matching std/ modules'
+      : copy.studioEmptyTitle || 'No matching assets';
+  }
+  if (els.listEl) els.listEl.hidden = isStdlib;
 
-  const stage3d = root.querySelector('[data-stage-3d]');
-  const host3d = root.querySelector('[data-inspector-3d]');
-  const loadingEl = root.querySelector('[data-stage-loading]');
-  const progressBarEl = root.querySelector('[data-stage-progress]');
-  const wireframeBtn = root.querySelector('[data-hud-wireframe]');
-  const gridBtn = root.querySelector('[data-hud-grid]');
-  const rotateBtn = root.querySelector('[data-hud-rotate]');
-  const backdropBtns = [...root.querySelectorAll('[data-hud-backdrop]')];
-  const camModeBtns = [...root.querySelectorAll('[data-hud-cam-mode]')];
-  const camBtns = [...root.querySelectorAll('[data-hud-cam]')];
-  const spectatorHud = root.querySelector('[data-spectator-hud]');
-  const spectatorLockHint = root.querySelector('[data-spectator-lock-hint]');
-  const spectatorSpeedEl = root.querySelector('[data-spectator-speed]');
-  const lodWrap = root.querySelector('[data-hud-lod-wrap]');
-  const lodBtns = [...root.querySelectorAll('[data-hud-lod]')];
-  const trisBadge = root.querySelector('[data-hud-tris]');
-  const fullscreenBtn = root.querySelector('[data-hud-fullscreen]');
-  const motionBar = root.querySelector('[data-motion-bar]');
-  const motionClipsEl = root.querySelector('[data-motion-clips]');
-  const motionPlayBtn = root.querySelector('[data-motion-play]');
-  const speedBtns = [...root.querySelectorAll('[data-motion-speed]')];
-  const scrubInput = root.querySelector('[data-motion-scrub]');
-  const vfxReplayBtn = root.querySelector('[data-vfx-replay]');
+  let visibleCount = 0;
+  if (isStdlib) {
+    visibleCount = stages.stdlibStage.updateRail(visibleIds, isActiveMode);
+  } else {
+    stages.stdlibStage.updateRail(visibleIds, false);
+    for (const row of els.railRows) {
+      const show = visibleIds.has(row.dataset.catalogRow);
+      row.hidden = !show;
+      if (show) visibleCount += 1;
+    }
+  }
+  if (els.railEmptyEl) els.railEmptyEl.hidden = visibleCount > 0;
+  if (!isActiveMode) {
+    stages.stage3d.stop();
+    stages.stageAudio.hide();
+    if (!isStdlib) stages.stdlibStage.hide();
+  }
+};
 
+const showWorkbenchAsset = (els, stages, entry, lang) => {
+  stages.stdlibStage.hide();
+  syncSelectedRailRow(els.railRows, els.listEl, entry.id);
+  if (is3dDomain(entry.domain)) {
+    stages.stage2d.hide();
+    stages.stageAudio.hide();
+    void stages.stage3d.load(entry);
+  } else if (is2dDomain(entry.domain)) {
+    stages.stage3d.stop();
+    if (els.stage3d) els.stage3d.hidden = true;
+    stages.stageAudio.hide();
+    stages.stage2d.show(entry, lang);
+  } else {
+    stages.stage3d.stop();
+    if (els.stage3d) els.stage3d.hidden = true;
+    stages.stage2d.hide();
+    stages.stageAudio.show(entry);
+  }
+  void stages.inspector.render(entry);
+};
+
+const showWorkbenchStdlib = (els, stages, entry) => {
+  stages.stage3d.stop();
+  if (els.stage3d) els.stage3d.hidden = true;
+  stages.stage2d.hide();
+  stages.stageAudio.hide();
+  stages.stdlibStage.show(entry);
+  stages.inspector.renderStdlibSource(entry);
+};
+
+const createStages = (root, els, options, getActiveEntry) => {
+  const { lang, copy, catalogIndex, onSelectStd, onJumpAsset, onFilterTag } = options;
+  const hud = createHudState();
   const stage2d = initStage2d(root);
   const stageAudio = initStageAudio(root, copy);
-  const stdlibStage = initStdlibStage(root, {
-    lang,
-    copy,
-    catalogIndex,
-    onSelectStd,
-    onJumpAsset,
-  });
+  const stdlibStage = initStdlibStage(root, { lang, copy, catalogIndex, onSelectStd, onJumpAsset });
   const inspector = initInspector(root, { lang, copy, onFilterTag });
-  // The bar's callbacks only fire after init, by which time the bindings below exist.
-  const gameBar = initGameBar(root, {
+  let stage3d;
+  let gameBar;
+  const gameActive = () =>
+    Boolean(gameBar?.isActive() || els.host3d?.hasAttribute('data-game-active'));
+  const syncHud = (state) => syncHudControls(els, hud, { copy, gameActive, getActiveEntry }, state);
+  gameBar = initGameBar(root, {
     lang,
     copy,
-    stage3d,
-    getController: () => controller,
-    onActiveChange: () => syncHudControls(),
+    stage3d: els.stage3d,
+    getController: () => stage3d.state.controller,
+    onActiveChange: () => syncHud(),
   });
-  // A running game owns the stage: its HUD, menus, pointer lock and keys.
-  const gameActive = () => gameBar.isActive() || Boolean(host3d?.hasAttribute('data-game-active'));
+  stage3d = createStage3dController(els, hud, gameBar, syncHud, getActiveEntry);
+  return { hud, stage2d, stage3d, stageAudio, stdlibStage, inspector, gameActive, syncHud };
+};
 
-  let controller = null;
-  /** Leaving the 3D stage ends any running game (its keys and pointer lock go with it). */
-  const leaveGame = () => {
-    controller?.stopGame?.();
-    gameBar.setGames([]);
-  };
+export const initWorkbench = (root, options) => {
+  const { lang, copy, onSelectAsset, onResetFilters } = options;
+  const els = queryWorkbenchElements(root);
   let activeEntry = null;
-  let loadSeq = 0;
-  let wireframe = false;
-  let grid = true;
-  let autoRotate = false;
-  let backdrop = 'obsidian';
-  let playing = true;
-  let speed = 1;
-  let activeLod = 'auto';
-  let activeClip = '';
-  let cameraMode = 'orbit';
-  let flySpeed = 1.0;
-  let pointerLocked = false;
+  const stages = createStages(root, els, options, () => activeEntry);
+  const { hud, stage3d, stageAudio, stdlibStage, gameActive, syncHud } = stages;
 
-  const setLoading = (visible, progress = 0) => {
-    if (loadingEl) loadingEl.hidden = !visible;
-    if (progressBarEl)
-      progressBarEl.style.width = `${Math.round(Math.max(0, Math.min(1, progress)) * 100)}%`;
-  };
-
-  const syncHudControls = (state = {}) => {
-    if (typeof state.wireframe === 'boolean') wireframe = state.wireframe;
-    if (typeof state.grid === 'boolean') grid = state.grid;
-    if (typeof state.autoRotate === 'boolean') autoRotate = state.autoRotate;
-    if (state.backdrop) backdrop = state.backdrop;
-    if (typeof state.playing === 'boolean') playing = state.playing;
-    if (typeof state.speed === 'number') speed = state.speed;
-    if (state.lod || state.activeLod) activeLod = state.lod || state.activeLod;
-    if (state.clip || state.activeClip) activeClip = state.clip || state.activeClip;
-    if (state.cameraMode === 'orbit' || state.cameraMode === 'fly') cameraMode = state.cameraMode;
-    if (typeof state.flySpeed === 'number') flySpeed = state.flySpeed;
-    if (typeof state.pointerLocked === 'boolean') pointerLocked = state.pointerLocked;
-
-    wireframeBtn?.setAttribute('aria-pressed', String(wireframe));
-    gridBtn?.setAttribute('aria-pressed', String(grid));
-    rotateBtn?.setAttribute('aria-pressed', String(autoRotate));
-    if (rotateBtn) rotateBtn.disabled = cameraMode === 'fly';
-
-    for (const btn of camModeBtns) {
-      btn.setAttribute('aria-pressed', String(btn.dataset.hudCamMode === cameraMode));
-    }
-    // A running game parks the studio camera in orbit, so the fly HUD hides itself.
-    if (spectatorHud) spectatorHud.hidden = cameraMode !== 'fly' || gameActive();
-    if (spectatorLockHint) spectatorLockHint.hidden = pointerLocked;
-    if (spectatorSpeedEl) spectatorSpeedEl.textContent = `${flySpeed.toFixed(1)}x`;
-
-    for (const btn of backdropBtns) {
-      btn.setAttribute('aria-pressed', String(btn.dataset.hudBackdrop === backdrop));
-    }
-    if (stage3d) stage3d.dataset.viewerBackdrop = backdrop;
-
-    const lods = state.lods?.length ? state.lods : activeEntry?.meta?.lods || [];
-    if (lodWrap) lodWrap.hidden = lods.length === 0;
-    for (const btn of lodBtns) {
-      const mode = btn.dataset.hudLod;
-      const available = mode === 'auto' || lods.includes(mode);
-      btn.hidden = !available;
-      btn.setAttribute('aria-pressed', String(mode === activeLod));
-    }
-
-    const tris = Number.isFinite(state.triangles) ? state.triangles : activeEntry?.meta?.triangles;
-    if (trisBadge) {
-      trisBadge.hidden = !Number.isFinite(tris) || tris <= 0;
-      if (Number.isFinite(tris) && tris > 0) {
-        trisBadge.textContent = `${tris.toLocaleString()} ${copy.hudTris || 'tris'}`;
-      }
-    }
-
-    if (motionPlayBtn) {
-      motionPlayBtn.setAttribute('aria-pressed', String(playing));
-      motionPlayBtn.textContent = playing
-        ? `⏸ ${copy.motionPause || 'Pause'}`
-        : `▶ ${copy.motionPlay || 'Play'}`;
-    }
-
-    for (const btn of speedBtns) {
-      btn.setAttribute('aria-pressed', String(Number(btn.dataset.motionSpeed) === speed));
-    }
-
-    for (const btn of motionClipsEl?.querySelectorAll('[data-clip-btn]') || []) {
-      btn.setAttribute('aria-pressed', String(btn.dataset.clipBtn === activeClip));
-    }
-
-    if (scrubInput && document.activeElement !== scrubInput) {
-      const norm =
-        typeof state.progress === 'number'
-          ? state.progress
-          : state.duration > 0
-            ? (state.time || 0) / state.duration
-            : 0;
-      scrubInput.value = String(Math.round(Math.max(0, Math.min(1, norm)) * 1000));
-    }
-  };
-
-  const rebuildMotionClips = (clips) => {
-    if (!motionClipsEl) return;
-    motionClipsEl.innerHTML = '';
-    for (const clip of clips) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.dataset.clipBtn = clip;
-      btn.textContent = clip.replaceAll('_', ' ');
-      btn.setAttribute('aria-pressed', String(clip === activeClip));
-      btn.addEventListener('click', () => {
-        activeClip = clip;
-        controller?.setClip?.(clip);
-        syncHudControls();
-      });
-      motionClipsEl.append(btn);
-    }
-    const isVfx = activeEntry?.domain === 'vfx';
-    if (vfxReplayBtn) vfxReplayBtn.hidden = !isVfx;
-    if (motionBar) motionBar.hidden = clips.length === 0 && !isVfx;
-  };
-
-  const render3dStage = async (entry) => {
-    if (!stage3d || !host3d) return;
-    stage3d.hidden = false;
-    const seq = ++loadSeq;
-    const clips = entry.meta?.clips?.length ? entry.meta.clips : entry.motions || [];
-    activeClip = clips[0] || '';
-    activeLod = 'auto';
-    if (entry.domain === 'world') grid = false;
-    cameraMode = entry.domain === 'world' ? 'fly' : 'orbit';
-    pointerLocked = false;
-    rebuildMotionClips(clips);
-    gameBar.setGames(entry.domain === 'world' ? entry.games || [] : []);
-    syncHudControls({
-      lods: entry.meta?.lods || [],
-      triangles: entry.meta?.triangles,
-      cameraMode,
-      pointerLocked: false,
-    });
-    setLoading(true, 0.15);
-
-    const viewer = await waitForViewer();
-    if (seq !== loadSeq || !viewer) {
-      setLoading(false);
-      return;
-    }
-
-    let applyingLoad = true;
-    const onProgress = (ratio) => {
-      if (seq === loadSeq) setLoading(true, ratio);
-    };
-    const onState = (nextState) => {
-      if (seq !== loadSeq || !nextState) return;
-      if (
-        Array.isArray(nextState.clips) &&
-        nextState.clips.length &&
-        !motionClipsEl?.children.length
-      ) {
-        rebuildMotionClips(nextState.clips);
-      }
-      if (applyingLoad) {
-        gameBar.sync(nextState.game);
-        syncHudControls({
-          ...nextState,
-          wireframe,
-          grid,
-          autoRotate,
-          backdrop,
-          speed,
-        });
-        return;
-      }
-      syncHudControls(nextState);
-      gameBar.sync(nextState.game);
-    };
-
-    try {
-      const mountOpts = {
-        domain: entry.domain,
-        enableZoom: true,
-        cameraMode,
-        wireframe,
-        grid,
-        autoRotate,
-        backdrop,
-        onProgress,
-        onState,
-        structures: entry.domain === 'world' ? entry.structures : undefined,
-      };
-      // The viewer owns the controller; mount reuses it for this host, and a superseded mount
-      // resolves null without replacing the controller a newer selection already received.
-      const mounted = await viewer.mount(host3d, entry.outputHref, mountOpts);
-      if (mounted) controller = mounted;
-    } finally {
-      applyingLoad = false;
-      if (seq === loadSeq) setLoading(false);
-    }
-
-    if (seq !== loadSeq || !controller) return;
-    controller.setWireframe?.(wireframe);
-    controller.setGrid?.(grid);
-    controller.setAutoRotate?.(autoRotate);
-    controller.setBackdrop?.(backdrop);
-    controller.setSpeed?.(speed);
-    if (controller.getState) syncHudControls(controller.getState());
-  };
-
-  for (const row of railRows) {
-    row.addEventListener('click', () => onSelectAsset(row.dataset.catalogRow));
-  }
-  railResetBtn?.addEventListener('click', onResetFilters);
-  railToggleBtn?.addEventListener('click', () => {
-    const collapsed = workbenchEl?.classList.toggle('is-rail-collapsed');
-    railToggleBtn.setAttribute('aria-expanded', String(!collapsed));
-  });
-  inspectorToggleBtn?.addEventListener('click', () => {
-    const collapsed = workbenchEl?.classList.toggle('is-inspector-collapsed');
-    inspectorToggleBtn.setAttribute('aria-expanded', String(!collapsed));
-  });
-
-  wireframeBtn?.addEventListener('click', () => {
-    wireframe = !wireframe;
-    controller?.setWireframe?.(wireframe);
-    syncHudControls();
-  });
-  gridBtn?.addEventListener('click', () => {
-    grid = !grid;
-    controller?.setGrid?.(grid);
-    syncHudControls();
-  });
-  rotateBtn?.addEventListener('click', () => {
-    autoRotate = !autoRotate;
-    controller?.setAutoRotate?.(autoRotate);
-    syncHudControls();
-  });
-  for (const btn of backdropBtns) {
-    btn.addEventListener('click', () => {
-      backdrop = btn.dataset.hudBackdrop;
-      controller?.setBackdrop?.(backdrop);
-      syncHudControls();
-    });
-  }
-  for (const btn of camModeBtns) {
-    btn.addEventListener('click', () => {
-      cameraMode = btn.dataset.hudCamMode === 'fly' ? 'fly' : 'orbit';
-      controller?.setCameraMode?.(cameraMode);
-      syncHudControls(controller?.getState?.() || {});
-      btn.blur();
-    });
-  }
-  for (const btn of camBtns) {
-    btn.addEventListener('click', () => {
-      controller?.setCameraPreset?.(btn.dataset.hudCam);
-      syncHudControls(controller?.getState?.() || {});
-    });
-  }
-  for (const btn of lodBtns) {
-    btn.addEventListener('click', () => {
-      activeLod = btn.dataset.hudLod;
-      controller?.setLod?.(activeLod);
-      syncHudControls(controller?.getState?.() || {});
-    });
-  }
-  fullscreenBtn?.addEventListener('click', () => {
-    if (typeof controller?.toggleFullscreen === 'function') {
-      controller.toggleFullscreen();
-      return;
-    }
-    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
-    else void stage3d?.requestFullscreen?.().catch(() => {});
-  });
-  motionPlayBtn?.addEventListener('click', () => {
-    playing = !playing;
-    controller?.setPlaying?.(playing);
-    syncHudControls();
-  });
-  for (const btn of speedBtns) {
-    btn.addEventListener('click', () => {
-      speed = Number(btn.dataset.motionSpeed);
-      controller?.setSpeed?.(speed);
-      syncHudControls();
-    });
-  }
-  scrubInput?.addEventListener('input', (e) => {
-    controller?.seek?.(Number(e.target.value) / 1000);
-  });
-  vfxReplayBtn?.addEventListener('click', () => {
-    playing = true;
-    controller?.replay?.();
-    syncHudControls();
-  });
-
-  const updateList = (visibleIds, isActiveMode, source = 'showcase') => {
-    if (workbenchEl) workbenchEl.hidden = !isActiveMode;
-    const isStdlib = source === 'stdlib';
-    if (railTitleEl) {
-      railTitleEl.textContent = isStdlib
-        ? copy.studioSourceStdlib || 'std/ Library'
-        : copy.studioListLabel || 'Asset list';
-    }
-    if (railEmptyTitleEl) {
-      railEmptyTitleEl.textContent = isStdlib
-        ? copy.stdlibEmptyTitle || 'No matching std/ modules'
-        : copy.studioEmptyTitle || 'No matching assets';
-    }
-    if (listEl) listEl.hidden = isStdlib;
-
-    let visibleCount = 0;
-    if (isStdlib) {
-      visibleCount = stdlibStage.updateRail(visibleIds, isActiveMode);
-    } else {
-      stdlibStage.updateRail(visibleIds, false);
-      for (const row of railRows) {
-        const show = visibleIds.has(row.dataset.catalogRow);
-        row.hidden = !show;
-        if (show) visibleCount += 1;
-      }
-    }
-    if (railEmptyEl) railEmptyEl.hidden = visibleCount > 0;
-    if (!isActiveMode) {
-      loadSeq += 1;
-      controller?.setPlaying?.(false);
-      leaveGame();
-      stageAudio.hide();
-      if (!isStdlib) stdlibStage.hide();
-    }
-  };
-
-  const showAsset = (entry) => {
-    activeEntry = entry;
-    if (!entry) return;
-    stdlibStage.hide();
-    for (const row of railRows) {
-      const selected = row.dataset.catalogRow === entry.id;
-      row.setAttribute('aria-selected', String(selected));
-      if (selected && !row.hidden && listEl) {
-        const rowTop = row.offsetTop - listEl.offsetTop;
-        const rowBottom = rowTop + row.offsetHeight;
-        if (rowTop < listEl.scrollTop) {
-          listEl.scrollTop = Math.max(0, rowTop - 6);
-        } else if (rowBottom > listEl.scrollTop + listEl.clientHeight) {
-          listEl.scrollTop = rowBottom - listEl.clientHeight + 6;
-        }
-      }
-    }
-
-    if (is3dDomain(entry.domain)) {
-      stage2d.hide();
-      stageAudio.hide();
-      void render3dStage(entry);
-    } else if (is2dDomain(entry.domain)) {
-      loadSeq += 1;
-      controller?.setPlaying?.(false);
-      leaveGame();
-      if (stage3d) stage3d.hidden = true;
-      stageAudio.hide();
-      stage2d.show(entry, lang);
-    } else {
-      loadSeq += 1;
-      controller?.setPlaying?.(false);
-      leaveGame();
-      if (stage3d) stage3d.hidden = true;
-      stage2d.hide();
-      stageAudio.show(entry);
-    }
-
-    void inspector.render(entry);
-  };
-
-  const showStdlib = (entry) => {
-    activeEntry = null;
-    if (!entry) return;
-    loadSeq += 1;
-    controller?.setPlaying?.(false);
-    leaveGame();
-    if (stage3d) stage3d.hidden = true;
-    stage2d.hide();
-    stageAudio.hide();
-    stdlibStage.show(entry);
-    inspector.renderStdlibSource(entry);
-  };
-
-  const handleShortcut = (e) => {
-    if (!activeEntry) return;
-    if (
-      e.target instanceof HTMLElement &&
-      e.target.closest('input, textarea, select, [contenteditable]')
-    ) {
-      return;
-    }
-    const key = e.key.toLowerCase();
-    if (is3dDomain(activeEntry.domain)) {
-      if (gameActive()) return;
-      if (cameraMode === 'fly' || document.pointerLockElement) {
-        if (!document.pointerLockElement && key === 'f') fullscreenBtn?.click();
-        return;
-      }
-      if (key === 'w') wireframeBtn?.click();
-      else if (key === 'g') gridBtn?.click();
-      else if (key === 'r') controller?.setCameraPreset?.('reset');
-      else if (key === 'f') fullscreenBtn?.click();
-      else if (e.key === ' ') {
-        e.preventDefault();
-        motionPlayBtn?.click();
-      }
-    } else if (activeEntry.domain === 'sound' && e.key === ' ') {
-      e.preventDefault();
-      stageAudio.togglePlay();
-    }
-  };
+  bindRailEvents(els, { onSelectAsset, onResetFilters });
+  bindHudEvents(els, stage3d, hud, syncHud);
+  bindMotionEvents(els, stage3d, hud, syncHud);
 
   return {
     populateStdlibRail: stdlibStage.populateRail,
-    updateList,
-    showAsset,
-    showStdlib,
-    handleShortcut,
+    updateList: (visibleIds, isActiveMode, source = 'showcase') =>
+      updateWorkbenchList(els, stages, visibleIds, isActiveMode, source, copy),
+    showAsset: (entry) => {
+      activeEntry = entry;
+      if (entry) showWorkbenchAsset(els, stages, entry, lang);
+    },
+    showStdlib: (entry) => {
+      activeEntry = null;
+      if (entry) showWorkbenchStdlib(els, stages, entry);
+    },
+    handleShortcut: (e) =>
+      handleWorkbenchShortcut(e, { activeEntry, els, hud, stage3d, stageAudio, gameActive }),
     isFlyMode: () =>
       Boolean(activeEntry && is3dDomain(activeEntry.domain)) &&
-      (cameraMode === 'fly' || Boolean(document.pointerLockElement) || gameActive()),
+      (hud.cameraMode === 'fly' || Boolean(document.pointerLockElement) || gameActive()),
   };
 };
