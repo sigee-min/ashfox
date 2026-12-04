@@ -109,7 +109,9 @@ assert.match(
   bodyOf(csActor, 'private Transform FindBoneTransform('),
   /_bones\.TryGetValue\(leaf, out var tr\)/,
 );
-assert.match(bodyOf(csActor, 'public AshfoxAssetActor Equip('), /FindBoneTransform\(socket\)/);
+const equipBody = bodyOf(csActor, 'public AshfoxAssetActor Equip(');
+assert.match(equipBody, /_anchors\.TryGetValue\(socket, out var mount\)/);
+assert.doesNotMatch(equipBody, /FindBoneTransform\(socket\)/);
 const setDamage = bodyOf(csActor, 'public void SetDamageState(');
 assert.match(setDamage, /foreach \(var tr in _damageNodes\)/);
 assert.ok(setDamage.indexOf('Destroy(_damageInstance)') < setDamage.indexOf('Instantiate(prefab'));
