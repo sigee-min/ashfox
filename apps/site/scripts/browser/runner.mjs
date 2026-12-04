@@ -84,7 +84,7 @@ export const runBrowserCase = async ({ server, state }, testCase) => {
     assert.equal(
       report?.result,
       'passed',
-      report?.status || `no verdict within ${CASE_TIMEOUT_MS}ms`,
+      `[${mode} ${locale} ${width}px]: ${report?.status || `no verdict within ${CASE_TIMEOUT_MS}ms`}`,
     );
     console.log(`Browser verified [${mode}]: ${locale} ${width}px, reduced motion ${reduced}`);
   } finally {
