@@ -43,6 +43,13 @@ export interface TextureRaster {
   alphaMasks?: readonly TextureAlphaMask[];
 }
 
+/**
+ * Strength of the baked AO in the ORM map's R channel. The single authority for glTF
+ * `occlusionTexture.strength` and the preview's `aoMapIntensity`; texture AO lives only in
+ * that channel for lit materials, never in the base color.
+ */
+export const PBR_OCCLUSION_STRENGTH = 1;
+
 export interface TexturePbrMaterial {
   readonly roughness: number;
   readonly metallic: number;

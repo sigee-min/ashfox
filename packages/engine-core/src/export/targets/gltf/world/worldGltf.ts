@@ -6,6 +6,7 @@ import { GltfBinaryWriter } from '../mesh/binary';
 import type { GltfMesh, GltfNode } from '../contract';
 import { buildGlb } from '../mesh/glb';
 import { compileGltfPrimitive } from '../mesh/primitive';
+import { linearVertexColors } from '../../../../textures/vertexColor';
 import { computeOrthogonalTangents } from '../mesh/tangent';
 import { buildLodDocumentMetadata, DEFAULT_LOD_HYSTERESIS } from '../lod/lodState';
 import { buildDeclaredCanopyGlb } from './worldCanopy';
@@ -79,7 +80,7 @@ const compileTexturedPrim = (writer: GltfBinaryWriter, buf: GreedyMeshBuffers, m
     undefined,
     matIdx,
     buf.indices,
-    buf.colors,
+    linearVertexColors(buf.colors, 4),
     computeOrthogonalTangents(buf.positions, buf.normals, buf.uvs, buf.indices),
   );
 

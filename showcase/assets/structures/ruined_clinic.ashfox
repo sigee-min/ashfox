@@ -64,7 +64,7 @@ structure ruined_clinic {
           chair { on = east; }
           story modern_workspace { on = chart_desk; }
         }
-        lighting { kind = led_strip; color = "#7df0ff"; bounces = 2; ambient_floor = 0.16; stained_glass_boost = 1.4; }
+        lighting { kind = led_strip; color = "#7df0ff"; }
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 5.0; }
       }
     }
@@ -83,7 +83,7 @@ structure ruined_clinic {
           cabinet { size = (2, 1); }
         }
         drapery pipes { kind = pipes; on = ceiling_span; }
-        lighting { kind = led_strip; color = "#7df0ff"; bounces = 2; ambient_floor = 0.16; stained_glass_boost = 1.35; }
+        lighting { kind = led_strip; color = "#7df0ff"; }
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.5; }
       }
     }
@@ -127,7 +127,7 @@ structure ruined_clinic {
           story scifi_diagnostics { on = nurse_desk; }
         }
         drapery pipes { kind = pipes; on = ceiling_span; }
-        lighting { kind = led_strip; color = "#7df0ff"; bounces = 2; ambient_floor = 0.16; stained_glass_boost = 1.35; }
+        lighting { kind = led_strip; color = "#7df0ff"; }
         sun_shaft { enabled = true; sun_dir = (-0.38, -0.72, 0.56); intensity = 0.44; shaft_length = 4.5; }
       }
     }

@@ -4,6 +4,7 @@ import type { GltfDocument } from '../contract';
 import { GltfBinaryWriter } from '../mesh/binary';
 import { buildGlb } from '../mesh/glb';
 import { compileGltfPrimitive } from '../mesh/primitive';
+import { linearVertexColors } from '../../../../textures/vertexColor';
 import { pushQuadFlat, type GreedyMeshBuffers } from './worldBuffer';
 
 const emitFlatCanopyQuad = (
@@ -94,7 +95,7 @@ export const buildDeclaredCanopyGlb = (product: WorldProduct): Uint8Array | unde
     undefined,
     0,
     canopy.indices,
-    canopy.colors,
+    linearVertexColors(canopy.colors, 4),
   );
   const bin = writer.toUint8Array();
   const doc: GltfDocument = {

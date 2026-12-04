@@ -3,7 +3,6 @@ import { rotateBlockState } from '../../../project/structure/state';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorOpeningSpan,
-  type InteriorRadiosityField,
   type PlayableInteriorHook,
   type SubVoxelBoxIR,
 } from './contract';
@@ -82,49 +81,6 @@ const xformOpening = (
 ): InteriorOpeningSpan => {
   const [from, to] = xformBounds(op.from, op.to, childSize, origin, rotate);
   return { ...op, wall: rotateFacing(op.wall, rotate), from, to };
-};
-
-const copyRotatedChannel = (
-  src: Uint8Array,
-  rw: number,
-  rh: number,
-  rd: number,
-  newRw: number,
-  newRd: number,
-  rotate: BlockRotation,
-): Uint8Array => {
-  const dst = new Uint8Array(newRw * rh * newRd);
-  for (let y = 0; y < rh; y += 1) {
-    for (let z = 0; z < rd; z += 1) {
-      for (let x = 0; x < rw; x += 1) {
-        const [nx, ny, nz] = xformPoint([x, y, z], [rw, rh, rd], [0, 0, 0], rotate);
-        dst[(ny * newRd + nz) * newRw + nx] = src[(y * rd + z) * rw + x]!;
-      }
-    }
-  }
-  return dst;
-};
-
-const xformRadiosity = (
-  rad: InteriorRadiosityField,
-  rotate: BlockRotation,
-): InteriorRadiosityField => {
-  if (rotate === 0) return rad;
-  const [rw, rh, rd] = rad.size;
-  const newRw = rotate === 180 ? rw : rd;
-  const newRd = rotate === 180 ? rd : rw;
-  const copy = (ch: Uint8Array) => copyRotatedChannel(ch, rw, rh, rd, newRw, newRd, rotate);
-  return {
-    ...rad,
-    size: [newRw, rh, newRd],
-    bounce_r: copy(rad.bounce_r),
-    bounce_g: copy(rad.bounce_g),
-    bounce_b: copy(rad.bounce_b),
-    sun_patch_r: copy(rad.sun_patch_r),
-    sun_patch_g: copy(rad.sun_patch_g),
-    sun_patch_b: copy(rad.sun_patch_b),
-    contact_ao: copy(rad.contact_ao),
-  };
 };
 
 const xformHook = (
@@ -261,7 +217,6 @@ export const transformChildInterior = (
       clear_path_cells: room.ir.clear_path_cells.map(xPoint),
       corbel_blocked_cells: room.ir.corbel_blocked_cells.map(xPoint),
     },
-    radiosity: xformRadiosity(room.radiosity, rotate),
     sun_shafts: room.sun_shafts.map((s) => xformShaft(s, alias, childSize, origin, rotate)),
     window_panes: panes,
     nbt_lowering: xformNbtLowering(room.nbt_lowering, rotate),

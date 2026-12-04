@@ -354,7 +354,7 @@ const testCanonicalWorkspaceShowcases = (): void => {
   }
 };
 
-const testLightingRingAndMultiLightReRelaxation = (): void => {
+const testSkyFloodAndLightDescriptors = (): void => {
   const src = `ashfox 1
 structure lit_canopy {
   size = (7b, 6b, 7b);
@@ -376,9 +376,10 @@ structure lit_canopy {
     {},
     relativePosix,
   );
-  const idx = (3 * 7 + 2) * 7 + 3;
-  assert.ok(built.lighting.sky[idx]! >= 200);
-  assert.ok(built.lighting.blockR[idx]! > 100 && built.lighting.blockB[idx]! > 80);
+  assert.ok(built.lighting.sky[(3 * 7 + 2) * 7 + 3]! >= 200);
+  // Emissive blocks become runtime light descriptors, never baked vertex light.
+  const got = `${Object.keys(built.lighting)}|${built.playableMeta.lights.map((l) => l.kind)}`;
+  assert.equal(got, 'size,sky|torch,torch,soul_lantern');
 };
 
 const testPlacedSemanticRooms = (): void => {
@@ -483,7 +484,7 @@ const main = async (): Promise<void> => {
   testParserAndSemanticDsl();
   testLowLevelGridAndHonestBareAudit();
   await testBakedGreedyInstancingAndHygiene();
-  testLightingRingAndMultiLightReRelaxation();
+  testSkyFloodAndLightDescriptors();
   testPlacedSemanticRooms();
   testMassingOctagonSpireAndValleys();
   testCanonicalWorkspaceShowcases();

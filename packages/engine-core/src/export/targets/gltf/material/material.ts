@@ -1,4 +1,4 @@
-import type { TextureAsset } from '../../../../model';
+import { PBR_OCCLUSION_STRENGTH, type TextureAsset } from '../../../../model';
 import { resolveMaterialPolicy, type MaterialPolicy } from '../../../../model/materialPolicy';
 import type { GltfMaterial } from '../contract';
 import type { UvTransform } from '../mesh/vertexLayout';
@@ -56,7 +56,7 @@ export const buildGltfMaterial = (
       ...(policy.opacity !== 1 ? { baseColorFactor: [1, 1, 1, policy.opacity] } : {}),
     },
     ...(normalInfo ? { normalTexture: normalInfo } : {}),
-    ...(mrInfo ? { occlusionTexture: mrInfo } : {}),
+    ...(mrInfo ? { occlusionTexture: { ...mrInfo, strength: PBR_OCCLUSION_STRENGTH } } : {}),
     ...(emissive
       ? { emissiveTexture: texInfo, emissiveFactor: [emissive[0], emissive[1], emissive[2]] }
       : {}),

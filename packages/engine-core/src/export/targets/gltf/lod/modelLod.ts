@@ -10,7 +10,6 @@ import {
   type ProjectDocument,
   type SceneNode,
   type TaperNode,
-  type Vec3,
   type WedgeNode,
 } from '../../../../model';
 import { effectivelyVisibleSceneNodeIds } from '../../../../sceneVisibility';
@@ -18,6 +17,7 @@ import type { CanonicalTextureRaster } from '../../../../textures/textureRecipe/
 import { compileOpaqueCubeFaceOcclusion } from '../../../occlusion/cube';
 import { compileGltfCubePrimitiveData } from '../mesh/cube';
 import type { GltfSceneCompileOptions } from '../graph';
+import type { LinearRgb } from '../../../../textures/colorSpace';
 import { resolveLod2FaceColor } from './lodMat';
 import {
   LOD1_TRIS,
@@ -46,7 +46,7 @@ interface Lod2Ctx {
   kept: ReadonlySet<string>;
   opts: GltfSceneCompileOptions;
   rasters: Map<string, CanonicalTextureRaster | null>;
-  colorsCache: Map<string, Vec3>;
+  colorsCache: Map<string, LinearRgb>;
   positions: number[];
   normals: number[];
   colors: number[];
@@ -178,10 +178,9 @@ export const buildModelLod1Document = (document: ProjectDocument): ProjectDocume
 
 const faceColor = (
   ctx: Lod2Ctx,
-  dir: CubeFaceDirection,
   tid: string | null,
   uv?: readonly [number, number, number, number],
-) => resolveLod2FaceColor(ctx.doc, ctx.rasters, ctx.colorsCache, dir, tid, uv);
+) => resolveLod2FaceColor(ctx.doc, ctx.rasters, ctx.colorsCache, tid, uv);
 
 const appendLod2Prims = (
   ctx: Lod2Ctx,
@@ -203,7 +202,7 @@ const appendLod2Prims = (
   for (let pIdx = 0; pIdx < prims.length; pIdx += 1) {
     const dir = dirs[pIdx]!;
     const prim = transformPrimitiveByWorldMat4(prims[pIdx]!, world, null);
-    const rgb = faceColor(ctx, dir, node.faces[dir].textureId, node.faces[dir].uv);
+    const rgb = faceColor(ctx, node.faces[dir].textureId, node.faces[dir].uv);
     const base = ctx.positions.length / 3;
     for (let i = 0; i < prim.positions.length; i += 3) {
       ctx.positions.push(prim.positions[i]!, prim.positions[i + 1]!, prim.positions[i + 2]!);

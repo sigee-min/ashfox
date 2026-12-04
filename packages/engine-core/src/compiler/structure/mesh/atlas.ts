@@ -54,19 +54,18 @@ interface PackedStructureAtlasBundle {
 const tileLayerKey = (layer: AtlasBatchLayer, tileId: string): string => `${layer}:${tileId}`;
 
 export const structureTileTextureId = (layer: AtlasBatchLayer, tileId: string): string =>
-  layer === 'sun_shaft' ? `struct_${tileId}` : `struct_${layer}_${tileId}`;
+  `struct_${layer}_${tileId}`;
 
 const structureAtlasTextureId = (layer: BlockRenderLayer): string => `struct_atlas_${layer}`;
 
 const renderModeForLayer = (layer: AtlasBatchLayer): TextureAsset['renderMode'] => {
   if (layer === 'emissive') return 'emissive';
-  if (layer === 'sun_shaft') return 'additive';
   if (layer === 'translucent') return 'layered';
   return 'default';
 };
 
 const renderSidesForLayer = (layer: AtlasBatchLayer): TextureAsset['renderSides'] =>
-  layer === 'cutout' || layer === 'translucent' || layer === 'sun_shaft' ? 'double' : 'auto';
+  layer === 'cutout' || layer === 'translucent' ? 'double' : 'auto';
 
 const makeTextureAsset = (
   id: string,
@@ -353,7 +352,7 @@ const partitionBatches = (
   const activeNonRep: AtlasBatchDraft[] = [];
   for (const b of nonRepeatingBatches.values()) {
     if (b.indices.length === 0) continue;
-    if (b.layer === 'translucent' || b.layer === 'sun_shaft') {
+    if (b.layer === 'translucent') {
       activeSpecial.push(b);
       repeatingReqs.push({ layer: b.layer, tileId: b.tileId });
     } else activeNonRep.push(b);

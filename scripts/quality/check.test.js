@@ -134,4 +134,72 @@ const unsafeRules = sourceRulesFor(
 assert.ok(unsafeRules.includes('explicit-any'));
 assert.ok(unsafeRules.includes('double-assertion'));
 
+const vertexColorRules = (file, source) =>
+  sourceRulesFor(file, source).filter((rule) => rule === 'vertex-color-owner').length;
+const vertexColorViolations = [
+  'const attributes = { COLOR_0: accessor };\n',
+  "const attributes = { 'COLOR_0': accessor };\n",
+  "const attributes = { ['COLOR_0']: accessor };\n",
+  'attrs.COLOR_0 = accessor;\n',
+  "attrs['COLOR_0'] = accessor;\n",
+  'const colors = values as LinearVertexColors;\n',
+  'const albedo = <SrgbRgb>rgb;\n',
+  'const tint = rgb as cs.LinearRgb;\n',
+  'const tints = rgbs as readonly LinearRgb[];\n',
+  'const tint = rgb as ReturnType<typeof toLinear>;\n',
+  'const tint = rgb as ReturnType<typeof cs.toLinear>;\n',
+  'type L = LinearRgb;\nconst tint = rgb as L;\n',
+  'type L = LinearRgb;\ntype M = L;\nconst tint = rgb as M;\n',
+  'interface C extends LinearVertexColors {}\nconst colors = values as C;\n',
+  'export type L = LinearRgb;\n',
+  "import type { LinearRgb as L } from './colorSpace';\n",
+  "export { toLinear as decode } from './colorSpace';\n",
+  'const srgbToLinear = (c: number) => c;\n',
+  'function linearToSrgb(c: number) { return c; }\n',
+  'const srgbLin = function (c: number) { return c; };\n',
+  'const codec = { srgbToLinear(c: number) { return c; } };\n',
+  'const codec = { srgbToLinear: (c: number) => c };\n',
+  'class Codec { linearToSrgb(c: number) { return c; } }\n',
+  'const decodeGamma = (c: number) => (c > 0.04045 ? c : 0);\n',
+  'const encodeGamma = (c: number) => (c > 0.0031308 ? c : 0);\n',
+  'const toe = (c: number) => c / 12.92;\n',
+  "geometry.setAttribute('color', attribute);\n",
+  'geometry.setAttribute(nameVar, attribute);\n',
+  'geometry.attributes.color = attribute;\n',
+  "geometry.attributes['color'] = attribute;\n",
+  'mesh.instanceColor = attribute;\n',
+  'mesh.setColorAt(0, tint);\n',
+  "mesh['setColorAt'](0, tint);\n",
+];
+for (const source of vertexColorViolations) {
+  assert.equal(vertexColorRules('packages/engine-core/src/example.ts', source), 1, source);
+  assert.equal(vertexColorRules('packages/render-core/src/example.ts', source), 1, source);
+}
+for (const source of [
+  'interface Attributes { COLOR_0?: number }\n',
+  "const keys = ['COLOR_0'];\n",
+  'colors.push(1, 1, 1);\n',
+  "geometry.setAttribute('position', attribute);\n",
+  'const linearFactor = (r: number) => r;\n',
+  'const tint = rgb satisfies LinearRgb;\n',
+  'const tint: LinearRgb = toLinear(albedo);\n',
+  'type Rgb = SrgbRgb;\nconst cells = new Map<string, Rgb>();\n',
+  "import { toLinear, type LinearRgb } from './colorSpace';\n",
+  'const read = attrs.COLOR_0;\n',
+  'mesh.instanceColor.needsUpdate = true;\n',
+  'material.color = tint;\n',
+  'const ratio = 0.5;\n',
+]) {
+  assert.equal(vertexColorRules('packages/engine-core/src/example.ts', source), 0, source);
+}
+for (const owner of [
+  'packages/engine-core/src/export/targets/gltf/mesh/primitive.ts',
+  'packages/engine-core/src/textures/colorSpace.ts',
+  'packages/engine-core/src/textures/vertexColor.ts',
+  'packages/render-core/src/vertexColor.ts',
+]) {
+  assert.equal(vertexColorRules(owner, vertexColorViolations.join('')), 0, owner);
+}
+assert.equal(vertexColorRules('apps/site/src/example.ts', vertexColorViolations[0]), 0);
+
 console.log('ashfox quality fixture tests ok');

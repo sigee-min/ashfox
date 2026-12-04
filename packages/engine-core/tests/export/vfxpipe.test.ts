@@ -8,6 +8,7 @@ import {
   rasterizeCanonicalTexture,
 } from '../../src';
 import { assertGlbWindingMatchesNormals } from '../support/winding';
+import { linearChannelToSrgb } from '../../src/textures/colorSpace';
 
 // 1. Verify 8-bit soft-alpha raster + PNG roundtrip
 const softRaster = rasterizeCanonicalTexture(8, 8, {
@@ -158,7 +159,10 @@ if (compiled.ok) {
     );
     let hasEdgeColor = false;
     for (let i = 0; i < colorBytes.length; i += 4) {
-      const [r, g, b] = [colorBytes[i]! / 255, colorBytes[i + 1]! / 255, colorBytes[i + 2]! / 255];
+      // COLOR_0 is linear; decode to the authored sRGB palette before matching it.
+      const [r, g, b] = [colorBytes[i]!, colorBytes[i + 1]!, colorBytes[i + 2]!].map((c) =>
+        linearChannelToSrgb(c / 255),
+      ) as [number, number, number];
       if (r > 0.65 && g < 0.25 && b < 0.1) hasEdgeColor = true;
     }
     assert.ok(hasEdgeColor, 'expected burst GLB to emit late-life edge palette vertex color');

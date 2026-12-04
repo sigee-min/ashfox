@@ -35,7 +35,7 @@ bound; matching spelling alone does not make distinct contracts equal.
 | `chart body box { fill = coat; }` | Chart recipe; omit `origin` to auto-pack, optionally set `grain = clustered\|soft\|fur\|wood\|cloth\|brushed\|none;` |
 | `material opaque { roughness = 0.72; metallic = 0.15; }` / `chart body box { fill = coat; roughness = 0.25; metallic = 0.92; roughness_variation = 0.08; }` | Optional PBR parameters: `roughness` (`0..1`, default `0.88`), `metallic` (`0..1`, default `0.0`), `roughness_variation` (`0..0.3`). Uniform surfaces emit scalar glTF factors only; mixed PBR synthesizes one shared MetallicRoughness+AO PNG per atlas (0 extra draw calls) |
 | `grain clustered\|soft\|fur\|wood\|cloth\|brushed\|none { seed = 23; }` | Optional texture-level default grain (`seed` optional; defaults to `none` when omitted) |
-| `tone voxel\|painterly;` | Optional shading mode (`voxel` directional flat tones or `painterly` gentle form-following contour gradient) |
+| `tone voxel\|painterly;` | Optional shading mode for unlit `render_mode = emissive` textures (`voxel` directional flat tones or `painterly` gentle form-following contour gradient); lit textures ignore it because the engine shades each face from its normal |
 | `stamp eye { pixels = "ee/e."; e = shade; }` | Reusable pixel symbol |
 
 Geometry references the required surface port and chart with
@@ -69,8 +69,9 @@ A chart or face supports five deterministic patterns:
 | `pattern ao` | optional `strength` (`ratio` 0–1), `radius` (`unit` or `texel` <= 16) | 3D contact ambient occlusion from adjacent geometry |
 
 `blotch`, `gradient`, `border`, `stripe`, and `edge` patterns must precede `stamp`
-placement. `ao` accumulates pure-CPU 3D crease shadowing applied with `tone`
-before `grain`.
+placement. `ao` accumulates pure-CPU 3D crease occlusion. Lit textures carry it
+only in the ORM map's occlusion channel; unlit (`emissive`) textures bake it into
+base colour with `tone` before `grain`.
 
 The recipe `coverage = …;` form belongs to a flat chart, never a face or box
 chart. Its unquoted binary digits run row by row and must contain exactly

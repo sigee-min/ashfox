@@ -55,7 +55,6 @@ structure dungeon_gate {
           shelving { size = (2, 1); }
         }
         drapery chains { kind = chains; on = ceiling_span; }
-        lighting { bounces = 2; ambient_floor = 0.14; stained_glass_boost = 1.3; }
       }
     }
     room trap_vestibule {
@@ -99,7 +98,6 @@ structure dungeon_gate {
           chair { on = south; }
         }
         drapery chains { kind = chains; on = ceiling_span; }
-        lighting { bounces = 2; ambient_floor = 0.14; }
       }
     }
     facade watch_slits {

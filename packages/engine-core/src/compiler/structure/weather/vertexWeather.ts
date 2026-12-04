@@ -1,8 +1,9 @@
+import { clamp01 } from '@ashfox/internal-contracts';
+import { VOXEL_AO_CURVE, voxelAoLevel } from '../../../math/voxelAo';
 import type { CubeFaceDirection } from '../../../model/scene';
 import type { IntVec3 } from '../../../project/structure/contract';
 import type { BlockDescriptor } from '../tiles/blocks';
 import type { StructureGrid, StructureLightingField } from '../contract';
-import { DIR_OFFSETS6 } from '../gridQuery';
 
 export interface VertexWeatherSample {
   r: number;
@@ -167,35 +168,6 @@ export const isNearEnclosedRoom = (
   return (enclosedMaskFor(grid)[(y * d + z) * w + x]! & 2) !== 0;
 };
 
-const hasOverheadCover = (grid: StructureGrid, x: number, y: number, z: number): boolean => {
-  const [w, h, d] = grid.size;
-  for (let cy = y + 1; cy < h; cy += 1) {
-    if (grid.voxels[(cy * d + z) * w + x]! > 0) return true;
-  }
-  return false;
-};
-
-export const isWindowInteriorFacing = (
-  grid: StructureGrid,
-  x: number,
-  y: number,
-  z: number,
-): boolean => {
-  if (isInsideEnclosedRoom(grid, x, y, z)) return true;
-  const [w, h, d] = grid.size;
-  for (const [dx, dy, dz] of DIR_OFFSETS6) {
-    const nx = x + dx;
-    const ny = y + dy;
-    const nz = z + dz;
-    if (nx < 0 || nx >= w || ny < 0 || ny >= h || nz < 0 || nz >= d) continue;
-    const v = grid.voxels[(ny * d + nz) * w + nx]!;
-    if (v > 0) continue;
-    if (isInsideEnclosedRoom(grid, nx, ny, nz)) return true;
-    if (v === 0 && hasOverheadCover(grid, nx, ny, nz)) return true;
-  }
-  return false;
-};
-
 const isExteriorSample = (
   grid: StructureGrid,
   lighting: StructureLightingField,
@@ -212,46 +184,6 @@ const isExteriorSample = (
   const idx = (sy * d + sz) * w + sx;
   if (lighting.sky[idx]! < 120) return false;
   return (enclosedMaskFor(grid)[idx]! & 1) === 0;
-};
-
-const isRoofOverhangAt = (
-  grid: StructureGrid,
-  descs: readonly BlockDescriptor[],
-  x: number,
-  y: number,
-  z: number,
-): boolean => {
-  const size = grid.size;
-  const w = size[0];
-  const d = size[2];
-  if (x < 0 || x >= w || y < 0 || y >= size[1] || z < 0 || z >= d) return false;
-  const idx = (y * d + z) * w + x;
-  const v = grid.voxels[idx]!;
-  if (v <= 0 || grid.customTags[idx] !== null) return false;
-  const desc = descs[v]!;
-  if (desc.shape === 'stair') return true;
-  if (desc.shape === 'slab' && y >= 3) return true;
-  return y >= 3 && (desc.top === 'timber_trim' || desc.top === 'deepslate_tiles');
-};
-
-const eaveShadowLevel = (
-  grid: StructureGrid,
-  descs: readonly BlockDescriptor[],
-  x: number,
-  y: number,
-  z: number,
-  sx: number,
-  sy: number,
-  sz: number,
-  dir: CubeFaceDirection,
-): 0 | 1 | 2 => {
-  if (dir === 'up') return 0;
-  const size = grid.size;
-  const ownV = grid.voxels[(y * size[2] + z) * size[0] + x]!;
-  if (ownV > 0 && (descs[ownV]!.shape === 'stair' || descs[ownV]!.shape === 'slab')) return 0;
-  if (isRoofOverhangAt(grid, descs, sx, sy + 1, sz)) return 2;
-  if (isRoofOverhangAt(grid, descs, sx, sy + 2, sz)) return 1;
-  return 0;
 };
 
 const chimneySootLevel = (
@@ -285,6 +217,10 @@ const blendMul = (
   out.b *= 1 + (tb - 1) * t;
 };
 
+/**
+ * Weather albedo tints only: moss near the ground (never on undersides) and chimney soot.
+ * No eave shadow or sky-light hue lives here; overhangs darken through sky visibility.
+ */
 export const sampleVertexWeather = (
   grid: StructureGrid,
   descs: readonly BlockDescriptor[],
@@ -303,20 +239,11 @@ export const sampleVertexWeather = (
   out.b = 1;
   out.bucket = 0;
   if (!isExteriorSample(grid, lighting, sx, sy, sz)) return;
-  const eave = eaveShadowLevel(grid, descs, x, y, z, sx, sy, sz, dir);
   const moss: 0 | 1 | 2 = dir === 'down' || y > 1 ? 0 : y === 0 ? 2 : 1;
   const soot = chimneySootLevel(grid, descs, x, y, z);
-  if (eave > 0) blendMul(out, 0.83, 0.86, 0.94, eave === 2 ? 1 : 0.55);
   if (moss > 0) blendMul(out, 0.89, 0.94, 0.86, moss === 2 ? 1 : 0.5);
   if (soot > 0) blendMul(out, 0.74, 0.73, 0.75, soot === 2 ? 1 : 0.55);
-  out.bucket = (eave << 4) | (moss << 2) | soot;
-};
-
-const AO_CURVE: readonly [number, number, number, number] = [1.0, 0.78, 0.58, 0.4];
-
-export const linearToSrgb = (c: number): number => {
-  const v = c <= 0 ? 0 : c >= 1 ? 1 : c;
-  return v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055;
+  out.bucket = (moss << 2) | soot;
 };
 
 const occluderAt = (
@@ -347,7 +274,8 @@ const aoCorner = (
   cy: number,
   cz: number,
   maxY: number,
-): number => (s1 === 1 && s2 === 1 ? 3 : s1 + s2 + occluderAt(grid, descs, cx, cy, cz, maxY));
+): number =>
+  s1 === 1 && s2 === 1 ? 3 : voxelAoLevel(s1, s2, occluderAt(grid, descs, cx, cy, cz, maxY));
 
 export const faceAo4 = (
   grid: StructureGrid,
@@ -376,6 +304,7 @@ export const faceAo4 = (
   return (ao0 << 12) | (ao1 << 8) | (ao2 << 4) | ao3;
 };
 
+/** Writes one linear vertex color: the face occlusion/tint factor times the corner AO factor. */
 export const writeVertexShade = (
   out: number[],
   offset: number,
@@ -384,10 +313,10 @@ export const writeVertexShade = (
   fb: number,
   ao: number,
 ): void => {
-  const factor = AO_CURVE[ao]!;
-  out[offset] = linearToSrgb(fr * factor);
-  out[offset + 1] = linearToSrgb(fg * factor);
-  out[offset + 2] = linearToSrgb(fb * factor);
+  const factor = VOXEL_AO_CURVE[ao]!;
+  out[offset] = clamp01(fr * factor);
+  out[offset + 1] = clamp01(fg * factor);
+  out[offset + 2] = clamp01(fb * factor);
 };
 
 export const quantizeFaceTint = (fr: number, fg: number, fb: number, bucket: number): number => {

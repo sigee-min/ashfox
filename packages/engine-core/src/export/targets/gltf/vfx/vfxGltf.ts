@@ -1,6 +1,12 @@
 import { mulQuat, quatFromAxisAngle, quatFromEulerXyzDeg } from '../../../../animation/quat';
 import { clamp01 } from '@ashfox/internal-contracts';
-import { parseSurfaceColor } from '../../../../textures/color';
+import {
+  linearFactor,
+  srgbFromHex,
+  toLinear,
+  type LinearRgb,
+} from '../../../../textures/colorSpace';
+import { createVertexColorWriter } from '../../../../textures/vertexColor';
 import type {
   CompiledVfx,
   CompiledVfxElement,
@@ -21,12 +27,12 @@ import {
 import { vfxClipSpans, type VfxParticleClip } from '../../../../vfx/particleLife';
 import type { GltfAnimation, GltfDocument, GltfNode } from '../contract';
 import { buildGlb } from '../mesh/glb';
+import { addVertexColorAttribute, type VertexColorAttribute } from '../mesh/primitive';
 import {
   UNIT_SCALE,
   type VfxGlbState,
   addAnimatedChannel,
   addStaticElementMesh,
-  addUnsignedByteVec4Accessor,
   addUnlitMaterial,
   createVfxGlbState,
   uploadTextureImage,
@@ -61,17 +67,18 @@ const createAlphaMaterialResolver = (
 const createVertexAlphaResolver = (
   state: VfxGlbState,
   vertexCount: number,
-): ((alpha: number) => number) => {
-  const cache = new Map<number, number>();
-  return (alpha: number): number => {
+): ((alpha: number) => VertexColorAttribute) => {
+  const cache = new Map<number, VertexColorAttribute>();
+  const white = linearFactor(1, 1, 1);
+  return (alpha: number): VertexColorAttribute => {
     const byte = Math.round(clamp01(alpha) * 255);
     const existing = cache.get(byte);
     if (existing !== undefined) return existing;
-    const values = new Array<number>(vertexCount * 4).fill(255);
-    for (let i = 3; i < values.length; i += 4) values[i] = byte;
-    const accessor = addUnsignedByteVec4Accessor(state.writer, values, true);
-    cache.set(byte, accessor);
-    return accessor;
+    const colors = createVertexColorWriter(4);
+    colors.repeat(vertexCount, white, 1, byte / 255);
+    const attribute = addVertexColorAttribute(state.writer, colors.finish());
+    cache.set(byte, attribute);
+    return attribute;
   };
 };
 
@@ -109,13 +116,13 @@ const emitStepChildren = (
   buildStep: (stepIndex: number) => {
     readonly uvAcc: number;
     readonly matIndex: number;
-    readonly colorAcc?: number;
+    readonly colorAttr?: VertexColorAttribute;
   },
 ): readonly number[] => {
   const span = Math.max(0.01, el.endTime - el.startTime);
   const children: number[] = [];
   for (let f = 0; f < count; f += 1) {
-    const { uvAcc, matIndex, colorAcc } = buildStep(f);
+    const { uvAcc, matIndex, colorAttr } = buildStep(f);
     const meshIndex = addStaticElementMesh(
       state,
       `${el.id}_f${f}`,
@@ -124,7 +131,7 @@ const emitStepChildren = (
       uvAcc,
       indices,
       matIndex,
-      colorAcc,
+      colorAttr,
     );
     const childIndex = state.nodes.length;
     state.nodes.push({
@@ -224,7 +231,7 @@ const emitElementBody = (
       matIndex: sharedMat,
       ...(el.dissolveAtlas
         ? {}
-        : { colorAcc: getAlphaColors(evalScalarLifeCurve(el.alphaCurve, (f + 0.5) / count)) }),
+        : { colorAttr: getAlphaColors(evalScalarLifeCurve(el.alphaCurve, (f + 0.5) / count)) }),
     })),
   ];
 };
@@ -387,11 +394,11 @@ const emitParticleJoints = (
   return { node: pNode, bound: stages.length > 0 ? stages : [pNode] };
 };
 
-const stageRgba = (burst: VfxBakedBurst): readonly (readonly [number, number, number, number])[] =>
-  selectStageColorIndices(burst.paletteColors.length).map((colorIdx) => {
-    const rgb = parseSurfaceColor(burst.paletteColors[colorIdx] ?? '#ffffff');
-    return [Math.round(rgb.r), Math.round(rgb.g), Math.round(rgb.b), 255] as const;
-  });
+/** Stage tints: authored sRGB palette hex decoded to the linear space COLOR_0 carries. */
+const stageColors = (burst: VfxBakedBurst): readonly LinearRgb[] =>
+  selectStageColorIndices(burst.paletteColors.length).map((colorIdx) =>
+    toLinear(srgbFromHex(burst.paletteColors[colorIdx] ?? '#ffffff')),
+  );
 
 /**
  * Collapses a particle burst into chunked rigid skinned meshes: one joint per particle (plus one
@@ -405,7 +412,7 @@ const emitParticleBurst = (
   clip: VfxParticleClip,
 ): void => {
   if (burst.tracks.length === 0) return;
-  const colors = stageRgba(burst);
+  const colors = stageColors(burst);
   const burstRoot = state.nodes.length;
   const rootNode: GltfNode = {
     name: `vfx_burst_${burst.id}`,
@@ -418,7 +425,7 @@ const emitParticleBurst = (
   for (const track of burst.tracks) {
     const joints = emitParticleJoints(state, anim, burst.id, track, colors.length, clip);
     particleNodes.push(joints.node);
-    joints.bound.forEach((joint, k) => copies.push({ joint, rgba: colors[k]! }));
+    joints.bound.forEach((joint, k) => copies.push({ joint, color: colors[k]! }));
   }
   rootNode.children = particleNodes;
   const material = addUnlitMaterial(

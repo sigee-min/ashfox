@@ -65,7 +65,7 @@ module goblin_drummer_skins {
         warpaint=(#6a1410,#a8261c,#e04a34);
         shellwood=(wood.WoodParams.oak_shadow,wood.WoodParams.oak_base,wood.WoodParams.oak_light);
         darkwood=(wood.WoodParams.spruce_shadow,wood.WoodParams.spruce_base,wood.WoodParams.spruce_light);
-        iron=(#7e5a26,#b0803a,#e4bc6a);
+        iron=(#94703a,#c8984e,#f0cc7c);
         bone=(#9a9078,#d4caa8,#f0e8cc);
         black=#140e0a;
       }

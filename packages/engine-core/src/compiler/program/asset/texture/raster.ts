@@ -135,7 +135,11 @@ export const boxSurfacePoint = (
   return [px, 0, py] as const;
 };
 
-/** Apply accumulated Contact AO tone reductions onto unfixed ramp texels. */
+/**
+ * Apply accumulated Contact AO tone reductions onto unfixed ramp texels. Only unlit
+ * (emissive) textures call this: lit textures keep AO solely in ORM.R so it is never
+ * applied twice.
+ */
 export const applyAoToGrid = (grid: PaintGrid): void => {
   for (let index = 0; index < grid.ao.length; index += 1) {
     const step = grid.ao[index]!;

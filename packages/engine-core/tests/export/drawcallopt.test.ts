@@ -199,7 +199,6 @@ structure prop_hall {
     assetKey: 'crate',
     translation: [0, 1, 0] as const,
     rotation: 0 as const,
-    lightRgb: [1, 1, 1] as const,
   };
   const withProp: typeof baseOut = {
     ...baseOut,
@@ -252,7 +251,6 @@ const testLod1PreservesDistinctVoxelAtlas = async (): Promise<void> => {
     assetKey: 'crate',
     translation: [0, 1, 0] as const,
     rotation: 0 as const,
-    lightRgb: [1, 1, 1] as const,
   };
   const baseStruct = blacksmith.structure;
   const withProp = {

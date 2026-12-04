@@ -49,9 +49,6 @@ const assertStructureBitExact = async (
   assertTypedEqual(left.structure.nbt, right.structure.nbt, `${id}.nbt`);
   assertTypedEqual(left.structure.grid.voxels, right.structure.grid.voxels, `${id}.voxels`);
   assertTypedEqual(left.structure.lighting.sky, right.structure.lighting.sky, `${id}.sky`);
-  assertTypedEqual(left.structure.lighting.blockR, right.structure.lighting.blockR, `${id}.blockR`);
-  assertTypedEqual(left.structure.lighting.blockG, right.structure.lighting.blockG, `${id}.blockG`);
-  assertTypedEqual(left.structure.lighting.blockB, right.structure.lighting.blockB, `${id}.blockB`);
   assert.equal(
     canonicalJsonString(left.structure.grid),
     canonicalJsonString(right.structure.grid),

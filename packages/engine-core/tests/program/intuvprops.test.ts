@@ -11,17 +11,11 @@ import {
 } from '../../src/compiler/structure/interior/contract';
 import { emitInteriorBakedMeshes } from '../../src/compiler/structure/interior/mesh';
 import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
-import {
-  computeInteriorRadiosity,
-  computeRadiosityColorContrast,
-  defaultRadiosityConfig,
-} from '../../src/compiler/structure/interior/radiosity';
 import { compileStoryVignette } from '../../src/compiler/structure/interior/vignettes';
 import { compileStructureUnits, parseStructureSource } from '../../src/index';
 
 const makeMinimalGrid = (room: InteriorRoomInput, ir: InteriorSubVoxelIR): StructureGrid => {
   const [w, h, d] = [10, 6, 10];
-  const radiosity = computeInteriorRadiosity(room, ir);
   return {
     id: 'uv_test',
     dataVersion: 3955,
@@ -53,8 +47,7 @@ const makeMinimalGrid = (room: InteriorRoomInput, ir: InteriorSubVoxelIR): Struc
         room_id: room.room_id,
         input: room,
         ir,
-        radiosity,
-        radiosity_config: defaultRadiosityConfig(room.style_dna.mood),
+        contact_ao_strength: 0.45,
         sun_shafts: [],
         window_panes: [],
         nbt_lowering: {
@@ -87,8 +80,8 @@ const makeMinimalGrid = (room: InteriorRoomInput, ir: InteriorSubVoxelIR): Struc
           metrics: {
             volume_feature_count: 0,
             shell_layer_count: 5,
-            bounce_color_contrast: 0.2,
-            sun_shaft_count: 0,
+            light_fixture_count: 0,
+            sunlit_opening_count: 0,
             organic_calibration_delta: 0,
             clear_path_ratio: 1,
             min_headroom_b: 4,
@@ -329,45 +322,6 @@ const testFurnitureSilhouettesAndVignettes = (): void => {
   }
 };
 
-const testWarmVsCoolRadiosityContrast = (): void => {
-  const warmDna: StyleDna = { arch: 'rustic', furn: 'rustic', mood: 'warm_hearth', organic: 0 };
-  const coolDna: StyleDna = { arch: 'scifi', furn: 'scifi', mood: 'cyber_neon', organic: 0 };
-  const fp = compileInteriorProp(
-    { id: 'fp', kind: 'fireplace', at: [4, 1, 2], size: [2, 1], facing: 'south' },
-    warmDna,
-    1,
-  );
-  const tm = compileInteriorProp(
-    { id: 'tm', kind: 'terminal', at: [4, 1, 2], size: [2, 1], facing: 'south' },
-    coolDna,
-    1,
-  );
-  const warmIr: InteriorSubVoxelIR = {
-    room_id: 'w',
-    units_per_block: 16,
-    boxes: fp.boxes,
-    clear_path_cells: [],
-    corbel_blocked_cells: [],
-  };
-  const coolIr: InteriorSubVoxelIR = {
-    room_id: 'c',
-    units_per_block: 16,
-    boxes: tm.boxes,
-    clear_path_cells: [],
-    corbel_blocked_cells: [],
-  };
-  const warmRad = computeInteriorRadiosity(baseRoom(warmDna), warmIr);
-  const coolRad = computeInteriorRadiosity(baseRoom(coolDna), coolIr);
-  assert.ok(computeRadiosityColorContrast(warmRad) > 0.2);
-  assert.ok(computeRadiosityColorContrast(coolRad) > 0.2);
-
-  const [w, , d] = warmRad.size;
-  const idx = (2 * d + 3) * w + 4;
-  assert.ok(warmRad.bounce_r[idx]! > warmRad.bounce_b[idx]!, 'Warm hearth bounce must favor R > B');
-  assert.ok(coolRad.bounce_b[idx]! > coolRad.bounce_r[idx]!, 'Cool scifi bounce must favor B > R');
-};
-
 testProportionalWorldSpaceBoxProjectedUvs();
 testFurnitureSilhouettesAndVignettes();
-testWarmVsCoolRadiosityContrast();
-console.log('ashfox interior UV projection, silhouettes & radiosity contrast tests ok');
+console.log('ashfox interior UV projection and silhouette tests ok');

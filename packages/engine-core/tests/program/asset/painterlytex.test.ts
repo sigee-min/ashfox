@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
 import { compileDirectoryWorkspace, rasterizeCanonicalTexture } from '../../../src';
+import { decodePngBase64Rgba } from '../../../src/audit/raster/pngDecode';
 
 const workspaceConfig = (): string =>
   JSON.stringify({
@@ -63,6 +64,7 @@ const lumAt = (rgba: Uint8Array, width: number, x: number, y: number): number =>
 const painterlySource = (opts?: {
   readonly ao?: boolean;
   readonly stampProtect?: boolean;
+  readonly emissive?: boolean;
 }): string => `ashfox 1
 model main {
   rig contract R {
@@ -87,6 +89,7 @@ model main {
     material = opaque;
     texture fur {
       background = bg; background_alpha = 255;
+      ${opts?.emissive ? 'render_mode = emissive;' : ''}
       palette {
         bg = #101010;
         coat = (#402010, #804020, #c06030);
@@ -179,24 +182,39 @@ if (withAo.ok && withoutAo.ok) {
       assert.equal(pixelAt(rgbaNoAo, texNoAo.width, eastUv[0], eastUv[1]), '#a02020');
       assert.equal(pixelAt(rgbaNoAo, texNoAo.width, westUv[2] - 1, westUv[1]), '#a02020');
 
-      // North face top row has painterly highlight > middle row, and AO darkens contact face (east of styled_cube vs exposed west).
-      const northUv = eastNode.faces.north.uv!;
-      assert.ok(
-        lumAt(rgbaNoAo, texNoAo.width, northUv[0] + 2, northUv[1]) >
-          lumAt(rgbaNoAo, texNoAo.width, northUv[0] + 2, northUv[1] + 2),
+      // Lit target: contact AO lives only in ORM.R, so albedo is untouched and the occlusion map darkens.
+      assert.equal(
+        lumAt(rgbaAo, texAo.width, eastUv[0] + 2, eastUv[1] + 3),
+        lumAt(rgbaNoAo, texNoAo.width, eastUv[0] + 2, eastUv[1] + 3),
       );
-
-      // On east face (touching occluder at x=+3), a non-protected row (y+3) is darker with AO than without AO!
-      assert.ok(
-        lumAt(rgbaAo, texAo.width, eastUv[0] + 2, eastUv[1] + 3) <
-          lumAt(rgbaNoAo, texNoAo.width, eastUv[0] + 2, eastUv[1] + 3),
-      );
+      const orm = decodePngBase64Rgba(texAo.pbr?.metallicRoughnessPngBase64 ?? '');
+      assert.ok(orm, 'AO forces an ORM map on lit textures');
+      assert.ok(orm.rgba[((eastUv[1] + 3) * orm.width + eastUv[0] + 2) * 4]! < 255);
     }
   }
 }
 
-// Verify stamp protect = false allows painterly tone to shade stamped ramp texels.
-const unprotected = compileSingle(painterlySource({ ao: false, stampProtect: false }));
+// Painterly tone is a lit-texture no-op (the engine shades faces); unlit (emissive) targets keep
+// it: the north face top row gets the painterly highlight over the middle row.
+const emissive = compileSingle(painterlySource({ ao: false, stampProtect: true, emissive: true }));
+assert.equal(emissive.ok, true, emissive.ok ? '' : JSON.stringify(emissive.diagnostics));
+if (emissive.ok && emissive.products[0]?.kind === 'model') {
+  const tex = Object.values(emissive.products[0].model.textures)[0]!;
+  const rgba = rasterBytes(tex.width, tex.height, tex.raster!);
+  const node = emissive.products[0].model.scene.nodes['body/root/styled_cube']!;
+  if (node.kind === 'cube') {
+    const northUv = node.faces.north.uv!;
+    assert.ok(
+      lumAt(rgba, tex.width, northUv[0] + 2, northUv[1]) >
+        lumAt(rgba, tex.width, northUv[0] + 2, northUv[1] + 2),
+    );
+  }
+}
+
+// Verify stamp protect = false allows painterly tone to shade stamped ramp texels (unlit target).
+const unprotected = compileSingle(
+  painterlySource({ ao: false, stampProtect: false, emissive: true }),
+);
 assert.equal(unprotected.ok, true);
 if (unprotected.ok && unprotected.products[0]?.kind === 'model') {
   const tex = Object.values(unprotected.products[0].model.textures)[0]!;

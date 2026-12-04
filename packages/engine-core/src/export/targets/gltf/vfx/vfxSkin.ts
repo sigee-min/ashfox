@@ -1,3 +1,6 @@
+import type { LinearRgb } from '../../../../textures/colorSpace';
+import { createVertexColorWriter, type LinearVertexColors } from '../../../../textures/vertexColor';
+import { addVertexColorAttribute } from '../mesh/primitive';
 import { addUnsignedByteVec4Accessor, type VfxGlbState } from './vfxState';
 
 /** Upper bound of joints bound by one skinned VFX primitive (portable across runtimes). */
@@ -8,10 +11,10 @@ interface WeldedVfxMesh {
   readonly indices: readonly number[];
 }
 
-/** One rigid copy of the shared particle mesh, bound to a single joint node with a flat RGBA tint. */
+/** One rigid copy of the shared particle mesh, bound to a single joint node with a flat linear tint. */
 export interface VfxSkinCopy {
   readonly joint: number;
-  readonly rgba: readonly [number, number, number, number];
+  readonly color: LinearRgb;
 }
 
 interface VfxSkinChunkOptions {
@@ -71,36 +74,34 @@ const chunkCopies = (
 
 interface ChunkGeometry {
   readonly positions: number[];
-  readonly colors: number[];
+  readonly colors: LinearVertexColors;
   readonly joints: number[];
   readonly weights: number[];
   readonly indices: number[];
 }
 
 const buildChunkGeometry = (mesh: WeldedVfxMesh, chunk: readonly VfxSkinCopy[]): ChunkGeometry => {
-  const geometry: ChunkGeometry = {
-    positions: [],
-    colors: [],
-    joints: [],
-    weights: [],
-    indices: [],
-  };
+  const positions: number[] = [];
+  const colors = createVertexColorWriter(4);
+  const joints: number[] = [];
+  const weights: number[] = [];
+  const indices: number[] = [];
   const vertexCount = mesh.positions.length / 3;
   chunk.forEach((copy, localJoint) => {
     const base = localJoint * vertexCount;
     for (let v = 0; v < vertexCount; v += 1) {
-      geometry.positions.push(
+      positions.push(
         mesh.positions[v * 3]!,
         mesh.positions[v * 3 + 1]!,
         mesh.positions[v * 3 + 2]!,
       );
-      geometry.colors.push(copy.rgba[0], copy.rgba[1], copy.rgba[2], copy.rgba[3]);
-      geometry.joints.push(localJoint, 0, 0, 0);
-      geometry.weights.push(255, 0, 0, 0);
+      colors.corner(copy.color);
+      joints.push(localJoint, 0, 0, 0);
+      weights.push(255, 0, 0, 0);
     }
-    for (const index of mesh.indices) geometry.indices.push(base + index);
+    for (const index of mesh.indices) indices.push(base + index);
   });
-  return geometry;
+  return { positions, colors: colors.finish(), joints, weights, indices };
 };
 
 const emitChunkMesh = (
@@ -119,7 +120,7 @@ const emitChunkMesh = (
       {
         attributes: {
           POSITION: writer.addFloatAccessor(geometry.positions, 3, true, 34962),
-          COLOR_0: addUnsignedByteVec4Accessor(writer, geometry.colors, true),
+          ...addVertexColorAttribute(writer, geometry.colors),
           JOINTS_0: addUnsignedByteVec4Accessor(writer, geometry.joints, false),
           WEIGHTS_0: addUnsignedByteVec4Accessor(writer, geometry.weights, true),
         },
@@ -133,7 +134,7 @@ const emitChunkMesh = (
 };
 
 const chunkMeshKey = (chunk: readonly VfxSkinCopy[]): string =>
-  chunk.map((copy) => copy.rgba.join(',')).join(';');
+  chunk.map((copy) => copy.color.join(',')).join(';');
 
 const emitChunkNode = (
   state: VfxGlbState,

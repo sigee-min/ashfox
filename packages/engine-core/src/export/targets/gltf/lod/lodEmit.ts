@@ -5,6 +5,7 @@ import { compareText } from '@ashfox/internal-contracts';
 import type { CompiledGltf } from '../build';
 import type { GltfMaterial, GltfSkin } from '../contract';
 import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
+import { optionalLinearVertexColors } from '../../../../textures/vertexColor';
 import { computePositionsBounds, type PositionBounds } from '../mesh/vertexLayout';
 import { compileGltfScene } from '../scene';
 import { emitLod1PropNodes } from '../structure/propNode';
@@ -53,9 +54,7 @@ const resolveLod1Texture = (
 const buildStructLod1 = (product: StructureProduct, st: LodEmitState): QMesh | undefined => {
   const lod1 = product.lodLevels?.lod1;
   const rawActive =
-    lod1?.batches.filter(
-      (b) => b.layer !== 'sun_shaft' && b.indices.length > 0 && b.positions.length > 0,
-    ) ?? [];
+    lod1?.batches.filter((b) => b.indices.length > 0 && b.positions.length > 0) ?? [];
   if (!lod1 || (rawActive.length === 0 && st.bakedLod1Prims.length === 0)) return undefined;
   const collapsed = collapseStructureBatches(
     rawActive,
@@ -84,7 +83,7 @@ const buildStructLod1 = (product: StructureProduct, st: LodEmitState): QMesh | u
           uvTx,
           collapsed.preEncoded,
         ),
-      b.colors.length ? b.colors : undefined,
+      optionalLinearVertexColors(b.colors, 3),
       (matIdx) => matIdx !== undefined && st.materials[matIdx]?.normalTexture !== undefined,
     ),
   );

@@ -7,8 +7,8 @@ const STRUCTURE_ENTRIES = [
     true,
     'Hearth Tavern',
     '화로 선술집',
-    'Atomic multi-room medieval tavern with radiosity taproom, hearth, and LOD tiers.',
-    '라디오시티 홀, 벽난로, LOD 단계를 갖춘 다층 중세 선술집 건축물입니다.',
+    'Atomic multi-room medieval tavern with lantern-lit taproom, hearth, and LOD tiers.',
+    '랜턴 조명 홀, 벽난로, LOD 단계를 갖춘 다층 중세 선술집 건축물입니다.',
     ['medieval', 'tavern', 'interior'],
   ],
   [
