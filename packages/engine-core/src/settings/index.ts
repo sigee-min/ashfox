@@ -8,7 +8,6 @@ export {
   type AshfoxWaterSettings,
   type BlockTilePx,
   type DeepPartial,
-  type WaterStyleMode,
 } from './contract';
 export {
   hasSettingsOverride,

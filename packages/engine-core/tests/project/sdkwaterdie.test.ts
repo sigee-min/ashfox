@@ -196,10 +196,14 @@ const run = async (): Promise<void> => {
   const csWaterShader = unityFiles.find((f) => f.fileName === 'AshfoxWorldWater.shader')!.content;
   assert.match(csActor, /public void Die\(/);
   assert.match(csActor, /public string LifecycleState/);
-  assert.match(csWorld, /SetWaterStyle/);
   assert.match(csWorld, /SetWaterMaterial/);
   assert.match(csWorld, /UpdateWater/);
-  assert.match(csWaterShader, /_WaterMode/);
+  assert.doesNotMatch(csWorld, /SetWaterStyle|ActiveWaterStyle|_WaterMode/);
+  assert.doesNotMatch(csWaterShader, /_WaterMode/);
+  assert.match(csWaterShader, /_WaveHeight/);
+  assert.match(csWaterShader, /_Refraction/);
+  assert.match(csWaterShader, /_GodRayStrength/);
+  assert.match(csWaterShader, /_UnderwaterClarity/);
   assert.match(csWaterShader, /TEXCOORD1/);
   assert.match(csWaterShader, /rSparkle.*0\.035/);
   assert.match(csWaterShader, /sampleFlowNormals/);
@@ -216,16 +220,21 @@ const run = async (): Promise<void> => {
   )!.content;
   assert.match(gdActor, /func die\(/);
   assert.match(gdActor, /var lifecycle_state: String = "alive"/);
-  assert.match(gdRuntime, /func set_water_style\(/);
   assert.match(gdRuntime, /func set_water_material\(/);
   assert.match(gdRuntime, /func update_water\(/);
-  assert.match(gdWaterShader, /water_mode/);
+  assert.doesNotMatch(gdRuntime, /set_water_style|active_water_style|water_mode/);
+  assert.doesNotMatch(gdWaterShader, /water_mode/);
+  assert.match(gdWaterShader, /wave_height/);
+  assert.match(gdWaterShader, /refraction/);
+  assert.match(gdWaterShader, /god_ray_strength/);
+  assert.match(gdWaterShader, /underwater_clarity/);
   assert.match(gdWaterShader, /hint_depth_texture/);
   assert.match(gdWaterShader, /r_sparkle.*0\.035/);
   assert.match(gdWaterShader, /sample_flow_normals/);
   assert.match(gdWaterShader, /rapids_foam/);
   assert.match(gdWaterShader, /mix\(c_a,\s*c_b,\s*p_blend\)/);
   assert.match(gdWaterShader, /void vertex\(\)/);
+  assert.doesNotMatch(WORLD_WATER_FRAGMENT_GLSL, /uMode|voxelMode/);
 
   // All 3 engine shaders interpolate constants from WORLD_WATER_TUNING and never feed streaks into foam
   for (const [name, shaderSrc] of [
@@ -241,8 +250,6 @@ const run = async (): Promise<void> => {
       WORLD_WATER_TUNING.rapidsFlowMin,
       WORLD_WATER_TUNING.peakFoamOpacity,
       WORLD_WATER_TUNING.foamAlphaBoostMax,
-      WORLD_WATER_TUNING.voxelFoamThreshold,
-      WORLD_WATER_TUNING.voxelFoamScale,
       WORLD_WATER_TUNING.flowStrideMeters,
       WORLD_WATER_TUNING.flowAlongFreq,
       WORLD_WATER_TUNING.flowAcrossFreq,
@@ -322,21 +329,17 @@ const run = async (): Promise<void> => {
       loader,
     });
 
-    // 1. World AAA shader defaults to realistic_stylized, toggles voxel_block, and supports custom materials
+    // 1. World AAA unified water shader mounts cleanly and supports custom materials
     const world = await runtime.loadWorld('world.valley', {
       manifest: worldManifest,
       streamSidecars: false,
     });
-    assert.equal(world.waterStyle, 'realistic_stylized');
     const worldWaterMesh = world.horizon.getObjectByName('horizon_water') as THREE.Mesh;
     const shaderWaterMat = worldWaterMesh.material as THREE.ShaderMaterial;
     assert.ok(shaderWaterMat.isShaderMaterial, 'default world mounts AAA ShaderMaterial');
-    assert.equal(shaderWaterMat.uniforms.uMode!.value, 0);
+    assert.equal(shaderWaterMat.uniforms.uMode, undefined, 'no discrete uMode branch');
     world.updateWater(1.0);
     assert.ok(shaderWaterMat.uniforms.uTime!.value >= 0.99);
-    world.setWaterStyle('voxel_block');
-    assert.equal(world.waterStyle, 'voxel_block');
-    assert.equal(shaderWaterMat.uniforms.uMode!.value, 1);
 
     // PMREM CubeUV textures must NEVER bind to uEnvMap; only EquirectangularReflectionMapping binds
     const cubeUvTex = new THREE.DataTexture(new Uint8Array([255, 0, 255, 255]), 1, 1);
@@ -361,17 +364,20 @@ const run = async (): Promise<void> => {
     world.updateWater(0.5);
     assert.ok(customMat.uniforms.uTime.value > 1.4);
 
-    // 1b. Exported water settings in userData.ashfoxWater bind all shader uniforms
+    // 1b. Exported continuous water settings in userData.ashfoxWater bind all shader uniforms
     const exportedHorizon = new THREE.Group();
     const expMat = new THREE.MeshStandardMaterial({
       name: 'world_water',
       userData: {
         ashfoxWater: {
-          style: 'voxel_block',
           flowSpeed: 0,
           clarity: 0.4,
+          waveHeight: 1.6,
+          refraction: 0.85,
           foamStrength: 0,
           causticsStrength: 0.9,
+          godRayStrength: 0.7,
+          underwaterClarity: 0.5,
         },
       },
     });
@@ -390,16 +396,18 @@ const run = async (): Promise<void> => {
         },
       })
       .loadWorld('world.valley', { manifest: worldManifest, streamSidecars: false });
-    assert.equal(expWorld.waterStyle, 'voxel_block');
     const boundUniforms = (
       (expWorld.horizon.getObjectByName('horizon_water') as THREE.Mesh)
         .material as THREE.ShaderMaterial
     ).uniforms;
-    assert.equal(boundUniforms.uMode!.value, 1);
     assert.equal(boundUniforms.uFlowSpeed!.value, 0);
     assert.equal(boundUniforms.uClarity!.value, 0.4);
+    assert.equal(boundUniforms.uWaveHeight!.value, 1.6);
+    assert.equal(boundUniforms.uRefraction!.value, 0.85);
     assert.equal(boundUniforms.uFoamStrength!.value, 0);
     assert.equal(boundUniforms.uCausticsStrength!.value, 0.9);
+    assert.equal(boundUniforms.uGodRayStrength!.value, 0.7);
+    assert.equal(boundUniforms.uUnderwaterClarity!.value, 0.5);
     expWorld.dispose();
 
     // 2. setDamageState() rebuilds actor.lod cleanly

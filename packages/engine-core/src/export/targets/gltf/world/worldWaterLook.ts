@@ -133,11 +133,14 @@ const buildWaterMaterial = (
   extensions: { KHR_materials_ior: { ior: WATER_IOR } },
   extras: {
     ashfoxWater: {
-      style: water.style,
       flowSpeed: water.flowSpeed,
       clarity: water.clarity,
+      waveHeight: water.waveHeight,
+      refraction: water.refraction,
       foamStrength: water.foamStrength,
       causticsStrength: water.causticsStrength,
+      godRayStrength: water.godRayStrength,
+      underwaterClarity: water.underwaterClarity,
     },
   },
 });

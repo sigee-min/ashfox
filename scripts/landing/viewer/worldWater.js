@@ -16,9 +16,9 @@ const isWaterMesh = (obj) => {
 
 /**
  * Mounts the shared AAA WorldWaterShader onto every `*_water` mesh under `root`
- * with runtime toggle between `'realistic_stylized'` and `'voxel_block'` and clean disposal.
+ * with exported continuous water tuning and clean disposal.
  */
-export const mountWorldWater = (root, initialStyle = 'realistic_stylized') => {
+export const mountWorldWater = (root) => {
   const meshes = new Set();
   let rippleMap = null;
   let hasDepth = false;
@@ -36,12 +36,6 @@ export const mountWorldWater = (root, initialStyle = 'realistic_stylized') => {
     });
   }
 
-  let style =
-    (exportedWater?.style === 'voxel_block' || exportedWater?.style === 'realistic_stylized'
-      ? exportedWater.style
-      : initialStyle) === 'voxel_block'
-      ? 'voxel_block'
-      : 'realistic_stylized';
   let elapsed = 0;
   let disposed = false;
 
@@ -55,7 +49,6 @@ export const mountWorldWater = (root, initialStyle = 'realistic_stylized') => {
           side: THREE.DoubleSide,
           uniforms: {
             uTime: { value: 0 },
-            uMode: { value: style === 'voxel_block' ? 1 : 0 },
             uFlowSpeed: {
               value:
                 typeof exportedWater?.flowSpeed === 'number'
@@ -68,6 +61,18 @@ export const mountWorldWater = (root, initialStyle = 'realistic_stylized') => {
                   ? exportedWater.clarity
                   : WATER_DEFAULTS.clarity,
             },
+            uWaveHeight: {
+              value:
+                typeof exportedWater?.waveHeight === 'number'
+                  ? exportedWater.waveHeight
+                  : WATER_DEFAULTS.waveHeight,
+            },
+            uRefraction: {
+              value:
+                typeof exportedWater?.refraction === 'number'
+                  ? exportedWater.refraction
+                  : WATER_DEFAULTS.refraction,
+            },
             uFoamStrength: {
               value:
                 typeof exportedWater?.foamStrength === 'number'
@@ -79,6 +84,18 @@ export const mountWorldWater = (root, initialStyle = 'realistic_stylized') => {
                 typeof exportedWater?.causticsStrength === 'number'
                   ? exportedWater.causticsStrength
                   : WATER_DEFAULTS.causticsStrength,
+            },
+            uGodRayStrength: {
+              value:
+                typeof exportedWater?.godRayStrength === 'number'
+                  ? exportedWater.godRayStrength
+                  : WATER_DEFAULTS.godRayStrength,
+            },
+            uUnderwaterClarity: {
+              value:
+                typeof exportedWater?.underwaterClarity === 'number'
+                  ? exportedWater.underwaterClarity
+                  : WATER_DEFAULTS.underwaterClarity,
             },
             uHasRippleMap: { value: rippleMap ? 1 : 0 },
             uRippleMap: { value: rippleMap },
@@ -100,11 +117,6 @@ export const mountWorldWater = (root, initialStyle = 'realistic_stylized') => {
   }
 
   return {
-    setStyle: (next) => {
-      style = next === 'voxel_block' ? 'voxel_block' : 'realistic_stylized';
-      if (shaderMat) shaderMat.uniforms.uMode.value = style === 'voxel_block' ? 1 : 0;
-    },
-    getStyle: () => style,
     update: (dt, env) => {
       if (disposed || !shaderMat || !(dt >= 0)) return;
       elapsed += dt;

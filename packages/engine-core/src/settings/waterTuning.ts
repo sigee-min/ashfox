@@ -1,11 +1,14 @@
 import { deepFreeze } from '../immutable';
 
 interface WorldWaterTuning {
-  readonly defaultStyle: 'realistic_stylized' | 'voxel_block';
   readonly defaultFlowSpeed: number;
   readonly defaultClarity: number;
+  readonly defaultWaveHeight: number;
+  readonly defaultRefraction: number;
   readonly defaultFoamStrength: number;
   readonly defaultCausticsStrength: number;
+  readonly defaultGodRayStrength: number;
+  readonly defaultUnderwaterClarity: number;
   readonly ior: number;
   readonly uvMetres: number;
   readonly ripplePx: number;
@@ -35,8 +38,6 @@ interface WorldWaterTuning {
   readonly foamColor: readonly [number, number, number];
   readonly peakFoamOpacity: number;
   readonly foamAlphaBoostMax: number;
-  readonly voxelFoamThreshold: number;
-  readonly voxelFoamScale: number;
   readonly streakHighlightGain: number;
   readonly flowStrideMeters: number;
   readonly flowPhaseRate: number;
@@ -51,11 +52,14 @@ interface WorldWaterTuning {
  * across Three.js GLSL, Unity HLSL, Godot GDShader, glTF water look, and landing viewer.
  */
 export const WORLD_WATER_TUNING: WorldWaterTuning = deepFreeze({
-  defaultStyle: 'realistic_stylized',
   defaultFlowSpeed: 1.0,
   defaultClarity: 0.7,
+  defaultWaveHeight: 1.0,
+  defaultRefraction: 0.5,
   defaultFoamStrength: 0.65,
   defaultCausticsStrength: 0.45,
+  defaultGodRayStrength: 0.35,
+  defaultUnderwaterClarity: 0.75,
   ior: 1.33,
   uvMetres: 8,
   ripplePx: 128,
@@ -85,8 +89,6 @@ export const WORLD_WATER_TUNING: WorldWaterTuning = deepFreeze({
   foamColor: [0.88, 0.94, 0.98],
   peakFoamOpacity: 0.28,
   foamAlphaBoostMax: 0.42,
-  voxelFoamThreshold: 0.52,
-  voxelFoamScale: 0.72,
   streakHighlightGain: 0.1,
   flowStrideMeters: 7.0,
   flowPhaseRate: 0.16,
