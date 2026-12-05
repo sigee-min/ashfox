@@ -59,12 +59,12 @@ const renderPages = async ({ assets, catalog, stdlibMeta, config, documents, doc
     await writeRoute(
       outputRoot,
       `${locale.prefix}/`,
-      renderLandingPage({ assets, catalog, config, locale }),
+      renderLandingPage({ assets, catalog, config, locale, stdlib: stdlibMeta }),
     );
     await writeRoute(
       outputRoot,
       `${locale.prefix}/assets/`,
-      renderAssetsPage({ assets, catalog, stdlib: stdlibMeta, config, locale }),
+      renderAssetsPage({ assets, catalog, config, locale }),
     );
   }
   for (const document of documents) {

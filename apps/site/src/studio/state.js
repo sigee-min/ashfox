@@ -1,5 +1,3 @@
-import { STDLIB_DOMAINS, normalizeStdSpecifier } from './stdlibState.js';
-
 export const DOMAINS = ['all', 'model', 'structure', 'world', 'vfx', 'sprite', 'tile', 'sound'];
 
 export const is3dDomain = (domain) =>
@@ -24,9 +22,6 @@ export const isCodePaneScrollKey = (event) =>
   CODE_PANE_SCROLL_KEYS.has(event.key) &&
   typeof event.target?.closest === 'function' &&
   event.target.closest('pre') !== null;
-
-export const formatCountLabel = (template, count) =>
-  String(template || '').replace('{count}', String(count));
 
 export const buildCatalogIndex = (catalog) => {
   const map = new Map();
@@ -74,57 +69,29 @@ export const filterCatalog = (catalog, index, state) => {
 
 export const readInitialState = (catalog) => {
   const params = new URLSearchParams(window.location.search);
-  const requestedStd = normalizeStdSpecifier(params.get('std'));
-  const isStdlib = params.get('source') === 'stdlib' || Boolean(requestedStd);
   const rawDomain = params.get('domain') || 'all';
-  const domain = DOMAINS.includes(rawDomain) ? rawDomain : 'all';
-  const stdlibDomain = STDLIB_DOMAINS.includes(rawDomain) ? rawDomain : 'all';
-  const genre = params.get('genre') || 'all';
-  const category = params.get('category') || 'all';
-  const query = params.get('q') || '';
   const requestedAsset = params.get('asset');
-  const hasAsset = Boolean(requestedAsset);
   const validAsset = requestedAsset && catalog.some((item) => item.id === requestedAsset);
   return {
-    source: isStdlib ? 'stdlib' : 'showcase',
-    mode: isStdlib ? (requestedStd ? 'workbench' : 'gallery') : hasAsset ? 'workbench' : 'gallery',
-    domain,
-    stdlibDomain,
-    genre,
-    category,
-    query,
+    mode: requestedAsset ? 'workbench' : 'gallery',
+    domain: DOMAINS.includes(rawDomain) ? rawDomain : 'all',
+    genre: params.get('genre') || 'all',
+    query: params.get('q') || '',
     id: validAsset ? requestedAsset : catalog[0]?.id || '',
-    stdId: requestedStd,
   };
+};
+
+const setParam = (url, key, value, empty = 'all') => {
+  if (!value || value === empty) url.searchParams.delete(key);
+  else url.searchParams.set(key, value);
 };
 
 export const syncUrl = (state, { push = false } = {}) => {
   const url = new URL(window.location.href);
-  if (state.source === 'stdlib') {
-    url.searchParams.set('source', 'stdlib');
-    url.searchParams.delete('asset');
-    url.searchParams.delete('genre');
-    if (state.stdlibDomain === 'all') url.searchParams.delete('domain');
-    else url.searchParams.set('domain', state.stdlibDomain);
-    if (state.category === 'all') url.searchParams.delete('category');
-    else url.searchParams.set('category', state.category);
-    if (!state.query.trim()) url.searchParams.delete('q');
-    else url.searchParams.set('q', state.query.trim());
-    if (state.mode === 'workbench' && state.stdId) url.searchParams.set('std', state.stdId);
-    else url.searchParams.delete('std');
-  } else {
-    url.searchParams.delete('source');
-    url.searchParams.delete('std');
-    url.searchParams.delete('category');
-    if (state.domain === 'all') url.searchParams.delete('domain');
-    else url.searchParams.set('domain', state.domain);
-    if (state.genre === 'all') url.searchParams.delete('genre');
-    else url.searchParams.set('genre', state.genre);
-    if (!state.query.trim()) url.searchParams.delete('q');
-    else url.searchParams.set('q', state.query.trim());
-    if (state.mode === 'workbench' && state.id) url.searchParams.set('asset', state.id);
-    else url.searchParams.delete('asset');
-  }
+  setParam(url, 'domain', state.domain);
+  setParam(url, 'genre', state.genre);
+  setParam(url, 'q', state.query.trim(), '');
+  setParam(url, 'asset', state.mode === 'workbench' ? state.id : '', '');
   const next = url.toString();
   if (next === window.location.href) return;
   if (push) window.history.pushState(null, '', next);

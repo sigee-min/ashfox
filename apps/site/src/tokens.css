@@ -1,46 +1,48 @@
-/* Ashfox Obsidian Design System: Tokens (Obsidian, Silver, Copper) */
+/* Ashfox design tokens: neutral greys, one copper accent, hairline borders, small radii. */
 :root {
   color-scheme: dark;
-  --bg-canvas: #000000;
-  --bg-l1: #0a0a0c;
-  --bg-l2: #111114;
-  --bg-l3: #18181c;
-  --bg-glass: rgba(22, 22, 24, 0.72);
-  --text-1: #f5f5f7;
-  --text-2: #d1d1d6;
-  --text-3: #86868b;
-  --text-4: #636366;
-  --line-soft: rgba(255, 255, 255, 0.06);
-  --line-strong: rgba(255, 255, 255, 0.1);
-  --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.09);
-  --heading-silver: linear-gradient(180deg, #ffffff 0%, #a1a1a6 100%);
+  --bg-canvas: #0b0b0c;
+  --bg-l1: #111113;
+  --bg-l2: #18181b;
+  --bg-l3: #212125;
+  --bg-overlay: rgba(11, 11, 12, 0.84);
+  --text-1: #ededef;
+  --text-2: #b6b6bc;
+  --text-3: #8a8a92;
+  --text-4: #626269;
+  --line-soft: rgba(255, 255, 255, 0.07);
+  --line-strong: rgba(255, 255, 255, 0.13);
   --copper: #e69a43;
-  --copper-soft: rgba(230, 154, 67, 0.14);
-  --copper-line: rgba(230, 154, 67, 0.38);
-  --sage: #30d158;
-  --coral: #ff453a;
-  --radius-card: 24px;
-  --radius-stage: 28px;
-  --radius-inner: 14px;
-  --max-width: 1440px;
-  --header-height: 60px;
-  --text-heading: clamp(1.85rem, 3.2vw, 2.75rem);
+  --copper-soft: rgba(230, 154, 67, 0.12);
+  --copper-line: rgba(230, 154, 67, 0.4);
+  --sage: #4cc38a;
+  --coral: #f06a5f;
+  --radius-card: 8px;
+  --radius-stage: 10px;
+  --radius-inner: 6px;
+  --max-width: 1200px;
+  --header-height: 52px;
+  --gutter: clamp(16px, 4vw, 40px);
+  --section-gap: clamp(48px, 6vw, 80px);
+  --text-display: clamp(2.5rem, 6vw, 4.25rem);
+  --text-heading: clamp(1.375rem, 2.2vw, 1.75rem);
   --text-body: 0.9375rem;
   --text-sm: 0.8125rem;
+  --text-xs: 0.75rem;
+  --font-sans: Inter, system-ui, -apple-system, 'Segoe UI', 'Noto Sans KR', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  font-family:
-    Inter,
-    system-ui,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    "Noto Sans KR",
-    sans-serif;
+  --dur-fast: 150ms;
+  --dur-enter: 300ms;
+  font-family: var(--font-sans);
   font-synthesis: none;
-  font-feature-settings: "cv01", "ss02";
+  font-feature-settings: 'cv01', 'ss02';
   text-rendering: optimizeLegibility;
 }
 
-*, *::before, *::after {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 
@@ -51,7 +53,7 @@
 html {
   scrollbar-gutter: stable;
   scroll-behavior: smooth;
-  scroll-padding-top: calc(var(--header-height) + 28px);
+  scroll-padding-top: calc(var(--header-height) + 24px);
 }
 
 body {
@@ -67,7 +69,7 @@ body {
 }
 
 ::selection {
-  background: rgba(230, 154, 67, 0.28);
+  background: rgba(230, 154, 67, 0.3);
   color: var(--text-1);
 }
 
@@ -76,27 +78,35 @@ a {
   text-decoration: none;
 }
 
-button, input {
+button,
+input {
   font: inherit;
 }
 
-code, pre, kbd {
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+code,
+pre,
+kbd {
+  font-family: var(--font-mono);
 }
 
 img {
   max-width: 100%;
 }
 
+:focus-visible {
+  outline: 2px solid var(--copper);
+  outline-offset: 2px;
+}
+
 .skip-link {
   position: fixed;
   z-index: 100;
-  top: 12px;
-  left: 12px;
-  padding: 8px 14px;
-  border-radius: 9999px;
+  top: 8px;
+  left: 8px;
+  padding: 6px 12px;
+  border-radius: var(--radius-inner);
   background: var(--text-1);
-  color: #000000;
+  color: var(--bg-canvas);
   font-size: var(--text-sm);
   font-weight: 550;
   transform: translateY(-160%);
@@ -111,85 +121,136 @@ img {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  border-radius: 9999px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--radius-inner);
   font-size: var(--text-sm);
   font-weight: 540;
-  letter-spacing: -0.01em;
+  white-space: nowrap;
   cursor: pointer;
-  transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out), color 160ms var(--ease-out), transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
-}
-
-.button:active {
-  transform: scale(0.97);
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
 }
 
 .button-primary {
-  height: 36px;
-  padding: 0 18px;
-  border: 0;
+  border: 1px solid var(--text-1);
   background: var(--text-1);
-  color: #000000;
+  color: var(--bg-canvas);
 }
 
 .button-primary:hover {
+  border-color: #ffffff;
   background: #ffffff;
-  box-shadow: 0 0 24px rgba(255, 255, 255, 0.14);
 }
 
 .button-ghost {
-  height: 34px;
-  padding: 0 14px;
   border: 1px solid var(--line-strong);
-  background: rgba(255, 255, 255, 0.03);
+  background: transparent;
   color: var(--text-2);
 }
 
 .button-ghost:hover {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.04);
   color: var(--text-1);
 }
 
 .segmented-strip {
   display: inline-flex;
-  border: 1px solid var(--line-strong);
-  border-radius: 9999px;
-  padding: 3px;
-  background: var(--bg-l2);
-  box-shadow: var(--specular-top);
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-inner);
+  background: var(--bg-l1);
 }
 
 .segmented-strip button {
   flex: 0 0 auto;
   white-space: nowrap;
   border: 0;
-  border-radius: 9999px;
+  border-radius: 4px;
   background: transparent;
   color: var(--text-3);
-  padding: 5px 13px;
+  padding: 4px 10px;
   font-size: var(--text-sm);
   font-weight: 500;
   cursor: pointer;
-  transition: color 160ms var(--ease-out), background-color 160ms var(--ease-out);
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
 }
 
 .segmented-strip button:hover:not(:disabled) {
   color: var(--text-1);
 }
 
-.segmented-strip button[aria-pressed="true"] {
-  background: rgba(255, 255, 255, 0.12);
+.segmented-strip button[aria-pressed='true'],
+.segmented-strip button[aria-selected='true'] {
+  background: var(--bg-l3);
   color: var(--text-1);
 }
 
-.specimen-poster {
-  mix-blend-mode: lighten;
-  -webkit-mask-image: radial-gradient(closest-side, #000 56%, transparent 99%);
-  mask-image: radial-gradient(closest-side, #000 56%, transparent 99%);
+.mono-label {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--text-3);
+}
+
+/* Highlighted .ashfox source, shared by the landing scenes and the asset studio. */
+.code-line {
+  display: inline;
+}
+
+.code-line::before {
+  content: attr(data-line);
+  display: inline-block;
+  width: 2.4em;
+  margin-right: 0.9em;
+  text-align: right;
+  color: var(--text-4);
+  user-select: none;
+}
+
+.tok-kw {
+  color: var(--copper);
+}
+
+.tok-str {
+  color: #8fd19e;
+}
+
+.tok-num {
+  color: #9dc5f8;
+}
+
+.tok-cmt {
+  color: var(--text-4);
+  font-style: italic;
+}
+
+.tok-hex {
+  color: #f4bf75;
+}
+
+.tok-swatch {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 2px;
+  background: var(--swatch);
+  vertical-align: -1px;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+  *,
+  *::before,
+  *::after {
     transition: none !important;
     animation: none !important;
   }

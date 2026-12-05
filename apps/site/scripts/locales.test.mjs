@@ -89,7 +89,7 @@ for (const route of ['', 'ko/']) {
   assert.doesNotMatch(html, /class="docs-languages"/);
   assert.match(html, /hreflang="ko" href="https:\/\/ashfox.io\/ko\/"/);
   assert.match(html, new RegExp(`rel="canonical" href="https://ashfox.io/${route}"`));
-  assert.ok(html.includes(`href="/${route}#quick-start"`));
+  assert.ok(html.includes(`href="/${route}#start"`));
   assert.doesNotMatch(html, />undefined</);
 }
 assert.doesNotMatch(korean, /class="docs-languages"/);
@@ -98,28 +98,17 @@ const englishLanding = await readFile(new URL('index.html', output), 'utf8');
 const englishStudio = await readFile(new URL('assets/index.html', output), 'utf8');
 const koreanLanding = await readFile(new URL('ko/index.html', output), 'utf8');
 const koreanStudio = await readFile(new URL('ko/assets/index.html', output), 'utf8');
-assert.match(englishLanding, /<h1>Assets as Code\.<\/h1>/);
-assert.match(
-  englishLanding,
-  /Compile 3D models, structures, VFX, sprites, and stereo audio from code\./,
-);
-assert.match(englishLanding, /Five domains in one typed compiler\./);
-assert.match(englishLanding, /Drop directly into your engine\./);
-assert.match(englishLanding, /Verify every build before it ships\./);
-assert.match(englishLanding, /Wing Display/);
-assert.match(englishLanding, /Wing Flap/);
-assert.doesNotMatch(englishLanding, />Greet</);
-assert.doesNotMatch(englishLanding, /—/);
-assert.match(koreanLanding, /<h1>Assets as Code\.<\/h1>/);
-assert.match(
-  koreanLanding,
-  /결정론적 소스 문법으로 3D 모델, 건축물, VFX, 2D 스프라이트, 스테레오 오디오를 컴파일합니다\./,
-);
-assert.match(koreanLanding, /하나의 컴파일러로 다섯 가지 도메인을\./);
-assert.match(koreanLanding, /사용 중인 엔진에 바로 연결하세요\./);
-assert.match(koreanLanding, /배포 전 모든 에셋을 자동 검증합니다\./);
-assert.match(koreanLanding, /날개 전개/);
-assert.match(koreanLanding, /날개짓/);
+assert.match(englishLanding, /<h1 id="hero-title">Assets as Code\.<\/h1>/);
+assert.match(englishLanding, /Ask your coding agent for game assets\./);
+assert.match(englishLanding, /One request\. Readable source\. A real asset\./);
+assert.match(englishLanding, /Agents write\. Ashfox checks\. You ship\./);
+assert.match(englishLanding, /Ships to your engine/);
+assert.doesNotMatch(englishLanding, />Greet<|voxel games|—/);
+assert.match(koreanLanding, /<h1 id="hero-title">Assets as Code\.<\/h1>/);
+assert.match(koreanLanding, /코딩 에이전트에게 게임 에셋을 요청하세요\./);
+assert.match(koreanLanding, /요청 한 줄, 읽을 수 있는 소스, 실제 에셋\./);
+assert.match(koreanLanding, /에이전트가 쓰고, Ashfox가 검사하고, 사람이 납품합니다\./);
+assert.match(koreanLanding, /엔진으로 바로 내보내기/);
 assert.doesNotMatch(koreanLanding, /인사하기|그리핀 살펴보기|한 줄 복붙으로 시작하세요|—/);
 assert.doesNotMatch(englishLanding, /data-quickstart-tab|data-copy-cli|qs-panel-cli/);
 assert.doesNotMatch(koreanLanding, /data-quickstart-tab|data-copy-cli|qs-panel-cli/);
@@ -127,36 +116,22 @@ for (const [label, html] of [
   ['en', englishLanding],
   ['ko', koreanLanding],
 ]) {
-  const heroIdx = html.indexOf('<section class="world-hero"');
-  const stageSectionIdx = html.indexOf('<section class="landing-section diff-stage-section"');
-  const stageIdx = html.indexOf('id="stage"');
-  const domainsIdx = html.indexOf('id="domains"');
-  const enginesIdx = html.indexOf('id="engines"');
-  const workflowIdx = html.indexOf('id="workflow"');
-  const finaleIdx = html.indexOf('class="landing-finale"');
+  const order = [
+    '<section class="hero" id="start"',
+    'id="stage"',
+    'id="how"',
+    'id="engines"',
+    'class="section finale"',
+  ].map((marker) => html.indexOf(marker));
   assert.ok(
-    heroIdx !== -1 &&
-      stageSectionIdx > heroIdx &&
-      stageIdx > stageSectionIdx &&
-      domainsIdx > stageIdx &&
-      enginesIdx > domainsIdx &&
-      workflowIdx > enginesIdx &&
-      finaleIdx > workflowIdx,
+    order[0] !== -1 && order.every((idx, i) => i === 0 || idx > order[i - 1]),
     `${label} landing <main> section order mismatch`,
   );
 }
 assert.match(koreanStudio, /에셋 스튜디오/);
 for (const [label, html, tabs] of [
-  [
-    'en',
-    englishStudio,
-    ['All', 'Models', 'Structures', 'VFX', 'Sprites', 'Tiles', 'SFX', 'std/ Library'],
-  ],
-  [
-    'ko',
-    koreanStudio,
-    ['전체', '모델', '건축물', 'VFX', '스프라이트', '타일', 'SFX', 'std/ 라이브러리'],
-  ],
+  ['en', englishStudio, ['All', 'Models', 'Structures', 'VFX', 'Sprites', 'Tiles', 'SFX']],
+  ['ko', koreanStudio, ['전체', '모델', '건축물', 'VFX', '스프라이트', '타일', 'SFX']],
 ]) {
   assert.match(html, /data-studio-app/, `${label} studio missing data-studio-app`);
   assert.doesNotMatch(html, />undefined</, `${label} studio leaked >undefined<`);
@@ -164,6 +139,7 @@ for (const [label, html, tabs] of [
   for (const tab of tabs) {
     assert.ok(html.includes(tab), `${label} studio missing tab label: ${tab}`);
   }
+  assert.doesNotMatch(html, /std\/ (Library|라이브러리)/u, `${label} studio still offers std/`);
 }
 assert.match(
   await readFile(new URL('sitemap.xml', output), 'utf8'),

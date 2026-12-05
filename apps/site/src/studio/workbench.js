@@ -2,11 +2,11 @@ import { initInspector } from './inspector.js';
 import { initStage2d } from './stage2d.js';
 import { initStageAudio } from './stageAudio.js';
 import { is2dDomain, is3dDomain } from './state.js';
-import { initStdlibStage } from './stdlibStage.js';
 import {
   bindHudEvents,
   bindMotionEvents,
-  bindRailEvents,
+  bindMenuDismiss,
+  bindNavEvents,
   handleWorkbenchShortcut,
 } from './workbench/events.js';
 import { createHudState, syncHudControls } from './workbench/hud.js';
@@ -14,14 +14,10 @@ import { createStage3dController } from './workbench/stage3d.js';
 
 const queryWorkbenchElements = (root) => ({
   workbenchEl: root.querySelector('[data-studio-workbench]'),
-  listEl: root.querySelector('[data-studio-list]'),
-  railTitleEl: root.querySelector('[data-rail-title]'),
-  railRows: [...root.querySelectorAll('[data-catalog-row]')],
-  railEmptyEl: root.querySelector('[data-rail-empty]'),
-  railEmptyTitleEl: root.querySelector('[data-rail-empty-title]'),
-  railResetBtn: root.querySelector('[data-reset-filters]'),
-  railToggleBtn: root.querySelector('[data-rail-toggle]'),
-  inspectorToggleBtn: root.querySelector('[data-inspector-toggle]'),
+  backBtn: root.querySelector('[data-studio-back]'),
+  prevBtn: root.querySelector('[data-studio-step="-1"]'),
+  nextBtn: root.querySelector('[data-studio-step="1"]'),
+  positionEl: root.querySelector('[data-studio-position]'),
   stage3d: root.querySelector('[data-stage-3d]'),
   host3d: root.querySelector('[data-inspector-3d]'),
   loadingEl: root.querySelector('[data-stage-loading]'),
@@ -39,6 +35,7 @@ const queryWorkbenchElements = (root) => ({
   lodBtns: [...root.querySelectorAll('[data-hud-lod]')],
   trisBadge: root.querySelector('[data-hud-tris]'),
   fullscreenBtn: root.querySelector('[data-hud-fullscreen]'),
+  hudMenu: root.querySelector('[data-hud-menu]'),
   motionBar: root.querySelector('[data-motion-bar]'),
   motionClipsEl: root.querySelector('[data-motion-clips]'),
   motionPlayBtn: root.querySelector('[data-motion-play]'),
@@ -47,59 +44,19 @@ const queryWorkbenchElements = (root) => ({
   vfxReplayBtn: root.querySelector('[data-vfx-replay]'),
 });
 
-const syncSelectedRailRow = (railRows, listEl, entryId) => {
-  for (const row of railRows) {
-    const selected = row.dataset.catalogRow === entryId;
-    row.setAttribute('aria-selected', String(selected));
-    if (!selected || row.hidden || !listEl) continue;
-    const rowTop = row.offsetTop - listEl.offsetTop;
-    const rowBottom = rowTop + row.offsetHeight;
-    if (rowTop < listEl.scrollTop) listEl.scrollTop = Math.max(0, rowTop - 6);
-    else if (rowBottom > listEl.scrollTop + listEl.clientHeight) {
-      listEl.scrollTop = rowBottom - listEl.clientHeight + 6;
-    }
-  }
+const setWorkbenchActive = (els, stages, isActiveMode) => {
+  if (els.workbenchEl) els.workbenchEl.hidden = !isActiveMode;
+  if (isActiveMode) return;
+  stages.stage3d.stop();
+  stages.stageAudio.hide();
 };
 
-const updateWorkbenchList = (els, stages, visibleIds, isActiveMode, source, copy) => {
-  if (els.workbenchEl) els.workbenchEl.hidden = !isActiveMode;
-  const isStdlib = source === 'stdlib';
-  if (els.railTitleEl) {
-    els.railTitleEl.textContent = isStdlib
-      ? copy.studioSourceStdlib || 'std/ Library'
-      : copy.studioListLabel || 'Asset list';
-  }
-  if (els.railEmptyTitleEl) {
-    els.railEmptyTitleEl.textContent = isStdlib
-      ? copy.stdlibEmptyTitle || 'No matching std/ modules'
-      : copy.studioEmptyTitle || 'No matching assets';
-  }
-  if (els.listEl) els.listEl.hidden = isStdlib;
-
-  let visibleCount = 0;
-  if (isStdlib) {
-    visibleCount = stages.stdlibStage.updateRail(visibleIds, isActiveMode);
-  } else {
-    stages.stdlibStage.updateRail(visibleIds, false);
-    for (const row of els.railRows) {
-      const show = visibleIds.has(row.dataset.catalogRow);
-      row.hidden = !show;
-      if (show) visibleCount += 1;
-    }
-  }
-  if (els.railEmptyEl) els.railEmptyEl.hidden = visibleCount > 0;
-  if (!isActiveMode) {
-    stages.stage3d.stop();
-    stages.stageAudio.hide();
-    if (!isStdlib) stages.stdlibStage.hide();
-  } else if (!isStdlib && els.listEl) {
-    window.ashfoxViewer?.observeThumbnails?.(els.listEl);
-  }
+const setWorkbenchPosition = (els, index, total) => {
+  if (els.positionEl) els.positionEl.textContent = total ? `${index} / ${total}` : '';
+  for (const btn of [els.prevBtn, els.nextBtn]) if (btn) btn.disabled = total < 2;
 };
 
 const showWorkbenchAsset = (els, stages, entry, lang) => {
-  stages.stdlibStage.hide();
-  syncSelectedRailRow(els.railRows, els.listEl, entry.id);
   if (is3dDomain(entry.domain)) {
     stages.stage2d.hide();
     stages.stageAudio.hide();
@@ -118,49 +75,35 @@ const showWorkbenchAsset = (els, stages, entry, lang) => {
   void stages.inspector.render(entry);
 };
 
-const showWorkbenchStdlib = (els, stages, entry) => {
-  stages.stage3d.stop();
-  if (els.stage3d) els.stage3d.hidden = true;
-  stages.stage2d.hide();
-  stages.stageAudio.hide();
-  stages.stdlibStage.show(entry);
-  stages.inspector.renderStdlibSource(entry);
-};
-
 const createStages = (root, els, options, getActiveEntry) => {
-  const { lang, copy, catalogIndex, onSelectStd, onJumpAsset, onFilterTag } = options;
+  const { lang, copy, onFilterTag } = options;
   const hud = createHudState();
   const stage2d = initStage2d(root);
   const stageAudio = initStageAudio(root, copy);
-  const stdlibStage = initStdlibStage(root, { lang, copy, catalogIndex, onSelectStd, onJumpAsset });
   const inspector = initInspector(root, { lang, copy, onFilterTag });
   const syncHud = (state) => syncHudControls(els, hud, { copy, getActiveEntry }, state);
   const stage3d = createStage3dController(els, hud, syncHud, getActiveEntry);
-  return { hud, stage2d, stage3d, stageAudio, stdlibStage, inspector, syncHud };
+  return { hud, stage2d, stage3d, stageAudio, inspector, syncHud };
 };
 
 export const initWorkbench = (root, options) => {
-  const { lang, copy, onSelectAsset, onResetFilters } = options;
+  const { lang, onBack, onStep } = options;
   const els = queryWorkbenchElements(root);
   let activeEntry = null;
   const stages = createStages(root, els, options, () => activeEntry);
-  const { hud, stage3d, stageAudio, stdlibStage, syncHud } = stages;
+  const { hud, stage3d, stageAudio, syncHud } = stages;
 
-  bindRailEvents(els, { onSelectAsset, onResetFilters });
+  bindNavEvents(els, { onBack, onStep });
+  bindMenuDismiss(els.hudMenu);
   bindHudEvents(els, stage3d, hud, syncHud);
   bindMotionEvents(els, stage3d, hud, syncHud);
 
   return {
-    populateStdlibRail: stdlibStage.populateRail,
-    updateList: (visibleIds, isActiveMode, source = 'showcase') =>
-      updateWorkbenchList(els, stages, visibleIds, isActiveMode, source, copy),
+    setActive: (isActiveMode) => setWorkbenchActive(els, stages, isActiveMode),
+    setPosition: (index, total) => setWorkbenchPosition(els, index, total),
     showAsset: (entry) => {
       activeEntry = entry;
       if (entry) showWorkbenchAsset(els, stages, entry, lang);
-    },
-    showStdlib: (entry) => {
-      activeEntry = null;
-      if (entry) showWorkbenchStdlib(els, stages, entry);
     },
     handleShortcut: (e) =>
       handleWorkbenchShortcut(e, { activeEntry, els, hud, stage3d, stageAudio }),

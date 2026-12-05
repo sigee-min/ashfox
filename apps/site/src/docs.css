@@ -27,14 +27,16 @@
   border: 1px solid var(--line-strong);
   border-radius: 9999px;
   background: var(--bg-l1);
-  box-shadow: var(--specular-top);
   color: var(--text-3);
   font-size: var(--text-sm);
   display: flex;
   align-items: center;
   justify-content: space-between;
   cursor: pointer;
-  transition: color 160ms var(--ease-out), border-color 160ms var(--ease-out), background-color 160ms var(--ease-out);
+  transition:
+    color 160ms var(--ease-out),
+    border-color 160ms var(--ease-out),
+    background-color 160ms var(--ease-out);
 }
 
 .docs-search-trigger:hover {
@@ -67,7 +69,9 @@
   border-radius: 8px;
   font-size: var(--text-sm);
   color: var(--text-3);
-  transition: color 140ms var(--ease-out), background-color 140ms var(--ease-out);
+  transition:
+    color 140ms var(--ease-out),
+    background-color 140ms var(--ease-out);
 }
 
 .docs-nav a:hover {
@@ -75,7 +79,7 @@
   background: rgba(255, 255, 255, 0.04);
 }
 
-.docs-nav a[aria-current="page"] {
+.docs-nav a[aria-current='page'] {
   color: var(--text-1);
   background: var(--copper-soft);
   box-shadow: inset 2px 0 0 var(--copper);
@@ -89,7 +93,6 @@
   border: 1px solid var(--line-strong);
   border-radius: 14px;
   background: var(--bg-l1);
-  box-shadow: var(--specular-top);
   padding: 10px 14px;
 }
 
@@ -140,10 +143,7 @@
   font-weight: 640;
   line-height: 1.05;
   letter-spacing: -0.03em;
-  background: var(--heading-silver);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--text-1);
 }
 
 .doc-article h2 {
@@ -200,7 +200,6 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-inner);
   background: var(--bg-l1);
-  box-shadow: var(--specular-top);
   overflow-x: auto;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
@@ -210,7 +209,7 @@
 }
 
 .doc-article pre::before {
-  content: "";
+  content: '';
   position: absolute;
   top: 38px;
   left: 0;
@@ -229,7 +228,7 @@
   border: 1px solid var(--line-soft);
   background: var(--bg-l2);
   color: var(--text-3);
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 11px;
   font-weight: 560;
   text-transform: uppercase;
@@ -250,7 +249,10 @@
   font-size: 11.5px;
   font-weight: 510;
   cursor: pointer;
-  transition: color 160ms var(--ease-out), border-color 160ms var(--ease-out), background-color 160ms var(--ease-out);
+  transition:
+    color 160ms var(--ease-out),
+    border-color 160ms var(--ease-out),
+    background-color 160ms var(--ease-out);
 }
 
 .copy-code:hover {
@@ -295,8 +297,9 @@
   border: 1px solid var(--line-strong);
   border-radius: 16px;
   background: var(--bg-l1);
-  box-shadow: var(--specular-top);
-  transition: border-color 160ms var(--ease-out), transform 180ms var(--ease-out);
+  transition:
+    border-color 160ms var(--ease-out),
+    transform 180ms var(--ease-out);
 }
 
 .doc-pagination a:hover {
@@ -349,7 +352,9 @@
   border-left: 2px solid transparent;
   font-size: var(--text-sm);
   color: var(--text-3);
-  transition: color 140ms var(--ease-out), border-color 140ms var(--ease-out);
+  transition:
+    color 140ms var(--ease-out),
+    border-color 140ms var(--ease-out);
 }
 
 .page-toc a.toc-level-3 {
@@ -357,7 +362,7 @@
 }
 
 .page-toc a:hover,
-.page-toc a[aria-current="true"] {
+.page-toc a[aria-current='true'] {
   color: var(--text-1);
   border-left-color: var(--copper);
 }
@@ -371,7 +376,7 @@
   background: rgba(17, 17, 20, 0.92);
   backdrop-filter: saturate(180%) blur(24px);
   -webkit-backdrop-filter: saturate(180%) blur(24px);
-  box-shadow: var(--specular-top), 0 28px 72px rgba(0, 0, 0, 0.78);
+  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.78);
   color: var(--text-1);
   overflow-x: hidden;
   overflow-y: auto;

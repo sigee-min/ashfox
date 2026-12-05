@@ -5,18 +5,18 @@ export const renderNotFoundPage = ({ assets, config }) =>
     active: '',
     assets,
     config,
-    description: 'The requested ashfox page could not be found.',
+    description: 'The requested Ashfox page could not be found.',
     path: '/404.html',
     robots: 'noindex,follow',
     title: 'Page not found',
     body: `
       <main id="main" class="missing-page">
         <h1>Page not found.</h1>
-        <p>Return to the product landing, browse the asset studio, or open the documentation.</p>
-        <div class="finale-actions">
-          <a class="button button-primary" href="/">Go home →</a>
-          <a class="button button-ghost" href="/assets/">Assets studio</a>
-          <a class="button button-ghost" href="/docs/">Open docs</a>
+        <p>The page may have moved. Start from the home page, the assets, or the docs.</p>
+        <div class="missing-actions">
+          <a class="button button-primary" href="/">Home</a>
+          <a class="button button-ghost" href="/assets/">Assets</a>
+          <a class="button button-ghost" href="/docs/">Docs</a>
         </div>
       </main>
     `,

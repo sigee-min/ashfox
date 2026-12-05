@@ -1,18 +1,28 @@
 import { is3dDomain } from '../state.js';
 
-export const bindRailEvents = (els, { onSelectAsset, onResetFilters }) => {
-  for (const row of els.railRows) {
-    row.addEventListener('click', () => onSelectAsset(row.dataset.catalogRow));
-  }
-  els.railResetBtn?.addEventListener('click', onResetFilters);
-  els.railToggleBtn?.addEventListener('click', () => {
-    const collapsed = els.workbenchEl?.classList.toggle('is-rail-collapsed');
-    els.railToggleBtn.setAttribute('aria-expanded', String(!collapsed));
+export const bindNavEvents = (els, { onBack, onStep }) => {
+  els.backBtn?.addEventListener('click', onBack);
+  els.prevBtn?.addEventListener('click', () => onStep(-1));
+  els.nextBtn?.addEventListener('click', () => onStep(1));
+};
+
+// The view menu is a <details>: close it on an outside press, and let Escape close it before
+// the studio shortcut handler (which would otherwise leave the detail view) sees the key.
+export const bindMenuDismiss = (menu) => {
+  if (!menu) return;
+  document.addEventListener('pointerdown', (e) => {
+    if (menu.open && !menu.contains(e.target)) menu.open = false;
   });
-  els.inspectorToggleBtn?.addEventListener('click', () => {
-    const collapsed = els.workbenchEl?.classList.toggle('is-inspector-collapsed');
-    els.inspectorToggleBtn.setAttribute('aria-expanded', String(!collapsed));
-  });
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key !== 'Escape' || !menu.open) return;
+      e.stopImmediatePropagation();
+      menu.open = false;
+      menu.querySelector('summary')?.focus();
+    },
+    true,
+  );
 };
 
 export const bindHudEvents = (els, stage3d, hud, syncHud) => {

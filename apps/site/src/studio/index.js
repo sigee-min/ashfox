@@ -1,7 +1,12 @@
 import { initGallery } from './gallery.js';
 import { buildCatalogIndex, readInitialState } from './state.js';
-import { initStdlibGallery } from './stdlibGallery.js';
-import { applyStudioState, openAsset, openStdModule, resetFilters } from './app/controller.js';
+import {
+  applyStudioState,
+  closeDetail,
+  openAsset,
+  resetFilters,
+  stepSelection,
+} from './app/controller.js';
 import { queryStudioElements } from './app/header.js';
 import { bindStudioEvents } from './app/shortcuts.js';
 import { initWorkbench } from './workbench.js';
@@ -15,15 +20,8 @@ const createStudioContext = (root, jsonEl) => {
     catalogIndex: buildCatalogIndex(catalog),
     state: readInitialState(catalog),
     els: queryStudioElements(root),
-    stdlibEntries: [],
-    stdlibIndex: new Map(),
-    stdlibLoaded: false,
-    stdlibLoading: false,
-    stdlibError: false,
     visibleEntries: catalog,
-    visibleStdEntries: [],
     galleryApi: null,
-    stdlibGalleryApi: null,
     workbenchApi: null,
   };
 };
@@ -38,22 +36,11 @@ const initStudio = () => {
     onOpenAsset: (id) => openAsset(ctx, id, { push: true }),
     onResetFilters: () => resetFilters(ctx),
   });
-  ctx.stdlibGalleryApi = initStdlibGallery(root, {
-    copy: ctx.copy,
-    onOpenStd: (spec) => openStdModule(ctx, spec, { push: true }),
-  });
   ctx.workbenchApi = initWorkbench(root, {
     lang: ctx.lang,
     copy: ctx.copy,
-    catalogIndex: ctx.catalogIndex,
-    onSelectAsset: (id) => openAsset(ctx, id, { push: false }),
-    onSelectStd: (spec) =>
-      openStdModule(ctx, spec, {
-        push: true,
-        clearFilters: !ctx.visibleStdEntries.some((e) => e.specifier === spec),
-      }),
-    onJumpAsset: (id) => openAsset(ctx, id, { push: true, clearFilters: true }),
-    onResetFilters: () => resetFilters(ctx),
+    onBack: () => closeDetail(ctx),
+    onStep: (step) => stepSelection(ctx, step),
     onFilterTag: (tag) => {
       ctx.state.query = tag;
       applyStudioState(ctx, { reloadAsset: ctx.state.mode === 'workbench' });

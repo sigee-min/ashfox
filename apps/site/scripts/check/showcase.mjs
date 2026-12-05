@@ -44,8 +44,12 @@ export const checkHeroAndWorkspaces = async ({
     failures.push('apps/site/public must not own a workspace copy');
   }
   if (
-    !/href="\/media\/catalog\/griffin\.glb\?v=[a-f0-9]{12}"/.test(landingHtml) ||
-    !landingHtml.includes('href="/showcase/assets/models/griffin_boss.ashfox"')
+    !/data-stage-model="\/media\/catalog\/goblin-wolf-rider\.glb\?v=[a-f0-9]{12}"/.test(
+      landingHtml,
+    ) ||
+    !landingHtml.includes(
+      '/blob/main/showcase/packs/sellswords/assets/models/goblin_wolf_rider.ashfox"',
+    )
   ) {
     failures.push('Landing must offer the actual model and example source');
   }

@@ -1,32 +1,30 @@
 const checkSetupLayout = ({ d, q, check }) => {
-  const setup = q('[data-copy-agent-instruction]');
-  check(
-    q('[data-engine-panel="three"] [data-engine-code]')?.textContent.includes('runtime.update(dt)'),
-    'Three.js snippet missing runtime.update(dt)',
-  );
+  const setups = [...d.querySelectorAll('[data-copy-agent-instruction]')];
+  check(setups.length === 2, 'Expected hero and finale agent setup prompts');
+  check(setups[0].closest('.hero-inner'), 'Setup must be available in the hero');
+  check(setups[1].closest('.finale'), 'Finale must repeat the agent setup');
   const feedback = q('[data-copy-feedback]');
   check(
     feedback.scrollWidth <= feedback.clientWidth,
-    'Agent instruction must fit its available width',
+    'Agent instruction hint must fit its available width',
   );
   check(
     feedback.getBoundingClientRect().height < 20,
-    'Agent instruction must remain one small line',
-  );
-  const finale = q('.landing-finale .button');
-  check(
-    finale && d.querySelector(finale.hash) === setup.closest('#quick-start'),
-    'Final CTA must return to agent setup',
+    'Agent instruction hint must remain one small line',
   );
   check(
-    q('.prompt-code')?.textContent.includes('https://ashfox.io/agent.md'),
+    q('.prompt-text')?.textContent.includes('https://ashfox.io/agent.md'),
     'One-line setup prompt must be visible',
   );
   check(
     !q('a[href="/skills/ashfox/files/SKILL.md"]'),
     'Skill link must not appear as a separate page link on landing',
   );
-  check(setup.closest('.hero-copy'), 'Setup must be available in the hero');
+  const headerSetup = q('.header-setup');
+  check(
+    headerSetup && d.querySelector(new URL(headerSetup.href).hash) === q('#start'),
+    'Header setup link must return to the hero prompt',
+  );
 };
 
 const checkClipboardCopy = async ({ w, q, until, check }) => {
@@ -67,75 +65,42 @@ const checkClipboardCopy = async ({ w, q, until, check }) => {
   };
   setup.click();
   await until(() => setup.dataset.copied === 'true', 'Clipboard retry failed');
-  return { getCopiedText: () => copiedText };
-};
-
-const checkEngineTabs = async ({ q, until, check }, getCopiedText) => {
-  for (const engineId of ['three', 'unity', 'godot', 'unreal', 'minecraft']) {
-    const engineTab = q(`[data-engine-tab="${engineId}"]`);
-    const enginePanel = q(`[data-engine-panel="${engineId}"]`);
-    check(engineTab && enginePanel, `Missing engine tab/panel: ${engineId}`);
-    engineTab.click();
-    check(
-      engineTab.getAttribute('aria-selected') === 'true' && !enginePanel.hidden,
-      `Engine tab ${engineId} did not activate`,
-    );
-  }
-  const unityCopy = q('[data-engine-panel="unity"] [data-copy-engine-code]');
-  q('[data-engine-tab="unity"]').click();
-  unityCopy.click();
-  await until(() => unityCopy.dataset.copied === 'true', 'Engine code copy failed');
-  check(getCopiedText().includes('Ashfox.Runtime'), 'Wrong engine code copied');
 };
 
 const checkHeroViewportLayout = async ({ w, d, q, until, check }) => {
   check(
-    d.querySelectorAll('#domains [data-domain-card]').length === 5,
-    'Expected 5 domain showcase items',
-  );
-  check(
-    w.getComputedStyle(q('#domains .pixel-art')).imageRendering === 'pixelated',
-    '2D pixel art must render crisp with image-rendering: pixelated',
-  );
-  check(
-    q('.studio-editorial-bar a[href$="/assets/"]'),
-    'Asset Studio link missing in domain showcase',
-  );
-  check(
-    !q('.comparison-table') &&
-      !q('.engine-flag-pill') &&
-      !q('.pillar-badge') &&
+    !q('.hero-voxel-canvas') &&
+      !q('.diff-workbench') &&
+      !q('.audit-terminal') &&
+      !q('[data-live-model]') &&
       !q('.hero-eyebrow') &&
-      !q('.section-eyebrow'),
-    'Retired chrome must not be present',
+      !q('.section-eyebrow') &&
+      !q('.pillar-badge'),
+    'Retired landing chrome must not be present',
   );
   await until(
     () =>
-      [
-        ...d.querySelectorAll('.hero-title-group h1, .hero-word, .hero-subtitle, .hero-start'),
-      ].every((el) => parseFloat(w.getComputedStyle(el).opacity) === 1),
+      [...d.querySelectorAll('.hero h1, .hero-lede, .hero .prompt')].every(
+        (el) => parseFloat(w.getComputedStyle(el).opacity) === 1,
+      ),
     'Hero typography and prompt bar must settle to opacity 1',
   );
-  const heroRect = q('.world-hero').getBoundingClientRect();
-  const stageSection = q('.diff-stage-section');
+  const heroRect = q('.hero').getBoundingClientRect();
+  check(heroRect.top <= 1, 'Hero must bleed to the top of the page');
+  if (w.innerWidth >= 1024) {
+    check(
+      q('.hero-inner').getBoundingClientRect().bottom <= w.innerHeight,
+      'Hero headline, lede, and prompt bar must fit in the first viewport',
+    );
+  }
   check(
-    heroRect.top <= 1 && heroRect.height >= w.innerHeight - 1,
-    'Hero must command full 100svh viewport bleeding to y = 0',
-  );
-  check(
-    q('.hero-copy').getBoundingClientRect().bottom <= w.innerHeight,
-    'Hero headline, subtitle, and prompt bar must fit inside 100svh',
-  );
-  check(
-    stageSection &&
-      !stageSection.closest('.world-hero') &&
-      stageSection.getBoundingClientRect().top >= heroRect.bottom - 1,
-    'LiveDiffStage must live in its own section immediately after hero',
+    q('#stage').getBoundingClientRect().top >= heroRect.bottom - 1,
+    'Stage must follow the hero in its own section',
   );
   if (w.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     check(
-      q('h1').getAnimations().length === 0 && !q('.hero-word'),
-      'Reduced motion must disable kinetic title splitting and animation',
+      !q('main.landing').classList.contains('has-reveal'),
+      'Reduced motion must skip scroll reveal',
     );
   }
 };
@@ -146,8 +111,7 @@ const checkResponsiveTypography = ({ w, d, q, check }) => {
       !q('.site-header').classList.contains('is-scrolled'),
       'Landing header must be borderless at scroll top',
     );
-    const selectors =
-      '.site-header a, .site-header summary, .hero-copy p, .hero-copy button, .hero-copy code, .diff-workbench button, .diff-workbench span, .diff-workbench code, .diff-workbench a';
+    const selectors = '.site-header a, .site-header summary, .hero-lede, .hero h1, .prompt-text';
     for (const el of d.querySelectorAll(selectors)) {
       const style = w.getComputedStyle(el);
       if (style.display === 'none' || style.visibility === 'hidden' || el.closest('[hidden]'))
@@ -160,24 +124,10 @@ const checkResponsiveTypography = ({ w, d, q, check }) => {
       );
     }
   }
-  if (w.innerWidth <= 640) {
+  for (const el of d.querySelectorAll('.scene-request, .scene-output, .how-step, .engine-row a')) {
     check(
-      [...d.querySelectorAll('[data-engine-tab]')].every(
-        (tab) => tab.getBoundingClientRect().right <= w.innerWidth + 1,
-      ),
-      'Engine tab clipped horizontally on mobile',
-    );
-    check(
-      [...d.querySelectorAll('[data-diff-domain]')].every(
-        (tab) => tab.getBoundingClientRect().right <= w.innerWidth + 1,
-      ),
-      'Diff domain tab clipped horizontally on mobile',
-    );
-    check(
-      [...d.querySelectorAll('[data-diff-token]')].every(
-        (btn) => btn.getBoundingClientRect().right <= w.innerWidth + 1,
-      ),
-      'Diff variant pill clipped horizontally on mobile',
+      el.getBoundingClientRect().right <= w.innerWidth + 1,
+      `Content clipped horizontally: ${el.className || el.tagName}`,
     );
   }
 };
@@ -199,19 +149,18 @@ const checkLanguageMenu = async ({ w, d, q, until, check }) => {
   menu.querySelector('summary').click();
   q('h1').click();
   check(!menu.open, 'Outside click must close language list');
-  w.location.hash = 'domains';
+  w.location.hash = 'how';
   await until(
-    () => [...menu.querySelectorAll('a')].every((link) => link.hash === '#domains'),
+    () => [...menu.querySelectorAll('a')].every((link) => link.hash === '#how'),
     'Language switch lost current section',
   );
   if (d.documentElement.lang === 'ko') {
     check(
-      q('.header-setup').getAttribute('href') === '/ko/#quick-start',
+      q('.header-setup').getAttribute('href') === '/ko/#start',
       'Korean install link lost locale',
     );
     check(
-      q('.hero-subtitle').textContent ===
-        '결정론적 소스 문법으로 3D 모델, 건축물, VFX, 2D 스프라이트, 스테레오 오디오를 컴파일합니다.',
+      q('.hero-lede').textContent.startsWith('코딩 에이전트에게 게임 에셋을 요청하세요.'),
       'Korean landing copy missing',
     );
   }
@@ -220,7 +169,6 @@ const checkLanguageMenu = async ({ w, d, q, until, check }) => {
 export const landingLayoutHelpers = {
   checkSetupLayout,
   checkClipboardCopy,
-  checkEngineTabs,
   checkHeroViewportLayout,
   checkResponsiveTypography,
   checkLanguageMenu,

@@ -4,13 +4,25 @@ import { attribute, exists, shortDigest } from './fs.mjs';
 
 const REQUIRED_LANDING_MARKUP = [
   'class="landing-page"',
-  'data-live-model',
-  'data-model-motion="wing_display"',
-  'data-source-code',
-  'id="quick-start"',
+  'id="start"',
+  'data-hero-world',
+  'data-world-src="/media/catalog/worlds/aethelgard-openworld/window.world.json?v=',
+  'data-world-structures=',
   'id="stage"',
-  'class="domain-showcase-grid"',
-  'class="studio-editorial-bar"',
+  'data-scene="model"',
+  'data-scene="structure"',
+  'data-scene="world"',
+  'data-scene="vfx"',
+  'data-scene="sprite"',
+  'data-scene="sound"',
+  'data-stage-motion="mounted_gallop"',
+  'data-stage-section="interior"',
+  'data-scene-typed',
+  'data-scene-progress',
+  'class="tok-kw"',
+  'id="how"',
+  'id="engines"',
+  '/docs/guides/sdk/',
 ];
 
 const REQUIRED_STUDIO_MARKUP = [
@@ -19,9 +31,7 @@ const REQUIRED_STUDIO_MARKUP = [
   'data-studio-workbench',
   'data-inspector-sprite',
   'data-studio-audio',
-  'data-source-tab="stdlib"',
-  'data-stage-stdlib',
-  'data-stdlib-src="/media/catalog/stdlib-catalog.json?v=',
+  'data-genre-select',
 ];
 
 const STALE_COPY = [
@@ -38,57 +48,34 @@ const RETIRED_MARKUP = [
   'hero-glow',
   'hero-eyebrow',
   'section-eyebrow',
-  'hero-scroll-cue',
-  'hero-engine-strip',
-  'engine-flag-pill',
-  'comparison-table',
-  'pillar-badge',
-  'proof-spec-badge',
-  'data-quickstart-tabs',
-  'data-quickstart-tab',
-  'data-copy-cli',
-  'qs-panel-cli',
+  'hero-voxel-canvas',
+  'diff-workbench',
+  'audit-terminal',
+  'data-live-model',
+  'data-stage-tab',
+  'how-agents',
+  'id="quick-start"',
+  'voxel games',
   '—',
   ' – ',
 ];
 
 const REQUIRED_KO_MARKUP = [
-  '<h1>Assets as Code.</h1>',
-  'class="hero-voxel-canvas"',
+  '<h1 id="hero-title">Assets as Code.</h1>',
   'id="stage"',
-  'id="engines"',
-  'id="domains"',
-  'id="workflow"',
-  '/ko/assets/?domain=model',
-  '/ko/assets/?domain=sound',
-  'no_disconnected_floating_parts',
+  '/ko/assets/?asset=',
 ];
 
 const VISUAL_MEDIA_PATTERNS = [
-  /src="\/media\/catalog\/thumbs\/griffin\.(?:svg|png)\?v=[a-f0-9]{12}"/,
-  /src="\/media\/catalog\/thumbs\/tavern\.(?:svg|png)\?v=[a-f0-9]{12}"/,
-  /src="\/media\/catalog\/thumbs\/flame-cleave\.(?:svg|png)\?v=[a-f0-9]{12}"/,
-  /src="\/media\/catalog\/iron-sword\.png\?v=[a-f0-9]{12}"/,
-  /src="\/media\/catalog\/oak-planks\.png\?v=[a-f0-9]{12}"/,
-  /src="\/media\/catalog\/claw-hit\.svg\?v=[a-f0-9]{12}"/,
+  /data-stage-model="\/media\/catalog\/goblin-wolf-rider\.glb\?v=[a-f0-9]{12}"/,
+  /data-stage-model="\/media\/catalog\/tavern\.glb\?v=[a-f0-9]{12}"/,
+  /data-stage-model="\/media\/catalog\/worlds\/thornhold_basin\/window\.world\.json\?v=[a-f0-9]{12}"/,
+  /data-stage-model="\/media\/catalog\/flame-cleave\.glb\?v=[a-f0-9]{12}"/,
+  /src="\/media\/catalog\/heater-shield\.png\?v=[a-f0-9]{12}"/,
+  /data-stage-audio="\/media\/catalog\/day-theme\.wav\?v=[a-f0-9]{12}"/,
 ];
 
-const checkStudioFingerprints = async (outputRoot, studioHtml, koreanStudioHtml, failures) => {
-  for (const [label, html] of [
-    ['EN studio', studioHtml],
-    ['KO studio', koreanStudioHtml],
-  ]) {
-    const stdAttr = html.match(/data-stdlib-src="([^"]+)"/)?.[1];
-    const stdPath = path.join(outputRoot, 'media/catalog/stdlib-catalog.json');
-    if (!stdAttr || !/^\/media\/catalog\/stdlib-catalog\.json\?v=[a-f0-9]{12}$/.test(stdAttr)) {
-      failures.push(`${label} is missing cache-busted data-stdlib-src`);
-    } else if (await exists(stdPath)) {
-      const digest = shortDigest(await readFile(stdPath));
-      if (!stdAttr.endsWith(`?v=${digest}`)) {
-        failures.push(`${label} has stale stdlib-catalog.json fingerprint`);
-      }
-    }
-  }
+const checkStudioFingerprints = async (outputRoot, studioHtml, failures) => {
   const studioScriptMatch = studioHtml.match(
     /<script defer src="(\/static\/studio-[a-f0-9]{12}\.js)"/,
   );
@@ -98,25 +85,22 @@ const checkStudioFingerprints = async (outputRoot, studioHtml, koreanStudioHtml,
 };
 
 const checkHeroFingerprints = async (outputRoot, landingHtml, failures) => {
-  for (const [pattern, extension] of [
-    [/<script defer src="(\/static\/viewer-[a-f0-9]{12}\.js)"/, 'js'],
-    [/data-model-src="(\/static\/griffin-[a-f0-9]{12}\.glb)"/, 'glb'],
-  ]) {
-    const match = landingHtml.match(pattern);
-    if (!match || !(await exists(path.join(outputRoot, match[1])))) {
-      failures.push(`Missing content-hashed hero ${extension}`);
-    } else {
-      const digest = shortDigest(await readFile(path.join(outputRoot, match[1])));
-      if (!match[1].endsWith(`-${digest}.${extension}`)) {
-        failures.push(`Stale hero ${extension} fingerprint`);
-      }
-    }
+  const viewer = landingHtml.match(/<script defer src="(\/static\/viewer-[a-f0-9]{12}\.js)"/)?.[1];
+  if (!viewer || !(await exists(path.join(outputRoot, viewer)))) {
+    failures.push('Missing content-hashed viewer js');
+  } else if (
+    !viewer.endsWith(`-${shortDigest(await readFile(path.join(outputRoot, viewer)))}.js`)
+  ) {
+    failures.push('Stale viewer js fingerprint');
   }
-  if (landingHtml.includes('src="/media/landing/hero.js"')) {
-    failures.push('Viewer must not reuse the previously cached script URL');
-  }
-  if (/data-character-player|data-workspace-download|data-showroom-data/u.test(landingHtml)) {
-    failures.push('Retired showroom is still published');
+  for (const href of landingHtml.match(
+    /\/media\/catalog\/worlds\/[^"?]+\/window\.world\.json\?v=[a-f0-9]{12}/g,
+  ) ?? []) {
+    const [file, version] = href.split('?v=');
+    const filePath = path.join(outputRoot, file);
+    if (!(await exists(filePath))) failures.push(`Missing world window ${file}`);
+    else if (shortDigest(await readFile(filePath)) !== version)
+      failures.push(`Stale world window ${file}`);
   }
   if (/<audio[^>]*autoplay/u.test(landingHtml)) {
     failures.push('Landing sound must require an explicit play action');
@@ -137,7 +121,10 @@ export const checkLandingAndStudioPages = async ({
   for (const required of REQUIRED_STUDIO_MARKUP) {
     if (!studioHtml.includes(required)) failures.push(`Studio is missing ${required}`);
   }
-  await checkStudioFingerprints(outputRoot, studioHtml, koreanStudioHtml, failures);
+  for (const retired of ['data-source-tab', 'data-stdlib', 'data-stage-stdlib']) {
+    if (studioHtml.includes(retired)) failures.push(`Studio still renders ${retired}`);
+  }
+  await checkStudioFingerprints(outputRoot, studioHtml, failures);
   for (const [label, pageHtml] of [
     ['EN landing', landingHtml],
     ['KO landing', koreanLandingHtml],
@@ -152,43 +139,20 @@ export const checkLandingAndStudioPages = async ({
 };
 
 const requiredAssetsAsCodeMarkers = (landingMessages) => [
-  '<h1>Assets as Code.</h1>',
+  '<h1 id="hero-title">Assets as Code.</h1>',
   landingMessages.heroSubtitle,
-  'class="hero-atmosphere"',
-  'class="hero-grid-plane"',
-  'class="hero-voxel-canvas"',
-  'class="landing-section diff-stage-section"',
-  'id="engines"',
-  'data-engine-tab="three"',
-  'data-engine-tab="unity"',
-  'data-engine-tab="godot"',
-  'data-engine-tab="unreal"',
-  'data-engine-tab="minecraft"',
-  'data-copy-engine-code',
-  'id="domains"',
-  '/assets/?domain=model',
-  '/assets/?domain=structure',
-  '/assets/?domain=sprite',
-  '/assets/?domain=vfx',
-  '/assets/?domain=sound',
-  'id="workflow"',
-  'class="audit-terminal"',
-  'no_disconnected_floating_parts',
-  'no_overhanging_expression_slots',
-  'handheld_grip_alignment',
-  'playable_circulation',
-  '/docs/language/reference/',
-  '/docs/guides/observe/',
-  '/docs/guides/sdk/',
+  landingMessages.howTitle,
+  landingMessages.enginesTitle,
 ];
 
 const checkAgentAndCopyMarkers = (landingHtml, koreanLandingHtml, landingMessages, failures) => {
   const agentInstructionControlCount = (
     landingHtml.match(/\sdata-copy-agent-instruction(?:\s|>)/g) ?? []
   ).length;
-  if (agentInstructionControlCount !== 1) {
+  // One copy control in the hero and one in the closing call to action.
+  if (agentInstructionControlCount !== 2) {
     failures.push(
-      `landing has ${agentInstructionControlCount} agent instruction controls, expected 1`,
+      `landing has ${agentInstructionControlCount} agent instruction controls, expected 2`,
     );
   }
   const instructionButtons =
@@ -200,8 +164,8 @@ const checkAgentAndCopyMarkers = (landingHtml, koreanLandingHtml, landingMessage
   ) {
     failures.push('every setup button must copy the current agent instruction');
   }
-  if (!landingHtml.includes('id="quick-start"') || !landingHtml.includes('class="hero-start"')) {
-    failures.push('landing must provide a reachable source authoring setup');
+  if (!landingHtml.includes('id="start"') || !landingHtml.includes('href="/#start"')) {
+    failures.push('landing must provide a reachable agent setup');
   }
   for (const required of requiredAssetsAsCodeMarkers(landingMessages)) {
     if (!landingHtml.includes(required)) {

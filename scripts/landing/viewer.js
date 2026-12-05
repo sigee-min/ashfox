@@ -3,7 +3,9 @@ import { createStudioIbl, configureStudioRenderer } from './viewer/ibl.js';
 import { createStudioStage } from './viewer/scene.js';
 import { createStudioControls, createMotionController } from './viewer/controls.js';
 import { createLodController } from './viewer/lod.js';
+import { mountWorldBackdrop } from './viewer/backdrop.js';
 import { createViewerMounts } from './viewer/mounts.js';
+import { createSectionCut } from './viewer/section.js';
 import { loadGlbFromCache } from './viewer/cache.js';
 import { createThumbnailController } from './viewer/thumbs.js';
 import { loadWorldFromManifestUrl } from '../../packages/render-core/src/worldLoader.ts';
@@ -66,6 +68,7 @@ const createStudioController = (host, initialOptions = {}) => {
   const studioControls = createStudioControls(renderer, host, reducedQuery, () => emitState());
   const lod = createLodController();
   const motion = createMotionController(reducedQuery);
+  const section = createSectionCut(renderer);
   const clock = new THREE.Clock();
 
   let currentModel = null;
@@ -115,6 +118,7 @@ const createStudioController = (host, initialOptions = {}) => {
     worldWater = null;
     motion.dispose();
     lod.reset();
+    section.attach(null);
     if (!currentModel) return;
     scene.remove(currentModel);
     stage.disposeModel(currentModel);
@@ -160,6 +164,7 @@ const createStudioController = (host, initialOptions = {}) => {
       scene.add(currentModel);
 
       const bounds = stage.attachModel(currentModel, domain);
+      if (domain === 'structure') section.attach(currentModel, bounds);
       worldWater = domain === 'world' ? mountWorldWater(currentModel) : null;
       studioControls.frameBounds(bounds, {
         domain,
@@ -243,6 +248,7 @@ const createStudioController = (host, initialOptions = {}) => {
     const frameDelta = Math.min(clock.getDelta(), 0.1);
     const delta = Math.min(frameDelta, 0.05);
     motion.update(delta);
+    section.update(delta);
     studioControls.update(delta);
     const cam = studioControls.camera;
     if (worldWater) worldWater.update(delta, stage.getWaterEnv?.());
@@ -284,6 +290,7 @@ const createStudioController = (host, initialOptions = {}) => {
     setView: emitAfter(studioControls.setAngle),
     setLod: emitAfter(lod.setLod),
     setClip: emitAfter((name) => motion.select(name, true)),
+    setSection: (ratio) => section.set(ratio),
     playClip: emitAfter((name) => motion.select(name, true)),
     setPlaying: emitAfter(motion.setPlaying),
     setSpeed: emitAfter(motion.setSpeed),
@@ -311,7 +318,10 @@ const createStudioController = (host, initialOptions = {}) => {
       studioControls.dispose();
       ibl.dispose();
       renderer.dispose();
+      renderer.forceContextLoss();
       renderer.domElement.remove();
+      const poster = host.querySelector('img');
+      if (poster) poster.hidden = false;
       delete host.dataset.ready;
     },
   };
@@ -320,9 +330,24 @@ const createStudioController = (host, initialOptions = {}) => {
 const mounts = createViewerMounts(createStudioController);
 const thumbCtrl = createThumbnailController();
 
+// Independent, long-lived controllers for pages that show several live views (the landing
+// scenes). Each one stays mounted and only renders while its host is on screen.
+const sceneControllers = new WeakMap();
+const mountScene = async (host, src, options = {}) => {
+  if (!host) return null;
+  let controller = sceneControllers.get(host);
+  if (!controller) {
+    controller = createStudioController(host, options);
+    sceneControllers.set(host, controller);
+  }
+  return (await controller.load(src, options)) ? controller : null;
+};
+
 window.ashfoxViewer = {
   getExpressionVariantScales: () => mounts.active?.getExpressionVariantScales() ?? [],
   mount: mounts.mount,
+  mountBackdrop: mountWorldBackdrop,
+  mountScene,
   observeThumbnails: (root) => thumbCtrl.observe(root),
   renderThumbnail: (spec, opts) => thumbCtrl.render(spec, opts),
 };
