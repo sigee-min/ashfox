@@ -130,7 +130,7 @@ structure blacksmith {
     }
   }
 
-  staircase { in_room = shop; style = straight; at = (12b, 3b); y_from = 0b; y_to = 5b; facing = south; width = 1b; stair = oak_stair; landing = oak_floor; rail = fence; headroom = 3b; }
+  staircase { in_room = shop; style = u_turn; at = (13b, 5b); y_from = 0b; y_to = 5b; facing = south; width = 1b; stair = oak_stair; landing = oak_floor; rail = fence; headroom = 3b; }
 
   roof {
     from = (0b, 5b, 0b); to = (8b, 13b, 12b); style = gable; axis = x; overhang = 0b; pitch = standard; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = cobble; under_eave = true;
@@ -140,11 +140,11 @@ structure blacksmith {
 
   furnish smithy { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
   furnish shop {
-    place_anchor { prefab = work_kit.SmithyBay; on = ne; offset = (0b, 0b); rotate = 0; }
+    place_anchor { prefab = work_kit.SmithyBay; on = nw; offset = (0b, 0b); rotate = 0; }
     hang { block = hang_lantern; at = ceiling_center; drop = 1b; }
   }
   furnish loft {
-    place_anchor { prefab = store.ChestRack; on = ne; offset = (0b, 0b); rotate = 0; }
+    place_anchor { prefab = store.ChestRack; on = nw; offset = (0b, 0b); rotate = 0; }
     hang { block = hang_lantern; at = ceiling_center; drop = 1b; }
   }
 

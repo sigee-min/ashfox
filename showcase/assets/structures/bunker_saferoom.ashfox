@@ -130,7 +130,7 @@ structure bunker_saferoom {
     }
   }
 
-  staircase { in_room = bunker_hall; style = straight; at = (10b, 4b); y_from = 0b; y_to = 5b; facing = south; width = 1b; stair = roof_stair; landing = bunker_floor; rail = bars; headroom = 3b; }
+  staircase { in_room = bunker_hall; style = u_turn; at = (9b, 4b); y_from = 0b; y_to = 5b; facing = east; width = 1b; stair = roof_stair; landing = bunker_floor; rail = bars; headroom = 3b; }
 
   roof { on = watch_room; style = armored_bulkhead; axis = x; overhang = 1b; stair = roof_stair; trim = dark_steel; ridge = bunker_slab; gable = dark_steel; battlement = true; }
   roof { on = blast_airlock; style = flat_parapet; axis = z; overhang = 0b; trim = dark_steel; ridge = bunker_slab; gable = dark_steel; }

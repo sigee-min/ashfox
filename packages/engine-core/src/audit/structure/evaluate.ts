@@ -149,6 +149,36 @@ const watertightGate = (water: WatertightResult): StructureAuditGate =>
     water.leakCount > 0 ? water.suggestedFix : undefined,
   );
 
+const buildStairGates = (circ: CirculationResult): readonly StructureAuditGate[] => [
+  makeGate(
+    'stair_entry_blocked',
+    circ.stairEntryBlocked.length === 0,
+    circ.stairEntryBlocked.length === 0
+      ? 'All staircase bottom entries are clear and inside open walkable room bounds.'
+      : `Blocked staircase entry: ${circ.stairEntryBlocked.join(', ')}.`,
+    circ.stairEntryBlocked,
+    'Keep >= 2 walkable blocks clear in front of every staircase bottom entry.',
+  ),
+  makeGate(
+    'stair_exit_blocked',
+    circ.stairExitBlocked.length === 0,
+    circ.stairExitBlocked.length === 0
+      ? 'All staircase top exits are clear and inside open walkable upper room bounds.'
+      : `Blocked staircase exit: ${circ.stairExitBlocked.join(', ')}.`,
+    circ.stairExitBlocked,
+    'Keep >= 2 walkable blocks clear past every staircase top landing.',
+  ),
+  makeGate(
+    'door_to_stair_disconnected',
+    circ.doorToStairDisconnected.length === 0,
+    circ.doorToStairDisconnected.length === 0
+      ? 'All entry doors connect cleanly to staircase landings.'
+      : `Disconnected door-to-stair path: ${circ.doorToStairDisconnected.join(', ')}.`,
+    circ.doorToStairDisconnected,
+    'Maintain a continuous 1x2x1 walkable corridor connecting doorways to staircases.',
+  ),
+];
+
 const buildGates = (
   grid: StructureGrid,
   conn: ConnectivityResult,
@@ -202,6 +232,7 @@ const buildGates = (
     ),
     watertightGate(water),
     makeGate('valid_minecraft_ids', validIds, idMsg, [], 'Use valid minecraft:block_id states.'),
+    ...buildStairGates(circ),
     ...buildInteriorSemanticGates(grid),
   ];
 };

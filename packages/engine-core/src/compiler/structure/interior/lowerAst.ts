@@ -8,6 +8,7 @@ import {
   type InteriorOpeningSpan,
   type InteriorPropSpec,
   type InteriorRoomInput,
+  type InteriorStairSpan,
   type InteriorStoryKind,
   type InteriorStorySpec,
   type InteriorSunShaftConfig,
@@ -124,12 +125,28 @@ const lowerStories = (
   room: StructureRoomMeta,
 ): readonly InteriorStorySpec[] => stories.map((s) => lowerSingleStory(s, props, room));
 
+const maybePushDefaultTruss = (
+  architecture: InteriorArchitectureSpec,
+  volumes: InteriorVolumeSpec[],
+  room: StructureRoomMeta,
+  arch: StyleDna['arch'],
+): void => {
+  if (architecture.ceiling !== 'open_truss' || volumes.some((v) => v.kind === 'open_truss')) return;
+  volumes.push({
+    kind: 'open_truss',
+    id: `${room.name}_truss`,
+    style: DEFAULT_TRUSS_BY_ARCH[arch],
+    axis: room.to[0] - room.from[0] >= room.to[2] - room.from[2] ? 'x' : 'z',
+  });
+};
+
 /** Lowers an ashfox 1 InteriorRoomOp + evaluated room bounds/openings into InteriorRoomInput. */
 export const lowerInteriorAstToInput = (
   op: InteriorRoomOp,
   room: StructureRoomMeta,
   roomOpenings: readonly StructureOpeningMeta[],
   seed: number,
+  roomStairs: readonly InteriorStairSpan[] = [],
 ): LoweredInteriorContext => {
   const dna = parseClosedStyleDna(op.dna ?? { arch: 'rustic' });
   const architecture = lowerArchitecture(dna, op);
@@ -144,19 +161,12 @@ export const lowerInteriorAstToInput = (
       const exp = expandCompositeGrouping(p, room, p.on ?? 'center', room.from[1] + 1, dna.furn);
       props.push(...exp.props);
       storyAsts.push(...exp.stories);
-      continue;
+    } else {
+      const conv = convertPropAst(p, room, p.on ?? 'center', room.from[1] + 1);
+      if (conv) props.push(conv);
     }
-    const conv = convertPropAst(p, room, p.on ?? 'center', room.from[1] + 1);
-    if (conv) props.push(conv);
   }
-  if (architecture.ceiling === 'open_truss' && !volumes.some((v) => v.kind === 'open_truss')) {
-    volumes.push({
-      kind: 'open_truss',
-      id: `${room.name}_truss`,
-      style: DEFAULT_TRUSS_BY_ARCH[dna.arch],
-      axis: room.to[0] - room.from[0] >= room.to[2] - room.from[2] ? 'x' : 'z',
-    });
-  }
+  maybePushDefaultTruss(architecture, volumes, room, dna.arch);
   return {
     roomInput: {
       room_id: room.name,
@@ -167,6 +177,7 @@ export const lowerInteriorAstToInput = (
       bounds_to: room.to,
       openings,
       volumes,
+      ...(roomStairs.length > 0 ? { stairs: roomStairs } : {}),
       props,
       stories: lowerStories(storyAsts, props, room),
       draperies: op.draperies.flatMap((d) => expandDraperyForRoom(d, room, openings)),

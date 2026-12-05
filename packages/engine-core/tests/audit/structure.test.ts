@@ -241,13 +241,12 @@ const testBareBoxVsRichBuilding = (): void => {
     [11, 1],
     [1, 11],
     [11, 11],
-  ] as const) {
+  ]) {
     fillBox(rich.set, [cx, 1, cz], [cx, 8, cz], 'minecraft:spruce_log[axis=y]');
   }
-  rich.set(2, 2, 12, 'minecraft:oak_trapdoor[facing=north,half=bottom,open=true]');
-  rich.set(4, 2, 12, 'minecraft:oak_trapdoor[facing=north,half=bottom,open=true]');
-  rich.set(8, 2, 12, 'minecraft:oak_trapdoor[facing=north,half=bottom,open=true]');
-  rich.set(10, 2, 12, 'minecraft:oak_trapdoor[facing=north,half=bottom,open=true]');
+  for (const sx of [2, 4, 8, 10]) {
+    rich.set(sx, 2, 12, 'minecraft:oak_trapdoor[facing=north,half=bottom,open=true]');
+  }
   rich.set(4, 1, 12, 'minecraft:lantern[hanging=false]');
   rich.customTags[(1 * 13 + 12) * 13 + 5] = 's#lantern';
   rich.set(5, 1, 12, 'minecraft:lantern[hanging=false]');
@@ -381,24 +380,120 @@ const testDualGridMassingAndTrimBonuses = (): void => {
   const baseRep = evaluateStructureQuality(base.grid, 1, light, baseMesh);
   const upgRep = evaluateStructureQuality(upg.grid, 1, light, trimMesh);
 
-  const pillarScore = (rep: typeof baseRep, id: string) =>
-    rep.pillars.find((p) => p.id === id)!.score;
-  assert.ok(
-    pillarScore(upgRep, 'architecture') > pillarScore(baseRep, 'architecture'),
-    'Expected massing variety bonus in architecture pillar',
-  );
-  assert.ok(
-    pillarScore(upgRep, 'facade') > pillarScore(baseRep, 'facade'),
-    'Expected trim & bay_window/arcade bonus in facade pillar',
-  );
-  assert.ok(
-    pillarScore(upgRep, 'craft') > pillarScore(baseRep, 'craft'),
-    'Expected trimCount bonus in craft pillar',
-  );
+  const p = (id: string) =>
+    upgRep.pillars.find((x) => x.id === id)!.score >
+    baseRep.pillars.find((x) => x.id === id)!.score;
+  assert.ok(p('architecture'), 'Expected massing variety bonus in architecture pillar');
+  assert.ok(p('facade'), 'Expected trim & bay_window/arcade bonus in facade pillar');
+  assert.ok(p('craft'), 'Expected trimCount bonus in craft pillar');
   assert.ok(upgRep.score > baseRep.score);
+};
+
+const testStairHardGates = (): void => {
+  const evalStair = (blockEntry: boolean, blockExit: boolean, sealWall: boolean) => {
+    const g = makeGrid([13, 12, 13], {
+      floors: [
+        { name: 'ground', y: 0, height: 4 },
+        { name: 'upper', y: 4, height: 4 },
+      ],
+      rooms: [
+        {
+          name: 'hall',
+          kind: 'living',
+          acousticSpace: 'timber_room',
+          from: [1, 0, 1],
+          to: [11, 4, 11],
+          enclosed: true,
+        },
+        {
+          name: 'loft',
+          kind: 'bedroom',
+          acousticSpace: 'small_chamber',
+          from: [1, 4, 1],
+          to: [11, 8, 11],
+          enclosed: true,
+        },
+      ],
+      openings: [
+        {
+          kind: 'door',
+          room: 'hall',
+          wall: 'south',
+          from: [6, 1, 11],
+          to: [6, 2, 11],
+          hinge: 'left',
+        },
+      ],
+      stairs: [
+        {
+          id: 'stair_0',
+          inRoom: 'hall',
+          style: 'straight',
+          yFrom: 0,
+          yTo: 4,
+          facing: 'east',
+          exitFacing: 'east',
+          stepCells: [0, 1, 2, 3].map((i) => [4 + i, 1 + i, 5] as const),
+          entryCells: [
+            [3, 1, 5],
+            [2, 1, 5],
+          ],
+          exitCells: [
+            [8, 5, 5],
+            [9, 5, 5],
+          ],
+        },
+      ],
+      hasRoofTrim: true,
+      roofCount: 1,
+      semanticStats: {
+        roomCount: 2,
+        facadeCount: 1,
+        stairCount: 1,
+        furnishCount: 1,
+        weatheringCount: 0,
+        rawSetCount: 0,
+      },
+    });
+    const fills: readonly [[number, number, number], [number, number, number], string][] = [
+      [[1, 0, 1], [11, 0, 11], 'minecraft:oak_planks'],
+      [[1, 1, 1], [11, 8, 11], 'minecraft:white_terracotta'],
+      [[2, 1, 2], [10, 3, 10], 'minecraft:air'],
+      [[2, 4, 2], [10, 4, 10], 'minecraft:spruce_planks'],
+      [[2, 5, 2], [10, 7, 10], 'minecraft:air'],
+      [[1, 8, 1], [11, 8, 11], 'minecraft:spruce_planks'],
+    ];
+    for (const [f, t, m] of fills) fillBox(g.set, f, t, m);
+    g.set(6, 1, 11, 'minecraft:spruce_door[facing=north,half=lower,hinge=left,open=false]');
+    g.set(6, 2, 11, 'minecraft:spruce_door[facing=north,half=upper,hinge=left,open=false]');
+    for (let i = 0; i < 4; i += 1) {
+      if (i > 0) g.set(4 + i, i, 5, 'minecraft:oak_planks');
+      g.set(4 + i, 1 + i, 5, 'minecraft:oak_stairs[facing=east,half=bottom]');
+      g.set(4 + i, 4, 5, 'minecraft:air');
+      if (i > 0) g.set(4 + i, 5, 5, 'minecraft:air');
+    }
+    if (blockEntry) g.set(3, 1, 5, 'minecraft:stone_bricks');
+    if (blockExit) g.set(9, 5, 5, 'minecraft:stone_bricks');
+    if (sealWall) fillBox(g.set, [2, 1, 7], [10, 3, 7], 'minecraft:stone_bricks');
+    return evaluateStructureQuality(g.grid, 1, emptyLighting([13, 12, 13]), emptyMesh);
+  };
+  const check = (rep: ReturnType<typeof evalStair>, id: string, ok: boolean) =>
+    assert.equal(gateById(rep, id).passed, ok);
+  const blocked = evalStair(true, true, false);
+  assert.equal(blocked.passed, false);
+  check(blocked, 'stair_entry_blocked', false);
+  check(blocked, 'stair_exit_blocked', false);
+  const disconn = evalStair(false, false, true);
+  assert.equal(disconn.passed, false);
+  check(disconn, 'door_to_stair_disconnected', false);
+  const clean = evalStair(false, false, false);
+  check(clean, 'stair_entry_blocked', true);
+  check(clean, 'stair_exit_blocked', true);
+  check(clean, 'door_to_stair_disconnected', true);
 };
 
 testHardGates();
 testBareBoxVsRichBuilding();
 testDualGridMassingAndTrimBonuses();
+testStairHardGates();
 console.log('ashfox structure 4-pillar audit tests ok');

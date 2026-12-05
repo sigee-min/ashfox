@@ -9,16 +9,27 @@ import {
   parseFacingOf,
   verifyReachableHygiene,
 } from './ops/compound';
-import type { EvaluatedStructureResult } from './contract';
+import type { EvaluatedStructureResult, StructureRoomMeta, StructureStairMeta } from './contract';
 import { finalizeEvaluatedGrid } from './ops/jigsaw';
 import { compileEvaluatedInteriors } from './interior/compile';
 import { createOpContext, type StructureOpContext, type StructureOpHandler } from './ops/opContext';
+import { transformFacing } from './ops/frameOps';
+import { isOctagonOutside, isOctagonPerimeter } from './ops/octagon';
 import { ARCH_OP_HANDLERS } from './ops/opsArch';
+import { computeStaircaseGeometry } from './ops/staircase';
 import { TRANSFORM_OP_HANDLERS } from './ops/opsTransform';
 import { VOXEL_OP_HANDLERS } from './ops/opsVoxel';
 import { resolveOpeningConnections, resolveRoomEnclosure, solveBlockConnections } from './solver';
 import { resolveStructureUnitDesigns } from './designResolve';
-import { IDENTITY_FRAME, createEvalState, failEval, type EvalState } from './weather/weathering';
+import {
+  IDENTITY_FRAME,
+  applyFrame,
+  createEvalState,
+  failEval,
+  type EvalState,
+} from './weather/weathering';
+
+const STAIR_METAS = new WeakMap<EvalState, StructureStairMeta[]>();
 
 const STRUCTURE_OP_HANDLERS: Readonly<Record<StructureOp['op'], StructureOpHandler>> =
   Object.freeze({
@@ -27,11 +38,118 @@ const STRUCTURE_OP_HANDLERS: Readonly<Record<StructureOp['op'], StructureOpHandl
     ...TRANSFORM_OP_HANDLERS,
   });
 
+const recordStairMeta = (
+  ctx: StructureOpContext,
+  op: Extract<StructureOp, { op: 'staircase' }>,
+): void => {
+  const { state, frame } = ctx;
+  const room = op.inRoom ? (state.rooms.get(op.inRoom) ?? null) : null;
+  const yFrom =
+    op.yFrom !== undefined
+      ? ctx.evalScalar(op.yFrom) + frame.offset[1]
+      : (room?.from[1] ?? state.currentFloor?.y ?? 0);
+  const yTo =
+    op.yTo !== undefined
+      ? ctx.evalScalar(op.yTo) + frame.offset[1]
+      : (room?.to[1] ??
+        (state.currentFloor ? state.currentFloor.y + state.currentFloor.height : yFrom + 4));
+  const [lx, lz] = ctx.evalVec2(op.at);
+  const [wx, , wz] = applyFrame([lx, 0, lz], frame);
+  const facing = transformFacing(op.facing, frame);
+  const geom = computeStaircaseGeometry({
+    style: op.style,
+    at: [wx, wz],
+    yFrom,
+    yTo,
+    facing,
+    width: op.width ?? 1,
+  });
+  const list = STAIR_METAS.get(state) ?? [];
+  list.push({
+    id: `stair_${list.length}`,
+    ...(op.inRoom ? { inRoom: op.inRoom } : {}),
+    style: op.style,
+    yFrom,
+    yTo,
+    facing,
+    exitFacing: geom.exitFacing,
+    stepCells: geom.stepCells,
+    entryCells: geom.entryCells,
+    exitCells: geom.exitCells,
+  });
+  STAIR_METAS.set(state, list);
+};
+
 const dispatchOp = (ctx: StructureOpContext, op: StructureOp): void => {
   if (++ctx.state.opCount > MAX_STRUCTURE_OPS || ctx.depth > 24) {
     ctx.fail('structure.budget', 'Structure evaluation exceeded budget');
   }
   STRUCTURE_OP_HANDLERS[op.op](ctx, op);
+  if (op.op === 'staircase') recordStairMeta(ctx, op);
+};
+
+const isInsideRoomXZ = (room: StructureRoomMeta, x: number, z: number): boolean =>
+  x > room.from[0] &&
+  x < room.to[0] &&
+  z > room.from[2] &&
+  z < room.to[2] &&
+  (room.shape !== 'octagon' ||
+    (!isOctagonOutside(x, z, room.from, room.to) && !isOctagonPerimeter(x, z, room.from, room.to)));
+
+const assertExitCellValid = (
+  rootPath: string,
+  state: EvalState,
+  upperRooms: readonly StructureRoomMeta[],
+  yTo: number,
+  [tx, ty, tz]: readonly [number, number, number],
+): void => {
+  const [w, h, d] = state.size;
+  if (tx < 0 || tx >= w || ty < 1 || ty + 1 >= h || tz < 0 || tz >= d) {
+    failEval(
+      rootPath,
+      'structure.stair-exit-blocked',
+      `Stair top exit (${tx}, ${ty}, ${tz}) out of bounds`,
+    );
+  }
+  if (!upperRooms.some((r) => isInsideRoomXZ(r, tx, tz))) {
+    failEval(
+      rootPath,
+      'structure.stair-exit-blocked',
+      `Stair top exit (${tx}, ${ty}, ${tz}) outside upper room interior bounds (${upperRooms.map((r) => r.name).join(', ')})`,
+    );
+  }
+  const floorIdx = state.voxels[(yTo * d + tz) * w + tx]!;
+  const head1 = state.voxels[(ty * d + tz) * w + tx]!;
+  const head2 = state.voxels[((ty + 1) * d + tz) * w + tx]!;
+  if (floorIdx <= 0) {
+    failEval(
+      rootPath,
+      'structure.stair-exit-blocked',
+      `Stair top exit (${tx}, ${ty}, ${tz}) missing floor below at y=${yTo}`,
+    );
+  }
+  if (head1 > 0 || head2 > 0) {
+    const blk = state.states[head1 > 0 ? head1 : head2] ?? 'solid';
+    failEval(
+      rootPath,
+      'structure.stair-exit-blocked',
+      `Stair top exit (${tx}, ${ty}, ${tz}) headroom blocked by ${blk}`,
+    );
+  }
+};
+
+const validateUpperStairExits = (
+  rootPath: string,
+  state: EvalState,
+  rooms: readonly StructureRoomMeta[],
+  stairs: readonly StructureStairMeta[],
+): void => {
+  for (const stair of stairs) {
+    const upperRooms = rooms.filter((r) => r.from[1] <= stair.yTo && r.to[1] > stair.yTo);
+    if (upperRooms.length === 0) continue;
+    for (const cell of stair.exitCells)
+      assertExitCellValid(rootPath, state, upperRooms, stair.yTo, cell);
+  }
 };
 
 const finalizeEvalResult = (
@@ -42,9 +160,11 @@ const finalizeEvalResult = (
   solveBlockConnections(state.voxels, state.states, state.stateToIdx, state.size);
   const rooms = resolveRoomEnclosure([...state.rooms.values()], state.voxels, state.size);
   const openings = resolveOpeningConnections(state.openings, rooms);
+  const stairs = STAIR_METAS.get(state) ?? [];
+  validateUpperStairExits(rootPath, state, rooms, stairs);
   const localInteriors =
     state.interiorSpecs.length > 0
-      ? compileEvaluatedInteriors(state, state.interiorSpecs, rooms, openings)
+      ? compileEvaluatedInteriors(state, state.interiorSpecs, rooms, openings, stairs)
       : [];
   const combinedInteriors = [...state.childInteriors, ...localInteriors];
   const interiors = combinedInteriors.length > 0 ? combinedInteriors : undefined;
@@ -64,25 +184,26 @@ const finalizeEvalResult = (
     state.customTags,
     parseFacingOf,
   );
+  const grid = finalizeEvaluatedGrid(
+    root,
+    state.size,
+    state.voxels,
+    state.states,
+    state.customTags,
+    state.floors,
+    rooms,
+    openings,
+    state.sockets,
+    state.hasRoofTrim,
+    state.roofCount,
+    state.dormerCount,
+    state.chimneyCount,
+    state.stats,
+    placements,
+    interiors,
+  );
   return {
-    grid: finalizeEvaluatedGrid(
-      root,
-      state.size,
-      state.voxels,
-      state.states,
-      state.customTags,
-      state.floors,
-      rooms,
-      openings,
-      state.sockets,
-      state.hasRoofTrim,
-      state.roofCount,
-      state.dormerCount,
-      state.chimneyCount,
-      state.stats,
-      placements,
-      interiors,
-    ),
+    grid: stairs.length > 0 ? { ...grid, stairs } : grid,
     prefabUses: state.prefabUses,
     ...(state.compoundChildren.length > 0 ? { compoundChildren: state.compoundChildren } : {}),
   };
