@@ -376,49 +376,28 @@ if (compiledValid.ok && compiledValid.products[0]?.kind === 'model') {
   assert.equal(rotatedGate?.passed, true, rotatedGate?.message);
 }
 
-// 5f. Linear-only rotation tracks without baked quaternions still catch torso collisions
-const linearPierceMotion = `
-  motion pierce_test for biped.BipedRig {
-    duration = 1.0s; fps = 24; loop = loop; rest_relative = true;
-    track right_arm.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.5s = (0deg, 0deg, -70deg) linear; key 1.0s = (0deg, 0deg, 0deg) linear; }
-  }
-`;
-assert.equal(
-  gateResult(makeBipedModel({ weaponBlock: longSword, motionBlock: linearPierceMotion })).passed,
-  false,
-);
-
-// 5g. Long weapon bar spanning completely through torso with center outside still fails via SAT
-const longBridgeWeapon = `
-  cube grip { origin = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; }
-  cube spear_shaft { origin = (-8u, 0u, -1u); size = (40u, 2u, 2u); surface = skin.receiver; }
-`;
-assert.equal(gateResult(makeBipedModel({ weaponBlock: longBridgeWeapon })).passed, false);
-
-// 5h. Brief off-grid keyframe strike (0.06s in 1.0s clip) still caught via keyframe sampling
-const briefStrikeMotion = `
-  motion pierce_test for biped.BipedRig {
-    duration = 1.0s; fps = 30; loop = once; rest_relative = true;
-    track right_arm.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.06s = (0deg, 0deg, -70deg) linear; key 0.12s = (0deg, 0deg, 0deg) linear; key 1.0s = (0deg, 0deg, 0deg) linear; }
-  }
-`;
-assert.equal(
-  gateResult(makeBipedModel({ weaponBlock: longSword, motionBlock: briefStrikeMotion })).passed,
-  false,
-);
+// 5f-h. Linear-only tracks, SAT torso bridge, and brief off-grid strikes still caught
+for (const opts of [
+  {
+    weaponBlock: longSword,
+    motionBlock: `motion pierce_test for biped.BipedRig { duration = 1.0s; fps = 24; loop = loop; rest_relative = true; track right_arm.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.5s = (0deg, 0deg, -70deg) linear; key 1.0s = (0deg, 0deg, 0deg) linear; } }`,
+  },
+  {
+    weaponBlock: `cube grip { origin = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; } cube spear_shaft { origin = (-8u, 0u, -1u); size = (40u, 2u, 2u); surface = skin.receiver; }`,
+  },
+  {
+    weaponBlock: longSword,
+    motionBlock: `motion pierce_test for biped.BipedRig { duration = 1.0s; fps = 30; loop = once; rest_relative = true; track right_arm.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.06s = (0deg, 0deg, -70deg) linear; key 0.12s = (0deg, 0deg, 0deg) linear; key 1.0s = (0deg, 0deg, 0deg) linear; } }`,
+  },
+]) {
+  assert.equal(gateResult(makeBipedModel(opts)).passed, false);
+}
 
 // 6. All armed showcase models pass handheld_grip_alignment
-const showcaseTargets = [
-  'adventurer_ranger',
-  'chibi_ranger',
-  'coop_medic',
-  'knight_paladin',
-  'tactical_arms',
-  'goblin_sapper',
-  'goblin_raider',
-  'goblin_pyromancer',
-  'iron_brute',
-];
+const showcaseTargets =
+  'adventurer_ranger chibi_ranger coop_medic knight_paladin tactical_arms goblin_sapper goblin_raider goblin_pyromancer iron_brute'.split(
+    ' ',
+  );
 const showcaseDir = path.join(repoRoot, 'showcase/assets/models');
 const goblinKit = fs.readFileSync(
   path.join(repoRoot, 'showcase/assets/module/goblin/goblin_kit.ashfox'),
@@ -430,16 +409,18 @@ const goblinSkins = fs.readFileSync(
 );
 for (const name of showcaseTargets) {
   const raw = fs.readFileSync(path.join(showcaseDir, `${name}.ashfox`), 'utf8');
-  const withGoblinShared = raw.includes('shared_modules/');
-  const files = [{ path: `assets/models/${name}.ashfox`, source: raw }];
-  if (withGoblinShared) {
-    files.push(
-      { path: 'assets/module/goblin/goblin_kit.ashfox', source: goblinKit },
-      { path: 'assets/module/goblin/goblin_skins.ashfox', source: goblinSkins },
-    );
-  }
+  const shared = raw.includes('shared_modules/');
+  const files = [
+    { path: `assets/models/${name}.ashfox`, source: raw },
+    ...(shared
+      ? [
+          { path: 'assets/module/goblin/goblin_kit.ashfox', source: goblinKit },
+          { path: 'assets/module/goblin/goblin_skins.ashfox', source: goblinSkins },
+        ]
+      : []),
+  ];
   const compiled = compileDirectoryWorkspace(
-    workspaceConfig(name, `${name}.ashfox`, withGoblinShared),
+    workspaceConfig(name, `${name}.ashfox`, shared),
     files,
     virtualLibs,
   );
@@ -450,8 +431,10 @@ for (const name of showcaseTargets) {
   );
   const prod = compiled.products[0];
   assert.equal(prod?.kind, 'model');
-  const rep = evaluateAssetQuality({ model: prod.model, telemetry: prod.telemetry });
-  const gate = rep.hardGates.find((g) => g.id === 'handheld_grip_alignment');
+  const gate = evaluateAssetQuality({
+    model: prod.model,
+    telemetry: prod.telemetry,
+  }).hardGates.find((g) => g.id === 'handheld_grip_alignment');
   assert.equal(gate?.passed, true, `${name} failed handheld_grip_alignment: ${gate?.message}`);
 }
 
@@ -468,22 +451,24 @@ const humanSurfs = `surface body_surf: body_kit.HumanBodySurface { material = do
     .split(' ')
     .map((c) => `chart ${c} flat { coverage = ${'1'.repeat(96)}; fill = ink; }`)
     .join(' ')} } }`;
-for (const [label, extraSurf, motions, wpn] of [
+for (const [label, extraSurf, imp, motions, wpn] of [
   [
     'biped bow',
     bowSurf,
+    'import "std/model/motion/humanoid/bow" as archery;',
     'archery.biped_bow_draw, archery.biped_bow_aim_hold, archery.biped_bow_release',
     'use bow.ShortBow as w { skin = bow_s; } connect body.off_hand -> w.grip;',
   ],
   [
     'biped crossbow',
     xbowSurf,
+    'import "std/model/motion/humanoid/crossbow" as archery;',
     'archery.biped_crossbow_aim, archery.biped_crossbow_fire, archery.biped_crossbow_reload',
     'use bow.Crossbow as w { skin = xbow_s; } connect body.main_hand -> w.grip;',
   ],
 ] as const) {
   const g = gateResult(
-    `ashfox 1\nmodel main { import "std/model/rig/biped" as biped; import "std/model/anatomy/human_body" as body_kit; import "std/model/weapon/bow" as bow; import "std/model/motion/archery" as archery; ${humanSurfs} ${extraSurf} settings { density = 16; forward = north; profile = creature; } skeleton = biped.BipedSkeleton; motions = [${motions}]; use body_kit.HumanBody as body { skeleton = biped.BipedRig; skin = body_surf; face_surf = face_s; } ${wpn} }`,
+    `ashfox 1\nmodel main { import "std/model/rig/biped" as biped; import "std/model/anatomy/human_body" as body_kit; import "std/model/weapon/bow" as bow; ${imp} ${humanSurfs} ${extraSurf} settings { density = 16; forward = north; profile = creature; } skeleton = biped.BipedSkeleton; motions = [${motions}]; use body_kit.HumanBody as body { skeleton = biped.BipedRig; skin = body_surf; face_surf = face_s; } ${wpn} }`,
   );
   assert.equal(g.passed, true, `${label} failed: ${g.message}`);
 }
@@ -491,5 +476,19 @@ const fpsBowGate = gateResult(
   `ashfox 1\nmodel main { import "std/model/rig/fps_arms" as fps; import "std/model/weapon/bow" as bow; import "std/model/motion/archery" as archery; surface arms_s: fps.FpsArmsSurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255; palette { bg = #101218; tone = (#3c4252, #6f7991, #abb6cf); } ${boxes('upper_sleeve sleeve forearm cuff glove palm thumb fingers', 'tone')} } } ${bowSurf} settings { density = 16; forward = north; profile = prop; } skeleton = fps.FpsArmsSkeleton; motions = [archery.fps_bow_draw, archery.fps_bow_aim_hold, archery.fps_bow_release]; use fps.FpsArmsBody as arms { skeleton = fps.FpsArmsRig; skin = arms_s; } use bow.FpsShortBow as fps_bow { skin = bow_s; } connect arms.weapon_socket -> fps_bow.mount; }`,
 );
 assert.equal(fpsBowGate.passed, true, `fps archery failed: ${fpsBowGate.message}`);
+
+for (const [ok, extraImp, extraUse] of [
+  [true, '', ''],
+  [
+    false,
+    'import "std/model/weapon/bow" as bow;',
+    `${bowSurf} use bow.ShortBow as w { skin = bow_s; } connect body.off_hand -> w.grip;`,
+  ],
+] as const) {
+  const rep = compileAndAudit(
+    `ashfox 1\nmodel main { import "std/model/rig/biped" as biped; import "std/model/anatomy/human_body" as body_kit; ${extraImp} ${humanSurfs} settings { density = 16; forward = north; profile = creature; } skeleton = biped.BipedSkeleton; use body_kit.HumanBody as body { skeleton = biped.BipedRig; skin = body_surf; face_surf = face_s; } ${extraUse} }`,
+  );
+  assert.equal(rep.hardGates.find((g) => g.id === 'no_baked_handheld_weapons')?.passed, ok);
+}
 
 console.log('handheld grip and weapon clearance audit checks passed');

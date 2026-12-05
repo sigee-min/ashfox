@@ -1,0 +1,39 @@
+ashfox 1
+model short_bow {
+  import "std/model/weapon/bow" as bow;
+  import "std/model/motion/archery" as archery;
+  import "std/core/hook/combat" as combat_hook;
+
+  surface bow_skin: bow.ShortBowSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette {
+        void = #241914;
+        yew = (#5e3b24, #825334, #a36c47);
+        grip = (#402b1d, #593b29, #755038);
+        horn = (#8a7d65, #b0a284, #d6c9ab);
+        cord = (#9e9686, #c4baa8, #ebe4d5);
+        fletch_red = (#962e34, #bd3c44, #de545d);
+        iron = (#586270, #798496, #aebacc);
+      }
+      chart grip box { fill = grip; roughness = 0.78; grain = cloth; pattern border { paint = horn; width = 1px; edges = all; } }
+      chart riser box { fill = yew; roughness = 0.68; grain = wood; pattern border { paint = grip; width = 1px; edges = bottom; } pattern ao { strength = 0.25; radius = 0.4u; } }
+      chart limb box { fill = yew; roughness = 0.66; grain = wood; pattern gradient { to = grip; axis = y; space = local; soft = 0.25; } pattern border { paint = horn; width = 1px; edges = top; } }
+      chart tip box { fill = horn; roughness = 0.36; grain = none; pattern border { paint = yew; width = 1px; edges = bottom; } }
+      chart string box { fill = cord; roughness = 0.84; grain = soft; pattern border { paint = horn; width = 1px; edges = top; } }
+      chart shaft box { fill = yew; roughness = 0.68; grain = wood; pattern border { paint = iron; width = 1px; edges = top; } }
+      chart fletch box { fill = fletch_red; roughness = 0.84; grain = cloth; pattern border { paint = cord; width = 1px; edges = bottom; } }
+      chart head box { fill = iron; roughness = 0.24; metallic = 0.88; grain = brushed; pattern border { paint = yew; width = 1px; edges = bottom; } }
+      tone painterly;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = bow.BowSkeleton;
+  motions = [archery.bow_flex_draw, archery.bow_flex_release];
+  use bow.BowBody as main { skeleton = bow.BowRig; skin = bow_skin; }
+  anchor offhand_grip : combat_hook.WeaponGripAnchor { bone = root; at = (0u, 0u, 2.5u); hand = offhand; }
+  anchor muzzle : combat_hook.ProjectileMuzzle { bone = root; at = (0u, 0u, -4u); projectile_id = "ashfox:oak_arrow"; speed = 34.0; sfx = "ashfox:bow_twang"; }
+  meta weapon : combat_hook.WeaponMeta { weapon_id = "short_bow"; kind = bow; hands = 2; motion_set = "bow"; socket = "off_hand"; }
+}

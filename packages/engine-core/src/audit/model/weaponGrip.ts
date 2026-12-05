@@ -382,3 +382,71 @@ export const evaluateHandheldGripGate = (
     ...(passed ? {} : { suggestedFix: issues[0]!.suggestedFix }),
   };
 };
+
+const BAKED_WEAPON_SOLID_RE =
+  /(?:^|[^a-z])(?:sword|blade|hilt|guard|pommel|maul|hammer|axe|cleaver|halberd|spear|pike|lance|bow|crossbow|xbow|arrow|bolt|rifle|smg|gun|pistol|shotgun|mortar|bomb|staff|wand|totem|club|mallet|shield|buckler)(?:$|[^a-z])/i;
+const HAND_BONE_RE = /(?:^|[/_])(?:left_hand|right_hand|left_forearm|right_forearm|weapon)$/i;
+
+const isHumanoidCharacter = (model: CompiledModel): boolean => {
+  if (model.profile === 'prop') return false;
+  const boneIds = new Set(
+    Object.values(model.scene.nodes)
+      .filter((n): n is BoneNode => n.kind === 'bone')
+      .map((n) => n.id),
+  );
+  return (
+    boneIds.has('right_hand') &&
+    boneIds.has('left_hand') &&
+    boneIds.has('chest') &&
+    boneIds.has('head') &&
+    boneIds.has('pelvis')
+  );
+};
+
+const isBakedWeaponSolid = (
+  obb: AuditObb,
+  boneParents: ReadonlyMap<string, string | null>,
+  nodes: CompiledModel['scene']['nodes'],
+): boolean => {
+  if (obb.parentId === null) return false;
+  if (boneIsOrDescendsFrom(obb.parentId, 'weapon', boneParents)) return true;
+  if (!HAND_BONE_RE.test(obb.parentId)) return false;
+  const nodeName = nodes[obb.nodeId]?.name ?? obb.nodeId;
+  return BAKED_WEAPON_SOLID_RE.test(nodeName) || BAKED_WEAPON_SOLID_RE.test(obb.nodeId);
+};
+
+/** Reject humanoids carrying socket-connected or hard-baked handheld weapons. */
+export const evaluateNoBakedHandheldWeaponsGate = (
+  model: CompiledModel,
+  scene: AuditSceneGeometry,
+  rawTelemetry?: AssetAuthoringTelemetry,
+): AuditGateResult => {
+  if (!isHumanoidCharacter(model)) {
+    return {
+      id: 'no_baked_handheld_weapons',
+      passed: true,
+      message: 'Not a humanoid character model.',
+      targets: [],
+      fix: '',
+    };
+  }
+  const sockets = collectHandheldSockets(model.scene.nodes, rawTelemetry);
+  const parents = scene.boneParents ?? new Map<string, string | null>();
+  const bakedSolids = scene.obbs
+    .filter((o) => !o.isPlane && isBakedWeaponSolid(o, parents, model.scene.nodes))
+    .map((o) => model.scene.nodes[o.nodeId]?.name ?? o.nodeId);
+  const targets = [
+    ...sockets.map((s) => `socket:${s.fromPort}->${s.toPort}@${s.bone.id}`),
+    ...bakedSolids,
+  ].slice(0, 6);
+  const passed = targets.length === 0;
+  return {
+    id: 'no_baked_handheld_weapons',
+    passed,
+    message: passed
+      ? 'Humanoid carries no baked handheld weapons; ready for runtime socket equip.'
+      : `Humanoid still contains baked/connected handheld weapon geometry (${targets.join(', ')}).`,
+    targets,
+    fix: 'Remove handheld weapons from the character asset into standalone weapon models and equip them at runtime via actor.equip("main_hand", weaponAsset).',
+  };
+};

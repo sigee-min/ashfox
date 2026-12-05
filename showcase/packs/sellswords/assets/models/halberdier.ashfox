@@ -5,7 +5,7 @@ model halberdier {
   import "std/model/rig/biped" as biped;
   import "std/model/anatomy/human_body" as body_kit;
   import "std/model/anatomy/limb" as limb;
-  import "std/model/motion/lifecycle" as life;
+  import "std/model/motion/humanoid/lifecycle" as life;
   import "std/core/hook/combat" as combat_hook;
   import "std/core/hook/npc" as npc_hook;
   import "std/core/hook/loot" as loot_hook;
@@ -111,12 +111,10 @@ model halberdier {
   use gear.BrigandineHarness as harness { trim = skins.brigandine_trim_skin; }
   use limb.SculptedPauldronLeft as paul_l { skin = skins.steel_pauldron_skin; }
   use limb.SculptedPauldronRight as paul_r { skin = skins.steel_pauldron_skin; }
-  use gear.Halberd as halberd { skin = skins.ash_halberd_skin; }
   connect body.head_wear -> sallet.mount;
   connect body.back_cape -> harness.mount;
   connect harness.paul_l -> paul_l.mount;
   connect harness.paul_r -> paul_r.mount;
-  connect body.main_hand -> halberd.grip;
 
   hitzone head { bone = head; shape = box; multiplier = 2.0; tag = headshot; }
   hitzone torso { bone = chest; shape = capsule; multiplier = 0.85; tag = body; }

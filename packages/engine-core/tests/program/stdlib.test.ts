@@ -39,7 +39,7 @@ const walkStdDisk = (
 };
 
 const virtualLibs = walkStdDisk(STD_DIR);
-assert.equal(virtualLibs.size, 211, `Expected 211 stdlib modules, got ${virtualLibs.size}`);
+assert.equal(virtualLibs.size, 214, `Expected 214 stdlib modules, got ${virtualLibs.size}`);
 
 // 1. Validate canonical specifiers, pure ashfox 1 headers, zero version suffixes, and "std/*" internal imports.
 for (const [spec, source] of virtualLibs) {
@@ -63,7 +63,7 @@ assert.equal(
 );
 
 // 2. Catalog & resolver APIs.
-assert.equal(listVirtualLibraries(virtualLibs).length, 211);
+assert.equal(listVirtualLibraries(virtualLibs).length, 214);
 assert.equal(filterVirtualLibraries(virtualLibs, 'vfx').length, 41);
 assert.equal(filterVirtualLibraries(virtualLibs, 'sound/combat').length, 4);
 assert.ok(
@@ -80,13 +80,13 @@ const merged = mergeVirtualLibraryFiles(
   [
     {
       path: 'assets/models/hero.ashfox',
-      source: 'ashfox 1 model h { import "std/model/motion/idle" as m; }',
+      source: 'ashfox 1 model h { import "std/model/motion/humanoid/locomotion" as m; }',
     },
   ],
   virtualLibs,
   (p, s) => ({ path: p, source: s }),
 );
-assert.ok(merged.some((f) => f.path === 'library/std/model/motion/idle.ashfox'));
+assert.ok(merged.some((f) => f.path === 'library/std/model/motion/humanoid/locomotion.ashfox'));
 assert.ok(merged.some((f) => f.path === 'library/std/model/rig/biped.ashfox'));
 
 const compileOne = (
@@ -170,38 +170,34 @@ for (const [spec, surfContract, surfName, c1, c2] of coreMaterialCases) {
   );
 }
 
-const hookCases: readonly [string, string][] = [
-  ['std/core/hook/world', 'anchor p : h.SpawnPoint { at = (2b, 1b, 2b); kind = npc; }'],
-  [
-    'std/core/hook/combat',
-    'anchor p : h.ProjectileMuzzle { at = (2b, 1b, 2b); projectile_id = "arrow"; }',
-  ],
-  ['std/core/hook/loot', 'anchor p : h.LootChest { at = (2b, 1b, 2b); table = "dungeon/basic"; }'],
-  ['std/core/hook/traversal', 'anchor p : h.JumpPad { at = (2b, 1b, 2b); }'],
-  [
-    'std/core/hook/director',
-    'anchor p : h.RescueBeacon { at = (2b, 1b, 2b); beacon_id = "extract"; }',
-  ],
-];
-for (const [spec, hookLine] of hookCases) {
+for (const [spec, hookLine] of [
+  ['world', 'anchor p : h.SpawnPoint { at = (2b, 1b, 2b); kind = npc; }'],
+  ['combat', 'anchor p : h.ProjectileMuzzle { at = (2b, 1b, 2b); projectile_id = "arrow"; }'],
+  ['loot', 'anchor p : h.LootChest { at = (2b, 1b, 2b); table = "dungeon/basic"; }'],
+  ['traversal', 'anchor p : h.JumpPad { at = (2b, 1b, 2b); }'],
+  ['director', 'anchor p : h.RescueBeacon { at = (2b, 1b, 2b); beacon_id = "extract"; }'],
+] as const) {
   assertOk(
-    spec,
+    `std/core/hook/${spec}`,
     's',
     'structures/s.ashfox',
-    `ashfox 1\nstructure s {\n  import "${spec}" as h;\n  density = 1; seed = 7; size = (5b, 4b, 5b);\n  palette { stone = "minecraft:stone"; }\n  box { from = (0b, 0b, 0b); to = (4b, 0b, 4b); block = stone; }\n  ${hookLine}\n}`,
+    `ashfox 1\nstructure s {\n  import "std/core/hook/${spec}" as h;\n  density = 1; seed = 7; size = (5b, 4b, 5b);\n  palette { stone = "minecraft:stone"; }\n  box { from = (0b, 0b, 0b); to = (4b, 0b, 4b); block = stone; }\n  ${hookLine}\n}`,
   );
 }
 
-const chibiBones = 'root pelvis torso head left_arm right_arm weapon left_leg right_leg'.split(' ');
 const bipedBones =
   'root pelvis spine chest neck head left_arm left_forearm left_hand right_arm right_forearm right_hand weapon left_leg left_shin left_foot right_leg right_shin right_foot'.split(
     ' ',
   );
-const bruteBones = [...chibiBones.slice(0, 6), 'left_hand', 'right_hand', 'left_leg', 'right_leg'];
 const rigCases: readonly [string, string, string, readonly string[]][] = [
   ['std/model/rig/biped', 'BipedRig', 'BipedSkeleton', bipedBones],
-  ['std/model/rig/chibi', 'ChibiRig', 'ChibiSkeleton', chibiBones],
-  ['std/model/rig/brute', 'BruteRig', 'BruteSkeleton', bruteBones],
+  ['std/model/rig/biped#std', 'BipedRig', 'StandardBipedSkeleton', bipedBones],
+  ['std/model/rig/biped#chibi', 'BipedRig', 'ChibiBipedSkeleton', bipedBones],
+  ['std/model/rig/biped#goblin', 'BipedRig', 'GoblinBipedSkeleton', bipedBones],
+  ['std/model/rig/biped#dwarf', 'BipedRig', 'DwarfBipedSkeleton', bipedBones],
+  ['std/model/rig/biped#brute', 'BipedRig', 'BruteBipedSkeleton', bipedBones],
+  ['std/model/rig/biped#warlord', 'BipedRig', 'WarlordBipedSkeleton', bipedBones],
+  ['std/model/rig/biped#troll', 'BipedRig', 'TrollBipedSkeleton', bipedBones],
   [
     'std/model/rig/quadruped',
     'QuadrupedRig',
@@ -229,6 +225,7 @@ const rigCases: readonly [string, string, string, readonly string[]][] = [
   ],
 ];
 for (const [spec, rigName, skelName, bones] of rigCases) {
+  const modSpec = spec.split('#')[0]!;
   const bindLines = bones.map((b) => `bind bone ${b} to skeleton.${b};`).join(' ');
   const boneTrees = bones
     .slice(1)
@@ -243,40 +240,43 @@ for (const [spec, rigName, skelName, bones] of rigCases) {
     spec,
     'm',
     'models/m.ashfox',
-    `ashfox 1\nmodel m {\n  import "${spec}" as r;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = r.${skelName};\n  surface contract Skin { ${chartDecls} material = opaque; }\n  surface skin: Skin { material = opaque; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${chartFills} } }\n  component Body { requires rig skeleton: r.${rigName}; requires surface skin: Skin; ${bindLines} geometry { bone ${bones[0]} { cube c_${bones[0]} { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.b_${bones[0]}; } ${boneTrees} } } }\n  use Body as main { skeleton = r.${rigName}; skin = skin; }\n}`,
+    `ashfox 1\nmodel m {\n  import "${modSpec}" as r;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = r.${skelName};\n  surface contract Skin { ${chartDecls} material = opaque; }\n  surface skin: Skin { material = opaque; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${chartFills} } }\n  component Body { requires rig skeleton: r.${rigName}; requires surface skin: Skin; ${bindLines} geometry { bone ${bones[0]} { cube c_${bones[0]} { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.b_${bones[0]}; } ${boneTrees} } } }\n  use Body as main { skeleton = r.${rigName}; skin = skin; }\n}`,
   );
 }
 
 const motionCases: readonly [string, readonly string[]][] = [
-  ['std/model/motion/idle', ['biped_idle']],
   [
-    'std/model/motion/locomotion',
+    'locomotion',
+    'biped_idle biped_walk biped_run biped_sprint biped_crouch_idle biped_crouch_walk biped_dodge_roll'.split(
+      ' ',
+    ),
+  ],
+  [
+    'onehand_melee',
+    'onehand_idle slash heavy_slash combo_slash_2 thrust guard parry_deflect'.split(' '),
+  ],
+  ['twohand_melee', ['twohand_idle', 'twohand_slash', 'spear_brace']],
+  ['bow', ['biped_bow_idle', 'biped_bow_draw', 'biped_bow_aim_hold', 'biped_bow_release']],
+  [
+    'crossbow',
+    ['biped_crossbow_idle', 'biped_crossbow_aim', 'biped_crossbow_fire', 'biped_crossbow_reload'],
+  ],
+  [
+    'rifle',
     [
-      'biped_walk',
-      'biped_run',
-      'biped_sprint',
-      'biped_crouch_idle',
-      'biped_crouch_walk',
-      'biped_dodge_roll',
+      'biped_rifle_idle',
+      'biped_rifle_walk',
+      'biped_rifle_aim',
+      'biped_rifle_fire',
+      'biped_rifle_reload',
     ],
   ],
-  [
-    'std/model/motion/combat',
-    ['slash', 'heavy_slash', 'combo_slash_2', 'thrust', 'guard', 'parry_deflect'],
-  ],
-  [
-    'std/model/motion/archery',
-    [
-      'biped_bow_draw',
-      'biped_bow_aim_hold',
-      'biped_bow_release',
-      'biped_crossbow_aim',
-      'biped_crossbow_fire',
-      'biped_crossbow_reload',
-    ],
-  ],
+  ['pistol', ['biped_pistol_idle', 'biped_pistol_aim', 'biped_pistol_fire']],
+  ['staff', ['staff_idle', 'staff_cast', 'channel_loop', 'area_burst']],
+  ['shield', ['shield_idle', 'shield_block_hold', 'shield_bash']],
 ];
-for (const [spec, clips] of motionCases) {
+for (const [sub, clips] of motionCases) {
+  const spec = `std/model/motion/humanoid/${sub}`;
   assertOk(
     spec,
     'mot',

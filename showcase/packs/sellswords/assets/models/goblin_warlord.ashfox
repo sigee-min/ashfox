@@ -4,7 +4,7 @@ ashfox 1
 model goblin_warlord {
   import "std/model/rig/biped" as biped;
   import "std/model/cosmetic/cape" as cape;
-  import "std/model/motion/lifecycle" as life;
+  import "std/model/motion/humanoid/lifecycle" as life;
   import "std/core/hook/combat" as combat_hook;
   import "std/core/hook/loot" as loot_hook;
   import "warlord_modules/warlord_kit" as kit;
@@ -13,14 +13,12 @@ model goblin_warlord {
   import "warlord_modules/warlord_attacks" as atk;
 
   settings { density = 16; forward = north; profile = creature; }
-  skeleton = rig.WarlordSkeleton;
+  skeleton = biped.WarlordBipedSkeleton;
   motions = [rig.idle, rig.walk, rig.war_cry, rig.command, atk.cleave, atk.ground_slam, atk.enrage, rig.hit, atk.death, life.biped_hit_heavy, life.biped_stun_loop];
 
   use kit.WarlordBody as body { skeleton = biped.BipedRig; skin = skins.warlord_skin; armor = skins.warlord_armor; face = skins.warlord_face; }
-  use kit.WarCleaver as cleaver { skin = skins.cleaver_skin; }
   use kit.WarBannerPack as banner { skin = skins.banner_skin; }
   use cape.ClothCape(cape_length = 1.0) as mantle { skin = skins.mantle_skin; }
-  connect body.main_hand -> cleaver.grip;
   connect body.back_banner -> banner.mount;
   connect body.back_cape -> mantle.mount;
 

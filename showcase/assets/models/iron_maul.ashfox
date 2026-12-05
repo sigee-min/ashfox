@@ -1,0 +1,55 @@
+ashfox 1
+model iron_maul {
+  import "std/model/prop/weapon" as wpn;
+  import "std/core/hook/combat" as combat_hook;
+
+  surface contract IronMaulSurface {
+    chart haft box { coverage = opaque; }
+    chart pommel box { coverage = opaque; }
+    chart head box { coverage = opaque; }
+    chart cheek box { coverage = opaque; }
+    chart spike box { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface maul_skin: IronMaulSurface {
+    material = opaque;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette {
+        void = #22262e;
+        iron = (#6c7685, #9aa6b8, #d4dfeb);
+        rust = (#613524, #965238, #c47654);
+        bone_tone = (#9c8c72, #d4c1a1, #ede0c5);
+      }
+      chart haft box { fill = rust; roughness = 0.72; grain = wood; pattern border { paint = iron; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.4u; } }
+      chart pommel box { fill = iron; roughness = 0.28; metallic = 0.88; grain = brushed; pattern border { paint = bone_tone; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.4u; } }
+      chart head box { fill = iron; roughness = 0.26; metallic = 0.90; grain = brushed; pattern gradient { to = rust; axis = y; space = model; soft = 0.35; } pattern border { paint = bone_tone; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.5u; } }
+      chart cheek box { fill = rust; roughness = 0.34; metallic = 0.78; grain = brushed; pattern border { paint = iron; width = 1px; edges = all; } pattern ao { strength = 0.32; radius = 0.4u; } }
+      chart spike box { fill = bone_tone; roughness = 0.45; metallic = 0.15; grain = none; pattern gradient { to = iron; axis = y; space = model; soft = 0.30; } pattern ao { strength = 0.30; radius = 0.4u; } }
+      tone painterly;
+    }
+  }
+
+  component IronMaulBody {
+    requires rig skeleton: wpn.GripPropRig;
+    requires surface skin: IronMaulSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube pommel { origin = (-1.5u, -1.5u, 2.5u); size = (3u, 3u, 2u); surface = skin.pommel; }
+        cylinder haft { origin = (0u, 0u, -16u); radius = 1u; radius_top = 1u; height = 18.5u; sides = 8; axis = z; surface = skin.haft; }
+        cube maul_head { origin = (-5u, -3u, -21u); size = (10u, 6u, 6u); surface = skin.head; }
+        cube strike_l { origin = (-6u, -2.5u, -20.5u); size = (1u, 5u, 5u); mirror_x = strike_r; surface = skin.cheek; }
+        taper nose_spike { origin = (-1u, -1u, -24u); size = (2u, 2u, 3u); top_scale = (0.2, 0.2); axis = z; pivot = (0u, 0u, -22.5u); rotation = (0deg, 180deg, 0deg); surface = skin.spike; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = wpn.GripPropSkeleton;
+  use IronMaulBody as main { skeleton = wpn.GripPropRig; skin = maul_skin; }
+  anchor offhand_grip : combat_hook.WeaponGripAnchor { bone = root; at = (0u, 0u, -5.5u); hand = offhand; }
+  anchor tip : combat_hook.WeaponTipAnchor { bone = root; at = (0u, 0u, -24u); kind = tip; }
+  meta weapon : combat_hook.WeaponMeta { weapon_id = "iron_maul"; kind = twohand_melee; hands = 2; motion_set = "twohand_melee"; socket = "main_hand"; }
+}

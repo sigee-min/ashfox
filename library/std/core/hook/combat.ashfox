@@ -28,4 +28,20 @@ module combat {
     field leash_range : float(2..256) = 40.0;
     field attack_cooldown : second = 1.2s;
   }
+
+  export schema WeaponGripAnchor : anchor {
+    field hand : enum(main, offhand) = main;
+  }
+
+  export schema WeaponTipAnchor : anchor {
+    field kind : enum(tip, muzzle, pommel) = tip;
+  }
+
+  export schema WeaponMeta : meta {
+    field weapon_id : string = "";
+    field kind : enum(onehand_melee, twohand_melee, bow, crossbow, rifle, pistol, staff, shield, throwable) = onehand_melee;
+    field hands : int(1..2) = 1;
+    field motion_set : string = "onehand_melee";
+    field socket : string = "main_hand";
+  }
 }

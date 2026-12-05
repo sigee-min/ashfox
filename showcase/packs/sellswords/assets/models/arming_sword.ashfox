@@ -1,0 +1,28 @@
+ashfox 1
+model arming_sword {
+  import "std/model/prop/weapon" as wpn;
+  import "std/core/hook/combat" as combat_hook;
+  import "merc_melee/merc_gear" as gear;
+
+  surface sword_skin: wpn.WeaponSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #1d1f24; steel = (#8f9aa6, #c3ccd6, #f4f8fb); steel_dark = (#454c56, #6c7580, #98a2ad); leather = (#2a180f, #472a1b, #68412a); bronze = (#7d5c2c, #b38c48, #e3c47c); }
+      chart pommel box { fill = bronze; roughness = 0.30; metallic = 0.86; grain = brushed; pattern ao { strength = 0.3; radius = 0.4u; } }
+      chart grip box { fill = leather; roughness = 0.80; grain = clustered; pattern stripe { paint = bronze; axis = z; period = 3px; width = 1px; } }
+      chart guard box { fill = steel_dark; roughness = 0.30; metallic = 0.86; grain = brushed; pattern border { paint = bronze; width = 1px; edges = all; } }
+      chart blade box { fill = steel; roughness = 0.18; metallic = 0.92; grain = brushed; pattern stripe { paint = steel_dark; axis = y; period = 4px; width = 1px; } }
+      chart point box { fill = steel; roughness = 0.22; metallic = 0.90; grain = brushed; pattern gradient { to = steel_dark; axis = z; space = local; soft = 0.4; } }
+      tone painterly;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = wpn.GripPropSkeleton;
+  use wpn.GripSocketMount as holder { skeleton = wpn.GripPropRig; }
+  use gear.ArmingSword as sword { skin = sword_skin; }
+  connect holder.mount -> sword.grip;
+  anchor tip : combat_hook.WeaponTipAnchor { bone = root; at = (0u, 0u, -16u); kind = tip; }
+  meta weapon : combat_hook.WeaponMeta { weapon_id = "arming_sword"; kind = onehand_melee; hands = 1; motion_set = "onehand_melee"; socket = "main_hand"; }
+}

@@ -1,6 +1,25 @@
 ashfox 1
 module weapon {
+  import "std/model/rig/biped" as biped;
+
   export socket contract BladeTipSocket {
+  }
+
+  export rig contract GripPropRig {
+    joint root { parent = none; role = root; channels = rotation; }
+    anchor grip { joint = root; offset = (0u, 0u, 0u); }
+  }
+
+  export skeleton GripPropSkeleton implements GripPropRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+
+  export component GripSocketMount {
+    requires rig skeleton: GripPropRig;
+    provides socket mount: biped.HandGrip capacity = one;
+    bind bone root to skeleton.root;
+    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    geometry { bone root {} }
   }
 
   export rig contract WeaponRig {

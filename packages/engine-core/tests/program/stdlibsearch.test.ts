@@ -25,7 +25,7 @@ const walkStdDisk = (
 };
 
 const virtualLibs = walkStdDisk(STD_DIR);
-assert.equal(virtualLibs.size, 211);
+assert.equal(virtualLibs.size, 214);
 
 // 1. Edge cases: empty, whitespace, punctuation, unmatched, non-positive limits.
 assert.deepEqual(searchVirtualLibraries(virtualLibs, ''), []);
@@ -127,7 +127,7 @@ const vfxHits = searchVirtualLibraries(virtualLibs, 'slash', { domain: 'vfx', ki
 assert.equal(vfxHits[0]?.id, 'vfx/melee/slash');
 
 const motionHits = searchVirtualLibraries(virtualLibs, 'zombie', { kind: 'motion' });
-assert.equal(motionHits[0]?.id, 'model/motion/zombie');
+assert.equal(motionHits[0]?.id, 'model/motion/humanoid/zombie');
 
 const archeryHits = searchVirtualLibraries(virtualLibs, 'archery', {
   domain: 'model',

@@ -1,10 +1,9 @@
 ashfox 1
 model coop_medic{
 import "std/model/rig/biped" as biped;
-import "std/model/rig/fps_arms" as fps;
-import "std/model/weapon/firearm_kit" as fk;
-  import "std/model/motion/firearm" as fm;
-  import "std/model/motion/survivor_coop" as coop;
+import "std/model/motion/humanoid/locomotion" as loco;
+import "std/model/motion/humanoid/gesture" as gest;
+import "std/model/motion/humanoid/rifle" as rifle_anim;
 import "std/core/hook/coop" as coop_hook;
 surface contract MedicBodySkin{
 chart hips box{coverage=opaque;}
@@ -16,6 +15,8 @@ chart collar box{coverage=opaque;}
 chart shoulder box{coverage=opaque;}
 chart med_pack box{coverage=opaque;}
 chart head box{coverage=opaque;}
+chart hair_bang box{coverage=opaque;}
+chart sideburn box{coverage=opaque;}
 chart helmet box{coverage=opaque;}
 chart helmet_back box{coverage=opaque;}
 chart arm box{coverage=opaque;}
@@ -40,6 +41,7 @@ skin_warm=(#d19676,#d69c7c,#dba282);
 gear=(#2f353e,#3f4754,#525d6e);
 visor=#6ee2ff;
 brow=#3b2820;
+hair=(#291b16,#3b2820,#573d32);
 cheek=#de8e7e;
 glint=#efe8dc;
 iris=#2f4b66;
@@ -50,7 +52,7 @@ stamp med_cross{pixels="..ww../wwwwww/..ww../..ww..";w=white;}
 stamp med_cross_red{pixels="..rr../rrrrrr/..rr../..rr..";r=jacket;}
 stamp helmet_cross{pixels=".rr./rrrr/.rr.";r=jacket;}
 stamp visor_bar{pixels="vvvvvvvvvvvv";v=visor;}
-stamp face_front{pixels=".bbb....bbb./............/.eee....eee./.wei....iew./.whi....ihw./.c........c.";b=brow;w=glint;i=iris;h=iris_hi;e=eye;c=cheek;}
+stamp face_front{pixels=".bb......bb./............/.eee....eee./.wei....iew./.whi....ihw./.c..mmmm..c.";b=brow;w=glint;i=iris;h=iris_hi;e=eye;c=cheek;m=skin_warm;}
 stamp sideburn_l{pixels="bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/..........bbbbbb/...........bbbbb";b=brow;}
 stamp sideburn_r{pixels="bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbb........../bbbbb...........";b=brow;}
 stamp hair_back{pixels="bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb";b=brow;}
@@ -62,7 +64,9 @@ chart vest box{fill=jacket;roughness=0.82;grain=cloth;pattern border{paint=navy;
 chart collar box{fill=white;roughness=0.80;grain=cloth;pattern border{paint=jacket;width=1px;edges=bottom;}}
 chart shoulder box{fill=navy;roughness=0.80;grain=cloth;pattern border{paint=jacket;width=1px;edges=bottom;}pattern ao{strength=0.30;radius=0.7u;}}
 chart med_pack box{fill=white;roughness=0.72;grain=soft;pattern border{paint=jacket;width=1px;edges=all;}face south{stamp med_cross_red{at=(3px,4px);protect=true;}}}
-chart head box{fill=skin;roughness=0.76;grain=none;pattern ao{strength=0.20;radius=0.6u;}face north{stamp face_front{at=(2px,6px);protect=true;}}face west{stamp sideburn_l{at=(0px,0px);protect=true;}}face east{stamp sideburn_r{at=(0px,0px);protect=true;}}face south{stamp hair_back{at=(0px,0px);protect=true;}}}
+chart head box{fill=skin;roughness=0.76;grain=none;pattern ao{strength=0.20;radius=0.6u;}face north{stamp face_front{at=(2px,8px);protect=true;}}face west{stamp sideburn_l{at=(0px,0px);protect=true;}}face east{stamp sideburn_r{at=(0px,0px);protect=true;}}face south{stamp hair_back{at=(0px,0px);protect=true;}}}
+chart hair_bang box{fill=hair;roughness=0.78;grain=soft;pattern ao{strength=0.25;radius=0.4u;}}
+chart sideburn box{fill=hair;roughness=0.78;grain=soft;pattern ao{strength=0.25;radius=0.4u;}}
 chart helmet box{fill=white;roughness=0.36;metallic=0.24;grain=brushed;pattern border{paint=gear;width=1px;edges=bottom;}face north{stamp helmet_cross{at=(7px,1px);protect=true;}stamp visor_bar{at=(3px,4px);protect=true;}}}
 chart helmet_back box{fill=white;roughness=0.38;metallic=0.22;grain=brushed;pattern border{paint=gear;width=1px;edges=bottom;}}
 chart arm box{fill=jacket;roughness=0.82;grain=cloth;pattern border{paint=white;width=1px;edges=bottom;}}
@@ -74,29 +78,9 @@ chart boot box{fill=gear;roughness=0.78;grain=clustered;pattern border{paint=whi
 tone painterly;
 }
 }
-surface smg_skin:fk.SmgSurface{
-material=double;
-texture atlas{
-density=2;atlas=(128px,128px);background=void;background_alpha=255;
-palette{void=#22262e;metal=(#6c7887,#94a3b8,#c4d2e6);dark=(#4a525e,#667282,#8796ab);accent=(#ad3636,#cc4747,#e35d5d);brass=(#9e7328,#d4a13f,#fad575);}
-chart receiver box{fill=metal;roughness=0.28;metallic=0.88;grain=brushed;pattern border{paint=dark;width=1px;edges=all;}}
-chart lower box{fill=dark;roughness=0.34;metallic=0.84;grain=brushed;pattern border{paint=metal;width=1px;edges=all;}}
-chart magwell box{fill=metal;roughness=0.30;metallic=0.86;grain=brushed;pattern border{paint=dark;width=1px;edges=all;}}
-chart shroud box{fill=dark;roughness=0.36;metallic=0.80;grain=brushed;pattern border{paint=metal;width=1px;edges=all;}}
-chart barrel box{fill=metal;roughness=0.24;metallic=0.90;grain=brushed;}
-chart stock box{fill=dark;roughness=0.46;metallic=0.58;grain=soft;pattern border{paint=metal;width=1px;edges=all;}}
-chart grip box{fill=dark;roughness=0.78;grain=clustered;pattern border{paint=accent;width=1px;edges=top;}}
-chart foregrip box{fill=accent;roughness=0.72;grain=soft;pattern border{paint=dark;width=1px;edges=all;}}
-chart rail box{fill=metal;roughness=0.28;metallic=0.88;grain=brushed;}
-chart mag box{fill=dark;roughness=0.36;metallic=0.80;grain=brushed;pattern border{paint=brass;width=1px;edges=top;}}
-chart bolt box{fill=brass;roughness=0.22;metallic=0.92;grain=none;pattern border{paint=dark;width=1px;edges=all;}}
-tone painterly;
-}
-}
 component MedicBody{
 requires rig skeleton:biped.BipedRig;
 requires surface skin:MedicBodySkin;
-provides socket smg_mount:fps.WeaponMount capacity=one;
 bind bone root to skeleton.root;
 bind bone pelvis to skeleton.pelvis;
 bind bone spine to skeleton.spine;
@@ -116,7 +100,6 @@ bind bone left_foot to skeleton.left_foot;
 bind bone right_leg to skeleton.right_leg;
 bind bone right_shin to skeleton.right_shin;
 bind bone right_foot to skeleton.right_foot;
-bind socket smg_mount to bone weapon{frame{origin=(0u,-0.8u,0.4u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}}
 geometry{
 bone root{
 bone pelvis{
@@ -135,27 +118,13 @@ bone head{
 cube skull{origin=(-4u,24u,-4u);size=(8u,8u,8u);surface=skin.head;}
 cube helmet{origin=(-4.5u,29.6u,-4.5u);size=(9u,3u,9u);surface=skin.helmet;}
 cube helmet_back{origin=(-4.5u,25.8u,2.5u);size=(9u,4u,2u);surface=skin.helmet_back;}
+cube bang_c{origin=(-1.5u,28.8u,-4.4u);size=(3u,1u,1u);surface=skin.hair_bang;}
+cube bang_l{origin=(-4.2u,28.5u,-4.4u);size=(3u,1u,1u);pivot=(-2.7u,29u,-3.9u);rotation=(0deg,0deg,-6deg);mirror_x=bang_r;surface=skin.hair_bang;}
+cube sideburn_l{origin=(-4.4u,25.6u,-4.1u);size=(1u,4u,2u);mirror_x=sideburn_r;surface=skin.sideburn;}
 }
 }
-bone left_arm{
-taper arm_l{origin=(-8u,18u,-2u);size=(4u,6u,4u);top_scale=(1.0,1.0);axis=y;surface=skin.arm;}
-bone left_forearm{
-taper forearm_l{origin=(-7.4u,13.8u,-1.5u);size=(3u,4u,3u);top_scale=(1.0,1.0);axis=y;surface=skin.forearm;}
-bone left_hand{
-cube glove_l{origin=(-8u,10u,-2u);size=(4u,4u,4u);surface=skin.glove;}
-}
-}
-}
-bone right_arm{
-taper arm_r{origin=(4u,18u,-2u);size=(4u,6u,4u);top_scale=(1.0,1.0);axis=y;surface=skin.arm;}
-bone right_forearm{
-taper forearm_r{origin=(4.4u,13.8u,-1.5u);size=(3u,4u,3u);top_scale=(1.0,1.0);axis=y;surface=skin.forearm;}
-bone right_hand{
-cube glove_r{origin=(4u,10u,-2u);size=(4u,4u,4u);surface=skin.glove;}
-bone weapon{}
-}
-}
-}
+bone left_arm{taper arm_l{origin=(-8u,18u,-2u);size=(4u,6u,4u);top_scale=(1.0,1.0);axis=y;surface=skin.arm;}bone left_forearm{taper forearm_l{origin=(-7.4u,13.8u,-1.5u);size=(3u,4u,3u);top_scale=(1.0,1.0);axis=y;surface=skin.forearm;}bone left_hand{cube glove_l{origin=(-8u,10u,-2u);size=(4u,4u,4u);surface=skin.glove;}}}}
+bone right_arm{taper arm_r{origin=(4u,18u,-2u);size=(4u,6u,4u);top_scale=(1.0,1.0);axis=y;surface=skin.arm;}bone right_forearm{taper forearm_r{origin=(4.4u,13.8u,-1.5u);size=(3u,4u,3u);top_scale=(1.0,1.0);axis=y;surface=skin.forearm;}bone right_hand{cube glove_r{origin=(4u,10u,-2u);size=(4u,4u,4u);surface=skin.glove;}bone weapon{}}}}
 }
 }
 bone left_leg{
@@ -199,13 +168,7 @@ cue 0.4s sound "medkit_use" at chest;
   }
 settings{density=16;forward=north;profile=creature;}
 skeleton=biped.BipedSkeleton;
-  motions = [fm.biped_rifle_idle, fm.biped_rifle_walk, fm.biped_rifle_aim, coop.incap_crawl, coop.revive_help, field_triage];
+  motions = [loco.biped_idle, loco.biped_walk, rifle_anim.biped_rifle_idle, rifle_anim.biped_rifle_walk, rifle_anim.biped_rifle_aim, gest.incap_crawl, gest.revive_help, field_triage];
 use MedicBody as medic{skeleton=biped.BipedRig;skin=medic_skin;}
-use fk.SubmachineGun as smg{skin=smg_skin;}
-use fk.SmgMag as smg_mag{skin=smg_skin;}
-use fk.SmgBolt as smg_bolt{skin=smg_skin;}
-connect medic.smg_mount -> smg.mount;
-connect smg.mag_well -> smg_mag.mount;
-connect smg.bolt_slot -> smg_bolt.mount;
 anchor medkit_slot:coop_hook.MedkitTarget{bone=chest;heal_amount=50.0;heal_ratio=0.8;apply_time=3.5s;can_share=true;clears_bleed=true;}
 }

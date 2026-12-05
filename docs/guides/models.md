@@ -47,8 +47,8 @@ for shared design variables and exact resize relationships.
 | `prop`      | `showcase/assets/models/oak_tree.ashfox`             | Nature foliage prop built from `"std/model/nature/tree"` + `"std/model/motion/nature"` (`wind_sway`)                                     |
 | `prop`      | `showcase/assets/models/iron_helm.ashfox`            | Socket-compatible plate helm importing `"std/model/armor/helm"` (`HeadHelmSocket`)                                                       |
 | `prop`      | `showcase/assets/models/scifi_drone.ashfox`          | Sci-fi hover drone using `"std/model/rig/drone"` with bone-bound `hitzone` weakpoints                                                    |
-| `creature`  | `showcase/assets/models/zombie_walker.ashfox`        | Survival zombie using `"std/model/rig/biped"`, `"std/model/motion/zombie"`, headshot `hitzone`, and `head_helm` socket                   |
-| `creature`  | `showcase/assets/models/goblin_raider.ashfox`        | Biped creature built from `"std/model/rig/biped"`, `"std/model/motion/combat"`, expressions, and capsule collider                        |
+| `creature`  | `showcase/assets/models/zombie_walker.ashfox`        | Survival zombie using `"std/model/rig/biped"`, `"std/model/motion/humanoid/zombie"`, headshot `hitzone`, and `head_helm` socket        |
+| `creature`  | `showcase/assets/models/goblin_raider.ashfox`        | Biped creature built from `"std/model/rig/biped"`, `"std/model/motion/humanoid/onehand_melee"`, expressions, and capsule collider      |
 | `creature`  | `showcase/assets/models/goblin_pyromancer.ashfox`    | Compact variant swap over shared `"std/*"` modules with flame staff and VFX/sound cues                                                   |
 | `creature`  | `showcase/assets/models/griffin_boss.ashfox`         | Winged quadruped creature using `"std/model/rig/winged_quadruped"`, 3-tier swept eagle wings, lateral eyes, and secondary tail physics   |
 | `creature`  | `showcase/assets/models/red_fox.ashfox`              | Quadruped creature using `"std/model/rig/quadruped"`, `plane` cheek/tail tufts, 3-segment hindlegs, and tail spring physics              |

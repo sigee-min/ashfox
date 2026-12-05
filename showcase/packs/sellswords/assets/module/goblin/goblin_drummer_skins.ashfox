@@ -94,10 +94,10 @@ module goblin_drummer_skins {
         warpaint=(#6a1410,#a8261c,#e04a34);
         bronze=(#7e5a26,#b0803a,#e4bc6a);
       }
-      chart handle box { fill=haft; roughness=0.74; grain=wood; pattern stripe { paint=bronze; axis=y; period=5px; width=1px; } }
-      chart knob box { fill=bone; roughness=0.46; grain=none; pattern ao { strength=0.35; radius=0.5u; } }
-      chart knob_cap box { fill=bone; roughness=0.42; grain=none; pattern gradient { to=haft; axis=y; space=local; soft=0.6; } }
-      chart tassel box { fill=warpaint; roughness=0.9; grain=none; }
+      chart handle box { fill=haft; roughness=0.74; grain=wood; pattern stripe { paint=bronze; axis=y; period=5px; width=1px; } pattern ao { strength=0.35; radius=0.4u; } }
+      chart knob box { fill=bone; roughness=0.46; grain=none; pattern border { paint=bronze; width=1px; edges=all; } pattern ao { strength=0.35; radius=0.5u; } }
+      chart knob_cap box { fill=bone; roughness=0.42; grain=none; pattern gradient { to=haft; axis=y; space=model; soft=0.6; } pattern ao { strength=0.32; radius=0.4u; } }
+      chart tassel box { fill=warpaint; roughness=0.9; grain=none; pattern border { paint=bronze; width=1px; edges=all; } pattern ao { strength=0.32; radius=0.4u; } }
       tone painterly;
     }
   }

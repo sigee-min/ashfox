@@ -1,0 +1,16 @@
+ashfox 1
+model bone_totem {
+  import "std/model/prop/weapon" as wpn;
+  import "std/core/hook/combat" as combat_hook;
+  import "shared_modules/goblin_shaman_kit" as sk;
+  import "shared_modules/goblin_shaman_skins" as ss;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = wpn.GripPropSkeleton;
+  use wpn.GripSocketMount as holder { skeleton = wpn.GripPropRig; }
+  use sk.BoneTotem as totem { skin = ss.bone_totem; }
+  connect holder.mount -> totem.grip;
+  anchor offhand_grip : combat_hook.WeaponGripAnchor { bone = root; at = (-1.2u, 3.5u, -0.8u); hand = offhand; }
+  anchor muzzle : combat_hook.ProjectileMuzzle { bone = root; at = (5.2u, 9.6u, -4u); projectile_id = "ashfox:spirit_hex"; speed = 18.0; spread_deg = 2deg; gravity = 0.0; sfx = "ashfox:arcane_cast"; }
+  meta weapon : combat_hook.WeaponMeta { weapon_id = "bone_totem"; kind = staff; hands = 2; motion_set = "staff"; socket = "main_hand"; }
+}

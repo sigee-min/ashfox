@@ -40,10 +40,26 @@ module biped {
     anchor foot_l { joint = left_foot; offset = (0u, -1.5u, 0u); }
     anchor foot_r { joint = right_foot; offset = (0u, -1.5u, 0u); }
 
-    socket main_hand: HandGrip { joint = right_hand; capacity = one; }
-    socket off_hand: HandGrip { joint = left_hand; capacity = one; }
-    socket back_cape: CapeMount { joint = chest; capacity = one; }
-    socket head_wear: HeadMount { joint = head; capacity = one; }
+    socket main_hand: HandGrip {
+      joint = weapon;
+      capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    socket off_hand: HandGrip {
+      joint = left_hand;
+      capacity = one;
+      frame { origin = (0u, -1.5u, -1u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    socket back_mount: CapeMount {
+      joint = chest;
+      capacity = one;
+      frame { origin = (0u, 5.5u, 2.2u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    socket head_mount: HeadMount {
+      joint = head;
+      capacity = one;
+      frame { origin = (0u, 7u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
   }
 
   export skeleton BipedSkeleton implements BipedRig {
@@ -66,5 +82,165 @@ module biped {
     bind right_leg { parent_origin = (2u, 0u, 0u); }
     bind right_shin { parent_origin = (0u, -6u, 0u); }
     bind right_foot { parent_origin = (0u, -4.5u, 0u); }
+  }
+
+  export skeleton StandardBipedSkeleton implements BipedRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind pelvis { parent_origin = (0u, 12u, 0u); }
+    bind spine { parent_origin = (0u, 2u, 0u); }
+    bind chest { parent_origin = (0u, 3.5u, 0u); }
+    bind neck { parent_origin = (0u, 6u, 0u); }
+    bind head { parent_origin = (0u, 1.5u, 0u); }
+    bind left_arm { parent_origin = (-5.5u, 4.5u, 0u); }
+    bind left_forearm { parent_origin = (0u, -5.5u, 0u); }
+    bind left_hand { parent_origin = (0u, -4.5u, 0u); }
+    bind right_arm { parent_origin = (5.5u, 4.5u, 0u); }
+    bind right_forearm { parent_origin = (0u, -5.5u, 0u); }
+    bind right_hand { parent_origin = (0u, -4.5u, 0u); }
+    bind weapon { parent_origin = (0u, -1.5u, -1u); }
+    bind left_leg { parent_origin = (-2u, 0u, 0u); }
+    bind left_shin { parent_origin = (0u, -6u, 0u); }
+    bind left_foot { parent_origin = (0u, -4.5u, 0u); }
+    bind right_leg { parent_origin = (2u, 0u, 0u); }
+    bind right_shin { parent_origin = (0u, -6u, 0u); }
+    bind right_foot { parent_origin = (0u, -4.5u, 0u); }
+  }
+
+  // Stylized 2.5-head-ratio SD biped (25u total) on the canonical 19-joint BipedRig.
+  export skeleton ChibiBipedSkeleton implements BipedRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind pelvis { parent_origin = (0u, 6u, 0u); }
+    bind spine { parent_origin = (0u, 1.5u, 0u); }
+    bind chest { parent_origin = (0u, 2.5u, 0u); }
+    bind neck { parent_origin = (0u, 4.5u, 0u); }
+    bind head { parent_origin = (0u, 0.5u, 0u); }
+    bind left_arm { parent_origin = (-4.5u, 4u, 0u); }
+    bind left_forearm { parent_origin = (0u, -3u, 0u); }
+    bind left_hand { parent_origin = (0u, -2.5u, 0u); }
+    bind right_arm { parent_origin = (4.5u, 4u, 0u); }
+    bind right_forearm { parent_origin = (0u, -3u, 0u); }
+    bind right_hand { parent_origin = (0u, -2.5u, 0u); }
+    bind weapon { parent_origin = (0u, -1u, -1u); }
+    bind left_leg { parent_origin = (-2u, 0u, 0u); }
+    bind left_shin { parent_origin = (0u, -3u, 0u); }
+    bind left_foot { parent_origin = (0u, -1.5u, 0u); }
+    bind right_leg { parent_origin = (2u, 0u, 0u); }
+    bind right_shin { parent_origin = (0u, -3u, 0u); }
+    bind right_foot { parent_origin = (0u, -1.5u, 0u); }
+  }
+
+  // Compact hunched goblin proportions (~30u total) on the canonical BipedRig.
+  export skeleton GoblinBipedSkeleton implements BipedRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind pelvis { parent_origin = (0u, 11.5u, 0u); }
+    bind spine { parent_origin = (0u, 2.5u, 0u); }
+    bind chest { parent_origin = (0u, 3.2u, 0u); }
+    bind neck { parent_origin = (0u, 5.4u, -0.5u); }
+    bind head { parent_origin = (0u, 1u, -0.5u); }
+    bind left_arm { parent_origin = (-5.5u, 4.2u, 0u); }
+    bind left_forearm { parent_origin = (0u, -5u, 0u); }
+    bind left_hand { parent_origin = (0u, -4u, 0u); }
+    bind right_arm { parent_origin = (5.5u, 4.2u, 0u); }
+    bind right_forearm { parent_origin = (0u, -5u, 0u); }
+    bind right_hand { parent_origin = (0u, -4u, 0u); }
+    bind weapon { parent_origin = (0u, -1.5u, -1u); }
+    bind left_leg { parent_origin = (-2.2u, 0u, 0u); }
+    bind left_shin { parent_origin = (0u, -5.5u, 0u); }
+    bind left_foot { parent_origin = (0u, -4.5u, 0u); }
+    bind right_leg { parent_origin = (2.2u, 0u, 0u); }
+    bind right_shin { parent_origin = (0u, -5.5u, 0u); }
+    bind right_foot { parent_origin = (0u, -4.5u, 0u); }
+  }
+
+  // Stocky broad-chested dwarf proportions (~26u total) on the canonical BipedRig.
+  export skeleton DwarfBipedSkeleton implements BipedRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind pelvis { parent_origin = (0u, 7u, 0u); }
+    bind spine { parent_origin = (0u, 1.8u, 0u); }
+    bind chest { parent_origin = (0u, 2.6u, 0u); }
+    bind neck { parent_origin = (0u, 4.4u, 0u); }
+    bind head { parent_origin = (0u, 0.8u, 0u); }
+    bind left_arm { parent_origin = (-8.6u, 3.8u, 0u); }
+    bind left_forearm { parent_origin = (0u, -4.5u, 0u); }
+    bind left_hand { parent_origin = (0u, -3.6u, 0u); }
+    bind right_arm { parent_origin = (8.6u, 3.8u, 0u); }
+    bind right_forearm { parent_origin = (0u, -4.5u, 0u); }
+    bind right_hand { parent_origin = (0u, -3.6u, 0u); }
+    bind weapon { parent_origin = (0u, -1.35u, -1.1u); }
+    bind left_leg { parent_origin = (-2.7u, 0u, 0u); }
+    bind left_shin { parent_origin = (0u, -3.5u, 0u); }
+    bind left_foot { parent_origin = (0u, -2.2u, 0u); }
+    bind right_leg { parent_origin = (2.7u, 0u, 0u); }
+    bind right_shin { parent_origin = (0u, -3.5u, 0u); }
+    bind right_foot { parent_origin = (0u, -2.2u, 0u); }
+  }
+
+  // Heavy tank brute proportions (~38u total) on the canonical BipedRig.
+  export skeleton BruteBipedSkeleton implements BipedRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind pelvis { parent_origin = (0u, 14u, 0u); }
+    bind spine { parent_origin = (0u, 3u, 0u); }
+    bind chest { parent_origin = (0u, 5u, 0u); }
+    bind neck { parent_origin = (0u, 6u, -1u); }
+    bind head { parent_origin = (0u, 2u, -1u); }
+    bind left_arm { parent_origin = (-10u, 5u, -1u); }
+    bind left_forearm { parent_origin = (0u, -6.5u, 0u); }
+    bind left_hand { parent_origin = (0u, -5.5u, -1u); }
+    bind right_arm { parent_origin = (10u, 5u, -1u); }
+    bind right_forearm { parent_origin = (0u, -6.5u, 0u); }
+    bind right_hand { parent_origin = (0u, -5.5u, -1u); }
+    bind weapon { parent_origin = (0u, -2u, -1.5u); }
+    bind left_leg { parent_origin = (-4u, 0u, 0u); }
+    bind left_shin { parent_origin = (0u, -7u, 0u); }
+    bind left_foot { parent_origin = (0u, -5.5u, 0u); }
+    bind right_leg { parent_origin = (4u, 0u, 0u); }
+    bind right_shin { parent_origin = (0u, -7u, 0u); }
+    bind right_foot { parent_origin = (0u, -5.5u, 0u); }
+  }
+
+  // 1.5x Warlord frame on the canonical BipedRig.
+  export skeleton WarlordBipedSkeleton implements BipedRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind pelvis { parent_origin = (0u, 18u, 0u); }
+    bind spine { parent_origin = (0u, 3u, 0u); }
+    bind chest { parent_origin = (0u, 5.5u, 0u); }
+    bind neck { parent_origin = (0u, 9u, -2u); }
+    bind head { parent_origin = (0u, 3.5u, -2u); }
+    bind left_arm { parent_origin = (-12.5u, 7u, 0u); }
+    bind left_forearm { parent_origin = (0u, -11u, 0u); }
+    bind left_hand { parent_origin = (0u, -10u, 0u); }
+    bind right_arm { parent_origin = (12.5u, 7u, 0u); }
+    bind right_forearm { parent_origin = (0u, -11u, 0u); }
+    bind right_hand { parent_origin = (0u, -10u, 0u); }
+    bind weapon { parent_origin = (0u, -1.75u, 0u); }
+    bind left_leg { parent_origin = (-4.5u, 0u, 0u); }
+    bind left_shin { parent_origin = (0u, -9.5u, 0u); }
+    bind left_foot { parent_origin = (0u, -6u, 0u); }
+    bind right_leg { parent_origin = (4.5u, 0u, 0u); }
+    bind right_shin { parent_origin = (0u, -9.5u, 0u); }
+    bind right_foot { parent_origin = (0u, -6u, 0u); }
+  }
+
+  // 3.5m hunched Troll frame on the canonical BipedRig.
+  export skeleton TrollBipedSkeleton implements BipedRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind pelvis { parent_origin = (0u, 22u, 0u); }
+    bind spine { parent_origin = (0u, 4u, 0u); }
+    bind chest { parent_origin = (0u, 7u, -1u); }
+    bind neck { parent_origin = (0u, 10u, -4u); }
+    bind head { parent_origin = (0u, 1u, -6u); }
+    bind left_arm { parent_origin = (-13u, 8u, -1u); }
+    bind left_forearm { parent_origin = (-2u, -12u, 0u); }
+    bind left_hand { parent_origin = (0u, -15u, -1u); }
+    bind right_arm { parent_origin = (13u, 8u, -1u); }
+    bind right_forearm { parent_origin = (2u, -12u, 0u); }
+    bind right_hand { parent_origin = (0u, -15u, -1u); }
+    bind weapon { parent_origin = (0u, -4u, -0.5u); }
+    bind left_leg { parent_origin = (-6u, 0u, 0u); }
+    bind left_shin { parent_origin = (-0.5u, -11u, -1u); }
+    bind left_foot { parent_origin = (0u, -8u, 1u); }
+    bind right_leg { parent_origin = (6u, 0u, 0u); }
+    bind right_shin { parent_origin = (0.5u, -11u, -1u); }
+    bind right_foot { parent_origin = (0u, -8u, 1u); }
   }
 }

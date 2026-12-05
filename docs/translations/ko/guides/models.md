@@ -34,8 +34,8 @@ GLB는 엔진용 모델이고 PNG는 그 모델의 관찰 이미지입니다. �
 | `prop`      | `showcase/assets/models/oak_tree.ashfox`             | `"std/model/nature/tree"` + `"std/model/motion/nature"`(`wind_sway`) 기반 자연 수목 소품                                        |
 | `prop`      | `showcase/assets/models/iron_helm.ashfox`            | `"std/model/armor/helm"`(`HeadHelmSocket`) 소켓 호환 판금 투구                                                                  |
 | `prop`      | `showcase/assets/models/scifi_drone.ashfox`          | `"std/model/rig/drone"` 및 본 바인딩 `hitzone` 약점을 갖춘 SF 정찰 드론                                                         |
-| `creature`  | `showcase/assets/models/zombie_walker.ashfox`        | `"std/model/rig/biped"`, `"std/model/motion/zombie"`, 헤드샷 `hitzone`, `head_helm` 소켓을 갖춘 생존 좀비                       |
-| `creature`  | `showcase/assets/models/goblin_raider.ashfox`        | `"std/model/rig/biped"`, `"std/model/motion/combat"`, 표정 스왑, 캡슐 충돌체를 갖춘 이족 크리처                                 |
+| `creature`  | `showcase/assets/models/zombie_walker.ashfox`        | `"std/model/rig/biped"`, `"std/model/motion/humanoid/zombie"`, 헤드샷 `hitzone`, `head_helm` 소켓을 갖춘 생존 좀비            |
+| `creature`  | `showcase/assets/models/goblin_raider.ashfox`        | `"std/model/rig/biped"`, `"std/model/motion/humanoid/onehand_melee"`, 표정 스왑, 캡슐 충돌체를 갖춘 이족 크리처             |
 | `creature`  | `showcase/assets/models/goblin_pyromancer.ashfox`    | 공용 `"std/*"` 모듈 위에서 팔레트·무기·VFX/사운드 큐만 교체한 변형 크리처                                                       |
 | `creature`  | `showcase/assets/models/griffin_boss.ashfox`         | `"std/model/rig/winged_quadruped"`, 3단 상향 독수리 날개, 측면 눈, 꼬리 물리 적용 보스 크리처                                   |
 | `creature`  | `showcase/assets/models/red_fox.ashfox`              | `"std/model/rig/quadruped"`, 볼·꼬리 `plane` 털, 3단 관절 뒷다리, 꼬리 스프링 물리 적용 여우                                    |

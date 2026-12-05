@@ -57,6 +57,54 @@
           {
             "name": "dwarf_bombardier",
             "path": "dwarf_bombardier.ashfox"
+          },
+          {
+            "name": "arming_sword",
+            "path": "arming_sword.ashfox"
+          },
+          {
+            "name": "round_shield",
+            "path": "round_shield.ashfox"
+          },
+          {
+            "name": "steel_halberd",
+            "path": "steel_halberd.ashfox"
+          },
+          {
+            "name": "heavy_crossbow",
+            "path": "heavy_crossbow.ashfox"
+          },
+          {
+            "name": "gnarled_staff",
+            "path": "gnarled_staff.ashfox"
+          },
+          {
+            "name": "hand_mortar",
+            "path": "hand_mortar.ashfox"
+          },
+          {
+            "name": "hand_bomb",
+            "path": "hand_bomb.ashfox"
+          },
+          {
+            "name": "goblin_bow",
+            "path": "goblin_bow.ashfox"
+          },
+          {
+            "name": "bone_totem",
+            "path": "bone_totem.ashfox"
+          },
+          {
+            "name": "drum_mallet",
+            "path": "drum_mallet.ashfox"
+          },
+          {
+            "name": "war_cleaver",
+            "path": "war_cleaver.ashfox"
+          },
+          {
+            "name": "trunk_club",
+            "path": "trunk_club.ashfox"
           }
         ],
         "modules": [],
@@ -486,6 +534,114 @@
       },
       "format": "wav",
       "directory": "dist/sounds/dire_wolf_howl"
+    },
+    {
+      "name": "arming_sword",
+      "entry": {
+        "packageName": "models",
+        "entryName": "arming_sword"
+      },
+      "format": "glb",
+      "directory": "dist/models/arming_sword"
+    },
+    {
+      "name": "round_shield",
+      "entry": {
+        "packageName": "models",
+        "entryName": "round_shield"
+      },
+      "format": "glb",
+      "directory": "dist/models/round_shield"
+    },
+    {
+      "name": "steel_halberd",
+      "entry": {
+        "packageName": "models",
+        "entryName": "steel_halberd"
+      },
+      "format": "glb",
+      "directory": "dist/models/steel_halberd"
+    },
+    {
+      "name": "heavy_crossbow",
+      "entry": {
+        "packageName": "models",
+        "entryName": "heavy_crossbow"
+      },
+      "format": "glb",
+      "directory": "dist/models/heavy_crossbow"
+    },
+    {
+      "name": "gnarled_staff",
+      "entry": {
+        "packageName": "models",
+        "entryName": "gnarled_staff"
+      },
+      "format": "glb",
+      "directory": "dist/models/gnarled_staff"
+    },
+    {
+      "name": "hand_mortar",
+      "entry": {
+        "packageName": "models",
+        "entryName": "hand_mortar"
+      },
+      "format": "glb",
+      "directory": "dist/models/hand_mortar"
+    },
+    {
+      "name": "hand_bomb",
+      "entry": {
+        "packageName": "models",
+        "entryName": "hand_bomb"
+      },
+      "format": "glb",
+      "directory": "dist/models/hand_bomb"
+    },
+    {
+      "name": "goblin_bow",
+      "entry": {
+        "packageName": "models",
+        "entryName": "goblin_bow"
+      },
+      "format": "glb",
+      "directory": "dist/models/goblin_bow"
+    },
+    {
+      "name": "bone_totem",
+      "entry": {
+        "packageName": "models",
+        "entryName": "bone_totem"
+      },
+      "format": "glb",
+      "directory": "dist/models/bone_totem"
+    },
+    {
+      "name": "drum_mallet",
+      "entry": {
+        "packageName": "models",
+        "entryName": "drum_mallet"
+      },
+      "format": "glb",
+      "directory": "dist/models/drum_mallet"
+    },
+    {
+      "name": "war_cleaver",
+      "entry": {
+        "packageName": "models",
+        "entryName": "war_cleaver"
+      },
+      "format": "glb",
+      "directory": "dist/models/war_cleaver"
+    },
+    {
+      "name": "trunk_club",
+      "entry": {
+        "packageName": "models",
+        "entryName": "trunk_club"
+      },
+      "format": "glb",
+      "directory": "dist/models/trunk_club"
     }
   ]
 }

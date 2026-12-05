@@ -132,6 +132,7 @@ interface GltfNodeExtras {
     readonly hook?: Readonly<Record<string, unknown>>;
     readonly hooks?: HooksDocument;
     readonly hitzone?: Readonly<Record<string, unknown>>;
+    readonly weapon?: Readonly<Record<string, unknown>>;
   };
 }
 
@@ -270,6 +271,7 @@ export interface GltfDocument {
   extras?: {
     readonly ashfox?: {
       readonly hooks?: HooksDocument;
+      readonly weapon?: Readonly<Record<string, unknown>>;
     };
   };
 }

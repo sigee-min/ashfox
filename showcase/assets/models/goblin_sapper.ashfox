@@ -3,10 +3,7 @@ model goblin_sapper {
   import "std/model/rig/biped" as biped;
   import "std/model/anatomy/head" as head_kit;
   import "std/model/face/goblin" as goblin_face;
-  import "std/model/weapon/throwable" as throwable;
-  import "std/model/motion/idle" as idle_kit;
-  import "std/model/motion/locomotion" as loco;
-  import "std/core/hook/combat" as combat_hook;
+  import "std/model/motion/humanoid/locomotion" as loco;
 
   surface contract SapperBodySkin {
     chart hips box { coverage = opaque; }
@@ -73,26 +70,11 @@ model goblin_sapper {
     }
   }
 
-  surface bomb_skin: throwable.PipeBombSurface {
-    material = double;
-    texture atlas {
-      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
-      palette { void = #22252b; iron = (#6c7682, #a2aebc, #d8e2ec); brass = (#8c6422, #d4a13f, #fad575); spark = (#c94828, #ff7b3b, #ffd866); }
-      chart casing box { fill = iron; roughness = 0.28; metallic = 0.88; grain = brushed; pattern border { paint = brass; width = 1px; edges = all; } }
-      chart endcap box { fill = brass; roughness = 0.24; metallic = 0.90; grain = none; }
-      chart timer box { fill = brass; roughness = 0.28; metallic = 0.84; grain = none; }
-      chart beacon box { fill = spark; roughness = 0.22; metallic = 0.1; grain = none; }
-      chart fuse box { fill = spark; roughness = 0.78; grain = soft; }
-      tone painterly;
-    }
-  }
-
   component SapperBody {
     requires rig skeleton: biped.BipedRig;
     requires surface skin: SapperBodySkin;
     requires surface face_surf: goblin_face.GoblinFaceSurface;
     provides socket head_mount: head_kit.HeadSocket capacity = one;
-    provides socket bomb_hand: throwable.GadgetGrip capacity = one;
     bind bone root to skeleton.root;
     bind bone pelvis to skeleton.pelvis;
     bind bone spine to skeleton.spine;
@@ -113,7 +95,6 @@ model goblin_sapper {
     bind bone right_shin to skeleton.right_shin;
     bind bone right_foot to skeleton.right_foot;
     bind socket head_mount to bone head { frame { origin = (0u, -1u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
-    bind socket bomb_hand to bone weapon { frame { origin = (1.5u, 0u, -1u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
     geometry {
       bone root {
         bone pelvis {
@@ -176,21 +157,6 @@ model goblin_sapper {
     }
   }
 
-  component SatchelBomb {
-    requires socket mount: throwable.GadgetGrip;
-    requires surface skin: throwable.PipeBombSurface;
-    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
-    geometry {
-      bone root {
-        cylinder shell { origin = (0u, -2u, 0u); radius = 2u; radius_top = 2u; height = 4u; sides = 8; axis = y; surface = skin.casing; }
-        cube timer_box { origin = (-1u, -1u, -2.5u); size = (2u, 2u, 1u); surface = skin.timer; }
-        cylinder cap { origin = (0u, 2u, 0u); radius = 2u; radius_top = 2u; height = 1u; sides = 8; axis = y; surface = skin.endcap; }
-        cube beacon { origin = (-0.5u, 3u, -0.5u); size = (1u, 1u, 1u); surface = skin.beacon; }
-        cube fuse_cord { origin = (0.5u, 3u, -0.5u); size = (1u, 2u, 1u); surface = skin.fuse; }
-      }
-    }
-  }
-
   motion fuse_toss for biped.BipedRig {
     duration = 1.0s; fps = 30; loop = once; rest_relative = true;
     track pelvis.position { key 0s = (0u, 0u, 0u) ease_in; key 0.3s = (0u, -1.2u, 0.8u) ease_out; key 0.55s = (0u, 0.4u, -1.2u) snap; key 1.0s = (0u, 0u, 0u) smooth; }
@@ -209,12 +175,8 @@ model goblin_sapper {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = biped.BipedSkeleton;
-  motions = [idle_kit.biped_idle, loco.biped_run, fuse_toss];
+  motions = [loco.biped_idle, loco.biped_run, fuse_toss];
   use SapperBody as sapper { skeleton = biped.BipedRig; skin = sapper_skin; face_surf = goblin_face.goblin_fierce; }
   use head_kit.GoblinHead as gob_head { skin = head_skin; }
-  use SatchelBomb as bomb { skin = bomb_skin; }
   connect sapper.head_mount -> gob_head.mount;
-  connect sapper.bomb_hand -> bomb.mount;
-
-  anchor throw_muzzle : combat_hook.ProjectileMuzzle { bone = weapon; at = (1u, 0u, -2u); projectile_id = "ashfox:pipe_bomb"; speed = 22.0; sfx = "ashfox:fuse_throw"; }
 }

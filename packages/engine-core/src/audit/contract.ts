@@ -16,6 +16,7 @@ export type AuditGateId =
   | 'readable_expression_eye_size'
   | 'natural_eye_chromaticity'
   | 'handheld_grip_alignment'
+  | 'no_baked_handheld_weapons'
   | 'two_handed_firearm_grip'
   | 'fps_rig_choreography'
   | 'seat_cavity_clearance'

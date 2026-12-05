@@ -2,10 +2,9 @@ ashfox 1
 model hedge_wizard{
 import "std/model/rig/biped" as biped;
 import "std/model/anatomy/human_body" as body_kit;
-import "std/model/motion/idle" as idle_kit;
-import "std/model/motion/locomotion" as loco;
-import "std/model/motion/caster" as caster;
-import "std/model/motion/lifecycle" as life;
+import "std/model/motion/humanoid/locomotion" as loco;
+import "std/model/motion/humanoid/lifecycle" as life;
+import "std/model/motion/humanoid/staff" as staff_anim;
 import "merc_ranged_modules/wizard_kit" as kit;
 import "merc_ranged_modules/wizard_skins" as skins;
 import "merc_ranged_modules/merc_faces" as faces;
@@ -16,11 +15,11 @@ import "std/core/hook/loot" as loot_hook;
 settings{density=16;forward=north;profile=creature;}
 skeleton=biped.BipedSkeleton;
 motions=[
-idle_kit.biped_idle,
+loco.biped_idle,
 loco.biped_walk,
 loco.biped_run,
 moves.cast_bolt,
-caster.channel_loop,
+staff_anim.channel_loop,
 moves.area_burst,
 life.biped_hit_light,
 life.biped_hit_heavy,
@@ -34,9 +33,7 @@ face_surf=faces.wizard_face_skin;
 }
 use kit.WizardRobe as robe{skeleton=biped.BipedRig;skin=skins.wizard_robe_skin;}
 use kit.WizardHat as hat{skin=skins.wizard_hat_skin;}
-use kit.GnarledStaff as staff{skin=skins.gnarled_staff_skin;glow=skins.staff_focus_glow;}
 connect body.head_wear -> hat.mount;
-connect body.main_hand -> staff.grip;
 preview default{azimuth=35;elevation=14;width=720;height=720;}
 preview turnaround{sheet=turnaround;width=1024;height=1024;}
 preview cast{clip="cast_bolt";time=0.45;azimuth=50;elevation=10;width=720;height=720;}
@@ -50,7 +47,6 @@ hitzone chest{bone=chest;shape=capsule;multiplier=1.0;tag=body;}
 hitzone legs{bone=pelvis;shape=capsule;multiplier=0.8;tag=limb;}
 cue arcane_bolt : combat_hook.HitboxArc{clip=cast_bolt;at=0.40s..0.50s;arc_deg=10deg;reach=140u;damage=26;knockback=0.4;damage_type=arcane;}
 cue arcane_nova : combat_hook.HitboxArc{clip=area_burst;at=0.46s..0.62s;arc_deg=360deg;reach=44u;damage=18;knockback=2.2;damage_type=arcane;}
-anchor focus_muzzle : combat_hook.ProjectileMuzzle{bone=weapon;at=(2.8u,17u,0u);projectile_id="ashfox:arcane_bolt";speed=24.0;spread_deg=2deg;gravity=0.0;sfx="ashfox:magic_cast";}
 anchor reagent_drop : loot_hook.ItemDrop{bone=pelvis;item_id="ashfox:hedge_reagents";chance=0.4;count=2;}
 meta wizard_ai : combat_hook.CombatStateMeta{aggro_range=30.0;leash_range=44.0;attack_cooldown=3.2s;}
 }

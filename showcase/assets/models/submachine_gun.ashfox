@@ -1,0 +1,54 @@
+ashfox 1
+model submachine_gun {
+  import "std/model/prop/weapon" as wpn;
+  import "std/model/weapon/firearm_kit" as fk;
+  import "std/core/hook/combat" as combat_hook;
+
+  surface smg_skin: fk.SmgSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #22262e; metal = (#6c7887, #94a3b8, #c4d2e6); dark = (#4a525e, #667282, #8796ab); accent = (#ad3636, #cc4747, #e35d5d); brass = (#9e7328, #d4a13f, #fad575); }
+      chart receiver box { fill = metal; roughness = 0.28; metallic = 0.88; grain = brushed; pattern border { paint = dark; width = 1px; edges = all; } }
+      chart lower box { fill = dark; roughness = 0.34; metallic = 0.84; grain = brushed; pattern border { paint = metal; width = 1px; edges = all; } }
+      chart magwell box { fill = metal; roughness = 0.30; metallic = 0.86; grain = brushed; pattern border { paint = dark; width = 1px; edges = all; } }
+      chart shroud box { fill = dark; roughness = 0.36; metallic = 0.80; grain = brushed; pattern border { paint = metal; width = 1px; edges = all; } }
+      chart barrel box { fill = metal; roughness = 0.24; metallic = 0.90; grain = brushed; }
+      chart stock box { fill = dark; roughness = 0.46; metallic = 0.58; grain = soft; pattern border { paint = metal; width = 1px; edges = all; } }
+      chart grip box { fill = dark; roughness = 0.78; grain = clustered; pattern border { paint = accent; width = 1px; edges = top; } }
+      chart foregrip box { fill = accent; roughness = 0.72; grain = soft; pattern border { paint = dark; width = 1px; edges = all; } }
+      chart rail box { fill = metal; roughness = 0.28; metallic = 0.88; grain = brushed; }
+      chart mag box { fill = dark; roughness = 0.36; metallic = 0.80; grain = brushed; pattern border { paint = brass; width = 1px; edges = top; } }
+      chart bolt box { fill = brass; roughness = 0.22; metallic = 0.92; grain = none; pattern border { paint = dark; width = 1px; edges = all; } }
+      tone painterly;
+    }
+  }
+
+  component SmgBody {
+    requires rig skeleton: wpn.GripPropRig;
+    requires surface skin: fk.SmgSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube receiver_upper { origin = (-1u, 2u, -7u); size = (2u, 2u, 9u); surface = skin.receiver; }
+        cube receiver_rear { origin = (-1u, 0.5u, -3u); size = (2u, 2u, 5u); surface = skin.lower; }
+        cube magwell_l { origin = (-1.9u, 0u, -5.5u); size = (1u, 2u, 2u); mirror_x = magwell_r; surface = skin.magwell; }
+        cube shroud { origin = (-1u, 1.5u, -11u); size = (2u, 2u, 4u); surface = skin.shroud; }
+        cylinder barrel { origin = (0u, 2.5u, -15u); radius = 1u; radius_top = 1u; height = 4u; sides = 8; axis = z; surface = skin.barrel; }
+        cube wire_stock { origin = (-1u, 1.5u, 2u); size = (2u, 2u, 5u); surface = skin.stock; }
+        cube grip { origin = (-1u, -2.5u, -1u); size = (2u, 4u, 2u); pivot = (0u, 0u, 0u); rotation = (-14deg, 0deg, 0deg); surface = skin.grip; }
+        cube vertical_grip { origin = (-1u, -1u, -10.5u); size = (2u, 3u, 2u); surface = skin.foregrip; }
+        cube top_rail { origin = (-1u, 4u, -6.5u); size = (2u, 1u, 7u); surface = skin.rail; }
+        cube stick_mag { origin = (-1u, -4.5u, -5.5u); size = (2u, 5u, 2u); surface = skin.mag; }
+        cube bolt_handle { origin = (1u, 2.5u, -5.5u); size = (1u, 1u, 2u); surface = skin.bolt; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = wpn.GripPropSkeleton;
+  use SmgBody as main { skeleton = wpn.GripPropRig; skin = smg_skin; }
+  anchor offhand_grip : combat_hook.WeaponGripAnchor { bone = root; at = (0u, 0.25u, -5.5u); hand = offhand; }
+  anchor muzzle : combat_hook.ProjectileMuzzle { bone = root; at = (0u, 2.5u, -15.5u); projectile_id = "ashfox:smg_round"; speed = 64.0; sfx = "ashfox:sword_slash"; }
+  meta weapon : combat_hook.WeaponMeta { weapon_id = "submachine_gun"; kind = rifle; hands = 2; motion_set = "rifle"; socket = "main_hand"; }
+}

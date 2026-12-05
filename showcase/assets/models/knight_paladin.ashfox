@@ -2,14 +2,13 @@ ashfox 1
 model knight_paladin {
   import "std/model/rig/biped" as biped;
   import "std/model/armor/cuirass" as cuirass;
-  import "std/model/armor/shield" as shield;
   import "std/model/cosmetic/cape" as cape;
   import "std/model/face/knight" as knight;
   import "std/model/anatomy/limb" as limb;
-  import "std/model/weapon/staff" as staff;
-  import "std/model/motion/caster" as caster;
-  import "std/model/motion/formation" as formation;
-  import "std/model/motion/gesture" as gest;
+  import "std/model/motion/humanoid/staff" as staff_anim;
+  import "std/model/motion/humanoid/shield" as shield_anim;
+  import "std/model/motion/humanoid/twohand_melee" as twohand_anim;
+  import "std/model/motion/humanoid/gesture" as gest;
   import "std/core/material/crystal" as crystal;
   import "std/core/material/metal" as metal;
   import "std/core/hook/combat" as combat_hook;
@@ -55,20 +54,6 @@ model knight_paladin {
       tone painterly;
     }
   }
-  surface shield_skin: shield.ShieldSurface {
-    material=double;
-    texture atlas {
-      density=2;atlas=(128px,128px);background=void;background_alpha=255;
-      palette{void=#252b36;steel=(#6c7685,#9aa6b8,#d4dfeb);gold=(metal.MetalParams.gold_shadow,metal.MetalParams.gold_base,metal.MetalParams.gold_light);royal=(#264275,#3b68b2,#7aa4e6);}
-      stamp shield_cross{pixels="..gg../gggggg/..gg../..gg..";g=gold;}
-      chart face box{fill=royal;roughness=0.42;metallic=0.35;grain=soft;pattern border{paint=gold;width=1px;edges=all;} face west{stamp shield_cross{at=(2px,4px);protect=true;}}}
-      chart tip box{fill=royal;roughness=0.42;metallic=0.35;grain=soft;}
-      chart rim box{fill=steel;roughness=0.26;metallic=0.88;grain=brushed;}
-      chart boss box{fill=gold;roughness=0.22;metallic=0.92;grain=none;}
-      chart grip box{fill=steel;roughness=0.32;metallic=0.84;grain=brushed;}
-      tone painterly;
-    }
-  }
   surface cape_skin: cape.CapeSurface {
     material=double;
     texture atlas {
@@ -103,20 +88,6 @@ model knight_paladin {
       tone painterly;
     }
   }
-  surface staff_skin: staff.MageStaffSurface {
-    material=double;
-    texture atlas {
-      density=2;atlas=(128px,128px);background=void;background_alpha=255;
-      palette{void=#252b36;oak=(#543723,#825636,#ad7850);gold=(metal.MetalParams.gold_shadow,metal.MetalParams.gold_base,metal.MetalParams.gold_light);sapphire=(crystal.CrystalParams.sapphire_shadow,crystal.CrystalParams.sapphire_base,crystal.CrystalParams.sapphire_light);}
-      chart shaft box{fill=oak;roughness=0.72;grain=wood;pattern stripe{paint=gold;axis=y;period=6px;width=1px;}}
-      chart wrap box{fill=gold;roughness=0.30;metallic=0.85;grain=brushed;}
-      chart ferrule box{fill=gold;roughness=0.24;metallic=0.90;grain=none;}
-      chart cradle box{fill=gold;roughness=0.24;metallic=0.90;grain=brushed;pattern border{paint=oak;width=1px;edges=all;}}
-      chart orb box{fill=sapphire;roughness=0.14;metallic=0.10;grain=soft;pattern gradient{to=gold;axis=y;space=local;soft=0.25;}}
-      chart ring box{fill=gold;roughness=0.24;metallic=0.90;grain=none;}
-      tone painterly;
-    }
-  }
   surface gem_skin: crystal.CrystalSurface {
     material=double;
     texture atlas {
@@ -132,7 +103,6 @@ model knight_paladin {
     provides socket back_cape: biped.CapeMount capacity=one;provides socket chest_armor: cuirass.ChestArmorSocket capacity=one;
     provides socket paul_l: limb.LimbSocket capacity=one;provides socket paul_r: limb.LimbSocket capacity=one;
     provides socket boot_l: limb.LimbSocket capacity=one;provides socket boot_r: limb.LimbSocket capacity=one;
-    provides socket off_hand: shield.OffHandSocket capacity=one;provides socket main_hand: biped.HandGrip capacity=one;
     bind bone root to skeleton.root;bind bone pelvis to skeleton.pelvis;bind bone spine to skeleton.spine;bind bone chest to skeleton.chest;bind bone neck to skeleton.neck;bind bone head to skeleton.head;
     bind bone left_arm to skeleton.left_arm;bind bone left_forearm to skeleton.left_forearm;bind bone left_hand to skeleton.left_hand;
     bind bone right_arm to skeleton.right_arm;bind bone right_forearm to skeleton.right_forearm;bind bone right_hand to skeleton.right_hand;bind bone weapon to skeleton.weapon;
@@ -144,8 +114,6 @@ model knight_paladin {
     bind socket paul_r to bone chest{frame{origin=(4.5u,4.5u,0u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}}
     bind socket boot_l to bone left_shin{frame{origin=(0u,4u,0u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}}
     bind socket boot_r to bone right_shin{frame{origin=(0u,4u,0u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}}
-    bind socket off_hand to bone left_hand{frame{origin=(-0.5u,-1.5u,-0.5u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}}
-    bind socket main_hand to bone weapon{frame{origin=(2.7u,1.5u,-1.5u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}}
     geometry {
       bone root{bone pelvis{
         taper tasset{origin=(-4u,10.2u,-2.5u);size=(8u,4u,5u);top_scale=(1.05,1.05);axis=y;surface=skin.tasset;}
@@ -175,14 +143,10 @@ model knight_paladin {
       cube gorget{origin=(-3u,9u,-3u);size=(6u,2u,6u);surface=skin.trim;}
       cube strap{origin=(-5u,0u,-3.5u);size=(10u,2u,7u);surface=skin.strap;}
       wedge rim_l{origin=(-5u,7u,-3u);size=(1u,2u,6u);slope=east;mirror_x=rim_r;surface=skin.rim;}
-      cube crest_trim{origin=(-2u,6u,-4u);size=(4u,2u,1u);surface=skin.pauldron;}
+      cube crest_trim{origin=(-2u,8u,-4u);size=(4u,2u,1u);surface=skin.pauldron;}
+      cube chest_gem_halo{origin=(-2u,4u,-4u);size=(4u,4u,1u);surface=gem.facet;}
       taper chest_gem{origin=(-1.5u,4.5u,-4.5u);size=(3u,3u,2u);top_scale=(0.55,0.55);axis=z;surface=gem.core;}
     }}
-  }
-  component PaladinShield {
-    requires socket mount: shield.OffHandSocket;requires surface skin: shield.ShieldSurface;requires surface gem: crystal.CrystalSurface;
-    bind socket mount to bone root{frame{origin=(0u,0u,0u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}}
-    geometry{bone root{cube board{origin=(-2.5u,-3u,-4u);size=(2u,8u,8u);surface=skin.face;} taper lower_tip{origin=(-2.5u,-7u,-4u);size=(2u,4u,8u);top_scale=(1.0,0.35);axis=y;surface=skin.tip;} cube rim_front{origin=(-2.5u,-3u,-5u);size=(2u,8u,1u);surface=skin.rim;} cube boss_plate{origin=(-3u,0u,-1.5u);size=(1u,3u,3u);surface=skin.boss;} cube grip_bar{origin=(-0.5u,-1u,-1u);size=(1u,4u,2u);surface=skin.grip;} taper boss_gem{origin=(-3.8u,0u,-1u);size=(2u,2u,2u);top_scale=(0.5,0.5);axis=x;surface=gem.facet;}}}
   }
   motion idle for biped.BipedRig {
     duration=2.4s;fps=24;loop=loop;rest_relative=true;
@@ -205,16 +169,13 @@ model knight_paladin {
     cue 0.4s vfx "holy_aura" at weapon_tip;
   }
   settings{density=16;forward=north;profile=creature;}
-  skeleton=biped.BipedSkeleton;motions=[idle,caster.staff_cast,caster.channel_loop,caster.area_burst,formation.shield_block_hold,formation.spear_brace,gest.biped_point_command];
+  skeleton=biped.BipedSkeleton;motions=[idle,staff_anim.staff_cast,staff_anim.channel_loop,staff_anim.area_burst,shield_anim.shield_block_hold,twohand_anim.spear_brace,gest.biped_point_command];
   use PaladinBody as body{skeleton=biped.BipedRig;skin=paladin_skin;visor=knight.knight_visor;}
   use PaladinChestArmor as chest_plate{skin=cuirass_skin;gem=gem_skin;}
-  use PaladinShield as buckler{skin=shield_skin;gem=gem_skin;}
   use cape.ClothCape as cloak{skin=cape_skin;}
   use limb.SculptedPauldronLeft as paul_l{skin=pauldron_skin;} use limb.SculptedPauldronRight as paul_r{skin=pauldron_skin;}
   use limb.WarriorBoot as boot_l{skin=boot_skin;} use limb.WarriorBoot as boot_r{skin=boot_skin;}
-  use staff.MageStaff as holy_staff{skin=staff_skin;}
-  connect body.chest_armor->chest_plate.mount;connect body.off_hand->buckler.mount;connect body.back_cape->cloak.mount;
-  connect body.paul_l->paul_l.mount;connect body.paul_r->paul_r.mount;connect body.boot_l->boot_l.mount;connect body.boot_r->boot_r.mount;connect body.main_hand->holy_staff.grip;
-  anchor holy_muzzle:combat_hook.ProjectileMuzzle{bone=weapon;at=(0u,14u,0u);projectile_id="ashfox:sun_bolt";speed=26.0;sfx="ashfox:magic_cast";}
+  connect body.chest_armor->chest_plate.mount;connect body.back_cape->cloak.mount;
+  connect body.paul_l->paul_l.mount;connect body.paul_r->paul_r.mount;connect body.boot_l->boot_l.mount;connect body.boot_r->boot_r.mount;
   meta paladin_ai:combat_hook.CombatStateMeta{aggro_range=20.0;leash_range=44.0;attack_cooldown=1.6s;}
 }

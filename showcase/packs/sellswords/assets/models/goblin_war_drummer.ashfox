@@ -3,9 +3,9 @@ ashfox 1
 // war drum slung on the belly, beaten with twin bone mallets; harness/motions from goblin_drummer_kit.
 model goblin_war_drummer {
   import "std/model/rig/biped" as biped;
-  import "std/model/motion/gesture" as gesture;
-  import "std/model/motion/lifecycle" as life;
-  import "std/model/motion/locomotion" as loco;
+  import "std/model/motion/humanoid/locomotion" as loco;
+  import "std/model/motion/humanoid/lifecycle" as life;
+  import "std/model/motion/humanoid/gesture" as gesture;
   import "std/core/hook/combat" as combat_hook;
   import "std/core/hook/loot" as loot_hook;
   import "std/core/hook/support" as support_hook;
@@ -25,7 +25,7 @@ model goblin_war_drummer {
   preview run { azimuth=60; elevation=10; width=640; height=640; zoom=1.2; clip="biped_run"; time=0.18; }
   preview far { azimuth=30; elevation=30; width=200; height=200; zoom=0.7; clip="drum_beat"; time=0.25; }
   preview bash_hit { azimuth=70; elevation=10; width=640; height=640; zoom=1.2; clip="mallet_bash"; time=0.44; }
-  skeleton=biped.BipedSkeleton;
+  skeleton=biped.GoblinBipedSkeleton;
   motions=[
     dk.idle,
     dk.drum_march,
@@ -41,10 +41,6 @@ model goblin_war_drummer {
 
   use kit.GoblinBody(shoulder_scale=1.1) as body { skeleton=biped.BipedRig; skin=ds.drummer_skin; }
   use dk.DrumHarness as harness { skeleton=biped.BipedRig; skin=ds.war_drum; }
-  use dk.DrumMallet(splay=-0.6) as mallet_r { skin=ds.bone_mallet; }
-  use dk.DrumMallet(splay=0.6) as mallet_l { skin=ds.bone_mallet; }
-  connect body.gear_hand -> mallet_r.grip;
-  connect body.off_hand_mount -> mallet_l.grip;
 
   hitzone head { bone=head; shape=box; multiplier=2.0; tag=headshot; }
   hitzone torso { bone=chest; shape=capsule; multiplier=1.0; tag=body; }
