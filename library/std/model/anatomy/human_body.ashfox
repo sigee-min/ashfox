@@ -108,17 +108,17 @@ rotation=(4deg,0deg,0deg);
 surface=skin.chest_detail;
 }
 cube shoulder_cap_l{
-origin=(-8.5u *build_width,21.4u,-2.5u);
-size=(5u *build_width,3u,5u);
-pivot=(-6u *build_width,22.9u,0u);
-rotation=(0deg,0deg,6deg);
+origin=(-6.5u *build_width,20.8u,-2u);
+size=(3u *build_width,3u,4u);
+pivot=(-5u *build_width,22.3u,0u);
+rotation=(0deg,0deg,8deg);
 mirror_x=shoulder_cap_r;
 surface=skin.shoulder;
 }
 bone neck{
 cube neck_col{
-origin=(-1.5u *head_scale,23.8u,-1.5u *head_scale);
-size=(3u *head_scale,1u,3u *head_scale);
+origin=(-1.5u *head_scale,23.2u,-1.5u *head_scale);
+size=(3u *head_scale,2u,3u *head_scale);
 surface=skin.neck;
 }
 bone head{
@@ -133,8 +133,8 @@ size=(7u *head_scale,1u *head_scale,7u *head_scale);
 surface=skin.jaw;
 }
 cube brow_ridge{
-origin=(-4u *head_scale,30.8u,-4.25u *head_scale);
-size=(8u *head_scale,1u *head_scale,1u *head_scale);
+origin=(-3.5u *head_scale,29.8u,-4.25u *head_scale);
+size=(7u *head_scale,1u *head_scale,1u *head_scale);
 surface=skin.brow;
 }
 cube ear_l{
