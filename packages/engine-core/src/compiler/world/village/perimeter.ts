@@ -315,3 +315,86 @@ export const isLandUseValidForProp = (
   if (lu === 'village_road') return false;
   return allowPlaza ? lu === 'village_plaza' || lu === 'village_yard' : lu === 'village_yard';
 };
+
+/** Places market stalls/crates on market_ward frontages and wells/benches in shared block courtyards. */
+export const placeMarketAndCourtyardProps = (
+  ctx: PropPlacementCtx,
+  addProp: AddVillagePropFn,
+): void => {
+  if (ctx.village.dressing === 'low') return;
+  let marketIdx = 0;
+  for (const parcel of ctx.village.parcels) {
+    if (parcel.parcelKind === 'courtyard') {
+      addProp(ctx, {
+        id: `courtyard_well_${parcel.id}`,
+        kind: 'well',
+        asset: 'village_well',
+        pos: parcel.center,
+        facingDeg: 0,
+        scale: 0.9,
+        radius: 1.2,
+      });
+      continue;
+    }
+    if (parcel.districtRole !== 'market_ward') continue;
+    marketIdx += 1;
+    if (marketIdx % 2 === 1) {
+      const [a, b] = parcel.frontageEdge;
+      const mx = (a[0] + b[0]) * 0.5;
+      const mz = (a[1] + b[1]) * 0.5;
+      addProp(ctx, {
+        id: `market_stall_${parcel.id}`,
+        kind: 'market_stall',
+        asset: 'market_stall',
+        pos: [mx, mz],
+        facingDeg: parcel.streetFacingDeg,
+        scale: 1,
+        radius: 1.3,
+      });
+    }
+  }
+};
+
+/** Places dry-stone/timber fences, gardens, woodpiles, and carts bounding wide rural homestead lots. */
+export const placeRuralHomesteadFences = (
+  ctx: PropPlacementCtx,
+  addProp: AddVillagePropFn,
+): void => {
+  if (ctx.village.dressing === 'low') return;
+  for (const parcel of ctx.village.parcels) {
+    if (parcel.parcelKind !== 'rural_homestead' && parcel.parcelKind !== 'farmland_plot') continue;
+    const pts = parcel.boundary;
+    for (let i = 0; i < pts.length; i += 1) {
+      const a = pts[i]!;
+      const b = pts[(i + 1) % pts.length]!;
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len < 4) continue;
+      const segs = Math.min(4, Math.max(2, Math.floor(len / 4.5)));
+      addFenceRun(
+        ctx,
+        addProp,
+        `rural_fence_${parcel.id}_${i}`,
+        [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5],
+        [b[0] - a[0], b[1] - a[1]],
+        parcel.streetFacingDeg,
+        segs,
+      );
+    }
+    if (parcel.parcelKind === 'rural_homestead') {
+      const rad = (parcel.streetFacingDeg * Math.PI) / 180;
+      const [rx, rz] = [Math.cos(rad), -Math.sin(rad)];
+      addProp(ctx, {
+        id: `rural_wood_${parcel.id}`,
+        kind: 'crates',
+        asset: 'village_crates',
+        pos: [
+          parcel.center[0] + rx * (parcel.width * 0.25),
+          parcel.center[1] + rz * (parcel.width * 0.25),
+        ],
+        facingDeg: parcel.streetFacingDeg,
+        scale: 1,
+        radius: 0.9,
+      });
+    }
+  }
+};

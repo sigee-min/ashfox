@@ -72,12 +72,15 @@ world frostspire_basin {
 
   settlement greenvale {
     at = (-56, 46);
-    radius = 24;
-    safe_zone = 28;
+    radius = 34;
+    safe_zone = 38;
     flatten { blend = 14; elevation = 7; }
+    tier = village;
+    palette = timber_stone;
     plan = main_street;
     center = well;
     dressing = high;
+    districts = [civic_plaza, rural_homestead, outskirts_farmland];
     buildings {
       tavern as north_tavern { offset = (-14, 0, -6); facing = south; }
       blacksmith as vale_forge { offset = (12, 0, 4); facing = west; }

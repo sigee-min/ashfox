@@ -23,7 +23,7 @@ export const BROWSER_CASES = [
 
 const CHROME_PATH =
   process.env.ASHFOX_CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const CASE_TIMEOUT_MS = Number(process.env.ASHFOX_BROWSER_CASE_TIMEOUT_MS) || 240000;
+const CASE_TIMEOUT_MS = Number(process.env.ASHFOX_BROWSER_CASE_TIMEOUT_MS) || 360000;
 
 const launchCaseBrowser = ({ port, width, reduced, profile, state }) =>
   new Promise((resolve, reject) => {

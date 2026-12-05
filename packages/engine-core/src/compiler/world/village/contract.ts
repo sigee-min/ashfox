@@ -1,11 +1,26 @@
 import type { SourceSpan } from '../../../project/source/contract';
 import type {
+  WorldDistrictRole,
+  WorldSettlementPalette,
+  WorldSettlementTier,
   WorldVillageCenter,
   WorldVillageDressing,
   WorldVillagePlan,
 } from '../../../project/world/contract';
 import { isInsideWorldSquare } from '../../../project/world/validate';
-import type { WorldCompiledPlacement } from '../contract';
+import type {
+  WorldBoxCollider,
+  WorldCompiledFarmPlot,
+  WorldCompiledFortification,
+  WorldCompiledParcel,
+  WorldCompiledPlacement,
+  WorldCompiledQuay,
+  WorldCompiledRetainingWall,
+  WorldCompiledStaircase,
+  WorldCompiledSynthBuilding,
+  WorldStreetRank,
+  WorldStructureCatalog,
+} from '../contract';
 import { distToPlacementBox, placementCorners } from '../footprint';
 import { sampleGridBilinear } from '../noise';
 
@@ -27,10 +42,63 @@ export interface VillageTerrainEnv {
   readonly seaLevel: number;
 }
 
+export interface StreetNode {
+  readonly id: string;
+  readonly pos: Xz;
+  readonly elevation: number;
+  readonly kind: 'plaza' | 'gate' | 'junction' | 'quay' | 'acropolis' | 'rural';
+}
+
+export interface StreetEdge {
+  readonly id: string;
+  readonly fromId: string;
+  readonly toId: string;
+  readonly rank: WorldStreetRank;
+  readonly width: number;
+  readonly points: readonly Xz[];
+  readonly surface: number;
+  readonly isStepped: boolean;
+}
+
+export interface StreetBlock {
+  readonly id: string;
+  readonly kind: 'urban_block' | 'ribbon_strip' | 'outer_farm';
+  readonly polygon: readonly Xz[];
+  readonly frontageEdges: readonly (readonly [Xz, Xz])[];
+  readonly center: Xz;
+  readonly elevation: number;
+  readonly nearWater: boolean;
+  readonly nearPlaza: boolean;
+  readonly nearAvenue: boolean;
+  readonly outsideGate: boolean;
+  readonly prominence: number;
+  readonly districtRole: WorldDistrictRole;
+}
+
+export interface GateAnchor {
+  readonly id: string;
+  readonly roadName: string;
+  readonly pos: Xz;
+  readonly dir: Xz;
+  readonly roadWidth: number;
+}
+
+export interface StreetGraphPlan {
+  readonly nodes: readonly StreetNode[];
+  readonly edges: readonly StreetEdge[];
+  readonly blocks: readonly StreetBlock[];
+  readonly perimeter: readonly Xz[];
+  readonly gates: readonly GateAnchor[];
+  readonly vistaAxisDeg: number;
+  readonly vistaTarget?: Xz;
+  readonly waterEdgePoints: readonly (readonly [Xz, Xz])[];
+}
+
 export interface PlannedPlacementEntry {
   readonly placement: WorldCompiledPlacement;
   readonly doorThreshold: Xz;
   readonly span: SourceSpan;
+  readonly parcelId?: string;
 }
 
 export interface PlannedVillage {
@@ -41,14 +109,29 @@ export interface PlannedVillage {
   readonly plan: WorldVillagePlan;
   readonly center: WorldVillageCenter;
   readonly dressing: WorldVillageDressing;
+  readonly tier: WorldSettlementTier;
+  readonly fortified: boolean;
+  readonly palette: WorldSettlementPalette;
+  readonly infill: boolean;
   readonly plazaCenter: Xz;
   readonly plazaRadius: number;
   readonly plazaElevation: number;
   readonly mainAxisDeg: number;
+  readonly vistaTarget?: Xz;
+  readonly streetGraph: StreetGraphPlan;
+  readonly parcels: readonly WorldCompiledParcel[];
   readonly entries: readonly PlannedPlacementEntry[];
+  readonly synthBuildings: readonly WorldCompiledSynthBuilding[];
+  readonly retainingWalls: readonly WorldCompiledRetainingWall[];
+  readonly staircases: readonly WorldCompiledStaircase[];
+  readonly fortification?: WorldCompiledFortification;
+  readonly quays: readonly WorldCompiledQuay[];
+  readonly farmPlots: readonly WorldCompiledFarmPlot[];
+  readonly colliders: readonly WorldBoxCollider[];
   readonly incomingDirections: readonly Xz[];
   readonly explicitElevation?: number;
   readonly blendWidth: number;
+  readonly structures?: WorldStructureCatalog;
 }
 
 export const facingToward = (from: Xz, to: Xz): number => {
@@ -81,6 +164,28 @@ export const isWetCell = (env: VillageTerrainEnv, idx: number): boolean => {
   return h <= env.seaLevel + 0.5 || env.riverMask[idx]! >= 0.12 || env.waterLevel[idx]! >= h - 0.1;
 };
 
+/** Ensures any dry cell bordering a river/water cell stays strictly above neighboring waterLevel + 0.4m. */
+export const clampAboveNeighborWater = (env: VillageTerrainEnv, idx: number, h: number): number => {
+  if (isWetCell(env, idx)) return h;
+  const gx = idx % env.gridSize;
+  const gz = (idx - gx) / env.gridSize;
+  let floorH = h;
+  for (const [dx, dz] of [
+    [-1, 0],
+    [1, 0],
+    [0, -1],
+    [0, 1],
+  ] as const) {
+    const [nx, nz] = [gx + dx, gz + dz];
+    if (nx < 0 || nz < 0 || nx >= env.gridSize || nz >= env.gridSize) continue;
+    const nIdx = nz * env.gridSize + nx;
+    if (env.riverMask[nIdx]! >= 0.15) {
+      floorH = Math.max(floorH, Math.ceil(env.waterLevel[nIdx]! + 0.45));
+    }
+  }
+  return floorH;
+};
+
 export const isPointDryAndInBounds = (
   env: VillageTerrainEnv,
   wx: number,
@@ -90,6 +195,24 @@ export const isPointDryAndInBounds = (
   const half = env.size * 0.5 - edgeMargin;
   if (wx < -half || wx >= half || wz < -half || wz >= half) return false;
   return !isWetCell(env, gridCellIndex(env, wx, wz));
+};
+
+export const sampleBaseHeight = (env: VillageTerrainEnv, wx: number, wz: number): number =>
+  sampleGridBilinear(env.baseHeights, env.gridSize, env.size, wx, wz);
+
+export const distToSegment2d = (p: Xz, a: Xz, b: Xz): number => {
+  const vx = b[0] - a[0];
+  const vz = b[1] - a[1];
+  const len2 = vx * vx + vz * vz;
+  const t =
+    len2 > 1e-6 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vz) / len2)) : 0;
+  return Math.hypot(p[0] - (a[0] + vx * t), p[1] - (a[1] + vz * t));
+};
+
+export const hash2d = (x: number, z: number, seed = 17): number => {
+  const h =
+    Math.imul(Math.round(x * 10) ^ Math.imul(Math.round(z * 10), 374761393), 668265263) ^ seed;
+  return ((h ^ (h >>> 13)) >>> 0) / 4294967295;
 };
 
 interface SiteTerrainStats {
@@ -134,7 +257,7 @@ export const measureSiteTerrain = (
   facingDeg: number,
   footprint: readonly [number, number],
 ): SiteTerrainStats => {
-  const grid = scanFootprintGrid(env, cx, cz, facingDeg, footprint, 1.6);
+  const grid = scanFootprintGrid(env, cx, cz, facingDeg, footprint, 1.4);
   const door = doorThresholdOf([cx, cz], facingDeg, footprint, 1.5);
   const inner = [
     [cx, cz] as const,
@@ -144,7 +267,7 @@ export const measureSiteTerrain = (
   let minH = Infinity;
   let maxH = -Infinity;
   for (const [x, z] of inner) {
-    const h = sampleGridBilinear(env.baseHeights, env.gridSize, env.size, x, z);
+    const h = sampleBaseHeight(env, x, z);
     sum += h;
     minH = Math.min(minH, h);
     maxH = Math.max(maxH, h);

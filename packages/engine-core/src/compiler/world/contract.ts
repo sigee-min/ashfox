@@ -3,10 +3,13 @@ import type {
   WorldBridgeStyle,
   WorldCaveKind,
   WorldClimate,
+  WorldDistrictRole,
   WorldEncounterSpec,
   WorldLandmarkKind,
   WorldRoadSurface,
   WorldRouteKind,
+  WorldSettlementPalette,
+  WorldSettlementTier,
   WorldSourceUnit,
   WorldVillageCenter,
   WorldVillageDressing,
@@ -151,9 +154,14 @@ export interface WorldCompiledPlinth {
   readonly cornerBottoms: readonly [number, number, number, number];
 }
 
+export type WorldStreetRank =
+  'avenue' | 'ring' | 'secondary' | 'alley' | 'stepped_alley' | 'quay_walk';
+
 export interface WorldCompiledLane {
   readonly id: string;
   readonly targetAlias?: string;
+  readonly rank?: WorldStreetRank;
+  readonly isStepped?: boolean;
   readonly width: number;
   readonly points: readonly (readonly [number, number, number])[];
 }
@@ -169,16 +177,147 @@ export interface WorldVillageProp {
 }
 
 export interface WorldVillageExclusionMask {
-  readonly kind: 'parcel' | 'plaza' | 'lane' | 'garden';
+  readonly kind: 'parcel' | 'plaza' | 'lane' | 'garden' | 'wall' | 'farm';
   readonly center: readonly [number, number];
   readonly halfSize: readonly [number, number];
   readonly rotationDeg: number;
+}
+
+export type WorldParcelKind =
+  | 'urban_row'
+  | 'civic_lot'
+  | 'citadel_lot'
+  | 'harbor_lot'
+  | 'rural_homestead'
+  | 'farmland_plot'
+  | 'courtyard';
+
+export interface WorldCompiledParcel {
+  readonly id: string;
+  readonly blockId: string;
+  readonly boundary: readonly (readonly [number, number])[];
+  readonly center: readonly [number, number];
+  readonly frontageEdge: readonly [readonly [number, number], readonly [number, number]];
+  readonly streetFacingDeg: number;
+  readonly width: number;
+  readonly depth: number;
+  readonly elevation: number;
+  readonly districtRole: WorldDistrictRole;
+  readonly parcelKind: WorldParcelKind;
+  readonly tierHint: number;
+  readonly occupiedBy?: string;
+}
+
+export type WorldSynthArchetype =
+  'rowhouse_gable' | 'rowhouse_hip' | 'civic_keep' | 'rural_homestead';
+
+export interface WorldCompiledSynthBuilding {
+  readonly id: string;
+  readonly parcelId: string;
+  readonly archetype: WorldSynthArchetype;
+  readonly districtRole: WorldDistrictRole;
+  readonly position: readonly [number, number, number];
+  readonly facingDeg: number;
+  readonly footprint: readonly [number, number];
+  readonly heightM: number;
+  readonly floors: number;
+  readonly baseY: number;
+  readonly bottomY: number;
+  readonly roofPitch: number;
+  readonly jettyDepth: number;
+  readonly wallTint: readonly [number, number, number];
+  readonly roofTint: readonly [number, number, number];
+  readonly hasDormer: boolean;
+  readonly hasChimney: boolean;
+  readonly hasAwning: boolean;
+  readonly hasGableStep: boolean;
+}
+
+export interface WorldCompiledRetainingWall {
+  readonly id: string;
+  readonly start: readonly [number, number];
+  readonly end: readonly [number, number];
+  readonly topY: number;
+  readonly bottomY: number;
+  readonly thickness: number;
+  readonly style: 'masonry' | 'quay';
+}
+
+export interface WorldCompiledStaircase {
+  readonly id: string;
+  readonly start: readonly [number, number, number];
+  readonly end: readonly [number, number, number];
+  readonly width: number;
+  readonly stepCount: number;
+}
+
+export interface WorldCompiledFortification {
+  readonly perimeter: readonly (readonly [number, number])[];
+  readonly wallSegments: readonly {
+    readonly id: string;
+    readonly start: readonly [number, number];
+    readonly end: readonly [number, number];
+    readonly baseY: number;
+    readonly topY: number;
+    readonly thickness: number;
+  }[];
+  readonly towers: readonly {
+    readonly id: string;
+    readonly pos: readonly [number, number];
+    readonly baseY: number;
+    readonly topY: number;
+    readonly radius: number;
+    readonly kind: 'corner' | 'interval' | 'gate_flank';
+  }[];
+  readonly gatehouses: readonly {
+    readonly id: string;
+    readonly roadName: string;
+    readonly pos: readonly [number, number];
+    readonly facingDeg: number;
+    readonly portalWidth: number;
+    readonly baseY: number;
+    readonly topY: number;
+  }[];
+}
+
+export interface WorldCompiledQuay {
+  readonly id: string;
+  readonly start: readonly [number, number];
+  readonly end: readonly [number, number];
+  readonly topY: number;
+  readonly bottomY: number;
+  readonly pierDir?: readonly [number, number];
+  readonly pierLength?: number;
+}
+
+export interface WorldCompiledFarmPlot {
+  readonly id: string;
+  readonly parcelId: string;
+  readonly center: readonly [number, number];
+  readonly facingDeg: number;
+  readonly size: readonly [number, number];
+  readonly elevation: number;
+  readonly cropKind: 'grain' | 'greens' | 'orchard' | 'pasture';
+}
+
+export interface WorldBoxCollider {
+  readonly id: string;
+  readonly kind:
+    'building' | 'wall' | 'tower' | 'gate_pier' | 'gate_lintel' | 'retaining_wall' | 'quay';
+  readonly center: readonly [number, number, number];
+  readonly halfExtents: readonly [number, number, number];
+  readonly yawDeg: number;
 }
 
 interface WorldCompiledVillage {
   readonly plan: WorldVillagePlan;
   readonly center: WorldVillageCenter;
   readonly dressing: WorldVillageDressing;
+  readonly tier?: WorldSettlementTier;
+  readonly fortified?: boolean;
+  readonly palette?: WorldSettlementPalette;
+  readonly vistaAxisDeg?: number;
+  readonly vistaTarget?: readonly [number, number];
   readonly plazaCenter: readonly [number, number];
   readonly plazaRadius: number;
   readonly plazaElevation: number;
@@ -186,6 +325,14 @@ interface WorldCompiledVillage {
   readonly plinths: readonly WorldCompiledPlinth[];
   readonly props: readonly WorldVillageProp[];
   readonly exclusionMasks: readonly WorldVillageExclusionMask[];
+  readonly parcels?: readonly WorldCompiledParcel[];
+  readonly synthBuildings?: readonly WorldCompiledSynthBuilding[];
+  readonly retainingWalls?: readonly WorldCompiledRetainingWall[];
+  readonly staircases?: readonly WorldCompiledStaircase[];
+  readonly fortification?: WorldCompiledFortification;
+  readonly quays?: readonly WorldCompiledQuay[];
+  readonly farmPlots?: readonly WorldCompiledFarmPlot[];
+  readonly colliders?: readonly WorldBoxCollider[];
 }
 
 export interface WorldCompiledSettlement {

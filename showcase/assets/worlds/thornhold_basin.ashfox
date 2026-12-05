@@ -88,9 +88,12 @@ world thornhold_basin {
     radius = 48;
     safe_zone = 52;
     flatten { blend = 16; elevation = 30; }
+    tier = village;
+    palette = timber_stone;
     plan = main_street;
     center = well;
     dressing = high;
+    infill = false;
     buildings {
       stone_chapel as chapel { offset = (4, 0, -32); facing = 0deg; }
       tavern as hold_inn { offset = (-15, 0, -4); facing = 90deg; }

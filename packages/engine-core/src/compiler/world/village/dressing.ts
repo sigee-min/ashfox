@@ -10,6 +10,7 @@ import { isPointInPlacement } from '../footprint';
 import { buildWorldLandUseMask } from '../landUse';
 import { sampleGridBilinear, sampleVoxelColumnElevation } from '../noise';
 import {
+  distToSegment2d,
   gridCellIndex,
   isPointDryAndInBounds,
   type PlannedVillage,
@@ -20,7 +21,9 @@ import {
   isLandUseValidForProp,
   placeLaneLanterns,
   placeLotYardProps,
+  placeMarketAndCourtyardProps,
   placePerimeterFences,
+  placeRuralHomesteadFences,
   type PropPlacementCtx,
 } from './perimeter';
 
@@ -95,16 +98,40 @@ const hitsExistingProp = (
   });
 
 const hitsVillageEntry = (
-  entries: PlannedVillage['entries'],
+  village: PlannedVillage,
   wx: number,
   wz: number,
   propRad: number,
-): boolean =>
-  entries.some(
-    (e) =>
-      isPointInPlacement(e.placement, wx, wz, Math.max(propRad + 0.7, 1.6)) ||
-      Math.hypot(wx - e.doorThreshold[0], wz - e.doorThreshold[1]) < 2.4 + propRad,
-  );
+): boolean => {
+  const pad = Math.max(propRad + 0.7, 1.6);
+  for (const e of village.entries) {
+    if (
+      isPointInPlacement(e.placement, wx, wz, pad) ||
+      Math.hypot(wx - e.doorThreshold[0], wz - e.doorThreshold[1]) < 2.4 + propRad
+    ) {
+      return true;
+    }
+  }
+  for (const b of village.synthBuildings) {
+    if (
+      isPointInPlacement(
+        { position: b.position, facingDeg: b.facingDeg, footprint: b.footprint },
+        wx,
+        wz,
+        pad,
+      )
+    ) {
+      return true;
+    }
+  }
+  for (const t of village.fortification?.towers ?? []) {
+    if (Math.hypot(wx - t.pos[0], wz - t.pos[1]) < t.radius + propRad + 0.8) return true;
+  }
+  for (const w of village.fortification?.wallSegments ?? []) {
+    if (distToSegment2d([wx, wz], w.start, w.end) < w.thickness * 0.5 + propRad + 0.8) return true;
+  }
+  return false;
+};
 
 const isClearSpot = (
   ctx: PropPlacementCtx,
@@ -117,7 +144,7 @@ const isClearSpot = (
 ): boolean => {
   if (!isPointDryAndInBounds(ctx.env, wx, wz, 2) || isSpotWet(ctx.env, wx, wz)) return false;
   if (!isLandUseValidForProp(ctx, wx, wz, allowCenter, allowPlaza)) return false;
-  if (hitsVillageEntry(ctx.village.entries, wx, wz, propRad)) return false;
+  if (hitsVillageEntry(ctx.village, wx, wz, propRad)) return false;
   if (!allowCenter && !isClearOfPaths(ctx, wx, wz, propRad + 0.35)) return false;
   return !hitsExistingProp(ctx.props, wx, wz, propRad, kind);
 };
@@ -193,50 +220,78 @@ const placeCenterFeature = (ctx: PropPlacementCtx): void => {
   });
 };
 
-const placePlazaLanternsAndBenches = (ctx: PropPlacementCtx): void => {
-  const { dressing, plazaCenter, plazaRadius, mainAxisDeg } = ctx.village;
-  const baseAng = (mainAxisDeg * Math.PI) / 180 + Math.PI / 4;
-  const lanternCount = dressing === 'high' ? 6 : dressing === 'medium' ? 4 : 2;
-  const ringR = plazaRadius + 0.8;
-  for (let i = 0; i < lanternCount; i += 1) {
-    const base = baseAng + (i / lanternCount) * Math.PI * 2;
-    for (const jitter of [0, 0.22, -0.22, 0.44, -0.44]) {
+const tryPlacePlazaPropRing = (
+  ctx: PropPlacementCtx,
+  count: number,
+  ringRadius: number,
+  baseAng: number,
+  phase: number,
+  offsets: readonly number[],
+  spec: {
+    readonly prefix: string;
+    readonly kind: WorldVillageProp['kind'];
+    readonly asset: string;
+    readonly radius: number;
+    readonly emitsLight?: boolean;
+  },
+): void => {
+  for (let i = 0; i < count; i += 1) {
+    const base = baseAng + ((i + phase) / count) * Math.PI * 2;
+    for (const jitter of offsets) {
       const ang = base + jitter;
-      if (
-        tryAddProp(ctx, {
-          id: `lantern_plaza_${i + 1}`,
-          kind: 'lantern',
-          asset: 'village_lantern',
-          pos: [plazaCenter[0] + Math.sin(ang) * ringR, plazaCenter[1] + Math.cos(ang) * ringR],
-          facingDeg: ((ang * 180) / Math.PI + 180) % 360,
-          scale: 1,
-          radius: 0.65,
-          emitsLight: true,
-          allowPlaza: true,
-        })
-      ) {
-        break;
-      }
+      const ok = tryAddProp(ctx, {
+        id: `${spec.prefix}_${i + 1}`,
+        kind: spec.kind,
+        asset: spec.asset,
+        pos: [
+          ctx.village.plazaCenter[0] + Math.sin(ang) * ringRadius,
+          ctx.village.plazaCenter[1] + Math.cos(ang) * ringRadius,
+        ],
+        facingDeg: ((ang * 180) / Math.PI + 180) % 360,
+        scale: 1,
+        radius: spec.radius,
+        emitsLight: spec.emitsLight,
+        allowPlaza: true,
+      });
+      if (ok) break;
     }
   }
+};
+
+const placePlazaLanternsAndBenches = (ctx: PropPlacementCtx): void => {
+  const { dressing, plazaRadius, mainAxisDeg } = ctx.village;
+  const baseAng = (mainAxisDeg * Math.PI) / 180 + Math.PI / 4;
+  const lanternCount = dressing === 'high' ? 6 : dressing === 'medium' ? 4 : 2;
+  tryPlacePlazaPropRing(
+    ctx,
+    lanternCount,
+    plazaRadius + 0.8,
+    baseAng,
+    0,
+    [0, 0.22, -0.22, 0.44, -0.44],
+    {
+      prefix: 'lantern_plaza',
+      kind: 'lantern',
+      asset: 'village_lantern',
+      radius: 0.65,
+      emitsLight: true,
+    },
+  );
   if (dressing === 'low') return;
-  const benchCount = dressing === 'high' ? 4 : 2;
-  for (let i = 0; i < benchCount; i += 1) {
-    const ang = baseAng + ((i + 0.5) / benchCount) * Math.PI * 2;
-    tryAddProp(ctx, {
-      id: `bench_plaza_${i + 1}`,
+  tryPlacePlazaPropRing(
+    ctx,
+    dressing === 'high' ? 4 : 2,
+    plazaRadius - 0.6,
+    baseAng,
+    0.5,
+    [0, 0.24, -0.24, 0.48, -0.48],
+    {
+      prefix: 'bench_plaza',
       kind: 'bench',
       asset: 'village_bench',
-      pos: [
-        plazaCenter[0] + Math.sin(ang) * (plazaRadius - 0.6),
-        plazaCenter[1] + Math.cos(ang) * (plazaRadius - 0.6),
-      ],
-      facingDeg: ((ang * 180) / Math.PI + 180) % 360,
-      scale: 1,
       radius: 0.85,
-      allowPlaza: true,
-    });
-  }
+    },
+  );
 };
 
 const placeEntranceSignposts = (ctx: PropPlacementCtx): void => {
@@ -314,6 +369,8 @@ const createDressingContext = (
       plinths: [],
       props: [],
       exclusionMasks: masks,
+      synthBuildings: village.synthBuildings,
+      ...(village.fortification ? { fortification: village.fortification } : {}),
     },
   };
   const settlements = allSettlements
@@ -358,6 +415,8 @@ export const compileVillageDressing = (
   placePlazaLanternsAndBenches(ctx);
   placeLaneLanterns(ctx, tryAddProp);
   placeLotYardProps(ctx, tryAddProp);
+  placeMarketAndCourtyardProps(ctx, tryAddProp);
+  placeRuralHomesteadFences(ctx, tryAddProp);
   placePerimeterFences(ctx, tryAddProp);
   for (const prop of ctx.props) {
     const idx = gridCellIndex(env, prop.position[0], prop.position[2]);

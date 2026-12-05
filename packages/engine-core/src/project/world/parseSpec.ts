@@ -12,11 +12,14 @@ import {
   WORLD_BRIDGE_STYLES,
   WORLD_CAVE_KINDS,
   WORLD_CLIMATES,
+  WORLD_DISTRICT_ROLES,
   WORLD_LANDFORMS,
   WORLD_ROAD_SURFACES,
   WORLD_ROUTE_KINDS,
   WORLD_SCATTER_AVOIDS,
   WORLD_SCATTER_BIOMES,
+  WORLD_SETTLEMENT_PALETTES,
+  WORLD_SETTLEMENT_TIERS,
   WORLD_TERRAIN_EDGES,
   WORLD_VILLAGE_CENTERS,
   WORLD_VILLAGE_DRESSINGS,
@@ -26,11 +29,14 @@ import {
   type WorldBridgeStyle,
   type WorldCaveKind,
   type WorldClimate,
+  type WorldDistrictRole,
   type WorldLandform,
   type WorldRoadSurface,
   type WorldRouteKind,
   type WorldScatterAvoid,
   type WorldScatterBiome,
+  type WorldSettlementPalette,
+  type WorldSettlementTier,
   type WorldTerrainEdge,
   type WorldVillageCenter,
   type WorldVillageDressing,
@@ -369,6 +375,40 @@ export const readVillageDressing = (expr: AshfoxExpr, file: string): WorldVillag
     'village dressing',
     failWorld,
   );
+
+export const readSettlementTier = (expr: AshfoxExpr, file: string): WorldSettlementTier =>
+  assertClosedChoice(
+    readIdent(expr, file, 'settlement tier'),
+    WORLD_SETTLEMENT_TIERS,
+    file,
+    expr.span,
+    'settlement tier',
+    failWorld,
+  );
+
+export const readSettlementPalette = (expr: AshfoxExpr, file: string): WorldSettlementPalette =>
+  assertClosedChoice(
+    readIdent(expr, file, 'settlement palette'),
+    WORLD_SETTLEMENT_PALETTES,
+    file,
+    expr.span,
+    'settlement palette',
+    failWorld,
+  );
+
+export const readDistrictList = (expr: AshfoxExpr, file: string): readonly WorldDistrictRole[] => {
+  const items = expr.kind === 'list' ? expr.elements : [expr];
+  return items.map((el) =>
+    assertClosedChoice(
+      readIdent(el, file, 'district role'),
+      WORLD_DISTRICT_ROLES,
+      file,
+      el.span,
+      'district role',
+      failWorld,
+    ),
+  );
+};
 
 export const readCoord2Or3 = (
   expr: AshfoxExpr,

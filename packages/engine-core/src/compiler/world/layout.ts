@@ -354,6 +354,83 @@ const markPlacementCells = (
   }
 };
 
+const markFortCells = (
+  out: Uint8Array,
+  s: WorldCompiledSettlement,
+  gridSize: number,
+  size: number,
+  margin: number,
+): void => {
+  for (const t of s.village?.fortification?.towers ?? []) {
+    markPlacementCells(
+      out,
+      {
+        settlement: s.name,
+        structure: 'tower',
+        alias: t.id,
+        position: [t.pos[0], t.baseY, t.pos[1]],
+        facingDeg: 0,
+        footprint: [t.radius * 2, t.radius * 2],
+        padElevation: t.baseY,
+        maxClearanceDelta: 0,
+      },
+      gridSize,
+      size,
+      margin,
+    );
+  }
+  for (const w of s.village?.fortification?.wallSegments ?? []) {
+    const len = Math.hypot(w.end[0] - w.start[0], w.end[1] - w.start[1]);
+    const yaw =
+      ((Math.atan2(w.end[0] - w.start[0], w.end[1] - w.start[1]) * 180) / Math.PI + 360) % 360;
+    markPlacementCells(
+      out,
+      {
+        settlement: s.name,
+        structure: 'wall',
+        alias: w.id,
+        position: [(w.start[0] + w.end[0]) * 0.5, w.baseY, (w.start[1] + w.end[1]) * 0.5],
+        facingDeg: yaw,
+        footprint: [w.thickness, len],
+        padElevation: w.baseY,
+        maxClearanceDelta: 0,
+      },
+      gridSize,
+      size,
+      margin,
+    );
+  }
+};
+
+const markSettlementStructures = (
+  out: Uint8Array,
+  s: WorldCompiledSettlement,
+  gridSize: number,
+  size: number,
+  margin: number,
+): void => {
+  for (const p of s.placements) markPlacementCells(out, p, gridSize, size, margin);
+  for (const b of s.village?.synthBuildings ?? []) {
+    markPlacementCells(
+      out,
+      {
+        settlement: s.name,
+        structure: b.archetype,
+        alias: b.id,
+        position: b.position,
+        facingDeg: b.facingDeg,
+        footprint: b.footprint,
+        padElevation: b.baseY,
+        maxClearanceDelta: 0,
+      },
+      gridSize,
+      size,
+      margin,
+    );
+  }
+  markFortCells(out, s, gridSize, size, margin);
+};
+
 /** Grid cells covered by any oriented structure footprint plus `margin`: impassable to road A*. */
 const markBuildingCells = (
   settlements: readonly WorldCompiledSettlement[],
@@ -362,9 +439,7 @@ const markBuildingCells = (
   margin: number,
 ): Uint8Array => {
   const out = new Uint8Array(gridSize * gridSize);
-  for (const s of settlements) {
-    for (const p of s.placements) markPlacementCells(out, p, gridSize, size, margin);
-  }
+  for (const s of settlements) markSettlementStructures(out, s, gridSize, size, margin);
   return out;
 };
 
