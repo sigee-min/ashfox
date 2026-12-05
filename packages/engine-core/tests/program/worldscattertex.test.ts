@@ -118,10 +118,18 @@ const inAnyPropSlot = (u: number, v: number): boolean =>
     ([u0, v0, u1, v1]) => u >= u0 - 1e-5 && u <= u1 + 1e-5 && v >= v0 - 1e-5 && v <= v1 + 1e-5,
   );
 
-const verifyScatterChunk = (glb: Uint8Array, label: string, seen: Set<string>): void => {
+const verifyScatterChunk = (glb: Uint8Array, label: string, seen: Set<string>): number => {
   const { doc, bin } = parseGlb(glb);
+  const lod0Base = doc.meshes[0]?.name;
+  let lod0Draws = 0;
   for (const mesh of doc.meshes) {
+    const isLod0 =
+      mesh.name === lod0Base ||
+      mesh.name === `${lod0Base}_water` ||
+      mesh.name === `${lod0Base}_flora`;
+    if (isLod0) lod0Draws += mesh.primitives.length;
     if (!mesh.name?.startsWith('scatter_')) continue;
+    lod0Draws += mesh.primitives.length;
     seen.add(mesh.name);
     for (const prim of mesh.primitives) {
       const a = prim.attributes;
@@ -189,6 +197,7 @@ const verifyScatterChunk = (glb: Uint8Array, label: string, seen: Set<string>): 
       }
     }
   }
+  return lod0Draws;
 };
 
 const FOREST_WORLD = `ashfox 1
@@ -256,7 +265,12 @@ const run = async (): Promise<void> => {
     const seen = new Set<string>();
     const files = new Map(bundle.textures.map((t) => [t.path, t.bytes]));
     for (const chunk of bundle.chunks) {
-      verifyScatterChunk(chunk.glbBytes, `${label}/${chunk.glbPath}`, seen);
+      const lod0Draws = verifyScatterChunk(chunk.glbBytes, `${label}/${chunk.glbPath}`, seen);
+      assert.equal(
+        chunk.meta.drawCallsLod0,
+        lod0Draws,
+        `${label}/${chunk.glbPath} drawCallsLod0 must match emitted LOD0 + scatter primitives`,
+      );
       const rep = await validator.validateBytes(chunk.glbBytes, {
         externalResourceFunction: async (uri) => files.get(`chunks/${uri}`) ?? new Uint8Array(),
       });

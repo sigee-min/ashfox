@@ -342,6 +342,32 @@ for (const tile of ['grass_top', 'dirt', 'dirt_path']) {
   assert.ok(sd / mean < 0.16, `${tile} luma CV ${(sd / mean).toFixed(3)} must stay < 0.16`);
 }
 
+// Continuous 4-window rock/cliff/basalt/cave families wrap seamlessly across both horizontal & vertical window joins.
+for (const family of Object.values(TERRAIN_TILE_FAMILIES)) {
+  for (let w = 0; w < 4; w += 1) {
+    const cur = surfaces.get(family[w]!)!;
+    const right = surfaces.get(family[(w + 1) % 4]!)!;
+    const above = surfaces.get(family[(w + 2) % 4]!)!;
+    let [sumHJoin, sumHInner, sumVJoin, sumVInner] = [0, 0, 0, 0];
+    for (let i = 0; i < 128; i += 1) {
+      sumHJoin += Math.abs(cur.height[i * 128 + 127]! - right.height[i * 128]!);
+      sumHInner += Math.abs(cur.height[i * 128 + 127]! - cur.height[i * 128 + 126]!);
+      sumVJoin += Math.abs(cur.height[i]! - above.height[127 * 128 + i]!);
+      sumVInner += Math.abs(cur.height[i]! - cur.height[128 + i]!);
+    }
+    const hSeamExcess = (sumHJoin - sumHInner) / 128;
+    const vSeamExcess = (sumVJoin - sumVInner) / 128;
+    assert.ok(
+      hSeamExcess < 0.04,
+      `${family[w]}->right height seam excess ${hSeamExcess.toFixed(3)}`,
+    );
+    assert.ok(
+      vSeamExcess < 0.04,
+      `${family[w]}->above height seam excess ${vSeamExcess.toFixed(3)}`,
+    );
+  }
+}
+
 console.log(
   `worldatlas64: ${TERRAIN_ATLAS_TILES.length} terrain + ${PROP_SURFACE_ROLES.length} prop roles (${ATLAS_SLOT_COUNT} slots, ${SPEC.width}x${SPEC.height}) verified`,
 );
