@@ -223,7 +223,7 @@ jobs:
           wait "$checks_pid"
           wait "$browser_pid"
 
-  site-docs-skill:
+  site-docs-demo:
     needs: [changes]
     runs-on: ubuntu-latest
     steps:
