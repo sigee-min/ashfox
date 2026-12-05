@@ -1,0 +1,176 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import {
+  WORLD_GRADE_FRAGMENT_GLSL,
+  WORLD_GRADE_SHADER_SPEC,
+  WORLD_GRADE_VERTEX_GLSL,
+} from '@ashfox/engine-core/exports/worldSdk';
+
+interface WorldPostChain {
+  render(camera: THREE.Camera): boolean;
+  setSize(w: number, h: number): void;
+  setEnabled(next: boolean): void;
+  isEnabled(): boolean;
+  dispose(): void;
+}
+
+interface PostState {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene: THREE.Scene;
+  readonly size: THREE.Vector2;
+  composer: EffectComposer | null;
+  renderPass: RenderPass | null;
+  gtao: GTAOPass | null;
+  disposables: { dispose?: () => void }[];
+  enabled: boolean;
+  savedTone: THREE.ToneMapping | null;
+  savedExposure: number | null;
+}
+
+const createGradePass = (): ShaderPass =>
+  new ShaderPass({
+    name: WORLD_GRADE_SHADER_SPEC.name,
+    uniforms: {
+      tDiffuse: { value: null },
+      uVibrance: { value: WORLD_GRADE_SHADER_SPEC.vibrance },
+      uContrast: { value: WORLD_GRADE_SHADER_SPEC.contrast },
+      uShadowTint: { value: new THREE.Color(WORLD_GRADE_SHADER_SPEC.shadowTint) },
+      uHighlightTint: { value: new THREE.Color(WORLD_GRADE_SHADER_SPEC.highlightTint) },
+      uVignette: { value: WORLD_GRADE_SHADER_SPEC.vignette },
+    },
+    vertexShader: WORLD_GRADE_VERTEX_GLSL,
+    fragmentShader: WORLD_GRADE_FRAGMENT_GLSL,
+  });
+
+const createGtaoPass = (
+  scene: THREE.Scene,
+  camera: THREE.Camera,
+  w: number,
+  h: number,
+): GTAOPass => {
+  const gtao = new GTAOPass(scene, camera, Math.max(1, w * 0.5), Math.max(1, h * 0.5));
+  gtao.output = GTAOPass.OUTPUT.Default;
+  gtao.blendIntensity = WORLD_GRADE_SHADER_SPEC.gtaoBlendIntensity;
+  gtao.updateGtaoMaterial({
+    radius: WORLD_GRADE_SHADER_SPEC.gtaoRadius,
+    distanceExponent: WORLD_GRADE_SHADER_SPEC.gtaoDistanceExponent,
+    thickness: WORLD_GRADE_SHADER_SPEC.gtaoThickness,
+    scale: WORLD_GRADE_SHADER_SPEC.gtaoScale,
+    samples: WORLD_GRADE_SHADER_SPEC.gtaoSamples,
+    distanceFallOff: WORLD_GRADE_SHADER_SPEC.gtaoDistanceFalloff,
+    screenSpaceRadius: false,
+  });
+  gtao.updatePdMaterial({
+    lumaPhi: 10,
+    depthPhi: 2,
+    normalPhi: 3,
+    radius: 5,
+    rings: 2,
+    samples: 12,
+  });
+  return gtao;
+};
+
+const applyPostTone = (st: PostState, on: boolean): void => {
+  if (on) {
+    if (st.savedTone === null) {
+      st.savedTone = st.renderer.toneMapping;
+      st.savedExposure = st.renderer.toneMappingExposure;
+    }
+    st.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    st.renderer.toneMappingExposure = WORLD_GRADE_SHADER_SPEC.acesExposure;
+    return;
+  }
+  if (st.savedTone === null) return;
+  st.renderer.toneMapping = st.savedTone;
+  st.renderer.toneMappingExposure = st.savedExposure ?? 1;
+  st.savedTone = null;
+  st.savedExposure = null;
+};
+
+const buildPostComposer = (st: PostState, camera: THREE.Camera): void => {
+  st.renderer.getSize(st.size);
+  const pr = st.renderer.getPixelRatio();
+  const target = new THREE.WebGLRenderTarget(
+    Math.max(1, st.size.x * pr),
+    Math.max(1, st.size.y * pr),
+    { type: THREE.HalfFloatType, samples: 4 },
+  );
+  st.composer = new EffectComposer(st.renderer, target);
+  st.composer.setPixelRatio(pr);
+  st.composer.setSize(st.size.x, st.size.y);
+  st.renderPass = new RenderPass(st.scene, camera);
+  st.gtao = createGtaoPass(st.scene, camera, st.size.x, st.size.y);
+  const bloom = new UnrealBloomPass(
+    new THREE.Vector2(st.size.x, st.size.y),
+    WORLD_GRADE_SHADER_SPEC.bloomStrength,
+    WORLD_GRADE_SHADER_SPEC.bloomRadius,
+    WORLD_GRADE_SHADER_SPEC.bloomThreshold,
+  );
+  const grade = createGradePass();
+  const output = new OutputPass();
+  st.composer.addPass(st.renderPass);
+  st.composer.addPass(st.gtao);
+  st.composer.addPass(bloom);
+  st.composer.addPass(grade);
+  st.composer.addPass(output);
+  st.disposables = [target, st.renderPass, st.gtao, bloom, grade, output];
+};
+
+/**
+ * Mounts the canonical `@ashfox/engine-core` Three.js outdoor post chain:
+ * half-res GTAO, restrained HDR bloom, linear color grading, and ACES tone mapping.
+ */
+export const createWorldPost = (
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+): WorldPostChain => {
+  const st: PostState = {
+    renderer,
+    scene,
+    size: new THREE.Vector2(),
+    composer: null,
+    renderPass: null,
+    gtao: null,
+    disposables: [],
+    enabled: false,
+    savedTone: null,
+    savedExposure: null,
+  };
+  return {
+    render(camera) {
+      if (!st.enabled || !camera) return false;
+      applyPostTone(st, true);
+      if (!st.composer) buildPostComposer(st, camera);
+      st.renderPass!.camera = camera;
+      st.gtao!.camera = camera;
+      st.composer!.render();
+      return true;
+    },
+    setSize(w, h) {
+      if (!st.composer) return;
+      st.composer.setPixelRatio(st.renderer.getPixelRatio());
+      st.composer.setSize(w, h);
+      st.gtao?.setSize(Math.max(1, w * 0.5), Math.max(1, h * 0.5));
+    },
+    setEnabled(next) {
+      st.enabled = Boolean(next);
+      applyPostTone(st, st.enabled);
+    },
+    isEnabled: () => st.enabled,
+    dispose() {
+      applyPostTone(st, false);
+      st.composer?.dispose();
+      for (const item of st.disposables) item.dispose?.();
+      st.disposables = [];
+      st.composer = null;
+      st.renderPass = null;
+      st.gtao = null;
+    },
+  };
+};

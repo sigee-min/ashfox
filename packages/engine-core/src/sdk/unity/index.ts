@@ -8,6 +8,7 @@ import { CS_SPRITE_METHODS, CS_SPRITE_TYPES } from './sprite';
 import { CS_VFX_FIELDS, CS_VFX_METHODS } from './vfx';
 import { CS_VFX_BLEND_METHODS, CS_VFX_BLEND_TYPES } from './vfxBlend';
 import { CS_WORLD_FIELDS, CS_WORLD_METHODS, CS_WORLD_TYPES } from './world';
+import { CS_WORLD_SKY_SHADER } from './worldAtmo';
 import { CS_WORLD_WATER_SHADER } from './worldWater';
 
 const UNITY_RUNTIME_TYPES: readonly string[] = [
@@ -245,6 +246,11 @@ const emitUnitySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
       target: 'unity',
       fileName: 'AshfoxWorldWater.shader',
       content: CS_WORLD_WATER_SHADER,
+    }),
+    Object.freeze({
+      target: 'unity',
+      fileName: 'AshfoxWorldSky.shader',
+      content: CS_WORLD_SKY_SHADER,
     }),
   ]);
 };

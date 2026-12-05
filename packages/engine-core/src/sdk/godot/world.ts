@@ -5,6 +5,7 @@
  */
 import { DEFAULT_ASHFOX_SETTINGS } from '../../settings';
 import { ENCOUNTER_SEED_MIX, ENCOUNTER_XORSHIFT } from '../encounterRoll';
+import { GD_WORLD_ATMO_FIELDS, GD_WORLD_ATMO_METHODS } from './worldAtmo';
 
 const [XA, XB, XC] = ENCOUNTER_XORSHIFT;
 
@@ -22,6 +23,7 @@ export const GD_WORLD_LINES: readonly string[] = [
   '\tvar _water_time: float = 0.0',
   '\tvar _flora_time: float = 0.0',
   '\tvar _disposed: bool = false',
+  ...GD_WORLD_ATMO_FIELDS,
   '',
   '\tfunc _init(data: Dictionary, dir_path: String, parent_node: Node) -> void:',
   '\t\tmanifest = data',
@@ -159,6 +161,7 @@ export const GD_WORLD_LINES: readonly string[] = [
   '\t\tfor s in manifest.get("worldState", {}).get("timeStages", []):',
   '\t\t\tif str(s.get("stage", "")) == stage:',
   '\t\t\t\tactive_time_stage = stage',
+  '\t\t\t\t_apply_atmosphere_stage()',
   '\t\t\t\treturn s',
   '\t\treturn {}',
   '',
@@ -166,8 +169,11 @@ export const GD_WORLD_LINES: readonly string[] = [
   '\t\tfor w in manifest.get("worldState", {}).get("weatherPresets", []):',
   '\t\t\tif str(w.get("preset", "")) == preset:',
   '\t\t\t\tactive_weather = preset',
+  '\t\t\t\t_apply_atmosphere_stage()',
   '\t\t\t\treturn w',
   '\t\treturn {}',
+  '',
+  ...GD_WORLD_ATMO_METHODS,
   '',
   '\tfunc get_active_night_lights() -> Array:',
   '\t\treturn manifest.get("worldState", {}).get("nightLights", []) if active_time_stage == "night" else []',
