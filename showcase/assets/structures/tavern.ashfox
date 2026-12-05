@@ -138,7 +138,9 @@ structure tavern {
       }
     }
     facade inn_hall.south { arch { at = 8b; width = 2b; height = 3b; frame = timber; lintel = beam; } }
-    facade inn_hall.north { window { symmetric = 2b; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; } }
+    facade inn_hall.north { window { symmetric = 2b; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; lintel = beam; } }
+    facade inn_hall.east { window { at = 3b; width = 2b; height = 2b; y_offset = 1b; glass = glass; } }
+    facade inn_hall.west { window { at = 4b; width = 2b; height = 2b; y_offset = 1b; glass = glass; } }
     facade inn_suite.south { bay_window { at = center; width = 3b; height = 2b; y_offset = 1b; glass = glass; frame = timber; sill = sill; lintel = roof_stair; stained_glass_color = "#ffb347"; } }
     facade inn_suite.east { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; } }
   }

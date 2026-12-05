@@ -215,7 +215,7 @@ const testBareBoxVsRichBuilding = (): void => {
   fillBox(rich.set, [2, 0, 2], [10, 0, 10], 'minecraft:oak_planks');
   fillBox(rich.set, [1, 1, 1], [11, 8, 11], 'minecraft:white_terracotta');
   fillBox(rich.set, [2, 1, 2], [10, 3, 10], 'minecraft:air');
-  fillBox(rich.set, [2, 4, 2], [10, 4, 10], 'minecraft:spruce_planks');
+  fillBox(rich.set, [1, 4, 1], [11, 4, 11], 'minecraft:spruce_planks');
   fillBox(rich.set, [2, 5, 2], [10, 7, 10], 'minecraft:air');
   fillBox(rich.set, [1, 8, 1], [11, 8, 11], 'minecraft:spruce_planks');
   fillBox(rich.set, [0, 9, 0], [12, 9, 12], 'minecraft:spruce_stairs[facing=north,half=bottom]');
@@ -223,18 +223,10 @@ const testBareBoxVsRichBuilding = (): void => {
   rich.set(6, 1, 11, 'minecraft:spruce_door[facing=north,half=lower,hinge=left,open=false]');
   rich.set(6, 2, 11, 'minecraft:spruce_door[facing=north,half=upper,hinge=left,open=false]');
   for (const [wx, wz] of [
-    [3, 11],
-    [9, 11],
-    [3, 1],
-    [9, 1],
-    [1, 4],
-    [1, 8],
-    [11, 4],
-    [11, 8],
-  ] as const) {
-    rich.set(wx, 2, wz, 'minecraft:glass_pane');
-    rich.set(wx, 3, wz, 'minecraft:glass_pane');
-    rich.set(wx, 6, wz, 'minecraft:glass_pane');
+    ...([3, 9] as const).flatMap((x) => ([1, 11] as const).map((z) => [x, z] as const)),
+    ...([1, 11] as const).flatMap((x) => ([4, 8] as const).map((z) => [x, z] as const)),
+  ]) {
+    for (const wy of [2, 3, 6]) rich.set(wx, wy, wz, 'minecraft:glass_pane');
   }
   for (const [cx, cz] of [
     [1, 1],
@@ -367,6 +359,8 @@ const testDualGridMassingAndTrimBonuses = (): void => {
     fillBox(g.set, [1, 7, 1], [9, 7, 9], 'minecraft:stone');
     g.set(5, 1, 9, 'minecraft:spruce_door[facing=north,half=lower,hinge=left,open=false]');
     g.set(5, 2, 9, 'minecraft:spruce_door[facing=north,half=upper,hinge=left,open=false]');
+    g.set(5, 2, 1, 'minecraft:glass_pane');
+    g.set(5, 3, 1, 'minecraft:glass_pane');
     g.set(5, 1, 5, 'minecraft:lantern[hanging=false]');
     return g;
   };
@@ -477,19 +471,19 @@ const testStairHardGates = (): void => {
     if (sealWall) fillBox(g.set, [2, 1, 7], [10, 3, 7], 'minecraft:stone_bricks');
     return evaluateStructureQuality(g.grid, 1, emptyLighting([13, 12, 13]), emptyMesh);
   };
-  const check = (rep: ReturnType<typeof evalStair>, id: string, ok: boolean) =>
-    assert.equal(gateById(rep, id).passed, ok);
   const blocked = evalStair(true, true, false);
-  assert.equal(blocked.passed, false);
-  check(blocked, 'stair_entry_blocked', false);
-  check(blocked, 'stair_exit_blocked', false);
   const disconn = evalStair(false, false, true);
-  assert.equal(disconn.passed, false);
-  check(disconn, 'door_to_stair_disconnected', false);
   const clean = evalStair(false, false, false);
-  check(clean, 'stair_entry_blocked', true);
-  check(clean, 'stair_exit_blocked', true);
-  check(clean, 'door_to_stair_disconnected', true);
+  assert.equal(blocked.passed || disconn.passed, false);
+  for (const [rep, id, ok] of [
+    [blocked, 'stair_entry_blocked', false],
+    [blocked, 'stair_exit_blocked', false],
+    [disconn, 'door_to_stair_disconnected', false],
+    [clean, 'stair_entry_blocked', true],
+    [clean, 'stair_exit_blocked', true],
+    [clean, 'door_to_stair_disconnected', true],
+  ] as const)
+    assert.equal(gateById(rep, id).passed, ok);
 };
 
 testHardGates();

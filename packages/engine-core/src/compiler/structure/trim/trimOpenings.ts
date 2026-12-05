@@ -261,6 +261,54 @@ const emitOpeningHeader = (t: TrimCtx, op: StructureOpeningMeta, prof: TrimProfi
   return runs + emitOpeningKeystone(t, op, hy, prof);
 };
 
+const emitWindowShutters = (t: TrimCtx, op: StructureOpeningMeta, prof: TrimProfile): number => {
+  if (prof.family !== 'medieval') return 0;
+  const { tx, tz, len } = openingSpan(op);
+  const [ox, oz] = OUTWARD[op.wall];
+  const yMax = Math.min(op.to[1], t.ctx.maxY - 1);
+  const backSkip = DIR_BIT[OPPOSITE[op.wall]];
+  const shutterTile = prof.slots.crown.eaveTile;
+  const railTile = prof.slots.opening.jambTile;
+  const side = (x: number, z: number, u0: number, u1: number) =>
+    emitRuns(
+      op.from[1],
+      yMax + 1,
+      (y) => trimSolid(t, x, y, z) && trimVox(t, x + ox, y, z + oz) <= 0,
+      (y0, y1) => {
+        const h16 = (y1 - y0 + 1) * 16;
+        const pos: V3 = [x, y0, z];
+        const smp: V3 = [x + ox, Math.floor((y0 + y1) / 2), z + oz];
+        return (
+          emitOutwardBox(
+            t,
+            pos,
+            op.wall,
+            [0, 1.3, u0, u1, 0.5, h16 - 0.5, shutterTile, backSkip],
+            smp,
+          ) +
+          emitOutwardBox(
+            t,
+            pos,
+            op.wall,
+            [1.3, 1.9, u0 + 0.4, u1 - 0.4, 2.5, 4.0, railTile, backSkip],
+            smp,
+          ) +
+          emitOutwardBox(
+            t,
+            pos,
+            op.wall,
+            [1.3, 1.9, u0 + 0.4, u1 - 0.4, h16 - 4.0, h16 - 2.5, railTile, backSkip],
+            smp,
+          )
+        );
+      },
+    );
+  return (
+    side(op.from[0] - tx, op.from[2] - tz, 8.5, 14.5) +
+    side(op.from[0] + len * tx, op.from[2] + len * tz, 1.5, 7.5)
+  );
+};
+
 /** Emit recessed 3D depth reveals, jambs, stepped headers/keystones, drip sills, and window accents. */
 export const emitWindowAndDoorTrims = (t: TrimCtx): number => {
   let count = 0;
@@ -272,7 +320,8 @@ export const emitWindowAndDoorTrims = (t: TrimCtx): number => {
         emitOpeningJambs(t, op, o.jambTile, o.jambDepth) +
         emitOpeningRecess(t, op, prof) +
         emitOpeningHeader(t, op, prof) +
-        emitWindowExtras(t, op, prof);
+        emitWindowExtras(t, op, prof) +
+        (op.kind === 'window' ? emitWindowShutters(t, op, prof) : 0);
     } else if (op.kind === 'door' || op.kind === 'arch' || op.kind === 'arcade') {
       const tile = op.kind === 'door' ? o.jambTile : o.archTile;
       count +=

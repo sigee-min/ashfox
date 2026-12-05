@@ -259,6 +259,18 @@ assert.ok(
   new Set(highProd.settlements[0]!.placements.map((p) => p.padElevation)).size >= 2,
   'hillside buildings sit on distinct natural contour terrace elevations',
 );
+assert.ok(
+  highVillage.plinths.every((pl) => pl.topY - pl.bottomY >= 0.75),
+  'every building plinth anchors >= 0.75m below pad',
+);
+assert.ok(
+  highVillage.props.some((pr) => pr.kind === 'bench'),
+  'high dressing grounds benches',
+);
+assert.ok(
+  highProd.heightfield.roadSurface.some((s, i) => s === 3 && highProd.heightfield.roadMask[i]! > 0),
+  'village lanes emit gravel curb verge borders',
+);
 
 // 4. Deterministic GLB & QA output.
 const highBundleA = buildWorldGltfBundle(highProd);

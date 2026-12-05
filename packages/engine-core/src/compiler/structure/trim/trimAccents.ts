@@ -6,7 +6,7 @@ import { emitRuns } from '../mesh/greedyMask';
 import { OUTWARD, openingSpan } from '../mesh/subvoxelTrim';
 import { packVoxelKey } from '../tiles/voxelKey';
 import { DIR_BIT, emitOutwardBox, trimSolid, trimVox, type TrimCtx, type V3 } from './trimEaves';
-import { resolveRoomTrimProfile, resolveTrimProfileAt, type TrimProfile } from './trimProfile';
+import { resolveRoomTrimProfile, type TrimProfile } from './trimProfile';
 
 const isOpeningCell = (
   openings: readonly StructureOpeningMeta[],
@@ -237,60 +237,12 @@ const emitRoomFoundationVents = (t: TrimCtx, r: StructureRoomMeta, seen: Set<num
   return count;
 };
 
-const isGableCenterCell = (
-  t: TrimCtx,
-  x: number,
-  y: number,
-  z: number,
-  dir: CardinalFacing,
-): boolean => {
-  const ax = dir === 'north' || dir === 'south';
-  const [tx, tz] = [ax ? 1 : 0, ax ? 0 : 1];
-  const [ox, oz] = OUTWARD[dir];
-  if (!trimSolid(t, x, y, z) || !trimSolid(t, x, y + 1, z)) return false;
-  if (!trimSolid(t, x - tx, y, z - tz) || !trimSolid(t, x + tx, y, z + tz)) return false;
-  if (trimVox(t, x + ox, y, z + oz) > 0) return false;
-  if (isInteriorRoomAirCell(t.ctx.grid.rooms, x + ox, y, z + oz)) return false;
-  if (isOpeningCell(t.ctx.grid.openings, x, y, z)) return false;
-  const aboveRoom = t.ctx.grid.rooms.some(
-    (r) =>
-      r.enclosed && x >= r.from[0] && x <= r.to[0] && z >= r.from[2] && z <= r.to[2] && y > r.to[1],
-  );
-  if (!aboveRoom) return false;
-  const vTop = trimVox(t, x, y + 2, z);
-  return vTop > 0 && t.ctx.descriptors[vTop]!.shape === 'slab';
-};
-
-const emitGableVentCell = (t: TrimCtx, x: number, y: number, z: number): number => {
-  let count = 0;
-  for (const dir of CARDINALS) {
-    if (!isGableCenterCell(t, x, y, z, dir)) continue;
-    const prof = resolveTrimProfileAt(t.ctx.grid, x, y, z, t.profile);
-    count += emitVentGrille(t, [x, y, z], dir, 0, prof);
-  }
-  return count;
-};
-
-const emitGableVentsAtY = (t: TrimCtx, y: number, w: number, d: number): number => {
-  let count = 0;
-  for (let z = 1; z < d - 1; z += 1) {
-    for (let x = 1; x < w - 1; x += 1) {
-      count += emitGableVentCell(t, x, y, z);
-    }
-  }
-  return count;
-};
-
-/** Emit corner downspouts/conduit pipes, door-flanking sconces, and foundation/gable vents. */
+/** Emit corner downspouts/conduit pipes, door-flanking sconces, and foundation vents. */
 export const emitFacadeAccents = (t: TrimCtx): number => {
-  const [w, _h, d] = t.ctx.grid.size;
   const ventSeen = new Set<number>();
   let count = emitCornerDownspouts(t) + emitEntrySconces(t);
   for (const r of t.ctx.grid.rooms) {
     count += emitRoomFoundationVents(t, r, ventSeen);
-  }
-  for (let y = 3; y < t.ctx.maxY - 2; y += 1) {
-    count += emitGableVentsAtY(t, y, w, d);
   }
   return count;
 };

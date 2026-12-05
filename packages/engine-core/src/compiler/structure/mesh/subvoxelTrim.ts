@@ -137,7 +137,10 @@ export const PERP_DIRS: Readonly<
 };
 
 const isTimberWallTile = (t: string): boolean =>
-  tileSemantics(t).normal === 'plank' || t === 'plaster_white' || t === 'terracotta';
+  tileSemantics(t).normal === 'plank' ||
+  t === 'plaster_white' ||
+  t === 'plaster_cream' ||
+  t === 'terracotta';
 
 export const isChimneyBrickTile = (t: string): boolean =>
   t === 'bricks' || t === 'deepslate_tiles' || t === 'deepslate_bricks';
