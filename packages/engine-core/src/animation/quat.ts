@@ -139,26 +139,34 @@ export const quatToRotVec = (q: Quat): Vec3 => {
 export const quatFromRotVec = (rotVec: Vec3): Quat =>
   quatExp([0.5 * rotVec[0], 0.5 * rotVec[1], 0.5 * rotVec[2]]);
 
-/** Compute SQUAD inner control quaternion s_i from aligned neighbors q_{i-1}, q_i, q_{i+1}. */
-export const computeSquadControl = (prev: Quat, curr: Quat, next: Quat): Quat => {
-  const qPrev = alignQuatHemisphere(curr, prev);
-  const qNext = alignQuatHemisphere(curr, next);
-  const invCurr = conjugateQuat(curr);
-  const logPrev = quatLog(mulQuat(invCurr, qPrev));
-  const logNext = quatLog(mulQuat(invCurr, qNext));
-  const avg: readonly [number, number, number] = [
-    -0.25 * (logPrev[0] + logNext[0]),
-    -0.25 * (logPrev[1] + logNext[1]),
-    -0.25 * (logPrev[2] + logNext[2]),
-  ];
-  return mulQuat(curr, quatExp(avg));
+const clampMonotoneComponent = (din: number, dout: number): number => {
+  if (din * dout <= 0) return 0;
+  const avg = 0.5 * (din + dout);
+  const bound = 3 * Math.min(Math.abs(din), Math.abs(dout));
+  return Math.max(-bound, Math.min(bound, avg));
 };
 
-/** Evaluate SQUAD cubic quaternion spline on segment [q0, q1] with control points [s0, s1]. */
-export const squadQuat = (q0: Quat, q1: Quat, s0: Quat, s1: Quat, t: number): Quat => {
-  const mainArc = slerpQuat(q0, q1, t);
-  const ctrlArc = slerpQuat(s0, s1, t);
-  return slerpQuat(mainArc, ctrlArc, 2 * t * (1 - t));
+/** Compute componentwise Fritsch-Carlson monotone Lie-algebra Hermite tangent in R^3. */
+export const computeMonotoneHermiteTangent = (deltaIn: Vec3, deltaOut: Vec3): Vec3 => [
+  clampMonotoneComponent(deltaIn[0], deltaOut[0]),
+  clampMonotoneComponent(deltaIn[1], deltaOut[1]),
+  clampMonotoneComponent(deltaIn[2], deltaOut[2]),
+];
+
+/** Evaluate Lie-algebra cubic Hermite on SO(3) over [q0, q1] with tangents [m0, m1]. */
+export const hermiteQuat = (q0: Quat, q1: Quat, m0: Vec3, m1: Vec3, u: number): Quat => {
+  const delta = quatToRotVec(mulQuat(conjugateQuat(q0), alignQuatHemisphere(q0, q1)));
+  const u2 = u * u;
+  const u3 = u2 * u;
+  const h10 = u3 - 2 * u2 + u;
+  const h01 = -2 * u3 + 3 * u2;
+  const h11 = u3 - u2;
+  const theta: Vec3 = [
+    h10 * m0[0] + h01 * delta[0] + h11 * m1[0],
+    h10 * m0[1] + h01 * delta[1] + h11 * m1[1],
+    h10 * m0[2] + h01 * delta[2] + h11 * m1[2],
+  ];
+  return mulQuat(q0, quatFromRotVec(theta));
 };
 
 /** Compute shortest-arc rotation aligning vector `from` onto vector `to`. */
@@ -240,19 +248,36 @@ const findQuatSegment = (keys: readonly QuatKey[], t: number): number => {
   return keys.length - 2;
 };
 
-const sampleSquadSegment = (
+const segmentRotDelta = (a: Quat, b: Quat): Vec3 => quatToRotVec(mulQuat(conjugateQuat(a), b));
+
+const hermiteVertexTangent = (aligned: readonly Quat[], idx: number, loopClosed: boolean): Vec3 => {
+  const last = aligned.length - 1;
+  const deltaIn =
+    idx > 0
+      ? segmentRotDelta(aligned[idx - 1]!, aligned[idx]!)
+      : loopClosed
+        ? segmentRotDelta(aligned[last - 1]!, aligned[last]!)
+        : segmentRotDelta(aligned[0]!, aligned[1]!);
+  const deltaOut =
+    idx < last
+      ? segmentRotDelta(aligned[idx]!, aligned[idx + 1]!)
+      : loopClosed
+        ? segmentRotDelta(aligned[0]!, aligned[1]!)
+        : segmentRotDelta(aligned[last - 1]!, aligned[last]!);
+  return computeMonotoneHermiteTangent(deltaIn, deltaOut);
+};
+
+const sampleHermiteSegment = (
   aligned: readonly Quat[],
   idx: number,
   u: number,
   loop: boolean,
 ): Quat => {
   const n = aligned.length;
-  const intervals = n - 1;
-  const prevIdx = idx === 0 ? (loop ? Math.max(0, intervals - 1) : 0) : idx - 1;
-  const nextIdx = idx + 2 < n ? idx + 2 : loop ? Math.min(1, n - 1) : n - 1;
-  const s0 = computeSquadControl(aligned[prevIdx]!, aligned[idx]!, aligned[idx + 1]!);
-  const s1 = computeSquadControl(aligned[idx]!, aligned[idx + 1]!, aligned[nextIdx]!);
-  return squadQuat(aligned[idx]!, aligned[idx + 1]!, s0, s1, u);
+  const loopClosed = loop && n >= 3 && quatAngleDeg(aligned[0]!, aligned[n - 1]!) <= 0.01;
+  const m0 = hermiteVertexTangent(aligned, idx, loopClosed);
+  const m1 = hermiteVertexTangent(aligned, idx + 1, loopClosed);
+  return hermiteQuat(aligned[idx]!, aligned[idx + 1]!, m0, m1, u);
 };
 
 export const sampleQuatKeys = (
@@ -275,7 +300,7 @@ export const sampleQuatKeys = (
   if (dt <= EPS || a.curve?.kind === 'step') return normalizeQuat(a.quat);
   const u = (t - a.time) / dt;
   const aligned = alignChainHemispheres(keys);
-  if (a.curve?.kind === 'smooth') return sampleSquadSegment(aligned, idx, u, loop);
+  if (a.curve?.kind === 'smooth') return sampleHermiteSegment(aligned, idx, u, loop);
   return slerpQuat(aligned[idx]!, aligned[idx + 1]!, evalCurve(a.curve, u));
 };
 

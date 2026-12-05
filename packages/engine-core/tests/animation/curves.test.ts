@@ -3,7 +3,8 @@ import { evaluateCurve, sampleScalarKeys, type ScalarKey } from '../../src/anima
 import {
   IDENTITY_QUAT,
   composeJointQuat,
-  computeSquadControl,
+  computeMonotoneHermiteTangent,
+  hermiteQuat,
   mulQuat,
   quatAngleDeg,
   quatFromEulerXyzDeg,
@@ -11,7 +12,6 @@ import {
   rotateVec3ByQuat,
   sampleQuatKeys,
   slerpQuat,
-  squadQuat,
 } from '../../src/animation/quat';
 import { evaluateBreath, evaluateFlap, evaluatePeriodicSimplex } from '../../src/animation/wave';
 
@@ -71,7 +71,7 @@ assert.ok(
   evaluateCurve({ kind: 'elastic' }, 0) === 0 && evaluateCurve({ kind: 'elastic' }, 1) === 1,
 );
 
-// 4. Quaternion SLERP & SQUAD: no gimbal flip at +-90deg and 360deg
+// 4. Quaternion SLERP & Monotone Lie-Algebra Hermite: no gimbal flip at +-90deg, 360deg, or biped_sprint
 const q0 = quatFromEulerXyzDeg([0, 0, 0]);
 const q90 = quatFromEulerXyzDeg([90, 0, 0]);
 const q180 = quatFromEulerXyzDeg([180, 0, 0]);
@@ -80,7 +80,7 @@ const qMid = slerpQuat(q0, q90, 0.5);
 assert.ok(Math.abs(quatAngleDeg(q0, qMid) - 45) < 1e-4);
 assert.ok(Math.abs(quatAngleDeg(qMid, q90) - 45) < 1e-4);
 
-// Full 360-degree pitch flip via SQUAD: test smooth monotonic forward motion of +Y vector
+// Full 360-degree pitch flip via Hermite: test smooth monotonic forward motion of +Y vector
 const flipKeys = [
   { time: 0, quat: q0, curve: { kind: 'smooth' } as const },
   { time: 0.25, quat: q90, curve: { kind: 'smooth' } as const },
@@ -95,13 +95,49 @@ for (let i = 1; i <= 40; i += 1) {
   assert.ok(stepDeg > 7 && stepDeg < 12, `gimbal flip or stall at step ${i}: ${stepDeg} deg`);
   prevQ = q;
 }
-const s0 = computeSquadControl(q270, q0, q90);
-const s1 = computeSquadControl(q0, q90, q180);
-const sq = squadQuat(q0, q90, s0, s1, 0.5);
+const m0 = computeMonotoneHermiteTangent([Math.PI / 2, 0, 0], [Math.PI / 2, 0, 0]);
+const m1 = computeMonotoneHermiteTangent([Math.PI / 2, 0, 0], [Math.PI / 2, 0, 0]);
+const sq = hermiteQuat(q0, q90, m0, m1, 0.5);
 assert.ok(
   Math.abs(rotateVec3ByQuat([0, 1, 0], sq)[0]) < 1e-5,
   'pitch rotation must stay in YZ plane',
 );
+
+// Regression: biped_sprint left_arm (-48,0,-16) -> (+48,0,-16) -> (-48,0,-16) has zero >5deg/frame jumps
+// and strictly monotonic peak reversals.
+const sprintStart = quatFromEulerXyzDeg([-48, 0, -16]);
+const sprintPeak = quatFromEulerXyzDeg([48, 0, -16]);
+const sprintKeys = [
+  { time: 0, quat: sprintStart, curve: { kind: 'smooth' } as const },
+  { time: 0.28, quat: sprintPeak, curve: { kind: 'smooth' } as const },
+  { time: 0.56, quat: sprintStart, curve: { kind: 'smooth' } as const },
+];
+const sprintSteps = 68;
+let prevSprintQ = sampleQuatKeys(sprintKeys, 0, evaluateCurve, true, 0.56);
+let prevDistToStart = 0;
+for (let i = 1; i <= sprintSteps; i += 1) {
+  const t = (i / sprintSteps) * 0.56;
+  const q = sampleQuatKeys(sprintKeys, t, evaluateCurve, true, 0.56);
+  const stepDeg = quatAngleDeg(prevSprintQ, q);
+  assert.ok(
+    stepDeg <= 5.0,
+    `biped_sprint single-frame jump too large at step ${i}: ${stepDeg} deg`,
+  );
+  const distToStart = quatAngleDeg(sprintStart, q);
+  if (t <= 0.28) {
+    assert.ok(
+      distToStart >= prevDistToStart - 1e-4,
+      `non-monotonic ascent before peak at t=${t}: ${distToStart} < ${prevDistToStart}`,
+    );
+  } else {
+    assert.ok(
+      distToStart <= prevDistToStart + 1e-4,
+      `non-monotonic descent after peak at t=${t}: ${distToStart} > ${prevDistToStart}`,
+    );
+  }
+  prevDistToStart = distToStart;
+  prevSprintQ = q;
+}
 
 // Rest + base + override + additive composition
 const qRest = quatFromEulerXyzDeg([10, 0, 0]);

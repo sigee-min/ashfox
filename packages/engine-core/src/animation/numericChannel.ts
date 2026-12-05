@@ -124,44 +124,7 @@ export const sampleNumericTransformChannel = (
   return interpolateLinear(start.value, end.value, progress);
 };
 
-type NumericQuaternion = readonly [number, number, number, number];
-
-const quaternionFromEulerXyzDegrees = (rotation: NumericAnimationVec3): NumericQuaternion => {
-  const x = (rotation[0] * Math.PI) / 360;
-  const y = (rotation[1] * Math.PI) / 360;
-  const z = (rotation[2] * Math.PI) / 360;
-  const sx = Math.sin(x);
-  const cx = Math.cos(x);
-  const sy = Math.sin(y);
-  const cy = Math.cos(y);
-  const sz = Math.sin(z);
-  const cz = Math.cos(z);
-  return [
-    sx * cy * cz + cx * sy * sz,
-    cx * sy * cz - sx * cy * sz,
-    cx * cy * sz + sx * sy * cz,
-    cx * cy * cz - sx * sy * sz,
-  ];
-};
-
-const multiplyNormalizedQuaternions = (
-  left: NumericQuaternion,
-  right: NumericQuaternion,
-): NumericQuaternion => {
-  const [lx, ly, lz, lw] = left;
-  const [rx, ry, rz, rw] = right;
-  const result: NumericQuaternion = [
-    lw * rx + lx * rw + ly * rz - lz * ry,
-    lw * ry - lx * rz + ly * rw + lz * rx,
-    lw * rz + lx * ry - ly * rx + lz * rw,
-    lw * rw - lx * rx - ly * ry - lz * rz,
-  ];
-  const length = Math.hypot(...result);
-  if (length <= EPSILON) return [0, 0, 0, 1];
-  return [result[0] / length, result[1] / length, result[2] / length, result[3] / length];
-};
-
-const quaternionToEulerXyzDegrees = (quaternion: NumericQuaternion): NumericAnimationVec3 => {
+const quaternionToEulerXyzDegrees = (quaternion: Quat): NumericAnimationVec3 => {
   const [x, y, z, w] = quaternion;
   const m11 = 1 - 2 * (y * y + z * z);
   const m12 = 2 * (x * y - z * w);
@@ -186,6 +149,10 @@ export const sampleComposedNumericTransformChannel = (
   if (options.restValue.some((component) => !Number.isFinite(component))) {
     return null;
   }
+  if (channel.property === 'rotation') {
+    const composed = sampleComposedQuaternionChannel(channel, timeSeconds, options.restValue);
+    return composed ? quaternionToEulerXyzDegrees(composed) : null;
+  }
   const sampled = sampleNumericTransformChannel(channel, timeSeconds);
   if (!sampled) return null;
 
@@ -198,19 +165,11 @@ export const sampleComposedNumericTransformChannel = (
       options.restValue[2] + sampled[2] * translationScale,
     ];
   }
-  if (channel.property === 'scale') {
-    return [
-      options.restValue[0] * sampled[0],
-      options.restValue[1] * sampled[1],
-      options.restValue[2] * sampled[2],
-    ];
-  }
-  return quaternionToEulerXyzDegrees(
-    multiplyNormalizedQuaternions(
-      quaternionFromEulerXyzDegrees(options.restValue),
-      quaternionFromEulerXyzDegrees(sampled),
-    ),
-  );
+  return [
+    options.restValue[0] * sampled[0],
+    options.restValue[1] * sampled[1],
+    options.restValue[2] * sampled[2],
+  ];
 };
 
 const toQuatCurve = (interp: TransformChannel['keys'][number]['interpolation']): CurveSpec => {

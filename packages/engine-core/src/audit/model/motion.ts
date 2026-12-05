@@ -9,7 +9,9 @@ import type {
   MotionAuditReport,
   Quat,
   RigJoint,
+  SkinBonePoints,
 } from '../../animation/contract';
+import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
 import {
   IDENTITY_QUAT,
@@ -19,6 +21,8 @@ import {
   quatToRotVec,
   slerpQuat,
 } from '../../animation/quat';
+import { evaluateHardMotionGates } from './motionGates';
+import type { AuditObb } from './primObb';
 
 const EPS = 1e-6;
 
@@ -32,6 +36,9 @@ interface MotionAuditInput {
       readonly { readonly time: number; readonly pos: Vec3; readonly grounded: boolean }[]
     >
   >;
+  readonly model?: CompiledModel;
+  readonly obbs?: readonly AuditObb[];
+  readonly skinBounds?: readonly SkinBonePoints[];
   readonly threshold?: number;
 }
 
@@ -462,27 +469,22 @@ const buildGroundingAndCueMetrics = (input: MotionAuditInput): MotionAuditMetric
   ];
 };
 
-const buildMotionMetrics = (input: MotionAuditInput): MotionAuditMetric[] => [
-  ...buildDynamicsMetrics(input),
-  ...buildGroundingAndCueMetrics(input),
-];
-
-/**
- * Motion Quality Audit evaluating all 7 animation craft metrics:
- * loopContinuity, weightAndRoot, secondaryOverlap, timingContrast,
- * groundContact, silhouetteDelta, cueSync.
- */
+/** Motion Quality Audit evaluating all 7 animation craft metrics and hard gates. */
 export const evaluateMotionQuality = (input: MotionAuditInput): MotionAuditReport => {
   const threshold = input.threshold ?? 75;
-  const metrics = buildMotionMetrics(input);
-
-  const score = round2(metrics.reduce((sum, m) => sum + m.score, 0));
-  const deductions = metrics
-    .filter((m) => m.score < m.maxScore * 0.85)
-    .map((m) => `${m.id}: ${round2(m.score)}/${m.maxScore} (${m.detail})`);
+  const metrics = [...buildDynamicsMetrics(input), ...buildGroundingAndCueMetrics(input)];
+  const gateFailures = evaluateHardMotionGates(input);
+  const rawScore = round2(metrics.reduce((sum, m) => sum + m.score, 0));
+  const score = gateFailures.length > 0 ? Math.min(rawScore, threshold - 1) : rawScore;
+  const deductions = [
+    ...gateFailures,
+    ...metrics
+      .filter((m) => m.score < m.maxScore * 0.85)
+      .map((m) => `${m.id}: ${round2(m.score)}/${m.maxScore} (${m.detail})`),
+  ];
   return deepFreeze({
     schemaVersion: 1 as const,
-    passed: score >= threshold,
+    passed: gateFailures.length === 0 && score >= threshold,
     score,
     metrics,
     deductions,
