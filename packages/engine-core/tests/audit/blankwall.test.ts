@@ -131,5 +131,62 @@ const testMaxBlankExteriorWallGate = (): void => {
   );
 };
 
+const testSteppedComponentFindsQualifyingRect = (): void => {
+  // 30x2 base (60 area, h=2) + 10x4 extension above -> contains qualifying 10x6 blank rectangle.
+  const g = makeGrid([34, 9, 8]);
+  fillBox(g.set, [1, 0, 1], [32, 0, 6], 'minecraft:cobblestone');
+  fillBox(g.set, [1, 1, 1], [32, 2, 6], 'minecraft:white_terracotta');
+  fillBox(g.set, [11, 3, 1], [20, 6, 6], 'minecraft:white_terracotta');
+  fillBox(g.set, [2, 1, 2], [31, 2, 5], 'minecraft:air');
+  fillBox(g.set, [12, 3, 2], [19, 6, 5], 'minecraft:air');
+  for (const z of [1, 6]) {
+    g.set(3, 1, z, 'minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]');
+    g.set(3, 2, z, 'minecraft:oak_door[facing=north,half=upper,hinge=left,open=false]');
+  }
+  const rep = evaluateStructureQuality(g.grid, 0, emptyLighting([34, 9, 8]), emptyMesh);
+  assert.equal(gateById(rep, 'max_blank_exterior_wall').passed, false);
+  assert.ok(
+    gateById(rep, 'max_blank_exterior_wall').message.includes('10x6'),
+    gateById(rep, 'max_blank_exterior_wall').message,
+  );
+
+  // Non-light wall with 30x3 base (h=3 < 4) + 10x1 above + door -> 10x4 qualifies over wider 3x-high base.
+  const stone = makeGrid([34, 7, 8]);
+  fillBox(stone.set, [1, 0, 1], [32, 0, 6], 'minecraft:cobblestone');
+  fillBox(stone.set, [1, 1, 1], [32, 3, 6], 'minecraft:stone_bricks');
+  fillBox(stone.set, [11, 4, 1], [20, 4, 6], 'minecraft:stone_bricks');
+  fillBox(stone.set, [2, 1, 2], [31, 3, 5], 'minecraft:air');
+  fillBox(stone.set, [12, 4, 2], [19, 4, 5], 'minecraft:air');
+  for (const z of [1, 6]) {
+    stone.set(3, 1, z, 'minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]');
+    stone.set(3, 2, z, 'minecraft:oak_door[facing=north,half=upper,hinge=left,open=false]');
+  }
+  const stoneRep = evaluateStructureQuality(stone.grid, 0, emptyLighting([34, 7, 8]), emptyMesh);
+  assert.equal(gateById(stoneRep, 'max_blank_exterior_wall').passed, false);
+  assert.ok(
+    gateById(stoneRep, 'max_blank_exterior_wall').message.includes('10x4'),
+    gateById(stoneRep, 'max_blank_exterior_wall').message,
+  );
+};
+
+const testCheckerboardElevationBoundedPerformance = (): void => {
+  const g = makeGrid([64, 34, 8]);
+  fillBox(g.set, [1, 0, 1], [62, 0, 6], 'minecraft:cobblestone');
+  for (let y = 1; y <= 32; y += 1) {
+    for (let x = 1; x <= 62; x += 1) {
+      const mat = (x + y) % 2 === 0 ? 'minecraft:white_terracotta' : 'minecraft:stone_bricks';
+      g.set(x, y, 1, mat);
+      g.set(x, y, 6, mat);
+    }
+  }
+  const t0 = performance.now();
+  const rep = evaluateStructureQuality(g.grid, 0, emptyLighting([64, 34, 8]), emptyMesh);
+  const elapsedMs = performance.now() - t0;
+  assert.equal(gateById(rep, 'max_blank_exterior_wall').passed, true);
+  assert.ok(elapsedMs < 500, `Expected checkerboard blankWall scan < 500ms, got ${elapsedMs}ms`);
+};
+
 testMaxBlankExteriorWallGate();
+testSteppedComponentFindsQualifyingRect();
+testCheckerboardElevationBoundedPerformance();
 console.log('ashfox blank exterior wall audit test ok');

@@ -148,34 +148,22 @@ interface RectBest {
   h: number;
 }
 
-const scanHistogramBest = (heights: Int32Array, uLen: number, best: RectBest): void => {
-  for (let u = 0; u < uLen; u += 1) {
-    let minH = heights[u]!;
-    for (let u2 = u; u2 < uLen && heights[u2]! > 0; u2 += 1) {
-      minH = Math.min(minH, heights[u2]!);
-      const area = minH * (u2 - u + 1);
-      if (area <= best.area) continue;
-      best.area = area;
-      best.w = u2 - u + 1;
-      best.h = minH;
-    }
-  }
-};
+interface RectRuleCtx {
+  readonly isLight: boolean;
+  readonly hasOpening: boolean;
+  readonly compArea: number;
+  readonly hasTrimArticulation: boolean;
+}
 
-const maxInscribedRect = (
-  mask: Uint8Array,
-  uLen: number,
-  h: number,
-): { readonly area: number; readonly w: number; readonly h: number } => {
-  const heights = new Int32Array(uLen);
-  const best: RectBest = { area: 0, w: 0, h: 0 };
-  for (let y = 1; y < h; y += 1) {
-    const row = y * uLen;
-    for (let u = 0; u < uLen; u += 1) heights[u] = mask[row + u] ? heights[u]! + 1 : 0;
-    scanHistogramBest(heights, uLen, best);
-  }
-  return best;
-};
+interface CompBounds {
+  readonly minU: number;
+  readonly maxU: number;
+  readonly minY: number;
+  readonly maxY: number;
+  readonly area: number;
+  readonly hasOpening: boolean;
+  readonly cells: readonly number[];
+}
 
 interface SliceBuffers {
   readonly groups: string[];
@@ -240,37 +228,52 @@ const fillSlice = (
   return any;
 };
 
+const pushNeighbor = (
+  nu: number,
+  ny: number,
+  uLen: number,
+  h: number,
+  target: string,
+  buf: SliceBuffers,
+  stack: number[],
+): void => {
+  if (nu < 0 || nu >= uLen || ny < 1 || ny >= h) return;
+  const ni = ny * uLen + nu;
+  if (buf.seen[ni] !== 0 || buf.groups[ni] !== target) return;
+  buf.seen[ni] = 1;
+  stack.push(ni);
+};
+
 const floodComponent = (
   startIdx: number,
   uLen: number,
   h: number,
   buf: SliceBuffers,
-): { readonly area: number; readonly hasOpening: boolean } => {
+): CompBounds => {
   const target = buf.groups[startIdx]!;
-  buf.compMask.fill(0);
   buf.seen[startIdx] = 1;
   const stack = [startIdx];
-  let area = 0;
+  const cells: number[] = [];
+  let minU = startIdx % uLen;
+  let maxU = minU;
+  let minY = Math.floor(startIdx / uLen);
+  let maxY = minY;
   let hasOpening = false;
   while (stack.length > 0) {
     const cur = stack.pop()!;
-    buf.compMask[cur] = 1;
-    area += 1;
+    cells.push(cur);
     if (buf.nearOpen[cur] === 1) hasOpening = true;
     const cy = Math.floor(cur / uLen);
     const cu = cur % uLen;
+    if (cu < minU) minU = cu;
+    if (cu > maxU) maxU = cu;
+    if (cy < minY) minY = cy;
+    if (cy > maxY) maxY = cy;
     for (const [du, dy] of UV_OFFSETS) {
-      const nu = cu + du;
-      const ny = cy + dy;
-      if (nu < 0 || nu >= uLen || ny < 1 || ny >= h) continue;
-      const ni = ny * uLen + nu;
-      if (buf.seen[ni] === 0 && buf.groups[ni] === target) {
-        buf.seen[ni] = 1;
-        stack.push(ni);
-      }
+      pushNeighbor(cu + du, cy + dy, uLen, h, target, buf, stack);
     }
   }
-  return { area, hasOpening };
+  return { minU, maxU, minY, maxY, area: cells.length, hasOpening, cells };
 };
 
 const isBlankViolation = (
@@ -286,6 +289,78 @@ const isBlankViolation = (
   }
   if (isLight) return rect.area >= 30 || (!hasOpening && area >= 40);
   return (rect.h >= 4 && rect.area >= 32) || (!hasOpening && area >= 46);
+};
+
+const canComponentViolate = (comp: CompBounds, isLight: boolean): boolean => {
+  const bboxW = comp.maxU - comp.minU + 1;
+  const bboxH = comp.maxY - comp.minY + 1;
+  if (bboxW < 4 || bboxH < 3) return false;
+  return comp.area >= (isLight ? 30 : 32);
+};
+
+const recordRectCandidate = (
+  rw: number,
+  rh: number,
+  rule: RectRuleCtx,
+  violating: RectBest,
+  qualified: RectBest,
+): void => {
+  if (rw < 4 || rh < 3) return;
+  const area = rw * rh;
+  if (area > qualified.area) {
+    qualified.area = area;
+    qualified.w = rw;
+    qualified.h = rh;
+  }
+  const rect = { area, w: rw, h: rh };
+  if (
+    area > violating.area &&
+    isBlankViolation(rule.isLight, rule.hasOpening, rule.compArea, rect, rule.hasTrimArticulation)
+  ) {
+    violating.area = area;
+    violating.w = rw;
+    violating.h = rh;
+  }
+};
+
+const scanHistogramBest = (
+  heights: Int32Array,
+  bboxW: number,
+  rule: RectRuleCtx,
+  violating: RectBest,
+  qualified: RectBest,
+): void => {
+  for (let u = 0; u < bboxW; u += 1) {
+    let minH = heights[u]!;
+    for (let u2 = u; u2 < bboxW && heights[u2]! > 0; u2 += 1) {
+      minH = Math.min(minH, heights[u2]!);
+      recordRectCandidate(u2 - u + 1, minH, rule, violating, qualified);
+    }
+  }
+};
+
+const setMaskCells = (mask: Uint8Array, cells: readonly number[], value: number): void => {
+  for (const idx of cells) mask[idx] = value;
+};
+
+const findComponentRect = (
+  buf: SliceBuffers,
+  comp: CompBounds,
+  uLen: number,
+  rule: RectRuleCtx,
+): RectBest => {
+  const bboxW = comp.maxU - comp.minU + 1;
+  const heights = new Int32Array(bboxW);
+  const violating: RectBest = { area: 0, w: 0, h: 0 };
+  const qualified: RectBest = { area: 0, w: 0, h: 0 };
+  setMaskCells(buf.compMask, comp.cells, 1);
+  for (let y = comp.minY; y <= comp.maxY; y += 1) {
+    const row = y * uLen + comp.minU;
+    for (let u = 0; u < bboxW; u += 1) heights[u] = buf.compMask[row + u] ? heights[u]! + 1 : 0;
+    scanHistogramBest(heights, bboxW, rule, violating, qualified);
+  }
+  setMaskCells(buf.compMask, comp.cells, 0);
+  return violating.area > 0 ? violating : qualified;
 };
 
 const scoreCandidate = (cand: BlankWallSummary): number =>
@@ -304,11 +379,18 @@ const scanSliceWorst = (
     if (!buf.groups[i] || buf.seen[i] === 1) continue;
     const isLight = buf.isLight[i] === 1;
     const material = buf.groups[i]!;
-    const { area, hasOpening } = floodComponent(i, uLen, h, buf);
-    const rect = maxInscribedRect(buf.compMask, uLen, h);
+    const comp = floodComponent(i, uLen, h, buf);
+    const rect = canComponentViolate(comp, isLight)
+      ? findComponentRect(buf, comp, uLen, {
+          isLight,
+          hasOpening: comp.hasOpening,
+          compArea: comp.area,
+          hasTrimArticulation,
+        })
+      : { area: 0, w: 0, h: 0 };
     const cand: BlankWallSummary = {
-      exceeded: isBlankViolation(isLight, hasOpening, area, rect, hasTrimArticulation),
-      area,
+      exceeded: isBlankViolation(isLight, comp.hasOpening, comp.area, rect, hasTrimArticulation),
+      area: comp.area,
       rectArea: rect.area,
       rectW: rect.w,
       rectH: rect.h,
