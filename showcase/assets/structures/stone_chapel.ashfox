@@ -20,6 +20,7 @@ structure stone_chapel {
     plinth_stone = "minecraft:polished_andesite";
     quoin = "minecraft:chiseled_stone_bricks";
     beam = "minecraft:spruce_log[axis=x]";
+    beam_z = "minecraft:spruce_log[axis=z]";
     flag_floor = "minecraft:polished_andesite";
     plank = "minecraft:spruce_planks";
     roof_stair = "minecraft:deepslate_tile_stairs";
@@ -50,11 +51,16 @@ structure stone_chapel {
         porch { depth = 2; floor = plinth_stone; pillars = quoin; lamps = lantern; steps = porch_stair; }
       }
     }
+    facade tower_slits {
+      on = [tower_base.west, tower_base.north];
+      window { at = center; width = 1b; height = 3b; y_offset = 1b; glass = stained; recess = 1b; sill = sill; lintel = quoin; stained_glass_color = "#f2c46b"; }
+    }
     facade nave.south {
       door {
         at = center; width = 1b; height = 3b; block = door; hinge = left; frame = quoin; lintel = beam;
         porch { depth = 1; floor = plinth_stone; pillars = quoin; lamps = lantern; steps = porch_stair; }
       }
+      window { symmetric = 2b; width = 1b; height = 3b; y_offset = 1b; glass = stained; recess = 1b; sill = sill; lintel = quoin; stained_glass_color = "#f2c46b"; }
     }
     facade nave_lancets {
       on = [nave.north];
@@ -72,8 +78,8 @@ structure stone_chapel {
       from = (1b, 2b); size = (5b, 7b); kind = tower; floor = plank; wall = ashlar; frame = quoin; ceiling = plank;
     }
     facade ringing_slits {
-      on = [ringing_chamber.south, ringing_chamber.west];
-      window { at = center; width = 1b; height = 2b; y_offset = 2b; glass = stained; recess = 1b; sill = sill; lintel = quoin; stained_glass_color = "#f2c46b"; }
+      on = [ringing_chamber.south, ringing_chamber.west, ringing_chamber.north];
+      window { at = center; width = 1b; height = 3b; y_offset = 1b; glass = stained; recess = 1b; sill = sill; lintel = quoin; stained_glass_color = "#f2c46b"; }
     }
   }
 
@@ -93,6 +99,14 @@ structure stone_chapel {
 
   roof { on = nave; style = gable; axis = x; overhang = 1b; pitch = steep; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = ashlar; under_eave = true; }
   roof { on = bell_loft; style = spire; axis = x; overhang = 0b; pitch = steep; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = ashlar; under_eave = true; }
+
+  // Stringcourse and east gable lancet window articulating the chapel east gable.
+  box { from = (16b, 8b, 2b); to = (16b, 8b, 8b); block = quoin; }
+  box { from = (16b, 9b, 4b); to = (16b, 11b, 4b); block = quoin; }
+  box { from = (16b, 9b, 6b); to = (16b, 11b, 6b); block = quoin; }
+  box { from = (16b, 9b, 5b); to = (16b, 11b, 5b); block = stained; }
+  set { at = (16b, 12b, 5b); block = quoin; }
+  box { from = (1b, 4b, 3b); to = (1b, 4b, 7b); block = beam_z; }
 
   furnish nave { hang { block = hang_lantern; at = ceiling_center; drop = 2b; } }
   furnish ringing_chamber { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }

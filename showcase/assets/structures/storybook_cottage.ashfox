@@ -26,6 +26,7 @@ structure storybook_cottage {
     cream_plaster = mix("minecraft:white_terracotta" * 80%, "minecraft:calcite" * 20%);
     timber = "minecraft:oak_log[axis=y]";
     beam = "minecraft:oak_log[axis=x]";
+    beam_z = "minecraft:oak_log[axis=z]";
     oak_floor = "minecraft:oak_planks";
     spruce_plank = "minecraft:spruce_planks";
     roof_stair = "minecraft:cherry_stairs";
@@ -130,6 +131,10 @@ structure storybook_cottage {
       on = [attic_bedroom.east];
       bay_window { at = center; width = 3b; height = 2b; y_offset = 1b; glass = glass; frame = timber; sill = sill; lintel = trim_stair; stained_glass_color = "#fad4e3"; }
     }
+    facade attic_west {
+      on = [attic_bedroom.west];
+      window { symmetric = 1b; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; stained_glass_color = "#f7df86"; }
+    }
   }
 
   staircase { in_room = hearth_parlor; style = u_turn; at = (8b, 5b); y_from = 0b; y_to = 5b; facing = west; width = 1b; stair = oak_stair; landing = oak_floor; rail = fence; headroom = 3b; }
@@ -140,6 +145,14 @@ structure storybook_cottage {
     dormer { wall = south; offset = 0b; width = 3b; height = 3b; window = glass; }
   }
   roof { on = garden_sunroom; style = gable; axis = z; overhang = 1b; pitch = standard; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = cream_plaster; under_eave = true; }
+
+  // Half-timbered gable tie-beams and framed gable windows on attic_bedroom gables.
+  for i in 0..2 {
+    box { from = ((1 + i * 11)b, 10b, 3b); to = ((1 + i * 11)b, 10b, 10b); block = beam_z; }
+    set { at = ((1 + i * 11)b, 11b, 5b); block = timber; }
+    set { at = ((1 + i * 11)b, 11b, 8b); block = timber; }
+    box { from = ((1 + i * 11)b, 11b, 6b); to = ((1 + i * 11)b, 11b, 7b); block = glass; }
+  }
 
   furnish hearth_parlor { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
   furnish garden_sunroom { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }

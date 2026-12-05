@@ -1,5 +1,6 @@
 import { auditSubmetric, ramp, round4, type AuditSubmetricShape } from '@ashfox/internal-contracts';
 import type { StructureAuditDeduction, StructureGrid } from '../../compiler/structure/contract';
+import { analyzeBlankExteriorWalls, type BlankWallSummary } from './blankWall';
 import type { PaletteStateMeta } from './paletteMeta';
 
 interface FacadeStats {
@@ -10,6 +11,7 @@ interface FacadeStats {
   readonly heightVariance: number;
   readonly exteriorAccents: number;
   readonly framingBlocks: number;
+  readonly blankWall: BlankWallSummary;
 }
 
 interface FacadeCounts {
@@ -98,6 +100,7 @@ export const analyzeFacade = (
   paletteMeta: readonly PaletteStateMeta[],
   topCoverY: Int16Array,
   interiorMask: Uint8Array,
+  trimCount = 0,
 ): FacadeStats => {
   const w = grid.size[0];
   const h = grid.size[1];
@@ -128,6 +131,7 @@ export const analyzeFacade = (
     heightVariance: sil.heightVariance,
     exteriorAccents: acc.exteriorAccents,
     framingBlocks: acc.framingBlocks,
+    blankWall: analyzeBlankExteriorWalls(grid, paletteMeta, interiorMask, trimCount),
   };
 };
 

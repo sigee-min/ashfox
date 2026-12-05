@@ -15,15 +15,17 @@ const sampleCornerPerimeterFloor = (
   const hw = p.footprint[0] * 0.5;
   const hd = p.footprint[1] * 0.5;
   let minH = p.padElevation;
-  for (const pad of [0.6, 1.35]) {
-    const lx = lxSign * (hw + pad);
-    const lz = lzSign * (hd + pad);
+  const sampleAt = (lx: number, lz: number) => {
     const wx = p.position[0] + c * lx + s * lz;
     const wz = p.position[2] - s * lx + c * lz;
-    const h = sampleVoxelColumnElevation(heights, gridSize, size, chunkSize, wx, wz);
-    minH = Math.min(minH, h);
+    minH = Math.min(minH, sampleVoxelColumnElevation(heights, gridSize, size, chunkSize, wx, wz));
+  };
+  for (const pad of [0.5, 1.0, 1.5]) {
+    sampleAt(lxSign * (hw + pad), lzSign * (hd + pad));
+    sampleAt(lxSign * hw * 0.5, lzSign * (hd + pad));
+    sampleAt(lxSign * (hw + pad), lzSign * hd * 0.5);
   }
-  return Math.min(p.padElevation - 0.5, minH - 0.5);
+  return Math.min(p.padElevation - 0.75, minH - 0.6);
 };
 
 const compileSinglePlinth = (

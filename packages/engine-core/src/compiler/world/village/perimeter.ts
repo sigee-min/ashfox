@@ -6,6 +6,7 @@ import type {
   WorldVillageProp,
 } from '../contract';
 import { landUseAt } from '../landUse';
+import { sampleGridBilinear } from '../noise';
 import type { PlannedVillage, VillageTerrainEnv, Xz } from './contract';
 
 export interface PropPlacementCtx {
@@ -45,6 +46,24 @@ const localToWorld = (
   return [center[0] + c * lx + s * lz, center[2] - s * lx + c * lz];
 };
 
+const snapHalf = (v: number): number => Math.round(v * 2) / 2;
+
+const sampledHeightAt = (env: VillageTerrainEnv, wx: number, wz: number): number =>
+  Math.round(sampleGridBilinear(env.heights, env.gridSize, env.size, wx, wz));
+
+const alignedFenceStep = (tangent: Xz): Xz => {
+  const mag = Math.hypot(tangent[0], tangent[1]);
+  if (mag < 1e-4) return [1.5, 0];
+  const [nx, nz] = [tangent[0] / mag, tangent[1] / mag];
+  let sx = snapHalf(nx * 1.5);
+  let sz = snapHalf(nz * 1.5);
+  if (Math.hypot(sx, sz) < 1.4) {
+    sx = snapHalf(nx * 2.0);
+    sz = snapHalf(nz * 2.0);
+  }
+  return [sx, sz];
+};
+
 const addFenceRun = (
   ctx: PropPlacementCtx,
   addProp: AddVillagePropFn,
@@ -54,21 +73,39 @@ const addFenceRun = (
   facingDeg: number,
   segments: number,
 ): void => {
+  const [sx, sz] = alignedFenceStep(tangent);
+  const bx = snapHalf(origin[0]);
+  const bz = snapHalf(origin[1]);
+  const refY = sampledHeightAt(ctx.env, bx, bz);
+  const alignedDeg = ((Math.atan2(-sz, sx) * 180) / Math.PI + 360) % 360;
   for (let i = 0; i < segments; i += 1) {
-    const off = (i - (segments - 1) * 0.5) * 1.5;
+    const off = i - (segments - 1) * 0.5;
+    const fx = snapHalf(bx + sx * off);
+    const fz = snapHalf(bz + sz * off);
+    if (Math.abs(sampledHeightAt(ctx.env, fx, fz) - refY) > 1) continue;
     addProp(ctx, {
       id: `${prefix}_${i + 1}`,
       kind: 'fence',
       asset: 'village_fence',
-      pos: [origin[0] + tangent[0] * off, origin[1] + tangent[1] * off],
-      facingDeg,
+      pos: [fx, fz],
+      facingDeg: Math.hypot(sx, sz) > 0 ? alignedDeg : facingDeg,
       scale: 1,
-      radius: 0.75,
+      radius: 0.72,
     });
   }
 };
 
-const dressSingleLot = (
+const hasNearbyLantern = (
+  ctx: PropPlacementCtx,
+  wx: number,
+  wz: number,
+  minDist: number,
+): boolean =>
+  ctx.props.some(
+    (p) => p.kind === 'lantern' && Math.hypot(wx - p.position[0], wz - p.position[2]) < minDist,
+  );
+
+const dressLotHighDetails = (
   ctx: PropPlacementCtx,
   addProp: AddVillagePropFn,
   entry: PlannedVillage['entries'][number],
@@ -77,20 +114,23 @@ const dressSingleLot = (
   const p = entry.placement;
   const [hw, hd] = [p.footprint[0] * 0.5, p.footprint[1] * 0.5];
   const rad = (p.facingDeg * Math.PI) / 180;
-  const [fx, fz] = [Math.sin(rad), Math.cos(rad)];
   const [rx, rz] = [Math.cos(rad), -Math.sin(rad)];
-  addProp(ctx, {
-    id: `crates_${p.alias}`,
-    kind: 'crates',
-    asset: 'village_crates',
-    pos: localToWorld(p.position, p.facingDeg, hw + 1.3, hd * 0.3),
-    facingDeg: p.facingDeg,
-    scale: 1,
-    radius: 0.85,
-  });
-  const sidePos = localToWorld(p.position, p.facingDeg, -hw - 1.5, -hd * 0.2);
-  addFenceRun(ctx, addProp, `fence_${p.alias}`, sidePos, [fx, fz], (p.facingDeg + 90) % 360, 2);
-  if (ctx.village.dressing !== 'high') return;
+  const yardLampPos = localToWorld(p.position, p.facingDeg, hw + 1.35, hd + 1.15);
+  if (
+    Math.abs(sampledHeightAt(ctx.env, yardLampPos[0], yardLampPos[1]) - p.padElevation) <= 1 &&
+    !hasNearbyLantern(ctx, yardLampPos[0], yardLampPos[1], 6.5)
+  ) {
+    addProp(ctx, {
+      id: `lantern_yard_${p.alias}`,
+      kind: 'lantern',
+      asset: 'village_lantern',
+      pos: yardLampPos,
+      facingDeg: p.facingDeg,
+      scale: 1,
+      radius: 0.65,
+      emitsLight: true,
+    });
+  }
   const backPos = localToWorld(p.position, p.facingDeg, 0, -hd - 1.5);
   addFenceRun(ctx, addProp, `wall_${p.alias}`, backPos, [rx, rz], (p.facingDeg + 180) % 360, 2);
   const gardenPos = localToWorld(p.position, p.facingDeg, -hw - 1.8, hd * 0.35);
@@ -125,6 +165,44 @@ const dressSingleLot = (
   }
 };
 
+const dressSingleLot = (
+  ctx: PropPlacementCtx,
+  addProp: AddVillagePropFn,
+  entry: PlannedVillage['entries'][number],
+  idx: number,
+): void => {
+  const p = entry.placement;
+  const [hw, hd] = [p.footprint[0] * 0.5, p.footprint[1] * 0.5];
+  const rad = (p.facingDeg * Math.PI) / 180;
+  const [fx, fz] = [Math.sin(rad), Math.cos(rad)];
+  addProp(ctx, {
+    id: `crates_${p.alias}`,
+    kind: 'crates',
+    asset: 'village_crates',
+    pos: localToWorld(p.position, p.facingDeg, hw + 1.3, hd * 0.3),
+    facingDeg: p.facingDeg,
+    scale: 1,
+    radius: 0.85,
+  });
+  const sidePos = localToWorld(p.position, p.facingDeg, -hw - 1.5, -hd * 0.2);
+  addFenceRun(ctx, addProp, `fence_${p.alias}`, sidePos, [fx, fz], (p.facingDeg + 90) % 360, 2);
+  if (hw >= 4.5) {
+    const benchPos = localToWorld(p.position, p.facingDeg, -hw - 1.4, hd * 0.55);
+    if (Math.abs(sampledHeightAt(ctx.env, benchPos[0], benchPos[1]) - p.padElevation) <= 1) {
+      addProp(ctx, {
+        id: `bench_${p.alias}`,
+        kind: 'bench',
+        asset: 'village_bench',
+        pos: benchPos,
+        facingDeg: (p.facingDeg + 90) % 360,
+        scale: 1,
+        radius: 0.85,
+      });
+    }
+  }
+  if (ctx.village.dressing === 'high') dressLotHighDetails(ctx, addProp, entry, idx);
+};
+
 /** Places building lot yard props (crates, gardens, carts) and side/back perimeter fence runs. */
 export const placeLotYardProps = (ctx: PropPlacementCtx, addProp: AddVillagePropFn): void => {
   if (ctx.village.dressing === 'low') return;
@@ -157,15 +235,33 @@ export const placePerimeterFences = (ctx: PropPlacementCtx, addProp: AddVillageP
   }
 };
 
-const hasNearbyLantern = (
+const tryPlaceLaneLantern = (
   ctx: PropPlacementCtx,
-  wx: number,
-  wz: number,
-  minDist: number,
-): boolean =>
-  ctx.props.some(
-    (p) => p.kind === 'lantern' && Math.hypot(wx - p.position[0], wz - p.position[2]) < minDist,
-  );
+  addProp: AddVillagePropFn,
+  seq: number,
+  bx: number,
+  by: number,
+  bz: number,
+  nx: number,
+  nz: number,
+  offset: number,
+  side: -1 | 1,
+): boolean => {
+  const [px, pz] = [nx * side, nz * side];
+  const [lx, lz] = [bx + px * offset, bz + pz * offset];
+  if (hasNearbyLantern(ctx, lx, lz, 7.5)) return false;
+  if (Math.abs(sampledHeightAt(ctx.env, lx, lz) - Math.round(by)) > 1) return false;
+  return addProp(ctx, {
+    id: `lantern_lane_${seq}`,
+    kind: 'lantern',
+    asset: 'village_lantern',
+    pos: [lx, lz],
+    facingDeg: ((Math.atan2(-px, -pz) * 180) / Math.PI + 360) % 360,
+    scale: 1,
+    radius: 0.65,
+    emitsLight: true,
+  });
+};
 
 const placeLanternsOnLane = (
   ctx: PropPlacementCtx,
@@ -176,6 +272,7 @@ const placeLanternsOnLane = (
 ): number => {
   if (lane.points.length < 3) return seqStart;
   let [seq, arc, nextMark] = [seqStart, 0, lane.targetAlias ? spacing * 0.6 : spacing * 0.9];
+  const offset = lane.width * 0.5 + 1.25;
   for (let i = 1; i < lane.points.length; i += 1) {
     const [a, b] = [lane.points[i - 1]!, lane.points[i]!];
     const [dx, dz] = [b[0] - a[0], b[2] - a[2]];
@@ -185,20 +282,11 @@ const placeLanternsOnLane = (
     if (arc < nextMark) continue;
     nextMark += spacing;
     seq += 1;
-    const side = seq % 2 === 0 ? 1 : -1;
-    const [px, pz] = [(-dz / len) * side, (dx / len) * side];
-    const [lx, lz] = [b[0] + px * (lane.width * 0.5 + 1.15), b[2] + pz * (lane.width * 0.5 + 1.15)];
-    if (hasNearbyLantern(ctx, lx, lz, 7.5)) continue;
-    addProp(ctx, {
-      id: `lantern_lane_${seq}`,
-      kind: 'lantern',
-      asset: 'village_lantern',
-      pos: [lx, lz],
-      facingDeg: ((Math.atan2(-px, -pz) * 180) / Math.PI + 360) % 360,
-      scale: 1,
-      radius: 0.65,
-      emitsLight: true,
-    });
+    const [nx, nz] = [-dz / len, dx / len];
+    const side: -1 | 1 = seq % 2 === 0 ? 1 : -1;
+    if (!tryPlaceLaneLantern(ctx, addProp, seq, b[0], b[1], b[2], nx, nz, offset, side)) {
+      tryPlaceLaneLantern(ctx, addProp, seq, b[0], b[1], b[2], nx, nz, offset, -side as -1 | 1);
+    }
   }
   return seq;
 };
