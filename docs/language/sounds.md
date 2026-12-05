@@ -24,7 +24,7 @@ All IDs follow `[a-z][a-z0-9_]{0,31}` and are unique within their owner. Unknown
 
 - **Units**: `ms` (milliseconds), `s` (seconds), `hz` / `khz` (frequency), `db` (decibels), `lufs` (loudness), `cents` / `st` (pitch offset), `%` (percentage scaled to `0.01`).
 - **Transitions & curves**: `log(0: 1800hz -> 1: 950hz)`, `lin(0: 0 -> 0.5: 1 -> 1: 0)`, `smooth(0: 200hz -> 1: 800hz)`, or inline `a -> b [ease_out -> c]` transitions (`linear`/`smooth`/`ease_in`/`ease_out`/`ease_in_out`/`snap`). Curves support `2..16` knots with `>= 96` frames separation.
-- **Envelopes**: `gain { env = ad; attack = 5ms; peak = 0.95; curve = exp; }` and `gain { env = adsr; attack = 20ms; decay = 120ms; sustain = 0.7; release = 150ms; peak = 0.9; curve = exp; }`.
+- **Envelopes**: `gain { env = ad; attack = 0ms; peak = 0.95; curve = exp; }` (`0ms..10s` attack) and `gain { env = adsr; attack = 20ms; decay = 120ms; sustain = 0.7; release = 150ms; peak = 0.9; curve = exp; }`.
 - **Modules & `params`**: Modules declare `params { key = val; }` and `export voice <id> : <type> { ... }` (or `export seq <id> { ... }`). Sound files import relative modules (`import "../module/kit.ashfox" as kit;`) or built-in standard-library modules (`import "std/sound/combat/blade" as blade;`) at the top of the block, optionally overriding params (`{ pitch = 440hz; }`), and reference voices as `alias.voice_id`.
 
 ## Voices, true-stereo sources, FX, and modulation
@@ -37,12 +37,14 @@ Inside `voice <id> : <type> { ... }`, declare source fields, a `gain` block or c
   - `: granular` — `texture = <preset>; density = <ctrl>; [grain_ms] [pitch] [spread] [burstiness] [turbulence] [stereo_width] [itd_ms]` (`ember`, `gravel`, `water`, `foliage`, `wind`, `spark`, `bubble`; `itd_ms` `0..0.6` ms).
   - `: osc` — `waveform = sine|triangle|saw|square|pulse; pitch = <ctrl>; [pulse_width] [unison = 1..4] [detune_cents]` (PolyBLEP + stereo unison spread).
   - `: fm` — `pitch = <ctrl>; ratio = <0.25..8>; index = <ctrl>; [vibrato_hz] [vibrato_cents]`.
-  - `: vocal` — `pitch = <ctrl>; [vowels = oo -> aa -> uh;] [formants = [...];] [bandwidths = [...];] [breath] [jitter] [roughness] [growl] [chest] [nasal] [rattle]` (LF glottal derivative + cascade 4-formant filter).
+  - `: vocal` — `pitch = <ctrl>; [vowels = oo -> aa -> uh;] [formants = [...];] [bandwidths = [...];] [breath] [jitter] [roughness] [growl] [chest] [nasal] [rattle] [bite]` (LF glottal derivative + cascade 4-formant filter + `bite` nonlinear upper-mid presence).
   - `: chirp` — `pitch = <ctrl>; brightness = <ctrl>; [trill_hz] [trill_cents] [trill_depth] [breath] [jitter_cents]`.
   - `: whoosh` / `: aero_whoosh` — `velocity = <ctrl>; [thickness] [doppler] [sweep_pan] [noise_tone]` (velocity-cubed aerodynamic pressure, Strouhal vortex whistle, Doppler shift, and stereo sweep; `velocity` is required for `whoosh`; only `aero_whoosh` may omit it and then uses `velocity = 1.2`).
   - `: waveguide` — `model = string|blade|creak|pipe; pitch = <ctrl>; [damping] [stiffness] [bow_pressure] [brightness]` (dispersive fractional-delay physical waveguide).
+  - `: shockwave` — `pitch = <ctrl>; [rise_ms = 0.1..2ms] [duration_ms = 1..30ms] [punch = 0..1] [crack = 0..1] [tail = 0..1] [drive = 0..4] [stereo_spread = 0..1]` (sub-millisecond supersonic Friedlander N-wave crack + fast pitch-dropping saturated chest sub-punch + turbulent air tail).
+  - `: particles` / `: impulse_burst` — `texture = gravel|wood|bone|metal|ember|fizz; density = <10..4000>; [impulse_ms = 0.2..3.5ms] [pitch] [spread] [burstiness] [crispness] [stereo_width]` (stochastic Poisson 0.2–3.5 ms resonant micro-impulses with instant sample-0 contact snap).
 - **Filters & EQ**: `highpass = <ctrl>;`, `lowpass = <ctrl>;`, `filter : <lowpass|highpass|bandpass|notch> { cutoff = <ctrl>; [q = <ctrl>;] }` (or inline `cutoff = <ctrl>; [q = <ctrl>;]` for bandpass), `eq { [low = (hz, db);] [mid = (hz, db, q);] [high = (hz, db);] }`.
-- **Drive & FX**: `drive : <tape|tube|grit|fold> { amount = <0..10>; }` (or `drive = <0..10>;`), repeatable `fx : <chorus|phaser|delay|shimmer> { ... }` (`time_ms`, `ping_pong`, `shift_semitones`, `damping = <hz>`), `pan = <ctrl>;` (`-1..1`), `duck { by = <voice>; amount = <0..1>; release_ms = <5..2000ms>; }`, `drift { target = <gain|cutoff|pitch|pan>; depth = <0..1>; [rate = <0.05..20hz>;] [seed = <int>;] }` (without `seed`, each voice of each variant gets its own deterministic drift curve).
+- **Drive, Exciter & FX**: `drive : <tape|tube|grit|fold> { amount = <0..10>; }` (or `drive = <0..10>;`), `exciter { amount = <0..2>; [freq = <1200..8000hz>;] [air = <0..1>;] }` (or `exciter = <0..2>;`, 4× oversampled 2.5–12 kHz harmonic presence exciter), repeatable `fx : <chorus|phaser|delay|shimmer> { ... }` (`time_ms`, `ping_pong`, `shift_semitones`, `damping = <hz>`), `pan = <ctrl>;` (`-1..1`), `duck { by = <voice>; amount = <0..1>; release_ms = <5..2000ms>; }`, `drift { target = <gain|cutoff|pitch|pan>; depth = <0..1>; [rate = <0.05..20hz>;] [seed = <int>;] }` (without `seed`, each voice of each variant gets its own deterministic drift curve).
 
 ## Sequences, space, loops, and audit
 
@@ -50,7 +52,7 @@ Each `seq <id> { ... }` contains optional `start = <dur>;`, `repeat { count = <N
 
 `space` accepts `preset` (`dry_close`, `timber_room`, `stone_hall`, `small_chamber`, `courtyard`, `cavern`, `ethereal`) or custom true-stereo FDN-8 parameters (`mix` `0..0.7`, `decay` `0.03..3s`, `damping` `800..16000hz`, `size` `0.2..3`, `pre_delay_ms` `0..80ms`, `width` `0..1.5`).
 
-Loops crop `[start, end)` and bake a smooth cosine/Hermite overlap `xfade` (`96..min(48000, floor(L/4))` frames). `ashfox check` audits headroom, DC offset, silence ratio, profile spectral envelope fit, stereo phase & IACC decorrelation, loop seam continuity & periodicity, and variant distinctness (`score >= 75` required for `build`).
+Loops crop `[start, end)` and bake a smooth cosine/Hermite overlap `xfade` (`96..min(48000, floor(L/4))` frames). `ashfox check` audits headroom, DC offset, silence ratio, instant onset latency (`<= 2ms` for `oneshot` impact/foley/ui), profile `>3 kHz` presence floor, crest-factor transient punch, spectral envelope fit, stereo phase & IACC decorrelation, loop seam continuity & periodicity, and variant distinctness (`score >= 75` required for `build`). Dry game one-shots should use `dry_close` (`< 6%` mix) or omit `space`, reserving wet reverbs for ambient/distant loops.
 
 ## Complete example
 
@@ -61,67 +63,68 @@ sound bell_pattern {
   profile = ui;
   duration = 2.4s;
   seed = 7349;
-  space { preset = stone_hall; mix = 28%; }
+  space { preset = dry_close; mix = 5%; }
 
   voice bell_body : modal_plate {
     material = bell;
-    pitch = 520hz;
-    size = 1.15;
-    hardness = 0.85;
-    damping = 0.34;
-    brightness = 0.82;
+    pitch = 1046hz;
+    size = 0.92;
+    hardness = 0.94;
+    damping = 0.28;
+    brightness = 0.94;
     modes = 16;
     strike = mallet;
-    twin_beat = 0.55;
-    splash = 0.28;
+    twin_beat = 0.52;
+    splash = 0.45;
     stereo_spread = 0.5;
-    highpass = 65hz;
-    filter : lowpass { cutoff = log(0: 15000hz -> 0.35: 4800hz -> 1: 1400hz); q = 1.15; }
-    eq { mid = (1800hz, 2.5db, 1.0); high = (5800hz, 2db); }
-    drive : tape { amount = 1.4; }
+    highpass = 320hz;
+    filter : lowpass { cutoff = log(0: 14000hz -> 0.5: 9200hz -> 1: 4200hz); q = 0.95; }
+    eq { low = (300hz, -4db); mid = (1800hz, 1.5db, 1.0); high = (5800hz, 5db); }
+    drive : tape { amount = 1.3; }
+    exciter { amount = 1.15; freq = 2800hz; air = 0.8; }
     pan = -0.15;
-    gain { env = ad; attack = 2ms; peak = 1.0; curve = exp; }
+    gain { env = ad; attack = 0ms; peak = 1.0; curve = exp; }
   }
 
   voice shimmer : granular {
     texture = spark;
-    density = 95;
-    grain_ms = 12ms;
-    pitch = log(0: 8800hz -> 1: 1800hz);
+    density = 135;
+    grain_ms = 10ms;
+    pitch = log(0: 7600hz -> 1: 3400hz);
     spread = 0.78;
     turbulence = 0.45;
     stereo_width = 0.85;
     itd_ms = 0.28ms;
-    highpass = 1400hz;
+    highpass = 1800hz;
     fx : shimmer { mix = 16%; feedback = 22%; shift_semitones = 12st; }
     pan = 0.25;
-    gain { env = ad; attack = 2ms; peak = 0.52; curve = exp; }
+    gain { env = ad; attack = 0ms; peak = 0.92; curve = exp; }
   }
 
   voice bell_sub : material {
     material = bronze;
-    pitch = 260hz;
-    size = 1.3;
-    hardness = 0.68;
-    damping = 0.36;
-    brightness = 0.58;
-    modes = 8;
+    pitch = 523hz;
+    size = 1.1;
+    hardness = 0.78;
+    damping = 0.34;
+    brightness = 0.82;
+    modes = 10;
     strike = mallet;
     twin_beat = 0.35;
     stereo_spread = 0.3;
-    highpass = 60hz;
-    lowpass = 1800hz;
-    eq { low = (220hz, 1.5db); }
+    highpass = 180hz;
+    lowpass = 6400hz;
+    eq { low = (240hz, -3db); high = (4800hz, 3db); }
     pan = 0.06;
-    gain { env = ad; attack = 2ms; peak = 0.68; curve = exp; }
+    gain { env = ad; attack = 0ms; peak = 0.36; curve = exp; }
   }
 
   seq phrase {
     start = 90ms;
     repeat { count = 4; period = 500ms; }
     step strike { voice = bell_body; at = 0s; duration = 340ms; vary_timing = -5ms..5ms; vary_pitch = -55cents..55cents; vary_gain = 88%..112%; vary_duration = 95%..105%; }
-    step transient { voice = shimmer; at = 0s; duration = 160ms; vary_pitch = -65cents..65cents; vary_gain = 85%..115%; vary_duration = 85%..115%; }
-    step hum { voice = bell_sub; at = 0s; duration = 380ms; vary_pitch = -55cents..55cents; vary_gain = 90%..110%; }
+    step transient { voice = shimmer; at = 0s; duration = 260ms; vary_pitch = -65cents..65cents; vary_gain = 85%..115%; vary_duration = 85%..115%; }
+    step hum { voice = bell_sub; at = 0s; duration = 340ms; vary_pitch = -55cents..55cents; vary_gain = 90%..110%; }
   }
 
   variants { base = 42; alternate = 43; }

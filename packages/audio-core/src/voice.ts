@@ -1,6 +1,7 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { VocalSource } from './contract';
 import { evaluate } from './curve';
+import { createSvf } from './filter';
 
 const TAU = Math.PI * 2;
 const RATTLE_SLOTS = 2;
@@ -97,6 +98,7 @@ interface VoiceParams {
   readonly chestAmt: number;
   readonly nasalAmt: number;
   readonly rattleAmt: number;
+  readonly biteAmt: number;
   readonly widthDelay: number;
 }
 
@@ -360,6 +362,7 @@ interface VoiceEngine {
   readonly cascade: readonly CascadeNode[];
   readonly chest: ChestNode;
   readonly nasal: NasalNode;
+  readonly biteBp: ReturnType<typeof createSvf>;
   readonly rattlePool: readonly RattleGrain[];
   readonly hzBuf: Float64Array;
   readonly bwBuf: Float64Array;
@@ -401,6 +404,11 @@ const sampleVoiceFrame = (e: VoiceEngine, progress: number, outLR: Float64Array)
     out += cy * params.chestAmt * 0.65;
   }
   if (params.nasalAmt > 0) out = applyNasal(e.nasal, out, params.nasalAmt);
+  if (params.biteAmt > 0) {
+    const drive = out * 2.4 + pulse * 0.75;
+    const nonlin = Math.tanh(drive + 0.4 * drive * drive) + breathSig * 0.35;
+    out += e.biteBp(nonlin, 4200, 0.68) * params.biteAmt * 2.4;
+  }
   writeStereoWidth(state, Math.tanh(out * 0.85), rattleSig, breathSig, params.widthDelay, outLR);
 };
 
@@ -424,12 +432,14 @@ export const createVoice = (
       chestAmt: clamp01(source.chest ?? 0.25),
       nasalAmt: clamp01(source.nasal ?? 0),
       rattleAmt: clamp01(source.rattle ?? 0),
+      biteAmt: clamp01(source.bite ?? 0),
       widthDelay: Math.max(1, Math.min(WIDTH_RING - 2, Math.round(rate * 0.00018))),
     },
     stops: parseVowels(source.vowels),
     cascade: createCascade(),
     chest: createChestNode(rate),
     nasal: createNasalNode(rate),
+    biteBp: createSvf('bandpass', rate),
     rattlePool: createRattlePool(),
     hzBuf: new Float64Array(4),
     bwBuf: new Float64Array(4),

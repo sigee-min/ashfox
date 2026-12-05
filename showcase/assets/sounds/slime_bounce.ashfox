@@ -3,20 +3,20 @@ sound slime_bounce {
   import "std/sound/creature/cute_mob" as mob_kit;
 
   profile = creature;
-  duration = 0.88s;
+  duration = 0.84s;
   seed = 8104;
-  space { preset = dry_close; mix = 14%; }
+  space { preset = dry_close; mix = 4%; }
 
   seq critter {
-    start = 10ms;
+    start = 0ms;
     step hop { voice = mob_kit.bouncy_hop; at = 0ms; duration = 200ms; vary_pitch = -45cents..45cents; }
-    step squish { voice = mob_kit.slime_squish; at = 85ms; duration = 260ms; vary_pitch = -55cents..55cents; }
-    step chirp { voice = mob_kit.cute_chirp; at = 240ms; duration = 200ms; vary_pitch = -45cents..45cents; }
-    step squeak { voice = mob_kit.cute_squeak; at = 380ms; duration = 240ms; vary_pitch = -40cents..40cents; }
-    step yelp { voice = mob_kit.hurt_yelp; at = 560ms; duration = 240ms; gain = 0.65; vary_pitch = -45cents..45cents; }
+    step squish { voice = mob_kit.slime_squish; at = 75ms; duration = 260ms; vary_pitch = -55cents..55cents; }
+    step chirp { voice = mob_kit.cute_chirp; at = 220ms; duration = 200ms; vary_pitch = -45cents..45cents; }
+    step squeak { voice = mob_kit.cute_squeak; at = 360ms; duration = 240ms; vary_pitch = -40cents..40cents; }
+    step yelp { voice = mob_kit.hurt_yelp; at = 540ms; duration = 240ms; gain = 0.68; vary_pitch = -45cents..45cents; }
   }
 
   variants { base = 42; alternate = 43; }
   playback = oneshot;
-  master { target = -13lufs; peak = -1.5db; punch = 25%; warmth = 20%; air = 10%; glue = 15%; limit = true; }
+  master { target = -13lufs; peak = -1.5db; punch = 28%; warmth = 8%; air = 14%; glue = 14%; limit = true; }
 }

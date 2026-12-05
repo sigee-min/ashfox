@@ -4,20 +4,22 @@ sound dire_wolf_howl {
   profile = creature;
   duration = 2.35s;
   seed = 6611;
-  space { preset = cavern; mix = 30%; }
+  space { preset = dry_close; mix = 5%; }
 
   voice howl : vocal {
     pitch = log(0: 340hz -> 0.25: 520hz -> 0.6: 700hz -> 0.85: 650hz -> 1: 480hz);
     vowels = oo -> aw -> oo -> uh;
-    breath = 0.32;
+    breath = 0.34;
     jitter = 0.12;
-    roughness = 0.22;
-    growl = 0.12;
-    chest = 0.4;
+    roughness = 0.28;
+    growl = 0.18;
+    chest = 0.42;
+    bite = 0.62;
     highpass = 120hz;
-    lowpass = log(0: 5200hz -> 1: 2600hz);
-    eq { mid = (900hz, 2db, 1.1); }
-    gain { env = adsr; attack = 160ms; decay = 300ms; sustain = 0.82; release = 520ms; peak = 0.9; }
+    lowpass = log(0: 7600hz -> 1: 3800hz);
+    eq { mid = (900hz, 1.5db, 1.1); high = (3600hz, 4db); }
+    exciter { amount = 0.85; freq = 2800hz; air = 0.7; }
+    gain { env = adsr; attack = 1ms; decay = 300ms; sustain = 0.82; release = 520ms; peak = 0.9; }
   }
 
   voice undertone : vocal {
@@ -56,7 +58,7 @@ sound dire_wolf_howl {
   }
 
   seq call {
-    start = 30ms;
+    start = 0ms;
     step voice { voice = howl; at = 0s; duration = 2.0s; vary_pitch = -50cents..50cents; vary_timing = 0ms..20ms; }
     step low { voice = undertone; at = 20ms; duration = 1.9s; vary_pitch = -40cents..40cents; }
     step shimmer { voice = overtone; at = 120ms; duration = 1.8s; vary_pitch = -40cents..40cents; }

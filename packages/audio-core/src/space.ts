@@ -15,14 +15,14 @@ interface SpaceParams {
 
 const SPACE_DEFAULTS: Record<SpacePreset, SpaceParams> = {
   dry_close: {
-    mix: 0.08,
-    decay: 0.12,
-    damping: 8000,
-    size: 0.35,
-    preDelayMs: 2,
-    width: 0.6,
-    erGain: 0.65,
-    fdnGain: 0.35,
+    mix: 0.045,
+    decay: 0.06,
+    damping: 9500,
+    size: 0.25,
+    preDelayMs: 1,
+    width: 0.5,
+    erGain: 0.85,
+    fdnGain: 0.15,
   },
   timber_room: {
     mix: 0.22,

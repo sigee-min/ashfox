@@ -5,6 +5,8 @@ import type {
   MaterialSource,
   NoiseSource,
   OscSource,
+  ParticlesSource,
+  ShockwaveSource,
   SoundSource,
   VocalSource,
   WaveguideSource,
@@ -16,8 +18,10 @@ import { createGranular } from './granular';
 import { createMaterial } from './material';
 import { createNoise } from './noise';
 import { createOsc } from './osc';
+import { createParticles } from './particles';
 import { random } from './random';
 import type { Event } from './schedule';
+import { createShockwave } from './shockwave';
 import { createVoice } from './voice';
 import { createWaveguide } from './waveguide';
 import { createWhoosh } from './whoosh';
@@ -114,6 +118,18 @@ const createNoiseSampler = (source: NoiseSource, ctx: SourceFactoryContext): Ste
   return (_i, outLR) => noise(outLR);
 };
 
+const createShockwaveSampler = (
+  source: ShockwaveSource,
+  ctx: SourceFactoryContext,
+): StereoSampler =>
+  createShockwave(source, ctx.rate, ctx.event.frames, ctx.event.pitch, ctx.event.stream('noise'));
+
+const createParticlesSampler = (
+  source: ParticlesSource,
+  ctx: SourceFactoryContext,
+): StereoSampler =>
+  createParticles(source, ctx.rate, ctx.event.frames, ctx.event.pitch, ctx.event.stream('grain'));
+
 /** Closed immutable strategy registry mapping each sound source kind to its sampler factory. */
 const SOURCE_FACTORIES: Readonly<Record<SoundSource['kind'], SourceFactory>> = Object.freeze({
   osc: defineSourceFactory<'osc'>(createOscSampler),
@@ -125,6 +141,8 @@ const SOURCE_FACTORIES: Readonly<Record<SoundSource['kind'], SourceFactory>> = O
   whoosh: defineSourceFactory<'whoosh'>(createWhooshSampler),
   waveguide: defineSourceFactory<'waveguide'>(createWaveguideSampler),
   noise: defineSourceFactory<'noise'>(createNoiseSampler),
+  shockwave: defineSourceFactory<'shockwave'>(createShockwaveSampler),
+  particles: defineSourceFactory<'particles'>(createParticlesSampler),
 });
 
 /** Instantiate the stereo sample generator for a scheduled sound event. */

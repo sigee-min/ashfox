@@ -11,10 +11,12 @@ import {
   type VoiceDriveSpec,
   type VoiceDuckSpec,
   type VoiceEqSpec,
+  type VoiceExciterSpec,
   type VoiceFxItem,
 } from './contract';
 import { validatePlan, type SoundBudget } from './plan';
-import { readControl, readGainControl, readSource, readVoiceFilter } from './readSource';
+import { readControl, readGainControl, readVoiceFilter } from './readControl';
+import { readSource } from './readSource';
 import { bool, choice, closed, fail, freeze, id, list, number, ordered } from './validate';
 
 const VARY_BOUNDS = {
@@ -185,6 +187,18 @@ const readVoiceDrive = (raw: unknown, path: string): VoiceDriveSpec => {
   };
 };
 
+const readVoiceExciter = (raw: unknown, path: string): VoiceExciterSpec => {
+  if (typeof raw === 'number') return { amount: number(raw, 0, 2, path) };
+  const e = closed(raw, ['amount'], path, ['freq', 'air']);
+  const freq = readOptNum(e, 'freq', 1200, 8000, path);
+  const air = readOptNum(e, 'air', 0, 1, path);
+  return {
+    amount: number(e.amount, 0, 2, `${path}.amount`),
+    ...(freq !== undefined ? { freq } : {}),
+    ...(air !== undefined ? { air } : {}),
+  };
+};
+
 const readChorusFx = (f: Record<string, unknown>, path: string): VoiceFxItem => {
   closed(f, ['kind', 'mix'], path, ['rate', 'depth']);
   const rate = readOptNum(f, 'rate', 0.05, 10, path);
@@ -295,6 +309,7 @@ const readVoiceEntry = (
     'filter',
     'eq',
     'drive',
+    'exciter',
     'fx',
     'pan',
     'duck',
@@ -317,6 +332,7 @@ const readVoiceEntry = (
     ...(v.filter !== undefined ? { filter: readVoiceFilter(v.filter, p + '.filter') } : {}),
     ...(v.eq !== undefined ? { eq: readVoiceEq(v.eq, p + '.eq') } : {}),
     ...(v.drive !== undefined ? { drive: readVoiceDrive(v.drive, p + '.drive') } : {}),
+    ...(v.exciter !== undefined ? { exciter: readVoiceExciter(v.exciter, p + '.exciter') } : {}),
     ...(v.fx !== undefined ? { fx: readVoiceFx(v.fx, p + '.fx') } : {}),
     ...(pan !== undefined ? { pan } : {}),
     ...(v.duck !== undefined ? { duck: readVoiceDuck(v.duck, p + '.duck') } : {}),

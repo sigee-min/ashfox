@@ -63,7 +63,7 @@ module urban_alarm {
   }
 
   export seq alarm_burst {
-    start = 10ms;
+    start = 0ms;
     repeat { count = 3; period = 320ms; }
     step horn { voice = facility_klaxon; at = 0ms; duration = 210ms; vary_pitch = -20cents..20cents; vary_gain = 92%..108%; }
   }

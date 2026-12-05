@@ -1,85 +1,92 @@
 ashfox 1
 module zombie {
   params {
-    growl_pitch = 105hz;
-    snarl_pitch = 185hz;
-    horde_density = 28;
+    growl_pitch = 110hz;
+    snarl_pitch = 205hz;
+    horde_density = 32;
   }
 
   export voice zombie_groan : vocal {
-    pitch = log(0: growl_pitch -> 0.35: 132hz -> 1: 86hz);
+    pitch = log(0: growl_pitch -> 0.35: 138hz -> 1: 88hz);
     vowels = uh -> aa -> oh -> er;
-    breath = 0.36;
+    breath = 0.38;
     jitter = 0.45;
-    roughness = 0.74;
+    roughness = 0.76;
     growl = 0.78;
     chest = 0.82;
-    rattle = 0.48;
-    highpass = 45hz;
-    drive : grit { amount = 1.5; }
+    rattle = 0.52;
+    bite = 0.75;
+    highpass = 52hz;
+    eq { high = (4200hz, 4db); }
+    drive : grit { amount = 1.6; }
+    exciter { amount = 1.25; freq = 1600hz; air = 0.75; }
     pan = -0.18;
-    gain { env = adsr; attack = 45ms; decay = 180ms; sustain = 0.62; release = 160ms; peak = 0.9; }
+    gain { env = adsr; attack = 4ms; decay = 180ms; sustain = 0.62; release = 160ms; peak = 0.9; }
   }
 
-  export voice zombie_bite : modal_plate {
-    material = bone;
-    pitch = 290hz;
-    size = 0.78;
-    hardness = 0.88;
-    damping = 0.62;
-    brightness = 0.74;
-    modes = 12;
-    strike = mallet;
-    splash = 0.42;
-    stereo_spread = 0.36;
-    highpass = 65hz;
+  export voice zombie_bite : particles {
+    texture = bone;
+    density = 1350;
+    impulse_ms = 1.1ms;
+    pitch = 3200hz;
+    spread = 0.75;
+    burstiness = 0.8;
+    crispness = 0.92;
+    stereo_width = 0.36;
+    highpass = 140hz;
     drive : grit { amount = 1.8; }
-    gain { env = ad; attack = 2ms; peak = 0.92; curve = exp; }
+    exciter { amount = 0.65; freq = 2600hz; air = 0.6; }
+    gain { env = ad; attack = 0ms; peak = 0.94; curve = exp; }
   }
 
   export voice zombie_roar : vocal {
-    pitch = log(0: 130hz -> 0.28: snarl_pitch -> 0.75: 145hz -> 1: 95hz);
+    pitch = log(0: 138hz -> 0.28: snarl_pitch -> 0.75: 152hz -> 1: 98hz);
     vowels = aa -> oh -> uh;
     breath = 0.44;
     jitter = 0.52;
     roughness = 0.86;
     growl = 0.9;
-    chest = 0.88;
-    rattle = 0.64;
-    highpass = 50hz;
+    chest = 0.86;
+    rattle = 0.68;
+    bite = 0.88;
+    highpass = 58hz;
+    eq { high = (4400hz, 4db); }
     drive : tube { amount = 2.0; }
-    fx : delay { mix = 18%; time_ms = 34ms; feedback = 22%; ping_pong = true; }
-    gain { env = adsr; attack = 24ms; decay = 160ms; sustain = 0.72; release = 180ms; peak = 0.95; }
+    exciter { amount = 1.25; freq = 1600hz; air = 0.75; }
+    fx : delay { mix = 14%; time_ms = 28ms; feedback = 20%; ping_pong = true; }
+    gain { env = adsr; attack = 2ms; decay = 160ms; sustain = 0.7; release = 180ms; peak = 0.95; }
   }
 
   export voice horde_ambience : granular {
     texture = wind;
     density = horde_density;
-    grain_ms = 92ms;
-    pitch = log(0: 195hz -> 0.5: 255hz -> 1: 195hz);
-    spread = 0.78;
-    burstiness = 0.42;
-    turbulence = 0.56;
+    grain_ms = 75ms;
+    pitch = log(0: 260hz -> 0.5: 380hz -> 1: 260hz);
+    spread = 0.82;
+    burstiness = 0.45;
+    turbulence = 0.58;
     stereo_width = 0.85;
     itd_ms = 0.3ms;
-    highpass = 60hz;
-    lowpass = 3400hz;
+    highpass = 75hz;
+    lowpass = 8400hz;
+    eq { high = (4800hz, 4db); }
+    exciter { amount = 1.35; freq = 1500hz; air = 0.75; }
     drift { target = pitch; depth = 18%; rate = 0.55hz; }
     gain = smooth(0: 0.66 -> 0.5: 0.92 -> 1: 0.66);
   }
 
   export seq zombie_bite {
-    start = 4ms;
+    start = 0ms;
     step bite { voice = zombie_bite; at = 0ms; duration = 360ms; vary_gain = 92%..108%; }
   }
 
   export seq bite_snap {
-    start = 4ms;
+    start = 0ms;
     step snap { voice = zombie_bite; at = 0ms; duration = 240ms; vary_gain = 92%..108%; }
   }
 
   export seq feed_tear {
-    start = 4ms;
+    start = 0ms;
     step tear { voice = zombie_bite; at = 0ms; duration = 300ms; vary_gain = 92%..108%; }
     step groan { voice = zombie_groan; at = 90ms; duration = 620ms; vary_gain = 92%..108%; }
   }

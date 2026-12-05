@@ -65,6 +65,9 @@ const KEY_SNAKE: Record<string, string> = {
   twinBeat: 'twin_beat',
   stereoSpread: 'stereo_spread',
   grainMs: 'grain_ms',
+  impulseMs: 'impulse_ms',
+  riseMs: 'rise_ms',
+  durationMs: 'duration_ms',
   stereoWidth: 'stereo_width',
   itdMs: 'itd_ms',
   sweepPan: 'sweep_pan',
@@ -81,6 +84,9 @@ const FIELD_UNIT: Record<string, string> = {
   trillCents: 'cents',
   jitterCents: 'cents',
   grainMs: 'ms',
+  impulseMs: 'ms',
+  riseMs: 'ms',
+  durationMs: 'ms',
   itdMs: 'ms',
 };
 

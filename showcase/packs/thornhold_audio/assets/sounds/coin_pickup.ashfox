@@ -7,12 +7,12 @@ sound coin_pickup {
   profile = ui;
   duration = 0.5s;
   seed = 9341;
-  space { preset = dry_close; mix = 16%; }
+  space { preset = dry_close; mix = 4%; }
 
   // Second, smaller coin landing a hair later (two-coin "ka-ching")
   voice coin_small : modal_plate {
     material = bronze;
-    pitch = 3600hz;
+    pitch = 2350hz;
     size = 0.48;
     hardness = 0.94;
     damping = 0.24;
@@ -24,33 +24,32 @@ sound coin_pickup {
     stereo_spread = 0.5;
     highpass = 900hz;
     filter : lowpass { cutoff = 9000hz; q = 0.8; }
-    eq { mid = (3400hz, -1db, 1.1); high = (6500hz, 3db); }
+    eq { mid = (3400hz, -4db, 1.1); high = (6800hz, 3db); }
     pan = 0.2;
-    gain { env = ad; attack = 2ms; peak = 0.72; curve = exp; }
+    gain { env = ad; attack = 0ms; peak = 0.72; curve = exp; }
   }
 
-  // Pouch catch: a quiet leather tick under the coins (kept short and highpassed so the coins own the mix)
-  voice pouch_catch : modal_plate {
-    material = leather;
-    pitch = 190hz;
-    size = 0.8;
-    hardness = 0.6;
-    damping = 0.8;
-    brightness = 0.4;
-    modes = 8;
-    strike = mallet;
-    stereo_spread = 0.2;
-    highpass = 250hz;
-    lowpass = 2400hz;
-    gain { env = ad; attack = 3ms; peak = 0.16; curve = exp; }
+  // Pouch catch: crisp leather/cloth transient snap under the coins
+  voice pouch_catch : particles {
+    texture = wood;
+    density = 1100;
+    impulse_ms = 1.1ms;
+    pitch = 2200hz;
+    spread = 0.55;
+    burstiness = 0.6;
+    crispness = 0.78;
+    stereo_width = 0.3;
+    highpass = 280hz;
+    lowpass = 6400hz;
+    gain { env = ad; attack = 0ms; peak = 0.42; curve = exp; }
   }
 
   seq collect {
-    start = 4ms;
+    start = 0ms;
     step catch { voice = pouch_catch; at = 0ms; duration = 60ms; vary_gain = 90%..110%; }
-    step cling { voice = pickup_kit.coin_jingle; at = 6ms; duration = 340ms; vary_pitch = -40cents..40cents; vary_gain = 94%..106%; }
+    step cling { voice = pickup_kit.coin_jingle; at = 2ms; duration = 340ms; vary_pitch = -40cents..40cents; vary_gain = 94%..106%; }
     step chink { voice = coin_small; at = 62ms; duration = 280ms; vary_pitch = -50cents..50cents; vary_timing = -10ms..10ms; }
-    step sparkle { voice = sparkle_kit.fanfare_sparkle; at = 40ms; duration = 320ms; gain = 2.0; vary_pitch = -60cents..60cents; }
+    step sparkle { voice = sparkle_kit.fanfare_sparkle; at = 40ms; duration = 320ms; gain = 1.05; vary_pitch = -60cents..60cents; }
   }
 
   variants { base = 42; alternate = 43; }

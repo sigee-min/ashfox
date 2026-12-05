@@ -37,14 +37,14 @@ const renderModuleRecipe = (
   const modVoices = unitSrc
     .replace(
       /^ashfox 1\s+module\s+\w+\s*\{/,
-      `ashfox 1\nsound test_${mod.id} {\n  profile = ${profile};\n  duration = ${duration};\n  channels = 2;\n  seed = 77;\n  space { preset = courtyard; mix = 20%; }`,
+      `ashfox 1\nsound test_${mod.id} {\n  profile = ${profile};\n  duration = ${duration};\n  channels = 2;\n  seed = 77;\n  ${loopCfg ? 'space { preset = courtyard; mix = 20%; }' : 'space { preset = dry_close; mix = 4%; }'}`,
     )
     .replace(/\bexport\s+voice\b/g, 'voice')
     // Module sequences are exercised by the engine std export gate; this test renders voices.
     .replace(/\n {2}export seq \w+ \{[\s\S]*?\n {2}\}\n/g, '\n')
     .replace(
       /\}$/,
-      `  seq play { start = 10ms; ${steps
+      `  seq play { start = 0ms; ${steps
         .map((s) => `step ${s.id} { voice = ${s.voice}; at = ${s.at}; duration = ${s.dur}; }`)
         .join(
           ' ',

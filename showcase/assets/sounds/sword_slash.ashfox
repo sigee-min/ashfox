@@ -3,33 +3,32 @@ sound sword_slash {
   import "std/sound/combat/blade" as blade;
 
   profile = impact;
-  duration = 0.56s;
+  duration = 0.54s;
   seed = 5193;
-  space { preset = courtyard; mix = 16%; }
+  space { preset = dry_close; mix = 4%; }
 
-  voice hilt_thump : modal_plate {
-    material = leather;
-    pitch = 110hz;
-    size = 1.1;
-    hardness = 0.72;
-    damping = 0.75;
-    modes = 10;
-    strike = mallet;
-    splash = 0.42;
+  voice hilt_thump : shockwave {
+    pitch = 78hz;
+    rise_ms = 0.2ms;
+    duration_ms = 3.6ms;
+    punch = 0.96;
+    crack = 0.36;
+    tail = 0.24;
+    drive = 1.35;
     stereo_spread = 0.3;
-    highpass = 45hz;
-    eq { low = (115hz, 1.5db); }
-    gain { env = ad; attack = 2ms; peak = 0.52; curve = exp; }
+    highpass = 42hz;
+    eq { low = (120hz, 3db); mid = (3400hz, -4db, 0.9); }
+    gain { env = ad; attack = 0ms; peak = 1.0; curve = exp; }
   }
 
   seq slash {
-    start = 10ms;
-    step whoosh { voice = blade.air_slice; at = 0s; duration = 340ms; vary_duration = 90%..110%; vary_gain = 90%..110%; }
-    step edge { voice = blade.steel_sing; at = 10ms; duration = 380ms; vary_pitch = -65cents..65cents; }
-    step ring { voice = blade.edge_ring; at = 15ms; duration = 440ms; vary_pitch = -60cents..60cents; }
-    step punch { voice = hilt_thump; at = 10ms; duration = 220ms; vary_pitch = -45cents..45cents; }
+    start = 0ms;
+    step whoosh { voice = blade.air_slice; at = 0s; duration = 340ms; gain = 0.85; vary_duration = 90%..110%; vary_gain = 90%..110%; }
+    step edge { voice = blade.steel_sing; at = 0ms; duration = 380ms; gain = 0.62; vary_pitch = -65cents..65cents; }
+    step ring { voice = blade.edge_ring; at = 2ms; duration = 420ms; gain = 0.58; vary_pitch = -60cents..60cents; }
+    step punch { voice = hilt_thump; at = 0ms; duration = 220ms; gain = 1.25; vary_pitch = -45cents..45cents; }
   }
 
   variants { base = 42; alternate = 43; }
-  master { target = -13lufs; peak = -1.5db; punch = 40%; warmth = 10%; air = 16%; glue = 15%; limit = true; }
+  master { target = -12lufs; peak = -1.5db; punch = 42%; warmth = 8%; air = 16%; glue = 14%; limit = true; }
 }

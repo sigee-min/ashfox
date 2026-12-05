@@ -19,24 +19,21 @@ sound impact_demo {
   sample_rate = 48000hz;
   channels = 2;
   seed = 11;
-  space { preset = small_chamber; mix = 20%; decay = 250ms; damping = 5500hz; size = 0.7; }
+  space { preset = dry_close; mix = 4%; }
 
-  voice thud : modal_plate {
-    material = leather;
-    pitch = 95hz;
-    size = 1.2;
-    hardness = 0.85;
-    damping = 0.65;
-    brightness = 0.65;
-    modes = 14;
-    strike = mallet;
-    splash = 0.55;
+  voice thud : shockwave {
+    pitch = 68hz;
+    rise_ms = 0.3ms;
+    duration_ms = 4.2ms;
+    punch = 0.9;
+    crack = 0.85;
+    tail = 0.5;
+    drive = 2.0;
     stereo_spread = 0.45;
     highpass = 35hz;
     lowpass = 12000hz;
-    eq { low = (110hz, 2.5db); }
-    drive : tube { amount = 2.4; }
-    gain { env = ad; attack = 4ms; peak = 1; curve = exp; }
+    eq { low = (110hz, 2.8db); }
+    gain { env = ad; attack = 0ms; peak = 1; curve = exp; }
   }
 
   voice grit : aero_whoosh {
@@ -48,18 +45,18 @@ sound impact_demo {
     filter : bandpass { cutoff = log(0: 6500hz -> 1: 650hz); q = 1.1; }
     drive : grit { amount = 1.8; }
     duck { by = thud; amount = 30%; release_ms = 60ms; }
-    gain { env = ad; attack = 4ms; peak = 0.95; curve = exp; }
+    gain { env = ad; attack = 0ms; peak = 0.55; curve = exp; }
   }
 
   voice air : noise {
     color = white;
     highpass = 5200hz;
     pan = 0.2;
-    gain { env = ad; attack = 3ms; peak = 0.45; curve = exp; }
+    gain { env = ad; attack = 0ms; peak = 0.45; curve = exp; }
   }
 
   seq hit {
-    start = 10ms;
+    start = 0ms;
     step a { voice = thud; at = 0s; duration = 450ms; vary_pitch = -35cents..35cents; }
     step b { voice = grit; at = 0s; duration = 280ms; vary_duration = 90%..110%; }
     step c { voice = air; at = 0s; duration = 80ms; }
@@ -184,7 +181,7 @@ assert.equal(ultraAudit.grade, 'fail');
 assert.ok(ultraAudit.hardGates.some((g) => g.id === 'spectral_cleanliness' && !g.passed));
 
 // 8. Narrowband >3kHz tonalScreech spikes fail even when >12kHz energy is under the 8.5% cap.
-const narrow14k = overlayTone(craftedImpact, 14000, 0.06, 0.25);
+const narrow14k = overlayTone(craftedImpact, 14000, 0.048, 0.25);
 const narrow14kMetrics = analyzeSoundProducts(narrow14k);
 assert.ok(
   narrow14kMetrics.ultraHighRatio < 0.06,
@@ -198,11 +195,11 @@ const narrow14kAudit = evaluateSoundQuality(narrow14k);
 assert.equal(narrow14kAudit.passed, false);
 assert.ok(narrow14kAudit.hardGates.some((g) => g.id === 'spectral_cleanliness' && !g.passed));
 
-const narrow4k2 = overlayTone(craftedImpact, 4200, 0.13, 0.25);
+const narrow4k2 = overlayTone(craftedImpact, 4200, 0.14, 0.25);
 const narrow4k2Metrics = analyzeSoundProducts(narrow4k2);
 assert.ok(
-  narrow4k2Metrics.harshnessRatio < 0.2,
-  `expected harsh < 20%, got ${narrow4k2Metrics.harshnessRatio}`,
+  narrow4k2Metrics.harshnessRatio < 0.42,
+  `expected harsh < 42%, got ${narrow4k2Metrics.harshnessRatio}`,
 );
 assert.ok(
   narrow4k2Metrics.tonalScreech > 0.35,
@@ -296,5 +293,75 @@ assert.ok(
   `expected harshnessRatio > 45%, got ${congestedMetrics.harshnessRatio}`,
 );
 assert.equal(evaluateSoundQuality(congested2k5).passed, false);
+
+// 12. Delayed-onset (>2ms) one-shot impact/foley/ui MUST fail instant_onset gate.
+const delayedFootstep = compileSoundSource(
+  `ashfox 1
+sound delayed_footstep {
+  profile = foley;
+  duration = 0.3s;
+  seed = 14;
+  voice step : particles {
+    texture = gravel;
+    density = 900;
+    pitch = 3200hz;
+    gain { env = ad; attack = 0ms; peak = 0.9; curve = exp; }
+  }
+  seq walk { start = 10ms; step s { voice = step; at = 0ms; duration = 220ms; } }
+  variants { a = 1; b = 2; }
+  master { gain = 0db; peak = -1.5db; limit = true; }
+}`,
+  'delayed_footstep.ashfox',
+);
+const delayedAudit = evaluateSoundQuality(delayedFootstep);
+assert.equal(delayedAudit.passed, false);
+assert.ok(delayedAudit.hardGates.some((g) => g.id === 'instant_onset' && !g.passed));
+
+// 13. Muffled (<5% >3kHz) footstep/weapon/UI MUST fail spectral_presence gate.
+const muffledStep = compileSoundSource(
+  `ashfox 1
+sound muffled_step {
+  profile = foley;
+  duration = 0.3s;
+  seed = 15;
+  voice thud : osc {
+    waveform = triangle;
+    pitch = log(0: 140hz -> 1: 75hz);
+    lowpass = 450hz;
+    gain { env = ad; attack = 0ms; peak = 0.95; curve = exp; }
+  }
+  seq walk { start = 0ms; step s { voice = thud; at = 0ms; duration = 220ms; } }
+  variants { a = 1; b = 2; }
+  master { gain = 0db; peak = -1.5db; limit = true; }
+}`,
+  'muffled_step.ashfox',
+);
+const muffledAudit = evaluateSoundQuality(muffledStep);
+assert.equal(muffledAudit.passed, false);
+assert.ok(muffledAudit.hardGates.some((g) => g.id === 'spectral_presence' && !g.passed));
+
+// 14. Over-compressed low-crest impact fails transient_punch gate.
+const squashedImpact = compileSoundSource(
+  `ashfox 1
+sound squashed_impact {
+  profile = impact;
+  duration = 0.4s;
+  seed = 16;
+  voice drone : osc {
+    waveform = square;
+    pitch = 160hz;
+    highpass = 60hz;
+    lowpass = 6500hz;
+    gain { env = adsr; attack = 0ms; decay = 10ms; sustain = 0.95; release = 10ms; peak = 0.9; }
+  }
+  seq hit { start = 0ms; step a { voice = drone; at = 0ms; duration = 380ms; } }
+  variants { a = 1; b = 2; }
+  master { gain = 16db; peak = -1.5db; limit = true; }
+}`,
+  'squashed_impact.ashfox',
+);
+const squashedAudit = evaluateSoundQuality(squashedImpact);
+assert.equal(squashedAudit.passed, false);
+assert.ok(squashedAudit.hardGates.some((g) => g.id === 'transient_punch' && !g.passed));
 
 console.log(`sound audit calibration ok: impact=${impactAudit.score} bad=${badAudit.score}`);

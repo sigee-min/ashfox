@@ -1,58 +1,57 @@
 ashfox 1
 module hit {
   params {
-    pitch = 165hz;
-    spark_pitch = 4200hz;
+    pitch = 78hz;
+    spark_pitch = 4400hz;
   }
 
-  export voice flesh_impact : modal_plate {
-    material = leather;
+  export voice flesh_impact : shockwave {
     pitch = pitch;
-    size = 0.95;
-    hardness = 0.78;
-    damping = 0.72;
-    modes = 10;
-    strike = mallet;
-    splash = 0.46;
+    rise_ms = 0.25ms;
+    duration_ms = 3.6ms;
+    punch = 0.88;
+    crack = 0.82;
+    tail = 0.28;
+    drive = 1.8;
     stereo_spread = 0.35;
-    highpass = 50hz;
-    eq { low = (130hz, 2.5db); }
-    gain { env = ad; attack = 2ms; peak = 0.92; curve = exp; }
+    highpass = 45hz;
+    exciter { amount = 0.6; freq = 2600hz; air = 0.55; }
+    gain { env = ad; attack = 0ms; peak = 0.94; curve = exp; }
   }
 
-  export voice armor_clink : modal_plate {
+  export voice armor_clink : material {
     material = steel;
-    pitch = 960hz;
-    size = 0.7;
-    hardness = 0.92;
-    damping = 0.3;
-    brightness = 0.86;
+    pitch = 1040hz;
+    size = 0.68;
+    hardness = 0.94;
+    damping = 0.28;
+    brightness = 0.9;
     modes = 16;
     strike = mallet;
     twin_beat = 0.44;
-    splash = 0.32;
+    splash = 0.36;
     stereo_spread = 0.5;
-    highpass = 200hz;
-    gain { env = ad; attack = 2ms; peak = 0.78; curve = exp; }
+    highpass = 220hz;
+    exciter { amount = 0.6; freq = 2800hz; air = 0.6; }
+    gain { env = ad; attack = 0ms; peak = 0.82; curve = exp; }
   }
 
-  export voice impact_transient : granular {
-    texture = spark;
-    density = 88;
-    grain_ms = 9ms;
-    pitch = log(0: spark_pitch -> 1: 1400hz);
-    spread = 0.72;
-    turbulence = 0.45;
+  export voice impact_transient : particles {
+    texture = bone;
+    density = 1500;
+    impulse_ms = 0.9ms;
+    pitch = log(0: spark_pitch -> 1: 1800hz);
+    spread = 0.78;
+    burstiness = 0.75;
+    crispness = 0.92;
     stereo_width = 0.7;
-    itd_ms = 0.2ms;
-    highpass = 450hz;
-    lowpass = 8800hz;
-    eq { low = (220hz, 2db); }
-    gain { env = ad; attack = 2ms; peak = 0.56; curve = exp; }
+    highpass = 420hz;
+    lowpass = 10800hz;
+    gain { env = ad; attack = 0ms; peak = 0.78; curve = exp; }
   }
 
   export seq shield_impact {
-    start = 4ms;
+    start = 0ms;
     step hit { voice = impact_transient; at = 0ms; duration = 180ms; vary_gain = 92%..108%; }
     step ring { voice = armor_clink; at = 0ms; duration = 320ms; vary_gain = 92%..108%; }
   }

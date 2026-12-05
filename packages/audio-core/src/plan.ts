@@ -8,9 +8,10 @@ const weight = (voice: SoundVoice): number => {
   const s = voice.source;
   if (s.kind === 'material') return 4 + 4 * (s.modes ?? 24);
   if (s.kind === 'granular') return 24;
+  if (s.kind === 'particles') return 20;
   if (s.kind === 'osc') return 2 * (s.unison ?? 1);
   if (s.kind === 'noise') return 2;
-  return { fm: 128, chirp: 8, vocal: 16, whoosh: 12, waveguide: 16 }[s.kind];
+  return { fm: 128, chirp: 8, vocal: 16, whoosh: 12, waveguide: 16, shockwave: 10 }[s.kind];
 };
 
 export interface SoundBudget {
@@ -157,7 +158,15 @@ const validateStepTimingAndKnots = (
 
 const SOURCE_PITCH_LIMITS: Readonly<
   Record<
-    'osc' | 'fm' | 'vocal' | 'chirp' | 'material' | 'granular' | 'waveguide',
+    | 'osc'
+    | 'fm'
+    | 'vocal'
+    | 'chirp'
+    | 'material'
+    | 'granular'
+    | 'waveguide'
+    | 'shockwave'
+    | 'particles',
     readonly [number, number]
   >
 > = {
@@ -168,6 +177,8 @@ const SOURCE_PITCH_LIMITS: Readonly<
   material: [20, 4000],
   granular: [60, 12000],
   waveguide: [20, 8000],
+  shockwave: [20, 2000],
+  particles: [150, 12000],
 };
 
 const validateStepEndpoints = (
@@ -213,18 +224,21 @@ const sourcePitchRange = (
   pitchRange: readonly [number, number],
 ): readonly [number, number] | null => {
   if (s.kind === 'whoosh') return null;
-  if (s.kind === 'noise' || (s.kind === 'granular' && s.pitch === undefined)) {
+  if (
+    s.kind === 'noise' ||
+    ((s.kind === 'granular' || s.kind === 'particles') && s.pitch === undefined)
+  ) {
     if (stepPitch !== 0 || pitchRange.some((v) => v !== 0)) {
       fail(
         p + '.pitchCents',
         s.kind === 'noise'
           ? 'noise requires zero pitch variation'
-          : 'granular without pitch requires zero pitch variation',
+          : `${s.kind} without pitch requires zero pitch variation`,
       );
     }
     return null;
   }
-  return bounds(s.kind === 'granular' ? s.pitch! : s.pitch);
+  return bounds(s.kind === 'granular' || s.kind === 'particles' ? s.pitch! : s.pitch);
 };
 
 const validateStepGainAndPitch = (

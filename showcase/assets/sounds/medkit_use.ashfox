@@ -3,21 +3,21 @@ sound medkit_use {
   import "std/sound/foley/medical" as med_kit;
 
   profile = foley;
-  duration = 1.28s;
+  duration = 1.24s;
   seed = 8108;
-  space { preset = dry_close; mix = 14%; }
+  space { preset = dry_close; mix = 4%; }
 
   seq field_aid {
-    start = 10ms;
+    start = 0ms;
     step latch { voice = med_kit.medkit_latch; at = 0ms; duration = 140ms; vary_pitch = -35cents..35cents; }
-    step snap { voice = med_kit.ampoule_snap; at = 110ms; duration = 140ms; gain = 0.72; vary_pitch = -35cents..35cents; }
-    step wrap { voice = med_kit.bandage_wrap; at = 210ms; duration = 260ms; vary_gain = 90%..110%; }
-    step hiss { voice = med_kit.injector_hiss; at = 420ms; duration = 240ms; vary_gain = 90%..110%; }
-    step charge { voice = med_kit.defib_charge; at = 600ms; duration = 360ms; gain = 0.65; vary_pitch = -30cents..30cents; }
-    step shock { voice = med_kit.defib_shock; at = 940ms; duration = 280ms; vary_pitch = -30cents..30cents; }
+    step snap { voice = med_kit.ampoule_snap; at = 100ms; duration = 140ms; gain = 0.78; vary_pitch = -35cents..35cents; }
+    step wrap { voice = med_kit.bandage_wrap; at = 200ms; duration = 260ms; vary_gain = 90%..110%; }
+    step hiss { voice = med_kit.injector_hiss; at = 400ms; duration = 240ms; vary_gain = 90%..110%; }
+    step charge { voice = med_kit.defib_charge; at = 580ms; duration = 340ms; gain = 0.68; vary_pitch = -30cents..30cents; }
+    step shock { voice = med_kit.defib_shock; at = 900ms; duration = 280ms; vary_pitch = -30cents..30cents; }
   }
 
   variants { base = 42; alternate = 43; }
   playback = oneshot;
-  master { target = -13lufs; peak = -1.5db; punch = 32%; warmth = 18%; air = 10%; glue = 15%; limit = true; }
+  master { target = -13lufs; peak = -1.5db; punch = 36%; warmth = 6%; air = 14%; glue = 14%; limit = true; }
 }

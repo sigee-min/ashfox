@@ -22,27 +22,27 @@ sound war_drums {
     stereo_spread = 0.3;
     highpass = 420hz;
     lowpass = 7600hz;
-    eq { mid = (1600hz, 4db, 0.9); }
+    eq { mid = (1600hz, 2db, 0.9); high = (4600hz, 5db); }
     pan = -0.28;
-    gain { env = ad; attack = 2ms; peak = 0.95; curve = exp; }
+    gain { env = ad; attack = 0ms; peak = 1.05; curve = exp; }
   }
 
   // Bar groove (0.3s eighths, 2.4s bar): DON . . DON DON . DON .
   seq groove {
     start = 0ms;
     repeat { count = 2; period = 2.4s; }
-    step d1 { voice = kit.great_drum; at = 0s; duration = 560ms; vary_pitch = -20cents..20cents; vary_gain = 94%..106%; }
-    step d1_ch { voice = kit.chappa; at = 0s; duration = 460ms; gain = 2.0; vary_gain = 90%..110%; }
-    step d3_ch { voice = kit.chappa; at = 1.2s; duration = 400ms; gain = 1.8; vary_gain = 90%..110%; }
-    step t1_ch { voice = kit.chappa; at = 0.6s; duration = 160ms; gain = 1.4; vary_gain = 85%..115%; }
-    step t2_ch { voice = kit.chappa; at = 1.5s; duration = 160ms; gain = 1.2; vary_gain = 85%..115%; }
-    step d1_sub { voice = kit.sub_boom; at = 0s; duration = 520ms; }
-    step d1_slap { voice = kit.skin_slap; at = 0s; duration = 110ms; vary_gain = 85%..115%; }
-    step d2 { voice = kit.great_drum; at = 0.9s; duration = 480ms; gain = 0.82; vary_pitch = -25cents..25cents; vary_gain = 90%..108%; }
-    step d3 { voice = kit.great_drum; at = 1.2s; duration = 520ms; gain = 0.92; vary_pitch = -25cents..25cents; vary_gain = 90%..108%; }
-    step d3_sub { voice = kit.sub_boom; at = 1.2s; duration = 480ms; gain = 0.8; }
-    step d3_slap { voice = kit.skin_slap; at = 1.2s; duration = 110ms; gain = 0.85; vary_gain = 85%..115%; }
-    step d4 { voice = kit.great_drum; at = 1.8s; duration = 480ms; gain = 0.78; vary_pitch = -25cents..25cents; vary_gain = 90%..108%; }
+    step d1 { voice = kit.great_drum; at = 0s; duration = 480ms; vary_pitch = -20cents..20cents; vary_gain = 94%..106%; }
+    step d1_ch { voice = kit.chappa; at = 0s; duration = 420ms; gain = 2.0; vary_gain = 90%..110%; }
+    step d3_ch { voice = kit.chappa; at = 1.2s; duration = 360ms; gain = 1.8; vary_gain = 90%..110%; }
+    step t1_ch { voice = kit.chappa; at = 0.6s; duration = 140ms; gain = 1.4; vary_gain = 85%..115%; }
+    step t2_ch { voice = kit.chappa; at = 1.5s; duration = 140ms; gain = 1.2; vary_gain = 85%..115%; }
+    step d1_sub { voice = kit.sub_boom; at = 0s; duration = 420ms; }
+    step d1_slap { voice = kit.skin_slap; at = 0s; duration = 100ms; vary_gain = 85%..115%; }
+    step d2 { voice = kit.great_drum; at = 0.9s; duration = 400ms; gain = 0.82; vary_pitch = -25cents..25cents; vary_gain = 90%..108%; }
+    step d3 { voice = kit.great_drum; at = 1.2s; duration = 440ms; gain = 0.92; vary_pitch = -25cents..25cents; vary_gain = 90%..108%; }
+    step d3_sub { voice = kit.sub_boom; at = 1.2s; duration = 400ms; gain = 0.8; }
+    step d3_slap { voice = kit.skin_slap; at = 1.2s; duration = 100ms; gain = 0.85; vary_gain = 85%..115%; }
+    step d4 { voice = kit.great_drum; at = 1.8s; duration = 400ms; gain = 0.78; vary_pitch = -25cents..25cents; vary_gain = 90%..108%; }
     step d2_slap { voice = kit.skin_slap; at = 0.9s; duration = 100ms; gain = 0.8; vary_gain = 85%..115%; }
     step d4_slap { voice = kit.skin_slap; at = 1.8s; duration = 100ms; gain = 0.75; vary_gain = 85%..115%; }
     step t1 { voice = kit.tenor_drum; at = 0.6s; duration = 260ms; vary_pitch = -30cents..30cents; vary_gain = 88%..110%; }
@@ -60,7 +60,7 @@ sound war_drums {
     start = 0ms;
     repeat { count = 16; period = 300ms; }
     step gong { voice = kit.gong_tick; at = 0s; duration = 280ms; gain = 2.0; vary_gain = 75%..115%; vary_pitch = -15cents..15cents; }
-    step tick { voice = kit.shaker_air; at = 0s; duration = 110ms; vary_gain = 70%..120%; }
+    step tick { voice = kit.shaker_air; at = 0s; duration = 110ms; gain = 1.5; vary_gain = 70%..120%; }
   }
 
   // Bar-two turnaround: heavy blunt crush doubling the last downbeat

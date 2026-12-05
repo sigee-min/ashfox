@@ -9,14 +9,14 @@ sound mech_servo {
   space { preset = theme.ThemeArch.acoustic_space; mix = 18%; }
 
   seq actuator {
-    start = 30ms;
+    start = 0ms;
     step chop { voice = servo_kit.rotor_chop; at = 0ms; duration = 1.5s; gain = 0.78; vary_gain = 92%..108%; }
     step hum { voice = servo_kit.shield_hum; at = 0ms; duration = 1.5s; gain = 0.7; vary_pitch = -25cents..25cents; }
     step whir { voice = servo_kit.servo_whir; at = 120ms; duration = 1.1s; vary_pitch = -40cents..40cents; }
-    step break { voice = servo_kit.shield_shatter; at = 420ms; duration = 560ms; gain = 0.58; vary_pitch = -35cents..35cents; }
+    step break { voice = servo_kit.shield_shatter; at = 420ms; duration = 560ms; gain = 0.62; vary_pitch = -35cents..35cents; }
   }
 
   variants { base = 42; alternate = 43; }
   loop { at = 0.25s..1.35s; xfade = 70ms; }
-  master { target = -14lufs; peak = -1.5db; warmth = 20%; air = 8%; glue = 20%; limit = true; }
+  master { target = -14lufs; peak = -1.5db; warmth = 14%; air = 12%; glue = 20%; limit = true; }
 }

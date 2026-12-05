@@ -2,7 +2,7 @@ ashfox 1
 module fire {
   params {
     roar_cutoff = 360hz;
-    ember_density = 42;
+    ember_density = 120;
   }
 
   export voice hearth_roar : noise {
@@ -22,20 +22,19 @@ module fire {
     gain = smooth(0: 0.42 -> 0.5: 0.72 -> 1: 0.42);
   }
 
-  export voice ember_crackle : granular {
+  export voice ember_crackle : particles {
     texture = ember;
     density = ember_density;
-    grain_ms = 14ms;
-    pitch = log(0: 2100hz -> 0.5: 3600hz -> 1: 2100hz);
-    spread = 0.82;
-    burstiness = 0.64;
-    turbulence = 0.64;
+    impulse_ms = 0.9ms;
+    pitch = log(0: 3200hz -> 0.5: 4800hz -> 1: 3200hz);
+    spread = 0.85;
+    burstiness = 0.72;
+    crispness = 0.88;
     stereo_width = 0.72;
-    itd_ms = 0.26ms;
-    highpass = 520hz;
-    lowpass = 8600hz;
-    eq { low = (240hz, 2db); mid = (3200hz, -2db, 0.9); }
-    drift { target = pitch; depth = 20%; rate = 1.1hz; }
+    highpass = 640hz;
+    lowpass = 10800hz;
+    exciter { amount = 0.55; freq = 3000hz; air = 0.6; }
+    drift { target = pitch; depth = 18%; rate = 1.1hz; }
     pan = 0.2;
     gain = smooth(0: 0.72 -> 0.45: 0.92 -> 1: 0.72);
   }

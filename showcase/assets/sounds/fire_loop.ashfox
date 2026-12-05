@@ -8,7 +8,7 @@ sound fire_loop {
   space { preset = timber_room; mix = 18%; }
 
   seq burn {
-    start = 50ms;
+    start = 0ms;
     step roar { voice = fire_kit.hearth_roar; at = 0s; duration = 3s; vary_gain = 90%..110%; }
     step flame { voice = fire_kit.flame_flutter; at = 0s; duration = 3s; vary_gain = 90%..110%; }
     step crackle { voice = fire_kit.ember_crackle; at = 0s; duration = 3s; vary_pitch = -90cents..90cents; vary_gain = 85%..115%; }
@@ -16,5 +16,5 @@ sound fire_loop {
 
   variants { base = 42; alternate = 43; }
   loop { at = 0.35s..2.75s; xfade = 80ms; }
-  master { target = -14lufs; peak = -1.5db; punch = 15%; warmth = 30%; air = 10%; glue = 20%; limit = true; }
+  master { target = -14lufs; peak = -1.5db; punch = 18%; warmth = 22%; air = 14%; glue = 20%; limit = true; }
 }

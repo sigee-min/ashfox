@@ -1,65 +1,64 @@
 ashfox 1
 module blunt {
   params {
-    pitch = 110hz;
+    pitch = 115hz;
     heft = 1.15;
   }
 
   export voice heavy_whoosh : aero_whoosh {
-    velocity = lin(0: 0.3 -> 0.35: 2.1 -> 1: 0.18);
-    thickness = 0.16;
+    velocity = lin(0: 1.3 -> 0.25: 2.3 -> 1: 0.22);
+    thickness = 0.14;
     doppler = 0.72;
     sweep_pan = -0.55 -> 0.55;
-    noise_tone = 0.42;
-    highpass = 55hz;
-    lowpass = 6800hz;
+    noise_tone = 0.62;
+    highpass = 65hz;
+    lowpass = 9200hz;
     drive : grit { amount = 1.3; }
-    gain { env = ad; attack = 8ms; peak = 0.88; curve = exp; }
+    exciter { amount = 0.55; freq = 2600hz; air = 0.55; }
+    gain { env = ad; attack = 0ms; peak = 0.88; curve = exp; }
   }
 
-  export voice oak_crush : modal_plate {
-    material = wood;
-    pitch = pitch;
-    size = heft;
-    hardness = 0.8;
-    damping = 0.66;
-    brightness = 0.52;
-    modes = 12;
-    strike = mallet;
-    splash = 0.45;
-    stereo_spread = 0.32;
-    highpass = 42hz;
-    eq { low = (105hz, 3db); }
-    gain { env = ad; attack = 2ms; peak = 0.95; curve = exp; }
+  export voice oak_crush : particles {
+    texture = wood;
+    density = 1350;
+    impulse_ms = 1.5ms;
+    pitch = 2400hz;
+    spread = 0.85;
+    burstiness = 0.82;
+    crispness = 0.88;
+    stereo_width = 0.48;
+    highpass = 120hz;
+    exciter { amount = 0.6; freq = 2400hz; air = 0.55; }
+    gain { env = ad; attack = 0ms; peak = 0.96; curve = exp; }
   }
 
-  export voice body_thump : modal_plate {
-    material = leather;
-    pitch = 88hz;
-    size = 1.2;
-    hardness = 0.68;
-    damping = 0.78;
-    modes = 8;
-    strike = mallet;
-    splash = 0.42;
-    stereo_spread = 0.24;
-    highpass = 38hz;
-    gain { env = ad; attack = 3ms; peak = 0.84; curve = exp; }
+  export voice body_thump : shockwave {
+    pitch = 58hz;
+    rise_ms = 0.28ms;
+    duration_ms = 4.4ms;
+    punch = 0.94;
+    crack = 0.78;
+    tail = 0.38;
+    drive = 2.0;
+    stereo_spread = 0.3;
+    highpass = 36hz;
+    eq { low = (95hz, 2.5db); }
+    gain { env = ad; attack = 0ms; peak = 0.92; curve = exp; }
   }
 
   export seq melee_whoosh {
-    start = 4ms;
+    start = 0ms;
     step swing { voice = heavy_whoosh; at = 0ms; duration = 320ms; vary_gain = 92%..108%; }
   }
 
   export seq shove_whoosh {
-    start = 4ms;
+    start = 0ms;
     step push { voice = heavy_whoosh; at = 0ms; duration = 240ms; vary_gain = 92%..108%; }
-    step contact { voice = body_thump; at = 170ms; duration = 260ms; vary_gain = 92%..108%; }
+    step contact { voice = body_thump; at = 150ms; duration = 260ms; vary_gain = 92%..108%; }
   }
 
   export seq barricade_hit {
-    start = 4ms;
+    start = 0ms;
     step crush { voice = oak_crush; at = 0ms; duration = 420ms; vary_gain = 92%..108%; }
     step thump { voice = body_thump; at = 0ms; duration = 280ms; vary_gain = 92%..108%; }
   }

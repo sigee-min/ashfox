@@ -24,7 +24,13 @@ export { render, master, measure } from './render';
 export { encodeWav } from './wav';
 export { downmixWavToMono } from './downmix';
 export { AUDIO_POLICY } from './random';
-export { SOUND_PROFILES, MATERIAL_PRESETS, GRANULAR_TEXTURES, SPACE_PRESETS } from './contract';
+export {
+  SOUND_PROFILES,
+  MATERIAL_PRESETS,
+  GRANULAR_TEXTURES,
+  PARTICLE_TEXTURES,
+  SPACE_PRESETS,
+} from './contract';
 export { evaluateSoundQuality, formatSoundGateFailure } from './audit';
 export { SoundSyntaxError } from './validate';
 export { renderSoundInspectSheet } from './sheet';
@@ -42,6 +48,8 @@ export type {
   MaterialPreset,
   MaterialSource,
   GranularSource,
+  ShockwaveSource,
+  ParticlesSource,
 } from './contract';
 
 /** Final-frame ceiling for one-shots: anything louder is an audible end click. */

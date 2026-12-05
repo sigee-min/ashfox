@@ -1,53 +1,54 @@
 ashfox 1
 module door {
   params {
-    pitch = 140hz;
+    pitch = 165hz;
     damping = 0.54;
     spread = 0.4;
   }
 
-  export voice timber_knock : modal_plate {
+  export voice timber_knock : material {
     material = wood;
     pitch = pitch;
-    size = 1.0;
-    hardness = 0.74;
+    size = 0.92;
+    hardness = 0.88;
     damping = damping;
-    brightness = 0.62;
-    modes = 12;
+    brightness = 0.84;
+    modes = 14;
     strike = mallet;
     twin_beat = 0.24;
-    splash = 0.28;
+    splash = 0.36;
     stereo_spread = spread;
-    highpass = 45hz;
-    eq { low = (160hz, 2db); }
-    gain { env = ad; attack = 3ms; peak = 0.9; curve = exp; }
+    highpass = 120hz;
+    eq { low = (180hz, -2.5db); high = (4800hz, 3.5db); }
+    exciter { amount = 0.85; freq = 2600hz; air = 0.7; }
+    gain { env = ad; attack = 0ms; peak = 0.92; curve = exp; }
   }
 
   export voice hinge_creak : waveguide {
     model = creak;
-    pitch = log(0: 195hz -> 0.3: 305hz -> 0.7: 235hz -> 1: 165hz);
-    damping = 0.38;
-    stiffness = 0.46;
-    bow_pressure = 0.76;
-    brightness = 0.64;
-    highpass = 85hz;
+    pitch = log(0: 210hz -> 0.3: 330hz -> 0.7: 250hz -> 1: 180hz);
+    damping = 0.36;
+    stiffness = 0.5;
+    bow_pressure = 0.78;
+    brightness = 0.86;
+    highpass = 160hz;
     drive : grit { amount = 1.5; }
+    exciter { amount = 0.95; freq = 2600hz; air = 0.7; }
     pan = -0.3 -> 0.15;
-    gain { env = adsr; attack = 40ms; decay = 240ms; sustain = 0.72; release = 180ms; peak = 0.88; }
+    gain { env = adsr; attack = 4ms; decay = 220ms; sustain = 0.7; release = 180ms; peak = 0.88; }
   }
 
-  export voice latch_clack : modal_plate {
-    material = steel;
-    pitch = 840hz;
-    size = 0.65;
-    hardness = 0.88;
-    damping = 0.36;
-    brightness = 0.82;
-    modes = 14;
-    strike = mallet;
-    twin_beat = 0.35;
-    stereo_spread = 0.35;
-    highpass = 180hz;
-    gain { env = ad; attack = 2ms; peak = 0.72; curve = exp; }
+  export voice latch_clack : particles {
+    texture = metal;
+    density = 1800;
+    impulse_ms = 1.3ms;
+    pitch = 4200hz;
+    spread = 0.6;
+    burstiness = 0.75;
+    crispness = 0.94;
+    stereo_width = 0.4;
+    highpass = 380hz;
+    exciter { amount = 0.95; freq = 3000hz; air = 0.75; }
+    gain { env = ad; attack = 0ms; peak = 0.84; curve = exp; }
   }
 }

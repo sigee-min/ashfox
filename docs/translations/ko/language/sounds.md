@@ -24,7 +24,7 @@
 
 - **단위**: `ms`(밀리초), `s`(초), `hz` / `khz`(주파수), `db`(데시벨), `lufs`(라우드니스), `cents` / `st`(피치 오프셋), `%`(`0.01` 배율 백분율).
 - **전이 및 곡선**: `log(0: 1800hz -> 1: 950hz)`, `lin(0: 0 -> 0.5: 1 -> 1: 0)`, `smooth(0: 200hz -> 1: 800hz)`, 또는 인라인 `a -> b [ease_out -> c]` 전이(`linear`/`smooth`/`ease_in`/`ease_out`/`ease_in_out`/`snap`). 제어점 간격은 `>= 96`프레임(`2..16`점)이어야 합니다.
-- **엔벨로프**: `gain { env = ad; attack = 5ms; peak = 0.95; curve = exp; }` 및 `gain { env = adsr; attack = 20ms; decay = 120ms; sustain = 0.7; release = 150ms; peak = 0.9; curve = exp; }`.
+- **엔벨로프**: `gain { env = ad; attack = 0ms; peak = 0.95; curve = exp; }` (`0ms..10s` 어택) 및 `gain { env = adsr; attack = 20ms; decay = 120ms; sustain = 0.7; release = 150ms; peak = 0.9; curve = exp; }`.
 - **모듈 및 `params`**: 모듈은 `params { key = val; }`과 `export voice <id> : <type> { ... }` (또는 `export seq <id> { ... }`)를 선언합니다. 사운드는 블록 상단에서 상대 모듈(`import "../module/kit.ashfox" as kit;`) 또는 내장 표준 라이브러리(`import "std/sound/combat/blade" as blade;`)를 가져오며 필요 시 매개변수를 재정의(`{ pitch = 440hz; }`)해 `alias.voice_id`로 참조합니다.
 
 ## 보이스, 트루 스테레오 음원, FX, 변조
@@ -37,12 +37,14 @@
   - `: granular` — `texture = <preset>; density = <ctrl>; [grain_ms] [pitch] [spread] [burstiness] [turbulence] [stereo_width] [itd_ms]` (`ember`, `gravel`, `water`, `foliage`, `wind`, `spark`, `bubble`; `itd_ms` `0..0.6` ms).
   - `: osc` — `waveform = sine|triangle|saw|square|pulse; pitch = <ctrl>; [pulse_width] [unison = 1..4] [detune_cents]` (PolyBLEP + 스테레오 유니슨 확산).
   - `: fm` — `pitch = <ctrl>; ratio = <0.25..8>; index = <ctrl>; [vibrato_hz] [vibrato_cents]`.
-  - `: vocal` — `pitch = <ctrl>; [vowels = oo -> aa -> uh;] [formants = [...];] [bandwidths = [...];] [breath] [jitter] [roughness] [growl] [chest] [nasal] [rattle]` (LF 성문 파형 + 직렬 4포먼트 필터).
+  - `: vocal` — `pitch = <ctrl>; [vowels = oo -> aa -> uh;] [formants = [...];] [bandwidths = [...];] [breath] [jitter] [roughness] [growl] [chest] [nasal] [rattle] [bite]` (LF 성문 파형 + 직렬 4포먼트 필터 + `bite` 비선형 중고역 존재감).
   - `: chirp` — `pitch = <ctrl>; brightness = <ctrl>; [trill_hz] [trill_cents] [trill_depth] [breath] [jitter_cents]`.
   - `: whoosh` / `: aero_whoosh` — `velocity = <ctrl>; [thickness] [doppler] [sweep_pan] [noise_tone]` (속도 세제곱 음압, 스트루할 와류 휘슬, 도플러 변이, 스테레오 패닝; `whoosh`는 `velocity`가 필수이며 `aero_whoosh`만 생략할 수 있고 이때 `velocity = 1.2`를 씁니다).
   - `: waveguide` — `model = string|blade|creak|pipe; pitch = <ctrl>; [damping] [stiffness] [bow_pressure] [brightness]` (분산형 소수 지연 물리 도파관).
+  - `: shockwave` — `pitch = <ctrl>; [rise_ms = 0.1..2ms] [duration_ms = 1..30ms] [punch = 0..1] [crack = 0..1] [tail = 0..1] [drive = 0..4] [stereo_spread = 0..1]` (1ms 미만 초음속 프리들랜더 N-파 크랙 + 빠른 피치 하강 포화 서브펀치 + 난류 공기 테일).
+  - `: particles` / `: impulse_burst` — `texture = gravel|wood|bone|metal|ember|fizz; density = <10..4000>; [impulse_ms = 0.2..3.5ms] [pitch] [spread] [burstiness] [crispness] [stereo_width]` (샘플 0 즉시 접촉 스냅을 포함한 확률적 푸아송 0.2–3.5 ms 공명 마이크로 임펄스).
 - **필터 및 EQ**: `highpass = <ctrl>;`, `lowpass = <ctrl>;`, `filter : <lowpass|highpass|bandpass|notch> { cutoff = <ctrl>; [q = <ctrl>;] }` (bandpass는 인라인 `cutoff = <ctrl>; [q = <ctrl>;]` 가능), `eq { [low = (hz, db);] [mid = (hz, db, q);] [high = (hz, db);] }`.
-- **드라이브 및 FX**: `drive : <tape|tube|grit|fold> { amount = <0..10>; }` (또는 `drive = <0..10>;`), 반복 가능한 `fx : <chorus|phaser|delay|shimmer> { ... }` (`time_ms`, `ping_pong`, `shift_semitones`, `damping = <hz>`), `pan = <ctrl>;` (`-1..1`), `duck { by = <voice>; amount = <0..1>; release_ms = <5..2000ms>; }`, `drift { target = <gain|cutoff|pitch|pan>; depth = <0..1>; [rate = <0.05..20hz>;] [seed = <int>;] }`.
+- **드라이브, 익사이터 및 FX**: `drive : <tape|tube|grit|fold> { amount = <0..10>; }` (또는 `drive = <0..10>;`), `exciter { amount = <0..2>; [freq = <1200..8000hz>;] [air = <0..1>;] }` (또는 `exciter = <0..2>;`, 4배 오버샘플링 2.5–12 kHz 배음 존재감 익사이터), 반복 가능한 `fx : <chorus|phaser|delay|shimmer> { ... }` (`time_ms`, `ping_pong`, `shift_semitones`, `damping = <hz>`), `pan = <ctrl>;` (`-1..1`), `duck { by = <voice>; amount = <0..1>; release_ms = <5..2000ms>; }`, `drift { target = <gain|cutoff|pitch|pan>; depth = <0..1>; [rate = <0.05..20hz>;] [seed = <int>;] }`.
 
 ## 시퀀스, 공간, 루프, 오딧
 
@@ -50,7 +52,7 @@
 
 `space`는 `preset`(`dry_close`, `timber_room`, `stone_hall`, `small_chamber`, `courtyard`, `cavern`, `ethereal`) 또는 맞춤 트루 스테레오 FDN-8 파라미터(`mix` `0..0.7`, `decay` `0.03..3s`, `damping` `800..16000hz`, `size` `0.2..3`, `pre_delay_ms` `0..80ms`, `width` `0..1.5`)를 지원합니다.
 
-루프는 `[start, end)`를 잘라 smooth cosine/Hermite 겹침 `xfade` (`96..min(48000, floor(L/4))` 프레임)를 굽습니다. `ashfox check`는 헤드룸, DC 오프셋, 무음 비율, 프로필 스펙트럼 적합도, 스테레오 위상 및 IACC 비상관도, 루프 연속성·주기성, 변형 차별성을 감사합니다(`build` 통과 기준 `score >= 75`).
+루프는 `[start, end)`를 잘라 smooth cosine/Hermite 겹침 `xfade` (`96..min(48000, floor(L/4))` 프레임)를 굽습니다. `ashfox check`는 헤드룸, DC 오프셋, 무음 비율, 즉시 어택 온셋(`oneshot` impact/foley/ui `<= 2ms`), 프로필 `>3 kHz` 존재감 하한, 크레스트 팩터 트랜지언트 펀치, 프로필 스펙트럼 적합도, 스테레오 위상 및 IACC 비상관도, 루프 연속성·주기성, 변형 차별성을 감사합니다(`build` 통과 기준 `score >= 75`). 드라이 게임 원샷에는 `dry_close`(`< 6%` 믹스) 또는 공간 효과 생략을 권장하며, 잔향 리버브는 앰비언트/원거리 루프에 사용합니다.
 
 ## 전체 예제
 

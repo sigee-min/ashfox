@@ -7,7 +7,7 @@ sound troll_bellow {
   profile = creature;
   duration = 2.6s;
   seed = 9323;
-  space { preset = courtyard; mix = 26%; decay = 1.4s; }
+  space { preset = dry_close; mix = 5%; }
 
   // Main bellow: cavernous chest, wide-open jaw vowel
   voice troll_bellow : vocal {
@@ -19,11 +19,13 @@ sound troll_bellow {
     growl = 0.95;
     chest = 0.98;
     rattle = 0.7;
+    bite = 0.78;
     highpass = 34hz;
-    filter : lowpass { cutoff = 4800hz; q = 0.75; }
-    eq { low = (95hz, 3db); mid = (520hz, -3db, 0.8); high = (2800hz, 4db); }
+    filter : lowpass { cutoff = 6800hz; q = 0.75; }
+    eq { low = (95hz, 2db); mid = (520hz, -3db, 0.8); high = (3400hz, 5db); }
     drive : tube { amount = 2.4; }
-    gain { env = adsr; attack = 50ms; decay = 220ms; sustain = 0.82; release = 420ms; peak = 0.95; }
+    exciter { amount = 1.05; freq = 2800hz; air = 0.75; }
+    gain { env = adsr; attack = 0.5ms; decay = 220ms; sustain = 0.82; release = 420ms; peak = 0.95; }
   }
 
   // Gravel: wet throat rattle in the presence band
@@ -39,7 +41,7 @@ sound troll_bellow {
     itd_ms = 0.22ms;
     highpass = 900hz;
     lowpass = 6800hz;
-    gain { env = adsr; attack = 40ms; decay = 200ms; sustain = 0.6; release = 340ms; peak = 0.62; }
+    gain { env = adsr; attack = 0.5ms; decay = 200ms; sustain = 0.6; release = 340ms; peak = 0.82; }
   }
 
   // Ground-shaking sub swell
@@ -57,11 +59,11 @@ sound troll_bellow {
     highpass = 5000hz;
     lowpass = 10000hz;
     pan = -0.2 -> 0.2;
-    gain { env = adsr; attack = 60ms; decay = 300ms; sustain = 0.4; release = 400ms; peak = 0.36; }
+    gain { env = adsr; attack = 1ms; decay = 300ms; sustain = 0.4; release = 400ms; peak = 0.52; }
   }
 
   seq roar {
-    start = 20ms;
+    start = 0ms;
     step bellow { voice = troll_bellow; at = 0s; duration = 1.9s; vary_pitch = -45cents..45cents; vary_gain = 94%..106%; vary_duration = 94%..106%; }
     step brute { voice = brute_kit.brute_bellow; at = 0.08s; duration = 1.6s; gain = 0.6; vary_pitch = -40cents..40cents; }
     step snarl { voice = roar_kit.zombie_roar; at = 0.15s; duration = 1.5s; gain = 0.45; pitch = -500cents; vary_pitch = -50cents..50cents; }

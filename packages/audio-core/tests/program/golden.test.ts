@@ -66,6 +66,23 @@ const cases: readonly SoundVoice['source'][] = [
     stiffness: 0.2,
     brightness: 0.7,
   },
+  {
+    kind: 'shockwave',
+    pitch: 55,
+    riseMs: 0.3,
+    durationMs: 4.5,
+    punch: 0.9,
+    crack: 0.85,
+    tail: 0.5,
+  },
+  {
+    kind: 'particles',
+    texture: 'gravel',
+    density: 320,
+    impulseMs: 1.2,
+    pitch: 2800,
+    burstiness: 0.5,
+  },
 ];
 
 for (const source of cases) {
@@ -88,5 +105,5 @@ for (const source of cases) {
 }
 
 process.stdout.write(
-  'golden: noise/granular/osc/vocal/chirp/material/whoosh/waveguide stereo loop PCM deterministic across audio\n',
+  'golden: noise/granular/osc/vocal/chirp/material/whoosh/waveguide/shockwave/particles stereo loop PCM deterministic across audio\n',
 );

@@ -18,7 +18,7 @@ sound storm {
   }
 
   seq bed {
-    start = 40ms;
+    start = 0ms;
     step rumble { voice = rumble_bed; at = 0s; duration = 3.1s; vary_gain = 92%..108%; }
     step rain { voice = s.heavy_rain; at = 0s; duration = 3.1s; vary_gain = 92%..108%; }
     step gale { voice = s.storm_gale; at = 0s; duration = 3.1s; vary_gain = 90%..110%; }
@@ -27,5 +27,5 @@ sound storm {
 
   variants { base = 42; alternate = 43; }
   loop { at = 0.35s..2.75s; xfade = 80ms; }
-  master { target = -14lufs; peak = -1.5db; warmth = 25%; air = 18%; glue = 20%; limit = true; }
+  master { target = -14lufs; peak = -1.5db; warmth = 22%; air = 18%; glue = 20%; limit = true; }
 }

@@ -1,123 +1,126 @@
 ashfox 1
 module infected_adv {
   params {
-    sprinter_pitch = 230hz;
-    pouncer_pitch = 350hz;
-    brute_pitch = 78hz;
+    sprinter_pitch = 250hz;
+    pouncer_pitch = 380hz;
+    brute_pitch = 82hz;
   }
 
   export voice sprinter_shriek : vocal {
-    pitch = log(0: sprinter_pitch -> 0.25: 380hz -> 0.68: 300hz -> 1: 185hz);
+    pitch = log(0: sprinter_pitch -> 0.25: 420hz -> 0.68: 330hz -> 1: 205hz);
     vowels = eh -> aa -> er;
-    breath = 0.42;
+    breath = 0.44;
     jitter = 0.58;
     roughness = 0.88;
     growl = 0.82;
-    chest = 0.68;
-    rattle = 0.72;
-    highpass = 65hz;
+    chest = 0.65;
+    rattle = 0.75;
+    bite = 0.88;
+    highpass = 85hz;
     drive : grit { amount = 2.1; }
+    exciter { amount = 0.85; freq = 2400hz; air = 0.65; }
     pan = -0.2 -> 0.2;
-    gain { env = adsr; attack = 12ms; decay = 110ms; sustain = 0.64; release = 100ms; peak = 0.94; }
+    gain { env = adsr; attack = 2ms; decay = 110ms; sustain = 0.64; release = 100ms; peak = 0.94; }
   }
 
   export voice pouncer_screech : vocal {
-    pitch = log(0: pouncer_pitch -> 0.22: 640hz -> 0.65: 440hz -> 1: 210hz);
+    pitch = log(0: pouncer_pitch -> 0.22: 680hz -> 0.65: 460hz -> 1: 225hz);
     vowels = ee -> eh -> aa;
     breath = 0.48;
     jitter = 0.54;
     roughness = 0.84;
     growl = 0.7;
-    chest = 0.54;
-    rattle = 0.68;
-    highpass = 95hz;
+    chest = 0.52;
+    rattle = 0.72;
+    bite = 0.9;
+    highpass = 110hz;
     drive : tube { amount = 1.9; }
-    fx : delay { mix = 20%; time_ms = 28ms; feedback = 24%; ping_pong = true; }
-    gain { env = adsr; attack = 8ms; decay = 90ms; sustain = 0.58; release = 95ms; peak = 0.92; }
+    exciter { amount = 0.85; freq = 2400hz; air = 0.65; }
+    fx : delay { mix = 14%; time_ms = 24ms; feedback = 20%; ping_pong = true; }
+    gain { env = adsr; attack = 0ms; decay = 90ms; sustain = 0.58; release = 95ms; peak = 0.92; }
   }
 
   export voice pouncer_lunge : whoosh {
-    velocity = 1.35;
-    thickness = 0.65;
-    doppler = 0.45;
-    sweep_pan = 0.48;
-    noise_tone = 0.55;
-    highpass = 85hz;
-    gain { env = ad; attack = 6ms; peak = 0.86; curve = exp; }
+    velocity = lin(0: 1.5 -> 0.35: 2.3 -> 1: 0.4);
+    thickness = 0.28;
+    doppler = 0.55;
+    sweep_pan = -0.45 -> 0.48;
+    noise_tone = 0.68;
+    highpass = 110hz;
+    lowpass = 9800hz;
+    exciter { amount = 0.75; freq = 2400hz; air = 0.65; }
+    gain { env = ad; attack = 0ms; peak = 0.92; curve = exp; }
   }
 
   export voice brute_bellow : vocal {
-    pitch = log(0: brute_pitch -> 0.3: 112hz -> 0.75: 94hz -> 1: 64hz);
+    pitch = log(0: brute_pitch -> 0.3: 120hz -> 0.75: 98hz -> 1: 68hz);
     vowels = oh -> oo -> uh;
-    breath = 0.38;
+    breath = 0.4;
     jitter = 0.46;
     roughness = 0.88;
     growl = 0.94;
-    chest = 0.95;
-    rattle = 0.62;
-    highpass = 38hz;
-    eq { low = (110hz, 3db); }
+    chest = 0.92;
+    rattle = 0.66;
+    bite = 0.82;
+    highpass = 45hz;
     drive : tube { amount = 2.2; }
-    fx : delay { mix = 18%; time_ms = 36ms; feedback = 22%; ping_pong = true; }
-    gain { env = adsr; attack = 18ms; decay = 140ms; sustain = 0.74; release = 140ms; peak = 0.96; }
+    exciter { amount = 0.8; freq = 2200hz; air = 0.6; }
+    fx : delay { mix = 14%; time_ms = 28ms; feedback = 20%; ping_pong = true; }
+    gain { env = adsr; attack = 2ms; decay = 140ms; sustain = 0.72; release = 140ms; peak = 0.96; }
   }
 
-  export voice brute_impact : modal_plate {
-    material = stone;
-    pitch = 72hz;
-    size = 1.4;
-    hardness = 0.92;
-    damping = 0.68;
-    brightness = 0.58;
-    modes = 12;
-    strike = mallet;
-    splash = 0.55;
+  export voice brute_impact : shockwave {
+    pitch = 56hz;
+    rise_ms = 0.25ms;
+    duration_ms = 4.6ms;
+    punch = 0.95;
+    crack = 0.86;
+    tail = 0.45;
+    drive = 2.1;
     stereo_spread = 0.44;
-    highpass = 34hz;
-    eq { low = (95hz, 3.5db); }
-    drive : grit { amount = 1.6; }
-    gain { env = ad; attack = 2ms; peak = 0.98; curve = exp; }
+    highpass = 36hz;
+    exciter { amount = 0.65; freq = 2400hz; air = 0.55; }
+    gain { env = ad; attack = 0ms; peak = 0.98; curve = exp; }
   }
 
-  export voice spore_rupture : granular {
-    texture = bubble;
-    density = 88;
-    grain_ms = 16ms;
-    pitch = log(0: 460hz -> 0.45: 820hz -> 1: 240hz);
-    spread = 0.82;
-    burstiness = 0.55;
-    turbulence = 0.62;
+  export voice spore_rupture : particles {
+    texture = fizz;
+    density = 1350;
+    impulse_ms = 1.1ms;
+    pitch = log(0: 2600hz -> 0.45: 4400hz -> 1: 1800hz);
+    spread = 0.85;
+    burstiness = 0.72;
+    crispness = 0.9;
     stereo_width = 0.78;
-    itd_ms = 0.25ms;
-    highpass = 90hz;
-    lowpass = 5200hz;
-    gain { env = ad; attack = 4ms; peak = 0.88; curve = exp; }
+    highpass = 240hz;
+    exciter { amount = 0.7; freq = 2600hz; air = 0.65; }
+    gain { env = ad; attack = 0ms; peak = 0.9; curve = exp; }
   }
 
   export seq sprinter_rush {
-    start = 8ms;
+    start = 0ms;
     step shriek { voice = sprinter_shriek; at = 0ms; duration = 520ms; vary_pitch = -45cents..45cents; vary_gain = 90%..110%; }
   }
 
   export seq pouncer_leap {
-    start = 8ms;
+    start = 0ms;
     step whoosh { voice = pouncer_lunge; at = 0ms; duration = 260ms; vary_gain = 92%..108%; }
-    step screech { voice = pouncer_screech; at = 20ms; duration = 480ms; vary_pitch = -40cents..40cents; }
+    step screech { voice = pouncer_screech; at = 15ms; duration = 480ms; vary_pitch = -40cents..40cents; }
   }
 
   export seq brute_slam {
-    start = 8ms;
+    start = 0ms;
     step impact { voice = brute_impact; at = 0ms; duration = 420ms; vary_pitch = -35cents..35cents; }
-    step bellow { voice = brute_bellow; at = 25ms; duration = 640ms; vary_pitch = -30cents..30cents; }
+    step bellow { voice = brute_bellow; at = 15ms; duration = 640ms; vary_pitch = -30cents..30cents; }
   }
 
   export seq maul_swipe {
-    start = 8ms;
+    start = 0ms;
     step swipe { voice = pouncer_lunge; at = 0ms; duration = 260ms; vary_gain = 92%..108%; }
   }
 
   export seq rock_hurl {
-    start = 8ms;
+    start = 0ms;
     step heave { voice = brute_bellow; at = 0ms; duration = 520ms; vary_gain = 92%..108%; }
     step throw { voice = pouncer_lunge; at = 140ms; duration = 260ms; vary_gain = 92%..108%; }
   }

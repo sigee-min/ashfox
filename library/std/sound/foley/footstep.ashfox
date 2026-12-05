@@ -1,72 +1,71 @@
 ashfox 1
 module footstep {
   params {
-    pitch = 240hz;
-    damping = 0.5;
+    pitch = 320hz;
+    damping = 0.54;
     spread = 0.3;
   }
 
-  export voice stone_tap : modal_plate {
-    material = wood;
+  export voice stone_tap : material {
+    material = stone;
     pitch = pitch;
-    size = 0.78;
-    hardness = 0.88;
+    size = 0.72;
+    hardness = 0.94;
     damping = damping;
-    brightness = 0.82;
+    brightness = 0.9;
     modes = 16;
     strike = mallet;
     twin_beat = 0.22;
-    splash = 0.44;
+    splash = 0.48;
     stereo_spread = spread;
-    highpass = 80hz;
-    lowpass = 9200hz;
-    eq { low = (160hz, -2db); mid = (1400hz, 4.5db, 0.9); high = (5200hz, 3.5db); }
-    gain { env = ad; attack = 2ms; peak = 0.95; curve = exp; }
+    highpass = 140hz;
+    lowpass = 11200hz;
+    eq { low = (220hz, -4db); mid = (1800hz, 3.5db, 0.9); high = (5200hz, 4db); }
+    exciter { amount = 0.7; freq = 2400hz; air = 0.65; }
+    gain { env = ad; attack = 0ms; peak = 0.95; curve = exp; }
   }
 
-  export voice boot_thud : modal_plate {
-    material = leather;
-    pitch = 95hz;
-    size = 1.05;
-    hardness = 0.65;
-    damping = 0.78;
-    modes = 8;
-    strike = mallet;
-    splash = 0.38;
-    stereo_spread = 0.25;
-    highpass = 45hz;
-    gain { env = ad; attack = 3ms; peak = 0.36; curve = exp; }
+  export voice boot_thud : shockwave {
+    pitch = 78hz;
+    rise_ms = 0.25ms;
+    duration_ms = 3.0ms;
+    punch = 0.65;
+    crack = 0.68;
+    tail = 0.14;
+    drive = 1.6;
+    stereo_spread = 0.22;
+    highpass = 55hz;
+    gain { env = ad; attack = 0ms; peak = 0.52; curve = exp; }
   }
 
-  export voice grit_scuff : granular {
+  export voice grit_scuff : particles {
     texture = gravel;
-    density = 96;
-    grain_ms = 12ms;
-    pitch = log(0: 3400hz -> 1: 1400hz);
-    spread = 0.68;
-    burstiness = 0.52;
-    turbulence = 0.48;
+    density = 1400;
+    impulse_ms = 1.1ms;
+    pitch = log(0: 4600hz -> 1: 2400hz);
+    spread = 0.8;
+    burstiness = 0.65;
+    crispness = 0.92;
     stereo_width = 0.65;
-    itd_ms = 0.2ms;
-    highpass = 420hz;
-    lowpass = 9600hz;
-    eq { mid = (2200hz, 4db, 0.9); high = (6800hz, 3.5db); }
-    gain { env = ad; attack = 3ms; peak = 0.92; curve = exp; }
+    highpass = 480hz;
+    lowpass = 11500hz;
+    exciter { amount = 0.65; freq = 2600hz; air = 0.65; }
+    gain { env = ad; attack = 0ms; peak = 0.95; curve = exp; }
   }
 
   export seq pawstep {
-    start = 4ms;
+    start = 0ms;
     step pad { voice = grit_scuff; at = 0ms; duration = 150ms; vary_gain = 92%..108%; }
   }
 
   export seq hoofbeat {
-    start = 4ms;
+    start = 0ms;
     step strike { voice = stone_tap; at = 0ms; duration = 180ms; vary_gain = 92%..108%; }
-    step weight { voice = boot_thud; at = 8ms; duration = 220ms; vary_gain = 92%..108%; }
+    step weight { voice = boot_thud; at = 0ms; duration = 180ms; vary_gain = 92%..108%; }
   }
 
   export seq pounce_leap {
-    start = 4ms;
+    start = 0ms;
     step push { voice = grit_scuff; at = 0ms; duration = 200ms; vary_gain = 92%..108%; }
     step land { voice = boot_thud; at = 360ms; duration = 240ms; vary_gain = 92%..108%; }
   }

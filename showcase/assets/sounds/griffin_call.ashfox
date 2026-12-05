@@ -1,56 +1,59 @@
 ashfox 1
 sound griffin_call {
   profile = creature;
-  duration = 1.45s;
+  duration = 1.4s;
   seed = 42;
-  space { preset = cavern; mix = 24%; }
+  space { preset = dry_close; mix = 5%; }
 
   voice shriek : vocal {
-    pitch = log(0: 240hz -> 0.22: 430hz -> 0.82: 165hz -> 1: 130hz);
+    pitch = log(0: 270hz -> 0.22: 490hz -> 0.82: 195hz -> 1: 150hz);
     vowels = ee -> aa -> aw -> oo;
-    breath = 0.24;
+    breath = 0.28;
     jitter = 0.24;
-    roughness = 0.45;
+    roughness = 0.48;
     growl = 0.38;
-    chest = 0.45;
-    rattle = 0.35;
-    highpass = 60hz;
-    lowpass = log(0: 9000hz -> 1: 3200hz);
-    eq { mid = (2200hz, 2db, 1.4); }
-    drive : tube { amount = 1.7; }
+    chest = 0.4;
+    rattle = 0.42;
+    bite = 0.92;
+    highpass = 85hz;
+    lowpass = log(0: 11200hz -> 1: 4200hz);
+    eq { mid = (2600hz, 2.5db, 1.1); high = (4800hz, 3.5db); }
+    drive : tube { amount = 1.8; }
+    exciter { amount = 1.2; freq = 2000hz; air = 0.75; }
     pan = -0.12;
-    gain { env = adsr; attack = 25ms; decay = 160ms; sustain = 0.72; release = 180ms; peak = 0.95; }
+    gain { env = adsr; attack = 0ms; decay = 160ms; sustain = 0.72; release = 180ms; peak = 0.96; }
   }
 
   voice eagle_overtone : chirp {
-    pitch = log(0: 1400hz -> 0.25: 2500hz -> 1: 980hz);
-    brightness = 0.62;
+    pitch = log(0: 1700hz -> 0.25: 2900hz -> 1: 1180hz);
+    brightness = 0.88;
     trill_hz = 14hz;
     trill_cents = 35cents;
     trill_depth = 0.16;
-    breath = 0.14;
+    breath = 0.16;
     jitter_cents = 35cents;
-    filter : bandpass { cutoff = log(0: 3800hz -> 1: 1500hz); q = 1.1; }
-    fx : chorus { mix = 22%; rate = 2.4hz; depth = 35%; }
+    filter : bandpass { cutoff = log(0: 5400hz -> 1: 2200hz); q = 0.95; }
+    exciter { amount = 0.85; freq = 2400hz; air = 0.7; }
+    fx : chorus { mix = 16%; rate = 2.4hz; depth = 30%; }
     pan = 0.18;
-    gain { env = ad; attack = 20ms; peak = 0.42; curve = exp; }
+    gain { env = ad; attack = 0ms; peak = 0.62; curve = exp; }
   }
 
   voice breath_wind : noise {
     color = white;
-    highpass = 2400hz;
-    lowpass = 9200hz;
+    highpass = 2800hz;
+    lowpass = 10500hz;
     drift { target = pan; depth = 22%; rate = 0.3hz; }
-    gain { env = ad; attack = 45ms; peak = 0.28; curve = exp; }
+    gain { env = ad; attack = 2ms; peak = 0.34; curve = exp; }
   }
 
   seq cry {
-    start = 20ms;
-    step roar { voice = shriek; at = 0s; duration = 1.25s; vary_pitch = -65cents..65cents; vary_timing = 0ms..20ms; }
-    step scream { voice = eagle_overtone; at = 20ms; duration = 900ms; vary_pitch = -70cents..70cents; }
-    step air { voice = breath_wind; at = 0s; duration = 1.2s; vary_gain = 85%..115%; }
+    start = 0ms;
+    step roar { voice = shriek; at = 0s; duration = 1.25s; vary_pitch = -65cents..65cents; }
+    step scream { voice = eagle_overtone; at = 0ms; duration = 900ms; vary_pitch = -70cents..70cents; }
+    step air { voice = breath_wind; at = 0s; duration = 1.1s; vary_gain = 85%..115%; }
   }
 
   variants { base = 42; alternate = 43; }
-  master { target = -14lufs; peak = -1.5db; punch = 20%; warmth = 25%; air = 12%; glue = 25%; limit = true; }
+  master { target = -13lufs; peak = -1.5db; punch = 28%; warmth = 10%; air = 16%; glue = 18%; limit = true; }
 }

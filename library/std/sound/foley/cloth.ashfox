@@ -1,41 +1,43 @@
 ashfox 1
 module cloth {
   params {
-    brightness = 0.6;
+    brightness = 0.8;
     width = 0.5;
   }
 
   export voice fabric_rustle : noise {
     color = pink;
-    filter : bandpass { cutoff = log(0: 2800hz -> 0.4: 4200hz -> 1: 1100hz); q = 1.1; }
-    highpass = 220hz;
+    filter : bandpass { cutoff = log(0: 4200hz -> 0.4: 5400hz -> 1: 1800hz); q = 0.95; }
+    highpass = 420hz;
+    exciter { amount = 0.55; freq = 2800hz; air = 0.6; }
     pan = -0.25 -> 0.25;
-    gain { env = adsr; attack = 12ms; decay = 90ms; sustain = 0.45; release = 110ms; peak = 0.68; }
+    gain { env = adsr; attack = 0ms; decay = 90ms; sustain = 0.45; release = 110ms; peak = 0.74; }
   }
 
-  export voice leather_snap : modal_plate {
+  export voice leather_snap : material {
     material = leather;
-    pitch = 160hz;
-    size = 0.9;
-    hardness = 0.7;
-    damping = 0.74;
+    pitch = 190hz;
+    size = 0.85;
+    hardness = 0.86;
+    damping = 0.68;
     brightness = brightness;
-    modes = 10;
+    modes = 12;
     strike = mallet;
-    splash = 0.35;
+    splash = 0.45;
     stereo_spread = width;
-    highpass = 60hz;
-    gain { env = ad; attack = 2ms; peak = 0.78; curve = exp; }
+    highpass = 95hz;
+    exciter { amount = 0.7; freq = 2400hz; air = 0.6; }
+    gain { env = ad; attack = 0ms; peak = 0.84; curve = exp; }
   }
 
   export seq weapon_swap {
-    start = 4ms;
+    start = 0ms;
     step rustle { voice = fabric_rustle; at = 0ms; duration = 300ms; vary_gain = 92%..108%; }
     step strap { voice = leather_snap; at = 180ms; duration = 140ms; vary_gain = 92%..108%; }
   }
 
   export seq bow_draw {
-    start = 4ms;
+    start = 0ms;
     step draw { voice = fabric_rustle; at = 0ms; duration = 520ms; vary_gain = 92%..108%; }
     step creak { voice = leather_snap; at = 300ms; duration = 160ms; vary_gain = 92%..108%; }
   }

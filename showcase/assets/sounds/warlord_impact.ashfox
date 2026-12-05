@@ -2,75 +2,65 @@ ashfox 1
 sound warlord_impact {
   preview inspect { sheet = inspect; }
   profile = impact;
-  duration = 1.0s;
+  duration = 0.85s;
   seed = 7741;
-  space { preset = courtyard; mix = 18%; decay = 0.9s; }
+  space { preset = dry_close; mix = 4%; }
 
-  // Sub: packed earth caving under a two-handed slam
-  voice earth_sub : osc {
-    waveform = sine;
-    pitch = log(0: 96hz -> 0.2: 58hz -> 1: 44hz);
-    highpass = 30hz;
-    lowpass = 220hz;
-    gain { env = ad; attack = 2ms; peak = 0.75; curve = exp; }
+  // Supersonic Friedlander shockwave + chest sub slam
+  voice earth_shock : shockwave {
+    pitch = 46hz;
+    rise_ms = 0.2ms;
+    duration_ms = 4.8ms;
+    punch = 0.96;
+    crack = 0.94;
+    tail = 0.52;
+    drive = 2.3;
+    stereo_spread = 0.38;
+    highpass = 28hz;
+    exciter { amount = 0.75; freq = 2400hz; air = 0.65; }
+    gain { env = ad; attack = 0ms; peak = 0.98; curve = exp; }
   }
 
-  // Body: thick thud with a little tube grit
-  voice earth_body : osc {
-    waveform = triangle;
-    pitch = log(0: 210hz -> 0.25: 120hz -> 1: 96hz);
-    highpass = 70hz;
-    lowpass = 900hz;
-    eq { low = (140hz, 3db); }
-    drive : tube { amount = 1.5; }
-    gain { env = ad; attack = 2ms; peak = 0.7; curve = exp; }
-  }
-
-  // Mid character: dull rust-black iron cleaver ring
-  voice cleaver_clank : modal_plate {
+  // Heavy iron cleaver clank
+  voice cleaver_clank : material {
     material = steel;
-    pitch = 420hz;
-    size = 0.8;
-    hardness = 0.7;
-    damping = 0.66;
-    brightness = 0.62;
-    modes = 4;
+    pitch = 540hz;
+    size = 0.82;
+    hardness = 0.94;
+    damping = 0.48;
+    brightness = 0.9;
+    modes = 14;
     strike = mallet;
+    twin_beat = 0.35;
+    stereo_spread = 0.44;
     highpass = 220hz;
-    filter : lowpass { cutoff = 7600hz; q = 0.7; }
-    eq { mid = (1800hz, -3db, 1.0); }
-    gain { env = ad; attack = 2ms; peak = 0.85; curve = exp; }
+    exciter { amount = 0.75; freq = 2600hz; air = 0.65; }
+    gain { env = ad; attack = 0ms; peak = 0.88; curve = exp; }
   }
 
-  // Controlled transient: the bite into the ground
-  voice bite : noise {
-    color = pink;
-    filter : bandpass { cutoff = log(0: 4600hz -> 1: 2400hz); q = 0.8; }
-    highpass = 900hz;
-    lowpass = 8000hz;
-    gain { env = ad; attack = 2ms; peak = 0.9; curve = exp; }
+  // Gravel & shattered rock particle spray
+  voice grit_spray : particles {
+    texture = gravel;
+    density = 1650;
+    impulse_ms = 1.2ms;
+    pitch = log(0: 4400hz -> 1: 1800hz);
+    spread = 0.85;
+    burstiness = 0.8;
+    crispness = 0.94;
+    stereo_width = 0.72;
+    highpass = 340hz;
+    exciter { amount = 0.7; freq = 2600hz; air = 0.65; }
+    gain { env = ad; attack = 0ms; peak = 0.92; curve = exp; }
   }
-
-  // Air: grit and pebbles kicked up, then settling
-  voice grit : noise {
-    color = pink;
-    filter : bandpass { cutoff = log(0: 7200hz -> 0.5: 4200hz -> 1: 2200hz); q = 0.7; }
-    highpass = 600hz;
-    lowpass = 11000hz;
-    gain { env = ad; attack = 4ms; peak = 0.6; curve = exp; }
-  }
-
 
   seq slam {
-    start = 4ms;
-    step sub { voice = earth_sub; at = 0ms; duration = 680ms; vary_pitch = -30cents..30cents; }
-    step body { voice = earth_body; at = 1ms; duration = 420ms; vary_pitch = -40cents..40cents; }
-    step clank { voice = cleaver_clank; at = 3ms; duration = 260ms; vary_pitch = -45cents..45cents; }
-    step bite { voice = bite; at = 0ms; duration = 110ms; vary_gain = 88%..112%; }
-    step grit { voice = grit; at = 12ms; duration = 620ms; vary_gain = 88%..112%; }
+    start = 0ms;
+    step shock { voice = earth_shock; at = 0ms; duration = 560ms; vary_pitch = -30cents..30cents; }
+    step clank { voice = cleaver_clank; at = 0ms; duration = 260ms; vary_pitch = -45cents..45cents; }
+    step grit { voice = grit_spray; at = 0ms; duration = 480ms; vary_gain = 88%..112%; }
   }
 
   variants { base = 42; alternate = 43; }
   playback = oneshot;
-  master { target = -12lufs; peak = -1.5db; punch = 50%; warmth = 24%; air = 8%; glue = 16%; limit = true; }
+  master { target = -14lufs; peak = -1.5db; punch = 46%; warmth = 10%; air = 14%; glue = 18%; limit = true; }
 }

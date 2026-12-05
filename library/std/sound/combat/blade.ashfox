@@ -1,67 +1,67 @@
 ashfox 1
 module blade {
   params {
-    pitch = 620hz;
-    ring_pitch = 1180hz;
+    pitch = 680hz;
+    ring_pitch = 1280hz;
   }
 
   export voice air_slice : aero_whoosh {
-    velocity = lin(0: 0.35 -> 0.25: 2.8 -> 1: 0.2);
-    thickness = 0.32;
+    velocity = lin(0: 1.6 -> 0.2: 2.9 -> 1: 0.22);
+    thickness = 0.24;
     doppler = 0.85;
     sweep_pan = -0.7 -> 0.7;
-    noise_tone = 0.56;
-    highpass = 65hz;
-    filter : lowpass { cutoff = log(0: 7600hz -> 0.45: 3200hz -> 1: 1100hz); q = 0.75; }
-    eq { low = (180hz, 3db); mid = (3200hz, -3db, 0.9); }
+    noise_tone = 0.68;
+    highpass = 85hz;
+    filter : lowpass { cutoff = log(0: 9600hz -> 0.45: 3600hz -> 1: 1100hz); q = 0.75; }
     drive : grit { amount = 1.25; }
-    gain { env = ad; attack = 5ms; peak = 0.94; curve = exp; }
+    exciter { amount = 0.35; freq = 3600hz; air = 0.45; }
+    gain { env = ad; attack = 0ms; peak = 0.94; curve = exp; }
   }
 
   export voice steel_sing : waveguide {
     model = blade;
-    pitch = log(0: 360hz -> 0.4: pitch -> 1: 420hz);
-    damping = 0.38;
-    stiffness = 0.65;
-    brightness = 0.7;
-    highpass = 95hz;
-    lowpass = 8200hz;
-    eq { low = (220hz, 4db); mid = (3200hz, -3db, 1.0); }
+    pitch = log(0: 420hz -> 0.4: pitch -> 1: 480hz);
+    damping = 0.35;
+    stiffness = 0.7;
+    brightness = 0.76;
+    highpass = 120hz;
+    lowpass = 10200hz;
+    exciter { amount = 0.35; freq = 3800hz; air = 0.45; }
     pan = -0.25 -> 0.3;
-    gain { env = ad; attack = 4ms; peak = 0.84; curve = exp; }
+    gain { env = ad; attack = 0ms; peak = 0.88; curve = exp; }
   }
 
-  export voice edge_ring : modal_plate {
+  export voice edge_ring : material {
     material = steel;
     pitch = ring_pitch;
-    size = 0.75;
-    hardness = 0.88;
-    damping = 0.4;
-    brightness = 0.66;
-    modes = 14;
+    size = 0.72;
+    hardness = 0.92;
+    damping = 0.36;
+    brightness = 0.78;
+    modes = 16;
     strike = mallet;
     twin_beat = 0.46;
-    splash = 0.34;
+    splash = 0.36;
     stereo_spread = 0.58;
-    highpass = 160hz;
-    filter : lowpass { cutoff = log(0: 8800hz -> 0.45: 4200hz -> 1: 1800hz); q = 0.85; }
-    eq { low = (280hz, 2.5db); mid = (3400hz, -4db, 1.0); }
-    gain { env = ad; attack = 2ms; peak = 0.74; curve = exp; }
+    highpass = 180hz;
+    filter : lowpass { cutoff = log(0: 9800hz -> 0.45: 4400hz -> 1: 1600hz); q = 0.85; }
+    exciter { amount = 0.32; freq = 3800hz; air = 0.45; }
+    gain { env = ad; attack = 0ms; peak = 0.8; curve = exp; }
   }
 
   export seq throw_whoosh {
-    start = 4ms;
+    start = 0ms;
     step toss { voice = air_slice; at = 0ms; duration = 300ms; vary_gain = 92%..108%; }
   }
 
   export seq weapon_draw {
-    start = 4ms;
+    start = 0ms;
     step draw { voice = steel_sing; at = 0ms; duration = 420ms; vary_gain = 92%..108%; }
   }
 
   export seq bow_release {
-    start = 4ms;
+    start = 0ms;
     step string { voice = edge_ring; at = 0ms; duration = 260ms; vary_gain = 92%..108%; }
-    step flight { voice = air_slice; at = 10ms; duration = 240ms; vary_gain = 92%..108%; }
+    step flight { voice = air_slice; at = 8ms; duration = 240ms; vary_gain = 92%..108%; }
   }
 }

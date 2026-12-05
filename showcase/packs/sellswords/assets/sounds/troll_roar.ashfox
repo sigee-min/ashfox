@@ -6,37 +6,40 @@ sound troll_roar {
   profile = creature;
   duration = 1.75s;
   seed = 5303;
-  space { preset = cavern; mix = 18%; }
+  space { preset = dry_close; mix = 5%; }
 
   voice bellow : vocal {
     pitch = log(0: 95hz -> 0.18: 150hz -> 0.7: 120hz -> 1: 72hz);
     vowels = aw -> aa -> aw -> oo;
-    breath = 0.2;
+    breath = 0.26;
     jitter = 0.3;
-    roughness = 0.62;
-    growl = 0.7;
+    roughness = 0.68;
+    growl = 0.75;
     chest = 0.85;
-    rattle = 0.4;
-    highpass = 45hz;
-    lowpass = log(0: 5200hz -> 1: 1800hz);
-    eq { low = (140hz, 4db); mid = (1500hz, 3db, 1.2); }
+    rattle = 0.45;
+    bite = 0.92;
+    highpass = 50hz;
+    lowpass = log(0: 8800hz -> 1: 4200hz);
+    eq { low = (140hz, 2db); mid = (1500hz, 1.5db, 1.2); high = (4200hz, 6db); }
     drive : tube { amount = 2.1; }
-    gain { env = adsr; attack = 60ms; decay = 240ms; sustain = 0.78; release = 320ms; peak = 0.95; }
+    exciter { amount = 1.35; freq = 3000hz; air = 0.85; }
+    gain { env = adsr; attack = 0.5ms; decay = 240ms; sustain = 0.78; release = 320ms; peak = 0.95; }
   }
 
   voice rasp : noise {
     color = pink;
-    highpass = 900hz;
-    lowpass = 2400hz;
+    highpass = 1800hz;
+    lowpass = 8600hz;
+    exciter { amount = 1.05; freq = 3200hz; air = 0.8; }
     drift { target = pan; depth = 14%; rate = 0.4hz; }
-    gain { env = adsr; attack = 80ms; decay = 300ms; sustain = 0.5; release = 260ms; peak = 0.34; }
+    gain { env = adsr; attack = 0ms; decay = 300ms; sustain = 0.55; release = 260ms; peak = 0.68; }
   }
 
   seq roar {
-    start = 20ms;
+    start = 0ms;
     step body { voice = bellow; at = 0s; duration = 1.55s; vary_pitch = -45cents..45cents; vary_timing = 0ms..15ms; }
-    step layer { voice = beast_kit.brute_bellow; at = 40ms; duration = 1.3s; gain = 0.55; vary_pitch = -40cents..40cents; }
-    step grit { voice = rasp; at = 30ms; duration = 1.4s; vary_gain = 85%..115%; }
+    step layer { voice = beast_kit.brute_bellow; at = 0ms; duration = 1.3s; gain = 0.65; vary_pitch = -40cents..40cents; }
+    step grit { voice = rasp; at = 0ms; duration = 1.4s; vary_gain = 85%..115%; }
   }
 
   variants { base = 42; alternate = 43; }

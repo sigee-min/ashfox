@@ -7,7 +7,7 @@ sound goblin_war_cry {
   profile = creature;
   duration = 1.75s;
   seed = 9317;
-  space { preset = courtyard; mix = 24%; }
+  space { preset = dry_close; mix = 5%; }
 
   // Lead goblin: nasal, raspy "WAAAGH" that rises then cracks downward
   voice lead_cry : vocal {
@@ -20,12 +20,14 @@ sound goblin_war_cry {
     chest = 0.42;
     nasal = 0.75;
     rattle = 0.4;
+    bite = 0.75;
     highpass = 480hz;
-    filter : lowpass { cutoff = 5600hz; q = 0.8; }
-    eq { low = (160hz, 0db); mid = (1800hz, 5db, 0.7); high = (3200hz, 4db); }
+    filter : lowpass { cutoff = 7200hz; q = 0.8; }
+    eq { low = (160hz, 0db); mid = (1800hz, 3db, 0.7); high = (3600hz, 5db); }
     drive : grit { amount = 1.6; }
+    exciter { amount = 0.9; freq = 2800hz; air = 0.75; }
     pan = -0.08;
-    gain { env = adsr; attack = 18ms; decay = 140ms; sustain = 0.78; release = 260ms; peak = 0.95; }
+    gain { env = adsr; attack = 0.5ms; decay = 140ms; sustain = 0.78; release = 260ms; peak = 0.95; }
   }
 
   // Answering pack: lower, chorused yelps
@@ -62,7 +64,7 @@ sound goblin_war_cry {
     highpass = 1200hz;
     lowpass = 6500hz;
     drift { target = gain; depth = 40%; rate = 14hz; }
-    gain { env = adsr; attack = 20ms; decay = 160ms; sustain = 0.6; release = 220ms; peak = 1.0; }
+    gain { env = adsr; attack = 0.5ms; decay = 160ms; sustain = 0.6; release = 220ms; peak = 1.0; }
   }
 
   // Air: breathy spit hiss
@@ -74,7 +76,7 @@ sound goblin_war_cry {
   }
 
   seq cry {
-    start = 20ms;
+    start = 0ms;
     step lead { voice = lead_cry; at = 0s; duration = 1.15s; vary_pitch = -60cents..60cents; vary_gain = 94%..106%; vary_duration = 92%..108%; }
     step body { voice = chest_rumble; at = 0s; duration = 1.2s; gain = 1.8; }
     step rasp { voice = throat_rasp; at = 0.03s; duration = 1.05s; gain = 1.8; vary_gain = 88%..112%; }
