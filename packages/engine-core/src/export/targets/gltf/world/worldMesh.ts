@@ -24,7 +24,7 @@ import {
 import { emitWaterSurfaceFromArrays } from './worldWater';
 import { fillDownsampledColumnScratch, type RegionDownsample } from './worldPyramid';
 import { pushMacroTopQuad, type MacroUvFrame } from './worldMacro';
-import { computeTopCornerAo } from './worldTerrainAo';
+import { aoQuadUv1, computeTopCornerAo } from './worldTerrainAo';
 import { buildChunkFloraMesh, type FloraMeshBuffer } from './worldFlora';
 
 // Atlas UVs of one whole tile at the top-quad corners (x0z0, x0z1, x1z1, x1z0) under an orientation.
@@ -79,7 +79,7 @@ const emitCellTopFaces = (
         [bx, h, bz, bx, h, z1, x1, h, z1, x1, h, bz],
         [0, 1, 0],
         uv,
-        ao?.uv1,
+        ao ? ao.uv1 : aoQuadUv1(1),
         ao?.flip,
       );
     }
@@ -112,7 +112,7 @@ const appendRegionFeatures = (
   terrain: TerrainMeshBuffers,
 ): void => {
   for (const b of product.bridges) {
-    emitExplicitBridgeGeometry(b, terrain, originX, originZ, spanM);
+    emitExplicitBridgeGeometry(b, terrain, originX, originZ, spanM, product);
   }
   for (const cave of product.caves) {
     emitCaveInteriorQuads(cave, terrain, originX, originZ, spanM);

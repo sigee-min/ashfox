@@ -280,7 +280,7 @@ export const pushRiserStreams = (
     1,
   );
   pushQuadUv1(buf, 0, FALL_FLOW_SPEED);
-  pushQuadDepth(buf, 0.05, 0.05, 0.25, 0.25);
+  pushQuadDepth(buf, 0.55, 0.55, 0.55, 0.55);
 };
 
 /** Clips a dry-bank water side riser against the neighbouring terrain top `lo`. */
@@ -307,6 +307,65 @@ export const pushClippedDryRiser = (
   pushRiserStreams(buf, [xA, lo, zA, xB, lo, zB, yHiB, yHiA], [d.dx, 0, d.dz]);
 };
 
+const waterfallHitsBridge = (
+  wf: WorldProduct['waterfalls'][number],
+  bridges: WorldProduct['bridges'],
+): boolean => {
+  const mx = (wf.top[0] + wf.bottom[0]) * 0.5;
+  const mz = (wf.top[2] + wf.bottom[2]) * 0.5;
+  return bridges.some((b) => {
+    const r = b.span * 0.65 + 2;
+    return (
+      Math.hypot(mx - b.position[0], mz - b.position[2]) <= r ||
+      Math.hypot(wf.top[0] - b.position[0], wf.top[2] - b.position[2]) <= r ||
+      Math.hypot(wf.bottom[0] - b.position[0], wf.bottom[2] - b.position[2]) <= r
+    );
+  });
+};
+
+/** Clamps excessive river surges near bridge spans so water flows cleanly under bridge arches. */
+export const bridgeWaterCap = (
+  bridges: WorldProduct['bridges'],
+  wx: number,
+  wz: number,
+  bedH: number,
+  rawLevel: number,
+): number => {
+  let lvl = rawLevel;
+  for (const b of bridges) {
+    const r = b.span * 0.65 + 2;
+    if (Math.hypot(wx - b.position[0], wz - b.position[2]) > r) continue;
+    const cap = Math.min(rawLevel, Math.max(bedH + 0.35, b.position[1] - 0.85));
+    const maxDepth = Math.min(cap, bedH + 1.35);
+    lvl = Math.min(lvl, bedH < b.position[1] - 0.3 ? maxDepth : Math.min(rawLevel, bedH + 1.35));
+  }
+  return lvl;
+};
+
+/** Returns a capped `waterTops` copy when rivers pass under compiled bridges. */
+export const applyBridgeWaterCaps = (
+  bridges: WorldProduct['bridges'],
+  heights: Float32Array,
+  waterTops: Float32Array,
+  isRiver: Uint8Array,
+  n: number,
+  originX: number,
+  originZ: number,
+  stepM: number,
+): Float32Array => {
+  if (bridges.length === 0) return waterTops;
+  const out = new Float32Array(waterTops);
+  for (let z = 0; z < n; z += 1) {
+    const wz = originZ + (z + 0.5) * stepM;
+    for (let x = 0; x < n; x += 1) {
+      const i = z * n + x;
+      if (isRiver[i] !== 1 || !isWetColumn(heights[i]!, out[i]!)) continue;
+      out[i] = bridgeWaterCap(bridges, originX + (x + 0.5) * stepM, wz, heights[i]!, out[i]!);
+    }
+  }
+  return out;
+};
+
 /** Emits vertical waterfall sheets for compiled cliff waterfalls inside the chunk bounds. */
 export const emitWaterfallSheets = (
   product: WorldProduct,
@@ -317,6 +376,7 @@ export const emitWaterfallSheets = (
 ): void => {
   for (const wf of product.waterfalls) {
     if (
+      waterfallHitsBridge(wf, product.bridges) ||
       wf.top[0] < originX ||
       wf.top[0] >= originX + spanM ||
       wf.top[2] < originZ ||
@@ -364,7 +424,7 @@ export const emitWaterfallSheets = (
       1,
     );
     pushQuadUv1(buf, 0, FALL_FLOW_SPEED);
-    pushQuadDepth(buf, 0.05, 0.05, 0.25, 0.25);
+    pushQuadDepth(buf, 0.55, 0.55, 0.55, 0.55);
   }
 };
 

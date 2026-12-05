@@ -212,8 +212,60 @@ const assertWaterAboveTerrain = (world: WorldProduct, span: number, step: number
   return checked;
 };
 
+const runNarrowRiverDepthChecks = (): void => {
+  const base = quickWorld(
+    'narrow_river_depth',
+    'terrain { size = 64u; chunk_size = 64u; seed = 4; hydrology { rivers = 0; lakes = false; } } region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 14; climate = temperate; blend = 0; }',
+  );
+  const riverProduct: WorldProduct = {
+    ...base,
+    rivers: [
+      {
+        id: 'r1',
+        width: 2,
+        maxFlow: 12,
+        points: [
+          [2, 12, 0.5],
+          [2, 9, 3.5],
+        ],
+      },
+    ],
+  };
+  const n = 4;
+  // Dry banks at x=0, x=3 (height 14); sloped incised river at x=1, x=2.
+  const heights = new Float32Array([14, 10, 10, 14, 14, 9, 9, 14, 14, 8, 8, 14, 14, 7, 7, 14]);
+  const waterTops = new Float32Array([
+    -1e6, 11.5, 11.5, -1e6, -1e6, 10.75, 10.75, -1e6, -1e6, 10.0, 10.0, -1e6, -1e6, 9.25, 9.25,
+    -1e6,
+  ]);
+  const buf = emitWaterSurfaceFromArrays(riverProduct, heights, waterTops, n, 0, 0, 1)!;
+  const depths = buf.depth ?? [];
+  let interiorDepths = 0;
+  let bankDepths = 0;
+  for (let v = 0; v < buf.positions.length / 3; v += 1) {
+    if (buf.normals[v * 3 + 1]! < 0.35) continue;
+    const vx = buf.positions[v * 3]!;
+    const vz = buf.positions[v * 3 + 2]!;
+    if (Math.abs(vx - 2) < 1e-4 && vz >= 1 && vz <= 3) {
+      assert.ok(
+        depths[v]! >= 0.35,
+        `interior narrow river vertex (${vx},${vz}) depth=${depths[v]} < 0.35`,
+      );
+      interiorDepths += 1;
+    } else if (Math.abs(vx - 1) < 1e-4 || Math.abs(vx - 3) < 1e-4) {
+      assert.ok(
+        depths[v]! >= 0.35,
+        `narrow river bank vertex (${vx},${vz}) depth=${depths[v]} < 0.35`,
+      );
+      bankDepths += 1;
+    }
+  }
+  assert.ok(interiorDepths > 0 && bankDepths > 0);
+};
+
 runQuantizationChecks();
 runStepChecks();
 runChunkShoreChecks();
 runWaterfallWindingChecks();
+runNarrowRiverDepthChecks();
 runBundleWindingChecks();

@@ -80,7 +80,11 @@ export const encodeChunkHeightBin = (
   product: WorldProduct,
   originX: number,
   originZ: number,
-): { readonly bytes: Uint8Array; readonly min: number; readonly max: number } => {
+): {
+  readonly bytes: Uint8Array;
+  readonly min: number;
+  readonly max: number;
+} => {
   const hf = product.heightfield;
   const fmt = worldHeightBinFormat(hf);
   const n = fmt.samplesPerAxis;
@@ -159,6 +163,25 @@ export const collectChunkMeta = (
   };
 };
 
+const manifestNetworkFields = (product: WorldProduct) => ({
+  roads: product.roads.map(({ name, kind, surface, width, actualMaxSlope, points }) => ({
+    name,
+    kind,
+    surface,
+    width,
+    actualMaxSlope,
+    pointCount: points.length,
+  })),
+  rivers: product.rivers.map(({ id, width, points }) => ({ id, width, pointCount: points.length })),
+  caves: product.caves.map(({ name, kind, entrance, radius, walkableCells }) => ({
+    name,
+    kind,
+    entrance,
+    radius,
+    walkableCells,
+  })),
+});
+
 /** Serializes the deterministic `schemaVersion: 2` `.world.json` world manifest. */
 export const buildWorldManifestJson = (
   product: WorldProduct,
@@ -187,26 +210,11 @@ export const buildWorldManifestJson = (
     worldState: product.worldState,
     regions: product.source.regions,
     settlements: product.settlements,
-    roads: product.roads.map((r) => ({
-      name: r.name,
-      kind: r.kind,
-      surface: r.surface,
-      width: r.width,
-      actualMaxSlope: r.actualMaxSlope,
-      pointCount: r.points.length,
-    })),
-    rivers: product.rivers.map((r) => ({ id: r.id, width: r.width, pointCount: r.points.length })),
+    ...manifestNetworkFields(product),
     waterfalls: product.waterfalls,
     lakes: product.lakes,
     crossings: product.crossings,
     bridges: product.bridges,
-    caves: product.caves.map((c) => ({
-      name: c.name,
-      kind: c.kind,
-      entrance: c.entrance,
-      radius: c.radius,
-      walkableCells: c.walkableCells,
-    })),
     pois: product.pois,
     landmarks: product.landmarks,
     zones: product.zones,
@@ -246,7 +254,10 @@ export const buildWorldTerrainTextures = (
     buildTerrainAoLutPng(),
     buildFloraAtlasPng(),
   ];
-  return TERRAIN_TEXTURE_URIS.map(([, uri], i) => ({ path: `chunks/${uri}`, bytes: bytes[i]! }));
+  return TERRAIN_TEXTURE_URIS.map(([, uri], i) => ({
+    path: `chunks/${uri}`,
+    bytes: bytes[i]!,
+  }));
 };
 
 export interface ChunkAtlasTextureIndices {
@@ -264,6 +275,34 @@ export const CHUNK_ATLAS_TEXTURE_INDICES: ChunkAtlasTextureIndices = {
 const AO_LUT_TEXTURE_INDEX = 3;
 export const FLORA_BASE_TEXTURE_INDEX = 4;
 
+/** Terrain PBR material descriptor; `bindOcclusion` binds the AO LUT on `TEXCOORD_1`. */
+export const buildTerrainPbrMaterial = (
+  aoStrength: number,
+  bindOcclusion = true,
+  name = 'world_voxel_terrain_pbr',
+): GltfMaterial => ({
+  name,
+  pbrMetallicRoughness: {
+    baseColorTexture: { index: CHUNK_ATLAS_TEXTURE_INDICES.baseColor },
+    metallicRoughnessTexture: {
+      index: CHUNK_ATLAS_TEXTURE_INDICES.metallicRoughness,
+    },
+    metallicFactor: 1,
+    roughnessFactor: 1,
+  },
+  // Atlas normals already encode the authored 0.05 m relief; do not rescale them.
+  normalTexture: { index: CHUNK_ATLAS_TEXTURE_INDICES.normal, scale: 1 },
+  ...(bindOcclusion
+    ? {
+        occlusionTexture: {
+          index: AO_LUT_TEXTURE_INDEX,
+          texCoord: 1,
+          strength: aoStrength,
+        },
+      }
+    : {}),
+});
+
 /**
  * Terrain and water PBR materials of a chunk GLB. The terrain samples the shared atlas and AO LUT;
  * the coarse-LOD tops sample the chunk's own macro texture (base colour only, its tiles' mean
@@ -277,18 +316,7 @@ export const buildChunkMaterials = (
   aoStrength: number = DEFAULT_ASHFOX_SETTINGS.world.aoStrength,
 ) => {
   const materials: GltfMaterial[] = [
-    {
-      name: 'world_voxel_terrain_pbr',
-      pbrMetallicRoughness: {
-        baseColorTexture: { index: CHUNK_ATLAS_TEXTURE_INDICES.baseColor },
-        metallicRoughnessTexture: { index: CHUNK_ATLAS_TEXTURE_INDICES.metallicRoughness },
-        metallicFactor: 1,
-        roughnessFactor: 1,
-      },
-      // Atlas normals already encode the authored 0.05 m relief; do not rescale them.
-      normalTexture: { index: CHUNK_ATLAS_TEXTURE_INDICES.normal, scale: 1 },
-      occlusionTexture: { index: AO_LUT_TEXTURE_INDEX, texCoord: 1, strength: aoStrength },
-    },
+    buildTerrainPbrMaterial(aoStrength),
     {
       name: 'world_voxel_terrain_macro',
       pbrMetallicRoughness: {
@@ -308,6 +336,38 @@ export const buildChunkMaterials = (
   return { materials, waterMatIdx, macroMatIdx, water };
 };
 
+const chunkMediaArrays = (
+  cx: number,
+  cz: number,
+  macroImageView: number,
+  water: ReturnType<typeof buildChunkMaterials>['water'],
+) => {
+  const images: GltfImage[] = [
+    ...TERRAIN_TEXTURE_URIS.map(([name, uri]) => ({ uri, mimeType: 'image/png' as const, name })),
+    { bufferView: macroImageView, mimeType: 'image/png', name: `c_${cx}_${cz}_macro` },
+  ];
+  const textures: GltfTexture[] = [
+    ...TERRAIN_TEXTURE_URIS.map(([name], source) => ({
+      sampler: source === AO_LUT_TEXTURE_INDEX ? 2 : source === FLORA_BASE_TEXTURE_INDEX ? 1 : 0,
+      source,
+      name,
+    })),
+    { sampler: 1, source: TERRAIN_TEXTURE_URIS.length, name: `c_${cx}_${cz}_macro` },
+  ];
+  // Point-sampled atlas + clamped chunk macro + linear clamped AO LUT.
+  const samplers: GltfSampler[] = [
+    { magFilter: 9728, minFilter: 9986, wrapS: 10497, wrapT: 10497 },
+    { magFilter: 9728, minFilter: 9986, wrapS: 33071, wrapT: 33071 },
+    { magFilter: 9729, minFilter: 9729, wrapS: 33071, wrapT: 33071 },
+  ];
+  if (water) {
+    images.push(water.image);
+    textures.push(water.texture);
+    samplers.push(water.sampler);
+  }
+  return { images, textures, samplers };
+};
+
 /** Assembles a complete `GltfDocument` header for a terrain chunk GLB. */
 export const buildChunkGltfDoc = (
   cx: number,
@@ -324,32 +384,7 @@ export const buildChunkGltfDoc = (
     ? ['MSFT_lod', 'EXT_mesh_gpu_instancing']
     : ['MSFT_lod'];
   if (water) used.push('KHR_materials_ior');
-  const images: GltfImage[] = [
-    ...TERRAIN_TEXTURE_URIS.map(([name, uri]) => ({ uri, mimeType: 'image/png' as const, name })),
-    { bufferView: opts.macroImageView, mimeType: 'image/png', name: `c_${cx}_${cz}_macro` },
-  ];
-  const textures: GltfTexture[] = [
-    ...TERRAIN_TEXTURE_URIS.map(([name], source) => ({
-      sampler: source === AO_LUT_TEXTURE_INDEX ? 2 : source === FLORA_BASE_TEXTURE_INDEX ? 1 : 0,
-      source,
-      name,
-    })),
-    { sampler: 1, source: TERRAIN_TEXTURE_URIS.length, name: `c_${cx}_${cz}_macro` },
-  ];
-  // Point-sampled texels up close, trilinear-blended mips far away; the power-of-two atlas with
-  // half-tile wrapped gutters keeps every mip level inside its own slot.
-  // The macro texture covers exactly one chunk: same filtering, clamped at its edges.
-  // The AO LUT uses linear filtering + CLAMP_TO_EDGE for smooth corner interpolation.
-  const samplers: GltfSampler[] = [
-    { magFilter: 9728, minFilter: 9986, wrapS: 10497, wrapT: 10497 },
-    { magFilter: 9728, minFilter: 9986, wrapS: 33071, wrapT: 33071 },
-    { magFilter: 9729, minFilter: 9729, wrapS: 33071, wrapT: 33071 },
-  ];
-  if (water) {
-    images.push(water.image);
-    textures.push(water.texture);
-    samplers.push(water.sampler);
-  }
+  const { images, samplers, textures } = chunkMediaArrays(cx, cz, opts.macroImageView, water);
   return {
     asset: { version: '2.0', generator: 'ashfox engine core' },
     extensionsUsed: used,
