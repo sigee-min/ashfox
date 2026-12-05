@@ -1,7 +1,10 @@
+import { AUDIO_POLICY } from '@ashfox/audio-core';
 import {
+  ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
+  SPRITE_POLICY,
   assertSoundWorkspaceBudget,
+  canonicalJsonString,
   checkWorkspaceModularity,
-  computeDirectoryBuildIdentity,
   elaborateModelVariants,
   readDirectoryWorkspace,
   type DirectoryFile,
@@ -9,9 +12,11 @@ import {
   type ElaboratedVariantSource,
   type WorkspaceEntrySelector,
 } from '@ashfox/engine-core';
+import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure, type Snapshot } from '../bundle/contract';
 import { digest, json } from '../shared/digest';
 import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCache';
+import { checkModularityIncremental } from './modCache';
 import {
   buildSubConfigJson,
   checkLayout,
@@ -121,6 +126,7 @@ const resolvePlannedEntry = (
   config: DirectoryWorkspace,
   item: { readonly entry: WorkspaceEntrySelector; readonly path: string },
   filesByPath: ReadonlyMap<string, DirectoryFile>,
+  fileHashByPath: ReadonlyMap<string, string>,
   metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
   cache: DiskCacheContext,
   soundBudget: SoundBudgetState,
@@ -131,7 +137,8 @@ const resolvePlannedEntry = (
   if (!closurePaths) return null;
   const subConfigJson = buildSubConfigJson(config, item.entry, item.path, new Set(closurePaths));
   const files = closurePaths.map((p) => filesByPath.get(p)!);
-  const closureHash = digest(json({ entry: item.entry, subConfigJson, files }));
+  const fileHashes = closurePaths.map((p) => fileHashByPath.get(p)!);
+  const closureHash = digest(json({ entry: item.entry, subConfigJson, fileHashes }));
   let preparedSound: PreparedNodeSound | undefined;
   if (meta.kind === 'sound') {
     preparedSound = prepareEntrySound(
@@ -177,6 +184,7 @@ const buildVariantPlannedEntry = (
   item: { readonly entry: WorkspaceEntrySelector; readonly path: string },
   closurePaths: readonly string[],
   filesByPath: ReadonlyMap<string, DirectoryFile>,
+  fileHashByPath: ReadonlyMap<string, string>,
   variant: ElaboratedVariantSource,
 ): PlannedEntry => {
   const pkg = config.packages.find((p) => p.name === item.entry.packageName)!;
@@ -203,6 +211,9 @@ const buildVariantPlannedEntry = (
   const files = nextClosure.map((p) =>
     p === variantFull ? { path: variantFull, source: variant.source } : filesByPath.get(p)!,
   );
+  const fileHashes = nextClosure.map((p) =>
+    p === variantFull ? digest(variant.source) : fileHashByPath.get(p)!,
+  );
   const subConfigJson = buildSubConfigJson(vConfig, selector, variantFull, new Set(nextClosure));
   return {
     kind: 'model',
@@ -211,7 +222,7 @@ const buildVariantPlannedEntry = (
     closurePaths,
     files,
     subConfigJson,
-    closureHash: digest(json({ entry: selector, subConfigJson, files })),
+    closureHash: digest(json({ entry: selector, subConfigJson, fileHashes })),
   };
 };
 
@@ -219,11 +230,20 @@ const resolvePlannedEntriesForItem = (
   config: DirectoryWorkspace,
   item: { readonly entry: WorkspaceEntrySelector; readonly path: string },
   filesByPath: ReadonlyMap<string, DirectoryFile>,
+  fileHashByPath: ReadonlyMap<string, string>,
   metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
   cache: DiskCacheContext,
   soundBudget: SoundBudgetState,
 ): readonly PlannedEntry[] | null => {
-  const base = resolvePlannedEntry(config, item, filesByPath, metaByPath, cache, soundBudget);
+  const base = resolvePlannedEntry(
+    config,
+    item,
+    filesByPath,
+    fileHashByPath,
+    metaByPath,
+    cache,
+    soundBudget,
+  );
   if (!base) return null;
   if (base.kind !== 'model') return [base];
   const src = filesByPath.get(item.path)?.source;
@@ -231,7 +251,7 @@ const resolvePlannedEntriesForItem = (
   const variants = elaborateModelVariants(src, item.path);
   if (variants.length === 0) return [base];
   return variants.map((v) =>
-    buildVariantPlannedEntry(config, item, base.closurePaths, filesByPath, v),
+    buildVariantPlannedEntry(config, item, base.closurePaths, filesByPath, fileHashByPath, v),
   );
 };
 
@@ -239,6 +259,7 @@ const resolveAllPlannedEntries = (
   config: DirectoryWorkspace,
   rawEntries: readonly { readonly entry: WorkspaceEntrySelector; readonly path: string }[],
   filesByPath: ReadonlyMap<string, DirectoryFile>,
+  fileHashByPath: ReadonlyMap<string, string>,
   metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
   cache: DiskCacheContext,
 ): {
@@ -256,6 +277,7 @@ const resolveAllPlannedEntries = (
       config,
       item,
       filesByPath,
+      fileHashByPath,
       metaByPath,
       cache,
       soundBudget,
@@ -269,15 +291,77 @@ const resolveAllPlannedEntries = (
   return { planned, reachable };
 };
 
+const computeFilesDigest = (
+  files: readonly DirectoryFile[],
+  fileHashByPath: ReadonlyMap<string, string>,
+): string =>
+  digest(
+    json(
+      files
+        .map((f) => [f.path, fileHashByPath.get(f.path)!] as const)
+        .sort((a, b) => compareText(a[0], b[0])),
+    ),
+  );
+
+const checkModularityCached = (
+  files: readonly DirectoryFile[],
+  fileHashByPath: ReadonlyMap<string, string>,
+  filesDigest: string,
+  cache: DiskCacheContext,
+): boolean => {
+  const key = `mod-${filesDigest}-${cache.fingerprint}`;
+  if (readCacheJson<{ readonly ok: true }>(cache, key)?.ok) return true;
+  const ok = checkModularityIncremental(
+    files,
+    fileHashByPath,
+    cache,
+    () => checkWorkspaceModularity(files).ok,
+  );
+  if (!ok) return false;
+  writeCacheJson(cache, key, { ok: true });
+  return true;
+};
+
+const resolveBuildIdentityCached = (
+  configuration: string,
+  config: DirectoryWorkspace,
+  files: readonly DirectoryFile[],
+  filesDigest: string,
+  cache: DiskCacheContext,
+): { readonly sourceHash: string; readonly buildKey: string } => {
+  const key = `buildid-${digest(configuration)}-${filesDigest}-${cache.fingerprint}`;
+  const hit = readCacheJson<{ readonly sourceHash: string; readonly buildKey: string }>(cache, key);
+  if (hit) return hit;
+  const sourceHash = `sha256:${digest(
+    canonicalJsonString({
+      config,
+      files: [...files].sort((a, b) => compareText(a.path, b.path)),
+    }),
+  )}`;
+  const buildKey = `sha256:${digest(
+    sourceHash +
+      SPRITE_POLICY +
+      AUDIO_POLICY +
+      ASHFOX_WORKSPACE_COMPILER_FINGERPRINT +
+      ':directory-v2',
+  )}`;
+  const identity = { sourceHash, buildKey };
+  writeCacheJson(cache, key, identity);
+  return identity;
+};
+
 export const planWorkspaceExecution = (
   snapshot: Snapshot,
   cache: DiskCacheContext,
 ): WorkspaceExecutionPlan | null => {
   try {
     const config = readDirectoryWorkspace(snapshot.configuration);
-    const files = resolveStdLibraryFiles(snapshot.files, undefined, snapshot.root);
+    const files = resolveStdLibraryFiles(snapshot.files, undefined, snapshot.root, cache);
     const filesByPath = validateDeclaredSnapshotFiles(config, files);
-    if (!filesByPath || !checkWorkspaceModularity(files).ok) return null;
+    if (!filesByPath) return null;
+    const fileHashByPath = new Map(files.map((f) => [f.path, digest(f.source)]));
+    const filesDigest = computeFilesDigest(files, fileHashByPath);
+    if (!checkModularityCached(files, fileHashByPath, filesDigest, cache)) return null;
     const rawEntries = config.packages.flatMap((p) =>
       p.manifest.entries.map((e) => ({
         entry: { packageName: p.name, entryName: e.name },
@@ -294,11 +378,24 @@ export const planWorkspaceExecution = (
       )
     )
       return null;
-    const resolved = resolveAllPlannedEntries(config, rawEntries, filesByPath, metaByPath, cache);
+    const resolved = resolveAllPlannedEntries(
+      config,
+      rawEntries,
+      filesByPath,
+      fileHashByPath,
+      metaByPath,
+      cache,
+    );
     if (!resolved || files.some((f) => !resolved.reachable.has(f.path))) return null;
     const byEntry = new Map(resolved.planned.map((e) => [entrySelectorKey(e.entry), e]));
     if (!validatePlanExportsAndPacks(config, byEntry)) return null;
-    const { sourceHash, buildKey } = computeDirectoryBuildIdentity(config, files);
+    const { sourceHash, buildKey } = resolveBuildIdentityCached(
+      snapshot.configuration,
+      config,
+      files,
+      filesDigest,
+      cache,
+    );
     return { ok: true, config, sourceHash, buildKey, entries: resolved.planned };
   } catch (error) {
     if (error instanceof BuildFailure) throw error;

@@ -24,6 +24,7 @@ import type { DeliveryTarget } from '../bundle/delivery/contract';
 import { openModelProject } from '../bundle/delivery/model';
 import { PRODUCT_DELIVERY_REGISTRY, deliverProductTarget } from '../bundle/delivery/registry';
 import { assertSoundGate } from '../bundle/delivery/sound';
+import './nodeHash';
 import { registerPoolWorkerPath } from './workerPool';
 import { runBuildVfxTask } from './workerVfx';
 import { runBuildWorldTask } from './workerWorld';

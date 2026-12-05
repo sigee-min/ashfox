@@ -13,6 +13,7 @@ import {
 } from '@ashfox/engine-core';
 import { compareText } from '@ashfox/internal-contracts';
 import { digest, json } from '../shared/digest';
+import './nodeHash';
 import { noLinks } from './paths';
 
 const CACHE_SCHEMA_VERSION = 'ashfox-disk-cache:v1';
@@ -154,13 +155,41 @@ const writeFileAtomic = (directory: string, target: string, payload: Buffer | st
   }
 };
 
-/** Cache hits refresh mtime so pruning evicts least recently used entries. */
-const markUsed = (target: string): void => {
+const LRU_REFRESH_INTERVAL_MS = 60_000;
+
+/** Cache hits refresh mtime when stale so pruning evicts least recently used entries. */
+const markUsedIfStale = (target: string, mtimeMs: number): void => {
+  if (Date.now() - mtimeMs <= LRU_REFRESH_INTERVAL_MS) return;
   try {
     const now = new Date();
     fs.utimesSync(target, now, now);
   } catch {
     // A read-only cache still serves hits; it only loses recency information.
+  }
+};
+
+const readRegularCacheFile = (
+  target: string,
+): { readonly bytes: Buffer; readonly mtimeMs: number } | null => {
+  let fd: number;
+  try {
+    fd = fs.openSync(target, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  } catch {
+    return null;
+  }
+  try {
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile()) return null;
+    const bytes = Buffer.allocUnsafe(stat.size);
+    let offset = 0;
+    while (offset < stat.size) {
+      const n = fs.readSync(fd, bytes, offset, stat.size - offset, null);
+      if (n <= 0) break;
+      offset += n;
+    }
+    return offset === stat.size ? { bytes, mtimeMs: stat.mtimeMs } : null;
+  } finally {
+    fs.closeSync(fd);
   }
 };
 
@@ -200,10 +229,10 @@ export const readCacheJson = <T>(cache: DiskCacheContext, key: string): T | null
   if (!cache.enabled) return null;
   const target = cacheFilePath(cache, key, 'json');
   try {
-    if (!fs.existsSync(target)) return null;
-    if (fs.lstatSync(target).isSymbolicLink()) return null;
-    const value = JSON.parse(fs.readFileSync(target, 'utf8')) as T;
-    markUsed(target);
+    const file = readRegularCacheFile(target);
+    if (!file) return null;
+    const value = JSON.parse(file.bytes.toString('utf8')) as T;
+    markUsedIfStale(target, file.mtimeMs);
     return value;
   } catch {
     return null;
@@ -272,10 +301,10 @@ export const readCacheBinary = <M>(
   if (!cache.enabled) return null;
   const target = cacheFilePath(cache, key, 'bin');
   try {
-    if (!fs.existsSync(target)) return null;
-    if (fs.lstatSync(target).isSymbolicLink()) return null;
-    const decoded = decodeBinaryEnvelope<M>(fs.readFileSync(target));
-    if (decoded) markUsed(target);
+    const file = readRegularCacheFile(target);
+    if (!file) return null;
+    const decoded = decodeBinaryEnvelope<M>(file.bytes);
+    if (decoded) markUsedIfStale(target, file.mtimeMs);
     return decoded;
   } catch {
     return null;
