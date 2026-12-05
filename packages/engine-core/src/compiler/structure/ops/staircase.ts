@@ -311,9 +311,10 @@ const pushRunSpan = (
   dir: CardinalFacing,
   width: number,
   [fromStep, toStep]: readonly [number, number],
+  widthDir: CardinalFacing = RIGHT_DIR[dir],
 ): void => {
   const [fx, fz] = DIR[dir];
-  const [rx, rz] = DIR[RIGHT_DIR[dir]];
+  const [rx, rz] = DIR[widthDir];
   for (let i = fromStep; i <= toStep; i += 1) {
     for (let w = 0; w < width; w += 1) {
       out.push([ox + fx * i + rx * w, yStart + yStep * (i - fromStep), oz + fz * i + rz * w]);
@@ -357,6 +358,7 @@ export const computeStaircaseGeometry = (
     OPPOSITE[input.facing],
     input.width,
     [1, 2],
+    RIGHT_DIR[input.facing],
   );
   if (input.style === 'straight') {
     pushRunSpan(stepCells, [sx, sz, input.yFrom + 1, 1], input.facing, input.width, [0, rise - 1]);

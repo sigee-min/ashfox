@@ -85,6 +85,16 @@ const testStairEntryExitCompileErrors = (): void => {
   assert.equal(cleanUTurn.grid.stairs?.length, 1);
   assert.ok((cleanUTurn.grid.stairs?.[0]?.entryCells.length ?? 0) >= 2);
   assert.ok((cleanUTurn.grid.stairs?.[0]?.exitCells.length ?? 0) >= 2);
+
+  // Width-2 staircase flush beside the west room wall keeps entry width on the original +X axis.
+  const wideWestWall = compileInline(
+    makeTwoStorySrc({
+      stairLine:
+        'staircase { in_room = hall; style = straight; at = (2b, 8b); y_from = 0b; y_to = 5b; facing = north; width = 2b; stair = stair; landing = oak; rail = rail; headroom = 3b; }',
+    }),
+  );
+  const wideEntryXs = new Set(wideWestWall.grid.stairs?.[0]?.entryCells.map(([x]) => x));
+  assert.deepEqual([...wideEntryXs].sort(), [2, 3]);
 };
 
 const testCeilingBeamAndFloorTrimStairCutout = (): void => {
