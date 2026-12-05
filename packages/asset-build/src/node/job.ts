@@ -111,7 +111,7 @@ export const runJob = <T>(
     }
     const worker = new Worker(file, {
       workerData,
-      resourceLimits: { maxOldGenerationSizeMb: 256 },
+      resourceLimits: { maxOldGenerationSizeMb: 512 },
     });
     attachWorkerLifecycle(worker, resolve, reject, signal);
   });

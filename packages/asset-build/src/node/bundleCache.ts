@@ -12,7 +12,13 @@ import {
 } from '../bundle/contract';
 import { digest, json } from '../shared/digest';
 import { safeRelative } from '../shared/path';
-import { readCacheBinary, writeCacheBinary, type DiskCacheContext } from './diskCache';
+import {
+  readCacheBinary,
+  readCacheJson,
+  writeCacheBinary,
+  writeCacheJson,
+  type DiskCacheContext,
+} from './diskCache';
 import type { PlannedEntry, WorkspaceExecutionPlan } from './entryPlan';
 import { entrySelectorKey } from './planLayout';
 import { compileNodePackWithCache, createLazyVorbisGetter } from './packCache';
@@ -63,6 +69,13 @@ interface CachedSoundEntry {
   readonly sounds: readonly Omit<SoundProduct, 'wav'>[];
   readonly wavHashes?: readonly string[];
   readonly hooksJson?: string;
+}
+
+interface CachedCheckBuildEntry {
+  readonly productKind: ResolvedBuildEntry['productKind'];
+  readonly pkgInterfaces?: readonly PackageInterfaceDigest[];
+  readonly cueSummary?: WorkspaceCueModelTarget;
+  readonly warnings?: readonly FailureDiagnostic[];
 }
 
 export const requiresVorbisEncoder = (snapshot: Snapshot): boolean =>
@@ -148,12 +161,32 @@ const readCachedSoundEntry = (
   };
 };
 
+const readCachedCheckEntry = (
+  entry: PlannedEntry,
+  cache: DiskCacheContext,
+): ResolvedBuildEntry | null => {
+  const hit = readCacheJson<CachedCheckBuildEntry>(
+    cache,
+    `b-chk-${entry.closureHash}-${cache.fingerprint}`,
+  );
+  if (!hit) return null;
+  return {
+    entry,
+    productKind: hit.productKind,
+    metadata: { width: 0, height: 0 },
+    targets: [],
+    ...(hit.pkgInterfaces ? { pkgInterfaces: hit.pkgInterfaces } : {}),
+    ...(hit.cueSummary ? { cueSummary: hit.cueSummary } : {}),
+    ...(hit.warnings ? { warnings: hit.warnings } : {}),
+  };
+};
+
 export const readCachedBuildEntry = (
   entry: PlannedEntry,
   targets: readonly TargetExportSpec[],
   cache: DiskCacheContext,
 ): ResolvedBuildEntry | null => {
-  if (targets.length === 0) return null;
+  if (targets.length === 0) return readCachedCheckEntry(entry, cache);
   if (entry.kind === 'sprite') return readCachedSpriteEntry(entry, targets, cache);
   if (entry.kind === 'sound') return readCachedSoundEntry(entry, targets, cache);
   const prefix = BUILD_CACHE_PREFIX[entry.kind] ?? 'b-mod';
@@ -197,12 +230,26 @@ const writeCachedSoundEntry = (resolved: ResolvedBuildEntry, cache: DiskCacheCon
   );
 };
 
+const writeCachedCheckEntry = (resolved: ResolvedBuildEntry, cache: DiskCacheContext): void => {
+  const meta: CachedCheckBuildEntry = {
+    productKind: resolved.productKind,
+    ...(resolved.pkgInterfaces ? { pkgInterfaces: resolved.pkgInterfaces } : {}),
+    ...(resolved.cueSummary ? { cueSummary: resolved.cueSummary } : {}),
+    ...(resolved.warnings ? { warnings: resolved.warnings } : {}),
+  };
+  writeCacheJson(cache, `b-chk-${resolved.entry.closureHash}-${cache.fingerprint}`, meta);
+};
+
 export const writeCachedBuildEntry = (
   resolved: ResolvedBuildEntry,
   targets: readonly TargetExportSpec[],
   cache: DiskCacheContext,
 ): void => {
-  if (!cache.enabled || targets.length === 0) return;
+  if (!cache.enabled) return;
+  if (targets.length === 0) {
+    writeCachedCheckEntry(resolved, cache);
+    return;
+  }
   if (resolved.productKind === 'sound') {
     writeCachedSoundEntry(resolved, cache);
     return;

@@ -2,12 +2,15 @@ import type { DirectoryExport, DirectoryPack } from '@ashfox/engine-core';
 import { compareText } from '@ashfox/internal-contracts';
 import type { Artifact, CatalogAsset, LoopAudioMetadata, PackEncoder } from '../bundle/contract';
 import { compilePack } from '../packs/compile';
+import { defaultGlbStageTransform } from '../packs/game/glbStage';
+import type { GameGlbStageResult, GamePackOptions } from '../packs/game/contract';
 import { digest, json } from '../shared/digest';
 import { readCacheBinary, writeCacheBinary, type DiskCacheContext } from './diskCache';
 import { createVorbisEncoder, VORBIS_FINGERPRINT } from './vorbis';
 
-interface CachedPackMeta {
-  readonly files: readonly { readonly path: string; readonly sha256: string }[];
+interface CachedGlbStageMeta {
+  readonly glbCount: number;
+  readonly sharedPaths: readonly string[];
 }
 
 interface PackArtifactWithHash extends Artifact {
@@ -42,18 +45,107 @@ const packCacheKey = (
   return `pack-${digest(json({ pack, inputs, vorbis: usesVorbis ? VORBIS_FINGERPRINT : '' }))}-${cache.fingerprint}`;
 };
 
-const wrapEncoderWithCache = (encoder: PackEncoder, cache: DiskCacheContext): PackEncoder => ({
-  fingerprint: encoder.fingerprint,
+interface CachedPackMeta {
+  readonly files: readonly { readonly path: string; readonly sha256: string }[];
+}
+
+const wrapEncoderWithCache = (
+  getEncoder: () => Promise<PackEncoder>,
+  fingerprint: string,
+  cache: DiskCacheContext,
+): PackEncoder => ({
+  fingerprint,
   encode: async (wav, loop?: LoopAudioMetadata) => {
     const loopTag = loop ? `-loop-${loop.startSample}-${loop.lengthSamples}` : '';
-    const oggKey = `ogg-${digest(wav)}-${encoder.fingerprint}${loopTag}`;
+    const oggKey = `ogg-${digest(wav)}-${fingerprint}${loopTag}`;
     const hit = readCacheBinary<{ readonly ok: true }>(cache, oggKey);
     if (hit && hit.blobs.length === 1) return hit.blobs[0]!;
+    const encoder = await getEncoder();
     const encoded = await encoder.encode(wav, loop);
     writeCacheBinary(cache, oggKey, { ok: true }, [encoded]);
     return encoded;
   },
 });
+
+const collectGlbStageInputs = (
+  files: readonly Artifact[],
+  propGlbPaths: ReadonlySet<string>,
+  deduplicate: boolean,
+  packAtlases: boolean,
+  fingerprint: string,
+): { readonly glbIndices: readonly number[]; readonly key: string } => {
+  const glbIndices: number[] = [];
+  const glbInputs: { readonly path: string; readonly sha256: string }[] = [];
+  const nonGlbPathsLower: string[] = [];
+  files.forEach((f, idx) => {
+    if (f.path.endsWith('.glb')) {
+      glbIndices.push(idx);
+      glbInputs.push({ path: f.path, sha256: digest(f.bytes) });
+    } else {
+      nonGlbPathsLower.push(f.path.toLowerCase());
+    }
+  });
+  const key = `glb-stage-${digest(
+    json({
+      glbInputs,
+      nonGlbPathsLower: nonGlbPathsLower.sort(compareText),
+      propGlbPaths: [...propGlbPaths].sort(compareText),
+      deduplicate,
+      packAtlases,
+    }),
+  )}-${fingerprint}`;
+  return { glbIndices, key };
+};
+
+const restoreCachedGlbStage = (
+  files: readonly Artifact[],
+  glbIndices: readonly number[],
+  cache: DiskCacheContext,
+  key: string,
+): GameGlbStageResult | null => {
+  const hit = readCacheBinary<CachedGlbStageMeta>(cache, key);
+  if (
+    !hit ||
+    hit.meta.glbCount !== glbIndices.length ||
+    hit.blobs.length !== glbIndices.length + hit.meta.sharedPaths.length
+  ) {
+    return null;
+  }
+  const nextFiles = [...files];
+  glbIndices.forEach((fileIdx, i) => {
+    nextFiles[fileIdx] = { path: files[fileIdx]!.path, bytes: hit.blobs[i]! };
+  });
+  const sharedTextures = hit.meta.sharedPaths.map((p, i) => ({
+    path: p,
+    bytes: hit.blobs[glbIndices.length + i]!,
+  }));
+  return { files: nextFiles, sharedTextures };
+};
+
+const createCachedGlbTransform =
+  (cache: DiskCacheContext): GamePackOptions['transformGlbs'] =>
+  (files, propGlbPaths, deduplicate, packAtlases) => {
+    const { glbIndices, key } = collectGlbStageInputs(
+      files,
+      propGlbPaths,
+      deduplicate,
+      packAtlases,
+      cache.fingerprint,
+    );
+    if (glbIndices.length < 2) return { files, sharedTextures: [] };
+    const cached = restoreCachedGlbStage(files, glbIndices, cache, key);
+    if (cached) return cached;
+    const result = defaultGlbStageTransform(files, propGlbPaths, deduplicate, packAtlases);
+    const glbBlobs = glbIndices.map((fileIdx) => result.files[fileIdx]!.bytes);
+    const sharedBlobs = result.sharedTextures.map((s) => s.bytes);
+    writeCacheBinary(
+      cache,
+      key,
+      { glbCount: glbIndices.length, sharedPaths: result.sharedTextures.map((s) => s.path) },
+      [...glbBlobs, ...sharedBlobs],
+    );
+    return result;
+  };
 
 export const compileNodePackWithCache = async (
   pack: DirectoryPack,
@@ -75,8 +167,14 @@ export const compileNodePackWithCache = async (
       sha256: entry.sha256,
     }));
   }
-  const encoder = usesVorbis ? wrapEncoderWithCache(await getEncoder(), cache) : undefined;
-  const compiled = await compilePack(pack, assets, artifacts, exports, encoder);
+  const encoder = usesVorbis
+    ? wrapEncoderWithCache(getEncoder, VORBIS_FINGERPRINT, cache)
+    : undefined;
+  const gameOptions =
+    pack.format === 'game_assets' && cache.enabled
+      ? { transformGlbs: createCachedGlbTransform(cache) }
+      : undefined;
+  const compiled = await compilePack(pack, assets, artifacts, exports, encoder, gameOptions);
   const withHashes: PackArtifactWithHash[] = compiled.map((file) => ({
     path: file.path,
     bytes: file.bytes,

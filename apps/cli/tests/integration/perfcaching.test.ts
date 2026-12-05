@@ -361,6 +361,55 @@ const verifySplitSharedStdProbe = async (tempRoot: string): Promise<void> => {
   const seqBundle = await compileBundle(snap, TOOLCHAIN, undefined, checkSnapshot(snap));
   const nodeCold = await compileNodeBundle(snap, TOOLCHAIN, undefined, { noCache: true });
   assertBundlesIdentical('split shared module with implicit std probe', seqBundle, nodeCold);
+
+  // Warm populate, then verify settings override, dependency edit, and deletion invalidation.
+  const warmPop = await compileNodeBundle(snap, TOOLCHAIN);
+  assertBundlesIdentical('split shared module cache populate', nodeCold, warmPop);
+
+  const settingsOpts = { settings: { blocks: { tilePx: 64 } } } as const;
+  const settingsWarm = await compileNodeBundle(snap, TOOLCHAIN, undefined, settingsOpts);
+  const settingsCold = await compileNodeBundle(snap, TOOLCHAIN, undefined, {
+    ...settingsOpts,
+    noCache: true,
+  });
+  assertBundlesIdentical('settings override cache invalidation', settingsCold, settingsWarm);
+
+  const furPath = path.join(dir, 'assets/module/shared/fox_fur.ashfox');
+  fs.writeFileSync(furPath, fs.readFileSync(furPath, 'utf8') + '\n// dep edit\n');
+  const depSnap = readSnapshot(cfgPath);
+  const depWarm = await compileNodeBundle(depSnap, TOOLCHAIN);
+  const depCold = await compileNodeBundle(depSnap, TOOLCHAIN, undefined, { noCache: true });
+  assertBundlesIdentical('dependency module edit invalidation', depCold, depWarm);
+
+  const foxPath = path.join(dir, 'assets/models/red_fox.ashfox');
+  const goblinPath = path.join(dir, 'assets/models/goblin_raider.ashfox');
+  const origFox = fs.readFileSync(foxPath, 'utf8');
+  const origGoblin = fs.readFileSync(goblinPath, 'utf8');
+  const dupBlock =
+    '\n  anchor dup_spawn : world_hook.SpawnPoint { bone = root; kind = creature; radius = 8.0; tag = "dup"; }\n}\n';
+  fs.writeFileSync(foxPath, origFox.replace(/\}\s*$/u, dupBlock));
+  fs.writeFileSync(goblinPath, origGoblin.replace(/\}\s*$/u, dupBlock));
+  await assert.rejects(
+    () => compileNodeBundle(readSnapshot(cfgPath), TOOLCHAIN),
+    /Duplicate inline anchor block/u,
+  );
+  fs.writeFileSync(foxPath, origFox);
+  fs.writeFileSync(goblinPath, origGoblin);
+
+  const dupPalA = '\n  palette { dup_a = #112233; dup_b = #445566; }\n}\n';
+  const dupPalB = '\n  palette { dup_b = #445566; dup_a = #112233; }\n}\n';
+  fs.writeFileSync(foxPath, origFox.replace(/\}\s*$/u, dupPalA));
+  fs.writeFileSync(goblinPath, origGoblin.replace(/\}\s*$/u, dupPalB));
+  await assert.rejects(
+    () => compileNodeBundle(readSnapshot(cfgPath), TOOLCHAIN),
+    /Duplicate inline palette block/u,
+  );
+  fs.writeFileSync(foxPath, origFox);
+  fs.writeFileSync(goblinPath, origGoblin);
+
+  fs.rmSync(furPath);
+  const deletedSnap = readSnapshot(cfgPath);
+  await assert.rejects(() => compileNodeBundle(deletedSnap, TOOLCHAIN));
 };
 
 const main = async (): Promise<void> => {

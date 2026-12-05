@@ -9,6 +9,7 @@ import {
 } from '@ashfox/engine-core';
 import { BuildFailure, type Snapshot } from '../bundle/contract';
 import { digest, json } from '../shared/digest';
+import './nodeHash';
 import { contained, noLinks } from './paths';
 import { safeRelative } from '../shared/path';
 import { evaluateConfiguration } from './configuration';

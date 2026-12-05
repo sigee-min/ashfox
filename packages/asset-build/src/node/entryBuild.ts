@@ -186,7 +186,7 @@ export const resolveUncachedOtherBuilds = async (
     const targets = targetsByEntry.get(key) ?? [];
     const reply = replies[idx]!;
     if (reply.kind === 'check-entry') {
-      resolved.set(key, {
+      const item: ResolvedBuildEntry = {
         entry,
         productKind: reply.productKind,
         metadata: { width: 0, height: 0 },
@@ -196,7 +196,9 @@ export const resolveUncachedOtherBuilds = async (
           ? { cueSummary: { ...reply.cueSummary, filePath: entry.sourcePath } }
           : {}),
         ...entryWarnings(entry, reply.warnings),
-      });
+      };
+      resolved.set(key, item);
+      writeCachedBuildEntry(item, targets, cache);
       return;
     }
     if (reply.kind !== 'build-entry') {
