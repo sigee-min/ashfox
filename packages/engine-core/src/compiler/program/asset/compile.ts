@@ -13,6 +13,8 @@ import {
 import type { WorkspaceEntryCompilation } from '../../../project/workspace/graph/visit';
 import { computeWorkspaceHash } from '../../../project/workspace/hash';
 import { sha256Digest } from '../../../provenance/digest';
+import { decimateVec3Samples } from '../../../animation/bake';
+import { pinDeathAnimationsToGround } from '../../../animation/deathPin';
 import { lowerAssetGeometry } from './canonicalGeometry';
 import { validateMotionExpressionRefs } from './canonicalExpr';
 import { lowerAssetRigAndMotions } from './canonicalRig';
@@ -136,12 +138,18 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
   if (!geometry.ok) return failWith(geometry.diagnostics);
   const exprDiagnostics = validateMotionExpressionRefs(instantiated.ir, geometry.nodes);
   if (exprDiagnostics.length > 0) return failWith(exprDiagnostics);
+  const animations = pinDeathAnimationsToGround(
+    rig.bones,
+    geometry.nodes,
+    rig.animations,
+    decimateVec3Samples,
+  );
   const finalized = finalizeCompiledModel(
     instantiated.ir,
     rig.bones,
     geometry.nodes,
     rig.roots,
-    rig.animations,
+    animations,
     textures.plans.map((plan) => plan.texture),
     textures.resolution,
     location,

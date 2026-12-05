@@ -206,7 +206,7 @@ assert.deepEqual(
   'the clip analyzer must disclose every semantic omitted by live preview',
 );
 
-// Native quaternion rotation sampling must produce unit quaternions via SLERP/Squad across gimbal pitches.
+// Native quaternion rotation sampling must produce unit quaternions via SLERP/Hermite across gimbal pitches.
 const gimbalChannel: TransformChannel = {
   id: 'gimbal-slerp',
   targetNodeId: 'bone-arm',
@@ -219,7 +219,7 @@ const gimbalChannel: TransformChannel = {
 const qMid = sampleComposedQuaternionChannel(gimbalChannel, 0.5, [10, 20, 30]);
 assert.ok(qMid, 'expected native quaternion sample');
 assert.ok(Math.abs(Math.hypot(...qMid) - 1) < 1e-6, 'sampled quaternion must be unit length');
-const squadChannel: TransformChannel = {
+const hermiteChannel: TransformChannel = {
   ...gimbalChannel,
   keys: [
     { id: 's0', timeSeconds: 0, value: [0, 0, 0], interpolation: 'catmullrom' },
@@ -227,8 +227,38 @@ const squadChannel: TransformChannel = {
     { id: 's2', timeSeconds: 1.0, value: [90, 0, 0], interpolation: 'catmullrom' },
   ],
 };
-const qSquad = sampleComposedQuaternionChannel(squadChannel, 0.25, [0, 0, 0]);
+const qHermite = sampleComposedQuaternionChannel(hermiteChannel, 0.25, [0, 0, 0]);
 assert.ok(
-  qSquad && Math.abs(Math.hypot(...qSquad) - 1) < 1e-6,
-  'Squad quaternion must be unit length',
+  qHermite && Math.abs(Math.hypot(...qHermite) - 1) < 1e-6,
+  'Hermite quaternion must be unit length',
 );
+
+// sampleComposedNumericTransformChannel must sample catmullrom rotation cleanly via SO(3) without flips.
+const sprintArmChannel: TransformChannel = {
+  id: 'sprint-arm',
+  targetNodeId: 'left_arm',
+  property: 'rotation',
+  keys: [
+    { id: 'a0', timeSeconds: 0, value: [-48, 0, -16], interpolation: 'catmullrom' },
+    { id: 'a1', timeSeconds: 0.28, value: [48, 0, -16], interpolation: 'catmullrom' },
+    { id: 'a2', timeSeconds: 0.56, value: [-48, 0, -16], interpolation: 'catmullrom' },
+  ],
+};
+let prevArmEuler = sampleComposedNumericTransformChannel(sprintArmChannel, 0, {
+  restValue: [0, 0, 0],
+});
+assert.ok(prevArmEuler, 'expected composed numeric arm rotation');
+for (let i = 1; i <= 68; i += 1) {
+  const t = (i / 68) * 0.56;
+  const euler = sampleComposedNumericTransformChannel(sprintArmChannel, t, {
+    restValue: [0, 0, 0],
+  });
+  assert.ok(euler, `expected arm sample at t=${t}`);
+  const maxAxisJump = Math.max(
+    Math.abs(euler[0] - prevArmEuler![0]),
+    Math.abs(euler[1] - prevArmEuler![1]),
+    Math.abs(euler[2] - prevArmEuler![2]),
+  );
+  assert.ok(maxAxisJump <= 10, `unexpected Euler jump at step ${i}: ${maxAxisJump} deg`);
+  prevArmEuler = euler;
+}

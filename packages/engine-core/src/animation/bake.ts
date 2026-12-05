@@ -13,6 +13,7 @@ import type {
 } from './contract';
 import type { Vec3 } from '../model/identity';
 import { collectCombatStepBoundaries, evaluateCombatForJoint, evaluateHitstop } from './combat';
+import { applyDeathPinToFrames } from './deathPin';
 import { applyIkLimbPass, computeWorldTransforms } from './ik';
 import { evaluateLayerStack, prepareLayerEvaluator, type EvaluatedJointTransform } from './layers';
 import { IDENTITY_QUAT, mulQuat, quatAngleDeg, slerpQuat } from './quat';
@@ -87,27 +88,40 @@ const applySecondaryPass = (frames: SampledFrame[], clip: ClipSpec, spec: Second
   }
 };
 
+const nearestMarkIndex = (
+  times: readonly number[],
+  mark: number,
+): { idx: number; dist: number } => {
+  let idx = -1;
+  let dist = Infinity;
+  for (let i = 0; i < times.length; i += 1) {
+    const d = Math.abs(times[i]! - mark);
+    if (d < dist) {
+      dist = d;
+      idx = i;
+    }
+  }
+  return { idx, dist };
+};
+
 const splitSpanIndices = (
   times: readonly number[],
   stepMarks: readonly number[],
-): readonly number[] => {
+): { readonly splits: readonly number[]; readonly stepIdxSet: ReadonlySet<number> } => {
   const indices = new Set<number>([0, times.length - 1]);
+  const stepIdxSet = new Set<number>();
   for (const mark of stepMarks) {
-    let best = -1;
-    let bestDist = Infinity;
-    for (let i = 0; i < times.length; i += 1) {
-      const d = Math.abs(times[i]! - mark);
-      if (d < bestDist) {
-        bestDist = d;
-        best = i;
-      }
+    const { idx: best, dist: bestDist } = nearestMarkIndex(times, mark);
+    if (best < 0 || bestDist > 0.015) continue;
+    if (best > 0) {
+      indices.add(best - 1);
+      stepIdxSet.add(times[best]! > mark + EPS ? best - 1 : best);
+    } else {
+      stepIdxSet.add(best);
     }
-    if (best >= 0 && bestDist <= 0.015) {
-      if (best > 0) indices.add(best - 1);
-      indices.add(best);
-    }
+    indices.add(best);
   }
-  return [...indices].sort((a, b) => a - b);
+  return { splits: [...indices].sort((a, b) => a - b), stepIdxSet };
 };
 
 const rdpCollect = <T>(
@@ -185,11 +199,10 @@ const decimateSamples = <T extends Vec3 | Quat>(
       },
     ];
   }
-  const splits = splitSpanIndices(
+  const { splits, stepIdxSet } = splitSpanIndices(
     samples.map((s) => s.time),
     stepBoundaries,
   );
-  const stepSet = new Set(stepBoundaries.map((b) => Number(b.toFixed(4))));
   const keep = new Set<number>(splits);
   for (let s = 0; s < splits.length - 1; s += 1) {
     rdpCollect(samples, splits[s]!, splits[s + 1]!, tolerance, errorFn, keep);
@@ -202,7 +215,7 @@ const decimateSamples = <T extends Vec3 | Quat>(
       return {
         time: cleanZero(sample.time, BAKE_CLEAN),
         value: cleanFn(sample.val),
-        interpolation: stepSet.has(Number(sample.time.toFixed(4))) ? 'step' : 'linear',
+        interpolation: stepIdxSet.has(idx) ? 'step' : 'linear',
       };
     });
 };
@@ -222,7 +235,7 @@ const decimateQuatSamples = (
   );
 
 /** Vec3 Ramer-Douglas-Peucker decimation preserving STEP boundaries. */
-const decimateVec3Samples = (
+export const decimateVec3Samples = (
   samples: readonly { readonly time: number; readonly val: Vec3 }[],
   stepBoundaries: readonly number[],
 ): readonly BakedKey[] =>
@@ -342,6 +355,7 @@ export const bakeClip = (clip: ClipSpec): BakedClip => {
     applySecondaryPass(frames, clip, sec);
   }
   applyCombatPass(frames, clip);
+  applyDeathPinToFrames(frames, clip);
 
   const stepMarks = collectCombatStepBoundaries(clip.combat);
   const sortedJoints = [...clip.rig.joints].sort((a, b) => compareText(a.id, b.id));
@@ -353,6 +367,7 @@ export const bakeClip = (clip: ClipSpec): BakedClip => {
     duration: clip.duration,
     fps: clip.fps,
     loop: clip.loop,
+    loopMode: clip.loopMode ?? clip.loop,
     channels,
     cues: dedupeAndSortCues([...(clip.cues ?? []), ...evaluator.gaitCues]),
     sampledFrames: frames.length,

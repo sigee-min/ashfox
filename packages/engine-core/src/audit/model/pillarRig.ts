@@ -56,6 +56,7 @@ const toBakedClips = (animations: Readonly<Record<string, AnimationClip>>): Bake
     duration: clip.durationSeconds,
     fps: clip.fps,
     loop: clip.loop === 'loop' ? 'loop' : 'once',
+    loopMode: clip.loop,
     channels: Object.values(clip.channels).map((ch) => ({
       jointId: ch.targetNodeId,
       property: ch.property,
@@ -85,7 +86,7 @@ const creatureRigRatio = (
 ): { readonly ratio: number; readonly detail: string } => {
   const clips = toBakedClips(animations);
   const joints = toRigJoints(model);
-  const motion = evaluateMotionQuality({ clips, joints });
+  const motion = evaluateMotionQuality({ clips, joints, model, obbs: scene.obbs });
   const skeletonRatio = 0.7 * ramp(scene.boneCount, 3, 9) + 0.3 * ramp(scene.maxBoneDepth, 1, 3);
   const motionRatio = clips.length === 0 ? 0 : motion.score / 100;
   const ratio = 0.4 * skeletonRatio + 0.6 * motionRatio;

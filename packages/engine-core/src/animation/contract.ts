@@ -294,18 +294,25 @@ export interface RigSpec {
   readonly ikLimbs?: readonly IkLimbSpec[];
 }
 
+export interface SkinBonePoints {
+  readonly boneId: string;
+  readonly localPoints: readonly Vec3[];
+}
+
 export interface ClipSpec {
   readonly id: string;
   readonly name: string;
   readonly duration: number;
   readonly fps: number;
   readonly loop: 'once' | 'loop';
+  readonly loopMode?: 'once' | 'loop' | 'hold_on_last_frame';
   readonly rig: RigSpec;
   readonly layers: readonly LayerSpec[];
   readonly poses?: readonly MotionPose[];
   readonly secondaries?: readonly SecondarySpec[];
   readonly combat?: CombatOps;
   readonly cues?: readonly CueEvent[];
+  readonly skinBounds?: readonly SkinBonePoints[];
 }
 
 export interface BakedClip {
@@ -314,6 +321,7 @@ export interface BakedClip {
   readonly duration: number;
   readonly fps: number;
   readonly loop: 'once' | 'loop';
+  readonly loopMode?: 'once' | 'loop' | 'hold_on_last_frame';
   readonly channels: readonly BakedChannel[];
   readonly cues: readonly CueEvent[];
   readonly sampledFrames: number;
