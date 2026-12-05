@@ -32,6 +32,17 @@ const ALLOWED_TOP_STATEMENTS = new Set([
   'stamp-decl',
 ]);
 
+const PBR_HEADER_KEYS = [
+  'roughness',
+  'metallic',
+  'roughness_variation',
+  'normal_strength',
+  'edge_wear',
+] as const;
+
+const hasExplicitPbrKey = (entries: ReadonlyMap<string, ProgramProperty>): boolean =>
+  PBR_HEADER_KEYS.some((key) => entries.has(key));
+
 const textureProperties = (
   payload: ProgramTextureDecl,
   report: TextureReporter,
@@ -312,6 +323,7 @@ const readRequiredHeader = (
   readonly density: 1 | 2 | 4;
   readonly renderMode: 'default' | 'emissive';
   readonly defaultPbr: ChartPbrSettings;
+  readonly hasExplicitHeaderPbr: boolean;
 }> | null => {
   const top = textureProperties(payload, report);
   if (top === null) return null;
@@ -347,6 +359,7 @@ const readRequiredHeader = (
     density,
     renderMode,
     defaultPbr,
+    hasExplicitHeaderPbr: hasExplicitPbrKey(top) || materialPbr.autoMetallic === false,
   };
 };
 
@@ -357,7 +370,9 @@ const resolveMaterialPbr = (
 ): ChartPbrSettings | null => {
   if (materialProperties === undefined || materialProperties.length === 0) return DEFAULT_CHART_PBR;
   const map = new Map(materialProperties.map((prop) => [prop.name, prop]));
-  return readPbrProperties(map, DEFAULT_CHART_PBR, context, report);
+  const pbr = readPbrProperties(map, DEFAULT_CHART_PBR, context, report);
+  if (pbr === null) return null;
+  return hasExplicitPbrKey(map) ? { ...pbr, autoMetallic: false } : pbr;
 };
 
 const preparePaletteAndStamps = (
@@ -426,6 +441,8 @@ export const prepareTexture = (
     resources.palette,
     header.defaultPbr,
     report,
+    blocks.grain.algorithm,
+    header.hasExplicitHeaderPbr,
   );
   if (layout === null || report.bad) return null;
   return Object.freeze({

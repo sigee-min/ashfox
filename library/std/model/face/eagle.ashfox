@@ -27,8 +27,8 @@ module eagle {
         ivory_mid = (#78746a, #b0ab9d, #dbd5c5);
         brow = #5c4b3c;
         eye = #1b383d;
-        gleam = #66f0d8;
-        hurt_red = #c9463e;
+        gleam = #5c8a82;
+        hurt_red = #b8443c;
       }
       stamp eye_neutral {
         pixels = "bbbbbb/bbbbbb/eeeeee/eeegge";
