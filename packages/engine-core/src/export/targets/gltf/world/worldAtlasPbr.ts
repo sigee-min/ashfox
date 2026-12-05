@@ -102,12 +102,11 @@ export interface TileSurface {
 
 const mod = (v: number, n: number): number => ((v % n) + n) % n;
 
-const familyOf = (tile: string): readonly string[] | null => {
-  for (const members of Object.values(TERRAIN_TILE_FAMILIES)) {
-    if ((members as readonly string[]).includes(tile)) return members;
-  }
-  return null;
-};
+const TILE_FAMILY_MAP: ReadonlyMap<string, readonly string[]> = new Map(
+  Object.values(TERRAIN_TILE_FAMILIES).flatMap((members) =>
+    (members as readonly string[]).map((tile) => [tile, members] as const),
+  ),
+);
 
 /**
  * Resolves a possibly out-of-tile source pixel to the tile and pixel that continue the surface:
@@ -119,7 +118,7 @@ export const resolveTileTexel = (
   y: number,
   n: number,
 ): readonly [string, number, number] => {
-  const members = familyOf(tile);
+  const members = TILE_FAMILY_MAP.get(tile);
   if (members) {
     const k = Math.floor(y / n);
     const fx = mod(members.indexOf(tile) * n + x - 2 * n * k, FAMILY_WINDOWS * n);

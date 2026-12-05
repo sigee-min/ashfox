@@ -38,10 +38,18 @@ type AtlasPixels = Omit<TerrainAtlasRaw, 'albedoSrgb'>;
 
 const packUnit = (v: number): number => Math.round((v * 0.5 + 0.5) * 255);
 
-export const srgbByteToLinear = (c: number): number => srgbChannelToLinear(c / 255);
+const SRGB_TO_LINEAR_LUT = Float64Array.from({ length: 256 }, (_, c) =>
+  srgbChannelToLinear(c / 255),
+);
+
+export const srgbByteToLinear = (c: number): number =>
+  SRGB_TO_LINEAR_LUT[c] ?? srgbChannelToLinear(c / 255);
 
 /** Encodes a linear [0, 1] channel as an sRGB byte. */
 export const linearToSrgbByte = (c: number): number => Math.round(linearChannelToSrgb(c) * 255);
+
+const buildTintByteLut = (tint: number): Uint8Array =>
+  Uint8Array.from({ length: 256 }, (_, c) => linearToSrgbByte(SRGB_TO_LINEAR_LUT[c]! * tint));
 
 // Copies one source texel (linear-tinted albedo, ORM [AO, roughness, metallic], normal, height) to atlas offset `dst`.
 const writeAtlasTexel = (
@@ -50,27 +58,28 @@ const writeAtlasTexel = (
   surface: TileSurface,
   source: AtlasSource,
   p: number,
-  tint: AtlasRgb,
-): AtlasRgb => {
-  const l0 = srgbByteToLinear(surface.rgba[p * 4]!) * tint[0]!;
-  const l1 = srgbByteToLinear(surface.rgba[p * 4 + 1]!) * tint[1]!;
-  const l2 = srgbByteToLinear(surface.rgba[p * 4 + 2]!) * tint[2]!;
-  raw.baseRgba[dst] = linearToSrgbByte(l0);
-  raw.baseRgba[dst + 1] = linearToSrgbByte(l1);
-  raw.baseRgba[dst + 2] = linearToSrgbByte(l2);
+  tintBytes: readonly [Uint8Array, Uint8Array, Uint8Array],
+): void => {
+  const r = surface.rgba[p * 4]!;
+  const g = surface.rgba[p * 4 + 1]!;
+  const b = surface.rgba[p * 4 + 2]!;
+  raw.baseRgba[dst] = tintBytes[0][r]!;
+  raw.baseRgba[dst + 1] = tintBytes[1][g]!;
+  raw.baseRgba[dst + 2] = tintBytes[2][b]!;
   raw.baseRgba[dst + 3] = 255;
   raw.mrRgba[dst] = Math.round(clamp01(surface.ao[p]!) * 255);
   raw.mrRgba[dst + 1] = Math.round(Math.max(0.04, Math.min(1, surface.roughness[p]!)) * 255);
   raw.mrRgba[dst + 2] = Math.round(clamp01(source.metallic) * 255);
   raw.mrRgba[dst + 3] = 255;
-  for (let c = 0; c < 3; c += 1) raw.normRgba[dst + c] = packUnit(source.normals[p * 3 + c]!);
+  raw.normRgba[dst] = packUnit(source.normals[p * 3]!);
+  raw.normRgba[dst + 1] = packUnit(source.normals[p * 3 + 1]!);
+  raw.normRgba[dst + 2] = packUnit(source.normals[p * 3 + 2]!);
   raw.normRgba[dst + 3] = 255;
   const hByte = Math.round(clamp01(surface.height[p]!) * 255);
   raw.heightRgba[dst] = hByte;
   raw.heightRgba[dst + 1] = hByte;
   raw.heightRgba[dst + 2] = hByte;
   raw.heightRgba[dst + 3] = 255;
-  return [l0, l1, l2];
 };
 
 const isSlotInterior = (spec: TerrainAtlasSpec, sx: number, sy: number): boolean =>
@@ -95,24 +104,34 @@ const writeTileSlot = (
   const ty = Math.floor(slotIdx / spec.cols) * spec.slotPx;
   const pxOff = Math.round(entry.phase[0] * spec.tilePx);
   const pyOff = Math.round(entry.phase[1] * spec.tilePx);
-  const sum = [0, 0, 0];
+  const tintBytes: readonly [Uint8Array, Uint8Array, Uint8Array] = [
+    buildTintByteLut(tint[0]),
+    buildTintByteLut(tint[1]),
+    buildTintByteLut(tint[2]),
+  ];
+  let sum0 = 0;
+  let sum1 = 0;
+  let sum2 = 0;
   for (let sy = 0; sy < spec.slotPx; sy += 1) {
+    const py = Math.floor(((sy - spec.gutterPx + pyOff) * n) / spec.tilePx);
+    const rowDst = ((ty + sy) * spec.width + tx) * 4;
     for (let sx = 0; sx < spec.slotPx; sx += 1) {
       const px = Math.floor(((sx - spec.gutterPx + pxOff) * n) / spec.tilePx);
-      const py = Math.floor(((sy - spec.gutterPx + pyOff) * n) / spec.tilePx);
       const [t, lx, ly] = resolveTileTexel(tile, px, py, n);
       const surface = surfaces.get(t)!;
-      const dst = ((ty + sy) * spec.width + (tx + sx)) * 4;
-      const lin = writeAtlasTexel(raw, dst, surface, sources.get(t)!, ly * surface.size + lx, tint);
+      const p = ly * surface.size + lx;
+      writeAtlasTexel(raw, rowDst + sx * 4, surface, sources.get(t)!, p, tintBytes);
       if (!isSlotInterior(spec, sx, sy)) continue;
-      for (let c = 0; c < 3; c += 1) sum[c] = sum[c]! + lin[c]!;
+      sum0 += SRGB_TO_LINEAR_LUT[surface.rgba[p * 4]!]! * tint[0];
+      sum1 += SRGB_TO_LINEAR_LUT[surface.rgba[p * 4 + 1]!]! * tint[1];
+      sum2 += SRGB_TO_LINEAR_LUT[surface.rgba[p * 4 + 2]!]! * tint[2];
     }
   }
   const area = spec.tilePx * spec.tilePx;
   return [
-    linearToSrgbByte(sum[0]! / area),
-    linearToSrgbByte(sum[1]! / area),
-    linearToSrgbByte(sum[2]! / area),
+    linearToSrgbByte(sum0 / area),
+    linearToSrgbByte(sum1 / area),
+    linearToSrgbByte(sum2 / area),
   ];
 };
 
