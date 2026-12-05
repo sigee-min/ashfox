@@ -5,8 +5,13 @@ const os = require('node:os');
 const path = require('node:path');
 const { buildSync } = require('esbuild');
 const { ASSET_CATALOG } = require('./catalog.js');
-const { attachWorldStructures, buildEntryRecord, withVersion } = require('./build/catalog');
+const {
+  applyRenderedThumbnails,
+  attachWorldStructures,
+  buildEntryRecord,
+} = require('./build/catalog');
 const { compileAllAssets } = require('./build/compile');
+const { renderBuildTimeThumbs } = require('./build/thumbs');
 
 const root = path.resolve(__dirname, '../..');
 const out = path.join(root, 'dist/landing');
@@ -39,6 +44,8 @@ const main = async () => {
 
   const catalog = ASSET_CATALOG.map((entry) => buildEntryRecord(entry, compiled, { outDir: out }));
   attachWorldStructures(catalog, compiled);
+  const thumbResult = await renderBuildTimeThumbs({ root, outDir: out, catalog });
+  if (thumbResult.rendered > 0) applyRenderedThumbnails(catalog, out);
   fs.writeFileSync(path.join(out, 'catalog.json'), JSON.stringify(catalog, null, 2));
 
   bundleScript(path.join(root, 'scripts/landing/viewer.js'), path.join(out, 'viewer.js'));

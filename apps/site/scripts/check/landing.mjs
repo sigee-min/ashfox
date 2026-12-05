@@ -65,9 +65,9 @@ const REQUIRED_KO_MARKUP = [
 ];
 
 const VISUAL_MEDIA_PATTERNS = [
-  /src="\/media\/catalog\/thumbs\/griffin\.svg\?v=[a-f0-9]{12}"/,
-  /src="\/media\/catalog\/thumbs\/tavern\.svg\?v=[a-f0-9]{12}"/,
-  /src="\/media\/catalog\/thumbs\/flame-cleave\.svg\?v=[a-f0-9]{12}"/,
+  /src="\/media\/catalog\/thumbs\/griffin\.(?:svg|png)\?v=[a-f0-9]{12}"/,
+  /src="\/media\/catalog\/thumbs\/tavern\.(?:svg|png)\?v=[a-f0-9]{12}"/,
+  /src="\/media\/catalog\/thumbs\/flame-cleave\.(?:svg|png)\?v=[a-f0-9]{12}"/,
   /src="\/media\/catalog\/iron-sword\.png\?v=[a-f0-9]{12}"/,
   /src="\/media\/catalog\/oak-planks\.png\?v=[a-f0-9]{12}"/,
   /src="\/media\/catalog\/claw-hit\.svg\?v=[a-f0-9]{12}"/,

@@ -5,6 +5,7 @@ import { createStudioControls, createMotionController } from './viewer/controls.
 import { createLodController } from './viewer/lod.js';
 import { createViewerMounts } from './viewer/mounts.js';
 import { loadGlbFromCache } from './viewer/cache.js';
+import { createThumbnailController } from './viewer/thumbs.js';
 import { loadWorldFromManifestUrl } from '../../packages/render-core/src/worldLoader.ts';
 
 const isWorldManifestUrl = (url) =>
@@ -317,11 +318,16 @@ const createStudioController = (host, initialOptions = {}) => {
 };
 
 const mounts = createViewerMounts(createStudioController);
+const thumbCtrl = createThumbnailController();
 
 window.ashfoxViewer = {
   getExpressionVariantScales: () => mounts.active?.getExpressionVariantScales() ?? [],
   mount: mounts.mount,
+  observeThumbnails: (root) => thumbCtrl.observe(root),
+  renderThumbnail: (spec, opts) => thumbCtrl.render(spec, opts),
 };
+
+thumbCtrl.observe(document);
 
 const initialHost = document.querySelector('[data-live-model]');
 if (initialHost?.dataset.modelSrc) {

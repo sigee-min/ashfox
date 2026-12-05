@@ -20,6 +20,9 @@ export const initGallery = (root, { onOpenAsset, onResetFilters }) => {
       if (show) count += 1;
     }
     if (emptyEl) emptyEl.hidden = count > 0;
+    if (isActiveMode && section) {
+      window.ashfoxViewer?.observeThumbnails?.(section);
+    }
   };
 
   return { update };

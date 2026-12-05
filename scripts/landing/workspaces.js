@@ -1,9 +1,21 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const { execFile } = require('node:child_process');
+const { execFile, execFileSync } = require('node:child_process');
 
+const repoRoot = path.resolve(__dirname, '../..');
 const cli = path.resolve(__dirname, '../../apps/cli/dist/ashfox.cjs');
+
+/** Ensures the standalone CLI bundle exists before compiling showcase workspaces. */
+const ensureCliBuilt = (root = repoRoot) => {
+  const target = path.join(root, 'apps/cli/dist/ashfox.cjs');
+  if (fs.existsSync(target)) return target;
+  execFileSync(process.execPath, [path.join(root, 'apps/cli/build.js')], {
+    cwd: root,
+    stdio: 'inherit',
+  });
+  return target;
+};
 
 /**
  * Every workspace the landing catalog compiles: the main showcase plus one
@@ -46,6 +58,7 @@ const buildWorkspace = (temp, rel) =>
  * directory in workspace order; ids must be unique.
  */
 const collectExportDirectories = async (workspaces, temp) => {
+  ensureCliBuilt();
   // Settle every build before returning so callers never clean `temp` under a live child.
   const settled = await Promise.allSettled(workspaces.map((rel) => buildWorkspace(temp, rel)));
   const failure = settled.find((outcome) => outcome.status === 'rejected');
@@ -65,4 +78,4 @@ const collectExportDirectories = async (workspaces, temp) => {
   return byId;
 };
 
-module.exports = { listShowcaseWorkspaces, collectExportDirectories };
+module.exports = { ensureCliBuilt, listShowcaseWorkspaces, collectExportDirectories };
