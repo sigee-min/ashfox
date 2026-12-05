@@ -447,35 +447,36 @@ const runSlopedRiverGate = (): void => {
 
   const ds = { mode: 'ceilMax' as const, layerM: 2, baseStepM: 1 };
   const hf = world.heightfield;
-  const seamX = -hf.size * 0.5 + hf.chunkSize;
-  const regAt = (ox: number) =>
-    buildVoxelRegionMesh(world, ox, -hf.size * 0.5, hf.chunkSize, 2, { downsample: ds });
-  const [chunkLeft, chunkRight] = [regAt(seamX - hf.chunkSize), regAt(seamX)];
-  if (chunkLeft.water && chunkRight.water) {
-    const boundaryHeights = (water: NonNullable<typeof chunkLeft.water>) => {
-      const byZ = new Map<number, number[]>();
-      for (let i = 0; i < water.positions.length; i += 3) {
-        if (Math.abs(water.positions[i]! - seamX) > 1e-4 || water.normals[i + 1]! < 0.25) continue;
-        const zKey = Math.round(water.positions[i + 2]! * 100);
-        byZ.set(zKey, [...(byZ.get(zKey) ?? []), water.positions[i + 1]!]);
-      }
-      return byZ;
-    };
-    const [leftZ, rightZ] = [boundaryHeights(chunkLeft.water), boundaryHeights(chunkRight.water)];
-    let sharedChecked = 0;
-    for (const [zKey, lys] of leftZ) {
-      const rys = rightZ.get(zKey);
+  const seamZ = -hf.size * 0.5 + hf.chunkSize;
+  const regAt = (ox: number, oz: number) =>
+    buildVoxelRegionMesh(world, ox, oz, hf.chunkSize, 2, { downsample: ds });
+  const seamHeights = (water: NonNullable<ReturnType<typeof regAt>['water']>) => {
+    const byX = new Map<number, number[]>();
+    for (let i = 0; i < water.positions.length; i += 3) {
+      if (Math.abs(water.positions[i + 2]! - seamZ) > 1e-4 || water.normals[i + 1]! < 0.25)
+        continue;
+      const xKey = Math.round(water.positions[i]! * 100);
+      byX.set(xKey, [...(byX.get(xKey) ?? []), water.positions[i + 1]!]);
+    }
+    return byX;
+  };
+  let sharedChecked = 0;
+  for (let cx = 0; cx < hf.chunksPerAxis; cx += 1) {
+    const ox = -hf.size * 0.5 + cx * hf.chunkSize;
+    const [top, bot] = [regAt(ox, seamZ - hf.chunkSize), regAt(ox, seamZ)];
+    if (!top.water || !bot.water) continue;
+    const [aMap, bMap] = [seamHeights(top.water), seamHeights(bot.water)];
+    for (const [k, lys] of aMap) {
+      const rys = bMap.get(k);
       if (!rys) continue;
       for (const ly of lys) {
-        assert.ok(
-          rys.some((ry) => Math.abs(ly - ry) < 1e-4),
-          `LOD1 water seam crack at x=${seamX}`,
-        );
+        const hit = rys.some((ry) => Math.abs(ly - ry) < 1e-4);
+        assert.ok(hit, `LOD1 water seam crack at z=${seamZ}`);
         sharedChecked += 1;
       }
     }
-    assert.ok(sharedChecked > 0, 'verified LOD1 chunk boundary shared river vertices');
   }
+  assert.ok(sharedChecked > 0, 'verified LOD1 chunk boundary shared river vertices');
 };
 
 runSlopedRiverGate();
@@ -491,8 +492,4 @@ const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] 
   .__ashfoxEngineTestPromises;
 const pending = runGlbChecks();
 if (Array.isArray(bucket)) bucket.push(pending);
-else
-  pending.catch((err) => {
-    console.error(err);
-    process.exitCode = 1;
-  });
+else pending.catch((e) => (console.error(e), (process.exitCode = 1)));

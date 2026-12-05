@@ -7,11 +7,7 @@ import {
   ATLAS_SLOT_ALBEDO,
   ATLAS_TILE_UV_RECTS,
 } from '../../src/export/targets/gltf/world/worldAtlas';
-import {
-  BIOME_TILE_IDX,
-  DEFAULT_BIOME_IDX,
-  resolveTerrainOrRoadCell,
-} from '../../src/export/targets/gltf/world/worldSurfaceTable';
+import { resolveColumnSurface } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 import { topQuadHashMismatch } from './blockhash';
 import { sideQuadMismatch } from './blockside';
 import { mm, triangleRect, vec, weldKey, type BlockMesh, type FaceRect } from './blockglb';
@@ -72,10 +68,8 @@ export const blockTileAt = (product: WorldProduct, wx: number, wz: number, y: nu
   const grid = (w: number) =>
     Math.min(maxGrid, Math.max(0, Math.round((w + hf.size * 0.5) / hf.cellSize)));
   const idx = grid(wz) * hf.gridSize + grid(wx);
-  const raw = hf.biomes[idx]!;
-  const biome = raw < BIOME_TILE_IDX.length ? raw : DEFAULT_BIOME_IDX;
   const block = { wx, wz, y, seed: product.source.terrain.seed };
-  return resolveTerrainOrRoadCell(biome, hf.roadMask[idx]!, hf.roadSurface[idx]!, block).slotIdx;
+  return resolveColumnSurface(hf, idx, block).slotIdx;
 };
 
 const tileOfUv = (u: number, v: number): number => {

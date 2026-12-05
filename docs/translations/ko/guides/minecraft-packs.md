@@ -54,7 +54,7 @@ volume은 0 초과 1 이하, pitch는 0 초과 2 이하이며 weight는 양의 �
 
 `java_block` export는 고정 규칙 하나로 모델 좌표를 블록 좌표로 옮깁니다. x·z는 +8, y는 그대로라 바닥에 만든 반 블록은 바닥에, 벽 소품은 벽에 붙어 있습니다. -16..32를 벗어나면 `format.coordinate_overflow`로 실패합니다. 텍스처는 `block/ashfox/<id>`에 두므로 `minecraft:stone`을 바꿔도 다른 바닐라 모델이 쓰는 `block/stone` 텍스처를 덮지 않습니다. 블록 export마다 블록 아이템(`items/<id>.json`, `models/item/<id>.json`)도 씁니다. `render_mode = emissive` 표면은 요소의 `light_emission: 15`가 되고, Bedrock·GeckoLib은 형상에 발광 슬롯이 없어 `format.render_mode_dropped`를 보고합니다. namespace마다 팩 안의 `sounds.json` 하나로 합칩니다. 선택 사운드는 인코딩 후 독립 디코딩하여 길이·클리핑을 확인하고 실제 출력 경로로 참조합니다.
 
-빌드 실패는 이전 완전한 출력을 보존합니다. `check <build-dir>`는 정식 번들을 검사하며 게임 빌드 전체에서 반환 빌드를 유지하세요. OGG 인코딩은 내장 시리얼을 고정해 별도 외부 도구 없이도 바이트 단위로 결정적입니다. 팩은 압축 전 8,192파일·64MiB입니다. [CLI 제한](cli.md)을 참고하세요.
+빌드 실패는 이전 완전한 출력을 보존합니다. `check <build-dir>`는 정식 번들을 검사하며 게임 빌드 전체에서 반환 빌드를 유지하세요. OGG 인코딩은 내장 시리얼을 고정해 별도 외부 도구 없이도 바이트 단위로 결정적입니다. 팩은 압축 전 8,192파일·256MiB입니다. [CLI 제한](cli.md)을 참고하세요.
 
 ## Minecraft에서 사용하기
 

@@ -3,6 +3,7 @@ import {
   type WorldBiomeId,
   type WorldHeightfield,
 } from '../../../../compiler/world/contract';
+import { fbm2d, hash2d } from '../../../../compiler/world/noise';
 import { smoothstep } from '../../../../math/scalar';
 import {
   atlasSlotIndex,
@@ -279,6 +280,135 @@ export const TERRAIN_SURFACE_STRATA: Readonly<Record<TerrainAtlasTile, SurfaceSt
   cave_stone_d: STRATA_CAVE,
 };
 
+const tileResult = (tile: TerrainAtlasTile, isRoad = false): CellSurfaceResult => {
+  const tileIdx = atlasTileIndex(tile);
+  return { tile, tileIdx, slotIdx: tileIdx, isRoad };
+};
+
+const MOUNTAIN_SURFACE_BIOMES: ReadonlySet<WorldBiomeId> = new Set([
+  'alpine_rock',
+  'snow_peak',
+  'tundra',
+  'desert_sand',
+  'savanna',
+]);
+
+const pickMidSlopeSurface = (alt: number, patch: number, grain: number): TerrainAtlasTile => {
+  if (patch < -0.2) return 'alpine_rock';
+  if (patch > 0.24) return 'terracotta';
+  if (alt > 22 && patch > -0.05) return 'tundra_lichen';
+  return grain > 0.65 ? 'dirt' : 'moss';
+};
+
+const pickGentleFoothillSurface = (
+  isForest: boolean,
+  patch: number,
+  grain: number,
+): TerrainAtlasTile => {
+  if (isForest) {
+    if (patch < -0.28) return 'grass_top';
+    if (patch > 0.3 && grain > 0.45) return 'terracotta';
+    return grain > 0.74 ? 'dirt' : 'moss';
+  }
+  if (patch > 0.32) return grain > 0.42 ? 'terracotta' : 'dirt';
+  return patch < -0.22 ? 'moss' : 'grass_top';
+};
+
+const pickFoothillSurface = (
+  isForest: boolean,
+  ny: number,
+  alt: number,
+  patch: number,
+  grain: number,
+): TerrainAtlasTile => {
+  if (ny < 0.68) return patch > 0.34 && grain > 0.45 ? 'alpine_cliff' : 'alpine_rock';
+  if (ny < 0.85) return pickMidSlopeSurface(alt, patch, grain);
+  return pickGentleFoothillSurface(isForest, patch, grain);
+};
+
+const pickTundraSurface = (
+  ny: number,
+  strata: number,
+  patch: number,
+  grain: number,
+): TerrainAtlasTile => {
+  if (ny < 0.74)
+    return strata > 0.62 && patch > 0.05 && grain > 0.38 ? 'alpine_cliff' : 'alpine_rock';
+  if (patch > 0.36 && grain > 0.35) return 'dirt';
+  return patch < -0.26 ? 'moss' : 'tundra_lichen';
+};
+
+const pickAridOrTundraSurface = (
+  biome: WorldBiomeId,
+  ny: number,
+  strata: number,
+  patch: number,
+  grain: number,
+): TerrainAtlasTile => {
+  if (biome === 'tundra') return pickTundraSurface(ny, strata, patch, grain);
+  if (ny < 0.84) {
+    if (strata > 0.18 && grain > 0.25) return 'terracotta';
+    return strata < -0.58 ? 'alpine_rock' : 'dirt';
+  }
+  if (biome === 'savanna') return 'tundra_lichen';
+  return patch > 0.1 ? 'terracotta' : 'beach_sand';
+};
+
+const pickSnowPeakSurface = (ny: number, strata: number, grain: number): TerrainAtlasTile => {
+  if (ny >= 0.7) return 'snow_top';
+  if (strata < -0.78 && grain > 0.45) return 'dark_basalt';
+  return strata > 0.78 && grain > 0.45 ? 'alpine_cliff' : 'alpine_rock';
+};
+
+const pickMountainSurface = (
+  biome: WorldBiomeId,
+  ny: number,
+  alt: number,
+  y: number,
+  patch: number,
+  grain: number,
+): TerrainAtlasTile => {
+  const strata = Math.sin((y + patch * 5.5) * 0.42) + 0.45 * Math.cos((y - grain * 3.0) * 0.19);
+  if (biome === 'snow_peak') return pickSnowPeakSurface(ny, strata, grain);
+  if (biome !== 'alpine_rock') return pickAridOrTundraSurface(biome, ny, strata, patch, grain);
+  if (ny < 0.36 && strata < -0.78 && grain > 0.32) return 'dark_basalt';
+  if (strata > 0.64 && patch > 0.04 && grain > 0.36) return 'alpine_cliff';
+  if (alt < 52 && strata > 0.95 && patch > 0.3 && grain > 0.65) return 'dirt';
+  if (ny >= 0.85 && alt < 64 && patch < -0.22) return 'tundra_lichen';
+  return 'alpine_rock';
+};
+
+const pickShoreSurface = (
+  riverVal: number,
+  alt: number,
+  grain: number,
+): TerrainAtlasTile | null => {
+  if (riverVal >= 0.15) return 'riverbed_pebble';
+  if (alt > 22) return null;
+  if (grain > 0.52) return 'riverbed_pebble';
+  return grain > 0.24 ? 'beach_sand' : 'dirt';
+};
+
+const pickShoreOrGeologyTile = (
+  biome: WorldBiomeId,
+  riverVal: number,
+  ny: number,
+  alt: number,
+  block: SurfaceBlock,
+): TerrainAtlasTile | null => {
+  const grain = hash2d(Math.floor(block.wx), Math.floor(block.wz), block.seed + 719);
+  if (riverVal > 0.05 && riverVal < 0.35 && biome !== 'snow_peak' && biome !== 'volcanic_basalt') {
+    const shore = pickShoreSurface(riverVal, alt, grain);
+    if (shore) return shore;
+  }
+  const isFoothill = biome === 'temperate_grass' || biome === 'temperate_forest';
+  if (!isFoothill && !MOUNTAIN_SURFACE_BIOMES.has(biome)) return null;
+  const patch = fbm2d(block.wx * 0.045, block.wz * 0.045, block.seed + 311, 1);
+  return isFoothill
+    ? pickFoothillSurface(biome === 'temperate_forest', ny, alt, patch, grain)
+    : pickMountainSurface(biome, ny, alt, block.y, patch, grain);
+};
+
 /** Single authoritative surface resolver shared by glTF chunk meshing and QA sampling. */
 export const resolveTerrainOrRoadCell = (
   biomeIdx: number,
@@ -291,10 +421,7 @@ export const resolveTerrainOrRoadCell = (
     const h01 = blockPaletteUnit(hash);
     const strategy = ROAD_BLOCK_PALETTES[roadSurfaceIdx] ?? COBBLE_PALETTE;
     const tile = strategy(roadMaskVal, h01);
-    if (tile) {
-      const tileIdx = atlasTileIndex(tile);
-      return { tile, tileIdx, slotIdx: tileIdx, isRoad: true };
-    }
+    if (tile) return tileResult(tile, true);
   }
   const safeBiome = biomeIdx < BIOME_TILE_IDX.length ? biomeIdx : DEFAULT_BIOME_IDX;
   return {
@@ -303,4 +430,26 @@ export const resolveTerrainOrRoadCell = (
     slotIdx: BIOME_SLOT_IDX[safeBiome]!,
     isRoad: false,
   };
+};
+
+/**
+ * Resolves a terrain column's surface tile using road mask first, then altitude + slope geological
+ * painting (terracotta/earth foothill patches, weathered strata rock cliffs, natural snow shelves).
+ */
+export const resolveColumnSurface = (
+  hf: WorldHeightfield,
+  idx: number,
+  block: SurfaceBlock,
+): CellSurfaceResult => {
+  const rawBiome = hf.biomes[idx]!;
+  const safeBiome = rawBiome < BIOME_TILE_IDX.length ? rawBiome : DEFAULT_BIOME_IDX;
+  const roadVal = hf.roadMask[idx]!;
+  if (roadVal >= 0.22) {
+    return resolveTerrainOrRoadCell(safeBiome, roadVal, hf.roadSurface[idx]!, block);
+  }
+  const biome = WORLD_BIOME_IDS[safeBiome]!;
+  const ny = hf.normals ? Math.max(0.01, hf.normals[idx * 3 + 1]!) : 1;
+  const alt = block.y + 1 - (hf.seaLevel ?? 0);
+  const geoTile = pickShoreOrGeologyTile(biome, hf.riverMask[idx]!, ny, alt, block);
+  return geoTile ? tileResult(geoTile, false) : resolveTerrainOrRoadCell(safeBiome, 0, 0, block);
 };

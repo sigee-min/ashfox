@@ -138,6 +138,7 @@ interface VoxelRegionOptions {
   readonly downsample?: RegionDownsample;
   readonly macroTops?: MacroUvFrame;
   readonly scratch?: ChunkColumnScratch;
+  readonly reuseScratch?: boolean;
   readonly settings?: AshfoxSettingsOverride;
 }
 
@@ -196,7 +197,7 @@ const fillRegionScratch = (
       options.downsample,
       scratch,
     );
-  } else {
+  } else if (!options.reuseScratch || !options.scratch) {
     fillChunkColumnScratch(product, originX, originZ, actualStep, n, scratch);
   }
   return scratch;

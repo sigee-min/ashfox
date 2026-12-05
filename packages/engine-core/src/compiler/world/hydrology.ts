@@ -49,7 +49,8 @@ const stampRiverDisc = (
   carveDepth: number,
   isPool: boolean,
 ): void => {
-  const radCells = Math.max(1, Math.ceil(maxDist / ctx.cellSize));
+  const bankDist = !isPool && ctx.highRelief ? maxDist * 1.45 : maxDist;
+  const radCells = Math.max(1, Math.ceil(bankDist / ctx.cellSize));
   const baseCenterH = ctx.preCarveHeights[cz * ctx.gridSize + cx]!;
   const [minZ, maxZ] = [Math.max(1, cz - radCells), Math.min(ctx.gridSize - 2, cz + radCells)];
   const [minX, maxX] = [Math.max(1, cx - radCells), Math.min(ctx.gridSize - 2, cx + radCells)];
@@ -57,8 +58,12 @@ const stampRiverDisc = (
     const [dz, rowBase] = [nz - cz, nz * ctx.gridSize];
     for (let nx = minX; nx <= maxX; nx += 1) {
       const distM = Math.hypot(nx - cx, dz) * ctx.cellSize;
-      if (distM <= maxDist)
+      if (distM <= maxDist) {
         stampRiverCell(ctx, rowBase + nx, distM, maxDist, baseCenterH, carveDepth, isPool);
+      } else if (!isPool && distM <= bankDist && !ctx.lockedPads[rowBase + nx]) {
+        const shoreT = 0.2 * (1 - (distM - maxDist) / Math.max(1e-4, bankDist - maxDist));
+        if (shoreT > ctx.riverMask[rowBase + nx]!) ctx.riverMask[rowBase + nx] = shoreT;
+      }
     }
   }
 };
@@ -101,6 +106,7 @@ interface RiverTraceCtx {
   readonly cellSize: number;
   readonly seaLevel: number;
   readonly edge: WorldTerrainEdge;
+  readonly highRelief: boolean;
 }
 
 const isGridBorder = (idx: number, gridSize: number): boolean => {
@@ -192,6 +198,16 @@ const claimRiverBank = (idx: number, riverNum: number, claimed: Uint16Array, gri
   }
 };
 
+const riverWidthM = (flow: number, highRelief: boolean): number => {
+  const s = Math.sqrt(flow);
+  return highRelief ? Math.min(5.6, 1.3 + s * 0.13) : Math.min(3.4, 1.2 + s * 0.09);
+};
+
+const riverCarveDepth = (flow: number, highRelief: boolean): number => {
+  const s = Math.sqrt(flow);
+  return highRelief ? Math.min(3.8, 0.9 + s * 0.085) : Math.min(2.4, 0.8 + s * 0.06);
+};
+
 const traceSingleRiver = (
   startIdx: number,
   riverNum: number,
@@ -205,10 +221,8 @@ const traceSingleRiver = (
   for (let step = 0; step < ctx.gridSize * 2 && cur >= 0; step += 1) {
     const cx = cur % ctx.gridSize;
     const cz = (cur - cx) / ctx.gridSize;
-    const [wx, wz] = [
-      gridWorldCoord(cx, ctx.gridSize, ctx.size),
-      gridWorldCoord(cz, ctx.gridSize, ctx.size),
-    ];
+    const wx = gridWorldCoord(cx, ctx.gridSize, ctx.size);
+    const wz = gridWorldCoord(cz, ctx.gridSize, ctx.size);
     if (ctx.lakeMask[cur]) {
       points.push([wx, ctx.heights[cur]!, wz]);
       break;
@@ -217,25 +231,20 @@ const traceSingleRiver = (
       points.push([wx, ctx.seaLevel, wz]);
       break;
     }
-    const sqrtFlow = Math.sqrt(ctx.flow[cur]!);
-    const widthM = Math.min(3.4, 1.2 + sqrtFlow * 0.09);
-    const carveDepth = Math.min(2.4, 0.8 + sqrtFlow * 0.06);
-    stampRiverDisc(ctx, cx, cz, Math.max(ctx.cellSize * 1.45, widthM * 0.7), carveDepth, false);
+    const flow = ctx.flow[cur]!;
+    const widthM = riverWidthM(flow, ctx.highRelief);
+    const carveDepth = riverCarveDepth(flow, ctx.highRelief);
+    const radiusM = Math.max(ctx.cellSize * 1.45, widthM * (ctx.highRelief ? 0.72 : 0.7));
+    stampRiverDisc(ctx, cx, cz, radiusM, carveDepth, false);
     points.push([wx, ctx.heights[cur]!, wz]);
-    maxFlow = Math.max(maxFlow, ctx.flow[cur]!);
+    maxFlow = Math.max(maxFlow, flow);
     const next = finishRiverStep(cur, riverNum, maxFlow, points, ctx);
     lastPoolStep = maybeCarvePlungePool(ctx, cx, cz, cur, next, widthM, points, lastPoolStep, step);
     claimRiverBank(cur, riverNum, ctx.claimed, ctx.gridSize);
-    if (next < 0) break;
     cur = next;
   }
   return points.length >= 6
-    ? {
-        id,
-        points,
-        maxFlow,
-        width: Math.min(3.4, 1.2 + Math.sqrt(maxFlow) * 0.09),
-      }
+    ? { id, points, maxFlow, width: riverWidthM(maxFlow, ctx.highRelief) }
     : null;
 };
 
@@ -411,6 +420,17 @@ const finalizeHydrology = (ctx: RiverTraceCtx, rawRivers: readonly WorldRiver[])
   }));
 };
 
+const resolveHydrologyHighRelief = (heights: Float32Array, override?: boolean): boolean => {
+  if (override !== undefined) return override;
+  let [minH, maxH] = [Infinity, -Infinity];
+  for (let i = 0; i < heights.length; i += 1) {
+    const h = heights[i]!;
+    if (h < minH) minH = h;
+    if (h > maxH) maxH = h;
+  }
+  return maxH - minH >= 88;
+};
+
 /** Computes depression-filled lakes, D8 flow accumulation, quantization-safe river channels, and terminus tarns. */
 export const compileHydrology = (
   heights: Float32Array,
@@ -422,6 +442,7 @@ export const compileHydrology = (
   spec: WorldHydrologySpec,
   edge: WorldTerrainEdge,
   lockedPads: Uint8Array,
+  highReliefOverride?: boolean,
 ): HydrologyResult => {
   const count = gridSize * gridSize;
   const preCarveHeights = new Float32Array(heights);
@@ -462,6 +483,7 @@ export const compileHydrology = (
     cellSize,
     seaLevel,
     edge,
+    highRelief: resolveHydrologyHighRelief(preCarveHeights, highReliefOverride),
   };
   const rivers = finalizeHydrology(ctx, traceRivers(ctx, spec.rivers));
   return { lakes, rivers, riverMask, waterLevel };

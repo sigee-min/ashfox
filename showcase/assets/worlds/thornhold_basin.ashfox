@@ -14,39 +14,70 @@ world thornhold_basin {
   import "../structures/dungeon_gate.ashfox" as dungeon_gate;
   outputs = [glb];
 
-  preview vista { camera = perspective; azimuth = 200; elevation = 26; zoom = 1.0; width = 640; height = 400; }
+  preview vista { camera = perspective; azimuth = 148; elevation = 16; zoom = 0.96; width = 960; height = 600; }
   preview overview { camera = top; width = 512; height = 512; }
 
   terrain {
-    size = 256u;
+    size = 384u;
     chunk_size = 64u;
     streaming = true;
     sea_level = 0;
     ocean_floor = -20;
     edge = landlocked;
     seed = 4127;
-    erosion { hydraulic = 0.45; thermal = 0.55; }
-    hydrology { rivers = 0; lakes = false; }
+    erosion { hydraulic = 0.68; thermal = 0.58; }
+    hydrology { rivers = 3; lakes = false; }
   }
 
   atmosphere {
     preset = clear_day;
-    sun_elevation = 46deg;
+    sun_elevation = 32deg;
     sun_azimuth = 215deg;
-    fog_color = #cfe0f0;
-    fog_density = 0.0016;
-    clouds { altitude = 96; coverage = 0.38; }
-    valley_mist { altitude = 14; density = 0.2; }
+    fog_color = #c8ddf0;
+    fog_density = 0.0013;
+    clouds { altitude = 210; coverage = 0.38; }
+    valley_mist { altitude = 14; density = 0.22; }
   }
 
   region thornhold_bowl {
-    landform = basin;
-    at = (0, -6);
-    radius = 118;
-    elevation = 64;
+    landform = continent;
+    at = (-6, -24);
+    radius = 140;
+    elevation = 68;
+    climate = temperate;
+    blend = 28;
+    coastal_plain = 0.78;
+    ruggedness = 0.2;
+  }
+
+  region fjord_gorge {
+    landform = canyon;
+    at = (112, 12);
+    radius = 112;
+    elevation = 118;
+    climate = temperate;
+    blend = 26;
+    ruggedness = 0.9;
+  }
+
+  region northern_alps {
+    landform = ridged_spire;
+    at = (88, -120);
+    radius = 104;
+    elevation = 204;
+    climate = tundra;
+    blend = 24;
+    ruggedness = 0.9;
+  }
+
+  region western_crags {
+    landform = alpine_valley;
+    at = (-138, 62);
+    radius = 96;
+    elevation = 162;
     climate = temperate;
     blend = 22;
-    ruggedness = 0.42;
+    ruggedness = 0.84;
   }
 
   // Organic hamlet: chapel at the head of the green, inn and forge facing each other
@@ -56,7 +87,7 @@ world thornhold_basin {
     at = (0, -28);
     radius = 48;
     safe_zone = 52;
-    flatten { blend = 16; }
+    flatten { blend = 16; elevation = 30; }
     plan = main_street;
     center = well;
     dressing = high;
@@ -92,7 +123,7 @@ world thornhold_basin {
     at = (-60, -30);
     radius = 18;
     safe_zone = 20;
-    flatten { blend = 10; elevation = 6; }
+    flatten { blend = 10; }
     place mercenary_camp as mercenary_camp { offset = (0, 0, 0); facing = 0deg; }
   }
 
@@ -117,27 +148,27 @@ world thornhold_basin {
 
   scatter rim_pines {
     asset = pine_tree;
-    biome = [temperate_forest, alpine_rock];
-    density = 0.4;
-    min_spacing = 7;
+    biome = [temperate_forest, alpine_rock, tundra];
+    density = 0.62;
+    min_spacing = 6.5;
     avoid = [settlements, roads, routes, water, cliffs];
-    cluster { radius = 16; count = 5; spacing = 5.5; }
+    cluster { radius = 16; count = 6; spacing = 4.5; }
   }
 
   scatter floor_oaks {
     asset = oak_tree;
     biome = [temperate_forest, temperate_grass];
-    density = 0.16;
-    min_spacing = 11;
+    density = 0.22;
+    min_spacing = 9;
     avoid = [settlements, roads, routes, water, cliffs];
-    cluster { radius = 14; count = 3; spacing = 7; }
+    cluster { radius = 14; count = 4; spacing = 6; }
   }
 
   scatter rim_boulders {
     asset = granite_boulder;
     biome = [alpine_rock, temperate_grass];
-    density = 0.1;
-    min_spacing = 9;
+    density = 0.14;
+    min_spacing = 8;
     avoid = [settlements, roads, routes, water];
   }
 }

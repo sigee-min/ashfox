@@ -59,22 +59,35 @@ const blockTopFootprint = (
 /** Writes one block's `tpb x tpb` RGB footprint at block (x, z) of a `size`-wide RGBA image. */
 const writeFootprint = (rgba: Uint8Array, size: number, x: number, z: number, rgb: Uint8Array) => {
   const tpb = MACRO_TEXELS_PER_BLOCK;
+  const xBase = x * tpb;
+  const zBase = z * tpb;
   for (let j = 0; j < tpb; j += 1) {
+    const rowOff = (zBase + j) * size + xBase;
     for (let i = 0; i < tpb; i += 1) {
       const f = (j * tpb + i) * 3;
-      rgba.set([rgb[f]!, rgb[f + 1]!, rgb[f + 2]!, 255], ((z * tpb + j) * size + x * tpb + i) * 4);
+      const dst = (rowOff + i) * 4;
+      rgba[dst] = rgb[f]!;
+      rgba[dst + 1] = rgb[f + 1]!;
+      rgba[dst + 2] = rgb[f + 2]!;
+      rgba[dst + 3] = 255;
     }
   }
 };
 
 /** Repeats the last used row and column of the image out to its power-of-two edge. */
 const padToEdge = (rgba: Uint8Array, size: number, used: number): void => {
-  for (let y = 0; y < size; y += 1) {
-    for (let x = 0; x < size; x += 1) {
-      if (x < used && y < used) continue;
-      const src = (Math.min(y, used - 1) * size + Math.min(x, used - 1)) * 4;
-      rgba.copyWithin((y * size + x) * 4, src, src + 4);
+  if (used >= size) return;
+  const stride = size * 4;
+  for (let y = 0; y < used; y += 1) {
+    const rowStart = y * stride;
+    const edgeSrc = rowStart + (used - 1) * 4;
+    for (let x = used; x < size; x += 1) {
+      rgba.copyWithin(rowStart + x * 4, edgeSrc, edgeSrc + 4);
     }
+  }
+  const lastRow = (used - 1) * stride;
+  for (let y = used; y < size; y += 1) {
+    rgba.copyWithin(y * stride, lastRow, lastRow + stride);
   }
 };
 

@@ -7,7 +7,7 @@ import {
   warpedRegionDist,
   type CompiledRegionField,
 } from './landformBias';
-import { fbm2d, gridWorldCoord } from './noise';
+import { fbm2d, gridWorldCoord, ridgedMultifractal2d, warpedRidged2d } from './noise';
 import { foldPeaksValleys } from './splines';
 
 interface WorldPhysicalFields {
@@ -31,6 +31,7 @@ const evalRimLift = (
   dwX: number,
   dwZ: number,
   seed: number,
+  highRelief: boolean,
 ) => {
   const nx = (wx + dwX * 0.65) / half;
   const nz = (wz + dwZ * 0.65) / half;
@@ -38,8 +39,12 @@ const evalRimLift = (
   const radD = Math.hypot(nx, nz) * 0.78;
   const edgeNoise = fbm2d(wx * 0.011, wz * 0.011, seed + 211, 3) * 0.1;
   const rawLift = smoothstep(0.56, 0.96, 0.6 * boxD + 0.4 * radD + edgeNoise);
+  const ridgeBoost =
+    highRelief && rawLift > 0.2
+      ? ridgedMultifractal2d(wx * 0.013, wz * 0.013, seed + 307, 4) * 0.22 * rawLift
+      : 0;
   const passGap = nz > 0.2 ? smoothstep(0.14, 0.36, Math.abs(nx)) : 1;
-  return rawLift * passGap;
+  return Math.min(1, rawLift + ridgeBoost) * passGap;
 };
 
 const sampleClimate = (
@@ -191,13 +196,14 @@ const evalCellFields = (
   half: number,
   edge: WorldTerrainEdge,
   seed: number,
+  highRelief: boolean,
   regions: readonly CompiledRegionField[],
   out: Float64Array,
   acc: Float64Array,
 ): void => {
   const dwX = fbm2d(wx * 0.0055, wz * 0.0055, seed + 101, 3) * 26;
   const dwZ = fbm2d(wx * 0.0055, wz * 0.0055, seed + 131, 3) * 26;
-  const rimLift = edge === 'landlocked' ? evalRimLift(wx, wz, half, dwX, dwZ, seed) : 0;
+  const rimLift = edge === 'landlocked' ? evalRimLift(wx, wz, half, dwX, dwZ, seed, highRelief) : 0;
   const southChannel =
     edge === 'landlocked' && wz > half * 0.62
       ? smoothstep(half * 0.62, half * 0.96, wz) *
@@ -224,9 +230,12 @@ const evalCellFields = (
   const w1 =
     fbm2d((wx * 0.866 - wz * 0.5) * 0.024, (wx * 0.5 + wz * 0.866) * 0.024, seed + 353, 3) *
     (finalPvG > 1 ? 0.36 : 0.26);
+  const ridgeMix = highRelief ? smoothstep(0.85, 1.45, finalPvG) * 0.55 : 0;
+  const foldedPv = foldPeaksValleys(clampSigned((w0 * 0.92 + w1) * 1.85));
+  const arete = ridgeMix > 0.01 ? warpedRidged2d(wx, wz, 0.012, seed + 757, 22, 5) * 2 - 1 : 0;
   out[0] = clampSigned(out[0]!);
   out[1] = clampSigned(out[1]!);
-  out[2] = foldPeaksValleys(clampSigned((w0 * 0.92 + w1) * 1.85));
+  out[2] = clampSigned(foldedPv * (1 - ridgeMix) + arete * ridgeMix);
   out[3] = finalPvG;
   out[4] = strata;
   out[5] = elev;
@@ -235,6 +244,7 @@ const evalCellFields = (
 /** Evaluates independent Continentalness, Erosion, and folded Peaks & Valleys fields across the terrain grid. */
 export const generatePhysicalFields = (source: WorldSourceUnit): WorldPhysicalFields => {
   const { size, chunkSize, chunkQuads, seaLevel, seed, edge } = source.terrain;
+  const highRelief = source.regions.some((r) => r.elevation >= 76);
   const chunksPerAxis = Math.round(size / chunkSize);
   const gridSize = chunksPerAxis * chunkQuads + 1;
   const cellSize = size / (gridSize - 1);
@@ -248,7 +258,9 @@ export const generatePhysicalFields = (source: WorldSourceUnit): WorldPhysicalFi
   const temperatureBase = new Float32Array(count);
   const moistureBase = new Float32Array(count);
   const climates = new Uint8Array(count);
-  const regions = source.regions.map((r, ri) => compileRegionField(r, seaLevel, seed, ri));
+  const regions = source.regions.map((r, ri) =>
+    compileRegionField(r, seaLevel, seed, ri, highRelief),
+  );
   const half = size * 0.5;
   const scratch = new Float64Array(6);
   const acc = new Float64Array(7);
@@ -259,7 +271,7 @@ export const generatePhysicalFields = (source: WorldSourceUnit): WorldPhysicalFi
     for (let gx = 0; gx < gridSize; gx += 1) {
       const wx = gridWorldCoord(gx, gridSize, size);
       const idx = rowBase + gx;
-      evalCellFields(wx, wz, half, edge, seed, regions, scratch, acc);
+      evalCellFields(wx, wz, half, edge, seed, highRelief, regions, scratch, acc);
       continentalness[idx] = scratch[0]!;
       erosion[idx] = scratch[1]!;
       peaksValleys[idx] = scratch[2]!;

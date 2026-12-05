@@ -7,66 +7,78 @@ world aethelgard_openworld {
   import "../structures/dungeon_gate.ashfox" as dungeon_gate;
   outputs = [glb];
 
-  preview vista { camera = perspective; azimuth = 38; elevation = 24; zoom = 1.05; width = 640; height = 400; }
+  preview vista { camera = perspective; azimuth = 232; elevation = 15; zoom = 0.72; width = 960; height = 600; }
   preview overview { camera = top; width = 512; height = 512; }
 
   terrain {
-    size = 256u;
+    size = 384u;
     chunk_size = 64u;
     streaming = true;
     sea_level = 0;
     ocean_floor = -22;
     edge = ocean;
     seed = 108;
-    erosion { hydraulic = 0.6; thermal = 0.4; }
-    hydrology { rivers = 3; lakes = true; }
+    erosion { hydraulic = 0.72; thermal = 0.48; }
+    hydrology { rivers = 4; lakes = true; }
   }
 
   atmosphere {
     preset = golden_hour;
     sun_elevation = 16deg;
     sun_azimuth = 220deg;
-    fog_color = #adb3bd;
-    fog_density = 0.0020;
-    valley_mist { altitude = 12; density = 0.28; }
+    fog_color = #c4d6e8;
+    fog_density = 0.0014;
+    clouds { altitude = 220; coverage = 0.4; }
+    valley_mist { altitude = 12; density = 0.24; }
   }
 
   region crown_heartland {
     landform = continent;
-    at = (-18, 12);
-    radius = 104;
-    elevation = 66;
+    at = (-26, 26);
+    radius = 172;
+    elevation = 74;
     climate = temperate;
-    blend = 22;
-    coastal_plain = 0.55;
-    coast_warp = 0.42;
-    ruggedness = 0.62;
+    blend = 26;
+    coastal_plain = 0.78;
+    coast_warp = 0.35;
+    ruggedness = 0.14;
+  }
+
+  region ironcrest_alps {
+    landform = ridged_spire;
+    at = (-22, -92);
+    radius = 126;
+    elevation = 166;
+    climate = tundra;
+    blend = 26;
+    ruggedness = 0.86;
   }
 
   region storm_canyon {
     landform = canyon;
-    at = (48, -32);
-    radius = 58;
-    elevation = 78;
+    at = (94, -36);
+    radius = 92;
+    elevation = 134;
     climate = arid;
-    blend = 18;
+    blend = 22;
     coast_warp = 0.35;
-    ruggedness = 0.6;
+    ruggedness = 0.86;
   }
 
   region harbor_isle {
     landform = archipelago;
-    at = (74, 62);
-    radius = 44;
-    elevation = 38;
+    at = (106, 92);
+    radius = 64;
+    elevation = 44;
     climate = temperate;
-    blend = 14;
+    blend = 18;
     coast_warp = 0.45;
   }
 
   settlement crown_market {
     at = (-70, 22);
     safe_zone = 36;
+    flatten { blend = 14; elevation = 28; }
     plan = plaza_ring;
     center = well;
     dressing = high;
@@ -79,8 +91,9 @@ world aethelgard_openworld {
   }
 
   settlement harbor_keep {
-    at = (40, 42);
+    at = (28, 42);
     safe_zone = 34;
+    flatten { blend = 12; elevation = 18; }
     plan = main_street;
     center = hearth;
     dressing = high;
@@ -95,7 +108,7 @@ world aethelgard_openworld {
     through = [(-44, 34), (-8, 30), (14, 36)];
     to = harbor_keep;
     width = 6;
-    max_slope = 0.28;
+    max_slope = 0.4;
     surface = cobble;
   }
 
@@ -110,9 +123,9 @@ world aethelgard_openworld {
 
   bridge market_river_bridge {
     on = king_highway;
-    at = (-44, 34);
-    span = 16;
-    width = 6;
+    at = (-26.9, 30.0);
+    span = 22;
+    width = 8;
     style = arch;
   }
 
@@ -133,8 +146,8 @@ world aethelgard_openworld {
   }
 
   cave smuggler_delve {
-    entrance = (34, -22);
-    path = [(44, -28), (52, -36)];
+    entrance = (88, -16);
+    path = [(94, -22), (98, -28)];
     radius = 3.5;
     kind = mine;
   }
@@ -161,9 +174,9 @@ world aethelgard_openworld {
 
   zone thornwood_edge {
     kind = wild;
-    bounds = ((-16, -24), (16, 12));
+    bounds = ((0, -32), (24, -6));
     danger = 2;
-    patrol_routes = [(-6, -20), (0, -16), (6, -14)];
+    patrol_routes = [(12, -19), (17, -19), (17, -14)];
     encounter {
       cooldown = 40;
       max_active = 4;

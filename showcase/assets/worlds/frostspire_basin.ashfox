@@ -5,48 +5,69 @@ world frostspire_basin {
   import "../structures/storybook_cottage.ashfox" as storybook_cottage;
   outputs = [glb];
 
-  preview vista { camera = perspective; azimuth = 32; elevation = 24; zoom = 1.05; width = 640; height = 400; }
+  preview vista { camera = perspective; azimuth = 195; elevation = 12; zoom = 0.96; width = 960; height = 600; }
   preview overview { camera = top; width = 512; height = 512; }
 
   terrain {
-    size = 256u;
+    size = 384u;
     chunk_size = 64u;
     streaming = true;
     sea_level = 0;
     ocean_floor = -20;
     edge = landlocked;
     seed = 77;
-    erosion { hydraulic = 0.7; thermal = 0.45; }
+    erosion { hydraulic = 0.82; thermal = 0.55; }
     hydrology { rivers = 4; lakes = true; }
   }
 
   atmosphere {
     preset = golden_hour;
-    sun_elevation = 12deg;
+    sun_elevation = 16deg;
     sun_azimuth = 235deg;
-    fog_color = #e8b882;
-    fog_density = 0.0022;
-    valley_mist { altitude = 18; density = 0.35; }
+    fog_color = #cfe0f2;
+    fog_density = 0.0014;
+    clouds { altitude = 240; coverage = 0.42; }
+    valley_mist { altitude = 18; density = 0.28; }
   }
 
   region valley_basin {
     landform = basin;
-    at = (0, 0);
-    radius = 124;
-    elevation = 72;
+    at = (0, 24);
+    radius = 176;
+    elevation = 84;
     climate = temperate;
-    blend = 24;
-    ruggedness = 0.6;
+    blend = 28;
+    ruggedness = 0.65;
   }
 
   region frost_spire {
     landform = ridged_spire;
-    at = (8, -38);
-    radius = 74;
-    elevation = 124;
+    at = (8, -96);
+    radius = 132;
+    elevation = 212;
     climate = tundra;
-    blend = 20;
-    ruggedness = 0.78;
+    blend = 26;
+    ruggedness = 0.92;
+  }
+
+  region eastern_alps {
+    landform = alpine_valley;
+    at = (136, -44);
+    radius = 104;
+    elevation = 180;
+    climate = tundra;
+    blend = 24;
+    ruggedness = 0.88;
+  }
+
+  region western_crest {
+    landform = ridged_spire;
+    at = (-122, -58);
+    radius = 96;
+    elevation = 162;
+    climate = temperate;
+    blend = 24;
+    ruggedness = 0.84;
   }
 
   settlement greenvale {
@@ -74,7 +95,7 @@ world frostspire_basin {
 
   road king_road {
     from = greenvale;
-    through = [(-16, 30), (24, 16)];
+    through = [(-24, 37), (-11.2, 35.5), (2, 34), (24, 16), (45, -4)];
     to = spire_outpost;
     width = 6;
     max_slope = 0.28;
@@ -84,7 +105,7 @@ world frostspire_basin {
   route valley_trail {
     kind = trail;
     from = greenvale;
-    through = [(-18, 56), (18, 48), (48, 24)];
+    through = [(-44, 62), (-8, 60), (35, 25), (48, 24)];
     to = spire_outpost;
     width = 3.5;
     max_slope = 0.34;
@@ -93,10 +114,34 @@ world frostspire_basin {
 
   bridge north_arch {
     on = king_road;
-    at = (-16, 30);
-    span = 14;
-    width = 6;
+    at = (-11.2, 35.5);
+    span = 22;
+    width = 10;
     style = arch;
+  }
+
+  bridge east_arch {
+    on = king_road;
+    at = (45.0, -4.0);
+    span = 26;
+    width = 10;
+    style = arch;
+  }
+
+  bridge south_crossing {
+    on = valley_trail;
+    at = (-8.0, 60.0);
+    span = 26;
+    width = 10;
+    style = timber;
+  }
+
+  bridge east_crossing {
+    on = valley_trail;
+    at = (35.0, 25.0);
+    span = 26;
+    width = 10;
+    style = timber;
   }
 
   cave spire_grotto {
@@ -130,7 +175,7 @@ world frostspire_basin {
     kind = wild;
     bounds = ((18, 22), (62, 64));
     danger = 3;
-    patrol_routes = [(31, 35), (40, 35), (31, 51)];
+    patrol_routes = [(40, 43), (49, 43), (49, 51)];
     encounter {
       cooldown = 45;
       max_active = 4;
@@ -142,16 +187,16 @@ world frostspire_basin {
   scatter alpine_pines {
     asset = pine_tree;
     biome = [temperate_forest, temperate_grass, tundra];
-    density = 0.52;
+    density = 0.68;
     min_spacing = 5.5;
     avoid = [settlements, roads, water, cliffs];
-    cluster { radius = 15; count = 6; spacing = 3.5; }
+    cluster { radius = 16; count = 7; spacing = 3.5; }
   }
 
   scatter valley_oaks {
     asset = oak_tree;
     biome = [temperate_forest, temperate_grass];
-    density = 0.34;
+    density = 0.36;
     min_spacing = 6.5;
     avoid = [settlements, roads, water, cliffs];
     cluster { radius = 14; count = 4; spacing = 4; }
@@ -160,7 +205,7 @@ world frostspire_basin {
   scatter highland_boulders {
     asset = glacial_boulder;
     biome = [tundra, alpine_rock];
-    density = 0.14;
+    density = 0.16;
     min_spacing = 8;
     avoid = [settlements, roads, water];
   }

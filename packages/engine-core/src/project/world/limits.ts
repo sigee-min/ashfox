@@ -42,3 +42,17 @@ export const computeWorldBaseStep = (size: number, chunkSize: number, gridSize: 
  * LODs; 1024 columns per axis builds within the build timeout, 2048 does not.
  */
 export const WORLD_MAX_TERRAIN_COLUMNS = 1024;
+
+/** Target outer horizon radius (metres from world centre) for distant multi-ring terrain. */
+const WORLD_HORIZON_OUTER_RADIUS_M = 2048;
+
+/** Maximum outer horizon chunk rings per half-axis so the horizon GLB fits the build worker. */
+const WORLD_HORIZON_OUTER_MAX_CHUNKS_HALF = 32;
+
+/** Outer perimeter horizon half-extent (metres from world centre), aligned to `chunkSize`. */
+export const worldHorizonOuterHalf = (size: number, chunkSize: number): number => {
+  const cs = Math.max(1, chunkSize);
+  const activeHalf = Math.max(1, Math.round((size * 0.5) / cs));
+  const targetHalf = Math.ceil(WORLD_HORIZON_OUTER_RADIUS_M / cs);
+  return Math.max(activeHalf + 4, Math.min(WORLD_HORIZON_OUTER_MAX_CHUNKS_HALF, targetHalf)) * cs;
+};

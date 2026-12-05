@@ -309,6 +309,7 @@ const compileTerrainLayout = (
   macro: ReturnType<typeof generateMacroTerrain>,
   sediment: Float32Array,
   inputs: WorldCompileInputs,
+  highRelief: boolean,
 ) => {
   const { gridSize, cellSize, heights, moisture } = macro;
   const { size, seaLevel, hydrology, edge } = source.terrain;
@@ -323,6 +324,7 @@ const compileTerrainLayout = (
     hydrology,
     edge,
     legacy.lockedPads,
+    highRelief,
   );
   const pass = compileSettlementAndRoadPass(source, macro, hydro, legacy, inputs);
   const feat = compileWorldFeatures(source, heights, gridSize, size, cellSize, hydro, {
@@ -364,6 +366,7 @@ export const compileWorld = (
   source: WorldSourceUnit,
   inputs: WorldCompileInputs = { structures: new Map(), file: `${source.id}.ashfox` },
 ): WorldProduct => {
+  const highRelief = source.regions.some((r) => r.elevation >= 76);
   const macro = generateMacroTerrain(source);
   const sediment = applyTerrainErosion(
     macro.heights,
@@ -371,8 +374,9 @@ export const compileWorld = (
     macro.cellSize,
     source.terrain.erosion,
     source.terrain.seed,
+    highRelief,
   );
-  const compiled = compileTerrainLayout(source, macro, sediment, inputs);
+  const compiled = compileTerrainLayout(source, macro, sediment, inputs, highRelief);
   const play = compileWorldPlayLayer(
     source,
     macro,

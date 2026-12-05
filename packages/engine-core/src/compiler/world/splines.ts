@@ -47,6 +47,27 @@ export const PV_SPLINE: readonly SplinePoint[] = [
   { x: 1.0, y: 1.0 },
 ];
 
+/** Monumental alpine erosion amplitude spline for high-relief massifs. */
+export const ALPINE_EROSION_SPLINE: readonly SplinePoint[] = [
+  { x: -1.0, y: 1.62 },
+  { x: -0.55, y: 1.18 },
+  ...EROSION_SPLINE.slice(2),
+];
+
+/** Monumental massif pedestal uplift spline for high-relief alpine terrain. */
+export const ALPINE_UPLIFT_SPLINE: readonly SplinePoint[] = [
+  { x: -1.0, y: 0.48 },
+  { x: -0.55, y: 0.28 },
+  ...EROSION_UPLIFT_SPLINE.slice(2),
+];
+
+/** Sharpened alpine peak ridge spline for high-relief peaks and arêtes. */
+export const ALPINE_PV_SPLINE: readonly SplinePoint[] = [
+  ...PV_SPLINE.slice(0, 5),
+  { x: 0.84, y: 0.92 },
+  { x: 1.0, y: 1.12 },
+];
+
 /** Folds weirdness noise [-1..1] into continuous mountain chains and incised valleys (`1 - |3|w| - 2|`). */
 export const foldPeaksValleys = (weirdness: number): number =>
   1 - Math.abs(3 * Math.abs(weirdness) - 2);

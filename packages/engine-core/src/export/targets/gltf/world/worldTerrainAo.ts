@@ -120,7 +120,10 @@ const cornerTopAo = (
   const s2: 0 | 1 = nZ.height > h + 0.25 ? 1 : 0;
   const c: 0 | 1 = nC.height > h + 0.25 ? 1 : 0;
   const geom = TOP_AO_LEVELS[voxelAoLevel(s1, s2, c)]!;
-  if (wetSelf) return geom * UNDERWATER_AO_FACTOR;
+  const isSameLevelWet = (col: AoColumnSample) => col.wet && Math.abs(col.height - h) <= 0.25;
+  if (wetSelf || isSameLevelWet(nX) || isSameLevelWet(nZ) || isSameLevelWet(nC)) {
+    return geom * UNDERWATER_AO_FACTOR;
+  }
   const isShoreWet = (col: AoColumnSample) => col.wet && col.waterTop >= h - 1.25;
   if (isShoreWet(nX) || isShoreWet(nZ) || isShoreWet(nC)) return geom * SHORE_WET_FACTOR;
   return geom;

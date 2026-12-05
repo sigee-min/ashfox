@@ -2,8 +2,11 @@ import { smoothstep } from '../../math/scalar';
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldSourceUnit } from '../../project/world/contract';
 import { generatePhysicalFields } from './fields';
-import { fbm2d, gridWorldCoord } from './noise';
+import { fbm2d, gridWorldCoord, ridgedMultifractal2d } from './noise';
 import {
+  ALPINE_EROSION_SPLINE,
+  ALPINE_PV_SPLINE,
+  ALPINE_UPLIFT_SPLINE,
   CONTINENTALNESS_SPLINE,
   EROSION_SPLINE,
   EROSION_UPLIFT_SPLINE,
@@ -21,7 +24,33 @@ interface MacroTerrainField {
   readonly climates: Uint8Array;
 }
 
+const applyStrataTerracing = (landH: number, strata: number, highRelief: boolean): number => {
+  if (!highRelief) {
+    const step = 6;
+    const phase = landH / step;
+    const base = Math.floor(phase);
+    const frac = phase - base;
+    const terraced = (base + smoothstep(0.66, 1, frac) * 0.72 + frac * 0.28) * step;
+    return landH * (1 - strata * 0.45) + terraced * (strata * 0.45);
+  }
+  const step = 7;
+  const phase = landH / step;
+  const base = Math.floor(phase);
+  const frac = phase - base;
+  const bench = (base + smoothstep(0.62, 1, frac) * 0.78 + frac * 0.22) * step;
+  const subStep = 3;
+  const subPhase = landH / subStep;
+  const subFrac = subPhase - Math.floor(subPhase);
+  const micro =
+    (Math.floor(subPhase) + smoothstep(0.7, 1, subFrac) * 0.65 + subFrac * 0.35) * subStep;
+  const terraced = bench * 0.72 + micro * 0.28;
+  return landH * (1 - strata * 0.56) + terraced * (strata * 0.56);
+};
+
 const evalGeomorphHeight = (
+  wx: number,
+  wz: number,
+  seed: number,
   c: number,
   e: number,
   pv: number,
@@ -30,30 +59,31 @@ const evalGeomorphHeight = (
   elevScale: number,
   seaLevel: number,
   oceanFloor: number,
+  highRelief: boolean,
 ): number => {
   const cVal = evalSpline(CONTINENTALNESS_SPLINE, c);
   if (cVal <= 0) {
     return seaLevel + cVal * (seaLevel - oceanFloor);
   }
-  const eMult = evalSpline(EROSION_SPLINE, e);
-  const eUplift = evalSpline(EROSION_UPLIFT_SPLINE, e);
-  const pvVal = evalSpline(PV_SPLINE, pv) * pvGain;
-  const normLand = Math.max(0.015, cVal * 0.66 + eUplift * 0.42 + pvVal * eMult * 0.28);
-  let landH = seaLevel + normLand * elevScale;
-  if (strata > 0.01) {
-    const step = 6;
-    const phase = landH / step;
-    const base = Math.floor(phase);
-    const frac = phase - base;
-    const terraced = (base + smoothstep(0.66, 1, frac) * 0.72 + frac * 0.28) * step;
-    landH = landH * (1 - strata * 0.45) + terraced * (strata * 0.45);
-  }
-  return landH;
+  const eMult = evalSpline(highRelief ? ALPINE_EROSION_SPLINE : EROSION_SPLINE, e);
+  const eUplift = evalSpline(highRelief ? ALPINE_UPLIFT_SPLINE : EROSION_UPLIFT_SPLINE, e);
+  const pvVal = evalSpline(highRelief ? ALPINE_PV_SPLINE : PV_SPLINE, pv) * pvGain;
+  const cragW = highRelief ? smoothstep(0.55, 1.35, pvGain) * smoothstep(0.0, -0.55, e) : 0;
+  const crag =
+    cragW > 0.01
+      ? (ridgedMultifractal2d(wx * 0.028, wz * 0.028, seed + 613, 4) - 0.35) * cragW * 0.24
+      : 0;
+  const normLand = highRelief
+    ? Math.max(0.015, cVal * 0.64 + eUplift * 0.44 + pvVal * eMult * 0.3 + crag)
+    : Math.max(0.015, cVal * 0.66 + eUplift * 0.42 + pvVal * eMult * 0.28);
+  const landH = seaLevel + normLand * elevScale;
+  return strata > 0.01 ? applyStrataTerracing(landH, strata, highRelief) : landH;
 };
 
 /** Generates 3-field spline geomorphology heightfield and climate fields from `WorldSourceUnit`. */
 export const generateMacroTerrain = (source: WorldSourceUnit): MacroTerrainField => {
   const { size, seaLevel, oceanFloor, seed } = source.terrain;
+  const highRelief = source.regions.some((r) => r.elevation >= 76);
   const fields = generatePhysicalFields(source);
   const {
     gridSize,
@@ -77,6 +107,9 @@ export const generateMacroTerrain = (source: WorldSourceUnit): MacroTerrainField
       const wx = gridWorldCoord(gx, gridSize, size);
       const idx = rowBase + gx;
       const h = evalGeomorphHeight(
+        wx,
+        wz,
+        seed,
         continentalness[idx]!,
         erosion[idx]!,
         peaksValleys[idx]!,
@@ -85,6 +118,7 @@ export const generateMacroTerrain = (source: WorldSourceUnit): MacroTerrainField
         elevScale[idx]!,
         seaLevel,
         oceanFloor,
+        highRelief,
       );
       heights[idx] = h;
       const alt = Math.max(0, h - seaLevel);
