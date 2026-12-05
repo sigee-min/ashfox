@@ -207,11 +207,6 @@ assert.match(
   /run:\s*npm run test:skill/,
   'CI must validate the published skill package',
 );
-assert.match(
-  rootPackage.scripts['showcase:check'],
-  /node scripts\/showcase\/freshness\.test\.js/,
-  'the showcase gate must run its media freshness contract',
-);
 
 const legacyVersion = copyManifest();
 delete legacyVersion.schemaVersion;

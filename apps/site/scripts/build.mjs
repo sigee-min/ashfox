@@ -15,7 +15,7 @@ import {
 } from '../src/templates/index.mjs';
 import { buildBaseStaticAssets, buildDocsSearch, bundleLandingAndStudio } from './build/assets.mjs';
 import { writeRoute, writeSiteControlFiles } from './build/metadata.mjs';
-import { copyNativeSources, prepareShowcase } from './build/showcase.mjs';
+import { copyCompiledShowcaseGlbs, copyNativeSources } from './build/showcase.mjs';
 
 const require = createRequire(import.meta.url);
 const { buildSkillRelease } = require('../../../scripts/skill/build.js');
@@ -24,14 +24,6 @@ const siteRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const repoRoot = path.resolve(siteRoot, '..', '..');
 const docsRoot = path.join(repoRoot, 'docs');
 const brandRoot = path.join(repoRoot, 'assets', 'brand');
-const showcaseRoot = path.join(repoRoot, 'assets', 'showcase', 'shared-creatures');
-const showcaseManifestPath = path.join(showcaseRoot, 'showcase.json');
-const canonicalWorkspacePath = path.join(
-  repoRoot,
-  'assets',
-  'workspaces',
-  'shared-creatures.ashfoxworkspace',
-);
 const sourceRoot = path.join(siteRoot, 'src');
 const publicRoot = path.join(siteRoot, 'public');
 const outputRoot = path.join(siteRoot, 'dist');
@@ -52,20 +44,12 @@ const runPrebuildDocs = () => {
   });
 };
 
-const renderPages = async ({
-  assets,
-  catalog,
-  stdlibMeta,
-  config,
-  showcase,
-  documents,
-  docsByLocale,
-}) => {
+const renderPages = async ({ assets, catalog, stdlibMeta, config, documents, docsByLocale }) => {
   for (const locale of localeRegistry.locales) {
     await writeRoute(
       outputRoot,
       `${locale.prefix}/`,
-      renderLandingPage({ assets, catalog, config, showcase, locale }),
+      renderLandingPage({ assets, catalog, config, locale }),
     );
     await writeRoute(
       outputRoot,
@@ -95,7 +79,7 @@ const main = async () => {
   await mkdir(path.join(outputRoot, 'media', 'showcase'), { recursive: true });
   await mkdir(path.join(outputRoot, 'showcase'), { recursive: true });
 
-  const assets = await buildBaseStaticAssets({ sourceRoot, publicRoot, outputRoot });
+  const assets = await buildBaseStaticAssets({ sourceRoot, outputRoot });
   const config = { siteOrigin, stable: stableRelease.readStable(repoRoot) };
   const agentGuide = (await readFile(path.join(docsRoot, 'agent.md'), 'utf8'))
     .replaceAll('{{stableCli}}', config.stable.cli)
@@ -103,13 +87,6 @@ const main = async () => {
   await writeFile(path.join(outputRoot, 'agent.md'), agentGuide);
 
   const documents = await loadAllDocumentation(docsRoot);
-  const showcase = await prepareShowcase({
-    repoRoot,
-    showcaseRoot,
-    showcaseManifestPath,
-    canonicalWorkspacePath,
-    outputRoot,
-  });
   await copyNativeSources(repoRoot, outputRoot, 'showcase');
   const { catalog, stdlibMeta } = await bundleLandingAndStudio({
     repoRoot,
@@ -117,6 +94,7 @@ const main = async () => {
     outputRoot,
     assets,
   });
+  await copyCompiledShowcaseGlbs({ repoRoot, outputRoot });
   const docsByLocale = await buildDocsSearch({
     documents,
     locales: localeRegistry.locales,
@@ -124,7 +102,7 @@ const main = async () => {
     assets,
   });
 
-  await renderPages({ assets, catalog, stdlibMeta, config, showcase, documents, docsByLocale });
+  await renderPages({ assets, catalog, stdlibMeta, config, documents, docsByLocale });
   await cp(publicRoot, outputRoot, { recursive: true });
   await cp(brandRoot, path.join(outputRoot, 'brand'), { recursive: true });
   buildSkillRelease(outputRoot);

@@ -97,9 +97,5 @@ Valid output formats are `glb`, `gltf`, `java_block`, `geckolib5`, and `bedrock`
 
 ## Compare actual views
 
-![Fox from the front](/media/guides/fox-front.png)
-![Fox at an orbit angle](/media/guides/fox-angle.png)
-
-These are renders of the same source. Preview settings change observation only,
-never built geometry or outputs. [Review and refine](authoring-and-review.md) explains
+Use `render --view <name>` to write ephemeral PNGs or GIFs of the same source from distinct camera presets without altering built geometry or outputs. [Review and refine](authoring-and-review.md) explains
 how to inspect views and motion when iterating on an asset.

@@ -4,13 +4,8 @@
 
 *One deterministic compiler. Five game-asset domains. Built for developers and coding agents.*
 
-<p align="center">
-  <a href="https://ashfox.io/#examples"><img src="assets/showcase/shared-creatures/griffin-build-replay.gif" alt="Griffin guardian assembled from Ashfox source, with articulated wings and golden armor" width="720"></a>
-  <br>
-  <sub>Griffin guardian · 6 motions · Build replays reconstructed from the finished models.</sub>
-</p>
-
 [**Asset Studio (211 stdlib + Live 3D/Audio) →**](https://ashfox.io/assets/) ·
+[Interactive Examples](https://ashfox.io/#examples) ·
 [Docs](docs/README.md) ·
 [Quick Start](#60-second-quick-start)
 
@@ -58,28 +53,17 @@ See the [CLI Reference](https://ashfox.io/docs/guides/cli/), [Runtime SDKs guide
 
 ## Showcase & Reproducible Sources
 
-Inspect the compiled multi-domain [showcase workspace](showcase/) and compare native sources against their exported artifacts:
+Inspect the native `.ashfox` sources in the [showcase workspace](showcase/) or preview the compiled 3D, 2D, and audio outputs live in [Asset Studio](https://ashfox.io/assets/):
 
-<details>
-<summary>Watch the fox and goblin build replays</summary>
-
-<p align="center">
-  <img src="assets/showcase/shared-creatures/fox-build-replay.gif" alt="Red fox model build replay" width="360">
-  <img src="assets/showcase/shared-creatures/goblin-build-replay.gif" alt="Goblin raider model build replay" width="360">
-  <br>
-  <sub>Build replays reconstructed from the finished models.</sub>
-</p>
-</details>
-
-| Asset | Domain | Source | Output |
+| Asset | Domain | Source | Live Preview |
 | --- | --- | --- | --- |
-| Griffin guardian · 6 motions | Model | [griffin_boss.ashfox](showcase/assets/models/griffin_boss.ashfox) | [griffin.glb](assets/exports/griffin/griffin.glb) |
-| Red fox · 3 motions | Model | [red_fox.ashfox](showcase/assets/models/red_fox.ashfox) | [fox.glb](assets/exports/fox/fox.glb) |
-| Goblin raider · 4 motions | Model | [goblin_raider.ashfox](showcase/assets/models/goblin_raider.ashfox) | [goblin.glb](assets/exports/goblin/goblin.glb) |
+| Griffin guardian · 6 motions | Model | [griffin_boss.ashfox](showcase/assets/models/griffin_boss.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=griffin) |
+| Red fox · 3 motions | Model | [red_fox.ashfox](showcase/assets/models/red_fox.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=fox) |
+| Goblin raider · 4 motions | Model | [goblin_raider.ashfox](showcase/assets/models/goblin_raider.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=goblin) |
 | Sci-Fi Airlock | Structure | [scifi_airlock.ashfox](showcase/assets/structures/scifi_airlock.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=scifi_airlock) |
 | Flame Cleave | VFX | [flame_cleave.ashfox](showcase/assets/vfx/flame_cleave.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=flame_cleave) |
-| Iron sword | Sprite | [iron_sword.ashfox](showcase/assets/sprites/iron_sword.ashfox) | [sword.png](assets/readme/sword.png) |
-| Claw strike | Sound | [claw_hit.ashfox](showcase/assets/sounds/claw_hit.ashfox) | [claw.wav](assets/docs/claw.wav) |
+| Iron sword | Sprite | [iron_sword.ashfox](showcase/assets/sprites/iron_sword.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=iron_sword) |
+| Claw strike | Sound | [claw_hit.ashfox](showcase/assets/sounds/claw_hit.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=claw_hit) |
 
 [Documentation](docs/README.md) ·
 [DSL Reference](docs/language/README.md) ·

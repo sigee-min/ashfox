@@ -63,14 +63,8 @@ ${locales.map((locale) => `${locale.prefix}/assets/*\n  Cache-Control: public, m
   Content-Type: model/gltf-binary
   Cache-Control: public, max-age=0, must-revalidate
 
-/media/showcase/*
-  Cache-Control: public, max-age=31536000, immutable
-
 /downloads/*
   Cache-Control: public, max-age=0, must-revalidate
-
-/media/guides/*.wav
-  Content-Type: audio/wav
 
 /showcase/*.glb
   Content-Type: model/gltf-binary

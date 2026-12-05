@@ -241,8 +241,6 @@ jobs:
           cache: npm
       - run: npm ci
         if: needs.changes.outputs.site == 'true'
-      - run: npm run showcase:check
-        if: needs.changes.outputs.site == 'true'
       - run: npm run test:skill
         if: needs.changes.outputs.site == 'true'
       - run: npm run test:demo

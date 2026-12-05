@@ -14,9 +14,6 @@ npx --no-install ashfox build sword.ashfox --json
 Open the built PNG in `dist/iron_sword/exports/`. It is a transparent 16×16 item, ready to
 use as an image asset. This step needs no browser or audio encoder.
 
-![Iron sword enlarged against a checker background](/media/guides/sword.png)
-
-The illustration above is an enlarged preview. The native export remains 16×16.
 `sword.ashfox` imports `../module/shared.ashfox`; keep the canonical `assets/` layout together.
 
 ## 2. Look from the angle you want
@@ -27,8 +24,6 @@ With Chrome/Chromium installed, declare named `preview` blocks in `fox.ashfox` a
 npx --no-install ashfox render fox.ashfox --view orbit --output fox-angle.png
 npx --no-install ashfox render fox.ashfox --view tail_wag --output tail-wag.gif
 ```
-
-![Fox captured at 45 degrees azimuth and 20 degrees elevation](/media/guides/fox-angle.png)
 
 You have a PNG of the chosen view and an animated GIF. These commands do not
 create build directories or read a parent workspace. Omit `--output` to receive

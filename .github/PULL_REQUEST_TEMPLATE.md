@@ -13,7 +13,7 @@
 ## Verification
 
 - [ ] `npm run quality:check` (format, typecheck, manifest, commits, architecture, complexity)
-- [ ] `npm run quality:products` (example output bytes unchanged, or reseal explained above)
+- [ ] `npm run quality:products` (deterministic compilation + glTF validator checks pass)
 - [ ] `npm run quality` (complete release gate before ready-for-review)
 
 <!-- Paste focused commands or key verification output here. -->
