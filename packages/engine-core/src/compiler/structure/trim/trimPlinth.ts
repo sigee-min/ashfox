@@ -83,7 +83,12 @@ const emitPlinthSpan = (
 ): number => {
   const p = prof.slots.plinth;
   const skip = DIR_BIT[OPPOSITE[dir]] | (pos[1] === 0 ? DIR_BIT.down : 0);
+  const toe =
+    p.style === 'stepped_masonry'
+      ? emitOutwardBox(t, pos, dir, [0, p.depth + 0.85, uStart, uEnd, 0, 3.6, p.tile, skip], smp)
+      : 0;
   return (
+    toe +
     emitOutwardBox(t, pos, dir, [0, p.depth, uStart, uEnd, 0, p.height, p.tile, skip], smp) +
     emitPlinthUpperCourse(t, pos, dir, uStart, uEnd, prof, smp)
   );

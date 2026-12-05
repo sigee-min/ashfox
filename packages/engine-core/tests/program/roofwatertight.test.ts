@@ -168,6 +168,7 @@ structure contrasting_trim {
     trim = "minecraft:spruce_stairs";
     ridge = "minecraft:deepslate_tile_slab[type=bottom]";
     door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    glass = "minecraft:glass_pane";
     lamp = "minecraft:lantern[hanging=false]";
   }
   floor f0 {
@@ -175,6 +176,9 @@ structure contrasting_trim {
     room hall { from = (1b, 2b); size = (7b, 11b); kind = living; plinth = stone; floor = floor; wall = wall; ceiling = floor; }
     room loft { from = (7b, 2b); size = (7b, 9b); kind = bedroom; plinth = stone; floor = floor; wall = wall; ceiling = floor; }
     facade hall.south { arch { at = 3b; width = 2b; height = 3b; } }
+    facade hall.north { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } }
+    facade hall.west { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } }
+    facade loft.north { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } }
     facade loft.south { door { at = center; width = 1b; height = 2b; block = door; } }
   }
   furnish hall { hang { block = lamp; at = ceiling_center; drop = 1b; } }

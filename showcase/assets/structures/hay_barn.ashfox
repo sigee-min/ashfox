@@ -22,6 +22,7 @@ structure hay_barn {
     red_boards = mix("minecraft:red_terracotta" * 80%, "minecraft:red_nether_bricks" * 20%);
     timber = "minecraft:oak_log[axis=y]";
     beam = "minecraft:oak_log[axis=x]";
+    beam_z = "minecraft:oak_log[axis=z]";
     plank = "minecraft:oak_planks";
     roof_stair = "minecraft:dark_oak_stairs";
     trim_stair = "minecraft:oak_stairs";
@@ -107,6 +108,17 @@ structure hay_barn {
   }
 
   roof { from = (1b, 6b, 1b); to = (14b, 16b, 9b); style = gable; axis = x; overhang = 1b; pitch = steep; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = boards; under_eave = true; }
+
+  // Timber-framed hayloft loading bays & hoist beams on both barn gable ends.
+  for i in 0..2 {
+    box { from = ((1 + i * 13)b, 7b, 2b); to = ((1 + i * 13)b, 7b, 8b); block = beam_z; }
+    box { from = ((1 + i * 13)b, 8b, 4b); to = ((1 + i * 13)b, 10b, 4b); block = timber; }
+    box { from = ((1 + i * 13)b, 8b, 6b); to = ((1 + i * 13)b, 10b, 6b); block = timber; }
+    box { from = ((1 + i * 13)b, 8b, 5b); to = ((1 + i * 13)b, 10b, 5b); block = glass; }
+    set { at = ((1 + i * 13)b, 11b, 5b); block = beam_z; }
+  }
+  box { from = (0b, 12b, 5b); to = (1b, 12b, 5b); block = beam; }
+  box { from = (14b, 12b, 5b); to = (15b, 12b, 5b); block = beam; }
 
   furnish threshing_floor {
     place_anchor { prefab = store.ChestRack; on = nw; offset = (0b, 0b); rotate = 0; }

@@ -37,6 +37,8 @@ import { emitWindowAndDoorTrims } from './trimOpenings';
 import { emitEntryCanopies } from './trimCanopy';
 import { emitRoofCrowns } from './trimRoofCrown';
 import { emitFacadeAccents } from './trimAccents';
+import { emitCornerQuoins, emitTimberBayFraming } from './trimFraming';
+import { emitGableWindows } from './trimGable';
 import { packVoxelKey } from '../tiles/voxelKey';
 
 const emitPilasterRunBoxes = (
@@ -323,7 +325,7 @@ const emitJettyCorbels = (t: TrimCtx): number => {
   return count;
 };
 
-/** Emit all 6 data-driven facade craft trim layers plus roof eaves, crowns, and chimney caps. */
+/** Emit all data-driven facade craft trim layers plus framing, quoins, gable windows, eaves, and crowns. */
 export const emitArchitecturalTrims = (
   ctx: MeshCtx,
   scratch: NonFullScratch,
@@ -335,9 +337,12 @@ export const emitArchitecturalTrims = (
   return (
     emitPlinthCourses(t) +
     emitCornerPilasters(t, beltSet) +
+    emitCornerQuoins(t) +
+    emitTimberBayFraming(t) +
     emitFloorBeltCourses(t, beltLevels) +
     emitJettyCorbels(t) +
     emitWindowAndDoorTrims(t) +
+    emitGableWindows(t) +
     emitEntryCanopies(t) +
     emitRoofEavesAndBargeboards(t) +
     emitRoofCrowns(t) +

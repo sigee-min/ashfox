@@ -220,9 +220,9 @@ const emitEaveRunDetail = (
   }
   const step = c.eaveStyle === 'armored_eave' ? 3 : 2;
   const [yLo, yHi, dTail, uA, uB] =
-    c.eaveStyle === 'armored_eave' ? [2.8, 5.5, 2.5, 5, 11] : [3.5, 5.5, 2.8, 6, 10];
+    c.eaveStyle === 'armored_eave' ? [2.8, 5.5, 2.5, 5, 11] : [3.5, 5.5, 3.2, 6, 10];
   let sub = emitTrimStrip(t, at(u0), dir, [
-    c.eaveStyle === 'armored_eave' ? 2.0 : 1.6,
+    c.eaveStyle === 'armored_eave' ? 2.0 : 1.8,
     0,
     span,
     yLo,
@@ -275,8 +275,20 @@ const emitBargeboardCell = (t: TrimCtx, x: number, y: number, z: number): number
   let count = 0;
   for (const perp of PERP_DIRS[OPPOSITE[cached.facing]]) {
     const [px, pz] = OUTWARD[perp];
-    if (trimVox(t, x + px, y, z + pz) <= 0 && trimVox(t, x - px, y, z - pz) > 0)
-      count += emitTrimStrip(t, [x, y, z], perp, [2, 0, 16, 0, 4, prof.eaveTile, occSkip]);
+    if (trimVox(t, x + px, y, z + pz) <= 0 && trimVox(t, x - px, y, z - pz) > 0) {
+      count += emitTrimStrip(t, [x, y, z], perp, [2.2, 0, 16, 0, 4.4, prof.eaveTile, occSkip]);
+      if (trimVox(t, x, y - 1, z) <= 0) {
+        count += emitTrimStrip(t, [x, y, z], perp, [
+          2.8,
+          5.5,
+          10.5,
+          0,
+          2.6,
+          prof.slots.crown.bracketTile,
+          DIR_BIT.up,
+        ]);
+      }
+    }
   }
   return count;
 };

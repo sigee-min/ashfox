@@ -10,8 +10,7 @@ import {
   type Xz,
 } from './contract';
 
-const STONE_SURFACE = 2;
-const COBBLE_SURFACE = 0;
+import { COBBLE_SURFACE, bakeEntryForecourt, bakeLaneCurbBorders, stampPlazaCell } from './curbing';
 
 const isNearAnyDoor = (wx: number, wz: number, entries: PlannedVillage['entries']): boolean => {
   for (const e of entries) {
@@ -50,36 +49,12 @@ const buildVillageFootprintMask = (village: PlannedVillage, env: VillageTerrainE
   return mask;
 };
 
-const stampPlazaCell = (
-  idx: number,
-  dist: number,
-  village: PlannedVillage,
-  env: VillageTerrainEnv,
-): void => {
-  if (isWetCell(env, idx)) return;
-  const hasCenter = village.center !== 'none';
-  const inner = hasCenter ? village.plazaRadius * 0.86 : village.plazaRadius * 0.65;
-  const outer = hasCenter ? village.plazaRadius + 1.4 : village.plazaRadius + 0.8;
-  if (dist <= inner) {
-    if (env.roadMask[idx]! < 1) {
-      env.roadMask[idx] = 1;
-      env.roadSurface[idx] = STONE_SURFACE;
-    }
-    return;
-  }
-  const apronMask = hasCenter ? 0.78 : 0.6;
-  if (dist <= outer && env.roadMask[idx]! < apronMask) {
-    env.roadMask[idx] = apronMask;
-    env.roadSurface[idx] = COBBLE_SURFACE;
-  }
-};
-
 const bakePlazaSurface = (
   village: PlannedVillage,
   env: VillageTerrainEnv,
   buildingsMask: Uint8Array,
 ): void => {
-  const rad = village.plazaRadius + 1.5;
+  const rad = village.plazaRadius + 2.0;
   const half = env.size * 0.5;
   const minX = Math.max(0, Math.floor((village.plazaCenter[0] - rad + half) / env.cellSize));
   const maxX = Math.min(
@@ -107,22 +82,6 @@ const bakePlazaSurface = (
   }
 };
 
-const stampForecourtCell = (
-  env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
-  wx: number,
-  wz: number,
-  stone: boolean,
-): void => {
-  const idx = gridCellIndex(env, wx, wz);
-  if (buildingsMask[idx] || isWetCell(env, idx)) return;
-  const maskVal = stone ? 0.92 : 0.8;
-  if (env.roadMask[idx]! < maskVal) {
-    env.roadMask[idx] = maskVal;
-    env.roadSurface[idx] = stone ? STONE_SURFACE : COBBLE_SURFACE;
-  }
-};
-
 const forecourtExclusionMask = (
   entry: PlannedVillage['entries'][number],
 ): WorldVillageExclusionMask => {
@@ -141,28 +100,6 @@ const forecourtExclusionMask = (
   };
 };
 
-const bakeEntryForecourt = (
-  entry: PlannedVillage['entries'][number],
-  env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
-): void => {
-  const p = entry.placement;
-  const rad = (p.facingDeg * Math.PI) / 180;
-  const [fx, fz] = [Math.sin(rad), Math.cos(rad)];
-  const [rx, rz] = [Math.cos(rad), -Math.sin(rad)];
-  const halfLat = Math.min(2.4, Math.max(1.4, p.footprint[0] * 0.3));
-  const depthStart = p.footprint[1] * 0.5 + 0.4;
-  const depthEnd = p.footprint[1] * 0.5 + 3.2;
-  const step = Math.max(0.5, env.cellSize * 0.5);
-  for (let d = depthStart; d <= depthEnd; d += step) {
-    for (let l = -halfLat; l <= halfLat; l += step) {
-      const wx = p.position[0] + fx * d + rx * l;
-      const wz = p.position[2] + fz * d + rz * l;
-      stampForecourtCell(env, buildingsMask, wx, wz, d <= depthStart + 1.6);
-    }
-  }
-};
-
 export const reassertVillagePlazaSurface = (
   village: PlannedVillage,
   lanes: readonly WorldCompiledLane[],
@@ -172,6 +109,7 @@ export const reassertVillagePlazaSurface = (
   bakePlazaSurface(village, env, mask);
   for (const lane of lanes) {
     if (lane.targetAlias) gradeLaneOneBlockSteps(lane.points, env);
+    bakeLaneCurbBorders(lane, env, mask);
   }
   for (const entry of village.entries) bakeEntryForecourt(entry, env, mask);
 };
@@ -309,7 +247,9 @@ const buildAxisSpine = (
     cellSize: env.cellSize,
   });
   gradeLaneOneBlockSteps(routed.points, env);
-  return { id, width: 3.5, points: routed.points };
+  const compiled = { id, width: 3.5, points: routed.points };
+  bakeLaneCurbBorders(compiled, env, buildingsMask);
+  return compiled;
 };
 
 const laneSegmentMask = (
@@ -372,7 +312,9 @@ const buildDoorLane = (
     cellSize: env.cellSize,
   });
   gradeLaneOneBlockSteps(routed.points, env);
-  return { id, targetAlias: entry.placement.alias, width: 2.5, points: routed.points };
+  const compiled = { id, targetAlias: entry.placement.alias, width: 2.5, points: routed.points };
+  bakeLaneCurbBorders(compiled, env, buildingsMask);
+  return compiled;
 };
 
 /** Bakes plaza & internal lanes into terrain `roadMask`/`roadSurface` with <= 1 block step grading. */

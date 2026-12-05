@@ -23,6 +23,7 @@ structure timber_house {
     plaster = mix("minecraft:white_terracotta" * 70%, "minecraft:calcite" * 30%);
     timber = "minecraft:dark_oak_log[axis=y]";
     beam = "minecraft:dark_oak_log[axis=x]";
+    beam_z = "minecraft:dark_oak_log[axis=z]";
     oak_floor = "minecraft:oak_planks";
     spruce_plank = "minecraft:spruce_planks";
     roof_stair = "minecraft:deepslate_tile_stairs";
@@ -87,6 +88,10 @@ structure timber_house {
       on = [chamber.south, chamber.north];
       window { symmetric = 2b; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }
     }
+    facade chamber_sides {
+      on = [chamber.east, chamber.west];
+      window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }
+    }
   }
 
   staircase { in_room = kitchen; style = u_turn; at = (8b, 5b); y_from = 0b; y_to = 5b; facing = east; width = 1b; stair = oak_stair; landing = oak_floor; rail = fence; headroom = 3b; }
@@ -94,6 +99,15 @@ structure timber_house {
   roof {
     on = chamber; style = gable; axis = x; overhang = 1b; pitch = steep; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = plaster; under_eave = true;
     chimney { room = chamber; corner = ne; offset = (0b, 0b); width = 2b; rise = 3b; block = chimney_brick; cap = true; }
+  }
+
+  // Half-timbered gable tie-beams, vertical studs, and attic windows on both gable ends.
+  for i in 0..2 {
+    box { from = ((1 + i * 10)b, 10b, 2b); to = ((1 + i * 10)b, 10b, 9b); block = beam_z; }
+    box { from = ((1 + i * 10)b, 11b, 4b); to = ((1 + i * 10)b, 12b, 4b); block = timber; }
+    box { from = ((1 + i * 10)b, 11b, 7b); to = ((1 + i * 10)b, 12b, 7b); block = timber; }
+    box { from = ((1 + i * 10)b, 11b, 5b); to = ((1 + i * 10)b, 12b, 6b); block = glass; }
+    box { from = ((1 + i * 10)b, 13b, 5b); to = ((1 + i * 10)b, 13b, 6b); block = beam_z; }
   }
 
   furnish kitchen { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
