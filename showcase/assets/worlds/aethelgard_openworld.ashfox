@@ -83,10 +83,11 @@ world aethelgard_openworld {
     safe_zone = 34;
     plan = main_street;
     center = hearth;
-    dressing = medium;
+    dressing = high;
     buildings {
       dungeon_gate as east_arch { facing = west; }
       thatch_cottage as harbor_watch;
+      timber_house as harbor_customs;
     }
   }
 

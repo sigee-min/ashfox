@@ -299,11 +299,22 @@ export interface WorldCompiledZone {
   readonly encounter?: WorldEncounterSpec;
 }
 
+export type WorldLandUse =
+  'wild' | 'village_yard' | 'village_plaza' | 'village_road' | 'building_footprint' | 'water';
+
+export interface WorldLandUseMask {
+  readonly gridSize: number;
+  readonly size: number;
+  readonly cellSize: number;
+  readonly cells: Uint8Array;
+}
+
 export interface WorldProduct {
   readonly kind: 'world';
   readonly id: string;
   readonly source: WorldSourceUnit;
   readonly heightfield: WorldHeightfield;
+  readonly landUse?: WorldLandUseMask;
   readonly lakes: readonly WorldLake[];
   readonly rivers: readonly WorldRiver[];
   readonly waterfalls: readonly WorldWaterfall[];

@@ -377,12 +377,23 @@ const runThreeWorldRuntimeTest = async (
   const beforeDispose = disposedGeoms;
   const secondWorld = await runtime.loadWorld('world.skyward');
   await secondWorld.loadChunk(0, 0);
-  const firstMat = (world.root.getObjectByName('c_0_0_LOD0_flora') as THREE.Mesh | undefined)
-    ?.material as THREE.MeshStandardMaterial | undefined;
-  const secondMat = (secondWorld.root.getObjectByName('c_0_0_LOD0_flora') as THREE.Mesh | undefined)
-    ?.material as THREE.MeshStandardMaterial | undefined;
+  const firstMesh = world.root.getObjectByName('c_0_0_LOD0_flora') as THREE.Mesh | undefined;
+  const secondMesh = secondWorld.root.getObjectByName('c_0_0_LOD0_flora') as THREE.Mesh | undefined;
+  const firstMat = firstMesh?.material as THREE.MeshStandardMaterial | undefined;
+  const secondMat = secondMesh?.material as THREE.MeshStandardMaterial | undefined;
+  assert.ok(firstMesh && secondMesh, 'both loaded worlds mount flora meshes');
+  assert.equal(firstMesh.castShadow, false, 'Three flora castShadow = false');
+  assert.equal(firstMesh.receiveShadow, true, 'Three flora receiveShadow = true');
+  assert.equal(secondMesh.castShadow, false);
+  assert.equal(secondMesh.receiveShadow, true);
   assert.ok(firstMat && secondMat, 'both loaded worlds attach cloned flora materials');
   assert.notEqual(firstMat, secondMat, 'each world handle owns its own cloned flora material');
+  let secondDisposed = false;
+  const origMatDispose = secondMat.dispose.bind(secondMat);
+  secondMat.dispose = () => {
+    secondDisposed = true;
+    origMatDispose();
+  };
   const extractTimeUniform = (mat: THREE.MeshStandardMaterial): { value: number } => {
     const shader = {
       uniforms: {} as Record<string, { value: number }>,
@@ -401,6 +412,7 @@ const runThreeWorldRuntimeTest = async (
   assert.equal(firstTime.value, 1.25);
   assert.equal(secondTime.value, 3.5);
   secondWorld.dispose();
+  assert.equal(secondDisposed, true, 'disposing world disposes cloned flora materials');
   world.updateFlora(0.75);
   assert.equal(firstTime.value, 2.0, 'disposing one world handle does not freeze another');
 
@@ -449,6 +461,10 @@ assert.match(unitySrc, /class AshfoxWorldHandle/);
 assert.match(unitySrc, /IsWalkableAt/);
 assert.match(unitySrc, /IndexWorldSpawnPoints/);
 assert.match(unitySrc, /RollEncounter/);
+assert.match(unitySrc, /BindFloraRenderers/);
+assert.match(unitySrc, /ShadowCastingMode\.Off/);
+assert.match(unitySrc, /receiveShadows = true/);
+assert.match(unitySrc, /UpdateFlora/);
 assert.match(unitySrc, /DisposeWorlds/);
 
 const godotSrc = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
@@ -457,6 +473,9 @@ assert.match(godotSrc, /func load_world\(/);
 assert.match(godotSrc, /func is_walkable_at\(/);
 assert.match(godotSrc, /spawnPoints/);
 assert.match(godotSrc, /func roll_encounter\(/);
+assert.match(godotSrc, /func _bind_flora_meshes\(/);
+assert.match(godotSrc, /SHADOW_CASTING_SETTING_OFF/);
+assert.match(godotSrc, /func update_flora\(/);
 
 const p = runThreeWorldRuntimeTest(jsCode, manifest).finally(() =>
   fs.rmSync(temp, { recursive: true, force: true }),

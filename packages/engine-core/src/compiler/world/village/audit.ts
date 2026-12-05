@@ -1,5 +1,6 @@
 import type { WorldCompiledSettlement, WorldNavGraph, WorldProduct } from '../contract';
 import { isPointInPlacement, placementCorners } from '../footprint';
+import { landUseAt } from '../landUse';
 import { sampleVoxelColumnElevation } from '../noise';
 import { isPointWalkable, isWaterCell, worldGridIndex } from '../walkability';
 
@@ -66,6 +67,12 @@ const checkVillagePropsClear = (
     if (isPointWet(product, px, pz)) bad.add(`${s.name}.${prop.id}:water`);
     if (s.placements.some((p) => isPointInPlacement(p, px, pz, 0.2))) {
       bad.add(`${s.name}.${prop.id}:building_overlap`);
+    }
+    if (product.landUse) {
+      const lu = landUseAt(product.landUse, px, pz);
+      if (lu === 'building_footprint' || lu === 'water' || lu === 'wild') {
+        bad.add(`${s.name}.${prop.id}:landuse_${lu}`);
+      }
     }
   }
 };

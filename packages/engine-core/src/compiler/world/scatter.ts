@@ -10,8 +10,11 @@ import {
   type WorldBiomeId,
   type WorldCompiledRoad,
   type WorldCompiledSettlement,
+  type WorldLandUseMask,
   type WorldScatterInstance,
 } from './contract';
+import { distToPlacementBox } from './footprint';
+import { isVillageOrBuildingLandUse, landUseAt, scatterPropRadius } from './landUse';
 import { createRng, sampleVoxelColumnElevation } from './noise';
 
 const distToPolyline = (
@@ -74,7 +77,26 @@ const hitsSettlementExclusion = (
       Boolean(s.village?.exclusionMasks.some((m) => isPointInExclusionMask(wx, wz, m, 1.0))),
   );
 
+const hitsBuildingClearance = (
+  wx: number,
+  wz: number,
+  propRadius: number,
+  settlements: readonly WorldCompiledSettlement[],
+): boolean => {
+  const minClear = propRadius + 0.6;
+  for (const s of settlements) {
+    for (const p of s.placements) {
+      if (distToPlacementBox(p, wx, wz) < minClear) return true;
+    }
+  }
+  return false;
+};
+
 const isAvoided = (ctx: ScatterCtx, wx: number, wz: number, hIdx: number): boolean => {
+  // Single-authority hard exclusion: zero trees/shrubs near buildings or inside any village zone,
+  // regardless of whether `avoid` names `settlements`.
+  if (hitsBuildingClearance(wx, wz, ctx.propRadius, ctx.settlements)) return true;
+  if (isVillageOrBuildingLandUse(landUseAt(ctx.landUse, wx, wz))) return true;
   const { avoid } = ctx.rule;
   if (avoid.includes('settlements') && hitsSettlementExclusion(wx, wz, ctx.settlements)) {
     return true;
@@ -139,6 +161,7 @@ const hasTooCloseNeighbor = (
 
 interface ScatterCtx {
   readonly rule: WorldScatterSpec;
+  readonly propRadius: number;
   readonly source: WorldSourceUnit;
   readonly settlements: readonly WorldCompiledSettlement[];
   readonly roads: readonly WorldCompiledRoad[];
@@ -149,6 +172,7 @@ interface ScatterCtx {
   readonly riverMask: Float32Array;
   readonly waterLevel: Float32Array;
   readonly gridSize: number;
+  readonly landUse: WorldLandUseMask;
 }
 
 const expandClusterGrove = (
@@ -283,10 +307,12 @@ export const generateWorldScatter = (
   riverMask: Float32Array,
   waterLevel: Float32Array,
   gridSize: number,
+  landUse: WorldLandUseMask,
 ): readonly WorldScatterInstance[] =>
   source.scatters.flatMap((rule) =>
     scatterSingleRule({
       rule,
+      propRadius: scatterPropRadius(rule.asset),
       source,
       settlements,
       roads,
@@ -297,5 +323,6 @@ export const generateWorldScatter = (
       riverMask,
       waterLevel,
       gridSize,
+      landUse,
     }),
   );

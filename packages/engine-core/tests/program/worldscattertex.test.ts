@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
+import { decodePngBytesRgba } from '../../src';
 import {
   buildWorldGltfBundle,
   type WorldGltfBundle,
 } from '../../src/export/targets/gltf/world/worldGltf';
 import {
   ATLAS_TILE_UV_RECTS,
+  TERRAIN_ATLAS_SPEC,
+  buildTerrainPbrAtlas,
   propRoleSlotIndex,
 } from '../../src/export/targets/gltf/world/worldAtlas';
 import { PROP_SURFACE_ROLES } from '../../src/export/targets/gltf/world/worldAtlasPbr';
@@ -14,7 +17,10 @@ import {
   hashString,
   type VoxelGrid,
 } from '../../src/export/targets/gltf/world/worldPropShapes';
-import { buildProceduralPropGeometry } from '../../src/export/targets/gltf/world/worldPropVoxels';
+import {
+  PROP_TEXELS_PER_METER,
+  buildProceduralPropGeometry,
+} from '../../src/export/targets/gltf/world/worldPropVoxels';
 import { buildVillagePropGrid } from '../../src/export/targets/gltf/world/worldVillageProps';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
@@ -309,6 +315,65 @@ const run = async (): Promise<void> => {
   }
   const oakGeom = buildProceduralPropGeometry('oak_tree');
   assert.equal(oakGeom.uvs.length / 2, oakGeom.positions.length / 3);
+
+  // Permanent CI gate: 16px/m world-scale UV density + crisp high-contrast bark/leaf PBR tiles.
+  for (const asset of [
+    'oak_tree',
+    'pine_tree',
+    'birch_tree',
+    'palm_tree',
+    'dead_tree',
+    'berry_shrub',
+  ]) {
+    const g = buildProceduralPropGeometry(asset);
+    for (let t = 0; t + 2 < g.indices.length; t += 3) {
+      const [i0, i1, i2] = [g.indices[t]!, g.indices[t + 1]!, g.indices[t + 2]!];
+      const worldEdge = Math.hypot(
+        g.positions[i1 * 3]! - g.positions[i0 * 3]!,
+        g.positions[i1 * 3 + 1]! - g.positions[i0 * 3 + 1]!,
+        g.positions[i1 * 3 + 2]! - g.positions[i0 * 3 + 2]!,
+      );
+      const texEdge = Math.hypot(
+        (g.uvs[i1 * 2]! - g.uvs[i0 * 2]!) * TERRAIN_ATLAS_SPEC.width,
+        (g.uvs[i1 * 2 + 1]! - g.uvs[i0 * 2 + 1]!) * TERRAIN_ATLAS_SPEC.height,
+      );
+      const density = texEdge / Math.max(1e-4, worldEdge);
+      assert.ok(
+        density >= PROP_TEXELS_PER_METER * 0.85 && density <= PROP_TEXELS_PER_METER * 1.15,
+        `${asset} texel density ${density.toFixed(2)}px/m outside 16px/m target`,
+      );
+      void i2;
+    }
+  }
+  const atlas = buildTerrainPbrAtlas();
+  const baseImg = decodePngBytesRgba(atlas.baseColorPng)!;
+  const normImg = decodePngBytesRgba(atlas.normalPng)!;
+  for (const role of [
+    'prop_bark',
+    'prop_bark_pale',
+    'prop_leaf_broad',
+    'prop_leaf_needle',
+    'prop_leaf_frond',
+  ] as const) {
+    const slot = propRoleSlotIndex(role);
+    const x0 = Math.round(ATLAS_TILE_UV_RECTS[slot * 4]! * baseImg.width);
+    const y0 = Math.round(ATLAS_TILE_UV_RECTS[slot * 4 + 1]! * baseImg.height);
+    let [lo, hi, maxSlope] = [255, 0, 0];
+    for (let y = 0; y < TERRAIN_ATLAS_SPEC.tilePx; y += 1) {
+      for (let x = 0; x < TERRAIN_ATLAS_SPEC.tilePx; x += 1) {
+        const off = ((y0 + y) * baseImg.width + x0 + x) * 4;
+        lo = Math.min(lo, baseImg.rgba[off]!);
+        hi = Math.max(hi, baseImg.rgba[off]!);
+        maxSlope = Math.max(
+          maxSlope,
+          Math.hypot(normImg.rgba[off]! / 255 - 0.5, normImg.rgba[off + 1]! / 255 - 0.5),
+        );
+      }
+    }
+    assert.ok(hi - lo >= 100, `${role} contrast ${hi - lo} must be >= 100`);
+    assert.ok(maxSlope >= 0.08, `${role} normal relief ${maxSlope.toFixed(3)} must be >= 0.08`);
+  }
+
   console.log(
     'worldscattertex: all forest + village scatter GLBs carry valid UVs, tangents, and shared PBR atlas',
   );

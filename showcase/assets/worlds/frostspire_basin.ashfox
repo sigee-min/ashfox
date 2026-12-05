@@ -54,8 +54,14 @@ world frostspire_basin {
     radius = 22;
     safe_zone = 26;
     flatten { blend = 14; }
-    place tavern as north_tavern { offset = (-10, 0, -4); facing = south; }
-    place blacksmith as vale_forge { offset = (8, 0, 4); facing = west; }
+    plan = main_street;
+    center = well;
+    dressing = high;
+    buildings {
+      tavern as north_tavern { offset = (-10, 0, -4); facing = south; }
+      blacksmith as vale_forge { offset = (8, 0, 4); facing = west; }
+      storybook_cottage as vale_cottage;
+    }
   }
 
   settlement spire_outpost {

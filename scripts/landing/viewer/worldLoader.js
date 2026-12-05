@@ -81,14 +81,17 @@ const placeSettlementStructures = async (manifest, structures, signal) => {
   return group;
 };
 
-const attachFloraWindHook = (root, timeUniform) => {
+const attachFloraWindHook = (root, floraUniforms) => {
   root.traverse((obj) => {
     if (!obj.isMesh) return;
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     for (const mat of mats) {
       if (!mat || mat.name !== 'world_flora_mask') continue;
       const cfg = mat.userData?.ashfoxFlora;
-      if (!cfg?.windSway || mat.userData.__ashfoxFloraBound) continue;
+      if (!cfg?.windSway) continue;
+      const timeUniform = (mat.userData.__ashfoxFloraTime ??= { value: 0 });
+      floraUniforms.add(timeUniform);
+      if (mat.userData.__ashfoxFloraBound) continue;
       mat.userData.__ashfoxFloraBound = true;
       const amp = typeof cfg.swayAmplitude === 'number' ? cfg.swayAmplitude : 0.08;
       const freq = typeof cfg.swayFrequency === 'number' ? cfg.swayFrequency : 1.6;
@@ -173,14 +176,15 @@ export const loadWorldFromManifestUrl = async (
     heightMax: manifest.heightMax ?? 90,
     worldState: manifest.worldState || null,
   };
-  const floraTime = { value: 0 };
+  const floraUniforms = new Set();
   for (const part of loaded) {
     part.scene.name = part.name;
-    attachFloraWindHook(part.scene, floraTime);
+    attachFloraWindHook(part.scene, floraUniforms);
     root.add(part.scene);
   }
   root.userData.updateFlora = (dt) => {
-    if (dt > 0) floraTime.value += dt;
+    if (!(dt > 0)) return;
+    for (const u of floraUniforms) u.value += dt;
   };
   root.add(await structuresPromise);
   await heightsPromise;

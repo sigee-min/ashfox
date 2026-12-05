@@ -6,8 +6,10 @@ import type {
 } from '../../../project/world/contract';
 import { isInsideWorldSquare } from '../../../project/world/validate';
 import type { WorldCompiledPlacement } from '../contract';
-import { placementCorners, placementLocalOffset } from '../footprint';
+import { distToPlacementBox, placementCorners } from '../footprint';
 import { sampleGridBilinear } from '../noise';
+
+export { distToPlacementBox };
 
 export type Xz = readonly [number, number];
 
@@ -65,17 +67,6 @@ export const doorThresholdOf = (
   const rad = (facingDeg * Math.PI) / 180;
   const reach = footprint[1] * 0.5 + offsetM;
   return [center[0] + Math.sin(rad) * reach, center[1] + Math.cos(rad) * reach];
-};
-
-export const distToPlacementBox = (
-  p: Pick<WorldCompiledPlacement, 'position' | 'facingDeg' | 'footprint'>,
-  wx: number,
-  wz: number,
-): number => {
-  const [lx, lz] = placementLocalOffset(p, wx, wz);
-  const dx = Math.max(0, Math.abs(lx) - p.footprint[0] * 0.5);
-  const dz = Math.max(0, Math.abs(lz) - p.footprint[1] * 0.5);
-  return Math.hypot(dx, dz);
 };
 
 export const gridCellIndex = (env: VillageTerrainEnv, wx: number, wz: number): number => {

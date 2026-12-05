@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { decodePngBytesRgba } from '../../src';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { isPointInPlacement } from '../../src/compiler/world/footprint';
+import { isVillageOrBuildingLandUse, landUseAt } from '../../src/compiler/world/landUse';
 import {
   buildWorldGltfBundle,
   type WorldGltfBundle,
@@ -233,10 +234,21 @@ const verifyFloraAndAo = (product: WorldProduct, bundle: WorldGltfBundle): void 
     assert.ok(floraPrim.attributes.COLOR_0 !== undefined, 'flora carries linear COLOR_0 tint');
 
     const fPos = readVec(doc, bin, floraPrim.attributes.POSITION!, 3);
+    const fNrm = readVec(doc, bin, floraPrim.attributes.NORMAL!, 3);
     const fUv = readVec(doc, bin, floraPrim.attributes.TEXCOORD_0!, 2);
     const stepM = worldLod0ColumnGrid(hf).step;
     for (let i = 0; i < fPos.length / 3; i += 1) {
       const [wx, wy, wz] = [fPos[i * 3]!, fPos[i * 3 + 1]!, fPos[i * 3 + 2]!];
+      const [nx, ny, nz] = [fNrm[i * 3]!, fNrm[i * 3 + 1]!, fNrm[i * 3 + 2]!];
+      assert.ok(Math.abs(Math.hypot(nx, ny, nz) - 1) < 1e-3, 'flora normal unit length');
+      assert.ok(ny >= 0.96, `flora normal upward-biased spherical (got ny=${ny})`);
+      if (product.landUse) {
+        assert.equal(
+          isVillageOrBuildingLandUse(landUseAt(product.landUse, wx, wz)),
+          false,
+          `flora inside village/building zone at (${wx}, ${wz})`,
+        );
+      }
       const cx = lodColumnCentre(hf, wx, stepM);
       const cz = lodColumnCentre(hf, wz, stepM);
       const gIdx = columnGridIndex(hf, cx, cz);

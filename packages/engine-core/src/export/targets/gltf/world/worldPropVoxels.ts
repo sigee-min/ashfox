@@ -12,6 +12,7 @@ import {
   type VertexColorWriter,
 } from '../../../../textures/vertexColor';
 import { propRoleUvRect } from './worldAtlas';
+import { TERRAIN_TILE_PX } from './worldAtlasSpec';
 import type { PropSurfaceRole } from './worldAtlasPbr';
 import { blockOrientation, orientTileLocal, worldBlockHash } from './worldBlockHash';
 import {
@@ -184,7 +185,41 @@ const faceUvOrientation = (
   return blockOrientation(h);
 };
 
-/** Emits one exposed voxel face: atlas slot UVs, linear albedo x per-corner AO, and AO-split quad. */
+const LEAF_ROLES: ReadonlySet<PropSurfaceRole> = new Set<PropSurfaceRole>([
+  'prop_leaf_broad',
+  'prop_leaf_needle',
+  'prop_leaf_frond',
+]);
+
+/** World-scale texel density for scatter props (16 texels/metre inside each 32px tile slot). */
+export const PROP_TEXELS_PER_METER = 16;
+
+const modPos = (v: number, m: number): number => ((v % m) + m) % m;
+
+const faceSubRectUv = (
+  lu: number,
+  lv: number,
+  cell: readonly [number, number, number],
+  d: readonly [number, number, number],
+  voxelSizeM: number,
+  role: PropSurfaceRole,
+  orient: number,
+): readonly [number, number] => {
+  const frac = Math.min(1, (voxelSizeM * PROP_TEXELS_PER_METER) / TERRAIN_TILE_PX);
+  const steps = Math.max(1, Math.floor(1 / frac));
+  const [cu, cv] =
+    d[1] !== 0 ? [cell[0], cell[2]] : d[2] !== 0 ? [cell[0], cell[1]] : [cell[2], cell[1]];
+  const su0 = modPos(cu, steps) * frac;
+  const sv0 = modPos(cv, steps) * frac;
+  if (d[1] === 0 && DIRECTIONAL_ROLES.has(role)) {
+    const mu = orient & 4 ? 1 - lu : lu;
+    return [su0 + frac * mu, 1 - sv0 - frac * (1 - lv)];
+  }
+  const [oa, ob] = orientTileLocal(lu, lv, orient);
+  return [su0 + frac * oa, sv0 + frac * ob];
+};
+
+/** Emits one exposed voxel face: 16px/m sub-rected atlas UVs, non-muddy linear albedo x AO, and AO-split quad. */
 const emitVoxelFace = (
   draft: PropMeshDraft,
   grid: VoxelGrid,
@@ -200,6 +235,7 @@ const emitVoxelFace = (
   const [u0, v0, u1, v1] = propRoleUvRect(role);
   const [du, dv] = [u1 - u0, v1 - v0];
   const orient = faceUvOrientation(role, face.d[1], x, y, z, faceIdx);
+  const isLeaf = LEAF_ROLES.has(role);
   face.c.forEach((c, i) => {
     draft.positions.push(
       (x + c[0] - 0.5) * grid.size,
@@ -208,9 +244,11 @@ const emitVoxelFace = (
     );
     draft.normals.push(face.d[0], face.d[1], face.d[2]);
     const [lu, lv] = face.uv[i]!;
-    const [ra, rb] = orientTileLocal(lu, lv, orient);
+    const [ra, rb] = faceSubRectUv(lu, lv, cell, face.d, grid.size, role, orient);
     draft.uvs.push(u0 + du * ra, v0 + dv * rb);
-    draft.colors.corner(albedo, VOXEL_AO_CURVE[ao[i]!]);
+    const rawAo = VOXEL_AO_CURVE[ao[i]!]!;
+    const aoFactor = isLeaf ? 0.65 + 0.35 * rawAo : 0.5 + 0.5 * rawAo;
+    draft.colors.corner(albedo, aoFactor);
   });
   const quad = aoQuadFlip(ao[0]!, ao[1]!, ao[2]!, ao[3]!) ? [0, 1, 3, 1, 2, 3] : [0, 1, 2, 0, 2, 3];
   for (const corner of quad) draft.indices.push(base + corner);
