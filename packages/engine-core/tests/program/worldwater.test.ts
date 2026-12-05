@@ -253,7 +253,10 @@ const runNarrowRiverDepthChecks = (): void => {
       );
       interiorDepths += 1;
     } else if (Math.abs(vx - 1) < 1e-4 || Math.abs(vx - 3) < 1e-4) {
-      assert.equal(depths[v], 0, `bank vertex (${vx},${vz}) must have depth=0 for shore foam`);
+      assert.ok(
+        depths[v]! >= 0.35,
+        `narrow river bank vertex (${vx},${vz}) depth=${depths[v]} < 0.35`,
+      );
       bankDepths += 1;
     }
   }
