@@ -1,8 +1,5 @@
 /**
- * Deterministic voxel-cluster proxies for world scatter and POI instances. Each asset
- * id maps to a species silhouette (oak, birch, conifer, palm, dead snag, shrub, mossy
- * boulder, village dressing) built from small voxels with per-cell PropSurfaceRole and
- * sRGB tint, emitting atlas-mapped TEXCOORD_0 UVs and linear albedo * corner AO.
+ * Deterministic voxel-trunk + botanical alpha-cutout canopy builders for world scatter and POI props.
  */
 import { voxelAoLevel, aoQuadFlip, VOXEL_AO_CURVE } from '../../../../math/voxelAo';
 import { toLinear, type LinearRgb, type SrgbRgb } from '../../../../textures/colorSpace';
@@ -15,12 +12,15 @@ import { propRoleUvRect } from './worldAtlas';
 import { TERRAIN_TILE_PX } from './worldAtlasSpec';
 import type { PropSurfaceRole } from './worldAtlasPbr';
 import { blockOrientation, orientTileLocal, worldBlockHash } from './worldBlockHash';
+import { floraCellUvRect } from './worldFloraTex';
 import {
+  buildSpeciesCanopy,
   buildSpeciesGrid,
   classifyPropAsset,
   createRng,
   hashString,
   voxelKey,
+  type BotanicalCard,
   type PropCell,
   type VoxelGrid,
 } from './worldPropShapes';
@@ -34,6 +34,15 @@ export interface PropGeometry {
   readonly uvs: readonly number[];
   readonly colors: LinearVertexColors;
   readonly indices: readonly number[];
+}
+
+interface PropFoliageGeometry extends PropGeometry {
+  readonly uv1: readonly number[];
+}
+
+interface PropGeometryBundle {
+  readonly trunk: PropGeometry;
+  readonly foliage: PropFoliageGeometry | null;
 }
 
 const DIRECTIONAL_ROLES: ReadonlySet<PropSurfaceRole> = new Set<PropSurfaceRole>([
@@ -142,7 +151,6 @@ const isPropCell = (cell: PropCell | SrgbRgb): cell is PropCell => !Array.isArra
 const occupied = (grid: VoxelGrid, x: number, y: number, z: number): 0 | 1 =>
   grid.cells.has(voxelKey(x, y, z)) ? 1 : 0;
 
-/** AO level at one face corner: occupancy of the two edge and one diagonal cells beyond the face. */
 const cornerAo = (
   grid: VoxelGrid,
   x: number,
@@ -191,8 +199,8 @@ const LEAF_ROLES: ReadonlySet<PropSurfaceRole> = new Set<PropSurfaceRole>([
   'prop_leaf_frond',
 ]);
 
-/** World-scale texel density for scatter props (16 texels/metre inside each 32px tile slot). */
-export const PROP_TEXELS_PER_METER = 16;
+/** World-scale texel density for scatter props (64 texels/metre inside each 128px tile slot). */
+export const PROP_TEXELS_PER_METER = 64;
 
 const modPos = (v: number, m: number): number => ((v % m) + m) % m;
 
@@ -206,6 +214,11 @@ const faceSubRectUv = (
   orient: number,
 ): readonly [number, number] => {
   const frac = Math.min(1, (voxelSizeM * PROP_TEXELS_PER_METER) / TERRAIN_TILE_PX);
+  if (role === 'prop_bark_top') {
+    const [oa, ob] = orientTileLocal(lu, lv, orient);
+    const pad = 0.5 - frac * 0.5;
+    return [pad + frac * oa, pad + frac * ob];
+  }
   const steps = Math.max(1, Math.floor(1 / frac));
   const [cu, cv] =
     d[1] !== 0 ? [cell[0], cell[2]] : d[2] !== 0 ? [cell[0], cell[1]] : [cell[2], cell[1]];
@@ -219,17 +232,18 @@ const faceSubRectUv = (
   return [su0 + frac * oa, sv0 + frac * ob];
 };
 
-/** Emits one exposed voxel face: 16px/m sub-rected atlas UVs, non-muddy linear albedo x AO, and AO-split quad. */
 const emitVoxelFace = (
   draft: PropMeshDraft,
   grid: VoxelGrid,
   cell: readonly [number, number, number],
-  role: PropSurfaceRole,
+  baseRole: PropSurfaceRole,
   albedo: LinearRgb,
   face: (typeof FACES)[number],
   faceIdx: number,
 ): void => {
   const [x, y, z] = cell;
+  const role: PropSurfaceRole =
+    face.d[1] === 1 && baseRole === 'prop_bark' ? 'prop_bark_top' : baseRole;
   const base = draft.positions.length / 3;
   const ao = face.c.map((c) => cornerAo(grid, x, y, z, face.d, c));
   const [u0, v0, u1, v1] = propRoleUvRect(role);
@@ -247,8 +261,7 @@ const emitVoxelFace = (
     const [ra, rb] = faceSubRectUv(lu, lv, cell, face.d, grid.size, role, orient);
     draft.uvs.push(u0 + du * ra, v0 + dv * rb);
     const rawAo = VOXEL_AO_CURVE[ao[i]!]!;
-    const aoFactor = isLeaf ? 0.68 + 0.32 * rawAo : rawAo;
-    draft.colors.corner(albedo, aoFactor);
+    draft.colors.corner(albedo, isLeaf ? 0.68 + 0.32 * rawAo : rawAo);
   });
   const quad = aoQuadFlip(ao[0]!, ao[1]!, ao[2]!, ao[3]!) ? [0, 1, 3, 1, 2, 3] : [0, 1, 2, 0, 2, 3];
   for (const corner of quad) draft.indices.push(base + corner);
@@ -266,7 +279,7 @@ const emitCellFaces = (
     const face = FACES[f]!;
     const [dx, dy, dz] = face.d;
     if (grid.cells.has(voxelKey(cell[0] + dx, cell[1] + dy, cell[2] + dz))) continue;
-    if (dy === -1 && cell[1] === 0) continue; // ground contact face is never visible
+    if (dy === -1 && cell[1] === 0) continue;
     emitVoxelFace(draft, grid, cell, role, albedo, face, f);
   }
 };
@@ -288,14 +301,105 @@ export const meshVoxelGrid = (grid: VoxelGrid): PropGeometry => {
   return { positions, normals, uvs, colors: colors.finish(), indices };
 };
 
-const geometryCache = new Map<string, PropGeometry>();
+const cross3 = (
+  a: readonly [number, number, number],
+  b: readonly [number, number, number],
+): readonly [number, number, number] => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
 
-/** Builds (and memoises) the instanced proxy geometry for a scatter or POI asset id. */
-export const buildProceduralPropGeometry = (asset: string): PropGeometry => {
-  const cached = geometryCache.get(asset);
+const norm3 = (v: readonly [number, number, number]): readonly [number, number, number] => {
+  const len = Math.hypot(v[0], v[1], v[2]) || 1;
+  return [v[0] / len, v[1] / len, v[2] / len];
+};
+
+const emitCard = (
+  card: BotanicalCard,
+  pos: number[],
+  nrm: number[],
+  uvs: number[],
+  uv1: number[],
+  cols: VertexColorWriter,
+  idx: number[],
+): void => {
+  const dir = norm3([
+    card.tip[0] - card.origin[0],
+    card.tip[1] - card.origin[1],
+    card.tip[2] - card.origin[2],
+  ]);
+  const ref: readonly [number, number, number] = Math.abs(dir[1]) > 0.92 ? [1, 0, 0] : [0, 1, 0];
+  const r = norm3(cross3(dir, ref));
+  const u = norm3(cross3(r, dir));
+  const [cr, sr] = [Math.cos(card.rollRad), Math.sin(card.rollRad)];
+  const side: readonly [number, number, number] = [
+    (r[0] * cr + u[0] * sr) * card.halfWidth,
+    (r[1] * cr + u[1] * sr) * card.halfWidth,
+    (r[2] * cr + u[2] * sr) * card.halfWidth,
+  ];
+  const cardN = norm3([
+    u[0] * cr - r[0] * sr + dir[0] * 0.35,
+    u[1] * cr - r[1] * sr + 0.85,
+    u[2] * cr - r[2] * sr + dir[2] * 0.35,
+  ]);
+  const base = pos.length / 3;
+  const [u0, v0, u1, v1] = floraCellUvRect(card.cell);
+  pos.push(
+    card.origin[0] - side[0],
+    card.origin[1] - side[1],
+    card.origin[2] - side[2],
+    card.origin[0] + side[0],
+    card.origin[1] + side[1],
+    card.origin[2] + side[2],
+    card.tip[0] + side[0],
+    card.tip[1] + side[1],
+    card.tip[2] + side[2],
+    card.tip[0] - side[0],
+    card.tip[1] - side[1],
+    card.tip[2] - side[2],
+  );
+  for (let i = 0; i < 4; i += 1) nrm.push(cardN[0], cardN[1], cardN[2]);
+  uvs.push(u0, v1, u1, v1, u1, v0, u0, v0);
+  uv1.push(0, 0, 0, 0, 0, card.swayWeight, 0, card.swayWeight);
+  cols.corner(card.innerTint, 1, 1);
+  cols.corner(card.innerTint, 1, 1);
+  cols.corner(card.outerTint, 1, 1);
+  cols.corner(card.outerTint, 1, 1);
+  idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+};
+
+/** Meshes alpha-cutout botanical canopy cards with wind sway UV1 and interior core shading. */
+const meshBotanicalCards = (cards: readonly BotanicalCard[]): PropFoliageGeometry | null => {
+  if (cards.length === 0) return null;
+  const [positions, normals, uvs, uv1, indices]: [
+    number[],
+    number[],
+    number[],
+    number[],
+    number[],
+  ] = [[], [], [], [], []];
+  const colors = createVertexColorWriter(4);
+  for (const card of cards) emitCard(card, positions, normals, uvs, uv1, colors, indices);
+  return { positions, normals, uvs, uv1, colors: colors.finish(), indices };
+};
+
+const bundleCache = new Map<string, PropGeometryBundle>();
+
+/** Builds (and memoises) grounded voxel trunk + botanical canopy card geometry for a prop asset. */
+export const buildProceduralPropBundle = (asset: string): PropGeometryBundle => {
+  const cached = bundleCache.get(asset);
   if (cached) return cached;
-  const grid = buildVillagePropGrid(asset) ?? buildSpeciesGrid(asset, createRng(hashString(asset)));
-  const geom = meshVoxelGrid(grid);
-  geometryCache.set(asset, geom);
-  return geom;
+  const villageGrid = buildVillagePropGrid(asset);
+  if (villageGrid) {
+    const bundle: PropGeometryBundle = { trunk: meshVoxelGrid(villageGrid), foliage: null };
+    bundleCache.set(asset, bundle);
+    return bundle;
+  }
+  const seed = hashString(asset);
+  const trunk = meshVoxelGrid(buildSpeciesGrid(asset, createRng(seed)));
+  const foliage = meshBotanicalCards(buildSpeciesCanopy(asset, createRng(seed ^ 0x9e3779b9)));
+  const bundle: PropGeometryBundle = { trunk, foliage };
+  bundleCache.set(asset, bundle);
+  return bundle;
 };

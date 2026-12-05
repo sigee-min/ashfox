@@ -28,6 +28,7 @@ import { buildVoxelRegionMesh, type VoxelRegionMesh } from './worldMesh';
 import {
   appendChunkScatterNodes,
   buildScatterMaterial,
+  buildTreeFoliageMaterial,
   expandScatterBounds,
   type InstancedWorldProp,
 } from './worldScatter';
@@ -253,6 +254,44 @@ const buildLodMeshes = (
   };
 };
 
+const appendFoliageScatter = (
+  props: readonly InstancedWorldProp[],
+  writer: GltfBinaryWriter,
+  meshes: GltfMesh[],
+  nodes: GltfNode[],
+  children: number[],
+  scatterMatIdx: number,
+  slots: ReturnType<typeof buildChunkMaterials>,
+): boolean => {
+  if (scatterMatIdx < 0) return false;
+  let foliageMatIdx = -1;
+  const ensureFoliageMatIdx = (): number => {
+    if (foliageMatIdx < 0) {
+      foliageMatIdx = slots.materials.push(buildTreeFoliageMaterial(FLORA_BASE_TEXTURE_INDEX)) - 1;
+    }
+    return foliageMatIdx;
+  };
+  return appendChunkScatterNodes(
+    props,
+    writer,
+    meshes,
+    nodes,
+    children,
+    scatterMatIdx,
+    ensureFoliageMatIdx,
+  );
+};
+
+const countLod0DrawCalls = (
+  meshes: readonly GltfMesh[],
+  lod0Mesh: ChunkLodMeshes,
+  scatterStart: number,
+): number =>
+  meshes[lod0Mesh.terrain]!.primitives.length +
+  (lod0Mesh.water >= 0 ? meshes[lod0Mesh.water]!.primitives.length : 0) +
+  (lod0Mesh.flora >= 0 ? meshes[lod0Mesh.flora]!.primitives.length : 0) +
+  meshes.slice(scatterStart).reduce((s, m) => s + m.primitives.length, 0);
+
 const encodeChunkGlbBytes = (
   cx: number,
   cz: number,
@@ -285,10 +324,16 @@ const encodeChunkGlbBytes = (
     lods.distances,
     chunkBoundingSphere(boundsMin, boundsMax),
   );
-  const usesInstancing =
-    scatterMatIdx >= 0
-      ? appendChunkScatterNodes(props, writer, meshes, nodes, children, scatterMatIdx)
-      : false;
+  const scatterStart = meshes.length;
+  const usesInstancing = appendFoliageScatter(
+    props,
+    writer,
+    meshes,
+    nodes,
+    children,
+    scatterMatIdx,
+    slots,
+  );
   nodes[0]!.children = children;
   const doc = buildChunkGltfDoc(cx, cz, writer, nodes, meshes, slots, slots.materials, {
     usesInstancing,
@@ -302,6 +347,7 @@ const encodeChunkGlbBytes = (
   return {
     glbBytes: buildGlb(doc, writer.toUint8Array()),
     lodVertices: [verts(lodMeshes[0]), verts(lodMeshes[1]), verts(lodMeshes[2])] as const,
+    drawCallsLod0: countLod0DrawCalls(meshes, lodMeshes[0], scatterStart),
   };
 };
 
@@ -327,7 +373,7 @@ export const buildSingleChunkGlb = (
     [originX + chunkSize, heightMax, originZ + chunkSize],
   );
   const resolved = settings ? resolveSettings(settings) : DEFAULT_ASHFOX_SETTINGS;
-  const { glbBytes, lodVertices } = encodeChunkGlbBytes(
+  const { glbBytes, lodVertices, drawCallsLod0 } = encodeChunkGlbBytes(
     cx,
     cz,
     lods,
@@ -337,7 +383,5 @@ export const buildSingleChunkGlb = (
     resolved.water,
     resolved.world.aoStrength,
   );
-  const drawCallsLod0 =
-    (lods.lod0.water ? 2 : 1) + (lods.lod0.flora ? 1 : 0) + new Set(props.map((s) => s.asset)).size;
   return { glbBytes, lodVertices, drawCallsLod0, boundsMin, boundsMax };
 };

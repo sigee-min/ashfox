@@ -49,7 +49,7 @@ type SectionSchema<T extends object> = {
 };
 
 const BLOCKS_SCHEMA: SectionSchema<AshfoxBlockSettings> = {
-  tilePx: enumField<BlockTilePx>([16, 32, 64], '16 | 32 | 64'),
+  tilePx: enumField<BlockTilePx>([16, 32, 64, 128], '16 | 32 | 64 | 128'),
   maxColors: numberField(2, 32, true),
   noiseStrength: numberField(0, 1),
   groundContrastMax: numberField(0.02, 0.5),

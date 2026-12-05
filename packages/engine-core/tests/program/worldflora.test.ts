@@ -147,8 +147,8 @@ const verifyTextures = (bundle: WorldGltfBundle): void => {
   assert.equal(aoImg.rgba[(aoImg.width - 1) * 4], 255);
 
   const floraImg = decodePngRgba(floraTex.bytes);
-  assert.equal(floraImg.width, 256);
-  assert.equal(floraImg.height, 256);
+  assert.equal(floraImg.width, 1024);
+  assert.equal(floraImg.height, 1024);
   let opaqueCount = 0;
   let bledBorderCount = 0;
   for (let i = 0; i < floraImg.rgba.length; i += 4) {

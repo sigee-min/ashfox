@@ -1,8 +1,10 @@
-import type { SpritePixelEvidence } from '../../../../compiler/sprite/contract';
-import { DEFAULT_ASHFOX_SETTINGS, type AshfoxBlockSettings } from '../../../../settings';
+import {
+  DEFAULT_ASHFOX_SETTINGS,
+  type AshfoxBlockSettings,
+  type BlockTilePx,
+} from '../../../../settings';
 import {
   PROP_SURFACE_ROLES,
-  PROP_TILE_SPECS,
   synthesizePropTileSurface,
   type PropSurfaceRole,
 } from './worldPropTiles';
@@ -47,7 +49,6 @@ export type TerrainTileModule =
   | 'cave'
   | 'wood';
 
-// Block tiles carry three 32x32 channels each, so modules stay small enough for the source bound.
 export const TILE_STD_MODULE: Readonly<Record<string, TerrainTileModule>> = {
   grass_top: 'earth',
   dirt: 'earth',
@@ -86,48 +87,26 @@ export const TILE_STD_MODULE: Readonly<Record<string, TerrainTileModule>> = {
 export const familyWindow = (dir: 1 | -1, col: number, rowUp: number): number =>
   (((dir * col + 2 * rowUp) % FAMILY_WINDOWS) + FAMILY_WINDOWS) % FAMILY_WINDOWS;
 
-/** Authored source-resolution surface of one tile: albedo, height and roughness per pixel. */
+/** Procedural source-resolution surface of one tile: albedo, height, cavity AO, and roughness. */
 export interface TileSurface {
   readonly size: number;
   readonly rgba: Uint8Array;
   readonly height: Float32Array;
+  readonly ao: Float32Array;
   readonly roughness: Float32Array;
-  /** Paint layer that produced each pixel. */
+  /** Semantic surface region per pixel. */
   readonly regions: readonly string[];
-  /** Whether every pixel carries authored height and roughness channels. */
+  /** Whether every pixel carries procedural height and roughness channels. */
   readonly authored: { readonly height: boolean; readonly roughness: boolean };
 }
 
-/** Reads authored height (flat when absent, never derived from colour) and roughness. */
-export const readTileSurface = (
-  rgba: Uint8Array,
-  size: number,
-  evidence: readonly (SpritePixelEvidence | null)[],
-  scalarRoughness: number,
-): TileSurface => {
-  const height = new Float32Array(size * size);
-  const roughness = new Float32Array(size * size);
-  const regions: string[] = [];
-  const authored = { height: true, roughness: true };
-  for (let i = 0; i < height.length; i += 1) {
-    const ev = evidence[i] ?? null;
-    height[i] = ev?.height ?? 0.5;
-    roughness[i] = ev?.roughness ?? scalarRoughness;
-    regions.push(ev?.layer ?? '');
-    authored.height &&= ev?.height !== undefined;
-    authored.roughness &&= ev?.roughness !== undefined;
-  }
-  return { size, rgba, height, roughness, regions, authored };
-};
-
 const mod = (v: number, n: number): number => ((v % n) + n) % n;
 
-const familyOf = (tile: string): readonly string[] | null => {
-  for (const members of Object.values(TERRAIN_TILE_FAMILIES)) {
-    if ((members as readonly string[]).includes(tile)) return members;
-  }
-  return null;
-};
+const TILE_FAMILY_MAP: ReadonlyMap<string, readonly string[]> = new Map(
+  Object.values(TERRAIN_TILE_FAMILIES).flatMap((members) =>
+    (members as readonly string[]).map((tile) => [tile, members] as const),
+  ),
+);
 
 /**
  * Resolves a possibly out-of-tile source pixel to the tile and pixel that continue the surface:
@@ -139,7 +118,7 @@ export const resolveTileTexel = (
   y: number,
   n: number,
 ): readonly [string, number, number] => {
-  const members = familyOf(tile);
+  const members = TILE_FAMILY_MAP.get(tile);
   if (members) {
     const k = Math.floor(y / n);
     const fx = mod(members.indexOf(tile) * n + x - 2 * n * k, FAMILY_WINDOWS * n);
@@ -150,18 +129,20 @@ export const resolveTileTexel = (
   return [tile, mod(x, n), mod(y, n)];
 };
 
-/** Populates `surfaces` and `metallic` maps with periodic PBR prop role tiles. */
+/** Populates `surfaces` and `metallic` maps with periodic continuous PBR prop role tiles. */
 export const appendPropTileSurfaces = (
   surfaces: Map<string, TileSurface>,
   metallic: Map<string, number>,
+  size: BlockTilePx = DEFAULT_ASHFOX_SETTINGS.blocks.tilePx,
 ): void => {
   for (const role of PROP_SURFACE_ROLES) {
-    surfaces.set(role, synthesizePropTileSurface(role));
-    metallic.set(role, PROP_TILE_SPECS[role].metallic);
+    const surface = synthesizePropTileSurface(role, size);
+    surfaces.set(role, surface);
+    metallic.set(role, surface.metallic);
   }
 };
 
-/** Tangent-space normals (OpenGL +Y) from the authored height field, Sobel at source resolution. */
+/** Tangent-space normals (OpenGL +Y) from the procedural height field, Sobel at source resolution. */
 export const tileSurfaceNormals = (
   tile: string,
   surfaces: ReadonlyMap<string, TileSurface>,

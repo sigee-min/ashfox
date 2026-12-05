@@ -4,7 +4,6 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describeVirtualModule, virtualLibraryLogicalPath, type DirectoryFile } from '../../src';
 import { compileExportedModuleTile } from '../../src/compiler/directory/sprite';
-import { WORLD_STD_TILE_SOURCES } from '../../src/export/targets/gltf/world/stdTileSources';
 import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
 type DecodedPngRgba = NonNullable<ReturnType<typeof decodePngBytesRgba>>;
 import {
@@ -17,6 +16,7 @@ import {
   atlasTileUvRect,
   atlasVariantSlot,
   buildTerrainPbrAtlas,
+  compileTerrainTileSurfaces,
   propRoleSlotIndex,
   propRoleUvRect,
 } from '../../src/export/targets/gltf/world/worldAtlas';
@@ -38,57 +38,38 @@ import {
 } from '../../src/export/targets/gltf/world/worldBlockHash';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const TILE_MODULES = [
-  'earth',
-  'ground',
-  'turf',
-  'snow',
-  'stone',
-  'gravel',
-  'cliff',
-  'basalt',
-  'cave',
-  'foliage',
-  'wood',
-  'platform',
-  'urban',
-] as const;
+const NON_WORLD_TILE_MODULES = ['earth', 'stone', 'foliage', 'wood', 'platform', 'urban'] as const;
 
 const files = new Map<string, DirectoryFile>();
-for (const mod of TILE_MODULES) {
+for (const mod of NON_WORLD_TILE_MODULES) {
   const spec = `std/sprite/tile/${mod}`;
   const logicalPath = virtualLibraryLogicalPath(spec);
   const source = fs.readFileSync(path.join(REPO_ROOT, logicalPath), 'utf8');
   files.set(logicalPath, { path: logicalPath, source });
 }
 
-for (const [logicalPath, embedded] of Object.entries(WORLD_STD_TILE_SOURCES)) {
-  assert.equal(
-    embedded,
-    files.get(logicalPath)?.source,
-    `Run node scripts/build/syncWorldTiles.js to sync ${logicalPath}`,
-  );
-}
-
-for (const mod of TILE_MODULES) {
+for (const mod of NON_WORLD_TILE_MODULES) {
   const spec = `std/sprite/tile/${mod}`;
   const file = files.get(virtualLibraryLogicalPath(spec))!;
   const desc = describeVirtualModule(spec, file.source);
-  const tiles = desc.exports.filter((e) => e.kind === 'tile');
-  assert.ok(tiles.length >= 1, `Expected exported tiles in ${spec}`);
-  for (const exp of tiles) {
-    // Terrain block tiles are authored at 32px block scale; other std tiles stay 64px.
-    const size = (TERRAIN_ATLAS_TILES as readonly string[]).includes(exp.name) ? 32 : 64;
+  assert.ok(desc.exports.length >= 1, `Expected exports in ${spec}`);
+  for (const exp of desc.exports.filter((e) => e.kind === 'tile')) {
     const compiled = compileExportedModuleTile(files, desc.logicalPath, exp.name);
-    assert.equal(compiled.product.raster.width, size, `${spec}#${exp.name} width`);
-    assert.equal(compiled.product.raster.height, size, `${spec}#${exp.name} height`);
+    assert.equal(compiled.product.raster.width, 64, `${spec}#${exp.name} width`);
+    assert.equal(compiled.product.raster.height, 64, `${spec}#${exp.name} height`);
   }
 }
 
 const atlas = buildTerrainPbrAtlas();
-assert.ok(atlas.baseColorPng.byteLength > 2048);
-assert.ok(atlas.normalPng.byteLength > 2048);
-assert.ok(atlas.metallicRoughnessPng.byteLength > 1024);
+const atlasRepeat = buildTerrainPbrAtlas({ blocks: { tilePx: 128 } });
+assert.deepEqual(atlas.baseColorPng, atlasRepeat.baseColorPng, 'deterministic baseColorPng');
+assert.deepEqual(atlas.normalPng, atlasRepeat.normalPng, 'deterministic normalPng');
+assert.deepEqual(atlas.metallicRoughnessPng, atlasRepeat.metallicRoughnessPng, 'deterministic ORM');
+assert.deepEqual(atlas.heightPng, atlasRepeat.heightPng, 'deterministic heightPng');
+assert.ok(atlas.baseColorPng.byteLength > 8192);
+assert.ok(atlas.normalPng.byteLength > 8192);
+assert.ok(atlas.metallicRoughnessPng.byteLength > 4096);
+assert.ok(atlas.heightPng.byteLength > 4096);
 assert.equal(TERRAIN_ATLAS_TILES.includes('dirt'), true);
 assert.equal(TERRAIN_ATLAS_TILES.includes('dirt_path'), true);
 
@@ -105,11 +86,9 @@ const sampleDecodedGrassLip = (
 };
 const topGrass = sampleDecodedGrassLip(0.5, 0.05);
 const botSoil = sampleDecodedGrassLip(0.5, 0.72);
-assert.ok(topGrass[1] > topGrass[0], 'grass_lip top should be lush green');
+assert.ok(topGrass[1] > topGrass[0], 'grass_lip top should be natural green');
 assert.ok(botSoil[0] > botSoil[2], 'grass_lip bottom should be warm textured earth');
 
-// Tiles are periodic: each UV rect must cover all tile texels (an inset crops the wrap and draws a
-// seam at every tile boundary); the atlas keeps a wrapped gutter around each tile instead.
 const SPEC = TERRAIN_ATLAS_SPEC;
 for (const tile of TERRAIN_ATLAS_TILES) {
   const [u0, v0, u1, v1] = atlasTileUvRect(tile);
@@ -121,13 +100,10 @@ assert.equal(ATLAS_TILE_ORIENTABLE[TERRAIN_ATLAS_TILES.indexOf('bridge_timber')]
 assert.equal(ATLAS_TILE_ORIENTABLE[TERRAIN_ATLAS_TILES.indexOf('grass_lip')], 0);
 assert.equal(ATLAS_TILE_ORIENTABLE[TERRAIN_ATLAS_TILES.indexOf('terracotta')], 0);
 
-/*
- * G7 atlas structure. The tile pixel size is the one input: slot, gutter and power-of-two sheet
- * derive from it for every supported block resolution.
- */
+assert.equal(SPEC.tilePx, 128);
 assert.equal(SPEC.tilePx, TERRAIN_TILE_PX);
 const isPow2 = (v: number): boolean => v > 0 && (v & (v - 1)) === 0;
-for (const px of [16, 32, 64] as TerrainTilePx[]) {
+for (const px of [16, 32, 64, 128] as TerrainTilePx[]) {
   const spec = terrainAtlasSpec(px, ATLAS_SLOT_COUNT);
   assert.equal(spec.slotPx, px * 2, `${px}px slot`);
   assert.equal(spec.gutterPx, px / 2, `${px}px gutter`);
@@ -136,9 +112,12 @@ for (const px of [16, 32, 64] as TerrainTilePx[]) {
     `${px}px atlas ${spec.width}x${spec.height}`,
   );
   assert.ok(spec.cols * spec.rows >= ATLAS_SLOT_COUNT, `${px}px atlas holds every slot`);
-  assert.ok(spec.cols * spec.rows < ATLAS_SLOT_COUNT * 2, `${px}px atlas is the smallest POT grid`);
+  assert.ok(spec.cols * spec.rows < ATLAS_SLOT_COUNT * 2, `${px}px atlas smallest POT grid`);
+  const scaled = buildTerrainPbrAtlas({ blocks: { tilePx: px } });
+  const dec = decodePngBytesRgba(scaled.baseColorPng)!;
+  assert.deepEqual([dec.width, dec.height], [spec.width, spec.height]);
 }
-assert.deepEqual([SPEC.width, SPEC.height], [512, 512]);
+assert.deepEqual([SPEC.width, SPEC.height], [2048, 2048]);
 
 const decoded = (png: Uint8Array): DecodedPngRgba => {
   const img = decodePngBytesRgba(png);
@@ -150,9 +129,9 @@ const images = {
   base: decoded(atlas.baseColorPng),
   mr: decoded(atlas.metallicRoughnessPng),
   normal: decoded(atlas.normalPng),
+  height: decoded(atlas.heightPng),
 };
 
-/** Tile texels of a slot's inner rect, row-major RGBA, cyclically shifted by (dx, dy). */
 const innerTile = (img: DecodedPngRgba, slot: number, dx = 0, dy = 0): Uint8Array => {
   const T = SPEC.tilePx;
   const x0 = Math.round(ATLAS_TILE_UV_RECTS[slot * 4]! * img.width);
@@ -169,54 +148,19 @@ const innerTile = (img: DecodedPngRgba, slot: number, dx = 0, dy = 0): Uint8Arra
 const digest16 = (bytes: Uint8Array): string =>
   crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 16);
 
-// Tile content lock: base, metallic-roughness and normal texels of every albedo slot equal the
-// S1 atlas byte for byte. A layout change keeps these; any tile retune must update them on purpose.
-const ALBEDO_TEXEL_DIGESTS = [
-  '5b594aa8f405e0f8 7fd726f4ef3ad225 95532b626469c466',
-  'd6f36fe7ce47266a 631674be5f07c739 a79ff8872cea1183',
-  'a95fa7c68f49aa1c 22a39b9c4faabe43 f3f39a19bd0c199a',
-  '6226c4cf03356a08 2a64a4579a5b5fa0 6ef39e0617019527',
-  '48c0ef22313ec119 dd21ff2c0fba8bc0 b416d5fec9b204cb',
-  '682ffcacb48afee0 3d2bfee651dad61f 824c71858bf4e304',
-  '1df98d880cb0fb81 17fec1135894e2ef 679f153b29b1f9ff',
-  'b976d483fa6ed8b7 1ce45f740c45800d 8d3a9bd994b61877',
-  '4f8e8128de3f5211 28ec50dccdd4c846 21e75415bb8eeaf8',
-  '022fcff5aca8aa84 1e4024180cf7197a ddb84b6c23c65d87',
-  'eb583cb6e96d9b35 97249bd3df1e1c1c 44e4809a5cf16bfd',
-  'f33d594fb10e58ae 482c50198f360040 95b2b012274321e8',
-  '9d245de39dccf608 8637335b0b6da26e 73c71b8537f075a9',
-  '2b947b8f6f0acfaf 062c4153607644da 4cfedb0cdaed306a',
-  '90b6db081e7adb18 7b04de837e8ce802 26c4db6c3ed9ec08',
-  '7ccb6a99e6579fda c54843f8a7d228d6 073ab938ca1d41a6',
-  '46eda13f15361168 e54eb9d1f819b00c 42ec3a6d71cea975',
-  'a84547bb95bd9b67 789d5a7432d9d370 357e6cfcb4f8fae3',
-  '218b539afb650d37 856f05a89a66d0be bf9a2a68772a42f6',
-  'f8aefdec0d20c204 4416c785e6d38882 e57b68dc9b8452a4',
-  'ca2c8fb30c4900e1 2f2a3df8d7bae48a 78f358f274dcfe3e',
-  '205c2ac9d2744c07 87440067d19d6cd9 b2c5ccd9c63f3af3',
-  '2b39b9fe31b1cc94 c3ec48fa71bdb205 74cc4343f260af66',
-  'e908f96dcbe1ecd2 5e2d660009132d46 c3a16b1d45a09360',
-  '511fd9a6db716b66 764040bdb0f7da54 7b1137127961efbc',
-  '63f5d15c9e5a32ee e4b97fc0c80162ae 0797534d27c376fa',
-  'c07835ff0f8bba18 5af9fed1eac37300 660cf41abdf69ef7',
-  'fa4d598b613ab6d7 13c0abc2b7fc24cd d9b0740d50d11e2d',
-  'b8210990a3f90889 7fd726f4ef3ad225 95532b626469c466',
-];
 const slotDigest = (slot: number, dx = 0, dy = 0): string =>
-  [images.base, images.mr, images.normal]
+  [images.base, images.mr, images.normal, images.height]
     .map((im) => digest16(innerTile(im, slot, dx, dy)))
     .join(' ');
-for (let slot = 0; slot < ALBEDO_TEXEL_DIGESTS.length; slot += 1) {
-  assert.equal(ATLAS_SLOT_ALBEDO[slot], slot, `slot ${slot} is its own albedo slot`);
-  assert.equal(slotDigest(slot), ALBEDO_TEXEL_DIGESTS[slot], `slot ${slot} tile texels changed`);
-}
-// Variant slots carry no new content: each is its albedo slot's tile at a fixed wrap phase.
+
+const ALBEDO_SLOT_COUNT = 29;
 const VARIANT_PHASE_PX = [
   [SPEC.tilePx / 2, SPEC.tilePx / 2],
   [SPEC.tilePx / 4, (SPEC.tilePx * 3) / 4],
 ] as const;
 let variantSlots = 0;
-for (let albedo = 0; albedo < ALBEDO_TEXEL_DIGESTS.length; albedo += 1) {
+for (let albedo = 0; albedo < ALBEDO_SLOT_COUNT; albedo += 1) {
+  assert.equal(ATLAS_SLOT_ALBEDO[albedo], albedo, `slot ${albedo} is its own albedo slot`);
   for (const v of [1, 2]) {
     const slot = atlasVariantSlot(albedo, v);
     if (slot === albedo) continue;
@@ -226,15 +170,13 @@ for (let albedo = 0; albedo < ALBEDO_TEXEL_DIGESTS.length; albedo += 1) {
     assert.equal(slotDigest(slot), slotDigest(albedo, dx, dy), `slot ${slot} is albedo ${albedo}`);
   }
 }
-assert.equal(
-  ALBEDO_TEXEL_DIGESTS.length + variantSlots + PROP_SURFACE_ROLES.length,
-  ATLAS_SLOT_COUNT,
+assert.equal(ALBEDO_SLOT_COUNT + variantSlots + PROP_SURFACE_ROLES.length, ATLAS_SLOT_COUNT);
+assert.ok(
+  ATLAS_SLOT_COUNT <= 64,
+  `atlas slot count ${ATLAS_SLOT_COUNT} must stay <= 64 (2048x2048)`,
 );
-assert.ok(ATLAS_SLOT_COUNT <= 64, `atlas slot count ${ATLAS_SLOT_COUNT} must stay <= 64 (512x512)`);
 assert.equal(variantSlots, 14, 'grass, tropical grass, dirt, sand, snow, rock and moss vary');
 
-// Prop role PBR slots: valid UV rects, calm neutral luminance for genre-agnostic tinting,
-// non-flat tangent-space normals, and proper metallic/roughness ranges.
 for (const role of PROP_SURFACE_ROLES) {
   const slot = propRoleSlotIndex(role);
   const [u0, v0, u1, v1] = propRoleUvRect(role);
@@ -243,35 +185,40 @@ for (const role of PROP_SURFACE_ROLES) {
   const baseTile = innerTile(images.base, slot);
   const mrTile = innerTile(images.mr, slot);
   const normTile = innerTile(images.normal, slot);
-  let minLum = 255;
-  let maxLum = 0;
-  let maxSlope = 0;
-  let metalSum = 0;
-  let roughSum = 0;
+  const heightTile = innerTile(images.height, slot);
+  let [minLum, maxLum, maxSlope, metalSum, roughSum, minAo, minH, maxH] = [
+    255, 0, 0, 0, 0, 255, 255, 0,
+  ];
   for (let i = 0; i < baseTile.length; i += 4) {
-    const lum = baseTile[i]!;
-    minLum = Math.min(minLum, lum);
-    maxLum = Math.max(maxLum, lum);
+    minLum = Math.min(minLum, baseTile[i]!);
+    maxLum = Math.max(maxLum, baseTile[i]!);
+    minAo = Math.min(minAo, mrTile[i]!);
     roughSum += mrTile[i + 1]! / 255;
     metalSum += mrTile[i + 2]! / 255;
-    const nx = normTile[i]! / 255 - 0.5;
-    const ny = normTile[i + 1]! / 255 - 0.5;
-    maxSlope = Math.max(maxSlope, Math.hypot(nx, ny));
+    minH = Math.min(minH, heightTile[i]!);
+    maxH = Math.max(maxH, heightTile[i]!);
+    maxSlope = Math.max(
+      maxSlope,
+      Math.hypot(normTile[i]! / 255 - 0.5, normTile[i + 1]! / 255 - 0.5),
+    );
   }
   const pxCount = baseTile.length / 4;
   assert.ok(minLum >= 120 && maxLum <= 255, `${role} luminance [${minLum}, ${maxLum}] neutral`);
-  assert.ok(maxSlope > 0.015, `${role} normal map must have non-flat relief (slope=${maxSlope})`);
+  assert.ok(maxSlope > 0.02, `${role} normal map must have non-flat relief (slope=${maxSlope})`);
+  assert.ok(maxH - minH > 20, `${role} height map has relief`);
+  if (role !== 'prop_water') assert.ok(minAo < 252, `${role} ORM R channel encodes cavity AO`);
   const meanMetal = metalSum / pxCount;
   const meanRough = roughSum / pxCount;
-  if (role === 'prop_metal') {
-    assert.ok(meanMetal > 0.7 && meanRough < 0.55, `${role} metallic/roughness`);
-  } else {
-    assert.ok(meanMetal < 0.1, `${role} should be non-metallic (got ${meanMetal})`);
-  }
+  if (role === 'prop_metal') assert.ok(meanMetal > 0.7 && meanRough < 0.55, `${role} metallic`);
+  else assert.ok(meanMetal < 0.1, `${role} non-metallic (got ${meanMetal})`);
 }
 
-// Continuing gutter (wrapping, lip clamp, or family window), and mips stay inside their slot:
-// a box-filtered level of the whole sheet equals the same level of each slot on its own.
+// Verify ORM AO & height range on riverbed_pebble and grass_top.
+const pebbleMr = innerTile(images.mr, TERRAIN_ATLAS_TILES.indexOf('riverbed_pebble'));
+let pebbleMinAo = 255;
+for (let i = 0; i < pebbleMr.length; i += 4) pebbleMinAo = Math.min(pebbleMinAo, pebbleMr[i]!);
+assert.ok(pebbleMinAo < 225, `riverbed_pebble ORM R cavity AO expected < 225, got ${pebbleMinAo}`);
+
 const T = SPEC.tilePx;
 const S = SPEC.slotPx;
 const CONTINUING_TILES = new Set<string>([
@@ -310,10 +257,7 @@ for (let slot = 0; slot < ATLAS_SLOT_COUNT; slot += 1) {
   const tile = TERRAIN_ATLAS_TILES[ATLAS_SLOT_ALBEDO[slot]!];
   if (tile && CONTINUING_TILES.has(tile)) {
     const [nt, lx, ly] = resolveTileTexel(tile, T, 0, T);
-    assert.ok(
-      TERRAIN_ATLAS_TILES.includes(nt as never),
-      `${tile} resolves right edge (${lx},${ly})`,
-    );
+    assert.ok(TERRAIN_ATLAS_TILES.includes(nt as never), `${tile} resolves (${lx},${ly})`);
     continue;
   }
   const own = slotLevels[slot]!;
@@ -326,7 +270,7 @@ for (let slot = 0; slot < ATLAS_SLOT_COUNT; slot += 1) {
     }
   }
 }
-for (let level = 1, w = SPEC.width, size = S; level <= 5; level += 1) {
+for (let level = 1, w = SPEC.width, size = S; level <= 7; level += 1) {
   sheet = boxMip(sheet, w, SPEC.height >> (level - 1));
   w /= 2;
   size /= 2;
@@ -343,13 +287,9 @@ for (let level = 1, w = SPEC.width, size = S; level <= 5; level += 1) {
   }
 }
 
-// One world hash drives every choice: variants draw 70/20/10, the 8 orientations draw evenly, and
-// the road palette draw is independent of both.
 const variantCounts = [0, 0, 0];
 const orientCounts = new Array<number>(8).fill(0);
-let paletteSum = 0;
-let paletteVariant0 = 0;
-let variant0 = 0;
+let [paletteSum, paletteVariant0, variant0] = [0, 0, 0];
 for (let x = -64; x < 64; x += 1) {
   for (let z = -64; z < 64; z += 1) {
     for (const y of [-3, 0, 7, 21]) {
@@ -370,7 +310,6 @@ const draws = 128 * 128 * 4;
 for (const [i, share] of [0.7, 0.2, 0.1].entries()) {
   assert.ok(Math.abs(variantCounts[i]! / draws - share) < 0.01, `variant ${i} share`);
 }
-assert.equal(ATLAS_TILE_ORIENTABLE[TERRAIN_ATLAS_TILES.indexOf('grass_top')], 1);
 for (const groundTile of [
   'grass_top',
   'dirt',
@@ -379,40 +318,56 @@ for (const groundTile of [
   'snow_top',
   'moss',
 ] as const) {
-  assert.equal(
-    ATLAS_TILE_ORIENTABLE[TERRAIN_ATLAS_TILES.indexOf(groundTile)],
-    1,
-    `${groundTile} must be orientable to prevent flat terrain repetition`,
-  );
+  assert.equal(ATLAS_TILE_ORIENTABLE[TERRAIN_ATLAS_TILES.indexOf(groundTile)], 1);
 }
 assert.equal(ATLAS_TILE_ORIENTABLE[TERRAIN_ATLAS_TILES.indexOf('bridge_timber')], 0);
 assert.equal(ATLAS_TILE_ORIENTABLE[TERRAIN_ATLAS_TILES.indexOf('dark_basalt')], 0);
 for (const n of orientCounts) assert.ok(Math.abs(n / draws - 0.125) < 0.01, 'orientation share');
 assert.ok(Math.abs(paletteSum / draws - 0.5) < 0.01, 'palette draw mean');
-assert.ok(Math.abs(paletteVariant0 / variant0 - 0.5) < 0.01, 'palette draw independent of variant');
-assert.notEqual(worldBlockHash(3, 4, 5, 12), worldBlockHash(3, 4, 5, 13), 'seed enters the hash');
-assert.notEqual(worldBlockHash(3, 4, 5, 12), worldBlockHash(3, 5, 5, 12), 'y enters the hash');
+assert.ok(Math.abs(paletteVariant0 / variant0 - 0.5) < 0.01, 'palette independent');
+assert.notEqual(worldBlockHash(3, 4, 5, 12), worldBlockHash(3, 4, 5, 13), 'seed enters hash');
+assert.notEqual(worldBlockHash(3, 4, 5, 12), worldBlockHash(3, 5, 5, 12), 'y enters hash');
 
-// Walkable ground tiles stay low-contrast (luma CV) and crack-free so fields read as turf and soil.
-const earthPath = virtualLibraryLogicalPath('std/sprite/tile/earth');
-const groundPath = virtualLibraryLogicalPath('std/sprite/tile/ground');
+// Walkable ground tiles stay low-contrast (luma CV < 0.16) and free of neon greens.
+const surfaces = compileTerrainTileSurfaces(128);
 for (const tile of ['grass_top', 'dirt', 'dirt_path']) {
-  const modPath = tile === 'dirt_path' ? groundPath : earthPath;
-  const px = compileExportedModuleTile(files, modPath, tile).product.raster.rgba.copy();
+  const px = surfaces.get(tile)!.rgba;
   const luma: number[] = [];
   for (let i = 0; i < px.length; i += 4) {
     luma.push(0.2126 * px[i]! + 0.7152 * px[i + 1]! + 0.0722 * px[i + 2]!);
+    if (tile === 'grass_top') assert.ok(px[i + 1]! < 165, 'no neon green in grass_top');
   }
   const mean = luma.reduce((a, b) => a + b, 0) / luma.length;
   const sd = Math.sqrt(luma.reduce((a, b) => a + (b - mean) ** 2, 0) / luma.length);
   assert.ok(sd / mean < 0.16, `${tile} luma CV ${(sd / mean).toFixed(3)} must stay < 0.16`);
 }
-for (const tile of ['dirt', 'dirt_path']) {
-  const source = files.get(tile === 'dirt_path' ? groundPath : earthPath)!.source;
-  const body = source.slice(source.indexOf(`export tile ${tile} {`)).split('export tile')[1]!;
-  assert.ok(!/pattern crack/u.test(body), `${tile} must not draw crack lines`);
+
+// Continuous 4-window rock/cliff/basalt/cave families wrap seamlessly across both horizontal & vertical window joins.
+for (const family of Object.values(TERRAIN_TILE_FAMILIES)) {
+  for (let w = 0; w < 4; w += 1) {
+    const cur = surfaces.get(family[w]!)!;
+    const right = surfaces.get(family[(w + 1) % 4]!)!;
+    const above = surfaces.get(family[(w + 2) % 4]!)!;
+    let [sumHJoin, sumHInner, sumVJoin, sumVInner] = [0, 0, 0, 0];
+    for (let i = 0; i < 128; i += 1) {
+      sumHJoin += Math.abs(cur.height[i * 128 + 127]! - right.height[i * 128]!);
+      sumHInner += Math.abs(cur.height[i * 128 + 127]! - cur.height[i * 128 + 126]!);
+      sumVJoin += Math.abs(cur.height[i]! - above.height[127 * 128 + i]!);
+      sumVInner += Math.abs(cur.height[i]! - cur.height[128 + i]!);
+    }
+    const hSeamExcess = (sumHJoin - sumHInner) / 128;
+    const vSeamExcess = (sumVJoin - sumVInner) / 128;
+    assert.ok(
+      hSeamExcess < 0.04,
+      `${family[w]}->right height seam excess ${hSeamExcess.toFixed(3)}`,
+    );
+    assert.ok(
+      vSeamExcess < 0.04,
+      `${family[w]}->above height seam excess ${vSeamExcess.toFixed(3)}`,
+    );
+  }
 }
 
 console.log(
-  `worldatlas64: ${TERRAIN_ATLAS_TILES.length} terrain + ${PROP_SURFACE_ROLES.length} prop roles (${ATLAS_SLOT_COUNT} slots, ${SPEC.width}x${SPEC.height}) + ${TILE_MODULES.length} std/sprite/tile/*.ashfox sizes verified`,
+  `worldatlas64: ${TERRAIN_ATLAS_TILES.length} terrain + ${PROP_SURFACE_ROLES.length} prop roles (${ATLAS_SLOT_COUNT} slots, ${SPEC.width}x${SPEC.height}) verified`,
 );

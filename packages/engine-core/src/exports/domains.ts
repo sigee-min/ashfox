@@ -8,6 +8,7 @@ import type { StructureSourceUnit } from '../project/structure';
 
 export { readSpriteDocument } from '../project/sprite/read';
 export { compileSpriteDocument, spritePreviewPng } from '../compiler/sprite/compile';
+export { compileExportedModuleTile, type SpriteLookupCache } from '../compiler/directory/sprite';
 export { SPRITE_POLICY, SPRITE_PROFILES, SpriteInputError } from '../project/sprite/contract';
 export type { SpriteProfile } from '../project/sprite/contract';
 export type { SpriteProduct } from '../compiler/sprite/contract';

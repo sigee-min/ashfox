@@ -9,7 +9,7 @@ import {
   landUseAt,
   resolveWorldLandUse,
 } from '../../../../compiler/world/landUse';
-import { srgb, toLinear } from '../../../../textures/colorSpace';
+import { srgb, toLinear, type LinearRgb } from '../../../../textures/colorSpace';
 import { createVertexColorWriter, type LinearVertexColors } from '../../../../textures/vertexColor';
 import type { GltfMaterial, GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
@@ -104,6 +104,62 @@ const SPHERICAL_NY = 0.98 / SPHERICAL_NORM_LEN;
 const SPHERICAL_RADIAL = 0.2 / SPHERICAL_NORM_LEN;
 const SPHERICAL_FACE = SPHERICAL_FACE_BIAS / SPHERICAL_NORM_LEN;
 
+const pushFloraQuad = (
+  dst: FloraEmitTarget,
+  cx: number,
+  cy: number,
+  cz: number,
+  width: number,
+  height: number,
+  angle: number,
+  uvRect: readonly [number, number, number, number],
+  tintLin: LinearRgb,
+  sway: boolean,
+): void => {
+  const [u0, v0, u1, v1] = uvRect;
+  const [ca, sa] = [Math.cos(angle), Math.sin(angle)];
+  const [dx, dz] = [ca * width * 0.5, sa * width * 0.5];
+  const [nx, nz] = [ca * SPHERICAL_RADIAL, sa * SPHERICAL_RADIAL];
+  const [fx, fz] = [-sa * SPHERICAL_FACE, ca * SPHERICAL_FACE];
+  const base = dst.positions.length / 3;
+  dst.positions.push(
+    cx - dx,
+    cy,
+    cz - dz,
+    cx + dx,
+    cy,
+    cz + dz,
+    cx + dx,
+    cy + height,
+    cz + dz,
+    cx - dx,
+    cy + height,
+    cz - dz,
+  );
+  dst.normals.push(
+    -nx + fx,
+    SPHERICAL_NY,
+    -nz + fz,
+    nx + fx,
+    SPHERICAL_NY,
+    nz + fz,
+    nx + fx,
+    SPHERICAL_NY,
+    nz + fz,
+    -nx + fx,
+    SPHERICAL_NY,
+    -nz + fz,
+  );
+  dst.uvs.push(u0, v1, u1, v1, u1, v0, u0, v0);
+  const swayTip = sway ? 1 : 0;
+  dst.uv1.push(0, 0, 0, 0, 0, swayTip, 0, swayTip);
+  dst.colors.corner(tintLin, sway ? 0.72 : 0.85, 1);
+  dst.colors.corner(tintLin, sway ? 0.72 : 0.85, 1);
+  dst.colors.corner(tintLin, 1.0, 1);
+  dst.colors.corner(tintLin, 1.0, 1);
+  dst.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+};
+
 const appendCrossedQuads = (
   dst: FloraEmitTarget,
   cx: number,
@@ -114,54 +170,21 @@ const appendCrossedQuads = (
   yaw: number,
   spec: FloraSpecies,
 ): void => {
-  const [u0, v0, u1, v1] = floraCellUvRect(spec.cell);
+  const uvRect = floraCellUvRect(spec.cell);
   const tintLin = toLinear(srgb(spec.tint[0], spec.tint[1], spec.tint[2]));
   for (let q = 0; q < spec.quads; q += 1) {
-    const angle = yaw + (q * Math.PI) / spec.quads;
-    const ca = Math.cos(angle);
-    const sa = Math.sin(angle);
-    const dx = ca * width * 0.5;
-    const dz = sa * width * 0.5;
-    const nx = ca * SPHERICAL_RADIAL;
-    const nz = sa * SPHERICAL_RADIAL;
-    const fx = -sa * SPHERICAL_FACE;
-    const fz = ca * SPHERICAL_FACE;
-    const base = dst.positions.length / 3;
-    dst.positions.push(
-      cx - dx,
+    pushFloraQuad(
+      dst,
+      cx,
       cy,
-      cz - dz,
-      cx + dx,
-      cy,
-      cz + dz,
-      cx + dx,
-      cy + height,
-      cz + dz,
-      cx - dx,
-      cy + height,
-      cz - dz,
+      cz,
+      width,
+      height,
+      yaw + (q * Math.PI) / spec.quads,
+      uvRect,
+      tintLin,
+      spec.sway,
     );
-    dst.normals.push(
-      -nx + fx,
-      SPHERICAL_NY,
-      -nz + fz,
-      nx + fx,
-      SPHERICAL_NY,
-      nz + fz,
-      nx + fx,
-      SPHERICAL_NY,
-      nz + fz,
-      -nx + fx,
-      SPHERICAL_NY,
-      -nz + fz,
-    );
-    dst.uvs.push(u0, v1, u1, v1, u1, v0, u0, v0);
-    dst.uv1.push(0, 0, 0, 0, 0, 1, 0, 1);
-    dst.colors.corner(tintLin, 0.6, 1);
-    dst.colors.corner(tintLin, 0.6, 1);
-    dst.colors.corner(tintLin, 1.0, 1);
-    dst.colors.corner(tintLin, 1.0, 1);
-    dst.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
 };
 

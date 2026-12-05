@@ -17,7 +17,7 @@ import {
 import { WORLD_WATER_TUNING } from '../../src/settings';
 
 // 1. Defaults & deep immutability.
-assert.equal(DEFAULT_ASHFOX_SETTINGS.blocks.tilePx, 32);
+assert.equal(DEFAULT_ASHFOX_SETTINGS.blocks.tilePx, 128);
 assert.equal(DEFAULT_ASHFOX_SETTINGS.blocks.maxColors, 6);
 assert.equal(DEFAULT_ASHFOX_SETTINGS.blocks.normalStrength, 0.35);
 assert.equal(DEFAULT_ASHFOX_SETTINGS.water.flowSpeed, WORLD_WATER_TUNING.defaultFlowSpeed);

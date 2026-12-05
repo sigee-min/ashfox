@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { compileGltfPrimitive } from '../../src/export/targets/gltf/mesh/primitive';
 import {
-  buildProceduralPropGeometry,
+  buildProceduralPropBundle,
   meshVoxelGrid,
   type PropGeometry,
 } from '../../src/export/targets/gltf/world/worldPropVoxels';
@@ -97,18 +97,18 @@ for (const factor of sideFactors) {
   );
 }
 
-// 4b. Foliage albedo carries no sky-from-above tone: open (+Y) leaf faces in the upper canopy
-// are about as bright as those lower down (only corner AO differs), not a height ramp.
+// 4b. Foliage albedo carries no sky-from-above tone: outer leaf card tips in the upper canopy
+// are about as bright as those lower down (inner branch sockets are shaded darker), not a height ramp.
 for (const asset of ['pine_tree', 'shrub']) {
-  const g = buildProceduralPropGeometry(asset);
+  const g = buildProceduralPropBundle(asset).foliage!;
   const count = g.positions.length / 3;
   const ys = Array.from({ length: count }, (_, v) => g.positions[v * 3 + 1]!);
   const [minY, maxY] = [Math.min(...ys), Math.max(...ys)];
   const bands: [number[], number[]] = [[], []];
   for (let v = 0; v < count; v += 1) {
     const [r, green] = vertexRgb(g, v);
-    if (g.normals[v * 3 + 1] !== 1 || green! <= r!) continue; // open leaf faces only
-    bands[(ys[v]! - minY) / (maxY - minY) < 0.6 ? 0 : 1].push(green!);
+    if (g.uv1[v * 2 + 1]! <= 0 || green! <= r!) continue; // outer foliage card tips only
+    bands[(ys[v]! - minY) / Math.max(1e-4, maxY - minY) < 0.6 ? 0 : 1].push(green!);
   }
   const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
   assert.ok(bands[0].length > 0 && bands[1].length > 0, `${asset} has leaves in both bands`);
@@ -140,7 +140,7 @@ for (let v = 0; v < colorAccessor.count; v += 1) {
 }
 
 // 6. Procedural props emit one in-range linear color per vertex.
-const oak = buildProceduralPropGeometry('oak_tree');
+const oak = buildProceduralPropBundle('oak_tree').trunk;
 assert.equal(oak.colors.values.length / oak.colors.stride, oak.positions.length / 3);
 for (let i = 0; i < oak.colors.values.length; i += 1) {
   const value = oak.colors.values[i]!;

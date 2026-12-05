@@ -57,7 +57,7 @@ sprite slab {
 }
 ```
 
-An `export tile` inside a sprite `module` takes `canvas` (default `64×64`), its own `palette`, and scalar `roughness`, `metallic` and `normal_strength`. The block terrain tiles in `std/sprite/tile/` are `32×32` and author both channels.
+An `export tile` inside a sprite `module` takes `canvas` (default `64×64`), its own `palette`, and scalar `roughness`, `metallic` and `normal_strength`. World block terrain textures are synthesized mathematically at `128×128` PBR (`BaseColor`, `Normal`, `ORM`, `Height`) in the world atlas.
 
 ## Reusable declarations and OKLCH ramps
 

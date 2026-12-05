@@ -57,7 +57,7 @@ sprite slab {
 }
 ```
 
-스프라이트 `module` 안의 `export tile`은 `canvas`(기본 `64×64`), 자체 `palette`, 단일 값 `roughness`, `metallic`, `normal_strength`를 받습니다. `std/sprite/tile/`의 블록 지형 타일은 `32×32`이며 두 채널을 모두 지정합니다.
+스프라이트 `module` 안의 `export tile`은 `canvas`(기본 `64×64`), 자체 `palette`, 단일 값 `roughness`, `metallic`, `normal_strength`를 받습니다. 월드 블록 지형 텍스처는 월드 아틀라스에서 `128×128` PBR(`BaseColor`, `Normal`, `ORM`, `Height`)로 수학적 합성됩니다.
 
 ## 재사용 선언과 OKLCH 램프
 
