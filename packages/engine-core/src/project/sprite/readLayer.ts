@@ -1,122 +1,42 @@
 import { RAMP_PRESETS, relativeLuminance, type RampPreset } from '../../textures/oklch';
-import { docsHint, formatDidYouMean } from '../source/suggest';
 import {
+  DEFAULT_SPRITE_SIZE,
   LIGHTS,
+  SHADE_MODELS,
   SPRITE_SIZES,
-  SpriteInputError,
   type LightDirection,
   type MirrorMode,
   type Point,
-  type ShapeSpec,
   type SpriteGrain,
+  type SpriteMask,
   type SpriteMaterial,
   type SpriteNineSlice,
   type SpriteProfile,
   type SpriteShade,
 } from './contract';
+import {
+  failSprite,
+  readBool,
+  readChoice,
+  readId,
+  readInt,
+  readList,
+  readNum,
+  readRecord,
+  type RecordValue,
+} from './readHelp';
+import { readShape } from './readShape';
 
-export type RecordValue = Record<string, unknown>;
-
-export const failSprite = (
-  file: string,
-  pointer: string,
-  expected: string,
-  actual: unknown,
-  candidates?: readonly string[],
-): never => {
-  const actualText = String(actual).slice(0, 160);
-  const suggestion =
-    typeof actual === 'string' && candidates ? formatDidYouMean(actual, candidates) : '';
-  throw new SpriteInputError({
-    code: 'sprite.contract',
-    file,
-    pointer,
-    expected,
-    actual: `${actualText}${suggestion}`,
-    hint: docsHint('sprite'),
-  });
-};
-
-export const readRecord = (
-  file: string,
-  value: unknown,
-  pointer: string,
-  required?: readonly string[],
-  optional: readonly string[] = [],
-): RecordValue => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return failSprite(file, pointer, 'record', value);
-  }
-  const record = value as RecordValue;
-  if (!required) return record;
-  const allowedList = [...required, ...optional];
-  const allowed = new Set(allowedList);
-  for (const key of Object.keys(record)) {
-    if (!allowed.has(key)) failSprite(file, `${pointer}/${key}`, 'allowed key', key, allowedList);
-  }
-  for (const key of required) {
-    if (!Object.hasOwnProperty.call(record, key)) {
-      failSprite(file, pointer, `required key ${key}`, Object.keys(record));
-    }
-  }
-  return record;
-};
-
-export const readList = (file: string, value: unknown, pointer: string, max: number): unknown[] => {
-  if (!Array.isArray(value) || value.length > max) {
-    return failSprite(file, pointer, `array <= ${max}`, value);
-  }
-  return value;
-};
-
-export const readInt = (
-  file: string,
-  value: unknown,
-  pointer: string,
-  min: number,
-  max: number,
-): number => {
-  if (!Number.isSafeInteger(value) || (value as number) < min || (value as number) > max) {
-    return failSprite(file, pointer, `integer ${min}..${max}`, value);
-  }
-  return value as number;
-};
-
-export const readNum = (
-  file: string,
-  value: unknown,
-  pointer: string,
-  min: number,
-  max: number,
-): number => {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
-    return failSprite(file, pointer, `number ${min}..${max}`, value);
-  }
-  return value;
-};
-
-export const readBool = (file: string, value: unknown, pointer: string): boolean => {
-  if (typeof value !== 'boolean') return failSprite(file, pointer, 'boolean', value);
-  return value;
-};
-
-export const readChoice = <T extends string>(
-  file: string,
-  value: unknown,
-  pointer: string,
-  choices: readonly T[],
-): T => {
-  if (typeof value !== 'string' || !choices.includes(value as T)) {
-    return failSprite(file, pointer, choices.join(' | '), value, choices);
-  }
-  return value as T;
-};
-
-export const readId = (file: string, value: unknown, pointer: string): string => {
-  if (typeof value !== 'string' || !/^[a-z][a-z0-9_]{0,47}$/u.test(value)) {
-    return failSprite(file, pointer, 'ASCII id <= 48', value);
-  }
-  return value;
+export {
+  failSprite,
+  readBool,
+  readChoice,
+  readId,
+  readInt,
+  readList,
+  readNum,
+  readRecord,
+  type RecordValue,
 };
 
 export const readPoint = (
@@ -124,98 +44,19 @@ export const readPoint = (
   value: unknown,
   pointer: string,
   min = 0,
-  maxX = 63,
+  maxX = 256,
   maxY = maxX,
 ): Point => {
   const list = readList(file, value, pointer, 2);
   if (list.length !== 2) failSprite(file, pointer, '[x, y]', value);
   return [
-    readInt(file, list[0], `${pointer}/0`, min, maxX),
-    readInt(file, list[1], `${pointer}/1`, min, maxY),
+    readNum(file, list[0], `${pointer}/0`, min, maxX),
+    readNum(file, list[1], `${pointer}/1`, min, maxY),
   ];
 };
 
 export const readMirror = (file: string, raw: unknown, pointer: string): MirrorMode =>
   raw === undefined ? 'none' : readChoice(file, raw, pointer, ['none', 'x', 'y', 'xy']);
-
-const readPolygonOrLine = (
-  file: string,
-  r: RecordValue,
-  kind: 'polygon' | 'line',
-  width: number,
-  height: number,
-  pointer: string,
-): ShapeSpec => {
-  if (kind === 'line') {
-    readRecord(file, r, pointer, ['kind', 'x1', 'y1', 'x2', 'y2', 'thickness']);
-    return {
-      kind,
-      x1: readInt(file, r.x1, `${pointer}/x1`, 0, width - 1),
-      y1: readInt(file, r.y1, `${pointer}/y1`, 0, height - 1),
-      x2: readInt(file, r.x2, `${pointer}/x2`, 0, width - 1),
-      y2: readInt(file, r.y2, `${pointer}/y2`, 0, height - 1),
-      thickness: readInt(file, r.thickness, `${pointer}/thickness`, 1, 8),
-    };
-  }
-  const maxDim = Math.max(width, height);
-  readRecord(file, r, pointer, ['kind', 'points']);
-  const pts = readList(file, r.points, `${pointer}/points`, 16);
-  if (pts.length < 3) failSprite(file, `${pointer}/points`, '>= 3 points', pts.length);
-  return {
-    kind,
-    points: pts.map((pt, i) => readPoint(file, pt, `${pointer}/points/${i}`, 0, maxDim - 1)),
-  };
-};
-
-export const readShape = (
-  file: string,
-  raw: unknown,
-  width: number,
-  height: number,
-  pointer: string,
-): ShapeSpec => {
-  const r = readRecord(file, raw, pointer);
-  const kind = readChoice(file, r.kind, `${pointer}/kind`, [
-    'rect',
-    'ellipse',
-    'capsule',
-    'polygon',
-    'line',
-  ]);
-  const maxDim = Math.max(width, height);
-  if (kind === 'rect') {
-    readRecord(file, r, pointer, ['kind', 'x', 'y', 'width', 'height']);
-    return {
-      kind,
-      x: readInt(file, r.x, `${pointer}/x`, 0, width - 1),
-      y: readInt(file, r.y, `${pointer}/y`, 0, height - 1),
-      width: readInt(file, r.width, `${pointer}/width`, 1, width),
-      height: readInt(file, r.height, `${pointer}/height`, 1, height),
-    };
-  }
-  if (kind === 'ellipse') {
-    readRecord(file, r, pointer, ['kind', 'cx', 'cy', 'rx', 'ry']);
-    return {
-      kind,
-      cx: readNum(file, r.cx, `${pointer}/cx`, -maxDim, maxDim * 2),
-      cy: readNum(file, r.cy, `${pointer}/cy`, -maxDim, maxDim * 2),
-      rx: readNum(file, r.rx, `${pointer}/rx`, 0.5, maxDim),
-      ry: readNum(file, r.ry, `${pointer}/ry`, 0.5, maxDim),
-    };
-  }
-  if (kind === 'capsule') {
-    readRecord(file, r, pointer, ['kind', 'x1', 'y1', 'x2', 'y2', 'radius']);
-    return {
-      kind,
-      x1: readNum(file, r.x1, `${pointer}/x1`, 0, width - 1),
-      y1: readNum(file, r.y1, `${pointer}/y1`, 0, height - 1),
-      x2: readNum(file, r.x2, `${pointer}/x2`, 0, width - 1),
-      y2: readNum(file, r.y2, `${pointer}/y2`, 0, height - 1),
-      radius: readNum(file, r.radius, `${pointer}/radius`, 0.5, maxDim),
-    };
-  }
-  return readPolygonOrLine(file, r, kind, width, height, pointer);
-};
 
 export const readShade = (
   file: string,
@@ -238,7 +79,7 @@ export const readShade = (
     s,
     pointer,
     axisReq ? ['form', 'light', 'contrast', 'axis'] : ['form', 'light', 'contrast'],
-    ['specular'],
+    ['model', 'specular', 'bevel_width', ...(axisReq ? [] : ['axis'])],
   );
   const light = readChoice(
     file,
@@ -246,20 +87,36 @@ export const readShade = (
     `${pointer}/light`,
     Object.keys(LIGHTS) as LightDirection[],
   );
+  const model =
+    s.model === undefined ? undefined : readChoice(file, s.model, `${pointer}/model`, SHADE_MODELS);
   const contrast = readInt(file, s.contrast, `${pointer}/contrast`, 0, 3);
   const specular =
     s.specular === undefined ? 0 : readInt(file, s.specular, `${pointer}/specular`, 0, 2);
-  if (!axisReq) return { form, light, contrast, specular };
-  const axis = readList(file, s.axis, `${pointer}/axis`, 2);
-  if (axis.length !== 2) failSprite(file, `${pointer}/axis`, 'two points', axis);
-  const points = [
-    readPoint(file, axis[0], `${pointer}/axis/0`, 0, maxW - 1, maxH - 1),
-    readPoint(file, axis[1], `${pointer}/axis/1`, 0, maxW - 1, maxH - 1),
-  ] as const;
-  if (points[0][0] === points[1][0] && points[0][1] === points[1][1]) {
-    failSprite(file, `${pointer}/axis`, 'distinct points', axis);
+  const bevelWidth =
+    s.bevel_width === undefined
+      ? undefined
+      : readNum(file, s.bevel_width, `${pointer}/bevel_width`, 0.5, Math.max(maxW, maxH));
+  let points: readonly [Point, Point] | undefined;
+  if (s.axis !== undefined) {
+    const axis = readList(file, s.axis, `${pointer}/axis`, 2);
+    if (axis.length !== 2) failSprite(file, `${pointer}/axis`, 'two points', axis);
+    points = [
+      readPoint(file, axis[0], `${pointer}/axis/0`, -maxW, maxW * 2, maxH * 2),
+      readPoint(file, axis[1], `${pointer}/axis/1`, -maxW, maxW * 2, maxH * 2),
+    ] as const;
+    if (points[0][0] === points[1][0] && points[0][1] === points[1][1]) {
+      failSprite(file, `${pointer}/axis`, 'distinct points', axis);
+    }
   }
-  return { form, light, contrast, specular, axis: points };
+  return {
+    form,
+    ...(model ? { model } : {}),
+    light,
+    contrast,
+    specular,
+    ...(bevelWidth !== undefined ? { bevel_width: bevelWidth } : {}),
+    ...(points ? { axis: points } : {}),
+  };
 };
 
 export const readGrain = (file: string, raw: unknown, pointer: string): SpriteGrain => {
@@ -310,7 +167,7 @@ export const readFeatherOpt = (
   file: string,
   value: unknown,
   pointer: string,
-): number | undefined => (value === undefined ? undefined : readNum(file, value, pointer, 0, 16));
+): number | undefined => (value === undefined ? undefined : readNum(file, value, pointer, 0, 48));
 
 const readMaterialRamp = (file: string, raw: unknown, pointer: string): SpriteMaterial['ramp'] => {
   const ramp = readRecord(file, raw, pointer);
@@ -360,6 +217,61 @@ export const readMaterials = (file: string, raw: unknown): readonly SpriteMateri
   });
 };
 
+export const readMasks = (file: string, raw: unknown): ReadonlyMap<string, SpriteMask> => {
+  const seen = new Map<string, SpriteMask>();
+  readList(file, raw, '/masks', 64).forEach((entry, index) => {
+    const pointer = `/masks/${index}`;
+    const r = readRecord(
+      file,
+      entry,
+      pointer,
+      ['id', 'width', 'height'],
+      ['shape', 'shapes', 'mirror'],
+    );
+    const id = readId(file, r.id, `${pointer}/id`);
+    if (seen.has(id)) failSprite(file, `${pointer}/id`, 'unique id', id);
+    const width = readInt(file, r.width, `${pointer}/width`, 1, 256);
+    const height = readInt(file, r.height, `${pointer}/height`, 1, 256);
+    const rawShapes =
+      r.shapes !== undefined
+        ? readList(file, r.shapes, `${pointer}/shapes`, 32)
+        : r.shape !== undefined
+          ? [{ shape: r.shape, mode: 'add' }]
+          : failSprite(file, pointer, 'shape or shapes in analytical mask', Object.keys(r));
+    if (rawShapes.length === 0) failSprite(file, `${pointer}/shapes`, 'nonempty shapes', 0);
+    const shapes = rawShapes.map((item, sIdx) =>
+      readMaskShapeEntry(file, item, width, height, `${pointer}/shapes/${sIdx}`),
+    );
+    seen.set(id, {
+      id,
+      width,
+      height,
+      shapes,
+      mirror: readMirror(file, r.mirror, `${pointer}/mirror`),
+    });
+  });
+  return seen;
+};
+
+const readMaskShapeEntry = (
+  file: string,
+  item: unknown,
+  width: number,
+  height: number,
+  sPtr: string,
+): SpriteMask['shapes'][number] => {
+  const rec = readRecord(file, item, sPtr);
+  if (!('shape' in rec)) {
+    return { shape: readShape(file, rec, width, height, sPtr), mode: 'add' };
+  }
+  readRecord(file, rec, sPtr, ['shape'], ['mode']);
+  const mode =
+    rec.mode === undefined
+      ? 'add'
+      : readChoice(file, rec.mode, `${sPtr}/mode`, ['add', 'subtract']);
+  return { shape: readShape(file, rec.shape, width, height, `${sPtr}/shape`), mode };
+};
+
 export const freezeSpriteDoc = <T>(value: T): T => {
   if (value && typeof value === 'object') {
     Object.values(value).forEach(freezeSpriteDoc);
@@ -369,6 +281,7 @@ export const freezeSpriteDoc = <T>(value: T): T => {
 };
 
 export const readCanvasDims = (file: string, raw: unknown): readonly [number, number] => {
+  if (raw === undefined) return [DEFAULT_SPRITE_SIZE, DEFAULT_SPRITE_SIZE];
   const list = readList(file, raw, '/item/canvas', 2);
   if (
     list.length !== 2 ||
@@ -376,7 +289,7 @@ export const readCanvasDims = (file: string, raw: unknown): readonly [number, nu
     !SPRITE_SIZES.has(list[1] as number) ||
     list[0] !== list[1]
   ) {
-    failSprite(file, '/item/canvas', 'square [16,16] | [32,32] | [64,64]', raw);
+    failSprite(file, '/item/canvas', 'square [64,64] | [128,128] | [256,256]', raw);
   }
   return [list[0] as number, list[1] as number];
 };

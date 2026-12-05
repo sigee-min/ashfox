@@ -31,26 +31,37 @@ const sharedSource = `ashfox 1
 module shared {
   export material red_skin { ramp { mode = auto; base = #c94040; preset = organic; } }
   export material leaf { ramp { mode = auto; base = #509a44; preset = organic; } }
-  export stamp stem { rows = ["ss", ".s"]; slots = ["s"]; }
+  export material bark { ramp { mode = auto; base = #734b34; preset = wood; } }
+  export mask stem {
+    width = 16px;
+    height = 24px;
+    capsule stem_shaft { from = (8px, 22px); to = (11px, 4px); radius = 2.5px; }
+  }
 }`;
 
 const appleSource = `ashfox 1
 sprite apple {
   import "../module/shared.ashfox" as shared;
   profile = item;
-  canvas = (32px, 32px);
-  palette {
-    bark = #734b34;
-    glint = #fff5e6;
-  }
+  canvas = (128px, 128px);
+  palette {}
   ellipse body {
-    cx = 16px; cy = 18px; rx = 9px; ry = 8px;
+    cx = 64px; cy = 72px; rx = 36px; ry = 32px;
     material = shared.red_skin;
     shade { form = round; light = top_left; contrast = 2; specular = 1; }
     grain soft { amount = 1; seed = 23; }
   }
-  stamp stem_top { stamp = shared.stem; at = (15px, 7px); flip = none; colors { s = bark; } }
-  paint shine { at = (11px, 13px); rows = ["gg", "g."]; colors { g = glint; } }
+  part stem_top {
+    mask = shared.stem;
+    material = shared.bark;
+    at = (56px, 24px);
+    shade { form = cylinder; light = top_left; contrast = 2; axis = [(8px, 2px), (8px, 22px)]; }
+  }
+  ellipse shine {
+    cx = 46px; cy = 54px; rx = 6px; ry = 4px;
+    material = shared.leaf;
+    shade { form = round; light = top_left; contrast = 1; }
+  }
   outline rim { mode = sel_out; strength = 2; inner_rim = true; }
 }`;
 
@@ -102,32 +113,57 @@ const parityCompiled = compileDirectoryWorkspace(parityConfig, [
 assert.ok(parityCompiled.ok, JSON.stringify(parityCompiled));
 if (parityCompiled.ok && parityCompiled.products[0]!.kind === 'sprite') {
   const standalone = compileSpriteDocument({
-    masks: [],
+    masks: [
+      {
+        id: 'stem',
+        width: 16,
+        height: 24,
+        shapes: [
+          { shape: { kind: 'capsule', x1: 8, y1: 22, x2: 11, y2: 4, radius: 2.5 }, mode: 'add' },
+        ],
+        mirror: 'none',
+      },
+    ],
     materials: [
       { id: 'red_skin', ramp: { mode: 'auto', base: '#c94040', preset: 'organic' } },
       { id: 'leaf', ramp: { mode: 'auto', base: '#509a44', preset: 'organic' } },
+      { id: 'bark', ramp: { mode: 'auto', base: '#734b34', preset: 'wood' } },
     ],
-    stamps: [{ id: 'stem', rows: ['ss', '.s'], slots: ['s'] }],
     item: {
       ...parseSpriteSource(appleSource, 'apple.ashfox').item!,
       layers: [
         {
           id: 'body',
           op: 'shape',
-          shape: { kind: 'ellipse', cx: 16, cy: 18, rx: 9, ry: 8 },
+          shape: { kind: 'ellipse', cx: 64, cy: 72, rx: 36, ry: 32 },
           material: 'red_skin',
           shade: { form: 'round', light: 'top_left', contrast: 2, specular: 1 },
           grain: { mode: 'soft', amount: 1, seed: 23 },
         },
         {
           id: 'stem_top',
-          op: 'stamp',
-          stamp: 'stem',
-          at: [15, 7],
-          flip: 'none',
-          colors: { s: 'bark' },
+          op: 'part',
+          mask: 'stem',
+          material: 'bark',
+          at: [56, 24],
+          shade: {
+            form: 'cylinder',
+            light: 'top_left',
+            contrast: 2,
+            axis: [
+              [8, 2],
+              [8, 22],
+            ],
+          },
+          grain: { mode: 'none', amount: 0, seed: 0 },
         },
-        { id: 'shine', op: 'paint', at: [11, 13], rows: ['gg', 'g.'], colors: { g: 'glint' } },
+        {
+          id: 'shine',
+          op: 'shape',
+          shape: { kind: 'ellipse', cx: 46, cy: 54, rx: 6, ry: 4 },
+          material: 'leaf',
+          shade: { form: 'round', light: 'top_left', contrast: 1 },
+        },
         { id: 'rim', op: 'outline', mode: 'sel_out', strength: 2, inner_rim: true },
       ],
     },

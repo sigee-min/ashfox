@@ -20,70 +20,20 @@ module hit_indicator {
   }
 
   export mask hit_tick_diag {
-    rows = [
-      "11....",
-      "111...",
-      ".111..",
-      "..111.",
-      "...111",
-      "....11"
-    ];
+    width = 32px;
+    height = 32px;
+    capsule slash { from = (4px, 4px); to = (28px, 28px); radius = 3.5px; r2 = 1.5px; }
   }
 
   export mask damage_arc_top {
-    rows = [
-      "...11111111...",
-      ".111111111111.",
-      "1111......1111",
-      "11..........11",
-      "1............1"
-    ];
-  }
-
-  export mask damage_arc_side {
-    rows = [
-      "..111",
-      ".111.",
-      "111..",
-      "11...",
-      "11...",
-      "11...",
-      "111..",
-      ".111.",
-      "..111"
-    ];
+    width = 64px;
+    height = 32px;
+    arc arc_band { cx = 32px; cy = 36px; r = 28px; thickness = 7px; start_deg = 215; end_deg = 325; cap = round; }
   }
 
   export mask crit_ring {
-    rows = [
-      "..111111..",
-      ".11....11.",
-      "11......11",
-      "1........1",
-      "1........1",
-      "1........1",
-      "1........1",
-      "11......11",
-      ".11....11.",
-      "..111111.."
-    ];
-  }
-
-  export stamp hit_center_dot {
-    rows = [
-      ".o.",
-      "oco",
-      ".o."
-    ];
-    slots = [o, c];
-  }
-
-  export stamp armor_spark {
-    rows = [
-      ".h.",
-      "hch",
-      ".h."
-    ];
-    slots = [h, c];
+    width = 64px;
+    height = 64px;
+    ring ring_band { cx = 32px; cy = 32px; r = 24px; thickness = 5px; }
   }
 }

@@ -26,68 +26,11 @@ module platform {
   }
 
   export mask turf_cap {
-    rows = [
-      "11111111111111111111111111111111",
-      "11111111111111111111111111111111",
-      "111111.1111111111.11111111.11111",
-      "111....1111111....111111....111.",
-      ".1......1111.......111.......1.."
-    ];
-  }
-
-  export mask ledge_lip {
-    rows = [
-      "1111111111111111",
-      "1111111111111111",
-      ".11111111111111.",
-      "..111111111111.."
-    ];
-  }
-
-  export mask spike_tooth {
-    rows = [
-      "...11...",
-      "..1111..",
-      "..1111..",
-      ".111111.",
-      ".111111.",
-      "11111111",
-      "11111111",
-      "11111111"
-    ];
-  }
-
-  export mask ladder_rung {
-    rows = [
-      "1111111111111111",
-      "1111111111111111",
-      ".11111111111111."
-    ];
-  }
-
-  export stamp turf_tuft {
-    rows = [
-      "l.l",
-      "bbb"
-    ];
-    slots = [l, b];
-  }
-
-  export stamp rivet_stud {
-    rows = [
-      "hh",
-      "ss"
-    ];
-    slots = [h, s];
-  }
-
-  export stamp arrow_chevron {
-    rows = [
-      "..h..",
-      ".hbh.",
-      "bb.bb"
-    ];
-    slots = [h, b];
+    width = 64px;
+    height = 16px;
+    rect cap { x = 0px; y = 0px; width = 64px; height = 8px; }
+    ellipse drop_a { cx = 16px; cy = 9px; rx = 10px; ry = 5px; }
+    ellipse drop_b { cx = 48px; cy = 9px; rx = 10px; ry = 5px; }
   }
 
   export tile hazard_deck {

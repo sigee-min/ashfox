@@ -7,33 +7,44 @@ import {
   spritePreviewPng,
 } from '../../src/index';
 import { materialRamp } from '../../src/compiler/sprite/ramp';
-import { baseTone, grainDelta } from '../../src/compiler/sprite/shade';
+import { evaluateMaterialShade, grainDelta } from '../../src/compiler/sprite/shade';
 
 const swordSource = `ashfox 1
 sprite blade {
   export material steel { ramp { mode = auto; base = #7b93a8; preset = metal; } }
   export material gold { ramp { mode = auto; base = #d8a642; preset = warm; } }
   export material grip { ramp { mode = explicit; colors = [#3d2934, #6b433c, #9a6959]; } }
+  export material gem { ramp { mode = auto; base = #4cc9f0; preset = gem; } }
   profile = item;
-  canvas = (32px, 32px);
-  palette { gem = #4cc9f0; }
-  polygon blade_body {
-    points = [(24px, 4px), (27px, 4px), (27px, 7px), (12px, 22px), (9px, 19px)];
+  palette {}
+  blade blade_body {
+    from = (42px, 86px); to = (112px, 16px); base_width = 18px; tip_width = 1px; belly = 2px;
     material = steel;
-    shade { form = bevel; light = top_left; contrast = 2; specular = 2; axis = [(9px, 22px), (27px, 4px)]; }
+    shade { form = bevel; model = blade; light = top_left; contrast = 2; specular = 2; }
     grain directional { axis = diagonal; amount = 1; seed = 11; }
   }
+  capsule fuller {
+    from = (48px, 80px); to = (86px, 42px); radius = 2px;
+    material = steel;
+    shade { form = cylinder; model = metal; light = top_left; contrast = 2; }
+    clip_to = blade_body;
+    inset = 4px;
+  }
   capsule guard {
-    from = (6px, 18px); to = (14px, 26px); radius = 1.6px;
+    from = (28px, 68px); to = (60px, 100px); radius = 5.5px;
     material = gold;
-    shade { form = round; light = top_left; contrast = 2; specular = 1; }
+    shade { form = round; model = gold; light = top_left; contrast = 2; specular = 2; }
   }
   line handle {
-    from = (4px, 27px); to = (10px, 21px); thickness = 2px;
+    from = (16px, 112px); to = (40px, 88px); thickness = 9px;
     material = grip;
     shade { form = cylinder; light = top_left; contrast = 2; }
   }
-  paint gem_dot { at = (9px, 21px); rows = ["gg", "gg"]; colors { g = gem; } }
+  badge pommel_gem {
+    variant = diamond; cx = 44px; cy = 84px; rx = 6px; ry = 6px;
+    material = gem;
+    shade { form = facet; model = gem; light = top_left; contrast = 3; specular = 2; }
+  }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }`;
 
@@ -42,21 +53,23 @@ assert.equal(parsed.kind, 'sprite');
 const docInput = {
   masks: parsed.masks,
   materials: parsed.materials,
-  stamps: parsed.stamps,
   item: parsed.item!,
 };
 const validated = readSpriteDocument(docInput, 'blade.ashfox');
 assert.ok(Object.isFrozen(validated.item.layers));
+assert.deepEqual(validated.item.canvas, [128, 128]);
 
 const built = compileSpriteDocument(docInput, 'blade.ashfox');
 assert.equal(built.ok, true, built.ok ? '' : JSON.stringify(built.diagnostics));
 if (!built.ok) throw new Error('expected sprite build');
 const prod = built.products[0]!;
-assert.equal(prod.receipt.width, 32);
-assert.equal(prod.receipt.height, 32);
+assert.equal(prod.receipt.width, 128);
+assert.equal(prod.receipt.height, 128);
 assert.equal(prod.profile, 'item');
 assert.ok(prod.telemetry.outlinePixels > 0);
 assert.ok(prod.telemetry.hasRimHighlight);
+assert.equal(prod.telemetry.clipLayerCount, 1);
+assert.equal(prod.telemetry.clipOverflowCount, 0);
 
 // Verify determinism & PNG round-trip.
 const builtAgain = compileSpriteDocument(docInput, 'blade.ashfox');
@@ -64,8 +77,8 @@ assert.equal(builtAgain.ok, true);
 if (builtAgain.ok) assert.deepEqual(prod.png, builtAgain.products[0]!.png);
 
 const png = Buffer.from(prod.png);
-assert.equal(png.readUInt32BE(16), 32);
-assert.equal(png.readUInt32BE(20), 32);
+assert.equal(png.readUInt32BE(16), 128);
+assert.equal(png.readUInt32BE(20), 128);
 let offset = 8;
 const chunks: Buffer[] = [];
 while (offset < png.length) {
@@ -77,7 +90,7 @@ while (offset < png.length) {
 }
 const scan = inflateSync(Buffer.concat(chunks));
 const spriteChannels = png[25] === 3 ? 1 : png[25] === 2 ? 3 : 4;
-assert.equal(scan.length, 32 * (Math.ceil((32 * spriteChannels * png[24]!) / 8) + 1));
+assert.equal(scan.length, 128 * (Math.ceil((128 * spriteChannels * png[24]!) / 8) + 1));
 
 // Verify 64x64 seamless tile wraps toroidally across borders.
 const tileSource = `ashfox 1
@@ -86,41 +99,62 @@ sprite mossy_tile {
   export material moss { ramp { mode = auto; base = #557e46; preset = organic; } }
   export material mortar { ramp { mode = auto; base = #4a4f57; preset = stone; } }
   profile = tile;
-  canvas = (32px, 32px);
+  canvas = (64px, 64px);
   palette {}
   fill base_bricks {
     material = stone;
-    pattern brick { width = 16px; height = 8px; mortar = 1px; stagger = 8px; seed = 7; mortar_material = mortar; }
+    pattern brick { width = 32px; height = 16px; mortar = 2px; stagger = 16px; seed = 7; mortar_material = mortar; }
     grain clustered { amount = 1; seed = 13; }
   }
   pattern moss_patches {
     material = stone;
-    pattern blotch { scale = 4px; density = 0.28; seed = 21; to_material = moss; }
+    pattern blotch { scale = 8px; density = 0.28; seed = 21; to_material = moss; }
     clip = canvas;
   }
 }`;
 const parsedTile = parseSpriteSource(tileSource, 'tile.ashfox');
 const tileBuilt = compileSpriteDocument(
-  {
-    masks: parsedTile.masks,
-    materials: parsedTile.materials,
-    stamps: parsedTile.stamps,
-    item: parsedTile.item!,
-  },
+  { masks: parsedTile.masks, materials: parsedTile.materials, item: parsedTile.item! },
   'tile.ashfox',
 );
 assert.equal(tileBuilt.ok, true, tileBuilt.ok ? '' : JSON.stringify(tileBuilt.diagnostics));
 if (tileBuilt.ok) {
   assert.equal(tileBuilt.products[0]!.profile, 'tile');
-  assert.equal(tileBuilt.products[0]!.telemetry.opaquePixels, 1024);
+  assert.equal(tileBuilt.products[0]!.telemetry.opaquePixels, 4096);
 }
 
-// Verify shade & ramp helpers.
+// Verify shade models & ramp helpers.
 const round = { form: 'round' as const, light: 'top_left' as const, contrast: 2, specular: 0 };
-assert.ok(baseTone(round, 0, 0, 5, 5, 0, 0) >= 3);
-assert.equal(baseTone(round, 4, 4, 5, 5, 4, 4), 0);
-assert.equal(baseTone({ ...round, light: 'bottom_right' }, 0, 0, 5, 5, 0, 0), 0);
-assert.equal(baseTone({ ...round, contrast: 0 }, 0, 0, 5, 5, 0, 0), 2);
+const evalTone = (
+  shade: Parameters<typeof evaluateMaterialShade>[0]['shade'],
+  lx: number,
+  ly: number,
+  bw: number,
+  bh: number,
+  x: number,
+  y: number,
+) =>
+  Math.round(
+    evaluateMaterialShade({
+      shade,
+      x,
+      y,
+      lx,
+      ly,
+      bw,
+      bh,
+      sdfDist: -2,
+      gradX: 0,
+      gradY: 0,
+      spineT: 0.5,
+      spinePerp: 0,
+      hasSpine: false,
+    }).tone,
+  );
+assert.ok(evalTone(round, 0, 0, 5, 5, 0, 0) >= 3);
+assert.equal(evalTone(round, 4, 4, 5, 5, 4, 4), 0);
+assert.equal(evalTone({ ...round, light: 'bottom_right' }, 0, 0, 5, 5, 0, 0), 0);
+assert.equal(evalTone({ ...round, contrast: 0 }, 0, 0, 5, 5, 0, 0), 2);
 assert.equal(
   grainDelta({ mode: 'clustered', amount: 1, seed: 23 }, 0, 0),
   grainDelta({ mode: 'clustered', amount: 1, seed: 23 }, 1, 1),
@@ -129,45 +163,167 @@ assert.equal(
   materialRamp({ id: 't', ramp: { mode: 'auto', base: '#708090', preset: 'metal' } }).length,
   5,
 );
-assert.ok(spritePreviewPng(prod.raster, 4).length > 100);
-
-// Unknown profile rejected cleanly.
-const legacy = swordSource.replace('profile = item;', 'profile = invalid_profile;');
-const legacyParsed = parseSpriteSource(legacy, 'legacy.ashfox');
-const legacyRes = compileSpriteDocument({
-  masks: legacyParsed.masks,
-  materials: legacyParsed.materials,
-  stamps: legacyParsed.stamps,
-  item: legacyParsed.item!,
+const bladeShadeLeft = evaluateMaterialShade({
+  shade: { form: 'bevel', model: 'blade', light: 'top_left', contrast: 3, specular: 2 },
+  x: 40,
+  y: 40,
+  lx: 10,
+  ly: 10,
+  bw: 60,
+  bh: 60,
+  sdfDist: -3,
+  gradX: -0.7,
+  gradY: -0.7,
+  spineT: 0.5,
+  spinePerp: -4,
+  hasSpine: true,
 });
-assert.equal(legacyRes.ok, false);
+const bladeShadeRight = evaluateMaterialShade({
+  shade: { form: 'bevel', model: 'blade', light: 'top_left', contrast: 3, specular: 2 },
+  x: 40,
+  y: 40,
+  lx: 10,
+  ly: 10,
+  bw: 60,
+  bh: 60,
+  sdfDist: -3,
+  gradX: 0.7,
+  gradY: 0.7,
+  spineT: 0.5,
+  spinePerp: 4,
+  hasSpine: true,
+});
+assert.notEqual(Math.round(bladeShadeLeft.tone * 10), Math.round(bladeShadeRight.tone * 10));
+assert.ok(spritePreviewPng(prod.raster, 2).length > 100);
 
-// Non-square canvases are rejected up front to match publishBundle metadata rules.
-const rectCanvas = parseSpriteSource(
-  swordSource.replace('canvas = (32px, 32px);', 'canvas = (32px, 16px);'),
-  'rect.ashfox',
-);
-assert.equal(
-  compileSpriteDocument({
-    masks: rectCanvas.masks,
-    materials: rectCanvas.materials,
-    stamps: rectCanvas.stamps,
-    item: rectCanvas.item!,
-  }).ok,
-  false,
-);
+// Legacy 32x32, 16x16, and non-square canvases are rejected up front.
+for (const badCanvas of [
+  'canvas = (32px, 32px);',
+  'canvas = (16px, 16px);',
+  'canvas = (128px, 64px);',
+]) {
+  const badParsed = parseSpriteSource(
+    swordSource.replace('palette {}', `${badCanvas}\n  palette {}`),
+    'bad.ashfox',
+  );
+  assert.equal(
+    compileSpriteDocument({
+      masks: badParsed.masks,
+      materials: badParsed.materials,
+      item: badParsed.item!,
+    }).ok,
+    false,
+  );
+}
 
-// Part bevel axis uses mask-local coordinates and validates [x, y] against [maxW, maxH].
-const partMask = Array.from({ length: 8 }, () => '11111111');
-const buildPartAt = (ax: number) =>
+// Analytical compound mask + clip_to inset containment check.
+const clipCheck = compileSpriteDocument({
+  masks: [
+    {
+      id: 'ring_mask',
+      width: 64,
+      height: 64,
+      shapes: [
+        { shape: { kind: 'ellipse', cx: 32, cy: 32, rx: 28, ry: 28 }, mode: 'add' },
+        { shape: { kind: 'ellipse', cx: 32, cy: 32, rx: 12, ry: 12 }, mode: 'subtract' },
+      ],
+    },
+  ],
+  materials: [
+    { id: 'gold', ramp: { mode: 'auto', base: '#e2a63b', preset: 'warm' } },
+    { id: 'ruby', ramp: { mode: 'auto', base: '#d93260', preset: 'gem' } },
+  ],
+  item: {
+    id: 'clipped',
+    profile: 'item',
+    canvas: [128, 128],
+    palette: {},
+    layers: [
+      {
+        id: 'outer',
+        op: 'part',
+        mask: 'ring_mask',
+        material: 'gold',
+        at: [32, 32],
+        shade: { form: 'round', model: 'emboss', light: 'top_left', contrast: 2, specular: 2 },
+        grain: { mode: 'none', amount: 0, seed: 1 },
+        mirror: 'none',
+      },
+      {
+        id: 'inner_fill',
+        op: 'shape',
+        shape: { kind: 'rect', x: 0, y: 0, width: 128, height: 128 },
+        material: 'ruby',
+        shade: { form: 'round', model: 'glass', light: 'top_left', contrast: 2, specular: 2 },
+        grain: { mode: 'none', amount: 0, seed: 1 },
+        mirror: 'none',
+        clip: 'canvas',
+        clip_to: 'outer',
+        inset: 4,
+      },
+    ],
+  },
+});
+assert.equal(clipCheck.ok, true);
+if (clipCheck.ok) {
+  const cp = clipCheck.products[0]!;
+  assert.equal(cp.telemetry.clipOverflowCount, 0);
+  // Center hole of ring_mask must remain transparent despite full-canvas inner_fill rect!
+  const centerAlpha = cp.raster.rgba.copy()[(64 * 128 + 64) * 4 + 3];
+  assert.equal(centerAlpha, 0);
+}
+
+// 1. 8-digit RGBA colored outline (#rrggbbaa) compiles cleanly and applies palette alpha.
+const rgbaOutline = compileSpriteDocument({
+  masks: [],
+  materials: [{ id: 'gold', ramp: { mode: 'auto', base: '#e2a63b', preset: 'warm' } }],
+  item: {
+    id: 'rgba_outline',
+    profile: 'item',
+    canvas: [64, 64],
+    palette: { halo: '#44aaee80' },
+    layers: [
+      {
+        id: 'orb',
+        op: 'shape',
+        shape: { kind: 'ellipse', cx: 32, cy: 32, rx: 14, ry: 14, rotation: 0 },
+        material: 'gold',
+        shade: { form: 'round', light: 'top_left', contrast: 2, specular: 1 },
+        grain: { mode: 'none', amount: 0, seed: 1 },
+        mirror: 'none',
+        clip: 'canvas',
+      },
+      { id: 'edge', op: 'outline', mode: 'colored', color: 'halo', strength: 2, inner_rim: false },
+    ],
+  },
+});
+assert.equal(rgbaOutline.ok, true);
+if (rgbaOutline.ok) {
+  const bytes = rgbaOutline.products[0]!.raster.rgba.copy();
+  const outlineAlpha = bytes[(32 * 64 + 17) * 4 + 3]!;
+  assert.ok(
+    outlineAlpha > 0 && outlineAlpha < 180,
+    `expected soft RGBA outline alpha, got ${outlineAlpha}`,
+  );
+}
+
+// 2. Mask-local bevel lighting on `part` layers stays invariant when moved via `at` & `scale`.
+const renderShadedPartAt = (atX: number, atY: number, scale: number) =>
   compileSpriteDocument({
-    masks: [{ id: 'sq', rows: partMask }],
-    materials: [{ id: 'steel', ramp: { mode: 'auto', base: '#7b93a8', preset: 'metal' } }],
-    stamps: [],
+    masks: [
+      {
+        id: 'sq',
+        width: 32,
+        height: 32,
+        mirror: 'none',
+        shapes: [{ mode: 'add', shape: { kind: 'rect', x: 2, y: 2, width: 28, height: 28 } }],
+      },
+    ],
+    materials: [{ id: 'steel', ramp: { mode: 'auto', base: '#7892aa', preset: 'metal' } }],
     item: {
-      id: 'moved',
+      id: 'part_space',
       profile: 'item',
-      canvas: [32, 32],
+      canvas: [128, 128],
       palette: {},
       layers: [
         {
@@ -175,71 +331,78 @@ const buildPartAt = (ax: number) =>
           op: 'part',
           mask: 'sq',
           material: 'steel',
-          at: [ax, 0],
+          at: [atX, atY],
+          scale,
           shade: {
             form: 'bevel',
             light: 'top_left',
-            contrast: 2,
-            specular: 2,
+            contrast: 3,
+            specular: 1,
             axis: [
-              [0, 0],
-              [7, 7],
+              [0, 32],
+              [32, 0],
             ],
           },
           grain: { mode: 'none', amount: 0, seed: 1 },
-          patches: [],
+          mirror: 'none',
         },
       ],
     },
   });
-const p0 = buildPartAt(0);
-const p10 = buildPartAt(10);
-assert.equal(p0.ok, true);
-assert.equal(p10.ok, true);
-if (p0.ok && p10.ok) {
-  for (let y = 0; y < 8; y += 1) {
-    for (let x = 0; x < 8; x += 1) {
-      assert.equal(
-        p0.products[0]!.evidence[y * 32 + x]?.baseTone,
-        p10.products[0]!.evidence[y * 32 + (x + 10)]?.baseTone,
-      );
-    }
-  }
+const partA = renderShadedPartAt(12, 16, 1);
+const partB = renderShadedPartAt(68, 72, 2);
+assert.equal(partA.ok && partB.ok, true);
+if (partA.ok && partB.ok) {
+  const bA = partA.products[0]!.raster.rgba.copy();
+  const bB = partB.products[0]!.raster.rgba.copy();
+  const lum = (b: Uint8Array, x: number, y: number) => {
+    const o = (y * 128 + x) * 4;
+    return b[o]! + b[o + 1]! + b[o + 2]!;
+  };
+  assert.ok(lum(bA, 12 + 8, 16 + 8) > lum(bA, 12 + 24, 16 + 24));
+  assert.ok(lum(bB, 68 + 16, 72 + 16) > lum(bB, 68 + 48, 72 + 48));
+  assert.equal(lum(bA, 12 + 8, 16 + 8), lum(bB, 68 + 16, 72 + 16));
 }
-const tallMask = Array.from({ length: 12 }, () => '1111');
-assert.equal(
-  compileSpriteDocument({
-    masks: [{ id: 'tall', rows: tallMask }],
-    materials: [{ id: 'steel', ramp: { mode: 'auto', base: '#7b93a8', preset: 'metal' } }],
-    stamps: [],
-    item: {
-      id: 'tall_axis',
-      profile: 'item',
-      canvas: [32, 32],
-      palette: {},
-      layers: [
-        {
-          id: 'p',
-          op: 'part',
-          mask: 'tall',
-          material: 'steel',
-          at: [2, 2],
-          shade: {
-            form: 'bevel',
-            light: 'top_left',
-            contrast: 2,
-            axis: [
-              [1, 8],
-              [2, 2],
-            ],
-          },
-          grain: { mode: 'none', amount: 0, seed: 1 },
-          patches: [],
-        },
-      ],
-    },
-  }).ok,
-  true,
-);
 
-console.log('sprite compiler: multi-res, shapes, OKLCH ramps, sel-out, seamless tile ok');
+// 3. `clip_to` + `inset` against a `fill` layer respects the canvas rectangle SDF margin.
+const fillClip = compileSpriteDocument({
+  masks: [],
+  materials: [
+    { id: 'bg', ramp: { mode: 'explicit', colors: ['#283038', '#485460', '#687888'] } },
+    { id: 'fg', ramp: { mode: 'explicit', colors: ['#a83838', '#d85050', '#ff8080'] } },
+  ],
+  item: {
+    id: 'fill_clip',
+    profile: 'tile',
+    canvas: [64, 64],
+    palette: {},
+    layers: [
+      {
+        id: 'base',
+        op: 'fill',
+        material: 'bg',
+        pattern: { kind: 'solid' },
+        grain: { mode: 'none', amount: 0, seed: 1 },
+      },
+      {
+        id: 'inset_box',
+        op: 'shape',
+        shape: { kind: 'rect', x: 0, y: 0, width: 64, height: 64 },
+        material: 'fg',
+        shade: { form: 'flat', light: 'top_left', contrast: 0, specular: 0 },
+        grain: { mode: 'none', amount: 0, seed: 1 },
+        mirror: 'none',
+        clip: 'canvas',
+        clip_to: 'base',
+        inset: 8,
+      },
+    ],
+  },
+});
+assert.equal(fillClip.ok, true);
+if (fillClip.ok) {
+  const bytes = fillClip.products[0]!.raster.rgba.copy();
+  assert.equal(bytes[(3 * 64 + 3) * 4]! < bytes[(32 * 64 + 32) * 4]!, true);
+}
+
+console.log('sprite compiler v3: 128px 4x4 SDF, material shaders, clip_to, seamless tile ok');

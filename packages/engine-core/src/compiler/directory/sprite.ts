@@ -29,7 +29,7 @@ const relative = (owner: string, target: string): string => {
   return parts.join('/');
 };
 
-type DeclarationKind = 'masks' | 'materials' | 'stamps';
+type DeclarationKind = 'masks' | 'materials';
 
 export interface SpriteLookupCache {
   readonly spriteLookups: Map<string, SpriteModuleLookup>;
@@ -77,12 +77,10 @@ const buildUnitLookup = (
   declIds: {
     masks: new Set(unit.masks.map((d) => String(d.id))),
     materials: new Set(unit.materials.map((d) => String(d.id))),
-    stamps: new Set(unit.stamps.map((d) => String(d.id))),
   },
   exported: {
     masks: unit.masks.map((m) => ({ ...m, id: symbol(path, m.id, symCache) })),
     materials: unit.materials.map((m) => ({ ...m, id: symbol(path, m.id, symCache) })),
-    stamps: unit.stamps.map((m) => ({ ...m, id: symbol(path, m.id, symCache) })),
   },
 });
 
@@ -159,7 +157,6 @@ const resolveLayer = (graph: SpriteGraph, entry: string, l: Record<string, unkno
   if ('material' in l) resolved.material = resolve(graph, entry, l.material, 'materials');
   if ('pattern' in l) resolved.pattern = resolvePatternRefs(graph, entry, l.pattern);
   if (l.op === 'part') resolved.mask = resolve(graph, entry, l.mask, 'masks');
-  if (l.op === 'stamp') resolved.stamp = resolve(graph, entry, l.stamp, 'stamps');
   return resolved;
 };
 
@@ -266,7 +263,7 @@ const checkSpriteHygiene = (graph: SpriteGraph): void => {
       throw spriteSyntaxError('sprite.unused-import', unitPath, 'referenced import', dead.alias);
   }
   const root = graph.units.get(graph.entry)!;
-  for (const kind of ['masks', 'materials', 'stamps'] as const) {
+  for (const kind of ['masks', 'materials'] as const) {
     const unused = root[kind].find(
       (decl) => !graph.usedDecls.has(`${graph.entry}\u0000${kind}\u0000${String(decl.id)}`),
     );
@@ -281,7 +278,7 @@ const checkSpriteHygiene = (graph: SpriteGraph): void => {
   }
   const src = graph.files.get(graph.entry)!.source;
   const nonEmptyLines = src.split(/\r?\n/u).filter((l) => l.trim().length > 0).length;
-  const totalDecls = root.masks.length + root.materials.length + root.stamps.length;
+  const totalDecls = root.masks.length + root.materials.length;
   if (nonEmptyLines > 120 && root.imports.length === 0 && totalDecls >= 4) {
     throw spriteSyntaxError(
       'sprite.monolithic-entry',
@@ -305,12 +302,10 @@ const documentOf = (graph: SpriteGraph, entry: string) => {
   );
   const masks = resolveDeclListDesigns(graph, 'masks');
   const materials = resolveDeclListDesigns(graph, 'materials');
-  const stamps = resolveDeclListDesigns(graph, 'stamps');
   checkSpriteHygiene(graph);
   return {
     masks,
     materials,
-    stamps,
     item: { ...resolvedRootItem, layers },
   };
 };
@@ -393,12 +388,10 @@ export const compileExportedModuleTile = (
   const layers = tileDecl.layers.map((l) => resolveLayer(graph, modulePath, l));
   const masks = resolveDeclListDesigns(graph, 'masks');
   const materials = resolveDeclListDesigns(graph, 'materials');
-  const stamps = resolveDeclListDesigns(graph, 'stamps');
   const built = compileSpriteDocument(
     {
       masks,
       materials,
-      stamps,
       item: {
         id: tileDecl.id,
         profile: tileDecl.profile,

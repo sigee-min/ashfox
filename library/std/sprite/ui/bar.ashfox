@@ -23,25 +23,8 @@ module bar {
   }
 
   export mask bar_endcap {
-    rows = [
-      "..1111",
-      ".11111",
-      "111111",
-      "111111",
-      "111111",
-      "111111",
-      ".11111",
-      "..1111"
-    ];
-  }
-
-  export stamp tick_notch {
-    rows = [
-      "h",
-      "s",
-      "s",
-      "h"
-    ];
-    slots = [h, s];
+    width = 32px;
+    height = 32px;
+    rect cap { x = 2px; y = 2px; width = 28px; height = 28px; chamfer = 6px; }
   }
 }

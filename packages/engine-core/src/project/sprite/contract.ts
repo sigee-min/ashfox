@@ -8,6 +8,56 @@ export type MirrorMode = 'none' | 'x' | 'y' | 'xy';
 export type LightDirection =
   'top_left' | 'top' | 'top_right' | 'right' | 'bottom_right' | 'bottom' | 'bottom_left' | 'left';
 
+type ShadeModel =
+  'standard' | 'metal' | 'blade' | 'glass' | 'gem' | 'crystal' | 'emboss' | 'gold' | 'ui_9slice';
+
+export type BadgeVariant =
+  | 'shield'
+  | 'crest'
+  | 'diamond'
+  | 'hex'
+  | 'octagon'
+  | 'heart'
+  | 'drop'
+  | 'arrow'
+  | 'chevron'
+  | 'cross'
+  | 'flame'
+  | 'bolt'
+  | 'leaf'
+  | 'crown'
+  | 'glyph';
+
+export const BADGE_VARIANTS: readonly BadgeVariant[] = Object.freeze([
+  'shield',
+  'crest',
+  'diamond',
+  'hex',
+  'octagon',
+  'heart',
+  'drop',
+  'arrow',
+  'chevron',
+  'cross',
+  'flame',
+  'bolt',
+  'leaf',
+  'crown',
+  'glyph',
+]);
+
+export const SHADE_MODELS: readonly ShadeModel[] = Object.freeze([
+  'standard',
+  'metal',
+  'blade',
+  'glass',
+  'gem',
+  'crystal',
+  'emboss',
+  'gold',
+  'ui_9slice',
+]);
+
 export interface SpriteNineSlice {
   readonly left: number;
   readonly right: number;
@@ -24,7 +74,8 @@ export const SPRITE_PROFILES: readonly SpriteProfile[] = Object.freeze([
   'crosshair',
   'hud_bar',
 ]);
-export const SPRITE_SIZES = new Set<number>([16, 32, 64]);
+export const SPRITE_SIZES = new Set<number>([64, 128, 256]);
+export const DEFAULT_SPRITE_SIZE = 128;
 
 export type ShapeSpec =
   | {
@@ -33,6 +84,9 @@ export type ShapeSpec =
       readonly y: number;
       readonly width: number;
       readonly height: number;
+      readonly radius?: number;
+      readonly chamfer?: number;
+      readonly rotation?: number;
     }
   | {
       readonly kind: 'ellipse';
@@ -40,6 +94,7 @@ export type ShapeSpec =
       readonly cy: number;
       readonly rx: number;
       readonly ry: number;
+      readonly rotation?: number;
     }
   | {
       readonly kind: 'capsule';
@@ -48,10 +103,12 @@ export type ShapeSpec =
       readonly x2: number;
       readonly y2: number;
       readonly radius: number;
+      readonly r2?: number;
     }
   | {
       readonly kind: 'polygon';
       readonly points: readonly Point[];
+      readonly radius?: number;
     }
   | {
       readonly kind: 'line';
@@ -60,23 +117,74 @@ export type ShapeSpec =
       readonly x2: number;
       readonly y2: number;
       readonly thickness: number;
-    };
-
-export type SpriteMask =
-  | { readonly id: string; readonly kind: 'rows'; readonly rows: readonly string[] }
+    }
   | {
-      readonly id: string;
-      readonly kind: 'shape';
-      readonly width: number;
-      readonly height: number;
-      readonly shape: ShapeSpec;
-      readonly mirror: MirrorMode;
+      readonly kind: 'blade';
+      readonly x1: number;
+      readonly y1: number;
+      readonly x2: number;
+      readonly y2: number;
+      readonly base_width: number;
+      readonly tip_width: number;
+      readonly belly: number;
+      readonly curve: number;
+    }
+  | {
+      readonly kind: 'arc';
+      readonly cx: number;
+      readonly cy: number;
+      readonly radius: number;
+      readonly thickness: number;
+      readonly start_deg: number;
+      readonly end_deg: number;
+      readonly cap: 'round' | 'flat';
+    }
+  | {
+      readonly kind: 'ring';
+      readonly cx: number;
+      readonly cy: number;
+      readonly radius: number;
+      readonly thickness: number;
+    }
+  | {
+      readonly kind: 'star';
+      readonly cx: number;
+      readonly cy: number;
+      readonly outer_r: number;
+      readonly inner_r: number;
+      readonly points: number;
+      readonly rotation: number;
+      readonly roundness: number;
+    }
+  | {
+      readonly kind: 'bezier';
+      readonly points: readonly Point[];
+      readonly thickness: number;
+      readonly end_thickness?: number;
+    }
+  | {
+      readonly kind: 'badge';
+      readonly variant: BadgeVariant;
+      readonly cx: number;
+      readonly cy: number;
+      readonly rx: number;
+      readonly ry: number;
+      readonly rotation: number;
+      readonly text?: string;
+      readonly stroke?: number;
     };
 
-export interface SpriteStamp {
+interface MaskShapeEntry {
+  readonly shape: ShapeSpec;
+  readonly mode: 'add' | 'subtract';
+}
+
+export interface SpriteMask {
   readonly id: string;
-  readonly rows: readonly string[];
-  readonly slots: readonly string[];
+  readonly width: number;
+  readonly height: number;
+  readonly shapes: readonly MaskShapeEntry[];
+  readonly mirror: MirrorMode;
 }
 
 type SpriteRamp =
@@ -156,9 +264,11 @@ export type SpritePatternSpec =
 
 export interface SpriteShade {
   readonly form: 'flat' | 'round' | 'bevel' | 'cylinder' | 'facet';
+  readonly model?: ShadeModel;
   readonly light: LightDirection;
   readonly contrast: number;
   readonly specular: number;
+  readonly bevel_width?: number;
   readonly axis?: readonly [Point, Point];
 }
 
@@ -167,14 +277,6 @@ export interface SpriteGrain {
   readonly axis?: 'horizontal' | 'vertical' | 'diagonal';
   readonly amount: number;
   readonly seed: number;
-}
-
-export interface SpritePatch {
-  readonly id: string;
-  readonly at: Point;
-  readonly rows: readonly string[];
-  readonly colors: Readonly<Record<string, string>>;
-  readonly protect: number;
 }
 
 export type SpriteLayer =
@@ -196,6 +298,8 @@ export type SpriteLayer =
       readonly mirror: MirrorMode;
       readonly pattern?: SpritePatternSpec;
       readonly clip: 'canvas' | 'occupied';
+      readonly clip_to?: string;
+      readonly inset?: number;
       readonly alpha?: number;
       readonly feather?: number;
     }
@@ -205,40 +309,23 @@ export type SpriteLayer =
       readonly mask: string;
       readonly material: string;
       readonly at: Point;
+      readonly scale?: number;
       readonly shade: SpriteShade;
       readonly grain: SpriteGrain;
       readonly mirror: MirrorMode;
       readonly pattern?: SpritePatternSpec;
-      readonly patches: readonly SpritePatch[];
+      readonly clip_to?: string;
+      readonly inset?: number;
       readonly alpha?: number;
       readonly feather?: number;
     }
   | {
       readonly id: string;
-      readonly op: 'paint';
-      readonly at: Point;
-      readonly rows: readonly string[];
-      readonly colors: Readonly<Record<string, string>>;
-      readonly alpha?: number;
-      /** Authored surface channels: base-36 digit rows (`0..z` = 0..1) aligned with `rows`. */
-      readonly heights?: readonly string[];
-      readonly roughness?: readonly string[];
-    }
-  | {
-      readonly id: string;
-      readonly op: 'stamp';
-      readonly stamp: string;
-      readonly at: Point;
-      readonly flip: MirrorMode;
-      readonly colors: Readonly<Record<string, string>>;
-      readonly alpha?: number;
-    }
-  | {
-      readonly id: string;
       readonly op: 'erase';
-      readonly at?: Point;
-      readonly rows?: readonly string[];
-      readonly shape?: ShapeSpec;
+      readonly shape: ShapeSpec;
+      readonly mirror: MirrorMode;
+      readonly clip_to?: string;
+      readonly inset?: number;
     }
   | {
       readonly id: string;
@@ -254,6 +341,8 @@ export type SpriteLayer =
       readonly material: string;
       readonly pattern: SpritePatternSpec;
       readonly clip: 'canvas' | 'occupied';
+      readonly clip_to?: string;
+      readonly inset?: number;
       readonly alpha?: number;
     };
 
@@ -269,7 +358,6 @@ interface SpriteItem {
 export interface SpriteDocument {
   readonly masks: readonly SpriteMask[];
   readonly materials: readonly SpriteMaterial[];
-  readonly stamps: readonly SpriteStamp[];
   readonly item: SpriteItem;
 }
 
@@ -282,7 +370,7 @@ export class SpriteInputError extends SourceInputError {
   }
 }
 
-export const SPRITE_POLICY = 'sprite-v2:oklch:shapes:selout:tile-wrap:png-1';
+export const SPRITE_POLICY = 'sprite-v3:sdf-4x4:oklch:materials:clip:tile-wrap:png-1';
 
 export const LIGHTS: Readonly<Record<LightDirection, Point>> = Object.freeze({
   top_left: [-1, -1],

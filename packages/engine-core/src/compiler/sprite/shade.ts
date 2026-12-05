@@ -1,4 +1,13 @@
 import { LIGHTS, type SpriteGrain, type SpriteShade } from '../../project/sprite/contract';
+import {
+  shadeEmboss,
+  shadeGem,
+  shadeGlass,
+  shadeMetalOrBlade,
+  shadeUiFrame,
+  type ShadeResult,
+  type ShadeSampleInput,
+} from './shaderModels';
 
 const clamp = (n: number, min: number, max: number): number => Math.max(min, Math.min(max, n));
 
@@ -31,13 +40,13 @@ const bevelNormal = (
   cy: number,
 ): readonly [number, number, number] => {
   const [a, b] = shade.axis!;
-  const dx = b[0] - a[0],
-    dy = b[1] - a[1];
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
   const len = Math.max(1, Math.hypot(dx, dy));
-  const ux = dx / len,
-    uy = dy / len;
-  const px = -uy,
-    py = ux;
+  const ux = dx / len;
+  const uy = dy / len;
+  const px = -uy;
+  const py = ux;
   const d = (cx + 0.5 - a[0]) * px + (cy + 0.5 - a[1]) * py;
   const t = clamp(((cx + 0.5 - a[0]) * ux + (cy + 0.5 - a[1]) * uy) / len, 0, 1);
   if (Math.abs(d) < 0.7) {
@@ -59,11 +68,11 @@ const cylinderNormal = (
   h: number,
 ): readonly [number, number, number] => {
   const [a, b] = shade.axis!;
-  const dx = b[0] - a[0],
-    dy = b[1] - a[1];
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
   const len = Math.max(1, Math.hypot(dx, dy));
-  const px = -dy / len,
-    py = dx / len;
+  const px = -dy / len;
+  const py = dx / len;
   const radius = Math.max(1.4, Math.min(w, h) * 0.45);
   const signed = clamp(((cx + 0.5 - a[0]) * px + (cy + 0.5 - a[1]) * py) / radius, -0.95, 0.95);
   const nz = Math.sqrt(Math.max(0.05, 1 - signed * signed));
@@ -100,29 +109,32 @@ const normalFor = (
   return facetNormal(lx, ly, bw, bh);
 };
 
-const toneBand = (score: number): number =>
-  score <= -0.5 ? 0 : score <= -0.14 ? 1 : score < 0.22 ? 2 : score < 0.52 ? 3 : 4;
-
-/** Stylized surface field with 5 form modes, 8 light directions, and tight Blinn-Phong specular. */
-export const baseTone = (
-  shade: SpriteShade,
-  lx: number,
-  ly: number,
-  bw: number,
-  bh: number,
-  cx: number,
-  cy: number,
-): number => {
-  if (shade.contrast === 0 || shade.form === 'flat') return 2;
-  const [ldx, ldy] = LIGHTS[shade.light];
-  const [L0, L1, L2] = normalize(ldx * 0.85, ldy * 0.85, 0.72);
-  const [nx, ny, nz] = normalFor(shade, lx, ly, bw, bh, cx, cy);
+const shadeStandardContinuous = (inp: ShadeSampleInput): ShadeResult => {
+  if (inp.shade.contrast === 0 || inp.shade.form === 'flat') return { tone: 2, specBoost: 0 };
+  const [L0, L1, L2] = inp.lightVec;
+  const [nx, ny, nz] = normalFor(inp.shade, inp.lx, inp.ly, inp.bw, inp.bh, inp.x, inp.y);
   const ndotl = nx * L0 + ny * L1 + nz * L2;
   const [hx, hy, hz] = normalize(L0, L1, L2 + 1);
   const ndoth = Math.max(0, nx * hx + ny * hy + nz * hz);
-  const spec = shade.specular > 0 ? Math.pow(ndoth, 12) * shade.specular * 0.45 : 0;
-  const lit = (ndotl - 0.5) * (0.48 + 0.32 * shade.contrast) + spec;
-  return toneBand(lit);
+  const spec = inp.shade.specular > 0 ? Math.pow(ndoth, 16) * inp.shade.specular * 0.45 : 0;
+  const lit = (ndotl - 0.5) * (0.48 + 0.32 * inp.shade.contrast) + spec;
+  const tone = clamp(2.0 + lit * 2.5, 0, 4);
+  return { tone, specBoost: clamp(spec * 0.75, 0, 1) };
+};
+
+/** Continuous 2D material shading across physical shader models (`metal`, `glass`, `gem`, `emboss`, `ui_9slice`, `standard`). */
+export const evaluateMaterialShade = (input: Omit<ShadeSampleInput, 'lightVec'>): ShadeResult => {
+  if (input.shade.contrast === 0 && !input.shade.model) return { tone: 2, specBoost: 0 };
+  const [ldx, ldy] = LIGHTS[input.shade.light];
+  const lightVec = normalize(ldx * 0.85, ldy * 0.85, 0.72);
+  const full: ShadeSampleInput = { ...input, lightVec };
+  const model = input.shade.model ?? 'standard';
+  if (model === 'metal' || model === 'blade') return shadeMetalOrBlade(full);
+  if (model === 'glass') return shadeGlass(full);
+  if (model === 'gem' || model === 'crystal') return shadeGem(full);
+  if (model === 'emboss' || model === 'gold') return shadeEmboss(full);
+  if (model === 'ui_9slice') return shadeUiFrame(full);
+  return shadeStandardContinuous(full);
 };
 
 const hashCell = (cx: number, cy: number, seed: number): number => {
@@ -135,8 +147,8 @@ const hashCell = (cx: number, cy: number, seed: number): number => {
 /** Deterministic sprite grain delta in [-amount, +amount]. */
 export const grainDelta = (grain: SpriteGrain, x: number, y: number): number => {
   if (grain.mode === 'none' || grain.amount === 0) return 0;
-  let cx = x,
-    cy = y;
+  let cx = x;
+  let cy = y;
   if (grain.mode === 'clustered') {
     cx = Math.floor(x / 2);
     cy = Math.floor(y / 2);
@@ -145,13 +157,13 @@ export const grainDelta = (grain: SpriteGrain, x: number, y: number): number => 
     else if (grain.axis === 'vertical') cy = Math.floor(y / 3);
     else {
       cx = Math.floor((x + y) / 3);
-      cy = x - y;
+      cy = Math.floor((x - y) / 2);
     }
   }
   const v = hashCell(cx, cy, grain.seed) / 0xffffffff;
   const threshold = grain.mode === 'soft' ? 0.12 : 0.17;
-  if (v < threshold) return -grain.amount;
-  if (v > 1 - threshold) return grain.amount;
+  if (v < threshold) return -grain.amount * 0.28;
+  if (v > 1 - threshold) return grain.amount * 0.28;
   return 0;
 };
 

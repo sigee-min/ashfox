@@ -17,31 +17,14 @@ module crosshair {
   }
 
   export mask bracket_arc {
-    rows = [
-      ".111.",
-      "11...",
-      "1....",
-      "1....",
-      "11...",
-      ".111."
-    ];
+    width = 48px;
+    height = 48px;
+    arc arc_seg { cx = 24px; cy = 24px; r = 18px; thickness = 3px; start_deg = 135; end_deg = 225; cap = round; }
   }
 
   export mask chevron_tick {
-    rows = [
-      "..1..",
-      ".111.",
-      "11.11",
-      "1...1"
-    ];
-    }
-
-  export stamp center_pip {
-    rows = [
-      ".o.",
-      "oco",
-      ".o."
-    ];
-    slots = [o, c];
+    width = 24px;
+    height = 24px;
+    badge chev { variant = chevron; cx = 12px; cy = 12px; rx = 9px; ry = 8px; stroke = 2.5px; }
   }
 }

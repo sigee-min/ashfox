@@ -327,31 +327,31 @@ for (const [spec, rig, skel, surf, comp, mat, charts] of propCases) {
 const spriteCases: readonly [string, string][] = [
   [
     'std/sprite/item/weapon',
-    'part p { mask = lib.blade_core; material = lib.steel; at = (4px, 4px); shade { form = bevel; light = top_left; contrast = 2; axis = [(0px, 7px), (7px, 0px)]; } grain clustered { amount = 0; seed = 1; } patches = []; }',
+    'part p { mask = lib.blade_core; material = lib.steel; at = (16px, 16px); shade { form = bevel; model = blade; light = top_left; contrast = 2; axis = [(0px, 80px), (80px, 0px)]; } grain clustered { amount = 0; seed = 1; } }',
   ],
   [
     'std/sprite/item/potion',
-    'part p { mask = lib.flask_round; material = lib.health_ruby; at = (4px, 4px); shade { form = round; light = top_left; contrast = 2; } grain clustered { amount = 0; seed = 1; } patches = []; }',
+    'part p { mask = lib.flask_round; material = lib.health_ruby; at = (16px, 16px); shade { form = round; model = glass; light = top_left; contrast = 2; } grain clustered { amount = 0; seed = 1; } }',
   ],
   [
     'std/sprite/item/resource',
-    'part p { mask = lib.ingot_bar; material = lib.amethyst_gem; at = (2px, 4px); shade { form = bevel; light = top_left; contrast = 2; axis = [(0px, 2px), (9px, 2px)]; } grain clustered { amount = 0; seed = 1; } patches = []; }',
+    'part p { mask = lib.ingot_bar; material = lib.amethyst_gem; at = (16px, 32px); shade { form = bevel; model = metal; light = top_left; contrast = 2; axis = [(0px, 32px), (80px, 32px)]; } grain clustered { amount = 0; seed = 1; } }',
   ],
   [
     'std/sprite/tile/stone',
-    'fill base { material = lib.cobblestone; pattern voronoi { cells = 6; jitter = 0.5; edge_width = 1px; seed = 7; edge_material = lib.mortar_dark; } }',
+    'fill base { material = lib.cobblestone; pattern voronoi { cells = 12; jitter = 0.5; edge_width = 1px; seed = 7; edge_material = lib.mortar_dark; } }',
   ],
   [
     'std/sprite/tile/wood',
-    'fill base { material = lib.oak_timber; pattern plank { height = 4px; joint = 1px; seed = 7; mortar_material = lib.oak_joint; } }',
+    'fill base { material = lib.oak_timber; pattern plank { height = 16px; joint = 1px; seed = 7; mortar_material = lib.oak_joint; } }',
   ],
   [
     'std/sprite/tile/foliage',
-    'fill base { material = lib.canopy_green; pattern blotch { scale = 4px; density = 0.25; seed = 7; to_material = lib.deep_fern; } grain soft { amount = 1; seed = 7; } }',
+    'fill base { material = lib.canopy_green; pattern blotch { scale = 8px; density = 0.25; seed = 7; to_material = lib.deep_fern; } grain soft { amount = 1; seed = 7; } }',
   ],
   [
     'std/sprite/ui/damage_font',
-    'part p { mask = lib.digit_7; material = lib.digit_crit; at = (4px, 4px); shade { form = flat; light = top_left; contrast = 1; } grain clustered { amount = 0; seed = 1; } patches = []; }',
+    'part p { mask = lib.digit_7; material = lib.digit_crit; at = (48px, 44px); shade { form = flat; light = top_left; contrast = 1; } grain clustered { amount = 0; seed = 1; } }',
   ],
 ];
 for (const [spec, body] of spriteCases) {
@@ -359,7 +359,7 @@ for (const [spec, body] of spriteCases) {
     spec,
     'sp',
     'sprites/sp.ashfox',
-    `ashfox 1\nsprite sp {\n  import "${spec}" as lib;\n  profile = tile; canvas = (16px, 16px); palette {}\n  ${body}\n}`,
+    `ashfox 1\nsprite sp {\n  import "${spec}" as lib;\n  profile = tile; canvas = (128px, 128px); palette {}\n  ${body}\n}`,
   );
 }
 

@@ -17,34 +17,15 @@ module weather {
   }
 
   export mask puddle_blob {
-    rows = [
-      "..11111...",
-      ".11111111.",
-      "1111111111",
-      "1111111111",
-      ".11111111.",
-      "..111111.."
-    ];
+    width = 64px;
+    height = 48px;
+    ellipse main { cx = 32px; cy = 24px; rx = 28px; ry = 20px; }
+    ellipse wing { cx = 14px; cy = 30px; rx = 12px; ry = 10px; }
   }
 
   export mask frost_shard {
-    rows = [
-      "...11...",
-      ".111111.",
-      "..1111..",
-      "11111111",
-      "..1111..",
-      ".111111.",
-      "...11..."
-    ];
-  }
-
-  export stamp sheen_ripple {
-    rows = [
-      ".hh.",
-      "h..h",
-      ".hh."
-    ];
-    slots = [h];
+    width = 48px;
+    height = 48px;
+    star crystal { cx = 24px; cy = 24px; outer_r = 22px; inner_r = 6px; points = 6; roundness = 1px; }
   }
 }

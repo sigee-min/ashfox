@@ -1,63 +1,53 @@
 import assert from 'node:assert/strict';
-import { compileSpriteDocument, parseSpriteSource, readSpriteDocument } from '../../src/index';
+import { compileSpriteDocument, parseSpriteSource } from '../../src/index';
 import { compileExportedModuleTile } from '../../src/compiler/directory/sprite';
+import { buildRampLut, sampleRampLut } from '../../src/compiler/sprite/ramp';
 
-const spriteWith = (paint: string): string => `ashfox 1
-sprite slab {
-  profile = tile;
-  canvas = (16px, 16px);
-  palette { lo = #505860; hi = #707880; }
-  paint surface {
-    at = (0px, 0px);
-    rows = ["ab", "b."];
-    colors { a = lo; b = hi; }
-    ${paint}
+// 1. Continuous OKLab ramp LUT interpolates smoothly across 0..4 without posterized bands.
+const lut = buildRampLut(['#243242', '#445870', '#6a829c', '#98b2cc', '#d4e6f7']);
+const [r0, g0, b0] = sampleRampLut(lut, 0);
+const [rMid, gMid, bMid] = sampleRampLut(lut, 1.5);
+const [r4, g4, b4] = sampleRampLut(lut, 4);
+assert.ok(r0 < rMid && rMid < r4);
+assert.ok(g0 < gMid && gMid < g4);
+assert.ok(b0 < bMid && bMid < b4);
+
+// 2. Configurable 64 / 128 / 256 canvas sizes compile cleanly with analytical SDF & 4x4 AA.
+for (const size of [64, 128, 256] as const) {
+  const unit = parseSpriteSource(
+    `ashfox 1
+sprite orb {
+  export material ruby { ramp { mode = auto; base = #d9466b; preset = gem; } }
+  profile = item;
+  canvas = (${size}px, ${size}px);
+  circle body { cx = ${size * 0.5}px; cy = ${size * 0.5}px; r = ${size * 0.32}px; material = ruby; shade { form = facet; model = gem; light = top_left; contrast = 3; specular = 2; } }
+  outline rim { mode = sel_out; strength = 2; inner_rim = true; }
+}`,
+    `orb_${size}.ashfox`,
+  );
+  const built = compileSpriteDocument(
+    { masks: unit.masks, materials: unit.materials, item: unit.item! },
+    `orb_${size}.ashfox`,
+  );
+  assert.equal(built.ok, true);
+  if (built.ok) {
+    assert.equal(built.products[0]!.raster.width, size);
+    assert.equal(built.products[0]!.raster.height, size);
   }
-}`;
-
-const docOf = (source: string) => {
-  const unit = parseSpriteSource(source, 'slab.ashfox');
-  return { masks: unit.masks, materials: unit.materials, stamps: unit.stamps, item: unit.item! };
-};
-
-// 1. Paint layers carry authored height and roughness per pixel (base-36 digits, `z` = 1).
-const built = compileSpriteDocument(
-  docOf(spriteWith('heights = ["0z", "h."]; roughness = ["9a", "z."];')),
-  'slab.ashfox',
-);
-assert.equal(built.ok, true, built.ok ? '' : JSON.stringify(built.diagnostics));
-if (!built.ok) throw new Error('expected sprite build');
-const evidence = built.products[0]!.evidence;
-assert.equal(evidence[0]?.height, 0);
-assert.equal(evidence[1]?.height, 1);
-assert.equal(evidence[16]?.height, 17 / 35);
-assert.equal(evidence[0]?.roughness, 9 / 35);
-assert.equal(evidence[16]?.roughness, 1);
-assert.equal(evidence[17], null, 'a `.` pixel is left unpainted');
-
-// 2. Paint without surface channels keeps evidence free of them.
-const plain = compileSpriteDocument(docOf(spriteWith('')), 'slab.ashfox');
-if (!plain.ok) throw new Error('expected plain sprite build');
-assert.equal(plain.products[0]!.evidence[0]?.height, undefined);
-
-// 3. Channel rows must match the colour rows: same size, digits only, `.` exactly where rows has it.
-for (const bad of [
-  'heights = ["0z"];',
-  'heights = ["0z", "h"];',
-  'heights = ["0z", "hh"];',
-  'heights = ["0z", ".."];',
-  'roughness = ["0Z", "h."];',
-]) {
-  assert.throws(() => readSpriteDocument(docOf(spriteWith(bad)), 'slab.ashfox'), /sprite/u, bad);
 }
 
-// 4. Module tiles may author their own palette and a 32px canvas.
+// 3. Exported module tiles default to 64x64 and preserve roughness/metallic/normalStrength metadata.
 const tileModule = `ashfox 1
 module blocks {
+  export material stone { ramp { mode = auto; base = #6a6e74; preset = stone; } }
   export tile slab {
-    canvas = (32px, 32px);
-    palette { stone = #6a6e74; }
-    paint base { at = (0px, 0px); rows = ["s"]; colors { s = stone; } heights = ["i"]; }
+    roughness = 0.72;
+    metallic = 0.15;
+    normal_strength = 0.85;
+    fill base {
+      material = stone;
+      pattern voronoi { cells = 12; jitter = 0.6; edge_width = 1px; seed = 7; edge_material = stone; }
+    }
   }
 }`;
 const tile = compileExportedModuleTile(
@@ -65,7 +55,10 @@ const tile = compileExportedModuleTile(
   'blocks.ashfox',
   'slab',
 );
-assert.equal(tile.product.raster.width, 32);
-assert.equal(tile.product.evidence[0]?.height, 18 / 35);
+assert.equal(tile.product.raster.width, 64);
+assert.equal(tile.product.raster.height, 64);
+assert.equal(tile.roughness, 0.72);
+assert.equal(tile.metallic, 0.15);
+assert.equal(tile.normalStrength, 0.85);
 
-console.log('spritesurface: paint height/roughness channels verified');
+console.log('spritesurface: continuous OKLab LUT, 64/128/256 SDF, and 64px module tile verified');

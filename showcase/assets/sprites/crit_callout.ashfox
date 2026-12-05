@@ -4,62 +4,94 @@ sprite crit_callout {
   import "std/sprite/ui/damage_font" as dmg;
 
   profile = icon;
-  canvas = (32px, 32px);
-  palette {
-    spark_hi = #fff9cc;
-    spark_core = #ffcf4d;
-    dot_rim = #e34252;
-    dot_core = #ffffff;
-  }
+  canvas = (128px, 128px);
+  palette {}
 
-  ellipse crest_backing {
-    cx = 15.5px; cy = 16px; rx = 11.5px; ry = 10.5px;
+  star crest_backing {
+    cx = 64px;
+    cy = 64px;
+    outer_r = 54px;
+    inner_r = 35px;
+    points = 12;
+    roundness = 2px;
     material = hit.indicator_slate;
-    shade { form = bevel; light = top_left; contrast = 2; axis = [(5px, 6px), (26px, 26px)]; }
+    shade { form = bevel; model = emboss; light = top_left; contrast = 2; specular = 1; bevel_width = 7px; axis = [(14px, 14px), (114px, 114px)]; }
     grain clustered { amount = 1; seed = 9; }
   }
-  part arc_crown {
-    mask = hit.damage_arc_top;
+  ring crit_halo {
+    cx = 64px;
+    cy = 64px;
+    r = 37px;
+    thickness = 4.5px;
+    material = hit.damage_crimson;
+    shade { form = bevel; model = metal; light = top_left; contrast = 2; specular = 2; bevel_width = 2px; axis = [(27px, 27px), (101px, 101px)]; }
+  }
+  arc arc_crown {
+    cx = 64px;
+    cy = 64px;
+    r = 43px;
+    thickness = 6.5px;
+    start_deg = 212;
+    end_deg = 328;
+    cap = round;
     material = hit.crit_amber;
-    at = (9px, 6px);
-    shade { form = bevel; light = top_left; contrast = 2; specular = 1; axis = [(0px, 0px), (13px, 4px)]; }
+    shade { form = bevel; model = gold; light = top_left; contrast = 3; specular = 2; bevel_width = 3px; axis = [(24px, 22px), (104px, 50px)]; }
   }
-  part slash_tl {
-    mask = hit.hit_tick_diag;
+  blade slash_tl {
+    from = (18px, 20px);
+    to = (42px, 44px);
+    base_width = 8px;
+    tip_width = 1px;
     material = hit.damage_crimson;
-    at = (5px, 6px);
-    shade { form = bevel; light = top_left; contrast = 2; axis = [(0px, 0px), (5px, 5px)]; }
+    shade { form = bevel; model = blade; light = top_left; contrast = 2; specular = 2; }
   }
-  part slash_tr {
-    mask = hit.hit_tick_diag;
+  blade slash_tr {
+    from = (110px, 20px);
+    to = (86px, 44px);
+    base_width = 8px;
+    tip_width = 1px;
     material = hit.damage_crimson;
-    at = (21px, 6px);
-    mirror = x;
-    shade { form = bevel; light = top_left; contrast = 2; axis = [(0px, 0px), (5px, 5px)]; }
+    shade { form = bevel; model = blade; light = top_left; contrast = 2; specular = 2; }
   }
-  part digit_tens {
-    mask = dmg.digit_9;
+  badge digit_tens {
+    variant = glyph;
+    text = "9";
+    cx = 49px;
+    cy = 66px;
+    rx = 14px;
+    ry = 20px;
+    stroke = 5.5px;
     material = dmg.digit_crit;
-    at = (10px, 13px);
-    shade { form = bevel; light = top_left; contrast = 2; specular = 1; axis = [(0px, 0px), (4px, 6px)]; }
+    shade { form = bevel; model = gold; light = top_left; contrast = 3; specular = 2; bevel_width = 2.8px; axis = [(35px, 46px), (63px, 86px)]; }
   }
-  part digit_ones {
-    mask = dmg.digit_5;
+  badge digit_ones {
+    variant = glyph;
+    text = "5";
+    cx = 80px;
+    cy = 66px;
+    rx = 14px;
+    ry = 20px;
+    stroke = 5.5px;
     material = dmg.digit_crit;
-    at = (17px, 13px);
-    shade { form = bevel; light = top_left; contrast = 2; specular = 1; axis = [(0px, 0px), (4px, 6px)]; }
+    shade { form = bevel; model = gold; light = top_left; contrast = 3; specular = 2; bevel_width = 2.8px; axis = [(66px, 46px), (94px, 86px)]; }
   }
-  stamp spark_top {
-    stamp = hit.armor_spark;
-    at = (14px, 7px);
-    flip = none;
-    colors { h = spark_hi; c = spark_core; }
+  star spark_top {
+    cx = 64px;
+    cy = 21px;
+    outer_r = 9px;
+    inner_r = 2.2px;
+    points = 4;
+    material = hit.hit_white;
+    shade { form = facet; model = gem; light = top_left; contrast = 2; specular = 2; }
   }
-  stamp center_flare {
-    stamp = hit.hit_center_dot;
-    at = (14px, 22px);
-    flip = none;
-    colors { o = dot_rim; c = dot_core; }
+  star spark_bot {
+    cx = 64px;
+    cy = 101px;
+    outer_r = 7.5px;
+    inner_r = 2px;
+    points = 4;
+    material = hit.armor_blue;
+    shade { form = facet; model = gem; light = top_left; contrast = 2; specular = 2; }
   }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }

@@ -17,34 +17,14 @@ module marker {
   }
 
   export mask diamond_pin {
-    rows = [
-      "...11...",
-      "..1111..",
-      ".111111.",
-      "11111111",
-      "11111111",
-      ".111111.",
-      "..1111..",
-      "...11..."
-    ];
+    width = 32px;
+    height = 32px;
+    badge pin { variant = diamond; cx = 16px; cy = 16px; rx = 13px; ry = 14px; }
   }
 
   export mask chevron_down {
-    rows = [
-      "11....11",
-      "111..111",
-      ".111111.",
-      "..1111..",
-      "...11..."
-    ];
-  }
-
-  export stamp glint_cross {
-    rows = [
-      ".g.",
-      "ggg",
-      ".g."
-    ];
-    slots = [g];
+    width = 32px;
+    height = 24px;
+    badge chev { variant = chevron; cx = 16px; cy = 12px; rx = 12px; ry = 8px; stroke = 3px; }
   }
 }

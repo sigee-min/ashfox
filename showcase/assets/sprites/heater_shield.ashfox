@@ -3,60 +3,83 @@ sprite heater_shield {
   import "std/sprite/item/equipment" as eq;
 
   profile = item;
-  canvas = (32px, 32px);
-  palette {
-    boss_hi = #fff2bd;
-    boss_mid = #e0ac3f;
-    boss_dark = #6e4f28;
-    gem_spark = #b8ffd6;
-  }
+  canvas = (128px, 128px);
+  palette {}
 
-  polygon shield_rim {
-    points = [(5px, 4px), (26px, 4px), (26px, 16px), (16px, 28px), (5px, 16px)];
+  badge shield_rim {
+    variant = shield;
+    cx = 64px;
+    cy = 65px;
+    rx = 44px;
+    ry = 51px;
     material = eq.gilded_trim;
-    shade { form = bevel; light = top_left; contrast = 2; specular = 2; axis = [(5px, 4px), (26px, 27px)]; }
+    shade { form = bevel; model = emboss; light = top_left; contrast = 3; specular = 2; bevel_width = 7px; axis = [(20px, 14px), (108px, 116px)]; }
   }
-  polygon shield_plate {
-    points = [(7px, 6px), (24px, 6px), (24px, 15px), (16px, 25px), (7px, 15px)];
+  badge shield_plate {
+    variant = shield;
+    cx = 64px;
+    cy = 65px;
+    rx = 44px;
+    ry = 51px;
     material = eq.cobalt_alloy;
-    shade { form = bevel; light = top_left; contrast = 2; specular = 1; axis = [(8px, 6px), (23px, 24px)]; }
+    shade { form = bevel; model = metal; light = top_left; contrast = 2; specular = 2; bevel_width = 8px; axis = [(26px, 20px), (102px, 110px)]; }
     pattern gradient { axis = y; to_material = eq.plate_steel; dither = false; seed = 9; }
     grain directional { axis = vertical; amount = 1; seed = 23; }
+    clip_to = shield_rim;
+    inset = 7.5px;
   }
   rect center_bar_v {
-    x = 14px; y = 7px; width = 3px; height = 16px;
+    x = 58px;
+    y = 14px;
+    width = 12px;
+    height = 102px;
     material = eq.plate_steel;
-    shade { form = cylinder; light = top_left; contrast = 2; axis = [(14px, 7px), (16px, 7px)]; }
+    shade { form = cylinder; model = metal; light = top_left; contrast = 2; specular = 2; axis = [(58px, 64px), (70px, 64px)]; }
+    clip_to = shield_plate;
+    inset = 1px;
   }
   rect center_bar_h {
-    x = 8px; y = 12px; width = 15px; height = 3px;
+    x = 18px;
+    y = 48px;
+    width = 92px;
+    height = 12px;
     material = eq.plate_steel;
-    shade { form = cylinder; light = top_left; contrast = 2; axis = [(8px, 12px), (8px, 14px)]; }
+    shade { form = cylinder; model = metal; light = top_left; contrast = 2; specular = 2; axis = [(64px, 48px), (64px, 60px)]; }
+    clip_to = shield_plate;
+    inset = 1px;
   }
-  ellipse boss_jewel {
-    cx = 15.5px; cy = 13.5px; rx = 3.5px; ry = 3.5px;
+  ring boss_ring {
+    cx = 64px;
+    cy = 54px;
+    r = 15px;
+    thickness = 5px;
+    material = eq.gilded_trim;
+    shade { form = bevel; model = emboss; light = top_left; contrast = 3; specular = 2; bevel_width = 2.5px; axis = [(49px, 39px), (79px, 69px)]; }
+  }
+  badge boss_jewel {
+    variant = octagon;
+    cx = 64px;
+    cy = 54px;
+    rx = 12px;
+    ry = 12px;
     material = eq.emerald_inlay;
-    shade { form = facet; light = top_left; contrast = 3; specular = 2; }
+    shade { form = facet; model = gem; light = top_left; contrast = 3; specular = 2; }
   }
-  stamp corner_boss_tl {
-    stamp = eq.shield_boss;
-    at = (8px, 7px);
-    flip = none;
-    colors { h = boss_hi; b = boss_mid; s = boss_dark; }
+  circle rivet_tl {
+    cx = 37px;
+    cy = 29px;
+    r = 3.2px;
+    material = eq.gilded_trim;
+    shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 1.8px; }
+    clip_to = shield_plate;
   }
-  stamp corner_boss_tr {
-    stamp = eq.shield_boss;
-    at = (20px, 7px);
-    flip = x;
-    colors { h = boss_hi; b = boss_mid; s = boss_dark; }
-  }
-  paint gem_shine {
-    at = (14px, 11px);
-    rows = [
-      "gg",
-      "g."
-    ];
-    colors { g = gem_spark; }
+  circle rivet_tr {
+    cx = 91px;
+    cy = 29px;
+    r = 3.2px;
+    material = eq.gilded_trim;
+    shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 1.8px; }
+    clip_to = shield_plate;
   }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }

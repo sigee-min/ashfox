@@ -20,38 +20,14 @@ module impact {
   }
 
   export mask splatter_core {
-    rows = [
-      "...1111...",
-      ".11111111.",
-      "1111111111",
-      "1111111111",
-      ".11111111.",
-      "..111111..",
-      "...1111..."
-    ];
+    width = 64px;
+    height = 64px;
+    star burst { cx = 32px; cy = 32px; outer_r = 28px; inner_r = 14px; points = 8; roundness = 3px; }
   }
 
   export mask blast_ring {
-    rows = [
-      "..111111..",
-      ".111..111.",
-      "111....111",
-      "11......11",
-      "111....111",
-      ".111..111.",
-      "..111111.."
-    ];
-  }
-
-  export stamp radial_scorch {
-    rows = [
-      "..ss..",
-      ".sccs.",
-      "sccccs",
-      "sccccs",
-      ".sccs.",
-      "..ss.."
-    ];
-    slots = [c, s];
+    width = 64px;
+    height = 64px;
+    ring rim { cx = 32px; cy = 32px; r = 24px; thickness = 7px; }
   }
 }

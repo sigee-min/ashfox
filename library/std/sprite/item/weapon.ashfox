@@ -4,13 +4,13 @@ module weapon {
     ramp { mode = auto; base = #7f9bb8; preset = metal; }
   }
   export material steel_edge {
-    ramp { mode = auto; base = #bfd6e8; preset = cool; }
+    ramp { mode = auto; base = #c8dfef; preset = metal; }
   }
   export material iron_dark {
     ramp { mode = auto; base = #505b66; preset = metal; }
   }
   export material gold_hilt {
-    ramp { mode = auto; base = #dfa238; preset = warm; }
+    ramp { mode = auto; base = #e2a63b; preset = warm; }
   }
   export material leather_grip {
     ramp { mode = auto; base = #784938; preset = wood; }
@@ -18,27 +18,26 @@ module weapon {
   export material ember_edge {
     ramp { mode = auto; base = #eb7a38; preset = emissive; }
   }
-
-  export mask blade_core {
-    rows = [
-      "......11",
-      ".....111",
-      "....111.",
-      "...111..",
-      "..111...",
-      ".111....",
-      "111.....",
-      "11......"
-    ];
+  export material hilt_gem {
+    ramp { mode = auto; base = #4ed9f2; preset = gem; }
   }
 
-  export stamp blade_glint {
-    rows = [
-      "...g",
-      "..gg",
-      ".g..",
-      "g..."
-    ];
-    slots = [g];
+  export mask blade_core {
+    width = 96px;
+    height = 96px;
+    blade sword {
+      from = (16px, 80px);
+      to = (84px, 12px);
+      base_width = 16px;
+      tip_width = 1px;
+      belly = 2px;
+      curve = 0px;
+    }
+  }
+
+  export mask blade_glint {
+    width = 32px;
+    height = 32px;
+    star glint { cx = 16px; cy = 16px; outer_r = 14px; inner_r = 3px; points = 4; }
   }
 }

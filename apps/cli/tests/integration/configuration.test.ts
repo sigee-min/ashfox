@@ -11,6 +11,7 @@ const run = (...args: string[]) => {
   const result = spawnSync(process.execPath, [cli, ...args, '--json'], {
     encoding: 'utf8',
     timeout: 60000,
+    maxBuffer: 16 * 1024 * 1024,
   });
   return { status: result.status, report: JSON.parse(String(result.stdout)) };
 };

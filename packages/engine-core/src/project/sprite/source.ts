@@ -30,6 +30,8 @@ import { copySourceSpans, noteSourceSpan } from '../source/spans';
 import { ASHFOX_UNITS } from '../source/suggest';
 import { SpriteInputError } from './contract';
 import {
+  PIXEL_KEYS,
+  SHAPE_KINDS,
   SHAPE_KEYS_BY_KIND,
   deriveCylinderAxis,
   lowerSpriteTileDecl,
@@ -46,7 +48,6 @@ export interface SpriteSourceUnit {
   readonly previews: readonly RawDeclaredPreview[];
   readonly masks: readonly Record<string, unknown>[];
   readonly materials: readonly Record<string, unknown>[];
-  readonly stamps: readonly Record<string, unknown>[];
   readonly tiles?: readonly SpriteTileDecl[];
   readonly designs?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   readonly rawDesigns?: Readonly<Record<string, Readonly<Record<string, AshfoxExpr>>>>;
@@ -63,52 +64,17 @@ interface ParsedMembers {
   readonly previews: RawDeclaredPreview[];
   readonly masks: Record<string, unknown>[];
   readonly materials: Record<string, unknown>[];
-  readonly stamps: Record<string, unknown>[];
   readonly tiles: SpriteTileDecl[];
   readonly designs: Record<string, Record<string, unknown>>;
   readonly rawDesigns: Record<string, Record<string, AshfoxExpr>>;
   readonly item: Record<string, unknown>;
 }
 
-const LAYER_OPS = new Set(['fill', 'part', 'paint', 'erase', 'stamp', 'outline', 'pattern']);
-const SHAPE_KINDS = new Set(['rect', 'ellipse', 'circle', 'capsule', 'polygon', 'line']);
-const DECL_KINDS = new Set(['mask', 'material', 'stamp']);
+const LAYER_OPS = new Set(['fill', 'part', 'erase', 'outline', 'pattern']);
+const DECL_KINDS = new Set(['mask', 'material']);
 
 const SPRITE_PLAIN_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'ratio']);
 const SPRITE_PIXEL_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'texel']);
-
-const PIXEL_KEYS = new Set([
-  'at',
-  'from',
-  'to',
-  'canvas',
-  'slice',
-  'feather',
-  'axis',
-  'x',
-  'y',
-  'width',
-  'height',
-  'cx',
-  'cy',
-  'rx',
-  'ry',
-  'r',
-  'x1',
-  'y1',
-  'x2',
-  'y2',
-  'radius',
-  'thickness',
-  'points',
-  'period',
-  'scale',
-  'edge_width',
-  'mortar',
-  'joint',
-  'stagger',
-  'offset',
-]);
 
 const failSyntax = createDomainFail('sprite.syntax', 'sprite', (detail) => {
   throw new SpriteInputError(detail);
@@ -179,34 +145,49 @@ const addSubblockField = (
   noteSourceSpan(record, key, file, stmt.span);
 };
 
+const appendMaskShape = (
+  stmt: AshfoxNamedBlock,
+  inner: Record<string, unknown>,
+  record: Record<string, unknown>,
+  file: string,
+): void => {
+  const mode = inner.mode;
+  const body = { ...inner };
+  delete body.mode;
+  const shape = normalizeShapeBlock(stmt.blockKind, body, file, stmt.span);
+  const entry = mode !== undefined ? { shape, mode } : { shape };
+  const list = Array.isArray(record.shapes) ? (record.shapes as unknown[]) : [];
+  list.push(entry);
+  record.shapes = list;
+  noteSourceSpan(record, 'shapes', file, stmt.span);
+};
+
 const lowerNamedSubblock = (
   stmt: AshfoxNamedBlock,
   record: Record<string, unknown>,
   file: string,
   depth: number,
+  forMask = false,
 ): void => {
   if (stmt.typeRef || stmt.implementsRef || stmt.forRef) {
     failSyntax(file, stmt.span, 'plain block header', stmt.blockKind);
   }
-  const inner = lowerBlock(stmt.block, file, depth + 1);
+  const inner = lowerBlock(stmt.block, file, depth + 1, false);
   if (stmt.blockKind === 'pattern' || stmt.blockKind === 'grain') {
     addSubblockField(stmt.blockKind, stmt, inner, record, file);
     return;
   }
-  if (stmt.blockKind === 'patch') {
-    if (!stmt.name) failSyntax(file, stmt.span, 'patch <id> { ... }', 'unnamed patch');
-    const patches = Array.isArray(record.patches) ? (record.patches as unknown[]) : [];
-    const patch = { id: stmt.name, ...inner };
-    noteSourceSpan(patch, '', file, stmt.span);
-    patches.push(patch);
-    record.patches = patches;
-    return;
-  }
-  if (SHAPE_KINDS.has(stmt.blockKind) && stmt.name === null) {
-    if ('shape' in record) failSyntax(file, stmt.span, 'unique shape', 'duplicate shape');
-    record.shape = normalizeShapeBlock(stmt.blockKind, inner, file, stmt.span);
-    noteSourceSpan(record, 'shape', file, stmt.span);
-    return;
+  if (SHAPE_KINDS.has(stmt.blockKind)) {
+    if (forMask) {
+      appendMaskShape(stmt, inner, record, file);
+      return;
+    }
+    if (stmt.name === null) {
+      if ('shape' in record) failSyntax(file, stmt.span, 'unique shape', 'duplicate shape');
+      record.shape = normalizeShapeBlock(stmt.blockKind, inner, file, stmt.span);
+      noteSourceSpan(record, 'shape', file, stmt.span);
+      return;
+    }
   }
   if (stmt.name !== null || Object.hasOwn(record, stmt.blockKind)) {
     failSyntax(file, stmt.span, 'unique unnamed property block', stmt.blockKind);
@@ -228,13 +209,18 @@ const lowerAssign = (
   noteSourceSpan(record, stmt.path, file, stmt.span);
 };
 
-const lowerBlock = (block: AshfoxBlock, file: string, depth = 0): Record<string, unknown> => {
+const lowerBlock = (
+  block: AshfoxBlock,
+  file: string,
+  depth = 0,
+  forMask = false,
+): Record<string, unknown> => {
   if (depth > 16) failSyntax(file, block.span, 'nesting <= 16', 'deep block');
   const record: Record<string, unknown> = {};
   noteSourceSpan(record, '', file, block.span);
   for (const stmt of block.statements) {
     if (stmt.kind === 'assign') lowerAssign(stmt, record, file);
-    else if (stmt.kind === 'named-block') lowerNamedSubblock(stmt, record, file, depth);
+    else if (stmt.kind === 'named-block') lowerNamedSubblock(stmt, record, file, depth, forMask);
     else failSyntax(file, stmt.span, 'assignment or block', stmt.kind);
   }
   return record;
@@ -270,22 +256,16 @@ const addExportedDecl = (members: ParsedMembers, decl: AshfoxNamedBlock): void =
     return;
   }
   if (!DECL_KINDS.has(decl.blockKind) || !decl.name || decl.typeRef) {
-    failSyntax(
-      members.file,
-      decl.span,
-      'mask, material, stamp, or tile declaration',
-      decl.blockKind,
-    );
+    failSyntax(members.file, decl.span, 'mask, material, or tile declaration', decl.blockKind);
   }
-  const record = lowerBlock(decl.block, members.file);
+  const record = lowerBlock(decl.block, members.file, 0, decl.blockKind === 'mask');
   if (Object.hasOwn(record, 'id')) {
     failSyntax(members.file, decl.span, 'declaration-owned id', 'id');
   }
   const entry = { id: decl.name!, ...record };
   noteSourceSpan(entry, '', members.file, decl.span);
   if (decl.blockKind === 'mask') members.masks.push(entry);
-  else if (decl.blockKind === 'material') members.materials.push(entry);
-  else members.stamps.push(entry);
+  else members.materials.push(entry);
 };
 
 const addShapeLayer = (members: ParsedMembers, stmt: AshfoxNamedBlock): void => {
@@ -320,10 +300,6 @@ const addLayerBlock = (members: ParsedMembers, stmt: AshfoxNamedBlock): void => 
   (members.item.layers as unknown[]).push(layer);
 };
 
-const isStampLayerBlock = (stmt: AshfoxNamedBlock): boolean =>
-  stmt.blockKind === 'stamp' &&
-  stmt.block.statements.some((s) => s.kind === 'assign' && s.path === 'stamp');
-
 const handleTopNamedBlock = (members: ParsedMembers, stmt: AshfoxNamedBlock): void => {
   if (HOOK_PASS_KINDS.has(stmt.blockKind)) return;
   if (stmt.blockKind === 'outputs' && stmt.name === null) {
@@ -337,9 +313,9 @@ const handleTopNamedBlock = (members: ParsedMembers, stmt: AshfoxNamedBlock): vo
     return;
   }
   if (members.kind === 'module') {
-    failSyntax(members.file, stmt.span, 'export mask/material/stamp declaration', stmt.blockKind);
+    failSyntax(members.file, stmt.span, 'export mask/material/tile declaration', stmt.blockKind);
   }
-  if (DECL_KINDS.has(stmt.blockKind) && !isStampLayerBlock(stmt)) {
+  if (DECL_KINDS.has(stmt.blockKind)) {
     addExportedDecl(members, stmt);
     return;
   }
@@ -444,7 +420,6 @@ export const parseSpriteSource = (source: string, file: string): SpriteSourceUni
     previews: [],
     masks: [],
     materials: [],
-    stamps: [],
     tiles: [],
     designs: {},
     rawDesigns: {},
@@ -465,7 +440,6 @@ export const parseSpriteSource = (source: string, file: string): SpriteSourceUni
     previews: members.previews,
     masks: members.masks,
     materials: members.materials,
-    stamps: members.stamps,
     ...(members.tiles.length > 0 ? { tiles: members.tiles } : {}),
     ...(Object.keys(members.designs).length > 0 ? { designs: members.designs } : {}),
     ...(Object.keys(members.rawDesigns).length > 0 ? { rawDesigns: members.rawDesigns } : {}),

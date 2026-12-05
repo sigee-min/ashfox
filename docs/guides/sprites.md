@@ -1,6 +1,6 @@
 # Create item sprites and tiles
 
-Sprite sources produce deterministic square PNGs (`16×16`, `32×32`, or `64×64`) for items, seamless tiles, icons, UI panels (`ui_9slice`), FPS reticles (`crosshair`), HUD bars (`hud_bar`), and soft-alpha decals (`decal`), with a pure-CPU quality audit and 4-panel `preview inspect { sheet = inspect; }` sheet.
+Sprite sources produce deterministic square PNGs (`64×64`, `128×128`, or `256×256`, default `128×128`) rasterized via 4×4 supersampled analytical SDFs for items, seamless tiles, icons, UI panels (`ui_9slice`), FPS reticles (`crosshair`), HUD bars (`hud_bar`), and soft-alpha decals (`decal`), with a pure-CPU quality audit and 4-panel `preview inspect { sheet = inspect; }` sheet.
 
 ## Build a complete sprite
 
@@ -14,25 +14,26 @@ sprite gem {
   export material prism { ramp { mode = auto; base = #df9cf8; preset = emissive; } }
   export material stone_base { ramp { mode = auto; base = #767c8a; preset = stone; } }
   profile = item;
-  canvas = (32px, 32px);
+  canvas = (128px, 128px);
   palette { glint = #ffffff; }
   capsule base_rock {
-    from = (9px, 23px); to = (23px, 23px); radius = 3.5px;
+    from = (36px, 92px); to = (92px, 92px); radius = 14px;
     material = stone_base;
     shade { form = round; light = top_left; contrast = 2; }
     grain { mode = clustered; amount = 1; seed = 7; }
   }
   polygon spire {
-    points = [(11px, 22px), (12px, 7px), (16px, 4px), (20px, 7px), (21px, 22px)];
+    points = [(44px, 88px), (48px, 28px), (64px, 16px), (80px, 28px), (84px, 88px)];
     material = amethyst;
-    shade { form = facet; light = top_left; contrast = 3; specular = 2; }
+    shade { form = facet; model = gem; light = top_left; contrast = 3; specular = 2; }
     pattern gradient { axis = y; to_material = prism; dither = false; seed = 11; }
-    grain { mode = clustered; amount = 1; seed = 13; }
+    grain { mode = soft; amount = 1; seed = 13; }
   }
-  paint glint_dot {
-    at = (14px, 7px);
-    rows = [".g", "gg"];
-    colors { g = glint; }
+  star glint_star {
+    cx = 58px; cy = 32px; outer_r = 10px; inner_r = 3px; points = 4;
+    material = prism;
+    shade { form = flat; light = top_left; contrast = 1; specular = 2; }
+    grain { mode = none; amount = 0; seed = 1; }
   }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }
@@ -48,12 +49,13 @@ Use the export directory from the response containing `gem.png`. Delivery (`buil
 
 ## Compose with OKLCH ramps, shapes, patterns, and outlines
 
-- **Direct shapes & `part`**: Compose silhouettes directly with `rect`, `ellipse`, `capsule`, `polygon`, and `line` blocks or reusable `part` masks, shaded with `flat`, `round`, `bevel`, `cylinder`, or `facet` light forms and specular highlights.
-- **OKLCH ramps**: `ramp { mode = auto; base = #...; preset = ...; }` automatically generates 5 hue-shifted stops around the unchanged base (warmer highlights, cooler shadows) across 10 presets (`warm`, `cool`, `metal`, `gem`, `wood`, `stone`, `organic`, `cloth`, `emissive`, `vivid`).
-- **`sel_out` & `inner_rim`**: `outline` draws hue/value-modulated selective pixel outlines (`strength = 1..3`) and subtle top-left interior rim highlights without flat black borders.
+- **Direct SDF shapes & `part`**: Compose silhouettes directly with 4×4 supersampled `rect`, `round_rect`, `chamfer_box`, `ellipse`, `circle`, `capsule`, `polygon`, `line`, `blade`, `arc`, `ring`, `star`, `bezier`, and `badge` blocks or reusable compound `part` masks, shaded with `flat`, `round`, `bevel`, `cylinder`, or `facet` light forms and physically inspired `model` shaders (`metal`, `blade`, `glass`, `gem`, `emboss`, `gold`, `ui_9slice`).
+- **Interior clipping (`clip_to`)**: Clip liquid fills, heraldry, or minimap paths cleanly inside any prior layer silhouette with optional `inset`.
+- **OKLCH ramps**: `ramp { mode = auto; base = #...; preset = ...; }` automatically generates continuous hue-shifted ramps around the unchanged base (warmer highlights, cooler shadows) across 10 presets (`warm`, `cool`, `metal`, `gem`, `wood`, `stone`, `organic`, `cloth`, `emissive`, `vivid`).
+- **`sel_out` & `inner_rim`**: `outline` draws smooth distance-field selective outlines (`strength = 1..3`) and subtle top-left interior rim highlights without flat black borders.
 - **Seamless tiles (`profile = tile`)**: Use `fill` and `pattern` layers (`brick`, `plank`, `voronoi`, `blotch`, `stripe`, `gradient`, `dither`, `crack`) which wrap toroidally across canvas edges.
 
-Start with `showcase/assets/sprites/iron_sword.ashfox`, `ruby_potion.ashfox`, `oak_planks.ashfox`, `ui_inventory_panel.ashfox` (`ui_9slice` with `slice = (6px, 6px, 6px, 6px)`), `crosshair.ashfox` (`crosshair`), and the built-in sprite standard library (`ashfox library std list sprite`, including `std/sprite/ui/*` and `std/sprite/decal/*`). Keep project-specific shared sprite modules under `assets/module/` when shared across multiple sprites in a workspace.
+Start with `showcase/assets/sprites/iron_sword.ashfox`, `ruby_potion.ashfox`, `oak_planks.ashfox`, `ui_inventory_panel.ashfox` (`ui_9slice` with `slice = (24px, 24px, 24px, 24px)`), `crosshair.ashfox` (`crosshair`), and the built-in sprite standard library (`ashfox library std list sprite`, including `std/sprite/ui/*` and `std/sprite/decal/*`). Keep project-specific shared sprite modules under `assets/module/` when shared across multiple sprites in a workspace.
 
 ## Review pixels and audit craft
 

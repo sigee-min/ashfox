@@ -13,86 +13,22 @@ module biohazard {
     ramp { mode = auto; base = #6bc242; preset = organic; }
   }
   export material bile_glow {
-    ramp { mode = auto; base = #8de352; preset = emissive; }
+    ramp { mode = auto; base = #9df05d; preset = emissive; }
   }
 
   export mask blood_splatter {
-    rows = [
-      "...111....",
-      ".111111...",
-      "11111111..",
-      "111111111.",
-      ".1111111..",
-      "..1111111.",
-      "..111..11.",
-      "...11....."
-    ];
-  }
-
-  export mask handprint_smear {
-    rows = [
-      ".1.1.1.1..",
-      ".1.1.1.1.1",
-      ".111111111",
-      ".11111111.",
-      "..111111..",
-      "..111111..",
-      "..11111...",
-      "...1111...",
-      "...111...."
-    ];
-  }
-
-  export mask scorch_mark {
-    rows = [
-      "...1111...",
-      ".11111111.",
-      "1111111111",
-      "1111111111",
-      "1111111111",
-      ".11111111.",
-      "..111111..",
-      "...1111..."
-    ];
+    width = 64px;
+    height = 64px;
+    ellipse main { cx = 32px; cy = 32px; rx = 24px; ry = 20px; }
+    ellipse lobe_a { cx = 14px; cy = 22px; rx = 9px; ry = 8px; }
+    ellipse lobe_b { cx = 50px; cy = 44px; rx = 8px; ry = 7px; }
   }
 
   export mask acid_stain {
-    rows = [
-      "..11111...",
-      ".1111111..",
-      "111111111.",
-      "1111111111",
-      ".11111111.",
-      "..111111..",
-      "...11.11.."
-    ];
-  }
-
-  export stamp splatter_drops {
-    rows = [
-      ".d..",
-      "dcc.",
-      ".cc.",
-      "...d"
-    ];
-    slots = [d, c];
-  }
-
-  export stamp smear_streak {
-    rows = [
-      "ss..",
-      ".ss.",
-      "..ss"
-    ];
-    slots = [s];
-  }
-
-  export stamp acid_bubbles {
-    rows = [
-      ".hh.",
-      "hbbh",
-      ".hh."
-    ];
-    slots = [h, b];
+    width = 64px;
+    height = 64px;
+    ellipse pool { cx = 32px; cy = 32px; rx = 26px; ry = 22px; }
+    circle drop_a { cx = 54px; cy = 16px; r = 6px; }
+    circle drop_b { cx = 12px; cy = 50px; r = 5px; }
   }
 }

@@ -3,47 +3,44 @@ sprite ui_inventory_panel {
   import "std/sprite/ui/panel" as panel;
 
   profile = ui_9slice;
-  canvas = (32px, 32px);
-  slice = (6px, 6px, 6px, 6px);
-  palette {
-    rivet_gold = #ffe399;
-    seam_dark = #3b2416;
-  }
+  canvas = (128px, 128px);
+  slice = (24px, 24px, 24px, 24px);
+  palette {}
 
-  rect frame_outer {
-    x = 1px; y = 1px; width = 30px; height = 30px;
+  round_rect frame_outer {
+    x = 4px;
+    y = 4px;
+    width = 120px;
+    height = 120px;
+    radius = 8px;
     material = panel.oak_frame;
-    shade { form = bevel; light = top_left; contrast = 2; axis = [(1px, 1px), (30px, 30px)]; }
+    shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; specular = 1; bevel_width = 10px; axis = [(4px, 4px), (124px, 124px)]; }
   }
-  rect rim_inlay {
-    x = 3px; y = 3px; width = 26px; height = 26px;
+  round_rect rim_inlay {
+    x = 12px;
+    y = 12px;
+    width = 104px;
+    height = 104px;
+    radius = 4px;
     material = panel.brass_trim;
-    shade { form = bevel; light = top_left; contrast = 2; axis = [(3px, 3px), (28px, 28px)]; }
+    shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; specular = 2; bevel_width = 8px; axis = [(12px, 12px), (116px, 116px)]; }
   }
-  rect inner_field {
-    x = 5px; y = 5px; width = 22px; height = 22px;
+  round_rect inner_field {
+    x = 19px;
+    y = 19px;
+    width = 90px;
+    height = 90px;
+    radius = 2px;
     material = panel.parchment_field;
     shade { form = flat; light = top_left; contrast = 0; }
   }
-  paint corner_rivet_tl {
-    at = (2px, 2px);
-    rows = ["rg", "gs"];
-    colors { r = rivet_gold; g = rivet_gold; s = seam_dark; }
-  }
-  paint corner_rivet_tr {
-    at = (28px, 2px);
-    rows = ["gr", "sg"];
-    colors { r = rivet_gold; g = rivet_gold; s = seam_dark; }
-  }
-  paint corner_rivet_bl {
-    at = (2px, 28px);
-    rows = ["gs", "rg"];
-    colors { r = rivet_gold; g = rivet_gold; s = seam_dark; }
-  }
-  paint corner_rivet_br {
-    at = (28px, 28px);
-    rows = ["sg", "gr"];
-    colors { r = rivet_gold; g = rivet_gold; s = seam_dark; }
+  circle corner_rivet {
+    cx = 12px;
+    cy = 12px;
+    r = 4.5px;
+    material = panel.brass_trim;
+    shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 2px; }
+    mirror = xy;
   }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }
