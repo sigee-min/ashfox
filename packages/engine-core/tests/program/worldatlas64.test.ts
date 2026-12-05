@@ -19,7 +19,6 @@ import {
   buildTerrainPbrAtlas,
   propRoleSlotIndex,
   propRoleUvRect,
-  sampleAtlasTexel,
 } from '../../src/export/targets/gltf/world/worldAtlas';
 import {
   PROP_SURFACE_ROLES,
@@ -93,8 +92,19 @@ assert.ok(atlas.metallicRoughnessPng.byteLength > 1024);
 assert.equal(TERRAIN_ATLAS_TILES.includes('dirt'), true);
 assert.equal(TERRAIN_ATLAS_TILES.includes('dirt_path'), true);
 
-const topGrass = sampleAtlasTexel('grass_lip', 0.5, 0.05).rgb;
-const botSoil = sampleAtlasTexel('grass_lip', 0.5, 0.72).rgb;
+const decodedAtlas = decodePngBytesRgba(atlas.baseColorPng)!;
+const [gu0, gv0, gu1, gv1] = atlasTileUvRect('grass_lip');
+const sampleDecodedGrassLip = (
+  uLocal: number,
+  vLocal: number,
+): readonly [number, number, number] => {
+  const px = Math.floor((gu0 + (gu1 - gu0) * uLocal) * decodedAtlas.width);
+  const py = Math.floor((gv0 + (gv1 - gv0) * vLocal) * decodedAtlas.height);
+  const off = (py * decodedAtlas.width + px) * 4;
+  return [decodedAtlas.rgba[off]!, decodedAtlas.rgba[off + 1]!, decodedAtlas.rgba[off + 2]!];
+};
+const topGrass = sampleDecodedGrassLip(0.5, 0.05);
+const botSoil = sampleDecodedGrassLip(0.5, 0.72);
 assert.ok(topGrass[1] > topGrass[0], 'grass_lip top should be lush green');
 assert.ok(botSoil[0] > botSoil[2], 'grass_lip bottom should be warm textured earth');
 

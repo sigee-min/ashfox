@@ -12,11 +12,11 @@ export interface VoxelGrid {
   readonly cells: ReadonlyMap<string, PropCell | SrgbRgb>;
 }
 
-export type PropSpecies = 'rock' | 'conifer' | 'palm' | 'shrub' | 'broadleaf' | 'marker';
+type PropSpecies = 'rock' | 'conifer' | 'palm' | 'shrub' | 'broadleaf' | 'marker';
 type PropVariant = 'oak' | 'birch' | 'dead' | 'conifer' | 'palm' | 'shrub' | 'rock' | 'marker';
 
 /** Proxy class of a scatter/POI asset: the one table the glTF proxies and the world QA read. */
-export interface PropClass {
+interface PropClass {
   readonly species: PropSpecies;
   readonly variant: PropVariant;
   /** Base and highlight colours, authored sRGB; a rock's highlight is its moss. */

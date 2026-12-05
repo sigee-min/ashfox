@@ -10,7 +10,7 @@ import {
   evalSpline,
   foldPeaksValleys,
 } from '../../src/compiler/world/splines';
-import { renderWorldPerspectivePng } from '../../src/export/targets/gltf/world/worldQa';
+import { renderWorldTopMapPng } from '../../src/export/targets/gltf/world/worldQa';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { WORLD_TERRAIN_EDGES } from '../../src/project/world/contract';
 
@@ -238,7 +238,7 @@ world alpine_probe {
 };
 
 const testGoldenHourWarmLighting = (): void => {
-  const mkPng = (preset: 'golden_hour' | 'overcast'): Uint8Array => {
+  const mkWorld = (preset: 'golden_hour' | 'overcast') => {
     const unit = parseWorldSource(
       `ashfox 1
 world light_probe {
@@ -248,17 +248,24 @@ world light_probe {
 }`,
       `light_${preset}.ashfox`,
     );
-    return renderWorldPerspectivePng(compileTestWorld(unit), 160, 100);
+    return compileTestWorld(unit);
   };
 
-  const golden = decodePngRgbaMeanDiff(mkPng('golden_hour'));
-  const overcast = decodePngRgbaMeanDiff(mkPng('overcast'));
-  const goldenWarmth = golden.meanR - golden.meanB;
-  const overcastWarmth = overcast.meanR - overcast.meanB;
+  const golden = mkWorld('golden_hour');
+  const overcast = mkWorld('overcast');
+  const goldenStage = golden.worldState.timeStages.find(
+    (s) => s.stage === golden.worldState.defaultStage,
+  )!;
+  const overcastStage = overcast.worldState.timeStages.find(
+    (s) => s.stage === overcast.worldState.defaultStage,
+  )!;
+  const goldenWarmth = goldenStage.ambientRgb[0] - goldenStage.ambientRgb[2];
+  const overcastWarmth = overcastStage.ambientRgb[0] - overcastStage.ambientRgb[2];
   assert.ok(
-    goldenWarmth > overcastWarmth + 12,
-    `expected golden_hour warm key shift (R-B=${goldenWarmth.toFixed(1)}) > overcast (${overcastWarmth.toFixed(1)})`,
+    goldenWarmth > overcastWarmth + 0.05,
+    `expected golden_hour warm ambient shift (R-B=${goldenWarmth.toFixed(3)}) > overcast (${overcastWarmth.toFixed(3)})`,
   );
+  assert.ok(renderWorldTopMapPng(golden, 160, 100).byteLength > 100);
 };
 
 const testRegionKnobsAndValidation = (): void => {

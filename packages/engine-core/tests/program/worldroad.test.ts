@@ -7,7 +7,6 @@ import { createRoadProfile, resolveRoadProfileKind } from '../../src/compiler/wo
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { resolveTerrainOrRoadCell } from '../../src/export/targets/gltf/world/worldSurfaceTable';
-import { renderWorldPerspectivePng } from '../../src/export/targets/gltf/world/worldQa';
 import { parseWorldSource } from '../../src/project/world';
 
 const sha256 = (data: Uint8Array): string => crypto.createHash('sha256').update(data).digest('hex');
@@ -223,9 +222,9 @@ world texel_probe {
 
   const noScatter = { ...prod, scatters: [] };
   assert.notEqual(
-    sha256(renderWorldPerspectivePng(prod, 160, 100)),
-    sha256(renderWorldPerspectivePng(noScatter, 160, 100)),
-    '3D QA perspective render must draw scatters',
+    sha256(buildWorldGltfBundle(prod).chunks[0]!.glbBytes),
+    sha256(buildWorldGltfBundle(noScatter).chunks[0]!.glbBytes),
+    'world chunk GLB must include instanced scatters',
   );
 };
 

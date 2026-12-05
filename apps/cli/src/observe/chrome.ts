@@ -125,7 +125,7 @@ export class ChromeRenderer {
     await this.evaluate(
       'document.head.innerHTML = ' +
         JSON.stringify(
-          "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; img-src data: blob:; style-src 'unsafe-inline'\">",
+          "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; connect-src http://127.0.0.1:*; img-src data: blob: http://127.0.0.1:*; style-src 'unsafe-inline'\">",
         ),
     );
     await this.evaluate(ASHFOX_OBSERVER_BUNDLE);

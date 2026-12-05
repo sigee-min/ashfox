@@ -256,26 +256,6 @@ export const buildTerrainPbrAtlas = (settings?: AshfoxSettingsOverride): Terrain
   return encodeTerrainAtlasPngs(spec, raw);
 };
 
-/** Samples BaseColor RGB and tangent-space normal tilt of a tile's base slot. */
-export const sampleAtlasTexel = (
-  tile: TerrainAtlasTile,
-  uLocal: number,
-  vLocal: number,
-): {
-  readonly rgb: readonly [number, number, number];
-  readonly normalZ: number;
-} => {
-  const { baseRgba, normRgba } = getAtlasRaw();
-  const [tx, ty] = slotTileOrigin(TERRAIN_ATLAS_SPEC, SLOT_INDEX.get(tile) ?? 0);
-  const lx = ((Math.floor(uLocal * TILE_PX) % TILE_PX) + TILE_PX) % TILE_PX;
-  const ly = ((Math.floor(vLocal * TILE_PX) % TILE_PX) + TILE_PX) % TILE_PX;
-  const off = ((ty + ly) * ATLAS_W + (tx + lx)) * 4;
-  return {
-    rgb: [baseRgba[off]!, baseRgba[off + 1]!, baseRgba[off + 2]!],
-    normalZ: (normRgba[off + 2]! / 255) * 0.25 + (normRgba[off]! / 255 - 0.5) * 0.3,
-  };
-};
-
 /** Inner UV rect `[u0, v0, u1, v1]` of every atlas slot, indexed by slot. */
 export const ATLAS_TILE_UV_RECTS = (() => {
   const rects = new Float64Array(ATLAS_SLOT_COUNT * 4);

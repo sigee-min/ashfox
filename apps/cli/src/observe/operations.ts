@@ -8,8 +8,8 @@ import {
   formatDidYouMean,
   evaluateSpriteQuality,
   rasterizeTexture,
-  renderWorldPerspectivePng,
   renderWorldTopMapPng,
+  resolveWorldCameraFraming,
   spriteInspectSheetPng,
   type DeclaredPreviewSpec,
 } from '@ashfox/engine-core';
@@ -17,6 +17,7 @@ import { DEFAULT_VIEW, type ViewOptions } from '@ashfox/render-core/observation/
 import { ChromeRenderer } from './chrome';
 import type { Media, Prepared } from './contract';
 import { toSpriteRaster } from './inspect';
+import { startWorldAssetServer } from './worldServer';
 
 export const renderCapabilities = {
   format: 'ashfox-render',
@@ -234,21 +235,69 @@ const buildPreviewView = (spec?: DeclaredPreviewSpec): ViewOptions => {
   return { ...DEFAULT_VIEW, ...fields };
 };
 
-/** World capture render; the dev viewer uses the same path. */
-export const renderWorldMedia = (
+/** Synchronous 2D top-down world diagnostic map capture. */
+export const renderWorldTopMedia = (
   world: Parameters<typeof renderWorldTopMapPng>[0],
   v: ViewOptions,
-): Uint8Array => {
-  const transparent = v.background === 'transparent';
-  if (v.camera === 'top') return renderWorldTopMapPng(world, v.width, v.height, transparent);
+): Uint8Array => renderWorldTopMapPng(world, v.width, v.height, v.background === 'transparent');
+
+const renderWorldWebglMedia = async (
+  world: Parameters<typeof renderWorldTopMapPng>[0],
+  sourcePath: string,
+  sourceFiles: Prepared['files'],
+  v: ViewOptions,
+  renderer: ChromeRenderer,
+  signal: AbortSignal,
+): Promise<Media> => {
   const presetAzimuth = WORLD_DIRECTIONAL_AZIMUTH[v.camera];
-  return renderWorldPerspectivePng(world, v.width, v.height, {
+  const { camPos, lookAt } = resolveWorldCameraFraming(world, {
     azimuth: v.azimuth ?? presetAzimuth,
     elevation: v.elevation ?? (presetAzimuth !== undefined ? 14 : undefined),
     zoom: v.zoom,
-    transparent,
+    transparent: v.background === 'transparent',
   });
+  const server = await startWorldAssetServer(world, sourcePath, sourceFiles);
+  const abort = () => {
+    void renderer.close();
+  };
+  signal.addEventListener('abort', abort, { once: true });
+  try {
+    if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
+    await renderer.start();
+    const payload = {
+      world: {
+        manifestUrl: server.manifestUrl,
+        structures: server.structures,
+        camPos,
+        lookAt,
+        transparent: v.background === 'transparent',
+      },
+    };
+    await renderer.evaluate('AshfoxObserver.load(' + JSON.stringify(payload) + ')');
+    const reply = (await renderer.evaluate(
+      'AshfoxObserver.capture(' + JSON.stringify(v) + ',false)',
+    )) as { mime: string; data: string };
+    if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
+    const bytes = Buffer.from(reply.data, 'base64');
+    if (bytes.length > 32 * 1024 * 1024)
+      throw new BuildFailure('observe.budget', 'Media exceeds 32 MiB', 3);
+    return { mime: reply.mime, bytes };
+  } finally {
+    signal.removeEventListener('abort', abort);
+    await server.close();
+  }
 };
+
+const renderWorldObserveMedia = (
+  product: Extract<NonNullable<Prepared['product']>, { kind: 'world' }>,
+  sourceFiles: Prepared['files'],
+  v: ViewOptions,
+  renderer: ChromeRenderer,
+  signal: AbortSignal,
+): Promise<Media> | Media =>
+  v.camera === 'top'
+    ? { mime: 'image/png', bytes: renderWorldTopMedia(product.world, v) }
+    : renderWorldWebglMedia(product.world, product.sourcePath, sourceFiles, v, renderer, signal);
 
 export const renderMedia = async (
   asset: Prepared,
@@ -287,9 +336,8 @@ export const renderMedia = async (
       bytes: encodeRgbaBufferPng(sheet.rgba, sheet.width, sheet.height),
     };
   }
-  if (asset.product?.kind === 'world') {
-    return { mime: 'image/png', bytes: renderWorldMedia(asset.product.world, v) };
-  }
+  if (asset.product?.kind === 'world')
+    return renderWorldObserveMedia(asset.product, asset.files, v, renderer, signal);
   const abort = () => {
     void renderer.close();
   };

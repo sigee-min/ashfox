@@ -7,10 +7,7 @@ import { isPointInPlacement } from '../../src/compiler/world/footprint';
 import { compileNavGraph } from '../../src/compiler/world/navGraph';
 import { isWalkableLink } from '../../src/compiler/world/walkability';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import {
-  renderWorldPerspectivePng,
-  renderWorldTopMapPng,
-} from '../../src/export/targets/gltf/world/worldQa';
+import { renderWorldTopMapPng } from '../../src/export/targets/gltf/world/worldQa';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { DEFAULT_ASHFOX_SETTINGS, validateSettingsLayer } from '../../src/settings';
 import { findWorldPath } from '../support/navpath';
@@ -272,7 +269,6 @@ assert.equal(
   'chunk GLBs with plinths and village dressing are deterministic',
 );
 assert.ok(renderWorldTopMapPng(highProd, 256).byteLength > 500);
-assert.ok(renderWorldPerspectivePng(highProd, 320, 200).byteLength > 500);
 
 // 5. Village nav graph preserves curved lane bends around buildings so edges never cut across unwalkable ground.
 const flatProd = compileTestWorld(

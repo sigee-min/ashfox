@@ -3,14 +3,36 @@ import {
   type WorldBiomeId,
   type WorldProduct,
 } from '../../../../compiler/world/contract';
+import { WORLD_LIGHT_PRESETS } from '../../../../compiler/world/atmoLook';
+import type { WorldAtmospherePreset } from '../../../../project/world/contract';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { sampleVoxelColumnWater } from './worldColumns';
-import { computeSurfaceLightRgb, computeWorldSunDir } from './worldQaLight';
-import { resolveWorldCameraFraming } from './worldQaCam';
-import { renderWorldCameraPng, type WorldCameraOptions } from './worldQaView';
 import { WATER_BANDS } from './worldSurfaceTable';
+
+const computeWorldSunDir = (product: WorldProduct): readonly [number, number, number] => {
+  const elevDeg = Math.max(1, Math.min(89, product.source.atmosphere.sunElevationDeg));
+  const el = (elevDeg * Math.PI) / 180;
+  const az = (product.source.atmosphere.sunAzimuthDeg * Math.PI) / 180;
+  const cosEl = Math.cos(el);
+  return [Math.sin(az) * cosEl, Math.sin(el), Math.cos(az) * cosEl];
+};
+
+const computeSurfaceLightRgb = (
+  preset: WorldAtmospherePreset,
+  sunDot: number,
+  skylight: number,
+): readonly [number, number, number] => {
+  const pal = WORLD_LIGHT_PRESETS[preset];
+  const skyFill = 0.5 + skylight * 0.38;
+  const keyW = Math.pow(clamp01(sunDot), 0.78) * (0.48 + skylight * 0.44);
+  return [
+    pal.ambientShadowRgb[0] * skyFill + pal.sunKeyRgb[0] * keyW,
+    pal.ambientShadowRgb[1] * skyFill + pal.sunKeyRgb[1] * keyW,
+    pal.ambientShadowRgb[2] * skyFill + pal.sunKeyRgb[2] * keyW,
+  ];
+};
 
 const MAP_BIOME_RGB: Readonly<Record<WorldBiomeId, readonly [number, number, number]>> = {
   ocean_floor: [32, 74, 118],
@@ -290,15 +312,4 @@ export const renderWorldTopMapPng = (
   }
   drawMapOverlays(product, rgba, w, h);
   return encodeCanonicalPng(createCanonicalTextureRaster(w, h, rgba));
-};
-
-/** Renders a 3D perspective voxel-column view with true 128x128 PBR atlas sampling. */
-export const renderWorldPerspectivePng = (
-  product: WorldProduct,
-  width = 640,
-  height = 400,
-  camera?: WorldCameraOptions,
-): Uint8Array => {
-  const { camPos, lookAt } = resolveWorldCameraFraming(product, camera);
-  return renderWorldCameraPng(product, camPos, lookAt, width, height, camera);
 };
