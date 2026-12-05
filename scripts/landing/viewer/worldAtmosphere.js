@@ -160,7 +160,7 @@ const createSkyMaterial = () =>
     fog: false,
   });
 
-const SHADOW_EXCLUDE = /water|canopy|vfx|sky/i;
+const SHADOW_EXCLUDE = /water|canopy|vfx|sky|flora/i;
 
 export const createWorldAtmosphere = (scene, renderer) => {
   const skyMaterial = createSkyMaterial();

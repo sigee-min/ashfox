@@ -36,6 +36,14 @@ export const isPointInPlacement = (
 export const placementLocalOffset = (p: PlacementBox, wx: number, wz: number): Xz =>
   toLocal(p, wx, wz);
 
+/** Euclidean distance in metres from `(wx, wz)` to the oriented footprint box (0 inside). */
+export const distToPlacementBox = (p: PlacementBox, wx: number, wz: number): number => {
+  const [lx, lz] = toLocal(p, wx, wz);
+  const dx = Math.max(0, Math.abs(lx) - p.footprint[0] * 0.5);
+  const dz = Math.max(0, Math.abs(lz) - p.footprint[1] * 0.5);
+  return Math.hypot(dx, dz);
+};
+
 /** World-space corners of the oriented footprint. */
 export const placementCorners = (p: PlacementBox): readonly Xz[] => {
   const [c, s] = yawOf(p);

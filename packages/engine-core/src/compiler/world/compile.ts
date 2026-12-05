@@ -12,6 +12,7 @@ import { applyTerrainErosion, computeHorizonSkylight } from './erosion';
 import { alignRoadsToBridgeDecks } from './bridgeDeck';
 import { detectRoadCrossings } from './crossings';
 import { compileHydrology } from './hydrology';
+import { buildWorldLandUseMask } from './landUse';
 import { compileLandmarks } from './landmark';
 import { compileRoadNetwork, flattenSettlements } from './layout';
 import { generateWorldScatter } from './scatter';
@@ -167,6 +168,7 @@ const compileBiomesAndScatter = (
   sediment: Float32Array,
   settlements: readonly WorldCompiledSettlement[],
   roads: ReturnType<typeof compileRoadNetwork>['roads'],
+  roadMask: Float32Array,
 ) => {
   const bio = compileBiomesAndSplatmap(
     macro.heights,
@@ -180,6 +182,17 @@ const compileBiomesAndScatter = (
     macro.cellSize,
     source.terrain.seaLevel,
   );
+  const landUse = buildWorldLandUseMask({
+    gridSize: macro.gridSize,
+    size: source.terrain.size,
+    cellSize: macro.cellSize,
+    heights: macro.heights,
+    seaLevel: source.terrain.seaLevel,
+    riverMask: hydro.riverMask,
+    waterLevel: hydro.waterLevel,
+    roadMask,
+    settlements,
+  });
   const scatters = generateWorldScatter(
     source,
     settlements,
@@ -191,8 +204,9 @@ const compileBiomesAndScatter = (
     hydro.riverMask,
     hydro.waterLevel,
     macro.gridSize,
+    landUse,
   );
-  return { bio, scatters };
+  return { bio, landUse, scatters };
 };
 
 const compileWorldPlayLayer = (
@@ -323,6 +337,7 @@ const compileTerrainLayout = (
     sediment,
     feat.settlements,
     feat.roads,
+    pass.roadMask,
   );
   return {
     settlements: feat.settlements,
@@ -373,6 +388,7 @@ export const compileWorld = (
     id: source.id,
     source,
     heightfield: play.heightfield,
+    landUse: compiled.landUse,
     lakes: compiled.hydro.lakes,
     rivers: compiled.hydro.rivers,
     waterfalls: compiled.feat.waterfalls,

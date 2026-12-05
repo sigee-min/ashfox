@@ -57,19 +57,24 @@ world thornhold_basin {
     radius = 48;
     safe_zone = 52;
     flatten { blend = 16; }
-    place stone_chapel as chapel { offset = (4, 0, -32); facing = 0deg; }
-    place tavern as hold_inn { offset = (-15, 0, -4); facing = 90deg; }
-    place blacksmith as hold_forge { offset = (16, 0, 2); facing = 270deg; }
-    place timber_house as lane_house_west { offset = (-12, 0, 18); facing = 70deg; }
-    place timber_house as lane_house_east { offset = (15, 0, 20); facing = 290deg; }
-    place timber_house as chapel_house { offset = (-18, 0, -26); facing = 160deg; }
-    place thatch_cottage as meadow_cottage { offset = (-33, 0, 12); facing = 95deg; }
-    place thatch_cottage as orchard_cottage { offset = (30, 0, -16); facing = 235deg; }
-    place thatch_cottage as glebe_cottage { offset = (22, 0, -32); facing = 200deg; }
-    place hay_barn as tithe_barn { offset = (-36, 0, -12); facing = 75deg; }
-    place storybook_cottage as herbalist_cottage { offset = (35, 0, 8); facing = 265deg; }
-    place watchtower as gate_tower_west { offset = (-23, 0, 34); facing = 0deg; }
-    place watchtower as gate_tower_east { offset = (23, 0, 34); facing = 0deg; }
+    plan = main_street;
+    center = well;
+    dressing = high;
+    buildings {
+      stone_chapel as chapel { offset = (4, 0, -32); facing = 0deg; }
+      tavern as hold_inn { offset = (-15, 0, -4); facing = 90deg; }
+      blacksmith as hold_forge { offset = (16, 0, 2); facing = 270deg; }
+      timber_house as lane_house_west { offset = (-12, 0, 18); facing = 70deg; }
+      timber_house as lane_house_east { offset = (15, 0, 20); facing = 290deg; }
+      timber_house as chapel_house { offset = (-18, 0, -26); facing = 160deg; }
+      thatch_cottage as meadow_cottage { offset = (-33, 0, 12); facing = 95deg; }
+      thatch_cottage as orchard_cottage { offset = (30, 0, -16); facing = 235deg; }
+      thatch_cottage as glebe_cottage { offset = (22, 0, -32); facing = 200deg; }
+      hay_barn as tithe_barn { offset = (-36, 0, -12); facing = 75deg; }
+      storybook_cottage as herbalist_cottage { offset = (40, 0, 8); facing = 250deg; }
+      watchtower as gate_tower_west { offset = (-23, 0, 34); facing = 0deg; }
+      watchtower as gate_tower_east { offset = (23, 0, 34); facing = 0deg; }
+    }
   }
 
   // Cleared muster ground below the gate: kept free of scatter so the pass opens

@@ -155,7 +155,7 @@ const emitRegionTerrain = (
   tops: TerrainMeshBuffers | null,
   terrain: TerrainMeshBuffers,
   uvRotateGround: boolean,
-  computeAo: boolean,
+  fullDetail: boolean,
 ): void => {
   const { product, scratch, n, originX, originZ, stepM } = grid;
   if (tops && macroTops) emitMacroTopFaces(scratch, n, originX, originZ, stepM, macroTops, tops);
@@ -169,12 +169,12 @@ const emitRegionTerrain = (
       stepM,
       terrain,
       uvRotateGround,
-      computeAo,
+      fullDetail,
     );
   for (const d of RISER_DIRS) {
     for (let u = 0; u < n; u += 1) emitRiserLine(grid, d, u, terrain);
   }
-  appendRegionFeatures(product, originX, originZ, n * stepM, terrain);
+  if (fullDetail) appendRegionFeatures(product, originX, originZ, n * stepM, terrain);
 };
 
 const fillRegionScratch = (

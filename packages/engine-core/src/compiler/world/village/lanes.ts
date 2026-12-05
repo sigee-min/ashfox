@@ -57,8 +57,9 @@ const stampPlazaCell = (
   env: VillageTerrainEnv,
 ): void => {
   if (isWetCell(env, idx)) return;
-  const inner = village.plazaRadius * 0.8;
-  const outer = village.plazaRadius + 1.2;
+  const hasCenter = village.center !== 'none';
+  const inner = hasCenter ? village.plazaRadius * 0.86 : village.plazaRadius * 0.65;
+  const outer = hasCenter ? village.plazaRadius + 1.4 : village.plazaRadius + 0.8;
   if (dist <= inner) {
     if (env.roadMask[idx]! < 1) {
       env.roadMask[idx] = 1;
@@ -66,8 +67,9 @@ const stampPlazaCell = (
     }
     return;
   }
-  if (dist <= outer && env.roadMask[idx]! < 0.6) {
-    env.roadMask[idx] = 0.6;
+  const apronMask = hasCenter ? 0.78 : 0.6;
+  if (dist <= outer && env.roadMask[idx]! < apronMask) {
+    env.roadMask[idx] = apronMask;
     env.roadSurface[idx] = COBBLE_SURFACE;
   }
 };
@@ -105,6 +107,62 @@ const bakePlazaSurface = (
   }
 };
 
+const stampForecourtCell = (
+  env: VillageTerrainEnv,
+  buildingsMask: Uint8Array,
+  wx: number,
+  wz: number,
+  stone: boolean,
+): void => {
+  const idx = gridCellIndex(env, wx, wz);
+  if (buildingsMask[idx] || isWetCell(env, idx)) return;
+  const maskVal = stone ? 0.92 : 0.8;
+  if (env.roadMask[idx]! < maskVal) {
+    env.roadMask[idx] = maskVal;
+    env.roadSurface[idx] = stone ? STONE_SURFACE : COBBLE_SURFACE;
+  }
+};
+
+const forecourtExclusionMask = (
+  entry: PlannedVillage['entries'][number],
+): WorldVillageExclusionMask => {
+  const p = entry.placement;
+  const rad = (p.facingDeg * Math.PI) / 180;
+  const [fx, fz] = [Math.sin(rad), Math.cos(rad)];
+  const halfLat = Math.min(2.4, Math.max(1.4, p.footprint[0] * 0.3));
+  const depthStart = p.footprint[1] * 0.5 + 0.4;
+  const depthEnd = p.footprint[1] * 0.5 + 3.2;
+  const midD = (depthStart + depthEnd) * 0.5;
+  return {
+    kind: 'lane',
+    center: [p.position[0] + fx * midD, p.position[2] + fz * midD],
+    halfSize: [halfLat + 0.8, (depthEnd - depthStart) * 0.5 + 0.8],
+    rotationDeg: p.facingDeg,
+  };
+};
+
+const bakeEntryForecourt = (
+  entry: PlannedVillage['entries'][number],
+  env: VillageTerrainEnv,
+  buildingsMask: Uint8Array,
+): void => {
+  const p = entry.placement;
+  const rad = (p.facingDeg * Math.PI) / 180;
+  const [fx, fz] = [Math.sin(rad), Math.cos(rad)];
+  const [rx, rz] = [Math.cos(rad), -Math.sin(rad)];
+  const halfLat = Math.min(2.4, Math.max(1.4, p.footprint[0] * 0.3));
+  const depthStart = p.footprint[1] * 0.5 + 0.4;
+  const depthEnd = p.footprint[1] * 0.5 + 3.2;
+  const step = Math.max(0.5, env.cellSize * 0.5);
+  for (let d = depthStart; d <= depthEnd; d += step) {
+    for (let l = -halfLat; l <= halfLat; l += step) {
+      const wx = p.position[0] + fx * d + rx * l;
+      const wz = p.position[2] + fz * d + rz * l;
+      stampForecourtCell(env, buildingsMask, wx, wz, d <= depthStart + 1.6);
+    }
+  }
+};
+
 export const reassertVillagePlazaSurface = (
   village: PlannedVillage,
   lanes: readonly WorldCompiledLane[],
@@ -115,6 +173,7 @@ export const reassertVillagePlazaSurface = (
   for (const lane of lanes) {
     if (lane.targetAlias) gradeLaneOneBlockSteps(lane.points, env);
   }
+  for (const entry of village.entries) bakeEntryForecourt(entry, env, mask);
 };
 
 const laneStartForPlan = (village: PlannedVillage, door: Xz): Xz => {
@@ -135,8 +194,8 @@ const laneStartForPlan = (village: PlannedVillage, door: Xz): Xz => {
     : ptB;
 };
 
-const clampLaneNeighbors = (env: VillageTerrainEnv, idx: number): void => {
-  if (env.lockedPads[idx] || isWetCell(env, idx)) return;
+const clampLaneNeighbors = (env: VillageTerrainEnv, idx: number, locked: Uint8Array): void => {
+  if (locked[idx] || isWetCell(env, idx)) return;
   const gx = idx % env.gridSize;
   const gz = (idx - gx) / env.gridSize;
   const cur = Math.round(env.heights[idx]!);
@@ -152,7 +211,7 @@ const clampLaneNeighbors = (env: VillageTerrainEnv, idx: number): void => {
     const nz = gz + dz;
     if (nx < 0 || nz < 0 || nx >= env.gridSize || nz >= env.gridSize) continue;
     const nIdx = nz * env.gridSize + nx;
-    if (env.roadMask[nIdx]! < 0.35 && !env.lockedPads[nIdx]) continue;
+    if (env.roadMask[nIdx]! < 0.35 && !locked[nIdx]) continue;
     const nh = Math.round(env.heights[nIdx]!);
     lo = Math.min(lo, nh);
     hi = Math.max(hi, nh);
@@ -193,10 +252,11 @@ const collectLaneCells = (
 const gradeLaneOneBlockSteps = (
   points: readonly (readonly [number, number, number])[],
   env: VillageTerrainEnv,
+  locked: Uint8Array = env.lockedPads,
 ): void => {
   const ordered = collectLaneCells(points, env);
   for (const idx of ordered) {
-    if (!env.lockedPads[idx] && !isWetCell(env, idx)) {
+    if (!locked[idx] && !isWetCell(env, idx)) {
       env.heights[idx] = Math.round(env.heights[idx]!);
     }
   }
@@ -204,7 +264,7 @@ const gradeLaneOneBlockSteps = (
   for (let pass = 0; pass < passes; pass += 1) {
     const fwd = pass % 2 === 0;
     for (let k = 0; k < ordered.length; k += 1) {
-      clampLaneNeighbors(env, ordered[fwd ? k : ordered.length - 1 - k]!);
+      clampLaneNeighbors(env, ordered[fwd ? k : ordered.length - 1 - k]!, locked);
     }
   }
 };
@@ -231,7 +291,7 @@ const buildAxisSpine = (
     name: id,
     kind: 'road',
     waypoints: [a, village.plazaCenter, b],
-    width: 3.4,
+    width: 3.5,
     maxSlope: 0.3,
     gradeTerrain: true,
     seaLevel: env.seaLevel,
@@ -249,7 +309,7 @@ const buildAxisSpine = (
     cellSize: env.cellSize,
   });
   gradeLaneOneBlockSteps(routed.points, env);
-  return { id, width: 3.4, points: routed.points };
+  return { id, width: 3.5, points: routed.points };
 };
 
 const laneSegmentMask = (
@@ -277,7 +337,6 @@ const laneSegmentMask = (
 const buildDoorLane = (
   village: PlannedVillage,
   entry: PlannedVillage['entries'][number],
-  idx: number,
   env: VillageTerrainEnv,
   buildingsMask: Uint8Array,
 ): WorldCompiledLane => {
@@ -287,10 +346,14 @@ const buildDoorLane = (
   if (!env.lockedPads[doorIdx] && !isWetCell(env, doorIdx)) {
     env.heights[doorIdx] = entry.placement.padElevation;
   }
+  const waypoints =
+    Math.hypot(start[0] - village.plazaCenter[0], start[1] - village.plazaCenter[1]) >= 2
+      ? [village.plazaCenter, start, entry.doorThreshold]
+      : [village.plazaCenter, entry.doorThreshold];
   const routed = routeAndGradePath({
     name: id,
     kind: 'road',
-    waypoints: [start, entry.doorThreshold],
+    waypoints,
     width: 2.5,
     maxSlope: 0.36,
     gradeTerrain: true,
@@ -298,7 +361,7 @@ const buildDoorLane = (
     heights: env.heights,
     roadMask: env.roadMask,
     roadSurface: env.roadSurface,
-    surfaceIndex: idx % 2 === 0 ? COBBLE_SURFACE : 1,
+    surfaceIndex: COBBLE_SURFACE,
     riverMask: env.riverMask,
     waterLevel: env.waterLevel,
     bridges: [],
@@ -332,7 +395,11 @@ export const compileVillageLanes = (
     },
   ];
   const axisRad = (village.mainAxisDeg * Math.PI) / 180;
-  if (village.plan === 'main_street' || village.plan === 'crossroads') {
+  const hasSpine =
+    village.plan === 'main_street' ||
+    village.plan === 'crossroads' ||
+    (village.plan === 'plaza_ring' && village.entries.length >= 2);
+  if (hasSpine) {
     const main = buildAxisSpine(village, env, buildingsMask, axisRad, `spine:${village.name}:a`);
     lanes.push(main);
     masks.push(...laneSegmentMask(main.points, main.width));
@@ -348,10 +415,13 @@ export const compileVillageLanes = (
       masks.push(...laneSegmentMask(cross.points, cross.width));
     }
   }
-  village.entries.forEach((entry, idx) => {
-    const lane = buildDoorLane(village, entry, idx, env, buildingsMask);
+  village.entries.forEach((entry) => {
+    const lane = buildDoorLane(village, entry, env, buildingsMask);
     lanes.push(lane);
     masks.push(...laneSegmentMask(lane.points, lane.width));
   });
+  for (const entry of village.entries) {
+    masks.push(forecourtExclusionMask(entry));
+  }
   return { lanes, masks };
 };
