@@ -5,15 +5,32 @@ import { compileTestWorld } from '../support/world';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
+import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
+import {
+  emitCaveInteriorQuads,
+  emitExplicitBridgeGeometry,
+} from '../../src/export/targets/gltf/world/worldFeatures';
+import { emitVillagePlinthGeometry } from '../../src/export/targets/gltf/world/worldPlinth';
+import {
+  aoQuadUv1,
+  buildTerrainAoLutPng,
+} from '../../src/export/targets/gltf/world/worldTerrainAo';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
 import { evaluateWorldAudit } from '../../src/audit/world';
+import { assertWindingMatchesNormals } from '../support/winding';
 
 const validator = require('gltf-validator') as {
   validateBytes: (
     bytes: Uint8Array,
-    options?: { externalResourceFunction: (uri: string) => Promise<Uint8Array> },
+    options?: {
+      externalResourceFunction: (uri: string) => Promise<Uint8Array>;
+    },
   ) => Promise<{
-    issues: { numErrors: number; numWarnings: number; messages: { code: string }[] };
+    issues: {
+      numErrors: number;
+      numWarnings: number;
+      messages: { code: string }[];
+    };
   }>;
 };
 
@@ -38,7 +55,12 @@ const validateChunk = async (bundle: Bundle, chunk: Bundle['chunks'][number]) =>
   });
   const doc = parseGlbJson(chunk.glbBytes) as {
     images: { name?: string; uri?: string; bufferView?: number }[];
-    samplers: { magFilter: number; minFilter: number; wrapS: number; wrapT: number }[];
+    samplers: {
+      magFilter: number;
+      minFilter: number;
+      wrapS: number;
+      wrapT: number;
+    }[];
   };
   const n = bundle.textures.length;
   assert.deepEqual(
@@ -129,13 +151,8 @@ world frostspire_basin {
     span = 12;
     style = arch;
   }
-  bridge east_arch {
-    on = king_road;
-    at = (46.9, -23.0);
-    span = 20;
-    width = 8;
-    style = arch;
-  }
+  bridge east_arch { on = king_road; at = (46.9, -23.0); span = 20; width = 8; style = arch; }
+  bridge crossing_arch { on = king_road; at = (42.7, -49.8); span = 12; width = 6; style = arch; }
   cave frost_grotto {
     entrance = (-18, 18);
     path = [(-6, 8), (4, 0)];
@@ -170,93 +187,70 @@ world shattered_realms {
   import "./harbor_inn.ashfox" as harbor_inn;
   import "./outpost.ashfox" as outpost;
   terrain {
-    size = 512u;
-    chunk_size = 128u;
-    streaming = true;
-    sea_level = 0;
-    ocean_floor = -28;
-    seed = 314;
+    size = 512u; chunk_size = 128u; streaming = true; sea_level = 0; ocean_floor = -28; seed = 314;
     erosion { hydraulic = 0.55; thermal = 0.35; }
     hydrology { rivers = 5; lakes = true; }
   }
-  atmosphere {
-    preset = clear_day;
-  }
-  region sun_continent {
-    landform = continent;
-    at = (-125, -105);
-    radius = 125;
-    elevation = 88;
-    climate = temperate;
-    blend = 36;
-  }
-  region palm_atoll {
-    landform = archipelago;
-    at = (115, -90);
-    radius = 110;
-    elevation = 52;
-    climate = tropical;
-    blend = 30;
-  }
-  region ember_caldera {
-    landform = caldera;
-    at = (110, 118);
-    radius = 95;
-    elevation = 108;
-    climate = volcanic;
-    blend = 28;
-  }
-  region red_canyon {
-    landform = canyon;
-    at = (-115, 115);
-    radius = 110;
-    elevation = 78;
-    climate = arid;
-    blend = 32;
-  }
+  atmosphere { preset = clear_day; }
+  region sun_continent { landform = continent; at = (-125, -105); radius = 125; elevation = 88; climate = temperate; blend = 36; }
+  region palm_atoll { landform = archipelago; at = (115, -90); radius = 110; elevation = 52; climate = tropical; blend = 30; }
+  region ember_caldera { landform = caldera; at = (110, 118); radius = 95; elevation = 108; climate = volcanic; blend = 28; }
+  region red_canyon { landform = canyon; at = (-115, 115); radius = 110; elevation = 78; climate = arid; blend = 32; }
   settlement port_haven {
-    at = (-75, -62);
-    radius = 22;
-    safe_zone = 26;
-    flatten { blend = 14; }
+    at = (-75, -62); radius = 22; safe_zone = 26; flatten { blend = 14; }
     place harbor_inn as harbor { offset = (0, 0, 0); facing = east; }
   }
   settlement mesa_camp {
-    at = (-112, 84);
-    radius = 18;
-    safe_zone = 22;
-    flatten { blend = 12; }
+    at = (-112, 84); radius = 18; safe_zone = 22; flatten { blend = 12; }
     place outpost as mesa_gate { offset = (0, 0, 0); facing = north; }
   }
-  road west_tradeway {
-    from = port_haven;
-    through = [(-95, 10)];
-    to = mesa_camp;
-    width = 6;
-    max_slope = 0.25;
-    surface = cobble;
-  }
-  route sea_ferry {
-    kind = ferry;
-    from = port_haven;
-    to = palm_atoll;
-    width = 8;
-  }
-  scatter tropical_palms {
-    asset = palm_tree;
-    biome = [tropical_rainforest, beach_sand, savanna];
-    density = 0.12;
-    min_spacing = 10;
-    avoid = [settlements, roads, water, cliffs];
-  }
-  scatter temperate_oaks {
-    asset = oak_tree;
-    biome = [temperate_forest, temperate_grass];
-    density = 0.14;
-    min_spacing = 9;
-    avoid = [settlements, roads, water, cliffs];
-  }
+  road west_tradeway { from = port_haven; through = [(-95, 10)]; to = mesa_camp; width = 6; max_slope = 0.25; surface = cobble; }
+  route sea_ferry { kind = ferry; from = port_haven; to = palm_atoll; width = 8; }
+  scatter tropical_palms { asset = palm_tree; biome = [tropical_rainforest, beach_sand, savanna]; density = 0.12; min_spacing = 10; avoid = [settlements, roads, water, cliffs]; }
+  scatter temperate_oaks { asset = oak_tree; biome = [temperate_forest, temperate_grass]; density = 0.14; min_spacing = 9; avoid = [settlements, roads, water, cliffs]; }
 }`;
+
+const assertAoAndFeatureGates = (
+  frostProd: ReturnType<typeof compileTestWorld>,
+  bundle: Bundle,
+): void => {
+  const lut = buildTerrainAoLutPng();
+  assert.ok(lut.byteLength > 0 && aoQuadUv1(1)[0] < 0.1 && aoQuadUv1(0)[0] > 0.9, 'AO LUT ramp');
+  for (const c of bundle.chunks) {
+    const doc = parseGlbJson(c.glbBytes) as {
+      meshes: {
+        primitives: { attributes: Record<string, number>; material?: number }[];
+      }[];
+      materials: { occlusionTexture?: { texCoord?: number } }[];
+      accessors: { count: number }[];
+    };
+    for (const prim of doc.meshes.flatMap((m) => m.primitives)) {
+      if (doc.materials[prim.material ?? -1]?.occlusionTexture?.texCoord !== 1) continue;
+      assert.notEqual(prim.attributes.TEXCOORD_1, undefined, `${c.glbPath}: needs TEXCOORD_1`);
+      assert.equal(
+        doc.accessors[prim.attributes.TEXCOORD_1!]!.count,
+        doc.accessors[prim.attributes.POSITION!]!.count,
+      );
+    }
+  }
+  const bridgeBuf = createTerrainMeshBuffers();
+  emitExplicitBridgeGeometry(frostProd.bridges[0]!, bridgeBuf, -256, -256, 512, frostProd);
+  assert.ok(bridgeBuf.positions.length / 12 >= 24);
+  assert.equal(bridgeBuf.uv1!.length, (bridgeBuf.positions.length / 3) * 2);
+  assertWindingMatchesNormals(bridgeBuf, '3d bridge');
+  const caveBuf = createTerrainMeshBuffers();
+  emitCaveInteriorQuads(frostProd.caves[0]!, caveBuf);
+  assert.ok(caveBuf.positions.length > 0);
+  assert.equal(caveBuf.uv1!.length, (caveBuf.positions.length / 3) * 2);
+  assertWindingMatchesNormals(caveBuf, 'cave interior');
+  const plinthBuf = createTerrainMeshBuffers();
+  for (const p of frostProd.settlements.flatMap((s) => s.village?.plinths ?? [])) {
+    emitVillagePlinthGeometry(p, plinthBuf, -256, -256, 512);
+  }
+  if (plinthBuf.positions.length > 0) {
+    assert.equal(plinthBuf.uv1!.length, (plinthBuf.positions.length / 3) * 2);
+  }
+};
 
 const runTests = async (): Promise<void> => {
   const frostUnit = parseWorldSource(FROSTSPIRE_WORLD, 'frostspire.ashfox');
@@ -308,6 +302,7 @@ const runTests = async (): Promise<void> => {
 
   const frostAudit = evaluateWorldAudit(frostProd, frostBundleA);
   assert.equal(frostAudit.passed, true, JSON.stringify(frostAudit.hardGates));
+  assertAoAndFeatureGates(frostProd, frostBundleA);
 
   const archUnit = parseWorldSource(ARCHIPELAGO_WORLD, 'archipelago.ashfox');
   const archProd = compileTestWorld(archUnit);
@@ -337,29 +332,22 @@ world odd_extent {
     assert.ok(px >= -130 - 1e-4 && px <= 1e-4, `LOD2 x=${px} exceeded chunk [-130, 0]`);
     assert.ok(pz >= -130 - 1e-4 && pz <= 1e-4, `LOD2 z=${pz} exceeded chunk [-130, 0]`);
   }
-  const oddHorizon = buildWorldHorizonGlb(oddProd);
-  const oddJsonLen = new DataView(oddHorizon.buffer, oddHorizon.byteOffset + 12, 4).getUint32(
-    0,
-    true,
-  );
-  const oddDoc = JSON.parse(new TextDecoder().decode(oddHorizon.subarray(20, 20 + oddJsonLen))) as {
+  const oddDoc = parseGlbJson(buildWorldHorizonGlb(oddProd)) as {
     accessors: { min?: number[]; max?: number[] }[];
   };
   const posAcc = oddDoc.accessors[0]!;
   assert.ok(Math.abs(posAcc.min![0]! + 130) < 1e-3 && Math.abs(posAcc.max![0]! - 130) < 1e-3);
   assert.ok(Math.abs(posAcc.min![2]! + 130) < 1e-3 && Math.abs(posAcc.max![2]! - 130) < 1e-3);
 
+  const quickWorld = (id: string, body: string) =>
+    compileTestWorld(parseWorldSource(`ashfox 1\nworld ${id} { ${body} }`, `${id}.ashfox`));
   // Verify 512m world scatter grounds to LOD0 voxel column surface and emits full-turn yaw rotations
-  const wideUnit = parseWorldSource(
-    `ashfox 1
-world wide_hills {
-  terrain { size = 512u; chunk_size = 128u; streaming = true; seed = 19; }
+  const wideProd = quickWorld(
+    'wide_hills',
+    `terrain { size = 512u; chunk_size = 128u; streaming = true; seed = 19; }
   region hills { landform = alpine_valley; at = (0, 0); radius = 220; elevation = 84; climate = temperate; }
-  scatter pines { asset = pine_tree; biome = [temperate_forest, temperate_grass, alpine_rock]; density = 0.25; min_spacing = 12; avoid = [water, cliffs]; }
-}`,
-    'wide.ashfox',
+  scatter pines { asset = pine_tree; biome = [temperate_forest, temperate_grass, alpine_rock]; density = 0.25; min_spacing = 12; avoid = [water, cliffs]; }`,
   );
-  const wideProd = compileTestWorld(wideUnit);
   assert.ok(wideProd.scatters.length >= 20, 'wide world should place scatter props');
   for (const inst of wideProd.scatters) {
     const colY = sampleVoxelColumnElevation(
@@ -375,11 +363,9 @@ world wide_hills {
   const wideBundle = buildWorldGltfBundle(wideProd);
   const scatterChunk = wideBundle.chunks.find((c) => c.meta.scatterCount >= 4);
   assert.ok(scatterChunk, 'expected chunk with multiple scatter instances');
-  // Decode only the JSON chunk bytes: decoding the binary header as UTF-8 can merge bytes into
-  // one character and shift every later character index.
   const glb = scatterChunk.glbBytes;
   const jsonLength = new DataView(glb.buffer, glb.byteOffset + 12, 4).getUint32(0, true);
-  const chunkJson = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + jsonLength))) as {
+  const chunkJson = parseGlbJson(glb) as {
     nodes: {
       extensions?: {
         EXT_mesh_gpu_instancing?: { attributes: { ROTATION: number } };
@@ -387,7 +373,6 @@ world wide_hills {
     }[];
     accessors: { bufferView: number; count: number }[];
     bufferViews: { byteOffset: number; byteLength: number }[];
-    buffers: { byteLength: number }[];
   };
   const rotAccIdx = chunkJson.nodes.find((n) => n.extensions?.EXT_mesh_gpu_instancing)?.extensions
     ?.EXT_mesh_gpu_instancing?.attributes.ROTATION;
@@ -404,21 +389,14 @@ world wide_hills {
   );
   assert.ok(minW < 0.9, `expected full 360deg yaw distribution (min |w|=${minW})`);
 
-  // Flat chunk bounds cover the terrain (no buried skirts; the world rim wall reaches four blocks
-  // below the edge tops) and scatter meshes above ground
-  const flatScatterProd = compileTestWorld(
-    parseWorldSource(
-      `ashfox 1
-world flat_bounds {
-  terrain { size = 64u; chunk_size = 64u; streaming = true; seed = 4; }
+  const flatMeta = buildWorldGltfBundle(
+    quickWorld(
+      'flat_bounds',
+      `terrain { size = 64u; chunk_size = 64u; streaming = true; seed = 4; }
   region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 10; climate = temperate; blend = 0; }
-  scatter oaks { asset = oak_tree; biome = any; density = 0.4; min_spacing = 8; avoid = [water]; }
-}`,
-      'flat.ashfox',
+  scatter oaks { asset = oak_tree; biome = any; density = 0.4; min_spacing = 8; avoid = [water]; }`,
     ),
-  );
-  const flatBundle = buildWorldGltfBundle(flatScatterProd);
-  const flatMeta = flatBundle.chunks[0]!.meta;
+  ).chunks[0]!.meta;
   assert.ok(flatMeta.scatterCount >= 1);
   assert.ok(flatMeta.boundsMin[1] < flatMeta.heightMin, 'boundsMin.y must cover the world rim');
   assert.ok(
@@ -428,36 +406,26 @@ world flat_bounds {
 
   const makeSurfaceWorld = (surface: string) =>
     buildWorldGltfBundle(
-      compileTestWorld(
-        parseWorldSource(
-          `ashfox 1
-world road_${surface} {
-  terrain { size = 64u; chunk_size = 64u; streaming = true; seed = 4; }
+      quickWorld(
+        `road_${surface}`,
+        `terrain { size = 64u; chunk_size = 64u; streaming = true; seed = 4; }
   region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 12; climate = temperate; blend = 0; }
-  road main_rd { from = (-20, 0); to = (20, 0); width = 6; max_slope = 0.3; surface = ${surface}; }
-}`,
-          `${surface}.ashfox`,
-        ),
+  road main_rd { from = (-20, 0); to = (20, 0); width = 6; max_slope = 0.3; surface = ${surface}; }`,
       ),
     );
-  const dirtBundle = makeSurfaceWorld('dirt');
-  const sandBundle = makeSurfaceWorld('sand');
   assert.notEqual(
-    sha256(dirtBundle.chunks[0]!.glbBytes),
-    sha256(sandBundle.chunks[0]!.glbBytes),
+    sha256(makeSurfaceWorld('dirt').chunks[0]!.glbBytes),
+    sha256(makeSurfaceWorld('sand').chunks[0]!.glbBytes),
     'dirt vs sand road surfaces must emit distinct chunk GLB colors',
   );
 
-  const quickWorld = (id: string, body: string) =>
-    compileTestWorld(parseWorldSource(`ashfox 1\nworld ${id} { ${body} }`, `${id}.ashfox`));
   const oceanWorld = quickWorld(
     'deep_sea',
     'terrain { size = 64u; chunk_size = 64u; sea_level = 0; ocean_floor = -24; seed = 3; } region shoal { landform = basin; at = (0, 0); radius = 12; elevation = -16; climate = temperate; }',
   );
   const oceanBundle = buildWorldGltfBundle(oceanWorld);
   const horizonReport = await validator.validateBytes(oceanBundle.horizonGlbBytes);
-  assert.equal(horizonReport.issues.numErrors, 0);
-  assert.equal(horizonReport.issues.numWarnings, 0);
+  assert.equal(horizonReport.issues.numErrors + horizonReport.issues.numWarnings, 0);
   const hDoc = parseGlbJson(oceanBundle.horizonGlbBytes) as {
     meshes: { primitives: { attributes: { POSITION: number } }[] }[];
     accessors: { max?: number[] }[];
@@ -475,10 +443,12 @@ world road_${surface} {
       extensions?: { MSFT_lod?: { ids: number[] } };
     }[];
   };
-  const rootChildNames = (c0Doc.nodes[0]!.children ?? []).map((idx) => c0Doc.nodes[idx]!.name);
-  assert.ok(rootChildNames.includes('c_0_0_LOD0'));
-  assert.equal(rootChildNames.includes('c_0_0_LOD1'), false);
-  assert.equal(rootChildNames.includes('c_0_0_LOD2'), false);
+  const rootNames = (c0Doc.nodes[0]!.children ?? []).map((idx) => c0Doc.nodes[idx]!.name);
+  assert.ok(
+    rootNames.includes('c_0_0_LOD0') &&
+      !rootNames.includes('c_0_0_LOD1') &&
+      !rootNames.includes('c_0_0_LOD2'),
+  );
   const lod0Node = c0Doc.nodes.find((n) => n.name === 'c_0_0_LOD0')!;
   assert.deepEqual(
     (lod0Node.extensions?.MSFT_lod?.ids ?? []).map((idx) => c0Doc.nodes[idx]!.name),
@@ -489,11 +459,9 @@ world road_${surface} {
 const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
   .__ashfoxEngineTestPromises;
 const pending = runTests();
-if (Array.isArray(bucket)) {
-  bucket.push(pending);
-} else {
+if (Array.isArray(bucket)) bucket.push(pending);
+else
   pending.catch((err) => {
     console.error(err);
     process.exitCode = 1;
   });
-}

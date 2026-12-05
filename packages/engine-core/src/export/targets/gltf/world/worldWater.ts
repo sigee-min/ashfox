@@ -178,13 +178,25 @@ const isMatchingWaterCell = (
 };
 
 const cornerWaterDepth = (grid: WaterGrid, vx: number, vz: number, surfaceY: number): number => {
+  let wetCount = 0;
+  let hasRiver = false;
   let maxBed = -Infinity;
   for (const [dx, dz] of CORNER_OFFSETS) {
     const col = cellSampleAt(grid, vx + dx, vz + dz);
-    if (!col.wet || col.height >= surfaceY) return 0;
-    if (col.height > maxBed) maxBed = col.height;
+    if (!col.wet) continue;
+    wetCount += 1;
+    if (col.isRiver) hasRiver = true;
+    if (
+      col.waterLevel < surfaceY + WATER_DROP_THRESHOLD &&
+      col.height < surfaceY &&
+      col.height > maxBed
+    ) {
+      maxBed = col.height;
+    }
   }
-  return maxBed > -Infinity ? Math.max(0.05, surfaceY - maxBed) : 0;
+  if (wetCount < 3 || (wetCount === 3 && !hasRiver)) return 0;
+  const depth = maxBed > -Infinity ? Math.max(0.35, surfaceY - maxBed) : 0.35;
+  return wetCount === 3 ? Math.max(0.35, depth * 0.5) : depth;
 };
 
 const resolveQuadFlow = (

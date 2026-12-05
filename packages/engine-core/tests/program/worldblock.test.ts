@@ -9,7 +9,16 @@ import {
 } from '../../src/export/targets/gltf/world/worldColumns';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { parseWorldSource } from '../../src/project/world';
-import { atlasTileIndex } from '../../src/export/targets/gltf/world/worldAtlas';
+import {
+  TERRAIN_ATLAS_TILES,
+  atlasTileIndex,
+} from '../../src/export/targets/gltf/world/worldAtlas';
+import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
+import { emitRiserSpanByTile } from '../../src/export/targets/gltf/world/worldRiserSpan';
+import {
+  STRATA_MID_DEPTH,
+  TERRAIN_SURFACE_STRATA,
+} from '../../src/export/targets/gltf/world/worldSurfaceTable';
 import {
   chunkTerrainMesh,
   countColorPrimitives,
@@ -69,8 +78,8 @@ const LODS = [0, 1, 2] as const;
  *   wall then covers too. The overlap is enclosed between two solids, never visible.
  */
 const RECORDED = {
-  lodVertices: [143928, 27694, 6985],
-  lodTriangles: [71964, 17958, 4518],
+  lodVertices: [143912, 27694, 6985],
+  lodTriangles: [71956, 17958, 4518],
   g3NonManifoldEdges: 7,
   g4CoarseSameLodWallOverlapM2: [304, 1120],
 } as const;
@@ -218,9 +227,17 @@ const chunkBorders = (product: WorldProduct, chunks: readonly ChunkLods[]) => {
   for (const c of chunks) {
     const [x0, z0, x1, z1] = c.bounds;
     if (c.cx + 1 < k)
-      out.push({ a: c, b: at(c.cx + 1, c.cz), border: { axis: 0, plane: x1, lo: z0, hi: z1 } });
+      out.push({
+        a: c,
+        b: at(c.cx + 1, c.cz),
+        border: { axis: 0, plane: x1, lo: z0, hi: z1 },
+      });
     if (c.cz + 1 < k)
-      out.push({ a: c, b: at(c.cx, c.cz + 1), border: { axis: 2, plane: z1, lo: x0, hi: x1 } });
+      out.push({
+        a: c,
+        b: at(c.cx, c.cz + 1),
+        border: { axis: 2, plane: z1, lo: x0, hi: x1 },
+      });
   }
   return out;
 };
@@ -334,7 +351,40 @@ const assertNoBakedLight = (
   assert.equal(colorPrims, 0, 'G6: terrain/horizon primitives carry COLOR_0');
 };
 
+const assertExhaustiveStrata = (): void => {
+  assert.deepEqual(Object.keys(TERRAIN_SURFACE_STRATA).sort(), [...TERRAIN_ATLAS_TILES].sort());
+  assert.equal(STRATA_MID_DEPTH, 3);
+  assert.equal(TERRAIN_SURFACE_STRATA.beach_sand.topCap, 'beach_sand');
+  assert.equal(TERRAIN_SURFACE_STRATA.beach_sand.midLayer, 'terracotta');
+  assert.notEqual(TERRAIN_SURFACE_STRATA.beach_sand.midLayer, 'alpine_rock');
+  assert.notEqual(TERRAIN_SURFACE_STRATA.beach_sand.midLayer, 'alpine_cliff');
+  assert.equal(TERRAIN_SURFACE_STRATA.terracotta.topCap, 'terracotta');
+  assert.equal(TERRAIN_SURFACE_STRATA.terracotta.midLayer, 'terracotta');
+  const buf = createTerrainMeshBuffers();
+  emitRiserSpanByTile(
+    buf,
+    {
+      axis: 'x',
+      sign: 1,
+      fixed: 1,
+      tileM: 1,
+      layerM: 1,
+      stretchLip: false,
+      seed: 1,
+    },
+    0,
+    1,
+    0,
+    6,
+    6,
+    atlasTileIndex('beach_sand'),
+  );
+  assert.equal(buf.uv1?.length, (buf.positions.length / 3) * 2);
+  assert.equal(buf.positions.length / 12, 6);
+};
+
 const runTests = async (): Promise<void> => {
+  assertExhaustiveStrata();
   const product = compileWorld(
     parseWorldSource(worldSource('40deg', '135deg'), 'block_grid.ashfox'),
   );

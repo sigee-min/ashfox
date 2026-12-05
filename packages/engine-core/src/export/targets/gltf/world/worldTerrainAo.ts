@@ -28,18 +28,36 @@ const getTerrainAoLutPng = createLazyValue<Uint8Array>(() => {
   const rgba = new Uint8Array(LUT_WIDTH * LUT_HEIGHT * 4);
   for (let y = 0; y < LUT_HEIGHT; y += 1) {
     for (let x = 0; x < LUT_WIDTH; x += 1) {
-      const v = Math.round((x / (LUT_WIDTH - 1)) * 255);
+      // U = 0 -> 1.0 (unoccluded fallback if TEXCOORD_1 is absent), U = 1 -> 0.0 (occluded).
+      const v = Math.round((1 - x / (LUT_WIDTH - 1)) * 255);
       rgba.set([v, v, v, 255], (y * LUT_WIDTH + x) * 4);
     }
   }
   return encodeCanonicalPng(createCanonicalTextureRaster(LUT_WIDTH, LUT_HEIGHT, rgba));
 });
 
-/** Shared 16x4 linear ramp LUT PNG for glTF 2.0 `occlusionTexture`. */
+/** Shared 16x4 linear ramp LUT PNG for glTF 2.0 `occlusionTexture` (U=0 bright, U=1 dark). */
 export const buildTerrainAoLutPng = (): Uint8Array => getTerrainAoLutPng();
 
 /** Maps a linear AO factor in `[0, 1]` to a texel-center U coordinate in the 16px ramp LUT. */
-const aoToLutU = (ao: number): number => (0.5 + clamp01(ao) * (LUT_WIDTH - 1)) / LUT_WIDTH;
+const aoToLutU = (ao: number): number => (0.5 + (1 - clamp01(ao)) * (LUT_WIDTH - 1)) / LUT_WIDTH;
+
+/** Builds a 4-corner `TEXCOORD_1` tuple from linear AO factors `[0..1]`. */
+export const aoQuadUv1 = (
+  ao0: number,
+  ao1 = ao0,
+  ao2 = ao0,
+  ao3 = ao0,
+): readonly [number, number, number, number, number, number, number, number] => [
+  aoToLutU(ao0),
+  0.5,
+  aoToLutU(ao1),
+  0.5,
+  aoToLutU(ao2),
+  0.5,
+  aoToLutU(ao3),
+  0.5,
+];
 
 interface AoColumnSample {
   readonly height: number;
@@ -47,7 +65,11 @@ interface AoColumnSample {
   readonly wet: boolean;
 }
 
-const DRY_OUT_OF_WORLD: AoColumnSample = { height: -Infinity, waterTop: -1e6, wet: false };
+const DRY_OUT_OF_WORLD: AoColumnSample = {
+  height: -Infinity,
+  waterTop: -1e6,
+  wet: false,
+};
 
 /** Samples a column in world space, returning `DRY_OUT_OF_WORLD` outside the world bounds. */
 export const sampleAoColumn = (
@@ -140,7 +162,7 @@ export const computeTopCornerAo = (
   const ao2 = cornerTopAo(h, wetSelf, xp, zp, pp);
   const ao3 = cornerTopAo(h, wetSelf, xp, zm, pm);
   return {
-    uv1: [aoToLutU(ao0), 0.5, aoToLutU(ao1), 0.5, aoToLutU(ao2), 0.5, aoToLutU(ao3), 0.5],
+    uv1: aoQuadUv1(ao0, ao1, ao2, ao3),
     flip: aoQuadFlip(ao0, ao1, ao2, ao3),
   };
 };
@@ -206,7 +228,7 @@ export const computeRiserCornerAo = (
   const ao2 = riserVertexAo(bPrev, bNext, cy1, columnTop, isRockStrata);
   const ao3 = riserVertexAo(aPrev, aNext, cy1, columnTop, isRockStrata);
   return {
-    uv1: [aoToLutU(ao0), 0.5, aoToLutU(ao1), 0.5, aoToLutU(ao2), 0.5, aoToLutU(ao3), 0.5],
+    uv1: aoQuadUv1(ao0, ao1, ao2, ao3),
     flip: aoQuadFlip(ao0, ao1, ao2, ao3),
   };
 };

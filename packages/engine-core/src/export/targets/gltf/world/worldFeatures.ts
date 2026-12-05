@@ -1,17 +1,17 @@
-import type { WorldCompiledBridge, WorldCompiledCave } from '../../../../compiler/world/contract';
-import { bridgeDeckHeightAt } from '../../../../compiler/world/bridgeDeck';
+import type {
+  WorldCompiledBridge,
+  WorldCompiledCave,
+  WorldProduct,
+} from '../../../../compiler/world/contract';
 import { atlasTileUvRect } from './worldAtlas';
 import { TERRAIN_TILE_FAMILIES } from './worldAtlasPbr';
+import { emit3dBridgeGeometry } from './worldBridge';
 import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
-
-/** Deck segment length; each segment belongs to the region holding its midpoint. */
-const DECK_SEGMENT_M = 2;
+import { aoQuadUv1 } from './worldTerrainAo';
 
 /**
- * Emits the explicitly declared bridge deck as a strip following `bridgeDeckHeightAt`, so the
- * mesh, nav nodes and road share one surface. Only segments whose midpoint lies in the region
- * `[originX, originX + spanM) x [originZ, originZ + spanM)` are emitted, so a deck straddling a
- * chunk border is split across chunks instead of vanishing with its centre chunk.
+ * Emits the explicitly declared 3D bridge (deck top/soffit, side aprons, parapets, end caps,
+ * abutments, and riverbed support piers) split across chunks by segment midpoint.
  */
 export const emitExplicitBridgeGeometry = (
   bridge: WorldCompiledBridge,
@@ -19,48 +19,8 @@ export const emitExplicitBridgeGeometry = (
   originX: number,
   originZ: number,
   spanM: number,
-): void => {
-  const [u0, v0, u1, v1] = atlasTileUvRect(
-    bridge.style === 'timber' ? 'bridge_timber' : 'bridge_arch',
-  );
-  const [cx, , cz] = bridge.position;
-  const [dx, dz] = bridge.direction;
-  const [px, pz] = [-dz * bridge.width * 0.5, dx * bridge.width * 0.5];
-  const segments = Math.max(2, Math.ceil(bridge.span / DECK_SEGMENT_M));
-  const at = (t: number): readonly [number, number, number] => {
-    const along = (t - 0.5) * bridge.span;
-    const x = cx + dx * along;
-    const z = cz + dz * along;
-    return [x, bridgeDeckHeightAt(bridge, x, z), z];
-  };
-  for (let i = 0; i < segments; i += 1) {
-    const a = at(i / segments);
-    const b = at((i + 1) / segments);
-    const [mx, mz] = [(a[0] + b[0]) * 0.5, (a[2] + b[2]) * 0.5];
-    if (mx < originX || mx >= originX + spanM || mz < originZ || mz >= originZ + spanM) continue;
-    const slope = (b[1] - a[1]) / (bridge.span / segments);
-    const nLen = Math.hypot(slope, 1);
-    pushTerrainQuad(
-      buf,
-      [
-        a[0] - px,
-        a[1],
-        a[2] - pz,
-        a[0] + px,
-        a[1],
-        a[2] + pz,
-        b[0] + px,
-        b[1],
-        b[2] + pz,
-        b[0] - px,
-        b[1],
-        b[2] - pz,
-      ],
-      [(-dx * slope) / nLen, 1 / nLen, (-dz * slope) / nLen],
-      [u0, v0, u0, v1, u1, v1, u1, v0],
-    );
-  }
-};
+  product?: WorldProduct,
+): void => emit3dBridgeGeometry(bridge, buf, originX, originZ, spanM, product);
 
 const caveSegmentPerp = (
   segments: WorldCompiledCave['segments'],
@@ -89,6 +49,7 @@ const emitCaveWallQuads = (
   const len = Math.hypot(dx, dz) || 1;
   const [fx, fz] = [dx / len, dz / len];
   const [nx, nz] = [-fz, fx];
+  const wallUv1 = aoQuadUv1(0.64, 0.74, 0.74, 0.64);
   pushTerrainQuad(
     buf,
     [
@@ -99,6 +60,7 @@ const emitCaveWallQuads = (
     ].flat(),
     [-nx, 0, -nz],
     uv,
+    wallUv1,
   );
   pushTerrainQuad(
     buf,
@@ -110,6 +72,7 @@ const emitCaveWallQuads = (
     ].flat(),
     [nx, 0, nz],
     uv,
+    aoQuadUv1(0.64, 0.64, 0.74, 0.74),
   );
   if (isTerminal) {
     pushTerrainQuad(
@@ -122,6 +85,7 @@ const emitCaveWallQuads = (
       ].flat(),
       [-fx, 0, -fz],
       uv,
+      aoQuadUv1(0.62, 0.62, 0.68, 0.68),
     );
   }
 };
@@ -158,6 +122,7 @@ export const emitCaveInteriorQuads = (
       ].flat(),
       [0, 1, 0],
       uv,
+      aoQuadUv1(0.72),
     );
     pushTerrainQuad(
       buf,
@@ -169,6 +134,7 @@ export const emitCaveInteriorQuads = (
       ].flat(),
       [0, -1, 0],
       uv,
+      aoQuadUv1(0.62),
     );
     const runEnd = i === cave.segments.length - 1 || Boolean(cave.segments[i + 1]?.breakBefore);
     emitCaveWallQuads(a, b, pA, pB, uv, buf, runEnd);

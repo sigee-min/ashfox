@@ -193,6 +193,92 @@ interface CellSurfaceResult {
   readonly isRoad: boolean;
 }
 
+/** Vertical strata layers beneath a column's top tile: 1 m cap, mid-depth transition, and deep bedrock. */
+interface SurfaceStrata {
+  readonly topCap: TerrainAtlasTile;
+  readonly midLayer: TerrainAtlasTile;
+  readonly deepLayer: TerrainAtlasTile;
+}
+
+/** Maximum depth (blocks below top layer) that risers display `midLayer` before switching to `deepLayer`. */
+export const STRATA_MID_DEPTH = 3;
+
+const STRATA_ROCK: SurfaceStrata = {
+  topCap: 'alpine_cliff',
+  midLayer: 'alpine_cliff',
+  deepLayer: 'alpine_cliff',
+};
+const STRATA_BASALT: SurfaceStrata = {
+  topCap: 'dark_basalt',
+  midLayer: 'dark_basalt',
+  deepLayer: 'dark_basalt',
+};
+const STRATA_CAVE: SurfaceStrata = {
+  topCap: 'cave_stone',
+  midLayer: 'cave_stone',
+  deepLayer: 'alpine_cliff',
+};
+const STRATA_SOIL: SurfaceStrata = {
+  topCap: 'grass_lip',
+  midLayer: 'dirt',
+  deepLayer: 'alpine_cliff',
+};
+const STRATA_DIRT: SurfaceStrata = {
+  topCap: 'dirt',
+  midLayer: 'dirt',
+  deepLayer: 'alpine_cliff',
+};
+const STRATA_SAND: SurfaceStrata = {
+  topCap: 'beach_sand',
+  midLayer: 'terracotta',
+  deepLayer: 'alpine_cliff',
+};
+const STRATA_TERRACOTTA: SurfaceStrata = {
+  topCap: 'terracotta',
+  midLayer: 'terracotta',
+  deepLayer: 'terracotta',
+};
+
+/** Exhaustive side-strata mapping covering every `TerrainAtlasTile` entry. */
+export const TERRAIN_SURFACE_STRATA: Readonly<Record<TerrainAtlasTile, SurfaceStrata>> = {
+  grass_top: STRATA_SOIL,
+  grass_lip: STRATA_SOIL,
+  moss: STRATA_SOIL,
+  snow_top: { topCap: 'snow_lip', midLayer: 'dirt', deepLayer: 'alpine_cliff' },
+  snow_lip: { topCap: 'snow_lip', midLayer: 'dirt', deepLayer: 'alpine_cliff' },
+  alpine_rock: STRATA_ROCK,
+  dark_basalt: STRATA_BASALT,
+  terracotta: STRATA_TERRACOTTA,
+  beach_sand: STRATA_SAND,
+  cobble_road: STRATA_ROCK,
+  riverbed_pebble: STRATA_ROCK,
+  tundra_lichen: STRATA_ROCK,
+  volcanic_ash: STRATA_BASALT,
+  cave_stone: STRATA_CAVE,
+  bridge_timber: {
+    topCap: 'bridge_timber',
+    midLayer: 'dirt',
+    deepLayer: 'alpine_cliff',
+  },
+  bridge_arch: {
+    topCap: 'bridge_arch',
+    midLayer: 'alpine_cliff',
+    deepLayer: 'alpine_cliff',
+  },
+  dirt: STRATA_DIRT,
+  dirt_path: STRATA_DIRT,
+  alpine_cliff: STRATA_ROCK,
+  alpine_cliff_b: STRATA_ROCK,
+  alpine_cliff_c: STRATA_ROCK,
+  alpine_cliff_d: STRATA_ROCK,
+  dark_basalt_b: STRATA_BASALT,
+  dark_basalt_c: STRATA_BASALT,
+  dark_basalt_d: STRATA_BASALT,
+  cave_stone_b: STRATA_CAVE,
+  cave_stone_c: STRATA_CAVE,
+  cave_stone_d: STRATA_CAVE,
+};
+
 /** Single authoritative surface resolver shared by glTF chunk meshing and QA sampling. */
 export const resolveTerrainOrRoadCell = (
   biomeIdx: number,
