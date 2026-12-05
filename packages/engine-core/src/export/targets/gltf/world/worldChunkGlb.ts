@@ -333,8 +333,9 @@ const appendFoliageScatter = (
   children: number[],
   scatterMatIdx: number,
   slots: ReturnType<typeof buildChunkMaterials>,
-): boolean => {
-  if (scatterMatIdx < 0) return false;
+  maxLod0Draws: number,
+): { readonly usesInstancing: boolean; readonly lod0Draws: number } => {
+  if (scatterMatIdx < 0) return { usesInstancing: false, lod0Draws: 0 };
   let foliageMatIdx = -1;
   const ensureFoliageMatIdx = (): number => {
     if (foliageMatIdx < 0) {
@@ -350,18 +351,26 @@ const appendFoliageScatter = (
     children,
     scatterMatIdx,
     ensureFoliageMatIdx,
+    maxLod0Draws,
   );
 };
 
-const countLod0DrawCalls = (
-  meshes: readonly GltfMesh[],
-  lod0Mesh: ChunkLodMeshes,
-  scatterStart: number,
-): number =>
+const countBaseLod0DrawCalls = (meshes: readonly GltfMesh[], lod0Mesh: ChunkLodMeshes): number =>
   meshes[lod0Mesh.terrain]!.primitives.length +
   (lod0Mesh.water >= 0 ? meshes[lod0Mesh.water]!.primitives.length : 0) +
-  (lod0Mesh.flora >= 0 ? meshes[lod0Mesh.flora]!.primitives.length : 0) +
-  meshes.slice(scatterStart).reduce((s, m) => s + m.primitives.length, 0);
+  (lod0Mesh.flora >= 0 ? meshes[lod0Mesh.flora]!.primitives.length : 0);
+
+const lodPrimVertices = (
+  writer: GltfBinaryWriter,
+  meshes: readonly GltfMesh[],
+  m: ChunkLodMeshes,
+): number => {
+  const counts = meshes[m.terrain]!.primitives.map(
+    (p) => writer.state.accessors[p.attributes.POSITION!]!.count,
+  );
+  const sum = counts.reduce((a, b) => a + b, 0);
+  return sum <= MAX_PRIM_VERTICES ? sum : counts.reduce((a, b) => Math.max(a, b), 0);
+};
 
 const encodeChunkGlbBytes = (
   cx: number,
@@ -395,8 +404,8 @@ const encodeChunkGlbBytes = (
     lods.distances,
     chunkBoundingSphere(boundsMin, boundsMax),
   );
-  const scatterStart = meshes.length;
-  const usesInstancing = appendFoliageScatter(
+  const baseDraws = countBaseLod0DrawCalls(meshes, lodMeshes[0]);
+  const scatterRes = appendFoliageScatter(
     props,
     writer,
     meshes,
@@ -404,23 +413,21 @@ const encodeChunkGlbBytes = (
     children,
     scatterMatIdx,
     slots,
+    Math.max(2, 15 - baseDraws),
   );
   nodes[0]!.children = children;
   const doc = buildChunkGltfDoc(cx, cz, writer, nodes, meshes, slots, slots.materials, {
-    usesInstancing,
+    usesInstancing: scatterRes.usesInstancing,
     macroImageView,
   });
-  const verts = (m: ChunkLodMeshes) => {
-    const counts = meshes[m.terrain]!.primitives.map(
-      (p) => writer.state.accessors[p.attributes.POSITION!]!.count,
-    );
-    const sum = counts.reduce((a, b) => a + b, 0);
-    return sum <= MAX_PRIM_VERTICES ? sum : counts.reduce((a, b) => Math.max(a, b), 0);
-  };
   return {
     glbBytes: buildGlb(doc, writer.toUint8Array()),
-    lodVertices: [verts(lodMeshes[0]), verts(lodMeshes[1]), verts(lodMeshes[2])] as const,
-    drawCallsLod0: countLod0DrawCalls(meshes, lodMeshes[0], scatterStart),
+    lodVertices: [
+      lodPrimVertices(writer, meshes, lodMeshes[0]),
+      lodPrimVertices(writer, meshes, lodMeshes[1]),
+      lodPrimVertices(writer, meshes, lodMeshes[2]),
+    ] as const,
+    drawCallsLod0: baseDraws + scatterRes.lod0Draws,
   };
 };
 

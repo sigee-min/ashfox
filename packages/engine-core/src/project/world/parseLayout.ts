@@ -17,13 +17,17 @@ import {
   failWorld,
   readAvoidList,
   readBiomeList,
+  readBool,
   readClimate,
   readClimateList,
+  readDistrictList,
   readIdent,
   readLandform,
   readNum,
   readPositiveNum,
   readRouteKind,
+  readSettlementPalette,
+  readSettlementTier,
   readSlopeLimit,
   readSurface,
   readUnitInterval,
@@ -55,6 +59,12 @@ const SETTLEMENT_KEYS = new Set([
   'plan',
   'center',
   'dressing',
+  'tier',
+  'fortified',
+  'palette',
+  'districts',
+  'infill',
+  'vista_target',
 ]);
 const FLATTEN_KEYS = new Set(['blend', 'elevation']);
 const ROAD_KEYS = new Set(['from', 'through', 'to', 'width', 'max_slope', 'surface']);
@@ -161,13 +171,30 @@ const collectSettlementParts = (stmt: AshfoxNamedBlock, file: string) => {
   return state;
 };
 
+const TIER_DEFAULT_RADIUS: Readonly<Record<string, number>> = {
+  hamlet: 28,
+  village: 38,
+  town: 54,
+  walled_city: 72,
+  metropolis: 92,
+};
+
 const parseSettlementVillage = (
   exprs: ReadonlyMap<string, AshfoxExpr>,
   buildingsBlock: AshfoxBlock | null,
   places: readonly WorldPlacementSpec[],
   file: string,
 ): WorldVillageSpec | undefined => {
-  const hasVillageKey = exprs.has('plan') || exprs.has('center') || exprs.has('dressing');
+  const hasVillageKey =
+    exprs.has('plan') ||
+    exprs.has('center') ||
+    exprs.has('dressing') ||
+    exprs.has('tier') ||
+    exprs.has('fortified') ||
+    exprs.has('palette') ||
+    exprs.has('districts') ||
+    exprs.has('infill') ||
+    exprs.has('vista_target');
   if (!hasVillageKey && buildingsBlock === null) return undefined;
   const usedAliases = new Set<string>(places.map((p) => p.alias));
   const buildings = parseBuildingsBlock(buildingsBlock, usedAliases, file);
@@ -176,6 +203,18 @@ const parseSettlementVillage = (
     center: exprs.has('center') ? readVillageCenter(exprs.get('center')!, file) : 'well',
     ...(exprs.has('dressing')
       ? { dressing: readVillageDressing(exprs.get('dressing')!, file) }
+      : {}),
+    ...(exprs.has('tier') ? { tier: readSettlementTier(exprs.get('tier')!, file) } : {}),
+    ...(exprs.has('fortified') ? { fortified: readBool(exprs.get('fortified')!, file) } : {}),
+    ...(exprs.has('palette')
+      ? { palette: readSettlementPalette(exprs.get('palette')!, file) }
+      : {}),
+    ...(exprs.has('districts')
+      ? { districts: readDistrictList(exprs.get('districts')!, file) }
+      : {}),
+    ...(exprs.has('infill') ? { infill: readBool(exprs.get('infill')!, file) } : {}),
+    ...(exprs.has('vista_target')
+      ? { vistaTarget: readWaypoint(exprs.get('vista_target')!, file) }
       : {}),
     buildings,
   };
@@ -189,7 +228,10 @@ export const parseSettlementBlock = (stmt: AshfoxNamedBlock, file: string): Worl
     ? readVec2(exprs.get('at')!, file)
     : failWorld(file, stmt.span, 'settlement at = (x, z);', 'missing');
   const village = parseSettlementVillage(exprs, buildingsBlock, places, file);
-  const defaultRadius = village ? Math.max(22, 16 + village.buildings.length * 3) : 48;
+  const tierRadius = village?.tier ? TIER_DEFAULT_RADIUS[village.tier] : undefined;
+  const defaultRadius = village
+    ? Math.max(tierRadius ?? 22, 16 + village.buildings.length * 3)
+    : 48;
   const radius = exprs.has('radius')
     ? readPositiveNum(exprs.get('radius')!, file, 'settlement radius')
     : defaultRadius;

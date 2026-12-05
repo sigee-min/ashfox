@@ -13,6 +13,7 @@ import {
 } from './worldColumns';
 import { emitCaveInteriorQuads, emitExplicitBridgeGeometry } from './worldFeatures';
 import { emitVillagePlinthGeometry } from './worldPlinth';
+import { emitSettlementInfraGeometry } from './worldSettleMesh';
 import { chunkLodSteps } from './worldBorder';
 import { RISER_DIRS, emitRiserLine, type RiserGrid } from './worldRisers';
 import {
@@ -117,6 +118,7 @@ const appendRegionFeatures = (
       emitVillagePlinthGeometry(plinth, terrain, originX, originZ, spanM);
     }
   }
+  emitSettlementInfraGeometry(product.settlements, terrain, originX, originZ, spanM);
 };
 
 export interface VoxelRegionMesh {

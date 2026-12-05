@@ -77,11 +77,17 @@ world aethelgard_openworld {
 
   settlement crown_market {
     at = (-70, 22);
+    radius = 28;
     safe_zone = 36;
     flatten { blend = 14; elevation = 28; }
+    tier = walled_city;
+    fortified = true;
+    palette = timber_stone;
     plan = plaza_ring;
-    center = well;
+    center = fountain;
     dressing = high;
+    vista_target = citadel_spire;
+    districts = [citadel_acropolis, civic_plaza, market_ward, artisan_residential, outskirts_farmland];
     buildings {
       tavern as golden_flagon;
       blacksmith as royal_anvil;
@@ -92,11 +98,15 @@ world aethelgard_openworld {
 
   settlement harbor_keep {
     at = (28, 42);
+    radius = 34;
     safe_zone = 34;
     flatten { blend = 12; elevation = 18; }
-    plan = main_street;
+    tier = town;
+    palette = masonry_slate;
+    plan = plaza_ring;
     center = hearth;
     dressing = high;
+    districts = [civic_plaza, market_ward, harbor_quay, artisan_residential];
     buildings {
       dungeon_gate as east_arch { facing = west; }
       thatch_cottage as harbor_watch;
@@ -168,8 +178,8 @@ world aethelgard_openworld {
   landmark citadel_spire {
     kind = citadel;
     at = (-14, -46);
-    elevation = 108;
-    visibility_from = [(-70, 22), (40, 42)];
+    elevation = 124;
+    visibility_from = [(-70, 22), (28, 42)];
   }
 
   zone thornwood_edge {
