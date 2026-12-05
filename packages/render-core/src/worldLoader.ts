@@ -20,6 +20,7 @@ interface WorldManifestPlacement {
 interface WorldManifestDoc {
   readonly id?: string;
   readonly size?: number;
+  readonly chunkSize?: number;
   readonly seaLevel?: number;
   readonly heightMin?: number;
   readonly heightMax?: number;
@@ -269,6 +270,24 @@ const stripInteriorHorizonMesh = (mesh: THREE.Mesh, half: number): void => {
   else if (kept.length !== idx.count) geo.setIndex(kept);
 };
 
+/** Half extent of the centred square the loaded chunks cover; the horizon fills the rest. */
+const chunkCoverageHalf = (manifest: WorldManifestDoc, worldSize: number): number => {
+  const chunkSize = manifest.chunkSize || worldSize / 4;
+  let half = 0;
+  for (const { cx, cz } of manifest.chunks ?? []) {
+    const x0 = cx * chunkSize - worldSize * 0.5;
+    const z0 = cz * chunkSize - worldSize * 0.5;
+    half = Math.max(
+      half,
+      Math.abs(x0),
+      Math.abs(x0 + chunkSize),
+      Math.abs(z0),
+      Math.abs(z0 + chunkSize),
+    );
+  }
+  return half;
+};
+
 const stripInteriorHorizonOverlap = (root: THREE.Object3D, half: number): void => {
   root.traverse((obj) => {
     if ((obj as THREE.Mesh).isMesh) stripInteriorHorizonMesh(obj as THREE.Mesh, half);
@@ -295,7 +314,7 @@ const buildLoadedWorldGroup = (
   for (const part of loaded) {
     part.scene.name = part.name;
     if (hasChunks && part.name === 'world_horizon') {
-      stripInteriorHorizonOverlap(part.scene, worldSize * 0.5);
+      stripInteriorHorizonOverlap(part.scene, chunkCoverageHalf(manifest, worldSize));
     }
     applyInitialLod0(part.scene);
     attachFloraWindHook(part.scene, floraUniforms);

@@ -5,19 +5,14 @@ import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { Script } from 'node:vm';
+import { WINDOWED_WORLDS } from '../../src/templates/landingData.mjs';
 import { buildStdlibCatalog } from '../stdlib.mjs';
 import { buildSocialCardPng } from './socialPng.mjs';
 
 const require = createRequire(import.meta.url);
 
-const CSS_FILES = ['tokens.css', 'shell.css', 'landing.css', 'studio.css', 'stdlib.css', 'docs.css'];
-const JS_TAIL_FILES = [
-  'landing/diffData.js',
-  'landing/diffStage.js',
-  'landing.js',
-  'hero-canvas.js',
-  'docs-client.js',
-];
+const CSS_FILES = ['tokens.css', 'shell.css', 'landing.css', 'studio.css', 'docs.css'];
+const JS_TAIL_FILES = ['landing.js', 'docs-client.js'];
 
 const shortHash = (bytes) => createHash('sha256').update(bytes).digest('hex').slice(0, 12);
 
@@ -60,6 +55,41 @@ export const buildBaseStaticAssets = async ({ sourceRoot, outputRoot }) => {
   };
 };
 
+/** A world's manifest trimmed to a centred chunk window and the settlements standing in it. */
+const writeWorldWindow = async (outputRoot, entry, { chunkSpan, diorama }) => {
+  const manifestHref = entry.outputHref.split('?')[0];
+  const manifestPath = path.join(outputRoot, manifestHref);
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  const perAxis = manifest.chunksPerAxis || Math.round(Math.sqrt(manifest.chunks.length));
+  const lo = Math.floor((perAxis - chunkSpan) / 2);
+  const hi = lo + chunkSpan - 1;
+  const half = (manifest.size || 256) / 2;
+  const edge = (index) => index * manifest.chunkSize - half;
+  const inside = ([x, , z]) => x >= edge(lo) && x <= edge(hi + 1) && z >= edge(lo) && z <= edge(hi + 1);
+  const settlements = (manifest.settlements ?? [])
+    .map((s) => ({ ...s, placements: (s.placements ?? []).filter((p) => inside(p.position)) }))
+    .filter((s) => s.placements.length);
+  const chunks = manifest.chunks.filter(
+    ({ cx, cz }) => cx >= lo && cx <= hi && cz >= lo && cz <= hi,
+  );
+  const trimmed = { ...manifest, chunks, settlements };
+  if (diorama) {
+    delete trimmed.horizonFile;
+    delete trimmed.canopyFile;
+  }
+  const bytes = Buffer.from(JSON.stringify(trimmed));
+  await writeFile(path.join(path.dirname(manifestPath), 'window.world.json'), bytes);
+  return `${path.posix.dirname(manifestHref)}/window.world.json?v=${shortHash(bytes)}`;
+};
+
+const writeWorldWindows = async (outputRoot, catalog, assets) => {
+  assets.worldWindows = {};
+  for (const world of WINDOWED_WORLDS) {
+    const entry = catalog.find((item) => item.id === world.id);
+    if (entry?.outputHref) assets.worldWindows[world.id] = await writeWorldWindow(outputRoot, entry, world);
+  }
+};
+
 const readOrBuildStudioBytes = async (repoRoot, sourceRoot) => {
   const landingStudioPath = path.join(repoRoot, 'dist/landing/studio.js');
   if (existsSync(landingStudioPath)) return readFile(landingStudioPath);
@@ -81,10 +111,7 @@ export const bundleLandingAndStudio = async ({ repoRoot, sourceRoot, outputRoot,
     cwd: repoRoot,
     stdio: 'inherit',
   });
-  for (const [key, file] of [
-    ['viewerJs', 'viewer.js'],
-    ['heroModel', 'griffin.glb'],
-  ]) {
+  for (const [key, file] of [['viewerJs', 'viewer.js']]) {
     const bytes = await readFile(path.join(repoRoot, 'dist/landing', file));
     const ext = path.extname(file);
     const name = `${path.basename(file, ext)}-${shortHash(bytes)}${ext}`;
@@ -103,14 +130,13 @@ export const bundleLandingAndStudio = async ({ repoRoot, sourceRoot, outputRoot,
     recursive: true,
     filter: (source) => !['viewer.js', 'studio.js'].includes(path.basename(source)),
   });
+  await writeWorldWindows(outputRoot, catalog, assets);
   const stdlibCatalog = await buildStdlibCatalog({ repoRoot, catalog });
-  const stdlibBytes = Buffer.from(JSON.stringify(stdlibCatalog));
-  await writeFile(path.join(outputRoot, 'media/catalog/stdlib-catalog.json'), stdlibBytes);
-  assets.stdlibCatalog = `/media/catalog/stdlib-catalog.json?v=${shortHash(stdlibBytes)}`;
-  const stdlibDomains = { core: 0, model: 0, structure: 0, vfx: 0, sprite: 0, sound: 0 };
-  for (const mod of stdlibCatalog) {
-    stdlibDomains[mod.domain] = (stdlibDomains[mod.domain] || 0) + 1;
-  }
+  // Not served to pages: the catalog check reads it to prove every std module is in use.
+  await writeFile(
+    path.join(outputRoot, 'media/catalog/stdlib-catalog.json'),
+    JSON.stringify(stdlibCatalog),
+  );
   const landingThumbsDir = path.join(repoRoot, 'dist/landing/thumbs');
   if (existsSync(landingThumbsDir)) {
     await mkdir(path.join(outputRoot, 'media/catalog/thumbs'), { recursive: true });
@@ -119,7 +145,7 @@ export const bundleLandingAndStudio = async ({ repoRoot, sourceRoot, outputRoot,
   await cp(path.join(repoRoot, 'dist/docs-delivery'), path.join(outputRoot, 'downloads'), {
     recursive: true,
   });
-  return { catalog, stdlibMeta: { total: stdlibCatalog.length, domains: stdlibDomains } };
+  return { catalog, stdlibMeta: { total: stdlibCatalog.length } };
 };
 
 export const buildDocsSearch = async ({ documents, locales, outputRoot, assets }) => {

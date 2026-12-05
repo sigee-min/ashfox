@@ -17,7 +17,6 @@ const { buildCliSnippet, buildUseSnippets, catalogFilePath } = await importRepo(
 );
 const { variantPeaks } = await importRepo('apps/site/src/studio/stageAudio.js');
 const { isCodePaneScrollKey } = await importRepo('apps/site/src/studio/state.js');
-const { loadStdlibCatalog } = await importRepo('apps/site/src/studio/stdlibState.js');
 const { ASSET_CATALOG } = require(path.join(repoRoot, 'scripts/landing/catalog.js'));
 const { buildThumbItems } = require(path.join(repoRoot, 'scripts/landing/build/thumbs.js'));
 
@@ -145,25 +144,6 @@ const { buildThumbItems } = require(path.join(repoRoot, 'scripts/landing/build/t
   }
 }
 
-// R7-23: a failed std catalog fetch is not cached; the next call refetches.
-{
-  const realFetch = globalThis.fetch;
-  let calls = 0;
-  globalThis.fetch = async () => {
-    calls += 1;
-    if (calls === 1) return { ok: false, status: 503 };
-    return { ok: true, json: async () => [{ specifier: 'std/core/x' }] };
-  };
-  try {
-    await assert.rejects(loadStdlibCatalog('/std.json'), /HTTP 503/u);
-    assert.deepEqual(await loadStdlibCatalog('/std.json'), [{ specifier: 'std/core/x' }]);
-    await loadStdlibCatalog('/std.json');
-    assert.equal(calls, 2, 'success is cached, failure is not');
-  } finally {
-    globalThis.fetch = realFetch;
-  }
-}
-
 // R7-24: scroll keys in code panes stay with the pane; the live region holds only a title.
 {
   const inPre = { closest: (sel) => (sel === 'pre' ? {} : null) };
@@ -174,14 +154,14 @@ const { buildThumbItems } = require(path.join(repoRoot, 'scripts/landing/build/t
   }
   assert.equal(isCodePaneScrollKey({ key: 'w', target: inPre }), false);
   const html = readFileSync(path.join(siteRoot, 'dist/assets/index.html'), 'utf8');
-  const aside = html.match(/<aside class="wb-inspector"[^>]*>/u)?.[0];
+  const aside = html.match(/<aside class="studio-panel"[^>]*>/u)?.[0];
   assert.ok(aside && !aside.includes('aria-live'), 'inspector aside is not a live region');
   const live = [...html.matchAll(/<[^>]*aria-live="polite"[^>]*>([^<]*)</gu)];
   const announcer = live.find((m) => m[0].includes('data-inspector-announce'));
   assert.ok(announcer, 'inspector announcer exists');
   const inspectorJs = readFileSync(path.join(siteRoot, 'src/studio/inspector.js'), 'utf8');
   const writes = [...inspectorJs.matchAll(/announceEl\.textContent = ([^;]+);/gu)].map((m) => m[1]);
-  assert.deepEqual(writes.sort(), ['entry.specifier', 'title'], 'announces titles only');
+  assert.deepEqual(writes, ['title'], 'announces titles only');
 }
 
 // R7-25: the language switcher keeps the studio query on /assets/ routes.
@@ -218,10 +198,10 @@ const { buildThumbItems } = require(path.join(repoRoot, 'scripts/landing/build/t
   listeners.get('menu:toggle')();
   assert.equal(links[0].href, '/ko/assets/?asset=thornhold_basin&domain=world#use');
   assert.equal(links[1].href, '/ko/docs/#use');
-  location.search = '?source=stdlib&std=std%2Fcore%2Fmath';
+  location.search = '?domain=sound&q=claw%20hit';
   location.hash = '';
   listeners.get('/ko/assets/:click')();
-  assert.equal(links[0].href, '/ko/assets/?source=stdlib&std=std%2Fcore%2Fmath');
+  assert.equal(links[0].href, '/ko/assets/?domain=sound&q=claw%20hit');
   assert.ok(listeners.has('window:popstate'), 'history navigation refreshes the links');
 }
 

@@ -1,168 +1,251 @@
-const writeClipboardText = async (text) => {
-  if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(text);
-    return;
-  }
-  const el = document.createElement('textarea');
-  el.value = text;
-  el.setAttribute('readonly', '');
-  el.style.position = 'fixed';
-  el.style.opacity = '0';
-  document.body.append(el);
-  el.select();
-  const ok = document.execCommand('copy');
-  el.remove();
-  if (!ok) throw new Error('Clipboard unavailable.');
-};
+// Landing: live world backdrop, scroll-revealed request/source/output scenes, and scene audio.
+(() => {
+  if (!document.querySelector('main.landing')) return;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const canReveal = !reducedMotion.matches && 'IntersectionObserver' in window;
 
-const initHeroKineticTitle = () => {
-  const heading = document.querySelector('.hero-title-group h1');
-  if (!heading) return;
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const words = heading.textContent?.trim().split(/\s+/).filter(Boolean) || [];
-  if (words.length <= 1) return;
-  heading.textContent = '';
-  words.forEach((word, index) => {
-    if (index > 0) heading.append(document.createTextNode(' '));
-    const span = document.createElement('span');
-    span.className = 'hero-word';
-    span.style.setProperty('--word-index', String(index));
-    span.textContent = word;
-    heading.append(span);
-  });
-  heading.classList.add('is-kinetic');
-};
+  const waitForLandingViewer = async () => {
+    for (let i = 0; i < 100; i += 1) {
+      if (window.ashfoxViewer) return window.ashfoxViewer;
+      await new Promise((resolve) => window.setTimeout(resolve, 50));
+    }
+    return null;
+  };
 
-const initHeroAtmosphere = () => {
-  const hero = document.querySelector('.world-hero');
-  const light = hero?.querySelector('[data-hero-light]');
-  if (!hero || !light) return;
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  if (!window.matchMedia('(pointer: fine)').matches) return;
-
-  const pos = { targetX: 0, targetY: 0, currentX: 0, currentY: 0, rafId: 0 };
-  const step = () => {
-    pos.rafId = 0;
-    pos.currentX += (pos.targetX - pos.currentX) * 0.14;
-    pos.currentY += (pos.targetY - pos.currentY) * 0.14;
-    light.style.transform = `translate3d(${pos.currentX.toFixed(1)}px, ${pos.currentY.toFixed(1)}px, 0)`;
-    if (Math.abs(pos.targetX - pos.currentX) > 0.2 || Math.abs(pos.targetY - pos.currentY) > 0.2) {
-      pos.rafId = window.requestAnimationFrame(step);
+  const readStructures = (el) => {
+    try {
+      return el.dataset.worldStructures ? JSON.parse(el.dataset.worldStructures) : undefined;
+    } catch {
+      return undefined;
     }
   };
-  hero.addEventListener(
-    'pointermove',
-    (event) => {
-      const rect = hero.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      pos.targetX = ((event.clientX - rect.left) / rect.width - 0.5) * 180;
-      pos.targetY = ((event.clientY - rect.top) / rect.height - 0.5) * 110;
-      light.dataset.active = 'true';
-      if (!pos.rafId) pos.rafId = window.requestAnimationFrame(step);
-    },
-    { passive: true },
-  );
-  hero.addEventListener('pointerleave', () => {
-    light.dataset.active = 'false';
-    pos.targetX = 0;
-    pos.targetY = 0;
-    if (!pos.rafId) pos.rafId = window.requestAnimationFrame(step);
-  });
-};
 
-const bindEngineCopyButton = (btn) => {
-  let timer = 0;
-  btn.addEventListener('click', async () => {
-    const code = btn.closest('.engine-code-col')?.querySelector('[data-engine-code]')?.textContent;
-    if (!code) return;
-    window.clearTimeout(timer);
-    try {
-      await writeClipboardText(code);
-      btn.dataset.copied = 'true';
-      btn.textContent = btn.dataset.copiedLabel || HERO_COPY.copied || 'Copied';
-    } catch {
-      btn.dataset.copied = 'false';
-      btn.textContent = HERO_COPY.retry || 'Retry';
+  const lightweightClient = () => {
+    const connection = navigator.connection;
+    if (connection?.saveData) return true;
+    if (/(^|-)2g$/u.test(connection?.effectiveType || '')) return true;
+    return window.matchMedia('(max-width: 720px)').matches;
+  };
+
+  const initBackdrop = async () => {
+    const host = document.querySelector('[data-hero-world]');
+    const src = host?.dataset.worldSrc;
+    if (!host || !src || lightweightClient()) return;
+    const viewer = await waitForLandingViewer();
+    await viewer?.mountBackdrop?.(host, src, { structures: readStructures(host) });
+  };
+
+  const scenes = [...document.querySelectorAll('[data-scene]')];
+
+  // Live 3D scenes load one at a time, in page order, starting well before the stage is reached;
+  // the scene the reader is looking at jumps the queue. Once mounted a scene stays: the viewer
+  // stops drawing while its host is off screen, so scrolling back resumes it without a reload.
+  const INTERIOR_CUT = 0.2;
+  const VFX_REST_MS = 700;
+  const controllers = new Map();
+  const visibleHosts = new Set();
+
+  const syncSection = (scene) => {
+    const host = scene?.querySelector('[data-stage-model]');
+    const controller = controllers.get(host);
+    if (!controller) return;
+    const pressed = scene.querySelector('[data-stage-section][aria-pressed="true"]');
+    controller.setSection?.(pressed?.dataset.stageSection === 'interior' ? INTERIOR_CUT : null);
+  };
+
+  const setLoadStatus = (host, phase, ratio = 0) => {
+    host.dataset.phase = phase;
+    const label = host.querySelector('[data-scene-status]');
+    const bar = host.querySelector('[data-scene-progress]');
+    bar?.style.setProperty('--progress', String(ratio));
+    if (!label) return;
+    const percent = Math.round(ratio * 100);
+    label.textContent =
+      phase === 'loading'
+        ? `${label.dataset.loading} ${percent}%`
+        : label.dataset[phase] || label.textContent;
+  };
+
+  // One-shot effects hold their last frame; replay them after a short rest while they are on screen.
+  const loopOneShot = (host, controller) => {
+    window.setInterval(() => {
+      if (!visibleHosts.has(host) || controller.getState().playing) return;
+      controller.replay?.();
+    }, VFX_REST_MS);
+  };
+
+  const mountScene = async (host) => {
+    const viewer = await waitForLandingViewer();
+    if (!viewer?.mountScene) return;
+    setLoadStatus(host, 'loading', 0.02);
+    const controller = await viewer.mountScene(host, host.dataset.stageModel, {
+      domain: host.dataset.stageDomain,
+      autoRotate: !reducedMotion.matches,
+      cameraMode: 'orbit',
+      grid: false,
+      controlsRoot: null,
+      statusEl: null,
+      structures: readStructures(host),
+      onProgress: (ratio) =>
+        setLoadStatus(host, ratio >= 1 ? 'building' : 'loading', Math.max(0.02, ratio)),
+    });
+    if (!controller) {
+      host.dataset.phase = 'failed';
+      return;
     }
-    timer = window.setTimeout(() => {
-      btn.dataset.copied = 'false';
-      btn.textContent = btn.dataset.defaultLabel || HERO_COPY.copy || 'Copy';
-    }, 1800);
-  });
-};
+    host.dataset.phase = 'ready';
+    if (host.dataset.stageMotion) controller.setClip?.(host.dataset.stageMotion);
+    if (host.dataset.stageDomain === 'vfx' && !reducedMotion.matches) loopOneShot(host, controller);
+    controllers.set(host, controller);
+    syncSection(host.closest('[data-scene]'));
+  };
 
-const initEngineShowcase = () => {
-  const root = document.querySelector('[data-engine-showcase]');
-  if (!root) return;
-  const tabs = [...root.querySelectorAll('[data-engine-tab]')];
-  const panels = [...root.querySelectorAll('[data-engine-panel]')];
-  for (const tab of tabs) {
-    tab.addEventListener('click', () => {
-      const target = tab.dataset.engineTab;
-      for (const t of tabs) {
-        const active = t.dataset.engineTab === target;
-        t.setAttribute('aria-selected', String(active));
-        t.setAttribute('aria-pressed', String(active));
-      }
-      for (const panel of panels) {
-        panel.hidden = panel.dataset.enginePanel !== target;
+  const initLiveViews = () => {
+    document.querySelector('main.landing').classList.add('has-live');
+    const hosts = [...document.querySelectorAll('[data-scene] [data-stage-model]')];
+    const queue = [...hosts];
+    let running = false;
+    const pump = async () => {
+      if (running) return;
+      running = true;
+      while (queue.length) await mountScene(queue.shift());
+      running = false;
+    };
+    const prioritize = (host) => {
+      const index = queue.indexOf(host);
+      if (index > 0) queue.unshift(...queue.splice(index, 1));
+    };
+    const visibility = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          visibleHosts.add(entry.target);
+          prioritize(entry.target);
+        } else visibleHosts.delete(entry.target);
       }
     });
-  }
-  for (const btn of root.querySelectorAll('[data-copy-engine-code]')) {
-    bindEngineCopyButton(btn);
-  }
-};
-
-const initDragCue = () => {
-  const stage = document.querySelector('[data-live-model]');
-  const cue = document.querySelector('[data-drag-cue]');
-  if (!stage || !cue) return;
-  stage.addEventListener('pointerdown', () => cue.classList.add('is-dismissed'), { once: true });
-};
-
-const initScrollReveal = () => {
-  const nodes = [...document.querySelectorAll('[data-reveal]')];
-  if (!nodes.length) return;
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (reduced || typeof IntersectionObserver === 'undefined') {
-    for (const el of nodes) el.dataset.revealed = 'true';
-    return;
-  }
-  const io = new IntersectionObserver(
-    (entries) => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        entry.target.dataset.revealed = 'true';
-        io.unobserve(entry.target);
-      }
-    },
-    { threshold: 0.08 },
-  );
-  for (const el of nodes) io.observe(el);
-};
-
-const initThumbRefresh = () => {
-  if (!document.querySelector('img[data-thumb-src]')) return;
-  const start = () => {
-    if (window.ashfoxViewer?.observeThumbnails) {
-      window.ashfoxViewer.observeThumbnails(document);
-      return true;
-    }
-    return false;
+    for (const host of hosts) visibility.observe(host);
+    const stage = document.querySelector('[data-stage]');
+    const approach = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        approach.disconnect();
+        void pump();
+      },
+      { rootMargin: '1600px 0px' },
+    );
+    if (stage) approach.observe(stage);
   };
-  if (start()) return;
-  let attempts = 0;
-  const timer = window.setInterval(() => {
-    attempts += 1;
-    if (start() || attempts >= 60) window.clearInterval(timer);
-  }, 50);
-};
 
-initHeroKineticTitle();
-initHeroAtmosphere();
-initEngineShowcase();
-initLiveDiffPlayground();
-initDragCue();
-initScrollReveal();
-initThumbRefresh();
+  for (const button of document.querySelectorAll('[data-stage-section]')) {
+    button.addEventListener('click', () => {
+      for (const peer of button.parentElement.querySelectorAll('[data-stage-section]')) {
+        peer.setAttribute('aria-pressed', String(peer === button));
+      }
+      syncSection(button.closest('[data-scene]'));
+    });
+  }
+
+  let audio = null;
+  const stopAudio = () => {
+    if (!audio) return;
+    audio.element.pause();
+    audio.button.setAttribute('aria-pressed', 'false');
+    audio.button.textContent = audio.button.dataset.playLabel;
+  };
+  for (const button of document.querySelectorAll('[data-stage-audio]')) {
+    button.addEventListener('click', () => {
+      if (audio?.button === button && !audio.element.paused) {
+        stopAudio();
+        return;
+      }
+      stopAudio();
+      if (audio?.button !== button) {
+        const element = new Audio(button.dataset.stageAudio);
+        element.addEventListener('ended', stopAudio);
+        audio = { button, element };
+      }
+      audio.element.currentTime = 0;
+      audio.element.play().catch(stopAudio);
+      button.setAttribute('aria-pressed', 'true');
+      button.textContent = button.dataset.pauseLabel;
+    });
+  }
+
+  // Scene reveal: the request types itself out, then its source settles in, then the output lands.
+  const prepareTyping = (scene) => {
+    const target = scene.querySelector('[data-scene-typed]');
+    const text = target.textContent;
+    const label = document.createElement('span');
+    const typed = document.createElement('span');
+    const cursor = document.createElement('span');
+    const rest = document.createElement('span');
+    label.className = 'scene-sr';
+    label.textContent = text;
+    cursor.className = 'scene-cursor';
+    rest.className = 'scene-ghost';
+    rest.textContent = text;
+    for (const part of [typed, cursor, rest]) part.setAttribute('aria-hidden', 'true');
+    target.replaceChildren(label, typed, cursor, rest);
+    return { text, typed, rest, cursor };
+  };
+
+  const playScene = (scene, typing) => {
+    const { text, typed, rest, cursor } = typing;
+    const step = Math.min(28, Math.max(12, 1300 / text.length));
+    const started = performance.now();
+    const tick = (now) => {
+      const count = Math.min(text.length, Math.floor((now - started) / step));
+      typed.textContent = text.slice(0, count);
+      rest.textContent = text.slice(count);
+      if (count < text.length) {
+        window.requestAnimationFrame(tick);
+        return;
+      }
+      scene.classList.add('is-typed');
+      window.setTimeout(() => scene.classList.add('is-built'), 280);
+      window.setTimeout(() => cursor.remove(), 1600);
+    };
+    window.requestAnimationFrame(tick);
+  };
+
+  const initSceneReveal = () => {
+    if (!canReveal) return;
+    document.querySelector('main.landing').classList.add('has-scenes');
+    const typings = new Map(scenes.map((scene) => [scene, prepareTyping(scene)]));
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          observer.unobserve(entry.target);
+          entry.target.classList.add('is-in');
+          playScene(entry.target, typings.get(entry.target));
+        }
+      },
+      { rootMargin: '0px 0px -25% 0px' },
+    );
+    for (const scene of scenes) observer.observe(scene);
+  };
+
+  const initReveal = () => {
+    if (!canReveal) return;
+    document.querySelector('main.landing').classList.add('has-reveal');
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          entry.target.classList.add('is-in');
+          observer.unobserve(entry.target);
+        }
+      },
+      { rootMargin: '0px 0px -10% 0px' },
+    );
+    for (const section of document.querySelectorAll('main.landing .section')) {
+      observer.observe(section);
+    }
+  };
+
+  initReveal();
+  initSceneReveal();
+  if ('IntersectionObserver' in window) initLiveViews();
+  void initBackdrop();
+})();

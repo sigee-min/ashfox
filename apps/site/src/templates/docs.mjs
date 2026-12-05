@@ -93,7 +93,7 @@ const renderDocsArticle = ({ document, documents, home, studioCallout, tocLinks,
         ${renderPagination(documents, document.route, t)}
         <div class="doc-end">
           <span>${escapeHtml(t.ready)}</span>
-          <a href="${document.locale.prefix}/#quick-start">${escapeHtml(t.instructions)} →</a>
+          <a href="${document.locale.prefix}/#start">${escapeHtml(t.instructions)} →</a>
         </div>
       </article>`;
 
@@ -141,12 +141,12 @@ const buildDocsStructuredData = (config, document, home) => ({
   url: absoluteUrl(config.siteOrigin, document.route),
   isPartOf: {
     '@type': 'WebSite',
-    name: 'ashfox Docs',
+    name: 'Ashfox Docs',
     url: absoluteUrl(config.siteOrigin, home),
   },
   publisher: {
     '@type': 'Organization',
-    name: 'ashfox',
+    name: 'Ashfox',
     url: absoluteUrl(config.siteOrigin, '/'),
   },
 });

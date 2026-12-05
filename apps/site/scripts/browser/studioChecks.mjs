@@ -1,3 +1,9 @@
+// The detail view has no list of its own: go back to the gallery and open the asset's card.
+const openCard = (q, id) => {
+  if (q('[data-studio-app]').dataset.studioMode === 'workbench') q('[data-studio-back]').click();
+  q(`[data-gallery-card="${id}"]`).click();
+};
+
 const checkGalleryAndFilters = async ({ w, q, qa, until, check }) => {
   const catalogData = await (await fetch('/media/catalog/catalog.json')).json();
   const total = catalogData.length;
@@ -6,7 +12,7 @@ const checkGalleryAndFilters = async ({ w, q, qa, until, check }) => {
     catalogData.reduce((acc, item) => ((acc[item.domain] = (acc[item.domain] || 0) + 1), acc), {}),
   );
   await until(
-    () => qa('[data-gallery-card]').length === total && qa('[data-catalog-row]').length === total,
+    () => qa('[data-gallery-card]').length === total && !q('[data-catalog-row]'),
     `Expected ${total} catalog items`,
   );
   check(
@@ -162,7 +168,7 @@ const checkClipReset = async ({ w, q, until, check }) => {
     'Griffin 3D model did not finish loading',
   );
   await verifyClipReset('wing_display', 'wing_flap', 'griffin');
-  q('[data-catalog-row="fox"]').click();
+  openCard(q, 'fox');
   await until(
     () =>
       w.location.search.includes('asset=fox') &&
@@ -176,19 +182,19 @@ const checkClipReset = async ({ w, q, until, check }) => {
 };
 
 const checkWorldSpectator = async ({ w, q, until, check }) => {
-  q('[data-catalog-row="tavern"]').click();
+  openCard(q, 'tavern');
   await until(
     () =>
       w.location.search.includes('asset=tavern') &&
       q('[data-inspector-title]').textContent.length > 0,
     'Tavern structure failed',
   );
-  q('[data-catalog-row="flame_cleave"]').click();
+  openCard(q, 'flame_cleave');
   await until(
     () => w.location.search.includes('asset=flame_cleave') && !q('[data-vfx-replay]').hidden,
     'Flame cleave VFX replay button missing',
   );
-  q('[data-catalog-row="aethelgard_openworld"]').click();
+  openCard(q, 'aethelgard_openworld');
   await until(
     () =>
       w.location.search.includes('asset=aethelgard_openworld') &&
@@ -233,7 +239,7 @@ const checkWorldSpectator = async ({ w, q, until, check }) => {
 };
 
 const check2dStages = async ({ w, q, until, check }) => {
-  q('[data-catalog-row="ui_inventory_panel"]').click();
+  openCard(q, 'ui_inventory_panel');
   await until(
     () => !q('[data-stage-2d]').hidden && !q('[data-nineslice-stage]').hidden,
     '9-slice stage failed',
@@ -245,7 +251,7 @@ const check2dStages = async ({ w, q, until, check }) => {
     q('[data-nineslice-box]').style.width === '300px',
     '9-slice width slider did not resize preview',
   );
-  q('[data-catalog-row="oak_planks"]').click();
+  openCard(q, 'oak_planks');
   await until(() => !q('[data-inspector-tile]').hidden, 'Oak planks 3x3 tile failed');
   q('[data-2d-tile-toggle]').click();
   check(
@@ -255,7 +261,7 @@ const check2dStages = async ({ w, q, until, check }) => {
 };
 
 const checkAudioAndInspectorTabs = async ({ w, q, qa, until, check }) => {
-  q('[data-catalog-row="claw_hit"]').click();
+  openCard(q, 'claw_hit');
   await until(
     () => !q('[data-stage-audio]').hidden && q('[data-audio-canvas]'),
     'Audio stage failed',
@@ -306,10 +312,10 @@ const checkAudioAndInspectorTabs = async ({ w, q, qa, until, check }) => {
   });
   q('[data-copy-asset-prompt]').click();
   await until(() => copied.includes('https://ashfox.io/agent.md'), 'Agent prompt copy failed');
-  return { getCopied: () => copied };
 };
 
 export const studioStageHelpers = {
+  openCard,
   checkGalleryAndFilters,
   checkGalleryThumbnails,
   check3dHudControls,

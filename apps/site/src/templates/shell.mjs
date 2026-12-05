@@ -19,48 +19,51 @@ const structuredDataScript = (value) =>
     ? `<script type="application/ld+json">${JSON.stringify(value).replaceAll('<', '\\u003c')}</script>`
     : '';
 
-const brandMark = `
-  <span class="brand-mark" aria-hidden="true">
-    <img src="/brand/ashfox-mark.svg" alt="" width="24" height="24">
-  </span>
-`;
+const brand = (locale, messages) =>
+  `<a class="brand" href="${locale.prefix}/" aria-label="${escapeHtml(messages.home)}"><img src="/brand/ashfox-mark.svg" alt="" width="22" height="22"><span>ashfox</span></a>`;
+
+const githubIcon = `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1C5.65 1 .5 6.2.5 12.6c0 5.1 3.3 9.5 7.9 11 .6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.6-3.9-1.6-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.8 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.7.8 1.2 1.9 1.2 3.1 0 4.5-2.7 5.5-5.3 5.8.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6 4.6-1.5 7.9-5.9 7.9-11C23.5 6.2 18.35 1 12 1Z"/></svg>`;
+
+const languageMenu = (locale, alternatives) => `
+        <details class="language-menu" data-language-menu>
+          <summary aria-label="${escapeHtml(locale.ui.language)}: ${escapeHtml(locale.label)}">${escapeHtml(locale.code.toUpperCase())}</summary>
+          <nav aria-label="${escapeHtml(locale.ui.language)}">
+            ${alternatives
+              .map(
+                (option) =>
+                  `<a href="${option.route}" lang="${option.code}" data-language-link ${option.code === locale.code ? 'aria-current="true"' : ''}>${escapeHtml(option.label)}${option.code === locale.code ? '<span aria-hidden="true">✓</span>' : ''}</a>`,
+              )
+              .join('')}
+          </nav>
+        </details>`;
 
 const siteHeader = ({ active, locale, alternatives, messages }) => `
   <header class="site-header">
-    <a class="brand" href="${locale.prefix}/" aria-label="${escapeHtml(messages.home)}">
-      ${brandMark}
-      <span>ashfox</span>
-    </a>
-    <nav class="primary-nav" aria-label="${escapeHtml(locale.ui.navigation)}">
-      <a ${active === 'assets' ? 'aria-current="page"' : ''} href="${locale.prefix}/assets/">${escapeHtml(messages.navAssets)}</a>
-      <a ${active === 'docs' ? 'aria-current="page"' : ''} href="${locale.prefix}/docs/">${escapeHtml(locale.ui.docs)}</a>
-    </nav>
-    <div class="header-actions">
-      <a class="header-setup" href="${locale.prefix}/#quick-start">${escapeHtml(locale.ui.getStarted)}</a>
-      <details class="language-menu" data-language-menu>
-        <summary aria-label="${escapeHtml(locale.ui.language)}: ${escapeHtml(locale.label)}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg> ${escapeHtml(locale.label)} ⌄</summary>
-        <nav aria-label="${escapeHtml(locale.ui.language)}">
-          ${alternatives
-            .map(
-              (option) =>
-                `<a href="${option.route}" lang="${option.code}" data-language-link ${option.code === locale.code ? 'aria-current="true"' : ''}>${escapeHtml(option.label)}${option.code === locale.code ? '<span aria-hidden="true">✓</span>' : ''}</a>`,
-            )
-            .join('')}
-        </nav>
-      </details>
+    <div class="header-inner">
+      ${brand(locale, messages)}
+      <nav class="primary-nav" aria-label="${escapeHtml(locale.ui.navigation)}">
+        <a ${active === 'assets' ? 'aria-current="page"' : ''} href="${locale.prefix}/assets/">${escapeHtml(messages.navAssets)}</a>
+        <a ${active === 'docs' ? 'aria-current="page"' : ''} href="${locale.prefix}/docs/">${escapeHtml(locale.ui.docs)}</a>
+      </nav>
+      <div class="header-actions">
+        <a class="header-icon" href="${githubUrl}" aria-label="GitHub">${githubIcon}</a>${languageMenu(locale, alternatives)}
+        <a class="button button-primary header-setup" href="${locale.prefix}/#start">${escapeHtml(messages.navSetup)}</a>
+      </div>
     </div>
   </header>
 `;
 
 const renderFooter = ({ locale, messages }) => `
   <footer class="site-footer">
-    <a class="brand" href="${locale.prefix}/">${brandMark}<span>ashfox</span></a>
-    <p>${escapeHtml(messages.footer)}</p>
-    <div class="footer-links">
-      <a href="${locale.prefix}/assets/">${escapeHtml(messages.navAssets)}</a>
-      <a href="${locale.prefix}/docs/">${escapeHtml(locale.ui.documentation)}</a>
-      <a href="${githubUrl}">GitHub</a>
-      <span>© <span data-current-year></span> ashfox</span>
+    <div class="footer-inner">
+      ${brand(locale, messages)}
+      <p>${escapeHtml(messages.footer)}</p>
+      <nav class="footer-links" aria-label="${escapeHtml(locale.ui.navigation)}">
+        <a href="${locale.prefix}/assets/">${escapeHtml(messages.navAssets)}</a>
+        <a href="${locale.prefix}/docs/">${escapeHtml(locale.ui.documentation)}</a>
+        <a href="${githubUrl}">GitHub</a>
+        <span>© <span data-current-year></span> Ashfox</span>
+      </nav>
     </div>
   </footer>
 `;
@@ -81,11 +84,11 @@ const renderHead = ({
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="${escapeHtml(description)}">
-    <meta name="theme-color" content="#000000">
+    <meta name="theme-color" content="#0b0b0c">
     <meta name="robots" content="${escapeHtml(robots)}">
     <meta property="og:type" content="website">
     <meta property="og:locale" content="${locale.ogLocale}">
-    <meta property="og:site_name" content="ashfox">
+    <meta property="og:site_name" content="Ashfox">
     <meta property="og:title" content="${escapeHtml(pageTitle)}">
     <meta property="og:description" content="${escapeHtml(description)}">
     <meta property="og:url" content="${escapeHtml(canonical)}">
@@ -128,7 +131,7 @@ export const pageShell = ({
   title,
 }) => {
   const messages = siteMessages(locale);
-  const pageTitle = title === 'ashfox' ? `ashfox: ${messages.pageTitle}` : `${title} | ashfox`;
+  const pageTitle = title === 'Ashfox' ? `Ashfox: ${messages.pageTitle}` : `${title} | Ashfox`;
   const canonical = absoluteUrl(config.siteOrigin, canonicalPath ?? path);
   const socialImage = absoluteUrl(
     config.siteOrigin,

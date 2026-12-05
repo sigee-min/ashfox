@@ -17,13 +17,6 @@ export const BROWSER_CASES = [
   ['landing', 390, false, false, '/ko/'],
   ['landing', 320, true, true, '/ko/'],
   ['studio-deeplink', 1440, false, false, '/assets/?asset=griffin'],
-  [
-    'studio-stdlib-deeplink',
-    1440,
-    false,
-    false,
-    '/assets/?source=stdlib&std=std/model/nature/tree',
-  ],
   ['docs', 1440, false, false, '/ko/docs/guides/install/'],
   ['docs', 390, false, false, '/docs/guides/install/'],
 ];

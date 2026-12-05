@@ -3,13 +3,12 @@ import { createServer } from 'node:http';
 import path from 'node:path';
 import { docsHarness } from './docs.mjs';
 import { landingHarness } from './landing.mjs';
-import { studioDeeplinkHarness, studioHarness, studioStdlibDeeplinkHarness } from './studio.mjs';
+import { studioDeeplinkHarness, studioHarness } from './studio.mjs';
 
 const HARNESS_BY_MODE = {
   landing: landingHarness,
   studio: studioHarness,
   'studio-deeplink': studioDeeplinkHarness,
-  'studio-stdlib-deeplink': studioStdlibDeeplinkHarness,
   docs: docsHarness,
 };
 
@@ -41,7 +40,7 @@ export const createTestServer = (root) => {
   const server = createServer(async (request, response) => {
     try {
       const url = new URL(request.url, 'http://localhost');
-      if (state.missingModel && /^\/static\/griffin-[a-f0-9]+\.glb$/.test(url.pathname)) {
+      if (state.missingModel && /^\/media\/catalog\/goblin-wolf-rider\.glb$/.test(url.pathname)) {
         response.writeHead(404).end();
         return;
       }

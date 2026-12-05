@@ -1,7 +1,6 @@
 import { highlightAshfox } from './highlight.js';
 import { buildAgentPrompt, buildUseSnippets } from './snippets.js';
 import { copyAndFlash, is2dDomain, is3dDomain } from './state.js';
-import { stdlibDomainLabel } from './stdlibState.js';
 
 const formatBytes = (byteLength) => {
   if (!Number.isFinite(byteLength) || byteLength <= 0) return '—';
@@ -81,8 +80,6 @@ const queryInspectorElements = (root) => ({
   specsTable: root.querySelector('[data-specs-table]'),
   specsTags: root.querySelector('[data-specs-tags]'),
   useList: root.querySelector('[data-use-snippets]'),
-  tabBarEl: root.querySelector('.inspector-tabs'),
-  actionsEl: root.querySelector('.inspector-actions'),
   tabBtns: [...root.querySelectorAll('[data-inspector-tab]')],
   panels: {
     source: root.querySelector('[data-panel-source]'),
@@ -157,40 +154,9 @@ const renderUsePanel = (els, entry, lang, copy) => {
   }
 };
 
-const setStdlibChrome = (els, isStdlib) => {
-  if (els.actionsEl) els.actionsEl.hidden = isStdlib;
-  if (els.tabBarEl) els.tabBarEl.hidden = isStdlib;
-  if (els.srcLinkEl) els.srcLinkEl.hidden = isStdlib;
-};
-
-const renderStdlibInspector = (els, state, entry, copy, setTab) => {
-  state.activeEntry = null;
-  state.fetchToken += 1;
-  if (!els.dock || !entry) return;
-  setStdlibChrome(els, true);
-  setTab('source');
-  const { announceEl } = els;
-  if (els.titleEl) els.titleEl.textContent = entry.specifier;
-  if (announceEl) announceEl.textContent = entry.specifier;
-  if (els.specsEl) {
-    els.specsEl.textContent = String(
-      copy.stdlibSpecSummary || '{domain} · {category} · {exports} exports · {params} params',
-    )
-      .replace('{domain}', stdlibDomainLabel(entry.domain, copy))
-      .replace('{category}', entry.category)
-      .replace('{exports}', String((entry.exports || []).length))
-      .replace('{params}', String((entry.params || []).length));
-  }
-  if (els.summaryEl) els.summaryEl.textContent = entry.logicalPath;
-  if (els.srcPathEl) els.srcPathEl.textContent = entry.logicalPath;
-  state.activeSourceText = String(entry.source || '').trim();
-  renderSourceView(els, state, copy);
-};
-
 const renderAssetInspector = async (els, state, entry, ctx) => {
   state.activeEntry = entry;
   if (!els.dock || !entry) return;
-  setStdlibChrome(els, false);
   const { announceEl } = els;
   const title = entry.name?.[ctx.lang] || entry.name?.en || entry.id;
   if (els.titleEl) els.titleEl.textContent = title;
@@ -280,7 +246,6 @@ export const initInspector = (root, { lang, copy, onFilterTag }) => {
 
   return {
     render: (entry) => renderAssetInspector(els, state, entry, { lang, copy, onFilterTag }),
-    renderStdlibSource: (entry) => renderStdlibInspector(els, state, entry, copy, setTab),
     setTab,
   };
 };
