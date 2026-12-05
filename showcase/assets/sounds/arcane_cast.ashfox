@@ -3,20 +3,21 @@ sound arcane_cast {
   import "std/sound/rpg/magic_cast" as magic_kit;
 
   profile = magic;
-  duration = 1.08s;
+  duration = 1.05s;
   seed = 8111;
-  space { preset = ethereal; mix = 24%; }
+  space { preset = dry_close; mix = 5%; }
 
   seq cast_spell {
-    start = 10ms;
-    step charge { voice = magic_kit.arcane_charge; at = 0ms; duration = 380ms; vary_pitch = -35cents..35cents; }
-    step whoosh { voice = magic_kit.spell_whoosh; at = 280ms; duration = 340ms; vary_gain = 90%..110%; }
-    step chime { voice = magic_kit.aether_chime; at = 310ms; duration = 480ms; vary_pitch = -35cents..35cents; }
-    step frost { voice = magic_kit.frost_shatter; at = 325ms; duration = 360ms; gain = 0.65; vary_pitch = -40cents..40cents; }
-    step sparkle { voice = magic_kit.sparkle_burst; at = 315ms; duration = 420ms; gain = 0.68; vary_pitch = -45cents..45cents; }
+    start = 0ms;
+    step sparkle_init { voice = magic_kit.sparkle_burst; at = 0ms; duration = 220ms; gain = 0.82; vary_pitch = -45cents..45cents; }
+    step charge { voice = magic_kit.arcane_charge; at = 0ms; duration = 360ms; vary_pitch = -35cents..35cents; }
+    step whoosh { voice = magic_kit.spell_whoosh; at = 250ms; duration = 340ms; vary_gain = 90%..110%; }
+    step chime { voice = magic_kit.aether_chime; at = 270ms; duration = 480ms; vary_pitch = -35cents..35cents; }
+    step frost { voice = magic_kit.frost_shatter; at = 285ms; duration = 360ms; gain = 0.7; vary_pitch = -40cents..40cents; }
+    step sparkle { voice = magic_kit.sparkle_burst; at = 280ms; duration = 420ms; gain = 0.72; vary_pitch = -45cents..45cents; }
   }
 
   variants { base = 42; alternate = 43; }
   playback = oneshot;
-  master { target = -13lufs; peak = -1.5db; punch = 22%; warmth = 18%; air = 12%; glue = 20%; limit = true; }
+  master { target = -13lufs; peak = -1.5db; punch = 26%; warmth = 10%; air = 16%; glue = 18%; limit = true; }
 }

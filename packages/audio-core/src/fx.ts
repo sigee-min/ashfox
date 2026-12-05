@@ -1,5 +1,6 @@
 import type { SoundVoice, VoiceDriveSpec, VoiceEqSpec, VoiceFxItem } from './contract';
 import { clamp, shelfCoeffs, stepBiquad, type BiquadCoeffs } from './dsp';
+import { createVoiceExciter } from './exciter';
 
 type StereoFilter = (lr: Float64Array) => void;
 type BufferFx = (buf: Float64Array, channels: 1 | 2) => void;
@@ -408,21 +409,23 @@ interface VoiceFxRack {
 
 /** Creates a deterministic per-voice Studio FX Rack: 3-band EQ, character drive, and stereo FX chain. */
 export const createVoiceFxRack = (
-  voice: Pick<SoundVoice, 'eq' | 'drive' | 'fx'>,
+  voice: Pick<SoundVoice, 'eq' | 'drive' | 'exciter' | 'fx'>,
   rate: number,
 ): VoiceFxRack => {
   const eqBands = buildEqChain(voice.eq, rate);
   const driveStage = buildDrive(voice.drive, rate);
+  const exciterStage = createVoiceExciter(voice.exciter, rate);
   const fxChain = (voice.fx ?? []).map((item) => buildFxNode(item, rate));
   const applyEqAndDrive = (lr: Float64Array): void => {
     for (let b = 0; b < eqBands.length; b += 1) eqBands[b]!(lr);
     if (driveStage) driveStage(lr);
+    if (exciterStage) exciterStage(lr);
   };
   const applyStereoFx = (buf: Float64Array, channels: 1 | 2): void => {
     for (let f = 0; f < fxChain.length; f += 1) fxChain[f]!(buf, channels);
   };
   const applyAll = (buf: Float64Array, channels: 1 | 2): void => {
-    if (eqBands.length > 0 || driveStage !== null)
+    if (eqBands.length > 0 || driveStage !== null || exciterStage !== null)
       applyFrameStageToBuffer(buf, channels, applyEqAndDrive);
     applyStereoFx(buf, channels);
   };

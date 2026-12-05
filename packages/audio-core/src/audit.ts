@@ -20,7 +20,10 @@ type SoundGateId =
   | 'audible_headroom'
   | 'no_dc_offset'
   | 'bounded_silence'
+  | 'instant_onset'
+  | 'transient_punch'
   | 'spectral_non_trivial'
+  | 'spectral_presence'
   | 'spectral_cleanliness'
   | 'loop_continuity'
   | 'stereo_phase'
@@ -78,36 +81,61 @@ const variantGate = (
 
 const evaluateSignalGates = (
   samples: readonly VariantSample[],
+  profile: SoundProfile,
   m: SoundMetrics,
   isLoop: boolean,
-): readonly SoundAuditGateResult[] => [
-  variantGate(
-    'audible_headroom',
-    samples,
-    (s) => s.metrics.rmsDb >= -34 && s.metrics.peakDb <= -0.5,
-    `RMS ${m.rmsDb.toFixed(1)} dBFS, peak ${m.peakDb.toFixed(1)} dBFS.`,
-    (s) =>
-      `Variant "${s.product.variant}" weak or over-hot (RMS ${s.metrics.rmsDb.toFixed(1)} dBFS, peak ${s.metrics.peakDb.toFixed(1)} dBFS).`,
-    'Adjust master gain/lufs/limit so every variant RMS is >= -34 dBFS with clean headroom.',
-  ),
-  variantGate(
-    'no_dc_offset',
-    samples,
-    (s) => Math.abs(s.product.dc) <= 0.025,
-    `DC offset ${samples[0]!.product.dc.toFixed(4)} <= 0.025.`,
-    (s) => `Variant "${s.product.variant}" excessive DC offset ${s.product.dc.toFixed(4)}.`,
-    'Add a voice highpass filter (>= 25 Hz) to remove sub-sonic DC drift.',
-  ),
-  variantGate(
-    'bounded_silence',
-    samples,
-    (s) => isLoop || (s.metrics.leadingSilenceRatio <= 0.35 && s.metrics.activeRatio >= 0.15),
-    `Active audio ${(m.activeRatio * 100).toFixed(0)}%, lead ${(m.leadingSilenceRatio * 100).toFixed(0)}%.`,
-    (s) =>
-      `Variant "${s.product.variant}" excessive dead silence (active ${(s.metrics.activeRatio * 100).toFixed(0)}%).`,
-    'Trim excess silent padding or move timeline start closer to 0.',
-  ),
-];
+): readonly SoundAuditGateResult[] => {
+  const b = PROFILE_SPECTRAL_BUDGET[profile];
+  const needsInstantOnset =
+    !isLoop && (profile === 'impact' || profile === 'foley' || profile === 'ui');
+  const crestFloor = isLoop ? 2.5 : b.crestFloor;
+  return [
+    variantGate(
+      'audible_headroom',
+      samples,
+      (s) => s.metrics.rmsDb >= -34 && s.metrics.peakDb <= -0.5,
+      `RMS ${m.rmsDb.toFixed(1)} dBFS, peak ${m.peakDb.toFixed(1)} dBFS.`,
+      (s) =>
+        `Variant "${s.product.variant}" weak or over-hot (RMS ${s.metrics.rmsDb.toFixed(1)} dBFS, peak ${s.metrics.peakDb.toFixed(1)} dBFS).`,
+      'Adjust master gain/lufs/limit so every variant RMS is >= -34 dBFS with clean headroom.',
+    ),
+    variantGate(
+      'no_dc_offset',
+      samples,
+      (s) => Math.abs(s.product.dc) <= 0.025,
+      `DC offset ${samples[0]!.product.dc.toFixed(4)} <= 0.025.`,
+      (s) => `Variant "${s.product.variant}" excessive DC offset ${s.product.dc.toFixed(4)}.`,
+      'Add a voice highpass filter (>= 25 Hz) to remove sub-sonic DC drift.',
+    ),
+    variantGate(
+      'bounded_silence',
+      samples,
+      (s) => isLoop || (s.metrics.leadingSilenceRatio <= 0.35 && s.metrics.activeRatio >= 0.15),
+      `Active audio ${(m.activeRatio * 100).toFixed(0)}%, lead ${(m.leadingSilenceRatio * 100).toFixed(0)}%.`,
+      (s) =>
+        `Variant "${s.product.variant}" excessive dead silence (active ${(s.metrics.activeRatio * 100).toFixed(0)}%).`,
+      'Trim excess silent padding or move timeline start closer to 0.',
+    ),
+    variantGate(
+      'instant_onset',
+      samples,
+      (s) => !needsInstantOnset || s.metrics.onsetSeconds <= 0.002,
+      `Onset ${(m.onsetSeconds * 1000).toFixed(2)}ms <= 2.0ms.`,
+      (s) =>
+        `Variant "${s.product.variant}" onset latency ${(s.metrics.onsetSeconds * 1000).toFixed(2)}ms exceeds 2.0ms.`,
+      'Set seq start = 0ms and use 0..1ms attack or shockwave/particles for instant transient onset.',
+    ),
+    variantGate(
+      'transient_punch',
+      samples,
+      (s) => s.metrics.crestDb >= crestFloor,
+      `Crest ${m.crestDb.toFixed(1)}dB >= ${crestFloor.toFixed(1)}dB.`,
+      (s) =>
+        `Variant "${s.product.variant}" weak transient punch (crest=${s.metrics.crestDb.toFixed(1)}dB < ${crestFloor.toFixed(1)}dB).`,
+      'Increase transient snap, punch, or dynamic contrast so crest factor meets profile floor.',
+    ),
+  ];
+};
 
 const evaluateSpectralGates = (
   samples: readonly VariantSample[],
@@ -124,6 +152,15 @@ const evaluateSpectralGates = (
       (s) =>
         `Variant "${s.product.variant}" trivial static tone (entropy=${s.metrics.spectralEntropy.toFixed(2)}, flux=${s.metrics.spectralFlux.toFixed(2)}).`,
       'Layer harmonics, SVF filter sweep, drive, or textured noise rather than a bare static sine.',
+    ),
+    variantGate(
+      'spectral_presence',
+      samples,
+      (s) => s.metrics.presence3kRatio >= b.presence3kFloor,
+      `Presence >3kHz ${(m.presence3kRatio * 100).toFixed(1)}% >= ${(b.presence3kFloor * 100).toFixed(1)}%.`,
+      (s) =>
+        `Variant "${s.product.variant}" muffled >3kHz presence (${(s.metrics.presence3kRatio * 100).toFixed(1)}% < ${(b.presence3kFloor * 100).toFixed(1)}%).`,
+      'Add >3kHz presence/transient energy via shockwave, particles, exciter, or bright EQ shaping.',
     ),
     variantGate(
       'spectral_cleanliness',
@@ -150,7 +187,7 @@ const evaluateGates = (
   }));
   const isLoop = products[0]!.playback.kind === 'loop';
   return [
-    ...evaluateSignalGates(samples, m, isLoop),
+    ...evaluateSignalGates(samples, profile, m, isLoop),
     ...evaluateSpectralGates(samples, profile, m),
     variantGate(
       'loop_continuity',

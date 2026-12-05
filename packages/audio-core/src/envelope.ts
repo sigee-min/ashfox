@@ -35,12 +35,14 @@ export const evaluateGain = (
 ): number => {
   if (!isEnvelopeControl(control))
     return evaluate(control, frameIndex / Math.max(1, totalFrames - 1));
-  if (frameIndex <= 0 || frameIndex >= totalFrames - 1) return 0;
-  const t = frameIndex / rate;
+  if (frameIndex >= totalFrames - 1) return 0;
+  if (frameIndex <= 0 && control.attack > 0) return 0;
+  const t = Math.max(0, frameIndex) / rate;
   const totalSec = (totalFrames - 1) / rate;
   const peak = control.peak ?? 1;
   if (control.env === 'ad') {
-    if (t < control.attack) return peak * shapeAttack(t / control.attack, control.curve);
+    if (control.attack > 0 && t < control.attack)
+      return peak * shapeAttack(t / control.attack, control.curve);
     const rem = Math.max(1e-6, totalSec - control.attack);
     return peak * shapeDecay(1 - (t - control.attack) / rem, control.curve);
   }
@@ -52,7 +54,8 @@ export const evaluateGain = (
       shapeDecay((totalSec - t) / Math.max(1e-6, control.release), control.curve)
     );
   }
-  if (t < control.attack) return peak * shapeAttack(t / control.attack, control.curve);
+  if (control.attack > 0 && t < control.attack)
+    return peak * shapeAttack(t / control.attack, control.curve);
   const decEnd = control.attack + control.decay;
   if (t < decEnd) {
     const f = shapeDecay(1 - (t - control.attack) / Math.max(1e-6, control.decay), control.curve);

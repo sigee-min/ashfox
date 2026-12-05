@@ -124,6 +124,9 @@ const VOICE_TYPES: Record<string, string> = {
   whoosh: 'whoosh',
   aero_whoosh: 'whoosh',
   waveguide: 'waveguide',
+  shockwave: 'shockwave',
+  particles: 'particles',
+  impulse_burst: 'particles',
 };
 
 const checkExportScope = (cursor: SoundCursor, exported: boolean, draft: SoundUnitDraft): void => {

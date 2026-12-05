@@ -4,19 +4,19 @@ sound ui_feedback {
   import "std/sound/ui/chime" as chime_kit;
 
   profile = ui;
-  duration = 0.72s;
+  duration = 0.68s;
   seed = 8113;
-  space { preset = small_chamber; mix = 16%; }
+  space { preset = dry_close; mix = 4%; }
 
   seq confirm {
-    start = 8ms;
+    start = 0ms;
     step tick { voice = click_kit.crisp_tick; at = 0ms; duration = 120ms; vary_pitch = -40cents..40cents; }
-    step tap { voice = click_kit.glass_tap; at = 65ms; duration = 140ms; vary_pitch = -40cents..40cents; }
-    step bell { voice = chime_kit.bell_chime; at = 140ms; duration = 420ms; vary_pitch = -30cents..30cents; }
-    step overtone { voice = chime_kit.crystal_overtone; at = 150ms; duration = 420ms; gain = 0.72; vary_pitch = -30cents..30cents; }
+    step tap { voice = click_kit.glass_tap; at = 55ms; duration = 140ms; vary_pitch = -40cents..40cents; }
+    step bell { voice = chime_kit.bell_chime; at = 120ms; duration = 420ms; vary_pitch = -30cents..30cents; }
+    step overtone { voice = chime_kit.crystal_overtone; at = 130ms; duration = 420ms; gain = 0.78; vary_pitch = -30cents..30cents; }
   }
 
   variants { base = 42; alternate = 43; }
   playback = oneshot;
-  master { target = -13lufs; peak = -1.5db; punch = 32%; warmth = 18%; air = 10%; glue = 15%; limit = true; }
+  master { target = -13lufs; peak = -1.5db; punch = 34%; warmth = 4%; air = 16%; glue = 12%; limit = true; }
 }

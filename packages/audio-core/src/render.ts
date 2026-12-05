@@ -86,7 +86,8 @@ const createControlCache = (event: Event, channels: 1 | 2, driftSeed: number): C
   return {
     panDynamic,
     panLR,
-    hasEqOrDrive: voice.eq !== undefined || voice.drive !== undefined,
+    hasEqOrDrive:
+      voice.eq !== undefined || voice.drive !== undefined || voice.exciter !== undefined,
     hasDrift: voice.drift !== undefined,
     gainIsScalar,
     scalarGain: gainIsScalar ? (voice.gain as number) * event.gain : event.gain,

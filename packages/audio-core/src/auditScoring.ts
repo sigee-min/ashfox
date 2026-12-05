@@ -88,7 +88,8 @@ export const evaluateDynamics = (profile: SoundProfile, m: SoundMetrics): Pillar
     m.crestDb < cLo ? ramp(m.crestDb, 1.5, cLo) : 1 - 0.5 * ramp(m.crestDb, cHi, cHi + 10);
   const dynRatio = crestRatio * (0.75 + 0.25 * (percussive ? ramp(m.onsetPunchDb, 3.5, 10) : 1));
   const attackRatio = percussive
-    ? 1 - ramp(m.attackSeconds, 0.025, 0.14)
+    ? (1 - ramp(m.attackSeconds, 0.025, 0.14)) *
+      (0.65 + 0.35 * (1 - ramp(m.onsetSeconds, 0.001, 0.005)))
     : profile === 'ambient' || profile === 'magic'
       ? 1
       : 1 - ramp(m.attackSeconds, 0.12, 0.6);
@@ -135,6 +136,8 @@ interface ProfileSpectralBudget {
   readonly highCap: number;
   readonly ultraHighCap: number;
   readonly screechCap: number;
+  readonly presence3kFloor: number;
+  readonly crestFloor: number;
 }
 
 export const PROFILE_SPECTRAL_BUDGET: Readonly<Record<SoundProfile, ProfileSpectralBudget>> = {
@@ -144,6 +147,8 @@ export const PROFILE_SPECTRAL_BUDGET: Readonly<Record<SoundProfile, ProfileSpect
     highCap: 0.22,
     ultraHighCap: 0.085,
     screechCap: 0.35,
+    presence3kFloor: 0.06,
+    crestFloor: 7.0,
   },
   foley: {
     centroid: [220, 5800],
@@ -151,6 +156,8 @@ export const PROFILE_SPECTRAL_BUDGET: Readonly<Record<SoundProfile, ProfileSpect
     highCap: 0.2,
     ultraHighCap: 0.065,
     screechCap: 0.35,
+    presence3kFloor: 0.06,
+    crestFloor: 5.5,
   },
   creature: {
     centroid: [160, 4500],
@@ -158,6 +165,8 @@ export const PROFILE_SPECTRAL_BUDGET: Readonly<Record<SoundProfile, ProfileSpect
     highCap: 0.16,
     ultraHighCap: 0.06,
     screechCap: 0.3,
+    presence3kFloor: 0.04,
+    crestFloor: 4.0,
   },
   magic: {
     centroid: [320, 7200],
@@ -165,6 +174,8 @@ export const PROFILE_SPECTRAL_BUDGET: Readonly<Record<SoundProfile, ProfileSpect
     highCap: 0.24,
     ultraHighCap: 0.085,
     screechCap: 0.35,
+    presence3kFloor: 0.05,
+    crestFloor: 4.0,
   },
   ui: {
     centroid: [300, 6200],
@@ -172,6 +183,8 @@ export const PROFILE_SPECTRAL_BUDGET: Readonly<Record<SoundProfile, ProfileSpect
     highCap: 0.22,
     ultraHighCap: 0.08,
     screechCap: 0.35,
+    presence3kFloor: 0.06,
+    crestFloor: 5.0,
   },
   ambient: {
     centroid: [120, 4800],
@@ -179,6 +192,8 @@ export const PROFILE_SPECTRAL_BUDGET: Readonly<Record<SoundProfile, ProfileSpect
     highCap: 0.18,
     ultraHighCap: 0.06,
     screechCap: 0.3,
+    presence3kFloor: 0.025,
+    crestFloor: 2.5,
   },
 };
 

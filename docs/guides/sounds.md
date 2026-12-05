@@ -11,67 +11,68 @@ sound bell_pattern {
   profile = ui;
   duration = 2.4s;
   seed = 7349;
-  space { preset = stone_hall; mix = 28%; }
+  space { preset = dry_close; mix = 5%; }
 
   voice bell_body : modal_plate {
     material = bell;
-    pitch = 520hz;
-    size = 1.15;
-    hardness = 0.85;
-    damping = 0.34;
-    brightness = 0.82;
+    pitch = 1046hz;
+    size = 0.92;
+    hardness = 0.94;
+    damping = 0.28;
+    brightness = 0.94;
     modes = 16;
     strike = mallet;
-    twin_beat = 0.55;
-    splash = 0.28;
+    twin_beat = 0.52;
+    splash = 0.45;
     stereo_spread = 0.5;
-    highpass = 65hz;
-    filter : lowpass { cutoff = log(0: 15000hz -> 0.35: 4800hz -> 1: 1400hz); q = 1.15; }
-    eq { mid = (1800hz, 2.5db, 1.0); high = (5800hz, 2db); }
-    drive : tape { amount = 1.4; }
+    highpass = 320hz;
+    filter : lowpass { cutoff = log(0: 14000hz -> 0.5: 9200hz -> 1: 4200hz); q = 0.95; }
+    eq { low = (300hz, -4db); mid = (1800hz, 1.5db, 1.0); high = (5800hz, 5db); }
+    drive : tape { amount = 1.3; }
+    exciter { amount = 1.15; freq = 2800hz; air = 0.8; }
     pan = -0.15;
-    gain { env = ad; attack = 2ms; peak = 1.0; curve = exp; }
+    gain { env = ad; attack = 0ms; peak = 1.0; curve = exp; }
   }
 
   voice shimmer : granular {
     texture = spark;
-    density = 95;
-    grain_ms = 12ms;
-    pitch = log(0: 8800hz -> 1: 1800hz);
+    density = 135;
+    grain_ms = 10ms;
+    pitch = log(0: 7600hz -> 1: 3400hz);
     spread = 0.78;
     turbulence = 0.45;
     stereo_width = 0.85;
     itd_ms = 0.28ms;
-    highpass = 1400hz;
+    highpass = 1800hz;
     fx : shimmer { mix = 16%; feedback = 22%; shift_semitones = 12st; }
     pan = 0.25;
-    gain { env = ad; attack = 2ms; peak = 0.52; curve = exp; }
+    gain { env = ad; attack = 0ms; peak = 0.92; curve = exp; }
   }
 
   voice bell_sub : material {
     material = bronze;
-    pitch = 260hz;
-    size = 1.3;
-    hardness = 0.68;
-    damping = 0.36;
-    brightness = 0.58;
-    modes = 8;
+    pitch = 523hz;
+    size = 1.1;
+    hardness = 0.78;
+    damping = 0.34;
+    brightness = 0.82;
+    modes = 10;
     strike = mallet;
     twin_beat = 0.35;
     stereo_spread = 0.3;
-    highpass = 60hz;
-    lowpass = 1800hz;
-    eq { low = (220hz, 1.5db); }
+    highpass = 180hz;
+    lowpass = 6400hz;
+    eq { low = (240hz, -3db); high = (4800hz, 3db); }
     pan = 0.06;
-    gain { env = ad; attack = 2ms; peak = 0.68; curve = exp; }
+    gain { env = ad; attack = 0ms; peak = 0.36; curve = exp; }
   }
 
   seq phrase {
     start = 90ms;
     repeat { count = 4; period = 500ms; }
     step strike { voice = bell_body; at = 0s; duration = 340ms; vary_timing = -5ms..5ms; vary_pitch = -55cents..55cents; vary_gain = 88%..112%; vary_duration = 95%..105%; }
-    step transient { voice = shimmer; at = 0s; duration = 160ms; vary_pitch = -65cents..65cents; vary_gain = 85%..115%; vary_duration = 85%..115%; }
-    step hum { voice = bell_sub; at = 0s; duration = 380ms; vary_pitch = -55cents..55cents; vary_gain = 90%..110%; }
+    step transient { voice = shimmer; at = 0s; duration = 260ms; vary_pitch = -65cents..65cents; vary_gain = 85%..115%; vary_duration = 85%..115%; }
+    step hum { voice = bell_sub; at = 0s; duration = 340ms; vary_pitch = -55cents..55cents; vary_gain = 90%..110%; }
   }
 
   variants { base = 42; alternate = 43; }

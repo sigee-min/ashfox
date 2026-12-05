@@ -1,5 +1,5 @@
 ashfox 1
-// Battle signal horn: brassy saw-stack blare with a resonant pipe body for rallies, charges, and retreats
+// Battle signal horn: brassy saw-stack blare with crisp lip-buzz onset and resonant pipe body
 module war_horn {
   params {
     horn_pitch = 98hz;
@@ -8,52 +8,56 @@ module war_horn {
 
   export voice horn_blare : osc {
     waveform = saw;
-    pitch = log(0: horn_pitch -> 0.12: 104hz -> 0.85: 101hz -> 1: 92hz);
+    pitch = log(0: horn_pitch -> 0.08: 108hz -> 0.85: 101hz -> 1: 94hz);
     unison = 4;
     detune_cents = 18cents;
-    filter : lowpass { cutoff = log(0: 600hz -> 0.15: 2100hz -> 0.8: 1500hz -> 1: 500hz); q = 1.6; }
-    highpass = 48hz;
-    drive : tube { amount = 2.4; }
-    fx : delay { mix = 22%; time_ms = 180ms; feedback = 34%; ping_pong = true; }
-    gain { env = adsr; attack = 90ms; decay = 200ms; sustain = 0.78; release = 420ms; peak = 0.92; }
+    filter : lowpass { cutoff = log(0: 7600hz -> 0.25: 5800hz -> 0.85: 4200hz -> 1: 2400hz); q = 1.25; }
+    highpass = 72hz;
+    eq { mid = (240hz, -3.5db); high = (4800hz, 4db); }
+    drive : tube { amount = 2.8; }
+    exciter { amount = 1.45; freq = 2600hz; air = 0.85; }
+    fx : delay { mix = 8%; time_ms = 90ms; feedback = 20%; damping = 4800hz; ping_pong = true; }
+    gain { env = adsr; attack = 0.5ms; decay = 180ms; sustain = 0.72; release = 360ms; peak = 0.94; }
   }
 
   export voice horn_body : waveguide {
     model = pipe;
     pitch = horn_pitch;
-    damping = 0.36;
-    brightness = 0.42;
-    highpass = 40hz;
-    lowpass = 2400hz;
-    eq { low = (140hz, 4db); }
-    gain { env = adsr; attack = 120ms; decay = 240ms; sustain = 0.7; release = 380ms; peak = 0.7; }
+    damping = 0.34;
+    brightness = 0.82;
+    highpass = 65hz;
+    lowpass = 7800hz;
+    exciter { amount = 1.1; freq = 2800hz; air = 0.75; }
+    gain { env = adsr; attack = 1ms; decay = 220ms; sustain = 0.64; release = 340ms; peak = 0.72; }
   }
 
   export voice rally_call : osc {
     waveform = saw;
-    pitch = log(0: call_pitch -> 0.2: 138hz -> 1: 128hz);
+    pitch = log(0: call_pitch -> 0.15: 142hz -> 1: 128hz);
     unison = 3;
     detune_cents = 14cents;
-    filter : lowpass { cutoff = log(0: 900hz -> 0.2: 2600hz -> 1: 900hz); q = 1.4; }
-    highpass = 60hz;
-    drive : tube { amount = 2.0; }
-    gain { env = adsr; attack = 60ms; decay = 160ms; sustain = 0.72; release = 300ms; peak = 0.86; }
+    filter : lowpass { cutoff = log(0: 8200hz -> 0.35: 6200hz -> 1: 3200hz); q = 1.2; }
+    highpass = 85hz;
+    eq { mid = (260hz, -3db); high = (5000hz, 3.5db); }
+    drive : tube { amount = 2.4; }
+    exciter { amount = 1.35; freq = 2800hz; air = 0.85; }
+    gain { env = adsr; attack = 0.5ms; decay = 150ms; sustain = 0.68; release = 280ms; peak = 0.88; }
   }
 
   export seq war_horn_call {
-    start = 10ms;
+    start = 0ms;
     step blare { voice = horn_blare; at = 0ms; duration = 1400ms; vary_pitch = -20cents..20cents; }
     step body { voice = horn_body; at = 0ms; duration = 1400ms; }
     step rise { voice = rally_call; at = 1300ms; duration = 900ms; vary_pitch = -15cents..15cents; }
   }
 
   export seq war_cry {
-    start = 4ms;
+    start = 0ms;
     step cry { voice = rally_call; at = 0ms; duration = 900ms; vary_gain = 92%..108%; }
   }
 
   export seq command_shout {
-    start = 4ms;
+    start = 0ms;
     step shout { voice = rally_call; at = 0ms; duration = 520ms; vary_gain = 92%..108%; }
   }
 }

@@ -331,16 +331,17 @@ const sampleStrikeInput = (e: MaterialEngine, i: number): readonly [number, numb
     e.ctrlAge = 0;
   }
   const local = i - state.lastImpactFrame;
-  const slapFrames = Math.max(12, Math.round(0.002 * RATE)); // 0..2ms air slap/tick
+  const slapFrames = Math.max(12, Math.round(0.0018 * RATE)); // 0..1.8ms instant contact snap
   const shockFrames = Math.round(0.025 * RATE); // 2..25ms structural shock
   let airSlap = 0;
   if (local < slapFrames) {
-    const w = 0.5 * (1 - Math.cos((TAU * (local + 0.5)) / slapFrames));
+    const snapDecay = Math.exp(-local / (0.00042 * RATE));
+    const impactSign = local === 0 ? 1 : e.random() * 2 - 1;
     airSlap =
-      (w * 0.35 + (e.random() * 2 - 1) * 0.65 * e.hardness) *
+      (snapDecay * (0.45 + 0.4 * e.hardness) + impactSign * 0.55 * e.hardness * snapDecay) *
       state.slapEnv *
       e.spec.transientWeight;
-    state.slapEnv *= 0.96;
+    state.slapEnv *= 0.94;
   }
   let shock = 0;
   if (local < e.pulseFrames) {

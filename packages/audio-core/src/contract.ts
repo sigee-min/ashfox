@@ -81,6 +81,17 @@ export const GRANULAR_TEXTURES: readonly GranularTexture[] = Object.freeze([
   'bubble',
 ]);
 
+export type ParticleTexture = 'gravel' | 'wood' | 'bone' | 'metal' | 'ember' | 'fizz';
+
+export const PARTICLE_TEXTURES: readonly ParticleTexture[] = Object.freeze([
+  'gravel',
+  'wood',
+  'bone',
+  'metal',
+  'ember',
+  'fizz',
+]);
+
 export type SpacePreset =
   | 'dry_close'
   | 'timber_room'
@@ -165,6 +176,7 @@ export interface VocalSource {
   readonly chest?: number;
   readonly nasal?: number;
   readonly rattle?: number;
+  readonly bite?: number;
 }
 
 export interface ChirpSource {
@@ -197,6 +209,36 @@ export interface WaveguideSource {
   readonly stiffness?: number;
   readonly bowPressure?: number;
   readonly brightness?: number;
+}
+
+export interface ShockwaveSource {
+  readonly kind: 'shockwave';
+  readonly pitch: Control;
+  readonly riseMs?: number;
+  readonly durationMs?: number;
+  readonly punch?: number;
+  readonly crack?: number;
+  readonly tail?: number;
+  readonly drive?: number;
+  readonly stereoSpread?: number;
+}
+
+export interface ParticlesSource {
+  readonly kind: 'particles';
+  readonly texture: ParticleTexture;
+  readonly density: Control;
+  readonly impulseMs?: number;
+  readonly pitch?: Control;
+  readonly spread?: number;
+  readonly burstiness?: number;
+  readonly crispness?: number;
+  readonly stereoWidth?: number;
+}
+
+export interface VoiceExciterSpec {
+  readonly amount: number;
+  readonly freq?: number;
+  readonly air?: number;
 }
 
 export interface FilterSpec {
@@ -294,7 +336,9 @@ export type SoundSource =
   | MaterialSource
   | GranularSource
   | WhooshSource
-  | WaveguideSource;
+  | WaveguideSource
+  | ShockwaveSource
+  | ParticlesSource;
 
 export interface SoundVoice {
   readonly id: string;
@@ -305,6 +349,7 @@ export interface SoundVoice {
   readonly filter?: FilterSpec;
   readonly eq?: VoiceEqSpec;
   readonly drive?: VoiceDriveSpec;
+  readonly exciter?: VoiceExciterSpec;
   readonly fx?: readonly VoiceFxItem[];
   readonly pan?: Control;
   readonly duck?: VoiceDuckSpec;

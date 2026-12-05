@@ -3,21 +3,21 @@ sound frag_blast {
   import "std/sound/weapon/explosive" as exp_kit;
 
   profile = impact;
-  duration = 1.18s;
+  duration = 1.05s;
   seed = 8114;
-  space { preset = courtyard; mix = 20%; }
+  space { preset = dry_close; mix = 4%; }
 
   seq detonate {
-    start = 8ms;
-    step crack { voice = exp_kit.blast_crack; at = 0ms; duration = 240ms; vary_gain = 92%..108%; }
-    step boom { voice = exp_kit.detonation_sub; at = 0ms; duration = 520ms; vary_pitch = -35cents..35cents; }
-    step shatter { voice = exp_kit.bottle_shatter; at = 10ms; duration = 300ms; gain = 0.55; vary_pitch = -45cents..45cents; }
-    step ignite { voice = exp_kit.fuel_ignite; at = 18ms; duration = 520ms; gain = 0.72; vary_pitch = -35cents..35cents; }
-    step shrapnel { voice = exp_kit.shrapnel_spray; at = 15ms; duration = 360ms; vary_pitch = -55cents..55cents; }
-    step tail { voice = exp_kit.debris_tail; at = 30ms; duration = 840ms; vary_gain = 90%..110%; }
+    start = 0ms;
+    step crack { voice = exp_kit.blast_crack; at = 0ms; duration = 240ms; gain = 0.82; vary_gain = 92%..108%; }
+    step boom { voice = exp_kit.detonation_sub; at = 0ms; duration = 460ms; gain = 1.38; vary_pitch = -35cents..35cents; }
+    step shatter { voice = exp_kit.bottle_shatter; at = 2ms; duration = 280ms; gain = 0.55; vary_pitch = -45cents..45cents; }
+    step ignite { voice = exp_kit.fuel_ignite; at = 4ms; duration = 460ms; gain = 0.65; vary_pitch = -35cents..35cents; }
+    step shrapnel { voice = exp_kit.shrapnel_spray; at = 2ms; duration = 360ms; gain = 0.72; vary_pitch = -55cents..55cents; }
+    step tail { voice = exp_kit.debris_tail; at = 15ms; duration = 740ms; vary_gain = 90%..110%; }
   }
 
   variants { base = 42; alternate = 43; }
   playback = oneshot;
-  master { target = -12lufs; peak = -1.5db; punch = 45%; warmth = 18%; air = 10%; glue = 18%; limit = true; }
+  master { target = -12lufs; peak = -1.5db; punch = 46%; warmth = 10%; air = 14%; glue = 16%; limit = true; }
 }

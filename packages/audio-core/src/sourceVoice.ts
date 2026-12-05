@@ -41,10 +41,10 @@ const parseListOrTuple = (cursor: SoundCursor, dim: UnitDim, isCurve: boolean): 
 const pairs = (s: string): Record<string, string> =>
   Object.fromEntries(s.split(' ').map((p) => p.split(':') as [string, string]));
 const KEY_MAP = pairs(
-  'pulse_width:pulseWidth detune_cents:detuneCents vibrato_hz:vibratoHz vibrato_cents:vibratoCents trill_hz:trillHz trill_cents:trillCents trill_depth:trillDepth jitter_cents:jitterCents twin_beat:twinBeat stereo_spread:stereoSpread grain_ms:grainMs stereo_width:stereoWidth itd_ms:itdMs sweep_pan:sweepPan noise_tone:noiseTone bow_pressure:bowPressure time_ms:timeMs ping_pong:pingPong shift_semitones:shiftSemitones release_ms:releaseMs',
+  'pulse_width:pulseWidth detune_cents:detuneCents vibrato_hz:vibratoHz vibrato_cents:vibratoCents trill_hz:trillHz trill_cents:trillCents trill_depth:trillDepth jitter_cents:jitterCents twin_beat:twinBeat stereo_spread:stereoSpread grain_ms:grainMs impulse_ms:impulseMs rise_ms:riseMs duration_ms:durationMs stereo_width:stereoWidth itd_ms:itdMs sweep_pan:sweepPan noise_tone:noiseTone bow_pressure:bowPressure time_ms:timeMs ping_pong:pingPong shift_semitones:shiftSemitones release_ms:releaseMs',
 );
 const FIELD_DIMS = pairs(
-  'pitch:hz trillHz:hz vibratoHz:hz detuneCents:cents trillCents:cents vibratoCents:cents jitterCents:cents grainMs:ms itdMs:ms cutoff:hz rate:hz timeMs:ms releaseMs:ms attack:sec decay:sec release:sec',
+  'pitch:hz freq:hz trillHz:hz vibratoHz:hz detuneCents:cents trillCents:cents vibratoCents:cents jitterCents:cents grainMs:ms impulseMs:ms riseMs:ms durationMs:ms itdMs:ms cutoff:hz rate:hz timeMs:ms releaseMs:ms attack:sec decay:sec release:sec',
 ) as Record<string, UnitDim>;
 const IDENT_FIELDS = new Set(
   'strike waveform color material texture model env curve kind mode target'.split(' '),
@@ -193,6 +193,16 @@ const parseDriveStmt = (cursor: SoundCursor, d: VoiceDraft): void => {
   cursor.take(';');
 };
 
+const parseExciterStmt = (cursor: SoundCursor, d: VoiceDraft): void => {
+  if (d.voice.exciter !== undefined) cursor.fail('duplicate exciter');
+  if (!cursor.tryTake('=')) {
+    d.voice.exciter = parseSubBlock(cursor, 'exciter', { freq: 'hz' });
+    return;
+  }
+  d.voice.exciter = parseUnitScalar(cursor, 'raw');
+  cursor.take(';');
+};
+
 const VOICE_KEYS = Object.keys(KEY_MAP);
 
 const parseVoiceStmt = (cursor: SoundCursor, rawKey: string, d: VoiceDraft): void => {
@@ -216,7 +226,9 @@ const parseVoiceStmt = (cursor: SoundCursor, rawKey: string, d: VoiceDraft): voi
   if (rawKey === 'source') cursor.fail('sound.legacy-syntax: source = { ... } removed in ashfox 1');
   if (rawKey === 'gain') parseGainStmt(cursor, d);
   else if (rawKey === 'eq') setOnce(cursor, d.voice, 'eq', parseEqBlock(cursor));
-  else if (rawKey === 'drive') parseDriveStmt(cursor, d);
+  else if (rawKey === 'drive' && !(d.source.kind === 'shockwave' && cursor.peek() === '='))
+    parseDriveStmt(cursor, d);
+  else if (rawKey === 'exciter') parseExciterStmt(cursor, d);
   else if (rawKey === 'fx') d.fxList.push(parseSubBlock(cursor, 'fx', { damping: 'hz' }));
   else if (rawKey === 'filter' || rawKey === 'duck' || rawKey === 'drift')
     setOnce(cursor, d.voice, rawKey, parseSubBlock(cursor, rawKey));

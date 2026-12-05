@@ -5,21 +5,36 @@ sound saferoom_latch {
   import "std/core/theme/frost_citadel" as theme;
 
   profile = foley;
-  duration = 1.35s;
+  duration = 1.25s;
   seed = 8107;
-  space { preset = theme.ThemeArch.acoustic_space; mix = 20%; }
+  space { preset = theme.ThemeArch.acoustic_space; mix = 4%; }
+
+  voice bolt_clack : particles {
+    texture = metal;
+    density = 1950;
+    impulse_ms = 1.2ms;
+    pitch = 4200hz;
+    spread = 0.65;
+    burstiness = 0.78;
+    crispness = 0.94;
+    stereo_width = 0.48;
+    highpass = 420hz;
+    exciter { amount = 0.95; freq = 3000hz; air = 0.75; }
+    gain { env = ad; attack = 0ms; peak = 0.9; curve = exp; }
+  }
 
   seq barricade {
-    start = 10ms;
+    start = 0ms;
     step knock { voice = door_kit.timber_knock; at = 0ms; duration = 220ms; vary_pitch = -40cents..40cents; }
-    step creak { voice = door_kit.hinge_creak; at = 140ms; duration = 500ms; vary_pitch = -45cents..45cents; }
-    step latch { voice = door_kit.latch_clack; at = 520ms; duration = 180ms; vary_pitch = -35cents..35cents; }
-    step bolt { voice = stinger_kit.saferoom_bolt_slam; at = 620ms; duration = 420ms; vary_pitch = -30cents..30cents; }
-    step horn { voice = stinger_kit.horde_alert_horn; at = 650ms; duration = 640ms; gain = 0.56; vary_pitch = -25cents..25cents; }
-    step spawn { voice = stinger_kit.special_spawn_cue; at = 700ms; duration = 560ms; gain = 0.42; vary_pitch = -35cents..35cents; }
+    step creak { voice = door_kit.hinge_creak; at = 120ms; duration = 460ms; vary_pitch = -45cents..45cents; }
+    step latch { voice = door_kit.latch_clack; at = 460ms; duration = 180ms; vary_pitch = -35cents..35cents; }
+    step bolt { voice = stinger_kit.saferoom_bolt_slam; at = 560ms; duration = 380ms; gain = 0.85; vary_pitch = -30cents..30cents; }
+    step bolt_snap { voice = bolt_clack; at = 560ms; duration = 260ms; gain = 1.15; vary_pitch = -35cents..35cents; }
+    step horn { voice = stinger_kit.horde_alert_horn; at = 590ms; duration = 580ms; gain = 0.32; vary_pitch = -25cents..25cents; }
+    step spawn { voice = stinger_kit.special_spawn_cue; at = 640ms; duration = 520ms; gain = 0.52; vary_pitch = -35cents..35cents; }
   }
 
   variants { base = 42; alternate = 43; }
   playback = oneshot;
-  master { target = -13lufs; peak = -1.5db; punch = 35%; warmth = 18%; air = 10%; glue = 18%; limit = true; }
+  master { target = -13lufs; peak = -1.5db; punch = 36%; warmth = 8%; air = 14%; glue = 16%; limit = true; }
 }

@@ -3,18 +3,18 @@ sound loot_pickup {
   import "std/sound/rpg/pickup" as pickup_kit;
 
   profile = ui;
-  duration = 0.85s;
+  duration = 0.78s;
   seed = 8112;
-  space { preset = dry_close; mix = 16%; }
+  space { preset = dry_close; mix = 4%; }
 
   seq collect {
-    start = 8ms;
+    start = 0ms;
     step pop { voice = pickup_kit.item_pop; at = 0ms; duration = 220ms; vary_pitch = -45cents..45cents; }
-    step coin { voice = pickup_kit.coin_jingle; at = 150ms; duration = 360ms; vary_pitch = -35cents..35cents; }
-    step potion { voice = pickup_kit.potion_gulp; at = 410ms; duration = 380ms; vary_pitch = -40cents..40cents; }
+    step coin { voice = pickup_kit.coin_jingle; at = 130ms; duration = 360ms; vary_pitch = -35cents..35cents; }
+    step potion { voice = pickup_kit.potion_gulp; at = 380ms; duration = 360ms; vary_pitch = -40cents..40cents; }
   }
 
   variants { base = 42; alternate = 43; }
   playback = oneshot;
-  master { target = -13lufs; peak = -1.5db; punch = 30%; warmth = 20%; air = 10%; glue = 15%; limit = true; }
+  master { target = -13lufs; peak = -1.5db; punch = 34%; warmth = 4%; air = 16%; glue = 12%; limit = true; }
 }

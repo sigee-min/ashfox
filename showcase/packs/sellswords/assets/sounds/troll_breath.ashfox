@@ -16,9 +16,10 @@ sound troll_breath {
 
   voice inhale : noise {
     color = pink;
-    highpass = 400hz;
-    lowpass = 2600hz;
-    gain { env = adsr; attack = 260ms; decay = 180ms; sustain = 0.4; release = 160ms; peak = 0.45; }
+    highpass = 480hz;
+    lowpass = 6400hz;
+    exciter { amount = 0.85; freq = 2800hz; air = 0.7; }
+    gain { env = adsr; attack = 120ms; decay = 180ms; sustain = 0.5; release = 160ms; peak = 0.68; }
   }
 
   voice throat : vocal {
@@ -27,11 +28,13 @@ sound troll_breath {
     breath = 0.7;
     jitter = 0.2;
     roughness = 0.5;
-    growl = 0.3;
-    chest = 0.8;
-    highpass = 40hz;
-    lowpass = 900hz;
-    gain { env = adsr; attack = 180ms; decay = 240ms; sustain = 0.35; release = 280ms; peak = 0.3; }
+    growl = 0.35;
+    chest = 0.75;
+    bite = 0.55;
+    highpass = 45hz;
+    lowpass = 3600hz;
+    exciter { amount = 0.75; freq = 2600hz; air = 0.6; }
+    gain { env = adsr; attack = 120ms; decay = 240ms; sustain = 0.35; release = 280ms; peak = 0.38; }
   }
 
   seq cycle {

@@ -20,12 +20,14 @@ export interface SoundMetrics {
   readonly loopPeriodicity: number;
   readonly leadingSilenceRatio: number;
   readonly trailingSilenceRatio: number;
+  readonly onsetSeconds: number;
   readonly attackSeconds: number;
   readonly activeRatio: number;
   readonly bands: BandEnergies;
   readonly harshnessRatio: number;
   readonly highRatio: number;
   readonly ultraHighRatio: number;
+  readonly presence3kRatio: number;
   readonly tonalScreech: number;
   readonly spectralCentroidHz: number;
   readonly spectralEntropy: number;
@@ -194,7 +196,13 @@ const computeOnsetPunchDb = (mono: Float64Array, firstActive: number, rate: numb
   return Math.max(0, 20 * Math.log10(Math.max(1e-8, onsetPeak) / Math.max(1e-8, earlyRms)));
 };
 
-const computeEnvelopeStats = (mono: Float64Array, peak: number, rate: number) => {
+const computeEnvelopeStats = (
+  left: Float64Array,
+  right: Float64Array,
+  mono: Float64Array,
+  peak: number,
+  rate: number,
+) => {
   const win = 240;
   const count = Math.max(1, Math.floor(mono.length / win));
   const envelope: number[] = [];
@@ -208,12 +216,23 @@ const computeEnvelopeStats = (mono: Float64Array, peak: number, rate: number) =>
   const thresh = Math.max(1e-4, peak * 0.02);
   let firstActive = 0,
     lastActive = mono.length - 1;
-  while (firstActive < mono.length && Math.abs(mono[firstActive]!) < thresh) firstActive += 1;
-  while (lastActive > firstActive && Math.abs(mono[lastActive]!) < thresh) lastActive -= 1;
+  while (
+    firstActive < mono.length &&
+    Math.max(Math.abs(left[firstActive]!), Math.abs(right[firstActive]!)) < thresh
+  ) {
+    firstActive += 1;
+  }
+  while (
+    lastActive > firstActive &&
+    Math.max(Math.abs(left[lastActive]!), Math.abs(right[lastActive]!)) < thresh
+  ) {
+    lastActive -= 1;
+  }
   return {
     envelope,
     leadingSilenceRatio: firstActive / Math.max(1, mono.length),
     trailingSilenceRatio: (mono.length - 1 - lastActive) / Math.max(1, mono.length),
+    onsetSeconds: firstActive / rate,
     activeRatio: Math.max(0, lastActive - firstActive + 1) / Math.max(1, mono.length),
     attackSeconds: measureOnsetAttack(mono, firstActive, lastActive, peak, rate),
     onsetPunchDb: computeOnsetPunchDb(mono, firstActive, rate),
@@ -245,7 +264,7 @@ export const analyzeSingleProduct = (
   variantDistinctness = 1,
 ): SoundMetrics => {
   const { left, right, mono } = decodeWavStereo(product.wav, product.channels);
-  const env = computeEnvelopeStats(mono, product.peak, product.sample_rate);
+  const env = computeEnvelopeStats(left, right, mono, product.peak, product.sample_rate);
   const frames: Float64Array[] = [];
   for (let start = 0; start + FFT_SIZE <= mono.length; start += HOP_SIZE) {
     frames.push(computeSpectrumFrame(mono, start));

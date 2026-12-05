@@ -1,137 +1,26 @@
 import {
   GRANULAR_TEXTURES,
   MATERIAL_PRESETS,
+  PARTICLE_TEXTURES,
   type ChirpSource,
   type Control,
-  type CurveEasing,
-  type CurvePoint,
-  type FilterSpec,
   type FmSource,
-  type GainControl,
   type GranularSource,
   type MaterialSource,
   type NoiseSource,
   type OscSource,
+  type ParticlesSource,
+  type ShockwaveSource,
   type SoundSource,
   type VocalSource,
   type WaveguideSource,
   type WhooshSource,
 } from './contract';
+import { readControl, readOptNum } from './readControl';
 import { choice, closed, fail, list, number } from './validate';
 
 const VOWEL_TOKENS = new Set(['oo', 'ah', 'aa', 'eh', 'ee', 'ih', 'oh', 'uh', 'aw', 'er']);
 const WAVEGUIDE_MODELS = ['string', 'blade', 'creak', 'pipe'] as const;
-
-const CURVE_EASINGS: readonly CurveEasing[] = [
-  'linear',
-  'smooth',
-  'ease_in',
-  'ease_out',
-  'ease_in_out',
-  'snap',
-];
-
-const validateControlPoint = (
-  raw: unknown,
-  i: number,
-  count: number,
-  previous: number,
-  min: number,
-  max: number,
-  isLog: boolean,
-  path: string,
-): CurvePoint => {
-  const p = `${path}.points[${i}]`;
-  const point = closed(raw, ['at', 'value'], p, ['easing']);
-  const at = number(point.at, 0, 1, p + '.at');
-  if (at <= previous || (i === 0 && at !== 0) || (i === count - 1 && at !== 1)) {
-    fail(p + '.at', 'knots must strictly increase from 0 to 1');
-  }
-  const v = number(point.value, min, max, p + '.value');
-  if (isLog && v === 0) fail(p + '.value', 'log values must be positive');
-  const easing =
-    point.easing !== undefined ? choice(point.easing, CURVE_EASINGS, p + '.easing') : undefined;
-  return easing !== undefined ? { at, value: v, easing } : { at, value: v };
-};
-
-export const readControl = (
-  value: unknown,
-  min: number,
-  max: number,
-  path: string,
-  linear = false,
-): Control => {
-  if (typeof value === 'number') return number(value, min, max, path);
-  const c = closed(value, ['domain', 'interpolation', 'points'], path);
-  const domain = choice(c.domain, linear ? ['linear'] : ['linear', 'log'], path + '.domain');
-  const interpolation = choice(c.interpolation, ['linear', 'smooth'], path + '.interpolation');
-  let previous = -1;
-  const rawPoints = list(c.points, 2, 16, path + '.points');
-  const points = rawPoints.map((raw, i) => {
-    const point = validateControlPoint(
-      raw,
-      i,
-      rawPoints.length,
-      previous,
-      min,
-      max,
-      domain === 'log',
-      path,
-    );
-    previous = point.at;
-    return point;
-  });
-  return { domain, interpolation, points };
-};
-
-export const readGainControl = (value: unknown, path: string): GainControl => {
-  if (value && typeof value === 'object' && !Array.isArray(value) && 'env' in value) {
-    const r = value as Record<string, unknown>;
-    const env = choice(r.env, ['ad', 'adsr'], `${path}.env`);
-    const required =
-      env === 'ad'
-        ? (['env', 'attack'] as const)
-        : (['env', 'attack', 'decay', 'sustain', 'release'] as const);
-    closed(r, required, path, ['peak', 'curve']);
-    const attack = number(r.attack, 0.002, 10, `${path}.attack`);
-    const peak = r.peak !== undefined ? number(r.peak, 0.01, 2, `${path}.peak`) : undefined;
-    const curve =
-      r.curve !== undefined ? choice(r.curve, ['linear', 'exp'], `${path}.curve`) : undefined;
-    const extras = {
-      ...(peak !== undefined ? { peak } : {}),
-      ...(curve !== undefined ? { curve } : {}),
-    };
-    if (env === 'ad') return { env: 'ad', attack, ...extras };
-    return {
-      env: 'adsr',
-      attack,
-      decay: number(r.decay, 0.002, 10, `${path}.decay`),
-      sustain: number(r.sustain, 0, 1, `${path}.sustain`),
-      release: number(r.release, 0.002, 10, `${path}.release`),
-      ...extras,
-    };
-  }
-  return readControl(value, 0, 2, path, true);
-};
-
-export const readVoiceFilter = (value: unknown, path: string): FilterSpec => {
-  const f = closed(value, ['kind', 'cutoff'], path, ['q']);
-  const kind = choice(f.kind, ['lowpass', 'highpass', 'bandpass', 'notch'], `${path}.kind`);
-  const cutoff = readControl(f.cutoff, 20, 18000, `${path}.cutoff`);
-  return {
-    kind,
-    cutoff,
-    ...(f.q !== undefined ? { q: readControl(f.q, 0.5, 12, `${path}.q`, true) } : {}),
-  };
-};
-
-const readOptNum = (
-  s: Record<string, unknown>,
-  key: string,
-  min: number,
-  max: number,
-  path: string,
-) => (s[key] !== undefined ? number(s[key], min, max, `${path}.${key}`) : undefined);
 
 const readVowelTrajectory = (raw: unknown, path: string): string => {
   if (typeof raw !== 'string' || raw.trim().length === 0 || raw.length > 64) {
@@ -183,6 +72,7 @@ const readVocalSource = (s: Record<string, unknown>, path: string): VocalSource 
     'chest',
     'nasal',
     'rattle',
+    'bite',
   ]);
   const pitch = readControl(s.pitch, 50, 1200, `${path}.pitch`);
   const vowels =
@@ -196,6 +86,7 @@ const readVocalSource = (s: Record<string, unknown>, path: string): VocalSource 
   const chest = readOptNum(s, 'chest', 0, 1, path);
   const nasal = readOptNum(s, 'nasal', 0, 1, path);
   const rattle = readOptNum(s, 'rattle', 0, 1, path);
+  const bite = readOptNum(s, 'bite', 0, 1, path);
   return {
     kind: 'vocal',
     pitch,
@@ -209,6 +100,7 @@ const readVocalSource = (s: Record<string, unknown>, path: string): VocalSource 
     ...(chest !== undefined ? { chest } : {}),
     ...(nasal !== undefined ? { nasal } : {}),
     ...(rattle !== undefined ? { rattle } : {}),
+    ...(bite !== undefined ? { bite } : {}),
   };
 };
 
@@ -413,6 +305,68 @@ const readWaveguideSource = (s: Record<string, unknown>, path: string): Waveguid
   };
 };
 
+const readShockwaveSource = (s: Record<string, unknown>, path: string): ShockwaveSource => {
+  closed(s, ['kind', 'pitch'], path, [
+    'riseMs',
+    'durationMs',
+    'punch',
+    'crack',
+    'tail',
+    'drive',
+    'stereoSpread',
+  ]);
+  const pitch = readControl(s.pitch, 20, 2000, `${path}.pitch`);
+  const riseMs = readOptNum(s, 'riseMs', 0.1, 2, path);
+  const durationMs = readOptNum(s, 'durationMs', 1, 30, path);
+  const punch = readOptNum(s, 'punch', 0, 1, path);
+  const crack = readOptNum(s, 'crack', 0, 1, path);
+  const tail = readOptNum(s, 'tail', 0, 1, path);
+  const drive = readOptNum(s, 'drive', 0, 4, path);
+  const stereoSpread = readOptNum(s, 'stereoSpread', 0, 1, path);
+  return {
+    kind: 'shockwave',
+    pitch,
+    ...(riseMs !== undefined ? { riseMs } : {}),
+    ...(durationMs !== undefined ? { durationMs } : {}),
+    ...(punch !== undefined ? { punch } : {}),
+    ...(crack !== undefined ? { crack } : {}),
+    ...(tail !== undefined ? { tail } : {}),
+    ...(drive !== undefined ? { drive } : {}),
+    ...(stereoSpread !== undefined ? { stereoSpread } : {}),
+  };
+};
+
+const readParticlesSource = (s: Record<string, unknown>, path: string): ParticlesSource => {
+  closed(s, ['kind', 'texture', 'density'], path, [
+    'impulseMs',
+    'pitch',
+    'spread',
+    'burstiness',
+    'crispness',
+    'stereoWidth',
+  ]);
+  const texture = choice(s.texture, PARTICLE_TEXTURES, `${path}.texture`);
+  const density = readControl(s.density, 10, 4000, `${path}.density`, true);
+  const impulseMs = readOptNum(s, 'impulseMs', 0.2, 3.5, path);
+  const pitch =
+    s.pitch !== undefined ? readControl(s.pitch, 150, 12000, `${path}.pitch`) : undefined;
+  const spread = readOptNum(s, 'spread', 0, 1.5, path);
+  const burstiness = readOptNum(s, 'burstiness', 0, 1, path);
+  const crispness = readOptNum(s, 'crispness', 0, 1, path);
+  const stereoWidth = readOptNum(s, 'stereoWidth', 0, 1, path);
+  return {
+    kind: 'particles',
+    texture,
+    density,
+    ...(impulseMs !== undefined ? { impulseMs } : {}),
+    ...(pitch !== undefined ? { pitch } : {}),
+    ...(spread !== undefined ? { spread } : {}),
+    ...(burstiness !== undefined ? { burstiness } : {}),
+    ...(crispness !== undefined ? { crispness } : {}),
+    ...(stereoWidth !== undefined ? { stereoWidth } : {}),
+  };
+};
+
 const SOURCE_READERS: Readonly<
   Record<string, (s: Record<string, unknown>, path: string) => SoundSource>
 > = {
@@ -425,6 +379,8 @@ const SOURCE_READERS: Readonly<
   granular: readGranularSource,
   whoosh: readWhooshSource,
   waveguide: readWaveguideSource,
+  shockwave: readShockwaveSource,
+  particles: readParticlesSource,
 };
 
 export const readSource = (value: unknown, path: string): SoundSource => {

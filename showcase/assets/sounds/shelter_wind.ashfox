@@ -10,7 +10,7 @@ sound shelter_wind {
   space { preset = theme.ThemeArch.acoustic_space; mix = 20%; }
 
   seq ambience {
-    start = 40ms;
+    start = 0ms;
     step room { voice = room_kit.room_bed; at = 0s; duration = 3.1s; vary_gain = 92%..108%; }
     step draft { voice = room_kit.draft_hiss; at = 0s; duration = 3.1s; vary_gain = 88%..112%; }
     step gust { voice = wind_kit.deep_gust; at = 0s; duration = 3.1s; gain = 0.72; vary_gain = 90%..110%; }
@@ -20,5 +20,5 @@ sound shelter_wind {
 
   variants { base = 42; alternate = 43; }
   loop { at = 0.35s..2.75s; xfade = 80ms; }
-  master { target = -14lufs; peak = -1.5db; warmth = 25%; air = 8%; glue = 20%; limit = true; }
+  master { target = -14lufs; peak = -1.5db; warmth = 20%; air = 10%; glue = 20%; limit = true; }
 }

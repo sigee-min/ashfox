@@ -96,7 +96,7 @@ const pushSourceControls = (result: [string, Control][], s: SoundVoice['source']
   }
   if (s.kind === 'fm') result.push(['source.index', s.index]);
   if (s.kind === 'chirp') result.push(['source.brightness', s.brightness]);
-  if (s.kind === 'granular') result.push(['source.density', s.density]);
+  if (s.kind === 'granular' || s.kind === 'particles') result.push(['source.density', s.density]);
   if (s.kind === 'vocal' && s.formants) {
     s.formants.forEach((f, i) => result.push([`source.formants[${i}]`, f]));
   }

@@ -17,6 +17,7 @@ interface SpectralSummary {
   readonly harshnessRatio: number;
   readonly highRatio: number;
   readonly ultraHighRatio: number;
+  readonly presence3kRatio: number;
   readonly tonalScreech: number;
   readonly spectralCentroidHz: number;
   readonly spectralEntropy: number;
@@ -145,13 +146,15 @@ const accumulateBands = (
     weightedHz = 0,
     harsh = 0,
     high = 0,
-    ultraHigh = 0;
+    ultraHigh = 0,
+    presence3k = 0;
   for (let k = 1; k < bins; k += 1) {
     const p = meanPower[k]! / Math.max(1, frameCount);
     const hz = (k * rate) / FFT_SIZE;
     totalPower += p;
     weightedHz += p * hz;
     if (hz >= 2500 && hz < 5000) harsh += p;
+    if (hz >= 3000) presence3k += p;
     if (hz >= 6000 && hz < 12000) high += p;
     else if (hz >= 12000) ultraHigh += p;
     const b = bandIndex(hz);
@@ -160,7 +163,7 @@ const accumulateBands = (
       logBins[Math.min(23, Math.floor(((Math.log(hz) - logMin) / logRange) * 24))] += p;
     }
   }
-  return { bands, logBins, totalPower, weightedHz, harsh, high, ultraHigh };
+  return { bands, logBins, totalPower, weightedHz, harsh, high, ultraHigh, presence3k };
 };
 
 const localNeighborhoodMean = (meanPower: Float64Array, k: number, bins: number): number => {
@@ -212,12 +215,8 @@ export const summarizeSpectra = (
 ): SpectralSummary => {
   const bins = FFT_SIZE / 2;
   const { meanPower, fluxSum, fluxCount } = accumulateFlux(frames, bins);
-  const { bands, logBins, totalPower, weightedHz, harsh, high, ultraHigh } = accumulateBands(
-    meanPower,
-    frames.length,
-    bins,
-    rate,
-  );
+  const { bands, logBins, totalPower, weightedHz, harsh, high, ultraHigh, presence3k } =
+    accumulateBands(meanPower, frames.length, bins, rate);
   const safeTotal = Math.max(1e-18, totalPower);
   return {
     bands: {
@@ -231,6 +230,7 @@ export const summarizeSpectra = (
     harshnessRatio: harsh / safeTotal,
     highRatio: high / safeTotal,
     ultraHighRatio: ultraHigh / safeTotal,
+    presence3kRatio: presence3k / safeTotal,
     tonalScreech: computeTonalScreech(meanPower, frames.length, bins, rate, safeTotal),
     spectralCentroidHz: weightedHz / safeTotal,
     spectralEntropy: computeSpectralEntropy(logBins, safeTotal),

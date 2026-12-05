@@ -286,29 +286,30 @@ sound slash_sfx {
   profile = impact;
   duration = 0.25s;
   seed = 42;
-  space { preset = dry_close; mix = 15%; }
-  voice thump : modal_plate {
-    material = leather;
-    pitch = 120hz;
-    size = 1.0;
-    hardness = 0.72;
-    damping = 0.75;
-    modes = 10;
-    strike = mallet;
+  space { preset = dry_close; mix = 4%; }
+  voice thump : shockwave {
+    pitch = 78hz;
+    rise_ms = 0.25ms;
+    duration_ms = 3.5ms;
+    punch = 0.94;
+    crack = 0.45;
+    tail = 0.3;
+    drive = 1.8;
     highpass = 45hz;
-    gain { env = ad; attack = 2ms; peak = 0.85; curve = exp; }
+    gain { env = ad; attack = 0ms; peak = 1.0; curve = exp; }
   }
   voice hit : aero_whoosh {
-    velocity = lin(0: 0.4 -> 0.25: 2.0 -> 1: 0.25);
+    velocity = lin(0: 0.8 -> 0.25: 2.0 -> 1: 0.25);
     thickness = 0.12;
     doppler = 0.5;
     sweep_pan = -0.4 -> 0.4;
     noise_tone = 0.65;
     filter : lowpass { cutoff = log(0: 6800hz -> 1: 900hz); q = 0.85; }
-    gain { env = ad; attack = 4ms; peak = 0.85; curve = exp; }
+    exciter { amount = 0.25; freq = 3400hz; air = 0.45; }
+    gain { env = ad; attack = 0ms; peak = 0.65; curve = exp; }
   }
   seq main {
-    start = 10ms;
+    start = 0ms;
     step body { voice = thump; at = 0s; duration = 200ms; vary_pitch = -40cents..40cents; }
     step swing { voice = hit; at = 0s; duration = 180ms; vary_gain = 92%..108%; }
   }

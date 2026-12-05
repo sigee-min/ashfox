@@ -2,8 +2,8 @@ ashfox 1
 module energy {
   params {
     charge_pitch = 240hz;
-    zap_pitch = 1600hz;
-    rail_pitch = 920hz;
+    zap_pitch = 1800hz;
+    rail_pitch = 980hz;
   }
 
   export voice capacitor_charge : osc {
@@ -11,58 +11,53 @@ module energy {
     pitch = log(0: charge_pitch -> 0.85: 980hz -> 1: 1240hz);
     unison = 3;
     detune_cents = 16cents;
-    filter : lowpass { cutoff = log(0: 2400hz -> 1: 5800hz); q = 0.9; }
+    filter : lowpass { cutoff = log(0: 3200hz -> 1: 7200hz); q = 0.9; }
     highpass = 55hz;
-    eq { low = (160hz, 2.5db); }
-    fx : phaser { mix = 28%; rate = 2.4hz; stages = 6; }
-    fx : shimmer { mix = 14%; feedback = 22%; shift_semitones = 12st; }
-    gain { env = adsr; attack = 75ms; decay = 95ms; sustain = 0.75; release = 70ms; peak = 0.85; }
+    exciter { amount = 0.65; freq = 2600hz; air = 0.6; }
+    fx : phaser { mix = 24%; rate = 2.4hz; stages = 6; }
+    gain { env = adsr; attack = 0.5ms; decay = 95ms; sustain = 0.75; release = 70ms; peak = 0.88; }
   }
 
   export voice laser_zap : fm {
     pitch = log(0: zap_pitch -> 0.35: 480hz -> 1: 110hz);
     ratio = 2.0;
-    index = lin(0: 3.0 -> 0.4: 1.5 -> 1: 0.3);
+    index = lin(0: 3.4 -> 0.4: 1.6 -> 1: 0.3);
     vibrato_hz = 14hz;
     vibrato_cents = 25cents;
     highpass = 65hz;
-    filter : lowpass { cutoff = log(0: 6600hz -> 0.35: 3000hz -> 1: 1100hz); q = 0.85; }
-    eq { low = (150hz, 1.5db); }
+    filter : lowpass { cutoff = log(0: 9200hz -> 0.35: 3800hz -> 1: 1200hz); q = 0.85; }
     drive : tube { amount = 1.4; }
-    fx : delay { mix = 20%; time_ms = 28ms; feedback = 22%; damping = 3200hz; ping_pong = true; }
-    gain { env = ad; attack = 2ms; peak = 0.94; curve = exp; }
+    exciter { amount = 0.7; freq = 2800hz; air = 0.65; }
+    fx : delay { mix = 12%; time_ms = 18ms; feedback = 16%; damping = 4800hz; ping_pong = true; }
+    gain { env = ad; attack = 0ms; peak = 0.96; curve = exp; }
   }
 
   export voice plasma_blast : waveguide {
     model = pipe;
-    pitch = log(0: 280hz -> 0.25: 460hz -> 1: 90hz);
-    damping = 0.44;
-    brightness = 0.62;
-    highpass = 42hz;
-    filter : lowpass { cutoff = log(0: 5200hz -> 0.4: 2400hz -> 1: 850hz); q = 0.85; }
-    eq { low = (120hz, 2db); }
+    pitch = log(0: 320hz -> 0.25: 520hz -> 1: 110hz);
+    damping = 0.42;
+    brightness = 0.74;
+    highpass = 48hz;
+    filter : lowpass { cutoff = log(0: 7600hz -> 0.4: 3200hz -> 1: 950hz); q = 0.85; }
     drive : grit { amount = 1.7; }
-    fx : chorus { mix = 26%; rate = 1.8hz; depth = 0.42; }
+    exciter { amount = 0.7; freq = 2600hz; air = 0.6; }
+    fx : chorus { mix = 20%; rate = 1.8hz; depth = 0.38; }
     pan = -0.2 -> 0.2;
-    gain { env = ad; attack = 4ms; peak = 0.9; curve = exp; }
+    gain { env = ad; attack = 0ms; peak = 0.9; curve = exp; }
   }
 
-  export voice railgun_crack : modal_plate {
-    material = steel;
-    pitch = rail_pitch;
-    size = 0.85;
-    hardness = 0.92;
-    damping = 0.38;
-    brightness = 0.7;
-    modes = 14;
-    strike = mallet;
-    twin_beat = 0.48;
-    splash = 0.38;
-    stereo_spread = 0.6;
-    highpass = 85hz;
-    filter : lowpass { cutoff = log(0: 7600hz -> 0.4: 3800hz -> 1: 1400hz); q = 0.85; }
-    eq { low = (150hz, 3db); mid = (3600hz, -2db, 1.0); }
-    drive : tube { amount = 1.3; }
-    gain { env = ad; attack = 2ms; peak = 0.92; curve = exp; }
+  export voice railgun_crack : shockwave {
+    pitch = 145hz;
+    rise_ms = 0.16ms;
+    duration_ms = 3.2ms;
+    punch = 0.75;
+    crack = 0.96;
+    tail = 0.42;
+    drive = 2.2;
+    stereo_spread = 0.55;
+    highpass = 95hz;
+    lowpass = 11500hz;
+    exciter { amount = 0.8; freq = 2600hz; air = 0.7; }
+    gain { env = ad; attack = 0ms; peak = 0.94; curve = exp; }
   }
 }

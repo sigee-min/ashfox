@@ -2,74 +2,83 @@ ashfox 1
 sound ram_impact {
   preview inspect { sheet = inspect; }
   profile = impact;
-  duration = 1.4s;
+  duration = 1.1s;
   seed = 6629;
-  space { preset = courtyard; mix = 26%; decay = 1.3s; }
+  space { preset = dry_close; mix = 4%; }
 
-  // Sub: an iron-capped oak log booming into a barred gate
-  voice gate_sub : osc {
-    waveform = sine;
-    pitch = log(0: 74hz -> 0.25: 52hz -> 1: 46hz);
+  // Supersonic Friedlander shockwave + chest sub slam
+  voice ram_shock : shockwave {
+    pitch = 48hz;
+    rise_ms = 0.22ms;
+    duration_ms = 5.0ms;
+    punch = 0.96;
+    crack = 0.92;
+    tail = 0.55;
+    drive = 2.2;
+    stereo_spread = 0.36;
     highpass = 28hz;
-    lowpass = 200hz;
-    gain { env = ad; attack = 3ms; peak = 0.75; curve = exp; }
+    exciter { amount = 0.7; freq = 2400hz; air = 0.6; }
+    gain { env = ad; attack = 0ms; peak = 0.98; curve = exp; }
   }
 
-  // Body: hollow timber planks resonating
-  voice plank_body : osc {
-    waveform = triangle;
-    pitch = log(0: 240hz -> 0.3: 170hz -> 1: 150hz);
-    highpass = 90hz;
-    lowpass = 1400hz;
-    eq { mid = (420hz, 2db, 0.9); }
-    drive : tube { amount = 1.3; }
-    gain { env = ad; attack = 2ms; peak = 0.65; curve = exp; }
-  }
-
-  // Mid character: the iron ram cap and its bands
-  voice iron_cap : modal_plate {
-    material = iron;
-    pitch = 610hz;
-    size = 0.9;
-    hardness = 0.72;
-    damping = 0.6;
-    brightness = 0.62;
-    modes = 4;
+  // Hollow timber gate planks resonating
+  voice plank_body : material {
+    material = wood;
+    pitch = 185hz;
+    size = 1.25;
+    hardness = 0.88;
+    damping = 0.62;
+    brightness = 0.84;
+    modes = 14;
     strike = mallet;
-    highpass = 300hz;
-    filter : lowpass { cutoff = 8000hz; q = 0.8; }
-    eq { mid = (2200hz, -3db, 1.1); }
-    gain { env = ad; attack = 2ms; peak = 0.8; curve = exp; }
+    splash = 0.45;
+    stereo_spread = 0.4;
+    highpass = 85hz;
+    exciter { amount = 0.7; freq = 2400hz; air = 0.6; }
+    gain { env = ad; attack = 0ms; peak = 0.82; curve = exp; }
   }
 
-  // Controlled transient: the wood-on-wood knock
-  voice knock : noise {
-    color = pink;
-    filter : bandpass { cutoff = log(0: 4200hz -> 1: 1800hz); q = 0.8; }
-    highpass = 700hz;
-    lowpass = 8000hz;
-    gain { env = ad; attack = 2ms; peak = 0.9; curve = exp; }
+  // Iron ram cap clang
+  voice iron_cap : material {
+    material = iron;
+    pitch = 680hz;
+    size = 0.85;
+    hardness = 0.94;
+    damping = 0.48;
+    brightness = 0.9;
+    modes = 14;
+    strike = mallet;
+    twin_beat = 0.36;
+    stereo_spread = 0.45;
+    highpass = 260hz;
+    exciter { amount = 0.75; freq = 2600hz; air = 0.65; }
+    gain { env = ad; attack = 0ms; peak = 0.88; curve = exp; }
   }
 
-  // Air: splinters and dust shaken off the gate
-  voice splinter_dust : noise {
-    color = pink;
-    filter : bandpass { cutoff = log(0: 6800hz -> 0.5: 3600hz -> 1: 1800hz); q = 0.7; }
-    highpass = 500hz;
-    lowpass = 11000hz;
-    gain { env = ad; attack = 6ms; peak = 0.6; curve = exp; }
+  // Splintering timber and iron rivets
+  voice splinters : particles {
+    texture = wood;
+    density = 1450;
+    impulse_ms = 1.4ms;
+    pitch = log(0: 3600hz -> 1: 1600hz);
+    spread = 0.85;
+    burstiness = 0.82;
+    crispness = 0.92;
+    stereo_width = 0.68;
+    highpass = 280hz;
+    exciter { amount = 0.65; freq = 2600hz; air = 0.65; }
+    gain { env = ad; attack = 0ms; peak = 0.9; curve = exp; }
   }
 
   seq strike {
-    start = 4ms;
-    step sub { voice = gate_sub; at = 0ms; duration = 900ms; vary_pitch = -25cents..25cents; vary_gain = 94%..106%; }
-    step body { voice = plank_body; at = 1ms; duration = 560ms; vary_pitch = -40cents..40cents; }
+    start = 0ms;
+    step shock { voice = ram_shock; at = 0ms; duration = 680ms; vary_pitch = -25cents..25cents; vary_gain = 94%..106%; }
+    step body { voice = plank_body; at = 0ms; duration = 480ms; vary_pitch = -40cents..40cents; }
     step cap { voice = iron_cap; at = 0ms; duration = 260ms; vary_pitch = -50cents..50cents; }
-    step knock { voice = knock; at = 0ms; duration = 120ms; vary_gain = 88%..112%; }
-    step dust { voice = splinter_dust; at = 40ms; duration = 1000ms; vary_gain = 88%..112%; }
+    step splinter { voice = splinters; at = 2ms; duration = 620ms; vary_gain = 88%..112%; }
   }
 
   variants { base = 42; alternate = 43; }
   playback = oneshot;
-  master { target = -12lufs; peak = -1.5db; punch = 45%; warmth = 28%; air = 6%; glue = 18%; limit = true; }
+  master { target = -14lufs; peak = -1.5db; punch = 46%; warmth = 10%; air = 14%; glue = 18%; limit = true; }
 }

@@ -59,7 +59,7 @@ module battlefield {
   }
 
   export seq battle_bed_distant {
-    start = 10ms;
+    start = 0ms;
     step bed { voice = distant_rumble; at = 0ms; duration = 3200ms; }
     step shot_a { voice = far_report; at = 220ms; duration = 380ms; vary_gain = 85%..112%; }
     step shot_b { voice = far_report; at = 520ms; duration = 380ms; vary_gain = 85%..112%; }

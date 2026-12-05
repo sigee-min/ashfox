@@ -1,43 +1,45 @@
 ashfox 1
 module click {
   params {
-    pitch = 1480hz;
-    damping = 0.45;
+    pitch = 1680hz;
+    damping = 0.42;
   }
 
-  export voice crisp_tick : modal_plate {
+  export voice crisp_tick : material {
     material = wood;
     pitch = pitch;
-    size = 0.52;
-    hardness = 0.88;
+    size = 0.48;
+    hardness = 0.95;
     damping = damping;
-    brightness = 0.72;
-    modes = 12;
+    brightness = 0.92;
+    modes = 14;
     strike = mallet;
-    twin_beat = 0.2;
-    splash = 0.32;
-    stereo_spread = 0.2;
-    highpass = 140hz;
-    filter : lowpass { cutoff = log(0: 7400hz -> 1: 1800hz); q = 0.85; }
-    eq { low = (220hz, 3db); }
-    gain { env = ad; attack = 2ms; peak = 0.9; curve = exp; }
+    twin_beat = 0.22;
+    splash = 0.44;
+    stereo_spread = 0.22;
+    highpass = 380hz;
+    filter : lowpass { cutoff = log(0: 11800hz -> 1: 3600hz); q = 0.85; }
+    eq { low = (280hz, -4db); high = (5400hz, 3.5db); }
+    exciter { amount = 0.8; freq = 2600hz; air = 0.7; }
+    gain { env = ad; attack = 0ms; peak = 0.94; curve = exp; }
   }
 
-  export voice glass_tap : modal_plate {
+  export voice glass_tap : material {
     material = glass;
-    pitch = 960hz;
-    size = 0.72;
-    hardness = 0.82;
-    damping = 0.56;
-    brightness = 0.65;
-    modes = 10;
+    pitch = 1480hz;
+    size = 0.64;
+    hardness = 0.94;
+    damping = 0.48;
+    brightness = 0.92;
+    modes = 12;
     strike = mallet;
-    twin_beat = 0.32;
-    splash = 0.38;
-    stereo_spread = 0.3;
-    highpass = 180hz;
-    filter : lowpass { cutoff = log(0: 6400hz -> 1: 1800hz); q = 0.85; }
-    eq { low = (240hz, 3db); mid = (3100hz, -4.5db, 0.9); }
-    gain { env = ad; attack = 2ms; peak = 0.76; curve = exp; }
+    twin_beat = 0.34;
+    splash = 0.42;
+    stereo_spread = 0.32;
+    highpass = 360hz;
+    filter : lowpass { cutoff = log(0: 12000hz -> 1: 3800hz); q = 0.85; }
+    eq { low = (260hz, -4db); high = (6000hz, 3.5db); }
+    exciter { amount = 0.75; freq = 2800hz; air = 0.7; }
+    gain { env = ad; attack = 0ms; peak = 0.84; curve = exp; }
   }
 }
