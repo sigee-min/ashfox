@@ -181,11 +181,14 @@ const buildStairGates = (circ: CirculationResult): readonly StructureAuditGate[]
 
 const blankWallGate = (facade: ReturnType<typeof analyzeFacade>): StructureAuditGate => {
   const bw = facade.blankWall;
+  const failMsg = bw.isBlankGable
+    ? `Blank unarticulated ${bw.material} gable triangle (${bw.rectW}x${bw.rectH}, ${bw.area} blocks) on ${bw.direction} elevation.`
+    : `Large blank ${bw.material} exterior wall expanse (${bw.rectW}x${bw.rectH} rect, ${bw.area} blocks) on ${bw.direction} elevation.`;
   return makeGate(
     'max_blank_exterior_wall',
     !bw.exceeded,
     bw.exceeded
-      ? `Large blank ${bw.material} exterior wall expanse (${bw.rectW}x${bw.rectH} rect, ${bw.area} blocks) on ${bw.direction} elevation.`
+      ? failMsg
       : `All exterior wall and gable elevations are broken up (max blank ${bw.rectW}x${bw.rectH}).`,
     bw.exceeded ? [bw.direction] : [],
     'Articulate large blank sidewalls and gables with windows, recessed timber framing, pilasters, or corner quoins.',
@@ -371,6 +374,7 @@ export const evaluateStructureQuality = (
     enc.topCoverY,
     enc.interiorMask,
     mesh?.trimCount ?? 0,
+    mesh?.articulatedGables,
   );
   const counts = collectMaterialCounts(grid, paletteMeta);
   const litInteriorRatio = computeLitInteriorRatio(grid, paletteMeta, enc.interiorMask, lighting);

@@ -7,7 +7,7 @@ import {
   parseWorldSource,
 } from '../../src';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
-import { paintPlanks } from '../../src/compiler/structure/tiles/tilePalette';
+import { synthesizeProceduralStructureTile } from '../../src/textures/procedural/structure';
 
 const WORLD_SRC = `ashfox 1
 world settings_probe {
@@ -59,15 +59,22 @@ assert.equal(
   'overriding normalStrength alters atlas normal bytes',
 );
 
-// 4. Procedural structure tile builder stays capped and honors groundContrastMax.
-const calmPlanks = paintPlanks('#9b734e', 3, 0, false, DEFAULT_ASHFOX_SETTINGS.blocks);
-const vividPlanks = paintPlanks('#9b734e', 3, 0, false, {
+// 4. Procedural structure tile synthesizer honors normalStrength and tilePx settings.
+const calmPlanks = synthesizeProceduralStructureTile(
+  'oak_planks',
+  128,
+  3,
+  0,
+  DEFAULT_ASHFOX_SETTINGS.blocks,
+);
+const vividPlanks = synthesizeProceduralStructureTile('oak_planks', 128, 3, 0, {
   ...DEFAULT_ASHFOX_SETTINGS.blocks,
-  groundContrastMax: 0.35,
+  normalStrength: 0.7,
 });
-assert.notDeepEqual(
-  calmPlanks.map((x) => x.color),
-  vividPlanks.map((x) => x.color),
+assert.equal(
+  Buffer.from(calmPlanks.normals.buffer).equals(Buffer.from(vividPlanks.normals.buffer)),
+  false,
+  'overriding normalStrength alters structure tile normal bytes',
 );
 
 console.log('worldsettings tests ok');

@@ -330,6 +330,7 @@ export const emitArchitecturalTrims = (
   ctx: MeshCtx,
   scratch: NonFullScratch,
   profile: TrimProfile = resolveStructureTrimProfile(ctx.grid),
+  articulatedGables?: Set<string>,
 ): number => {
   const t: TrimCtx = { ctx, scratch, profile };
   const beltLevels = collectBeltCourseLevels(ctx.grid);
@@ -342,7 +343,7 @@ export const emitArchitecturalTrims = (
     emitFloorBeltCourses(t, beltLevels) +
     emitJettyCorbels(t) +
     emitWindowAndDoorTrims(t) +
-    emitGableWindows(t) +
+    emitGableWindows(t, articulatedGables) +
     emitEntryCanopies(t) +
     emitRoofEavesAndBargeboards(t) +
     emitRoofCrowns(t) +

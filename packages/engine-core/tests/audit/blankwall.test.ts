@@ -186,7 +186,52 @@ const testCheckerboardElevationBoundedPerformance = (): void => {
   assert.ok(elapsedMs < 500, `Expected checkerboard blankWall scan < 500ms, got ${elapsedMs}ms`);
 };
 
+const testBlankUnarticulatedGableTriangleFails = (): void => {
+  // Pitched gable end (z=1 and z=6) with ground floor door/windows but blank upper gable triangle.
+  const g = makeGrid([11, 10, 8]);
+  fillBox(g.set, [1, 0, 1], [9, 0, 6], 'minecraft:cobblestone');
+  fillBox(g.set, [1, 1, 1], [9, 3, 6], 'minecraft:white_terracotta');
+  fillBox(g.set, [2, 1, 2], [8, 3, 5], 'minecraft:air');
+  g.set(5, 1, 1, 'minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]');
+  g.set(5, 2, 1, 'minecraft:oak_door[facing=north,half=upper,hinge=left,open=false]');
+  g.set(3, 2, 1, 'minecraft:glass_pane');
+  g.set(7, 2, 1, 'minecraft:glass_pane');
+  g.set(3, 2, 6, 'minecraft:glass_pane');
+  g.set(7, 2, 6, 'minecraft:glass_pane');
+  for (let row = 0; row < 4; row += 1) {
+    const y = 4 + row;
+    const lx = 1 + row;
+    const rx = 9 - row;
+    for (let z = 1; z <= 6; z += 1) {
+      g.set(lx, y, z, 'minecraft:spruce_stairs[facing=east]');
+      g.set(rx, y, z, 'minecraft:spruce_stairs[facing=west]');
+      if (z === 1 || z === 6) {
+        for (let x = lx + 1; x <= rx - 1; x += 1) g.set(x, y, z, 'minecraft:white_terracotta');
+      }
+    }
+  }
+  for (let z = 1; z <= 6; z += 1) g.set(5, 8, z, 'minecraft:spruce_slab');
+
+  const unarticulated = evaluateStructureQuality(g.grid, 0, emptyLighting([11, 10, 8]), emptyMesh);
+  const blankGate = gateById(unarticulated, 'max_blank_exterior_wall');
+  assert.equal(blankGate.passed, false);
+  assert.ok(blankGate.message.toLowerCase().includes('gable'), blankGate.message);
+
+  const articulated = evaluateStructureQuality(g.grid, 0, emptyLighting([11, 10, 8]), {
+    ...emptyMesh,
+    trimCount: 32,
+    articulatedGables: ['north:1', 'south:6'],
+  });
+  assert.equal(gateById(articulated, 'max_blank_exterior_wall').passed, true);
+
+  g.set(5, 5, 1, 'minecraft:glass_pane');
+  g.set(5, 5, 6, 'minecraft:glass_pane');
+  const windowed = evaluateStructureQuality(g.grid, 0, emptyLighting([11, 10, 8]), emptyMesh);
+  assert.equal(gateById(windowed, 'max_blank_exterior_wall').passed, true);
+};
+
 testMaxBlankExteriorWallGate();
 testSteppedComponentFindsQualifyingRect();
 testCheckerboardElevationBoundedPerformance();
+testBlankUnarticulatedGableTriangleFails();
 console.log('ashfox blank exterior wall audit test ok');

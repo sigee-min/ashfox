@@ -7,8 +7,6 @@ import { createCanonicalTextureRaster } from './textureRecipe/raster';
 export type NormalGrainKind =
   'clustered' | 'soft' | 'fur' | 'wood' | 'cloth' | 'brushed' | 'stone' | 'none';
 
-export type NormalPatternKind = 'brick' | 'plank' | 'tile' | 'seam' | 'none';
-
 export interface NormalRegionBounds {
   readonly x: number;
   readonly y: number;
@@ -78,34 +76,6 @@ export const grainHeightOffset = (
   const coarse = coherent01(point, [2, 2, 2], seed, 211) - 0.5;
   const fine = coherent01(point, [1, 1, 1], seed, 307) - 0.5;
   return coarse * 0.44 + fine * 0.24;
-};
-
-/** Compute deterministic height offset in [-0.3, +0.15] for structural patterns. */
-export const patternHeightOffset = (
-  lx: number,
-  ly: number,
-  width: number,
-  height: number,
-  pattern: NormalPatternKind,
-): number => {
-  if (pattern === 'none') return 0;
-  if (pattern === 'seam') {
-    return lx === 0 || ly === 0 || lx === width - 1 || ly === height - 1 ? -0.24 : 0.06;
-  }
-  if (pattern === 'plank') {
-    const row = Math.floor(ly / 4);
-    const seamY = ly % 4 === 0;
-    const jointX = (lx + row * 5) % 8 === 0;
-    return seamY || jointX ? -0.26 : 0.08;
-  }
-  if (pattern === 'brick') {
-    const row = Math.floor(ly / 4);
-    const shift = (row & 1) * 4;
-    const mortar = ly % 4 === 0 || (lx + shift) % 8 === 0;
-    return mortar ? -0.28 : 0.1;
-  }
-  const grout = lx % 4 === 0 || ly % 4 === 0;
-  return grout ? -0.24 : 0.09;
 };
 
 const sampleClamped = (
