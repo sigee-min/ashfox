@@ -967,6 +967,19 @@
   transition: transform 360ms var(--ease-out);
 }
 
+.domain-visual:has(> img.specimen-poster.is-rendered) {
+  padding: 0;
+  background: #090b0f;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.domain-visual img.specimen-poster.is-rendered {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
+
 .domain-showcase-item:hover .domain-visual img {
   transform: scale(1.03);
 }

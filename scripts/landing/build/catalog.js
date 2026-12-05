@@ -51,8 +51,11 @@ const buildSoundMetadata = (entry, asset, outDir) => {
 const resolveEntryMedia = (entry, asset, { outDir }) => {
   if (GLB_DOMAINS.has(entry.domain) || entry.domain === 'world') {
     const meta = asset.worldMeta || inspectGlbMeta(asset.bytes);
-    const thumbBytes = writeSpecimenCardSvg(outDir, entry, meta);
-    const thumbHref = withVersion(`/media/catalog/thumbs/${entry.slug}.svg`, thumbBytes);
+    const pngPath = path.join(outDir, 'thumbs', `${entry.slug}.png`);
+    const hasPng = fs.existsSync(pngPath);
+    const thumbBytes = hasPng ? fs.readFileSync(pngPath) : writeSpecimenCardSvg(outDir, entry, meta);
+    const thumbExt = hasPng ? 'png' : 'svg';
+    const thumbHref = withVersion(`/media/catalog/thumbs/${entry.slug}.${thumbExt}`, thumbBytes);
     return {
       meta,
       specs: formatGlbSpecs(entry, meta),
@@ -108,6 +111,7 @@ const buildEntryRecord = (entry, compiled, paths) => {
     meta: media.meta,
     ...(media.peaks ? { peaks: media.peaks } : {}),
     ...(media.alternatePeaks ? { alternatePeaks: media.alternatePeaks } : {}),
+    ...(entry.peakTimeSec !== undefined ? { peakTimeSec: entry.peakTimeSec } : {}),
     sourcePath: entry.sourcePath,
     sourceHref: entry.sourceHref,
     outputHref: withVersion(entry.outputHref, asset.bytes),
@@ -142,7 +146,20 @@ const attachWorldStructures = (catalog, compiled) => {
   }
 };
 
+const applyRenderedThumbnails = (catalog, outDir) => {
+  for (const record of catalog) {
+    if (!GLB_DOMAINS.has(record.domain) && record.domain !== 'world') continue;
+    const pngPath = path.join(outDir, 'thumbs', `${record.slug}.png`);
+    if (!fs.existsSync(pngPath)) continue;
+    const bytes = fs.readFileSync(pngPath);
+    const href = withVersion(`/media/catalog/thumbs/${record.slug}.png`, bytes);
+    record.thumbHref = href;
+    record.previewHref = href;
+  }
+};
+
 module.exports = {
+  applyRenderedThumbnails,
   attachWorldStructures,
   buildEntryRecord,
   withVersion,

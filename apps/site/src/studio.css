@@ -187,6 +187,10 @@
   object-fit: contain;
 }
 
+.card-thumb img.thumb-3d.is-rendered {
+  object-fit: cover;
+}
+
 .card-thumb img.thumb-pixel {
   width: 58%;
   height: 58%;

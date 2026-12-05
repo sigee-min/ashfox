@@ -3,12 +3,34 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { ASSET_CATALOG } = require('../catalog.js');
-const { collectExportDirectories, listShowcaseWorkspaces } = require('../workspaces.js');
+const {
+  collectExportDirectories,
+  ensureCliBuilt,
+  listShowcaseWorkspaces,
+} = require('../workspaces.js');
 const { inspectGlbMeta } = require('./inspect');
 
 const GLB_DOMAINS = new Set(['model', 'structure', 'vfx']);
 
-const collectWorldPackage = (dir, expId, outputRelDir) => {
+const readWorldVistaConfig = (sourceFilePath) => {
+  if (!sourceFilePath || !fs.existsSync(sourceFilePath)) return null;
+  const source = fs.readFileSync(sourceFilePath, 'utf8');
+  const edgeMatch = /\bedge\s*=\s*(ocean|landlocked)\b/u.exec(source);
+  const vistaMatch = /\bpreview\s+vista\s*\{([^}]*)\}/u.exec(source);
+  const vistaBody = vistaMatch ? vistaMatch[1] : '';
+  const readNum = (key) => {
+    const m = new RegExp(`\\b${key}\\s*=\\s*(-?\\d+(?:\\.\\d+)?)`, 'u').exec(vistaBody);
+    return m ? Number(m[1]) : undefined;
+  };
+  return {
+    edge: edgeMatch ? edgeMatch[1] : 'ocean',
+    ...(readNum('azimuth') !== undefined ? { azimuth: readNum('azimuth') } : {}),
+    ...(readNum('elevation') !== undefined ? { elevation: readNum('elevation') } : {}),
+    ...(readNum('zoom') !== undefined ? { zoom: readNum('zoom') } : {}),
+  };
+};
+
+const collectWorldPackage = (dir, expId, outputRelDir, sourceFilePath) => {
   const manifestRel = `${expId}.world.json`;
   const manifestBytes = fs.readFileSync(path.join(dir, manifestRel));
   const manifest = JSON.parse(manifestBytes.toString('utf8'));
@@ -52,6 +74,7 @@ const collectWorldPackage = (dir, expId, outputRelDir) => {
       (manifest.settlements || []).flatMap((s) => (s.placements || []).map((p) => p.structure)),
     ),
   ].sort();
+  const vista = readWorldVistaConfig(sourceFilePath);
   return {
     bytes: manifestBytes,
     extraFiles,
@@ -64,6 +87,7 @@ const collectWorldPackage = (dir, expId, outputRelDir) => {
       chunks: (manifest.chunks || []).length,
       worldSize: manifest.size || 256,
       byteLength: totalGlbBytes + manifestBytes.byteLength,
+      ...(vista ? { vista } : {}),
     },
   };
 };
@@ -81,6 +105,7 @@ const syncWorkspaceCaches = (root, temp, workspaces) => {
 };
 
 const compileAllAssets = async (root, temp) => {
+  ensureCliBuilt(root);
   const showcaseRoot = path.join(root, 'showcase');
   fs.cpSync(showcaseRoot, path.join(temp, 'showcase'), {
     recursive: true,
@@ -99,9 +124,28 @@ const compileAllAssets = async (root, temp) => {
     const dir = byId.get(expId);
     if (!dir) throw new Error(`Missing showcase export ${expId} for ${entry.id}`);
     if (GLB_DOMAINS.has(entry.domain)) {
-      compiled.set(entry.id, { bytes: fs.readFileSync(path.join(dir, `${expId}.glb`)) });
+      const extraFiles = [];
+      if (entry.domain === 'structure') {
+        const structJsonPath = path.join(dir, `${expId}.structure.json`);
+        if (fs.existsSync(structJsonPath)) {
+          const outRel = entry.outputFile.replace(/\.glb$/u, '.structure.json');
+          extraFiles.push({ outPath: outRel, bytes: fs.readFileSync(structJsonPath) });
+        }
+      }
+      compiled.set(entry.id, {
+        bytes: fs.readFileSync(path.join(dir, `${expId}.glb`)),
+        extraFiles,
+      });
     } else if (entry.domain === 'world') {
-      compiled.set(entry.id, collectWorldPackage(dir, expId, path.posix.dirname(entry.outputFile)));
+      compiled.set(
+        entry.id,
+        collectWorldPackage(
+          dir,
+          expId,
+          path.posix.dirname(entry.outputFile),
+          entry.sourcePath ? path.join(root, entry.sourcePath) : null,
+        ),
+      );
     } else if (entry.domain === 'sprite' || entry.domain === 'tile') {
       const spriteJsonPath = path.join(dir, `${expId}.sprite.json`);
       const spriteJson = fs.existsSync(spriteJsonPath)

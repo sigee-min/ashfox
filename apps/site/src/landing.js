@@ -142,9 +142,27 @@ const initScrollReveal = () => {
   for (const el of nodes) io.observe(el);
 };
 
+const initThumbRefresh = () => {
+  if (!document.querySelector('img[data-thumb-src]')) return;
+  const start = () => {
+    if (window.ashfoxViewer?.observeThumbnails) {
+      window.ashfoxViewer.observeThumbnails(document);
+      return true;
+    }
+    return false;
+  };
+  if (start()) return;
+  let attempts = 0;
+  const timer = window.setInterval(() => {
+    attempts += 1;
+    if (start() || attempts >= 60) window.clearInterval(timer);
+  }, 50);
+};
+
 initHeroKineticTitle();
 initHeroAtmosphere();
 initEngineShowcase();
 initLiveDiffPlayground();
 initDragCue();
 initScrollReveal();
+initThumbRefresh();
