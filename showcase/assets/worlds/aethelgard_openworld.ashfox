@@ -87,7 +87,6 @@ world aethelgard_openworld {
     buildings {
       dungeon_gate as east_arch { facing = west; }
       thatch_cottage as harbor_watch;
-      timber_house as harbor_customs;
     }
   }
 

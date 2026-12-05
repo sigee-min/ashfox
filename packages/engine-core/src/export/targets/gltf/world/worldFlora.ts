@@ -93,9 +93,11 @@ interface FloraEmitTarget {
   readonly colors: ReturnType<typeof createVertexColorWriter>;
 }
 
-const SPHERICAL_NORM_LEN = Math.hypot(0.2, 0.98);
+const SPHERICAL_FACE_BIAS = 0.04;
+const SPHERICAL_NORM_LEN = Math.hypot(0.2, 0.98, SPHERICAL_FACE_BIAS);
 const SPHERICAL_NY = 0.98 / SPHERICAL_NORM_LEN;
 const SPHERICAL_RADIAL = 0.2 / SPHERICAL_NORM_LEN;
+const SPHERICAL_FACE = SPHERICAL_FACE_BIAS / SPHERICAL_NORM_LEN;
 
 const appendCrossedQuads = (
   dst: FloraEmitTarget,
@@ -117,6 +119,8 @@ const appendCrossedQuads = (
     const dz = sa * width * 0.5;
     const nx = ca * SPHERICAL_RADIAL;
     const nz = sa * SPHERICAL_RADIAL;
+    const fx = -sa * SPHERICAL_FACE;
+    const fz = ca * SPHERICAL_FACE;
     const base = dst.positions.length / 3;
     dst.positions.push(
       cx - dx,
@@ -133,18 +137,18 @@ const appendCrossedQuads = (
       cz - dz,
     );
     dst.normals.push(
-      -nx,
+      -nx + fx,
       SPHERICAL_NY,
-      -nz,
-      nx,
+      -nz + fz,
+      nx + fx,
       SPHERICAL_NY,
-      nz,
-      nx,
+      nz + fz,
+      nx + fx,
       SPHERICAL_NY,
-      nz,
-      -nx,
+      nz + fz,
+      -nx + fx,
       SPHERICAL_NY,
-      -nz,
+      -nz + fz,
     );
     dst.uvs.push(u0, v1, u1, v1, u1, v0, u0, v0);
     dst.uv1.push(0, 0, 0, 0, 0, 1, 0, 1);

@@ -51,15 +51,15 @@ world frostspire_basin {
 
   settlement greenvale {
     at = (-56, 46);
-    radius = 22;
-    safe_zone = 26;
-    flatten { blend = 14; }
+    radius = 24;
+    safe_zone = 28;
+    flatten { blend = 14; elevation = 7; }
     plan = main_street;
     center = well;
     dressing = high;
     buildings {
-      tavern as north_tavern { offset = (-10, 0, -4); facing = south; }
-      blacksmith as vale_forge { offset = (8, 0, 4); facing = west; }
+      tavern as north_tavern { offset = (-14, 0, -6); facing = south; }
+      blacksmith as vale_forge { offset = (12, 0, 4); facing = west; }
       storybook_cottage as vale_cottage;
     }
   }

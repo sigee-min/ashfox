@@ -346,10 +346,14 @@ const buildDoorLane = (
   if (!env.lockedPads[doorIdx] && !isWetCell(env, doorIdx)) {
     env.heights[doorIdx] = entry.placement.padElevation;
   }
+  const waypoints =
+    Math.hypot(start[0] - village.plazaCenter[0], start[1] - village.plazaCenter[1]) >= 2
+      ? [village.plazaCenter, start, entry.doorThreshold]
+      : [village.plazaCenter, entry.doorThreshold];
   const routed = routeAndGradePath({
     name: id,
     kind: 'road',
-    waypoints: [start, entry.doorThreshold],
+    waypoints,
     width: 2.5,
     maxSlope: 0.36,
     gradeTerrain: true,

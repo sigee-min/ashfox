@@ -247,7 +247,7 @@ const emitVoxelFace = (
     const [ra, rb] = faceSubRectUv(lu, lv, cell, face.d, grid.size, role, orient);
     draft.uvs.push(u0 + du * ra, v0 + dv * rb);
     const rawAo = VOXEL_AO_CURVE[ao[i]!]!;
-    const aoFactor = isLeaf ? 0.65 + 0.35 * rawAo : 0.5 + 0.5 * rawAo;
+    const aoFactor = isLeaf ? 0.68 + 0.32 * rawAo : rawAo;
     draft.colors.corner(albedo, aoFactor);
   });
   const quad = aoQuadFlip(ao[0]!, ao[1]!, ao[2]!, ao[3]!) ? [0, 1, 3, 1, 2, 3] : [0, 1, 2, 0, 2, 3];

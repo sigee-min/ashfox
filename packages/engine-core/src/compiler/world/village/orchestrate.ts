@@ -101,6 +101,7 @@ export const finalizeDeclarativeVillages = (
       s.village.lanes,
       s.village.exclusionMasks,
       roads,
+      settlements,
     );
     return {
       ...s,

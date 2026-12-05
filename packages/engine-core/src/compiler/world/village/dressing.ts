@@ -102,7 +102,7 @@ const hitsVillageEntry = (
 ): boolean =>
   entries.some(
     (e) =>
-      isPointInPlacement(e.placement, wx, wz, propRad + 0.7) ||
+      isPointInPlacement(e.placement, wx, wz, Math.max(propRad + 0.7, 1.6)) ||
       Math.hypot(wx - e.doorThreshold[0], wz - e.doorThreshold[1]) < 2.4 + propRad,
   );
 
@@ -137,27 +137,17 @@ const tryAddProp = (
     readonly allowPlaza?: boolean;
   },
 ): boolean => {
-  if (
-    !isClearSpot(
-      ctx,
-      spec.pos[0],
-      spec.pos[1],
-      spec.radius,
-      spec.kind,
-      spec.allowCenter,
-      spec.allowPlaza,
-    )
-  ) {
+  const rx = Math.round(spec.pos[0] * 2) / 2;
+  const rz = Math.round(spec.pos[1] * 2) / 2;
+  if (!isClearSpot(ctx, rx, rz, spec.radius, spec.kind, spec.allowCenter, spec.allowPlaza)) {
     return false;
   }
-  const y = Math.round(
-    sampleGridBilinear(ctx.env.heights, ctx.env.gridSize, ctx.env.size, spec.pos[0], spec.pos[1]),
-  );
+  const y = Math.round(sampleGridBilinear(ctx.env.heights, ctx.env.gridSize, ctx.env.size, rx, rz));
   ctx.props.push({
     id: spec.id,
     kind: spec.kind,
     asset: spec.asset,
-    position: [Math.round(spec.pos[0] * 2) / 2, y, Math.round(spec.pos[1] * 2) / 2],
+    position: [rx, y, rz],
     facingDeg: spec.facingDeg,
     scale: spec.scale,
     ...(spec.emitsLight ? { emitsLight: true } : {}),
@@ -303,6 +293,7 @@ const createDressingContext = (
   lanes: readonly WorldCompiledLane[],
   laneMasks: readonly WorldVillageExclusionMask[],
   roads: readonly WorldCompiledRoad[],
+  allSettlements?: readonly WorldCompiledSettlement[],
 ): PropPlacementCtx => {
   const masks = [...buildParcelMasks(village), ...laneMasks];
   const villageSettlement: WorldCompiledSettlement = {
@@ -325,6 +316,9 @@ const createDressingContext = (
       exclusionMasks: masks,
     },
   };
+  const settlements = allSettlements
+    ? allSettlements.map((s) => (s.name === village.name ? villageSettlement : s))
+    : [villageSettlement];
   const landUse = buildWorldLandUseMask({
     gridSize: env.gridSize,
     size: env.size,
@@ -334,7 +328,7 @@ const createDressingContext = (
     riverMask: env.riverMask,
     waterLevel: env.waterLevel,
     roadMask: env.roadMask,
-    settlements: [villageSettlement],
+    settlements,
   });
   return { village, env, lanes, roads, landUse, props: [], masks };
 };
@@ -346,11 +340,12 @@ export const compileVillageDressing = (
   lanes: readonly WorldCompiledLane[],
   laneMasks: readonly WorldVillageExclusionMask[],
   roads: readonly WorldCompiledRoad[],
+  allSettlements?: readonly WorldCompiledSettlement[],
 ): {
   readonly props: readonly WorldVillageProp[];
   readonly exclusionMasks: readonly WorldVillageExclusionMask[];
 } => {
-  const ctx = createDressingContext(village, env, lanes, laneMasks, roads);
+  const ctx = createDressingContext(village, env, lanes, laneMasks, roads, allSettlements);
   placeCenterFeature(ctx);
   placeEntranceSignposts(ctx);
   placePlazaLanternsAndBenches(ctx);
