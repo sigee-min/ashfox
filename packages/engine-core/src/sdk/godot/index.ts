@@ -7,6 +7,7 @@ import { GD_INSTANCING_LINES } from './instancing';
 import { GD_SPRITE_LINES } from './sprite';
 import { GD_VFX_BLEND_FIELDS, GD_VFX_BLEND_LINES } from './vfxBlend';
 import { GD_WORLD_FIELDS, GD_WORLD_LINES } from './world';
+import { GD_WORLD_SKY_SHADER } from './worldAtmo';
 import { GD_WORLD_WATER_SHADER } from './worldWater';
 
 const GODOT_RUNTIME_LINES: readonly string[] = [
@@ -193,6 +194,11 @@ const emitGodotSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
       target: 'godot',
       fileName: 'ashfox_world_water.gdshader',
       content: GD_WORLD_WATER_SHADER,
+    }),
+    Object.freeze({
+      target: 'godot',
+      fileName: 'ashfox_world_sky.gdshader',
+      content: GD_WORLD_SKY_SHADER,
     }),
   ]);
 };

@@ -5,8 +5,11 @@ import { createStudioControls, createMotionController } from './viewer/controls.
 import { createLodController } from './viewer/lod.js';
 import { createViewerMounts } from './viewer/mounts.js';
 import { loadGlbFromCache } from './viewer/cache.js';
-import { isWorldManifestUrl, loadWorldFromManifestUrl } from './viewer/worldLoader.js';
-import { mountWorldWater } from './viewer/worldWater.js';
+import { loadWorldFromManifestUrl } from '../../packages/render-core/src/worldLoader.ts';
+
+const isWorldManifestUrl = (url) =>
+  typeof url === 'string' && url.split('?')[0].endsWith('.world.json');
+import { mountWorldWater } from '../../packages/render-core/src/worldWater.ts';
 import { createGameSession } from '../../showcase/demo/platform/session.js';
 import * as gameRegistry from '../../showcase/demo/games/index.js';
 
@@ -284,6 +287,7 @@ const createStudioController = (host, initialOptions = {}) => {
             onProgress,
             signal: abortCtrl.signal,
             structures: opts.structures,
+            loadGlb: loadGlbFromCache,
           })
         : await loadGlbFromCache(src, { onProgress, signal: abortCtrl.signal });
       if (disposed || seq !== loadSeq) return null;
@@ -383,6 +387,7 @@ const createStudioController = (host, initialOptions = {}) => {
     const gameTicked = activeGame ? activeGame.update(frameDelta) : false;
     const cam = activeCamera();
     if (worldWater) worldWater.update(delta, stage.getWaterEnv?.());
+    currentModel?.userData?.updateFlora?.(delta);
     stage.update(cam, delta);
     if (lod.update(cam.position)) emitState();
     draw(cam);

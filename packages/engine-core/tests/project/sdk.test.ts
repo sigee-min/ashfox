@@ -107,11 +107,16 @@ const SAMPLE_MANIFEST: SdkManifestInput = {
   );
   assert.deepEqual(
     first.unity.map((f) => f.fileName),
-    ['AshfoxRuntime.cs', 'AshfoxAssetActor.cs', 'AshfoxWorldWater.shader'],
+    ['AshfoxRuntime.cs', 'AshfoxAssetActor.cs', 'AshfoxWorldWater.shader', 'AshfoxWorldSky.shader'],
   );
   assert.deepEqual(
     first.godot.map((f) => f.fileName),
-    ['ashfox_runtime.gd', 'ashfox_actor.gd', 'ashfox_world_water.gdshader'],
+    [
+      'ashfox_runtime.gd',
+      'ashfox_actor.gd',
+      'ashfox_world_water.gdshader',
+      'ashfox_world_sky.gdshader',
+    ],
   );
 }
 
@@ -188,6 +193,10 @@ const compileGeneratedThree = (): void => {
       ],
       'three/examples/jsm/libs/meshopt_decoder.module.js': [
         'node_modules/@types/three/examples/jsm/libs/meshopt_decoder.module.d.ts',
+      ],
+      'three/examples/jsm/csm/CSM.js': ['node_modules/@types/three/examples/jsm/csm/CSM.d.ts'],
+      'three/examples/jsm/postprocessing/*': [
+        'node_modules/@types/three/examples/jsm/postprocessing/*',
       ],
       'meshoptimizer/decoder': ['node_modules/meshoptimizer/meshopt_decoder.d.ts'],
     },

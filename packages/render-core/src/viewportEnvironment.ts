@@ -64,7 +64,7 @@ export const createViewportEnvironment = (id: ViewportEnvironmentId): ViewportEn
 
 const STUDIO_ENVIRONMENT_INTENSITY = 0.52;
 
-export const STUDIO_RENDERER_CONFIG = Object.freeze({
+const STUDIO_RENDERER_CONFIG = Object.freeze({
   toneMapping: THREE.NeutralToneMapping,
   toneMappingExposure: 0.9,
 });

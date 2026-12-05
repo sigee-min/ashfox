@@ -13,6 +13,7 @@ const {
   sourceSizeHistoryViolations,
   sourceSizeRatchetViolations,
   topLevelLetViolations,
+  viewerPrivilegeViolations,
 } = require('./architecture');
 const {
   codeFileStemViolations,
@@ -458,6 +459,30 @@ try {
     disableDirectiveViolations(fitnessFixtureRoot),
     [{ file: 'packages/demo/bad.ts', line: 1 }],
     'disable directive gate catches lint suppression comments',
+  );
+  const badViewerFile = path.join(fitnessFixtureRoot, 'scripts/landing/viewer/bad.js');
+  const badSiteFile = path.join(fitnessFixtureRoot, 'apps/site/src/bad.js');
+  const okViewerFile = path.join(fitnessFixtureRoot, 'scripts/landing/viewer/ok.js');
+  fs.mkdirSync(path.dirname(badViewerFile), { recursive: true });
+  fs.writeFileSync(
+    badViewerFile,
+    'const m = new THREE.ShaderMaterial({});\nmat.onBeforeCompile = () => {};\n',
+  );
+  fs.writeFileSync(
+    badSiteFile,
+    'const c = new EffectComposer(r);\nconst g = new GTAOPass(s, cam);\nconst gl = "gl_FragColor";\n',
+  );
+  fs.writeFileSync(okViewerFile, 'export const mount = () => true;\n');
+  assert.deepEqual(
+    viewerPrivilegeViolations(fitnessFixtureRoot),
+    [
+      { file: 'scripts/landing/viewer/bad.js', line: 1, token: 'ShaderMaterial' },
+      { file: 'scripts/landing/viewer/bad.js', line: 2, token: 'onBeforeCompile' },
+      { file: 'apps/site/src/bad.js', line: 1, token: 'EffectComposer' },
+      { file: 'apps/site/src/bad.js', line: 2, token: 'GTAOPass' },
+      { file: 'apps/site/src/bad.js', line: 3, token: 'gl_FragColor' },
+    ],
+    'viewer privilege gate forbids bespoke shaders, post passes, onBeforeCompile, and inline GLSL in viewer/site',
   );
 } finally {
   fs.rmSync(fitnessFixtureRoot, { recursive: true, force: true });

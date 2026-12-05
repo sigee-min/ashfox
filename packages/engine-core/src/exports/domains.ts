@@ -105,5 +105,5 @@ export {
   resolveWorldCameraFraming,
   type WorldCameraOptions,
 } from '../export/targets/gltf/world/worldQaCam';
-export { WORLD_WATER_FRAGMENT_GLSL, WORLD_WATER_VERTEX_GLSL } from '../sdk/three/worldWater';
+export * from './worldSdk';
 export { evaluateWorldAudit } from '../audit/world';

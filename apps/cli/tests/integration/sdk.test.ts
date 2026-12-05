@@ -94,10 +94,12 @@ const main = (): void => {
     assert.deepEqual(filesA, [
       'AshfoxAssetActor.cs',
       'AshfoxRuntime.cs',
+      'AshfoxWorldSky.shader',
       'AshfoxWorldWater.shader',
       'ashfox-three.ts',
       'ashfox_actor.gd',
       'ashfox_runtime.gd',
+      'ashfox_world_sky.gdshader',
       'ashfox_world_water.gdshader',
     ]);
     const threeTextA = fs.readFileSync(path.join(sdkDir, 'ashfox-three.ts'), 'utf8');
@@ -127,6 +129,7 @@ const main = (): void => {
       'ashfox-three.ts',
       'ashfox_actor.gd',
       'ashfox_runtime.gd',
+      'ashfox_world_sky.gdshader',
       'ashfox_world_water.gdshader',
     ]);
 

@@ -5,9 +5,12 @@ const { compareText } = require('../shared');
 
 const SCRIPT_AND_SITE_ROOTS = ['apps/site/src', 'apps/site/scripts', 'scripts'];
 const SOURCE_ROOTS = ['packages', 'apps', 'scripts'];
+const VIEWER_PRIVILEGE_ROOTS = ['scripts/landing/viewer', 'apps/site'];
 const CODE_EXTENSIONS = /\.(?:[cm]?js|tsx?)$/u;
 const SKIP_DIRS = new Set(['dist', 'node_modules']);
 const DISABLE_DIRECTIVE = new RegExp(`\\beslint-${'disable'}(?:-next-line|-line)?\\b`);
+const VIEWER_PRIVILEGE_PATTERN =
+  /\b(?:ShaderMaterial|EffectComposer|GTAOPass|UnrealBloomPass|ShaderPass|onBeforeCompile|gl_FragColor|gl_Position)\b/u;
 const SCOPED_LET_PREFIXES = [
   'packages/engine-core/src/compiler/',
   'packages/engine-core/src/export/',
@@ -83,8 +86,23 @@ const disableDirectiveViolations = (repoRoot) => {
   return violations;
 };
 
+const viewerPrivilegeViolations = (repoRoot) => {
+  const violations = [];
+  for (const relRoot of VIEWER_PRIVILEGE_ROOTS) {
+    for (const { abs, rel } of walkCodeFiles(path.join(repoRoot, relRoot), repoRoot)) {
+      const lines = fs.readFileSync(abs, 'utf8').split('\n');
+      for (let i = 0; i < lines.length; i += 1) {
+        const match = VIEWER_PRIVILEGE_PATTERN.exec(lines[i]);
+        if (match) violations.push({ file: rel, line: i + 1, token: match[0] });
+      }
+    }
+  }
+  return violations;
+};
+
 module.exports = {
   disableDirectiveViolations,
   scriptAndSiteLineViolations,
   topLevelLetViolations,
+  viewerPrivilegeViolations,
 };

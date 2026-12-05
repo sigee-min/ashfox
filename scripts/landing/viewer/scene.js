@@ -3,8 +3,8 @@ import {
   STUDIO_LIGHTING_PROFILE,
   addViewportLighting,
 } from '../../../packages/render-core/src/viewportEnvironment.ts';
-import { createWorldAtmosphere } from './worldAtmosphere.js';
-import { createWorldPost } from './worldPost.js';
+import { createWorldAtmosphere } from '../../../packages/render-core/src/worldAtmo.ts';
+import { createWorldPost } from '../../../packages/render-core/src/worldPost.ts';
 
 const BACKDROP_CONFIG = Object.freeze({
   obsidian: {
