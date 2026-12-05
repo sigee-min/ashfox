@@ -33,13 +33,13 @@ t=(#e3d2b8,#efe2cc,#fcf2e3);
 chest_tan=(#a36f4d,#b57d59,#c78d67);
 n=(#211c1b,#2b2422,#362e2b);
 k=#1a1513;
-g=#fcf5e8;
-a=#c47c38;
+g=#ede6da;
+a=#664226;
 b=#5c3824;
 }
-stamp en{pixels=".bb....bb./kgk....kgk/kak....kak/kkk....kkk";k=k;g=g;a=a;b=b;}
+stamp en{pixels=".bb....bb./kwa....awk/kka....akk/kkk....kkk";k=k;w=g;a=a;b=b;}
 stamp eb{pixels="........../........../........../kkk....kkk";k=k;}
-stamp ea{pixels="bb......bb/kgk....kgk/ak......ka/kkk....kkk";k=k;g=g;a=a;b=b;}
+stamp ea{pixels="bb......bb/kwa....awk/kaa....aak/kkk....kkk";k=k;w=g;a=a;b=b;}
 stamp bt{pixels="t..t/t..t";t=t;}
 chart pelvis box{fill=c;roughness=0.88;grain=none;pattern gradient{to=m;axis=y;space=local;soft=0.16;}pattern ao{strength=0.30;radius=0.9u;}}
 chart spine box{fill=c;roughness=0.88;grain=none;pattern gradient{to=m;axis=y;space=local;soft=0.16;}pattern ao{strength=0.30;radius=0.9u;}}

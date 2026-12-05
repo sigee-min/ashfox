@@ -59,10 +59,10 @@ export interface ChartPbrGridEntry {
 const GRAIN_NORMAL_DEFAULT: Readonly<Record<GrainMode, number>> = {
   clustered: 0.3,
   wood: 0.26,
-  brushed: 0.24,
-  fur: 0.24,
-  cloth: 0.22,
-  soft: 0,
+  brushed: 0.26,
+  fur: 0.26,
+  cloth: 0.24,
+  soft: 0.1,
   none: 0,
 };
 
@@ -150,9 +150,10 @@ export const readPbrProperties = (
 };
 
 const hasCurvature = (entry: ChartPbrGridEntry): boolean => {
-  if (entry.pbr.edgeWear <= 0 || entry.curvature === undefined) return false;
-  for (let i = 0; i < entry.curvature.convex.length; i += 1) {
-    if (entry.curvature.convex[i]! > 0 || entry.curvature.concave[i]! > 0) return true;
+  if (entry.curvature === undefined) return false;
+  for (let i = 0; i < entry.curvature.concave.length; i += 1) {
+    if (entry.curvature.concave[i]! > 0) return true;
+    if (entry.pbr.edgeWear > 0 && entry.curvature.convex[i]! > 0) return true;
   }
   return false;
 };
@@ -221,6 +222,13 @@ const extrudePbrBorder = (
   }
 };
 
+const microRoughnessJitter = (x: number, y: number, seed: number): number => {
+  let h = (Math.imul(x + 11, 0x9e3779b1) ^ Math.imul(y + 23, 0x85ebca6b) ^ seed) >>> 0;
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x2c1b3c6d) >>> 0;
+  return (((h ^ (h >>> 12)) & 0xff) / 255 - 0.5) * 0.7;
+};
+
 const paintChartPbrPixels = (
   rgba: Uint8Array,
   atlasWidth: number,
@@ -239,7 +247,10 @@ const paintChartPbrPixels = (
       const aoStep = entry.grid.ao[src] ?? 0;
       const tone = entry.grid.tones[src] ?? 2;
       const mod =
-        ((2 - tone) * 0.5 + aoStep * 0.35 - edgeProximity(x, y, entry.width, entry.height) * 0.15) *
+        ((2 - tone) * 0.45 +
+          aoStep * 0.35 +
+          microRoughnessJitter(x, y, entry.seed) -
+          edgeProximity(x, y, entry.width, entry.height) * 0.15) *
         roughnessVariation;
       const varied = roughness + mod;
       const convex = entry.curvature?.convex[src] ?? 0;

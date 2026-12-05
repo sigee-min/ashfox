@@ -54,19 +54,23 @@ export const grainHeightOffset = (
 ): number => {
   if (grain === 'none') return 0;
   if (grain === 'cloth') {
-    const weave = (lx & 1) === (ly & 1) ? 0.16 : -0.16;
-    return weave + (coherent01(point, [2, 2, 2], seed, 701) - 0.5) * 0.24;
+    const weave = (lx & 1) === (ly & 1) ? 0.18 : -0.18;
+    const fold = (coherent01(point, [3, 3, 3], seed, 709) - 0.5) * 0.2;
+    return weave + (coherent01(point, [2, 2, 2], seed, 701) - 0.5) * 0.22 + fold;
   }
   if (grain === 'brushed') {
     const streak = coherent01(point, [4, 1, 4], seed, 809) - 0.5;
-    return streak * 0.45 + ((ly & 1) === 0 ? 0.05 : -0.05);
+    const scratch = (coherent01(point, [3, 1, 1], seed, 821) - 0.5) * 0.14;
+    return streak * 0.48 + scratch + ((ly & 1) === 0 ? 0.06 : -0.06);
   }
   if (grain === 'wood') {
     const fiber = coherent01(point, [4, 1, 4], seed, 601) - 0.5;
     return fiber * 0.48 + Math.sin((point[0] + point[2]) * 1.4 + ly * 0.2) * 0.12;
   }
   if (grain === 'fur') {
-    return (coherent01(point, [1, 3, 1], seed, 503) - 0.5) * 0.55;
+    const strand = (coherent01(point, [1, 3, 1], seed, 503) - 0.5) * 0.42;
+    const tuft = (coherent01(point, [2, 2, 2], seed, 509) - 0.5) * 0.28;
+    return strand + tuft;
   }
   if (grain === 'soft') {
     return (coherent01(point, [3, 3, 3], seed, 419) - 0.5) * 0.35;

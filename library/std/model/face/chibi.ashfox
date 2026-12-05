@@ -25,12 +25,12 @@ background_alpha=0;
 palette{
 void=#000000;
 skin=(#ecb696,#f2be9d,#f7c7a8);
-lash=#261a20;
-iris=#2d62b5;
-iris_light=#5fa0ff;
-glint=#ffffff;
-blush=#ed95a2;
-hurt_red=#d94646;
+lash=#24191d;
+iris=#2f4b66;
+iris_light=#486a88;
+glint=#f0e8dc;
+blush=#e696a0;
+hurt_red=#c94646;
 }
 stamp eyes_neutral{
 pixels="lll....lll/wgl....lgw/wii....iiw/b........b";

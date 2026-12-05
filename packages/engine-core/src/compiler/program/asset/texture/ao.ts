@@ -229,7 +229,7 @@ const bentAoAtTexel = (
   nearby: readonly SceneObb[],
   radius: number,
 ): number => {
-  const step = 0.25;
+  const step = 0.2;
   const px = surface.point[0] + surface.normal[0] * step;
   const py = surface.point[1] + surface.normal[1] * step;
   const pz = surface.point[2] + surface.normal[2] * step;
@@ -254,7 +254,7 @@ export const computeBentAoForChart = (
   if (scene === undefined || sampleBudget(regions, 6) === null) return undefined;
   const owner = scene.byChart.get(chartKey)?.[0];
   if (owner === undefined) return undefined;
-  const radius = 1.5;
+  const radius = 1.6;
   const nearby = filterNearbyObbs(owner, scene.obbs, radius);
   if (nearby.length === 0) return undefined;
   const out = new Float32Array(width * height);

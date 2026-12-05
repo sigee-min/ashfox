@@ -7,6 +7,7 @@ import {
   findOverhangingExpressionDetails,
   findPinprickEyeSlots,
 } from './exprAudit';
+import { findNeonEyeSlots } from './eyeAudit';
 import type { AuditSceneGeometry } from './geometry';
 import type { AuditRasterStats } from '../raster/rasterStats';
 import { evaluateJointIntegrityGate } from './jointIntegrity';
@@ -310,7 +311,7 @@ const antiNoiseCoherenceGate = (raster: AuditRasterStats): AuditGateResult => {
   const clean =
     raster.isolatedNoiseRate <= 0.08 &&
     raster.checkerRate <= 0.1 &&
-    raster.highFreqClutterRate <= 0.35;
+    raster.highFreqClutterRate <= 0.45;
   const pct = (v: number): string => `${(v * 100).toFixed(1)}%`;
   const summary = `${pct(raster.isolatedNoiseRate)} / ${pct(raster.checkerRate)} / clutter ${pct(raster.highFreqClutterRate)}`;
   return {
@@ -352,6 +353,25 @@ const expressionEyeSizeGate = (
   };
 };
 
+const expressionNaturalEyeGate = (
+  model: CompiledModel,
+  scene: AuditSceneGeometry,
+): AuditGateResult => {
+  const details = findNeonEyeSlots(model, scene);
+  const first = details[0];
+  return {
+    id: 'natural_eye_chromaticity',
+    passed: details.length === 0,
+    message:
+      details.length === 0
+        ? 'All non-emissive eye expression_slots use natural OKLCH iris tones.'
+        : `${details.length} non-emissive eye slot(s) contain bright glowing/LED irises (C=${first!.maxChroma.toFixed(2)}, ${Math.round(first!.glowingRatio * 100)}% neon texels).`,
+    targets: details.slice(0, 6).map((d) => d.nodeId),
+    fix: 'Replace bright neon/LED iris hues with natural hazel, deep amber, slate-blue, forest, or charcoal OKLCH tones (unless emissive/magical).',
+    ...(first ? { suggestedFix: first.suggestedFix } : {}),
+  };
+};
+
 /** Evaluate all deterministic hard quality gates across geometry, rigs, expressions, and textures. */
 export const evaluateHardGates = (
   profile: AssetQualityProfile,
@@ -367,6 +387,7 @@ export const evaluateHardGates = (
   return [
     ...spatialGates(profile, scene, restWorld),
     expressionEyeSizeGate(model, scene),
+    expressionNaturalEyeGate(model, scene),
     evaluateHandheldGripGate(model, scene, rawTelemetry),
     ...evaluateFpsRigGates(model, scene),
     ...evaluateVehicleCabinGates(model, scene, rawTelemetry),

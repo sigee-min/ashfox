@@ -106,7 +106,7 @@ export const applyCurvaturePbr = (
   concave: number,
   edgeWear: number,
 ): Readonly<{ readonly roughness: number; readonly aoByte: number }> => {
-  const nextRoughness = clamp01(roughness - 0.18 * edgeWear * convex + 0.12 * concave);
-  const bentAoByte = Math.round(255 * (1 - 0.42 * concave));
+  const nextRoughness = clamp01(roughness - 0.18 * edgeWear * convex + 0.14 * concave);
+  const bentAoByte = Math.round(255 * (1 - 0.52 * concave));
   return { roughness: nextRoughness, aoByte: Math.min(aoByte, bentAoByte) };
 };

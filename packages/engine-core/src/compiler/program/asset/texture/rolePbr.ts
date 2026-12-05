@@ -7,8 +7,10 @@ const GEM_ROLE_RE = /(?:^|_)(?:eye|eyes|lens|gem|crystal|orb|jewel)(?:s|_|$)/i;
 const LEATHER_ROLE_RE =
   /(?:leather|boot|shoe|belt|strap|saddle|pack|bag|quiver|sheath|glove|gauntlet|hoof|paw|nose)/i;
 const SKIN_ROLE_RE = /(?:skin|face|cheek|brow|jaw|muzzle|snout|ear_inner)/i;
-const FUR_CLOTH_ROLE_RE =
-  /(?:fur|coat|pelt|wool|cloth|fabric|tunic|cape|cloak|hood|hat|cap|scarf|ruff|mane|tail|pelvis|spine|chest|torso|flank|limb|thigh|hock|shin|arm|leg|sleeve|cuff|hair|ear)/i;
+const FUR_ROLE_RE =
+  /(?:fur|coat|pelt|ruff|mane|tail|pelvis|spine|chest|torso|flank|thigh|hock|shin|ear|hair)/i;
+const CLOTH_ROLE_RE =
+  /(?:cloth|fabric|wool|tunic|cape|cloak|hood|hat|cap|scarf|arm|leg|sleeve|cuff|vest|shirt|skirt)/i;
 const WOOD_STONE_ROLE_RE = /(?:wood|plank|bark|haft|handle|stock|stone|brick|rock)/i;
 
 interface RolePbrRule {
@@ -23,10 +25,10 @@ interface RolePbrRule {
 const BOX_ROLE_RULES: readonly RolePbrRule[] = [
   {
     match: (id, grain) => grain === 'brushed' || METAL_ROLE_RE.test(id),
-    roughness: 0.28,
-    metallic: 0.86,
-    roughnessVariation: 0.08,
-    normalStrength: 0.24,
+    roughness: 0.26,
+    metallic: 0.88,
+    roughnessVariation: 0.1,
+    normalStrength: 0.26,
     autoMetallic: true,
   },
   {
@@ -37,24 +39,31 @@ const BOX_ROLE_RULES: readonly RolePbrRule[] = [
   },
   {
     match: (id) => LEATHER_ROLE_RE.test(id),
-    roughness: 0.62,
+    roughness: 0.56,
     metallic: 0.04,
-    roughnessVariation: 0.08,
-    normalStrength: 0.2,
+    roughnessVariation: 0.1,
+    normalStrength: 0.24,
   },
   {
     match: (id) => SKIN_ROLE_RE.test(id),
-    roughness: 0.74,
+    roughness: 0.72,
     metallic: 0.0,
-    roughnessVariation: 0.03,
-    normalStrength: 0.06,
+    roughnessVariation: 0.04,
+    normalStrength: 0.05,
   },
   {
-    match: (id, grain) => grain === 'fur' || grain === 'cloth' || FUR_CLOTH_ROLE_RE.test(id),
-    roughness: 0.86,
+    match: (id, grain) => grain === 'fur' || FUR_ROLE_RE.test(id),
+    roughness: 0.88,
     metallic: 0.0,
-    roughnessVariation: 0.06,
-    normalStrength: 0.2,
+    roughnessVariation: 0.08,
+    normalStrength: 0.24,
+  },
+  {
+    match: (id, grain) => grain === 'cloth' || CLOTH_ROLE_RE.test(id),
+    roughness: 0.84,
+    metallic: 0.0,
+    roughnessVariation: 0.07,
+    normalStrength: 0.22,
   },
   {
     match: (id, grain) => grain === 'wood' || grain === 'clustered' || WOOD_STONE_ROLE_RE.test(id),

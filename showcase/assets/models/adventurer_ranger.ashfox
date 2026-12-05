@@ -55,12 +55,12 @@ density=2;atlas=(128px,128px);background=void;background_alpha=0;
 palette{
 void=#000000;
 skin=(#e6b395,#ebba9d,#f0c1a5);
-lash=#2b1d24;
-iris=#2d7050;
-iris_deep=#1b4732;
-glint=#ffffff;
-cheek=#e09180;
-hurt_red=#d94646;
+lash=#291e1a;
+iris=#355442;
+iris_deep=#1e3328;
+glint=#efe8dc;
+cheek=#de9180;
+hurt_red=#c94646;
 }
 stamp eyes_neutral{pixels="lll....lll/wdi....idw/wii....iiw/c........c";l=lash;d=iris_deep;i=iris;w=glint;c=cheek;}
 stamp eyes_blink{pixels="........../........../lll....lll/c........c";l=lash;c=cheek;}

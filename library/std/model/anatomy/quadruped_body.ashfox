@@ -21,7 +21,7 @@ export surface wolf_coat:QuadrupedCoatSurface{
 material=double;
 texture atlas{
 density=2;background=v;background_alpha=0;
-palette{v=#000000;c=(#727e8e,#7d899c,#8895a8);m=(#5b6675,#647080,#6d798a);d=(#4a5261,#535c6b,#5d6778);b=(#ced4db,#d9dfe6,#e4e9f0);n=(#21252b,#282d36,#323842);k=#171a21;w=#f2eee4;a=#e3a239;}
+palette{v=#000000;c=(#727e8e,#7d899c,#8895a8);m=(#5b6675,#647080,#6d798a);d=(#4a5261,#535c6b,#5d6778);b=(#ced4db,#d9dfe6,#e4e9f0);n=(#21252b,#282d36,#323842);k=#171a21;w=#ede6da;a=#785026;}
 stamp en{pixels="kwa....awk/kaa....aak/kkk....kkk";k=k;w=w;a=a;}
 stamp eb{pixels="........../........../kkk....kkk";k=k;}
 stamp ea{pixels="kkk....kkk/awa....awa/kkk....kkk";k=k;a=a;w=w;}

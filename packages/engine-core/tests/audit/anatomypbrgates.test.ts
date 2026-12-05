@@ -357,25 +357,14 @@ assert.equal(
 const makeEyeScaleModel = (cov: string, stampRows: string, stampMap: string) =>
   compileModel(`ashfox 1
 model main {
-  rig contract R {
-    joint root { parent = none; role = root; channels = rotation; }
-    joint head { parent = root; role = head; channels = rotation; }
-  }
-  skeleton S implements R {
-    bind root { parent_origin = (0u, 0u, 0u); }
-    bind head { parent_origin = (0u, 10u, 0u); }
-  }
-  surface contract Kit {
-    chart fur box { coverage = opaque; }
-    chart head_fur box { coverage = opaque; }
-    chart eye_n flat { coverage = binary; }
-    material = cutout;
-  }
+  rig contract R { joint root { parent = none; role = root; channels = rotation; } joint head { parent = root; role = head; channels = rotation; } }
+  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } bind head { parent_origin = (0u, 10u, 0u); } }
+  surface contract Kit { chart fur box { coverage = opaque; } chart head_fur box { coverage = opaque; } chart eye_n flat { coverage = binary; } material = cutout; }
   surface s: Kit {
     material = cutout;
     texture t {
       density = 2; atlas = (128px, 128px); background = bg; background_alpha = 0;
-      palette { bg = #000000; coat = (#9b3b1e, #d9642c, #f49b56); k = #1f1414; w = #fff8eb; a = #d47b2c; }
+      palette { bg = #000000; coat = (#9b3b1e, #d9642c, #f49b56); k = #1f1414; w = #f0e8da; a = #6b3b1c; neon = #00ffff; }
       stamp e { pixels = "${stampRows}"; ${stampMap} }
       chart fur box { fill = coat; pattern ao { strength = 0.28; radius = 0.6u; } }
       chart head_fur box { fill = coat; pattern ao { strength = 0.28; radius = 0.6u; } }
@@ -386,54 +375,100 @@ model main {
   component Char {
     requires rig skeleton: R; requires surface skin: Kit;
     bind bone root to skeleton.root; bind bone head to skeleton.head;
-    geometry {
-      bone root {
-        cube body { origin = (-4u, 0u, -3u); size = (8u, 10u, 6u); surface = skin.fur; }
-        bone head {
-          cube skull { origin = (-4u, 10u, -4u); size = (8u, 7u, 7u); surface = skin.head_fur; }
-          expression_slot face {
-            origin = (3u, 12u, -4.08u); size = (6u, 4u); u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u);
-            neutral = skin.eye_n;
-          }
-        }
-      }
-    }
+    geometry { bone root { cube body { origin = (-4u, 0u, -3u); size = (8u, 10u, 6u); surface = skin.fur; } bone head { cube skull { origin = (-4u, 10u, -4u); size = (8u, 7u, 7u); surface = skin.head_fur; } expression_slot face { origin = (3u, 12u, -4.08u); size = (6u, 4u); u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u); neutral = skin.eye_n; } } } }
   }
   settings { density = 16; forward = north; profile = creature; }
   skeleton = S;
   use Char as c { skeleton = R; skin = s; }
 }`);
 
-const pinprickEyeModel = makeEyeScaleModel(
-  '000000000000000000000000000000000000011000000110000000000000000000000000000000000000000000000000',
-  'wk......kw',
-  'k = k; w = w;',
-);
-const pinprickAudit = evaluateAssetQuality({
-  model: pinprickEyeModel.model,
-  telemetry: pinprickEyeModel.telemetry,
-});
+const eyeGatePassed = (cov: string, stampRows: string, stampMap: string, id: string) => {
+  const m = makeEyeScaleModel(cov, stampRows, stampMap);
+  return evaluateAssetQuality({ model: m.model, telemetry: m.telemetry }).hardGates.find(
+    (g) => g.id === id,
+  )?.passed;
+};
+const boldCov =
+  '000000000000000000000000011100001110011100001110011100001110000000000000000000000000000000000000';
+const pinCov =
+  '000000000000000000000000000000000000011000000110000000000000000000000000000000000000000000000000';
 assert.equal(
-  pinprickAudit.hardGates.find((g) => g.id === 'readable_expression_eye_size')?.passed,
+  eyeGatePassed(pinCov, 'wk......kw', 'k = k; w = w;', 'readable_expression_eye_size'),
   false,
-  'Pinprick 2x1 eyes must fail readable_expression_eye_size',
+);
+assert.equal(
+  eyeGatePassed(
+    boldCov,
+    'kwa....awk/kaa....aak/kkk....kkk',
+    'k = k; w = w; a = a;',
+    'readable_expression_eye_size',
+  ),
+  true,
+);
+assert.equal(
+  eyeGatePassed(
+    boldCov,
+    'kwa....awk/kaa....aak/kkk....kkk',
+    'k = k; w = w; a = a;',
+    'natural_eye_chromaticity',
+  ),
+  true,
+);
+assert.equal(
+  eyeGatePassed(
+    boldCov,
+    'kwa....awk/kaa....aak/kkk....kkk',
+    'k = k; w = w; a = neon;',
+    'natural_eye_chromaticity',
+  ),
+  false,
 );
 
-const boldEyeModel = makeEyeScaleModel(
-  '000000000000000000000000011100001110011100001110011100001110000000000000000000000000000000000000',
-  'kwa....awk/kaa....aak/kkk....kkk',
-  'k = k; w = w; a = a;',
+// 5. Compiler-baked 3D proximity contact AO is synthesized into ORM R channel under overhang without edge_wear.
+const overhangModel = compileModel(`ashfox 1
+model main {
+  rig contract R { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
+  surface contract Kit { chart cloth_head box { coverage = opaque; } chart cloth_brim box { coverage = opaque; } material = opaque; }
+  surface s: Kit {
+    material = opaque;
+    texture t {
+      density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255;
+      palette { bg = #000000; skin = (#c89a7e, #d4a68a, #deb296); cap = (#2c4c34, #3d6647, #52825e); }
+      chart cloth_head box { fill = skin; } chart cloth_brim box { fill = cap; }
+      tone painterly;
+    }
+  }
+  component Char {
+    requires rig skeleton: R; requires surface skin: Kit;
+    bind bone root to skeleton.root;
+    geometry { bone root { cube head { origin = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.cloth_head; } cube brim { origin = (-4u, 6u, -5u); size = (8u, 2u, 9u); surface = skin.cloth_brim; } } }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = S;
+  use Char as c { skeleton = R; skin = s; }
+}`);
+const headNode = Object.values(overhangModel.model.scene.nodes).find(
+  (n) => n.kind === 'cube' && n.id.includes('head'),
 );
-const boldAudit = evaluateAssetQuality({
-  model: boldEyeModel.model,
-  telemetry: boldEyeModel.telemetry,
-});
-assert.equal(
-  boldAudit.hardGates.find((g) => g.id === 'readable_expression_eye_size')?.passed,
-  true,
-  'Expressive 3x3 eyes must pass readable_expression_eye_size',
+assert.ok(
+  headNode && headNode.kind === 'cube' && headNode.faces.north.textureId && headNode.faces.north.uv,
+);
+const headOrm = decodePngBase64Rgba(
+  overhangModel.model.textures[headNode.faces.north.textureId!]!.pbr!.metallicRoughnessPngBase64!,
+)!;
+const [u0, v0, u1, v1] = headNode.faces.north.uv!;
+let minAoByte = 255;
+for (let py = Math.floor(v0); py < Math.ceil(v1); py += 1) {
+  for (let px = Math.floor(u0); px < Math.ceil(u1); px += 1) {
+    minAoByte = Math.min(minAoByte, headOrm.rgba[(py * headOrm.width + px) * 4]!);
+  }
+}
+assert.ok(
+  minAoByte < 200,
+  `Expected baked 3D overhang contact AO < 200 in ORM.r, got ${minAoByte}`,
 );
 
 console.log(
-  'anatomy_pbr_gates: role PBR, dislocated shoulder, blotch noise, base plate, chalky metal, eye scale ok',
+  'anatomy_pbr_gates: role PBR, dislocated shoulder, blotch noise, base plate, chalky metal, eye scale, natural OKLCH eye, 3D contact AO ok',
 );

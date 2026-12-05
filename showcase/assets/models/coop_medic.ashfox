@@ -41,10 +41,10 @@ gear=(#2f353e,#3f4754,#525d6e);
 visor=#6ee2ff;
 brow=#3b2820;
 cheek=#de8e7e;
-glint=#ffffff;
-iris=#2d62b5;
-iris_hi=#5fa0ff;
-eye=#1f2b38;
+glint=#efe8dc;
+iris=#2f4b66;
+iris_hi=#486a88;
+eye=#1f232b;
 }
 stamp med_cross{pixels="..ww../wwwwww/..ww../..ww..";w=white;}
 stamp med_cross_red{pixels="..rr../rrrrrr/..rr../..rr..";r=jacket;}

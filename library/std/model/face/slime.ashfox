@@ -26,8 +26,8 @@ module slime {
         jelly = (#2f8a57, #52c47d, #98f0b3);
         deep = (#1f5c3a, #378f5d, #68c78d);
         eye = #14221d;
-        glint = #ffffff;
-        blush = #ff8c9e;
+        glint = #edf2ef;
+        blush = #eb8e9c;
       }
       stamp face_neutral {
         pixels = "eee....eee/wge....egw/eee....eee/b........b";

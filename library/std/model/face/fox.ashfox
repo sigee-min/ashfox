@@ -25,11 +25,11 @@ module fox {
         void = #000000;
         coat = (#ca5a24, #d9642c, #e6733b);
         coat_deep = (#9c3d18, #ad461e, #bf5226);
-        eye_dark = #1f1414;
-        eye_amber = #d47b2c;
-        eye_glint = #fff9eb;
-        brow_soft = #e8cfa6;
-        hurt_red = #c94136;
+        eye_dark = #1f1412;
+        eye_amber = #734222;
+        eye_glint = #f0e8da;
+        brow_soft = #e6d0b2;
+        hurt_red = #b84238;
       }
       stamp eyes_neutral {
         pixels = "bbb....bbb/kwa....awk/kka....akk/kkk....kkk";

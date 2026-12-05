@@ -101,9 +101,9 @@ m=(#241e1c,#2e2624,#3b322f);
 b=(#ded4c3,#ede5d8,#fcf8f0);
 h=(#222026,#2e2b32,#3d3942);
 n=(#85462b,#945134,#a35d3e);
-k=#1c1817;
-e=#6e3b1c;
-w=#fff8eb;
+k=#1a1514;
+e=#66381c;
+w=#ede6da;
 }
 stamp en{pixels="..../.kkk/.wke/.kke";k=k;w=w;e=e;}
 stamp eb{pixels="..../..../..../.kkk";k=k;}

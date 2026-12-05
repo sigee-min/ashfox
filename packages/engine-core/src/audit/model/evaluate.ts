@@ -78,6 +78,7 @@ export const evaluateAssetQuality = (
     input.telemetry,
   );
   const singleCubeBlock = profile === 'block' && scene.obbs.length === 1;
+  const neonEyeTargets = hardGates.find((g) => g.id === 'natural_eye_chromaticity')?.targets ?? [];
   const form = evaluateFormPillar(profile, scene, anatomy, craft);
   const texture = evaluateTexturePillar(
     profile,
@@ -85,6 +86,7 @@ export const evaluateAssetQuality = (
     telemetryAvailable,
     raster,
     singleCubeBlock,
+    neonEyeTargets,
   );
   const rig = evaluateRigPillar(profile, input.model, scene, telemetry, telemetryAvailable, raster);
   const rawScore =
