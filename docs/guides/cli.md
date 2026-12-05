@@ -119,7 +119,7 @@ Exports and pack bindings have no fixed count limit.
 Compilation runs in a worker with a 120-second limit and a 256 MiB V8 heap limit.
 This is not a total process-memory limit. Sources are bounded to 512 files and
 8 MiB; filesystem discovery is bounded to 20,000 entries. Configuration is limited
-to 256 KiB. Each pack allows at most 8,192 files and 64 MiB before archiving.
+to 256 KiB. Each pack allows at most 8,192 files and 256 MiB before archiving.
 Each animated GIF render is limited to 300 frames and 100 million rendered pixels.
 
 SIGINT or SIGTERM cancels ongoing work and preserves the previous selected build.

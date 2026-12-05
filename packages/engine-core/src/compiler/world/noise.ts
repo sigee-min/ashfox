@@ -26,6 +26,20 @@ export const hash2d = (ix: number, iz: number, seed: number): number => {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
 
+const valueNoise2d = (sx: number, sz: number, oSeed: number): number => {
+  const ix = Math.floor(sx);
+  const iz = Math.floor(sz);
+  const fx = sx - ix;
+  const fz = sz - iz;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uz = fz * fz * (3 - 2 * fz);
+  const a = hash2d(ix, iz, oSeed);
+  const b = hash2d(ix + 1, iz, oSeed);
+  const c = hash2d(ix, iz + 1, oSeed);
+  const d = hash2d(ix + 1, iz + 1, oSeed);
+  return (a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz) * 2 - 1;
+};
+
 export const fbm2d = (
   x: number,
   z: number,
@@ -39,26 +53,53 @@ export const fbm2d = (
   let freq = 1;
   let norm = 0;
   for (let i = 0; i < octaves; i += 1) {
-    const sx = x * freq;
-    const sz = z * freq;
-    const ix = Math.floor(sx);
-    const iz = Math.floor(sz);
-    const fx = sx - ix;
-    const fz = sz - iz;
-    const ux = fx * fx * (3 - 2 * fx);
-    const uz = fz * fz * (3 - 2 * fz);
-    const oSeed = seed + i * 1013;
-    const a = hash2d(ix, iz, oSeed);
-    const b = hash2d(ix + 1, iz, oSeed);
-    const c = hash2d(ix, iz + 1, oSeed);
-    const d = hash2d(ix + 1, iz + 1, oSeed);
-    const v = (a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz) * 2 - 1;
-    sum += amp * v;
+    sum += amp * valueNoise2d(x * freq, z * freq, seed + i * 1013);
     norm += amp;
     amp *= gain;
     freq *= lacunarity;
   }
   return norm > 0 ? sum / norm : 0;
+};
+
+/** Musgrave ridged multifractal noise in [0, 1] for sharp alpine arêtes and drainage divides. */
+export const ridgedMultifractal2d = (
+  x: number,
+  z: number,
+  seed: number,
+  octaves = 5,
+  lacunarity = 2.08,
+  gain = 0.52,
+): number => {
+  let sum = 0;
+  let amp = 0.5;
+  let freq = 1;
+  let weight = 1;
+  let norm = 0;
+  for (let i = 0; i < octaves; i += 1) {
+    const n = valueNoise2d(x * freq, z * freq, seed + i * 1619);
+    let signal = 1 - Math.abs(n);
+    signal = signal * signal * weight;
+    weight = clamp01(signal * 1.9);
+    sum += amp * signal;
+    norm += amp;
+    amp *= gain;
+    freq *= lacunarity;
+  }
+  return norm > 0 ? clamp01(sum / norm) : 0;
+};
+
+/** Domain-warped ridged multifractal returning [0, 1] for tectonic ridges and spurs. */
+export const warpedRidged2d = (
+  wx: number,
+  wz: number,
+  freq: number,
+  seed: number,
+  warpAmpM = 18,
+  octaves = 5,
+): number => {
+  const dx = fbm2d(wx * freq * 0.55, wz * freq * 0.55, seed + 313, 3) * warpAmpM;
+  const dz = fbm2d(wx * freq * 0.55, wz * freq * 0.55, seed + 617, 3) * warpAmpM;
+  return ridgedMultifractal2d((wx + dx) * freq, (wz + dz) * freq, seed + 911, octaves);
 };
 
 export const sampleGridBilinear = (

@@ -37,6 +37,75 @@ import { compileWaterPrimitive } from './worldWaterLook';
 const hasValidUv1 = (buf: TerrainMeshBuffers): boolean =>
   Boolean(buf.uv1 && buf.uv1.length > 0 && buf.uv1.length === (buf.positions.length / 3) * 2);
 
+const MAX_PRIM_VERTICES = 65532;
+
+const emptyTerrainBuf = (hasUv1: boolean): TerrainMeshBuffers => ({
+  positions: [],
+  normals: [],
+  uvs: [],
+  ...(hasUv1 ? { uv1: [] } : {}),
+  indices: [],
+});
+
+const copySplitVertex = (
+  src: TerrainMeshBuffers,
+  dstBuf: TerrainMeshBuffers,
+  remap: Int32Array,
+  used: number[],
+  v: number,
+): number => {
+  const existing = remap[v]!;
+  if (existing >= 0) return existing;
+  const dst = used.length;
+  remap[v] = dst;
+  used.push(v);
+  dstBuf.positions.push(
+    src.positions[v * 3]!,
+    src.positions[v * 3 + 1]!,
+    src.positions[v * 3 + 2]!,
+  );
+  dstBuf.normals.push(src.normals[v * 3]!, src.normals[v * 3 + 1]!, src.normals[v * 3 + 2]!);
+  dstBuf.uvs.push(src.uvs[v * 2]!, src.uvs[v * 2 + 1]!);
+  if (dstBuf.uv1 && src.uv1) dstBuf.uv1.push(src.uv1[v * 2]!, src.uv1[v * 2 + 1]!);
+  return dst;
+};
+
+const flushSplitBatch = (
+  out: TerrainMeshBuffers[],
+  cur: TerrainMeshBuffers,
+  remap: Int32Array,
+  used: number[],
+  hasUv1: boolean,
+): TerrainMeshBuffers => {
+  if (cur.indices.length > 0) out.push(cur);
+  for (const v of used) remap[v] = -1;
+  used.length = 0;
+  return emptyTerrainBuf(hasUv1);
+};
+
+const splitTerrainBuffers = (buf: TerrainMeshBuffers): readonly TerrainMeshBuffers[] => {
+  const vCount = buf.positions.length / 3;
+  if (vCount <= MAX_PRIM_VERTICES) return [buf];
+  const hasUv1 = hasValidUv1(buf);
+  const remap = new Int32Array(vCount).fill(-1);
+  const used: number[] = [];
+  const out: TerrainMeshBuffers[] = [];
+  let cur = emptyTerrainBuf(hasUv1);
+  for (let i = 0; i < buf.indices.length; i += 3) {
+    const [a, b, c] = [buf.indices[i]!, buf.indices[i + 1]!, buf.indices[i + 2]!];
+    const need = (remap[a]! < 0 ? 1 : 0) + (remap[b]! < 0 ? 1 : 0) + (remap[c]! < 0 ? 1 : 0);
+    if (used.length + need > MAX_PRIM_VERTICES)
+      cur = flushSplitBatch(out, cur, remap, used, hasUv1);
+    cur.indices.push(
+      copySplitVertex(buf, cur, remap, used, a),
+      copySplitVertex(buf, cur, remap, used, b),
+      copySplitVertex(buf, cur, remap, used, c),
+    );
+  }
+  flushSplitBatch(out, cur, remap, used, hasUv1);
+  return out;
+};
+
 // Terrain albedo is the atlas slot alone: no COLOR_0, so no light can be baked per vertex.
 const compileTexturedPrim = (
   writer: GltfBinaryWriter,
@@ -77,7 +146,9 @@ const pushChunkLodMesh = (
   macroMatIdx: number,
   floraMatIdx: number,
 ): ChunkLodMeshes => {
-  const prims = [compileTexturedPrim(writer, reg.terrain, terrainMatIdx, includeUv1)];
+  const prims = splitTerrainBuffers(reg.terrain).map((sub) =>
+    compileTexturedPrim(writer, sub, terrainMatIdx, includeUv1),
+  );
   if (reg.tops) prims.push(compileMacroPrim(writer, reg.tops, macroMatIdx));
   const terrain = meshes.push({ name, primitives: prims }) - 1;
   const water =
@@ -202,7 +273,7 @@ const buildChunkLods = (
       hf.chunkSize,
       step,
       k === 0
-        ? { scratch: colScratch, settings }
+        ? { scratch: colScratch, reuseScratch: true, settings }
         : {
             downsample: { mode: 'ceilMax', layerM: blocks[k]!, baseStepM: blocks[0]! },
             macroTops: macro.frame,
@@ -339,11 +410,13 @@ const encodeChunkGlbBytes = (
     usesInstancing,
     macroImageView,
   });
-  const verts = (m: ChunkLodMeshes) =>
-    meshes[m.terrain]!.primitives.reduce(
-      (s, p) => s + writer.state.accessors[p.attributes.POSITION!]!.count,
-      0,
+  const verts = (m: ChunkLodMeshes) => {
+    const counts = meshes[m.terrain]!.primitives.map(
+      (p) => writer.state.accessors[p.attributes.POSITION!]!.count,
     );
+    const sum = counts.reduce((a, b) => a + b, 0);
+    return sum <= MAX_PRIM_VERTICES ? sum : counts.reduce((a, b) => Math.max(a, b), 0);
+  };
   return {
     glbBytes: buildGlb(doc, writer.toUint8Array()),
     lodVertices: [verts(lodMeshes[0]), verts(lodMeshes[1]), verts(lodMeshes[2])] as const,

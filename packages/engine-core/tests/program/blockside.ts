@@ -20,11 +20,7 @@ import {
   blockVariant,
   worldBlockHash,
 } from '../../src/export/targets/gltf/world/worldBlockHash';
-import {
-  BIOME_TILE_IDX,
-  DEFAULT_BIOME_IDX,
-  resolveTerrainOrRoadCell,
-} from '../../src/export/targets/gltf/world/worldSurfaceTable';
+import { resolveColumnSurface } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 import type { BlockMesh, FaceRect } from './blockglb';
 
 const UV_EPS = 1e-5;
@@ -36,10 +32,8 @@ const topBaseTileAt = (product: WorldProduct, wx: number, wz: number, y: number)
   const grid = (w: number) =>
     Math.min(hf.gridSize - 1, Math.max(0, Math.round((w + hf.size * 0.5) / hf.cellSize)));
   const idx = grid(wz) * hf.gridSize + grid(wx);
-  const raw = hf.biomes[idx]!;
-  const biome = raw < BIOME_TILE_IDX.length ? raw : DEFAULT_BIOME_IDX;
   const block = { wx, wz, y, seed: product.source.terrain.seed };
-  return resolveTerrainOrRoadCell(biome, hf.roadMask[idx]!, hf.roadSurface[idx]!, block).tileIdx;
+  return resolveColumnSurface(hf, idx, block).tileIdx;
 };
 
 const ALPINE_CLIFF = TERRAIN_TILE_FAMILIES.alpine_cliff.map(T);

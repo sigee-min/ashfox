@@ -86,18 +86,18 @@ const isSnowPeakCell = (
   h: number,
   seaLevel: number,
   steepDrop: number,
-  soilDepth: number,
+  _soilDepth: number,
   temp: number,
   climate: WorldClimate,
 ): boolean => {
-  if (climate === 'arid' || climate === 'volcanic' || soilDepth <= 0.12) return false;
-  let baseLine = seaLevel + 62;
-  if (climate === 'tundra') baseLine = seaLevel + 22;
-  else if (temp < 0.26) baseLine = seaLevel + 44;
-  const snowLine = baseLine + (temp - 0.2) * 30;
+  if (climate === 'arid' || climate === 'volcanic') return false;
+  let baseLine = seaLevel + 86;
+  if (climate === 'tundra') baseLine = seaLevel + 40;
+  else if (temp < 0.26) baseLine = seaLevel + 52;
+  const snowLine = baseLine + (temp - 0.2) * 28;
   if (h < snowLine) return false;
   const highAlpine = h >= snowLine + 24;
-  const slopeLimit = highAlpine ? 0.78 : h >= snowLine + 10 ? 0.6 : 0.46;
+  const slopeLimit = highAlpine ? 0.56 : h >= snowLine + 10 ? 0.44 : 0.34;
   return steepDrop <= slopeLimit;
 };
 
@@ -113,14 +113,14 @@ const classifyCellBiome = (
   climate: WorldClimate,
   river: number,
 ): number => {
-  if (river > 0.35 || (sediment > 0.75 && river > 0.16 && h <= seaLevel + 10)) {
+  if (river > 0.32 || (sediment > 0.72 && river > 0.14 && h <= seaLevel + 14)) {
     return BIOME_RIVERBED;
   }
   if (h <= seaLevel - 1) return BIOME_OCEAN_FLOOR;
   if (h <= seaLevel + 2.5 && soilDepth > 0 && slope < 0.72 && climate !== 'volcanic') {
     return BIOME_BEACH_SAND;
   }
-  if (soilDepth <= 0) {
+  if (soilDepth <= 0.06) {
     return climate === 'volcanic' ? BIOME_VOLCANIC_BASALT : BIOME_ALPINE_ROCK;
   }
   if (isSnowPeakCell(h, seaLevel, steepDrop, soilDepth, temp, climate)) return BIOME_SNOW_PEAK;
@@ -195,7 +195,7 @@ export const compileBiomesAndSplatmap = (
     const slope = Math.sqrt(Math.max(0, 1 - ny * ny)) / ny;
     const steepDrop = 1 - ny;
     const sedVal = sediment[idx]!;
-    const soilDepth = computeSoilDepth(slope, erosionField[idx]!, sedVal);
+    const soilDepth = computeSoilDepth(slope, erosionField[idx]!, sedVal, h - seaLevel);
     const climate = climateAt(climates[idx]!);
     const biomeIdx = classifyCellBiome(
       h,

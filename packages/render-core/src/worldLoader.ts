@@ -59,7 +59,7 @@ const resolveRelativeUrl = (relPath: string, baseUrl: string): string => {
 const collectWorldFiles = (manifest: WorldManifestDoc, manifestUrl: string) => {
   const items: { readonly name: string; readonly url: string }[] = [];
   const chunks = manifest.chunks ?? [];
-  if (manifest.horizonFile && chunks.length === 0) {
+  if (manifest.horizonFile) {
     items.push({
       name: 'world_horizon',
       url: resolveRelativeUrl(manifest.horizonFile, manifestUrl),
@@ -222,6 +222,59 @@ const loadWorldGlbParts = async (
   );
 };
 
+const isExteriorHorizonTri = (
+  pos: THREE.BufferAttribute,
+  norm: THREE.BufferAttribute | undefined,
+  a: number,
+  b: number,
+  c: number,
+  half: number,
+): boolean => {
+  const ax = pos.getX(a);
+  const az = pos.getZ(a);
+  const bx = pos.getX(b);
+  const bz = pos.getZ(b);
+  const cx = pos.getX(c);
+  const cz = pos.getZ(c);
+  const maxAbs = Math.max(
+    Math.abs(ax),
+    Math.abs(az),
+    Math.abs(bx),
+    Math.abs(bz),
+    Math.abs(cx),
+    Math.abs(cz),
+  );
+  if (maxAbs > half + 1e-3) return true;
+  if (!norm) return false;
+  const tx = (ax + bx + cx) / 3;
+  const tz = (az + bz + cz) / 3;
+  const onPerimeter = Math.abs(Math.abs(tx) - half) < 1e-2 || Math.abs(Math.abs(tz) - half) < 1e-2;
+  return onPerimeter && norm.getX(a) * tx + norm.getZ(a) * tz < -1e-3;
+};
+
+const stripInteriorHorizonMesh = (mesh: THREE.Mesh, half: number): void => {
+  const geo = mesh.geometry;
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute | undefined;
+  const idx = geo.getIndex();
+  if (!pos || !idx) return;
+  const norm = geo.getAttribute('normal') as THREE.BufferAttribute | undefined;
+  const kept: number[] = [];
+  for (let i = 0; i < idx.count; i += 3) {
+    const a = idx.getX(i);
+    const b = idx.getX(i + 1);
+    const c = idx.getX(i + 2);
+    if (isExteriorHorizonTri(pos, norm, a, b, c, half)) kept.push(a, b, c);
+  }
+  if (kept.length === 0) mesh.visible = false;
+  else if (kept.length !== idx.count) geo.setIndex(kept);
+};
+
+const stripInteriorHorizonOverlap = (root: THREE.Object3D, half: number): void => {
+  root.traverse((obj) => {
+    if ((obj as THREE.Mesh).isMesh) stripInteriorHorizonMesh(obj as THREE.Mesh, half);
+  });
+};
+
 const buildLoadedWorldGroup = (
   manifest: WorldManifestDoc,
   loaded: readonly { readonly name: string; readonly scene: THREE.Object3D }[],
@@ -229,8 +282,10 @@ const buildLoadedWorldGroup = (
 ): THREE.Group => {
   const root = new THREE.Group();
   root.name = `world_${manifest.id || 'scene'}`;
+  const worldSize = manifest.size || 256;
+  const hasChunks = (manifest.chunks?.length ?? 0) > 0;
   root.userData.worldMeta = {
-    size: manifest.size || 256,
+    size: worldSize,
     seaLevel: manifest.seaLevel ?? 0,
     heightMin: manifest.heightMin ?? -20,
     heightMax: manifest.heightMax ?? 90,
@@ -239,6 +294,9 @@ const buildLoadedWorldGroup = (
   const floraUniforms = new Set<{ value: number }>();
   for (const part of loaded) {
     part.scene.name = part.name;
+    if (hasChunks && part.name === 'world_horizon') {
+      stripInteriorHorizonOverlap(part.scene, worldSize * 0.5);
+    }
     applyInitialLod0(part.scene);
     attachFloraWindHook(part.scene, floraUniforms);
     root.add(part.scene);

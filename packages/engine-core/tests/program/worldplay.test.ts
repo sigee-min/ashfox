@@ -60,8 +60,9 @@ world eldermere {
   }
   bridge river_arch {
     on = high_road;
-    at = (-26.4, 26.4);
-    span = 14;
+    at = (-6.8, 11.5);
+    span = 18;
+    width = 6;
     style = arch;
   }
   cave deep_delve {
@@ -84,7 +85,7 @@ world eldermere {
   zone wolf_hollow {
     bounds = ((-14, 24), (24, 56));
     danger = 3;
-    patrol_routes = [(-6, 34), (6, 38), (14, 42)];
+    patrol_routes = [(5, 34), (13, 34), (13, 40)];
     encounter {
       cooldown = 45;
       max_active = 4;

@@ -15,6 +15,7 @@ import {
 import { chunkLodBlockSizes } from './worldBorder';
 import type { GreedyMeshBuffers } from './worldBuffer';
 import { ensureChunkColumnScratch } from './worldColumns';
+import { appendOuterHorizonRings } from './worldLodRing';
 import { buildVoxelRegionMesh } from './worldMesh';
 import { buildWaterMaterialSlots, compileWaterPrimitive } from './worldWaterLook';
 
@@ -156,6 +157,7 @@ const buildHorizonMesh = (product: WorldProduct): HorizonMesh => {
       );
     }
   }
+  appendOuterHorizonRings(product, out);
   return out;
 };
 

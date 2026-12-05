@@ -5,7 +5,7 @@ import {
   BIOME_TILE_IDX,
   DEFAULT_BIOME_IDX,
   classifyWaterBand,
-  resolveTerrainOrRoadCell,
+  resolveColumnSurface,
   worldWaterBands,
 } from './worldSurfaceTable';
 
@@ -267,12 +267,7 @@ const writeSingleColumnScratch = (
   const h = columnTopHeight(hf, idx, wx, wz);
   const rawBiome = hf.biomes[idx]!;
   const biomeIdx = rawBiome < BIOME_TILE_IDX.length ? rawBiome : DEFAULT_BIOME_IDX;
-  const { tileIdx, slotIdx } = resolveTerrainOrRoadCell(
-    biomeIdx,
-    hf.roadMask[idx]!,
-    hf.roadSurface[idx]!,
-    { wx, wz, y: h - 1, seed },
-  );
+  const { tileIdx, slotIdx } = resolveColumnSurface(hf, idx, { wx, wz, y: h - 1, seed });
   scratch.heights[cellIdx] = h;
   scratch.biomes[cellIdx] = biomeIdx;
   scratch.tiles[cellIdx] = tileIdx;

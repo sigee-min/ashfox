@@ -335,8 +335,24 @@ world odd_extent {
     accessors: { min?: number[]; max?: number[] }[];
   };
   const posAcc = oddDoc.accessors[0]!;
-  assert.ok(Math.abs(posAcc.min![0]! + 130) < 1e-3 && Math.abs(posAcc.max![0]! - 130) < 1e-3);
-  assert.ok(Math.abs(posAcc.min![2]! + 130) < 1e-3 && Math.abs(posAcc.max![2]! - 130) < 1e-3);
+  assert.ok(
+    posAcc.min![0]! <= -800 && posAcc.max![0]! >= 800,
+    'outer horizon rings extend >= 800m',
+  );
+  assert.ok(
+    posAcc.min![2]! <= -800 && posAcc.max![2]! >= 800,
+    'outer horizon rings extend >= 800m',
+  );
+  assert.ok(
+    Math.abs((posAcc.min![0]! + 130) % 130) < 1e-3 &&
+      Math.abs((posAcc.max![0]! - 130) % 130) < 1e-3,
+    'horizon X extent stays chunkSize-aligned',
+  );
+  assert.ok(
+    Math.abs((posAcc.min![2]! + 130) % 130) < 1e-3 &&
+      Math.abs((posAcc.max![2]! - 130) % 130) < 1e-3,
+    'horizon Z extent stays chunkSize-aligned',
+  );
 
   const quickWorld = (id: string, body: string) =>
     compileTestWorld(parseWorldSource(`ashfox 1\nworld ${id} { ${body} }`, `${id}.ashfox`));

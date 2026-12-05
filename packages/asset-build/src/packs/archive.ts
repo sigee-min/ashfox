@@ -28,7 +28,7 @@ export const archivePack = (
   }
   if (
     ordered.length > 8192 ||
-    ordered.reduce((size, f) => size + f.bytes.length, 0) > 64 * 1024 * 1024
+    ordered.reduce((size, f) => size + f.bytes.length, 0) > 256 * 1024 * 1024
   )
     throw new BuildFailure('pack.budget', name);
   const result = ordered.map((f) => ({ path: `${root}/${f.path}`, bytes: f.bytes }));
