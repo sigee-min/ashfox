@@ -152,7 +152,11 @@ export const sampleVoxelColumnWater = (
 };
 
 /** Nearest heightfield cell of world (wx, wz): the cell a voxel column centred there reads. */
-const columnGridIndex = (hf: WorldProduct['heightfield'], wx: number, wz: number): number => {
+export const columnGridIndex = (
+  hf: WorldProduct['heightfield'],
+  wx: number,
+  wz: number,
+): number => {
   const half = hf.size * 0.5;
   const invCell = 1 / hf.cellSize;
   const maxGrid = hf.gridSize - 1;

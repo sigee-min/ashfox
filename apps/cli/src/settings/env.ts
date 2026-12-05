@@ -1,6 +1,7 @@
 import { BuildFailure } from '@ashfox/asset-build';
 import {
   SettingsInputError,
+  hasSettingsOverride,
   validateSettingsLayer,
   type AshfoxSettingsOverride,
 } from '@ashfox/engine-core';
@@ -27,6 +28,8 @@ const ENV_SETTINGS_MAP: Readonly<Record<string, readonly [SettingsSectionName, s
   ASHFOX_AUDIT_MAX_GROUND_LUMINANCE_SPREAD: ['audit', 'maxGroundLuminanceSpread'],
   ASHFOX_AUDIT_MAX_TILE_NOISE_RATE: ['audit', 'maxTileNoiseRate'],
   ASHFOX_WORLD_VILLAGE_DRESSING: ['world', 'village.dressing'],
+  ASHFOX_WORLD_FLORA_DENSITY: ['world', 'floraDensity'],
+  ASHFOX_WORLD_AO_STRENGTH: ['world', 'aoStrength'],
 };
 
 const NUMBER_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/u;
@@ -134,25 +137,41 @@ const mergeSection = <T extends object>(
   return Object.keys(merged).length > 0 ? merged : undefined;
 };
 
+const mergeWorldSection = (
+  base: AshfoxSettingsOverride['world'],
+  over: AshfoxSettingsOverride['world'],
+): AshfoxSettingsOverride['world'] => {
+  if (!base && !over) return undefined;
+  const village = mergeSection(base?.village, over?.village);
+  const floraDensity = over?.floraDensity ?? base?.floraDensity;
+  const aoStrength = over?.aoStrength ?? base?.aoStrength;
+  const merged = {
+    ...(village ? { village } : {}),
+    ...(floraDensity !== undefined ? { floraDensity } : {}),
+    ...(aoStrength !== undefined ? { aoStrength } : {}),
+  };
+  return Object.keys(merged).length > 0 ? merged : undefined;
+};
+
 const mergeLayers = (
   ...layers: readonly (AshfoxSettingsOverride | undefined)[]
 ): AshfoxSettingsOverride => {
   let blocks: AshfoxSettingsOverride['blocks'];
   let water: AshfoxSettingsOverride['water'];
   let audit: AshfoxSettingsOverride['audit'];
-  let village: NonNullable<AshfoxSettingsOverride['world']>['village'];
+  let world: AshfoxSettingsOverride['world'];
   for (const layer of layers) {
     if (!layer) continue;
     blocks = mergeSection(blocks, layer.blocks);
     water = mergeSection(water, layer.water);
     audit = mergeSection(audit, layer.audit);
-    village = mergeSection(village, layer.world?.village);
+    world = mergeWorldSection(world, layer.world);
   }
   return {
     ...(blocks ? { blocks } : {}),
     ...(water ? { water } : {}),
     ...(audit ? { audit } : {}),
-    ...(village ? { world: { village } } : {}),
+    ...(world ? { world } : {}),
   };
 };
 
@@ -184,15 +203,7 @@ export const parseSetOverrides = (entries: readonly string[]): AshfoxSettingsOve
   return validateDraft(draft, '--set');
 };
 
-/** Returns true when an override layer sets at least one settings field. */
-export const hasSettingsOverride = (settings: AshfoxSettingsOverride | undefined): boolean =>
-  Boolean(
-    settings &&
-    ([settings.blocks, settings.water, settings.audit].some(
-      (section) => section !== undefined && Object.keys(section).length > 0,
-    ) ||
-      Boolean(settings.world?.village && Object.keys(settings.world.village).length > 0)),
-  );
+export { hasSettingsOverride };
 
 /** Resolves effective settings overrides in precedence order: workspace < `ASHFOX_*` env < `--set`. */
 export const resolveCliSettings = (

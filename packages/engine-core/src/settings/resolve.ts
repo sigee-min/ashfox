@@ -81,6 +81,9 @@ const VILLAGE_SCHEMA: SectionSchema<AshfoxVillageSettings> = {
   dressing: enumField<VillageDressingLevel>(['low', 'medium', 'high'], 'low | medium | high'),
 };
 
+const WORLD_FLORA_DENSITY = numberField(0, 2);
+const WORLD_AO_STRENGTH = numberField(0, 1);
+
 const validateWorldSection = (
   raw: unknown,
   sourceLabel: string,
@@ -88,12 +91,29 @@ const validateWorldSection = (
   if (raw === undefined) return undefined;
   if (!isPlainRecord(raw)) return fail(sourceLabel, '/world', 'settings object', raw);
   for (const key of Object.keys(raw)) {
-    if (key !== 'village') {
-      return fail(sourceLabel, `/world/${key}`, 'known key (village)', key);
+    if (key !== 'village' && key !== 'floraDensity' && key !== 'aoStrength') {
+      return fail(
+        sourceLabel,
+        `/world/${key}`,
+        'known key (village, floraDensity, aoStrength)',
+        key,
+      );
     }
   }
   const village = validateSection(raw.village, VILLAGE_SCHEMA, sourceLabel, '/world/village');
-  return village ? { village } : {};
+  const floraDensity =
+    raw.floraDensity !== undefined
+      ? WORLD_FLORA_DENSITY(raw.floraDensity, sourceLabel, '/world/floraDensity')
+      : undefined;
+  const aoStrength =
+    raw.aoStrength !== undefined
+      ? WORLD_AO_STRENGTH(raw.aoStrength, sourceLabel, '/world/aoStrength')
+      : undefined;
+  return {
+    ...(village ? { village } : {}),
+    ...(floraDensity !== undefined ? { floraDensity } : {}),
+    ...(aoStrength !== undefined ? { aoStrength } : {}),
+  };
 };
 
 const validateSection = <T extends object>(
@@ -172,8 +192,14 @@ export const resolveSettings = (
     blocks = pickDefined(blocks, layer.blocks);
     water = pickDefined(water, layer.water);
     audit = pickDefined(audit, layer.audit);
-    if (layer.world?.village) {
-      world = { village: pickDefined(world.village, layer.world.village) };
+    if (layer.world) {
+      world = {
+        village: layer.world.village
+          ? pickDefined(world.village, layer.world.village)
+          : world.village,
+        floraDensity: layer.world.floraDensity ?? world.floraDensity,
+        aoStrength: layer.world.aoStrength ?? world.aoStrength,
+      };
     }
   }
   return deepFreeze({ blocks, water, audit, world });
@@ -182,3 +208,21 @@ export const resolveSettings = (
 /** Resolves a scalar where an explicit per-asset value wins over injected settings. */
 export const resolveSettingsValue = <T>(explicitAssetValue: T | undefined, settingValue: T): T =>
   explicitAssetValue !== undefined ? explicitAssetValue : settingValue;
+
+const hasWorldOverride = (world: AshfoxSettingsOverride['world']): boolean =>
+  Boolean(
+    world &&
+    (world.floraDensity !== undefined ||
+      world.aoStrength !== undefined ||
+      (world.village && Object.keys(world.village).length > 0)),
+  );
+
+/** Returns true when an override layer sets at least one settings field. */
+export const hasSettingsOverride = (settings: AshfoxSettingsOverride | undefined): boolean =>
+  Boolean(
+    settings &&
+    ([settings.blocks, settings.water, settings.audit].some(
+      (section) => section !== undefined && Object.keys(section).length > 0,
+    ) ||
+      hasWorldOverride(settings.world)),
+  );

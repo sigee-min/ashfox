@@ -243,6 +243,8 @@ export const renderWorldTopMedia = (
 
 const renderWorldWebglMedia = async (
   world: Parameters<typeof renderWorldTopMapPng>[0],
+  sourcePath: string,
+  sourceFiles: Prepared['files'],
   v: ViewOptions,
   renderer: ChromeRenderer,
   signal: AbortSignal,
@@ -254,7 +256,7 @@ const renderWorldWebglMedia = async (
     zoom: v.zoom,
     transparent: v.background === 'transparent',
   });
-  const server = await startWorldAssetServer(world);
+  const server = await startWorldAssetServer(world, sourcePath, sourceFiles);
   const abort = () => {
     void renderer.close();
   };
@@ -265,6 +267,7 @@ const renderWorldWebglMedia = async (
     const payload = {
       world: {
         manifestUrl: server.manifestUrl,
+        structures: server.structures,
         camPos,
         lookAt,
         transparent: v.background === 'transparent',
@@ -286,14 +289,15 @@ const renderWorldWebglMedia = async (
 };
 
 const renderWorldObserveMedia = (
-  world: Parameters<typeof renderWorldTopMapPng>[0],
+  product: Extract<NonNullable<Prepared['product']>, { kind: 'world' }>,
+  sourceFiles: Prepared['files'],
   v: ViewOptions,
   renderer: ChromeRenderer,
   signal: AbortSignal,
 ): Promise<Media> | Media =>
   v.camera === 'top'
-    ? { mime: 'image/png', bytes: renderWorldTopMedia(world, v) }
-    : renderWorldWebglMedia(world, v, renderer, signal);
+    ? { mime: 'image/png', bytes: renderWorldTopMedia(product.world, v) }
+    : renderWorldWebglMedia(product.world, product.sourcePath, sourceFiles, v, renderer, signal);
 
 export const renderMedia = async (
   asset: Prepared,
@@ -333,7 +337,7 @@ export const renderMedia = async (
     };
   }
   if (asset.product?.kind === 'world')
-    return renderWorldObserveMedia(asset.product.world, v, renderer, signal);
+    return renderWorldObserveMedia(asset.product, asset.files, v, renderer, signal);
   const abort = () => {
     void renderer.close();
   };

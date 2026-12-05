@@ -70,8 +70,8 @@ const SURFACE_HEIGHT_MAP: ReadonlyMap<string, number> = new Map(
     }),
 );
 
-export const propSurfaceHeight16 = (kind: InteriorPropKind): number =>
-  SURFACE_HEIGHT_MAP.get(kind) ?? 8;
+export const propSurfaceHeight16 = (kind: InteriorPropKind, mountOn?: MountSurface): number =>
+  mountOn === 'wall' && kind === 'shelving' ? 1.5 : (SURFACE_HEIGHT_MAP.get(kind) ?? 8);
 
 const SEAT_KINDS: ReadonlySet<string> = new Set(
   'chair,swivel_chair,stool,sofa,sofas,cushion,cushions,dining_set'.split(','),
@@ -232,7 +232,7 @@ const buildOrganicDetailBoxes = (
       spec.zone_id,
     );
   }
-  if (spec.kind === 'shelving') {
+  if (spec.kind === 'shelving' && spec.mount_on !== 'wall') {
     const yaw = Math.round(7 * organic * 10) / 10;
     const stack = [box16('skew_books', 4, 28, 10, 8, 30.5, 14, mat.fabric)];
     return finalizeLocalBoxes(
@@ -255,7 +255,7 @@ const buildDiningChairs = (
   seed: number,
   organic: number,
 ): { boxes: SubVoxelBoxIR[]; hooks: PlayableInteriorHook[] } => {
-  const mat = materialsForStyle(spec.style_override ?? styleDna.furn);
+  const mat = materialsForStyle(spec.style_override ?? styleDna.furn, styleDna.mood);
   const boxes: SubVoxelBoxIR[] = [];
   const hooks: PlayableInteriorHook[] = [];
   diningChairPoses(spec).forEach((pose, idx) => {
@@ -315,7 +315,7 @@ const emitLitPropHooks = (
       kind: 'toggle_light',
       id: `${spec.id}:light`,
       position: centerPos,
-      color: isFire ? '#ff9e3d' : mat.emissiveColor,
+      color: isFire ? mat.emberCoreColor : mat.emissiveColor,
       default_on: true,
       light_id: `${spec.id}:glow`,
     },
@@ -405,7 +405,7 @@ export const compileInteriorProp = (
   joins: JoinEdges = NO_JOINS,
 ): PropCompileResult => {
   const arch = spec.style_override ?? styleDna.furn;
-  const mat = materialsForStyle(arch);
+  const mat = materialsForStyle(arch, styleDna.mood);
   const organic = clamp01(spec.organic_jitter ?? styleDna.organic);
   const [wB, dB] = spec.size ?? [1, 1];
   const [w16, d16] = [wB * SUBVOXEL_UNITS_PER_BLOCK, dB * SUBVOXEL_UNITS_PER_BLOCK];
@@ -433,7 +433,7 @@ export const compileInteriorProp = (
       spec.zone_id,
     ),
     ...buildOrganicDetailBoxes(spec, origin16, w16, mat, organic, seed),
-  ];
+  ].map((b) => (spec.kind === 'rug' ? { ...b, semantic_tag: 'rug' } : b));
   const [fw, fd] = spec.facing === 'east' || spec.facing === 'west' ? [dB, wB] : [wB, dB];
   const hooks = [
     ...collectPropHooks(spec, [spec.at[0] + fw / 2, spec.at[1], spec.at[2] + fd / 2], mat),
@@ -447,7 +447,7 @@ export const compileInteriorProp = (
     boxes,
     custom_mounts: buildCustomMounts(spec, origin16, w16, d16, tr.rotation_y_deg),
     hooks,
-    surface_y_16: origin16[1] + propSurfaceHeight16(spec.kind),
+    surface_y_16: origin16[1] + propSurfaceHeight16(spec.kind, spec.mount_on),
   };
 };
 

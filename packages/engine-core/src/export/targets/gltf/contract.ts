@@ -192,6 +192,7 @@ interface GltfKhrTextureTransform {
 
 interface GltfTextureInfo {
   index: number;
+  texCoord?: number;
   extensions?: {
     KHR_texture_transform?: GltfKhrTextureTransform;
   };

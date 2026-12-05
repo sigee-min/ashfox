@@ -20,6 +20,8 @@ assert.equal(DEFAULT_ASHFOX_SETTINGS.blocks.tilePx, 32);
 assert.equal(DEFAULT_ASHFOX_SETTINGS.blocks.maxColors, 6);
 assert.equal(DEFAULT_ASHFOX_SETTINGS.blocks.normalStrength, 0.35);
 assert.equal(DEFAULT_ASHFOX_SETTINGS.water.style, 'realistic_stylized');
+assert.equal(DEFAULT_ASHFOX_SETTINGS.world.floraDensity, 1.0);
+assert.equal(DEFAULT_ASHFOX_SETTINGS.world.aoStrength, 0.65);
 assert.deepEqual(DEFAULT_ASHFOX_SETTINGS.audit, {
   maxBlockColors: 6,
   maxConfettiRatio: 0.04,
@@ -44,6 +46,7 @@ const wsLayer: AshfoxSettingsOverride = {
 const callerLayer: AshfoxSettingsOverride = {
   blocks: { normalStrength: 0.9, uvRotateGround: false },
   audit: { maxTileNoiseRate: 0.35 },
+  world: { floraDensity: 1.5, aoStrength: 0.4 },
 };
 const merged = resolveSettings(undefined, wsLayer, callerLayer);
 assert.equal(merged.blocks.tilePx, 64);
@@ -54,6 +57,9 @@ assert.equal(merged.water.style, 'voxel_block');
 assert.equal(merged.water.clarity, 0.9);
 assert.equal(merged.audit.maxBlockColors, 10);
 assert.equal(merged.audit.maxTileNoiseRate, 0.35);
+assert.equal(merged.world.floraDensity, 1.5);
+assert.equal(merged.world.aoStrength, 0.4);
+assert.equal(merged.world.village.dressing, 'medium');
 assert.equal(resolveSettingsValue(undefined, merged.blocks.normalStrength), 0.9);
 assert.equal(resolveSettingsValue(0, merged.blocks.normalStrength), 0);
 assert.equal(resolveSettingsValue(false, true), false);
@@ -90,6 +96,13 @@ const invalidLayers: readonly [unknown, string][] = [
   [{ audit: { maxGroundLuminanceSpread: 0.9 } }, '/audit/maxGroundLuminanceSpread'],
   [{ audit: { maxGroundLuminanceSpread: 5.5 } }, '/audit/maxGroundLuminanceSpread'],
   [{ audit: { maxTileNoiseRate: -0.05 } }, '/audit/maxTileNoiseRate'],
+  [{ world: { unknownKey: 1 } }, '/world/unknownKey'],
+  [{ world: { floraDensity: -0.1 } }, '/world/floraDensity'],
+  [{ world: { floraDensity: 2.1 } }, '/world/floraDensity'],
+  [{ world: { floraDensity: Number.NaN } }, '/world/floraDensity'],
+  [{ world: { aoStrength: -0.01 } }, '/world/aoStrength'],
+  [{ world: { aoStrength: 1.01 } }, '/world/aoStrength'],
+  [{ world: { aoStrength: 'high' } }, '/world/aoStrength'],
 ];
 for (const [layer, ptr] of invalidLayers) {
   assert.throws(

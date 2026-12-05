@@ -105,7 +105,7 @@ const lowerSingleStory = (
     : props[0];
   const [cx, cz] = storyTargetCenter(target, room);
   const surfaceY = target
-    ? target.at[1] * u + propSurfaceHeight16(target.kind)
+    ? target.at[1] * u + propSurfaceHeight16(target.kind, target.mount_on)
     : (room.from[1] + 1) * u + 16;
   return {
     id: s.id,

@@ -175,6 +175,7 @@ const runThreeWorldRuntimeTest = async (
         seed: number,
         time?: 'day' | 'night' | 'any',
       ) => { model: string; count: number } | null;
+      updateFlora: (dt: number) => void;
       dispose: () => void;
     }>;
     dispose: () => void;
@@ -252,7 +253,15 @@ const runThreeWorldRuntimeTest = async (
       // Chunk GLBs declare LOD distances on the owning node (node 0), not on the scene.
       const owner = new THREE.Group();
       owner.userData = { ashfox: { lod: { distances: [0, 96, 240] } } };
-      owner.add(mkMesh('LOD0'), mkMesh('LOD1'));
+      const lod0 = mkMesh('LOD0');
+      const floraMat = new THREE.MeshStandardMaterial({ name: 'world_flora_mask' });
+      floraMat.userData = {
+        ashfoxFlora: { windSway: true, swayAmplitude: 0.08, swayFrequency: 1.6 },
+      };
+      const floraMesh = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), floraMat);
+      floraMesh.name = `${path.basename(url, '.glb')}_LOD0_flora`;
+      lod0.add(floraMesh);
+      owner.add(lod0, mkMesh('LOD1'));
       g.add(owner);
       return { scene: g, animations: [] };
     },
@@ -366,6 +375,35 @@ const runThreeWorldRuntimeTest = async (
   }
 
   const beforeDispose = disposedGeoms;
+  const secondWorld = await runtime.loadWorld('world.skyward');
+  await secondWorld.loadChunk(0, 0);
+  const firstMat = (world.root.getObjectByName('c_0_0_LOD0_flora') as THREE.Mesh | undefined)
+    ?.material as THREE.MeshStandardMaterial | undefined;
+  const secondMat = (secondWorld.root.getObjectByName('c_0_0_LOD0_flora') as THREE.Mesh | undefined)
+    ?.material as THREE.MeshStandardMaterial | undefined;
+  assert.ok(firstMat && secondMat, 'both loaded worlds attach cloned flora materials');
+  assert.notEqual(firstMat, secondMat, 'each world handle owns its own cloned flora material');
+  const extractTimeUniform = (mat: THREE.MeshStandardMaterial): { value: number } => {
+    const shader = {
+      uniforms: {} as Record<string, { value: number }>,
+      vertexShader: '#include <begin_vertex>',
+    };
+    mat.onBeforeCompile(
+      shader as unknown as THREE.WebGLProgramParametersWithUniforms,
+      {} as THREE.WebGLRenderer,
+    );
+    return shader.uniforms.uFloraTime!;
+  };
+  const firstTime = extractTimeUniform(firstMat);
+  const secondTime = extractTimeUniform(secondMat);
+  world.updateFlora(1.25);
+  secondWorld.updateFlora(3.5);
+  assert.equal(firstTime.value, 1.25);
+  assert.equal(secondTime.value, 3.5);
+  secondWorld.dispose();
+  world.updateFlora(0.75);
+  assert.equal(firstTime.value, 2.0, 'disposing one world handle does not freeze another');
+
   const firstChunk = world.getLoadedChunks()[0]!;
   assert.equal(world.unloadChunk(firstChunk.cx, firstChunk.cz), true);
   assert.ok(
