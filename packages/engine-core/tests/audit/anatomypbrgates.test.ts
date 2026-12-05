@@ -424,49 +424,47 @@ assert.equal(
   false,
 );
 
-// 5. Compiler-baked 3D proximity contact AO is synthesized into ORM R channel under overhang without edge_wear.
-const overhangModel = compileModel(`ashfox 1
+// 5. Compiler-baked 3D proximity contact AO: single-owner overhangs bake into ORM R; shared charts skip owner-specific AO.
+const overhangHeadMinAo = (bodyCubes: string): number => {
+  const compiled = compileModel(`ashfox 1
 model main {
   rig contract R { joint root { parent = none; role = root; channels = rotation; } }
   skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
   surface contract Kit { chart cloth_head box { coverage = opaque; } chart cloth_brim box { coverage = opaque; } material = opaque; }
-  surface s: Kit {
-    material = opaque;
-    texture t {
-      density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255;
-      palette { bg = #000000; skin = (#c89a7e, #d4a68a, #deb296); cap = (#2c4c34, #3d6647, #52825e); }
-      chart cloth_head box { fill = skin; } chart cloth_brim box { fill = cap; }
-      tone painterly;
+  surface s: Kit { material = opaque; texture t { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255; palette { bg = #000000; skin = (#c89a7e, #d4a68a, #deb296); cap = (#2c4c34, #3d6647, #52825e); } chart cloth_head box { fill = skin; } chart cloth_brim box { fill = cap; } tone painterly; } }
+  component Char { requires rig skeleton: R; requires surface skin: Kit; bind bone root to skeleton.root; geometry { bone root { ${bodyCubes} cube brim { origin = (-4u, 6u, -5u); size = (8u, 2u, 9u); surface = skin.cloth_brim; } } } }
+  settings { density = 16; forward = north; profile = prop; } skeleton = S; use Char as c { skeleton = R; skin = s; }
+}`);
+  const node = Object.values(compiled.model.scene.nodes).find(
+    (n) => n.kind === 'cube' && n.id.includes('head'),
+  );
+  assert.ok(node && node.kind === 'cube' && node.faces.north.textureId && node.faces.north.uv);
+  const orm = decodePngBase64Rgba(
+    compiled.model.textures[node.faces.north.textureId!]!.pbr!.metallicRoughnessPngBase64!,
+  )!;
+  const [x0, y0, x1, y1] = node.faces.north.uv!;
+  let lo = 255;
+  for (let py = Math.floor(y0); py < Math.ceil(y1); py += 1) {
+    for (let px = Math.floor(x0); px < Math.ceil(x1); px += 1) {
+      lo = Math.min(lo, orm.rgba[(py * orm.width + px) * 4]!);
     }
   }
-  component Char {
-    requires rig skeleton: R; requires surface skin: Kit;
-    bind bone root to skeleton.root;
-    geometry { bone root { cube head { origin = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.cloth_head; } cube brim { origin = (-4u, 6u, -5u); size = (8u, 2u, 9u); surface = skin.cloth_brim; } } }
-  }
-  settings { density = 16; forward = north; profile = prop; }
-  skeleton = S;
-  use Char as c { skeleton = R; skin = s; }
-}`);
-const headNode = Object.values(overhangModel.model.scene.nodes).find(
-  (n) => n.kind === 'cube' && n.id.includes('head'),
-);
-assert.ok(
-  headNode && headNode.kind === 'cube' && headNode.faces.north.textureId && headNode.faces.north.uv,
-);
-const headOrm = decodePngBase64Rgba(
-  overhangModel.model.textures[headNode.faces.north.textureId!]!.pbr!.metallicRoughnessPngBase64!,
-)!;
-const [u0, v0, u1, v1] = headNode.faces.north.uv!;
-let minAoByte = 255;
-for (let py = Math.floor(v0); py < Math.ceil(v1); py += 1) {
-  for (let px = Math.floor(u0); px < Math.ceil(u1); px += 1) {
-    minAoByte = Math.min(minAoByte, headOrm.rgba[(py * headOrm.width + px) * 4]!);
-  }
-}
+  return lo;
+};
+const HEAD_CUBE =
+  'cube head { origin = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.cloth_head; }';
+const STRAY_CUBE =
+  'cube stray { origin = (20u, 0u, 20u); size = (8u, 8u, 8u); surface = skin.cloth_head; }';
+const minAoByte = overhangHeadMinAo(HEAD_CUBE);
 assert.ok(
   minAoByte < 200,
   `Expected baked 3D overhang contact AO < 200 in ORM.r, got ${minAoByte}`,
+);
+assert.equal(overhangHeadMinAo(`${HEAD_CUBE} ${STRAY_CUBE}`), 255, 'Shared chart skips owner AO');
+assert.equal(
+  overhangHeadMinAo(`${STRAY_CUBE} ${HEAD_CUBE}`),
+  255,
+  'Shared chart AO order-invariant',
 );
 
 console.log(
