@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { WORLD_WATER_FRAGMENT_GLSL, WORLD_WATER_VERTEX_GLSL } from '@ashfox/engine-core';
+import {
+  DEFAULT_ASHFOX_SETTINGS,
+  WORLD_WATER_FRAGMENT_GLSL,
+  WORLD_WATER_VERTEX_GLSL,
+} from '@ashfox/engine-core';
 import { prepareAshfoxScene } from './glbPrepare';
 import { STUDIO_RENDERER_CONFIG } from './viewportEnvironment';
 
@@ -11,7 +15,6 @@ export interface WorldObservationPayload {
   readonly lookAt: readonly [number, number, number];
   readonly fovDeg?: number;
   readonly transparent?: boolean;
-  readonly waterStyle?: 'realistic_stylized' | 'voxel_block';
 }
 
 interface ManifestChunk {
@@ -154,12 +157,10 @@ const readWaterNum = (cfg: Record<string, unknown> | undefined, key: string, fal
 const mountWaterShader = (
   root: THREE.Object3D,
   atmo: ResolvedAtmosphere,
-  waterStyle?: 'realistic_stylized' | 'voxel_block',
 ): THREE.ShaderMaterial | null => {
   const { meshes, rippleMap, hasDepth, exported } = collectWaterMeshState(root);
   if (meshes.length === 0) return null;
-  const style =
-    waterStyle ?? (exported?.style === 'voxel_block' ? 'voxel_block' : 'realistic_stylized');
+  const defaults = DEFAULT_ASHFOX_SETTINGS.water;
   const mat = new THREE.ShaderMaterial({
     vertexShader: WORLD_WATER_VERTEX_GLSL,
     fragmentShader: WORLD_WATER_FRAGMENT_GLSL,
@@ -168,13 +169,22 @@ const mountWaterShader = (
     side: THREE.DoubleSide,
     uniforms: {
       uTime: { value: 1.2 },
-      uMode: { value: style === 'voxel_block' ? 1 : 0 },
-      uFlowSpeed: { value: readWaterNum(exported, 'flowSpeed', 1.0) },
-      uClarity: { value: readWaterNum(exported, 'clarity', 0.7) },
-      uFoamStrength: { value: readWaterNum(exported, 'foamStrength', 0.65) },
-      uCausticsStrength: { value: readWaterNum(exported, 'causticsStrength', 0.45) },
+      uFlowSpeed: { value: readWaterNum(exported, 'flowSpeed', defaults.flowSpeed) },
+      uClarity: { value: readWaterNum(exported, 'clarity', defaults.clarity) },
+      uWaveHeight: { value: readWaterNum(exported, 'waveHeight', defaults.waveHeight) },
+      uRefraction: { value: readWaterNum(exported, 'refraction', defaults.refraction) },
+      uFoamStrength: { value: readWaterNum(exported, 'foamStrength', defaults.foamStrength) },
+      uCausticsStrength: {
+        value: readWaterNum(exported, 'causticsStrength', defaults.causticsStrength),
+      },
+      uGodRayStrength: { value: readWaterNum(exported, 'godRayStrength', defaults.godRayStrength) },
+      uUnderwaterClarity: {
+        value: readWaterNum(exported, 'underwaterClarity', defaults.underwaterClarity),
+      },
       uHasRippleMap: { value: rippleMap ? 1 : 0 },
       uRippleMap: { value: rippleMap },
+      uHasEnvMap: { value: 0 },
+      uEnvMap: { value: null },
       uHasDepth: { value: hasDepth ? 1 : 0 },
       uSunDir: { value: atmo.sunDir.clone() },
       uSunColor: { value: atmo.sunColor.clone() },
@@ -306,7 +316,7 @@ export const renderWorldObservation = async (
 
   try {
     worldRoot = await loadWorldContent(loader, manifest, payload);
-    waterMat = mountWaterShader(worldRoot, atmo, payload.waterStyle);
+    waterMat = mountWaterShader(worldRoot, atmo);
     scene.add(worldRoot);
     const camera = new THREE.PerspectiveCamera(payload.fovDeg ?? 46, width / height, 0.25, 2500);
     camera.position.set(payload.camPos[0], payload.camPos[1], payload.camPos[2]);
