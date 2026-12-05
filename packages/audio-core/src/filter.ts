@@ -3,6 +3,11 @@ import { evaluate } from './curve';
 
 type SvfKind = 'lowpass' | 'highpass' | 'bandpass' | 'notch';
 
+const clampHz = (cutoffHz: number, maxHz: number): number =>
+  Math.max(10, Math.min(maxHz, Number.isFinite(cutoffHz) ? cutoffHz : 1000));
+
+const clampQ = (q: number): number => (Number.isFinite(q) ? q : 0.7071);
+
 /** Cytomic ZDF State-Variable Filter with 16-sample control-rate coefficient updates. */
 export const createSvf = (kind: SvfKind, rate: number) => {
   let ic1eq = 0;
@@ -16,26 +21,28 @@ export const createSvf = (kind: SvfKind, rate: number) => {
   let a3 = 0;
   let hold = 0;
   return (x: number, cutoffHz: number, q = 0.7071): number => {
-    const hz = Math.max(10, Math.min(maxHz, cutoffHz));
-    if (hold === 0 && (hz !== lastHz || q !== lastQ)) {
+    const hz = clampHz(cutoffHz, maxHz);
+    const safeQ = clampQ(q);
+    if (hold === 0 && (hz !== lastHz || safeQ !== lastQ)) {
       lastHz = hz;
-      lastQ = q;
+      lastQ = safeQ;
       const g = Math.tan((Math.PI * hz) / rate);
-      k = 1 / Math.max(0.5, q);
+      k = 1 / Math.max(0.5, safeQ);
       a1 = 1 / (1 + g * (g + k));
       a2 = g * a1;
       a3 = g * a2;
     }
     hold = (hold + 1) & 15;
-    const v3 = x - ic2eq;
+    const sample = Number.isFinite(x) ? x : 0;
+    const v3 = sample - ic2eq;
     const v1 = a1 * ic1eq + a2 * v3;
     const v2 = ic2eq + a2 * ic1eq + a3 * v3;
     ic1eq = 2 * v1 - ic1eq;
     ic2eq = 2 * v2 - ic2eq;
     if (kind === 'lowpass') return v2;
     if (kind === 'bandpass') return v1;
-    if (kind === 'highpass') return x - k * v1 - v2;
-    return x - k * v1;
+    if (kind === 'highpass') return sample - k * v1 - v2;
+    return sample - k * v1;
   };
 };
 
@@ -59,8 +66,8 @@ interface StereoSvfState {
 
 const stepSvfPair = (st: StereoSvfState, kind: SvfKind, lr: Float64Array): void => {
   const { k, a1, a2, a3 } = st;
-  const xL = lr[0]!,
-    xR = lr[1]!;
+  const xL = Number.isFinite(lr[0]!) ? lr[0]! : 0,
+    xR = Number.isFinite(lr[1]!) ? lr[1]! : 0;
   const v3L = xL - st.ic2L,
     v1L = a1 * st.ic1L + a2 * v3L,
     v2L = st.ic2L + a2 * st.ic1L + a3 * v3L;
@@ -104,12 +111,13 @@ const createStereoSvf = (kind: SvfKind, rate: number): StereoSvfNode => {
   const piOverRate = Math.PI / rate;
   return {
     setCoeffs: (cutoffHz: number, q = 0.7071): void => {
-      const hz = Math.max(10, Math.min(maxHz, cutoffHz));
-      if (hz === st.lastHz && q === st.lastQ) return;
+      const hz = clampHz(cutoffHz, maxHz);
+      const safeQ = clampQ(q);
+      if (hz === st.lastHz && safeQ === st.lastQ) return;
       st.lastHz = hz;
-      st.lastQ = q;
+      st.lastQ = safeQ;
       const g = Math.tan(piOverRate * hz);
-      st.k = 1 / Math.max(0.5, q);
+      st.k = 1 / Math.max(0.5, safeQ);
       st.a1 = 1 / (1 + g * (g + st.k));
       st.a2 = g * st.a1;
       st.a3 = g * st.a2;
