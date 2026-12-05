@@ -34,10 +34,12 @@ chest_tan=(#a36f4d,#b57d59,#c78d67);
 n=(#211c1b,#2b2422,#362e2b);
 k=#1a1513;
 g=#fcf5e8;
+a=#c47c38;
+b=#5c3824;
 }
-stamp en{pixels="wk......kw";k=k;w=g;}
-stamp eb{pixels="dk......kd";k=k;d=d;}
-stamp ea{pixels="kw......wk";k=k;w=g;}
+stamp en{pixels=".bb....bb./kgk....kgk/kak....kak/kkk....kkk";k=k;g=g;a=a;b=b;}
+stamp eb{pixels="........../........../........../kkk....kkk";k=k;}
+stamp ea{pixels="bb......bb/kgk....kgk/ak......ka/kkk....kkk";k=k;g=g;a=a;b=b;}
 stamp bt{pixels="t..t/t..t";t=t;}
 chart pelvis box{fill=c;roughness=0.88;grain=none;pattern gradient{to=m;axis=y;space=local;soft=0.16;}pattern ao{strength=0.30;radius=0.9u;}}
 chart spine box{fill=c;roughness=0.88;grain=none;pattern gradient{to=m;axis=y;space=local;soft=0.16;}pattern ao{strength=0.30;radius=0.9u;}}
@@ -56,9 +58,9 @@ chart tail_base box{fill=m;roughness=0.88;grain=none;pattern ao{strength=0.28;ra
 chart tail_mid box{fill=c;roughness=0.88;grain=none;}
 chart tail_tip box{fill=d;roughness=0.88;grain=none;}
 chart tuft flat{coverage=111000111110111111111111011110001100;fill=m;roughness=0.88;grain=none;}
-chart face_neutral flat{coverage=000000000000000000000000011000000110000000000000000000000000000000000000;fill=c;grain=none;stamp en{at=(1px,2px);protect=true;}}
-chart face_blink flat{coverage=000000000000000000000000011000000110000000000000000000000000000000000000;fill=c;grain=none;stamp eb{at=(1px,2px);protect=true;}}
-chart face_alert flat{coverage=000000000000000000000000011000000110000000000000000000000000000000000000;fill=c;grain=none;stamp ea{at=(1px,2px);protect=true;}}
+chart face_neutral flat{coverage=000000000000001100001100011100001110011100001110011100001110000000000000;fill=c;grain=none;stamp en{at=(1px,1px);protect=true;}}
+chart face_blink flat{coverage=000000000000000000000000000000000000000000000000011100001110000000000000;fill=c;grain=none;stamp eb{at=(1px,1px);protect=true;}}
+chart face_alert flat{coverage=000000000000011000000110011100001110011000000110011100001110000000000000;fill=c;grain=none;stamp ea{at=(1px,1px);protect=true;}}
 tone painterly;
 }
 }

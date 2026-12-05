@@ -33,7 +33,7 @@ blush=#ed95a2;
 hurt_red=#d94646;
 }
 stamp eyes_neutral{
-pixels=".ll....ll./wgl....lgw/wii....iiw/b........b";
+pixels="lll....lll/wgl....lgw/wii....iiw/b........b";
 l=lash;
 i=iris;
 w=glint;
@@ -63,7 +63,7 @@ l=lash;
 r=hurt_red;
 }
 chart neutral flat{
-coverage=000000000000000000000000001100001100011100001110011100001110010000000010000000000000000000000000;
+coverage=000000000000000000000000011100001110011100001110011100001110010000000010000000000000000000000000;
 fill=skin;
 grain=none;
 stamp eyes_neutral{at=(1px,2px);protect=true;}

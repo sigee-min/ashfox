@@ -22,9 +22,9 @@ material=double;
 texture atlas{
 density=2;background=v;background_alpha=0;
 palette{v=#000000;c=(#727e8e,#7d899c,#8895a8);m=(#5b6675,#647080,#6d798a);d=(#4a5261,#535c6b,#5d6778);b=(#ced4db,#d9dfe6,#e4e9f0);n=(#21252b,#282d36,#323842);k=#171a21;w=#f2eee4;a=#e3a239;}
-stamp en{pixels="wk......kw";k=k;w=w;}
-stamp eb{pixels="kk......kk";k=k;}
-stamp ea{pixels="ak......ka";k=k;a=a;}
+stamp en{pixels="kwa....awk/kaa....aak/kkk....kkk";k=k;w=w;a=a;}
+stamp eb{pixels="........../........../kkk....kkk";k=k;}
+stamp ea{pixels="kkk....kkk/awa....awa/kkk....kkk";k=k;a=a;w=w;}
 stamp rf{pixels=".bbbb./bbbbbb/bbbbbb/.bbbb./..bb..";b=b;}
 stamp wt{pixels="n..n/n..n";n=n;}
 chart pelvis box{fill=c;roughness=0.85;pattern gradient{to=m;axis=y;space=local;soft=0.18;}pattern ao{strength=0.28;radius=0.8u;}}
@@ -44,9 +44,9 @@ chart tail_base box{fill=c;roughness=0.85;}
 chart tail_mid box{fill=m;roughness=0.85;}
 chart tail_tip box{fill=b;roughness=0.85;}
 chart tuft flat{coverage=111000111110111111111111011110001100;fill=b;}
-chart face_neutral flat{coverage=000000000000000000000000000000000000011000000110000000000000000000000000;fill=c;stamp en{at=(1px,3px);protect=true;}}
-chart face_blink flat{coverage=000000000000000000000000000000000000011000000110000000000000000000000000;fill=c;stamp eb{at=(1px,3px);protect=true;}}
-chart face_alert flat{coverage=000000000000000000000000000000000000011000000110000000000000000000000000;fill=c;stamp ea{at=(1px,3px);protect=true;}}
+chart face_neutral flat{coverage=000000000000000000000000011100001110011100001110011100001110000000000000;fill=c;stamp en{at=(1px,2px);protect=true;}}
+chart face_blink flat{coverage=000000000000000000000000000000000000000000000000011100001110000000000000;fill=c;stamp eb{at=(1px,2px);protect=true;}}
+chart face_alert flat{coverage=000000000000000000000000011100001110011100001110011100001110000000000000;fill=c;stamp ea{at=(1px,2px);protect=true;}}
 tone painterly;
 }
 }

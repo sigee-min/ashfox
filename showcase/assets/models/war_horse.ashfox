@@ -102,11 +102,12 @@ b=(#ded4c3,#ede5d8,#fcf8f0);
 h=(#222026,#2e2b32,#3d3942);
 n=(#85462b,#945134,#a35d3e);
 k=#1c1817;
-e=#5c3318;
+e=#6e3b1c;
+w=#fff8eb;
 }
-stamp en{pixels="..../kk../bk../....";k=k;b=e;}
-stamp eb{pixels="..../..../kk../....";k=k;}
-stamp ea{pixels="..../kk../ek../....";k=k;e=e;}
+stamp en{pixels="..../.kkk/.wke/.kke";k=k;w=w;e=e;}
+stamp eb{pixels="..../..../..../.kkk";k=k;}
+stamp ea{pixels="..../.eee/.wke/.kkk";k=k;w=w;e=e;}
 stamp bz{pixels="..bb../..bb../..bb../..bb../..bb../..bb..";b=b;}
 chart pelvis box{fill=c;roughness=0.68;grain=none;pattern gradient{from=d;to=c;axis=y;space=local;soft=0.16;}pattern ao{strength=0.28;radius=0.9u;}}
 chart spine box{fill=c;roughness=0.68;grain=none;pattern gradient{from=d;to=c;axis=y;space=local;soft=0.16;}pattern ao{strength=0.28;radius=0.9u;}}
@@ -125,9 +126,9 @@ chart tail_base box{fill=m;roughness=0.82;grain=soft;pattern ao{strength=0.30;ra
 chart tail_mid box{fill=m;roughness=0.82;grain=soft;pattern gradient{to=h;axis=y;space=local;soft=0.35;}}
 chart tail_tip box{fill=m;roughness=0.82;grain=soft;pattern border{paint=b;width=1px;edges=bottom;}}
 chart tuft flat{coverage=111111111111011110000000000000000000;fill=m;roughness=0.84;grain=none;}
-chart face_neutral flat{coverage=000000000000000000000000000011000000000011000000000000000000000000000000;fill=c;grain=none;stamp en{at=(4px,1px);protect=true;}}
-chart face_blink flat{coverage=000000000000000000000000000000000000000011000000000000000000000000000000;fill=c;grain=none;stamp eb{at=(4px,1px);protect=true;}}
-chart face_alert flat{coverage=000000000000000000000000000011000000000011000000000000000000000000000000;fill=c;grain=none;stamp ea{at=(4px,1px);protect=true;}}
+chart face_neutral flat{coverage=000000000000000001110000000001110000000001110000000000000000000000000000;fill=c;grain=none;stamp en{at=(4px,0px);protect=true;}}
+chart face_blink flat{coverage=000000000000000000000000000000000000000001110000000000000000000000000000;fill=c;grain=none;stamp eb{at=(4px,0px);protect=true;}}
+chart face_alert flat{coverage=000000000000000001110000000001110000000001110000000000000000000000000000;fill=c;grain=none;stamp ea{at=(4px,0px);protect=true;}}
 grain soft{seed=4117;}
 tone painterly;
 }

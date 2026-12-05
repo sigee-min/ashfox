@@ -12,20 +12,14 @@ material=double;
 texture atlas{
 density=2;atlas=(128px,128px);background=void;background_alpha=0;
 palette{
-void=#000000;
-coat=(#ca5a24,#d9642c,#e6733b);
-coat_deep=(#9e3e19,#b0481e,#c45427);
-cream=(#dec9a6,#ebd9ba,#f7ebd4);
-sock=(#33201b,#402922,#4f342b);
-ear_pink=(#bd6f66,#cf8076,#e0948b);
-leather=(#4a3424,#694c35,#876347);
-brass=(#9e7328,#d4a13f,#fad575);
-lens=(#3b8999,#59b6c9,#a6f2ff);
-nose_tone=(#211615,#2b1d1c,#382625);
-toe_dark=#1f1414;
+void=#000000;coat=(#ca5a24,#d9642c,#e6733b);coat_deep=(#9e3e19,#b0481e,#c45427);
+cream=(#dec9a6,#ebd9ba,#f7ebd4);sock=(#33201b,#402922,#4f342b);
+ear_pink=(#bd6f66,#cf8076,#e0948b);leather=(#4a3424,#694c35,#876347);
+brass=(#9e7328,#d4a13f,#fad575);lens=(#3b8999,#59b6c9,#a6f2ff);
+nose_tone=(#211615,#2b1d1c,#382625);toe_dark=#1f1414;
 }
-stamp chest_blaze{pixels="..cccc../.cccccc./.cccccc./..cccc../...cc...";c=cream;}
-stamp cheek_blaze{pixels="cc..........cc/cccc......cccc/cccc......cccc";c=cream;}
+stamp chest_blaze{pixels=".cccc./cccccc/.cccc./..cc..";c=cream;}
+stamp cheek_blaze{pixels="cc..........cc/cccc......cccc/ccccc....ccccc";c=cream;}
 stamp goggle_lenses{pixels=".llll....llll./.llll....llll.";l=lens;}
 stamp paw_toes{pixels="k..k/k..k/....";k=toe_dark;}
 chart pelvis box{fill=coat;roughness=0.84;grain=none;pattern gradient{to=coat_deep;axis=y;space=local;soft=0.16;}pattern ao{strength=0.28;radius=0.8u;}}
@@ -34,7 +28,7 @@ chart chest box{fill=coat;roughness=0.84;grain=none;pattern gradient{to=coat_dee
 chart pack box{fill=leather;roughness=0.78;grain=none;pattern border{paint=brass;width=1px;edges=all;}pattern ao{strength=0.35;radius=0.6u;}}
 chart ruff box{fill=cream;roughness=0.86;grain=none;pattern ao{strength=0.22;radius=0.6u;}face north{stamp chest_blaze{at=(1px,1px);protect=true;}}}
 chart goggles box{fill=brass;roughness=0.24;metallic=0.90;grain=brushed;pattern border{paint=leather;width=1px;edges=top;}face north{stamp goggle_lenses{at=(2px,0px);protect=true;}}}
-chart skull box{fill=coat;roughness=0.82;grain=none;pattern ao{strength=0.24;radius=0.6u;}face north{stamp cheek_blaze{at=(1px,9px);protect=true;}}}
+chart skull box{fill=coat;roughness=0.82;grain=none;pattern ao{strength=0.24;radius=0.6u;}face north{stamp cheek_blaze{at=(1px,10px);protect=true;}}}
 chart muzzle box{fill=cream;roughness=0.84;grain=none;pattern ao{strength=0.20;radius=0.5u;}}
 chart nose box{fill=nose_tone;roughness=0.22;metallic=0.05;grain=none;}
 chart ear_base box{fill=coat;roughness=0.82;grain=none;pattern ao{strength=0.22;radius=0.5u;}}
@@ -62,61 +56,51 @@ bind bone R to skeleton.root;bind bone P to skeleton.pelvis;bind bone S to skele
 geometry{
 bone R{
 bone P{
-taper pelvis_c{origin=(-3u,8.5u,1.5u);size=(6u,5u,4u);top_scale=(0.98,0.98);axis=y;surface=skin.pelvis;}
+taper pelvis_c{origin=(-3u,8.2u,3.2u);size=(6u,5u,5u);top_scale=(0.98,0.98);axis=y;surface=skin.pelvis;}
 bone S{
-cube torso{origin=(-3u,8.0u,-2.5u);size=(6u,6u,4u);surface=skin.torso;}
-cube pack{origin=(-2.5u,14u,-1.5u);size=(5u,3u,4u);surface=skin.pack;}
+cube torso{origin=(-3.5u,8u,-3u);size=(7u,6u,7u);surface=skin.torso;}
+cube pack{origin=(-3u,14u,-1u);size=(6u,3u,5u);surface=skin.pack;}
 bone C{
-taper chest_c{origin=(-3u,8.0u,-5.5u);size=(6u,6u,3u);top_scale=(0.98,0.98);axis=y;surface=skin.chest;}
+taper chest_c{origin=(-4u,7.8u,-7.5u);size=(8u,7u,5u);top_scale=(0.98,0.98);axis=y;surface=skin.chest;}
 bone N{
-cube ruff{origin=(-2.5u,10.2u,-8.8u);size=(5u,4u,4u);pivot=(0u,12.5u,-6.5u);rotation=(-8deg,0deg,0deg);surface=skin.ruff;}
+cube ruff{origin=(-3u,10.6u,-9u);size=(6u,3u,4u);surface=skin.ruff;}
 bone H{
-cube skull{origin=(-4u,14u,-13u);size=(8u,6u,6u);surface=skin.skull;}
-expression_slot face{origin=(3.5u,15.8u,-13.06u);size=(7u,4u);u_axis=(-1u,0u,0u);v_axis=(0u,1u,0u);neutral=face_surf.neutral;blink=face_surf.blink;fierce=face_surf.fierce;hurt=face_surf.hurt;}
-cube goggles{origin=(-4.5u,18.5u,-13.5u);size=(9u,2u,3u);surface=skin.goggles;}
-cube muzzle{origin=(-2u,15.0u,-16u);size=(4u,1u,3u);surface=skin.muzzle;}
-cube nose{origin=(-1u,15.8u,-16.6u);size=(2u,1u,1u);surface=skin.nose;}
-plane cheek_l{origin=(-4.05u,14.2u,-12.4u);size=(3u,3u);u_axis=(0u,0u,1u);v_axis=(0u,1u,0u);rotation=(0deg,-8deg,0deg);mirror_x=cheek_r;surface=skin.cheek_tuft;}
-bone J{cube jaw{origin=(-2u,14.0u,-16u);size=(4u,1u,3u);surface=skin.muzzle;}}
-bone E{
-taper ear_bl{origin=(-4u,19.8u,-9.5u);size=(2u,2u,1u);top_scale=(0.95,0.95);axis=y;pivot=(-3u,20u,-9u);rotation=(-4deg,0deg,-6deg);surface=skin.ear_base;}
-taper ear_tl{origin=(-4u,21.6u,-9.4u);size=(2u,1u,1u);top_scale=(0.9,0.9);axis=y;pivot=(-3u,20u,-9u);rotation=(-4deg,0deg,-6deg);surface=skin.ear_tip;}
-cube ear_il{origin=(-3.5u,20.0u,-9.65u);size=(1u,2u,1u);pivot=(-3u,20u,-9u);rotation=(-4deg,0deg,-6deg);surface=skin.ear_inner;}
-}
-bone Q{
-taper ear_br{origin=(2u,19.8u,-9.5u);size=(2u,2u,1u);top_scale=(0.95,0.95);axis=y;pivot=(3u,20u,-9u);rotation=(-4deg,0deg,6deg);surface=skin.ear_base;}
-taper ear_tr{origin=(2u,21.6u,-9.4u);size=(2u,1u,1u);top_scale=(0.9,0.9);axis=y;pivot=(3u,20u,-9u);rotation=(-4deg,0deg,6deg);surface=skin.ear_tip;}
-cube ear_ir{origin=(2.5u,20.0u,-9.65u);size=(1u,2u,1u);pivot=(3u,20u,-9u);rotation=(-4deg,0deg,6deg);surface=skin.ear_inner;}
-}
+cube skull{origin=(-4u,12.8u,-14u);size=(8u,7u,7u);surface=skin.skull;}
+expression_slot face{origin=(3.5u,15.0u,-14.08u);size=(7u,4u);u_axis=(-1u,0u,0u);v_axis=(0u,1u,0u);neutral=face_surf.neutral;blink=face_surf.blink;fierce=face_surf.fierce;hurt=face_surf.hurt;}
+cube goggles{origin=(-4u,18.6u,-14.5u);size=(8u,2u,2u);surface=skin.goggles;}
+cube muzzle{origin=(-2u,13.0u,-18u);size=(4u,2u,4u);surface=skin.muzzle;}
+cube nose{origin=(-1u,14.3u,-18.8u);size=(2u,1u,2u);surface=skin.nose;}
+plane cheek_l{origin=(-4.05u,12.8u,-13.4u);size=(3u,3u);u_axis=(0u,0u,1u);v_axis=(0u,1u,0u);rotation=(0deg,-22deg,0deg);mirror_x=cheek_r;surface=skin.cheek_tuft;}
+bone J{cube jaw{origin=(-2u,12.0u,-17.8u);size=(4u,2u,4u);surface=skin.muzzle;}}
+bone E{taper ear_bl{origin=(-3.6u,18.8u,-11.2u);size=(2u,2u,2u);top_scale=(0.96,0.96);axis=y;pivot=(-2.6u,19.0u,-10.2u);rotation=(-4deg,0deg,-10deg);surface=skin.ear_base;}taper ear_tl{origin=(-3.6u,20.6u,-10.5u);size=(2u,2u,1u);top_scale=(0.92,0.92);axis=y;pivot=(-2.6u,19.0u,-10.2u);rotation=(-4deg,0deg,-10deg);surface=skin.ear_tip;}cube ear_il{origin=(-3.1u,19.0u,-11.35u);size=(1u,2u,1u);pivot=(-2.6u,19.0u,-10.2u);rotation=(-4deg,0deg,-10deg);surface=skin.ear_inner;}}
+bone Q{taper ear_br{origin=(1.6u,18.8u,-11.2u);size=(2u,2u,2u);top_scale=(0.96,0.96);axis=y;pivot=(2.6u,19.0u,-10.2u);rotation=(-4deg,0deg,10deg);surface=skin.ear_base;}taper ear_tr{origin=(1.6u,20.6u,-10.5u);size=(2u,2u,1u);top_scale=(0.92,0.92);axis=y;pivot=(2.6u,19.0u,-10.2u);rotation=(-4deg,0deg,10deg);surface=skin.ear_tip;}cube ear_ir{origin=(2.1u,19.0u,-11.35u);size=(1u,2u,1u);pivot=(2.6u,19.0u,-10.2u);rotation=(-4deg,0deg,10deg);surface=skin.ear_inner;}}
 }
 }
 bone F{
-taper fl_u{origin=(-3u,2.8u,-5u);size=(2u,6u,2u);top_scale=(0.98,0.98);axis=y;surface=skin.leg_upper;}
-bone L{taper fl_l{origin=(-3u,1.3u,-5u);size=(2u,2u,2u);top_scale=(0.98,0.98);axis=y;surface=skin.leg_lower;}bone W{cube fl_p{origin=(-3u,0u,-5.2u);size=(2u,2u,2u);surface=skin.leg_paw;}}}
+taper fl_u{origin=(-3.8u,3.8u,-6.7u);size=(3u,5u,3u);top_scale=(0.98,0.98);axis=y;surface=skin.leg_upper;}
+bone L{taper fl_l{origin=(-3.4u,1.5u,-6.2u);size=(2u,4u,2u);top_scale=(0.98,0.98);axis=y;surface=skin.leg_lower;}bone W{cube fl_p{origin=(-3.5u,0u,-7.2u);size=(2u,2u,3u);surface=skin.leg_paw;}}}
 }
 bone G{
-taper fr_u{origin=(1u,2.8u,-5u);size=(2u,6u,2u);top_scale=(0.98,0.98);axis=y;surface=skin.leg_upper;}
-bone K{taper fr_l{origin=(1u,1.3u,-5u);size=(2u,2u,2u);top_scale=(0.98,0.98);axis=y;surface=skin.leg_lower;}bone V{cube fr_p{origin=(1u,0u,-5.2u);size=(2u,2u,2u);surface=skin.leg_paw;}}}
+taper fr_u{origin=(0.8u,3.8u,-6.7u);size=(3u,5u,3u);top_scale=(0.98,0.98);axis=y;surface=skin.leg_upper;}
+bone K{taper fr_l{origin=(1.4u,1.5u,-6.2u);size=(2u,4u,2u);top_scale=(0.98,0.98);axis=y;surface=skin.leg_lower;}bone V{cube fr_p{origin=(1.5u,0u,-7.2u);size=(2u,2u,3u);surface=skin.leg_paw;}}}
 }
 }
 }
 bone T{
-taper tb{origin=(-1.5u,10u,5.2u);size=(3u,3u,3u);top_scale=(0.98,0.98);axis=y;pivot=(0u,11.5u,5.5u);rotation=(8deg,0deg,0deg);surface=skin.tail_root;}
+taper tb{origin=(-1.5u,10u,6.5u);size=(3u,3u,5u);top_scale=(0.98,0.98);axis=y;pivot=(0u,11.5u,7u);rotation=(-10deg,0deg,0deg);surface=skin.tail_root;}
 bone M{
-taper tm{origin=(-2u,9.6u,7.6u);size=(4u,5u,5u);top_scale=(0.98,0.98);axis=y;pivot=(0u,12u,8u);rotation=(12deg,0deg,0deg);surface=skin.tail_main;}
-plane tpl{origin=(-2.05u,10.2u,8.2u);size=(4u,3u);u_axis=(0u,0u,1u);v_axis=(0u,1u,0u);rotation=(0deg,-8deg,0deg);mirror_x=tpr;surface=skin.tail_plume;}
-bone B{taper tt{origin=(-2u,10.2u,12.2u);size=(4u,4u,3u);top_scale=(0.95,0.95);axis=y;pivot=(0u,12.2u,12.5u);rotation=(14deg,0deg,0deg);surface=skin.tail_tip;}}
+taper tm{origin=(-2.5u,9.6u,11u);size=(5u,5u,6u);top_scale=(0.98,0.98);axis=y;pivot=(0u,12u,12u);rotation=(12deg,0deg,0deg);surface=skin.tail_main;}
+plane tpl{origin=(-2.55u,10.2u,12u);size=(4u,3u);u_axis=(0u,0u,1u);v_axis=(0u,1u,0u);rotation=(0deg,-14deg,0deg);mirror_x=tpr;surface=skin.tail_plume;}
+bone B{taper tt{origin=(-1.5u,11.4u,16.4u);size=(3u,3u,5u);top_scale=(0.96,0.96);axis=y;pivot=(0u,12.9u,17u);rotation=(18deg,0deg,0deg);surface=skin.tail_tip;}}
 }
 }
 bone U{
-taper bl_u{origin=(-3u,4.6u,3.6u);size=(2u,4u,2u);top_scale=(0.98,0.98);axis=y;surface=skin.thigh;}
-cube bl_s{origin=(-3u,2.2u,3.6u);size=(2u,3u,2u);surface=skin.shin;}
-bone X{taper bl_h{origin=(-3u,1.2u,3.6u);size=(2u,2u,2u);top_scale=(0.98,0.98);axis=y;surface=skin.hock;}bone Y{cube bl_p{origin=(-3u,0u,3.4u);size=(2u,2u,2u);surface=skin.leg_paw;}}}
+taper bl_u{origin=(-3.9u,4.6u,4.3u);size=(3u,5u,4u);top_scale=(0.98,0.98);axis=y;pivot=(-2.4u,9.2u,6.3u);rotation=(10deg,0deg,0deg);surface=skin.thigh;}
+bone X{cube bl_s{origin=(-3.5u,3.0u,5.3u);size=(2u,3u,3u);pivot=(-2.5u,4.5u,6.8u);rotation=(-16deg,0deg,0deg);surface=skin.shin;}taper bl_h{origin=(-3.4u,1.5u,4.7u);size=(2u,3u,2u);top_scale=(0.98,0.98);axis=y;pivot=(-2.4u,1.6u,5.7u);rotation=(18deg,0deg,0deg);surface=skin.hock;}bone Y{cube bl_p{origin=(-3.5u,0u,3.4u);size=(2u,2u,3u);surface=skin.leg_paw;}}}
 }
 bone D{
-taper br_u{origin=(1u,4.6u,3.6u);size=(2u,4u,2u);top_scale=(0.98,0.98);axis=y;surface=skin.thigh;}
-cube br_s{origin=(1u,2.2u,3.6u);size=(2u,3u,2u);surface=skin.shin;}
-bone Z{taper br_h{origin=(1u,1.2u,3.6u);size=(2u,2u,2u);top_scale=(0.98,0.98);axis=y;surface=skin.hock;}bone I{cube br_p{origin=(1u,0u,3.4u);size=(2u,2u,2u);surface=skin.leg_paw;}}}
+taper br_u{origin=(0.9u,4.6u,4.3u);size=(3u,5u,4u);top_scale=(0.98,0.98);axis=y;pivot=(2.4u,9.2u,6.3u);rotation=(10deg,0deg,0deg);surface=skin.thigh;}
+bone Z{cube br_s{origin=(1.5u,3.0u,5.3u);size=(2u,3u,3u);pivot=(2.5u,4.5u,6.8u);rotation=(-16deg,0deg,0deg);surface=skin.shin;}taper br_h{origin=(1.4u,1.5u,4.7u);size=(2u,3u,2u);top_scale=(0.98,0.98);axis=y;pivot=(2.4u,1.6u,5.7u);rotation=(18deg,0deg,0deg);surface=skin.hock;}bone I{cube br_p{origin=(1.5u,0u,3.4u);size=(2u,2u,3u);surface=skin.leg_paw;}}}
 }
 }
 }

@@ -353,6 +353,87 @@ assert.equal(
   'Chalky high-metallic with diffuse roughness (0.88) must fail craft.pbrHeadroom',
 );
 
+// 4. Pinprick 2x1 eyes fail readable_expression_eye_size while crisp 3x3 expressive eyes pass.
+const makeEyeScaleModel = (cov: string, stampRows: string, stampMap: string) =>
+  compileModel(`ashfox 1
+model main {
+  rig contract R {
+    joint root { parent = none; role = root; channels = rotation; }
+    joint head { parent = root; role = head; channels = rotation; }
+  }
+  skeleton S implements R {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind head { parent_origin = (0u, 10u, 0u); }
+  }
+  surface contract Kit {
+    chart fur box { coverage = opaque; }
+    chart head_fur box { coverage = opaque; }
+    chart eye_n flat { coverage = binary; }
+    material = cutout;
+  }
+  surface s: Kit {
+    material = cutout;
+    texture t {
+      density = 2; atlas = (128px, 128px); background = bg; background_alpha = 0;
+      palette { bg = #000000; coat = (#9b3b1e, #d9642c, #f49b56); k = #1f1414; w = #fff8eb; a = #d47b2c; }
+      stamp e { pixels = "${stampRows}"; ${stampMap} }
+      chart fur box { fill = coat; pattern ao { strength = 0.28; radius = 0.6u; } }
+      chart head_fur box { fill = coat; pattern ao { strength = 0.28; radius = 0.6u; } }
+      chart eye_n flat { coverage = ${cov}; fill = coat; stamp e { at = (1px, 2px); protect = true; } }
+      tone painterly;
+    }
+  }
+  component Char {
+    requires rig skeleton: R; requires surface skin: Kit;
+    bind bone root to skeleton.root; bind bone head to skeleton.head;
+    geometry {
+      bone root {
+        cube body { origin = (-4u, 0u, -3u); size = (8u, 10u, 6u); surface = skin.fur; }
+        bone head {
+          cube skull { origin = (-4u, 10u, -4u); size = (8u, 7u, 7u); surface = skin.head_fur; }
+          expression_slot face {
+            origin = (3u, 12u, -4.08u); size = (6u, 4u); u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u);
+            neutral = skin.eye_n;
+          }
+        }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = S;
+  use Char as c { skeleton = R; skin = s; }
+}`);
+
+const pinprickEyeModel = makeEyeScaleModel(
+  '000000000000000000000000000000000000011000000110000000000000000000000000000000000000000000000000',
+  'wk......kw',
+  'k = k; w = w;',
+);
+const pinprickAudit = evaluateAssetQuality({
+  model: pinprickEyeModel.model,
+  telemetry: pinprickEyeModel.telemetry,
+});
+assert.equal(
+  pinprickAudit.hardGates.find((g) => g.id === 'readable_expression_eye_size')?.passed,
+  false,
+  'Pinprick 2x1 eyes must fail readable_expression_eye_size',
+);
+
+const boldEyeModel = makeEyeScaleModel(
+  '000000000000000000000000011100001110011100001110011100001110000000000000000000000000000000000000',
+  'kwa....awk/kaa....aak/kkk....kkk',
+  'k = k; w = w; a = a;',
+);
+const boldAudit = evaluateAssetQuality({
+  model: boldEyeModel.model,
+  telemetry: boldEyeModel.telemetry,
+});
+assert.equal(
+  boldAudit.hardGates.find((g) => g.id === 'readable_expression_eye_size')?.passed,
+  true,
+  'Expressive 3x3 eyes must pass readable_expression_eye_size',
+);
+
 console.log(
-  'anatomy_pbr_gates: role PBR, dislocated shoulder, blotch noise, base plate, chalky metal ok',
+  'anatomy_pbr_gates: role PBR, dislocated shoulder, blotch noise, base plate, chalky metal, eye scale ok',
 );

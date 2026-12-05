@@ -42,13 +42,15 @@ visor=#6ee2ff;
 brow=#3b2820;
 cheek=#de8e7e;
 glint=#ffffff;
+iris=#2d62b5;
+iris_hi=#5fa0ff;
 eye=#1f2b38;
 }
 stamp med_cross{pixels="..ww../wwwwww/..ww../..ww..";w=white;}
 stamp med_cross_red{pixels="..rr../rrrrrr/..rr../..rr..";r=jacket;}
 stamp helmet_cross{pixels=".rr./rrrr/.rr.";r=jacket;}
 stamp visor_bar{pixels="vvvvvvvvvvvv";v=visor;}
-stamp face_front{pixels=".bbb....bbb./............/..we....ew../..we....ew../.c........c.";b=brow;w=glint;e=eye;c=cheek;}
+stamp face_front{pixels=".bbb....bbb./............/.eee....eee./.wei....iew./.whi....ihw./.c........c.";b=brow;w=glint;i=iris;h=iris_hi;e=eye;c=cheek;}
 stamp sideburn_l{pixels="bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/..........bbbbbb/...........bbbbb";b=brow;}
 stamp sideburn_r{pixels="bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbb........../bbbbb...........";b=brow;}
 stamp hair_back{pixels="bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb";b=brow;}

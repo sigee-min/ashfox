@@ -2,7 +2,11 @@ import type { AssetQualityProfile, CompiledModel } from '../../model/compiled';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import type { AuditGateResult } from '../contract';
 import type { CraftFloorReport } from './craftFloor';
-import { findOccludedExpressionDetails, findOverhangingExpressionDetails } from './exprAudit';
+import {
+  findOccludedExpressionDetails,
+  findOverhangingExpressionDetails,
+  findPinprickEyeSlots,
+} from './exprAudit';
 import type { AuditSceneGeometry } from './geometry';
 import type { AuditRasterStats } from '../raster/rasterStats';
 import { evaluateJointIntegrityGate } from './jointIntegrity';
@@ -329,6 +333,25 @@ const antiNoiseCoherenceGate = (raster: AuditRasterStats): AuditGateResult => {
   };
 };
 
+const expressionEyeSizeGate = (
+  model: CompiledModel,
+  scene: AuditSceneGeometry,
+): AuditGateResult => {
+  const details = findPinprickEyeSlots(model, scene);
+  const first = details[0];
+  return {
+    id: 'readable_expression_eye_size',
+    passed: details.length === 0,
+    message:
+      details.length === 0
+        ? 'All masked eye expression_slot glyphs meet minimum readable size.'
+        : `${details.length} eye expression_slot(s) have pinprick eye area (${first!.eyeAreaU2.toFixed(2)}u^2, ${(first!.ratio * 100).toFixed(1)}% of skull face).`,
+    targets: details.slice(0, 6).map((d) => d.nodeId),
+    fix: 'Use >= 2x2 / 3x3 expressive eye glyphs with sclera/glint covering >= 2.0u^2 and >= 4% of skull face area.',
+    ...(first ? { suggestedFix: first.suggestedFix } : {}),
+  };
+};
+
 /** Evaluate all deterministic hard quality gates across geometry, rigs, expressions, and textures. */
 export const evaluateHardGates = (
   profile: AssetQualityProfile,
@@ -343,6 +366,7 @@ export const evaluateHardGates = (
   const restWorld = poseBonesAt(model.scene.nodes, new Map(), 0);
   return [
     ...spatialGates(profile, scene, restWorld),
+    expressionEyeSizeGate(model, scene),
     evaluateHandheldGripGate(model, scene, rawTelemetry),
     ...evaluateFpsRigGates(model, scene),
     ...evaluateVehicleCabinGates(model, scene, rawTelemetry),

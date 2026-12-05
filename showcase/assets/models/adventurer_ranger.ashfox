@@ -62,31 +62,31 @@ glint=#ffffff;
 cheek=#e09180;
 hurt_red=#d94646;
 }
-stamp eyes_neutral{pixels=".dd....dd./wii....iiw/c........c";d=iris_deep;i=iris;w=glint;c=cheek;}
-stamp eyes_blink{pixels="........../lll....lll/c........c";l=lash;c=cheek;}
-stamp eyes_happy{pixels=".ll....ll./l..l..l..l/c........c";l=lash;c=cheek;}
-stamp eyes_angry{pixels="dd......dd/.wii..iiw./..........";d=iris_deep;i=iris;w=glint;}
-stamp eyes_hurt{pixels=".l.l..l.l./..l....l../.r.r..r.r.";l=lash;r=hurt_red;}
+stamp eyes_neutral{pixels="lll....lll/wdi....idw/wii....iiw/c........c";l=lash;d=iris_deep;i=iris;w=glint;c=cheek;}
+stamp eyes_blink{pixels="........../........../lll....lll/c........c";l=lash;c=cheek;}
+stamp eyes_happy{pixels=".ll....ll./l..l..l..l/........../c........c";l=lash;c=cheek;}
+stamp eyes_angry{pixels="ll......ll/.wdi..idw./.wii..iiw./..........";l=lash;d=iris_deep;i=iris;w=glint;}
+stamp eyes_hurt{pixels=".r.r..r.r./..l....l../.r.r..r.r./..........";l=lash;r=hurt_red;}
 chart neutral flat{
-coverage=000000000000000000000000001100001100011100001110010000000010000000000000000000000000000000000000;
+coverage=000000000000000000000000011100001110011100001110011100001110010000000010000000000000000000000000;
 fill=skin;
 grain=none;
 stamp eyes_neutral{at=(1px,2px);protect=true;}
 }
 chart blink flat{
-coverage=000000000000000000000000000000000000011100001110010000000010000000000000000000000000000000000000;
+coverage=000000000000000000000000000000000000000000000000011100001110010000000010000000000000000000000000;
 fill=skin;
 grain=none;
 stamp eyes_blink{at=(1px,2px);protect=true;}
 }
 chart happy flat{
-coverage=000000000000000000000000001100001100010010010010010000000010000000000000000000000000000000000000;
+coverage=000000000000000000000000001100001100010010010010000000000000010000000010000000000000000000000000;
 fill=skin;
 grain=none;
 stamp eyes_happy{at=(1px,2px);protect=true;}
 }
 chart angry flat{
-coverage=000000000000000000000000110000000011001110011100000000000000000000000000000000000000000000000000;
+coverage=000000000000000000000000011000000110001110011100001110011100000000000000000000000000000000000000;
 fill=skin;
 grain=none;
 stamp eyes_angry{at=(1px,2px);protect=true;}

@@ -30,7 +30,7 @@ module slime {
         blush = #ff8c9e;
       }
       stamp face_neutral {
-        pixels = ".wg....wg./.ee....ee./b........b";
+        pixels = "eee....eee/wge....egw/eee....eee/b........b";
         e = eye;
         w = glint;
         g = eye;
@@ -52,7 +52,7 @@ module slime {
         e = eye;
       }
       chart neutral flat {
-        coverage = 000000000000000000000000001100001100001100001100010000000010000000000000000000000000000000000000;
+        coverage = 000000000000000000000000011100001110011100001110011100001110010000000010000000000000000000000000;
         fill = jelly;
         stamp face_neutral { at = (1px, 2px); protect = true; }
       }
