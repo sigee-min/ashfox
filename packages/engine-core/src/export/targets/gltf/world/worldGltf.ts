@@ -17,6 +17,7 @@ import { chunkLodSteps } from './worldBorder';
 import { ensureChunkColumnScratch, type ChunkColumnScratch } from './worldColumns';
 import {
   poiToInstancedProps,
+  settlementArchToInstancedProps,
   villagePropsToInstancedProps,
   type InstancedWorldProp,
 } from './worldScatter';
@@ -56,10 +57,11 @@ const chunkPropsInBounds = (product: WorldProduct, x0: number, z0: number, chunk
   const scatters = product.scatters.filter((s) => inBox(s.position[0], s.position[2]));
   const pois = poiToInstancedProps(product.pois.filter((p) => inBox(p.position[0], p.position[2])));
   const villageProps = villagePropsToInstancedProps(product.settlements, inBox);
+  const archProps = settlementArchToInstancedProps(product.settlements, inBox);
   return {
     scatters,
     pois,
-    allProps: [...scatters, ...pois, ...villageProps] as InstancedWorldProp[],
+    allProps: [...scatters, ...pois, ...villageProps, ...archProps] as InstancedWorldProp[],
   };
 };
 

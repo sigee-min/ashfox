@@ -207,6 +207,32 @@ const drawRoadOverlays = (
   }
 };
 
+const drawSettlementStructuresOverlay = (
+  s: WorldProduct['settlements'][number],
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  toPx: (wx: number, wz: number) => [number, number],
+): void => {
+  for (const f of s.village?.farmPlots ?? []) {
+    const [fx, fy] = toPx(f.center[0], f.center[1]);
+    drawDisc(rgba, width, height, fx, fy, 2.0, [188, 172, 86]);
+  }
+  for (const w of s.village?.fortification?.wallSegments ?? []) {
+    const [x0, y0] = toPx(w.start[0], w.start[1]);
+    const [x1, y1] = toPx(w.end[0], w.end[1]);
+    drawLine(rgba, width, height, x0, y0, x1, y1, [120, 128, 142], 1.5);
+  }
+  for (const t of s.village?.fortification?.towers ?? []) {
+    const [tx, ty] = toPx(t.pos[0], t.pos[1]);
+    drawDisc(rgba, width, height, tx, ty, 2.0, [146, 154, 168]);
+  }
+  for (const b of s.village?.synthBuildings ?? []) {
+    const [bx, by] = toPx(b.position[0], b.position[2]);
+    drawDisc(rgba, width, height, bx, by, 1.8, [206, 126, 92]);
+  }
+};
+
 const drawSingleSettlementOverlay = (
   s: WorldProduct['settlements'][number],
   worldSize: number,
@@ -217,8 +243,17 @@ const drawSingleSettlementOverlay = (
   toPx: (wx: number, wz: number) => [number, number],
 ): void => {
   for (const lane of s.village?.lanes ?? []) {
-    drawPolyline(rgba, width, height, lane.points, toPx, [214, 194, 152], 1.0);
+    drawPolyline(
+      rgba,
+      width,
+      height,
+      lane.points,
+      toPx,
+      [214, 194, 152],
+      lane.isStepped ? 1.2 : 1.0,
+    );
   }
+  drawSettlementStructuresOverlay(s, rgba, width, height, toPx);
   const [sx, sy] = toPx(s.at[0], s.at[1]);
   drawRing(rgba, width, height, sx, sy, Math.max(4, (s.radius / worldSize) * span), [250, 210, 92]);
   for (const p of s.placements) {
@@ -227,10 +262,15 @@ const drawSingleSettlementOverlay = (
   }
   for (const prop of s.village?.props ?? []) {
     const [px, py] = toPx(prop.position[0], prop.position[2]);
-    const col: readonly [number, number, number] = prop.emitsLight
-      ? [255, 224, 102]
-      : [168, 206, 132];
-    drawDisc(rgba, width, height, px, py, prop.emitsLight ? 1.5 : 1.2, col);
+    drawDisc(
+      rgba,
+      width,
+      height,
+      px,
+      py,
+      prop.emitsLight ? 1.5 : 1.2,
+      prop.emitsLight ? [255, 224, 102] : [168, 206, 132],
+    );
   }
 };
 

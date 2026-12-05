@@ -110,11 +110,29 @@ const isInExclusionMask = (
   return Math.abs(lx) <= m.halfSize[0] + margin && Math.abs(lz) <= m.halfSize[1] + margin;
 };
 
-const isBuildingFootprint = (
-  wx: number,
-  wz: number,
-  placements: readonly WorldCompiledPlacement[],
-): boolean => placements.some((p) => isPointInPlacement(p, wx, wz, 0.25));
+const isBuildingFootprint = (wx: number, wz: number, s: WorldCompiledSettlement): boolean => {
+  if (s.placements.some((p) => isPointInPlacement(p, wx, wz, 0.25))) return true;
+  if (
+    s.village?.synthBuildings?.some((b) =>
+      isPointInPlacement(
+        { position: b.position, facingDeg: b.facingDeg, footprint: b.footprint },
+        wx,
+        wz,
+        0.25,
+      ),
+    )
+  ) {
+    return true;
+  }
+  if (
+    s.village?.fortification?.towers.some(
+      (t) => Math.hypot(wx - t.pos[0], wz - t.pos[1]) <= t.radius + 0.3,
+    )
+  ) {
+    return true;
+  }
+  return false;
+};
 
 const isPlazaCell = (
   wx: number,
@@ -224,8 +242,7 @@ const hasBoundedFootprint = (
   bounded: readonly BoundedSettlement[],
 ): boolean =>
   bounded.some(
-    ({ settlement, bounds }) =>
-      inBounds(wx, wz, bounds) && isBuildingFootprint(wx, wz, settlement.placements),
+    ({ settlement, bounds }) => inBounds(wx, wz, bounds) && isBuildingFootprint(wx, wz, settlement),
   );
 
 const classifyCell = (
@@ -242,7 +259,7 @@ const classifyCell = (
   }
   const near = bounded.filter((b) => inBounds(wx, wz, b.bounds)).map((b) => b.settlement);
   if (near.length === 0) return LAND_USE_CODE.wild;
-  if (near.some((s) => isBuildingFootprint(wx, wz, s.placements))) {
+  if (near.some((s) => isBuildingFootprint(wx, wz, s))) {
     return LAND_USE_CODE.building_footprint;
   }
   if (isPlazaCell(wx, wz, near)) return LAND_USE_CODE.village_plaza;

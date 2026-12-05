@@ -90,6 +90,35 @@ export type WorldVillageCenter = (typeof WORLD_VILLAGE_CENTERS)[number];
 export const WORLD_VILLAGE_DRESSINGS = ['low', 'medium', 'high'] as const;
 export type WorldVillageDressing = (typeof WORLD_VILLAGE_DRESSINGS)[number];
 
+export const WORLD_SETTLEMENT_TIERS = [
+  'hamlet',
+  'village',
+  'town',
+  'walled_city',
+  'metropolis',
+] as const;
+export type WorldSettlementTier = (typeof WORLD_SETTLEMENT_TIERS)[number];
+
+export const WORLD_DISTRICT_ROLES = [
+  'citadel_acropolis',
+  'civic_plaza',
+  'market_ward',
+  'artisan_residential',
+  'harbor_quay',
+  'rural_homestead',
+  'outskirts_farmland',
+] as const;
+export type WorldDistrictRole = (typeof WORLD_DISTRICT_ROLES)[number];
+
+export const WORLD_SETTLEMENT_PALETTES = [
+  'timber_stone',
+  'masonry_slate',
+  'stucco_tile',
+  'concrete_glass',
+  'modular_alloy',
+] as const;
+export type WorldSettlementPalette = (typeof WORLD_SETTLEMENT_PALETTES)[number];
+
 export class WorldInputError extends SourceInputError {
   constructor(detail: SourceInputDetail) {
     super(detail);
@@ -190,6 +219,12 @@ export interface WorldVillageSpec {
   readonly plan: WorldVillagePlan;
   readonly center: WorldVillageCenter;
   readonly dressing?: WorldVillageDressing;
+  readonly tier?: WorldSettlementTier;
+  readonly fortified?: boolean;
+  readonly palette?: WorldSettlementPalette;
+  readonly districts?: readonly WorldDistrictRole[];
+  readonly infill?: boolean;
+  readonly vistaTarget?: WorldWaypointRef;
   readonly buildings: readonly WorldVillageBuildingSpec[];
 }
 

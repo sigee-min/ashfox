@@ -35,6 +35,13 @@ const pushSettlementCoords = (
         : null;
     if (at) out.push({ label: `building ${b.alias}`, at, span: b.span });
   }
+  if (s.village?.vistaTarget?.kind === 'point') {
+    out.push({
+      label: `settlement ${s.name} vista_target`,
+      at: s.village.vistaTarget.at,
+      span: spanOf(s),
+    });
+  }
 };
 
 const collectAuthoredCoords = (

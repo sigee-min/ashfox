@@ -37,14 +37,48 @@ export interface WorldWalkContext {
   readonly bridges: readonly WorldCompiledBridge[];
 }
 
+const distToSeg2 = (
+  wx: number,
+  wz: number,
+  a: readonly [number, number],
+  b: readonly [number, number],
+): number => {
+  const [vx, vz] = [b[0] - a[0], b[1] - a[1]];
+  const len2 = vx * vx + vz * vz;
+  const t =
+    len2 > 1e-6 ? Math.max(0, Math.min(1, ((wx - a[0]) * vx + (wz - a[1]) * vz) / len2)) : 0;
+  return Math.hypot(wx - (a[0] + vx * t), wz - (a[1] + vz * t));
+};
+
 const isCellBlockedByBuilding = (
   wx: number,
   wz: number,
   settlements: readonly WorldCompiledSettlement[],
 ): boolean => {
   for (const s of settlements) {
-    for (const p of s.placements) {
-      if (isPointInPlacement(p, wx, wz)) return true;
+    if (s.placements.some((p) => isPointInPlacement(p, wx, wz))) return true;
+    const v = s.village;
+    if (!v) continue;
+    if (
+      v.synthBuildings?.some((b) =>
+        isPointInPlacement(
+          { position: b.position, facingDeg: b.facingDeg, footprint: b.footprint },
+          wx,
+          wz,
+        ),
+      )
+    ) {
+      return true;
+    }
+    if (v.fortification?.towers.some((t) => Math.hypot(wx - t.pos[0], wz - t.pos[1]) <= t.radius)) {
+      return true;
+    }
+    if (
+      v.fortification?.wallSegments.some(
+        (w) => distToSeg2(wx, wz, w.start, w.end) <= w.thickness * 0.5,
+      )
+    ) {
+      return true;
     }
   }
   return false;

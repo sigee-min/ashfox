@@ -10,6 +10,7 @@ import { auditVillageSettlements } from '../../compiler/world/village';
 import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf';
 import type { WorldScatterSpec } from '../../project/world/contract';
 import { checkNavGrounding, checkRoadCrossings } from './navigation';
+import { collectSettlementHardGates, type SettlementAuditGateId } from './settlementGates';
 
 type WorldAuditGateId =
   | 'pad_clearance'
@@ -24,7 +25,8 @@ type WorldAuditGateId =
   | 'zone_safety'
   | 'road_crossing'
   | 'nav_grounding'
-  | 'village_walkability';
+  | 'village_walkability'
+  | SettlementAuditGateId;
 
 interface WorldAuditSuggestedFix {
   readonly target: string;
@@ -465,6 +467,7 @@ export const evaluateWorldAudit = (
     c.crossing.gate,
     checkNavGrounding(product),
     checkVillageWalkability(product),
+    ...collectSettlementHardGates(product),
   ];
   const passedCount = hardGates.filter((g) => g.passed).length;
   const score = Math.round((passedCount / hardGates.length) * 100);

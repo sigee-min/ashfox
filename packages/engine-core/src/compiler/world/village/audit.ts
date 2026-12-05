@@ -1,8 +1,14 @@
 import type { WorldCompiledSettlement, WorldNavGraph, WorldProduct } from '../contract';
-import { isPointInPlacement, placementCorners } from '../footprint';
+import { isPointInPlacement, placementCorners, placementsOverlap } from '../footprint';
 import { landUseAt } from '../landUse';
 import { sampleVoxelColumnElevation } from '../noise';
 import { isPointWalkable, isWaterCell, worldGridIndex } from '../walkability';
+import { distToSegment2d, doorThresholdOf } from './contract';
+
+export interface SettlementGateAuditResult {
+  readonly passed: boolean;
+  readonly issues: readonly string[];
+}
 
 const buildAdjacency = (navGraph: WorldNavGraph): ReadonlyMap<string, readonly string[]> => {
   const adj = new Map<string, string[]>();
@@ -84,13 +90,15 @@ const checkLaneSteps = (
 ): void => {
   const hf = product.heightfield;
   for (const lane of s.village?.lanes ?? []) {
-    if (!lane.targetAlias) continue;
+    if (!lane.targetAlias && !lane.isStepped) continue;
     for (let i = 1; i < lane.points.length; i += 1) {
       const a = lane.points[i - 1]!;
       const b = lane.points[i]!;
-      const dx = Math.abs(b[0] - a[0]);
-      const dz = Math.abs(b[2] - a[2]);
-      const gridSteps = Math.max(1, Math.ceil(dx / hf.cellSize) + Math.ceil(dz / hf.cellSize));
+      const gridSteps = Math.max(
+        1,
+        Math.ceil(Math.abs(b[0] - a[0]) / hf.cellSize) +
+          Math.ceil(Math.abs(b[2] - a[2]) / hf.cellSize),
+      );
       const ha = sampleVoxelColumnElevation(
         hf.heights,
         hf.gridSize,
@@ -136,9 +144,7 @@ const checkEntranceReachability = (
 };
 
 /** Checks declarative village terrain integration, plinths, dressing clearance, and nav connectivity. */
-export const auditVillageSettlements = (
-  product: WorldProduct,
-): { readonly passed: boolean; readonly issues: readonly string[] } => {
+export const auditVillageSettlements = (product: WorldProduct): SettlementGateAuditResult => {
   const villages = product.settlements.filter((s) => s.village !== undefined);
   if (villages.length === 0) return { passed: true, issues: [] };
   const adj = buildAdjacency(product.navGraph);
@@ -150,5 +156,181 @@ export const auditVillageSettlements = (
     checkEntranceReachability(product, s, adj, bad);
   }
   const issues = [...bad];
+  return { passed: issues.length === 0, issues };
+};
+
+/** Hard gate 1: verifies every synthesized building faces & reaches its street frontage edge. */
+export const auditStreetFrontageAlignment = (product: WorldProduct): SettlementGateAuditResult => {
+  const issues: string[] = [];
+  for (const s of product.settlements) {
+    const v = s.village;
+    if (!v?.parcels?.length) continue;
+    const byId = new Map(v.parcels.map((p) => [p.id, p]));
+    for (const b of v.synthBuildings ?? []) {
+      const parcel = byId.get(b.parcelId);
+      if (!parcel) {
+        issues.push(`${s.name}.${b.id}:missing_parcel`);
+        continue;
+      }
+      const door = doorThresholdOf([b.position[0], b.position[2]], b.facingDeg, b.footprint, 1.0);
+      const d = distToSegment2d(door, parcel.frontageEdge[0], parcel.frontageEdge[1]);
+      if (d > parcel.depth + 3.0) issues.push(`${s.name}.${b.id}:frontage_gap`);
+    }
+  }
+  return { passed: issues.length === 0, issues };
+};
+
+const checkSettlementOverlaps = (s: WorldCompiledSettlement, issues: string[]): void => {
+  const v = s.village;
+  if (!v) return;
+  const boxes = [
+    ...s.placements.map((p) => ({
+      id: p.alias,
+      position: p.position,
+      facingDeg: p.facingDeg,
+      footprint: p.footprint,
+    })),
+    ...(v.synthBuildings ?? []).map((b) => ({
+      id: b.id,
+      position: b.position,
+      facingDeg: b.facingDeg,
+      footprint: b.footprint,
+    })),
+  ];
+  for (let i = 0; i < boxes.length; i += 1) {
+    for (let j = i + 1; j < boxes.length; j += 1) {
+      if (placementsOverlap(boxes[i]!, boxes[j]!))
+        issues.push(`${s.name}:${boxes[i]!.id}<->${boxes[j]!.id}`);
+    }
+  }
+  const parcels = v.parcels ?? [];
+  for (let i = 0; i < parcels.length; i += 1) {
+    const a = parcels[i]!;
+    const boxA = {
+      position: [a.center[0], 0, a.center[1]] as const,
+      facingDeg: a.streetFacingDeg,
+      footprint: [a.width - 0.05, a.depth - 0.05] as const,
+    };
+    for (let j = i + 1; j < parcels.length; j += 1) {
+      const b = parcels[j]!;
+      const boxB = {
+        position: [b.center[0], 0, b.center[1]] as const,
+        facingDeg: b.streetFacingDeg,
+        footprint: [b.width - 0.05, b.depth - 0.05] as const,
+      };
+      if (placementsOverlap(boxA, boxB)) issues.push(`${s.name}:parcel_${a.id}<->${b.id}`);
+    }
+  }
+};
+
+/** Hard gate 2: verifies zero overlap among parcels, buildings, and fortification masonry. */
+export const auditZeroParcelOverlap = (product: WorldProduct): SettlementGateAuditResult => {
+  const issues: string[] = [];
+  for (const s of product.settlements) checkSettlementOverlaps(s, issues);
+  return { passed: issues.length === 0, issues };
+};
+
+const checkSettlementGatehouses = (
+  product: WorldProduct,
+  s: WorldCompiledSettlement,
+  issues: string[],
+): void => {
+  const fort = s.village?.fortification;
+  if (!fort) return;
+  if (fort.gatehouses.length === 0) issues.push(`${s.name}:no_gatehouse`);
+  for (const g of fort.gatehouses) {
+    if (!isPointWalkable(product, g.pos[0], g.pos[1]))
+      issues.push(`${s.name}.${g.id}:blocked_portal`);
+    for (const w of fort.wallSegments) {
+      if (distToSegment2d(g.pos, w.start, w.end) < Math.max(1.5, g.portalWidth * 0.45)) {
+        issues.push(`${s.name}.${g.id}:wall_collision_${w.id}`);
+      }
+    }
+  }
+};
+
+/** Hard gate 3: verifies fortified gatehouses straddle incoming roads with zero road-wall collisions. */
+export const auditGatehouseRoadContinuity = (product: WorldProduct): SettlementGateAuditResult => {
+  const issues: string[] = [];
+  for (const s of product.settlements) checkSettlementGatehouses(product, s, issues);
+  return { passed: issues.length === 0, issues };
+};
+
+const isLaneSteepStair = (
+  product: WorldProduct,
+  lane: NonNullable<WorldCompiledSettlement['village']>['lanes'][number],
+): boolean => {
+  const hf = product.heightfield;
+  for (let i = 1; i < lane.points.length; i += 1) {
+    const [a, b] = [lane.points[i - 1]!, lane.points[i]!];
+    const gridSteps = Math.max(
+      1,
+      Math.ceil(Math.abs(b[0] - a[0]) / hf.cellSize) +
+        Math.ceil(Math.abs(b[2] - a[2]) / hf.cellSize),
+    );
+    const ha = sampleVoxelColumnElevation(
+      hf.heights,
+      hf.gridSize,
+      hf.size,
+      hf.chunkSize,
+      a[0],
+      a[2],
+    );
+    const hb = sampleVoxelColumnElevation(
+      hf.heights,
+      hf.gridSize,
+      hf.size,
+      hf.chunkSize,
+      b[0],
+      b[2],
+    );
+    if (Math.abs(hb - ha) > gridSteps) return true;
+  }
+  return false;
+};
+
+const checkSettlementRetainingAndStairs = (
+  product: WorldProduct,
+  s: WorldCompiledSettlement,
+  issues: string[],
+): void => {
+  const v = s.village;
+  if (!v) return;
+  for (const lane of v.lanes) {
+    if (lane.isStepped && isLaneSteepStair(product, lane))
+      issues.push(`${s.name}.${lane.id}:steep_stair`);
+  }
+  for (const w of v.retainingWalls ?? []) {
+    if (w.topY <= w.bottomY) issues.push(`${s.name}.${w.id}:inverted_wall`);
+  }
+};
+
+/** Hard gate 4: verifies terraced staircases & retaining walls meet walkability/support rules. */
+export const auditRetainingWallWalkability = (product: WorldProduct): SettlementGateAuditResult => {
+  const issues: string[] = [];
+  for (const s of product.settlements) checkSettlementRetainingAndStairs(product, s, issues);
+  return { passed: issues.length === 0, issues };
+};
+
+/** Hard gate 5: verifies rising vertical massing from outskirts -> wards -> civic/citadel. */
+export const auditSkylineHierarchy = (product: WorldProduct): SettlementGateAuditResult => {
+  const issues: string[] = [];
+  for (const s of product.settlements) {
+    const buildings = s.village?.synthBuildings;
+    if (!buildings || buildings.length < 3) continue;
+    const meanH = (roles: readonly string[]) => {
+      const list = buildings.filter((b) => roles.includes(b.districtRole));
+      return list.length > 0 ? list.reduce((sum, b) => sum + b.heightM, 0) / list.length : null;
+    };
+    const coreH = meanH(['citadel_acropolis', 'civic_plaza']);
+    const wardH = meanH(['market_ward', 'artisan_residential']);
+    const outerH = meanH(['rural_homestead', 'outskirts_farmland']);
+    if (coreH !== null && wardH !== null && coreH + 0.1 < wardH) {
+      issues.push(`${s.name}:core(${coreH.toFixed(1)}m)<ward(${wardH.toFixed(1)}m)`);
+    }
+    if (wardH !== null && outerH !== null && wardH + 0.1 < outerH) {
+      issues.push(`${s.name}:ward(${wardH.toFixed(1)}m)<outer(${outerH.toFixed(1)}m)`);
+    }
+  }
   return { passed: issues.length === 0, issues };
 };

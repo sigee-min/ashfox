@@ -1,0 +1,303 @@
+import assert from 'node:assert/strict';
+import { evaluateWorldAudit } from '../../src/audit/world';
+import { distToSegment2d } from '../../src/compiler/world/village/contract';
+import {
+  buildArchGeometry,
+  buildArchLod1Geometry,
+} from '../../src/export/targets/gltf/world/worldArchMesh';
+import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
+import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
+import { settlementArchToInstancedProps } from '../../src/export/targets/gltf/world/worldScatter';
+import { emitOrientedBoxQuads } from '../../src/export/targets/gltf/world/worldSettleMesh';
+import { parseWorldSource } from '../../src/project/world';
+import { compileTestWorld } from '../support/world';
+
+const validator = require('gltf-validator') as {
+  validateBytes: (
+    bytes: Uint8Array,
+    options?: { externalResourceFunction: (uri: string) => Promise<Uint8Array> },
+  ) => Promise<{
+    issues: {
+      numErrors: number;
+      numWarnings: number;
+      messages: { code: string; message: string }[];
+    };
+  }>;
+};
+
+const parseGlbJson = (glb: Uint8Array) => {
+  const dv = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
+  return JSON.parse(
+    Buffer.from(glb.buffer, glb.byteOffset + 20, dv.getUint32(12, true)).toString('utf8'),
+  ) as {
+    extensionsUsed?: string[];
+    nodes?: { extensions?: { EXT_mesh_gpu_instancing?: unknown; MSFT_lod?: unknown } }[];
+  };
+};
+
+// 1. Fortified multi-tier hillside walled city + coastal harbor town + rural farming village + sci-fi metropolis palette.
+const WALLED_CITY_WORLD = `ashfox 1
+world walled_city {
+  import "../structures/tavern.ashfox" as tavern;
+  import "../structures/stone_chapel.ashfox" as stone_chapel;
+  terrain {
+    size = 256u;
+    chunk_size = 64u;
+    streaming = true;
+    sea_level = 0;
+    ocean_floor = -20;
+    edge = ocean;
+    seed = 108;
+    erosion { hydraulic = 0.5; thermal = 0.4; }
+    hydrology { rivers = 2; lakes = true; }
+  }
+  region heartland {
+    landform = continent;
+    at = (0, 0);
+    radius = 112;
+    elevation = 62;
+    climate = temperate;
+    blend = 22;
+    coastal_plain = 0.45;
+    ruggedness = 0.65;
+  }
+  settlement high_citadel {
+    at = (-36, 12);
+    radius = 46;
+    safe_zone = 52;
+    tier = walled_city;
+    fortified = true;
+    palette = masonry_slate;
+    plan = plaza_ring;
+    center = fountain;
+    dressing = high;
+    vista_target = spire_beacon;
+    districts = [citadel_acropolis, civic_plaza, market_ward, artisan_residential, outskirts_farmland];
+    buildings {
+      stone_chapel as abbey;
+      tavern as crown_inn;
+    }
+  }
+  settlement river_hamlet {
+    at = (48, -16);
+    radius = 30;
+    safe_zone = 34;
+    tier = village;
+    palette = timber_stone;
+    plan = main_street;
+    center = well;
+    dressing = high;
+    districts = [civic_plaza, rural_homestead, outskirts_farmland];
+  }
+  road royal_way {
+    from = high_citadel;
+    to = river_hamlet;
+    width = 5;
+    max_slope = 0.35;
+    surface = cobble;
+  }
+  landmark spire_beacon {
+    kind = citadel;
+    at = (12, -48);
+    elevation = 96;
+    visibility_from = [(-36, 12)];
+  }
+}`;
+
+const unit = parseWorldSource(WALLED_CITY_WORLD, 'walled_city.ashfox');
+const prod = compileTestWorld(unit, { tavern: [14, 16, 12], stone_chapel: [12, 16, 14] });
+const bundle = buildWorldGltfBundle(prod);
+const audit = evaluateWorldAudit(prod, bundle);
+
+assert.equal(audit.passed, true, `walled_city audit failed: ${JSON.stringify(audit.hardGates)}`);
+
+const city = prod.settlements.find((s) => s.name === 'high_citadel')!.village!;
+const hamlet = prod.settlements.find((s) => s.name === 'river_hamlet')!.village!;
+
+assert.equal(city.tier, 'walled_city');
+assert.equal(city.fortified, true);
+assert.ok(
+  (city.parcels?.length ?? 0) >= 16,
+  `expected >= 16 parcels in city, got ${city.parcels?.length}`,
+);
+assert.ok(
+  (city.synthBuildings?.length ?? 0) >= 8,
+  `expected procedural rowhouses, got ${city.synthBuildings?.length}`,
+);
+assert.ok((city.fortification?.wallSegments.length ?? 0) >= 4, 'curtain wall segments generated');
+assert.ok((city.fortification?.towers.length ?? 0) >= 4, 'bastion towers generated');
+assert.ok((city.fortification?.gatehouses.length ?? 0) >= 1, 'road-straddling gatehouse generated');
+assert.ok((city.colliders?.length ?? 0) >= 6, 'greedy Box colliders generated');
+assert.ok(
+  city.colliders!.every((c) => c.halfExtents.every((h) => h > 0)),
+  'every Box collider has positive extents',
+);
+
+assert.equal(hamlet.tier, 'village');
+assert.equal(hamlet.fortified, false);
+assert.ok((hamlet.farmPlots?.length ?? 0) >= 2, 'rural farming village emits furrowed crop plots');
+
+// Check GPU instancing, MSFT_lod, draw-call budget, and Khronos gltf-validator on city chunks.
+const files = new Map(bundle.textures.map((t) => [t.path, t.bytes]));
+const runChecks = async () => {
+  let sawArchInstancing = false;
+  for (const chunk of bundle.chunks) {
+    assert.ok(
+      chunk.meta.drawCallsLod0 <= 16,
+      `chunk ${chunk.glbPath} drawCallsLod0=${chunk.meta.drawCallsLod0}`,
+    );
+    const doc = parseGlbJson(chunk.glbBytes);
+    if (
+      doc.extensionsUsed?.includes('EXT_mesh_gpu_instancing') &&
+      doc.nodes?.some((n) => n.extensions?.EXT_mesh_gpu_instancing && n.extensions?.MSFT_lod)
+    ) {
+      sawArchInstancing = true;
+    }
+    const rep = await validator.validateBytes(chunk.glbBytes, {
+      externalResourceFunction: async (uri) => files.get(`chunks/${uri}`) ?? new Uint8Array(),
+    });
+    assert.equal(
+      rep.issues.numErrors,
+      0,
+      `${chunk.glbPath}: ${JSON.stringify(rep.issues.messages)}`,
+    );
+  }
+  assert.equal(
+    sawArchInstancing,
+    true,
+    'expected EXT_mesh_gpu_instancing + MSFT_lod on procedural buildings/forts',
+  );
+};
+
+// 2. Genre-agnostic sci-fi / modern metropolis palette compiles cleanly without fantasy assumptions.
+const SCIFI_METROPOLIS = `ashfox 1
+world metro_sector {
+  terrain { size = 256u; chunk_size = 64u; seed = 42; sea_level = 0; ocean_floor = -16; hydrology { rivers = 1; lakes = false; } }
+  region plateau { landform = continent; at = (0, 0); radius = 110; elevation = 48; climate = arid; blend = 16; ruggedness = 0.35; }
+  settlement sector_alpha {
+    at = (0, 0);
+    radius = 68;
+    tier = metropolis;
+    fortified = true;
+    palette = modular_alloy;
+    plan = plaza_ring;
+    center = fountain;
+    dressing = medium;
+  }
+}`;
+const metroProd = compileTestWorld(parseWorldSource(SCIFI_METROPOLIS, 'metro.ashfox'), {});
+const metroAudit = evaluateWorldAudit(metroProd);
+assert.equal(
+  metroAudit.passed,
+  true,
+  `sci-fi metropolis audit failed: ${JSON.stringify(metroAudit.hardGates)}`,
+);
+const metro = metroProd.settlements[0]!.village!;
+assert.equal(metro.palette, 'modular_alloy');
+assert.equal(metro.tier, 'metropolis');
+assert.ok((metro.synthBuildings?.length ?? 0) >= 12);
+
+// 3. Hard audit gates detect violations when invariants are broken.
+const brokenSkyline = {
+  ...prod,
+  settlements: prod.settlements.map((s) =>
+    s.name === 'high_citadel' && s.village
+      ? {
+          ...s,
+          village: {
+            ...s.village,
+            synthBuildings: (s.village.synthBuildings ?? []).map((b) =>
+              b.districtRole === 'civic_plaza' || b.districtRole === 'citadel_acropolis'
+                ? { ...b, heightM: 2.0, floors: 1 }
+                : { ...b, heightM: 18.0, floors: 5 },
+            ),
+          },
+        }
+      : s,
+  ),
+};
+const brokenAudit = evaluateWorldAudit(brokenSkyline);
+const skyGate = brokenAudit.hardGates.find((g) => g.id === 'skyline_hierarchy')!;
+assert.equal(skyGate.passed, false, 'skyline_hierarchy gate must fail on inverted heights');
+
+// 4. Outward winding & normal consistency on infrastructure boxes.
+const boxBuf = createTerrainMeshBuffers();
+emitOrientedBoxQuads(boxBuf, 10, -4, 0.8, 0.6, 1.5, 2.5, 2, 6, [0, 0, 1, 1]);
+assert.equal(boxBuf.indices.length, 30);
+for (let t = 0; t < boxBuf.indices.length; t += 3) {
+  const [i0, i1, i2] = [boxBuf.indices[t]!, boxBuf.indices[t + 1]!, boxBuf.indices[t + 2]!];
+  const p = (i: number) =>
+    [boxBuf.positions[i * 3]!, boxBuf.positions[i * 3 + 1]!, boxBuf.positions[i * 3 + 2]!] as const;
+  const [a, b, c] = [p(i0), p(i1), p(i2)];
+  const [e1x, e1y, e1z] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const [e2x, e2y, e2z] = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+  const [nx, ny, nz] = [e1y * e2z - e1z * e2y, e1z * e2x - e1x * e2z, e1x * e2y - e1y * e2x];
+  const sn = [
+    boxBuf.normals[i0 * 3]!,
+    boxBuf.normals[i0 * 3 + 1]!,
+    boxBuf.normals[i0 * 3 + 2]!,
+  ] as const;
+  assert.ok(nx * sn[0] + ny * sn[1] + nz * sn[2] > 0, `tri ${t / 3} winding opposes normal`);
+  const [cx, cy, cz] = [
+    (a[0] + b[0] + c[0]) / 3 - 10,
+    (a[1] + b[1] + c[1]) / 3 - 4,
+    (a[2] + b[2] + c[2]) / 3 + 4,
+  ];
+  assert.ok(cx * nx + cy * ny + cz * nz > 0, `tri ${t / 3} faces inward`);
+}
+
+// 5. Gatehouses from mid-edge road approaches intersect actual perimeter segments cleanly.
+const MID_EDGE_WORLD = `ashfox 1
+world gate_ray_test {
+  terrain { size = 256u; chunk_size = 64u; seed = 7; sea_level = 0; ocean_floor = -16; hydrology { rivers = 0; lakes = false; } }
+  region ground { landform = continent; at = (0, 0); radius = 110; elevation = 24; climate = temperate; blend = 12; ruggedness = 0.2; }
+  settlement bastion { at = (0, 0); radius = 44; safe_zone = 48; tier = walled_city; fortified = true; plan = plaza_ring; center = fountain; }
+  settlement spur_a { at = (-26, 63); radius = 24; tier = hamlet; plan = main_street; center = well; }
+  settlement spur_b { at = (68, 28); radius = 24; tier = hamlet; plan = main_street; center = well; }
+  road spur_road_a { from = bastion; to = spur_a; width = 5; max_slope = 0.35; surface = cobble; }
+  road spur_road_b { from = bastion; to = spur_b; width = 5; max_slope = 0.35; surface = cobble; }
+}`;
+const rayFort = compileTestWorld(parseWorldSource(MID_EDGE_WORLD, 'gateray.ashfox'), {})
+  .settlements[0]!.village!.fortification!;
+assert.ok(rayFort.gatehouses.length >= 2);
+for (const g of rayFort.gatehouses) {
+  const edgeDists = rayFort.perimeter.map((a, i) =>
+    distToSegment2d(g.pos, a, rayFort.perimeter[(i + 1) % rayFort.perimeter.length]!),
+  );
+  assert.ok(Math.min(...edgeDists) < 0.05, `gate ${g.id} overshoots perimeter edge`);
+  assert.ok(
+    rayFort.wallSegments.every(
+      (w) => distToSegment2d(g.pos, w.start, w.end) >= g.portalWidth * 0.4,
+    ),
+    `wall overlaps gate portal ${g.id}`,
+  );
+}
+
+// 6. Architectural GLB lowering preserves distinct palette colors and flat-roof modern profiles.
+const metroInst = settlementArchToInstancedProps([metroProd.settlements[0]!], () => true);
+assert.ok(metroInst.some((i) => i.asset.startsWith('arch_modular_alloy_')));
+const alloyGeo = buildArchGeometry('arch_modular_alloy_rowhouse_gable_0')!;
+const concreteGeo = buildArchGeometry('arch_concrete_glass_rowhouse_gable_0')!;
+const medievalGeo = buildArchGeometry('arch_timber_stone_rowhouse_gable_0')!;
+const maxY = (pos: readonly number[]) =>
+  pos.reduce((m, v, idx) => (idx % 3 === 1 && v > m ? v : m), -Infinity);
+assert.ok(maxY(concreteGeo.positions) < 1.0 && maxY(alloyGeo.positions) < 1.0);
+assert.ok(maxY(medievalGeo.positions) > 1.0);
+assert.ok(maxY(buildArchLod1Geometry('arch_concrete_glass_rowhouse_gable_0')!.positions) <= 0.81);
+assert.notDeepEqual(Array.from(alloyGeo.colors.values), Array.from(concreteGeo.colors.values));
+assert.notDeepEqual(Array.from(alloyGeo.colors.values), Array.from(medievalGeo.colors.values));
+
+const run = async () => {
+  await runChecks();
+  console.log('worldparcels tests ok');
+};
+
+const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
+  .__ashfoxEngineTestPromises;
+const pending = run();
+if (Array.isArray(bucket)) bucket.push(pending);
+else
+  pending.catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  });
