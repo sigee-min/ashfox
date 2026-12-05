@@ -1,6 +1,6 @@
 import type { SoundProduct } from '@ashfox/audio-core';
 import type { CrowdBatClipMeta, ModelColliderSet, ModelDamageStateMeta } from '@ashfox/engine-core';
-import type { FileRecord } from '../../bundle/contract';
+import type { Artifact, FileRecord } from '../../bundle/contract';
 /** Sound variants at or above this duration stream from storage instead of preloading. */
 export const STREAM_MIN_SECONDS = 6;
 interface RuntimeAssetBase {
@@ -93,9 +93,22 @@ export type RuntimeAsset = RuntimeAssetBase &
         }>[];
       }>
   );
+export interface GameGlbStageResult {
+  readonly files: readonly Artifact[];
+  readonly sharedTextures: readonly Artifact[];
+}
+
+export type GameGlbStageTransform = (
+  files: readonly Artifact[],
+  propGlbPaths: ReadonlySet<string>,
+  deduplicate: boolean,
+  packAtlases: boolean,
+) => GameGlbStageResult;
+
 export interface GamePackOptions {
   readonly deduplicateTextures?: boolean;
   readonly packAtlases?: boolean;
+  readonly transformGlbs?: GameGlbStageTransform;
 }
 interface GameSpriteAtlasRecord {
   readonly image: FileRecord;
