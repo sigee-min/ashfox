@@ -1,13 +1,8 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
-import {
-  ATLAS_TILE_ORIENTABLE,
-  atlasSlotRoughness,
-  atlasTopFootprint,
-  atlasVariantSlot,
-} from './worldAtlas';
-import { blockOrientation, blockVariant, worldBlockHash } from './worldBlockHash';
+import { atlasSlotRoughness, atlasTopFootprint, atlasVariantSlot } from './worldAtlas';
+import { blockVariant, worldBlockHash } from './worldBlockHash';
 import { chunkLodSteps } from './worldBorder';
 import {
   ensureChunkColumnScratch,
@@ -51,9 +46,8 @@ const blockTopFootprint = (
 ): { readonly rgb: Uint8Array; readonly slot: number } => {
   const slot = cells.slots[idx]!;
   const hash = worldBlockHash(wx, cells.heights[idx]! - 1, wz, cells.seed);
-  const orient = ATLAS_TILE_ORIENTABLE[slot] === 1 ? blockOrientation(hash) : 0;
   const shown = atlasVariantSlot(slot, blockVariant(hash));
-  return { rgb: atlasTopFootprint(shown, orient, MACRO_TEXELS_PER_BLOCK), slot: shown };
+  return { rgb: atlasTopFootprint(shown, MACRO_TEXELS_PER_BLOCK), slot: shown };
 };
 
 /** Writes one block's `tpb x tpb` RGB footprint at block (x, z) of a `size`-wide RGBA image. */

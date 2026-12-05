@@ -40,7 +40,6 @@ try {
     ASHFOX_BLOCKS_GROUND_CONTRAST_MAX: '0.2',
     ASHFOX_BLOCKS_NORMAL_STRENGTH: '0.5',
     ASHFOX_BLOCKS_SEAM_NORMAL_STRENGTH: '0.8',
-    ASHFOX_BLOCKS_UV_ROTATE_GROUND: 'false',
     ASHFOX_WATER_FLOW_SPEED: '1.5',
     ASHFOX_WATER_CLARITY: '0.4',
     ASHFOX_WATER_WAVE_HEIGHT: '1.6',
@@ -67,7 +66,6 @@ try {
       groundContrastMax: 0.2,
       normalStrength: 0.5,
       seamNormalStrength: 0.8,
-      uvRotateGround: false,
     },
     water: {
       flowSpeed: 1.5,
@@ -104,12 +102,11 @@ try {
   const parsedSet = parseSetOverrides([
     'water.waveHeight=1.4',
     'blocks.normalStrength=0.2',
-    'blocks.uvRotateGround=false',
     'audit.maxBlockColors=12',
   ]);
   assert.deepEqual(parsedSet, {
     water: { waveHeight: 1.4 },
-    blocks: { normalStrength: 0.2, uvRotateGround: false },
+    blocks: { normalStrength: 0.2 },
     audit: { maxBlockColors: 12 },
   });
   assertSettingsFailure(() => parseSetOverrides(['blocks.maxColors=99']), /maxColors/);
@@ -120,13 +117,13 @@ try {
   // 4. Precedence: --set > ASHFOX_* env > workspace settings > defaults.
   const merged = resolveCliSettings(
     { ASHFOX_BLOCKS_TILE_PX: '64', ASHFOX_WATER_WAVE_HEIGHT: '1.8' },
-    ['blocks.tilePx=16', 'blocks.uvRotateGround=false'],
+    ['blocks.tilePx=16', 'blocks.normalStrength=0.7'],
     { blocks: { tilePx: 32, maxColors: 12 }, water: { clarity: 0.5 } },
   );
   const effective = resolveSettings(merged);
   assert.equal(effective.blocks.tilePx, 16);
   assert.equal(effective.blocks.maxColors, 12);
-  assert.equal(effective.blocks.uvRotateGround, false);
+  assert.equal(effective.blocks.normalStrength, 0.7);
   assert.equal(effective.water.waveHeight, 1.8);
   assert.equal(effective.water.clarity, 0.5);
   assert.equal(effective.audit.maxBlockColors, DEFAULT_ASHFOX_SETTINGS.audit.maxBlockColors);
@@ -197,8 +194,6 @@ try {
       'water.waveHeight=1.4',
       '--set',
       'blocks.normalStrength=0.2',
-      '--set',
-      'blocks.uvRotateGround=false',
     ],
     { ASHFOX_BLOCKS_TILE_PX: '64' },
   );

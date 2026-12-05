@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { parseWorldSource } from '../../src/project/world';
 import { compileWorld } from '../../src/compiler/world';
+import { compileHydrology } from '../../src/compiler/world/hydrology';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
@@ -50,22 +51,23 @@ const quadsOf = (buf: GreedyMeshBuffers): Quad[] => {
   return quads;
 };
 
-// #R2-2: one wet rule -- raw water more than 0.05 above the quantized top is wet, and its surface
-// is lifted to the next 0.25 step, so it always clears the terrain top by one water quantum.
+// Flush 7/8-block water rule: raw water more than 0.05 above the quantized top is wet, and its
+// surface snaps onto the flush k + 0.88m grid (dryShoreBlockTop - 0.12m).
 const runQuantizationChecks = (): void => {
   const sample = (h: number, w: number) => {
     const { height, waterLevel } = sampleVoxelColumnWater(uniformWorld(h, w), 0, 0);
     return { height, waterLevel };
   };
-  assert.deepEqual(sample(5, 5.06), { height: 5, waterLevel: 5.25 }, 'film lifted off terrain');
-  assert.equal(sample(5, 5.3).waterLevel, 5.5, 'quantized upward, never below the raw level');
+  assert.deepEqual(sample(5, 5.06), { height: 5, waterLevel: 5.88 }, 'film lifted to 7/8 block');
+  assert.equal(sample(5, 5.3).waterLevel, 5.88, 'quantized to flush 7/8 block, never below raw');
   assert.ok(sample(5, 5.04).waterLevel < 5, 'raw water within 0.05 of the top is dry');
   const shallow = uniformWorld(5, 5.06);
   const mesh = buildVoxelRegionMesh(shallow, -32, -32, 64, 1);
   const water = quadsOf(mesh.water!);
   assert.ok(water.length > 0);
   for (const q of water.filter((w) => w.normal[1] > 0.5)) {
-    for (const y of q.ys) assert.equal(y, 5.25, 'water surface sits above terrain top y=5');
+    for (const y of q.ys)
+      assert.ok(Math.abs(y - 5.88) < 1e-4, `water surface sits at 5.88 (got ${y})`);
   }
 };
 
@@ -102,29 +104,31 @@ const runStepChecks = (): void => {
   assertWindingMatchesNormals(pool, 'pool walls');
 };
 
-// Water carries no depth/foam vertex colour, so a uniform level merges into one rect even where
-// its edge columns border dry columns of the next chunk.
+// Shallow water preserves per-cell shore bathymetry, while deep interior (>= 3.5m) greedy-merges.
 const runChunkShoreChecks = (): void => {
   const dryAround = uniformWorld(3, 0);
   const n = 4;
-  const buf = emitWaterSurfaceFromArrays(
+  const deepBuf = emitWaterSurfaceFromArrays(
     dryAround,
     new Float32Array(n * n),
-    new Float32Array(n * n).fill(2),
+    new Float32Array(n * n).fill(5),
     n,
     -2,
     -2,
     1,
   )!;
-  const tops = quadsOf(buf).filter((q) => q.normal[1] > 0.5);
-  assert.equal(tops.length, 1, 'one merged surface rect, no shore band split');
+  const deepTops = quadsOf(deepBuf).filter((q) => q.normal[1] > 0.5);
   assert.ok(
-    buf.colors.every((c) => c === 1),
+    deepTops.length < n * n,
+    'deep interior >= 3.5m greedy-merges while keeping shore bathymetry',
+  );
+  assert.ok(
+    deepBuf.colors.every((c) => c === 1),
     'no baked shade',
   );
 };
 
-// #R2-3: waterfall sheets wind with their declared downstream normal, in every direction.
+// Volumetric 3D cascade chutes wind with outward normals in every direction.
 const runWaterfallWindingChecks = (): void => {
   const base = uniformWorld(-5, -10);
   for (const direction of [
@@ -157,7 +161,7 @@ const runWaterfallWindingChecks = (): void => {
       0,
       1,
     )!;
-    assert.equal(buf.indices.length, 6);
+    assert.equal(buf.indices.length, 24);
     assert.deepEqual(findWindingConflicts(buf), [], `waterfall ${direction.join(',')}`);
   }
 };
@@ -184,9 +188,9 @@ const runBundleWindingChecks = (): void => {
   }
 };
 
-const WATER_QUANTUM = 0.25;
+const WATER_QUANTUM = 0.88;
 
-/** Every upward water quad sits at least one quantum above each terrain column it covers. */
+/** Every upward water quad sits at least one flush step above each wet terrain column it covers. */
 const assertWaterAboveTerrain = (world: WorldProduct, span: number, step: number): number => {
   const half = world.heightfield.size * 0.5;
   let checked = 0;
@@ -199,10 +203,20 @@ const assertWaterAboveTerrain = (world: WorldProduct, span: number, step: number
         const xs = [0, 1, 2, 3].map((k) => water.positions[(v + k) * 3]!);
         const zs = [0, 1, 2, 3].map((k) => water.positions[(v + k) * 3 + 2]!);
         const y = water.positions[v * 3 + 1]!;
-        for (let cz = Math.min(...zs) + step / 2; cz < Math.max(...zs); cz += step) {
-          for (let cx = Math.min(...xs) + step / 2; cx < Math.max(...xs); cx += step) {
-            const top = sampleVoxelColumnWater(world, cx, cz).height;
-            assert.ok(y >= top + WATER_QUANTUM, `water y=${y} over terrain ${top} at ${cx},${cz}`);
+        const xStart = Math.floor((Math.min(...xs) + 0.36 - ox) / step) * step + ox + step * 0.5;
+        const xEnd = Math.max(...xs) - 0.36;
+        const zStart = Math.floor((Math.min(...zs) + 0.36 - oz) / step) * step + oz + step * 0.5;
+        const zEnd = Math.max(...zs) - 0.36;
+        const isFlat = water.normals[v * 3 + 1]! > 0.999;
+        const minClear = isFlat ? WATER_QUANTUM : 0.25;
+        for (let cz = zStart; cz <= zEnd + 1e-4; cz += step) {
+          for (let cx = xStart; cx <= xEnd + 1e-4; cx += step) {
+            const col = sampleVoxelColumnWater(world, cx, cz);
+            if (col.waterLevel < col.height) continue;
+            assert.ok(
+              y >= col.height + minClear - 1e-4,
+              `water y=${y} over terrain ${col.height} at ${cx},${cz}`,
+            );
             checked += 1;
           }
         }
@@ -252,7 +266,7 @@ const runNarrowRiverDepthChecks = (): void => {
         `interior narrow river vertex (${vx},${vz}) depth=${depths[v]} < 0.35`,
       );
       interiorDepths += 1;
-    } else if (Math.abs(vx - 1) < 1e-4 || Math.abs(vx - 3) < 1e-4) {
+    } else if (Math.abs(vx - 0.65) < 1e-4 || Math.abs(vx - 3.35) < 1e-4) {
       assert.ok(
         depths[v]! >= 0.35,
         `narrow river bank vertex (${vx},${vz}) depth=${depths[v]} < 0.35`,
@@ -263,9 +277,88 @@ const runNarrowRiverDepthChecks = (): void => {
   assert.ok(interiorDepths > 0 && bankDepths > 0);
 };
 
+const runOceanSkirtChecks = (): void => {
+  const oceanWorld = quickWorld(
+    'water_ocean_skirt',
+    'terrain { size = 128u; chunk_size = 64u; sea_level = 0; ocean_floor = -18; edge = ocean; seed = 77; hydrology { rivers = 1; lakes = false; } } region island { landform = basin; at = (0, 0); radius = 38; elevation = 24; climate = temperate; blend = 12; }',
+  );
+  const bundle = buildWorldGltfBundle(oceanWorld);
+  const dv = new DataView(
+    bundle.horizonGlbBytes.buffer,
+    bundle.horizonGlbBytes.byteOffset,
+    bundle.horizonGlbBytes.byteLength,
+  );
+  const jsonLen = dv.getUint32(12, true);
+  const doc = JSON.parse(
+    Buffer.from(
+      bundle.horizonGlbBytes.buffer,
+      bundle.horizonGlbBytes.byteOffset + 20,
+      jsonLen,
+    ).toString('utf8'),
+  ) as {
+    meshes: { name?: string; primitives: { attributes: Record<string, number> }[] }[];
+    accessors: { bufferView: number; byteOffset?: number; count: number }[];
+    bufferViews: { byteOffset?: number; byteLength: number; byteStride?: number }[];
+  };
+  const waterMesh = doc.meshes.find((m) => m.name?.endsWith('_water'))!;
+  const acc = doc.accessors[waterMesh.primitives[0]!.attributes.POSITION!]!;
+  const bv = doc.bufferViews[acc.bufferView]!;
+  const base = 20 + jsonLen + 8 + (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
+  const stride = bv.byteStride ?? 12;
+  let maxRadius = 0;
+  for (let i = 0; i < acc.count; i += 1) {
+    const x = dv.getFloat32(base + i * stride, true);
+    const z = dv.getFloat32(base + i * stride + 8, true);
+    maxRadius = Math.max(maxRadius, Math.hypot(x, z));
+  }
+  assert.ok(maxRadius >= 3500, `infinite ocean skirt extends >=3500m (got ${maxRadius})`);
+  assertGlbWindingMatchesNormals(bundle.horizonGlbBytes, 'ocean_world_horizon.glb');
+};
+
+const runConfluenceStopChecks = (): void => {
+  const n = 65;
+  const heights = new Float32Array(n * n);
+  for (let z = 0; z < n; z += 1) {
+    for (let x = 0; x < n; x += 1) {
+      const mainDist = Math.abs(x - 32);
+      const tribDist = z <= 32 ? Math.abs(x - z) : Math.abs(x - 32);
+      const carve =
+        Math.max(0, 6 - mainDist) * 0.45 + (z <= 32 ? Math.max(0, 5 - tribDist) * 0.4 : 0);
+      heights[z * n + x] = 48 - z * 0.45 - carve;
+    }
+  }
+  const hydro = compileHydrology(
+    heights,
+    new Float32Array(n * n).fill(1.2),
+    n,
+    64,
+    1,
+    0,
+    { rivers: 2, lakes: 0 },
+    'landlocked',
+    new Uint8Array(n * n),
+  );
+  assert.equal(hydro.rivers.length, 2, `expected 2 rivers, got ${hydro.rivers.length}`);
+  const [mainRiver, tribRiver] = hydro.rivers as [
+    (typeof hydro.rivers)[number],
+    (typeof hydro.rivers)[number],
+  ];
+  const tribEnd = tribRiver.points[tribRiver.points.length - 1]!;
+  const minDist = Math.min(
+    ...mainRiver.points.map((p) => Math.hypot(p[0] - tribEnd[0], p[2] - tribEnd[2])),
+  );
+  assert.ok(minDist <= 4, `tributary ended ${minDist}m from main channel instead of confluence`);
+  assert.ok(
+    tribEnd[2] <= 12,
+    `tributary continued past z=0 confluence to z=${tribEnd[2]} instead of stopping`,
+  );
+};
+
 runQuantizationChecks();
 runStepChecks();
 runChunkShoreChecks();
 runWaterfallWindingChecks();
 runNarrowRiverDepthChecks();
+runOceanSkirtChecks();
+runConfluenceStopChecks();
 runBundleWindingChecks();

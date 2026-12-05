@@ -154,7 +154,7 @@ const buildPalmCanopy = (rng: () => number): BotanicalCard[] => {
 const buildShrubCanopy = (rng: () => number): BotanicalCard[] => {
   const cards: BotanicalCard[] = [];
   const outer = toLinear(srgb(0.5, 0.64, 0.34));
-  const inner = toLinear(srgb(0.24, 0.36, 0.18));
+  const inner = toLinear(srgb(0.46, 0.59, 0.315));
   for (let i = 0; i < 6; i += 1) {
     const a = (i / 6) * Math.PI * 2 + rng() * 0.5;
     const origin: readonly [number, number, number] = [0, 0.35, 0];

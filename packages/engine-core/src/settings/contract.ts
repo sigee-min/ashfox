@@ -11,7 +11,6 @@ export interface AshfoxBlockSettings {
   readonly groundContrastMax: number;
   readonly normalStrength: number;
   readonly seamNormalStrength: number;
-  readonly uvRotateGround: boolean;
 }
 
 export interface AshfoxWaterSettings {
@@ -80,7 +79,6 @@ export const DEFAULT_ASHFOX_SETTINGS: AshfoxSettings = deepFreeze({
     groundContrastMax: 0.14,
     normalStrength: 0.35,
     seamNormalStrength: 0.6,
-    uvRotateGround: true,
   },
   water: {
     flowSpeed: WORLD_WATER_TUNING.defaultFlowSpeed,

@@ -3,7 +3,7 @@ import {
   type WorldBiomeId,
   type WorldHeightfield,
 } from '../../../../compiler/world/contract';
-import { fbm2d, hash2d } from '../../../../compiler/world/noise';
+import { fbm2d } from '../../../../compiler/world/noise';
 import { smoothstep } from '../../../../math/scalar';
 import {
   atlasSlotIndex,
@@ -11,7 +11,6 @@ import {
   type TerrainAtlasSlot,
   type TerrainAtlasTile,
 } from './worldAtlas';
-import { blockPaletteUnit, worldBlockHash } from './worldBlockHash';
 
 const BIOME_TILES: Readonly<Record<WorldBiomeId, TerrainAtlasTile>> = {
   ocean_floor: 'riverbed_pebble',
@@ -103,67 +102,42 @@ export const classifyWaterBand = (depth: number, shore: boolean): number => {
 
 type RoadBlockPaletteStrategy = (roadMaskVal: number, h01: number) => TerrainAtlasTile | null;
 
-const COBBLE_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, h01) => {
-  if (roadMaskVal >= 0.72) {
-    if (h01 < 0.65) return 'cobble_road';
-    if (h01 < 0.85) return 'riverbed_pebble';
-    return 'dirt_path';
-  }
+const COBBLE_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, p01) => {
+  if (roadMaskVal >= 0.58) return p01 > 0.9 ? 'riverbed_pebble' : 'cobble_road';
   if (roadMaskVal < 0.25) return null;
-  const keep = smoothstep(0.22, 0.72, roadMaskVal);
-  if (h01 > keep * 0.92) return null;
-  const u = h01 / Math.max(0.01, keep * 0.92);
-  if (u < 0.45) return 'riverbed_pebble';
-  if (u < 0.8) return 'dirt_path';
-  return 'cobble_road';
+  const keep = smoothstep(0.22, 0.58, roadMaskVal);
+  if (p01 > keep * 0.92) return null;
+  return p01 < keep * 0.45 ? 'dirt_path' : 'cobble_road';
 };
 
-const DIRT_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, h01) => {
-  if (roadMaskVal >= 0.65) {
-    if (h01 < 0.6) return 'dirt_path';
-    if (h01 < 0.85) return 'dirt';
-    return 'riverbed_pebble';
-  }
+const DIRT_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, p01) => {
+  if (roadMaskVal >= 0.56) return p01 > 0.88 ? 'dirt' : 'dirt_path';
   if (roadMaskVal < 0.22) return null;
-  const keep = smoothstep(0.2, 0.65, roadMaskVal);
-  if (h01 > keep * 0.88) return null;
-  const u = h01 / Math.max(0.01, keep * 0.88);
-  return u < 0.65 ? 'dirt' : 'riverbed_pebble';
+  const keep = smoothstep(0.2, 0.56, roadMaskVal);
+  return p01 <= keep * 0.88 ? 'dirt' : null;
 };
 
-const GRAVEL_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, h01) => {
-  if (roadMaskVal >= 0.68) {
-    if (h01 < 0.7) return 'riverbed_pebble';
-    if (h01 < 0.9) return 'cobble_road';
-    return 'dirt';
-  }
+const GRAVEL_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, p01) => {
+  if (roadMaskVal >= 0.58) return p01 > 0.86 ? 'cobble_road' : 'riverbed_pebble';
   if (roadMaskVal < 0.24) return null;
-  const keep = smoothstep(0.22, 0.68, roadMaskVal);
-  if (h01 > keep * 0.9) return null;
-  return h01 < keep * 0.6 ? 'riverbed_pebble' : 'dirt';
+  const keep = smoothstep(0.22, 0.58, roadMaskVal);
+  if (p01 > keep * 0.9) return null;
+  return p01 < keep * 0.55 ? 'dirt' : 'riverbed_pebble';
 };
 
-const SAND_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, h01) => {
-  if (roadMaskVal >= 0.65) {
-    if (h01 < 0.75) return 'beach_sand';
-    if (h01 < 0.9) return 'terracotta';
-    return 'riverbed_pebble';
-  }
+const SAND_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, p01) => {
+  if (roadMaskVal >= 0.56) return p01 > 0.9 ? 'dirt_path' : 'beach_sand';
   if (roadMaskVal < 0.22) return null;
-  const keep = smoothstep(0.2, 0.65, roadMaskVal);
-  return h01 <= keep * 0.85 ? 'beach_sand' : null;
+  const keep = smoothstep(0.2, 0.56, roadMaskVal);
+  return p01 <= keep * 0.85 ? 'beach_sand' : null;
 };
 
-const STONE_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, h01) => {
-  if (roadMaskVal >= 0.72) {
-    if (h01 < 0.52) return 'alpine_rock';
-    if (h01 < 0.84) return 'cobble_road';
-    return 'riverbed_pebble';
-  }
+const STONE_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, p01) => {
+  if (roadMaskVal >= 0.6) return p01 > 0.85 ? 'cobble_road' : 'alpine_rock';
   if (roadMaskVal < 0.25) return null;
-  const keep = smoothstep(0.22, 0.72, roadMaskVal);
-  if (h01 > keep * 0.92) return null;
-  return h01 < keep * 0.55 ? 'cobble_road' : 'riverbed_pebble';
+  const keep = smoothstep(0.22, 0.6, roadMaskVal);
+  if (p01 > keep * 0.92) return null;
+  return p01 < keep * 0.5 ? 'cobble_road' : 'riverbed_pebble';
 };
 
 /**
@@ -293,25 +267,20 @@ const MOUNTAIN_SURFACE_BIOMES: ReadonlySet<WorldBiomeId> = new Set([
   'savanna',
 ]);
 
-const pickMidSlopeSurface = (alt: number, patch: number, grain: number): TerrainAtlasTile => {
-  if (patch < -0.2) return 'alpine_rock';
-  if (patch > 0.24) return 'terracotta';
-  if (alt > 22 && patch > -0.05) return 'tundra_lichen';
-  return grain > 0.65 ? 'dirt' : 'moss';
+const pickMidSlopeSurface = (alt: number, patch: number, detail: number): TerrainAtlasTile => {
+  if (patch < -0.25) return 'alpine_rock';
+  if (alt > 24 && patch > 0.1) return 'tundra_lichen';
+  if (patch > 0.45 && detail > 0.58) return 'dirt';
+  return patch > 0.15 ? 'moss' : 'grass_top';
 };
 
 const pickGentleFoothillSurface = (
   isForest: boolean,
   patch: number,
-  grain: number,
+  detail: number,
 ): TerrainAtlasTile => {
-  if (isForest) {
-    if (patch < -0.28) return 'grass_top';
-    if (patch > 0.3 && grain > 0.45) return 'terracotta';
-    return grain > 0.74 ? 'dirt' : 'moss';
-  }
-  if (patch > 0.32) return grain > 0.42 ? 'terracotta' : 'dirt';
-  return patch < -0.22 ? 'moss' : 'grass_top';
+  if (isForest) return patch > 0.42 && detail > 0.52 ? 'moss' : 'grass_top';
+  return patch > 0.56 && detail > 0.56 ? 'moss' : 'grass_top';
 };
 
 const pickFoothillSurface = (
@@ -319,11 +288,11 @@ const pickFoothillSurface = (
   ny: number,
   alt: number,
   patch: number,
-  grain: number,
+  detail: number,
 ): TerrainAtlasTile => {
-  if (ny < 0.68) return patch > 0.34 && grain > 0.45 ? 'alpine_cliff' : 'alpine_rock';
-  if (ny < 0.85) return pickMidSlopeSurface(alt, patch, grain);
-  return pickGentleFoothillSurface(isForest, patch, grain);
+  if (ny < 0.64) return patch > 0.34 && detail > 0.52 ? 'alpine_cliff' : 'alpine_rock';
+  if (ny < 0.8) return pickMidSlopeSurface(alt, patch, detail);
+  return pickGentleFoothillSurface(isForest, patch, detail);
 };
 
 const pickTundraSurface = (
@@ -396,17 +365,20 @@ const pickShoreOrGeologyTile = (
   alt: number,
   block: SurfaceBlock,
 ): TerrainAtlasTile | null => {
-  const grain = hash2d(Math.floor(block.wx), Math.floor(block.wz), block.seed + 719);
-  if (riverVal > 0.05 && riverVal < 0.35 && biome !== 'snow_peak' && biome !== 'volcanic_basalt') {
-    const shore = pickShoreSurface(riverVal, alt, grain);
+  const detail = Math.min(
+    1,
+    Math.max(0, fbm2d(block.wx * 0.08, block.wz * 0.08, block.seed + 719, 2) * 0.5 + 0.5),
+  );
+  if (riverVal > 0.08 && riverVal < 0.35 && biome !== 'snow_peak' && biome !== 'volcanic_basalt') {
+    const shore = pickShoreSurface(riverVal, alt, detail);
     if (shore) return shore;
   }
   const isFoothill = biome === 'temperate_grass' || biome === 'temperate_forest';
   if (!isFoothill && !MOUNTAIN_SURFACE_BIOMES.has(biome)) return null;
-  const patch = fbm2d(block.wx * 0.045, block.wz * 0.045, block.seed + 311, 1);
+  const patch = fbm2d(block.wx * 0.03, block.wz * 0.03, block.seed + 311, 2);
   return isFoothill
-    ? pickFoothillSurface(biome === 'temperate_forest', ny, alt, patch, grain)
-    : pickMountainSurface(biome, ny, alt, block.y, patch, grain);
+    ? pickFoothillSurface(biome === 'temperate_forest', ny, alt, patch, detail)
+    : pickMountainSurface(biome, ny, alt, block.y, patch, detail);
 };
 
 /** Single authoritative surface resolver shared by glTF chunk meshing and QA sampling. */
@@ -417,10 +389,17 @@ export const resolveTerrainOrRoadCell = (
   block: SurfaceBlock,
 ): CellSurfaceResult => {
   if (roadMaskVal >= 0.22) {
-    const hash = worldBlockHash(Math.floor(block.wx), block.y, Math.floor(block.wz), block.seed);
-    const h01 = blockPaletteUnit(hash);
+    const p01 = Math.min(
+      1,
+      Math.max(
+        0,
+        fbm2d(block.wx * 0.08, block.wz * 0.08, block.seed + 509, 2) * 0.35 +
+          fbm2d(block.wx * 0.03, block.wz * 0.03, block.seed + 613, 1) * 0.15 +
+          0.5,
+      ),
+    );
     const strategy = ROAD_BLOCK_PALETTES[roadSurfaceIdx] ?? COBBLE_PALETTE;
-    const tile = strategy(roadMaskVal, h01);
+    const tile = strategy(roadMaskVal, p01);
     if (tile) return tileResult(tile, true);
   }
   const safeBiome = biomeIdx < BIOME_TILE_IDX.length ? biomeIdx : DEFAULT_BIOME_IDX;

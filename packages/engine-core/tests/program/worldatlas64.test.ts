@@ -9,7 +9,6 @@ type DecodedPngRgba = NonNullable<ReturnType<typeof decodePngBytesRgba>>;
 import {
   ATLAS_SLOT_ALBEDO,
   ATLAS_SLOT_COUNT,
-  ATLAS_TILE_ORIENTABLE,
   ATLAS_TILE_UV_RECTS,
   TERRAIN_ATLAS_SPEC,
   TERRAIN_ATLAS_TILES,
@@ -30,12 +29,7 @@ import {
   terrainAtlasSpec,
   type TerrainTilePx,
 } from '../../src/export/targets/gltf/world/worldAtlasSpec';
-import {
-  blockOrientation,
-  blockPaletteUnit,
-  blockVariant,
-  worldBlockHash,
-} from '../../src/export/targets/gltf/world/worldBlockHash';
+import { blockVariant, worldBlockHash } from '../../src/export/targets/gltf/world/worldBlockHash';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const NON_WORLD_TILE_MODULES = ['earth', 'stone', 'foliage', 'wood', 'platform', 'urban'] as const;
@@ -95,10 +89,7 @@ for (const tile of TERRAIN_ATLAS_TILES) {
   assert.ok(Math.abs((u1 - u0) * SPEC.width - SPEC.tilePx) < 1e-9, `${tile} rect width`);
   assert.ok(Math.abs((v1 - v0) * SPEC.height - SPEC.tilePx) < 1e-9, `${tile} rect height`);
 }
-assert.equal(ATLAS_TILE_ORIENTABLE[TERRAIN_ATLAS_TILES.indexOf('grass_top')], 1);
-assert.equal(ATLAS_TILE_ORIENTABLE[TERRAIN_ATLAS_TILES.indexOf('bridge_timber')], 0);
-assert.equal(ATLAS_TILE_ORIENTABLE[TERRAIN_ATLAS_TILES.indexOf('grass_lip')], 0);
-assert.equal(ATLAS_TILE_ORIENTABLE[TERRAIN_ATLAS_TILES.indexOf('terracotta')], 0);
+assert.equal(TERRAIN_ATLAS_TILES.includes('grass_top'), true);
 
 assert.equal(SPEC.tilePx, 128);
 assert.equal(SPEC.tilePx, TERRAIN_TILE_PX);
@@ -288,7 +279,6 @@ for (let level = 1, w = SPEC.width, size = S; level <= 7; level += 1) {
 }
 
 const variantCounts = [0, 0, 0];
-const orientCounts = new Array<number>(8).fill(0);
 let [paletteSum, paletteVariant0, variant0] = [0, 0, 0];
 for (let x = -64; x < 64; x += 1) {
   for (let z = -64; z < 64; z += 1) {
@@ -296,8 +286,7 @@ for (let x = -64; x < 64; x += 1) {
       const h = worldBlockHash(x, y, z, 12);
       const v = blockVariant(h);
       variantCounts[v] = variantCounts[v]! + 1;
-      orientCounts[blockOrientation(h)] = orientCounts[blockOrientation(h)]! + 1;
-      const p = blockPaletteUnit(h);
+      const p = (h >>> 13) / 524288;
       paletteSum += p;
       if (v === 0) {
         variant0 += 1;
@@ -310,19 +299,6 @@ const draws = 128 * 128 * 4;
 for (const [i, share] of [0.7, 0.2, 0.1].entries()) {
   assert.ok(Math.abs(variantCounts[i]! / draws - share) < 0.01, `variant ${i} share`);
 }
-for (const groundTile of [
-  'grass_top',
-  'dirt',
-  'dirt_path',
-  'beach_sand',
-  'snow_top',
-  'moss',
-] as const) {
-  assert.equal(ATLAS_TILE_ORIENTABLE[TERRAIN_ATLAS_TILES.indexOf(groundTile)], 1);
-}
-assert.equal(ATLAS_TILE_ORIENTABLE[TERRAIN_ATLAS_TILES.indexOf('bridge_timber')], 0);
-assert.equal(ATLAS_TILE_ORIENTABLE[TERRAIN_ATLAS_TILES.indexOf('dark_basalt')], 0);
-for (const n of orientCounts) assert.ok(Math.abs(n / draws - 0.125) < 0.01, 'orientation share');
 assert.ok(Math.abs(paletteSum / draws - 0.5) < 0.01, 'palette draw mean');
 assert.ok(Math.abs(paletteVariant0 / variant0 - 0.5) < 0.01, 'palette independent');
 assert.notEqual(worldBlockHash(3, 4, 5, 12), worldBlockHash(3, 4, 5, 13), 'seed enters hash');
@@ -335,7 +311,7 @@ for (const tile of ['grass_top', 'dirt', 'dirt_path']) {
   const luma: number[] = [];
   for (let i = 0; i < px.length; i += 4) {
     luma.push(0.2126 * px[i]! + 0.7152 * px[i + 1]! + 0.0722 * px[i + 2]!);
-    if (tile === 'grass_top') assert.ok(px[i + 1]! < 165, 'no neon green in grass_top');
+    if (tile === 'grass_top') assert.ok(px[i + 1]! < 195, 'no neon green in grass_top');
   }
   const mean = luma.reduce((a, b) => a + b, 0) / luma.length;
   const sd = Math.sqrt(luma.reduce((a, b) => a + (b - mean) ** 2, 0) / luma.length);

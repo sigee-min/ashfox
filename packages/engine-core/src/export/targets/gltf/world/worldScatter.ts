@@ -10,6 +10,7 @@ import { computeOrthogonalTangents } from '../mesh/tangent';
 import { quaternionFromEuler } from '../spatial';
 import { worldBlockHash } from './worldBlockHash';
 import { CHUNK_ATLAS_TEXTURE_INDICES, type ChunkAtlasTextureIndices } from './worldChunk';
+import { buildProceduralPropLod2Bundle } from './worldPropLod2';
 import { buildProceduralPropBundle, classifyPropAsset, type PropGeometry } from './worldPropVoxels';
 
 export type InstancedWorldProp = Pick<
@@ -103,7 +104,50 @@ const maxSpeciesScale = (species: string): readonly [number, number] =>
       ? [1.1, 1.14]
       : [1, 1];
 
-/** Appends GPU-instanced scatter & explicit POI nodes (`EXT_mesh_gpu_instancing`) for a chunk. */
+const buildInstancedAssetNode = (
+  name: string,
+  meshName: string,
+  bundle: ReturnType<typeof buildProceduralPropBundle>,
+  attributes: { readonly TRANSLATION: number; readonly ROTATION: number; readonly SCALE: number },
+  writer: GltfBinaryWriter,
+  meshes: GltfMesh[],
+  nodes: GltfNode[],
+  materialIdx: number,
+  ensureFoliageMatIdx?: () => number,
+): number => {
+  const prims: GltfPrimitive[] = [compilePropPrimitive(writer, bundle.trunk, materialIdx)];
+  if (bundle.foliage && ensureFoliageMatIdx) {
+    prims.push(
+      compilePropPrimitive(writer, bundle.foliage, ensureFoliageMatIdx(), bundle.foliage.uv1),
+    );
+  }
+  const meshIdx = meshes.push({ name: meshName, primitives: prims }) - 1;
+  return (
+    nodes.push({ name, mesh: meshIdx, extensions: { EXT_mesh_gpu_instancing: { attributes } } }) - 1
+  );
+};
+
+const buildGroupAttributes = (
+  group: readonly InstancedWorldProp[],
+  species: string,
+  writer: GltfBinaryWriter,
+) => {
+  const [tr, ro, sc]: [number[], number[], number[]] = [[], [], []];
+  for (const inst of group) {
+    const rq = quaternionFromEuler([0, (inst.rotationY * 180) / Math.PI, 0]);
+    const [sx, sy, sz] = instanceScale(inst, species);
+    tr.push(inst.position[0], inst.position[1], inst.position[2]);
+    ro.push(rq[0], rq[1], rq[2], rq[3]);
+    sc.push(sx, sy, sz);
+  }
+  return {
+    TRANSLATION: writer.addFloatAccessor(tr, 3, false),
+    ROTATION: writer.addFloatAccessor(ro, 4, false),
+    SCALE: writer.addFloatAccessor(sc, 3, false),
+  };
+};
+
+/** Appends GPU-instanced scatter & explicit POI nodes (`EXT_mesh_gpu_instancing`), with optional LOD2 crown wiring. */
 export const appendChunkScatterNodes = (
   instances: readonly InstancedWorldProp[],
   writer: GltfBinaryWriter,
@@ -112,6 +156,7 @@ export const appendChunkScatterNodes = (
   children: number[],
   materialIdx: number,
   ensureFoliageMatIdx?: () => number,
+  includeLod2 = false,
 ): boolean => {
   if (instances.length === 0) return false;
   const byAsset = new Map<string, InstancedWorldProp[]>();
@@ -121,36 +166,38 @@ export const appendChunkScatterNodes = (
     byAsset.set(inst.asset, list);
   }
   for (const asset of [...byAsset.keys()].sort()) {
-    const group = byAsset.get(asset)!;
-    const species = classifyPropAsset(asset).species;
-    const bundle = buildProceduralPropBundle(asset);
-    const prims: GltfPrimitive[] = [compilePropPrimitive(writer, bundle.trunk, materialIdx)];
-    if (bundle.foliage && ensureFoliageMatIdx) {
-      prims.push(
-        compilePropPrimitive(writer, bundle.foliage, ensureFoliageMatIdx(), bundle.foliage.uv1),
-      );
-    }
-    const meshIdx = meshes.push({ name: `scatter_${asset}`, primitives: prims }) - 1;
-    const [tr, ro, sc]: [number[], number[], number[]] = [[], [], []];
-    for (const inst of group) {
-      const rq = quaternionFromEuler([0, (inst.rotationY * 180) / Math.PI, 0]);
-      const [sx, sy, sz] = instanceScale(inst, species);
-      tr.push(inst.position[0], inst.position[1], inst.position[2]);
-      ro.push(rq[0], rq[1], rq[2], rq[3]);
-      sc.push(sx, sy, sz);
-    }
-    const attributes = {
-      TRANSLATION: writer.addFloatAccessor(tr, 3, false),
-      ROTATION: writer.addFloatAccessor(ro, 4, false),
-      SCALE: writer.addFloatAccessor(sc, 3, false),
-    };
-    children.push(
-      nodes.push({
-        name: `inst_${asset}`,
-        mesh: meshIdx,
-        extensions: { EXT_mesh_gpu_instancing: { attributes } },
-      }) - 1,
+    const attributes = buildGroupAttributes(
+      byAsset.get(asset)!,
+      classifyPropAsset(asset).species,
+      writer,
     );
+    const lod0Idx = buildInstancedAssetNode(
+      `inst_${asset}`,
+      `scatter_${asset}`,
+      buildProceduralPropBundle(asset),
+      attributes,
+      writer,
+      meshes,
+      nodes,
+      materialIdx,
+      ensureFoliageMatIdx,
+    );
+    children.push(lod0Idx);
+    if (includeLod2) {
+      const lod2Idx = buildInstancedAssetNode(
+        `inst_${asset}_LOD2`,
+        `scatter_${asset}_LOD2`,
+        buildProceduralPropLod2Bundle(asset),
+        attributes,
+        writer,
+        meshes,
+        nodes,
+        materialIdx,
+        ensureFoliageMatIdx,
+      );
+      children.push(lod2Idx);
+      nodes[lod0Idx]!.extensions = { ...nodes[lod0Idx]!.extensions, MSFT_lod: { ids: [lod2Idx] } };
+    }
   }
   return true;
 };
@@ -237,7 +284,7 @@ export const buildTreeFoliageMaterial = (floraBaseTexIdx: number): GltfMaterial 
   pbrMetallicRoughness: {
     baseColorTexture: { index: floraBaseTexIdx },
     metallicFactor: 0,
-    roughnessFactor: 0.84,
+    roughnessFactor: 0.96,
   },
   alphaMode: 'MASK',
   alphaCutoff: 0.45,
@@ -249,8 +296,8 @@ export const buildTreeFoliageMaterial = (floraBaseTexIdx: number): GltfMaterial 
       swayFrequency: 1.15,
     },
     ashfoxSss: {
-      strength: 0.45,
-      color: [0.42, 0.62, 0.26],
+      strength: 0.15,
+      color: [0.3, 0.44, 0.22],
       power: 2.5,
     },
   },

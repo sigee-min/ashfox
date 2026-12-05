@@ -4,8 +4,8 @@ import {
   resolveSettings,
   type AshfoxSettingsOverride,
 } from '../../../../settings';
-import { ATLAS_TILE_ORIENTABLE, ATLAS_TILE_UV_RECTS, atlasVariantSlot } from './worldAtlas';
-import { blockOrientation, blockVariant, orientTileLocal, worldBlockHash } from './worldBlockHash';
+import { ATLAS_TILE_UV_RECTS, atlasVariantSlot } from './worldAtlas';
+import { blockVariant, worldBlockHash } from './worldBlockHash';
 import {
   ensureChunkColumnScratch,
   fillChunkColumnScratch,
@@ -30,23 +30,21 @@ import { buildChunkFloraMesh, type FloraMeshBuffer } from './worldFlora';
 // Atlas UVs of one whole tile at the top-quad corners (x0z0, x0z1, x1z1, x1z0) under an orientation.
 const TOP_CORNERS = [0, 0, 0, 1, 1, 1, 1, 0] as const;
 
-const fillTileUv = (uv: number[], slot: number, orientation: number): void => {
+const fillTileUv = (uv: number[], slot: number): void => {
   const off = slot * 4;
   const u0 = ATLAS_TILE_UV_RECTS[off]!;
   const v0 = ATLAS_TILE_UV_RECTS[off + 1]!;
   const du = ATLAS_TILE_UV_RECTS[off + 2]! - u0;
   const dv = ATLAS_TILE_UV_RECTS[off + 3]! - v0;
   for (let c = 0; c < 8; c += 2) {
-    const [ra, rb] = orientTileLocal(TOP_CORNERS[c]!, TOP_CORNERS[c + 1]!, orientation);
-    uv[c] = u0 + du * ra;
-    uv[c + 1] = v0 + dv * rb;
+    uv[c] = u0 + du * TOP_CORNERS[c]!;
+    uv[c + 1] = v0 + dv * TOP_CORNERS[c + 1]!;
   }
 };
 
 /**
- * Top faces: one quad per mesh cell, each a whole atlas tile (one block at LOD0). The tile's
- * variant and orientation come from the world block hash of the cell's minimum-corner block at
- * `h - 1`, so a block looks the same whichever chunk or LOD grid emits it.
+ * Top faces: one quad per mesh cell, each a whole atlas tile (one block at LOD0) aligned cleanly
+ * with world axes. Its variant comes from the world block hash at `h - 1`.
  */
 const emitCellTopFaces = (
   product: WorldProduct,
@@ -56,7 +54,6 @@ const emitCellTopFaces = (
   originZ: number,
   stepM: number,
   buf: TerrainMeshBuffers,
-  uvRotateGround = true,
   computeAo = true,
 ): void => {
   const uv = new Array<number>(8);
@@ -67,9 +64,7 @@ const emitCellTopFaces = (
       const albedoSlot = scratch.slots[idx]!;
       const [bx, bz] = [originX + x * stepM, originZ + z * stepM];
       const hash = worldBlockHash(bx, h - 1, bz, scratch.seed);
-      const orientation =
-        uvRotateGround && ATLAS_TILE_ORIENTABLE[albedoSlot] === 1 ? blockOrientation(hash) : 0;
-      fillTileUv(uv, atlasVariantSlot(albedoSlot, blockVariant(hash)), orientation);
+      fillTileUv(uv, atlasVariantSlot(albedoSlot, blockVariant(hash)));
       const [x1, z1] = [bx + stepM, bz + stepM];
       const ao = computeAo
         ? computeTopCornerAo(product, scratch, n, originX, originZ, stepM, x, z)
@@ -155,23 +150,11 @@ const emitRegionTerrain = (
   macroTops: VoxelRegionOptions['macroTops'],
   tops: TerrainMeshBuffers | null,
   terrain: TerrainMeshBuffers,
-  uvRotateGround: boolean,
   fullDetail: boolean,
 ): void => {
   const { product, scratch, n, originX, originZ, stepM } = grid;
   if (tops && macroTops) emitMacroTopFaces(scratch, n, originX, originZ, stepM, macroTops, tops);
-  else
-    emitCellTopFaces(
-      product,
-      scratch,
-      n,
-      originX,
-      originZ,
-      stepM,
-      terrain,
-      uvRotateGround,
-      fullDetail,
-    );
+  else emitCellTopFaces(product, scratch, n, originX, originZ, stepM, terrain, fullDetail);
   for (const d of RISER_DIRS) {
     for (let u = 0; u < n; u += 1) emitRiserLine(grid, d, u, terrain);
   }
@@ -246,14 +229,7 @@ export const buildVoxelRegionMesh = (
     layerM: downsample?.layerM ?? actualStep,
     quantized: downsample?.mode === 'ceilMax',
   };
-  emitRegionTerrain(
-    grid,
-    macroTops,
-    tops,
-    terrain,
-    resolved.blocks.uvRotateGround,
-    downsample?.mode !== 'min',
-  );
+  emitRegionTerrain(grid, macroTops, tops, terrain, downsample?.mode !== 'min');
   return {
     terrain,
     tops,

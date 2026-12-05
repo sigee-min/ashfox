@@ -206,14 +206,12 @@ const assertBlockMappingAndClosure = (product: WorldProduct, chunks: readonly Ch
       tops.some((k) => k.startsWith(`${v}:`)),
       `variant ${v}`,
     );
-  for (let o = 0; o < 8; o += 1)
-    assert.ok(
-      tops.some((k) => k.endsWith(`:${o}`)),
-      `orient ${o}`,
-    );
-  for (const tile of ['grass_lip', 'dirt', 'alpine_cliff'] as const)
+  assert.ok(
+    tops.every((k) => k.endsWith(':0')),
+    'ground tiles stay world-aligned (orientation 0)',
+  );
+  for (const tile of ['grass_lip', 'dirt', 'alpine_cliff', 'grass_top'] as const)
     assert.ok(seen.has(`side:${atlasTileIndex(tile)}:0`), `side ${tile}`);
-  assert.ok(seen.has(`side:${atlasTileIndex('dirt')}:1`), 'mirrored side');
   // G3 lock: no T-vertex and no open crack inside a chunk.
   assert.equal(g3.tVertices, 0, 'G3 T-vertices');
   assert.equal(g3.openEdgeM, 0, 'G3 open edge metres');

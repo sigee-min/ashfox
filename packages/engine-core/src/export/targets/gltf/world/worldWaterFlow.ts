@@ -51,7 +51,10 @@ const QUAD_EDGES = [
   [1, 3],
 ] as const;
 
-const flowSpeedFromSlope = (slope: number): number => 1.0 + Math.min(1.8, Math.max(0, slope) * 2.2);
+const flowSpeedFromSlope = (slope: number, isCascade = false): number =>
+  isCascade
+    ? 1.85 + Math.min(0.75, Math.max(0, slope) * 1.4)
+    : 0.95 + Math.min(0.42, Math.max(0, slope) * 1.1);
 
 const collectRiverSegments = (product: WorldProduct): RiverSegment[] => {
   const segments: RiverSegment[] = [];
@@ -307,22 +310,6 @@ export const pushClippedDryRiser = (
   pushRiserStreams(buf, [xA, lo, zA, xB, lo, zB, yHiB, yHiA], [d.dx, 0, d.dz]);
 };
 
-const waterfallHitsBridge = (
-  wf: WorldProduct['waterfalls'][number],
-  bridges: WorldProduct['bridges'],
-): boolean => {
-  const mx = (wf.top[0] + wf.bottom[0]) * 0.5;
-  const mz = (wf.top[2] + wf.bottom[2]) * 0.5;
-  return bridges.some((b) => {
-    const r = b.span * 0.65 + 2;
-    return (
-      Math.hypot(mx - b.position[0], mz - b.position[2]) <= r ||
-      Math.hypot(wf.top[0] - b.position[0], wf.top[2] - b.position[2]) <= r ||
-      Math.hypot(wf.bottom[0] - b.position[0], wf.bottom[2] - b.position[2]) <= r
-    );
-  });
-};
-
 /** Clamps excessive river surges near bridge spans so water flows cleanly under bridge arches. */
 export const bridgeWaterCap = (
   bridges: WorldProduct['bridges'],
@@ -366,66 +353,53 @@ export const applyBridgeWaterCaps = (
   return out;
 };
 
-/** Emits vertical waterfall sheets for compiled cliff waterfalls inside the chunk bounds. */
-export const emitWaterfallSheets = (
-  product: WorldProduct,
-  originX: number,
-  originZ: number,
-  spanM: number,
-  buf: GreedyMeshBuffers,
-): void => {
-  for (const wf of product.waterfalls) {
+const CASCADE_DROP_FOAM_M = 0.6;
+
+const isDropAdjacent = (
+  heights: Float32Array,
+  waterTops: Float32Array,
+  n: number,
+  x: number,
+  z: number,
+  wl: number,
+): boolean => {
+  for (const [dx, dz] of [
+    [-1, 0],
+    [1, 0],
+    [0, -1],
+    [0, 1],
+  ] as const) {
+    const [nx, nz] = [x + dx, z + dz];
+    if (nx < 0 || nz < 0 || nx >= n || nz >= n) continue;
+    const ni = nz * n + nx;
     if (
-      waterfallHitsBridge(wf, product.bridges) ||
-      wf.top[0] < originX ||
-      wf.top[0] >= originX + spanM ||
-      wf.top[2] < originZ ||
-      wf.top[2] >= originZ + spanM
+      isWetColumn(heights[ni]!, waterTops[ni]!) &&
+      Math.abs(wl - waterTops[ni]!) > CASCADE_DROP_FOAM_M
     ) {
-      continue;
+      return true;
     }
-    const perpX = wf.direction[1] * wf.width * 0.5;
-    const perpZ = -wf.direction[0] * wf.width * 0.5;
-    const [tx, ty, tz] = wf.top;
-    const [bx, by, bz] = wf.bottom;
-    const nLen = Math.hypot(wf.direction[0], 0.25, wf.direction[1]) || 1;
-    pushQuadFlat(
-      buf,
-      bx - perpX,
-      by,
-      bz - perpZ,
-      bx + perpX,
-      by,
-      bz + perpZ,
-      tx + perpX,
-      ty,
-      tz + perpZ,
-      tx - perpX,
-      ty,
-      tz - perpZ,
-      wf.direction[0] / nLen,
-      0.25 / nLen,
-      wf.direction[1] / nLen,
-      0,
-      0,
-      1,
-      0,
-      1,
-      1,
-      0,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-    );
-    pushQuadUv1(buf, 0, FALL_FLOW_SPEED);
-    pushQuadDepth(buf, 0.55, 0.55, 0.55, 0.55);
   }
+  return false;
+};
+
+const boostCascadeFlow = (
+  fx: number,
+  fz: number,
+  wx: number,
+  wz: number,
+  waterfalls: WorldProduct['waterfalls'],
+  dropNear: boolean,
+): readonly [number, number] => {
+  const nearFall = waterfalls.some(
+    (wf) =>
+      wf.drop > CASCADE_DROP_FOAM_M &&
+      Math.hypot(wx - wf.bottom[0], wz - wf.bottom[2]) <= wf.width + 1.5,
+  );
+  if (!nearFall && !dropNear) return [fx, fz];
+  const mag = Math.hypot(fx, fz);
+  if (mag <= 1e-4) return [fx, fz];
+  const boost = flowSpeedFromSlope(1.0, true) / mag;
+  return [fx * boost, fz * boost];
 };
 
 /** Populates per-cell flow vectors, quantized direction keys, and river channel flags. */
@@ -437,6 +411,7 @@ export const populateWaterFlowGrid = (
   originZ: number,
   stepM: number,
   sampler: WaterFlowSampler,
+  waterfalls: WorldProduct['waterfalls'] = [],
 ) => {
   const count = n * n;
   const flowKeys = new Int16Array(count);
@@ -448,13 +423,24 @@ export const populateWaterFlowGrid = (
     const row = z * n;
     for (let x = 0; x < n; x += 1) {
       const idx = row + x;
-      if (!isWetColumn(heights[idx]!, waterTops[idx]!)) continue;
+      const wl = waterTops[idx]!;
+      if (!isWetColumn(heights[idx]!, wl)) continue;
       const wx = originX + (x + 0.5) * stepM;
-      const [fx, fz] = sampler.sampleAt(wx, wz);
+      let [fx, fz] = sampler.sampleAt(wx, wz);
+      const river = sampler.isRiverAt(wx, wz);
+      if (river)
+        [fx, fz] = boostCascadeFlow(
+          fx,
+          fz,
+          wx,
+          wz,
+          waterfalls,
+          isDropAdjacent(heights, waterTops, n, x, z, wl),
+        );
       flowX[idx] = fx;
       flowZ[idx] = fz;
       flowKeys[idx] = quantizeWaterFlowKey(fx, fz);
-      isRiver[idx] = sampler.isRiverAt(wx, wz) ? 1 : 0;
+      isRiver[idx] = river ? 1 : 0;
     }
   }
   return { flowKeys, flowX, flowZ, isRiver };

@@ -6,7 +6,6 @@ import {
 import { STRUCTURE_TILE_SPECS } from '../../src/textures/procedural/structureSpecs';
 import { evaluateTileStyle, type TileStyleSurface } from '../../src/audit/sprite';
 import {
-  ATLAS_TILE_ORIENTABLE,
   TERRAIN_ATLAS_TILES,
   compileTerrainTileSurfaces,
   terrainTileModule,
@@ -44,7 +43,7 @@ const continuation = (tile: string, dx: number, dy: number): TileStyleSurface | 
 
 // 1. Every terrain tile is synthesized at 128px block scale and passes continuous PBR style gates.
 const failures: string[] = [];
-TERRAIN_ATLAS_TILES.forEach((tile, idx) => {
+TERRAIN_ATLAS_TILES.forEach((tile) => {
   const surface = surfaces.get(tile)!;
   assert.equal(surface.size, 128, `${tile} is synthesized at 128px`);
   assert.ok(surface.authored.height, `${tile} authors a height channel`);
@@ -58,7 +57,6 @@ TERRAIN_ATLAS_TILES.forEach((tile, idx) => {
     right: continuation(tile, 1, 0),
     above: continuation(tile, 0, -1),
     below: continuation(tile, 0, 1),
-    rotatable: ATLAS_TILE_ORIENTABLE[idx] === 1,
   });
   // Continuous 128x128 math surfaces have rich continuous tones (>= 16); all continuous gates pass.
   const failed = report.gates.filter(
@@ -93,7 +91,6 @@ const bad = evaluateTileStyle({
   right: flat,
   above: flat,
   below: flat,
-  rotatable: false,
 });
 const failedIds = bad.gates.filter((g) => !g.passed).map((g) => g.id);
 for (const id of ['palette_tones', 'outline_lines', 'authored_height', 'pixel_roughness']) {

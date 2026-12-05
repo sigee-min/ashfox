@@ -1,13 +1,13 @@
 import type { LinearTriple } from './contract';
 import { hexToLinear } from './noise';
 
-/** Desaturated natural muted forest, soil, snow, and sand palettes (zero neon green). */
+/** Vibrant natural block-world meadow, soil, snow, and sand palettes. */
 export const GROUND_PALETTES = {
-  grassDeep: hexToLinear('#3d572c'),
-  grassMid: hexToLinear('#4e6b37'),
-  grassLight: hexToLinear('#5f7c43'),
-  grassClover: hexToLinear('#697846'),
-  grassDry: hexToLinear('#737248'),
+  grassDeep: hexToLinear('#3f782c'),
+  grassMid: hexToLinear('#4f8f36'),
+  grassLight: hexToLinear('#61a342'),
+  grassClover: hexToLinear('#70b24c'),
+  grassDry: hexToLinear('#68a040'),
 
   soilDark: hexToLinear('#5d412d'),
   soilMid: hexToLinear('#725138'),
@@ -29,9 +29,9 @@ export const GROUND_PALETTES = {
   terraOchre: hexToLinear('#be7c51'),
   terraPale: hexToLinear('#cb9065'),
 
-  mossDeep: hexToLinear('#324d27'),
-  mossMid: hexToLinear('#415f31'),
-  mossLight: hexToLinear('#52713c'),
+  mossDeep: hexToLinear('#376c2a'),
+  mossMid: hexToLinear('#478234'),
+  mossLight: hexToLinear('#5a9642'),
 
   lichenDark: hexToLinear('#5f6749'),
   lichenMid: hexToLinear('#747c5b'),

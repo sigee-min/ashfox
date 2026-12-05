@@ -119,8 +119,8 @@ world voxel_road_probe {
   const cobbleTiles = new Set<string>();
   const cobbleVergeTiles = new Set<string>();
   const dirtTiles = new Set<string>();
-  for (let z = -8; z < 8; z += 1) {
-    for (let x = -8; x < 8; x += 1) {
+  for (let z = -64; z < 64; z += 2) {
+    for (let x = -64; x < 64; x += 2) {
       const block = { wx: x, wz: z, y: 4, seed: 1 };
       cobbleTiles.add(resolveTerrainOrRoadCell(2, 1.0, 0, block).tile);
       cobbleVergeTiles.add(resolveTerrainOrRoadCell(2, 0.45, 0, block).tile);
@@ -128,18 +128,17 @@ world voxel_road_probe {
     }
   }
   assert.ok(
-    cobbleTiles.has('cobble_road') &&
-      cobbleTiles.has('riverbed_pebble') &&
-      cobbleTiles.has('dirt_path'),
-    `cobble road core must mix cobble_road, riverbed_pebble, and dirt_path, got ${[...cobbleTiles]}`,
+    cobbleTiles.has('cobble_road') && !cobbleTiles.has('grass_top'),
+    `cobble road core must stay cohesive cobble (plus minor pebble wear), got ${[...cobbleTiles]}`,
   );
   assert.ok(
-    cobbleVergeTiles.has('grass_top') && cobbleVergeTiles.has('riverbed_pebble'),
-    `cobble road verge must transition organically with biome grass and gravel, got ${[...cobbleVergeTiles]}`,
+    cobbleVergeTiles.has('grass_top') &&
+      (cobbleVergeTiles.has('cobble_road') || cobbleVergeTiles.has('dirt_path')),
+    `cobble road verge must transition organically with biome grass, got ${[...cobbleVergeTiles]}`,
   );
   assert.ok(
-    dirtTiles.has('dirt_path') && dirtTiles.has('dirt') && dirtTiles.has('riverbed_pebble'),
-    `dirt trail core must mix dirt_path, dirt, and pebble blocks, got ${[...dirtTiles]}`,
+    dirtTiles.has('dirt_path') && !dirtTiles.has('grass_top') && !dirtTiles.has('riverbed_pebble'),
+    `dirt trail core must stay cohesive dirt_path/dirt without pebble confetti, got ${[...dirtTiles]}`,
   );
 };
 
@@ -182,8 +181,8 @@ const assertHydrologyBankContainment = (file: string, src: string): void => {
           hydro.waterLevel[ni]! <= Math.round(macro.heights[ni]!) + 0.05;
         if (isDry) {
           assert.ok(
-            hydro.waterLevel[i]! <= Math.round(macro.heights[ni]!) - 0.35,
-            `${file}: river cell (${x},${z}) waterLevel=${hydro.waterLevel[i]} exceeds bank-0.35 (${Math.round(macro.heights[ni]!) - 0.35})`,
+            hydro.waterLevel[i]! <= Math.round(macro.heights[ni]!) - 0.119,
+            `${file}: river cell (${x},${z}) waterLevel=${hydro.waterLevel[i]} exceeds bank-0.12 (${Math.round(macro.heights[ni]!) - 0.12})`,
           );
         }
       }
@@ -221,8 +220,8 @@ const testHydrologyContinuityAndLakeTermination = (): void => {
               hf.waterLevel[ni]! <= Math.round(hf.heights[ni]!) + 0.05;
             if (isDry) {
               assert.ok(
-                hf.waterLevel[i]! <= Math.round(hf.heights[ni]!) - 0.35,
-                `${file}: final river cell ${i} waterLevel=${hf.waterLevel[i]} > dry bank-0.35 (${Math.round(hf.heights[ni]!) - 0.35})`,
+                hf.waterLevel[i]! <= Math.round(hf.heights[ni]!) - 0.119,
+                `${file}: final river cell ${i} waterLevel=${hf.waterLevel[i]} > dry bank-0.12 (${Math.round(hf.heights[ni]!) - 0.12})`,
               );
             }
           }
@@ -330,8 +329,8 @@ const testWideBasinLakeCapUniformity = (): void => {
   assert.equal(hydro.lakes.length, 1);
   const expectedLevel = hydro.lakes[0]!.waterLevel;
   assert.ok(
-    expectedLevel <= 19.6 + 1e-4,
-    `outlet cap applied to lake descriptor: ${expectedLevel}`,
+    expectedLevel <= 19.88 + 1e-4 && expectedLevel >= 19.87,
+    `outlet cap applied to lake descriptor (7/8 flush below rim 20): ${expectedLevel}`,
   );
   for (let z = 1; z < n - 1; z += 1) {
     for (let x = 1; x < n - 1; x += 1) {

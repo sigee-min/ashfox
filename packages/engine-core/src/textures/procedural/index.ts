@@ -12,7 +12,7 @@ import {
   sampleTerracotta,
   sampleTundraLichen,
 } from './ground';
-import { bakeProceduralSurface, makeRotatableSample } from './noise';
+import { bakeProceduralSurface } from './noise';
 import {
   samplePropBark,
   samplePropBarkPale,
@@ -49,79 +49,29 @@ interface ProceduralSpec {
   readonly metallic: number;
   readonly region: string;
   readonly aoStrength?: number;
-  readonly rotatable?: boolean;
 }
 
 const TERRAIN_SPECS: Readonly<Record<string, ProceduralSpec>> = {
-  grass_top: {
-    sample: sampleGrassTop,
-    metallic: 0,
-    region: 'turf',
-    aoStrength: 0.7,
-    rotatable: true,
-  },
+  grass_top: { sample: sampleGrassTop, metallic: 0, region: 'turf', aoStrength: 0.7 },
   grass_lip: { sample: sampleGrassLip, metallic: 0, region: 'turf', aoStrength: 0.85 },
-  dirt: { sample: sampleDirt, metallic: 0, region: 'soil', aoStrength: 0.85, rotatable: true },
-  dirt_path: {
-    sample: sampleDirtPath,
-    metallic: 0,
-    region: 'path',
-    aoStrength: 0.85,
-    rotatable: true,
-  },
-  beach_sand: {
-    sample: sampleBeachSand,
-    metallic: 0,
-    region: 'sand',
-    aoStrength: 0.6,
-    rotatable: true,
-  },
+  dirt: { sample: sampleDirt, metallic: 0, region: 'soil', aoStrength: 0.85 },
+  dirt_path: { sample: sampleDirtPath, metallic: 0, region: 'path', aoStrength: 0.85 },
+  beach_sand: { sample: sampleBeachSand, metallic: 0, region: 'sand', aoStrength: 0.6 },
   terracotta: { sample: sampleTerracotta, metallic: 0, region: 'terracotta', aoStrength: 0.9 },
-  moss: { sample: sampleMoss, metallic: 0, region: 'moss', aoStrength: 0.85, rotatable: true },
-  tundra_lichen: {
-    sample: sampleTundraLichen,
-    metallic: 0,
-    region: 'lichen',
-    aoStrength: 0.8,
-    rotatable: true,
-  },
-  snow_top: {
-    sample: sampleSnowTop,
-    metallic: 0,
-    region: 'snow',
-    aoStrength: 0.55,
-    rotatable: true,
-  },
+  moss: { sample: sampleMoss, metallic: 0, region: 'moss', aoStrength: 0.85 },
+  tundra_lichen: { sample: sampleTundraLichen, metallic: 0, region: 'lichen', aoStrength: 0.8 },
+  snow_top: { sample: sampleSnowTop, metallic: 0, region: 'snow', aoStrength: 0.55 },
   snow_lip: { sample: sampleSnowLip, metallic: 0, region: 'snow', aoStrength: 0.8 },
-  alpine_rock: {
-    sample: sampleAlpineRock,
-    metallic: 0,
-    region: 'rock',
-    aoStrength: 1.0,
-    rotatable: true,
-  },
-  cobble_road: {
-    sample: sampleCobbleRoad,
-    metallic: 0,
-    region: 'cobble',
-    aoStrength: 1.1,
-    rotatable: true,
-  },
+  alpine_rock: { sample: sampleAlpineRock, metallic: 0, region: 'rock', aoStrength: 1.0 },
+  cobble_road: { sample: sampleCobbleRoad, metallic: 0, region: 'cobble', aoStrength: 1.1 },
   bridge_arch: { sample: sampleBridgeArch, metallic: 0, region: 'masonry', aoStrength: 1.05 },
   riverbed_pebble: {
     sample: sampleRiverbedPebble,
     metallic: 0,
     region: 'pebble',
     aoStrength: 1.15,
-    rotatable: true,
   },
-  volcanic_ash: {
-    sample: sampleVolcanicAsh,
-    metallic: 0,
-    region: 'ash',
-    aoStrength: 0.95,
-    rotatable: true,
-  },
+  volcanic_ash: { sample: sampleVolcanicAsh, metallic: 0, region: 'ash', aoStrength: 0.95 },
   bridge_timber: { sample: sampleBridgeTimber, metallic: 0, region: 'timber', aoStrength: 1.0 },
   alpine_cliff: { sample: sampleAlpineCliff(0), metallic: 0, region: 'cliff', aoStrength: 1.05 },
   alpine_cliff_b: { sample: sampleAlpineCliff(1), metallic: 0, region: 'cliff', aoStrength: 1.05 },
@@ -207,8 +157,7 @@ export const synthesizeProceduralTerrainTile = (
 ): ProceduralSurface => {
   const spec = TERRAIN_SPECS[tile];
   if (!spec) throw new Error(`Unknown procedural terrain tile: ${tile}`);
-  const sample = spec.rotatable ? makeRotatableSample(spec.sample) : spec.sample;
-  return bakeProceduralSurface(size, spec.metallic, spec.region, sample, spec.aoStrength ?? 1);
+  return bakeProceduralSurface(size, spec.metallic, spec.region, spec.sample, spec.aoStrength ?? 1);
 };
 
 /** Synthesizes one continuous mathematical PBR + Height + Cavity AO prop role surface. */

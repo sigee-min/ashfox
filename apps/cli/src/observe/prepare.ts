@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
   BuildFailure,
+  loadBundledStdLibrary,
   readSingleSnapshot,
   readSnapshot,
   readStandalone,
@@ -17,6 +18,7 @@ import {
   inspectNativeSource,
   isStdLibraryLogicalPath,
   isVirtualLibrarySpecifier,
+  mergeVirtualLibraryFiles,
   readDirectoryWorkspace,
 } from '@ashfox/engine-core';
 import type { Prepared, SourceInput } from './contract';
@@ -102,6 +104,9 @@ const collectUsedModuleClosure = (
     }
   }
   const filesByPath = new Map(snapshotFiles.map((f) => [f.path, f]));
+  const entryFile = filesByPath.get(entryPath);
+  const isWorldEntry =
+    entryFile !== undefined && inspectNativeSource(entryFile.source, entryPath).kind === 'world';
   const usedPaths = new Set<string>();
   const usedPkgs = new Set<string>([ownerName]);
   const queue = [entryPath];
@@ -109,6 +114,7 @@ const collectUsedModuleClosure = (
     const cur = queue.pop()!;
     if (usedPaths.has(cur)) continue;
     usedPaths.add(cur);
+    if (isWorldEntry && cur !== entryPath) continue;
     const file = filesByPath.get(cur);
     if (!file) continue;
     for (const spec of inspectNativeSource(file.source, cur).imports) {
@@ -124,6 +130,106 @@ export const workspaceRelativePath = (snapshot: Snapshot, resolvedFile: string):
   return path.relative(realRoot, resolvedFile).split(path.sep).join('/');
 };
 
+const computeSnapshotHash = (configuration: string, files: Snapshot['files']): string =>
+  crypto.createHash('sha256').update(JSON.stringify({ configuration, files })).digest('hex');
+
+const readContainedFile = (root: string, relPath: string): string | null => {
+  if (!relPath.endsWith('.ashfox') || relPath.startsWith('..') || path.isAbsolute(relPath)) {
+    return null;
+  }
+  const full = path.resolve(root, relPath);
+  const realRoot = fs.existsSync(root) ? fs.realpathSync(root) : path.resolve(root);
+  if (!full.startsWith(realRoot + path.sep) || !fs.existsSync(full)) return null;
+  return fs.readFileSync(full, 'utf8');
+};
+
+const expandRelativeImports = (
+  root: string,
+  initial: Snapshot['files'],
+): readonly { readonly path: string; readonly source: string }[] => {
+  const byPath = new Map(initial.map((f) => [f.path, f]));
+  const queue = [...initial];
+  while (queue.length > 0) {
+    const cur = queue.pop()!;
+    for (const spec of inspectNativeSource(cur.source, cur.path).imports) {
+      if (isVirtualLibrarySpecifier(spec) || !spec.startsWith('.')) continue;
+      const target = path.posix.normalize(path.posix.join(path.posix.dirname(cur.path), spec));
+      if (byPath.has(target)) continue;
+      const source = readContainedFile(root, target);
+      if (source === null) continue;
+      const added = { path: target, source };
+      byPath.set(target, added);
+      queue.push(added);
+    }
+  }
+  return [...byPath.values()];
+};
+
+const expandWorldSnapshot = (snapshot: Snapshot): Snapshot => {
+  const pkg = snapshot.config.packages[0];
+  const entry = pkg?.manifest.entries[0];
+  if (!pkg || !entry) return snapshot;
+  const entryPath = joinPkgPath(pkg.root, entry.path);
+  const entryFile = snapshot.files.find((f) => f.path === entryPath);
+  if (!entryFile || inspectNativeSource(entryFile.source, entryPath).kind !== 'world') {
+    return snapshot;
+  }
+  const merged = mergeVirtualLibraryFiles(snapshot.files, loadBundledStdLibrary(), (p, s) => ({
+    path: p,
+    source: s,
+  }));
+  if (merged.length === snapshot.files.length) return snapshot;
+  const files = [...merged].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return {
+    ...snapshot,
+    files,
+    hash: computeSnapshotHash(snapshot.configuration, files),
+  };
+};
+
+const expandWorldRenderFiles = (snapshot: Snapshot): Snapshot['files'] => {
+  if (!snapshot.root || !fs.existsSync(snapshot.root)) return snapshot.files;
+  const withRelative = expandRelativeImports(snapshot.root, snapshot.files);
+  return mergeVirtualLibraryFiles(withRelative, loadBundledStdLibrary(), (p, s) => ({
+    path: p,
+    source: s,
+  }));
+};
+
+const buildNarrowedConfig = (
+  snapshot: Snapshot,
+  basePackages: Snapshot['config']['packages'],
+  extraModules: readonly { readonly subpath: string; readonly path: string }[],
+): string => {
+  const packages =
+    extraModules.length > 0
+      ? [
+          ...basePackages,
+          {
+            name: 'narrowed_deps',
+            root: '',
+            manifest: {
+              format: 'ashfox-package' as const,
+              version: 1 as const,
+              entries: [],
+              modules: extraModules,
+              dependencies: [],
+            },
+          },
+        ]
+      : basePackages;
+  return JSON.stringify({
+    format: 'ashfox-workspace',
+    version: 2,
+    name: snapshot.config.name,
+    packages,
+    include: snapshot.config.include,
+    ignore: snapshot.config.ignore,
+    build: { directory: snapshot.config.build.directory },
+    exports: [],
+  });
+};
+
 /** Narrows a workspace snapshot to one declared entry and its import closure; null when `rel` is not an entry. */
 export const narrowSnapshotToEntry = (snapshot: Snapshot, rel: string): Snapshot | null => {
   const owner = snapshot.config.packages.find((p) =>
@@ -137,7 +243,7 @@ export const narrowSnapshotToEntry = (snapshot: Snapshot, rel: string): Snapshot
     snapshot.config.packages,
     snapshot.files,
   );
-  const packages = snapshot.config.packages
+  const basePackages = snapshot.config.packages
     .filter((p) => usedPkgs.has(p.name))
     .map((p) => ({
       ...p,
@@ -148,30 +254,31 @@ export const narrowSnapshotToEntry = (snapshot: Snapshot, rel: string): Snapshot
         dependencies: p.manifest.dependencies.filter((d) => usedPkgs.has(d.name)),
       },
     }));
-  const configuration = JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 2,
-    name: snapshot.config.name,
-    packages,
-    include: snapshot.config.include,
-    ignore: snapshot.config.ignore,
-    build: { directory: snapshot.config.build.directory },
-    exports: [],
-  });
+  const declared = new Set<string>([
+    rel,
+    ...basePackages.flatMap((p) => p.manifest.modules.map((m) => joinPkgPath(p.root, m.path))),
+  ]);
+  const extraModules = [...usedPaths]
+    .filter((p) => !declared.has(p))
+    .sort()
+    .map((p, i) => ({ subpath: `./dep${i}`, path: p }));
+  const configuration = buildNarrowedConfig(snapshot, basePackages, extraModules);
   const files = snapshot.files.filter(
     (f) => isStdLibraryLogicalPath(f.path) || usedPaths.has(f.path),
   );
-  const hash = crypto
-    .createHash('sha256')
-    .update(JSON.stringify({ configuration, files }))
-    .digest('hex');
-  return { ...snapshot, configuration, config: readDirectoryWorkspace(configuration), files, hash };
+  return {
+    ...snapshot,
+    configuration,
+    config: readDirectoryWorkspace(configuration),
+    files,
+    hash: computeSnapshotHash(configuration, files),
+  };
 };
 
 export const readObservationFileSnapshot = (file: string): Snapshot => {
   const resolved = resolveInputFile(file);
   try {
-    return readSingleSnapshot(resolved);
+    return expandWorldSnapshot(readSingleSnapshot(resolved));
   } catch (error) {
     if (!(error instanceof BuildFailure) || error.code !== 'source.import') throw error;
     try {
@@ -248,7 +355,7 @@ export const prepare = (snapshot: Snapshot): Prepared => {
       declarations: product.declarations,
       products,
       product,
-      files: snapshot.files,
+      files: product.kind === 'world' ? expandWorldRenderFiles(snapshot) : snapshot.files,
     };
   const opened = openAssetProject({
     workspace: product.workspace,

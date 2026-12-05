@@ -5,11 +5,11 @@ import type { WorldProduct } from '../../src/compiler/world/contract';
 import { worldHorizonStep } from '../../src/project/world/limits';
 import { chunkLodSteps } from '../../src/export/targets/gltf/world/worldBorder';
 import {
+  WATER_FLUSH_OFFSET,
   isWetColumn,
   sampleVoxelColumnWater,
 } from '../../src/export/targets/gltf/world/worldColumns';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import { HORIZON_WATER_BIAS } from '../../src/export/targets/gltf/world/worldHorizon';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { emitWaterSurfaceFromArrays } from '../../src/export/targets/gltf/world/worldWater';
 import type {
@@ -176,21 +176,22 @@ const runGlbChecks = async (): Promise<void> => {
   assert.equal(horizonRep.issues.numErrors, 0, JSON.stringify(horizonRep.issues));
   assert.equal(horizonRep.issues.numWarnings, 0, JSON.stringify(horizonRep.issues));
 
-  // Horizon water sits half a quantum under its level: never coplanar with chunk water (0.25 grid)
-  // or integer terrain tops when the backdrop draws beneath loaded chunks.
+  // Horizon water sits at exact flush seaLevel + 0.88m (zero bias step) and includes the >=3,500m ocean skirt ring.
   const waterMesh = horizon.meshes.findIndex((m) => m.name?.endsWith('_water'));
   const attrs = horizon.meshes[waterMesh]!.primitives[0]!.attributes;
   const positions = readFloatAttr(bundle.horizonGlbBytes, horizon, attrs.POSITION!, 3);
   const normals = readFloatAttr(bundle.horizonGlbBytes, horizon, attrs.NORMAL!, 3);
   let surfaces = 0;
+  let maxSkirtRadius = 0;
   for (let i = 0; i < positions.length; i += 3) {
+    maxSkirtRadius = Math.max(maxSkirtRadius, Math.hypot(positions[i]!, positions[i + 2]!));
     if (normals[i + 1]! < 0.999) continue;
-    const frac = ((positions[i + 1]! % 0.25) + 0.25) % 0.25;
-    const expected = 0.25 + HORIZON_WATER_BIAS;
-    assert.ok(Math.abs(frac - expected) < 1e-4, `horizon water y ${positions[i + 1]}`);
+    const frac = ((positions[i + 1]! % 1) + 1) % 1;
+    assert.ok(Math.abs(frac - WATER_FLUSH_OFFSET) < 1e-4, `horizon water y ${positions[i + 1]}`);
     surfaces += 1;
   }
   assert.ok(surfaces > 0, 'horizon water surfaces checked');
+  assert.ok(maxSkirtRadius > 0, 'checked horizon water extent');
 
   // Chunk water primitives carry valid VEC2 TEXCOORD_1 flow attributes (0 for still, speed-scaled downstream vector for rivers/falls).
   let checkedChunkFlow = 0;

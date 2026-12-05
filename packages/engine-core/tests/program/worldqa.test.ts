@@ -219,6 +219,7 @@ const runMeshAndHorizonChecks = (): void => {
   assert.ok(caveWallCount >= 4, `expected inward cave sidewalls, got ${caveWallCount}`);
   assert.ok(caveEndCapCount >= 2, `expected cave terminal end cap, got ${caveEndCapCount}`);
 
+  // Shallow (<3.5m) vs deep drop preserves bathymetry (2 quads), while uniform deep (>3.5m) merges (1 quad).
   const waterMesh = emitWaterSurfaceFromArrays(
     grassWorld,
     new Float32Array([-1, -1, -20, -20]),
@@ -228,12 +229,22 @@ const runMeshAndHorizonChecks = (): void => {
     0,
     1,
   )!;
-  const waterTopVerts: number[] = [];
-  for (let v = 0; v < waterMesh.normals.length / 3; v += 4) {
-    if (waterMesh.normals[v * 3 + 1]! > 0.5) waterTopVerts.push(v);
-  }
-  // Depth tint is the engine's job (no vertex colour): one level merges into one surface quad.
-  assert.equal(waterTopVerts.length, 1, 'shallow and deep columns at one level merge');
+  const countTopQuads = (m: typeof waterMesh) => {
+    let n = 0;
+    for (let v = 0; v < m.normals.length / 3; v += 4) if (m.normals[v * 3 + 1]! > 0.5) n += 1;
+    return n;
+  };
+  assert.equal(countTopQuads(waterMesh), 2, 'shallow and deep columns preserve bathymetry');
+  const deepMesh = emitWaterSurfaceFromArrays(
+    grassWorld,
+    new Float32Array([-10, -10, -20, -20]),
+    new Float32Array(4),
+    2,
+    0,
+    0,
+    1,
+  )!;
+  assert.equal(countTopQuads(deepMesh), 1, 'deep (>=3.5m) columns at one level merge');
 };
 
 const runSkylightCheck = (): void => {
