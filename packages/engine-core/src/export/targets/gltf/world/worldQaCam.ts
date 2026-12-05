@@ -1,6 +1,12 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import type { WorldTerrainEdge } from '../../../../project/world/contract';
-import type { WorldCameraOptions } from './worldQaView';
+
+export interface WorldCameraOptions {
+  readonly azimuth?: number;
+  readonly elevation?: number;
+  readonly zoom?: number;
+  readonly transparent?: boolean;
+}
 
 interface WorldCameraFraming {
   readonly camPos: readonly [number, number, number];

@@ -115,7 +115,7 @@ export const worldLod0ColumnGrid = (
  * the bilinear 1m elevation, pulled down to the cell floor where a river wets the column.
  * The mesh and the QA preview both feed `h - 1` to the block hash, so both call this.
  */
-export const columnTopHeight = (
+const columnTopHeight = (
   hf: WorldProduct['heightfield'],
   idx: number,
   wx: number,

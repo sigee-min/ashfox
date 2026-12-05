@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { prepare, sealObservation } from '../../src/observe/prepare';
+import { startWorldAssetServer } from '../../src/observe/worldServer';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
@@ -115,7 +117,26 @@ const isPngBytes = (bytes: Buffer): boolean =>
   bytes[2] === 0x4e &&
   bytes[3] === 0x47;
 
-const runTests = (): void => {
+const verifyWorldServerStructures = async (worldPath: string): Promise<void> => {
+  const prepared = prepare(sealObservation({ file: worldPath }));
+  assert.equal(prepared.product?.kind, 'world');
+  const server = await startWorldAssetServer(
+    prepared.product.world,
+    prepared.product.sourcePath,
+    prepared.files,
+  );
+  try {
+    assert.ok(server.structures.tavern, 'expected settlement structure URL for tavern');
+    const res = await fetch(server.structures.tavern);
+    assert.equal(res.status, 200);
+    const glb = Buffer.from(await res.arrayBuffer());
+    assert.equal(glb.toString('utf8', 0, 4), 'glTF');
+  } finally {
+    await server.close();
+  }
+};
+
+const runTests = async (): Promise<void> => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-cli-'));
   try {
     const docsRes = runJson('docs', 'world', '--json');
@@ -265,10 +286,17 @@ world bad_cam {
     assert.ok(sdkFiles.some((f) => f.endsWith('ashfox_runtime.gd')));
     const threeSdkFile = sdkFiles.find((f) => f.endsWith('ashfox-three.ts'))!;
     assert.match(fs.readFileSync(threeSdkFile, 'utf8'), /loadWorld\(/);
+    await verifyWorldServerStructures(worldPath);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
 };
 
-runTests();
-console.log('world cli tests ok');
+runTests()
+  .then(() => {
+    console.log('world cli tests ok');
+  })
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });

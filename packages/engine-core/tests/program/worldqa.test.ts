@@ -18,11 +18,7 @@ import {
   atlasSlotIndex,
 } from '../../src/export/targets/gltf/world/worldAtlas';
 import { emitWaterSurfaceFromArrays } from '../../src/export/targets/gltf/world/worldWater';
-import {
-  renderWorldPerspectivePng,
-  renderWorldTopMapPng,
-} from '../../src/export/targets/gltf/world/worldQa';
-import { renderWorldCameraPng } from '../../src/export/targets/gltf/world/worldQaView';
+import { renderWorldTopMapPng } from '../../src/export/targets/gltf/world/worldQa';
 import { resolveWorldCameraFraming } from '../../src/export/targets/gltf/world/worldQaCam';
 
 const sha256 = (data: Uint8Array): string => crypto.createHash('sha256').update(data).digest('hex');
@@ -68,25 +64,9 @@ const quickWorld = (id: string, body: string) =>
 const runQaTests = (): void => {
   const frostProd = compileTestWorld(parseWorldSource(FROSTSPIRE_WORLD, 'frostspire.ashfox'));
   const archProd = compileTestWorld(parseWorldSource(ARCHIPELAGO_WORLD, 'archipelago.ashfox'));
-  const blackFogWorld = quickWorld(
-    'night_fog',
-    'terrain { size = 64u; chunk_size = 64u; seed = 2; } atmosphere { preset = twilight; fog_color = #000000; fog_density = 0.01; } region core { landform = continent; at = (0, 0); radius = 40; elevation = 18; climate = temperate; }',
-  );
   const defaultFogWorld = quickWorld(
     'default_fog',
     'terrain { size = 64u; chunk_size = 64u; seed = 2; } atmosphere { preset = twilight; fog_density = 0.01; } region core { landform = continent; at = (0, 0); radius = 40; elevation = 18; climate = temperate; }',
-  );
-  assert.notEqual(
-    sha256(renderWorldPerspectivePng(blackFogWorld, 160, 100)),
-    sha256(renderWorldPerspectivePng(defaultFogWorld, 160, 100)),
-  );
-  const tallPeakWorld = quickWorld(
-    'tall_peak',
-    'terrain { size = 64u; chunk_size = 64u; seed = 2; } region core { landform = continent; at = (0, 0); radius = 40; elevation = 48; climate = temperate; }',
-  );
-  assert.notEqual(
-    sha256(renderWorldPerspectivePng(defaultFogWorld, 160, 100, { zoom: 0.1 })),
-    sha256(renderWorldPerspectivePng(tallPeakWorld, 160, 100, { zoom: 0.1 })),
   );
   const withAtmos = (patch: Partial<typeof defaultFogWorld.source.atmosphere>) => ({
     ...defaultFogWorld,
@@ -95,16 +75,8 @@ const runQaTests = (): void => {
       atmosphere: { ...defaultFogWorld.source.atmosphere, ...patch },
     },
   });
-  assert.notEqual(
-    sha256(renderWorldPerspectivePng(withAtmos({ fogDensity: 0 }), 160, 100)),
-    sha256(renderWorldPerspectivePng(withAtmos({ fogDensity: 0.0005 }), 160, 100)),
-  );
   const lowSun = withAtmos({ sunElevationDeg: 10, sunAzimuthDeg: 0 });
   const highSun = withAtmos({ sunElevationDeg: 80, sunAzimuthDeg: 180 });
-  assert.notEqual(
-    sha256(renderWorldPerspectivePng(lowSun, 160, 100)),
-    sha256(renderWorldPerspectivePng(highSun, 160, 100)),
-  );
   assert.notEqual(
     sha256(renderWorldTopMapPng(lowSun, 128)),
     sha256(renderWorldTopMapPng(highSun, 128)),
@@ -114,14 +86,6 @@ const runQaTests = (): void => {
   const pngDv = new DataView(wideTop.buffer, wideTop.byteOffset, wideTop.byteLength);
   assert.equal(pngDv.getUint32(16, false), 320);
   assert.equal(pngDv.getUint32(20, false), 200);
-  assert.notEqual(
-    sha256(
-      renderWorldPerspectivePng(defaultFogWorld, 160, 100, {
-        transparent: true,
-      }),
-    ),
-    sha256(renderWorldPerspectivePng(defaultFogWorld, 160, 100)),
-  );
   assert.notEqual(sha256(renderWorldTopMapPng(archProd, 320, 200, true)), sha256(wideTop));
 
   const sampleHeightAt = (prod: typeof frostProd, wx: number, wz: number): number => {
@@ -160,24 +124,10 @@ const runQaTests = (): void => {
       (oceanProd.heightfield.heightMax - oceanProd.heightfield.seaLevel) * 0.28,
     0,
   ]);
-  assert.equal(
-    sha256(renderWorldPerspectivePng(frostProd, 160, 100, { azimuth: 32, elevation: 24 })),
-    sha256(renderWorldPerspectivePng(frostProd, 160, 100, { azimuth: 32, elevation: 24 })),
-  );
-
   const qaTarget = QA_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-qa-'));
   try {
     fs.mkdirSync(qaTarget, { recursive: true });
     const renders: readonly [string, Uint8Array][] = [
-      ['world-p2-1-vista.png', renderWorldPerspectivePng(frostProd, 640, 400)],
-      [
-        'world-p2-2-valley.png',
-        renderWorldCameraPng(frostProd, [-36, 44, 62], [8, 36, -12], 640, 400),
-      ],
-      [
-        'world-p2-3-settlement.png',
-        renderWorldCameraPng(frostProd, [-68, 30, 56], [-30, 14, 28], 640, 400),
-      ],
       ['world-p2-4-overview.png', renderWorldTopMapPng(frostProd, 512)],
       ['world-p2-archipelago.png', renderWorldTopMapPng(archProd, 512)],
     ];
@@ -350,7 +300,7 @@ const runSkylightCheck = (): void => {
     'disjoint stacked cave cuts must preserve solid rock wall between tunnels',
   );
 
-  // Verify explicit POIs appear in both perspective and top-down observation PNG renders
+  // Verify explicit POIs appear in top-down observation PNG maps
   const noPoiWorld = quickWorld(
     'poi_absent',
     'terrain { size = 64u; chunk_size = 64u; seed = 4; hydrology { rivers = 0; lakes = false; } } region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 14; climate = temperate; blend = 0; }',
@@ -358,11 +308,6 @@ const runSkylightCheck = (): void => {
   const withPoiWorld = quickWorld(
     'poi_present',
     'terrain { size = 64u; chunk_size = 64u; seed = 4; hydrology { rivers = 0; lakes = false; } } region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 14; climate = temperate; blend = 0; } poi beacon { asset = rune_pillar; at = (0, 0); scale = 4; }',
-  );
-  assert.notEqual(
-    sha256(renderWorldPerspectivePng(noPoiWorld, 160, 100)),
-    sha256(renderWorldPerspectivePng(withPoiWorld, 160, 100)),
-    'explicit POIs must be visible in 3D perspective observation renders',
   );
   assert.notEqual(
     sha256(renderWorldTopMapPng(noPoiWorld, 128)),

@@ -8,6 +8,7 @@ import {
 import { renderBuildGif } from '../capture/renderBuildGif';
 import { planReplayFrames, STILL_FRAME_PLAN } from '../capture/replayTiming';
 import type { StructureObservationPayload } from '../structureRender';
+import { renderWorldObservation, type WorldObservationPayload } from '../worldRender';
 import type { ViewOptions } from './contract';
 import {
   base64Bytes,
@@ -23,6 +24,7 @@ interface Payload {
   readonly document?: ProjectDocument;
   readonly structure?: StructureObservationPayload;
   readonly vfx?: CompiledVfx;
+  readonly world?: WorldObservationPayload;
   readonly png?: string;
   readonly wave?: readonly number[];
 }
@@ -322,6 +324,10 @@ export const capture = async (
       : captureStructureObservation(loaded.structure, v);
   }
   if (loaded.vfx) return captureVfxMedia(loaded.vfx, v, replay);
+  if (loaded.world) {
+    if (replay) throw new Error('Replay is not supported for world assets');
+    return renderWorldObservation(loaded.world, v.width, v.height);
+  }
   if (!loaded.document) return captureNonModelAsset(v, replay);
   return captureModelMedia(loaded.document, v, replay);
 };

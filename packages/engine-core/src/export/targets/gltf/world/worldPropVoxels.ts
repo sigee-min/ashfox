@@ -21,13 +21,11 @@ import {
   hashString,
   voxelKey,
   type PropCell,
-  type PropClass,
-  type PropSpecies,
   type VoxelGrid,
 } from './worldPropShapes';
 import { buildVillagePropGrid } from './worldVillageProps';
 
-export { classifyPropAsset, type PropClass, type PropSpecies };
+export { classifyPropAsset };
 
 export interface PropGeometry {
   readonly positions: readonly number[];

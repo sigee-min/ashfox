@@ -13,10 +13,10 @@
   "packageName": "models",
   "entryName": "red_fox",
   "entryPath": "assets/models/red_fox.ashfox",
-  "workspaceHash": "sha256:af89a0a0471cc8b5ab04502919bb469fe90590281afca2bf376aa4e4f9892e1c",
+  "workspaceHash": "sha256:4383e0cf6cea907f2ac1af7757e42ec31d111cdae445f34a6157e4196574b7a8",
   "closureHash": "sha256:3754a18436e8667d8148bfe0198205932de296890cc7a68ee40eb200f6300bb1",
-  "buildKey": "sha256:7f4f99ff6baffc92bfb5290989497612e061c68da54a22445af346ccd1a8ecaf",
-  "compilerFingerprint": "ashfox-asset-compiler:sha256:558969402ca7fb53906fef5aa0d3b14c69f2858ecc2eb218c588396c7b89a090",
+  "buildKey": "sha256:4ca53bba61050e851b5180cf5a8345e88b4967079281cfa30dd303e10fa78214",
+  "compilerFingerprint": "ashfox-asset-compiler:sha256:a4793251111327704679f4c64d590ebc7942f657777220e6887d0841f1551368",
   "productHash": "sha256:2045715aeef88fd9593064e5cf99101ea19f36f1517880b0b428a183c242a8f6",
   "textures": [
     {
