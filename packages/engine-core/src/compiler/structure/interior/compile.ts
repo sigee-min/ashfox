@@ -5,6 +5,7 @@ import {
   qualifyCustomAssetKey,
   type StructureOpeningMeta,
   type StructureRoomMeta,
+  type StructureStairMeta,
 } from '../contract';
 import { voxelAt } from '../gridQuery';
 import { putVoxel, resolvePaletteEntry } from '../ops/jigsaw';
@@ -12,7 +13,7 @@ import { assertCatalogTile } from '../tiles/blockCheck';
 import { describeBlockState } from '../tiles/blocks';
 import type { EvalState, FrameTransform } from '../weather/weathering';
 import { evaluateInteriorAudit } from './audit';
-import type { InteriorRoomInput, InteriorSubVoxelIR } from './contract';
+import type { InteriorRoomInput, InteriorStairSpan, InteriorSubVoxelIR } from './contract';
 import type { CompiledInteriorRoom, CustomPropMount } from './types';
 import { transformInteriorOpByFrame } from './frameOp';
 import { lowerInteriorAstToInput } from './lowerAst';
@@ -263,6 +264,37 @@ const assertAuthoredTiles = (ownerPath: string, input: InteriorRoomInput): void 
   }
 };
 
+const stairTouchesRoom = (stair: StructureStairMeta, room: StructureRoomMeta): boolean => {
+  const inCell = ([x, y, z]: IntVec3): boolean =>
+    x > room.from[0] &&
+    x < room.to[0] &&
+    y >= room.from[1] &&
+    y <= room.to[1] &&
+    z > room.from[2] &&
+    z < room.to[2];
+  return (
+    stair.stepCells.some(inCell) || stair.entryCells.some(inCell) || stair.exitCells.some(inCell)
+  );
+};
+
+const filterRoomStairs = (
+  stairs: readonly StructureStairMeta[],
+  room: StructureRoomMeta,
+): readonly InteriorStairSpan[] =>
+  stairs
+    .filter((s) => stairTouchesRoom(s, room))
+    .map((s) => ({
+      id: s.id,
+      style: s.style,
+      y_from: s.yFrom,
+      y_to: s.yTo,
+      facing: s.facing,
+      exit_facing: s.exitFacing,
+      step_cells: s.stepCells,
+      entry_cells: s.entryCells,
+      exit_cells: s.exitCells,
+    }));
+
 const compileSingleInterior = (
   state: EvalState,
   ownerPath: string,
@@ -270,8 +302,9 @@ const compileSingleInterior = (
   room: StructureRoomMeta,
   roomOpenings: readonly StructureOpeningMeta[],
   rooms: readonly StructureRoomMeta[],
+  roomStairs: readonly InteriorStairSpan[],
 ): CompiledInteriorRoom => {
-  const ctx = lowerInteriorAstToInput(op, room, roomOpenings, state.seed);
+  const ctx = lowerInteriorAstToInput(op, room, roomOpenings, state.seed, roomStairs);
   assertAuthoredTiles(ownerPath, ctx.roomInput);
   const shell = buildInteriorShell(ctx.roomInput, collectCorbelCandidates(room));
   const volumes = buildSculptedVolumes(ctx.roomInput);
@@ -346,6 +379,7 @@ export const compileEvaluatedInteriors = (
   }[],
   rooms: readonly StructureRoomMeta[],
   openings: readonly StructureOpeningMeta[],
+  stairs: readonly StructureStairMeta[] = [],
 ): readonly CompiledInteriorRoom[] => {
   const roomMap = new Map(rooms.map((r) => [r.name, r]));
   const roomCounts = new Map<string, number>();
@@ -357,6 +391,7 @@ export const compileEvaluatedInteriors = (
       throw new Error(`Unknown interior target room "${targetName ?? ''}" in ${ownerPath}`);
     }
     const roomOpenings = openings.filter((o) => o.room === room.name);
+    const roomStairs = filterRoomStairs(stairs, room);
     const transformedOp = frame ? transformInteriorOpByFrame(op, frame, room) : op;
     const compiled = compileSingleInterior(
       state,
@@ -365,6 +400,7 @@ export const compileEvaluatedInteriors = (
       room,
       roomOpenings,
       rooms,
+      roomStairs,
     );
     const occ = roomCounts.get(compiled.room_id) ?? 0;
     roomCounts.set(compiled.room_id, occ + 1);

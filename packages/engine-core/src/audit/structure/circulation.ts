@@ -9,6 +9,7 @@ import {
 } from '../../compiler/structure/meta/blockPhysics';
 import type { BlockDescriptor } from '../../compiler/structure/tiles/blocks';
 import type { PaletteStateMeta } from './paletteMeta';
+import { evaluateGridStairGates } from './stairGates';
 
 export interface CirculationResult {
   readonly walkableCells: number;
@@ -19,6 +20,9 @@ export interface CirculationResult {
   readonly unreachableRooms: readonly string[];
   readonly unreachableFloors: readonly string[];
   readonly verticalConnectors: number;
+  readonly stairEntryBlocked: readonly string[];
+  readonly stairExitBlocked: readonly string[];
+  readonly doorToStairDisconnected: readonly string[];
 }
 
 const CARDINAL_DX = [1, -1, 0, 0] as const;
@@ -159,6 +163,24 @@ const touchesExteriorAir = (
   return false;
 };
 
+const isInsideEnclosedRoomEnvelope = (
+  grid: StructureGrid,
+  x: number,
+  y: number,
+  z: number,
+): boolean =>
+  grid.rooms.some(
+    (r) =>
+      r.enclosed &&
+      r.kind !== 'courtyard' &&
+      x > r.from[0] &&
+      x < r.to[0] &&
+      z > r.from[2] &&
+      z < r.to[2] &&
+      y >= r.from[1] &&
+      y <= r.to[1],
+  );
+
 const isEntrySeedCell = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
@@ -170,7 +192,7 @@ const isEntrySeedCell = (
   const [w, _h, d] = grid.size;
   if (!canStandAt(grid, paletteMeta, x, y, z)) return false;
   const idx = (y * d + z) * w + x;
-  if (interiorMask[idx] === 0) return true;
+  if (interiorMask[idx] === 0 && !isInsideEnclosedRoomEnvelope(grid, x, y, z)) return true;
   const st = grid.voxels[idx]!;
   return (
     st > 0 &&
@@ -405,6 +427,13 @@ export const analyzeCirculation = (
     .filter((f) => !isFloorReachable(grid, walkableMask, visited, f))
     .map((f) => f.name);
   const declaredDoors = grid.openings.filter((o) => o.kind === 'door').length;
+  const [w, h, d] = grid.size;
+  const stairGates = evaluateGridStairGates(
+    grid,
+    (x, y, z) => canStandAt(grid, paletteMeta, x, y, z),
+    (x, y, z) =>
+      x >= 0 && x < w && y >= 0 && y < h && z >= 0 && z < d && visited[(y * d + z) * w + x] === 1,
+  );
   return {
     walkableCells: scan.walkableCells,
     reachableCells: reached.reachableCells,
@@ -415,5 +444,6 @@ export const analyzeCirculation = (
     unreachableRooms,
     unreachableFloors,
     verticalConnectors: scan.verticalConnectors,
+    ...stairGates,
   };
 };

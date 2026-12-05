@@ -25,6 +25,7 @@ import {
   type VanillaNbtLoweringIR,
 } from './contract';
 
+import { evaluateInteriorCirculationGates } from './circulation';
 import { evaluateInteriorSemanticGates } from './facingAudit';
 export interface InteriorAuditInput {
   readonly room: InteriorRoomInput;
@@ -330,6 +331,7 @@ const buildGates = (
       `Emitted ${metrics.playable_hook_count} playable/audio interior hook(s).`,
       'Emit sit, hinge/slide, toggle_light, station, and spatial audio emitter hooks.',
     ),
+    ...evaluateInteriorCirculationGates(input.room, input.ir),
     ...semanticGates,
   ];
 };

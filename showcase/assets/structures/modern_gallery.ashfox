@@ -140,7 +140,7 @@ structure modern_gallery {
     }
   }
 
-  staircase { in_room = main_hall; style = straight; at = (12b, 3b); y_from = 0b; y_to = 6b; facing = south; width = 1b; stair = gallery_stair; landing = quartz; rail = rail; headroom = 3b; }
+  staircase { in_room = main_hall; style = u_turn; at = (10b, 4b); y_from = 0b; y_to = 6b; facing = east; width = 1b; stair = gallery_stair; landing = quartz; rail = rail; headroom = 3b; }
 
   roof { on = upper_wing; style = cantilever; axis = x; overhang = 1b; stair = roof_stair; trim = dark_steel; ridge = quartz_slab; gable = concrete; }
   roof { on = foyer; style = flat_parapet; axis = x; overhang = 0b; trim = dark_steel; ridge = coping_slab; gable = concrete; }

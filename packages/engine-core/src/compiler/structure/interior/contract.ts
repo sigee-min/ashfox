@@ -5,6 +5,7 @@ import type {
   CardinalFacing,
   IntVec2,
   IntVec3,
+  StairStyle,
 } from '../../../project/structure/contract';
 
 export const SUBVOXEL_UNITS_PER_BLOCK = 16 as const;
@@ -237,6 +238,18 @@ export interface InteriorOpeningSpan {
   readonly stained_glass_color?: string;
 }
 
+export interface InteriorStairSpan {
+  readonly id: string;
+  readonly style: StairStyle;
+  readonly y_from: number;
+  readonly y_to: number;
+  readonly facing: CardinalFacing;
+  readonly exit_facing: CardinalFacing;
+  readonly step_cells: readonly IntVec3[];
+  readonly entry_cells: readonly IntVec3[];
+  readonly exit_cells: readonly IntVec3[];
+}
+
 export interface InteriorRoomInput {
   readonly room_id: string;
   readonly kind: string;
@@ -246,6 +259,7 @@ export interface InteriorRoomInput {
   readonly bounds_to: IntVec3;
   readonly openings: readonly InteriorOpeningSpan[];
   readonly volumes: readonly InteriorVolumeSpec[];
+  readonly stairs?: readonly InteriorStairSpan[];
   readonly props?: readonly InteriorPropSpec[];
   readonly stories?: readonly InteriorStorySpec[];
   readonly draperies?: readonly InteriorDraperySpec[];

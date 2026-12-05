@@ -141,7 +141,7 @@ structure ruined_clinic {
     }
   }
 
-  staircase { in_room = triage_ward; style = straight; at = (9b, 4b); y_from = 0b; y_to = 5b; facing = south; width = 1b; stair = stair; landing = clinic_tile; rail = rail; headroom = 3b; }
+  staircase { in_room = triage_ward; style = u_turn; at = (8b, 5b); y_from = 0b; y_to = 5b; facing = east; width = 1b; stair = stair; landing = clinic_tile; rail = rail; headroom = 3b; }
 
   roof { on = recovery_ward; style = flat_parapet; axis = x; overhang = 1b; trim = dark_concrete; ridge = roof_slab; gable = dark_concrete; battlement = true; }
   roof { on = intake_lobby; style = flat_parapet; axis = z; overhang = 0b; trim = dark_concrete; ridge = roof_slab; gable = dark_concrete; }

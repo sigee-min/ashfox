@@ -127,7 +127,7 @@ structure scifi_airlock {
     }
   }
 
-  staircase { in_room = command_bay; style = straight; at = (9b, 3b); y_from = 0b; y_to = 5b; facing = south; width = 1b; stair = trim_stair; landing = hull; rail = bars; headroom = 3b; }
+  staircase { in_room = command_bay; style = u_turn; at = (7b, 6b); y_from = 0b; y_to = 5b; facing = east; width = 1b; stair = trim_stair; landing = hull; rail = bars; headroom = 3b; }
 
   roof { on = obs_deck; style = armored_bulkhead; axis = x; overhang = 1b; stair = roof_stair; trim = armor; ridge = ridge; gable = rib; }
   roof { on = airlock_vestibule; style = flat_parapet; axis = z; overhang = 0b; trim = trim_stair; ridge = deck_slab; gable = rib; }

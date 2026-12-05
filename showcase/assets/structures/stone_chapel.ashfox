@@ -89,7 +89,7 @@ structure stone_chapel {
     }
   }
 
-  staircase { in_room = tower_base; style = spiral; at = (3b, 5b); y_from = 0b; y_to = 13b; facing = north; width = 1b; stair = oak_stair; landing = plank; rail = fence; headroom = 3b; }
+  staircase { in_room = tower_base; style = spiral; at = (3b, 5b); y_from = 0b; y_to = 13b; facing = south; width = 1b; stair = oak_stair; landing = plank; rail = fence; headroom = 3b; }
 
   roof { on = nave; style = gable; axis = x; overhang = 1b; pitch = steep; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = ashlar; under_eave = true; }
   roof { on = bell_loft; style = spire; axis = x; overhang = 0b; pitch = steep; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = ashlar; under_eave = true; }
