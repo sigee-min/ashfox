@@ -51,6 +51,7 @@ const computeTextureRatios = (
   telemetryAvailable: boolean,
   raster: AuditRasterStats,
   singleCubeBlock: boolean,
+  neonEyeCount: number,
 ) => {
   const preRise = telemetryAvailable
     ? 0.55 * ramp(telemetry.globalDeltaRatio, 0.05, 0.3) +
@@ -68,14 +69,34 @@ const computeTextureRatios = (
       ? 0.5 * ramp(raster.upDownContrast, 0.02, 0.12) +
         0.5 * ramp(telemetry.globalDeltaRatio, 0.12, 0.35)
       : 0.6 * ramp(telemetry.aoTexelRatio, 0.0, 0.1) + 0.4 * ramp(telemetry.aoChartRatio, 0.0, 0.5);
+  const focusScale = neonEyeCount > 0 ? Math.max(0.4, 1 - 0.35 * neonEyeCount) : 1;
   return {
     pre: preRise * preRestGuard,
     role: 0.6 * roleBase + 0.4 * raster.paletteHarmonyScore,
     ao: aoRatio,
     value: valueBase * crushGuard,
-    focus: computeFocusRatio(profile, telemetry, telemetryAvailable, raster),
+    focus: computeFocusRatio(profile, telemetry, telemetryAvailable, raster) * focusScale,
   };
 };
+
+const contactAoMetric = (
+  aoRatio: number,
+  maxScore: number,
+  telemetry: TelemetrySummary,
+  raster: AuditRasterStats,
+  singleCubeBlock: boolean,
+): AuditSubmetric =>
+  auditSubmetric(
+    'texture.contactAo',
+    singleCubeBlock ? 'Directional Block Contrast' : '3D Contact AO Shading',
+    aoRatio,
+    maxScore,
+    singleCubeBlock ? raster.upDownContrast : telemetry.aoTexelRatio,
+    singleCubeBlock ? 0.12 : 0.1,
+    singleCubeBlock
+      ? `Single-cube block surface shading: upDownContrast=${round2(raster.upDownContrast)}, preDelta=${Math.round(telemetry.globalDeltaRatio * 100)}%.`
+      : `${Math.round(telemetry.aoTexelRatio * 100)}% AO texels across ${Math.round(telemetry.aoChartRatio * 100)}% charts.`,
+  );
 
 const computeTextureMetrics = (
   profile: AssetQualityProfile,
@@ -83,9 +104,17 @@ const computeTextureMetrics = (
   telemetryAvailable: boolean,
   raster: AuditRasterStats,
   singleCubeBlock: boolean,
+  neonEyeCount: number,
 ): readonly AuditSubmetric[] => {
   const w = PROFILE_WEIGHTS[profile];
-  const r = computeTextureRatios(profile, telemetry, telemetryAvailable, raster, singleCubeBlock);
+  const r = computeTextureRatios(
+    profile,
+    telemetry,
+    telemetryAvailable,
+    raster,
+    singleCubeBlock,
+    neonEyeCount,
+  );
   return [
     auditSubmetric(
       'texture.preGrainCoverage',
@@ -105,17 +134,7 @@ const computeTextureMetrics = (
       3.0,
       `Weighted mean ${round2(telemetry.weightedDistinctRoles)} distinct roles per chart.`,
     ),
-    auditSubmetric(
-      'texture.contactAo',
-      singleCubeBlock ? 'Directional Block Contrast' : '3D Contact AO Shading',
-      r.ao,
-      w.contactAo,
-      singleCubeBlock ? raster.upDownContrast : telemetry.aoTexelRatio,
-      singleCubeBlock ? 0.12 : 0.1,
-      singleCubeBlock
-        ? `Single-cube block surface shading: upDownContrast=${round2(raster.upDownContrast)}, preDelta=${Math.round(telemetry.globalDeltaRatio * 100)}%.`
-        : `${Math.round(telemetry.aoTexelRatio * 100)}% AO texels across ${Math.round(telemetry.aoChartRatio * 100)}% charts.`,
-    ),
+    contactAoMetric(r.ao, w.contactAo, telemetry, raster, singleCubeBlock),
     auditSubmetric(
       'texture.valueHierarchy',
       'Luminance Value Hierarchy',
@@ -142,9 +161,22 @@ const buildTextureDeductions = (
   metrics: readonly AuditSubmetric[],
   telemetry: TelemetrySummary,
   raster: AuditRasterStats,
+  neonEyeTargets: readonly string[],
 ): readonly AuditDeduction[] => {
   const overBusy = telemetry.globalDeltaRatio > 0.68;
   return [
+    ...(neonEyeTargets.length > 0
+      ? [
+          {
+            metricId: 'texture.naturalEyeChroma',
+            pillar: 'texture' as const,
+            lostPoints: round2(metrics[4]!.maxScore - metrics[4]!.score),
+            summary: `Non-emissive eye slot(s) contain overly bright/high-chroma glowing irises (${neonEyeTargets.join(', ')}).`,
+            targets: neonEyeTargets,
+            fix: 'Use restrained natural OKLCH irises (deep amber, hazel, slate-blue, forest, or walnut) with subtle sclera catchlights.',
+          },
+        ]
+      : []),
     makeDeduction(
       metrics[0]!,
       overBusy
@@ -190,6 +222,7 @@ export const evaluateTexturePillar = (
   telemetryAvailable: boolean,
   raster: AuditRasterStats,
   singleCubeBlock = false,
+  neonEyeTargets: readonly string[] = [],
 ): { readonly pillar: AuditPillarReport; readonly deductions: readonly AuditDeduction[] } => {
   const w = PROFILE_WEIGHTS[profile];
   const metrics = computeTextureMetrics(
@@ -198,6 +231,7 @@ export const evaluateTexturePillar = (
     telemetryAvailable,
     raster,
     singleCubeBlock,
+    neonEyeTargets.length,
   );
   const score = round2(metrics.reduce((sum, m) => sum + m.score, 0));
   return {
@@ -208,6 +242,6 @@ export const evaluateTexturePillar = (
       maxScore: w.textureMax,
       metrics,
     },
-    deductions: buildTextureDeductions(profile, metrics, telemetry, raster),
+    deductions: buildTextureDeductions(profile, metrics, telemetry, raster, neonEyeTargets),
   };
 };

@@ -1,207 +1,211 @@
 ashfox 1
-model coop_medic {
-  import "std/model/rig/biped" as biped;
-  import "std/model/rig/fps_arms" as fps;
-  import "std/model/weapon/firearm_kit" as fk;
+model coop_medic{
+import "std/model/rig/biped" as biped;
+import "std/model/rig/fps_arms" as fps;
+import "std/model/weapon/firearm_kit" as fk;
   import "std/model/motion/firearm" as fm;
   import "std/model/motion/survivor_coop" as coop;
-  import "std/core/hook/coop" as coop_hook;
-
-  surface contract MedicBodySkin {
-    chart hips box { coverage = opaque; }
-    chart belt box { coverage = opaque; }
-    chart pouch flat { coverage = binary; }
-    chart vest box { coverage = opaque; }
-    chart collar box { coverage = opaque; }
-    chart shoulder box { coverage = opaque; }
-    chart med_pack box { coverage = opaque; }
-    chart head box { coverage = opaque; }
-    chart helmet box { coverage = opaque; }
-    chart arm box { coverage = opaque; }
-    chart glove box { coverage = opaque; }
-    chart leg box { coverage = opaque; }
-    chart shin box { coverage = opaque; }
-    chart boot box { coverage = opaque; }
-    material = double;
+import "std/core/hook/coop" as coop_hook;
+surface contract MedicBodySkin{
+chart hips box{coverage=opaque;}
+chart waist box{coverage=opaque;}
+chart belt box{coverage=opaque;}
+chart pouch flat{coverage=binary;}
+chart vest box{coverage=opaque;}
+chart collar box{coverage=opaque;}
+chart shoulder box{coverage=opaque;}
+chart med_pack box{coverage=opaque;}
+chart head box{coverage=opaque;}
+chart helmet box{coverage=opaque;}
+chart helmet_back box{coverage=opaque;}
+chart arm box{coverage=opaque;}
+chart forearm box{coverage=opaque;}
+chart glove box{coverage=opaque;}
+chart leg box{coverage=opaque;}
+chart shin box{coverage=opaque;}
+chart boot box{coverage=opaque;}
+material=double;
+}
+surface medic_skin:MedicBodySkin{
+material=double;
+texture atlas{
+density=2;atlas=(128px,128px);background=void;background_alpha=0;
+palette{
+void=#000000;
+navy=(#2b3d54,#384f6e,#48648a);
+jacket=(#ad3636,#cc4747,#e35d5d);
+white=(#c8c9c4,#e3e3de,#f5f5f0);
+skin=(#e3ae90,#e8b496,#edbc9e);
+skin_warm=(#d19676,#d69c7c,#dba282);
+gear=(#2f353e,#3f4754,#525d6e);
+visor=#6ee2ff;
+brow=#3b2820;
+cheek=#de8e7e;
+glint=#efe8dc;
+iris=#2f4b66;
+iris_hi=#486a88;
+eye=#1f232b;
+}
+stamp med_cross{pixels="..ww../wwwwww/..ww../..ww..";w=white;}
+stamp med_cross_red{pixels="..rr../rrrrrr/..rr../..rr..";r=jacket;}
+stamp helmet_cross{pixels=".rr./rrrr/.rr.";r=jacket;}
+stamp visor_bar{pixels="vvvvvvvvvvvv";v=visor;}
+stamp face_front{pixels=".bbb....bbb./............/.eee....eee./.wei....iew./.whi....ihw./.c........c.";b=brow;w=glint;i=iris;h=iris_hi;e=eye;c=cheek;}
+stamp sideburn_l{pixels="bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/..........bbbbbb/...........bbbbb";b=brow;}
+stamp sideburn_r{pixels="bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbb........../bbbbb...........";b=brow;}
+stamp hair_back{pixels="bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb";b=brow;}
+chart hips box{fill=navy;roughness=0.84;grain=cloth;pattern border{paint=gear;width=1px;edges=top;}}
+chart waist box{fill=navy;roughness=0.84;grain=cloth;pattern ao{strength=0.32;radius=0.7u;}}
+chart belt box{fill=gear;roughness=0.72;grain=clustered;pattern border{paint=white;width=1px;edges=all;}}
+chart pouch flat{coverage=111111111111111111111111111111111111111111111111;fill=white;roughness=0.78;grain=soft;pattern border{paint=jacket;width=1px;edges=all;}}
+chart vest box{fill=jacket;roughness=0.82;grain=cloth;pattern border{paint=navy;width=1px;edges=bottom;}pattern ao{strength=0.35;radius=0.8u;}face north{stamp med_cross{at=(5px,3px);protect=true;}}}
+chart collar box{fill=white;roughness=0.80;grain=cloth;pattern border{paint=jacket;width=1px;edges=bottom;}}
+chart shoulder box{fill=navy;roughness=0.80;grain=cloth;pattern border{paint=jacket;width=1px;edges=bottom;}pattern ao{strength=0.30;radius=0.7u;}}
+chart med_pack box{fill=white;roughness=0.72;grain=soft;pattern border{paint=jacket;width=1px;edges=all;}face south{stamp med_cross_red{at=(3px,4px);protect=true;}}}
+chart head box{fill=skin;roughness=0.76;grain=none;pattern ao{strength=0.20;radius=0.6u;}face north{stamp face_front{at=(2px,6px);protect=true;}}face west{stamp sideburn_l{at=(0px,0px);protect=true;}}face east{stamp sideburn_r{at=(0px,0px);protect=true;}}face south{stamp hair_back{at=(0px,0px);protect=true;}}}
+chart helmet box{fill=white;roughness=0.36;metallic=0.24;grain=brushed;pattern border{paint=gear;width=1px;edges=bottom;}face north{stamp helmet_cross{at=(7px,1px);protect=true;}stamp visor_bar{at=(3px,4px);protect=true;}}}
+chart helmet_back box{fill=white;roughness=0.38;metallic=0.22;grain=brushed;pattern border{paint=gear;width=1px;edges=bottom;}}
+chart arm box{fill=jacket;roughness=0.82;grain=cloth;pattern border{paint=white;width=1px;edges=bottom;}}
+chart forearm box{fill=jacket;roughness=0.82;grain=cloth;pattern border{paint=white;width=1px;edges=bottom;}}
+chart glove box{fill=gear;roughness=0.74;grain=clustered;pattern border{paint=white;width=1px;edges=top;}}
+chart leg box{fill=navy;roughness=0.84;grain=cloth;pattern ao{strength=0.32;radius=0.7u;}}
+chart shin box{fill=gear;roughness=0.78;grain=clustered;pattern border{paint=navy;width=1px;edges=top;}}
+chart boot box{fill=gear;roughness=0.78;grain=clustered;pattern border{paint=white;width=1px;edges=top;}}
+tone painterly;
+}
+}
+surface smg_skin:fk.SmgSurface{
+material=double;
+texture atlas{
+density=2;atlas=(128px,128px);background=void;background_alpha=255;
+palette{void=#22262e;metal=(#6c7887,#94a3b8,#c4d2e6);dark=(#4a525e,#667282,#8796ab);accent=(#ad3636,#cc4747,#e35d5d);brass=(#9e7328,#d4a13f,#fad575);}
+chart receiver box{fill=metal;roughness=0.28;metallic=0.88;grain=brushed;pattern border{paint=dark;width=1px;edges=all;}}
+chart lower box{fill=dark;roughness=0.34;metallic=0.84;grain=brushed;pattern border{paint=metal;width=1px;edges=all;}}
+chart magwell box{fill=metal;roughness=0.30;metallic=0.86;grain=brushed;pattern border{paint=dark;width=1px;edges=all;}}
+chart shroud box{fill=dark;roughness=0.36;metallic=0.80;grain=brushed;pattern border{paint=metal;width=1px;edges=all;}}
+chart barrel box{fill=metal;roughness=0.24;metallic=0.90;grain=brushed;}
+chart stock box{fill=dark;roughness=0.46;metallic=0.58;grain=soft;pattern border{paint=metal;width=1px;edges=all;}}
+chart grip box{fill=dark;roughness=0.78;grain=clustered;pattern border{paint=accent;width=1px;edges=top;}}
+chart foregrip box{fill=accent;roughness=0.72;grain=soft;pattern border{paint=dark;width=1px;edges=all;}}
+chart rail box{fill=metal;roughness=0.28;metallic=0.88;grain=brushed;}
+chart mag box{fill=dark;roughness=0.36;metallic=0.80;grain=brushed;pattern border{paint=brass;width=1px;edges=top;}}
+chart bolt box{fill=brass;roughness=0.22;metallic=0.92;grain=none;pattern border{paint=dark;width=1px;edges=all;}}
+tone painterly;
+}
+}
+component MedicBody{
+requires rig skeleton:biped.BipedRig;
+requires surface skin:MedicBodySkin;
+provides socket smg_mount:fps.WeaponMount capacity=one;
+bind bone root to skeleton.root;
+bind bone pelvis to skeleton.pelvis;
+bind bone spine to skeleton.spine;
+bind bone chest to skeleton.chest;
+bind bone neck to skeleton.neck;
+bind bone head to skeleton.head;
+bind bone left_arm to skeleton.left_arm;
+bind bone left_forearm to skeleton.left_forearm;
+bind bone left_hand to skeleton.left_hand;
+bind bone right_arm to skeleton.right_arm;
+bind bone right_forearm to skeleton.right_forearm;
+bind bone right_hand to skeleton.right_hand;
+bind bone weapon to skeleton.weapon;
+bind bone left_leg to skeleton.left_leg;
+bind bone left_shin to skeleton.left_shin;
+bind bone left_foot to skeleton.left_foot;
+bind bone right_leg to skeleton.right_leg;
+bind bone right_shin to skeleton.right_shin;
+bind bone right_foot to skeleton.right_foot;
+bind socket smg_mount to bone weapon{frame{origin=(0u,-0.8u,0.4u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}}
+geometry{
+bone root{
+bone pelvis{
+cube hips{origin=(-4u,12u,-2u);size=(8u,2u,4u);surface=skin.hips;}
+cube belt{origin=(-4.5u,13.8u,-2.5u);size=(9u,2u,5u);surface=skin.belt;}
+plane med_pouch{origin=(-1.5u,9.5u,-2.08u);size=(3u,4u);u_axis=(-1u,0u,0u);v_axis=(0u,1u,0u);surface=skin.pouch;}
+bone spine{
+taper waist{origin=(-4u,15.6u,-2u);size=(8u,3u,4u);top_scale=(1.0,1.0);axis=y;surface=skin.waist;}
+bone chest{
+cube vest{origin=(-4u,18.4u,-2u);size=(8u,6u,4u);surface=skin.vest;}
+cube med_pack{origin=(-3u,17.8u,2.05u);size=(6u,6u,3u);surface=skin.med_pack;}
+cube shoulder_pad_l{origin=(-8.5u,21.4u,-2.5u);size=(5u,3u,5u);pivot=(-6u,22.9u,0u);rotation=(0deg,0deg,6deg);mirror_x=shoulder_pad_r;surface=skin.shoulder;}
+bone neck{
+cube collar{origin=(-2u,23.6u,-2u);size=(4u,1u,4u);surface=skin.collar;}
+bone head{
+cube skull{origin=(-4u,24u,-4u);size=(8u,8u,8u);surface=skin.head;}
+cube helmet{origin=(-4.5u,29.6u,-4.5u);size=(9u,3u,9u);surface=skin.helmet;}
+cube helmet_back{origin=(-4.5u,25.8u,2.5u);size=(9u,4u,2u);surface=skin.helmet_back;}
+}
+}
+bone left_arm{
+taper arm_l{origin=(-8u,18u,-2u);size=(4u,6u,4u);top_scale=(1.0,1.0);axis=y;surface=skin.arm;}
+bone left_forearm{
+taper forearm_l{origin=(-7.4u,13.8u,-1.5u);size=(3u,4u,3u);top_scale=(1.0,1.0);axis=y;surface=skin.forearm;}
+bone left_hand{
+cube glove_l{origin=(-8u,10u,-2u);size=(4u,4u,4u);surface=skin.glove;}
+}
+}
+}
+bone right_arm{
+taper arm_r{origin=(4u,18u,-2u);size=(4u,6u,4u);top_scale=(1.0,1.0);axis=y;surface=skin.arm;}
+bone right_forearm{
+taper forearm_r{origin=(4.4u,13.8u,-1.5u);size=(3u,4u,3u);top_scale=(1.0,1.0);axis=y;surface=skin.forearm;}
+bone right_hand{
+cube glove_r{origin=(4u,10u,-2u);size=(4u,4u,4u);surface=skin.glove;}
+bone weapon{}
+}
+}
+}
+}
+}
+bone left_leg{
+taper leg_l{origin=(-4.1u,6u,-2u);size=(4u,6u,4u);top_scale=(1.0,1.0);axis=y;surface=skin.leg;}
+bone left_shin{
+cube shin_l{origin=(-4.1u,2.6u,-2u);size=(4u,4u,4u);surface=skin.shin;}
+bone left_foot{
+cube boot_l{origin=(-4.2u,0u,-2.4u);size=(4u,3u,5u);surface=skin.boot;}
+}
+}
+}
+bone right_leg{
+taper leg_r{origin=(0.1u,6u,-2u);size=(4u,6u,4u);top_scale=(1.0,1.0);axis=y;surface=skin.leg;}
+bone right_shin{
+cube shin_r{origin=(0.1u,2.6u,-2u);size=(4u,4u,4u);surface=skin.shin;}
+bone right_foot{
+cube boot_r{origin=(0.2u,0u,-2.4u);size=(4u,3u,5u);surface=skin.boot;}
+}
+}
+}
+}
+}
+}
+}
+  motion field_triage for biped.BipedRig{
+duration=1.6s;fps=24;loop=loop;rest_relative=true;
+track pelvis.position{key 0s=(0u,-4u,0u)smooth;key 0.8s=(0u,-3.4u,0.5u)ease_in_out;key 1.6s=(0u,-4u,0u)smooth;}
+track spine.rotation{key 0s=(-10deg,0deg,0deg)smooth;key 0.8s=(-14deg,2deg,0deg)ease_in_out;key 1.6s=(-10deg,0deg,0deg)smooth;}
+track chest.rotation{key 0s=(-10deg,0deg,0deg)smooth;key 0.8s=(-12deg,2deg,0deg)ease_in_out;key 1.6s=(-10deg,0deg,0deg)smooth;}
+track left_arm.rotation{key 0s=(52deg,12deg,-8deg)smooth;key 0.8s=(64deg,14deg,-6deg)ease_in_out;key 1.6s=(52deg,12deg,-8deg)smooth;}
+track left_forearm.rotation{key 0s=(36deg,0deg,0deg)smooth;key 0.8s=(48deg,0deg,0deg)ease_in_out;key 1.6s=(36deg,0deg,0deg)smooth;}
+track right_arm.rotation{key 0s=(42deg,-10deg,8deg)smooth;key 0.8s=(54deg,-12deg,6deg)ease_in_out;key 1.6s=(42deg,-10deg,8deg)smooth;}
+track right_forearm.rotation{key 0s=(38deg,0deg,0deg)smooth;key 0.8s=(48deg,0deg,0deg)ease_in_out;key 1.6s=(38deg,0deg,0deg)smooth;}
+track left_leg.rotation{key 0s=(66deg,0deg,-6deg)smooth;key 1.6s=(66deg,0deg,-6deg)smooth;}
+track left_shin.rotation{key 0s=(-98deg,0deg,0deg)smooth;key 1.6s=(-98deg,0deg,0deg)smooth;}
+track left_foot.rotation{key 0s=(32deg,0deg,0deg)smooth;key 1.6s=(32deg,0deg,0deg)smooth;}
+track right_leg.rotation{key 0s=(-12deg,0deg,6deg)smooth;key 1.6s=(-12deg,0deg,6deg)smooth;}
+track right_shin.rotation{key 0s=(-76deg,0deg,0deg)smooth;key 1.6s=(-76deg,0deg,0deg)smooth;}
+track right_foot.rotation{key 0s=(-48deg,0deg,0deg)smooth;key 1.6s=(-48deg,0deg,0deg)smooth;}
+cue 0.4s sound "medkit_use" at chest;
   }
-
-  surface medic_skin: MedicBodySkin {
-    material = double;
-    texture atlas {
-      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
-      palette {
-        void = #000000;
-        navy = (#233245, #39506e, #5f7da6);
-        jacket = (#9e3333, #d14d4d, #f27e7e);
-        white = (#9e9d9b, #d4d3cf, #f0efeb);
-        skin = (#b87d60, #de9f80, #f5c0a4);
-        skin_warm = (#a1684e, #c7886b, #e3a78a);
-        gear = (#2b3038, #444b57, #687282);
-        visor = (#3a7885, #63bfd1, #a8f0ff);
-        brow = #3b2820;
-        mouth = #8c4d40;
-        glint = #ffffff;
-        eye = #1f242b;
-      }
-      stamp med_cross { pixels = "..ww../wwwwww/..ww../..ww.."; w = white; }
-      stamp helmet_cross { pixels = ".rr./rrrr/.rr."; r = jacket; }
-      stamp face_front { pixels = ".bbb....bbb./............/.wge....egw./.wee....eew./..k......k../....mmmm..../............/..ssssssss.."; b = brow; w = white; g = glint; e = eye; k = skin_warm; m = mouth; s = skin_warm; }
-      stamp sideburn_l { pixels = "bbbbbbbb/bbbbbbbb/......bb/......bb/.......b"; b = brow; }
-      stamp sideburn_r { pixels = "bbbbbbbb/bbbbbbbb/bb....../bb....../b......."; b = brow; }
-      stamp hair_back { pixels = "bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbb/.bbbbbbbbbbbbbb."; b = brow; }
-      chart hips box { fill = navy; roughness = 0.84; grain = cloth; pattern border { paint = gear; width = 1px; edges = top; } }
-      chart belt box { fill = gear; roughness = 0.72; grain = clustered; pattern border { paint = white; width = 1px; edges = all; } }
-      chart pouch flat { coverage = 11111111111111111111111111111111111111111111111111111111111101111111101111111100; fill = white; roughness = 0.80; grain = soft; pattern border { paint = jacket; width = 1px; edges = all; } }
-      chart vest box { fill = jacket; roughness = 0.82; grain = cloth; pattern gradient { to = navy; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.4; radius = 0.8u; } face north { stamp med_cross { at = (5px, 4px); protect = true; } } }
-      chart collar box { fill = jacket; roughness = 0.82; grain = cloth; pattern border { paint = white; width = 1px; edges = top; } }
-      chart shoulder box { fill = navy; roughness = 0.80; grain = cloth; pattern border { paint = jacket; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.7u; } }
-      chart med_pack box { fill = white; roughness = 0.72; grain = soft; pattern border { paint = jacket; width = 1px; edges = all; } face south { stamp med_cross { at = (3px, 4px); protect = true; } } }
-      chart head box { fill = skin; roughness = 0.76; grain = soft; pattern gradient { to = skin_warm; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.35; radius = 0.7u; } face north { stamp face_front { at = (2px, 5px); protect = true; } } face west { stamp sideburn_l { at = (8px, 4px); protect = true; } } face east { stamp sideburn_r { at = (0px, 4px); protect = true; } } face south { stamp hair_back { at = (0px, 4px); protect = true; } } }
-      chart helmet box { fill = white; roughness = 0.38; metallic = 0.2; grain = brushed; pattern border { paint = visor; width = 1px; edges = bottom; } face north { stamp helmet_cross { at = (7px, 1px); protect = true; } } }
-      chart arm box { fill = jacket; roughness = 0.82; grain = cloth; pattern gradient { to = navy; axis = y; space = local; soft = 0.25; } }
-      chart glove box { fill = gear; roughness = 0.76; grain = clustered; pattern border { paint = white; width = 1px; edges = top; } }
-      chart leg box { fill = navy; roughness = 0.84; grain = cloth; pattern ao { strength = 0.35; radius = 0.7u; } }
-      chart shin box { fill = gear; roughness = 0.78; grain = clustered; pattern border { paint = navy; width = 1px; edges = top; } }
-      chart boot box { fill = gear; roughness = 0.78; grain = clustered; pattern border { paint = navy; width = 1px; edges = top; } }
-      tone painterly;
-    }
-  }
-
-  surface smg_skin: fk.SmgSurface {
-    material = double;
-    texture atlas {
-      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
-      palette { void = #22262e; metal = (#687382, #99a7bd, #cedcf0); dark = (#5c6573, #8290a3, #b2c0d4); accent = (#9e3333, #d14d4d, #f27e7e); brass = (#8c6422, #d4a13f, #fad575); }
-      chart receiver box { fill = metal; roughness = 0.30; metallic = 0.86; grain = brushed; pattern border { paint = dark; width = 1px; edges = all; } }
-      chart lower box { fill = dark; roughness = 0.36; metallic = 0.82; grain = brushed; pattern border { paint = metal; width = 1px; edges = all; } }
-      chart magwell box { fill = metal; roughness = 0.32; metallic = 0.84; grain = brushed; pattern border { paint = dark; width = 1px; edges = all; } }
-      chart shroud box { fill = dark; roughness = 0.38; metallic = 0.78; grain = brushed; pattern border { paint = metal; width = 1px; edges = all; } }
-      chart barrel box { fill = metal; roughness = 0.26; metallic = 0.88; grain = brushed; }
-      chart stock box { fill = dark; roughness = 0.48; metallic = 0.55; grain = soft; pattern border { paint = metal; width = 1px; edges = all; } }
-      chart grip box { fill = dark; roughness = 0.78; grain = clustered; pattern border { paint = accent; width = 1px; edges = top; } }
-      chart foregrip box { fill = accent; roughness = 0.72; grain = soft; pattern border { paint = dark; width = 1px; edges = all; } }
-      chart rail box { fill = metal; roughness = 0.30; metallic = 0.85; grain = brushed; }
-      chart mag box { fill = dark; roughness = 0.38; metallic = 0.78; grain = brushed; pattern border { paint = brass; width = 1px; edges = top; } }
-      chart bolt box { fill = brass; roughness = 0.24; metallic = 0.90; grain = none; pattern border { paint = dark; width = 1px; edges = all; } }
-      tone painterly;
-    }
-  }
-
-  component MedicBody {
-    requires rig skeleton: biped.BipedRig;
-    requires surface skin: MedicBodySkin;
-    provides socket smg_mount: fps.WeaponMount capacity = one;
-    bind bone root to skeleton.root;
-    bind bone pelvis to skeleton.pelvis;
-    bind bone spine to skeleton.spine;
-    bind bone chest to skeleton.chest;
-    bind bone neck to skeleton.neck;
-    bind bone head to skeleton.head;
-    bind bone left_arm to skeleton.left_arm;
-    bind bone left_forearm to skeleton.left_forearm;
-    bind bone left_hand to skeleton.left_hand;
-    bind bone right_arm to skeleton.right_arm;
-    bind bone right_forearm to skeleton.right_forearm;
-    bind bone right_hand to skeleton.right_hand;
-    bind bone weapon to skeleton.weapon;
-    bind bone left_leg to skeleton.left_leg;
-    bind bone left_shin to skeleton.left_shin;
-    bind bone left_foot to skeleton.left_foot;
-    bind bone right_leg to skeleton.right_leg;
-    bind bone right_shin to skeleton.right_shin;
-    bind bone right_foot to skeleton.right_foot;
-    bind socket smg_mount to bone weapon { frame { origin = (0u, 0u, 1u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
-    geometry {
-      bone root {
-        bone pelvis {
-          cube hips { origin = (-4u, 11u, -2.5u); size = (8u, 3u, 5u); surface = skin.hips; }
-          cube belt { origin = (-4.5u, 12.6u, -3u); size = (9u, 2u, 6u); surface = skin.belt; }
-          plane med_pouch { origin = (2.5u, 8u, -2.6u); size = (5u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); surface = skin.pouch; }
-          bone spine {
-            taper waist { origin = (-4u, 13.7u, -2.5u); size = (8u, 3u, 5u); top_scale = (1.06, 1.04); axis = y; surface = skin.hips; }
-            bone chest {
-              cube vest { origin = (-4.5u, 16.5u, -3u); size = (9u, 7u, 6u); surface = skin.vest; }
-              cube med_pack { origin = (-3.5u, 16u, 3u); size = (7u, 7u, 4u); surface = skin.med_pack; }
-              cube shoulder_pad_l { origin = (-6.8u, 20.6u, -2u); size = (3u, 3u, 4u); pivot = (-4.8u, 22.0u, 0u); rotation = (0deg, 0deg, 8deg); mirror_x = shoulder_pad_r; surface = skin.shoulder; }
-              bone neck {
-                cube collar { origin = (-2u, 23u, -2u); size = (4u, 2u, 4u); surface = skin.collar; }
-                bone head {
-                  cube skull { origin = (-4u, 24.6u, -4u); size = (8u, 7u, 8u); surface = skin.head; }
-                  cube helmet { origin = (-4.5u, 29.2u, -4.5u); size = (9u, 3u, 9u); surface = skin.helmet; }
-                }
-              }
-              bone left_arm {
-                cube arm_l { origin = (-6.6u, 16.5u, -1.5u); size = (3u, 5u, 3u); surface = skin.arm; }
-                bone left_forearm {
-                  cube forearm_l { origin = (-6.6u, 12.0u, -1.5u); size = (3u, 5u, 3u); surface = skin.arm; }
-                  bone left_hand {
-                    cube glove_l { origin = (-7.1u, 9.5u, -2u); size = (4u, 3u, 4u); surface = skin.glove; }
-                  }
-                }
-              }
-              bone right_arm {
-                cube arm_r { origin = (3.6u, 16.5u, -1.5u); size = (3u, 5u, 3u); surface = skin.arm; }
-                bone right_forearm {
-                  cube forearm_r { origin = (3.6u, 12.0u, -1.5u); size = (3u, 5u, 3u); surface = skin.arm; }
-                  bone right_hand {
-                    cube glove_r { origin = (3.1u, 9.5u, -2u); size = (4u, 3u, 4u); surface = skin.glove; }
-                    bone weapon {}
-                  }
-                }
-              }
-            }
-          }
-          bone left_leg {
-            taper leg_l { origin = (-4u, 5.9u, -2u); size = (4u, 6u, 4u); top_scale = (1.06, 1.06); axis = y; surface = skin.leg; }
-            bone left_shin {
-              cube shin_l { origin = (-4u, 2.5u, -2u); size = (4u, 4u, 4u); surface = skin.shin; }
-              bone left_foot {
-                cube boot_l { origin = (-4u, 0u, -3.5u); size = (4u, 3u, 5u); surface = skin.boot; }
-              }
-            }
-          }
-          bone right_leg {
-            taper leg_r { origin = (0u, 5.9u, -2u); size = (4u, 6u, 4u); top_scale = (1.06, 1.06); axis = y; surface = skin.leg; }
-            bone right_shin {
-              cube shin_r { origin = (0u, 2.5u, -2u); size = (4u, 4u, 4u); surface = skin.shin; }
-              bone right_foot {
-                cube boot_r { origin = (0u, 0u, -3.5u); size = (4u, 3u, 5u); surface = skin.boot; }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-
-  motion field_triage for biped.BipedRig {
-    duration = 1.6s; fps = 24; loop = loop; rest_relative = true;
-    track pelvis.position { key 0s = (0u, -4u, 0u) smooth; key 0.8s = (0u, -3.4u, 0.5u) ease_in_out; key 1.6s = (0u, -4u, 0u) smooth; }
-    track spine.rotation { key 0s = (-10deg, 0deg, 0deg) smooth; key 0.8s = (-14deg, 2deg, 0deg) ease_in_out; key 1.6s = (-10deg, 0deg, 0deg) smooth; }
-    track chest.rotation { key 0s = (-10deg, 0deg, 0deg) smooth; key 0.8s = (-12deg, 2deg, 0deg) ease_in_out; key 1.6s = (-10deg, 0deg, 0deg) smooth; }
-    track left_arm.rotation { key 0s = (52deg, 12deg, -8deg) smooth; key 0.8s = (64deg, 14deg, -6deg) ease_in_out; key 1.6s = (52deg, 12deg, -8deg) smooth; }
-    track left_forearm.rotation { key 0s = (36deg, 0deg, 0deg) smooth; key 0.8s = (48deg, 0deg, 0deg) ease_in_out; key 1.6s = (36deg, 0deg, 0deg) smooth; }
-    track right_arm.rotation { key 0s = (42deg, -10deg, 8deg) smooth; key 0.8s = (54deg, -12deg, 6deg) ease_in_out; key 1.6s = (42deg, -10deg, 8deg) smooth; }
-    track right_forearm.rotation { key 0s = (38deg, 0deg, 0deg) smooth; key 0.8s = (48deg, 0deg, 0deg) ease_in_out; key 1.6s = (38deg, 0deg, 0deg) smooth; }
-    track left_leg.rotation { key 0s = (66deg, 0deg, -6deg) smooth; key 1.6s = (66deg, 0deg, -6deg) smooth; }
-    track left_shin.rotation { key 0s = (-98deg, 0deg, 0deg) smooth; key 1.6s = (-98deg, 0deg, 0deg) smooth; }
-    track left_foot.rotation { key 0s = (32deg, 0deg, 0deg) smooth; key 1.6s = (32deg, 0deg, 0deg) smooth; }
-    track right_leg.rotation { key 0s = (-12deg, 0deg, 6deg) smooth; key 1.6s = (-12deg, 0deg, 6deg) smooth; }
-    track right_shin.rotation { key 0s = (-76deg, 0deg, 0deg) smooth; key 1.6s = (-76deg, 0deg, 0deg) smooth; }
-    track right_foot.rotation { key 0s = (-48deg, 0deg, 0deg) smooth; key 1.6s = (-48deg, 0deg, 0deg) smooth; }
-    cue 0.4s sound "medkit_use" at chest;
-  }
-
-  settings { density = 16; forward = north; profile = creature; }
-  skeleton = biped.BipedSkeleton;
+settings{density=16;forward=north;profile=creature;}
+skeleton=biped.BipedSkeleton;
   motions = [fm.biped_rifle_idle, fm.biped_rifle_walk, fm.biped_rifle_aim, coop.incap_crawl, coop.revive_help, field_triage];
-  use MedicBody as medic { skeleton = biped.BipedRig; skin = medic_skin; }
-  use fk.SubmachineGun as smg { skin = smg_skin; }
-  use fk.SmgMag as smg_mag { skin = smg_skin; }
-  use fk.SmgBolt as smg_bolt { skin = smg_skin; }
-  connect medic.smg_mount -> smg.mount;
-  connect smg.mag_well -> smg_mag.mount;
-  connect smg.bolt_slot -> smg_bolt.mount;
-
-  anchor medkit_slot : coop_hook.MedkitTarget { bone = chest; heal_amount = 50.0; heal_ratio = 0.8; apply_time = 3.5s; can_share = true; clears_bleed = true; }
+use MedicBody as medic{skeleton=biped.BipedRig;skin=medic_skin;}
+use fk.SubmachineGun as smg{skin=smg_skin;}
+use fk.SmgMag as smg_mag{skin=smg_skin;}
+use fk.SmgBolt as smg_bolt{skin=smg_skin;}
+connect medic.smg_mount -> smg.mount;
+connect smg.mag_well -> smg_mag.mount;
+connect smg.bolt_slot -> smg_bolt.mount;
+anchor medkit_slot:coop_hook.MedkitTarget{bone=chest;heal_amount=50.0;heal_ratio=0.8;apply_time=3.5s;can_share=true;clears_bleed=true;}
 }

@@ -30,6 +30,7 @@ export interface ChartPbrSettings {
   readonly roughnessVariation: number;
   readonly normalStrength?: number;
   readonly edgeWear: number;
+  readonly autoMetallic?: boolean;
 }
 
 export const DEFAULT_CHART_PBR: ChartPbrSettings = Object.freeze({
@@ -58,10 +59,10 @@ export interface ChartPbrGridEntry {
 const GRAIN_NORMAL_DEFAULT: Readonly<Record<GrainMode, number>> = {
   clustered: 0.3,
   wood: 0.26,
-  brushed: 0.24,
-  fur: 0.24,
-  cloth: 0.22,
-  soft: 0,
+  brushed: 0.26,
+  fur: 0.26,
+  cloth: 0.24,
+  soft: 0.1,
   none: 0,
 };
 
@@ -120,43 +121,15 @@ export const readPbrProperties = (
   context: TextureExpressionContext,
   report: TextureReporter,
 ): ChartPbrSettings | null => {
-  const roughness = readBoundedPbrScalar(
-    entries.get('roughness'),
-    defaults.roughness,
-    1,
-    'roughness',
-    context,
-    report,
-  );
-  const metallic = readBoundedPbrScalar(
-    entries.get('metallic'),
-    defaults.metallic,
-    1,
-    'metallic',
-    context,
-    report,
-  );
-  const roughnessVariation = readBoundedPbrScalar(
-    entries.get('roughness_variation'),
-    defaults.roughnessVariation,
-    0.3,
-    'roughness_variation',
-    context,
-    report,
-  );
-  const edgeWear = readBoundedPbrScalar(
-    entries.get('edge_wear'),
-    defaults.edgeWear,
-    1,
-    'edge_wear',
-    context,
-    report,
-  );
+  const scalar = (k: string, fb: number, max: number) =>
+    readBoundedPbrScalar(entries.get(k), fb, max, k, context, report);
+  const roughness = scalar('roughness', defaults.roughness, 1);
+  const metallic = scalar('metallic', defaults.metallic, 1);
+  const roughnessVariation = scalar('roughness_variation', defaults.roughnessVariation, 0.3);
+  const edgeWear = scalar('edge_wear', defaults.edgeWear, 1);
   const nsProp = entries.get('normal_strength');
   const normalStrength =
-    nsProp === undefined
-      ? defaults.normalStrength
-      : readBoundedPbrScalar(nsProp, 0, 1, 'normal_strength', context, report);
+    nsProp === undefined ? defaults.normalStrength : scalar('normal_strength', 0, 1);
   if (
     roughness === null ||
     metallic === null ||
@@ -172,13 +145,15 @@ export const readPbrProperties = (
     roughnessVariation,
     edgeWear,
     ...(normalStrength !== undefined ? { normalStrength } : {}),
+    ...(defaults.autoMetallic && !entries.has('metallic') ? { autoMetallic: true } : {}),
   });
 };
 
 const hasCurvature = (entry: ChartPbrGridEntry): boolean => {
-  if (entry.pbr.edgeWear <= 0 || entry.curvature === undefined) return false;
-  for (let i = 0; i < entry.curvature.convex.length; i += 1) {
-    if (entry.curvature.convex[i]! > 0 || entry.curvature.concave[i]! > 0) return true;
+  if (entry.curvature === undefined) return false;
+  for (let i = 0; i < entry.curvature.concave.length; i += 1) {
+    if (entry.curvature.concave[i]! > 0) return true;
+    if (entry.pbr.edgeWear > 0 && entry.curvature.convex[i]! > 0) return true;
   }
   return false;
 };
@@ -247,6 +222,13 @@ const extrudePbrBorder = (
   }
 };
 
+const microRoughnessJitter = (x: number, y: number, seed: number): number => {
+  let h = (Math.imul(x + 11, 0x9e3779b1) ^ Math.imul(y + 23, 0x85ebca6b) ^ seed) >>> 0;
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x2c1b3c6d) >>> 0;
+  return (((h ^ (h >>> 12)) & 0xff) / 255 - 0.5) * 0.7;
+};
+
 const paintChartPbrPixels = (
   rgba: Uint8Array,
   atlasWidth: number,
@@ -265,7 +247,10 @@ const paintChartPbrPixels = (
       const aoStep = entry.grid.ao[src] ?? 0;
       const tone = entry.grid.tones[src] ?? 2;
       const mod =
-        ((2 - tone) * 0.5 + aoStep * 0.35 - edgeProximity(x, y, entry.width, entry.height) * 0.15) *
+        ((2 - tone) * 0.45 +
+          aoStep * 0.35 +
+          microRoughnessJitter(x, y, entry.seed) -
+          edgeProximity(x, y, entry.width, entry.height) * 0.15) *
         roughnessVariation;
       const varied = roughness + mod;
       const convex = entry.curvature?.convex[src] ?? 0;
@@ -408,6 +393,36 @@ const synthesizeMetallicRoughness = (
   return encodeLinearRgbaPngBase64(width, height, rgba);
 };
 
+const meanOpaqueEntryLuma = (grid: PaintGrid, lumaTable: Float32Array): number => {
+  let sum = 0;
+  let count = 0;
+  for (let i = 0; i < grid.values.length; i += 1) {
+    const role = grid.values[i] ?? 0;
+    if (role === 0) continue;
+    const tone = Math.max(0, Math.min(4, grid.tones[i] ?? 2));
+    sum += lumaTable[role * 5 + tone] ?? 0.5;
+    count += 1;
+  }
+  return count > 0 ? sum / count : 0.5;
+};
+
+const calibrateAutoMetallicEntries = (
+  entries: readonly ChartPbrGridEntry[],
+): readonly ChartPbrGridEntry[] =>
+  entries.map((entry) => {
+    if (!entry.pbr.autoMetallic || entry.pbr.metallic < 0.6) return entry;
+    const lumaTable = buildRoleLumaTable(entry.grid);
+    if (meanOpaqueEntryLuma(entry.grid, lumaTable) >= 0.44) return entry;
+    return {
+      ...entry,
+      pbr: Object.freeze({
+        ...entry.pbr,
+        metallic: 0.52,
+        roughness: Math.max(entry.pbr.roughness, 0.34),
+      }),
+    };
+  });
+
 /** Synthesize scalar PBR factors, optional MetallicRoughness+AO PNG, and optional Normal PNG. */
 export const synthesizeAtlasPbr = (
   width: number,
@@ -416,9 +431,10 @@ export const synthesizeAtlasPbr = (
   defaults: ChartPbrSettings,
   renderMode: 'default' | 'emissive' = 'default',
 ): TexturePbrMaterial | undefined => {
-  const sample = entries[0]?.pbr ?? defaults;
-  const mrPng = synthesizeMetallicRoughness(width, height, entries, defaults, renderMode);
-  const normalPng = synthesizeAtlasNormal(width, height, entries, renderMode);
+  const calibrated = calibrateAutoMetallicEntries(entries);
+  const sample = calibrated[0]?.pbr ?? defaults;
+  const mrPng = synthesizeMetallicRoughness(width, height, calibrated, defaults, renderMode);
+  const normalPng = synthesizeAtlasNormal(width, height, calibrated, renderMode);
   const roughness = mrPng ? defaults.roughness : sample.roughness;
   const metallic = mrPng ? defaults.metallic : sample.metallic;
   if (

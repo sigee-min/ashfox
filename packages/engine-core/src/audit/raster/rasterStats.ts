@@ -69,7 +69,7 @@ const neighborDiffCode = (
   nIdx: number,
 ): number => {
   if (rgba[nIdx * 4 + 3] !== 255) return 0;
-  return Math.abs(lumas[nIdx]! - center) > 0.14 ? 0x101 : 1;
+  return Math.abs(lumas[nIdx]! - center) > 0.12 ? 0x101 : 1;
 };
 
 const classifyIsolatedAt = (
@@ -332,7 +332,7 @@ const aggregateBufferNoise = (
     const noise = measureBufferNoise(buf);
     totalEligible += noise.eligible;
     totalIsolated += noise.isolated;
-    if (noise.eligible > 0 && noise.isolated / noise.eligible > 0.25) noisyTextureIds.push(id);
+    if (noise.eligible > 0 && noise.isolated / noise.eligible > 0.12) noisyTextureIds.push(id);
     totalAtlasPixels += buf.usedPixels.length;
     for (const v of buf.usedPixels) usedAtlasPixels += v;
   }

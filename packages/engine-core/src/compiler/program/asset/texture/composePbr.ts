@@ -196,15 +196,14 @@ const buildChartCurvature = (
   chart: PreparedChart,
   grid: PaintGrid,
   scene: TextureSceneContext | undefined,
+  renderMode: 'default' | 'emissive',
 ): ChartCurvatureMask | undefined => {
-  if (chart.pbr.edgeWear <= 0) return undefined;
-  const bentAo = computeBentAoForChart(
-    chartKey,
-    chart.abiWidth,
-    chart.abiHeight,
-    chart.regions,
-    scene,
-  );
+  const bakeContactAo = renderMode === 'default' && scene !== undefined;
+  if (chart.pbr.edgeWear <= 0 && !bakeContactAo) return undefined;
+  const bentAo = bakeContactAo
+    ? computeBentAoForChart(chartKey, chart.abiWidth, chart.abiHeight, chart.regions, scene)
+    : undefined;
+  if (chart.pbr.edgeWear <= 0 && bentAo === undefined) return undefined;
   return bakeChartCurvatureMask(
     chart.abiWidth,
     chart.abiHeight,
@@ -242,7 +241,13 @@ const composeChartDetailsAndMask = (
   );
   if (rawDetails === null) return null;
   const chartKey = `${compose.surfaceKey}\u0000${chart.chart.id}`;
-  const curvature = buildChartCurvature(chartKey, chart, grid, compose.scene);
+  const curvature = buildChartCurvature(
+    chartKey,
+    chart,
+    grid,
+    compose.scene,
+    compose.prepared.renderMode,
+  );
   const curvedDetails = applyCurvatureToDetails(
     rawDetails,
     chart.origin,

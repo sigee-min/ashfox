@@ -1,0 +1,267 @@
+import { compareText } from '@ashfox/internal-contracts';
+import type { CompiledModel } from '../../model/compiled';
+import type { CubeNode, PlaneNode, TaperNode } from '../../model/scene';
+import type { TextureAlphaMask, TextureAsset, TextureCanvasDetail } from '../../model/texture';
+import { hexToOklch } from '../../textures/oklch';
+import type { AuditSuggestedFix } from '../contract';
+import type { AuditSceneGeometry } from './geometry';
+import { boneIsOrDescendsFrom } from './exprAudit';
+import type { AuditObb } from './primObb';
+
+interface NeonEyeDetail {
+  readonly nodeId: string;
+  readonly maxChroma: number;
+  readonly maxLightness: number;
+  readonly bodyLightness: number;
+  readonly glowingRatio: number;
+  readonly suggestedFix: AuditSuggestedFix;
+}
+
+interface BodyTone {
+  readonly l: number;
+  readonly c: number;
+  readonly h: number;
+}
+
+interface EyeOklchSample {
+  readonly maxChroma: number;
+  readonly maxLightness: number;
+  readonly glowingRatio: number;
+}
+
+interface EyeSampleAcc {
+  total: number;
+  glowing: number;
+  maxChroma: number;
+  maxLightness: number;
+}
+
+const EYE_IGNORE_RE = /mouth|jaw|lip|blush|visor|goggle/i;
+const EYE_EXEMPT_RE =
+  /(?:emissive|magical|magic|neon|glow|goblin|troll|orc|warlord|zombie|undead|wolf_rider|harpy|griffin|knight|visor)/i;
+
+const isEyeSlotExempt = (model: CompiledModel, node: PlaneNode, tex: TextureAsset): boolean => {
+  if (tex.renderMode === 'emissive') return true;
+  const labels = `${model.id} ${model.name} ${node.id} ${(node.tags ?? []).join(' ')}`;
+  return EYE_EXEMPT_RE.test(labels);
+};
+
+const findMaskedChart = (
+  node: PlaneNode,
+  textures: Readonly<Record<string, TextureAsset>>,
+): {
+  readonly tex: TextureAsset;
+  readonly mask: TextureAlphaMask;
+  readonly uv: readonly [number, number, number, number];
+} | null => {
+  const face = node.faces.front;
+  if (!face.enabled || !face.textureId || !face.uv) return null;
+  const tex = textures[face.textureId];
+  const masks = tex?.raster?.alphaMasks;
+  if (!tex || !masks || masks.length === 0) return null;
+  const [x0, x1] = [Math.min(face.uv[0], face.uv[2]), Math.max(face.uv[0], face.uv[2])];
+  const [y0, y1] = [Math.min(face.uv[1], face.uv[3]), Math.max(face.uv[1], face.uv[3])];
+  for (const m of masks) {
+    if (m.x < x1 && m.x + m.width > x0 && m.y < y1 && m.y + m.height > y0 && m.bits.includes('0')) {
+      return { tex, mask: m, uv: [x0, y0, x1, y1] };
+    }
+  }
+  return null;
+};
+
+const detailOverlapArea = (
+  d: TextureCanvasDetail,
+  uv: readonly [number, number, number, number],
+): number => {
+  if (d.alpha < 128) return 0;
+  const w = Math.min(Math.max(uv[0], uv[2]), d.x + d.width) - Math.max(Math.min(uv[0], uv[2]), d.x);
+  const h =
+    Math.min(Math.max(uv[1], uv[3]), d.y + d.height) - Math.max(Math.min(uv[1], uv[3]), d.y);
+  return w > 0 && h > 0 ? w * h : 0;
+};
+
+const collectTonesForUv = (
+  tex: TextureAsset,
+  uv: readonly [number, number, number, number],
+  outTones: BodyTone[],
+): { readonly sumL: number; readonly count: number } => {
+  const details = tex.raster?.canvasDetails;
+  if (!details) return { sumL: 0, count: 0 };
+  let sumL = 0;
+  let count = 0;
+  for (const d of details) {
+    const area = detailOverlapArea(d, uv);
+    if (area <= 0) continue;
+    const ok = hexToOklch(d.color);
+    outTones.push(ok);
+    sumL += ok.l * area;
+    count += area;
+  }
+  return { sumL, count };
+};
+
+const ownedNorthFace = (
+  obb: AuditObb,
+  expr: AuditObb,
+  model: CompiledModel,
+  boneParents?: ReadonlyMap<string, string | null>,
+): {
+  readonly tex: TextureAsset;
+  readonly uv: readonly [number, number, number, number];
+} | null => {
+  if (obb.isPlane || obb.isExpression) return null;
+  if (expr.parentId !== null && !boneIsOrDescendsFrom(obb.parentId, expr.parentId, boneParents)) {
+    return null;
+  }
+  const node = model.scene.nodes[obb.nodeId];
+  if (!node || (node.kind !== 'cube' && node.kind !== 'taper')) return null;
+  const face = (node as CubeNode | TaperNode).faces.north;
+  if (!face.enabled || !face.textureId || !face.uv) return null;
+  const tex = model.textures[face.textureId];
+  return tex ? { tex, uv: face.uv } : null;
+};
+
+const resolveSkullBodyProfile = (
+  expr: AuditObb,
+  model: CompiledModel,
+  scene: AuditSceneGeometry,
+): { readonly bodyL: number; readonly skullTones: readonly BodyTone[] } => {
+  const skullTones: BodyTone[] = [];
+  let sumL = 0;
+  let count = 0;
+  for (const obb of scene.obbs) {
+    const north = ownedNorthFace(obb, expr, model, scene.boneParents);
+    if (!north) continue;
+    const stats = collectTonesForUv(north.tex, north.uv, skullTones);
+    sumL += stats.sumL;
+    count += stats.count;
+  }
+  return { bodyL: count > 0 ? sumL / count : 0.55, skullTones };
+};
+
+const isOpaqueMaskPixel = (mask: TextureAlphaMask, px: number, py: number): boolean => {
+  const lx = px - mask.x;
+  const ly = py - mask.y;
+  return (
+    lx >= 0 &&
+    ly >= 0 &&
+    lx < mask.width &&
+    ly < mask.height &&
+    mask.bits[ly * mask.width + lx] === '1'
+  );
+};
+
+const matchesBodyTone = (ok: BodyTone, skullTones: readonly BodyTone[]): boolean =>
+  skullTones.some((sc) => {
+    const dh = Math.abs(ok.h - sc.h);
+    return (
+      Math.abs(ok.l - sc.l) <= 0.1 && Math.abs(ok.c - sc.c) <= 0.04 && Math.min(dh, 360 - dh) <= 25
+    );
+  });
+
+const countMaskOverlapPixels = (
+  mask: TextureAlphaMask,
+  ox0: number,
+  ox1: number,
+  oy0: number,
+  oy1: number,
+): number => {
+  let count = 0;
+  for (let py = oy0; py < oy1; py += 1) {
+    for (let px = ox0; px < ox1; px += 1) {
+      if (isOpaqueMaskPixel(mask, px, py)) count += 1;
+    }
+  }
+  return count;
+};
+
+const accumulateEyeDetail = (
+  d: TextureCanvasDetail,
+  mask: TextureAlphaMask,
+  uv: readonly [number, number, number, number],
+  bodyL: number,
+  skullTones: readonly BodyTone[],
+  acc: EyeSampleAcc,
+): void => {
+  if (d.alpha < 128) return;
+  const ox0 = Math.max(Math.floor(uv[0]), d.x);
+  const ox1 = Math.min(Math.ceil(uv[2]), d.x + d.width);
+  const oy0 = Math.max(Math.floor(uv[1]), d.y);
+  const oy1 = Math.min(Math.ceil(uv[3]), d.y + d.height);
+  if (ox1 <= ox0 || oy1 <= oy0) return;
+  const pixels = countMaskOverlapPixels(mask, ox0, ox1, oy0, oy1);
+  if (pixels === 0) return;
+  const ok = hexToOklch(d.color);
+  acc.total += pixels;
+  const isNeutral = ok.l < 0.3 || (ok.l >= 0.85 && ok.c < 0.045) || matchesBodyTone(ok, skullTones);
+  if (isNeutral) return;
+  if (ok.c > acc.maxChroma) acc.maxChroma = ok.c;
+  if (ok.l > acc.maxLightness) acc.maxLightness = ok.l;
+  if ((ok.c >= 0.135 && ok.l >= 0.5) || (ok.c >= 0.115 && ok.l >= 0.64 && ok.l > bodyL + 0.1)) {
+    acc.glowing += pixels;
+  }
+};
+
+const sampleEyeOklch = (
+  tex: TextureAsset,
+  mask: TextureAlphaMask,
+  uv: readonly [number, number, number, number],
+  bodyL: number,
+  skullTones: readonly BodyTone[],
+): EyeOklchSample | null => {
+  const details = tex.raster?.canvasDetails;
+  if (!details) return null;
+  const acc: EyeSampleAcc = { total: 0, glowing: 0, maxChroma: 0, maxLightness: 0 };
+  for (const d of details) accumulateEyeDetail(d, mask, uv, bodyL, skullTones, acc);
+  return acc.total > 0
+    ? {
+        maxChroma: acc.maxChroma,
+        maxLightness: acc.maxLightness,
+        glowingRatio: acc.glowing / acc.total,
+      }
+    : null;
+};
+
+const evaluateNeonEyeSlot = (
+  expr: AuditObb,
+  model: CompiledModel,
+  scene: AuditSceneGeometry,
+): NeonEyeDetail | null => {
+  const node = model.scene.nodes[expr.nodeId];
+  if (!node || node.kind !== 'plane') return null;
+  const found = findMaskedChart(node, model.textures);
+  if (!found || isEyeSlotExempt(model, node, found.tex)) return null;
+  const profile = resolveSkullBodyProfile(expr, model, scene);
+  const stats = sampleEyeOklch(found.tex, found.mask, found.uv, profile.bodyL, profile.skullTones);
+  if (!stats || (stats.maxChroma < 0.175 && stats.glowingRatio < 0.28)) return null;
+  return {
+    nodeId: expr.nodeId,
+    maxChroma: stats.maxChroma,
+    maxLightness: stats.maxLightness,
+    bodyLightness: profile.bodyL,
+    glowingRatio: stats.glowingRatio,
+    suggestedFix: {
+      target: expr.nodeId,
+      field: 'surface',
+      hint: `Tone down iris OKLCH chroma/luminance on "${expr.nodeId}" (C=${stats.maxChroma.toFixed(2)}, glow=${Math.round(stats.glowingRatio * 100)}%) to natural hazel, deep amber, slate-blue, or walnut tones.`,
+    },
+  };
+};
+
+/** Detect non-emissive human/animal `expression_slot` irises with glowing/neon OKLCH chroma or luminance. */
+export const findNeonEyeSlots = (
+  model: CompiledModel,
+  scene: AuditSceneGeometry,
+): readonly NeonEyeDetail[] => {
+  const exprObbs = scene.obbs.filter((o) => o.isExpression === true);
+  if (exprObbs.length === 0) return [];
+  const seen = new Set<string>();
+  const out: NeonEyeDetail[] = [];
+  for (const expr of exprObbs) {
+    if (seen.has(expr.nodeId) || EYE_IGNORE_RE.test(expr.nodeId)) continue;
+    seen.add(expr.nodeId);
+    const hit = evaluateNeonEyeSlot(expr, model, scene);
+    if (hit) out.push(hit);
+  }
+  return out.sort((a, b) => compareText(a.nodeId, b.nodeId));
+};

@@ -229,7 +229,7 @@ const bentAoAtTexel = (
   nearby: readonly SceneObb[],
   radius: number,
 ): number => {
-  const step = 0.25;
+  const step = 0.2;
   const px = surface.point[0] + surface.normal[0] * step;
   const py = surface.point[1] + surface.normal[1] * step;
   const pz = surface.point[2] + surface.normal[2] * step;
@@ -243,7 +243,7 @@ const bentAoAtTexel = (
   return 1 - nearest / radius;
 };
 
-/** Compute continuous pure-CPU 3D Bent-AO values in [0, 1] for a chart when neighboring OBBs exist. */
+/** Compute continuous pure-CPU 3D Bent-AO values in [0, 1] for a single-owner chart when neighboring OBBs exist. */
 export const computeBentAoForChart = (
   chartKey: string,
   width: number,
@@ -252,9 +252,10 @@ export const computeBentAoForChart = (
   scene: TextureSceneContext | undefined,
 ): Float32Array | undefined => {
   if (scene === undefined || sampleBudget(regions, 6) === null) return undefined;
-  const owner = scene.byChart.get(chartKey)?.[0];
-  if (owner === undefined) return undefined;
-  const radius = 1.5;
+  const owners = scene.byChart.get(chartKey);
+  if (owners === undefined || owners.length !== 1) return undefined;
+  const owner = owners[0]!;
+  const radius = 1.6;
   const nearby = filterNearbyObbs(owner, scene.obbs, radius);
   if (nearby.length === 0) return undefined;
   const out = new Float32Array(width * height);

@@ -1,5 +1,8 @@
 import { compareText } from '@ashfox/internal-contracts';
+import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
+import type { PlaneNode } from '../../model/scene';
+import type { TextureAlphaMask, TextureAsset } from '../../model/texture';
 import type { AuditSuggestedFix } from '../contract';
 import type { AuditSceneGeometry } from './geometry';
 import type { AuditObb } from './primObb';
@@ -308,4 +311,105 @@ export const findOccludedExpressionDetails = (
     if (hit) details.set(expr.nodeId, hit);
   }
   return [...details.values()].sort((a, b) => compareText(a.nodeId, b.nodeId));
+};
+
+interface PinprickEyeDetail {
+  readonly nodeId: string;
+  readonly eyeAreaU2: number;
+  readonly skullAreaU2: number;
+  readonly ratio: number;
+  readonly suggestedFix: AuditSuggestedFix;
+}
+
+const EYE_SLOT_IGNORE_RE = /mouth|jaw|lip|blush/i;
+const MIN_EYE_AREA_U2 = 2.0;
+const MIN_EYE_SKULL_RATIO = 0.04;
+
+const findMaskedNeutralChart = (
+  node: PlaneNode,
+  textures: Readonly<Record<string, TextureAsset>>,
+): TextureAlphaMask | null => {
+  const face = node.faces.front;
+  if (!face.enabled || !face.textureId || !face.uv) return null;
+  const masks = textures[face.textureId]?.raster?.alphaMasks;
+  if (!masks || masks.length === 0) return null;
+  const x0 = Math.min(face.uv[0], face.uv[2]);
+  const x1 = Math.max(face.uv[0], face.uv[2]);
+  const y0 = Math.min(face.uv[1], face.uv[3]);
+  const y1 = Math.max(face.uv[1], face.uv[3]);
+  for (const m of masks) {
+    if (m.x < x1 && m.x + m.width > x0 && m.y < y1 && m.y + m.height > y0) return m;
+  }
+  return null;
+};
+
+const countMaskOpaqueBits = (bits: string): number => {
+  let ones = 0;
+  for (let i = 0; i < bits.length; i += 1) {
+    if (bits[i] === '1') ones += 1;
+  }
+  return ones;
+};
+
+const maxOwnedSkullProjArea = (
+  expr: AuditObb,
+  cubes: readonly AuditObb[],
+  boneParents?: ReadonlyMap<string, string | null>,
+): number => {
+  let bestArea = 0;
+  for (const cube of boneOwnedSolids(expr.parentId, cubes, boneParents)) {
+    const box = projectCubeOntoExpr(cube, expr);
+    bestArea = Math.max(bestArea, (box.u1 - box.u0) * (box.v1 - box.v0));
+  }
+  return bestArea;
+};
+
+const evaluatePinprickEyeSlot = (
+  expr: AuditObb,
+  model: CompiledModel,
+  cubes: readonly AuditObb[],
+  boneParents?: ReadonlyMap<string, string | null>,
+): PinprickEyeDetail | null => {
+  const node = model.scene.nodes[expr.nodeId];
+  if (!node || node.kind !== 'plane') return null;
+  const mask = findMaskedNeutralChart(node, model.textures);
+  if (!mask) return null;
+  const total = mask.width * mask.height;
+  const ones = countMaskOpaqueBits(mask.bits);
+  if (total <= 0 || ones <= 0 || ones >= total) return null;
+  const eyeAreaU2 = expr.half[0] * expr.half[1] * 4 * (ones / total);
+  const skullAreaU2 = maxOwnedSkullProjArea(expr, cubes, boneParents);
+  if (skullAreaU2 <= 1e-4) return null;
+  const ratio = eyeAreaU2 / skullAreaU2;
+  if (eyeAreaU2 >= MIN_EYE_AREA_U2 && ratio >= MIN_EYE_SKULL_RATIO) return null;
+  return {
+    nodeId: expr.nodeId,
+    eyeAreaU2,
+    skullAreaU2,
+    ratio,
+    suggestedFix: {
+      target: expr.nodeId,
+      field: 'surface',
+      hint: `Enlarge eye stamp and coverage on "${expr.nodeId}" to >= ${MIN_EYE_AREA_U2}u^2 and >= ${(MIN_EYE_SKULL_RATIO * 100).toFixed(0)}% of skull face area (got ${eyeAreaU2.toFixed(2)}u^2, ${(ratio * 100).toFixed(1)}%).`,
+    },
+  };
+};
+
+/** Detect masked eye `expression_slot` panels whose painted eye glyphs are tiny pinpricks relative to the skull face. */
+export const findPinprickEyeSlots = (
+  model: CompiledModel,
+  scene: AuditSceneGeometry,
+): readonly PinprickEyeDetail[] => {
+  const exprObbs = scene.obbs.filter((o) => o.isExpression === true);
+  const cubes = scene.obbs.filter(isOpaqueCubeOccluder);
+  if (exprObbs.length === 0 || cubes.length === 0) return [];
+  const seen = new Set<string>();
+  const out: PinprickEyeDetail[] = [];
+  for (const expr of exprObbs) {
+    if (seen.has(expr.nodeId) || EYE_SLOT_IGNORE_RE.test(expr.nodeId)) continue;
+    seen.add(expr.nodeId);
+    const detail = evaluatePinprickEyeSlot(expr, model, cubes, scene.boneParents);
+    if (detail) out.push(detail);
+  }
+  return out.sort((a, b) => compareText(a.nodeId, b.nodeId));
 };

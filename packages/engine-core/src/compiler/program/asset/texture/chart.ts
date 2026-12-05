@@ -4,6 +4,7 @@ import type {
 } from '../../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../../project/source/contract';
 import { compareText } from '@ashfox/internal-contracts';
+import type { GrainMode } from '../../../../model/telemetry';
 import type { TypedSurfaceContract } from '../contract';
 import { prepareDraftChart, type DraftChart } from './chartPatterns';
 import type { AssetTextureUsage } from './contract';
@@ -178,6 +179,8 @@ export const prepareCharts = (
   palette: ReadonlyMap<string, PaletteRole>,
   defaultPbr: ChartPbrSettings,
   report: TextureReporter,
+  defaultGrain: GrainMode = 'none',
+  hasExplicitHeaderPbr = false,
 ): PreparedChartLayout | null => {
   const sources = payload.statements.filter(
     (entry): entry is ProgramTextureChart => entry.kind === 'chart',
@@ -205,6 +208,8 @@ export const prepareCharts = (
       palette,
       defaultPbr,
       report,
+      defaultGrain,
+      hasExplicitHeaderPbr,
     );
     if (draft !== null) drafts.push(draft);
   }

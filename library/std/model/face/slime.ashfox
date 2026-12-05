@@ -26,11 +26,11 @@ module slime {
         jelly = (#2f8a57, #52c47d, #98f0b3);
         deep = (#1f5c3a, #378f5d, #68c78d);
         eye = #14221d;
-        glint = #ffffff;
-        blush = #ff8c9e;
+        glint = #edf2ef;
+        blush = #eb8e9c;
       }
       stamp face_neutral {
-        pixels = ".wg....wg./.ee....ee./b........b";
+        pixels = "eee....eee/wge....egw/eee....eee/b........b";
         e = eye;
         w = glint;
         g = eye;
@@ -52,7 +52,7 @@ module slime {
         e = eye;
       }
       chart neutral flat {
-        coverage = 000000000000000000000000001100001100001100001100010000000010000000000000000000000000000000000000;
+        coverage = 000000000000000000000000011100001110011100001110011100001110010000000010000000000000000000000000;
         fill = jelly;
         stamp face_neutral { at = (1px, 2px); protect = true; }
       }

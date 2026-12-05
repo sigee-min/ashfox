@@ -25,10 +25,10 @@ module goblin {
         void = #000000;
         skin = (#3c5c22, #6f9c3b, #a7cf5e);
         skin_dark = (#2c441a, #50752b, #7ea644);
-        eye = #ffd94a;
-        glint = #fff9e6;
+        eye = #b88b2e;
+        glint = #f2ead8;
         pupil = #211a14;
-        hurt_red = #d94646;
+        hurt_red = #c44444;
       }
       stamp face_neutral {
         pixels = ".ddd..ddd./kgyk..kygk/.kdk..kdk.";
