@@ -120,6 +120,7 @@ export const startWorldAssetServer = async (
     const rawPath = (req.url ?? '/').split('?')[0]!.replace(/^\/+/, '');
     const bytes = files.get(rawPath);
     res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Connection', 'close');
     if (!bytes) {
       res.writeHead(404);
       res.end();
@@ -146,6 +147,7 @@ export const startWorldAssetServer = async (
     close: () =>
       new Promise<void>((resolve) => {
         server.close(() => resolve());
+        server.closeAllConnections();
       }),
   };
 };
