@@ -172,7 +172,7 @@ export const CS_WORLD_TYPES: readonly string[] = [
   '        public void Dispose()',
   '        {',
   '            if (_disposed) return; _disposed = true;',
-  '            if (_ownedWaterMaterial != null) { UnityEngine.Object.Destroy(_ownedWaterMaterial); _ownedWaterMaterial = null; }',
+  '            _waterMaterial = null;',
   '            foreach (var kv in _chunks) if (kv.Value.go != null) UnityEngine.Object.Destroy(kv.Value.go);',
   '            _chunks.Clear(); if (Root != null) UnityEngine.Object.Destroy(Root); _onDispose?.Invoke();',
   '        }',

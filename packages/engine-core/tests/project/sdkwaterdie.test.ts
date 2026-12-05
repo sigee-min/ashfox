@@ -198,7 +198,7 @@ const run = async (): Promise<void> => {
   assert.match(csActor, /public string LifecycleState/);
   assert.match(csWorld, /SetWaterMaterial/);
   assert.match(csWorld, /UpdateWater/);
-  assert.doesNotMatch(csWorld, /SetWaterStyle|ActiveWaterStyle|_WaterMode/);
+  assert.doesNotMatch(csWorld, /SetWaterStyle|ActiveWaterStyle|_WaterMode|_ownedWaterMaterial/);
   assert.doesNotMatch(csWaterShader, /_WaterMode/);
   assert.match(csWaterShader, /_WaveHeight/);
   assert.match(csWaterShader, /_Refraction/);
