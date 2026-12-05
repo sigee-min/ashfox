@@ -187,6 +187,7 @@ assert.equal(readGltfTextureFilter(9729, 9985), null);
     pbr: {
       roughness: 0.7,
       metallic: 0,
+      baseColorPngBase64: 'AAAA',
       metallicRoughnessPngBase64: 'AAAA',
       normalPngBase64: 'AAAA',
     },
@@ -224,6 +225,7 @@ assert.equal(readGltfTextureFilter(9729, 9985), null);
       );
       const unlit = resolveStructureLayerMaterial(layer, tex).unlit;
       assert.equal(mat.normalTexture === undefined, unlit, `${label} normal map`);
+      assert.equal(mat.extras?.ashfoxHeight, undefined, `${label} packs height in ORMH.A`);
     }
   }
 }

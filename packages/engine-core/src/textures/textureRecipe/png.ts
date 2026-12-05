@@ -236,11 +236,13 @@ const assemblePng = (width: number, height: number, layout: PngLayout, idat: Uin
 const encodePngRaw = (raster: CanonicalTextureRaster): Uint8Array => {
   const rgba = canonicalRgbaBackingBuffer(raster.rgba) ?? raster.rgba.copy();
   const { width, height } = raster;
+  const indexed = indexedLayouts(rgba, width, height);
+  const rgb = rgbLayout(rgba, width, height);
   const layouts = [
-    ...indexedLayouts(rgba, width, height),
-    rgbLayout(rgba, width, height),
-    rgbaLayout(rgba, width),
-  ].filter((layout): layout is PngLayout => layout !== null);
+    ...indexed,
+    ...(rgb ? [rgb] : []),
+    ...(!rgb || width * height < 1024 ? [rgbaLayout(rgba, width)] : []),
+  ];
   let best: Uint8Array | undefined;
   for (const layout of layouts) {
     const idat = zlibDeflateFixed(

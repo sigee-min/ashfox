@@ -1,11 +1,14 @@
 import type { Vec3 } from '../../../model/identity';
+import { DEFAULT_ASHFOX_SETTINGS } from '../../../settings';
 import { linearChannelToSrgb, srgbChannelToLinear } from '../../../textures/colorSpace';
-import { rasterizeCanonicalTexture } from '../../../textures/textureRecipe/raster';
-import type { NormalPatternKind } from '../../../textures/normalMap';
+import {
+  STRUCTURE_TILE_IDS,
+  isSeedInvariantStructureTile,
+  synthesizeProceduralStructureTile,
+} from '../../../textures/procedural/structure';
 import type { PlayableCollider } from '../contract';
-import { PAINTED_TILE_IDS, paintTileRects } from './tiles';
 
-export type StructureMaterialClass =
+type StructureMaterialClass =
   | 'metal'
   | 'brushed_metal'
   | 'anodized_metal'
@@ -19,6 +22,8 @@ export type StructureMaterialClass =
   | 'stone';
 
 export type SurfaceMaterial = PlayableCollider['material'];
+
+type NormalPatternKind = 'brick' | 'plank' | 'tile' | 'seam' | 'none';
 
 /** Closed per-tile semantics: PBR class, normal pattern and physical surface material. */
 interface TileSemantics {
@@ -132,12 +137,12 @@ const SEMANTICS = new Map<string, TileSemantics>(
   ]),
 );
 
-/** Every structure tile id with both semantics and a painter. */
+/** Every structure tile id with both semantics and a 128px procedural synthesizer. */
 export const knownTileIds = (): readonly string[] =>
-  [...SEMANTICS.keys()].filter((id) => PAINTED_TILE_IDS.has(id));
+  [...SEMANTICS.keys()].filter((id) => STRUCTURE_TILE_IDS.has(id));
 
 export const isKnownTile = (tileId: string): boolean =>
-  SEMANTICS.has(tileId) && PAINTED_TILE_IDS.has(tileId);
+  SEMANTICS.has(tileId) && STRUCTURE_TILE_IDS.has(tileId);
 
 /** The single authority for tile semantics; unknown tiles are a compiler invariant violation. */
 export const tileSemantics = (tileId: string): TileSemantics => {
@@ -147,40 +152,30 @@ export const tileSemantics = (tileId: string): TileSemantics => {
 };
 
 const ALBEDO_CACHE = new Map<string, Vec3 | null>();
-
-const TILE_PX = 16;
+const SRGB_LIN_LUT = Float64Array.from({ length: 256 }, (_, c) => srgbChannelToLinear(c / 255));
 
 /**
- * The one per-tile albedo: the tile rasterized exactly as the atlas paints it (density 1,
- * the structure seed, variant 0, later rects over earlier ones), averaged over its covered
- * texels in linear RGB the way GPU minification does, returned as sRGB [0..1].
- * Null when the tile has no opaque texel. Consumers convert space, never re-average.
+ * The one per-tile albedo: the 128px procedural tile averaged over its covered texels in
+ * linear RGB the way GPU minification does, returned as sRGB [0..1]. Null when no opaque texel.
  */
 export const tileMeanSrgb = (tileId: string, seed: number): Vec3 | null => {
-  const key = `${tileId}|${seed}`;
-  if (ALBEDO_CACHE.has(key)) return ALBEDO_CACHE.get(key)!;
   tileSemantics(tileId);
-  const raster = rasterizeCanonicalTexture(TILE_PX, TILE_PX, {
-    background: '#000000',
-    backgroundAlpha: 0,
-    alphaMasks: [],
-    canvasDetails: paintTileRects(tileId, 1, seed, 0).map((r, i) => ({
-      id: `albedo_${i}`,
-      color: r.color,
-      alpha: r.alpha,
-      x: r.x,
-      y: r.y,
-      width: r.w,
-      height: r.h,
-    })),
-  });
-  const bytes = raster.rgba;
+  const effSeed = isSeedInvariantStructureTile(tileId) ? 0 : seed;
+  const key = `${tileId}|${effSeed}`;
+  if (ALBEDO_CACHE.has(key)) return ALBEDO_CACHE.get(key)!;
+  const surf = synthesizeProceduralStructureTile(
+    tileId,
+    DEFAULT_ASHFOX_SETTINGS.blocks.tilePx,
+    effSeed,
+    0,
+  );
+  const bytes = surf.rgba;
   let [lr, lg, lb, w] = [0, 0, 0, 0];
-  for (let i = 0; i < TILE_PX * TILE_PX * 4; i += 4) {
-    if (bytes.at(i + 3) === 0) continue;
-    lr += srgbChannelToLinear(bytes.at(i)! / 255);
-    lg += srgbChannelToLinear(bytes.at(i + 1)! / 255);
-    lb += srgbChannelToLinear(bytes.at(i + 2)! / 255);
+  for (let i = 0; i < surf.size * surf.size * 4; i += 4) {
+    if (bytes[i + 3] === 0) continue;
+    lr += SRGB_LIN_LUT[bytes[i]!]!;
+    lg += SRGB_LIN_LUT[bytes[i + 1]!]!;
+    lb += SRGB_LIN_LUT[bytes[i + 2]!]!;
     w += 1;
   }
   const out: Vec3 | null =

@@ -33,21 +33,17 @@ const reverseBits = (value: number, bits: number): number => {
 const buildFixedLitTables = () => {
   const code = new Uint16Array(286);
   const bits = new Uint8Array(286);
-  for (let i = 0; i <= 143; i += 1) {
-    code[i] = reverseBits(0x30 + i, 8);
-    bits[i] = 8;
-  }
-  for (let i = 144; i <= 255; i += 1) {
-    code[i] = reverseBits(0x190 + (i - 144), 9);
-    bits[i] = 9;
-  }
-  for (let i = 256; i <= 279; i += 1) {
-    code[i] = reverseBits(i - 256, 7);
-    bits[i] = 7;
-  }
-  for (let i = 280; i <= 285; i += 1) {
-    code[i] = reverseBits(0xc0 + (i - 280), 8);
-    bits[i] = 8;
+  const bands = [
+    [0, 143, 0x30, 8],
+    [144, 255, 0x190, 9],
+    [256, 279, 0, 7],
+    [280, 285, 0xc0, 8],
+  ] as const;
+  for (const [lo, hi, base, b] of bands) {
+    for (let i = lo; i <= hi; i += 1) {
+      code[i] = reverseBits(base + (i - lo), b);
+      bits[i] = b;
+    }
   }
   return { code, bits };
 };
@@ -181,60 +177,68 @@ const findBestMatch = (
   pos: number,
   head: Int32Array,
   prev: Int32Array,
-): { length: number; distance: number } => {
-  if (pos + MIN_MATCH > data.length) return { length: 0, distance: 0 };
+  chainLimit: number,
+): number => {
+  if (pos + MIN_MATCH > data.length) return 0;
   const maxLen = Math.min(MAX_MATCH, data.length - pos);
   let cand = head[hash3(data, pos)]!;
-  let bestLen = MIN_MATCH - 1;
-  let bestDist = 0;
-  for (let steps = 0; steps < MAX_CHAIN && cand >= 0; steps += 1) {
+  let [bestLen, bestDist] = [MIN_MATCH - 1, 0];
+  for (let steps = 0; steps < chainLimit && cand >= 0; steps += 1) {
     const dist = pos - cand;
     if (dist > WINDOW_SIZE) break;
     const len = tryCandidateMatch(data, cand, pos, maxLen, bestLen);
     if (len > 0) {
       bestLen = len;
       bestDist = dist;
-      if (len === maxLen) break;
     }
+    if (bestLen === maxLen) break;
     cand = prev[cand & WINDOW_MASK]!;
   }
-  return bestLen >= MIN_MATCH
-    ? { length: bestLen, distance: bestDist }
-    : { length: 0, distance: 0 };
+  return bestLen >= MIN_MATCH ? (bestLen << 16) | bestDist : 0;
 };
 
-interface LzToken {
-  readonly sym: number;
-  readonly len?: number;
-  readonly dist?: number;
+interface LzTokenBuf {
+  readonly syms: Uint16Array;
+  readonly lens: Uint16Array;
+  readonly dists: Uint16Array;
+  readonly count: number;
 }
 
-const collectLzTokens = (data: Uint8Array): LzToken[] => {
+const collectLzTokens = (data: Uint8Array): LzTokenBuf => {
   const head = new Int32Array(32768).fill(-1);
   const prev = new Int32Array(WINDOW_SIZE).fill(-1);
-  const tokens: LzToken[] = [];
+  const chainLimit = data.length > 131_072 ? 12 : MAX_CHAIN;
+  const cap = data.length + 1;
+  const syms = new Uint16Array(cap);
+  const lens = new Uint16Array(cap);
+  const dists = new Uint16Array(cap);
+  let count = 0;
   let pos = 0;
   while (pos < data.length) {
-    const match = findBestMatch(data, pos, head, prev);
+    const packed = findBestMatch(data, pos, head, prev, chainLimit);
+    const matchLen = packed >>> 16;
     insertHash(data, pos, head, prev);
-    if (match.length < MIN_MATCH) {
-      tokens.push({ sym: data[pos++]! });
+    if (matchLen < MIN_MATCH) {
+      syms[count++] = data[pos++]!;
       continue;
     }
-    if (match.length < MAX_MATCH && pos + 1 + MIN_MATCH <= data.length) {
-      const next = findBestMatch(data, pos + 1, head, prev);
-      if (next.length > match.length) {
-        tokens.push({ sym: data[pos++]! });
+    if (matchLen < 32 && pos + 1 + MIN_MATCH <= data.length) {
+      const nextPacked = findBestMatch(data, pos + 1, head, prev, chainLimit);
+      if (nextPacked >>> 16 > matchLen) {
+        syms[count++] = data[pos++]!;
         continue;
       }
     }
-    tokens.push({ sym: LEN_TABLE.sym[match.length]!, len: match.length, dist: match.distance });
-    const end = pos + match.length;
+    syms[count] = LEN_TABLE.sym[matchLen]!;
+    lens[count] = matchLen;
+    dists[count] = packed & 0xffff;
+    count += 1;
+    const end = pos + matchLen;
     for (let p = pos + 1; p < end; p += 1) insertHash(data, p, head, prev);
     pos = end;
   }
-  tokens.push({ sym: 256 });
-  return tokens;
+  syms[count++] = 256;
+  return { syms, lens, dists, count };
 };
 
 interface HuffNode {
@@ -335,27 +339,22 @@ interface RleSym {
   readonly extra: number;
 }
 
-const pushZeroRun = (out: RleSym[], count: number): void => {
-  let rem = count;
-  while (rem >= 11) {
+const pushRleRun = (out: RleSym[], val: number, count: number): void => {
+  if (val !== 0) out.push({ sym: val, extraBits: 0, extra: 0 });
+  let rem = val === 0 ? count : count - 1;
+  while (val === 0 && rem >= 11) {
     const chunk = Math.min(rem, 138);
     out.push({ sym: 18, extraBits: 7, extra: chunk - 11 });
     rem -= chunk;
   }
-  if (rem >= 3) {
-    out.push({ sym: 17, extraBits: 3, extra: rem - 3 });
-    rem = 0;
-  }
-  while (rem-- > 0) out.push({ sym: 0, extraBits: 0, extra: 0 });
-};
-
-const pushValueRun = (out: RleSym[], val: number, count: number): void => {
-  out.push({ sym: val, extraBits: 0, extra: 0 });
-  let rem = count - 1;
-  while (rem >= 3) {
+  while (val !== 0 && rem >= 3) {
     const chunk = Math.min(rem, 6);
     out.push({ sym: 16, extraBits: 2, extra: chunk - 3 });
     rem -= chunk;
+  }
+  if (val === 0 && rem >= 3) {
+    out.push({ sym: 17, extraBits: 3, extra: rem - 3 });
+    rem = 0;
   }
   while (rem-- > 0) out.push({ sym: val, extraBits: 0, extra: 0 });
 };
@@ -367,8 +366,7 @@ const rleCodeLengths = (combined: Uint8Array): RleSym[] => {
     const val = combined[i]!;
     let run = 1;
     while (i + run < combined.length && combined[i + run] === val) run += 1;
-    if (val === 0) pushZeroRun(out, run);
-    else pushValueRun(out, val, run);
+    pushRleRun(out, val, run);
     i += run;
   }
   return out;
@@ -377,17 +375,16 @@ const rleCodeLengths = (combined: Uint8Array): RleSym[] => {
 const distanceCodeIndex = (dist: number): number =>
   dist <= 256 ? DIST_TABLE.low[dist]! : DIST_TABLE.high[(dist - 1) >>> 7]!;
 
-const countTokenBits = (
-  tokens: readonly LzToken[],
-  litBits: Uint8Array,
-  distBits: Uint8Array,
-): number => {
+const countTokenBits = (tokens: LzTokenBuf, litBits: Uint8Array, distBits: Uint8Array): number => {
   let total = 0;
-  for (const tok of tokens) {
-    total += litBits[tok.sym]!;
-    if (tok.len !== undefined && tok.dist !== undefined) {
-      total += LEN_TABLE.extBits[tok.len]!;
-      const dIdx = distanceCodeIndex(tok.dist);
+  const { syms, lens, dists, count } = tokens;
+  for (let i = 0; i < count; i += 1) {
+    total += litBits[syms[i]!]!;
+    const len = lens[i]!;
+    if (len > 0) {
+      const dist = dists[i]!;
+      total += LEN_TABLE.extBits[len]!;
+      const dIdx = distanceCodeIndex(dist);
       total += distBits[dIdx]! + DIST_EXTRA[dIdx]!;
     }
   }
@@ -396,21 +393,25 @@ const countTokenBits = (
 
 const writeTokens = (
   writer: BitWriter,
-  tokens: readonly LzToken[],
+  tokens: LzTokenBuf,
   litCode: Uint16Array,
   litBits: Uint8Array,
   distCode: Uint16Array | Uint8Array,
   distBits: Uint8Array,
 ): void => {
-  for (const tok of tokens) {
-    writer.writeBits(litCode[tok.sym]!, litBits[tok.sym]!);
-    if (tok.len === undefined || tok.dist === undefined) continue;
-    const lExtra = LEN_TABLE.extBits[tok.len]!;
-    if (lExtra > 0) writer.writeBits(LEN_TABLE.extVal[tok.len]!, lExtra);
-    const dIdx = distanceCodeIndex(tok.dist);
+  const { syms, lens, dists, count } = tokens;
+  for (let i = 0; i < count; i += 1) {
+    const sym = syms[i]!;
+    writer.writeBits(litCode[sym]!, litBits[sym]!);
+    const len = lens[i]!;
+    if (len === 0) continue;
+    const dist = dists[i]!;
+    const lExtra = LEN_TABLE.extBits[len]!;
+    if (lExtra > 0) writer.writeBits(LEN_TABLE.extVal[len]!, lExtra);
+    const dIdx = distanceCodeIndex(dist);
     writer.writeBits(distCode[dIdx]!, distBits[dIdx]!);
     const dExtra = DIST_EXTRA[dIdx]!;
-    if (dExtra > 0) writer.writeBits(tok.dist - DIST_BASE[dIdx]!, dExtra);
+    if (dExtra > 0) writer.writeBits(dist - DIST_BASE[dIdx]!, dExtra);
   }
 };
 
@@ -420,12 +421,13 @@ const trimTrailingZeros = (arr: Uint8Array, minLen: number): number => {
   return len;
 };
 
-const prepareDynamicTables = (tokens: readonly LzToken[]) => {
+const prepareDynamicTables = (tokens: LzTokenBuf) => {
   const litFreq = new Uint32Array(286);
   const distFreq = new Uint32Array(30);
-  for (const tok of tokens) {
-    litFreq[tok.sym]! += 1;
-    if (tok.dist !== undefined) distFreq[distanceCodeIndex(tok.dist)]! += 1;
+  const { syms, lens, dists, count } = tokens;
+  for (let i = 0; i < count; i += 1) {
+    litFreq[syms[i]!]! += 1;
+    if (lens[i]! > 0) distFreq[distanceCodeIndex(dists[i]!)]! += 1;
   }
   if (distFreq.every((f) => f === 0)) distFreq[0] = 1;
   const litLen = buildCodeLengths(litFreq, 15);

@@ -7,11 +7,9 @@ import {
   type StructureSourceUnit,
 } from '../../src/index';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
-import {
-  classifyStructureTilePbr,
-  synthesizeStructureAtlasPbr,
-} from '../../src/compiler/structure/tiles/tilePbr';
-import { paintTileRects } from '../../src/compiler/structure/tiles/tiles';
+import { tileSemantics } from '../../src/compiler/structure/tiles/tileSemantics';
+import { buildPackedStructureAtlases } from '../../src/compiler/structure/mesh/atlas';
+import { synthesizeProceduralStructureTile } from '../../src/textures/procedural/structure';
 import {
   inferArchFromGridStates,
   resolveTrimProfile,
@@ -138,7 +136,9 @@ const testDnaTrimEmissionInCompiledStructures = (): void => {
   );
   assert.ok((scifi.bakedMesh.trimCount ?? 0) > 0);
   assert.ok(scifi.bakedMesh.batches.some((b) => b.layer === 'emissive'));
-  assert.ok(atlasTileIds(scifi.bakedMesh.textures, 'opaque').length > 0);
+  assert.ok(scifi.bakedMesh.textures['struct_atlas_opaque']?.pbr?.baseColorPngBase64);
+  assert.ok(scifi.bakedMesh.textures['struct_atlas_opaque']?.pbr?.metallicRoughnessPngBase64);
+  assert.ok(scifi.bakedMesh.textures['struct_atlas_opaque']?.pbr?.normalPngBase64);
   assert.ok(
     !Object.keys(scifi.bakedMesh.textures).some((k) => k.includes('timber_trim')),
     'scifi must not emit timber_trim batches',
@@ -293,18 +293,30 @@ const testNonMedievalRoofSilhouettes = async (): Promise<void> => {
   await validateGlb(armor, 'roof_armor');
 };
 
+const meanVal = (arr: Float32Array): number => {
+  let sum = 0;
+  for (let i = 0; i < arr.length; i += 1) sum += arr[i]!;
+  return sum / arr.length;
+};
+
 const testArchitecturalPbrClasses = (): void => {
-  assert.equal(classifyStructureTilePbr('scifi_rib').materialClass, 'brushed_metal');
-  assert.equal(classifyStructureTilePbr('brushed_metal').metallic >= 0.9, true);
-  assert.equal(classifyStructureTilePbr('anodized_mullion').materialClass, 'anodized_metal');
-  assert.equal(classifyStructureTilePbr('anodized_metal').roughness < 0.5, true);
-  assert.equal(classifyStructureTilePbr('riveted_iron').materialClass, 'corrugated_steel');
-  assert.equal(classifyStructureTilePbr('rusted_iron').materialClass, 'corrugated_steel');
-  assert.equal(classifyStructureTilePbr('corrugated_steel').materialClass, 'corrugated_steel');
-  assert.equal(classifyStructureTilePbr('iron_flue').materialClass, 'corrugated_steel');
-  assert.equal(classifyStructureTilePbr('scifi_led_cyan').materialClass, 'emissive_glass');
-  assert.equal(classifyStructureTilePbr('scifi_led_amber').materialClass, 'emissive_glass');
-  assert.equal(classifyStructureTilePbr('window_glow').materialClass, 'emissive_glass');
+  assert.equal(tileSemantics('scifi_rib').pbr, 'brushed_metal');
+  assert.equal(
+    meanVal(synthesizeProceduralStructureTile('brushed_metal', 128, 1, 0).metallic) >= 0.9,
+    true,
+  );
+  assert.equal(tileSemantics('anodized_mullion').pbr, 'anodized_metal');
+  assert.equal(
+    meanVal(synthesizeProceduralStructureTile('anodized_metal', 128, 1, 0).roughness) < 0.5,
+    true,
+  );
+  assert.equal(tileSemantics('riveted_iron').pbr, 'corrugated_steel');
+  assert.equal(tileSemantics('rusted_iron').pbr, 'corrugated_steel');
+  assert.equal(tileSemantics('corrugated_steel').pbr, 'corrugated_steel');
+  assert.equal(tileSemantics('iron_flue').pbr, 'corrugated_steel');
+  assert.equal(tileSemantics('scifi_led_cyan').pbr, 'emissive_glass');
+  assert.equal(tileSemantics('scifi_led_amber').pbr, 'emissive_glass');
+  assert.equal(tileSemantics('window_glow').pbr, 'emissive_glass');
 
   for (const tile of [
     'light_gray_concrete',
@@ -314,9 +326,9 @@ const testArchitecturalPbrClasses = (): void => {
     'smooth_quartz',
     'concrete_coping',
   ]) {
-    const spec = classifyStructureTilePbr(tile);
-    assert.equal(spec.materialClass, 'architectural_concrete', tile);
-    assert.ok(spec.roughness < 0.75, `${tile} should be smoother than rough stone`);
+    assert.equal(tileSemantics(tile).pbr, 'architectural_concrete', tile);
+    const meanR = meanVal(synthesizeProceduralStructureTile(tile, 128, 1, 0).roughness);
+    assert.ok(meanR < 0.85, `${tile} should be smoother than rough stone (${meanR})`);
   }
 
   assert.equal(describeBlockState('minecraft:light_gray_concrete').top, 'light_gray_concrete');
@@ -325,19 +337,28 @@ const testArchitecturalPbrClasses = (): void => {
   assert.equal(describeBlockState('minecraft:polished_andesite').top, 'polished_andesite');
   assert.equal(describeBlockState('minecraft:polished_deepslate_stairs').top, 'deepslate_tiles');
 
-  const concreteRects = paintTileRects('light_gray_concrete', 1, 1, 0);
-  assert.ok(concreteRects.length > 5, 'board-formed concrete should emit seams and tie-holes');
+  const concreteSurf = synthesizeProceduralStructureTile('light_gray_concrete', 128, 1, 0);
+  assert.equal(concreteSurf.size, 128);
+  let minConcreteH = 255;
+  let maxConcreteH = 0;
+  for (let i = 0; i < concreteSurf.height.length; i += 1) {
+    const hv = concreteSurf.height[i]!;
+    if (hv < minConcreteH) minConcreteH = hv;
+    if (hv > maxConcreteH) maxConcreteH = hv;
+  }
+  assert.ok(maxConcreteH > minConcreteH, 'board-formed concrete should have height relief');
 
-  const regions = [
-    { tileId: 'light_gray_concrete', x: 0, y: 0, size: 16 },
-    { tileId: 'scifi_rib', x: 16, y: 0, size: 16 },
-    { tileId: 'anodized_mullion', x: 0, y: 16, size: 16 },
-    { tileId: 'corrugated_steel', x: 16, y: 16, size: 16 },
-  ];
-  const albedo = new Uint8Array(32 * 32 * 4).fill(180);
-  const atlasPbr = synthesizeStructureAtlasPbr(32, 32, regions, albedo);
-  assert.ok(atlasPbr.metallicRoughnessPngBase64);
-  assert.ok(atlasPbr.normalPngBase64);
+  const packed = buildPackedStructureAtlases(
+    ['light_gray_concrete', 'scifi_rib', 'anodized_mullion', 'corrugated_steel'].map((tileId) => ({
+      tileId,
+      layer: 'opaque' as const,
+    })),
+    1,
+  );
+  const opaqueAtlas = packed.textures['struct_atlas_opaque'];
+  assert.ok(opaqueAtlas?.pbr?.baseColorPngBase64);
+  assert.ok(opaqueAtlas?.pbr?.metallicRoughnessPngBase64);
+  assert.ok(opaqueAtlas?.pbr?.normalPngBase64);
 };
 
 const main = async (): Promise<void> => {

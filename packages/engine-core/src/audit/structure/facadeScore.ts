@@ -101,6 +101,7 @@ export const analyzeFacade = (
   topCoverY: Int16Array,
   interiorMask: Uint8Array,
   trimCount = 0,
+  articulatedGables?: readonly string[],
 ): FacadeStats => {
   const w = grid.size[0];
   const h = grid.size[1];
@@ -131,7 +132,13 @@ export const analyzeFacade = (
     heightVariance: sil.heightVariance,
     exteriorAccents: acc.exteriorAccents,
     framingBlocks: acc.framingBlocks,
-    blankWall: analyzeBlankExteriorWalls(grid, paletteMeta, interiorMask, trimCount),
+    blankWall: analyzeBlankExteriorWalls(
+      grid,
+      paletteMeta,
+      interiorMask,
+      trimCount,
+      articulatedGables,
+    ),
   };
 };
 

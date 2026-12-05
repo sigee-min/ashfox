@@ -185,6 +185,7 @@ export interface StructureBakedMesh {
   readonly rawFaceCount: number;
   readonly mergedQuadCount: number;
   readonly trimCount?: number;
+  readonly articulatedGables?: readonly string[];
 }
 
 export interface StructureLodLevels {

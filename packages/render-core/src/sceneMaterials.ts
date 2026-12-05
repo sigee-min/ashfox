@@ -350,8 +350,18 @@ export const createStructurePbrMap = (
   return map;
 };
 
-/** Materializes a repeatable nearest-filtered CanvasTexture for StructureBakedMesh batches. */
+/** Materializes a repeatable nearest-filtered texture for StructureBakedMesh batches. */
 export const createStructureTextureMap = (texture: TextureAsset): THREE.Texture => {
+  if (texture.pbr?.baseColorPngBase64) {
+    const decoded = decodePngBase64Rgba(texture.pbr.baseColorPngBase64);
+    if (!decoded) {
+      throw new Error(`Structure texture "${texture.name}" baseColor map could not be decoded.`);
+    }
+    const map = new THREE.DataTexture(decoded.rgba, decoded.width, decoded.height);
+    map.colorSpace = texture.colorSpace === 'srgb' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    configureStructureMap(map, texture);
+    return map;
+  }
   const canvas = window.document.createElement('canvas');
   canvas.width = Math.max(1, texture.width);
   canvas.height = Math.max(1, texture.height);

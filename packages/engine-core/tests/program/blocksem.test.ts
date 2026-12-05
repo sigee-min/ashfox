@@ -21,7 +21,7 @@ import {
 import { solidBlockForStair } from '../../src/compiler/structure/tiles/stairSolid';
 import type { StructureGrid } from '../../src/compiler/structure/contract';
 import { buildPlayableStructureMeta } from '../../src/compiler/structure/meta/playableMeta';
-import { PAINTED_TILE_IDS } from '../../src/compiler/structure/tiles/tiles';
+import { STRUCTURE_TILE_IDS } from '../../src/textures/procedural/structure';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -72,7 +72,7 @@ ${palette}
 
 // The tile catalog is closed both ways: painted <=> has semantics.
 {
-  assert.deepEqual([...knownTileIds()].sort(), [...PAINTED_TILE_IDS].sort());
+  assert.deepEqual([...knownTileIds()].sort(), [...STRUCTURE_TILE_IDS].sort());
   for (const id of knownTileIds()) {
     const sem = tileSemantics(id);
     if (/metal|steel/.test(sem.pbr)) assert.equal(sem.material, 'metal', id);

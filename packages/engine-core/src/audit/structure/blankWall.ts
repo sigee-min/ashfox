@@ -1,5 +1,6 @@
 import type { CardinalFacing } from '../../project/structure/contract';
 import type { StructureGrid } from '../../compiler/structure/contract';
+import { detectBlankGable } from './blankGable';
 import type { PaletteStateMeta } from './paletteMeta';
 
 export interface BlankWallSummary {
@@ -11,6 +12,7 @@ export interface BlankWallSummary {
   readonly direction: CardinalFacing;
   readonly material: string;
   readonly isLightMonotone: boolean;
+  readonly isBlankGable?: boolean;
 }
 
 interface WallDirAxis {
@@ -364,40 +366,79 @@ const findComponentRect = (
 };
 
 const scoreCandidate = (cand: BlankWallSummary): number =>
-  (cand.exceeded ? 10_000 : 0) + (cand.isLightMonotone ? 500 : 0) + cand.rectArea * 10 + cand.area;
+  (cand.exceeded ? 10_000 : 0) +
+  (cand.isBlankGable ? 1_500 : 0) +
+  (cand.isLightMonotone ? 500 : 0) +
+  cand.rectArea * 10 +
+  cand.area;
 
-const scanSliceWorst = (
-  axis: WallDirAxis,
-  uLen: number,
-  h: number,
-  buf: SliceBuffers,
-  hasTrimArticulation: boolean,
-  worst: BlankWallSummary,
+interface BlankEvalCtx {
+  readonly grid: StructureGrid;
+  readonly paletteMeta: readonly PaletteStateMeta[];
+  readonly axis: WallDirAxis;
+  readonly v: number;
+  readonly uLen: number;
+  readonly buf: SliceBuffers;
+  readonly hasTrimArticulation: boolean;
+  readonly articulatedSet: ReadonlySet<string>;
+}
+
+const evaluateBlankComponent = (
+  c: BlankEvalCtx,
+  comp: CompBounds,
+  isLight: boolean,
+  material: string,
 ): BlankWallSummary => {
+  const g = detectBlankGable(
+    c.grid,
+    c.paletteMeta,
+    c.axis,
+    c.v,
+    c.uLen,
+    c.buf.nearOpen,
+    comp.minY,
+    comp.maxY,
+    comp.cells,
+    c.articulatedSet,
+  );
+  const rule = {
+    isLight,
+    hasOpening: comp.hasOpening,
+    compArea: comp.area,
+    hasTrimArticulation: c.hasTrimArticulation,
+  };
+  const rect = canComponentViolate(comp, isLight)
+    ? findComponentRect(c.buf, comp, c.uLen, rule)
+    : { area: 0, w: 0, h: 0 };
+  const rectBad = isBlankViolation(
+    isLight,
+    comp.hasOpening,
+    comp.area,
+    rect,
+    c.hasTrimArticulation,
+  );
+  const useG = g !== null && g.area > rect.area;
+  return {
+    exceeded: rectBad || g !== null,
+    area: useG ? g.area : comp.area,
+    rectArea: useG ? g.area : rect.area,
+    rectW: useG ? g.w : rect.w,
+    rectH: useG ? g.h : rect.h,
+    direction: c.axis.dir,
+    material,
+    isLightMonotone: isLight,
+    ...(g !== null ? { isBlankGable: true } : {}),
+  };
+};
+
+const scanSliceWorst = (c: BlankEvalCtx, h: number, worst: BlankWallSummary): BlankWallSummary => {
   let best = worst;
-  for (let i = uLen; i < uLen * h; i += 1) {
-    if (!buf.groups[i] || buf.seen[i] === 1) continue;
-    const isLight = buf.isLight[i] === 1;
-    const material = buf.groups[i]!;
-    const comp = floodComponent(i, uLen, h, buf);
-    const rect = canComponentViolate(comp, isLight)
-      ? findComponentRect(buf, comp, uLen, {
-          isLight,
-          hasOpening: comp.hasOpening,
-          compArea: comp.area,
-          hasTrimArticulation,
-        })
-      : { area: 0, w: 0, h: 0 };
-    const cand: BlankWallSummary = {
-      exceeded: isBlankViolation(isLight, comp.hasOpening, comp.area, rect, hasTrimArticulation),
-      area: comp.area,
-      rectArea: rect.area,
-      rectW: rect.w,
-      rectH: rect.h,
-      direction: axis.dir,
-      material,
-      isLightMonotone: isLight,
-    };
+  for (let i = c.uLen; i < c.uLen * h; i += 1) {
+    if (!c.buf.groups[i] || c.buf.seen[i] === 1) continue;
+    const isLight = c.buf.isLight[i] === 1;
+    const material = c.buf.groups[i]!;
+    const comp = floodComponent(i, c.uLen, h, c.buf);
+    const cand = evaluateBlankComponent(c, comp, isLight, material);
     if (scoreCandidate(cand) > scoreCandidate(best)) best = cand;
   }
   return best;
@@ -412,8 +453,10 @@ export const analyzeBlankExteriorWalls = (
   paletteMeta: readonly PaletteStateMeta[],
   interiorMask: Uint8Array,
   trimCount = 0,
+  articulatedGables?: readonly string[],
 ): BlankWallSummary => {
   const hasTrimArticulation = trimCount >= 20;
+  const articulatedSet = new Set(articulatedGables ?? []);
   const [w, h, d] = grid.size;
   let worst: BlankWallSummary = {
     exceeded: false,
@@ -431,7 +474,11 @@ export const analyzeBlankExteriorWalls = (
     const buf = createSliceBuffers(uLen * h);
     for (let v = 0; v < vLen; v += 1) {
       if (!fillSlice(grid, paletteMeta, interiorMask, axis, v, uLen, h, buf)) continue;
-      worst = scanSliceWorst(axis, uLen, h, buf, hasTrimArticulation, worst);
+      worst = scanSliceWorst(
+        { grid, paletteMeta, axis, v, uLen, buf, hasTrimArticulation, articulatedSet },
+        h,
+        worst,
+      );
     }
   }
   return worst;
