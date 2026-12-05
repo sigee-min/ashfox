@@ -13,10 +13,10 @@
   "packageName": "models",
   "entryName": "goblin_raider",
   "entryPath": "assets/models/goblin_raider.ashfox",
-  "workspaceHash": "sha256:673b5f40f64606aa2f88f06557eb2bf797560e7bd6944c0378cd87d2ca518219",
+  "workspaceHash": "sha256:87b4b074bfeb181bb483122b1d5382a0d26e50bf69481f6473dfb9f6f5961bdc",
   "closureHash": "sha256:4535e631faf591a83333c490bd6f0ff465699b5ea583d35331cdf94da157fffd",
-  "buildKey": "sha256:80c9766cd720b52a1cdb1aa76125fe81106ecb9b1333a0f9efc8f75d16ca5268",
-  "compilerFingerprint": "ashfox-asset-compiler:sha256:ee2649beacc54a6c138c94ec8ee5783ddec05b5b2d8f87e4bc4efcf909037abf",
+  "buildKey": "sha256:5317a752ccc81251460abe69d7cb1a284dfea3b22abcf337083e941597c81499",
+  "compilerFingerprint": "ashfox-asset-compiler:sha256:f03302f8e90b3f69bf70e723a269084c850424ea327a2402d76d063e9f32ca01",
   "productHash": "sha256:1221ea9e411e89457cdeefb96ff4b71ef88515caff601ce06d1b3b674597812a",
   "textures": [
     {
