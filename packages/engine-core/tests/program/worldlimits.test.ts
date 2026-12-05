@@ -3,6 +3,7 @@ import { compileWorld } from '../../src/compiler/world';
 import { chunkLodBlockSizes } from '../../src/export/targets/gltf/world/worldBorder';
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
+import { decodePrimitive, parseGlb } from './blockglb';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import {
   WORLD_TERRAIN_SIZE_MAX,
@@ -76,98 +77,68 @@ assert.ok(
 assert.equal(worldHorizonOuterHalf(256, 64), 2048);
 assert.equal(worldHorizonOuterHalf(384, 64), 2048);
 const horizonGlb = buildWorldHorizonGlb(tall);
-const glbJsonLen = new DataView(horizonGlb.buffer, horizonGlb.byteOffset, 16).getUint32(12, true);
-const glbDoc = JSON.parse(
-  Buffer.from(horizonGlb.buffer, horizonGlb.byteOffset + 20, glbJsonLen).toString('utf8'),
-) as {
-  meshes: { primitives: { attributes: { POSITION: number } }[] }[];
-  accessors: { min?: number[]; max?: number[] }[];
-};
-assert.ok(glbDoc.meshes.length <= 2, `horizon meshes ${glbDoc.meshes.length} exceed 2 draw calls`);
-const posAcc = glbDoc.accessors[glbDoc.meshes[0]!.primitives[0]!.attributes.POSITION!]!;
+const tallParsed = parseGlb(horizonGlb);
+const tallMesh = decodePrimitive(tallParsed.doc, tallParsed.bin, tallParsed.doc.nodes[0]!, 0);
 assert.ok(
-  (posAcc.min?.[0] ?? 0) <= -2000 && (posAcc.max?.[0] ?? 0) >= 2000,
-  'outer horizon X < 2km',
+  tallParsed.doc.meshes.length <= 2,
+  `horizon meshes ${tallParsed.doc.meshes.length} exceed 2 draw calls`,
 );
-assert.ok(
-  (posAcc.min?.[2] ?? 0) <= -2000 && (posAcc.max?.[2] ?? 0) >= 2000,
-  'outer horizon Z < 2km',
-);
+let [minX, maxX, minZ, maxZ] = [Infinity, -Infinity, Infinity, -Infinity];
+for (let i = 0; i < tallMesh.positions.length; i += 3) {
+  minX = Math.min(minX, tallMesh.positions[i]!);
+  maxX = Math.max(maxX, tallMesh.positions[i]!);
+  minZ = Math.min(minZ, tallMesh.positions[i + 2]!);
+  maxZ = Math.max(maxZ, tallMesh.positions[i + 2]!);
+}
+assert.ok(minX <= -2000 && maxX >= 2000, 'outer horizon X < 2km');
+assert.ok(minZ <= -2000 && maxZ >= 2000, 'outer horizon Z < 2km');
 
 // Outer horizon ring boundaries (16->32m and 32->64m) stitch every vertical step without holes.
 const alpine = compileWorld(
   parseWorldSource(world('size = 384u; chunk_size = 64u;', region('210')), 'alpine.ashfox'),
 );
 const alpineGlb = buildWorldHorizonGlb(alpine);
-const alpineJsonLen = new DataView(alpineGlb.buffer, alpineGlb.byteOffset, 16).getUint32(12, true);
-const glbBinStart = 20 + alpineJsonLen + 8;
-const fullDoc = JSON.parse(
-  Buffer.from(alpineGlb.buffer, alpineGlb.byteOffset + 20, alpineJsonLen).toString('utf8'),
-) as {
-  bufferViews: { byteOffset?: number; byteLength: number; byteStride?: number }[];
-  accessors: { bufferView: number; byteOffset?: number; count: number; componentType: number }[];
-  meshes: { primitives: { attributes: { POSITION: number }; indices: number }[] }[];
-};
-const prim0 = fullDoc.meshes[0]!.primitives[0]!;
-const posAcc0 = fullDoc.accessors[prim0.attributes.POSITION]!;
-const posBv = fullDoc.bufferViews[posAcc0.bufferView]!;
-const posStride = (posBv.byteStride ?? 12) / 4;
-const posOff = glbBinStart + (posBv.byteOffset ?? 0) + (posAcc0.byteOffset ?? 0);
-const hPos = new Float32Array(
-  alpineGlb.buffer.slice(
-    alpineGlb.byteOffset + posOff,
-    alpineGlb.byteOffset + posOff + posBv.byteLength,
-  ),
+const alpineParsed = parseGlb(alpineGlb);
+const alpineMesh = decodePrimitive(
+  alpineParsed.doc,
+  alpineParsed.bin,
+  alpineParsed.doc.nodes[0]!,
+  0,
 );
-const idxAcc = fullDoc.accessors[prim0.indices]!;
-const idxBv = fullDoc.bufferViews[idxAcc.bufferView]!;
-const idxOff = glbBinStart + (idxBv.byteOffset ?? 0) + (idxAcc.byteOffset ?? 0);
-const hIdx =
-  idxAcc.componentType === 5125
-    ? new Uint32Array(
-        alpineGlb.buffer.slice(
-          alpineGlb.byteOffset + idxOff,
-          alpineGlb.byteOffset + idxOff + idxAcc.count * 4,
-        ),
-      )
-    : new Uint16Array(
-        alpineGlb.buffer.slice(
-          alpineGlb.byteOffset + idxOff,
-          alpineGlb.byteOffset + idxOff + idxAcc.count * 2,
-        ),
-      );
+const hPos = alpineMesh.positions;
+const hIdx = alpineMesh.indices;
 const topCols: { x0: number; x1: number; z0: number; z1: number; y: number }[] = [];
 const wallsAtX: { x: number; z0: number; z1: number; y0: number; y1: number }[] = [];
 for (let i = 0; i < hIdx.length; i += 3) {
-  const a = hIdx[i]! * posStride;
-  const b = hIdx[i + 1]! * posStride;
-  const c = hIdx[i + 2]! * posStride;
-  const minX = Math.min(hPos[a]!, hPos[b]!, hPos[c]!);
-  const maxX = Math.max(hPos[a]!, hPos[b]!, hPos[c]!);
-  const minY = Math.min(hPos[a + 1]!, hPos[b + 1]!, hPos[c + 1]!);
-  const maxY = Math.max(hPos[a + 1]!, hPos[b + 1]!, hPos[c + 1]!);
-  const minZ = Math.min(hPos[a + 2]!, hPos[b + 2]!, hPos[c + 2]!);
-  const maxZ = Math.max(hPos[a + 2]!, hPos[b + 2]!, hPos[c + 2]!);
-  if (Math.abs(maxY - minY) < 1e-4 && maxX - minX >= 15) {
-    topCols.push({ x0: minX, x1: maxX, z0: minZ, z1: maxZ, y: minY });
-  } else if (Math.abs(maxX - minX) < 1e-4 && maxY - minY > 1e-3 && maxZ - minZ >= 15) {
-    wallsAtX.push({ x: minX, z0: minZ, z1: maxZ, y0: minY, y1: maxY });
+  const a = hIdx[i]! * 3;
+  const b = hIdx[i + 1]! * 3;
+  const c = hIdx[i + 2]! * 3;
+  const tMinX = Math.min(hPos[a]!, hPos[b]!, hPos[c]!);
+  const tMaxX = Math.max(hPos[a]!, hPos[b]!, hPos[c]!);
+  const tMinY = Math.min(hPos[a + 1]!, hPos[b + 1]!, hPos[c + 1]!);
+  const tMaxY = Math.max(hPos[a + 1]!, hPos[b + 1]!, hPos[c + 1]!);
+  const tMinZ = Math.min(hPos[a + 2]!, hPos[b + 2]!, hPos[c + 2]!);
+  const tMaxZ = Math.max(hPos[a + 2]!, hPos[b + 2]!, hPos[c + 2]!);
+  if (Math.abs(tMaxY - tMinY) < 1e-2 && tMaxX - tMinX >= 15) {
+    topCols.push({ x0: tMinX, x1: tMaxX, z0: tMinZ, z1: tMaxZ, y: tMinY });
+  } else if (Math.abs(tMaxX - tMinX) < 1e-2 && tMaxY - tMinY > 1e-2 && tMaxZ - tMinZ >= 15) {
+    wallsAtX.push({ x: tMinX, z0: tMinZ, z1: tMaxZ, y0: tMinY, y1: tMaxY });
   }
 }
 for (const seamX of [256, 320]) {
-  const left = topCols.filter((c) => Math.abs(c.x1 - seamX) < 1e-3 && c.z0 >= -192 && c.z1 <= 192);
-  const right = topCols.filter((c) => Math.abs(c.x0 - seamX) < 1e-3 && c.z0 >= -192 && c.z1 <= 192);
-  const seamWalls = wallsAtX.filter((w) => Math.abs(w.x - seamX) < 1e-3);
+  const left = topCols.filter((c) => Math.abs(c.x1 - seamX) < 0.15 && c.z0 >= -193 && c.z1 <= 193);
+  const right = topCols.filter((c) => Math.abs(c.x0 - seamX) < 0.15 && c.z0 >= -193 && c.z1 <= 193);
+  const seamWalls = wallsAtX.filter((w) => Math.abs(w.x - seamX) < 0.15);
   assert.ok(left.length > 0 && right.length > 0, `expected columns flanking seam x=${seamX}`);
   for (const lc of left) {
-    const rc = right.find((r) => r.z0 <= lc.z0 + 1e-3 && r.z1 >= lc.z1 - 1e-3)!;
+    const rc = right.find((r) => r.z0 <= lc.z0 + 0.15 && r.z1 >= lc.z1 - 0.15)!;
     assert.ok(rc, `missing coarse neighbor across seam x=${seamX}`);
-    if (Math.abs(lc.y - rc.y) > 1e-3) {
+    if (Math.abs(lc.y - rc.y) > 0.15) {
       const yLo = Math.min(lc.y, rc.y);
       const yHi = Math.max(lc.y, rc.y);
       const sealed = seamWalls.some(
         (w) =>
-          w.z0 <= lc.z0 + 1e-3 && w.z1 >= lc.z1 - 1e-3 && w.y0 <= yLo + 1e-3 && w.y1 >= yHi - 1e-3,
+          w.z0 <= lc.z0 + 0.15 && w.z1 >= lc.z1 - 0.15 && w.y0 <= yLo + 0.15 && w.y1 >= yHi - 0.15,
       );
       assert.ok(sealed, `gap at seam x=${seamX} z=[${lc.z0},${lc.z1}] y=[${yLo},${yHi}]`);
     }

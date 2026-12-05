@@ -212,7 +212,7 @@ const runMeshAndHorizonChecks = (): void => {
     ) {
       caveWallCount += 1;
     }
-    if (my >= 9 && my <= 13 && Math.abs(mx - 20) < 0.2 && Math.abs(mz) < 3 && nx < -0.8) {
+    if (my >= 9 && my <= 13 && mx >= 19.5 && mx <= 23.5 && Math.abs(mz) < 3 && nx < -0.8) {
       caveEndCapCount += 1;
     }
   }
@@ -253,6 +253,11 @@ const runSkylightCheck = (): void => {
     'terrain { size = 64u; chunk_size = 64u; seed = 4; hydrology { rivers = 0; lakes = false; } } region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 14; climate = temperate; blend = 0; }',
   );
   const baseSkyMesh = buildVoxelRegionMesh(flatWorld, -32, -32, 64, 1).terrain;
+  const relitWorld = quickWorld(
+    'sky_flat_relit',
+    'terrain { size = 64u; chunk_size = 64u; seed = 4; hydrology { rivers = 0; lakes = false; } } atmosphere { sun_elevation = 55deg; sun_azimuth = 45deg; } region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 14; climate = temperate; blend = 0; }',
+  );
+  const relitMesh = buildVoxelRegionMesh(relitWorld, -32, -32, 64, 1).terrain;
   const darkSky = new Float32Array(flatWorld.heightfield.skylight);
   for (let i = 0; i < Math.floor(darkSky.length / 2); i += 1) darkSky[i] = 0.25;
   const shadedWorld = {
@@ -268,8 +273,17 @@ const runSkylightCheck = (): void => {
     );
   assert.equal(
     meshHash(baseSkyMesh),
-    meshHash(shadedSkyMesh),
-    'sky visibility is lighting: it must not reach terrain geometry, UVs or merges',
+    meshHash(relitMesh),
+    'dynamic sun lighting must not reach terrain geometry, UVs or merges',
+  );
+  const baseUv1 = baseSkyMesh.uv1 ?? [];
+  const shadedUv1 = shadedSkyMesh.uv1 ?? [];
+  assert.ok(baseUv1.length > 0 && shadedUv1.length > 0, 'baked skylight populates TEXCOORD_1');
+  let minShadedAo = 1;
+  for (let i = 0; i < shadedUv1.length; i += 2) minShadedAo = Math.min(minShadedAo, shadedUv1[i]!);
+  assert.ok(
+    minShadedAo < 0.4,
+    `baked sky visibility darkens TEXCOORD_1.x (got min=${minShadedAo})`,
   );
 
   // Verify two stacked disjoint caves preserve solid rock between Y=8..14 on an intersecting riser

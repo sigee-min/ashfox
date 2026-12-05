@@ -15,16 +15,15 @@ interface AtlasSlotSpec {
 
 export interface TerrainPbrAtlas {
   readonly baseColorPng: Uint8Array;
+  /** ORMH texture packing: R = AO, G = Roughness, B = Metallic, A = Height (for POM). */
   readonly metallicRoughnessPng: Uint8Array;
   readonly normalPng: Uint8Array;
-  readonly heightPng: Uint8Array;
 }
 
 export interface TerrainAtlasRaw {
   readonly baseRgba: Uint8Array;
   readonly mrRgba: Uint8Array;
   readonly normRgba: Uint8Array;
-  readonly heightRgba: Uint8Array;
   /** Per slot: mean albedo, averaged in linear light and encoded back to sRGB bytes. */
   readonly albedoSrgb: readonly AtlasRgb[];
 }
@@ -42,11 +41,7 @@ const SRGB_TO_LINEAR_LUT = Float64Array.from({ length: 256 }, (_, c) =>
   srgbChannelToLinear(c / 255),
 );
 
-export const srgbByteToLinear = (c: number): number =>
-  SRGB_TO_LINEAR_LUT[c] ?? srgbChannelToLinear(c / 255);
-
-/** Encodes a linear [0, 1] channel as an sRGB byte. */
-export const linearToSrgbByte = (c: number): number => Math.round(linearChannelToSrgb(c) * 255);
+const linearToSrgbByte = (c: number): number => Math.round(linearChannelToSrgb(c) * 255);
 
 const buildTintByteLut = (tint: number): Uint8Array =>
   Uint8Array.from({ length: 256 }, (_, c) => linearToSrgbByte(SRGB_TO_LINEAR_LUT[c]! * tint));
@@ -70,16 +65,11 @@ const writeAtlasTexel = (
   raw.mrRgba[dst] = Math.round(clamp01(surface.ao[p]!) * 255);
   raw.mrRgba[dst + 1] = Math.round(Math.max(0.04, Math.min(1, surface.roughness[p]!)) * 255);
   raw.mrRgba[dst + 2] = Math.round(clamp01(source.metallic) * 255);
-  raw.mrRgba[dst + 3] = 255;
+  raw.mrRgba[dst + 3] = Math.round(clamp01(surface.height[p]!) * 255);
   raw.normRgba[dst] = packUnit(source.normals[p * 3]!);
   raw.normRgba[dst + 1] = packUnit(source.normals[p * 3 + 1]!);
   raw.normRgba[dst + 2] = packUnit(source.normals[p * 3 + 2]!);
   raw.normRgba[dst + 3] = 255;
-  const hByte = Math.round(clamp01(surface.height[p]!) * 255);
-  raw.heightRgba[dst] = hByte;
-  raw.heightRgba[dst + 1] = hByte;
-  raw.heightRgba[dst + 2] = hByte;
-  raw.heightRgba[dst + 3] = 255;
 };
 
 const isSlotInterior = (spec: TerrainAtlasSpec, sx: number, sy: number): boolean =>
@@ -150,7 +140,6 @@ export const renderTerrainAtlasRaw = (
     baseRgba: new Uint8Array(byteLen),
     mrRgba: new Uint8Array(byteLen),
     normRgba: new Uint8Array(byteLen),
-    heightRgba: new Uint8Array(byteLen),
   };
   const sources = new Map<string, AtlasSource>();
   for (const tile of tiles) {
@@ -168,7 +157,7 @@ export const renderTerrainAtlasRaw = (
 /** Encodes raw atlas RGBA sheets into canonical PNG bytes. */
 export const encodeTerrainAtlasPngs = (
   spec: TerrainAtlasSpec,
-  raw: Pick<TerrainAtlasRaw, 'baseRgba' | 'mrRgba' | 'normRgba' | 'heightRgba'>,
+  raw: Pick<TerrainAtlasRaw, 'baseRgba' | 'mrRgba' | 'normRgba'>,
 ): TerrainPbrAtlas => ({
   baseColorPng: encodeCanonicalPng(
     createCanonicalTextureRaster(spec.width, spec.height, raw.baseRgba),
@@ -178,8 +167,5 @@ export const encodeTerrainAtlasPngs = (
   ),
   normalPng: encodeCanonicalPng(
     createCanonicalTextureRaster(spec.width, spec.height, raw.normRgba),
-  ),
-  heightPng: encodeCanonicalPng(
-    createCanonicalTextureRaster(spec.width, spec.height, raw.heightRgba),
   ),
 });

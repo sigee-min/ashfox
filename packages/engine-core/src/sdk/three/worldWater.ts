@@ -201,9 +201,11 @@ void main() {
   float depth = uHasDepth > 0.5 ? max(vDepth, 0.0) : 2.2;
   vec3 surfN = normalize(vWorldNormal);
   float isVertical = 1.0 - abs(surfN.y);
-  vec2 activeUv = vUv;
   vec2 worldXZ = vWorldPos.xz;
   float activeTime = uTime * max(uFlowSpeed, 0.0);
+  float across = abs(surfN.x) > abs(surfN.z) ? vWorldPos.z : vWorldPos.x;
+  vec2 fallUv = vec2(across * 1.5, vWorldPos.y * 0.6 - activeTime * 2.8);
+  vec2 activeUv = mix(vUv, fallUv, isVertical);
   vec3 viewVec = cameraPosition - vWorldPos;
   float dist = length(viewVec);
   vec3 V = viewVec / max(dist, 0.0001);
@@ -213,7 +215,7 @@ void main() {
   float distNormFade = 1.0 / (1.0 + pow(dist / ${f(T.toksvigDistMeters)}, 1.35));
   vec3 rippleN;
   vec3 sparkleRippleN;
-  sampleFlowNormals(activeUv, worldXZ, vFlow, activeTime, rippleN, sparkleRippleN);
+  sampleFlowNormals(activeUv, worldXZ, mix(vFlow, vec2(0.0, -2.2), isVertical), activeTime, rippleN, sparkleRippleN);
   rippleN = normalize(mix(vec3(0.0, 1.0, 0.0), rippleN, distNormFade));
   sparkleRippleN = normalize(mix(vec3(0.0, 1.0, 0.0), sparkleRippleN, distNormFade * distNormFade));
 
@@ -221,7 +223,7 @@ void main() {
   vec3 refrRippleN = vec3(rippleN.x * refrGain, rippleN.y, rippleN.z * refrGain);
   vec3 slopeTiltedN = normalize(vec3(refrRippleN.x + surfN.x * 0.72, max(surfN.y, 0.25), refrRippleN.z + surfN.z * 0.72));
   vec3 slopeSparkleN = normalize(vec3(sparkleRippleN.x + surfN.x * 0.72, max(surfN.y, 0.25), sparkleRippleN.z + surfN.z * 0.72));
-  float vertBlend = clamp(isVertical * 0.85, 0.0, 1.0);
+  float vertBlend = clamp(isVertical * 0.22, 0.0, 0.22);
   vec3 N = normalize(mix(slopeTiltedN, surfN, vertBlend));
   vec3 NSparkle = normalize(mix(slopeSparkleN, surfN, vertBlend));
 
@@ -251,7 +253,8 @@ void main() {
 
   // 3. Schlick Fresnel (F0 = 0.02) + Planar Mirror Reflection with clean sky/IBL fallback
   float NdotV = max(dot(N, V), 0.02);
-  float fresnel = ${f(T.fresnelF0)} + (1.0 - ${f(T.fresnelF0)}) * pow(1.0 - NdotV, 5.0);
+  float effNdotV = mix(NdotV, max(NdotV, 0.42), isVertical);
+  float fresnel = ${f(T.fresnelF0)} + (1.0 - ${f(T.fresnelF0)}) * pow(1.0 - effNdotV, 5.0);
   vec3 reflDir = normalize(reflect(-V, N));
   vec3 skyReflCol = sampleSkyFallback(reflDir, L);
   vec3 reflCol = skyReflCol;
@@ -313,14 +316,15 @@ void main() {
   float shoreLace = shoreN1 * 0.52 + shoreN2 * 0.48;
   float shorePulse = ${f(T.shorePulseAmp)} * sin(activeTime * 1.9 + shoreN1 * 5.0);
   float shoreEdge = (1.0 - clamp(depth / ${f(T.shoreFoamMaxDepth)}, 0.0, 1.0)) * ${f(T.shoreEdgeBias)};
-  float shoreFoam = shoreBand * smoothstep(${f(T.shoreThresholdMin)}, ${f(T.shoreThresholdMax)}, shoreLace + shoreEdge + shorePulse);
+  float shoreCalmGate = (flowSpd < 0.25 && uWaveHeight < 0.4) ? 0.0 : 1.0;
+  float shoreFoam = shoreCalmGate * shoreBand * smoothstep(0.64, 0.90, shoreLace + shoreEdge + shorePulse);
 
-  float fallWave = smoothstep(0.35, 0.86, sin(vUv.y * 14.0 - activeTime * 5.2 + shoreN1 * 3.0) * 0.5 + 0.5);
-  float fallFoam = fallMask * (${f(T.fallBaseWeight)} + ${f(T.fallStreakWeight)} * fallWave * shoreN2);
+  float fallWave = smoothstep(0.35, 0.86, sin(fallUv.y * 8.0 + shoreN1 * 3.0) * 0.5 + 0.5);
+  float fallFoam = fallMask * (${f(T.fallBaseWeight)} + ${f(T.fallStreakWeight)} * fallWave * shoreN2) * 0.45;
   float foamScale = max(uFoamStrength, 0.0) / ${f(T.defaultFoamStrength)};
   float foam = clamp(max(max(shoreFoam, rapidsFoam), fallFoam) * foamScale, 0.0, 1.0) * (0.25 + 0.75 * distNormFade);
   vec3 finalCol = mix(litWater, vec3(${FOAM_RGB}), foam * ${f(T.peakFoamOpacity)});
-  float alpha = max(surfaceAlpha, foam * ${f(T.foamAlphaBoostMax)});
+  float alpha = mix(max(surfaceAlpha, foam * ${f(T.foamAlphaBoostMax)}), clamp(0.68 + foam * 0.14, 0.68, 0.82), fallMask);
 
   // 6. Underwater camera optics: Snell's window (~48.6 deg), total internal reflection & god rays
   if (uIsUnderwater > 0.001) {

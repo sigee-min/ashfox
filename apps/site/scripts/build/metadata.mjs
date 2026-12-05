@@ -54,7 +54,7 @@ ${locales.map((locale) => `${locale.prefix}/assets/*\n  Cache-Control: public, m
   Cache-Control: public, max-age=3600
 
 /media/*
-  Cache-Control: public, max-age=604800
+  Cache-Control: public, max-age=0, must-revalidate
 
 /media/catalog/*
   Cache-Control: public, max-age=0, must-revalidate

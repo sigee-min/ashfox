@@ -9,6 +9,7 @@ import { synthesizeProceduralTerrainTile } from '../../../../textures/procedural
 import { TERRAIN_TILE_PX, slotTileOrigin, terrainAtlasSpec } from './worldAtlasSpec';
 import {
   PROP_SURFACE_ROLES,
+  TERRAIN_TILE_FAMILIES,
   TILE_NORMAL_DEPTH_M,
   TILE_STD_MODULE,
   appendPropTileSurfaces,
@@ -19,13 +20,16 @@ import {
 } from './worldAtlasPbr';
 import {
   encodeTerrainAtlasPngs,
-  linearToSrgbByte,
   renderTerrainAtlasRaw,
-  srgbByteToLinear,
   type AtlasRgb,
   type TerrainAtlasRaw,
   type TerrainPbrAtlas,
 } from './worldAtlasCustom';
+import {
+  applyCliffWeatheringStreaks,
+  buildMossLipSurface,
+  enhanceLipUndercut,
+} from './worldAtlasLip';
 
 export const TERRAIN_ATLAS_TILES = [
   'grass_top',
@@ -46,6 +50,7 @@ export const TERRAIN_ATLAS_TILES = [
   'bridge_arch',
   'dirt',
   'dirt_path',
+  'moss_lip',
   'alpine_cliff',
   'alpine_cliff_b',
   'alpine_cliff_c',
@@ -85,7 +90,6 @@ const VARIANT_PHASES: readonly (readonly [number, number])[] = [
   [0.5, 0.5],
   [0.25, 0.75],
 ];
-const BLOCK_VARIANT_COUNT = VARIANT_PHASES.length;
 
 interface AtlasSlotEntry {
   readonly albedo: number;
@@ -160,14 +164,43 @@ interface CompiledTerrainTiles {
   readonly metallic: ReadonlyMap<string, number>;
 }
 
+const synthesizeSingleTile = (
+  tile: TerrainAtlasTile,
+  size: BlockTilePx,
+  surfaces: Map<string, TileSurface>,
+  metallic: Map<string, number>,
+): void => {
+  if (tile === 'moss_lip') {
+    const built = buildMossLipSurface(
+      surfaces.get('moss') ?? synthesizeProceduralTerrainTile('moss', size),
+      surfaces.get('dirt') ?? synthesizeProceduralTerrainTile('dirt', size),
+      0,
+    );
+    surfaces.set(tile, built);
+    metallic.set(tile, built.metallic);
+    return;
+  }
+  let surface = synthesizeProceduralTerrainTile(tile, size);
+  if (tile === 'grass_lip' || tile === 'snow_lip') {
+    surface = enhanceLipUndercut(surface, tile);
+  } else if (tile.startsWith('alpine_cliff')) {
+    const fam: readonly string[] = TERRAIN_TILE_FAMILIES.alpine_cliff;
+    surface = applyCliffWeatheringStreaks(surface, Math.max(0, fam.indexOf(tile)), fam.length);
+  } else if (tile.startsWith('dark_basalt')) {
+    const fam: readonly string[] = TERRAIN_TILE_FAMILIES.dark_basalt;
+    surface = applyCliffWeatheringStreaks(surface, Math.max(0, fam.indexOf(tile)), fam.length);
+  }
+  surfaces.set(tile, surface);
+  metallic.set(tile, surface.metallic);
+};
+
 const synthesizeTerrainTiles = (size: BlockTilePx = TERRAIN_TILE_PX): CompiledTerrainTiles => {
   const surfaces = new Map<string, TileSurface>();
   const metallic = new Map<string, number>();
   for (const tile of TERRAIN_ATLAS_TILES) {
-    const surface = synthesizeProceduralTerrainTile(tile, size);
-    surfaces.set(tile, surface);
-    metallic.set(tile, surface.metallic);
+    if (tile !== 'moss_lip') synthesizeSingleTile(tile, size, surfaces, metallic);
   }
+  synthesizeSingleTile('moss_lip', size, surfaces, metallic);
   appendPropTileSurfaces(surfaces, metallic, size);
   return { surfaces, metallic };
 };
@@ -270,70 +303,17 @@ export const ATLAS_ALBEDO_SLOT_COUNT = TERRAIN_ALBEDO_SLOTS.length;
 /** Albedo slot (base tile or biome albedo variant) every atlas slot draws its texels from. */
 export const ATLAS_SLOT_ALBEDO: Uint8Array = Uint8Array.from(ATLAS_SLOTS, (e) => e.albedo);
 
-/** Per albedo slot, the atlas slot of each hashed block variant (all equal without variants). */
-const VARIANT_SLOT_TABLE: Uint8Array = (() => {
-  const table = new Uint8Array(TERRAIN_ALBEDO_SLOTS.length * BLOCK_VARIANT_COUNT);
-  for (let albedo = 0; albedo < TERRAIN_ALBEDO_SLOTS.length; albedo += 1) {
-    const slots = ATLAS_SLOTS.flatMap((e, i) => (e.albedo === albedo ? [i] : []));
-    for (let v = 0; v < BLOCK_VARIANT_COUNT; v += 1) {
-      table[albedo * BLOCK_VARIANT_COUNT + v] = slots[v] ?? albedo;
-    }
-  }
-  return table;
-})();
-
-/** Atlas slot that renders `variant` (0..2) of an albedo slot. */
-export const atlasVariantSlot = (albedoSlot: number, variant: number): number =>
-  VARIANT_SLOT_TABLE[albedoSlot * BLOCK_VARIANT_COUNT + variant] ?? albedoSlot;
-
-/** Atlas slot index under an atlas `(u, v)` coordinate. */
-export const atlasSlotAtUv = (u: number, v: number): number => {
-  const cx = Math.max(0, Math.min(ATLAS_COLS - 1, Math.floor(u * ATLAS_COLS)));
-  const cy = Math.max(0, Math.min(ATLAS_ROWS - 1, Math.floor(v * ATLAS_ROWS)));
-  return Math.min(ATLAS_SLOT_COUNT - 1, cy * ATLAS_COLS + cx);
-};
-
 /** Mean albedo of an atlas slot as sRGB bytes (averaged in linear light). */
 export const atlasSlotAlbedoSrgb = (slotIdx: number): Rgb =>
   getAtlasRaw().albedoSrgb[slotIdx] ?? getAtlasRaw().albedoSrgb[0]!;
 
-const topFootprints = new Map<string, Uint8Array>();
-
-/**
- * Top face of one block of `slot`, box-filtered in linear light down to `texels x texels` sRGB
- * RGB bytes (row-major from the face's min corner, rows along +z): what the block shows from afar,
- * for the coarse-LOD macro texture.
- */
-export const atlasTopFootprint = (slot: number, texels: number): Uint8Array => {
-  const key = `${slot}|${texels}`;
-  const hit = topFootprints.get(key);
-  if (hit) return hit;
-  const { baseRgba } = getAtlasRaw();
-  const [ox, oy] = slotTileOrigin(TERRAIN_ATLAS_SPEC, slot);
-  const sum = new Float64Array(texels * texels * 3);
-  for (let py = 0; py < TILE_PX; py += 1) {
-    for (let px = 0; px < TILE_PX; px += 1) {
-      const src = ((oy + py) * ATLAS_W + ox + px) * 4;
-      const cell =
-        Math.floor((py * texels) / TILE_PX) * texels + Math.floor((px * texels) / TILE_PX);
-      for (let c = 0; c < 3; c += 1) {
-        sum[cell * 3 + c] = sum[cell * 3 + c]! + srgbByteToLinear(baseRgba[src + c]!);
-      }
-    }
-  }
-  const per = (TILE_PX / texels) ** 2;
-  const out = Uint8Array.from(sum, (v) => linearToSrgbByte(v / per));
-  topFootprints.set(key, out);
-  return out;
-};
-
-/** Mean roughness of an atlas slot's tile (the green channel of the metallic-roughness atlas). */
-export const atlasSlotRoughness = (slot: number): number => {
-  const { mrRgba } = getAtlasRaw();
-  const [ox, oy] = slotTileOrigin(TERRAIN_ATLAS_SPEC, slot);
-  let sum = 0;
-  for (let y = 0; y < TILE_PX; y += 1) {
-    for (let x = 0; x < TILE_PX; x += 1) sum += mrRgba[((oy + y) * ATLAS_W + ox + x) * 4 + 1]!;
-  }
-  return sum / (TILE_PX * TILE_PX * 255);
+/** Resolves the array layer slice and tile-local `(u, v)` from packed atlas sheet coordinates. */
+export const sheetUvToArrayLayer = (
+  u: number,
+  v: number,
+): { readonly layer: number; readonly uLocal: number; readonly vLocal: number } => {
+  const cx = Math.max(0, Math.min(ATLAS_COLS - 1, Math.floor(u * ATLAS_COLS)));
+  const cy = Math.max(0, Math.min(ATLAS_ROWS - 1, Math.floor(v * ATLAS_ROWS)));
+  const layer = Math.min(ATLAS_SLOT_COUNT - 1, cy * ATLAS_COLS + cx);
+  return { layer, uLocal: u * ATLAS_COLS - cx, vLocal: v * ATLAS_ROWS - cy };
 };

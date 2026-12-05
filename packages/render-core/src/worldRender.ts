@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { prepareAshfoxScene } from './glbPrepare';
 import { createWorldAtmosphere } from './worldAtmo';
@@ -60,6 +61,11 @@ const createWorldRenderer = (
 
 const createWorldGlbLoader = (): GLTFLoader => {
   const loader = new GLTFLoader();
+  // @types/three re-exports "meshoptimizer/decoder", unresolved under moduleResolution:"Node".
+  const decoder = (
+    MeshoptModule as { MeshoptDecoder?: Parameters<GLTFLoader['setMeshoptDecoder']>[0] }
+  ).MeshoptDecoder;
+  if (decoder) loader.setMeshoptDecoder(decoder);
   loader.setCrossOrigin('anonymous');
   if (typeof location !== 'undefined' && location.protocol === 'about:') {
     loader.register((parser) => {

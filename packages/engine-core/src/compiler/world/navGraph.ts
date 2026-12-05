@@ -230,9 +230,10 @@ const tryConnectNavPair = (
   }
   const dist = Math.hypot(b.position[0] - a.position[0], b.position[2] - a.position[2]);
   const limit = a.kind === 'bridge' || b.kind === 'bridge' ? 72 : 48;
+  const stepFactor = a.kind === 'bridge' || b.kind === 'bridge' ? 0.5 : 1;
   if (
     dist > limit ||
-    !isWalkableLink(ctx, a.position[0], a.position[2], b.position[0], b.position[2])
+    !isWalkableLink(ctx, a.position[0], a.position[2], b.position[0], b.position[2], stepFactor)
   )
     return;
   edges.push({

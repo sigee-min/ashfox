@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+
+if (typeof Worker !== 'undefined') {
+  MeshoptDecoder.useWorkers(Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 4) >> 1)));
+}
 
 const status = document.querySelector('#status');
 const asset = (manifest, id) => {
@@ -28,7 +33,9 @@ try {
   scene.add(light);
 
   const creature = asset(manifest, 'creature.griffin_boss');
-  const model = await new GLTFLoader().loadAsync(file(creature.model));
+  const model = await new GLTFLoader()
+    .setMeshoptDecoder(MeshoptDecoder)
+    .loadAsync(file(creature.model));
   model.scene.scale.setScalar(creature.unitsPerMeter);
   scene.add(model.scene);
   const bounds = new THREE.Box3().setFromObject(scene);

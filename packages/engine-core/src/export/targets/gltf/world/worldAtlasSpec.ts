@@ -48,10 +48,10 @@ export const terrainAtlasSpec = (tilePx: TerrainTilePx, slotCount: number): Terr
       best = { cols, rows };
     }
   }
-  const slotPx = tilePx * 2;
+  const slotPx = tilePx;
   return {
     tilePx,
-    gutterPx: tilePx / 2,
+    gutterPx: 0,
     slotPx,
     cols: best!.cols,
     rows: best!.rows,

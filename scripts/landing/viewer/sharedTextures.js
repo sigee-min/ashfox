@@ -16,8 +16,11 @@ const textureKey = (parser, textureIndex) => {
   const uri = source === undefined ? undefined : json.images?.[source]?.uri;
   if (source === undefined || !uri || uri.startsWith('data:')) return null;
   const sampler = def.sampler === undefined ? null : (json.samplers?.[def.sampler] ?? null);
-  const url = LoaderUtils.resolveURL(uri, parser.options.path ?? '');
-  return { key: `${url}#${JSON.stringify(sampler)}`, source, uri };
+  const rawUrl = LoaderUtils.resolveURL(uri, parser.options.path ?? '');
+  const url = parser.options.manager?.resolveURL
+    ? parser.options.manager.resolveURL(rawUrl)
+    : rawUrl;
+  return { key: `${url}#${JSON.stringify(sampler)}`, source, uri, resolvedUrl: url };
 };
 
 export const sharedTexturePlugin = (parser) => ({
@@ -28,16 +31,23 @@ export const sharedTexturePlugin = (parser) => ({
     const hit = sharedTextures.get(ref.key);
     if (hit) return hit;
     const loader = parser.options.manager.getHandler(ref.uri) ?? parser.textureLoader;
-    const pending = parser.loadTextureImage(textureIndex, ref.source, loader).then((texture) => {
-      if (!texture) {
-        if (sharedTextures.get(ref.key) === pending) sharedTextures.delete(ref.key);
-        return null;
-      }
-      texture.addEventListener('dispose', () => {
-        if (sharedTextures.get(ref.key) === pending) sharedTextures.delete(ref.key);
+    const imgDef = parser.json.images?.[ref.source];
+    if (imgDef && ref.resolvedUrl !== ref.uri) imgDef.uri = ref.resolvedUrl;
+    let pending;
+    try {
+      pending = parser.loadTextureImage(textureIndex, ref.source, loader).then((texture) => {
+        if (!texture) {
+          if (sharedTextures.get(ref.key) === pending) sharedTextures.delete(ref.key);
+          return null;
+        }
+        texture.addEventListener('dispose', () => {
+          if (sharedTextures.get(ref.key) === pending) sharedTextures.delete(ref.key);
+        });
+        return texture;
       });
-      return texture;
-    });
+    } finally {
+      if (imgDef) imgDef.uri = ref.uri;
+    }
     sharedTextures.set(ref.key, pending);
     return pending;
   },

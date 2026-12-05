@@ -45,7 +45,6 @@ export interface CompiledGltfWithLod {
 export interface AttachLodOptions {
   readonly distances?: readonly [number, number, number];
   readonly hysteresis?: number;
-  readonly quantize?: boolean;
   readonly customBounds?: ReadonlyMap<string, PositionBounds>;
   readonly bakedLod1Prims?: readonly BakedStaticPropPrimitive[];
   readonly propTextures?: Readonly<Record<string, TextureAsset>>;
@@ -78,9 +77,8 @@ export type LodEmitState = {
 /** Initialize mutable state for appending LOD meshes, materials, and nodes to a compiled glTF. */
 export const initLodState = (c: CompiledGltf, opts: AttachLodOptions): LodEmitState => {
   const d = c.document;
-  const q = opts.quantize ?? d.extensionsUsed?.includes('KHR_mesh_quantization') ?? true;
   return {
-    writer: new GltfBinaryWriter(q),
+    writer: new GltfBinaryWriter(),
     baseMeshes: d.meshes?.length ?? 0,
     baseNodes: d.nodes.length,
     bvOff: d.bufferViews?.length ?? 0,
@@ -110,14 +108,11 @@ export const buildLodDocumentMetadata = (
   boundingSphere: [...boundingSphere],
 });
 
-/** Compute optional quantized translation/scale node properties for a bounded LOD mesh. */
-export const lodTransformProps = (st: LodEmitState, b: PositionBounds) =>
-  st.writer.isQuantized
-    ? {
-        translation: [...b.center] as [number, number, number],
-        scale: [...b.halfExtent] as [number, number, number],
-      }
-    : {};
+/** Compute quantized translation/scale node properties for a bounded LOD mesh. */
+export const lodTransformProps = (_st: LodEmitState, b: PositionBounds) => ({
+  translation: [...b.center] as [number, number, number],
+  scale: [...b.halfExtent] as [number, number, number],
+});
 
 /** Emit an untextured vertex-colored mesh primitive for low-detail LOD proxies. */
 export const buildColorLodMesh = (

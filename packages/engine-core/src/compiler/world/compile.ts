@@ -8,6 +8,7 @@ import { compileBiomesAndSplatmap, quantizeVoxelHeights } from './biome';
 import { compileCaves, detectWaterfalls } from './carve';
 import type { WorldCompiledSettlement, WorldProduct, WorldStructureCatalog } from './contract';
 import { compileWorldZones } from './encounters';
+import { applyProtectedCragFracture } from './cragFracture';
 import { applyTerrainErosion, computeHorizonSkylight } from './erosion';
 import { alignRoadsToBridgeDecks } from './bridgeDeck';
 import { detectRoadCrossings } from './crossings';
@@ -107,30 +108,16 @@ const finalizeVillageColumns = (
   );
 };
 
-const compileWorldFeatures = (
+const compileRoadFeatures = (
   source: WorldSourceUnit,
   heights: Float32Array,
   gridSize: number,
   size: number,
   cellSize: number,
   hydro: ReturnType<typeof compileHydrology>,
-  layout: {
-    readonly settlements: readonly WorldCompiledSettlement[];
-    readonly roads: ReturnType<typeof compileRoadNetwork>['roads'];
-    readonly lockedPads: Uint8Array;
-  },
+  rawRoads: ReturnType<typeof compileRoadNetwork>['roads'],
 ) => {
-  const { caves, cavePortalMask } = compileCaves(source, heights, gridSize, size, cellSize);
-  quantizeVoxelHeights(heights);
-  const settlements = finalizeVillageColumns(
-    layout.settlements,
-    heights,
-    gridSize,
-    size,
-    source.terrain.chunkSize,
-  );
-  const skylight = computeHorizonSkylight(heights, gridSize, cellSize);
-  const graded = refreshRoadSlopes(layout.roads, heights, hydro.riverMask, gridSize, size);
+  const graded = refreshRoadSlopes(rawRoads, heights, hydro.riverMask, gridSize, size);
   const waterfalls = detectWaterfalls(hydro.rivers);
   const bridges = compileExplicitBridges(source, heights, graded, gridSize);
   const roads = alignRoadsToBridgeDecks(graded, bridges);
@@ -145,17 +132,60 @@ const compileWorldFeatures = (
     rivers: hydro.rivers,
     lakes: hydro.lakes,
   });
+  return { waterfalls, bridges, roads, crossings };
+};
+
+const compileWorldFeatures = (
+  source: WorldSourceUnit,
+  heights: Float32Array,
+  gridSize: number,
+  size: number,
+  cellSize: number,
+  hydro: ReturnType<typeof compileHydrology>,
+  layout: {
+    readonly settlements: readonly WorldCompiledSettlement[];
+    readonly roads: ReturnType<typeof compileRoadNetwork>['roads'];
+    readonly lockedPads: Uint8Array;
+    readonly roadMask: Float32Array;
+  },
+) => {
+  const { caves, cavePortalMask } = compileCaves(source, heights, gridSize, size, cellSize);
+  applyProtectedCragFracture(
+    heights,
+    gridSize,
+    cellSize,
+    source.terrain.seed,
+    source.terrain.seaLevel,
+    source.zones ?? [],
+    hydro,
+    layout,
+  );
+  quantizeVoxelHeights(heights);
+  const settlements = finalizeVillageColumns(
+    layout.settlements,
+    heights,
+    gridSize,
+    size,
+    source.terrain.chunkSize,
+  );
+  const skylight = computeHorizonSkylight(heights, gridSize, cellSize);
+  const roadFeat = compileRoadFeatures(
+    source,
+    heights,
+    gridSize,
+    size,
+    cellSize,
+    hydro,
+    layout.roads,
+  );
   const pois = compileExplicitPois(source, heights, gridSize);
   const landmarks = compileLandmarks(source, heights, gridSize, size);
   return {
     settlements,
-    roads,
     caves,
     cavePortalMask,
     skylight,
-    waterfalls,
-    bridges,
-    crossings,
+    ...roadFeat,
     pois,
     landmarks,
   };
@@ -331,6 +361,7 @@ const compileTerrainLayout = (
     settlements: pass.settlements,
     ...pass.roadNet,
     lockedPads: legacy.lockedPads,
+    roadMask: pass.roadMask,
   });
   const bioScatter = compileBiomesAndScatter(
     source,

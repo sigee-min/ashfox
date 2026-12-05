@@ -13,7 +13,7 @@ import type { BinaryExportFile, ExportBundle } from '../contract';
 import { createCompactJsonExportFile } from '../json';
 import { exportGltfResolved } from '../targets/gltf/exporter';
 import { buildGlb } from '../targets/gltf/mesh/glb';
-import { compressGltfWithMeshopt } from '../targets/gltf/mesh/meshopt';
+import { compressGltfWithMeshopt, compressGltfWithMeshoptSync } from '../targets/gltf/mesh/meshopt';
 import { buildStructureGltf } from '../targets/gltf/structure/structureGltf';
 import { createExportBundle } from './bundle';
 import { snapshotExportData } from './dataSnapshot';
@@ -27,12 +27,11 @@ export const buildStructureGlbBytes = (
   product: StructureProduct,
   options: StructureGltfOptions = {},
 ): Uint8Array => {
-  const encoding = options.encoding ?? 'optimized';
   const { compiled } = buildStructureGltf(product, {
-    quantize: encoding !== 'portable',
     includeLods: options.includeLods,
   });
-  return buildGlb(compiled.document, compiled.binary);
+  const compressed = compressGltfWithMeshoptSync(compiled);
+  return buildGlb(compressed.document, compressed.binary);
 };
 
 const isStructureProduct = (value: StructureProduct | ProjectDocument): value is StructureProduct =>
@@ -69,14 +68,12 @@ const exportBakedStructureBundle = async (
   product: StructureProduct,
   modelPath: string,
   source: StructureBuildSource,
-  encoding: 'portable' | 'optimized',
   includeLods?: boolean,
 ): Promise<ExportBundle> => {
   const { compiled, textures } = buildStructureGltf(product, {
-    quantize: encoding !== 'portable',
     includeLods,
   });
-  const finalGltf = encoding === 'portable' ? compiled : await compressGltfWithMeshopt(compiled);
+  const finalGltf = await compressGltfWithMeshopt(compiled);
   const docStub = createProjectDocument({
     id: product.id,
     name: product.id,
@@ -118,9 +115,8 @@ export async function exportStructureGltfResolved(
   source: StructureBuildSource,
   options: StructureGltfOptions = {},
 ): Promise<ExportBundle> {
-  const encoding = options.encoding ?? 'optimized';
   if (isStructureProduct(input)) {
-    return exportBakedStructureBundle(input, modelPath, source, encoding, options.includeLods);
+    return exportBakedStructureBundle(input, modelPath, source, options.includeLods);
   }
   const snapshot = snapshotExportData(
     input,
@@ -137,7 +133,6 @@ export async function exportStructureGltfResolved(
   );
   const textures = new Map(Object.values(snapshot.textures).map((t) => [t.source.key, t]));
   return exportGltfResolved(adapted, build, {
-    encoding,
     includeLods: options.includeLods,
     resolveBlob: async (ref) => {
       const texture = textures.get(ref.key);

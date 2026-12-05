@@ -3,7 +3,9 @@ import { clamp01 } from '@ashfox/internal-contracts';
 import type { GltfDocument } from '../contract';
 import { GltfBinaryWriter } from '../mesh/binary';
 import { buildGlb } from '../mesh/glb';
-import { compileGltfPrimitive } from '../mesh/primitive';
+import { compressGltfWithMeshoptSync } from '../mesh/meshopt';
+import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
+import { computePositionsBounds } from '../mesh/vertexLayout';
 import { linearVertexColors } from '../../../../textures/vertexColor';
 import { pushQuadFlat, type GreedyMeshBuffers } from './worldBuffer';
 
@@ -86,23 +88,33 @@ export const buildDeclaredCanopyMesh = (product: WorldProduct): GreedyMeshBuffer
 export const buildDeclaredCanopyGlb = (product: WorldProduct): Uint8Array | undefined => {
   const canopy = buildDeclaredCanopyMesh(product);
   if (!canopy) return undefined;
-  const writer = new GltfBinaryWriter(false);
-  const prim = compileGltfPrimitive(
+  const writer = new GltfBinaryWriter();
+  const bounds = computePositionsBounds([canopy.positions]);
+  const prim = compileQuantizedGltfPrimitive(
     writer,
     canopy.positions,
     canopy.normals,
     undefined,
-    undefined,
-    0,
     canopy.indices,
+    bounds,
+    () => 0,
     linearVertexColors(canopy.colors, 4),
   );
   const bin = writer.toUint8Array();
   const doc: GltfDocument = {
     asset: { version: '2.0', generator: 'ashfox engine core' },
+    extensionsUsed: ['KHR_mesh_quantization'],
+    extensionsRequired: ['KHR_mesh_quantization'],
     scene: 0,
     scenes: [{ name: `${product.id}_canopy`, nodes: [0] }],
-    nodes: [{ name: `${product.id}_canopy`, mesh: 0 }],
+    nodes: [
+      {
+        name: `${product.id}_canopy`,
+        mesh: 0,
+        translation: [...bounds.center],
+        scale: [...bounds.halfExtent],
+      },
+    ],
     buffers: [{ byteLength: bin.byteLength }],
     bufferViews: writer.state.bufferViews,
     accessors: writer.state.accessors,
@@ -120,5 +132,6 @@ export const buildDeclaredCanopyGlb = (product: WorldProduct): Uint8Array | unde
       },
     ],
   };
-  return buildGlb(doc, bin);
+  const compressed = compressGltfWithMeshoptSync({ document: doc, binary: bin, textureFiles: [] });
+  return buildGlb(compressed.document, compressed.binary);
 };

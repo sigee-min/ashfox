@@ -163,7 +163,6 @@ const finalizeBuiltStructureGltf = (
   const withLod =
     includeLods && product.lodLevels
       ? attachStructureLods(base, product, {
-          quantize: ctx.writer.isQuantized,
           customBounds,
           bakedLod1Prims,
           propTextures,
@@ -207,16 +206,8 @@ const emitVoxelStaticMeshNode = (
   nodes.push({
     name: `${productId}_mesh`,
     mesh: 0,
-    ...(ctx.writer.isQuantized
-      ? {
-          translation: [voxel.bounds.center[0], voxel.bounds.center[1], voxel.bounds.center[2]],
-          scale: [
-            voxel.bounds.halfExtent[0],
-            voxel.bounds.halfExtent[1],
-            voxel.bounds.halfExtent[2],
-          ],
-        }
-      : {}),
+    translation: [voxel.bounds.center[0], voxel.bounds.center[1], voxel.bounds.center[2]],
+    scale: [voxel.bounds.halfExtent[0], voxel.bounds.halfExtent[1], voxel.bounds.halfExtent[2]],
   });
 };
 
@@ -228,24 +219,22 @@ const collectLod1PropTex = (
 /** Builds a glTF document, binary buffer, and texture map for a compiled structure product. */
 export const buildStructureGltf = (
   product: StructureProduct,
-  options: { readonly quantize?: boolean; readonly includeLods?: boolean } = {},
+  options: { readonly includeLods?: boolean } = {},
 ): BuiltStructureGltf => {
-  const writer = new GltfBinaryWriter(options.quantize ?? true);
+  const writer = new GltfBinaryWriter();
   const { textures: rawTextures, modelTexRemap } = collectUsedTextures(product);
   const { bakedStaticPrims, bakedLod1Prims, propGroups } = partitionStructureProps(
     product,
     modelTexRemap,
     rawTextures,
-    writer.isQuantized,
+    true,
   );
-  const collapsed = writer.isQuantized
-    ? collapseStructureBatches(
-        product.bakedMesh.batches,
-        rawTextures,
-        bakedStaticPrims,
-        `${product.id}_atlas`,
-      )
-    : { batches: product.bakedMesh.batches, textures: rawTextures, preEncoded: undefined };
+  const collapsed = collapseStructureBatches(
+    product.bakedMesh.batches,
+    rawTextures,
+    bakedStaticPrims,
+    `${product.id}_atlas`,
+  );
   const ordered = collectOrderedStructureTextures(
     collapsed.batches,
     collapsed.textures,

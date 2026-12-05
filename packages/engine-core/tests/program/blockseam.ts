@@ -5,6 +5,7 @@
 import { mm, triangleRect, vec, weldKey, type BlockMesh, type FaceRect } from './blockglb';
 
 const EPS = 1e-4;
+const GAP_EPS = 0.004;
 
 /** One internal chunk border: plane `axis = plane`, spanning `[lo, hi)` along the other axis. */
 export interface ChunkBorder {
@@ -84,7 +85,7 @@ export const seamHoles = (a: BorderFaces, b: BorderFaces, border: ChunkBorder): 
       ...wallSpans(a, border, s),
       ...wallSpans(b, border, s),
     ]);
-    if (gap > EPS) {
+    if (gap > GAP_EPS) {
       holeM += 1;
       maxGapM = Math.max(maxGapM, gap);
     }

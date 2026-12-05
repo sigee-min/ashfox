@@ -40,8 +40,9 @@ await world.streamAround([0, 24, 0], 192);`;
       ? `\n  const mixer = new THREE.AnimationMixer(gltf.scene);\n  const clip = gltf.animations.find(c => c.name === '${clip}');\n  if (clip) mixer.clipAction(clip).play();`
       : '';
     return `import { GLTFLoader } from '${THREE_PKG}/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from '${THREE_PKG}/addons/libs/meshopt_decoder.module.js';
 
-const loader = new GLTFLoader();
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 loader.load('${entry.outputHref}', (gltf) => {
   scene.add(gltf.scene);${animLine}
 });`;

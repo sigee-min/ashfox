@@ -98,9 +98,9 @@ world thornhold_basin {
       timber_house as lane_house_west { offset = (-12, 0, 18); facing = 70deg; }
       timber_house as lane_house_east { offset = (15, 0, 20); facing = 290deg; }
       timber_house as chapel_house { offset = (-18, 0, -26); facing = 160deg; }
-      thatch_cottage as meadow_cottage { offset = (-33, 0, 12); facing = 95deg; }
-      thatch_cottage as orchard_cottage { offset = (30, 0, -16); facing = 235deg; }
-      thatch_cottage as glebe_cottage { offset = (22, 0, -32); facing = 200deg; }
+      thatch_cottage as meadow_cottage { offset = (-33, 0, 12); facing = 180deg; }
+      thatch_cottage as orchard_cottage { offset = (30, 0, -16); facing = 200deg; }
+      thatch_cottage as glebe_cottage { offset = (22, 0, -32); facing = 20deg; }
       hay_barn as tithe_barn { offset = (-36, 0, -12); facing = 75deg; }
       storybook_cottage as herbalist_cottage { offset = (40, 0, 8); facing = 250deg; }
       watchtower as gate_tower_west { offset = (-23, 0, 34); facing = 0deg; }

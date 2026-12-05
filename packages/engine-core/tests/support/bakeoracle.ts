@@ -5,6 +5,8 @@
  * path calls the engine's transform helpers.
  */
 
+import { MeshoptDecoder } from 'meshoptimizer';
+
 type V3 = [number, number, number];
 type M4 = number[];
 
@@ -92,36 +94,121 @@ interface GltfJson {
     rotation?: number[];
     scale?: V3;
   }>;
-  meshes: Array<{ primitives: Array<{ attributes: Record<string, number>; indices: number }> }>;
+  meshes: Array<{
+    primitives: Array<{
+      attributes: Record<string, number>;
+      indices: number;
+      material?: number;
+    }>;
+  }>;
+  materials?: Array<{
+    pbrMetallicRoughness?: {
+      baseColorTexture?: {
+        extensions?: {
+          KHR_texture_transform?: { offset?: [number, number]; scale?: [number, number] };
+        };
+      };
+    };
+  }>;
   accessors: Array<{
     bufferView: number;
     byteOffset?: number;
     componentType: number;
+    normalized?: boolean;
     count: number;
     type: string;
   }>;
-  bufferViews: Array<{ byteOffset?: number; byteStride?: number }>;
+  bufferViews: Array<{
+    byteOffset?: number;
+    byteLength?: number;
+    byteStride?: number;
+    extensions?: {
+      EXT_meshopt_compression?: {
+        byteOffset?: number;
+        byteLength: number;
+        byteStride: number;
+        count: number;
+        mode: string;
+        filter?: string;
+      };
+    };
+  }>;
 }
 
-const readAccessor = (json: GltfJson, bin: Uint8Array, index: number): number[][] => {
+const decodeScalar = (data: DataView, at: number, type: number, normalized: boolean): number => {
+  switch (type) {
+    case 5126:
+      return data.getFloat32(at, true);
+    case 5125:
+      return data.getUint32(at, true);
+    case 5123: {
+      const v = data.getUint16(at, true);
+      return normalized ? v / 65535 : v;
+    }
+    case 5122: {
+      const v = data.getInt16(at, true);
+      return normalized ? Math.max(-1, v / 32767) : v;
+    }
+    case 5121: {
+      const v = data.getUint8(at);
+      return normalized ? v / 255 : v;
+    }
+    case 5120: {
+      const v = data.getInt8(at);
+      return normalized ? Math.max(-1, v / 127) : v;
+    }
+    default:
+      return data.getUint16(at, true);
+  }
+};
+
+const readAccessor = (
+  json: GltfJson,
+  bin: Uint8Array,
+  index: number,
+  bvCache = new Map<number, { data: DataView; stride?: number }>(),
+): number[][] => {
   const acc = json.accessors[index]!;
-  const view = json.bufferViews[acc.bufferView]!;
   const width = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[acc.type]!;
-  const size = acc.componentType === 5126 || acc.componentType === 5125 ? 4 : 2;
-  const stride = view.byteStride ?? width * size;
-  const data = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
-  const base = (view.byteOffset ?? 0) + (acc.byteOffset ?? 0);
+  const size =
+    acc.componentType === 5126 || acc.componentType === 5125
+      ? 4
+      : acc.componentType === 5120 || acc.componentType === 5121
+        ? 1
+        : 2;
+  let resolved = bvCache.get(acc.bufferView);
+  if (!resolved) {
+    const view = json.bufferViews[acc.bufferView]!;
+    const ext = view.extensions?.EXT_meshopt_compression;
+    if (ext) {
+      const src = bin.subarray(ext.byteOffset ?? 0, (ext.byteOffset ?? 0) + ext.byteLength);
+      const dst = new Uint8Array(ext.count * ext.byteStride);
+      MeshoptDecoder.decodeGltfBuffer(dst, ext.count, ext.byteStride, src, ext.mode, ext.filter);
+      resolved = {
+        data: new DataView(dst.buffer, dst.byteOffset, dst.byteLength),
+        stride: ext.byteStride,
+      };
+    } else {
+      resolved = {
+        data: new DataView(bin.buffer, bin.byteOffset + (view.byteOffset ?? 0)),
+        stride: view.byteStride,
+      };
+    }
+    bvCache.set(acc.bufferView, resolved);
+  }
+  const stride = resolved.stride ?? width * size;
+  const base = acc.byteOffset ?? 0;
   const out: number[][] = [];
   for (let i = 0; i < acc.count; i += 1) {
     const row: number[] = [];
     for (let k = 0; k < width; k += 1) {
-      const at = base + i * stride + k * size;
       row.push(
-        acc.componentType === 5126
-          ? data.getFloat32(at, true)
-          : acc.componentType === 5125
-            ? data.getUint32(at, true)
-            : data.getUint16(at, true),
+        decodeScalar(
+          resolved.data,
+          base + i * stride + k * size,
+          acc.componentType,
+          acc.normalized === true,
+        ),
       );
     }
     out.push(row);
@@ -156,14 +243,34 @@ const gltfWorldPrimitives = (json: GltfJson, bin: Uint8Array, unitsPerPixel: num
       scaleV(v, 1 / det),
     );
     for (const prim of node.mesh === undefined ? [] : json.meshes[node.mesh]!.primitives) {
+      const posAcc = json.accessors[prim.attributes['POSITION']!]!;
+      const ns = node.scale ?? [1, 1, 1];
+      const qComp: V3 =
+        posAcc.componentType === 5122 && posAcc.normalized
+          ? [Math.abs(ns[0]), Math.abs(ns[1]), Math.abs(ns[2])]
+          : [1, 1, 1];
+      const uvTx =
+        prim.material !== undefined
+          ? json.materials?.[prim.material]?.pbrMetallicRoughness?.baseColorTexture?.extensions
+              ?.KHR_texture_transform
+          : undefined;
+      const uvs = readAccessor(json, bin, prim.attributes['TEXCOORD_0']!).map(([u, v]) =>
+        uvTx
+          ? [
+              u! * (uvTx.scale?.[0] ?? 1) + (uvTx.offset?.[0] ?? 0),
+              v! * (uvTx.scale?.[1] ?? 1) + (uvTx.offset?.[1] ?? 0),
+            ]
+          : [u!, v!],
+      );
       out.push({
         positions: readAccessor(json, bin, prim.attributes['POSITION']!).map((p) =>
           scaleV(point(world, p as V3), 1 / unitsPerPixel),
         ),
-        normals: readAccessor(json, bin, prim.attributes['NORMAL']!).map(([x, y, z]) =>
-          unit([0, 1, 2].map((k) => x! * n0![k]! + y! * n1![k]! + z! * n2![k]!) as V3),
-        ),
-        uvs: readAccessor(json, bin, prim.attributes['TEXCOORD_0']!),
+        normals: readAccessor(json, bin, prim.attributes['NORMAL']!).map(([x, y, z]) => {
+          const [sx, sy, sz] = [x! * qComp[0], y! * qComp[1], z! * qComp[2]];
+          return unit([0, 1, 2].map((k) => sx * n0![k]! + sy * n1![k]! + sz * n2![k]!) as V3);
+        }),
+        uvs,
         indices: readAccessor(json, bin, prim.indices).map(([i]) => i!),
         handed: Math.sign(det),
       });

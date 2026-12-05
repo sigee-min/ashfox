@@ -13,12 +13,6 @@ export const worldBlockHash = (x: number, y: number, z: number, seed: number): n
   return (h ^ (h >>> 16)) >>> 0;
 };
 
-/** Variant 0 (base), 1 or 2 drawn 70/20/10 out of 1024. */
-export const blockVariant = (hash: number): number => {
-  const v = hash & 0x3ff;
-  return v < 717 ? 0 : v < 922 ? 1 : 2;
-};
-
 /** One of the 8 square orientations (4 quarter turns, each optionally mirrored). */
 export const blockOrientation = (hash: number): number => (hash >>> 10) & 7;
 

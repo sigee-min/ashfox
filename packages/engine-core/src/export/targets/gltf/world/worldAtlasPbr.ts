@@ -34,7 +34,7 @@ export const TERRAIN_TILE_FAMILIES = {
 } as const;
 
 /** Tiles whose top band is a cap: they wrap horizontally and never vertically. */
-const LIP_TILES: ReadonlySet<string> = new Set(['grass_lip', 'snow_lip']);
+const LIP_TILES: ReadonlySet<string> = new Set(['grass_lip', 'moss_lip', 'snow_lip']);
 
 export type TerrainTileModule =
   | 'earth'
@@ -56,6 +56,7 @@ export const TILE_STD_MODULE: Readonly<Record<string, TerrainTileModule>> = {
   beach_sand: 'ground',
   terracotta: 'ground',
   grass_lip: 'turf',
+  moss_lip: 'turf',
   snow_top: 'snow',
   snow_lip: 'snow',
   moss: 'foliage',
@@ -79,13 +80,6 @@ export const TILE_STD_MODULE: Readonly<Record<string, TerrainTileModule>> = {
   cave_stone_d: 'cave',
   bridge_timber: 'wood',
 };
-
-/**
- * Family window for a face cell. `dir` is +1 when texture u grows with the world coordinate, `col`
- * counts cells along that coordinate and `rowUp` counts cells upward.
- */
-export const familyWindow = (dir: 1 | -1, col: number, rowUp: number): number =>
-  (((dir * col + 2 * rowUp) % FAMILY_WINDOWS) + FAMILY_WINDOWS) % FAMILY_WINDOWS;
 
 /** Procedural source-resolution surface of one tile: albedo, height, cavity AO, and roughness. */
 export interface TileSurface {

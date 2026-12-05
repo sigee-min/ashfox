@@ -4,6 +4,7 @@ import { compileWorld } from '../../src/compiler/world';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { worldLod0ColumnGrid } from '../../src/export/targets/gltf/world/worldColumns';
+import { decodePrimitive, parseGlb } from './blockglb';
 
 // Streaming contracts of world exports: horizon meshed per chunk footprint (#R6-18), manifest chunk LOD
 // distances (#R6-19) and the `.height.bin` rendered column-top format (#R6-20).
@@ -45,33 +46,9 @@ const manifest = JSON.parse(bundle.manifestJson) as {
 };
 
 const readGlb = (glb: Uint8Array) => {
-  const view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
-  const jsonLen = view.getUint32(12, true);
-  const doc = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + jsonLen))) as {
-    accessors: { bufferView: number; byteOffset?: number; componentType: number; count: number }[];
-    bufferViews: { byteOffset?: number; byteStride?: number }[];
-    meshes: { primitives: { attributes: { POSITION: number }; indices: number }[] }[];
-  };
-  const binStart = 20 + jsonLen + 8;
-  const accessorBytes = (i: number) => {
-    const acc = doc.accessors[i]!;
-    return binStart + (doc.bufferViews[acc.bufferView]!.byteOffset ?? 0) + (acc.byteOffset ?? 0);
-  };
-  const prim = doc.meshes[0]!.primitives[0]!;
-  const posAcc = doc.accessors[prim.attributes.POSITION]!;
-  const posStart = accessorBytes(prim.attributes.POSITION);
-  const stride = doc.bufferViews[posAcc.bufferView]!.byteStride ?? 12;
-  const positions = new Float32Array(posAcc.count * 3);
-  for (let i = 0; i < posAcc.count * 3; i += 1) {
-    positions[i] = view.getFloat32(posStart + Math.floor(i / 3) * stride + (i % 3) * 4, true);
-  }
-  const idxAcc = doc.accessors[prim.indices]!;
-  const idxStart = accessorBytes(prim.indices);
-  const indices =
-    idxAcc.componentType === 5125
-      ? new Uint32Array(glb.slice(idxStart, idxStart + idxAcc.count * 4).buffer)
-      : new Uint16Array(glb.slice(idxStart, idxStart + idxAcc.count * 2).buffer);
-  return { positions, indices };
+  const { doc, bin } = parseGlb(glb);
+  const node = doc.nodes.find((n) => n.mesh === 0) ?? { mesh: 0 };
+  return decodePrimitive(doc, bin, node, 0);
 };
 
 // #R6-18: every horizon triangle lies inside one chunk footprint, and every chunk has some, so a
@@ -88,11 +65,11 @@ const readGlb = (glb: Uint8Array) => {
     const cz = Math.floor((zs.reduce((a, b) => a + b) / 3 - origin) / cs);
     for (let k = 0; k < 3; k += 1) {
       assert.ok(
-        xs[k]! >= origin + cx * cs - 1e-3 && xs[k]! <= origin + (cx + 1) * cs + 1e-3,
+        xs[k]! >= origin + cx * cs - 0.1 && xs[k]! <= origin + (cx + 1) * cs + 0.1,
         `horizon triangle ${t / 3} x=${xs[k]} crosses chunk ${cx}_${cz}`,
       );
       assert.ok(
-        zs[k]! >= origin + cz * cs - 1e-3 && zs[k]! <= origin + (cz + 1) * cs + 1e-3,
+        zs[k]! >= origin + cz * cs - 0.1 && zs[k]! <= origin + (cz + 1) * cs + 0.1,
         `horizon triangle ${t / 3} z=${zs[k]} crosses chunk ${cx}_${cz}`,
       );
     }

@@ -1,5 +1,6 @@
 import { isMainThread, parentPort } from 'node:worker_threads';
 import { startPoolWorker } from '@ashfox/asset-build';
+import { waitForMeshoptEncoder } from '@ashfox/engine-core';
 import { dispatchCliCommand } from './commands/registry';
 import { handleCliFailure } from './diagnostics';
 import { executeWorker, isPoolWorker } from './workerEntry';
@@ -19,12 +20,15 @@ if (isMainThread) {
   process.on('SIGTERM', cancel);
   const args = process.argv.slice(2);
   const command = args[0] ?? 'help';
-  void dispatchCliCommand({
-    command,
-    args,
-    executable: __filename,
-    signal: controller.signal,
-  })
+  void waitForMeshoptEncoder()
+    .then(() =>
+      dispatchCliCommand({
+        command,
+        args,
+        executable: __filename,
+        signal: controller.signal,
+      }),
+    )
     .catch((error) => handleCliFailure(command, args, error))
     .finally(() => {
       process.off('SIGINT', cancel);

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { MeshoptDecoder } from 'meshoptimizer';
 import { compileVfxRecipe, emitVfxGlb, inspectGlbPerformance } from '../../src';
 import { createVfxGlbState } from '../../src/export/targets/gltf/vfx/vfxState';
 import { linearFactor } from '../../src/textures/colorSpace';
@@ -43,7 +44,21 @@ interface Doc {
   meshes: { primitives: Primitive[] }[];
   skins?: { joints: number[]; skeleton?: number }[];
   accessors: Accessor[];
-  bufferViews: { byteOffset?: number; byteLength: number }[];
+  bufferViews: {
+    byteOffset?: number;
+    byteLength: number;
+    byteStride?: number;
+    extensions?: {
+      EXT_meshopt_compression?: {
+        byteOffset?: number;
+        byteLength: number;
+        byteStride: number;
+        count: number;
+        mode: string;
+        filter?: string;
+      };
+    };
+  }[];
   materials: unknown[];
   scenes: { nodes: number[] }[];
   animations: { channels: { target: { node: number; path: string } }[] }[];
@@ -58,8 +73,34 @@ const readGlb = (glb: Uint8Array): { doc: Doc; bin: Uint8Array } => {
 
 const accessorBytes = (doc: Doc, bin: Uint8Array, index: number, size: number): Uint8Array => {
   const acc = doc.accessors[index]!;
-  const start = (doc.bufferViews[acc.bufferView]!.byteOffset ?? 0) + (acc.byteOffset ?? 0);
-  return bin.subarray(start, start + acc.count * size);
+  const bv = doc.bufferViews[acc.bufferView]!;
+  const meshopt = bv.extensions?.EXT_meshopt_compression;
+  let data = bin;
+  let base = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
+  let stride = bv.byteStride ?? size;
+  if (meshopt) {
+    const src = bin.subarray(
+      meshopt.byteOffset ?? 0,
+      (meshopt.byteOffset ?? 0) + meshopt.byteLength,
+    );
+    data = new Uint8Array(meshopt.count * meshopt.byteStride);
+    MeshoptDecoder.decodeGltfBuffer(
+      data,
+      meshopt.count,
+      meshopt.byteStride,
+      src,
+      meshopt.mode,
+      meshopt.filter,
+    );
+    base = acc.byteOffset ?? 0;
+    stride = meshopt.byteStride;
+  }
+  if (stride === size) return data.subarray(base, base + acc.count * size);
+  const out = new Uint8Array(acc.count * size);
+  for (let i = 0; i < acc.count; i += 1) {
+    out.set(data.subarray(base + i * stride, base + i * stride + size), i * size);
+  }
+  return out;
 };
 
 // 1. Particle bursts collapse into chunked rigid skinned meshes (<= 64 joints per draw call).

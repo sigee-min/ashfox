@@ -9,6 +9,11 @@ import { measureRoadTerrainSlope, sampleGridBilinear } from '../../compiler/worl
 import { auditVillageSettlements } from '../../compiler/world/village';
 import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf';
 import type { WorldScatterSpec } from '../../project/world/contract';
+import {
+  checkTerrainWatertightness,
+  checkWorldByteColliderBudget,
+  checkWorldQuantAndDraws,
+} from './chunkPerf';
 import { checkNavGrounding, checkRoadCrossings } from './navigation';
 
 type WorldAuditGateId =
@@ -18,6 +23,9 @@ type WorldAuditGateId =
   | 'height_integrity'
   | 'chunk_draw_budget'
   | 'chunk_vertex_budget'
+  | 'chunk_quantization_meshopt'
+  | 'chunk_byte_collider_budget'
+  | 'terrain_watertightness'
   | 'relief_contrast'
   | 'slope_material_contrast'
   | 'landmark_sightline'
@@ -55,6 +63,7 @@ export interface WorldAuditReport {
     readonly spikeCount: number;
     readonly maxChunkDrawCalls: number;
     readonly maxChunkLod0Vertices: number;
+    readonly maxChunkGlbBytes: number;
     readonly horizonDrawCalls: number;
     readonly reliefRangeM: number;
     readonly unbridgedCrossings: number;
@@ -69,8 +78,8 @@ const PAD_TOLERANCE_M = 0.05;
 const MAX_CHUNK_DRAW_CALLS = 16;
 /** Horizon: one opaque terrain draw plus one separate water draw. */
 const MAX_HORIZON_DRAW_CALLS = 2;
-/** One terrain primitive per chunk LOD must stay addressable by 16-bit indices. */
-const MAX_CHUNK_PRIMITIVE_VERTICES = 65535;
+/** Single terrain primitive per chunk LOD (u16 on 64m chunks, u32 on >=128m chunks). */
+const MAX_CHUNK_PRIMITIVE_VERTICES = 262144;
 
 const placementClearanceDelta = (p: WorldCompiledPlacement, product: WorldProduct): number => {
   const hf = product.heightfield;
@@ -247,8 +256,6 @@ const checkChunkDrawBudget = (bundle: WorldGltfBundle | undefined) => {
   if (!bundle) {
     return {
       maxChunkDrawCalls: 0,
-      // Without a bundle the report keeps the minimal horizon (one terrain draw); the gate is
-      // reported as not evaluated rather than failed.
       horizonDrawCalls: 1,
       gate: {
         id: 'chunk_draw_budget' as const,
@@ -264,22 +271,17 @@ const checkChunkDrawBudget = (bundle: WorldGltfBundle | undefined) => {
     maxChunkDrawCalls = Math.max(maxChunkDrawCalls, c.meta.drawCallsLod0);
     if (c.meta.drawCallsLod0 > MAX_CHUNK_DRAW_CALLS) bad.push(c.glbPath);
   }
-  // The horizon is one terrain draw plus at most one water draw: zero is a missing backdrop.
   if (bundle.horizonDrawCalls < 1 || bundle.horizonDrawCalls > MAX_HORIZON_DRAW_CALLS) {
     bad.push(bundle.horizonGlbPath);
   }
+  const message =
+    bad.length === 0
+      ? `All chunks within <= ${MAX_CHUNK_DRAW_CALLS} LOD0 draw calls (peak ${maxChunkDrawCalls}) and <= ${MAX_HORIZON_DRAW_CALLS} horizon draws.`
+      : `Draw-call budget exceeded on ${bad.join(', ')}.`;
   return {
     maxChunkDrawCalls,
     horizonDrawCalls: bundle.horizonDrawCalls,
-    gate: {
-      id: 'chunk_draw_budget' as const,
-      passed: bad.length === 0,
-      message:
-        bad.length === 0
-          ? `All chunks within <= ${MAX_CHUNK_DRAW_CALLS} LOD0 draw calls (peak ${maxChunkDrawCalls}) and a <= ${MAX_HORIZON_DRAW_CALLS}-draw-call horizon.`
-          : `Draw-call budget exceeded on ${bad.join(', ')}.`,
-      targets: bad,
-    },
+    gate: { id: 'chunk_draw_budget' as const, passed: bad.length === 0, message, targets: bad },
   };
 };
 
@@ -312,26 +314,21 @@ const checkReliefContrast = (product: WorldProduct) => {
   for (let i = 0; i < hf.heights.length; i += 1) {
     if (hf.heights[i]! <= hf.seaLevel) continue;
     landCells += 1;
-    const ny = hf.normals[i * 3 + 1]!;
-    if (ny >= 0.7) gentleCells += 1;
+    if (hf.normals[i * 3 + 1]! >= 0.7) gentleCells += 1;
     else steepCells += 1;
   }
   const gentleRatio = landCells > 0 ? gentleCells / landCells : 0;
   const steepRatio = landCells > 0 ? steepCells / landCells : 0;
-  const minRange = Math.min(20, hf.size * 0.12);
-  const gentleMin = hf.size <= 128 ? 0.01 : 0.04;
   const passed =
-    range >= minRange && gentleRatio >= gentleMin && (steepRatio >= 0.02 || range >= 25);
+    range >= Math.min(20, hf.size * 0.12) &&
+    gentleRatio >= (hf.size <= 128 ? 0.01 : 0.04) &&
+    (steepRatio >= 0.02 || range >= 25);
+  const message = passed
+    ? `Relief contrast balanced (${range}m peak, ${Math.round(gentleRatio * 100)}% gentle / ${Math.round(steepRatio * 100)}% steep).`
+    : `Insufficient relief or silhouette contrast (${range}m peak).`;
   return {
     range,
-    gate: {
-      id: 'relief_contrast' as const,
-      passed,
-      message: passed
-        ? `Relief contrast balanced (${range}m peak, ${Math.round(gentleRatio * 100)}% gentle / ${Math.round(steepRatio * 100)}% steep).`
-        : `Insufficient relief or silhouette contrast (${range}m peak).`,
-      targets: passed ? [] : ['terrain'],
-    },
+    gate: { id: 'relief_contrast' as const, passed, message, targets: passed ? [] : ['terrain'] },
   };
 };
 
@@ -383,15 +380,16 @@ const checkLandmarkSightlines = (product: WorldProduct) => {
     bad.push(lm.name);
     suggestedFix = res.fix;
   }
+  const message =
+    occlusions === 0
+      ? `All declared landmark sightlines clear (${product.landmarks.length} landmark(s)).`
+      : `${occlusions} landmark sightline(s) occluded: ${bad.join(', ')}.`;
   return {
     occlusions,
     gate: {
       id: 'landmark_sightline' as const,
       passed: occlusions === 0,
-      message:
-        occlusions === 0
-          ? `All declared landmark sightlines clear (${product.landmarks.length} landmark(s)).`
-          : `${occlusions} landmark sightline(s) occluded: ${bad.join(', ')}.`,
+      message,
       targets: bad,
       ...(suggestedFix ? { suggestedFix } : {}),
     },
@@ -400,25 +398,18 @@ const checkLandmarkSightlines = (product: WorldProduct) => {
 
 const checkZoneSafety = (product: WorldProduct) => {
   const bad: string[] = [];
-  let issues = 0;
   for (const z of product.zones) {
     const emptyEnc = z.encounter && z.encounter.entries.length > 0 && z.spawnPoints.length === 0;
-    if (z.safeZoneConflict || z.unwalkablePatrolPoints > 0 || emptyEnc) {
-      issues += 1;
-      bad.push(z.name);
-    }
+    if (z.safeZoneConflict || z.unwalkablePatrolPoints > 0 || emptyEnc) bad.push(z.name);
   }
+  const issues = bad.length;
+  const message =
+    issues === 0
+      ? `All ${product.zones.length} gameplay zone(s) pass safe_zone, patrol, and spawn grounding checks.`
+      : `Detected ${issues} zone safety/grounding violation(s): ${bad.join(', ')}.`;
   return {
     issues,
-    gate: {
-      id: 'zone_safety' as const,
-      passed: issues === 0,
-      message:
-        issues === 0
-          ? `All ${product.zones.length} gameplay zone(s) pass safe_zone, patrol, and spawn grounding checks.`
-          : `Detected ${issues} zone safety/grounding violation(s): ${bad.join(', ')}.`,
-      targets: bad,
-    },
+    gate: { id: 'zone_safety' as const, passed: issues === 0, message, targets: bad },
   };
 };
 
@@ -426,48 +417,75 @@ const checkVillageWalkability = (product: WorldProduct): WorldAuditGateResult =>
   const res = auditVillageSettlements(product);
   const count = product.settlements.filter((s) => s.village !== undefined).length;
   const msg = res.passed
-    ? `All ${count} declarative village(s) pass contour terrace, plinth, dressing, and entrance walkability checks.`
+    ? `All ${count} declarative village(s) pass contour terrace, plinth, dressing, and entrance checks.`
     : `Detected ${res.issues.length} village integrity/walkability issue(s): ${res.issues.join(', ')}.`;
   return { id: 'village_walkability', passed: res.passed, message: msg, targets: res.issues };
 };
 
-const collectAuditChecks = (product: WorldProduct, bundle?: WorldGltfBundle) => ({
-  pad: checkPadClearance(product),
-  road: checkRoadSlopes(product),
-  scatter: checkScatterAvoidance(product),
-  integrity: checkHeightIntegrity(product),
-  budget: checkChunkDrawBudget(bundle),
-  vertexBudget: checkChunkVertexBudget(bundle),
-  relief: checkReliefContrast(product),
-  matContrast: checkSlopeMaterialContrast(product),
-  los: checkLandmarkSightlines(product),
-  zoneSafe: checkZoneSafety(product),
-  crossing: checkRoadCrossings(product),
-});
+const collectWorldGates = (product: WorldProduct, bundle?: WorldGltfBundle) => {
+  const [pad, road, scatter, integrity] = [
+    checkPadClearance(product),
+    checkRoadSlopes(product),
+    checkScatterAvoidance(product),
+    checkHeightIntegrity(product),
+  ];
+  const [budget, vertexBudget, quantDraws, byteBudget] = [
+    checkChunkDrawBudget(bundle),
+    checkChunkVertexBudget(bundle),
+    checkWorldQuantAndDraws(bundle),
+    checkWorldByteColliderBudget(bundle),
+  ];
+  const [relief, los, zoneSafe, crossing] = [
+    checkReliefContrast(product),
+    checkLandmarkSightlines(product),
+    checkZoneSafety(product),
+    checkRoadCrossings(product),
+  ];
+  const hardGates = [
+    pad.gate,
+    road.gate,
+    scatter.gate,
+    integrity.gate,
+    budget.gate,
+    vertexBudget.gate,
+    quantDraws.gate,
+    byteBudget.gate,
+    checkTerrainWatertightness(product),
+    relief.gate,
+    checkSlopeMaterialContrast(product),
+    los.gate,
+    zoneSafe.gate,
+    crossing.gate,
+    checkNavGrounding(product),
+    checkVillageWalkability(product),
+  ];
+  const metrics = {
+    maxPadClearanceDelta: pad.maxDelta,
+    maxRoadSlopeRatio: road.maxRatio,
+    scatterViolations: scatter.violations,
+    nonFiniteHeights: integrity.nonFinite,
+    spikeCount: integrity.spikes,
+    maxChunkDrawCalls: budget.maxChunkDrawCalls,
+    maxChunkLod0Vertices: vertexBudget.maxLod0,
+    maxChunkGlbBytes: byteBudget.maxChunkGlbBytes,
+    horizonDrawCalls: budget.horizonDrawCalls,
+    reliefRangeM: relief.range,
+    unbridgedCrossings: crossing.unbridged,
+    landmarkOcclusions: los.occlusions,
+    nightLightCount: product.worldState.nightLights.length,
+    navNodeCount: product.navGraph.nodes.length,
+    zoneSafetyIssues: zoneSafe.issues,
+  };
+  return { hardGates, metrics };
+};
 
-/** Evaluates compiled world geometry, visual craft contrast, landmarks, zones, settlements, roads, and budgets. */
+/** Evaluates compiled world geometry, visual craft contrast, landmarks, zones, settlements, and budgets. */
 export const evaluateWorldAudit = (
   product: WorldProduct,
   bundle?: WorldGltfBundle,
 ): WorldAuditReport => {
-  const c = collectAuditChecks(product, bundle);
-  const hardGates = [
-    c.pad.gate,
-    c.road.gate,
-    c.scatter.gate,
-    c.integrity.gate,
-    c.budget.gate,
-    c.vertexBudget.gate,
-    c.relief.gate,
-    c.matContrast,
-    c.los.gate,
-    c.zoneSafe.gate,
-    c.crossing.gate,
-    checkNavGrounding(product),
-    checkVillageWalkability(product),
-  ];
-  const passedCount = hardGates.filter((g) => g.passed).length;
-  const score = Math.round((passedCount / hardGates.length) * 100);
+  const { hardGates, metrics } = collectWorldGates(product, bundle);
+  const score = Math.round((hardGates.filter((g) => g.passed).length / hardGates.length) * 100);
   const passed = hardGates.every((g) => g.passed);
   return {
     schemaVersion: 2,
@@ -476,21 +494,6 @@ export const evaluateWorldAudit = (
     score,
     grade: gradeForAudit(passed, score, passed),
     hardGates,
-    metrics: {
-      maxPadClearanceDelta: c.pad.maxDelta,
-      maxRoadSlopeRatio: c.road.maxRatio,
-      scatterViolations: c.scatter.violations,
-      nonFiniteHeights: c.integrity.nonFinite,
-      spikeCount: c.integrity.spikes,
-      maxChunkDrawCalls: c.budget.maxChunkDrawCalls,
-      maxChunkLod0Vertices: c.vertexBudget.maxLod0,
-      horizonDrawCalls: c.budget.horizonDrawCalls,
-      reliefRangeM: c.relief.range,
-      unbridgedCrossings: c.crossing.unbridged,
-      landmarkOcclusions: c.los.occlusions,
-      nightLightCount: product.worldState.nightLights.length,
-      navNodeCount: product.navGraph.nodes.length,
-      zoneSafetyIssues: c.zoneSafe.issues,
-    },
+    metrics,
   };
 };

@@ -117,7 +117,7 @@ for (const asset of ['pine_tree', 'shrub']) {
 }
 
 // 5. COLOR_0 bytes are linear: sRGB 0.5 grey quantizes to 55, not 128.
-const writer = new GltfBinaryWriter(false);
+const writer = new GltfBinaryWriter();
 const prim = compileGltfPrimitive(
   writer,
   lone.positions,

@@ -3,6 +3,8 @@
  * space so block-grid gates (worldblock.test.ts) measure the bytes the exporter actually ships.
  */
 
+import { MeshoptDecoder } from 'meshoptimizer';
+
 interface GlbAccessor {
   readonly bufferView: number;
   readonly byteOffset?: number;
@@ -27,12 +29,34 @@ interface GlbDoc {
       readonly material?: number;
     }[];
   }[];
-  readonly materials?: readonly { readonly name?: string }[];
+  readonly materials?: readonly {
+    readonly name?: string;
+    readonly pbrMetallicRoughness?: {
+      readonly baseColorTexture?: {
+        readonly extensions?: {
+          readonly KHR_texture_transform?: {
+            readonly offset?: readonly [number, number];
+            readonly scale?: readonly [number, number];
+          };
+        };
+      };
+    };
+  }[];
   readonly accessors: readonly GlbAccessor[];
   readonly bufferViews: readonly {
     readonly byteOffset?: number;
     readonly byteLength: number;
     readonly byteStride?: number;
+    readonly extensions?: {
+      readonly EXT_meshopt_compression?: {
+        readonly byteOffset?: number;
+        readonly byteLength: number;
+        readonly byteStride: number;
+        readonly count: number;
+        readonly mode: string;
+        readonly filter?: string;
+      };
+    };
   }[];
 }
 
@@ -41,6 +65,7 @@ export interface BlockMesh {
   readonly positions: Float64Array;
   readonly normals: Float64Array;
   readonly uvs: Float64Array;
+  readonly uv1: Float64Array;
   readonly tangents: Float64Array | null;
   readonly indices: Uint32Array;
   readonly hasColor: boolean;
@@ -83,18 +108,52 @@ const readComponent = (view: DataView, at: number, type: number, normalized: boo
   }
 };
 
-const readAccessor = (doc: GlbDoc, bin: DataView, idx: number): Float64Array => {
+const resolveBufferViewData = (
+  doc: GlbDoc,
+  bin: DataView,
+  bvIdx: number,
+  cache: Map<number, { readonly view: DataView; readonly stride?: number }>,
+): { readonly view: DataView; readonly stride?: number } => {
+  const hit = cache.get(bvIdx);
+  if (hit) return hit;
+  const bv = doc.bufferViews[bvIdx]!;
+  const ext = bv.extensions?.EXT_meshopt_compression;
+  if (!ext) {
+    const res = {
+      view: new DataView(bin.buffer, bin.byteOffset + (bv.byteOffset ?? 0), bv.byteLength),
+      stride: bv.byteStride,
+    };
+    cache.set(bvIdx, res);
+    return res;
+  }
+  const src = new Uint8Array(bin.buffer, bin.byteOffset + (ext.byteOffset ?? 0), ext.byteLength);
+  const dst = new Uint8Array(ext.count * ext.byteStride);
+  MeshoptDecoder.decodeGltfBuffer(dst, ext.count, ext.byteStride, src, ext.mode, ext.filter);
+  const res = {
+    view: new DataView(dst.buffer, dst.byteOffset, dst.byteLength),
+    stride: ext.byteStride,
+  };
+  cache.set(bvIdx, res);
+  return res;
+};
+
+const readAccessor = (
+  doc: GlbDoc,
+  bin: DataView,
+  idx: number,
+  bvCache = new Map<number, { readonly view: DataView; readonly stride?: number }>(),
+): Float64Array => {
   const acc = doc.accessors[idx]!;
-  const bv = doc.bufferViews[acc.bufferView]!;
+  const resolved = resolveBufferViewData(doc, bin, acc.bufferView, bvCache);
   const comps = COMPONENTS[acc.type]!;
   const size = COMPONENT_BYTES[acc.componentType]!;
-  const stride = bv.byteStride ?? comps * size;
-  const base = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
+  const stride = resolved.stride ?? comps * size;
+  const base = acc.byteOffset ?? 0;
   const out = new Float64Array(acc.count * comps);
   for (let i = 0; i < acc.count; i += 1) {
     for (let c = 0; c < comps; c += 1) {
       out[i * comps + c] = readComponent(
-        bin,
+        resolved.view,
         base + i * stride + c * size,
         acc.componentType,
         acc.normalized === true,
@@ -136,16 +195,39 @@ export const decodePrimitive = (
   node: GlbDoc['nodes'][number],
   primIdx: number,
 ): BlockMesh => {
+  const bvCache = new Map<number, { readonly view: DataView; readonly stride?: number }>();
   const prim = doc.meshes[node.mesh!]!.primitives[primIdx]!;
   const attr = prim.attributes;
-  const positions = applyNodeTransform(readAccessor(doc, bin, attr.POSITION!), node);
+  const positions = applyNodeTransform(readAccessor(doc, bin, attr.POSITION!, bvCache), node);
+  const uvs =
+    attr.TEXCOORD_0 === undefined
+      ? new Float64Array(0)
+      : readAccessor(doc, bin, attr.TEXCOORD_0, bvCache);
+  const uvTx =
+    prim.material !== undefined
+      ? doc.materials?.[prim.material]?.pbrMetallicRoughness?.baseColorTexture?.extensions
+          ?.KHR_texture_transform
+      : undefined;
+  if (uvTx && uvs.length > 0) {
+    const ox = uvTx.offset?.[0] ?? 0;
+    const oy = uvTx.offset?.[1] ?? 0;
+    const sx = uvTx.scale?.[0] ?? 1;
+    const sy = uvTx.scale?.[1] ?? 1;
+    for (let i = 0; i < uvs.length; i += 2) {
+      uvs[i] = uvs[i]! * sx + ox;
+      uvs[i + 1] = uvs[i + 1]! * sy + oy;
+    }
+  }
   return {
     positions,
-    normals: readAccessor(doc, bin, attr.NORMAL!),
-    uvs:
-      attr.TEXCOORD_0 === undefined ? new Float64Array(0) : readAccessor(doc, bin, attr.TEXCOORD_0),
-    tangents: attr.TANGENT === undefined ? null : readAccessor(doc, bin, attr.TANGENT),
-    indices: Uint32Array.from(readAccessor(doc, bin, prim.indices!)),
+    normals: readAccessor(doc, bin, attr.NORMAL!, bvCache),
+    uvs,
+    uv1:
+      attr.TEXCOORD_1 === undefined
+        ? new Float64Array(0)
+        : readAccessor(doc, bin, attr.TEXCOORD_1, bvCache),
+    tangents: attr.TANGENT === undefined ? null : readAccessor(doc, bin, attr.TANGENT, bvCache),
+    indices: Uint32Array.from(readAccessor(doc, bin, prim.indices!, bvCache)),
     hasColor: attr.COLOR_0 !== undefined,
   };
 };
@@ -158,6 +240,7 @@ const mergeMeshes = (parts: readonly BlockMesh[]): BlockMesh => {
   const positions = new Float64Array(verts * 3);
   const normals = new Float64Array(verts * 3);
   const uvs = new Float64Array(verts * 2);
+  const uv1 = new Float64Array(verts * 2);
   const tangents = anyTangent ? new Float64Array(verts * 4).fill(NaN) : null;
   const indices = new Uint32Array(parts.reduce((s, p) => s + p.indices.length, 0));
   let [v0, i0] = [0, 0];
@@ -165,13 +248,14 @@ const mergeMeshes = (parts: readonly BlockMesh[]): BlockMesh => {
     positions.set(p.positions, v0 * 3);
     normals.set(p.normals, v0 * 3);
     if (p.uvs.length > 0) uvs.set(p.uvs, v0 * 2);
+    if (p.uv1.length > 0) uv1.set(p.uv1, v0 * 2);
     if (tangents && p.tangents) tangents.set(p.tangents, v0 * 4);
     for (let i = 0; i < p.indices.length; i += 1) indices[i0 + i] = p.indices[i]! + v0;
     v0 += p.positions.length / 3;
     i0 += p.indices.length;
   }
   const hasColor = parts.some((p) => p.hasColor);
-  return { positions, normals, uvs, tangents, indices, hasColor };
+  return { positions, normals, uvs, uv1, tangents, indices, hasColor };
 };
 
 /**

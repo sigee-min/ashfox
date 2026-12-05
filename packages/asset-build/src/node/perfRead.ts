@@ -20,6 +20,7 @@ const PERF_KEYS = [
   'materialCount',
   'samplerCount',
   'estimatedVramBytes',
+  'unquantizedPrimitives',
   'extensionsUsed',
 ] as const;
 
@@ -54,6 +55,7 @@ export const verifyPerformanceMetrics = (value: unknown): GlbPerformanceMetrics 
     materialCount: reqNonNegInt(r.materialCount),
     samplerCount: reqNonNegInt(r.samplerCount),
     estimatedVramBytes: reqNonNegInt(r.estimatedVramBytes),
+    unquantizedPrimitives: reqNonNegInt(r.unquantizedPrimitives),
     extensionsUsed: r.extensionsUsed as string[],
   };
 };

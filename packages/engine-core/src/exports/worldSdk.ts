@@ -10,6 +10,7 @@ export {
 export {
   WORLD_FLORA_VERT_BODY,
   WORLD_FLORA_VERT_PARS,
+  WORLD_FOLIAGE_NORM_FRAG,
   computeWorldFogDensity,
   computeWorldSunParams,
   resolveWorldAtmoStage,
@@ -33,5 +34,9 @@ export {
 export {
   WORLD_POM_FRAG_PARS,
   WORLD_POM_FRAG_SETUP,
+  buildTerrainOrientMask,
   patchThreePomShaderSource,
+  patchThreeTerrainArrayShaderSource,
+  sliceAtlasToArrayBuffer,
+  type AshfoxTerrainArrayMeta,
 } from '../sdk/three/worldWaterPom';
