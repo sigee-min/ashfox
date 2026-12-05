@@ -94,10 +94,7 @@ export const bindMotionEvents = (els, stage3d, hud, syncHud) => {
   });
 };
 
-export const handleWorkbenchShortcut = (
-  e,
-  { activeEntry, els, hud, stage3d, stageAudio, gameActive },
-) => {
+export const handleWorkbenchShortcut = (e, { activeEntry, els, hud, stage3d, stageAudio }) => {
   if (!activeEntry) return;
   if (
     e.target instanceof HTMLElement &&
@@ -107,7 +104,6 @@ export const handleWorkbenchShortcut = (
   }
   const key = e.key.toLowerCase();
   if (is3dDomain(activeEntry.domain)) {
-    if (gameActive()) return;
     if (hud.cameraMode === 'fly' || document.pointerLockElement) {
       if (!document.pointerLockElement && key === 'f') els.fullscreenBtn?.click();
       return;

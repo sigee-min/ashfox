@@ -43,7 +43,7 @@ const collectWorldPackage = (dir, expId, outputRelDir) => {
   for (const chunk of manifest.chunks || []) {
     pushAssetFile(`chunks/c_${chunk.cx}_${chunk.cz}.glb`, true);
     pushAssetFile(`chunks/c_${chunk.cx}_${chunk.cz}.meta.json`, false);
-    // Height bins feed the viewer's terrain sampler and physics heightfield colliders.
+    // Height bins feed the world loader's terrain height metadata.
     pushAssetFile(`chunks/c_${chunk.cx}_${chunk.cz}.height.bin`, false);
   }
   const lods = ['LOD0', 'LOD1', 'LOD2'].filter((tier) => lodSet.has(tier));
@@ -86,13 +86,10 @@ const compileAllAssets = async (root, temp) => {
     recursive: true,
     filter: (src) => {
       const rel = path.relative(showcaseRoot, src).replace(/\\/g, '/');
-      return (
-        rel === '' ||
-        (rel !== 'demo' && !rel.startsWith('demo/') && rel !== 'dist' && !rel.startsWith('dist/'))
-      );
+      return rel === '' || (rel !== 'dist' && !rel.startsWith('dist/'));
     },
   });
-  // Main showcase plus every per-game pack workspace under showcase/packs/*.
+  // Main showcase plus every pack workspace under showcase/packs/*.
   const workspaces = listShowcaseWorkspaces(root);
   const byId = await collectExportDirectories(workspaces, temp);
   syncWorkspaceCaches(root, temp, workspaces);

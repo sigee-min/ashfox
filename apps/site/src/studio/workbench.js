@@ -1,4 +1,3 @@
-import { initGameBar } from './gameBar.js';
 import { initInspector } from './inspector.js';
 import { initStage2d } from './stage2d.js';
 import { initStageAudio } from './stageAudio.js';
@@ -133,20 +132,9 @@ const createStages = (root, els, options, getActiveEntry) => {
   const stageAudio = initStageAudio(root, copy);
   const stdlibStage = initStdlibStage(root, { lang, copy, catalogIndex, onSelectStd, onJumpAsset });
   const inspector = initInspector(root, { lang, copy, onFilterTag });
-  let stage3d;
-  let gameBar;
-  const gameActive = () =>
-    Boolean(gameBar?.isActive() || els.host3d?.hasAttribute('data-game-active'));
-  const syncHud = (state) => syncHudControls(els, hud, { copy, gameActive, getActiveEntry }, state);
-  gameBar = initGameBar(root, {
-    lang,
-    copy,
-    stage3d: els.stage3d,
-    getController: () => stage3d.state.controller,
-    onActiveChange: () => syncHud(),
-  });
-  stage3d = createStage3dController(els, hud, gameBar, syncHud, getActiveEntry);
-  return { hud, stage2d, stage3d, stageAudio, stdlibStage, inspector, gameActive, syncHud };
+  const syncHud = (state) => syncHudControls(els, hud, { copy, getActiveEntry }, state);
+  const stage3d = createStage3dController(els, hud, syncHud, getActiveEntry);
+  return { hud, stage2d, stage3d, stageAudio, stdlibStage, inspector, syncHud };
 };
 
 export const initWorkbench = (root, options) => {
@@ -154,7 +142,7 @@ export const initWorkbench = (root, options) => {
   const els = queryWorkbenchElements(root);
   let activeEntry = null;
   const stages = createStages(root, els, options, () => activeEntry);
-  const { hud, stage3d, stageAudio, stdlibStage, gameActive, syncHud } = stages;
+  const { hud, stage3d, stageAudio, stdlibStage, syncHud } = stages;
 
   bindRailEvents(els, { onSelectAsset, onResetFilters });
   bindHudEvents(els, stage3d, hud, syncHud);
@@ -173,9 +161,9 @@ export const initWorkbench = (root, options) => {
       if (entry) showWorkbenchStdlib(els, stages, entry);
     },
     handleShortcut: (e) =>
-      handleWorkbenchShortcut(e, { activeEntry, els, hud, stage3d, stageAudio, gameActive }),
+      handleWorkbenchShortcut(e, { activeEntry, els, hud, stage3d, stageAudio }),
     isFlyMode: () =>
       Boolean(activeEntry && is3dDomain(activeEntry.domain)) &&
-      (hud.cameraMode === 'fly' || Boolean(document.pointerLockElement) || gameActive()),
+      (hud.cameraMode === 'fly' || Boolean(document.pointerLockElement)),
   };
 };

@@ -161,16 +161,6 @@ const render3dStage = (t) => `
           <span class="spectator-speed" data-spectator-speed>1.0x</span>
           <span class="spectator-keys">${t('spectatorControlsHint')}</span>
         </div>
-        <section class="game-bar" data-game-bar hidden aria-label="${t('gamesLabel')}">
-          <div class="game-bar-head">
-            <span class="game-bar-label">${t('gamesLabel')}</span>
-            <div class="game-picks" data-game-picks></div>
-            <button type="button" class="hud-btn game-fullscreen" data-game-fullscreen aria-pressed="false">⛶ ${t('gameFullscreen')}</button>
-          </div>
-          <p class="game-summary" data-game-summary></p>
-          <p class="game-hint">${t('gameHint')}</p>
-          <p class="game-status" data-game-status role="status" aria-live="polite"></p>
-        </section>
         <div class="motion-bar" data-motion-bar hidden>
           <div class="segmented-strip motion-clips" data-motion-clips></div>
           <button type="button" class="hud-btn" data-motion-play aria-pressed="true">⏸ ${t('motionPause')}</button>

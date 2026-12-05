@@ -315,9 +315,6 @@ export const createStudioStage = (scene, renderer, host) => {
     setWireframe: applyWireframe,
     update: (camera, delta) => atmosphere.update(camera, delta),
     rebakeAtmosphere: () => atmosphere.rebake(),
-    /** Live atmosphere for game sessions (`platform/sky.js` drives its time of day). */
-    atmosphere,
-    resetAtmosphere: () => atmosphere.resetStage(),
     /** Draws through the outdoor post chain; false means the caller renders plainly. */
     render: (camera) => {
       post.setEnabled(atmosphere.isActive() && !wireframeEnabled);

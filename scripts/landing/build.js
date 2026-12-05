@@ -5,12 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { buildSync } = require('esbuild');
 const { ASSET_CATALOG } = require('./catalog.js');
-const {
-  attachGames,
-  attachWorldStructures,
-  buildEntryRecord,
-  withVersion,
-} = require('./build/catalog');
+const { attachWorldStructures, buildEntryRecord, withVersion } = require('./build/catalog');
 const { compileAllAssets } = require('./build/compile');
 
 const root = path.resolve(__dirname, '../..');
@@ -30,19 +25,6 @@ const bundleScript = (entryFile, outfile) => {
   return true;
 };
 
-/**
- * Bundles the Rapier physics runtime on its own (it inlines ~2 MB of WASM) so the
- * viewer only fetches it when a game starts. Returns the content-hashed href.
- */
-const bundlePhysics = () => {
-  const outfile = path.join(out, 'physics.js');
-  const entry = path.join(root, 'showcase/demo/platform/rapierEntry.js');
-  if (!bundleScript(entry, outfile)) {
-    throw new Error(`Physics entry missing: ${path.relative(root, entry)}`);
-  }
-  return withVersion('/media/catalog/physics.js', fs.readFileSync(outfile));
-};
-
 const main = async () => {
   fs.rmSync(out, { recursive: true, force: true });
   fs.mkdirSync(out, { recursive: true });
@@ -56,7 +38,6 @@ const main = async () => {
   }
 
   const catalog = ASSET_CATALOG.map((entry) => buildEntryRecord(entry, compiled, { outDir: out }));
-  attachGames(catalog, bundlePhysics());
   attachWorldStructures(catalog, compiled);
   fs.writeFileSync(path.join(out, 'catalog.json'), JSON.stringify(catalog, null, 2));
 
