@@ -19,9 +19,9 @@
         {
           "entry": "worlds/frostspire_basin",
           "kind": "world",
-          "world": "6200fce69e7958d765cfc034351cc2deaaf88c010d03194a41514925343913e3",
-          "bundle": "6a865a7671b8ca96e38d0c11ff2230fbb1b4bfd5cfed1d4f2b821cc31f98b78b",
-          "audit": "866026bbe012da3cca718fbf18c46fbedf65f2808bdec1c335ae8cefafd826eb"
+          "world": "bd400052164caa44723673e46d9ea2ef297c443fc70a4411506cfad450b33b05",
+          "bundle": "17b0e693bd110d9bca60b5a4d9b92f0f0d10fd574635a098db1afdd5c6214016",
+          "audit": "7bc60024aaf8bef706d1df38b0882b73939f5aa6354684806081ac6bfbd35339"
         },
         {
           "entry": "worlds/thornhold_basin",
@@ -402,7 +402,7 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_1_1.glb",
-          "sha256": "e91985196363cf59320692515f3cb4bfe3b0281d7532fc77484e0b8403605779"
+          "sha256": "e7ef8f3baff35c9f14225f5d3ac9a48c4a4db26d425ce32fbf9ccc184109182d"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_1_1.height.bin",
@@ -410,7 +410,7 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_1_1.meta.json",
-          "sha256": "1a84972cc37efab0a1e41cfa231b9c94e9cc30d43246949150a722deb9008eb4"
+          "sha256": "36f639e61d3567137b01c393d43728cdaf2cb375220305115f0d4a2513c76df9"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_1_1.nav.bin",
@@ -450,11 +450,11 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_0.glb",
-          "sha256": "e2817c07c3bb92e2c2a5ac9e374b5bc07530f95fe03ba68e520991221ac694b4"
+          "sha256": "be34cb85666406bd1b1826f043abc0b4ccbf99b166dbbeec2a40d8fb73486655"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_0.height.bin",
-          "sha256": "2e7468a0d82732ef64d8e6460596779ddfc53782c5f61ce50eee8ce82a9238d4"
+          "sha256": "fa661e84fe48a6695ff61ebb2e9ddf9fe6f135a2cdafd1ce83c040117ed4a4d1"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_0.meta.json",
@@ -462,23 +462,23 @@
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_0.nav.bin",
-          "sha256": "0745256516fa0a10ebbb1466c5c11cb77c5aeb8a388f4a9fbe2c54d118c4fa40"
+          "sha256": "18cecda223721af864e0119ffb00dda760e6264ed9695a7ad893eccd2586ac29"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_1.glb",
-          "sha256": "079ce9e622b1ee3169bfbf5819b1e2e6bbd345469b55e39b042e13de6c16dfeb"
+          "sha256": "6f4c4285a8e83f4b4ad58c8d0c9df74eb3184e09f1b4786f7e20ff96a81d4aec"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_1.height.bin",
-          "sha256": "000d8e8108eb0574f2f96f075b14953839cdf1d54db9105c2355775e128ffe63"
+          "sha256": "f97a8d842c2914e4d526095408d7fc5d7d0ae7fd4506b42a4bf3a85190611c83"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_1.meta.json",
-          "sha256": "430caad6302449feb8bf561c36682d065e5b70aa842be3be37edc171ee30c708"
+          "sha256": "f19d3e23a39038f5df672214c8174ec373c973cc1ddfbbc8c92697a518f9c6d9"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_1.nav.bin",
-          "sha256": "a0caade68a5f485bd4aeaa82ee7b9b8215e2a62ce9f8bbd892502a0c2bdea64f"
+          "sha256": "26ab3d53f22451715be98985c2979561726aa42897392542d42e4619eb10147e"
         },
         {
           "path": "assets/frostspire_basin/chunks/c_2_2.glb",
@@ -598,7 +598,7 @@
         },
         {
           "path": "assets/frostspire_basin/frostspire_basin.world.json",
-          "sha256": "bbcc398142ba7675e5076aec9b643c34e9d86d96ee6056371b6e926d629761f8"
+          "sha256": "bfc956dddf5285e438bc62630ef2095e6c0c9f8376bb562dccb578f9982409b5"
         },
         {
           "path": "assets/frostspire_basin/world_canopy.glb",
@@ -606,7 +606,7 @@
         },
         {
           "path": "assets/frostspire_basin/world_horizon.glb",
-          "sha256": "993bfc678e4ff089518b91c678efaf1d565ee28539816ae3509361d35f6ca82e"
+          "sha256": "13a31cec0f823937775cd954de2f7e8d35135aa332fb5162a4cdf1a8fd05fd5f"
         },
         {
           "path": "assets/thornhold_basin/chunks/c_0_0.glb",

@@ -309,8 +309,43 @@ world texel_probe {
   );
 };
 
+const testWideBasinLakeCapUniformity = (): void => {
+  const n = 33;
+  const heights = new Float32Array(n * n).fill(30);
+  for (let z = 1; z < n - 1; z += 1) {
+    for (let x = 1; x < n - 1; x += 1) heights[z * n + x] = 10;
+  }
+  heights[(n - 1) * n + 16] = 20;
+  const hydro = compileHydrology(
+    heights,
+    new Float32Array(n * n).fill(0.5),
+    n,
+    32,
+    1,
+    0,
+    { rivers: 0, lakes: 1 },
+    'landlocked',
+    new Uint8Array(n * n),
+  );
+  assert.equal(hydro.lakes.length, 1);
+  const expectedLevel = hydro.lakes[0]!.waterLevel;
+  assert.ok(
+    expectedLevel <= 19.6 + 1e-4,
+    `outlet cap applied to lake descriptor: ${expectedLevel}`,
+  );
+  for (let z = 1; z < n - 1; z += 1) {
+    for (let x = 1; x < n - 1; x += 1) {
+      assert.ok(
+        Math.abs(hydro.waterLevel[z * n + x]! - expectedLevel) < 1e-4,
+        `lake waterLevel at (${x},${z}) must match ${expectedLevel}, got ${hydro.waterLevel[z * n + x]}`,
+      );
+    }
+  }
+};
+
 testSplineRoadsAndThreeBandGrading();
 testVoxelBlockRoadPaletteAndZeroRibbonDrawCalls();
 testHydrologyContinuityAndLakeTermination();
 testUniformTerrainTexelDensityAndScatterQa();
+testWideBasinLakeCapUniformity();
 console.log('worldroad tests ok');

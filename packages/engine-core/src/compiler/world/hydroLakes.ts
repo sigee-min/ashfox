@@ -162,6 +162,115 @@ const stampPondCell = (
   return true;
 };
 
+const pushLakeNeighbor = (
+  ni: number,
+  lakeMask: Uint8Array,
+  lockedPads: Uint8Array,
+  visited: Uint8Array,
+  stack: Int32Array,
+  top: number,
+): number => {
+  if (ni < 0 || visited[ni] || !lakeMask[ni] || lockedPads[ni]) return top;
+  visited[ni] = 1;
+  stack[top] = ni;
+  return top + 1;
+};
+
+const collectLakeComponent = (
+  start: number,
+  gridSize: number,
+  lakeMask: Uint8Array,
+  lockedPads: Uint8Array,
+  visited: Uint8Array,
+  stack: Int32Array,
+): number[] => {
+  const cells: number[] = [];
+  let top = 1;
+  stack[0] = start;
+  visited[start] = 1;
+  while (top > 0) {
+    top -= 1;
+    const cur = stack[top]!;
+    cells.push(cur);
+    const x = cur % gridSize;
+    const z = (cur - x) / gridSize;
+    if (x > 0) top = pushLakeNeighbor(cur - 1, lakeMask, lockedPads, visited, stack, top);
+    if (x + 1 < gridSize)
+      top = pushLakeNeighbor(cur + 1, lakeMask, lockedPads, visited, stack, top);
+    if (z > 0) top = pushLakeNeighbor(cur - gridSize, lakeMask, lockedPads, visited, stack, top);
+    if (z + 1 < gridSize)
+      top = pushLakeNeighbor(cur + gridSize, lakeMask, lockedPads, visited, stack, top);
+  }
+  return cells;
+};
+
+/** Propagates minimum dry-bank containment caps across every cell of each connected lake. */
+export const propagateLakeComponentCaps = (
+  caps: Float32Array,
+  lakeMask: Uint8Array,
+  lockedPads: Uint8Array,
+  gridSize: number,
+): void => {
+  const count = caps.length;
+  const visited = new Uint8Array(count);
+  const stack = new Int32Array(count);
+  for (let i = 0; i < count; i += 1) {
+    if (!lakeMask[i] || lockedPads[i] || visited[i]) continue;
+    const cells = collectLakeComponent(i, gridSize, lakeMask, lockedPads, visited, stack);
+    let minCap = Infinity;
+    for (const c of cells) minCap = Math.min(minCap, caps[c]!);
+    if (minCap < Infinity) {
+      for (const c of cells) caps[c] = minCap;
+    }
+  }
+};
+
+const sampleLakeComponentLevel = (
+  lake: WorldLake,
+  waterLevel: Float32Array,
+  lakeMask: Uint8Array,
+  lockedPads: Uint8Array,
+  gridSize: number,
+  size: number,
+): number => {
+  const cellSize = size / (gridSize - 1);
+  const half = size * 0.5;
+  const cx = Math.max(0, Math.min(gridSize - 1, Math.round((lake.center[0] + half) / cellSize)));
+  const cz = Math.max(0, Math.min(gridSize - 1, Math.round((lake.center[1] + half) / cellSize)));
+  const centerIdx = cz * gridSize + cx;
+  if (lakeMask[centerIdx] && !lockedPads[centerIdx]) return waterLevel[centerIdx]!;
+  const rad = Math.max(2, Math.ceil(lake.radius / cellSize) + 1);
+  let [bestDist, bestLevel] = [Infinity, lake.waterLevel];
+  for (let dz = -rad; dz <= rad; dz += 1) {
+    const nz = cz + dz;
+    if (nz < 0 || nz >= gridSize) continue;
+    for (let dx = -rad; dx <= rad; dx += 1) {
+      const nx = cx + dx;
+      const ni = nz * gridSize + nx;
+      if (nx < 0 || nx >= gridSize || !lakeMask[ni] || lockedPads[ni]) continue;
+      const d = dx * dx + dz * dz;
+      if (d < bestDist) [bestDist, bestLevel] = [d, waterLevel[ni]!];
+    }
+  }
+  return bestLevel;
+};
+
+/** Synchronizes exported lake descriptors with post-containment lake water levels. */
+export const syncLakeDescriptors = (
+  lakes: WorldLake[],
+  waterLevel: Float32Array,
+  lakeMask: Uint8Array,
+  lockedPads: Uint8Array,
+  gridSize: number,
+  size: number,
+): void => {
+  for (let i = 0; i < lakes.length; i += 1) {
+    const lake = lakes[i]!;
+    const level = sampleLakeComponentLevel(lake, waterLevel, lakeMask, lockedPads, gridSize, size);
+    if (level !== lake.waterLevel) lakes[i] = { ...lake, waterLevel: level };
+  }
+};
+
 /** Carves and floods a natural terminus tarn/pond for inland-terminating rivers in landlocked basins. */
 export const carveTerminusPond = (
   termIdx: number,

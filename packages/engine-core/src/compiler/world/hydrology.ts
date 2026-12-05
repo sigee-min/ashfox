@@ -2,7 +2,12 @@ import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldHydrologySpec, WorldTerrainEdge } from '../../project/world/contract';
 import type { WorldLake, WorldRiver } from './contract';
 import { buildOceanMask, computeFlowAccum, priorityFloodFill } from './hydroFlow';
-import { carveTerminusPond, extractLakes } from './hydroLakes';
+import {
+  carveTerminusPond,
+  extractLakes,
+  propagateLakeComponentCaps,
+  syncLakeDescriptors,
+} from './hydroLakes';
 import { gridWorldCoord } from './noise';
 
 interface HydrologyResult {
@@ -358,6 +363,7 @@ const containWaterRegion = (
   passes: number,
   inRegion: (i: number) => boolean,
   canShare: (a: number, b: number) => boolean,
+  propagateComponents = false,
 ): void => {
   const { heights, waterLevel, lockedPads, gridSize } = ctx;
   const count = heights.length;
@@ -365,7 +371,8 @@ const containWaterRegion = (
   for (let i = 0; i < count; i += 1) {
     if (inRegion(i) && !lockedPads[i]) caps[i] = minDryBankCap(i, ctx);
   }
-  relaxRegionCaps(caps, gridSize, passes, inRegion, canShare);
+  if (propagateComponents) propagateLakeComponentCaps(caps, ctx.lakeMask, lockedPads, gridSize);
+  else relaxRegionCaps(caps, gridSize, passes, inRegion, canShare);
   for (let i = 0; i < count; i += 1) {
     if (!inRegion(i) || lockedPads[i]) continue;
     if (caps[i]! < Infinity && waterLevel[i]! > caps[i]!) waterLevel[i] = caps[i]!;
@@ -387,10 +394,12 @@ const finalizeHydrology = (ctx: RiverTraceCtx, rawRivers: readonly WorldRiver[])
   );
   containWaterRegion(
     ctx,
-    6,
+    0,
     (i) => lakeMask[i] === 1,
     () => true,
+    true,
   );
+  syncLakeDescriptors(ctx.lakes, ctx.waterLevel, lakeMask, ctx.lockedPads, gridSize, size);
   const [half, cell] = [size * 0.5, size / (gridSize - 1)];
   return rawRivers.map((r) => ({
     ...r,
