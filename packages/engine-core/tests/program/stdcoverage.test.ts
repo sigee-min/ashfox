@@ -7,7 +7,6 @@ import {
   readDirectoryWorkspace,
   virtualLibrarySpecifierFromPath,
 } from '../../src';
-import { WORLD_STD_TILE_SOURCES } from '../../src/export/targets/gltf/world/stdTileSources';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const STD_ROOT = path.join(REPO_ROOT, 'library', 'std');
@@ -87,22 +86,15 @@ const collectWorkspaceStdImports = (root: string, coveredStd: Set<string>): void
   }
 };
 
-// Terrain tile modules feed the world atlas, which every showcase world export compiles.
+// Every std/ module is covered by showcase/ workspace imports.
 const collectShowcaseStdImports = (): Set<string> => {
   const coveredStd = new Set<string>();
   for (const root of showcaseWorkspaceRoots()) collectWorkspaceStdImports(root, coveredStd);
-  if (
-    fs.readdirSync(path.join(SHOWCASE_ROOT, 'assets', 'worlds')).some((f) => f.endsWith('.ashfox'))
-  ) {
-    for (const logicalPath of Object.keys(WORLD_STD_TILE_SOURCES)) {
-      coveredStd.add(logicalPath.replace(/^library\//u, '').replace(/\.ashfox$/u, ''));
-    }
-  }
   return coveredStd;
 };
 
 const stdModules = collectStdModules(STD_ROOT);
-assert.equal(stdModules.size, 218, `Expected 218 std/ modules, got ${stdModules.size}`);
+assert.equal(stdModules.size, 211, `Expected 211 std/ modules, got ${stdModules.size}`);
 
 const covered = collectShowcaseStdImports();
 const uncovered = [...stdModules].filter((spec) => !covered.has(spec)).sort();

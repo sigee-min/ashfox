@@ -17,12 +17,14 @@ export interface TerrainPbrAtlas {
   readonly baseColorPng: Uint8Array;
   readonly metallicRoughnessPng: Uint8Array;
   readonly normalPng: Uint8Array;
+  readonly heightPng: Uint8Array;
 }
 
 export interface TerrainAtlasRaw {
   readonly baseRgba: Uint8Array;
   readonly mrRgba: Uint8Array;
   readonly normRgba: Uint8Array;
+  readonly heightRgba: Uint8Array;
   /** Per slot: mean albedo, averaged in linear light and encoded back to sRGB bytes. */
   readonly albedoSrgb: readonly AtlasRgb[];
 }
@@ -41,7 +43,7 @@ export const srgbByteToLinear = (c: number): number => srgbChannelToLinear(c / 2
 /** Encodes a linear [0, 1] channel as an sRGB byte. */
 export const linearToSrgbByte = (c: number): number => Math.round(linearChannelToSrgb(c) * 255);
 
-// Copies one source texel (linear-tinted albedo, roughness/metallic, normal) to atlas offset `dst`.
+// Copies one source texel (linear-tinted albedo, ORM [AO, roughness, metallic], normal, height) to atlas offset `dst`.
 const writeAtlasTexel = (
   raw: AtlasPixels,
   dst: number,
@@ -57,12 +59,17 @@ const writeAtlasTexel = (
   raw.baseRgba[dst + 1] = linearToSrgbByte(l1);
   raw.baseRgba[dst + 2] = linearToSrgbByte(l2);
   raw.baseRgba[dst + 3] = 255;
-  raw.mrRgba[dst] = 255;
+  raw.mrRgba[dst] = Math.round(clamp01(surface.ao[p]!) * 255);
   raw.mrRgba[dst + 1] = Math.round(Math.max(0.04, Math.min(1, surface.roughness[p]!)) * 255);
   raw.mrRgba[dst + 2] = Math.round(clamp01(source.metallic) * 255);
   raw.mrRgba[dst + 3] = 255;
   for (let c = 0; c < 3; c += 1) raw.normRgba[dst + c] = packUnit(source.normals[p * 3 + c]!);
   raw.normRgba[dst + 3] = 255;
+  const hByte = Math.round(clamp01(surface.height[p]!) * 255);
+  raw.heightRgba[dst] = hByte;
+  raw.heightRgba[dst + 1] = hByte;
+  raw.heightRgba[dst + 2] = hByte;
+  raw.heightRgba[dst + 3] = 255;
   return [l0, l1, l2];
 };
 
@@ -109,7 +116,7 @@ const writeTileSlot = (
   ];
 };
 
-/** Renders raw RGBA baseColor, metallic-roughness, and tangent-space normal sheets for `spec`. */
+/** Renders raw RGBA baseColor, ORM (AO/roughness/metallic), normal, and POM height sheets for `spec`. */
 export const renderTerrainAtlasRaw = (
   spec: TerrainAtlasSpec,
   slots: readonly AtlasSlotSpec[],
@@ -124,6 +131,7 @@ export const renderTerrainAtlasRaw = (
     baseRgba: new Uint8Array(byteLen),
     mrRgba: new Uint8Array(byteLen),
     normRgba: new Uint8Array(byteLen),
+    heightRgba: new Uint8Array(byteLen),
   };
   const sources = new Map<string, AtlasSource>();
   for (const tile of tiles) {
@@ -141,7 +149,7 @@ export const renderTerrainAtlasRaw = (
 /** Encodes raw atlas RGBA sheets into canonical PNG bytes. */
 export const encodeTerrainAtlasPngs = (
   spec: TerrainAtlasSpec,
-  raw: Pick<TerrainAtlasRaw, 'baseRgba' | 'mrRgba' | 'normRgba'>,
+  raw: Pick<TerrainAtlasRaw, 'baseRgba' | 'mrRgba' | 'normRgba' | 'heightRgba'>,
 ): TerrainPbrAtlas => ({
   baseColorPng: encodeCanonicalPng(
     createCanonicalTextureRaster(spec.width, spec.height, raw.baseRgba),
@@ -151,5 +159,8 @@ export const encodeTerrainAtlasPngs = (
   ),
   normalPng: encodeCanonicalPng(
     createCanonicalTextureRaster(spec.width, spec.height, raw.normRgba),
+  ),
+  heightPng: encodeCanonicalPng(
+    createCanonicalTextureRaster(spec.width, spec.height, raw.heightRgba),
   ),
 });

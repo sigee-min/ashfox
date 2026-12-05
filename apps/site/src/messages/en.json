@@ -40,7 +40,7 @@
   "proof2Title": "Spectral audio and pixel audits",
   "proof2Desc": "Ultrasonic >12kHz energy, narrowband screech, stereo IACC, loop seam continuity, and pixel outline integrity are scored before export.",
   "proof3Title": "Byte-identical SHA-256 baselines",
-  "proof3Desc": "Identical .ashfox sources and workspace locks compile to identical bytes across all 218 embedded std/ modules.",
+  "proof3Desc": "Identical .ashfox sources and workspace locks compile to identical bytes across all 211 embedded std/ modules.",
   "workflowLinkRef": "DSL Language Reference",
   "workflowLinkObserve": "Observe & Check Guide",
   "workflowLinkSdk": "Runtime SDKs & Hooks",

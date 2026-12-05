@@ -1,23 +1,17 @@
-import {
-  compileExportedModuleTile,
-  type SpriteLookupCache,
-} from '../../../../compiler/directory/sprite';
-import type { DirectoryFile } from '../../../../project/directory/contract';
-import type { SpriteSourceUnit } from '../../../../project/sprite/source';
 import { createLazyValue } from '../../../../lazy';
 import {
   DEFAULT_ASHFOX_SETTINGS,
   resolveSettings,
   type AshfoxSettingsOverride,
+  type BlockTilePx,
 } from '../../../../settings';
-import { WORLD_STD_TILE_SOURCES } from './stdTileSources';
+import { synthesizeProceduralTerrainTile } from '../../../../textures/procedural';
 import { TERRAIN_TILE_PX, slotTileOrigin, terrainAtlasSpec } from './worldAtlasSpec';
 import {
   PROP_SURFACE_ROLES,
   TILE_NORMAL_DEPTH_M,
   TILE_STD_MODULE,
   appendPropTileSurfaces,
-  readTileSurface,
   tileNormalDepthM,
   type PropSurfaceRole,
   type TerrainTileModule,
@@ -78,9 +72,7 @@ const TERRAIN_ALBEDO_SLOTS: readonly TerrainAtlasSlot[] = [
   ...TERRAIN_ALBEDO_VARIANTS.map((v) => v.slot),
 ];
 
-// Broad ground tiles carry three hashed variants (base 70%, accents 20/10%). Until accent art is
-// authored the accents are the same periodic tile at a different phase, so every texel of every
-// slot is a texel of the authored tile: the atlas adds layout, never new tile content.
+// Broad ground tiles carry three hashed variants (base 70%, accents 20/10%).
 const VARIANT_TILES: ReadonlySet<TerrainAtlasTile> = new Set<TerrainAtlasTile>([
   'grass_top',
   'dirt',
@@ -133,24 +125,23 @@ const ALL_ATLAS_TILES: readonly string[] = [...TERRAIN_ATLAS_TILES, ...PROP_SURF
 
 type Rgb = readonly [number, number, number];
 
-// Biome and road albedo tints (linear multipliers) baked into each slot's base colour. Terrain
-// carries no vertex colour, so a slot is exactly the albedo the engine lights.
+// Biome and road albedo tints (linear multipliers) baked into each slot's base colour.
 const SLOT_ALBEDO_TINTS: Readonly<Partial<Record<TerrainAtlasSlot, Rgb>>> = {
   grass_top: [0.96, 1, 0.94],
-  grass_top_tropical: [0.86, 0.98, 0.84],
-  moss: [0.88, 0.96, 0.88],
+  grass_top_tropical: [0.86, 1, 0.84],
+  moss: [0.9, 0.98, 0.9],
   alpine_rock: [0.98, 0.98, 1],
-  terracotta: [1, 0.96, 0.9],
+  terracotta: [1, 0.97, 0.92],
   beach_sand: [1, 0.98, 0.94],
-  tundra_lichen: [0.95, 0.97, 0.93],
+  tundra_lichen: [0.96, 0.98, 0.94],
   volcanic_ash: [0.92, 0.9, 0.94],
-  riverbed_pebble: [0.9, 0.95, 0.98],
-  cobble_road: [0.98, 0.96, 0.94],
-  dirt: [0.96, 0.94, 0.91],
+  riverbed_pebble: [0.96, 0.98, 1],
+  cobble_road: [0.98, 0.97, 0.95],
+  dirt: [0.97, 0.95, 0.92],
   dirt_path: [1, 0.98, 0.94],
 };
 
-/** The std tile module that authors a terrain atlas tile. */
+/** Semantic surface group for a terrain atlas tile. */
 export const terrainTileModule = (tile: TerrainAtlasTile): TerrainTileModule =>
   TILE_STD_MODULE[tile]!;
 
@@ -165,58 +156,30 @@ const SLOT_TINTS_BY_ALBEDO: readonly AtlasRgb[] = [
   ...PROP_SURFACE_ROLES.map((): AtlasRgb => [1, 1, 1]),
 ];
 
-declare global {
-  // Optional runtime bundled stdlib injected by CLI build.
-  var ASHFOX_STD_LIBRARY: Readonly<Record<string, string>> | undefined;
-}
-
-const buildStdTileFiles = (): ReadonlyMap<string, DirectoryFile> => {
-  const files = new Map<string, DirectoryFile>();
-  const runtimeStd =
-    typeof ASHFOX_STD_LIBRARY !== 'undefined' ? ASHFOX_STD_LIBRARY : globalThis.ASHFOX_STD_LIBRARY;
-  for (const [logicalPath, embedded] of Object.entries(WORLD_STD_TILE_SOURCES)) {
-    const spec = logicalPath.replace(/^library\//u, '').replace(/\.ashfox$/u, '');
-    const source = runtimeStd?.[spec] ?? runtimeStd?.[logicalPath] ?? embedded;
-    files.set(logicalPath, { path: logicalPath, source });
-  }
-  return files;
-};
-
 interface CompiledTerrainTiles {
   readonly surfaces: ReadonlyMap<string, TileSurface>;
   readonly metallic: ReadonlyMap<string, number>;
 }
 
-// Compiled tiles are transient: only the encoded atlas is cached, so worker heaps stay flat.
-const compileTerrainTiles = (): CompiledTerrainTiles => {
-  const files = buildStdTileFiles();
-  const parsed = new Map<string, SpriteSourceUnit>();
-  const cache: SpriteLookupCache = {
-    spriteLookups: new Map(),
-    spriteSymbols: new Map(),
-  };
+const synthesizeTerrainTiles = (size: BlockTilePx = TERRAIN_TILE_PX): CompiledTerrainTiles => {
   const surfaces = new Map<string, TileSurface>();
   const metallic = new Map<string, number>();
   for (const tile of TERRAIN_ATLAS_TILES) {
-    const modPath = `library/std/sprite/tile/${TILE_STD_MODULE[tile]}.ashfox`;
-    const compiled = compileExportedModuleTile(files, modPath, tile, parsed, cache);
-    const { raster, evidence } = compiled.product;
-    metallic.set(tile, compiled.metallic);
-    surfaces.set(
-      tile,
-      readTileSurface(raster.rgba.copy(), raster.width, evidence, compiled.roughness),
-    );
+    const surface = synthesizeProceduralTerrainTile(tile, size);
+    surfaces.set(tile, surface);
+    metallic.set(tile, surface.metallic);
   }
-  appendPropTileSurfaces(surfaces, metallic);
+  appendPropTileSurfaces(surfaces, metallic, size);
   return { surfaces, metallic };
 };
 
-/** Compiles every terrain atlas tile to its authored source-resolution surface. */
-export const compileTerrainTileSurfaces = (): ReadonlyMap<string, TileSurface> =>
-  compileTerrainTiles().surfaces;
+/** Synthesizes every terrain atlas tile to its continuous mathematical PBR surface. */
+export const compileTerrainTileSurfaces = (
+  size: BlockTilePx = TERRAIN_TILE_PX,
+): ReadonlyMap<string, TileSurface> => synthesizeTerrainTiles(size).surfaces;
 
 const getAtlasRaw = createLazyValue<TerrainAtlasRaw>(() => {
-  const { surfaces, metallic } = compileTerrainTiles();
+  const { surfaces, metallic } = synthesizeTerrainTiles(TERRAIN_TILE_PX);
   return renderTerrainAtlasRaw(
     TERRAIN_ATLAS_SPEC,
     ATLAS_SLOTS,
@@ -232,7 +195,7 @@ const getDefaultTerrainPbrAtlas = createLazyValue<TerrainPbrAtlas>(() =>
   encodeTerrainAtlasPngs(TERRAIN_ATLAS_SPEC, getAtlasRaw()),
 );
 
-/** Encodes and caches the power-of-two PBR terrain atlas compiled from `std/sprite/tile/*.ashfox`. */
+/** Encodes and caches the power-of-two procedural PBR terrain atlas (`128x128` default -> `2048x2048`). */
 export const buildTerrainPbrAtlas = (settings?: AshfoxSettingsOverride): TerrainPbrAtlas => {
   if (!settings) return getDefaultTerrainPbrAtlas();
   const { blocks } = resolveSettings(settings);
@@ -243,7 +206,7 @@ export const buildTerrainPbrAtlas = (settings?: AshfoxSettingsOverride): Terrain
     return getDefaultTerrainPbrAtlas();
   }
   const spec = terrainAtlasSpec(blocks.tilePx, ATLAS_SLOT_COUNT);
-  const { surfaces, metallic } = compileTerrainTiles();
+  const { surfaces, metallic } = synthesizeTerrainTiles(blocks.tilePx);
   const raw = renderTerrainAtlasRaw(
     spec,
     ATLAS_SLOTS,
@@ -335,8 +298,6 @@ export const atlasSlotAtUv = (u: number, v: number): number => {
 export const atlasSlotAlbedoSrgb = (slotIdx: number): Rgb =>
   getAtlasRaw().albedoSrgb[slotIdx] ?? getAtlasRaw().albedoSrgb[0]!;
 
-// Ground tiles without a dominant direction (no planks, strata, stripes or lips) are laid in any
-// of the 8 hashed square orientations; directional tiles keep their authored orientation.
 const ORIENTABLE_TILES: ReadonlySet<TerrainAtlasTile> = new Set<TerrainAtlasTile>([
   'grass_top',
   'moss',

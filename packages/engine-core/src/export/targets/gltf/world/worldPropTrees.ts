@@ -1,5 +1,6 @@
-import { srgb, type SrgbRgb } from '../../../../textures/colorSpace';
+import { srgb, toLinear, type LinearRgb, type SrgbRgb } from '../../../../textures/colorSpace';
 import type { PropSurfaceRole } from './worldAtlasPbr';
+import type { FloraCellId } from './worldFloraTex';
 
 export interface PropCell {
   readonly role: PropSurfaceRole;
@@ -12,13 +13,25 @@ export interface VoxelGrid {
   readonly cells: ReadonlyMap<string, PropCell | SrgbRgb>;
 }
 
+/** One botanical alpha-cutout card anchored from `origin` to `tip` in prop local metres. */
+export interface BotanicalCard {
+  readonly cell: FloraCellId;
+  readonly origin: readonly [number, number, number];
+  readonly tip: readonly [number, number, number];
+  readonly halfWidth: number;
+  readonly rollRad: number;
+  readonly innerTint: LinearRgb;
+  readonly outerTint: LinearRgb;
+  readonly swayWeight: number;
+}
+
 export const voxelKey = (x: number, y: number, z: number): string => `${x},${y},${z}`;
 
 export const OAK_BARK: SrgbRgb = srgb(0.62, 0.44, 0.29);
-const BIRCH_BARK: SrgbRgb = srgb(0.96, 0.94, 0.89);
-export const PALM_BARK: SrgbRgb = srgb(0.72, 0.55, 0.37);
-export const DEAD_BARK: SrgbRgb = srgb(0.64, 0.58, 0.5);
-export const ROCK_MOSS: SrgbRgb = srgb(0.42, 0.62, 0.28);
+const BIRCH_BARK: SrgbRgb = srgb(0.95, 0.93, 0.88);
+export const PALM_BARK: SrgbRgb = srgb(0.7, 0.54, 0.36);
+export const DEAD_BARK: SrgbRgb = srgb(0.62, 0.56, 0.48);
+export const ROCK_MOSS: SrgbRgb = srgb(0.42, 0.56, 0.28);
 export const MARKER_WOOD: SrgbRgb = srgb(0.62, 0.46, 0.3);
 
 const TREE_VOXEL = 0.6;
@@ -36,53 +49,6 @@ export const setCell = (
 ): void => {
   cells.set(voxelKey(x, y, z), { role, tint });
 };
-
-const mixRgb = (a: SrgbRgb, b: SrgbRgb, t: number): SrgbRgb =>
-  srgb(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t);
-
-export interface Blob {
-  readonly cx: number;
-  readonly cy: number;
-  readonly cz: number;
-  readonly rx: number;
-  readonly ry: number;
-  readonly rz: number;
-}
-
-const fillBlob = (
-  cells: Map<string, PropCell>,
-  b: Blob,
-  rng: () => number,
-  paint: (x: number, y: number, z: number) => PropCell,
-  roughness: number,
-): void => {
-  for (let y = Math.max(0, Math.floor(b.cy - b.ry)); y <= Math.ceil(b.cy + b.ry); y += 1) {
-    for (let x = Math.floor(b.cx - b.rx); x <= Math.ceil(b.cx + b.rx); x += 1) {
-      for (let z = Math.floor(b.cz - b.rz); z <= Math.ceil(b.cz + b.rz); z += 1) {
-        const d = Math.hypot((x - b.cx) / b.rx, (y - b.cy) / b.ry, (z - b.cz) / b.rz);
-        if (d <= 1 - rng() * roughness) cells.set(voxelKey(x, y, z), paint(x, y, z));
-      }
-    }
-  }
-};
-
-export const fillBlobs = (
-  cells: Map<string, PropCell>,
-  blobs: readonly Blob[],
-  rng: () => number,
-  paint: (x: number, y: number, z: number) => PropCell,
-  roughness = 0.25,
-): void => {
-  for (const b of blobs) fillBlob(cells, b, rng, paint, roughness);
-};
-
-export const foliagePaint =
-  (rng: () => number, role: PropSurfaceRole, base: SrgbRgb, tip: SrgbRgb): (() => PropCell) =>
-  () => {
-    const rgb = shade(base, 0.92 + rng() * 0.16);
-    const tint = rng() < 0.16 ? mixRgb(rgb, tip, 0.6) : rgb;
-    return { role, tint };
-  };
 
 export const addRootFlare = (
   cells: Map<string, PropCell>,
@@ -117,7 +83,7 @@ const DIRS_6 = [
   [0, 0, -1],
 ] as const;
 
-export const stepToward = (cur: number, target: number): number =>
+const stepToward = (cur: number, target: number): number =>
   cur < target ? cur + 1 : cur > target ? cur - 1 : cur;
 
 export const pruneDisconnected = (cells: Map<string, PropCell>): void => {
@@ -141,7 +107,7 @@ export const pruneDisconnected = (cells: Map<string, PropCell>): void => {
   for (const key of cells.keys()) if (!visited.has(key)) cells.delete(key);
 };
 
-const addLimb = (
+export const addLimb = (
   cells: Map<string, PropCell>,
   from: readonly [number, number, number],
   to: readonly [number, number, number],
@@ -169,84 +135,62 @@ const addLimb = (
   }
 };
 
-export const buildOakTree = (rng: () => number, leaf: SrgbRgb, tip: SrgbRgb): VoxelGrid => {
+const oakBranchAnchors = (rng: () => number): readonly (readonly [number, number, number])[] => {
+  const anchors: [number, number, number][] = [];
+  for (let i = 0; i < 6; i += 1) {
+    const a = (i / 6) * Math.PI * 2 + rng() * 0.55;
+    const dist = 1.9 + rng() * 0.85;
+    anchors.push([Math.cos(a) * dist, 8.2 + (i % 3) * 1.1 + rng() * 0.8, Math.sin(a) * dist]);
+  }
+  return anchors;
+};
+
+/** Grounded oak voxel trunk & primary limbs (no opaque cube canopy). */
+export const buildOakTree = (rng: () => number): VoxelGrid => {
   const cells = new Map<string, PropCell>();
   addRootFlare(cells, 'prop_bark', OAK_BARK, rng, 4);
-  for (let y = 1; y <= 9; y += 1) {
-    const leanX = y >= 5 ? 1 : 0;
-    if (y === 5) setCell(cells, 0, y, 0, 'prop_bark', shade(OAK_BARK, 0.92 + rng() * 0.16));
-    setCell(cells, leanX, y, 0, 'prop_bark', shade(OAK_BARK, 0.92 + rng() * 0.16));
-    if (y <= 3) setCell(cells, 1, y, 0, 'prop_bark', shade(OAK_BARK, 0.9 + rng() * 0.16));
-    if (y <= 2) setCell(cells, 0, y, 1, 'prop_bark', shade(OAK_BARK, 0.9 + rng() * 0.16));
+  for (let y = 1; y <= 10; y += 1) {
+    const leanX = y >= 6 ? 1 : 0;
+    if (y === 6) setCell(cells, 0, y, 0, 'prop_bark', shade(OAK_BARK, 0.92 + rng() * 0.14));
+    setCell(cells, leanX, y, 0, 'prop_bark', shade(OAK_BARK, 0.92 + rng() * 0.14));
+    if (y <= 3) setCell(cells, 1, y, 0, 'prop_bark', shade(OAK_BARK, 0.9 + rng() * 0.14));
+    if (y <= 2) setCell(cells, 0, y, 1, 'prop_bark', shade(OAK_BARK, 0.9 + rng() * 0.14));
   }
-  const blobs: Blob[] = [{ cx: 0.6, cy: 11.2, cz: 0, rx: 3.6, ry: 2.2, rz: 3.5 }];
-  for (let i = 0; i < 6; i += 1) {
-    const a = (i / 6) * Math.PI * 2 + rng() * 0.65;
-    const dist = 2.6 + rng() * 1.4;
-    const [bx, bz] = [Math.cos(a) * dist, Math.sin(a) * dist];
-    const by = 9.5 + (i % 3) * 1.6 + rng() * 1.4;
-    addLimb(
-      cells,
-      [1, 6 + (i % 2), 0],
-      [bx * 0.85, by - 0.5, bz * 0.85],
-      'prop_bark',
-      OAK_BARK,
-      rng,
-    );
-    blobs.push({
-      cx: bx,
-      cy: by,
-      cz: bz,
-      rx: 2.1 + rng() * 0.9,
-      ry: 1.5 + rng() * 0.7,
-      rz: 2.1 + rng() * 0.9,
-    });
-  }
-  blobs.push({ cx: 0.4, cy: 14.2, cz: -0.4, rx: 2.5, ry: 1.6, rz: 2.4 });
-  fillBlobs(cells, blobs, rng, foliagePaint(rng, 'prop_leaf_broad', leaf, tip), 0.26);
+  oakBranchAnchors(rng).forEach(([bx, by, bz], i) => {
+    addLimb(cells, [1, 6 + (i % 3), 0], [bx, by, bz], 'prop_bark', OAK_BARK, rng);
+  });
   pruneDisconnected(cells);
   return { size: TREE_VOXEL, cells };
 };
 
-export const buildBirchTree = (rng: () => number, leaf: SrgbRgb, tip: SrgbRgb): VoxelGrid => {
+/** Grounded pale birch voxel trunk & slender limbs (no opaque cube canopy). */
+export const buildBirchTree = (rng: () => number): VoxelGrid => {
   const cells = new Map<string, PropCell>();
   addRootFlare(cells, 'prop_bark_pale', BIRCH_BARK, rng, 3);
   let [cx, cz] = [0, 0];
-  for (let y = 1; y <= 15; y += 1) {
-    if (y === 5 || y === 10) {
-      setCell(cells, cx, y, cz, 'prop_bark_pale', shade(BIRCH_BARK, 0.94 + rng() * 0.1));
+  for (let y = 1; y <= 18; y += 1) {
+    if (y === 5 || y === 11) {
+      setCell(cells, cx, y, cz, 'prop_bark_pale', shade(BIRCH_BARK, 0.94 + rng() * 0.08));
       cx += rng() < 0.5 ? 1 : -1;
     }
-    if (y === 7) {
-      setCell(cells, cx, y, cz, 'prop_bark_pale', shade(BIRCH_BARK, 0.94 + rng() * 0.1));
+    if (y === 8) {
+      setCell(cells, cx, y, cz, 'prop_bark_pale', shade(BIRCH_BARK, 0.94 + rng() * 0.08));
       cz += rng() < 0.5 ? 1 : -1;
     }
-    setCell(cells, cx, y, cz, 'prop_bark_pale', shade(BIRCH_BARK, 0.94 + rng() * 0.1));
+    setCell(cells, cx, y, cz, 'prop_bark_pale', shade(BIRCH_BARK, 0.94 + rng() * 0.08));
   }
-  const blobs: Blob[] = [{ cx, cy: 15.8, cz, rx: 2.4, ry: 1.8, rz: 2.4 }];
-  for (let i = 0; i < 5; i += 1) {
-    const a = (i / 5) * Math.PI * 2 + rng() * 0.6;
-    const bx = cx + Math.cos(a) * (2.2 + rng() * 1.1);
-    const bz = cz + Math.sin(a) * (2.2 + rng() * 1.1);
-    const by = 10.2 + i * 1.2 + rng() * 0.8;
+  for (let i = 0; i < 6; i += 1) {
+    const a = (i / 6) * Math.PI * 2 + rng() * 0.5;
+    const by = 10 + i * 1.4;
     addLimb(
       cells,
-      [cx, 8 + Math.floor(i / 2) * 2, cz],
-      [bx * 0.8, by, bz * 0.8],
+      [cx, Math.floor(by - 2), cz],
+      [cx + Math.cos(a) * 2.0, by + 0.9, cz + Math.sin(a) * 2.0],
       'prop_bark_pale',
       BIRCH_BARK,
       rng,
     );
-    blobs.push({
-      cx: bx,
-      cy: by,
-      cz: bz,
-      rx: 1.7 + rng() * 0.7,
-      ry: 1.3 + rng() * 0.6,
-      rz: 1.7 + rng() * 0.7,
-    });
   }
-  fillBlobs(cells, blobs, rng, foliagePaint(rng, 'prop_leaf_broad', leaf, tip), 0.28);
   pruneDisconnected(cells);
   return { size: TREE_VOXEL, cells };
 };
@@ -275,4 +219,117 @@ export const buildDeadTree = (rng: () => number): VoxelGrid => {
   }
   pruneDisconnected(cells);
   return { size: TREE_VOXEL, cells };
+};
+
+const FOREST_TONES: readonly SrgbRgb[] = [
+  srgb(0.38, 0.52, 0.44), // deep blue-spruce
+  srgb(0.42, 0.56, 0.34), // moss green
+  srgb(0.52, 0.62, 0.35), // sunlit olive-pine
+  srgb(0.34, 0.48, 0.34), // shaded pine
+];
+
+const pushCrossedCardPair = (
+  cards: BotanicalCard[],
+  cell: FloraCellId,
+  origin: readonly [number, number, number],
+  tip: readonly [number, number, number],
+  halfWidth: number,
+  twist: number,
+  tone: SrgbRgb,
+  coreScale: number,
+  swayWeight: number,
+): void => {
+  const outerTint = toLinear(tone);
+  const innerTint = toLinear(shade(tone, coreScale));
+  cards.push(
+    { cell, origin, tip, halfWidth, rollRad: twist, innerTint, outerTint, swayWeight },
+    { cell, origin, tip, halfWidth, rollRad: twist + 1.48, innerTint, outerTint, swayWeight },
+  );
+};
+
+/** Builds a towering, slender, asymmetrical conifer spire (base ~20m) of botanical needle cards. */
+export const buildConiferCanopy = (rng: () => number): BotanicalCard[] => {
+  const cards: BotanicalCard[] = [];
+  const tiers = 16;
+  for (let t = 0; t < tiers; t += 1) {
+    const frac = t / (tiers - 1);
+    const tierY = 2.2 + frac * 15.8;
+    const baseRadius = 3.55 * Math.pow(1 - frac * 0.86, 0.82);
+    const boughs = t < 10 ? 7 : t < 13 ? 6 : 5;
+    for (let b = 0; b < boughs; b += 1) {
+      const ang = (b / boughs) * Math.PI * 2 + t * 2.399 + (rng() - 0.5) * 0.38;
+      const len = baseRadius * (0.76 + rng() * 0.44);
+      const droop = -0.62 * (1 - frac) + 0.35 * frac;
+      const ox = Math.cos(ang) * 0.14;
+      const oz = Math.sin(ang) * 0.14;
+      const tx = Math.cos(ang) * len;
+      const tz = Math.sin(ang) * len;
+      const tone = FOREST_TONES[(t + b + Math.floor(rng() * 4)) % FOREST_TONES.length]!;
+      const hw = 1.05 * (1 - frac * 0.45);
+      pushCrossedCardPair(
+        cards,
+        frac > 0.74 ? 'conifer_spire' : 'conifer_bough',
+        [ox, tierY, oz],
+        [tx, tierY + droop, tz],
+        hw,
+        (rng() - 0.5) * 0.45,
+        tone,
+        0.48,
+        0.35 + 0.65 * frac,
+      );
+    }
+  }
+  for (let k = 0; k < 2; k += 1) {
+    pushCrossedCardPair(
+      cards,
+      'conifer_spire',
+      [0, 16.2 + k * 0.8, 0],
+      [0.08 * (k - 0.5), 19.6 + k * 0.8, -0.06],
+      0.82 - k * 0.18,
+      k * 0.78,
+      FOREST_TONES[2]!,
+      0.56,
+      1,
+    );
+  }
+  return cards;
+};
+
+/** Builds lush multi-angled botanical broadleaf clusters around oak/birch crown limbs. */
+export const buildBroadleafCanopy = (
+  rng: () => number,
+  cell: 'broadleaf_cluster' | 'birch_spray',
+  topY: number,
+): BotanicalCard[] => {
+  const cards: BotanicalCard[] = [];
+  const palette: readonly SrgbRgb[] =
+    cell === 'birch_spray'
+      ? [srgb(0.62, 0.72, 0.38), srgb(0.54, 0.66, 0.36), srgb(0.7, 0.78, 0.42)]
+      : [FOREST_TONES[1]!, FOREST_TONES[2]!, srgb(0.46, 0.58, 0.32)];
+  const clusters = 10;
+  for (let i = 0; i < clusters; i += 1) {
+    const isTop = i >= 7;
+    const ang = (i / 7) * Math.PI * 2 + rng() * 0.55;
+    const rad = isTop ? 0.35 + rng() * 0.55 : 1.15 + rng() * 0.95;
+    const cy = isTop ? topY + (i - 7) * 0.95 : topY - 2.6 + (i % 3) * 1.1;
+    const cx = Math.cos(ang) * rad;
+    const cz = Math.sin(ang) * rad;
+    for (let k = 0; k < 2; k += 1) {
+      const ca = ang + (k - 0.5) * 1.25;
+      const spread = 1.65 + rng() * 0.65;
+      const tone = palette[(i + k) % palette.length]!;
+      pushCrossedCardPair(
+        cards,
+        cell,
+        [cx * 0.45, cy - 0.5, cz * 0.45],
+        [cx + Math.cos(ca) * spread, cy + 1.2 + rng() * 0.65, cz + Math.sin(ca) * spread],
+        1.35 + rng() * 0.38,
+        rng() * 0.8,
+        tone,
+        0.52,
+        0.75,
+      );
+    }
+  }
+  return cards;
 };

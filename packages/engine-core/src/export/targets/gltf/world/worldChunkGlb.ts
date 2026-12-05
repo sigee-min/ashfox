@@ -28,6 +28,7 @@ import { buildVoxelRegionMesh, type VoxelRegionMesh } from './worldMesh';
 import {
   appendChunkScatterNodes,
   buildScatterMaterial,
+  buildTreeFoliageMaterial,
   expandScatterBounds,
   type InstancedWorldProp,
 } from './worldScatter';
@@ -253,6 +254,34 @@ const buildLodMeshes = (
   };
 };
 
+const appendFoliageScatter = (
+  props: readonly InstancedWorldProp[],
+  writer: GltfBinaryWriter,
+  meshes: GltfMesh[],
+  nodes: GltfNode[],
+  children: number[],
+  scatterMatIdx: number,
+  slots: ReturnType<typeof buildChunkMaterials>,
+): boolean => {
+  if (scatterMatIdx < 0) return false;
+  let foliageMatIdx = -1;
+  const ensureFoliageMatIdx = (): number => {
+    if (foliageMatIdx < 0) {
+      foliageMatIdx = slots.materials.push(buildTreeFoliageMaterial(FLORA_BASE_TEXTURE_INDEX)) - 1;
+    }
+    return foliageMatIdx;
+  };
+  return appendChunkScatterNodes(
+    props,
+    writer,
+    meshes,
+    nodes,
+    children,
+    scatterMatIdx,
+    ensureFoliageMatIdx,
+  );
+};
+
 const encodeChunkGlbBytes = (
   cx: number,
   cz: number,
@@ -285,10 +314,15 @@ const encodeChunkGlbBytes = (
     lods.distances,
     chunkBoundingSphere(boundsMin, boundsMax),
   );
-  const usesInstancing =
-    scatterMatIdx >= 0
-      ? appendChunkScatterNodes(props, writer, meshes, nodes, children, scatterMatIdx)
-      : false;
+  const usesInstancing = appendFoliageScatter(
+    props,
+    writer,
+    meshes,
+    nodes,
+    children,
+    scatterMatIdx,
+    slots,
+  );
   nodes[0]!.children = children;
   const doc = buildChunkGltfDoc(cx, cz, writer, nodes, meshes, slots, slots.materials, {
     usesInstancing,
