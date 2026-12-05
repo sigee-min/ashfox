@@ -8,6 +8,7 @@
 import { DEFAULT_ASHFOX_SETTINGS } from '../../settings';
 import { ENCOUNTER_SEED_MIX, ENCOUNTER_XORSHIFT } from '../encounterRoll';
 import { CS_WORLD_ATMO_FIELDS, CS_WORLD_ATMO_METHODS } from './worldAtmo';
+import { CS_WORLD_WATER_PLANAR_FIELDS, CS_WORLD_WATER_PLANAR_METHODS } from './worldWaterPlanar';
 
 const [XA, XB, XC] = ENCOUNTER_XORSHIFT;
 
@@ -40,6 +41,7 @@ export const CS_WORLD_TYPES: readonly string[] = [
   '        private float _floraTime;',
   '        private readonly MaterialPropertyBlock _floraPropBlock = new MaterialPropertyBlock();',
   ...CS_WORLD_ATMO_FIELDS,
+  ...CS_WORLD_WATER_PLANAR_FIELDS,
   '        public AshfoxWorldManifest Manifest { get; }',
   '        public string BaseDir { get; }',
   '        public string ActiveTimeStage { get; private set; }',
@@ -134,6 +136,7 @@ export const CS_WORLD_TYPES: readonly string[] = [
   '            return null;',
   '        }',
   ...CS_WORLD_ATMO_METHODS,
+  ...CS_WORLD_WATER_PLANAR_METHODS,
   '        public AshfoxWorldNightLight[] GetActiveNightLights() => ActiveTimeStage == "night" ? (Manifest.worldState?.nightLights ?? Array.Empty<AshfoxWorldNightLight>()) : Array.Empty<AshfoxWorldNightLight>();',
   '        public bool? IsWalkableAt(float wx, float wz)',
   '        {',
@@ -200,6 +203,7 @@ export const CS_WORLD_TYPES: readonly string[] = [
   '        public void Dispose()',
   '        {',
   '            if (_disposed) return; _disposed = true;',
+  '            DisposePlanarWater();',
   '            _waterMaterial = null; _sunLight = null; _skyboxMat = null;',
   '            foreach (var kv in _chunks) if (kv.Value.go != null) UnityEngine.Object.Destroy(kv.Value.go);',
   '            _chunks.Clear(); if (Root != null) UnityEngine.Object.Destroy(Root); _onDispose?.Invoke();',

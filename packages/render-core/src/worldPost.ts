@@ -26,6 +26,7 @@ interface PostState {
   composer: EffectComposer | null;
   renderPass: RenderPass | null;
   gtao: GTAOPass | null;
+  grade: ShaderPass | null;
   disposables: { dispose?: () => void }[];
   enabled: boolean;
   savedTone: THREE.ToneMapping | null;
@@ -42,6 +43,8 @@ const createGradePass = (): ShaderPass =>
       uShadowTint: { value: new THREE.Color(WORLD_GRADE_SHADER_SPEC.shadowTint) },
       uHighlightTint: { value: new THREE.Color(WORLD_GRADE_SHADER_SPEC.highlightTint) },
       uVignette: { value: WORLD_GRADE_SHADER_SPEC.vignette },
+      uUnderwater: { value: 0 },
+      uUnderwaterTime: { value: 0 },
     },
     vertexShader: WORLD_GRADE_VERTEX_GLSL,
     fragmentShader: WORLD_GRADE_FRAGMENT_GLSL,
@@ -114,12 +117,29 @@ const buildPostComposer = (st: PostState, camera: THREE.Camera): void => {
   );
   const grade = createGradePass();
   const output = new OutputPass();
+  st.grade = grade;
   st.composer.addPass(st.renderPass);
   st.composer.addPass(st.gtao);
   st.composer.addPass(bloom);
   st.composer.addPass(grade);
   st.composer.addPass(output);
   st.disposables = [target, st.renderPass, st.gtao, bloom, grade, output];
+};
+
+const runPostBeforeRender = (st: PostState, camera: THREE.Camera): void => {
+  const ud = st.scene.userData as {
+    __ashfoxBeforeRender?: Array<(r: THREE.WebGLRenderer, s: THREE.Scene, c: THREE.Camera) => void>;
+    __ashfoxUnderwater?: number;
+    __ashfoxUnderwaterTime?: number;
+  };
+  if (ud.__ashfoxBeforeRender) {
+    for (const fn of ud.__ashfoxBeforeRender) fn(st.renderer, st.scene, camera);
+  }
+  if (!st.composer) buildPostComposer(st, camera);
+  if (st.grade) {
+    st.grade.uniforms.uUnderwater!.value = ud.__ashfoxUnderwater ?? 0;
+    st.grade.uniforms.uUnderwaterTime!.value = ud.__ashfoxUnderwaterTime ?? 0;
+  }
 };
 
 /**
@@ -137,6 +157,7 @@ export const createWorldPost = (
     composer: null,
     renderPass: null,
     gtao: null,
+    grade: null,
     disposables: [],
     enabled: false,
     savedTone: null,
@@ -146,7 +167,7 @@ export const createWorldPost = (
     render(camera) {
       if (!st.enabled || !camera) return false;
       applyPostTone(st, true);
-      if (!st.composer) buildPostComposer(st, camera);
+      runPostBeforeRender(st, camera);
       st.renderPass!.camera = camera;
       st.gtao!.camera = camera;
       st.composer!.render();
@@ -171,6 +192,7 @@ export const createWorldPost = (
       st.composer = null;
       st.renderPass = null;
       st.gtao = null;
+      st.grade = null;
     },
   };
 };

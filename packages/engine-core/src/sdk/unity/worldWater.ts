@@ -1,20 +1,31 @@
-import { DEFAULT_ASHFOX_SETTINGS, WORLD_WATER_TUNING, formatShaderFloat } from '../../settings';
+import {
+  DEFAULT_ASHFOX_SETTINGS,
+  WORLD_ATMO_TUNING,
+  WORLD_WATER_TUNING,
+  formatShaderFloat,
+} from '../../settings';
 
 const T = WORLD_WATER_TUNING;
+const A = WORLD_ATMO_TUNING;
 const f = formatShaderFloat;
 const FOAM_RGB = T.foamColor.map(f).join(', ');
+const UW_TINT_RGB = T.underwaterTint.map(f).join(', ');
+const UW_EXT_RGB = T.underwaterExtinction.map(f).join(', ');
 
 /**
  * Unity URP/Built-in HLSL water shader (`Ashfox/WorldWater`) implementing parity with Three.js & Godot:
- * Beer-Lambert depth absorption, dual-phase flow-advected normals (`TEXCOORD1`) + anisotropic optical-flow ripples,
- * steep-rapids & narrow shoreline lace foam, multi-band sky reflections, dual-lobe GGX sun sparkle (0.035),
- * and advected shallow caustics + god-rays.
+ * planar mirror reflection (`_ReflectionTex`), shallow Beer-Lambert riverbed optics, underwater Snell's window
+ * & god rays, distant Toksvig roughness filtering, and Rayleigh aerial horizon blend.
  */
 export const CS_WORLD_WATER_SHADER = `Shader "Ashfox/WorldWater"
 {
     Properties
     {
         _RippleMap ("Ripple Normal Map", 2D) = "bump" {}
+        _ReflectionTex ("Planar Reflection", 2D) = "black" {}
+        _HasPlanarRefl ("Has Planar Reflection", Float) = 0
+        _WaterPlaneY ("Water Plane Y", Float) = 0
+        _UnderwaterFactor ("Underwater Factor", Range(0, 1)) = 0
         _FlowSpeed ("Flow Speed", Range(0, 10)) = ${DEFAULT_ASHFOX_SETTINGS.water.flowSpeed}
         _Clarity ("Clarity", Range(0, 1)) = ${DEFAULT_ASHFOX_SETTINGS.water.clarity}
         _WaveHeight ("Wave Height", Range(0, 3)) = ${DEFAULT_ASHFOX_SETTINGS.water.waveHeight}
@@ -29,6 +40,8 @@ export const CS_WORLD_WATER_SHADER = `Shader "Ashfox/WorldWater"
         _SunColor ("Sun Color", Color) = (1, 0.96, 0.88, 1)
         _SkyColor ("Sky Color", Color) = (0.36, 0.58, 0.83, 1)
         _HorizonColor ("Horizon Color", Color) = (0.78, 0.87, 0.96, 1)
+        _FogColor ("Fog Color", Color) = (0.81, 0.89, 0.97, 1)
+        _FogDensity ("Fog Density", Float) = 0.0012
         _HasDepthTex ("Use Camera Depth", Float) = 0
     }
     SubShader
@@ -46,7 +59,12 @@ export const CS_WORLD_WATER_SHADER = `Shader "Ashfox/WorldWater"
             #include "UnityCG.cginc"
 
             sampler2D _RippleMap;
+            sampler2D _ReflectionTex;
             sampler2D _CameraDepthTexture;
+            float _HasPlanarRefl;
+            float4x4 _AshfoxWaterReflVP;
+            float _WaterPlaneY;
+            float _UnderwaterFactor;
             float _FlowSpeed;
             float _Clarity;
             float _WaveHeight;
@@ -62,6 +80,8 @@ export const CS_WORLD_WATER_SHADER = `Shader "Ashfox/WorldWater"
             float4 _SunColor;
             float4 _SkyColor;
             float4 _HorizonColor;
+            float4 _FogColor;
+            float _FogDensity;
             float _HasDepthTex;
 
             struct appdata
@@ -80,6 +100,7 @@ export const CS_WORLD_WATER_SHADER = `Shader "Ashfox/WorldWater"
                 float2 uv : TEXCOORD2;
                 float2 flow : TEXCOORD3;
                 float4 screenPos : TEXCOORD4;
+                float4 reflPos : TEXCOORD5;
             };
 
             float hash21(float2 p)
@@ -138,6 +159,7 @@ export const CS_WORLD_WATER_SHADER = `Shader "Ashfox/WorldWater"
                 o.uv = v.uv0;
                 o.flow = v.uv1;
                 o.screenPos = ComputeScreenPos(o.pos);
+                o.reflPos = ComputeScreenPos(mul(_AshfoxWaterReflVP, float4(worldPos, 1.0)));
                 return o;
             }
 
@@ -179,6 +201,18 @@ export const CS_WORLD_WATER_SHADER = `Shader "Ashfox/WorldWater"
                 outSparkleN = normalize(float3(tn.x * 0.85 + procGrad.x * 0.30 * capBoost, 1.0, tn.y * 0.85 + procGrad.y * 0.30 * capBoost));
             }
 
+            float3 sampleSkyFallback(float3 reflDir, float3 L)
+            {
+                float up = saturate(reflDir.y);
+                float3 skyBand = lerp(_HorizonColor.rgb, _SkyColor.rgb, pow(up, 0.52));
+                float3 zenithBand = lerp(skyBand, _SkyColor.rgb * 0.72, smoothstep(0.42, 0.95, up));
+                float3 horizonBand = lerp(zenithBand, _HorizonColor.rgb * 1.05, exp(-up * 16.0) * 0.44);
+                float3 reflCol = lerp(horizonBand, _HorizonColor.rgb * 0.44, smoothstep(0.0, -0.28, reflDir.y));
+                float rDotL = max(dot(reflDir, L), 0.0);
+                reflCol += _SunColor.rgb * (pow(rDotL, 12.0) * 0.25 + pow(rDotL, 72.0) * 0.55);
+                return reflCol;
+            }
+
             fixed4 frag(v2f i) : SV_Target
             {
                 float t = _AshfoxWaterTime * max(_FlowSpeed, 0.0);
@@ -186,9 +220,18 @@ export const CS_WORLD_WATER_SHADER = `Shader "Ashfox/WorldWater"
                 float2 worldXZ = i.worldPos.xz;
                 float3 surfN = normalize(i.worldNormal);
                 float isVert = 1.0 - abs(surfN.y);
+                float3 viewVec = _WorldSpaceCameraPos - i.worldPos;
+                float dist = length(viewVec);
+                float3 V = viewVec / max(dist, 0.0001);
+                float3 L = normalize(_SunDir.xyz);
+
+                float distNormFade = 1.0 / (1.0 + pow(dist / ${f(T.toksvigDistMeters)}, 1.35));
                 float3 rippleN;
                 float3 sparkleRippleN;
                 sampleFlowNormals(uvC, worldXZ, i.flow, t, rippleN, sparkleRippleN);
+                rippleN = normalize(lerp(float3(0.0, 1.0, 0.0), rippleN, distNormFade));
+                sparkleRippleN = normalize(lerp(float3(0.0, 1.0, 0.0), sparkleRippleN, distNormFade * distNormFade));
+
                 float refrGain = lerp(0.5, 1.45, saturate(_Refraction * 0.5));
                 float3 refrRippleN = float3(rippleN.x * refrGain, rippleN.y, rippleN.z * refrGain);
                 float3 slopeN = normalize(float3(refrRippleN.x + surfN.x * 0.72, max(surfN.y, 0.25), refrRippleN.z + surfN.z * 0.72));
@@ -204,8 +247,8 @@ export const CS_WORLD_WATER_SHADER = `Shader "Ashfox/WorldWater"
                 }
 
                 float uwClarity = saturate(_UnderwaterClarity);
-                float3 absorption = exp(-depth * lerp(1.45, 0.72, uwClarity) * float3(0.52, 0.16, 0.08));
-                float3 shallowCol = lerp(_ShallowColor.rgb * 0.72, _ShallowColor.rgb, saturate(1.0 - depth * 0.6));
+                float3 absorption = exp(-depth * lerp(1.35, 0.58, uwClarity) * float3(0.62, 0.18, 0.075));
+                float3 shallowCol = lerp(_ShallowColor.rgb * 0.72, _ShallowColor.rgb, saturate(1.0 - depth * 0.55));
                 float3 deepCol = _DeepColor.rgb;
                 float3 body = lerp(deepCol, shallowCol, absorption);
 
@@ -213,40 +256,45 @@ export const CS_WORLD_WATER_SHADER = `Shader "Ashfox/WorldWater"
                 float p0 = frac(t * ${f(T.flowPhaseRate)});
                 float p1 = frac(p0 + 0.5);
                 float pBlend = abs(2.0 * p0 - 1.0);
+                float causticDistFade = smoothstep(110.0, 18.0, dist);
                 float cA = causticPattern((worldXZ - i.flow * (p0 * 1.4)) * 0.45, t);
                 float cB = causticPattern((worldXZ - i.flow * (p1 * 1.4) + float2(3.1, 4.7)) * 0.45, t);
                 float caustics = lerp(cA, cB, pBlend);
-                body += float3(0.055, 0.14, 0.12) * caustics * smoothstep(3.2, 0.12, depth) * (1.0 - isVert) * (max(_CausticsStrength, 0.0) / ${f(T.defaultCausticsStrength)});
-                float godRayMask = smoothstep(3.6, 0.18, depth) * (1.0 - isVert);
+                body += float3(0.055, 0.14, 0.12) * caustics * smoothstep(3.4, 0.12, depth) * (1.0 - isVert) * causticDistFade * (max(_CausticsStrength, 0.0) / ${f(T.defaultCausticsStrength)});
+                float godRayMask = smoothstep(3.6, 0.18, depth) * (1.0 - isVert) * causticDistFade;
                 float rayWave = pow(max(0.0, 0.5 + 0.5 * sin(dot(worldXZ, float2(0.75, 0.55)) * 1.4 - t * 0.7 + caustics * 2.2)), 2.5);
                 body += float3(0.045, 0.11, 0.105) * rayWave * godRayMask * (max(_GodRayStrength, 0.0) / ${f(T.defaultGodRayStrength)});
 
-                float3 V = normalize(_WorldSpaceCameraPos - i.worldPos);
-                float3 L = normalize(_SunDir.xyz);
-                float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.02), 5.0);
+                float fresnel = ${f(T.fresnelF0)} + (1.0 - ${f(T.fresnelF0)}) * pow(1.0 - max(dot(N, V), 0.02), 5.0);
                 float3 reflDir = normalize(reflect(-V, N));
-                float up = saturate(reflDir.y);
-                float3 skyBand = lerp(_HorizonColor.rgb, _SkyColor.rgb, pow(up, 0.52));
-                float3 zenithBand = lerp(skyBand, _SkyColor.rgb * 0.72, smoothstep(0.42, 0.95, up));
-                float3 horizonBand = lerp(zenithBand, _HorizonColor.rgb * 1.05, exp(-up * 16.0) * 0.44);
-                float3 reflCol = lerp(horizonBand, _HorizonColor.rgb * 0.44, smoothstep(0.0, -0.28, reflDir.y));
-                float rDotL = max(dot(reflDir, L), 0.0);
-                reflCol += _SunColor.rgb * (pow(rDotL, 12.0) * 0.25 + pow(rDotL, 72.0) * 0.55);
-                float3 col = lerp(body, reflCol, clamp(fresnel * 0.92, 0.04, 0.94));
+                float3 skyReflCol = sampleSkyFallback(reflDir, L);
+                float3 reflCol = skyReflCol;
+                if (_HasPlanarRefl > 0.5 && i.reflPos.w > 0.001 && _UnderwaterFactor < 0.5) {
+                    float2 reflUv = clamp(i.reflPos.xy / i.reflPos.w + float2(N.x, N.z) * ${f(T.planarReflDistort)} * refrGain * distNormFade, float2(0.002, 0.002), float2(0.998, 0.998));
+                    float3 planarCol = tex2D(_ReflectionTex, reflUv).rgb;
+                    float planeMatch = 1.0 - smoothstep(${f(T.planarPlaneToleranceM)}, ${f(T.planarPlaneToleranceM * 3.0)}, abs(i.worldPos.y - _WaterPlaneY));
+                    reflCol = lerp(skyReflCol, planarCol, saturate(planeMatch * (1.0 - isVert * 0.85)));
+                }
+
+                float bodyAlpha = clamp(lerp(0.08, 0.95, 1.0 - absorption.r) + (${f(T.defaultClarity)} - saturate(_Clarity)) * 0.28, 0.06, 0.96);
+                float reflWeight = clamp(fresnel * 0.96, 0.02, 0.96);
+                float surfaceAlpha = clamp(bodyAlpha + reflWeight * (1.0 - bodyAlpha), 0.06, 0.98);
+                float3 col = (reflCol * reflWeight + body * bodyAlpha * (1.0 - reflWeight)) / max(surfaceAlpha, 0.001);
 
                 float3 H = normalize(V + L);
-                float rBroad = 0.14;
+                float rVar = (1.0 - distNormFade) * ${f(T.toksvigRoughnessGain)};
+                float rBroad = clamp(0.14 + rVar * 0.65, 0.14, 0.42);
                 float a2Broad = rBroad * rBroad;
                 float nh1 = max(dot(N, H), 0.0);
                 float d1 = nh1 * nh1 * (a2Broad - 1.0) + 1.0;
                 float specBroad = a2Broad / max(3.14159 * d1 * d1, 0.0005);
 
-                float rSparkle = 0.035;
+                float rSparkle = clamp(0.035 + rVar, 0.035, 0.34);
                 float a2Sparkle = rSparkle * rSparkle;
                 float nh2 = max(dot(NSparkle, H), 0.0);
                 float d2 = nh2 * nh2 * (a2Sparkle - 1.0) + 1.0;
                 float specSparkle = a2Sparkle / max(3.14159 * d2 * d2, 0.0002);
-                col += _SunColor.rgb * (specBroad * max(dot(N, L), 0.0) * 0.14 + specSparkle * max(dot(NSparkle, L), 0.0) * 0.52);
+                col += _SunColor.rgb * (specBroad * max(dot(N, L), 0.0) * 0.14 + specSparkle * max(dot(NSparkle, L), 0.0) * 0.48) * (0.25 + 0.75 * distNormFade);
 
                 float2 flowDir = flowSpd > 0.02 ? i.flow / flowSpd : normalize(float2(0.83, -0.56));
                 float2 flowPerp = float2(-flowDir.y, flowDir.x);
@@ -255,7 +303,7 @@ export const CS_WORLD_WATER_SHADER = `Shader "Ashfox/WorldWater"
                 float sA = (valueNoise(bA) + valueNoise(bA + float2(0.65, 0.12)) + valueNoise(bA + float2(1.3, -0.1))) / 3.0;
                 float sB = (valueNoise(bB) + valueNoise(bB + float2(0.65, 0.12)) + valueNoise(bB + float2(1.3, -0.1))) / 3.0;
                 float streakRaw = lerp(sA, sB, pBlend);
-                float streaks = smoothstep(0.54, 0.84, streakRaw) * smoothstep(0.05, 0.35, flowSpd) * (1.0 - isVert);
+                float streaks = smoothstep(0.54, 0.84, streakRaw) * smoothstep(0.05, 0.35, flowSpd) * (1.0 - isVert) * distNormFade;
                 col += lerp(_HorizonColor.rgb, float3(0.65, 0.82, 0.92), 0.5) * streaks * ${f(T.streakHighlightGain)};
 
                 float fallMask = smoothstep(${f(T.fallVertMin)}, ${f(T.fallVertMax)}, isVert);
@@ -277,11 +325,38 @@ export const CS_WORLD_WATER_SHADER = `Shader "Ashfox/WorldWater"
                 float fallWave = smoothstep(0.35, 0.86, sin(i.uv.y * 14.0 - t * 5.2 + shoreN1 * 3.0) * 0.5 + 0.5);
                 float fallFoam = fallMask * (${f(T.fallBaseWeight)} + ${f(T.fallStreakWeight)} * fallWave * shoreN2);
                 float foamScale = max(_FoamStrength, 0.0) / ${f(T.defaultFoamStrength)};
-                float foam = saturate(max(max(shoreFoam, rapidsFoam), fallFoam) * foamScale);
+                float foam = saturate(max(max(shoreFoam, rapidsFoam), fallFoam) * foamScale) * (0.25 + 0.75 * distNormFade);
                 col = lerp(col, float3(${FOAM_RGB}), foam * ${f(T.peakFoamOpacity)});
+                float alpha = max(surfaceAlpha, foam * ${f(T.foamAlphaBoostMax)});
 
-                float baseAlpha = clamp(lerp(0.34, 0.93, 1.0 - absorption.r) + (${f(T.defaultClarity)} - saturate(_Clarity)) * 0.34, 0.22, 0.96);
-                float alpha = max(baseAlpha, foam * ${f(T.foamAlphaBoostMax)});
+                if (_UnderwaterFactor > 0.001) {
+                    float cosThetaI = max(0.0, dot(-V, N));
+                    float winMask = smoothstep(${f(T.snellCritCos - 0.05)}, ${f(T.snellCritCos + 0.05)}, cosThetaI);
+                    float3 refrAirDir = dot(-V, -N) < -${f(T.snellCritCos)} ? normalize(refract(-V, -N, 1.333)) : normalize(float3(-V.x, 0.05, -V.z));
+                    float3 winSky = sampleSkyFallback(refrAirDir, L);
+                    float3 tirCol = float3(${UW_TINT_RGB}) * 0.62 + body * 0.45;
+                    float uwRays = (caustics * 0.72 + rayWave * 0.58) * (max(_GodRayStrength, 0.0) / ${f(T.defaultGodRayStrength)});
+                    float3 uwSurfCol = lerp(tirCol, winSky, winMask) + float3(0.06, 0.19, 0.22) * uwRays * (0.35 + 0.65 * winMask);
+                    float3 uwAtten = exp(-dist * float3(${UW_EXT_RGB}) * lerp(1.4, 0.6, uwClarity));
+                    float3 uwFinal = lerp(float3(${UW_TINT_RGB}), uwSurfCol, uwAtten);
+                    col = lerp(col, uwFinal, _UnderwaterFactor);
+                    alpha = lerp(alpha, lerp(0.94, 0.52, winMask), _UnderwaterFactor);
+                } else {
+                    float3 aerialDir = -V;
+                    float fgClear = smoothstep(${f(A.aerialNearMeters)}, ${f(A.aerialMidMeters)}, dist);
+                    float farMix = smoothstep(${f(A.aerialMidMeters)}, ${f(A.aerialFarMeters)}, dist);
+                    float rayleighT = clamp(1.0 - exp(-max(dist - ${f(A.aerialNearMeters)}, 0.0) * max(_FogDensity, 0.0) * 1.15), 0.0, 0.88) * fgClear * ${f(A.aerialRayleighGain)};
+                    float3 midSteel = lerp(_SkyColor.rgb * 1.12, lerp(float3(0.46, 0.62, 0.82), _HorizonColor.rgb, 0.28), 0.54);
+                    float3 farHaze = lerp(lerp(float3(0.58, 0.74, 0.92), _HorizonColor.rgb, 0.65), _FogColor.rgb, 0.42);
+                    float3 scatterCol = lerp(midSteel, farHaze, farMix);
+                    float mieDot = max(dot(aerialDir, L), 0.0);
+                    float miePhase = pow(mieDot, 4.0) * 0.42 + pow(mieDot, 24.0) * 0.38;
+                    scatterCol += _SunColor.rgb * miePhase * ${f(A.aerialMieGain)} * farMix;
+                    float expFog = 1.0 - exp(-pow(dist * max(_FogDensity, 0.0), 2.0));
+                    float totalAerial = saturate(max(rayleighT, expFog) * 1.04);
+                    col = lerp(col, scatterCol, min(totalAerial, 0.96));
+                }
+
                 return fixed4(col, alpha);
             }
             ENDHLSL

@@ -260,6 +260,9 @@ const run = async (): Promise<void> => {
       WORLD_WATER_TUNING.flowAcrossFreq,
       WORLD_WATER_TUNING.streakAlongFreq,
       WORLD_WATER_TUNING.streakAcrossFreq,
+      WORLD_WATER_TUNING.snellCritCos,
+      WORLD_WATER_TUNING.toksvigDistMeters,
+      WORLD_WATER_TUNING.toksvigRoughnessGain,
     ]) {
       assert.ok(
         shaderSrc.includes(formatShaderFloat(val)),
