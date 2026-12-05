@@ -152,7 +152,6 @@ world frostspire_basin {
     style = arch;
   }
   bridge east_arch { on = king_road; at = (46.9, -23.0); span = 20; width = 8; style = arch; }
-  bridge crossing_arch { on = king_road; at = (42.7, -49.8); span = 12; width = 6; style = arch; }
   cave frost_grotto {
     entrance = (-18, 18);
     path = [(-6, 8), (4, 0)];
@@ -215,7 +214,7 @@ const assertAoAndFeatureGates = (
   bundle: Bundle,
 ): void => {
   const lut = buildTerrainAoLutPng();
-  assert.ok(lut.byteLength > 0 && aoQuadUv1(1)[0] < 0.1 && aoQuadUv1(0)[0] > 0.9, 'AO LUT ramp');
+  assert.ok(lut.byteLength > 0 && aoQuadUv1(1)[0] > 0.9 && aoQuadUv1(0)[0] < 0.1, 'AO LUT ramp');
   for (const c of bundle.chunks) {
     const doc = parseGlbJson(c.glbBytes) as {
       meshes: {

@@ -65,11 +65,12 @@ const emitDeckTopAndSoffit = (
   width: number,
   segLen: number,
   slope: number,
+  includeSoffit: boolean,
 ): void => {
   const nLen = Math.hypot(slope, 1);
   const topN = [(-b.dx * slope) / nLen, 1 / nLen, (-b.dz * slope) / nLen] as const;
   const botN = [-topN[0], -topN[1], -topN[2]] as const;
-  const wSegs = Math.max(1, Math.ceil(width / DECK_SEG_M));
+  const wSegs = includeSoffit ? Math.max(1, Math.ceil(width / DECK_SEG_M)) : 1;
   const uv = tileUv(b.rect, segLen, width / wSegs);
   const topUv1 = aoQuadUv1(0.94);
   const botUv1 = aoQuadUv1(0.62);
@@ -86,6 +87,7 @@ const emitDeckTopAndSoffit = (
       uv,
       topUv1,
     );
+    if (!includeSoffit) continue;
     const [ya, ye] = [a[1] - b.thick, e[1] - b.thick];
     pushSpanQuad(
       buf,
@@ -100,37 +102,28 @@ const emitDeckTopAndSoffit = (
   }
 };
 
-const emitParapetWallPair = (
+const emitParapetQuad = (
   buf: TerrainMeshBuffers,
-  b: BridgeBasis,
   p: readonly [number, number, number],
   q: readonly [number, number, number],
   ox: number,
   oz: number,
-  outN: readonly [number, number, number],
-  segLen: number,
-): void => {
+  dyLo: number,
+  dyHi: number,
+  n: readonly [number, number, number],
+  uv: readonly number[],
+  uv1: readonly number[],
+): void =>
   pushSpanQuad(
     buf,
-    [p[0] + ox, p[1] - b.thick, p[2] + oz],
-    [q[0] + ox, q[1] - b.thick, q[2] + oz],
-    [q[0] + ox, q[1], q[2] + oz],
-    [p[0] + ox, p[1], p[2] + oz],
-    outN,
-    tileUv(b.rect, segLen, b.thick),
-    aoQuadUv1(0.76, 0.76, 0.88, 0.88),
+    [p[0] + ox, p[1] + dyLo, p[2] + oz],
+    [q[0] + ox, q[1] + dyLo, q[2] + oz],
+    [q[0] + ox, q[1] + dyHi, q[2] + oz],
+    [p[0] + ox, p[1] + dyHi, p[2] + oz],
+    n,
+    uv,
+    uv1,
   );
-  pushSpanQuad(
-    buf,
-    [p[0] + ox, p[1], p[2] + oz],
-    [q[0] + ox, q[1], q[2] + oz],
-    [q[0] + ox, q[1] + PARAPET_H, q[2] + oz],
-    [p[0] + ox, p[1] + PARAPET_H, p[2] + oz],
-    outN,
-    tileUv(b.rect, segLen, PARAPET_H),
-    aoQuadUv1(0.88, 0.88, 0.96, 0.96),
-  );
-};
 
 const emitParapetSide = (
   buf: TerrainMeshBuffers,
@@ -151,17 +144,21 @@ const emitParapetSide = (
   const topN = [(-b.dx * slope) / nLen, 1 / nLen, (-b.dz * slope) / nLen] as const;
   const [p, q] = side > 0 ? [a, e] : [e, a];
   const [ip, iq] = side > 0 ? [e, a] : [a, e];
-  emitParapetWallPair(buf, b, p, q, ox, oz, outN, segLen);
-  pushSpanQuad(
+  const parUv = tileUv(b.rect, segLen, PARAPET_H);
+  emitParapetQuad(
     buf,
-    [ip[0] + ix, ip[1], ip[2] + iz],
-    [iq[0] + ix, iq[1], iq[2] + iz],
-    [iq[0] + ix, iq[1] + PARAPET_H, iq[2] + iz],
-    [ip[0] + ix, ip[1] + PARAPET_H, ip[2] + iz],
-    inN,
-    tileUv(b.rect, segLen, PARAPET_H),
-    aoQuadUv1(0.82, 0.82, 0.94, 0.94),
+    p,
+    q,
+    ox,
+    oz,
+    -b.thick,
+    0,
+    outN,
+    tileUv(b.rect, segLen, b.thick),
+    aoQuadUv1(0.76, 0.76, 0.88, 0.88),
   );
+  emitParapetQuad(buf, p, q, ox, oz, 0, PARAPET_H, outN, parUv, aoQuadUv1(0.88, 0.88, 0.96, 0.96));
+  emitParapetQuad(buf, ip, iq, ix, iz, 0, PARAPET_H, inN, parUv, aoQuadUv1(0.82, 0.82, 0.94, 0.94));
   const [ax0, az0, ax1, az1] = side > 0 ? [ix, iz, ox, oz] : [ox, oz, ix, iz];
   pushSpanQuad(
     buf,
@@ -311,7 +308,7 @@ const emitBridgeSupports = (
   }
 };
 
-/** Emits 3D bridge deck (top, soffit, side aprons, parapets, end caps, abutments, and river piers). */
+/** Emits 3D bridge geometry when `product` is given, or profile-aligned deck quads otherwise. */
 export const emit3dBridgeGeometry = (
   bridge: WorldCompiledBridge,
   buf: TerrainMeshBuffers,
@@ -321,6 +318,7 @@ export const emit3dBridgeGeometry = (
   product?: WorldProduct,
 ): void => {
   const halfW = bridge.width * 0.5;
+  const full3d = product !== undefined;
   const b: BridgeBasis = {
     cx: bridge.position[0],
     cz: bridge.position[2],
@@ -338,11 +336,12 @@ export const emit3dBridgeGeometry = (
     const e = deckPointAt(bridge, b, (i + 1) / segments);
     if (!inBounds((a[0] + e[0]) * 0.5, (a[2] + e[2]) * 0.5, originX, originZ, spanM)) continue;
     const slope = (e[1] - a[1]) / segLen;
-    emitDeckTopAndSoffit(buf, b, a, e, bridge.width, segLen, slope);
+    emitDeckTopAndSoffit(buf, b, a, e, bridge.width, segLen, slope, full3d);
+    if (!full3d) continue;
     emitParapetSide(buf, b, a, e, 1, halfW, segLen, slope);
     emitParapetSide(buf, b, a, e, -1, halfW, segLen, slope);
     if (i === 0) emitEndCap(buf, b, a, halfW, -1);
     if (i === segments - 1) emitEndCap(buf, b, e, halfW, 1);
   }
-  emitBridgeSupports(bridge, b, buf, originX, originZ, spanM, halfW, product);
+  if (full3d) emitBridgeSupports(bridge, b, buf, originX, originZ, spanM, halfW, product);
 };

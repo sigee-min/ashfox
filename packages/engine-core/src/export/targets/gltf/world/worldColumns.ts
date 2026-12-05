@@ -154,8 +154,9 @@ const columnTopHeight = (
   const bedTop = Math.round(hf.heights[idx]!);
   if (hasStandingWater(hf.waterLevel[idx]!, bedTop)) return Math.min(rawH, bedTop);
   const maxWet = maxWetNeighborLevel(hf, idx, wx, wz);
-  if (maxWet > rawH - 0.05 && bedTop > rawH) {
-    return Math.max(rawH, Math.min(bedTop, Math.ceil(maxWet)));
+  if (maxWet > rawH - 0.05) {
+    if (bedTop > rawH) return Math.max(rawH, Math.min(bedTop, Math.ceil(maxWet)));
+    if (bedTop === hf.seaLevel && hf.waterLevel[idx]! <= bedTop + 0.05) return hf.seaLevel + 1;
   }
   return rawH;
 };

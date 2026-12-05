@@ -183,21 +183,6 @@ const cornerReachMask = (cells: readonly WaterCellSample[], seedIdx: number): nu
   return mask;
 };
 
-const clampDryRiverCorner = (
-  cells: readonly WaterCellSample[],
-  y: number,
-  minSafe: number,
-): number => {
-  let minDry = Infinity;
-  let hasRiver = false;
-  for (const c of cells) {
-    if (c.isRiver) hasRiver = true;
-    if (!c.wet && c.height < minDry) minDry = c.height;
-  }
-  if (!hasRiver || minDry >= y) return y;
-  return Math.max(minSafe, minDry + WATER_CLEARANCE);
-};
-
 /** Solves corner surface height (safe above terrain) and blended flow over the 2x2 reach. */
 export const solveCornerReach = (
   cells: readonly WaterCellSample[],
@@ -207,14 +192,7 @@ export const solveCornerReach = (
   const seed = cells[seedIdx]!;
   if (!smoothRivers) return { y: seed.waterLevel, fx: seed.fx, fz: seed.fz };
   const mask = cornerReachMask(cells, seedIdx);
-  if (mask === 1 << seedIdx) {
-    const safeY = Math.max(seed.waterLevel, seed.height + WATER_CLEARANCE);
-    return {
-      y: clampDryRiverCorner(cells, safeY, seed.height + WATER_CLEARANCE),
-      fx: seed.fx,
-      fz: seed.fz,
-    };
-  }
+  if (mask === 1 << seedIdx) return { y: seed.waterLevel, fx: seed.fx, fz: seed.fz };
   let [sumY, count, minSafe, sumFx, sumFz, flowCount] = [0, 0, -Infinity, 0, 0, 0];
   for (let k = 0; k < 4; k += 1) {
     if (((mask >> k) & 1) === 0) continue;
@@ -228,9 +206,8 @@ export const solveCornerReach = (
       flowCount += 1;
     }
   }
-  const avgY = Math.max(sumY / count, minSafe);
   return {
-    y: clampDryRiverCorner(cells, avgY, minSafe),
+    y: Math.max(sumY / count, minSafe),
     fx: flowCount > 0 ? sumFx / flowCount : seed.fx,
     fz: flowCount > 0 ? sumFz / flowCount : seed.fz,
   };

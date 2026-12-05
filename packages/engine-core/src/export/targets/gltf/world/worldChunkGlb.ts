@@ -223,7 +223,7 @@ const buildLodMeshes = (
 ) => {
   const { materials, waterMatIdx, macroMatIdx } = slots;
   const noAoMatIdx = lods.some((r) => !hasValidUv1(r.terrain))
-    ? materials.push(buildTerrainPbrMaterial(0)) - 1
+    ? materials.push(buildTerrainPbrMaterial(0, false, 'world_voxel_terrain_no_ao')) - 1
     : -1;
   const floraMatIdx = hasFlora
     ? materials.push(buildFloraMaterial(FLORA_BASE_TEXTURE_INDEX)) - 1

@@ -275,9 +275,13 @@ export const CHUNK_ATLAS_TEXTURE_INDICES: ChunkAtlasTextureIndices = {
 const AO_LUT_TEXTURE_INDEX = 3;
 export const FLORA_BASE_TEXTURE_INDEX = 4;
 
-/** Terrain PBR material descriptor; `aoStrength > 0` binds the AO LUT on `TEXCOORD_1`. */
-export const buildTerrainPbrMaterial = (aoStrength: number): GltfMaterial => ({
-  name: aoStrength > 0 ? 'world_voxel_terrain_pbr' : 'world_voxel_terrain_no_ao',
+/** Terrain PBR material descriptor; `bindOcclusion` binds the AO LUT on `TEXCOORD_1`. */
+export const buildTerrainPbrMaterial = (
+  aoStrength: number,
+  bindOcclusion = true,
+  name = 'world_voxel_terrain_pbr',
+): GltfMaterial => ({
+  name,
   pbrMetallicRoughness: {
     baseColorTexture: { index: CHUNK_ATLAS_TEXTURE_INDICES.baseColor },
     metallicRoughnessTexture: {
@@ -288,7 +292,7 @@ export const buildTerrainPbrMaterial = (aoStrength: number): GltfMaterial => ({
   },
   // Atlas normals already encode the authored 0.05 m relief; do not rescale them.
   normalTexture: { index: CHUNK_ATLAS_TEXTURE_INDICES.normal, scale: 1 },
-  ...(aoStrength > 0
+  ...(bindOcclusion
     ? {
         occlusionTexture: {
           index: AO_LUT_TEXTURE_INDEX,

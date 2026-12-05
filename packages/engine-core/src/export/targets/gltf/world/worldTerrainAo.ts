@@ -28,19 +28,18 @@ const getTerrainAoLutPng = createLazyValue<Uint8Array>(() => {
   const rgba = new Uint8Array(LUT_WIDTH * LUT_HEIGHT * 4);
   for (let y = 0; y < LUT_HEIGHT; y += 1) {
     for (let x = 0; x < LUT_WIDTH; x += 1) {
-      // U = 0 -> 1.0 (unoccluded fallback if TEXCOORD_1 is absent), U = 1 -> 0.0 (occluded).
-      const v = Math.round((1 - x / (LUT_WIDTH - 1)) * 255);
+      const v = Math.round((x / (LUT_WIDTH - 1)) * 255);
       rgba.set([v, v, v, 255], (y * LUT_WIDTH + x) * 4);
     }
   }
   return encodeCanonicalPng(createCanonicalTextureRaster(LUT_WIDTH, LUT_HEIGHT, rgba));
 });
 
-/** Shared 16x4 linear ramp LUT PNG for glTF 2.0 `occlusionTexture` (U=0 bright, U=1 dark). */
+/** Shared 16x4 monotonic linear ramp LUT PNG for glTF 2.0 `occlusionTexture` (0 -> 255). */
 export const buildTerrainAoLutPng = (): Uint8Array => getTerrainAoLutPng();
 
 /** Maps a linear AO factor in `[0, 1]` to a texel-center U coordinate in the 16px ramp LUT. */
-const aoToLutU = (ao: number): number => (0.5 + (1 - clamp01(ao)) * (LUT_WIDTH - 1)) / LUT_WIDTH;
+const aoToLutU = (ao: number): number => (0.5 + clamp01(ao) * (LUT_WIDTH - 1)) / LUT_WIDTH;
 
 /** Builds a 4-corner `TEXCOORD_1` tuple from linear AO factors `[0..1]`. */
 export const aoQuadUv1 = (

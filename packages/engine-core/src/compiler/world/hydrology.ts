@@ -12,13 +12,6 @@ interface HydrologyResult {
   readonly waterLevel: Float32Array;
 }
 
-const channelDropFactor = (t: number): number => {
-  if (t >= 0.38) return 0.86 + 0.14 * ((t - 0.38) / 0.62);
-  if (t >= 0.22) return 0.74 + 0.12 * ((t - 0.22) / 0.16);
-  const u = t / 0.22;
-  return 0.28 * u * u * (3 - 2 * u);
-};
-
 const stampRiverCell = (
   ctx: RiverTraceCtx,
   nIdx: number,
@@ -31,19 +24,14 @@ const stampRiverCell = (
   if (ctx.lockedPads[nIdx] || ctx.lakeMask[nIdx] || ctx.oceanMask[nIdx]) return;
   const t = 1 - clamp01(distM / maxDist);
   const preH = ctx.preCarveHeights[nIdx]!;
-  const drop = carveDepth * channelDropFactor(t);
-  const carved = Math.max(
-    preH - carveDepth * 1.8,
-    Math.min(preH - drop * 0.75, baseCenterH - drop),
-  );
+  const carved = Math.max(preH - carveDepth * 1.6, baseCenterH - carveDepth * Math.pow(t, 0.65));
   if (ctx.heights[nIdx]! > carved) ctx.heights[nIdx] = carved;
-  const maskVal = isPool && t >= 0.22 ? Math.max(0.35, t) : t;
-  if (maskVal > ctx.riverMask[nIdx]!) ctx.riverMask[nIdx] = maskVal;
-  if (t >= 0.22) {
+  if (!isPool && t > ctx.riverMask[nIdx]!) ctx.riverMask[nIdx] = t;
+  if (!isPool && t >= 0.22) {
     const qBed = Math.round(ctx.heights[nIdx]!);
     const bankCeiling = Math.min(baseCenterH, preH) - 0.45;
     const minWater = ctx.edge === 'ocean' ? ctx.seaLevel + 0.35 : -1e6;
-    const wLvl = Math.max(minWater, qBed + 0.75, Math.min(bankCeiling, ctx.heights[nIdx]! + 1.1));
+    const wLvl = Math.max(minWater, qBed + 0.75, Math.min(bankCeiling, ctx.heights[nIdx]! + 1.05));
     if (wLvl > ctx.waterLevel[nIdx]!) ctx.waterLevel[nIdx] = wLvl;
   }
 };
@@ -81,13 +69,13 @@ const maybeCarvePlungePool = (
   lastPoolStep: number,
   step: number,
 ): number => {
-  if (step - lastPoolStep < 5 || points.length < 3) return lastPoolStep;
+  if (step - lastPoolStep < 6 || points.length < 3) return lastPoolStep;
   const topY = points[Math.max(0, points.length - 4)]![1];
   const curPre = ctx.preCarveHeights[curIdx]!;
-  if (topY - curPre < 3.2) return lastPoolStep;
+  if (topY - curPre < 4.0) return lastPoolStep;
   const nextPre = nextIdx >= 0 ? ctx.preCarveHeights[nextIdx]! : curPre;
   if (curPre - nextPre > 1.3 && nextIdx >= 0) return lastPoolStep;
-  stampRiverDisc(ctx, cx, cz, Math.min(4.8, Math.max(2.6, widthM * 1.35)), 2.7, true);
+  stampRiverDisc(ctx, cx, cz, Math.min(2.8, Math.max(1.8, widthM * 0.85)), 2.2, true);
   return step;
 };
 
@@ -225,9 +213,9 @@ const traceSingleRiver = (
       break;
     }
     const sqrtFlow = Math.sqrt(ctx.flow[cur]!);
-    const widthM = Math.min(3.8, Math.max(2.0, 1.7 + sqrtFlow * 0.1));
-    const carveDepth = Math.min(3.0, Math.max(1.5, 1.45 + sqrtFlow * 0.08));
-    stampRiverDisc(ctx, cx, cz, Math.max(ctx.cellSize * 1.55, widthM * 0.72), carveDepth, false);
+    const widthM = Math.min(3.4, 1.2 + sqrtFlow * 0.09);
+    const carveDepth = Math.min(2.4, 0.8 + sqrtFlow * 0.06);
+    stampRiverDisc(ctx, cx, cz, Math.max(ctx.cellSize * 1.45, widthM * 0.7), carveDepth, false);
     points.push([wx, ctx.heights[cur]!, wz]);
     maxFlow = Math.max(maxFlow, ctx.flow[cur]!);
     const next = finishRiverStep(cur, riverNum, maxFlow, points, ctx);
@@ -241,7 +229,7 @@ const traceSingleRiver = (
         id,
         points,
         maxFlow,
-        width: Math.min(3.8, 1.7 + Math.sqrt(maxFlow) * 0.1),
+        width: Math.min(3.4, 1.2 + Math.sqrt(maxFlow) * 0.09),
       }
     : null;
 };
@@ -381,41 +369,19 @@ const containWaterRegion = (
   for (let i = 0; i < count; i += 1) {
     if (!inRegion(i) || lockedPads[i]) continue;
     if (caps[i]! < Infinity && waterLevel[i]! > caps[i]!) waterLevel[i] = caps[i]!;
-    if (waterLevel[i]! < Math.round(heights[i]!) + 0.55) {
-      heights[i] = Math.min(heights[i]!, Math.floor(waterLevel[i]! - 0.75));
+    if (waterLevel[i]! <= Math.round(heights[i]!) + 0.05) {
+      heights[i] = Math.min(heights[i]!, waterLevel[i]! - 0.55);
     }
   }
 };
 
 const finalizeHydrology = (ctx: RiverTraceCtx, rawRivers: readonly WorldRiver[]): WorldRiver[] => {
-  const {
-    heights,
-    waterLevel,
-    lockedPads,
-    oceanMask,
-    riverMask,
-    lakeMask,
-    gridSize,
-    seaLevel,
-    size,
-  } = ctx;
-  if (ctx.edge === 'ocean') {
-    for (let i = 0; i < heights.length; i += 1) {
-      if (
-        !lockedPads[i] &&
-        !oceanMask[i] &&
-        waterLevel[i]! <= heights[i]! + 0.05 &&
-        Math.round(heights[i]!) <= seaLevel
-      ) {
-        heights[i] = seaLevel + 0.51;
-      }
-    }
-  }
+  const { heights, oceanMask, riverMask, lakeMask, gridSize, size } = ctx;
   const sameBank = (a: number, b: number) =>
     Math.abs(ctx.preCarveHeights[a]! - ctx.preCarveHeights[b]!) <= 0.65;
   containWaterRegion(
     ctx,
-    4,
+    0,
     (i) => riverMask[i]! >= 0.22 && !lakeMask[i] && !oceanMask[i],
     sameBank,
   );
