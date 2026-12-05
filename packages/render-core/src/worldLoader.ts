@@ -20,10 +20,12 @@ interface WorldManifestPlacement {
 interface WorldManifestDoc {
   readonly id?: string;
   readonly size?: number;
+  readonly seaLevel?: number;
   readonly heightMin?: number;
   readonly heightMax?: number;
   readonly horizonFile?: string;
   readonly canopyFile?: string;
+  readonly textureFiles?: readonly string[];
   readonly chunks?: readonly WorldManifestChunk[];
   readonly settlements?: readonly { readonly placements?: readonly WorldManifestPlacement[] }[];
   readonly worldState?: WorldAtmoStateInput;
@@ -229,6 +231,7 @@ const buildLoadedWorldGroup = (
   root.name = `world_${manifest.id || 'scene'}`;
   root.userData.worldMeta = {
     size: manifest.size || 256,
+    seaLevel: manifest.seaLevel ?? 0,
     heightMin: manifest.heightMin ?? -20,
     heightMax: manifest.heightMax ?? 90,
     worldState: manifest.worldState || null,
@@ -248,6 +251,30 @@ const buildLoadedWorldGroup = (
   return root;
 };
 
+const loadOptionalHeightTexture = (
+  manifest: WorldManifestDoc,
+  manifestUrl: string,
+): Promise<THREE.Texture | null> => {
+  const rel = manifest.textureFiles?.find((p) =>
+    /(?:^|[_/])height\.png$|terrain_height\.png$/i.test(p),
+  );
+  if (!rel || typeof document === 'undefined') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    new THREE.TextureLoader().load(
+      resolveRelativeUrl(rel, manifestUrl),
+      (tex) => {
+        tex.flipY = false;
+        tex.colorSpace = THREE.NoColorSpace;
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        resolve(tex);
+      },
+      undefined,
+      () => resolve(null),
+    );
+  });
+};
+
 /** Loads a compiled `.world.json` manifest, chunks, canopy, height bins, and structures. */
 export const loadWorldFromManifestUrl = async (
   manifestUrl: string,
@@ -261,12 +288,14 @@ export const loadWorldFromManifestUrl = async (
   if (opts.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   const files = collectWorldFiles(manifest, manifestUrl);
   opts.onProgress?.(0.08);
-  const [heightBins, structures, loaded] = await Promise.all([
+  const [heightBins, structures, loaded, heightTex] = await Promise.all([
     loadHeightBins(manifest, manifestUrl, opts.signal),
     placeSettlementStructures(manifest, opts),
     loadWorldGlbParts(files, opts),
+    loadOptionalHeightTexture(manifest, manifestUrl),
   ]);
   const root = buildLoadedWorldGroup(manifest, loaded, structures);
+  if (heightTex) root.userData.terrainHeightMap = heightTex;
   opts.onProgress?.(1);
   return { scene: root, animations: [], manifest, heightBins };
 };

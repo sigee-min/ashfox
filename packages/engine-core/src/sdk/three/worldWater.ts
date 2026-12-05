@@ -1,13 +1,22 @@
 /**
- * Single-authority Three.js AAA voxel-harmonized water shader.
- * Shared between the generated Three.js runtime SDK (`sdk/three/world.ts`) and the Asset Studio WebGL viewer (`scripts/landing/viewer/worldWater.js`).
+ * Single-authority Three.js AAA water shader: planar mirror reflection, shallow
+ * Beer-Lambert riverbed optics, underwater Snell's window & god rays, distant
+ * ocean Toksvig roughness filtering, and Rayleigh aerial horizon blend.
  */
 
-import { DEFAULT_ASHFOX_SETTINGS, WORLD_WATER_TUNING, formatShaderFloat } from '../../settings';
+import {
+  DEFAULT_ASHFOX_SETTINGS,
+  WORLD_ATMO_TUNING,
+  WORLD_WATER_TUNING,
+  formatShaderFloat,
+} from '../../settings';
 
 const T = WORLD_WATER_TUNING;
+const A = WORLD_ATMO_TUNING;
 const f = formatShaderFloat;
 const FOAM_RGB = T.foamColor.map(f).join(', ');
+const UW_TINT_RGB = T.underwaterTint.map(f).join(', ');
+const UW_EXT_RGB = T.underwaterExtinction.map(f).join(', ');
 
 export const WORLD_WATER_VERTEX_GLSL = /* glsl */ `
 #ifndef USE_UV1
@@ -18,11 +27,13 @@ uniform float uTime;
 uniform float uFlowSpeed;
 uniform float uWaveHeight;
 uniform float uHasDepth;
+uniform mat4 uReflMatrix;
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
 varying vec2 vUv;
 varying vec2 vFlow;
 varying float vDepth;
+varying vec4 vReflCoord;
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vec3 wn = normalize(mat3(modelMatrix) * normal);
@@ -38,6 +49,7 @@ void main() {
   vUv = uv;
   vFlow = uv1;
   vDepth = _water_depth;
+  vReflCoord = uReflMatrix * wp;
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `.trim();
@@ -56,6 +68,10 @@ uniform float uHasRippleMap;
 uniform sampler2D uRippleMap;
 uniform float uHasEnvMap;
 uniform sampler2D uEnvMap;
+uniform float uHasPlanarRefl;
+uniform sampler2D uPlanarReflMap;
+uniform float uWaterY;
+uniform float uIsUnderwater;
 uniform float uHasDepth;
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
@@ -68,6 +84,7 @@ varying vec3 vWorldNormal;
 varying vec2 vUv;
 varying vec2 vFlow;
 varying float vDepth;
+varying vec4 vReflCoord;
 
 float hash21(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -165,6 +182,21 @@ float causticPattern(vec2 p, float t) {
   return pow(ridge, 3.0);
 }
 
+vec3 sampleSkyFallback(vec3 reflDir, vec3 L) {
+  float up = clamp(reflDir.y, 0.0, 1.0);
+  vec3 skyBand = mix(uHorizonColor, uSkyColor, pow(up, 0.52));
+  vec3 zenithBand = mix(skyBand, uSkyColor * 0.72, smoothstep(0.42, 0.95, up));
+  vec3 horizonBand = mix(zenithBand, uHorizonColor * 1.05, exp(-up * 16.0) * 0.44);
+  vec3 skyCol = mix(horizonBand, uHorizonColor * 0.44, smoothstep(0.0, -0.28, reflDir.y));
+  float rDotL = max(dot(reflDir, L), 0.0);
+  skyCol += uSunColor * (pow(rDotL, 12.0) * 0.25 + pow(rDotL, 72.0) * 0.55);
+  if (uHasEnvMap > 0.5) {
+    vec2 envUv = vec2(atan(reflDir.z, reflDir.x) / 6.2831853 + 0.5, asin(clamp(reflDir.y, -1.0, 1.0)) / 3.1415926 + 0.5);
+    skyCol = mix(skyCol, texture2D(uEnvMap, envUv).rgb, 0.65);
+  }
+  return skyCol;
+}
+
 void main() {
   float depth = uHasDepth > 0.5 ? max(vDepth, 0.0) : 2.2;
   vec3 surfN = normalize(vWorldNormal);
@@ -172,10 +204,19 @@ void main() {
   vec2 activeUv = vUv;
   vec2 worldXZ = vWorldPos.xz;
   float activeTime = uTime * max(uFlowSpeed, 0.0);
+  vec3 viewVec = cameraPosition - vWorldPos;
+  float dist = length(viewVec);
+  vec3 V = viewVec / max(dist, 0.0001);
+  vec3 L = normalize(uSunDir);
 
+  // Toksvig-style distance micro-normal attenuation to eliminate distant ocean pixel glitter
+  float distNormFade = 1.0 / (1.0 + pow(dist / ${f(T.toksvigDistMeters)}, 1.35));
   vec3 rippleN;
   vec3 sparkleRippleN;
   sampleFlowNormals(activeUv, worldXZ, vFlow, activeTime, rippleN, sparkleRippleN);
+  rippleN = normalize(mix(vec3(0.0, 1.0, 0.0), rippleN, distNormFade));
+  sparkleRippleN = normalize(mix(vec3(0.0, 1.0, 0.0), sparkleRippleN, distNormFade * distNormFade));
+
   float refrGain = mix(0.5, 1.45, clamp(uRefraction, 0.0, 2.0) * 0.5);
   vec3 refrRippleN = vec3(rippleN.x * refrGain, rippleN.y, rippleN.z * refrGain);
   vec3 slopeTiltedN = normalize(vec3(refrRippleN.x + surfN.x * 0.72, max(surfN.y, 0.25), refrRippleN.z + surfN.z * 0.72));
@@ -184,68 +225,71 @@ void main() {
   vec3 N = normalize(mix(slopeTiltedN, surfN, vertBlend));
   vec3 NSparkle = normalize(mix(slopeSparkleN, surfN, vertBlend));
 
-  // 1. Beer-Lambert depth absorption in linear space: transparent emerald-turquoise shallows -> deep sapphire.
+  // 1. Beer-Lambert depth absorption in linear space: clear turquoise-emerald shallows -> deep navy/teal
   float uwClarity = clamp(uUnderwaterClarity, 0.0, 1.0);
-  vec3 absorption = exp(-depth * mix(1.45, 0.72, uwClarity) * vec3(0.52, 0.16, 0.08));
-  vec3 shallowCol = mix(vec3(0.012, 0.135, 0.13), vec3(0.032, 0.23, 0.185), clamp(1.0 - depth * 0.6, 0.0, 1.0));
-  vec3 deepCol = vec3(0.004, 0.024, 0.072);
+  vec3 absorption = exp(-depth * mix(1.35, 0.58, uwClarity) * vec3(0.62, 0.18, 0.075));
+  vec3 shallowCol = mix(vec3(0.015, 0.155, 0.15), vec3(0.038, 0.26, 0.21), clamp(1.0 - depth * 0.55, 0.0, 1.0));
+  vec3 deepCol = vec3(0.003, 0.018, 0.058);
   vec3 bodyCol = mix(deepCol, shallowCol, absorption);
 
-  // 2. Advected underwater shallow caustics & subtle volumetric sun-shafts (0 < depth < 3.5m)
+  // 2. Advected underwater shallow caustics & subtle volumetric sun-shafts (attenuated at distance)
   float flowSpd = length(vFlow);
   float p0 = fract(activeTime * ${f(T.flowPhaseRate)});
   float p1 = fract(p0 + 0.5);
   float pBlend = abs(2.0 * p0 - 1.0);
-  float causticMask = smoothstep(3.2, 0.12, depth) * (1.0 - isVertical);
+  float causticDistFade = smoothstep(110.0, 18.0, dist);
+  float causticMask = smoothstep(3.4, 0.12, depth) * (1.0 - isVertical) * causticDistFade;
   float cVal = mix(
     causticPattern((worldXZ - vFlow * (p0 * 1.4)) * 0.45, activeTime),
     causticPattern((worldXZ - vFlow * (p1 * 1.4) + vec2(3.1, 4.7)) * 0.45, activeTime),
     pBlend
   );
   bodyCol += vec3(0.055, 0.14, 0.12) * cVal * causticMask * 0.72 * (max(uCausticsStrength, 0.0) / ${f(T.defaultCausticsStrength)});
-  float godRayMask = smoothstep(3.6, 0.18, depth) * (1.0 - isVertical);
+  float godRayMask = smoothstep(3.6, 0.18, depth) * (1.0 - isVertical) * causticDistFade;
   float rayWave = pow(max(0.0, 0.5 + 0.5 * sin(dot(worldXZ, vec2(0.75, 0.55)) * 1.4 - activeTime * 0.7 + cVal * 2.2)), 2.5);
   bodyCol += vec3(0.045, 0.11, 0.105) * rayWave * godRayMask * (max(uGodRayStrength, 0.0) / ${f(T.defaultGodRayStrength)});
 
-  // 3. Schlick Fresnel + multi-band zenith/sky/horizon/sun-halo reflection (+ optional envMap)
-  vec3 V = normalize(cameraPosition - vWorldPos);
-  vec3 L = normalize(uSunDir);
+  // 3. Schlick Fresnel (F0 = 0.02) + Planar Mirror Reflection with clean sky/IBL fallback
   float NdotV = max(dot(N, V), 0.02);
-  float fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 5.0);
+  float fresnel = ${f(T.fresnelF0)} + (1.0 - ${f(T.fresnelF0)}) * pow(1.0 - NdotV, 5.0);
   vec3 reflDir = normalize(reflect(-V, N));
-  float up = clamp(reflDir.y, 0.0, 1.0);
-  vec3 skyBand = mix(uHorizonColor, uSkyColor, pow(up, 0.52));
-  vec3 zenithBand = mix(skyBand, uSkyColor * 0.72, smoothstep(0.42, 0.95, up));
-  vec3 horizonBand = mix(zenithBand, uHorizonColor * 1.05, exp(-up * 16.0) * 0.44);
-  vec3 reflCol = mix(horizonBand, uHorizonColor * 0.44, smoothstep(0.0, -0.28, reflDir.y));
-  float rDotL = max(dot(reflDir, L), 0.0);
-  reflCol += uSunColor * (pow(rDotL, 12.0) * 0.25 + pow(rDotL, 72.0) * 0.55);
-  if (uHasEnvMap > 0.5) {
-    vec2 envUv = vec2(atan(reflDir.z, reflDir.x) / 6.2831853 + 0.5, asin(clamp(reflDir.y, -1.0, 1.0)) / 3.1415926 + 0.5);
-    reflCol = mix(reflCol, texture2D(uEnvMap, envUv).rgb, 0.65);
+  vec3 skyReflCol = sampleSkyFallback(reflDir, L);
+  vec3 reflCol = skyReflCol;
+  if (uHasPlanarRefl > 0.5 && vReflCoord.w > 0.001 && uIsUnderwater < 0.5) {
+    vec2 projUv = vReflCoord.xy / vReflCoord.w;
+    vec2 reflUv = clamp(projUv + vec2(N.x, N.z) * ${f(T.planarReflDistort)} * refrGain * distNormFade, vec2(0.002), vec2(0.998));
+    vec3 planarCol = texture2D(uPlanarReflMap, reflUv).rgb;
+    float planeMatch = 1.0 - smoothstep(${f(T.planarPlaneToleranceM)}, ${f(T.planarPlaneToleranceM * 3.0)}, abs(vWorldPos.y - uWaterY));
+    float planarWeight = clamp(planeMatch * (1.0 - isVertical * 0.85), 0.0, 1.0);
+    reflCol = mix(skyReflCol, planarCol, planarWeight);
   }
-  vec3 litWater = mix(bodyCol, reflCol, clamp(fresnel * 0.92, 0.04, 0.94));
 
-  // 4. Dual-lobe GGX sun reflection (broad warm solar sheen + sharp micro-ripple sparkle lobe 0.035)
+  float bodyAlpha = clamp(mix(0.08, 0.95, 1.0 - absorption.r) + (${f(T.defaultClarity)} - clamp(uClarity, 0.0, 1.0)) * 0.28, 0.06, 0.96);
+  float reflWeight = clamp(fresnel * 0.96, 0.02, 0.96);
+  float surfaceAlpha = clamp(bodyAlpha + reflWeight * (1.0 - bodyAlpha), 0.06, 0.98);
+  vec3 litWater = (reflCol * reflWeight + bodyCol * bodyAlpha * (1.0 - reflWeight)) / max(surfaceAlpha, 0.001);
+
+  // 4. Dual-lobe GGX sun reflection with Toksvig distance roughness widening (0.035 near -> smooth far)
   vec3 H = normalize(V + L);
-  float rBroad = 0.14;
+  float rVar = (1.0 - distNormFade) * ${f(T.toksvigRoughnessGain)};
+  float rBroad = clamp(0.14 + rVar * 0.65, 0.14, 0.42);
   float a2Broad = rBroad * rBroad;
   float nh1 = max(dot(N, H), 0.0);
   float d1 = nh1 * nh1 * (a2Broad - 1.0) + 1.0;
   float specBroad = a2Broad / max(3.14159 * d1 * d1, 0.0005);
 
-  float rSparkle = 0.035;
+  float rSparkle = clamp(0.035 + rVar, 0.035, 0.34);
   float a2Sparkle = rSparkle * rSparkle;
   float nh2 = max(dot(NSparkle, H), 0.0);
   float d2 = nh2 * nh2 * (a2Sparkle - 1.0) + 1.0;
   float specSparkle = a2Sparkle / max(3.14159 * d2 * d2, 0.0002);
-  litWater += uSunColor * (specBroad * max(dot(N, L), 0.0) * 0.14 + specSparkle * max(dot(NSparkle, L), 0.0) * 0.52);
+  litWater += uSunColor * (specBroad * max(dot(N, L), 0.0) * 0.14 + specSparkle * max(dot(NSparkle, L), 0.0) * 0.48) * (0.25 + 0.75 * distNormFade);
 
   // 5. Anisotropic flow streaks, steep-rapids foam, narrow shoreline lace, and waterfall foam
   float sA = flowStreakNoise(worldXZ, vFlow, p0);
   float sB = flowStreakNoise(worldXZ + vec2(4.1, -2.9), vFlow, p1);
   float streakRaw = mix(sA, sB, pBlend);
-  float streaks = smoothstep(0.54, 0.84, streakRaw) * smoothstep(0.05, 0.35, flowSpd) * (1.0 - isVertical);
+  float streaks = smoothstep(0.54, 0.84, streakRaw) * smoothstep(0.05, 0.35, flowSpd) * (1.0 - isVertical) * distNormFade;
   litWater += mix(uHorizonColor, vec3(0.65, 0.82, 0.92), 0.5) * streaks * ${f(T.streakHighlightGain)};
 
   float fallMask = smoothstep(${f(T.fallVertMin)}, ${f(T.fallVertMax)}, isVertical);
@@ -274,15 +318,40 @@ void main() {
   float fallWave = smoothstep(0.35, 0.86, sin(vUv.y * 14.0 - activeTime * 5.2 + shoreN1 * 3.0) * 0.5 + 0.5);
   float fallFoam = fallMask * (${f(T.fallBaseWeight)} + ${f(T.fallStreakWeight)} * fallWave * shoreN2);
   float foamScale = max(uFoamStrength, 0.0) / ${f(T.defaultFoamStrength)};
-  float foam = clamp(max(max(shoreFoam, rapidsFoam), fallFoam) * foamScale, 0.0, 1.0);
+  float foam = clamp(max(max(shoreFoam, rapidsFoam), fallFoam) * foamScale, 0.0, 1.0) * (0.25 + 0.75 * distNormFade);
   vec3 finalCol = mix(litWater, vec3(${FOAM_RGB}), foam * ${f(T.peakFoamOpacity)});
+  float alpha = max(surfaceAlpha, foam * ${f(T.foamAlphaBoostMax)});
 
-  // 6. Depth-driven alpha, distance fog, tone mapping & sRGB output parity
-  float baseAlpha = clamp(mix(0.34, 0.93, 1.0 - absorption.r) + (${f(T.defaultClarity)} - clamp(uClarity, 0.0, 1.0)) * 0.34, 0.22, 0.96);
-  float alpha = max(baseAlpha, foam * ${f(T.foamAlphaBoostMax)});
-  float dist = length(cameraPosition - vWorldPos);
-  float fogAmt = 1.0 - exp(-pow(dist * max(uFogDensity, 0.0), 2.0));
-  finalCol = mix(finalCol, uFogColor, clamp(fogAmt, 0.0, 1.0));
+  // 6. Underwater camera optics: Snell's window (~48.6 deg), total internal reflection & god rays
+  if (uIsUnderwater > 0.001) {
+    float cosThetaI = max(0.0, dot(-V, N));
+    float winMask = smoothstep(${f(T.snellCritCos - 0.05)}, ${f(T.snellCritCos + 0.05)}, cosThetaI);
+    vec3 refrDir = dot(-V, -N) < -${f(T.snellCritCos)} ? normalize(refract(-V, -N, 1.333)) : normalize(vec3(-V.x, 0.05, -V.z));
+    vec3 winSky = sampleSkyFallback(refrDir, L);
+    vec3 tirCol = vec3(${UW_TINT_RGB}) * 0.62 + bodyCol * 0.45;
+    float uwRays = (cVal * 0.72 + rayWave * 0.58) * (max(uGodRayStrength, 0.0) / ${f(T.defaultGodRayStrength)});
+    vec3 uwSurfCol = mix(tirCol, winSky, winMask) + vec3(0.06, 0.19, 0.22) * uwRays * (0.35 + 0.65 * winMask);
+    vec3 uwAtten = exp(-dist * vec3(${UW_EXT_RGB}) * mix(1.4, 0.6, uwClarity));
+    vec3 uwFinal = mix(vec3(${UW_TINT_RGB}), uwSurfCol, uwAtten);
+    finalCol = mix(finalCol, uwFinal, uIsUnderwater);
+    alpha = mix(alpha, mix(0.94, 0.52, winMask), uIsUnderwater);
+  } else {
+    // 7. Rayleigh aerial haze & distant ocean horizon blend matching atmoTuning.ts
+    vec3 aerialDir = -V;
+    float fgClear = smoothstep(${f(A.aerialNearMeters)}, ${f(A.aerialMidMeters)}, dist);
+    float farMix = smoothstep(${f(A.aerialMidMeters)}, ${f(A.aerialFarMeters)}, dist);
+    float rayleighT = clamp(1.0 - exp(-max(dist - ${f(A.aerialNearMeters)}, 0.0) * max(uFogDensity, 0.0) * 1.15), 0.0, 0.88) * fgClear * ${f(A.aerialRayleighGain)};
+    vec3 midSteel = mix(uSkyColor * 1.12, mix(vec3(0.46, 0.62, 0.82), uHorizonColor, 0.28), 0.54);
+    vec3 farHaze = mix(mix(vec3(0.58, 0.74, 0.92), uHorizonColor, 0.65), uFogColor, 0.42);
+    vec3 scatterCol = mix(midSteel, farHaze, farMix);
+    float mieDot = max(dot(aerialDir, L), 0.0);
+    float miePhase = pow(mieDot, 4.0) * 0.42 + pow(mieDot, 24.0) * 0.38;
+    scatterCol += uSunColor * miePhase * ${f(A.aerialMieGain)} * farMix;
+    float expFog = 1.0 - exp(-pow(dist * max(uFogDensity, 0.0), 2.0));
+    float totalAerial = clamp(max(rayleighT, expFog), 0.0, 0.96);
+    finalCol = mix(finalCol, scatterCol, totalAerial);
+  }
+
   gl_FragColor = vec4(finalCol, alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -352,6 +421,11 @@ export const THREE_WORLD_WATER_HELPERS = [
   '      uRippleMap: { value: ripple },',
   '      uHasEnvMap: { value: 0 },',
   '      uEnvMap: { value: null },',
+  '      uHasPlanarRefl: { value: 0 },',
+  '      uPlanarReflMap: { value: null },',
+  '      uReflMatrix: { value: new THREE.Matrix4() },',
+  '      uWaterY: { value: 0 },',
+  '      uIsUnderwater: { value: 0 },',
   '      uHasDepth: { value: hasDepth ? 1 : 0 },',
   '      uSunDir: { value: new THREE.Vector3(0.45, 0.78, -0.42).normalize() },',
   '      uSunColor: { value: new THREE.Color(1.0, 0.96, 0.88) },',

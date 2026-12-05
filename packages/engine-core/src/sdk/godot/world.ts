@@ -6,6 +6,7 @@
 import { DEFAULT_ASHFOX_SETTINGS } from '../../settings';
 import { ENCOUNTER_SEED_MIX, ENCOUNTER_XORSHIFT } from '../encounterRoll';
 import { GD_WORLD_ATMO_FIELDS, GD_WORLD_ATMO_METHODS } from './worldAtmo';
+import { GD_WORLD_WATER_PLANAR_FIELDS, GD_WORLD_WATER_PLANAR_METHODS } from './worldWaterPlanar';
 
 const [XA, XB, XC] = ENCOUNTER_XORSHIFT;
 
@@ -24,6 +25,7 @@ export const GD_WORLD_LINES: readonly string[] = [
   '\tvar _flora_time: float = 0.0',
   '\tvar _disposed: bool = false',
   ...GD_WORLD_ATMO_FIELDS,
+  ...GD_WORLD_WATER_PLANAR_FIELDS,
   '',
   '\tfunc _init(data: Dictionary, dir_path: String, parent_node: Node) -> void:',
   '\t\tmanifest = data',
@@ -43,6 +45,7 @@ export const GD_WORLD_LINES: readonly string[] = [
   '\t\tunload_chunk(cx, cz)',
   '\t\tif node != null and root != null:',
   '\t\t\troot.add_child(node)',
+  '\t\t\t_bind_water_layers(node)',
   '\t\t\tif _water_material != null:',
   '\t\t\t\t_apply_water_material(node, _water_material)',
   '\t\t\t_bind_flora_meshes(node)',
@@ -64,6 +67,7 @@ export const GD_WORLD_LINES: readonly string[] = [
   '\t\twhile not stack.is_empty():',
   '\t\t\tvar cur: Node = stack.pop_back()',
   '\t\t\tif cur is MeshInstance3D and _is_water_mesh(cur):',
+  '\t\t\t\t(cur as VisualInstance3D).layers = _water_cull_mask',
   '\t\t\t\t(cur as MeshInstance3D).material_override = mat',
   '\t\t\tfor child in cur.get_children():',
   '\t\t\t\tstack.append(child)',
@@ -174,6 +178,7 @@ export const GD_WORLD_LINES: readonly string[] = [
   '\t\treturn {}',
   '',
   ...GD_WORLD_ATMO_METHODS,
+  ...GD_WORLD_WATER_PLANAR_METHODS,
   '',
   '\tfunc get_active_night_lights() -> Array:',
   '\t\treturn manifest.get("worldState", {}).get("nightLights", []) if active_time_stage == "night" else []',
@@ -327,6 +332,7 @@ export const GD_WORLD_LINES: readonly string[] = [
   '\t\tif _disposed:',
   '\t\t\treturn',
   '\t\t_disposed = true',
+  '\t\t_dispose_planar_water()',
   '\t\tfor k in _chunks.keys():',
   '\t\t\tvar entry: Dictionary = _chunks[k]',
   '\t\t\tvar n = entry.get("node", null)',

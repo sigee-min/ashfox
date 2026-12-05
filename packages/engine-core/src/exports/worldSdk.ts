@@ -24,3 +24,14 @@ export {
   WORLD_GRADE_VERTEX_GLSL,
 } from '../sdk/three/worldPost';
 export { WORLD_WATER_FRAGMENT_GLSL, WORLD_WATER_VERTEX_GLSL } from '../sdk/three/worldWater';
+export {
+  applyObliqueClipToProjArray,
+  computeReflectedCameraPose,
+  computeUnderwaterBlend,
+  type PlanarReflPose,
+} from '../sdk/three/worldWaterPlanar';
+export {
+  WORLD_POM_FRAG_PARS,
+  WORLD_POM_FRAG_SETUP,
+  patchThreePomShaderSource,
+} from '../sdk/three/worldWaterPom';

@@ -16,6 +16,7 @@ export interface WorldObservationPayload {
 }
 
 const disposeSceneTree = (root: THREE.Object3D): void => {
+  (root.userData as { terrainHeightMap?: THREE.Texture }).terrainHeightMap?.dispose();
   root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
     obj.geometry?.dispose();
@@ -113,6 +114,7 @@ export const renderWorldObservation = async (
       const sky = scene.getObjectByName('ashfoxWorldSky');
       if (sky) sky.visible = false;
       scene.fog = null;
+      water.renderReflection(renderer, scene, camera);
       renderer.setClearColor(0x000000, 0);
       renderer.render(scene, camera);
     } else {
