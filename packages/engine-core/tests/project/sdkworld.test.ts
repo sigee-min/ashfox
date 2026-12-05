@@ -21,12 +21,8 @@ const WORLD_SOURCE = `ashfox 1
 world skyward_vale {
   import "./tavern.ashfox" as tavern;
   terrain {
-    size = 128u;
-    chunk_size = 64u;
-    streaming = true;
-    sea_level = 0;
-    ocean_floor = -16;
-    seed = 21;
+    size = 128u; chunk_size = 64u; streaming = true;
+    sea_level = 0; ocean_floor = -16; seed = 21;
     erosion { hydraulic = 0.35; thermal = 0.25; }
     hydrology { rivers = 2; lakes = true; }
   }
@@ -36,40 +32,23 @@ world skyward_vale {
     valley_mist { altitude = 12; density = 0.3; }
   }
   region central {
-    landform = basin;
-    at = (0, 0);
-    radius = 60;
-    elevation = 52;
-    climate = temperate;
-    blend = 12;
+    landform = basin; at = (0, 0); radius = 60; elevation = 52; climate = temperate; blend = 12;
   }
   settlement haven {
-    at = (-26, 20);
-    radius = 12;
-    safe_zone = 16;
+    at = (-26, 20); radius = 12; safe_zone = 16;
     flatten { blend = 8; }
     place tavern as inn { offset = (0, 0, 0); facing = south; }
   }
   road high_road {
-    from = haven;
-    to = (28, -20);
-    width = 4;
-    max_slope = 0.3;
-    surface = cobble;
+    from = haven; to = (28, -20); width = 4; max_slope = 0.3; surface = cobble;
   }
   landmark watch_spire {
-    kind = lighthouse;
-    at = (0, -28);
-    elevation = 36;
-    visibility_from = [(-26, 20)];
+    kind = lighthouse; at = (0, -28); elevation = 36; visibility_from = [(-26, 20)];
   }
   zone frost_hollow {
-    bounds = ((-8, -8), (24, 24));
-    danger = 2;
-    patrol_routes = [(4, 4), (16, 12)];
+    bounds = ((-8, -8), (24, 24)); danger = 2; patrol_routes = [(4, 4), (16, 12)];
     encounter {
-      cooldown = 30;
-      max_active = 4;
+      cooldown = 30; max_active = 4;
       entry timber_wolf { weight = 2; count = (6, 10); time = night; crowd = 3; }
       entry brown_bear { weight = 1; count = (6, 10); time = day; }
     }
@@ -161,7 +140,7 @@ const runThreeWorldRuntimeTest = async (
         | undefined
       >;
       unloadChunk: (cx: number, cz: number) => boolean;
-      getLoadedChunks: () => { cx: number; cz: number; lod?: THREE.LOD }[];
+      getLoadedChunks: () => { cx: number; cz: number; root: THREE.Object3D; lod?: THREE.LOD }[];
       setTimeStage: (stage: string) => { stage: string } | undefined;
       setWeather: (preset: string) => { preset: string } | undefined;
       getActiveNightLights: () => unknown[];
@@ -265,7 +244,13 @@ const runThreeWorldRuntimeTest = async (
       const floraMesh = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), floraMat);
       floraMesh.name = `${path.basename(url, '.glb')}_LOD0_flora`;
       lod0.add(floraMesh);
-      owner.add(lod0, mkMesh('LOD1'));
+      const scatterMat = new THREE.MeshStandardMaterial({ name: 'world_scatter' });
+      const foliageMat = new THREE.MeshStandardMaterial({ name: 'world_foliage_mask' });
+      foliageMat.userData = { ashfoxFlora: { windSway: true, swayAmplitude: 0.12 } };
+      const treeMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 2, 1), [scatterMat, foliageMat]);
+      treeMesh.name = 'scatter_pine_tree';
+      treeMesh.castShadow = true;
+      owner.add(lod0, mkMesh('LOD1'), treeMesh);
       g.add(owner);
       return { scene: g, animations: [] };
     },
@@ -411,9 +396,15 @@ const runThreeWorldRuntimeTest = async (
   };
   const firstTime = extractTimeUniform(firstMat);
   const secondTime = extractTimeUniform(secondMat);
+  const pine = world.getLoadedChunks()[0]!.root.getObjectByName('scatter_pine_tree') as THREE.Mesh;
+  assert.ok(pine && pine.castShadow, 'tree foliage preserves castShadow = true');
+  const pineMats = pine.material as THREE.Material[];
+  assert.equal(pineMats[0]!.name, 'world_scatter');
+  const pineFoliageTime = extractTimeUniform(pineMats[1] as THREE.MeshStandardMaterial);
   world.updateFlora(1.25);
   secondWorld.updateFlora(3.5);
   assert.equal(firstTime.value, 1.25);
+  assert.equal(pineFoliageTime.value, 1.25);
   assert.equal(secondTime.value, 3.5);
   secondWorld.dispose();
   assert.equal(secondDisposed, true, 'disposing world disposes cloned flora materials');

@@ -1,7 +1,7 @@
 import { escapeHtml } from './shell.mjs';
 import { AUDIT_PROOF_POINTS, AUDIT_TERMINAL_LINES, ENGINE_TARGETS } from './landingData.mjs';
 
-const formatCount = (template, count, stdCount = 218) =>
+const formatCount = (template, count, stdCount = 211) =>
   escapeHtml(
     String(template || '')
       .replaceAll('{count}', String(count))
@@ -171,7 +171,7 @@ export const renderDomainsSection = (t, messages, counts, locale, catalogHref) =
     </div>
     <div class="domain-showcase-grid">${articles}</div>
     <div class="studio-editorial-bar" data-reveal>
-      <p>${formatCount(messages.studioBannerText, counts.all, 218)}</p>
+      <p>${formatCount(messages.studioBannerText, counts.all, 211)}</p>
       <a class="section-link" href="${locale.prefix}/assets/">${formatCount(messages.studioBannerCta, counts.all)} →</a>
     </div>
   </section>`;

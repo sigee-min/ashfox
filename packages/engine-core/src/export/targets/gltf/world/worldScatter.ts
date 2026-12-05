@@ -4,12 +4,13 @@ import type {
   WorldScatterInstance,
 } from '../../../../compiler/world/contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
-import type { GltfMaterial, GltfMesh, GltfNode } from '../contract';
+import type { GltfMaterial, GltfMesh, GltfNode, GltfPrimitive } from '../contract';
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
 import { quaternionFromEuler } from '../spatial';
+import { worldBlockHash } from './worldBlockHash';
 import { CHUNK_ATLAS_TEXTURE_INDICES, type ChunkAtlasTextureIndices } from './worldChunk';
-import { buildProceduralPropGeometry } from './worldPropVoxels';
+import { buildProceduralPropBundle, classifyPropAsset, type PropGeometry } from './worldPropVoxels';
 
 export type InstancedWorldProp = Pick<
   WorldScatterInstance,
@@ -43,6 +44,65 @@ export const villagePropsToInstancedProps = (
   return out;
 };
 
+const compilePropPrimitive = (
+  writer: GltfBinaryWriter,
+  geom: PropGeometry,
+  materialIdx: number,
+  uv1?: readonly number[],
+): GltfPrimitive => {
+  const tangents = computeOrthogonalTangents(geom.positions, geom.normals, geom.uvs, geom.indices);
+  return compileGltfPrimitive(
+    writer,
+    geom.positions,
+    geom.normals,
+    geom.uvs,
+    undefined,
+    materialIdx,
+    geom.indices,
+    geom.colors,
+    tangents,
+    uv1,
+  );
+};
+
+const instanceScale = (
+  inst: InstancedWorldProp,
+  species: string,
+): readonly [number, number, number] => {
+  if (species === 'conifer') {
+    const h = worldBlockHash(
+      Math.round(inst.position[0] * 10),
+      0,
+      Math.round(inst.position[2] * 10),
+      911,
+    );
+    const u1 = (h & 0xffff) / 65535;
+    const u2 = ((h >>> 16) & 0xffff) / 65535;
+    const sxz = inst.scale * (0.86 + 0.24 * u2);
+    return [sxz, inst.scale * (0.76 + 0.56 * u1), sxz];
+  }
+  if (species === 'broadleaf' || species === 'palm') {
+    const h = worldBlockHash(
+      Math.round(inst.position[0] * 10),
+      0,
+      Math.round(inst.position[2] * 10),
+      547,
+    );
+    const u1 = (h & 0xffff) / 65535;
+    const u2 = ((h >>> 16) & 0xffff) / 65535;
+    const sxz = inst.scale * (0.9 + 0.2 * u2);
+    return [sxz, inst.scale * (0.88 + 0.26 * u1), sxz];
+  }
+  return [inst.scale, inst.scale, inst.scale];
+};
+
+const maxSpeciesScale = (species: string): readonly [number, number] =>
+  species === 'conifer'
+    ? [1.1, 1.32]
+    : species === 'broadleaf' || species === 'palm'
+      ? [1.1, 1.14]
+      : [1, 1];
+
 /** Appends GPU-instanced scatter & explicit POI nodes (`EXT_mesh_gpu_instancing`) for a chunk. */
 export const appendChunkScatterNodes = (
   instances: readonly InstancedWorldProp[],
@@ -51,6 +111,7 @@ export const appendChunkScatterNodes = (
   nodes: GltfNode[],
   children: number[],
   materialIdx: number,
+  ensureFoliageMatIdx?: () => number,
 ): boolean => {
   if (instances.length === 0) return false;
   const byAsset = new Map<string, InstancedWorldProp[]>();
@@ -61,31 +122,22 @@ export const appendChunkScatterNodes = (
   }
   for (const asset of [...byAsset.keys()].sort()) {
     const group = byAsset.get(asset)!;
-    const geom = buildProceduralPropGeometry(asset);
-    const tangents = computeOrthogonalTangents(
-      geom.positions,
-      geom.normals,
-      geom.uvs,
-      geom.indices,
-    );
-    const prim = compileGltfPrimitive(
-      writer,
-      geom.positions,
-      geom.normals,
-      geom.uvs,
-      undefined,
-      materialIdx,
-      geom.indices,
-      geom.colors,
-      tangents,
-    );
-    const meshIdx = meshes.push({ name: `scatter_${asset}`, primitives: [prim] }) - 1;
+    const species = classifyPropAsset(asset).species;
+    const bundle = buildProceduralPropBundle(asset);
+    const prims: GltfPrimitive[] = [compilePropPrimitive(writer, bundle.trunk, materialIdx)];
+    if (bundle.foliage && ensureFoliageMatIdx) {
+      prims.push(
+        compilePropPrimitive(writer, bundle.foliage, ensureFoliageMatIdx(), bundle.foliage.uv1),
+      );
+    }
+    const meshIdx = meshes.push({ name: `scatter_${asset}`, primitives: prims }) - 1;
     const [tr, ro, sc]: [number[], number[], number[]] = [[], [], []];
     for (const inst of group) {
       const rq = quaternionFromEuler([0, (inst.rotationY * 180) / Math.PI, 0]);
+      const [sx, sy, sz] = instanceScale(inst, species);
       tr.push(inst.position[0], inst.position[1], inst.position[2]);
       ro.push(rq[0], rq[1], rq[2], rq[3]);
-      sc.push(inst.scale, inst.scale, inst.scale);
+      sc.push(sx, sy, sz);
     }
     const attributes = {
       TRANSLATION: writer.addFloatAccessor(tr, 3, false),
@@ -105,18 +157,28 @@ export const appendChunkScatterNodes = (
 
 type LocalBox = readonly [number, number, number, number, number, number];
 
-const computeLocalPropBox = (asset: string): LocalBox => {
-  const geom = buildProceduralPropGeometry(asset);
-  const lo: [number, number, number] = [Infinity, Infinity, Infinity];
-  const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-  for (let i = 0; i < geom.positions.length; i += 3) {
+const expandPositions = (
+  positions: readonly number[],
+  lo: [number, number, number],
+  hi: [number, number, number],
+): void => {
+  for (let i = 0; i < positions.length; i += 3) {
     for (let k = 0; k < 3; k += 1) {
-      const v = geom.positions[i + k]!;
+      const v = positions[i + k]!;
       if (v < lo[k]!) lo[k] = v;
       if (v > hi[k]!) hi[k] = v;
     }
   }
-  return [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]];
+};
+
+const computeLocalPropBox = (asset: string): LocalBox => {
+  const bundle = buildProceduralPropBundle(asset);
+  const lo: [number, number, number] = [Infinity, Infinity, Infinity];
+  const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  expandPositions(bundle.trunk.positions, lo, hi);
+  if (bundle.foliage) expandPositions(bundle.foliage.positions, lo, hi);
+  const [sxz, sy] = maxSpeciesScale(classifyPropAsset(asset).species);
+  return [lo[0] * sxz, lo[1] * sy, lo[2] * sxz, hi[0] * sxz, hi[1] * sy, hi[2] * sxz];
 };
 
 const expandSingleInstanceBounds = (
@@ -167,4 +229,29 @@ export const buildScatterMaterial = (
     roughnessFactor: 1,
   },
   normalTexture: { index: atlas.normal, scale: 1 },
+});
+
+/** Dedicated alpha-cutout botanical tree/shrub canopy material with wind-sway and SSS metadata. */
+export const buildTreeFoliageMaterial = (floraBaseTexIdx: number): GltfMaterial => ({
+  name: 'world_foliage_mask',
+  pbrMetallicRoughness: {
+    baseColorTexture: { index: floraBaseTexIdx },
+    metallicFactor: 0,
+    roughnessFactor: 0.84,
+  },
+  alphaMode: 'MASK',
+  alphaCutoff: 0.45,
+  doubleSided: true,
+  extras: {
+    ashfoxFlora: {
+      windSway: true,
+      swayAmplitude: 0.12,
+      swayFrequency: 1.15,
+    },
+    ashfoxSss: {
+      strength: 0.45,
+      color: [0.42, 0.62, 0.26],
+      power: 2.5,
+    },
+  },
 });

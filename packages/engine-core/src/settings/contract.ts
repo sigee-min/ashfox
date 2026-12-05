@@ -1,7 +1,7 @@
 import { deepFreeze } from '../immutable';
 import { WORLD_WATER_TUNING } from './waterTuning';
 
-export type BlockTilePx = 16 | 32 | 64;
+export type BlockTilePx = 16 | 32 | 64 | 128;
 export type VillageDressingLevel = 'low' | 'medium' | 'high';
 
 export interface AshfoxBlockSettings {
@@ -74,7 +74,7 @@ export class SettingsInputError extends Error {
 /** Ashfox built-in calm, eye-friendly defaults (developers may override via settings). */
 export const DEFAULT_ASHFOX_SETTINGS: AshfoxSettings = deepFreeze({
   blocks: {
-    tilePx: 32,
+    tilePx: 128,
     maxColors: 6,
     noiseStrength: 0.25,
     groundContrastMax: 0.14,

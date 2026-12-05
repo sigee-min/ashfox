@@ -1,0 +1,27 @@
+import type { BlockTilePx } from '../../settings';
+
+/** Linear [0, 1] RGB color triple used during procedural surface synthesis. */
+export type LinearTriple = readonly [number, number, number];
+
+/** Per-texel continuous PBR output from a procedural material function. */
+export interface TexelSample {
+  readonly rgb: LinearTriple;
+  readonly height: number;
+  readonly roughness: number;
+  readonly region?: string;
+}
+
+/** Evaluated procedural surface at target `BlockTilePx` resolution with 4-channel PBR + AO + Height. */
+export interface ProceduralSurface {
+  readonly size: number;
+  readonly rgba: Uint8Array;
+  readonly height: Float32Array;
+  readonly ao: Float32Array;
+  readonly roughness: Float32Array;
+  readonly metallic: number;
+  readonly regions: readonly string[];
+  readonly authored: { readonly height: boolean; readonly roughness: boolean };
+}
+
+/** Function sampling a periodic procedural tile at normalized `(u, v)` in `[0, 1)^2`. */
+export type ProceduralTileFn = (u: number, v: number, size: BlockTilePx) => TexelSample;
