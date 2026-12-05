@@ -42,6 +42,10 @@ export const isVillageOrBuildingLandUse = (lu: WorldLandUse): boolean =>
   lu === 'village_road' ||
   lu === 'building_footprint';
 
+/** Hard flora-exclusion zones: buildings, door approaches, paved roads, plazas, and water. */
+export const isFloraHardExcludedLandUse = (lu: WorldLandUse): boolean =>
+  lu === 'building_footprint' || lu === 'village_road' || lu === 'village_plaza' || lu === 'water';
+
 export const landUseAt = (mask: WorldLandUseMask, wx: number, wz: number): WorldLandUse => {
   const half = mask.size * 0.5;
   const gx = Math.max(0, Math.min(mask.gridSize - 1, Math.round((wx + half) / mask.cellSize)));
@@ -133,6 +137,17 @@ const isInsideSettlementYard = (wx: number, wz: number, s: WorldCompiledSettleme
 const isOnVillageLane = (wx: number, wz: number, lanes: readonly WorldCompiledLane[]): boolean =>
   lanes.some((l) => distToPolyline2d(wx, wz, l.points) <= l.width * 0.5 + 0.5);
 
+const isDoorApproach = (
+  wx: number,
+  wz: number,
+  placements: readonly WorldCompiledPlacement[],
+): boolean =>
+  placements.some(
+    (p) =>
+      p.doorThreshold !== undefined &&
+      Math.hypot(wx - p.doorThreshold[0], wz - p.doorThreshold[1]) <= 1.6,
+  );
+
 const isVillageRoadCell = (
   wx: number,
   wz: number,
@@ -140,6 +155,7 @@ const isVillageRoadCell = (
   settlements: readonly WorldCompiledSettlement[],
 ): boolean => {
   for (const s of settlements) {
+    if (isDoorApproach(wx, wz, s.placements)) return true;
     if (s.village && isOnVillageLane(wx, wz, s.village.lanes)) return true;
     if (roadMaskVal >= 0.25 && isInsideSettlementYard(wx, wz, s)) return true;
   }

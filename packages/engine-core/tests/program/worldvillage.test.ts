@@ -1,24 +1,11 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import { compileDirectoryWorkspace, prepareWorldWorkspaceEntry } from '../../src';
 import { evaluateWorldAudit } from '../../src/audit/world';
 import { compileWorld } from '../../src/compiler/world';
-import { distToPlacementBox, isPointInPlacement } from '../../src/compiler/world/footprint';
-import {
-  isVillageOrBuildingLandUse,
-  landUseAt,
-  scatterPropRadius,
-} from '../../src/compiler/world/landUse';
+import { isPointInPlacement } from '../../src/compiler/world/footprint';
 import { compileNavGraph } from '../../src/compiler/world/navGraph';
 import { isWalkableLink } from '../../src/compiler/world/walkability';
-import {
-  ensureChunkColumnScratch,
-  fillChunkColumnScratch,
-  worldLod0ColumnGrid,
-} from '../../src/export/targets/gltf/world/worldColumns';
-import { buildChunkFloraMesh } from '../../src/export/targets/gltf/world/worldFlora';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { renderWorldTopMapPng } from '../../src/export/targets/gltf/world/worldQa';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
@@ -421,78 +408,5 @@ const prepHigh = prepareWorldWorkspaceEntry(dirConfig, dirFiles, undefined, {
 });
 assert.equal(prepHigh.ok, true);
 assert.equal(prepHigh.world.settlements[0]!.village!.dressing, 'high');
-
-// 7. Permanent CI gate: unconditional OBB clearance & zero wild scatter/flora inside showcase villages.
-const SHOWCASE_STRUCTS: Readonly<Record<string, readonly [number, number, number]>> = {
-  tavern: [19, 22, 17],
-  blacksmith: [16, 19, 15],
-  timber_house: [14, 25, 13],
-  thatch_cottage: [12, 18, 11],
-  dungeon_gate: [18, 18, 18],
-  storybook_cottage: [22, 22, 22],
-  stone_chapel: [18, 34, 11],
-  hay_barn: [16, 18, 12],
-  watchtower: [11, 25, 11],
-  mercenary_camp: [28, 12, 24],
-};
-const assertZoningClean = (prod: ReturnType<typeof compileWorld>, label: string): void => {
-  assert.ok(prod.landUse, `${label} emits WorldLandUseMask`);
-  for (const inst of prod.scatters) {
-    const [wx, , wz] = inst.position;
-    const rad = scatterPropRadius(inst.asset);
-    const lu = landUseAt(prod.landUse, wx, wz);
-    assert.equal(isVillageOrBuildingLandUse(lu), false, `${label} ${inst.asset} in ${lu}`);
-    for (const s of prod.settlements) {
-      for (const p of s.placements)
-        assert.ok(
-          distToPlacementBox(p, wx, wz) >= rad + 0.5,
-          `${label} ${inst.asset} near ${p.alias}`,
-        );
-    }
-  }
-};
-const showcaseWorldDir = path.resolve(__dirname, '../../../../showcase/assets/worlds');
-for (const file of [
-  'aethelgard_openworld.ashfox',
-  'frostspire_basin.ashfox',
-  'thornhold_basin.ashfox',
-]) {
-  const unit = parseWorldSource(fs.readFileSync(path.join(showcaseWorldDir, file), 'utf8'), file);
-  const prod = compileTestWorld(unit, SHOWCASE_STRUCTS);
-  assertZoningClean(prod, file);
-  const { step, n } = worldLod0ColumnGrid(prod.heightfield);
-  const scratch = ensureChunkColumnScratch(null, n * n);
-  const { size, chunkSize: cs, chunksPerAxis } = prod.heightfield;
-  const half = size * 0.5;
-  for (let cz = 0; cz < chunksPerAxis; cz += 1) {
-    for (let cx = 0; cx < chunksPerAxis; cx += 1) {
-      const [ox, oz] = [-half + cx * cs, -half + cz * cs];
-      if (
-        !prod.settlements.some(
-          (s) =>
-            Math.hypot(s.at[0] - (ox + cs * 0.5), s.at[1] - (oz + cs * 0.5)) <= s.safeZone + cs,
-        )
-      )
-        continue;
-      fillChunkColumnScratch(prod, ox, oz, step, n, scratch);
-      const flora = buildChunkFloraMesh(prod, scratch, ox, oz, step, n, 1);
-      if (!flora) continue;
-      for (let i = 0; i < flora.positions.length; i += 3) {
-        const lu = landUseAt(prod.landUse!, flora.positions[i]!, flora.positions[i + 2]!);
-        assert.equal(isVillageOrBuildingLandUse(lu), false, `${file} wild flora in ${lu}`);
-      }
-    }
-  }
-}
-const noAvoidUnit = parseWorldSource(
-  wrapWorld(
-    `
-  settlement test_hamlet { at = (0, 0); plan = plaza_ring; center = well; buildings { tavern as inn; } }
-  scatter unguarded { asset = oak_tree; biome = any; density = 0.8; min_spacing = 4; avoid = [water]; }`,
-    SINGLE_IMPORT,
-  ),
-  'noavoid.ashfox',
-);
-assertZoningClean(compileTestWorld(noAvoidUnit, VILLAGE_SIZES), 'noavoid');
 
 console.log('worldvillage tests ok');

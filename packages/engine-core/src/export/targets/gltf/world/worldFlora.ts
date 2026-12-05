@@ -1,7 +1,11 @@
-import type { WorldLandUseMask, WorldProduct } from '../../../../compiler/world/contract';
+import type {
+  WorldLandUse,
+  WorldLandUseMask,
+  WorldProduct,
+} from '../../../../compiler/world/contract';
 import { WORLD_BIOME_IDS } from '../../../../compiler/world/contract';
 import {
-  isVillageOrBuildingLandUse,
+  isFloraHardExcludedLandUse,
   landUseAt,
   resolveWorldLandUse,
 } from '../../../../compiler/world/landUse';
@@ -16,6 +20,7 @@ import { columnGridIndex, isWetColumn, type ChunkColumnScratch } from './worldCo
 import {
   FLORA_PALETTE,
   SHORELINE_PROFILE,
+  VILLAGE_YARD_PROFILE,
   collectChunkExclusions,
   insideAnyBox,
   pickSpecies,
@@ -190,21 +195,22 @@ const emitFloraTufts = (
   }
 };
 
-const isFloraColumnAllowed = (
+const allowedFloraLandUse = (
   landUse: WorldLandUseMask,
   wx: number,
   wz: number,
   stepM: number,
-): boolean => {
-  if (landUseAt(landUse, wx, wz) !== 'wild') return false;
+): WorldLandUse | null => {
+  const center = landUseAt(landUse, wx, wz);
+  if (isFloraHardExcludedLandUse(center)) return null;
   const r = 0.5 * stepM;
   for (let oz = -1; oz <= 1; oz += 1) {
     for (let ox = -1; ox <= 1; ox += 1) {
       if (ox === 0 && oz === 0) continue;
-      if (isVillageOrBuildingLandUse(landUseAt(landUse, wx + ox * r, wz + oz * r))) return false;
+      if (isFloraHardExcludedLandUse(landUseAt(landUse, wx + ox * r, wz + oz * r))) return null;
     }
   }
-  return true;
+  return center;
 };
 
 const emitColumnFlora = (
@@ -230,7 +236,8 @@ const emitColumnFlora = (
   if (tile === COBBLE_ROAD_IDX || tile === DIRT_PATH_IDX) return;
   const wx = originX + (lx + 0.5) * stepM;
   const wz = originZ + (lz + 0.5) * stepM;
-  if (!isFloraColumnAllowed(landUse, wx, wz, stepM)) return;
+  const lu = allowedFloraLandUse(landUse, wx, wz, stepM);
+  if (lu === null) return;
   const gIdx = columnGridIndex(hf, wx, wz);
   if (hf.roadMask[gIdx]! >= 0.12 || hf.waterLevel[gIdx]! > h + 0.02) return;
   if (hf.normals[gIdx * 3 + 1]! < 0.78 || insideAnyBox(wx, wz, exclusions)) return;
@@ -246,15 +253,19 @@ const emitColumnFlora = (
     h,
   );
   if (steep) return;
-  const profile = nearWater
-    ? SHORELINE_PROFILE
-    : FLORA_PALETTE[WORLD_BIOME_IDS[scratch.biomes[cellIdx]!]!];
+  const profile =
+    lu === 'village_yard'
+      ? VILLAGE_YARD_PROFILE
+      : nearWater
+        ? SHORELINE_PROFILE
+        : FLORA_PALETTE[WORLD_BIOME_IDS[scratch.biomes[cellIdx]!]!];
   if (profile) emitFloraTufts(dst, wx, h, wz, stepM, scratch.seed, profile, floraDensity);
 };
 
 /**
  * Generates crossed-quad 2.5D ground flora for one LOD0 chunk (`null` when empty or `floraDensity <= 0`).
- * Never touches terrain, roads, bridges, village zones, steep cliffs, or underwater columns.
+ * Strictly excludes buildings, door approaches, roads, plazas, bridges, cliffs, and water; emits
+ * low tufts and wildflowers on unpaved `village_yard` grass.
  */
 export const buildChunkFloraMesh = (
   product: WorldProduct,

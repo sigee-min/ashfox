@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { decodePngBytesRgba } from '../../src';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { isPointInPlacement } from '../../src/compiler/world/footprint';
-import { isVillageOrBuildingLandUse, landUseAt } from '../../src/compiler/world/landUse';
+import { isFloraHardExcludedLandUse, landUseAt } from '../../src/compiler/world/landUse';
 import {
   buildWorldGltfBundle,
   type WorldGltfBundle,
@@ -171,6 +171,7 @@ const verifyFloraAndAo = (product: WorldProduct, bundle: WorldGltfBundle): void 
   const hf = product.heightfield;
   const [ru0, rv0, ru1, rv1] = floraCellUvRect('cattail_reeds');
   let floraCount = 0;
+  let yardFloraCount = 0;
   let reedHits = 0;
   let minTerrainUv1 = 1;
   let maxTerrainUv1 = 0;
@@ -243,11 +244,13 @@ const verifyFloraAndAo = (product: WorldProduct, bundle: WorldGltfBundle): void 
       assert.ok(Math.abs(Math.hypot(nx, ny, nz) - 1) < 1e-3, 'flora normal unit length');
       assert.ok(ny >= 0.96, `flora normal upward-biased spherical (got ny=${ny})`);
       if (product.landUse) {
+        const lu = landUseAt(product.landUse, wx, wz);
         assert.equal(
-          isVillageOrBuildingLandUse(landUseAt(product.landUse, wx, wz)),
+          isFloraHardExcludedLandUse(lu),
           false,
-          `flora inside village/building zone at (${wx}, ${wz})`,
+          `flora inside hard-excluded zone (${lu}) at (${wx}, ${wz})`,
         );
+        if (lu === 'village_yard') yardFloraCount += 1;
       }
       const cx = lodColumnCentre(hf, wx, stepM);
       const cz = lodColumnCentre(hf, wz, stepM);
@@ -278,6 +281,7 @@ const verifyFloraAndAo = (product: WorldProduct, bundle: WorldGltfBundle): void 
   }
 
   assert.ok(floraCount > 100, `expected ground flora vertices, got ${floraCount}`);
+  assert.ok(yardFloraCount > 0, 'expected unpaved village_yard flora tufts');
   assert.ok(reedHits > 0, 'expected riverbank cattail reeds near water');
   assert.ok(
     minTerrainUv1 < 0.85 && maxTerrainUv1 > 0.95,

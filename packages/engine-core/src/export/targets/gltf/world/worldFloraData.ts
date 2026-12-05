@@ -38,6 +38,17 @@ export const SHORELINE_PROFILE: BiomeFloraProfile = {
   ],
 };
 
+/** Curated low tufts & wildflowers allowed on unpaved village yard grass away from paths & doors. */
+export const VILLAGE_YARD_PROFILE: BiomeFloraProfile = {
+  density: 0.3,
+  species: [
+    sp('short_tuft', 48, 0.48, 0.72, 0.24, 0.42, 2, [0.84, 0.94, 0.72]),
+    sp('tall_grass', 26, 0.5, 0.76, 0.36, 0.56, 2, [0.82, 0.92, 0.68]),
+    sp('wildflower_warm', 14, 0.5, 0.72, 0.34, 0.54, 2, [0.98, 0.96, 0.9]),
+    sp('wildflower_cool', 12, 0.5, 0.72, 0.34, 0.54, 2, [0.96, 0.98, 0.98]),
+  ],
+};
+
 const TEMPERATE_GRASS_PROFILE: BiomeFloraProfile = {
   density: 0.44,
   species: [
@@ -135,6 +146,36 @@ const pushBoxInRange = (
   boxes.push({ cx, cz, halfW, halfD, facingDeg });
 };
 
+const addSettlementExclusions = (
+  s: WorldProduct['settlements'][number],
+  add: (cx: number, cz: number, hw: number, hd: number, deg: number) => void,
+): void => {
+  for (const p of s.village?.plinths ?? []) {
+    add(
+      p.center[0],
+      p.center[1],
+      p.footprint[0] * 0.5 + 0.8,
+      p.footprint[1] * 0.5 + 0.8,
+      p.facingDeg,
+    );
+  }
+  for (const m of s.village?.exclusionMasks ?? []) {
+    if (m.kind !== 'garden' && m.kind !== 'parcel') {
+      add(m.center[0], m.center[1], m.halfSize[0] + 0.5, m.halfSize[1] + 0.5, m.rotationDeg);
+    }
+  }
+  for (const pl of s.placements) {
+    add(
+      pl.position[0],
+      pl.position[2],
+      pl.footprint[0] * 0.5 + 0.6,
+      pl.footprint[1] * 0.5 + 0.6,
+      pl.facingDeg,
+    );
+    if (pl.doorThreshold) add(pl.doorThreshold[0], pl.doorThreshold[1], 1.5, 1.5, pl.facingDeg);
+  }
+};
+
 export const collectChunkExclusions = (
   product: WorldProduct,
   originX: number,
@@ -148,31 +189,7 @@ export const collectChunkExclusions = (
     const deg = (Math.atan2(b.direction[0], b.direction[1]) * 180) / Math.PI;
     add(b.position[0], b.position[2], b.width * 0.5 + 1, b.span * 0.5 + 1, deg);
   }
-  for (const s of product.settlements) {
-    for (const p of s.village?.plinths ?? []) {
-      add(
-        p.center[0],
-        p.center[1],
-        p.footprint[0] * 0.5 + 0.8,
-        p.footprint[1] * 0.5 + 0.8,
-        p.facingDeg,
-      );
-    }
-    for (const m of s.village?.exclusionMasks ?? []) {
-      if (m.kind !== 'garden') {
-        add(m.center[0], m.center[1], m.halfSize[0] + 0.5, m.halfSize[1] + 0.5, m.rotationDeg);
-      }
-    }
-    for (const pl of s.placements) {
-      add(
-        pl.position[0],
-        pl.position[2],
-        pl.footprint[0] * 0.5 + 0.8,
-        pl.footprint[1] * 0.5 + 0.8,
-        pl.facingDeg,
-      );
-    }
-  }
+  for (const s of product.settlements) addSettlementExclusions(s, add);
   return boxes;
 };
 

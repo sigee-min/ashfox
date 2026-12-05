@@ -1,0 +1,112 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { WorldProduct } from '../../src/compiler/world/contract';
+import { distToPlacementBox } from '../../src/compiler/world/footprint';
+import {
+  isFloraHardExcludedLandUse,
+  isVillageOrBuildingLandUse,
+  landUseAt,
+  scatterPropRadius,
+} from '../../src/compiler/world/landUse';
+import {
+  ensureChunkColumnScratch,
+  fillChunkColumnScratch,
+  worldLod0ColumnGrid,
+} from '../../src/export/targets/gltf/world/worldColumns';
+import { buildChunkFloraMesh } from '../../src/export/targets/gltf/world/worldFlora';
+import { parseWorldSource } from '../../src/project/world';
+import { compileTestWorld } from '../support/world';
+
+const SHOWCASE_STRUCTS: Readonly<Record<string, readonly [number, number, number]>> = {
+  tavern: [19, 22, 17],
+  blacksmith: [16, 19, 15],
+  timber_house: [14, 25, 13],
+  thatch_cottage: [12, 18, 11],
+  dungeon_gate: [18, 18, 18],
+  storybook_cottage: [22, 22, 22],
+  stone_chapel: [18, 34, 11],
+  hay_barn: [16, 18, 12],
+  watchtower: [11, 25, 11],
+  mercenary_camp: [28, 12, 24],
+};
+
+const assertZoningClean = (prod: WorldProduct, label: string): void => {
+  assert.ok(prod.landUse, `${label} emits WorldLandUseMask`);
+  for (const inst of prod.scatters) {
+    const [wx, , wz] = inst.position;
+    const rad = scatterPropRadius(inst.asset);
+    const lu = landUseAt(prod.landUse, wx, wz);
+    assert.equal(isVillageOrBuildingLandUse(lu), false, `${label} ${inst.asset} in ${lu}`);
+    for (const s of prod.settlements) {
+      for (const p of s.placements) {
+        assert.ok(
+          distToPlacementBox(p, wx, wz) >= rad + 0.5,
+          `${label} ${inst.asset} near ${p.alias}`,
+        );
+      }
+    }
+  }
+};
+
+const showcaseWorldDir = path.resolve(__dirname, '../../../../showcase/assets/worlds');
+for (const file of [
+  'aethelgard_openworld.ashfox',
+  'frostspire_basin.ashfox',
+  'thornhold_basin.ashfox',
+]) {
+  const unit = parseWorldSource(fs.readFileSync(path.join(showcaseWorldDir, file), 'utf8'), file);
+  const prod = compileTestWorld(unit, SHOWCASE_STRUCTS);
+  assertZoningClean(prod, file);
+  const { step, n } = worldLod0ColumnGrid(prod.heightfield);
+  const scratch = ensureChunkColumnScratch(null, n * n);
+  const { size, chunkSize: cs, chunksPerAxis } = prod.heightfield;
+  const half = size * 0.5;
+  let yardFloraCount = 0;
+  for (let cz = 0; cz < chunksPerAxis; cz += 1) {
+    for (let cx = 0; cx < chunksPerAxis; cx += 1) {
+      const [ox, oz] = [-half + cx * cs, -half + cz * cs];
+      if (
+        !prod.settlements.some(
+          (s) =>
+            Math.hypot(s.at[0] - (ox + cs * 0.5), s.at[1] - (oz + cs * 0.5)) <= s.safeZone + cs,
+        )
+      ) {
+        continue;
+      }
+      fillChunkColumnScratch(prod, ox, oz, step, n, scratch);
+      const flora = buildChunkFloraMesh(prod, scratch, ox, oz, step, n, 1);
+      if (!flora) continue;
+      for (let i = 0; i < flora.positions.length; i += 3) {
+        const fx = flora.positions[i]!;
+        const fz = flora.positions[i + 2]!;
+        const lu = landUseAt(prod.landUse!, fx, fz);
+        assert.equal(isFloraHardExcludedLandUse(lu), false, `${file} flora in hard-excluded ${lu}`);
+        if (lu === 'village_yard') yardFloraCount += 1;
+        for (const s of prod.settlements) {
+          for (const pl of s.placements) {
+            if (!pl.doorThreshold) continue;
+            assert.ok(
+              Math.hypot(fx - pl.doorThreshold[0], fz - pl.doorThreshold[1]) >= 1.25,
+              `${file} flora on door approach of ${pl.alias}`,
+            );
+          }
+        }
+      }
+    }
+  }
+  assert.ok(yardFloraCount > 0, `${file} expected lush village_yard flora tufts`);
+}
+
+const noAvoidSrc = `ashfox 1
+world zoning_noavoid {
+  import "../structures/tavern.ashfox" as tavern;
+  terrain { size = 128u; chunk_size = 64u; seed = 7; sea_level = 0; ocean_floor = -16; hydrology { rivers = 0; lakes = false; } }
+  region slope_hills { landform = continent; at = (0, 0); radius = 64; elevation = 24; climate = temperate; blend = 12; ruggedness = 0.25; }
+  settlement test_hamlet { at = (0, 0); plan = plaza_ring; center = well; buildings { tavern as inn; } }
+  scatter unguarded { asset = oak_tree; biome = any; density = 0.8; min_spacing = 4; avoid = [water]; }
+}`;
+const noAvoidUnit = parseWorldSource(noAvoidSrc, 'noavoid.ashfox');
+assertZoningClean(compileTestWorld(noAvoidUnit, { tavern: [14, 16, 12] }), 'noavoid');
+
+console.log('worldzoning tests ok');
