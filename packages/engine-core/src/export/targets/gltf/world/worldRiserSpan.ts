@@ -2,50 +2,36 @@ import type { WorldProduct } from '../../../../compiler/world/contract';
 import {
   ATLAS_TILE_ORIENTABLE,
   ATLAS_TILE_UV_RECTS,
+  TERRAIN_ATLAS_TILES,
   atlasTileIndex,
   atlasVariantSlot,
 } from './worldAtlas';
 import { familyWindow, TERRAIN_TILE_FAMILIES } from './worldAtlasPbr';
 import { blockOrientation, blockVariant, worldBlockHash } from './worldBlockHash';
 import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
-import { computeRiserCornerAo } from './worldTerrainAo';
+import { STRATA_MID_DEPTH, TERRAIN_SURFACE_STRATA } from './worldSurfaceTable';
+import { aoQuadUv1, computeRiserCornerAo } from './worldTerrainAo';
 
-const GRASS_TOP_IDX = atlasTileIndex('grass_top');
 const GRASS_LIP_IDX = atlasTileIndex('grass_lip');
-const MOSS_IDX = atlasTileIndex('moss');
-const SNOW_TOP_IDX = atlasTileIndex('snow_top');
 const SNOW_LIP_IDX = atlasTileIndex('snow_lip');
 const DARK_BASALT = TERRAIN_TILE_FAMILIES.dark_basalt.map(atlasTileIndex);
 const ALPINE_CLIFF = TERRAIN_TILE_FAMILIES.alpine_cliff.map(atlasTileIndex);
 const DARK_BASALT_IDX = DARK_BASALT[0]!;
 const ALPINE_CLIFF_IDX = ALPINE_CLIFF[0]!;
-const VOLCANIC_ASH_IDX = atlasTileIndex('volcanic_ash');
-const TERRACOTTA_IDX = atlasTileIndex('terracotta');
-const DIRT_IDX = atlasTileIndex('dirt');
-const DIRT_PATH_IDX = atlasTileIndex('dirt_path');
 
-/** Deepest layer (blocks below the column's top layer) that soil and snow columns show as dirt. */
-const SOIL_DEPTH = 3;
+const STRATA_INDICES: readonly (readonly [number, number, number])[] = TERRAIN_ATLAS_TILES.map(
+  (tile) => {
+    const s = TERRAIN_SURFACE_STRATA[tile];
+    return [atlasTileIndex(s.topCap), atlasTileIndex(s.midLayer), atlasTileIndex(s.deepLayer)];
+  },
+);
+const FALLBACK_STRATA = STRATA_INDICES[ALPINE_CLIFF_IDX]!;
 
-const SOIL_TOPS: ReadonlySet<number> = new Set([
-  GRASS_TOP_IDX,
-  MOSS_IDX,
-  DIRT_IDX,
-  DIRT_PATH_IDX,
-  SNOW_TOP_IDX,
-]);
-
-/**
- * Side tile (or family base index for cliff/basalt families) of the block layer whose top lies
- * `depth` whole blocks below the column top: soil and snow show a lip on the top layer and dirt
- * for the next SOIL_DEPTH layers, then alpine cliff (or dark basalt for volcanic columns).
- */
+/** Side tile (or family base index for cliff/basalt families) `depth` blocks below `topTileIdx`. */
 const riserLayerTile = (topTileIdx: number, depth: number): number => {
-  if (topTileIdx === TERRACOTTA_IDX) return topTileIdx;
-  if (topTileIdx === DARK_BASALT_IDX || topTileIdx === VOLCANIC_ASH_IDX) return DARK_BASALT_IDX;
-  if (!SOIL_TOPS.has(topTileIdx) || depth > SOIL_DEPTH) return ALPINE_CLIFF_IDX;
-  if (depth > 0 || topTileIdx === DIRT_IDX || topTileIdx === DIRT_PATH_IDX) return DIRT_IDX;
-  return topTileIdx === SNOW_TOP_IDX ? SNOW_LIP_IDX : GRASS_LIP_IDX;
+  const entry = STRATA_INDICES[topTileIdx] ?? FALLBACK_STRATA;
+  if (depth <= 0) return entry[0];
+  return depth <= STRATA_MID_DEPTH ? entry[1] : entry[2];
 };
 
 /**
@@ -128,7 +114,7 @@ const pushRiserTile = (
     [ax, cy, az, bx, cy, bz, bx, cy1, bz, ax, cy1, az],
     [isX ? face.sign : 0, 0, isX ? 0 : face.sign],
     [ua, vb, ub, vb, ub, vt, ua, vt],
-    ao?.uv1,
+    ao ? ao.uv1 : aoQuadUv1(1),
     ao?.flip,
   );
 };

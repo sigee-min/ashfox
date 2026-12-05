@@ -5,7 +5,9 @@ import { sampleDownsampledWaterColumn, type RegionDownsample } from './worldPyra
 import { RISER_DIRS, type RiserDir } from './worldRisers';
 import {
   WATER_DROP_THRESHOLD,
+  applyBridgeWaterCaps,
   axisSlope,
+  bridgeWaterCap,
   createWaterFlowSampler,
   emitWaterfallSheets,
   populateWaterFlowGrid,
@@ -79,15 +81,12 @@ const cellSampleAt = (grid: WaterGrid, x: number, z: number): WaterCellSample =>
       fz: 0,
     };
   }
+  const isRiver = grid.sampler.isRiverAt(wx, wz);
+  const waterLevel = isRiver
+    ? bridgeWaterCap(grid.product.bridges, wx, wz, col.height, col.waterLevel)
+    : col.waterLevel;
   const [fx, fz] = grid.sampler.sampleAt(wx, wz);
-  return {
-    height: col.height,
-    waterLevel: col.waterLevel,
-    wet: true,
-    isRiver: grid.sampler.isRiverAt(wx, wz),
-    fx,
-    fz,
-  };
+  return { height: col.height, waterLevel, wet: true, isRiver, fx, fz };
 };
 
 const isWetCell = (grid: WaterGrid, idx: number): boolean =>
@@ -178,13 +177,26 @@ const isMatchingWaterCell = (
 };
 
 const cornerWaterDepth = (grid: WaterGrid, vx: number, vz: number, surfaceY: number): number => {
+  let wetCount = 0;
+  let hasRiver = false;
   let maxBed = -Infinity;
   for (const [dx, dz] of CORNER_OFFSETS) {
     const col = cellSampleAt(grid, vx + dx, vz + dz);
-    if (!col.wet || col.height >= surfaceY) return 0;
-    if (col.height > maxBed) maxBed = col.height;
+    if (!col.wet) continue;
+    wetCount += 1;
+    if (col.isRiver) hasRiver = true;
+    if (
+      col.waterLevel < surfaceY + WATER_DROP_THRESHOLD &&
+      col.height < surfaceY &&
+      col.height > maxBed
+    ) {
+      maxBed = col.height;
+    }
   }
-  return maxBed > -Infinity ? Math.max(0.05, surfaceY - maxBed) : 0;
+  if (!hasRiver && wetCount < 4) return 0;
+  if (wetCount === 0) return 0;
+  const depth = maxBed > -Infinity ? Math.max(0.35, surfaceY - maxBed) : 0.35;
+  return Math.max(0.35, wetCount < 4 ? depth * 0.75 : depth);
 };
 
 const resolveQuadFlow = (
@@ -375,7 +387,9 @@ const emitWaterRiser = (
     grid.originZ + vzB * grid.stepM,
   ];
   if (!nb.wet) {
-    pushClippedDryRiser(buf, d, ax, az, bx, bz, Math.max(nb.height, cell.height), hiA, hiB);
+    if (!cell.isRiver) {
+      pushClippedDryRiser(buf, d, ax, az, bx, bz, Math.max(nb.height, cell.height), hiA, hiB);
+    }
     return;
   }
   const flip = d.axis === 'x' ? 1 : 2;
@@ -397,6 +411,16 @@ const emitAllWaterQuads = (grid: WaterGrid, buf: GreedyMeshBuffers): void => {
   }
 };
 
+const createWaterMeshBuffers = (): GreedyMeshBuffers => ({
+  positions: [],
+  normals: [],
+  uvs: [],
+  uv1: [],
+  depth: [],
+  colors: [],
+  indices: [],
+});
+
 /** Emits continuous sloped river ribbons (or discrete stepped slabs when `smoothRivers` is false). */
 export const emitWaterSurfaceFromArrays = (
   product: WorldProduct,
@@ -411,15 +435,7 @@ export const emitWaterSurfaceFromArrays = (
   downsample?: RegionDownsample,
 ): GreedyMeshBuffers | null => {
   const count = n * n;
-  const buf: GreedyMeshBuffers = {
-    positions: [],
-    normals: [],
-    uvs: [],
-    uv1: [],
-    depth: [],
-    colors: [],
-    indices: [],
-  };
+  const buf = createWaterMeshBuffers();
   const visited =
     visitedScratch && visitedScratch.length >= count ? visitedScratch : new Uint8Array(count);
   visited.fill(0, 0, count);
@@ -436,7 +452,16 @@ export const emitWaterSurfaceFromArrays = (
   const grid: WaterGrid = {
     product,
     heights,
-    waterTops,
+    waterTops: applyBridgeWaterCaps(
+      product.bridges,
+      heights,
+      waterTops,
+      isRiver,
+      n,
+      originX,
+      originZ,
+      stepM,
+    ),
     n,
     originX,
     originZ,

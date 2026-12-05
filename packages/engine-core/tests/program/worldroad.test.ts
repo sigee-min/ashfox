@@ -2,8 +2,12 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { compileTestWorld } from '../support/world';
+import { compileTestWorld, testWorldStructures } from '../support/world';
 import { createRoadProfile, resolveRoadProfileKind } from '../../src/compiler/world/roadGrade';
+import { applyTerrainErosion } from '../../src/compiler/world/erosion';
+import { compileHydrology } from '../../src/compiler/world/hydrology';
+import { flattenSettlements } from '../../src/compiler/world/layout';
+import { generateMacroTerrain } from '../../src/compiler/world/macro';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { resolveTerrainOrRoadCell } from '../../src/export/targets/gltf/world/worldSurfaceTable';
@@ -86,15 +90,20 @@ world voxel_road_probe {
     );
     const glbJson = JSON.parse(
       new TextDecoder().decode(chunk.glbBytes.subarray(20, 20 + dv.getUint32(12, true))),
-    ) as { materials: { name?: string }[]; meshes: { name?: string; primitives: unknown[] }[] };
+    ) as {
+      materials: { name?: string }[];
+      meshes: { name?: string; primitives: unknown[] }[];
+    };
     const matNames = glbJson.materials.map((m) => m.name ?? '');
     assert.equal(
       matNames.includes('world_road_pbr'),
       false,
       'retired world_road_pbr must be absent',
     );
-    // The macro material textures LOD1/LOD2 tops only; LOD0 draws terrain (+water).
-    const lod0Mats = matNames.filter((n) => n !== 'world_voxel_terrain_macro');
+    // The macro and no-AO materials texture LOD1/LOD2 only; LOD0 draws terrain (+water+flora).
+    const lod0Mats = matNames.filter(
+      (n) => n !== 'world_voxel_terrain_macro' && n !== 'world_voxel_terrain_no_ao',
+    );
     assert.equal(
       chunk.meta.drawCallsLod0,
       lod0Mats.length,
@@ -134,18 +143,90 @@ world voxel_road_probe {
   );
 };
 
+const assertHydrologyBankContainment = (file: string, src: string): void => {
+  const unit = parseWorldSource(src, file);
+  const macro = generateMacroTerrain(unit);
+  applyTerrainErosion(
+    macro.heights,
+    macro.gridSize,
+    macro.cellSize,
+    unit.terrain.erosion,
+    unit.terrain.seed,
+  );
+  const legacy = flattenSettlements(
+    unit,
+    macro.heights,
+    macro.gridSize,
+    testWorldStructures(unit),
+    file,
+  );
+  const hydro = compileHydrology(
+    macro.heights,
+    macro.moisture,
+    macro.gridSize,
+    unit.terrain.size,
+    macro.cellSize,
+    unit.terrain.seaLevel,
+    unit.terrain.hydrology,
+    unit.terrain.edge,
+    legacy.lockedPads,
+  );
+  const n = macro.gridSize;
+  for (let z = 1; z < n - 1; z += 1) {
+    for (let x = 1; x < n - 1; x += 1) {
+      const i = z * n + x;
+      if (hydro.riverMask[i]! < 0.22) continue;
+      for (const ni of [i - 1, i + 1, i - n, i + n]) {
+        const isDry =
+          hydro.riverMask[ni]! < 0.22 &&
+          hydro.waterLevel[ni]! <= Math.round(macro.heights[ni]!) + 0.05;
+        if (isDry) {
+          assert.ok(
+            hydro.waterLevel[i]! <= Math.round(macro.heights[ni]!) - 0.35,
+            `${file}: river cell (${x},${z}) waterLevel=${hydro.waterLevel[i]} exceeds bank-0.35 (${Math.round(macro.heights[ni]!) - 0.35})`,
+          );
+        }
+      }
+    }
+  }
+};
+
 const testHydrologyContinuityAndLakeTermination = (): void => {
   const showcaseDir = path.resolve(__dirname, '../../../../showcase/assets/worlds');
   for (const file of ['frostspire_basin.ashfox', 'aethelgard_openworld.ashfox']) {
     const src = fs.readFileSync(path.join(showcaseDir, file), 'utf8');
+    assertHydrologyBankContainment(file, src);
     const prod = compileTestWorld(parseWorldSource(src, file));
     const hf = prod.heightfield;
+    const n = hf.gridSize;
     for (let i = 0; i < hf.heights.length; i += 1) {
       if (hf.riverMask[i]! >= 0.22) {
         assert.ok(
           hf.waterLevel[i]! > Math.round(hf.heights[i]!),
           `${file}: river cell ${i} waterLevel (${hf.waterLevel[i]}) <= quantized h (${hf.heights[i]})`,
         );
+        const x = i % n;
+        const z = (i - x) / n;
+        if (x > 0 && x + 1 < n && z > 0 && z + 1 < n) {
+          for (const ni of [i - 1, i + 1, i - n, i + n]) {
+            const nx = -hf.size * 0.5 + (ni % n) * hf.cellSize;
+            const nz = -hf.size * 0.5 + ((ni - (ni % n)) / n) * hf.cellSize;
+            const nearBridge = prod.bridges.some(
+              (b) => Math.hypot(nx - b.position[0], nz - b.position[2]) <= b.span * 0.75 + 2,
+            );
+            const isDry =
+              !nearBridge &&
+              hf.riverMask[ni]! < 0.22 &&
+              hf.roadMask[ni]! < 0.05 &&
+              hf.waterLevel[ni]! <= Math.round(hf.heights[ni]!) + 0.05;
+            if (isDry) {
+              assert.ok(
+                hf.waterLevel[i]! <= Math.round(hf.heights[ni]!) - 0.35,
+                `${file}: final river cell ${i} waterLevel=${hf.waterLevel[i]} > dry bank-0.35 (${Math.round(hf.heights[ni]!) - 0.35})`,
+              );
+            }
+          }
+        }
       }
     }
     for (const r of prod.rivers) {
@@ -228,8 +309,43 @@ world texel_probe {
   );
 };
 
+const testWideBasinLakeCapUniformity = (): void => {
+  const n = 33;
+  const heights = new Float32Array(n * n).fill(30);
+  for (let z = 1; z < n - 1; z += 1) {
+    for (let x = 1; x < n - 1; x += 1) heights[z * n + x] = 10;
+  }
+  heights[(n - 1) * n + 16] = 20;
+  const hydro = compileHydrology(
+    heights,
+    new Float32Array(n * n).fill(0.5),
+    n,
+    32,
+    1,
+    0,
+    { rivers: 0, lakes: 1 },
+    'landlocked',
+    new Uint8Array(n * n),
+  );
+  assert.equal(hydro.lakes.length, 1);
+  const expectedLevel = hydro.lakes[0]!.waterLevel;
+  assert.ok(
+    expectedLevel <= 19.6 + 1e-4,
+    `outlet cap applied to lake descriptor: ${expectedLevel}`,
+  );
+  for (let z = 1; z < n - 1; z += 1) {
+    for (let x = 1; x < n - 1; x += 1) {
+      assert.ok(
+        Math.abs(hydro.waterLevel[z * n + x]! - expectedLevel) < 1e-4,
+        `lake waterLevel at (${x},${z}) must match ${expectedLevel}, got ${hydro.waterLevel[z * n + x]}`,
+      );
+    }
+  }
+};
+
 testSplineRoadsAndThreeBandGrading();
 testVoxelBlockRoadPaletteAndZeroRibbonDrawCalls();
 testHydrologyContinuityAndLakeTermination();
 testUniformTerrainTexelDensityAndScatterQa();
+testWideBasinLakeCapUniformity();
 console.log('worldroad tests ok');
