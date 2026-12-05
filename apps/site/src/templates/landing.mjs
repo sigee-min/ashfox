@@ -40,9 +40,9 @@ const renderHero = (t) => `
     </div>
   </section>`;
 
-const renderLiveDiffSection = (t, locale, assets, griffin, catalogVersionMap, catalogHref) => `
+const renderLiveDiffSection = (t, locale, assets, catalogVersionMap, catalogHref) => `
   <section class="landing-section diff-stage-section" aria-label="${t('diffStageTitle')}">
-    ${renderLiveDiffStage(t, locale, assets, griffin, catalogVersionMap, catalogHref)}
+    ${renderLiveDiffStage(t, locale, assets, catalogVersionMap, catalogHref)}
   </section>`;
 
 const renderFinale = (t) => `
@@ -51,13 +51,7 @@ const renderFinale = (t) => `
     <a class="button button-primary" href="#quick-start">${t('getStarted')}</a>
   </section>`;
 
-export const renderLandingPage = ({
-  assets,
-  catalog = [],
-  config,
-  showcase,
-  locale = defaultLocale,
-}) => {
+export const renderLandingPage = ({ assets, catalog = [], config, locale = defaultLocale }) => {
   const messages = siteMessages(locale);
   const t = (key) => escapeHtml(messages[key]);
   const counts = computeCatalogCounts(catalog);
@@ -67,13 +61,11 @@ export const renderLandingPage = ({
     ...option,
     route: `${option.prefix}/`,
   }));
-  const griffin =
-    showcase.entries.find((entry) => entry.entryName === 'griffin_boss') || showcase.entries[0];
   const body = `
   <main id="main" class="world-landing">
     ${renderHero(t)}
-    ${renderLiveDiffSection(t, locale, assets, griffin, catalogVersionMap, catalogHref)}
-    ${renderDomainsSection(t, messages, counts, locale, showcase, catalogHref)}
+    ${renderLiveDiffSection(t, locale, assets, catalogVersionMap, catalogHref)}
+    ${renderDomainsSection(t, messages, counts, locale, catalogHref)}
     ${renderEnginesSection(t, locale)}
     ${renderAuditProofSection(t, locale)}
     ${renderFinale(t)}

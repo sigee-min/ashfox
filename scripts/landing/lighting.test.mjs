@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (rel) => readFile(path.join(repoRoot, rel), 'utf8');
 
-for (const rel of ['scripts/landing/viewer/ibl.js', 'scripts/landing/thumbs.js']) {
+for (const rel of ['scripts/landing/viewer/ibl.js']) {
   const text = await read(rel);
   assert.match(text, /applyStudioEnvironment/, `${rel} uses the shared studio IBL`);
   assert.doesNotMatch(
@@ -19,7 +19,7 @@ for (const rel of ['scripts/landing/viewer/ibl.js', 'scripts/landing/thumbs.js']
   );
 }
 
-for (const rel of ['scripts/landing/viewer/scene.js', 'scripts/landing/thumbs.js']) {
+for (const rel of ['scripts/landing/viewer/scene.js']) {
   const text = await read(rel);
   assert.match(text, /addViewportLighting\(scene\)/, `${rel} uses the shared studio rig`);
   assert.doesNotMatch(

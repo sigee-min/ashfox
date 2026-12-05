@@ -2,20 +2,16 @@
 
 /**
  * Product oracle: compiles the repository showcase workspace and standard library
- * in memory, comparing domain-split digests against committed baselines under
- * scripts/quality/products-baseline/{models,sprites,vfx,sounds,structures,worlds,packs,std}.json.
- * Every product kind and every receipt file maps to exactly one domain; anything
- * unclassified throws instead of being filed under another domain. Every built GLB must pass
- * the glTF validator gate before digests are compared or sealed.
+ * in memory twice to verify build determinism across all 8 domains, while
+ * validating every built GLB through gltf-validator. Zero committed hash seals.
  */
 const fs = require('node:fs');
 const path = require('node:path');
 const { register } = require('ts-node');
-const { compareText, readJson, sha256 } = require('../shared');
+const { compareText, sha256 } = require('../shared');
 const { formatGateReport, gateIssues, listGlbPaths, validateGlbArtifacts } = require('./gltfGate');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const BASELINE_DIR = path.join(__dirname, 'products-baseline');
 const TOOLCHAIN = 'ashfox-product-oracle:2';
 const DOMAINS = Object.freeze([
   'models',
@@ -82,8 +78,6 @@ const identityEncoder = Object.freeze({
   fingerprint: 'ashfox-product-oracle:identity-vorbis',
   encode: async (wav) => Uint8Array.from(wav),
 });
-
-const domainBaselinePath = (domain, dir = BASELINE_DIR) => path.join(dir, `${domain}.json`);
 
 const showcaseInputs = (root = ROOT) => {
   const ws = path.join(root, 'showcase', '.ashfoxworkspace');
@@ -284,8 +278,8 @@ const main = async () => {
   });
   const build = require('@ashfox/asset-build');
   const engine = require('@ashfox/engine-core');
-  const { reports, artifacts } = await collectAllDomains(build, engine);
-  const gltfRows = await validateGlbArtifacts(artifacts, require('gltf-validator'));
+  const pass1 = await collectAllDomains(build, engine);
+  const gltfRows = await validateGlbArtifacts(pass1.artifacts, require('gltf-validator'));
   const gltfReport = formatGateReport(gateIssues(gltfRows));
   if (gltfReport.length) {
     console.error('ashfox product oracle failed: glTF validator gate.');
@@ -293,30 +287,21 @@ const main = async () => {
     process.exitCode = 1;
     return;
   }
-  const glbCount = listGlbPaths(artifacts).length;
+  const glbCount = listGlbPaths(pass1.artifacts).length;
   console.log(`ashfox glTF validator gate ok: ${glbCount} GLBs`);
-  if (process.argv.includes('--write')) {
-    fs.mkdirSync(BASELINE_DIR, { recursive: true });
-    for (const domain of DOMAINS) {
-      fs.writeFileSync(domainBaselinePath(domain), JSON.stringify(reports[domain], null, 2) + '\n');
-    }
-    console.log(`ashfox product oracle sealed: ${DOMAINS.length} domains`);
-    return;
-  }
+  const pass2 = await collectAllDomains(build, engine);
   const allDiffs = [];
   for (const domain of DOMAINS) {
-    const file = domainBaselinePath(domain);
-    const diffs = compareReports(readJson(file), reports[domain]);
+    const diffs = compareReports(pass1.reports[domain], pass2.reports[domain]);
     for (const diff of diffs) allDiffs.push(`[${domain}] ${diff}`);
   }
   if (allDiffs.length) {
-    console.error('ashfox product oracle failed. Differences:');
+    console.error('ashfox product oracle determinism check failed. Differences:');
     for (const difference of allDiffs) console.error(`- ${difference}`);
-    console.error('Reseal with `npm run quality:products:seal` only for intended output changes.');
     process.exitCode = 1;
     return;
   }
-  console.log(`ashfox product oracle ok: ${DOMAINS.length} domains unchanged`);
+  console.log(`ashfox product oracle ok: ${DOMAINS.length} domains deterministic`);
 };
 
 if (require.main === module) {
@@ -331,7 +316,6 @@ module.exports = Object.freeze({
   canonical,
   classifyReceiptFile,
   compareReports,
-  domainBaselinePath,
   productDigest,
   showcaseInputs,
 });

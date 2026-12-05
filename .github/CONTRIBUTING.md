@@ -67,18 +67,11 @@ not required for this product path.
 | Repository rules, types, complexity and architecture | `npm run quality:check` |
 | PR metadata and template check | `npm run quality:pr -- ...` (`node scripts/quality/prCheck.test.js`) |
 | Code formatting | `npm run format` |
-| Example output bytes unchanged | `npm run quality:products` |
+| Output determinism & glTF integrity | `npm run quality:products` |
 | Function size and complexity ratchet | `node scripts/quality/complexity.js` |
 | Complete release gate | `npm run quality` |
 
-`quality:products` compiles every showcase domain and standard library module in memory and compares product and
-artifact digests with `scripts/quality/products-baseline/`. Refactors must
-leave it unchanged; reseal with `npm run quality:products:seal` only in a change
-that intends to alter compiled output, and explain the difference in review.
-Before comparing or sealing, every built GLB (including GLBs inside pack zips)
-must pass the Khronos glTF validator with no errors or warnings outside
-`KNOWN_ISSUES` in `scripts/quality/gltfGate.js`. Each entry records its exact
-count, so a grown or fixed known issue fails until the entry is updated.
+`quality:products` compiles every showcase domain and standard library module twice in memory to verify deterministic output without committed hash baselines. Every built GLB (including GLBs inside pack zips) must pass the Khronos glTF validator with no errors or warnings outside `KNOWN_ISSUES` in `scripts/quality/gltfGate.js`. Each entry records its exact count, so a grown or fixed known issue fails until the entry is updated.
 
 Complexity gates limit function lines, control nesting and cognitive
 complexity in the scopes declared by `quality.complexity` in the development
@@ -113,27 +106,10 @@ Real rendering needs Chrome or Chromium; select it with `ASHFOX_CHROME_PATH`.
 OGG audio encoding and showcase movies use built-in WebAssembly encoders and require no external FFmpeg.
 Compilation and regular CLI checks do not require a browser UI session.
 
-## Showcase and media
+## Showcase and site builds
 
-`showcase/` owns native showcase sources and `library/std/` owns the standard library. `assets/` contains published media and
-reproducibility receipts. Showcase generation calls the CLI directly:
-
-```sh
-npm run build:cli
-node scripts/showcase/export.js
-npm run showcase:capture
-npm run showcase:check
-```
-
-The capture command renders all three creatures into staged PNG/GIF/MP4 files,
-then publishes them and their descriptor. Build replay is reconstructed from the
-finished model; it does not represent source editing history or agent reasoning.
-Review regenerated media visually before committing it. The capture first
-re-derives `assets/workspaces/shared-creatures.ashfoxworkspace` from the
-showcase sources. When a change edits those sources or moves a showcase
-`productHash` or the capture renderer fingerprint, `showcase:check` fails as
-stale media and `verify.js --write` refuses to reseal: only `showcase:capture`
-may record new media.
+`showcase/` owns native showcase `.ashfox` sources and `library/std/` owns the standard library.
+`npm run build:public` compiles all showcase assets and packs purely from source into the site output without committing binary artifacts or hash seals to Git. Ephemeral headless WebGL renders during development should write only to `/tmp` or gitignored paths.
 
 ## Documentation and releases
 

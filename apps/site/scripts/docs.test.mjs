@@ -103,16 +103,6 @@ assert.ok(
     `/downloads/ashfox-cli.tgz https://github.com/sigee-min/ashfox/releases/download/v${stable.version}/ashfox-cli.tgz 302`,
   ),
 );
-await assert.rejects(readFile(path.join(siteRoot, 'dist/media/guides/receipt.json')), {
-  code: 'ENOENT',
-});
-for (const name of ['fox-angle.png', 'fox-front.png', 'sword.png', 'claw.wav', 'fox-motion.gif']) {
-  assert.deepEqual(
-    await readFile(path.join(siteRoot, 'dist/media/guides', name)),
-    await readFile(path.resolve(siteRoot, '../../assets/docs', name)),
-  );
-}
-
 const landing = await readFile(path.join(siteRoot, 'dist/index.html'), 'utf8');
 const docs = await readFile(path.join(siteRoot, 'dist/docs/index.html'), 'utf8');
 for (const [kind, html] of [

@@ -142,54 +142,9 @@ const initScrollReveal = () => {
   for (const el of nodes) io.observe(el);
 };
 
-const initReplayModal = () => {
-  const dialog = document.querySelector('[data-replay-dialog]');
-  const video = document.querySelector('[data-replay-video]');
-  const title = document.querySelector('[data-replay-title]');
-  const fileLink = document.querySelector('[data-replay-file]');
-  const errEl = document.querySelector('[data-replay-error]');
-  const closeBtn = document.querySelector('[data-replay-close]');
-  if (!dialog || !video) return;
-
-  let opener = null;
-  const closeModal = () => {
-    video.pause();
-    video.removeAttribute('src');
-    video.load();
-    document.body.classList.remove('replay-open');
-    if (dialog.open) dialog.close();
-    opener?.focus();
-  };
-  for (const trigger of document.querySelectorAll('[data-replay]')) {
-    trigger.addEventListener('click', (event) => {
-      event.preventDefault();
-      opener = trigger;
-      if (errEl) errEl.hidden = true;
-      if (title) title.textContent = trigger.dataset.replayName || '';
-      if (fileLink) fileLink.href = trigger.href;
-      video.poster = trigger.dataset.replayPoster || '';
-      video.src = trigger.href;
-      document.body.classList.add('replay-open');
-      dialog.showModal();
-    });
-  }
-  video.addEventListener('error', () => {
-    if (errEl) errEl.hidden = false;
-  });
-  closeBtn?.addEventListener('click', closeModal);
-  dialog.addEventListener('cancel', (event) => {
-    event.preventDefault();
-    closeModal();
-  });
-  dialog.addEventListener('click', (event) => {
-    if (event.target === dialog) closeModal();
-  });
-};
-
 initHeroKineticTitle();
 initHeroAtmosphere();
 initEngineShowcase();
 initLiveDiffPlayground();
 initDragCue();
 initScrollReveal();
-initReplayModal();

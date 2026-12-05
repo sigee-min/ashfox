@@ -11,11 +11,10 @@ const {
   buildEntryRecord,
   withVersion,
 } = require('./build/catalog');
-const { compileAllAssets, copyThumbnails } = require('./build/compile');
+const { compileAllAssets } = require('./build/compile');
 
 const root = path.resolve(__dirname, '../..');
 const out = path.join(root, 'dist/landing');
-const thumbsSourceDir = path.join(root, 'assets/catalog/thumbs');
 
 const bundleScript = (entryFile, outfile) => {
   if (!fs.existsSync(entryFile)) return false;
@@ -47,7 +46,6 @@ const bundlePhysics = () => {
 const main = async () => {
   fs.rmSync(out, { recursive: true, force: true });
   fs.mkdirSync(out, { recursive: true });
-  copyThumbnails(out, thumbsSourceDir);
 
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-landing-'));
   let compiled;
@@ -57,9 +55,7 @@ const main = async () => {
     fs.rmSync(temp, { recursive: true, force: true });
   }
 
-  const catalog = ASSET_CATALOG.map((entry) =>
-    buildEntryRecord(entry, compiled, { outDir: out, thumbsSourceDir }),
-  );
+  const catalog = ASSET_CATALOG.map((entry) => buildEntryRecord(entry, compiled, { outDir: out }));
   attachGames(catalog, bundlePhysics());
   attachWorldStructures(catalog, compiled);
   fs.writeFileSync(path.join(out, 'catalog.json'), JSON.stringify(catalog, null, 2));

@@ -14,7 +14,7 @@ const withHrefFields = (entry) => {
       ? `/media/catalog/${entry.outputFile}`
       : entry.domain === 'sound'
         ? `/media/catalog/${entry.waveFile}`
-        : `/media/catalog/thumbs/${slug}.png`;
+        : `/media/catalog/thumbs/${slug}.svg`;
   return {
     ...entry,
     slug,

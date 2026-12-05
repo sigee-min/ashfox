@@ -6,22 +6,17 @@
  * not belong in this authority.
  */
 
-import { ASHFOX_COMPILER_SOURCE_DIGEST } from './compilerDigest';
-
 export const ASHFOX_WORKSPACE_FORMAT = 'ashfox-workspace' as const;
 export const ASHFOX_PACKAGE_FORMAT = 'ashfox-package' as const;
 export const ASHFOX_LOCK_FORMAT = 'ashfox-lock' as const;
 export const ASHFOX_WORKSPACE_VERSION = 1 as const;
 export const ASHFOX_MODEL_GRAMMAR = 'ashfox 1' as const;
 /**
- * Exact build-policy identity, derived from the content digest of every
- * compiler source file (see scripts/quality/compilerFingerprint.js). The source
- * grammar stays v1 while compiler semantics hard-cut; any compiler source change
- * moves this value, so locks, build keys and lineage from a prior compiler are
- * never accepted as current.
+ * Build-policy version identity for workspace locks, build keys, and lineage.
+ * The source grammar stays v1 while compiler semantics hard-cut; bumping this
+ * constant rejects locks and lineage produced by a prior compiler epoch.
  */
-export const ASHFOX_WORKSPACE_COMPILER_FINGERPRINT =
-  `ashfox-asset-compiler:${ASHFOX_COMPILER_SOURCE_DIGEST}` as const;
+export const ASHFOX_WORKSPACE_COMPILER_FINGERPRINT = 'ashfox-asset-compiler:v2' as const;
 
 export type Sha256Digest = `sha256:${string}`;
 

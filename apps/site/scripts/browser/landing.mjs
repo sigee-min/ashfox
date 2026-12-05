@@ -189,91 +189,6 @@ const checkWorkflowAndReveal = async ({ w, d, q, until, check }) => {
   }
 };
 
-const checkReplayCycle = async (
-  { w, d, q, until, check },
-  index,
-  replay,
-  replayVideo,
-  replayArticle,
-) => {
-  const trigger = replayArticle.querySelector('[data-replay]');
-  const height = replayArticle.getBoundingClientRect().height;
-  const width = replayArticle.getBoundingClientRect().width;
-  trigger.focus();
-  trigger.click();
-  check(
-    replay.open && d.body.classList.contains('replay-open'),
-    'Replay must open a modal and lock background scrolling',
-  );
-  check(replay.contains(d.activeElement), 'Focus must enter replay');
-  check(q('[data-replay-title]').textContent === trigger.dataset.replayName, 'Wrong replay title');
-  check(
-    replayVideo.src === trigger.href && replayVideo.poster.endsWith(trigger.dataset.replayPoster),
-    'Wrong replay video or poster',
-  );
-  check(
-    replayVideo.controls && !replayVideo.autoplay && replayVideo.paused,
-    'Replay must use explicit playback',
-  );
-  check(
-    replayArticle.getBoundingClientRect().width === width,
-    'Replay must preserve card width when locking scroll',
-  );
-  check(
-    replayArticle.getBoundingClientRect().height === height &&
-      !replayArticle.querySelector('details'),
-    'Replay must not expand the card',
-  );
-  check(q('[data-replay-file]').href === trigger.href, 'Direct replay fallback missing');
-  await replayVideo.play();
-  await until(
-    () => !replayVideo.paused && replayVideo.readyState >= 2,
-    'Replay video did not play',
-  );
-  if (index === 0) q('[data-replay-close]').click();
-  else if (index === 1) replay.dispatchEvent(new w.Event('cancel', { cancelable: true }));
-  else {
-    replay.dispatchEvent(new w.PointerEvent('pointerdown', { clientX: 0, clientY: 0 }));
-    replay.dispatchEvent(new w.MouseEvent('click', { clientX: 0, clientY: 0 }));
-  }
-  await until(() => !replay.open && !replayVideo.hasAttribute('src'), 'Closing must unload video');
-  check(
-    replayVideo.paused && !d.body.classList.contains('replay-open') && d.activeElement === trigger,
-    'Closing must stop replay, unlock scroll and restore focus',
-  );
-};
-
-const checkReplayDialog = async (ctx) => {
-  const { q, until, check } = ctx;
-  const replay = q('[data-replay-dialog]');
-  const replayVideo = q('[data-replay-video]');
-  check(
-    !replay.open && !replayVideo.hasAttribute('src'),
-    'Replay must start closed without loading video',
-  );
-  const replayArticle = q('[data-replay]').closest('article');
-  for (let index = 0; index < 3; index += 1) {
-    await checkReplayCycle(ctx, index, replay, replayVideo, replayArticle);
-  }
-  const replayTrigger = q('[data-replay]');
-  replayTrigger.click();
-  replayVideo.src = '/missing-replay.mp4';
-  void replayVideo.play().catch(() => {});
-  await until(
-    () => !q('[data-replay-error]').hidden,
-    'Video failure must explain the direct-file fallback',
-  );
-  q('[data-replay-close]').click();
-  await until(() => !replayVideo.hasAttribute('src'), 'Failed replay must still close');
-  replayTrigger.click();
-  check(
-    q('[data-replay-error]').hidden && replayVideo.src === replayTrigger.href,
-    'Reopening must clear the error and restore the chosen video',
-  );
-  q('[data-replay-close]').click();
-  await until(() => !replayVideo.hasAttribute('src'), 'Reopened replay must close');
-};
-
 const runLandingChecks = async (ctx) => {
   const { w, d, q, until, check } = ctx;
   const pageErrors = [];
@@ -303,7 +218,6 @@ const runLandingChecks = async (ctx) => {
   await checkLiveHeroModel(ctx);
   await checkDiffStage(ctx);
   await checkWorkflowAndReveal(ctx);
-  await checkReplayDialog(ctx);
   check(pageErrors.length === 0, `Uncaught page errors: ${pageErrors.join('; ')}`);
   check(d.documentElement.scrollWidth <= w.innerWidth + 1, 'Horizontal overflow');
   document.documentElement.dataset.result = 'passed';
@@ -322,8 +236,6 @@ export const landingHarness = wrapHarness({
     checkDiff2dAndSfx,
     checkDiffStage,
     checkWorkflowAndReveal,
-    checkReplayCycle,
-    checkReplayDialog,
     runLandingChecks,
   },
   entry: 'runLandingChecks',

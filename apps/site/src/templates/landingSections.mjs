@@ -23,10 +23,10 @@ const renderDiffEditor = (t) => `        <div class="diff-editor source-window" 
           </div>
         </div>`;
 
-const renderDiffOutput = (t, assets, griffin, catalogHref) => `        <div class="diff-output">
+const renderDiffOutput = (t, assets, catalogHref) => `        <div class="diff-output">
           <div class="diff-stage-3d" data-diff-pane="3d">
             <div class="world-stage-wrap">
-              <div class="world-stage" data-live-model data-model-src="${assets.heroModel}"><img src="${griffin.posterSrc}" width="640" height="360" fetchpriority="high" alt="${t('heroAlt')}"></div>
+              <div class="world-stage" data-live-model data-model-src="${assets.heroModel}"><img src="${escapeHtml(catalogHref('/media/catalog/thumbs/griffin.svg'))}" width="640" height="360" fetchpriority="high" alt="${t('heroAlt')}"></div>
             </div>
             <div class="diff-stage-controls" data-diff-3d-controls>
               <div class="segmented-strip" role="group" aria-label="${t('modelControls')}">${[
@@ -62,7 +62,7 @@ const renderDiffOutput = (t, assets, griffin, catalogHref) => `        <div clas
           </div>
         </div>`;
 
-export const renderLiveDiffStage = (t, locale, assets, griffin, catalogVersionMap, catalogHref) => `
+export const renderLiveDiffStage = (t, locale, assets, catalogVersionMap, catalogHref) => `
     <div class="diff-workbench" id="stage" data-live-diff data-locale="${locale.code}" data-catalog-versions="${escapeHtml(JSON.stringify(catalogVersionMap))}">
       <div class="diff-topbar">
         <div class="segmented-strip" role="tablist" aria-label="${t('diffStageTitle')}">
@@ -76,7 +76,7 @@ export const renderLiveDiffStage = (t, locale, assets, griffin, catalogVersionMa
       </div>
       <div class="diff-split">
 ${renderDiffEditor(t)}
-${renderDiffOutput(t, assets, griffin, catalogHref)}
+${renderDiffOutput(t, assets, catalogHref)}
       </div>
       <div class="workbench-statusbar">
         <span data-model-status role="status">${t('modelStatus')}</span>
@@ -88,9 +88,7 @@ ${renderDiffOutput(t, assets, griffin, catalogHref)}
       </div>
     </div>`;
 
-export const renderDomainsSection = (t, messages, counts, locale, showcase, catalogHref) => {
-  const griffin =
-    showcase.entries.find((entry) => entry.entryName === 'griffin_boss') || showcase.entries[0];
+export const renderDomainsSection = (t, messages, counts, locale, catalogHref) => {
   const domainItems = [
     {
       id: 'model',
@@ -99,8 +97,8 @@ export const renderDomainsSection = (t, messages, counts, locale, showcase, cata
       title: t('domainModelTitle'),
       count: counts.model,
       specs: t('domainModelSpecs'),
-      visual: `<img class="specimen-poster" src="${griffin.posterSrc}" alt="${t('heroAlt')}" width="640" height="360">`,
-      extraAction: `<a class="section-link" href="${griffin.replayVideoSrc}" data-replay data-replay-name="${t('griffin')}" data-replay-poster="${griffin.posterSrc}" aria-haspopup="dialog">${t('watchReplay')}</a>`,
+      visual: `<img class="specimen-poster" src="${escapeHtml(catalogHref('/media/catalog/thumbs/griffin.svg'))}" alt="${t('heroAlt')}" width="640" height="360">`,
+      extraAction: '',
     },
     {
       id: 'structure',
@@ -109,7 +107,7 @@ export const renderDomainsSection = (t, messages, counts, locale, showcase, cata
       title: t('domainStructureTitle'),
       count: counts.structure,
       specs: t('domainStructureSpecs'),
-      visual: `<img class="specimen-poster" src="${escapeHtml(catalogHref('/media/catalog/thumbs/tavern.png'))}" alt="${t('structureAlt')}" width="640" height="480">`,
+      visual: `<img class="specimen-poster" src="${escapeHtml(catalogHref('/media/catalog/thumbs/tavern.svg'))}" alt="${t('structureAlt')}" width="640" height="480">`,
       extraAction: '',
     },
     {
@@ -119,7 +117,7 @@ export const renderDomainsSection = (t, messages, counts, locale, showcase, cata
       title: t('domainVfxTitle'),
       count: counts.vfx,
       specs: t('domainVfxSpecs'),
-      visual: `<img class="specimen-poster" src="${escapeHtml(catalogHref('/media/catalog/thumbs/flame-cleave.png'))}" alt="${t('vfxAlt')}" width="640" height="480">`,
+      visual: `<img class="specimen-poster" src="${escapeHtml(catalogHref('/media/catalog/thumbs/flame-cleave.svg'))}" alt="${t('vfxAlt')}" width="640" height="480">`,
       extraAction: '',
     },
     {
@@ -176,13 +174,7 @@ export const renderDomainsSection = (t, messages, counts, locale, showcase, cata
       <p>${formatCount(messages.studioBannerText, counts.all, 218)}</p>
       <a class="section-link" href="${locale.prefix}/assets/">${formatCount(messages.studioBannerCta, counts.all)} →</a>
     </div>
-  </section>
-  <dialog class="replay-dialog" data-replay-dialog aria-labelledby="replay-title" aria-describedby="replay-description">
-    <div class="replay-header"><div><p>${t('watchReplay')}</p><h2 id="replay-title" data-replay-title></h2></div><button type="button" class="replay-close" data-replay-close aria-label="${t('closeReplay')}" autofocus>×</button></div>
-    <video data-replay-video controls playsinline preload="none" width="960" height="540" aria-labelledby="replay-title"></video>
-    <p class="replay-error" data-replay-error role="status" hidden>${t('replayFailed')}</p>
-    <div class="replay-footer"><p id="replay-description">${t('provenance')}</p><a data-replay-file>${t('openReplayFile')}</a></div>
-  </dialog>`;
+  </section>`;
 };
 
 const renderEnginePanel = (engine, index, t, locale) => {
