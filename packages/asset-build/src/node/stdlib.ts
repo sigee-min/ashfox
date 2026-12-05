@@ -2,14 +2,18 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
   canonicalSourceNewlines,
+  extractSourceImports,
   isStdLibraryLogicalPath,
-  mergeVirtualLibraryFiles,
+  isVirtualLibrarySpecifier,
+  resolveSourceImport,
   virtualLibraryLogicalPath,
   virtualLibrarySpecifierFromPath,
   type DirectoryFile,
 } from '@ashfox/engine-core';
 import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure } from '../bundle/contract';
+import { digest } from '../shared/digest';
+import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCache';
 import { contained, noLinks } from './paths';
 import { safeRelative } from '../shared/path';
 
@@ -20,8 +24,10 @@ declare global {
 
 const MAX_STD_FILES = 1024;
 const MAX_STD_BYTES = 8 * 1024 * 1024;
+const MAX_IMPORT_CACHE_ENTRIES = 2048;
 
 let cachedDiskStdLibrary: ReadonlyMap<string, string> | null = null;
+const sourceImportCache = new Map<string, readonly string[]>();
 
 const normalizeStdEntries = (
   entries: Iterable<readonly [string, string]>,
@@ -136,14 +142,74 @@ export const resolveEffectiveStdLibraries = (
   virtualLibraries?: ReadonlyMap<string, string>,
   workspaceRoots: readonly string[] = [],
 ): ReadonlyMap<string, string> => {
-  const merged = new Map(virtualLibraries ?? loadBundledStdLibrary());
-  for (const root of workspaceRoots) {
-    for (const [spec, source] of collectLocalStdOverrides(root)) {
-      merged.set(spec, source);
-    }
+  const base = virtualLibraries ?? loadBundledStdLibrary();
+  const overrides = workspaceRoots.map(collectLocalStdOverrides).filter((m) => m.size > 0);
+  if (overrides.length === 0 && virtualLibraries === undefined) return base;
+  const merged = new Map(base);
+  for (const map of overrides) {
+    for (const [spec, source] of map) merged.set(spec, source);
   }
   const sorted = [...merged.entries()].sort((a, b) => compareText(a[0], b[0]));
   return new Map(sorted);
+};
+
+interface ImportLookupState {
+  readonly disk: Record<string, readonly string[]>;
+  readonly nextDisk: Record<string, readonly string[]>;
+  dirty: boolean;
+}
+
+const getCachedSourceImports = (
+  source: string,
+  state: ImportLookupState | null,
+): readonly string[] => {
+  const key = digest(source);
+  const mem = sourceImportCache.get(key);
+  if (mem) {
+    if (state) state.nextDisk[key] = mem;
+    return mem;
+  }
+  const diskHit = state && Object.hasOwn(state.disk, key) ? state.disk[key] : undefined;
+  const imports = diskHit ?? extractSourceImports(source);
+  if (state) {
+    if (!diskHit) state.dirty = true;
+    state.nextDisk[key] = imports;
+  }
+  if (sourceImportCache.size >= MAX_IMPORT_CACHE_ENTRIES) sourceImportCache.clear();
+  sourceImportCache.set(key, imports);
+  return imports;
+};
+
+const buildAvailableStdMap = (
+  effective: ReadonlyMap<string, string>,
+  files: readonly DirectoryFile[],
+): Map<string, string> => {
+  const available = new Map<string, string>();
+  for (const [spec, source] of effective) {
+    if (isVirtualLibrarySpecifier(spec)) available.set(virtualLibraryLogicalPath(spec), source);
+  }
+  for (const file of files) available.set(file.path, file.source);
+  return available;
+};
+
+const enqueueStdDependencies = (
+  current: DirectoryFile,
+  available: ReadonlyMap<string, string>,
+  present: Set<string>,
+  queue: DirectoryFile[],
+  added: DirectoryFile[],
+  state: ImportLookupState | null,
+): void => {
+  for (const spec of getCachedSourceImports(current.source, state)) {
+    const target = resolveSourceImport(current.path, spec, available);
+    if (!target || !isStdLibraryLogicalPath(target) || present.has(target)) continue;
+    const source = available.get(target);
+    if (source === undefined) continue;
+    present.add(target);
+    const created = { path: target, source };
+    added.push(created);
+    queue.push(created);
+  }
 };
 
 /** Injects transitively referenced virtual `std/*` files deterministically; local overrides win. */
@@ -151,17 +217,35 @@ export const resolveStdLibraryFiles = (
   files: readonly DirectoryFile[],
   virtualLibraries?: ReadonlyMap<string, string>,
   workspaceRoot?: string,
+  cache?: DiskCacheContext,
 ): readonly DirectoryFile[] => {
   const roots = workspaceRoot ? [workspaceRoot] : [];
   const effective = resolveEffectiveStdLibraries(virtualLibraries, roots);
   const withLocalDisk = applyLocalOverridesToExisting(files, workspaceRoot);
-  const merged = mergeVirtualLibraryFiles(withLocalDisk, effective, (filePath, source) => ({
-    path: filePath,
-    source,
-  }));
-  if (merged.length === withLocalDisk.length) return withLocalDisk;
-  const baseCount = withLocalDisk.length;
-  const added = merged.slice(baseCount).sort((a, b) => compareText(a.path, b.path));
+  if (effective.size === 0) return withLocalDisk;
+  const indexKey = cache ? `std-imp-${cache.fingerprint}` : '';
+  const state: ImportLookupState | null = cache?.enabled
+    ? {
+        disk: readCacheJson<Record<string, readonly string[]>>(cache, indexKey) ?? {},
+        nextDisk: {},
+        dirty: false,
+      }
+    : null;
+  const available = buildAvailableStdMap(effective, withLocalDisk);
+  const present = new Set(withLocalDisk.map((f) => f.path));
+  const queue = [...withLocalDisk];
+  const added: DirectoryFile[] = [];
+  while (queue.length > 0) {
+    enqueueStdDependencies(queue.pop()!, available, present, queue, added, state);
+  }
+  if (
+    state &&
+    (state.dirty || Object.keys(state.disk).length !== Object.keys(state.nextDisk).length)
+  ) {
+    writeCacheJson(cache!, indexKey, state.nextDisk);
+  }
+  if (added.length === 0) return withLocalDisk;
+  added.sort((a, b) => compareText(a.path, b.path));
   return [...withLocalDisk, ...added];
 };
 

@@ -12,11 +12,15 @@ import {
   type CatalogAsset,
   type PackEncoder,
 } from '../../bundle/contract';
-import type { GameAssetManifest, GamePackOptions, RuntimeAsset } from './contract';
+import type {
+  GameAssetManifest,
+  GameGlbStageTransform,
+  GamePackOptions,
+  RuntimeAsset,
+} from './contract';
 import { digest, json } from '../../shared/digest';
 import { archivePack } from '../archive';
-import { deduplicateSharedGlbTextures } from './sharedTextures';
-import { packSharedWorldPropAtlas } from './worldAtlas';
+import { defaultGlbStageTransform } from './glbStage';
 import { packGameSpriteAtlas, SPRITE_ATLAS_CAPACITY, type SpriteAtlasInput } from './spriteAtlas';
 import { parseSpriteNineSlice } from '../../bundle/delivery/sprite';
 import { indexCatalogAssetFiles, type IndexedCatalogAssetFiles } from '../sourceIndex';
@@ -378,23 +382,18 @@ const finalizeGamePack = (
   packAtlases: boolean,
   propGlbPaths: ReadonlySet<string>,
   spriteInputs: readonly SpriteAtlasInput[],
+  transformGlbs: GameGlbStageTransform = defaultGlbStageTransform,
 ): readonly Artifact[] => {
-  const worldAtlased =
-    deduplicate && packAtlases && propGlbPaths.size >= 2
-      ? packSharedWorldPropAtlas(files, { propPaths: propGlbPaths })
-      : { files, sharedTextures: [] as readonly Artifact[] };
-  const deduped = deduplicateSharedGlbTextures(worldAtlased.files, deduplicate);
-  const fileByPath = new Map(deduped.files.map((f) => [f.path, f]));
+  const transformed = transformGlbs(files, propGlbPaths, deduplicate, packAtlases);
+  const fileByPath = new Map(transformed.files.map((f) => [f.path, f]));
   const runtime: RuntimeAsset[] = pending.map(({ detail, paths }) => ({
     ...detail,
     files: paths.map((p) => toFileRecord(fileByPath.get(p)!)),
   }));
-  const sharedFiles = [...worldAtlased.sharedTextures, ...deduped.sharedTextures].sort((a, b) =>
-    compareText(a.path, b.path),
-  );
+  const sharedFiles = [...transformed.sharedTextures].sort((a, b) => compareText(a.path, b.path));
   const sharedRecords = sharedFiles.map(toFileRecord);
   const occupiedLower = new Set([
-    ...deduped.files.map((f) => f.path.toLowerCase()),
+    ...transformed.files.map((f) => f.path.toLowerCase()),
     ...sharedFiles.map((f) => f.path.toLowerCase()),
   ]);
   const spritePacked = packAtlases ? tryBuildSpriteAtlas(spriteInputs, occupiedLower) : null;
@@ -414,7 +413,7 @@ const finalizeGamePack = (
   };
   readGameAssetManifest(manifest);
   const outputFiles: Artifact[] = [
-    ...deduped.files,
+    ...transformed.files,
     ...sharedFiles,
     ...(spritePacked ? spritePacked.files : []),
     { path: 'assets.json', bytes: encodeUtf8(json(manifest)) },
@@ -477,5 +476,6 @@ export const compileGamePack = async (
     options.packAtlases ?? true,
     propGlbPaths,
     spriteInputs,
+    options.transformGlbs,
   );
 };

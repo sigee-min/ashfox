@@ -284,8 +284,20 @@ export const computeModelWorkspaceHash = (
     ? null
     : buildStdPackageEntry(modelReachable);
   const modelPkgs: WorkspaceManifestPkg[] = stdPkg ? [...basePkgs, stdPkg] : basePkgs;
-  return computeWorkspaceHash({
-    files: snapshotFiles.filter((f) => modelReachable.has(f.path)),
+  const modelFiles = snapshotFiles
+    .filter((f) => modelReachable.has(f.path))
+    .sort((a, b) => compareText(a.path, b.path));
+  const mwhKey = `mwh-${digest(
+    json({
+      modelPkgs,
+      files: modelFiles.map((f) => [f.path, digest(f.source)]),
+      known: [...knownInterfaces.entries()].sort((a, b) => compareText(a[0], b[0])),
+    }),
+  )}-${cache.fingerprint}`;
+  const cached = readCacheJson<{ readonly hash: Sha256Digest }>(cache, mwhKey);
+  if (cached) return cached.hash;
+  const hash = computeWorkspaceHash({
+    files: modelFiles,
     manifest: { format: 'ashfox-workspace', version: 1, packages: modelPkgs },
     lock: {
       format: 'ashfox-lock',
@@ -294,4 +306,6 @@ export const computeModelWorkspaceHash = (
       packages: buildLockedPackages(modelPkgs, config, filesByPath, knownInterfaces, cache),
     },
   });
+  writeCacheJson(cache, mwhKey, { hash });
+  return hash;
 };
