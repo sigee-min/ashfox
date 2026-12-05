@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { compileSoundSource, parseSoundSource, readRecipe } from '../../src';
 import { clamp, shelfCoeffs, stepBiquad } from '../../src/dsp';
+import { createSvf } from '../../src/filter';
 
 // Verify audio DSP chain: SVF filter, PolyBLEP unison osc, granular, waveguide, whoosh, fx rack, duck, drift, space, and mastering limiter.
 const stereoMagic = `ashfox 1
@@ -120,6 +121,14 @@ const y0 = stepBiquad(biquadState, highBoost, 1);
 const y1 = stepBiquad(biquadState, highBoost, 0);
 assert.ok(y0 > 1);
 assert.ok(Number.isFinite(y1));
+
+// SVF must recover cleanly instead of latching NaN when fed non-finite cutoff, Q, or sample.
+const svf = createSvf('lowpass', 48000);
+assert.ok(Number.isFinite(svf(0.5, 1200, 1)));
+assert.ok(Number.isFinite(svf(Number.NaN, Number.NaN, Number.NaN)));
+for (let i = 0; i < 32; i += 1) {
+  assert.ok(Number.isFinite(svf(0.25, 1200, 0.7071)), `SVF latched NaN at sample ${i}`);
+}
 
 process.stdout.write(
   'dsp: SVF, PolyBLEP unison, granular, waveguide, whoosh, fx rack, duck, drift, space & master ok\n',
