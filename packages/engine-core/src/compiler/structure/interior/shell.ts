@@ -15,22 +15,24 @@ import {
   type WainscotStyle,
 } from './contract';
 import { hashSeed01, moodEmissivePalette } from './propsGeo';
+import { buildCirculationSpine } from './circulation';
+import { emitCeiling } from './ceilingTrim';
 import {
   U,
   bx,
   cornerClear,
   emitBaseAndMold,
-  emitCeiling,
   emitWainscot,
   isOpeningAt,
   roomCorners,
   roomWallCoords,
   st,
+  wallCellKey,
   type B6,
   type TileTuple,
   type WallSpan,
 } from './shellTrim';
-import { resolvePlatformRect } from './zoneRect';
+import { cellKey, resolvePlatformRect } from './zoneRect';
 import { packCellKey } from '../tiles/voxelKey';
 
 interface InteriorShellResult {
@@ -198,13 +200,20 @@ const emitFloorCell = (
   push('c', [x0, fy - 0.5, z0, x0 + 16, fy + 0.25, z0 + 16], tile, `floor_${pat}`);
 };
 
-const collectSunkenMask = (input: InteriorRoomInput): ReadonlySet<number> => {
+const collectSunkenMask = (
+  input: InteriorRoomInput,
+  stairShaftCells: ReadonlySet<string>,
+): ReadonlySet<number> => {
   const cut = new Set<number>();
   for (const vol of input.volumes) {
     if (vol.kind !== 'sunken') continue;
     const { ox, oz, w, d } = resolvePlatformRect(input, vol);
     for (let z = oz; z < oz + d; z += 1)
       for (let x = ox; x < ox + w; x += 1) cut.add(packCellKey(x, z));
+  }
+  for (const k of stairShaftCells) {
+    const idx = k.indexOf(',');
+    cut.add(packCellKey(Number(k.slice(0, idx)), Number(k.slice(idx + 1))));
   }
   return cut;
 };
@@ -232,13 +241,15 @@ const emitCornerPosts = (
   baseH: number,
   arch: InteriorArchitectureSpec,
   p: TileTuple,
+  wallSkipCells: ReadonlySet<string> = new Set(),
 ): readonly SubVoxelBoxIR[] => {
   const [fy, cy] = [(from[1] + 1) * U, to[1] * U];
   if (cy - fy < 32) return [];
   const tl = arch.baseboard === 'stone_plinth' ? p[4] : p[2];
   const out: SubVoxelBoxIR[] = [];
   for (const c of roomCorners(from, to, 1.5)) {
-    if (!cornerClear(c, openings, from[1] + 1, to[1] - 1)) continue;
+    if (wallSkipCells.has(cellKey(c.ux, c.uz)) || !cornerClear(c, openings, from[1] + 1, to[1] - 1))
+      continue;
     out.push(bx(`cp_${c.key}`, [c.x0, fy + baseH, c.z0, c.x1, cy - 0.5, c.z1], tl, 'corner_post'));
     const [cx0, cx1] = [
       c.x0 === (from[0] + 1) * U ? c.x0 : c.x0 - 0.35,
@@ -362,6 +373,7 @@ const emitWallSpanDecor = (
   seed: number,
   shelfBudget: number,
   out: SubVoxelBoxIR[],
+  wallSkipCells: ReadonlySet<string>,
 ): number => {
   const fy = (from[1] + 1) * U;
   const tallForShelf = to[1] * U - fy >= 56;
@@ -369,6 +381,7 @@ const emitWallSpanDecor = (
   let wallSconces = 0;
   let shelves = 0;
   for (let u = wc.uMin + 1; u <= wc.uMax - 1; u += 1) {
+    if (wallSkipCells.has(wallCellKey(wc, u))) continue;
     if (isOpeningAt(openings, wc.wall, u, from[1] + 1, to[1] - 1)) continue;
     if (isVolumeBlockedWallCell(volumes, from, wc.wall, u)) continue;
     const roll = Math.floor(hashSeed01(seed, `wd:${wc.wall}:${u}`) * 6);
@@ -394,6 +407,7 @@ const emitWallDecor = (
   dna: StyleDna,
   p: TileTuple,
   seed: number,
+  wallSkipCells: ReadonlySet<string>,
 ): readonly SubVoxelBoxIR[] => {
   if (to[1] * U - (from[1] + 1) * U < 48) return [];
   const out: SubVoxelBoxIR[] = [];
@@ -410,6 +424,7 @@ const emitWallDecor = (
       seed,
       shelfBudget,
       out,
+      wallSkipCells,
     );
   }
   return out;
@@ -423,15 +438,32 @@ export const buildInteriorShell = (
   const arch = resolveInteriorArchitecture(input.style_dna, input.architecture);
   const p = tilesFor(input.style_dna.arch);
   const walls = roomWallCoords(input.bounds_from, input.bounds_to);
+  const spine = buildCirculationSpine(input, new Map());
   const baseH = arch.baseboard === 'stone_plinth' ? 4 : arch.baseboard === 'led_strip' ? 1.5 : 2;
   const [from, to, ops] = [input.bounds_from, input.bounds_to, input.openings];
   const boxes: SubVoxelBoxIR[] = [
-    ...emitFloorPattern(from, to, arch.floor_pattern, p, collectSunkenMask(input)),
-    ...emitBaseAndMold(walls, ops, from[1], to[1], arch, p, from, to),
-    ...emitWainscot(walls, ops, from[1], to[1], baseH, arch.wainscot, p),
-    ...emitCornerPosts(from, to, ops, baseH, arch, p),
-    ...emitWallDecor(walls, ops, input.volumes, from, to, input.style_dna, p, input.seed),
-    ...emitCeiling(from, to, arch.ceiling, p, arch.strip_light_color),
+    ...emitFloorPattern(
+      from,
+      to,
+      arch.floor_pattern,
+      p,
+      collectSunkenMask(input, spine.stairShaftCells),
+    ),
+    ...emitBaseAndMold(walls, ops, from[1], to[1], arch, p, from, to, spine.wallSkipCells),
+    ...emitWainscot(walls, ops, from[1], to[1], baseH, arch.wainscot, p, spine.wallSkipCells),
+    ...emitCornerPosts(from, to, ops, baseH, arch, p, spine.wallSkipCells),
+    ...emitWallDecor(
+      walls,
+      ops,
+      input.volumes,
+      from,
+      to,
+      input.style_dna,
+      p,
+      input.seed,
+      spine.wallSkipCells,
+    ),
+    ...emitCeiling(from, to, arch.ceiling, p, arch.strip_light_color, spine.stairHeadroomCells),
   ];
   const guard = filterSafeExteriorCorbels(
     corbelCandidates,

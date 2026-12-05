@@ -66,8 +66,8 @@ structure tavern {
           shelving { size = (2, 1); }
         }
         centerpiece {
-          on = sw;
-          dining_set feast_table { seats = 4; }
+          on = south;
+          dining_set feast_table { size = (2, 1); seats = 4; facing = north; }
           story tavern_meal { on = feast_table; }
         }
         corner {
@@ -160,7 +160,7 @@ structure tavern {
     hang { block = hang_lantern; at = ceiling_center; drop = 1b; }
   }
   furnish inn_hall {
-    place_anchor { prefab = tavern_kit.TavernBar; on = ne; offset = (0b, 0b); rotate = 0; }
+    place_anchor { prefab = tavern_kit.TavernBar; on = nw; offset = (0b, 0b); rotate = 0; }
     hang { block = hang_lantern; at = ceiling_center; drop = 1b; }
   }
   furnish inn_suite { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }

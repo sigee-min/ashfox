@@ -112,7 +112,7 @@ structure survival_outpost {
     }
   }
 
-  staircase { in_room = main_store; style = straight; at = (10b, 4b); y_from = 0b; y_to = 5b; facing = south; width = 1b; stair = oak_stair; landing = plank; rail = fence; headroom = 3b; }
+  staircase { in_room = main_store; style = u_turn; at = (8b, 6b); y_from = 0b; y_to = 5b; facing = east; width = 1b; stair = oak_stair; landing = plank; rail = fence; headroom = 3b; }
 
   roof { on = lookout; style = flat_parapet; axis = x; overhang = 1b; stair = roof_stair; trim = dark_concrete; ridge = bunker_slab; gable = dark_concrete; battlement = true; }
   roof { on = watch_annex; style = flat_parapet; axis = z; overhang = 0b; trim = dark_concrete; ridge = bunker_slab; gable = dark_concrete; }

@@ -94,6 +94,19 @@ export interface StructureSocketMeta {
   readonly target?: string;
 }
 
+export interface StructureStairMeta {
+  readonly id: string;
+  readonly inRoom?: string;
+  readonly style: 'straight' | 'l_turn' | 'u_turn' | 'spiral';
+  readonly yFrom: number;
+  readonly yTo: number;
+  readonly facing: CardinalFacing;
+  readonly exitFacing: CardinalFacing;
+  readonly stepCells: readonly IntVec3[];
+  readonly entryCells: readonly IntVec3[];
+  readonly exitCells: readonly IntVec3[];
+}
+
 export interface StructureSemanticStats {
   readonly roomCount: number;
   readonly facadeCount: number;
@@ -125,6 +138,7 @@ export interface StructureGrid {
   readonly dormerCount: number;
   readonly chimneyCount: number;
   readonly semanticStats: StructureSemanticStats;
+  readonly stairs?: readonly StructureStairMeta[];
   readonly interiors?: readonly CompiledInteriorRoom[];
 }
 

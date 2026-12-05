@@ -47,14 +47,48 @@ const NON_WALK_OBSTACLE_PREFIXES =
 export const isNonWalkObstacle = (tag: string): boolean =>
   NON_WALK_OBSTACLE_PREFIXES.some((p) => tag.startsWith(p));
 
+export const collectStairShaftSet = (room: InteriorRoomInput): ReadonlySet<string> => {
+  const shaft = new Set<string>();
+  const floorY = room.bounds_from[1] + 1;
+  const floorSlabY = room.bounds_from[1];
+  for (const st of room.stairs ?? []) {
+    for (const [sx, sy, sz] of st.step_cells) {
+      if ((sy >= floorY && sy <= floorY + 2) || (sy <= floorSlabY && sy + 3 >= floorSlabY)) {
+        shaft.add(cellKey(sx, sz));
+      }
+    }
+  }
+  return shaft;
+};
+
+const addStairLandingOccupied = (
+  out: OccupiedMap,
+  cells: readonly IntVec3[],
+  iy0: number,
+): void => {
+  for (const [x, y, z] of cells) {
+    if (y === iy0) addOccupied(out, cellKey(x, z), iy0, iy0 + 2);
+  }
+};
+
 export const collectStairCells = (room: InteriorRoomInput): OccupiedMap => {
   const out: OccupiedMap = new Map();
   const iy0 = room.bounds_from[1] + 1;
+  const ceilY = room.bounds_to[1];
   for (const vol of room.volumes) {
     if (vol.kind === 'mezzanine' && vol.stair_at) {
-      const y1 = iy0 + resolveMezzanineYOffset(room, vol.y_offset_b);
-      addOccupied(out, cellKey(vol.stair_at[0], vol.stair_at[1]), iy0, y1);
+      addOccupied(
+        out,
+        cellKey(vol.stair_at[0], vol.stair_at[1]),
+        iy0,
+        iy0 + resolveMezzanineYOffset(room, vol.y_offset_b),
+      );
     }
+  }
+  for (const k of collectStairShaftSet(room)) addOccupied(out, k, iy0, ceilY);
+  for (const st of room.stairs ?? []) {
+    addStairLandingOccupied(out, st.entry_cells, iy0);
+    addStairLandingOccupied(out, st.exit_cells, iy0);
   }
   return out;
 };
@@ -140,7 +174,10 @@ const markBoxOnGrid = (
   }
 };
 
-const buildWalkGrid = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[]): WalkGrid => {
+export const buildWalkGrid = (
+  room: InteriorRoomInput,
+  boxes: readonly SubVoxelBoxIR[],
+): WalkGrid => {
   const x0 = room.bounds_from[0] + 1;
   const x1 = room.bounds_to[0] - 1;
   const z0 = room.bounds_from[2] + 1;
@@ -148,7 +185,10 @@ const buildWalkGrid = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[])
   const floorY = room.bounds_from[1] + 1;
   const floorY16 = floorY * SUBVOXEL_UNITS_PER_BLOCK;
   const defaultCeil16 = room.bounds_to[1] * SUBVOXEL_UNITS_PER_BLOCK;
-  const blocked = new Set<string>(collectPartitionBlocked(room));
+  const blocked = new Set<string>([
+    ...collectPartitionBlocked(room),
+    ...collectStairShaftSet(room),
+  ]);
   const ceilMap = new Map<string, number>();
   for (const box of boxes) markBoxOnGrid(box, floorY16, blocked, ceilMap);
   const headroomB = new Map<string, number>();
@@ -162,13 +202,16 @@ const buildWalkGrid = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[])
   return { x0, x1, z0, z1, floorY, blocked, headroomB };
 };
 
-const isCellPassable = (grid: WalkGrid, x: number, z: number): boolean => {
+export const isCellPassable = (grid: WalkGrid, x: number, z: number): boolean => {
   if (x < grid.x0 || x > grid.x1 || z < grid.z0 || z > grid.z1) return false;
   const k = cellKey(x, z);
   return !grid.blocked.has(k) && (grid.headroomB.get(k) ?? 0) >= MIN_VANILLA_HEADROOM_BLOCKS;
 };
 
-const runCirculationBfs = (grid: WalkGrid, seeds: readonly IntVec3[]): readonly IntVec3[] => {
+export const runCirculationBfs = (
+  grid: WalkGrid,
+  seeds: readonly IntVec3[],
+): readonly IntVec3[] => {
   const visited = new Set<string>();
   const queue: IntVec3[] = [];
   for (const [sx, , sz] of seeds) {
@@ -237,11 +280,23 @@ const countBlockedSeats = (
   return blocked;
 };
 
+const findStairSeed = (room: InteriorRoomInput, grid: WalkGrid): IntVec3 | null => {
+  for (const st of room.stairs ?? []) {
+    const cell =
+      st.exit_cells.find((c) => c[1] === grid.floorY && isCellPassable(grid, c[0], c[2])) ??
+      st.entry_cells.find((c) => c[1] === grid.floorY && isCellPassable(grid, c[0], c[2]));
+    if (cell) return cell;
+  }
+  return null;
+};
+
 const resolveBfsSeeds = (room: InteriorRoomInput, grid: WalkGrid): readonly IntVec3[] => {
   const entrySeeds = room.openings
     .filter((o) => o.kind !== 'window' && o.kind !== 'bay_window')
     .map(openingInwardCell);
   if (entrySeeds.length > 0) return [entrySeeds[0]!];
+  const stairSeed = findStairSeed(room, grid);
+  if (stairSeed) return [stairSeed];
   for (let z = grid.z0; z <= grid.z1; z += 1) {
     for (let x = grid.x0; x <= grid.x1; x += 1) {
       if (isCellPassable(grid, x, z)) return [[x, grid.floorY, z]];
@@ -269,9 +324,12 @@ export const validateClearPath = (
   const clearCells = runCirculationBfs(grid, resolveBfsSeeds(room, grid));
   const reachable = new Set(clearCells.map(([x, , z]) => cellKey(x, z)));
   const blockedOpenings = countBlockedOpenings(room, grid, boxes, reachable);
-  const stairs = collectStairCells(room);
-  const blockedStairs = [...stairs.keys()].filter(
-    (k) => grid.blocked.has(k) || !reachable.has(k),
+  const blockedStairs = room.volumes.filter(
+    (v) =>
+      v.kind === 'mezzanine' &&
+      v.stair_at !== undefined &&
+      (grid.blocked.has(cellKey(v.stair_at[0], v.stair_at[1])) ||
+        !reachable.has(cellKey(v.stair_at[0], v.stair_at[1]))),
   ).length;
   const blockedSeats = countBlockedSeats(hooks, reachable);
   const totalCells = Math.max(1, (grid.x1 - grid.x0 + 1) * (grid.z1 - grid.z0 + 1));

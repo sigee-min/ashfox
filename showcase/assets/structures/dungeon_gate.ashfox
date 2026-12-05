@@ -106,7 +106,7 @@ structure dungeon_gate {
     }
   }
 
-  staircase { in_room = gate_hall; style = straight; at = (9b, 4b); y_from = 0b; y_to = 5b; facing = south; width = 1b; stair = trim_stair; landing = deepslate; rail = bars; headroom = 3b; }
+  staircase { in_room = gate_hall; style = u_turn; at = (8b, 5b); y_from = 0b; y_to = 5b; facing = east; width = 1b; stair = trim_stair; landing = deepslate; rail = bars; headroom = 3b; }
 
   roof { on = upper_watch; style = spire; axis = x; overhang = 1b; pitch = steep; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = deepslate; under_eave = true; battlement = true; }
   roof { on = trap_vestibule; style = flat_parapet; axis = z; overhang = 0b; trim = chiseled; ridge = ridge; gable = deepslate; battlement = true; }

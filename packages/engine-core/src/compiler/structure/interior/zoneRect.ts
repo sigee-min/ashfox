@@ -401,14 +401,28 @@ export const propSpanY = (spec: InteriorPropSpec): CellSpan => ({
   y1: spec.at[1] + (TALL_WALL_PROPS.has(spec.kind) ? 1.95 : 1.5),
 });
 
+const WALL_INWARD_VEC: Readonly<Record<CardinalFacing, readonly [number, number]>> = {
+  north: [0, 1],
+  south: [0, -1],
+  west: [1, 0],
+  east: [-1, 0],
+};
+
+const addOpeningClearSpan = (zones: OccupiedMap, op: InteriorOpeningSpan): void => {
+  const [dx, dz] = WALL_INWARD_VEC[op.wall];
+  const [y0, y1] = [op.from[1], op.to[1] + 1];
+  for (let z = op.from[2]; z <= op.to[2]; z += 1) {
+    for (let x = op.from[0]; x <= op.to[0]; x += 1) {
+      addOccupied(zones, cellKey(x + dx, z + dz), y0, y1);
+      addOccupied(zones, cellKey(x + dx * 2, z + dz * 2), y0, y1);
+    }
+  }
+};
+
 export const collectDoorClearZones = (openings: readonly InteriorOpeningSpan[]): OccupiedMap => {
   const zones: OccupiedMap = new Map();
   for (const op of openings) {
-    if (op.kind === 'window' || op.kind === 'bay_window') continue;
-    const [ix, , iz] = openingInwardCell(op);
-    const [y0, y1] = [op.from[1], op.to[1] + 1];
-    addOccupied(zones, cellKey(ix, iz), y0, y1);
-    for (const [dx, dz] of DIRS_4) addOccupied(zones, cellKey(ix + dx, iz + dz), y0, y1);
+    if (op.kind !== 'window' && op.kind !== 'bay_window') addOpeningClearSpan(zones, op);
   }
   return zones;
 };

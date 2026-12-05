@@ -54,8 +54,8 @@ structure storybook_cottage {
         architecture { floor_pattern = herringbone; baseboard = trim; wainscot = paneled; ceiling = beamed; }
         hearth_lounge parlor_hearth { on = nw; }
         centerpiece {
-          on = sw;
-          dining_set tea_table { size = (2, 1); seats = 2; facing = east; }
+          on = se;
+          dining_set tea_table { size = (2, 1); seats = 2; facing = north; }
           story tea_ceremony { on = tea_table; }
         }
         drapery curtains { on = windows; tieback = true; color = "#c96f8b"; }
@@ -132,7 +132,7 @@ structure storybook_cottage {
     }
   }
 
-  staircase { in_room = hearth_parlor; style = u_turn; at = (9b, 4b); y_from = 0b; y_to = 5b; facing = west; width = 1b; stair = oak_stair; landing = oak_floor; rail = fence; headroom = 3b; }
+  staircase { in_room = hearth_parlor; style = u_turn; at = (8b, 5b); y_from = 0b; y_to = 5b; facing = west; width = 1b; stair = oak_stair; landing = oak_floor; rail = fence; headroom = 3b; }
 
   roof {
     on = attic_bedroom; style = gable; axis = x; overhang = 1b; pitch = standard; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = cream_plaster; under_eave = true;

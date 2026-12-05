@@ -18,7 +18,7 @@ import {
   sideCellsOfRect,
   type CellRect,
   type InteriorEnv,
-} from './facingSolver';
+} from './facingEnv';
 import { DIRS_4, cellKey, diningChairPoses, openingInwardCell } from './zoneRect';
 
 interface SemanticAuditGateResult {

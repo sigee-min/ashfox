@@ -1,12 +1,12 @@
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
-  type CeilingStyle,
   type InteriorArchitectureSpec,
   type InteriorOpeningSpan,
   type SubVoxelBoxIR,
   type WainscotStyle,
 } from './contract';
+import { cellKey } from './zoneRect';
 
 export type B6 = readonly [number, number, number, number, number, number];
 export type TileTuple = readonly [string, string, string, string, string, string];
@@ -110,14 +110,21 @@ export const st = (
   return bx(id, b, tile, tag, layer, tint);
 };
 
+export const wallCellKey = (wc: WallSpan, u: number): string => {
+  const cellFixed = wc.inward > 0 ? Math.floor(wc.fixed / U) : Math.floor(wc.fixed / U) - 1;
+  return wc.alongX ? cellKey(u, cellFixed) : cellKey(cellFixed, u);
+};
+
 const emitPerimeterBand = (
   walls: readonly WallSpan[],
   openings: readonly InteriorOpeningSpan[],
   [px, y0, y1, depth, openY, tile, tag, layer, tint]: BandTuple,
+  wallSkipCells: ReadonlySet<string> = new Set(),
 ): readonly SubVoxelBoxIR[] => {
   const out: SubVoxelBoxIR[] = [];
   for (const wc of walls) {
     for (let u = wc.uMin; u <= wc.uMax; u += 1) {
+      if (wallSkipCells.has(wallCellKey(wc, u))) continue;
       if (!isOpeningAt(openings, wc.wall, u, openY, openY)) {
         out.push(
           st(
@@ -181,13 +188,18 @@ export const emitWainscot = (
   baseH: number,
   style: WainscotStyle,
   p: TileTuple,
+  wallSkipCells: ReadonlySet<string> = new Set(),
 ): readonly SubVoxelBoxIR[] => {
   if (style === 'none') return [];
   const [fy, cy, out] = [(fromY + 1) * U, toY * U, [] as SubVoxelBoxIR[]];
-  for (const wc of walls)
-    for (let u = wc.uMin; u <= wc.uMax; u += 1)
-      if (!isOpeningAt(openings, wc.wall, u, fromY + 1, fromY + 2))
+  for (const wc of walls) {
+    for (let u = wc.uMin; u <= wc.uMax; u += 1) {
+      if (wallSkipCells.has(wallCellKey(wc, u))) continue;
+      if (!isOpeningAt(openings, wc.wall, u, fromY + 1, fromY + 2)) {
         emitWainscotCell(wc, u, fy, baseH, cy, style, p, out);
+      }
+    }
+  }
   return out;
 };
 
@@ -289,183 +301,22 @@ export const emitBaseAndMold = (
   p: TileTuple,
   from?: IntVec3,
   to?: IntVec3,
+  wallSkipCells: ReadonlySet<string> = new Set(),
 ): readonly SubVoxelBoxIR[] => {
   const bands = [baseboardBand(fromY, arch, p), moldingBand(toY, arch, p)]
     .filter((b): b is BandTuple => b !== null)
-    .flatMap((b) => emitPerimeterBand(walls, ops, b));
+    .flatMap((b) => emitPerimeterBand(walls, ops, b, wallSkipCells));
   if (arch.baseboard === 'none' || !from || !to) return bands;
   const fy = (fromY + 1) * U;
   const plinth = arch.baseboard === 'stone_plinth';
   const h = plinth ? 4.8 : 2.8;
   const tl = plinth ? p[4] : p[2];
   for (const c of roomCorners(from, to, 2.0)) {
-    if (cornerClear(c, ops, fromY + 1, fromY + 1)) {
+    if (!wallSkipCells.has(cellKey(c.ux, c.uz)) && cornerClear(c, ops, fromY + 1, fromY + 1)) {
       bands.push(
         bx(`bb_cnr_${c.key}`, [c.x0, fy, c.z0, c.x1, fy + h, c.z1], tl, 'baseboard_corner'),
       );
     }
   }
   return bands;
-};
-
-const emitBeamCorbels = (
-  u: number,
-  b0: number,
-  ax: boolean,
-  [ix0, ix1, iz0, iz1, cy]: readonly [number, number, number, number, number],
-  p: TileTuple,
-  out: SubVoxelBoxIR[],
-): void => {
-  const corbA: B6 = ax
-    ? [ix0, cy - 7.5, b0 + 0.5, ix0 + 2, cy - 4.5, b0 + 3.5]
-    : [b0 + 0.5, cy - 7.5, iz0, b0 + 3.5, cy - 4.5, iz0 + 2];
-  const corbB: B6 = ax
-    ? [ix1 - 2, cy - 7.5, b0 + 0.5, ix1, cy - 4.5, b0 + 3.5]
-    : [b0 + 0.5, cy - 7.5, iz1 - 2, b0 + 3.5, cy - 4.5, iz1];
-  out.push(
-    bx(`cl_cb_a_${u}`, corbA, p[2], 'ceiling_beamed'),
-    bx(`cl_cb_b_${u}`, corbB, p[2], 'ceiling_beamed'),
-  );
-};
-
-const emitBeamedOrCoffered = (
-  from: IntVec3,
-  to: IntVec3,
-  rect: readonly [number, number, number, number, number],
-  style: CeilingStyle,
-  p: TileTuple,
-  tall: boolean,
-  stripColor?: string,
-): readonly SubVoxelBoxIR[] => {
-  const [ix0, ix1, iz0, iz1, cy] = rect;
-  const out: SubVoxelBoxIR[] = [];
-  const ax = ix1 - ix0 <= iz1 - iz0;
-  const [u0, u1] = ax ? [from[2] + 2, to[2] - 1] : [from[0] + 2, to[0] - 1];
-  const beamDrop = tall ? 4.5 : 2.5;
-  for (let u = u0; u <= u1; u += 2) {
-    const b0 = u * U - 2;
-    const b6: B6 = ax
-      ? [ix0, cy - beamDrop, b0, ix1, cy - 0.5, b0 + 4]
-      : [b0, cy - beamDrop, iz0, b0 + 4, cy - 0.5, iz1];
-    out.push(bx(`cl_bm_${u}`, b6, p[2], `ceiling_${style}`));
-    if (tall && style === 'beamed') emitBeamCorbels(u, b0, ax, rect, p, out);
-  }
-  const [cu0, cu1] = ax ? [from[0] + 2, to[0] - 1] : [from[2] + 2, to[2] - 1];
-  for (let c = cu0; c <= cu1; c += 3) {
-    const c0 = c * U - 1.2;
-    const cross: B6 = ax
-      ? [c0, cy - 2.6, iz0, c0 + 2.4, cy - 0.5, iz1]
-      : [ix0, cy - 2.6, c0, ix1, cy - 0.5, c0 + 2.4];
-    out.push(bx(`cl_cr_${c}`, cross, p[2], `ceiling_${style}`));
-  }
-  if (style === 'coffered' && stripColor) {
-    const cv = 'ceiling_coffered_cove';
-    out.push(
-      bx(
-        'cl_cove_n',
-        [ix0 + 4, cy - 1.2, iz0 + 4, ix1 - 4, cy - 0.5, iz0 + 5],
-        'stained_glass',
-        cv,
-        'emissive',
-        stripColor,
-      ),
-      bx(
-        'cl_cove_s',
-        [ix0 + 4, cy - 1.2, iz1 - 5, ix1 - 4, cy - 0.5, iz1 - 4],
-        'stained_glass',
-        cv,
-        'emissive',
-        stripColor,
-      ),
-    );
-  }
-  return out;
-};
-
-const emitVaultRibs = (
-  from: IntVec3,
-  to: IntVec3,
-  [ix0, ix1, iz0, iz1, cy]: readonly [number, number, number, number, number],
-  p: TileTuple,
-  tall: boolean,
-): readonly SubVoxelBoxIR[] => {
-  const [mx, d, rd] = [(ix0 + ix1) * 0.5, tall ? 6 : 3, tall ? 5.2 : 2.8];
-  const out: SubVoxelBoxIR[] = [
-    bx('cl_vw', [ix0, cy - d, iz0, ix0 + 8, cy - 0.5, iz1], p[4], 'ceiling_vault'),
-    bx('cl_ve', [ix1 - 8, cy - d, iz0, ix1, cy - 0.5, iz1], p[4], 'ceiling_vault'),
-    bx('cl_vr', [mx - 1.5, cy - 3.0, iz0, mx + 1.5, cy - 0.5, iz1], p[4], 'ceiling_vault'),
-  ];
-  for (let z = from[2] + 2; z <= to[2] - 1; z += 2) {
-    const z0 = z * U - 1.5;
-    out.push(bx(`cl_vrib_${z}`, [ix0, cy - rd, z0, ix1, cy - 0.5, z0 + 3], p[4], 'ceiling_vault'));
-    if (!tall) continue;
-    out.push(
-      bx(
-        `cl_vcw_${z}`,
-        [ix0, cy - 8.2, z0 + 0.3, ix0 + 2, cy - 5.2, z0 + 2.7],
-        p[4],
-        'ceiling_vault',
-      ),
-      bx(
-        `cl_vce_${z}`,
-        [ix1 - 2, cy - 8.2, z0 + 0.3, ix1, cy - 5.2, z0 + 2.7],
-        p[4],
-        'ceiling_vault',
-      ),
-    );
-  }
-  return out;
-};
-
-const emitSlattedCeiling = (
-  [ix0, ix1, iz0, iz1, cy]: readonly [number, number, number, number, number],
-  p: TileTuple,
-): readonly SubVoxelBoxIR[] => {
-  const [out, mz] = [[] as SubVoxelBoxIR[], (iz0 + iz1) * 0.5];
-  for (let u = ix0 + 2; u < ix1 - 1; u += 4)
-    out.push(bx(`cl_sl_${u}`, [u, cy - 2, iz0, u + 1.5, cy - 0.5, iz1], p[2], 'ceiling_slatted'));
-  out.push(
-    bx('cl_sl_tie', [ix0, cy - 2.5, mz - 1, ix1, cy - 1.8, mz + 1], p[2], 'ceiling_slatted'),
-  );
-  return out;
-};
-
-const emitCeilingRibs = (
-  from: IntVec3,
-  to: IntVec3,
-  rect: readonly [number, number, number, number, number],
-  style: CeilingStyle,
-  p: TileTuple,
-  stripColor?: string,
-): readonly SubVoxelBoxIR[] => {
-  const tall = rect[4] - (from[1] + 1) * U >= 48;
-  if (style === 'beamed' || style === 'coffered') {
-    return emitBeamedOrCoffered(from, to, rect, style, p, tall, stripColor);
-  }
-  if (style === 'slatted') return emitSlattedCeiling(rect, p);
-  if (style === 'vault') return emitVaultRibs(from, to, rect, p, tall);
-  return [];
-};
-
-export const emitCeiling = (
-  from: IntVec3,
-  to: IntVec3,
-  style: CeilingStyle,
-  p: TileTuple,
-  stripColor?: string,
-): readonly SubVoxelBoxIR[] => {
-  const rect = [(from[0] + 1) * U, to[0] * U, (from[2] + 1) * U, to[2] * U, to[1] * U] as const;
-  const [ix0, ix1, iz0, iz1, cy] = rect;
-  if (style === 'open_truss') {
-    return [
-      bx('cl_pn', [ix0, cy - 3, iz0, ix1, cy, iz0 + 3], p[2], 'ceiling_open_truss'),
-      bx('cl_ps', [ix0, cy - 3, iz1 - 3, ix1, cy, iz1], p[2], 'ceiling_open_truss'),
-      bx('cl_pw', [ix0, cy - 3, iz0 + 3, ix0 + 2.5, cy, iz1 - 3], p[2], 'ceiling_open_truss'),
-      bx('cl_pe', [ix1 - 2.5, cy - 3, iz0 + 3, ix1, cy, iz1 - 3], p[2], 'ceiling_open_truss'),
-    ];
-  }
-  return [
-    bx('cl_skin', [ix0, cy - 0.5, iz0, ix1, cy, iz1], p[5], `ceiling_${style}`),
-    ...emitCeilingRibs(from, to, rect, style, p, stripColor),
-  ];
 };

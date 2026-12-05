@@ -131,9 +131,9 @@ structure mercenary_camp {
           barrel_rack { size = (2, 1); }
         }
         centerpiece {
-          on = center;
+          on = south;
           table ration_table { size = (1, 1); }
-          chair { on = north; }
+          chair { on = west; }
           story hearth_prep { on = ration_table; }
         }
       }
