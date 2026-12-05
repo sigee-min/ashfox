@@ -280,4 +280,13 @@ const biteFloorGate = biteFloorReport.hardGates.find((g) => g.id === 'articulate
 assert.equal(biteFloorGate?.passed, false, 'Expected uncompensated bite pelvis drop to fail');
 assert.match(biteFloorGate?.message ?? '', /Floor penetration/i);
 
-console.log('jointintegrity: 6 quadrupeds + 8 non-quadrupeds + 4 adversarial checks passed');
+// 6. Straight un-angled quadruped hind leg pillars fail the sculpted hind-leg convention.
+const straightHindSource = makeBrokenQuadSource({
+  clipMotion: `track front_left_upper.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.4s = (12deg, 0deg, 0deg) linear; key 0.8s = (0deg, 0deg, 0deg) linear; }`,
+});
+const straightReport = compileSingleModel(straightHindSource);
+const straightGate = straightReport.hardGates.find((g) => g.id === 'articulated_joint_integrity');
+assert.equal(straightGate?.passed, false, 'Expected straight hind leg pillar to fail');
+assert.match(straightGate?.message ?? '', /sculpted angled thigh\/hock/i);
+
+console.log('jointintegrity: 6 quadrupeds + 8 non-quadrupeds + 5 adversarial checks passed');
