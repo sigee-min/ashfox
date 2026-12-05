@@ -1,5 +1,4 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { DEFAULT_ASHFOX_SETTINGS, type WaterStyleMode } from '../../../../settings';
 import { pushQuadDepth, pushQuadFlat, pushQuadUv1, type GreedyMeshBuffers } from './worldBuffer';
 import { isWetColumn, sampleVoxelColumnWater } from './worldColumns';
 import { sampleDownsampledWaterColumn, type RegionDownsample } from './worldPyramid';
@@ -398,7 +397,7 @@ const emitAllWaterQuads = (grid: WaterGrid, buf: GreedyMeshBuffers): void => {
   }
 };
 
-/** Emits continuous sloped river ribbons (in realistic_stylized) or stepped slabs (voxel_block). */
+/** Emits continuous sloped river ribbons (or discrete stepped slabs when `smoothRivers` is false). */
 export const emitWaterSurfaceFromArrays = (
   product: WorldProduct,
   heights: Float32Array,
@@ -408,8 +407,7 @@ export const emitWaterSurfaceFromArrays = (
   originZ: number,
   stepM: number,
   visitedScratch?: Uint8Array,
-  style: WaterStyleMode = DEFAULT_ASHFOX_SETTINGS.water.style,
-  smoothRivers = style !== 'voxel_block',
+  smoothRivers = true,
   downsample?: RegionDownsample,
 ): GreedyMeshBuffers | null => {
   const count = n * n;
@@ -449,7 +447,7 @@ export const emitWaterSurfaceFromArrays = (
     flowZ,
     isRiver,
     sampler,
-    smoothRivers: style !== 'voxel_block' && smoothRivers,
+    smoothRivers,
     downsample,
   };
   emitAllWaterQuads(grid, buf);

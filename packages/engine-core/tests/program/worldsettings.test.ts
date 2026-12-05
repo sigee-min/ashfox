@@ -25,9 +25,9 @@ const unrotMesh = buildVoxelRegionMesh(product, -32, -32, 64, 1, {
 });
 assert.notDeepEqual(Array.from(rotMesh.terrain.uvs), Array.from(unrotMesh.terrain.uvs));
 
-// 2. buildWorldGltfBundle embeds water settings extras and adjusts fallback clarity alpha.
+// 2. buildWorldGltfBundle embeds continuous water settings extras and adjusts fallback clarity alpha.
 const customWater = buildWorldGltfBundle(product, {
-  water: { style: 'voxel_block', clarity: 0.4 },
+  water: { waveHeight: 1.6, clarity: 0.4, godRayStrength: 0.8 },
 });
 const glb = customWater.chunks[0]?.glbBytes;
 assert.ok(glb && glb.byteLength > 20);
@@ -36,12 +36,14 @@ const gltf = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + jsonLen))
   materials?: {
     name?: string;
     pbrMetallicRoughness?: { baseColorFactor?: number[] };
-    extras?: { ashfoxWater?: { style?: string } };
+    extras?: { ashfoxWater?: { waveHeight?: number; godRayStrength?: number; style?: string } };
   }[];
 };
 const waterMat = gltf.materials?.find((m) => m.name === 'world_water');
 if (waterMat) {
-  assert.equal(waterMat.extras?.ashfoxWater?.style, 'voxel_block');
+  assert.equal(waterMat.extras?.ashfoxWater?.style, undefined);
+  assert.equal(waterMat.extras?.ashfoxWater?.waveHeight, 1.6);
+  assert.equal(waterMat.extras?.ashfoxWater?.godRayStrength, 0.8);
   const alpha = waterMat.pbrMetallicRoughness?.baseColorFactor?.[3] ?? 0;
   assert.ok(Math.abs(alpha - 0.87) < 0.01, `expected clarity=0.4 -> alpha ~0.87, got ${alpha}`);
 }

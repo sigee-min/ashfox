@@ -14,12 +14,30 @@ import {
   type AshfoxSettingsOverride,
   type TileStyleSurface,
 } from '../../src';
+import { WORLD_WATER_TUNING } from '../../src/settings';
 
 // 1. Defaults & deep immutability.
 assert.equal(DEFAULT_ASHFOX_SETTINGS.blocks.tilePx, 32);
 assert.equal(DEFAULT_ASHFOX_SETTINGS.blocks.maxColors, 6);
 assert.equal(DEFAULT_ASHFOX_SETTINGS.blocks.normalStrength, 0.35);
-assert.equal(DEFAULT_ASHFOX_SETTINGS.water.style, 'realistic_stylized');
+assert.equal(DEFAULT_ASHFOX_SETTINGS.water.flowSpeed, WORLD_WATER_TUNING.defaultFlowSpeed);
+assert.equal(DEFAULT_ASHFOX_SETTINGS.water.clarity, WORLD_WATER_TUNING.defaultClarity);
+assert.equal(DEFAULT_ASHFOX_SETTINGS.water.waveHeight, WORLD_WATER_TUNING.defaultWaveHeight);
+assert.equal(DEFAULT_ASHFOX_SETTINGS.water.refraction, WORLD_WATER_TUNING.defaultRefraction);
+assert.equal(DEFAULT_ASHFOX_SETTINGS.water.foamStrength, WORLD_WATER_TUNING.defaultFoamStrength);
+assert.equal(
+  DEFAULT_ASHFOX_SETTINGS.water.causticsStrength,
+  WORLD_WATER_TUNING.defaultCausticsStrength,
+);
+assert.equal(
+  DEFAULT_ASHFOX_SETTINGS.water.godRayStrength,
+  WORLD_WATER_TUNING.defaultGodRayStrength,
+);
+assert.equal(
+  DEFAULT_ASHFOX_SETTINGS.water.underwaterClarity,
+  WORLD_WATER_TUNING.defaultUnderwaterClarity,
+);
+assert.ok(Object.isFrozen(WORLD_WATER_TUNING) && Object.isFrozen(WORLD_WATER_TUNING.baseColor));
 assert.equal(DEFAULT_ASHFOX_SETTINGS.world.floraDensity, 1.0);
 assert.equal(DEFAULT_ASHFOX_SETTINGS.world.aoStrength, 0.65);
 assert.deepEqual(DEFAULT_ASHFOX_SETTINGS.audit, {
@@ -40,7 +58,7 @@ assert.deepEqual(validateSettingsLayer(undefined), {});
 // 2. Layer precedence & scalar resolution (defaults < workspace < caller).
 const wsLayer: AshfoxSettingsOverride = {
   blocks: { tilePx: 64, normalStrength: 0.7 },
-  water: { style: 'voxel_block', clarity: 0.9 },
+  water: { waveHeight: 1.5, clarity: 0.9 },
   audit: { maxBlockColors: 10 },
 };
 const callerLayer: AshfoxSettingsOverride = {
@@ -53,7 +71,7 @@ assert.equal(merged.blocks.tilePx, 64);
 assert.equal(merged.blocks.normalStrength, 0.9);
 assert.equal(merged.blocks.uvRotateGround, false);
 assert.equal(merged.blocks.maxColors, 6);
-assert.equal(merged.water.style, 'voxel_block');
+assert.equal(merged.water.waveHeight, 1.5);
 assert.equal(merged.water.clarity, 0.9);
 assert.equal(merged.audit.maxBlockColors, 10);
 assert.equal(merged.audit.maxTileNoiseRate, 0.35);
@@ -83,11 +101,15 @@ const invalidLayers: readonly [unknown, string][] = [
   [{ blocks: { uvRotateGround: 'yes' } }, '/blocks/uvRotateGround'],
   [{ water: [] }, '/water'],
   [{ water: { unknown: 1 } }, '/water/unknown'],
-  [{ water: { style: 'toon' } }, '/water/style'],
+  [{ water: { style: 'realistic_stylized' } }, '/water/style'],
   [{ water: { flowSpeed: 10.5 } }, '/water/flowSpeed'],
   [{ water: { clarity: 1.2 } }, '/water/clarity'],
+  [{ water: { waveHeight: 3.5 } }, '/water/waveHeight'],
+  [{ water: { refraction: -0.1 } }, '/water/refraction'],
   [{ water: { foamStrength: 2.5 } }, '/water/foamStrength'],
   [{ water: { causticsStrength: -0.1 } }, '/water/causticsStrength'],
+  [{ water: { godRayStrength: 2.2 } }, '/water/godRayStrength'],
+  [{ water: { underwaterClarity: 1.1 } }, '/water/underwaterClarity'],
   [{ audit: null }, '/audit'],
   [{ audit: { badKey: 1 } }, '/audit/badKey'],
   [{ audit: { maxBlockColors: 4.5 } }, '/audit/maxBlockColors'],
@@ -141,12 +163,12 @@ const makeWorkspaceJson = (settings: unknown): string =>
 
 const parsedWs = readDirectoryWorkspace(makeWorkspaceJson(wsLayer));
 assert.equal(parsedWs.settings?.blocks?.tilePx, 64);
-assert.equal(parsedWs.settings?.water?.style, 'voxel_block');
+assert.equal(parsedWs.settings?.water?.waveHeight, 1.5);
 assert.ok(Object.isFrozen(parsedWs.settings));
 
 for (const [badSettings, ptr] of [
   [{ blocks: { badKey: true } }, '/settings/blocks/badKey'],
-  [{ water: { style: 'invalid' } }, '/settings/water/style'],
+  [{ water: { style: 'voxel_block' } }, '/settings/water/style'],
   [{ audit: { maxTileNoiseRate: 2 } }, '/settings/audit/maxTileNoiseRate'],
 ] as const) {
   assert.throws(

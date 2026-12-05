@@ -1,0 +1,103 @@
+import { deepFreeze } from '../immutable';
+
+interface WorldWaterTuning {
+  readonly defaultFlowSpeed: number;
+  readonly defaultClarity: number;
+  readonly defaultWaveHeight: number;
+  readonly defaultRefraction: number;
+  readonly defaultFoamStrength: number;
+  readonly defaultCausticsStrength: number;
+  readonly defaultGodRayStrength: number;
+  readonly defaultUnderwaterClarity: number;
+  readonly ior: number;
+  readonly uvMetres: number;
+  readonly ripplePx: number;
+  readonly normalScale: number;
+  readonly roughness: number;
+  readonly baseColor: readonly [number, number, number];
+  readonly baseAlphaFallback: number;
+  readonly shoreFoamMaxDepth: number;
+  readonly shoreMacroFreq: number;
+  readonly shoreDetailFreq: number;
+  readonly shoreThresholdMin: number;
+  readonly shoreThresholdMax: number;
+  readonly shorePulseAmp: number;
+  readonly shoreEdgeBias: number;
+  readonly rapidsSlopeMin: number;
+  readonly rapidsSlopeMax: number;
+  readonly rapidsFlowMin: number;
+  readonly rapidsFlowMax: number;
+  readonly rapidsMacroFreq: number;
+  readonly rapidsDetailFreq: number;
+  readonly rapidsThresholdMin: number;
+  readonly rapidsThresholdMax: number;
+  readonly fallVertMin: number;
+  readonly fallVertMax: number;
+  readonly fallBaseWeight: number;
+  readonly fallStreakWeight: number;
+  readonly foamColor: readonly [number, number, number];
+  readonly peakFoamOpacity: number;
+  readonly foamAlphaBoostMax: number;
+  readonly streakHighlightGain: number;
+  readonly flowStrideMeters: number;
+  readonly flowPhaseRate: number;
+  readonly flowAlongFreq: number;
+  readonly flowAcrossFreq: number;
+  readonly streakAlongFreq: number;
+  readonly streakAcrossFreq: number;
+}
+
+/**
+ * Single cross-engine tuning authority for water look, flow, and restrained foam
+ * across Three.js GLSL, Unity HLSL, Godot GDShader, glTF water look, and landing viewer.
+ */
+export const WORLD_WATER_TUNING: WorldWaterTuning = deepFreeze({
+  defaultFlowSpeed: 1.0,
+  defaultClarity: 0.7,
+  defaultWaveHeight: 1.0,
+  defaultRefraction: 0.5,
+  defaultFoamStrength: 0.65,
+  defaultCausticsStrength: 0.45,
+  defaultGodRayStrength: 0.35,
+  defaultUnderwaterClarity: 0.75,
+  ior: 1.33,
+  uvMetres: 8,
+  ripplePx: 128,
+  normalScale: 0.45,
+  roughness: 0.06,
+  baseColor: [0.033, 0.171, 0.262],
+  baseAlphaFallback: 0.78,
+  shoreFoamMaxDepth: 0.12,
+  shoreMacroFreq: 6.5,
+  shoreDetailFreq: 15.5,
+  shoreThresholdMin: 0.56,
+  shoreThresholdMax: 0.84,
+  shorePulseAmp: 0.06,
+  shoreEdgeBias: 0.14,
+  rapidsSlopeMin: 0.22,
+  rapidsSlopeMax: 0.65,
+  rapidsFlowMin: 1.52,
+  rapidsFlowMax: 2.45,
+  rapidsMacroFreq: 6.5,
+  rapidsDetailFreq: 13.5,
+  rapidsThresholdMin: 0.6,
+  rapidsThresholdMax: 0.86,
+  fallVertMin: 0.5,
+  fallVertMax: 0.85,
+  fallBaseWeight: 0.2,
+  fallStreakWeight: 0.45,
+  foamColor: [0.88, 0.94, 0.98],
+  peakFoamOpacity: 0.28,
+  foamAlphaBoostMax: 0.42,
+  streakHighlightGain: 0.1,
+  flowStrideMeters: 7.0,
+  flowPhaseRate: 0.16,
+  flowAlongFreq: 0.32,
+  flowAcrossFreq: 1.85,
+  streakAlongFreq: 0.22,
+  streakAcrossFreq: 2.4,
+});
+
+/** Formats a numeric constant with a decimal point for GLSL/HLSL/GDShader float literals. */
+export const formatShaderFloat = (value: number): string =>
+  Number.isInteger(value) ? `${value}.0` : String(value);

@@ -6,7 +6,6 @@ export const createHudState = () => ({
   playing: true,
   speed: 1,
   activeLod: 'auto',
-  waterStyle: 'realistic_stylized',
   activeClip: '',
   cameraMode: 'orbit',
   flySpeed: 1.0,
@@ -21,9 +20,6 @@ const applyHudStatePatch = (hud, state) => {
   if (typeof state.playing === 'boolean') hud.playing = state.playing;
   if (typeof state.speed === 'number') hud.speed = state.speed;
   if (state.lod || state.activeLod) hud.activeLod = state.lod || state.activeLod;
-  if (state.waterStyle === 'realistic_stylized' || state.waterStyle === 'voxel_block') {
-    hud.waterStyle = state.waterStyle;
-  }
   if (state.clip || state.activeClip) hud.activeClip = state.clip || state.activeClip;
   if (state.cameraMode === 'orbit' || state.cameraMode === 'fly') {
     hud.cameraMode = state.cameraMode;
@@ -60,11 +56,6 @@ const syncBackdropAndLodHud = (els, hud, activeEntry, state, copy) => {
     const available = mode === 'auto' || lods.includes(mode);
     btn.hidden = !available;
     btn.setAttribute('aria-pressed', String(mode === hud.activeLod));
-  }
-  const isWorld = activeEntry?.domain === 'world';
-  if (els.waterWrap) els.waterWrap.hidden = !isWorld;
-  for (const btn of els.waterBtns || []) {
-    btn.setAttribute('aria-pressed', String(btn.dataset.hudWater === hud.waterStyle));
   }
 
   const tris = Number.isFinite(state.triangles) ? state.triangles : activeEntry?.meta?.triangles;

@@ -1,21 +1,28 @@
-import { DEFAULT_ASHFOX_SETTINGS } from '../../settings';
+import { DEFAULT_ASHFOX_SETTINGS, WORLD_WATER_TUNING, formatShaderFloat } from '../../settings';
+
+const T = WORLD_WATER_TUNING;
+const f = formatShaderFloat;
+const FOAM_RGB = T.foamColor.map(f).join(', ');
 
 /**
  * Godot 4 spatial shader (`ashfox_world_water.gdshader`) implementing parity with Three.js & Unity:
- * Beer-Lambert depth absorption, dual-phase flow-advected normals (`UV2`) + dual-scale ripples,
- * anisotropic flow streaks & rapids foam, multi-band sky reflections, dual-lobe GGX sun sparkle (0.035),
- * shoreline contact foam, advected shallow caustics, and voxel-block toggle (`water_mode`).
+ * Beer-Lambert depth absorption, dual-phase flow-advected normals (`UV2`) + anisotropic optical-flow ripples,
+ * steep-rapids & narrow shoreline lace foam, multi-band sky reflections, dual-lobe GGX sun sparkle (0.035),
+ * and advected shallow caustics + god-rays.
  */
 export const GD_WORLD_WATER_SHADER = `shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_disabled, specular_schlick_ggx;
 
 uniform sampler2D ripple_map : hint_normal, repeat_enable;
 uniform sampler2D depth_texture : hint_depth_texture, filter_linear_mipmap;
-uniform float water_mode : hint_range(0.0, 1.0) = ${DEFAULT_ASHFOX_SETTINGS.water.style === 'voxel_block' ? '1.0' : '0.0'};
 uniform float flow_speed : hint_range(0.0, 10.0) = ${DEFAULT_ASHFOX_SETTINGS.water.flowSpeed.toFixed(2)};
 uniform float clarity : hint_range(0.0, 1.0) = ${DEFAULT_ASHFOX_SETTINGS.water.clarity.toFixed(2)};
+uniform float wave_height : hint_range(0.0, 3.0) = ${DEFAULT_ASHFOX_SETTINGS.water.waveHeight.toFixed(2)};
+uniform float refraction : hint_range(0.0, 2.0) = ${DEFAULT_ASHFOX_SETTINGS.water.refraction.toFixed(2)};
 uniform float foam_strength : hint_range(0.0, 2.0) = ${DEFAULT_ASHFOX_SETTINGS.water.foamStrength.toFixed(2)};
 uniform float caustics_strength : hint_range(0.0, 2.0) = ${DEFAULT_ASHFOX_SETTINGS.water.causticsStrength.toFixed(2)};
+uniform float god_ray_strength : hint_range(0.0, 2.0) = ${DEFAULT_ASHFOX_SETTINGS.water.godRayStrength.toFixed(2)};
+uniform float underwater_clarity : hint_range(0.0, 1.0) = ${DEFAULT_ASHFOX_SETTINGS.water.underwaterClarity.toFixed(2)};
 uniform float water_time = 0.0;
 uniform vec3 sun_dir = vec3(0.45, 0.78, -0.42);
 uniform vec3 sun_color : source_color = vec3(1.0, 0.96, 0.88);
@@ -65,11 +72,10 @@ void vertex() {
 \tvec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 \tvec3 wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 \tfloat is_top = smoothstep(0.45, 0.85, abs(wn.y));
-\tfloat voxel = step(0.5, water_mode);
 \tfloat t = water_time * max(flow_speed, 0.0);
 \tfloat w1 = sin(wp.x * 1.9 + wp.z * 1.1 - t * 2.3 + cos(wp.z * 1.6 - wp.x * 0.8));
 \tfloat w2 = cos(wp.z * 2.5 - wp.x * 1.4 - t * 1.6);
-\tVERTEX.y += (w1 * 0.6 + w2 * 0.4) * 0.024 * is_top * (1.0 - voxel);
+\tVERTEX.y += (w1 * 0.6 + w2 * 0.4) * 0.026 * max(wave_height, 0.0) * is_top;
 \tv_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 \tv_world_norm = wn;
 }
@@ -83,37 +89,45 @@ float caustic_pattern(vec2 p, float t) {
 
 void sample_flow_normals(vec2 uv_coord, vec2 world_xz, vec2 flow_vec, float t, out vec3 out_surf_n, out vec3 out_sparkle_n) {
 \tfloat speed = length(flow_vec);
-\tfloat flow_mix = smoothstep(0.02, 0.35, speed);
-\tvec2 adv_vec = mix(vec2(0.22, -0.15), flow_vec, flow_mix);
-\tfloat p0 = fract(t * 0.42);
+\tfloat flow_mix = smoothstep(0.02, 0.25, speed);
+\tvec2 flow_dir = speed > 0.02 ? flow_vec / speed : normalize(vec2(0.83, -0.56));
+\tvec2 flow_perp = vec2(-flow_dir.y, flow_dir.x);
+\tvec2 adv_vec = mix(flow_dir * 0.24, flow_vec, flow_mix);
+\tfloat p0 = fract(t * ${f(T.flowPhaseRate)});
 \tfloat p1 = fract(p0 + 0.5);
 \tfloat blend = abs(2.0 * p0 - 1.0);
-\tvec2 uv_a = uv_coord - adv_vec * (p0 * 0.32);
-\tvec2 uv_b = uv_coord - adv_vec * (p1 * 0.32) + vec2(0.37, 0.61);
+\tvec2 uv_a = uv_coord - adv_vec * (p0 * 0.85);
+\tvec2 uv_b = uv_coord - adv_vec * (p1 * 0.85) + vec2(0.37, 0.61);
 \tvec3 n_a = texture(ripple_map, uv_a).xyz * 2.0 - 1.0;
 \tvec3 n_b = texture(ripple_map, uv_b).xyz * 2.0 - 1.0;
 \tvec3 tn = normalize(mix(n_a, n_b, blend));
 
-\tvec2 w_a = world_xz - adv_vec * (p0 * 2.2);
-\tvec2 w_b = world_xz - adv_vec * (p1 * 2.2) + vec2(5.3, -3.7);
-\tvec2 proc_grad = mix(proc_wave_grad(w_a), proc_wave_grad(w_b), blend);
+\tfloat along = dot(world_xz, flow_dir);
+\tfloat across = dot(world_xz, flow_perp);
+\tfloat kx = mix(1.0, ${f(T.flowAlongFreq)}, flow_mix);
+\tfloat ky = mix(1.0, ${f(T.flowAcrossFreq)}, flow_mix);
+\tfloat stride = mix(2.4, ${f(T.flowStrideMeters)}, flow_mix);
+\tvec2 f_a = vec2((along - p0 * stride) * kx, across * ky);
+\tvec2 f_b = vec2((along - p1 * stride) * kx + 5.3, across * ky - 3.7);
+\tvec2 g_flow = mix(proc_wave_grad(f_a), proc_wave_grad(f_b), blend);
+\tvec2 proc_grad = flow_dir * (g_flow.x * kx) + flow_perp * (g_flow.y * ky);
 \tfloat cap_boost = 1.0 + min(speed, 2.5) * 0.18;
-\tout_surf_n = normalize(vec3(tn.x * 0.48 + proc_grad.x * 0.14 * cap_boost, 1.0, tn.y * 0.48 + proc_grad.y * 0.14 * cap_boost));
-\tout_sparkle_n = normalize(vec3(tn.x * 0.85 + proc_grad.x * 0.28 * cap_boost, 1.0, tn.y * 0.85 + proc_grad.y * 0.28 * cap_boost));
+\tout_surf_n = normalize(vec3(tn.x * 0.48 + proc_grad.x * 0.16 * cap_boost, 1.0, tn.y * 0.48 + proc_grad.y * 0.16 * cap_boost));
+\tout_sparkle_n = normalize(vec3(tn.x * 0.85 + proc_grad.x * 0.30 * cap_boost, 1.0, tn.y * 0.85 + proc_grad.y * 0.30 * cap_boost));
 }
 
 void fragment() {
-\tfloat voxel = step(0.5, water_mode);
-\tfloat flow_t = water_time * max(flow_speed, 0.0);
-\tfloat t = voxel > 0.5 ? floor(flow_t * 6.0) / 6.0 : flow_t;
-\tvec2 active_uv = voxel > 0.5 ? (floor(UV * 128.0) + 0.5) / 128.0 : UV;
-\tvec2 world_xz = voxel > 0.5 ? (floor(v_world_pos.xz * 16.0) + 0.5) / 16.0 : v_world_pos.xz;
+\tfloat t = water_time * max(flow_speed, 0.0);
+\tvec2 active_uv = UV;
+\tvec2 world_xz = v_world_pos.xz;
 \tvec3 surf_n = normalize(v_world_norm);
 \tfloat is_vert = 1.0 - abs(surf_n.y);
 \tvec3 ripple_n;
 \tvec3 sparkle_ripple_n;
 \tsample_flow_normals(active_uv, world_xz, UV2, t, ripple_n, sparkle_ripple_n);
-\tvec3 slope_n = normalize(vec3(ripple_n.x + surf_n.x * 0.72, max(surf_n.y, 0.25), ripple_n.z + surf_n.z * 0.72));
+\tfloat refr_gain = mix(0.5, 1.45, clamp(refraction, 0.0, 2.0) * 0.5);
+\tvec3 refr_ripple_n = vec3(ripple_n.x * refr_gain, ripple_n.y, ripple_n.z * refr_gain);
+\tvec3 slope_n = normalize(vec3(refr_ripple_n.x + surf_n.x * 0.72, max(surf_n.y, 0.25), refr_ripple_n.z + surf_n.z * 0.72));
 \tvec3 slope_sparkle_n = normalize(vec3(sparkle_ripple_n.x + surf_n.x * 0.72, max(surf_n.y, 0.25), sparkle_ripple_n.z + surf_n.z * 0.72));
 \tfloat vert_blend = clamp(is_vert * 0.85, 0.0, 1.0);
 \tvec3 n_world = normalize(mix(slope_n, surf_n, vert_blend));
@@ -125,19 +139,23 @@ void fragment() {
 \tview_pos.xyz /= max(view_pos.w, 0.0001);
 \tfloat depth = clamp(VERTEX.z - view_pos.z, 0.0, 32.0);
 
-\tvec3 absorption = exp(-depth * vec3(0.52, 0.16, 0.08));
+\tfloat uw_clarity = clamp(underwater_clarity, 0.0, 1.0);
+\tvec3 absorption = exp(-depth * mix(1.45, 0.72, uw_clarity) * vec3(0.52, 0.16, 0.08));
 \tvec3 shallow_col = mix(vec3(0.012, 0.135, 0.13), vec3(0.032, 0.23, 0.185), clamp(1.0 - depth * 0.6, 0.0, 1.0));
 \tvec3 deep_col = vec3(0.004, 0.024, 0.072);
 \tvec3 body = mix(deep_col, shallow_col, absorption);
 
 \tfloat flow_spd = length(UV2);
-\tfloat p0 = fract(t * 0.42);
+\tfloat p0 = fract(t * ${f(T.flowPhaseRate)});
 \tfloat p1 = fract(p0 + 0.5);
 \tfloat p_blend = abs(2.0 * p0 - 1.0);
 \tfloat c_a = caustic_pattern((world_xz - UV2 * (p0 * 1.4)) * 0.45, t);
 \tfloat c_b = caustic_pattern((world_xz - UV2 * (p1 * 1.4) + vec2(3.1, 4.7)) * 0.45, t);
 \tfloat caustic = mix(c_a, c_b, p_blend);
-\tbody += vec3(0.055, 0.14, 0.12) * caustic * smoothstep(3.2, 0.12, depth) * (1.0 - is_vert) * (max(caustics_strength, 0.0) / 0.45);
+\tbody += vec3(0.055, 0.14, 0.12) * caustic * smoothstep(3.2, 0.12, depth) * (1.0 - is_vert) * (max(caustics_strength, 0.0) / ${f(T.defaultCausticsStrength)});
+\tfloat god_ray_mask = smoothstep(3.6, 0.18, depth) * (1.0 - is_vert);
+\tfloat ray_wave = pow(max(0.0, 0.5 + 0.5 * sin(dot(world_xz, vec2(0.75, 0.55)) * 1.4 - t * 0.7 + caustic * 2.2)), 2.5);
+\tbody += vec3(0.045, 0.11, 0.105) * ray_wave * god_ray_mask * (max(god_ray_strength, 0.0) / ${f(T.defaultGodRayStrength)});
 
 \tvec3 view_dir = normalize(CAMERA_POSITION_WORLD - v_world_pos);
 \tvec3 l_dir = normalize(sun_dir);
@@ -153,44 +171,54 @@ void fragment() {
 \tvec3 col = mix(body, refl_col, clamp(fresnel * 0.92, 0.04, 0.94));
 
 \tvec3 h_dir = normalize(view_dir + l_dir);
-\tfloat r_broad = voxel > 0.5 ? 0.22 : 0.14;
+\tfloat r_broad = 0.14;
 \tfloat a2_broad = r_broad * r_broad;
 \tfloat nh1 = max(dot(n_world, h_dir), 0.0);
 \tfloat d1 = nh1 * nh1 * (a2_broad - 1.0) + 1.0;
 \tfloat spec_broad = a2_broad / max(3.14159 * d1 * d1, 0.0005);
 
-\tfloat r_sparkle = voxel > 0.5 ? 0.09 : 0.035;
+\tfloat r_sparkle = 0.035;
 \tfloat a2_sparkle = r_sparkle * r_sparkle;
 \tfloat nh2 = max(dot(n_sparkle, h_dir), 0.0);
 \tfloat d2 = nh2 * nh2 * (a2_sparkle - 1.0) + 1.0;
 \tfloat spec_sparkle = a2_sparkle / max(3.14159 * d2 * d2, 0.0002);
 \tcol += sun_color * (spec_broad * max(dot(n_world, l_dir), 0.0) * 0.14 + spec_sparkle * max(dot(n_sparkle, l_dir), 0.0) * 0.52);
 
-\tvec2 b_a = world_xz * 2.2 - UV2 * (p0 * 2.4);
-\tvec2 b_b = (world_xz + vec2(4.1, -2.9)) * 2.2 - UV2 * (p1 * 2.4);
-\tfloat s_a = (value_noise(b_a) + value_noise(b_a + UV2 * 0.35) + value_noise(b_a + UV2 * 0.7)) / 3.0;
-\tfloat s_b = (value_noise(b_b) + value_noise(b_b + UV2 * 0.35) + value_noise(b_b + UV2 * 0.7)) / 3.0;
+\tvec2 flow_dir = flow_spd > 0.02 ? UV2 / flow_spd : normalize(vec2(0.83, -0.56));
+\tvec2 flow_perp = vec2(-flow_dir.y, flow_dir.x);
+\tvec2 b_a = vec2((dot(world_xz, flow_dir) - p0 * ${f(T.flowStrideMeters)}) * ${f(T.streakAlongFreq)}, dot(world_xz, flow_perp) * ${f(T.streakAcrossFreq)});
+\tvec2 b_b = vec2((dot(world_xz + vec2(4.1, -2.9), flow_dir) - p1 * ${f(T.flowStrideMeters)}) * ${f(T.streakAlongFreq)}, dot(world_xz + vec2(4.1, -2.9), flow_perp) * ${f(T.streakAcrossFreq)});
+\tfloat s_a = (value_noise(b_a) + value_noise(b_a + vec2(0.65, 0.12)) + value_noise(b_a + vec2(1.3, -0.1))) / 3.0;
+\tfloat s_b = (value_noise(b_b) + value_noise(b_b + vec2(0.65, 0.12)) + value_noise(b_b + vec2(1.3, -0.1))) / 3.0;
 \tfloat streak_raw = mix(s_a, s_b, p_blend);
 \tfloat streaks = smoothstep(0.54, 0.84, streak_raw) * smoothstep(0.05, 0.35, flow_spd) * (1.0 - is_vert);
-\tcol += mix(horizon_color, vec3(0.65, 0.82, 0.92), 0.5) * streaks * 0.13;
+\tcol += mix(horizon_color, vec3(0.65, 0.82, 0.92), 0.5) * streaks * ${f(T.streakHighlightGain)};
 
-\tfloat rapid_intensity = smoothstep(1.15, 2.2, flow_spd) * (1.0 - is_vert);
-\tfloat rapid_cell = mix(value_noise(world_xz * 2.8 - UV2 * (p0 * 2.2)), value_noise((world_xz + vec2(3.7, 5.1)) * 2.8 - UV2 * (p1 * 2.2)), p_blend);
-\tfloat rapids_foam = rapid_intensity * smoothstep(0.36, 0.78, rapid_cell * 0.6 + streak_raw * 0.5);
+\tfloat fall_mask = smoothstep(${f(T.fallVertMin)}, ${f(T.fallVertMax)}, is_vert);
+\tfloat surf_slope = length(surf_n.xz) / max(abs(surf_n.y), 0.001);
+\tfloat rapid_gate = max(smoothstep(${f(T.rapidsSlopeMin)}, ${f(T.rapidsSlopeMax)}, surf_slope), smoothstep(${f(T.rapidsFlowMin)}, ${f(T.rapidsFlowMax)}, flow_spd));
+\tfloat rapid_intensity = rapid_gate * (1.0 - fall_mask);
+\tfloat rapid_cell = mix(value_noise(world_xz * ${f(T.rapidsMacroFreq)} - UV2 * (p0 * 2.4)), value_noise((world_xz + vec2(3.7, 5.1)) * ${f(T.rapidsMacroFreq)} - UV2 * (p1 * 2.4)), p_blend);
+\tfloat rapid_fine = value_noise(world_xz * ${f(T.rapidsDetailFreq)} - UV2 * (p0 * 3.1));
+\tfloat rapids_foam = rapid_intensity * smoothstep(${f(T.rapidsThresholdMin)}, ${f(T.rapidsThresholdMax)}, rapid_cell * 0.65 + rapid_fine * 0.35);
 
-\tfloat shore_noise = value_noise(world_xz * 2.6 + vec2(t * 0.22, -t * 0.18)) * 0.6 + value_noise(world_xz * 5.8 - vec2(t * 0.28, t * 0.21)) * 0.4;
-\tfloat shore_pulse = 0.12 * sin(t * 2.2 + shore_noise * 4.2);
-\tfloat shore_foam = (1.0 - smoothstep(0.0, 0.44, depth)) * smoothstep(0.36, 0.72, shore_noise + (0.24 - depth * 0.55) + shore_pulse);
-\tfloat fall_foam = is_vert * 0.35 * (0.4 + 0.6 * smoothstep(0.25, 0.82, sin(UV.y * 12.0 - t * 5.2 + shore_noise * 2.2)));
-\tfloat foam = clamp(max(max(shore_foam, rapids_foam * 0.92), max(fall_foam * 0.85, streaks * 0.16)) * (max(foam_strength, 0.0) / 0.65), 0.0, 1.0);
-\tif (voxel > 0.5) {
-\t\tfoam = step(0.45, foam) * 0.85;
-\t}
+\tfloat shore_band = 1.0 - smoothstep(0.0, ${f(T.shoreFoamMaxDepth)}, depth);
+\tfloat shore_n1 = value_noise(world_xz * ${f(T.shoreMacroFreq)} + vec2(t * 0.22, -t * 0.18));
+\tfloat shore_n2 = value_noise(world_xz * ${f(T.shoreDetailFreq)} - vec2(t * 0.34, t * 0.27));
+\tfloat shore_lace = shore_n1 * 0.52 + shore_n2 * 0.48;
+\tfloat shore_pulse = ${f(T.shorePulseAmp)} * sin(t * 1.9 + shore_n1 * 5.0);
+\tfloat shore_edge = (1.0 - clamp(depth / ${f(T.shoreFoamMaxDepth)}, 0.0, 1.0)) * ${f(T.shoreEdgeBias)};
+\tfloat shore_foam = shore_band * smoothstep(${f(T.shoreThresholdMin)}, ${f(T.shoreThresholdMax)}, shore_lace + shore_edge + shore_pulse);
 
-\tALBEDO = mix(col, vec3(0.84, 0.92, 0.98), foam * 0.86);
+\tfloat fall_wave = smoothstep(0.35, 0.86, sin(UV.y * 14.0 - t * 5.2 + shore_n1 * 3.0) * 0.5 + 0.5);
+\tfloat fall_foam = fall_mask * (${f(T.fallBaseWeight)} + ${f(T.fallStreakWeight)} * fall_wave * shore_n2);
+\tfloat foam_scale = max(foam_strength, 0.0) / ${f(T.defaultFoamStrength)};
+\tfloat foam = clamp(max(max(shore_foam, rapids_foam), fall_foam) * foam_scale, 0.0, 1.0);
+
+\tALBEDO = mix(col, vec3(${FOAM_RGB}), foam * ${f(T.peakFoamOpacity)});
 \tROUGHNESS = r_sparkle;
 \tSPECULAR = 0.5;
-\tfloat base_alpha = clamp(mix(0.34, 0.93, 1.0 - absorption.r) + (0.7 - clamp(clarity, 0.0, 1.0)) * 0.34, 0.22, 0.96);
-\tALPHA = max(base_alpha, foam * 0.92);
+\tfloat base_alpha = clamp(mix(0.34, 0.93, 1.0 - absorption.r) + (${f(T.defaultClarity)} - clamp(clarity, 0.0, 1.0)) * 0.34, 0.22, 0.96);
+\tALPHA = max(base_alpha, foam * ${f(T.foamAlphaBoostMax)});
 }
 `;
