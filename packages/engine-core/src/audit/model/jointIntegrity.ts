@@ -14,6 +14,7 @@ import {
   type PosedTransform,
 } from './poseObb';
 import { obbPenetrationDepth, obbsTouchWithin } from './silhouette';
+import { findQuadrupedLegIssue } from './quadLeg';
 
 const MAX_SEAM_GAP = 0.4;
 const MAX_DISTAL_TORSO_CLIP = 0.7;
@@ -303,6 +304,8 @@ export const evaluateJointIntegrityGate = (
     restWorld: poseBonesAt(model.scene.nodes, new Map(), 0),
   };
   const issues = collectClipIssues(clips, ctx);
+  const legIssue = findQuadrupedLegIssue(model, solidsByBone);
+  if (legIssue) issues.push(legIssue);
   const passed = issues.length === 0;
   return {
     id: 'articulated_joint_integrity',
