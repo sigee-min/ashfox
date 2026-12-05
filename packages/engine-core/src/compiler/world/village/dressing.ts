@@ -319,6 +319,7 @@ const createDressingContext = (
   const settlements = allSettlements
     ? allSettlements.map((s) => (s.name === village.name ? villageSettlement : s))
     : [villageSettlement];
+  const pad = Math.max(village.radius, village.safeZone) + 14;
   const landUse = buildWorldLandUseMask({
     gridSize: env.gridSize,
     size: env.size,
@@ -329,6 +330,12 @@ const createDressingContext = (
     waterLevel: env.waterLevel,
     roadMask: env.roadMask,
     settlements,
+    bounds: {
+      minX: village.at[0] - pad,
+      maxX: village.at[0] + pad,
+      minZ: village.at[1] - pad,
+      maxZ: village.at[1] + pad,
+    },
   });
   return { village, env, lanes, roads, landUse, props: [], masks };
 };
