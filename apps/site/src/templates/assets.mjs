@@ -48,12 +48,26 @@ const thumbClass = (domain) => {
   return 'thumb-3d';
 };
 
+const THREE_D_DOMAINS = new Set(['model', 'structure', 'vfx', 'world']);
+
 const renderThumbImg = (entry, lang, eager = false) => {
   const src = thumbSource(entry);
   if (!src) return `<span class="thumb-fallback">${escapeHtml(entry.domain)}</span>`;
-  const loadingAttr = eager ? '' : ' loading="lazy"';
+  const is3d = THREE_D_DOMAINS.has(entry.domain);
+  const loadingAttr = eager || is3d ? '' : ' loading="lazy"';
   const alt = escapeHtml(entry.name?.[lang] || entry.name?.en || entry.id);
-  return `<img class="${thumbClass(entry.domain)}" src="${escapeHtml(src)}" alt="${alt}"${loadingAttr}>`;
+  const peakAttr =
+    is3d && entry.peakTimeSec !== undefined
+      ? ` data-thumb-peak="${escapeHtml(String(entry.peakTimeSec))}"`
+      : '';
+  const vistaAttr =
+    entry.domain === 'world' && entry.meta?.vista
+      ? ` data-thumb-vista="${escapeHtml(JSON.stringify(entry.meta.vista))}"`
+      : '';
+  const threeDAttrs = is3d
+    ? ` data-thumb-src="${escapeHtml(entry.outputHref)}" data-thumb-domain="${escapeHtml(entry.domain)}"${peakAttr}${vistaAttr}`
+    : '';
+  return `<img class="${thumbClass(entry.domain)}" src="${escapeHtml(src)}" alt="${alt}"${loadingAttr}${threeDAttrs}>`;
 };
 
 const renderDomainTabs = (t, counts) =>

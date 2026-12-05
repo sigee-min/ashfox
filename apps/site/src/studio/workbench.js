@@ -92,6 +92,8 @@ const updateWorkbenchList = (els, stages, visibleIds, isActiveMode, source, copy
     stages.stage3d.stop();
     stages.stageAudio.hide();
     if (!isStdlib) stages.stdlibStage.hide();
+  } else if (!isStdlib && els.listEl) {
+    window.ashfoxViewer?.observeThumbnails?.(els.listEl);
   }
 };
 

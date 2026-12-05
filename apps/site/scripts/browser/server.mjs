@@ -24,6 +24,7 @@ const MIME_BY_EXT = {
   '.glb': 'model/gltf-binary',
   '.wav': 'audio/wav',
   '.json': 'application/json',
+  '.bin': 'application/octet-stream',
   '.ashfox': 'text/plain; charset=utf-8',
 };
 
@@ -34,6 +35,7 @@ export const createTestServer = (root) => {
     localePath: '/',
     hold: undefined,
     onDone: undefined,
+    catalog404s: [],
   };
 
   const server = createServer(async (request, response) => {
@@ -78,6 +80,8 @@ export const createTestServer = (root) => {
       );
       response.end(await readFile(target));
     } catch {
+      const reqPath = (request.url || '').split('?')[0];
+      if (reqPath.startsWith('/media/catalog/')) state.catalog404s.push(reqPath);
       response.writeHead(404).end();
     }
   });

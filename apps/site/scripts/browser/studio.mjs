@@ -86,7 +86,11 @@ const checkStdlibWorkbenchAndLinks = async ({ w, q, qa, until, check }, getCopie
 };
 
 const runStudioChecks = async (ctx) => {
+  const pageErrors = [];
+  ctx.w.addEventListener('error', (event) => pageErrors.push(event.message || 'Runtime error'));
+  ctx.w.addEventListener('unhandledrejection', (event) => pageErrors.push(String(event.reason)));
   const total = await checkGalleryAndFilters(ctx);
+  await checkGalleryThumbnails(ctx);
   await check3dHudControls(ctx);
   await checkClipReset(ctx);
   await checkWorldSpectator(ctx);
@@ -94,6 +98,7 @@ const runStudioChecks = async (ctx) => {
   const { getCopied } = await checkAudioAndInspectorTabs(ctx);
   await checkStdlibDomainsAndSearch(ctx);
   await checkStdlibWorkbenchAndLinks(ctx, getCopied);
+  ctx.check(pageErrors.length === 0, `Uncaught studio page errors: ${pageErrors.join('; ')}`);
   ctx.check(
     ctx.d.documentElement.scrollWidth <= ctx.w.innerWidth + 1,
     'Studio horizontal overflow',

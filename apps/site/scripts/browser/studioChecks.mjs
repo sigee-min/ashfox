@@ -39,6 +39,60 @@ const checkGalleryAndFilters = async ({ w, q, qa, until, check }) => {
   return total;
 };
 
+const checkGalleryThumbnails = async ({ w, d, q, qa, until, check }) => {
+  const sampleBuckets = (img) => {
+    const c = d.createElement('canvas');
+    c.width = 32;
+    c.height = 24;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(img, 0, 0, 32, 24);
+    const data = ctx.getImageData(0, 0, 32, 24).data;
+    const buckets = new Set();
+    for (let i = 0; i < data.length; i += 4) {
+      buckets.add(`${data[i] >> 4}:${data[i + 1] >> 4}:${data[i + 2] >> 4}`);
+    }
+    return buckets.size;
+  };
+  const verifyVisibleCards = async (label, limitCount) => {
+    const cards = qa('[data-gallery-card]')
+      .filter(
+        (c) =>
+          !c.hidden &&
+          w.getComputedStyle(c).display !== 'none' &&
+          Boolean(c.querySelector('img[data-thumb-src]')),
+      )
+      .slice(0, limitCount);
+    check(cards.length > 0, `No visible 3D gallery cards for ${label}`);
+    for (const card of cards) {
+      const img = card.querySelector('img[data-thumb-src]');
+      card.scrollIntoView({ behavior: 'instant', block: 'center' });
+      await until(
+        () => {
+          const src = img.currentSrc || img.src || '';
+          const isReal =
+            src.startsWith('blob:') ||
+            src.startsWith('data:image/png') ||
+            /\.png(?:\?|$)/u.test(src);
+          return isReal && img.complete && img.naturalWidth > 0;
+        },
+        `3D card ${card.dataset.galleryCard} (${label}) stuck on SVG placeholder`,
+        400,
+      );
+      const buckets = sampleBuckets(img);
+      check(
+        buckets >= 10,
+        `3D card ${card.dataset.galleryCard} (${label}) rendered flat/blank (${buckets} colors)`,
+      );
+    }
+  };
+  await verifyVisibleCards('models-initial', 6);
+  for (const domain of ['structure', 'vfx', 'world']) {
+    q(`[data-domain-tab="${domain}"]`).click();
+    await verifyVisibleCards(domain, 3);
+  }
+  q('[data-domain-tab="all"]').click();
+};
+
 const check3dHudControls = async ({ w, q, until, check }) => {
   q('[data-gallery-card="griffin"]').click();
   await until(
@@ -257,6 +311,7 @@ const checkAudioAndInspectorTabs = async ({ w, q, qa, until, check }) => {
 
 export const studioStageHelpers = {
   checkGalleryAndFilters,
+  checkGalleryThumbnails,
   check3dHudControls,
   checkClipReset,
   checkWorldSpectator,

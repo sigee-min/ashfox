@@ -23,10 +23,17 @@ const renderDiffEditor = (t) => `        <div class="diff-editor source-window" 
           </div>
         </div>`;
 
+const specimenThumbHref = (catalogHref, slug) => {
+  const png = catalogHref(`/media/catalog/thumbs/${slug}.png`);
+  return png !== `/media/catalog/thumbs/${slug}.png`
+    ? png
+    : catalogHref(`/media/catalog/thumbs/${slug}.svg`);
+};
+
 const renderDiffOutput = (t, assets, catalogHref) => `        <div class="diff-output">
           <div class="diff-stage-3d" data-diff-pane="3d">
             <div class="world-stage-wrap">
-              <div class="world-stage" data-live-model data-model-src="${assets.heroModel}"><img src="${escapeHtml(catalogHref('/media/catalog/thumbs/griffin.svg'))}" width="640" height="360" fetchpriority="high" alt="${t('heroAlt')}"></div>
+              <div class="world-stage" data-live-model data-model-src="${assets.heroModel}"><img src="${escapeHtml(specimenThumbHref(catalogHref, 'griffin'))}" width="640" height="360" fetchpriority="high" alt="${t('heroAlt')}"></div>
             </div>
             <div class="diff-stage-controls" data-diff-3d-controls>
               <div class="segmented-strip" role="group" aria-label="${t('modelControls')}">${[
@@ -97,7 +104,7 @@ export const renderDomainsSection = (t, messages, counts, locale, catalogHref) =
       title: t('domainModelTitle'),
       count: counts.model,
       specs: t('domainModelSpecs'),
-      visual: `<img class="specimen-poster" src="${escapeHtml(catalogHref('/media/catalog/thumbs/griffin.svg'))}" alt="${t('heroAlt')}" width="640" height="360">`,
+      visual: `<img class="specimen-poster" data-thumb-src="${escapeHtml(catalogHref('/media/catalog/griffin.glb'))}" data-thumb-domain="model" src="${escapeHtml(specimenThumbHref(catalogHref, 'griffin'))}" alt="${t('heroAlt')}" width="640" height="360">`,
       extraAction: '',
     },
     {
@@ -107,7 +114,7 @@ export const renderDomainsSection = (t, messages, counts, locale, catalogHref) =
       title: t('domainStructureTitle'),
       count: counts.structure,
       specs: t('domainStructureSpecs'),
-      visual: `<img class="specimen-poster" src="${escapeHtml(catalogHref('/media/catalog/thumbs/tavern.svg'))}" alt="${t('structureAlt')}" width="640" height="480">`,
+      visual: `<img class="specimen-poster" data-thumb-src="${escapeHtml(catalogHref('/media/catalog/tavern.glb'))}" data-thumb-domain="structure" src="${escapeHtml(specimenThumbHref(catalogHref, 'tavern'))}" alt="${t('structureAlt')}" width="640" height="480">`,
       extraAction: '',
     },
     {
@@ -117,7 +124,7 @@ export const renderDomainsSection = (t, messages, counts, locale, catalogHref) =
       title: t('domainVfxTitle'),
       count: counts.vfx,
       specs: t('domainVfxSpecs'),
-      visual: `<img class="specimen-poster" src="${escapeHtml(catalogHref('/media/catalog/thumbs/flame-cleave.svg'))}" alt="${t('vfxAlt')}" width="640" height="480">`,
+      visual: `<img class="specimen-poster" data-thumb-src="${escapeHtml(catalogHref('/media/catalog/flame-cleave.glb'))}" data-thumb-domain="vfx" data-thumb-peak="0.22" src="${escapeHtml(specimenThumbHref(catalogHref, 'flame-cleave'))}" alt="${t('vfxAlt')}" width="640" height="480">`,
       extraAction: '',
     },
     {

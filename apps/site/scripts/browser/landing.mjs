@@ -154,6 +154,43 @@ const checkDiffStage = async (ctx) => {
   q('[data-diff-domain="model"]').click();
 };
 
+const sampleImageVariance = (d, img) => {
+  const c = d.createElement('canvas');
+  c.width = 32;
+  c.height = 24;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(img, 0, 0, 32, 24);
+  const data = ctx.getImageData(0, 0, 32, 24).data;
+  const buckets = new Set();
+  for (let i = 0; i < data.length; i += 4) {
+    buckets.add(`${data[i] >> 4}:${data[i + 1] >> 4}:${data[i + 2] >> 4}`);
+  }
+  return buckets.size;
+};
+
+const checkDomainSpecimenPreviews = async ({ d, q, until, check }) => {
+  if (document.documentElement.dataset.missing === 'true') return;
+  q('#domains').scrollIntoView({ behavior: 'instant', block: 'center' });
+  const selectors = [
+    '[data-domain-card="model"] .specimen-poster',
+    '[data-domain-card="structure"] .specimen-poster',
+    '[data-domain-card="vfx"] .specimen-poster',
+  ];
+  for (const sel of selectors) {
+    const img = q(sel);
+    check(Boolean(img), `Missing featured 3D specimen poster: ${sel}`);
+    img.scrollIntoView({ behavior: 'instant', block: 'center' });
+    await until(() => {
+      const src = img.currentSrc || img.src || '';
+      const isRealUrl =
+        src.startsWith('blob:') || src.startsWith('data:image/png') || /\.png(?:\?|$)/u.test(src);
+      return isRealUrl && img.complete && img.naturalWidth > 0;
+    }, `Featured 3D specimen poster stuck on placeholder SVG: ${sel}`);
+    const buckets = sampleImageVariance(d, img);
+    check(buckets >= 12, `Featured 3D specimen ${sel} rendered flat/blank (${buckets} colors)`);
+  }
+};
+
 const checkWorkflowAndReveal = async ({ w, d, q, until, check }) => {
   check(q('h1').textContent === 'Assets as Code.', 'Landing H1 mismatch');
   const voxelCanvas = q('.hero-voxel-canvas');
@@ -218,6 +255,7 @@ const runLandingChecks = async (ctx) => {
   await checkLiveHeroModel(ctx);
   await checkDiffStage(ctx);
   await checkWorkflowAndReveal(ctx);
+  await checkDomainSpecimenPreviews(ctx);
   check(pageErrors.length === 0, `Uncaught page errors: ${pageErrors.join('; ')}`);
   check(d.documentElement.scrollWidth <= w.innerWidth + 1, 'Horizontal overflow');
   document.documentElement.dataset.result = 'passed';
@@ -231,10 +269,12 @@ export const landingHarness = wrapHarness({
   helpers: {
     ...landingLayoutHelpers,
     sampleLiveCanvas,
+    sampleImageVariance,
     checkLiveHeroModel,
     checkDiffStructureAndVfx,
     checkDiff2dAndSfx,
     checkDiffStage,
+    checkDomainSpecimenPreviews,
     checkWorkflowAndReveal,
     runLandingChecks,
   },

@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -28,6 +29,15 @@ const sourceRoot = path.join(siteRoot, 'src');
 const publicRoot = path.join(siteRoot, 'public');
 const outputRoot = path.join(siteRoot, 'dist');
 const siteOrigin = 'https://ashfox.io';
+
+const ensureCliBuilt = () => {
+  const cliPath = path.join(repoRoot, 'apps', 'cli', 'dist', 'ashfox.cjs');
+  if (existsSync(cliPath)) return;
+  execFileSync(process.execPath, [path.join(repoRoot, 'apps', 'cli', 'build.js')], {
+    cwd: repoRoot,
+    stdio: 'inherit',
+  });
+};
 
 const runPrebuildDocs = () => {
   execFileSync(
@@ -73,6 +83,7 @@ const renderPages = async ({ assets, catalog, stdlibMeta, config, documents, doc
 };
 
 const main = async () => {
+  ensureCliBuilt();
   runPrebuildDocs();
   await rm(outputRoot, { recursive: true, force: true });
   await mkdir(path.join(outputRoot, 'static'), { recursive: true });

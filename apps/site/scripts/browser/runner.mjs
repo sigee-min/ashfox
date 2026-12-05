@@ -69,6 +69,7 @@ export const runBrowserCase = async ({ server, state }, testCase, caseIndex = 0)
   state.testMode = mode;
   state.localePath = locale;
   state.missingModel = missing;
+  state.catalog404s = [];
   const profile = await mkdtemp(path.join(tmpdir(), 'ashfox-site-test-'));
   try {
     const report = await launchCaseBrowser({
@@ -81,6 +82,11 @@ export const runBrowserCase = async ({ server, state }, testCase, caseIndex = 0)
     await writeFile(
       path.join(tmpdir(), `ashfox-landing-browser-${mode}-${width}-${caseIndex}.json`),
       JSON.stringify(report, null, 2),
+    );
+    assert.deepEqual(
+      state.catalog404s,
+      [],
+      `[${mode} ${locale} ${width}px]: 404 on /media/catalog/*: ${state.catalog404s.join(', ')}`,
     );
     assert.equal(
       report?.result,
