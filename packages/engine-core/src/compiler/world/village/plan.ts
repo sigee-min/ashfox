@@ -91,8 +91,32 @@ const resolvePlazaCenter = (
   );
 };
 
-const sampleTerrainAxis = (env: VillageTerrainEnv, center: Xz, dirs: readonly Xz[]): number => {
+const sampleTerrainAxis = (
+  env: VillageTerrainEnv,
+  center: Xz,
+  dirs: readonly Xz[],
+  spec: WorldSettlementSpec,
+): number => {
   if (dirs.length > 0) return Math.atan2(dirs[0]![0], dirs[0]![1]);
+  const explicitFacings = [
+    ...spec.places.map((p) => p.facingDeg),
+    ...(spec.village?.buildings ?? []).flatMap((b) =>
+      b.facingDeg !== undefined && (b.at || b.offset) ? [b.facingDeg] : [],
+    ),
+  ];
+  if (explicitFacings.length >= 2) {
+    let cos2 = 0;
+    let sin2 = 0;
+    for (const deg of explicitFacings) {
+      const a = (deg * Math.PI) / 180;
+      cos2 += Math.cos(2 * a);
+      sin2 += Math.sin(2 * a);
+    }
+    if (Math.hypot(cos2, sin2) > 0.25) {
+      // Street runs perpendicular to the dominant building facing axis.
+      return Math.atan2(sin2, cos2) * 0.5 + Math.PI * 0.5;
+    }
+  }
   const d = 8;
   const gx =
     sampleGridBilinear(env.baseHeights, env.gridSize, env.size, center[0] + d, center[1]) -
@@ -409,7 +433,7 @@ export const planVillageLayout = (
   const plazaCenter = resolvePlazaCenter(spec, env, file);
   const plazaRadius = v.center === 'none' ? 5 : 6.5;
   const incomingDirs = collectIncomingDirs(source, spec.name, plazaCenter);
-  const axisRad = sampleTerrainAxis(env, plazaCenter, incomingDirs);
+  const axisRad = sampleTerrainAxis(env, plazaCenter, incomingDirs, spec);
   const entries = placeAllVillageBuildings(
     spec,
     structures,

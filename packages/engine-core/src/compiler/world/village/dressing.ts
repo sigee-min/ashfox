@@ -7,6 +7,7 @@ import type {
   WorldVillageProp,
 } from '../contract';
 import { isPointInPlacement } from '../footprint';
+import { buildWorldLandUseMask } from '../landUse';
 import { sampleGridBilinear, sampleVoxelColumnElevation } from '../noise';
 import {
   gridCellIndex,
@@ -15,15 +16,13 @@ import {
   type VillageTerrainEnv,
   type Xz,
 } from './contract';
-
-interface PropPlacementCtx {
-  readonly village: PlannedVillage;
-  readonly env: VillageTerrainEnv;
-  readonly lanes: readonly WorldCompiledLane[];
-  readonly roads: readonly WorldCompiledRoad[];
-  readonly props: WorldVillageProp[];
-  readonly masks: WorldVillageExclusionMask[];
-}
+import {
+  isLandUseValidForProp,
+  placeLaneLanterns,
+  placeLotYardProps,
+  placePerimeterFences,
+  type PropPlacementCtx,
+} from './perimeter';
 
 const distToPolyline2d = (
   px: number,
@@ -83,25 +82,44 @@ const isSpotWet = (env: VillageTerrainEnv, wx: number, wz: number): boolean => {
   return false;
 };
 
+const hitsExistingProp = (
+  props: readonly WorldVillageProp[],
+  wx: number,
+  wz: number,
+  propRad: number,
+  kind: string,
+): boolean =>
+  props.some((existing) => {
+    const minGap = kind === 'fence' && existing.kind === 'fence' ? 1.35 : propRad + 1.2;
+    return Math.hypot(wx - existing.position[0], wz - existing.position[2]) < minGap;
+  });
+
+const hitsVillageEntry = (
+  entries: PlannedVillage['entries'],
+  wx: number,
+  wz: number,
+  propRad: number,
+): boolean =>
+  entries.some(
+    (e) =>
+      isPointInPlacement(e.placement, wx, wz, Math.max(propRad + 0.7, 1.6)) ||
+      Math.hypot(wx - e.doorThreshold[0], wz - e.doorThreshold[1]) < 2.4 + propRad,
+  );
+
 const isClearSpot = (
   ctx: PropPlacementCtx,
   wx: number,
   wz: number,
   propRad: number,
+  kind: string,
   allowCenter = false,
+  allowPlaza = false,
 ): boolean => {
   if (!isPointDryAndInBounds(ctx.env, wx, wz, 2) || isSpotWet(ctx.env, wx, wz)) return false;
-  for (const e of ctx.village.entries) {
-    if (isPointInPlacement(e.placement, wx, wz, propRad + 0.7)) return false;
-    if (Math.hypot(wx - e.doorThreshold[0], wz - e.doorThreshold[1]) < 2.2 + propRad) return false;
-  }
+  if (!isLandUseValidForProp(ctx, wx, wz, allowCenter, allowPlaza)) return false;
+  if (hitsVillageEntry(ctx.village.entries, wx, wz, propRad)) return false;
   if (!allowCenter && !isClearOfPaths(ctx, wx, wz, propRad + 0.35)) return false;
-  for (const existing of ctx.props) {
-    if (Math.hypot(wx - existing.position[0], wz - existing.position[2]) < propRad + 1.2) {
-      return false;
-    }
-  }
-  return true;
+  return !hitsExistingProp(ctx.props, wx, wz, propRad, kind);
 };
 
 const tryAddProp = (
@@ -116,17 +134,20 @@ const tryAddProp = (
     readonly radius: number;
     readonly emitsLight?: boolean;
     readonly allowCenter?: boolean;
+    readonly allowPlaza?: boolean;
   },
 ): boolean => {
-  if (!isClearSpot(ctx, spec.pos[0], spec.pos[1], spec.radius, spec.allowCenter)) return false;
-  const y = Math.round(
-    sampleGridBilinear(ctx.env.heights, ctx.env.gridSize, ctx.env.size, spec.pos[0], spec.pos[1]),
-  );
+  const rx = Math.round(spec.pos[0] * 2) / 2;
+  const rz = Math.round(spec.pos[1] * 2) / 2;
+  if (!isClearSpot(ctx, rx, rz, spec.radius, spec.kind, spec.allowCenter, spec.allowPlaza)) {
+    return false;
+  }
+  const y = Math.round(sampleGridBilinear(ctx.env.heights, ctx.env.gridSize, ctx.env.size, rx, rz));
   ctx.props.push({
     id: spec.id,
     kind: spec.kind,
     asset: spec.asset,
-    position: [Math.round(spec.pos[0] * 2) / 2, y, Math.round(spec.pos[1] * 2) / 2],
+    position: [rx, y, rz],
     facingDeg: spec.facingDeg,
     scale: spec.scale,
     ...(spec.emitsLight ? { emitsLight: true } : {}),
@@ -173,37 +194,47 @@ const placeCenterFeature = (ctx: PropPlacementCtx): void => {
 };
 
 const placePlazaLanternsAndBenches = (ctx: PropPlacementCtx): void => {
-  const { dressing, plazaCenter, plazaRadius } = ctx.village;
+  const { dressing, plazaCenter, plazaRadius, mainAxisDeg } = ctx.village;
+  const baseAng = (mainAxisDeg * Math.PI) / 180 + Math.PI / 4;
   const lanternCount = dressing === 'high' ? 6 : dressing === 'medium' ? 4 : 2;
-  const ringR = plazaRadius + 0.6;
+  const ringR = plazaRadius + 0.8;
   for (let i = 0; i < lanternCount; i += 1) {
-    const ang = (i / lanternCount) * Math.PI * 2 + 0.35;
-    tryAddProp(ctx, {
-      id: `lantern_plaza_${i + 1}`,
-      kind: 'lantern',
-      asset: 'village_lantern',
-      pos: [plazaCenter[0] + Math.sin(ang) * ringR, plazaCenter[1] + Math.cos(ang) * ringR],
-      facingDeg: ((ang * 180) / Math.PI + 180) % 360,
-      scale: 1,
-      radius: 0.65,
-      emitsLight: true,
-    });
+    const base = baseAng + (i / lanternCount) * Math.PI * 2;
+    for (const jitter of [0, 0.22, -0.22, 0.44, -0.44]) {
+      const ang = base + jitter;
+      if (
+        tryAddProp(ctx, {
+          id: `lantern_plaza_${i + 1}`,
+          kind: 'lantern',
+          asset: 'village_lantern',
+          pos: [plazaCenter[0] + Math.sin(ang) * ringR, plazaCenter[1] + Math.cos(ang) * ringR],
+          facingDeg: ((ang * 180) / Math.PI + 180) % 360,
+          scale: 1,
+          radius: 0.65,
+          emitsLight: true,
+          allowPlaza: true,
+        })
+      ) {
+        break;
+      }
+    }
   }
   if (dressing === 'low') return;
   const benchCount = dressing === 'high' ? 4 : 2;
   for (let i = 0; i < benchCount; i += 1) {
-    const ang = (i / benchCount) * Math.PI * 2 + 0.9;
+    const ang = baseAng + ((i + 0.5) / benchCount) * Math.PI * 2;
     tryAddProp(ctx, {
       id: `bench_plaza_${i + 1}`,
       kind: 'bench',
       asset: 'village_bench',
       pos: [
-        plazaCenter[0] + Math.sin(ang) * (plazaRadius - 0.5),
-        plazaCenter[1] + Math.cos(ang) * (plazaRadius - 0.5),
+        plazaCenter[0] + Math.sin(ang) * (plazaRadius - 0.6),
+        plazaCenter[1] + Math.cos(ang) * (plazaRadius - 0.6),
       ],
       facingDeg: ((ang * 180) / Math.PI + 180) % 360,
       scale: 1,
       radius: 0.85,
+      allowPlaza: true,
     });
   }
 };
@@ -248,103 +279,6 @@ const placeEntranceSignposts = (ctx: PropPlacementCtx): void => {
   });
 };
 
-const localToWorld = (
-  center: readonly [number, number, number],
-  facingDeg: number,
-  lx: number,
-  lz: number,
-): Xz => {
-  const rad = (facingDeg * Math.PI) / 180;
-  const [c, s] = [Math.cos(rad), Math.sin(rad)];
-  return [center[0] + c * lx + s * lz, center[2] - s * lx + c * lz];
-};
-
-const placeLotYardProps = (ctx: PropPlacementCtx): void => {
-  const { dressing, entries } = ctx.village;
-  if (dressing === 'low') return;
-  entries.forEach((entry, idx) => {
-    const p = entry.placement;
-    const [hw, hd] = [p.footprint[0] * 0.5, p.footprint[1] * 0.5];
-    const cratePos = localToWorld(p.position, p.facingDeg, hw + 1.3, hd * 0.3);
-    tryAddProp(ctx, {
-      id: `crates_${p.alias}`,
-      kind: 'crates',
-      asset: 'village_crates',
-      pos: cratePos,
-      facingDeg: p.facingDeg,
-      scale: 1,
-      radius: 0.85,
-    });
-    const fencePos = localToWorld(p.position, p.facingDeg, -hw - 1.3, -hd * 0.2);
-    tryAddProp(ctx, {
-      id: `fence_${p.alias}`,
-      kind: 'fence',
-      asset: 'village_fence',
-      pos: fencePos,
-      facingDeg: (p.facingDeg + 90) % 360,
-      scale: 1,
-      radius: 0.9,
-    });
-    if (dressing !== 'high') return;
-    const gardenPos = localToWorld(p.position, p.facingDeg, -hw - 1.8, hd * 0.35);
-    if (
-      tryAddProp(ctx, {
-        id: `garden_${p.alias}`,
-        kind: 'garden',
-        asset: 'village_garden',
-        pos: gardenPos,
-        facingDeg: p.facingDeg,
-        scale: 1,
-        radius: 1.3,
-      })
-    ) {
-      ctx.masks.push({
-        kind: 'garden',
-        center: gardenPos,
-        halfSize: [2.2, 2.2],
-        rotationDeg: p.facingDeg,
-      });
-    }
-    if (idx === 0) {
-      const cartPos = localToWorld(p.position, p.facingDeg, hw + 2.0, hd + 1.0);
-      tryAddProp(ctx, {
-        id: `cart_${p.alias}`,
-        kind: 'cart',
-        asset: 'village_cart',
-        pos: cartPos,
-        facingDeg: (p.facingDeg + 45) % 360,
-        scale: 1,
-        radius: 1.2,
-      });
-    }
-  });
-};
-
-const placeLaneLanterns = (ctx: PropPlacementCtx): void => {
-  if (ctx.village.dressing === 'low') return;
-  ctx.lanes.forEach((lane, idx) => {
-    if (lane.points.length < 4) return;
-    if (ctx.village.dressing === 'medium' && idx % 2 === 1) return;
-    const mid = lane.points[Math.floor(lane.points.length * 0.55)]!;
-    const next =
-      lane.points[Math.min(lane.points.length - 1, Math.floor(lane.points.length * 0.55) + 1)]!;
-    const dx = next[0] - mid[0];
-    const dz = next[2] - mid[2];
-    const len = Math.hypot(dx, dz) || 1;
-    const [px, pz] = [-dz / len, dx / len];
-    tryAddProp(ctx, {
-      id: `lantern_lane_${idx + 1}`,
-      kind: 'lantern',
-      asset: 'village_lantern',
-      pos: [mid[0] + px * (lane.width * 0.5 + 0.9), mid[2] + pz * (lane.width * 0.5 + 0.9)],
-      facingDeg: ((Math.atan2(-px, -pz) * 180) / Math.PI + 360) % 360,
-      scale: 1,
-      radius: 0.65,
-      emitsLight: true,
-    });
-  });
-};
-
 const buildParcelMasks = (village: PlannedVillage): WorldVillageExclusionMask[] =>
   village.entries.map((e) => ({
     kind: 'parcel',
@@ -353,6 +287,59 @@ const buildParcelMasks = (village: PlannedVillage): WorldVillageExclusionMask[] 
     rotationDeg: e.placement.facingDeg,
   }));
 
+const createDressingContext = (
+  village: PlannedVillage,
+  env: VillageTerrainEnv,
+  lanes: readonly WorldCompiledLane[],
+  laneMasks: readonly WorldVillageExclusionMask[],
+  roads: readonly WorldCompiledRoad[],
+  allSettlements?: readonly WorldCompiledSettlement[],
+): PropPlacementCtx => {
+  const masks = [...buildParcelMasks(village), ...laneMasks];
+  const villageSettlement: WorldCompiledSettlement = {
+    name: village.name,
+    at: village.at,
+    radius: village.radius,
+    safeZone: village.safeZone,
+    padElevation: village.plazaElevation,
+    placements: village.entries.map((e) => e.placement),
+    village: {
+      plan: village.plan,
+      center: village.center,
+      dressing: village.dressing,
+      plazaCenter: village.plazaCenter,
+      plazaRadius: village.plazaRadius,
+      plazaElevation: village.plazaElevation,
+      lanes,
+      plinths: [],
+      props: [],
+      exclusionMasks: masks,
+    },
+  };
+  const settlements = allSettlements
+    ? allSettlements.map((s) => (s.name === village.name ? villageSettlement : s))
+    : [villageSettlement];
+  const pad = Math.max(village.radius, village.safeZone) + 14;
+  const landUse = buildWorldLandUseMask({
+    gridSize: env.gridSize,
+    size: env.size,
+    cellSize: env.cellSize,
+    heights: env.heights,
+    seaLevel: env.seaLevel,
+    riverMask: env.riverMask,
+    waterLevel: env.waterLevel,
+    roadMask: env.roadMask,
+    settlements,
+    bounds: {
+      minX: village.at[0] - pad,
+      maxX: village.at[0] + pad,
+      minZ: village.at[1] - pad,
+      maxZ: village.at[1] + pad,
+    },
+  });
+  return { village, env, lanes, roads, landUse, props: [], masks };
+};
+
 /** Places terrain-seated village dressing props and generates scatter exclusion masks. */
 export const compileVillageDressing = (
   village: PlannedVillage,
@@ -360,23 +347,18 @@ export const compileVillageDressing = (
   lanes: readonly WorldCompiledLane[],
   laneMasks: readonly WorldVillageExclusionMask[],
   roads: readonly WorldCompiledRoad[],
+  allSettlements?: readonly WorldCompiledSettlement[],
 ): {
   readonly props: readonly WorldVillageProp[];
   readonly exclusionMasks: readonly WorldVillageExclusionMask[];
 } => {
-  const ctx: PropPlacementCtx = {
-    village,
-    env,
-    lanes,
-    roads,
-    props: [],
-    masks: [...buildParcelMasks(village), ...laneMasks],
-  };
+  const ctx = createDressingContext(village, env, lanes, laneMasks, roads, allSettlements);
   placeCenterFeature(ctx);
   placeEntranceSignposts(ctx);
   placePlazaLanternsAndBenches(ctx);
-  placeLaneLanterns(ctx);
-  placeLotYardProps(ctx);
+  placeLaneLanterns(ctx, tryAddProp);
+  placeLotYardProps(ctx, tryAddProp);
+  placePerimeterFences(ctx, tryAddProp);
   for (const prop of ctx.props) {
     const idx = gridCellIndex(env, prop.position[0], prop.position[2]);
     if (env.roadMask[idx]! > 0.65 && prop.kind === 'garden') {
