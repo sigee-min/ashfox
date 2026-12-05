@@ -126,4 +126,11 @@ for (let target = 0; target < 360; target += 15) {
       assert.ok(Math.abs(lin(got[k]!) - mean[k]! / covered) < 1e-9, `${tile} channel ${k}`);
     }
   }
+  for (const tile of ['oak_door', 'chest', 'crafting_top', 'timber_trim'] as const) {
+    assert.deepEqual(
+      tileMeanSrgb(tile, 7),
+      tileMeanSrgb(tile, 999),
+      `${tile} seedInvariant horizon albedo must be seed-invariant`,
+    );
+  }
 }

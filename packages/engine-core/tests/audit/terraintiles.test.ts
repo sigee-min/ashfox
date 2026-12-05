@@ -3,6 +3,7 @@ import {
   STRUCTURE_TILE_IDS,
   synthesizeProceduralStructureTile,
 } from '../../src/textures/procedural/structure';
+import { STRUCTURE_TILE_SPECS } from '../../src/textures/procedural/structureSpecs';
 import { evaluateTileStyle, type TileStyleSurface } from '../../src/audit/sprite';
 import {
   ATLAS_TILE_ORIENTABLE,
@@ -165,6 +166,21 @@ for (const tileId of [
     if (h > maxH) maxH = h;
   }
   assert.ok(maxH > minH, `${tileId} height map has genuine relief (${minH}..${maxH})`);
+}
+
+// 6. Plaster and terracotta tiles are strictly periodic across [0, 1] tile boundaries.
+for (const tileId of ['plaster_white', 'plaster_cream', 'terracotta', 'red_terracotta'] as const) {
+  const fn = STRUCTURE_TILE_SPECS[tileId]!.sample;
+  for (const t of [0.1, 0.37, 0.63, 0.9]) {
+    const u0 = fn(0, t, 7, 0);
+    const u1 = fn(1, t, 7, 0);
+    assert.ok(Math.abs(u0.height - u1.height) < 1e-6, `${tileId} u-boundary height mismatch`);
+    assert.ok(Math.abs(u0.rgb[0] - u1.rgb[0]) < 1e-6, `${tileId} u-boundary rgb mismatch`);
+    const v0 = fn(t, 0, 7, 0);
+    const v1 = fn(t, 1, 7, 0);
+    assert.ok(Math.abs(v0.height - v1.height) < 1e-6, `${tileId} v-boundary height mismatch`);
+    assert.ok(Math.abs(v0.rgb[0] - v1.rgb[0]) < 1e-6, `${tileId} v-boundary rgb mismatch`);
+  }
 }
 
 console.log(`terraintiles: ${TERRAIN_ATLAS_TILES.length} continuous 128px PBR tiles pass gates`);

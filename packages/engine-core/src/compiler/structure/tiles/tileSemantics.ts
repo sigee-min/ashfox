@@ -3,6 +3,7 @@ import { DEFAULT_ASHFOX_SETTINGS } from '../../../settings';
 import { linearChannelToSrgb, srgbChannelToLinear } from '../../../textures/colorSpace';
 import {
   STRUCTURE_TILE_IDS,
+  isSeedInvariantStructureTile,
   synthesizeProceduralStructureTile,
 } from '../../../textures/procedural/structure';
 import type { PlayableCollider } from '../contract';
@@ -158,13 +159,14 @@ const SRGB_LIN_LUT = Float64Array.from({ length: 256 }, (_, c) => srgbChannelToL
  * linear RGB the way GPU minification does, returned as sRGB [0..1]. Null when no opaque texel.
  */
 export const tileMeanSrgb = (tileId: string, seed: number): Vec3 | null => {
-  const key = `${tileId}|${seed}`;
-  if (ALBEDO_CACHE.has(key)) return ALBEDO_CACHE.get(key)!;
   tileSemantics(tileId);
+  const effSeed = isSeedInvariantStructureTile(tileId) ? 0 : seed;
+  const key = `${tileId}|${effSeed}`;
+  if (ALBEDO_CACHE.has(key)) return ALBEDO_CACHE.get(key)!;
   const surf = synthesizeProceduralStructureTile(
     tileId,
     DEFAULT_ASHFOX_SETTINGS.blocks.tilePx,
-    seed,
+    effSeed,
     0,
   );
   const bytes = surf.rgba;
