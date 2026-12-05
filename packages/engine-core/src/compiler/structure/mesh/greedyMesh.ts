@@ -462,7 +462,8 @@ export const buildStructureBakedMesh = (
   const baseProfile = resolveStructureTrimProfile(grid, options);
   const fullCounts = greedyMeshFullBlocks(g);
   const nonFullCount = emitNonFullBlocks(g, baseProfile);
-  const trimCount = emitArchitecturalTrims(g.ctx, g.scratch, baseProfile);
+  const articulatedGables = new Set<string>();
+  const trimCount = emitArchitecturalTrims(g.ctx, g.scratch, baseProfile, articulatedGables);
   const interiorInstances = emitInteriorBakedMeshes(grid, g.ctx.batches, customModels, maxY);
   const packed = packStructureBatches(
     g.fullBatches.batches,
@@ -478,5 +479,6 @@ export const buildStructureBakedMesh = (
     rawFaceCount: fullCounts.rawFaces + nonFullCount,
     mergedQuadCount: fullCounts.mergedQuads + nonFullCount,
     trimCount,
+    ...(articulatedGables.size > 0 ? { articulatedGables: [...articulatedGables].sort() } : {}),
   };
 };

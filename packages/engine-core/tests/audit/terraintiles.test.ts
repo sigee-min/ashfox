@@ -1,12 +1,8 @@
 import assert from 'node:assert/strict';
 import {
-  paintArchitecturalConcrete,
-  paintCobble,
-  paintLogSide,
-  paintMasonry,
-  paintPlanks,
-  paintSlate,
-} from '../../src/compiler/structure/tiles/tilePalette';
+  STRUCTURE_TILE_IDS,
+  synthesizeProceduralStructureTile,
+} from '../../src/textures/procedural/structure';
 import { evaluateTileStyle, type TileStyleSurface } from '../../src/audit/sprite';
 import {
   ATLAS_TILE_ORIENTABLE,
@@ -142,17 +138,33 @@ for (const dir of [1, -1] as const) {
   }
 }
 
-// 5. Procedural structure tile builders adhere to <= 6 unique tones for eye comfort.
-for (const [label, rects] of [
-  ['planks', paintPlanks('#9c6e44', 7, 0)],
-  ['masonry', paintMasonry('#7d7c78', 'stone', '#4c4b48', 4, 11, 0)],
-  ['cobble', paintCobble('#77746e', 13, 0)],
-  ['slate', paintSlate('#565b66', 17, 0)],
-  ['concrete', paintArchitecturalConcrete('#8e9194', 19, 0)],
-  ['log_side', paintLogSide('#704d30', 23, 0)],
+// 5. 128px procedural PBR relief tiles generate calibrated 4-channel albedo, ORM, normal & height.
+for (const tileId of [
+  'oak_planks',
+  'stone_bricks',
+  'cobblestone',
+  'slate_shingles',
+  'light_gray_concrete',
+  'oak_log_side',
+  'plaster_cream',
 ] as const) {
-  const uniqueColors = new Set(rects.filter((r) => r.alpha > 0).map((r) => r.color));
-  assert.ok(uniqueColors.size <= 6, `${label} uses ${uniqueColors.size} colors`);
+  assert.ok(STRUCTURE_TILE_IDS.has(tileId));
+  const surf = synthesizeProceduralStructureTile(tileId, 128, 7, 0);
+  assert.equal(surf.size, 128);
+  assert.equal(surf.rgba.length, 128 * 128 * 4);
+  assert.equal(surf.ao.length, 128 * 128);
+  assert.equal(surf.roughness.length, 128 * 128);
+  assert.equal(surf.metallic.length, 128 * 128);
+  assert.equal(surf.normals.length, 128 * 128 * 3);
+  assert.equal(surf.height.length, 128 * 128);
+  let minH = 255;
+  let maxH = 0;
+  for (let i = 0; i < surf.height.length; i += 1) {
+    const h = surf.height[i]!;
+    if (h < minH) minH = h;
+    if (h > maxH) maxH = h;
+  }
+  assert.ok(maxH > minH, `${tileId} height map has genuine relief (${minH}..${maxH})`);
 }
 
 console.log(`terraintiles: ${TERRAIN_ATLAS_TILES.length} continuous 128px PBR tiles pass gates`);

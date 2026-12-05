@@ -1,18 +1,19 @@
-import { compareText } from '@ashfox/internal-contracts';
+import { clamp01, compareText } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
-import { packUniformGridAtlas } from '../../../textures/atlas/pack';
-import type {
-  TextureAsset,
-  TextureCanvasDetail,
-  TexturePbrMaterial,
-  TextureRaster,
-} from '../../../model/texture';
+import { clampByte } from '../../../math/scalar';
+import type { TextureAsset, TexturePbrMaterial, TextureRaster } from '../../../model/texture';
 import type { StructureDensity } from '../../../project/structure/contract';
-import { encodeCanonicalPngSummary } from '../../../textures/textureRecipe/png';
+import { DEFAULT_ASHFOX_SETTINGS, type BlockTilePx } from '../../../settings';
+import { packUniformGridAtlas } from '../../../textures/atlas/pack';
 import {
-  canonicalRgbaBackingBuffer,
-  rasterizeTextureSpec,
-} from '../../../textures/textureRecipe/raster';
+  isSeedInvariantStructureTile,
+  synthesizeProceduralStructureTile,
+  type StructureProceduralSurface,
+} from '../../../textures/procedural/structure';
+import { encodeBase64Bytes } from '../../../textures/textureRecipe/base64';
+import { encodeCanonicalPng } from '../../../textures/textureRecipe/png';
+import { createCanonicalTextureRaster } from '../../../textures/textureRecipe/raster';
+import { sha256ByteDigest } from '../../../provenance/digest';
 import type { GrowableFloat64, GrowableUint32 } from '../../../math/typedBuffer';
 import type { BlockRenderLayer } from '../tiles/blocks';
 import type { StructureBakedBatch, StructureGrid } from '../contract';
@@ -22,9 +23,6 @@ import {
   createMeshBatchBuffers,
   finalizeMeshBatchBuffers,
 } from './atlasDemote';
-import { synthesizeStructureAtlasPbr, type PackedTilePbrRegion } from '../tiles/tilePbr';
-import { isSeedInvariantTile, paintTileRects } from '../tiles/tiles';
-import type { TileRect } from '../tiles/tilePalette';
 
 type AtlasBatchLayer = StructureBakedBatch['layer'];
 interface AtlasBatchDraft {
@@ -51,6 +49,7 @@ interface PackedStructureAtlasBundle {
   readonly rects: ReadonlyMap<string, AtlasSubRect>;
 }
 
+const STRUCTURE_TILE_PX: BlockTilePx = DEFAULT_ASHFOX_SETTINGS.blocks.tilePx;
 const tileLayerKey = (layer: AtlasBatchLayer, tileId: string): string => `${layer}:${tileId}`;
 
 export const structureTileTextureId = (layer: AtlasBatchLayer, tileId: string): string =>
@@ -67,17 +66,111 @@ const renderModeForLayer = (layer: AtlasBatchLayer): TextureAsset['renderMode'] 
 const renderSidesForLayer = (layer: AtlasBatchLayer): TextureAsset['renderSides'] =>
   layer === 'cutout' || layer === 'translucent' ? 'double' : 'auto';
 
-const makeTextureAsset = (
+const SURFACE_CACHE = new Map<string, StructureProceduralSurface>();
+const TILE_TEX_CACHE = new Map<string, TextureAsset>();
+const PACKED_ATLAS_CACHE = new Map<
+  string,
+  { readonly asset: TextureAsset; readonly rects: readonly (readonly [string, AtlasSubRect])[] }
+>();
+
+const cachedSurface = (
+  tileId: string,
+  seed: number,
+  variant: number,
+): StructureProceduralSurface => {
+  const effSeed = isSeedInvariantStructureTile(tileId) ? 0 : seed;
+  const key = `${tileId}|${STRUCTURE_TILE_PX}|${effSeed}|${variant}`;
+  let hit = SURFACE_CACHE.get(key);
+  if (!hit) {
+    hit = synthesizeProceduralStructureTile(tileId, STRUCTURE_TILE_PX, effSeed, variant);
+    if (SURFACE_CACHE.size < 512) SURFACE_CACHE.set(key, hit);
+  }
+  return hit;
+};
+
+const packUnit = (v: number): number => Math.round((v * 0.5 + 0.5) * 255);
+const modInt = (v: number, n: number): number => ((v % n) + n) % n;
+
+interface SheetBuffers {
+  readonly width: number;
+  readonly height: number;
+  readonly baseRgba: Uint8Array;
+  readonly mrRgba: Uint8Array;
+  readonly normRgba: Uint8Array;
+}
+
+const createSheetBuffers = (width: number, height: number, alpha: 0 | 255): SheetBuffers => {
+  const len = width * height * 4;
+  const baseRgba = new Uint8Array(len);
+  const mrRgba = new Uint8Array(len);
+  const normRgba = new Uint8Array(len);
+  for (let i = 0; i < len; i += 4) {
+    baseRgba[i + 3] = alpha;
+    mrRgba[i] = 255;
+    mrRgba[i + 1] = 220;
+    mrRgba[i + 3] = 128;
+    normRgba[i] = 128;
+    normRgba[i + 1] = 128;
+    normRgba[i + 2] = 255;
+    normRgba[i + 3] = 255;
+  }
+  return { width, height, baseRgba, mrRgba, normRgba };
+};
+
+const blitSurface = (
+  dst: SheetBuffers,
+  src: StructureProceduralSurface,
+  px0: number,
+  py0: number,
+  pad: number,
+): void => {
+  const n = src.size;
+  for (let dy = -pad; dy < n + pad; dy += 1) {
+    const sy = modInt(dy, n);
+    const dstRow = (py0 + dy) * dst.width;
+    const srcRow = sy * n;
+    for (let dx = -pad; dx < n + pad; dx += 1) {
+      const sx = modInt(dx, n);
+      const si = srcRow + sx;
+      const di = (dstRow + px0 + dx) * 4;
+      dst.baseRgba[di] = src.rgba[si * 4]!;
+      dst.baseRgba[di + 1] = src.rgba[si * 4 + 1]!;
+      dst.baseRgba[di + 2] = src.rgba[si * 4 + 2]!;
+      dst.baseRgba[di + 3] = src.rgba[si * 4 + 3]!;
+      dst.mrRgba[di] = clampByte(src.ao[si]! * 255);
+      dst.mrRgba[di + 1] = clampByte(src.roughness[si]! * 255);
+      dst.mrRgba[di + 2] = clampByte(src.metallic[si]! * 255);
+      dst.mrRgba[di + 3] = clampByte(clamp01(src.height[si]!) * 255);
+      dst.normRgba[di] = packUnit(src.normals[si * 3]!);
+      dst.normRgba[di + 1] = packUnit(src.normals[si * 3 + 1]!);
+      dst.normRgba[di + 2] = packUnit(src.normals[si * 3 + 2]!);
+      dst.normRgba[di + 3] = 255;
+    }
+  }
+};
+
+const encodeSheetAsset = (
   id: string,
-  width: number,
-  height: number,
   layer: AtlasBatchLayer,
-  rasterSpec: TextureRaster,
-  pbr?: TexturePbrMaterial,
-  canonical = rasterizeTextureSpec(width, height, deepFreeze(rasterSpec)),
+  sheet: SheetBuffers,
+  packedAtlas: boolean,
 ): TextureAsset => {
-  const frozenRaster = deepFreeze(rasterSpec);
-  const summary = encodeCanonicalPngSummary(canonical);
+  const { width, height } = sheet;
+  const enc = (bytes: Uint8Array): Uint8Array =>
+    encodeCanonicalPng(createCanonicalTextureRaster(width, height, bytes));
+  const basePng = enc(sheet.baseRgba);
+  const pbr: TexturePbrMaterial = deepFreeze({
+    roughness: 1,
+    metallic: 1,
+    baseColorPngBase64: encodeBase64Bytes(basePng),
+    metallicRoughnessPngBase64: encodeBase64Bytes(enc(sheet.mrRgba)),
+    normalPngBase64: encodeBase64Bytes(enc(sheet.normRgba)),
+  });
+  const raster: TextureRaster = deepFreeze({
+    background: '#000000',
+    backgroundAlpha: (layer === 'cutout' ? 0 : 255) as 0 | 255,
+    canvasDetails: [],
+  });
   return {
     id,
     name: id,
@@ -87,8 +180,8 @@ const makeTextureAsset = (
       bucket: 'structure',
       key: `${id}.png`,
       contentType: 'image/png',
-      contentHash: summary.contentHash,
-      byteLength: summary.byteLength,
+      contentHash: sha256ByteDigest(basePng),
+      byteLength: basePng.byteLength,
     },
     visible: true,
     sampling: 'nearest',
@@ -96,53 +189,24 @@ const makeTextureAsset = (
     renderMode: renderModeForLayer(layer),
     renderSides: renderSidesForLayer(layer),
     atlasMode: 'preserve',
-    ...(pbr ? { pbr } : {}),
-    raster: frozenRaster,
+    ...(packedAtlas ? { packedAtlas: true as const } : {}),
+    pbr,
+    raster,
   };
 };
-
-const pushExtrudedRect = (
-  details: TextureCanvasDetail[],
-  textureId: string,
-  seq: number,
-  px0: number,
-  py0: number,
-  tilePx: number,
-  rect: TileRect,
-): void => {
-  const ex0 = rect.x === 0 ? -1 : rect.x;
-  const ey0 = rect.y === 0 ? -1 : rect.y;
-  const ex1 = rect.x + rect.w === tilePx ? tilePx + 1 : rect.x + rect.w;
-  const ey1 = rect.y + rect.h === tilePx ? tilePx + 1 : rect.y + rect.h;
-  details.push({
-    id: `${textureId}_d${seq}`,
-    color: rect.color,
-    alpha: rect.alpha,
-    x: px0 + ex0,
-    y: py0 + ey0,
-    width: ex1 - ex0,
-    height: ey1 - ey0,
-  });
-};
-
-const TILE_TEX_CACHE = new Map<string, TextureAsset>();
-const PACKED_ATLAS_CACHE = new Map<
-  string,
-  { readonly asset: TextureAsset; readonly rects: readonly (readonly [string, AtlasSubRect])[] }
->();
 
 const cloneTex = (asset: TextureAsset): TextureAsset => ({ ...asset, source: { ...asset.source } });
 
 const buildPackedLayerAtlas = (
   layer: BlockRenderLayer,
   tileIds: readonly string[],
-  density: StructureDensity,
   seed: number,
   rects: Map<string, AtlasSubRect>,
 ): TextureAsset => {
-  const tilePx = density === 2 ? 32 : 16;
+  const tilePx = STRUCTURE_TILE_PX;
   const sorted = [...new Set(tileIds)].sort(compareText);
-  const cacheKey = `${layer}|${density}|${seed}|${sorted.join(',')}`;
+  const effSeed = sorted.every(isSeedInvariantStructureTile) ? 0 : seed;
+  const cacheKey = `${layer}|${tilePx}|${effSeed}|${sorted.join(',')}`;
   const cached = PACKED_ATLAS_CACHE.get(cacheKey);
   if (cached) {
     for (const [k, v] of cached.rects) rects.set(k, v);
@@ -154,10 +218,8 @@ const buildPackedLayerAtlas = (
   );
   const { width, height } = layout;
   const textureId = structureAtlasTextureId(layer);
-  const details: TextureCanvasDetail[] = [];
+  const sheet = createSheetBuffers(width, height, layer === 'cutout' ? 0 : 255);
   const layerRects: [string, AtlasSubRect][] = [];
-  const pbrRegions: PackedTilePbrRegion[] = [];
-  let seq = 0;
   for (const tileId of sorted) {
     const { x: px0, y: py0 } = layout.placements.get(tileId)!;
     const rectKey = tileLayerKey(layer, tileId);
@@ -170,31 +232,17 @@ const buildPackedLayerAtlas = (
     };
     rects.set(rectKey, subRect);
     layerRects.push([rectKey, subRect]);
-    pbrRegions.push({ tileId, x: px0, y: py0, size: tilePx });
-    for (const r of paintTileRects(tileId, density, seed, 0)) {
-      pushExtrudedRect(details, textureId, seq++, px0, py0, tilePx, r);
-    }
+    blitSurface(sheet, cachedSurface(tileId, seed, 0), px0, py0, 1);
   }
-  const raster = deepFreeze({
-    background: '#000000',
-    backgroundAlpha: (layer === 'cutout' ? 0 : 255) as 0 | 255,
-    canvasDetails: details,
-  });
-  const canonical = rasterizeTextureSpec(width, height, raster);
-  const albedo = canonicalRgbaBackingBuffer(canonical.rgba) ?? canonical.rgba.copy();
-  const pbr = synthesizeStructureAtlasPbr(width, height, pbrRegions, albedo);
-  const asset: TextureAsset = {
-    ...makeTextureAsset(textureId, width, height, layer, raster, pbr, canonical),
-    packedAtlas: true,
-  };
+  const asset = encodeSheetAsset(textureId, layer, sheet, true);
   if (PACKED_ATLAS_CACHE.size < 64) PACKED_ATLAS_CACHE.set(cacheKey, { asset, rects: layerRects });
   return cloneTex(asset);
 };
 
-/** Packs non-repeating 0..1 structure tiles into up to 3 padded layer atlases. */
+/** Packs non-repeating 0..1 structure tiles into up to 3 padded 128px-per-tile layer atlases. */
 export const buildPackedStructureAtlases = (
   requests: readonly { readonly layer: BlockRenderLayer; readonly tileId: string }[],
-  density: StructureDensity = 1,
+  _density: StructureDensity = 2,
   seed = 1,
 ): PackedStructureAtlasBundle => {
   const byLayer: Record<BlockRenderLayer, string[]> = { opaque: [], cutout: [], emissive: [] };
@@ -203,7 +251,7 @@ export const buildPackedStructureAtlases = (
   const rects = new Map<string, AtlasSubRect>();
   for (const layer of ['opaque', 'cutout', 'emissive'] as const) {
     if (byLayer[layer].length === 0) continue;
-    const asset = buildPackedLayerAtlas(layer, byLayer[layer], density, seed, rects);
+    const asset = buildPackedLayerAtlas(layer, byLayer[layer], seed, rects);
     textures[asset.id] = asset;
   }
   return { textures, rects };
@@ -212,52 +260,32 @@ export const buildPackedStructureAtlases = (
 const buildMultiTileTexture = (
   layer: AtlasBatchLayer,
   tileId: string,
-  density: StructureDensity,
   seed: number,
 ): TextureAsset => {
-  const cacheKey = `${layer}|${tileId}|${density}|${seed}`;
+  const effSeed = isSeedInvariantStructureTile(tileId) ? 0 : seed;
+  const cacheKey = `${layer}|${tileId}|${STRUCTURE_TILE_PX}|${effSeed}`;
   const cached = TILE_TEX_CACHE.get(cacheKey);
   if (cached) return cloneTex(cached);
-  const tilePx = density === 2 ? 32 : 16;
+  const tilePx = STRUCTURE_TILE_PX;
   const size = tilePx * 2;
   const textureId = structureTileTextureId(layer, tileId);
-  const details: TextureCanvasDetail[] = [];
-  let seq = 0;
-  const pbrRegions: PackedTilePbrRegion[] = [];
+  const sheet = createSheetBuffers(size, size, layer === 'cutout' ? 0 : 255);
   for (let variant = 0; variant < 4; variant += 1) {
     const [ox, oy] = [(variant & 1) * tilePx, (variant >> 1) * tilePx];
-    pbrRegions.push({ tileId, x: ox, y: oy, size: tilePx });
-    for (const r of paintTileRects(tileId, density, seed, variant)) {
-      details.push({
-        id: `${textureId}_d${seq++}`,
-        color: r.color,
-        alpha: r.alpha,
-        x: ox + r.x,
-        y: oy + r.y,
-        width: r.w,
-        height: r.h,
-      });
-    }
+    blitSurface(sheet, cachedSurface(tileId, effSeed, variant), ox, oy, 0);
   }
-  const raster = deepFreeze({
-    background: '#000000',
-    backgroundAlpha: (layer === 'cutout' ? 0 : 255) as 0 | 255,
-    canvasDetails: details,
-  });
-  const canonical = rasterizeTextureSpec(size, size, raster);
-  const albedo = canonicalRgbaBackingBuffer(canonical.rgba) ?? canonical.rgba.copy();
-  const pbr = synthesizeStructureAtlasPbr(size, size, pbrRegions, albedo);
-  const asset = makeTextureAsset(textureId, size, size, layer, raster, pbr, canonical);
+  const asset = encodeSheetAsset(textureId, layer, sheet, false);
   if (TILE_TEX_CACHE.size < 256) TILE_TEX_CACHE.set(cacheKey, asset);
   return cloneTex(asset);
 };
 
+/** Builds 2x2 periodic 128px-per-meter PBR + Height tile textures for repeating structure batches. */
 export const buildStructureTileTextures = (
   requests: readonly {
     readonly layer: AtlasBatchLayer;
     readonly tileId: string;
   }[],
-  density: StructureDensity,
+  _density: StructureDensity,
   seed: number,
   cache?: Map<string, TextureAsset>,
 ): Readonly<Record<string, TextureAsset>> => {
@@ -268,11 +296,11 @@ export const buildStructureTileTextures = (
   }
   const textures: Record<string, TextureAsset> = {};
   for (const [id, req] of [...unique.entries()].sort(([a], [b]) => compareText(a, b))) {
-    const cacheSeed = isSeedInvariantTile(req.tileId) ? 0 : seed;
-    const key = `${id}\u0000${density}\u0000${cacheSeed}`;
+    const cacheSeed = isSeedInvariantStructureTile(req.tileId) ? 0 : seed;
+    const key = `${id}\u0000${STRUCTURE_TILE_PX}\u0000${cacheSeed}`;
     let asset = cache?.get(key);
     if (!asset) {
-      asset = deepFreeze(buildMultiTileTexture(req.layer, req.tileId, density, seed));
+      asset = deepFreeze(buildMultiTileTexture(req.layer, req.tileId, seed));
       cache?.set(key, asset);
     }
     textures[id] = asset;

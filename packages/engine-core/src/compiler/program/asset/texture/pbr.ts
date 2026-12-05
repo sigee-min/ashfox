@@ -267,11 +267,7 @@ const paintChartPbrPixels = (
 };
 
 /** Encode linear RGBA bytes as a deterministic canonical PNG. */
-export const encodeLinearRgbaPngBase64 = (
-  width: number,
-  height: number,
-  rgba: Uint8Array,
-): string =>
+const encodeLinearRgbaPngBase64 = (width: number, height: number, rgba: Uint8Array): string =>
   encodeBase64Bytes(encodeCanonicalPng(createCanonicalTextureRaster(width, height, rgba)));
 
 const resolveRegionNormalStrength = (

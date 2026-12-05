@@ -51,11 +51,28 @@ const ensureLodAuxTexture = (
   return st.textures.push({ sampler: samp, source: img, name }) - 1;
 };
 
+const resolveTextureBasePng = (
+  tex: TextureAsset,
+  pre?: PackedStructureLayerAsset,
+): Uint8Array | undefined => {
+  if (pre) return pre.basePng;
+  if (tex.pbr?.baseColorPngBase64) return decodeBase64Bytes(tex.pbr.baseColorPngBase64);
+  if (tex.raster)
+    return encodeCanonicalPng(rasterizeTextureSpec(tex.width, tex.height, tex.raster));
+  return undefined;
+};
+
 const ensureLodTexture = (
   st: LodMaterialState,
   tex: TextureAsset,
   preEncoded?: ReadonlyMap<string, PackedStructureLayerAsset>,
-): { readonly tid: number; readonly mrTid?: number; readonly normalTid?: number } | undefined => {
+):
+  | {
+      readonly tid: number;
+      readonly mrTid?: number;
+      readonly normalTid?: number;
+    }
+  | undefined => {
   const existing = st.textures.findIndex((t) => t.name === tex.name);
   if (existing >= 0) {
     const samp = st.textures[existing]?.sampler ?? 0;
@@ -66,10 +83,8 @@ const ensureLodTexture = (
     };
   }
   const pre = preEncoded?.get(tex.id);
-  if (!pre && !tex.raster) return undefined;
-  const png = pre
-    ? pre.basePng
-    : encodeCanonicalPng(rasterizeTextureSpec(tex.width, tex.height, tex.raster!));
+  const png = resolveTextureBasePng(tex, pre);
+  if (!png) return undefined;
   const img =
     st.images.push({
       bufferView: st.bvOff + st.writer.addBufferView(png),
@@ -78,12 +93,16 @@ const ensureLodTexture = (
     }) - 1;
   const samp = ensureGltfSampler(st.samplers, resolveAssetTextureFilter(tex));
   const tid = st.textures.push({ sampler: samp, source: img, name: tex.name }) - 1;
-  const pushPreAux = (bytes: Uint8Array | undefined, suffix: string): number | undefined => {
-    if (!bytes) return undefined;
+  const resolveAux = (
+    preBytes: Uint8Array | undefined,
+    b64: string | undefined,
+    suffix: string,
+  ) => {
     const label = `${tex.name}_${suffix}`;
+    if (!preBytes) return ensureLodAuxTexture(st, label, b64, samp);
     const auxImg =
       st.images.push({
-        bufferView: st.bvOff + st.writer.addBufferView(bytes),
+        bufferView: st.bvOff + st.writer.addBufferView(preBytes),
         mimeType: 'image/png',
         name: label,
       }) - 1;
@@ -91,12 +110,8 @@ const ensureLodTexture = (
   };
   return {
     tid,
-    mrTid: pre
-      ? pushPreAux(pre.mrPng, 'mr')
-      : ensureLodAuxTexture(st, `${tex.name}_mr`, tex.pbr?.metallicRoughnessPngBase64, samp),
-    normalTid: pre
-      ? pushPreAux(pre.normalPng, 'normal')
-      : ensureLodAuxTexture(st, `${tex.name}_normal`, tex.pbr?.normalPngBase64, samp),
+    mrTid: resolveAux(pre?.mrPng, tex.pbr?.metallicRoughnessPngBase64, 'mr'),
+    normalTid: resolveAux(pre?.normalPng, tex.pbr?.normalPngBase64, 'normal'),
   };
 };
 
@@ -182,7 +197,7 @@ export const resolveLod2FaceColor = (
   return base;
 };
 
-/** Encode ordered canonical textures + metallicRoughness + normal maps into GLB buffers. */
+/** Encode ordered canonical textures + metallicRoughness (ORMH) + normal maps into GLB buffers. */
 export const encodeOrderedGltfTextures = (
   ordered: readonly TextureAsset[],
   writer: GltfBinaryWriter,
@@ -201,9 +216,7 @@ export const encodeOrderedGltfTextures = (
   };
   for (const tex of ordered) {
     const pre = preEncoded?.get(tex.id);
-    const png = pre
-      ? pre.basePng
-      : encodeCanonicalPng(rasterizeTextureSpec(tex.width, tex.height, tex.raster!));
+    const png = resolveTextureBasePng(tex, pre)!;
     const sampIdx = ensureGltfSampler(samplers, resolveAssetTextureFilter(tex));
     texIndexById.set(tex.id, pushPng(png, tex.name, sampIdx));
     const mrBytes =
@@ -217,5 +230,12 @@ export const encodeOrderedGltfTextures = (
       (tex.pbr?.normalPngBase64 ? decodeBase64Bytes(tex.pbr.normalPngBase64) : undefined);
     if (nBytes) normalTexIndexById.set(tex.id, pushPng(nBytes, `${tex.name}_normal`, sampIdx));
   }
-  return { images, samplers, gltfTextures, texIndexById, mrTexIndexById, normalTexIndexById };
+  return {
+    images,
+    samplers,
+    gltfTextures,
+    texIndexById,
+    mrTexIndexById,
+    normalTexIndexById,
+  };
 };

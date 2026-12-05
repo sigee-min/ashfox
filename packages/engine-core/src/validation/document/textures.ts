@@ -225,7 +225,7 @@ const validateTexturePbr = (value: unknown, path: string, context: ContractConte
     value,
     path,
     ['roughness', 'metallic'],
-    ['metallicRoughnessPngBase64', 'normalPngBase64', 'normalScale'],
+    ['baseColorPngBase64', 'metallicRoughnessPngBase64', 'normalPngBase64', 'normalScale'],
     context,
   );
   if (!pbr) return;
@@ -236,6 +236,9 @@ const validateTexturePbr = (value: unknown, path: string, context: ContractConte
   expectFiniteNumber(pbr.metallic, `${path}.metallic`, context);
   if (typeof pbr.metallic === 'number' && (pbr.metallic < 0 || pbr.metallic > 1)) {
     reject(context, `${path}.metallic`, `${path}.metallic must be between 0 and 1.`);
+  }
+  if (hasOwn(pbr, 'baseColorPngBase64')) {
+    expectString(pbr.baseColorPngBase64, `${path}.baseColorPngBase64`, context);
   }
   if (hasOwn(pbr, 'metallicRoughnessPngBase64')) {
     expectString(pbr.metallicRoughnessPngBase64, `${path}.metallicRoughnessPngBase64`, context);

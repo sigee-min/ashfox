@@ -60,10 +60,18 @@ const cropRgba = (src: Uint8Array, srcW: number, w: number, h: number): Uint8Arr
   return out;
 };
 
-const extractSlice = (tex: TextureAsset, cropHalf: boolean): SourceRgbaSlice | undefined => {
+const decodeBaseSlice = (tex: TextureAsset): Uint8Array | undefined => {
+  if (tex.pbr?.baseColorPngBase64) {
+    return decodePngBase64Rgba(tex.pbr.baseColorPngBase64)?.rgba;
+  }
   if (!tex.raster) return undefined;
   const canonical = rasterizeTextureSpec(tex.width, tex.height, tex.raster);
-  const fullBase = canonicalRgbaBackingBuffer(canonical.rgba) ?? canonical.rgba.copy();
+  return canonicalRgbaBackingBuffer(canonical.rgba) ?? canonical.rgba.copy();
+};
+
+const extractSlice = (tex: TextureAsset, cropHalf: boolean): SourceRgbaSlice | undefined => {
+  const fullBase = decodeBaseSlice(tex);
+  if (!fullBase) return undefined;
   const w = cropHalf ? Math.max(1, Math.floor(tex.width / 2)) : tex.width;
   const h = cropHalf ? Math.max(1, Math.floor(tex.height / 2)) : tex.height;
   const mrDec = tex.pbr?.metallicRoughnessPngBase64

@@ -194,7 +194,7 @@ const emitWallSillRail = (
   );
 };
 
-export const roomWallSpan = (
+const roomWallSpan = (
   r: StructureRoomMeta,
   dir: CardinalFacing,
 ): {

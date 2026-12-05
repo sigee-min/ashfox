@@ -17,11 +17,7 @@ import {
   applyCurvaturePbr,
   bakeChartCurvatureMask,
 } from '../../src/textures/curvature';
-import {
-  grainHeightOffset,
-  patternHeightOffset,
-  synthesizeNormalMapPngBase64,
-} from '../../src/textures/normalMap';
+import { grainHeightOffset, synthesizeNormalMapPngBase64 } from '../../src/textures/normalMap';
 import { hexToOklch } from '../../src/textures/oklch';
 import { testStructureSource } from '../support/structuresource';
 
@@ -166,12 +162,6 @@ const testGrainAndPatternHeightDiversity = (): void => {
     ),
   );
   assert.equal(signatures.size, grains.length);
-  const patterns = ['brick', 'plank', 'tile', 'seam'] as const;
-  for (const p of patterns) {
-    const groove = patternHeightOffset(0, 0, 16, 16, p);
-    const body = patternHeightOffset(2, 2, 16, 16, p);
-    assert.ok(groove < body, `pattern ${p} groove must sit lower than body`);
-  }
 };
 
 const testCurvatureAndBentAo = (): void => {

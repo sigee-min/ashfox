@@ -53,7 +53,9 @@ export const PBR_OCCLUSION_STRENGTH = 1;
 export interface TexturePbrMaterial {
   readonly roughness: number;
   readonly metallic: number;
-  /** Synthesized MetallicRoughness + baked AO PNG (R=AO, G=roughness, B=metallic). */
+  /** Synthesized sRGB RGBA8 BaseColor PNG for procedural 128px surfaces. */
+  readonly baseColorPngBase64?: string;
+  /** Synthesized ORMH texture PNG (R=AO, G=roughness, B=metallic, A=height). */
   readonly metallicRoughnessPngBase64?: string;
   /** Synthesized OpenGL/glTF tangent-space normal map PNG (RGB around 128,128,255). */
   readonly normalPngBase64?: string;

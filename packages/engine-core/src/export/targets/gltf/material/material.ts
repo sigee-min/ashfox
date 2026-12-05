@@ -44,6 +44,7 @@ export const buildGltfMaterial = (
   const normalInfo = policy.unlit
     ? undefined
     : buildTexInfo(textures.normal, ext, policy.normalScale);
+  const extras = policy.blendMode ? { ashfoxBlendMode: policy.blendMode } : undefined;
   const texInfo = { index: textures.base, ...(ext ? { extensions: ext } : {}) };
   const emissive = policy.emissiveFactor;
   return {
@@ -64,7 +65,7 @@ export const buildGltfMaterial = (
     ...(policy.alphaCutoff !== undefined ? { alphaCutoff: policy.alphaCutoff } : {}),
     ...(policy.doubleSided ? { doubleSided: true } : {}),
     ...(policy.unlit ? { extensions: { KHR_materials_unlit: {} } } : {}),
-    ...(policy.blendMode ? { extras: { ashfoxBlendMode: policy.blendMode } } : {}),
+    ...(extras ? { extras } : {}),
   };
 };
 

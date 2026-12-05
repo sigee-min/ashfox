@@ -38,7 +38,7 @@ const blitLayerSlice = (
       255,
       Math.round(s.roughness * 255),
       Math.round(s.metallic * 255),
-      255,
+      128,
     ];
     blitAtlasAuxChannel(mrRgba, w, s.mr, p, STRUCT_ATLAS_PAD, fallback);
   }

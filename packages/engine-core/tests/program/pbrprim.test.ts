@@ -14,7 +14,8 @@ import {
   type DirectoryFile,
 } from '../../src';
 
-import { classifyStructureTilePbr } from '../../src/compiler/structure/tiles/tilePbr';
+import { tileSemantics } from '../../src/compiler/structure/tiles/tileSemantics';
+import { synthesizeProceduralStructureTile } from '../../src/textures/procedural/structure';
 import { testStructureSource } from '../support/structuresource';
 
 const loadStdLibs = (): Map<string, string> => {
@@ -355,12 +356,12 @@ const walkAshfoxFiles = (rootDir: string, base: string): DirectoryFile[] => {
 };
 
 const testStructureTilePbr = async (): Promise<void> => {
-  assert.equal(classifyStructureTilePbr('iron_block').metallic > 0.8, true);
-  assert.equal(classifyStructureTilePbr('glass').roughness < 0.2, true);
-  assert.throws(() => classifyStructureTilePbr('water'), /no semantics/);
-  assert.equal(classifyStructureTilePbr('polished_andesite').materialClass, 'polished_stone');
-  assert.equal(classifyStructureTilePbr('oak_planks').materialClass, 'wood');
-  assert.equal(classifyStructureTilePbr('plaster_white').materialClass, 'plaster');
+  assert.equal(synthesizeProceduralStructureTile('iron_block', 128, 1, 0).metallic[0]! > 0.8, true);
+  assert.equal(synthesizeProceduralStructureTile('glass', 128, 1, 0).roughness[0]! < 0.2, true);
+  assert.throws(() => tileSemantics('water'), /no semantics/);
+  assert.equal(tileSemantics('polished_andesite').pbr, 'polished_stone');
+  assert.equal(tileSemantics('oak_planks').pbr, 'wood');
+  assert.equal(tileSemantics('plaster_white').pbr, 'plaster');
 
   const dir = path.resolve(__dirname, '../../../../showcase');
   const cfg = fs.readFileSync(path.join(dir, '.ashfoxworkspace'), 'utf8');
