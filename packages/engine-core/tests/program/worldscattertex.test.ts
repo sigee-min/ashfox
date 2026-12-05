@@ -374,6 +374,52 @@ const run = async (): Promise<void> => {
     assert.ok(maxSlope >= 0.08, `${role} normal relief ${maxSlope.toFixed(3)} must be >= 0.08`);
   }
 
+  // Permanent CI gate: zero floating trunk gaps or detached leaves (100% 6-face connectivity from y=0).
+  const dirs6 = [
+    [1, 0, 0],
+    [-1, 0, 0],
+    [0, 1, 0],
+    [0, -1, 0],
+    [0, 0, 1],
+    [0, 0, -1],
+  ] as const;
+  for (const asset of [
+    'oak_tree',
+    'pine_tree',
+    'birch_tree',
+    'palm_tree',
+    'dead_tree',
+    'berry_shrub',
+  ]) {
+    for (let s = 1; s <= 4; s += 1) {
+      const grid = buildSpeciesGrid(asset, createRng(hashString(`${asset}:${s}`)));
+      const seen = new Set<string>();
+      const queue: [number, number, number][] = [];
+      for (const k of grid.cells.keys()) {
+        const [x, y, z] = k.split(',').map(Number) as [number, number, number];
+        if (y === 0) {
+          seen.add(k);
+          queue.push([x, y, z]);
+        }
+      }
+      for (let i = 0; i < queue.length; i += 1) {
+        const [cx, cy, cz] = queue[i]!;
+        for (const [dx, dy, dz] of dirs6) {
+          const nk = `${cx + dx},${cy + dy},${cz + dz}`;
+          if (grid.cells.has(nk) && !seen.has(nk)) {
+            seen.add(nk);
+            queue.push([cx + dx, cy + dy, cz + dz]);
+          }
+        }
+      }
+      assert.equal(seen.size, grid.cells.size, `${asset}#${s} has floating disconnected voxels`);
+      assert.ok(
+        grid.cells.size >= (asset === 'dead_tree' ? 20 : 40),
+        `${asset}#${s} missing crown`,
+      );
+    }
+  }
+
   console.log(
     'worldscattertex: all forest + village scatter GLBs carry valid UVs, tangents, and shared PBR atlas',
   );

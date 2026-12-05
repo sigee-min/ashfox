@@ -2,16 +2,21 @@ import { srgb, type SrgbRgb } from '../../../../textures/colorSpace';
 import {
   DEAD_BARK,
   MARKER_WOOD,
+  OAK_BARK,
+  PALM_BARK,
   ROCK_MOSS,
+  addRootFlare,
   buildBirchTree,
-  buildConifer,
   buildDeadTree,
   buildOakTree,
-  buildPalm,
-  buildShrub,
+  fillBlobs,
+  foliagePaint,
+  pruneDisconnected,
   setCell,
   shade,
+  stepToward,
   voxelKey,
+  type Blob,
   type PropCell,
   type VoxelGrid,
 } from './worldPropTrees';
@@ -51,6 +56,120 @@ const buildMarker = (rng: () => number): VoxelGrid => {
     }
   }
   return { size: 0.3, cells };
+};
+
+const buildConifer = (rng: () => number, leaf: SrgbRgb, tip: SrgbRgb): VoxelGrid => {
+  const cells = new Map<string, PropCell>();
+  addRootFlare(cells, 'prop_bark', OAK_BARK, rng, 4);
+  for (let y = 1; y <= 19; y += 1) {
+    setCell(cells, 0, y, 0, 'prop_bark', shade(OAK_BARK, 0.92 + rng() * 0.14));
+    if (y <= 2) setCell(cells, 1, y, 0, 'prop_bark', shade(OAK_BARK, 0.9 + rng() * 0.14));
+  }
+  const paint = foliagePaint(rng, 'prop_leaf_needle', leaf, tip);
+  for (let t = 0; t < 6; t += 1) {
+    const y0 = 4 + t * 2.55;
+    const radius = 4.3 - t * 0.62;
+    const blobs: Blob[] = [
+      { cx: 0, cy: y0 + 0.7, cz: 0, rx: radius * 0.78, ry: 1.3, rz: radius * 0.78 },
+    ];
+    const spokes = t < 4 ? 5 : 4;
+    for (let s = 0; s < spokes; s += 1) {
+      const a = (s / spokes) * Math.PI * 2 + t * 0.55 + rng() * 0.25;
+      blobs.push({
+        cx: Math.cos(a) * radius * 0.58,
+        cy: y0 + 0.15,
+        cz: Math.sin(a) * radius * 0.58,
+        rx: Math.max(1.1, radius * 0.52),
+        ry: 0.95,
+        rz: Math.max(1.1, radius * 0.52),
+      });
+    }
+    fillBlobs(cells, blobs, rng, paint, 0.3);
+  }
+  for (const [dx, dz] of [
+    [0, 0],
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ] as const) {
+    setCell(cells, dx, 19, dz, 'prop_leaf_needle', paint().tint);
+  }
+  setCell(cells, 0, 20, 0, 'prop_leaf_needle', paint().tint);
+  setCell(cells, 0, 21, 0, 'prop_leaf_needle', paint().tint);
+  pruneDisconnected(cells);
+  return { size: 0.55, cells };
+};
+
+const addPalmFrond = (
+  cells: Map<string, PropCell>,
+  lean: number,
+  angle: number,
+  paint: () => PropCell,
+): void => {
+  const [ca, sa] = [Math.cos(angle), Math.sin(angle)];
+  const [px, pz] = [-sa, ca];
+  let [cx, cy, cz] = [lean, 14, 0];
+  for (let s = 1; s <= 7; s += 1) {
+    const [tx, tz] = [Math.round(lean + ca * s), Math.round(sa * s)];
+    const ty = 14 + (s <= 2 ? 1 : 0) - Math.floor(((s - 1) * (s - 1)) / 8);
+    while (cx !== tx || cz !== tz || cy !== ty) {
+      if (cx !== tx) cx = stepToward(cx, tx);
+      else if (cz !== tz) cz = stepToward(cz, tz);
+      else cy = stepToward(cy, ty);
+      setCell(cells, cx, cy, cz, 'prop_leaf_frond', paint().tint);
+    }
+    if (s >= 2 && s <= 5) {
+      setCell(cells, Math.round(cx + px), cy, Math.round(cz + pz), 'prop_leaf_frond', paint().tint);
+    }
+  }
+};
+
+const buildPalm = (rng: () => number, leaf: SrgbRgb, tip: SrgbRgb): VoxelGrid => {
+  const cells = new Map<string, PropCell>();
+  addRootFlare(cells, 'prop_bark', PALM_BARK, rng, 3);
+  let lean = 0;
+  for (let y = 1; y <= 14; y += 1) {
+    if (y > 4 && y % 3 === 0) {
+      setCell(cells, lean, y, 0, 'prop_bark', shade(PALM_BARK, y % 2 ? 0.92 : 1.04));
+      lean += 1;
+    }
+    setCell(cells, lean, y, 0, 'prop_bark', shade(PALM_BARK, y % 2 ? 0.92 : 1.04));
+    if (y <= 4) setCell(cells, 0, y, 1, 'prop_bark', shade(PALM_BARK, 0.92));
+  }
+  const paint = foliagePaint(rng, 'prop_leaf_frond', leaf, tip);
+  for (let f = 0; f < 7; f += 1) {
+    addPalmFrond(cells, lean, (f / 7) * Math.PI * 2 + rng() * 0.35, paint);
+  }
+  pruneDisconnected(cells);
+  return { size: 0.55, cells };
+};
+
+const buildShrub = (
+  rng: () => number,
+  leaf: SrgbRgb,
+  tip: SrgbRgb,
+  berries: boolean,
+): VoxelGrid => {
+  const cells = new Map<string, PropCell>();
+  setCell(cells, 0, 0, 0, 'prop_bark', OAK_BARK);
+  setCell(cells, 0, 1, 0, 'prop_bark', OAK_BARK);
+  const paint = foliagePaint(rng, 'prop_leaf_broad', leaf, tip);
+  const blobs: Blob[] = [
+    { cx: 0, cy: 1.8, cz: 0, rx: 2.7, ry: 1.8, rz: 2.5 },
+    { cx: 1.6, cy: 1.3, cz: -0.9, rx: 1.9, ry: 1.3, rz: 1.8 },
+    { cx: -1.4, cy: 1.4, cz: 1.1, rx: 1.7, ry: 1.2, rz: 1.7 },
+  ];
+  fillBlobs(
+    cells,
+    blobs,
+    rng,
+    () =>
+      berries && rng() < 0.09 ? { role: 'prop_leaf_broad', tint: srgb(0.76, 0.18, 0.24) } : paint(),
+    0.26,
+  );
+  pruneDisconnected(cells);
+  return { size: 0.32, cells };
 };
 
 export { voxelKey, type PropCell, type VoxelGrid };

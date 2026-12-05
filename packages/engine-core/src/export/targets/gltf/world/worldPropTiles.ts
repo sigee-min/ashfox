@@ -48,22 +48,22 @@ const hash2d = (x: number, y: number, seed: number): number => {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
 
-/** High-contrast vertical bark plates separated by deep fissures (lum 0.50..1.00). */
+/** Natural vertical bark plates separated by staggered vertical fissures (lum 0.50..0.98). */
 const sampleBark: PropTexelFn = (x, y, n) => {
-  const [u, v] = [x / n, y / n];
-  const warp = Math.sin(v * Math.PI * 4) * 0.35 + Math.sin(v * Math.PI * 8 + 1.1) * 0.14;
-  const ridge = Math.sin((u * 6 + warp) * Math.PI * 2);
-  const plateBreak = (x + (y >> 4) * 4) % 8 === 0 && (y + (x >> 3) * 3) % 16 < 11;
-  const grain = (hash2d(x, y >> 1, 11) - 0.5) * 0.08;
-  if (plateBreak || ridge < -0.45) {
-    return { lum: 0.5, height: 0.06, roughness: 0.96 };
+  const band = Math.floor((x + 1) / 5);
+  const offset = (band * 5) % 12;
+  const col = (x + (Math.floor((y + offset) / 10) % 2 === 0 ? 0 : 1)) % 5;
+  const crossGap = (y + offset) % 10 === 0 && col <= 2;
+  const grain = (hash2d(x, y >> 2, 11) - 0.5) * 0.1;
+  if (col === 0 || crossGap) {
+    return { lum: 0.5, height: 0.08, roughness: 0.96 };
   }
-  const t = clamp((ridge + 0.45) / 1.45, 0, 1);
-  const crest = Math.pow(t, 0.72);
+  const bevel = col === 1 ? 0.18 : col === 4 ? -0.06 : 0.04;
+  const plate = 0.76 + bevel + grain + Math.sin((y / n) * Math.PI * 2 + band) * 0.03;
   return {
-    lum: clamp(0.68 + crest * 0.31 + grain, 0.54, 1),
-    height: 0.25 + crest * 0.72,
-    roughness: 0.92 - crest * 0.14,
+    lum: clamp(plate, 0.56, 0.98),
+    height: clamp(0.45 + bevel * 2.2 + grain, 0.18, 0.96),
+    roughness: clamp(0.88 - bevel * 0.6, 0.72, 0.94),
   };
 };
 
