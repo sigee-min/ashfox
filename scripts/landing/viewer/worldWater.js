@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import {
+  DEFAULT_ASHFOX_SETTINGS,
   WORLD_WATER_FRAGMENT_GLSL,
   WORLD_WATER_VERTEX_GLSL,
 } from '../../../packages/engine-core/src/index.ts';
+
+const WATER_DEFAULTS = DEFAULT_ASHFOX_SETTINGS.water;
 
 const isWaterMesh = (obj) => {
   if (!obj.isMesh) return false;
@@ -54,20 +57,28 @@ export const mountWorldWater = (root, initialStyle = 'realistic_stylized') => {
             uTime: { value: 0 },
             uMode: { value: style === 'voxel_block' ? 1 : 0 },
             uFlowSpeed: {
-              value: typeof exportedWater?.flowSpeed === 'number' ? exportedWater.flowSpeed : 1.0,
+              value:
+                typeof exportedWater?.flowSpeed === 'number'
+                  ? exportedWater.flowSpeed
+                  : WATER_DEFAULTS.flowSpeed,
             },
             uClarity: {
-              value: typeof exportedWater?.clarity === 'number' ? exportedWater.clarity : 0.7,
+              value:
+                typeof exportedWater?.clarity === 'number'
+                  ? exportedWater.clarity
+                  : WATER_DEFAULTS.clarity,
             },
             uFoamStrength: {
               value:
-                typeof exportedWater?.foamStrength === 'number' ? exportedWater.foamStrength : 0.65,
+                typeof exportedWater?.foamStrength === 'number'
+                  ? exportedWater.foamStrength
+                  : WATER_DEFAULTS.foamStrength,
             },
             uCausticsStrength: {
               value:
                 typeof exportedWater?.causticsStrength === 'number'
                   ? exportedWater.causticsStrength
-                  : 0.45,
+                  : WATER_DEFAULTS.causticsStrength,
             },
             uHasRippleMap: { value: rippleMap ? 1 : 0 },
             uRippleMap: { value: rippleMap },
@@ -107,8 +118,12 @@ export const mountWorldWater = (root, initialStyle = 'realistic_stylized') => {
       if (env.fogColor) u.uFogColor.value.copy(env.fogColor);
       if (typeof env.fogDensity === 'number') u.uFogDensity.value = env.fogDensity;
       if ('envMap' in env) {
-        u.uEnvMap.value = env.envMap ?? null;
-        u.uHasEnvMap.value = env.envMap ? 1 : 0;
+        const eqEnv =
+          env.envMap && env.envMap.mapping === THREE.EquirectangularReflectionMapping
+            ? env.envMap
+            : null;
+        u.uEnvMap.value = eqEnv;
+        u.uHasEnvMap.value = eqEnv ? 1 : 0;
       }
     },
     dispose: () => {

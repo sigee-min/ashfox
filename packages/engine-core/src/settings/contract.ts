@@ -1,4 +1,5 @@
 import { deepFreeze } from '../immutable';
+import { WORLD_WATER_TUNING } from './waterTuning';
 
 export type BlockTilePx = 16 | 32 | 64;
 export type WaterStyleMode = 'realistic_stylized' | 'voxel_block';
@@ -80,11 +81,11 @@ export const DEFAULT_ASHFOX_SETTINGS: AshfoxSettings = deepFreeze({
     uvRotateGround: true,
   },
   water: {
-    style: 'realistic_stylized',
-    flowSpeed: 1.0,
-    clarity: 0.7,
-    foamStrength: 0.65,
-    causticsStrength: 0.45,
+    style: WORLD_WATER_TUNING.defaultStyle,
+    flowSpeed: WORLD_WATER_TUNING.defaultFlowSpeed,
+    clarity: WORLD_WATER_TUNING.defaultClarity,
+    foamStrength: WORLD_WATER_TUNING.defaultFoamStrength,
+    causticsStrength: WORLD_WATER_TUNING.defaultCausticsStrength,
   },
   audit: {
     maxBlockColors: 6,

@@ -16,3 +16,4 @@ export {
   resolveSettingsValue,
   validateSettingsLayer,
 } from './resolve';
+export { WORLD_WATER_TUNING, formatShaderFloat } from './waterTuning';

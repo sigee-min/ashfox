@@ -1,4 +1,8 @@
-import { DEFAULT_ASHFOX_SETTINGS } from '../../settings';
+import { DEFAULT_ASHFOX_SETTINGS, WORLD_WATER_TUNING, formatShaderFloat } from '../../settings';
+
+const T = WORLD_WATER_TUNING;
+const f = formatShaderFloat;
+const FOAM_RGB = T.foamColor.map(f).join(', ');
 
 /**
  * Unity URP/Built-in HLSL water shader (`Ashfox/WorldWater`) implementing parity with Three.js & Godot:
@@ -143,23 +147,31 @@ export const CS_WORLD_WATER_SHADER = `Shader "Ashfox/WorldWater"
             void sampleFlowNormals(float2 uvCoord, float2 worldXZ, float2 flowVec, float t, out float3 outSurfN, out float3 outSparkleN)
             {
                 float speed = length(flowVec);
-                float flowMix = smoothstep(0.02, 0.35, speed);
-                float2 advVec = lerp(float2(0.22, -0.15), flowVec, flowMix);
-                float p0 = frac(t * 0.42);
+                float flowMix = smoothstep(0.02, 0.25, speed);
+                float2 flowDir = speed > 0.02 ? flowVec / speed : normalize(float2(0.83, -0.56));
+                float2 flowPerp = float2(-flowDir.y, flowDir.x);
+                float2 advVec = lerp(flowDir * 0.24, flowVec, flowMix);
+                float p0 = frac(t * ${f(T.flowPhaseRate)});
                 float p1 = frac(p0 + 0.5);
                 float blend = abs(2.0 * p0 - 1.0);
-                float2 uvA = uvCoord - advVec * (p0 * 0.32);
-                float2 uvB = uvCoord - advVec * (p1 * 0.32) + float2(0.37, 0.61);
+                float2 uvA = uvCoord - advVec * (p0 * 0.85);
+                float2 uvB = uvCoord - advVec * (p1 * 0.85) + float2(0.37, 0.61);
                 float3 nA = UnpackNormal(tex2D(_RippleMap, uvA));
                 float3 nB = UnpackNormal(tex2D(_RippleMap, uvB));
                 float3 tn = normalize(lerp(nA, nB, blend));
 
-                float2 wA = worldXZ - advVec * (p0 * 2.2);
-                float2 wB = worldXZ - advVec * (p1 * 2.2) + float2(5.3, -3.7);
-                float2 procGrad = lerp(procWaveGrad(wA), procWaveGrad(wB), blend);
+                float along = dot(worldXZ, flowDir);
+                float across = dot(worldXZ, flowPerp);
+                float kx = lerp(1.0, ${f(T.flowAlongFreq)}, flowMix);
+                float ky = lerp(1.0, ${f(T.flowAcrossFreq)}, flowMix);
+                float stride = lerp(2.4, ${f(T.flowStrideMeters)}, flowMix);
+                float2 fA = float2((along - p0 * stride) * kx, across * ky);
+                float2 fB = float2((along - p1 * stride) * kx + 5.3, across * ky - 3.7);
+                float2 gFlow = lerp(procWaveGrad(fA), procWaveGrad(fB), blend);
+                float2 procGrad = flowDir * (gFlow.x * kx) + flowPerp * (gFlow.y * ky);
                 float capBoost = 1.0 + min(speed, 2.5) * 0.18;
-                outSurfN = normalize(float3(tn.x * 0.48 + procGrad.x * 0.14 * capBoost, 1.0, tn.y * 0.48 + procGrad.y * 0.14 * capBoost));
-                outSparkleN = normalize(float3(tn.x * 0.85 + procGrad.x * 0.28 * capBoost, 1.0, tn.y * 0.85 + procGrad.y * 0.28 * capBoost));
+                outSurfN = normalize(float3(tn.x * 0.48 + procGrad.x * 0.16 * capBoost, 1.0, tn.y * 0.48 + procGrad.y * 0.16 * capBoost));
+                outSparkleN = normalize(float3(tn.x * 0.85 + procGrad.x * 0.30 * capBoost, 1.0, tn.y * 0.85 + procGrad.y * 0.30 * capBoost));
             }
 
             fixed4 frag(v2f i) : SV_Target
@@ -192,13 +204,13 @@ export const CS_WORLD_WATER_SHADER = `Shader "Ashfox/WorldWater"
                 float3 body = lerp(deepCol, shallowCol, absorption);
 
                 float flowSpd = length(i.flow);
-                float p0 = frac(t * 0.42);
+                float p0 = frac(t * ${f(T.flowPhaseRate)});
                 float p1 = frac(p0 + 0.5);
                 float pBlend = abs(2.0 * p0 - 1.0);
                 float cA = causticPattern((worldXZ - i.flow * (p0 * 1.4)) * 0.45, t);
                 float cB = causticPattern((worldXZ - i.flow * (p1 * 1.4) + float2(3.1, 4.7)) * 0.45, t);
                 float caustics = lerp(cA, cB, pBlend);
-                body += float3(0.055, 0.14, 0.12) * caustics * smoothstep(3.2, 0.12, depth) * (1.0 - isVert) * (max(_CausticsStrength, 0.0) / 0.45);
+                body += float3(0.055, 0.14, 0.12) * caustics * smoothstep(3.2, 0.12, depth) * (1.0 - isVert) * (max(_CausticsStrength, 0.0) / ${f(T.defaultCausticsStrength)});
 
                 float3 V = normalize(_WorldSpaceCameraPos - i.worldPos);
                 float3 L = normalize(_SunDir.xyz);
@@ -227,28 +239,41 @@ export const CS_WORLD_WATER_SHADER = `Shader "Ashfox/WorldWater"
                 float specSparkle = a2Sparkle / max(3.14159 * d2 * d2, 0.0002);
                 col += _SunColor.rgb * (specBroad * max(dot(N, L), 0.0) * 0.14 + specSparkle * max(dot(NSparkle, L), 0.0) * 0.52);
 
-                float2 bA = worldXZ * 2.2 - i.flow * (p0 * 2.4);
-                float2 bB = (worldXZ + float2(4.1, -2.9)) * 2.2 - i.flow * (p1 * 2.4);
-                float sA = (valueNoise(bA) + valueNoise(bA + i.flow * 0.35) + valueNoise(bA + i.flow * 0.7)) / 3.0;
-                float sB = (valueNoise(bB) + valueNoise(bB + i.flow * 0.35) + valueNoise(bB + i.flow * 0.7)) / 3.0;
+                float2 flowDir = flowSpd > 0.02 ? i.flow / flowSpd : normalize(float2(0.83, -0.56));
+                float2 flowPerp = float2(-flowDir.y, flowDir.x);
+                float2 bA = float2((dot(worldXZ, flowDir) - p0 * ${f(T.flowStrideMeters)}) * ${f(T.streakAlongFreq)}, dot(worldXZ, flowPerp) * ${f(T.streakAcrossFreq)});
+                float2 bB = float2((dot(worldXZ + float2(4.1, -2.9), flowDir) - p1 * ${f(T.flowStrideMeters)}) * ${f(T.streakAlongFreq)}, dot(worldXZ + float2(4.1, -2.9), flowPerp) * ${f(T.streakAcrossFreq)});
+                float sA = (valueNoise(bA) + valueNoise(bA + float2(0.65, 0.12)) + valueNoise(bA + float2(1.3, -0.1))) / 3.0;
+                float sB = (valueNoise(bB) + valueNoise(bB + float2(0.65, 0.12)) + valueNoise(bB + float2(1.3, -0.1))) / 3.0;
                 float streakRaw = lerp(sA, sB, pBlend);
                 float streaks = smoothstep(0.54, 0.84, streakRaw) * smoothstep(0.05, 0.35, flowSpd) * (1.0 - isVert);
-                col += lerp(_HorizonColor.rgb, float3(0.65, 0.82, 0.92), 0.5) * streaks * 0.13;
+                col += lerp(_HorizonColor.rgb, float3(0.65, 0.82, 0.92), 0.5) * streaks * ${f(T.streakHighlightGain)};
 
-                float rapidIntensity = smoothstep(1.15, 2.2, flowSpd) * (1.0 - isVert);
-                float rapidCell = lerp(valueNoise(worldXZ * 2.8 - i.flow * (p0 * 2.2)), valueNoise((worldXZ + float2(3.7, 5.1)) * 2.8 - i.flow * (p1 * 2.2)), pBlend);
-                float rapidsFoam = rapidIntensity * smoothstep(0.36, 0.78, rapidCell * 0.6 + streakRaw * 0.5);
+                float fallMask = smoothstep(${f(T.fallVertMin)}, ${f(T.fallVertMax)}, isVert);
+                float surfSlope = length(surfN.xz) / max(abs(surfN.y), 0.001);
+                float rapidGate = max(smoothstep(${f(T.rapidsSlopeMin)}, ${f(T.rapidsSlopeMax)}, surfSlope), smoothstep(${f(T.rapidsFlowMin)}, ${f(T.rapidsFlowMax)}, flowSpd));
+                float rapidIntensity = rapidGate * (1.0 - fallMask);
+                float rapidCell = lerp(valueNoise(worldXZ * ${f(T.rapidsMacroFreq)} - i.flow * (p0 * 2.4)), valueNoise((worldXZ + float2(3.7, 5.1)) * ${f(T.rapidsMacroFreq)} - i.flow * (p1 * 2.4)), pBlend);
+                float rapidFine = valueNoise(worldXZ * ${f(T.rapidsDetailFreq)} - i.flow * (p0 * 3.1));
+                float rapidsFoam = rapidIntensity * smoothstep(${f(T.rapidsThresholdMin)}, ${f(T.rapidsThresholdMax)}, rapidCell * 0.65 + rapidFine * 0.35);
 
-                float shoreNoise = valueNoise(worldXZ * 2.6 + float2(t * 0.22, -t * 0.18)) * 0.6 + valueNoise(worldXZ * 5.8 - float2(t * 0.28, t * 0.21)) * 0.4;
-                float shorePulse = 0.12 * sin(t * 2.2 + shoreNoise * 4.2);
-                float shoreFoam = (1.0 - smoothstep(0.0, 0.44, depth)) * smoothstep(0.36, 0.72, shoreNoise + (0.24 - depth * 0.55) + shorePulse);
-                float fallFoam = isVert * 0.35 * (0.4 + 0.6 * smoothstep(0.25, 0.82, sin(i.uv.y * 12.0 - t * 5.2 + shoreNoise * 2.2)));
-                float foam = saturate(max(max(shoreFoam, rapidsFoam * 0.92), max(fallFoam * 0.85, streaks * 0.16)) * (max(_FoamStrength, 0.0) / 0.65));
-                if (voxel > 0.5) foam = step(0.45, foam) * 0.85;
-                col = lerp(col, float3(0.84, 0.92, 0.98), foam * 0.86);
+                float shoreBand = 1.0 - smoothstep(0.0, ${f(T.shoreFoamMaxDepth)}, depth);
+                float shoreN1 = valueNoise(worldXZ * ${f(T.shoreMacroFreq)} + float2(t * 0.22, -t * 0.18));
+                float shoreN2 = valueNoise(worldXZ * ${f(T.shoreDetailFreq)} - float2(t * 0.34, t * 0.27));
+                float shoreLace = shoreN1 * 0.52 + shoreN2 * 0.48;
+                float shorePulse = ${f(T.shorePulseAmp)} * sin(t * 1.9 + shoreN1 * 5.0);
+                float shoreEdge = (1.0 - saturate(depth / ${f(T.shoreFoamMaxDepth)})) * ${f(T.shoreEdgeBias)};
+                float shoreFoam = shoreBand * smoothstep(${f(T.shoreThresholdMin)}, ${f(T.shoreThresholdMax)}, shoreLace + shoreEdge + shorePulse);
 
-                float baseAlpha = clamp(lerp(0.34, 0.93, 1.0 - absorption.r) + (0.7 - saturate(_Clarity)) * 0.34, 0.22, 0.96);
-                float alpha = max(baseAlpha, foam * 0.92);
+                float fallWave = smoothstep(0.35, 0.86, sin(i.uv.y * 14.0 - t * 5.2 + shoreN1 * 3.0) * 0.5 + 0.5);
+                float fallFoam = fallMask * (${f(T.fallBaseWeight)} + ${f(T.fallStreakWeight)} * fallWave * shoreN2);
+                float foamScale = max(_FoamStrength, 0.0) / ${f(T.defaultFoamStrength)};
+                float foam = saturate(max(max(shoreFoam, rapidsFoam), fallFoam) * foamScale);
+                if (voxel > 0.5) foam = step(${f(T.voxelFoamThreshold)}, foam) * ${f(T.voxelFoamScale)};
+                col = lerp(col, float3(${FOAM_RGB}), foam * ${f(T.peakFoamOpacity)});
+
+                float baseAlpha = clamp(lerp(0.34, 0.93, 1.0 - absorption.r) + (${f(T.defaultClarity)} - saturate(_Clarity)) * 0.34, 0.22, 0.96);
+                float alpha = max(baseAlpha, foam * ${f(T.foamAlphaBoostMax)});
                 return fixed4(col, alpha);
             }
             ENDHLSL

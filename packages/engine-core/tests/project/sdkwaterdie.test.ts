@@ -11,6 +11,40 @@ import {
   generateRuntimeSdk,
   type SdkManifestInput,
 } from '../../src';
+import { WORLD_WATER_TUNING, formatShaderFloat } from '../../src/settings';
+
+const smoothstep = (edge0: number, edge1: number, x: number): number => {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+};
+
+const evalRestrainedFoam = (
+  depth: number,
+  flowSpd: number,
+  surfSlope: number,
+  isVert: number,
+  foamStrength = WORLD_WATER_TUNING.defaultFoamStrength,
+  shoreLace = 0.7,
+  rapidNoise = 0.7,
+): { readonly foam: number; readonly opacity: number } => {
+  const T = WORLD_WATER_TUNING;
+  const fallMask = smoothstep(T.fallVertMin, T.fallVertMax, isVert);
+  const rapidGate = Math.max(
+    smoothstep(T.rapidsSlopeMin, T.rapidsSlopeMax, surfSlope),
+    smoothstep(T.rapidsFlowMin, T.rapidsFlowMax, flowSpd),
+  );
+  const rapidIntensity = rapidGate * (1 - fallMask);
+  const rapidsFoam =
+    rapidIntensity * smoothstep(T.rapidsThresholdMin, T.rapidsThresholdMax, rapidNoise);
+  const shoreBand = 1 - smoothstep(0, T.shoreFoamMaxDepth, depth);
+  const shoreEdge = (1 - Math.max(0, Math.min(1, depth / T.shoreFoamMaxDepth))) * T.shoreEdgeBias;
+  const shoreFoam =
+    shoreBand * smoothstep(T.shoreThresholdMin, T.shoreThresholdMax, shoreLace + shoreEdge);
+  const fallFoam = fallMask * (T.fallBaseWeight + T.fallStreakWeight * 0.5);
+  const foamScale = Math.max(foamStrength, 0) / T.defaultFoamStrength;
+  const foam = Math.max(0, Math.min(1, Math.max(shoreFoam, rapidsFoam, fallFoam) * foamScale));
+  return { foam, opacity: foam * T.peakFoamOpacity };
+};
 
 const MANIFEST: SdkManifestInput = {
   name: 'lifecycle_water_demo',
@@ -109,6 +143,53 @@ const run = async (): Promise<void> => {
   assert.match(WORLD_WATER_VERTEX_GLSL, /shoreDamp/);
   assert.match(WORLD_WATER_VERTEX_GLSL, /_water_depth/);
 
+  // Cross-engine tuning authority & restrained foam CI gates
+  assert.ok(Object.isFrozen(WORLD_WATER_TUNING), 'WORLD_WATER_TUNING must be frozen');
+  assert.ok(WORLD_WATER_TUNING.shoreFoamMaxDepth <= 0.14, 'shoreFoamMaxDepth <= 0.14');
+  assert.ok(WORLD_WATER_TUNING.peakFoamOpacity <= 0.3, 'peakFoamOpacity <= 0.30');
+  assert.ok(WORLD_WATER_TUNING.rapidsSlopeMin >= 0.18, 'rapidsSlopeMin >= 0.18');
+  assert.ok(
+    WORLD_WATER_TUNING.flowStrideMeters >= 6 && WORLD_WATER_TUNING.flowStrideMeters <= 8,
+    '6-8m flow stride',
+  );
+  assert.ok(WORLD_WATER_TUNING.foamAlphaBoostMax < 0.5, 'foam alpha boost restrained');
+
+  // Calm flat deep water (ocean/lakes/flat rivers) MUST yield foam === 0
+  assert.equal(evalRestrainedFoam(0.5, 0, 0, 0).foam, 0, 'calm lake/ocean has zero foam');
+  assert.equal(
+    evalRestrainedFoam(0.2, 0, 0, 0, 2.0).foam,
+    0,
+    'deep water ignores foamStrength boost',
+  );
+  assert.equal(evalRestrainedFoam(0.5, 1.0, 0, 0).foam, 0, 'flat gentle river has zero foam');
+  assert.equal(
+    evalRestrainedFoam(0.5, 1.4, 0.12, 0).foam,
+    0,
+    'sub-threshold river slope has zero foam',
+  );
+  const shoreResult = evalRestrainedFoam(
+    0.02,
+    0,
+    0,
+    0,
+    WORLD_WATER_TUNING.defaultFoamStrength,
+    0.85,
+  );
+  assert.ok(shoreResult.foam > 0 && shoreResult.opacity <= WORLD_WATER_TUNING.peakFoamOpacity);
+
+  // Equirectangular envMap gating across Three SDK source & landing viewer
+  const repoRoot = path.resolve(__dirname, '../../../..');
+  const threeWaterSrc = fs.readFileSync(
+    path.join(repoRoot, 'packages/engine-core/src/sdk/three/worldWater.ts'),
+    'utf8',
+  );
+  const landingWaterSrc = fs.readFileSync(
+    path.join(repoRoot, 'scripts/landing/viewer/worldWater.js'),
+    'utf8',
+  );
+  assert.match(threeWaterSrc, /THREE\.EquirectangularReflectionMapping/);
+  assert.match(landingWaterSrc, /THREE\.EquirectangularReflectionMapping/);
+
   const unityFiles = generateRuntimeSdk('unity', MANIFEST);
   const csActor = unityFiles.find((f) => f.fileName === 'AshfoxAssetActor.cs')!.content;
   const csWorld = unityFiles.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
@@ -145,6 +226,40 @@ const run = async (): Promise<void> => {
   assert.match(gdWaterShader, /rapids_foam/);
   assert.match(gdWaterShader, /mix\(c_a,\s*c_b,\s*p_blend\)/);
   assert.match(gdWaterShader, /void vertex\(\)/);
+
+  // All 3 engine shaders interpolate constants from WORLD_WATER_TUNING and never feed streaks into foam
+  for (const [name, shaderSrc] of [
+    ['three', WORLD_WATER_FRAGMENT_GLSL],
+    ['unity', csWaterShader],
+    ['godot', gdWaterShader],
+  ] as const) {
+    for (const val of [
+      WORLD_WATER_TUNING.shoreFoamMaxDepth,
+      WORLD_WATER_TUNING.shoreMacroFreq,
+      WORLD_WATER_TUNING.shoreDetailFreq,
+      WORLD_WATER_TUNING.rapidsSlopeMin,
+      WORLD_WATER_TUNING.rapidsFlowMin,
+      WORLD_WATER_TUNING.peakFoamOpacity,
+      WORLD_WATER_TUNING.foamAlphaBoostMax,
+      WORLD_WATER_TUNING.voxelFoamThreshold,
+      WORLD_WATER_TUNING.voxelFoamScale,
+      WORLD_WATER_TUNING.flowStrideMeters,
+      WORLD_WATER_TUNING.flowAlongFreq,
+      WORLD_WATER_TUNING.flowAcrossFreq,
+      WORLD_WATER_TUNING.streakAlongFreq,
+      WORLD_WATER_TUNING.streakAcrossFreq,
+    ]) {
+      assert.ok(
+        shaderSrc.includes(formatShaderFloat(val)),
+        `${name} shader must interpolate ${formatShaderFloat(val)} from WORLD_WATER_TUNING`,
+      );
+    }
+    assert.doesNotMatch(
+      shaderSrc,
+      /streaks\s*\*\s*0\.16/,
+      `${name} must not feed streaks into foam`,
+    );
+  }
 
   const { mod, cleanup } = await compileThreeSdk();
   try {
@@ -222,6 +337,23 @@ const run = async (): Promise<void> => {
     world.setWaterStyle('voxel_block');
     assert.equal(world.waterStyle, 'voxel_block');
     assert.equal(shaderWaterMat.uniforms.uMode!.value, 1);
+
+    // PMREM CubeUV textures must NEVER bind to uEnvMap; only EquirectangularReflectionMapping binds
+    const cubeUvTex = new THREE.DataTexture(new Uint8Array([255, 0, 255, 255]), 1, 1);
+    cubeUvTex.mapping = THREE.CubeUVReflectionMapping;
+    mod.updateAshfoxWaterEnv(shaderWaterMat, cubeUvTex);
+    assert.equal(shaderWaterMat.uniforms.uHasEnvMap!.value, 0);
+    assert.equal(shaderWaterMat.uniforms.uEnvMap!.value, null);
+
+    const eqTex = new THREE.DataTexture(new Uint8Array([120, 180, 255, 255]), 1, 1);
+    eqTex.mapping = THREE.EquirectangularReflectionMapping;
+    mod.updateAshfoxWaterEnv(shaderWaterMat, eqTex);
+    assert.equal(shaderWaterMat.uniforms.uHasEnvMap!.value, 1);
+    assert.equal(shaderWaterMat.uniforms.uEnvMap!.value, eqTex);
+
+    mod.updateAshfoxWaterEnv(shaderWaterMat, null);
+    assert.equal(shaderWaterMat.uniforms.uHasEnvMap!.value, 0);
+    assert.equal(shaderWaterMat.uniforms.uEnvMap!.value, null);
 
     const customMat = new THREE.ShaderMaterial({ uniforms: { uTime: { value: 0 } } });
     world.setWaterMaterial(customMat);

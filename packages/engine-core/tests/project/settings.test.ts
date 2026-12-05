@@ -14,12 +14,21 @@ import {
   type AshfoxSettingsOverride,
   type TileStyleSurface,
 } from '../../src';
+import { WORLD_WATER_TUNING } from '../../src/settings';
 
 // 1. Defaults & deep immutability.
 assert.equal(DEFAULT_ASHFOX_SETTINGS.blocks.tilePx, 32);
 assert.equal(DEFAULT_ASHFOX_SETTINGS.blocks.maxColors, 6);
 assert.equal(DEFAULT_ASHFOX_SETTINGS.blocks.normalStrength, 0.35);
-assert.equal(DEFAULT_ASHFOX_SETTINGS.water.style, 'realistic_stylized');
+assert.equal(DEFAULT_ASHFOX_SETTINGS.water.style, WORLD_WATER_TUNING.defaultStyle);
+assert.equal(DEFAULT_ASHFOX_SETTINGS.water.flowSpeed, WORLD_WATER_TUNING.defaultFlowSpeed);
+assert.equal(DEFAULT_ASHFOX_SETTINGS.water.clarity, WORLD_WATER_TUNING.defaultClarity);
+assert.equal(DEFAULT_ASHFOX_SETTINGS.water.foamStrength, WORLD_WATER_TUNING.defaultFoamStrength);
+assert.equal(
+  DEFAULT_ASHFOX_SETTINGS.water.causticsStrength,
+  WORLD_WATER_TUNING.defaultCausticsStrength,
+);
+assert.ok(Object.isFrozen(WORLD_WATER_TUNING) && Object.isFrozen(WORLD_WATER_TUNING.baseColor));
 assert.equal(DEFAULT_ASHFOX_SETTINGS.world.floraDensity, 1.0);
 assert.equal(DEFAULT_ASHFOX_SETTINGS.world.aoStrength, 0.65);
 assert.deepEqual(DEFAULT_ASHFOX_SETTINGS.audit, {
