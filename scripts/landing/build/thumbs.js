@@ -138,6 +138,28 @@ const launchThumbServer = ({ outDir, thumbDir, runtimeJs, html, onDone, onError 
   return server;
 };
 
+const resolveThumbSrc = (entry) => {
+  if (typeof entry.outputHref === 'string' && entry.outputHref.length > 0) {
+    return entry.outputHref.split('?')[0];
+  }
+  if (typeof entry.outputFile === 'string' && entry.outputFile.length > 0) {
+    return `/media/catalog/${entry.outputFile}`;
+  }
+  throw new Error(`Missing outputHref/outputFile for thumbnail entry ${entry.id || entry.slug}`);
+};
+
+const buildThumbItems = (catalog) =>
+  catalog
+    .filter((entry) => THUMB_DOMAINS.has(entry.domain))
+    .map((entry) => ({
+      slug: entry.slug,
+      domain: entry.domain,
+      src: resolveThumbSrc(entry),
+      ...(entry.peakTimeSec !== undefined ? { peakTimeSec: entry.peakTimeSec } : {}),
+      ...(entry.meta?.vista ? { vista: entry.meta.vista } : {}),
+      ...(entry.structures ? { structures: entry.structures } : {}),
+    }));
+
 /**
  * Optional build-time PNG thumbnail renderer when ASHFOX_BUILD_THUMBS=1 and headless Chrome
  * is available; never fails builds in containers without Chrome/WebGL (e.g. Cloudflare Pages).
@@ -149,16 +171,7 @@ const renderBuildTimeThumbs = async ({ root, outDir, catalog }) => {
     console.log('ashfox build thumbs: Chrome not found; relying on client-side WebGL thumbnails');
     return { rendered: 0, skipped: true };
   }
-  const items = catalog
-    .filter((entry) => THUMB_DOMAINS.has(entry.domain))
-    .map((entry) => ({
-      slug: entry.slug,
-      domain: entry.domain,
-      src: `/media/catalog/${entry.outputFile}`,
-      ...(entry.peakTimeSec !== undefined ? { peakTimeSec: entry.peakTimeSec } : {}),
-      ...(entry.meta?.vista ? { vista: entry.meta.vista } : {}),
-      ...(entry.structures ? { structures: entry.structures } : {}),
-    }));
+  const items = buildThumbItems(catalog);
   if (items.length === 0) return { rendered: 0, skipped: false };
 
   const thumbDir = path.join(outDir, 'thumbs');
@@ -223,4 +236,4 @@ const renderBuildTimeThumbs = async ({ root, outDir, catalog }) => {
   }
 };
 
-module.exports = { renderBuildTimeThumbs };
+module.exports = { buildThumbItems, renderBuildTimeThumbs };

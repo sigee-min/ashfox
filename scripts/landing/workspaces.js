@@ -53,14 +53,32 @@ const buildWorkspace = (temp, rel) =>
     );
   });
 
+const runWithConcurrency = async (items, limit, worker) => {
+  const outcomes = new Array(items.length);
+  let cursor = 0;
+  const next = async () => {
+    while (cursor < items.length) {
+      const idx = cursor;
+      cursor += 1;
+      try {
+        outcomes[idx] = { status: 'fulfilled', value: await worker(items[idx], idx) };
+      } catch (reason) {
+        outcomes[idx] = { status: 'rejected', reason };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, next));
+  return outcomes;
+};
+
 /**
- * Builds every workspace copied under `temp` concurrently and merges export id -> output
- * directory in workspace order; ids must be unique.
+ * Builds every workspace copied under `temp` with bounded concurrency (showcase first) and
+ * merges export id -> output directory in workspace order; ids must be unique.
  */
 const collectExportDirectories = async (workspaces, temp) => {
   ensureCliBuilt();
-  // Settle every build before returning so callers never clean `temp` under a live child.
-  const settled = await Promise.allSettled(workspaces.map((rel) => buildWorkspace(temp, rel)));
+  // Run workspaces sequentially so each build's internal worker pool gets full CPU without thrashing.
+  const settled = await runWithConcurrency(workspaces, 1, (rel) => buildWorkspace(temp, rel));
   const failure = settled.find((outcome) => outcome.status === 'rejected');
   if (failure) throw failure.reason;
   const results = settled.map((outcome) => outcome.value);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -19,6 +19,7 @@ const { variantPeaks } = await importRepo('apps/site/src/studio/stageAudio.js');
 const { isCodePaneScrollKey } = await importRepo('apps/site/src/studio/state.js');
 const { loadStdlibCatalog } = await importRepo('apps/site/src/studio/stdlibState.js');
 const { ASSET_CATALOG } = require(path.join(repoRoot, 'scripts/landing/catalog.js'));
+const { buildThumbItems } = require(path.join(repoRoot, 'scripts/landing/build/thumbs.js'));
 
 // R7-19: a superseded mount never disposes the controller a newer mount reuses.
 {
@@ -222,6 +223,22 @@ const { ASSET_CATALOG } = require(path.join(repoRoot, 'scripts/landing/catalog.j
   listeners.get('/ko/assets/:click')();
   assert.equal(links[0].href, '/ko/assets/?source=stdlib&std=std%2Fcore%2Fmath');
   assert.ok(listeners.has('window:popstate'), 'history navigation refreshes the links');
+}
+
+// R7-26: buildThumbItems resolves outputHref from built catalog records without undefined paths.
+{
+  const built = JSON.parse(readFileSync(path.join(repoRoot, 'dist/landing/catalog.json'), 'utf8'));
+  const items = buildThumbItems(built);
+  assert.ok(items.length >= 117, `expected at least 117 3D thumb items, got ${items.length}`);
+  for (const item of items) {
+    assert.ok(item.src.startsWith('/media/catalog/'), `${item.slug} src prefix: ${item.src}`);
+    assert.ok(!item.src.includes('undefined'), `${item.slug} src must not include undefined`);
+    const rel = item.src.slice('/media/catalog/'.length);
+    assert.ok(
+      existsSync(path.join(repoRoot, 'dist/landing', rel)),
+      `${item.slug} thumb source missing in dist/landing: ${rel}`,
+    );
+  }
 }
 
 console.log('studio tests passed');
