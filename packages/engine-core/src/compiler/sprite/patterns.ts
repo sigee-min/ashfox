@@ -32,18 +32,18 @@ const toroidalNoise = (
 ): number => {
   const fx = ((x + 0.5) / Math.max(1, w)) * freqX;
   const fy = ((y + 0.5) / Math.max(1, h)) * freqY;
-  const x0 = Math.floor(fx),
-    y0 = Math.floor(fy);
-  const tx = smoothstep01(fx - x0),
-    ty = smoothstep01(fy - y0);
+  const x0 = Math.floor(fx);
+  const y0 = Math.floor(fy);
+  const tx = smoothstep01(fx - x0);
+  const ty = smoothstep01(fy - y0);
   const x1 = wrap ? (x0 + 1) % freqX : x0 + 1;
   const y1 = wrap ? (y0 + 1) % freqY : y0 + 1;
   const wx0 = wrap ? ((x0 % freqX) + freqX) % freqX : x0;
   const wy0 = wrap ? ((y0 % freqY) + freqY) % freqY : y0;
-  const a = hash2d(wx0, wy0, seed),
-    b = hash2d(x1, wy0, seed);
-  const c = hash2d(wx0, y1, seed),
-    d = hash2d(x1, y1, seed);
+  const a = hash2d(wx0, wy0, seed);
+  const b = hash2d(x1, wy0, seed);
+  const c = hash2d(wx0, y1, seed);
+  const d = hash2d(x1, y1, seed);
   const top = a + (b - a) * tx;
   const bot = c + (d - c) * tx;
   return top + (bot - top) * ty;
@@ -99,7 +99,7 @@ const gradientMaterialSample = (
     const pick = t > bayer;
     return { active: pick, material: pick ? targetMat : baseMaterial, toneDelta: 0 };
   }
-  const blend = Math.round(Math.max(0, Math.min(1, t)) * 3) / 3;
+  const blend = Math.max(0, Math.min(1, t));
   if (blend <= 0) return { active: false, material: baseMaterial, toneDelta: 0 };
   return { active: true, material: targetMat, toneDelta: 0, blend };
 };
@@ -107,11 +107,6 @@ const gradientMaterialSample = (
 const GRADIENT_LIGHT_EDGE = 0.28;
 const GRADIENT_DARK_EDGE = 0.72;
 
-/**
- * Ordered dither across the base band: the light tone fades out over its lower
- * half and the dark tone fades in over its upper half, so tone density is
- * continuous with the solid bands on either side and monotone along the axis.
- */
 const ditheredTone = (t: number, bayer: number): number => {
   const u = (t - GRADIENT_LIGHT_EDGE) / (GRADIENT_DARK_EDGE - GRADIENT_LIGHT_EDGE);
   if (u < 0.5) return 1 - 2 * u > bayer ? 1 : 0;
@@ -131,15 +126,14 @@ const evalGradient = (
   const t = gradientProgress(p.axis, lx, ly, bw, bh);
   const bayer = (BAYER_4X4[y & 3]![x & 3]! + 0.5) / 16;
   if (p.to_material) return gradientMaterialSample(p.to_material, p.dither, t, bayer, baseMaterial);
-  const toneDelta =
-    t < GRADIENT_LIGHT_EDGE
+  const toneDelta = p.dither
+    ? t < GRADIENT_LIGHT_EDGE
       ? 1
       : t > GRADIENT_DARK_EDGE
         ? -1
-        : p.dither
-          ? ditheredTone(t, bayer)
-          : 0;
-  return { active: toneDelta !== 0, material: baseMaterial, toneDelta };
+        : ditheredTone(t, bayer)
+    : (0.5 - t) * 1.4;
+  return { active: Math.abs(toneDelta) > 1e-4, material: baseMaterial, toneDelta };
 };
 
 const evalBlotch = (
@@ -155,10 +149,10 @@ const evalBlotch = (
   const n = toroidalFbm(x, y, w, h, freq, p.seed, wrap);
   if (n >= p.density) return { active: false, material: baseMaterial, toneDelta: 0 };
   const nShadow = toroidalFbm(x + 1, y + 1, w, h, freq, p.seed, wrap);
-  const delta = nShadow - n > 0.06 ? 1 : n < p.density * 0.35 ? -1 : 0;
+  const delta = nShadow - n > 0.06 ? 0.65 : n < p.density * 0.35 ? -0.65 : 0;
   return p.to_material
     ? { active: true, material: p.to_material, toneDelta: delta }
-    : { active: true, material: baseMaterial, toneDelta: -1 };
+    : { active: true, material: baseMaterial, toneDelta: -0.7 };
 };
 
 const evalStripe = (
@@ -172,7 +166,7 @@ const evalStripe = (
   if (mod >= p.width) return { active: false, material: baseMaterial, toneDelta: 0 };
   return p.to_material
     ? { active: true, material: p.to_material, toneDelta: 0 }
-    : { active: true, material: baseMaterial, toneDelta: 1 };
+    : { active: true, material: baseMaterial, toneDelta: 0.8 };
 };
 
 const evalBrick = (
@@ -193,7 +187,7 @@ const evalBrick = (
     return {
       active: true,
       material: p.mortar_material ?? baseMaterial,
-      toneDelta: -2,
+      toneDelta: -1.5,
       isMortar: true,
     };
   }
@@ -202,14 +196,14 @@ const evalBrick = (
   const wCol = wrap ? ((col % cols) + cols) % cols : col;
   const wRow = wrap ? ((row % rows) + rows) % rows : row;
   const variation = hash2d(wCol, wRow, p.seed);
-  const bevel = ry === p.mortar || rx === p.mortar ? 1 : ry === p.height - 1 ? -1 : 0;
-  const delta = bevel + (variation < 0.25 ? -1 : variation > 0.78 ? 1 : 0);
+  const bevel = ry === p.mortar || rx === p.mortar ? 0.85 : ry === p.height - 1 ? -0.85 : 0;
+  const delta = bevel + (variation < 0.25 ? -0.7 : variation > 0.78 ? 0.7 : 0);
   return { active: true, material: baseMaterial, toneDelta: Math.max(-2, Math.min(2, delta)) };
 };
 
 const plankBevelDelta = (ry: number, height: number, joint: number, endDist: number): number => {
-  if (ry === joint) return 1;
-  if (ry === height - 1 || endDist === joint) return -1;
+  if (ry === joint) return 0.85;
+  if (ry === height - 1 || endDist === joint) return -0.85;
   return 0;
 };
 
@@ -225,8 +219,8 @@ const plankBodyDelta = (
 ): number => {
   const plankTint = hash2d(wRow, x < jointX ? 1 : 2, seed + 53);
   const fiber = toroidalNoise(x, y, w, h, 3, Math.max(4, h), seed + wRow * 31, wrap);
-  const fiberDelta = fiber < 0.34 ? -1 : fiber > 0.72 ? 1 : 0;
-  const tintDelta = plankTint < 0.25 ? -1 : plankTint > 0.75 ? 1 : 0;
+  const fiberDelta = fiber < 0.34 ? -0.6 : fiber > 0.72 ? 0.6 : 0;
+  const tintDelta = plankTint < 0.25 ? -0.6 : plankTint > 0.75 ? 0.6 : 0;
   return fiberDelta + tintDelta;
 };
 
@@ -250,7 +244,7 @@ const evalPlank = (
     return {
       active: true,
       material: p.mortar_material ?? baseMaterial,
-      toneDelta: -2,
+      toneDelta: -1.5,
       isMortar: true,
     };
   }
@@ -281,23 +275,23 @@ const nearestVoronoiCell = (
   wrap: boolean,
 ): VoronoiHit => {
   const gridN = Math.max(2, Math.round(Math.sqrt(p.cells)));
-  const cellW = w / gridN,
-    cellH = h / gridN;
-  const gx = Math.floor(x / cellW),
-    gy = Math.floor(y / cellH);
-  let best = 1e9,
-    second = 1e9,
-    bestCell = 0,
-    bestDx = 0,
-    bestDy = 0;
+  const cellW = w / gridN;
+  const cellH = h / gridN;
+  const gx = Math.floor(x / cellW);
+  const gy = Math.floor(y / cellH);
+  let best = 1e9;
+  let second = 1e9;
+  let bestCell = 0;
+  let bestDx = 0;
+  let bestDy = 0;
   for (let dy = -1; dy <= 1; dy += 1) {
     for (let dx = -1; dx <= 1; dx += 1) {
       const cx = wrap ? (((gx + dx) % gridN) + gridN) % gridN : gx + dx;
       const cy = wrap ? (((gy + dy) % gridN) + gridN) % gridN : gy + dy;
       const fx = (gx + dx + 0.5 + (hash2d(cx, cy, p.seed) - 0.5) * p.jitter) * cellW;
       const fy = (gy + dy + 0.5 + (hash2d(cx, cy, p.seed + 7919) - 0.5) * p.jitter) * cellH;
-      const ox = x + 0.5 - fx,
-        oy = y + 0.5 - fy;
+      const ox = x + 0.5 - fx;
+      const oy = y + 0.5 - fy;
       const d = Math.hypot(ox, oy);
       if (d < best) {
         second = best;
@@ -314,8 +308,8 @@ const nearestVoronoiCell = (
 const voronoiBevelDelta = (edgeDist: number, lightAlign: number): number => {
   const high = edgeDist < 1.8 ? 0.1 : 0.48;
   const low = edgeDist < 1.8 ? -0.1 : -0.58;
-  if (lightAlign > high) return 1;
-  if (lightAlign < low) return -1;
+  if (lightAlign > high) return 0.85;
+  if (lightAlign < low) return -0.85;
   return 0;
 };
 
@@ -334,13 +328,13 @@ const evalVoronoi = (
     return {
       active: true,
       material: p.edge_material ?? baseMaterial,
-      toneDelta: -2,
+      toneDelta: -1.5,
       isMortar: true,
     };
   }
   const bevel = voronoiBevelDelta(second - best - mortarEdge, -(dx + dy) / Math.max(1, cellR));
   const tint = hash2d(bestCell, 3, p.seed);
-  const stoneVar = tint < 0.28 ? -1 : tint > 0.74 ? 1 : 0;
+  const stoneVar = tint < 0.28 ? -0.6 : tint > 0.74 ? 0.6 : 0;
   return {
     active: true,
     material: baseMaterial,
@@ -365,30 +359,30 @@ const evalCrack = (
   baseMaterial: string,
 ): PatternSample => {
   for (let i = 0; i < p.count; i += 1) {
-    const x1 = hash2d(i, 1, p.seed) * w,
-      y1 = hash2d(i, 2, p.seed) * h;
+    const x1 = hash2d(i, 1, p.seed) * w;
+    const y1 = hash2d(i, 2, p.seed) * h;
     const angle = hash2d(i, 3, p.seed) * Math.PI * 2;
     const len = (0.18 + hash2d(i, 4, p.seed) * 0.16) * Math.min(w, h);
-    const ux = Math.cos(angle),
-      uy = Math.sin(angle);
+    const ux = Math.cos(angle);
+    const uy = Math.sin(angle);
     const rx = wrapDelta(x + 0.5 - x1, w, wrap);
     const ry = wrapDelta(y + 0.5 - y1, h, wrap);
     const along = rx * ux + ry * uy;
     if (along < 0 || along > len) continue;
     const wobble = Math.sin((along / Math.max(1, len)) * Math.PI * 2 + i * 2.1) * 0.9;
     const perp = Math.abs(-rx * uy + ry * ux - wobble);
-    if (perp <= 0.55) {
+    if (perp <= 0.75) {
       return {
         active: true,
         material: p.crack_material ?? baseMaterial,
-        toneDelta: -1,
+        toneDelta: -0.9,
       };
     }
   }
   return { active: false, material: baseMaterial, toneDelta: 0 };
 };
 
-/** Evaluate a Sprite v2 2D procedural pattern at canvas pixel (x, y) and local bounds (lx, ly). */
+/** Evaluate a Sprite v3 2D procedural pattern at canvas pixel (x, y) and local bounds (lx, ly). */
 export const evaluatePattern = (
   pattern: SpritePatternSpec,
   x: number,
@@ -417,5 +411,5 @@ export const evaluatePattern = (
   if (!hit) return { active: false, material: baseMaterial, toneDelta: 0 };
   return pattern.to_material
     ? { active: true, material: pattern.to_material, toneDelta: 0 }
-    : { active: true, material: baseMaterial, toneDelta: -1 };
+    : { active: true, material: baseMaterial, toneDelta: -0.8 };
 };

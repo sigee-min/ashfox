@@ -4,61 +4,101 @@ sprite quest_minimap {
   import "std/sprite/ui/marker" as mk;
 
   profile = icon;
-  canvas = (32px, 32px);
-  palette {
-    pip_hi = #fff3bd;
-    pip_mid = #e8b642;
-    pip_lo = #755622;
-    ping_mid = #47d4eb;
-    ping_core = #ffffff;
-    glint_hi = #fffbe6;
-  }
+  canvas = (128px, 128px);
+  palette {}
 
-  ellipse bezel_outer {
-    cx = 15.5px; cy = 16px; rx = 12.5px; ry = 12.5px;
+  circle bezel_outer {
+    cx = 64px;
+    cy = 68px;
+    r = 50px;
     material = mm.bezel_brass;
-    shade { form = bevel; light = top_left; contrast = 2; specular = 2; axis = [(4px, 4px), (27px, 28px)]; }
+    shade { form = bevel; model = emboss; light = top_left; contrast = 3; specular = 2; bevel_width = 7px; axis = [(16px, 20px), (112px, 116px)]; }
   }
-  ellipse map_basin {
-    cx = 15.5px; cy = 16px; rx = 10px; ry = 10px;
+  circle map_basin {
+    cx = 64px;
+    cy = 68px;
+    r = 41px;
     material = mm.map_slate;
     shade { form = round; light = top_left; contrast = 1; }
-    pattern blotch { scale = 4px; density = 0.36; seed = 77; to_material = mm.map_parchment; }
+    pattern blotch { scale = 14px; density = 0.36; seed = 77; to_material = mm.map_parchment; }
+    clip_to = bezel_outer;
+    inset = 9px;
+  }
+  bezier river_stream {
+    points = [(24px, 94px), (52px, 76px), (76px, 60px), (104px, 42px)];
+    thickness = 9px;
+    material = mm.map_water;
+    shade { form = flat; light = top_left; contrast = 1; }
+    clip_to = map_basin;
+    inset = 1px;
+  }
+  bezier trail_road {
+    points = [(34px, 46px), (56px, 64px), (72px, 84px), (94px, 98px)];
+    thickness = 4.5px;
+    material = mm.map_parchment;
+    shade { form = flat; light = top_left; contrast = 1; }
+    clip_to = map_basin;
+    inset = 1px;
+  }
+  arc radar_ping {
+    cx = 54px;
+    cy = 72px;
+    r = 16px;
+    thickness = 2.8px;
+    start_deg = 120;
+    end_deg = 250;
+    cap = round;
+    material = mm.player_arrow;
+    shade { form = flat; light = top_left; contrast = 1; specular = 2; }
+    clip_to = map_basin;
+    inset = 2px;
+    alpha = 0.8;
+  }
+  ring bezel_inner_rim {
+    cx = 64px;
+    cy = 68px;
+    r = 43px;
+    thickness = 6px;
+    material = mm.bezel_brass;
+    shade { form = bevel; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 3px; axis = [(22px, 26px), (106px, 110px)]; }
   }
   part cursor {
     mask = mm.player_cursor;
     material = mm.player_arrow;
-    at = (12px, 15px);
-    shade { form = bevel; light = top_left; contrast = 2; specular = 1; axis = [(0px, 0px), (6px, 6px)]; }
+    at = (40px, 56px);
+    scale = 0.9;
+    shade { form = bevel; model = metal; light = top_left; contrast = 2; specular = 2; axis = [(0px, 0px), (32px, 32px)]; }
+    clip_to = map_basin;
+    inset = 1px;
   }
-  ellipse pin_shadow {
-    cx = 20.5px; cy = 12px; rx = 4.5px; ry = 4.5px;
-    material = mm.map_slate;
-    shade { form = flat; light = top_left; contrast = 0; }
-  }
-  part quest_pin {
-    mask = mk.diamond_pin;
+  badge quest_pin {
+    variant = diamond;
+    cx = 82px;
+    cy = 48px;
+    rx = 10px;
+    ry = 12px;
     material = mk.quest_gold;
-    at = (17px, 8px);
-    shade { form = facet; light = top_left; contrast = 3; specular = 2; }
+    shade { form = facet; model = gem; light = top_left; contrast = 3; specular = 2; }
+    clip_to = map_basin;
+    inset = 1px;
   }
-  stamp compass_n {
-    stamp = mm.north_pip;
-    at = (13px, 2px);
-    flip = none;
-    colors { h = pip_hi; b = pip_mid; s = pip_lo; }
+  circle compass_cap {
+    cx = 64px;
+    cy = 18px;
+    r = 12px;
+    material = mm.bezel_brass;
+    shade { form = bevel; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 3.5px; axis = [(52px, 6px), (76px, 30px)]; }
   }
-  stamp radar_ping {
-    stamp = mm.ping_ring;
-    at = (7px, 18px);
-    flip = none;
-    colors { c = ping_core; m = ping_mid; }
-  }
-  stamp pin_glint {
-    stamp = mk.glint_cross;
-    at = (20px, 9px);
-    flip = none;
-    colors { g = glint_hi; }
+  badge north_glyph {
+    variant = glyph;
+    text = "N";
+    cx = 64px;
+    cy = 18px;
+    rx = 6.5px;
+    ry = 7.5px;
+    stroke = 2.2px;
+    material = mm.compass_gold;
+    shade { form = bevel; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 1.5px; axis = [(58px, 11px), (70px, 25px)]; }
   }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }

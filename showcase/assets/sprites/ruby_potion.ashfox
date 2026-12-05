@@ -3,42 +3,108 @@ sprite ruby_potion {
   import "std/sprite/item/potion" as pot;
 
   profile = item;
-  canvas = (32px, 32px);
-  palette {
-    shine = #ffffff;
-    bubble = #ffc2d4;
-  }
-  rect cork {
-    x = 14px; y = 4px; width = 4px; height = 4px;
+  canvas = (128px, 128px);
+  palette {}
+
+  capsule cork {
+    from = (64px, 15px);
+    to = (64px, 29px);
+    radius = 9.5px;
+    r2 = 7.5px;
     material = pot.cork_wood;
-    shade { form = cylinder; light = top_left; contrast = 2; axis = [(16px, 4px), (16px, 8px)]; }
+    shade { form = cylinder; light = top_left; contrast = 2; }
+    grain soft { amount = 1; seed = 5; }
   }
-  rect bottle_neck {
-    x = 13px; y = 8px; width = 6px; height = 5px;
+  round_rect bottle_neck {
+    x = 51px;
+    y = 26px;
+    width = 26px;
+    height = 24px;
+    radius = 4px;
     material = pot.bottle_glass;
-    shade { form = cylinder; light = top_left; contrast = 2; axis = [(16px, 8px), (16px, 13px)]; }
+    shade { form = cylinder; model = glass; light = top_left; contrast = 2; specular = 2; axis = [(64px, 26px), (64px, 50px)]; }
   }
   capsule bottle_lip {
-    from = (12px, 8px); to = (19px, 8px); radius = 1.1px;
+    from = (46px, 27px);
+    to = (82px, 27px);
+    radius = 4.5px;
     material = pot.bottle_glass;
-    shade { form = cylinder; light = top_left; contrast = 2; specular = 1; }
+    shade { form = cylinder; model = glass; light = top_left; contrast = 2; specular = 2; }
   }
   ellipse bottle_body {
-    cx = 15.5px; cy = 19.5px; rx = 8.3px; ry = 7.9px;
+    cx = 64px;
+    cy = 81px;
+    rx = 38px;
+    ry = 34px;
     material = pot.bottle_glass;
-    shade { form = round; light = top_left; contrast = 2; specular = 2; }
+    shade { form = round; model = glass; light = top_left; contrast = 2; specular = 2; }
   }
-  ellipse liquid {
-    cx = 15.5px; cy = 20.8px; rx = 6.7px; ry = 5.8px;
+  rect liquid_body {
+    x = 20px;
+    y = 74px;
+    width = 88px;
+    height = 48px;
     material = pot.health_ruby;
-    shade { form = round; light = top_left; contrast = 2; specular = 2; }
+    shade { form = round; model = glass; light = top_left; contrast = 2; specular = 1; }
     pattern gradient { axis = y; to_material = pot.stamina_amber; dither = false; seed = 11; }
+    clip_to = bottle_body;
+    inset = 5.5px;
   }
-  stamp spec { stamp = pot.specular_drop; at = (10px, 14px); flip = none; colors { h = shine; } }
-  paint bubbles {
-    at = (14px, 18px);
-    rows = ["b.", ".b"];
-    colors { b = bubble; }
+  ellipse liquid_meniscus {
+    cx = 64px;
+    cy = 74px;
+    rx = 34px;
+    ry = 6px;
+    material = pot.stamina_amber;
+    shade { form = round; model = glass; light = top_left; contrast = 2; specular = 2; }
+    clip_to = bottle_body;
+    inset = 5.5px;
+  }
+  arc meniscus_rim {
+    cx = 64px;
+    cy = 74px;
+    r = 31px;
+    thickness = 2.5px;
+    start_deg = 175;
+    end_deg = 250;
+    cap = round;
+    material = pot.silver_collar;
+    shade { form = flat; light = top_left; contrast = 1; specular = 2; }
+    clip_to = liquid_meniscus;
+    inset = 0.5px;
+    alpha = 0.85;
+  }
+  circle bubble_a {
+    cx = 52px;
+    cy = 89px;
+    r = 4px;
+    material = pot.stamina_amber;
+    shade { form = round; model = glass; light = top_left; contrast = 2; specular = 2; }
+    clip_to = liquid_body;
+    inset = 2px;
+  }
+  circle bubble_b {
+    cx = 69px;
+    cy = 96px;
+    r = 2.6px;
+    material = pot.stamina_amber;
+    shade { form = round; model = glass; light = top_left; contrast = 2; specular = 2; }
+    clip_to = liquid_body;
+    inset = 2px;
+  }
+  arc glass_sheen {
+    cx = 64px;
+    cy = 81px;
+    r = 30px;
+    thickness = 4px;
+    start_deg = 195;
+    end_deg = 248;
+    cap = round;
+    material = pot.silver_collar;
+    shade { form = flat; light = top_left; contrast = 1; specular = 2; }
+    clip_to = bottle_body;
+    inset = 4px;
+    alpha = 0.72;
   }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }

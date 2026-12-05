@@ -16,91 +16,33 @@ module currency {
     ramp { mode = auto; base = #d9435f; preset = gem; }
   }
   export material sun_crest {
-    ramp { mode = auto; base = #f2cf5c; preset = emissive; }
+    ramp { mode = auto; base = #f7d660; preset = emissive; }
   }
   export material token_rim {
-    ramp { mode = auto; base = #7a5a2b; preset = wood; }
+    ramp { mode = auto; base = #8a642c; preset = warm; }
   }
 
   export mask coin_disc {
-    rows = [
-      "..1111..",
-      ".111111.",
-      "11111111",
-      "11111111",
-      "11111111",
-      "11111111",
-      ".111111.",
-      "..1111.."
-    ];
+    width = 96px;
+    height = 96px;
+    circle disc { cx = 48px; cy = 48px; r = 44px; }
   }
 
   export mask gem_lozenge {
-    rows = [
-      "...1...",
-      "..111..",
-      ".11111.",
-      "1111111",
-      "1111111",
-      "1111111",
-      ".11111.",
-      "..111..",
-      "...1..."
-    ];
+    width = 48px;
+    height = 48px;
+    badge lozenge { variant = diamond; cx = 24px; cy = 24px; rx = 20px; ry = 22px; }
   }
 
   export mask star_token {
-    rows = [
-      "....1....",
-      "...111...",
-      "...111...",
-      ".1111111.",
-      "111111111",
-      ".1111111.",
-      "..11111..",
-      ".11...11.",
-      "1.......1"
-    ];
+    width = 64px;
+    height = 64px;
+    star emblem { cx = 32px; cy = 32px; outer_r = 28px; inner_r = 12px; points = 8; roundness = 1px; }
   }
 
-  export mask coin_stack {
-    rows = [
-      "..1111..",
-      ".111111.",
-      ".111111.",
-      "11111111",
-      "11111111",
-      "11111111",
-      ".111111.",
-      ".111111."
-    ];
-  }
-
-  export stamp coin_slot {
-    rows = [
-      "hs",
-      "hs",
-      "hs",
-      "hs"
-    ];
-    slots = [h, s];
-  }
-
-  export stamp gem_glint {
-    rows = [
-      ".h.",
-      "hgh",
-      ".h."
-    ];
-    slots = [h, g];
-  }
-
-  export stamp crest_pip {
-    rows = [
-      ".h.",
-      "hbh",
-      ".b."
-    ];
-    slots = [h, b];
+  export mask coin_ring {
+    width = 96px;
+    height = 96px;
+    ring rim { cx = 48px; cy = 48px; r = 40px; thickness = 8px; }
   }
 }

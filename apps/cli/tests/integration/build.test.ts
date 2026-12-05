@@ -173,8 +173,8 @@ const main = async () => {
   assert.equal(report.issues.numErrors, 0, JSON.stringify(report.issues));
   const png = allFiles.find((f: { path: string }) => f.path.endsWith('.png'));
   const pngBytes = fs.readFileSync(path.join(first.bundlePath, png.path));
-  assert.equal(pngBytes.readUInt32BE(16), 32);
-  assert.equal(pngBytes.readUInt32BE(20), 32);
+  assert.equal(pngBytes.readUInt32BE(16), 128);
+  assert.equal(pngBytes.readUInt32BE(20), 128);
   const waves = allFiles.filter((f: { path: string }) => f.path.endsWith('.wav'));
   assert.equal(waves.length, 2);
   for (const wave of waves) {

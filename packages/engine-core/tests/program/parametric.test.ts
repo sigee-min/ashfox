@@ -297,15 +297,15 @@ vfx multi_burst {
   const spriteSrc = `ashfox 1
 sprite rune_bars {
   profile = item;
-  canvas = (32px, 32px);
+  canvas = (128px, 128px);
   palette { highlight = #fff5cc; }
   material gold { ramp { mode = auto; base = #ffd24a; preset = metal; } }
   for i in 0..4 {
     rect bar_\${i} {
-      x = (4 + i * 6)px;
-      y = 6px;
-      width = 3px;
-      height = (6 + i * 2)px;
+      x = (20 + i * 24)px;
+      y = 24px;
+      width = 14px;
+      height = (24 + i * 12)px;
       material = gold;
       shade { form = round; light = top_left; contrast = 2; }
     }

@@ -29,46 +29,10 @@ module urban {
   }
 
   export mask expansion_joint {
-    rows = [
-      "1111111111111111",
-      "1..............1",
-      "1..............1",
-      "1..............1",
-      "1..............1",
-      "1..............1",
-      "1..............1",
-      "1..............1",
-      "1..............1",
-      "1..............1",
-      "1..............1",
-      "1..............1",
-      "1..............1",
-      "1..............1",
-      "1..............1",
-      "1111111111111111"
-    ];
-  }
-
-  export mask road_dash {
-    rows = [
-      "1111111111111111",
-      "1111111111111111",
-      "1111111111111111",
-      "1111111111111111",
-      "................",
-      "................"
-    ];
-  }
-
-  export mask rebar_grate {
-    rows = [
-      "111..111..111..1",
-      "111..111..111..1",
-      "1111111111111111",
-      "111..111..111..1",
-      "111..111..111..1",
-      "1111111111111111"
-    ];
+    width = 32px;
+    height = 32px;
+    rect outer { x = 0px; y = 0px; width = 32px; height = 32px; }
+    rect inner { mode = subtract; x = 2px; y = 2px; width = 28px; height = 28px; }
   }
 
   export tile asphalt_road {
@@ -91,13 +55,13 @@ module urban {
       clip = canvas;
     }
     rect center_dash_top {
-      x = 28px; y = 6px; width = 8px; height = 20px;
+      x = 28px; y = 6px; width = 8px; height = 20px; radius = 1px;
       material = road_line;
       shade { form = bevel; light = top_left; contrast = 1; axis = [(28px, 6px), (35px, 25px)]; }
       grain soft { amount = 1; seed = 11; }
     }
     rect center_dash_bot {
-      x = 28px; y = 38px; width = 8px; height = 20px;
+      x = 28px; y = 38px; width = 8px; height = 20px; radius = 1px;
       material = road_line;
       shade { form = bevel; light = top_left; contrast = 1; axis = [(28px, 38px), (35px, 57px)]; }
       grain soft { amount = 1; seed = 13; }

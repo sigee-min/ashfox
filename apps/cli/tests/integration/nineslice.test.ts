@@ -56,13 +56,12 @@ try {
 sprite ui_panel {
   import "std/sprite/ui/panel" as ui;
   profile = ui_9slice;
-  canvas = (32px, 32px);
-  slice = (6px, 6px, 6px, 6px);
-  palette { corner = #7aefff; }
-  rect outer { x = 1px; y = 1px; width = 30px; height = 30px; material = ui.scifi_bezel; shade { form = bevel; light = top_left; contrast = 2; axis = [(1px, 1px), (30px, 30px)]; } }
-  rect inner { x = 4px; y = 4px; width = 24px; height = 24px; material = ui.scifi_slate; shade { form = flat; light = top_left; contrast = 0; } }
-  rect trim { x = 3px; y = 3px; width = 26px; height = 2px; material = ui.hud_cyan; shade { form = flat; light = top_left; contrast = 0; } }
-  paint rivet { at = (2px, 2px); rows = ["cc", "cc"]; colors { c = corner; } }
+  canvas = (128px, 128px);
+  slice = (24px, 24px, 24px, 24px);
+  palette {}
+  round_rect outer { x = 4px; y = 4px; width = 120px; height = 120px; radius = 8px; material = ui.scifi_bezel; shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; bevel_width = 10px; axis = [(4px, 4px), (124px, 124px)]; } }
+  round_rect inner { x = 16px; y = 16px; width = 96px; height = 96px; radius = 4px; material = ui.scifi_slate; shade { form = flat; light = top_left; contrast = 0; } }
+  circle rivet { cx = 12px; cy = 12px; r = 4px; material = ui.hud_cyan; shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; } mirror = xy; }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }
 `,
@@ -73,13 +72,13 @@ sprite ui_panel {
 sprite plain_item {
   import "std/sprite/item/potion" as pot;
   profile = item;
-  canvas = (32px, 32px);
-  palette { glint = #ffffff; }
-  ellipse body { cx = 15px; cy = 18px; rx = 9px; ry = 8px; material = pot.bottle_glass; shade { form = round; light = top_left; contrast = 2; specular = 2; } }
-  ellipse elixir { cx = 15px; cy = 20px; rx = 7px; ry = 5px; material = pot.health_ruby; shade { form = round; light = top_left; contrast = 2; specular = 1; } grain soft { amount = 1; seed = 5; } }
-  rect neck { x = 13px; y = 7px; width = 6px; height = 5px; material = pot.bottle_glass; shade { form = cylinder; light = top_left; contrast = 2; axis = [(16px, 7px), (16px, 12px)]; } }
-  rect stopper { x = 13px; y = 4px; width = 6px; height = 3px; material = pot.cork_wood; shade { form = bevel; light = top_left; contrast = 2; axis = [(13px, 6px), (18px, 4px)]; } }
-  paint spec { at = (11px, 14px); rows = ["gg", "g."]; colors { g = glint; } }
+  canvas = (128px, 128px);
+  palette {}
+  capsule stopper { from = (64px, 16px); to = (64px, 28px); radius = 9px; r2 = 7px; material = pot.cork_wood; shade { form = cylinder; light = top_left; contrast = 2; } }
+  round_rect neck { x = 51px; y = 26px; width = 26px; height = 22px; radius = 4px; material = pot.bottle_glass; shade { form = cylinder; model = glass; light = top_left; contrast = 2; specular = 2; axis = [(64px, 26px), (64px, 48px)]; } }
+  ellipse body { cx = 64px; cy = 78px; rx = 38px; ry = 34px; material = pot.bottle_glass; shade { form = round; model = glass; light = top_left; contrast = 2; specular = 2; } }
+  rect elixir { x = 20px; y = 74px; width = 88px; height = 44px; material = pot.health_ruby; shade { form = round; model = glass; light = top_left; contrast = 2; specular = 1; } grain soft { amount = 1; seed = 5; } clip_to = body; inset = 5.5px; }
+  arc spec { cx = 64px; cy = 78px; r = 28px; thickness = 3px; start_deg = 200; end_deg = 250; cap = round; material = pot.silver_collar; shade { form = flat; light = top_left; contrast = 1; specular = 2; } clip_to = body; inset = 4px; }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }
 `,
@@ -104,7 +103,7 @@ sprite plain_item {
   const panelMetaPath = path.join(panelDir, 'ui_panel.sprite.json');
   assert.equal(fs.existsSync(panelMetaPath), true, `Expected ${panelMetaPath}`);
   assert.deepEqual(JSON.parse(fs.readFileSync(panelMetaPath, 'utf8')), {
-    nineSlice: { left: 6, right: 6, top: 6, bottom: 6 },
+    nineSlice: { left: 24, right: 24, top: 24, bottom: 24 },
   });
 
   const itemDir = exportDir('plain_item');

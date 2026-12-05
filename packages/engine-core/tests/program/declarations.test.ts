@@ -166,7 +166,7 @@ assert.equal(
 // Sprite declarations + unused declaration hygiene.
 const spriteMod = `ashfox 1
 module sprite_parts {
-  export mask square { rows = ["11111111", "11111111", "11111111", "11111111", "11111111", "11111111", "11111111", "11111111"]; }
+  export mask square { width = 64px; height = 64px; round_rect r { x = 4px; y = 4px; width = 56px; height = 56px; radius = 6px; } }
   export material gold { ramp { mode = explicit; colors = [#6c4a12, #c99728, #ffe16e]; } }
 }`;
 const spriteWithPreview = `ashfox 1
@@ -175,15 +175,14 @@ sprite badge {
   outputs { png; }
   preview silhouette { stage = silhouette; scale = 8; background = checker; }
   profile = item;
-  canvas = (16px, 16px);
+  canvas = (128px, 128px);
   palette { bg = #101014; }
   part base {
     mask = parts.square;
     material = parts.gold;
-    at = (4px, 4px);
+    at = (24px, 24px);
     shade { form = round; light = top_left; contrast = 2; }
     grain clustered { amount = 0; seed = 7; }
-    patches = [];
   }
 }`;
 const okSprite = compileDirectoryWorkspace(
@@ -204,10 +203,11 @@ assert.deepEqual(okSprite.products[0]!.declarations.previews, [
 const deadSpriteImportSrc = `ashfox 1
 sprite badge {
   import "../module/sprite_parts.ashfox" as unused_parts;
+  export material c { ramp { mode = explicit; colors = [#444444, #999999, #eeeeee]; } }
   profile = item;
-  canvas = (16px, 16px);
-  palette { c = #ffffff; }
-  paint dot { at = (4px, 4px); rows = ["cc", "cc"]; colors { c = c; } }
+  canvas = (128px, 128px);
+  palette {}
+  circle dot { cx = 64px; cy = 64px; r = 24px; material = c; shade { form = round; light = top_left; contrast = 2; } }
 }`;
 const deadSpriteImportRes = compileDirectoryWorkspace(
   ws(
@@ -338,9 +338,10 @@ sound dim_sfx {
 const dimSpriteSrc = `ashfox 1
 sprite dim_sp {
   import "../module/dim_mod.ashfox" as m;
-  profile = item; canvas = (16px, 16px);
+  export material c { ramp { mode = explicit; colors = [#444444, #999999, #eeeeee]; } }
+  profile = item; canvas = (128px, 128px);
   palette { c = m.Derived.tone; }
-  paint dot { at = (4px, 4px); rows = ["cc", "cc"]; colors { c = c; } }
+  circle dot { cx = 64px; cy = 64px; r = 24px; material = c; shade { form = round; light = top_left; contrast = 2; } }
 }`;
 const dimStructSrc = `ashfox 1
 structure dim_st {
@@ -394,7 +395,7 @@ for (const [entry, filePath, src] of [
   [
     { name: 'bad_sp', path: 'sprites/bad_sp.ashfox' },
     'assets/sprites/bad_sp.ashfox',
-    `ashfox 1\nsprite bad_sp {\n  import "../module/bad_design.ashfox" as t;\n  profile = item; canvas = (16px, 16px);\n  palette { c = t.T.color; }\n  paint dot { at = (4px, 4px); rows = ["cc", "cc"]; colors { c = c; } }\n}`,
+    `ashfox 1\nsprite bad_sp {\n  import "../module/bad_design.ashfox" as t;\n  export material c { ramp { mode = explicit; colors = [#444444, #999999, #eeeeee]; } }\n  profile = item; canvas = (128px, 128px);\n  palette { c = t.T.color; }\n  circle dot { cx = 64px; cy = 64px; r = 24px; material = c; shade { form = round; light = top_left; contrast = 2; } }\n}`,
   ],
   [
     { name: 'bad_st', path: 'structures/bad_st.ashfox' },

@@ -36,8 +36,8 @@ const digest = (v: unknown): string =>
   sha256ByteDigest(encodeUtf8(canonicalJsonString(normalizeHexColors(v))));
 
 const coverage = (bytes: Uint8Array, total: number) => {
-  const positions: number[] = [],
-    colors = new Set<string>();
+  const positions: number[] = [];
+  const colors = new Set<string>();
   for (let i = 0; i < total; i += 1) {
     if (bytes[i * 4 + 3]) {
       positions.push(i);
@@ -130,15 +130,15 @@ export const compileSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): Spr
 
 /** Presentation scaling only. RGBA texels are copied without interpolation. */
 export const spritePreviewPng = (raster: CanonicalTextureRaster, scale = 16): Uint8Array => {
-  if (!Number.isInteger(scale) || scale < 1 || scale > 32)
+  if (!Number.isInteger(scale) || scale < 1 || scale > 32) {
     throw new RangeError('Scale must be 1..32.');
+  }
   assertCanonicalTextureRaster(raster);
   const outWidth = raster.width * scale;
   const outHeight = raster.height * scale;
   assertTextureDimensions(outWidth, outHeight, 'Canonical texture');
   const src = raster.rgba.copy();
   const out = new Uint8Array(outWidth * outHeight * 4);
-  // Nearest-neighbour copy of all four channels: translucent texels keep their alpha.
   for (let oy = 0; oy < outHeight; oy += 1) {
     const rowBase = Math.floor(oy / scale) * raster.width;
     for (let ox = 0; ox < outWidth; ox += 1) {

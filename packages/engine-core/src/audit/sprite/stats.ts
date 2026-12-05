@@ -17,13 +17,17 @@ export interface SpriteRasterStats {
   readonly symmetryScore: number;
   readonly frameFillSeparation: number;
   readonly strayPixelCount: number;
+  readonly edgeSpikeCount: number;
+  readonly edgeSmoothnessRatio: number;
   readonly lumRange: number;
   readonly lumP10: number;
   readonly lumP90: number;
+  readonly lumP95: number;
   readonly darkCrushRate: number;
   readonly topBottomContrast: number;
   readonly hueShiftDegrees: number;
   readonly uniqueColors: number;
+  readonly quantizedColors: number;
   readonly isolatedNoiseRate: number;
   readonly checkerRate: number;
   readonly wrapSeamJump: number;
@@ -47,8 +51,8 @@ const rgb24ToHex = (rgb24: number): string => {
 };
 
 const colorDist = (rgba: Uint8Array, a: number, b: number): number => {
-  const ia = a * 4,
-    ib = b * 4;
+  const ia = a * 4;
+  const ib = b * 4;
   return (
     (Math.abs(rgba[ia]! - rgba[ib]!) +
       Math.abs(rgba[ia + 1]! - rgba[ib + 1]!) +
@@ -57,25 +61,70 @@ const colorDist = (rgba: Uint8Array, a: number, b: number): number => {
   );
 };
 
-const hasOpaqueNeighbor = (rgba: Uint8Array, w: number, h: number, x: number, y: number): boolean =>
-  (x > 0 && rgba[(y * w + x - 1) * 4 + 3]! > 0) ||
-  (x + 1 < w && rgba[(y * w + x + 1) * 4 + 3]! > 0) ||
-  (y > 0 && rgba[((y - 1) * w + x) * 4 + 3]! > 0) ||
-  (y + 1 < h && rgba[((y + 1) * w + x) * 4 + 3]! > 0);
+const countOpaque4Neighbors = (
+  rgba: Uint8Array,
+  w: number,
+  h: number,
+  x: number,
+  y: number,
+  minAlpha = 64,
+): number => {
+  let count = 0;
+  if (x > 0 && rgba[(y * w + x - 1) * 4 + 3]! >= minAlpha) count += 1;
+  if (x + 1 < w && rgba[(y * w + x + 1) * 4 + 3]! >= minAlpha) count += 1;
+  if (y > 0 && rgba[((y - 1) * w + x) * 4 + 3]! >= minAlpha) count += 1;
+  if (y + 1 < h && rgba[((y + 1) * w + x) * 4 + 3]! >= minAlpha) count += 1;
+  return count;
+};
 
-const countStrayPixels = (rgba: Uint8Array, w: number, h: number): number => {
-  let stray = 0;
+interface EdgeCounts {
+  stray: number;
+  spikes: number;
+  boundary: number;
+  smoothBoundary: number;
+}
+
+const recordPixelEdge = (
+  rgba: Uint8Array,
+  w: number,
+  h: number,
+  x: number,
+  y: number,
+  acc: EdgeCounts,
+): void => {
+  const a = rgba[(y * w + x) * 4 + 3]!;
+  if (a === 0) return;
+  const n4 = countOpaque4Neighbors(rgba, w, h, x, y, 64);
+  if (a >= 96 && countOpaque4Neighbors(rgba, w, h, x, y, 20) === 0) acc.stray += 1;
+  if (a >= 160 && n4 <= 1) acc.spikes += 1;
+  if (a >= 255 && n4 === 4) return;
+  acc.boundary += 1;
+  if (a < 255) acc.smoothBoundary += 1;
+};
+
+const computeEdgeQuality = (
+  rgba: Uint8Array,
+  w: number,
+  h: number,
+): {
+  readonly strayPixelCount: number;
+  readonly edgeSpikeCount: number;
+  readonly edgeSmoothnessRatio: number;
+} => {
+  const acc: EdgeCounts = { stray: 0, spikes: 0, boundary: 0, smoothBoundary: 0 };
   for (let y = 0; y < h; y += 1) {
-    for (let x = 0; x < w; x += 1) {
-      if (rgba[(y * w + x) * 4 + 3]! > 0 && !hasOpaqueNeighbor(rgba, w, h, x, y)) stray += 1;
-    }
+    for (let x = 0; x < w; x += 1) recordPixelEdge(rgba, w, h, x, y, acc);
   }
-  return stray;
+  return {
+    strayPixelCount: acc.stray,
+    edgeSpikeCount: acc.spikes,
+    edgeSmoothnessRatio: acc.boundary > 0 ? acc.smoothBoundary / acc.boundary : 1,
+  };
 };
 
 const computeWrapSeamJump = (rgba: Uint8Array, w: number, h: number): number => {
-  let internalSum = 0,
-    internalCount = 0;
+  let internalSum = 0;
+  let internalCount = 0;
   for (let y = 0; y < h - 1; y += 1) {
     for (let x = 0; x < w - 1; x += 1) {
       const i = y * w + x;
@@ -83,8 +132,8 @@ const computeWrapSeamJump = (rgba: Uint8Array, w: number, h: number): number => 
       internalCount += 2;
     }
   }
-  let seamSum = 0,
-    seamCount = 0;
+  let seamSum = 0;
+  let seamCount = 0;
   for (let x = 0; x < w; x += 1) {
     seamSum += colorDist(rgba, x, (h - 1) * w + x);
     seamCount += 1;
@@ -98,7 +147,7 @@ const computeWrapSeamJump = (rgba: Uint8Array, w: number, h: number): number => 
   return Math.max(0, meanSeam - meanInternal * 1.15);
 };
 
-const isOpaque = (rgba: Uint8Array, idx: number): boolean => rgba[idx * 4 + 3]! > 0;
+const isOpaque = (rgba: Uint8Array, idx: number): boolean => rgba[idx * 4 + 3]! >= 200;
 
 const isIsolatedNoisyPixel = (rgba: Uint8Array, w: number, i: number): boolean =>
   isOpaque(rgba, i - 1) &&
@@ -125,13 +174,13 @@ const computeNoiseAndChecker = (
   w: number,
   h: number,
 ): { readonly isolatedNoiseRate: number; readonly checkerRate: number } => {
-  let active = 0,
-    isolated = 0,
-    checker = 0;
+  let active = 0;
+  let isolated = 0;
+  let checker = 0;
   for (let y = 1; y < h - 1; y += 1) {
     for (let x = 1; x < w - 1; x += 1) {
       const i = y * w + x;
-      if (rgba[i * 4 + 3] === 0) continue;
+      if (!isOpaque(rgba, i)) continue;
       active += 1;
       if (isIsolatedNoisyPixel(rgba, w, i)) isolated += 1;
       if (isCheckerPixel(rgba, w, i)) checker += 1;
@@ -151,6 +200,7 @@ const hueDelta = (a: number, b: number): number => {
 interface PixelAccum {
   readonly lums: number[];
   readonly colors: Set<number>;
+  readonly quantized: Set<number>;
   readonly oklchCache: Map<number, OklchColor>;
   readonly darkHues: number[];
   readonly lightHues: number[];
@@ -174,6 +224,14 @@ const getCachedOklch = (acc: PixelAccum, rgb24: number): OklchColor => {
   return cached;
 };
 
+const recordHueSample = (acc: PixelAccum, rgb24: number, lum: number, alpha: number): void => {
+  if (alpha < 160) return;
+  const oklch = getCachedOklch(acc, rgb24);
+  if (oklch.c <= 0.025) return;
+  if (lum < 0.35) acc.darkHues.push(oklch.h);
+  if (lum > 0.45) acc.lightHues.push(oklch.h);
+};
+
 const recordOpaquePixel = (
   acc: PixelAccum,
   rgba: Uint8Array,
@@ -194,10 +252,11 @@ const recordOpaquePixel = (
   const rgb24 = (r << 16) | (g << 8) | b;
   const lum = 0.2126 * (r / 255) + 0.7152 * (g / 255) + 0.0722 * (b / 255);
   acc.colors.add(rgb24);
+  if (alpha >= 200) acc.quantized.add(((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4));
   acc.lums.push(lum);
   acc.sumX += x + 0.5;
   acc.sumY += y + 0.5;
-  if (lum < 0.14) acc.crushed += 1;
+  if (lum < 0.14 && alpha >= 128) acc.crushed += 1;
   if (y < midY) {
     acc.topSum += lum;
     acc.topN += 1;
@@ -205,17 +264,14 @@ const recordOpaquePixel = (
     acc.botSum += lum;
     acc.botN += 1;
   }
-  const oklch = getCachedOklch(acc, rgb24);
-  if (oklch.c > 0.025) {
-    if (lum < 0.35) acc.darkHues.push(oklch.h);
-    if (lum > 0.45) acc.lightHues.push(oklch.h);
-  }
+  recordHueSample(acc, rgb24, lum, alpha);
 };
 
 const collectPixelAccum = (rgba: Uint8Array, w: number, h: number, midY: number): PixelAccum => {
   const acc: PixelAccum = {
     lums: [],
     colors: new Set(),
+    quantized: new Set(),
     oklchCache: new Map(),
     darkHues: [],
     lightHues: [],
@@ -269,8 +325,11 @@ const opaquePixelBounds = (
   return maxX < minX ? [0, 0, 0, 0] : [minX, minY, maxX + 1, maxY + 1];
 };
 
-const axisMatches = (rgba: Uint8Array, i: number, m: number): number =>
-  isOpaque(rgba, i) === isOpaque(rgba, m) && colorDist(rgba, i, m) < 0.22 ? 1 : 0;
+const axisMatches = (rgba: Uint8Array, i: number, m: number): number => {
+  const a0 = rgba[i * 4 + 3]! >= 64;
+  const a1 = rgba[m * 4 + 3]! >= 64;
+  return a0 === a1 && colorDist(rgba, i, m) < 0.22 ? 1 : 0;
+};
 
 const computeSymmetryScore = (rgba: Uint8Array, w: number, h: number): number => {
   let pairs = 0;
@@ -280,12 +339,37 @@ const computeSymmetryScore = (rgba: Uint8Array, w: number, h: number): number =>
       const i = y * w + x;
       const mx = y * w + (w - 1 - x);
       const my = (h - 1 - y) * w + x;
-      if (!isOpaque(rgba, i) && !isOpaque(rgba, mx) && !isOpaque(rgba, my)) continue;
+      if (rgba[i * 4 + 3]! < 64 && rgba[mx * 4 + 3]! < 64 && rgba[my * 4 + 3]! < 64) continue;
       pairs += 2;
       matches += axisMatches(rgba, i, mx) + axisMatches(rgba, i, my);
     }
   }
   return pairs > 0 ? matches / pairs : 0;
+};
+
+const borderMeanRgb = (
+  rgba: Uint8Array,
+  w: number,
+  bounds: readonly [number, number, number, number],
+  band: number,
+): readonly [number, number, number] | null => {
+  const [bx0, by0, bx1, by1] = bounds;
+  let frameCount = 0;
+  let fR = 0;
+  let fG = 0;
+  let fB = 0;
+  for (let y = by0; y < by1; y += 1) {
+    for (let x = bx0; x < bx1; x += 1) {
+      const onBorder = x - bx0 < band || bx1 - 1 - x < band || y - by0 < band || by1 - 1 - y < band;
+      const o = (y * w + x) * 4;
+      if (!onBorder || rgba[o + 3]! < 160) continue;
+      frameCount += 1;
+      fR += rgba[o]!;
+      fG += rgba[o + 1]!;
+      fB += rgba[o + 2]!;
+    }
+  }
+  return frameCount > 0 ? [fR / frameCount, fG / frameCount, fB / frameCount] : null;
 };
 
 const computeFrameFillSeparation = (
@@ -294,45 +378,29 @@ const computeFrameFillSeparation = (
   bounds: readonly [number, number, number, number],
 ): number => {
   const [bx0, by0, bx1, by1] = bounds;
-  if (bx1 - bx0 < 5 || by1 - by0 < 5) return 0;
-  let frameCount = 0;
+  const bw = bx1 - bx0;
+  const bh = by1 - by0;
+  if (bw < 6 || bh < 6) return 0;
+  const band = Math.max(2, Math.round(Math.min(bw, bh) * 0.1));
+  const mean = borderMeanRgb(rgba, w, bounds, band);
+  if (!mean) return 0;
+  const [mr, mg, mb] = mean;
   let innerCount = 0;
-  let fR = 0,
-    fG = 0,
-    fB = 0;
-  let iR = 0,
-    iG = 0,
-    iB = 0;
-  for (let y = by0; y < by1; y += 1) {
-    for (let x = bx0; x < bx1; x += 1) {
+  let diffSum = 0;
+  for (let y = by0 + band; y < by1 - band; y += 1) {
+    for (let x = bx0 + band; x < bx1 - band; x += 1) {
       const o = (y * w + x) * 4;
-      if (rgba[o + 3] === 0) continue;
-      const onBorder = x - bx0 < 2 || bx1 - 1 - x < 2 || y - by0 < 2 || by1 - 1 - y < 2;
-      if (onBorder) {
-        frameCount += 1;
-        fR += rgba[o]!;
-        fG += rgba[o + 1]!;
-        fB += rgba[o + 2]!;
-      } else {
-        innerCount += 1;
-        iR += rgba[o]!;
-        iG += rgba[o + 1]!;
-        iB += rgba[o + 2]!;
-      }
+      if (rgba[o + 3]! < 160) continue;
+      innerCount += 1;
+      diffSum += Math.hypot(rgba[o]! - mr, rgba[o + 1]! - mg, rgba[o + 2]! - mb) / 441.67;
     }
   }
-  if (!frameCount || !innerCount) return 0;
-  return (
-    (Math.abs(fR / frameCount - iR / innerCount) +
-      Math.abs(fG / frameCount - iG / innerCount) +
-      Math.abs(fB / frameCount - iB / innerCount)) /
-    765
-  );
+  return innerCount > 0 ? diffSum / innerCount : 0;
 };
 
 export const analyzeSpriteRaster = (raster: CanonicalTextureRaster): SpriteRasterStats => {
-  const w = raster.width,
-    h = raster.height;
+  const w = raster.width;
+  const h = raster.height;
   const rgba = canonicalRgbaBackingBuffer(raster.rgba) ?? raster.rgba.copy();
   const bounds = opaquePixelBounds(rgba, w, h);
   const [bx0, by0, bx1, by1] = bounds;
@@ -341,9 +409,10 @@ export const analyzeSpriteRaster = (raster: CanonicalTextureRaster): SpriteRaste
   acc.lums.sort((a, b) => a - b);
   const avgDarkHue = circularMeanDeg(acc.darkHues);
   const avgLightHue = circularMeanDeg(acc.lightHues);
-  const cx = n > 0 ? acc.sumX / n : w / 2,
-    cy = n > 0 ? acc.sumY / n : h / 2;
+  const cx = n > 0 ? acc.sumX / n : w / 2;
+  const cy = n > 0 ? acc.sumY / n : h / 2;
   const { isolatedNoiseRate, checkerRate } = computeNoiseAndChecker(rgba, w, h);
+  const edge = computeEdgeQuality(rgba, w, h);
   return {
     width: w,
     height: h,
@@ -356,16 +425,20 @@ export const analyzeSpriteRaster = (raster: CanonicalTextureRaster): SpriteRaste
     centerOffset: Math.hypot((cx - w / 2) / (w / 2), (cy - h / 2) / (h / 2)),
     symmetryScore: computeSymmetryScore(rgba, w, h),
     frameFillSeparation: computeFrameFillSeparation(rgba, w, bounds),
-    strayPixelCount: countStrayPixels(rgba, w, h),
+    strayPixelCount: edge.strayPixelCount,
+    edgeSpikeCount: edge.edgeSpikeCount,
+    edgeSmoothnessRatio: edge.edgeSmoothnessRatio,
     lumRange: n > 0 ? acc.lums[n - 1]! - acc.lums[0]! : 0,
     lumP10: n > 0 ? acc.lums[Math.floor(n * 0.1)]! : 0,
     lumP90: n > 0 ? acc.lums[Math.min(n - 1, Math.floor(n * 0.9))]! : 0,
+    lumP95: n > 0 ? acc.lums[Math.min(n - 1, Math.floor(n * 0.95))]! : 0,
     darkCrushRate: n > 0 ? acc.crushed / n : 0,
     topBottomContrast:
       acc.topN > 0 && acc.botN > 0 ? Math.max(0, acc.topSum / acc.topN - acc.botSum / acc.botN) : 0,
     hueShiftDegrees:
       acc.darkHues.length && acc.lightHues.length ? hueDelta(avgDarkHue, avgLightHue) : 0,
     uniqueColors: acc.colors.size,
+    quantizedColors: acc.quantized.size,
     isolatedNoiseRate,
     checkerRate,
     wrapSeamJump: computeWrapSeamJump(rgba, w, h),

@@ -11,8 +11,8 @@ import type { SpriteRasterStats } from './stats';
 const coverageBounds = (profile: SpriteProfile): readonly [number, number] => {
   if (profile === 'tile') return [0.99, 1.0];
   if (profile === 'ui_9slice') return [0.4, 1.0];
-  if (profile === 'crosshair') return [0.04, 0.65];
-  if (profile === 'decal') return [0.06, 0.9];
+  if (profile === 'crosshair') return [0.03, 0.65];
+  if (profile === 'decal') return [0.06, 0.92];
   return [0.14, 0.96];
 };
 
@@ -21,37 +21,104 @@ export const isCoverageValid = (profile: SpriteProfile, ratio: number): boolean 
   return ratio >= min && ratio <= max;
 };
 
+const lineStripMaxDrift = (
+  rgba: Uint8Array,
+  w: number,
+  o: number,
+  innerMin: number,
+  innerMax: number,
+  alongX: boolean,
+): number => {
+  let rSum = 0;
+  let gSum = 0;
+  let bSum = 0;
+  let cnt = 0;
+  for (let i = innerMin; i < innerMax; i += 1) {
+    const idx = (alongX ? o * w + i : i * w + o) * 4;
+    if (rgba[idx + 3] === 0) continue;
+    rSum += rgba[idx]!;
+    gSum += rgba[idx + 1]!;
+    bSum += rgba[idx + 2]!;
+    cnt += 1;
+  }
+  if (cnt === 0) return 0;
+  const mr = rSum / cnt;
+  const mg = gSum / cnt;
+  const mb = bSum / cnt;
+  let maxDelta = 0;
+  for (let i = innerMin; i < innerMax; i += 1) {
+    const idx = (alongX ? o * w + i : i * w + o) * 4;
+    if (rgba[idx + 3] === 0) continue;
+    const d =
+      (Math.abs(rgba[idx]! - mr) + Math.abs(rgba[idx + 1]! - mg) + Math.abs(rgba[idx + 2]! - mb)) /
+      765;
+    if (d > maxDelta) maxDelta = d;
+  }
+  return maxDelta;
+};
+
+const lineRgbVariance = (
+  rgba: Uint8Array,
+  w: number,
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+  alongX: boolean,
+): number => {
+  let maxDelta = 0;
+  const outerMax = alongX ? y1 : x1;
+  const outerMin = alongX ? y0 : x0;
+  const innerMax = alongX ? x1 : y1;
+  const innerMin = alongX ? x0 : y0;
+  for (let o = outerMin; o < outerMax; o += 1) {
+    const d = lineStripMaxDrift(rgba, w, o, innerMin, innerMax, alongX);
+    if (d > maxDelta) maxDelta = d;
+  }
+  return maxDelta;
+};
+
 const computeNineSliceCenterStats = (
   raster: CanonicalTextureRaster,
   slice?: SpriteNineSlice,
-): { readonly valid: boolean; readonly uniformity: number } => {
+): {
+  readonly valid: boolean;
+  readonly stretchInvariant: boolean;
+  readonly maxDelta: number;
+  readonly uniformity: number;
+} => {
   const w = raster.width;
   const h = raster.height;
-  // The compiled nineSlice is the only margin authority; a missing slice fails the gate.
   const s = slice;
-  if (!s) return { valid: false, uniformity: 0 };
-  if (s.left + s.right >= w || s.top + s.bottom >= h) return { valid: false, uniformity: 0 };
+  if (!s) return { valid: false, stretchInvariant: false, maxDelta: 1, uniformity: 0 };
+  if (s.left + s.right >= w || s.top + s.bottom >= h) {
+    return { valid: false, stretchInvariant: false, maxDelta: 1, uniformity: 0 };
+  }
   const rgba = canonicalRgbaBackingBuffer(raster.rgba) ?? raster.rgba.copy();
-  const colors = new Set<number>();
   let total = 0;
   let opaque = 0;
   for (let y = s.top; y < h - s.bottom; y += 1) {
     for (let x = s.left; x < w - s.right; x += 1) {
       total += 1;
-      const o = (y * w + x) * 4;
-      if (rgba[o + 3] === 0) continue;
-      opaque += 1;
-      colors.add((rgba[o]! << 16) | (rgba[o + 1]! << 8) | rgba[o + 2]!);
+      if (rgba[(y * w + x) * 4 + 3] !== 0) opaque += 1;
     }
   }
   const fillOk = opaque / Math.max(1, total) >= 0.8;
-  const uniformity = fillOk ? 1 - ramp(colors.size, 6, 20) : 0;
-  return { valid: fillOk && uniformity >= 0.45, uniformity };
+  const topVar = lineRgbVariance(rgba, w, s.left, w - s.right, 0, s.top, true);
+  const botVar = lineRgbVariance(rgba, w, s.left, w - s.right, h - s.bottom, h, true);
+  const leftVar = lineRgbVariance(rgba, w, 0, s.left, s.top, h - s.bottom, false);
+  const rightVar = lineRgbVariance(rgba, w, w - s.right, w, s.top, h - s.bottom, false);
+  const centerVar = lineRgbVariance(rgba, w, s.left, w - s.right, s.top, h - s.bottom, true);
+  const maxDelta = Math.max(topVar, botVar, leftVar, rightVar, centerVar);
+  const stretchInvariant = fillOk && maxDelta <= 0.08;
+  const uniformity = fillOk ? 1 - ramp(maxDelta, 0.02, 0.14) : 0;
+  return { valid: fillOk && uniformity >= 0.45, stretchInvariant, maxDelta, uniformity };
 };
 
 const evaluateDecalGates = (s: SpriteRasterStats): readonly SpriteAuditGateResult[] => {
   const borderOk = s.borderAlphaCount === 0;
-  const alphaOk = s.softAlphaCount > 0;
+  const softRatio = s.softAlphaCount / Math.max(1, s.opaqueCount);
+  const alphaOk = softRatio >= 0.05;
   return [
     {
       id: 'decal_no_border_clip',
@@ -65,9 +132,9 @@ const evaluateDecalGates = (s: SpriteRasterStats): readonly SpriteAuditGateResul
       id: 'decal_soft_alpha',
       passed: alphaOk,
       message: alphaOk
-        ? `Decal uses 8-bit soft alpha (${s.softAlphaCount} translucent pixels).`
+        ? `Decal uses 8-bit soft alpha (${(softRatio * 100).toFixed(0)}% translucent pixels).`
         : 'Decal lacks 8-bit soft alpha falloff.',
-      fix: 'Use feather or #rrggbbaa soft alpha falloff on decal edges.',
+      fix: 'Use feather or soft alpha falloff on decal edges.',
     },
   ];
 };
@@ -102,6 +169,14 @@ export const evaluateProfileGates = (
           : 'Nine-slice margins overlap or center stretch region is noisy/empty.',
         fix: 'Keep slice margins inside canvas with a clean uniform stretch center.',
       },
+      {
+        id: 'nine_slice_stretch_invariance',
+        passed: ns.stretchInvariant,
+        message: ns.stretchInvariant
+          ? `Nine-slice stretch spans invariant (maxDelta=${ns.maxDelta.toFixed(3)} <= 0.080).`
+          : `Nine-slice stretch spans vary along stretch axis (maxDelta=${ns.maxDelta.toFixed(3)} > 0.080).`,
+        fix: 'Use model = ui_9slice and keep ornaments strictly inside corner slice boxes.',
+      },
     ];
   }
   if (profile === 'crosshair') return evaluateCrosshairGate(s);
@@ -122,9 +197,10 @@ export const evaluateProfileGates = (
 };
 
 const edgeDefScore = (sprite: SpriteAuditInput, s: SpriteRasterStats): number => {
-  const outline = sprite.telemetry.outlinePixels > 0 ? 0.65 : 0.25;
+  const outline = sprite.telemetry.outlinePixels > 0 ? 0.6 : 0.25;
   const rim = sprite.telemetry.hasRimHighlight ? 0.2 : 0;
-  return Math.min(1, outline + rim + 0.15 * (1 - ramp(s.strayPixelCount, 0, 3)));
+  const aa = 0.2 * Math.max(s.edgeSmoothnessRatio, 1 - ramp(s.edgeSpikeCount, 0, 4));
+  return Math.min(1, outline + rim + aa);
 };
 
 const uiNineSliceMetrics = (
@@ -144,7 +220,7 @@ const uiNineSliceMetrics = (
     ),
     auditSubmetric(
       'sprite.balance',
-      'Nine-Slice Stretch Center',
+      'Nine-Slice Stretch Invariance',
       ns.uniformity,
       11,
       ns.uniformity,
@@ -170,10 +246,10 @@ const crosshairMetrics = (
   auditSubmetric(
     'sprite.coverage',
     'Reticle Mass',
-    ramp(s.opaqueRatio, 0.04, 0.14) * (1 - 0.5 * ramp(s.opaqueRatio, 0.45, 0.7)),
+    ramp(s.opaqueRatio, 0.03, 0.12) * (1 - 0.5 * ramp(s.opaqueRatio, 0.45, 0.7)),
     12,
     s.opaqueRatio,
-    0.22,
+    0.18,
     `opaque=${(s.opaqueRatio * 100).toFixed(0)}%`,
   ),
   auditSubmetric(
@@ -212,7 +288,7 @@ const hudBarMetrics = (
   auditSubmetric(
     'sprite.balance',
     'Frame/Fill Separation',
-    ramp(s.frameFillSeparation, 0.08, 0.28) * (1 - ramp(s.centerOffset, 0.25, 0.75)),
+    ramp(s.frameFillSeparation, 0.08, 0.22) * (1 - ramp(s.centerOffset, 0.25, 0.75)),
     11,
     s.frameFillSeparation,
     0.25,

@@ -114,15 +114,21 @@ const swordInline = `ashfox 1
 sprite iron_sword {
   import "../module/shared.ashfox" as shared;
   profile = item;
-  canvas = (32px, 32px);
-  palette { glint = #ffffff; }
-  polygon blade_body {
-    points = [(11px, 16px), (15px, 20px), (26px, 9px), (28px, 3px), (22px, 5px)];
+  canvas = (128px, 128px);
+  palette {}
+  blade blade_body {
+    from = (42px, 86px); to = (112px, 16px);
+    base_width = 20px; tip_width = 1.5px; belly = 3px;
     material = shared.steel;
-    shade { form = bevel; light = top_left; contrast = 2; specular = 2; axis = [(13px, 18px), (28px, 3px)]; }
+    shade { form = bevel; model = blade; light = top_left; contrast = 3; specular = 2; }
+  }
+  capsule guard {
+    from = (28px, 68px); to = (60px, 100px); radius = 5.5px;
+    material = shared.leather;
+    shade { form = bevel; model = gold; light = top_left; contrast = 2; axis = [(28px, 68px), (60px, 100px)]; }
   }
   capsule grip {
-    from = (5px, 26px); to = (12px, 19px); radius = 1.4px;
+    from = (18px, 110px); to = (44px, 84px); radius = 5px;
     material = shared.leather;
     shade { form = cylinder; light = top_left; contrast = 2; }
   }
@@ -279,7 +285,7 @@ async function main() {
       input: spritePayload('scale = 16; background = checker;'),
     }),
   );
-  png(sprite, 512, 512);
+  png(sprite, 2048, 2048);
   const stage = success(
     run(['render', '--input-json', '--view', 'v'], {
       input: spritePayload('stage = silhouette; scale = 16; background = checker;'),

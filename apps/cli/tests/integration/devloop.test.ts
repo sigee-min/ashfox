@@ -172,7 +172,7 @@ const main = async (): Promise<void> => {
 
     // Saving the selected entry compiles its closure once for the view and once for the bundle.
     before = stats();
-    edit(files.sprite, 'spark_cyan = #c9fbff;', 'spark_cyan = #c8fbff;');
+    edit(files.sprite, 'seed = 31;', 'seed = 32;');
     waited = await waitResponsive(state.revision, before);
     state = waited.state;
     assert.equal(state.ok, true);
@@ -208,10 +208,10 @@ const main = async (): Promise<void> => {
     // Removing a watched subdirectory mid-session must not crash fs.watch; subsequent edits still rebuild.
     const ephemeralDir = path.join(temp, 'assets', 'ephemeral');
     fs.mkdirSync(ephemeralDir, { recursive: true });
-    edit(files.sprite, 'spark_cyan = #c8fbff;', 'spark_cyan = #c7fbff;');
+    edit(files.sprite, 'seed = 32;', 'seed = 33;');
     state = await waitForRevision(session.url, state.revision);
     fs.rmSync(ephemeralDir, { recursive: true, force: true });
-    edit(files.sprite, 'spark_cyan = #c7fbff;', 'spark_cyan = #c6fbff;');
+    edit(files.sprite, 'seed = 33;', 'seed = 34;');
     state = await waitForRevision(session.url, state.revision);
     assert.equal(state.ok, true);
   } finally {

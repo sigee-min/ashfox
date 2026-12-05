@@ -3,52 +3,43 @@ sprite hazard_stencil {
   import "std/sprite/decal/signage" as sign;
 
   profile = decal;
-  canvas = (32px, 32px);
-  palette {
-    chalk_wear = #d8dce3b3;
-    chalk_tint = #eef2f7cc;
-    red_scuff = #d9484e99;
-  }
+  canvas = (128px, 128px);
+  palette {}
 
-  rect stencil_plate {
-    x = 3px; y = 5px; width = 26px; height = 22px;
+  chamfer_box stencil_plate {
+    x = 12px;
+    y = 20px;
+    width = 104px;
+    height = 88px;
+    chamfer = 8px;
     material = sign.stencil_slate;
-    shade { form = bevel; light = top_left; contrast = 2; axis = [(3px, 5px), (28px, 26px)]; }
-    pattern crack { count = 5; seed = 17; crack_material = sign.chalk_white; }
-    feather = 2px;
+    shade { form = bevel; model = metal; light = top_left; contrast = 2; bevel_width = 5px; axis = [(12px, 20px), (116px, 108px)]; }
+    pattern crack { count = 7; seed = 17; crack_material = sign.chalk_white; }
+    feather = 6px;
     alpha = 0.92;
   }
   rect caution_band {
-    x = 5px; y = 7px; width = 22px; height = 4px;
+    x = 18px;
+    y = 26px;
+    width = 92px;
+    height = 16px;
     material = sign.hazard_yellow;
     shade { form = flat; light = top_left; contrast = 1; }
-    pattern stripe { axis = diag_pos; period = 4px; width = 2px; to_material = sign.stencil_slate; }
-    feather = 1px;
+    pattern stripe { axis = diag_pos; period = 16px; width = 8px; to_material = sign.stencil_slate; }
+    clip_to = stencil_plate;
+    inset = 4px;
+    feather = 2px;
   }
   part dir_arrow {
     mask = sign.saferoom_arrow;
     material = sign.saferoom_amber;
-    at = (11px, 14px);
-    shade { form = bevel; light = top_left; contrast = 2; specular = 1; axis = [(0px, 0px), (9px, 6px)]; }
+    at = (32px, 48px);
+    scale = 1.0;
+    shade { form = bevel; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 3px; axis = [(0px, 0px), (64px, 48px)]; }
+    clip_to = stencil_plate;
+    inset = 4px;
   }
-  stamp corner_tl {
-    stamp = sign.stencil_corner;
-    at = (5px, 13px);
-    flip = none;
-    colors { s = chalk_wear; }
-  }
-  stamp tally {
-    stamp = sign.tally_marks;
-    at = (21px, 21px);
-    flip = none;
-    colors { w = chalk_tint; }
-  }
-  paint red_mark {
-    at = (6px, 22px);
-    rows = [
-      "rr",
-      "r."
-    ];
-    colors { r = red_scuff; }
-  }
+  line tally_a { from = (90px, 84px); to = (90px, 98px); thickness = 3px; material = sign.chalk_white; shade { form = flat; light = top_left; contrast = 1; } clip_to = stencil_plate; inset = 4px; alpha = 0.8; }
+  line tally_b { from = (96px, 84px); to = (96px, 98px); thickness = 3px; material = sign.chalk_white; shade { form = flat; light = top_left; contrast = 1; } clip_to = stencil_plate; inset = 4px; alpha = 0.8; }
+  line tally_slash { from = (86px, 95px); to = (101px, 87px); thickness = 3px; material = sign.stencil_red; shade { form = flat; light = top_left; contrast = 1; } clip_to = stencil_plate; inset = 4px; alpha = 0.85; }
 }

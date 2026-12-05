@@ -1,54 +1,50 @@
 import type { SpriteGrain, SpritePatternSpec, SpriteShade } from '../../project/sprite/contract';
-import { mixOklabHex } from '../../textures/oklch';
 import type { SpritePixelEvidence } from './contract';
 import { evaluatePattern, type PatternSample } from './patterns';
-import type { FiveToneRamp } from './ramp';
-import { baseTone, finalTone, grainDelta } from './shade';
+import { sampleRampLut, type RampLut } from './ramp';
+import { evaluateMaterialShade, finalTone, grainDelta } from './shade';
 
 export interface PixelPaintContext {
   readonly width: number;
   readonly height: number;
   readonly wrap: boolean;
   readonly shadeOnly: boolean;
-  readonly silhouetteHex: string | null;
-  readonly ramps: ReadonlyMap<string, FiveToneRamp>;
+  readonly silhouetteRgb: readonly [number, number, number] | null;
+  readonly ramps: ReadonlyMap<string, RampLut>;
 }
 
 interface ShadedPixelInput {
   readonly x: number;
   readonly y: number;
-  readonly sx: number;
-  readonly sy: number;
+  readonly shadeX?: number;
+  readonly shadeY?: number;
   readonly lx: number;
   readonly ly: number;
   readonly bw: number;
   readonly bh: number;
+  readonly sdfDist: number;
+  readonly gradX: number;
+  readonly gradY: number;
+  readonly spineT: number;
+  readonly spinePerp: number;
+  readonly hasSpine: boolean;
   readonly materialId: string;
   readonly shade: SpriteShade;
   readonly grain: SpriteGrain;
   readonly pattern: SpritePatternSpec | undefined;
-  readonly isProt: boolean;
   readonly overlayOnly: boolean;
   readonly prev: SpritePixelEvidence | null;
   readonly owner: SpritePixelEvidence;
 }
 
 interface ShadedPixelResult {
-  readonly hex: string;
+  readonly r: number;
+  readonly g: number;
+  readonly b: number;
   readonly material: string;
   readonly usedPattern: boolean;
   readonly evidence: SpritePixelEvidence;
 }
-
-const resolvePixelHex = (
-  baseRamp: FiveToneRamp,
-  patRamp: FiveToneRamp,
-  tone: number,
-  blend: number | undefined,
-): string =>
-  blend !== undefined && blend > 0 && blend < 1
-    ? mixOklabHex(baseRamp[tone]!, patRamp[tone]!, blend)
-    : patRamp[tone]!;
 
 const evalPixelPattern = (ctx: PixelPaintContext, input: ShadedPixelInput): PatternSample =>
   input.pattern
@@ -67,35 +63,74 @@ const evalPixelPattern = (ctx: PixelPaintContext, input: ShadedPixelInput): Patt
       )
     : { active: true, material: input.materialId, toneDelta: 0 };
 
-const resolvePixelTones = (
-  ctx: PixelPaintContext,
-  input: ShadedPixelInput,
-  pat: PatternSample,
-): readonly [number, number] => {
-  const start = input.overlayOnly
-    ? (input.prev?.baseTone ?? 2)
-    : baseTone(input.shade, input.lx, input.ly, input.bw, input.bh, input.sx, input.sy);
-  const base = Math.max(0, Math.min(4, start + pat.toneDelta));
-  const rawDelta = input.isProt || pat.isMortar ? 0 : grainDelta(input.grain, input.x, input.y);
-  const tone = ctx.shadeOnly ? base : finalTone(base, rawDelta);
-  return [base, tone];
+const resolvePixelRgb = (
+  baseLut: RampLut,
+  patLut: RampLut,
+  tone: number,
+  blend: number | undefined,
+  specBoost: number,
+): readonly [number, number, number] => {
+  const [pr, pg, pb] = sampleRampLut(patLut, tone);
+  let r = pr;
+  let g = pg;
+  let b = pb;
+  if (blend !== undefined && blend > 0 && blend < 1) {
+    const [br, bg, bb] = sampleRampLut(baseLut, tone);
+    r = br + (pr - br) * blend;
+    g = bg + (pg - bg) * blend;
+    b = bb + (pb - bb) * blend;
+  }
+  if (specBoost > 0) {
+    const [hr, hg, hb] = sampleRampLut(patLut, 4);
+    const wr = Math.min(255, hr * 0.45 + 255 * 0.55);
+    const wg = Math.min(255, hg * 0.45 + 255 * 0.55);
+    const wb = Math.min(255, hb * 0.45 + 255 * 0.55);
+    r += (wr - r) * specBoost;
+    g += (wg - g) * specBoost;
+    b += (wb - b) * specBoost;
+  }
+  return [r, g, b];
 };
 
-/** Resolve final color and evidence for one shaded sprite pixel. */
+/** Resolve continuous OKLab-interpolated RGB color and evidence for one shaded SDF pixel. */
 export const computeShadedPixel = (
   ctx: PixelPaintContext,
   input: ShadedPixelInput,
 ): ShadedPixelResult | null => {
   const pat = evalPixelPattern(ctx, input);
   if (input.overlayOnly && !pat.active) return null;
-  if (input.overlayOnly && input.prev?.baseTone === 0 && input.pattern?.kind !== 'crack')
+  if (input.overlayOnly && input.prev?.baseTone === 0 && input.pattern?.kind !== 'crack') {
     return null;
-  const baseRamp = ctx.ramps.get(input.materialId)!;
-  const patRamp = ctx.ramps.get(pat.material) ?? baseRamp;
-  const [base, tone] = resolvePixelTones(ctx, input, pat);
-  const hex = ctx.silhouetteHex ?? resolvePixelHex(baseRamp, patRamp, tone, pat.blend);
+  }
+  const baseLut = ctx.ramps.get(input.materialId)!;
+  const patLut = ctx.ramps.get(pat.material) ?? baseLut;
+  const shaded = input.overlayOnly
+    ? { tone: input.prev?.baseTone ?? 2, specBoost: 0 }
+    : evaluateMaterialShade({
+        shade: input.shade,
+        x: input.shadeX ?? input.x,
+        y: input.shadeY ?? input.y,
+        lx: input.lx,
+        ly: input.ly,
+        bw: input.bw,
+        bh: input.bh,
+        sdfDist: input.sdfDist,
+        gradX: input.gradX,
+        gradY: input.gradY,
+        spineT: input.spineT,
+        spinePerp: input.spinePerp,
+        hasSpine: input.hasSpine,
+      });
+  const base = Math.max(0, Math.min(4, shaded.tone + pat.toneDelta));
+  const rawDelta = pat.isMortar ? 0 : grainDelta(input.grain, input.x, input.y);
+  const tone = ctx.shadeOnly ? base : finalTone(base, rawDelta);
+  const [r, g, b] = ctx.silhouetteRgb
+    ? ctx.silhouetteRgb
+    : resolvePixelRgb(baseLut, patLut, tone, pat.blend, ctx.shadeOnly ? 0 : shaded.specBoost);
   return {
-    hex,
+    r,
+    g,
+    b,
     material: pat.material,
     usedPattern: input.pattern !== undefined && input.pattern.kind !== 'solid',
     evidence: {
@@ -103,7 +138,7 @@ export const computeShadedPixel = (
       material: pat.material,
       baseTone: base,
       grainDelta: tone - base,
-      protected: input.isProt,
+      protected: false,
     },
   };
 };

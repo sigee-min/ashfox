@@ -3,48 +3,84 @@ sprite sun_crest_coin {
   import "std/sprite/item/currency" as cur;
 
   profile = item;
-  canvas = (32px, 32px);
-  palette {
-    spark_white = #fffbe6;
-    crest_hi = #ffe485;
-    rim_shadow = #8c5e24;
-    gem_bright = #a8f7ff;
-  }
+  canvas = (128px, 128px);
+  palette {}
 
-  ellipse coin_rim {
-    cx = 15.5px; cy = 15.5px; rx = 11.5px; ry = 11.5px;
+  circle coin_rim {
+    cx = 64px;
+    cy = 64px;
+    r = 50px;
     material = cur.token_rim;
-    shade { form = bevel; light = top_left; contrast = 2; specular = 1; axis = [(6px, 6px), (25px, 25px)]; }
-    grain clustered { amount = 1; seed = 17; }
+    shade { form = bevel; model = emboss; light = top_left; contrast = 3; specular = 2; bevel_width = 7px; axis = [(20px, 20px), (108px, 108px)]; }
+    grain clustered { amount = 0; seed = 17; }
   }
-  ellipse coin_face {
-    cx = 15.5px; cy = 15.5px; rx = 9.5px; ry = 9.5px;
+  circle coin_face {
+    cx = 64px;
+    cy = 64px;
+    r = 42px;
     material = cur.gold_coin;
-    shade { form = round; light = top_left; contrast = 2; specular = 2; }
+    shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 6px; }
     pattern gradient { axis = radial; to_material = cur.sun_crest; dither = false; seed = 5; }
+    clip_to = coin_rim;
+    inset = 6px;
   }
-  part center_star {
-    mask = cur.star_token;
+  ring outer_bevel {
+    cx = 64px;
+    cy = 64px;
+    r = 43px;
+    thickness = 6px;
+    material = cur.gold_coin;
+    shade { form = bevel; model = emboss; light = top_left; contrast = 3; specular = 2; bevel_width = 3px; axis = [(24px, 24px), (104px, 104px)]; }
+  }
+  star sun_rays {
+    cx = 64px;
+    cy = 64px;
+    outer_r = 32px;
+    inner_r = 16px;
+    points = 8;
+    roundness = 1.2px;
     material = cur.sun_crest;
-    at = (11px, 11px);
-    shade { form = facet; light = top_left; contrast = 2; specular = 2; }
+    shade { form = bevel; model = emboss; light = top_left; contrast = 3; specular = 2; bevel_width = 4px; axis = [(34px, 34px), (94px, 94px)]; }
+    clip_to = coin_face;
+    inset = 2px;
   }
-  ellipse core_gem {
-    cx = 15.5px; cy = 15.5px; rx = 2.5px; ry = 2.5px;
+  ring inner_halo {
+    cx = 64px;
+    cy = 64px;
+    r = 16px;
+    thickness = 3.5px;
+    material = cur.gold_coin;
+    shade { form = bevel; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 2px; axis = [(48px, 48px), (80px, 80px)]; }
+  }
+  badge core_gem {
+    variant = diamond;
+    cx = 64px;
+    cy = 64px;
+    rx = 10px;
+    ry = 10px;
     material = cur.prism_shard;
-    shade { form = facet; light = top_left; contrast = 2; specular = 2; }
+    shade { form = facet; model = gem; light = top_left; contrast = 3; specular = 2; }
   }
-  stamp slot_mark {
-    stamp = cur.coin_slot;
-    at = (15px, 8px);
-    flip = none;
-    colors { h = crest_hi; s = rim_shadow; }
+  arc rim_catchlight {
+    cx = 64px;
+    cy = 64px;
+    r = 44px;
+    thickness = 2.5px;
+    start_deg = 200;
+    end_deg = 265;
+    cap = round;
+    material = cur.sun_crest;
+    shade { form = flat; light = top_left; contrast = 1; specular = 2; }
+    alpha = 0.8;
   }
-  stamp gleam {
-    stamp = cur.gem_glint;
-    at = (9px, 9px);
-    flip = none;
-    colors { h = spark_white; g = gem_bright; }
+  star gleam_star {
+    cx = 36px;
+    cy = 36px;
+    outer_r = 9px;
+    inner_r = 2.2px;
+    points = 4;
+    material = cur.prism_shard;
+    shade { form = facet; model = gem; light = top_left; contrast = 2; specular = 2; }
   }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }

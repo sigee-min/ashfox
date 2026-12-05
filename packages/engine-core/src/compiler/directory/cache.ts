@@ -13,10 +13,8 @@ export interface CachedCustomModel {
 
 export interface SpriteModuleLookup {
   readonly importTargets: ReadonlyMap<string, string>;
-  readonly declIds: Readonly<Record<'masks' | 'materials' | 'stamps', ReadonlySet<string>>>;
-  readonly exported: Readonly<
-    Record<'masks' | 'materials' | 'stamps', readonly Record<string, unknown>[]>
-  >;
+  readonly declIds: Readonly<Record<'masks' | 'materials', ReadonlySet<string>>>;
+  readonly exported: Readonly<Record<'masks' | 'materials', readonly Record<string, unknown>[]>>;
 }
 
 export interface DirectoryWorkspaceCache {

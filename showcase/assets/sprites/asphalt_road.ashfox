@@ -21,16 +21,16 @@ sprite asphalt_road {
     pattern crack { count = 7; seed = 89; crack_material = urb.grate_dark; }
     clip = canvas;
   }
-  rect center_dash_top {
-    x = 28px; y = 6px; width = 8px; height = 20px;
+  round_rect center_dash_top {
+    x = 28px; y = 6px; width = 8px; height = 20px; radius = 1.5px;
     material = urb.road_line;
-    shade { form = bevel; light = top_left; contrast = 1; axis = [(28px, 6px), (35px, 25px)]; }
+    shade { form = bevel; light = top_left; contrast = 1; axis = [(28px, 6px), (36px, 26px)]; }
     grain soft { amount = 1; seed = 11; }
   }
-  rect center_dash_bot {
-    x = 28px; y = 38px; width = 8px; height = 20px;
+  round_rect center_dash_bot {
+    x = 28px; y = 38px; width = 8px; height = 20px; radius = 1.5px;
     material = urb.road_line;
-    shade { form = bevel; light = top_left; contrast = 1; axis = [(28px, 38px), (35px, 57px)]; }
+    shade { form = bevel; light = top_left; contrast = 1; axis = [(28px, 38px), (36px, 58px)]; }
     grain soft { amount = 1; seed = 13; }
   }
 }

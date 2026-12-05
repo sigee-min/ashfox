@@ -61,7 +61,7 @@ const spriteCases: readonly [string, string, string, string][] = [
   [
     'std/sprite/ui/panel',
     'ui_9slice',
-    'slice = (4, 4, 4, 4);',
+    'slice = (24, 24, 24, 24);',
     'fill base { material = lib.scifi_slate; pattern solid {} }',
   ],
   [
@@ -95,7 +95,7 @@ for (const [spec, profile, extraProp, body] of spriteCases) {
     spec,
     'sp',
     'sprites/sp.ashfox',
-    `ashfox 1\nsprite sp {\n  import "${spec}" as lib;\n  profile = ${profile}; canvas = (16px, 16px); ${extraProp} palette {}\n  ${body}\n}`,
+    `ashfox 1\nsprite sp {\n  import "${spec}" as lib;\n  profile = ${profile}; canvas = (128px, 128px); ${extraProp} palette {}\n  ${body}\n}`,
   );
 }
 
@@ -182,7 +182,7 @@ for (const [spec, maskName, matName] of waveBSpriteCases) {
     spec,
     'sp',
     'sprites/sp.ashfox',
-    `ashfox 1\nsprite sp {\n  import "${spec}" as lib;\n  profile = decal; canvas = (16px, 16px); palette {}\n  part p { mask = lib.${maskName}; material = lib.${matName}; at = (2px, 2px); shade { form = flat; light = top_left; contrast = 1; } grain clustered { amount = 0; seed = 1; } patches = []; }\n}`,
+    `ashfox 1\nsprite sp {\n  import "${spec}" as lib;\n  profile = decal; canvas = (128px, 128px); palette {}\n  part p { mask = lib.${maskName}; material = lib.${matName}; at = (24px, 24px); shade { form = flat; light = top_left; contrast = 1; } grain clustered { amount = 0; seed = 1; } }\n}`,
   );
 }
 
@@ -353,13 +353,13 @@ for (const [spec, profile, extraProp, body] of [
     'std/sprite/ui/minimap',
     'icon',
     '',
-    'part p { mask = lib.frame_ring; material = lib.bezel_brass; at = (0px, 0px); shade { form = flat; light = top_left; contrast = 1; } grain clustered { amount = 0; seed = 1; } patches = []; }',
+    'part p { mask = lib.frame_ring; material = lib.bezel_brass; at = (0px, 0px); shade { form = flat; light = top_left; contrast = 1; } grain clustered { amount = 0; seed = 1; } }',
   ],
   [
     'std/sprite/ui/speech_bubble',
     'ui_9slice',
-    'slice = (4, 4, 4, 4);',
-    'part p { mask = lib.bubble_body; material = lib.bubble_cream; at = (2px, 2px); shade { form = flat; light = top_left; contrast = 1; } grain clustered { amount = 0; seed = 1; } patches = []; }',
+    'slice = (24, 24, 24, 24);',
+    'part p { mask = lib.bubble_body; material = lib.bubble_cream; at = (16px, 16px); shade { form = flat; light = top_left; contrast = 1; } grain clustered { amount = 0; seed = 1; } }',
   ],
   [
     'std/sprite/ui/coop_hud',
@@ -377,13 +377,13 @@ for (const [spec, profile, extraProp, body] of [
     'std/sprite/item/currency',
     'icon',
     '',
-    'part p { mask = lib.coin_disc; material = lib.gold_coin; at = (2px, 2px); shade { form = round; light = top_left; contrast = 2; } grain clustered { amount = 0; seed = 1; } patches = []; }',
+    'part p { mask = lib.coin_disc; material = lib.gold_coin; at = (16px, 16px); shade { form = round; light = top_left; contrast = 2; } grain clustered { amount = 0; seed = 1; } }',
   ],
   [
     'std/sprite/item/equipment',
     'icon',
     '',
-    'part p { mask = lib.heater_shield; material = lib.plate_steel; at = (2px, 2px); shade { form = bevel; light = top_left; contrast = 2; axis = [(0px, 0px), (8px, 8px)]; } grain clustered { amount = 0; seed = 1; } patches = []; }',
+    'part p { mask = lib.heater_shield; material = lib.plate_steel; at = (16px, 16px); shade { form = bevel; light = top_left; contrast = 2; axis = [(0px, 0px), (64px, 64px)]; } grain clustered { amount = 0; seed = 1; } }',
   ],
   [
     'std/sprite/tile/platform',
@@ -397,7 +397,7 @@ for (const [spec, profile, extraProp, body] of [
     spec,
     'sp',
     'sprites/sp.ashfox',
-    `ashfox 1\nsprite sp {\n  import "${spec}" as lib;\n  profile = ${profile}; canvas = (16px, 16px); ${extraProp} palette {}\n  ${body}\n}`,
+    `ashfox 1\nsprite sp {\n  import "${spec}" as lib;\n  profile = ${profile}; canvas = (128px, 128px); ${extraProp} palette {}\n  ${body}\n}`,
   );
 }
 

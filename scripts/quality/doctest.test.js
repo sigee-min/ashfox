@@ -14,16 +14,16 @@ const VALID_SPRITE = [
   'ashfox 1',
   'sprite dot {',
   '  profile = item;',
-  '  canvas = (16px, 16px);',
+  '  canvas = (128px, 128px);',
   '  export material gold { ramp { mode = auto; base = #e2ac48; preset = warm; } }',
   '  palette { glint = #ffffff; }',
-  '  capsule gem { from = (5px, 8px); to = (11px, 8px); radius = 3px; material = gold; shade { form = round; light = top_left; contrast = 2; } }',
-  '  paint sparkle { at = (6px, 6px); rows = ["g"]; colors { g = glint; } }',
-  '  outline edge { mode = sel_out; strength = 1; inner_rim = true; }',
+  '  capsule gem { from = (40px, 64px); to = (88px, 64px); radius = 16px; material = gold; shade { form = round; light = top_left; contrast = 2; } }',
+  '  star sparkle { cx = 56px; cy = 52px; outer_r = 8px; inner_r = 2.5px; points = 4; material = gold; shade { form = flat; light = top_left; contrast = 1; specular = 2; } }',
+  '  outline edge { mode = sel_out; strength = 2; inner_rim = true; }',
   '}',
 ].join('\n');
 
-const INVALID_SPRITE = ['ashfox 1', 'sprite broken {', '  canvs = (16px, 16px);', '}'].join('\n');
+const INVALID_SPRITE = ['ashfox 1', 'sprite broken {', '  canvs = (128px, 128px);', '}'].join('\n');
 
 const sampleMarkdown = [
   '# Demo',

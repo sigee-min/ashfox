@@ -10,70 +10,81 @@ import {
 const compileFromSource = (source: string) => {
   const unit = parseSpriteSource(source, 'test.ashfox');
   const res = compileSpriteDocument(
-    { masks: unit.masks, materials: unit.materials, stamps: unit.stamps, item: unit.item! },
+    { masks: unit.masks, materials: unit.materials, item: unit.item! },
     'test.ashfox',
   );
   if (!res.ok) throw new Error(JSON.stringify(res.diagnostics));
   return res.products[0]!;
 };
 
-// 1. High-craft 32x32 item passes >= 85 and produces 512x512 inspect sheet.
+// 1. High-craft 128x128 item with glass shader & clip_to passes >= 85 and produces 512x512 inspect sheet.
 const craftedItem = compileFromSource(`ashfox 1
 sprite potion {
   export material glass { ramp { mode = auto; base = #5ea9dc; preset = gem; } }
   export material liquid { ramp { mode = auto; base = #d9466b; preset = vivid; } }
   export material cork { ramp { mode = auto; base = #9b6b43; preset = wood; } }
   profile = item;
-  canvas = (32px, 32px);
-  palette { glint = #ffffff; }
-  ellipse body {
-    cx = 15px; cy = 18px; rx = 9px; ry = 8px;
-    material = glass;
-    shade { form = round; light = top_left; contrast = 2; specular = 2; }
-  }
-  ellipse elixir {
-    cx = 15px; cy = 20px; rx = 7px; ry = 5px;
-    material = liquid;
-    shade { form = round; light = top_left; contrast = 2; specular = 1; }
-    grain soft { amount = 1; seed = 5; }
-  }
-  rect neck {
-    x = 13px; y = 7px; width = 6px; height = 5px;
-    material = glass;
-    shade { form = cylinder; light = top_left; contrast = 2; axis = [(16px, 7px), (16px, 12px)]; }
-  }
-  rect stopper {
-    x = 13px; y = 4px; width = 6px; height = 3px;
+  canvas = (128px, 128px);
+  palette {}
+  capsule stopper {
+    from = (64px, 16px); to = (64px, 28px); radius = 9px; r2 = 7px;
     material = cork;
-    shade { form = bevel; light = top_left; contrast = 2; axis = [(13px, 6px), (18px, 4px)]; }
+    shade { form = cylinder; light = top_left; contrast = 2; }
   }
-  paint spec { at = (11px, 14px); rows = ["gg", "g."]; colors { g = glint; } }
+  round_rect neck {
+    x = 51px; y = 26px; width = 26px; height = 22px; radius = 4px;
+    material = glass;
+    shade { form = cylinder; model = glass; light = top_left; contrast = 2; specular = 2; axis = [(64px, 26px), (64px, 48px)]; }
+  }
+  ellipse body {
+    cx = 64px; cy = 80px; rx = 38px; ry = 34px;
+    material = glass;
+    shade { form = round; model = glass; light = top_left; contrast = 2; specular = 2; }
+  }
+  rect elixir {
+    x = 20px; y = 74px; width = 88px; height = 48px;
+    material = liquid;
+    shade { form = round; model = glass; light = top_left; contrast = 2; specular = 1; }
+    grain soft { amount = 1; seed = 5; }
+    clip_to = body;
+    inset = 5.5px;
+  }
+  arc glint {
+    cx = 64px; cy = 80px; r = 28px; thickness = 3.5px; start_deg = 200; end_deg = 250; cap = round;
+    material = glass;
+    shade { form = flat; light = top_left; contrast = 1; specular = 2; }
+    clip_to = body;
+    inset = 4px;
+  }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }`);
 const itemAudit = evaluateSpriteQuality(craftedItem);
 assert.equal(itemAudit.passed, true, formatSpriteGateFailure('potion', itemAudit));
 assert.ok(itemAudit.score >= 85, `expected >= 85, got ${itemAudit.score}`);
+assert.ok(itemAudit.hardGates.some((g) => g.id === 'edge_smoothness' && g.passed));
+assert.ok(itemAudit.hardGates.some((g) => g.id === 'tonal_contrast_headroom' && g.passed));
+assert.ok(itemAudit.hardGates.some((g) => g.id === 'clip_containment' && g.passed));
 const itemSheet = Buffer.from(spriteInspectSheetPng(craftedItem, itemAudit));
 assert.equal(itemSheet.readUInt32BE(16), 512);
 assert.equal(itemSheet.readUInt32BE(20), 512);
 
-// 2. Seamless 32x32 stone tile passes >= 85 and produces 512x512 tile inspect sheet.
+// 2. Seamless 64x64 stone tile passes >= 85 and produces 512x512 tile inspect sheet.
 const craftedTile = compileFromSource(`ashfox 1
 sprite stone_tile {
   export material stone { ramp { mode = auto; base = #727982; preset = stone; } }
   export material mortar { ramp { mode = auto; base = #50565f; preset = stone; } }
   export material moss { ramp { mode = auto; base = #5c8a47; preset = organic; } }
   profile = tile;
-  canvas = (32px, 32px);
+  canvas = (64px, 64px);
   palette {}
   fill blocks {
     material = stone;
-    pattern brick { width = 16px; height = 8px; mortar = 1px; stagger = 8px; seed = 42; mortar_material = mortar; }
+    pattern brick { width = 32px; height = 16px; mortar = 2px; stagger = 16px; seed = 42; mortar_material = mortar; }
     grain clustered { amount = 1; seed = 19; }
   }
   pattern lichen {
     material = stone;
-    pattern blotch { scale = 4px; density = 0.25; seed = 88; to_material = moss; }
+    pattern blotch { scale = 8px; density = 0.25; seed = 88; to_material = moss; }
     clip = canvas;
   }
 }`);
@@ -88,10 +99,10 @@ const badSprite = compileFromSource(`ashfox 1
 sprite bad_box {
   export material pitch { ramp { mode = explicit; colors = [#050505, #080808, #0c0c0c]; } }
   profile = item;
-  canvas = (16px, 16px);
+  canvas = (64px, 64px);
   palette {}
   rect box {
-    x = 4px; y = 4px; width = 8px; height = 8px;
+    x = 16px; y = 16px; width = 32px; height = 32px;
     material = pitch;
     shade { form = flat; light = top_left; contrast = 0; }
   }
@@ -99,40 +110,57 @@ sprite bad_box {
 const badAudit = evaluateSpriteQuality(badSprite);
 assert.equal(badAudit.passed, false);
 assert.ok(badAudit.hardGates.some((g) => g.id === 'no_crushed_blacks' && !g.passed));
+assert.ok(badAudit.hardGates.some((g) => g.id === 'tonal_contrast_headroom' && !g.passed));
 assert.match(formatSpriteGateFailure('bad_box', badAudit), /failed quality gate/);
 
-// 4. ui_9slice profile with slice margins, clean stretch center, and nineSlice receipt.
+// 4. ui_9slice profile with ui_9slice model passes stretch invariance gate; diagonal bevel fails stretch invariance.
 const uiPanel = compileFromSource(`ashfox 1
 sprite ui_panel {
   export material slate { ramp { mode = auto; base = #3d4d63; preset = cool; } }
   export material bezel { ramp { mode = auto; base = #667c99; preset = metal; } }
   export material accent { ramp { mode = auto; base = #4ed3e8; preset = emissive; } }
   profile = ui_9slice;
-  canvas = (32px, 32px);
-  slice = (6px, 6px, 6px, 6px);
-  palette { corner = #7aefff; }
-  rect outer {
-    x = 1px; y = 1px; width = 30px; height = 30px;
+  canvas = (128px, 128px);
+  slice = (24px, 24px, 24px, 24px);
+  palette {}
+  round_rect outer {
+    x = 4px; y = 4px; width = 120px; height = 120px; radius = 8px;
     material = bezel;
-    shade { form = bevel; light = top_left; contrast = 2; axis = [(1px, 1px), (30px, 30px)]; }
+    shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; specular = 1; bevel_width = 10px; axis = [(4px, 4px), (124px, 124px)]; }
   }
-  rect inner {
-    x = 4px; y = 4px; width = 24px; height = 24px;
+  round_rect inner {
+    x = 16px; y = 16px; width = 96px; height = 96px; radius = 4px;
     material = slate;
     shade { form = flat; light = top_left; contrast = 0; }
   }
-  rect trim {
-    x = 3px; y = 3px; width = 26px; height = 2px;
-    material = accent;
-    shade { form = flat; light = top_left; contrast = 0; }
-  }
-  paint rivets { at = (2px, 2px); rows = ["cc", "cc"]; colors { c = corner; } }
+  circle rivets { cx = 12px; cy = 12px; r = 4px; material = accent; shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; } mirror = xy; }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }`);
-assert.deepEqual(uiPanel.nineSlice, { left: 6, right: 6, top: 6, bottom: 6 });
+assert.deepEqual(uiPanel.nineSlice, { left: 24, right: 24, top: 24, bottom: 24 });
 const uiAudit = evaluateSpriteQuality(uiPanel);
 assert.equal(uiAudit.passed, true, formatSpriteGateFailure('ui_panel', uiAudit));
 assert.ok(uiAudit.score >= 85, `expected ui_9slice >= 85, got ${uiAudit.score}`);
+assert.ok(uiAudit.hardGates.some((g) => g.id === 'nine_slice_stretch_invariance' && g.passed));
+
+const skewedUiPanel = compileFromSource(`ashfox 1
+sprite skewed_panel {
+  export material bezel { ramp { mode = auto; base = #667c99; preset = metal; } }
+  profile = ui_9slice;
+  canvas = (128px, 128px);
+  slice = (24px, 24px, 24px, 24px);
+  palette {}
+  rect outer {
+    x = 4px; y = 4px; width = 120px; height = 120px;
+    material = bezel;
+    shade { form = bevel; light = top_left; contrast = 3; axis = [(4px, 64px), (124px, 64px)]; }
+    pattern gradient { axis = x; dither = false; seed = 1; }
+  }
+}`);
+const skewedUiAudit = evaluateSpriteQuality(skewedUiPanel);
+assert.equal(skewedUiAudit.passed, false);
+assert.ok(
+  skewedUiAudit.hardGates.some((g) => g.id === 'nine_slice_stretch_invariance' && !g.passed),
+);
 
 // 5. crosshair profile with symmetric high-contrast reticle vs asymmetric failure.
 const crosshairGood = compileFromSource(`ashfox 1
@@ -141,12 +169,12 @@ sprite reticle {
   export material glow { ramp { mode = auto; base = #5ee8f5; preset = emissive; } }
   export material rim { ramp { mode = auto; base = #3b424d; preset = metal; } }
   profile = crosshair;
-  canvas = (32px, 32px);
-  palette { pip = #ffffff; }
-  rect bracket_v { x = 6px; y = 6px; width = 2px; height = 4px; material = rim; shade { form = bevel; light = top_left; contrast = 2; axis = [(6px, 6px), (7px, 9px)]; } mirror = xy; }
-  rect top_arm { x = 15px; y = 4px; width = 2px; height = 7px; material = glow; shade { form = bevel; light = top_left; contrast = 2; axis = [(15px, 4px), (16px, 10px)]; } mirror = y; }
-  rect left_arm { x = 4px; y = 15px; width = 7px; height = 2px; material = core; shade { form = bevel; light = top_left; contrast = 2; axis = [(4px, 15px), (10px, 16px)]; } mirror = x; }
-  paint dot { at = (15px, 15px); rows = ["pp", "pp"]; colors { p = pip; } }
+  canvas = (128px, 128px);
+  palette {}
+  arc bracket_arc { cx = 64px; cy = 64px; r = 42px; thickness = 6px; start_deg = 205; end_deg = 245; cap = round; material = rim; shade { form = bevel; model = metal; light = top_left; contrast = 2; axis = [(24px, 24px), (104px, 104px)]; } mirror = xy; }
+  capsule top_arm { from = (64px, 16px); to = (64px, 44px); radius = 3.5px; material = glow; shade { form = bevel; model = metal; light = top_left; contrast = 2; } mirror = y; }
+  capsule left_arm { from = (16px, 64px); to = (44px, 64px); radius = 3.5px; material = core; shade { form = bevel; model = metal; light = top_left; contrast = 2; } mirror = x; }
+  circle dot { cx = 64px; cy = 64px; r = 4.5px; material = core; shade { form = facet; model = gem; light = top_left; contrast = 2; specular = 2; } }
   outline edge { mode = dark; strength = 2; inner_rim = true; }
 }`);
 const crosshairAudit = evaluateSpriteQuality(crosshairGood);
@@ -157,27 +185,26 @@ const crosshairBad = compileFromSource(`ashfox 1
 sprite skewed_reticle {
   export material core { ramp { mode = auto; base = #e8eef5; preset = cool; } }
   profile = crosshair;
-  canvas = (32px, 32px);
+  canvas = (128px, 128px);
   palette {}
-  rect off_arm { x = 3px; y = 3px; width = 8px; height = 4px; material = core; shade { form = flat; light = top_left; contrast = 0; } }
+  rect off_arm { x = 12px; y = 12px; width = 32px; height = 16px; material = core; shade { form = flat; light = top_left; contrast = 0; } }
 }`);
 const crosshairBadAudit = evaluateSpriteQuality(crosshairBad);
 assert.equal(crosshairBadAudit.passed, false);
 assert.ok(crosshairBadAudit.hardGates.some((g) => g.id === 'crosshair_symmetry' && !g.passed));
 
-// 6. hud_bar profile with frame + fill separation vs flat bar failure.
+// 6. hud_bar profile with frame + fill separation.
 const hudBarGood = compileFromSource(`ashfox 1
 sprite hp_bar {
   export material frame { ramp { mode = auto; base = #596575; preset = metal; } }
   export material fill_ruby { ramp { mode = auto; base = #d94158; preset = vivid; } }
   export material trim { ramp { mode = auto; base = #e8b642; preset = warm; } }
   profile = hud_bar;
-  canvas = (32px, 32px);
-  palette { tick = #fff4d6; }
-  rect outer { x = 2px; y = 9px; width = 28px; height = 14px; material = frame; shade { form = bevel; light = top_left; contrast = 2; axis = [(2px, 9px), (29px, 22px)]; } }
-  rect inner { x = 5px; y = 12px; width = 22px; height = 8px; material = fill_ruby; shade { form = round; light = top; contrast = 2; specular = 1; } }
-  rect pip_a { x = 15px; y = 12px; width = 2px; height = 8px; material = trim; shade { form = flat; light = top_left; contrast = 1; } }
-  paint spec { at = (6px, 13px); rows = ["ttt", "t.."]; colors { t = tick; } }
+  canvas = (128px, 128px);
+  palette {}
+  chamfer_box outer { x = 8px; y = 36px; width = 112px; height = 56px; chamfer = 8px; material = frame; shade { form = bevel; model = metal; light = top_left; contrast = 2; axis = [(8px, 36px), (120px, 92px)]; } }
+  round_rect inner { x = 18px; y = 46px; width = 92px; height = 36px; radius = 4px; material = fill_ruby; shade { form = round; model = glass; light = top; contrast = 2; specular = 2; } clip_to = outer; inset = 8px; }
+  rect pip_a { x = 62px; y = 46px; width = 4px; height = 36px; material = trim; shade { form = bevel; model = gold; light = top_left; contrast = 2; axis = [(62px, 46px), (66px, 82px)]; } clip_to = inner; }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }`);
 const hudAudit = evaluateSpriteQuality(hudBarGood);
@@ -191,23 +218,22 @@ sprite scorch_decal {
   export material ember { ramp { mode = auto; base = #d4652f; preset = warm; } }
   export material ash { ramp { mode = auto; base = #8a7f7a; preset = warm; } }
   profile = decal;
-  canvas = (32px, 32px);
-  palette { fade = #59504d66; }
+  canvas = (128px, 128px);
+  palette {}
   ellipse base_scorch {
-    cx = 15.5px; cy = 15.5px; rx = 11px; ry = 10px;
+    cx = 64px; cy = 64px; rx = 46px; ry = 42px;
     material = soot;
     shade { form = round; light = top_left; contrast = 2; }
-    pattern blotch { scale = 4px; density = 0.35; seed = 17; to_material = ash; }
-    feather = 4px;
+    pattern blotch { scale = 14px; density = 0.35; seed = 17; to_material = ash; }
+    feather = 14px;
     alpha = 0.92;
   }
   ellipse hot_core {
-    cx = 15.5px; cy = 15.5px; rx = 5px; ry = 4px;
+    cx = 64px; cy = 64px; rx = 20px; ry = 17px;
     material = ember;
     shade { form = round; light = top_left; contrast = 2; specular = 1; }
-    feather = 2px;
+    feather = 7px;
   }
-  paint wisp { at = (9px, 14px); rows = ["ff", "ff"]; colors { f = fade; } }
 }`);
 const decalAudit = evaluateSpriteQuality(decalGood);
 assert.equal(decalAudit.passed, true, formatSpriteGateFailure('scorch_decal', decalAudit));
@@ -217,9 +243,9 @@ const decalClipped = compileFromSource(`ashfox 1
 sprite clipped_decal {
   export material soot { ramp { mode = auto; base = #59504d; preset = stone; } }
   profile = decal;
-  canvas = (16px, 16px);
+  canvas = (64px, 64px);
   palette {}
-  rect full { x = 0px; y = 0px; width = 16px; height = 16px; material = soot; shade { form = flat; light = top_left; contrast = 0; } }
+  rect full { x = 0px; y = 0px; width = 64px; height = 64px; material = soot; shade { form = flat; light = top_left; contrast = 0; } }
 }`);
 const decalClipAudit = evaluateSpriteQuality(decalClipped);
 assert.equal(decalClipAudit.passed, false);
@@ -227,5 +253,5 @@ assert.ok(decalClipAudit.hardGates.some((g) => g.id === 'decal_no_border_clip' &
 assert.ok(decalClipAudit.hardGates.some((g) => g.id === 'decal_soft_alpha' && !g.passed));
 
 console.log(
-  `sprite audit calibration ok: item=${itemAudit.score} tile=${tileAudit.score} ui=${uiAudit.score} crosshair=${crosshairAudit.score} hud=${hudAudit.score} decal=${decalAudit.score} bad=${badAudit.score}`,
+  `sprite audit v3 ok: item=${itemAudit.score} tile=${tileAudit.score} ui=${uiAudit.score} crosshair=${crosshairAudit.score} hud=${hudAudit.score} decal=${decalAudit.score} bad=${badAudit.score}`,
 );

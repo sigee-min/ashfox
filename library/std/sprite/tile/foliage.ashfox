@@ -26,16 +26,11 @@ module foliage {
   }
 
   export mask leaf_cluster {
-    rows = [
-      "...1111..1111...",
-      "..111111111111..",
-      ".11111111111111.",
-      "1111111111111111",
-      "1111111111111111",
-      ".11111111111111.",
-      "..111111111111..",
-      "...1111..1111..."
-    ];
+    width = 24px;
+    height = 16px;
+    circle left_lobe { cx = 8px; cy = 8px; r = 6.5px; }
+    circle right_lobe { cx = 16px; cy = 8px; r = 6.5px; }
+    circle top_lobe { cx = 12px; cy = 5px; r = 5px; }
   }
 
   export tile meadow_canopy {
@@ -60,10 +55,9 @@ module foliage {
     part center_cluster {
       mask = leaf_cluster;
       material = meadow_grass;
-      at = (24px, 26px);
+      at = (20px, 24px);
       shade { form = round; light = top_left; contrast = 2; specular = 1; }
       grain none { amount = 0; seed = 1; }
-      patches = [];
     }
   }
 }

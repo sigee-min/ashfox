@@ -47,7 +47,7 @@ const readPatternFirst = (
     readRecord(file, p, pointer, ['kind', 'scale', 'density', 'seed'], ['to_material']);
     return {
       kind,
-      scale: readInt(file, p.scale, `${pointer}/scale`, 1, 32),
+      scale: readInt(file, p.scale, `${pointer}/scale`, 1, 128),
       density: readNum(file, p.density, `${pointer}/density`, 0, 1),
       seed: readInt(file, p.seed, `${pointer}/seed`, 0, 0xffffffff),
       to_material: optMat(file, p.to_material, materials, `${pointer}/to_material`),
@@ -55,14 +55,14 @@ const readPatternFirst = (
   }
   if (kind === 'stripe') {
     readRecord(file, p, pointer, ['kind', 'axis', 'period', 'width'], ['offset', 'to_material']);
-    const period = readInt(file, p.period, `${pointer}/period`, 2, 64);
+    const period = readInt(file, p.period, `${pointer}/period`, 2, 256);
     const width = readInt(file, p.width, `${pointer}/width`, 1, period - 1);
     return {
       kind,
       axis: readChoice(file, p.axis, `${pointer}/axis`, ['x', 'y', 'diag_pos', 'diag_neg']),
       period,
       width,
-      offset: p.offset === undefined ? 0 : readInt(file, p.offset, `${pointer}/offset`, -64, 64),
+      offset: p.offset === undefined ? 0 : readInt(file, p.offset, `${pointer}/offset`, -256, 256),
       to_material: optMat(file, p.to_material, materials, `${pointer}/to_material`),
     };
   }
@@ -84,12 +84,12 @@ const readBrickOrPlank = (
       ['kind', 'width', 'height', 'seed'],
       ['mortar', 'stagger', 'mortar_material'],
     );
-    const w = readInt(file, p.width, `${pointer}/width`, 2, 64);
+    const w = readInt(file, p.width, `${pointer}/width`, 2, 256);
     return {
       kind,
       width: w,
-      height: readInt(file, p.height, `${pointer}/height`, 2, 64),
-      mortar: p.mortar === undefined ? 1 : readInt(file, p.mortar, `${pointer}/mortar`, 0, 2),
+      height: readInt(file, p.height, `${pointer}/height`, 2, 256),
+      mortar: p.mortar === undefined ? 1 : readInt(file, p.mortar, `${pointer}/mortar`, 0, 8),
       stagger:
         p.stagger === undefined
           ? Math.floor(w / 2)
@@ -101,8 +101,8 @@ const readBrickOrPlank = (
   readRecord(file, p, pointer, ['kind', 'height', 'seed'], ['joint', 'mortar_material']);
   return {
     kind,
-    height: readInt(file, p.height, `${pointer}/height`, 2, 32),
-    joint: p.joint === undefined ? 1 : readInt(file, p.joint, `${pointer}/joint`, 0, 2),
+    height: readInt(file, p.height, `${pointer}/height`, 2, 128),
+    joint: p.joint === undefined ? 1 : readInt(file, p.joint, `${pointer}/joint`, 0, 8),
     seed: readInt(file, p.seed, `${pointer}/seed`, 0, 0xffffffff),
     mortar_material: optMat(file, p.mortar_material, materials, `${pointer}/mortar_material`),
   };
@@ -115,8 +115,9 @@ const readPatternSecond = (
   materials: ReadonlySet<string>,
   pointer: string,
 ): SpritePatternSpec => {
-  if (kind === 'brick' || kind === 'plank')
+  if (kind === 'brick' || kind === 'plank') {
     return readBrickOrPlank(file, p, kind, materials, pointer);
+  }
   if (kind === 'voronoi') {
     readRecord(
       file,
@@ -127,10 +128,10 @@ const readPatternSecond = (
     );
     return {
       kind,
-      cells: readInt(file, p.cells, `${pointer}/cells`, 2, 64),
+      cells: readInt(file, p.cells, `${pointer}/cells`, 2, 128),
       jitter: p.jitter === undefined ? 0.7 : readNum(file, p.jitter, `${pointer}/jitter`, 0, 1),
       edge_width:
-        p.edge_width === undefined ? 1 : readInt(file, p.edge_width, `${pointer}/edge_width`, 0, 2),
+        p.edge_width === undefined ? 1 : readInt(file, p.edge_width, `${pointer}/edge_width`, 0, 8),
       seed: readInt(file, p.seed, `${pointer}/seed`, 0, 0xffffffff),
       edge_material: optMat(file, p.edge_material, materials, `${pointer}/edge_material`),
     };
@@ -148,7 +149,7 @@ const readPatternSecond = (
   readRecord(file, p, pointer, ['kind', 'count', 'seed'], ['crack_material']);
   return {
     kind: 'crack',
-    count: readInt(file, p.count, `${pointer}/count`, 1, 24),
+    count: readInt(file, p.count, `${pointer}/count`, 1, 32),
     seed: readInt(file, p.seed, `${pointer}/seed`, 0, 0xffffffff),
     crack_material: optMat(file, p.crack_material, materials, `${pointer}/crack_material`),
   };

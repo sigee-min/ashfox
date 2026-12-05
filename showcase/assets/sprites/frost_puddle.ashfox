@@ -3,50 +3,73 @@ sprite frost_puddle {
   import "std/sprite/decal/weather" as wx;
 
   profile = decal;
-  canvas = (32px, 32px);
-  palette {
-    ice_sheen = #eefaffd9;
-    mist_edge = #b3dced80;
-  }
+  canvas = (128px, 128px);
+  palette {}
 
   ellipse puddle_base {
-    cx = 15.5px; cy = 16.5px; rx = 10px; ry = 7.5px;
+    cx = 64px;
+    cy = 66px;
+    rx = 44px;
+    ry = 34px;
     material = wx.rain_puddle;
-    shade { form = round; light = top_left; contrast = 2; specular = 1; }
-    pattern blotch { scale = 5px; density = 0.25; seed = 53; to_material = wx.soot_drift; }
-    feather = 2.5px;
+    shade { form = round; model = glass; light = top_left; contrast = 2; specular = 1; }
+    pattern blotch { scale = 18px; density = 0.25; seed = 53; to_material = wx.soot_drift; }
+    feather = 10px;
     alpha = 0.92;
   }
   part puddle_wing {
     mask = wx.puddle_blob;
     material = wx.rain_puddle;
-    at = (5px, 10px);
-    shade { form = round; light = top_left; contrast = 2; }
-    feather = 2px;
+    at = (20px, 38px);
+    scale = 1.1;
+    shade { form = round; model = glass; light = top_left; contrast = 2; }
+    feather = 7px;
     alpha = 0.85;
   }
-  part ice_lobe {
-    mask = wx.puddle_blob;
+  ellipse ice_sheet {
+    cx = 64px;
+    cy = 64px;
+    rx = 30px;
+    ry = 22px;
     material = wx.frost_rime;
-    at = (14px, 15px);
-    shade { form = round; light = top_left; contrast = 2; }
+    shade { form = round; model = glass; light = top_left; contrast = 2; specular = 2; }
+    clip_to = puddle_base;
+    inset = 4px;
+    feather = 4px;
   }
   part rime_crystal {
     mask = wx.frost_shard;
     material = wx.frost_rime;
-    at = (12px, 12px);
-    shade { form = facet; light = top_left; contrast = 2; specular = 2; }
+    at = (40px, 40px);
+    scale = 1.0;
+    shade { form = facet; model = crystal; light = top_left; contrast = 3; specular = 2; }
   }
-  stamp ripple_a {
-    stamp = wx.sheen_ripple;
-    at = (17px, 15px);
-    flip = none;
-    colors { h = ice_sheen; }
+  arc sheen_a {
+    cx = 64px;
+    cy = 64px;
+    r = 24px;
+    thickness = 3px;
+    start_deg = 200;
+    end_deg = 255;
+    cap = round;
+    material = wx.frost_rime;
+    shade { form = flat; light = top_left; contrast = 1; specular = 2; }
+    clip_to = puddle_base;
+    inset = 4px;
+    alpha = 0.78;
   }
-  stamp ripple_b {
-    stamp = wx.sheen_ripple;
-    at = (11px, 19px);
-    flip = x;
-    colors { h = mist_edge; }
+  arc sheen_b {
+    cx = 64px;
+    cy = 64px;
+    r = 16px;
+    thickness = 2.5px;
+    start_deg = 25;
+    end_deg = 80;
+    cap = round;
+    material = wx.frost_rime;
+    shade { form = flat; light = top_left; contrast = 1; specular = 2; }
+    clip_to = puddle_base;
+    inset = 4px;
+    alpha = 0.65;
   }
 }

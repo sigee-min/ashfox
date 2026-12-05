@@ -3,49 +3,69 @@ sprite iron_sword {
   import "std/sprite/item/weapon" as weapon;
 
   profile = item;
-  canvas = (32px, 32px);
-  palette {
-    glint = #ffffff;
-    gem_core = #78eeff;
-    pommel_trim = #fff0b8;
-  }
-  polygon blade_body {
-    points = [(11px, 16px), (15px, 20px), (26px, 9px), (28px, 3px), (22px, 5px)];
+  canvas = (128px, 128px);
+  palette {}
+
+  blade blade_body {
+    from = (42px, 86px);
+    to = (114px, 14px);
+    base_width = 22px;
+    tip_width = 1.5px;
+    belly = 3px;
+    curve = 0px;
     material = weapon.steel;
-    shade { form = bevel; light = top_left; contrast = 2; specular = 2; axis = [(13px, 18px), (28px, 3px)]; }
-    pattern gradient { axis = radial; to_material = weapon.steel_edge; dither = false; seed = 7; }
+    shade { form = bevel; model = blade; light = top_left; contrast = 3; specular = 2; }
+    grain directional { axis = diagonal; amount = 0; seed = 7; }
+  }
+  capsule fuller {
+    from = (48px, 80px);
+    to = (90px, 38px);
+    radius = 2px;
+    r2 = 0.9px;
+    material = weapon.iron_dark;
+    shade { form = cylinder; model = metal; light = top_left; contrast = 2; specular = 1; }
+    clip_to = blade_body;
+    inset = 2px;
   }
   capsule grip {
-    from = (5px, 26px); to = (12px, 19px); radius = 1.4px;
+    from = (18px, 110px);
+    to = (44px, 84px);
+    radius = 5.5px;
+    r2 = 5px;
     material = weapon.leather_grip;
     shade { form = cylinder; light = top_left; contrast = 2; }
-    pattern stripe { axis = diag_neg; period = 3px; width = 1px; }
+    pattern stripe { axis = diag_neg; period = 9px; width = 3px; }
   }
   polygon crossguard {
-    points = [(7px, 13px), (10px, 14px), (17px, 21px), (18px, 24px), (15px, 23px), (8px, 16px)];
+    points = [(26px, 64px), (36px, 62px), (66px, 92px), (64px, 102px), (54px, 100px), (28px, 74px)];
+    radius = 2.5px;
     material = weapon.gold_hilt;
-    shade { form = cylinder; light = top_left; contrast = 2; specular = 2; axis = [(8px, 14px), (17px, 23px)]; }
+    shade { form = bevel; model = gold; light = top_left; contrast = 3; specular = 2; bevel_width = 4px; axis = [(28px, 64px), (64px, 100px)]; }
   }
-  ellipse pommel {
-    cx = 4.5px; cy = 26.5px; rx = 1.9px; ry = 1.9px;
+  circle pommel {
+    cx = 16px;
+    cy = 112px;
+    r = 8.5px;
     material = weapon.gold_hilt;
-    shade { form = round; light = top_left; contrast = 2; specular = 1; }
+    shade { form = round; model = gold; light = top_left; contrast = 2; specular = 2; bevel_width = 4px; }
   }
-  stamp shine { stamp = weapon.blade_glint; at = (23px, 5px); flip = none; colors { g = glint; } }
-  paint accents {
-    at = (4px, 18px);
-    rows = [
-      "........c...",
-      ".......cc...",
-      "............",
-      "............",
-      "............",
-      "............",
-      "............",
-      "p...........",
-      ".p.........."
-    ];
-    colors { c = gem_core; p = pommel_trim; }
+  badge guard_gem {
+    variant = diamond;
+    cx = 45px;
+    cy = 83px;
+    rx = 6.5px;
+    ry = 6.5px;
+    material = weapon.hilt_gem;
+    shade { form = facet; model = gem; light = top_left; contrast = 3; specular = 2; }
+  }
+  star blade_glint {
+    cx = 92px;
+    cy = 34px;
+    outer_r = 10px;
+    inner_r = 2.2px;
+    points = 4;
+    material = weapon.steel_edge;
+    shade { form = facet; model = gem; light = top_left; contrast = 2; specular = 2; }
   }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }

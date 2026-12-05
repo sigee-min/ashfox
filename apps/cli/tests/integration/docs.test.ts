@@ -15,7 +15,7 @@ const run = (command: string, input: string) => {
   const child = spawnSync(
     process.execPath,
     [path.join(__dirname, '../../dist/ashfox.cjs'), command, input],
-    { encoding: 'utf8', timeout: 120000 },
+    { encoding: 'utf8', timeout: 120000, maxBuffer: 64 * 1024 * 1024 },
   );
   assert.equal(child.status, 0, child.stdout + child.stderr);
   return JSON.parse(String(child.stdout)).result;
@@ -62,7 +62,12 @@ try {
     `ashfox 1
 module shared {
   export material red_skin { ramp { mode = auto; base = #c94040; preset = organic; } }
-  export stamp stem { rows = ["ss", ".s"]; slots = ["s"]; }
+  export material bark_wood { ramp { mode = auto; base = #734b34; preset = wood; } }
+  export material glint_gold { ramp { mode = auto; base = #fff5e6; preset = warm; } }
+  export mask stem {
+    width = 16px; height = 20px;
+    capsule body { from = (8px, 16px); to = (11px, 3px); radius = 3.2px; r2 = 2.5px; }
+  }
 }
 `,
   );
@@ -72,16 +77,16 @@ module shared {
 sprite apple {
   import "../module/shared.ashfox" as shared;
   profile = item;
-  canvas = (32px, 32px);
+  canvas = (128px, 128px);
   palette { bark = #734b34; glint = #fff5e6; }
   ellipse body {
-    cx = 16px; cy = 18px; rx = 9px; ry = 8px;
+    cx = 64px; cy = 72px; rx = 38px; ry = 34px;
     material = shared.red_skin;
-    shade { form = round; light = top_left; contrast = 2; specular = 1; }
+    shade { form = round; model = glass; light = top_left; contrast = 2; specular = 2; }
     grain soft { amount = 1; seed = 23; }
   }
-  stamp stem_top { stamp = shared.stem; at = (15px, 7px); flip = none; colors { s = bark; } }
-  paint shine { at = (11px, 13px); rows = ["gg", "g."]; colors { g = glint; } }
+  part stem_top { mask = shared.stem; material = shared.bark_wood; at = (56px, 24px); shade { form = cylinder; light = top_left; contrast = 2; axis = [(4px, 0px), (12px, 20px)]; } }
+  star shine { cx = 48px; cy = 54px; outer_r = 10px; inner_r = 3px; points = 4; material = shared.glint_gold; shade { form = flat; light = top_left; contrast = 1; specular = 2; } }
   outline rim { mode = sel_out; strength = 2; inner_rim = true; }
 }
 `,

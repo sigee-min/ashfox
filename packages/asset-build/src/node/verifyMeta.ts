@@ -201,8 +201,9 @@ export const verifyAssetMetadata = (kind: unknown, value: unknown): AssetMetadat
   if (kind === 'pack') return verifyPackMetadata(value);
   if (kind === 'sprite') {
     const r = record(value, ['width', 'height']);
-    if (![16, 32, 64].includes(r.width as number) || r.width !== r.height)
+    if (![64, 128, 256].includes(r.width as number) || r.width !== r.height) {
       fail('Invalid sprite dimensions');
+    }
     return { width: r.width as number, height: r.height as number };
   }
   if (kind === 'model') return verifyModelMetadata(value);

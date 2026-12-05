@@ -6,6 +6,9 @@ module minimap {
   export material map_slate {
     ramp { mode = auto; base = #394657; preset = cool; }
   }
+  export material map_water {
+    ramp { mode = auto; base = #4a7899; preset = cool; }
+  }
   export material bezel_brass {
     ramp { mode = auto; base = #cfa142; preset = metal; }
   }
@@ -26,79 +29,14 @@ module minimap {
   }
 
   export mask frame_ring {
-    rows = [
-      "....11111111....",
-      "..111111111111..",
-      ".111........111.",
-      ".11..........11.",
-      "11............11",
-      "11............11",
-      "11............11",
-      "11............11",
-      "11............11",
-      "11............11",
-      "11............11",
-      "11............11",
-      ".11..........11.",
-      ".111........111.",
-      "..111111111111..",
-      "....11111111...."
-    ];
-  }
-
-  export mask corner_tick {
-    rows = [
-      "1111..",
-      "111...",
-      "11....",
-      "1.....",
-      "......",
-      "......"
-    ];
+    width = 96px;
+    height = 96px;
+    ring outer { cx = 48px; cy = 48px; r = 42px; thickness = 10px; }
   }
 
   export mask player_cursor {
-    rows = [
-      "...1...",
-      "..111..",
-      ".11111.",
-      "1111111",
-      ".11.11.",
-      ".1...1.",
-      "......."
-    ];
-  }
-
-  export mask portal_glyph {
-    rows = [
-      "..11..",
-      ".1..1.",
-      "1....1",
-      "1....1",
-      ".1..1.",
-      "..11.."
-    ];
-  }
-
-  export stamp north_pip {
-    rows = [
-      "..h..",
-      ".hbh.",
-      "hb.bh",
-      ".s.s.",
-      "....."
-    ];
-    slots = [h, b, s];
-  }
-
-  export stamp ping_ring {
-    rows = [
-      "..m..",
-      ".m.m.",
-      "m.c.m",
-      ".m.m.",
-      "..m.."
-    ];
-    slots = [c, m];
+    width = 32px;
+    height = 32px;
+    polygon arrow { points = [(16px, 4px), (28px, 26px), (16px, 20px), (4px, 26px)]; radius = 1px; }
   }
 }

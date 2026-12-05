@@ -3,55 +3,83 @@ sprite emote_bubble {
   import "std/sprite/ui/speech_bubble" as sb;
 
   profile = icon;
-  canvas = (32px, 32px);
-  palette {
-    heart_hi = #ffd4df;
-    heart_base = #e85a71;
-    dot_hi = #f2b838;
-    dot_mid = #4ec2e8;
-    dot_lo = #5e6b7d;
-    tail_mid = #f0e8d5;
-    tail_lo = #8a7f72;
-  }
+  canvas = (128px, 128px);
+  palette {}
 
-  rect frame_outer {
-    x = 4px; y = 5px; width = 24px; height = 18px;
+  round_rect frame_outer {
+    x = 16px;
+    y = 20px;
+    width = 96px;
+    height = 70px;
+    radius = 18px;
     material = sb.bubble_border;
-    shade { form = bevel; light = top_left; contrast = 2; axis = [(4px, 5px), (27px, 22px)]; }
+    shade { form = bevel; model = emboss; light = top_left; contrast = 2; specular = 1; bevel_width = 5px; axis = [(16px, 20px), (112px, 90px)]; }
   }
-  rect frame_gold {
-    x = 5px; y = 6px; width = 22px; height = 16px;
+  polygon tail_outer {
+    points = [(32px, 84px), (56px, 84px), (28px, 112px)];
+    radius = 2.5px;
+    material = sb.bubble_border;
+    shade { form = bevel; model = emboss; light = top_left; contrast = 2; bevel_width = 4px; axis = [(28px, 84px), (56px, 112px)]; }
+  }
+  round_rect frame_gold {
+    x = 21px;
+    y = 25px;
+    width = 86px;
+    height = 60px;
+    radius = 14px;
     material = sb.bubble_gold_trim;
-    shade { form = bevel; light = top_left; contrast = 2; axis = [(5px, 6px), (26px, 21px)]; }
+    shade { form = bevel; model = gold; light = top_left; contrast = 3; specular = 2; bevel_width = 4px; axis = [(21px, 25px), (107px, 85px)]; }
+    clip_to = frame_outer;
+    inset = 4px;
   }
-  rect fill_cream {
-    x = 7px; y = 8px; width = 18px; height = 12px;
+  round_rect fill_cream {
+    x = 27px;
+    y = 31px;
+    width = 74px;
+    height = 48px;
+    radius = 10px;
+    material = sb.bubble_cream;
+    shade { form = round; light = top_left; contrast = 1; }
+    clip_to = frame_gold;
+    inset = 5px;
+  }
+  polygon tail_fill {
+    points = [(35px, 78px), (51px, 78px), (31px, 105px)];
+    radius = 1.5px;
     material = sb.bubble_cream;
     shade { form = round; light = top_left; contrast = 1; }
   }
-  part tail_wedge {
-    mask = sb.pointer_tail;
-    material = sb.bubble_cream;
-    at = (9px, 22px);
-    shade { form = bevel; light = top_left; contrast = 2; axis = [(0px, 0px), (5px, 4px)]; }
+  badge heart_icon {
+    variant = heart;
+    cx = 46px;
+    cy = 55px;
+    rx = 12px;
+    ry = 12px;
+    material = sb.emote_rose;
+    shade { form = round; model = gem; light = top_left; contrast = 3; specular = 2; }
+    clip_to = fill_cream;
+    inset = 1px;
   }
-  stamp heart_icon {
-    stamp = sb.emote_heart;
-    at = (9px, 11px);
-    flip = none;
-    colors { h = heart_hi; b = heart_base; }
+  circle dot_a {
+    cx = 68px;
+    cy = 56px;
+    r = 4.2px;
+    material = sb.emote_amber;
+    shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 2px; }
   }
-  stamp dots_row {
-    stamp = sb.typing_dots;
-    at = (15px, 13px);
-    flip = none;
-    colors { h = dot_hi; b = dot_mid; s = dot_lo; }
+  circle dot_b {
+    cx = 80px;
+    cy = 56px;
+    r = 4.2px;
+    material = sb.emote_sky;
+    shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 2px; }
   }
-  stamp tail_accent {
-    stamp = sb.tail_tip;
-    at = (10px, 23px);
-    flip = none;
-    colors { b = tail_mid; s = tail_lo; }
+  circle dot_c {
+    cx = 92px;
+    cy = 56px;
+    r = 4.2px;
+    material = sb.bubble_slate;
+    shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 1; bevel_width = 2px; }
   }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }

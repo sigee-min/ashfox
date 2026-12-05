@@ -3,72 +3,106 @@ sprite skill_hotkey {
   import "std/sprite/ui/skill_slot" as sk;
 
   profile = icon;
-  canvas = (32px, 32px);
-  palette {
-    corner_hi = #fff2bd;
-    corner_mid = #e8b845;
-    corner_lo = #5a6678;
-    spark_gold = #ffe185;
-    spark_core = #ffffff;
-    hotkey_num = #eef4ff;
-  }
+  canvas = (128px, 128px);
+  palette {}
 
-  rect slot_outer {
-    x = 3px; y = 3px; width = 26px; height = 26px;
+  chamfer_box slot_outer {
+    x = 12px;
+    y = 12px;
+    width = 104px;
+    height = 104px;
+    chamfer = 12px;
     material = sk.slot_bezel;
-    shade { form = bevel; light = top_left; contrast = 2; specular = 1; axis = [(3px, 3px), (28px, 28px)]; }
+    shade { form = bevel; model = metal; light = top_left; contrast = 2; specular = 2; bevel_width = 7px; axis = [(12px, 12px), (116px, 116px)]; }
   }
-  rect slot_trim {
-    x = 5px; y = 5px; width = 22px; height = 22px;
+  chamfer_box slot_trim {
+    x = 18px;
+    y = 18px;
+    width = 92px;
+    height = 92px;
+    chamfer = 9px;
     material = sk.ready_gold;
-    shade { form = bevel; light = top_left; contrast = 2; specular = 1; axis = [(5px, 5px), (26px, 26px)]; }
+    shade { form = bevel; model = gold; light = top_left; contrast = 3; specular = 2; bevel_width = 5px; axis = [(18px, 18px), (110px, 110px)]; }
   }
-  rect slot_interior {
-    x = 7px; y = 7px; width = 18px; height = 18px;
+  round_rect slot_interior {
+    x = 24px;
+    y = 24px;
+    width = 80px;
+    height = 80px;
+    radius = 6px;
     material = sk.slot_well;
     shade { form = flat; light = top_left; contrast = 1; }
     pattern gradient { axis = radial; to_material = sk.cooldown_veil; dither = false; seed = 7; }
   }
-  polygon sigil_core {
-    points = [(15px, 9px), (21px, 15px), (15px, 21px), (9px, 15px)];
+  badge sigil_flame {
+    variant = flame;
+    cx = 64px;
+    cy = 64px;
+    rx = 22px;
+    ry = 26px;
     material = sk.active_cyan;
-    shade { form = facet; light = top_left; contrast = 3; specular = 2; }
+    shade { form = facet; model = gem; light = top_left; contrast = 3; specular = 2; }
+    clip_to = slot_interior;
+    inset = 2px;
   }
-  part cooldown_sweep {
-    mask = sk.cooldown_mask;
+  badge sigil_core {
+    variant = diamond;
+    cx = 64px;
+    cy = 67px;
+    rx = 10px;
+    ry = 12px;
+    material = sk.ready_gold;
+    shade { form = facet; model = gem; light = top_left; contrast = 3; specular = 2; }
+  }
+  arc cooldown_sweep {
+    cx = 64px;
+    cy = 64px;
+    r = 32px;
+    thickness = 18px;
+    start_deg = 270;
+    end_deg = 355;
+    cap = flat;
     material = sk.cooldown_veil;
-    at = (13px, 7px);
     shade { form = flat; light = top_left; contrast = 1; }
-    alpha = 0.45;
+    clip_to = slot_interior;
+    inset = 1px;
+    alpha = 0.42;
   }
-  part key_badge {
-    mask = sk.hotkey_badge;
+  round_rect key_badge {
+    x = 84px;
+    y = 84px;
+    width = 30px;
+    height = 30px;
+    radius = 7px;
     material = sk.badge_slate;
-    at = (21px, 21px);
-    shade { form = bevel; light = top_left; contrast = 2; axis = [(0px, 0px), (6px, 6px)]; }
+    shade { form = bevel; model = metal; light = top_left; contrast = 2; specular = 1; bevel_width = 4px; axis = [(84px, 84px), (114px, 114px)]; }
   }
-  paint hotkey_glyph {
-    at = (23px, 22px);
-    rows = [
-      ".h.",
-      "hh.",
-      ".h.",
-      ".h.",
-      "hhh"
-    ];
-    colors { h = hotkey_num; }
+  badge hotkey_glyph {
+    variant = glyph;
+    text = "1";
+    cx = 99px;
+    cy = 99px;
+    rx = 8px;
+    ry = 10px;
+    stroke = 2.8px;
+    material = sk.ready_gold;
+    shade { form = bevel; model = gold; light = top_left; contrast = 2; specular = 2; bevel_width = 1.5px; axis = [(91px, 89px), (107px, 109px)]; }
   }
-  stamp corner_tl {
-    stamp = sk.slot_corner_pip;
-    at = (4px, 4px);
-    flip = none;
-    colors { h = corner_hi; l = corner_mid; s = corner_lo; }
+  circle corner_rivet_tl {
+    cx = 20px;
+    cy = 20px;
+    r = 3.5px;
+    material = sk.ready_gold;
+    shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 1.8px; }
   }
-  stamp ready_glint {
-    stamp = sk.ready_spark;
-    at = (14px, 14px);
-    flip = none;
-    colors { g = spark_gold; c = spark_core; }
+  star ready_glint {
+    cx = 56px;
+    cy = 52px;
+    outer_r = 8px;
+    inner_r = 2px;
+    points = 4;
+    material = sk.ready_gold;
+    shade { form = facet; model = gem; light = top_left; contrast = 2; specular = 2; }
   }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }

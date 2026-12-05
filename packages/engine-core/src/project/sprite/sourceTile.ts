@@ -7,6 +7,70 @@ import type { AshfoxNamedBlock, AshfoxStatement } from '../program/syntax/blockA
 import type { SourceSpan } from '../source/contract';
 import { SpriteInputError } from './contract';
 
+export const SHAPE_KINDS = new Set([
+  'rect',
+  'round_rect',
+  'chamfer_box',
+  'ellipse',
+  'circle',
+  'capsule',
+  'polygon',
+  'line',
+  'blade',
+  'arc',
+  'ring',
+  'star',
+  'bezier',
+  'badge',
+]);
+
+export const PIXEL_KEYS = new Set([
+  'at',
+  'from',
+  'to',
+  'canvas',
+  'slice',
+  'feather',
+  'inset',
+  'bevel_width',
+  'axis',
+  'x',
+  'y',
+  'width',
+  'height',
+  'cx',
+  'cy',
+  'rx',
+  'ry',
+  'r',
+  'r2',
+  'x1',
+  'y1',
+  'x2',
+  'y2',
+  'radius',
+  'chamfer',
+  'thickness',
+  'end_thickness',
+  'base_width',
+  'tip_width',
+  'belly',
+  'curve',
+  'outer_r',
+  'inner_r',
+  'roundness',
+  'size',
+  'stroke',
+  'points',
+  'period',
+  'scale',
+  'edge_width',
+  'mortar',
+  'joint',
+  'stagger',
+  'offset',
+]);
+
 export interface SpriteTileDecl {
   readonly id: string;
   readonly profile: 'tile';
@@ -86,19 +150,25 @@ const readPairPoint = (val: unknown, file: string, span: SourceSpan): readonly [
 };
 
 export const SHAPE_KEYS_BY_KIND: Readonly<Record<string, readonly string[]>> = {
-  polygon: ['points'],
-  rect: ['x', 'y', 'width', 'height'],
-  ellipse: ['cx', 'cy', 'rx', 'ry'],
+  polygon: ['points', 'radius'],
+  rect: ['x', 'y', 'width', 'height', 'radius', 'chamfer', 'rotation'],
+  round_rect: ['x', 'y', 'width', 'height', 'radius', 'rotation'],
+  chamfer_box: ['x', 'y', 'width', 'height', 'chamfer', 'rotation'],
+  ellipse: ['cx', 'cy', 'rx', 'ry', 'rotation'],
   circle: ['cx', 'cy', 'r', 'radius'],
-  capsule: ['from', 'to', 'x1', 'y1', 'x2', 'y2', 'radius'],
+  capsule: ['from', 'to', 'x1', 'y1', 'x2', 'y2', 'radius', 'r2'],
   line: ['from', 'to', 'x1', 'y1', 'x2', 'y2', 'thickness'],
+  blade: ['from', 'to', 'x1', 'y1', 'x2', 'y2', 'base_width', 'tip_width', 'belly', 'curve'],
+  arc: ['cx', 'cy', 'r', 'radius', 'thickness', 'start_deg', 'end_deg', 'cap'],
+  ring: ['cx', 'cy', 'r', 'radius', 'thickness'],
+  star: ['cx', 'cy', 'outer_r', 'inner_r', 'points', 'rotation', 'roundness'],
+  bezier: ['points', 'thickness', 'end_thickness'],
+  badge: ['variant', 'cx', 'cy', 'rx', 'ry', 'size', 'rotation', 'text', 'stroke'],
 };
 
-export const normalizeShapeBlock = (
+const normalizeCircleOrArcOrRing = (
   kind: string,
   body: Record<string, unknown>,
-  file: string,
-  span: SourceSpan,
 ): Record<string, unknown> => {
   if (kind === 'circle') {
     const r = body.r ?? body.radius;
@@ -109,7 +179,49 @@ export const normalizeShapeBlock = (
     }
     return out;
   }
-  if ((kind === 'capsule' || kind === 'line') && ('from' in body || 'to' in body)) {
+  const out: Record<string, unknown> = { kind, ...body };
+  if (out.radius === undefined && out.r !== undefined) {
+    out.radius = out.r;
+  }
+  delete out.r;
+  return out;
+};
+
+const normalizeRectOrBadge = (
+  kind: string,
+  body: Record<string, unknown>,
+): Record<string, unknown> => {
+  if (kind === 'round_rect' || kind === 'chamfer_box') {
+    return { kind: 'rect', ...body };
+  }
+  if (kind === 'badge') {
+    const out: Record<string, unknown> = { kind, ...body };
+    if (out.size !== undefined) {
+      if (out.rx === undefined) out.rx = out.size;
+      if (out.ry === undefined) out.ry = out.size;
+      delete out.size;
+    }
+    return out;
+  }
+  return { kind, ...body };
+};
+
+export const normalizeShapeBlock = (
+  kind: string,
+  body: Record<string, unknown>,
+  file: string,
+  span: SourceSpan,
+): Record<string, unknown> => {
+  if (kind === 'circle' || kind === 'arc' || kind === 'ring') {
+    return normalizeCircleOrArcOrRing(kind, body);
+  }
+  if (kind === 'round_rect' || kind === 'chamfer_box' || kind === 'badge') {
+    return normalizeRectOrBadge(kind, body);
+  }
+  if (
+    (kind === 'capsule' || kind === 'line' || kind === 'blade') &&
+    ('from' in body || 'to' in body)
+  ) {
     const [x1, y1] = readPairPoint(body.from, file, span);
     const [x2, y2] = readPairPoint(body.to, file, span);
     const out: Record<string, unknown> = { kind, ...body, x1, y1, x2, y2 };
@@ -127,17 +239,17 @@ export const deriveCylinderAxis = (
   const shade = layerBody.shade;
   if (!shade || typeof shade !== 'object' || Array.isArray(shade)) return;
   const shadeRec = shade as Record<string, unknown>;
-  if (shadeRec.form !== 'cylinder' || 'axis' in shadeRec) return;
+  if ((shadeRec.form !== 'cylinder' && shadeRec.form !== 'bevel') || 'axis' in shadeRec) return;
   if (
-    (shape.kind === 'capsule' || shape.kind === 'line') &&
+    (shape.kind === 'capsule' || shape.kind === 'line' || shape.kind === 'blade') &&
     typeof shape.x1 === 'number' &&
     typeof shape.y1 === 'number' &&
     typeof shape.x2 === 'number' &&
     typeof shape.y2 === 'number'
   ) {
     shadeRec.axis = [
-      [Math.round(shape.x1), Math.round(shape.y1)],
-      [Math.round(shape.x2), Math.round(shape.y2)],
+      [shape.x1, shape.y1],
+      [shape.x2, shape.y2],
     ];
   }
 };

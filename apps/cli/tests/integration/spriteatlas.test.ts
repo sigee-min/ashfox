@@ -106,12 +106,12 @@ const main = async () => {
 sprite ui_panel {
   import "std/sprite/ui/panel" as ui;
   profile = ui_9slice;
-  canvas = (32px, 32px);
-  slice = (6px, 6px, 6px, 6px);
-  palette { corner = #7aefff; }
-  rect outer { x = 1px; y = 1px; width = 30px; height = 30px; material = ui.scifi_bezel; shade { form = bevel; light = top_left; contrast = 2; axis = [(1px, 1px), (30px, 30px)]; } }
-  rect inner { x = 4px; y = 4px; width = 24px; height = 24px; material = ui.scifi_slate; shade { form = flat; light = top_left; contrast = 0; } }
-  paint rivet { at = (2px, 2px); rows = ["cc", "cc"]; colors { c = corner; } }
+  canvas = (128px, 128px);
+  slice = (24px, 24px, 24px, 24px);
+  palette {}
+  round_rect outer { x = 4px; y = 4px; width = 120px; height = 120px; radius = 8px; material = ui.scifi_bezel; shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; bevel_width = 10px; axis = [(4px, 4px), (124px, 124px)]; } }
+  round_rect inner { x = 16px; y = 16px; width = 96px; height = 96px; radius = 4px; material = ui.scifi_slate; shade { form = flat; light = top_left; contrast = 0; } }
+  circle rivet { cx = 12px; cy = 12px; r = 4px; material = ui.hud_cyan; shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; } mirror = xy; }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }
 `,
@@ -122,11 +122,11 @@ sprite ui_panel {
 sprite potion {
   import "std/sprite/item/potion" as pot;
   profile = item;
-  canvas = (32px, 32px);
-  palette { glint = #ffffff; }
-  ellipse body { cx = 15px; cy = 18px; rx = 9px; ry = 8px; material = pot.bottle_glass; shade { form = round; light = top_left; contrast = 2; specular = 2; } }
-  ellipse elixir { cx = 15px; cy = 20px; rx = 7px; ry = 5px; material = pot.health_ruby; shade { form = round; light = top_left; contrast = 2; specular = 1; } }
-  paint spec { at = (11px, 14px); rows = ["gg", "g."]; colors { g = glint; } }
+  canvas = (128px, 128px);
+  palette {}
+  ellipse body { cx = 64px; cy = 78px; rx = 38px; ry = 34px; material = pot.bottle_glass; shade { form = round; model = glass; light = top_left; contrast = 2; specular = 2; } }
+  rect elixir { x = 20px; y = 74px; width = 88px; height = 44px; material = pot.health_ruby; shade { form = round; model = glass; light = top_left; contrast = 2; specular = 1; } clip_to = body; inset = 5.5px; }
+  arc spec { cx = 64px; cy = 78px; r = 28px; thickness = 3px; start_deg = 200; end_deg = 250; cap = round; material = pot.silver_collar; shade { form = flat; light = top_left; contrast = 1; specular = 2; } clip_to = body; inset = 4px; }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }
 `,
@@ -135,12 +135,12 @@ sprite potion {
     path.join(project, 'assets/sprites/coin.ashfox'),
     `ashfox 1
 sprite coin {
-  import "std/sprite/item/potion" as pot;
+  import "std/sprite/item/currency" as cur;
   profile = item;
-  canvas = (16px, 16px);
-  palette { gold = #ffd24a; }
-  ellipse disc { cx = 8px; cy = 8px; rx = 5px; ry = 5px; material = pot.cork_wood; shade { form = round; light = top_left; contrast = 2; specular = 2; } }
-  paint shine { at = (6px, 5px); rows = ["gg"]; colors { g = gold; } }
+  canvas = (64px, 64px);
+  palette {}
+  circle disc { cx = 32px; cy = 32px; r = 22px; material = cur.gold_coin; shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 4px; } }
+  star emblem { cx = 32px; cy = 32px; outer_r = 12px; inner_r = 6px; points = 6; material = cur.sun_crest; shade { form = bevel; model = emboss; light = top_left; contrast = 2; specular = 2; axis = [(20px, 20px), (44px, 44px)]; } }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }
 `,
@@ -223,17 +223,17 @@ sprite coin {
     Buffer.from(getArt('assets/ui_game/game-assets/sprites/atlas.json')).toString('utf8'),
   );
   assert.deepEqual(gameAtlasJson.sprites['ui.panel'].nineSlice, {
-    left: 6,
-    right: 6,
-    top: 6,
-    bottom: 6,
+    left: 24,
+    right: 24,
+    top: 24,
+    bottom: 24,
   });
   const panelPng = getArt('assets/ui_panel/ui_panel.png');
   const panelMeta = getArt('assets/ui_panel/ui_panel.sprite.json');
   const potionPng = getArt('assets/potion/potion.png');
   const coinPng = getArt('assets/coin/coin.png');
 
-  assert.deepEqual(parseSpriteNineSlice(panelMeta), { left: 6, right: 6, top: 6, bottom: 6 });
+  assert.deepEqual(parseSpriteNineSlice(panelMeta), { left: 24, right: 24, top: 24, bottom: 24 });
 
   const inputs = [
     { id: 'ui.panel', png: panelPng, spriteMetaBytes: panelMeta },
@@ -254,10 +254,10 @@ sprite coin {
   assert.equal(manifest.padding, 2);
   assert.deepEqual(Object.keys(manifest.sprites), ['item.coin', 'item.potion', 'ui.panel']);
   assert.deepEqual(manifest.sprites['ui.panel']!.nineSlice, {
-    left: 6,
-    right: 6,
-    top: 6,
-    bottom: 6,
+    left: 24,
+    right: 24,
+    top: 24,
+    bottom: 24,
   });
   assert.equal(manifest.sprites['item.potion']!.nineSlice, undefined);
 
@@ -316,7 +316,7 @@ sprite coin {
   assert.equal(packGameSpriteAtlas([]).manifest, null);
   assert.throws(() =>
     packGameSpriteAtlas([
-      { id: 'bad', png: coinPng, nineSlice: { left: 10, right: 10, top: 0, bottom: 0 } },
+      { id: 'bad', png: coinPng, nineSlice: { left: 40, right: 40, top: 0, bottom: 0 } },
     ]),
   );
   assert.throws(() =>

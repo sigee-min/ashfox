@@ -140,22 +140,14 @@ structure outpost {
 const MEDKIT_SPRITE = `ashfox 1
 sprite medkit {
   import "../module/br_rules.ashfox" as br;
-  profile = item;
-  canvas = (16px, 16px);
-  palette { red = #cc2222; white = #f0f0f0; }
-  paint cross {
-    at = (5px, 5px);
-    rows = ["wwrw", "rrrr", "wwrw"];
-    colors { r = red; w = white; }
-  }
-  anchor pickup : br.LootSpawn {
-    at = (8px, 8px);
-    tier = rare;
-    table = "br:meds";
-  }
+  export material case_white { ramp { mode = auto; base = #f0f0f0; preset = cool; } }
+  export material cross_red { ramp { mode = auto; base = #cc2222; preset = vivid; } }
+  profile = item; canvas = (128px, 128px); palette {}
+  round_rect body { x = 24px; y = 24px; width = 80px; height = 80px; radius = 12px; material = case_white; shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; axis = [(24px, 24px), (104px, 104px)]; } }
+  badge cross { variant = cross; cx = 64px; cy = 64px; rx = 24px; ry = 24px; material = cross_red; shade { form = bevel; model = emboss; light = top_left; contrast = 2; axis = [(40px, 40px), (88px, 88px)]; } clip_to = body; }
+  anchor pickup : br.LootSpawn { at = (64px, 64px); tier = rare; table = "br:meds"; }
   outputs { png; }
-}
-`;
+}`;
 
 const SLASH_SOUND = `ashfox 1
 sound slash_sfx {

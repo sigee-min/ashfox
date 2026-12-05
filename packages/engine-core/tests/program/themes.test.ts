@@ -127,15 +127,15 @@ structure keep {
       source: `ashfox 1
 sprite crest {
   import "${themeSpec}" as theme;
-  profile = item; canvas = (16px, 16px); palette {}
+  profile = item; canvas = (128px, 128px); palette {}
   material metal_coat {
     ramp { mode = auto; base = theme.ThemePalette.metal_base; preset = metal; }
   }
   material accent_coat {
     ramp { mode = auto; base = theme.ThemePalette.accent; preset = gem; }
   }
-  rect badge { x = 2px; y = 2px; width = 12px; height = 12px; material = metal_coat; shade { form = bevel; light = top_left; contrast = 2; axis = [(2px, 2px), (14px, 14px)]; } }
-  ellipse jewel { cx = 8px; cy = 8px; rx = 3px; ry = 3px; material = accent_coat; shade { form = round; light = top_left; contrast = 2; } }
+  rect badge { x = 16px; y = 16px; width = 96px; height = 96px; material = metal_coat; shade { form = bevel; light = top_left; contrast = 2; axis = [(16px, 16px), (112px, 112px)]; } }
+  ellipse jewel { cx = 64px; cy = 64px; rx = 24px; ry = 24px; material = accent_coat; shade { form = round; light = top_left; contrast = 2; } }
 }`,
     },
     {

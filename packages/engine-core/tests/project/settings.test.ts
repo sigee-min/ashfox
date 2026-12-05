@@ -237,18 +237,23 @@ assert.equal(tileGate(confettiTile, 'isolated_pixels'), false);
 assert.equal(tileGate(confettiTile, 'isolated_pixels', { audit: { maxConfettiRatio: 0.1 } }), true);
 
 // 6. Sprite audit anti_raw_noise honors settings.audit.maxTileNoiseRate.
-const rows = Array.from({ length: 32 }, (_, y) =>
-  y < 9 ? (y % 2 === 0 ? 'ab'.repeat(16) : 'ba'.repeat(16)) : 'a'.repeat(32),
-);
 const noisyUnit = parseSpriteSource(
-  `ashfox 1\nsprite noisy_tile {\n  profile = tile;\n  canvas = (32px, 32px);\n  palette { a = #68707a; b = #7d8692; }\n  paint patch { at = (0px, 0px); rows = [${rows.map((r) => `"${r}"`).join(', ')}]; colors { a = a; b = b; } }\n}`,
+  `ashfox 1
+sprite noisy_tile {
+  export material a { ramp { mode = explicit; colors = [#68707a, #7d8692, #95a0ae]; } }
+  export material b { ramp { mode = explicit; colors = [#3e454d, #4c5560, #5b6673]; } }
+  profile = tile;
+  canvas = (64px, 64px);
+  palette {}
+  fill base {
+    material = a;
+    pattern dither { mode = bayer; density = 0.5; seed = 7; to_material = b; }
+  }
+}`,
   'noisy_tile.ashfox',
 );
-const { masks, materials, stamps, item } = noisyUnit;
-const compiled = compileSpriteDocument(
-  { masks, materials, stamps, item: item! },
-  'noisy_tile.ashfox',
-);
+const { masks, materials, item } = noisyUnit;
+const compiled = compileSpriteDocument({ masks, materials, item: item! }, 'noisy_tile.ashfox');
 assert.equal(compiled.ok, true);
 if (compiled.ok) {
   const tileProduct = compiled.products[0]!;
@@ -256,12 +261,26 @@ if (compiled.ok) {
     evaluateSpriteQuality(tileProduct, opts).hardGates.find((g) => g.id === 'anti_raw_noise')
       ?.passed;
   assert.equal(gate(), false);
-  assert.equal(gate({ settings: { audit: { maxTileNoiseRate: 0.35 } } }), true);
+  assert.equal(gate({ settings: { audit: { maxTileNoiseRate: 1.0 } } }), true);
 }
 
 // 7. Layer-4 precedence on sprite tile declarations (explicit source value wins over settings).
 const tileMod = parseSpriteSource(
-  `ashfox 1\nmodule tiles {\n  export tile explicit_tile {\n    canvas = (32px, 32px);\n    normal_strength = 1.25;\n    palette { s = #6a6e74; }\n    paint base { at = (0px, 0px); rows = ["s"]; colors { s = s; } }\n  }\n  export tile inherited_tile {\n    canvas = (32px, 32px);\n    palette { s = #6a6e74; }\n    paint base { at = (0px, 0px); rows = ["s"]; colors { s = s; } }\n  }\n}`,
+  `ashfox 1
+module tiles {
+  export material s { ramp { mode = auto; base = #6a6e74; preset = stone; } }
+  export tile explicit_tile {
+    canvas = (64px, 64px);
+    normal_strength = 1.25;
+    palette {}
+    fill base { material = s; pattern solid {} }
+  }
+  export tile inherited_tile {
+    canvas = (64px, 64px);
+    palette {}
+    fill base { material = s; pattern solid {} }
+  }
+}`,
   'tiles.ashfox',
 );
 const explicitTile = tileMod.tiles?.find((t) => t.id === 'explicit_tile');

@@ -4,10 +4,7 @@ sprite hazard_deck {
 
   profile = tile;
   canvas = (64px, 64px);
-  palette {
-    brass_hi = #ffe494;
-    brass_lo = #8c6322;
-  }
+  palette {}
 
   fill brick_wall {
     material = plat.clay_brick;
@@ -36,16 +33,18 @@ sprite hazard_deck {
     shade { form = flat; light = top_left; contrast = 1; }
     pattern stripe { axis = diag_pos; period = 8px; width = 4px; to_material = plat.hazard_charcoal; }
   }
-  stamp rivet_l {
-    stamp = plat.rivet_stud;
-    at = (12px, 20px);
-    flip = none;
-    colors { h = brass_hi; s = brass_lo; }
+  circle rivet_l {
+    cx = 12px;
+    cy = 20px;
+    r = 2px;
+    material = plat.spring_brass;
+    shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 1; bevel_width = 1px; }
   }
-  stamp rivet_r {
-    stamp = plat.rivet_stud;
-    at = (44px, 52px);
-    flip = none;
-    colors { h = brass_hi; s = brass_lo; }
+  circle rivet_r {
+    cx = 44px;
+    cy = 52px;
+    r = 2px;
+    material = plat.spring_brass;
+    shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 1; bevel_width = 1px; }
   }
 }

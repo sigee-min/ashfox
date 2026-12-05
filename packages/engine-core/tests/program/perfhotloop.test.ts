@@ -21,7 +21,8 @@ import { analyzeRasterStats } from '../../src/audit/raster/rasterStats';
 import { analyzeSilhouettes, obbsTouchWithin } from '../../src/audit/model/silhouette';
 import { canonicalJsonString } from '../../src/canonicalJson';
 import { coherentValue } from '../../src/compiler/program/asset/texture/cluster';
-import { rasterizeShapeMask } from '../../src/compiler/sprite/shapes';
+import { evalShapeSdf } from '../../src/compiler/sprite/sdf';
+import { rasterizeSdfLayer, shapeBounds } from '../../src/compiler/sprite/shapes';
 import { buildStructureBakedMesh } from '../../src/compiler/structure/mesh/greedyMesh';
 import { snapshotExportData } from '../../src/export/pipeline/dataSnapshot';
 import { deepFreeze } from '../../src/immutable';
@@ -236,38 +237,40 @@ const verifySnapshotLexerAndSprites = (griffin: CompiledModel): void => {
     const audit = evaluateSpriteQuality(item.sprite);
     assert.equal(audit.passed, true, `${item.entry.entryName} sprite audit`);
   }
-  const polyMask = rasterizeShapeMask(
-    {
-      kind: 'polygon',
-      points: [
-        [4, 4],
-        [12, 4],
-        [12, 12],
-        [4, 12],
-      ],
-    },
+  const polyShape = {
+    kind: 'polygon' as const,
+    points: [
+      [4, 4],
+      [12, 4],
+      [12, 12],
+      [4, 12],
+    ] as const,
+  };
+  const polyBounds = shapeBounds(polyShape, 16, 16, 'x');
+  const polyRes = rasterizeSdfLayer(
+    (px, py) => evalShapeSdf(polyShape, px, py, 16, 16, 'x'),
     16,
     16,
-    'x',
+    polyBounds,
   );
-  assert.ok(polyMask.some((v) => v === 1));
+  assert.ok(polyRes.coverage.some((v) => v >= 0.5));
   const spriteSrc = `ashfox 1
 sprite blade {
   export material steel { ramp { mode = auto; base = #7b93a8; preset = metal; } }
   export material gold { ramp { mode = auto; base = #d8a642; preset = warm; } }
   profile = item;
-  canvas = (32px, 32px);
-  palette { gem = #4cc9f0; }
-  polygon blade_body {
-    points = [(24px, 4px), (27px, 4px), (27px, 7px), (12px, 22px), (9px, 19px)];
+  canvas = (128px, 128px);
+  palette {}
+  blade blade_body {
+    from = (42px, 86px); to = (112px, 16px); base_width = 18px; tip_width = 1px; belly = 2px;
     material = steel;
-    shade { form = bevel; light = top_left; contrast = 2; specular = 2; axis = [(9px, 22px), (27px, 4px)]; }
+    shade { form = bevel; model = blade; light = top_left; contrast = 2; specular = 2; }
     grain directional { axis = diagonal; amount = 1; seed = 11; }
   }
   capsule guard {
-    from = (6px, 18px); to = (14px, 26px); radius = 1.6px;
+    from = (28px, 68px); to = (60px, 100px); radius = 5px;
     material = gold;
-    shade { form = round; light = top_left; contrast = 2; specular = 1; }
+    shade { form = round; model = gold; light = top_left; contrast = 2; specular = 1; }
   }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }`;
@@ -275,7 +278,6 @@ sprite blade {
   const spriteDoc = {
     masks: parsed.masks,
     materials: parsed.materials,
-    stamps: parsed.stamps,
     item: parsed.item!,
   };
   const builtA = compileSpriteDocument(spriteDoc, 'blade.ashfox');

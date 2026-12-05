@@ -47,15 +47,9 @@ module stone {
   }
 
   export mask masonry_joint {
-    rows = [
-      "1111111111111111",
-      "1..............1",
-      "1..............1",
-      "1..............1",
-      "1..............1",
-      "1..............1",
-      "1..............1",
-      "1111111111111111"
-    ];
+    width = 32px;
+    height = 16px;
+    rect outer { x = 0px; y = 0px; width = 32px; height = 16px; }
+    rect inner { mode = subtract; x = 2px; y = 2px; width = 28px; height = 12px; }
   }
 }

@@ -27,12 +27,9 @@ sprite meadow_canopy {
     pattern dither { mode = cluster; density = 0.08; seed = 83; to_material = fol.blossom_pink; }
     clip = canvas;
   }
-  part center_cluster {
-    mask = fol.leaf_cluster;
+  pattern leaf_tufts {
     material = fol.meadow_grass;
-    at = (24px, 26px);
-    shade { form = round; light = top_left; contrast = 2; specular = 1; }
-    grain none { amount = 0; seed = 1; }
-    patches = [];
+    pattern blotch { scale = 5px; density = 0.3; seed = 97; to_material = fol.canopy_green; }
+    clip = canvas;
   }
 }

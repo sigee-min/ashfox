@@ -4,62 +4,89 @@ sprite squad_hud_bar {
   import "std/sprite/ui/coop_hud" as coop;
 
   profile = hud_bar;
-  canvas = (32px, 32px);
-  palette {
-    pip_hi = #fff4d6;
-    pip_lo = #705828;
-    badge_cross = #e4ecf5;
-    status_ring = #4ec473;
-    status_core = #d6ffdf;
-  }
+  canvas = (128px, 128px);
+  palette {}
 
-  rect outer_frame {
-    x = 2px; y = 8px; width = 28px; height = 16px;
+  chamfer_box outer_frame {
+    x = 8px;
+    y = 32px;
+    width = 112px;
+    height = 64px;
+    chamfer = 8px;
     material = bar.frame_steel;
-    shade { form = bevel; light = top_left; contrast = 2; specular = 1; axis = [(2px, 8px), (29px, 23px)]; }
+    shade { form = bevel; model = metal; light = top_left; contrast = 2; specular = 2; bevel_width = 6px; axis = [(8px, 32px), (120px, 96px)]; }
   }
-  rect inner_well {
-    x = 4px; y = 10px; width = 24px; height = 12px;
+  round_rect inner_well {
+    x = 16px;
+    y = 40px;
+    width = 96px;
+    height = 48px;
+    radius = 4px;
     material = coop.squad_well;
     shade { form = flat; light = top_left; contrast = 0; }
+    clip_to = outer_frame;
+    inset = 8px;
   }
-  rect health_fill {
-    x = 11px; y = 11px; width = 16px; height = 5px;
+  round_rect health_fill {
+    x = 44px;
+    y = 45px;
+    width = 64px;
+    height = 19px;
+    radius = 3px;
     material = bar.health_ruby;
-    shade { form = round; light = top; contrast = 2; specular = 1; }
+    shade { form = round; model = glass; light = top; contrast = 2; specular = 2; }
     pattern gradient { axis = x; to_material = coop.caution_amber; dither = false; seed = 3; }
+    clip_to = inner_well;
+    inset = 2px;
   }
-  rect shield_fill {
-    x = 11px; y = 17px; width = 16px; height = 4px;
+  round_rect shield_fill {
+    x = 44px;
+    y = 68px;
+    width = 64px;
+    height = 15px;
+    radius = 3px;
     material = bar.shield_cyan;
-    shade { form = round; light = top; contrast = 2; specular = 1; }
+    shade { form = round; model = glass; light = top; contrast = 2; specular = 2; }
+    clip_to = inner_well;
+    inset = 2px;
   }
-  stamp tick_a {
-    stamp = bar.tick_notch;
-    at = (16px, 11px);
-    flip = none;
-    colors { h = pip_hi; s = pip_lo; }
+  rect tick_a {
+    x = 64px;
+    y = 45px;
+    width = 2.5px;
+    height = 19px;
+    material = coop.ammo_brass;
+    shade { form = bevel; model = gold; light = top_left; contrast = 2; axis = [(64px, 45px), (66.5px, 64px)]; }
+    clip_to = health_fill;
   }
-  stamp tick_b {
-    stamp = bar.tick_notch;
-    at = (21px, 11px);
-    flip = none;
-    colors { h = pip_hi; s = pip_lo; }
+  rect tick_b {
+    x = 86px;
+    y = 45px;
+    width = 2.5px;
+    height = 19px;
+    material = coop.ammo_brass;
+    shade { form = bevel; model = gold; light = top_left; contrast = 2; axis = [(86px, 45px), (88.5px, 64px)]; }
+    clip_to = health_fill;
   }
-  stamp squad_pip {
-    stamp = coop.status_pip;
-    at = (6px, 18px);
-    flip = none;
-    colors { o = status_ring; c = status_core; }
+  badge med_cross {
+    variant = cross;
+    cx = 29px;
+    cy = 55px;
+    rx = 9px;
+    ry = 9px;
+    material = coop.medkit_white;
+    shade { form = bevel; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 2px; axis = [(20px, 46px), (38px, 64px)]; }
+    clip_to = inner_well;
+    inset = 1px;
   }
-  paint med_pip {
-    at = (6px, 12px);
-    rows = [
-      ".c.",
-      "ccc",
-      ".c."
-    ];
-    colors { c = badge_cross; }
+  circle squad_pip {
+    cx = 29px;
+    cy = 75px;
+    r = 6px;
+    material = coop.vital_emerald;
+    shade { form = facet; model = gem; light = top_left; contrast = 3; specular = 2; }
+    clip_to = inner_well;
+    inset = 1px;
   }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }

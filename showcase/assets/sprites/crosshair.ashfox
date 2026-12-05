@@ -3,33 +3,54 @@ sprite crosshair {
   import "std/sprite/ui/crosshair" as ch;
 
   profile = crosshair;
-  canvas = (32px, 32px);
-  palette {
-    pip = #ffffff;
-  }
+  canvas = (128px, 128px);
+  palette {}
 
-  rect corner_guard {
-    x = 6px; y = 6px; width = 3px; height = 4px;
+  arc bracket_arc {
+    cx = 64px;
+    cy = 64px;
+    r = 42px;
+    thickness = 6px;
+    start_deg = 205;
+    end_deg = 245;
+    cap = round;
     material = ch.backing_slate;
-    shade { form = bevel; light = top_left; contrast = 2; axis = [(6px, 6px), (8px, 9px)]; }
+    shade { form = bevel; model = metal; light = top_left; contrast = 2; specular = 2; bevel_width = 2.5px; axis = [(24px, 24px), (104px, 104px)]; }
     mirror = xy;
   }
-  rect top_tick {
-    x = 15px; y = 4px; width = 2px; height = 7px;
+  capsule top_tick {
+    from = (64px, 16px);
+    to = (64px, 44px);
+    radius = 3.2px;
+    r2 = 2px;
     material = ch.reticle_cyan;
-    shade { form = bevel; light = top_left; contrast = 2; axis = [(15px, 4px), (16px, 10px)]; }
+    shade { form = bevel; model = metal; light = top_left; contrast = 2; specular = 2; }
     mirror = y;
   }
-  rect side_tick {
-    x = 4px; y = 15px; width = 7px; height = 2px;
+  capsule side_tick {
+    from = (16px, 64px);
+    to = (44px, 64px);
+    radius = 3.2px;
+    r2 = 2px;
     material = ch.reticle_white;
-    shade { form = bevel; light = top_left; contrast = 2; axis = [(4px, 15px), (10px, 16px)]; }
+    shade { form = bevel; model = metal; light = top_left; contrast = 2; specular = 2; }
     mirror = x;
   }
-  paint center_dot {
-    at = (15px, 15px);
-    rows = ["pp", "pp"];
-    colors { p = pip; }
+  ring center_ring {
+    cx = 64px;
+    cy = 64px;
+    r = 12px;
+    thickness = 2.4px;
+    material = ch.reticle_cyan;
+    shade { form = flat; light = top_left; contrast = 1; specular = 2; }
+    alpha = 0.85;
+  }
+  circle center_dot {
+    cx = 64px;
+    cy = 64px;
+    r = 4.5px;
+    material = ch.reticle_white;
+    shade { form = facet; model = gem; light = top_left; contrast = 2; specular = 2; }
   }
   outline edge { mode = dark; strength = 2; inner_rim = true; }
 }

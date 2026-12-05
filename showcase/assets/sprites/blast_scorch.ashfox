@@ -3,48 +3,60 @@ sprite blast_scorch {
   import "std/sprite/decal/impact" as imp;
 
   profile = decal;
-  canvas = (32px, 32px);
-  palette {
-    plasma_core = #9af0ff;
-    ember_fade = #d4652fb3;
-    ash_edge = #766c6866;
-  }
+  canvas = (128px, 128px);
+  palette {}
 
   ellipse soot_plume {
-    cx = 15.5px; cy = 15.5px; rx = 11.5px; ry = 10.5px;
+    cx = 64px;
+    cy = 64px;
+    rx = 48px;
+    ry = 44px;
     material = imp.scorch_soot;
     shade { form = round; light = top_left; contrast = 2; }
-    pattern blotch { scale = 4px; density = 0.42; seed = 29; to_material = imp.crater_ash; }
+    pattern blotch { scale = 14px; density = 0.42; seed = 29; to_material = imp.crater_ash; }
     grain clustered { amount = 1; seed = 41; }
-    feather = 4px;
+    feather = 14px;
     alpha = 0.94;
+  }
+  star scorch_rays {
+    cx = 64px;
+    cy = 64px;
+    outer_r = 50px;
+    inner_r = 22px;
+    points = 10;
+    roundness = 3px;
+    material = imp.scorch_soot;
+    shade { form = round; light = top_left; contrast = 2; }
+    feather = 8px;
+    alpha = 0.85;
   }
   part crater_ring {
     mask = imp.blast_ring;
     material = imp.crater_ash;
-    at = (11px, 12px);
-    shade { form = bevel; light = top_left; contrast = 2; axis = [(0px, 0px), (9px, 6px)]; }
-    feather = 1.5px;
+    at = (32px, 32px);
+    scale = 1.0;
+    shade { form = bevel; model = emboss; light = top_left; contrast = 2; bevel_width = 4px; axis = [(0px, 0px), (64px, 64px)]; }
+    feather = 5px;
     alpha = 0.88;
   }
   ellipse ember_pit {
-    cx = 15.5px; cy = 15.5px; rx = 5px; ry = 4.5px;
+    cx = 64px;
+    cy = 64px;
+    rx = 20px;
+    ry = 18px;
     material = imp.ember_crust;
     shade { form = round; light = top_left; contrast = 2; specular = 2; }
-    feather = 2px;
+    feather = 7px;
   }
-  stamp core_burn {
-    stamp = imp.radial_scorch;
-    at = (13px, 13px);
-    flip = none;
-    colors { c = plasma_core; s = ember_fade; }
-  }
-  paint ash_wisp {
-    at = (7px, 12px);
-    rows = [
-      "a.",
-      ".a"
-    ];
-    colors { a = ash_edge; }
+  star plasma_core {
+    cx = 64px;
+    cy = 64px;
+    outer_r = 12px;
+    inner_r = 5px;
+    points = 6;
+    roundness = 1.5px;
+    material = imp.plasma_burn;
+    shade { form = facet; model = gem; light = top_left; contrast = 2; specular = 2; }
+    feather = 3px;
   }
 }

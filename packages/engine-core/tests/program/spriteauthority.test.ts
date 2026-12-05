@@ -20,7 +20,6 @@ const compile = (source: string, file: string) => {
     {
       masks: parsed.masks,
       materials: parsed.materials,
-      stamps: parsed.stamps,
       item: parsed.item!,
     },
     file,
@@ -31,10 +30,10 @@ const panel = (slice: string): string => `ashfox 1
 sprite panel {
   export material bezel { ramp { mode = auto; base = #4a6378; preset = metal; } }
   profile = ui_9slice;
-  canvas = (32px, 32px);
+  canvas = (128px, 128px);
   ${slice}
   palette {}
-  rect outer { x = 1px; y = 1px; width = 30px; height = 30px; material = bezel; shade { form = flat; light = top_left; contrast = 0; } }
+  round_rect outer { x = 4px; y = 4px; width = 120px; height = 120px; radius = 6px; material = bezel; shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; axis = [(4px, 4px), (124px, 124px)]; } }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }`;
 
@@ -47,7 +46,7 @@ if (!unsliced.ok) {
     JSON.stringify(unsliced.diagnostics),
   );
 }
-const sliced = compile(panel('slice = (6px, 6px, 6px, 6px);'), 'panel.ashfox');
+const sliced = compile(panel('slice = (24px, 24px, 24px, 24px);'), 'panel.ashfox');
 assert.equal(sliced.ok, true, sliced.ok ? '' : JSON.stringify(sliced.diagnostics));
 
 // #R5-3: alpha-0 texels carry the nearest visible RGB, never black.
@@ -127,17 +126,20 @@ new Function('exports', 'require', 'module', js)(
   mod,
 );
 const createRuntime = mod.exports.createAshfoxRuntime as (o: object) => SpriteRuntime;
-const nineSlice = { left: 6, right: 6, top: 6, bottom: 6 };
+const nineSlice = { left: 24, right: 24, top: 24, bottom: 24 };
 const atlasDoc = {
   format: 'ashfox-sprite-atlas',
   version: 1,
   uvOrigin: 'top-left',
   image: 'sprites/atlas.png',
-  width: 64,
-  height: 64,
+  width: 256,
+  height: 256,
   padding: 2,
   sprites: {
-    'ui.panel': { frame: { x: 2, y: 2, w: 32, h: 16 }, uv: [0.03125, 0.03125, 0.53125, 0.28125] },
+    'ui.panel': {
+      frame: { x: 2, y: 2, w: 128, h: 128 },
+      uv: [2 / 256, 2 / 256, 130 / 256, 130 / 256],
+    },
   },
 };
 const runtime = createRuntime({
@@ -150,9 +152,9 @@ const runtime = createRuntime({
         id: 'ui.panel',
         kind: 'sprite',
         image: 'sprites/ui/panel.png',
-        width: 32,
-        height: 16,
-        pixelsPerUnit: 16,
+        width: 128,
+        height: 128,
+        pixelsPerUnit: 64,
         filter: 'nearest',
         nineSlice,
       },
@@ -171,11 +173,10 @@ const run = async (): Promise<void> => {
   assert.equal(sprite.texture.magFilter, THREE.NearestFilter);
   assert.equal(sprite.texture.minFilter, THREE.NearestFilter);
   assert.equal(sprite.texture.generateMipmaps, false);
-  assert.deepEqual(sprite.worldSize, [2, 1]);
+  assert.deepEqual(sprite.worldSize, [2, 2]);
   assert.deepEqual(sprite.nineSlice, nineSlice);
   const atlas = await runtime.loadSpriteAtlas();
-  // Top-left atlas V [0.03125, 0.28125] becomes three.js flipY V [0.71875, 0.96875].
-  assert.deepEqual(atlas.frameUv('ui.panel'), [0.03125, 0.71875, 0.53125, 0.96875]);
+  assert.deepEqual(atlas.frameUv('ui.panel'), [2 / 256, 1 - 130 / 256, 130 / 256, 1 - 2 / 256]);
   console.log('sprite authority ok: 9-slice gate, RGB bleed, RGBA preview, SDK sprite hints');
 };
 
