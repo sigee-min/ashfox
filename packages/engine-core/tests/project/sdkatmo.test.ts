@@ -63,6 +63,7 @@ const run = async (): Promise<void> => {
 
   assert.match(csRuntime, /ConfigureWorldAtmosphere/);
   assert.match(csRuntime, /ConfigureWorldPostVolume/);
+  assert.match(csRuntime, /GetField\("components"\)/);
   assert.match(csRuntime, /QualitySettings\.shadowCascades/);
   assert.match(csRuntime, /AmbientMode\.Trilight/);
   assert.match(csRuntime, /Tonemapping.*ACES/s);
@@ -143,15 +144,86 @@ const run = async (): Promise<void> => {
   );
   root.add(terrain);
   scene.add(root);
+  const origBg = new THREE.Color('#123456');
+  const origFog = new THREE.Fog('#abcdef', 1, 50);
+  const origEnv = new THREE.Texture();
+  scene.background = origBg;
+  scene.fog = origFog;
+  scene.environment = origEnv;
+  scene.environmentIntensity = 0.75;
   const cam = new THREE.PerspectiveCamera(46, 1.6, 0.25, 4000);
   const atmo = createAtmo(scene);
   atmo.attach(root, cam);
   assert.equal(atmo.setEnabled(true), true);
   atmo.update(cam, 0.5);
+  assert.equal(scene.background, null);
   assert.ok(scene.fog instanceof THREE.FogExp2);
+  assert.notEqual(scene.fog, origFog);
   assert.ok(atmo.getWaterEnv().fogDensity > 0);
   assert.equal(terrain.material.defines?.USE_CSM, 1);
+  atmo.setEnabled(false);
+  assert.equal(scene.background, origBg);
+  assert.equal(scene.fog, origFog);
+  assert.equal(scene.environment, origEnv);
+  assert.equal(scene.environmentIntensity, 0.75);
+  atmo.setEnabled(true);
   atmo.dispose();
+  assert.equal(scene.background, origBg);
+  assert.equal(scene.fog, origFog);
+  origEnv.dispose();
+  await verifyDisableAtmosphereOpt(mod.exports);
+};
+
+const verifyDisableAtmosphereOpt = async (exportsObj: Record<string, unknown>): Promise<void> => {
+  const createRt = exportsObj.createAshfoxRuntime as (opts: {
+    scene: THREE.Scene;
+    loader: { loadAsync: (u: string) => Promise<{ scene: THREE.Group; animations: [] }> };
+    renderer: Record<string, unknown>;
+    manifest: { name: string; assets: unknown[] };
+  }) => {
+    loadWorld: (
+      id: string,
+      opts: Record<string, unknown>,
+    ) => Promise<{
+      atmosphere?: unknown;
+      dispose: () => void;
+    }>;
+    dispose: () => void;
+  };
+  const rtScene = new THREE.Scene();
+  const hGroup = new THREE.Group();
+  hGroup.add(new THREE.Mesh(new THREE.BoxGeometry(4, 1, 4), new THREE.MeshStandardMaterial()));
+  const fakeRenderer = {
+    setClearColor: () => undefined,
+    toneMapping: THREE.NoToneMapping,
+    toneMappingExposure: 1,
+  };
+  const rt = createRt({
+    scene: rtScene,
+    loader: { loadAsync: async () => ({ scene: hGroup, animations: [] }) },
+    renderer: fakeRenderer,
+    manifest: { name: 'test', assets: [] },
+  });
+  const worldManifest = {
+    id: 'test_world',
+    size: 64,
+    chunkSize: 64,
+    horizonFile: 'horizon.glb',
+    chunks: [],
+    worldState: {
+      defaultStage: 'noon',
+      timeStages: [],
+      weatherPresets: [],
+    },
+  };
+  const world = await rt.loadWorld('test_world', {
+    manifest: worldManifest,
+    enableAtmosphere: false,
+    renderer: fakeRenderer,
+  });
+  assert.equal(world.atmosphere, undefined);
+  world.dispose();
+  rt.dispose();
 };
 
 const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })

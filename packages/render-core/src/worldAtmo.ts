@@ -72,8 +72,11 @@ interface AtmoState {
   enabled: boolean;
   fog: THREE.FogExp2 | null;
   envRT: THREE.WebGLRenderTarget | null;
+  stateSaved: boolean;
   savedEnv: THREE.Texture | null;
   savedEnvIntensity: number;
+  savedBg: THREE.Scene['background'];
+  savedFog: THREE.Scene['fog'];
   worldRoot: THREE.Object3D | null;
   worldSize: number;
   elapsed: number;
@@ -293,27 +296,42 @@ const applyResolvedAtmoStage = (
   if (st.attached && st.enabled && st.renderer) st.renderer.setClearColor(st.fog.color, 1);
 };
 
+const saveSceneBaseline = (st: AtmoState): void => {
+  if (st.stateSaved) return;
+  st.savedEnv = st.scene.environment;
+  st.savedEnvIntensity = st.scene.environmentIntensity;
+  st.savedBg = st.scene.background;
+  st.savedFog = st.scene.fog;
+  st.stateSaved = true;
+};
+
+const restoreSceneBaseline = (st: AtmoState): void => {
+  if (!st.stateSaved) return;
+  st.scene.environment = st.savedEnv;
+  st.scene.environmentIntensity = st.savedEnvIntensity;
+  st.scene.background = st.savedBg;
+  st.scene.fog = st.savedFog;
+  st.stateSaved = false;
+  st.savedEnv = null;
+  st.savedBg = null;
+  st.savedFog = null;
+};
+
 const syncAtmoEnabled = (st: AtmoState): void => {
   const on = st.attached && st.enabled;
   st.group.visible = on;
-  if (on) {
-    if (st.envRT && st.scene.environment !== st.envRT.texture) {
-      st.savedEnv = st.scene.environment;
-      st.savedEnvIntensity = st.scene.environmentIntensity;
-    }
-    if (st.envRT) {
-      st.scene.environment = st.envRT.texture;
-      st.scene.environmentIntensity = T.sceneEnvIntensity;
-    }
-    st.scene.background = null;
-    st.scene.fog = st.fog;
-    if (st.renderer && st.fog) st.renderer.setClearColor(st.fog.color, 1);
+  if (!on) {
+    restoreSceneBaseline(st);
     return;
   }
-  if (st.envRT && st.scene.environment === st.envRT.texture) {
-    st.scene.environment = st.savedEnv;
-    st.scene.environmentIntensity = st.savedEnvIntensity;
+  saveSceneBaseline(st);
+  if (st.envRT) {
+    st.scene.environment = st.envRT.texture;
+    st.scene.environmentIntensity = T.sceneEnvIntensity;
   }
+  st.scene.background = null;
+  st.scene.fog = st.fog;
+  if (st.renderer && st.fog) st.renderer.setClearColor(st.fog.color, 1);
 };
 
 const attachAtmoRoot = (st: AtmoState, root: THREE.Object3D, camera?: THREE.Camera): void => {
@@ -399,8 +417,11 @@ const createAtmoState = (scene: THREE.Scene, renderer?: THREE.WebGLRenderer): At
     enabled: false,
     fog: null,
     envRT: null,
+    stateSaved: false,
     savedEnv: null,
     savedEnvIntensity: 1,
+    savedBg: null,
+    savedFog: null,
     worldRoot: null,
     worldSize: 256,
     elapsed: 0,
