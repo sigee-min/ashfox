@@ -3,6 +3,7 @@ import type {
   ProgramTextureChart,
 } from '../../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../../project/source/contract';
+import type { GrainMode } from '../../../../model/telemetry';
 import type { TypedSurfaceContract } from '../contract';
 import type { AssetTextureUsage } from './contract';
 import { properties, readTexelVector, type TextureExpressionContext } from './expressions';
@@ -10,6 +11,7 @@ import { readRole, type PaletteRole } from './palette';
 import { readPbrProperties, type ChartPbrSettings } from './pbr';
 import { boxRegions, type TextureRegion } from './raster';
 import { integerContract, propertyIssue, type TextureReporter } from './report';
+import { resolveRolePbrDefaults } from './rolePbr';
 
 export interface DraftChart {
   readonly chart: ProgramTextureChart;
@@ -206,38 +208,64 @@ const parseChartOrigin = (
   return null;
 };
 
+const resolveChartGrainMode = (
+  entry: ProgramProperty | undefined,
+  fallback: GrainMode,
+): GrainMode => {
+  if (entry?.value.kind !== 'name') return fallback;
+  const v = entry.value.value;
+  return v === 'clustered' ||
+    v === 'soft' ||
+    v === 'fur' ||
+    v === 'wood' ||
+    v === 'cloth' ||
+    v === 'brushed' ||
+    v === 'none'
+    ? v
+    : fallback;
+};
+
+const PBR_KEYS = [
+  'roughness',
+  'metallic',
+  'roughness_variation',
+  'normal_strength',
+  'edge_wear',
+] as const;
+
+const CHART_PROPERTY_KEYS = ['origin', 'fill', 'grain', ...PBR_KEYS] as const;
+
+const resolveChartPbrFallback = (
+  entries: ReadonlyMap<string, ProgramProperty>,
+  chart: ProgramTextureChart,
+  defaultGrain: GrainMode,
+  defaultPbr: ChartPbrSettings,
+  hasExplicitHeaderPbr: boolean,
+): ChartPbrSettings => {
+  if (PBR_KEYS.some((key) => entries.has(key))) return defaultPbr;
+  const grain = resolveChartGrainMode(entries.get('grain'), defaultGrain);
+  return resolveRolePbrDefaults(chart.id, chart.layout, grain, defaultPbr, hasExplicitHeaderPbr);
+};
+
 const readChartOriginAndFill = (
   chart: ProgramTextureChart,
   context: TextureExpressionContext,
   palette: ReadonlyMap<string, PaletteRole>,
   defaultPbr: ChartPbrSettings,
   report: TextureReporter,
-): Readonly<{
-  readonly origin: readonly [number, number] | null;
-  readonly originSpan: SourceSpan;
-  readonly pbr: ChartPbrSettings;
-}> | null => {
-  const propertyEntries = chart.statements.filter(
-    (entry): entry is ProgramProperty => entry.kind === 'property',
-  );
+  defaultGrain: GrainMode,
+  hasExplicitHeaderPbr: boolean,
+) => {
+  const props = chart.statements.filter((e): e is ProgramProperty => e.kind === 'property');
   const entries = properties(
-    propertyEntries,
-    [
-      'origin',
-      'fill',
-      'grain',
-      'roughness',
-      'metallic',
-      'roughness_variation',
-      'normal_strength',
-      'edge_wear',
-    ],
+    props,
+    CHART_PROPERTY_KEYS,
     chart.span,
     report.path,
     propertyIssue(report),
   );
+  const fillEntry = entries?.get('fill');
   if (entries === null) return null;
-  const fillEntry = entries.get('fill');
   if (fillEntry === undefined) {
     report.report(
       chart.span,
@@ -254,7 +282,14 @@ const readChartOriginAndFill = (
     propertyIssue(report),
     fillEntry.span,
   );
-  const pbr = readPbrProperties(entries, defaultPbr, context, report);
+  const fallback = resolveChartPbrFallback(
+    entries,
+    chart,
+    defaultGrain,
+    defaultPbr,
+    hasExplicitHeaderPbr,
+  );
+  const pbr = readPbrProperties(entries, fallback, context, report);
   if (selected === null || pbr === null) return null;
   const parsed = parseChartOrigin(entries, chart.span, context, report);
   return parsed === null ? null : { ...parsed, pbr };
@@ -270,6 +305,8 @@ export const prepareDraftChart = (
   palette: ReadonlyMap<string, PaletteRole>,
   defaultPbr: ChartPbrSettings,
   report: TextureReporter,
+  defaultGrain: GrainMode = 'none',
+  hasExplicitHeaderPbr = false,
 ): DraftChart | null => {
   if (chart.layout !== contractChart.layout) {
     report.report(
@@ -280,7 +317,15 @@ export const prepareDraftChart = (
     return null;
   }
   const resolved = resolveRegions(chart, contractChart, density, usages, report);
-  const placement = readChartOriginAndFill(chart, context, palette, defaultPbr, report);
+  const placement = readChartOriginAndFill(
+    chart,
+    context,
+    palette,
+    defaultPbr,
+    report,
+    defaultGrain,
+    hasExplicitHeaderPbr,
+  );
   if (resolved === null || placement === null) return null;
   const coverage = chartCoverage(
     chart,

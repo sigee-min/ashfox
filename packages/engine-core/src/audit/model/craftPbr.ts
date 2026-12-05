@@ -14,12 +14,14 @@ interface CachedTexData {
   readonly albedoRgba: Uint8Array;
   readonly pbrRgba: Uint8Array | null;
   readonly defaultMetallic: number;
+  readonly defaultRoughness: number;
 }
 
 interface ChartAcc {
   count: number;
   lumaSum: number;
   metSum: number;
+  roughSum: number;
 }
 
 const loadTexData = (tex: TextureAsset): CachedTexData | null => {
@@ -37,6 +39,7 @@ const loadTexData = (tex: TextureAsset): CachedTexData | null => {
     albedoRgba,
     pbrRgba,
     defaultMetallic: tex.pbr?.metallic ?? 0,
+    defaultRoughness: tex.pbr?.roughness ?? 0.88,
   };
 };
 
@@ -59,6 +62,7 @@ const addFaceHeadroom = (
         data.albedoRgba[p + 1]!,
         data.albedoRgba[p + 2]!,
       );
+      acc.roughSum += data.pbrRgba ? data.pbrRgba[p + 1]! / 255 : data.defaultRoughness;
       acc.metSum += data.pbrRgba ? data.pbrRgba[p + 2]! / 255 : data.defaultMetallic;
     }
   }
@@ -68,7 +72,11 @@ const isChartHeadroomBad = (acc: ChartAcc): boolean => {
   if (acc.count === 0) return false;
   const meanL = acc.lumaSum / acc.count;
   const meanM = acc.metSum / acc.count;
-  return (meanM >= 0.6 && meanL < 0.42) || (meanM < 0.2 && acc.count >= 64 && meanL > 0.94);
+  const meanR = acc.roughSum / acc.count;
+  return (
+    (meanM >= 0.6 && (meanL < 0.42 || meanR > 0.62)) ||
+    (meanM < 0.2 && acc.count >= 64 && meanL > 0.94)
+  );
 };
 
 const resolveCachedTex = (
@@ -99,7 +107,7 @@ export const findBadPbrHeadroomCharts = (
     const key = `${face.nodeId}|${texId}`;
     const entry = chartStats.get(key) ?? {
       target: face.nodeId,
-      acc: { count: 0, lumaSum: 0, metSum: 0 },
+      acc: { count: 0, lumaSum: 0, metSum: 0, roughSum: 0 },
     };
     addFaceHeadroom(data, face.face.uv, entry.acc);
     chartStats.set(key, entry);

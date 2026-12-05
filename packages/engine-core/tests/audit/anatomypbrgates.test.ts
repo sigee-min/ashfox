@@ -1,0 +1,358 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  compileDirectoryWorkspace,
+  evaluateAssetQuality,
+  virtualLibrarySpecifierFromPath,
+} from '../../src';
+import { decodePngBase64Rgba } from '../../src/audit/raster/pngDecode';
+
+const repoRoot = path.resolve(__dirname, '../../../..');
+
+const loadStdLibs = (): Map<string, string> => {
+  const stdDir = path.join(repoRoot, 'library/std');
+  const out = new Map<string, string>();
+  for (const rel of fs.readdirSync(stdDir, { recursive: true }) as string[]) {
+    if (!rel.endsWith('.ashfox')) continue;
+    const spec = virtualLibrarySpecifierFromPath(`library/std/${rel.replaceAll(path.sep, '/')}`);
+    if (spec) out.set(spec, fs.readFileSync(path.join(stdDir, rel), 'utf8'));
+  }
+  return out;
+};
+
+const virtualLibs = loadStdLibs();
+
+const compileModel = (source: string) => {
+  const cfg = JSON.stringify({
+    format: 'ashfox-workspace',
+    version: 2,
+    name: 'pbr-gates-test',
+    packages: [
+      {
+        name: 'test',
+        root: 'assets/models',
+        manifest: {
+          format: 'ashfox-package',
+          version: 1,
+          dependencies: [],
+          entries: [{ name: 'main', path: 'main.ashfox' }],
+          modules: [],
+        },
+      },
+    ],
+    include: ['assets/**/*.ashfox'],
+    ignore: [],
+    build: { directory: 'dist/build' },
+    exports: [],
+  });
+  const compiled = compileDirectoryWorkspace(
+    cfg,
+    [{ path: 'assets/models/main.ashfox', source }],
+    virtualLibs,
+  );
+  assert.equal(compiled.ok, true, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
+  const prod = compiled.products[0];
+  assert.equal(prod?.kind, 'model');
+  return prod;
+};
+
+const sampleChartCenterMr = (
+  model: ReturnType<typeof compileModel>['model'],
+  nodeId: string,
+): { readonly rough: number; readonly metal: number } => {
+  const node = model.scene.nodes[nodeId];
+  assert.ok(node && node.kind === 'cube', `Missing cube ${nodeId}`);
+  const face = node.faces.north;
+  assert.ok(face.textureId && face.uv);
+  const tex = model.textures[face.textureId]!;
+  assert.ok(tex.pbr?.metallicRoughnessPngBase64, 'Expected synthesized ORM PNG');
+  const orm = decodePngBase64Rgba(tex.pbr.metallicRoughnessPngBase64)!;
+  const cx = Math.floor((face.uv[0] + face.uv[2]) * 0.5);
+  const cy = Math.floor((face.uv[1] + face.uv[3]) * 0.5);
+  const o = (cy * orm.width + cx) * 4;
+  return { rough: orm.rgba[o + 1]! / 255, metal: orm.rgba[o + 2]! / 255 };
+};
+
+// 1. Role-aware default PBR synthesis separates bright metal, dark metal, leather, fur, and skin.
+const rolePbrModel = compileModel(`ashfox 1
+model main {
+  rig contract R { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
+  surface contract Kit {
+    chart coat box { coverage = opaque; }
+    chart leather_belt box { coverage = opaque; }
+    chart steel_blade box { coverage = opaque; }
+    chart iron_dark_trim box { coverage = opaque; }
+    chart skin_face box { coverage = opaque; }
+    material = opaque;
+  }
+  surface s: Kit {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = bg; background_alpha = 255;
+      palette {
+        bg = #1a1c20;
+        fur_orange = (#b85525, #cf622d, #e3723b);
+        fur_deep = (#8a3d19, #9e471e, #b35325);
+        leather = (#4d321f, #5e3d27, #70492f);
+        steel = (#9ba6b2, #b3bec9, #cbd5e0);
+        dark_iron = (#262a30, #2e333b, #383e47);
+        warm_skin = (#d4a185, #e3b398, #f0c5ad);
+        trim = (#6b4831, #7d543a, #8f6245);
+      }
+      chart coat box { fill = fur_orange; pattern gradient { to = fur_deep; axis = y; space = local; soft = 0.15; } pattern ao { strength = 0.25; radius = 0.6u; } }
+      chart leather_belt box { fill = leather; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart steel_blade box { fill = steel; pattern gradient { to = dark_iron; axis = y; space = local; soft = 0.1; } }
+      chart iron_dark_trim box { fill = dark_iron; pattern gradient { to = steel; axis = y; space = local; soft = 0.15; } }
+      chart skin_face box { fill = warm_skin; pattern gradient { to = trim; axis = y; space = local; soft = 0.1; } }
+      tone painterly;
+    }
+  }
+  component KitComp {
+    requires rig skeleton: R;
+    requires surface skin: Kit;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube coat_b { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.coat; }
+        cube belt_b { origin = (3u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.leather_belt; }
+        cube blade_b { origin = (8u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.steel_blade; }
+        cube iron_b { origin = (13u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.iron_dark_trim; }
+        cube skin_b { origin = (18u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.skin_face; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = S;
+  use KitComp as k { skeleton = R; skin = s; }
+}`);
+
+const roleTex = Object.values(rolePbrModel.model.textures)[0]!;
+assert.ok(roleTex.pbr?.normalPngBase64, 'role-aware defaults must synthesize shared normal map');
+const coatMr = sampleChartCenterMr(rolePbrModel.model, 'k/root/coat_b');
+const leatherMr = sampleChartCenterMr(rolePbrModel.model, 'k/root/belt_b');
+const bladeMr = sampleChartCenterMr(rolePbrModel.model, 'k/root/blade_b');
+const darkIronMr = sampleChartCenterMr(rolePbrModel.model, 'k/root/iron_b');
+const skinMr = sampleChartCenterMr(rolePbrModel.model, 'k/root/skin_b');
+assert.ok(
+  coatMr.rough > leatherMr.rough && leatherMr.rough > bladeMr.rough,
+  'fur > leather > metal roughness separation',
+);
+assert.ok(
+  bladeMr.metal >= 0.8 && coatMr.metal < 0.05 && skinMr.metal < 0.05,
+  'metallic separation',
+);
+assert.ok(darkIronMr.metal < 0.6, 'dark iron auto-calibrates metallic below headroom crush');
+const roleAudit = evaluateAssetQuality({
+  model: rolePbrModel.model,
+  telemetry: rolePbrModel.telemetry,
+});
+assert.equal(roleAudit.hardGates.find((g) => g.id === 'pre_grain_authored_floor')?.passed, true);
+
+// 2. Detached / dislocated lateral shoulder cube on a quadruped fails articulated_joint_integrity.
+const dislocatedQuad = compileModel(`ashfox 1
+model main {
+  import "std/model/rig/quadruped" as quad;
+  motion quad_walk_chk for quad.QuadrupedRig {
+    duration = 0.6s; fps = 24; loop = loop; rest_relative = true;
+    track front_left_upper.rotation { key 0s = (0deg,0deg,0deg) linear; key 0.3s = (25deg,0deg,0deg) linear; key 0.6s = (0deg,0deg,0deg) linear; }
+  }
+  surface contract S {
+    chart torso box { coverage = opaque; }
+    chart limb box { coverage = opaque; }
+    chart shoulder box { coverage = opaque; }
+    chart lower box { coverage = opaque; }
+    chart paw box { coverage = opaque; }
+    material = opaque;
+  }
+  surface surf: S {
+    material = opaque;
+    texture t {
+      density = 2; background = bg; background_alpha = 255;
+      palette { bg = #22252b; coat = (#596373, #6d788c, #828fa6); trim = (#cfd5de, #dde2ea, #edf0f5); }
+      chart torso box { fill = coat; pattern ao { strength = 0.3; radius = 0.8u; } }
+      chart limb box { fill = coat; pattern gradient { to = trim; axis = y; space = local; soft = 0.15; } }
+      chart shoulder box { fill = trim; pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart lower box { fill = trim; pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart paw box { fill = trim; pattern border { paint = coat; width = 1px; edges = top; } }
+      tone painterly;
+    }
+  }
+  component Body {
+    requires rig skeleton: quad.QuadrupedRig; requires surface skin: S;
+    bind bone root to skeleton.root; bind bone pelvis to skeleton.pelvis; bind bone spine to skeleton.spine;
+    bind bone chest to skeleton.chest; bind bone neck to skeleton.neck; bind bone head to skeleton.head;
+    bind bone jaw to skeleton.jaw; bind bone ear_l to skeleton.ear_l; bind bone ear_r to skeleton.ear_r;
+    bind bone tail_base to skeleton.tail_base; bind bone tail_mid to skeleton.tail_mid; bind bone tail_tip to skeleton.tail_tip;
+    bind bone front_left_upper to skeleton.front_left_upper; bind bone front_left_lower to skeleton.front_left_lower; bind bone front_left_paw to skeleton.front_left_paw;
+    bind bone front_right_upper to skeleton.front_right_upper; bind bone front_right_lower to skeleton.front_right_lower; bind bone front_right_paw to skeleton.front_right_paw;
+    bind bone back_left_thigh to skeleton.back_left_thigh; bind bone back_left_hock to skeleton.back_left_hock; bind bone back_left_paw to skeleton.back_left_paw;
+    bind bone back_right_thigh to skeleton.back_right_thigh; bind bone back_right_hock to skeleton.back_right_hock; bind bone back_right_paw to skeleton.back_right_paw;
+    geometry {
+      bone root { bone pelvis {
+        cube p { origin = (-3u, 8u, 1u); size = (6u, 5u, 6u); surface = skin.torso; }
+        bone spine { cube s { origin = (-3u, 8u, -4u); size = (6u, 5u, 6u); surface = skin.torso; }
+          bone chest {
+            cube c { origin = (-3u, 8u, -9u); size = (6u, 5u, 6u); surface = skin.torso; }
+            bone neck { bone head { bone jaw {} bone ear_l {} bone ear_r {} } }
+            bone front_left_upper {
+              cube fl_u { origin = (-3.5u, 4u, -7u); size = (2u, 5u, 2u); surface = skin.limb; }
+              cube detached_shoulder { origin = (-6.2u, 9.2u, -7.2u); size = (2u, 3u, 3u); surface = skin.shoulder; }
+              bone front_left_lower { cube fl_l { origin = (-3.5u, 1.2u, -7u); size = (2u, 4u, 2u); surface = skin.lower; }
+                bone front_left_paw { cube fl_p { origin = (-3.5u, 0u, -7.2u); size = (2u, 2u, 2u); surface = skin.paw; } }
+              }
+            }
+            bone front_right_upper { cube fr_u { origin = (1.5u, 4u, -7u); size = (2u, 5u, 2u); surface = skin.limb; }
+              bone front_right_lower { cube fr_l { origin = (1.5u, 1.2u, -7u); size = (2u, 4u, 2u); surface = skin.lower; }
+                bone front_right_paw { cube fr_p { origin = (1.5u, 0u, -7.2u); size = (2u, 2u, 2u); surface = skin.paw; } }
+              }
+            }
+          }
+        }
+        bone tail_base { bone tail_mid { bone tail_tip {} } }
+        bone back_left_thigh { cube bl_t { origin = (-3.5u, 4u, 4u); size = (2u, 5u, 2u); surface = skin.limb; }
+          bone back_left_hock { cube bl_h { origin = (-3.5u, 1.2u, 4u); size = (2u, 4u, 2u); surface = skin.lower; }
+            bone back_left_paw { cube bl_p { origin = (-3.5u, 0u, 3.8u); size = (2u, 2u, 2u); surface = skin.paw; } }
+          }
+        }
+        bone back_right_thigh { cube br_t { origin = (1.5u, 4u, 4u); size = (2u, 5u, 2u); surface = skin.limb; }
+          bone back_right_hock { cube br_h { origin = (1.5u, 1.2u, 4u); size = (2u, 4u, 2u); surface = skin.lower; }
+            bone back_right_paw { cube br_p { origin = (1.5u, 0u, 3.8u); size = (2u, 2u, 2u); surface = skin.paw; } }
+          }
+        }
+      } }
+    }
+  }
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = quad.QuadrupedSkeleton;
+  motions = [quad_walk_chk];
+  use Body as b { skeleton = quad.QuadrupedRig; skin = surf; }
+}`);
+const dislocatedAudit = evaluateAssetQuality({
+  model: dislocatedQuad.model,
+  telemetry: dislocatedQuad.telemetry,
+});
+assert.equal(
+  dislocatedAudit.hardGates.find((g) => g.id === 'articulated_joint_integrity')?.passed,
+  false,
+  'Dislocated shoulder block detached from torso must fail articulated_joint_integrity',
+);
+
+// 3. Moderate ~12% blotchy checkerboard stamp fails tightened anti_noise_coherence (<= 8% / 10%).
+const blotchyModel = compileModel(`ashfox 1
+model main {
+  rig contract R { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
+  surface contract Skin { chart body box { coverage = opaque; } material = opaque; }
+  surface s: Skin {
+    material = opaque;
+    texture t {
+      background = bg; background_alpha = 255;
+      palette { bg = #101010; w = #f4f4f4; k = #121212; kramp = (#181a1f, #22252b, #2c3038); }
+      stamp half_chk { pixels = "wkwk/kwkw/wkwk/kwkw"; w = w; k = k; }
+      chart body box {
+        fill = kramp; grain = none;
+        face north { stamp half_chk { at = (1px, 1px); } }
+        face south { stamp half_chk { at = (1px, 1px); } }
+      }
+    }
+  }
+  component C {
+    requires rig skeleton: R; requires surface skin: Skin; bind bone root to skeleton.root;
+    geometry { bone root { cube c0 { origin = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.body; } } }
+  }
+  settings { density = 16; forward = north; profile = prop; } skeleton = S; use C as c { skeleton = R; skin = s; }
+}`);
+const blotchAudit = evaluateAssetQuality({
+  model: blotchyModel.model,
+  telemetry: blotchyModel.telemetry,
+});
+assert.equal(
+  blotchAudit.hardGates.find((g) => g.id === 'anti_noise_coherence')?.passed,
+  false,
+  'Moderate ~11% checker blotches must fail tightened anti_noise_coherence',
+);
+
+// 4. Multi-bone creature with flat pedestal base_plate at Y = 0 fails ground_contact;
+//    and chalky high-metal + diffuse roughness fails craft.pbrHeadroom.
+const basePlateAndChalkyMetal = compileModel(`ashfox 1
+model main {
+  rig contract R {
+    joint root { parent = none; role = root; channels = rotation; }
+    joint pelvis { parent = root; role = body; channels = rotation; }
+    joint chest { parent = pelvis; role = body; channels = rotation; }
+    joint head { parent = chest; role = head; channels = rotation; }
+    joint leg_l { parent = pelvis; role = leg; channels = rotation; }
+    joint leg_r { parent = pelvis; role = leg; channels = rotation; }
+  }
+  skeleton S implements R {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind pelvis { parent_origin = (0u, 12u, 0u); }
+    bind chest { parent_origin = (0u, 4u, 0u); }
+    bind head { parent_origin = (0u, 8u, 0u); }
+    bind leg_l { parent_origin = (-2u, 0u, 0u); }
+    bind leg_r { parent_origin = (2u, 0u, 0u); }
+  }
+  surface contract Surf {
+    chart hip box { coverage = opaque; }
+    chart body box { coverage = opaque; }
+    chart head box { coverage = opaque; }
+    chart leg box { coverage = opaque; }
+    chart plate box { coverage = opaque; }
+    material = opaque;
+  }
+  surface surf: Surf {
+    material = opaque;
+    texture t {
+      density = 2; background = bg; background_alpha = 255;
+      palette { bg = #22252b; steel = (#a0acb8, #bcc7d4, #d6e0eb); cloth = (#3e5442, #4d6952, #5f8065); }
+      chart body box { fill = steel; roughness = 0.88; metallic = 0.90; pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart hip box { fill = cloth; pattern ao { strength = 0.25; radius = 0.5u; } }
+      chart head box { fill = cloth; pattern ao { strength = 0.25; radius = 0.5u; } }
+      chart leg box { fill = cloth; pattern ao { strength = 0.25; radius = 0.5u; } }
+      chart plate box { fill = cloth; pattern ao { strength = 0.25; radius = 0.5u; } }
+      tone painterly;
+    }
+  }
+  component Char {
+    requires rig skeleton: R; requires surface skin: Surf;
+    bind bone root to skeleton.root; bind bone pelvis to skeleton.pelvis;
+    bind bone chest to skeleton.chest; bind bone head to skeleton.head;
+    bind bone leg_l to skeleton.leg_l; bind bone leg_r to skeleton.leg_r;
+    geometry {
+      bone root {
+        cube base_plate { origin = (-5u, 0u, -5u); size = (10u, 1u, 10u); surface = skin.plate; }
+        bone pelvis {
+          cube hip { origin = (-4u, 12u, -2u); size = (8u, 4u, 4u); surface = skin.hip; }
+          bone chest { cube torso { origin = (-4u, 16u, -2u); size = (8u, 8u, 4u); surface = skin.body; }
+            bone head { cube skull { origin = (-4u, 24u, -4u); size = (8u, 8u, 8u); surface = skin.head; } } }
+          bone leg_l { cube ll { origin = (-4u, 1u, -2u); size = (4u, 11u, 4u); surface = skin.leg; } }
+          bone leg_r { cube lr { origin = (0u, 1u, -2u); size = (4u, 11u, 4u); surface = skin.leg; } }
+        }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = S;
+  use Char as c { skeleton = R; skin = surf; }
+}`);
+const baseAudit = evaluateAssetQuality({
+  model: basePlateAndChalkyMetal.model,
+  telemetry: basePlateAndChalkyMetal.telemetry,
+});
+assert.equal(
+  baseAudit.hardGates.find((g) => g.id === 'ground_contact')?.passed,
+  false,
+  'Creature on flat base_plate must fail ground_contact',
+);
+assert.equal(
+  baseAudit.hardGates.find((g) => g.id === 'pre_grain_authored_floor')?.passed,
+  false,
+  'Chalky high-metallic with diffuse roughness (0.88) must fail craft.pbrHeadroom',
+);
+
+console.log(
+  'anatomy_pbr_gates: role PBR, dislocated shoulder, blotch noise, base plate, chalky metal ok',
+);

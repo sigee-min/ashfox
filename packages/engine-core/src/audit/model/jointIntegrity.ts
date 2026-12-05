@@ -118,13 +118,28 @@ const findSeamGapIssue = (
   return null;
 };
 
+const isProximalShoulderDislocated = (
+  limbSolid: AuditObb,
+  torsoSolids: readonly AuditObb[],
+): boolean => {
+  const touchesTorso = torsoSolids.some((tObb) => obbsTouchWithin(limbSolid, tObb, MAX_SEAM_GAP));
+  if (touchesTorso) return false;
+  const torsoMinY = Math.min(...torsoSolids.map((t) => t.aabbMin[1]));
+  const torsoMaxY = Math.max(...torsoSolids.map((t) => t.aabbMax[1]));
+  return limbSolid.center[1] >= torsoMinY - 1.5 && limbSolid.center[1] <= torsoMaxY + 1.5;
+};
+
 const findTorsoSolidsClip = (
   label: string,
   limbId: string,
   lObb: AuditObb,
   torsoSolids: readonly AuditObb[],
   limit: number,
+  proximalToTorso: boolean,
 ): string | null => {
+  if (proximalToTorso && isProximalShoulderDislocated(lObb, torsoSolids)) {
+    return `Dislocated shoulder/hip solid "${lObb.nodeId}" (${limbId}) detached (> ${MAX_SEAM_GAP.toFixed(2)}u) from torso at ${label}.`;
+  }
   for (const tObb of torsoSolids) {
     const depth = obbPenetrationDepth(lObb, tObb);
     if (depth > limit) {
@@ -157,6 +172,7 @@ const checkLimbAgainstTorso = (
         lObb,
         torsoSolids,
         clipLimitForPair(proximal, parentId, torsoId),
+        proximal && torsoId === parentId,
       );
       if (hit) return hit;
     }

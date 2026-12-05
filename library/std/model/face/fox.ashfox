@@ -23,59 +23,57 @@ module fox {
       background_alpha = 0;
       palette {
         void = #000000;
-        coat = (#9b3b1e, #d9642c, #f49b56);
-        coat_deep = (#6d2718, #a94322, #d46b37);
-        brow = #e8cfa6;
-        eye_dark = #211514;
-        eye_amber = #e0862d;
-        eye_glint = #fff7e6;
+        coat = (#ca5a24, #d9642c, #e6733b);
+        coat_deep = (#9c3d18, #ad461e, #bf5226);
+        eye_dark = #1f1414;
+        eye_glint = #fff9eb;
         hurt_red = #c94136;
       }
       stamp eyes_neutral {
-        pixels = "bbb......bbb/kwa......awk/kka......akk/kkk......kkk";
-        b = brow;
+        pixels = "............/wk........kw/............/............";
         k = eye_dark;
         w = eye_glint;
-        a = eye_amber;
       }
       stamp eyes_blink {
-        pixels = "............/............/............/kkk......kkk";
+        pixels = "............/kk........kk/............/............";
         k = eye_dark;
       }
       stamp eyes_fierce {
-        pixels = ".bbb....bbb./kwa......awk/kaa......aak/kkk......kkk";
-        b = brow;
+        pixels = ".dd......dd./wk........kw/............/............";
+        d = coat_deep;
         k = eye_dark;
         w = eye_glint;
-        a = eye_amber;
       }
       stamp eyes_hurt {
-        pixels = ".bb......bb./kk........kk/rkk......kkr/............";
-        b = brow;
+        pixels = ".k........k./r.k......k.r/............/............";
         k = eye_dark;
         r = hurt_red;
       }
       chart neutral flat {
-        coverage = 0000000000000000000000000000011100000011100111000000111001110000001110011100000011100000000000000000000000000000;
+        coverage = 0000000000000000000000000000000000000000000000000000000000000000000000011000000001100000000000000000000000000000;
         fill = coat;
-        stamp eyes_neutral { at = (1px, 2px); protect = true; }
+        grain = none;
+        stamp eyes_neutral { at = (1px, 4px); protect = true; }
       }
       chart blink flat {
-        coverage = 0000000000000000000000000000000000000000000000000000000000000000000000011100000011100000000000000000000000000000;
+        coverage = 0000000000000000000000000000000000000000000000000000000000000000000000011000000001100000000000000000000000000000;
         fill = coat;
-        stamp eyes_blink { at = (1px, 2px); protect = true; }
+        grain = none;
+        stamp eyes_blink { at = (1px, 4px); protect = true; }
       }
       chart fierce flat {
-        coverage = 0000000000000000000000000000001110000111000111000000111001110000001110011100000011100000000000000000000000000000;
+        coverage = 0000000000000000000000000000000000000000000000000000000000110000001100011000000001100000000000000000000000000000;
         fill = coat;
-        stamp eyes_fierce { at = (1px, 2px); protect = true; }
+        grain = none;
+        stamp eyes_fierce { at = (1px, 4px); protect = true; }
       }
       chart hurt flat {
-        coverage = 0000000000000000000000000000001100000011000110000000011001110000001110000000000000000000000000000000000000000000;
+        coverage = 0000000000000000000000000000000000000000000000000000000000100000000100010100000010100000000000000000000000000000;
         fill = coat;
-        stamp eyes_hurt { at = (1px, 2px); protect = true; }
+        grain = none;
+        stamp eyes_hurt { at = (1px, 4px); protect = true; }
       }
-      grain soft { seed = 8901; }
+      grain none;
       tone painterly;
     }
   }

@@ -173,6 +173,7 @@ const checkEyePlacement = (
   if (profile !== 'creature') return passDefault;
   const skull = findSkullBounds(scene.obbs, bones);
   const exprObbs = scene.obbs.filter((o) => {
+    if (/(?:mouth|jaw|lip|blush)/i.test(o.nodeId)) return false;
     const node = model.scene.nodes[o.nodeId];
     return node !== undefined && isExpressionVariantNode(node);
   });

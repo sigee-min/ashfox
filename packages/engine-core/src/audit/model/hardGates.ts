@@ -184,11 +184,48 @@ const visibleGeometryGate = (scene: AuditSceneGeometry, hasVisible: boolean): Au
       }),
 });
 
+const BASE_PLATE_NAME_RE = /(?:^|\/)(?:base_?plate|pedestal|plinth|stand_?plate)$/i;
+
+const findCreatureBasePlate = (
+  profile: AssetQualityProfile,
+  scene: AuditSceneGeometry,
+): AuditSceneGeometry['obbs'][number] | null => {
+  if (profile !== 'creature' || scene.boneCount < 4) return null;
+  const totalSpanX = scene.worldMax[0] - scene.worldMin[0];
+  const totalSpanY = scene.worldMax[1] - scene.worldMin[1];
+  const totalSpanZ = scene.worldMax[2] - scene.worldMin[2];
+  if (totalSpanY < 10) return null;
+  const floorCut = scene.worldMin[1] + 0.15;
+  for (const obb of scene.obbs) {
+    if (obb.isPlane || obb.aabbMin[1] > floorCut) continue;
+    const h = obb.aabbMax[1] - obb.aabbMin[1];
+    if (h > 1.05) continue;
+    const w = obb.aabbMax[0] - obb.aabbMin[0];
+    const d = obb.aabbMax[2] - obb.aabbMin[2];
+    const wideSlab = w >= totalSpanX * 0.72 && d >= totalSpanZ * 0.72 && w >= 4 && d >= 4;
+    if (wideSlab || BASE_PLATE_NAME_RE.test(obb.nodeId)) return obb;
+  }
+  return null;
+};
+
 const groundContactGate = (
+  profile: AssetQualityProfile,
   scene: AuditSceneGeometry,
   grounded: boolean,
   restWorld: ReadonlyMap<string, PosedTransform>,
 ): AuditGateResult => {
+  const plate = grounded ? findCreatureBasePlate(profile, scene) : null;
+  if (plate) {
+    const hint = `Remove flat pedestal base plate "${plate.nodeId}" and seat feet directly at Y = 0.`;
+    return {
+      id: 'ground_contact',
+      passed: false,
+      message: `Creature sits on a flat base plate "${plate.nodeId}" instead of direct grounded feet.`,
+      targets: [plate.nodeId],
+      fix: hint,
+      suggestedFix: { target: plate.nodeId, field: 'geometry', hint },
+    };
+  }
   const fix = 'Align lowest feet/base geometry to Y = 0.';
   const failure = grounded ? null : buildGroundSuggestedFix(scene, restWorld);
   return {
@@ -204,6 +241,7 @@ const groundContactGate = (
 };
 
 const spatialGates = (
+  profile: AssetQualityProfile,
   scene: AuditSceneGeometry,
   restWorld: ReadonlyMap<string, PosedTransform>,
 ): readonly AuditGateResult[] => {
@@ -217,7 +255,7 @@ const spatialGates = (
     buried.length > 0 ? buildBuriedSuggestedFix(scene.obbs, buried, restWorld) : undefined;
   return [
     visibleGeometryGate(scene, hasVisible),
-    groundContactGate(scene, grounded, restWorld),
+    groundContactGate(profile, scene, grounded, restWorld),
     {
       id: 'no_disconnected_floating_parts',
       passed: floating.length === 0,
@@ -245,6 +283,52 @@ const spatialGates = (
   ];
 };
 
+const textureCoverageGate = (raster: AuditRasterStats): AuditGateResult => ({
+  id: 'texture_coverage_complete',
+  passed: raster.allFacesCovered,
+  message: raster.allFacesCovered
+    ? 'All enabled faces map to valid opaque/masked texture regions.'
+    : `${raster.missingFaceTargets.length} enabled face(s) lack valid texture coverage.`,
+  targets: raster.missingFaceTargets,
+  fix: 'Bind every enabled face to a surface texture with non-empty UV coordinates.',
+  ...(raster.allFacesCovered
+    ? {}
+    : {
+        suggestedFix: {
+          target: raster.missingFaceTargets[0] ?? 'surface',
+          field: 'surface',
+          hint: `Bind "${raster.missingFaceTargets[0] ?? 'missing face'}" to a surface chart with valid UV coverage.`,
+        },
+      }),
+});
+
+const antiNoiseCoherenceGate = (raster: AuditRasterStats): AuditGateResult => {
+  const clean =
+    raster.isolatedNoiseRate <= 0.08 &&
+    raster.checkerRate <= 0.1 &&
+    raster.highFreqClutterRate <= 0.35;
+  const pct = (v: number): string => `${(v * 100).toFixed(1)}%`;
+  const summary = `${pct(raster.isolatedNoiseRate)} / ${pct(raster.checkerRate)} / clutter ${pct(raster.highFreqClutterRate)}`;
+  return {
+    id: 'anti_noise_coherence',
+    passed: clean,
+    message: clean
+      ? `Noise / checker / clutter (${summary}) within limits.`
+      : `Excessive 1px noise or checkerboard (${summary}).`,
+    targets: clean ? [] : raster.noisyTextureIds,
+    fix: 'Replace confetti noise and 1px checker dithering with cohesive organic gradients and clustered textures.',
+    ...(clean
+      ? {}
+      : {
+          suggestedFix: {
+            target: raster.noisyTextureIds[0] ?? 'texture',
+            field: 'grain',
+            hint: `Replace high-frequency noise on "${raster.noisyTextureIds[0] ?? 'texture'}" with cohesive gradients or clustered patterns.`,
+          },
+        }),
+  };
+};
+
 /** Evaluate all deterministic hard quality gates across geometry, rigs, expressions, and textures. */
 export const evaluateHardGates = (
   profile: AssetQualityProfile,
@@ -256,51 +340,16 @@ export const evaluateHardGates = (
   model: CompiledModel,
   rawTelemetry?: AssetAuthoringTelemetry,
 ): readonly AuditGateResult[] => {
-  const cleanNoise = raster.isolatedNoiseRate <= 0.2 && raster.checkerRate <= 0.18;
   const restWorld = poseBonesAt(model.scene.nodes, new Map(), 0);
   return [
-    ...spatialGates(scene, restWorld),
+    ...spatialGates(profile, scene, restWorld),
     evaluateHandheldGripGate(model, scene, rawTelemetry),
     ...evaluateFpsRigGates(model, scene),
     ...evaluateVehicleCabinGates(model, scene, rawTelemetry),
     evaluateJointIntegrityGate(model, scene, rawTelemetry),
-    {
-      id: 'texture_coverage_complete',
-      passed: raster.allFacesCovered,
-      message: raster.allFacesCovered
-        ? 'All enabled faces map to valid opaque/masked texture regions.'
-        : `${raster.missingFaceTargets.length} enabled face(s) lack valid texture coverage.`,
-      targets: raster.missingFaceTargets,
-      fix: 'Bind every enabled face to a surface texture with non-empty UV coordinates.',
-      ...(raster.allFacesCovered
-        ? {}
-        : {
-            suggestedFix: {
-              target: raster.missingFaceTargets[0] ?? 'surface',
-              field: 'surface',
-              hint: `Bind "${raster.missingFaceTargets[0] ?? 'missing face'}" to a surface chart with valid UV coverage.`,
-            },
-          }),
-    },
+    textureCoverageGate(raster),
     preGrainGate(telemetry, telemetryAvailable, raster, craft),
-    {
-      id: 'anti_noise_coherence',
-      passed: cleanNoise,
-      message: cleanNoise
-        ? `Noise ${(raster.isolatedNoiseRate * 100).toFixed(1)}% / checker ${(raster.checkerRate * 100).toFixed(1)}% within limits (<= 20% / 18%).`
-        : `Excessive 1px noise or checkerboard (${(raster.isolatedNoiseRate * 100).toFixed(1)}% / ${(raster.checkerRate * 100).toFixed(1)}%).`,
-      targets: cleanNoise ? [] : raster.noisyTextureIds,
-      fix: 'Replace confetti noise and 1px checker dithering with cohesive organic gradients and clustered textures.',
-      ...(cleanNoise
-        ? {}
-        : {
-            suggestedFix: {
-              target: raster.noisyTextureIds[0] ?? 'texture',
-              field: 'grain',
-              hint: `Replace high-frequency noise on "${raster.noisyTextureIds[0] ?? 'texture'}" with cohesive gradients or clustered patterns.`,
-            },
-          }),
-    },
+    antiNoiseCoherenceGate(raster),
     structuralGate(profile, scene, craft),
   ];
 };

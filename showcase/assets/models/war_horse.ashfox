@@ -1,140 +1,144 @@
 ashfox 1
-model war_horse {
-  import "std/model/rig/quadruped" as quad;
-  import "std/model/anatomy/quadruped_body" as body;
-  import "std/model/motion/idle" as idle_kit;
-  import "std/model/motion/locomotion" as loco;
-  import "std/model/motion/quadruped" as quad_anim;
-  import "std/core/hook/world" as world_hook;
-
-  skeleton HorseSkeleton implements quad.QuadrupedRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-    bind pelvis { parent_origin = (0u, 16u, 7u); }
-    bind spine { parent_origin = (0u, 0u, -7u); }
-    bind chest { parent_origin = (0u, 0.5u, -7u); }
-    bind neck { parent_origin = (0u, 3.5u, -2.5u); }
-    bind head { parent_origin = (0u, 7u, -3.5u); }
-    bind jaw { parent_origin = (0u, -2u, -3.5u); }
-    bind ear_l { parent_origin = (-2u, 3.4u, 1u); }
-    bind ear_r { parent_origin = (2u, 3.4u, 1u); }
-    bind tail_base { parent_origin = (0u, 1.5u, 3.5u); }
-    bind tail_mid { parent_origin = (0u, -2.5u, 3.5u); }
-    bind tail_tip { parent_origin = (0u, -4.5u, 1.5u); }
-    bind front_left_upper { parent_origin = (-3u, -2u, -1.5u); }
-    bind front_left_lower { parent_origin = (0u, -6.5u, 0.2u); }
-    bind front_left_paw { parent_origin = (0u, -5u, -0.2u); }
-    bind front_right_upper { parent_origin = (3u, -2u, -1.5u); }
-    bind front_right_lower { parent_origin = (0u, -6.5u, 0.2u); }
-    bind front_right_paw { parent_origin = (0u, -5u, -0.2u); }
-    bind back_left_thigh { parent_origin = (-3u, -1.5u, 0.5u); }
-    bind back_left_hock { parent_origin = (0u, -6.5u, 0.5u); }
-    bind back_left_paw { parent_origin = (0u, -5u, -0.5u); }
-    bind back_right_thigh { parent_origin = (3u, -1.5u, 0.5u); }
-    bind back_right_hock { parent_origin = (0u, -6.5u, 0.5u); }
-    bind back_right_paw { parent_origin = (0u, -5u, -0.5u); }
-  }
-
-  surface contract WarSaddleSurface {
-    chart blanket box { coverage = opaque; }
-    chart seat box { coverage = opaque; }
-    chart leather box { coverage = opaque; }
-    chart strap box { coverage = opaque; }
-    chart brass box { coverage = opaque; }
-    material = double;
-  }
-
-  surface war_saddle_skin: WarSaddleSurface {
-    material = double;
-    texture atlas {
-      density = 2; atlas = (256px, 256px);
-      background = void;
-      background_alpha = 255;
-      palette {
-        void = #1a1210;
-        crimson = (#5c1919, #8f2929, #bd3e3e);
-        leather = (#362014, #593522, #7d4e35);
-        brass = (#8c6826, #cf9f40, #f5ce73);
-      }
-      chart blanket box { fill = crimson; roughness = 0.84; grain = cloth; pattern border { paint = brass; width = 1px; edges = all; } }
-      chart seat box { fill = leather; roughness = 0.72; grain = clustered; pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart leather box { fill = leather; roughness = 0.72; grain = clustered; pattern border { paint = brass; width = 1px; edges = bottom; } pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart strap box { fill = leather; roughness = 0.76; grain = clustered; }
-      chart brass box { fill = brass; roughness = 0.26; metallic = 0.86; grain = brushed; }
-      tone painterly;
-    }
-  }
-
-  component WarSaddle {
-    requires socket mount: quad.SaddleMount;
-    requires surface skin: WarSaddleSurface;
-    bind socket mount to bone root {
-      frame { origin = (0u, 2.0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    }
-    geometry {
-      bone root {
-        cube blanket { origin = (-3.5u, 1.2u, -4.4u); size = (7u, 2u, 8u); surface = skin.blanket; }
-        cube seat_base { origin = (-3.0u, 3.2u, -3.6u); size = (6u, 2u, 6u); surface = skin.seat; }
-        cube pommel { origin = (-2.5u, 4.4u, -4.4u); size = (5u, 2u, 2u); pivot = (0u, 4.6u, -3.6u); rotation = (-16deg, 0deg, 0deg); surface = skin.leather; }
-        cube cantle { origin = (-2.5u, 4.4u, 2.0u); size = (5u, 2u, 2u); pivot = (0u, 4.6u, 2.8u); rotation = (18deg, 0deg, 0deg); surface = skin.leather; }
-        cube strap_l { origin = (-3.7u, -2.0u, -2.0u); size = (1u, 4u, 2u); mirror_x = strap_r; surface = skin.strap; }
-        cube stirrup_l { origin = (-3.8u, -3.0u, -2.2u); size = (1u, 1u, 2u); mirror_x = stirrup_r; surface = skin.brass; }
-      }
-    }
-  }
-
-  settings { density = 16; forward = north; profile = creature; }
-  skeleton = HorseSkeleton;
-  motions = [
-    idle_kit.quad_idle,
-    quad_anim.quad_walk,
-    loco.quad_trot,
-    loco.quad_run,
-    quad_anim.quad_gallop,
-    quad_anim.quad_rest,
-    quad_anim.quad_hit_flinch,
-    quad_anim.quad_death
-  ];
-  surface bay_horse_coat: body.EquineCoatSurface {
-    material = double;
-    texture atlas {
-      density = 2; atlas = (256px, 256px); background = v; background_alpha = 0;
-      palette { v=#000000; c=(#8c4627,#a85834,#c46e47); d=(#64331f,#7c4028,#965236); m=(#1f1a19,#2b2422,#3b3330); b=(#d6cab8,#ede5d8,#fcf9f2); h=(#1e1c20,#2e2b32,#423f48); n=(#783e28,#914f34,#ab6143); k=#24201f; e=#7d4925; w=#f7f4ed; }
-      stamp en { pixels="kkk/kwb/kbb/kkk"; k=k; w=w; b=e; }
-      stamp eb { pixels=".../.../.../kkk"; k=k; }
-      stamp ea { pixels="kkk/wwk/bbb/kkk"; k=k; w=w; b=e; }
-      stamp bz { pixels=".bb./.bb./.bb./bbbb/.bb."; b=b; }
-      chart pelvis box { fill=c; roughness=0.68; grain=none; pattern gradient{from=d;to=c;axis=y;space=local;soft=0.35;} pattern ao{strength=0.35;radius=1u;} }
-      chart spine box { fill=c; roughness=0.68; grain=none; pattern gradient{from=d;to=c;axis=y;space=local;soft=0.35;} pattern ao{strength=0.35;radius=1u;} }
-      chart chest box { fill=c; roughness=0.68; grain=none; pattern gradient{from=d;to=c;axis=y;space=local;soft=0.35;} pattern ao{strength=0.35;radius=1u;} }
-      chart accent box { fill=m; roughness=0.82; grain=soft; pattern gradient{to=h;axis=z;space=local;soft=0.35;} pattern ao{strength=0.34;radius=0.8u;} }
-      chart neck box { fill=c; roughness=0.68; grain=none; pattern gradient{from=d;to=c;axis=y;space=local;soft=0.35;} pattern ao{strength=0.32;radius=1u;} }
-      chart head box { fill=c; roughness=0.68; grain=none; pattern gradient{from=d;to=c;axis=y;space=local;soft=0.4;} pattern ao{strength=0.28;radius=0.8u;} face north{stamp bz{at=(2px,1px);protect=true;}} }
-      chart muzzle box { fill=n; roughness=0.62; grain=none; pattern gradient{from=n;to=c;axis=z;space=local;soft=0.3;} }
-      chart nose box { fill=m; roughness=0.40; grain=none; pattern ao{strength=0.28;radius=0.6u;} }
-      chart ear box { fill=c; roughness=0.72; grain=none; pattern gradient{from=c;to=m;axis=y;space=local;soft=0.35;} pattern border{paint=m;width=1px;edges=top;} pattern ao{strength=0.30;radius=0.8u;} }
-      chart limb_upper box { fill=c; roughness=0.68; grain=none; pattern gradient{from=d;to=c;axis=y;space=local;soft=0.35;} pattern ao{strength=0.32;radius=1u;} }
-      chart thigh box { fill=c; roughness=0.68; grain=none; pattern gradient{from=d;to=c;axis=y;space=local;soft=0.35;} pattern ao{strength=0.32;radius=1u;} }
-      chart limb_lower box { fill=d; roughness=0.70; grain=none; pattern gradient{from=d;to=c;axis=y;space=local;soft=0.45;} pattern border{paint=b;width=1px;edges=bottom;} }
-      chart hoof box { fill=h; roughness=0.36; metallic=0.08; grain=none; pattern border{paint=b;width=1px;edges=top;} }
-      chart tail_base box { fill=m; roughness=0.82; grain=soft; pattern ao{strength=0.35;radius=0.8u;} }
-      chart tail_mid box { fill=m; roughness=0.82; grain=soft; pattern gradient{to=h;axis=y;space=local;soft=0.4;} }
-      chart tail_tip box { fill=m; roughness=0.82; grain=soft; pattern border{paint=b;width=1px;edges=bottom;} }
-      chart tuft flat { coverage=111000111110111111111111011110001100; fill=m; roughness=0.84; grain=soft; pattern gradient{to=h;axis=y;space=local;soft=0.4;} }
-      chart face_neutral flat { coverage=000000000000000011100000000011100000000011100000000011100000000000000000; fill=c; stamp en{at=(4px,1px);protect=true;} }
-      chart face_blink flat { coverage=000000000000000000000000000000000000000000000000000011100000000000000000; fill=c; stamp eb{at=(4px,1px);protect=true;} }
-      chart face_alert flat { coverage=000000000000000011100000000011100000000011100000000011100000000000000000; fill=c; stamp ea{at=(4px,1px);protect=true;} }
-      grain soft { seed=4117; } tone painterly;
-    }
-  }
-
-  use body.EquineBody(leg_ext = 5u, neck_lift = 1.0, mane_fullness = 1.1) as horse {
-    skeleton = quad.QuadrupedRig;
-    skin = bay_horse_coat;
-  }
-  use WarSaddle as saddle {
-    skin = war_saddle_skin;
-  }
-  connect horse.saddle_mount -> saddle.mount;
-
-  anchor horse_spawn : world_hook.SpawnPoint { bone = root; kind = creature; radius = 10.0; tag = "war_horse"; }
+model war_horse{
+import "std/model/rig/quadruped" as quad;
+import "std/model/anatomy/quadruped_body" as body;
+import "std/model/motion/idle" as idle_kit;
+import "std/model/motion/locomotion" as loco;
+import "std/model/motion/quadruped" as quad_anim;
+import "std/core/hook/world" as world_hook;
+skeleton HorseSkeleton implements quad.QuadrupedRig{
+bind root{parent_origin=(0u,0u,0u);}
+bind pelvis{parent_origin=(0u,16u,7u);}
+bind spine{parent_origin=(0u,0u,-7u);}
+bind chest{parent_origin=(0u,0u,-7u);}
+bind neck{parent_origin=(0u,4u,-2.5u);}
+bind head{parent_origin=(0u,7u,-3.5u);}
+bind jaw{parent_origin=(0u,-2u,-3.5u);}
+bind ear_l{parent_origin=(-1.5u,4u,1u);}
+bind ear_r{parent_origin=(1.5u,4u,1u);}
+bind tail_base{parent_origin=(0u,2.5u,4u);}
+bind tail_mid{parent_origin=(0u,-2.5u,3.5u);}
+bind tail_tip{parent_origin=(0u,-4.5u,1.5u);}
+bind front_left_upper{parent_origin=(-3.7u,-4.5u,-1.7u);}
+bind front_left_lower{parent_origin=(0u,-5.5u,0u);}
+bind front_left_paw{parent_origin=(0u,-4u,0u);}
+bind front_right_upper{parent_origin=(3.7u,-4.5u,-1.7u);}
+bind front_right_lower{parent_origin=(0u,-5.5u,0u);}
+bind front_right_paw{parent_origin=(0u,-4u,0u);}
+bind back_left_thigh{parent_origin=(-3.7u,-4.5u,1.7u);}
+bind back_left_hock{parent_origin=(0u,-5.5u,0u);}
+bind back_left_paw{parent_origin=(0u,-4u,0u);}
+bind back_right_thigh{parent_origin=(3.7u,-4.5u,1.7u);}
+bind back_right_hock{parent_origin=(0u,-5.5u,0u);}
+bind back_right_paw{parent_origin=(0u,-4u,0u);}
+}
+surface contract WarSaddleSurface{
+chart blanket box{coverage=opaque;}
+chart seat box{coverage=opaque;}
+chart leather box{coverage=opaque;}
+chart strap box{coverage=opaque;}
+chart brass box{coverage=opaque;}
+material=double;
+}
+surface war_saddle_skin:WarSaddleSurface{
+material=double;
+texture atlas{
+density=2;atlas=(256px,256px);
+background=void;
+background_alpha=255;
+palette{
+void=#1a1210;
+crimson=(#702020,#8f2929,#ad3636);
+leather=(#452919,#593522,#6e442c);
+brass=(#9e762c,#cf9f40,#f5ce73);
+}
+chart blanket box{fill=crimson;roughness=0.84;grain=cloth;pattern border{paint=brass;width=1px;edges=all;}}
+chart seat box{fill=leather;roughness=0.72;grain=clustered;pattern ao{strength=0.38;radius=0.8u;}}
+chart leather box{fill=leather;roughness=0.72;grain=clustered;pattern border{paint=brass;width=1px;edges=bottom;}pattern ao{strength=0.38;radius=0.8u;}}
+chart strap box{fill=leather;roughness=0.76;grain=clustered;pattern border{paint=brass;width=1px;edges=bottom;}}
+chart brass box{fill=brass;roughness=0.24;metallic=0.88;grain=brushed;}
+tone painterly;
+}
+}
+component WarSaddle{
+requires socket mount:quad.SaddleMount;
+requires surface skin:WarSaddleSurface;
+bind socket mount to bone root{
+frame{origin=(0u,0u,0u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+}
+geometry{
+bone root{
+cube blanket{origin=(-5.5u,0.4u,-4.5u);size=(11u,1u,9u);surface=skin.blanket;}
+cube seat_base{origin=(-4.5u,1.4u,-3.5u);size=(9u,2u,7u);surface=skin.seat;}
+cube pommel{origin=(-3.5u,2.9u,-4.2u);size=(7u,2u,2u);pivot=(0u,3.2u,-3.4u);rotation=(-14deg,0deg,0deg);surface=skin.leather;}
+cube cantle{origin=(-3.5u,2.9u,2.2u);size=(7u,2u,2u);pivot=(0u,3.2u,3.0u);rotation=(16deg,0deg,0deg);surface=skin.leather;}
+cube strap_l{origin=(-5.8u,-3.8u,-1.5u);size=(1u,5u,2u);mirror_x=strap_r;surface=skin.strap;}
+cube stirrup_l{origin=(-6.0u,-4.8u,-1.8u);size=(1u,1u,2u);mirror_x=stirrup_r;surface=skin.brass;}
+}
+}
+}
+settings{density=16;forward=north;profile=creature;}
+skeleton=HorseSkeleton;
+motions=[
+idle_kit.quad_idle,
+quad_anim.quad_walk,
+loco.quad_trot,
+loco.quad_run,
+quad_anim.quad_gallop,
+quad_anim.quad_rest,
+quad_anim.quad_hit_flinch,
+quad_anim.quad_death
+];
+surface bay_horse_coat:body.EquineCoatSurface{
+material=double;
+texture atlas{
+density=2;atlas=(256px,256px);background=v;background_alpha=0;
+palette{
+v=#000000;
+c=(#964e2b,#a65834,#b5643d);
+d=(#753b20,#824326,#914d2e);
+m=(#241e1c,#2e2624,#3b322f);
+b=(#ded4c3,#ede5d8,#fcf8f0);
+h=(#222026,#2e2b32,#3d3942);
+n=(#85462b,#945134,#a35d3e);
+k=#1c1817;
+e=#5c3318;
+}
+stamp en{pixels="..../kk../bk../....";k=k;b=e;}
+stamp eb{pixels="..../..../kk../....";k=k;}
+stamp ea{pixels="..../kk../ek../....";k=k;e=e;}
+stamp bz{pixels="..bb../..bb../..bb../..bb../..bb../..bb..";b=b;}
+chart pelvis box{fill=c;roughness=0.68;grain=none;pattern gradient{from=d;to=c;axis=y;space=local;soft=0.16;}pattern ao{strength=0.28;radius=0.9u;}}
+chart spine box{fill=c;roughness=0.68;grain=none;pattern gradient{from=d;to=c;axis=y;space=local;soft=0.16;}pattern ao{strength=0.28;radius=0.9u;}}
+chart chest box{fill=c;roughness=0.68;grain=none;pattern gradient{from=d;to=c;axis=y;space=local;soft=0.16;}pattern ao{strength=0.28;radius=0.9u;}}
+chart accent box{fill=m;roughness=0.82;grain=none;pattern gradient{to=h;axis=z;space=local;soft=0.16;}pattern ao{strength=0.28;radius=0.7u;}}
+chart neck box{fill=c;roughness=0.68;grain=none;pattern gradient{from=d;to=c;axis=y;space=local;soft=0.16;}pattern ao{strength=0.25;radius=0.9u;}}
+chart head box{fill=c;roughness=0.68;grain=none;pattern gradient{from=d;to=c;axis=y;space=local;soft=0.16;}pattern ao{strength=0.22;radius=0.7u;}face north{stamp bz{at=(2px,2px);protect=true;}}}
+chart muzzle box{fill=n;roughness=0.64;grain=none;pattern gradient{from=n;to=c;axis=z;space=local;soft=0.14;}}
+chart nose box{fill=m;roughness=0.42;grain=none;pattern ao{strength=0.24;radius=0.5u;}}
+chart ear box{fill=c;roughness=0.72;grain=none;pattern border{paint=m;width=1px;edges=top;}}
+chart limb_upper box{fill=c;roughness=0.68;grain=none;pattern gradient{from=d;to=c;axis=y;space=local;soft=0.16;}pattern ao{strength=0.26;radius=0.8u;}}
+chart thigh box{fill=c;roughness=0.68;grain=none;pattern gradient{from=d;to=c;axis=y;space=local;soft=0.16;}pattern ao{strength=0.26;radius=0.8u;}}
+chart limb_lower box{fill=d;roughness=0.70;grain=none;pattern border{paint=b;width=2px;edges=bottom;}}
+chart hoof box{fill=h;roughness=0.36;metallic=0.08;grain=none;pattern border{paint=b;width=1px;edges=top;}}
+chart tail_base box{fill=m;roughness=0.82;grain=soft;pattern ao{strength=0.30;radius=0.7u;}}
+chart tail_mid box{fill=m;roughness=0.82;grain=soft;pattern gradient{to=h;axis=y;space=local;soft=0.35;}}
+chart tail_tip box{fill=m;roughness=0.82;grain=soft;pattern border{paint=b;width=1px;edges=bottom;}}
+chart tuft flat{coverage=111111111111011110000000000000000000;fill=m;roughness=0.84;grain=none;}
+chart face_neutral flat{coverage=000000000000000000000000000011000000000011000000000000000000000000000000;fill=c;grain=none;stamp en{at=(4px,1px);protect=true;}}
+chart face_blink flat{coverage=000000000000000000000000000000000000000011000000000000000000000000000000;fill=c;grain=none;stamp eb{at=(4px,1px);protect=true;}}
+chart face_alert flat{coverage=000000000000000000000000000011000000000011000000000000000000000000000000;fill=c;grain=none;stamp ea{at=(4px,1px);protect=true;}}
+grain soft{seed=4117;}
+tone painterly;
+}
+}
+use body.EquineBody(leg_ext=5u,neck_lift=1.0,mane_fullness=1.0)as horse{
+skeleton=quad.QuadrupedRig;
+skin=bay_horse_coat;
+}
+use WarSaddle as saddle{
+skin=war_saddle_skin;
+}
+connect horse.saddle_mount -> saddle.mount;
+anchor horse_spawn:world_hook.SpawnPoint{bone=root;kind=creature;radius=10.0;tag="war_horse";}
 }

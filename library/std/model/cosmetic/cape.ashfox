@@ -28,11 +28,11 @@ module cape {
     }
     geometry {
       bone root {
-        cube collar_rim { origin = (-5u, 0u, -1u); size = (10u, 2u, 3u); surface = skin.collar; }
-        cube clasp_l { origin = (-4.5u, 0.5u, -1.5u); size = (2u, 2u, 2u); mirror_x = clasp_r; surface = skin.clasp; }
-        taper upper_mantle { origin = (-4.5u, -7u * cape_length, 0.5u); size = (9u, 7u * cape_length, 2u); top_scale = (0.85, 1.0); axis = y; pivot = (0u, 0u, 1u); rotation = (12deg, 0deg, 0deg); surface = skin.mantle; }
-        taper lower_drape { origin = (-6u, -16u * cape_length, 2u); size = (12u, 9u * cape_length, 2u); top_scale = (0.78, 1.0); axis = y; pivot = (0u, 0u, 1u); rotation = (16deg, 0deg, 0deg); surface = skin.drape; }
-        cube bottom_hem { origin = (-6.5u, -18u * cape_length, 2.3u); size = (13u, 2u, 2u); pivot = (0u, 0u, 1u); rotation = (16deg, 0deg, 0deg); surface = skin.hem; }
+        cube collar_rim { origin = (-4.5u, -0.5u, -0.5u); size = (9u, 2u, 2u); surface = skin.collar; }
+        cube clasp_l { origin = (-4.5u, -0.5u, -1.6u); size = (2u, 2u, 1u); mirror_x = clasp_r; surface = skin.clasp; }
+        taper upper_mantle { origin = (-4u, -7u * cape_length, 0.5u); size = (8u, 7u * cape_length, 2u); top_scale = (0.88, 1.0); axis = y; pivot = (0u, 0u, 1u); rotation = (10deg, 0deg, 0deg); surface = skin.mantle; }
+        taper lower_drape { origin = (-5u, -16u * cape_length, 1.8u); size = (10u, 9u * cape_length, 2u); top_scale = (0.82, 1.0); axis = y; pivot = (0u, 0u, 1u); rotation = (14deg, 0deg, 0deg); surface = skin.drape; }
+        cube bottom_hem { origin = (-5.5u, -18u * cape_length, 2.2u); size = (11u, 2u, 2u); pivot = (0u, 0u, 1u); rotation = (14deg, 0deg, 0deg); surface = skin.hem; }
       }
     }
   }
