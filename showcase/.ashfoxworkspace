@@ -10,67 +10,283 @@
         "format": "ashfox-package",
         "version": 1,
         "entries": [
-          { "name": "goblin_raider", "path": "goblin_raider.ashfox" },
-          { "name": "goblin_pyromancer", "path": "goblin_pyromancer.ashfox" },
-          { "name": "goblin", "path": "goblin_variant.ashfox" },
-          { "name": "griffin_boss", "path": "griffin_boss.ashfox" },
-          { "name": "red_fox", "path": "red_fox.ashfox" },
-          { "name": "treasure_chest", "path": "treasure_chest.ashfox" },
-          { "name": "wall_lantern", "path": "wall_lantern.ashfox" },
-          { "name": "rune_bricks", "path": "rune_bricks.ashfox" },
-          { "name": "scifi_drone", "path": "scifi_drone.ashfox" },
-          { "name": "zombie_walker", "path": "zombie_walker.ashfox" },
-          { "name": "iron_helm", "path": "iron_helm.ashfox" },
-          { "name": "oak_tree", "path": "oak_tree.ashfox" },
-          { "name": "pastel_lantern", "path": "pastel_lantern.ashfox" },
-          { "name": "concrete_barrier", "path": "concrete_barrier.ashfox" },
-          { "name": "knight_paladin", "path": "knight_paladin.ashfox" },
-          { "name": "chibi_ranger", "path": "chibi_ranger.ashfox" },
-          { "name": "sky_harpy", "path": "sky_harpy.ashfox" },
-          { "name": "fox_scout", "path": "fox_scout.ashfox" },
-          { "name": "goblin_sapper", "path": "goblin_sapper.ashfox" },
-          { "name": "gelatin_slime", "path": "gelatin_slime.ashfox" },
-          { "name": "spore_shroom", "path": "spore_shroom.ashfox" },
-          { "name": "iron_brute", "path": "iron_brute.ashfox" },
-          { "name": "tendril_stalker", "path": "tendril_stalker.ashfox" },
-          { "name": "abyssal_colossus", "path": "abyssal_colossus.ashfox" },
-          { "name": "tactical_arms", "path": "tactical_arms.ashfox" },
-          { "name": "coop_medic", "path": "coop_medic.ashfox" },
-          { "name": "survivor_rifleman", "path": "survivor_rifleman.ashfox" },
-          { "name": "war_banner", "path": "war_banner.ashfox" },
-          { "name": "siege_brazier", "path": "siege_brazier.ashfox" },
-          { "name": "palisade_wall", "path": "palisade_wall.ashfox" },
-          { "name": "siege_ladder", "path": "siege_ladder.ashfox" },
-          { "name": "combat_mech", "path": "combat_mech.ashfox" },
-          { "name": "sentry_turret", "path": "sentry_turret.ashfox" },
-          { "name": "pickup_truck", "path": "pickup_truck.ashfox" },
-          { "name": "ore_outcrop", "path": "ore_outcrop.ashfox" },
-          { "name": "berry_thicket", "path": "berry_thicket.ashfox" },
-          { "name": "town_signpost", "path": "town_signpost.ashfox" },
-          { "name": "knight_sword", "path": "knight_sword.ashfox" },
-          { "name": "field_medkit", "path": "field_medkit.ashfox" },
-          { "name": "hazard_cache", "path": "hazard_cache.ashfox" },
-          { "name": "adventurer_ranger", "path": "adventurer_ranger.ashfox" },
-          { "name": "timber_wolf", "path": "timber_wolf.ashfox" },
-          { "name": "war_horse", "path": "war_horse.ashfox" },
-          { "name": "brown_bear", "path": "brown_bear.ashfox" },
-          { "name": "tabby_cat", "path": "tabby_cat.ashfox" },
-          { "name": "spike_barricade", "path": "spike_barricade.ashfox" },
-          { "name": "alarm_bell", "path": "alarm_bell.ashfox" },
-          { "name": "gold_coin_pile", "path": "gold_coin_pile.ashfox" },
-          { "name": "coin_pouch", "path": "coin_pouch.ashfox" },
-          { "name": "goblin_war_totem", "path": "goblin_war_totem.ashfox" },
-          { "name": "mercenary_weapon_rack", "path": "mercenary_weapon_rack.ashfox" },
-          { "name": "siege_ram", "path": "siege_ram.ashfox" }
+          {
+            "name": "goblin_raider",
+            "path": "goblin_raider.ashfox"
+          },
+          {
+            "name": "goblin_pyromancer",
+            "path": "goblin_pyromancer.ashfox"
+          },
+          {
+            "name": "goblin",
+            "path": "goblin_variant.ashfox"
+          },
+          {
+            "name": "griffin_boss",
+            "path": "griffin_boss.ashfox"
+          },
+          {
+            "name": "red_fox",
+            "path": "red_fox.ashfox"
+          },
+          {
+            "name": "treasure_chest",
+            "path": "treasure_chest.ashfox"
+          },
+          {
+            "name": "wall_lantern",
+            "path": "wall_lantern.ashfox"
+          },
+          {
+            "name": "rune_bricks",
+            "path": "rune_bricks.ashfox"
+          },
+          {
+            "name": "scifi_drone",
+            "path": "scifi_drone.ashfox"
+          },
+          {
+            "name": "zombie_walker",
+            "path": "zombie_walker.ashfox"
+          },
+          {
+            "name": "iron_helm",
+            "path": "iron_helm.ashfox"
+          },
+          {
+            "name": "oak_tree",
+            "path": "oak_tree.ashfox"
+          },
+          {
+            "name": "pastel_lantern",
+            "path": "pastel_lantern.ashfox"
+          },
+          {
+            "name": "concrete_barrier",
+            "path": "concrete_barrier.ashfox"
+          },
+          {
+            "name": "knight_paladin",
+            "path": "knight_paladin.ashfox"
+          },
+          {
+            "name": "chibi_ranger",
+            "path": "chibi_ranger.ashfox"
+          },
+          {
+            "name": "sky_harpy",
+            "path": "sky_harpy.ashfox"
+          },
+          {
+            "name": "fox_scout",
+            "path": "fox_scout.ashfox"
+          },
+          {
+            "name": "goblin_sapper",
+            "path": "goblin_sapper.ashfox"
+          },
+          {
+            "name": "gelatin_slime",
+            "path": "gelatin_slime.ashfox"
+          },
+          {
+            "name": "spore_shroom",
+            "path": "spore_shroom.ashfox"
+          },
+          {
+            "name": "iron_brute",
+            "path": "iron_brute.ashfox"
+          },
+          {
+            "name": "tendril_stalker",
+            "path": "tendril_stalker.ashfox"
+          },
+          {
+            "name": "abyssal_colossus",
+            "path": "abyssal_colossus.ashfox"
+          },
+          {
+            "name": "tactical_arms",
+            "path": "tactical_arms.ashfox"
+          },
+          {
+            "name": "coop_medic",
+            "path": "coop_medic.ashfox"
+          },
+          {
+            "name": "survivor_rifleman",
+            "path": "survivor_rifleman.ashfox"
+          },
+          {
+            "name": "war_banner",
+            "path": "war_banner.ashfox"
+          },
+          {
+            "name": "siege_brazier",
+            "path": "siege_brazier.ashfox"
+          },
+          {
+            "name": "palisade_wall",
+            "path": "palisade_wall.ashfox"
+          },
+          {
+            "name": "siege_ladder",
+            "path": "siege_ladder.ashfox"
+          },
+          {
+            "name": "combat_mech",
+            "path": "combat_mech.ashfox"
+          },
+          {
+            "name": "sentry_turret",
+            "path": "sentry_turret.ashfox"
+          },
+          {
+            "name": "pickup_truck",
+            "path": "pickup_truck.ashfox"
+          },
+          {
+            "name": "ore_outcrop",
+            "path": "ore_outcrop.ashfox"
+          },
+          {
+            "name": "berry_thicket",
+            "path": "berry_thicket.ashfox"
+          },
+          {
+            "name": "town_signpost",
+            "path": "town_signpost.ashfox"
+          },
+          {
+            "name": "knight_sword",
+            "path": "knight_sword.ashfox"
+          },
+          {
+            "name": "field_medkit",
+            "path": "field_medkit.ashfox"
+          },
+          {
+            "name": "hazard_cache",
+            "path": "hazard_cache.ashfox"
+          },
+          {
+            "name": "adventurer_ranger",
+            "path": "adventurer_ranger.ashfox"
+          },
+          {
+            "name": "timber_wolf",
+            "path": "timber_wolf.ashfox"
+          },
+          {
+            "name": "war_horse",
+            "path": "war_horse.ashfox"
+          },
+          {
+            "name": "brown_bear",
+            "path": "brown_bear.ashfox"
+          },
+          {
+            "name": "tabby_cat",
+            "path": "tabby_cat.ashfox"
+          },
+          {
+            "name": "spike_barricade",
+            "path": "spike_barricade.ashfox"
+          },
+          {
+            "name": "alarm_bell",
+            "path": "alarm_bell.ashfox"
+          },
+          {
+            "name": "gold_coin_pile",
+            "path": "gold_coin_pile.ashfox"
+          },
+          {
+            "name": "coin_pouch",
+            "path": "coin_pouch.ashfox"
+          },
+          {
+            "name": "goblin_war_totem",
+            "path": "goblin_war_totem.ashfox"
+          },
+          {
+            "name": "mercenary_weapon_rack",
+            "path": "mercenary_weapon_rack.ashfox"
+          },
+          {
+            "name": "siege_ram",
+            "path": "siege_ram.ashfox"
+          },
+          {
+            "name": "ranger_sword",
+            "path": "ranger_sword.ashfox"
+          },
+          {
+            "name": "short_bow",
+            "path": "short_bow.ashfox"
+          },
+          {
+            "name": "submachine_gun",
+            "path": "submachine_gun.ashfox"
+          },
+          {
+            "name": "assault_rifle",
+            "path": "assault_rifle.ashfox"
+          },
+          {
+            "name": "service_pistol",
+            "path": "service_pistol.ashfox"
+          },
+          {
+            "name": "crystal_staff",
+            "path": "crystal_staff.ashfox"
+          },
+          {
+            "name": "paladin_shield",
+            "path": "paladin_shield.ashfox"
+          },
+          {
+            "name": "iron_maul",
+            "path": "iron_maul.ashfox"
+          },
+          {
+            "name": "raider_cleaver",
+            "path": "raider_cleaver.ashfox"
+          },
+          {
+            "name": "raider_shield",
+            "path": "raider_shield.ashfox"
+          },
+          {
+            "name": "pyro_staff",
+            "path": "pyro_staff.ashfox"
+          },
+          {
+            "name": "satchel_bomb",
+            "path": "satchel_bomb.ashfox"
+          }
         ],
         "modules": [],
         "dependencies": [
-          { "name": "shared_modules" },
-          { "name": "griffin_plumage" },
-          { "name": "fox_fur" },
-          { "name": "genre_modules" },
-          { "name": "prop_modules" },
-          { "name": "siege_modules" }
+          {
+            "name": "shared_modules"
+          },
+          {
+            "name": "griffin_plumage"
+          },
+          {
+            "name": "fox_fur"
+          },
+          {
+            "name": "genre_modules"
+          },
+          {
+            "name": "prop_modules"
+          },
+          {
+            "name": "siege_modules"
+          }
         ]
       }
     },
@@ -81,27 +297,90 @@
         "format": "ashfox-package",
         "version": 1,
         "entries": [
-          { "name": "iron_sword", "path": "iron_sword.ashfox" },
-          { "name": "ruby_potion", "path": "ruby_potion.ashfox" },
-          { "name": "oak_planks", "path": "oak_planks.ashfox" },
-          { "name": "ui_inventory_panel", "path": "ui_inventory_panel.ashfox" },
-          { "name": "crosshair", "path": "crosshair.ashfox" },
-          { "name": "acid_splatter", "path": "acid_splatter.ashfox" },
-          { "name": "arcane_ingot", "path": "arcane_ingot.ashfox" },
-          { "name": "asphalt_road", "path": "asphalt_road.ashfox" },
-          { "name": "blast_scorch", "path": "blast_scorch.ashfox" },
-          { "name": "crit_callout", "path": "crit_callout.ashfox" },
-          { "name": "emote_bubble", "path": "emote_bubble.ashfox" },
-          { "name": "frost_puddle", "path": "frost_puddle.ashfox" },
-          { "name": "hazard_deck", "path": "hazard_deck.ashfox" },
-          { "name": "hazard_stencil", "path": "hazard_stencil.ashfox" },
-          { "name": "heater_shield", "path": "heater_shield.ashfox" },
-          { "name": "meadow_canopy", "path": "meadow_canopy.ashfox" },
-          { "name": "mossy_cobble", "path": "mossy_cobble.ashfox" },
-          { "name": "quest_minimap", "path": "quest_minimap.ashfox" },
-          { "name": "skill_hotkey", "path": "skill_hotkey.ashfox" },
-          { "name": "squad_hud_bar", "path": "squad_hud_bar.ashfox" },
-          { "name": "sun_crest_coin", "path": "sun_crest_coin.ashfox" }
+          {
+            "name": "iron_sword",
+            "path": "iron_sword.ashfox"
+          },
+          {
+            "name": "ruby_potion",
+            "path": "ruby_potion.ashfox"
+          },
+          {
+            "name": "oak_planks",
+            "path": "oak_planks.ashfox"
+          },
+          {
+            "name": "ui_inventory_panel",
+            "path": "ui_inventory_panel.ashfox"
+          },
+          {
+            "name": "crosshair",
+            "path": "crosshair.ashfox"
+          },
+          {
+            "name": "acid_splatter",
+            "path": "acid_splatter.ashfox"
+          },
+          {
+            "name": "arcane_ingot",
+            "path": "arcane_ingot.ashfox"
+          },
+          {
+            "name": "asphalt_road",
+            "path": "asphalt_road.ashfox"
+          },
+          {
+            "name": "blast_scorch",
+            "path": "blast_scorch.ashfox"
+          },
+          {
+            "name": "crit_callout",
+            "path": "crit_callout.ashfox"
+          },
+          {
+            "name": "emote_bubble",
+            "path": "emote_bubble.ashfox"
+          },
+          {
+            "name": "frost_puddle",
+            "path": "frost_puddle.ashfox"
+          },
+          {
+            "name": "hazard_deck",
+            "path": "hazard_deck.ashfox"
+          },
+          {
+            "name": "hazard_stencil",
+            "path": "hazard_stencil.ashfox"
+          },
+          {
+            "name": "heater_shield",
+            "path": "heater_shield.ashfox"
+          },
+          {
+            "name": "meadow_canopy",
+            "path": "meadow_canopy.ashfox"
+          },
+          {
+            "name": "mossy_cobble",
+            "path": "mossy_cobble.ashfox"
+          },
+          {
+            "name": "quest_minimap",
+            "path": "quest_minimap.ashfox"
+          },
+          {
+            "name": "skill_hotkey",
+            "path": "skill_hotkey.ashfox"
+          },
+          {
+            "name": "squad_hud_bar",
+            "path": "squad_hud_bar.ashfox"
+          },
+          {
+            "name": "sun_crest_coin",
+            "path": "sun_crest_coin.ashfox"
+          }
         ],
         "modules": [],
         "dependencies": []
@@ -114,46 +393,166 @@
         "format": "ashfox-package",
         "version": 1,
         "entries": [
-          { "name": "flame_cleave", "path": "flame_cleave.ashfox" },
-          { "name": "arcane_shockwave", "path": "arcane_shockwave.ashfox" },
-          { "name": "lightning_strike", "path": "lightning_strike.ashfox" },
-          { "name": "hearth_embers", "path": "hearth_embers.ashfox" },
-          { "name": "plasma_bolt", "path": "plasma_bolt.ashfox" },
-          { "name": "aegis_shatter", "path": "aegis_shatter.ashfox" },
-          { "name": "blast_wave", "path": "blast_wave.ashfox" },
-          { "name": "breach_shotgun", "path": "breach_shotgun.ashfox" },
-          { "name": "rifle_impact", "path": "rifle_impact.ashfox" },
-          { "name": "battle_smoke", "path": "battle_smoke.ashfox" },
-          { "name": "fire_arrow", "path": "fire_arrow.ashfox" },
-          { "name": "carbine_volley", "path": "carbine_volley.ashfox" },
-          { "name": "caustic_rupture", "path": "caustic_rupture.ashfox" },
-          { "name": "glacial_squall", "path": "glacial_squall.ashfox" },
-          { "name": "healing_conduit", "path": "healing_conduit.ashfox" },
-          { "name": "meteor_inferno", "path": "meteor_inferno.ashfox" },
-          { "name": "mire_miasma", "path": "mire_miasma.ashfox" },
-          { "name": "radiant_smite", "path": "radiant_smite.ashfox" },
-          { "name": "rift_summon", "path": "rift_summon.ashfox" },
-          { "name": "spark_cleave", "path": "spark_cleave.ashfox" },
-          { "name": "splinter_lunge", "path": "splinter_lunge.ashfox" },
-          { "name": "storm_beacon", "path": "storm_beacon.ashfox" },
-          { "name": "supply_beacon", "path": "supply_beacon.ashfox" },
-          { "name": "valor_ascend", "path": "valor_ascend.ashfox" },
-          { "name": "heal_pulse", "path": "heal_pulse.ashfox" },
-          { "name": "shaman_frenzy", "path": "shaman_frenzy.ashfox" },
-          { "name": "troll_slam", "path": "troll_slam.ashfox" },
-          { "name": "rally_aura", "path": "rally_aura.ashfox" },
-          { "name": "warlord_roar", "path": "warlord_roar.ashfox" },
-          { "name": "night_torch_fire", "path": "night_torch_fire.ashfox" },
-          { "name": "mortar_shell", "path": "mortar_shell.ashfox" },
-          { "name": "crossbow_bolt", "path": "crossbow_bolt.ashfox" },
-          { "name": "gold_burst", "path": "gold_burst.ashfox" },
-          { "name": "holy_aura", "path": "holy_aura.ashfox" },
-          { "name": "troll_roar_breath", "path": "troll_roar_breath.ashfox" },
-          { "name": "arcane_pulse", "path": "cues/arcane_pulse.ashfox" },
-          { "name": "arrow_streak", "path": "cues/arrow_streak.ashfox" },
-          { "name": "muzzle_flash", "path": "cues/muzzle_flash.ashfox" },
-          { "name": "shell_eject", "path": "cues/shell_eject.ashfox" },
-          { "name": "shockwave_ring", "path": "cues/shockwave_ring.ashfox" }
+          {
+            "name": "flame_cleave",
+            "path": "flame_cleave.ashfox"
+          },
+          {
+            "name": "arcane_shockwave",
+            "path": "arcane_shockwave.ashfox"
+          },
+          {
+            "name": "lightning_strike",
+            "path": "lightning_strike.ashfox"
+          },
+          {
+            "name": "hearth_embers",
+            "path": "hearth_embers.ashfox"
+          },
+          {
+            "name": "plasma_bolt",
+            "path": "plasma_bolt.ashfox"
+          },
+          {
+            "name": "aegis_shatter",
+            "path": "aegis_shatter.ashfox"
+          },
+          {
+            "name": "blast_wave",
+            "path": "blast_wave.ashfox"
+          },
+          {
+            "name": "breach_shotgun",
+            "path": "breach_shotgun.ashfox"
+          },
+          {
+            "name": "rifle_impact",
+            "path": "rifle_impact.ashfox"
+          },
+          {
+            "name": "battle_smoke",
+            "path": "battle_smoke.ashfox"
+          },
+          {
+            "name": "fire_arrow",
+            "path": "fire_arrow.ashfox"
+          },
+          {
+            "name": "carbine_volley",
+            "path": "carbine_volley.ashfox"
+          },
+          {
+            "name": "caustic_rupture",
+            "path": "caustic_rupture.ashfox"
+          },
+          {
+            "name": "glacial_squall",
+            "path": "glacial_squall.ashfox"
+          },
+          {
+            "name": "healing_conduit",
+            "path": "healing_conduit.ashfox"
+          },
+          {
+            "name": "meteor_inferno",
+            "path": "meteor_inferno.ashfox"
+          },
+          {
+            "name": "mire_miasma",
+            "path": "mire_miasma.ashfox"
+          },
+          {
+            "name": "radiant_smite",
+            "path": "radiant_smite.ashfox"
+          },
+          {
+            "name": "rift_summon",
+            "path": "rift_summon.ashfox"
+          },
+          {
+            "name": "spark_cleave",
+            "path": "spark_cleave.ashfox"
+          },
+          {
+            "name": "splinter_lunge",
+            "path": "splinter_lunge.ashfox"
+          },
+          {
+            "name": "storm_beacon",
+            "path": "storm_beacon.ashfox"
+          },
+          {
+            "name": "supply_beacon",
+            "path": "supply_beacon.ashfox"
+          },
+          {
+            "name": "valor_ascend",
+            "path": "valor_ascend.ashfox"
+          },
+          {
+            "name": "heal_pulse",
+            "path": "heal_pulse.ashfox"
+          },
+          {
+            "name": "shaman_frenzy",
+            "path": "shaman_frenzy.ashfox"
+          },
+          {
+            "name": "troll_slam",
+            "path": "troll_slam.ashfox"
+          },
+          {
+            "name": "rally_aura",
+            "path": "rally_aura.ashfox"
+          },
+          {
+            "name": "warlord_roar",
+            "path": "warlord_roar.ashfox"
+          },
+          {
+            "name": "night_torch_fire",
+            "path": "night_torch_fire.ashfox"
+          },
+          {
+            "name": "mortar_shell",
+            "path": "mortar_shell.ashfox"
+          },
+          {
+            "name": "crossbow_bolt",
+            "path": "crossbow_bolt.ashfox"
+          },
+          {
+            "name": "gold_burst",
+            "path": "gold_burst.ashfox"
+          },
+          {
+            "name": "holy_aura",
+            "path": "holy_aura.ashfox"
+          },
+          {
+            "name": "troll_roar_breath",
+            "path": "troll_roar_breath.ashfox"
+          },
+          {
+            "name": "arcane_pulse",
+            "path": "cues/arcane_pulse.ashfox"
+          },
+          {
+            "name": "arrow_streak",
+            "path": "cues/arrow_streak.ashfox"
+          },
+          {
+            "name": "muzzle_flash",
+            "path": "cues/muzzle_flash.ashfox"
+          },
+          {
+            "name": "shell_eject",
+            "path": "cues/shell_eject.ashfox"
+          },
+          {
+            "name": "shockwave_ring",
+            "path": "cues/shockwave_ring.ashfox"
+          }
         ],
         "modules": [],
         "dependencies": []
@@ -166,33 +565,114 @@
         "format": "ashfox-package",
         "version": 1,
         "entries": [
-          { "name": "sword_slash", "path": "sword_slash.ashfox" },
-          { "name": "claw_hit", "path": "claw_hit.ashfox" },
-          { "name": "footsteps", "path": "footsteps.ashfox" },
-          { "name": "fire_loop", "path": "fire_loop.ashfox" },
-          { "name": "griffin_call", "path": "griffin_call.ashfox" },
-          { "name": "energy", "path": "energy.ashfox" },
-          { "name": "storm", "path": "storm.ashfox" },
-          { "name": "shelter_wind", "path": "shelter_wind.ashfox" },
-          { "name": "facility_alarm", "path": "facility_alarm.ashfox" },
-          { "name": "heavy_mace", "path": "heavy_mace.ashfox" },
-          { "name": "slime_bounce", "path": "slime_bounce.ashfox" },
-          { "name": "stalker_shriek", "path": "stalker_shriek.ashfox" },
-          { "name": "undead_horde", "path": "undead_horde.ashfox" },
-          { "name": "saferoom_latch", "path": "saferoom_latch.ashfox" },
-          { "name": "medkit_use", "path": "medkit_use.ashfox" },
-          { "name": "mech_servo", "path": "mech_servo.ashfox" },
-          { "name": "quest_reward", "path": "quest_reward.ashfox" },
-          { "name": "arcane_cast", "path": "arcane_cast.ashfox" },
-          { "name": "loot_pickup", "path": "loot_pickup.ashfox" },
-          { "name": "ui_feedback", "path": "ui_feedback.ashfox" },
-          { "name": "frag_blast", "path": "frag_blast.ashfox" },
-          { "name": "carbine_drill", "path": "carbine_drill.ashfox" },
-          { "name": "distant_battle", "path": "distant_battle.ashfox" },
-          { "name": "rally_horn", "path": "rally_horn.ashfox" },
-          { "name": "pump_shotgun", "path": "pump_shotgun.ashfox" },
-          { "name": "warlord_impact", "path": "warlord_impact.ashfox" },
-          { "name": "ram_impact", "path": "ram_impact.ashfox" }
+          {
+            "name": "sword_slash",
+            "path": "sword_slash.ashfox"
+          },
+          {
+            "name": "claw_hit",
+            "path": "claw_hit.ashfox"
+          },
+          {
+            "name": "footsteps",
+            "path": "footsteps.ashfox"
+          },
+          {
+            "name": "fire_loop",
+            "path": "fire_loop.ashfox"
+          },
+          {
+            "name": "griffin_call",
+            "path": "griffin_call.ashfox"
+          },
+          {
+            "name": "energy",
+            "path": "energy.ashfox"
+          },
+          {
+            "name": "storm",
+            "path": "storm.ashfox"
+          },
+          {
+            "name": "shelter_wind",
+            "path": "shelter_wind.ashfox"
+          },
+          {
+            "name": "facility_alarm",
+            "path": "facility_alarm.ashfox"
+          },
+          {
+            "name": "heavy_mace",
+            "path": "heavy_mace.ashfox"
+          },
+          {
+            "name": "slime_bounce",
+            "path": "slime_bounce.ashfox"
+          },
+          {
+            "name": "stalker_shriek",
+            "path": "stalker_shriek.ashfox"
+          },
+          {
+            "name": "undead_horde",
+            "path": "undead_horde.ashfox"
+          },
+          {
+            "name": "saferoom_latch",
+            "path": "saferoom_latch.ashfox"
+          },
+          {
+            "name": "medkit_use",
+            "path": "medkit_use.ashfox"
+          },
+          {
+            "name": "mech_servo",
+            "path": "mech_servo.ashfox"
+          },
+          {
+            "name": "quest_reward",
+            "path": "quest_reward.ashfox"
+          },
+          {
+            "name": "arcane_cast",
+            "path": "arcane_cast.ashfox"
+          },
+          {
+            "name": "loot_pickup",
+            "path": "loot_pickup.ashfox"
+          },
+          {
+            "name": "ui_feedback",
+            "path": "ui_feedback.ashfox"
+          },
+          {
+            "name": "frag_blast",
+            "path": "frag_blast.ashfox"
+          },
+          {
+            "name": "carbine_drill",
+            "path": "carbine_drill.ashfox"
+          },
+          {
+            "name": "distant_battle",
+            "path": "distant_battle.ashfox"
+          },
+          {
+            "name": "rally_horn",
+            "path": "rally_horn.ashfox"
+          },
+          {
+            "name": "pump_shotgun",
+            "path": "pump_shotgun.ashfox"
+          },
+          {
+            "name": "warlord_impact",
+            "path": "warlord_impact.ashfox"
+          },
+          {
+            "name": "ram_impact",
+            "path": "ram_impact.ashfox"
+          }
         ],
         "modules": [],
         "dependencies": []
@@ -205,21 +685,66 @@
         "format": "ashfox-package",
         "version": 1,
         "entries": [
-          { "name": "tavern", "path": "tavern.ashfox" },
-          { "name": "blacksmith", "path": "blacksmith.ashfox" },
-          { "name": "modern_gallery", "path": "modern_gallery.ashfox" },
-          { "name": "scifi_airlock", "path": "scifi_airlock.ashfox" },
-          { "name": "survival_outpost", "path": "survival_outpost.ashfox" },
-          { "name": "dungeon_gate", "path": "dungeon_gate.ashfox" },
-          { "name": "storybook_cottage", "path": "storybook_cottage.ashfox" },
-          { "name": "ruined_clinic", "path": "ruined_clinic.ashfox" },
-          { "name": "bunker_saferoom", "path": "bunker_saferoom.ashfox" },
-          { "name": "timber_house", "path": "timber_house.ashfox" },
-          { "name": "thatch_cottage", "path": "thatch_cottage.ashfox" },
-          { "name": "stone_chapel", "path": "stone_chapel.ashfox" },
-          { "name": "watchtower", "path": "watchtower.ashfox" },
-          { "name": "hay_barn", "path": "hay_barn.ashfox" },
-          { "name": "mercenary_camp", "path": "mercenary_camp.ashfox" }
+          {
+            "name": "tavern",
+            "path": "tavern.ashfox"
+          },
+          {
+            "name": "blacksmith",
+            "path": "blacksmith.ashfox"
+          },
+          {
+            "name": "modern_gallery",
+            "path": "modern_gallery.ashfox"
+          },
+          {
+            "name": "scifi_airlock",
+            "path": "scifi_airlock.ashfox"
+          },
+          {
+            "name": "survival_outpost",
+            "path": "survival_outpost.ashfox"
+          },
+          {
+            "name": "dungeon_gate",
+            "path": "dungeon_gate.ashfox"
+          },
+          {
+            "name": "storybook_cottage",
+            "path": "storybook_cottage.ashfox"
+          },
+          {
+            "name": "ruined_clinic",
+            "path": "ruined_clinic.ashfox"
+          },
+          {
+            "name": "bunker_saferoom",
+            "path": "bunker_saferoom.ashfox"
+          },
+          {
+            "name": "timber_house",
+            "path": "timber_house.ashfox"
+          },
+          {
+            "name": "thatch_cottage",
+            "path": "thatch_cottage.ashfox"
+          },
+          {
+            "name": "stone_chapel",
+            "path": "stone_chapel.ashfox"
+          },
+          {
+            "name": "watchtower",
+            "path": "watchtower.ashfox"
+          },
+          {
+            "name": "hay_barn",
+            "path": "hay_barn.ashfox"
+          },
+          {
+            "name": "mercenary_camp",
+            "path": "mercenary_camp.ashfox"
+          }
         ],
         "modules": [],
         "dependencies": []
@@ -233,8 +758,14 @@
         "version": 1,
         "entries": [],
         "modules": [
-          { "subpath": "./goblin_kit", "path": "goblin_kit.ashfox" },
-          { "subpath": "./goblin_skins", "path": "goblin_skins.ashfox" }
+          {
+            "subpath": "./goblin_kit",
+            "path": "goblin_kit.ashfox"
+          },
+          {
+            "subpath": "./goblin_skins",
+            "path": "goblin_skins.ashfox"
+          }
         ],
         "dependencies": []
       }
@@ -247,7 +778,10 @@
         "version": 1,
         "entries": [],
         "modules": [
-          { "subpath": "./plumage", "path": "griffin_plumage.ashfox" }
+          {
+            "subpath": "./plumage",
+            "path": "griffin_plumage.ashfox"
+          }
         ],
         "dependencies": []
       }
@@ -260,8 +794,14 @@
         "version": 1,
         "entries": [],
         "modules": [
-          { "subpath": "./fur", "path": "fox_fur.ashfox" },
-          { "subpath": "./scout_coat", "path": "scout_coat.ashfox" }
+          {
+            "subpath": "./fur",
+            "path": "fox_fur.ashfox"
+          },
+          {
+            "subpath": "./scout_coat",
+            "path": "scout_coat.ashfox"
+          }
         ],
         "dependencies": []
       }
@@ -274,8 +814,14 @@
         "version": 1,
         "entries": [],
         "modules": [
-          { "subpath": "./genre_kit", "path": "genre_kit.ashfox" },
-          { "subpath": "./genre_skins", "path": "genre_skins.ashfox" }
+          {
+            "subpath": "./genre_kit",
+            "path": "genre_kit.ashfox"
+          },
+          {
+            "subpath": "./genre_skins",
+            "path": "genre_skins.ashfox"
+          }
         ],
         "dependencies": []
       }
@@ -288,7 +834,10 @@
         "version": 1,
         "entries": [],
         "modules": [
-          { "subpath": "./hazard", "path": "hazard.ashfox" }
+          {
+            "subpath": "./hazard",
+            "path": "hazard.ashfox"
+          }
         ],
         "dependencies": []
       }
@@ -301,8 +850,14 @@
         "version": 1,
         "entries": [],
         "modules": [
-          { "subpath": "./ram_skins", "path": "ram_skins.ashfox" },
-          { "subpath": "./siege_hooks", "path": "siege_hooks.ashfox" }
+          {
+            "subpath": "./ram_skins",
+            "path": "ram_skins.ashfox"
+          },
+          {
+            "subpath": "./siege_hooks",
+            "path": "siege_hooks.ashfox"
+          }
         ],
         "dependencies": []
       }
@@ -314,191 +869,1666 @@
         "format": "ashfox-package",
         "version": 1,
         "entries": [
-          { "name": "frostspire_basin", "path": "frostspire_basin.ashfox" },
-          { "name": "aethelgard_openworld", "path": "aethelgard_openworld.ashfox" },
-          { "name": "thornhold_basin", "path": "thornhold_basin.ashfox" }
+          {
+            "name": "frostspire_basin",
+            "path": "frostspire_basin.ashfox"
+          },
+          {
+            "name": "aethelgard_openworld",
+            "path": "aethelgard_openworld.ashfox"
+          },
+          {
+            "name": "thornhold_basin",
+            "path": "thornhold_basin.ashfox"
+          }
         ],
         "modules": [],
         "dependencies": []
       }
     }
   ],
-  "include": ["assets/**/*.ashfox"],
+  "include": [
+    "assets/**/*.ashfox"
+  ],
   "ignore": [
     "assets/drafts/**",
     "packs/**"
   ],
-  "build": { "directory": "dist/build" },
+  "build": {
+    "directory": "dist/build"
+  },
   "exports": [
-    { "name": "goblin_raider", "entry": { "packageName": "models", "entryName": "goblin_raider" }, "format": "glb", "directory": "dist/models/goblin_raider" },
-    { "name": "goblin_pyromancer", "entry": { "packageName": "models", "entryName": "goblin_pyromancer" }, "format": "glb", "directory": "dist/models/goblin_pyromancer" },
-    { "name": "goblin_frost", "entry": { "packageName": "models", "entryName": "goblin_frost" }, "format": "glb", "directory": "dist/models/goblin_frost" },
-    { "name": "griffin_boss", "entry": { "packageName": "models", "entryName": "griffin_boss" }, "format": "glb", "directory": "dist/models/griffin_boss" },
-    { "name": "red_fox", "entry": { "packageName": "models", "entryName": "red_fox" }, "format": "glb", "directory": "dist/models/red_fox" },
-    { "name": "treasure_chest", "entry": { "packageName": "models", "entryName": "treasure_chest" }, "format": "glb", "directory": "dist/models/treasure_chest" },
-    { "name": "wall_lantern", "entry": { "packageName": "models", "entryName": "wall_lantern" }, "format": "glb", "directory": "dist/models/wall_lantern" },
-    { "name": "rune_bricks", "entry": { "packageName": "models", "entryName": "rune_bricks" }, "format": "glb", "directory": "dist/models/rune_bricks" },
-    { "name": "rune_bricks_java_block", "entry": { "packageName": "models", "entryName": "rune_bricks" }, "format": "java_block", "namespace": "ashfox", "modelPath": "rune_bricks", "directory": "dist/blocks/rune_bricks" },
-    { "name": "iron_sword", "entry": { "packageName": "sprites", "entryName": "iron_sword" }, "format": "png", "directory": "dist/sprites/iron_sword" },
-    { "name": "ruby_potion", "entry": { "packageName": "sprites", "entryName": "ruby_potion" }, "format": "png", "directory": "dist/sprites/ruby_potion" },
-    { "name": "oak_planks", "entry": { "packageName": "sprites", "entryName": "oak_planks" }, "format": "png", "directory": "dist/sprites/oak_planks" },
-    { "name": "flame_cleave", "entry": { "packageName": "vfx", "entryName": "flame_cleave" }, "format": "glb", "directory": "dist/vfx/flame_cleave" },
-    { "name": "arcane_shockwave", "entry": { "packageName": "vfx", "entryName": "arcane_shockwave" }, "format": "glb", "directory": "dist/vfx/arcane_shockwave" },
-    { "name": "lightning_strike", "entry": { "packageName": "vfx", "entryName": "lightning_strike" }, "format": "glb", "directory": "dist/vfx/lightning_strike" },
-    { "name": "hearth_embers", "entry": { "packageName": "vfx", "entryName": "hearth_embers" }, "format": "glb", "directory": "dist/vfx/hearth_embers" },
-    { "name": "sword_slash", "entry": { "packageName": "sounds", "entryName": "sword_slash" }, "format": "wav", "directory": "dist/sounds/sword_slash" },
-    { "name": "claw_hit", "entry": { "packageName": "sounds", "entryName": "claw_hit" }, "format": "wav", "directory": "dist/sounds/claw_hit" },
-    { "name": "footsteps", "entry": { "packageName": "sounds", "entryName": "footsteps" }, "format": "wav", "directory": "dist/sounds/footsteps" },
-    { "name": "fire_loop", "entry": { "packageName": "sounds", "entryName": "fire_loop" }, "format": "wav", "directory": "dist/sounds/fire_loop" },
-    { "name": "griffin_call", "entry": { "packageName": "sounds", "entryName": "griffin_call" }, "format": "wav", "directory": "dist/sounds/griffin_call" },
-    { "name": "tavern", "entry": { "packageName": "structures", "entryName": "tavern" }, "format": "glb", "directory": "dist/structures/tavern" },
-    { "name": "tavern_nbt", "entry": { "packageName": "structures", "entryName": "tavern" }, "format": "java_structure", "directory": "dist/structures/tavern_nbt" },
-    { "name": "blacksmith", "entry": { "packageName": "structures", "entryName": "blacksmith" }, "format": "glb", "directory": "dist/structures/blacksmith" },
-    { "name": "blacksmith_nbt", "entry": { "packageName": "structures", "entryName": "blacksmith" }, "format": "java_structure", "directory": "dist/structures/blacksmith_nbt" },
-    { "name": "modern_gallery", "entry": { "packageName": "structures", "entryName": "modern_gallery" }, "format": "glb", "directory": "dist/structures/modern_gallery" },
-    { "name": "modern_gallery_nbt", "entry": { "packageName": "structures", "entryName": "modern_gallery" }, "format": "java_structure", "directory": "dist/structures/modern_gallery_nbt" },
-    { "name": "scifi_drone", "entry": { "packageName": "models", "entryName": "scifi_drone" }, "format": "glb", "directory": "dist/models/scifi_drone" },
-    { "name": "zombie_walker", "entry": { "packageName": "models", "entryName": "zombie_walker" }, "format": "glb", "directory": "dist/models/zombie_walker" },
-    { "name": "iron_helm", "entry": { "packageName": "models", "entryName": "iron_helm" }, "format": "glb", "directory": "dist/models/iron_helm" },
-    { "name": "oak_tree", "entry": { "packageName": "models", "entryName": "oak_tree" }, "format": "glb", "directory": "dist/models/oak_tree" },
-    { "name": "ui_inventory_panel", "entry": { "packageName": "sprites", "entryName": "ui_inventory_panel" }, "format": "png", "directory": "dist/sprites/ui_inventory_panel" },
-    { "name": "crosshair", "entry": { "packageName": "sprites", "entryName": "crosshair" }, "format": "png", "directory": "dist/sprites/crosshair" },
-    { "name": "plasma_bolt", "entry": { "packageName": "vfx", "entryName": "plasma_bolt" }, "format": "glb", "directory": "dist/vfx/plasma_bolt" },
-    { "name": "energy", "entry": { "packageName": "sounds", "entryName": "energy" }, "format": "wav", "directory": "dist/sounds/energy" },
-    { "name": "storm", "entry": { "packageName": "sounds", "entryName": "storm" }, "format": "wav", "directory": "dist/sounds/storm" },
-    { "name": "scifi_airlock", "entry": { "packageName": "structures", "entryName": "scifi_airlock" }, "format": "glb", "directory": "dist/structures/scifi_airlock" },
-    { "name": "scifi_airlock_nbt", "entry": { "packageName": "structures", "entryName": "scifi_airlock" }, "format": "java_structure", "directory": "dist/structures/scifi_airlock_nbt" },
-    { "name": "survival_outpost", "entry": { "packageName": "structures", "entryName": "survival_outpost" }, "format": "glb", "directory": "dist/structures/survival_outpost" },
-    { "name": "survival_outpost_nbt", "entry": { "packageName": "structures", "entryName": "survival_outpost" }, "format": "java_structure", "directory": "dist/structures/survival_outpost_nbt" },
-    { "name": "dungeon_gate", "entry": { "packageName": "structures", "entryName": "dungeon_gate" }, "format": "glb", "directory": "dist/structures/dungeon_gate" },
-    { "name": "dungeon_gate_nbt", "entry": { "packageName": "structures", "entryName": "dungeon_gate" }, "format": "java_structure", "directory": "dist/structures/dungeon_gate_nbt" },
-    { "name": "storybook_cottage", "entry": { "packageName": "structures", "entryName": "storybook_cottage" }, "format": "glb", "directory": "dist/structures/storybook_cottage" },
-    { "name": "storybook_cottage_nbt", "entry": { "packageName": "structures", "entryName": "storybook_cottage" }, "format": "java_structure", "directory": "dist/structures/storybook_cottage_nbt" },
-    { "name": "timber_house", "entry": { "packageName": "structures", "entryName": "timber_house" }, "format": "glb", "directory": "dist/structures/timber_house" },
-    { "name": "timber_house_nbt", "entry": { "packageName": "structures", "entryName": "timber_house" }, "format": "java_structure", "directory": "dist/structures/timber_house_nbt" },
-    { "name": "thatch_cottage", "entry": { "packageName": "structures", "entryName": "thatch_cottage" }, "format": "glb", "directory": "dist/structures/thatch_cottage" },
-    { "name": "thatch_cottage_nbt", "entry": { "packageName": "structures", "entryName": "thatch_cottage" }, "format": "java_structure", "directory": "dist/structures/thatch_cottage_nbt" },
-    { "name": "stone_chapel", "entry": { "packageName": "structures", "entryName": "stone_chapel" }, "format": "glb", "directory": "dist/structures/stone_chapel" },
-    { "name": "stone_chapel_nbt", "entry": { "packageName": "structures", "entryName": "stone_chapel" }, "format": "java_structure", "directory": "dist/structures/stone_chapel_nbt" },
-    { "name": "watchtower", "entry": { "packageName": "structures", "entryName": "watchtower" }, "format": "glb", "directory": "dist/structures/watchtower" },
-    { "name": "watchtower_nbt", "entry": { "packageName": "structures", "entryName": "watchtower" }, "format": "java_structure", "directory": "dist/structures/watchtower_nbt" },
-    { "name": "hay_barn", "entry": { "packageName": "structures", "entryName": "hay_barn" }, "format": "glb", "directory": "dist/structures/hay_barn" },
-    { "name": "hay_barn_nbt", "entry": { "packageName": "structures", "entryName": "hay_barn" }, "format": "java_structure", "directory": "dist/structures/hay_barn_nbt" },
-    { "name": "ruined_clinic", "entry": { "packageName": "structures", "entryName": "ruined_clinic" }, "format": "glb", "directory": "dist/structures/ruined_clinic" },
-    { "name": "ruined_clinic_nbt", "entry": { "packageName": "structures", "entryName": "ruined_clinic" }, "format": "java_structure", "directory": "dist/structures/ruined_clinic_nbt" },
-    { "name": "bunker_saferoom", "entry": { "packageName": "structures", "entryName": "bunker_saferoom" }, "format": "glb", "directory": "dist/structures/bunker_saferoom" },
-    { "name": "bunker_saferoom_nbt", "entry": { "packageName": "structures", "entryName": "bunker_saferoom" }, "format": "java_structure", "directory": "dist/structures/bunker_saferoom_nbt" },
-    { "name": "pastel_lantern", "entry": { "packageName": "models", "entryName": "pastel_lantern" }, "format": "glb", "directory": "dist/models/pastel_lantern" },
-    { "name": "concrete_barrier", "entry": { "packageName": "models", "entryName": "concrete_barrier" }, "format": "glb", "directory": "dist/models/concrete_barrier" },
-    { "name": "knight_paladin", "entry": { "packageName": "models", "entryName": "knight_paladin" }, "format": "glb", "directory": "dist/models/knight_paladin" },
-    { "name": "chibi_ranger", "entry": { "packageName": "models", "entryName": "chibi_ranger" }, "format": "glb", "directory": "dist/models/chibi_ranger" },
-    { "name": "sky_harpy", "entry": { "packageName": "models", "entryName": "sky_harpy" }, "format": "glb", "directory": "dist/models/sky_harpy" },
-    { "name": "fox_scout", "entry": { "packageName": "models", "entryName": "fox_scout" }, "format": "glb", "directory": "dist/models/fox_scout" },
-    { "name": "goblin_sapper", "entry": { "packageName": "models", "entryName": "goblin_sapper" }, "format": "glb", "directory": "dist/models/goblin_sapper" },
-    { "name": "gelatin_slime", "entry": { "packageName": "models", "entryName": "gelatin_slime" }, "format": "glb", "directory": "dist/models/gelatin_slime" },
-    { "name": "spore_shroom", "entry": { "packageName": "models", "entryName": "spore_shroom" }, "format": "glb", "directory": "dist/models/spore_shroom" },
-    { "name": "iron_brute", "entry": { "packageName": "models", "entryName": "iron_brute" }, "format": "glb", "directory": "dist/models/iron_brute" },
-    { "name": "tendril_stalker", "entry": { "packageName": "models", "entryName": "tendril_stalker" }, "format": "glb", "directory": "dist/models/tendril_stalker" },
-    { "name": "abyssal_colossus", "entry": { "packageName": "models", "entryName": "abyssal_colossus" }, "format": "glb", "directory": "dist/models/abyssal_colossus" },
-    { "name": "tactical_arms", "entry": { "packageName": "models", "entryName": "tactical_arms" }, "format": "glb", "directory": "dist/models/tactical_arms" },
-    { "name": "coop_medic", "entry": { "packageName": "models", "entryName": "coop_medic" }, "format": "glb", "directory": "dist/models/coop_medic" },
-    { "name": "survivor_rifleman", "entry": { "packageName": "models", "entryName": "survivor_rifleman" }, "format": "glb", "directory": "dist/models/survivor_rifleman" },
-    { "name": "war_banner", "entry": { "packageName": "models", "entryName": "war_banner" }, "format": "glb", "directory": "dist/models/war_banner" },
-    { "name": "siege_brazier", "entry": { "packageName": "models", "entryName": "siege_brazier" }, "format": "glb", "directory": "dist/models/siege_brazier" },
-    { "name": "palisade_wall", "entry": { "packageName": "models", "entryName": "palisade_wall" }, "format": "glb", "directory": "dist/models/palisade_wall" },
-    { "name": "siege_ladder", "entry": { "packageName": "models", "entryName": "siege_ladder" }, "format": "glb", "directory": "dist/models/siege_ladder" },
-    { "name": "adventurer_ranger", "entry": { "packageName": "models", "entryName": "adventurer_ranger" }, "format": "glb", "directory": "dist/models/adventurer_ranger" },
-    { "name": "combat_mech", "entry": { "packageName": "models", "entryName": "combat_mech" }, "format": "glb", "directory": "dist/models/combat_mech" },
-    { "name": "sentry_turret", "entry": { "packageName": "models", "entryName": "sentry_turret" }, "format": "glb", "directory": "dist/models/sentry_turret" },
-    { "name": "pickup_truck", "entry": { "packageName": "models", "entryName": "pickup_truck" }, "format": "glb", "directory": "dist/models/pickup_truck" },
-    { "name": "ore_outcrop", "entry": { "packageName": "models", "entryName": "ore_outcrop" }, "format": "glb", "directory": "dist/models/ore_outcrop" },
-    { "name": "berry_thicket", "entry": { "packageName": "models", "entryName": "berry_thicket" }, "format": "glb", "directory": "dist/models/berry_thicket" },
-    { "name": "town_signpost", "entry": { "packageName": "models", "entryName": "town_signpost" }, "format": "glb", "directory": "dist/models/town_signpost" },
-    { "name": "knight_sword", "entry": { "packageName": "models", "entryName": "knight_sword" }, "format": "glb", "directory": "dist/models/knight_sword" },
-    { "name": "field_medkit", "entry": { "packageName": "models", "entryName": "field_medkit" }, "format": "glb", "directory": "dist/models/field_medkit" },
-    { "name": "hazard_cache", "entry": { "packageName": "models", "entryName": "hazard_cache" }, "format": "glb", "directory": "dist/models/hazard_cache" },
-    { "name": "timber_wolf", "entry": { "packageName": "models", "entryName": "timber_wolf" }, "format": "glb", "directory": "dist/models/timber_wolf" },
-    { "name": "war_horse", "entry": { "packageName": "models", "entryName": "war_horse" }, "format": "glb", "directory": "dist/models/war_horse" },
-    { "name": "brown_bear", "entry": { "packageName": "models", "entryName": "brown_bear" }, "format": "glb", "directory": "dist/models/brown_bear" },
-    { "name": "tabby_cat", "entry": { "packageName": "models", "entryName": "tabby_cat" }, "format": "glb", "directory": "dist/models/tabby_cat" },
-    { "name": "acid_splatter", "entry": { "packageName": "sprites", "entryName": "acid_splatter" }, "format": "png", "directory": "dist/sprites/acid_splatter" },
-    { "name": "arcane_ingot", "entry": { "packageName": "sprites", "entryName": "arcane_ingot" }, "format": "png", "directory": "dist/sprites/arcane_ingot" },
-    { "name": "asphalt_road", "entry": { "packageName": "sprites", "entryName": "asphalt_road" }, "format": "png", "directory": "dist/sprites/asphalt_road" },
-    { "name": "blast_scorch", "entry": { "packageName": "sprites", "entryName": "blast_scorch" }, "format": "png", "directory": "dist/sprites/blast_scorch" },
-    { "name": "crit_callout", "entry": { "packageName": "sprites", "entryName": "crit_callout" }, "format": "png", "directory": "dist/sprites/crit_callout" },
-    { "name": "emote_bubble", "entry": { "packageName": "sprites", "entryName": "emote_bubble" }, "format": "png", "directory": "dist/sprites/emote_bubble" },
-    { "name": "frost_puddle", "entry": { "packageName": "sprites", "entryName": "frost_puddle" }, "format": "png", "directory": "dist/sprites/frost_puddle" },
-    { "name": "hazard_deck", "entry": { "packageName": "sprites", "entryName": "hazard_deck" }, "format": "png", "directory": "dist/sprites/hazard_deck" },
-    { "name": "hazard_stencil", "entry": { "packageName": "sprites", "entryName": "hazard_stencil" }, "format": "png", "directory": "dist/sprites/hazard_stencil" },
-    { "name": "heater_shield", "entry": { "packageName": "sprites", "entryName": "heater_shield" }, "format": "png", "directory": "dist/sprites/heater_shield" },
-    { "name": "meadow_canopy", "entry": { "packageName": "sprites", "entryName": "meadow_canopy" }, "format": "png", "directory": "dist/sprites/meadow_canopy" },
-    { "name": "mossy_cobble", "entry": { "packageName": "sprites", "entryName": "mossy_cobble" }, "format": "png", "directory": "dist/sprites/mossy_cobble" },
-    { "name": "quest_minimap", "entry": { "packageName": "sprites", "entryName": "quest_minimap" }, "format": "png", "directory": "dist/sprites/quest_minimap" },
-    { "name": "skill_hotkey", "entry": { "packageName": "sprites", "entryName": "skill_hotkey" }, "format": "png", "directory": "dist/sprites/skill_hotkey" },
-    { "name": "squad_hud_bar", "entry": { "packageName": "sprites", "entryName": "squad_hud_bar" }, "format": "png", "directory": "dist/sprites/squad_hud_bar" },
-    { "name": "sun_crest_coin", "entry": { "packageName": "sprites", "entryName": "sun_crest_coin" }, "format": "png", "directory": "dist/sprites/sun_crest_coin" },
-    { "name": "aegis_shatter", "entry": { "packageName": "vfx", "entryName": "aegis_shatter" }, "format": "glb", "directory": "dist/vfx/aegis_shatter" },
-    { "name": "blast_wave", "entry": { "packageName": "vfx", "entryName": "blast_wave" }, "format": "glb", "directory": "dist/vfx/blast_wave" },
-    { "name": "breach_shotgun", "entry": { "packageName": "vfx", "entryName": "breach_shotgun" }, "format": "glb", "directory": "dist/vfx/breach_shotgun" },
-    { "name": "rifle_impact", "entry": { "packageName": "vfx", "entryName": "rifle_impact" }, "format": "glb", "directory": "dist/vfx/rifle_impact" },
-    { "name": "battle_smoke", "entry": { "packageName": "vfx", "entryName": "battle_smoke" }, "format": "glb", "directory": "dist/vfx/battle_smoke" },
-    { "name": "fire_arrow", "entry": { "packageName": "vfx", "entryName": "fire_arrow" }, "format": "glb", "directory": "dist/vfx/fire_arrow" },
-    { "name": "carbine_volley", "entry": { "packageName": "vfx", "entryName": "carbine_volley" }, "format": "glb", "directory": "dist/vfx/carbine_volley" },
-    { "name": "caustic_rupture", "entry": { "packageName": "vfx", "entryName": "caustic_rupture" }, "format": "glb", "directory": "dist/vfx/caustic_rupture" },
-    { "name": "glacial_squall", "entry": { "packageName": "vfx", "entryName": "glacial_squall" }, "format": "glb", "directory": "dist/vfx/glacial_squall" },
-    { "name": "healing_conduit", "entry": { "packageName": "vfx", "entryName": "healing_conduit" }, "format": "glb", "directory": "dist/vfx/healing_conduit" },
-    { "name": "meteor_inferno", "entry": { "packageName": "vfx", "entryName": "meteor_inferno" }, "format": "glb", "directory": "dist/vfx/meteor_inferno" },
-    { "name": "mire_miasma", "entry": { "packageName": "vfx", "entryName": "mire_miasma" }, "format": "glb", "directory": "dist/vfx/mire_miasma" },
-    { "name": "radiant_smite", "entry": { "packageName": "vfx", "entryName": "radiant_smite" }, "format": "glb", "directory": "dist/vfx/radiant_smite" },
-    { "name": "rift_summon", "entry": { "packageName": "vfx", "entryName": "rift_summon" }, "format": "glb", "directory": "dist/vfx/rift_summon" },
-    { "name": "spark_cleave", "entry": { "packageName": "vfx", "entryName": "spark_cleave" }, "format": "glb", "directory": "dist/vfx/spark_cleave" },
-    { "name": "splinter_lunge", "entry": { "packageName": "vfx", "entryName": "splinter_lunge" }, "format": "glb", "directory": "dist/vfx/splinter_lunge" },
-    { "name": "storm_beacon", "entry": { "packageName": "vfx", "entryName": "storm_beacon" }, "format": "glb", "directory": "dist/vfx/storm_beacon" },
-    { "name": "supply_beacon", "entry": { "packageName": "vfx", "entryName": "supply_beacon" }, "format": "glb", "directory": "dist/vfx/supply_beacon" },
-    { "name": "valor_ascend", "entry": { "packageName": "vfx", "entryName": "valor_ascend" }, "format": "glb", "directory": "dist/vfx/valor_ascend" },
-    { "name": "shelter_wind", "entry": { "packageName": "sounds", "entryName": "shelter_wind" }, "format": "wav", "directory": "dist/sounds/shelter_wind" },
-    { "name": "facility_alarm", "entry": { "packageName": "sounds", "entryName": "facility_alarm" }, "format": "wav", "directory": "dist/sounds/facility_alarm" },
-    { "name": "heavy_mace", "entry": { "packageName": "sounds", "entryName": "heavy_mace" }, "format": "wav", "directory": "dist/sounds/heavy_mace" },
-    { "name": "slime_bounce", "entry": { "packageName": "sounds", "entryName": "slime_bounce" }, "format": "wav", "directory": "dist/sounds/slime_bounce" },
-    { "name": "stalker_shriek", "entry": { "packageName": "sounds", "entryName": "stalker_shriek" }, "format": "wav", "directory": "dist/sounds/stalker_shriek" },
-    { "name": "undead_horde", "entry": { "packageName": "sounds", "entryName": "undead_horde" }, "format": "wav", "directory": "dist/sounds/undead_horde" },
-    { "name": "saferoom_latch", "entry": { "packageName": "sounds", "entryName": "saferoom_latch" }, "format": "wav", "directory": "dist/sounds/saferoom_latch" },
-    { "name": "medkit_use", "entry": { "packageName": "sounds", "entryName": "medkit_use" }, "format": "wav", "directory": "dist/sounds/medkit_use" },
-    { "name": "mech_servo", "entry": { "packageName": "sounds", "entryName": "mech_servo" }, "format": "wav", "directory": "dist/sounds/mech_servo" },
-    { "name": "quest_reward", "entry": { "packageName": "sounds", "entryName": "quest_reward" }, "format": "wav", "directory": "dist/sounds/quest_reward" },
-    { "name": "arcane_cast", "entry": { "packageName": "sounds", "entryName": "arcane_cast" }, "format": "wav", "directory": "dist/sounds/arcane_cast" },
-    { "name": "loot_pickup", "entry": { "packageName": "sounds", "entryName": "loot_pickup" }, "format": "wav", "directory": "dist/sounds/loot_pickup" },
-    { "name": "ui_feedback", "entry": { "packageName": "sounds", "entryName": "ui_feedback" }, "format": "wav", "directory": "dist/sounds/ui_feedback" },
-    { "name": "frag_blast", "entry": { "packageName": "sounds", "entryName": "frag_blast" }, "format": "wav", "directory": "dist/sounds/frag_blast" },
-    { "name": "carbine_drill", "entry": { "packageName": "sounds", "entryName": "carbine_drill" }, "format": "wav", "directory": "dist/sounds/carbine_drill" },
-    { "name": "distant_battle", "entry": { "packageName": "sounds", "entryName": "distant_battle" }, "format": "wav", "directory": "dist/sounds/distant_battle" },
-    { "name": "rally_horn", "entry": { "packageName": "sounds", "entryName": "rally_horn" }, "format": "wav", "directory": "dist/sounds/rally_horn" },
-    { "name": "pump_shotgun", "entry": { "packageName": "sounds", "entryName": "pump_shotgun" }, "format": "wav", "directory": "dist/sounds/pump_shotgun" },
-    { "name": "spike_barricade", "entry": { "packageName": "models", "entryName": "spike_barricade" }, "format": "glb", "directory": "dist/models/spike_barricade" },
-    { "name": "alarm_bell", "entry": { "packageName": "models", "entryName": "alarm_bell" }, "format": "glb", "directory": "dist/models/alarm_bell" },
-    { "name": "gold_coin_pile", "entry": { "packageName": "models", "entryName": "gold_coin_pile" }, "format": "glb", "directory": "dist/models/gold_coin_pile" },
-    { "name": "coin_pouch", "entry": { "packageName": "models", "entryName": "coin_pouch" }, "format": "glb", "directory": "dist/models/coin_pouch" },
-    { "name": "goblin_war_totem", "entry": { "packageName": "models", "entryName": "goblin_war_totem" }, "format": "glb", "directory": "dist/models/goblin_war_totem" },
-    { "name": "mercenary_weapon_rack", "entry": { "packageName": "models", "entryName": "mercenary_weapon_rack" }, "format": "glb", "directory": "dist/models/mercenary_weapon_rack" },
-    { "name": "siege_ram", "entry": { "packageName": "models", "entryName": "siege_ram" }, "format": "glb", "directory": "dist/models/siege_ram" },
-    { "name": "mercenary_camp", "entry": { "packageName": "structures", "entryName": "mercenary_camp" }, "format": "glb", "directory": "dist/structures/mercenary_camp" },
-    { "name": "mercenary_camp_nbt", "entry": { "packageName": "structures", "entryName": "mercenary_camp" }, "format": "java_structure", "directory": "dist/structures/mercenary_camp_nbt" },
-    { "name": "heal_pulse", "entry": { "packageName": "vfx", "entryName": "heal_pulse" }, "format": "glb", "directory": "dist/vfx/heal_pulse" },
-    { "name": "shaman_frenzy", "entry": { "packageName": "vfx", "entryName": "shaman_frenzy" }, "format": "glb", "directory": "dist/vfx/shaman_frenzy" },
-    { "name": "troll_slam", "entry": { "packageName": "vfx", "entryName": "troll_slam" }, "format": "glb", "directory": "dist/vfx/troll_slam" },
-    { "name": "rally_aura", "entry": { "packageName": "vfx", "entryName": "rally_aura" }, "format": "glb", "directory": "dist/vfx/rally_aura" },
-    { "name": "warlord_roar", "entry": { "packageName": "vfx", "entryName": "warlord_roar" }, "format": "glb", "directory": "dist/vfx/warlord_roar" },
-    { "name": "night_torch_fire", "entry": { "packageName": "vfx", "entryName": "night_torch_fire" }, "format": "glb", "directory": "dist/vfx/night_torch_fire" },
-    { "name": "mortar_shell", "entry": { "packageName": "vfx", "entryName": "mortar_shell" }, "format": "glb", "directory": "dist/vfx/mortar_shell" },
-    { "name": "crossbow_bolt", "entry": { "packageName": "vfx", "entryName": "crossbow_bolt" }, "format": "glb", "directory": "dist/vfx/crossbow_bolt" },
-    { "name": "gold_burst", "entry": { "packageName": "vfx", "entryName": "gold_burst" }, "format": "glb", "directory": "dist/vfx/gold_burst" },
-    { "name": "holy_aura", "entry": { "packageName": "vfx", "entryName": "holy_aura" }, "format": "glb", "directory": "dist/vfx/holy_aura" },
-    { "name": "troll_roar_breath", "entry": { "packageName": "vfx", "entryName": "troll_roar_breath" }, "format": "glb", "directory": "dist/vfx/troll_roar_breath" },
-    { "name": "warlord_impact", "entry": { "packageName": "sounds", "entryName": "warlord_impact" }, "format": "wav", "directory": "dist/sounds/warlord_impact" },
-    { "name": "ram_impact", "entry": { "packageName": "sounds", "entryName": "ram_impact" }, "format": "wav", "directory": "dist/sounds/ram_impact" },
-    { "name": "frostspire_basin", "entry": { "packageName": "worlds", "entryName": "frostspire_basin" }, "format": "glb", "directory": "dist/worlds/frostspire_basin" },
-    { "name": "aethelgard_openworld", "entry": { "packageName": "worlds", "entryName": "aethelgard_openworld" }, "format": "glb", "directory": "dist/worlds/aethelgard_openworld" },
-    { "name": "thornhold_basin", "entry": { "packageName": "worlds", "entryName": "thornhold_basin" }, "format": "glb", "directory": "dist/worlds/thornhold_basin" }
+    {
+      "name": "goblin_raider",
+      "entry": {
+        "packageName": "models",
+        "entryName": "goblin_raider"
+      },
+      "format": "glb",
+      "directory": "dist/models/goblin_raider"
+    },
+    {
+      "name": "goblin_pyromancer",
+      "entry": {
+        "packageName": "models",
+        "entryName": "goblin_pyromancer"
+      },
+      "format": "glb",
+      "directory": "dist/models/goblin_pyromancer"
+    },
+    {
+      "name": "goblin_frost",
+      "entry": {
+        "packageName": "models",
+        "entryName": "goblin_frost"
+      },
+      "format": "glb",
+      "directory": "dist/models/goblin_frost"
+    },
+    {
+      "name": "griffin_boss",
+      "entry": {
+        "packageName": "models",
+        "entryName": "griffin_boss"
+      },
+      "format": "glb",
+      "directory": "dist/models/griffin_boss"
+    },
+    {
+      "name": "red_fox",
+      "entry": {
+        "packageName": "models",
+        "entryName": "red_fox"
+      },
+      "format": "glb",
+      "directory": "dist/models/red_fox"
+    },
+    {
+      "name": "treasure_chest",
+      "entry": {
+        "packageName": "models",
+        "entryName": "treasure_chest"
+      },
+      "format": "glb",
+      "directory": "dist/models/treasure_chest"
+    },
+    {
+      "name": "wall_lantern",
+      "entry": {
+        "packageName": "models",
+        "entryName": "wall_lantern"
+      },
+      "format": "glb",
+      "directory": "dist/models/wall_lantern"
+    },
+    {
+      "name": "rune_bricks",
+      "entry": {
+        "packageName": "models",
+        "entryName": "rune_bricks"
+      },
+      "format": "glb",
+      "directory": "dist/models/rune_bricks"
+    },
+    {
+      "name": "rune_bricks_java_block",
+      "entry": {
+        "packageName": "models",
+        "entryName": "rune_bricks"
+      },
+      "format": "java_block",
+      "namespace": "ashfox",
+      "modelPath": "rune_bricks",
+      "directory": "dist/blocks/rune_bricks"
+    },
+    {
+      "name": "iron_sword",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "iron_sword"
+      },
+      "format": "png",
+      "directory": "dist/sprites/iron_sword"
+    },
+    {
+      "name": "ruby_potion",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "ruby_potion"
+      },
+      "format": "png",
+      "directory": "dist/sprites/ruby_potion"
+    },
+    {
+      "name": "oak_planks",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "oak_planks"
+      },
+      "format": "png",
+      "directory": "dist/sprites/oak_planks"
+    },
+    {
+      "name": "flame_cleave",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "flame_cleave"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/flame_cleave"
+    },
+    {
+      "name": "arcane_shockwave",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "arcane_shockwave"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/arcane_shockwave"
+    },
+    {
+      "name": "lightning_strike",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "lightning_strike"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/lightning_strike"
+    },
+    {
+      "name": "hearth_embers",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "hearth_embers"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/hearth_embers"
+    },
+    {
+      "name": "sword_slash",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "sword_slash"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/sword_slash"
+    },
+    {
+      "name": "claw_hit",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "claw_hit"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/claw_hit"
+    },
+    {
+      "name": "footsteps",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "footsteps"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/footsteps"
+    },
+    {
+      "name": "fire_loop",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "fire_loop"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/fire_loop"
+    },
+    {
+      "name": "griffin_call",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "griffin_call"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/griffin_call"
+    },
+    {
+      "name": "tavern",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "tavern"
+      },
+      "format": "glb",
+      "directory": "dist/structures/tavern"
+    },
+    {
+      "name": "tavern_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "tavern"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/tavern_nbt"
+    },
+    {
+      "name": "blacksmith",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "blacksmith"
+      },
+      "format": "glb",
+      "directory": "dist/structures/blacksmith"
+    },
+    {
+      "name": "blacksmith_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "blacksmith"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/blacksmith_nbt"
+    },
+    {
+      "name": "modern_gallery",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "modern_gallery"
+      },
+      "format": "glb",
+      "directory": "dist/structures/modern_gallery"
+    },
+    {
+      "name": "modern_gallery_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "modern_gallery"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/modern_gallery_nbt"
+    },
+    {
+      "name": "scifi_drone",
+      "entry": {
+        "packageName": "models",
+        "entryName": "scifi_drone"
+      },
+      "format": "glb",
+      "directory": "dist/models/scifi_drone"
+    },
+    {
+      "name": "zombie_walker",
+      "entry": {
+        "packageName": "models",
+        "entryName": "zombie_walker"
+      },
+      "format": "glb",
+      "directory": "dist/models/zombie_walker"
+    },
+    {
+      "name": "iron_helm",
+      "entry": {
+        "packageName": "models",
+        "entryName": "iron_helm"
+      },
+      "format": "glb",
+      "directory": "dist/models/iron_helm"
+    },
+    {
+      "name": "oak_tree",
+      "entry": {
+        "packageName": "models",
+        "entryName": "oak_tree"
+      },
+      "format": "glb",
+      "directory": "dist/models/oak_tree"
+    },
+    {
+      "name": "ui_inventory_panel",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "ui_inventory_panel"
+      },
+      "format": "png",
+      "directory": "dist/sprites/ui_inventory_panel"
+    },
+    {
+      "name": "crosshair",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "crosshair"
+      },
+      "format": "png",
+      "directory": "dist/sprites/crosshair"
+    },
+    {
+      "name": "plasma_bolt",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "plasma_bolt"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/plasma_bolt"
+    },
+    {
+      "name": "energy",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "energy"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/energy"
+    },
+    {
+      "name": "storm",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "storm"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/storm"
+    },
+    {
+      "name": "scifi_airlock",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "scifi_airlock"
+      },
+      "format": "glb",
+      "directory": "dist/structures/scifi_airlock"
+    },
+    {
+      "name": "scifi_airlock_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "scifi_airlock"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/scifi_airlock_nbt"
+    },
+    {
+      "name": "survival_outpost",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "survival_outpost"
+      },
+      "format": "glb",
+      "directory": "dist/structures/survival_outpost"
+    },
+    {
+      "name": "survival_outpost_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "survival_outpost"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/survival_outpost_nbt"
+    },
+    {
+      "name": "dungeon_gate",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "dungeon_gate"
+      },
+      "format": "glb",
+      "directory": "dist/structures/dungeon_gate"
+    },
+    {
+      "name": "dungeon_gate_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "dungeon_gate"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/dungeon_gate_nbt"
+    },
+    {
+      "name": "storybook_cottage",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "storybook_cottage"
+      },
+      "format": "glb",
+      "directory": "dist/structures/storybook_cottage"
+    },
+    {
+      "name": "storybook_cottage_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "storybook_cottage"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/storybook_cottage_nbt"
+    },
+    {
+      "name": "timber_house",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "timber_house"
+      },
+      "format": "glb",
+      "directory": "dist/structures/timber_house"
+    },
+    {
+      "name": "timber_house_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "timber_house"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/timber_house_nbt"
+    },
+    {
+      "name": "thatch_cottage",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "thatch_cottage"
+      },
+      "format": "glb",
+      "directory": "dist/structures/thatch_cottage"
+    },
+    {
+      "name": "thatch_cottage_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "thatch_cottage"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/thatch_cottage_nbt"
+    },
+    {
+      "name": "stone_chapel",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "stone_chapel"
+      },
+      "format": "glb",
+      "directory": "dist/structures/stone_chapel"
+    },
+    {
+      "name": "stone_chapel_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "stone_chapel"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/stone_chapel_nbt"
+    },
+    {
+      "name": "watchtower",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "watchtower"
+      },
+      "format": "glb",
+      "directory": "dist/structures/watchtower"
+    },
+    {
+      "name": "watchtower_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "watchtower"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/watchtower_nbt"
+    },
+    {
+      "name": "hay_barn",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "hay_barn"
+      },
+      "format": "glb",
+      "directory": "dist/structures/hay_barn"
+    },
+    {
+      "name": "hay_barn_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "hay_barn"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/hay_barn_nbt"
+    },
+    {
+      "name": "ruined_clinic",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "ruined_clinic"
+      },
+      "format": "glb",
+      "directory": "dist/structures/ruined_clinic"
+    },
+    {
+      "name": "ruined_clinic_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "ruined_clinic"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/ruined_clinic_nbt"
+    },
+    {
+      "name": "bunker_saferoom",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "bunker_saferoom"
+      },
+      "format": "glb",
+      "directory": "dist/structures/bunker_saferoom"
+    },
+    {
+      "name": "bunker_saferoom_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "bunker_saferoom"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/bunker_saferoom_nbt"
+    },
+    {
+      "name": "pastel_lantern",
+      "entry": {
+        "packageName": "models",
+        "entryName": "pastel_lantern"
+      },
+      "format": "glb",
+      "directory": "dist/models/pastel_lantern"
+    },
+    {
+      "name": "concrete_barrier",
+      "entry": {
+        "packageName": "models",
+        "entryName": "concrete_barrier"
+      },
+      "format": "glb",
+      "directory": "dist/models/concrete_barrier"
+    },
+    {
+      "name": "knight_paladin",
+      "entry": {
+        "packageName": "models",
+        "entryName": "knight_paladin"
+      },
+      "format": "glb",
+      "directory": "dist/models/knight_paladin"
+    },
+    {
+      "name": "chibi_ranger",
+      "entry": {
+        "packageName": "models",
+        "entryName": "chibi_ranger"
+      },
+      "format": "glb",
+      "directory": "dist/models/chibi_ranger"
+    },
+    {
+      "name": "sky_harpy",
+      "entry": {
+        "packageName": "models",
+        "entryName": "sky_harpy"
+      },
+      "format": "glb",
+      "directory": "dist/models/sky_harpy"
+    },
+    {
+      "name": "fox_scout",
+      "entry": {
+        "packageName": "models",
+        "entryName": "fox_scout"
+      },
+      "format": "glb",
+      "directory": "dist/models/fox_scout"
+    },
+    {
+      "name": "goblin_sapper",
+      "entry": {
+        "packageName": "models",
+        "entryName": "goblin_sapper"
+      },
+      "format": "glb",
+      "directory": "dist/models/goblin_sapper"
+    },
+    {
+      "name": "gelatin_slime",
+      "entry": {
+        "packageName": "models",
+        "entryName": "gelatin_slime"
+      },
+      "format": "glb",
+      "directory": "dist/models/gelatin_slime"
+    },
+    {
+      "name": "spore_shroom",
+      "entry": {
+        "packageName": "models",
+        "entryName": "spore_shroom"
+      },
+      "format": "glb",
+      "directory": "dist/models/spore_shroom"
+    },
+    {
+      "name": "iron_brute",
+      "entry": {
+        "packageName": "models",
+        "entryName": "iron_brute"
+      },
+      "format": "glb",
+      "directory": "dist/models/iron_brute"
+    },
+    {
+      "name": "tendril_stalker",
+      "entry": {
+        "packageName": "models",
+        "entryName": "tendril_stalker"
+      },
+      "format": "glb",
+      "directory": "dist/models/tendril_stalker"
+    },
+    {
+      "name": "abyssal_colossus",
+      "entry": {
+        "packageName": "models",
+        "entryName": "abyssal_colossus"
+      },
+      "format": "glb",
+      "directory": "dist/models/abyssal_colossus"
+    },
+    {
+      "name": "tactical_arms",
+      "entry": {
+        "packageName": "models",
+        "entryName": "tactical_arms"
+      },
+      "format": "glb",
+      "directory": "dist/models/tactical_arms"
+    },
+    {
+      "name": "coop_medic",
+      "entry": {
+        "packageName": "models",
+        "entryName": "coop_medic"
+      },
+      "format": "glb",
+      "directory": "dist/models/coop_medic"
+    },
+    {
+      "name": "survivor_rifleman",
+      "entry": {
+        "packageName": "models",
+        "entryName": "survivor_rifleman"
+      },
+      "format": "glb",
+      "directory": "dist/models/survivor_rifleman"
+    },
+    {
+      "name": "war_banner",
+      "entry": {
+        "packageName": "models",
+        "entryName": "war_banner"
+      },
+      "format": "glb",
+      "directory": "dist/models/war_banner"
+    },
+    {
+      "name": "siege_brazier",
+      "entry": {
+        "packageName": "models",
+        "entryName": "siege_brazier"
+      },
+      "format": "glb",
+      "directory": "dist/models/siege_brazier"
+    },
+    {
+      "name": "palisade_wall",
+      "entry": {
+        "packageName": "models",
+        "entryName": "palisade_wall"
+      },
+      "format": "glb",
+      "directory": "dist/models/palisade_wall"
+    },
+    {
+      "name": "siege_ladder",
+      "entry": {
+        "packageName": "models",
+        "entryName": "siege_ladder"
+      },
+      "format": "glb",
+      "directory": "dist/models/siege_ladder"
+    },
+    {
+      "name": "adventurer_ranger",
+      "entry": {
+        "packageName": "models",
+        "entryName": "adventurer_ranger"
+      },
+      "format": "glb",
+      "directory": "dist/models/adventurer_ranger"
+    },
+    {
+      "name": "combat_mech",
+      "entry": {
+        "packageName": "models",
+        "entryName": "combat_mech"
+      },
+      "format": "glb",
+      "directory": "dist/models/combat_mech"
+    },
+    {
+      "name": "sentry_turret",
+      "entry": {
+        "packageName": "models",
+        "entryName": "sentry_turret"
+      },
+      "format": "glb",
+      "directory": "dist/models/sentry_turret"
+    },
+    {
+      "name": "pickup_truck",
+      "entry": {
+        "packageName": "models",
+        "entryName": "pickup_truck"
+      },
+      "format": "glb",
+      "directory": "dist/models/pickup_truck"
+    },
+    {
+      "name": "ore_outcrop",
+      "entry": {
+        "packageName": "models",
+        "entryName": "ore_outcrop"
+      },
+      "format": "glb",
+      "directory": "dist/models/ore_outcrop"
+    },
+    {
+      "name": "berry_thicket",
+      "entry": {
+        "packageName": "models",
+        "entryName": "berry_thicket"
+      },
+      "format": "glb",
+      "directory": "dist/models/berry_thicket"
+    },
+    {
+      "name": "town_signpost",
+      "entry": {
+        "packageName": "models",
+        "entryName": "town_signpost"
+      },
+      "format": "glb",
+      "directory": "dist/models/town_signpost"
+    },
+    {
+      "name": "knight_sword",
+      "entry": {
+        "packageName": "models",
+        "entryName": "knight_sword"
+      },
+      "format": "glb",
+      "directory": "dist/models/knight_sword"
+    },
+    {
+      "name": "field_medkit",
+      "entry": {
+        "packageName": "models",
+        "entryName": "field_medkit"
+      },
+      "format": "glb",
+      "directory": "dist/models/field_medkit"
+    },
+    {
+      "name": "hazard_cache",
+      "entry": {
+        "packageName": "models",
+        "entryName": "hazard_cache"
+      },
+      "format": "glb",
+      "directory": "dist/models/hazard_cache"
+    },
+    {
+      "name": "timber_wolf",
+      "entry": {
+        "packageName": "models",
+        "entryName": "timber_wolf"
+      },
+      "format": "glb",
+      "directory": "dist/models/timber_wolf"
+    },
+    {
+      "name": "war_horse",
+      "entry": {
+        "packageName": "models",
+        "entryName": "war_horse"
+      },
+      "format": "glb",
+      "directory": "dist/models/war_horse"
+    },
+    {
+      "name": "brown_bear",
+      "entry": {
+        "packageName": "models",
+        "entryName": "brown_bear"
+      },
+      "format": "glb",
+      "directory": "dist/models/brown_bear"
+    },
+    {
+      "name": "tabby_cat",
+      "entry": {
+        "packageName": "models",
+        "entryName": "tabby_cat"
+      },
+      "format": "glb",
+      "directory": "dist/models/tabby_cat"
+    },
+    {
+      "name": "acid_splatter",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "acid_splatter"
+      },
+      "format": "png",
+      "directory": "dist/sprites/acid_splatter"
+    },
+    {
+      "name": "arcane_ingot",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "arcane_ingot"
+      },
+      "format": "png",
+      "directory": "dist/sprites/arcane_ingot"
+    },
+    {
+      "name": "asphalt_road",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "asphalt_road"
+      },
+      "format": "png",
+      "directory": "dist/sprites/asphalt_road"
+    },
+    {
+      "name": "blast_scorch",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "blast_scorch"
+      },
+      "format": "png",
+      "directory": "dist/sprites/blast_scorch"
+    },
+    {
+      "name": "crit_callout",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "crit_callout"
+      },
+      "format": "png",
+      "directory": "dist/sprites/crit_callout"
+    },
+    {
+      "name": "emote_bubble",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "emote_bubble"
+      },
+      "format": "png",
+      "directory": "dist/sprites/emote_bubble"
+    },
+    {
+      "name": "frost_puddle",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "frost_puddle"
+      },
+      "format": "png",
+      "directory": "dist/sprites/frost_puddle"
+    },
+    {
+      "name": "hazard_deck",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "hazard_deck"
+      },
+      "format": "png",
+      "directory": "dist/sprites/hazard_deck"
+    },
+    {
+      "name": "hazard_stencil",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "hazard_stencil"
+      },
+      "format": "png",
+      "directory": "dist/sprites/hazard_stencil"
+    },
+    {
+      "name": "heater_shield",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "heater_shield"
+      },
+      "format": "png",
+      "directory": "dist/sprites/heater_shield"
+    },
+    {
+      "name": "meadow_canopy",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "meadow_canopy"
+      },
+      "format": "png",
+      "directory": "dist/sprites/meadow_canopy"
+    },
+    {
+      "name": "mossy_cobble",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "mossy_cobble"
+      },
+      "format": "png",
+      "directory": "dist/sprites/mossy_cobble"
+    },
+    {
+      "name": "quest_minimap",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "quest_minimap"
+      },
+      "format": "png",
+      "directory": "dist/sprites/quest_minimap"
+    },
+    {
+      "name": "skill_hotkey",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "skill_hotkey"
+      },
+      "format": "png",
+      "directory": "dist/sprites/skill_hotkey"
+    },
+    {
+      "name": "squad_hud_bar",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "squad_hud_bar"
+      },
+      "format": "png",
+      "directory": "dist/sprites/squad_hud_bar"
+    },
+    {
+      "name": "sun_crest_coin",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "sun_crest_coin"
+      },
+      "format": "png",
+      "directory": "dist/sprites/sun_crest_coin"
+    },
+    {
+      "name": "aegis_shatter",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "aegis_shatter"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/aegis_shatter"
+    },
+    {
+      "name": "blast_wave",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "blast_wave"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/blast_wave"
+    },
+    {
+      "name": "breach_shotgun",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "breach_shotgun"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/breach_shotgun"
+    },
+    {
+      "name": "rifle_impact",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "rifle_impact"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/rifle_impact"
+    },
+    {
+      "name": "battle_smoke",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "battle_smoke"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/battle_smoke"
+    },
+    {
+      "name": "fire_arrow",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "fire_arrow"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/fire_arrow"
+    },
+    {
+      "name": "carbine_volley",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "carbine_volley"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/carbine_volley"
+    },
+    {
+      "name": "caustic_rupture",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "caustic_rupture"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/caustic_rupture"
+    },
+    {
+      "name": "glacial_squall",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "glacial_squall"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/glacial_squall"
+    },
+    {
+      "name": "healing_conduit",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "healing_conduit"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/healing_conduit"
+    },
+    {
+      "name": "meteor_inferno",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "meteor_inferno"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/meteor_inferno"
+    },
+    {
+      "name": "mire_miasma",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "mire_miasma"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/mire_miasma"
+    },
+    {
+      "name": "radiant_smite",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "radiant_smite"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/radiant_smite"
+    },
+    {
+      "name": "rift_summon",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "rift_summon"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/rift_summon"
+    },
+    {
+      "name": "spark_cleave",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "spark_cleave"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/spark_cleave"
+    },
+    {
+      "name": "splinter_lunge",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "splinter_lunge"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/splinter_lunge"
+    },
+    {
+      "name": "storm_beacon",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "storm_beacon"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/storm_beacon"
+    },
+    {
+      "name": "supply_beacon",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "supply_beacon"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/supply_beacon"
+    },
+    {
+      "name": "valor_ascend",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "valor_ascend"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/valor_ascend"
+    },
+    {
+      "name": "shelter_wind",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "shelter_wind"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/shelter_wind"
+    },
+    {
+      "name": "facility_alarm",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "facility_alarm"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/facility_alarm"
+    },
+    {
+      "name": "heavy_mace",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "heavy_mace"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/heavy_mace"
+    },
+    {
+      "name": "slime_bounce",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "slime_bounce"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/slime_bounce"
+    },
+    {
+      "name": "stalker_shriek",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "stalker_shriek"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/stalker_shriek"
+    },
+    {
+      "name": "undead_horde",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "undead_horde"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/undead_horde"
+    },
+    {
+      "name": "saferoom_latch",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "saferoom_latch"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/saferoom_latch"
+    },
+    {
+      "name": "medkit_use",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "medkit_use"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/medkit_use"
+    },
+    {
+      "name": "mech_servo",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "mech_servo"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/mech_servo"
+    },
+    {
+      "name": "quest_reward",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "quest_reward"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/quest_reward"
+    },
+    {
+      "name": "arcane_cast",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "arcane_cast"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/arcane_cast"
+    },
+    {
+      "name": "loot_pickup",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "loot_pickup"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/loot_pickup"
+    },
+    {
+      "name": "ui_feedback",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "ui_feedback"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/ui_feedback"
+    },
+    {
+      "name": "frag_blast",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "frag_blast"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/frag_blast"
+    },
+    {
+      "name": "carbine_drill",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "carbine_drill"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/carbine_drill"
+    },
+    {
+      "name": "distant_battle",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "distant_battle"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/distant_battle"
+    },
+    {
+      "name": "rally_horn",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "rally_horn"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/rally_horn"
+    },
+    {
+      "name": "pump_shotgun",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "pump_shotgun"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/pump_shotgun"
+    },
+    {
+      "name": "spike_barricade",
+      "entry": {
+        "packageName": "models",
+        "entryName": "spike_barricade"
+      },
+      "format": "glb",
+      "directory": "dist/models/spike_barricade"
+    },
+    {
+      "name": "alarm_bell",
+      "entry": {
+        "packageName": "models",
+        "entryName": "alarm_bell"
+      },
+      "format": "glb",
+      "directory": "dist/models/alarm_bell"
+    },
+    {
+      "name": "gold_coin_pile",
+      "entry": {
+        "packageName": "models",
+        "entryName": "gold_coin_pile"
+      },
+      "format": "glb",
+      "directory": "dist/models/gold_coin_pile"
+    },
+    {
+      "name": "coin_pouch",
+      "entry": {
+        "packageName": "models",
+        "entryName": "coin_pouch"
+      },
+      "format": "glb",
+      "directory": "dist/models/coin_pouch"
+    },
+    {
+      "name": "goblin_war_totem",
+      "entry": {
+        "packageName": "models",
+        "entryName": "goblin_war_totem"
+      },
+      "format": "glb",
+      "directory": "dist/models/goblin_war_totem"
+    },
+    {
+      "name": "mercenary_weapon_rack",
+      "entry": {
+        "packageName": "models",
+        "entryName": "mercenary_weapon_rack"
+      },
+      "format": "glb",
+      "directory": "dist/models/mercenary_weapon_rack"
+    },
+    {
+      "name": "siege_ram",
+      "entry": {
+        "packageName": "models",
+        "entryName": "siege_ram"
+      },
+      "format": "glb",
+      "directory": "dist/models/siege_ram"
+    },
+    {
+      "name": "mercenary_camp",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "mercenary_camp"
+      },
+      "format": "glb",
+      "directory": "dist/structures/mercenary_camp"
+    },
+    {
+      "name": "mercenary_camp_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "mercenary_camp"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/mercenary_camp_nbt"
+    },
+    {
+      "name": "heal_pulse",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "heal_pulse"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/heal_pulse"
+    },
+    {
+      "name": "shaman_frenzy",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "shaman_frenzy"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/shaman_frenzy"
+    },
+    {
+      "name": "troll_slam",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "troll_slam"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/troll_slam"
+    },
+    {
+      "name": "rally_aura",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "rally_aura"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/rally_aura"
+    },
+    {
+      "name": "warlord_roar",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "warlord_roar"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/warlord_roar"
+    },
+    {
+      "name": "night_torch_fire",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "night_torch_fire"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/night_torch_fire"
+    },
+    {
+      "name": "mortar_shell",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "mortar_shell"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/mortar_shell"
+    },
+    {
+      "name": "crossbow_bolt",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "crossbow_bolt"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/crossbow_bolt"
+    },
+    {
+      "name": "gold_burst",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "gold_burst"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/gold_burst"
+    },
+    {
+      "name": "holy_aura",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "holy_aura"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/holy_aura"
+    },
+    {
+      "name": "troll_roar_breath",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "troll_roar_breath"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/troll_roar_breath"
+    },
+    {
+      "name": "warlord_impact",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "warlord_impact"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/warlord_impact"
+    },
+    {
+      "name": "ram_impact",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "ram_impact"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/ram_impact"
+    },
+    {
+      "name": "frostspire_basin",
+      "entry": {
+        "packageName": "worlds",
+        "entryName": "frostspire_basin"
+      },
+      "format": "glb",
+      "directory": "dist/worlds/frostspire_basin"
+    },
+    {
+      "name": "aethelgard_openworld",
+      "entry": {
+        "packageName": "worlds",
+        "entryName": "aethelgard_openworld"
+      },
+      "format": "glb",
+      "directory": "dist/worlds/aethelgard_openworld"
+    },
+    {
+      "name": "thornhold_basin",
+      "entry": {
+        "packageName": "worlds",
+        "entryName": "thornhold_basin"
+      },
+      "format": "glb",
+      "directory": "dist/worlds/thornhold_basin"
+    },
+    {
+      "name": "ranger_sword",
+      "entry": {
+        "packageName": "models",
+        "entryName": "ranger_sword"
+      },
+      "format": "glb",
+      "directory": "dist/models/ranger_sword"
+    },
+    {
+      "name": "short_bow",
+      "entry": {
+        "packageName": "models",
+        "entryName": "short_bow"
+      },
+      "format": "glb",
+      "directory": "dist/models/short_bow"
+    },
+    {
+      "name": "submachine_gun",
+      "entry": {
+        "packageName": "models",
+        "entryName": "submachine_gun"
+      },
+      "format": "glb",
+      "directory": "dist/models/submachine_gun"
+    },
+    {
+      "name": "assault_rifle",
+      "entry": {
+        "packageName": "models",
+        "entryName": "assault_rifle"
+      },
+      "format": "glb",
+      "directory": "dist/models/assault_rifle"
+    },
+    {
+      "name": "service_pistol",
+      "entry": {
+        "packageName": "models",
+        "entryName": "service_pistol"
+      },
+      "format": "glb",
+      "directory": "dist/models/service_pistol"
+    },
+    {
+      "name": "crystal_staff",
+      "entry": {
+        "packageName": "models",
+        "entryName": "crystal_staff"
+      },
+      "format": "glb",
+      "directory": "dist/models/crystal_staff"
+    },
+    {
+      "name": "paladin_shield",
+      "entry": {
+        "packageName": "models",
+        "entryName": "paladin_shield"
+      },
+      "format": "glb",
+      "directory": "dist/models/paladin_shield"
+    },
+    {
+      "name": "iron_maul",
+      "entry": {
+        "packageName": "models",
+        "entryName": "iron_maul"
+      },
+      "format": "glb",
+      "directory": "dist/models/iron_maul"
+    },
+    {
+      "name": "raider_cleaver",
+      "entry": {
+        "packageName": "models",
+        "entryName": "raider_cleaver"
+      },
+      "format": "glb",
+      "directory": "dist/models/raider_cleaver"
+    },
+    {
+      "name": "raider_shield",
+      "entry": {
+        "packageName": "models",
+        "entryName": "raider_shield"
+      },
+      "format": "glb",
+      "directory": "dist/models/raider_shield"
+    },
+    {
+      "name": "pyro_staff",
+      "entry": {
+        "packageName": "models",
+        "entryName": "pyro_staff"
+      },
+      "format": "glb",
+      "directory": "dist/models/pyro_staff"
+    },
+    {
+      "name": "satchel_bomb",
+      "entry": {
+        "packageName": "models",
+        "entryName": "satchel_bomb"
+      },
+      "format": "glb",
+      "directory": "dist/models/satchel_bomb"
+    }
   ],
   "packs": [
     {
@@ -511,36 +2541,156 @@
       "pixelsPerUnit": 16,
       "spriteFilter": "nearest",
       "assets": [
-        { "id": "creature.goblin_raider", "source": "goblin_raider", "path": "models/goblin_raider" },
-        { "id": "creature.goblin_pyromancer", "source": "goblin_pyromancer", "path": "models/goblin_pyromancer" },
-        { "id": "creature.goblin_frost", "source": "goblin_frost", "path": "models/goblin_frost" },
-        { "id": "creature.griffin_boss", "source": "griffin_boss", "path": "models/griffin_boss" },
-        { "id": "creature.red_fox", "source": "red_fox", "path": "models/red_fox" },
-        { "id": "prop.treasure_chest", "source": "treasure_chest", "path": "models/treasure_chest" },
-        { "id": "prop.wall_lantern", "source": "wall_lantern", "path": "models/wall_lantern" },
-        { "id": "block.rune_bricks", "source": "rune_bricks", "path": "models/rune_bricks" },
-        { "id": "item.iron_sword", "source": "iron_sword", "path": "sprites/items" },
-        { "id": "item.ruby_potion", "source": "ruby_potion", "path": "sprites/items" },
-        { "id": "tile.oak_planks", "source": "oak_planks", "path": "sprites/tiles" },
-        { "id": "sfx.sword_slash", "source": "sword_slash", "path": "audio/sword_slash" },
-        { "id": "sfx.claw_hit", "source": "claw_hit", "path": "audio/claw_hit" },
-        { "id": "sfx.footsteps", "source": "footsteps", "path": "audio/footsteps" },
-        { "id": "sfx.fire_loop", "source": "fire_loop", "path": "audio/fire_loop" },
-        { "id": "sfx.griffin_call", "source": "griffin_call", "path": "audio/griffin_call" },
-        { "id": "structure.tavern", "source": "tavern", "path": "structures/tavern" },
-        { "id": "structure.blacksmith", "source": "blacksmith", "path": "structures/blacksmith" },
-        { "id": "structure.modern_gallery", "source": "modern_gallery", "path": "structures/modern_gallery" },
-        { "id": "creature.scifi_drone", "source": "scifi_drone", "path": "models/scifi_drone" },
-        { "id": "creature.zombie_walker", "source": "zombie_walker", "path": "models/zombie_walker" },
-        { "id": "armor.iron_helm", "source": "iron_helm", "path": "models/iron_helm" },
-        { "id": "nature.oak_tree", "source": "oak_tree", "path": "models/oak_tree" },
-        { "id": "ui.inventory_panel", "source": "ui_inventory_panel", "path": "sprites/ui" },
-        { "id": "ui.crosshair", "source": "crosshair", "path": "sprites/ui" },
-        { "id": "sfx.energy", "source": "energy", "path": "audio/energy" },
-        { "id": "sfx.storm", "source": "storm", "path": "audio/storm" },
-        { "id": "structure.scifi_airlock", "source": "scifi_airlock", "path": "structures/scifi_airlock" },
-        { "id": "structure.survival_outpost", "source": "survival_outpost", "path": "structures/survival_outpost" },
-        { "id": "structure.dungeon_gate", "source": "dungeon_gate", "path": "structures/dungeon_gate" }
+        {
+          "id": "creature.goblin_raider",
+          "source": "goblin_raider",
+          "path": "models/goblin_raider"
+        },
+        {
+          "id": "creature.goblin_pyromancer",
+          "source": "goblin_pyromancer",
+          "path": "models/goblin_pyromancer"
+        },
+        {
+          "id": "creature.goblin_frost",
+          "source": "goblin_frost",
+          "path": "models/goblin_frost"
+        },
+        {
+          "id": "creature.griffin_boss",
+          "source": "griffin_boss",
+          "path": "models/griffin_boss"
+        },
+        {
+          "id": "creature.red_fox",
+          "source": "red_fox",
+          "path": "models/red_fox"
+        },
+        {
+          "id": "prop.treasure_chest",
+          "source": "treasure_chest",
+          "path": "models/treasure_chest"
+        },
+        {
+          "id": "prop.wall_lantern",
+          "source": "wall_lantern",
+          "path": "models/wall_lantern"
+        },
+        {
+          "id": "block.rune_bricks",
+          "source": "rune_bricks",
+          "path": "models/rune_bricks"
+        },
+        {
+          "id": "item.iron_sword",
+          "source": "iron_sword",
+          "path": "sprites/items"
+        },
+        {
+          "id": "item.ruby_potion",
+          "source": "ruby_potion",
+          "path": "sprites/items"
+        },
+        {
+          "id": "tile.oak_planks",
+          "source": "oak_planks",
+          "path": "sprites/tiles"
+        },
+        {
+          "id": "sfx.sword_slash",
+          "source": "sword_slash",
+          "path": "audio/sword_slash"
+        },
+        {
+          "id": "sfx.claw_hit",
+          "source": "claw_hit",
+          "path": "audio/claw_hit"
+        },
+        {
+          "id": "sfx.footsteps",
+          "source": "footsteps",
+          "path": "audio/footsteps"
+        },
+        {
+          "id": "sfx.fire_loop",
+          "source": "fire_loop",
+          "path": "audio/fire_loop"
+        },
+        {
+          "id": "sfx.griffin_call",
+          "source": "griffin_call",
+          "path": "audio/griffin_call"
+        },
+        {
+          "id": "structure.tavern",
+          "source": "tavern",
+          "path": "structures/tavern"
+        },
+        {
+          "id": "structure.blacksmith",
+          "source": "blacksmith",
+          "path": "structures/blacksmith"
+        },
+        {
+          "id": "structure.modern_gallery",
+          "source": "modern_gallery",
+          "path": "structures/modern_gallery"
+        },
+        {
+          "id": "creature.scifi_drone",
+          "source": "scifi_drone",
+          "path": "models/scifi_drone"
+        },
+        {
+          "id": "creature.zombie_walker",
+          "source": "zombie_walker",
+          "path": "models/zombie_walker"
+        },
+        {
+          "id": "armor.iron_helm",
+          "source": "iron_helm",
+          "path": "models/iron_helm"
+        },
+        {
+          "id": "nature.oak_tree",
+          "source": "oak_tree",
+          "path": "models/oak_tree"
+        },
+        {
+          "id": "ui.inventory_panel",
+          "source": "ui_inventory_panel",
+          "path": "sprites/ui"
+        },
+        {
+          "id": "ui.crosshair",
+          "source": "crosshair",
+          "path": "sprites/ui"
+        },
+        {
+          "id": "sfx.energy",
+          "source": "energy",
+          "path": "audio/energy"
+        },
+        {
+          "id": "sfx.storm",
+          "source": "storm",
+          "path": "audio/storm"
+        },
+        {
+          "id": "structure.scifi_airlock",
+          "source": "scifi_airlock",
+          "path": "structures/scifi_airlock"
+        },
+        {
+          "id": "structure.survival_outpost",
+          "source": "survival_outpost",
+          "path": "structures/survival_outpost"
+        },
+        {
+          "id": "structure.dungeon_gate",
+          "source": "dungeon_gate",
+          "path": "structures/dungeon_gate"
+        }
       ]
     },
     {
@@ -550,21 +2700,57 @@
       "minecraftVersion": "26.2",
       "metadata": {
         "format": "range",
-        "minFormat": [88, 0],
-        "maxFormat": [88, 0],
+        "minFormat": [
+          88,
+          0
+        ],
+        "maxFormat": [
+          88,
+          0
+        ],
         "description": "Ashfox showcase items, blocks and positional sounds"
       },
       "itemDefinitions": "modern",
       "archive": true,
       "icon": "iron_sword",
-      "models": ["rune_bricks_java_block"],
+      "models": [
+        "rune_bricks_java_block"
+      ],
       "items": [
-        { "source": "iron_sword", "id": "ashfox:iron_sword", "parent": "handheld" },
-        { "source": "ruby_potion", "id": "ashfox:ruby_potion", "parent": "generated" }
+        {
+          "source": "iron_sword",
+          "id": "ashfox:iron_sword",
+          "parent": "handheld"
+        },
+        {
+          "source": "ruby_potion",
+          "id": "ashfox:ruby_potion",
+          "parent": "generated"
+        }
       ],
       "sounds": [
-        { "source": "sword_slash", "id": "ashfox:combat.sword_slash", "replace": true, "subtitle": null, "volume": 1, "pitch": 1, "stream": false, "channels": "mono", "variants": "all" },
-        { "source": "claw_hit", "id": "ashfox:combat.claw_hit", "replace": true, "subtitle": null, "volume": 1, "pitch": 1, "stream": false, "channels": "mono", "variants": "all" }
+        {
+          "source": "sword_slash",
+          "id": "ashfox:combat.sword_slash",
+          "replace": true,
+          "subtitle": null,
+          "volume": 1,
+          "pitch": 1,
+          "stream": false,
+          "channels": "mono",
+          "variants": "all"
+        },
+        {
+          "source": "claw_hit",
+          "id": "ashfox:combat.claw_hit",
+          "replace": true,
+          "subtitle": null,
+          "volume": 1,
+          "pitch": 1,
+          "stream": false,
+          "channels": "mono",
+          "variants": "all"
+        }
       ]
     },
     {
@@ -577,7 +2763,11 @@
       "pixelsPerUnit": 16,
       "spriteFilter": "nearest",
       "assets": [
-        { "id": "sfx.storm", "source": "storm", "path": "audio/storm" }
+        {
+          "id": "sfx.storm",
+          "source": "storm",
+          "path": "audio/storm"
+        }
       ]
     }
   ]

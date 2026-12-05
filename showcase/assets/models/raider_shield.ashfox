@@ -1,0 +1,50 @@
+ashfox 1
+model raider_shield {
+  import "std/model/prop/weapon" as wpn;
+  import "std/core/material/wood" as wood;
+  import "std/core/hook/combat" as combat_hook;
+
+  surface contract RaiderShieldGripSurface {
+    chart board box { coverage = opaque; }
+    chart boss box { coverage = opaque; }
+    chart grip box { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface shield_skin: RaiderShieldGripSurface {
+    material = opaque;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette {
+        void = #261a12;
+        leather = (wood.WoodParams.oak_shadow, wood.WoodParams.oak_base, wood.WoodParams.oak_light);
+        spruce = (wood.WoodParams.spruce_shadow, wood.WoodParams.spruce_base, wood.WoodParams.spruce_light);
+        steel = (#7b8694, #b0bcc9, #e1eaf2);
+        brass = (#8c6422, #d4a13f, #fad575);
+      }
+      chart board box { fill = leather; roughness = 0.78; grain = clustered; pattern border { paint = steel; width = 1px; edges = all; } pattern stripe { paint = brass; axis = y; period = 5px; width = 1px; } }
+      chart boss box { fill = brass; roughness = 0.24; metallic = 0.90; grain = none; pattern border { paint = steel; width = 1px; edges = all; } }
+      chart grip box { fill = spruce; roughness = 0.80; grain = wood; pattern border { paint = brass; width = 1px; edges = all; } }
+      tone painterly;
+    }
+  }
+
+  component RaiderShieldBody {
+    requires rig skeleton: wpn.GripPropRig;
+    requires surface skin: RaiderShieldGripSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube grip_bar { origin = (-0.5u, -1.5u, -1u); size = (1u, 3u, 2u); surface = skin.grip; }
+        cube board { origin = (-2.6u, -5u, -4u); size = (2u, 10u, 8u); pivot = (0u, 0u, 0u); rotation = (0deg, -14deg, 0deg); surface = skin.board; }
+        cylinder boss { origin = (-3.2u, 0u, 0u); radius = 1.1u; radius_top = 2.1u; height = 1.2u; sides = 8; axis = x; pivot = (0u, 0u, 0u); rotation = (0deg, -14deg, 0deg); surface = skin.boss; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = wpn.GripPropSkeleton;
+  use RaiderShieldBody as main { skeleton = wpn.GripPropRig; skin = shield_skin; }
+  anchor tip : combat_hook.WeaponTipAnchor { bone = root; at = (-2.5u, 0u, 0u); kind = tip; }
+  meta weapon : combat_hook.WeaponMeta { weapon_id = "raider_shield"; kind = shield; hands = 1; motion_set = "shield"; socket = "off_hand"; }
+}

@@ -101,7 +101,13 @@ export const exportGltf = (
     errorMessage: 'glTF 2.0 export validation failed.',
   });
   const validatedDocument = validation.document;
-  const compiled = attachModelLods(buildGltf(validatedDocument), validatedDocument);
+  const withLod = attachModelLods(buildGltf(validatedDocument), validatedDocument);
+  const compiled: CompiledGltf = {
+    ...withLod,
+    document: appendHooksToGltfDocument(withLod.document, undefined, {
+      unitScale: GLTF_UNIT_SCALE,
+    }),
+  };
   const crowdBat = bakeModelCrowdBat(validatedDocument, compiled);
   return createGltfBundle(validatedDocument, build, compiled, validation.findings, crowdBat);
 };

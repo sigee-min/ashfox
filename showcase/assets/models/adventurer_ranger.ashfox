@@ -3,10 +3,9 @@ model adventurer_ranger{
 import "std/model/rig/biped" as biped;
 import "std/model/anatomy/human_body" as body_kit;
 import "std/model/cosmetic/cape" as cape;
-import "std/model/motion/idle" as idle_kit;
-import "std/model/motion/locomotion" as loco;
-import "std/model/motion/combat" as combat;
-import "std/model/motion/lifecycle" as life;
+import "std/model/motion/humanoid/locomotion" as loco;
+import "std/model/motion/humanoid/lifecycle" as life;
+import "std/model/motion/humanoid/onehand_melee" as combat;
 import "std/core/hook/combat" as combat_hook;
 surface ranger_body_skin:body_kit.HumanBodySurface{
 material=double;
@@ -121,36 +120,23 @@ chart cowl_back box{coverage=opaque;}
 chart cowl_side box{coverage=opaque;}
 chart brim box{coverage=opaque;}
 chart tail box{coverage=opaque;}
+chart hair_bang box{coverage=opaque;}
+chart sideburn box{coverage=opaque;}
 material=double;
 }
 surface hood_skin:HoodSurface{
 material=double;
 texture atlas{
 density=2;atlas=(128px,128px);background=void;background_alpha=255;
-palette{void=#1a291f;forest=(#366642,#468054,#599c68);deep=(#25472e,#315c3c,#40734d);brass=(#9e7328,#d4a13f,#fad575);}
+palette{void=#1a291f;forest=(#366642,#468054,#599c68);deep=(#25472e,#315c3c,#40734d);brass=(#9e7328,#d4a13f,#fad575);hair=(#472c1a,#6b4429,#8f5e3b);}
 chart crown box{fill=forest;roughness=0.84;grain=cloth;pattern gradient{to=deep;axis=y;space=local;soft=0.3;}}
 chart peak box{fill=forest;roughness=0.84;grain=cloth;pattern border{paint=deep;width=1px;edges=all;}}
 chart cowl_back box{fill=forest;roughness=0.86;grain=cloth;pattern gradient{to=deep;axis=y;space=local;soft=0.3;}}
 chart cowl_side box{fill=deep;roughness=0.84;grain=cloth;pattern border{paint=brass;width=1px;edges=bottom;}}
 chart brim box{fill=deep;roughness=0.82;grain=cloth;pattern border{paint=brass;width=1px;edges=bottom;}}
 chart tail box{fill=forest;roughness=0.86;grain=cloth;pattern border{paint=deep;width=1px;edges=all;}}
-tone painterly;
-}
-}
-surface contract RangerBladeSurface{
-chart grip box{coverage=opaque;}
-chart guard box{coverage=opaque;}
-chart blade box{coverage=opaque;}
-material=opaque;
-}
-surface blade_skin:RangerBladeSurface{
-material=opaque;
-texture atlas{
-density=2;atlas=(128px,128px);background=void;background_alpha=255;
-palette{void=#22262e;steel=(#8693a3,#b6c3d4,#e6effa);brass=(#9e7328,#d4a13f,#fad575);leather=(#5c3b26,#784f34,#966645);}
-chart grip box{fill=leather;roughness=0.78;grain=clustered;pattern border{paint=brass;width=1px;edges=all;}}
-chart guard box{fill=brass;roughness=0.24;metallic=0.90;grain=brushed;}
-chart blade box{fill=steel;roughness=0.20;metallic=0.92;grain=brushed;pattern border{paint=brass;width=1px;edges=bottom;}}
+chart hair_bang box{fill=hair;roughness=0.78;grain=soft;pattern ao{strength=0.25;radius=0.4u;}}
+chart sideburn box{fill=hair;roughness=0.78;grain=soft;pattern ao{strength=0.25;radius=0.4u;}}
 tone painterly;
 }
 }
@@ -166,18 +152,10 @@ cube hood_back{origin=(-4.5u,-7.8u,2.5u);size=(9u,7u,2u);surface=skin.cowl_back;
 cube hood_side_l{origin=(-4.6u,-7u,-3.2u);size=(1u,6u,6u);pivot=(-4.1u,-4u,-0.2u);rotation=(0deg,0deg,2deg);mirror_x=hood_side_r;surface=skin.cowl_side;}
 cube brim{origin=(-4.5u,-1.6u,-5.2u);size=(9u,1u,1u);pivot=(0u,-1.1u,-4.7u);rotation=(-12deg,0deg,0deg);surface=skin.brim;}
 cube hood_tail{origin=(-2u,-6.2u,3.8u);size=(4u,5u,2u);pivot=(0u,-1.4u,4.2u);rotation=(18deg,0deg,0deg);surface=skin.tail;}
-}
-}
-}
-component RangerBlade{
-requires socket grip:biped.HandGrip;
-requires surface skin:RangerBladeSurface;
-bind socket grip to bone root{frame{origin=(0u,0u,0u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}}
-geometry{
-bone root{
-cube hilt{origin=(-1u,-1u,-2.2u);size=(2u,2u,3u);surface=skin.grip;}
-cube guard{origin=(-2.5u,-1.5u,-3.2u);size=(5u,3u,1u);surface=skin.guard;}
-cube blade{origin=(-1u,-1u,-14.2u);size=(2u,2u,11u);surface=skin.blade;}
+cube hair_bang_c{origin=(-1.5u,-2.5u,-4.8u);size=(3u,1u,1u);surface=skin.hair_bang;}
+cube hair_bang_l{origin=(-4.2u,-2.9u,-4.7u);size=(3u,1u,1u);pivot=(-2.7u,-2.4u,-4.2u);rotation=(0deg,0deg,-8deg);surface=skin.hair_bang;}
+cube hair_bang_r{origin=(1.2u,-2.9u,-4.7u);size=(3u,1u,1u);pivot=(2.7u,-2.4u,-4.2u);rotation=(0deg,0deg,8deg);surface=skin.hair_bang;}
+cube sideburn_l{origin=(-4.4u,-6.4u,-4.1u);size=(1u,4u,2u);mirror_x=sideburn_r;surface=skin.sideburn;}
 }
 }
 }
@@ -192,14 +170,12 @@ expression face{at 0s=neutral;at 1.40s..1.52s=blink;}
 }
 settings{density=16;forward=north;profile=creature;}
 skeleton=biped.BipedSkeleton;
-motions=[ranger_idle,idle_kit.biped_idle,loco.biped_walk,loco.biped_sprint,loco.biped_crouch_walk,combat.heavy_slash,loco.biped_dodge_roll,life.biped_hit_light,life.biped_hit_heavy,life.biped_death_front,life.biped_death_back];
+motions=[ranger_idle,loco.biped_idle,loco.biped_walk,loco.biped_sprint,loco.biped_crouch_walk,combat.heavy_slash,loco.biped_dodge_roll,life.biped_hit_light,life.biped_hit_heavy,life.biped_death_front,life.biped_death_back];
 use body_kit.HumanBody(build_width=1.0,leg_ratio=1.0,head_scale=1.0)as body{skeleton=biped.BipedRig;skin=ranger_body_skin;face_surf=ranger_face_skin;}
 use cape.ClothCape as cloak{skin=cloak_skin;}
 use RangerHood as hood{skin=hood_skin;}
-use RangerBlade as blade{skin=blade_skin;}
 connect body.back_cape -> cloak.mount;
 connect body.head_wear -> hood.mount;
-connect body.main_hand -> blade.grip;
 hitzone head{bone=head;shape=box;multiplier=2.5;tag=headshot;}
 hitzone chest{bone=chest;shape=capsule;multiplier=1.0;tag=body;}
 cue slash_arc:combat_hook.HitboxArc{clip=heavy_slash;at=0.48s..0.64s;reach=20u;damage=28;damage_type=slash;}

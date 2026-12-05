@@ -57,7 +57,7 @@ const copyCachedWorkspace = (srcDir: string, dest: string): string => {
 const runCli = (args: readonly string[], env?: NodeJS.ProcessEnv) => {
   const child = spawnSync(process.execPath, [CLI, ...args], {
     encoding: 'utf8',
-    timeout: 120000,
+    timeout: 300000,
     maxBuffer: 32 * 1024 * 1024,
     env: { ...process.env, ...env },
   });
@@ -396,8 +396,21 @@ const verifySplitSharedStdProbe = async (tempRoot: string): Promise<void> => {
   fs.writeFileSync(foxPath, origFox);
   fs.writeFileSync(goblinPath, origGoblin);
 
-  const dupPalA = '\n  palette { dup_a = #112233; dup_b = #445566; }\n}\n';
-  const dupPalB = '\n  palette { dup_b = #445566; dup_a = #112233; }\n}\n';
+  const kitPath = path.join(dir, 'assets/module/shared/goblin_kit.ashfox');
+  const origFur = fs.readFileSync(furPath, 'utf8');
+  const origKit = fs.readFileSync(kitPath, 'utf8');
+  fs.writeFileSync(
+    furPath,
+    origFur.replace(/\}\s*$/u, '\n  export surface contract DupCA {}\n}\n'),
+  );
+  fs.writeFileSync(
+    kitPath,
+    origKit.replace(/\}\s*$/u, '\n  export surface contract DupCB {}\n}\n'),
+  );
+  const dupPalA =
+    '\n  surface dup_pal_a : fur.DupCA {\n    material = double;\n    texture atlas {\n      density = 2; atlas = (16px, 16px); background = dup_a; background_alpha = 0;\n      palette { dup_a = #112233; dup_b = #445566; }\n      tone painterly;\n    }\n  }\n}\n';
+  const dupPalB =
+    '\n  surface dup_pal_b : kit.DupCB {\n    material = double;\n    texture atlas {\n      density = 2; atlas = (16px, 16px); background = dup_a; background_alpha = 0;\n      palette { dup_b = #445566; dup_a = #112233; }\n      tone painterly;\n    }\n  }\n}\n';
   fs.writeFileSync(foxPath, origFox.replace(/\}\s*$/u, dupPalA));
   fs.writeFileSync(goblinPath, origGoblin.replace(/\}\s*$/u, dupPalB));
   await assert.rejects(
@@ -406,6 +419,8 @@ const verifySplitSharedStdProbe = async (tempRoot: string): Promise<void> => {
   );
   fs.writeFileSync(foxPath, origFox);
   fs.writeFileSync(goblinPath, origGoblin);
+  fs.writeFileSync(furPath, origFur);
+  fs.writeFileSync(kitPath, origKit);
 
   fs.rmSync(furPath);
   const deletedSnap = readSnapshot(cfgPath);

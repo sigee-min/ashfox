@@ -108,3 +108,11 @@ export {
 } from '../export/targets/gltf/world/worldQaCam';
 export * from './worldSdk';
 export { evaluateWorldAudit } from '../audit/world';
+export {
+  solveArmTwoBoneIk,
+  solveArmChainLocalIk,
+  type ArmTwoBoneIkInput,
+  type ArmTwoBoneIkResult,
+  type ArmChainWorldQuats,
+  type ArmChainLocalIkResult,
+} from '../animation/ik2bone';

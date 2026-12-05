@@ -137,9 +137,16 @@ const CORE_MODEL_ENTRIES = [
   ),
   m(
     ['chibi_ranger', 'fantasy', 'character', 'Chibi Ranger', '치비 레인저'],
-    'Stylized compact archer on std/model/rig/chibi with full platformer motion kit.',
-    'std/model/rig/chibi 기반의 활 장비와 점프·사다리 플랫포머 모션 캐릭터입니다.',
-    ['idle', 'jump_rise', 'double_jump', 'fall_loop', 'land_squash', 'ladder_climb'],
+    'Stylized compact archer on std/model/rig/biped (ChibiBipedSkeleton) with full platformer motion kit.',
+    'std/model/rig/biped (ChibiBipedSkeleton) 기반의 플랫포머 모션·원거리 자세 캐릭터입니다.',
+    [
+      'idle',
+      'biped_jump_rise',
+      'biped_double_jump',
+      'biped_fall_loop',
+      'biped_land_squash',
+      'biped_ladder_climb',
+    ],
     ['character', 'chibi', 'platformer', 'glb'],
   ),
   m(
@@ -179,8 +186,8 @@ const CORE_MODEL_ENTRIES = [
   ),
   m(
     ['iron_brute', 'horror', 'creature', 'Iron Brute', '강철 브루트'],
-    'Heavy asymmetric tank creature with armored shoulder plating, slam, and rock throw.',
-    '묵직한 비대칭 장갑 체형과 강타·바위 투척 동작을 갖춘 대형 크리처입니다.',
+    'Heavy asymmetric tank creature on std/model/rig/biped (BruteBipedSkeleton) with slam and rock throw.',
+    'std/model/rig/biped (BruteBipedSkeleton) 기반의 비대칭 장갑 체형과 강타·바위 투척 동작을 갖춘 대형 크리처입니다.',
     ['idle', 'brute_slam', 'rock_throw'],
     ['creature', 'brute', 'horror', 'glb'],
   ),

@@ -1,0 +1,58 @@
+ashfox 1
+model paladin_shield {
+  import "std/model/prop/weapon" as wpn;
+  import "std/model/armor/shield" as shield;
+  import "std/core/material/crystal" as crystal;
+  import "std/core/material/metal" as metal;
+  import "std/core/hook/combat" as combat_hook;
+
+  surface shield_skin: shield.ShieldSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #252b36; steel = (#6c7685, #9aa6b8, #d4dfeb); gold = (metal.MetalParams.gold_shadow, metal.MetalParams.gold_base, metal.MetalParams.gold_light); royal = (#264275, #3b68b2, #7aa4e6); }
+      stamp shield_cross { pixels = "..gg../.gggg./..gg../..gg../..gg.."; g = gold; }
+      chart face box { fill = royal; roughness = 0.42; metallic = 0.35; grain = soft; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = gold; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.5u; } face west { stamp shield_cross { at = (2px, 3px); protect = true; } } }
+      chart tip box { fill = royal; roughness = 0.42; metallic = 0.35; grain = soft; pattern border { paint = gold; width = 1px; edges = all; } pattern ao { strength = 0.32; radius = 0.4u; } }
+      chart rim box { fill = steel; roughness = 0.26; metallic = 0.88; grain = brushed; pattern border { paint = gold; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.4u; } }
+      chart boss box { fill = gold; roughness = 0.22; metallic = 0.92; grain = none; pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.32; radius = 0.4u; } }
+      chart grip box { fill = steel; roughness = 0.32; metallic = 0.84; grain = brushed; pattern border { paint = royal; width = 1px; edges = all; } pattern ao { strength = 0.32; radius = 0.4u; } }
+      tone painterly;
+    }
+  }
+
+  surface gem_skin: crystal.CrystalSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #192238; facet = (crystal.CrystalParams.sapphire_shadow, crystal.CrystalParams.sapphire_base, crystal.CrystalParams.sapphire_light); core = (#a4d4ff, #d4ebff, #ffffff); }
+      chart facet box { fill = facet; roughness = 0.14; metallic = 0.08; grain = clustered; pattern gradient { to = core; axis = y; space = local; soft = 0.30; } }
+      chart core box { fill = core; roughness = 0.12; metallic = 0.12; grain = none; pattern border { paint = facet; width = 1px; edges = all; } }
+      tone painterly;
+    }
+  }
+
+  component PaladinShieldBody {
+    requires rig skeleton: wpn.GripPropRig;
+    requires surface skin: shield.ShieldSurface;
+    requires surface gem: crystal.CrystalSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube board { origin = (-2.5u, -3u, -4u); size = (2u, 8u, 8u); surface = skin.face; }
+        taper lower_tip { origin = (-2.5u, -7u, -4u); size = (2u, 4u, 8u); top_scale = (1.0, 0.35); axis = y; surface = skin.tip; }
+        cube rim_front { origin = (-2.5u, -3u, -5u); size = (2u, 8u, 1u); surface = skin.rim; }
+        cube boss_plate { origin = (-3u, 0u, -1.5u); size = (1u, 3u, 3u); surface = skin.boss; }
+        cube grip_bar { origin = (-0.5u, -1u, -1u); size = (1u, 4u, 2u); surface = skin.grip; }
+        taper boss_gem { origin = (-3.8u, 0u, -1u); size = (2u, 2u, 2u); top_scale = (0.5, 0.5); axis = x; surface = gem.facet; }
+        cube boss_core { origin = (-4.3u, 0.5u, -0.5u); size = (1u, 1u, 1u); surface = gem.core; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = wpn.GripPropSkeleton;
+  use PaladinShieldBody as main { skeleton = wpn.GripPropRig; skin = shield_skin; gem = gem_skin; }
+  anchor tip : combat_hook.WeaponTipAnchor { bone = root; at = (-3.8u, 1u, 0u); kind = tip; }
+  meta weapon : combat_hook.WeaponMeta { weapon_id = "paladin_shield"; kind = shield; hands = 1; motion_set = "shield"; socket = "off_hand"; }
+}

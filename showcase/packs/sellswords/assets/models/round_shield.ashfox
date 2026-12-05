@@ -1,0 +1,31 @@
+ashfox 1
+model round_shield {
+  import "std/model/prop/weapon" as wpn;
+  import "std/model/armor/shield" as shield;
+  import "std/core/material/metal" as metal;
+  import "std/core/hook/combat" as combat_hook;
+  import "merc_melee/merc_gear" as gear;
+
+  surface round_shield_skin: shield.ShieldSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #1c1d20; plank = (#4a3322, #6e4d33, #977050); madder = (#4f231d, #803a2c, #b0604a); iron = (#5a6068, metal.MetalParams.iron_base, metal.MetalParams.iron_light); leather = (#2a180f, #472a1b, #68412a); bronze = (#7d5c2c, #b38c48, #e3c47c); }
+      stamp nail_row { pixels = "n..n..n..n"; n = iron; }
+      chart face box { fill = plank; roughness = 0.80; grain = wood; pattern stripe { paint = madder; axis = z; period = 6px; width = 3px; } pattern ao { strength = 0.35; radius = 0.7u; } face west { stamp nail_row { at = (8px, 1px); protect = true; } } }
+      chart tip box { fill = plank; roughness = 0.80; grain = wood; pattern stripe { paint = madder; axis = z; period = 6px; width = 3px; } pattern border { paint = iron; width = 1px; edges = all; } }
+      chart rim box { fill = iron; roughness = 0.44; metallic = 0.72; grain = brushed; pattern border { paint = bronze; width = 1px; edges = top; } }
+      chart boss box { fill = bronze; roughness = 0.30; metallic = 0.86; grain = brushed; pattern ao { strength = 0.3; radius = 0.4u; } }
+      chart grip box { fill = leather; roughness = 0.80; grain = clustered; pattern border { paint = iron; width = 1px; edges = all; } }
+      tone painterly;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = wpn.GripPropSkeleton;
+  use wpn.GripSocketMount as holder { skeleton = wpn.GripPropRig; }
+  use gear.RoundShield as shield_item { skin = round_shield_skin; }
+  connect holder.mount -> shield_item.mount;
+  anchor tip : combat_hook.WeaponTipAnchor { bone = root; at = (-4u, -0.5u, -3u); kind = tip; }
+  meta weapon : combat_hook.WeaponMeta { weapon_id = "round_shield"; kind = shield; hands = 1; motion_set = "shield"; socket = "off_hand"; }
+}

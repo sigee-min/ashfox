@@ -1,13 +1,11 @@
 ashfox 1
 model chibi_ranger{
-import "std/model/rig/chibi" as chibi;
 import "std/model/rig/biped" as biped;
 import "std/model/face/chibi" as chibi_face;
 import "std/model/cosmetic/hair" as hair;
-import "std/model/weapon/bow" as bow;
-import "std/model/motion/archery" as archery;
-import "std/model/motion/platformer" as plat;
-import "std/core/hook/combat" as combat_hook;
+import "std/model/motion/humanoid/locomotion" as loco;
+import "std/model/motion/humanoid/platformer" as plat;
+import "std/model/motion/humanoid/bow" as bow_anim;
 surface contract ChibiRangerSkin{
 chart skirt box{coverage=opaque;}
 chart tunic box{coverage=opaque;}
@@ -17,6 +15,7 @@ chart scarf box{coverage=opaque;}
 chart head box{coverage=opaque;}
 chart ear box{coverage=opaque;}
 chart arm box{coverage=opaque;}
+chart forearm box{coverage=opaque;}
 chart leg box{coverage=opaque;}
 chart boot box{coverage=opaque;}
 material=double;
@@ -45,7 +44,8 @@ chart strap flat{coverage=011111111111111111111111111111111111111111111110;fill=
 chart scarf box{fill=scarf_red;roughness=0.86;grain=cloth;pattern border{paint=gold;width=1px;edges=bottom;}pattern ao{strength=0.35;radius=0.6u;}}
 chart head box{fill=skin;roughness=0.76;grain=none;pattern border{paint=skin_shade;width=1px;edges=bottom;}pattern ao{strength=0.22;radius=0.6u;}face south{pattern border{paint=hair_amber;width=10px;edges=top;}}face up{pattern border{paint=hair_amber;width=10px;edges=all;}}}
 chart ear box{fill=skin_shade;roughness=0.76;grain=none;pattern ao{strength=0.20;radius=0.4u;}}
-chart arm box{fill=forest;roughness=0.84;grain=cloth;pattern gradient{to=forest_dark;axis=y;space=local;soft=0.25;}pattern border{paint=leather;width=1px;edges=bottom;}face north{stamp cuff_glove{at=(0px,9px);protect=true;}}}
+chart arm box{fill=forest;roughness=0.84;grain=cloth;pattern gradient{to=forest_dark;axis=y;space=local;soft=0.25;}pattern border{paint=leather;width=1px;edges=bottom;}}
+chart forearm box{fill=forest;roughness=0.84;grain=cloth;pattern gradient{to=forest_dark;axis=y;space=local;soft=0.25;}pattern border{paint=leather;width=1px;edges=bottom;}face north{stamp cuff_glove{at=(0px,4px);protect=true;}}}
 chart leg box{fill=leather;roughness=0.80;grain=soft;pattern gradient{to=forest_dark;axis=y;space=local;soft=0.25;}pattern ao{strength=0.35;radius=0.6u;}}
 chart boot box{fill=leather;roughness=0.78;grain=clustered;pattern border{paint=gold;width=1px;edges=top;}pattern ao{strength=0.28;radius=0.5u;}}
 tone painterly;
@@ -71,87 +71,88 @@ chart strand flat{coverage=11111111111111111111111111111111111111111111111111111
 tone painterly;
 }
 }
-surface bow_skin:bow.ShortBowSurface{
-material=double;
-texture atlas{
-density=2;atlas=(128px,128px);background=void;background_alpha=255;
-palette{
-void=#241914;
-yew=(#5e3b24,#825334,#a36c47);
-grip=(#402b1d,#593b29,#755038);
-horn=(#8a7d65,#b0a284,#d6c9ab);
-cord=(#9e9686,#c4baa8,#ebe4d5);
-fletch_red=(#962e34,#bd3c44,#de545d);
-iron=(#586270,#798496,#aebacc);
-}
-chart grip box{fill=grip;roughness=0.78;grain=cloth;pattern border{paint=horn;width=1px;edges=all;}}
-chart riser box{fill=yew;roughness=0.68;grain=wood;pattern border{paint=grip;width=1px;edges=bottom;}pattern ao{strength=0.25;radius=0.4u;}}
-chart limb box{fill=yew;roughness=0.66;grain=wood;pattern gradient{to=grip;axis=y;space=local;soft=0.25;}pattern border{paint=horn;width=1px;edges=top;}}
-chart tip box{fill=horn;roughness=0.36;grain=none;pattern border{paint=yew;width=1px;edges=bottom;}}
-chart string box{fill=cord;roughness=0.84;grain=soft;pattern border{paint=horn;width=1px;edges=top;}}
-chart shaft box{fill=yew;roughness=0.68;grain=wood;pattern border{paint=iron;width=1px;edges=top;}}
-chart fletch box{fill=fletch_red;roughness=0.84;grain=cloth;pattern border{paint=cord;width=1px;edges=bottom;}}
-chart head box{fill=iron;roughness=0.24;metallic=0.88;grain=brushed;pattern border{paint=yew;width=1px;edges=bottom;}}
-tone painterly;
-}
-}
 component RangerBody{
-requires rig skeleton:chibi.ChibiRig;
+requires rig skeleton:biped.BipedRig;
 requires surface skin:ChibiRangerSkin;
 requires surface eyes:chibi_face.ChibiEyes;
 requires surface mouth:chibi_face.ChibiMouth;
-provides socket hair_mount:chibi.HairSocket capacity=one;
-provides socket bow_hand:biped.HandGrip capacity=one;
+provides socket hair_mount:biped.HeadMount capacity=one;
 bind bone root to skeleton.root;
 bind bone pelvis to skeleton.pelvis;
-bind bone torso to skeleton.torso;
+bind bone spine to skeleton.spine;
+bind bone chest to skeleton.chest;
+bind bone neck to skeleton.neck;
 bind bone head to skeleton.head;
 bind bone left_arm to skeleton.left_arm;
+bind bone left_forearm to skeleton.left_forearm;
+bind bone left_hand to skeleton.left_hand;
 bind bone right_arm to skeleton.right_arm;
+bind bone right_forearm to skeleton.right_forearm;
+bind bone right_hand to skeleton.right_hand;
 bind bone weapon to skeleton.weapon;
 bind bone left_leg to skeleton.left_leg;
+bind bone left_shin to skeleton.left_shin;
+bind bone left_foot to skeleton.left_foot;
 bind bone right_leg to skeleton.right_leg;
+bind bone right_shin to skeleton.right_shin;
+bind bone right_foot to skeleton.right_foot;
 bind socket hair_mount to bone head{frame{origin=(0u,9.8u,0u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}}
-bind socket bow_hand to bone left_arm{frame{origin=(-1.5u,-3.1u,-1.6u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}}
 geometry{
 bone root{
 bone pelvis{
 taper tunic_skirt{origin=(-4u,5.0u,-2.5u);size=(8u,2u,5u);top_scale=(0.94,0.94);axis=y;surface=skin.skirt;}
 cube belt{origin=(-4.5u,6.9u,-3u);size=(9u,2u,6u);surface=skin.belt;}
 plane satchel_strap{origin=(-3u,4.2u,-2.6u);size=(3u,4u);u_axis=(1u,0u,0u);v_axis=(0u,1u,0u);surface=skin.strap;}
-bone torso{
+bone spine{
+bone chest{
 taper chest{origin=(-4u,8.8u,-2.5u);size=(8u,6u,5u);top_scale=(0.98,0.98);axis=y;surface=skin.tunic;}
 cube scarf_collar{origin=(-4.5u,13.7u,-3u);size=(9u,2u,6u);surface=skin.scarf;}
+bone neck{
 bone head{
 cube skull{origin=(-5u,15u,-5u);size=(10u,10u,10u);surface=skin.head;}
-expression_slot face_eyes{origin=(3u,18.4u,-5.06u);size=(6u,4u);u_axis=(-1u,0u,0u);v_axis=(0u,1u,0u);neutral=eyes.neutral;blink=eyes.blink;happy=eyes.happy;fierce=eyes.fierce;hurt=eyes.hurt;}
-expression_slot face_mouth{origin=(2u,17.2u,-5.06u);size=(4u,2u);u_axis=(-1u,0u,0u);v_axis=(0u,1u,0u);neutral=mouth.neutral;happy=mouth.happy;shout=mouth.shout;hurt=mouth.hurt;}
-cube ear_l{origin=(-5.6u,18u,-1u);size=(1u,2u,2u);mirror_x=ear_r;surface=skin.ear;}
+expression_slot face_eyes{origin=(3u,17.6u,-5.06u);size=(6u,4u);u_axis=(-1u,0u,0u);v_axis=(0u,1u,0u);neutral=eyes.neutral;blink=eyes.blink;happy=eyes.happy;fierce=eyes.fierce;hurt=eyes.hurt;}
+expression_slot face_mouth{origin=(2u,15.6u,-5.06u);size=(4u,2u);u_axis=(-1u,0u,0u);v_axis=(0u,1u,0u);neutral=mouth.neutral;happy=mouth.happy;shout=mouth.shout;hurt=mouth.hurt;}
+cube ear_l{origin=(-5.6u,17.6u,-1u);size=(1u,2u,2u);mirror_x=ear_r;surface=skin.ear;}
+}
 }
 bone left_arm{
-taper arm_l{origin=(-7u,8.5u,-1.5u);size=(3u,6u,3u);top_scale=(0.95,0.95);axis=y;surface=skin.arm;}
+taper arm_l{origin=(-6.5u,11.5u,-1.5u);size=(3u,3u,3u);top_scale=(0.96,0.96);axis=y;surface=skin.arm;}
+bone left_forearm{
+taper forearm_l{origin=(-6.5u,8.5u,-1.5u);size=(3u,3u,3u);top_scale=(0.95,0.95);axis=y;surface=skin.forearm;}
+bone left_hand{}
+}
 }
 bone right_arm{
-taper arm_r{origin=(4u,8.5u,-1.5u);size=(3u,6u,3u);top_scale=(0.95,0.95);axis=y;surface=skin.arm;}
-bone weapon{}
+taper arm_r{origin=(3.5u,11.5u,-1.5u);size=(3u,3u,3u);top_scale=(0.96,0.96);axis=y;surface=skin.arm;}
+bone right_forearm{
+taper forearm_r{origin=(3.5u,8.5u,-1.5u);size=(3u,3u,3u);top_scale=(0.95,0.95);axis=y;surface=skin.forearm;}
+bone right_hand{bone weapon{}}
+}
+}
 }
 }
 bone left_leg{
 taper leg_l{origin=(-3.6u,2.8u,-1.5u);size=(3u,3u,3u);top_scale=(0.96,0.96);axis=y;surface=skin.leg;}
+bone left_shin{
 cube boot_l{origin=(-3.8u,0u,-2.1u);size=(3u,3u,4u);surface=skin.boot;}
+bone left_foot{}
+}
 }
 bone right_leg{
 taper leg_r{origin=(0.6u,2.8u,-1.5u);size=(3u,3u,3u);top_scale=(0.96,0.96);axis=y;surface=skin.leg;}
+bone right_shin{
 cube boot_r{origin=(0.8u,0u,-2.1u);size=(3u,3u,4u);surface=skin.boot;}
+bone right_foot{}
 }
 }
 }
 }
 }
-motion idle for chibi.ChibiRig{
+}
+motion idle for biped.BipedRig{
 duration=2.0s;fps=24;loop=loop;rest_relative=true;
 track pelvis.position{key 0s=(0u,0u,0u)smooth;key 1.0s=(0u,-0.5u,0u)ease_in_out;key 2.0s=(0u,0u,0u)smooth;}
-track torso.rotation{key 0s=(0deg,0deg,0deg)smooth;key 1.0s=(3deg,-4deg,0deg)ease_in_out;key 2.0s=(0deg,0deg,0deg)smooth;}
+track chest.rotation{key 0s=(0deg,0deg,0deg)smooth;key 1.0s=(3deg,-4deg,0deg)ease_in_out;key 2.0s=(0deg,0deg,0deg)smooth;}
 track head.rotation{key 0s=(0deg,0deg,0deg)smooth;key 1.0s=(-3deg,6deg,0deg)ease_in_out;key 2.0s=(0deg,0deg,0deg)smooth;}
 track left_arm.rotation{key 0s=(22deg,0deg,12deg)smooth;key 1.0s=(26deg,0deg,14deg)ease_in_out;key 2.0s=(22deg,0deg,12deg)smooth;}
 track right_arm.rotation{key 0s=(8deg,0deg,-8deg)smooth;key 1.0s=(12deg,0deg,-10deg)ease_in_out;key 2.0s=(8deg,0deg,-8deg)smooth;}
@@ -159,54 +160,10 @@ expression face_eyes{at 0s=neutral;at 1.20s..1.32s=blink;}
 expression face_mouth{at 0s=neutral;}
 cue 0.5s sound "footsteps" at foot_l;
 }
-motion jump_rise for chibi.ChibiRig{
-duration=0.45s;fps=30;loop=hold_on_last_frame;rest_relative=true;
-track pelvis.position{key 0s=(0u,-1.5u,0u)ease_out;key 0.12s=(0u,1.5u,0u)ease_out;key 0.45s=(0u,2.2u,0u)smooth;}
-track torso.rotation{key 0s=(-12deg,0deg,0deg)ease_out;key 0.15s=(6deg,0deg,0deg)ease_out;key 0.45s=(-4deg,0deg,0deg)smooth;}
-track head.rotation{key 0s=(8deg,0deg,0deg)ease_out;key 0.2s=(-8deg,0deg,0deg)smooth;key 0.45s=(0deg,0deg,0deg)smooth;}
-track left_arm.rotation{key 0s=(52deg,0deg,6deg)ease_out;key 0.18s=(78deg,0deg,10deg)ease_out;key 0.45s=(72deg,0deg,8deg)smooth;}
-track right_arm.rotation{key 0s=(-25deg,0deg,10deg)ease_out;key 0.18s=(135deg,0deg,18deg)ease_out;key 0.45s=(120deg,0deg,16deg)smooth;}
-track left_leg.rotation{key 0s=(32deg,0deg,0deg)ease_out;key 0.15s=(-18deg,0deg,0deg)ease_out;key 0.45s=(35deg,0deg,0deg)smooth;}
-track right_leg.rotation{key 0s=(32deg,0deg,0deg)ease_out;key 0.15s=(-24deg,0deg,0deg)ease_out;key 0.45s=(-15deg,0deg,0deg)smooth;}
-}
-motion fall_loop for chibi.ChibiRig{
-duration=0.8s;fps=24;loop=loop;rest_relative=true;
-track pelvis.position{key 0s=(0u,0u,0u)catmullrom;key 0.4s=(0u,0.5u,0u)catmullrom;key 0.8s=(0u,0u,0u)catmullrom;}
-track torso.rotation{key 0s=(8deg,0deg,-3deg)catmullrom;key 0.4s=(12deg,0deg,3deg)catmullrom;key 0.8s=(8deg,0deg,-3deg)catmullrom;}
-track head.rotation{key 0s=(-12deg,0deg,0deg)catmullrom;key 0.4s=(-16deg,0deg,0deg)catmullrom;key 0.8s=(-12deg,0deg,0deg)catmullrom;}
-track left_arm.rotation{key 0s=(52deg,18deg,0deg)catmullrom;key 0.4s=(60deg,22deg,0deg)catmullrom;key 0.8s=(52deg,18deg,0deg)catmullrom;}
-track right_arm.rotation{key 0s=(45deg,0deg,130deg)catmullrom;key 0.4s=(30deg,0deg,110deg)catmullrom;key 0.8s=(45deg,0deg,130deg)catmullrom;}
-track left_leg.rotation{key 0s=(28deg,0deg,-6deg)catmullrom;key 0.4s=(-14deg,0deg,-6deg)catmullrom;key 0.8s=(28deg,0deg,-6deg)catmullrom;}
-track right_leg.rotation{key 0s=(-14deg,0deg,6deg)catmullrom;key 0.4s=(28deg,0deg,6deg)catmullrom;key 0.8s=(-14deg,0deg,6deg)catmullrom;}
-}
-motion land_squash for chibi.ChibiRig{
-duration=0.4s;fps=30;loop=once;rest_relative=true;
-track pelvis.position{key 0s=(0u,0u,0u)snap;key 0.1s=(0u,-2.2u,0u)ease_out;key 0.28s=(0u,0.4u,0u)smooth;key 0.4s=(0u,0u,0u)smooth;}
-track pelvis.scale{key 0s=(1,1,1)snap;key 0.1s=(1.18,0.78,1.18)ease_out;key 0.28s=(0.96,1.06,0.96)smooth;key 0.4s=(1,1,1)smooth;}
-track torso.rotation{key 0s=(0deg,0deg,0deg)snap;key 0.1s=(-22deg,0deg,0deg)ease_out;key 0.4s=(0deg,0deg,0deg)smooth;}
-track head.rotation{key 0s=(0deg,0deg,0deg)snap;key 0.12s=(14deg,0deg,0deg)ease_out;key 0.4s=(0deg,0deg,0deg)smooth;}
-track left_arm.rotation{key 0s=(52deg,0deg,6deg)snap;key 0.1s=(36deg,0deg,10deg)ease_out;key 0.4s=(52deg,0deg,6deg)smooth;}
-track right_arm.rotation{key 0s=(0deg,0deg,0deg)snap;key 0.1s=(25deg,0deg,34deg)ease_out;key 0.4s=(0deg,0deg,0deg)smooth;}
-track left_leg.rotation{key 0s=(0deg,0deg,0deg)snap;key 0.1s=(24deg,0deg,-8deg)ease_out;key 0.4s=(0deg,0deg,0deg)smooth;}
-track right_leg.rotation{key 0s=(0deg,0deg,0deg)snap;key 0.1s=(24deg,0deg,8deg)ease_out;key 0.4s=(0deg,0deg,0deg)smooth;}
-}
-motion ladder_climb for chibi.ChibiRig{
-duration=0.8s;fps=24;loop=loop;rest_relative=true;
-track pelvis.position{key 0s=(0u,0u,0.5u)catmullrom;key 0.2s=(0u,0.8u,0.5u)catmullrom;key 0.4s=(0u,0u,0.5u)catmullrom;key 0.6s=(0u,0.8u,0.5u)catmullrom;key 0.8s=(0u,0u,0.5u)catmullrom;}
-track torso.rotation{key 0s=(-8deg,-6deg,2deg)catmullrom;key 0.4s=(-8deg,6deg,-2deg)catmullrom;key 0.8s=(-8deg,-6deg,2deg)catmullrom;}
-track head.rotation{key 0s=(14deg,0deg,0deg)linear;key 0.8s=(14deg,0deg,0deg)linear;}
-track left_arm.rotation{key 0s=(78deg,0deg,8deg)catmullrom;key 0.4s=(52deg,0deg,8deg)catmullrom;key 0.8s=(78deg,0deg,8deg)catmullrom;}
-track right_arm.rotation{key 0s=(55deg,0deg,8deg)catmullrom;key 0.4s=(145deg,0deg,8deg)catmullrom;key 0.8s=(55deg,0deg,8deg)catmullrom;}
-track left_leg.rotation{key 0s=(50deg,0deg,-4deg)catmullrom;key 0.4s=(8deg,0deg,-4deg)catmullrom;key 0.8s=(50deg,0deg,-4deg)catmullrom;}
-track right_leg.rotation{key 0s=(8deg,0deg,4deg)catmullrom;key 0.4s=(50deg,0deg,4deg)catmullrom;key 0.8s=(8deg,0deg,4deg)catmullrom;}
-}
 settings{density=16;forward=north;profile=creature;}
-skeleton=chibi.ChibiSkeleton;
-motions=[idle,jump_rise,plat.double_jump,fall_loop,land_squash,ladder_climb,archery.chibi_bow_draw,archery.chibi_bow_release];
-use RangerBody as ranger{skeleton=chibi.ChibiRig;skin=ranger_skin;eyes=chibi_face.chibi_eyes_bright;mouth=chibi_face.chibi_mouth_warm;}
+skeleton=biped.ChibiBipedSkeleton;
+motions=[idle,loco.biped_walk,loco.biped_run,plat.biped_jump_rise,plat.biped_double_jump,plat.biped_fall_loop,plat.biped_land_squash,plat.biped_ladder_climb,bow_anim.biped_bow_draw,bow_anim.biped_bow_release];
+use RangerBody as ranger{skeleton=biped.BipedRig;skin=ranger_skin;eyes=chibi_face.chibi_eyes_bright;mouth=chibi_face.chibi_mouth_warm;}
 use hair.PonytailHair as ponytail{skin=hair_skin;}
-use bow.ShortBow as short_bow{skin=bow_skin;}
 connect ranger.hair_mount -> ponytail.mount;
-connect ranger.bow_hand -> short_bow.grip;
-anchor arrow_muzzle:combat_hook.ProjectileMuzzle{bone=left_arm;at=(-1u,-4.5u,-3u);projectile_id="ashfox:oak_arrow";speed=34.0;sfx="ashfox:bow_twang";}
 }

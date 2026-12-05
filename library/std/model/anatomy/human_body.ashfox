@@ -133,7 +133,7 @@ size=(7u *head_scale,1u *head_scale,7u *head_scale);
 surface=skin.jaw;
 }
 cube brow_ridge{
-origin=(-3.5u *head_scale,29.8u,-4.25u *head_scale);
+origin=(-3.5u *head_scale,28.8u,-4.18u *head_scale);
 size=(7u *head_scale,1u *head_scale,1u *head_scale);
 surface=skin.brow;
 }
@@ -144,7 +144,7 @@ mirror_x=ear_r;
 surface=skin.ear;
 }
 expression_slot face{
-origin=(3u *head_scale,25.8u,-4.06u *head_scale);
+origin=(3u *head_scale,24.6u,-4.06u *head_scale);
 size=(6u *head_scale,4u *head_scale);
 u_axis=(-1u,0u,0u);
 v_axis=(0u,1u,0u);

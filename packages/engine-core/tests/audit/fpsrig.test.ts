@@ -142,20 +142,32 @@ if (tacticalRes.ok && tacticalRes.products[0]?.kind === 'model') {
 }
 
 // 2. Third-person biped with uncoupled left_arm hanging down fails two_handed_firearm_grip
-const uncoupledBiped = fs
-  .readFileSync(path.join(repoRoot, 'showcase/assets/models/coop_medic.ashfox'), 'utf8')
-  .replace('  import "std/model/motion/firearm" as fm;\n', '')
-  .replace('  import "std/model/motion/survivor_coop" as coop;\n', '')
-  .replace(
-    'motions = [fm.biped_rifle_idle, fm.biped_rifle_walk, fm.biped_rifle_aim, coop.incap_crawl, coop.revive_help, field_triage];',
-    `motion bad_rifle_hold for biped.BipedRig {
+const withBakedHandguard = (src: string): string =>
+  src
+    .replace(/hair_bang/g, 'handguard')
+    .replace(/cube bang_c\{[^\n]+\n/, '')
+    .replace(/cube bang_l\{[^\n]+\n/, '')
+    .replace(
+      'bone weapon{}',
+      'bone weapon{cube handguard{origin=(4u,11u,-12u);size=(2u,2u,7u);surface=skin.handguard;}}',
+    );
+
+const uncoupledBiped = withBakedHandguard(
+  fs
+    .readFileSync(path.join(repoRoot, 'showcase/assets/models/coop_medic.ashfox'), 'utf8')
+    .replace('import "std/model/motion/humanoid/rifle" as rifle_anim;\n', '')
+    .replace('import "std/model/motion/humanoid/gesture" as gest;\n', '')
+    .replace('import "std/model/motion/humanoid/locomotion" as loco;\n', ''),
+).replace(
+  '  motions = [loco.biped_idle, loco.biped_walk, rifle_anim.biped_rifle_idle, rifle_anim.biped_rifle_walk, rifle_anim.biped_rifle_aim, gest.incap_crawl, gest.revive_help, field_triage];',
+  `motion bad_rifle_hold for biped.BipedRig {
       duration = 1.0s; fps = 24; loop = loop; rest_relative = true;
       track right_arm.rotation { key 0s = (48deg, 0deg, -20deg) linear; key 1.0s = (48deg, 0deg, -20deg) linear; }
       track weapon.rotation { key 0s = (-46deg, 24deg, 12deg) linear; key 1.0s = (-46deg, 24deg, 12deg) linear; }
       track left_arm.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 1.0s = (0deg, 0deg, 0deg) linear; }
     }
     motions = [bad_rifle_hold, field_triage];`,
-  );
+);
 const badBipedRep = compileAndAudit(uncoupledBiped, 'coop_medic', 'coop_medic.ashfox');
 assert.equal(badBipedRep.hardGates.find((g) => g.id === 'two_handed_firearm_grip')?.passed, false);
 
@@ -393,16 +405,19 @@ ${coopImport}  ${armsSurface}
 }
 
 // 7. Static third-person biped without stance clips still checks rest-pose left_arm reach
-const staticBiped = fs
-  .readFileSync(path.join(repoRoot, 'showcase/assets/models/coop_medic.ashfox'), 'utf8')
-  .replace('  import "std/model/motion/firearm" as fm;\n', '')
-  .replace('  import "std/model/motion/survivor_coop" as coop;\n', '')
+const staticBiped = withBakedHandguard(
+  fs
+    .readFileSync(path.join(repoRoot, 'showcase/assets/models/coop_medic.ashfox'), 'utf8')
+    .replace('import "std/model/motion/humanoid/rifle" as rifle_anim;\n', '')
+    .replace('import "std/model/motion/humanoid/gesture" as gest;\n', '')
+    .replace('import "std/model/motion/humanoid/locomotion" as loco;\n', ''),
+)
   .replace(
     /  motion field_triage[\s\S]*?sound "medkit_(?:zip|use)" at (?:torso|chest);\n  \}\n/,
     '',
   )
   .replace(
-    '  motions = [fm.biped_rifle_idle, fm.biped_rifle_walk, fm.biped_rifle_aim, coop.incap_crawl, coop.revive_help, field_triage];\n',
+    '  motions = [loco.biped_idle, loco.biped_walk, rifle_anim.biped_rifle_idle, rifle_anim.biped_rifle_walk, rifle_anim.biped_rifle_aim, gest.incap_crawl, gest.revive_help, field_triage];\n',
     '',
   );
 const staticBipedRep = compileAndAudit(staticBiped, 'coop_medic', 'coop_medic.ashfox');

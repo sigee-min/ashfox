@@ -21,7 +21,7 @@ import {
 } from './spatialFixes';
 import type { TelemetrySummary } from './telemetrySum';
 import { evaluateVehicleCabinGates } from './vehicleCabin';
-import { evaluateHandheldGripGate } from './weaponGrip';
+import { evaluateHandheldGripGate, evaluateNoBakedHandheldWeaponsGate } from './weaponGrip';
 
 const structuralGate = (
   profile: AssetQualityProfile,
@@ -213,12 +213,33 @@ const findCreatureBasePlate = (
   return null;
 };
 
+const isGripMountedProp = (
+  profile: AssetQualityProfile,
+  rawTelemetry?: AssetAuthoringTelemetry,
+): boolean => {
+  if (profile !== 'prop') return false;
+  return Boolean(
+    rawTelemetry?.anchors?.some((a) => a.id === 'grip') ||
+    rawTelemetry?.rigSockets?.some((s) => s.id === 'grip' || s.contract === 'HandGrip'),
+  );
+};
+
 const groundContactGate = (
   profile: AssetQualityProfile,
   scene: AuditSceneGeometry,
   grounded: boolean,
   restWorld: ReadonlyMap<string, PosedTransform>,
+  rawTelemetry?: AssetAuthoringTelemetry,
 ): AuditGateResult => {
+  if (isGripMountedProp(profile, rawTelemetry)) {
+    return {
+      id: 'ground_contact',
+      passed: true,
+      message: 'Grip-mounted equipment prop centered at hand grip frame.',
+      targets: [],
+      fix: '',
+    };
+  }
   const plate = grounded ? findCreatureBasePlate(profile, scene) : null;
   if (plate) {
     const hint = `Remove flat pedestal base plate "${plate.nodeId}" and seat feet directly at Y = 0.`;
@@ -249,6 +270,7 @@ const spatialGates = (
   profile: AssetQualityProfile,
   scene: AuditSceneGeometry,
   restWorld: ReadonlyMap<string, PosedTransform>,
+  rawTelemetry?: AssetAuthoringTelemetry,
 ): readonly AuditGateResult[] => {
   const floating = findFloatingComponents(scene.obbs, 0.15);
   const buried = findBuriedCubes(scene.obbs);
@@ -260,7 +282,7 @@ const spatialGates = (
     buried.length > 0 ? buildBuriedSuggestedFix(scene.obbs, buried, restWorld) : undefined;
   return [
     visibleGeometryGate(scene, hasVisible),
-    groundContactGate(profile, scene, grounded, restWorld),
+    groundContactGate(profile, scene, grounded, restWorld, rawTelemetry),
     {
       id: 'no_disconnected_floating_parts',
       passed: floating.length === 0,
@@ -385,10 +407,11 @@ export const evaluateHardGates = (
 ): readonly AuditGateResult[] => {
   const restWorld = poseBonesAt(model.scene.nodes, new Map(), 0);
   return [
-    ...spatialGates(profile, scene, restWorld),
+    ...spatialGates(profile, scene, restWorld, rawTelemetry),
     expressionEyeSizeGate(model, scene),
     expressionNaturalEyeGate(model, scene),
     evaluateHandheldGripGate(model, scene, rawTelemetry),
+    evaluateNoBakedHandheldWeaponsGate(model, scene, rawTelemetry),
     ...evaluateFpsRigGates(model, scene),
     ...evaluateVehicleCabinGates(model, scene, rawTelemetry),
     evaluateJointIntegrityGate(model, scene, rawTelemetry),

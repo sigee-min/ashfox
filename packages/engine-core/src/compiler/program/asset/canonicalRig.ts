@@ -10,6 +10,7 @@ import type { AssetExactNumber } from './value/contract';
 import { lowerBones } from './canonicalBones';
 import { bakeInstantiatedMotion, shouldUseMotionBake } from './canonicalBake';
 import { lowerChannel, lowerStaticChannels, type MotionTiming } from './canonicalChannels';
+import { retargetHumanoidClip } from '../../../animation/retarget';
 import { compareDiagnostics } from './diagnostics';
 import {
   MAX_MOTION_FRAMES,
@@ -150,18 +151,12 @@ const buildStaticMotionClip = (
   });
 };
 
-const lowerMotion = (
-  ir: InstantiatedAssetIr,
-  bones: readonly BoneNode[],
-  motion: InstantiatedMotion,
-  semanticToId: ReadonlyMap<string, string>,
+const resolveMotionClipId = (
+  symbol: InstantiatedMotion['symbol'],
+  location: Location,
   seenIds: Map<string, string>,
   diagnostics: AssetDiagnostic[],
-  expressionSpecsByClipId: Record<string, readonly ExpressionMotionSlotSpec[]>,
-): AnimationClip | null => {
-  const initialDiagnostics = diagnostics.length;
-  const location = motionLocation(motion);
-  const symbol = motion.symbol;
+): string | null => {
   if (
     typeof symbol.key !== 'string' ||
     symbol.key.length === 0 ||
@@ -178,37 +173,60 @@ const lowerMotion = (
     return null;
   }
   const clipId = hashId('clip', symbol.key);
-  if (!registerId(seenIds, clipId, symbol.key, location, 'clip', diagnostics)) return null;
-  const timing = readMotionTiming(motion, location, diagnostics);
-  if (timing === null) return null;
+  return registerId(seenIds, clipId, symbol.key, location, 'clip', diagnostics) ? clipId : null;
+};
+
+const lowerMotion = (
+  ir: InstantiatedAssetIr,
+  bones: readonly BoneNode[],
+  motion: InstantiatedMotion,
+  semanticToId: ReadonlyMap<string, string>,
+  seenIds: Map<string, string>,
+  diagnostics: AssetDiagnostic[],
+  expressionSpecsByClipId: Record<string, readonly ExpressionMotionSlotSpec[]>,
+): AnimationClip | null => {
+  const initialDiagnostics = diagnostics.length;
+  const location = motionLocation(motion);
+  const clipId = resolveMotionClipId(motion.symbol, location, seenIds, diagnostics);
+  const timing = clipId === null ? null : readMotionTiming(motion, location, diagnostics);
+  if (clipId === null || timing === null) return null;
   const exprSpecs = lowerMotionExpressions(motion, location, diagnostics);
   if (exprSpecs.length > 0) expressionSpecsByClipId[clipId] = exprSpecs;
-  if (shouldUseMotionBake(motion)) {
-    const baked = bakeInstantiatedMotion(
-      ir,
-      bones,
-      motion,
-      clipId,
-      timing.duration,
-      timing.fps,
-      timing.loop,
-      semanticToId,
-      seenIds,
-      diagnostics,
-      (c) => lowerChannel(c, symbol.key, timing, location.path, semanticToId, seenIds, diagnostics),
-    );
-    return diagnostics.length !== initialDiagnostics ? null : baked;
-  }
-  return buildStaticMotionClip(
-    motion,
-    clipId,
-    timing,
-    location,
-    semanticToId,
-    seenIds,
-    diagnostics,
-    initialDiagnostics,
-  );
+  const clip = shouldUseMotionBake(motion)
+    ? bakeInstantiatedMotion(
+        ir,
+        bones,
+        motion,
+        clipId,
+        timing.duration,
+        timing.fps,
+        timing.loop,
+        semanticToId,
+        seenIds,
+        diagnostics,
+        (c) =>
+          lowerChannel(
+            c,
+            motion.symbol.key,
+            timing,
+            location.path,
+            semanticToId,
+            seenIds,
+            diagnostics,
+          ),
+      )
+    : buildStaticMotionClip(
+        motion,
+        clipId,
+        timing,
+        location,
+        semanticToId,
+        seenIds,
+        diagnostics,
+        initialDiagnostics,
+      );
+  if (diagnostics.length !== initialDiagnostics || clip === null) return null;
+  return retargetHumanoidClip(clip, bones, semanticToId, ir.rig.name);
 };
 
 /** Lower the canonical skeleton and its already-retargeted rest-space relative motions. */

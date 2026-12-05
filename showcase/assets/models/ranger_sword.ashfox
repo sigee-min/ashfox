@@ -1,0 +1,54 @@
+ashfox 1
+model ranger_sword {
+  import "std/model/prop/weapon" as wpn;
+  import "std/core/hook/combat" as combat_hook;
+
+  surface contract RangerSwordSurface {
+    chart pommel box { coverage = opaque; }
+    chart grip box { coverage = opaque; }
+    chart guard box { coverage = opaque; }
+    chart blade box { coverage = opaque; }
+    chart tip box { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface blade_skin: RangerSwordSurface {
+    material = opaque;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette {
+        void = #22262e;
+        steel = (#8693a3, #b6c3d4, #e6effa);
+        brass = (#9e7328, #d4a13f, #fad575);
+        leather = (#5c3b26, #784f34, #966645);
+      }
+      chart pommel box { fill = brass; roughness = 0.24; metallic = 0.90; grain = brushed; pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.16; radius = 0.4u; } }
+      chart grip box { fill = leather; roughness = 0.78; grain = clustered; pattern border { paint = brass; width = 1px; edges = all; } pattern ao { strength = 0.32; radius = 0.4u; } }
+      chart guard box { fill = brass; roughness = 0.24; metallic = 0.90; grain = brushed; pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.4u; } }
+      chart blade box { fill = steel; roughness = 0.20; metallic = 0.92; grain = brushed; pattern gradient { to = brass; axis = y; space = model; soft = 0.35; } pattern border { paint = brass; width = 1px; edges = bottom; } pattern ao { strength = 0.30; radius = 0.4u; } }
+      chart tip box { fill = steel; roughness = 0.18; metallic = 0.94; grain = none; pattern gradient { to = brass; axis = y; space = model; soft = 0.25; } pattern ao { strength = 0.30; radius = 0.4u; } }
+      tone painterly;
+    }
+  }
+
+  component RangerSwordBody {
+    requires rig skeleton: wpn.GripPropRig;
+    requires surface skin: RangerSwordSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube pommel { origin = (-1u, -1u, 1.5u); size = (2u, 2u, 2u); surface = skin.pommel; }
+        cube hilt { origin = (-1u, -1u, -2.5u); size = (2u, 2u, 4u); surface = skin.grip; }
+        cube guard { origin = (-2.5u, -1.5u, -3.2u); size = (5u, 3u, 1u); surface = skin.guard; }
+        cube blade { origin = (-1u, -1u, -13.2u); size = (2u, 2u, 10u); surface = skin.blade; }
+        taper blade_tip { origin = (-1u, -1u, -15.2u); size = (2u, 2u, 2u); top_scale = (0.2, 0.2); axis = z; pivot = (0u, 0u, -14.2u); rotation = (0deg, 180deg, 0deg); surface = skin.tip; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = wpn.GripPropSkeleton;
+  use RangerSwordBody as main { skeleton = wpn.GripPropRig; skin = blade_skin; }
+  anchor tip : combat_hook.WeaponTipAnchor { bone = root; at = (0u, 0u, -15.2u); kind = tip; }
+  meta weapon : combat_hook.WeaponMeta { weapon_id = "ranger_sword"; kind = onehand_melee; hands = 1; motion_set = "onehand_melee"; socket = "main_hand"; }
+}

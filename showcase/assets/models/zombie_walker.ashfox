@@ -1,7 +1,7 @@
 ashfox 1
 model zombie_walker {
   import "std/model/rig/biped" as biped;
-  import "std/model/motion/zombie" as zmotion;
+  import "std/model/motion/humanoid/zombie" as zmotion;
   import "std/core/hook/combat" as combat_hook;
   import "genre_modules/genre_kit" as kit;
   import "genre_modules/genre_skins" as skins;

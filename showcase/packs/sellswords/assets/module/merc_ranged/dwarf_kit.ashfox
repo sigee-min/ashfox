@@ -277,13 +277,20 @@ cube sight{origin=(-0.5u,4.8125u,-12u);size=(1u,1u,2u);surface=skin.sight;}
 }
 }
 }
+export surface contract HandBombSurface{
+chart bomb box{coverage=opaque;}
+chart collar box{coverage=opaque;}
+chart fuse box{coverage=opaque;}
+material=double;
+}
 export component HandBomb{
 requires socket grip: biped.HandGrip;
-requires surface skin: BombGearSurface;
+requires surface skin: HandBombSurface;
 bind socket grip to bone root{frame{origin=(0u,0u,0u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}}
 geometry{
 bone root{
 cube bomb{origin=(-1u,-1.75u,-1.75u);size=(2u,2u,2u);surface=skin.bomb;}
+cube collar_ring{origin=(-0.5u,-0.25u,-2.25u);size=(1u,1u,1u);surface=skin.collar;}
 cube fuse{origin=(-0.5u,-1.25u,-2.625u);size=(1u,1u,1u);pivot=(0u,-0.75u,-1.75u);rotation=(-30deg,0deg,0deg);surface=skin.fuse;}
 }
 }

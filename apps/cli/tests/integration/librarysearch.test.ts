@@ -102,10 +102,10 @@ for (const badArgs of [
   assert.equal(bad.status, 2, `Expected exit 2 for ${badArgs.join(' ')}, got ${bad.status}`);
 }
 
-// 2. Assert 100% of all 211 library/std/ modules are retrievable via targeted search queries.
+// 2. Assert 100% of all 214 library/std/ modules are retrievable via targeted search queries.
 const bundled = loadBundledStdLibrary();
 const descriptors = listVirtualLibraries(bundled);
-assert.equal(descriptors.length, 211, `Expected 211 std modules, found ${descriptors.length}`);
+assert.equal(descriptors.length, 214, `Expected 214 std modules, found ${descriptors.length}`);
 
 for (const desc of descriptors) {
   const byId = searchVirtualLibraries(bundled, desc.id, { limit: 3 });
@@ -126,16 +126,16 @@ for (const desc of descriptors) {
 const AGENT_PROMPTS: readonly (readonly [string, readonly string[]])[] = [
   ['cozy RPG potion', ['sprite/item/potion']],
   ['cozy tavern interior hearth', ['structure/interior/tavern']],
-  ['cozy chibi character rig', ['model/rig/chibi']],
+  ['cozy chibi character rig', ['model/rig/biped']],
   ['storybook pastel town palette', ['core/palette/pastel', 'structure/arch/storybook']],
   ['RPG NPC quest merchant', ['core/hook/npc']],
   ['loot chest drop sparkle', ['core/hook/loot', 'vfx/rpg/drop_sparkle', 'model/prop/container']],
   ['RPG level up celebration', ['vfx/rpg/level_up', 'sound/rpg/level_up']],
   [
     'co-op zombie FPS',
-    ['core/hook/coop', 'model/motion/zombie', 'model/rig/fps_arms', 'sprite/ui/coop_hud'],
+    ['core/hook/coop', 'model/motion/humanoid/zombie', 'model/rig/fps_arms', 'sprite/ui/coop_hud'],
   ],
-  ['zombie shamble locomotion', ['model/motion/zombie']],
+  ['zombie shamble locomotion', ['model/motion/humanoid/zombie']],
   ['zombie horde director saferoom', ['core/hook/director', 'structure/interior/saferoom']],
   ['first person arms weapon mount', ['model/rig/fps_arms']],
   [
@@ -149,9 +149,15 @@ const AGENT_PROMPTS: readonly (readonly [string, readonly string[]])[] = [
   ['plasma bolt energy weapon', ['vfx/weapon/plasma_bolt', 'sound/weapon/energy']],
   ['mech servo walk', ['model/rig/mech', 'model/motion/mech', 'sound/mech/servo']],
   ['energy shield hex break', ['vfx/shield/hex_ripple', 'vfx/shield/shield_break']],
-  ['melee sword slash', ['vfx/melee/slash', 'model/motion/combat', 'sound/combat/blade']],
+  [
+    'melee sword slash',
+    ['vfx/melee/slash', 'model/motion/humanoid/onehand_melee', 'sound/combat/blade'],
+  ],
   ['knight armor shield', ['model/armor/shield', 'model/armor/helm', 'model/armor/cuirass']],
-  ['magic staff cast spell', ['model/weapon/staff', 'model/motion/caster', 'sound/rpg/magic_cast']],
+  [
+    'magic staff cast spell',
+    ['model/weapon/staff', 'model/motion/humanoid/staff', 'sound/rpg/magic_cast'],
+  ],
   ['rain weather storm', ['vfx/weather/rain_sheet', 'sound/weather/storm']],
   ['cobblestone stone tile', ['sprite/tile/stone']],
   ['earth dirt grass tile', ['sprite/tile/earth']],
@@ -178,5 +184,5 @@ for (const [prompt, expectedIds] of AGENT_PROMPTS) {
 }
 
 process.stdout.write(
-  `librarysearch: 211/211 stdlib modules + ${AGENT_PROMPTS.length}/${AGENT_PROMPTS.length} multi-genre prompts passed\n`,
+  `librarysearch: 214/214 stdlib modules + ${AGENT_PROMPTS.length}/${AGENT_PROMPTS.length} multi-genre prompts passed\n`,
 );

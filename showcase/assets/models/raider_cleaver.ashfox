@@ -1,0 +1,28 @@
+ashfox 1
+model raider_cleaver {
+  import "std/model/prop/weapon" as wpn;
+  import "std/core/hook/combat" as combat_hook;
+  import "shared_modules/goblin_kit" as kit;
+  import "shared_modules/goblin_skins" as skins;
+
+  component CleaverBody {
+    requires rig skeleton: wpn.GripPropRig;
+    requires surface skin: kit.RaiderWeaponSkin;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube pommel { origin = (-1.5u, -1.5u, 2.5u); size = (3u, 3u, 2u); surface = skin.pommel; }
+        cube hilt { origin = (-1u, -1u, -2.5u); size = (2u, 2u, 5u); surface = skin.hilt; }
+        cube guard { origin = (-2.5u, -0.5u, -3.5u); size = (5u, 1u, 1u); pivot = (0u, 0u, -3u); rotation = (0deg, 0deg, 22.5deg); surface = skin.guard; }
+        cube blade { origin = (-1u, -1u, -16.5u); size = (2u, 2u, 13u); surface = skin.blade; }
+        wedge blade_tip { origin = (-1u, -1u, -19.5u); size = (2u, 2u, 3u); slope = north; surface = skin.blade_tip; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = wpn.GripPropSkeleton;
+  use CleaverBody as main { skeleton = wpn.GripPropRig; skin = skins.raider_weapon; }
+  anchor tip : combat_hook.WeaponTipAnchor { bone = root; at = (0u, 0u, -19.5u); kind = tip; }
+  meta weapon : combat_hook.WeaponMeta { weapon_id = "raider_cleaver"; kind = onehand_melee; hands = 1; motion_set = "onehand_melee"; socket = "main_hand"; }
+}

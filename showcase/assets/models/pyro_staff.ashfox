@@ -1,0 +1,27 @@
+ashfox 1
+model pyro_staff {
+  import "std/model/prop/weapon" as wpn;
+  import "std/core/hook/combat" as combat_hook;
+  import "shared_modules/goblin_kit" as kit;
+  import "shared_modules/goblin_skins" as skins;
+
+  component PyroStaffBody {
+    requires rig skeleton: wpn.GripPropRig;
+    requires surface skin: kit.PyroStaffSkin;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cylinder staff { origin = (0u, -10u, 0u); radius = 0.9u; radius_top = 1.1u; height = 24u; sides = 8; axis = y; surface = skin.staff; }
+        cube cage { origin = (-2u, 13.5u, -2u); size = (4u, 4u, 4u); surface = skin.cage; }
+        taper flame_crown { origin = (-1.5u, 17.5u, -1.5u); size = (3u, 4u, 3u); top_scale = (0.2, 0.2); axis = y; surface = skin.flame_crown; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = wpn.GripPropSkeleton;
+  use PyroStaffBody as main { skeleton = wpn.GripPropRig; skin = skins.pyro_staff; }
+  anchor offhand_grip : combat_hook.WeaponGripAnchor { bone = root; at = (0u, 5u, 0u); hand = offhand; }
+  anchor muzzle : combat_hook.ProjectileMuzzle { bone = root; at = (0u, 17.5u, -1u); projectile_id = "ashfox:ember_bolt"; speed = 28.0; sfx = "ashfox:fire_loop"; }
+  meta weapon : combat_hook.WeaponMeta { weapon_id = "pyro_staff"; kind = staff; hands = 2; motion_set = "staff"; socket = "main_hand"; }
+}

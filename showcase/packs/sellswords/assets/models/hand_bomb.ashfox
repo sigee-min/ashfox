@@ -1,0 +1,26 @@
+ashfox 1
+model hand_bomb {
+  import "std/model/prop/weapon" as wpn;
+  import "std/core/hook/combat" as combat_hook;
+  import "merc_ranged_modules/dwarf_kit" as kit;
+
+  surface bomb_skin: kit.HandBombSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (64px, 64px); background = void; background_alpha = 0;
+      palette { void = #000000; soot = (#2a2c30, #44474d, #666a72); steel = (#5a636e, #8a94a0, #bcc4ce); brass = (#7d5a26, #b88a3e, #dcb46a); hemp = (#6a5a3a, #94815a, #bfac80); ember = (#7a2a12, #b8481c, #e87a34); }
+      chart bomb box { fill = soot; roughness = 0.58; grain = soft; pattern gradient { to = steel; axis = y; space = local; soft = 0.6; } pattern border { paint = ember; width = 1px; edges = top; } }
+      chart collar box { fill = brass; roughness = 0.30; metallic = 0.86; grain = brushed; pattern border { paint = soot; width = 1px; edges = bottom; } }
+      chart fuse box { fill = hemp; roughness = 0.88; grain = clustered; pattern border { paint = ember; width = 1px; edges = top; } }
+      tone painterly;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = wpn.GripPropSkeleton;
+  use wpn.GripSocketMount as holder { skeleton = wpn.GripPropRig; }
+  use kit.HandBomb as bomb { skin = bomb_skin; }
+  connect holder.mount -> bomb.grip;
+  anchor muzzle : combat_hook.ProjectileMuzzle { bone = root; at = (0u, 0u, -2.5u); projectile_id = "ashfox:powder_bomb"; speed = 20.0; sfx = "ashfox:mortar_thump"; }
+  meta weapon : combat_hook.WeaponMeta { weapon_id = "hand_bomb"; kind = throwable; hands = 1; motion_set = "onehand_melee"; socket = "off_hand"; }
+}

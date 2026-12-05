@@ -47,9 +47,6 @@ model goblin_pyromancer {
   motions = [biped_idle, thrust, goblin_challenge];
 
   use kit.GoblinBody as body { skeleton = biped.BipedRig; skin = skins.pyro_skin; }
-  use kit.PyroGear as staff { skin = skins.pyro_staff; }
-  connect body.gear_hand -> staff.grip;
 
-  anchor fireball_muzzle : combat_hook.ProjectileMuzzle { bone = weapon; at = (0.5u, 17u, -4u); projectile_id = "ashfox:ember_bolt"; speed = 28.0; sfx = "ashfox:fire_loop"; }
   meta caster_ai : combat_hook.CombatStateMeta { aggro_range = 22.0; leash_range = 42.0; attack_cooldown = 1.8s; }
 }

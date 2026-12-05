@@ -1,0 +1,16 @@
+ashfox 1
+model goblin_bow {
+  import "std/model/prop/weapon" as wpn;
+  import "std/core/hook/combat" as combat_hook;
+  import "shared_modules/goblin_archer_kit" as ak;
+  import "shared_modules/goblin_archer_skins" as ask;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = wpn.GripPropSkeleton;
+  use wpn.GripSocketMount as holder { skeleton = wpn.GripPropRig; }
+  use ak.GoblinBow(draw_scale = 1.1) as bow { skin = ask.sinew_bow; }
+  connect holder.mount -> bow.grip;
+  anchor offhand_grip : combat_hook.WeaponGripAnchor { bone = root; at = (0u, 0u, 2.5u); hand = offhand; }
+  anchor muzzle : combat_hook.ProjectileMuzzle { bone = root; at = (0u, 0u, -4u); projectile_id = "ashfox:goblin_arrow"; speed = 34.0; spread_deg = 4deg; gravity = 9.8; sfx = "ashfox:bow_release"; }
+  meta weapon : combat_hook.WeaponMeta { weapon_id = "goblin_bow"; kind = bow; hands = 2; motion_set = "bow"; socket = "off_hand"; }
+}

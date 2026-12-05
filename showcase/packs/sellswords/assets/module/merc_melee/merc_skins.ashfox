@@ -68,14 +68,14 @@ module merc_skins {
     texture atlas {
       density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
       palette { void = #1d1f24; ash = (#6b4a2a, #94693e, #bf925e); steel = (#6e7884, #a5b0bc, #dde5ee); steel_dark = (#555e69, #7d8794, #aab4c0); hide = (#24150c, #3d2616, #5a3a22); brig = (#4a1520, #7a2433, #a8435a); gold = (#9a7a1a, #d4aa30, #f2d35e); }
-      chart haft box { fill = ash; roughness = 0.70; grain = wood; pattern stripe { paint = ash; axis = z; period = 5px; width = 1px; } }
-      chart ferrule box { fill = steel_dark; roughness = 0.34; metallic = 0.82; grain = brushed; }
-      chart wrap box { fill = hide; roughness = 0.80; grain = clustered; pattern stripe { paint = brig; axis = z; period = 2px; width = 1px; } }
-      chart langet box { fill = steel_dark; roughness = 0.32; metallic = 0.82; grain = brushed; pattern border { paint = steel; width = 1px; edges = all; } }
-      chart axe box { fill = steel; roughness = 0.24; metallic = 0.90; grain = brushed; pattern gradient { to = steel_dark; axis = y; space = local; soft = 0.4; } pattern border { paint = steel; width = 1px; edges = bottom; } }
-      chart fluke box { fill = steel_dark; roughness = 0.28; metallic = 0.86; grain = brushed; }
-      chart spike box { fill = steel; roughness = 0.22; metallic = 0.90; grain = brushed; }
-      chart tassel box { fill = brig; roughness = 0.92; grain = cloth; pattern stripe { paint = gold; axis = y; period = 2px; width = 1px; } }
+      chart haft box { fill = ash; roughness = 0.70; grain = wood; pattern stripe { paint = hide; axis = z; period = 5px; width = 1px; } pattern ao { strength = 0.35; radius = 0.4u; } }
+      chart ferrule box { fill = steel_dark; roughness = 0.34; metallic = 0.82; grain = brushed; pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.32; radius = 0.4u; } }
+      chart wrap box { fill = hide; roughness = 0.80; grain = clustered; pattern stripe { paint = brig; axis = z; period = 2px; width = 1px; } pattern ao { strength = 0.32; radius = 0.4u; } }
+      chart langet box { fill = steel_dark; roughness = 0.32; metallic = 0.82; grain = brushed; pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.32; radius = 0.4u; } }
+      chart axe box { fill = steel; roughness = 0.24; metallic = 0.90; grain = brushed; pattern gradient { to = steel_dark; axis = y; space = model; soft = 0.4; } pattern border { paint = steel_dark; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.5u; } }
+      chart fluke box { fill = steel_dark; roughness = 0.28; metallic = 0.86; grain = brushed; pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.32; radius = 0.4u; } }
+      chart spike box { fill = steel; roughness = 0.22; metallic = 0.90; grain = brushed; pattern gradient { to = steel_dark; axis = y; space = model; soft = 0.35; } pattern ao { strength = 0.32; radius = 0.4u; } }
+      chart tassel box { fill = brig; roughness = 0.92; grain = cloth; pattern stripe { paint = gold; axis = y; period = 2px; width = 1px; } pattern ao { strength = 0.30; radius = 0.4u; } }
       tone painterly;
     }
   }

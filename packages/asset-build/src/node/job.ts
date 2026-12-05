@@ -33,8 +33,8 @@ const createJobState = <T>(
     encoding: false,
     stopping: undefined,
     timer: setTimeout(
-      () => state.stop(new BuildFailure('build.timeout', 'Compilation exceeded 120 seconds', 3)),
-      120000,
+      () => state.stop(new BuildFailure('build.timeout', 'Compilation exceeded 300 seconds', 3)),
+      300000,
     ),
     finish: (error?: Error, value?: T) => {
       if (state.settled) return;

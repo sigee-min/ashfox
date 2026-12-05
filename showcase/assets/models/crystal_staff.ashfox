@@ -1,0 +1,52 @@
+ashfox 1
+model crystal_staff {
+  import "std/model/prop/weapon" as wpn;
+  import "std/model/weapon/staff" as staff;
+  import "std/core/material/crystal" as crystal;
+  import "std/core/material/metal" as metal;
+  import "std/core/hook/combat" as combat_hook;
+
+  surface staff_skin: staff.MageStaffSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette {
+        void = #252b36;
+        oak = (#543723, #825636, #ad7850);
+        gold = (metal.MetalParams.gold_shadow, metal.MetalParams.gold_base, metal.MetalParams.gold_light);
+        sapphire = (crystal.CrystalParams.sapphire_shadow, crystal.CrystalParams.sapphire_base, crystal.CrystalParams.sapphire_light);
+      }
+      chart shaft box { fill = oak; roughness = 0.72; grain = wood; pattern stripe { paint = gold; axis = y; period = 6px; width = 1px; } pattern ao { strength = 0.35; radius = 0.4u; } }
+      chart wrap box { fill = gold; roughness = 0.30; metallic = 0.85; grain = brushed; pattern border { paint = oak; width = 1px; edges = all; } pattern ao { strength = 0.32; radius = 0.4u; } }
+      chart ferrule box { fill = gold; roughness = 0.24; metallic = 0.90; grain = none; pattern gradient { to = oak; axis = y; space = model; soft = 0.35; } pattern ao { strength = 0.35; radius = 0.4u; } }
+      chart cradle box { fill = gold; roughness = 0.24; metallic = 0.90; grain = brushed; pattern border { paint = oak; width = 1px; edges = all; } pattern ao { strength = 0.32; radius = 0.4u; } }
+      chart orb box { fill = sapphire; roughness = 0.14; metallic = 0.10; grain = soft; pattern gradient { to = gold; axis = y; space = model; soft = 0.25; } pattern ao { strength = 0.30; radius = 0.4u; } }
+      chart ring box { fill = gold; roughness = 0.24; metallic = 0.90; grain = none; pattern border { paint = sapphire; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.4u; } }
+      tone painterly;
+    }
+  }
+
+  component StaffBody {
+    requires rig skeleton: wpn.GripPropRig;
+    requires surface skin: staff.MageStaffSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cylinder main_shaft { origin = (0u, -10u, 0u); radius = 1u; radius_top = 1u; height = 24u; sides = 8; axis = y; surface = skin.shaft; }
+        cube grip_wrap { origin = (-1.5u, -2.5u, -1.5u); size = (3u, 5u, 3u); surface = skin.wrap; }
+        taper bottom_ferrule { origin = (-1u, -12u, -1u); size = (2u, 2u, 2u); top_scale = (0.55, 0.55); axis = y; pivot = (0u, -11u, 0u); rotation = (180deg, 0deg, 0deg); surface = skin.ferrule; }
+        cube crown_collar { origin = (-2u, 13.5u, -2u); size = (4u, 2u, 4u); surface = skin.ring; }
+        cube cradle_prong_l { origin = (-4u, 15u, -1u); size = (2u, 5u, 2u); pivot = (-2u, 15u, 0u); rotation = (0deg, 0deg, -18deg); mirror_x = cradle_prong_r; surface = skin.cradle; }
+        taper focus_orb_top { origin = (-2u, 18.5u, -2u); size = (4u, 4u, 4u); top_scale = (0.2, 0.2); axis = y; surface = skin.orb; }
+        taper focus_orb_bot { origin = (-2u, 14.5u, -2u); size = (4u, 4u, 4u); top_scale = (0.2, 0.2); axis = y; pivot = (0u, 16.5u, 0u); rotation = (180deg, 0deg, 0deg); surface = skin.orb; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = wpn.GripPropSkeleton;
+  use StaffBody as main { skeleton = wpn.GripPropRig; skin = staff_skin; }
+  anchor offhand_grip : combat_hook.WeaponGripAnchor { bone = root; at = (0u, 4u, 0u); hand = offhand; }
+  anchor muzzle : combat_hook.ProjectileMuzzle { bone = root; at = (0u, 16.5u, 0u); projectile_id = "ashfox:sun_bolt"; speed = 26.0; sfx = "ashfox:storm"; }
+  meta weapon : combat_hook.WeaponMeta { weapon_id = "crystal_staff"; kind = staff; hands = 2; motion_set = "staff"; socket = "main_hand"; }
+}

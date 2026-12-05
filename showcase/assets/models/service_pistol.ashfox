@@ -1,0 +1,43 @@
+ashfox 1
+model service_pistol {
+  import "std/model/prop/weapon" as wpn;
+  import "std/model/weapon/firearm_kit" as fk;
+  import "std/core/hook/combat" as combat_hook;
+
+  surface pistol_skin: fk.SidearmSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #1d2026; gunmetal = (#6e7a8c, #99a7bd, #ccd8eb); dark = (#383d46, #525966, #737c8c); brass = (#a87b2d, #d9aa4b, #fae08a); }
+      chart frame box { fill = dark; roughness = 0.48; metallic = 0.45; grain = brushed; pattern gradient { to = gunmetal; axis = y; space = model; soft = 0.35; } pattern border { paint = gunmetal; width = 1px; edges = all; } pattern ao { strength = 0.25; radius = 0.4u; } }
+      chart slide box { fill = gunmetal; roughness = 0.24; metallic = 0.90; grain = brushed; pattern border { paint = brass; width = 1px; edges = all; } pattern ao { strength = 0.16; radius = 0.4u; } }
+      chart barrel box { fill = brass; roughness = 0.22; metallic = 0.92; grain = none; pattern border { paint = gunmetal; width = 1px; edges = all; } pattern ao { strength = 0.16; radius = 0.4u; } }
+      chart grip box { fill = dark; roughness = 0.78; grain = clustered; pattern border { paint = brass; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.4u; } }
+      chart sight box { fill = brass; roughness = 0.20; metallic = 0.90; grain = none; pattern border { paint = gunmetal; width = 1px; edges = all; } pattern ao { strength = 0.16; radius = 0.4u; } }
+      chart mag box { fill = gunmetal; roughness = 0.34; metallic = 0.82; grain = brushed; pattern border { paint = brass; width = 1px; edges = bottom; } pattern ao { strength = 0.16; radius = 0.4u; } }
+      tone painterly;
+    }
+  }
+
+  component PistolBody {
+    requires rig skeleton: wpn.GripPropRig;
+    requires surface skin: fk.SidearmSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube frame_body { origin = (-1u, 1u, -7.5u); size = (2u, 1u, 9u); surface = skin.frame; }
+        cube slide { origin = (-1u, 2u, -7.5u); size = (2u, 2u, 9u); surface = skin.slide; }
+        cylinder barrel_tip { origin = (0u, 2.5u, -9.5u); radius = 1u; radius_top = 1u; height = 2u; sides = 8; axis = z; surface = skin.barrel; }
+        cube grip { origin = (-1u, -2.5u, -1u); size = (2u, 4u, 2u); pivot = (0u, 0u, 0u); rotation = (-16deg, 0deg, 0deg); surface = skin.grip; }
+        cube front_sight { origin = (-0.5u, 4u, -7.2u); size = (1u, 1u, 1u); surface = skin.sight; }
+        cube mag_base { origin = (-1u, -3.5u, -1u); size = (2u, 1u, 2u); pivot = (0u, 0u, 0u); rotation = (-16deg, 0deg, 0deg); surface = skin.mag; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = wpn.GripPropSkeleton;
+  use PistolBody as main { skeleton = wpn.GripPropRig; skin = pistol_skin; }
+  anchor muzzle : combat_hook.ProjectileMuzzle { bone = root; at = (0u, 2.5u, -9.5u); projectile_id = "ashfox:pistol_round"; speed = 60.0; sfx = "ashfox:sword_slash"; }
+  meta weapon : combat_hook.WeaponMeta { weapon_id = "service_pistol"; kind = pistol; hands = 1; motion_set = "pistol"; socket = "main_hand"; }
+}

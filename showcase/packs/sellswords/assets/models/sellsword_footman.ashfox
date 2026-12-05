@@ -5,11 +5,8 @@ model sellsword_footman {
   import "std/model/rig/biped" as biped;
   import "std/model/anatomy/human_body" as body_kit;
   import "std/model/armor/helm" as helm;
-  import "std/model/armor/shield" as shield;
-  import "std/model/prop/weapon" as weapon;
-  import "std/model/motion/locomotion" as loco;
-  import "std/model/motion/lifecycle" as life;
-  import "std/core/material/metal" as metal;
+  import "std/model/motion/humanoid/locomotion" as loco;
+  import "std/model/motion/humanoid/lifecycle" as life;
   import "std/core/hook/combat" as combat_hook;
   import "std/core/hook/npc" as npc_hook;
   import "std/core/hook/loot" as loot_hook;
@@ -118,35 +115,6 @@ model sellsword_footman {
     }
   }
 
-  surface sword_skin: weapon.WeaponSurface {
-    material = double;
-    texture atlas {
-      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
-      palette { void = #1d1f24; steel = (#8f9aa6, #c3ccd6, #f4f8fb); steel_dark = (#454c56, #6c7580, #98a2ad); leather = (#2a180f, #472a1b, #68412a); bronze = (#7d5c2c, #b38c48, #e3c47c); }
-      chart pommel box { fill = bronze; roughness = 0.30; metallic = 0.86; grain = brushed; pattern ao { strength = 0.3; radius = 0.4u; } }
-      chart grip box { fill = leather; roughness = 0.80; grain = clustered; pattern stripe { paint = bronze; axis = z; period = 3px; width = 1px; } }
-      chart guard box { fill = steel_dark; roughness = 0.30; metallic = 0.86; grain = brushed; pattern border { paint = bronze; width = 1px; edges = all; } }
-      chart blade box { fill = steel; roughness = 0.18; metallic = 0.92; grain = brushed; pattern stripe { paint = steel_dark; axis = y; period = 4px; width = 1px; } }
-      chart point box { fill = steel; roughness = 0.22; metallic = 0.90; grain = brushed; pattern gradient { to = steel_dark; axis = z; space = local; soft = 0.4; } }
-      tone painterly;
-    }
-  }
-
-  surface round_shield_skin: shield.ShieldSurface {
-    material = double;
-    texture atlas {
-      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
-      palette { void = #1c1d20; plank = (#4a3322, #6e4d33, #977050); madder = (#4f231d, #803a2c, #b0604a); iron = (#5a6068, metal.MetalParams.iron_base, metal.MetalParams.iron_light); leather = (#2a180f, #472a1b, #68412a); bronze = (#7d5c2c, #b38c48, #e3c47c); }
-      stamp nail_row { pixels = "n..n..n..n"; n = iron; }
-      chart face box { fill = plank; roughness = 0.80; grain = wood; pattern stripe { paint = madder; axis = z; period = 6px; width = 3px; } pattern ao { strength = 0.35; radius = 0.7u; } face west { stamp nail_row { at = (8px, 1px); protect = true; } } }
-      chart tip box { fill = plank; roughness = 0.80; grain = wood; pattern stripe { paint = madder; axis = z; period = 6px; width = 3px; } pattern border { paint = iron; width = 1px; edges = all; } }
-      chart rim box { fill = iron; roughness = 0.44; metallic = 0.72; grain = brushed; pattern border { paint = bronze; width = 1px; edges = top; } }
-      chart boss box { fill = bronze; roughness = 0.30; metallic = 0.86; grain = brushed; pattern ao { strength = 0.3; radius = 0.4u; } }
-      chart grip box { fill = leather; roughness = 0.80; grain = clustered; pattern border { paint = iron; width = 1px; edges = all; } }
-      tone painterly;
-    }
-  }
-
   settings { density = 16; forward = north; profile = creature; }
   skeleton = biped.BipedSkeleton;
   motions = [fm.idle, loco.biped_walk, merc.armed_run, fsh.shield_block_hold, fm.slash, fm.combo_slash_2, fsh.shield_bash, react.biped_point_command, react.hit_light, react.hit_heavy, life.biped_guard_break, life.biped_death_front, life.biped_death_back];
@@ -154,12 +122,8 @@ model sellsword_footman {
   use body_kit.HumanBody(build_width = 1.0, leg_ratio = 1.0, head_scale = 1.0) as body { skeleton = biped.BipedRig; skin = footman_body_skin; face_surf = footman_face_skin; }
   use gear.KettleHelm as kettle { skin = kettle_helm_skin; }
   use gear.SellswordHarness as harness { skin = harness_skin; }
-  use gear.ArmingSword as sword { skin = sword_skin; }
-  use gear.RoundShield as buckler { skin = round_shield_skin; }
   connect body.head_wear -> kettle.mount;
   connect body.back_cape -> harness.mount;
-  connect body.main_hand -> sword.grip;
-  connect body.off_hand -> buckler.mount;
 
   hitzone head { bone = head; shape = box; multiplier = 2.2; tag = headshot; }
   hitzone chest { bone = chest; shape = capsule; multiplier = 1.0; tag = body; }

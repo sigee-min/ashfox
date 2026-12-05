@@ -1,7 +1,7 @@
 ashfox 1
 model war_troll {
   import "std/model/rig/biped" as biped;
-  import "std/model/motion/lifecycle" as life;
+  import "std/model/motion/humanoid/lifecycle" as life;
   import "std/core/hook/combat" as combat_hook;
   import "std/core/hook/loot" as loot_hook;
   import "std/core/hook/world" as world_hook;
@@ -12,17 +12,14 @@ model war_troll {
 
   // ---------- Assembly ----------
   settings { density = 16; forward = north; profile = creature; }
-  skeleton = rig.TrollSkeleton;
+  skeleton = biped.TrollBipedSkeleton;
   motions = [rig.troll_idle, rig.troll_walk, fight.club_slam, fight.club_sweep, fight.roar, life.biped_hit_light, fight.troll_hit_heavy, life.biped_stun_loop, rig.troll_death];
   use parts.TrollBody as body { skeleton = biped.BipedRig; skin = skins.troll_hide; eyes = skins.troll_eyes; }
-  use parts.TrunkClub as club { skin = skins.trunk_club; }
-  connect body.club_hand -> club.grip;
 
   // ---------- Gameplay hooks ----------
   cue slam_arc : combat_hook.HitboxArc { clip = club_slam; at = 0.9s..1.0s; arc_deg = 80deg; reach = 42u; damage = 48; knockback = 3.2; damage_type = blunt; trigger_time = 0.95s; }
   cue slam_shockwave : combat_hook.HitboxArc { clip = club_slam; at = 0.95s..1.12s; arc_deg = 360deg; reach = 30u; damage = 14; knockback = 4.5; damage_type = blunt; trigger_time = 0.95s; }
   cue sweep_arc : combat_hook.HitboxArc { clip = club_sweep; at = 0.55s..0.8s; arc_deg = 170deg; reach = 38u; damage = 30; knockback = 2.4; damage_type = blunt; trigger_time = 0.68s; }
-  anchor shockwave_origin : combat_hook.ProjectileMuzzle { bone = weapon; at = (0u, 0u, -30u); projectile_id = "ashfox:troll_shockwave"; speed = 16.0; spread_deg = 0deg; gravity = 0.0; sfx = "ashfox:heavy_mace"; }
   anchor troll_spawn : world_hook.SpawnPoint { bone = root; kind = creature; radius = 12.0; tag = "war_troll"; }
   anchor loot_drop : loot_hook.ItemDrop { bone = pelvis; item_id = "ashfox:troll_tusk"; chance = 0.85; }
   meta troll_ai : combat_hook.CombatStateMeta { aggro_range = 22.0; leash_range = 48.0; attack_cooldown = 3.2s; }

@@ -1,8 +1,6 @@
 ashfox 1
 module lifecycle {
 import "std/model/rig/biped" as biped;
-import "std/model/rig/chibi" as chibi;
-import "std/model/rig/fps_arms" as fps;
 export motion biped_hit_light for biped.BipedRig {
 duration=0.4s;fps=30;loop=once;
 track pelvis.position{key 0s=(0u,0u,0u) snap;key 0.1s=(0u,-0.6u,1.4u) ease_out;key 0.4s=(0u,0u,0u) smooth;}
@@ -41,24 +39,6 @@ track right_arm.rotation{key 0s=(18deg,-10deg,10deg) snap;key 0.2s=(-22deg,18deg
 track right_forearm.rotation{key 0s=(52deg,0deg,0deg) snap;key 0.22s=(24deg,0deg,0deg) ease_out;key 0.8s=(0deg,0deg,0deg) smooth;}
 track left_leg.rotation{key 0s=(28deg,0deg,-4deg) snap;key 0.2s=(38deg,0deg,-8deg) ease_out;key 0.8s=(0deg,0deg,0deg) smooth;}
 track left_shin.rotation{key 0s=(-48deg,0deg,0deg) snap;key 0.2s=(-64deg,0deg,0deg) ease_out;key 0.8s=(0deg,0deg,0deg) smooth;}
-}
-export motion chibi_hit_flinch for chibi.ChibiRig {
-duration=0.4s;fps=30;loop=once;
-track pelvis.position{key 0s=(0u,0u,0u) snap;key 0.1s=(0u,-1.2u,1.5u) ease_out;key 0.4s=(0u,0u,0u) smooth;}
-track torso.rotation{key 0s=(0deg,0deg,0deg) snap;key 0.1s=(22deg,-12deg,-6deg) ease_out;key 0.4s=(0deg,0deg,0deg) smooth;}
-track head.rotation{key 0s=(0deg,0deg,0deg) snap;key 0.12s=(18deg,10deg,6deg) ease_out;key 0.4s=(0deg,0deg,0deg) smooth;}
-track left_arm.rotation{key 0s=(0deg,0deg,0deg) snap;key 0.1s=(36deg,0deg,-38deg) ease_out;key 0.4s=(0deg,0deg,0deg) smooth;}
-track right_arm.rotation{key 0s=(0deg,0deg,0deg) snap;key 0.1s=(28deg,0deg,38deg) ease_out;key 0.4s=(0deg,0deg,0deg) smooth;}
-track left_leg.rotation{key 0s=(0deg,0deg,0deg) snap;key 0.1s=(22deg,0deg,-6deg) ease_out;key 0.4s=(0deg,0deg,0deg) smooth;}
-track right_leg.rotation{key 0s=(0deg,0deg,0deg) snap;key 0.1s=(14deg,0deg,6deg) ease_out;key 0.4s=(0deg,0deg,0deg) smooth;}
-}
-export motion fps_hit_flinch for fps.FpsArmsRig {
-duration=0.35s;fps=30;loop=once;
-track camera_root.position{key 0s=(0u,0u,0u) snap;key 0.1s=(-0.6u,-0.8u,1.2u) ease_out;key 0.35s=(0u,0u,0u) smooth;}
-track camera_root.rotation{key 0s=(0deg,0deg,0deg) snap;key 0.1s=(6deg,-5deg,8deg) ease_out;key 0.35s=(0deg,0deg,0deg) smooth;}
-track arm_l.rotation{key 0s=(0deg,0deg,0deg) snap;key 0.1s=(-10deg,6deg,-12deg) ease_out;key 0.35s=(0deg,0deg,0deg) smooth;}
-track arm_r.rotation{key 0s=(0deg,0deg,0deg) snap;key 0.1s=(-12deg,-6deg,10deg) ease_out;key 0.35s=(0deg,0deg,0deg) smooth;}
-track weapon_mount.rotation{key 0s=(0deg,0deg,0deg) snap;key 0.1s=(8deg,-8deg,12deg) ease_out;key 0.35s=(0deg,0deg,0deg) smooth;}
 }
 export motion biped_stun_loop for biped.BipedRig {
 duration=1.6s;fps=24;loop=loop;
@@ -122,14 +102,6 @@ track left_shin.rotation{key 0s=(-10deg,0deg,0deg) smooth;key 0.45s=(-88deg,0deg
 track left_foot.rotation{key 0s=(-58deg,0deg,0deg) smooth;key 0.45s=(20deg,0deg,0deg) ease_in_out;key 1.3s=(0deg,0deg,0deg) smooth;}
 track right_leg.rotation{key 0s=(6deg,0deg,4deg) smooth;key 0.45s=(52deg,0deg,6deg) ease_in_out;key 1.3s=(0deg,0deg,0deg) smooth;}
 track right_shin.rotation{key 0s=(-10deg,0deg,0deg) smooth;key 0.45s=(-78deg,0deg,0deg) ease_in_out;key 1.3s=(0deg,0deg,0deg) smooth;}
-}
-export motion chibi_death for chibi.ChibiRig {
-duration=0.8s;fps=30;loop=hold_on_last_frame;
-track pelvis.position{key 0s=(0u,0u,0u) ease_in;key 0.35s=(0u,-2.5u,1u) ease_out;key 0.8s=(0u,-3.5u,2.5u) ease_out;}
-track pelvis.rotation{key 0s=(0deg,0deg,0deg) ease_in;key 0.35s=(32deg,0deg,0deg) ease_out;key 0.8s=(85deg,0deg,-6deg) ease_out;}
-track head.rotation{key 0s=(0deg,0deg,0deg) ease_in;key 0.45s=(-18deg,12deg,0deg) ease_out;key 0.8s=(-8deg,18deg,0deg) smooth;}
-track left_arm.rotation{key 0s=(0deg,0deg,0deg) ease_in;key 0.8s=(-10deg,0deg,-72deg) ease_out;}
-track right_arm.rotation{key 0s=(0deg,0deg,0deg) ease_in;key 0.8s=(-10deg,0deg,72deg) ease_out;}
 }
 export motion biped_spawn for biped.BipedRig {
 duration=0.9s;fps=30;loop=once;

@@ -1,0 +1,41 @@
+ashfox 1
+model satchel_bomb {
+  import "std/model/prop/weapon" as wpn;
+  import "std/model/weapon/throwable" as throwable;
+  import "std/core/hook/combat" as combat_hook;
+
+  surface bomb_skin: throwable.PipeBombSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #22252b; iron = (#6c7682, #a2aebc, #d8e2ec); brass = (#8c6422, #d4a13f, #fad575); spark = (#c94828, #ff7b3b, #ffd866); }
+      chart casing box { fill = iron; roughness = 0.28; metallic = 0.88; grain = brushed; pattern gradient { to = brass; axis = y; space = model; soft = 0.35; } pattern border { paint = brass; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.4u; } }
+      chart endcap box { fill = brass; roughness = 0.24; metallic = 0.90; grain = none; pattern border { paint = iron; width = 1px; edges = all; } pattern ao { strength = 0.32; radius = 0.4u; } }
+      chart timer box { fill = brass; roughness = 0.28; metallic = 0.84; grain = none; pattern border { paint = iron; width = 1px; edges = all; } pattern ao { strength = 0.32; radius = 0.4u; } }
+      chart beacon box { fill = spark; roughness = 0.22; metallic = 0.1; grain = none; pattern border { paint = brass; width = 1px; edges = all; } pattern ao { strength = 0.30; radius = 0.4u; } }
+      chart fuse box { fill = spark; roughness = 0.78; grain = soft; pattern gradient { to = iron; axis = y; space = model; soft = 0.3; } pattern ao { strength = 0.30; radius = 0.4u; } }
+      tone painterly;
+    }
+  }
+
+  component SatchelBombBody {
+    requires rig skeleton: wpn.GripPropRig;
+    requires surface skin: throwable.PipeBombSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cylinder shell { origin = (0u, -2u, 0u); radius = 2u; radius_top = 2u; height = 4u; sides = 8; axis = y; surface = skin.casing; }
+        cube timer_box { origin = (-1u, -1u, -2.5u); size = (2u, 2u, 1u); surface = skin.timer; }
+        cylinder cap { origin = (0u, 2u, 0u); radius = 2u; radius_top = 2u; height = 1u; sides = 8; axis = y; surface = skin.endcap; }
+        cube beacon { origin = (-0.5u, 3u, -0.5u); size = (1u, 1u, 1u); surface = skin.beacon; }
+        cube fuse_cord { origin = (0.5u, 3u, -0.5u); size = (1u, 2u, 1u); surface = skin.fuse; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = wpn.GripPropSkeleton;
+  use SatchelBombBody as main { skeleton = wpn.GripPropRig; skin = bomb_skin; }
+  anchor muzzle : combat_hook.ProjectileMuzzle { bone = root; at = (0u, 3u, -2u); projectile_id = "ashfox:pipe_bomb"; speed = 22.0; sfx = "ashfox:storm"; }
+  meta weapon : combat_hook.WeaponMeta { weapon_id = "satchel_bomb"; kind = throwable; hands = 1; motion_set = "onehand_melee"; socket = "main_hand"; }
+}

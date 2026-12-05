@@ -1,5 +1,6 @@
 import type { GeneratedSdkFile, SdkGenerationOptions, SdkTargetStrategy } from '../contract';
 import { THREE_ACTOR_SECTION, THREE_HELPERS } from './actor';
+import { THREE_ARM_IK_HELPERS } from './armIk';
 import { THREE_INSTANCING, THREE_SOUND_POOL, THREE_TEMPLATE_CACHE } from './assets';
 import { THREE_CROWD } from './crowd';
 import { THREE_RUNTIME_SECTION, THREE_SERVICES } from './runtime';
@@ -130,6 +131,7 @@ const emitThreeSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     THREE_CROWD,
     THREE_SERVICES,
     THREE_WORLD_HELPERS,
+    THREE_ARM_IK_HELPERS,
     [THREE_ACTOR_SECTION, THREE_RUNTIME_SECTION].join('\n'),
   ].join('\n\n');
   return Object.freeze([Object.freeze({ target: 'three', fileName: 'ashfox-three.ts', content })]);
