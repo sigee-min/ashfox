@@ -69,7 +69,7 @@ for (const tex of TEXTURES) {
       samplers: [],
       materials: [] as GltfMaterial[],
       bvOff: 0,
-      writer: new GltfBinaryWriter(false),
+      writer: new GltfBinaryWriter(),
       usesTextureTransform: false,
     };
     const lod1 = st.materials[resolveLodMaterial(st, tex, layer, new Map())!]!;
@@ -168,7 +168,7 @@ assert.equal(readGltfTextureFilter(9729, 9985), null);
     samplers: [],
     materials: [...reg.materials],
     bvOff: 0,
-    writer: new GltfBinaryWriter(false),
+    writer: new GltfBinaryWriter(),
     usesTextureTransform: false,
   };
   const mats = buildLod1BaseMatMap(st.materials);
@@ -205,7 +205,7 @@ assert.equal(readGltfTextureFilter(9729, 9985), null);
       samplers: [],
       materials: [] as GltfMaterial[],
       bvOff: 0,
-      writer: new GltfBinaryWriter(false),
+      writer: new GltfBinaryWriter(),
       usesTextureTransform: false,
     };
     const lod1 = st.materials[resolveLodMaterial(st, tex, layer, new Map())!]!;

@@ -84,7 +84,7 @@ world aethelgard_openworld {
     dressing = high;
     buildings {
       tavern as golden_flagon;
-      blacksmith as royal_anvil;
+      blacksmith as royal_anvil { facing = east; }
       timber_house as guild_hall;
       thatch_cottage as baker_cottage;
     }
@@ -176,7 +176,7 @@ world aethelgard_openworld {
     kind = wild;
     bounds = ((0, -32), (24, -6));
     danger = 2;
-    patrol_routes = [(12, -19), (17, -19), (17, -14)];
+    patrol_routes = [(20, -19), (20, -14), (17, -14)];
     encounter {
       cooldown = 40;
       max_active = 4;

@@ -1,6 +1,7 @@
 import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
 import {
   compileDirectoryWorkspace,
+  waitForMeshoptEncoder,
   type AshfoxSettingsOverride,
   type HookBindingTarget,
   type SdkTarget,
@@ -173,11 +174,12 @@ export const compileBundle = async (
   snapshot: Snapshot,
   toolchain: string,
   encoder?: PackEncoder,
-  checked = checkSnapshot(snapshot),
+  checked?: CheckedWorkspace,
   bindingsTargets?: readonly HookBindingTarget[],
   sdkTargets?: readonly SdkTarget[],
 ): Promise<CompiledBundle> => {
-  const compiled = checked;
+  await waitForMeshoptEncoder();
+  const compiled = checked ?? checkSnapshot(snapshot);
   const artifacts: Artifact[] = [];
   const assets: CatalogAsset[] = [];
   const products = new Map(compiled.products.map((product) => [entryKey(product.entry), product]));

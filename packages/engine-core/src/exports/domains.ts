@@ -37,6 +37,11 @@ export {
 export { evaluateMotionQuality } from '../audit/model/motion';
 export { buildStructureGlbBytes, exportStructureGltfResolved } from '../export/pipeline/structure';
 export {
+  decodeMeshoptGltfView,
+  encodeMeshoptGltfView,
+  type MeshoptViewSpec,
+} from '../export/targets/gltf/mesh/meshopt';
+export {
   parseStructureSource,
   StructureInputError,
   type StructureSourceUnit,

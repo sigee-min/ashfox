@@ -293,7 +293,7 @@ const testPrimitiveMetadataDeterminismAndPerformance = (): void => {
   assert.deepEqual(primA, primB, 'Welder output must be byte-deterministic');
 
   // Verify compatibility with GltfBinaryWriter / compileGltfPrimitive (wired welder compacts 36 -> 24)
-  const writer = new GltfBinaryWriter(false);
+  const writer = new GltfBinaryWriter();
   const compiled = compileGltfPrimitive(
     writer,
     cube.positions,

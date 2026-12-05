@@ -17,7 +17,14 @@ import type {
   GltfTexture,
 } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
-import { buildTerrainPbrAtlas } from './worldAtlas';
+import {
+  ATLAS_SLOT_COUNT,
+  TERRAIN_ATLAS_SPEC,
+  atlasTileIndex,
+  buildTerrainPbrAtlas,
+} from './worldAtlas';
+import { TILE_NORMAL_DEPTH_M } from './worldAtlasPbr';
+import type { WorldBoxCollider } from './worldColliders';
 import { buildFloraAtlasPng } from './worldFloraTex';
 import { buildTerrainAoLutPng } from './worldTerrainAo';
 import { buildWaterMaterialSlots } from './worldWaterLook';
@@ -47,6 +54,7 @@ export interface WorldChunkMeta {
   readonly navRes: number;
   readonly zoneIds: readonly string[];
   readonly landmarkCount: number;
+  readonly boxColliders?: readonly WorldBoxCollider[];
 }
 
 /**
@@ -119,6 +127,7 @@ export const collectChunkMeta = (
   scatterCount: number,
   poiCount: number,
   navRes: number,
+  boxColliders?: readonly WorldBoxCollider[],
 ): WorldChunkMeta => {
   const hf = product.heightfield;
   const inChunk = (x: number, z: number) =>
@@ -160,6 +169,7 @@ export const collectChunkMeta = (
     navRes,
     zoneIds,
     landmarkCount: product.landmarks.filter((lm) => inChunk(lm.position[0], lm.position[2])).length,
+    ...(boxColliders && boxColliders.length > 0 ? { boxColliders } : {}),
   };
 };
 
@@ -275,7 +285,13 @@ export const CHUNK_ATLAS_TEXTURE_INDICES: ChunkAtlasTextureIndices = {
 const AO_LUT_TEXTURE_INDEX = 3;
 export const FLORA_BASE_TEXTURE_INDEX = 4;
 
-/** Terrain PBR material descriptor; `bindOcclusion` binds the AO LUT on `TEXCOORD_1`. */
+const LIP_INDICES = [
+  atlasTileIndex('grass_lip'),
+  atlasTileIndex('moss_lip'),
+  atlasTileIndex('snow_lip'),
+];
+
+/** Terrain PBR material descriptor (`Texture2DArray` metadata + glTF 2.0 valid base maps). */
 export const buildTerrainPbrMaterial = (
   aoStrength: number,
   bindOcclusion = true,
@@ -290,7 +306,6 @@ export const buildTerrainPbrMaterial = (
     metallicFactor: 1,
     roughnessFactor: 1,
   },
-  // Atlas normals already encode the authored 0.05 m relief; do not rescale them.
   normalTexture: { index: CHUNK_ATLAS_TEXTURE_INDICES.normal, scale: 1 },
   ...(bindOcclusion
     ? {
@@ -301,62 +316,55 @@ export const buildTerrainPbrMaterial = (
         },
       }
     : {}),
+  extras: {
+    ashfoxTerrainArray: {
+      cols: TERRAIN_ATLAS_SPEC.cols,
+      rows: TERRAIN_ATLAS_SPEC.rows,
+      tilePx: TERRAIN_ATLAS_SPEC.tilePx,
+      layerCount: ATLAS_SLOT_COUNT,
+      orientableLayers: new Array<number>(ATLAS_SLOT_COUNT).fill(0),
+      lipLayers: LIP_INDICES,
+      hasOrmhHeight: true,
+      pomDepthM: TILE_NORMAL_DEPTH_M,
+      macroScaleM: [24, 96],
+    },
+  },
 });
 
 /**
- * Terrain and water PBR materials of a chunk GLB. The terrain samples the shared atlas and AO LUT;
- * the coarse-LOD tops sample the chunk's own macro texture (base colour only, its tiles' mean
- * roughness).
+ * Terrain and water PBR materials of a chunk GLB. All terrain LODs share the 2D TextureArray
+ * material (1 opaque terrain draw call per chunk; zero chunk macro PNGs).
  */
 export const buildChunkMaterials = (
   writer: GltfBinaryWriter,
   hasWater: boolean,
-  macroRoughness: number,
   waterSettings: AshfoxWaterSettings = DEFAULT_ASHFOX_SETTINGS.water,
   aoStrength: number = DEFAULT_ASHFOX_SETTINGS.world.aoStrength,
 ) => {
-  const materials: GltfMaterial[] = [
-    buildTerrainPbrMaterial(aoStrength),
-    {
-      name: 'world_voxel_terrain_macro',
-      pbrMetallicRoughness: {
-        baseColorTexture: { index: TERRAIN_TEXTURE_URIS.length },
-        metallicFactor: 0,
-        roughnessFactor: Math.round(macroRoughness * 1000) / 1000,
-      },
-    },
-  ];
-  const macroMatIdx = 1;
-  // Water owns image/texture after shared terrain maps + chunk macro map, and sampler 3.
-  const waterIdx = TERRAIN_TEXTURE_URIS.length + 1;
+  const materials: GltfMaterial[] = [buildTerrainPbrMaterial(aoStrength)];
+  // Water owns image/texture directly after shared terrain maps, and sampler 3.
+  const waterIdx = TERRAIN_TEXTURE_URIS.length;
   const water = hasWater
     ? buildWaterMaterialSlots(writer, waterIdx, 3, waterIdx, waterSettings)
     : null;
   const waterMatIdx = water ? materials.push(water.material) - 1 : -1;
-  return { materials, waterMatIdx, macroMatIdx, water };
+  return { materials, waterMatIdx, water };
 };
 
-const chunkMediaArrays = (
-  cx: number,
-  cz: number,
-  macroImageView: number,
-  water: ReturnType<typeof buildChunkMaterials>['water'],
-) => {
-  const images: GltfImage[] = [
-    ...TERRAIN_TEXTURE_URIS.map(([name, uri]) => ({ uri, mimeType: 'image/png' as const, name })),
-    { bufferView: macroImageView, mimeType: 'image/png', name: `c_${cx}_${cz}_macro` },
-  ];
-  const textures: GltfTexture[] = [
-    ...TERRAIN_TEXTURE_URIS.map(([name], source) => ({
-      sampler: source === AO_LUT_TEXTURE_INDEX ? 2 : source === FLORA_BASE_TEXTURE_INDEX ? 1 : 0,
-      source,
-      name,
-    })),
-    { sampler: 1, source: TERRAIN_TEXTURE_URIS.length, name: `c_${cx}_${cz}_macro` },
-  ];
-  // Point-sampled atlas + clamped chunk macro + linear clamped AO LUT.
+const chunkMediaArrays = (water: ReturnType<typeof buildChunkMaterials>['water']) => {
+  const images: GltfImage[] = TERRAIN_TEXTURE_URIS.map(([name, uri]) => ({
+    uri,
+    mimeType: 'image/png' as const,
+    name,
+  }));
+  const textures: GltfTexture[] = TERRAIN_TEXTURE_URIS.map(([name], source) => ({
+    sampler: source === AO_LUT_TEXTURE_INDEX ? 2 : source === FLORA_BASE_TEXTURE_INDEX ? 1 : 0,
+    source,
+    name,
+  }));
+  // Repeat atlas + clamped flora + linear clamped AO LUT.
   const samplers: GltfSampler[] = [
-    { magFilter: 9728, minFilter: 9986, wrapS: 10497, wrapT: 10497 },
+    { magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 },
     { magFilter: 9728, minFilter: 9986, wrapS: 33071, wrapT: 33071 },
     { magFilter: 9729, minFilter: 9729, wrapS: 33071, wrapT: 33071 },
   ];
@@ -377,17 +385,18 @@ export const buildChunkGltfDoc = (
   meshes: GltfMesh[],
   slots: ReturnType<typeof buildChunkMaterials>,
   materials: GltfMaterial[],
-  opts: { readonly usesInstancing: boolean; readonly macroImageView: number },
+  opts: { readonly usesInstancing: boolean; readonly usesTextureTransform?: boolean },
 ): GltfDocument => {
   const { water } = slots;
-  const used: GltfExtensionName[] = opts.usesInstancing
-    ? ['MSFT_lod', 'EXT_mesh_gpu_instancing']
-    : ['MSFT_lod'];
+  const used: GltfExtensionName[] = ['MSFT_lod', 'KHR_mesh_quantization'];
+  if (opts.usesInstancing) used.push('EXT_mesh_gpu_instancing');
+  if (opts.usesTextureTransform) used.push('KHR_texture_transform');
   if (water) used.push('KHR_materials_ior');
-  const { images, samplers, textures } = chunkMediaArrays(cx, cz, opts.macroImageView, water);
+  const { images, samplers, textures } = chunkMediaArrays(water);
   return {
     asset: { version: '2.0', generator: 'ashfox engine core' },
     extensionsUsed: used,
+    extensionsRequired: ['KHR_mesh_quantization'],
     scene: 0,
     scenes: [{ name: `c_${cx}_${cz}`, nodes: [0] }],
     nodes,

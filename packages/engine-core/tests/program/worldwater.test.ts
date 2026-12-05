@@ -8,10 +8,13 @@ import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldM
 import { sampleVoxelColumnWater } from '../../src/export/targets/gltf/world/worldColumns';
 import { emitWaterSurfaceFromArrays } from '../../src/export/targets/gltf/world/worldWater';
 import type { GreedyMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
+import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import {
   assertGlbWindingMatchesNormals,
   assertWindingMatchesNormals,
   findWindingConflicts,
+  readMeshWorldPositions,
+  windingDecoderReady,
 } from '../support/winding';
 
 const quickWorld = (id: string, body: string): WorldProduct =>
@@ -277,39 +280,17 @@ const runNarrowRiverDepthChecks = (): void => {
   assert.ok(interiorDepths > 0 && bankDepths > 0);
 };
 
-const runOceanSkirtChecks = (): void => {
+const runOceanSkirtChecks = async (): Promise<void> => {
+  await Promise.all([waitForMeshoptEncoder(), windingDecoderReady]);
   const oceanWorld = quickWorld(
     'water_ocean_skirt',
     'terrain { size = 128u; chunk_size = 64u; sea_level = 0; ocean_floor = -18; edge = ocean; seed = 77; hydrology { rivers = 1; lakes = false; } } region island { landform = basin; at = (0, 0); radius = 38; elevation = 24; climate = temperate; blend = 12; }',
   );
   const bundle = buildWorldGltfBundle(oceanWorld);
-  const dv = new DataView(
-    bundle.horizonGlbBytes.buffer,
-    bundle.horizonGlbBytes.byteOffset,
-    bundle.horizonGlbBytes.byteLength,
-  );
-  const jsonLen = dv.getUint32(12, true);
-  const doc = JSON.parse(
-    Buffer.from(
-      bundle.horizonGlbBytes.buffer,
-      bundle.horizonGlbBytes.byteOffset + 20,
-      jsonLen,
-    ).toString('utf8'),
-  ) as {
-    meshes: { name?: string; primitives: { attributes: Record<string, number> }[] }[];
-    accessors: { bufferView: number; byteOffset?: number; count: number }[];
-    bufferViews: { byteOffset?: number; byteLength: number; byteStride?: number }[];
-  };
-  const waterMesh = doc.meshes.find((m) => m.name?.endsWith('_water'))!;
-  const acc = doc.accessors[waterMesh.primitives[0]!.attributes.POSITION!]!;
-  const bv = doc.bufferViews[acc.bufferView]!;
-  const base = 20 + jsonLen + 8 + (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
-  const stride = bv.byteStride ?? 12;
+  const positions = readMeshWorldPositions(bundle.horizonGlbBytes, '_water');
   let maxRadius = 0;
-  for (let i = 0; i < acc.count; i += 1) {
-    const x = dv.getFloat32(base + i * stride, true);
-    const z = dv.getFloat32(base + i * stride + 8, true);
-    maxRadius = Math.max(maxRadius, Math.hypot(x, z));
+  for (let i = 0; i < positions.length; i += 3) {
+    maxRadius = Math.max(maxRadius, Math.hypot(positions[i]!, positions[i + 2]!));
   }
   assert.ok(maxRadius >= 3500, `infinite ocean skirt extends >=3500m (got ${maxRadius})`);
   assertGlbWindingMatchesNormals(bundle.horizonGlbBytes, 'ocean_world_horizon.glb');
@@ -359,6 +340,10 @@ runStepChecks();
 runChunkShoreChecks();
 runWaterfallWindingChecks();
 runNarrowRiverDepthChecks();
-runOceanSkirtChecks();
+const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
+  .__ashfoxEngineTestPromises;
+const pending = runOceanSkirtChecks();
+if (Array.isArray(bucket)) bucket.push(pending);
+else pending.catch((e) => (console.error(e), (process.exitCode = 1)));
 runConfluenceStopChecks();
 runBundleWindingChecks();

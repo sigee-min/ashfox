@@ -8,16 +8,18 @@ const UW_TINT_RGB = T.underwaterTint.map(f).join('f, ') + 'f';
  * Unity HLSL shader (`Ashfox/WorldTerrainPom`) implementing distance-faded Parallax
  * Occlusion Mapping (`0-18m` smooth fade-out) for terrain materials carrying `heightPng`.
  */
-const CS_WORLD_TERRAIN_POM_SHADER = `Shader "Ashfox/WorldTerrainPom"
+const CS_WORLD_TERRAIN_ARRAY_SHADER = `Shader "Ashfox/WorldTerrainArray"
 {
     Properties
     {
-        _MainTex ("Base Albedo", 2D) = "white" {}
-        _BumpMap ("Normal Map", 2D) = "bump" {}
-        _HeightMap ("Height Map", 2D) = "gray" {}
+        _BaseArr ("Base Texture2DArray", 2DArray) = "" {}
+        _OrmhArr ("ORMH Texture2DArray", 2DArray) = "" {}
+        _NormArr ("Normal Texture2DArray", 2DArray) = "" {}
+        _AoLut ("AO LUT", 2D) = "white" {}
         _PomScale ("POM Height Scale", Range(0, 0.1)) = ${f(T.pomHeightScale)}
         _PomFadeStart ("POM Fade Start", Float) = ${f(T.pomFadeStartM)}
         _PomFadeEnd ("POM Fade End", Float) = ${f(T.pomFadeEndM)}
+        _MacroScales ("Macro Scales (24m, 96m)", Vector) = (24.0, 96.0, 0.0, 0.0)
     }
     SubShader
     {
@@ -27,25 +29,54 @@ const CS_WORLD_TERRAIN_POM_SHADER = `Shader "Ashfox/WorldTerrainPom"
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
+            #pragma target 4.5
             #include "UnityCG.cginc"
 
-            sampler2D _MainTex;
-            sampler2D _BumpMap;
-            sampler2D _HeightMap;
+            UNITY_DECLARE_TEX2DARRAY(_BaseArr);
+            UNITY_DECLARE_TEX2DARRAY(_OrmhArr);
+            UNITY_DECLARE_TEX2DARRAY(_NormArr);
+            sampler2D _AoLut;
+            float _OrientMask[64];
             float _PomScale;
             float _PomFadeStart;
             float _PomFadeEnd;
+            float4 _MacroScales;
 
-            struct appdata { float4 vertex : POSITION; float3 normal : NORMAL; float4 tangent : TANGENT; float2 uv : TEXCOORD0; };
-            struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; float3 worldPos : TEXCOORD1; float3 tView : TEXCOORD2; };
+            struct appdata { float4 vertex : POSITION; float3 normal : NORMAL; float4 tangent : TANGENT; float2 uv : TEXCOORD0; float2 uv1 : TEXCOORD1; };
+            struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; float2 uv1 : TEXCOORD1; float3 worldPos : TEXCOORD2; float3 worldNorm : TEXCOORD3; float3 tView : TEXCOORD4; };
+
+            float ashfoxCellHash(float2 c) { return frac(sin(dot(c, float2(127.1, 311.7))) * 43758.5453123); }
+            float ashfoxSmoothNoise(float2 p)
+            {
+                float2 i = floor(p); float2 fr = frac(p);
+                float2 u = fr * fr * (3.0 - 2.0 * fr);
+                return lerp(lerp(ashfoxCellHash(i), ashfoxCellHash(i + float2(1.0, 0.0)), u.x), lerp(ashfoxCellHash(i + float2(0.0, 1.0)), ashfoxCellHash(i + float2(1.0, 1.0)), u.x), u.y);
+            }
+            float2x2 ashfoxCellDihedral(float2 cell)
+            {
+                int idx = (int)floor(ashfoxCellHash(cell) * 8.0) & 7;
+                int rot = idx & 3;
+                float2x2 r = float2x2(1.0, 0.0, 0.0, 1.0);
+                if (rot == 1) r = float2x2(0.0, -1.0, 1.0, 0.0);
+                else if (rot == 2) r = float2x2(-1.0, 0.0, 0.0, -1.0);
+                else if (rot == 3) r = float2x2(0.0, 1.0, -1.0, 0.0);
+                return (idx & 4) != 0 ? mul(r, float2x2(-1.0, 0.0, 0.0, 1.0)) : r;
+            }
+            float2 ashfoxOrientUv(float2 uv, float2 cell, float2x2 rotMat, bool doOrient)
+            {
+                float2 localUv = uv - cell;
+                return doOrient ? (mul(rotMat, localUv - 0.5) + 0.5) : localUv;
+            }
 
             v2f vert(appdata v)
             {
                 v2f o;
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.uv = v.uv;
+                o.uv1 = v.uv1;
                 o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
                 float3 wn = UnityObjectToWorldNormal(v.normal);
+                o.worldNorm = wn;
                 float3 wt = UnityObjectToWorldDir(v.tangent.xyz);
                 float3 wb = cross(wn, wt) * v.tangent.w;
                 float3 wv = normalize(_WorldSpaceCameraPos - o.worldPos);
@@ -53,7 +84,7 @@ const CS_WORLD_TERRAIN_POM_SHADER = `Shader "Ashfox/WorldTerrainPom"
                 return o;
             }
 
-            float2 ashfoxParallaxOcclusionMapping(float2 baseUv, float3 tView, float dist)
+            float2 ashfoxPomArrUv(float2 baseUv, float2 ddxUv, float2 ddyUv, float3 tView, float dist, float layer, float2 cell, float2x2 rotMat, bool doOrient)
             {
                 float fade = 1.0 - smoothstep(_PomFadeStart, _PomFadeEnd, dist);
                 if (fade <= 0.002) return baseUv;
@@ -61,18 +92,20 @@ const CS_WORLD_TERRAIN_POM_SHADER = `Shader "Ashfox/WorldTerrainPom"
                 float layerDepth = 1.0 / layers;
                 float curLayer = 0.0;
                 float2 deltaUv = ((tView.xy / tView.z) * (_PomScale * fade)) / layers;
+                float2 rDdx = doOrient ? mul(rotMat, ddxUv) : ddxUv;
+                float2 rDdy = doOrient ? mul(rotMat, ddyUv) : ddyUv;
                 float2 curUv = baseUv;
-                float curH = 1.0 - tex2D(_HeightMap, curUv).r;
+                float curH = 1.0 - _OrmhArr.SampleGrad(sampler_OrmhArr, float3(ashfoxOrientUv(curUv, cell, rotMat, doOrient), layer), rDdx, rDdy).a;
                 for (int k = 0; k < 8; k++)
                 {
                     if (curLayer >= curH) break;
                     curUv -= deltaUv;
                     curLayer += layerDepth;
-                    curH = 1.0 - tex2D(_HeightMap, curUv).r;
+                    curH = 1.0 - _OrmhArr.SampleGrad(sampler_OrmhArr, float3(ashfoxOrientUv(curUv, cell, rotMat, doOrient), layer), rDdx, rDdy).a;
                 }
                 float2 prevUv = curUv + deltaUv;
                 float afterH = curH - curLayer;
-                float beforeH = (1.0 - tex2D(_HeightMap, prevUv).r) - (curLayer - layerDepth);
+                float beforeH = (1.0 - _OrmhArr.SampleGrad(sampler_OrmhArr, float3(ashfoxOrientUv(prevUv, cell, rotMat, doOrient), layer), rDdx, rDdy).a) - (curLayer - layerDepth);
                 float denom = beforeH - afterH;
                 float w = saturate(-afterH / max(denom, 0.0001));
                 return baseUv + clamp(lerp(curUv, prevUv, w) - baseUv, float2(-0.02, -0.02), float2(0.02, 0.02));
@@ -80,9 +113,25 @@ const CS_WORLD_TERRAIN_POM_SHADER = `Shader "Ashfox/WorldTerrainPom"
 
             fixed4 frag(v2f i) : SV_Target
             {
+                float layer = clamp(floor(i.uv1.y * 255.0 + 0.5), 0.0, 63.0);
+                bool doOrient = (_OrientMask[(int)layer] > 0.5) && (abs(i.worldNorm.y) > 0.6);
+                float2 cell = floor(i.uv + 1e-4);
+                float2x2 rotMat = doOrient ? ashfoxCellDihedral(cell) : float2x2(1.0, 0.0, 0.0, 1.0);
+                float2 ddxUv = ddx(i.uv); float2 ddyUv = ddy(i.uv);
                 float dist = length(_WorldSpaceCameraPos - i.worldPos);
-                float2 uv = ashfoxParallaxOcclusionMapping(i.uv, i.tView, dist);
-                return tex2D(_MainTex, uv);
+                float2 pomUv = ashfoxPomArrUv(i.uv, ddxUv, ddyUv, i.tView, dist, layer, cell, rotMat, doOrient);
+                float2 sampleUv = ashfoxOrientUv(pomUv, cell, rotMat, doOrient);
+                float2 gX = doOrient ? mul(rotMat, ddxUv) : ddxUv;
+                float2 gY = doOrient ? mul(rotMat, ddyUv) : ddyUv;
+                fixed4 col = _BaseArr.SampleGrad(sampler_BaseArr, float3(sampleUv, layer), gX, gY);
+                float4 ormh = _OrmhArr.SampleGrad(sampler_OrmhArr, float3(sampleUv, layer), gX, gY);
+                float m24 = ashfoxSmoothNoise(i.worldPos.xz / max(_MacroScales.x, 1.0) + i.worldPos.y * 0.015) * 2.0 - 1.0;
+                float m96 = ashfoxSmoothNoise(i.worldPos.xz / max(_MacroScales.y, 1.0) + float2(17.3, 9.1)) * 2.0 - 1.0;
+                float macro = clamp(0.65 * m24 + 0.35 * m96, -1.0, 1.0);
+                float3 macroTint = lerp(float3(0.97, 0.99, 1.02), float3(1.03, 1.00, 0.96), macro * 0.5 + 0.5);
+                float skyAo = tex2D(_AoLut, float2(i.uv1.x, 0.5)).r * lerp(1.0, ormh.r, 0.55);
+                col.rgb *= (1.0 + 0.07 * macro) * macroTint * lerp(0.55, 1.0, skyAo);
+                return col;
             }
             ENDHLSL
         }
@@ -92,7 +141,8 @@ const CS_WORLD_TERRAIN_POM_SHADER = `Shader "Ashfox/WorldTerrainPom"
 export const CS_WORLD_WATER_PLANAR_FIELDS: readonly string[] = [
   '        private Camera _reflCam; private RenderTexture _reflRt; private float _waterPlaneY; private int _reflDownsample = 2; private int _reflMask = ~0;',
   '        private bool _uwFogSaved; private bool _savedFogEnabled; private FogMode _savedFogMode; private Color _savedFogColor; private float _savedFogDensity;',
-  `        public const string AshfoxWorldTerrainPomShader = ${JSON.stringify(CS_WORLD_TERRAIN_POM_SHADER)};`,
+  `        public const string AshfoxWorldTerrainArrayShader = ${JSON.stringify(CS_WORLD_TERRAIN_ARRAY_SHADER)};`,
+  '        public const string AshfoxWorldTerrainPomShader = AshfoxWorldTerrainArrayShader;',
 ];
 
 export const CS_WORLD_WATER_PLANAR_METHODS: readonly string[] = [
@@ -157,6 +207,33 @@ export const CS_WORLD_WATER_PLANAR_METHODS: readonly string[] = [
   '            try { _reflCam.Render(); } finally { GL.invertCulling = prevInvert; _reflCam.targetTexture = null; foreach (var r in hidden) if (r != null) r.enabled = true; }',
   '            var vp = GL.GetGPUProjectionMatrix(_reflCam.projectionMatrix, true) * _reflCam.worldToCameraMatrix;',
   '            PushWaterTex("_ReflectionTex", rt); PushWaterMatrix("_AshfoxWaterReflVP", vp); PushWaterFloat("_HasPlanarRefl", 1f);',
+  '        }',
+  `        public static Texture2DArray BuildTerrainTexture2DArray(Texture2D atlas, int cols, int rows, int tilePx, int layerCount, bool linear)`,
+  '        {',
+  '            if (atlas == null || cols <= 0 || tilePx <= 0 || layerCount <= 0) return null;',
+  '            var arr = new Texture2DArray(tilePx, tilePx, layerCount, atlas.format, true, linear) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Trilinear, anisoLevel = 16 };',
+  '            for (int l = 0; l < layerCount; l++)',
+  '            {',
+  '                int x0 = (l % cols) * tilePx; int y0 = atlas.height - (l / cols + 1) * tilePx;',
+  '                if (x0 + tilePx > atlas.width || y0 < 0) continue;',
+  '                Graphics.CopyTexture(atlas, 0, 0, x0, y0, tilePx, tilePx, arr, l, 0, 0, 0);',
+  '            }',
+  '            arr.Apply(true, false); return arr;',
+  '        }',
+  `        public static void BindTerrainArray(GameObject scope, Texture2DArray baseArr, Texture2DArray ormhArr, Texture2DArray normArr, float[] orientMask = null, float scale = ${f(T.pomHeightScale)}f, float fadeEnd = ${f(T.pomFadeEndM)}f)`,
+  '        {',
+  '            if (scope == null || baseArr == null) return;',
+  '            foreach (var r in scope.GetComponentsInChildren<Renderer>(true)) {',
+  '                foreach (var m in r.sharedMaterials) {',
+  '                    if (m == null || IsWaterRenderer(r)) continue;',
+  '                    if (m.HasProperty("_BaseArr")) m.SetTexture("_BaseArr", baseArr);',
+  '                    if (m.HasProperty("_OrmhArr") && ormhArr != null) m.SetTexture("_OrmhArr", ormhArr);',
+  '                    if (m.HasProperty("_NormArr") && normArr != null) m.SetTexture("_NormArr", normArr);',
+  '                    if (orientMask != null && m.HasProperty("_OrientMask")) m.SetFloatArray("_OrientMask", orientMask);',
+  '                    if (m.HasProperty("_PomScale")) m.SetFloat("_PomScale", scale);',
+  '                    if (m.HasProperty("_PomFadeEnd")) m.SetFloat("_PomFadeEnd", fadeEnd);',
+  '                }',
+  '            }',
   '        }',
   `        public static void BindTerrainPom(GameObject scope, Texture2D heightMap, float scale = ${f(T.pomHeightScale)}f, float fadeEnd = ${f(T.pomFadeEndM)}f)`,
   '        {',

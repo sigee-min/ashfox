@@ -229,10 +229,13 @@ const main = async () => {
       );
       assert.deepEqual(
         gltf.extensionsRequired ?? [],
-        [],
-        'portable GLB needs no compression/quantization extensions',
+        ['KHR_mesh_quantization', 'EXT_meshopt_compression'],
+        'all GLBs require KHR_mesh_quantization and EXT_meshopt_compression',
       );
-      assert.deepEqual(asset.requiredExtensions, []);
+      assert.deepEqual(asset.requiredExtensions, [
+        'KHR_mesh_quantization',
+        'EXT_meshopt_compression',
+      ]);
       assert.ok(
         gltf.images.every(
           (image: { bufferView: number | undefined; uri: string | undefined }) =>

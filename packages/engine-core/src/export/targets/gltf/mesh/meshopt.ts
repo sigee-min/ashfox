@@ -1,4 +1,4 @@
-import { MeshoptEncoder } from 'meshoptimizer';
+import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 
 import type { CompiledGltf } from '../build';
 import type { GltfAccessor, GltfBufferView, GltfDocument } from '../contract';
@@ -237,6 +237,125 @@ const reorderMeshData = (compiled: CompiledGltf): CompiledGltf => {
   return binary ? { ...compiled, binary } : compiled;
 };
 
+/** Descriptor for encoding or decoding a single `EXT_meshopt_compression` bufferView. */
+export interface MeshoptViewSpec {
+  readonly count: number;
+  readonly byteStride: number;
+  readonly mode: 'ATTRIBUTES' | 'TRIANGLES' | 'INDICES';
+  readonly filter?: 'NONE' | 'OCTAHEDRAL' | 'QUATERNION' | 'EXPONENTIAL';
+}
+
+const meshoptInit: {
+  encoderReady: boolean;
+  decoderReady: boolean;
+  readonly promise: Promise<void>;
+} = {
+  encoderReady: false,
+  decoderReady: false,
+  promise: Promise.all([
+    MeshoptEncoder.supported
+      ? MeshoptEncoder.ready.then(
+          () => {
+            meshoptInit.encoderReady = true;
+          },
+          () => {
+            meshoptInit.encoderReady = false;
+          },
+        )
+      : Promise.resolve(),
+    MeshoptDecoder.supported
+      ? MeshoptDecoder.ready.then(
+          () => {
+            meshoptInit.decoderReady = true;
+          },
+          () => {
+            meshoptInit.decoderReady = false;
+          },
+        )
+      : Promise.resolve(),
+  ]).then(() => undefined),
+};
+
+/** Awaits Meshopt WASM encoder & decoder initialization so sync GLB builders can run directly. */
+export const waitForMeshoptEncoder = (): Promise<void> => meshoptInit.promise;
+
+/** Returns whether Meshopt WASM encoder is initialized for synchronous compression. */
+const isMeshoptEncoderReady = (): boolean => {
+  if (meshoptInit.encoderReady) return true;
+  if (!MeshoptEncoder.supported) return false;
+  try {
+    MeshoptEncoder.encodeGltfBuffer(new Uint8Array(4), 1, 4, 'ATTRIBUTES');
+    meshoptInit.encoderReady = true;
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** Returns whether Meshopt WASM decoder is initialized for synchronous decompression. */
+const isMeshoptDecoderReady = (): boolean => {
+  if (meshoptInit.decoderReady) return true;
+  if (!MeshoptDecoder.supported || !isMeshoptEncoderReady()) return false;
+  try {
+    const probe = MeshoptEncoder.encodeGltfBuffer(new Uint8Array(4), 1, 4, 'ATTRIBUTES');
+    MeshoptDecoder.decodeGltfBuffer(new Uint8Array(4), 1, 4, probe, 'ATTRIBUTES');
+    meshoptInit.decoderReady = true;
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** Decodes an `EXT_meshopt_compression` glTF bufferView slice into raw unpacked bytes. */
+export const decodeMeshoptGltfView = (
+  compressed: Uint8Array,
+  spec: MeshoptViewSpec,
+): Uint8Array | null => {
+  if (!isMeshoptDecoderReady() || spec.count < 0 || spec.byteStride <= 0) return null;
+  const decoded = new Uint8Array(spec.count * spec.byteStride);
+  try {
+    MeshoptDecoder.decodeGltfBuffer(
+      decoded,
+      spec.count,
+      spec.byteStride,
+      compressed,
+      spec.mode,
+      spec.filter ?? 'NONE',
+    );
+    return decoded;
+  } catch {
+    return null;
+  }
+};
+
+/** Encodes a raw glTF bufferView payload using `EXT_meshopt_compression`. */
+export const encodeMeshoptGltfView = (
+  raw: Uint8Array,
+  spec: MeshoptViewSpec,
+): Uint8Array | null => {
+  if (!isMeshoptEncoderReady() || spec.count < 0 || spec.byteStride <= 0) return null;
+  try {
+    return new Uint8Array(
+      MeshoptEncoder.encodeGltfBuffer(raw, spec.count, spec.byteStride, spec.mode),
+    );
+  } catch {
+    return null;
+  }
+};
+
+/** Synchronously reorders and compresses eligible buffer views when Meshopt is pre-warmed. */
+export const compressGltfWithMeshoptSync = (compiled: CompiledGltf): CompiledGltf => {
+  if (
+    compiled.binary.byteLength === 0 ||
+    !compiled.document.bufferViews ||
+    !compiled.document.accessors ||
+    !isMeshoptEncoderReady()
+  ) {
+    return compiled;
+  }
+  return encodeMeshoptBufferViews(reorderMeshData(compiled));
+};
+
 /** Reorders triangle vertex/index streams and compresses eligible glTF buffer views with meshopt. */
 export const compressGltfWithMeshopt = async (compiled: CompiledGltf): Promise<CompiledGltf> => {
   if (
@@ -247,10 +366,6 @@ export const compressGltfWithMeshopt = async (compiled: CompiledGltf): Promise<C
   ) {
     return compiled;
   }
-  try {
-    await MeshoptEncoder.ready;
-  } catch {
-    return compiled;
-  }
-  return encodeMeshoptBufferViews(reorderMeshData(compiled));
+  await waitForMeshoptEncoder();
+  return meshoptInit.encoderReady ? encodeMeshoptBufferViews(reorderMeshData(compiled)) : compiled;
 };

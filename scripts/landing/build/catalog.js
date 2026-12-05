@@ -89,6 +89,9 @@ const buildEntryRecord = (entry, compiled, paths) => {
   const asset = compiled.get(entry.id);
   if (!asset) throw new Error(`Missing built landing asset for ${entry.id}`);
   const outPath = path.join(paths.outDir, entry.outputFile);
+  if (entry.domain === 'world') {
+    fs.rmSync(path.dirname(outPath), { recursive: true, force: true });
+  }
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, asset.bytes);
   for (const extra of asset.extraFiles || []) {

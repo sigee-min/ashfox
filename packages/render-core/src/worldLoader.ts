@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   WORLD_FLORA_VERT_BODY,
   WORLD_FLORA_VERT_PARS,
+  WORLD_FOLIAGE_NORM_FRAG,
   type WorldAtmoStateInput,
 } from '@ashfox/engine-core/exports/worldSdk';
 
@@ -54,7 +55,9 @@ const resolveRelativeUrl = (relPath: string, baseUrl: string): string => {
   const rawOrigin = typeof window !== 'undefined' ? window.location.href : '';
   const origin = /^https?:/i.test(rawOrigin) ? rawOrigin : 'http://127.0.0.1/';
   const base = baseUrl ? new URL(baseUrl, origin) : new URL(origin);
-  return new URL(relPath, base).href;
+  const resolved = new URL(relPath, base);
+  if (base.search && !resolved.search) resolved.search = base.search;
+  return resolved.href;
 };
 
 const collectWorldFiles = (manifest: WorldManifestDoc, manifestUrl: string) => {
@@ -134,25 +137,33 @@ const placeSettlementStructures = async (
 };
 
 const bindFloraMaterial = (mat: THREE.Material, floraUniforms: Set<{ value: number }>): void => {
-  if (mat.name !== 'world_flora_mask') return;
+  if (mat.name !== 'world_flora_mask' && mat.name !== 'world_foliage_mask') return;
   const cfg = (
     mat.userData as {
       ashfoxFlora?: { windSway?: boolean; swayAmplitude?: number; swayFrequency?: number };
     }
   )?.ashfoxFlora;
-  if (!cfg?.windSway) return;
   const ud = mat.userData as Record<string, unknown>;
   const timeUniform = (ud.__ashfoxFloraTime ??= { value: 0 }) as { value: number };
-  floraUniforms.add(timeUniform);
+  if (cfg?.windSway) floraUniforms.add(timeUniform);
   if (ud.__ashfoxFloraBound) return;
   ud.__ashfoxFloraBound = true;
-  const amp = typeof cfg.swayAmplitude === 'number' ? cfg.swayAmplitude : 0.08;
-  const freq = typeof cfg.swayFrequency === 'number' ? cfg.swayFrequency : 1.6;
+  const amp = typeof cfg?.swayAmplitude === 'number' ? cfg.swayAmplitude : 0.08;
+  const freq = typeof cfg?.swayFrequency === 'number' ? cfg.swayFrequency : 1.6;
   const prevCompile = mat.onBeforeCompile;
   const prevKey = mat.customProgramCacheKey;
-  mat.customProgramCacheKey = () => `${prevKey ? prevKey.call(mat) : ''}|ashfox_flora_sway`;
+  const tag = cfg?.windSway ? '|ashfox_flora_sway' : '|ashfox_foliage_norm';
+  mat.customProgramCacheKey = () => `${prevKey ? prevKey.call(mat) : ''}${tag}`;
   mat.onBeforeCompile = (shader, r) => {
     if (prevCompile) prevCompile.call(mat, shader, r);
+    // Keep double-sided foliage/flora normals backface-invariant so canopy interiors are never pitch-black.
+    if (typeof shader.fragmentShader === 'string') {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <normal_fragment_begin>',
+        WORLD_FOLIAGE_NORM_FRAG,
+      );
+    }
+    if (!cfg?.windSway) return;
     shader.uniforms.uFloraTime = timeUniform;
     shader.uniforms.uFloraAmp = { value: amp };
     shader.uniforms.uFloraFreq = { value: freq };
@@ -226,17 +237,18 @@ const loadWorldGlbParts = async (
 const isExteriorHorizonTri = (
   pos: THREE.BufferAttribute,
   norm: THREE.BufferAttribute | undefined,
+  matrix: THREE.Matrix4,
   a: number,
   b: number,
   c: number,
   half: number,
 ): boolean => {
-  const ax = pos.getX(a);
-  const az = pos.getZ(a);
-  const bx = pos.getX(b);
-  const bz = pos.getZ(b);
-  const cx = pos.getX(c);
-  const cz = pos.getZ(c);
+  const e = matrix.elements;
+  const wx = (i: number) =>
+    pos.getX(i) * e[0]! + pos.getY(i) * e[4]! + pos.getZ(i) * e[8]! + e[12]!;
+  const wz = (i: number) =>
+    pos.getX(i) * e[2]! + pos.getY(i) * e[6]! + pos.getZ(i) * e[10]! + e[14]!;
+  const [ax, az, bx, bz, cx, cz] = [wx(a), wz(a), wx(b), wz(b), wx(c), wz(c)];
   const maxAbs = Math.max(
     Math.abs(ax),
     Math.abs(az),
@@ -264,7 +276,7 @@ const stripInteriorHorizonMesh = (mesh: THREE.Mesh, half: number): void => {
     const a = idx.getX(i);
     const b = idx.getX(i + 1);
     const c = idx.getX(i + 2);
-    if (isExteriorHorizonTri(pos, norm, a, b, c, half)) kept.push(a, b, c);
+    if (isExteriorHorizonTri(pos, norm, mesh.matrixWorld, a, b, c, half)) kept.push(a, b, c);
   }
   if (kept.length === 0) mesh.visible = false;
   else if (kept.length !== idx.count) geo.setIndex(kept);
@@ -289,6 +301,7 @@ const chunkCoverageHalf = (manifest: WorldManifestDoc, worldSize: number): numbe
 };
 
 const stripInteriorHorizonOverlap = (root: THREE.Object3D, half: number): void => {
+  root.updateMatrixWorld(true);
   root.traverse((obj) => {
     if ((obj as THREE.Mesh).isMesh) stripInteriorHorizonMesh(obj as THREE.Mesh, half);
   });
@@ -328,30 +341,6 @@ const buildLoadedWorldGroup = (
   return root;
 };
 
-const loadOptionalHeightTexture = (
-  manifest: WorldManifestDoc,
-  manifestUrl: string,
-): Promise<THREE.Texture | null> => {
-  const rel = manifest.textureFiles?.find((p) =>
-    /(?:^|[_/])height\.png$|terrain_height\.png$/i.test(p),
-  );
-  if (!rel || typeof document === 'undefined') return Promise.resolve(null);
-  return new Promise((resolve) => {
-    new THREE.TextureLoader().load(
-      resolveRelativeUrl(rel, manifestUrl),
-      (tex) => {
-        tex.flipY = false;
-        tex.colorSpace = THREE.NoColorSpace;
-        tex.wrapS = THREE.RepeatWrapping;
-        tex.wrapT = THREE.RepeatWrapping;
-        resolve(tex);
-      },
-      undefined,
-      () => resolve(null),
-    );
-  });
-};
-
 /** Loads a compiled `.world.json` manifest, chunks, canopy, height bins, and structures. */
 export const loadWorldFromManifestUrl = async (
   manifestUrl: string,
@@ -365,14 +354,12 @@ export const loadWorldFromManifestUrl = async (
   if (opts.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   const files = collectWorldFiles(manifest, manifestUrl);
   opts.onProgress?.(0.08);
-  const [heightBins, structures, loaded, heightTex] = await Promise.all([
+  const [heightBins, structures, loaded] = await Promise.all([
     loadHeightBins(manifest, manifestUrl, opts.signal),
     placeSettlementStructures(manifest, opts),
     loadWorldGlbParts(files, opts),
-    loadOptionalHeightTexture(manifest, manifestUrl),
   ]);
   const root = buildLoadedWorldGroup(manifest, loaded, structures);
-  if (heightTex) root.userData.terrainHeightMap = heightTex;
   opts.onProgress?.(1);
   return { scene: root, animations: [], manifest, heightBins };
 };

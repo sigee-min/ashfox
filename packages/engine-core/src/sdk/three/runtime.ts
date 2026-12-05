@@ -97,7 +97,9 @@ const THREE_MSFT_LOD_PLUGIN = [
 export const THREE_RUNTIME_SECTION = [
   THREE_HOT_RELOAD_HELPER,
   THREE_MSFT_LOD_PLUGIN,
+  'let meshoptWorkersInitialized = false;',
   'export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {',
+  '  if (!meshoptWorkersInitialized && typeof Worker !== "undefined" && typeof navigator !== "undefined") { meshoptWorkersInitialized = true; (MeshoptDecoder as { useWorkers?: (n: number) => void }).useWorkers?.(Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 4) >> 1))); }',
   '  const gltfLoader: AshfoxGltfLoaderLike = opts.loader ?? new GLTFLoader(); gltfLoader.setMeshoptDecoder?.(MeshoptDecoder); gltfLoader.register?.(ashfoxMsftLodPlugin);',
   '  const fetchFn = opts.fetchFn ?? (typeof fetch === "function" && Boolean(opts.manifestUrl || opts.manifest?.baseUrl || typeof location !== "undefined") ? fetch : undefined);',
   '  let manifestPromise: Promise<AshfoxManifest> | null = opts.manifest ? Promise.resolve(opts.manifest) : null;',

@@ -6,6 +6,7 @@ import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe
 import { VFX_UNIT_SCALE, type VfxBlendMode } from '../../../../vfx/contract';
 import { GltfBinaryWriter } from '../mesh/binary';
 import type { VertexColorAttribute } from '../mesh/primitive';
+import type { PositionBounds } from '../mesh/vertexLayout';
 import type {
   GltfAnimation,
   GltfImage,
@@ -33,7 +34,7 @@ export interface VfxGlbState {
 }
 
 export const createVfxGlbState = (): VfxGlbState => ({
-  writer: new GltfBinaryWriter(false),
+  writer: new GltfBinaryWriter(),
   nodes: [],
   rootNodes: [],
   meshes: [],
@@ -257,4 +258,26 @@ export const addStaticElementMesh = (
     ],
   });
   return meshIndex;
+};
+
+/** Writes `jointCount` identical dequantizing `inverseBindMatrices` (`T(center) * S(halfExtent)`). */
+export const addVfxSkinDequantIbmAccessor = (
+  writer: GltfBinaryWriter,
+  bounds: PositionBounds,
+  jointCount: number,
+): number => {
+  const [cx, cy, cz] = bounds.center;
+  const [hx, hy, hz] = bounds.halfExtent;
+  const ibm = new Float32Array(jointCount * 16);
+  for (let j = 0; j < jointCount; j += 1) {
+    const o = j * 16;
+    ibm[o] = hx;
+    ibm[o + 5] = hy;
+    ibm[o + 10] = hz;
+    ibm[o + 12] = cx;
+    ibm[o + 13] = cy;
+    ibm[o + 14] = cz;
+    ibm[o + 15] = 1;
+  }
+  return writer.addFloatMatrixAccessor(ibm);
 };

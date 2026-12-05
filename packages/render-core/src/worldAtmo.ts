@@ -189,10 +189,10 @@ const prepareWorldMeshes = (
   aerial: AerialUniforms,
   worldRoot: THREE.Object3D | null = root,
 ): void => {
+  bindWorldRootPom(root, worldRoot);
   root.traverse((obj) => {
     if ((obj as THREE.Mesh).isMesh) prepareMeshMaterials(obj as THREE.Mesh, csm, aerial);
   });
-  bindWorldRootPom(root, worldRoot);
 };
 
 const readWorldMeta = (root: THREE.Object3D | null) => {

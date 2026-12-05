@@ -216,10 +216,12 @@ export const CS_WORLD_WATER_SHADER = `Shader "Ashfox/WorldWater"
             fixed4 frag(v2f i) : SV_Target
             {
                 float t = _AshfoxWaterTime * max(_FlowSpeed, 0.0);
-                float2 uvC = i.uv;
-                float2 worldXZ = i.worldPos.xz;
                 float3 surfN = normalize(i.worldNormal);
                 float isVert = 1.0 - abs(surfN.y);
+                float across = abs(surfN.x) > abs(surfN.z) ? i.worldPos.z : i.worldPos.x;
+                float2 fallUv = float2(across * 1.5, i.worldPos.y * 0.6 - t * 2.8);
+                float2 uvC = lerp(i.uv, fallUv, isVert);
+                float2 worldXZ = i.worldPos.xz;
                 float3 viewVec = _WorldSpaceCameraPos - i.worldPos;
                 float dist = length(viewVec);
                 float3 V = viewVec / max(dist, 0.0001);
@@ -228,7 +230,7 @@ export const CS_WORLD_WATER_SHADER = `Shader "Ashfox/WorldWater"
                 float distNormFade = 1.0 / (1.0 + pow(dist / ${f(T.toksvigDistMeters)}, 1.35));
                 float3 rippleN;
                 float3 sparkleRippleN;
-                sampleFlowNormals(uvC, worldXZ, i.flow, t, rippleN, sparkleRippleN);
+                sampleFlowNormals(uvC, worldXZ, lerp(i.flow, float2(0.0, -2.2), isVert), t, rippleN, sparkleRippleN);
                 rippleN = normalize(lerp(float3(0.0, 1.0, 0.0), rippleN, distNormFade));
                 sparkleRippleN = normalize(lerp(float3(0.0, 1.0, 0.0), sparkleRippleN, distNormFade * distNormFade));
 
@@ -236,7 +238,7 @@ export const CS_WORLD_WATER_SHADER = `Shader "Ashfox/WorldWater"
                 float3 refrRippleN = float3(rippleN.x * refrGain, rippleN.y, rippleN.z * refrGain);
                 float3 slopeN = normalize(float3(refrRippleN.x + surfN.x * 0.72, max(surfN.y, 0.25), refrRippleN.z + surfN.z * 0.72));
                 float3 slopeSparkleN = normalize(float3(sparkleRippleN.x + surfN.x * 0.72, max(surfN.y, 0.25), sparkleRippleN.z + surfN.z * 0.72));
-                float vertBlend = saturate(isVert * 0.85);
+                float vertBlend = saturate(isVert * 0.22);
                 float3 N = normalize(lerp(slopeN, surfN, vertBlend));
                 float3 NSparkle = normalize(lerp(slopeSparkleN, surfN, vertBlend));
 
@@ -265,7 +267,8 @@ export const CS_WORLD_WATER_SHADER = `Shader "Ashfox/WorldWater"
                 float rayWave = pow(max(0.0, 0.5 + 0.5 * sin(dot(worldXZ, float2(0.75, 0.55)) * 1.4 - t * 0.7 + caustics * 2.2)), 2.5);
                 body += float3(0.045, 0.11, 0.105) * rayWave * godRayMask * (max(_GodRayStrength, 0.0) / ${f(T.defaultGodRayStrength)});
 
-                float fresnel = ${f(T.fresnelF0)} + (1.0 - ${f(T.fresnelF0)}) * pow(1.0 - max(dot(N, V), 0.02), 5.0);
+                float effNdotV = lerp(max(dot(N, V), 0.02), max(max(dot(N, V), 0.02), 0.42), isVert);
+                float fresnel = ${f(T.fresnelF0)} + (1.0 - ${f(T.fresnelF0)}) * pow(1.0 - effNdotV, 5.0);
                 float3 reflDir = normalize(reflect(-V, N));
                 float3 skyReflCol = sampleSkyFallback(reflDir, L);
                 float3 reflCol = skyReflCol;
@@ -320,14 +323,15 @@ export const CS_WORLD_WATER_SHADER = `Shader "Ashfox/WorldWater"
                 float shoreLace = shoreN1 * 0.52 + shoreN2 * 0.48;
                 float shorePulse = ${f(T.shorePulseAmp)} * sin(t * 1.9 + shoreN1 * 5.0);
                 float shoreEdge = (1.0 - saturate(depth / ${f(T.shoreFoamMaxDepth)})) * ${f(T.shoreEdgeBias)};
-                float shoreFoam = shoreBand * smoothstep(${f(T.shoreThresholdMin)}, ${f(T.shoreThresholdMax)}, shoreLace + shoreEdge + shorePulse);
+                float shoreCalmGate = (flowSpd < 0.25 && _WaveHeight < 0.4) ? 0.0 : 1.0;
+                float shoreFoam = shoreCalmGate * shoreBand * smoothstep(0.64, 0.90, shoreLace + shoreEdge + shorePulse);
 
-                float fallWave = smoothstep(0.35, 0.86, sin(i.uv.y * 14.0 - t * 5.2 + shoreN1 * 3.0) * 0.5 + 0.5);
-                float fallFoam = fallMask * (${f(T.fallBaseWeight)} + ${f(T.fallStreakWeight)} * fallWave * shoreN2);
+                float fallWave = smoothstep(0.35, 0.86, sin(fallUv.y * 8.0 + shoreN1 * 3.0) * 0.5 + 0.5);
+                float fallFoam = fallMask * (${f(T.fallBaseWeight)} + ${f(T.fallStreakWeight)} * fallWave * shoreN2) * 0.45;
                 float foamScale = max(_FoamStrength, 0.0) / ${f(T.defaultFoamStrength)};
                 float foam = saturate(max(max(shoreFoam, rapidsFoam), fallFoam) * foamScale) * (0.25 + 0.75 * distNormFade);
                 col = lerp(col, float3(${FOAM_RGB}), foam * ${f(T.peakFoamOpacity)});
-                float alpha = max(surfaceAlpha, foam * ${f(T.foamAlphaBoostMax)});
+                float alpha = lerp(max(surfaceAlpha, foam * ${f(T.foamAlphaBoostMax)}), clamp(0.68 + foam * 0.14, 0.68, 0.82), fallMask);
 
                 if (_UnderwaterFactor > 0.001) {
                     float cosThetaI = max(0.0, dot(-V, N));

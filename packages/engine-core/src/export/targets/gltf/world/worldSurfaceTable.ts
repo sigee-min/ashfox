@@ -218,7 +218,8 @@ const STRATA_TERRACOTTA: SurfaceStrata = {
 export const TERRAIN_SURFACE_STRATA: Readonly<Record<TerrainAtlasTile, SurfaceStrata>> = {
   grass_top: STRATA_SOIL,
   grass_lip: STRATA_SOIL,
-  moss: STRATA_SOIL,
+  moss: { topCap: 'moss_lip', midLayer: 'dirt', deepLayer: 'alpine_cliff' },
+  moss_lip: { topCap: 'moss_lip', midLayer: 'dirt', deepLayer: 'alpine_cliff' },
   snow_top: { topCap: 'snow_lip', midLayer: 'dirt', deepLayer: 'alpine_cliff' },
   snow_lip: { topCap: 'snow_lip', midLayer: 'dirt', deepLayer: 'alpine_cliff' },
   alpine_rock: STRATA_ROCK,
@@ -230,16 +231,8 @@ export const TERRAIN_SURFACE_STRATA: Readonly<Record<TerrainAtlasTile, SurfaceSt
   tundra_lichen: STRATA_ROCK,
   volcanic_ash: STRATA_BASALT,
   cave_stone: STRATA_CAVE,
-  bridge_timber: {
-    topCap: 'bridge_timber',
-    midLayer: 'dirt',
-    deepLayer: 'alpine_cliff',
-  },
-  bridge_arch: {
-    topCap: 'bridge_arch',
-    midLayer: 'alpine_cliff',
-    deepLayer: 'alpine_cliff',
-  },
+  bridge_timber: { topCap: 'bridge_timber', midLayer: 'dirt', deepLayer: 'alpine_cliff' },
+  bridge_arch: { topCap: 'bridge_arch', midLayer: 'alpine_cliff', deepLayer: 'alpine_cliff' },
   dirt: STRATA_DIRT,
   dirt_path: STRATA_DIRT,
   alpine_cliff: STRATA_ROCK,
@@ -259,7 +252,7 @@ const tileResult = (tile: TerrainAtlasTile, isRoad = false): CellSurfaceResult =
   return { tile, tileIdx, slotIdx: tileIdx, isRoad };
 };
 
-const MOUNTAIN_SURFACE_BIOMES: ReadonlySet<WorldBiomeId> = new Set([
+const MOUNTAIN_SURFACE_BIOMES = new Set<WorldBiomeId>([
   'alpine_rock',
   'snow_peak',
   'tundra',
@@ -319,8 +312,7 @@ const pickAridOrTundraSurface = (
     if (strata > 0.18 && grain > 0.25) return 'terracotta';
     return strata < -0.58 ? 'alpine_rock' : 'dirt';
   }
-  if (biome === 'savanna') return 'tundra_lichen';
-  return patch > 0.1 ? 'terracotta' : 'beach_sand';
+  return biome === 'savanna' ? 'tundra_lichen' : patch > 0.1 ? 'terracotta' : 'beach_sand';
 };
 
 const pickSnowPeakSurface = (ny: number, strata: number, grain: number): TerrainAtlasTile => {
@@ -354,8 +346,7 @@ const pickShoreSurface = (
 ): TerrainAtlasTile | null => {
   if (riverVal >= 0.15) return 'riverbed_pebble';
   if (alt > 22) return null;
-  if (grain > 0.52) return 'riverbed_pebble';
-  return grain > 0.24 ? 'beach_sand' : 'dirt';
+  return grain > 0.52 ? 'riverbed_pebble' : grain > 0.24 ? 'beach_sand' : 'dirt';
 };
 
 const pickShoreOrGeologyTile = (
@@ -411,9 +402,50 @@ export const resolveTerrainOrRoadCell = (
   };
 };
 
+const blueNoiseHash01 = (ix: number, iz: number, seed: number): number => {
+  const s = ((seed | 0) & 1023) * 0.0009765625;
+  const f = (0.06711056 * ix + 0.00583715 * iz + s) % 1;
+  const frac = f < 0 ? f + 1 : f;
+  const g = (52.9829189 * frac) % 1;
+  return g < 0 ? g + 1 : g;
+};
+
+const DITHER_OFFSETS: readonly (readonly [number, number])[] = [
+  [3, 0],
+  [-3, 0],
+  [0, 3],
+  [0, -3],
+];
+
+const ditherNeighborBiome = (
+  hf: WorldHeightfield,
+  idx: number,
+  rawBiome: number,
+  block: SurfaceBlock,
+): number => {
+  if (hf.gridSize < 16 || hf.roadMask[idx]! >= 0.14) return rawBiome;
+  const gx = idx % hf.gridSize;
+  const gz = (idx - gx) / hf.gridSize;
+  const maxG = hf.gridSize - 1;
+  let diffBiome = -1;
+  let diffCount = 0;
+  for (const [ox, oz] of DITHER_OFFSETS) {
+    const nx = Math.max(0, Math.min(maxG, gx + ox));
+    const nz = Math.max(0, Math.min(maxG, gz + oz));
+    const nb = hf.biomes[nz * hf.gridSize + nx]!;
+    if (nb !== rawBiome) {
+      diffBiome = nb;
+      diffCount += 1;
+    }
+  }
+  if (diffCount === 0 || diffBiome < 0) return rawBiome;
+  const bn = blueNoiseHash01(Math.floor(block.wx), Math.floor(block.wz), block.seed + 4099);
+  return bn < diffCount * 0.11 ? diffBiome : rawBiome;
+};
+
 /**
- * Resolves a terrain column's surface tile using road mask first, then altitude + slope geological
- * painting (terracotta/earth foothill patches, weathered strata rock cliffs, natural snow shelves).
+ * Resolves a terrain column's surface tile via road mask, geology strata, and 2-5 m
+ * blue-noise stochastic voxel dithering across biome, shore, and road edges.
  */
 export const resolveColumnSurface = (
   hf: WorldHeightfield,
@@ -421,14 +453,31 @@ export const resolveColumnSurface = (
   block: SurfaceBlock,
 ): CellSurfaceResult => {
   const rawBiome = hf.biomes[idx]!;
-  const safeBiome = rawBiome < BIOME_TILE_IDX.length ? rawBiome : DEFAULT_BIOME_IDX;
   const roadVal = hf.roadMask[idx]!;
   if (roadVal >= 0.22) {
-    return resolveTerrainOrRoadCell(safeBiome, roadVal, hf.roadSurface[idx]!, block);
+    const safeRoad = rawBiome < BIOME_TILE_IDX.length ? rawBiome : DEFAULT_BIOME_IDX;
+    return resolveTerrainOrRoadCell(safeRoad, roadVal, hf.roadSurface[idx]!, block);
   }
-  const biome = WORLD_BIOME_IDS[safeBiome]!;
+  if (roadVal >= 0.1 && hf.gridSize >= 16) {
+    const edgeNoise = blueNoiseHash01(
+      Math.floor(block.wx),
+      Math.floor(block.wz),
+      block.seed + 3137,
+    );
+    if (edgeNoise < (roadVal - 0.1) * 3.5) {
+      return tileResult(edgeNoise < 0.18 ? 'riverbed_pebble' : 'dirt', false);
+    }
+  }
+  const dithered = ditherNeighborBiome(hf, idx, rawBiome, block);
+  const safeBiome = dithered < BIOME_TILE_IDX.length ? dithered : DEFAULT_BIOME_IDX;
   const ny = hf.normals ? Math.max(0.01, hf.normals[idx * 3 + 1]!) : 1;
   const alt = block.y + 1 - (hf.seaLevel ?? 0);
-  const geoTile = pickShoreOrGeologyTile(biome, hf.riverMask[idx]!, ny, alt, block);
+  const geoTile = pickShoreOrGeologyTile(
+    WORLD_BIOME_IDS[safeBiome]!,
+    hf.riverMask[idx]!,
+    ny,
+    alt,
+    block,
+  );
   return geoTile ? tileResult(geoTile, false) : resolveTerrainOrRoadCell(safeBiome, 0, 0, block);
 };

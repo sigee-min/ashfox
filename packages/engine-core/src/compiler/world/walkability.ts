@@ -81,11 +81,12 @@ export const isWalkableLink = (
   az: number,
   bx: number,
   bz: number,
+  stepFactor = 1,
 ): boolean => {
   if (!isTerrainWalkable(ctx, ax, az) || !isTerrainWalkable(ctx, bx, bz)) return false;
   const span = Math.hypot(bx - ax, bz - az);
   if (span <= 1e-3) return true;
-  const steps = Math.max(2, Math.ceil(span / Math.max(1, ctx.heightfield.cellSize)));
+  const steps = Math.max(2, Math.ceil(span / Math.max(0.5, ctx.heightfield.cellSize * stepFactor)));
   for (let i = 1; i < steps; i += 1) {
     const t = i / steps;
     if (!isPointWalkable(ctx, ax + (bx - ax) * t, az + (bz - az) * t)) return false;

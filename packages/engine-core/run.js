@@ -94,6 +94,7 @@ const failedExitCode = () =>
 
 const runChildWorker = () => {
   register({ transpileOnly: true, compilerOptions: { module: 'CommonJS' } });
+  const { MeshoptEncoder, MeshoptDecoder } = require('meshoptimizer');
   process.on('message', async (msg) => {
     // Never force exit(0): disconnect and let pending work drain, so a late
     // failure still decides this worker's exit code.
@@ -104,6 +105,7 @@ const runChildWorker = () => {
     if (msg.type !== 'run') return;
     globalThis.__ashfoxEngineTestPromises = [];
     try {
+      await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready]);
       require(msg.file);
       await Promise.all(globalThis.__ashfoxEngineTestPromises);
       const code = failedExitCode();
@@ -119,6 +121,8 @@ const runChildWorker = () => {
 
 const runInProcess = async (selected) => {
   register({ transpileOnly: true, compilerOptions: { module: 'CommonJS' } });
+  const { MeshoptEncoder, MeshoptDecoder } = require('meshoptimizer');
+  await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready]);
   globalThis.__ashfoxEngineTestPromises = [];
   requireTests(selected);
   await Promise.all(globalThis.__ashfoxEngineTestPromises);

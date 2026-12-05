@@ -71,7 +71,7 @@ world frostspire_basin {
   }
 
   settlement greenvale {
-    at = (-56, 46);
+    at = (-66, 56);
     radius = 24;
     safe_zone = 28;
     flatten { blend = 14; elevation = 7; }
@@ -114,7 +114,7 @@ world frostspire_basin {
 
   bridge north_arch {
     on = king_road;
-    at = (-11.2, 35.5);
+    at = (-38.7, 43.5);
     span = 22;
     width = 10;
     style = arch;
@@ -130,7 +130,7 @@ world frostspire_basin {
 
   bridge south_crossing {
     on = valley_trail;
-    at = (-8.0, 60.0);
+    at = (-37.8, 61.7);
     span = 26;
     width = 10;
     style = timber;
@@ -168,7 +168,7 @@ world frostspire_basin {
     kind = lighthouse;
     at = (-10, -52);
     elevation = 56;
-    visibility_from = [(-56, 46), (64, -4)];
+    visibility_from = [(-66, 56), (64, -4)];
   }
 
   zone frostfang_ridge {

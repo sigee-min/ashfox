@@ -278,7 +278,7 @@ structure s {
   }
 
   for (const [enc, req] of [
-    ['portable', []],
+    ['portable', ['KHR_mesh_quantization', 'EXT_meshopt_compression']],
     ['optimized', ['KHR_mesh_quantization', 'EXT_meshopt_compression']],
   ] as const) {
     const bundle = await exportStructureGltfResolved(built, 's', testStructureSource('s'), {

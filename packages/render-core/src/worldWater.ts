@@ -119,11 +119,20 @@ const probeCameraWater = (
   camPos: THREE.Vector3,
   lookDir: THREE.Vector3,
   fallbackY: number,
-): { readonly waterY: number; readonly submerged: boolean; readonly uwY: number } => {
-  if (quads.length === 0) return { waterY: fallbackY, submerged: false, uwY: fallbackY };
+  prevReflY?: number,
+): {
+  readonly waterY: number;
+  readonly submerged: boolean;
+  readonly uwY: number;
+  readonly hasBelow: boolean;
+} => {
+  if (quads.length === 0) {
+    return { waterY: fallbackY, submerged: false, uwY: fallbackY, hasBelow: false };
+  }
   const [px, pz] = [camPos.x + lookDir.x * 16, camPos.z + lookDir.z * 16];
-  let bestDist = Infinity;
+  let bestScore = Infinity;
   let bestY = fallbackY;
+  let hasBelow = false;
   let uwY = fallbackY;
   let submerged = false;
   for (const q of quads) {
@@ -133,15 +142,19 @@ const probeCameraWater = (
       submerged = true;
       uwY = q.y;
     }
+    if (q.y >= camPos.y - 0.05) continue;
+    hasBelow = true;
+    const area = Math.max(0.25, (q.maxX - q.minX) * (q.maxZ - q.minZ));
     const dx = Math.max(q.minX - px, 0, px - q.maxX);
     const dz = Math.max(q.minZ - pz, 0, pz - q.maxZ);
-    const d = dx * dx + dz * dz;
-    if (d < bestDist) {
-      bestDist = d;
+    const score = (dx * dx + dz * dz + 1) / Math.sqrt(area);
+    if (score < bestScore) {
+      bestScore = score;
       bestY = q.y;
     }
   }
-  return { waterY: submerged ? uwY : bestY, submerged, uwY };
+  if (hasBelow && prevReflY !== undefined && Math.abs(bestY - prevReflY) <= 0.15) bestY = prevReflY;
+  return { waterY: submerged ? uwY : bestY, submerged, uwY, hasBelow };
 };
 
 const buildWaterMaterial = (
@@ -238,6 +251,7 @@ interface PlanarState {
   savedFog: THREE.Scene['fog'] | undefined;
   uwFog: THREE.FogExp2 | null;
   hookScene: THREE.Scene | null;
+  lastWaterY: number | undefined;
 }
 
 const ensureReflectionRT = (
@@ -348,11 +362,17 @@ const drawPlanarPass = (
 ): void => {
   camera.getWorldPosition(st.camPos);
   camera.getWorldDirection(st.camFwd);
-  const sample = probeCameraWater(st.quads, st.camPos, st.camFwd, st.seaLevel);
-  if (sample.submerged || st.camPos.y < sample.waterY + 0.02 || meshes.size === 0) {
+  const sample = probeCameraWater(st.quads, st.camPos, st.camFwd, st.seaLevel, st.lastWaterY);
+  if (
+    !sample.hasBelow ||
+    sample.submerged ||
+    st.camPos.y < sample.waterY + 0.02 ||
+    meshes.size === 0
+  ) {
     mat.uniforms.uHasPlanarRefl!.value = 0;
     return;
   }
+  st.lastWaterY = sample.waterY;
   setupMirroredCamera(st, camera, sample.waterY);
   const firstPass = st.reflRT === null;
   const rt = ensureReflectionRT(st, renderer);
@@ -406,6 +426,7 @@ const createPlanarState = (meshes: Set<THREE.Mesh>, seaLevel: number): PlanarSta
   savedFog: undefined,
   uwFog: null,
   hookScene: null,
+  lastWaterY: undefined,
 });
 
 const attachBeforeRenderHook = (
@@ -422,9 +443,8 @@ const attachBeforeRenderHook = (
 };
 
 const detachBeforeRenderHook = (st: PlanarState, hook: BeforeRenderHook): void => {
-  const hooks = (
-    st.hookScene?.userData as { __ashfoxBeforeRender?: BeforeRenderHook[] } | undefined
-  )?.__ashfoxBeforeRender;
+  const ud = st.hookScene?.userData as { __ashfoxBeforeRender?: BeforeRenderHook[] } | undefined;
+  const hooks = ud?.__ashfoxBeforeRender;
   const idx = hooks ? hooks.indexOf(hook) : -1;
   if (hooks && idx >= 0) hooks.splice(idx, 1);
 };
@@ -436,17 +456,12 @@ const bindSharedWaterMaterial = (info: WaterInfo): THREE.ShaderMaterial | null =
   return mat;
 };
 
-/**
- * Mounts the shared `@ashfox/engine-core` AAA WorldWaterShader onto every `*_water`
- * mesh under `root`, with planar mirror reflections, shallow Beer-Lambert optics,
- * underwater Snell's window, distant Toksvig filtering, and Rayleigh horizon blend.
- */
+/** Mounts AAA WorldWaterShader onto `*_water` meshes with planar reflections and Snell/Rayleigh optics. */
 export const mountWorldWater = (root?: THREE.Object3D): MountedWorldWater => {
   const info = collectWaterInfo(root);
   const shaderMat = bindSharedWaterMaterial(info);
-  const seaLevel =
-    (root?.userData as { worldMeta?: { seaLevel?: number } } | undefined)?.worldMeta?.seaLevel ?? 0;
-  const planar = createPlanarState(info.meshes, seaLevel);
+  const meta = (root?.userData as { worldMeta?: { seaLevel?: number } } | undefined)?.worldMeta;
+  const planar = createPlanarState(info.meshes, meta?.seaLevel ?? 0);
   const uwClarity = readWaterNum(
     info.exportedWater,
     'underwaterClarity',

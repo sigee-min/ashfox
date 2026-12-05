@@ -34,7 +34,7 @@ const BIOME_RIVERBED = WORLD_BIOME_IDS.indexOf('riverbed');
 /** Quantizes heightfield columns to 1m integer elevation steps for seamless voxel placement. */
 export const quantizeVoxelHeights = (heights: Float32Array): void => {
   for (let i = 0; i < heights.length; i += 1) {
-    heights[i] = Math.round(heights[i]!);
+    heights[i] = Math.round(heights[i]!) || 0;
   }
 };
 

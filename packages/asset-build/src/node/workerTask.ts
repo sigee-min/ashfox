@@ -4,6 +4,7 @@ import {
   collectModelCueTarget,
   readDirectoryWorkspace,
   vfxExportWarnings,
+  waitForMeshoptEncoder,
   type AshfoxSettingsOverride,
   type DirectoryFile,
   type GlbPerformanceMetrics,
@@ -11,6 +12,10 @@ import {
   type WorkspaceCueModelTarget,
   type WorkspaceEntrySelector,
 } from '@ashfox/engine-core';
+
+if (!isMainThread) {
+  void waitForMeshoptEncoder();
+}
 import { checkSnapshot } from '../bundle/compile';
 import { failureMessage } from '../bundle/failure';
 import {
@@ -309,8 +314,10 @@ const TASK_HANDLERS: Record<
   'build-model': runBuildModelTask,
 };
 
-export const executeWorkerTask = async (task: WorkerTaskInput): Promise<WorkerTaskResult> =>
-  TASK_HANDLERS[task.kind](task as never);
+export const executeWorkerTask = async (task: WorkerTaskInput): Promise<WorkerTaskResult> => {
+  await waitForMeshoptEncoder();
+  return TASK_HANDLERS[task.kind](task as never);
+};
 
 const collectReplyTransfers = (value: WorkerTaskResult): Transferable[] => {
   if (value.kind !== 'build-world-chunk') return [];

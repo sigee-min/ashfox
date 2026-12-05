@@ -95,7 +95,7 @@ export interface VertexColorAttribute {
 }
 
 /** The single place a `COLOR_0` attribute is named; accessors carry linear vertex colors. */
-const vertexColorAttribute = (accessor: number | undefined): VertexColorAttribute =>
+export const vertexColorAttribute = (accessor: number | undefined): VertexColorAttribute =>
   accessor === undefined ? {} : { COLOR_0: accessor };
 
 /**
@@ -176,7 +176,7 @@ export const compileGltfPrimitive = (
     streams.tangents,
   );
   const texcoord1 =
-    streams.uv1 !== undefined ? addFloatAttribute(writer, streams.uv1, 'VEC2') : undefined;
+    streams.uv1 !== undefined ? writer.addNormalizedVec2Accessor(streams.uv1) : undefined;
   const depthAcc =
     streams.waterDepth !== undefined
       ? addFloatAttribute(writer, streams.waterDepth, 'SCALAR')
@@ -213,10 +213,10 @@ export const compileQuantizedGltfPrimitive = (
   resolveMaterial: (uvTransform: UvTransform | undefined) => number | undefined,
   colors?: LinearVertexColors,
   includeTangents?: (material: number | undefined) => boolean,
+  uv1?: ArrayLike<number>,
 ): GltfPrimitive => {
-  const quantize = writer.isQuantized;
-  const qPositions = quantize ? normalizePositionsWithBounds(positions, bounds) : positions;
-  const uvResult = quantize && uvs !== undefined ? computeUvTransform(uvs) : undefined;
+  const qPositions = normalizePositionsWithBounds(positions, bounds);
+  const uvResult = uvs !== undefined ? computeUvTransform(uvs) : undefined;
   const qUvs = uvResult ? uvResult.normalizedUvs : uvs;
   const matIdx = resolveMaterial(uvResult?.transform);
   const tangents =
@@ -233,6 +233,7 @@ export const compileQuantizedGltfPrimitive = (
     indices,
     colors,
     tangents,
+    uv1,
   );
 };
 

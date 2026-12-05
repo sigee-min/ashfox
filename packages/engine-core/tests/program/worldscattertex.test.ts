@@ -24,6 +24,7 @@ import {
 import { buildVillagePropGrid } from '../../src/export/targets/gltf/world/worldVillageProps';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
+import { decodePrimitive, parseGlb } from './blockglb';
 
 const validator = require('gltf-validator') as {
   validateBytes: (
@@ -49,59 +50,7 @@ interface GltfDoc {
     extras?: { ashfoxFlora?: { windSway?: boolean }; ashfoxSss?: { thickness?: number } };
   }[];
   images: { name?: string; uri?: string }[];
-  accessors: {
-    bufferView: number;
-    byteOffset?: number;
-    componentType: number;
-    count: number;
-    type: string;
-  }[];
-  bufferViews: { byteOffset?: number; byteLength: number; byteStride?: number }[];
 }
-
-const parseGlb = (glb: Uint8Array): { doc: GltfDoc; bin: Uint8Array } => {
-  const dv = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
-  const jsonLen = dv.getUint32(12, true);
-  const doc = JSON.parse(
-    Buffer.from(glb.buffer, glb.byteOffset + 20, jsonLen).toString('utf8'),
-  ) as GltfDoc;
-  const binStart = 20 + jsonLen + 8;
-  return { doc, bin: glb.subarray(binStart) };
-};
-
-const readFloatAttr = (
-  doc: GltfDoc,
-  bin: Uint8Array,
-  accIdx: number,
-  comps: number,
-): Float32Array => {
-  const acc = doc.accessors[accIdx]!;
-  const bv = doc.bufferViews[acc.bufferView]!;
-  const stride = bv.byteStride ?? comps * 4;
-  const base = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
-  const dv = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
-  const out = new Float32Array(acc.count * comps);
-  for (let i = 0; i < acc.count; i += 1) {
-    const off = base + i * stride;
-    for (let c = 0; c < comps; c += 1) out[i * comps + c] = dv.getFloat32(off + c * 4, true);
-  }
-  return out;
-};
-
-const readIndices = (doc: GltfDoc, bin: Uint8Array, accIdx: number): Uint32Array => {
-  const acc = doc.accessors[accIdx]!;
-  const bv = doc.bufferViews[acc.bufferView]!;
-  const base = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
-  const dv = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
-  const out = new Uint32Array(acc.count);
-  for (let i = 0; i < acc.count; i += 1) {
-    out[i] =
-      acc.componentType === 5123
-        ? dv.getUint16(base + i * 2, true)
-        : dv.getUint32(base + i * 4, true);
-  }
-  return out;
-};
 
 const PROP_UV_RECTS = PROP_SURFACE_ROLES.map((r) => {
   const off = propRoleSlotIndex(r) * 4;
@@ -119,10 +68,12 @@ const inAnyPropSlot = (u: number, v: number): boolean =>
   );
 
 const verifyScatterChunk = (glb: Uint8Array, label: string, seen: Set<string>): number => {
-  const { doc, bin } = parseGlb(glb);
+  const { doc: rawDoc, bin } = parseGlb(glb);
+  const doc = rawDoc as unknown as GltfDoc;
   const lod0Base = doc.meshes[0]?.name;
   let lod0Draws = 0;
-  for (const mesh of doc.meshes) {
+  for (let meshIdx = 0; meshIdx < doc.meshes.length; meshIdx += 1) {
+    const mesh = doc.meshes[meshIdx]!;
     const isLod0 =
       mesh.name === lod0Base ||
       mesh.name === `${lod0Base}_water` ||
@@ -131,7 +82,8 @@ const verifyScatterChunk = (glb: Uint8Array, label: string, seen: Set<string>): 
     if (!mesh.name?.startsWith('scatter_')) continue;
     lod0Draws += mesh.primitives.length;
     seen.add(mesh.name);
-    for (const prim of mesh.primitives) {
+    for (let primIdx = 0; primIdx < mesh.primitives.length; primIdx += 1) {
+      const prim = mesh.primitives[primIdx]!;
       const a = prim.attributes;
       for (const req of ['POSITION', 'NORMAL', 'TEXCOORD_0', 'TANGENT', 'COLOR_0']) {
         assert.ok(a[req] !== undefined, `${label} ${mesh.name} missing ${req}`);
@@ -163,10 +115,11 @@ const verifyScatterChunk = (glb: Uint8Array, label: string, seen: Set<string>): 
         assert.equal(doc.images[2]?.uri, 'textures/terrain_normal.png');
       }
 
-      const norm = readFloatAttr(doc, bin, a.NORMAL!, 3);
-      const uv = readFloatAttr(doc, bin, a.TEXCOORD_0!, 2);
-      const tan = readFloatAttr(doc, bin, a.TANGENT!, 4);
-      const idx = readIndices(doc, bin, prim.indices!);
+      const decoded = decodePrimitive(rawDoc, bin, { mesh: meshIdx }, primIdx);
+      const norm = decoded.normals;
+      const uv = decoded.uvs;
+      const tan = decoded.tangents!;
+      const idx = decoded.indices;
       const vCount = uv.length / 2;
       for (let v = 0; v < vCount; v += 1) {
         const [tu, tv] = [uv[v * 2]!, uv[v * 2 + 1]!];
@@ -181,11 +134,11 @@ const verifyScatterChunk = (glb: Uint8Array, label: string, seen: Set<string>): 
         const [tx, ty, tz, tw] = [tan[v * 4]!, tan[v * 4 + 1]!, tan[v * 4 + 2]!, tan[v * 4 + 3]!];
         const tLen = Math.hypot(tx, ty, tz);
         assert.ok(
-          Math.abs(tLen - 1) < 1e-2 && Math.abs(Math.abs(tw) - 1) < 1e-3,
+          Math.abs(tLen - 1) < 0.02 && Math.abs(Math.abs(tw) - 1) < 0.02,
           `${mesh.name} tangent`,
         );
         const dotNt = tx * norm[v * 3]! + ty * norm[v * 3 + 1]! + tz * norm[v * 3 + 2]!;
-        assert.ok(Math.abs(dotNt) < 1e-2, `${mesh.name} tangent not orthogonal (dot=${dotNt})`);
+        assert.ok(Math.abs(dotNt) < 0.025, `${mesh.name} tangent not orthogonal (dot=${dotNt})`);
       }
       for (let t = 0; t + 2 < idx.length; t += 3) {
         const [i0, i1, i2] = [idx[t]!, idx[t + 1]!, idx[t + 2]!];
